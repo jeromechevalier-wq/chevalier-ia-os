@@ -8,6 +8,8 @@ import {
   creerDevisBase, ErreurDevisBase, LECTURES_DEVISBASE, ECRITURES_DEVISBASE, RPC_DEVISBASE, ACTIONS_DEVISBASE, VOIES_DEVISBASE, COLONNES_ARTICLE, COLONNES_FAMILLE,
   COLONNES_JAMAIS_RENDUES, CHAMPS_ARTICLE_ECRIVABLES, CHAMPS_FAMILLE_ECRIVABLES, lecteurDevisBase, MESSAGE_OUVRAGE, MESSAGE_PAS_INSTALLE, borneAttendu,
   MESSAGE_DEPART_DEJA, MESSAGE_DEPART_NON_VIDE, ACTIONS_LECTURE, prixDeVente,
+  CLES_DEMANDE, SQL_TRGM_PRESENT, SQL_SEUIL_TRGM, SQL_RECHERCHE_TRGM, SQL_RECHERCHE_MOTS, SEUIL_RESSEMBLANCE, LOT_PRETRI, LIMITE_RECHERCHE_ARTICLES, motifMot, motsRecherche,
+  VOIES_ASSISTANT, estVoieAssistant, MESSAGE_ACCES_REFUSE, ACTIONS_ASSISTANT,
 } from '../functions/src/base/devis-base.js';
 import { creerAppelDevisBase, devisBaseAllume, ligneDeJournalDevisBase, MESSAGE_ETEINT } from '../functions/src/devisbase-appel.js';
 import { validerConfiguration, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
@@ -67,7 +69,12 @@ const articleDe = (id, champs = {}) => ({
 });
 
 /** Faux `pg` : une petite base en mémoire qui comprend le SQL fabriqué par porte-requetes.js. `erreur(sql)` : lève une erreur choisie. */
-function fausseBase({ familles = famillesDepart(), articles = [], relations = RELATIONS, erreur = () => null, horloge = () => '2026-11-28T10:05:00.456Z',
+/** Recherche approchée simulée (PR 4) : les articles actifs, filtrés par familles () et type (), limités () ; ressemblance 0.5, pas de code exact. Le vrai classement : M13. */
+const rechercheParDefaut = (sql, valeurs, tables) => tables.articles_vente
+  .filter((l) => l.actif && (valeurs[1] === null || valeurs[1].includes(l.famille_id)) && (valeurs[2] === null || l.type === valeurs[2]))
+  .slice(0, valeurs[3])
+  .map((l) => ({ ...Object.fromEntries(COLONNES_ARTICLE.map((c) => [c, l[c] ?? null])), ressemblance: 0.5, code_exact: false }));
+function fausseBase({ familles = famillesDepart(), articles = [], relations = RELATIONS, erreur = () => null, horloge = () => '2026-11-28T10:05:00.456Z', trgm = true, recherche = rechercheParDefaut,
   references = [], liens = [], resumes = [], detail = [] } = {}) { // PR 5-2 : quatre relations de plus, vides par défaut ; le faux `pg` ne trie pas
   const journal = [];
   const liberes = [];
@@ -103,6 +110,10 @@ function fausseBase({ familles = famillesDepart(), articles = [], relations = RE
       if (/^(begin|commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
       const e = erreur(sql, valeurs);
       if (e) throw e;
+      // Les trois requêtes constantes de la recherche approchée (PR 4), reconnues par égalité de texte avec les constantes exportées.
+      if (sql === SQL_TRGM_PRESENT) return { rows: [{ present: trgm }] };
+      if (sql === SQL_SEUIL_TRGM) return { rows: [{ set_config: valeurs[0] }] };
+      if (sql === SQL_RECHERCHE_TRGM || sql === SQL_RECHERCHE_MOTS) return { rows: recherche(sql, valeurs, tables) };
       if (sql.includes('"liste_unites_vente"')) return { rows: [{ valeur: UNITES }] };
       if (sql.includes('"normaliser_unite_vente"')) return { rows: [{ valeur: normaliserUnite(valeurs[0]) }] };
       const table = /public\."(\w+)"/.exec(sql)?.[1];
@@ -135,11 +146,11 @@ function fausseBase({ familles = famillesDepart(), articles = [], relations = RE
 }
 
 const MENTIONS = { email: EMAIL, email_verified: true, role: 'authenticated', espace_base: ESPACE };
-function service({ base = fausseBase(), config = async () => CONFIG, signaler, delaiSignalMs } = {}) {
+function service({ base = fausseBase(), config = async () => CONFIG, signaler, delaiSignalMs, estCompteAutorise = async () => true } = {}) {
   const evenements = [];
   const signaux = [];
   const s = creerDevisBase({
-    lireConfiguration: config, ouvrirConnexion: base.ouvrir, journal: (e) => evenements.push(e), delaiSignalMs,
+    lireConfiguration: config, ouvrirConnexion: base.ouvrir, journal: (e) => evenements.push(e), delaiSignalMs, estCompteAutorise, // PR 4 : voies d'assistant fermées sans lui
     signaler: signaler ?? (async (espace, objet) => { signaux.push({ espace, objet, apres: base.sqls().at(-1) }); }),
   });
   const executer = (demande, appelant = { voie: 'navigateur', email: 'Lea@Exemple.fr', mentions: MENTIONS }) => s.executer(appelant, demande);
@@ -273,9 +284,9 @@ describe('S4 listes fermées', () => {
     assert.deepEqual(LECTURES_DEVISBASE, ['articles_vente', 'familles_articles', 'articles_reference', 'articles_vente_references', 'v_prix_achat_article_vente', 'v_prix_achat_article_vente_lignes']);
     assert.deepEqual(ECRITURES_DEVISBASE, ['articles_vente', 'familles_articles', 'articles_vente_references']);
     assert.deepEqual(RPC_DEVISBASE, ['liste_unites_vente', 'normaliser_unite_vente']);
-    assert.deepEqual(VOIES_DEVISBASE, ['navigateur', 'assistant']);
-    assert.deepEqual(ACTIONS_DEVISBASE, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart',
-      'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens']); // PR 3b-1 : poser_familles_depart ajoutée à la fin ; PR 5-2 : les six actions du prix réel
+    assert.deepEqual(VOIES_DEVISBASE, ['navigateur', 'assistant', 'assistant_claude', 'assistant_chatgpt']); // PR 4 : deux voies d'assistant nommées
+    assert.deepEqual(ACTIONS_DEVISBASE, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart', 'rechercher_articles', 'interpreter_phrase',
+      'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens']); // PR 3b-1 : poser_familles_depart ; PR 4 : les deux recherches ; PR 5-2 : les six actions du prix réel
     assert.deepEqual(COLONNES_ARTICLE, ['id', 'libelle', 'unite', 'prix_achat', 'code', 'taux_tva', 'type', 'prix_vente_force', 'marge', 'reference', 'marque', 'famille_id', 'url_source', 'actif', 'cree_le', 'modifie_le']);
     assert.deepEqual(COLONNES_FAMILLE, ['id', 'nom', 'parent_id', 'type', 'cle_depart', 'actif', 'modifie_le']);
     assert.deepEqual(COLONNES_JAMAIS_RENDUES, ['espace_id', 'cree_par', 'modifie_par', 'par_ou', 'archive_le', 'archive_par', 'libelle_normalise', 'code_normalise', 'nom_normalise']);
@@ -775,6 +786,306 @@ describe('S19 prix de vente rendu par le service (règle « une porte par action
   });
 });
 
+// ———————————————————— PR 4 : voies d'assistant, recherche approchée, phrase → article (le service ; les outils MCP : tests/devisbase-mcp.test.js)
+
+const prise = (id, libelle, champs = {}) => articleDe(id, { libelle, code: null, unite: 'u', prix_achat: 100, marge: 20, famille_id: F1, ...champs });
+const LOT_PRISES = () => [prise(uuid(21), 'Prise double'), prise(uuid(22), 'Prise simple'), prise(uuid(23), 'Interrupteur double')];
+const recherches = (base) => base.journal.filter((j) => j.sql === SQL_RECHERCHE_TRGM || j.sql === SQL_RECHERCHE_MOTS);
+/** Toutes les clés d'un objet, en profondeur. */
+const clesProfondes = (v, acc = new Set()) => {
+  if (Array.isArray(v)) v.forEach((x) => clesProfondes(x, acc));
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { acc.add(k); clesProfondes(x, acc); }
+  return acc;
+};
+
+describe('M1 voie assistant fermée dans le service (compte autorisé exigé, fermé par défaut)', () => {
+  test('M1.1 assistant, assistant_claude, assistant_chatgpt : sans e-mail, hors liste, estCompteAutorise qui lève ou absent → acces_refuse, ni configuration ni base ; compte autorisé → ok', async () => {
+    assert.deepEqual(VOIES_ASSISTANT, ['assistant', 'assistant_claude', 'assistant_chatgpt']);
+    assert.equal(estVoieAssistant('navigateur'), false);
+    for (const voie of VOIES_ASSISTANT) {
+      const cas = [
+        [{ voie, email: '' }, async () => true],
+        [{ voie }, async () => true],
+        [{ voie, email: 'intrus@exemple.fr' }, async (e) => e === EMAIL],
+        [{ voie, email: EMAIL }, async () => { throw new Error('fiche illisible'); }],
+        [{ voie, email: EMAIL }, null],
+        [{ voie, email: EMAIL }, async () => 'oui'], // seul `true` vaut oui
+      ];
+      for (const [appelant, estCompteAutorise] of cas) {
+        let lectures = 0;
+        let ouvertures = 0;
+        const base = fausseBase();
+        const sv = service({ base: { ...base, ouvrir: async () => { ouvertures += 1; return base.ouvrir(); } }, config: async () => { lectures += 1; return CONFIG; }, estCompteAutorise });
+        await assert.rejects(sv.s.executer(appelant, { action: 'lister_familles' }), (e) => { assert.equal(e.code, 'acces_refuse'); assert.equal(e.message, MESSAGE_ACCES_REFUSE); return true; });
+        assert.equal(ouvertures, 0, `${voie} ${JSON.stringify(appelant)}`);
+        assert.equal(lectures, 0, 'configuration jamais lue');
+        assert.deepEqual(sv.evenements.map((e) => [e.statut, e.code]), [['refus', 'acces_refuse']]);
+      }
+      const vus = [];
+      const ok = service({ estCompteAutorise: async (e) => { vus.push(e); return e === EMAIL; } });
+      assert.equal((await ok.s.executer({ voie, email: ' Lea@Exemple.fr ' }, { action: 'lister_familles' })).ok, true, voie);
+      assert.deepEqual(vus, [EMAIL], 'e-mail en minuscules');
+    }
+  });
+  test('M1.2 la voie navigateur sans estCompteAutorise marche toujours (contrôlée par la fonction appelable)', async () => {
+    const { executer } = service({ estCompteAutorise: null });
+    assert.equal((await executer({ action: 'lister_familles' })).ok, true);
+  });
+});
+
+describe('M1.3 voies d\'assistant : familles refusées par le service (relecture Fable)', () => {
+  const FAMILLES = [
+    ['creer_famille', { nom: 'Peinture', type: 'fourniture' }],
+    ['renommer_famille', { id: F1, nom: 'Autre' }],
+    ['activer_famille', { id: F1, actif: false }],
+    ['poser_familles_depart', {}],
+  ];
+  test('M1.3 3 voies × 4 actions de familles, compte autorisé → acces_refuse, configuration jamais lue, base jamais ouverte', async () => {
+    for (const voie of VOIES_ASSISTANT) {
+      for (const [action, champs] of FAMILLES) {
+        let lectures = 0;
+        let ouvertures = 0;
+        const base = fausseBase();
+        const sv = service({ base: { ...base, ouvrir: async () => { ouvertures += 1; return base.ouvrir(); } }, config: async () => { lectures += 1; return CONFIG; } });
+        await assert.rejects(sv.s.executer({ voie, email: EMAIL }, { action, ...champs }), (e) => { assert.equal(e.code, 'acces_refuse'); assert.equal(e.message, MESSAGE_ACCES_REFUSE); return true; }, `${voie} ${action}`);
+        assert.equal(ouvertures, 0, `${voie} ${action}`);
+        assert.equal(lectures, 0, `${voie} ${action} : configuration jamais lue`);
+      }
+    }
+  });
+  test('M1.3b la voie navigateur fait toujours les 4 actions de familles (pas refusées par la liste des assistants)', async () => {
+    for (const [action, champs] of FAMILLES) {
+      const { s } = service();
+      let erreur = null;
+      try { await s.executer({ voie: 'navigateur', email: EMAIL, mentions: { role: 'authenticated', espace_base: ESPACE } }, { action, ...champs }); } catch (e) { erreur = e; }
+      assert.notEqual(erreur?.code, 'acces_refuse', `${action} : ${erreur?.message}`);
+    }
+  });
+});
+
+describe('M2 par où des voies d\'assistant', () => {
+  test('M2.1 assistant_claude → assistant:claude, assistant_chatgpt → assistant:chatgpt, assistant → assistant ; rôle porte pour les trois', async () => {
+    for (const [voie, parOu] of [['assistant_claude', 'assistant:claude'], ['assistant_chatgpt', 'assistant:chatgpt'], ['assistant', 'assistant']]) {
+      const { base, s } = service();
+      const r = await s.executer({ voie, email: EMAIL }, { action: 'creer_article', article: { libelle: `Prise ${voie}`, unite: 'u', prixAchat: 100, marge: 20 } });
+      assert.equal(r.ok, true, JSON.stringify(r));
+      assert.equal(base.sqls()[1], 'set local role porte');
+      assert.equal(base.journal[2].valeurs[4], parOu);
+    }
+  });
+});
+
+describe('M3 listes et SQL constants', () => {
+  test('M3.1 listes figées (deepEqual)', () => {
+    assert.deepEqual(ACTIONS_LECTURE, ['lister_articles', 'lire_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase', 'lister_references', 'lire_prix_reel', 'lister_liens']); // fusion avec la PR 5-2 : ses trois lectures
+    assert.deepEqual(CLES_DEMANDE.rechercher_articles, ['texte', 'familleId', 'type', 'limite']);
+    assert.deepEqual(CLES_DEMANDE.interpreter_phrase, ['phrase', 'familleId', 'type', 'limite']);
+    assert.ok(Object.isFrozen(ACTIONS_LECTURE) && Object.isFrozen(VOIES_DEVISBASE) && Object.isFrozen(CLES_DEMANDE));
+    assert.equal(SEUIL_RESSEMBLANCE, '0.3');
+    assert.equal(LOT_PRETRI, 50);
+    assert.equal(LIMITE_RECHERCHE_ARTICLES, 50);
+    assert.deepEqual(ACTIONS_ASSISTANT, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase']);
+    assert.ok(Object.isFrozen(ACTIONS_ASSISTANT));
+  });
+  test('M3.2 SQL_TRGM_PRESENT, SQL_RECHERCHE_TRGM, SQL_RECHERCHE_MOTS (et le seuil) : lecture seule, figés, paramètres $n, seulement articles_vente et pg_extension', () => {
+    assert.equal(SQL_TRGM_PRESENT, "select exists (select 1 from pg_extension where extname = 'pg_trgm') as present");
+    assert.equal(SQL_SEUIL_TRGM, "select set_config('pg_trgm.word_similarity_threshold', $1, true)");
+    for (const sql of [SQL_TRGM_PRESENT, SQL_SEUIL_TRGM, SQL_RECHERCHE_TRGM, SQL_RECHERCHE_MOTS]) {
+      assert.ok(sql.startsWith('select '), sql);
+      assert.ok(!/\b(insert|update|delete|drop|alter|grant|truncate)\b/i.test(sql), sql);
+      assert.ok(!sql.includes('${') && !sql.includes(';'), sql);
+      for (const m of sql.matchAll(/\bfrom\s+([a-z_.]+)/g)) assert.ok(['public.articles_vente', 'pg_extension'].includes(m[1]), m[1]);
+    }
+    for (const sql of [SQL_RECHERCHE_TRGM, SQL_RECHERCHE_MOTS]) {
+      const colonnes = /^select (.*?), (word_similarity|0::real)/.exec(sql)[1].split(', ');
+      assert.deepEqual(colonnes, [...COLONNES_ARTICLE], 'les colonnes rendues = COLONNES_ARTICLE');
+      assert.match(sql, /where espace_id = public\.espace_courant\(\) and actif /);
+      assert.match(sql, / limit \$4$/);
+    }
+    assert.match(SQL_RECHERCHE_TRGM, /libelle_normalise %> public\.normaliser_texte\(\$1\)/);
+    assert.match(SQL_RECHERCHE_MOTS, /libelle_normalise like any\(\$1::text\[\]\)/);
+  });
+  test('M3.3 dans devis-base.js, tout cx.interroger( hors du lecteur et de l\'écrivain passe une des constantes', () => {
+    const source = readFileSync(new URL('../functions/src/base/devis-base.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    const appels = [...source.matchAll(/cx\.interroger\(([^,)]+)/g)].map((m) => m[1].trim());
+    assert.ok(appels.length >= 7, String(appels));
+    for (const a of appels) assert.ok(['l.sql', 'c.sql', 's.sql', 'SQL_TRGM_PRESENT', 'SQL_SEUIL_TRGM', 'SQL_RECHERCHE_TRGM', 'SQL_RECHERCHE_MOTS'].includes(a), a);
+    for (const c of ['SQL_TRGM_PRESENT', 'SQL_SEUIL_TRGM', 'SQL_RECHERCHE_TRGM', 'SQL_RECHERCHE_MOTS']) assert.ok(appels.includes(c), c);
+  });
+});
+
+describe('M4 rechercher_articles : contrôles et pré-tri pg_trgm', () => {
+  test('M4.1 texte absent, vide, 201 caractères ; limite 0, 51, 2.5 ; familleId non uuid ; type inconnu ; clé en trop → refus, la base n\'est pas ouverte', async () => {
+    const cas = [{}, { texte: '' }, { texte: '   ' }, { texte: 'x'.repeat(201) }, { texte: 42 }, { texte: 'prise', limite: 0 }, { texte: 'prise', limite: 51 }, { texte: 'prise', limite: 2.5 },
+      { texte: 'prise', familleId: 'abc' }, { texte: 'prise', type: 'inconnu' }, { texte: 'prise', espace: 'autre' }];
+    for (const c of cas) {
+      const { base, executer } = service();
+      const r = await executer({ action: 'rechercher_articles', ...c }, { voie: 'assistant_claude', email: EMAIL });
+      assert.equal(r.ok, false, JSON.stringify(c));
+      assert.ok(Object.keys(r.erreurs).length, JSON.stringify(r));
+      assert.equal(base.journal.length, 0, JSON.stringify(c));
+    }
+  });
+  test('M4.2 cas permis : begin read only, SQL_TRGM_PRESENT, seuil 0.3, SQL_RECHERCHE_TRGM [texte, famille + sous-familles, type, limite] ; réponse avec ressemblance, prixVente et margeAppliquee, sans colonne interne', async () => {
+    const base = fausseBase({ articles: [articleDe(A1, { libelle: 'Prise double', prix_achat: 100, marge: null, famille_id: F1A })] });
+    const { executer } = service({ base });
+    const r = await executer({ action: 'rechercher_articles', texte: '  prise   double ', familleId: F1, type: 'fourniture', limite: 10 }, { voie: 'assistant_chatgpt', email: EMAIL });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const s = base.sqls();
+    assert.equal(s[0], 'begin read only');
+    const i = s.indexOf(SQL_TRGM_PRESENT);
+    assert.ok(i > 0);
+    assert.equal(s[i + 1], SQL_SEUIL_TRGM);
+    assert.deepEqual(base.journal[i + 1].valeurs, ['0.3']);
+    assert.equal(s[i + 2], SQL_RECHERCHE_TRGM);
+    assert.deepEqual(base.journal[i + 2].valeurs, ['prise double', [F1, F1A], 'fourniture', 10]);
+    assert.equal(s.at(-1), 'commit');
+    assert.equal(r.methode, 'trigrammes');
+    assert.equal(r.articles.length, 1);
+    const a = r.articles[0];
+    assert.deepEqual([a.libelle, a.ressemblance, a.prixVente, a.margeAppliquee], ['Prise double', 0.5, 120, 20]);
+    assert.ok(!('total' in r));
+    const texte = JSON.stringify(r);
+    for (const c of [...COLONNES_JAMAIS_RENDUES, 'code_exact', 'codeExact']) assert.ok(!texte.includes(`"${c}"`), c);
+    // sans famille ni type : null, limite par défaut 20
+    const b2 = fausseBase();
+    await service({ base: b2 }).executer({ action: 'rechercher_articles', texte: 'prise' });
+    assert.deepEqual(recherches(b2)[0].valeurs, ['prise', null, null, 20]);
+  });
+});
+
+describe('M5 rechercher_articles sans pg_trgm', () => {
+  test('M5.1 present = false → SQL_RECHERCHE_MOTS, motifs échappés, methode « mots », ressemblance de 0 à 1 calculée par le service', async () => {
+    assert.equal(motifMot('100%_x\\'), '%100\\%\\_x\\\\%', '« 100%_x » ne devient pas un joker');
+    assert.deepEqual(motsRecherche('Prise  DOUBLE prise ; é 16A'), ['prise', 'double', '16a']);
+    assert.equal(motsRecherche('a b c d e f g h i j kk ll mm nn oo pp qq').length, 6);
+    const base = fausseBase({ trgm: false, articles: [prise(uuid(21), 'Prise simple'), prise(uuid(22), 'Prise double'), prise(uuid(23), 'Câble')] });
+    const r = await service({ base }).executer({ action: 'rechercher_articles', texte: 'prise double 100%_x' });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.ok(!base.sqls().includes(SQL_SEUIL_TRGM) && !base.sqls().includes(SQL_RECHERCHE_TRGM));
+    const [appel] = recherches(base);
+    assert.equal(appel.sql, SQL_RECHERCHE_MOTS);
+    assert.deepEqual(appel.valeurs, [['%prise%', '%double%', '%100%'], null, null, 20, 'prise double 100%_x']);
+    for (const m of appel.valeurs[0]) assert.ok(!/(^|[^\\])[%_]/.test(m.slice(1, -1)), `joker non échappé dans ${m}`);
+    assert.equal(r.methode, 'mots');
+    assert.deepEqual(r.articles.map((a) => [a.libelle, a.ressemblance]), [['Prise double', 0.667], ['Prise simple', 0.333], ['Câble', 0]]);
+    for (const a of r.articles) assert.ok(a.ressemblance >= 0 && a.ressemblance <= 1);
+  });
+});
+
+describe('M6 interpreter_phrase', () => {
+  const phrase = (p, o = {}) => ({ action: 'interpreter_phrase', phrase: p, ...o });
+  test('M6.1 phrase vide ou de 301 caractères, limite > 5 → refus sans ouvrir la base', async () => {
+    for (const d of [phrase(''), phrase('x'.repeat(301)), phrase('prise', { limite: 6 }), phrase('prise', { limite: 0 }), { action: 'interpreter_phrase' }]) {
+      const { base, executer } = service();
+      const r = await executer(d);
+      assert.equal(r.ok, false, JSON.stringify(d));
+      assert.equal(base.journal.length, 0);
+    }
+  });
+  test('M6.2 « à 25 € » (clé vide) → aucune requête d\'articles, demander, candidats vides ; « 3 » → recherche normale du texte « 3 »', async () => {
+    const b1 = fausseBase({ articles: LOT_PRISES() });
+    const r = await service({ base: b1 }).executer(phrase('à 25 €'));
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.decision, 'demander');
+    assert.deepEqual(r.candidats, []);
+    assert.equal(r.prixVente, 25);
+    assert.ok(!b1.sqls().includes(SQL_TRGM_PRESENT));
+    assert.equal(recherches(b1).length, 0);
+    const b2 = fausseBase({ articles: LOT_PRISES() });
+    await service({ base: b2 }).executer(phrase('3'));
+    assert.equal(recherches(b2)[0].valeurs[0], '3');
+  });
+  test('M6.3 texte du pré-tri = clé + nombre de fin ; lot demandé avec limite 50 ; familles et type transmis', async () => {
+    const base = fausseBase({ articles: LOT_PRISES() });
+    await service({ base }).executer(phrase('disjoncteur 32', { familleId: F1, type: 'fourniture' }));
+    assert.deepEqual(recherches(base)[0].valeurs, ['disjoncteur 32', [F1, F1A], 'fourniture', LOT_PRETRI]);
+  });
+  test('M6.4 nombres convertis, prix du SERVICE (prix forcé compris) ; aucune clé prixAchat, marge, regleId, prix_achat ; dictionnaire absent', async () => {
+    const base = fausseBase({ articles: [prise(uuid(21), 'Prise double', { prix_achat: '100', marge: '30' }), prise(uuid(22), 'Prise étanche', { prix_vente_force: 150 })] });
+    const { executer } = service({ base });
+    const r1 = await executer(phrase('2 prises doubles'));
+    assert.equal(r1.candidats[0].libelle, 'Prise double');
+    assert.equal(r1.candidats[0].prixVenteHT, 130, 'marge « 30 » = 30 %, pas 20 %');
+    const r2 = await executer(phrase('prise étanche'));
+    assert.equal(r2.candidats[0].libelle, 'Prise étanche');
+    assert.equal(r2.candidats[0].prixVenteHT, 150, 'le prix forcé du service, pas 120 du moteur');
+    for (const r of [r1, r2]) {
+      const cles = clesProfondes(r);
+      for (const k of ['prixAchat', 'marge', 'regleId', 'prix_achat', 'prixVenteForce', 'prix_vente_force', 'margeAppliquee', 'article']) assert.ok(!cles.has(k), k);
+      assert.equal(r.dictionnaire, 'absent');
+      assert.equal(r.methode, 'trigrammes');
+      assert.deepEqual(Object.keys(r).sort(), ['autres', 'candidats', 'choixFamilles', 'cle', 'decision', 'dictionnaire', 'etape', 'methode', 'ok', 'precision', 'prixIncertain', 'prixVente', 'quantite', 'quantiteIncertaine', 'question'].sort());
+      for (const c of r.candidats) assert.deepEqual(Object.keys(c).sort(), ['articleId', 'libelle', 'pourquoi', 'prixVenteHT', 'score', 'unite']);
+    }
+  });
+  test('M6.5 limite appliquée après le moteur : limite 1 et deux articles cités (proposer) → 2 candidats ; limite 1 et utiliser → 1', async () => {
+    const { executer } = service({ base: fausseBase({ articles: LOT_PRISES() }) });
+    const r = await executer(phrase('prise', { limite: 1 }));
+    assert.equal(r.decision, 'proposer');
+    assert.match(r.question, /Prise double.*Prise simple/);
+    assert.equal(r.candidats.length, 2);
+    const u = await executer(phrase('3 prises doubles', { limite: 1 }));
+    assert.equal(u.decision, 'utiliser');
+    assert.equal(u.candidats.length, 1);
+  });
+});
+
+describe('M7 « 3 prises doubles »', () => {
+  test('M7.1 quantité 3, premier candidat « Prise double » à 120 € HT, décision du moteur (utiliser)', async () => {
+    const { executer } = service({ base: fausseBase({ articles: LOT_PRISES() }) });
+    const r = await executer({ action: 'interpreter_phrase', phrase: '3 prises doubles' }, { voie: 'assistant_claude', email: EMAIL });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.quantite, 3);
+    assert.equal(r.cle, 'prise double');
+    assert.equal(r.candidats[0].libelle, 'Prise double');
+    assert.equal(r.candidats[0].prixVenteHT, 120);
+    assert.equal(r.decision, 'utiliser');
+    assert.equal(r.question, '');
+  });
+});
+
+describe('M11 plafonds d\'écriture (avantEcriture)', () => {
+  test('M11.1 refus de la demande → jamais appelé ; accepté → une fois, avant d\'ouvrir la base ; lecture → jamais ; une erreur de plafond remonte telle quelle, base fermée', async () => {
+    const ordre = [];
+    const base = fausseBase();
+    const sv = service({ base: { ...base, ouvrir: async () => { ordre.push('ouvrir'); return base.ouvrir(); } } });
+    const assistant = { voie: 'assistant_claude', email: EMAIL, avantEcriture: async () => { ordre.push('plafond'); } };
+    const r = await sv.s.executer(assistant, { action: 'creer_article', article: { libelle: 'x', prixAchat: 1, espace_id: 'pirate' } });
+    assert.equal(r.ok, false);
+    assert.deepEqual(ordre, []);
+    assert.equal((await sv.s.executer(assistant, { action: 'creer_article', article: { libelle: 'Prise', unite: 'u', prixAchat: 1 } })).ok, true);
+    assert.deepEqual(ordre, ['plafond', 'ouvrir']);
+    ordre.length = 0;
+    await sv.s.executer(assistant, { action: 'rechercher_articles', texte: 'prise' });
+    await sv.s.executer(assistant, { action: 'interpreter_phrase', phrase: 'prise' });
+    assert.deepEqual(ordre, ['ouvrir', 'ouvrir']);
+    ordre.length = 0;
+    class ErreurLimite extends Error { constructor() { super('Plafond atteint : 30 écritures par heure.'); this.name = 'ErreurLimite'; } }
+    const plafond = new ErreurLimite();
+    await assert.rejects(sv.s.executer({ ...assistant, avantEcriture: async () => { throw plafond; } }, { action: 'creer_article', article: { libelle: 'Prise', unite: 'u', prixAchat: 1 } }), (e) => e === plafond);
+    assert.deepEqual(ordre, []);
+    assert.equal(sv.evenements.at(-1).code, 'limite');
+  });
+});
+
+describe('M12 signal et journal des voies d\'assistant', () => {
+  test('M12.1 une écriture par l\'assistant : UN signal après commit ; les deux recherches : aucun ; journal sans texte cherché, phrase ni e-mail', async () => {
+    const base = fausseBase({ articles: LOT_PRISES() });
+    const sv = service({ base });
+    const assistant = { voie: 'assistant_chatgpt', email: 'Lea@Exemple.fr' };
+    assert.equal((await sv.s.executer(assistant, { action: 'creer_article', article: { libelle: 'Prise', unite: 'u', prixAchat: 1 } })).ok, true);
+    assert.deepEqual(sv.signaux, [{ espace: ESPACE, objet: 'articles', apres: 'commit' }]);
+    await sv.s.executer(assistant, { action: 'rechercher_articles', texte: 'prise secret@pirate.fr' });
+    await sv.s.executer(assistant, { action: 'interpreter_phrase', phrase: '3 prises doubles pour secret@pirate.fr' });
+    assert.equal(sv.signaux.length, 1);
+    const journal = JSON.stringify(sv.evenements);
+    for (const t of ['secret@pirate.fr', 'pirate', 'lea@', 'Lea@', 'prise']) assert.ok(!journal.includes(t), t);
+    for (const e of sv.evenements) for (const k of Object.keys(e)) assert.ok(['action', 'statut', 'code', 'dureeMs'].includes(k), k);
+    assert.deepEqual(sv.evenements.map((e) => [e.action, e.statut]), [['creer_article', 'ok'], ['rechercher_articles', 'ok'], ['interpreter_phrase', 'ok']]);
+  });
+});
+
 // ———————————————————— PR 5-2 : prix d'achat réels (lien vers les articles internes des Achats, prix réel, alerte de hausse)
 
 import {
@@ -784,6 +1095,19 @@ import {
 } from '../functions/src/base/devis-base.js';
 
 describe('S21 prix réels (PR 5-2)', () => {
+  test('S21.0 voies d\'assistant : les 6 actions du prix réel sont refusées (acces_refuse, base jamais ouverte) tant qu\'elles ne sont pas dans ACTIONS_ASSISTANT (outils MCP en 5-3)', async () => {
+    const ACTIONS = ['lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens'];
+    for (const a of ACTIONS) assert.ok(!ACTIONS_ASSISTANT.includes(a), a);
+    for (const voie of VOIES_ASSISTANT) {
+      for (const action of ACTIONS) {
+        let ouvertures = 0;
+        const base = fausseBase();
+        const sv = service({ base: { ...base, ouvrir: async () => { ouvertures += 1; return base.ouvrir(); } } });
+        await assert.rejects(sv.s.executer({ voie, email: EMAIL }, { action }), (e) => e.code === 'acces_refuse', `${voie} ${action}`);
+        assert.equal(ouvertures, 0, `${voie} ${action}`);
+      }
+    }
+  });
   const R1 = uuid(21); // « Ciment 25 kg » (sac), actif
   const R2 = uuid(22); // « Béton 35 kg » (sac), actif
   const ROFF = uuid(23); // désactivé dans les Achats
