@@ -1,4 +1,4 @@
-// Écrans de la Console : Vue d'ensemble (sélecteur de plateforme, résumé du filet, schéma d'architecture avec les bâtiments du registre privé et leur détail, versions des bâtiments, état du serveur) et Filet de sécurité
+// Écrans de la Console : Conformité (tableau du robot mensuel, 28/11/2026), Vue d'ensemble (sélecteur de plateforme, résumé du filet, schéma d'architecture avec les bâtiments du registre privé et leur détail, versions des bâtiments, état du serveur) et Filet de sécurité
 // (la liste des vérifications, que Jérôme date à la main). Trois états partout : chargement, vide, erreur (avec « Réessayer »).
 import { h, icone, remplir, toast } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
@@ -8,6 +8,7 @@ import * as D from './donnees.js';
 import * as L from './logique.js';
 import { schemaArchitecture, remplacerDessins } from './schema.js';
 import { blocBatiments } from './detail.js';
+import { TITRES_ELEMENTS } from './conformite-statuts.js';
 
 const onglets = (actif) => barreOnglets({ onglets: ongletsDuModule('console'), actif, etiquette: 'Écrans de la Console' });
 
@@ -118,6 +119,72 @@ function blocVersions() {
 function erreur(reessayer) {
   return h('div', { class: 'etat-vide', role: 'alert' }, h('p', {}, 'Les données de la Console ne se chargent pas.'),
     h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: reessayer }, 'Réessayer'));
+}
+
+const COLONNES_CONFORMITE = Object.freeze(['Espace', 'Module', 'Version', 'Portes en double', TITRES_ELEMENTS.n8n, TITRES_ELEMENTS.base, TITRES_ELEMENTS.alerte, 'Dernière vérification', 'Défauts']);
+
+/**
+ * Conformité (28/11/2026) : le dernier passage du robot mensuel, lecture seule (`consoleConformite`, Jérôme seul). Une ligne par espace et par module ;
+ * « Détail » déplie la liste des défauts d'une ligne, « Fermer » la replie. Trois états : chargement, vide (« Aucun passage du robot pour l'instant. »), erreur (+ « Réessayer »).
+ * Sur téléphone, chaque ligne devient une carte (CSS : .console-conformite).
+ */
+export function rendreConformite(conteneur) {
+  const zone = h('div', { class: 'console-conformite-zone', 'aria-live': 'polite' });
+  conteneur.append(onglets('console/conformite'), h('div', { class: 'page' }, h('header', { class: 'page-tete' }, h('h1', {}, 'Conformité')),
+    h('p', { class: 'aide' }, 'Ce que le robot de contrôle a vérifié dans chaque espace : n8n écrit-il dans la base, la base refuse-t-elle l\'écriture, l\'alerte des refus est-elle en place.'), zone));
+  let annule = false;
+
+  const pastilleConformite = (s) => h('span', { class: 'pastille-statut', title: s.infobulle ?? undefined, dataset: { couleur: s.couleur, statut: s.statut ?? '' }, style: { '--couleur': L.VARIABLES_COULEURS[s.couleur] } }, s.libelle);
+  const cellule = (titre, enfant) => h('td', { dataset: { titre } }, typeof enfant === 'string' ? h('span', {}, enfant) : enfant);
+
+  function tableau(lignes) {
+    const corps = h('tbody');
+    for (const l of lignes) {
+      const detail = h('tr', { class: 'console-conformite-detail', hidden: true, dataset: { detail: l.id } });
+      const bouton = l.nbDefauts ? h('button', { type: 'button', class: 'bouton bouton-secondaire', 'aria-expanded': 'false', dataset: { action: 'detail-conformite', ligne: l.id } }, 'Détail') : null;
+      const fermer = () => { detail.hidden = true; bouton?.setAttribute('aria-expanded', 'false'); bouton?.focus(); };
+      bouton?.addEventListener('click', () => {
+        if (!detail.hidden) { fermer(); return; }
+        remplir(detail, h('td', { colspan: String(COLONNES_CONFORMITE.length) },
+          h('h3', {}, `Défauts : ${l.espace}${l.module === '—' ? '' : `, ${l.module}`}`),
+          h('ul', { class: 'console-conformite-defauts' }, ...l.defauts.map((d) => h('li', {}, h('strong', {}, `${d.categorie} : ${d.element}`), ` — ${d.detail}`))),
+          h('div', { class: 'ligne-boutons' }, h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'fermer-conformite' }, onclick: fermer }, 'Fermer'))));
+        detail.hidden = false;
+        bouton.setAttribute('aria-expanded', 'true');
+      });
+      corps.append(h('tr', { class: 'console-conformite-ligne', dataset: { ligne: l.id, cle: l.cle ?? '' } },
+        cellule('Espace', h('strong', {}, l.espace)),
+        cellule('Module', l.module),
+        cellule('Version', l.version),
+        cellule('Portes en double', l.portes),
+        cellule(TITRES_ELEMENTS.n8n, pastilleConformite(l.elements.n8n)),
+        cellule(TITRES_ELEMENTS.base, pastilleConformite(l.elements.base)),
+        cellule(TITRES_ELEMENTS.alerte, pastilleConformite(l.elements.alerte)),
+        cellule('Dernière vérification', l.verification),
+        cellule('Défauts', h('span', {}, h('span', { class: 'console-conformite-nombre' }, String(l.nbDefauts)), bouton ? ' ' : null, bouton))), detail);
+    }
+    return h('table', { class: 'console-conformite' }, h('thead', {}, h('tr', {}, ...COLONNES_CONFORMITE.map((c) => h('th', { scope: 'col' }, c)))), corps);
+  }
+
+  function charger() {
+    remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement du tableau de conformité')));
+    D.lireConformite().then((r) => {
+      if (annule) return;
+      const lignes = L.lignesConformite(r);
+      const passage = L.textePassage(r?.passage);
+      if (!lignes.length && !passage) { remplir(zone, h('p', { class: 'aide', dataset: { vide: '1' } }, L.TEXTE_CONFORMITE_VIDE)); return; }
+      remplir(zone,
+        passage ? h('p', { dataset: { passage: '1' } }, passage) : null,
+        lignes.length ? h('div', { class: 'console-conformite-cadre' }, tableau(lignes)) : h('p', { class: 'aide', dataset: { vide: '1' } }, L.TEXTE_CONFORMITE_VIDE),
+        ...(Array.isArray(r?.motifs) ? r.motifs : []).filter((m) => typeof m === 'string').slice(0, 10).map((m) => h('p', { class: 'aide', dataset: { motif: '1' } }, `Motif : ${m}.`)));
+    }).catch((e) => {
+      if (annule) return;
+      remplir(zone, h('div', { class: 'etat-vide', role: 'alert', dataset: { erreur: 'conformite' } }, h('p', {}, e.message),
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-conformite' }, onclick: charger }, 'Réessayer')));
+    });
+  }
+  charger();
+  return () => { annule = true; };
 }
 
 /** Filet de sécurité : une carte par vérification, avec un bouton « Vérifié aujourd'hui ». */

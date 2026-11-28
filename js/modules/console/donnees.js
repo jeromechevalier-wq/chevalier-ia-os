@@ -116,3 +116,18 @@ export async function lireBatiments() {
     throw new Error('Les bâtiments ne se lisent pas pour l\'instant.');
   }
 }
+
+/**
+ * Appelle `consoleConformite` (28/11/2026) : { passage, lignes, motifs } (le dernier passage du robot mensuel, une ligne par espace et par module).
+ * Le navigateur n'appelle JAMAIS la porte du robot. Lève une erreur au message lisible (jamais de détail technique).
+ */
+export async function lireConformite() {
+  try {
+    const r = await httpsCallable(fonctions(), 'consoleConformite')({});
+    return r.data;
+  } catch (e) {
+    const code = String(e?.code ?? '');
+    if (code.endsWith('permission-denied') || code.endsWith('unauthenticated')) throw new Error('Ce compte n\'a pas accès à la Console. Se reconnecter si besoin.');
+    throw new Error('Le tableau de conformité ne se lit pas pour l\'instant.');
+  }
+}

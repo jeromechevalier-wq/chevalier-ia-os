@@ -85,11 +85,12 @@ describe('Console : accès côté écran et registre (C4)', () => {
     assert.deepEqual(v.actifs, []);
   });
 
-  test('C4 les fonctions n\'existent que chez Jérôme (déclarées réservées) et le navigateur n\'appelle que consoleEtat, consoleVersions et consoleBatiments', () => {
+  test('C4 les fonctions n\'existent que chez Jérôme (déclarées réservées) et le navigateur n\'appelle que consoleEtat, consoleVersions, consoleBatiments et consoleConformite (jamais la porte du robot)', () => {
     const ecarts = readFileSync(new URL('./ecarts-fonctions.test.js', import.meta.url), 'utf8');
-    for (const f of ['consoleEtat', 'consoleVersions', 'consoleBatiments', 'consoleReleve']) assert.match(ecarts, new RegExp(`${f}: 'normal`), f);
+    for (const f of ['consoleEtat', 'consoleVersions', 'consoleBatiments', 'consoleReleve', 'consoleConformite', 'consoleConformiteRobot']) assert.match(ecarts, new RegExp(`${f}: 'normal`), f);
     const donnees = readFileSync(new URL('../js/modules/console/donnees.js', import.meta.url), 'utf8');
-    assert.deepEqual([...donnees.matchAll(/httpsCallable\(fonctions\(\), '([A-Za-z]+)'\)/g)].map((m) => m[1]), ['consoleEtat', 'consoleVersions', 'consoleBatiments']);
+    assert.deepEqual([...donnees.matchAll(/httpsCallable\(fonctions\(\), '([A-Za-z]+)'\)/g)].map((m) => m[1]), ['consoleEtat', 'consoleVersions', 'consoleBatiments', 'consoleConformite']);
+    assert.doesNotMatch(donnees, /consoleConformiteRobot/);
   });
 
   test('C4 la coque ne monte la Console que pour le compte de Jérôme', () => {

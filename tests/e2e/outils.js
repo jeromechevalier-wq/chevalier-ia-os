@@ -370,6 +370,11 @@ export const test = base.extend({
     await context.route(/cloudfunctions\.net\/villageOr$/, (route) => (route.request().method() === 'OPTIONS'
       ? route.fulfill({ status: 204, headers: corsDefaut })
       : route.fulfill({ status: 200, headers: corsDefaut, contentType: 'application/json', body: JSON.stringify({ result: { ok: true, gagne: 0, raison: 'deja' } }) })));
+    // Console > Conformité (28/11/2026) : l'onglet appelle `consoleConformite`, absente du navigateur de test. Réponse par défaut « aucun passage », avec CORS ;
+    // tests/e2e/console-conformite.spec.js pose sa propre route sur la page (elle passe avant celle-ci).
+    await context.route(/\/consoleConformite$/, (route) => (route.request().method() === 'OPTIONS'
+      ? route.fulfill({ status: 204, headers: corsDefaut })
+      : route.fulfill({ status: 200, headers: corsDefaut, contentType: 'application/json', body: JSON.stringify({ result: { passage: null, lignes: [], motifs: [] } }) })));
     // Console (registre des bâtiments, 28/11/2026) : la Vue d'ensemble appelle `consoleBatiments`, qui n'existe pas dans le navigateur de test. Réponse par défaut « vide »
     // (0 appartement, registre vide : le schéma figé reste tel quel), avec CORS ; tests/e2e/console.spec.js pose sa propre route sur la page (elle passe avant celle-ci).
     await context.route(/\/consoleBatiments$/, (route) => (route.request().method() === 'OPTIONS'

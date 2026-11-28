@@ -260,6 +260,7 @@ describe('registre : le menu de Jérôme (modules, routes, écrans ; Archives et
     { id: 'console', libelle: 'Console', icone: 'shield-check', prefixe: 'console', seulJerome: true, entrees: [
       { chemin: 'console/vue', libelle: 'Vue d\'ensemble', icone: 'layout-dashboard' },
       { chemin: 'console/filet', libelle: 'Filet de sécurité', icone: 'shield-check' },
+      { chemin: 'console/conformite', libelle: 'Conformité', icone: 'circle-check' }, // ajout voulu (28/11/2026) : tableau du robot mensuel
     ] },
   ];
   test('MODULES (menu, routes, libellés, icônes, ordre) est identique à celui d\'avant', () => {

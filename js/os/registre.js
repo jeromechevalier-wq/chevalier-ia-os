@@ -459,6 +459,7 @@ export const MODULES_DECLARES = geler([
     ecrans: [
       { route: 'console/vue', libelle: 'Vue d\'ensemble', icone: 'layout-dashboard' },
       { route: 'console/filet', libelle: 'Filet de sécurité', icone: 'shield-check' },
+      { route: 'console/conformite', libelle: 'Conformité', icone: 'circle-check' }, // tableau du robot mensuel (28/11/2026)
     ],
     collections: ['console_filet'],
     outilsMcp: [],

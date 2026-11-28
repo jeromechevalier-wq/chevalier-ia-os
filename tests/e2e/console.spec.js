@@ -178,7 +178,7 @@ test('C9 le bouton « Exporter mes données » (Réglages > Console) télécharg
   const [dl] = await Promise.all([page.waitForEvent('download'), bouton.click()]);
   expect(dl.suggestedFilename()).toMatch(/^chevalier-ia-console-\d{4}-\d{2}-\d{2}\.json$/);
   const json = JSON.parse(await readFile(await dl.path(), 'utf8'));
-  expect(Object.keys(json.collections)).toEqual(['console_filet', 'console_versions', 'versions_modules', 'console_registre', 'console_releves']); // R10 : registre et relevés (ici vides) ; MV10 : versions des modules
+  expect(Object.keys(json.collections)).toEqual(['console_filet', 'console_versions', 'versions_modules', 'console_registre', 'console_releves', 'console_conformite']); // R10 : registre et relevés (ici vides) ; MV10 : versions des modules ; K12 : conformité (ici vide)
   expect(json.collections.versions_modules.find((l) => l.module === 'Devis 0.2.0')).toEqual({ module: 'Devis 0.2.0', version_code: '0.2.0', os: '0.2.0', immeuble: '0.1.0' }); // MV10
   expect(json.collections.console_registre.map((b) => b.cle)).toEqual(['os', 'immeuble']);
   expect(json.collections.console_versions.map((b) => [b.cle, b.version])).toEqual([['os', '2.59.0'], ['immeuble', '2.58.0']]); // V14 : les versions des bâtiments
