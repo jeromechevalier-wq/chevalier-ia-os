@@ -51,6 +51,8 @@ export const SOCLE = geler({
  * Modules déclarés, dans l'ordre de démarrage (une dépendance vient toujours avant ce qui en dépend).
  *  id          : identifiant dans le champ `modules` d'un client ;
  *  nom         : nom montré à l'utilisateur ; libelleMenu / iconeMenu : titre du groupe dans le menu (« CRM » pour le CRM de Jérôme) ;
+ *  version     : version du module (texte X.Y.Z, comme version.json), affichée dans la Console (28/11/2026). À augmenter à chaque changement visible du module
+ *                (même règle que la version de l'appli) par l'agent de code qui fait ce changement, dans la même PR. Le socle et les groupes du menu n'en ont pas ;
  *  prefixe     : premier morceau des routes du module (#/crm/…) ;
  *  ecrans      : { route, libelle, icone } ; collections : noms « nus » (sous clients/<client>/ chez un client) ;
  *  outilsMcp   : outils MCP du module (déclaration seulement) ; dependances : modules à activer avant celui-ci ;
@@ -71,6 +73,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'affaires',
     nom: 'Affaires',
+    version: '1.0.0',
     libelleMenu: 'Affaires et projets',
     iconeMenu: 'users',
     prefixe: 'crm',
@@ -116,6 +119,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'projets',
     nom: 'Projets',
+    version: '1.0.0',
     libelleMenu: 'Projets',
     iconeMenu: 'folder-kanban',
     prefixe: 'projets',
@@ -141,6 +145,7 @@ export const MODULES_DECLARES = geler([
     // `devis_compteurs` (compteur des numéros) ne l'est PAS : réservée au serveur, ni lue ni écrite par un navigateur, jamais dans l'export.
     id: 'devis',
     nom: 'Devis',
+    version: '0.1.0',
     libelleMenu: 'Devis',
     iconeMenu: 'file-text',
     prefixe: 'devis',
@@ -165,6 +170,7 @@ export const MODULES_DECLARES = geler([
     // Pas de `socle` en PR 3a (le catalogue ne lit aucune fiche Personnes ; à poser avec les devis, PR 7a).
     id: 'devisbase',
     nom: 'Devis 0.2.0',
+    version: '0.2.0',
     libelleMenu: 'Devis 0.2.0',
     iconeMenu: 'file-text',
     prefixe: 'devisbase',
@@ -184,6 +190,7 @@ export const MODULES_DECLARES = geler([
     // Pour l'instant seul le CRM de Jérôme (base 1) s'en sert ; un client ne la voit que si Jérôme l'active dans sa fiche.
     id: 'veille',
     nom: 'Veille',
+    version: '1.0.0',
     libelleMenu: 'Veille',
     iconeMenu: 'globe',
     prefixe: 'veille',
@@ -204,6 +211,7 @@ export const MODULES_DECLARES = geler([
     // le module marche quand Affaires est éteint (il écoute lui-même les activités LinkedIn et les étiquettes du CRM). Buffer est lu par une fonction du serveur, absente chez les clients.
     id: 'reseauxsociaux',
     nom: 'Réseaux sociaux',
+    version: '1.0.0',
     libelleMenu: 'Réseaux sociaux',
     iconeMenu: 'handshake',
     prefixe: 'reseauxsociaux',
@@ -229,6 +237,7 @@ export const MODULES_DECLARES = geler([
     // s'ouvrent depuis elle. Réglages dans la page Réglages de la coque. Les SMS partent directement par l'API de ClickSend (sans n8n) : tant que l'envoi n'est pas branché, « Envoyer » reste grisé.
     id: 'rdv',
     nom: 'Rendez-vous',
+    version: '1.0.0',
     libelleMenu: 'Rendez-vous',
     iconeMenu: 'calendar-check',
     prefixe: 'rdv',
@@ -264,6 +273,7 @@ export const MODULES_DECLARES = geler([
     // Chez Jérôme (racine), rien ne les remplit encore (la copie de ses propres workflows n'est pas développée) : l'écran affiche un état vide.
     id: 'automatisations',
     nom: 'Automatisations',
+    version: '1.0.0',
     libelleMenu: 'Automatisations',
     iconeMenu: 'activity',
     prefixe: 'automatisations',
@@ -285,6 +295,7 @@ export const MODULES_DECLARES = geler([
     // chez les clients : l'écran y affiche l'erreur normale avec « Réessayer » ; la mention « pas encore branché » n'apparaît que si le serveur répond `not-found`. Module autonome ; deux outils MCP de lecture seule pour Jérôme (lister_tableau_de_bord, lire_tableau_de_bord). « Indicateurs » est déjà pris : le libellé est « Pilotage ».
     id: 'pilotage',
     nom: 'Tableau de bord',
+    version: '1.0.0',
     libelleMenu: 'Tableau de bord',
     iconeMenu: 'chart-column',
     prefixe: 'pilotage',
@@ -305,6 +316,7 @@ export const MODULES_DECLARES = geler([
     // Chez un client, il n'existe pas encore de porte qui écrit : le module s'affiche vide (attendu).
     id: 'tableaudebord',
     nom: 'Maintenance',
+    version: '1.0.0',
     libelleMenu: 'Maintenance',
     iconeMenu: 'layout-dashboard',
     prefixe: 'tableaudebord',
@@ -326,6 +338,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'achatsfournisseurs',
     nom: 'Fournisseurs',
+    version: '1.0.0',
     libelleMenu: 'Fournisseurs',
     iconeMenu: 'building-2',
     prefixe: 'achatsfournisseurs',
@@ -343,6 +356,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'achatschantiers',
     nom: 'Chantiers',
+    version: '1.0.0',
     libelleMenu: 'Chantiers',
     iconeMenu: 'folder-kanban',
     prefixe: 'achatschantiers',
@@ -359,6 +373,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'achatsarticles',
     nom: 'Articles',
+    version: '1.0.0',
     libelleMenu: 'Articles',
     iconeMenu: 'tag',
     prefixe: 'achatsarticles',
@@ -375,6 +390,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'achatsfactures',
     nom: 'Factures',
+    version: '1.0.0',
     libelleMenu: 'Factures',
     iconeMenu: 'file-text',
     prefixe: 'achatsfactures',
@@ -391,6 +407,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'tableauachats',
     nom: 'Tableau de bord 2',
+    version: '1.0.0',
     libelleMenu: 'Tableau de bord 2',
     iconeMenu: 'chart-column',
     prefixe: 'tableauachats',
@@ -413,6 +430,7 @@ export const MODULES_DECLARES = geler([
     // Elle s'ouvre depuis le menu utilisateur (« Connecter mon ChatGPT »), pas depuis le menu principal.
     id: 'mcp',
     nom: 'Accès MCP',
+    version: '1.0.0',
     libelleMenu: 'Connecter mon ChatGPT',
     iconeMenu: 'link',
     prefixe: 'mcp',
@@ -431,6 +449,7 @@ export const MODULES_DECLARES = geler([
     // autre compte que le sien à la racine. La vraie barrière est la fonction `consoleEtat` du serveur (identité contrôlée à chaque appel).
     id: 'console',
     nom: 'Console',
+    version: '1.0.0',
     libelleMenu: 'Console',
     iconeMenu: 'shield-check',
     prefixe: 'console',
@@ -450,6 +469,11 @@ export const MODULES_DECLARES = geler([
 
 // Les modules `seulJerome` (Console) n'y figurent pas : un client ne peut ni les activer ni les nommer (« Module inconnu »).
 export const IDS_MODULES = geler(MODULES_DECLARES.filter((m) => !m.seulJerome).map((m) => m.id));
+
+/** Version de chaque module déclaré (Console, 28/11/2026) : { <id>: 'X.Y.Z' }, dans l'ordre de MODULES_DECLARES (modules `seulJerome` compris). Lu par le tampon de version du serveur. */
+export function versionsDesModules() {
+  return Object.fromEntries(MODULES_DECLARES.map((m) => [m.id, m.version]));
+}
 
 /**
  * Groupes du menu : plusieurs modules techniques montrés comme UN seul bloc dans le menu et dans les Réglages.

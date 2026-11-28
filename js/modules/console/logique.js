@@ -94,6 +94,13 @@ export function texteHistorique(l) {
   const quand = q ? `, le ${q.jour} à ${q.heure}` : '';
   const structureSeule = l?.de_version && l.de_version === l?.version && Number.isInteger(l?.de_structure) && Number.isInteger(l?.structure_code) && l.de_structure !== l.structure_code;
   if (structureSeule) return `structure ${l.de_structure} → ${l.structure_code}${quand}`;
+  // Versions des modules (relecture Fable de la PR 801) : même version, même structure, seuls des modules changent.
+  const changements = Array.isArray(l?.changements_modules) ? l.changements_modules.filter((c) => typeof c?.id === 'string') : [];
+  const modulesSeuls = l?.de_version && l.de_version === l?.version && (l?.de_structure ?? null) === (l?.structure_code ?? null) && changements.length;
+  if (modulesSeuls) {
+    if (changements.every((c) => c.de == null)) return `versions des modules notées${quand}`;
+    return `modules : ${changements.map((c) => `${nomModule(c.id)} ${c.de ?? '—'} → ${c.a ?? '—'}`).join(', ')}${quand}`;
+  }
   return `${l?.version ?? '?'}${l?.de_version ? ` (avant : ${l.de_version})` : ' (premier tampon)'}${quand}`;
 }
 
@@ -124,6 +131,51 @@ export function ligneVersion(b) {
 /** Les lignes de l'écran, dans l'ordre de la réponse ; une réponse illisible donne une liste vide. */
 export function lignesVersions(reponse) {
   return (Array.isArray(reponse?.batiments) ? reponse.batiments : []).map(ligneVersion);
+}
+
+// Versions des modules (28/11/2026) : chaque module a son numéro (champ `version` du registre) ; le serveur qui répond donne celles de son code (`modules_reference`)
+// et, pour chaque bâtiment, celles qu'il a tamponnées (`modules`) avec leur état (`etats_modules`). Noms des modules : ceux du registre, tels quels.
+export const TEXTE_MODULES_VIDE = 'Les versions des bâtiments apparaîtront au prochain tampon (moins d\'une heure après le déploiement).';
+const MOTIF_VERSION_MODULE = /^\d+\.\d+\.\d+$/;
+const ETATS_MODULE = ['a_jour', 'en_retard'];
+
+/** Versions de modules lisibles d'un objet reçu : [[id, version]] (40 au plus, entrées hors forme ignorées) ; autre chose qu'un objet : null. */
+function entreesModules(brut) {
+  if (!brut || typeof brut !== 'object' || Array.isArray(brut)) return null;
+  return Object.entries(brut).filter(([id, v]) => /^[a-z0-9]{1,40}$/.test(id) && typeof v === 'string' && MOTIF_VERSION_MODULE.test(v)).slice(0, 40);
+}
+/** Nom d'un module : celui du registre, sinon son identifiant. */
+export const nomModule = (id) => moduleDeclare(id)?.nom ?? id;
+
+/**
+ * Le tableau « Versions des modules » : { colonnes: [{ cle, libelle }], lignes: [{ id, nom, version, batiments: [{ cle, version, etat, texte }] }], vide }.
+ * Une ligne par module du code du serveur qui répond ; une colonne par bâtiment de la réponse (mêmes libellés que le bloc « Versions »).
+ * `vide` : aucun bâtiment n'a encore tamponné ses modules (normal jusqu'au premier tampon après le déploiement).
+ */
+export function tableauVersionsModules(reponse) {
+  const batiments = (Array.isArray(reponse?.batiments) ? reponse.batiments : []).filter((b) => typeof b?.cle === 'string');
+  const colonnes = batiments.map((b) => ({ cle: b.cle, libelle: LIBELLES_BATIMENTS[b.cle] ?? 'Bâtiment' }));
+  const lus = batiments.map((b) => Object.fromEntries(entreesModules(b.modules) ?? []));
+  const lignes = (entreesModules(reponse?.modules_reference) ?? []).map(([id, version]) => ({
+    id, nom: nomModule(id), version,
+    batiments: batiments.map((b, i) => {
+      const etat = ETATS_MODULE.includes(b.etats_modules?.[id]) && lus[i][id] ? b.etats_modules[id] : 'inconnu';
+      return { cle: b.cle, version: lus[i][id] ?? null, etat, texte: texteEtatVersion(etat) };
+    }),
+  }));
+  return { colonnes, lignes, vide: !lus.some((m) => Object.keys(m).length) };
+}
+
+/** Lignes de l'export : { module, version_code, <clé du bâtiment>: version tamponnée ou null }. */
+export function lignesExportVersionsModules(reponse) {
+  const t = tableauVersionsModules(reponse);
+  return t.lignes.map((l) => ({ module: l.nom, version_code: l.version, ...Object.fromEntries(l.batiments.map((b) => [b.cle, b.version])) }));
+}
+
+/** Les versions des modules d'un relevé (détail d'une maison) : « Devis 0.1.0, Factures 1.0.0 », ou « — » si le relevé n'en a pas. */
+export function texteModulesReleve(rel) {
+  const e = entreesModules(rel?.modules);
+  return e && e.length ? e.map(([id, v]) => `${nomModule(id)} ${v}`).join(', ') : '—';
 }
 
 // Registre privé des bâtiments (phase 2, PR 2, 28/11/2026) : la réponse de `consoleBatiments` mise en forme pour le schéma, la rangée de boutons et le détail.
@@ -228,7 +280,7 @@ const texteOuNull = (v, max = 40) => (typeof v === 'string' && v ? v.slice(0, ma
 const entierOuNull = (v) => (Number.isInteger(v) ? v : null);
 
 /**
- * Un relevé réduit aux champs que l'écran montre (lignesReleve), pour l'export : version, depuis, structure, dernier contact, dernier essai, motif connu,
+ * Un relevé réduit aux champs que l'écran montre (lignesReleve), pour l'export : version, depuis, structure, dernier contact, dernier essai, motif connu, versions des modules,
  * et l'historique (version, version d'avant, structure, structure d'avant, date). Jamais un autre champ. Relevé absent ou illisible : null.
  */
 export function releveAffiche(rel) {
@@ -237,6 +289,7 @@ export function releveAffiche(rel) {
     version: texteOuNull(rel.version), version_depuis: texteOuNull(rel.version_depuis), structure_code: entierOuNull(rel.structure_code),
     dernier_contact_ok: texteOuNull(rel.dernier_contact_ok), dernier_essai: texteOuNull(rel.dernier_essai),
     motif: Object.hasOwn(MOTIFS_RELEVE_TEXTES, rel.motif) ? rel.motif : null,
+    modules: entreesModules(rel.modules) ? Object.fromEntries(entreesModules(rel.modules)) : null,
     historique: (Array.isArray(rel.historique) ? rel.historique : []).slice(0, 10).map((l) => ({
       version: texteOuNull(l?.version), de_version: texteOuNull(l?.de_version), structure_code: entierOuNull(l?.structure_code),
       de_structure: entierOuNull(l?.de_structure), le: texteOuNull(l?.le),
@@ -264,7 +317,7 @@ export function lignesReleve(rel) {
 }
 
 /**
- * Le détail d'un bâtiment pour le panneau : { titre, etat, projets: [texte] | null, modules: [texte] | null, note, releve }.
+ * Le détail d'un bâtiment pour le panneau : { titre, etat, projets: [texte] | null, modules: [texte] | null, versionsModules (maison seulement : texteModulesReleve), note, releve }.
  * `type` : 'os', 'immeuble', 'appartement' ou 'maison' ; un appartement montre la version et l'historique de l'immeuble (même version pour tous) et ses modules.
  * Bâtiment introuvable : null.
  */
@@ -287,7 +340,7 @@ export function detailBatiment(reponse, type, cle) {
   if (type === 'maison') {
     const m = r.maisons.find((x) => x.cle === cle);
     if (!m) return null;
-    return { titre: m.nom, etat: `État : ${ETATS_MAISON[m.etat]}`, projets: projets(m.projets), modules: null, note: null, releve: lignesReleve(r.releves[m.cle]) };
+    return { titre: m.nom, etat: `État : ${ETATS_MAISON[m.etat]}`, projets: projets(m.projets), modules: null, versionsModules: texteModulesReleve(r.releves[m.cle]), note: null, releve: lignesReleve(r.releves[m.cle]) };
   }
   return null;
 }

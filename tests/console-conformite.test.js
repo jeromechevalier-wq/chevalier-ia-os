@@ -321,7 +321,7 @@ describe('K13 fonctions de Jérôme seul : RESERVEES_JEROME, AVANT_OS (compte de
       assert.match(lire('.github/A-FAIRE.md'), new RegExp(`\`${f}\``), f);
       assert.ok(!lire('functions-plateforme/src/index.js').includes(f), `${f} absente de l'immeuble`);
     }
-    assert.match(lire('docs/console.md'), /## 13\. Tableau de conformité et porte du robot \(exception écrite du 28\/11\/2026\)/);
+    assert.match(lire('docs/console.md'), /## 14\. Tableau de conformité et porte du robot \(exception écrite du 28\/11\/2026\)/);
   });
 });
 

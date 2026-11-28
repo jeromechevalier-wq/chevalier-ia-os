@@ -315,6 +315,32 @@ describe('R5 et R7 relevé et lecture sur Firestore (émulateur)', { skip: emula
     assert.equal(await ecrireReleve({ dbOs, cle: 'os', lecture: { ok: false }, horodatage }), 'injoignable');
   });
 
+  test('MV5 le relevé recopie `modules` (remplacé, jamais fusionné) et ajoute une ligne quand seuls les modules changent ; injoignable : `modules` intact', async () => {
+    const avecModules = (db, version, modules) => db.doc('reglages_maison/version').set({ version, structure_code: 1, version_depuis: Timestamp.fromMillis(t), vu_le: Timestamp.fromMillis(t), modules });
+    await avecModules(dbOs, '2.60.0', { devis: '0.1.0', ancien: '1.0.0' }); await tamponner(dbApp, '2.60.0');
+    await dbOs.doc('reglages_maison/registre_console').set({ batiments: [MAISON_A] });
+    await avecModules(dbMaison, '2.60.0', { devis: '0.1.0', achatsfactures: '1.0.0' });
+    await relever();
+    assert.deepEqual((await releve('os')).modules, { devis: '0.1.0', ancien: '1.0.0' });
+    assert.equal((await releve('immeuble')).modules, null, 'bâtiment pas encore tamponné avec ses modules : null');
+    assert.deepEqual((await historique('os')).map((h) => [h.modules, h.de_modules]), [[{ devis: '0.1.0', ancien: '1.0.0' }, null]]);
+    t = T0 + HEURE;
+    assert.deepEqual((await relever()).resultats, { os: 'vu', immeuble: 'vu', 'maison-a': 'vu' });
+    t = T0 + 2 * HEURE;
+    await avecModules(dbOs, '2.60.0', { devis: '0.1.1' }); // même version de l'appli, un module change, un autre est retiré
+    assert.equal((await relever()).resultats.os, 'change');
+    assert.deepEqual((await releve('os')).modules, { devis: '0.1.1' }, 'le module retiré disparaît du relevé');
+    const h = await historique('os');
+    assert.deepEqual([h.length, h[1].version, h[1].de_version, h[1].modules, h[1].de_modules], [2, '2.60.0', '2.60.0', { devis: '0.1.1' }, { devis: '0.1.0', ancien: '1.0.0' }]);
+    t = T0 + 3 * HEURE;
+    assert.equal((await relever({ ouvrirBase: () => { throw new Error('PERMISSION_DENIED'); } })).resultats['maison-a'], 'injoignable');
+    const m = await releve('maison-a');
+    assert.deepEqual([m.motif, m.modules], ['injoignable', { devis: '0.1.0', achatsfactures: '1.0.0' }], 'une maison injoignable ne touche pas `modules`');
+    const lus = await lireBatimentsConsole({ dbOs: () => dbOs, dbApp: async () => dbApp, projetCourant: 'demo-console-registre-os' });
+    assert.deepEqual(lus.releves['maison-a'].modules, { devis: '0.1.0', achatsfactures: '1.0.0' });
+    assert.deepEqual(lus.releves.os.historique[0].changements_modules, [{ id: 'devis', de: '0.1.0', a: '0.1.1' }, { id: 'ancien', de: '1.0.0', a: null }]);
+  });
+
   test('R7 consoleBatiments : registre, appartements (nom ou identifiant, modules actifs, identifiants invalides ignorés, 30 au plus), relevés avec 10 lignes', async () => {
     await dbOs.doc('reglages_maison/registre_console').set({ batiments: [MAISON_A, { ...MAISON_B, cle: 'os' }], projets_os: [{ role: 'Firebase', libelle: 'projet-essai-os' }] });
     await dbApp.doc('clients/essai-a').set({ nom: 'Espace essai A', modules: { veille: true, console: true } });

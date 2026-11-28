@@ -2,7 +2,7 @@
 // l'écriture ? l'alerte des refus est-elle en place ?), une ligne par espace et par module (décision 12 de Jérôme).
 // Deux fonctions du serveur s'en servent (functions/src/index.js) :
 //  - `consoleConformite` (Jérôme seul, contrôle d'identité de console/appel.js) : lit le dernier état pour l'écran (lireConformite) ;
-//  - `consoleConformiteRobot` : LA seule porte de la Console réservée au robot du mois (exception écrite du 28/11/2026, docs/console.md section 13) : jeton
+//  - `consoleConformiteRobot` : LA seule porte de la Console réservée au robot du mois (exception écrite du 28/11/2026, docs/console.md section 14) : jeton
 //    d'identité Google du compte du robot vérifié DANS LE CODE (en-tête X-Robot-Jeton), inerte hors du CRM de Jérôme ; deux actions : « plan » et « deposer ».
 // Données (base du CRM, sous la fiche privée du registre ; aucune règle Firestore à changer, reglages_maison est déjà fermé aux navigateurs) :
 //  - reglages_maison/registre_console/conformite/{cle}               : dernier état d'un espace ({cle} = nom sans tirets de la liste unique, ou os, immeuble) ;

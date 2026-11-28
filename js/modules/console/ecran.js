@@ -26,7 +26,7 @@ export function rendreVue(conteneur, segs = []) {
   const versions = blocVersions();
   const batiments = blocBatiments();
   const schema = schemaArchitecture(null, batiments.element);
-  conteneur.append(onglets('console/vue'), h('div', { class: 'page' }, h('header', { class: 'page-tete' }, h('h1', {}, 'Console')), selecteur, zone, schema, versions.element, serveur));
+  conteneur.append(onglets('console/vue'), h('div', { class: 'page' }, h('header', { class: 'page-tete' }, h('h1', {}, 'Console')), selecteur, zone, schema, versions.element, versions.elementModules, serveur));
 
   function dessiner() {
     if (!D.etat.pret) { remplir(zone, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement'))); return; }
@@ -78,20 +78,42 @@ function blocVersions() {
       h('details', { class: 'console-version-historique' }, h('summary', {}, 'Historique'),
         l.historique.length ? h('ol', {}, ...l.historique.map((t) => h('li', {}, t))) : h('p', { class: 'aide' }, 'Aucun changement enregistré.')));
   }
+  // Bloc « Versions des modules » (28/11/2026) : même lecture (`consoleVersions`), posé sous le bloc « Versions ». En cas d'erreur, le message et « Réessayer » du bloc « Versions » suffisent.
+  const corpsModules = h('div', { class: 'console-modules', 'aria-live': 'polite' });
+  const elementModules = h('section', { class: 'carte-section', dataset: { bloc: 'versions-modules' } }, h('h2', {}, icone('layout-dashboard', { taille: 18 }), 'Versions des modules'), corpsModules);
+  const cellule = (b) => h('span', { class: 'console-module-batiment' }, b.version ? h('strong', {}, b.version) : null, b.version ? ' ' : null, pastilleVersion(b.etat, b.texte));
+  function tableauModules(t) {
+    // Ordinateur : un tableau (une ligne par module) ; téléphone : une carte par module (le CSS montre l'un ou l'autre, jamais de défilement horizontal).
+    const tableau = h('table', { class: 'console-modules-tableau' },
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Module'), h('th', { scope: 'col' }, 'Version'), ...t.colonnes.map((c) => h('th', { scope: 'col' }, c.libelle)))),
+      h('tbody', {}, ...t.lignes.map((l) => h('tr', { dataset: { module: l.id } },
+        h('th', { scope: 'row' }, l.nom), h('td', {}, l.version), ...l.batiments.map((b) => h('td', { dataset: { batiment: b.cle, etat: b.etat } }, cellule(b)))))));
+    const cartes = h('div', { class: 'console-modules-cartes' }, ...t.lignes.map((l) => h('div', { class: 'console-module-carte', dataset: { module: l.id } },
+      h('h3', {}, l.nom),
+      h('p', {}, 'Version : ', h('strong', {}, l.version)),
+      ...l.batiments.map((b, i) => h('p', { dataset: { batiment: b.cle, etat: b.etat } }, `${t.colonnes[i].libelle} : `, cellule(b))))));
+    return [tableau, cartes, t.vide ? h('p', { class: 'aide', dataset: { vide: '1' } }, L.TEXTE_MODULES_VIDE) : null];
+  }
   function charger() {
     remplir(corps, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement des versions')));
+    elementModules.hidden = false;
+    remplir(corpsModules, h('div', { class: 'chargement', role: 'status' }, h('span', { class: 'rond-chargement' }), h('span', { class: 'sr-only' }, 'Chargement des versions des modules')));
     D.lireVersions().then((r) => {
       if (annule) return;
       const lignes = L.lignesVersions(r);
       remplir(corps, ...(lignes.length ? lignes.map(ligne) : [h('p', { class: 'aide', dataset: { vide: '1' } }, L.TEXTE_VERSION_VIDE)]));
+      const t = L.tableauVersionsModules(r);
+      remplir(corpsModules, ...(t.lignes.length ? tableauModules(t) : [h('p', { class: 'aide', dataset: { vide: '1' } }, L.TEXTE_MODULES_VIDE)]).filter(Boolean));
     }).catch((e) => {
       if (annule) return;
+      elementModules.hidden = true;
+      remplir(corpsModules);
       remplir(corps, h('div', { class: 'etat-vide', role: 'alert', dataset: { erreur: 'versions' } }, h('p', {}, e.message),
         h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-versions' }, onclick: charger }, 'Réessayer')));
     });
   }
   charger();
-  return { element, arret: () => { annule = true; } };
+  return { element, elementModules, arret: () => { annule = true; } };
 }
 
 function erreur(reessayer) {
