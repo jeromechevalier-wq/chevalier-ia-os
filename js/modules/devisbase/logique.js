@@ -110,8 +110,21 @@ export function preparerArticle(brut) {
   };
   // Affichage seulement : « — » dans la colonne Prix d'achat d'une ligne de texte ou sans prix d'achat (aucun calcul de prix ici).
   a.sansPrix = (a.type === 'texte' || a.prixAchat === null) && a.prixVenteForce === null;
+  // Ouvrage (PR 3c-2) : les nombres calculés par le service, gardés tels quels (convertis en nombres, jamais recalculés).
+  if (a.type === 'ouvrage') a.ouvrage = preparerOuvrage(brut?.ouvrage);
   return a;
 }
+
+/** Résumé d'un ouvrage reçu (`ouvrage` d'un article, ou `calcul` de lire_ouvrage) → { prixAchat, prixVente, margeBrute, tauxMarge, nombreComposants, alertes }. */
+export function preparerOuvrage(brut) {
+  const o = brut && typeof brut === 'object' ? brut : {};
+  return {
+    prixAchat: nombreOuNull(o.prixAchat), prixVente: nombreOuNull(o.prixVente), margeBrute: nombreOuNull(o.margeBrute), tauxMarge: nombreOuNull(o.tauxMarge),
+    nombreComposants: nombreOuNull(o.nombreComposants) ?? 0, alertes: Array.isArray(o.alertes) ? o.alertes.filter((x) => typeof x === 'string' && x) : [],
+  };
+}
+/** Prix d'achat montré (Catalogue, export) : celui calculé par le service pour un ouvrage (« déboursé sec »), sinon celui de l'article. */
+export const prixAchatMontre = (a) => (a?.ouvrage ? a.ouvrage.prixAchat : a?.prixAchat ?? null);
 
 /** Famille reçue → { id, nom, parentId?, type, actif, modifieLe } (forme des règles de familles.js ; `modifieLe` sert d'« attendu » aux écritures des Réglages). */
 export function preparerFamille(brut) {
@@ -248,7 +261,7 @@ function famillesDe(familles, id) {
 export function articlesCsv(articles, familles) {
   return construireCsv(ENTETES_ARTICLES, (articles ?? []).map((a) => {
     const [famille, sous] = famillesDe(familles, a.familleId);
-    return [a.libelle, a.code, famille, sous, a.unite, libelleType(a.type), a.prixAchat, a.marge, a.prixVente, a.tauxTva,
+    return [a.libelle, a.code, famille, sous, a.unite, libelleType(a.type), prixAchatMontre(a), a.marge, a.prixVente, a.tauxTva,
       a.reference, a.marque, a.urlSource, a.actif ? 'Oui' : 'Non', jourFr(a.creeLe), jourFr(a.modifieLe)];
   }));
 }

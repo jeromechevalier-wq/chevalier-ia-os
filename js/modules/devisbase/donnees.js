@@ -13,11 +13,12 @@ import { chargerCatalogue } from './logique.js';
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 
-/** Les seules actions que l'écran envoie (verrou C11 remplacé en PR 3b-1 : lectures de 3a + écritures des familles ; PR 3b-2 : la fiche article et les unités). */
+/** Les seules actions que l'écran envoie (verrou C11 remplacé en PR 3b-1 : lectures de 3a + écritures des familles ; PR 3b-2 : la fiche article et les unités ; PR 3c-2 : les ouvrages). */
 export const ACTIONS_APPELEES = Object.freeze([
   'lister_articles', 'lister_familles',
   'creer_famille', 'renommer_famille', 'activer_famille', 'poser_familles_depart',
   'lire_article', 'lister_unites', 'creer_article', 'modifier_article', 'activer_article',
+  'lire_ouvrage', 'ajouter_composant', 'modifier_composant', 'retirer_composant',
 ]);
 
 /** Un appel à devisBase : seules les actions d'ACTIONS_APPELEES partent. Rend les données de la réponse. */
@@ -50,6 +51,15 @@ export const creerArticle = (article) => appeler({ action: 'creer_article', arti
 export const modifierArticle = (id, patch, attendu) => appeler({ action: 'modifier_article', id, patch, attendu });
 /** Désactiver (`actif: false`) ou réactiver un article. */
 export const activerArticle = (id, actif, attendu) => appeler({ action: 'activer_article', id, actif, attendu });
+
+// ———————————————————— ouvrages (bloc « Composants de l'ouvrage » de la fiche, PR 3c-2) : chaque réponse a la forme de lire_ouvrage
+// ({ ok, article, composants, calcul }) ; `article.modifieLe` est l'« attendu » du geste suivant. Le prix est calculé par le service, jamais ici.
+
+export const lireOuvrage = (id) => appeler({ action: 'lire_ouvrage', id });
+/** `composantId` = l'id de l'ARTICLE composant ; `quantite` telle que tapée (« 2,5 » compris). */
+export const ajouterComposant = (ouvrageId, composantId, quantite, attendu) => appeler({ action: 'ajouter_composant', ouvrageId, composantId, quantite, attendu });
+export const modifierComposant = (ouvrageId, composantId, quantite, attendu) => appeler({ action: 'modifier_composant', ouvrageId, composantId, quantite, attendu });
+export const retirerComposant = (ouvrageId, composantId, attendu) => appeler({ action: 'retirer_composant', ouvrageId, composantId, attendu });
 
 /** Nom de l'espace de la base d'après le badge (`forcer` : badge neuf, bouton « Revérifier ») ; null s'il manque ou n'a pas la forme d'un nom de document. */
 export async function espaceDuBadge(forcer = false) {

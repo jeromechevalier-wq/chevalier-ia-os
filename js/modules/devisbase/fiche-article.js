@@ -5,12 +5,16 @@
 // Le serveur (devisBase) est la seule porte : il valide, déduit le type de la famille et range ; l'écran montre ses messages tels quels (textContent).
 // Le champ Famille et le menu d'unités sont réécrits ici (ceux de 0.1.0 lisent son état Firestore ou proposent « Autre… ») : à déplacer dans un dossier
 // commun quand Devis 0.1.0 sera retiré. Unités : la liste rendue par lister_unites, jamais « Autre… ».
+// Ouvrage (PR 3c-2) : Prix d'achat HT et Marge (%) cachés (le prix vient des composants) et bloc « Composants de l'ouvrage » (composition-ouvrage.js),
+// dont chaque geste s'enregistre tout de suite et partage l'« attendu » de la fiche. Décision prise seul : après la création d'un ouvrage (ou d'un article
+// qui devient ouvrage), la fiche se ferme et se rouvre aussitôt sur lui, focus sur la recherche (le titre et les boutons d'un `dialogue` sont fixés à l'ouverture).
 import { h, icone, toast, dialogue, champIntelligent } from '../../os/ui.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import { menuTaux } from '../devis/menu-taux.js';
 import * as D from './donnees.js';
 import { classerErreurAppel, preparerArticle, messagesRefus } from './logique.js';
 import * as F from './fiche-logique.js';
+import { blocComposition } from './composition-ouvrage.js';
 
 /** Chargeur des unités, une fois par ouverture de l'écran (un échec se retente à la fiche suivante). Rend `() => Promise<{ unites } | { erreur }>`. */
 export function chargeurUnites() {
@@ -30,12 +34,18 @@ export function chargeurUnites() {
   };
 }
 
-/** Article frais par lire_article : { article } (préparé), { refus } ou { panne: { message } }. */
+/**
+ * Article frais par lire_article : { article } (préparé), { refus } ou { panne: { message } }. Un ouvrage (et seulement lui) est relu par lire_ouvrage :
+ * { article, composition: { composants, calcul } }.
+ */
 async function lireFrais(id) {
   try {
     const r = await D.lireArticle(id);
-    if (r?.ok === true && r.article && typeof r.article === 'object') return { article: preparerArticle(r.article) };
-    return { refus: r ?? {} };
+    if (r?.ok !== true || !r.article || typeof r.article !== 'object') return { refus: r ?? {} };
+    if (r.article.type !== 'ouvrage') return { article: preparerArticle(r.article) };
+    const o = await D.lireOuvrage(id);
+    if (o?.ok === true && o.article && typeof o.article === 'object') return { article: preparerArticle(o.article), composition: { composants: o.composants, calcul: o.calcul } };
+    return { refus: o ?? {} };
   } catch (e) {
     return { panne: classerErreurAppel(e) };
   }
@@ -43,15 +53,19 @@ async function lireFrais(id) {
 
 /**
  * Ouvre la fiche. `id` absent = création. `familles` = familles préparées de l'écran ; `obtenirUnites` = chargeurUnites() de l'écran ;
- * `recharger()` = relit le catalogue par la file de l'écran (un seul chargement à la fois).
+ * `recharger()` = relit le catalogue par la file de l'écran (un seul chargement à la fois) ; `obtenirArticles()` = les articles déjà chargés par l'écran
+ * (recherche d'un composant) ; `focusComposants` : focus sur « Chercher un article à ajouter » (réouverture après la création d'un ouvrage).
  */
-export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnites, recharger = () => {}, estQuitte = () => false }) {
+export async function ouvrirFicheArticle(options) {
+  const { id = null, familles = [], obtenirUnites, obtenirArticles = () => [], recharger = () => {}, estQuitte = () => false, focusComposants = false } = options;
   let lu = null;
+  let compositionLue = null;
   if (id) {
     const r = await lireFrais(id);
     if (r.panne) { toast(r.panne.message, { type: 'erreur', duree: 7000 }); return; }
     if (!r.article) { toast(F.MESSAGE_ARTICLE_DISPARU, { type: 'erreur', duree: 7000 }); recharger(); return; }
     lu = r.article;
+    compositionLue = r.composition ?? null;
   }
   if (estQuitte()) return; // écran quitté pendant la lecture : pas de fenêtre sur une autre page
   const { unites = [], erreur: unitesEnEchec = false } = await obtenirUnites();
@@ -62,6 +76,7 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
   let enCours = false;
   let bouton = null; // « Enregistrer »
   let boutonGauche = null; // « Désactiver » ou « Réactiver »
+  let rouvrirSur = null; // id de l'ouvrage à rouvrir après la fermeture (création d'un ouvrage)
 
   // ———————————————————— champs
   const blocs = {};
@@ -89,8 +104,7 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
   // Un texte tapé qui ne correspond à aucune famille ne reste pas dans le champ : on remet la famille choisie (comme 0.1.0).
   ci.entree.addEventListener('blur', () => setTimeout(() => { if (!ci.choix() && !ci.entree.matches(':focus')) ci.afficher(choixFamille); }, 250));
   ci.entree.dataset.champ = 'familleId';
-  const aideOuvrage = h('p', { class: 'aide devisbase-aide-ouvrage', role: 'status', dataset: { role: 'aide-ouvrage' } });
-  blocs.familleId = { input: ci.entree, bloc: h('div', { class: 'bloc-champ', dataset: { bloc: 'familleId' } }, h('label', { class: 'etiquette', for: 'fiche-familleId' }, 'Famille'), ci.element, aideOuvrage, erreurDe('familleId')), focus: () => ci.focus() };
+  blocs.familleId = { input: ci.entree, bloc: h('div', { class: 'bloc-champ', dataset: { bloc: 'familleId' } }, h('label', { class: 'etiquette', for: 'fiche-familleId' }, 'Famille'), ci.element, erreurDe('familleId')), focus: () => ci.focus() };
 
   // Unité : liste FERMÉE rendue par le serveur (valeurs telles quelles ; m2 et m3 s'affichent m² et m³).
   const uniteSelect = h('select', { class: 'champ', id: 'fiche-unite', dataset: { champ: 'unite' }, disabled: unitesEnEchec && !lu?.unite });
@@ -101,7 +115,9 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
   };
   const uniteDepart = (a) => (a?.unite || F.uniteParDefaut(unites));
   remplirUnites(uniteDepart(lu));
-  blocs.unite = { input: uniteSelect, bloc: h('div', { class: 'bloc-champ', dataset: { bloc: 'unite' } }, h('label', { class: 'etiquette', for: 'fiche-unite' }, 'Unité'), uniteSelect, erreurDe('unite')) };
+  // Nouvel ouvrage (ou article qui le devient) : ses composants s'ajoutent juste après l'enregistrement (il faut son id).
+  const aideComposants = h('p', { class: 'aide', role: 'status', dataset: { role: 'aide-composants' } });
+  blocs.unite = { input: uniteSelect, bloc: h('div', { class: 'bloc-champ', dataset: { bloc: 'unite' } }, h('label', { class: 'etiquette', for: 'fiche-unite' }, 'Unité'), uniteSelect, aideComposants, erreurDe('unite')) };
 
   const prix = champTexte('prixAchat', 'Prix d’achat HT', { inputmode: 'decimal', placeholder: 'Exemple : 100,00' });
   const ligneVente = h('p', { class: 'devisbase-prix-vente', dataset: { role: 'prix-vente' } });
@@ -126,10 +142,19 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
   const boutonRecharger = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'recharger-fiche' }, onclick: () => rechargerFiche() }, icone('refresh-cw', { taille: 16 }), 'Recharger la fiche');
   const zoneConflit = h('div', { class: 'devisbase-conflit', hidden: true, dataset: { zone: 'conflit' } }, h('p', { class: 'aide' }, F.MESSAGE_CONFLIT_AIDE), boutonRecharger);
 
+  // Bloc « Composants de l'ouvrage » : seulement pour un ouvrage déjà enregistré (lu par lire_ouvrage).
+  const composition = lu?.type === 'ouvrage' ? blocComposition({
+    ouvrageId: id, depart: compositionLue ?? {}, obtenirArticles,
+    lireAttendu: () => attendu, poserAttendu: (v) => { attendu = v; },
+    surCode: (c) => { if (c === 'conflit') { zoneConflit.hidden = false; montrerBas(); } if (c === 'introuvable') { introuvable = true; maj(); } },
+    surEcrit: () => recharger(),
+  }) : null;
+
   const corps = h('div', { class: 'pile formulaire-creation devisbase-fiche' },
     libelle.bloc, blocs.familleId.bloc,
     h('div', { class: 'ligne-champs devisbase-ligne-champs' }, blocs.unite.bloc, prix.bloc, marge.bloc),
     ligneVente,
+    composition?.element ?? null,
     h('div', { class: 'ligne-champs devisbase-ligne-champs' }, code.bloc, blocs.tauxTva.bloc),
     plus, rares, general, zoneConflit);
 
@@ -153,20 +178,24 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
     libelle: libelle.input.value, familleId, unite: uniteSelect.value, prixAchat: prix.input.value, marge: marge.input.value, code: code.input.value,
     tauxTva: tva.value, reference: reference.input.value, marque: marque.input.value, urlSource: url.input.value,
   });
-  const typeCourant = () => F.typeEffectif(familles, familleId, lu?.type ?? '');
+  // Un ouvrage enregistré reste affiché comme ouvrage même si l'on choisit une autre famille (le serveur refuse ce changement, sous Famille).
+  const typeCourant = () => F.typeAffiche(F.typeEffectif(familles, familleId, lu?.type ?? ''), lu?.type ?? '');
   const changements = () => F.patchArticle(saisie(), lu, typeCourant());
 
-  /** Met l'écran à jour : champs cachés selon le type, aperçu du prix de vente, message « ouvrage », état d'« Enregistrer ». */
+  /** Met l'écran à jour : champs cachés selon le type, aperçu du prix de vente, aide d'un nouvel ouvrage, état d'« Enregistrer ». */
   function maj() {
     const type = typeCourant();
     const texte = F.sansPrixNiUnite(type);
-    blocs.unite.bloc.hidden = texte;
-    prix.bloc.hidden = texte;
-    ligneVente.hidden = texte;
+    const visibles = F.champsVisibles(type);
+    blocs.unite.bloc.hidden = !visibles.includes('unite');
+    prix.bloc.hidden = !visibles.includes('prixAchat');
+    marge.bloc.hidden = !visibles.includes('marge');
+    ligneVente.hidden = texte || F.estOuvrage(type); // un ouvrage : le résumé du bloc Composants donne son prix
     ligneVente.textContent = `Prix de vente HT : ${F.apercuPrixVente(prix.input.value, marge.input.value, type, lu)}`;
-    aideOuvrage.textContent = type === 'ouvrage' ? F.MESSAGE_OUVRAGE : '';
+    aideComposants.textContent = F.estOuvrage(type) && lu?.type !== 'ouvrage' ? F.AIDE_COMPOSANTS_APRES : '';
+    aideComposants.hidden = !aideComposants.textContent;
     if (!bouton) return;
-    const bloque = enCours || introuvable || type === 'ouvrage' || (unitesEnEchec && !texte);
+    const bloque = enCours || introuvable || (unitesEnEchec && !texte);
     const pret = !bloque && (lu ? Object.keys(changements()).length > 0 : /\S/.test(libelle.input.value));
     bouton.disabled = !pret;
     bouton.classList.toggle('bouton-principal', pret || enCours);
@@ -196,7 +225,7 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
 
   /** Refus `{ ok: false, code?, erreurs }` : chaque message sous son champ, le reste dans la zone générale ; conflit : « Recharger la fiche » ; disparu : Enregistrer grisé. */
   function montrerRefus(r) {
-    const caches = F.sansPrixNiUnite(typeCourant()) ? ['unite', 'prixAchat'] : [];
+    const caches = F.champsCaches(typeCourant());
     const { parChamp, general: autres, premier, rares: avecRares } = F.repartirErreurs(r?.erreurs, caches);
     for (const [c, m] of Object.entries(parChamp)) { blocs[c].bloc.querySelector('[data-erreur]').textContent = m; blocs[c].input.classList.add('invalide'); }
     general.textContent = autres.length ? autres.join(' ') : (premier ? '' : messagesRefus(r?.erreurs));
@@ -216,6 +245,7 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
       if (!r.article) { effacerErreurs(); montrerRefus({ code: 'introuvable', erreurs: { general: F.MESSAGE_ARTICLE_DISPARU }, ...r.refus }); return; }
       lu = r.article;
       attendu = lu.modifieLe;
+      if (composition && r.composition) composition.poser(r.composition);
       effacerErreurs();
       poserValeurs(lu);
       maj();
@@ -229,11 +259,14 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
     poserEnCours(true);
     effacerErreurs();
     try {
+      await composition?.attendre(); // un geste sur les composants en cours : Enregistrer part avec l'attendu qu'il rend
       const type = typeCourant();
       const r = lu ? await D.modifierArticle(id, changements(), attendu) : await D.creerArticle(F.articleACreer(saisie(), type));
       if (r?.ok === true) {
         toast(lu ? 'Article enregistré' : 'Article ajouté');
         recharger();
+        // Nouvel ouvrage (ou article devenu ouvrage) : la fiche se rouvre sur lui, pour ajouter ses composants.
+        if (r.article?.type === 'ouvrage' && lu?.type !== 'ouvrage' && typeof r.article.id === 'string') rouvrirSur = r.article.id;
         return true;
       }
       montrerRefus(r);
@@ -252,6 +285,7 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
     if (enCours) return false;
     poserEnCours(true); // de la confirmation jusqu'à la réponse du serveur
     effacerErreurs();
+    await composition?.attendre();
     let attenduRemise = null;
     try {
       return await retirerAvecAnnulation({
@@ -279,6 +313,7 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
     if (enCours) return false;
     poserEnCours(true);
     effacerErreurs();
+    await composition?.attendre();
     try {
       const r = await D.activerArticle(id, true, attendu);
       if (r?.ok === true) { toast('Article réactivé'); recharger(); return true; }
@@ -313,6 +348,7 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
       bouton.dataset.action = 'enregistrer-article';
       if (lu) { boutonGauche = boutons[0]; boutonGauche.dataset.action = actif ? 'desactiver-article' : 'reactiver-article'; }
       maj();
+      if (focusComposants && composition) composition.focusRecherche(); // avant le focus automatique de la fenêtre (qui ne vole pas un focus déjà dans la boîte)
       corps.addEventListener('input', maj);
       corps.addEventListener('change', maj);
       boite.addEventListener('keydown', async (e) => {
@@ -322,4 +358,5 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
       });
     },
   });
+  if (rouvrirSur && !estQuitte()) await ouvrirFicheArticle({ ...options, id: rouvrirSur, focusComposants: true });
 }

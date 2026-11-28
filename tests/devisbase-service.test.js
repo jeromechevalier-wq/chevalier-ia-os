@@ -6,8 +6,11 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
   creerDevisBase, ErreurDevisBase, LECTURES_DEVISBASE, ECRITURES_DEVISBASE, RPC_DEVISBASE, ACTIONS_DEVISBASE, VOIES_DEVISBASE, COLONNES_ARTICLE, COLONNES_FAMILLE,
-  COLONNES_JAMAIS_RENDUES, CHAMPS_ARTICLE_ECRIVABLES, CHAMPS_FAMILLE_ECRIVABLES, lecteurDevisBase, MESSAGE_OUVRAGE, MESSAGE_PAS_INSTALLE, borneAttendu,
+  COLONNES_JAMAIS_RENDUES, CHAMPS_ARTICLE_ECRIVABLES, CHAMPS_FAMILLE_ECRIVABLES, lecteurDevisBase, MESSAGE_PAS_INSTALLE, borneAttendu,
   MESSAGE_DEPART_DEJA, MESSAGE_DEPART_NON_VIDE, ACTIONS_LECTURE, prixDeVente,
+  COLONNES_COMPOSANT, calculerPrixOuvrage, articleRendu, RefusAnnule, MESSAGE_PAS_OUVRAGE, MESSAGE_OUVRAGE_DESACTIVE, MESSAGE_COMPOSANT_ABSENT, MESSAGE_QUANTITE_TROP_GRANDE,
+  MESSAGE_PLAFOND_COMPOSANTS, MESSAGE_OUVRAGE_RESTE, messageComposantDevientOuvrage, messageComposantDevientTexte, messageDoublon, CONTRAINTES_UNIQUES, CONTRAINTES_CHECK,
+  CONTRAINTES_ETRANGERES, DETAILS_P0001, ACTIONS_COMPOSITION,
 } from '../functions/src/base/devis-base.js';
 import { creerAppelDevisBase, devisBaseAllume, ligneDeJournalDevisBase, MESSAGE_ETEINT } from '../functions/src/devisbase-appel.js';
 import { validerConfiguration, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
@@ -15,6 +18,7 @@ import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { MODULES_DECLARES } from '../functions/partage/registre.js';
 import { FAMILLES_PAR_DEFAUT, typeDeFamille } from '../functions/partage/devis-familles.js';
+import { calculerOuvrage, erreursOuvrage } from '../functions/partage/devis-ouvrages.js';
 
 const ESPACE = 'espace-essai';
 const EMAIL = 'lea@exemple.fr';
@@ -27,7 +31,8 @@ const COLS_ARTICLES = ['id:uuid', 'libelle:text', 'libelle_normalise:text', 'uni
   'prix_vente_force:numeric', 'marge:numeric', 'reference:text', 'marque:text', 'famille_id:uuid', 'url_source:text', 'actif:boolean', ...SOCLE];
 const COLS_FAMILLES = ['id:uuid', 'nom:text', 'nom_normalise:text', 'parent_id:uuid', 'type:text', 'cle_depart:text', 'actif:boolean', ...SOCLE];
 const rel = (relation, cols) => cols.map((c) => ({ relation, colonne: c.split(':')[0], type: c.split(':')[1] }));
-const RELATIONS = [...rel('articles_vente', COLS_ARTICLES), ...rel('familles_articles', COLS_FAMILLES), ...rel('factures', ['id:uuid', 'numero:text'])];
+const COLS_COMPOSANTS = ['id:uuid', 'ouvrage_id:uuid', 'composant_id:uuid', 'quantite:numeric', 'ordre:integer', 'actif:boolean', ...SOCLE];
+const RELATIONS = [...rel('articles_vente', COLS_ARTICLES), ...rel('familles_articles', COLS_FAMILLES), ...rel('ouvrages_composants', COLS_COMPOSANTS), ...rel('factures', ['id:uuid', 'numero:text'])];
 const FONCTIONS = [
   { nom: 'liste_unites_vente', ensemble: false, composite: false, vide: false, noms: [], modes: [], types: [] },
   { nom: 'normaliser_unite_vente', ensemble: false, composite: false, vide: false, noms: ['t'], modes: [], types: ['text'] },
@@ -57,10 +62,10 @@ const articleDe = (id, champs = {}) => ({
 });
 
 /** Faux `pg` : une petite base en mémoire qui comprend le SQL fabriqué par porte-requetes.js. `erreur(sql)` : lève une erreur choisie. */
-function fausseBase({ familles = famillesDepart(), articles = [], relations = RELATIONS, erreur = () => null, horloge = () => '2026-11-28T10:05:00.456Z' } = {}) {
+function fausseBase({ familles = famillesDepart(), articles = [], composants = [], relations = RELATIONS, erreur = () => null, horloge = () => '2026-11-28T10:05:00.456Z' } = {}) {
   const journal = [];
   const liberes = [];
-  const tables = { familles_articles: familles, articles_vente: articles };
+  const tables = { familles_articles: familles, articles_vente: articles, ouvrages_composants: composants };
   let n = 100;
   const lireWhere = (sql, valeurs) => {
     const conds = [];
@@ -258,11 +263,11 @@ describe('S3 transaction', () => {
 
 describe('S4 listes fermées', () => {
   test('S4.1 listes figées (deepEqual)', () => {
-    assert.deepEqual(LECTURES_DEVISBASE, ['articles_vente', 'familles_articles']);
-    assert.deepEqual(ECRITURES_DEVISBASE, ['articles_vente', 'familles_articles']);
+    assert.deepEqual(LECTURES_DEVISBASE, ['articles_vente', 'familles_articles', 'ouvrages_composants']); // PR 3c-2 : ouvrages_composants
+    assert.deepEqual(ECRITURES_DEVISBASE, ['articles_vente', 'familles_articles', 'ouvrages_composants']);
     assert.deepEqual(RPC_DEVISBASE, ['liste_unites_vente', 'normaliser_unite_vente']);
     assert.deepEqual(VOIES_DEVISBASE, ['navigateur', 'assistant']);
-    assert.deepEqual(ACTIONS_DEVISBASE, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart']); // PR 3b-1 : poser_familles_depart ajoutée à la fin
+    assert.deepEqual(ACTIONS_DEVISBASE, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart', 'lire_ouvrage', 'ajouter_composant', 'modifier_composant', 'retirer_composant']); // PR 3b-1 : poser_familles_depart ; PR 3c-2 : les quatre actions des ouvrages, à la fin
     assert.deepEqual(COLONNES_ARTICLE, ['id', 'libelle', 'unite', 'prix_achat', 'code', 'taux_tva', 'type', 'prix_vente_force', 'marge', 'reference', 'marque', 'famille_id', 'url_source', 'actif', 'cree_le', 'modifie_le']);
     assert.deepEqual(COLONNES_FAMILLE, ['id', 'nom', 'parent_id', 'type', 'cle_depart', 'actif', 'modifie_le']);
     assert.deepEqual(COLONNES_JAMAIS_RENDUES, ['espace_id', 'cree_par', 'modifie_par', 'par_ou', 'archive_le', 'archive_par', 'libelle_normalise', 'code_normalise', 'nom_normalise']);
@@ -367,15 +372,17 @@ describe('S7 nombres', () => {
 });
 
 describe('S8 types', () => {
-  test('S8.1 type hors des 7 valeurs refusé ; ouvrage refusé (donné ou déduit de la famille)', async () => {
+  test('S8.1 type hors des 7 valeurs refusé ; ouvrage ACCEPTÉ depuis la PR 3c-2 (donné ou déduit de la famille), sans prix d\'achat', async () => {
     let r = await service().executer({ action: 'creer_article', article: { libelle: 'x', unite: 'u', prixAchat: 1, type: 'magie' } });
     assert.ok(r.erreurs.type);
     r = await service().executer({ action: 'creer_article', article: { libelle: 'x', unite: 'u', type: 'ouvrage' } });
-    assert.deepEqual(r.erreurs, { type: MESSAGE_OUVRAGE });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.article.type, 'ouvrage');
     const { base, executer } = service();
     r = await executer({ action: 'creer_article', article: { libelle: 'x', unite: 'u', familleId: FO } });
-    assert.deepEqual(r.erreurs, { type: MESSAGE_OUVRAGE });
-    assert.equal(ecritures(base).length, 0);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.article.type, 'ouvrage');
+    assert.equal(ecritures(base).length, 1);
   });
   test('S8.2 type déduit de la colonne type de la famille de premier niveau (uuid) ; type contraire à la famille refusé', async () => {
     let r = await service().executer({ action: 'creer_article', article: { libelle: 'x', unite: 'u', prixAchat: 1, familleId: F1A } });
@@ -759,5 +766,337 @@ describe('S19 prix de vente rendu par le service (règle « une porte par action
     assert.deepEqual([lu.article.prixVente, lu.article.margeAppliquee], [120, 20]);
     const c = await executer({ action: 'creer_article', article: { libelle: 'Prise double', unite: 'u', prixAchat: 100, marge: 20 } });
     assert.deepEqual([c.article.prixVente, c.article.margeAppliquee], [120, 20]);
+  });
+});
+
+// ———————————————————— PR 3c-2 : les ouvrages (composer un ouvrage, son prix calculé par le service)
+
+describe('S20 ouvrages (PR 3c-2)', () => {
+  const O = uuid(21); // l'ouvrage « Pose de prises »
+  const P = uuid(22); // « Prise double », 100 €, marge 20
+  const B = uuid(23); // « Boîte d'encastrement », 40 €, marge 50
+  const TX = uuid(24); // ligne de texte
+  const DS = uuid(25); // article désactivé
+  const O2 = uuid(26); // un autre ouvrage
+  const NV = uuid(27); // « Gaine », 5 €, dans aucun ouvrage
+  const L1 = uuid(31);
+  const L2 = uuid(32);
+  const PERIME = '2026-11-28T09:00:00.000Z';
+  const ouvrageDe = (id, champs = {}) => articleDe(id, { libelle: 'Pose de prises', unite: 'u', prix_achat: null, code: null, type: 'ouvrage', marge: null, famille_id: FO, ...champs });
+  const catalogue = () => [
+    ouvrageDe(O), articleDe(P, { libelle: 'Prise double', unite: 'u', prix_achat: '100.00', marge: '20', code: 'PR-01' }),
+    articleDe(B, { libelle: 'Boîte d’encastrement', unite: 'u', prix_achat: 40, marge: 50, code: 'BO-01' }),
+    articleDe(TX, { libelle: 'Mention de garantie', unite: null, prix_achat: null, code: null, type: 'texte', famille_id: F2 }),
+    articleDe(DS, { libelle: 'Interrupteur ancien', prix_achat: 10, code: null, actif: false }),
+    ouvrageDe(O2, { libelle: 'Pose de luminaires' }),
+    articleDe(NV, { libelle: 'Gaine', unite: 'm', prix_achat: 5, code: null }),
+  ];
+  const ligneDe = (id, ouvrage, composant, quantite, ordre, champs = {}) => ({ id, ouvrage_id: ouvrage, composant_id: composant, quantite, ordre, actif: true, cree_le: T0, modifie_le: T0, espace_id: ESPACE, cree_par: EMAIL, par_ou: 'ecran', ...champs });
+  const exemple = () => [ligneDe(L1, O, P, '2', 1), ligneDe(L2, O, B, '0.5', 2)];
+  /** Horloge qui avance d'une milliseconde à chaque écriture (le socle date chaque mise à jour). */
+  const horlogeQuiAvance = () => { let t = 0; return () => new Date(Date.UTC(2026, 10, 28, 10, 5, 0, ++t)).toISOString(); };
+  const avec = (options = {}) => service({ base: fausseBase({ articles: catalogue(), horloge: horlogeQuiAvance(), ...options }) });
+  const ecrituresComposants = (base) => base.sqls().filter((s) => s.startsWith('update public."ouvrages_composants"') || s.startsWith('insert into public."ouvrages_composants"'));
+
+  test('O1 créer un ouvrage : famille de type ouvrage, sans prix d\'achat, sans composant, sans erreur « composants » ; prix d\'achat non vide refusé (texte de 0.1.0)', async () => {
+    const { base, executer } = service();
+    const r = await executer({ action: 'creer_article', article: { libelle: 'Pose de prises', familleId: FO, unite: 'u', prixAchat: '', marge: '' } });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.article.type, 'ouvrage');
+    assert.equal(r.article.prixAchat, null);
+    assert.equal(r.article.prixVente, null);
+    assert.deepEqual(r.article.ouvrage, { prixAchat: null, prixVente: null, margeBrute: null, tauxMarge: null, nombreComposants: 0, alertes: erreursOuvrage({ composants: [] }, {}) });
+    assert.deepEqual(ecritures(base).map((s) => s.slice(0, 35).trim()), ['insert into public."articles_vente"']);
+    const refuse = await service().executer({ action: 'creer_article', article: { libelle: 'Pose de prises', familleId: FO, unite: 'u', prixAchat: '12' } });
+    assert.deepEqual(refuse, { ok: false, erreurs: { prixAchat: 'Un ouvrage n’a pas de prix d’achat : il se calcule à partir de ses composants.' } });
+    const sansFamille = await service().executer({ action: 'creer_article', article: { libelle: 'Forfait', type: 'ouvrage' } });
+    assert.equal(sansFamille.ok, true, JSON.stringify(sansFamille));
+    assert.equal(sansFamille.article.unite, 'u', 'unité u par défaut');
+  });
+
+  test('O5 l\'exemple (2 × 100 € à 20 %, 0,5 × 40 € à 50 %) : 220,00 / 270,00 / 50,00 / 22,73 %, le résultat de calculerOuvrage ; lire_ouvrage trie par ordre', async () => {
+    const attendu = calculerOuvrage({ composants: [{ articleId: P, quantite: 2 }, { articleId: B, quantite: 0.5 }] },
+      { [P]: { libelle: 'Prise double', prixAchat: 100, marge: 20 }, [B]: { libelle: 'Boîte', prixAchat: 40, marge: 50 } }, null);
+    assert.deepEqual([attendu.deboursSecHT, attendu.prixVenteHT, attendu.margeBruteHT, attendu.tauxMarge], [220, 270, 50, 22.73]);
+    const { base, executer } = avec({ composants: [ligneDe(L2, O, B, '0.5', 2), ligneDe(L1, O, P, '2', 1)] });
+    const r = await executer({ action: 'lire_ouvrage', id: O });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(r.calcul, { prixAchat: attendu.deboursSecHT, prixVente: attendu.prixVenteHT, margeBrute: attendu.margeBruteHT, tauxMarge: attendu.tauxMarge, alertes: [] });
+    assert.deepEqual(r.composants.map((c) => [c.composantId, c.quantite, c.ordre, c.prixVenteUnitaire, c.totalAchat, c.totalVente, c.manquant]), [[P, 2, 1, 120, 200, 240, false], [B, 0.5, 2, 60, 20, 30, false]]);
+    assert.equal(r.article.modifieLe, T0);
+    assert.equal(r.article.prixVente, 270);
+    assert.equal(r.article.margeAppliquee, null);
+    assert.deepEqual(r.article.ouvrage, { prixAchat: 220, prixVente: 270, margeBrute: 50, tauxMarge: 22.73, nombreComposants: 2, alertes: [] });
+    assert.equal(base.sqls()[0], 'begin read only');
+    for (const c of COLONNES_JAMAIS_RENDUES) assert.ok(!(c in r.article) && !r.composants.some((x) => c in x), c);
+  });
+
+  test('O5 lister_articles et lire_article rendent l\'objet `ouvrage` ; un article simple ne change pas ; lectures par lots (pas une lecture par ouvrage) ; aucune requête de plus sans ouvrage', async () => {
+    const { base, executer } = avec({ composants: [...exemple(), ligneDe(uuid(33), O2, DS, 1, 1)] });
+    const l = await executer({ action: 'lister_articles', actif: true });
+    const o = l.articles.find((a) => a.id === O);
+    assert.deepEqual(o.ouvrage, { prixAchat: 220, prixVente: 270, margeBrute: 50, tauxMarge: 22.73, nombreComposants: 2, alertes: [] });
+    assert.equal(o.prixVente, 270);
+    const o2 = l.articles.find((a) => a.id === O2);
+    assert.equal(o2.ouvrage.alertes[0], 'Composant « Interrupteur ancien » : article désactivé. Il est compté pour 0 € : retire-le ou remplace-le.');
+    assert.equal(o2.prixVente, 0);
+    const simple = l.articles.find((a) => a.id === P);
+    assert.deepEqual([simple.prixVente, simple.margeAppliquee, 'ouvrage' in simple], [120, 20, false]);
+    const lectures = base.sqls().filter((s) => s.startsWith('select "'));
+    assert.equal(lectures.filter((s) => s.includes('"ouvrages_composants"')).length, 1, 'une lecture des composants pour toute la page');
+    assert.equal(lectures.filter((s) => s.includes('"articles_vente"')).length, 2, 'la page, puis les composants absents de la page (le désactivé)');
+    assert.match(lectures.find((s) => s.includes('"ouvrages_composants"')), /"ouvrage_id" = any\(\$1\) and "actif" is true order by "ouvrage_id" asc, "ordre" asc, "cree_le" asc, "id" asc/);
+    const lu = await executer({ action: 'lire_article', id: O });
+    assert.equal(lu.article.ouvrage.prixAchat, 220);
+    // Sans ouvrage : la suite de requêtes de la PR 3b-1, sans rien de plus.
+    const seul = service({ base: fausseBase({ articles: [articleDe(A1)] }) });
+    await seul.executer({ action: 'lister_articles' });
+    await seul.executer({ action: 'lire_article', id: A1 });
+    assert.ok(!seul.base.sqls().some((s) => s.includes('ouvrages_composants')));
+  });
+
+  test('O5 calculerPrixOuvrage : composant introuvable compté 0 € avec l\'alerte de 0.1.0 ; prix forcé d\'un composant ignoré ; ligne retirée ignorée', () => {
+    const c = calculerPrixOuvrage({ id: O }, [ligneDe(L1, O, P, 1, 1), ligneDe(L2, O, uuid(98), 3, 2), ligneDe(uuid(35), O, B, 9, 3, { actif: false })],
+      [articleDe(P, { prix_achat: 100, marge: 20, prix_vente_force: 999 }), articleDe(B, { prix_achat: 40 })]);
+    assert.equal(c.prixVente, 120);
+    assert.equal(c.nombreComposants, 2);
+    assert.equal(c.composants[1].manquant, true);
+    assert.equal(c.composants[1].totalVente, 0);
+    assert.match(c.alertes[0], /article introuvable\. Il est compté pour 0 €/);
+  });
+
+  test('O2 ajouter un composant : ordre = plus grand + 1, verrou de l\'ouvrage EN PREMIER, réponse de lire_ouvrage avec le nouvel attendu, un signal après le commit', async () => {
+    const { base, executer, signaux } = avec({ composants: [ligneDe(L1, O, P, '2', 7)] });
+    const r = await executer({ action: 'ajouter_composant', ouvrageId: O, composantId: B, quantite: '0,5', attendu: T0 });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.match(ecritures(base)[0], /^update public\."articles_vente" set "type" = \$1 where "id" = \$2 and "modifie_le" >= \$3 and "modifie_le" < \$4 returning/);
+    const ins = base.journal.find((j) => j.sql.startsWith('insert into public."ouvrages_composants"'));
+    assert.deepEqual(ins.valeurs, [O, B, 0.5, 8]);
+    assert.deepEqual(r.composants.map((c) => c.composantId), [P, B]);
+    assert.deepEqual([r.calcul.prixAchat, r.calcul.prixVente], [220, 270]);
+    assert.notEqual(r.article.modifieLe, T0);
+    assert.equal(r.article.modifieLe, base.tables.articles_vente.find((a) => a.id === O).modifie_le);
+    assert.equal(base.sqls()[0], 'begin');
+    assert.deepEqual(signaux.map((s) => [s.objet, s.apres]), [['articles', 'commit']]);
+    assert.ok(!('ecrit' in r));
+  });
+
+  test('O2 ordre plafonné à 1000 ; composant inconnu (ou d\'un autre espace, invisible) : texte d\'erreursOuvrage ; identifiants mal formés et attendu absent refusés sans ouvrir la base', async () => {
+    const { base, executer } = avec({ composants: [ligneDe(L1, O, P, 1, 1000)] });
+    const r = await executer({ action: 'ajouter_composant', ouvrageId: O, composantId: B, quantite: 1, attendu: T0 });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(base.journal.find((j) => j.sql.startsWith('insert into public."ouvrages_composants"')).valeurs[3], 1000);
+    const inconnu = await avec().executer({ action: 'ajouter_composant', ouvrageId: O, composantId: FX, quantite: 1, attendu: T0 });
+    assert.deepEqual(inconnu, { ok: false, erreurs: { composantId: erreursOuvrage({ id: O, composants: [{ articleId: FX, quantite: 1 }] }, {})[0] } });
+    const s = avec();
+    assert.equal((await s.executer({ action: 'ajouter_composant', ouvrageId: 'pas-un-uuid', composantId: B, quantite: 1, attendu: T0 })).code, 'introuvable');
+    assert.ok((await s.executer({ action: 'ajouter_composant', ouvrageId: O, composantId: 'x', quantite: 1, attendu: T0 })).erreurs.composantId);
+    assert.ok((await s.executer({ action: 'ajouter_composant', ouvrageId: O, composantId: B, quantite: 1 })).erreurs.attendu);
+    assert.equal(s.base.journal.length, 0);
+  });
+
+  test('O2 l\'ouvrage : introuvable, pas un ouvrage, désactivé → refus, rien d\'écrit ; lire_ouvrage d\'un article simple → « Cet article n’est pas un ouvrage. »', async () => {
+    let s = avec();
+    assert.equal((await s.executer({ action: 'ajouter_composant', ouvrageId: uuid(97), composantId: B, quantite: 1, attendu: T0 })).code, 'introuvable');
+    assert.deepEqual(await s.executer({ action: 'ajouter_composant', ouvrageId: P, composantId: B, quantite: 1, attendu: T0 }), { ok: false, erreurs: { general: MESSAGE_PAS_OUVRAGE } });
+    assert.equal(ecritures(s.base).length, 0);
+    s = service({ base: fausseBase({ articles: [ouvrageDe(O, { actif: false }), articleDe(B)] }) });
+    assert.deepEqual(await s.executer({ action: 'ajouter_composant', ouvrageId: O, composantId: B, quantite: 1, attendu: T0 }), { ok: false, erreurs: { general: MESSAGE_OUVRAGE_DESACTIVE } });
+    assert.deepEqual(await avec().executer({ action: 'lire_ouvrage', id: P }), { ok: false, code: 'introuvable', erreurs: { general: MESSAGE_PAS_OUVRAGE } });
+    assert.equal((await avec().executer({ action: 'lire_ouvrage', id: uuid(97) })).code, 'introuvable');
+    const sansBase = avec();
+    assert.equal((await sansBase.executer({ action: 'lire_ouvrage', id: 'x' })).code, 'introuvable');
+    assert.equal(sansBase.base.journal.length, 0);
+  });
+
+  test('O3 changer la quantité : « 2,5 » → 2.5 sur la ligne (id et date de la ligne), après le verrou de l\'ouvrage ; un composant désactivé garde une quantité modifiable', async () => {
+    const { base, executer } = avec({ composants: [...exemple(), ligneDe(uuid(34), O, DS, 1, 3)] });
+    const r = await executer({ action: 'modifier_composant', ouvrageId: O, composantId: P, quantite: '2,5', attendu: T0 });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const ecr = ecritures(base);
+    assert.match(ecr[0], /^update public\."articles_vente"/);
+    assert.match(ecr[1], /^update public\."ouvrages_composants" set "quantite" = \$1 where "id" = \$2 and "modifie_le" >= \$3/);
+    assert.equal(base.tables.ouvrages_composants.find((l) => l.id === L1).quantite, 2.5);
+    assert.equal(r.composants.find((c) => c.composantId === P).quantite, 2.5);
+    const r2 = await executer({ action: 'modifier_composant', ouvrageId: O, composantId: DS, quantite: 4, attendu: r.article.modifieLe });
+    assert.equal(r2.ok, true, JSON.stringify(r2));
+    assert.deepEqual(await executer({ action: 'modifier_composant', ouvrageId: O, composantId: B, quantite: 1, attendu: T0 }), { ok: false, code: 'conflit', erreurs: { general: 'Cet article a été modifié entre-temps : recharge-le.' } });
+    assert.deepEqual(await executer({ action: 'modifier_composant', ouvrageId: O, composantId: NV, quantite: 1, attendu: r2.article.modifieLe }), { ok: false, erreurs: { composantId: MESSAGE_COMPOSANT_ABSENT } });
+  });
+
+  test('O4 retirer : la ligne passe à actif = false (jamais de delete) ; retirer le dernier est permis → aucun composant, prix null, alerte de 0.1.0', async () => {
+    const { base, executer } = avec({ composants: exemple() });
+    let r = await executer({ action: 'retirer_composant', ouvrageId: O, composantId: P, attendu: T0 });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.match(ecritures(base)[1], /^update public\."ouvrages_composants" set "actif" = \$1 where/);
+    assert.equal(base.tables.ouvrages_composants.find((l) => l.id === L1).actif, false);
+    assert.deepEqual(r.composants.map((c) => c.composantId), [B]);
+    r = await executer({ action: 'retirer_composant', ouvrageId: O, composantId: B, attendu: r.article.modifieLe });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(r.composants, []);
+    assert.deepEqual(r.calcul, { prixAchat: null, prixVente: null, margeBrute: null, tauxMarge: null, alertes: erreursOuvrage({ composants: [] }, {}) });
+    assert.equal(r.article.prixVente, null);
+    assert.ok(!base.sqls().some((s) => /^delete/.test(s)));
+    assert.deepEqual(await executer({ action: 'retirer_composant', ouvrageId: O, composantId: B, attendu: r.article.modifieLe }), { ok: false, erreurs: { composantId: MESSAGE_COMPOSANT_ABSENT } });
+  });
+
+  test('O7 boucle refusée : l\'ouvrage lui-même, ou un ouvrage comme composant (profondeur 1) → composantId (texte d\'erreursOuvrage), rien d\'écrit, pas de signal ; P0001 composant_ouvrage → composantId, rollback', async () => {
+    const { base, executer, signaux } = avec();
+    const articles = Object.fromEntries(catalogue().map((a) => [a.id, { libelle: a.libelle, type: a.type, actif: a.actif }]));
+    let r = await executer({ action: 'ajouter_composant', ouvrageId: O, composantId: O, quantite: 1, attendu: T0 });
+    assert.deepEqual(r, { ok: false, erreurs: { composantId: erreursOuvrage({ id: O, composants: [{ articleId: O, quantite: 1 }] }, articles)[0] } });
+    assert.match(r.erreurs.composantId, /ne peut pas se contenir lui-même/);
+    r = await executer({ action: 'ajouter_composant', ouvrageId: O, composantId: O2, quantite: 1, attendu: T0 });
+    assert.deepEqual(r, { ok: false, erreurs: { composantId: erreursOuvrage({ id: O, composants: [{ articleId: O2, quantite: 1 }] }, articles)[0] } });
+    assert.match(r.erreurs.composantId, /ne peut pas en contenir un autre/);
+    assert.equal(ecritures(base).length, 0);
+    assert.equal(signaux.length, 0);
+    const p = avec({ erreur: (sql) => (sql.startsWith('insert into public."ouvrages_composants"') ? Object.assign(new Error('pg dit x'), { code: 'P0001', detail: 'composant_ouvrage' }) : null) });
+    r = await p.executer({ action: 'ajouter_composant', ouvrageId: O, composantId: B, quantite: 1, attendu: T0 });
+    assert.deepEqual(r, { ok: false, erreurs: { composantId: DETAILS_P0001.composant_ouvrage[1] } });
+    assert.equal(p.base.sqls().at(-1), 'rollback');
+    assert.ok(!p.base.sqls().includes('commit'));
+    assert.equal(p.signaux.length, 0);
+  });
+
+  test('O8 quantité refusée : 0, -1, « abc », « 1,2345 », vide (textes d\'erreursOuvrage), 2 000 000 (« trop grande ») → quantite, rien d\'écrit ; 23514 quantite_check → quantite', async () => {
+    for (const [q, n] of [[0, 0], [-1, -1], ['abc', null], ['1,2345', 1.2345], ['', null]]) {
+      const s = avec({ composants: exemple() });
+      const m = await s.executer({ action: 'modifier_composant', ouvrageId: O, composantId: P, quantite: q, attendu: T0 });
+      assert.deepEqual(m, { ok: false, erreurs: { quantite: erreursOuvrage({ composants: [{ articleId: P, quantite: n }] }, { [P]: { libelle: 'Prise double', actif: true } })[0] } }, String(q));
+      const a = await s.executer({ action: 'ajouter_composant', ouvrageId: O, composantId: NV, quantite: q, attendu: T0 });
+      assert.deepEqual(a, { ok: false, erreurs: { quantite: erreursOuvrage({ composants: [{ articleId: NV, quantite: n }] }, { [NV]: { libelle: 'Gaine', actif: true } })[0] } }, String(q));
+      assert.equal(ecritures(s.base).length, 0);
+      assert.equal(s.signaux.length, 0);
+    }
+    const s = avec();
+    for (const q of ['2000000', 2_000_000, '1 000 001']) {
+      const r = await s.executer({ action: 'ajouter_composant', ouvrageId: O, composantId: P, quantite: q, attendu: T0 });
+      assert.deepEqual(r, { ok: false, erreurs: { quantite: MESSAGE_QUANTITE_TROP_GRANDE } }, String(q));
+    }
+    assert.equal(ecritures(s.base).length, 0);
+    const p = avec({ erreur: (sql) => (sql.startsWith('insert into public."ouvrages_composants"') ? Object.assign(new Error('x'), { code: '23514', constraint: 'ouvrages_composants_quantite_check' }) : null) });
+    const r = await p.executer({ action: 'ajouter_composant', ouvrageId: O, composantId: P, quantite: 1, attendu: T0 });
+    assert.deepEqual(Object.keys(r.erreurs), ['quantite']);
+    assert.equal(p.base.sqls().at(-1), 'rollback');
+  });
+
+  test('O9 doublon (« Augmente sa quantité »), texte, désactivé refusés ; 30 composants actifs → le 31e refusé ; 23505 ouvrages_composants_unique → composantId', async () => {
+    const { base, executer } = avec({ composants: exemple() });
+    let r = await executer({ action: 'ajouter_composant', ouvrageId: O, composantId: P, quantite: 1, attendu: T0 });
+    assert.match(r.erreurs.composantId, /« Prise double » : cet article est déjà dans l’ouvrage\. Augmente sa quantité au lieu de l’ajouter deux fois\./);
+    r = await executer({ action: 'ajouter_composant', ouvrageId: O, composantId: TX, quantite: 1, attendu: T0 });
+    assert.match(r.erreurs.composantId, /c’est une ligne de texte, sans prix/);
+    r = await executer({ action: 'ajouter_composant', ouvrageId: O, composantId: DS, quantite: 1, attendu: T0 });
+    assert.match(r.erreurs.composantId, /cet article est désactivé/);
+    assert.equal(ecritures(base).length, 0);
+    const trente = Array.from({ length: 30 }, (_, i) => ligneDe(uuid(200 + i), O, uuid(300 + i), 1, i + 1));
+    const plein = avec({ composants: trente });
+    assert.deepEqual(await plein.executer({ action: 'ajouter_composant', ouvrageId: O, composantId: P, quantite: 1, attendu: T0 }), { ok: false, erreurs: { composantId: MESSAGE_PLAFOND_COMPOSANTS } });
+    assert.equal(ecritures(plein.base).length, 0);
+    const p = avec({ erreur: (sql) => (sql.startsWith('insert into public."ouvrages_composants"') ? Object.assign(new Error('x'), { code: '23505', constraint: 'ouvrages_composants_unique' }) : null) });
+    assert.deepEqual(await p.executer({ action: 'ajouter_composant', ouvrageId: O, composantId: P, quantite: 1, attendu: T0 }), { ok: false, erreurs: { composantId: messageDoublon('Prise double') } });
+  });
+
+  test('O10 deux personnes : attendu périmé → conflit exact, aucune écriture de composant ; après un refus, le MÊME attendu passe encore ; refus levé après le verrou → rollback', async () => {
+    const { base, executer, signaux } = avec({ composants: exemple() });
+    const r = await executer({ action: 'ajouter_composant', ouvrageId: O, composantId: NV, quantite: 3, attendu: PERIME });
+    assert.deepEqual(r, { ok: false, code: 'conflit', erreurs: { general: 'Cet article a été modifié entre-temps : recharge-le.' } });
+    assert.deepEqual(ecrituresComposants(base), []);
+    assert.equal(signaux.length, 0);
+    // Refus (doublon, quantité, plafond, composant absent) : aucun update de l'ouvrage → le même attendu passe au geste suivant.
+    for (const demande of [
+      { action: 'ajouter_composant', composantId: P, quantite: 1 }, { action: 'ajouter_composant', composantId: NV, quantite: 'abc' },
+      { action: 'modifier_composant', composantId: B, quantite: 0 }, { action: 'retirer_composant', composantId: NV },
+    ]) {
+      const n = base.journal.length;
+      const refuse = await executer({ ouvrageId: O, attendu: T0, ...demande });
+      assert.equal(refuse.ok, false);
+      assert.ok(!base.journal.slice(n).some((j) => j.sql.startsWith('update ') || j.sql.startsWith('insert ')), JSON.stringify(demande));
+    }
+    assert.equal(base.tables.articles_vente.find((a) => a.id === O).modifie_le, T0);
+    const passe = await executer({ action: 'modifier_composant', ouvrageId: O, composantId: P, quantite: 3, attendu: T0 });
+    assert.equal(passe.ok, true, JSON.stringify(passe));
+    // Le geste suivant part avec le modifieLe rendu ; l'ancien attendu tombe en conflit.
+    assert.equal((await executer({ action: 'retirer_composant', ouvrageId: O, composantId: B, attendu: T0 })).code, 'conflit');
+    assert.equal((await executer({ action: 'retirer_composant', ouvrageId: O, composantId: B, attendu: passe.article.modifieLe })).ok, true);
+    // P0001 après le verrou : rollback (le verrou n'est pas gardé).
+    const p = avec({ composants: exemple(), erreur: (sql) => (sql.startsWith('insert into public."ouvrages_composants"') ? Object.assign(new Error('x'), { code: 'P0001', detail: 'composant_inactif' }) : null) });
+    assert.deepEqual(Object.keys((await p.executer({ action: 'ajouter_composant', ouvrageId: O, composantId: NV, quantite: 1, attendu: T0 })).erreurs), ['composantId']);
+    assert.ok(p.base.sqls().includes('rollback') && !p.base.sqls().includes('commit'));
+    // La ligne du composant ne se met pas à jour (0 ligne) APRÈS le verrou : RefusAnnule → rollback, réponse conflit, pas de signal.
+    const b2 = fausseBase({ articles: catalogue(), composants: exemple(), horloge: horlogeQuiAvance() });
+    const ouvrir = b2.ouvrir;
+    const b2bis = { ...b2, ouvrir: async (...x) => { const cx = await ouvrir(...x); return { ...cx, interroger: (sql, v) => (sql.startsWith('update public."ouvrages_composants"') ? (b2.journal.push({ sql, valeurs: v }), { rows: [] }) : cx.interroger(sql, v)) }; } };
+    const s2 = service({ base: b2bis });
+    const annule = await s2.executer({ action: 'retirer_composant', ouvrageId: O, composantId: P, attendu: T0 });
+    assert.deepEqual(annule, { ok: false, code: 'conflit', erreurs: { general: 'Cet article a été modifié entre-temps : recharge-le.' } });
+    assert.equal(b2.sqls().at(-1), 'rollback');
+    assert.ok(!b2.sqls().includes('commit'));
+    assert.equal(s2.signaux.length, 0);
+    assert.ok(new RefusAnnule({ ok: false }) instanceof Error);
+  });
+
+  test('O11 changer de type : composant actif → ni ouvrage ni texte (familleId, avant écriture) ; article simple → ouvrage perd son prix d\'achat ; ouvrage → Fournitures refusé ; P0001 sous familleId', async () => {
+    const { base, executer } = avec({ composants: exemple() });
+    let r = await executer({ action: 'modifier_article', id: P, attendu: T0, patch: { familleId: FO } });
+    assert.deepEqual(r, { ok: false, erreurs: { familleId: messageComposantDevientOuvrage('Pose de prises') } });
+    r = await executer({ action: 'modifier_article', id: P, attendu: T0, patch: { familleId: F2 } });
+    assert.deepEqual(r, { ok: false, erreurs: { familleId: messageComposantDevientTexte('Pose de prises') } });
+    for (const patch of [{ familleId: F1A }, { familleId: F1A, prixAchat: '100' }, { familleId: F2 }]) {
+      r = await executer({ action: 'modifier_article', id: O, attendu: T0, patch });
+      assert.deepEqual(r, { ok: false, erreurs: { familleId: MESSAGE_OUVRAGE_RESTE } }, JSON.stringify(patch));
+    }
+    r = await executer({ action: 'modifier_article', id: O2, attendu: T0, patch: { familleId: F1A, prixAchat: '10' } });
+    assert.deepEqual(r.erreurs, { familleId: MESSAGE_OUVRAGE_RESTE }, 'même sans composant');
+    const libre = service({ base: fausseBase({ articles: [ouvrageDe(O, { famille_id: null })] }) });
+    assert.deepEqual((await libre.executer({ action: 'modifier_article', id: O, attendu: T0, patch: { type: 'fourniture', prixAchat: '10' } })).erreurs, { familleId: MESSAGE_OUVRAGE_RESTE }, 'clé type donnée sans famille');
+    assert.equal(ecritures(base).length, 0);
+    assert.equal(base.tables.ouvrages_composants.filter((l) => l.actif).length, 2, 'composants intacts');
+    // Retirer sa famille reste permis : le type ne bouge pas ; l'ouvrage modifié revient avec son calcul.
+    r = await executer({ action: 'modifier_article', id: O, attendu: T0, patch: { familleId: '' } });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.article.type, 'ouvrage');
+    assert.equal(r.article.ouvrage.prixVente, 270);
+    // Un article simple (pas composant) devient ouvrage : prix_achat → null dans le même update ; sa marge reste.
+    const s = avec();
+    const art = await s.executer({ action: 'modifier_article', id: NV, attendu: T0, patch: { familleId: FO } });
+    assert.equal(art.ok, true, JSON.stringify(art));
+    const maj = s.base.journal.find((j) => j.sql.startsWith('update public."articles_vente"'));
+    assert.match(maj.sql, /"famille_id" = \$1, "type" = \$2, "prix_achat" = \$3 where/);
+    assert.deepEqual(maj.valeurs.slice(0, 3), [FO, 'ouvrage', null]);
+    assert.equal(art.article.type, 'ouvrage');
+    // Filets de la base pendant modifier_article : sous familleId.
+    for (const detail of ['ouvrage_garde_composants', 'article_est_composant', 'composant_texte']) {
+      const p = service({ base: fausseBase({ articles: catalogue(), erreur: (sql) => (sql.startsWith('update public."articles_vente"') ? Object.assign(new Error('x'), { code: 'P0001', detail }) : null) }) });
+      const e = await p.executer({ action: 'modifier_article', id: B, attendu: T0, patch: { libelle: 'Boîte' } });
+      assert.deepEqual(Object.keys(e.erreurs), ['familleId'], detail);
+    }
+  });
+
+  test('O14 portes et listes fermées : voie n8n refusée avant la base pour les 4 actions ; lire_ouvrage en lecture seule, les 3 gestes en écriture ; cartes des contraintes ; aucune suppression ; clé en trop refusée', async () => {
+    assert.deepEqual(COLONNES_COMPOSANT, ['id', 'ouvrage_id', 'composant_id', 'quantite', 'ordre', 'actif', 'cree_le', 'modifie_le']);
+    assert.deepEqual(ACTIONS_COMPOSITION, ['ajouter_composant', 'modifier_composant', 'retirer_composant']);
+    assert.ok(ACTIONS_LECTURE.includes('lire_ouvrage'));
+    for (const a of ACTIONS_COMPOSITION) assert.ok(!ACTIONS_LECTURE.includes(a));
+    const s = avec({ composants: exemple() });
+    for (const action of ['lire_ouvrage', ...ACTIONS_COMPOSITION]) await rejette(s.executer({ action, id: O }, { voie: 'n8n', email: 'n8n' }), 'voie_refusee');
+    assert.equal(s.base.journal.length, 0);
+    for (const [a, composantId] of [['ajouter_composant', NV], ['modifier_composant', P], ['retirer_composant', P]]) {
+      const t = avec({ composants: exemple() });
+      const r = await t.executer({ action: a, ouvrageId: O, composantId, ...(a === 'retirer_composant' ? {} : { quantite: 1 }), attendu: T0 });
+      assert.equal(r.ok, true, `${a} ${JSON.stringify(r)}`);
+      assert.equal(t.base.sqls()[0], 'begin', a);
+    }
+    const r = await s.executer({ action: 'retirer_composant', ouvrageId: O, composantId: B, attendu: T0 });
+    for (const c of COLONNES_JAMAIS_RENDUES) assert.ok(!(c in r.article) && !r.composants.some((x) => c in x), c);
+    assert.equal(CONTRAINTES_UNIQUES.ouvrages_composants_unique, 'composantId');
+    assert.equal(CONTRAINTES_CHECK.ouvrages_composants_quantite_check, 'quantite');
+    assert.equal(CONTRAINTES_ETRANGERES.ouvrages_composants_composant_fk[0], 'composantId');
+    for (const d of ['ouvrage_pas_ouvrage', 'composant_ouvrage', 'composant_texte', 'composant_inactif', 'ouvrage_trente_composants', 'article_est_composant', 'ouvrage_garde_composants']) assert.ok(DETAILS_P0001[d], d);
+    assert.ok(!ACTIONS_DEVISBASE.some((a) => /suppr|delete|effac/.test(a)));
+    const k = await s.executer({ action: 'ajouter_composant', ouvrageId: O, composantId: P, quantite: 1, attendu: T0, ordre: 1 });
+    assert.deepEqual(k.erreurs, { ordre: 'Champ non modifiable.' });
+    assert.deepEqual((await s.executer({ action: 'retirer_composant', ouvrageId: O, composantId: P, quantite: 1, attendu: T0 })).erreurs, { quantite: 'Champ non modifiable.' });
   });
 });

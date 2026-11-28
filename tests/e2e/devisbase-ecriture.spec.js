@@ -260,18 +260,22 @@ test('E5 code en double : le message du serveur sous « Code »', async ({ page 
 
 // ---------------------------------------------------------------- E6 : famille de type texte ou ouvrage
 
-test('E6 famille « Textes » : Unité et Prix d\'achat cachés, envoi sans unité ni prix ; famille de type ouvrage : « Les ouvrages arrivent plus tard. », Enregistrer grisé', async ({ page }, info) => {
+// PR 3c-2 : « Les ouvrages arrivent plus tard. » a disparu ; une famille de type ouvrage cache Prix d'achat HT et Marge (%) et montre l'aide sous Unité (O1).
+test('E6 famille « Textes » : Unité et Prix d\'achat cachés, envoi sans unité ni prix ; famille de type ouvrage : Prix d\'achat et Marge cachés, aide sous Unité, Enregistrer actif', async ({ page }, info) => {
   const { appels } = await simulerServeur(page);
   await poserBadge(page);
   await ouvrirCatalogue(page);
   await ouvrirAjout(page);
   await champ(page, 'libelle').fill('Mention de garantie');
   await choisirFamille(page, 'Ouvrages', 'Ouvrages');
-  await expect(fiche(page).locator('[data-role="aide-ouvrage"]')).toHaveText('Les ouvrages arrivent plus tard.');
-  await expect(enregistrer(page)).toBeDisabled();
+  await expect(fiche(page).locator('[data-role="aide-composants"]')).toHaveText('Tu ajouteras ses composants juste après l’enregistrement.');
+  await expect(fiche(page).locator('[data-bloc="prixAchat"]')).toBeHidden();
+  await expect(fiche(page).locator('[data-bloc="marge"]')).toBeHidden();
+  await expect(enregistrer(page)).toBeEnabled();
+  await expect(fiche(page)).not.toContainText('Les ouvrages arrivent plus tard.');
   await capturer(page, info, 'E6-ouvrage');
   await choisirFamille(page, 'Textes', 'Textes');
-  await expect(fiche(page).locator('[data-role="aide-ouvrage"]')).toBeHidden();
+  await expect(fiche(page).locator('[data-role="aide-composants"]')).toBeHidden();
   await expect(fiche(page).locator('[data-bloc="unite"]')).toBeHidden();
   await expect(fiche(page).locator('[data-bloc="prixAchat"]')).toBeHidden();
   await expect(fiche(page).locator('[data-role="prix-vente"]')).toBeHidden();
