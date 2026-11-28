@@ -4,11 +4,11 @@ Mise à jour : **09/11/2026, nuit « GO NUIT »** (PR 562 à 567) ; avant : **08
 
 ## Versions 2 en cours (règle « Versions de modules » du 28/11/2026)
 - **Versions 2 en cours** : Devis 0.2.0 (catalogue d'articles dans Cloud SQL) : en étude (28/11/2026), d'abord allumé chez la maison d'essai ; à rapatrier chez Jérôme quand il est satisfait (il faudra une base Cloud SQL chez lui, projet `chevalier-ia-donnees` déjà créé, instance pas encore).
-- **Devis 0.2.0 : PR 1 (migration 014) faite, non appliquée à la maison.**
+- **Devis 0.2.0 : PR 1 (migration 014) faite, appliquée à la maison d'essai le 28/11/2026.**
 - **Devis 0.2.0 : PR 2 (service `devisBase`) faite, absente chez les clients (pas de Cloud SQL), inerte tant que le module `devisbase` n'est pas déclaré (PR 3a).**
-  - PR 3a : ajouter une règle Firestore dédiée pour `devisbase_signaux` (lecture par les comptes autorisés, écriture par le serveur seul), mettre la collection dans la liste d'exclusion de la règle joker et adapter `tests/statique.test.js`. D'ici là, la règle joker laisse un compte autorisé lire ET modifier le signal : il ne porte aucune donnée (compteur, objet, heure) et l'écran ne fait jamais confiance à son contenu (il s'en sert seulement pour relire la base).
   - PR 4 : la voie `assistant` du service `devisBase` (`functions/src/base/devis-base.js`) ne contrôle aujourd'hui ni le compte ni les mentions (aucun chemin ne l'atteint : l'appel écrit `'navigateur'` en dur). À fermer dans le service lui-même : injecter `estCompteAutorise` dans `creerDevisBase` et l'exiger pour la voie `assistant`, comme `assistant-achats.js` (relecture Fable de la PR 783).
   - PR 3b : action `poser_familles_depart` (les sept familles de départ et leurs sous-familles, une seule fois par espace grâce à `cle_depart`), non faite en PR 2.
+- **Devis 0.2.0 : PR 3a (module `devisbase`, Catalogue en lecture, export, règle du signal) faite ; s'allume par le champ `modules` d'une maison seulement, jamais avec Devis 0.1.0 ; reste : 3b (écriture), 3c, 4 à 12.**
 - **Devis 0.2.0 : PR 3c-1 (migration 015 `ouvrages_composants`) faite, non appliquée à la maison ; reste 3c-2 : service (lever `MESSAGE_OUVRAGE`, écrire et retirer les composants, calcul du prix avec `calculerOuvrage`) et écran des ouvrages.**
 - **Console : afficher la version de chaque module** (demande de Jérôme du 28/11/2026).
 - Inventaire des portes en double (règle du 28/11/2026, une porte par action commune à l'écran, au MCP et à n8n) : lister les actions écrites à deux endroits, puis les ramener à une seule porte du serveur.

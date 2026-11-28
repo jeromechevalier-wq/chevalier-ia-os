@@ -7,8 +7,8 @@ import { lireModulesMaison, modulesDeLaMaison } from '../js/os/maison-modules.js
 import { remplirComptesMaison, viderComptesMaison, modulesEcranBrut } from '../js/os/comptes-maison.js';
 import { MODULES_DECLARES, verifierActivation, modulesActifsDuClient } from '../js/os/registre.js';
 
-// Les modules montables, sans leur montage (js/os/modules.js importe le code des modules) : mêmes id et même champ seulJerome.
-const TOUS = MODULES_DECLARES.map((d) => ({ id: d.id, ...(d.seulJerome ? { seulJerome: true } : {}) }));
+// Les modules montables, sans leur montage (js/os/modules.js importe le code des modules) : mêmes id et mêmes champs seulJerome et surReglage (Devis 0.2.0, 28/11/2026).
+const TOUS = MODULES_DECLARES.map((d) => ({ id: d.id, ...(d.seulJerome ? { seulJerome: true } : {}), ...(d.surReglage ? { surReglage: true } : {}) }));
 const ids = (r) => r.modules.map((m) => m.id);
 const ACHATS_SCAB = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
 const ACHATS = ['achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats'];
@@ -18,10 +18,11 @@ beforeEach(() => viderComptesMaison());
 test('1 sans réglage (champ absent ou null) : comportement d’avant — tout pour le titulaire, ni Console ni Achats pour un autre compte, accueil d’avant', () => {
   for (const brut of [undefined, null]) {
     const t = modulesDeLaMaison(TOUS, { titulaire: true, brut });
-    assert.deepEqual(ids(t), TOUS.map((m) => m.id));
+    assert.deepEqual(ids(t), TOUS.filter((m) => !m.surReglage).map((m) => m.id)); // jamais un module `surReglage` sans le champ (Devis 0.2.0)
+    assert.ok(!ids(t).includes('devisbase'));
     assert.equal(t.accueil, null);
     const a = modulesDeLaMaison(TOUS, { titulaire: false, brut });
-    assert.deepEqual(ids(a), TOUS.filter((m) => !m.seulJerome).map((m) => m.id));
+    assert.deepEqual(ids(a), TOUS.filter((m) => !m.seulJerome && !m.surReglage).map((m) => m.id));
     assert.ok(!ids(a).includes('console') && !ACHATS.some((id) => ids(a).includes(id)));
     assert.deepEqual(a.avertissements, []);
   }

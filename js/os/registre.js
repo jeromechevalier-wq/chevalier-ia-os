@@ -62,6 +62,10 @@ export const SOCLE = geler({
  *                un module sans `badge` ne change rien ;
  *  horsMenu    : `true` = le module n'a pas d'entrée dans le menu principal (il s'ouvre depuis le menu utilisateur) mais garde ses écrans et son interrupteur ;
  *                Tous les modules existent chez Jérôme comme chez les clients (décision du 18/10/2026) : plus de champ « réservé aux clients ».
+ *  surReglage  : `true` = le module n'est JAMAIS monté sans le champ `modules` d'une maison (reglages_maison/ecran) : pas au CRM de Jérôme tant que ce champ est absent,
+ *                même pour le titulaire (js/os/maison-modules.js) ; miroir du serveur (devisBaseAllume rend faux quand le champ est absent). Devis 0.2.0, 28/11/2026 ;
+ *  incompatibles : identifiants de modules (déclarés AVANT celui-ci) qui ne s'allument jamais avec lui dans un même espace : si l'un d'eux est déjà actif,
+ *                ce module est refusé par `verifierActivation` (l'ancien module continue de marcher). Devis 0.2.0 et Devis 0.1.0, décision de Jérôme du 28/11/2026.
  */
 export const MODULES_DECLARES = geler([
   {
@@ -153,6 +157,26 @@ export const MODULES_DECLARES = geler([
     outilsMcp: ['lister_articles', 'chercher_article', 'lire_reglages_devis', 'modifier_reglages_devis', 'creer_article', 'modifier_article', 'desactiver_article', 'lister_devis', 'lire_devis', 'obtenir_pdf_officiel_devis', 'creer_devis_brouillon', 'modifier_devis_brouillon', 'modifier_lignes_devis', 'annuler_derniere_modification_devis', 'creer_devis_depuis_modele', 'finaliser_devis', 'nouvelle_version_devis', 'archiver_devis', 'enregistrer_envoi_devis', 'preparer_email', 'modifier_destinataires_devis', 'recalculer_montants_affaires', 'recalculer_usage_articles', 'changer_statut_devis', 'supprimer_devis', 'rechercher_article_par_phrase', 'enregistrer_reponse_vocabulaire'],
     dependances: [],
     socle: true,
+  },
+  {
+    // Devis 0.2.0 (28/11/2026) : catalogue de vente dans la base Cloud SQL d'une maison (articles_vente, familles_articles), lu par la fonction devisBase (PR 2).
+    // seulJerome : jamais sur la plateforme des clients (pas de Cloud SQL) ; surReglage : jamais monté sans le champ `modules` d'une maison (pas chez Jérôme tant qu'il n'a pas sa base) ;
+    // incompatibles : jamais allumé avec Devis 0.1.0 dans un même espace (décision de Jérôme du 28/11/2026).
+    // Pas de `socle` en PR 3a (le catalogue ne lit aucune fiche Personnes ; à poser avec les devis, PR 7a).
+    id: 'devisbase',
+    nom: 'Devis 0.2.0',
+    libelleMenu: 'Devis 0.2.0',
+    iconeMenu: 'file-text',
+    prefixe: 'devisbase',
+    seulJerome: true,
+    surReglage: true,
+    incompatibles: ['devis'],
+    reglages: { sections: [{ id: 'reglages-export-devisbase', libelle: 'Sauvegarde du catalogue' }], resume: 'Le catalogue se lit dans la base de l’espace.' },
+    entreeMenu: 'devisbase/catalogue',
+    ecrans: [{ route: 'devisbase/catalogue', libelle: 'Catalogue', icone: 'list' }],
+    collections: [], // données dans la base de l'espace ; devisbase_signaux est écrit par le serveur seul, jamais exporté
+    outilsMcp: [], // outils MCP du catalogue : PR 4
+    dependances: [],
   },
   {
     // Veille (étape 1, lecture seule) : sources suivies, contenus détectés (vidéos, épisodes, articles) et résumés produits.
@@ -549,6 +573,13 @@ export function verifierActivation(demandes, { maison = false } = {}) {
   for (const m of MODULES_DECLARES) {
     if (!demandes_.has(m.id)) continue;
     if (m.seulJerome && (!maison || m.id === 'console')) { erreurs.push(`Le module « ${m.nom} » est réservé à Jérôme : il ne peut pas être activé chez un client.`); continue; }
+    // Modules qui ne s'allument jamais ensemble (Devis 0.2.0 / Devis 0.1.0, 28/11/2026) : le plus ancien, déjà accepté, gagne.
+    const enConflit = (m.incompatibles ?? []).filter((d) => actifs.includes(d));
+    if (enConflit.length) {
+      const noms = enConflit.map((d) => `« ${moduleDeclare(d).nom} »`).join(', ');
+      erreurs.push(`Le module « ${m.nom} » ne s'allume pas avec ${noms} : un seul des deux.`);
+      continue;
+    }
     const manquantes = m.dependances.filter((d) => !actifs.includes(d));
     if (manquantes.length) {
       const noms = manquantes.map((d) => moduleDeclare(d).nom).join(', ');

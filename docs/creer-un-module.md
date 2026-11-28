@@ -32,6 +32,8 @@ Dans `js/os/registre.js`, ajoute un objet à `MODULES_DECLARES` (`js/os/registre
 | `dependances` | modules à activer avant celui-ci (vide pour un module autonome) |
 | `socle` | `true` si le module lit les fiches Personnes du socle sans Affaires (il reçoit alors les outils du socle : `tests/registre.test.js:122`) |
 | `badge`, `horsMenu`, `ordreOnglets` | facultatifs (pastille rouge « à valider », module sans entrée de menu, ordre des onglets) |
+| `surReglage` | facultatif (28/11/2026, Devis 0.2.0) : `true` = le module n'est jamais monté sans le champ `modules` d'une maison (`reglages_maison/ecran`), même pour le titulaire (`js/os/maison-modules.js`) |
+| `incompatibles` | facultatif (28/11/2026, Devis 0.2.0) : modules déclarés AVANT celui-ci qui ne s'allument jamais avec lui ; si l'un est actif, ce module est refusé par `verifierActivation` (l'ancien gagne) |
 
 Un module absent de la fiche d'un client est invisible pour lui ; un module dont la dépendance manque est refusé (`js/os/registre.js:338` à `js/os/registre.js:390`).
 
