@@ -1,0 +1,73 @@
+# Robot « démo du devis vocal » (brief A4 et corrections Fable du 28/11/2026) : contrôle RÉDUIT, tout en fetch, AUCUN navigateur.
+# Les 1er et 16 de chaque mois : page publique lue comme un texte, santé du serveur public (anti-robot en place), catalogue,
+# puis 2 messages envoyés directement au webhook n8n ; e-mail à Jérôme depuis la boîte de Charles. Mode d'emploi : docs/robots.md.
+#
+# Dépôt PUBLIC, journal PUBLIC : le robot n'y écrit que des ✓/✗, des durées, des comptes et des codes.
+# Aucun artefact, aucun cache, rien dans le résumé du passage. Ne JAMAIS activer le journal de mise au point (ACTIONS_STEP_DEBUG)
+# sur ce workflow : il afficherait les ordres de masquage. Seules l'étape de tri et l'étape d'identité Google lisent des secrets.
+name: os - robot - démo du devis vocal
+
+on:
+  schedule:
+    # 9 h UTC = 10 h à Paris l'hiver, 11 h l'été. GitHub peut retarder un cron de plusieurs dizaines de minutes.
+    - cron: '0 9 1,16 * *'
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: "Essai : page, serveur public et catalogue seulement (aucun message à l'assistant, aucun e-mail)"
+        type: boolean
+        default: true
+      metier:
+        description: 'Métier forcé (identifiant, par exemple plombier ; vide = rotation)'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: robot-demo-vocal
+  cancel-in-progress: false
+
+jobs:
+  verifier:
+    name: Vérifier la démo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # Avant tout npm ci : masque chaque sous-valeur des secrets, puis les range dans $RUNNER_TEMP (droits 600). Aucune dépendance.
+      - name: Trier les secrets
+        env:
+          SMTP_ROBOT: ${{ secrets.SMTP_ROBOT }}
+          RECAP_DESTINATAIRE: ${{ secrets.RECAP_DESTINATAIRE }}
+          OS_DEMO_VOCAL_PROJET: ${{ secrets.OS_DEMO_VOCAL_PROJET }}
+          OS_DEMO_VOCAL_LIENS: ${{ secrets.OS_DEMO_VOCAL_LIENS }}
+        run: node scripts/robots/commun/secrets-tri.js SMTP_ROBOT RECAP_DESTINATAIRE OS_DEMO_VOCAL_PROJET OS_DEMO_VOCAL_LIENS
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Installer les dépendances du robot
+        run: npm ci --ignore-scripts --prefix scripts/robots
+
+      # Identité Google sans clé (fédération) : seulement pour un vrai passage (l'essai ne lit aucun secret Google).
+      - name: Identité Google
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.essai) }}
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
+        with:
+          workload_identity_provider: ${{ vars.ROBOT_WIF_FOURNISSEUR }}
+          service_account: ${{ secrets.OS_DEMO_VOCAL_COMPTE }}
+
+      - name: Vérifier la démo
+        env:
+          OS_DEMO_VOCAL_PAGE: ${{ vars.OS_DEMO_VOCAL_PAGE }}
+          ROBOT_ESSAI: ${{ (github.event_name == 'workflow_dispatch' && inputs.essai) && 'true' || 'false' }}
+          ROBOT_METIER: ${{ inputs.metier }}
+        run: node scripts/robots/demo-vocal/robot.js

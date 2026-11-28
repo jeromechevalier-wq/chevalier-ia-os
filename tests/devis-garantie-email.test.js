@@ -454,7 +454,11 @@ describe('5 aucune portée ni appel d’envoi Gmail dans le code du serveur ni d
   test('5 aucun fichier du serveur, des outils, du navigateur ni des scripts ne cite une portée ou une adresse d’envoi de courrier', () => {
     const trouves = [];
     for (const dossier of DOSSIERS) for (const f of fichiers(dossier)) if (ENVOI_GMAIL.test(readFileSync(join(racine, f), 'utf8'))) trouves.push(f);
-    assert.deepEqual(trouves, [], `à vérifier : ${trouves.join(', ')}`);
+    // Seule exception (28/11/2026, brief A4) : les robots GitHub envoient leur e-mail récapitulatif à Jérôme depuis la boîte de Charles, par SMTP.
+    // Un seul fichier envoie (commun/courriel.js), un seul le charge (demo-vocal/robot.js), plus le paquet des robots ; rien côté devis ni serveur.
+    const ROBOTS = ['scripts/robots/commun/courriel.js', 'scripts/robots/demo-vocal/robot.js', 'scripts/robots/package-lock.json', 'scripts/robots/package.json'];
+    assert.deepEqual(trouves.filter((f) => !ROBOTS.includes(f)), [], `à vérifier : ${trouves.join(', ')}`);
+    assert.ok(!/gmail|googleapis/i.test(ROBOTS.slice(0, 2).map((f) => readFileSync(join(racine, f), 'utf8')).join('\n')), 'les robots n\'utilisent pas l\'API Gmail');
   });
 
   test('5 le seul POST vers n8n part de coeur/n8n-sortie.js et le corps est fixe : action, espace, devisId, demandeId (aucun contenu d’e-mail)', async () => {

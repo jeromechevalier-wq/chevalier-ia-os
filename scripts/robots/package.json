@@ -1,0 +1,12 @@
+{
+  "name": "os-robots",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Robots lancés par GitHub Actions (vérification de la démo du devis vocal ; plus tard l'audit mensuel). Jamais publiés avec le site ni avec les fonctions. Versions exactes, âgées d'au moins deux semaines.",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@google-cloud/secret-manager": "7.1.1",
+    "nodemailer": "10.5.0"
+  }
+}

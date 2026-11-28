@@ -23,6 +23,7 @@ function fichiersJs(dossier, sortie = []) {
 }
 const FICHIER_SORTIE = 'functions/src/coeur/n8n-sortie.js';
 const FICHIER_ACHATS = 'functions/src/base/assistant-achats.js';
+const FICHIER_ROBOT_DEMO = 'scripts/robots/demo-vocal/n8n.js';
 const TOUS = ['functions/src', 'functions-plateforme/src', 'scripts', 'js'].flatMap((d) => fichiersJs(d));
 
 describe('S1 un seul fichier fait un POST vers n8n', () => {
@@ -30,7 +31,12 @@ describe('S1 un seul fichier fait un POST vers n8n', () => {
     const posteurs = TOUS.filter((f) => /method\s*:\s*['"`]POST['"`]|\.post\s*\(/i.test(code(lire(f))) && /n8n/i.test(code(lire(f))));
     // 2e sortie autorisée (26/11/2026) : les écritures des achats d'une maison par l'assistant (webhooks de base_parametres/connexion, hôte EXACT de n8n_url,
     // ticket neuf, redirect: 'error') : functions/src/base/assistant-achats.js, verrouillé par tests/mcp-achats-decision.test.js (C5, C9) et ci-dessous.
-    assert.deepEqual(posteurs, [FICHIER_ACHATS, FICHIER_SORTIE]);
+    // 3e sortie autorisée (28/11/2026, brief A4) : le robot GitHub de la démo du devis vocal envoie ses 2 messages au webhook de la démo
+    // (adresse lue chez Google, redirect: 'error', aucun journal), verrouillé par tests/robot-demo-vocal-*.test.js (R3, R5, R10).
+    assert.deepEqual(posteurs, [FICHIER_ACHATS, FICHIER_SORTIE, FICHIER_ROBOT_DEMO]);
+    const robot = code(lire(FICHIER_ROBOT_DEMO));
+    assert.match(robot, /redirect: 'error'/);
+    assert.ok(!/process\.env|console\.|logger\./.test(robot));
     const achats = code(lire(FICHIER_ACHATS));
     assert.match(achats, /redirect: 'error'/);
     assert.match(achats, /u\.host !== reference\.host/);
