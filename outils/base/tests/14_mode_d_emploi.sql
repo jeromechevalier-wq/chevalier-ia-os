@@ -157,6 +157,27 @@ do $$ begin
   insert into public.articles_vente_references (article_vente_id, article_reference_id, quantite_vente_par_reference)
   values ((select id from public.articles_vente where libelle = 'Article MARQA'), (select reference_id from ids_a), 1);
 end $$;
+-- Les devis (017), D11 : la PREMIÈRE ligne de devis, devis_sections et devis_lignes est un brouillon (le contenu s'y essaie), dans un
+-- bloc À PART (cree_le = heure de la transaction).
+do $$
+declare v_d uuid; v_s uuid;
+begin
+  insert into public.devis (nom) values ('Devis brouillon MARQA') returning id into v_d;
+  insert into public.devis_sections (devis_id, titre) values (v_d, 'Section MARQA') returning id into v_s;
+  insert into public.devis_lignes (devis_id, section_id, type, unite, quantite, prix_achat, libelle) values (v_d, v_s, 'fourniture', 'u', 1, 10, 'Ligne MARQA');
+end $$;
+-- Puis, dans un AUTRE bloc, la première ligne de devis_figes, devis_pdf et devis_compteurs : un 2e devis finalisé, sa photo et son PDF
+-- dans la même transaction (la photo est contrôlée à la fin de la transaction).
+do $$
+declare v_d uuid; v_s uuid;
+begin
+  insert into public.devis (nom) values ('Devis finalisé MARQA') returning id into v_d;
+  insert into public.devis_sections (devis_id, titre) values (v_d, 'Section MARQA') returning id into v_s;
+  insert into public.devis_lignes (devis_id, section_id, type, unite, quantite, prix_achat, libelle) values (v_d, v_s, 'fourniture', 'u', 1, 10, 'Ligne MARQA');
+  update public.devis set statut = 'en_attente_envoi', total_ht = 10, total_tva = 2, total_ttc = 12 where id = v_d;
+  insert into public.devis_figes (devis_id, photo) values (v_d, '{"marque": "MARQA"}');
+  insert into public.devis_pdf (devis_id) values (v_d);
+end $$;
 grant select on a_valider to public;
 
 do $$
