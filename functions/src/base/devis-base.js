@@ -1,0 +1,530 @@
+// Catalogue de vente du « Devis 0.2.0 » (identifiant interne devisbase, 28/11/2026) : le service qui LIT et ÉCRIT les articles et les familles d'articles
+// dans la base Cloud SQL d'une maison (tables articles_vente et familles_articles, migration 014). Décision de Jérôme du 28/11/2026 : les écritures du Devis
+// passent par une fonction de notre serveur, À PART des Achats (aucun fichier des Achats n'est modifié), jamais par n8n.
+// Même transaction que la porte (creerAccesBase de porte-base.js) : begin → set local role porte → espace du SECRET, utilisateur = e-mail vérifié,
+// par_ou = « ecran » (voie navigateur) ou « assistant » → travail → commit. L'espace ne vient JAMAIS de la demande.
+// Garde-fous (chacun verrouillé par un test : tests/devisbase-service.test.js, et outils/base/tester-devisbase.mjs contre un vrai PostgreSQL) :
+//  1. voies : navigateur et assistant seulement (n8n refusé avant d'ouvrir la base) ; mentions du jeton (role, espace_base) exigées pour la voie navigateur ;
+//  2. listes fermées : tables, colonnes rendues, champs écrivables, fonctions de la base, actions ; aucune suppression n'existe ;
+//  3. le SQL est fabriqué par porte-requetes.js (noms contrôlés par le catalogue, valeurs en paramètres), jamais écrit à la main ;
+//  4. validation AVANT d'écrire, avec les règles de l'écran (validerArticle, erreursFamille de functions/partage/) ; la base reste le filet ;
+//  5. « modifié entre-temps » : la mise à jour porte deux filtres sur modifie_le (≥ attendu et < attendu + 1 ms : `pg` rend la milliseconde, la base garde la microseconde) ;
+//  6. erreurs de la base traduites par code et nom de contrainte (cartes fermées ci-dessous), jamais le texte de `pg` ;
+//  7. signal (devisbase_signaux/<espace>) après chaque écriture réussie, une fois le commit fait ; un signal en échec ne fait pas échouer l'écriture ;
+//  8. journal : action, statut, code, durée ; jamais d'e-mail, de valeur ni de message de `pg`.
+// Ce fichier n'importe ni `pg` ni le connecteur Cloud SQL (seul base/cloudsql.js les charge).
+import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
+import { ErreurPorte, analyserRequete, sqlLecture, sqlCompte, sqlInsertion, sqlMiseAJour, sqlRpc, resultatRpc, LIMITE_MAX } from './porte-requetes.js';
+import { ErreurConnexionBase } from './cloudsql.js';
+import { validerArticle, TYPES_ARTICLE, TYPE_TEXTE } from '../../partage/devis-articles.js';
+import { erreursFamille, ERREUR_DERNIERE_FAMILLE } from '../../partage/devis-familles.js';
+
+export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
+export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
+export const MESSAGE_PAS_INSTALLE = 'Le catalogue n\'est pas encore installé dans la base.';
+export const MESSAGE_SOUCI = 'La base a un souci, réessaie dans un instant.';
+export const MESSAGE_DEMANDE_INVALIDE = 'Demande invalide.';
+export const MESSAGE_ACCES_BASE = 'Accès refusé par la base.';
+export const MESSAGE_REFUS_BASE = 'La base a refusé la demande.';
+export const MESSAGE_NON_MODIFIABLE = 'Champ non modifiable.';
+export const MESSAGE_OUVRAGE = 'Les ouvrages arrivent plus tard.';
+export const MESSAGE_TYPE_FAMILLE = 'Le type ne va pas avec la famille : change la famille, le type s\'en déduit.';
+export const MESSAGE_TYPE_DEDUIT = 'Le type se déduit de la famille : change la famille de l\'article plutôt que son type.';
+export const MESSAGE_URL = 'L\'adresse doit commencer par http:// ou https://, sans espace.';
+export const MESSAGE_ATTENDU = 'Recharge la fiche avant de la modifier (date de dernière modification absente ou mal formée).';
+export const MESSAGE_DEUX_NIVEAUX = 'Deux niveaux de familles seulement.';
+export const MESSAGE_FAMILLE_INTROUVABLE = 'Famille introuvable.';
+export const MESSAGE_PARENT_INTROUVABLE = 'Famille parente introuvable.';
+export const MESSAGES_CONFLIT = Object.freeze({
+  articles_vente: { conflit: 'Cet article a été modifié entre-temps : recharge-le.', introuvable: 'Article introuvable.' },
+  familles_articles: { conflit: 'Cette famille a été modifiée entre-temps : recharge-la.', introuvable: 'Cette famille est introuvable.' },
+});
+
+/** Voies acceptées par le service (rôle `porte` pour les deux : ROLES de porte-base.js). n8n n'écrit jamais le catalogue. */
+export const VOIES_DEVISBASE = Object.freeze(['navigateur', 'assistant']);
+/** Tables lues et écrites (insertion et modification seulement). */
+export const LECTURES_DEVISBASE = Object.freeze(['articles_vente', 'familles_articles']);
+export const ECRITURES_DEVISBASE = Object.freeze(['articles_vente', 'familles_articles']);
+/** Les seules fonctions de la base appelées (014). */
+export const RPC_DEVISBASE = Object.freeze(['liste_unites_vente', 'normaliser_unite_vente']);
+/** Une action par appel. Aucune suppression : un article ou une famille se désactive. */
+export const ACTIONS_DEVISBASE = Object.freeze([
+  'lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article',
+  'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites',
+]);
+export const ACTIONS_LECTURE = Object.freeze(['lister_articles', 'lire_article', 'lister_familles', 'lister_unites']);
+/** Clés permises dans la demande, par action (en plus de `action`). Toute autre clé : « Champ non modifiable. », rien n'est écrit. */
+export const CLES_DEMANDE = Object.freeze({
+  lister_articles: ['actif', 'familleId', 'recherche', 'limite', 'decalage'],
+  lire_article: ['id'],
+  creer_article: ['article'],
+  modifier_article: ['id', 'patch', 'attendu'],
+  activer_article: ['id', 'actif', 'attendu'],
+  lister_familles: [],
+  creer_famille: ['nom', 'parentId', 'type'],
+  renommer_famille: ['id', 'nom', 'attendu'],
+  activer_famille: ['id', 'actif', 'attendu'],
+  lister_unites: [],
+});
+
+/** Colonnes rendues (noms de 014). */
+export const COLONNES_ARTICLE = Object.freeze(['id', 'libelle', 'unite', 'prix_achat', 'code', 'taux_tva', 'type', 'prix_vente_force', 'marge', 'reference', 'marque', 'famille_id', 'url_source', 'actif', 'cree_le', 'modifie_le']);
+export const COLONNES_FAMILLE = Object.freeze(['id', 'nom', 'parent_id', 'type', 'cle_depart', 'actif', 'modifie_le']);
+/** Jamais rendues (colonnes internes du socle et colonnes calculées). */
+export const COLONNES_JAMAIS_RENDUES = Object.freeze(['espace_id', 'cree_par', 'modifie_par', 'par_ou', 'archive_le', 'archive_par', 'libelle_normalise', 'code_normalise', 'nom_normalise']);
+/** Champs écrivables : clé de la demande → colonne. Pas prixVenteForce, pas composants (ouvrages plus tard), pas actif (son action), pas cle_depart. */
+export const CHAMPS_ARTICLE_ECRIVABLES = Object.freeze({
+  libelle: 'libelle', unite: 'unite', prixAchat: 'prix_achat', code: 'code', tauxTva: 'taux_tva', type: 'type', marge: 'marge',
+  reference: 'reference', marque: 'marque', familleId: 'famille_id', urlSource: 'url_source',
+});
+/** parentId à la création seulement ; type à la création, au premier niveau seulement. renommer_famille n'écrit que `nom`. */
+export const CHAMPS_FAMILLE_ECRIVABLES = Object.freeze({ nom: 'nom', parentId: 'parent_id', type: 'type' });
+
+export const LIMITE_ARTICLES = 500;
+export const LIMITE_ARTICLES_DEFAUT = 100;
+export const LIMITE_RECHERCHE = 200;
+export const DELAI_SIGNAL_MS = 3_000;
+const URL_MAX = 2000;
+
+/** Traduction des erreurs de la base (cartes fermées, par le nom de la contrainte : `e.constraint`). */
+export const CONTRAINTES_UNIQUES = Object.freeze({
+  articles_vente_code_unique: 'code',
+  familles_articles_nom_unique: 'nom',
+  familles_articles_cle_depart_unique: 'general',
+});
+export const CONTRAINTES_ETRANGERES = Object.freeze({
+  articles_vente_famille_fk: ['familleId', MESSAGE_FAMILLE_INTROUVABLE],
+  familles_articles_parent_fk: ['parentId', MESSAGE_PARENT_INTROUVABLE],
+});
+export const CONTRAINTES_CHECK = Object.freeze({
+  articles_vente_libelle_check: 'libelle', articles_vente_prix_achat_check: 'prixAchat', articles_vente_code_check: 'code', articles_vente_taux_tva_check: 'tauxTva',
+  articles_vente_prix_vente_force_check: 'prixVenteForce', articles_vente_marge_check: 'marge', articles_vente_reference_check: 'reference', articles_vente_marque_check: 'marque',
+  articles_vente_url_source_check: 'urlSource', articles_vente_unite_liste: 'unite', articles_vente_unite_obligatoire: 'unite', articles_vente_type_liste: 'type',
+  articles_vente_ouvrage_sans_prix_achat: 'prixAchat', familles_articles_nom_check: 'nom', familles_articles_type_liste: 'type', familles_articles_type_premier_niveau: 'type',
+  familles_articles_pas_son_parent: 'parentId',
+});
+/** Refus métier levés par la base (P0001, par le `detail`) rendus avec un message propre ; tout autre détail : MESSAGE_REFUS_BASE. */
+export const DETAILS_P0001 = Object.freeze({ famille_deux_niveaux: ['parentId', MESSAGE_DEUX_NIVEAUX] });
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ATTENDU = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const TYPES = TYPES_ARTICLE.map((t) => t.id);
+
+/** Erreur du service (le code choisit l'erreur de l'appel ; le message est écrit ici, pour l'utilisateur). */
+export class ErreurDevisBase extends Error {
+  constructor(code, message) { super(message); this.name = 'ErreurDevisBase'; this.code = code; }
+}
+
+const camel = (cle) => cle.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
+/** Ligne de la base → objet rendu (camelCase), sans aucune colonne interne. */
+export const versCamel = (ligne) => Object.fromEntries(Object.entries(ligne ?? {}).filter(([k]) => !COLONNES_JAMAIS_RENDUES.includes(k)).map(([k, v]) => [camel(k), v]));
+/** Texte cherché dans un filtre « ilike » : les jokers et la barre oblique inverse tapés restent littéraux (même règle que assistant-achats.js). */
+const motifContient = (texte) => `ilike.*${String(texte).replace(/[\\*%_]/g, (c) => `\\${c}`)}*`;
+const espaces = (v) => String(v ?? '').replace(/[\s  ]+/g, ' ').trim();
+const vide = (v) => v === undefined || v === null || (typeof v === 'string' && !v.trim());
+const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const refus = (erreurs, code) => ({ ok: false, ...(code ? { code } : {}), erreurs });
+const estUuid = (v) => typeof v === 'string' && UUID.test(v);
+
+/** Adresse de la page produit : http:// ou https://, sans espace, 2000 caractères au plus (la contrainte de 014, plus une lecture par URL). Message ou null. */
+export function erreurUrlSource(v) {
+  if (vide(v)) return null;
+  if (typeof v !== 'string' || v.length > URL_MAX || !/^https?:\/\/[^\s]+$/i.test(v)) return MESSAGE_URL;
+  try {
+    const u = new URL(v);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return MESSAGE_URL;
+  } catch { return MESSAGE_URL; }
+  return null;
+}
+
+/** `attendu` (le modifieLe rendu par le service, à la milliseconde) → borne haute (attendu + 1 ms), ou null s'il est mal formé. */
+export function borneAttendu(attendu) {
+  if (typeof attendu !== 'string' || !ATTENDU.test(attendu)) return null;
+  const t = Date.parse(attendu);
+  if (!Number.isFinite(t) || new Date(t).toISOString() !== attendu) return null;
+  return new Date(t + 1).toISOString();
+}
+
+/** Clés de `objet` qui ne sont pas dans `permises` → { cle: 'Champ non modifiable.' }. */
+function clesRefusees(objet, permises) {
+  const erreurs = {};
+  for (const k of Object.keys(objet)) if (!permises.includes(k)) erreurs[k] = MESSAGE_NON_MODIFIABLE;
+  return erreurs;
+}
+
+/** Lecteur d'UNE transaction : seulement LECTURES_DEVISBASE, colonnes nommées, tri obligatoire (SQL fabriqué par porte-requetes.js). */
+export function lecteurDevisBase(cx, catalogue) {
+  return async function lire(table, { colonnes, filtres = [], tri, limite = LIMITE_MAX, decalage = 0, compter = false }) {
+    if (!LECTURES_DEVISBASE.includes(table)) throw new ErreurDevisBase('demande_invalide', 'Lecture refusée pour cette table.');
+    if (!Array.isArray(colonnes) || !colonnes.length) throw new ErreurDevisBase('demande_invalide', 'Colonnes obligatoires.');
+    if (!Array.isArray(tri) || !tri.length) throw new ErreurDevisBase('demande_invalide', 'Tri obligatoire.');
+    const paires = [['select', colonnes.join(',')], ['order', tri.join(',')], ['limit', String(limite)], ['offset', String(decalage)], ...filtres];
+    const a = analyserRequete(paires, catalogue, table);
+    const l = sqlLecture(table, a);
+    const lignes = (await cx.interroger(l.sql, l.valeurs)).rows;
+    let total = null;
+    if (compter) {
+      const c = sqlCompte(table, a);
+      total = Number((await cx.interroger(c.sql, c.valeurs)).rows[0]?.total ?? 0);
+    }
+    return { lignes, total };
+  };
+}
+
+/** Écrivain d'UNE transaction : insertion d'une ligne, ou modification d'UNE ligne par son id ET sa date de dernière modification. Jamais de suppression. */
+export function ecrivainDevisBase(cx, catalogue) {
+  const controler = (table) => { if (!ECRITURES_DEVISBASE.includes(table)) throw new ErreurDevisBase('demande_invalide', 'Écriture refusée pour cette table.'); };
+  return {
+    async inserer(table, ligne, retour) {
+      controler(table);
+      const s = sqlInsertion(table, ligne, catalogue, retour);
+      return (await cx.interroger(s.sql, s.valeurs)).rows[0] ?? null;
+    },
+    /** 0 ligne rendue : la ligne n'existe pas, ou elle a été modifiée depuis `attendu`. */
+    async modifier(table, id, attendu, corps, retour) {
+      controler(table);
+      const borne = borneAttendu(attendu);
+      if (!estUuid(id) || !borne) throw new ErreurDevisBase('demande_invalide', MESSAGE_DEMANDE_INVALIDE);
+      const a = analyserRequete([['id', `eq.${id}`], ['modifie_le', `gte.${attendu}`], ['modifie_le', `lt.${borne}`]], catalogue, table);
+      const s = sqlMiseAJour(table, corps, a, catalogue, retour);
+      return (await cx.interroger(s.sql, s.valeurs)).rows[0] ?? null;
+    },
+    async rpc(nom, args) {
+      if (!RPC_DEVISBASE.includes(nom)) throw new ErreurDevisBase('demande_invalide', 'Fonction refusée.');
+      const s = sqlRpc(nom, args, catalogue);
+      return resultatRpc(s.forme, (await cx.interroger(s.sql, s.valeurs)).rows);
+    },
+  };
+}
+
+/** Familles lues dans la base → forme des règles de l'écran ({ id, nom, actif, parentId? }). */
+const pourRegles = (familles) => familles.map((f) => ({ id: f.id, nom: f.nom, actif: f.actif !== false, ...(f.parent_id ? { parentId: f.parent_id } : {}) }));
+/** Type d'article d'une famille : la colonne `type` de sa famille de premier niveau (elle-même, ou son parent), ou null. */
+export function typeDeFamilleBase(familles, familleId) {
+  if (vide(familleId)) return null;
+  const f = familles.find((x) => x.id === familleId);
+  if (!f) return null;
+  const haut = f.parent_id ? familles.find((x) => x.id === f.parent_id) ?? f : f;
+  return haut.type ?? null;
+}
+/** Ligne d'article de la base → « courant » des règles de l'écran. */
+const courantArticle = (l) => ({
+  id: l.id, libelle: l.libelle, unite: l.unite ?? '', prixAchat: l.prix_achat, code: l.code ?? '', tauxTva: l.taux_tva, type: l.type, marge: l.marge,
+  reference: l.reference ?? '', marque: l.marque ?? '', familleId: l.famille_id ?? '', actif: l.actif,
+});
+const nullSiVide = (v) => (vide(v) ? null : v);
+
+/**
+ * Fabrique le service. Tout est injecté (testable avec un faux `pg`) :
+ *  - lireConfiguration : async → configuration de la porte (lève ConfigurationAbsente) ;
+ *  - ouvrirConnexion(config) : async → { interroger, liberer } (base/cloudsql.js) ;
+ *  - signaler(espace, objet) : async, après chaque écriture réussie ('articles' | 'familles') ;
+ *  - maintenant : horloge (ms) ; journal(evenement) : { action, statut, code, dureeMs } seulement.
+ * Rend `{ executer(appelant, demande), droitsDe }` ; `appelant` = { voie, email, mentions } (mentions : celles du jeton Firebase, voie navigateur).
+ */
+export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = async () => {}, maintenant = Date.now, journal = () => {}, delaiSignalMs = DELAI_SIGNAL_MS }) {
+  const acces = creerAccesBase({ ouvrirConnexion, maintenant });
+
+  /** Droits d'un compte qui a passé les contrôles : aujourd'hui tout (lire et écrire) ; un rôle par compte se branchera ICI. */
+  const droitsDe = () => ({ lire: true, ecrire: true });
+
+  async function configuration() {
+    try { return await lireConfiguration(); } catch (e) {
+      throw new ErreurDevisBase(e instanceof ConfigurationAbsente ? 'pas_branchee' : 'pas_branchee_secret', MESSAGE_PAS_BRANCHEE);
+    }
+  }
+
+  /** Signal borné à `delaiSignalMs` ; vrai s'il est passé. */
+  async function envoyerSignal(espace, objet) {
+    let minuteur;
+    try {
+      await Promise.race([
+        Promise.resolve().then(() => signaler(espace, objet)),
+        new Promise((_, rejeter) => { minuteur = setTimeout(() => rejeter(new Error('delai')), delaiSignalMs); minuteur.unref?.(); }),
+      ]);
+      return true;
+    } catch { return false; } finally { clearTimeout(minuteur); }
+  }
+
+  // ———————————————————— lectures
+
+  const lireFamilles = (lire) => lire('familles_articles', { colonnes: [...COLONNES_FAMILLE], tri: ['nom_normalise', 'id'], limite: LIMITE_MAX }).then((r) => r.lignes);
+  const lireArticle = async (lire, id) => (await lire('articles_vente', { colonnes: [...COLONNES_ARTICLE], filtres: [['id', `eq.${id}`]], tri: ['id'], limite: 1 })).lignes[0] ?? null;
+  const lireFamille = async (lire, id) => (await lire('familles_articles', { colonnes: [...COLONNES_FAMILLE], filtres: [['id', `eq.${id}`]], tri: ['id'], limite: 1 })).lignes[0] ?? null;
+
+  async function listerArticles(lire, d) {
+    const filtres = [];
+    const actif = d.actif === undefined ? true : d.actif;
+    if (actif === true) filtres.push(['actif', 'is.true']);
+    else if (actif === false) filtres.push(['actif', 'is.false']);
+    else if (actif !== 'tous') return refus({ actif: 'Choisis actifs (true), désactivés (false) ou tous (« tous »).' });
+    if (!vide(d.familleId)) {
+      if (!estUuid(d.familleId)) return refus({ familleId: MESSAGE_FAMILLE_INTROUVABLE });
+      const enfants = (await lire('familles_articles', { colonnes: ['id'], filtres: [['parent_id', `eq.${d.familleId}`]], tri: ['id'] })).lignes.map((f) => f.id);
+      filtres.push(['famille_id', `in.(${[d.familleId, ...enfants].join(',')})`]);
+    }
+    if (!vide(d.recherche)) {
+      if (typeof d.recherche !== 'string' || d.recherche.length > LIMITE_RECHERCHE) return refus({ recherche: `La recherche fait ${LIMITE_RECHERCHE} caractères au plus.` });
+      filtres.push(['libelle', motifContient(espaces(d.recherche))]);
+    }
+    const limite = d.limite === undefined ? LIMITE_ARTICLES_DEFAUT : d.limite;
+    if (!Number.isInteger(limite) || limite < 1 || limite > LIMITE_ARTICLES) return refus({ limite: `La limite est un entier entre 1 et ${LIMITE_ARTICLES}.` });
+    const decalage = d.decalage === undefined ? 0 : d.decalage;
+    if (!Number.isInteger(decalage) || decalage < 0 || decalage > 1_000_000) return refus({ decalage: 'Le décalage est un entier positif.' });
+    const r = await lire('articles_vente', { colonnes: [...COLONNES_ARTICLE], filtres, tri: ['libelle_normalise', 'id'], limite, decalage, compter: true });
+    return { ok: true, articles: r.lignes.map(versCamel), total: r.total };
+  }
+
+  // ———————————————————— articles
+
+  /** Unité saisie → forme rangée de la base, contrôlée par sa liste ; `{ unite }` ou `{ erreur }`. */
+  async function uniteDeLaBase(ecr, saisie) {
+    const normalisee = await ecr.rpc('normaliser_unite_vente', { t: saisie });
+    const unites = await ecr.rpc('liste_unites_vente', {});
+    const liste = Array.isArray(unites) ? unites : [];
+    if (!normalisee || !liste.includes(normalisee)) return { erreur: `L'unité « ${String(saisie).slice(0, 20)} » n'est pas dans la liste. Unités permises : ${liste.join(', ')}.` };
+    return { unite: normalisee };
+  }
+
+  /** Contrôles sans la base (structure de la saisie d'un article). */
+  function controlerSaisieArticle(saisie) {
+    if (!objetSimple(saisie)) return { general: 'Les champs de l\'article manquent.' };
+    const erreurs = clesRefusees(saisie, Object.keys(CHAMPS_ARTICLE_ECRIVABLES));
+    if (Object.keys(erreurs).length) return erreurs;
+    const url = 'urlSource' in saisie ? erreurUrlSource(saisie.urlSource) : null;
+    if (url) erreurs.urlSource = url;
+    if ('familleId' in saisie && !vide(saisie.familleId) && !estUuid(saisie.familleId)) erreurs.familleId = MESSAGE_FAMILLE_INTROUVABLE;
+    if (saisie.type === 'ouvrage') erreurs.type = MESSAGE_OUVRAGE;
+    return erreurs;
+  }
+
+  /**
+   * Validation complète d'une saisie (création : courant null ; modification : courant = la ligne lue) : type déduit de la famille par la colonne `type` de la base,
+   * ouvrage refusé, puis validerArticle (règles de l'écran), puis l'unité par la base. Rend `{ erreurs }` ou `{ ligne }` (colonnes de 014, textes vides → null).
+   */
+  async function preparerArticle(ecr, familles, saisie, courant) {
+    const erreurs = {};
+    const familleVisee = 'familleId' in saisie ? saisie.familleId : courant?.famille_id;
+    const typeFamille = typeDeFamilleBase(familles, familleVisee);
+    const s = { ...saisie };
+    if (!courant && 'type' in s && vide(s.type)) delete s.type; // création : un type vide = pas de type (il se déduit de la famille)
+    let typeTouche = 'type' in s;
+    if ('type' in s && !vide(s.type)) {
+      if (typeFamille && s.type !== typeFamille) erreurs.type = MESSAGE_TYPE_FAMILLE;
+    } else if ('type' in s) {
+      if (typeFamille) erreurs.type = MESSAGE_TYPE_DEDUIT; // modification : on ne vide pas le type tant que la famille en porte un
+      s.type = null;
+    } else if ('familleId' in s && typeFamille) { s.type = typeFamille; typeTouche = true; }
+    const typeFinal = typeTouche ? s.type : courant?.type ?? null;
+    if (typeFinal === 'ouvrage') erreurs.type = MESSAGE_OUVRAGE;
+    if (Object.keys(erreurs).length) return { erreurs };
+    const regles = pourRegles(familles);
+    const { valeurs, erreurs: e } = validerArticle(s, { articles: [], courant: courant ? courantArticle(courant) : null, familles: regles });
+    // Création : tout compte ; modification : seuls les champs touchés bloquent (comme planMajArticle).
+    const bloquantes = courant ? Object.fromEntries(Object.entries(e).filter(([k]) => k in s)) : e;
+    if (Object.keys(bloquantes).length) return { erreurs: bloquantes };
+    // Unité : normalisée et contrôlée par la base (message qui liste les unités permises). Une ligne de texte sans unité : pas d'appel.
+    let unite = null;
+    const uniteTouchee = !courant || 'unite' in s;
+    if (uniteTouchee && !vide(valeurs.unite)) {
+      const u = await uniteDeLaBase(ecr, valeurs.unite);
+      if (u.erreur) return { erreurs: { unite: u.erreur } };
+      unite = u.unite;
+    } else if (uniteTouchee && valeurs.type !== TYPE_TEXTE) {
+      return { erreurs: { unite: 'Choisis une unité (exemple : m², h, forfait).' } };
+    }
+    const tout = {
+      libelle: valeurs.libelle, unite, prix_achat: valeurs.prixAchat, code: nullSiVide(valeurs.code), taux_tva: valeurs.tauxTva, type: valeurs.type, marge: valeurs.marge,
+      reference: nullSiVide(valeurs.reference), marque: nullSiVide(valeurs.marque), famille_id: nullSiVide(valeurs.familleId), url_source: nullSiVide(s.urlSource),
+    };
+    if (!courant) return { ligne: tout, code: tout.code };
+    // Modification : seulement les colonnes des champs touchés (et le type quand il suit la famille).
+    const ligne = {};
+    for (const k of Object.keys(s)) ligne[CHAMPS_ARTICLE_ECRIVABLES[k]] = tout[CHAMPS_ARTICLE_ECRIVABLES[k]];
+    if (typeTouche) ligne.type = tout.type;
+    return { ligne, code: 'code' in s ? tout.code : courant.code };
+  }
+
+  /** Mise à jour d'une ligne avec la garde « modifié entre-temps » ; 0 ligne : relue → conflit ou introuvable. */
+  async function modifierAvecGarde(lire, ecr, table, id, attendu, corps, colonnes, cle) {
+    const ligne = await ecr.modifier(table, id, attendu, corps, [...colonnes]);
+    if (ligne) return { ok: true, [cle]: versCamel(ligne), ecrit: table === 'articles_vente' ? 'articles' : 'familles' };
+    const relue = table === 'articles_vente' ? await lireArticle(lire, id) : await lireFamille(lire, id);
+    return relue ? refus({ general: MESSAGES_CONFLIT[table].conflit }, 'conflit') : refus({ general: MESSAGES_CONFLIT[table].introuvable }, 'introuvable');
+  }
+
+  // ———————————————————— familles
+
+  function controlerTypeFamille(type, parentId) {
+    if (vide(type)) return null;
+    if (!vide(parentId)) return 'Le type se pose seulement au premier niveau : une sous-famille prend celui de sa famille.';
+    if (!TYPES.includes(type)) return `Le type « ${String(type).slice(0, 30)} » n'existe pas. Choisis parmi : ${TYPES.join(', ')}.`;
+    return null;
+  }
+
+  // ———————————————————— actions
+
+  /** Contrôles de la demande sans la base. Rend un refus ({ ok: false, … }) ou null. */
+  function controlerDemande(action, d) {
+    const erreurs = clesRefusees(Object.fromEntries(Object.entries(d).filter(([k]) => k !== 'action')), CLES_DEMANDE[action]);
+    if (Object.keys(erreurs).length) return refus(erreurs);
+    const avecId = ['lire_article', 'modifier_article', 'activer_article', 'renommer_famille', 'activer_famille'].includes(action);
+    const deFamille = action.endsWith('_famille');
+    if (avecId && !estUuid(d.id)) return refus({ general: deFamille ? MESSAGES_CONFLIT.familles_articles.introuvable : MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
+    if (['modifier_article', 'activer_article', 'renommer_famille', 'activer_famille'].includes(action) && !borneAttendu(d.attendu)) return refus({ attendu: MESSAGE_ATTENDU });
+    if (['activer_article', 'activer_famille'].includes(action) && typeof d.actif !== 'boolean') return refus({ actif: 'Dis s\'il faut activer (true) ou désactiver (false).' });
+    if (action === 'creer_article') { const e = controlerSaisieArticle(d.article); if (Object.keys(e).length) return refus(e); }
+    if (action === 'modifier_article') {
+      if (!objetSimple(d.patch) || !Object.keys(d.patch).length) return refus({ general: 'Rien à modifier.' });
+      const e = controlerSaisieArticle(d.patch);
+      if (Object.keys(e).length) return refus(e);
+    }
+    if (action === 'creer_famille') {
+      if (!vide(d.parentId) && !estUuid(d.parentId)) return refus({ parentId: MESSAGE_PARENT_INTROUVABLE });
+      const t = controlerTypeFamille(d.type, d.parentId);
+      if (t) return refus({ type: t });
+    }
+    return null;
+  }
+
+  const ACTIONS = {
+    lister_articles: (lire, ecr, d) => listerArticles(lire, d),
+    async lire_article(lire, ecr, d) {
+      const a = await lireArticle(lire, d.id);
+      return a ? { ok: true, article: versCamel(a) } : refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
+    },
+    async creer_article(lire, ecr, d, ctx) {
+      const familles = await lireFamilles(lire);
+      const p = await preparerArticle(ecr, familles, d.article, null);
+      if (p.erreurs) return refus(p.erreurs);
+      ctx.code = p.code;
+      const ligne = await ecr.inserer('articles_vente', p.ligne, [...COLONNES_ARTICLE]);
+      return { ok: true, article: versCamel(ligne), ecrit: 'articles' };
+    },
+    async modifier_article(lire, ecr, d, ctx) {
+      const courant = await lireArticle(lire, d.id);
+      if (!courant) return refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
+      const familles = await lireFamilles(lire);
+      const p = await preparerArticle(ecr, familles, d.patch, courant);
+      if (p.erreurs) return refus(p.erreurs);
+      ctx.code = p.code;
+      return modifierAvecGarde(lire, ecr, 'articles_vente', d.id, d.attendu, p.ligne, COLONNES_ARTICLE, 'article');
+    },
+    async activer_article(lire, ecr, d, ctx) {
+      const courant = await lireArticle(lire, d.id);
+      if (!courant) return refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
+      ctx.code = courant.code; // réactiver un article dont le code a été repris : le message cite SON code
+      return modifierAvecGarde(lire, ecr, 'articles_vente', d.id, d.attendu, { actif: d.actif }, COLONNES_ARTICLE, 'article');
+    },
+    async lister_familles(lire) {
+      return { ok: true, familles: (await lireFamilles(lire)).map(versCamel) };
+    },
+    async creer_famille(lire, ecr, d) {
+      const familles = await lireFamilles(lire);
+      const parentId = vide(d.parentId) ? null : d.parentId;
+      if (parentId) {
+        const parent = familles.find((f) => f.id === parentId);
+        if (!parent) return refus({ parentId: MESSAGE_PARENT_INTROUVABLE });
+        if (parent.parent_id) return refus({ parentId: MESSAGE_DEUX_NIVEAUX });
+        if (parent.actif === false) return refus({ parentId: `Réactive d'abord « ${parent.nom} ».` });
+      }
+      const erreur = erreursFamille(d.nom, pourRegles(familles), { parentId: parentId ?? '' });
+      if (erreur) return refus({ nom: erreur });
+      const ligne = await ecr.inserer('familles_articles', { nom: espaces(d.nom), parent_id: parentId, type: vide(d.type) ? null : d.type }, [...COLONNES_FAMILLE]);
+      return { ok: true, famille: versCamel(ligne), ecrit: 'familles' };
+    },
+    async renommer_famille(lire, ecr, d) {
+      const familles = await lireFamilles(lire);
+      const f = familles.find((x) => x.id === d.id);
+      if (!f) return refus({ general: MESSAGES_CONFLIT.familles_articles.introuvable }, 'introuvable');
+      const erreur = erreursFamille(d.nom, pourRegles(familles), { sauf: d.id, parentId: f.parent_id ?? '' });
+      if (erreur) return refus({ nom: erreur });
+      return modifierAvecGarde(lire, ecr, 'familles_articles', d.id, d.attendu, { nom: espaces(d.nom) }, COLONNES_FAMILLE, 'famille');
+    },
+    async activer_famille(lire, ecr, d) {
+      const familles = await lireFamilles(lire);
+      const f = familles.find((x) => x.id === d.id);
+      if (!f) return refus({ general: MESSAGES_CONFLIT.familles_articles.introuvable }, 'introuvable');
+      // Il reste toujours au moins une famille de premier niveau active (même règle que l'écran : planDesactiverFamille).
+      if (d.actif === false && !f.parent_id && f.actif !== false && !familles.some((x) => x.id !== f.id && !x.parent_id && x.actif !== false)) return refus({ general: ERREUR_DERNIERE_FAMILLE });
+      return modifierAvecGarde(lire, ecr, 'familles_articles', d.id, d.attendu, { actif: d.actif }, COLONNES_FAMILLE, 'famille');
+    },
+    async lister_unites(lire, ecr) {
+      const u = await ecr.rpc('liste_unites_vente', {});
+      return { ok: true, unites: Array.isArray(u) ? u : [] };
+    },
+  };
+
+  /** Erreur levée dans la transaction (déjà annulée) → réponse { ok: false } ou ErreurDevisBase. Jamais le texte de `pg`. `ctx.code` : le code de l'article de la demande. */
+  function traduire(e, ctx) {
+    if (e instanceof ErreurDevisBase) return { erreur: e, code: e.code };
+    if (e instanceof ErreurPorte) {
+      if (e.code === 'relation_inconnue' || e.code === 'fonction_inconnue') return { erreur: new ErreurDevisBase('pas_installe', MESSAGE_PAS_INSTALLE), code: 'pas_installe' };
+      return { erreur: new ErreurDevisBase('demande_invalide', MESSAGE_DEMANDE_INVALIDE), code: String(e.code).slice(0, 40) };
+    }
+    if (e instanceof ErreurConnexionBase) return { erreur: new ErreurDevisBase('base', MESSAGE_SOUCI), code: 'base_injoignable' };
+    const code = typeof e?.code === 'string' ? e.code : '';
+    const contrainte = typeof e?.constraint === 'string' ? e.constraint : '';
+    if (code === '23505') {
+      const champ = Object.hasOwn(CONTRAINTES_UNIQUES, contrainte) ? CONTRAINTES_UNIQUES[contrainte] : 'general';
+      let message = 'Doublon refusé par la base.';
+      if (contrainte === 'articles_vente_code_unique') message = `Le code « ${String(ctx.code ?? '').slice(0, 40)} » est déjà utilisé par un article actif.`;
+      else if (contrainte === 'familles_articles_nom_unique') message = 'Une famille porte déjà ce nom à cet endroit.';
+      return { reponse: refus({ [champ]: message }), code };
+    }
+    if (code === '23503') {
+      const [champ, message] = Object.hasOwn(CONTRAINTES_ETRANGERES, contrainte) ? CONTRAINTES_ETRANGERES[contrainte] : ['general', 'Élément lié introuvable.'];
+      return { reponse: refus({ [champ]: message }), code };
+    }
+    if (code === '23514') {
+      const champ = Object.hasOwn(CONTRAINTES_CHECK, contrainte) ? CONTRAINTES_CHECK[contrainte] : null;
+      return { reponse: refus(champ ? { [champ]: `Valeur refusée : ${champ}.` } : { general: 'Valeur refusée par la base.' }), code };
+    }
+    if (code === 'P0001') {
+      const detail = typeof e.detail === 'string' ? e.detail : '';
+      const [champ, message] = Object.hasOwn(DETAILS_P0001, detail) ? DETAILS_P0001[detail] : ['general', MESSAGE_REFUS_BASE];
+      return { reponse: refus({ [champ]: message }), code: detail.slice(0, 40) || 'P0001' };
+    }
+    if (code === '42501') return { erreur: new ErreurDevisBase('acces_base', MESSAGE_ACCES_BASE), code };
+    return { erreur: new ErreurDevisBase('base', MESSAGE_SOUCI), code: /^[0-9A-Z]{5}$/.test(code) ? code : 'erreur' };
+  }
+
+  /** Un appel : contrôles (voie, action, compte, configuration, mentions, droits) AVANT d'ouvrir la base, puis UNE transaction, puis le signal. */
+  async function executer(appelant, demande) {
+    const debut = maintenant();
+    const d = objetSimple(demande) ? demande : {};
+    const action = typeof d.action === 'string' && ACTIONS_DEVISBASE.includes(d.action) ? d.action : null;
+    const noter = (statut, code) => journal({ action: action ?? 'inconnue', statut, ...(code ? { code: String(code).slice(0, 40) } : {}), dureeMs: maintenant() - debut });
+    const echouer = (erreur) => { noter(erreur.code === 'base' ? 'erreur' : 'refus', erreur.code); throw erreur; };
+    if (!VOIES_DEVISBASE.includes(appelant?.voie)) echouer(new ErreurDevisBase('voie_refusee', MESSAGE_ACCES_REFUSE));
+    if (!action) echouer(new ErreurDevisBase('demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    const email = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
+    if (!email) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
+    let config;
+    try { config = await configuration(); } catch (e) { echouer(e); }
+    // Mentions posées par baseAccorderAcces (comme la porte navigateur) : sans elles, ce compte n'a pas la base de CET espace.
+    if (appelant.voie === 'navigateur' && (appelant.mentions?.role !== 'authenticated' || appelant.mentions?.espace_base !== config.espace)) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
+    const lecture = ACTIONS_LECTURE.includes(action);
+    if (droitsDe(email)[lecture ? 'lire' : 'ecrire'] !== true) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
+    const avant = controlerDemande(action, d);
+    if (avant) { noter('refus', avant.code ?? 'saisie'); return avant; }
+
+    const ctx = { code: null };
+    let resultat;
+    try {
+      resultat = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: email }, lecture, (cx, cat) => ACTIONS[action](lecteurDevisBase(cx, cat), ecrivainDevisBase(cx, cat), d, ctx));
+    } catch (e) {
+      const t = traduire(e, ctx);
+      if (t.reponse) { noter('refus', t.code); return t.reponse; }
+      noter(t.erreur.code === 'base' ? 'erreur' : 'refus', t.code);
+      throw t.erreur;
+    }
+    if (!resultat.ok) { noter('refus', resultat.code ?? 'saisie'); return resultat; }
+    const { ecrit, ...reponse } = resultat;
+    if (ecrit && !(await envoyerSignal(config.espace, ecrit))) noter('signal_echec');
+    noter('ok');
+    return reponse;
+  }
+
+  return { executer, droitsDe };
+}
