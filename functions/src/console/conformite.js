@@ -7,7 +7,7 @@
 // Données (base du CRM, sous la fiche privée du registre ; aucune règle Firestore à changer, reglages_maison est déjà fermé aux navigateurs) :
 //  - reglages_maison/registre_console/conformite/{cle}               : dernier état d'un espace ({cle} = nom sans tirets de la liste unique, ou os, immeuble) ;
 //  - reglages_maison/registre_console/conformite/{cle}/historique/{} : une ligne par passage (jamais de suppression, décision du 04/10 « on garde tout ») ;
-//  - reglages_maison/registre_console/conformite_passages/{AAAA-MM-JJTHH-MM} : résumé du passage.
+//  - reglages_maison/registre_console/conformite_passages/{AAAA-MM-JJTHH-MM-SS} : résumé du passage (trié sur recu_le, l'heure du serveur).
 // Ce fichier n'importe ni firebase-admin ni google-auth-library : bases, vérificateur de jeton et horodatage sont injectés (testable seul).
 // Dépôt public : aucun nom réel ici. Un motif ne contient jamais une valeur reçue (rang et raison seulement).
 import { listerEspaces } from './espaces.js';
@@ -34,7 +34,9 @@ export const MAX_MODULES_ESPACE = 40;
 export const MAX_DEFAUTS_ESPACE = 200;
 export const MAX_TEXTE_DEPOT = 200;
 export const MAX_OPERATIONS_LOT = 500; // plafond d'une écriture groupée de Firestore
-export const MOTIF_MODULE = /^[a-z][a-z0-9]{0,39}$/;
+export const MAX_VERSION_MODULE = 40; // même limite qu'à la relecture (lireConformite)
+export const AVANCE_MAX_PASSAGE_MS = 10 * 60 * 1000; // une date de passage plus de 10 minutes après l'heure du serveur est refusée
+export const MOTIF_MODULE =/^[a-z][a-z0-9]{0,39}$/;
 export const MOTIF_VERSION_ROBOT = /^\d{1,4}\.\d{1,5}\.\d{1,6}$/;
 export const LIBELLE_OS = 'Chevalier IA OS';
 export const LIBELLE_IMMEUBLE = 'Immeuble';
@@ -98,6 +100,9 @@ function validerElement(brut, nom, ou, { permis, cle }) {
     if (!element || !detail) return { motif: `${ou} : défaut ${nom} ${i + 1} invalide (texte vide ou trop long)` };
     sortie.push({ element, detail });
   }
+  // Statut et défauts cohérents (relecture Fable de la PR 802) : « defaut » exige au moins un défaut ; seuls « defaut » et « a_verifier » peuvent en porter.
+  const coherent = brut.statut === 'defaut' ? sortie.length > 0 : (brut.statut === 'a_verifier' || sortie.length === 0);
+  if (!coherent) return { motif: `${ou} : défauts ${nom} incohérents avec le statut` };
   return { element: { statut: brut.statut, defauts: sortie }, motif: null };
 }
 
@@ -106,7 +111,7 @@ function validerElement(brut, nom, ou, { permis, cle }) {
  * `clesConnues` : les clés du plan (clesDuPlan). Un seul motif suffit à refuser TOUT le dépôt (depot null). Ne lève jamais ; motifs sans valeur reçue.
  * `alerte` est facultatif : absent, il est rangé { statut: 'non_verifie', defauts: [] }.
  */
-export function validerDepot(brut, { clesConnues = [] } = {}) {
+export function validerDepot(brut, { clesConnues = [], maintenant = new Date() } = {}) {
   const motifs = [];
   const refus = (m) => { motifs.push(m); return { depot: null, motifs }; };
   if (!estObjet(brut)) return refus('dépôt invalide (forme)');
@@ -117,6 +122,8 @@ export function validerDepot(brut, { clesConnues = [] } = {}) {
   if (champsInconnus(p, CHAMPS_PASSAGE).length) return refus('passage avec un champ inconnu');
   const le = isoValide(p.le);
   if (!le) return refus('passage : date invalide');
+  const heureServeur = maintenant instanceof Date ? maintenant.getTime() : Number(maintenant);
+  if (!Number.isFinite(heureServeur) || new Date(le).getTime() > heureServeur + AVANCE_MAX_PASSAGE_MS) return refus('passage : date dans le futur');
   if (!DECLENCHEURS.includes(p.declencheur)) return refus('passage : déclencheur hors liste');
   if (typeof p.version_robot !== 'string' || !MOTIF_VERSION_ROBOT.test(p.version_robot)) return refus('passage : version du robot invalide');
   const t = p.test_portes;
@@ -150,7 +157,7 @@ export function validerDepot(brut, { clesConnues = [] } = {}) {
       const m = e.modules[j];
       if (!estObjet(m) || champsInconnus(m, CHAMPS_MODULE).length) return refus(`${ou} : module ${j + 1} invalide (forme)`);
       if (typeof m.id !== 'string' || !MOTIF_MODULE.test(m.id) || ids.has(m.id)) return refus(`${ou} : module ${j + 1} invalide (identifiant)`);
-      if (!vide(m.version) && !texteDepot(m.version)) return refus(`${ou} : module ${j + 1} invalide (version)`);
+      if (!vide(m.version) && !(texteDepot(m.version) && m.version.length <= MAX_VERSION_MODULE)) return refus(`${ou} : module ${j + 1} invalide (version)`);
       ids.add(m.id);
       modules.push({ id: m.id, version: vide(m.version) ? null : m.version });
     }
@@ -169,8 +176,8 @@ export function validerDepot(brut, { clesConnues = [] } = {}) {
   return { depot: { passage: { le, declencheur: p.declencheur, version_robot: p.version_robot, test_portes }, espaces }, motifs };
 }
 
-/** Identifiant de la fiche d'un passage : AAAA-MM-JJTHH-MM (heure de Greenwich). */
-export const idPassage = (iso) => iso.slice(0, 16).replace(':', '-');
+/** Identifiant de la fiche d'un passage : AAAA-MM-JJTHH-MM-SS (heure de Greenwich ; les secondes évitent que deux dépôts de la même minute s'écrasent). */
+export const idPassage = (iso) => iso.slice(0, 19).replace(/:/g, '-');
 
 /** Découpe une liste d'opérations en lots de `max` au plus. */
 export function decouperEnLots(operations, max = MAX_OPERATIONS_LOT) {
@@ -203,7 +210,7 @@ export async function deposerConformite({ db, depot, horodatage }) {
   for (const e of espaces) {
     const n = e.n8n.defauts.length + e.base.defauts.length + e.alerte.defauts.length;
     defauts += n;
-    const donnees = { cle: e.cle, modules: e.modules, n8n: e.n8n, base: e.base, alerte: e.alerte, le: passage.le, declencheur: passage.declencheur, recu_le: horodatage() };
+    const donnees = { cle: e.cle, modules: e.modules, n8n: e.n8n, base: e.base, alerte: e.alerte, le: passage.le, declencheur: passage.declencheur, recu_le: horodatage(), par_ou: 'robot' };
     const ref = base.collection(SOUS_COLLECTION_CONFORMITE).doc(e.cle);
     operations.push({ ref, donnees });
     operations.push({ ref: ref.collection(SOUS_COLLECTION_HISTORIQUE_CONFORMITE).doc(), donnees });
@@ -337,7 +344,7 @@ export async function lireConformite({ db, dbApp, projetCourant = null, projetIm
     const base = refRegistre(db);
     const [etat, passages] = await avecDelai(Promise.all([
       base.collection(SOUS_COLLECTION_CONFORMITE).limit(MAX_ESPACES_DEPOT + 50).get(),
-      base.collection(SOUS_COLLECTION_PASSAGES).orderBy('le', 'desc').limit(1).get(),
+      base.collection(SOUS_COLLECTION_PASSAGES).orderBy('recu_le', 'desc').limit(1).get(), // heure du serveur, jamais la date envoyée par le robot
     ]), delaiMs);
     fiches = etat.docs.map((d) => ({ id: d.id, ...(d.data() ?? {}) }));
     dernier = passages.docs[0]?.data() ?? null;
@@ -454,14 +461,14 @@ export function creerPorteRobotConformite({ verifierJeton, audience, compteRobot
  * `ouvrirBase` : (projet) => base d'une maison ; `projetCourant` : () => projet du CRM ; `horodatage` : () => horodatage du serveur.
  * « deposer » : clés connues = clesDuPlan (relu au moment du dépôt), validation stricte, puis écriture ; un dépôt refusé n'écrit RIEN.
  */
-export function actionsRobotConformite({ db, dbApp, ouvrirBase, projetCourant, horodatage }) {
+export function actionsRobotConformite({ db, dbApp, ouvrirBase, projetCourant, horodatage, maintenant = () => new Date() }) {
   return {
     planifier: async ({ projetImmeuble }) => planRobot({ db: db(), dbApp, ouvrirBase, projetCourant: projetCourant(), projetImmeuble }),
     deposer: async ({ brut, projetImmeuble }) => {
       const base = db();
       const registre = await lireRegistreBrut(base);
       const clesConnues = clesDuPlan(registre, { projetCourant: projetCourant(), projetImmeuble });
-      const { depot, motifs } = validerDepot(brut, { clesConnues });
+      const { depot, motifs } = validerDepot(brut, { clesConnues, maintenant: maintenant() });
       if (!depot) return { motifs };
       return { motifs: [], ...(await deposerConformite({ db: base, depot, horodatage })) };
     },

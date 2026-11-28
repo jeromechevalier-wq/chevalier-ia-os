@@ -57,6 +57,7 @@ function porte({ base = fausseBase(), planifier = async () => ({ espaces: [], mo
 }
 
 const ELEMENT_OK = { statut: 'ok', defauts: [] };
+const MAINTENANT = new Date('2027-06-01T00:00:00.000Z'); // heure du serveur simulée (injectée) : les dates des passages d'essai sont toutes avant
 const passage = (extra = {}) => ({ le: '2026-12-01T03:00:00.000Z', declencheur: 'mensuel', version_robot: '1.0.0', test_portes: { statut: 'absent', par_module: {} }, ...extra });
 const espaceDepot = (cle, extra = {}) => ({ cle, modules: [{ id: 'veille', version: null }], n8n: ELEMENT_OK, base: { statut: 'sans_base', defauts: [] }, ...extra });
 const CLES = ['os', 'immeuble', 'maisonexemple', 'atelierdupont'];
@@ -177,7 +178,7 @@ describe('K4 et K5 plan et dépôt (sans émulateur)', () => {
 
   test('K5 dépôts invalides refusés EN ENTIER (depot null), motifs sans valeur reçue', () => {
     const ok = { passage: passage(), espaces: [espaceDepot('os')] };
-    assert.ok(validerDepot(ok, { clesConnues: CLES }).depot);
+    assert.ok(validerDepot(ok, { clesConnues: CLES, maintenant: MAINTENANT }).depot);
     const invalides = [
       { ...ok, inconnu: 1 },
       { ...ok, passage: { ...passage(), inconnu: 'secret-piege' } },
@@ -192,6 +193,12 @@ describe('K4 et K5 plan et dépôt (sans émulateur)', () => {
       { ...ok, espaces: [espaceDepot('os', { n8n: { statut: 'defaut', defauts: [{ element: 'e', detail: 'd', en_plus: 1 }] } })] },
       { ...ok, espaces: [espaceDepot('os', { modules: [{ id: 'Veille', version: null }] })] },
       { ...ok, espaces: [espaceDepot('os', { modules: [{ id: 'veille', version: 'x'.repeat(201) }] })] },
+      { ...ok, espaces: [espaceDepot('os', { modules: [{ id: 'veille', version: 'x'.repeat(41) }] })] }, // même limite (40) qu'à la relecture
+      // Statut et défauts cohérents (relecture Fable de la PR 802) :
+      { ...ok, espaces: [espaceDepot('os', { n8n: { statut: 'ok', defauts: [{ element: 'Nœud A', detail: 'écrit' }] } })] },
+      { ...ok, espaces: [espaceDepot('os', { n8n: { statut: 'defaut', defauts: [] } })] },
+      { ...ok, espaces: [espaceDepot('os', { base: { statut: 'sans_base', defauts: [{ element: 'table', detail: 'écriture possible' }] } })] },
+      { ...ok, passage: passage({ le: new Date(MAINTENANT.getTime() + 24 * 3600 * 1000).toISOString() }) }, // date dans le futur (+1 jour)
       { ...ok, espaces: [espaceDepot('os', { modules: Array.from({ length: 41 }, (_, i) => ({ id: `m${i}`, version: null })) })] },
       { ...ok, passage: passage({ declencheur: 'nuit' }) },
       { ...ok, passage: passage({ le: 'hier' }) },
@@ -204,21 +211,32 @@ describe('K4 et K5 plan et dépôt (sans émulateur)', () => {
       null, 'texte', [],
     ];
     for (const [i, brut] of invalides.entries()) {
-      const r = validerDepot(brut, { clesConnues: CLES });
+      const r = validerDepot(brut, { clesConnues: CLES, maintenant: MAINTENANT });
       assert.equal(r.depot, null, `cas ${i + 1}`);
       assert.equal(r.motifs.length, 1, `cas ${i + 1}`);
-      assert.doesNotMatch(r.motifs[0], /piege|Veille|vert|nuit|hier/, `cas ${i + 1} : jamais une valeur reçue`);
+      assert.doesNotMatch(r.motifs[0], /piege|Veille|vert|nuit|hier|Nœud|table|2027/, `cas ${i + 1} : jamais une valeur reçue`);
     }
+    const motif = (brut) => validerDepot(brut, { clesConnues: CLES, maintenant: MAINTENANT }).motifs[0];
+    assert.equal(motif({ ...ok, espaces: [espaceDepot('os', { n8n: { statut: 'ok', defauts: [{ element: 'Nœud A', detail: 'écrit' }] } })] }), 'espace 1 : défauts n8n incohérents avec le statut');
+    assert.equal(motif({ ...ok, passage: passage({ le: '2027-06-02T00:00:00.000Z' }) }), 'passage : date dans le futur');
+  });
+  test('K5 accepté : date du passage une heure avant l\'heure du serveur ; « à vérifier » avec ou sans défaut ; « défaut » avec un défaut ; version de 40 caractères', () => {
+    const r = validerDepot({ passage: passage({ le: new Date(MAINTENANT.getTime() - 3600 * 1000).toISOString() }), espaces: [
+      espaceDepot('os', { modules: [{ id: 'veille', version: 'x'.repeat(40) }], n8n: { statut: 'a_verifier', defauts: [{ element: 'Nœud A', detail: 'à regarder' }] }, alerte: { statut: 'a_verifier', defauts: [] } }),
+      espaceDepot('immeuble', { modules: [], base: { statut: 'defaut', defauts: [{ element: 'table', detail: 'écriture possible' }] } }),
+    ] }, { clesConnues: CLES, maintenant: MAINTENANT });
+    assert.deepEqual(r.motifs, []);
+    assert.equal(r.depot.espaces.length, 2);
   });
   test('K5 accepté : « partagé » sur l\'immeuble, sans alerte (rangé « non vérifié »), os et immeuble même absents de la liste unique (clés = clesDuPlan)', () => {
     const cles = clesDuPlan({ espaces: [ESPACES_LISTE[1]] }); // liste unique SANS os ni immeuble
-    const r = validerDepot({ passage: passage(), espaces: [espaceDepot('os'), espaceDepot('immeuble', { modules: [], n8n: { statut: 'partage', defauts: [] } }), espaceDepot('atelierdupont')] }, { clesConnues: cles });
+    const r = validerDepot({ passage: passage(), espaces: [espaceDepot('os'), espaceDepot('immeuble', { modules: [], n8n: { statut: 'partage', defauts: [] } }), espaceDepot('atelierdupont')] }, { clesConnues: cles, maintenant: MAINTENANT });
     assert.deepEqual(r.motifs, []);
     assert.deepEqual(r.depot.espaces.map((e) => [e.cle, e.n8n.statut, e.alerte.statut]), [['os', 'ok', 'non_verifie'], ['immeuble', 'partage', 'non_verifie'], ['atelierdupont', 'ok', 'non_verifie']]);
-    assert.equal(validerDepot({ passage: passage(), espaces: [espaceDepot('os', { alerte: { statut: 'ok', defauts: [] } })] }, { clesConnues: cles }).depot.espaces[0].alerte.statut, 'ok');
+    assert.equal(validerDepot({ passage: passage(), espaces: [espaceDepot('os', { alerte: { statut: 'ok', defauts: [] } })] }, { clesConnues: cles, maintenant: MAINTENANT }).depot.espaces[0].alerte.statut, 'ok');
     // 200 défauts exactement : accepté (le robot tronque lui-même au-delà).
     const plein = espaceDepot('os', { n8n: { statut: 'defaut', defauts: Array.from({ length: MAX_DEFAUTS_ESPACE }, (_, i) => ({ element: `n${i}`, detail: 'écrit' })) } });
-    assert.ok(validerDepot({ passage: passage(), espaces: [plein] }, { clesConnues: cles }).depot);
+    assert.ok(validerDepot({ passage: passage(), espaces: [plein] }, { clesConnues: cles, maintenant: MAINTENANT }).depot);
   });
   test('K5 test croisé : les statuts acceptés par le serveur sont EXACTEMENT les clés de STATUTS_CONFORMITE (écran et e-mail)', () => {
     assert.deepEqual(Object.keys(STATUTS_DEPOT), [...ELEMENTS_CONFORMITE]);
@@ -232,11 +250,15 @@ describe('K4 et K5 plan et dépôt (sans émulateur)', () => {
     const tailles = [];
     const ref = { collection: () => ({ doc: () => ref }) };
     const db = { collection: () => ({ doc: () => ref }), batch: () => { const lot = { n: 0, set() { lot.n += 1; }, delete() { assert.fail('aucune suppression'); }, commit: async () => { tailles.push(lot.n); } }; return lot; } };
-    const depot = validerDepot({ passage: passage(), espaces: Array.from({ length: 200 }, (_, i) => espaceDepot(`m${i}`)) }, { clesConnues: Array.from({ length: 200 }, (_, i) => `m${i}`) }).depot;
+    const depot = validerDepot({ passage: passage(), espaces: Array.from({ length: 200 }, (_, i) => espaceDepot(`m${i}`)) }, { clesConnues: Array.from({ length: 200 }, (_, i) => `m${i}`), maintenant: MAINTENANT }).depot;
     const r = await deposerConformite({ db, depot, horodatage: () => 'maintenant' });
     assert.deepEqual(tailles, [401]);
     assert.equal(r.lots, 1);
-    assert.equal(idPassage('2026-12-01T03:05:00.000Z'), '2026-12-01T03-05');
+    assert.equal(idPassage('2026-12-01T03:05:42.000Z'), '2026-12-01T03-05-42', 'les secondes : deux dépôts de la même minute ne s\'écrasent plus');
+    const ecrits = [];
+    const dbNote = { collection: () => ({ doc: () => ref }), batch: () => ({ set(_r, d) { ecrits.push(d); }, commit: async () => {} }) };
+    await deposerConformite({ db: dbNote, depot, horodatage: () => 'maintenant' });
+    assert.equal(ecrits.find((d) => d.cle === 'm0').par_ou, 'robot', 'la fiche note par où on a agi (règle du 28/11)');
     assert.doesNotMatch(lire('functions/src/console/conformite.js').replace(/\/\/.*$/gm, ''), /\.delete\(|recursiveDelete|\.update\(/);
   });
 });
@@ -317,7 +339,7 @@ describe('K4, K5 et K9 sur Firestore (émulateur)', { skip: emulateur ? false : 
     await dbMaison.doc('reglages_maison/maison').set({ n8n_url: 'https://n8n-maison.exemple.test' });
     await dbMaison.doc('reglages_maison/ecran').set({ modules: ['veille'] });
   };
-  const actions = () => actionsRobotConformite({ db: () => dbOs, dbApp: async () => dbApp, ouvrirBase, projetCourant: () => 'demo-conformite-os', horodatage: () => new Date('2026-12-01T03:10:00Z') });
+  const actions = () => actionsRobotConformite({ db: () => dbOs, dbApp: async () => dbApp, ouvrirBase, projetCourant: () => 'demo-conformite-os', horodatage: () => new Date('2026-12-01T03:10:00Z'), maintenant: () => MAINTENANT });
 
   before(() => {
     appOs = initializeApp({ projectId: 'demo-conformite-os' }, 'test-conformite-os');
@@ -370,7 +392,7 @@ describe('K4, K5 et K9 sur Firestore (émulateur)', { skip: emulateur ? false : 
     assert.equal(fiche.alerte.statut, 'non_verifie');
     const hist = (cle) => dbOs.collection(`reglages_maison/registre_console/conformite/${cle}/historique`).get().then((s) => s.size);
     assert.equal(await hist('atelierdupont'), 1);
-    const p = (await dbOs.doc('reglages_maison/registre_console/conformite_passages/2026-12-01T03-00').get()).data();
+    const p = (await dbOs.doc('reglages_maison/registre_console/conformite_passages/2026-12-01T03-00-00').get()).data();
     assert.deepEqual([p.declencheur, p.version_robot, p.espaces, p.defauts, p.test_portes.statut], ['mensuel', '1.0.0', 3, 1, 'absent']);
     await deposer({ brut: { ...depot, passage: passage({ le: '2027-01-01T03:00:00.000Z' }) }, projetImmeuble: 'demo-conformite-app' });
     assert.equal(await hist('atelierdupont'), 2);
