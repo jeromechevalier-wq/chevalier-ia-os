@@ -10,7 +10,7 @@ import {
   MESSAGE_DEPART_DEJA, MESSAGE_DEPART_NON_VIDE, ACTIONS_LECTURE, prixDeVente,
   COLONNES_COMPOSANT, calculerPrixOuvrage, articleRendu, MESSAGE_PAS_OUVRAGE, MESSAGE_OUVRAGE_DESACTIVE, MESSAGE_COMPOSANT_ABSENT, MESSAGE_QUANTITE_TROP_GRANDE,
   MESSAGE_PLAFOND_COMPOSANTS, MESSAGE_OUVRAGE_RESTE, messageComposantDevientOuvrage, messageComposantDevientTexte, messageDoublon,
-  ACTIONS_COMPOSITION, // RefusAnnule, DETAILS_P0001 et CONTRAINTES_* : importés plus bas (PR 5-2)
+  ACTIONS_COMPOSITION, MESSAGE_OUVRAGE_ECRAN, // RefusAnnule, DETAILS_P0001 et CONTRAINTES_* : importés plus bas (PR 5-2)
   CLES_DEMANDE, SQL_TRGM_PRESENT, SQL_SEUIL_TRGM, SQL_RECHERCHE_TRGM, SQL_RECHERCHE_MOTS, SEUIL_RESSEMBLANCE, LOT_PRETRI, LIMITE_RECHERCHE_ARTICLES, motifMot, motsRecherche,
   VOIES_ASSISTANT, estVoieAssistant, MESSAGE_ACCES_REFUSE, ACTIONS_ASSISTANT,
 } from '../functions/src/base/devis-base.js';
@@ -1136,6 +1136,49 @@ describe('S20 ouvrages (PR 3c-2)', () => {
         assert.equal(ouvertures, 0, `${voie} ${action}`);
       }
     }
+  });
+  test('O15 voies d\'assistant (relecture Fable) : ni créer un ouvrage, ni faire d\'un article un ouvrage (refus, rien d\'écrit, prix d\'achat intact) ; modifier un ouvrage existant reste permis ; l\'écran fait les deux', async () => {
+    for (const voie of VOIES_ASSISTANT) {
+      const assistant = { voie, email: EMAIL };
+      const { base, executer } = avec();
+      const cree = await executer({ action: 'creer_article', article: { libelle: 'Pose de spots', familleId: FO, unite: 'u' } }, assistant);
+      assert.deepEqual(cree, { ok: false, erreurs: { familleId: MESSAGE_OUVRAGE_ECRAN } }, voie);
+      const parType = await executer({ action: 'creer_article', article: { libelle: 'Forfait', type: 'ouvrage' } }, assistant);
+      assert.deepEqual(parType, { ok: false, erreurs: { type: MESSAGE_OUVRAGE_ECRAN } }, voie);
+      const devient = await executer({ action: 'modifier_article', id: NV, patch: { familleId: FO }, attendu: T0 }, assistant);
+      assert.deepEqual(devient, { ok: false, erreurs: { familleId: MESSAGE_OUVRAGE_ECRAN } }, voie);
+      assert.deepEqual(ecritures(base), [], `${voie} : rien n'est écrit`);
+      assert.equal(base.tables.articles_vente.find((a) => a.id === NV).prix_achat, 5, `${voie} : prix d'achat intact`);
+      const libelle = await executer({ action: 'modifier_article', id: O, patch: { libelle: 'Pose de prises doubles' }, attendu: T0 }, assistant);
+      assert.equal(libelle.ok, true, `${voie} ${JSON.stringify(libelle)}`);
+      assert.equal(libelle.article.libelle, 'Pose de prises doubles');
+    }
+    const ecran = avec();
+    assert.equal((await ecran.executer({ action: 'creer_article', article: { libelle: 'Pose de spots', familleId: FO, unite: 'u' } })).ok, true);
+    const devient = await ecran.executer({ action: 'modifier_article', id: NV, patch: { familleId: FO }, attendu: T0 });
+    assert.equal(devient.ok, true, JSON.stringify(devient));
+    assert.equal(devient.article.type, 'ouvrage');
+  });
+  test('O5 lire_prix_reel et rechercher_articles rendent aussi le prix de l\'ouvrage calculé par ses composants ; la recherche garde l\'ordre et la ressemblance ; sans ouvrage, aucune lecture des composants', async () => {
+    const RESSEMBLANCES = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3];
+    const recherche = (sql, valeurs, tables) => rechercheParDefaut(sql, valeurs, tables).map((l, i) => ({ ...l, ressemblance: RESSEMBLANCES[i] }));
+    const { base, executer } = avec({ composants: exemple(), recherche });
+    const pr = await executer({ action: 'lire_prix_reel', id: O });
+    assert.equal(pr.ok, true, JSON.stringify(pr));
+    assert.deepEqual([pr.article.prixVente, pr.article.margeAppliquee, pr.article.ouvrage.prixAchat, pr.article.prixReel], [270, null, 220, null]);
+    const r = await executer({ action: 'rechercher_articles', texte: 'pose' });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const actifs = base.tables.articles_vente.filter((l) => l.actif).map((l) => l.id);
+    assert.deepEqual(r.articles.map((a) => [a.id, a.ressemblance]), actifs.map((id, i) => [id, RESSEMBLANCES[i]]), 'ordre et ressemblance de la recherche');
+    const o = r.articles.find((a) => a.id === O);
+    assert.deepEqual([o.prixVente, o.margeAppliquee, o.ouvrage.prixAchat, o.ouvrage.nombreComposants], [270, null, 220, 2]);
+    const p = r.articles.find((a) => a.id === P);
+    assert.deepEqual([p.prixVente, p.margeAppliquee, 'ouvrage' in p], [120, 20, false]);
+    const seul = service({ base: fausseBase({ articles: [articleDe(A1)] }) });
+    const s = await seul.executer({ action: 'rechercher_articles', texte: 'carrelage' });
+    assert.equal(s.articles.length, 1);
+    await seul.executer({ action: 'lire_prix_reel', id: A1 });
+    assert.ok(!seul.base.sqls().some((q) => q.includes('ouvrages_composants')), 'sans ouvrage : aucune lecture des composants');
   });
 });
 

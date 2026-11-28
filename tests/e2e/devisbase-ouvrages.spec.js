@@ -385,6 +385,9 @@ test('O10 conflit : message et « Recharger la fiche », qui relit (lire_ouvrage
   await capturer(page, info, 'O10-conflit');
   await recharger.click();
   await expect(quantite(page, 'Prise simple')).toBeVisible();
+  // Relecture Fable : le message « modifié entre-temps » et le bouton « Recharger la fiche » disparaissent après le rechargement.
+  await expect(bloc(page).locator('[data-erreur="composition"]')).toHaveText('');
+  await expect(recharger).toBeHidden();
   await expect(quantite(page, 'Prise double')).toHaveValue('1');
   await expect(resume(page, 'prix-vente')).toHaveText(eur('180,00'));
   expect(appels.filter((a) => a.action === 'lire_ouvrage')).toHaveLength(2);
@@ -489,6 +492,132 @@ test('O12 ouvrage disparu pendant un geste : message, bloc grisé', async ({ pag
   await expect(bloc(page)).toHaveClass(/est-grise/);
   await expect(recherche(page)).toBeDisabled();
   await expect(enregistrer(page)).toBeDisabled();
+  verifierActions(appels);
+});
+
+// ---------------------------------------------------------------- O17 à O20 : corrections après relecture Fable
+
+const SORTIES = [
+  ['la croix', (page) => fiche(page).getByRole('button', { name: 'Fermer' }).click()],
+  ['« Annuler »', (page) => fiche(page).getByRole('button', { name: 'Annuler', exact: true }).click()],
+  ['Échap', (page) => page.keyboard.press('Escape')],
+  ['un clic à côté', (page) => page.mouse.click(4, 4)],
+];
+for (const [nom, sortir] of SORTIES) {
+  test(`O17 quantité tapée puis ${nom} (réponse lente) : un seul modifier_composant, la fiche se ferme toute seule après la réponse, sans second clic ; nouveau prix au Catalogue`, async ({ page }) => {
+    test.skip(nom === 'un clic à côté' && estTelephone(page), 'sur téléphone, la fiche occupe tout l\'écran : pas de « à côté »');
+    const { appels } = await simulerServeur(page, { articles: CATALOGUE, composants: { o1: [{ composantId: 'a1', quantite: 1 }] }, retard: (c) => (c.action === 'modifier_composant' ? 300 : 0) });
+    await poserBadge(page);
+    await ouvrirCatalogue(page);
+    await ouvrirOuvrage(page);
+    await quantite(page, 'Prise double').fill('2,5');
+    await sortir(page);
+    await expect(fiche(page)).toBeHidden();
+    expect(appels.filter((a) => a.action === 'modifier_composant')).toEqual([{ action: 'modifier_composant', ouvrageId: 'o1', composantId: 'a1', quantite: '2,5', attendu: OUVRAGE.modifieLe }]);
+    await expect(page.locator('.tableau-catalogue-base tr[data-id="o1"] [data-colonne="prixVente"]')).toHaveText(eur('300,00'));
+    verifierActions(appels);
+  });
+}
+
+test('O17 quantité refusée à la fermeture : la fiche reste, le message est sous le champ ; Échap une seconde fois ferme sans renvoyer la même quantité', async ({ page }, info) => {
+  const { appels } = await simulerServeur(page, {
+    articles: CATALOGUE, composants: { o1: [{ composantId: 'a1', quantite: 1 }] }, retard: (c) => (c.action === 'modifier_composant' ? 300 : 0),
+    forcer: (c) => (c.action === 'modifier_composant' ? ok({ ok: false, erreurs: { quantite: REFUS_QUANTITE } }) : null),
+  });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await ouvrirOuvrage(page);
+  await quantite(page, 'Prise double').fill('0');
+  await page.keyboard.press('Escape');
+  await expect(bloc(page).locator('[data-erreur="quantite"]')).toHaveText(REFUS_QUANTITE);
+  await expect(fiche(page)).toBeVisible();
+  await expect(quantite(page, 'Prise double')).toHaveValue('0');
+  await capturer(page, info, 'O17-refus-a-la-fermeture');
+  await page.keyboard.press('Escape');
+  await expect(fiche(page)).toBeHidden();
+  expect(appels.filter((a) => a.action === 'modifier_composant')).toHaveLength(1);
+});
+
+test('O17 Échap pendant un ajout lent : la fiche reste, le refus s\'affiche sous la recherche ; puis Échap ferme', async ({ page }) => {
+  const { appels } = await simulerServeur(page, {
+    articles: CATALOGUE, retard: (c) => (c.action === 'ajouter_composant' ? 400 : 0),
+    forcer: (c) => (c.action === 'ajouter_composant' ? ok({ ok: false, erreurs: { composantId: REFUS_LUI_MEME } }) : null),
+  });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await ouvrirOuvrage(page);
+  await ajouterParRecherche(page, 'Prise d', 'Prise double');
+  await page.keyboard.press('Escape'); // pendant l'appel
+  await expect(bloc(page).locator('[data-erreur="composantId"]')).toHaveText(REFUS_LUI_MEME);
+  await expect(fiche(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(fiche(page)).toBeHidden();
+  expect(appels.filter((a) => a.action === 'ajouter_composant')).toHaveLength(1);
+});
+
+test('O18 la réponse d\'un geste n\'efface pas la quantité en cours de frappe dans une autre ligne ; elle part ensuite avec l\'attendu rendu', async ({ page }) => {
+  const { appels, etat } = await simulerServeur(page, {
+    articles: CATALOGUE, composants: { o1: [{ composantId: 'a1', quantite: 1 }, { composantId: 'a2', quantite: 1 }] }, retard: (c) => (c.action === 'modifier_composant' ? 400 : 0),
+  });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await ouvrirOuvrage(page);
+  await quantite(page, 'Prise double').fill('2,5');
+  await quantite(page, 'Prise double').press('Enter');
+  await quantite(page, 'Prise simple').fill('5'); // pendant l'appel de la ligne 1
+  await expect(resume(page, 'prix-vente')).toHaveText(eur('360,00')); // la réponse de la ligne 1 est arrivée
+  await expect(quantite(page, 'Prise simple')).toHaveValue('5');
+  await expect(quantite(page, 'Prise simple')).toBeFocused();
+  const apres = etat.articles.find((a) => a.id === 'o1').modifieLe;
+  await quantite(page, 'Prise simple').blur();
+  await expect.poll(() => appels.filter((a) => a.action === 'modifier_composant').length).toBe(2);
+  expect(appels.filter((a) => a.action === 'modifier_composant')[1]).toEqual({ action: 'modifier_composant', ouvrageId: 'o1', composantId: 'a2', quantite: '5', attendu: apres });
+});
+
+test('O19 un article simple qui devient ouvrage : l\'avertissement (prix d\'achat effacé, sans retour) sous Unité, puis une confirmation ; « Annuler » n\'envoie rien', async ({ page }, info) => {
+  const { appels } = await simulerServeur(page, { articles: CATALOGUE });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await page.locator('.tableau-catalogue-base tr[data-id="a2"]').click();
+  await expect(fiche(page).getByRole('heading', { name: 'Modifier l’article' })).toBeVisible();
+  const famille = fiche(page).locator('#fiche-familleId');
+  await famille.click();
+  await famille.fill('Ouvrages');
+  await fiche(page).getByRole('option', { name: 'Ouvrages', exact: true }).click();
+  await expect(fiche(page).locator('[data-role="aide-composants"]')).toHaveText(/^Cet article devient un ouvrage : son prix d’achat \(50,00\s€\) sera effacé, et il ne pourra plus redevenir un article simple\.$/);
+  await capturer(page, info, 'O19-avertissement');
+  await enregistrer(page).click();
+  const confirmation = page.getByRole('dialog', { name: 'Transformer en ouvrage ?' });
+  await expect(confirmation).toContainText('il ne pourra plus redevenir un article simple');
+  await capturer(page, info, 'O19-confirmation');
+  await confirmation.getByRole('button', { name: 'Annuler' }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(fiche(page)).toBeVisible();
+  expect(appels.filter((a) => a.action === 'modifier_article')).toHaveLength(0);
+  await enregistrer(page).click();
+  await page.getByRole('dialog', { name: 'Transformer en ouvrage ?' }).getByRole('button', { name: 'Transformer en ouvrage' }).click();
+  await expect.poll(() => appels.filter((a) => a.action === 'modifier_article').length).toBe(1);
+  expect(appels.find((a) => a.action === 'modifier_article').patch).toEqual({ familleId: 'u-famille-3' });
+  verifierActions(appels);
+});
+
+test('O20 double clic sur un résultat de recherche : un seul ajouter_composant ; double clic sur la croix d\'un composant : une seule confirmation, un seul retirer_composant', async ({ page }) => {
+  const { appels } = await simulerServeur(page, { articles: CATALOGUE, composants: { o1: [{ composantId: 'a2', quantite: 1 }] }, retard: (c) => (c.action === 'ajouter_composant' ? 300 : 0) });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await ouvrirOuvrage(page);
+  await recherche(page).fill('Prise d');
+  await bloc(page).locator('[data-action="ajouter-composant"]').filter({ hasText: 'Prise double' }).dblclick();
+  await expect(quantite(page, 'Prise double')).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(appels.filter((a) => a.action === 'ajouter_composant')).toHaveLength(1);
+  await bloc(page).getByRole('button', { name: 'Retirer de l’ouvrage : Prise simple' }).dblclick();
+  const confirmation = page.getByRole('dialog', { name: 'Retirer ce composant ?' });
+  await expect(confirmation).toHaveCount(1);
+  await confirmation.getByRole('button', { name: 'Retirer', exact: true }).click();
+  await expect(quantite(page, 'Prise simple')).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(appels.filter((a) => a.action === 'retirer_composant')).toHaveLength(1);
   verifierActions(appels);
 });
 

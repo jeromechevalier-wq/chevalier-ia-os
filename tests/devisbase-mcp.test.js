@@ -155,6 +155,12 @@ describe('M8 catalogue MCP du catalogue de vente', () => {
       assert.match(d, /accord de la personne/, nom);
     }
     assert.match(OUTILS_DEVISBASE.find((o) => o.nom === 'rechercher_article_vente_par_phrase').description, /Pas encore de dictionnaire.*jamais le prix d'achat/s);
+    // Relecture Fable (PR 3c-2) : les ouvrages existent ; l'assistant ne crée ni ne transforme un ouvrage (le service le refuse, test O15 de devisbase-service).
+    for (const nom of ['creer_article_vente', 'modifier_article_vente']) {
+      const d = OUTILS_DEVISBASE.find((o) => o.nom === nom).description;
+      assert.doesNotMatch(d, /arrivent plus tard/, nom);
+      assert.match(d, /Tu ne crées pas d'ouvrage et tu ne transformes pas un article en ouvrage/, nom);
+    }
   });
   test('M8.2 les clés de article (creer) et de patch (modifier) = Object.keys(CHAMPS_ARTICLE_ECRIVABLES) du service', () => {
     const cles = (schema) => Object.keys(schema.def?.shape ?? schema.shape ?? {});

@@ -57,6 +57,8 @@ export const MESSAGE_COMPOSANT_INCONNU = 'Cet article n’existe pas dans le cat
 export const MESSAGE_QUANTITE_TROP_GRANDE = 'La quantité est trop grande : vérifie le nombre de zéros.';
 export const ORDRE_MAX = 1000;
 export const MESSAGE_PLAFOND_COMPOSANTS = `Un ouvrage a ${MAX_COMPOSANTS} composants au plus : regroupe-en certains dans un autre article.`;
+/** Relecture Fable (PR 3c-2) : les voies d'assistant ne créent pas d'ouvrage et n'en font pas d'un article (les 4 actions des ouvrages leur sont fermées). */
+export const MESSAGE_OUVRAGE_ECRAN = 'Un ouvrage se crée et se compose dans l’écran Catalogue pour l’instant.';
 export const MESSAGE_OUVRAGE_RESTE = 'Un ouvrage reste dans une famille de type Ouvrage. Pour en faire un article simple, crée un nouvel article.';
 export const messageComposantDevientOuvrage = (libelle) => `Cet article est un composant de l’ouvrage « ${libelle} » : un ouvrage ne peut pas en contenir un autre. Retire-le d’abord de cet ouvrage.`;
 export const messageComposantDevientTexte = (libelle) => `Cet article est un composant de l’ouvrage « ${libelle} » : une ligne de texte n’a pas de prix. Retire-le d’abord de cet ouvrage.`;
@@ -867,6 +869,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       const familles = await lireFamilles(lire);
       const p = await preparerArticle(ecr, familles, d.article, null, lire);
       if (p.erreurs) return refus(p.erreurs);
+      if (estVoieAssistant(ctx.voie) && p.ligne.type === TYPE_OUVRAGE) return refus({ ['familleId' in d.article ? 'familleId' : 'type']: MESSAGE_OUVRAGE_ECRAN });
       ctx.code = p.code;
       const ligne = await ecr.inserer('articles_vente', p.ligne, [...COLONNES_ARTICLE]);
       return { ok: true, article: articleRendu(ligne), ecrit: 'articles' }; // un ouvrage neuf n'a encore aucun composant : pas de lecture
@@ -877,6 +880,10 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       const familles = await lireFamilles(lire);
       const p = await preparerArticle(ecr, familles, d.patch, courant, lire);
       if (p.erreurs) return refus(p.erreurs);
+      // Fable (PR 3c-2) : un assistant ne transforme pas un article en ouvrage (sans retour, prix d'achat effacé) ; il peut modifier un ouvrage existant.
+      if (estVoieAssistant(ctx.voie) && p.ligne.type === TYPE_OUVRAGE && courant.type !== TYPE_OUVRAGE) {
+        return refus({ ['familleId' in d.patch ? 'familleId' : 'type']: MESSAGE_OUVRAGE_ECRAN });
+      }
       // PR 5-2 : un article qui a des liens actifs ne devient ni texte ni ouvrage (refus, rien n'est écrit). Aucune lecture de plus quand le type ne change pas.
       if ('type' in p.ligne && SANS_PRIX_REEL.includes(p.ligne.type) && p.ligne.type !== courant.type) {
         const lie = (await lire('articles_vente_references', { colonnes: ['id'], filtres: [['article_vente_id', `eq.${d.id}`], ['actif', 'is.true']], tri: ['id'], limite: 1 })).lignes.length > 0;
@@ -1186,7 +1193,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       try { await appelant.avantEcriture(); } catch (e) { noter('refus', 'limite'); throw e; }
     }
 
-    const ctx = { code: null, depart: false, action, libelleComposant: '' };
+    const ctx = { code: null, depart: false, action, libelleComposant: '', voie: appelant.voie };
     let resultat;
     try {
       resultat = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: email }, lecture,

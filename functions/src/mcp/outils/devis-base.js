@@ -19,8 +19,8 @@ const NON_ANNULABLE = 'Ces écritures vont dans la base de la maison, pas dans l
 const ACCORD = 'Demande l\'accord de la personne avant d\'écrire.';
 const ATTENDU = '`attendu` = le `modifieLe` rendu par lire_article_vente (ou lister_articles_vente) ; si la réponse dit `conflit`, relis l\'article puis recommence.';
 const SANS_SUPPRESSION = 'Aucune suppression : un article se désactive (activer_article_vente, actif: false).';
-const OUVRAGES = 'Les ouvrages arrivent plus tard.';
-const PRIX = 'Chaque article rendu porte prixVente (le prix de vente HT calculé par le serveur : prix forcé, sinon prix d\'achat et marge ; marge vide = 20 %) et margeAppliquee : redis-les tels quels, ne les recalcule jamais.';
+const OUVRAGES = 'Tu ne crées pas d\'ouvrage et tu ne transformes pas un article en ouvrage (famille de type Ouvrage) : un ouvrage se crée et se compose dans l\'écran Catalogue pour l\'instant. Tu peux modifier le libellé, le code ou la TVA d\'un ouvrage existant.';
+const PRIX = 'Chaque article rendu porte prixVente (le prix de vente HT calculé par le serveur : prix forcé, sinon prix d\'achat et marge ; marge vide = 20 % ; pour un ouvrage : le prix calculé à partir de ses composants, margeAppliquee vide) et margeAppliquee : redis-les tels quels, ne les recalcule jamais.';
 
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'Identifiant attendu : un uuid (donné par lister_articles_vente, chercher_article_vente ou lister_familles_vente).');
 const texte = z.union([z.string(), z.null()]);

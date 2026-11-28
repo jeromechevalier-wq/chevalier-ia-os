@@ -68,6 +68,8 @@
 .devisbase-composition .resume-ouvrage dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .devisbase-composition .devisbase-alertes-ouvrage:empty { display: none; }
 .devisbase-composition .devisbase-alerte { margin: 0; color: var(--retard); font-size: var(--fs-petit); }
+/* Relecture Fable : un article enregistré qui devient ouvrage (sans retour, prix d’achat effacé) : l’avertissement sous Unité. */
+.devisbase-dialogue-fiche .aide.devisbase-avertissement { color: var(--retard); }
 .devisbase-composition.est-grise { opacity: 0.6; }
 .devisbase-badge-incomplet { display: inline-block; padding: 2px var(--esp-3); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); background: color-mix(in srgb, var(--attention) 18%, transparent); color: var(--attention); white-space: nowrap; }
 @media (max-width: 767px) {

@@ -132,3 +132,15 @@ describe('O10 et O14 : une porte, une file', () => {
     assert.equal(F.MESSAGE_ECHEC_RETRAIT, 'Le composant n’a pas pu être retiré.');
   });
 });
+
+describe('O16 article enregistré qui devient ouvrage : avertissement (relecture Fable)', () => {
+  test('O16.1 la phrase dit le prix d\'achat effacé et le passage sans retour, seulement pour un article enregistré, non ouvrage, qui passe en type ouvrage', () => {
+    assert.equal(F.avertissementOuvrage(article(), 'ouvrage'), `Cet article devient un ouvrage : son prix d’achat (${L.euros(100)}) sera effacé, et il ne pourra plus redevenir un article simple.`);
+    assert.equal(F.avertissementOuvrage(article({ prixAchat: null }), 'ouvrage'), 'Cet article devient un ouvrage : il ne pourra plus redevenir un article simple.');
+    assert.equal(F.avertissementOuvrage(null, 'ouvrage'), '', 'création : l\'aide habituelle');
+    assert.equal(F.avertissementOuvrage(article({ type: 'ouvrage', prixAchat: null }), 'ouvrage'), '', 'déjà un ouvrage');
+    assert.equal(F.avertissementOuvrage(article(), 'fourniture'), '');
+    assert.equal(F.avertissementOuvrage(article(), 'texte'), '');
+    assert.deepEqual([F.TITRE_TRANSFORMER, F.LIBELLE_TRANSFORMER], ['Transformer en ouvrage ?', 'Transformer en ouvrage']);
+  });
+});

@@ -63,6 +63,19 @@ export const sansPrixNiUnite = (type) => type === 'texte';
 export const estOuvrage = (type) => type === 'ouvrage';
 export const typeAffiche = (typeChoisi, typeLu = '') => (typeLu === 'ouvrage' ? 'ouvrage' : typeChoisi);
 export const AIDE_COMPOSANTS_APRES = 'Tu ajouteras ses composants juste après l’enregistrement.';
+/**
+ * Relecture Fable (PR 3c-2) : un article DÉJÀ ENREGISTRÉ, pas encore ouvrage, qui passe dans une famille de type ouvrage. Le passage ne se défait pas
+ * (un ouvrage reste un ouvrage) et efface le prix d'achat : la phrase le dit sous Famille, et la même phrase est confirmée à Enregistrer. '' sinon.
+ */
+export function avertissementOuvrage(lu, type) {
+  if (!lu || lu.type === 'ouvrage' || type !== 'ouvrage') return '';
+  const achat = nombreOuNull(lu.prixAchat);
+  return achat === null
+    ? 'Cet article devient un ouvrage : il ne pourra plus redevenir un article simple.'
+    : `Cet article devient un ouvrage : son prix d’achat (${euros(achat)}) sera effacé, et il ne pourra plus redevenir un article simple.`;
+}
+export const TITRE_TRANSFORMER = 'Transformer en ouvrage ?';
+export const LIBELLE_TRANSFORMER = 'Transformer en ouvrage';
 
 /** Chemin affiché d'une famille dans le champ : « Parent › Sous-famille », « (désactivée) » si elle l'est. */
 export function libelleFamille(familles, id) {

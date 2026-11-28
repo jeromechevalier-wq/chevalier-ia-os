@@ -8,7 +8,7 @@
 // Ouvrage (PR 3c-2) : Prix d'achat HT et Marge (%) cachés (le prix vient des composants) et bloc « Composants de l'ouvrage » (composition-ouvrage.js),
 // dont chaque geste s'enregistre tout de suite et partage l'« attendu » de la fiche. Décision prise seul : après la création d'un ouvrage (ou d'un article
 // qui devient ouvrage), la fiche se ferme et se rouvre aussitôt sur lui, focus sur la recherche (le titre et les boutons d'un `dialogue` sont fixés à l'ouverture).
-import { h, icone, toast, dialogue, champIntelligent } from '../../os/ui.js';
+import { h, icone, toast, dialogue, confirmer, champIntelligent } from '../../os/ui.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
 import { menuTaux } from '../devis/menu-taux.js';
 import * as D from './donnees.js';
@@ -206,7 +206,11 @@ export async function ouvrirFicheArticle(options) {
     marge.bloc.hidden = !visibles.includes('marge');
     ligneVente.hidden = texte || F.estOuvrage(type); // un ouvrage : le résumé du bloc Composants donne son prix
     ligneVente.textContent = `Prix de vente HT : ${F.apercuPrixVente(prix.input.value, marge.input.value, type, lu)}`;
-    aideComposants.textContent = F.estOuvrage(type) && lu?.type !== 'ouvrage' ? F.AIDE_COMPOSANTS_APRES : '';
+    // Nouvel ouvrage : l'aide ; article enregistré qui devient ouvrage : l'avertissement (sans retour, prix d'achat effacé ; relecture Fable).
+    const avertissement = F.avertissementOuvrage(lu, type);
+    aideComposants.textContent = avertissement || (F.estOuvrage(type) && !lu ? F.AIDE_COMPOSANTS_APRES : '');
+    aideComposants.classList.toggle('devisbase-avertissement', Boolean(avertissement));
+    aideComposants.dataset.genre = avertissement ? 'avertissement' : 'aide';
     aideComposants.hidden = !aideComposants.textContent;
     if (!bouton) return;
     const bloque = enCours || introuvable || (unitesEnEchec && !texte);
@@ -259,7 +263,7 @@ export async function ouvrirFicheArticle(options) {
       if (!r.article) { effacerErreurs(); montrerRefus({ code: 'introuvable', erreurs: { general: F.MESSAGE_ARTICLE_DISPARU }, ...r.refus }); return; }
       lu = r.article;
       attendu = lu.modifieLe;
-      if (composition && r.composition) composition.poser(r.composition);
+      if (composition && r.composition) composition.reinitialiser(r.composition); // données fraîches ET messages du bloc vidés (relecture Fable)
       effacerErreurs();
       poserValeurs(lu);
       maj();
@@ -277,6 +281,9 @@ export async function ouvrirFicheArticle(options) {
     poserEnCours(true);
     effacerErreurs();
     try {
+      // Un article enregistré qui devient ouvrage : sans retour, prix d'achat effacé → confirmation (règle « Destructif », relecture Fable).
+      const avertissement = F.avertissementOuvrage(lu, typeCourant());
+      if (avertissement && !(await confirmer(F.TITRE_TRANSFORMER, avertissement, { libelleOk: F.LIBELLE_TRANSFORMER, danger: true }))) return false;
       await composition?.attendre(); // un geste sur les composants en cours : Enregistrer part avec l'attendu qu'il rend
       await prixReels?.attendre(); // un geste de lien en cours : Enregistrer part après lui, avec l'« attendu » qu'il a rendu
       const type = typeCourant();
@@ -348,8 +355,26 @@ export async function ouvrirFicheArticle(options) {
     }
   }
 
-  /** Un appel de la fiche, un geste de lien (PR 5-2) ou un geste sur les composants (PR 3c-2) est en route. */
-  const occupe = () => enCours || prixReels?.occupe() === true || composition?.occupe() === true;
+  /**
+   * Fermer la fiche (croix, Échap, clic à côté, « Annuler »). Un appel de la fiche ou un geste de lien (PR 5-2) en route : la fenêtre reste (son message doit
+   * pouvoir s'afficher). Bloc Composants (relecture Fable) : une quantité tapée et pas encore partie est ENVOYÉE, un geste en route est attendu, puis la fiche
+   * se ferme toute seule si rien n'a été refusé (sinon elle reste, le message sous le champ) : jamais de clic avalé ni de saisie perdue sans message.
+   * Rend true pour fermer tout de suite ; false sinon (la fermeture viendra après la réponse).
+   */
+  let fermerFiche = null;
+  let fermetureEnAttente = false;
+  function demanderFermeture(valeur) {
+    if (enCours || prixReels?.occupe() === true) return false;
+    if (!composition || (!composition.occupe() && !composition.aDesSaisies())) return true;
+    if (!fermetureEnAttente) {
+      fermetureEnAttente = true;
+      composition.validerEtAttendre().then((ok) => {
+        fermetureEnAttente = false;
+        if (ok && !enCours && prixReels?.occupe() !== true) fermerFiche?.(valeur, true);
+      });
+    }
+    return false;
+  }
 
   poserValeurs(lu);
   effacerErreurs();
@@ -359,16 +384,16 @@ export async function ouvrirFicheArticle(options) {
     titre: lu ? 'Modifier l’article' : 'Ajouter un article',
     classe: 'dialogue-formulaire devisbase-dialogue-fiche',
     contenu: corps,
-    // Échap, croix ou clic à côté pendant un appel (geste de lien ou de composant compris) : la fenêtre reste (le message du serveur doit pouvoir s'afficher)
-    peutFermer: () => !occupe(),
+    peutFermer: () => demanderFermeture(null),
     boutons: [
       ...(lu ? [actif
         ? { libelle: 'Désactiver', valeur: 'desactive', avantFermeture: desactiver }
         : { libelle: 'Réactiver', valeur: 'reactive', avantFermeture: reactiver }] : []),
-      { libelle: 'Annuler', valeur: false, avantFermeture: () => !occupe() },
+      { libelle: 'Annuler', valeur: false, avantFermeture: () => demanderFermeture(false) },
       { libelle: 'Enregistrer', valeur: true, style: 'principal', desactive: true, avantFermeture: tenter },
     ],
     auMontage: ({ boite, boutons, fermer }) => {
+      fermerFiche = fermer;
       bouton = boutons.at(-1);
       bouton.dataset.action = 'enregistrer-article';
       if (lu) { boutonGauche = boutons[0]; boutonGauche.dataset.action = actif ? 'desactiver-article' : 'reactiver-article'; }
