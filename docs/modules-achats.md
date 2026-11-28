@@ -19,6 +19,7 @@ Toujours par la couche `js/os/supabase.js` : elle demande un badge Firebase, pui
 ## Comment ils écrivent
 
 Règle du 28/11/2026 : voir CLAUDE.md, n8n = seulement le pont avec le client ; une porte par action.
+Page et schéma de la règle : [Règle n8n et portes](regle-n8n-portes.md).
 
 Par les workflows n8n, avec un ticket à usage unique, via `js/os/actions-metier.js`. Ce fichier est le seul à parler à n8n ; on ne le recopie pas dans un module. Pour « + Facture », le fichier PDF part en pièce jointe (multipart).
 
