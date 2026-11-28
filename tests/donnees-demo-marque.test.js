@@ -138,22 +138,29 @@ test('5. marquer-demo refuse la base de Jérôme, un projet inconnu et un client
 });
 
 test('6. nouveau-client --demo marque le client à la création ; sans --demo, pas de marque', async () => {
-  const lancer = async (argv) => { const s = collecte(); const code = await executerNouveauClient(argv, { out: s.out, env: process.env }); return { code, texte: s.lignes.join('\n') }; };
-  const base = ['--nom', 'Essai', '--membre', 'alice@exemple.test:editeur', '--modules', 'affaires'];
-  const s = await lancer(['marque-cree-demo', ...base, '--demo']);
+  // Faux registre des espaces (liste des espaces, 28/11/2026) : une création vérifie et réserve son identifiant ; jamais d'appel à gcloud.
+  const registre = { brut: { espaces: [] }, updateTime: 't0' };
+  const acces = {
+    lireProjetLie: async () => process.env.GCLOUD_PROJECT || 'demo-chevalier-ia-os',
+    lireRegistre: async () => ({ brut: structuredClone(registre.brut), updateTime: registre.updateTime }),
+    ecrireRegistre: async (_projet, { espaces }) => { registre.brut = { espaces: structuredClone(espaces) }; registre.updateTime = `${registre.updateTime}+`; },
+  };
+  const lancer = async (argv) => { const s = collecte(); const code = await executerNouveauClient(argv, { out: s.out, env: process.env, ...acces }); return { code, texte: s.lignes.join('\n') }; };
+  const base = ['--nom', 'Essai', '--membre', 'alice@exemple.test:editeur', '--modules', 'affaires', '--projet-crm', 'crm-exemple'];
+  const s = await lancer(['marquecreedemo', ...base, '--demo']);
   assert.equal(s.code, 0, s.texte);
   assert.match(s.texte, /"demo": true/);
-  assert.equal((await db.doc('clients/marque-cree-demo').get()).exists, false); // simulation
-  assert.equal((await lancer(['marque-cree-demo', ...base, '--demo', '--ecrire'])).code, 0);
-  assert.equal((await db.doc('clients/marque-cree-demo').get()).data().demo, true);
+  assert.equal((await db.doc('clients/marquecreedemo').get()).exists, false); // simulation
+  assert.equal((await lancer(['marquecreedemo', ...base, '--demo', '--ecrire'])).code, 0);
+  assert.equal((await db.doc('clients/marquecreedemo').get()).data().demo, true);
   // --demo avec --mettre-a-jour est refusé (pour un client existant : marquer-demo.js).
-  const maj = await lancer(['marque-cree-reel', '--mettre-a-jour', '--demo', '--ecrire']);
+  const maj = await lancer(['marquecreereel', '--mettre-a-jour', '--demo', '--ecrire']);
   assert.equal(maj.code, 1);
   assert.match(maj.texte, /--demo ne vaut qu'à la création/);
-  assert.equal((await db.doc('clients/marque-cree-reel').get()).exists, false);
-  assert.equal((await lancer(['marque-cree-reel', ...base, '--ecrire'])).code, 0);
-  assert.equal((await db.doc('clients/marque-cree-reel').get()).data().demo, undefined);
+  assert.equal((await db.doc('clients/marquecreereel').get()).exists, false);
+  assert.equal((await lancer(['marquecreereel', ...base, '--ecrire'])).code, 0);
+  assert.equal((await db.doc('clients/marquecreereel').get()).data().demo, undefined);
   // Un client créé sans --demo reste refusé par l'outil de démonstration.
-  assert.equal((await demo(['marque-cree-reel', '--catalogue-exemple', '--ecrire', '--completer'])).code, 1);
-  assert.equal(await compter('marque-cree-reel', 'crm_affaires'), 0);
+  assert.equal((await demo(['marquecreereel', '--catalogue-exemple', '--ecrire', '--completer'])).code, 1);
+  assert.equal(await compter('marquecreereel', 'crm_affaires'), 0);
 });
