@@ -6,16 +6,21 @@ import { basename, extname, resolve } from 'node:path';
 import {
   ErreurOutil, MAX_IMAGES, TAILLE_MAX_IMAGE, cible, exigerIdentifiant, JSON_JOLI, lireArguments, lireMembre, lireModules,
   modulesActifsDe, objetModules, verifierModulesPourClient, ouvrir, urlPublique, verifierCouleur, verifierEmail, verifierListeModules, fichierStorageAutorise,
-  prefixeStorage, traduireErreur,
+  prefixeStorage, traduireErreur, aujourdhui,
 } from './commun.js';
 import { IDS_MODULES, modulesDeNom } from '../../js/os/registre.js';
+import { MOTIF_ESPACE, ESPACE_OS, ESPACE_IMMEUBLE, nomSansTirets } from '../../functions/src/securite/nom-espace.js';
+import { MOTIF_PROJET } from '../../functions/src/console/registre.js';
+import { listerEspaces } from '../../functions/src/console/espaces.js';
 
 export const AIDE = `Outil « nouveau client » — simule par défaut ; ajouter --ecrire pour écrire vraiment.
 
 Créer un client :
   node scripts/nouveau-client.js <identifiant> --nom "Nom affiché" --couleur "#336699" --accueil "Texte de bienvenue" \\
        --membre prenom@exemple.fr:editeur [--membre autre@exemple.fr:lecteur] --modules affaires,projets,automatisations \\
-       [--logo chemin/logo.png] [--images chemin/a.jpg,chemin/b.jpg] [--ecrire]
+       [--logo chemin/logo.png] [--images chemin/a.jpg,chemin/b.jpg] --projet-crm <projet du CRM de Jérôme> [--ecrire]
+  Identifiant d'un NOUVEL espace : 3 à 16 caractères, minuscules et chiffres, en commençant par une lettre, sans tiret (« os » et « immeuble » sont réservés).
+  --projet-crm : la création vérifie l'identifiant dans le registre des espaces du CRM et l'y réserve (« en construction », puis « en service »).
   --demo : marque le client comme client de DÉMONSTRATION (seul un tel client peut recevoir scripts/donnees-demo.js). Pour un client existant : scripts/marquer-demo.js.
   Un client qui existe déjà est refusé, sauf avec --mettre-a-jour (seuls les champs écrits dans la commande changent).
 
@@ -29,7 +34,8 @@ Commandes annexes (toutes avec --ecrire pour écrire vraiment) :
   node scripts/nouveau-client.js desactiver-client <identifiant>      (la page du client devient « indisponible »)
   node scripts/nouveau-client.js reactiver-client <identifiant>
 
-Options communes : --projet <projet Firebase> (défaut : chevalier-ia-app) ; --bucket <nom du stockage> ; --hors-ligne (simulation sans rien lire en ligne).`;
+Options communes : --projet <projet Firebase> (défaut : chevalier-ia-app) ; --bucket <nom du stockage> ; --hors-ligne (simulation sans rien lire en ligne, registre non vérifié).
+--projet-crm n'est demandé qu'à la création : --mettre-a-jour et les commandes annexes l'ignorent.`;
 
 const COMMANDES = ['afficher', 'ajouter-membre', 'changer-role', 'retirer-membre', 'activer-module', 'desactiver-module', 'desactiver-client', 'reactiver-client'];
 const TYPES_IMAGE = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
@@ -144,19 +150,86 @@ async function appliquer(plan, ctx) {
 
 function nouveauPlan() { return { docs: [], envois: [], retraits: [], avertissements: [] }; }
 
-/** Termine une commande : affiche le plan puis, selon --ecrire, écrit ou simule. */
-async function terminer(plan, ctx, titre) {
+/**
+ * Termine une commande : affiche le plan puis, selon --ecrire, écrit ou simule.
+ * `registre` (création seulement) : { simulation: [lignes], avant, apres } (réservation puis passage en service dans le registre des espaces).
+ */
+async function terminer(plan, ctx, titre, registre = null) {
   afficherPlan(plan, ctx, titre);
   const rien = plan.docs.every((d) => d.action === 'INCHANGÉ') && !plan.envois.length && !plan.retraits.length;
   if (rien) { ctx.out('\nRien à changer : tout est déjà comme demandé.'); return 0; }
   if (!ctx.ecrire) {
+    for (const l of registre?.simulation ?? []) ctx.out(`  ${l}`);
     ctx.out("\nSIMULATION : rien n'a été écrit. Pour écrire vraiment, relancez la même commande avec --ecrire à la fin.");
     return 0;
   }
   ctx.out('\nÉcriture en cours…');
-  await appliquer(plan, ctx);
+  if (registre?.avant) await registre.avant();
+  try {
+    await appliquer(plan, ctx);
+  } catch (e) {
+    if (registre) ctx.out('  ⚠ L\'identifiant reste « en construction » dans le registre des espaces : relancer la même commande reprend la création.');
+    throw e;
+  }
+  if (registre?.apres) await registre.apres();
   ctx.out('\nTerminé.');
   return 0;
+}
+
+// ------------------------------------------------------------------------------------------------ registre des espaces (création seulement)
+
+/** Les accès au registre arrivent par ctx (injectés) : jamais d'appel à gcloud ici. Un oubli échoue clairement. */
+function acces(ctx, nom) {
+  if (typeof ctx[nom] !== 'function') throw new Error(`${nom} non fourni : l'accès au registre des espaces n'est branché que par scripts/nouveau-client.js`);
+  return ctx[nom];
+}
+
+/** Un refus lié au registre : contient toujours « existe déjà » et n'affiche que l'identifiant tapé. */
+const refusRegistre = (id) => new ErreurOutil(`L'identifiant « ${id} » existe déjà dans le registre des espaces : rien n'est écrit.`);
+
+/**
+ * Vérifie l'identifiant d'une création dans le registre des espaces du CRM (--projet-crm) et prépare la réservation.
+ * Rend { reprise: 'aucune' | 'creation', reserver, passerEnService } ; lève ErreurOutil en cas de refus (sans afficher aucun projet).
+ */
+async function verifierRegistre(ctx, id, projetCrm, nom) {
+  // C'est bien le CRM de Jérôme, et son immeuble est la base visée.
+  const lie = await acces(ctx, 'lireProjetLie')(projetCrm);
+  if (!lie) throw new ErreurOutil('--projet-crm : ce n\'est pas le CRM de Jérôme (pas de projet lié dans sa fiche de maison).');
+  if (lie !== ctx.cible.projet) throw new ErreurOutil('Le registre de ce CRM ne correspond pas à la base visée.');
+  // Lecture du registre : il doit déjà avoir la liste des espaces (sinon une réservation créerait une liste d'une seule entrée qui cacherait les maisons).
+  const lu = await acces(ctx, 'lireRegistre')(projetCrm);
+  if (!lu?.brut || !Array.isArray(lu.brut.espaces)) {
+    throw new ErreurOutil('Le registre n\'a pas encore la liste des espaces : la remplir d\'abord avec scripts/console-registre.js.');
+  }
+  const bruts = lu.brut.espaces;
+  const nst = nomSansTirets(id);
+  // Toute entrée (même invalide ou retirée) qui a le même nom sans tirets sous un autre identifiant bloque ; un identifiant n'est jamais réutilisé.
+  if (bruts.some((e) => e && typeof e.id === 'string' && e.id !== id && nomSansTirets(e.id) === nst)) throw refusRegistre(id);
+  let reprise = 'aucune';
+  if (bruts.some((e) => e && e.id === id)) {
+    // Seule la même création peut reprendre : un appartement resté « en construction ».
+    const valide = listerEspaces(lu.brut).espaces.find((e) => e.id === id);
+    if (!valide || valide.genre !== 'appartement' || valide.etat !== 'en_construction') throw refusRegistre(id);
+    reprise = 'creation';
+  }
+  const ecrireRegistre = acces(ctx, 'ecrireRegistre');
+  const reserver = async () => {
+    const entree = { id, nom_sans_tirets: nst, genre: 'appartement', nom, etat: 'en_construction', batiment: ESPACE_IMMEUBLE, cree_le: aujourdhui(), retire_le: null };
+    await ecrireRegistre(projetCrm, { espaces: [...bruts, entree], updateTime: lu.updateTime });
+    ctx.ecrits = (ctx.ecrits || 0) + 1;
+    ctx.out('  ✔ identifiant réservé dans le registre des espaces (en construction)');
+  };
+  const passerEnService = async () => {
+    const relu = await acces(ctx, 'lireRegistre')(projetCrm);
+    const liste = Array.isArray(relu?.brut?.espaces) ? relu.brut.espaces : [];
+    const rang = liste.findIndex((e) => e && e.id === id);
+    if (rang < 0 || liste[rang].etat !== 'en_construction') throw new ErreurOutil('L\'entrée du registre des espaces n\'est plus « en construction » : le registre n\'est pas changé.');
+    const espaces = liste.map((e, i) => (i === rang ? { ...e, etat: 'en_service' } : e));
+    await ecrireRegistre(projetCrm, { espaces, updateTime: relu.updateTime });
+    ctx.ecrits = (ctx.ecrits || 0) + 1;
+    ctx.out('  ✔ entrée du registre des espaces passée en service');
+  };
+  return { reprise, reserver, passerEnService };
 }
 
 // ------------------------------------------------------------------------------------------------ création / mise à jour
@@ -188,10 +261,32 @@ async function creer(id, options, ctx) {
   if (!miseAJour) {
     if (nom === undefined) erreurs.push('--nom est obligatoire pour créer un client.');
     if (!options.membre) erreurs.push('Au moins un --membre est obligatoire (sinon personne ne pourrait entrer), par exemple --membre prenom@exemple.fr:editeur');
+    // Règle des nouveaux espaces (28/11/2026) : vérifiée avant toute lecture, même hors ligne. Les clients existants gardent leur identifiant (--mettre-a-jour).
+    if (id === ESPACE_OS || id === ESPACE_IMMEUBLE) erreurs.push(`« ${id} » est réservé (CRM de Jérôme ou immeuble) : ce ne peut pas être un identifiant de client.`);
+    else if (!MOTIF_ESPACE.test(id)) erreurs.push(`L'identifiant « ${id} » n'est pas permis pour un nouvel espace : 3 à 16 caractères, seulement des minuscules sans accent et des chiffres, en commençant par une lettre, sans « - » ni « _ ».`);
+    if (!ctx.horsLigne) {
+      const projetCrm = options['projet-crm'];
+      if (projetCrm === undefined) erreurs.push('Indiquez --projet-crm <projet du CRM de Jérôme> : l\'identifiant doit être vérifié dans le registre des espaces.');
+      else if (!MOTIF_PROJET.test(String(projetCrm))) erreurs.push('--projet-crm : identifiant de projet Google invalide.');
+    }
   }
   if (erreurs.length) throw new ErreurOutil(erreurs);
 
+  let registre = null;
+  if (!miseAJour) {
+    if (ctx.horsLigne) ctx.out('Mode hors ligne : le registre des espaces n\'est pas vérifié.');
+    else registre = await verifierRegistre(ctx, id, options['projet-crm'], nom);
+  }
+
   const avant = await etat(ctx, id);
+  if (registre?.reprise === 'creation' && avant.existe) {
+    // Fin de reprise : le client a déjà été créé, seul le passage « en service » avait échoué. Rien n'est écrit dans l'immeuble.
+    ctx.out(`\nREPRISE : le client « ${id} » est déjà créé et son identifiant est « en construction » dans le registre des espaces.`);
+    if (!ctx.ecrire) { ctx.out('SIMULATION : l\'entrée du registre serait passée en service. Rien n\'a été écrit.'); return 0; }
+    await registre.passerEnService();
+    ctx.out('\nTerminé.');
+    return 0;
+  }
   if (avant.existe && !miseAJour) {
     throw new ErreurOutil([`Le client « ${id} » existe déjà : rien n'est écrit.`, 'Pour le modifier, ajoutez --mettre-a-jour (seuls les champs écrits dans la commande changent). Pour voir ce qui existe : afficher ' + id]);
   }
@@ -251,7 +346,14 @@ async function creer(id, options, ctx) {
     }
   }
 
-  return terminer(plan, ctx, `${miseAJour ? 'MISE À JOUR' : 'CRÉATION'} du client « ${id} »`);
+  const etapesRegistre = registre && {
+    simulation: registre.reprise === 'creation'
+      ? ['REGISTRE  identifiant déjà réservé (en construction) : il passerait en service après la création']
+      : ['REGISTRE  identifiant réservé (en construction) avant la création, puis passé en service après'],
+    avant: registre.reprise === 'creation' ? null : registre.reserver,
+    apres: registre.passerEnService,
+  };
+  return terminer(plan, ctx, `${miseAJour ? 'MISE À JOUR' : 'CRÉATION'} du client « ${id} »`, etapesRegistre);
 }
 
 // ------------------------------------------------------------------------------------------------ commandes annexes
@@ -344,7 +446,7 @@ async function activerClient(id, ctx, actif) {
 export async function executerNouveauClient(argv, ctx) {
   try {
     const { positionnels, options } = lireArguments(argv, {
-      valeurs: ['nom', 'couleur', 'accueil', 'modules', 'logo', 'images', 'projet', 'bucket'],
+      valeurs: ['nom', 'couleur', 'accueil', 'modules', 'logo', 'images', 'projet', 'bucket', 'projet-crm'],
       repetables: ['membre'],
       drapeaux: ['ecrire', 'mettre-a-jour', 'hors-ligne', 'demo', 'aide'],
     });

@@ -58,12 +58,14 @@ Prépare les images dans un dossier, par exemple `~/Documents/images-clientdemo/
 **1. Simulation** (ne change rien) :
 
 ```bash
-node scripts/nouveau-client.js clientdemo --nom "Client de démonstration" --couleur "#336699" --accueil "Bienvenue dans votre espace." --membre jerome.chevalier@gmail.com:editeur --modules affaires,projets --logo ~/Documents/images-clientdemo/logo.png --images ~/Documents/images-clientdemo/photo1.jpg,~/Documents/images-clientdemo/photo2.jpg
+node scripts/nouveau-client.js clientdemo --nom "Client de démonstration" --couleur "#336699" --accueil "Bienvenue dans votre espace." --membre jerome.chevalier@gmail.com:editeur --modules affaires,projets --logo ~/Documents/images-clientdemo/logo.png --images ~/Documents/images-clientdemo/photo1.jpg,~/Documents/images-clientdemo/photo2.jpg --projet-crm chevalier-ia-os
 ```
 
 Tu vois la liste « CRÉER … » avec le contenu de chaque fiche, et la phrase *SIMULATION : rien n'a été écrit*.
 
 **2. Pour de vrai** : la même commande, avec `--ecrire` ajouté à la fin.
+
+**Pourquoi `--projet-crm chevalier-ia-os`** (liste unique des espaces, 28/11/2026) : une **création** vérifie l'identifiant dans le registre des espaces de ton CRM (refus « existe déjà » s'il y est, même retiré, ou si un autre espace donne le même nom sans tirets), puis, avec `--ecrire`, l'y réserve « en construction » avant de créer le client et le passe « en service » juste après. Si quelque chose casse entre les deux, relance la même commande : elle reprend sans rien dupliquer. Le registre doit déjà avoir sa liste des espaces (`scripts/console-registre.js`). `--mettre-a-jour` et les autres commandes n'en ont pas besoin. `--hors-ligne` ne vérifie pas le registre (il le dit).
 
 **3. Vérifier** :
 
@@ -77,7 +79,7 @@ Puis ouvre `https://chevalier-ia-app.web.app/espace/clientdemo` et connecte-toi 
 
 | Morceau | Explication |
 |---|---|
-| `clientdemo` | l'identifiant du client : sert dans l'adresse `/espace/clientdemo`. 1 à 40 caractères : minuscules sans accent, chiffres, `-` et `_`. Pas modifiable ensuite. |
+| `clientdemo` | l'identifiant du client : sert dans l'adresse `/espace/clientdemo`. **Nouvel espace : 3 à 16 caractères, minuscules sans accent et chiffres, en commençant par une lettre, sans tiret ni `_`** (`os` et `immeuble` sont réservés). Les anciens clients gardent leur identifiant (jusqu'à 40 caractères, avec `-` et `_`). Pas modifiable ensuite, jamais réutilisé. |
 | `--nom "…"` | le nom affiché (obligatoire) |
 | `--couleur "#336699"` | la couleur du client (`#rgb` ou `#rrggbb`) |
 | `--accueil "…"` | le texte de bienvenue sur la page de connexion (500 caractères au plus) |
