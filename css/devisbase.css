@@ -29,8 +29,7 @@
   .devisbase-familles .bouton, .devisbase-familles .prop-vide, .devisbase-sans-famille .bouton { min-height: var(--h-ctrl); } /* 44 px au doigt (tokens.css) */
 }
 /* Fiche article (PR 3b-2) : fenêtre « Ajouter un article » / « Modifier l'article », même forme que celle de Devis 0.1.0. */
-.devisbase-fiche .erreur-champ:empty, .devisbase-fiche .devisbase-aide-ouvrage:empty { display: none; }
-.devisbase-fiche .devisbase-aide-ouvrage { margin: 0; color: var(--attention); }
+.devisbase-fiche .erreur-champ:empty, .devisbase-fiche .aide[hidden] { display: none; }
 .devisbase-fiche .bloc-champ > .aide { margin: 0; }
 .devisbase-fiche .devisbase-ligne-champs > .bloc-champ { flex: 1 1 140px; }
 .devisbase-fiche .devisbase-prix-vente { margin: 0; color: var(--texte2); font-variant-numeric: tabular-nums; }
@@ -45,6 +44,41 @@
   /* Le pied de la fenêtre est collé en bas (os.css) : le message général et « Recharger la fiche » ramenés à l'écran s'arrêtent au-dessus de lui (relecture Fable de la PR 791). */
   .devisbase-fiche [data-erreur="general"], .devisbase-fiche [data-action="recharger-fiche"] { scroll-margin-bottom: calc(var(--h-ctrl) + 48px); }
   .devisbase-dialogue-fiche .dialogue-pied .bouton, .devisbase-fiche .bouton, .devisbase-fiche .devisbase-plus { min-height: var(--h-ctrl); } /* 44 px au doigt (tokens.css) */
+}
+/* Bloc « Composants de l'ouvrage » (PR 3c-2) : forme de l'éditeur de Devis 0.1.0 (css/devis.css n'est pas chargée avec ce module : styles recopiés ici, sous .devisbase-composition). */
+.devisbase-composition { padding-top: var(--esp-3); border-top: 1px solid var(--bordure); }
+.devisbase-composition .discret { color: var(--texte2); }
+.devisbase-composition .etiquette { margin: 0; }
+.devisbase-composition .aide, .devisbase-composition .erreur { margin: 0; }
+.devisbase-composition .erreur:empty, .devisbase-composition .resultats-composants[hidden] { display: none; }
+.devisbase-composition .resultats-composants { list-style: none; margin: var(--esp-2) 0 0; padding: 0; border: 1px solid var(--bordure); border-radius: var(--rayon-petit); max-height: 220px; overflow-y: auto; }
+.devisbase-composition .resultats-composants li { padding: var(--esp-3) var(--esp-6); }
+.devisbase-composition .resultats-composants li + li { border-top: 1px solid var(--bordure); }
+.devisbase-composition .resultat-composant { display: flex; justify-content: space-between; gap: var(--esp-6); width: 100%; min-height: var(--h-ctrl-petit); padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.devisbase-composition .resultat-composant:hover, .devisbase-composition .resultat-composant:focus-visible { background: var(--survol); }
+.devisbase-composition .composants { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
+.devisbase-composition .composant { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--esp-3) var(--esp-6); padding: var(--esp-3) 0; border-bottom: 1px solid var(--bordure); }
+.devisbase-composition .composant-nom { min-width: 0; overflow-wrap: anywhere; }
+.devisbase-composition .composant-saisie { display: flex; align-items: center; gap: var(--esp-3); }
+.devisbase-composition .champ-quantite { width: 80px; min-width: 0; text-align: right; }
+.devisbase-composition .total-composant { min-width: 70px; text-align: right; font-variant-numeric: tabular-nums; }
+.devisbase-composition .composant .erreur-champ { grid-column: 1 / -1; }
+.devisbase-composition .resume-ouvrage { display: grid; grid-template-columns: auto 1fr; gap: var(--esp-2) var(--esp-7); margin: 0; padding: var(--esp-5) var(--esp-6); background: var(--panneau2); border-radius: var(--rayon-petit); }
+.devisbase-composition .resume-ouvrage dt { color: var(--texte2); }
+.devisbase-composition .resume-ouvrage dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.devisbase-composition .devisbase-alertes-ouvrage:empty { display: none; }
+.devisbase-composition .devisbase-alerte { margin: 0; color: var(--retard); font-size: var(--fs-petit); }
+/* Relecture Fable : un article enregistré qui devient ouvrage (sans retour, prix d’achat effacé) : l’avertissement sous Unité. */
+.devisbase-dialogue-fiche .aide.devisbase-avertissement { color: var(--retard); }
+.devisbase-composition.est-grise { opacity: 0.6; }
+.devisbase-badge-incomplet { display: inline-block; padding: 2px var(--esp-3); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); background: color-mix(in srgb, var(--attention) 18%, transparent); color: var(--attention); white-space: nowrap; }
+@media (max-width: 767px) {
+  /* Téléphone : nom, puis quantité et total, les uns sous les autres ; boutons de 44 px au doigt. */
+  .devisbase-composition .composant { grid-template-columns: 1fr; }
+  .devisbase-composition .composant-saisie { flex-wrap: wrap; }
+  .devisbase-composition .composant-saisie .total-composant { order: 3; flex-basis: 100%; text-align: left; } /* le total sous la quantité */
+  .devisbase-composition .bouton-icone, .devisbase-composition .resultat-composant { min-height: var(--h-ctrl); min-width: var(--h-ctrl); }
+  .devisbase-composition .champ-quantite { min-height: var(--h-ctrl); }
 }
 @media (max-width: 767px) {
   .tableau-catalogue-base thead { display: none; } /* chaque carte porte ses libellés ; le tri passe par le menu « Trier par » */

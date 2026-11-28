@@ -11,6 +11,7 @@ import { boutonFiltres, fenetreFiltres } from '../crm/filtres.js';
 import { selecteurTri } from '../crm/composants.js';
 import * as D from './donnees.js';
 import { ouvrirFicheArticle, chargeurUnites } from './fiche-article.js';
+import { INFOBULLE_DEBOURSE } from './fiche-logique.js';
 import { suivreSignal } from './signal.js';
 import { badgeHausse } from './prix-reels.js';
 import {
@@ -37,7 +38,7 @@ function valeurCellule(c, a, familles) {
   if (c.id === 'code') return a.code || '—';
   if (c.id === 'famille') return cheminDe(familles, a);
   if (c.id === 'unite') return a.unite || '—';
-  if (c.id === 'prixAchat') return a.sansPrix ? '—' : euros(a.prixAchat);
+  if (c.id === 'prixAchat') return a.ouvrage ? euros(a.ouvrage.prixAchat) : (a.sansPrix ? '—' : euros(a.prixAchat));
   if (c.id === 'marge') return texteMarge(a);
   if (c.id === 'prixVente') return euros(a.prixVente);
   if (c.id === 'tauxTva') return pourcent(a.tauxTva);
@@ -50,9 +51,15 @@ function cellule(c, a, familles) {
     // Texte long (règle du 27/11/2026) : 2 lignes au plus, puis « … » ; le texte entier au survol.
     return h('td', { class: c.id === 'libelle' ? 'cellule-libelle' : '', dataset: { colonne: c.id, libelle: c.libelle } }, h('span', { class: 'texte-2-lignes', title: v }, v));
   }
-  // PR 5-2 : le badge « Hausse » dans la cellule « Prix d'achat HT », seulement si le service a rendu `alerte: true`.
+  // Ouvrage (PR 3c-2) : prix d'achat = déboursé sec calculé par le service (infobulle de 0.1.0) ; « Prix incomplet » si le service a des alertes.
+  // PR 5-2 : le badge « Hausse » dans la cellule « Prix d'achat HT », seulement si le service a rendu `alerte: true` (jamais pour un ouvrage : prixReel null).
   const badge = c.id === 'prixAchat' ? badgeHausse(a.prixReel, { petit: true }) : null;
-  return h('td', { class: c.montant ? 'montant' : '', dataset: { colonne: c.id, libelle: c.libelle } }, v, badge ? ' ' : null, badge);
+  const td = h('td', { class: c.montant ? 'montant' : '', dataset: { colonne: c.id, libelle: c.libelle } }, v, badge ? ' ' : null, badge);
+  if (a.ouvrage && c.id === 'prixAchat') td.title = INFOBULLE_DEBOURSE;
+  if (a.ouvrage?.alertes.length && c.id === 'prixVente') {
+    td.append(' ', h('span', { class: 'devisbase-badge-incomplet', title: a.ouvrage.alertes[0], dataset: { role: 'prix-incomplet' } }, 'Prix incomplet'));
+  }
+  return td;
 }
 
 /** Boîte d'erreur (dans la page) : le message et, si besoin, son bouton. */
@@ -118,7 +125,7 @@ export function rendreEcran(conteneur) {
     if (quitte || ficheOuverte) return;
     ficheOuverte = true;
     try {
-      await ouvrirFicheArticle({ id, familles: donnees?.familles ?? [], obtenirUnites, recharger: () => charger(), estQuitte: () => quitte });
+      await ouvrirFicheArticle({ id, familles: donnees?.familles ?? [], obtenirUnites, obtenirArticles: () => donnees?.articles ?? [], recharger: () => charger(), estQuitte: () => quitte });
     } finally { ficheOuverte = false; }
   }
   const boutonAjout = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvel-article' }, onclick: () => ouvrirFiche() }, icone('plus', { taille: 16 }), 'Article');
