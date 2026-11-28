@@ -43,10 +43,11 @@ export function clientBase() {
   return creerClient({ lireConnexion, obtenirBadge, fetchImpl: reseauSimule(), modeEmulateurs: MODE_EMULATEURS });
 }
 
-/** Actions métier (webhooks) : chaque appel prend un ticket neuf à usage unique, jamais le badge. */
+/** Actions métier : webhooks (chaque appel prend un ticket neuf à usage unique, jamais le badge) ; archiver et désarchiver par la porte (PR A6) derrière une base Cloud SQL. */
 export function actionsBase() {
   const client = clientBase();
-  return creerActions({ lireConnexion, demanderTicket: (usage) => client.demanderTicket(usage), fetchImpl: reseauSimule(), modeEmulateurs: MODE_EMULATEURS });
+  // PR A6 : archiver et désarchiver par la porte (client.action) quand la base n'est pas Supabase ; le reste par les webhooks, avec un ticket neuf.
+  return creerActions({ lireConnexion, demanderTicket: (usage) => client.demanderTicket(usage), action: (nom, corps) => client.action(nom, corps), fetchImpl: reseauSimule(), modeEmulateurs: MODE_EMULATEURS });
 }
 
 /**

@@ -4,6 +4,8 @@
 //  F4 menu « … » : Examiner (ouvre la page), Archiver absent d'une facture à valider ; F5 archiver (confirmation, « Annuler » 8 s), Archives, désarchiver ; F6 favoris dans Filtres ;
 //  F7 cas vide ; F8 cas d'erreur + « Réessayer » ; F9 export ; F10 connexion non réglée ; F11 refus du serveur ; F12 Réglages > Achats > Sauvegarde ; F13 pas de défilement horizontal ;
 //  F14 liste incomplète et analyses non lues dites à l'écran ; F15 aucune écriture hors des actions « archiver » et « desarchiver ».
+// PR A6 (28/11/2026) : derrière une porte (adresse base.exemple.test), archiver et désarchiver partent vers POST /action/<nom> de la base, sans ticket ni webhook ;
+//  une base Supabase (adresse en …supabase.co, test A6-6) garde le webhook « actions » avec un ticket, comme avant.
 // Captures dans tests/e2e/captures/achatsfactures/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, attendreCalme, estTelephone, ouvrirSectionReglages } from './outils.js';
@@ -15,7 +17,7 @@ async function capturer(page, info, nom) {
 }
 const sansDefilementHorizontal = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
 const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
-const FICHE = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: { actions: https('hooks.exemple.test', '/actions') } });
+const FICHE = (adresseBase = https('base.exemple.test')) => ({ adresseBase, clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: { actions: https('hooks.exemple.test', '/actions') } });
 const ROUTE = 'achatsfactures/liste';
 
 // Lignes de la table `factures` (les colonnes de la base, sans les jointures : le module les rattache lui-même).
@@ -44,7 +46,7 @@ async function poserFauxReseau(page, options = {}) {
     const fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
       const corps = init.body ? JSON.parse(init.body) : null;
-      window.__appels.push({ methode: init.method, chemin: u.pathname, select: u.searchParams.get('select'), corps });
+      window.__appels.push({ methode: init.method, hote: u.hostname, chemin: u.pathname, select: u.searchParams.get('select'), corps });
       if (u.pathname === '/rest/v1/factures') {
         const analyses = (u.searchParams.get('select') ?? '') === 'id,extraction';
         if (analyses) {
@@ -71,6 +73,15 @@ async function poserFauxReseau(page, options = {}) {
         return rep(true);
       }
       if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep('ticket-essai');
+      // Porte de la base (PR A6) : action prévue, réponse { ok: true } ; un refus rend le code et le message de la porte (409).
+      const porte = /^\/action\/((?:des)?archiver_facture)$/.exec(u.pathname);
+      if (porte && init.method === 'POST') {
+        if (faux.refus) return rep({ code: 'archivage_deja_fait', message: faux.refus }, 409);
+        const f = faux.factures.find((x) => x.id === corps.facture_id);
+        if (!f) return rep({ code: 'facture_introuvable', message: 'Facture introuvable.' }, 404);
+        f.archivee_le = porte[1] === 'archiver_facture' ? '2026-11-25T09:00:00Z' : null;
+        return rep({ ok: true });
+      }
       if (u.pathname === '/actions') {
         if (faux.refus) return rep({ ok: false, code: 'refus_essai', message: faux.refus }, 400);
         const f = faux.factures.find((x) => x.id === corps.facture_id);
@@ -84,8 +95,10 @@ async function poserFauxReseau(page, options = {}) {
 }
 const appels = (page) => page.evaluate(() => window.__appels);
 const appelsActions = async (page) => (await appels(page)).filter((a) => a.chemin === '/actions').map((a) => a.corps);
-async function ouvrir(page, options) {
-  await ecrireDocument('base_parametres/connexion', FICHE());
+const appelsPorte = async (page) => (await appels(page)).filter((a) => a.chemin.startsWith('/action/')).map((a) => ({ nom: a.chemin.slice('/action/'.length), hote: a.hote, corps: a.corps }));
+const tickets = async (page) => (await appels(page)).filter((a) => a.chemin === '/rest/v1/rpc/demander_ticket_n8n');
+async function ouvrir(page, options, adresseBase) {
+  await ecrireDocument('base_parametres/connexion', FICHE(adresseBase));
   await poserFauxReseau(page, options);
   await connecter(page, undefined, { route: ROUTE });
   await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
@@ -183,7 +196,7 @@ test('F4 menu « … » : « Examiner » ouvre la page de la facture ; « Archiv
   await capturer(page, info, 'F4-examiner-ouvert');
 });
 
-test('F5 archiver : confirmation, puis « Annuler » ; la facture passe dans Archives ; désarchiver la remet', async ({ page }, info) => {
+test('F5 A6-9 A6-5 archiver par la porte : confirmation, puis « Annuler » ; la facture passe dans Archives ; désarchiver la remet (même route, sans ticket ni webhook)', async ({ page }, info) => {
   await ouvrir(page);
   await carte(page, 'h1').locator('[data-action="menu-facture"]').click();
   await page.getByRole('menuitem', { name: 'Archiver' }).click();
@@ -207,9 +220,28 @@ test('F5 archiver : confirmation, puis « Annuler » ; la facture passe dans Arc
   await page.getByRole('menuitem', { name: 'Désarchiver' }).click();
   await expect(page.locator('.toast').last()).toContainText('Facture désarchivée');
   await expect(ligne(page, 'h2')).toHaveCount(0);
+  const porte = await appelsPorte(page);
+  expect(porte.map((a) => [a.nom, a.corps.facture_id])).toEqual([['archiver_facture', 'h1'], ['desarchiver_facture', 'h1'], ['archiver_facture', 'h1'], ['desarchiver_facture', 'h2']]);
+  expect(porte.every((a) => a.hote === 'base.exemple.test')).toBe(true); // la porte de la base, pas le service n8n
+  expect(porte.every((a) => Object.keys(a.corps).join() === 'facture_id')).toBe(true); // rien d'autre que l'identifiant : ni la personne, ni le « par où »
+  expect(await appelsActions(page)).toEqual([]); // aucun webhook
+  expect(await tickets(page)).toEqual([]); // aucun ticket
+});
+
+test('A6-6 base Supabase (maison de Jérôme) : archiver et « Annuler » partent toujours vers le webhook « actions » avec un ticket, comme avant', async ({ page }) => {
+  await ouvrir(page, undefined, https('xxxx.supabase.co'));
+  await carte(page, 'h1').locator('[data-action="menu-facture"]').click();
+  await page.getByRole('menuitem', { name: 'Archiver' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Archiver' }).click();
+  await expect(page.locator('.toast')).toContainText('Facture archivée');
+  await expect(carte(page, 'h1')).toHaveCount(0);
+  await page.locator('[data-action="toast-action"]').click(); // « Annuler »
+  await expect(carte(page, 'h1')).toBeVisible();
   const actions = await appelsActions(page);
-  expect(actions.map((a) => [a.action, a.facture_id])).toEqual([['archiver', 'h1'], ['desarchiver', 'h1'], ['archiver', 'h1'], ['desarchiver', 'h2']]);
-  expect(actions.every((a) => Object.keys(a).sort().join() === 'action,facture_id')).toBe(true); // rien d'autre que l'action et l'identifiant
+  expect(actions.map((a) => [a.action, a.facture_id])).toEqual([['archiver', 'h1'], ['desarchiver', 'h1']]);
+  expect(actions.every((a) => Object.keys(a).sort().join() === 'action,facture_id')).toBe(true);
+  expect((await tickets(page)).length).toBe(2); // un ticket neuf par appel
+  expect(await appelsPorte(page)).toEqual([]);
 });
 
 test('F6 favoris : l\'étoile de la fenêtre « Filtres » met un fournisseur en tête avec un trait, et le retient (genre « entreprise »)', async ({ page }, info) => {
@@ -268,13 +300,13 @@ test('F10 connexion non réglée : l\'écran le dit avec le lien vers Réglages 
 });
 
 test('F11 le serveur refuse l\'archivage : son message est montré sur l\'écran, la liste est relue', async ({ page }, info) => {
-  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'le faux webhook refuse exprès (erreur 400)' });
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la fausse porte refuse exprès (erreur 409)' });
   await ouvrir(page, { refus: 'Cette facture est déjà archivée.' });
   await carte(page, 'h1').locator('[data-action="menu-facture"]').click();
   await page.getByRole('menuitem', { name: 'Archiver' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Archiver' }).click();
   await expect(page.locator('[data-erreur="action"]')).toBeVisible();
-  await expect(page.locator('[data-erreur="action"]')).not.toBeEmpty();
+  await expect(page.locator('[data-erreur="action"]')).toContainText('Cette facture est déjà archivée.'); // le message de la porte, tel quel
   await expect(carte(page, 'h1')).toBeVisible(); // rien n'a changé
   await capturer(page, info, 'F11-refus');
 });

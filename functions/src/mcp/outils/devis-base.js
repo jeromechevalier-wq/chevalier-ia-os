@@ -11,6 +11,7 @@
 // PR 5-3 : 6 outils du lien avec les articles internes des Achats et du prix d'achat réel (bloc « Prix d'achat réels » de la fiche). Les liens sont des données d'un article,
 // pas des réglages (règle du 09/11) ; familles et seuil de l'alerte : pas d'outil.
 import { z } from 'zod';
+import { voieDeLAssistant } from '../voie-assistant.js';
 
 export const PROFILS_LECTURE_DEVISBASE = Object.freeze(['lecture', 'ecriture', 'complet']);
 export const PROFILS_ECRITURE_DEVISBASE = Object.freeze(['ecriture', 'complet']);
@@ -54,13 +55,8 @@ const champsArticle = () => ({
   urlSource: texte.optional().describe('Adresse de la page produit (http:// ou https://).'),
 });
 
-/** Voie du service d'après l'acteur du jeton VÉRIFIÉ (acteurDuCompte, oauth/magasin.js) : chatgpt-… → assistant_chatgpt, claude-ai-… → assistant_claude, sinon assistant. */
-export function voieDeLAssistant(acteur) {
-  if (typeof acteur !== 'string') return 'assistant';
-  if (/^chatgpt-/.test(acteur)) return 'assistant_chatgpt';
-  if (/^claude-ai-/.test(acteur)) return 'assistant_claude';
-  return 'assistant';
-}
+// voieDeLAssistant vit dans mcp/voie-assistant.js depuis la PR A6 (commune aux Achats) : réexportée ici, aucun import existant ne casse.
+export { voieDeLAssistant };
 
 /** Le service du catalogue, ou une erreur lisible s'il n'est pas branché. */
 function service(contexte) {

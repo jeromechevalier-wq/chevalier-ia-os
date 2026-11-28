@@ -97,7 +97,8 @@ async function poserFauxReseau(page, options = {}) {
         else Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' });
         return rep({ ok: true });
       }
-      if (u.pathname === '/actions' && corps?.action === 'archiver' && f) { f.archivee_le = '2026-11-25T11:00:00Z'; return rep({ ok: true }); }
+      // Porte de la base (PR A6) : archiver part vers POST /action/archiver_facture, sans ticket ni webhook.
+      if (u.pathname === '/action/archiver_facture' && init.method === 'POST' && f) { f.archivee_le = '2026-11-25T11:00:00Z'; return rep({ ok: true }); }
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
@@ -154,6 +155,7 @@ test('P1 une facture à la fois, la plus ancienne d\'abord, avec PDF, montants e
   await capturer(page, info, 'P1-apres-passer');
   expect(await appelsVers(page, '/validation')).toHaveLength(0);
   expect(await appelsVers(page, '/actions')).toHaveLength(0);
+  expect(await appelsVers(page, '/action/archiver_facture')).toHaveLength(0);
 });
 
 test('P2 après « Accepter », la facture suivante s\'affiche toute seule dans le même écran, compteur à jour', async ({ page }, info) => {
@@ -309,7 +311,8 @@ test('P9 facture décidée entre-temps puis archivée depuis la pile : message e
   await attendreFacture(page, 'FA-2026-0412');
   await expect(restantes(page)).toHaveText('3 restantes');
   await expect(page.locator('.toast')).toBeVisible();
-  expect((await appelsVers(page, '/actions')).map((c) => [c.facture_id, c.action])).toEqual([['h1', 'archiver']]);
+  expect(await appelsVers(page, '/action/archiver_facture')).toEqual([{ facture_id: 'h1' }]); // PR A6 : par la porte
+  expect(await appelsVers(page, '/actions')).toHaveLength(0);
   await capturer(page, info, 'P9-archivee-quitte-la-pile');
 });
 
