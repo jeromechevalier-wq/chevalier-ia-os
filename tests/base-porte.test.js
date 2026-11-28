@@ -256,7 +256,7 @@ describe('2 transaction', () => {
     assert.equal(base.journal[2].valeurs[4], 'n8n', 'par où = n8n');
   });
   test('2.2b par où : écran, n8n, assistant ; jamais lu dans la requête (en-tête ou paramètre)', async () => {
-    assert.deepEqual({ ...PAR_OU }, { navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant' });
+    assert.deepEqual({ ...PAR_OU }, { navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt' }); // Devis 0.2.0, PR 4 : deux voies d'assistant nommées
     assert.ok(Object.isFrozen(PAR_OU));
     const base = fausseBase();
     await appeler(porte({ base }), 'GET', '/rest/v1/chantiers?select=id&par_ou=eq.assistant', { entetes: { ...NAV, 'x-par-ou': 'n8n' } });

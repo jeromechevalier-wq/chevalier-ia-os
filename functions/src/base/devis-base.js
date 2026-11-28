@@ -2,11 +2,18 @@
 // dans la base Cloud SQL d'une maison (tables articles_vente et familles_articles, migration 014). Décision de Jérôme du 28/11/2026 : les écritures du Devis
 // passent par une fonction de notre serveur, À PART des Achats (aucun fichier des Achats n'est modifié), jamais par n8n.
 // Même transaction que la porte (creerAccesBase de porte-base.js) : begin → set local role porte → espace du SECRET, utilisateur = e-mail vérifié,
-// par_ou = « ecran » (voie navigateur) ou « assistant » → travail → commit. L'espace ne vient JAMAIS de la demande.
+// par_ou = « ecran » (voie navigateur), « assistant:claude » / « assistant:chatgpt » / « assistant » (voies d'assistant) → travail → commit. L'espace ne vient JAMAIS de la demande.
+// Règle « une porte par action » (28/11/2026) : l'écran (fonction devisBase) ET l'assistant (outils MCP *_vente, mcp/outils/devis-base.js, PR 4) passent par CE service ;
+// les outils MCP n'en sont qu'une présentation (aucune règle, garde ni SQL dans mcp/).
 // Garde-fous (chacun verrouillé par un test : tests/devisbase-service.test.js, et outils/base/tester-devisbase.mjs contre un vrai PostgreSQL) :
-//  1. voies : navigateur et assistant seulement (n8n refusé avant d'ouvrir la base) ; mentions du jeton (role, espace_base) exigées pour la voie navigateur ;
+//  1. voies : navigateur et voies d'assistant seulement (n8n refusé avant d'ouvrir la base) ; mentions du jeton (role, espace_base) exigées pour la voie navigateur ;
+//     voies d'assistant (assistant, assistant_claude, assistant_chatgpt, PR 4) : e-mail parmi les comptes autorisés de la maison (estCompteAutorise injecté),
+//     FERMÉ par défaut (estCompteAutorise absent ou en erreur = refus), contrôlé avant de lire la configuration et avant d'ouvrir la base ;
+//     voies d'assistant limitées aux actions de ACTIONS_ASSISTANT (jamais les familles), refus contrôlé au même endroit ;
 //  2. listes fermées : tables, colonnes rendues, champs écrivables, fonctions de la base, actions ; aucune suppression n'existe ;
-//  3. le SQL est fabriqué par porte-requetes.js (noms contrôlés par le catalogue, valeurs en paramètres), jamais écrit à la main ;
+//  3. le SQL est fabriqué par porte-requetes.js (noms contrôlés par le catalogue, valeurs en paramètres), jamais écrit à la main, SAUF la recherche approchée
+//     (PR 4 : porte-requetes.js ne sait pas écrire word_similarity) : trois requêtes de LECTURE constantes, SQL_TRGM_PRESENT, SQL_RECHERCHE_TRGM, SQL_RECHERCHE_MOTS
+//     (plus SQL_SEUIL_TRGM, le seuil de ressemblance), toutes les valeurs en paramètres $n, aucun nom venu de la demande (verrouillé par le test M3) ;
 //  4. validation AVANT d'écrire, avec les règles de l'écran (validerArticle, erreursFamille de functions/partage/) ; la base reste le filet ;
 //  5. « modifié entre-temps » : la mise à jour porte deux filtres sur modifie_le (≥ attendu et < attendu + 1 ms : `pg` rend la milliseconde, la base garde la microseconde) ;
 //  6. erreurs de la base traduites par code et nom de contrainte (cartes fermées ci-dessous), jamais le texte de `pg` ;
@@ -19,6 +26,7 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { validerArticle, TYPES_ARTICLE, TYPE_TEXTE } from '../../partage/devis-articles.js';
 import { erreursFamille, ERREUR_DERNIERE_FAMILLE, FAMILLES_PAR_DEFAUT, typeDeFamille } from '../../partage/devis-familles.js';
 import { prixVenteArticle, MARGE_PAR_DEFAUT } from '../../partage/devis-ouvrages.js';
+import { analyserPhrase, interpreter, SEUILS } from '../../partage/devis-vocabulaire.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -44,8 +52,15 @@ export const MESSAGES_CONFLIT = Object.freeze({
   familles_articles: { conflit: 'Cette famille a été modifiée entre-temps : recharge-la.', introuvable: 'Cette famille est introuvable.' },
 });
 
-/** Voies acceptées par le service (rôle `porte` pour les deux : ROLES de porte-base.js). n8n n'écrit jamais le catalogue. */
-export const VOIES_DEVISBASE = Object.freeze(['navigateur', 'assistant']);
+/**
+ * Voies acceptées par le service (rôle `porte` pour toutes : ROLES de porte-base.js). n8n n'écrit jamais le catalogue.
+ * Voies d'assistant (PR 4) : `assistant_claude` / `assistant_chatgpt` (par_ou assistant:claude / assistant:chatgpt), choisies par la présentation MCP d'après l'acteur
+ * du jeton OAuth vérifié (voieDeLAssistant de mcp/outils/devis-base.js), jamais d'après la demande ; `assistant` quand l'assistant n'est pas reconnu.
+ */
+export const VOIES_DEVISBASE = Object.freeze(['navigateur', 'assistant', 'assistant_claude', 'assistant_chatgpt']);
+export const VOIES_ASSISTANT = Object.freeze(['assistant', 'assistant_claude', 'assistant_chatgpt']);
+/** Vrai pour une voie d'assistant (compte autorisé exigé, fermé par défaut). */
+export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
 /** Tables lues et écrites (insertion et modification seulement). */
 export const LECTURES_DEVISBASE = Object.freeze(['articles_vente', 'familles_articles']);
 export const ECRITURES_DEVISBASE = Object.freeze(['articles_vente', 'familles_articles']);
@@ -55,8 +70,14 @@ export const RPC_DEVISBASE = Object.freeze(['liste_unites_vente', 'normaliser_un
 export const ACTIONS_DEVISBASE = Object.freeze([
   'lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article',
   'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart',
+  'rechercher_articles', 'interpreter_phrase',
 ]);
-export const ACTIONS_LECTURE = Object.freeze(['lister_articles', 'lire_article', 'lister_familles', 'lister_unites']);
+export const ACTIONS_LECTURE = Object.freeze(['lister_articles', 'lire_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase']);
+/** Les SEULES actions permises aux voies d'assistant (PR 4, relecture Fable) : les 9 outils `*_vente`. Les familles (créer, renommer, activer, poser le départ)
+ *  sont des réglages de l'écran (règle du 09/11/2026) : refusées ici, côté serveur, pas seulement par l'absence d'outil. Ouvrir une action à l'assistant = l'ajouter ici. */
+export const ACTIONS_ASSISTANT = Object.freeze([
+  'lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase',
+]);
 /** Clés permises dans la demande, par action (en plus de `action`). Toute autre clé : « Champ non modifiable. », rien n'est écrit. */
 export const CLES_DEMANDE = Object.freeze({
   lister_articles: ['actif', 'familleId', 'recherche', 'limite', 'decalage'],
@@ -70,6 +91,8 @@ export const CLES_DEMANDE = Object.freeze({
   activer_famille: ['id', 'actif', 'attendu'],
   lister_unites: [],
   poser_familles_depart: [],
+  rechercher_articles: ['texte', 'familleId', 'type', 'limite'],
+  interpreter_phrase: ['phrase', 'familleId', 'type', 'limite'],
 });
 
 /** Colonnes rendues (noms de 014). */
@@ -90,6 +113,49 @@ export const LIMITE_ARTICLES_DEFAUT = 100;
 export const LIMITE_RECHERCHE = 200;
 export const DELAI_SIGNAL_MS = 3_000;
 const URL_MAX = 2000;
+
+// ———————————————————— recherche approchée (PR 4) : rechercher_articles et interpreter_phrase
+export const LIMITE_RECHERCHE_ARTICLES = 50;
+export const LIMITE_RECHERCHE_ARTICLES_DEFAUT = 20;
+export const LIMITE_PHRASE = 5;
+export const LIMITE_PHRASE_DEFAUT = 3;
+/** Articles pré-triés passés au moteur de interpreter_phrase. */
+export const LOT_PRETRI = 50;
+/** Seuil de pg_trgm.word_similarity_threshold (texte : valeur d'un set_config, local à la transaction). Non mesuré sur de vraies données. */
+export const SEUIL_RESSEMBLANCE = '0.3';
+export const TEXTE_MAX = 200;
+export const PHRASE_MAX = 300;
+const MOTS_MAX = 6;
+/** pg_trgm est-il installé ? Lu à chaque appel, dans la transaction (pas de cache : on peut enlever ou poser l'extension sans redémarrer). */
+export const SQL_TRGM_PRESENT = "select exists (select 1 from pg_extension where extname = 'pg_trgm') as present";
+/** Seuil de l'opérateur `%>`, local à la transaction. */
+export const SQL_SEUIL_TRGM = "select set_config('pg_trgm.word_similarity_threshold', $1, true)";
+/**
+ * Avec pg_trgm. $1 texte cherché, $2 familles (uuid[] ou null), $3 type (ou null), $4 limite. `libelle_normalise %> q` (= word_similarity(q, libelle_normalise) >= seuil)
+ * est la forme que l'index GIN articles_vente_libelle_trgm (014) peut servir. Même normalisation des deux côtés (normaliser_texte, celle de la colonne calculée).
+ * La sécurité par espace (force row level security) filtre déjà ; le filtre espace explicite reste (lisible, sans danger). Colonnes = COLONNES_ARTICLE (vérifié par un test).
+ */
+export const SQL_RECHERCHE_TRGM = 'select id, libelle, unite, prix_achat, code, taux_tva, type, prix_vente_force, marge, reference, marque, famille_id, url_source, actif, cree_le, modifie_le,'
+  + ' word_similarity(public.normaliser_texte($1), libelle_normalise) as ressemblance,'
+  + ' (code_normalise is not null and code_normalise = public.normaliser_texte($1)) as code_exact'
+  + ' from public.articles_vente'
+  + ' where espace_id = public.espace_courant() and actif'
+  + ' and (libelle_normalise %> public.normaliser_texte($1) or code_normalise = public.normaliser_texte($1))'
+  + ' and ($2::uuid[] is null or famille_id = any($2::uuid[]))'
+  + ' and ($3::text is null or type = $3::text)'
+  + ' order by code_exact desc, ressemblance desc, libelle_normalise, id'
+  + ' limit $4';
+/** Sans pg_trgm (014 continue sans l'extension) : $1 motifs « %mot% » (text[]), $2 familles, $3 type, $4 limite, $5 texte (code exact). Ressemblance calculée ensuite en JS. */
+export const SQL_RECHERCHE_MOTS = 'select id, libelle, unite, prix_achat, code, taux_tva, type, prix_vente_force, marge, reference, marque, famille_id, url_source, actif, cree_le, modifie_le,'
+  + ' 0::real as ressemblance,'
+  + ' (code_normalise is not null and code_normalise = public.normaliser_texte($5)) as code_exact'
+  + ' from public.articles_vente'
+  + ' where espace_id = public.espace_courant() and actif'
+  + ' and (libelle_normalise like any($1::text[]) or code_normalise = public.normaliser_texte($5))'
+  + ' and ($2::uuid[] is null or famille_id = any($2::uuid[]))'
+  + ' and ($3::text is null or type = $3::text)'
+  + ' order by code_exact desc, libelle_normalise, id'
+  + ' limit $4';
 
 /** Traduction des erreurs de la base (cartes fermées, par le nom de la contrainte : `e.constraint`). */
 export const CONTRAINTES_UNIQUES = Object.freeze({
@@ -147,6 +213,14 @@ export const articleRendu = (ligne) => ({ ...versCamel(ligne), ...prixDeVente(li
 /** Texte cherché dans un filtre « ilike » : les jokers et la barre oblique inverse tapés restent littéraux (même règle que assistant-achats.js). */
 const motifContient = (texte) => `ilike.*${String(texte).replace(/[\\*%_]/g, (c) => `\\${c}`)}*`;
 const espaces = (v) => String(v ?? '').replace(/[\s  ]+/g, ' ').trim();
+/** Même normalisation que public.normaliser_texte (002) : minuscules sans accents, œ → oe, æ → ae, tout ce qui n'est ni lettre a-z ni chiffre devient une espace. */
+export const normaliserTexte = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae')
+  .replace(/[^a-z0-9]+/g, ' ').trim();
+/** Mots du texte pour la recherche sans pg_trgm : normalisés, 2 caractères au moins, sans doublon, au plus 6. */
+export const motsRecherche = (texte) => [...new Set(normaliserTexte(texte).split(' ').filter((m) => m.length >= 2))].slice(0, MOTS_MAX);
+/** Motif « %mot% » d'un LIKE : %, _ et \ du mot restent littéraux (échappés par \, le caractère d'échappement par défaut de LIKE). */
+export const motifMot = (mot) => `%${String(mot).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+const troisDecimales = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
 const vide = (v) => v === undefined || v === null || (typeof v === 'string' && !v.trim());
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const refus = (erreurs, code) => ({ ok: false, ...(code ? { code } : {}), erreurs });
@@ -223,6 +297,33 @@ export function ecrivainDevisBase(cx, catalogue) {
   };
 }
 
+/**
+ * Chercheur d'UNE transaction (PR 4) : la recherche approchée des articles ACTIFS, par les seules requêtes constantes ci-dessus (garde-fou 3).
+ * `chercher({ texte, familles, type, limite })` → { lignes (avec ressemblance, sans code_exact), methode: 'trigrammes' | 'mots' }.
+ * Catalogue sans articles_vente (014 absente) : ErreurPorte relation_inconnue → « Le catalogue n'est pas encore installé dans la base. ».
+ */
+export function chercheurDevisBase(cx, catalogue) {
+  return async function chercher({ texte, familles = null, type = null, limite }) {
+    if (!catalogue?.relations?.has?.('articles_vente')) throw new ErreurPorte(404, 'relation_inconnue', 'Table inconnue.');
+    const present = (await cx.interroger(SQL_TRGM_PRESENT)).rows[0]?.present === true;
+    if (present) {
+      await cx.interroger(SQL_SEUIL_TRGM, [SEUIL_RESSEMBLANCE]);
+      const lignes = (await cx.interroger(SQL_RECHERCHE_TRGM, [texte, familles, type, limite])).rows;
+      return { lignes: lignes.map(({ code_exact: _c, ...l }) => ({ ...l, ressemblance: troisDecimales(l.ressemblance) })), methode: 'trigrammes' };
+    }
+    const mots = motsRecherche(texte);
+    const lignes = (await cx.interroger(SQL_RECHERCHE_MOTS, [mots.map(motifMot), familles, type, limite, texte])).rows;
+    // Ressemblance calculée ici : part des mots du texte présents dans le libellé (minuscules sans accents), de 0 à 1 ; tri : code exact, ressemblance, libellé, id.
+    const avec = lignes.map((l) => {
+      const libelle = ` ${normaliserTexte(l.libelle)} `;
+      const part = mots.length ? mots.filter((m) => libelle.includes(m)).length / mots.length : 0;
+      return { l, codeExact: l.code_exact === true, ressemblance: troisDecimales(part), cle: normaliserTexte(l.libelle) };
+    });
+    avec.sort((a, b) => Number(b.codeExact) - Number(a.codeExact) || b.ressemblance - a.ressemblance || a.cle.localeCompare(b.cle) || String(a.l.id).localeCompare(String(b.l.id)));
+    return { lignes: avec.map(({ l: { code_exact: _c, ...l }, ressemblance }) => ({ ...l, ressemblance })), methode: 'mots' };
+  };
+}
+
 /** Familles lues dans la base → forme des règles de l'écran ({ id, nom, actif, parentId? }). */
 const pourRegles = (familles) => familles.map((f) => ({ id: f.id, nom: f.nom, actif: f.actif !== false, ...(f.parent_id ? { parentId: f.parent_id } : {}) }));
 /** Type d'article d'une famille : la colonne `type` de sa famille de premier niveau (elle-même, ou son parent), ou null. */
@@ -245,10 +346,12 @@ const nullSiVide = (v) => (vide(v) ? null : v);
  *  - lireConfiguration : async → configuration de la porte (lève ConfigurationAbsente) ;
  *  - ouvrirConnexion(config) : async → { interroger, liberer } (base/cloudsql.js) ;
  *  - signaler(espace, objet) : async, après chaque écriture réussie ('articles' | 'familles') ;
- *  - maintenant : horloge (ms) ; journal(evenement) : { action, statut, code, dureeMs } seulement.
- * Rend `{ executer(appelant, demande), droitsDe }` ; `appelant` = { voie, email, mentions } (mentions : celles du jeton Firebase, voie navigateur).
+ *  - maintenant : horloge (ms) ; journal(evenement) : { action, statut, code, dureeMs } seulement ;
+ *  - estCompteAutorise(email) : async → vrai si l'e-mail (minuscules) est un compte autorisé de la maison (PR 4, voies d'assistant ; absent = refus, fermé par défaut).
+ * Rend `{ executer(appelant, demande), droitsDe }` ; `appelant` = { voie, email, mentions, avantEcriture } (mentions : celles du jeton Firebase, voie navigateur ;
+ * avantEcriture : async, facultatif, appelé pour une écriture APRÈS les contrôles de la demande et AVANT d'ouvrir la base : plafonds du jeton de l'assistant).
  */
-export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = async () => {}, maintenant = Date.now, journal = () => {}, delaiSignalMs = DELAI_SIGNAL_MS }) {
+export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = async () => {}, maintenant = Date.now, journal = () => {}, delaiSignalMs = DELAI_SIGNAL_MS, estCompteAutorise = null }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   /** Droits d'un compte qui a passé les contrôles : aujourd'hui tout (lire et écrire) ; un rôle par compte se branchera ICI. */
@@ -278,6 +381,15 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
   const lireArticle = async (lire, id) => (await lire('articles_vente', { colonnes: [...COLONNES_ARTICLE], filtres: [['id', `eq.${id}`]], tri: ['id'], limite: 1 })).lignes[0] ?? null;
   const lireFamille = async (lire, id) => (await lire('familles_articles', { colonnes: [...COLONNES_FAMILLE], filtres: [['id', `eq.${id}`]], tri: ['id'], limite: 1 })).lignes[0] ?? null;
 
+  /** Une famille ET ses sous-familles (identifiants), ou null sans famille demandée (familleId déjà contrôlé : uuid). */
+  async function famillesVisees(lire, familleId) {
+    if (vide(familleId)) return null;
+    const enfants = (await lire('familles_articles', { colonnes: ['id'], filtres: [['parent_id', `eq.${familleId}`]], tri: ['id'] })).lignes.map((f) => f.id);
+    return [familleId, ...enfants];
+  }
+  /** Ligne cherchée → même forme que lister_articles (articleRendu), plus `ressemblance` (0 à 1, 3 décimales). */
+  const articleCherche = ({ ressemblance, ...ligne }) => ({ ...articleRendu(ligne), ressemblance });
+
   async function listerArticles(lire, d) {
     const filtres = [];
     const actif = d.actif === undefined ? true : d.actif;
@@ -286,8 +398,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     else if (actif !== 'tous') return refus({ actif: 'Choisis actifs (true), désactivés (false) ou tous (« tous »).' });
     if (!vide(d.familleId)) {
       if (!estUuid(d.familleId)) return refus({ familleId: MESSAGE_FAMILLE_INTROUVABLE });
-      const enfants = (await lire('familles_articles', { colonnes: ['id'], filtres: [['parent_id', `eq.${d.familleId}`]], tri: ['id'] })).lignes.map((f) => f.id);
-      filtres.push(['famille_id', `in.(${[d.familleId, ...enfants].join(',')})`]);
+      filtres.push(['famille_id', `in.(${(await famillesVisees(lire, d.familleId)).join(',')})`]);
     }
     if (!vide(d.recherche)) {
       if (typeof d.recherche !== 'string' || d.recherche.length > LIMITE_RECHERCHE) return refus({ recherche: `La recherche fait ${LIMITE_RECHERCHE} caractères au plus.` });
@@ -394,6 +505,18 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
   function controlerDemande(action, d) {
     const erreurs = clesRefusees(Object.fromEntries(Object.entries(d).filter(([k]) => k !== 'action')), CLES_DEMANDE[action]);
     if (Object.keys(erreurs).length) return refus(erreurs);
+    if (action === 'rechercher_articles' || action === 'interpreter_phrase') {
+      const phrase = action === 'interpreter_phrase';
+      const cle = phrase ? 'phrase' : 'texte';
+      const max = phrase ? PHRASE_MAX : TEXTE_MAX;
+      const t = typeof d[cle] === 'string' ? espaces(d[cle]) : '';
+      if (!t || t.length > max) return refus({ [cle]: phrase ? `Donne la phrase, de 1 à ${max} caractères.` : `Donne le texte à chercher, de 1 à ${max} caractères.` });
+      if (!vide(d.familleId) && !estUuid(d.familleId)) return refus({ familleId: MESSAGE_FAMILLE_INTROUVABLE });
+      if (!vide(d.type) && !TYPES.includes(d.type)) return refus({ type: `Le type « ${String(d.type).slice(0, 30)} » n'existe pas. Choisis parmi : ${TYPES.join(', ')}.` });
+      const plafond = phrase ? LIMITE_PHRASE : LIMITE_RECHERCHE_ARTICLES;
+      if (d.limite !== undefined && (!Number.isInteger(d.limite) || d.limite < 1 || d.limite > plafond)) return refus({ limite: `La limite est un entier entre 1 et ${plafond}.` });
+      return null;
+    }
     const avecId = ['lire_article', 'modifier_article', 'activer_article', 'renommer_famille', 'activer_famille'].includes(action);
     const deFamille = action.endsWith('_famille');
     if (avecId && !estUuid(d.id)) return refus({ general: deFamille ? MESSAGES_CONFLIT.familles_articles.introuvable : MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
@@ -498,6 +621,50 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       }
       return { ok: true, familles: (await lireFamilles(lire)).map(versCamel), ecrit: 'familles' };
     },
+    /** Recherche approchée (pg_trgm, sinon par mots) des articles ACTIFS : même forme que lister_articles (prixVente et margeAppliquee du service), plus `ressemblance`. */
+    async rechercher_articles(lire, ecr, d, ctx, chercher) {
+      const familles = await famillesVisees(lire, d.familleId);
+      const r = await chercher({ texte: espaces(d.texte), familles, type: vide(d.type) ? null : d.type, limite: d.limite ?? LIMITE_RECHERCHE_ARTICLES_DEFAUT });
+      return { ok: true, articles: r.lignes.map(articleCherche), methode: r.methode };
+    },
+    /**
+     * « 3 prises doubles » → quantité + article : le moteur de Devis 0.1.0 (analyserPhrase, interpreter de functions/partage/devis-vocabulaire.js, gardé tel quel),
+     * nourri par un LOT pré-trié (rechercher_articles interne, LOT_PRETRI articles) et les familles de la base. Pas de dictionnaire avant la PR 11 : `regles: []`.
+     * ANTI-PIÈGE pour la PR 11 (étude 4.2) : le lot passé au moteur = pré-tri + TOUS les articles visés par les règles actives du dictionnaire (sinon une règle
+     * apprise ne retrouve pas son article quand le pré-tri ne le ramène pas).
+     * Le prix des candidats est celui du SERVICE (prixDeVente : prix forcé, sinon achat et marge), jamais celui du moteur (il ignore le prix forcé).
+     * Réponse en liste blanche : jamais de prix d'achat, de marge, de regleId ni d'article brut. `limite` s'applique APRÈS le moteur (règle de 0.1.0, coeur/lecture.js).
+     */
+    async interpreter_phrase(lire, ecr, d, ctx, chercher) {
+      const phrase = espaces(d.phrase);
+      const a = analyserPhrase(phrase);
+      const texte = espaces(`${a.cle} ${a.nombreFin ?? ''}`); // « disjoncteur 32 » : le moteur peut remettre le nombre de fin dans la clé
+      let lot = [];
+      let familles = [];
+      let methode = null;
+      if (texte) {
+        const r = await chercher({ texte, familles: await famillesVisees(lire, d.familleId), type: vide(d.type) ? null : d.type, limite: LOT_PRETRI });
+        lot = r.lignes;
+        methode = r.methode;
+        familles = pourRegles(await lireFamilles(lire));
+      }
+      const articles = lot.map((l) => ({
+        id: l.id, libelle: l.libelle, code: l.code ?? '', reference: l.reference ?? '', unite: l.unite ?? '', prixAchat: nombreOuNull(l.prix_achat), marge: nombreOuNull(l.marge),
+        type: l.type, familleId: l.famille_id ?? '', actif: true,
+      }));
+      const r = interpreter(phrase, { regles: [], articles, familles });
+      const parId = new Map(lot.map((l) => [l.id, l]));
+      // Jamais moins de candidats que d'articles cités par la question ; une question de précision ou de famille ne cite aucun article (coeur/lecture.js, Devis 0.1.0).
+      const precision = r.etape === 'precision' || r.etape === 'famille';
+      const cites = r.decision === 'proposer' && !precision ? Math.min(SEUILS.maxChoixQuestion, r.candidats.filter((c) => c.score >= SEUILS.proposer).length) : 0;
+      const candidats = (precision ? [] : r.candidats).slice(0, Math.max(d.limite ?? LIMITE_PHRASE_DEFAUT, cites))
+        .map(({ articleId, libelle, unite, score, pourquoi }) => ({ articleId, libelle, unite, prixVenteHT: prixDeVente(parId.get(articleId)).prixVente, score, pourquoi }));
+      return {
+        ok: true, cle: r.cle, quantite: r.quantite, prixVente: r.prixVente, quantiteIncertaine: r.quantiteIncertaine, prixIncertain: r.prixIncertain,
+        decision: r.decision, etape: r.etape, question: r.question, autres: r.autres, precision: r.precision, choixFamilles: r.choixFamilles,
+        candidats, dictionnaire: 'absent', methode,
+      };
+    },
   };
 
   /** Erreur levée dans la transaction (déjà annulée) → réponse { ok: false } ou ErreurDevisBase. Jamais le texte de `pg`. `ctx.code` : le code de l'article de la demande. */
@@ -547,6 +714,14 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     if (!action) echouer(new ErreurDevisBase('demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     const email = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
     if (!email) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
+    // Voies d'assistant (PR 4) : compte autorisé de la maison exigé, AVANT de lire la configuration et d'ouvrir la base. Fermé par défaut : sans estCompteAutorise,
+    // ou s'il lève, c'est non. (La voie navigateur est contrôlée par la fonction appelable, exigerCompteAutorise, puis par les mentions ci-dessous.)
+    if (estVoieAssistant(appelant.voie)) {
+      if (!ACTIONS_ASSISTANT.includes(action)) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
+      let autorise = false;
+      try { autorise = typeof estCompteAutorise === 'function' && (await estCompteAutorise(email)) === true; } catch { autorise = false; }
+      if (!autorise) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
+    }
     let config;
     try { config = await configuration(); } catch (e) { echouer(e); }
     // Mentions posées par baseAccorderAcces (comme la porte navigateur) : sans elles, ce compte n'a pas la base de CET espace.
@@ -555,11 +730,16 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     if (droitsDe(email)[lecture ? 'lire' : 'ecrire'] !== true) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
     const avant = controlerDemande(action, d);
     if (avant) { noter('refus', avant.code ?? 'saisie'); return avant; }
+    // Plafonds d'écriture du jeton de l'assistant (PR 4) : après les contrôles (un refus ne consomme rien), avant d'ouvrir la base. Une ErreurLimite remonte telle quelle.
+    if (!lecture && typeof appelant.avantEcriture === 'function') {
+      try { await appelant.avantEcriture(); } catch (e) { noter('refus', 'limite'); throw e; }
+    }
 
     const ctx = { code: null, depart: false };
     let resultat;
     try {
-      resultat = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: email }, lecture, (cx, cat) => ACTIONS[action](lecteurDevisBase(cx, cat), ecrivainDevisBase(cx, cat), d, ctx));
+      resultat = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: email }, lecture,
+        (cx, cat) => ACTIONS[action](lecteurDevisBase(cx, cat), ecrivainDevisBase(cx, cat), d, ctx, chercheurDevisBase(cx, cat)));
     } catch (e) {
       const t = traduire(e, ctx);
       if (t.reponse) { noter('refus', t.code); return t.reponse; }

@@ -2,7 +2,7 @@
 // Joue le VRAI service du catalogue de vente du Devis 0.2.0 (functions/src/base/devis-base.js) devant un PostgreSQL 17 JETABLE où le plan (outils/base/migrations,
 // 001 à 014 comprise) est installé. Les tests de tests/devisbase-service.test.js simulent `pg` ; ici, le catalogue réel, la sécurité par espace, les unités,
 // l'unicité du code, les familles de départ (S17.11, S17.12 : vraie concurrence sur un pool de 2), la garde « modifié entre-temps » sur modifie_le (microseconde en base, milliseconde dans `pg`), le « par où », le journal et les NOMS
-// des contraintes que le service traduit sont vérifiés contre la vraie base. Lancé à part, comme tester-porte.mjs (pas dans la coche des tests) :
+// des contraintes que le service traduit sont vérifiés contre la vraie base. PR 4 (M13) : recherche approchée pg_trgm (fautes, code exact, filtres), phrase → article, voies d'assistant (par_ou, compte autorisé), puis la même recherche sans pg_trgm (drop extension, en DERNIER). Lancé à part, comme tester-porte.mjs (pas dans la coche des tests) :
 //   node outils/base/tester-devisbase.mjs
 // Prérequis : Postgres.app (PostgreSQL 17) ou PG_BIN ; `npm ci` dans functions/ (paquet `pg`). Même prudence que tester-porte.mjs : refuse PGHOST / DATABASE_URL,
 // prise locale seulement (listen_addresses vide), arrêt par « pg_ctl stop -D » et effacement du seul dossier temporaire créé. Pool d'UNE connexion.
@@ -58,14 +58,17 @@ try {
   const pb = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/porte-base.js')));
   const db = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/devis-base.js')));
   const pool = new pg.Pool({ host: racine, port, user: 'porte_fn', database: 'plan', max: 1, types: creerTypes(pg.types) });
-  const ouvrir = async () => { const c = await pool.connect(); return { interroger: (s, v) => (v?.length ? c.query(s, v) : c.query(s)), liberer: (x) => c.release(x ? true : undefined) }; };
+  let connexions = 0; // connexions prises au pool (M13.7)
+  const ouvrir = async () => { connexions += 1; const c = await pool.connect(); return { interroger: (s, v) => (v?.length ? c.query(s, v) : c.query(s)), liberer: (x) => c.release(x ? true : undefined) }; };
   let espace = 'espace-a';
   const EMAIL = 'lea@exemple.fr';
+  const COMPTES = ['lea@exemple.fr', 'marc@exemple.fr']; // comptes autorisés d'essai (voies d'assistant, PR 4)
   const signaux = [];
   const service = db.creerDevisBase({
     lireConfiguration: async () => pb.validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'plan', utilisateur: 'porte_fn', mot_de_passe: 'x', espace, bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [] })),
     ouvrirConnexion: ouvrir,
     signaler: async (e, objet) => { signaux.push({ espace: e, objet }); },
+    estCompteAutorise: async (e) => COMPTES.includes(e),
   });
   const ex = (demande) => service.executer({ voie: 'navigateur', email: 'Lea@Exemple.fr', mentions: { role: 'authenticated', espace_base: espace } }, demande);
   const admin = (sql) => { const x = psql('plan', ['-At', '-c', sql]); if (x.status) throw new Error(x.stderr); return x.stdout.trim(); };
@@ -212,6 +215,89 @@ try {
       assert.equal(compterFamilles('espace-d'), 42);
       assert.deepEqual(signaux2, [{ espace: 'espace-d', objet: 'familles' }]);
     } finally { await pool2.end(); }
+  });
+
+  // ———————————————— PR 4 : recherche approchée (pg_trgm), phrase → article, voies d'assistant. M13.8 (drop extension) est la DERNIÈRE vérification du fichier.
+  const prises = {};
+  await verifier('M13.0 catalogue d\'essai : Prise double (sous-famille), Prise simple (code PD16), Interrupteur double (divers, sans famille), Câble 3G2,5, Prise double ancienne désactivée ; Prise double dans espace-b', async () => {
+    espace = 'espace-a';
+    prises.double = ok(await ex({ action: 'creer_article', article: { libelle: 'Prise double', unite: 'u', prixAchat: 100, marge: 20, familleId: sousA.id } })).article;
+    prises.simple = ok(await ex({ action: 'creer_article', article: { libelle: 'Prise simple', unite: 'u', prixAchat: 80, code: 'PD16', familleId: famA.id } })).article;
+    prises.inter = ok(await ex({ action: 'creer_article', article: { libelle: 'Interrupteur double', unite: 'u', prixAchat: 50, type: 'divers' } })).article;
+    ok(await ex({ action: 'creer_article', article: { libelle: 'Câble 3G2,5', unite: 'm', prixAchat: 2 } }));
+    const ancienne = ok(await ex({ action: 'creer_article', article: { libelle: 'Prise double ancienne', unite: 'u', prixAchat: 90 } })).article;
+    ok(await ex({ action: 'activer_article', id: ancienne.id, actif: false, attendu: ancienne.modifieLe }));
+    prises.ancienne = ancienne;
+    espace = 'espace-b';
+    prises.autreEspace = ok(await ex({ action: 'creer_article', article: { libelle: 'Prise double', unite: 'u', prixAchat: 100 } })).article;
+    espace = 'espace-a';
+  });
+  const LEA_CLAUDE = { voie: 'assistant_claude', email: 'Lea@Exemple.fr' };
+  const cherche = (demande, appelant = LEA_CLAUDE) => service.executer(appelant, { action: 'rechercher_articles', ...demande });
+  await verifier('M13.1 rechercher_articles « prise double » : Prise double en tête, ni l\'article désactivé ni celui de espace-b, méthode trigrammes, prix de vente du service', async () => {
+    const r = ok(await cherche({ texte: 'prise double' }));
+    assert.equal(r.methode, 'trigrammes');
+    assert.equal(r.articles[0].id, prises.double.id, JSON.stringify(r.articles.map((a) => [a.libelle, a.ressemblance])));
+    assert.equal(r.articles[0].ressemblance, 1);
+    assert.deepEqual([r.articles[0].prixVente, r.articles[0].margeAppliquee], [120, 20]);
+    const ids = r.articles.map((a) => a.id);
+    assert.ok(!ids.includes(prises.ancienne.id) && !ids.includes(prises.autreEspace.id));
+    for (const c of db.COLONNES_JAMAIS_RENDUES) assert.ok(!(c in r.articles[0]), c);
+    console.log(`     (${r.articles.map((a) => `${a.libelle} ${a.ressemblance}`).join(' ; ')})`);
+  });
+  await verifier('M13.2 faute de frappe « prise doubel » : Prise double encore trouvée (en tête)', async () => {
+    const r = ok(await cherche({ texte: 'prise doubel' }));
+    assert.equal(r.articles[0]?.id, prises.double.id, JSON.stringify(r.articles.map((a) => [a.libelle, a.ressemblance])));
+  });
+  await verifier('M13.3 code exact « pd16 » en tête', async () => {
+    const r = ok(await cherche({ texte: 'pd16' }));
+    assert.equal(r.articles[0]?.id, prises.simple.id, JSON.stringify(r.articles.map((a) => a.libelle)));
+  });
+  await verifier('M13.4 filtres famille (avec sous-famille) et type ; limite respectée', async () => {
+    const f = ok(await cherche({ texte: 'prise double', familleId: famA.id })).articles.map((a) => a.id);
+    assert.ok(f.includes(prises.double.id) && f.includes(prises.simple.id) && !f.includes(prises.inter.id), 'famille et sa sous-famille');
+    const t = ok(await cherche({ texte: 'double', type: 'divers' })).articles.map((a) => a.id);
+    assert.deepEqual(t, [prises.inter.id]);
+    assert.equal(ok(await cherche({ texte: 'prise', limite: 1 })).articles.length, 1);
+  });
+  await verifier('M13.5 interpreter_phrase « 3 prises doubles » : quantité 3, premier candidat Prise double à 120 € HT, aucune clé prixAchat', async () => {
+    const r = ok(await service.executer({ voie: 'assistant_chatgpt', email: EMAIL }, { action: 'interpreter_phrase', phrase: '3 prises doubles' }));
+    assert.equal(r.quantite, 3);
+    assert.equal(r.candidats[0].articleId, prises.double.id);
+    assert.equal(r.candidats[0].prixVenteHT, 120);
+    assert.ok(!JSON.stringify(r).includes('prixAchat') && !JSON.stringify(r).includes('"marge"'));
+    console.log(`     (décision : ${r.decision}, méthode : ${r.methode})`);
+  });
+  await verifier('M13.6 écriture par assistant_claude puis assistant_chatgpt : par_ou assistant:claude / assistant:chatgpt, cree_par = l\'e-mail', async () => {
+    const a1 = ok(await service.executer(LEA_CLAUDE, { action: 'creer_article', article: { libelle: 'Boîte d\'encastrement', unite: 'u', prixAchat: 1 } })).article;
+    const a2 = ok(await service.executer({ voie: 'assistant_chatgpt', email: 'marc@exemple.fr' }, { action: 'creer_article', article: { libelle: 'Gaine ICTA', unite: 'm', prixAchat: 1 } })).article;
+    assert.equal(admin(`select par_ou || '|' || cree_par from public.articles_vente where id = '${a1.id}'`), `assistant:claude|${EMAIL}`);
+    assert.equal(admin(`select par_ou || '|' || cree_par from public.articles_vente where id = '${a2.id}'`), 'assistant:chatgpt|marc@exemple.fr');
+  });
+  await verifier('M13.7 voie assistant sans compte autorisé : refus, aucune connexion prise au pool', async () => {
+    const avant = connexions;
+    for (const appelant of [{ voie: 'assistant', email: 'intrus@exemple.fr' }, { voie: 'assistant_claude', email: '' }, { voie: 'assistant_chatgpt', email: 'intrus@exemple.fr' }]) {
+      await assert.rejects(service.executer(appelant, { action: 'rechercher_articles', texte: 'prise' }), (e) => e.code === 'acces_refuse');
+    }
+    const sansListe = db.creerDevisBase({ lireConfiguration: async () => { throw new Error('jamais lue'); }, ouvrirConnexion: ouvrir }); // estCompteAutorise absent : fermé
+    await assert.rejects(sansListe.executer({ voie: 'assistant', email: EMAIL }, { action: 'lister_familles' }), (e) => e.code === 'acces_refuse');
+    assert.equal(connexions, avant);
+  });
+  await verifier('M13.9 (information) explain de la requête trigrammes : l\'index articles_vente_libelle_trgm est-il utilisé ?', async () => {
+    const plan = (avecSeqscan) => admin(`set pg_trgm.word_similarity_threshold = 0.3; ${avecSeqscan ? '' : 'set enable_seqscan = off; '}explain (costs off) select id from public.articles_vente where libelle_normalise %> public.normaliser_texte('prise double')`);
+    const normal = plan(true);
+    const force = plan(false);
+    console.log(`     (plan normal : ${normal.includes('articles_vente_libelle_trgm') ? 'index trigramme utilisé' : 'pas d\'index (petit jeu : lecture complète)'} ; seqscan coupé : ${force.includes('articles_vente_libelle_trgm') ? 'index trigramme utilisé' : 'index NON utilisé'})`);
+  });
+  await verifier('M13.8 (DERNIÈRE) l\'administrateur enlève pg_trgm : rechercher_articles marche encore, méthode mots, Prise double trouvée', async () => {
+    admin('drop extension pg_trgm cascade');
+    const r = ok(await cherche({ texte: 'prise double' }));
+    assert.equal(r.methode, 'mots');
+    assert.equal(r.articles[0]?.id, prises.double.id, JSON.stringify(r.articles.map((a) => [a.libelle, a.ressemblance])));
+    assert.ok(!r.articles.some((a) => a.id === prises.ancienne.id || a.id === prises.autreEspace.id));
+    const p = ok(await service.executer(LEA_CLAUDE, { action: 'interpreter_phrase', phrase: '3 prises doubles' }));
+    assert.equal(p.candidats[0]?.articleId, prises.double.id);
+    assert.equal(p.methode, 'mots');
   });
   await pool.end();
 } catch (e) {
