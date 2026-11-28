@@ -6,7 +6,7 @@ Mise à jour : **09/11/2026, nuit « GO NUIT »** (PR 562 à 567) ; avant : **08
 - **Versions 2 en cours** : Devis 0.2.0 (catalogue d'articles dans Cloud SQL) : en étude (28/11/2026), d'abord allumé chez la maison d'essai ; à rapatrier chez Jérôme quand il est satisfait (il faudra une base Cloud SQL chez lui, projet `chevalier-ia-donnees` déjà créé, instance pas encore).
 - **Devis 0.2.0 : PR 1 (migration 014) faite, appliquée à la maison d'essai le 28/11/2026.**
 - **Devis 0.2.0 : PR 2 (service `devisBase`) faite, absente chez les clients (pas de Cloud SQL), inerte tant que le module `devisbase` n'est pas déclaré (PR 3a).**
-  - PR 4 : la voie `assistant` du service `devisBase` (`functions/src/base/devis-base.js`) ne contrôle aujourd'hui ni le compte ni les mentions (aucun chemin ne l'atteint : l'appel écrit `'navigateur'` en dur). À fermer dans le service lui-même : injecter `estCompteAutorise` dans `creerDevisBase` et l'exiger pour la voie `assistant`, comme `assistant-achats.js` (relecture Fable de la PR 783).
+  - PR 4 : voie assistant fermée dans le service (compte autorisé exigé, fermé par défaut) : faite.
 - **Devis 0.2.0 : PR 3a (module `devisbase`, Catalogue en lecture, export, règle du signal) faite ; s'allume par le champ `modules` d'une maison seulement, jamais avec Devis 0.1.0 ; reste : 3b (écriture), 3c, 4 à 12.**
 - **Devis 0.2.0 : PR 3b-1 (familles, familles de départ) et PR 3b-2 (fiche article : « + Article », créer, modifier, désactiver, réactiver) faites ; reste : 3c, 4 à 12.** Le prix de vente (et la marge appliquée) est calculé par le service `devisBase`, l'écran et l'export l'affichent. Après la fusion : redéployer `devisBase` dans la maison d'essai (oui de Jérôme).
 - **Devis 0.2.0 : PR 3c-1 (migration 015 `ouvrages_composants`) faite, non appliquée à la maison ; reste 3c-2 : service (lever `MESSAGE_OUVRAGE`, écrire et retirer les composants, calcul du prix avec `calculerOuvrage`) et écran des ouvrages.**
@@ -15,6 +15,10 @@ Mise à jour : **09/11/2026, nuit « GO NUIT »** (PR 562 à 567) ; avant : **08
 - Inventaire des portes en double (règle du 28/11/2026, une porte par action commune à l'écran, au MCP et à n8n) : lister les actions écrites à deux endroits, puis les ramener à une seule porte du serveur.
 - Module Achats : accepter, refuser et archiver passent par une porte du serveur, et non plus par n8n. Le "par où" noté dans la base doit distinguer écran, MCP Claude, MCP ChatGPT et n8n. Archivage signé par l'identité vérifiée (migration a-activer/003).
 - Devis 0.2.0 : respecter la règle n8n et portes dès la conception.
+- **Devis 0.2.0 : PR 4 (outils MCP du catalogue, recherche par phrase avec pg_trgm) faite, absente chez les clients (pas de Cloud SQL) ; pas de dictionnaire avant la PR 11 (lot = pré-tri + articles des règles actives).**
+  - PR 11, anti-piège (étude 4.2) : le lot passé au moteur par `interpreter_phrase` doit être le pré-tri **plus tous les articles visés par les règles actives du dictionnaire**, sinon une règle apprise ne retrouve pas son article.
+  - Devis 0.2.0 : outils MCP d'écriture des familles, en attente de la décision de Jérôme.
+  - Après la fusion : redéployer les fonctions de la maison d'essai (serveur MCP et `devisBase`), avec le oui de Jérôme ; droits du compte `mcp-serveur` dans la maison = ceux des Achats de l'assistant (à confirmer).
 
 ## Module Achats et accueil des maisons (décisions de Jérôme du 26/11/2026)
 - **Mon espace d'une maison (PR 730, 27/11/2026)** : nom et logo ouverts aux comptes du client, avec une ligne de journal : FAIT (accord de Jérôme du 27/11/2026, PR « nom et logo par les comptes du client »).
