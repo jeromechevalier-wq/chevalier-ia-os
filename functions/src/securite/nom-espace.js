@@ -5,7 +5,7 @@
 //   Seule exception écrite : « os » (2 caractères), réservé au CRM de Jérôme.
 // - Un espace créé AVANT la règle garde son identifiant interne (aucun renommage, aucune migration) : il passe MOTIF_ID_ANCIEN.
 // - Pour NOMMER (secrets, alertes, robots, clés de conformité, journaux), on prend toujours le nom sans tirets (l'identifiant sans « - » ni « _ »).
-//   C'est la SEULE fonction de ce calcul dans tout le code (verrouillé par un test statique, tests/espaces-nommage.test.js, E9).
+//   C'est la SEULE fonction de ce calcul dans tout le code (verrouillé par un test statique, tests/espaces.test.js, E9).
 // Dépôt public : aucun identifiant réel ici.
 
 export const MOTIF_ESPACE = /^[a-z][a-z0-9]{2,15}$/;

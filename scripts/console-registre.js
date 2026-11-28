@@ -23,7 +23,7 @@
 // Se lance depuis le Mac, avec le compte gcloud de Jérôme (gcloud auth print-access-token), comme scripts/donner-or-village.js : aucune clé, aucun secret dans ce fichier.
 // Le dépôt est public : aucun nom de client, de projet ni d'adresse ici ; tout arrive par les arguments et le fichier privé.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { validerRegistre, texteBorne, MOTIF_PROJET, COLLECTION_REGISTRE, DOCUMENT_REGISTRE } from '../functions/src/console/registre.js';
 import { listerEspaces, batimentsDepuisEspaces } from '../functions/src/console/espaces.js';
@@ -139,25 +139,42 @@ export function refusDisparition(brutEnLigne, espaces) {
 
 /**
  * Ajoute les appartements de l'immeuble qui manquent à la liste brute des espaces (identifiants de clients/*, créés avant la règle). Une entrée qui existe
- * déjà en ligne pour cet identifiant est reprise telle quelle (elle garde sa date). Rend { espaces, ajoutes, ignores } (seuls les comptes s'affichent).
+ * déjà en ligne pour cet identifiant est reprise telle quelle (elle garde sa date).
+ * Rend { espaces, lus, dejaAppartement, prisAutreGenre, ajoutes, ignores } : seuls les comptes s'affichent. `prisAutreGenre` : un client de l'immeuble dont
+ * l'identifiant est déjà pris par un espace d'un autre genre (CRM, immeuble, maison) : il n'est pas ajouté, mais il est compté pour être vu.
  */
 export function ajouterAppartements(espacesBruts, clients, brutEnLigne = null) {
   const espaces = [...espacesBruts];
-  const pris = new Set(espaces.filter((e) => e && typeof e.id === 'string').map((e) => e.id));
+  const pris = new Map(espaces.filter((e) => e && typeof e.id === 'string').map((e) => [e.id, e]));
   const enLigne = new Map((Array.isArray(brutEnLigne?.espaces) ? brutEnLigne.espaces : []).filter((e) => e && typeof e.id === 'string').map((e) => [e.id, e]));
   let ajoutes = 0;
   let ignores = 0;
+  let dejaAppartement = 0;
+  let prisAutreGenre = 0;
   for (const c of clients) {
-    if (pris.has(c.id)) continue;
+    if (pris.has(c.id)) {
+      if (pris.get(c.id).genre === 'appartement') dejaAppartement += 1;
+      else prisAutreGenre += 1;
+      continue;
+    }
     if (!MOTIF_ID_ANCIEN.test(c.id) || !nomSansTirets(c.id)) { ignores += 1; continue; }
     const deja = enLigne.get(c.id);
     espaces.push(deja ? { ...deja } : {
       id: c.id, nom_sans_tirets: nomSansTirets(c.id), genre: 'appartement', nom: texteBorne(c.nom) ?? c.id.slice(0, 80), etat: 'en_service', batiment: 'immeuble', cree_le: null, retire_le: null,
     });
-    pris.add(c.id);
+    pris.set(c.id, espaces[espaces.length - 1]);
     ajoutes += 1;
   }
-  return { espaces, ajoutes, ignores };
+  return { espaces, lus: clients.length, dejaAppartement, prisAutreGenre, ajoutes, ignores };
+}
+
+/** Résumé SANS valeur de --ajouter-appartements : des comptes seulement. */
+export const resumeAppartements = (r) => `Clients de l'immeuble lus : ${r.lus} ; déjà notés comme appartements : ${r.dejaAppartement} ; identifiant déjà pris par un espace d'un autre genre : ${r.prisAutreGenre}${r.prisAutreGenre ? ' (à regarder : non ajoutés)' : ''} ; appartements ajoutés : ${r.ajoutes} ; identifiants de clients illisibles ignorés : ${r.ignores}.`;
+
+/** Écrit le fichier privé et lui donne les droits 600 (le mode de writeFileSync ne vaut qu'à la création d'un fichier). */
+export function ecrireFichierPrive(chemin, texte) {
+  writeFileSync(chemin, texte, { encoding: 'utf8', mode: 0o600 });
+  chmodSync(chemin, 0o600);
 }
 
 const adresseFiche = (projet, document) => `https://firestore.googleapis.com/v1/projects/${projet}/databases/(default)/documents/${COLLECTION_REGISTRE}/${document}`;
@@ -264,7 +281,7 @@ export function accesRegistreParDefaut({ lireJeton = () => execFileSync('gcloud'
  */
 export async function principal(args, {
   lireFichier = (chemin) => readFileSync(chemin, 'utf8'),
-  ecrireFichier = (chemin, texte) => writeFileSync(chemin, texte, { encoding: 'utf8', mode: 0o600 }),
+  ecrireFichier = ecrireFichierPrive,
   lireJeton = () => execFileSync('gcloud', ['auth', 'print-access-token'], { encoding: 'utf8' }).trim(),
   lireLie = lireProjetLie, lireEnLigne = lireRegistreEnLigne, ecrire = ecrireRegistre, listerClients = listerClientsImmeuble,
   afficher = (t) => console.log(t),
@@ -287,7 +304,7 @@ export async function principal(args, {
     enLigne = await lireEnLigne({ projet: a.projet, jeton });
     const depart = Array.isArray(brut?.espaces) ? brut.espaces : listerEspaces(brut, { projetCourant: a.projet }).espaces;
     const r = ajouterAppartements(depart, await listerClients({ projet: projetImmeuble, jeton }), enLigne.brut);
-    afficher(`Appartements de l'immeuble ajoutés : ${r.ajoutes}${r.ignores ? ` ; identifiants de clients illisibles ignorés : ${r.ignores}` : ''}.`);
+    afficher(resumeAppartements(r));
     complete = { ...(brut && typeof brut === 'object' && !Array.isArray(brut) ? brut : {}), espaces: r.espaces };
     delete complete.batiments; // la nouvelle forme fait foi ; les bâtiments sont recalculés à l'écriture
     brut = complete;

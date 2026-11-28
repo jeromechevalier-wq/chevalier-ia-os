@@ -4,7 +4,8 @@
 // Dépôt public : identifiants inventés seulement (atelier-dupont, maisonexemple, projet-essai-…), jamais de données réelles.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MOTIF_ESPACE, estNouvelIdValide, nomSansTirets, nomPourNommer, nomCleN8n } from '../functions/src/securite/nom-espace.js';
@@ -12,6 +13,7 @@ import { validerRegistre } from '../functions/src/console/registre.js';
 import { listerEspaces, MAX_ESPACES } from '../functions/src/console/espaces.js';
 import {
   principal, ecrireRegistre, refusDisparition, calculerFiche, ficheAEcrireEspaces, ajouterAppartements, lireRegistreEnLigne, TEXTE_FICHE_CHANGEE,
+  ecrireFichierPrive, resumeAppartements,
 } from '../scripts/console-registre.js';
 
 const racine = fileURLToPath(new URL('../', import.meta.url));
@@ -185,14 +187,31 @@ describe('E6, E14 : le script du registre', () => {
       ecrire: async () => { throw new Error('ne doit pas écrire'); }, ecrireFichier: () => { throw new Error('ne doit pas écrire'); }, afficher: (t) => essai.affiche.push(t),
     });
     assert.equal(await essaiBlanc, 'essai');
-    assert.ok(essai.affiche.some((t) => /Appartements de l'immeuble ajoutés : 1 ; identifiants de clients illisibles ignorés : 1/.test(t)));
+    assert.ok(essai.affiche.some((t) => /appartements ajoutés : 1 ; identifiants de clients illisibles ignorés : 1/.test(t)), essai.affiche.join('\n'));
     const r = ajouterAppartements([OS, IMMEUBLE], clients);
     assert.equal(r.ajoutes, 1);
+    // Comptes sans valeur : clients lus, déjà appartements, identifiant pris par un autre genre (non ajouté mais compté), ajoutés, ignorés.
+    const comptes = ajouterAppartements([OS, IMMEUBLE, APPART('atelierun'), MAISON('maisonexemple')], [
+      { id: 'atelierun', nom: 'a' }, { id: 'maisonexemple', nom: 'b' }, { id: 'immeuble', nom: 'c' }, { id: 'atelier-dupont', nom: 'd' }, { id: 'Mauvais', nom: 'e' },
+    ]);
+    assert.deepEqual([comptes.lus, comptes.dejaAppartement, comptes.prisAutreGenre, comptes.ajoutes, comptes.ignores], [5, 1, 2, 1, 1]);
+    const texte = resumeAppartements(comptes);
+    assert.match(texte, /lus : 5 ; déjà notés comme appartements : 1 ; identifiant déjà pris par un espace d'un autre genre : 2 \(à regarder : non ajoutés\) ; appartements ajoutés : 1 ; identifiants de clients illisibles ignorés : 1/);
+    assert.ok(!/atelier|maisonexemple|Mauvais/.test(texte), 'aucune valeur affichée');
     assert.deepEqual(r.espaces[2], { id: 'atelier-dupont', nom_sans_tirets: 'atelierdupont', genre: 'appartement', nom: 'Nom inventé', etat: 'en_service', batiment: 'immeuble', cree_le: null, retire_le: null });
     const vrai = deroule({ espaces: [OS, IMMEUBLE] }, { brut: null, updateTime: null }, ['--ajouter-appartements'], { listerClients: async () => clients.slice(0, 1) });
     assert.equal(await vrai.p, 'ecrit');
     assert.deepEqual(vrai.ecrits[0].fiche.espaces.map((e) => e.id), ['os', 'immeuble', 'atelier-dupont']);
     assert.deepEqual(JSON.parse(vrai.fichiersEcrits[0]).espaces.map((e) => e.id), ['os', 'immeuble', 'atelier-dupont']);
+    // Le fichier privé recopié a les droits 600, même s'il existait déjà avec des droits plus larges.
+    const dossier = mkdtempSync(join(tmpdir(), 'espaces-'));
+    try {
+      const chemin = join(dossier, 'prive.json');
+      writeFileSync(chemin, '{}', { mode: 0o644 });
+      ecrireFichierPrive(chemin, '{"espaces":[]}');
+      assert.equal(statSync(chemin).mode & 0o777, 0o600);
+      assert.equal(readFileSync(chemin, 'utf8'), '{"espaces":[]}');
+    } finally { rmSync(dossier, { recursive: true, force: true }); }
   });
 });
 
