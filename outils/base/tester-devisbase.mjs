@@ -2,7 +2,7 @@
 // Joue le VRAI service du catalogue de vente du Devis 0.2.0 (functions/src/base/devis-base.js) devant un PostgreSQL 17 JETABLE où le plan (outils/base/migrations,
 // 001 à 014 comprise) est installé. Les tests de tests/devisbase-service.test.js simulent `pg` ; ici, le catalogue réel, la sécurité par espace, les unités,
 // l'unicité du code, les familles de départ (S17.11, S17.12 : vraie concurrence sur un pool de 2), la garde « modifié entre-temps » sur modifie_le (microseconde en base, milliseconde dans `pg`), le « par où », le journal et les NOMS
-// des contraintes que le service traduit sont vérifiés contre la vraie base. PR 4 (M13) : recherche approchée pg_trgm (fautes, code exact, filtres), phrase → article, voies d'assistant (par_ou, compte autorisé), puis la même recherche sans pg_trgm (drop extension, en DERNIER). Lancé à part, comme tester-porte.mjs (pas dans la coche des tests) :
+// des contraintes que le service traduit sont vérifiés contre la vraie base. PR 4 (M13) : recherche approchée pg_trgm (fautes, code exact, filtres), phrase → article, voies d'assistant (par_ou, compte autorisé), puis la même recherche sans pg_trgm (drop extension, en DERNIER). PR 6 (S17.60 à S17.64, migration 017) : vraie simultanéité des numéros de devis, en SQL direct sur un pool à part de 6 connexions (attente réelle du verrou, 20 finalisations en même temps, deux espaces, ligne tardive, aucun interblocage). Lancé à part, comme tester-porte.mjs (pas dans la coche des tests) :
 //   node outils/base/tester-devisbase.mjs
 // Prérequis : Postgres.app (PostgreSQL 17) ou PG_BIN ; `npm ci` dans functions/ (paquet `pg`). Même prudence que tester-porte.mjs : refuse PGHOST / DATABASE_URL,
 // prise locale seulement (listen_addresses vide), arrêt par « pg_ctl stop -D » et effacement du seul dossier temporaire créé. Pool d'UNE connexion.
@@ -365,6 +365,183 @@ end $d$;`;
     assert.ok(liens.liens.some((l) => l.article === 'Ciment gris PR52' && l.articleInterne === 'Ciment 25 kg PR52' && l.quantite === 25 && l.dernierPrix === 4.6));
     assert.ok(!JSON.stringify(liens).includes(cg.id));
   });
+
+  // ———————————————— PR 6 (migration 017) : vraie simultanéité des numéros de devis (D7). SQL direct (pas de service), pool à part de 6 connexions ;
+  // chaque transaction : begin, statement_timeout 15 s, set local role porte, espace et personne en set_config(…, true). Un espace NEUF par vérification
+  // (sinon « 001 à 020 » serait faux). L'attente d'une transaction se lit dans pg_stat_activity par l'administrateur (après « set local role porte »,
+  // les colonnes seraient vides). Données inventées (« PR6 »).
+  const pool6 = new pg.Pool({ host: racine, port, user: 'porte_fn', database: 'plan', max: 6, types: creerTypes(pg.types) });
+  const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+  const debut = async (esp) => {
+    const c = await pool6.connect();
+    try {
+      await c.query('begin');
+      await c.query("set local statement_timeout = '15s'");
+      await c.query('set local role porte');
+      await c.query("select set_config('app.espace_id', $1, true), set_config('app.utilisateur', $2, true), set_config('app.par_ou', 'ecran', true)", [esp, EMAIL]);
+      return c;
+    } catch (e) { await c.query('rollback').catch(() => {}); c.release(); throw e; }
+  };
+  const finir = async (c, valider = true) => {
+    try { await c.query(valider ? 'commit' : 'rollback'); } catch (e) { await c.query('rollback').catch(() => {}); throw e; } finally { c.release(); }
+  };
+  const transaction = async (esp, corps) => {
+    const c = await debut(esp);
+    let r;
+    try { r = await corps(c); } catch (e) { await finir(c, false); throw e; }
+    await finir(c);
+    return r;
+  };
+  const SQL_FINALISER = "update public.devis set statut = 'en_attente_envoi', total_ht = 100, total_tva = 20, total_ttc = 120 where id = $1 returning numero, to_char((finalise_le at time zone 'Europe/Paris')::date, 'YYYY-MM-DD') as jour";
+  const finaliserDans = async (c, id, photo = true) => {
+    const r = (await c.query(SQL_FINALISER, [id])).rows[0];
+    if (photo) await c.query("insert into public.devis_figes (devis_id, photo) values ($1, '{\"essai\": \"PR6\"}')", [id]);
+    return r;
+  };
+  const creerDevis = (esp, nom, test = false) => transaction(esp, async (c) => {
+    const d = (await c.query('insert into public.devis (nom, test) values ($1, $2) returning id', [nom, test])).rows[0].id;
+    const s = (await c.query("insert into public.devis_sections (devis_id, titre) values ($1, 'Section PR6') returning id", [d])).rows[0].id;
+    await c.query("insert into public.devis_lignes (devis_id, section_id, type, unite, libelle) values ($1, $2, 'fourniture', 'u', 'Ligne PR6')", [d, s]);
+    return { id: d, section: s };
+  });
+  const finaliserSeul = (esp, id) => transaction(esp, (c) => finaliserDans(c, id));
+  // Attend (toutes les 100 ms, 5 s au plus) que la connexion « pid » attende un verrou ; rend « type / événement ».
+  const attendreVerrou = async (pid) => {
+    for (let i = 0; i < 50; i += 1) {
+      const w = admin(`select coalesce(wait_event_type, '') || '/' || coalesce(wait_event, '') from pg_stat_activity where pid = ${Number(pid)}`);
+      if (w.startsWith('Lock/')) return w;
+      await pause(100);
+    }
+    throw new Error(`la connexion ${pid} n'attend aucun verrou`);
+  };
+  const compteur = (esp, genre = 'global') => admin(`select coalesce((select valeur from public.devis_compteurs where espace_id = '${esp}' and genre = '${genre}'), 0)`);
+  const fin3 = (numero) => numero.slice(-3);
+  try {
+    await verifier('S17.60 (D7) deux finalisations en même temps dans un espace neuf : B attend vraiment le verrou de A, puis -001 et -002 ; un commit sans photo est refusé sans rien prendre', async () => {
+      const E = 'espace-s60';
+      const d0 = await creerDevis(E, 'Devis PR6 sans photo');
+      const d1 = await creerDevis(E, 'Devis PR6 A');
+      const d2 = await creerDevis(E, 'Devis PR6 B');
+      // Un commit sans photo : refusé (devis_sans_photo), le devis reste brouillon, aucun compteur n'est créé.
+      const c0 = await debut(E);
+      await finaliserDans(c0, d0.id, false);
+      await assert.rejects(finir(c0), (e) => e.code === 'P0001' && e.detail === 'devis_sans_photo');
+      assert.equal(admin(`select statut || '|' || coalesce(numero, 'vide') from public.devis where id = '${d0.id}'`), 'brouillon|vide');
+      assert.equal(compteur(E), '0');
+      // A finalise d1 (la toute première finalisation : la ligne du compteur n'existe pas encore) et ne valide pas.
+      let cA = await debut(E);
+      let cB = null;
+      try {
+        const rA = await finaliserDans(cA, d1.id);
+        cB = await debut(E);
+        const pidB = (await cB.query('select pg_backend_pid() as p')).rows[0].p;
+        const pB = finaliserDans(cB, d2.id);
+        pB.catch(() => {});
+        const attente = await attendreVerrou(pidB);
+        console.log(`     (B attend : ${attente})`);
+        await finir(cA);
+        cA = null;
+        const rB = await pB;
+        await finir(cB);
+        cB = null;
+        assert.equal(rA.numero, `DEV-${rA.jour}-001`);
+        assert.equal(rB.numero, `DEV-${rB.jour}-002`);
+      } finally {
+        if (cA) await finir(cA, false).catch(() => {});
+        if (cB) await finir(cB, false).catch(() => {});
+      }
+      assert.equal(compteur(E), '2');
+    });
+    await verifier('S17.61 (D7) 20 finalisations lancées en même temps (pool de 6) → 001 à 020 ; puis 5 autres et une annulée au milieu → 021 à 025, sans trou ni doublon', async () => {
+      const E = 'espace-s61';
+      const ds = [];
+      for (let i = 0; i < 20; i += 1) ds.push(await creerDevis(E, `Devis PR6 ${i}`));
+      const rs = await Promise.all(ds.map((d) => finaliserSeul(E, d.id)));
+      assert.deepEqual(rs.map((r) => fin3(r.numero)).sort(), Array.from({ length: 20 }, (_, i) => String(i + 1).padStart(3, '0')));
+      for (const r of rs) assert.equal(r.numero, `DEV-${r.jour}-${fin3(r.numero)}`);
+      const suite = [];
+      for (let i = 0; i < 5; i += 1) suite.push(await creerDevis(E, `Devis PR6 suite ${i}`));
+      const annule = await creerDevis(E, 'Devis PR6 annulé');
+      const annuler = async () => {
+        const c = await debut(E);
+        try { await finaliserDans(c, annule.id); await pause(50); } finally { await finir(c, false); }
+      };
+      const r2 = await Promise.all([finaliserSeul(E, suite[0].id), finaliserSeul(E, suite[1].id), annuler(), finaliserSeul(E, suite[2].id),
+        finaliserSeul(E, suite[3].id), finaliserSeul(E, suite[4].id)]);
+      assert.deepEqual(r2.filter(Boolean).map((r) => fin3(r.numero)).sort(), ['021', '022', '023', '024', '025']);
+      assert.equal(admin(`select statut || '|' || coalesce(numero, 'vide') from public.devis where id = '${annule.id}'`), 'brouillon|vide');
+      assert.equal(compteur(E), '25');
+      assert.equal(admin(`select count(distinct numero) || '/' || count(*) from public.devis where espace_id = '${E}' and numero is not null`), '25/25');
+    });
+    await verifier('S17.62 (D7) deux espaces en même temps : chacun sa suite à partir de 001', async () => {
+      const EA = 'espace-s62a';
+      const EB = 'espace-s62b';
+      const da = [];
+      const dbs = [];
+      for (let i = 0; i < 5; i += 1) { da.push(await creerDevis(EA, `Devis PR6 A${i}`)); dbs.push(await creerDevis(EB, `Devis PR6 B${i}`)); }
+      const rs = await Promise.all([...da.map((d) => finaliserSeul(EA, d.id)), ...dbs.map((d) => finaliserSeul(EB, d.id))]);
+      const attendu = ['001', '002', '003', '004', '005'];
+      assert.deepEqual(rs.slice(0, 5).map((r) => fin3(r.numero)).sort(), attendu);
+      assert.deepEqual(rs.slice(5).map((r) => fin3(r.numero)).sort(), attendu);
+      assert.equal(`${compteur(EA)}/${compteur(EB)}`, '5/5');
+    });
+    await verifier('S17.63 (D7) une ligne ajoutée au devis pendant qu\'une autre transaction le finalise attend, puis est refusée (devis_fige)', async () => {
+      const E = 'espace-s63';
+      const d = await creerDevis(E, 'Devis PR6 ligne tardive');
+      let cA = await debut(E);
+      let cB = null;
+      try {
+        await finaliserDans(cA, d.id);
+        cB = await debut(E);
+        const pidB = (await cB.query('select pg_backend_pid() as p')).rows[0].p;
+        const pB = cB.query("insert into public.devis_lignes (devis_id, section_id, type, unite, libelle) values ($1, $2, 'fourniture', 'u', 'Ligne tardive PR6')", [d.id, d.section]);
+        pB.catch(() => {});
+        await attendreVerrou(pidB);
+        await finir(cA);
+        cA = null;
+        await assert.rejects(pB, (e) => e.code === 'P0001' && e.detail === 'devis_fige');
+        await finir(cB, false);
+        cB = null;
+      } finally {
+        if (cA) await finir(cA, false).catch(() => {});
+        if (cB) await finir(cB, false).catch(() => {});
+      }
+      assert.equal(admin(`select count(*) from public.devis_lignes where devis_id = '${d.id}'`), '1');
+      assert.equal(admin(`select statut from public.devis where id = '${d.id}'`), 'en_attente_envoi');
+    });
+    await verifier('S17.64 (D7) deux transactions ajoutent chacune une ligne au MÊME brouillon puis modifient le devis : les deux se valident, aucun interblocage (40P01)', async () => {
+      const E = 'espace-s64';
+      const d = await creerDevis(E, 'Devis PR6 deux écritures');
+      const LIGNE = "insert into public.devis_lignes (devis_id, section_id, type, unite, libelle) values ($1, $2, 'fourniture', 'u', $3)";
+      let c1 = await debut(E);
+      let c2 = null;
+      try {
+        await c1.query(LIGNE, [d.id, d.section, 'Ligne T1 PR6']);
+        c2 = await debut(E);
+        const pid2 = (await c2.query('select pg_backend_pid() as p')).rows[0].p;
+        const cc2 = c2;
+        const p2 = (async () => {
+          await cc2.query(LIGNE, [d.id, d.section, 'Ligne T2 PR6']);
+          await cc2.query("update public.devis set objet = 'Objet T2 PR6' where id = $1", [d.id]);
+        })();
+        p2.catch(() => {});
+        await attendreVerrou(pid2);
+        await c1.query("update public.devis set objet = 'Objet T1 PR6' where id = $1", [d.id]);
+        await finir(c1);
+        c1 = null;
+        await p2;
+        await finir(c2);
+        c2 = null;
+      } finally {
+        if (c1) await finir(c1, false).catch(() => {});
+        if (c2) await finir(c2, false).catch(() => {});
+      }
+      assert.equal(admin(`select count(*) from public.devis_lignes where devis_id = '${d.id}'`), '3');
+      assert.equal(admin(`select objet from public.devis where id = '${d.id}'`), 'Objet T2 PR6');
+    });
+  } finally {
+    await pool6.end();
+  }
 
   // ———————————————— PR 4 : recherche approchée (pg_trgm), phrase → article, voies d'assistant. M13.8 (drop extension) est la DERNIÈRE vérification du fichier.
   const prises = {};

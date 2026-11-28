@@ -4,6 +4,7 @@ Mise à jour : **09/11/2026, nuit « GO NUIT »** (PR 562 à 567) ; avant : **08
 
 ## Versions 2 en cours (règle « Versions de modules » du 28/11/2026)
 - **Versions 2 en cours** : Devis 0.2.0 (catalogue d'articles dans Cloud SQL) : en étude (28/11/2026), d'abord allumé chez la maison d'essai ; à rapatrier chez Jérôme quand il est satisfait (il faudra une base Cloud SQL chez lui, projet `chevalier-ia-donnees` déjà créé, instance pas encore).
+- **Devis 0.2.0 : PR 6 (migration 017 des devis) faite, non appliquée à la maison ; reste 7a (liste et brouillon), 7b (éditeur), 8 (finaliser, numéro, PDF, versions, statuts).** À faire plus tard : le mode d'emploi ne sait pas encore dire « tant que brouillon » (le contenu d'un devis finalisé y dit « oui ») ; l'écran de la PR 7b se fie au statut ; une valeur `tant_que_brouillon` viendra par une migration.
 - **Devis 0.2.0 : PR 1 (migration 014) faite, appliquée à la maison d'essai le 28/11/2026.**
 - **Devis 0.2.0 : PR 2 (service `devisBase`) faite, absente chez les clients (pas de Cloud SQL), inerte tant que le module `devisbase` n'est pas déclaré (PR 3a).**
   - PR 4 : voie assistant fermée dans le service (compte autorisé exigé, fermé par défaut) : faite.
