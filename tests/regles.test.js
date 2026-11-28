@@ -271,6 +271,44 @@ describe('P1 Pilotage : règles de pilotage_parametres', () => {
 });
 
 // Module Rendez-vous (15/11/2026) : les SMS (rdv_messages) et les désinscrits (rdv_parametres/desinscrits) sont écrits par le SERVEUR seulement ; les réglages restent écrits par l'écran.
+describe('C13 Devis 0.2.0 : règles de devisbase_signaux (signal du catalogue, 28/11/2026)', () => {
+  const signal = (db, espace = 'espace-a') => doc(db, 'devisbase_signaux', espace);
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'devisbase_signaux', 'espace-a'), { compteur: 1, objet: 'articles' });
+      await setDoc(doc(ctx.firestore(), 'devisbase_signaux', 'espace-a', 'sous', 'x'), { v: 1 });
+    });
+  });
+  test('C13 un compte autorisé (Jérôme, le bot) lit le signal ; personne ne le crée, ne le modifie ni ne le supprime ; la liste est refusée', async () => {
+    for (const email of COMPTES) {
+      const db = contexte(email);
+      await assertSucceeds(getDoc(signal(db)));
+      await assertSucceeds(getDoc(signal(db, 'espace-absent'))); // document absent : lecture permise (l'écran attend le premier signal)
+      await assertFails(getDocs(collection(db, 'devisbase_signaux')));
+      await assertFails(setDoc(signal(db, 'espace-b'), { compteur: 1 }));
+      await assertFails(setDoc(signal(db), { compteur: 2 }));
+      await assertFails(updateDoc(signal(db), { compteur: 3 }));
+      await assertFails(deleteDoc(signal(db)));
+    }
+  });
+  test('C13 un compte hors de la fiche, non vérifié, un visiteur : rien', async () => {
+    for (const db of [contexte('intrus@exemple.test'), contexte(COMPTES[0], false), env.unauthenticatedContext().firestore()]) {
+      await assertFails(getDoc(signal(db)));
+      await assertFails(getDocs(collection(db, 'devisbase_signaux')));
+      await assertFails(setDoc(signal(db, 'espace-b'), { compteur: 1 }));
+      await assertFails(deleteDoc(signal(db)));
+    }
+  });
+  test('C13 aucune sous-collection ouverte (le joker ne la couvre plus)', async () => {
+    for (const email of COMPTES) {
+      const db = contexte(email);
+      await assertFails(getDoc(doc(db, 'devisbase_signaux', 'espace-a', 'sous', 'x')));
+      await assertFails(getDocs(collection(db, 'devisbase_signaux', 'espace-a', 'sous')));
+      await assertFails(setDoc(doc(db, 'devisbase_signaux', 'espace-a', 'sous', 'y'), { v: 1 }));
+    }
+  });
+});
+
 describe('C3 Rendez-vous : règles chez Jérôme', () => {
   beforeEach(async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {

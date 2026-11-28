@@ -26,6 +26,8 @@ const MONTAGES = {
   achatsarticles: () => import('../modules/achatsarticles/index.js'),
   achatsfactures: () => import('../modules/achatsfactures/index.js'),
   tableauachats: () => import('../modules/tableauachats/index.js'),
+  // Devis 0.2.0 (28/11/2026) : catalogue dans la base d'une maison ; monté seulement si le champ `modules` de la maison le liste (`surReglage`).
+  devisbase: () => import('../modules/devisbase/index.js'),
 };
 
 const versModule = (d) => ({
@@ -33,6 +35,7 @@ const versModule = (d) => ({
   libelle: d.libelleMenu,
   icone: d.iconeMenu,
   entrees: d.ecrans.map((e) => ({ chemin: e.route, libelle: e.libelle, icone: e.icone })), // sous entrées du menu (et routes principales)
+  ...(d.surReglage ? { surReglage: true } : {}), // jamais monté sans le champ `modules` d'une maison (js/os/maison-modules.js), même pour le titulaire
   ...(d.seulJerome ? { seulJerome: true } : {}), // module réservé à Jérôme (Console, modules Achats) : js/main.js ne le monte que pour son compte (sauf réglage `modules` d'une maison : js/os/maison-modules.js)
   prefixe: d.prefixe, // préfixe des routes gérées par le module (#/crm/...)
   monter: MONTAGES[d.id],

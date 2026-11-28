@@ -2,6 +2,7 @@
 // Le réglage est le champ FACULTATIF `modules` de reglages_maison/ecran (lu à la connexion par js/os/comptes-maison.js) : une liste d'identifiants de modules
 // (ceux de MODULES_DECLARES, js/os/registre.js), par exemple ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'].
 //  - champ ABSENT (ou null) : comportement d'avant, inchangé (maison d’origine) : tous les modules ; Console et modules Achats (`seulJerome`) pour le seul titulaire ;
+//    jamais un module `surReglage` (Devis 0.2.0, 28/11/2026) ;
 //  - champ PRÉSENT : seuls les modules listés, pour TOUS les comptes de la maison (y compris les modules Achats), dépendances vérifiées par la même logique que
 //    la plateforme (`verifierActivation`) ; la Console s'y ajoute pour le titulaire SEUL (comptes_jerome_seul), jamais pour un autre compte, même si elle est listée ;
 //    un identifiant inconnu est ignoré (avertissement dans la console du navigateur) ; une valeur qui n'est pas une liste n'allume aucun module (prudence).
@@ -35,7 +36,8 @@ export function lireModulesMaison(brut) {
  */
 export function modulesDeLaMaison(tous, { titulaire = false, brut } = {}) {
   const lu = lireModulesMaison(brut);
-  if (!lu.reglage) return { modules: tous.filter((m) => !m.seulJerome || titulaire), accueil: null, avertissements: [] };
+  // Sans réglage : un module `surReglage` (Devis 0.2.0) n'est jamais monté, même pour le titulaire (il n'existe que dans une maison qui le liste).
+  if (!lu.reglage) return { modules: tous.filter((m) => (!m.seulJerome || titulaire) && !m.surReglage), accueil: null, avertissements: [] };
   const v = verifierActivation(lu.demandes, { maison: true });
   const modules = tous.filter((m) => (m.id === ID_CONSOLE ? titulaire === true : v.actifs.includes(m.id)));
   const premier = lu.demandes.map(moduleDeclare).find((d) => d && v.actifs.includes(d.id) && d.ecrans.length);

@@ -21,6 +21,8 @@ const ECRANS = [
   'js/modules/rdv/liste.js',
   // Achats (PR 5, 25/11/2026) : liste des fournisseurs (barre commune, sans boutons de vue)
   'js/modules/achatsfournisseurs/ecran.js',
+  // Devis 0.2.0 (PR 3a, 28/11/2026) : Catalogue lu dans la base, vues Liste | Archives
+  'js/modules/devisbase/ecran.js',
 ];
 
 test('les écrans de liste n\'écrivent pas leur recherche à la main (type search)', () => {
@@ -56,7 +58,10 @@ test('les boutons de vue disent « Kanban | Liste » (jamais « Tableau ») et l
   for (const chemin of ECRANS) {
     const src = lire(chemin);
     assert.doesNotMatch(src, /vues:\s*\[[^\n]*'Tableau'/, `${chemin} écrit « Tableau » dans ses vues. ${regle}`);
-    if (src.includes('basculeVues(')) {
+    if (chemin === 'js/modules/devisbase/ecran.js') {
+      // Devis 0.2.0 (PR 3a, 28/11/2026, brief de Jérôme) : un catalogue n'a pas de Kanban ; vues « Liste | Archives » seulement (déclarées dans logique.js).
+      assert.match(lire('js/modules/devisbase/logique.js'), /VUES = Object\.freeze\(\[\['liste', 'Liste', 'list'\], \['archives', 'Archives', 'archive'\]\]\)/, `${chemin} : vues Liste | Archives. ${regle}`);
+    } else if (src.includes('basculeVues(')) {
       // L'écran Posts n'a pas de liste : sa seconde vue est le tableau des « Statistiques ».
       assert.match(src, /\[\s*'(kanban|tableau)',\s*'Kanban',\s*'square-kanban'\s*\],\s*\[\s*'(liste',\s*'Liste',\s*'list|stats',\s*'Statistiques',\s*'chart-column)'\s*\]/,
         `${chemin} : les vues ne commencent pas par Kanban puis Liste. ${regle}`);
