@@ -228,7 +228,7 @@ export function controleIbanHistorique(f, memeFournisseur, ibansConfirmes) {
 }
 /** Décision du 28/11/2026 : l'IBAN de la facture est comparé à « l'IBAN confirmé du fournisseur » (`REF` = sa confirmation ACTIVE la plus récente, même définition que `fournisseursDuVolet`).
  *  - la facture porte `REF` → vert ;
- *  - elle porte un autre IBAN → ROUGE par défaut (« n’est pas celui confirmé », ou « révoqué » si cet IBAN, confirmé APRÈS `REF`, a été révoqué), sans bloquer « Accepter » ;
+ *  - elle porte un autre IBAN → ROUGE par défaut (« n’est pas celui confirmé », ou « révoqué » si cet IBAN a une confirmation révoquée qui n'est pas plus ancienne que `REF` : cette révocation gagne sur toute preuve d'ancienneté), sans bloquer « Accepter » ;
  *  - ORANGE « Ancien IBAN… » seulement si l'ancienneté est PROUVÉE : autre confirmation active de cet IBAN, confirmation révoquée antérieure à `REF`,
  *    ou facture ACCEPTÉE de ce fournisseur avec cet IBAN, décidée avant la confirmation de `REF` ;
  *  - aucune confirmation active : règles précédentes inchangées. */
@@ -244,6 +244,8 @@ function historique(f, memeFournisseur, ibansConfirmes) {
   if (ref) {
     if (normaliserIban(ref.iban) === iban) return { ...base, etat: 'ok', phrase: phraseConfirme(ref) };
     const tRef = instant(ref.confirme_le);
+    // Une confirmation RÉVOQUÉE de cet IBAN qui n'est pas prouvée plus ancienne que REF (confirmée après, ou date illisible) gagne sur toute preuve d'ancienneté : rouge « révoqué ».
+    if (mesConfirmations.some((c) => c.revoque_le && !avantRef(c.confirme_le, tRef))) return { ...base, etat: 'anomalie', phrase: phraseRevoque(mesConfirmations) };
     const ancien = mesConfirmations.some((c) => !c.revoque_le)
       || mesConfirmations.some((c) => c.revoque_le && avantRef(c.confirme_le, tRef))
       || (Array.isArray(memeFournisseur) && memeFournisseur.some((a) => a.id !== f.id && a.statut === 'acceptee' && normaliserIban(a.iban_normalise) === iban && avantRef(a.date_decision, tRef)));
