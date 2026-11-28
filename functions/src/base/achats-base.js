@@ -12,8 +12,9 @@
 // Garde-fous (chacun verrouillé par un test : tests/base-porte-action.test.js, tests/mcp-achats-decision.test.js, et outils/base/tester-porte.mjs contre un vrai PostgreSQL) :
 //  1. voies : liste fermée (VOIES_ACHATSBASE) ; voies d'assistant : e-mail parmi les comptes autorisés de la maison (estCompteAutorise injecté), FERMÉ par défaut,
 //     contrôlé avant de lire la configuration et avant d'ouvrir la base ;
-//  2. actions : liste fermée (ACTIONS_ACHATSBASE) ; ajouter une action = UNE ligne de DEFINITIONS + ses tests (A15, A17, A18 s'y ajouteront) ;
-//  3. demande : clés permises seulement, identifiant uuid contrôlé AVANT d'ouvrir la base ;
+//  2. actions : liste fermée (ACTIONS_ACHATSBASE) ; ajouter une action = UNE ligne de DEFINITIONS + ses tests (A17, A18 s'y ajouteront) ;
+//     une action « personne » (les trois gestes IBAN de A15-1) est refusée à n8n AVANT la base : la base exige un e-mail (est_personne_valide) ;
+//  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères) AVANT d'ouvrir la base ;
 //  4. la RÈGLE reste dans la base (fonctions SQL de 005 : facture « à valider », déjà archivée, pas archivée, introuvable) : ce fichier n'en recopie aucune ;
 //     le SQL est fabriqué par porte-requetes.js (sqlRpc : nom contrôlé par le catalogue, valeurs en paramètres) ;
 //  5. erreurs traduites par le code `detail` de la base (carte fermée DETAILS_REFUS), jamais le texte de `pg` ;
@@ -34,6 +35,26 @@ export const MESSAGE_A_VALIDER = 'Une facture « à valider » ne s\'archive pas
 export const MESSAGE_DEJA_ARCHIVEE = 'Cette facture est déjà archivée.';
 export const MESSAGE_PAS_ARCHIVEE = 'Cette facture n\'est pas archivée.';
 export const MESSAGE_INTROUVABLE = 'Facture introuvable.';
+export const MESSAGE_PERSONNE = 'Ce geste demande une personne.';
+// Les gestes IBAN (A15-1) : mots du lexique IBAN de docs/consignes-ui.md (IBAN vérifié, IBAN faux… ; jamais « confirmer », « révoquer »).
+export const MESSAGES_IBAN = Object.freeze({
+  qui_obligatoire: [403, MESSAGE_PERSONNE],
+  iban_invalide: [409, 'Cet IBAN n\'est pas valide (il a peut-être été mal lu).'],
+  moyen_verification_obligatoire: [400, 'Dis qui tu as appelé, et à quel numéro (de 3 à 500 caractères).'],
+  reponse_obligatoire: [400, 'Dis pourquoi cet IBAN est faux (de 3 à 500 caractères).'],
+  motif_revocation_obligatoire: [400, 'Dis ce que le fournisseur t\'a dit (de 3 à 500 caractères).'],
+  fournisseur_introuvable: [404, 'Fournisseur introuvable.'],
+  fournisseur_sans_siren: [409, 'Ce fournisseur n\'a pas de SIREN connu : son IBAN ne peut pas être vérifié.'],
+  facture_refusee: [409, 'Une facture refusée ne sert pas à vérifier un IBAN.'],
+  facture_iban_different: [409, 'Cette facture ne porte pas cet IBAN.'],
+  facture_fournisseur_different: [409, 'Cette facture n\'est pas celle de ce fournisseur.'],
+  iban_deja_confirme_ailleurs: [409, 'Cet IBAN est déjà vérifié pour un autre fournisseur : appelle avant toute chose.'],
+  iban_declare_faux: [409, 'Cet IBAN a été déclaré faux : il ne peut pas être vérifié.'],
+  iban_confirme_introuvable: [404, 'Cet IBAN vérifié est introuvable.'],
+  iban_deja_revoque: [409, 'Cet IBAN n\'est déjà plus vérifié.'],
+  iban_confirme_fige: [409, 'Cet IBAN vérifié ne se modifie pas.'],
+  type_revocation_inconnu: [400, MESSAGE_DEMANDE_INVALIDE],
+});
 
 /** Voies acceptées (le rôle Postgres de chacune est dans ROLES de porte-base.js). */
 export const VOIES_ACHATSBASE = Object.freeze(['navigateur', 'n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt']);
@@ -41,13 +62,40 @@ export const VOIES_ASSISTANT = Object.freeze(['assistant', 'assistant_claude', '
 export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
 
 /**
- * Une ligne par action : la fonction SQL appelée (005) et les clés permises dans la demande (en plus de `action`).
+ * Une ligne par action : la fonction SQL appelée (005, 019), les clés de la demande (en plus de `action`) avec leur sorte, et les arguments de la fonction.
+ * Sortes : 'uuid' (obligatoire), 'uuid?' (facultatif : absent ou null), 'iban' (texte de 1 à 64 caractères : la base le normalise et le contrôle),
+ * 'texte' (3 à 500 caractères après les espaces du bord : la base refait le contrôle). `personne: true` : refusée à n8n avant la base.
  * La personne (p_qui) est AJOUTÉE ici par le service, jamais lue dans la demande ; p_qui_id reste vide (null par défaut dans la base).
  */
 const DEFINITIONS = Object.freeze({
-  archiver_facture: Object.freeze({ fonction: 'archiver_facture', cles: Object.freeze(['facture_id']) }),
-  desarchiver_facture: Object.freeze({ fonction: 'desarchiver_facture', cles: Object.freeze(['facture_id']) }),
+  archiver_facture: Object.freeze({ fonction: 'archiver_facture', cles: Object.freeze({ facture_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id }) }),
+  desarchiver_facture: Object.freeze({ fonction: 'desarchiver_facture', cles: Object.freeze({ facture_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id }) }),
+  // « L'IBAN est exact » : la réponse à « Qui as-tu appelé, et à quel numéro ? » devient le moyen de vérification (005).
+  iban_exact: Object.freeze({
+    fonction: 'confirmer_iban', personne: true,
+    cles: Object.freeze({ fournisseur_id: 'uuid', iban: 'iban', facture_id: 'uuid', reponse: 'texte' }),
+    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_iban: d.iban, p_facture_id: d.facture_id, p_moyen: d.reponse }),
+  }),
+  // « L'IBAN est faux » : la réponse à « Pourquoi cet IBAN est-il faux ? » (019) ; facture facultative.
+  iban_faux: Object.freeze({
+    fonction: 'declarer_iban_faux', personne: true,
+    cles: Object.freeze({ fournisseur_id: 'uuid', iban: 'iban', facture_id: 'uuid?', reponse: 'texte' }),
+    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_iban: d.iban, p_facture_id: d.facture_id ?? null, p_reponse: d.reponse }),
+  }),
+  // « Le fournisseur a changé d'IBAN » : la vérification active `id` est retirée avec le type iban_change (019).
+  iban_change: Object.freeze({
+    fonction: 'revoquer_iban_type', personne: true,
+    cles: Object.freeze({ id: 'uuid', motif: 'texte' }),
+    args: (d) => ({ p_id: d.id, p_motif: d.motif, p_type: 'iban_change' }),
+  }),
 });
+const valeurPermise = (sorte, v) => {
+  if (sorte === 'uuid') return typeof v === 'string' && UUID.test(v);
+  if (sorte === 'uuid?') return v === undefined || v === null || (typeof v === 'string' && UUID.test(v));
+  if (sorte === 'iban') return typeof v === 'string' && v.trim().length >= 1 && v.length <= 64;
+  if (sorte === 'texte') return typeof v === 'string' && v.trim().length >= 3 && v.trim().length <= 500;
+  return false;
+};
 export const ACTIONS_ACHATSBASE = Object.freeze(Object.keys(DEFINITIONS));
 
 /** Refus de la base (P0001, champ `detail`) → [statut HTTP, message]. Carte FERMÉE : un autre détail donne MESSAGE_REFUS_BASE. */
@@ -56,6 +104,7 @@ export const DETAILS_REFUS = Object.freeze({
   archivage_deja_fait: [409, MESSAGE_DEJA_ARCHIVEE],
   facture_non_archivee: [409, MESSAGE_PAS_ARCHIVEE],
   facture_introuvable: [404, MESSAGE_INTROUVABLE], // une facture d'un autre espace est invisible (sécurité par ligne) : introuvable aussi
+  ...Object.fromEntries(Object.entries(MESSAGES_IBAN).filter(([k]) => k !== 'facture_introuvable')),
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -115,8 +164,10 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     if (!VOIES_ACHATSBASE.includes(appelant?.voie)) refuser(new ErreurPorte(403, 'voie_refusee', MESSAGE_ACCES_REFUSE));
     if (!action) refuser(new ErreurPorte(404, 'action_inconnue', MESSAGE_ACTION_INCONNUE));
     const def = DEFINITIONS[action];
-    if (!objetSimple(demande) || Object.keys(d).some((k) => k !== 'action' && !def.cles.includes(k))) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
-    if (typeof d.facture_id !== 'string' || !UUID.test(d.facture_id)) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    if (!objetSimple(demande) || Object.keys(d).some((k) => k !== 'action' && !Object.hasOwn(def.cles, k))) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    if (Object.entries(def.cles).some(([k, sorte]) => !valeurPermise(sorte, d[k]))) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    // Les gestes d'une personne (IBAN) : jamais par n8n (la base exige un e-mail dans confirme_par, revoque_par, declare_par).
+    if (def.personne && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));
 
     // 2. Qui : jamais lu dans la demande.
     let qui;
@@ -145,7 +196,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     // 4. UNE transaction : la base applique sa règle et écrit qui (app.utilisateur, p_qui) et par où (app.par_ou).
     try {
       await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, false, async (cx, cat) => {
-        const r = sqlRpc(def.fonction, { p_facture_id: d.facture_id, p_qui: qui }, cat);
+        const r = sqlRpc(def.fonction, { ...def.args(d), p_qui: qui }, cat);
         await cx.interroger(r.sql, r.valeurs);
       });
     } catch (e) {

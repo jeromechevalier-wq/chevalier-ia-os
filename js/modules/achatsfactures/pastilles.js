@@ -38,10 +38,10 @@ const lignesFactices = (n) => Array.from({ length: n }, (_, i) => ({ position: i
 
 /** Pastille de chaque facture, calculée une seule fois pour toute la liste (index par SIREN et par IBAN, pas de boucle n × n).
  *  `toutes` : la liste COMPLÈTE (archives comprises), jamais la liste filtrée. `analysesLues` : false si la lecture des analyses a échoué : les factures à valider restent grises (« Contrôles non faits »). `complete` : false si la liste lue est incomplète (factures liées inconnues : contrôles indisponibles, jamais verts).
- *  `ibansConfirmes` : les IBAN confirmés à la main (null = lecture échouée : jamais de vert sur les contrôles d'IBAN).
+ *  `ibansConfirmes` : les vérifications d'IBAN (null = lecture échouée : jamais de vert sur les contrôles d'IBAN) ; `ibansFaux` : les IBAN déclarés faux (019 ; null = lecture échouée).
  *  `nombreLignes` : null si leur lecture a échoué : le contrôle « Lignes » est alors écarté (jamais vert, jamais de faux danger), et seul un vrai point des 8 autres contrôles donne un danger.
  *  `identite` : identité de l'espace pour le contrôle « Destinataire » (null = non vérifié, voir controles.js). */
-export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, ibansConfirmes, identite = null) {
+export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, ibansConfirmes, identite = null, ibansFaux = []) {
   const resultat = {};
   const incomplete = !complete || toutes.length >= MAXIMUM_FACTURES;
   const parSiren = {};
@@ -64,12 +64,12 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       if (siren && iban) { const g = (parIban[iban] ?? []).filter((a) => a.id !== f.id && !!a.fournisseur_siren && a.fournisseur_siren !== siren); ailleurs = incomplete || g.length >= LIMITE_IBAN_AILLEURS ? null : g; }
       if (nombreLignes === null) {
         // Lignes illisibles : on ne passe pas `null` (cela compterait comme une alerte partout) ; on retire ce contrôle et on juge les 8 autres.
-        const huit = controlerFacture(f, memes, ailleurs, [], ibansConfirmes, identite).filter((c) => c.id !== 'lignes');
+        const huit = controlerFacture(f, memes, ailleurs, [], ibansConfirmes, identite, ibansFaux).filter((c) => c.id !== 'lignes');
         const p = niveauPastille(huit, f);
         resultat[f.id] = p.niveau === 'danger' ? p : { niveau: 'neutre', rouge: false, texte: 'Lignes non vérifiées dans la liste : ouvre la facture' };
         continue;
       }
-      resultat[f.id] = niveauPastille(controlerFacture(f, memes, ailleurs, lignesFactices(nombreLignes[f.id] ?? 0), ibansConfirmes, identite), f);
+      resultat[f.id] = niveauPastille(controlerFacture(f, memes, ailleurs, lignesFactices(nombreLignes[f.id] ?? 0), ibansConfirmes, identite, ibansFaux), f);
     } catch {
       resultat[f.id] = { ...GRISE_ILLISIBLE }; // un calcul qui échoue ne casse jamais la liste, et n'est jamais vert
     }

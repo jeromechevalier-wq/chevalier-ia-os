@@ -162,11 +162,11 @@ export function rendreEcran(conteneur) {
       return;
     }
     if (!vivant || numero !== numeroLecture) return;
-    const [nb, ib, fa] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerIbansConfirmes(), d.chargerFavoris()]);
+    const [nb, ib, fa, fx] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerIbansConfirmes(), d.chargerFavoris(), typeof d.chargerIbansFaux === 'function' ? d.chargerIbansFaux() : Promise.resolve([])]);
     if (!vivant || numero !== numeroLecture) return;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
     lecture = 'ok'; peutEtreAncienne = false;
-    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, ib.status === 'fulfilled' ? ib.value : null, null);
+    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, ib.status === 'fulfilled' ? ib.value : null, null, fx.status === 'fulfilled' ? fx.value : null);
     favorisDispo = fa.status === 'fulfilled';
     if (favorisDispo) favoris.charger(fa.value);
     rendre();

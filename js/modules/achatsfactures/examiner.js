@@ -51,7 +51,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
   let lecture = 'chargement'; // chargement | ok | introuvable | erreur
   let numeroLecture = 0;
-  let d = null; // { f, lignes, courriel, meme, ailleurs, ibans, chantiers, agences, noteListes }
+  let d = null; // { f, lignes, courriel, meme, ailleurs, ibans, faux, chantiers, agences, noteListes }
   let peutEtreAncienne = false;
   let occupe = false;
   let onglet = 'facture';
@@ -109,14 +109,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!f) { d = null; lecture = 'introuvable'; rendre(); return; }
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const iban = f.iban_normalise ?? normaliserIban(f.extraction?.iban);
-    const [li, co, me, ai, ib, ch, ag] = await Promise.allSettled([
+    const [li, co, me, ai, ib, ch, ag, fx] = await Promise.allSettled([
       dn.listerLignes(f.id), dn.lireCourriel(f.courriel_id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : Promise.resolve([]),
       siren && iban ? dn.listerMemeIbanAilleurs(iban, siren, f.id) : Promise.resolve([]),
-      dn.listerIbansConfirmes(), dn.listerChantiers(), dn.listerAgences()]);
+      dn.listerIbansConfirmes(), dn.listerChantiers(), dn.listerAgences(), typeof dn.listerIbansFaux === 'function' ? dn.listerIbansFaux() : Promise.resolve([])]);
     if (!vivant || n !== numeroLecture) return;
     const val = (r) => (r.status === 'fulfilled' ? r.value : null);
-    d = { f, lignes: val(li), courriel: val(co), meme: val(me), ailleurs: val(ai), ibans: val(ib), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected' };
+    d = { f, lignes: val(li), courriel: val(co), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected' };
     lecture = 'ok'; peutEtreAncienne = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
     if (choixAgence && d.agences && !d.agences.some((a) => a.id === choixAgence.id)) choixAgence = null;
@@ -130,7 +130,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
 
   // ------------------------------------------------------------ morceaux de page
-  const controlesDe = () => controlerFacture(d.f, d.meme, d.ailleurs, d.lignes, d.ibans, null);
+  const controlesDe = () => controlerFacture(d.f, d.meme, d.ailleurs, d.lignes, d.ibans, null, d.faux);
   const ligneChamp = (libelle, valeur, cle) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, valeur));
 
   function blocChamps(f) {

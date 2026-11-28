@@ -8,7 +8,7 @@ import { creerGestionnaireBasePorte, validerConfiguration, ConfigurationAbsente,
 import { analyserRoute, SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
   creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_A_VALIDER, MESSAGE_DEJA_ARCHIVEE, MESSAGE_PAS_ARCHIVEE, MESSAGE_INTROUVABLE,
-  MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE,
+  MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN,
 } from '../functions/src/base/achats-base.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 
@@ -23,6 +23,9 @@ const F = '00000000-0000-4000-8000-000000000001';
 const FONCTIONS = [
   { nom: 'archiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'desarchiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+  { nom: 'confirmer_iban', ensemble: true, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_moyen', 'p_qui', 'p_qui_id', 'iban_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 't', 't'], types: ['uuid', 'text', 'uuid', 'text', 'text', 'uuid'] },
+  { nom: 'declarer_iban_faux', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_reponse', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid', 'text', 'text', 'uuid'] },
+  { nom: 'revoquer_iban_type', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_motif', 'p_type', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'text', 'uuid'] },
   { nom: 'demander_ticket_n8n', ensemble: false, composite: false, vide: false, noms: ['p_usage'], modes: [], types: ['text'] },
 ];
 const erreurPg = (detail, message = 'texte interne de pg : facture 1234 secrète') => Object.assign(new Error(message), { code: 'P0001', detail });
@@ -45,7 +48,7 @@ function fausseBase(repondre = () => ({ rows: [] })) {
     };
   };
   const reglages = () => journal.find((j) => j.sql.startsWith("select set_config('app.espace_id'"))?.valeurs ?? null;
-  return { ouvrir, journal, ouvertures, sqls: () => journal.map((j) => j.sql), reglages, appels: () => journal.filter((j) => /"(des)?archiver_facture"/.test(j.sql)) };
+  return { ouvrir, journal, ouvertures, sqls: () => journal.map((j) => j.sql), reglages, appels: () => journal.filter((j) => /"((des)?archiver_facture|confirmer_iban|declarer_iban_faux|revoquer_iban_type)"/.test(j.sql)) };
 }
 
 const JETONS = {
@@ -191,7 +194,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
     assert.deepEqual(analyserRoute('POST', '/action/archiver_facture'), { type: 'action', nom: 'archiver_facture' });
     assert.deepEqual(analyserRoute('POST', '/basePorte/action/desarchiver_facture'), { type: 'action', nom: 'desarchiver_facture' });
     for (const c of ['/action', '/action/', '/action/a-b', '/action/x/y', `/action/${'a'.repeat(61)}`]) assert.deepEqual(analyserRoute('POST', c), { type: 'inconnu' }, c);
-    assert.deepEqual([...ACTIONS_ACHATSBASE], ['archiver_facture', 'desarchiver_facture'], 'liste fermée : ajouter une action = une ligne + ses tests');
+    assert.deepEqual([...ACTIONS_ACHATSBASE], ['archiver_facture', 'desarchiver_facture', 'iban_exact', 'iban_faux', 'iban_change'], 'liste fermée : ajouter une action = une ligne + ses tests');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -260,5 +263,125 @@ describe('A6 service des Achats : voies d’assistant (appelées dans le process
     const code = readFileSync(new URL('../functions/src/base/achats-base.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
     assert.ok(!/cloud-sql-connector|from ['"]pg['"]/.test(code));
     assert.ok(!/webhook|demander_ticket/i.test(code), 'plus de ticket ni de webhook pour archiver');
+  });
+});
+
+
+// PR A15-1 (28/11/2026) : les trois gestes IBAN par la même porte. Exemples d'IBAN publics (valides), adresses inventées.
+const FOUR = '00000000-0000-4000-8000-000000000002';
+const VERIF = '00000000-0000-4000-8000-000000000003';
+const IBAN = 'FR7630006000011234567890189';
+const GESTES = [
+  ['iban_exact', { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: 'M. Martin au 04 00 00 00 00' }, 'confirmer_iban',
+    /^select \* from public\."confirmer_iban"\("p_fournisseur_id" => \$1::uuid, "p_iban" => \$2::text, "p_facture_id" => \$3::uuid, "p_moyen" => \$4::text, "p_qui" => \$5::text\)$/,
+    [FOUR, IBAN, F, 'M. Martin au 04 00 00 00 00']],
+  ['iban_faux', { fournisseur_id: FOUR, iban: IBAN, reponse: 'Le gérant dit que ce n’est pas son compte' }, 'declarer_iban_faux',
+    /^select public\."declarer_iban_faux"\("p_fournisseur_id" => \$1::uuid, "p_iban" => \$2::text, "p_facture_id" => \$3::uuid, "p_reponse" => \$4::text, "p_qui" => \$5::text\) as valeur$/,
+    [FOUR, IBAN, null, 'Le gérant dit que ce n’est pas son compte']],
+  ['iban_change', { id: VERIF, motif: 'Nouvelle banque depuis octobre' }, 'revoquer_iban_type',
+    /^select public\."revoquer_iban_type"\("p_id" => \$1::uuid, "p_motif" => \$2::text, "p_type" => \$3::text, "p_qui" => \$4::text\)$/,
+    [VERIF, 'Nouvelle banque depuis octobre', 'iban_change']],
+];
+
+describe('A15-1 gestes IBAN par la porte (I6)', () => {
+  test('I6-1 écran : iban_exact, iban_faux, iban_change ; qui = e-mail vérifié (p_qui et app.utilisateur), par où = ecran, rôle porte ; type iban_change posé par le service', async () => {
+    for (const [action, corps, , motif, valeurs] of GESTES) {
+      const p = monter();
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      assert.equal(r.statut, 200, `${action} ${r.corps}`);
+      assert.deepEqual(r.json(), { ok: true });
+      assert.equal(p.base.sqls()[1], 'set local role porte');
+      assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran'], action);
+      const [appel] = p.base.appels();
+      assert.match(appel.sql, motif, action);
+      assert.deepEqual(appel.valeurs, [...valeurs, 'lea@exemple.fr'], action);
+    }
+    // iban_faux avec une facture : passée telle quelle.
+    const p = monter();
+    await appeler(p, 'POST', '/action/iban_faux', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: 'Pas son compte' } });
+    assert.deepEqual(p.base.appels()[0].valeurs, [FOUR, IBAN, F, 'Pas son compte', 'lea@exemple.fr']);
+  });
+
+  test('I6-2 assistant : mêmes gestes, qui = e-mail de la connexion, par où = assistant:claude / assistant:chatgpt / assistant', async () => {
+    for (const [voie, parOu] of [['assistant_claude', 'assistant:claude'], ['assistant_chatgpt', 'assistant:chatgpt'], ['assistant', 'assistant']]) {
+      for (const [action, corps, , , valeurs] of GESTES) {
+        const base = fausseBase();
+        const s = creerServiceAchatsBase({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, estCompteAutorise: async (e) => e === 'lea@exemple.fr' });
+        assert.deepEqual(await s.executer({ voie, email: 'Lea@Exemple.fr' }, { action, ...corps }), { ok: true });
+        assert.deepEqual([base.reglages()[1], base.reglages()[4]], ['lea@exemple.fr', parOu], `${voie} ${action}`);
+        assert.deepEqual(base.appels()[0].valeurs, [...valeurs, 'lea@exemple.fr']);
+      }
+    }
+  });
+
+  test('I6-3 n8n : les trois gestes refusés AVANT la base (« Ce geste demande une personne. ») ; les fonctions nouvelles refusées par /rpc ; l’ancienne voie confirmer_iban / revoquer_iban reste ouverte', async () => {
+    for (const [action, corps] of GESTES) {
+      const p = monter();
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: N8N, corps });
+      assert.equal(r.statut, 403, action);
+      assert.equal(r.json().message, MESSAGE_PERSONNE);
+      assert.equal(r.json().code, 'personne_obligatoire');
+      assert.equal(p.base.ouvertures.n, 0, `${action} : base jamais ouverte`);
+    }
+    assert.equal(MESSAGE_PERSONNE, 'Ce geste demande une personne.');
+    for (const f of ['revoquer_iban_type', 'declarer_iban_faux']) {
+      assert.ok(RPC_INTERDITES_N8N.includes(f), f);
+      const p = monter();
+      const r = await appeler(p, 'POST', `/rest/v1/rpc/${f}`, { entetes: N8N, corps: { p_id: VERIF } });
+      assert.equal(r.statut, 403, f);
+    }
+    assert.ok(!RPC_INTERDITES_N8N.includes('confirmer_iban') && !RPC_INTERDITES_N8N.includes('revoquer_iban'), 'correction Fable 1 : ancienne voie ouverte dans A15-1');
+  });
+
+  test('I6-4 demande contrôlée avant la base : uuid, IBAN, réponse de 3 à 500, clés en trop (qui, type, p_type), facture obligatoire pour iban_exact', async () => {
+    const mauvais = [
+      ['iban_exact', { fournisseur_id: FOUR, iban: IBAN, reponse: 'Appel' }],
+      ['iban_exact', { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: '  a ' }],
+      ['iban_exact', { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: 'x'.repeat(501) }],
+      ['iban_exact', { fournisseur_id: 'x', iban: IBAN, facture_id: F, reponse: 'Appel' }],
+      ['iban_exact', { fournisseur_id: FOUR, iban: '', facture_id: F, reponse: 'Appel' }],
+      ['iban_exact', { fournisseur_id: FOUR, iban: 42, facture_id: F, reponse: 'Appel' }],
+      ['iban_exact', { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: 'Appel', qui: 'pirate@exemple.fr' }],
+      ['iban_faux', { fournisseur_id: FOUR, iban: IBAN, facture_id: 'x', reponse: 'Pas son compte' }],
+      ['iban_faux', { fournisseur_id: FOUR, iban: IBAN }],
+      ['iban_change', { id: VERIF, motif: 'Nouvelle banque', type: 'autre' }],
+      ['iban_change', { id: VERIF, motif: 'Nouvelle banque', p_type: 'autre' }],
+      ['iban_change', { id: VERIF }],
+      ['iban_change', { motif: 'Nouvelle banque' }],
+    ];
+    for (const [action, corps] of mauvais) {
+      const p = monter();
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      assert.equal(r.statut, 400, `${action} ${JSON.stringify(corps)}`);
+      assert.equal(p.base.ouvertures.n, 0);
+    }
+  });
+
+  test('I6-5 refus de la base traduits avec les mots du lexique IBAN (carte fermée) ; jamais le texte de pg ; aucun ancien mot', async () => {
+    const attendus = {
+      iban_declare_faux: 'Cet IBAN a été déclaré faux : il ne peut pas être vérifié.',
+      iban_deja_confirme_ailleurs: 'Cet IBAN est déjà vérifié pour un autre fournisseur : appelle avant toute chose.',
+    };
+    const geste = (detail) => (['iban_deja_revoque', 'iban_confirme_introuvable', 'motif_revocation_obligatoire', 'type_revocation_inconnu'].includes(detail) ? GESTES[2]
+      : detail === 'reponse_obligatoire' ? GESTES[1] : GESTES[0]);
+    for (const [detail, [statut, message]] of Object.entries(MESSAGES_IBAN)) {
+      const [action, corps] = geste(detail);
+      const base = fausseBase((sql) => { if (sql.includes('iban')) throw erreurPg(detail); return { rows: [] }; });
+      const p = monter({ base });
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      const [statutAttendu, messageAttendu] = DETAILS_REFUS[detail];
+      assert.equal(r.statut, statutAttendu, detail);
+      assert.equal(r.json().message, messageAttendu, detail);
+      assert.ok(!r.corps.includes('1234') && !r.corps.includes('pg'), detail);
+      if (attendus[detail]) assert.equal(message, attendus[detail]);
+      assert.ok(!/confirm|révoqu|revoqu|retir|revérif/i.test(message) || detail === 'facture_introuvable', `${detail} : ancien mot dans « ${message} »`);
+      assert.ok(base.sqls().includes('rollback'));
+      void statut;
+    }
+    for (const d of ['qui_obligatoire', 'iban_invalide', 'moyen_verification_obligatoire', 'facture_introuvable', 'fournisseur_introuvable', 'fournisseur_sans_siren', 'facture_refusee',
+      'facture_iban_different', 'facture_fournisseur_different', 'iban_deja_confirme_ailleurs', 'motif_revocation_obligatoire', 'iban_confirme_introuvable', 'iban_deja_revoque',
+      'iban_confirme_fige', 'iban_declare_faux', 'reponse_obligatoire', 'type_revocation_inconnu']) assert.ok(Object.hasOwn(DETAILS_REFUS, d), d);
+    // La facture introuvable garde le message de A6 (même mot partout).
+    assert.equal(DETAILS_REFUS.facture_introuvable[1], MESSAGE_INTROUVABLE);
   });
 });

@@ -131,6 +131,8 @@ async function poserFauxReseau(page, options = {}) {
           return rep({ ok: true, agence_id: 'ag-nouvelle' });
         }
       }
+      // IBAN faux (019 pas installée) : la porte répond 404 avec le code relation_inconnue (seul cas, avec 403 lecture_refusee, lu comme « liste vide »).
+      if (u.pathname === '/rest/v1/ibans_faux') return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
@@ -1502,23 +1504,25 @@ test('T1 IBAN (essai réel du 28/11/2026) : la facture porte le nouvel IBAN déj
   await expect(alerte).toContainText('Vérifie avant de payer.');
   await expect(alerte).not.toContainText('nouvel');
   await versVerifications(page);
-  await expect(page.locator('[data-controle="iban-historique"]')).toContainText('IBAN confirmé à la main pour ce fournisseur');
+  await expect(page.locator('[data-controle="iban-historique"]')).toContainText('IBAN vérifié pour ce fournisseur');
   await expect(page.locator('[data-controle="iban-historique"]')).not.toContainText('Premier IBAN vu');
   await capturer(page, info, 'T1-iban-coherent');
 });
 
-// Décision de Jérôme du 28/11/2026 : IBAN différent de l'IBAN confirmé = ROUGE (sans bloquer « Accepter ») ; ancien IBAN alors qu'un nouveau est confirmé = ORANGE.
+// Décision de Jérôme du 28/11/2026 : IBAN différent de l'IBAN vérifié = ROUGE (sans bloquer « Accepter »). PR A15-1 : « ancien IBAN » (orange) seulement quand le fournisseur
+// a changé d'IBAN (retrait de type iban_change) ; mots du lexique IBAN.
 const ilYaJours = (jours) => new Date(Date.now() - jours * 24 * 3600 * 1000).toISOString();
-const ANCIEN_IBAN = /^Ancien IBAN : le fournisseur en a confirmé un nouveau le \d{2}\/\d{2}\/\d{4}\. Vérifie lequel payer\.$/;
+const ANCIEN_IBAN = /^Ancien IBAN : le fournisseur a changé d’IBAN le \d{2}\/\d{2}\/\d{4}\. Vérifie lequel payer\.$/;
+const IBAN_SUSPECT = 'IBAN suspect : ce n’est pas l’IBAN vérifié de ce fournisseur';
 const controleHistorique = (page) => page.locator('[data-controle="iban-historique"]');
 
-test('C1 IBAN couleurs : IBAN inconnu alors qu\'un autre IBAN est confirmé : rouge « Anomalie », et « Accepter » marche après le motif', async ({ page }, info) => {
+test('C1 IBAN couleurs : IBAN inconnu alors qu\'un autre IBAN est vérifié : rouge « IBAN suspect », et « Accepter » marche après le motif', async ({ page }, info) => {
   await ouvrirAppli(page, { ibans: IBANS, retouches: { a1: { iban_normalise: IBAN_NOUVEAU } } });
   await attendreFacture(page, 'FA-2026-0412');
   await versVerifications(page);
   await expect(controleHistorique(page)).toHaveAttribute('data-etat', 'anomalie');
   await expect(controleHistorique(page)).toContainText('Anomalie');
-  await expect(controleHistorique(page)).toContainText('Cet IBAN n’est pas celui confirmé pour ce fournisseur');
+  await expect(controleHistorique(page)).toContainText(IBAN_SUSPECT);
   await expect(page.locator('[data-role="synthese"]')).toContainText('anomalie');
   const decision = bloc(page, 'decision');
   await expect(decision.locator('[data-action="accepter"]')).toBeDisabled();
@@ -1528,8 +1532,8 @@ test('C1 IBAN couleurs : IBAN inconnu alors qu\'un autre IBAN est confirmé : ro
   await capturer(page, info, 'IBAN-C1-rouge');
 });
 
-test('C2 IBAN couleurs : la facture porte l\'ancien IBAN révoqué, un nouveau est confirmé : orange « Ancien IBAN… Vérifie lequel payer. »', async ({ page }, info) => {
-  const ibans = [{ ...IBANS[0], revoque_le: ilYaJours(5), motif_revocation: 'Changement signalé' },
+test('C2 IBAN couleurs : la facture porte l\'ancien IBAN (le fournisseur a changé d\'IBAN), un nouveau est vérifié : orange « Ancien IBAN… Vérifie lequel payer. »', async ({ page }, info) => {
+  const ibans = [{ ...IBANS[0], revoque_le: ilYaJours(5), motif_revocation: 'Changement signalé', motif_revocation_type: 'iban_change' },
     { ...IBANS[0], id: 'ib2', iban: IBAN_NOUVEAU, facture_id: 'a1', confirme_le: ilYaJours(4), revoque_le: null, motif_revocation: null }];
   await ouvrirAppli(page, { ibans, retouches: { a1: { iban_normalise: IBAN_CONFIRME } } });
   await attendreFacture(page, 'FA-2026-0412');
@@ -1540,13 +1544,13 @@ test('C2 IBAN couleurs : la facture porte l\'ancien IBAN révoqué, un nouveau e
   await capturer(page, info, 'IBAN-C2-orange-ancien-revoque');
 });
 
-test('C3 IBAN couleurs : la facture porte l\'IBAN d\'une facture déjà acceptée (jamais confirmé), un nouveau est confirmé depuis : orange, même phrase', async ({ page }, info) => {
+test('C3 IBAN couleurs : la facture porte l\'IBAN d\'une facture déjà acceptée (jamais vérifié), un autre est vérifié depuis : rouge « IBAN suspect » (A15-1)', async ({ page }, info) => {
   const ibans = [{ ...IBANS[0], id: 'ib2', iban: IBAN_NOUVEAU, facture_id: 'a1', confirme_le: ilYaJours(4) }];
   await ouvrirAppli(page, { ibans, retouches: { a1: { iban_normalise: IBAN_CONFIRME }, h9: { iban_normalise: IBAN_CONFIRME } } });
   await attendreFacture(page, 'FA-2026-0412');
   await versVerifications(page);
-  await expect(controleHistorique(page)).toHaveAttribute('data-etat', 'alerte');
-  await expect(controleHistorique(page).locator('.controle-phrase')).toHaveText(ANCIEN_IBAN);
+  await expect(controleHistorique(page)).toHaveAttribute('data-etat', 'anomalie');
+  await expect(controleHistorique(page)).toContainText(IBAN_SUSPECT);
   await controleHistorique(page).scrollIntoViewIfNeeded();
-  await capturer(page, info, 'IBAN-C3-orange-ancien-accepte');
+  await capturer(page, info, 'IBAN-C3-rouge-suspect');
 });

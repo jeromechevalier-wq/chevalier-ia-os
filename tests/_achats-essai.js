@@ -86,6 +86,7 @@ export function donneesDeBase() {
     fournisseurs: [{ id: FO1, siren: '123456789', nom: 'Matériaux Essai', statut: 'actif' }],
     lignes_facture: [{ id: id(401), facture_id: F1, position: 1, designation: 'Ciment', quantite: 1, unite: 'u', prix_unitaire_ht: 100, montant_ht: 100, taux_tva: 20 }],
     ibans_confirmes: [],
+    ibans_faux: [], // lue seulement si le catalogue la connaît (migration 019 installée) ; absente du catalogue par défaut
     favoris_os: [],
   };
 }

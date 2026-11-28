@@ -8,6 +8,7 @@
 // De même, « combien de lignes par facture à valider » se lit sur `lignes_facture` filtrée par identifiants (par paquets), sans la jointure `factures!inner(statut)`.
 import { favorisDeReponse } from './favoris.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
+import { avecTypeRetrait, lireIbansFaux } from '../achatscommun/ibans-faux.js';
 
 export const TABLE_FACTURES = 'factures';
 /** Colonnes légères de la liste : pas le texte brut du PDF ni l'analyse (`extraction`, lourde : lue à part, seulement pour les factures « à valider »). */
@@ -25,6 +26,10 @@ export const TABLE_LIGNES = 'lignes_facture';
 export const COLONNES_LIGNES = ['facture_id', 'position'];
 export const TABLE_IBANS = 'ibans_confirmes';
 export const COLONNES_IBANS = ['id', 'fournisseur_id', 'siren', 'iban', 'facture_id', 'moyen_verification', 'confirme_par', 'confirme_le', 'revoque_le', 'motif_revocation'];
+// PR A15-1 (migration 019) : le type du retrait d'une vérification, et les IBAN déclarés faux. LE lecteur commun aux modules Achats : js/modules/achatscommun/ibans-faux.js.
+export { COLONNE_TYPE_RETRAIT, TABLE_IBANS_FAUX, COLONNES_IBANS_FAUX, lireIbansFaux } from '../achatscommun/ibans-faux.js';
+/** Colonnes des vérifications d'IBAN à demander à CETTE base (sans motif_revocation_type chez Supabase). */
+export const colonnesIbans = (c) => avecTypeRetrait(c, COLONNES_IBANS);
 /** Nombre d'identifiants de factures par requête pour compter les lignes (l'adresse de la requête reste courte). */
 export const PAQUET_LIGNES = 80;
 
@@ -94,10 +99,14 @@ export function creerDonnees({ client, actions }) {
   /** Confirmations d'IBAN (actives et révoquées). Renvoie null si la lecture échoue ou est incomplète : les contrôles d'IBAN ne passent alors jamais au vert. */
   async function chargerIbansConfirmes() {
     try {
-      const r = await valeur(client).lire(TABLE_IBANS, { colonnes: COLONNES_IBANS, tri: [{ col: 'confirme_le', asc: false }, 'id'] });
+      const c = valeur(client);
+      const r = await c.lire(TABLE_IBANS, { colonnes: colonnesIbans(c), tri: [{ col: 'confirme_le', asc: false }, 'id'] });
       return r.tronque ? null : r.lignes;
     } catch { return null; }
   }
+
+  /** IBAN déclarés faux (019) : [] si la table n'existe pas dans cette base ; null si la lecture échoue. */
+  const chargerIbansFaux = () => lireIbansFaux(valeur(client));
 
   /** Favoris (chantier, entreprise) de la personne connectée. */
   async function chargerFavoris() {
@@ -138,5 +147,5 @@ export function creerDonnees({ client, actions }) {
     return { ids: r.lignes.filter((f) => f.statut === 'a_valider' && !f.archivee_le).map((f) => f.id), complete: !r.tronque };
   }
 
-  return { listerAValider, chargerFactures, chargerNombreLignes, chargerIbansConfirmes, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver };
+  return { listerAValider, chargerFactures, chargerNombreLignes, chargerIbansConfirmes, chargerIbansFaux, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver };
 }

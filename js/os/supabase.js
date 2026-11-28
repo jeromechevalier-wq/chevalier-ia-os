@@ -72,6 +72,9 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     return b.jeton;
   }
 
+  /** Code d'un refus lu dans le corps de la réponse (ex. « archivage_deja_fait ») : jamais un texte libre ; null sinon. */
+  const codeDuCorps = (c) => (c && typeof c === 'object' && typeof c.code === 'string' && /^[a-z][a-z0-9_]{1,59}$/.test(c.code) ? c.code : null);
+
   /** Un appel à la base. Renvoie { statut, corps, entetes }. 401/403 : « Reconnecte-toi ». */
   async function appel(methode, chemin, { requete, corps, entetes: en = {} } = {}) {
     const { origine, cle } = connexion();
@@ -84,7 +87,15 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     try {
       rep = await reseau(url.toString(), { method: methode, redirect: 'error', headers: { apikey: cle, Authorization: `Bearer ${jeton}`, Accept: 'application/json', ...(corps === undefined ? {} : { 'Content-Type': 'application/json' }), ...en }, ...(corps === undefined ? {} : { body: JSON.stringify(corps) }) });
     } catch { throw new ErreurBase('Connexion à la base impossible, réessaie.', 'reseau'); }
-    if (rep.status === 401 || rep.status === 403) throw new ErreurBase(MESSAGE_RECONNEXION, 'reconnexion', rep.status);
+    if (rep.status === 401 || rep.status === 403) {
+      // Message et code inchangés (« Reconnecte-toi », `reconnexion`) ; le code de la porte (ex. `lecture_refusee`, `acces_refuse`) est gardé à part, dans `codeServeur`
+      // (PR A15-1 : seul un 403 `lecture_refusee` veut dire « porte plus ancienne, table pas encore ouverte »).
+      let refus = null;
+      try { refus = await rep.json(); } catch { refus = null; }
+      const e = new ErreurBase(MESSAGE_RECONNEXION, 'reconnexion', rep.status);
+      e.codeServeur = codeDuCorps(refus);
+      throw e;
+    }
     let contenu = null;
     try { contenu = await rep.json(); } catch { contenu = null; }
     if (!rep.ok) {
@@ -93,7 +104,7 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
       if (detail === 'acces_base_refuse') throw new ErreurBase(MESSAGE_RECONNEXION, 'reconnexion', rep.status, detail);
       const e = new ErreurBase(messageBase(rep.status, contenu), 'refus', rep.status, detail);
       // Code du refus (ex. « archivage_deja_fait ») : lu par action() et par l'écran ; jamais un texte libre.
-      e.codeServeur = contenu && typeof contenu === 'object' && typeof contenu.code === 'string' && /^[a-z][a-z0-9_]{1,59}$/.test(contenu.code) ? contenu.code : null;
+      e.codeServeur = codeDuCorps(contenu);
       // Message du refus (4xx seulement), gardé à part : action() le montre tel quel (la porte écrit ses messages elle-même, jamais le texte de la base).
       e.messageServeur = rep.status < 500 && contenu && typeof contenu === 'object' && typeof contenu.message === 'string' && contenu.message ? contenu.message.slice(0, 300) : null;
       throw e;
@@ -194,7 +205,13 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     return { ok: true };
   }
 
-  return { lire, appeler, lienPdf, demanderTicket, tester, action };
+  /** Vrai si la connexion est une base Supabase (adresse en .supabase.co) : certaines tables et colonnes récentes (019 : ibans_faux, motif_revocation_type)
+   *  n'y existent pas ; les écrans ne les demandent alors pas. Connexion non réglée : faux (la lecture échouera d'elle-même). */
+  function estSupabase() {
+    try { return estConnexionSupabase(lireConnexion()); } catch { return false; }
+  }
+
+  return { lire, appeler, lienPdf, demanderTicket, tester, action, estSupabase };
 }
 
 function messageBase(statut, corps) {

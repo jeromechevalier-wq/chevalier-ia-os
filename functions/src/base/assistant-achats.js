@@ -63,7 +63,9 @@ export const COLONNES_LIGNE = ['position', 'reference_fournisseur', 'designation
 /** Mode d'emploi de la base (migration 013, PR 2b du 27/11/2026) : le même que celui de l'écran ; la base fait foi. */
 export const COLONNES_MODE_OBJETS = ['objet', 'creer', 'phrase_sans_creer'];
 export const COLONNES_MODE_CHAMPS = ['objet', 'champ', 'categorie', 'modifiable', 'phrase_cadenas', 'archive_le'];
-export const COLONNES_IBANS = ['id', 'fournisseur_id', 'siren', 'iban', 'facture_id', 'moyen_verification', 'confirme_par', 'confirme_le', 'revoque_le', 'motif_revocation'];
+export const COLONNES_IBANS = ['id', 'fournisseur_id', 'siren', 'iban', 'facture_id', 'moyen_verification', 'confirme_par', 'confirme_le', 'revoque_le', 'motif_revocation', 'motif_revocation_type'];
+/** IBAN déclarés faux (migration 019, PR A15-1) : table absente tant que 019 n'est pas installée → liste vide, jamais une erreur. */
+export const COLONNES_IBANS_FAUX = ['id', 'fournisseur_id', 'siren', 'iban', 'reponse', 'declare_par', 'declare_le'];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Refus du service des Achats (codes de la base) → codes que l'outil archiver_facture_achat rendait déjà avant la PR A6 (inchangés pour l'assistant). */
@@ -185,7 +187,7 @@ export function creerAssistantAchats({
 
   // ———————————————————— lectures
 
-  /** Données des contrôles d'une facture, lues comme l'écran Examiner : même fournisseur (500 au plus), même IBAN ailleurs (50 au plus), IBAN confirmés ; null = incomplet (contrôle jamais vert). */
+  /** Données des contrôles d'une facture, lues comme l'écran Examiner : même fournisseur (500 au plus), même IBAN ailleurs (50 au plus), vérifications d'IBAN, IBAN déclarés faux ; null = incomplet (contrôle jamais vert). */
   async function lireContexteControles(lire, f) {
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const iban = f.iban_normalise ?? normaliserIban(f.extraction?.iban);
@@ -202,7 +204,17 @@ export function creerAssistantAchats({
     const ib = await lire('ibans_confirmes', { colonnes: COLONNES_IBANS, tri: ['confirme_le.desc', 'id'] });
     const ibans = ib.lignes.length >= LIMITE_MAX ? null : ib.lignes;
     const lignes = (await lire('lignes_facture', { colonnes: COLONNES_LIGNE, filtres: [['facture_id', `eq.${f.id}`]], tri: ['position'] })).lignes;
-    return { meme, ailleurs, ibans, lignes };
+    // Lu en dernier : une table absente est refusée AVANT toute requête (catalogue de la base), la transaction reste saine.
+    let faux = [];
+    try {
+      const r = await lire('ibans_faux', { colonnes: COLONNES_IBANS_FAUX, tri: ['declare_le.desc', 'id'] });
+      faux = r.lignes.length >= LIMITE_MAX ? null : r.lignes;
+    } catch (e) {
+      // Liste vide SEULEMENT si la table n'existe pas dans cette base (019 pas installée) ; toute autre panne fait échouer la lecture (jamais de vert).
+      if (!(e instanceof ErreurPorte && e.code === 'relation_inconnue')) throw e;
+      faux = [];
+    }
+    return { meme, ailleurs, ibans, lignes, faux };
   }
 
   async function lireUneFacture(lire, factureId, colonnes = COLONNES_FACTURE) {
@@ -285,7 +297,7 @@ export function creerAssistantAchats({
         ctx: await lireContexteControles(lire, facture),
       };
     });
-    const controles = controlerFacture(f, ctx.meme, ctx.ailleurs, ctx.lignes, ctx.ibans, null);
+    const controles = controlerFacture(f, ctx.meme, ctx.ailleurs, ctx.lignes, ctx.ibans, null, ctx.faux);
     const pdf = f.fichier_path ? await lienPdf(config, f.fichier_path) : { pdf: 'absent' };
     return {
       facture: { ...versCamel(f), archivee: !!f.archivee_le },
@@ -446,7 +458,7 @@ export function creerAssistantAchats({
     if (chantierId && !chantier) throw new ErreurAchats('Chantier introuvable.', 'chantier_introuvable');
     if (chantier && !chantierAcceptable(chantier)) throw new ErreurAchats(phraseChantierFerme(chantier), 'chantier_ferme');
     // Alertes RECALCULÉES par le serveur, exactement comme l'écran (examiner.js : controlesDe + alertesDeDecision).
-    const controles = controlerFacture(f, ctx.meme, ctx.ailleurs, ctx.lignes, ctx.ibans, null);
+    const controles = controlerFacture(f, ctx.meme, ctx.ailleurs, ctx.lignes, ctx.ibans, null, ctx.faux);
     const nom = alerteNomFournisseur(f.fournisseur, agence.fournisseur?.nom);
     const alertes = nom ? [...alertesAffichees(controles), nom] : alertesAffichees(controles);
     if (alertes.length && !motifValide(motif ?? '')) {

@@ -50,6 +50,8 @@ async function poserBase(page, jeu = jeuDemo(), claims = { role: 'authenticated'
           if (u.pathname.endsWith('/fournisseurs_a_verifier')) return pageDe(etat.file);
           if (u.pathname.endsWith('/ibans_confirmes')) return pageDe(etat.confirmations);
           if (u.pathname.endsWith('/fournisseurs')) return pageDe(etat.fournisseurs);
+          // IBAN faux (019 pas installée) : la porte répond 404 avec le code relation_inconnue (seul cas, avec 403 lecture_refusee, lu comme « liste vide »).
+          if (u.pathname === '/rest/v1/ibans_faux') return rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
           return rep(404, { message: 'inconnu' });
         }
         // Webhook des actions métier.
@@ -103,7 +105,9 @@ test('F2 les lectures nomment leurs colonnes, sont triées, ne contiennent aucun
   const de = (nom) => lectures.find((r) => r.chemin === `/rest/v1/${nom}`);
   expect(de('fournisseurs_a_verifier').requete.select).toBe('fournisseur_id,siren,nom,iban,nb_factures,derniere_facture_le,a_une_facture_acceptee,vu_seulement_sur_refusee,facture_a_confirmer,revoque_le,motif_revocation,confirme_pour_autre_siren,vu_chez_autre_siren');
   expect(de('fournisseurs_a_verifier').requete.order).toBe('fournisseur_id.asc,iban.asc');
-  expect(de('ibans_confirmes').requete.select).toBe('id,fournisseur_id,siren,iban,facture_id,moyen_verification,confirme_par,confirme_le,revoque_le,motif_revocation');
+  expect(de('ibans_confirmes').requete.select).toBe('id,fournisseur_id,siren,iban,facture_id,moyen_verification,confirme_par,confirme_le,revoque_le,motif_revocation,motif_revocation_type'); // type du retrait (019) : base de la porte
+  expect(de('ibans_faux').requete.select).toBe('id,fournisseur_id,siren,iban,reponse,declare_par,declare_le'); // IBAN faux (019) : table absente ici (404) → liste vide
+  expect(de('ibans_faux').requete.order).toBe('declare_le.desc,id.asc');
   expect(de('ibans_confirmes').requete.order).toBe('confirme_le.desc,id.asc');
   expect(de('fournisseurs').requete.select).toBe('id,nom');
   expect(de('fournisseurs').requete.order).toBe('id.asc');

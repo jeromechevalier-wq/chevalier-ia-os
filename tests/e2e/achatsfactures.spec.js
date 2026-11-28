@@ -88,6 +88,8 @@ async function poserFauxReseau(page, options = {}) {
         if (corps.action === 'archiver') { f.archivee_le = '2026-11-25T09:00:00Z'; return rep({ ok: true }); }
         if (corps.action === 'desarchiver') { f.archivee_le = null; return rep({ ok: true }); }
       }
+      // IBAN faux (019 pas installée) : la porte répond 404 avec le code relation_inconnue (seul cas, avec 403 lecture_refusee, lu comme « liste vide »).
+      if (u.pathname === '/rest/v1/ibans_faux') return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
@@ -242,6 +244,27 @@ test('A6-6 base Supabase (maison de Jérôme) : archiver et « Annuler » parten
   expect(actions.every((a) => Object.keys(a).sort().join() === 'action,facture_id')).toBe(true);
   expect((await tickets(page)).length).toBe(2); // un ticket neuf par appel
   expect(await appelsPorte(page)).toEqual([]);
+});
+
+// PR A15-1 (migration 019) : les lectures qui ne cassent jamais. Base de la porte : le type du retrait des vérifications et les IBAN faux sont demandés ; ici la table
+// ibans_faux n'existe pas encore (404, comme tant que 019 n'est pas installée) : la liste s'affiche quand même, sans message d'erreur.
+test('A15-1 lectures des IBAN (base de la porte) : type du retrait demandé, IBAN faux demandés ; table absente = liste vide, l\'écran marche', async ({ page }) => {
+  await ouvrir(page);
+  await expect(carte(page, 'h1')).toBeVisible();
+  await expect.poll(async () => (await appels(page)).some((a) => a.chemin === '/rest/v1/ibans_faux')).toBe(true);
+  const a = await appels(page);
+  expect(a.find((x) => x.chemin === '/rest/v1/ibans_confirmes').select.split(',')).toContain('motif_revocation_type');
+  expect(a.find((x) => x.chemin === '/rest/v1/ibans_faux').select).toBe('id,fournisseur_id,siren,iban,reponse,declare_par,declare_le');
+  await expect(page.getByText('Impossible de charger les factures')).toHaveCount(0);
+});
+
+test('A15-1 lectures des IBAN (base Supabase) : ni le type du retrait (colonne absente chez Supabase) ni la table des IBAN faux ne sont demandés', async ({ page }) => {
+  await ouvrir(page, undefined, https('xxxx.supabase.co'));
+  await expect(carte(page, 'h1')).toBeVisible();
+  await expect.poll(async () => (await appels(page)).some((a) => a.chemin === '/rest/v1/ibans_confirmes')).toBe(true);
+  const a = await appels(page);
+  expect(a.find((x) => x.chemin === '/rest/v1/ibans_confirmes').select.split(',')).not.toContain('motif_revocation_type');
+  expect(a.some((x) => x.chemin === '/rest/v1/ibans_faux')).toBe(false);
 });
 
 test('F6 favoris : l\'étoile de la fenêtre « Filtres » met un fournisseur en tête avec un trait, et le retient (genre « entreprise »)', async ({ page }, info) => {

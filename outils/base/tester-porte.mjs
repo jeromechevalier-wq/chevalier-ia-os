@@ -208,6 +208,62 @@ try {
     comptesAssistant = ['lea@exemple.fr'];
     assert.equal(traces(fRefusee).split('|')[2], 'false');
   });
+  // ———————————————— PR A15-1 : les trois gestes IBAN par la porte ; qui = e-mail vérifié, par où = la voie ; n8n refusé avant la base (la base exige une personne)
+  const AIDES = path.join(RACINE_DEPOT, 'outils/base/tests/aides.inc');
+  let i6 = null;
+  const verif = (id) => admin(`select coalesce(c.confirme_par, '') || '|' || coalesce(c.par_ou, '') || '|' || coalesce(c.revoque_par, '') || '|' || coalesce(c.motif_revocation_type, '') from public.ibans_confirmes c where c.id = '${id}'`);
+  const active = () => admin(`select coalesce(string_agg(id::text, ','), '') from public.ibans_confirmes where fournisseur_id = '${i6.four}' and revoque_le is null`);
+  await verifier('I6-0 préparation : un fournisseur, sa facture acceptée et son IBAN vérifié (aides des tests, données inventées)', async () => {
+    const x = psql('plan', ['-t', '-A', '-F', '|', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c',
+      "select fournisseur_id || '|' || facture_id from pg_temp.peupler('esp-a', 'MARQI', '7700011')"]);
+    if (x.status) throw new Error(x.stderr);
+    const [four, facture] = x.stdout.trim().split('\n').at(-1).split('|');
+    i6 = { four, facture, iban: 'FR7630006000011234567890189' };
+    assert.match(active(), /^[0-9a-f-]{36}$/);
+  });
+  await verifier('I6-1 écran : « Le fournisseur a changé d’IBAN » (iban_change) → revoque_par = l’e-mail, par_ou = ecran, type iban_change', async () => {
+    const id = active();
+    const r = await appel('POST', '/action/iban_change', NAV('lea'), { id, motif: 'Nouvelle banque depuis octobre' });
+    assert.equal(r.statut, 200, JSON.stringify(r.json));
+    assert.deepEqual(r.json, { ok: true });
+    assert.equal(verif(id).split('|').slice(1).join('|'), 'ecran|lea@exemple.fr|iban_change');
+    const deja = await appel('POST', '/action/iban_change', NAV('lea'), { id, motif: 'Encore' });
+    assert.deepEqual([deja.statut, deja.json.code, deja.json.message], [409, 'iban_deja_revoque', 'Cet IBAN n\'est déjà plus vérifié.']);
+  });
+  await verifier('I6-2 écran : « L’IBAN est exact » (iban_exact) → confirme_par = l’e-mail, par_ou = ecran, la réponse devient le moyen de vérification', async () => {
+    const r = await appel('POST', '/action/iban_exact', NAV('lea'), { fournisseur_id: i6.four, iban: i6.iban, facture_id: i6.facture, reponse: 'M. Martin au 04 00 00 00 00' });
+    assert.equal(r.statut, 200, JSON.stringify(r.json));
+    const id = active();
+    assert.equal(verif(id), 'lea@exemple.fr|ecran||');
+    assert.equal(admin(`select moyen_verification from public.ibans_confirmes where id = '${id}'`), 'M. Martin au 04 00 00 00 00');
+  });
+  await verifier('I6-3 assistant Claude : « L’IBAN est faux » (iban_faux) → declare_par = l’e-mail, par_ou = assistant:claude ; la vérification active est retirée (type autre)', async () => {
+    const id = active();
+    assert.deepEqual(await achats.executer({ voie: 'assistant_claude', email: 'Lea@Exemple.fr' }, { action: 'iban_faux', fournisseur_id: i6.four, iban: i6.iban, reponse: 'Le gérant dit que ce n’est pas son compte' }), { ok: true });
+    assert.equal(admin(`select declare_par || '|' || par_ou || '|' || reponse || '|' || (facture_id is null)::text from public.ibans_faux where fournisseur_id = '${i6.four}'`),
+      'lea@exemple.fr|assistant:claude|Le gérant dit que ce n’est pas son compte|true');
+    assert.equal(verif(id).split('|').slice(2).join('|'), 'lea@exemple.fr|autre');
+    assert.equal(active(), '');
+  });
+  await verifier('I6-4 un IBAN déclaré faux ne se vérifie plus : iban_exact → 409 « Cet IBAN a été déclaré faux : il ne peut pas être vérifié. »', async () => {
+    const r = await appel('POST', '/action/iban_exact', NAV('lea'), { fournisseur_id: i6.four, iban: i6.iban, facture_id: i6.facture, reponse: 'Nouvel appel' });
+    assert.deepEqual([r.statut, r.json.code, r.json.message], [409, 'iban_declare_faux', 'Cet IBAN a été déclaré faux : il ne peut pas être vérifié.']);
+    assert.equal(active(), '');
+  });
+  await verifier('I6-5 n8n : les trois gestes refusés (403, « Ce geste demande une personne. ») ; les fonctions nouvelles refusées par /rpc ; lecture de ibans_faux permise (écran et n8n)', async () => {
+    for (const [action, corps] of [['iban_exact', { fournisseur_id: i6.four, iban: i6.iban, facture_id: i6.facture, reponse: 'Appel' }],
+      ['iban_faux', { fournisseur_id: i6.four, iban: i6.iban, reponse: 'Pas son compte' }], ['iban_change', { id: i6.four, motif: 'Nouvelle banque' }]]) {
+      const r = await appel('POST', `/action/${action}`, N, corps);
+      assert.deepEqual([r.statut, r.json.message], [403, 'Ce geste demande une personne.'], action);
+    }
+    for (const f of ['declarer_iban_faux', 'revoquer_iban_type']) assert.equal((await appel('POST', `/rest/v1/rpc/${f}`, N, { p_id: i6.four })).statut, 403, f);
+    assert.equal(admin(`select count(*) from public.ibans_faux where fournisseur_id = '${i6.four}'`), '1', 'rien de plus');
+    const nav = await appel('GET', `/rest/v1/ibans_faux?select=iban,reponse&fournisseur_id=eq.${i6.four}&order=declare_le.desc`, NAV('lea'));
+    assert.equal(nav.statut, 200, JSON.stringify(nav.json));
+    assert.deepEqual(nav.json.map((l) => l.iban), [i6.iban]);
+    assert.equal((await appel('GET', '/rest/v1/ibans_faux?select=iban', N)).statut, 200);
+    await propre();
+  });
   await verifier('A6-6 autre espace : la facture de A est introuvable (404), rien ne change ; connexion propre', async () => {
     espace = 'esp-b';
     const r = await appel('POST', '/action/archiver_facture', NAV('lea'), { facture_id: fRefusee });
