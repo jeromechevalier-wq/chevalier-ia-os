@@ -13,6 +13,7 @@ import * as D from './donnees.js';
 import { ouvrirFicheArticle, chargeurUnites } from './fiche-article.js';
 import { INFOBULLE_DEBOURSE } from './fiche-logique.js';
 import { suivreSignal } from './signal.js';
+import { badgeHausse } from './prix-reels.js';
 import {
   CRITERES_TRI, TRI_PAR_DEFAUT, VUES, MESSAGE_VIDE, MESSAGE_AUCUN, MESSAGE_ARCHIVES_VIDES, MESSAGE_INCOMPLET, ROUTE_SECTION_FAMILLES,
   classerErreurAppel, preparerArticle, preparerFamille, filtrerArticles, trierArticles, optionsFamilles, texteCompteur, euros, pourcent, texteMarge, cheminDe,
@@ -51,7 +52,9 @@ function cellule(c, a, familles) {
     return h('td', { class: c.id === 'libelle' ? 'cellule-libelle' : '', dataset: { colonne: c.id, libelle: c.libelle } }, h('span', { class: 'texte-2-lignes', title: v }, v));
   }
   // Ouvrage (PR 3c-2) : prix d'achat = déboursé sec calculé par le service (infobulle de 0.1.0) ; « Prix incomplet » si le service a des alertes.
-  const td = h('td', { class: c.montant ? 'montant' : '', dataset: { colonne: c.id, libelle: c.libelle } }, v);
+  // PR 5-2 : le badge « Hausse » dans la cellule « Prix d'achat HT », seulement si le service a rendu `alerte: true` (jamais pour un ouvrage : prixReel null).
+  const badge = c.id === 'prixAchat' ? badgeHausse(a.prixReel, { petit: true }) : null;
+  const td = h('td', { class: c.montant ? 'montant' : '', dataset: { colonne: c.id, libelle: c.libelle } }, v, badge ? ' ' : null, badge);
   if (a.ouvrage && c.id === 'prixAchat') td.title = INFOBULLE_DEBOURSE;
   if (a.ouvrage?.alertes.length && c.id === 'prixVente') {
     td.append(' ', h('span', { class: 'devisbase-badge-incomplet', title: a.ouvrage.alertes[0], dataset: { role: 'prix-incomplet' } }, 'Prix incomplet'));

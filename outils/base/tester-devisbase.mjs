@@ -2,7 +2,7 @@
 // Joue le VRAI service du catalogue de vente du Devis 0.2.0 (functions/src/base/devis-base.js) devant un PostgreSQL 17 JETABLE où le plan (outils/base/migrations,
 // toutes les migrations, 015 des ouvrages comprise) est installé. PR 3c-2 : S17.13 à S17.18 jouent les ouvrages (composer, prix, refus, concurrence, espaces). Les tests de tests/devisbase-service.test.js simulent `pg` ; ici, le catalogue réel, la sécurité par espace, les unités,
 // l'unicité du code, les familles de départ (S17.11, S17.12 : vraie concurrence sur un pool de 2), la garde « modifié entre-temps » sur modifie_le (microseconde en base, milliseconde dans `pg`), le « par où », le journal et les NOMS
-// des contraintes que le service traduit sont vérifiés contre la vraie base. Lancé à part, comme tester-porte.mjs (pas dans la coche des tests) :
+// des contraintes que le service traduit sont vérifiés contre la vraie base. PR 4 (M13) : recherche approchée pg_trgm (fautes, code exact, filtres), phrase → article, voies d'assistant (par_ou, compte autorisé), puis la même recherche sans pg_trgm (drop extension, en DERNIER). Lancé à part, comme tester-porte.mjs (pas dans la coche des tests) :
 //   node outils/base/tester-devisbase.mjs
 // Prérequis : Postgres.app (PostgreSQL 17) ou PG_BIN ; `npm ci` dans functions/ (paquet `pg`). Même prudence que tester-porte.mjs : refuse PGHOST / DATABASE_URL,
 // prise locale seulement (listen_addresses vide), arrêt par « pg_ctl stop -D » et effacement du seul dossier temporaire créé. Pool d'UNE connexion.
@@ -58,14 +58,17 @@ try {
   const pb = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/porte-base.js')));
   const db = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/devis-base.js')));
   const pool = new pg.Pool({ host: racine, port, user: 'porte_fn', database: 'plan', max: 1, types: creerTypes(pg.types) });
-  const ouvrir = async () => { const c = await pool.connect(); return { interroger: (s, v) => (v?.length ? c.query(s, v) : c.query(s)), liberer: (x) => c.release(x ? true : undefined) }; };
+  let connexions = 0; // connexions prises au pool (M13.7)
+  const ouvrir = async () => { connexions += 1; const c = await pool.connect(); return { interroger: (s, v) => (v?.length ? c.query(s, v) : c.query(s)), liberer: (x) => c.release(x ? true : undefined) }; };
   let espace = 'espace-a';
   const EMAIL = 'lea@exemple.fr';
+  const COMPTES = ['lea@exemple.fr', 'marc@exemple.fr']; // comptes autorisés d'essai (voies d'assistant, PR 4)
   const signaux = [];
   const service = db.creerDevisBase({
     lireConfiguration: async () => pb.validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'plan', utilisateur: 'porte_fn', mot_de_passe: 'x', espace, bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [] })),
     ouvrirConnexion: ouvrir,
     signaler: async (e, objet) => { signaux.push({ espace: e, objet }); },
+    estCompteAutorise: async (e) => COMPTES.includes(e),
   });
   const ex = (demande) => service.executer({ voie: 'navigateur', email: 'Lea@Exemple.fr', mentions: { role: 'authenticated', espace_base: espace } }, demande);
   const admin = (sql) => { const x = psql('plan', ['-At', '-c', sql]); if (x.status) throw new Error(x.stderr); return x.stdout.trim(); };
@@ -81,7 +84,8 @@ try {
     assert.equal(art.type, 'fourniture');
     assert.equal(art.prixAchat, 12.5);
     assert.match(art.modifieLe, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-    const lu = ok(await ex({ action: 'lire_article', id: art.id })).article;
+    const { prixReel, ...lu } = ok(await ex({ action: 'lire_article', id: art.id })).article;
+    assert.equal(prixReel, null, 'PR 5-2 : lire_article rend aussi le prix réel (aucun lien : null)');
     assert.deepEqual(lu, art);
     const l = ok(await ex({ action: 'lister_articles', familleId: famA.id, recherche: '60 x' }));
     assert.equal(l.total, 1);
@@ -156,9 +160,10 @@ try {
     assert.equal(compter(), n0 + 1, 'rien n\'a changé : pas de ligne');
   });
   await verifier('S17.8 chaque nom de contrainte et d\'index des cartes du service existe dans la vraie base', async () => {
-    const contraintes = new Set(admin("select conname from pg_constraint where conrelid in ('public.articles_vente'::regclass, 'public.familles_articles'::regclass, 'public.ouvrages_composants'::regclass)").split('\n'));
+    // PR 5-2 : + articles_vente_references (contraintes et index unique de 016) ; PR 3c-2 : + ouvrages_composants (015).
+    const contraintes = new Set(admin("select conname from pg_constraint where conrelid in ('public.articles_vente'::regclass, 'public.familles_articles'::regclass, 'public.ouvrages_composants'::regclass, 'public.articles_vente_references'::regclass)").split('\n'));
     for (const n of [...Object.keys(db.CONTRAINTES_CHECK), ...Object.keys(db.CONTRAINTES_ETRANGERES)]) assert.ok(contraintes.has(n), `contrainte absente : ${n}`);
-    const index = new Set(admin("select indexname from pg_indexes where schemaname = 'public' and tablename in ('articles_vente', 'familles_articles', 'ouvrages_composants')").split('\n'));
+    const index = new Set(admin("select indexname from pg_indexes where schemaname = 'public' and tablename in ('articles_vente', 'familles_articles', 'ouvrages_composants', 'articles_vente_references')").split('\n'));
     for (const n of Object.keys(db.CONTRAINTES_UNIQUES)) assert.ok(index.has(n), `index absent : ${n}`);
   });
   await verifier('S17.9 familles : 3e niveau refusé ; nom en double sous le même parent refusé ; dernière famille de premier niveau active gardée', async () => {
@@ -224,12 +229,12 @@ try {
   await verifier('S17.13 créer un ouvrage (famille de type ouvrage, sans prix d\'achat ni composant) ; un prix d\'achat est refusé ; lire_ouvrage d\'un ouvrage vide', async () => {
     famOuv = ok(await ex({ action: 'creer_famille', nom: 'Ouvrages', type: 'ouvrage' })).famille;
     famTexte = ok(await ex({ action: 'creer_famille', nom: 'Textes', type: 'texte' })).famille;
-    prise = ok(await ex({ action: 'creer_article', article: { libelle: 'Prise double', unite: 'u', prixAchat: '100', marge: '20', familleId: sousA.id } })).article;
-    simple = ok(await ex({ action: 'creer_article', article: { libelle: 'Prise simple', unite: 'u', prixAchat: '50', marge: '20', familleId: sousA.id } })).article;
-    const refuse = await ex({ action: 'creer_article', article: { libelle: 'Pose refusée', unite: 'u', prixAchat: '10', familleId: famOuv.id } });
+    prise = ok(await ex({ action: 'creer_article', article: { libelle: 'Douille E27', unite: 'u', prixAchat: '100', marge: '20', familleId: sousA.id } })).article;
+    simple = ok(await ex({ action: 'creer_article', article: { libelle: 'Boîte de dérivation', unite: 'u', prixAchat: '50', marge: '20', familleId: sousA.id } })).article;
+    const refuse = await ex({ action: 'creer_article', article: { libelle: 'Ouvrage refusé', unite: 'u', prixAchat: '10', familleId: famOuv.id } });
     assert.equal(refuse.ok, false);
     assert.ok(refuse.erreurs.prixAchat, JSON.stringify(refuse));
-    ouv = ok(await ex({ action: 'creer_article', article: { libelle: 'Pose de prises', unite: 'u', familleId: famOuv.id } })).article;
+    ouv = ok(await ex({ action: 'creer_article', article: { libelle: 'Pose de luminaires', unite: 'u', familleId: famOuv.id } })).article;
     assert.equal(ouv.type, 'ouvrage');
     assert.equal(ouv.prixAchat, null);
     assert.equal(ouv.prixVente, null);
@@ -290,7 +295,7 @@ try {
     } finally { await c.query('rollback'); c.release(); }
   });
   await verifier('S17.16 vraie concurrence : deux ajouter_composant de deux articles avec le même attendu (pool de 2) → un ok, un conflit, une ligne, un signal ; la mise à jour à vide n\'écrit aucun journal d\'article', async () => {
-    const vide = ok(await ex({ action: 'creer_article', article: { libelle: 'Pose concurrente', unite: 'u', familleId: famOuv.id } })).article;
+    const vide = ok(await ex({ action: 'creer_article', article: { libelle: 'Ouvrage concurrent', unite: 'u', familleId: famOuv.id } })).article;
     const journal = (table, id = null) => Number(admin(`select count(*) from public.journal_modifications where table_nom = '${table}'${id ? ` and enregistrement_id = '${id}'` : ''}`));
     const jArticle = journal('articles_vente', vide.id);
     const jComposants = journal('ouvrages_composants');
@@ -340,6 +345,237 @@ try {
       assert.ok(ok(await ex({ action: 'lister_articles', actif: 'tous' })).articles.every((a) => a.type !== 'ouvrage'));
     } finally { espace = 'espace-a'; }
     assert.equal(nbComposants(ouv.id), 1);
+  });
+
+  // ———————————————————— PR 5-2 : prix d'achat réels (S17.13 à S17.39 sont laissés à la 3c-2). Les factures suivent le chemin de `peupler` (aides.inc) :
+  // le robot écrit la facture et ses lignes, la personne l'accepte, puis valider_rapprochement ; dates calculées d'après le jour de Paris. UNE session psql
+  // (les aides vivent dans pg_temp), en administrateur. Données inventées (« PR52 »).
+  const AIDES = path.join(RACINE_DEPOT, 'outils/base/tests/aides.inc');
+  const SQL_PRIX = `
+select set_config('app.par_ou', 'ecran', false);
+create or replace function pg_temp.facture_pr52(p_siren text, p_num text, p_jours int, p_ref text, p_m numeric) returns uuid language plpgsql as $f$
+declare v_f uuid; v_role text := current_user; v_qui text := current_setting('app.utilisateur');
+begin
+  perform pg_temp.robot('n8n');
+  insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, extraction)
+  values ('Fournisseur PR52', p_num, (now() at time zone 'Europe/Paris')::date - p_jours, p_m, 0, p_m,
+          jsonb_build_object('numero', p_num, 'fournisseur', jsonb_build_object('siren', p_siren))) returning id into v_f;
+  perform public.remplacer_lignes_facture(v_f, jsonb_build_array(jsonb_build_object('reference_fournisseur', p_ref, 'designation', 'Ciment 25 kg PR52',
+     'quantite', 1, 'unite', 'sac', 'prix_unitaire_ht', p_m, 'montant_ht', p_m, 'taux_tva', 20)), 'n8n');
+  perform pg_temp.redevenir(v_role, v_qui);
+  return v_f;
+end $f$;
+grant execute on function pg_temp.facture_pr52(text, text, int, text, numeric) to public;
+set role porte;
+do $d$
+declare v_qui text := 'alice-pr52@exemple.test'; v_s text := pg_temp.siren('7700001'); v_ag uuid; v_ref uuid; f1 uuid; f2 uuid;
+begin
+  perform pg_temp.entrer('espace-a', v_qui);
+  select a.agence_id into v_ag from public.creer_agence_et_fournisseur(v_s || '00012', null, 'Fournisseur PR52', 'Agence PR52', 'Ville PR52', v_qui) a;
+  v_ref := public.creer_article_reference('Ciment 25 kg PR52', 'sac', v_qui);
+  f1 := pg_temp.facture_pr52(v_s, 'PR52-1', 40, 'REF-PR52', 100);   -- sac à 100 € il y a 40 jours
+  f2 := pg_temp.facture_pr52(v_s, 'PR52-2', 5, 'REF-PR52', 115);    -- sac à 115 € il y a 5 jours : +15 % en 6 mois
+  update public.factures set statut = 'acceptee', etablissement_id = v_ag, decide_par = v_qui, decide_par_id = gen_random_uuid() where id in (f1, f2);
+  perform public.valider_rapprochement((select id from public.articles_fournisseur where reference = 'REF-PR52'), v_ref, 1, v_qui);
+  perform public.creer_article_reference('Sable PR52', 'sac', v_qui);
+  perform public.creer_article_reference('Ancien ciment PR52', 'sac', v_qui);
+  update public.articles_reference set actif = false where nom = 'Ancien ciment PR52';
+  perform pg_temp.entrer('espace-b', 'bob-pr52@exemple.test');
+  perform public.creer_article_reference('Ciment B PR52', 'sac', 'bob-pr52@exemple.test');
+end $d$;`;
+  const idReference = (nom) => admin(`select id from public.articles_reference where nom = '${nom}'`);
+  const liensDe = (articleId, actif = null) => Number(admin(`select count(*) from public.articles_vente_references where article_vente_id = '${articleId}'${actif === null ? '' : ` and actif = ${actif}`}`));
+  let cg = null; // « Ciment gris PR52 », vendu au kg
+  let ciment = null;
+  let sable = null;
+  let textes = null;
+  await verifier('S17.40 (R2, R5, R6) lier depuis le service : 115 € le sac de 25 kg → 4,60 € le kg, écart 15 % avec la fiche à 4,00 €, +15 % en 6 mois → alerte ; par_ou, cree_par ; journal : une ligne pour le lien, aucune pour le verrou de l\'article', async () => {
+    const x = psql('plan', ['-At', '-f', AIDES, '-c', SQL_PRIX]);
+    if (x.status) throw new Error(x.stderr);
+    const refs = ok(await ex({ action: 'lister_references', recherche: 'PR52' })).references;
+    assert.deepEqual(refs.map((r) => r.nom), ['Ciment 25 kg PR52', 'Sable PR52'], 'actifs seulement, rien de espace-b');
+    [ciment, sable] = refs;
+    assert.equal(ciment.uniteReference, 'sac');
+    cg = ok(await ex({ action: 'creer_article', article: { libelle: 'Ciment gris PR52', unite: 'kg', prixAchat: '4,00', familleId: famA.id } })).article;
+    const journalArticle = () => Number(admin(`select count(*) from public.journal_modifications where table_nom = 'articles_vente' and enregistrement_id = '${cg.id}'`));
+    const n0 = journalArticle();
+    const signauxAvant = signaux.length;
+    const r = ok(await ex({ action: 'lier_reference', articleId: cg.id, referenceId: ciment.id, quantite: '25', attendu: cg.modifieLe }));
+    assert.deepEqual([r.resume.dernierPrix, r.resume.ecartFichePct, r.resume.variation6MoisPct, r.resume.premierPrix6Mois, r.resume.nbLignes, r.resume.nbLignes6Mois, r.resume.alerte], [4.6, 15, 15, 4, 2, 2, true]);
+    assert.equal(r.resume.dernierFournisseur, 'Fournisseur PR52');
+    assert.equal(r.lignes.length, 2);
+    assert.deepEqual([r.lignes[0].prixUniteVente, r.lignes[0].prixUniteReference, r.lignes[0].quantite, r.lignes[1].prixUniteVente], [4.6, 115, 25, 4]);
+    assert.match(r.lignes[0].datePrix, /^\d{4}-\d{2}-\d{2}$/);
+    assert.deepEqual(r.liens.map((l) => [l.nom, l.quantite, l.referenceActive]), [['Ciment 25 kg PR52', 25, true]]);
+    assert.notEqual(r.article.modifieLe, cg.modifieLe, 'l\'article est daté par le verrou');
+    assert.equal(journalArticle(), n0, 'le verrou (mise à jour sans changement) ne laisse aucune ligne de journal');
+    assert.equal(admin(`select par_ou || '|' || cree_par || '|' || espace_id from public.articles_vente_references where article_vente_id = '${cg.id}'`), `ecran|${EMAIL}|espace-a`);
+    assert.equal(admin(`select count(*) from public.journal_modifications where table_nom = 'articles_vente_references' and enregistrement_id = (select id from public.articles_vente_references where article_vente_id = '${cg.id}')`), '1');
+    assert.deepEqual(signaux.slice(signauxAvant), [{ espace: 'espace-a', objet: 'articles' }]);
+    const t = JSON.stringify(r);
+    for (const k of ['factureId', 'fournisseurId', 'etablissementId', 'ligneId', 'lienId', 'derniereFactureId']) assert.ok(!t.includes(`"${k}"`), k);
+    const liste = ok(await ex({ action: 'lister_articles', recherche: 'PR52' })).articles;
+    assert.equal(liste[0].prixReel.alerte, true);
+    assert.equal(ok(await ex({ action: 'lire_article', id: cg.id })).article.prixReel.dernierPrix, 4.6);
+    cg = r.article;
+  });
+  await verifier('S17.41 (R3) refus avant d\'écrire : article interne de espace-b (invisible), désactivé, doublon, quantité, ligne de texte ; le même attendu passe ensuite ; la base refuse aussi si on contourne le service (23503, P0001)', async () => {
+    const avant = admin(`select modifie_le from public.articles_vente where id = '${cg.id}'`);
+    assert.deepEqual(await ex({ action: 'lier_reference', articleId: cg.id, referenceId: idReference('Ciment B PR52'), attendu: cg.modifieLe }), { ok: false, erreurs: { referenceId: db.MESSAGE_REFERENCE_INTROUVABLE } });
+    assert.deepEqual(await ex({ action: 'lier_reference', articleId: cg.id, referenceId: idReference('Ancien ciment PR52'), attendu: cg.modifieLe }), { ok: false, erreurs: { referenceId: db.MESSAGE_REFERENCE_INACTIVE } });
+    assert.deepEqual(await ex({ action: 'lier_reference', articleId: cg.id, referenceId: ciment.id, attendu: cg.modifieLe }), { ok: false, erreurs: { referenceId: db.MESSAGE_LIEN_DOUBLON } });
+    assert.deepEqual(await ex({ action: 'lier_reference', articleId: cg.id, referenceId: sable.id, quantite: '0', attendu: cg.modifieLe }), { ok: false, erreurs: { quantite: db.MESSAGES_QUANTITE.positive } });
+    textes = ok(await ex({ action: 'creer_famille', nom: 'Textes PR52', type: 'texte' })).famille;
+    const cond = ok(await ex({ action: 'creer_article', article: { libelle: 'Conditions PR52', familleId: textes.id } })).article;
+    assert.equal(cond.type, 'texte');
+    assert.deepEqual(await ex({ action: 'lier_reference', articleId: cond.id, referenceId: ciment.id, attendu: cond.modifieLe }), { ok: false, erreurs: { general: db.MESSAGE_LIEN_TEXTE } });
+    assert.equal(liensDe(cg.id), 1);
+    assert.equal(liensDe(cond.id), 0);
+    assert.equal(admin(`select modifie_le from public.articles_vente where id = '${cg.id}'`), avant, 'aucun refus n\'a daté l\'article');
+    const m = ok(await ex({ action: 'modifier_lien', articleId: cg.id, referenceId: ciment.id, quantite: '50', attendu: cg.modifieLe }));
+    assert.equal(m.resume.dernierPrix, 2.3, '115 € / 50');
+    cg = ok(await ex({ action: 'modifier_lien', articleId: cg.id, referenceId: ciment.id, quantite: '25,000', attendu: m.article.modifieLe })).article;
+    const c = await pool.connect();
+    try {
+      await c.query('begin');
+      await c.query('set local role porte');
+      await c.query("select set_config('app.espace_id', 'espace-a', true), set_config('app.utilisateur', 'lea@exemple.fr', true), set_config('app.par_ou', 'ecran', true)");
+      await c.query('savepoint s');
+      await assert.rejects(c.query('insert into public.articles_vente_references (article_vente_id, article_reference_id) values ($1, $2)', [cg.id, idReference('Ciment B PR52')]),
+        (e) => e.code === '23503' && e.constraint === 'articles_vente_references_reference_fk');
+      await c.query('rollback to savepoint s');
+      await assert.rejects(c.query('insert into public.articles_vente_references (article_vente_id, article_reference_id) values ($1, $2)', [cond.id, ciment.id]),
+        (e) => e.code === 'P0001' && e.detail === 'lien_article_texte' && Object.hasOwn(db.DETAILS_P0001, e.detail));
+    } finally { await c.query('rollback'); c.release(); }
+  });
+  await verifier('S17.42 (R4, R8) un article lié ne devient pas texte (liens intacts) ; délier = actif false (jamais archive_le) ; lier de nouveau = ligne neuve ; désactiver l\'article garde ses liens', async () => {
+    assert.deepEqual(await ex({ action: 'modifier_article', id: cg.id, patch: { familleId: textes.id }, attendu: cg.modifieLe }), { ok: false, erreurs: { familleId: db.MESSAGE_ARTICLE_LIE } });
+    assert.equal(liensDe(cg.id, true), 1);
+    assert.equal(ok(await ex({ action: 'lire_article', id: cg.id })).article.type, 'fourniture');
+    const d = ok(await ex({ action: 'delier_reference', articleId: cg.id, referenceId: ciment.id, attendu: cg.modifieLe }));
+    assert.equal(d.resume, null);
+    assert.equal(admin(`select actif::text || '|' || coalesce(archive_le::text, 'vide') from public.articles_vente_references where article_vente_id = '${cg.id}'`), 'false|vide');
+    const l = ok(await ex({ action: 'lier_reference', articleId: cg.id, referenceId: ciment.id, quantite: 25, attendu: d.article.modifieLe }));
+    assert.equal(liensDe(cg.id), 2);
+    assert.equal(liensDe(cg.id, true), 1);
+    const des = ok(await ex({ action: 'activer_article', id: cg.id, actif: false, attendu: l.article.modifieLe })).article;
+    assert.equal(liensDe(cg.id, true), 1, 'désactiver ne touche pas aux liens');
+    cg = ok(await ex({ action: 'activer_article', id: cg.id, actif: true, attendu: des.modifieLe })).article;
+    assert.equal(ok(await ex({ action: 'lire_prix_reel', id: cg.id })).resume.dernierPrix, 4.6);
+  });
+  await verifier('S17.43 (R9) vraie concurrence : deux lier_reference de deux articles internes sur le même article avec le même attendu (pool de 2) → un seul ok, l\'autre conflit, une seule ligne de lien, un seul signal', async () => {
+    const neuf = ok(await ex({ action: 'creer_article', article: { libelle: 'Ciment blanc PR52', unite: 'kg', prixAchat: 5, familleId: famA.id } })).article;
+    await new Promise((r) => { setTimeout(r, 5); }); // la garde tient à la milliseconde (remarque de Fable)
+    const pool2 = new pg.Pool({ host: racine, port, user: 'porte_fn', database: 'plan', max: 2, types: creerTypes(pg.types) });
+    try {
+      const signaux2 = [];
+      const service2 = db.creerDevisBase({
+        lireConfiguration: async () => pb.validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'plan', utilisateur: 'porte_fn', mot_de_passe: 'x', espace: 'espace-a', bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [] })),
+        ouvrirConnexion: async () => { const c = await pool2.connect(); return { interroger: (s, v) => (v?.length ? c.query(s, v) : c.query(s)), liberer: (x) => c.release(x ? true : undefined) }; },
+        signaler: async (e, objet) => { signaux2.push({ espace: e, objet }); },
+      });
+      const ex2 = (referenceId) => service2.executer({ voie: 'navigateur', email: 'Lea@Exemple.fr', mentions: { role: 'authenticated', espace_base: 'espace-a' } },
+        { action: 'lier_reference', articleId: neuf.id, referenceId, quantite: '25', attendu: neuf.modifieLe });
+      const rs = await Promise.all([ex2(ciment.id), ex2(sable.id)]);
+      assert.equal(rs.filter((r) => r.ok === true).length, 1, JSON.stringify(rs.map((r) => r.erreurs ?? 'ok')));
+      assert.deepEqual(rs.find((r) => r.ok !== true), { ok: false, code: 'conflit', erreurs: { general: 'Cet article a été modifié entre-temps : recharge-le.' } });
+      assert.equal(liensDe(neuf.id), 1);
+      assert.deepEqual(signaux2, [{ espace: 'espace-a', objet: 'articles' }]);
+    } finally { await pool2.end(); }
+  });
+  await verifier('S17.44 (R5) espace-b : ne voit ni les articles internes, ni le prix réel, ni l\'article de espace-a', async () => {
+    espace = 'espace-b';
+    try {
+      assert.deepEqual(ok(await ex({ action: 'lister_references', recherche: 'PR52' })).references.map((r) => r.nom), ['Ciment B PR52']);
+      assert.equal((await ex({ action: 'lire_prix_reel', id: cg.id })).code, 'introuvable');
+      assert.deepEqual(ok(await ex({ action: 'lister_liens' })).liens, []);
+    } finally { espace = 'espace-a'; }
+    const liens = ok(await ex({ action: 'lister_liens' }));
+    assert.ok(liens.liens.some((l) => l.article === 'Ciment gris PR52' && l.articleInterne === 'Ciment 25 kg PR52' && l.quantite === 25 && l.dernierPrix === 4.6));
+    assert.ok(!JSON.stringify(liens).includes(cg.id));
+  });
+
+  // ———————————————— PR 4 : recherche approchée (pg_trgm), phrase → article, voies d'assistant. M13.8 (drop extension) est la DERNIÈRE vérification du fichier.
+  const prises = {};
+  await verifier('M13.0 catalogue d\'essai : Prise double (sous-famille), Prise simple (code PD16), Interrupteur double (divers, sans famille), Câble 3G2,5, Prise double ancienne désactivée ; Prise double dans espace-b', async () => {
+    espace = 'espace-a';
+    prises.double = ok(await ex({ action: 'creer_article', article: { libelle: 'Prise double', unite: 'u', prixAchat: 100, marge: 20, familleId: sousA.id } })).article;
+    prises.simple = ok(await ex({ action: 'creer_article', article: { libelle: 'Prise simple', unite: 'u', prixAchat: 80, code: 'PD16', familleId: famA.id } })).article;
+    prises.inter = ok(await ex({ action: 'creer_article', article: { libelle: 'Interrupteur double', unite: 'u', prixAchat: 50, type: 'divers' } })).article;
+    ok(await ex({ action: 'creer_article', article: { libelle: 'Câble 3G2,5', unite: 'm', prixAchat: 2 } }));
+    const ancienne = ok(await ex({ action: 'creer_article', article: { libelle: 'Prise double ancienne', unite: 'u', prixAchat: 90 } })).article;
+    ok(await ex({ action: 'activer_article', id: ancienne.id, actif: false, attendu: ancienne.modifieLe }));
+    prises.ancienne = ancienne;
+    espace = 'espace-b';
+    prises.autreEspace = ok(await ex({ action: 'creer_article', article: { libelle: 'Prise double', unite: 'u', prixAchat: 100 } })).article;
+    espace = 'espace-a';
+  });
+  const LEA_CLAUDE = { voie: 'assistant_claude', email: 'Lea@Exemple.fr' };
+  const cherche = (demande, appelant = LEA_CLAUDE) => service.executer(appelant, { action: 'rechercher_articles', ...demande });
+  await verifier('M13.1 rechercher_articles « prise double » : Prise double en tête, ni l\'article désactivé ni celui de espace-b, méthode trigrammes, prix de vente du service', async () => {
+    const r = ok(await cherche({ texte: 'prise double' }));
+    assert.equal(r.methode, 'trigrammes');
+    assert.equal(r.articles[0].id, prises.double.id, JSON.stringify(r.articles.map((a) => [a.libelle, a.ressemblance])));
+    assert.equal(r.articles[0].ressemblance, 1);
+    assert.deepEqual([r.articles[0].prixVente, r.articles[0].margeAppliquee], [120, 20]);
+    const ids = r.articles.map((a) => a.id);
+    assert.ok(!ids.includes(prises.ancienne.id) && !ids.includes(prises.autreEspace.id));
+    for (const c of db.COLONNES_JAMAIS_RENDUES) assert.ok(!(c in r.articles[0]), c);
+    console.log(`     (${r.articles.map((a) => `${a.libelle} ${a.ressemblance}`).join(' ; ')})`);
+  });
+  await verifier('M13.2 faute de frappe « prise doubel » : Prise double encore trouvée (en tête)', async () => {
+    const r = ok(await cherche({ texte: 'prise doubel' }));
+    assert.equal(r.articles[0]?.id, prises.double.id, JSON.stringify(r.articles.map((a) => [a.libelle, a.ressemblance])));
+  });
+  await verifier('M13.3 code exact « pd16 » en tête', async () => {
+    const r = ok(await cherche({ texte: 'pd16' }));
+    assert.equal(r.articles[0]?.id, prises.simple.id, JSON.stringify(r.articles.map((a) => a.libelle)));
+  });
+  await verifier('M13.4 filtres famille (avec sous-famille) et type ; limite respectée', async () => {
+    const f = ok(await cherche({ texte: 'prise double', familleId: famA.id })).articles.map((a) => a.id);
+    assert.ok(f.includes(prises.double.id) && f.includes(prises.simple.id) && !f.includes(prises.inter.id), 'famille et sa sous-famille');
+    const t = ok(await cherche({ texte: 'double', type: 'divers' })).articles.map((a) => a.id);
+    assert.deepEqual(t, [prises.inter.id]);
+    assert.equal(ok(await cherche({ texte: 'prise', limite: 1 })).articles.length, 1);
+  });
+  await verifier('M13.5 interpreter_phrase « 3 prises doubles » : quantité 3, premier candidat Prise double à 120 € HT, aucune clé prixAchat', async () => {
+    const r = ok(await service.executer({ voie: 'assistant_chatgpt', email: EMAIL }, { action: 'interpreter_phrase', phrase: '3 prises doubles' }));
+    assert.equal(r.quantite, 3);
+    assert.equal(r.candidats[0].articleId, prises.double.id);
+    assert.equal(r.candidats[0].prixVenteHT, 120);
+    assert.ok(!JSON.stringify(r).includes('prixAchat') && !JSON.stringify(r).includes('"marge"'));
+    console.log(`     (décision : ${r.decision}, méthode : ${r.methode})`);
+  });
+  await verifier('M13.6 écriture par assistant_claude puis assistant_chatgpt : par_ou assistant:claude / assistant:chatgpt, cree_par = l\'e-mail', async () => {
+    const a1 = ok(await service.executer(LEA_CLAUDE, { action: 'creer_article', article: { libelle: 'Boîte d\'encastrement', unite: 'u', prixAchat: 1 } })).article;
+    const a2 = ok(await service.executer({ voie: 'assistant_chatgpt', email: 'marc@exemple.fr' }, { action: 'creer_article', article: { libelle: 'Gaine ICTA', unite: 'm', prixAchat: 1 } })).article;
+    assert.equal(admin(`select par_ou || '|' || cree_par from public.articles_vente where id = '${a1.id}'`), `assistant:claude|${EMAIL}`);
+    assert.equal(admin(`select par_ou || '|' || cree_par from public.articles_vente where id = '${a2.id}'`), 'assistant:chatgpt|marc@exemple.fr');
+  });
+  await verifier('M13.7 voie assistant sans compte autorisé : refus, aucune connexion prise au pool', async () => {
+    const avant = connexions;
+    for (const appelant of [{ voie: 'assistant', email: 'intrus@exemple.fr' }, { voie: 'assistant_claude', email: '' }, { voie: 'assistant_chatgpt', email: 'intrus@exemple.fr' }]) {
+      await assert.rejects(service.executer(appelant, { action: 'rechercher_articles', texte: 'prise' }), (e) => e.code === 'acces_refuse');
+    }
+    const sansListe = db.creerDevisBase({ lireConfiguration: async () => { throw new Error('jamais lue'); }, ouvrirConnexion: ouvrir }); // estCompteAutorise absent : fermé
+    await assert.rejects(sansListe.executer({ voie: 'assistant', email: EMAIL }, { action: 'lister_familles' }), (e) => e.code === 'acces_refuse');
+    assert.equal(connexions, avant);
+  });
+  await verifier('M13.9 (information) explain de la requête trigrammes : l\'index articles_vente_libelle_trgm est-il utilisé ?', async () => {
+    const plan = (avecSeqscan) => admin(`set pg_trgm.word_similarity_threshold = 0.3; ${avecSeqscan ? '' : 'set enable_seqscan = off; '}explain (costs off) select id from public.articles_vente where libelle_normalise %> public.normaliser_texte('prise double')`);
+    const normal = plan(true);
+    const force = plan(false);
+    console.log(`     (plan normal : ${normal.includes('articles_vente_libelle_trgm') ? 'index trigramme utilisé' : 'pas d\'index (petit jeu : lecture complète)'} ; seqscan coupé : ${force.includes('articles_vente_libelle_trgm') ? 'index trigramme utilisé' : 'index NON utilisé'})`);
+  });
+  await verifier('M13.8 (DERNIÈRE) l\'administrateur enlève pg_trgm : rechercher_articles marche encore, méthode mots, Prise double trouvée', async () => {
+    admin('drop extension pg_trgm cascade');
+    const r = ok(await cherche({ texte: 'prise double' }));
+    assert.equal(r.methode, 'mots');
+    assert.equal(r.articles[0]?.id, prises.double.id, JSON.stringify(r.articles.map((a) => [a.libelle, a.ressemblance])));
+    assert.ok(!r.articles.some((a) => a.id === prises.ancienne.id || a.id === prises.autreEspace.id));
+    const p = ok(await service.executer(LEA_CLAUDE, { action: 'interpreter_phrase', phrase: '3 prises doubles' }));
+    assert.equal(p.candidats[0]?.articleId, prises.double.id);
+    assert.equal(p.methode, 'mots');
   });
   await pool.end();
 } catch (e) {

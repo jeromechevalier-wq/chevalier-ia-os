@@ -39,7 +39,8 @@ const REFUS_TYPE = 'Un ouvrage reste dans une famille de type Ouvrage. Pour en f
 const UNITES = ['u', 'm', 'ml', 'm2', 'm3', 'kg', 't', 'l', 'lot', 'forfait', 'h', 'jour', 'ens', 'paire', 'semaine', 'mois'];
 /** Les seules actions que l'écran a le droit d'envoyer (O14). */
 const ACTIONS_APPELEES = ['lister_articles', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'poser_familles_depart',
-  'lire_article', 'lister_unites', 'creer_article', 'modifier_article', 'activer_article', 'lire_ouvrage', 'ajouter_composant', 'modifier_composant', 'retirer_composant'];
+  'lire_article', 'lister_unites', 'creer_article', 'modifier_article', 'activer_article', 'lire_ouvrage', 'ajouter_composant', 'modifier_composant', 'retirer_composant',
+  'lire_prix_reel']; // fusion avec la PR 5-2 : « Modifier l'article » d'un article simple lit aussi le prix réel (jamais pour un ouvrage : O14)
 const verifierActions = (appels) => { for (const a of appels) expect(ACTIONS_APPELEES).toContain(a.action); };
 
 // Prix que le vrai service rendrait, par composition (« id:quantité » séparés par des virgules, dans l'ordre). Rien n'est calculé ici.
@@ -108,6 +109,7 @@ async function simulerServeur(page, { articles = [], composants = {}, prix = PRI
     if (!a) return route.fulfill(refus({ general: MESSAGE_INTROUVABLE }, 'introuvable'));
     if (c.action === 'lire_article') return route.fulfill(ok({ ok: true, article: rendu(a) }));
     if (c.action === 'lire_ouvrage') return route.fulfill(reponseOuvrage(a));
+    if (c.action === 'lire_prix_reel') return route.fulfill(ok({ ok: true, article: { ...rendu(a), prixReel: null }, liens: [], resume: null, lignes: [] })); // PR 5-2 : aucun lien
     if (c.attendu !== a.modifieLe) return route.fulfill(refus({ general: MESSAGE_CONFLIT }, 'conflit'));
     const q = (v) => Number(String(v).replace(',', '.'));
     if (c.action === 'ajouter_composant') { etat.composants[a.id] = [...lignes(a.id), { composantId: c.composantId, quantite: q(c.quantite) }]; a.modifieLe = date(); return route.fulfill(reponseOuvrage(a)); }
@@ -201,6 +203,9 @@ test('O2 ajouter un composant : envoi exact, liste et résumé tels que rendus ;
   await ouvrirOuvrage(page);
   expect(appels.filter((a) => a.action === 'lire_article').at(-1)).toEqual({ action: 'lire_article', id: 'o1' });
   expect(appels.filter((a) => a.action === 'lire_ouvrage').at(-1)).toEqual({ action: 'lire_ouvrage', id: 'o1' });
+  // Fusion avec la PR 5-2 : un ouvrage n'a pas de prix réel (bloc caché, aucune lecture).
+  expect(appels.filter((a) => a.action === 'lire_prix_reel')).toHaveLength(0);
+  await expect(page.locator('[data-zone="liens"]')).toBeHidden();
   await recherche(page).fill('Pr');
   const resultats = bloc(page).locator('[data-action="ajouter-composant"]');
   await expect(resultats).toHaveCount(2);

@@ -15,6 +15,10 @@ import * as D from './donnees.js';
 import { classerErreurAppel, preparerArticle, messagesRefus } from './logique.js';
 import * as F from './fiche-logique.js';
 import { blocComposition } from './composition-ouvrage.js';
+import { blocPrixReels } from './prix-reels.js';
+
+/** Le bloc « Prix d'achat réels » (PR 5-2) se montre selon le type ENREGISTRÉ de l'article : ni ligne de texte, ni ouvrage. */
+const avecPrixReels = (type) => type !== 'texte' && type !== 'ouvrage';
 
 /** Chargeur des unités, une fois par ouverture de l'écran (un échec se retente à la fiche suivante). Rend `() => Promise<{ unites } | { erreur }>`. */
 export function chargeurUnites() {
@@ -149,12 +153,22 @@ export async function ouvrirFicheArticle(options) {
     surCode: (c) => { if (c === 'conflit') { zoneConflit.hidden = false; montrerBas(); } if (c === 'introuvable') { introuvable = true; maj(); } },
     surEcrit: () => recharger(),
   }) : null;
+  // Prix d'achat réels (PR 5-2) : seulement dans « Modifier l'article ». Ses gestes s'enregistrent tout de suite et rangent l'« attendu » rendu par le service.
+  const prixReels = lu ? blocPrixReels({
+    articleId: id, uniteVente: lu.unite, articleActif: lu.actif !== false, obtenirAttendu: () => attendu, poserAttendu: (m) => { attendu = m; },
+    surRefusFiche: (r) => montrerRefus(r), recharger,
+  }) : null;
+  if (prixReels) {
+    prixReels.element.hidden = !avecPrixReels(lu.type);
+    prix.bloc.append(prixReels.badgeChamp); // le badge « Hausse » près de « Prix d'achat HT »
+  }
 
   const corps = h('div', { class: 'pile formulaire-creation devisbase-fiche' },
     libelle.bloc, blocs.familleId.bloc,
     h('div', { class: 'ligne-champs devisbase-ligne-champs' }, blocs.unite.bloc, prix.bloc, marge.bloc),
     ligneVente,
     composition?.element ?? null,
+    prixReels?.element ?? null,
     h('div', { class: 'ligne-champs devisbase-ligne-champs' }, code.bloc, blocs.tauxTva.bloc),
     plus, rares, general, zoneConflit);
 
@@ -249,6 +263,10 @@ export async function ouvrirFicheArticle(options) {
       effacerErreurs();
       poserValeurs(lu);
       maj();
+      if (prixReels) {
+        prixReels.element.hidden = !avecPrixReels(lu.type);
+        if (!prixReels.element.hidden) prixReels.charger();
+      }
       libelle.input.focus();
     } finally { boutonRecharger.disabled = false; }
   }
@@ -260,6 +278,7 @@ export async function ouvrirFicheArticle(options) {
     effacerErreurs();
     try {
       await composition?.attendre(); // un geste sur les composants en cours : Enregistrer part avec l'attendu qu'il rend
+      await prixReels?.attendre(); // un geste de lien en cours : Enregistrer part après lui, avec l'« attendu » qu'il a rendu
       const type = typeCourant();
       const r = lu ? await D.modifierArticle(id, changements(), attendu) : await D.creerArticle(F.articleACreer(saisie(), type));
       if (r?.ok === true) {
@@ -292,6 +311,7 @@ export async function ouvrirFicheArticle(options) {
         titre: 'Désactiver cet article ?', message: F.MESSAGE_DESACTIVER, libelleOk: 'Désactiver',
         faire: async () => {
           let r;
+          await prixReels?.attendre();
           try { r = await D.activerArticle(id, false, attendu); } catch (e) { dire(classerErreurAppel(e).message); throw e; }
           if (r?.ok !== true) { montrerRefus(r); throw new Error('refus'); }
           attenduRemise = r.article?.modifieLe ?? null; // « Annuler » part avec le modifieLe rendu par la désactivation
@@ -315,6 +335,7 @@ export async function ouvrirFicheArticle(options) {
     effacerErreurs();
     await composition?.attendre();
     try {
+      await prixReels?.attendre(); // un « Délier » encore en route : Réactiver part après lui, avec l'« attendu » qu'il a rendu
       const r = await D.activerArticle(id, true, attendu);
       if (r?.ok === true) { toast('Article réactivé'); recharger(); return true; }
       montrerRefus(r);
@@ -327,6 +348,9 @@ export async function ouvrirFicheArticle(options) {
     }
   }
 
+  /** Un appel de la fiche, un geste de lien (PR 5-2) ou un geste sur les composants (PR 3c-2) est en route. */
+  const occupe = () => enCours || prixReels?.occupe() === true || composition?.occupe() === true;
+
   poserValeurs(lu);
   effacerErreurs();
   maj();
@@ -335,12 +359,13 @@ export async function ouvrirFicheArticle(options) {
     titre: lu ? 'Modifier l’article' : 'Ajouter un article',
     classe: 'dialogue-formulaire devisbase-dialogue-fiche',
     contenu: corps,
-    peutFermer: () => !enCours, // Échap, croix ou clic à côté pendant un appel : la fenêtre reste (le message du serveur doit pouvoir s'afficher)
+    // Échap, croix ou clic à côté pendant un appel (geste de lien ou de composant compris) : la fenêtre reste (le message du serveur doit pouvoir s'afficher)
+    peutFermer: () => !occupe(),
     boutons: [
       ...(lu ? [actif
         ? { libelle: 'Désactiver', valeur: 'desactive', avantFermeture: desactiver }
         : { libelle: 'Réactiver', valeur: 'reactive', avantFermeture: reactiver }] : []),
-      { libelle: 'Annuler', valeur: false, avantFermeture: () => !enCours },
+      { libelle: 'Annuler', valeur: false, avantFermeture: () => !occupe() },
       { libelle: 'Enregistrer', valeur: true, style: 'principal', desactive: true, avantFermeture: tenter },
     ],
     auMontage: ({ boite, boutons, fermer }) => {
@@ -349,6 +374,7 @@ export async function ouvrirFicheArticle(options) {
       if (lu) { boutonGauche = boutons[0]; boutonGauche.dataset.action = actif ? 'desactiver-article' : 'reactiver-article'; }
       maj();
       if (focusComposants && composition) composition.focusRecherche(); // avant le focus automatique de la fenêtre (qui ne vole pas un focus déjà dans la boîte)
+      if (prixReels && !prixReels.element.hidden) prixReels.charger(); // en plus de lire_article : ne change pas l'« attendu »
       corps.addEventListener('input', maj);
       corps.addEventListener('change', maj);
       boite.addEventListener('keydown', async (e) => {

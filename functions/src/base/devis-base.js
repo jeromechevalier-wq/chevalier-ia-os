@@ -2,11 +2,18 @@
 // dans la base Cloud SQL d'une maison (tables articles_vente et familles_articles, migration 014). Décision de Jérôme du 28/11/2026 : les écritures du Devis
 // passent par une fonction de notre serveur, À PART des Achats (aucun fichier des Achats n'est modifié), jamais par n8n.
 // Même transaction que la porte (creerAccesBase de porte-base.js) : begin → set local role porte → espace du SECRET, utilisateur = e-mail vérifié,
-// par_ou = « ecran » (voie navigateur) ou « assistant » → travail → commit. L'espace ne vient JAMAIS de la demande.
+// par_ou = « ecran » (voie navigateur), « assistant:claude » / « assistant:chatgpt » / « assistant » (voies d'assistant) → travail → commit. L'espace ne vient JAMAIS de la demande.
+// Règle « une porte par action » (28/11/2026) : l'écran (fonction devisBase) ET l'assistant (outils MCP *_vente, mcp/outils/devis-base.js, PR 4) passent par CE service ;
+// les outils MCP n'en sont qu'une présentation (aucune règle, garde ni SQL dans mcp/).
 // Garde-fous (chacun verrouillé par un test : tests/devisbase-service.test.js, et outils/base/tester-devisbase.mjs contre un vrai PostgreSQL) :
-//  1. voies : navigateur et assistant seulement (n8n refusé avant d'ouvrir la base) ; mentions du jeton (role, espace_base) exigées pour la voie navigateur ;
+//  1. voies : navigateur et voies d'assistant seulement (n8n refusé avant d'ouvrir la base) ; mentions du jeton (role, espace_base) exigées pour la voie navigateur ;
+//     voies d'assistant (assistant, assistant_claude, assistant_chatgpt, PR 4) : e-mail parmi les comptes autorisés de la maison (estCompteAutorise injecté),
+//     FERMÉ par défaut (estCompteAutorise absent ou en erreur = refus), contrôlé avant de lire la configuration et avant d'ouvrir la base ;
+//     voies d'assistant limitées aux actions de ACTIONS_ASSISTANT (jamais les familles), refus contrôlé au même endroit ;
 //  2. listes fermées : tables, colonnes rendues, champs écrivables, fonctions de la base, actions ; aucune suppression n'existe ;
-//  3. le SQL est fabriqué par porte-requetes.js (noms contrôlés par le catalogue, valeurs en paramètres), jamais écrit à la main ;
+//  3. le SQL est fabriqué par porte-requetes.js (noms contrôlés par le catalogue, valeurs en paramètres), jamais écrit à la main, SAUF la recherche approchée
+//     (PR 4 : porte-requetes.js ne sait pas écrire word_similarity) : trois requêtes de LECTURE constantes, SQL_TRGM_PRESENT, SQL_RECHERCHE_TRGM, SQL_RECHERCHE_MOTS
+//     (plus SQL_SEUIL_TRGM, le seuil de ressemblance), toutes les valeurs en paramètres $n, aucun nom venu de la demande (verrouillé par le test M3) ;
 //  4. validation AVANT d'écrire, avec les règles de l'écran (validerArticle, erreursFamille de functions/partage/) ; la base reste le filet ;
 //  5. « modifié entre-temps » : la mise à jour porte deux filtres sur modifie_le (≥ attendu et < attendu + 1 ms : `pg` rend la milliseconde, la base garde la microseconde) ;
 //  6. erreurs de la base traduites par code et nom de contrainte (cartes fermées ci-dessous), jamais le texte de `pg` ;
@@ -19,8 +26,10 @@ import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { ErreurPorte, analyserRequete, sqlLecture, sqlCompte, sqlInsertion, sqlMiseAJour, sqlRpc, resultatRpc, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { validerArticle, TYPES_ARTICLE, TYPE_TEXTE, lireNombre } from '../../partage/devis-articles.js';
+import { arrondiCentime } from '../../partage/devis.js';
 import { erreursFamille, ERREUR_DERNIERE_FAMILLE, FAMILLES_PAR_DEFAUT, typeDeFamille } from '../../partage/devis-familles.js';
 import { prixVenteArticle, MARGE_PAR_DEFAUT, calculerOuvrage, erreursOuvrage, MAX_COMPOSANTS, TYPE_OUVRAGE } from '../../partage/devis-ouvrages.js';
+import { analyserPhrase, interpreter, SEUILS } from '../../partage/devis-vocabulaire.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -46,34 +55,63 @@ export const MESSAGE_OUVRAGE_DESACTIVE = 'Cet ouvrage est désactivé : réactiv
 export const MESSAGE_COMPOSANT_ABSENT = 'Ce composant n’est plus dans l’ouvrage.';
 export const MESSAGE_COMPOSANT_INCONNU = 'Cet article n’existe pas dans le catalogue.';
 export const MESSAGE_QUANTITE_TROP_GRANDE = 'La quantité est trop grande : vérifie le nombre de zéros.';
-export const QUANTITE_MAX = 1_000_000;
 export const ORDRE_MAX = 1000;
 export const MESSAGE_PLAFOND_COMPOSANTS = `Un ouvrage a ${MAX_COMPOSANTS} composants au plus : regroupe-en certains dans un autre article.`;
 export const MESSAGE_OUVRAGE_RESTE = 'Un ouvrage reste dans une famille de type Ouvrage. Pour en faire un article simple, crée un nouvel article.';
 export const messageComposantDevientOuvrage = (libelle) => `Cet article est un composant de l’ouvrage « ${libelle} » : un ouvrage ne peut pas en contenir un autre. Retire-le d’abord de cet ouvrage.`;
 export const messageComposantDevientTexte = (libelle) => `Cet article est un composant de l’ouvrage « ${libelle} » : une ligne de texte n’a pas de prix. Retire-le d’abord de cet ouvrage.`;
 export const messageDoublon = (libelle) => `« ${libelle} » est déjà dans l’ouvrage. Augmente sa quantité au lieu de l’ajouter deux fois.`;
+/** Prix d'achat réels (PR 5-2) : le lien entre un article et les articles internes des Achats (`articles_reference`, table lue, jamais écrite par Devis). */
+export const MESSAGE_REFERENCE_INTROUVABLE = 'Article interne introuvable.';
+export const MESSAGE_REFERENCE_INACTIVE = 'Cet article interne est désactivé dans les Achats : choisis un article interne actif.';
+export const MESSAGE_LIEN_TEXTE = 'Une ligne de texte n\'a pas de prix d\'achat : on ne la lie pas à un article interne.';
+export const MESSAGE_LIEN_OUVRAGE = 'Un ouvrage se calcule avec ses composants : on ne le lie pas à un article interne.';
+export const MESSAGE_LIEN_ARTICLE_DESACTIVE = 'Cet article est désactivé : réactive-le d\'abord.';
+export const MESSAGE_LIEN_DOUBLON = 'Cet article interne est déjà lié à cet article. Change sa quantité au lieu de le lier deux fois.';
+export const MESSAGE_LIEN_ABSENT = 'Cet article interne n\'est plus lié à cet article.';
+export const MESSAGE_ARTICLE_LIE = 'Cet article est lié à des articles internes (prix d\'achat réels) : retire d\'abord ses liens.';
+export const MESSAGES_QUANTITE = Object.freeze({
+  illisible: 'La quantité doit être un nombre (exemple : 25 ou 1,44).',
+  positive: 'La quantité doit être plus grande que 0.',
+  decimales: 'La quantité s\'écrit avec 6 décimales au plus.',
+  tropGrande: 'Cette quantité est trop grande : vérifie le nombre de zéros.',
+});
 export const MESSAGES_CONFLIT = Object.freeze({
   articles_vente: { conflit: 'Cet article a été modifié entre-temps : recharge-le.', introuvable: 'Article introuvable.' },
   familles_articles: { conflit: 'Cette famille a été modifiée entre-temps : recharge-la.', introuvable: 'Cette famille est introuvable.' },
 });
 
-/** Voies acceptées par le service (rôle `porte` pour les deux : ROLES de porte-base.js). n8n n'écrit jamais le catalogue. */
-export const VOIES_DEVISBASE = Object.freeze(['navigateur', 'assistant']);
+/**
+ * Voies acceptées par le service (rôle `porte` pour toutes : ROLES de porte-base.js). n8n n'écrit jamais le catalogue.
+ * Voies d'assistant (PR 4) : `assistant_claude` / `assistant_chatgpt` (par_ou assistant:claude / assistant:chatgpt), choisies par la présentation MCP d'après l'acteur
+ * du jeton OAuth vérifié (voieDeLAssistant de mcp/outils/devis-base.js), jamais d'après la demande ; `assistant` quand l'assistant n'est pas reconnu.
+ */
+export const VOIES_DEVISBASE = Object.freeze(['navigateur', 'assistant', 'assistant_claude', 'assistant_chatgpt']);
+export const VOIES_ASSISTANT = Object.freeze(['assistant', 'assistant_claude', 'assistant_chatgpt']);
+/** Vrai pour une voie d'assistant (compte autorisé exigé, fermé par défaut). */
+export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
 /** Tables lues et écrites (insertion et modification seulement). */
-export const LECTURES_DEVISBASE = Object.freeze(['articles_vente', 'familles_articles', 'ouvrages_composants']);
-export const ECRITURES_DEVISBASE = Object.freeze(['articles_vente', 'familles_articles', 'ouvrages_composants']);
+/** PR 5-2 : + les articles internes des Achats (LUS seulement), le lien (lu et écrit) et les deux vues du prix réel (migration 016, lues seulement). PR 3c-2 : + la composition des ouvrages (015). */
+export const LECTURES_DEVISBASE = Object.freeze(['articles_vente', 'familles_articles', 'ouvrages_composants', 'articles_reference', 'articles_vente_references', 'v_prix_achat_article_vente', 'v_prix_achat_article_vente_lignes']);
+export const ECRITURES_DEVISBASE = Object.freeze(['articles_vente', 'familles_articles', 'ouvrages_composants', 'articles_vente_references']);
 /** Les seules fonctions de la base appelées (014). */
 export const RPC_DEVISBASE = Object.freeze(['liste_unites_vente', 'normaliser_unite_vente']);
 /** Une action par appel. Aucune suppression : un article ou une famille se désactive. */
 export const ACTIONS_DEVISBASE = Object.freeze([
   'lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article',
   'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart',
-  'lire_ouvrage', 'ajouter_composant', 'modifier_composant', 'retirer_composant',
+  'rechercher_articles', 'interpreter_phrase',
+  'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens', // PR 5-2 : prix d'achat réels (pas dans ACTIONS_ASSISTANT : outils MCP en 5-3)
+  'lire_ouvrage', 'ajouter_composant', 'modifier_composant', 'retirer_composant', // PR 3c-2 : ouvrages (pas dans ACTIONS_ASSISTANT : écran seulement pour l'instant)
 ]);
-export const ACTIONS_LECTURE = Object.freeze(['lister_articles', 'lire_article', 'lister_familles', 'lister_unites', 'lire_ouvrage']);
+export const ACTIONS_LECTURE = Object.freeze(['lister_articles', 'lire_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase', 'lister_references', 'lire_prix_reel', 'lister_liens', 'lire_ouvrage']);
 /** Gestes de composition d'un ouvrage (PR 3c-2) : une transaction chacun, garde « modifié entre-temps » portée par l'ouvrage. */
 export const ACTIONS_COMPOSITION = Object.freeze(['ajouter_composant', 'modifier_composant', 'retirer_composant']);
+/** Les SEULES actions permises aux voies d'assistant (PR 4, relecture Fable) : les 9 outils `*_vente`. Les familles (créer, renommer, activer, poser le départ)
+ *  sont des réglages de l'écran (règle du 09/11/2026) : refusées ici, côté serveur, pas seulement par l'absence d'outil. Ouvrir une action à l'assistant = l'ajouter ici. */
+export const ACTIONS_ASSISTANT = Object.freeze([
+  'lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase',
+]);
 /** Clés permises dans la demande, par action (en plus de `action`). Toute autre clé : « Champ non modifiable. », rien n'est écrit. */
 export const CLES_DEMANDE = Object.freeze({
   lister_articles: ['actif', 'familleId', 'recherche', 'limite', 'decalage'],
@@ -91,6 +129,14 @@ export const CLES_DEMANDE = Object.freeze({
   ajouter_composant: ['ouvrageId', 'composantId', 'quantite', 'attendu'],
   modifier_composant: ['ouvrageId', 'composantId', 'quantite', 'attendu'],
   retirer_composant: ['ouvrageId', 'composantId', 'attendu'],
+  lister_references: ['recherche', 'limite'],
+  lire_prix_reel: ['id'],
+  lier_reference: ['articleId', 'referenceId', 'quantite', 'attendu'],
+  modifier_lien: ['articleId', 'referenceId', 'quantite', 'attendu'],
+  delier_reference: ['articleId', 'referenceId', 'attendu'],
+  lister_liens: ['limite', 'decalage'],
+  rechercher_articles: ['texte', 'familleId', 'type', 'limite'],
+  interpreter_phrase: ['phrase', 'familleId', 'type', 'limite'],
 });
 
 /** Colonnes rendues (noms de 014). */
@@ -98,6 +144,24 @@ export const COLONNES_ARTICLE = Object.freeze(['id', 'libelle', 'unite', 'prix_a
 export const COLONNES_FAMILLE = Object.freeze(['id', 'nom', 'parent_id', 'type', 'cle_depart', 'actif', 'modifie_le']);
 /** Lignes de composition d'un ouvrage (015). `composant_id` = l'id de l'ARTICLE composant (celui que la demande appelle `composantId`). */
 export const COLONNES_COMPOSANT = Object.freeze(['id', 'ouvrage_id', 'composant_id', 'quantite', 'ordre', 'actif', 'cree_le', 'modifie_le']);
+/** Prix d'achat réels (PR 5-2) : colonnes lues. Aucun identifiant de facture, de fournisseur, d'établissement ni de ligne n'est rendu (`ligne_id` sert au tri seulement). */
+export const COLONNES_LIEN = Object.freeze(['id', 'article_vente_id', 'article_reference_id', 'quantite_vente_par_reference', 'actif', 'modifie_le']);
+export const COLONNES_REFERENCE = Object.freeze(['id', 'nom', 'unite_reference', 'actif']);
+export const COLONNES_PRIX_REEL = Object.freeze(['article_vente_id', 'libelle', 'unite', 'prix_achat_fiche', 'nb_references', 'nb_lignes', 'dernier_prix', 'derniere_date', 'dernier_fournisseur',
+  'ecart_fiche_pct', 'nb_lignes_6_mois', 'premiere_date_6_mois', 'premier_prix_6_mois', 'prix_min_6_mois', 'prix_moyen_6_mois', 'variation_6_mois_pct']);
+export const COLONNES_PRIX_LIGNE = Object.freeze(['date_prix', 'ligne_id', 'fournisseur', 'nom_agence', 'article_reference', 'unite_reference', 'quantite_vente_par_reference',
+  'reference_fournisseur', 'designation_fournisseur', 'prix_unite_reference', 'prix_unite_vente']);
+export const LIGNES_PRIX_MAX = 20;
+export const LIMITE_REFERENCES = 50;
+export const LIMITE_REFERENCES_DEFAUT = 20;
+export const LIMITE_LIENS = 500;
+export const QUANTITE_MAX = 1_000_000;
+/**
+ * Alerte de hausse (PR 5-2, règle écrite de l'étude Devis 0.2.0, sections 5.2 et 10.3) : le prix d'achat réel a monté de PLUS de 10 % en 6 mois
+ * (`variation_6_mois_pct` de la vue, qui n'existe qu'avec au moins 2 lignes de facture dans la fenêtre). Jamais bloquante ; ne change jamais la fiche.
+ * Devient un réglage de Devis 0.2.0 plus tard (Firestore, écrit par Jérôme seul, règle du 09/11).
+ */
+export const SEUIL_HAUSSE_PCT = 10;
 /** Jamais rendues (colonnes internes du socle et colonnes calculées). */
 export const COLONNES_JAMAIS_RENDUES = Object.freeze(['espace_id', 'cree_par', 'modifie_par', 'par_ou', 'archive_le', 'archive_par', 'libelle_normalise', 'code_normalise', 'nom_normalise']);
 /** Champs écrivables : clé de la demande → colonne. Pas prixVenteForce, pas composants (leurs trois actions, PR 3c-2), pas actif (son action), pas cle_depart. */
@@ -114,25 +178,71 @@ export const LIMITE_RECHERCHE = 200;
 export const DELAI_SIGNAL_MS = 3_000;
 const URL_MAX = 2000;
 
+// ———————————————————— recherche approchée (PR 4) : rechercher_articles et interpreter_phrase
+export const LIMITE_RECHERCHE_ARTICLES = 50;
+export const LIMITE_RECHERCHE_ARTICLES_DEFAUT = 20;
+export const LIMITE_PHRASE = 5;
+export const LIMITE_PHRASE_DEFAUT = 3;
+/** Articles pré-triés passés au moteur de interpreter_phrase. */
+export const LOT_PRETRI = 50;
+/** Seuil de pg_trgm.word_similarity_threshold (texte : valeur d'un set_config, local à la transaction). Non mesuré sur de vraies données. */
+export const SEUIL_RESSEMBLANCE = '0.3';
+export const TEXTE_MAX = 200;
+export const PHRASE_MAX = 300;
+const MOTS_MAX = 6;
+/** pg_trgm est-il installé ? Lu à chaque appel, dans la transaction (pas de cache : on peut enlever ou poser l'extension sans redémarrer). */
+export const SQL_TRGM_PRESENT = "select exists (select 1 from pg_extension where extname = 'pg_trgm') as present";
+/** Seuil de l'opérateur `%>`, local à la transaction. */
+export const SQL_SEUIL_TRGM = "select set_config('pg_trgm.word_similarity_threshold', $1, true)";
+/**
+ * Avec pg_trgm. $1 texte cherché, $2 familles (uuid[] ou null), $3 type (ou null), $4 limite. `libelle_normalise %> q` (= word_similarity(q, libelle_normalise) >= seuil)
+ * est la forme que l'index GIN articles_vente_libelle_trgm (014) peut servir. Même normalisation des deux côtés (normaliser_texte, celle de la colonne calculée).
+ * La sécurité par espace (force row level security) filtre déjà ; le filtre espace explicite reste (lisible, sans danger). Colonnes = COLONNES_ARTICLE (vérifié par un test).
+ */
+export const SQL_RECHERCHE_TRGM = 'select id, libelle, unite, prix_achat, code, taux_tva, type, prix_vente_force, marge, reference, marque, famille_id, url_source, actif, cree_le, modifie_le,'
+  + ' word_similarity(public.normaliser_texte($1), libelle_normalise) as ressemblance,'
+  + ' (code_normalise is not null and code_normalise = public.normaliser_texte($1)) as code_exact'
+  + ' from public.articles_vente'
+  + ' where espace_id = public.espace_courant() and actif'
+  + ' and (libelle_normalise %> public.normaliser_texte($1) or code_normalise = public.normaliser_texte($1))'
+  + ' and ($2::uuid[] is null or famille_id = any($2::uuid[]))'
+  + ' and ($3::text is null or type = $3::text)'
+  + ' order by code_exact desc, ressemblance desc, libelle_normalise, id'
+  + ' limit $4';
+/** Sans pg_trgm (014 continue sans l'extension) : $1 motifs « %mot% » (text[]), $2 familles, $3 type, $4 limite, $5 texte (code exact). Ressemblance calculée ensuite en JS. */
+export const SQL_RECHERCHE_MOTS = 'select id, libelle, unite, prix_achat, code, taux_tva, type, prix_vente_force, marge, reference, marque, famille_id, url_source, actif, cree_le, modifie_le,'
+  + ' 0::real as ressemblance,'
+  + ' (code_normalise is not null and code_normalise = public.normaliser_texte($5)) as code_exact'
+  + ' from public.articles_vente'
+  + ' where espace_id = public.espace_courant() and actif'
+  + ' and (libelle_normalise like any($1::text[]) or code_normalise = public.normaliser_texte($5))'
+  + ' and ($2::uuid[] is null or famille_id = any($2::uuid[]))'
+  + ' and ($3::text is null or type = $3::text)'
+  + ' order by code_exact desc, libelle_normalise, id'
+  + ' limit $4';
+
 /** Traduction des erreurs de la base (cartes fermées, par le nom de la contrainte : `e.constraint`). */
 export const CONTRAINTES_UNIQUES = Object.freeze({
   articles_vente_code_unique: 'code',
   familles_articles_nom_unique: 'nom',
   familles_articles_cle_depart_unique: 'general',
   ouvrages_composants_unique: 'composantId',
+  articles_vente_references_unique: 'referenceId',
 });
 export const CONTRAINTES_ETRANGERES = Object.freeze({
   articles_vente_famille_fk: ['familleId', MESSAGE_FAMILLE_INTROUVABLE],
   familles_articles_parent_fk: ['parentId', MESSAGE_PARENT_INTROUVABLE],
   ouvrages_composants_composant_fk: ['composantId', MESSAGE_COMPOSANT_INCONNU],
   ouvrages_composants_ouvrage_fk: ['general', MESSAGES_CONFLIT.articles_vente.introuvable],
+  articles_vente_references_article_fk: ['general', MESSAGES_CONFLIT.articles_vente.introuvable],
+  articles_vente_references_reference_fk: ['referenceId', MESSAGE_REFERENCE_INTROUVABLE],
 });
 export const CONTRAINTES_CHECK = Object.freeze({
   articles_vente_libelle_check: 'libelle', articles_vente_prix_achat_check: 'prixAchat', articles_vente_code_check: 'code', articles_vente_taux_tva_check: 'tauxTva',
   articles_vente_prix_vente_force_check: 'prixVenteForce', articles_vente_marge_check: 'marge', articles_vente_reference_check: 'reference', articles_vente_marque_check: 'marque',
   articles_vente_url_source_check: 'urlSource', articles_vente_unite_liste: 'unite', articles_vente_unite_obligatoire: 'unite', articles_vente_type_liste: 'type',
   articles_vente_ouvrage_sans_prix_achat: 'prixAchat', familles_articles_nom_check: 'nom', familles_articles_type_liste: 'type', familles_articles_type_premier_niveau: 'type',
-  familles_articles_pas_son_parent: 'parentId',
+  familles_articles_pas_son_parent: 'parentId', articles_vente_references_quantite_check: 'quantite',
   ouvrages_composants_quantite_check: 'quantite', ouvrages_composants_ordre_check: 'general', ouvrages_composants_pas_lui_meme: 'composantId',
 });
 /** Refus métier levés par la base (P0001, par le `detail`) rendus avec un message propre ; tout autre détail : MESSAGE_REFUS_BASE. */
@@ -146,6 +256,7 @@ export const DETAILS_P0001 = Object.freeze({
   ouvrage_trente_composants: ['composantId', MESSAGE_PLAFOND_COMPOSANTS],
   article_est_composant: ['familleId', 'Cet article est un composant d’un ouvrage : retire-le d’abord de cet ouvrage.'],
   ouvrage_garde_composants: ['familleId', MESSAGE_OUVRAGE_RESTE],
+  lien_article_ouvrage: ['general', MESSAGE_LIEN_OUVRAGE], lien_article_texte: ['general', MESSAGE_LIEN_TEXTE], lien_reference_inactive: ['referenceId', MESSAGE_REFERENCE_INACTIVE],
 });
 export const DETAILS_FAMILLE_MODIFICATION = Object.freeze(['composant_texte', 'article_est_composant', 'ouvrage_garde_composants']);
 
@@ -158,8 +269,8 @@ export class ErreurDevisBase extends Error {
   constructor(code, message) { super(message); this.name = 'ErreurDevisBase'; this.code = code; }
 }
 /**
- * Refus levé APRÈS la première écriture d'une transaction (PR 3c-2) : la transaction est annulée (dansTransaction ne fait `commit` que si le travail RENVOIE),
- * puis `traduire` rend la réponse qu'il porte. Un refus rendu par `return` garderait ce qui est déjà écrit (le verrou daté de l'ouvrage, par exemple).
+ * Refus levé APRÈS la première écriture d'une transaction (PR 5-2 : le verrou de l'article ; PR 3c-2 : le verrou daté de l'ouvrage) : la transaction est annulée
+ * (un refus RENDU serait validé par dansTransaction, et le modifie_le avancerait pour rien). `traduire` le rend tel quel. Une seule classe pour les deux.
  */
 export class RefusAnnule extends Error {
   constructor(reponse) { super('refus'); this.name = 'RefusAnnule'; this.reponse = reponse; }
@@ -235,9 +346,57 @@ export function articleRendu(ligne, calcul = null) {
   const c = calcul ?? calculerPrixOuvrage(ligne, [], []);
   return { ...rendu, prixVente: c.prixVente, margeAppliquee: null, ouvrage: resumeOuvrage(c) };
 }
+/** Alerte de hausse (voir SEUIL_HAUSSE_PCT) : vraie seulement si la variation sur 6 mois existe et dépasse STRICTEMENT le seuil. */
+export function alerteHausse(resume) {
+  const v = nombreOuNull(resume?.variation6MoisPct ?? resume?.variation_6_mois_pct);
+  return v !== null && v > SEUIL_HAUSSE_PCT;
+}
+const centimeOuNull = (v) => { const n = nombreOuNull(v); return n === null ? null : arrondiCentime(n); };
+const entier = (v) => { const n = nombreOuNull(v); return n === null ? 0 : Math.trunc(n); };
+/** Ligne de v_prix_achat_article_vente → résumé rendu (prix et pourcentages arrondis au centime ICI, alerte calculée ICI). */
+export function resumeRendu(l) {
+  const r = {
+    dernierPrix: centimeOuNull(l.dernier_prix), derniereDate: l.derniere_date ?? null, dernierFournisseur: l.dernier_fournisseur ?? null, ecartFichePct: centimeOuNull(l.ecart_fiche_pct),
+    nbReferences: entier(l.nb_references), nbLignes: entier(l.nb_lignes), nbLignes6Mois: entier(l.nb_lignes_6_mois), premiereDate6Mois: l.premiere_date_6_mois ?? null,
+    premierPrix6Mois: centimeOuNull(l.premier_prix_6_mois), prixMin6Mois: centimeOuNull(l.prix_min_6_mois), prixMoyen6Mois: centimeOuNull(l.prix_moyen_6_mois),
+    variation6MoisPct: centimeOuNull(l.variation_6_mois_pct),
+  };
+  return { ...r, alerte: alerteHausse(r) };
+}
+/** Le prix réel porté par chaque article de lister_articles, lire_article et lire_prix_reel (null : aucun lien actif, ou texte, ou ouvrage). */
+export const prixReelDe = (r) => (r ? {
+  dernierPrix: r.dernierPrix, derniereDate: r.derniereDate, dernierFournisseur: r.dernierFournisseur, ecartFichePct: r.ecartFichePct, variation6MoisPct: r.variation6MoisPct,
+  premierPrix6Mois: r.premierPrix6Mois, premiereDate6Mois: r.premiereDate6Mois, nbReferences: r.nbReferences, nbLignes: r.nbLignes, alerte: r.alerte,
+} : null);
+/** Ligne de v_prix_achat_article_vente_lignes → ligne du détail (sans aucun identifiant ; prix du détail, non arrondis dans la vue, arrondis ici). */
+export const ligneDePrixRendue = (l) => ({
+  datePrix: l.date_prix ?? null, fournisseur: l.fournisseur ?? null, nomAgence: l.nom_agence ?? null, articleInterne: l.article_reference ?? null, uniteReference: l.unite_reference ?? null,
+  quantite: nombreOuNull(l.quantite_vente_par_reference), referenceFournisseur: l.reference_fournisseur ?? null, designationFournisseur: l.designation_fournisseur ?? null,
+  prixUniteReference: centimeOuNull(l.prix_unite_reference), prixUniteVente: centimeOuNull(l.prix_unite_vente),
+});
+/** Quantité d'un lien (unités DE VENTE dans UNE unité de l'article interne) : nombre ou texte français (« 25 », « 1,44 »). `{ valeur }` ou `{ erreur }`. Bornes de 016. */
+export function lireQuantite(saisie, { defaut = null } = {}) {
+  if (vide(saisie) && defaut !== null) return { valeur: defaut };
+  const n = vide(saisie) || (typeof saisie !== 'number' && typeof saisie !== 'string') ? null : lireNombre(saisie);
+  if (n === null || !Number.isFinite(n)) return { erreur: MESSAGES_QUANTITE.illisible };
+  if (n <= 0) return { erreur: MESSAGES_QUANTITE.positive };
+  if (n > QUANTITE_MAX) return { erreur: MESSAGES_QUANTITE.tropGrande };
+  if (Math.abs(Math.round(n * 1e6) - n * 1e6) > 1e-6) return { erreur: MESSAGES_QUANTITE.decimales };
+  return { valeur: n };
+}
+/** Les types sans prix d'achat propre : ni lien, ni prix réel (la vue les ignore). */
+const SANS_PRIX_REEL = ['texte', 'ouvrage'];
 /** Texte cherché dans un filtre « ilike » : les jokers et la barre oblique inverse tapés restent littéraux (même règle que assistant-achats.js). */
 const motifContient = (texte) => `ilike.*${String(texte).replace(/[\\*%_]/g, (c) => `\\${c}`)}*`;
 const espaces = (v) => String(v ?? '').replace(/[\s  ]+/g, ' ').trim();
+/** Même normalisation que public.normaliser_texte (002) : minuscules sans accents, œ → oe, æ → ae, tout ce qui n'est ni lettre a-z ni chiffre devient une espace. */
+export const normaliserTexte = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae')
+  .replace(/[^a-z0-9]+/g, ' ').trim();
+/** Mots du texte pour la recherche sans pg_trgm : normalisés, 2 caractères au moins, sans doublon, au plus 6. */
+export const motsRecherche = (texte) => [...new Set(normaliserTexte(texte).split(' ').filter((m) => m.length >= 2))].slice(0, MOTS_MAX);
+/** Motif « %mot% » d'un LIKE : %, _ et \ du mot restent littéraux (échappés par \, le caractère d'échappement par défaut de LIKE). */
+export const motifMot = (mot) => `%${String(mot).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+const troisDecimales = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
 const vide = (v) => v === undefined || v === null || (typeof v === 'string' && !v.trim());
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const refus = (erreurs, code) => ({ ok: false, ...(code ? { code } : {}), erreurs });
@@ -314,6 +473,33 @@ export function ecrivainDevisBase(cx, catalogue) {
   };
 }
 
+/**
+ * Chercheur d'UNE transaction (PR 4) : la recherche approchée des articles ACTIFS, par les seules requêtes constantes ci-dessus (garde-fou 3).
+ * `chercher({ texte, familles, type, limite })` → { lignes (avec ressemblance, sans code_exact), methode: 'trigrammes' | 'mots' }.
+ * Catalogue sans articles_vente (014 absente) : ErreurPorte relation_inconnue → « Le catalogue n'est pas encore installé dans la base. ».
+ */
+export function chercheurDevisBase(cx, catalogue) {
+  return async function chercher({ texte, familles = null, type = null, limite }) {
+    if (!catalogue?.relations?.has?.('articles_vente')) throw new ErreurPorte(404, 'relation_inconnue', 'Table inconnue.');
+    const present = (await cx.interroger(SQL_TRGM_PRESENT)).rows[0]?.present === true;
+    if (present) {
+      await cx.interroger(SQL_SEUIL_TRGM, [SEUIL_RESSEMBLANCE]);
+      const lignes = (await cx.interroger(SQL_RECHERCHE_TRGM, [texte, familles, type, limite])).rows;
+      return { lignes: lignes.map(({ code_exact: _c, ...l }) => ({ ...l, ressemblance: troisDecimales(l.ressemblance) })), methode: 'trigrammes' };
+    }
+    const mots = motsRecherche(texte);
+    const lignes = (await cx.interroger(SQL_RECHERCHE_MOTS, [mots.map(motifMot), familles, type, limite, texte])).rows;
+    // Ressemblance calculée ici : part des mots du texte présents dans le libellé (minuscules sans accents), de 0 à 1 ; tri : code exact, ressemblance, libellé, id.
+    const avec = lignes.map((l) => {
+      const libelle = ` ${normaliserTexte(l.libelle)} `;
+      const part = mots.length ? mots.filter((m) => libelle.includes(m)).length / mots.length : 0;
+      return { l, codeExact: l.code_exact === true, ressemblance: troisDecimales(part), cle: normaliserTexte(l.libelle) };
+    });
+    avec.sort((a, b) => Number(b.codeExact) - Number(a.codeExact) || b.ressemblance - a.ressemblance || a.cle.localeCompare(b.cle) || String(a.l.id).localeCompare(String(b.l.id)));
+    return { lignes: avec.map(({ l: { code_exact: _c, ...l }, ressemblance }) => ({ ...l, ressemblance })), methode: 'mots' };
+  };
+}
+
 /** Familles lues dans la base → forme des règles de l'écran ({ id, nom, actif, parentId? }). */
 const pourRegles = (familles) => familles.map((f) => ({ id: f.id, nom: f.nom, actif: f.actif !== false, ...(f.parent_id ? { parentId: f.parent_id } : {}) }));
 /** Type d'article d'une famille : la colonne `type` de sa famille de premier niveau (elle-même, ou son parent), ou null. */
@@ -336,10 +522,12 @@ const nullSiVide = (v) => (vide(v) ? null : v);
  *  - lireConfiguration : async → configuration de la porte (lève ConfigurationAbsente) ;
  *  - ouvrirConnexion(config) : async → { interroger, liberer } (base/cloudsql.js) ;
  *  - signaler(espace, objet) : async, après chaque écriture réussie ('articles' | 'familles') ;
- *  - maintenant : horloge (ms) ; journal(evenement) : { action, statut, code, dureeMs } seulement.
- * Rend `{ executer(appelant, demande), droitsDe }` ; `appelant` = { voie, email, mentions } (mentions : celles du jeton Firebase, voie navigateur).
+ *  - maintenant : horloge (ms) ; journal(evenement) : { action, statut, code, dureeMs } seulement ;
+ *  - estCompteAutorise(email) : async → vrai si l'e-mail (minuscules) est un compte autorisé de la maison (PR 4, voies d'assistant ; absent = refus, fermé par défaut).
+ * Rend `{ executer(appelant, demande), droitsDe }` ; `appelant` = { voie, email, mentions, avantEcriture } (mentions : celles du jeton Firebase, voie navigateur ;
+ * avantEcriture : async, facultatif, appelé pour une écriture APRÈS les contrôles de la demande et AVANT d'ouvrir la base : plafonds du jeton de l'assistant).
  */
-export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = async () => {}, maintenant = Date.now, journal = () => {}, delaiSignalMs = DELAI_SIGNAL_MS }) {
+export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = async () => {}, maintenant = Date.now, journal = () => {}, delaiSignalMs = DELAI_SIGNAL_MS, estCompteAutorise = null }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   /** Droits d'un compte qui a passé les contrôles : aujourd'hui tout (lire et écrire) ; un rôle par compte se branchera ICI. */
@@ -411,6 +599,12 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     const c = calculs.get(ouvrage.id);
     return { ok: true, article: articles[0], composants: c.composants, calcul: { prixAchat: c.prixAchat, prixVente: c.prixVente, margeBrute: c.margeBrute, tauxMarge: c.tauxMarge, alertes: c.alertes } };
   }
+  /** Une famille ET ses sous-familles (identifiants), ou null sans famille demandée (familleId déjà contrôlé : uuid). */
+  async function famillesVisees(lire, familleId) {
+    if (vide(familleId)) return null;
+    const enfants = (await lire('familles_articles', { colonnes: ['id'], filtres: [['parent_id', `eq.${familleId}`]], tri: ['id'] })).lignes.map((f) => f.id);
+    return [familleId, ...enfants];
+  }
 
   async function listerArticles(lire, d) {
     const filtres = [];
@@ -420,8 +614,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     else if (actif !== 'tous') return refus({ actif: 'Choisis actifs (true), désactivés (false) ou tous (« tous »).' });
     if (!vide(d.familleId)) {
       if (!estUuid(d.familleId)) return refus({ familleId: MESSAGE_FAMILLE_INTROUVABLE });
-      const enfants = (await lire('familles_articles', { colonnes: ['id'], filtres: [['parent_id', `eq.${d.familleId}`]], tri: ['id'] })).lignes.map((f) => f.id);
-      filtres.push(['famille_id', `in.(${[d.familleId, ...enfants].join(',')})`]);
+      filtres.push(['famille_id', `in.(${(await famillesVisees(lire, d.familleId)).join(',')})`]);
     }
     if (!vide(d.recherche)) {
       if (typeof d.recherche !== 'string' || d.recherche.length > LIMITE_RECHERCHE) return refus({ recherche: `La recherche fait ${LIMITE_RECHERCHE} caractères au plus.` });
@@ -432,7 +625,83 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     const decalage = d.decalage === undefined ? 0 : d.decalage;
     if (!Number.isInteger(decalage) || decalage < 0 || decalage > 1_000_000) return refus({ decalage: 'Le décalage est un entier positif.' });
     const r = await lire('articles_vente', { colonnes: [...COLONNES_ARTICLE], filtres, tri: ['libelle_normalise', 'id'], limite, decalage, compter: true });
-    return { ok: true, articles: (await rendreArticles(lire, r.lignes)).articles, total: r.total };
+    const prix = await resumesParArticle(lire, r.lignes);
+    return { ok: true, articles: (await rendreArticles(lire, r.lignes)).articles.map((a) => ({ ...a, prixReel: prixReelDe(prix.get(a.id)) })), total: r.total };
+  }
+
+  // ———————————————————— prix d'achat réels (PR 5-2)
+
+  /**
+   * Résumés du prix réel d'une page d'articles : UNE lecture de v_prix_achat_article_vente (in.(…), 500 au plus), jamais une par article ; aucune lecture
+   * pour une page vide ou sans article qui peut avoir un prix réel (texte, ouvrage). Rend Map(id → résumé rendu).
+   */
+  async function resumesParArticle(lire, lignes) {
+    const ids = [...new Set(lignes.filter((l) => !SANS_PRIX_REEL.includes(l.type)).map((l) => l.id))];
+    if (!ids.length) return new Map();
+    const r = await lire('v_prix_achat_article_vente', { colonnes: [...COLONNES_PRIX_REEL], filtres: [['article_vente_id', `in.(${ids.join(',')})`]], tri: ['article_vente_id'], limite: ids.length });
+    return new Map(r.lignes.map((l) => [l.article_vente_id, resumeRendu(l)]));
+  }
+  const lireLiensActifs = async (lire, articleId) => (await lire('articles_vente_references', {
+    colonnes: [...COLONNES_LIEN], filtres: [['article_vente_id', `eq.${articleId}`], ['actif', 'is.true']], tri: ['id'], limite: LIMITE_MAX,
+  })).lignes;
+  /** Articles internes par id (actifs ou non ; ceux d'un autre espace sont invisibles : sécurité par ligne). */
+  async function lireReferences(lire, ids) {
+    const uniques = [...new Set(ids)];
+    if (!uniques.length) return [];
+    return (await lire('articles_reference', { colonnes: [...COLONNES_REFERENCE], filtres: [['id', `in.(${uniques.join(',')})`]], tri: ['id'], limite: LIMITE_MAX })).lignes;
+  }
+  /** Tout ce qu'affiche le bloc « Prix d'achat réels » d'un article lu (forme de lire_prix_reel, sans `ok`). */
+  async function prixReelComplet(lire, a) {
+    const liens = await lireLiensActifs(lire, a.id);
+    const refs = new Map((await lireReferences(lire, liens.map((l) => l.article_reference_id))).map((x) => [x.id, x]));
+    const lus = liens.map((l) => {
+      const ref = refs.get(l.article_reference_id);
+      return { referenceId: l.article_reference_id, nom: ref?.nom ?? '', uniteReference: ref?.unite_reference ?? null, referenceActive: ref?.actif === true, quantite: nombreOuNull(l.quantite_vente_par_reference), modifieLe: l.modifie_le };
+    }).sort((x, y) => x.nom.localeCompare(y.nom, 'fr', { sensitivity: 'base' }) || x.referenceId.localeCompare(y.referenceId));
+    const resume = liens.length ? (await resumesParArticle(lire, [a])).get(a.id) ?? null : null;
+    const lignes = resume ? (await lire('v_prix_achat_article_vente_lignes', {
+      colonnes: [...COLONNES_PRIX_LIGNE], filtres: [['article_vente_id', `eq.${a.id}`]], tri: ['date_prix.desc', 'ligne_id.desc'], limite: LIGNES_PRIX_MAX,
+    })).lignes.map(ligneDePrixRendue) : [];
+    return { article: { ...(await rendreArticle(lire, a)), prixReel: prixReelDe(resume) }, liens: lus, resume, lignes };
+  }
+
+  /**
+   * Lier, changer la quantité, délier (une transaction chacun). Ordre FIXE : 1. lire l'article ; 2. lire ses liens actifs (et l'article interne visé) et CONTRÔLER,
+   * sans rien écrire ; 3. verrouiller et dater l'article (mise à jour sans changement avec la garde `attendu` : la garde de concurrence, PREMIÈRE écriture) ;
+   * 4. écrire le lien ; 5. relire. Après l'étape 3, tout refus est LEVÉ (RefusAnnule) : la transaction est annulée et l'article ne bouge pas.
+   */
+  async function gesteLien(lire, ecr, d, geste) {
+    const a = await lireArticle(lire, d.articleId);
+    if (!a) return refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
+    if (geste !== 'delier') { // on peut toujours retirer un lien
+      if (a.type === TYPE_TEXTE) return refus({ general: MESSAGE_LIEN_TEXTE });
+      if (a.type === 'ouvrage') return refus({ general: MESSAGE_LIEN_OUVRAGE });
+      if (a.actif === false) return refus({ general: MESSAGE_LIEN_ARTICLE_DESACTIVE });
+    }
+    const lien = (await lireLiensActifs(lire, a.id)).find((l) => l.article_reference_id === d.referenceId) ?? null;
+    let quantite = null;
+    if (geste === 'lier') {
+      const ref = (await lireReferences(lire, [d.referenceId]))[0];
+      if (!ref) return refus({ referenceId: MESSAGE_REFERENCE_INTROUVABLE });
+      if (ref.actif !== true) return refus({ referenceId: MESSAGE_REFERENCE_INACTIVE });
+      if (lien) return refus({ referenceId: MESSAGE_LIEN_DOUBLON });
+    } else if (!lien) return refus({ referenceId: MESSAGE_LIEN_ABSENT });
+    if (geste !== 'delier') {
+      const q = lireQuantite(d.quantite, { defaut: geste === 'lier' ? 1 : null });
+      if (q.erreur) return refus({ quantite: q.erreur });
+      quantite = q.valeur;
+    }
+    const verrou = await modifierAvecGarde(lire, ecr, 'articles_vente', a.id, d.attendu, { type: a.type ?? null }, COLONNES_ARTICLE, 'article');
+    if (!verrou.ok) return verrou; // rien n'est encore écrit
+    if (geste === 'lier') {
+      await ecr.inserer('articles_vente_references', { article_vente_id: a.id, article_reference_id: d.referenceId, quantite_vente_par_reference: quantite }, [...COLONNES_LIEN]);
+    } else {
+      const corps = geste === 'delier' ? { actif: false } : { quantite_vente_par_reference: quantite };
+      const ecrit = await ecr.modifier('articles_vente_references', lien.id, lien.modifie_le, corps, [...COLONNES_LIEN]);
+      if (!ecrit) throw new RefusAnnule(refus({ general: MESSAGES_CONFLIT.articles_vente.conflit }, 'conflit'));
+    }
+    const relu = await lireArticle(lire, a.id);
+    return { ok: true, ...(await prixReelComplet(lire, relu)), ecrit: 'articles' };
   }
 
   // ———————————————————— articles
@@ -546,7 +815,24 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
   function controlerDemande(action, d) {
     const erreurs = clesRefusees(Object.fromEntries(Object.entries(d).filter(([k]) => k !== 'action')), CLES_DEMANDE[action]);
     if (Object.keys(erreurs).length) return refus(erreurs);
-    const avecId = ['lire_article', 'modifier_article', 'activer_article', 'renommer_famille', 'activer_famille', 'lire_ouvrage'].includes(action);
+    if (action === 'rechercher_articles' || action === 'interpreter_phrase') {
+      const phrase = action === 'interpreter_phrase';
+      const cle = phrase ? 'phrase' : 'texte';
+      const max = phrase ? PHRASE_MAX : TEXTE_MAX;
+      const t = typeof d[cle] === 'string' ? espaces(d[cle]) : '';
+      if (!t || t.length > max) return refus({ [cle]: phrase ? `Donne la phrase, de 1 à ${max} caractères.` : `Donne le texte à chercher, de 1 à ${max} caractères.` });
+      if (!vide(d.familleId) && !estUuid(d.familleId)) return refus({ familleId: MESSAGE_FAMILLE_INTROUVABLE });
+      if (!vide(d.type) && !TYPES.includes(d.type)) return refus({ type: `Le type « ${String(d.type).slice(0, 30)} » n'existe pas. Choisis parmi : ${TYPES.join(', ')}.` });
+      const plafond = phrase ? LIMITE_PHRASE : LIMITE_RECHERCHE_ARTICLES;
+      if (d.limite !== undefined && (!Number.isInteger(d.limite) || d.limite < 1 || d.limite > plafond)) return refus({ limite: `La limite est un entier entre 1 et ${plafond}.` });
+      return null;
+    }
+    const avecId = ['lire_article', 'modifier_article', 'activer_article', 'renommer_famille', 'activer_famille', 'lire_prix_reel', 'lire_ouvrage'].includes(action);
+    if (['lier_reference', 'modifier_lien', 'delier_reference'].includes(action)) {
+      if (!estUuid(d.articleId)) return refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
+      if (!estUuid(d.referenceId)) return refus({ referenceId: MESSAGE_REFERENCE_INTROUVABLE });
+      if (!borneAttendu(d.attendu)) return refus({ attendu: MESSAGE_ATTENDU });
+    }
     const deFamille = action.endsWith('_famille');
     if (avecId && !estUuid(d.id)) return refus({ general: deFamille ? MESSAGES_CONFLIT.familles_articles.introuvable : MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
     if (ACTIONS_COMPOSITION.includes(action)) {
@@ -573,7 +859,9 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     lister_articles: (lire, ecr, d) => listerArticles(lire, d),
     async lire_article(lire, ecr, d) {
       const a = await lireArticle(lire, d.id);
-      return a ? { ok: true, article: await rendreArticle(lire, a) } : refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
+      if (!a) return refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
+      const prix = await resumesParArticle(lire, [a]);
+      return { ok: true, article: { ...(await rendreArticle(lire, a)), prixReel: prixReelDe(prix.get(a.id)) } };
     },
     async creer_article(lire, ecr, d, ctx) {
       const familles = await lireFamilles(lire);
@@ -589,6 +877,11 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       const familles = await lireFamilles(lire);
       const p = await preparerArticle(ecr, familles, d.patch, courant, lire);
       if (p.erreurs) return refus(p.erreurs);
+      // PR 5-2 : un article qui a des liens actifs ne devient ni texte ni ouvrage (refus, rien n'est écrit). Aucune lecture de plus quand le type ne change pas.
+      if ('type' in p.ligne && SANS_PRIX_REEL.includes(p.ligne.type) && p.ligne.type !== courant.type) {
+        const lie = (await lire('articles_vente_references', { colonnes: ['id'], filtres: [['article_vente_id', `eq.${d.id}`], ['actif', 'is.true']], tri: ['id'], limite: 1 })).lignes.length > 0;
+        if (lie) return refus({ ['familleId' in d.patch ? 'familleId' : 'type']: MESSAGE_ARTICLE_LIE });
+      }
       ctx.code = p.code;
       return modifierAvecGarde(lire, ecr, 'articles_vente', d.id, d.attendu, p.ligne, COLONNES_ARTICLE, 'article');
     },
@@ -664,10 +957,102 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     ajouter_composant: (lire, ecr, d, ctx) => composer(lire, ecr, d, ctx, 'ajouter'),
     modifier_composant: (lire, ecr, d, ctx) => composer(lire, ecr, d, ctx, 'modifier'),
     retirer_composant: (lire, ecr, d, ctx) => composer(lire, ecr, d, ctx, 'retirer'),
+    /** Recherche approchée (pg_trgm, sinon par mots) des articles ACTIFS : même forme que lister_articles (prixVente et margeAppliquee du service), plus `ressemblance`. */
+    async rechercher_articles(lire, ecr, d, ctx, chercher) {
+      const familles = await famillesVisees(lire, d.familleId);
+      const r = await chercher({ texte: espaces(d.texte), familles, type: vide(d.type) ? null : d.type, limite: d.limite ?? LIMITE_RECHERCHE_ARTICLES_DEFAUT });
+      // Un ouvrage : prix calculé par ses composants (PR 3c-2, rendreArticles) ; aucune lecture de plus sans ouvrage dans les résultats.
+      const { articles } = await rendreArticles(lire, r.lignes.map(({ ressemblance: _r, ...ligne }) => ligne));
+      return { ok: true, articles: articles.map((a, i) => ({ ...a, ressemblance: r.lignes[i].ressemblance })), methode: r.methode };
+    },
+    /**
+     * « 3 prises doubles » → quantité + article : le moteur de Devis 0.1.0 (analyserPhrase, interpreter de functions/partage/devis-vocabulaire.js, gardé tel quel),
+     * nourri par un LOT pré-trié (rechercher_articles interne, LOT_PRETRI articles) et les familles de la base. Pas de dictionnaire avant la PR 11 : `regles: []`.
+     * ANTI-PIÈGE pour la PR 11 (étude 4.2) : le lot passé au moteur = pré-tri + TOUS les articles visés par les règles actives du dictionnaire (sinon une règle
+     * apprise ne retrouve pas son article quand le pré-tri ne le ramène pas).
+     * Le prix des candidats est celui du SERVICE (prixDeVente : prix forcé, sinon achat et marge), jamais celui du moteur (il ignore le prix forcé).
+     * Réponse en liste blanche : jamais de prix d'achat, de marge, de regleId ni d'article brut. `limite` s'applique APRÈS le moteur (règle de 0.1.0, coeur/lecture.js).
+     */
+    async interpreter_phrase(lire, ecr, d, ctx, chercher) {
+      const phrase = espaces(d.phrase);
+      const a = analyserPhrase(phrase);
+      const texte = espaces(`${a.cle} ${a.nombreFin ?? ''}`); // « disjoncteur 32 » : le moteur peut remettre le nombre de fin dans la clé
+      let lot = [];
+      let familles = [];
+      let methode = null;
+      if (texte) {
+        const r = await chercher({ texte, familles: await famillesVisees(lire, d.familleId), type: vide(d.type) ? null : d.type, limite: LOT_PRETRI });
+        lot = r.lignes;
+        methode = r.methode;
+        familles = pourRegles(await lireFamilles(lire));
+      }
+      const articles = lot.map((l) => ({
+        id: l.id, libelle: l.libelle, code: l.code ?? '', reference: l.reference ?? '', unite: l.unite ?? '', prixAchat: nombreOuNull(l.prix_achat), marge: nombreOuNull(l.marge),
+        type: l.type, familleId: l.famille_id ?? '', actif: true,
+      }));
+      const r = interpreter(phrase, { regles: [], articles, familles });
+      const parId = new Map(lot.map((l) => [l.id, l]));
+      // Jamais moins de candidats que d'articles cités par la question ; une question de précision ou de famille ne cite aucun article (coeur/lecture.js, Devis 0.1.0).
+      const precision = r.etape === 'precision' || r.etape === 'famille';
+      const cites = r.decision === 'proposer' && !precision ? Math.min(SEUILS.maxChoixQuestion, r.candidats.filter((c) => c.score >= SEUILS.proposer).length) : 0;
+      const candidats = (precision ? [] : r.candidats).slice(0, Math.max(d.limite ?? LIMITE_PHRASE_DEFAUT, cites))
+        .map(({ articleId, libelle, unite, score, pourquoi }) => ({ articleId, libelle, unite, prixVenteHT: prixDeVente(parId.get(articleId)).prixVente, score, pourquoi }));
+      return {
+        ok: true, cle: r.cle, quantite: r.quantite, prixVente: r.prixVente, quantiteIncertaine: r.quantiteIncertaine, prixIncertain: r.prixIncertain,
+        decision: r.decision, etape: r.etape, question: r.question, autres: r.autres, precision: r.precision, choixFamilles: r.choixFamilles,
+        candidats, dictionnaire: 'absent', methode,
+      };
+    },
+
+    // ———— prix d'achat réels (PR 5-2) : une porte par action ; l'écran et les futurs outils MCP (PR 5-3) appellent ces actions, sans recopier la règle.
+
+    /** Les articles internes ACTIFS de l'espace, pour choisir (aucun prix ici). */
+    async lister_references(lire, ecr, d) {
+      const filtres = [['actif', 'is.true']];
+      if (!vide(d.recherche)) {
+        if (typeof d.recherche !== 'string' || d.recherche.length > LIMITE_RECHERCHE) return refus({ recherche: `La recherche fait ${LIMITE_RECHERCHE} caractères au plus.` });
+        filtres.push(['nom', motifContient(espaces(d.recherche))]);
+      }
+      const limite = d.limite === undefined ? LIMITE_REFERENCES_DEFAUT : d.limite;
+      if (!Number.isInteger(limite) || limite < 1 || limite > LIMITE_REFERENCES) return refus({ limite: `La limite est un entier entre 1 et ${LIMITE_REFERENCES}.` });
+      const r = await lire('articles_reference', { colonnes: [...COLONNES_REFERENCE], filtres, tri: ['nom_normalise', 'id'], limite });
+      return { ok: true, references: r.lignes.map((x) => ({ id: x.id, nom: x.nom, uniteReference: x.unite_reference ?? null, actif: x.actif === true })) };
+    },
+    async lire_prix_reel(lire, ecr, d) {
+      const a = await lireArticle(lire, d.id);
+      return a ? { ok: true, ...(await prixReelComplet(lire, a)) } : refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
+    },
+    lier_reference: (lire, ecr, d) => gesteLien(lire, ecr, d, 'lier'),
+    modifier_lien: (lire, ecr, d) => gesteLien(lire, ecr, d, 'modifier'),
+    delier_reference: (lire, ecr, d) => gesteLien(lire, ecr, d, 'delier'),
+    /**
+     * Les liens actifs, par pages (export « Sauvegarde du catalogue ») : une lecture des liens, puis TROIS lectures in.(…) par page (articles, articles internes,
+     * résumés). Aucun identifiant dans la réponse.
+     */
+    async lister_liens(lire, ecr, d) {
+      const limite = d.limite === undefined ? LIMITE_LIENS : d.limite;
+      if (!Number.isInteger(limite) || limite < 1 || limite > LIMITE_LIENS) return refus({ limite: `La limite est un entier entre 1 et ${LIMITE_LIENS}.` });
+      const decalage = d.decalage === undefined ? 0 : d.decalage;
+      if (!Number.isInteger(decalage) || decalage < 0 || decalage > 1_000_000) return refus({ decalage: 'Le décalage est un entier positif.' });
+      const r = await lire('articles_vente_references', { colonnes: [...COLONNES_LIEN], filtres: [['actif', 'is.true']], tri: ['article_vente_id', 'id'], limite, decalage, compter: true });
+      if (!r.lignes.length) return { ok: true, liens: [], total: r.total };
+      const idsArticles = [...new Set(r.lignes.map((l) => l.article_vente_id))];
+      const articles = new Map((await lire('articles_vente', { colonnes: ['id', 'libelle', 'code'], filtres: [['id', `in.(${idsArticles.join(',')})`]], tri: ['id'], limite: LIMITE_MAX })).lignes.map((a) => [a.id, a]));
+      const refs = new Map((await lireReferences(lire, r.lignes.map((l) => l.article_reference_id))).map((x) => [x.id, x]));
+      const resumes = new Map((await lire('v_prix_achat_article_vente', { colonnes: ['article_vente_id', 'dernier_prix', 'derniere_date'], filtres: [['article_vente_id', `in.(${idsArticles.join(',')})`]], tri: ['article_vente_id'], limite: LIMITE_MAX })).lignes.map((x) => [x.article_vente_id, x]));
+      const liens = r.lignes.map((l) => {
+        const a = articles.get(l.article_vente_id);
+        const ref = refs.get(l.article_reference_id);
+        const res = resumes.get(l.article_vente_id);
+        return { article: a?.libelle ?? '', codeArticle: a?.code ?? '', articleInterne: ref?.nom ?? '', uniteReference: ref?.unite_reference ?? '', quantite: nombreOuNull(l.quantite_vente_par_reference),
+          dernierPrix: centimeOuNull(res?.dernier_prix), derniereDate: res?.derniere_date ?? null };
+      });
+      return { ok: true, liens, total: r.total };
+    },
   };
 
   /** Quantité saisie (nombre, ou texte français « 2,5 ») : `{ quantite }` ou `{ erreur }` (phrases d'erreursOuvrage de 0.1.0 ; trop grande : mot proposé). */
-  function lireQuantite(brute, composantId, libelle) {
+  function lireQuantiteComposant(brute, composantId, libelle) {
     const n = lireNombre(brute);
     if (n !== null && n > QUANTITE_MAX) return { erreur: MESSAGE_QUANTITE_TROP_GRANDE };
     const e = erreursOuvrage({ composants: [{ articleId: composantId, quantite: n }] }, { [composantId]: { libelle, actif: true } });
@@ -703,7 +1088,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       else if (lignes.length >= MAX_COMPOSANTS) erreurs.composantId = MESSAGE_PLAFOND_COMPOSANTS;
     } else if (!ligne) erreurs.composantId = MESSAGE_COMPOSANT_ABSENT;
     if (geste !== 'retirer' && !erreurs.composantId) {
-      const q = lireQuantite(d.quantite, d.composantId, composant?.libelle ?? '');
+      const q = lireQuantiteComposant(d.quantite, d.composantId, composant?.libelle ?? '');
       if (q.erreur) erreurs.quantite = q.erreur;
       else quantite = q.quantite;
     }
@@ -747,6 +1132,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       if (contrainte === 'articles_vente_code_unique') message = `Le code « ${String(ctx.code ?? '').slice(0, 40)} » est déjà utilisé par un article actif.`;
       else if (contrainte === 'familles_articles_nom_unique') message = 'Une famille porte déjà ce nom à cet endroit.';
       else if (contrainte === 'ouvrages_composants_unique') message = messageDoublon(String(ctx.libelleComposant ?? '').slice(0, 200));
+      else if (contrainte === 'articles_vente_references_unique') message = MESSAGE_LIEN_DOUBLON; // deux liens du même couple en même temps (le filet de la base)
       return { reponse: refus({ [champ]: message }), code };
     }
     if (code === '23503') {
@@ -779,6 +1165,14 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     if (!action) echouer(new ErreurDevisBase('demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     const email = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
     if (!email) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
+    // Voies d'assistant (PR 4) : compte autorisé de la maison exigé, AVANT de lire la configuration et d'ouvrir la base. Fermé par défaut : sans estCompteAutorise,
+    // ou s'il lève, c'est non. (La voie navigateur est contrôlée par la fonction appelable, exigerCompteAutorise, puis par les mentions ci-dessous.)
+    if (estVoieAssistant(appelant.voie)) {
+      if (!ACTIONS_ASSISTANT.includes(action)) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
+      let autorise = false;
+      try { autorise = typeof estCompteAutorise === 'function' && (await estCompteAutorise(email)) === true; } catch { autorise = false; }
+      if (!autorise) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
+    }
     let config;
     try { config = await configuration(); } catch (e) { echouer(e); }
     // Mentions posées par baseAccorderAcces (comme la porte navigateur) : sans elles, ce compte n'a pas la base de CET espace.
@@ -787,11 +1181,16 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     if (droitsDe(email)[lecture ? 'lire' : 'ecrire'] !== true) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
     const avant = controlerDemande(action, d);
     if (avant) { noter('refus', avant.code ?? 'saisie'); return avant; }
+    // Plafonds d'écriture du jeton de l'assistant (PR 4) : après les contrôles (un refus ne consomme rien), avant d'ouvrir la base. Une ErreurLimite remonte telle quelle.
+    if (!lecture && typeof appelant.avantEcriture === 'function') {
+      try { await appelant.avantEcriture(); } catch (e) { noter('refus', 'limite'); throw e; }
+    }
 
     const ctx = { code: null, depart: false, action, libelleComposant: '' };
     let resultat;
     try {
-      resultat = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: email }, lecture, (cx, cat) => ACTIONS[action](lecteurDevisBase(cx, cat), ecrivainDevisBase(cx, cat), d, ctx));
+      resultat = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: email }, lecture,
+        (cx, cat) => ACTIONS[action](lecteurDevisBase(cx, cat), ecrivainDevisBase(cx, cat), d, ctx, chercheurDevisBase(cx, cat)));
     } catch (e) {
       const t = traduire(e, ctx);
       if (t.reponse) { noter('refus', t.code); return t.reponse; }

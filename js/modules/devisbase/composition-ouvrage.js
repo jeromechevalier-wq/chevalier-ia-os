@@ -14,13 +14,15 @@ import * as F from './fiche-logique.js';
  * `ouvrageId` ; `depart` = { composants, calcul } de lire_ouvrage ; `obtenirArticles()` = les articles déjà chargés par l'écran (relus à chaque frappe) ;
  * `lireAttendu()` / `poserAttendu(v)` = l'« attendu » partagé avec la fiche ; `surCode(code)` = 'conflit' ou 'introuvable' (la fiche montre « Recharger la fiche » ou grise) ;
  * `surEcrit()` = après chaque geste réussi (relecture du Catalogue).
- * Rend { element, attendre(), focusRecherche(), poser({ composants, calcul }), griser() }.
+ * Rend { element, attendre(), occupe(), focusRecherche(), poser({ composants, calcul }), griser() } : `occupe()` est vrai tant qu'un geste est en route
+ * (la fiche ne se ferme pas : son message doit pouvoir s'afficher ; même règle que le bloc « Prix d'achat réels » de la PR 5-2).
  */
 export function blocComposition({ ouvrageId, depart = {}, obtenirArticles = () => [], lireAttendu, poserAttendu, surCode = () => {}, surEcrit = () => {} }) {
   let composants = [];
   let calcul = null;
   let grise = false;
   let file = Promise.resolve();
+  let enRoute = 0;
 
   const recherche = h('input', {
     type: 'search', class: 'champ', autocomplete: 'off', 'aria-label': 'Ajouter un composant', placeholder: 'Chercher un article à ajouter', dataset: { champ: 'recherche-composant' },
@@ -42,7 +44,8 @@ export function blocComposition({ ouvrageId, depart = {}, obtenirArticles = () =
   // ———————————————————— file des gestes
   /** Met `geste` dans la file : il part quand le précédent a répondu. Rend sa promesse (le résultat du geste). */
   function enchainer(geste) {
-    const p = file.then(geste);
+    enRoute += 1;
+    const p = file.then(geste).finally(() => { enRoute -= 1; });
     file = p.catch(() => {});
     return p;
   }
@@ -194,5 +197,5 @@ export function blocComposition({ ouvrageId, depart = {}, obtenirArticles = () =
   function griser() { grise = true; appliquerGrise(); }
 
   poser(depart);
-  return { element, attendre: () => file, focusRecherche: () => recherche.focus(), poser, griser };
+  return { element, attendre: () => file, occupe: () => enRoute > 0, focusRecherche: () => recherche.focus(), poser, griser };
 }
