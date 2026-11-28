@@ -38,7 +38,7 @@ export const EXPLICATIONS = {
     faire: 'IBAN invalide : compare avec le PDF, l’outil a peut-être mal lu ; si c’est bien écrit ainsi, demande l’IBAN au fournisseur. IBAN étranger : normal pour certains fournisseurs ; si tu ne l’attendais pas, fais-le confirmer par le fournisseur.',
   },
   'iban-historique': {
-    quoi: 'Compare l’IBAN de la facture avec ceux des factures déjà acceptées pour le même fournisseur (même SIREN). Seules les factures acceptées servent de référence.',
+    quoi: 'Compare l’IBAN de la facture avec ceux des factures déjà acceptées pour le même fournisseur (même SIREN). Seules les factures acceptées servent de référence. Compare aussi avec l’IBAN confirmé à la main : un IBAN différent est rouge ; l’ancien IBAN, quand un nouveau a été confirmé depuis, est orange.',
     cas: 'Quelqu’un se fait passer pour un fournisseur habituel et envoie une facture avec d’autres coordonnées bancaires : l’IBAN n’est plus celui des factures précédentes.',
     limite: 'Un fournisseur peut changer de banque pour de bonnes raisons. Un IBAN identique ne prouve pas non plus que la facture est vraie. Pour un premier IBAN, il n’y a rien à comparer.',
     faire: 'Appelle le fournisseur sur un numéro que tu connais déjà (pas celui de la facture ni de l’e-mail) pour faire confirmer l’IBAN avant d’accepter.',
