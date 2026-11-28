@@ -2,13 +2,13 @@
 // Appelé UNIQUEMENT par la fonction planifiée `consoleReleve` (functions/src/index.js), jamais au chargement du module.
 // Bâtiments relevés : le CRM (« os »), l'immeuble (« immeuble ») et chaque maison du registre qui a un projet à lire (`lecture_projet`).
 // Pour chacun : lecture de reglages_maison/version DANS le bâtiment (lecture seule, 10 s au plus, toutes en même temps), puis écriture
-// dans la base du CRM SEULEMENT : reglages_maison/registre_console/releves/{cle} { version, structure_code, structure_base, version_depuis, dernier_contact_ok, dernier_essai, motif }
-// et, si la version ou la structure a changé depuis le relevé précédent (ou au premier relevé), une ligne dans .../releves/{cle}/historique
-// { version, de_version, structure_code, de_structure, le }. Jamais de suppression. Exception écrite à « lecture seule d'abord » (docs/console.md) : n'écrit que dans la base de Jérôme.
+// dans la base du CRM SEULEMENT : reglages_maison/registre_console/releves/{cle} { version, structure_code, structure_base, version_depuis, modules, dernier_contact_ok, dernier_essai, motif }
+// et, si la version, la structure ou une version de module a changé depuis le relevé précédent (ou au premier relevé), une ligne dans .../releves/{cle}/historique
+// { version, de_version, structure_code, de_structure, modules, de_modules, le }. `modules` (versions des modules, 28/11/2026) est REMPLACÉ en entier, jamais fusionné. Jamais de suppression. Exception écrite à « lecture seule d'abord » (docs/console.md) : n'écrit que dans la base de Jérôme.
 // Un bâtiment illisible (droit absent, hors ligne, délai dépassé) : seulement dernier_essai et motif « injoignable » ; dernier_contact_ok ne bouge pas ; aucune erreur.
 // Déployé aussi dans les maisons (même dossier functions/) : sans immeuble relié (dbApp() rend null), la fonction sort SANS RIEN ÉCRIRE.
 // Journal : une ligne, des nombres seulement ; jamais une clé de maison, un nom, un projet ni le message d'une erreur (il peut contenir un identifiant de projet).
-import { COLLECTION_VERSION, DOCUMENT_VERSION } from '../coeur/tampon-version.js';
+import { COLLECTION_VERSION, DOCUMENT_VERSION, modulesValides, memesModules } from '../coeur/tampon-version.js';
 import { COLLECTION_REGISTRE, DOCUMENT_REGISTRE, SOUS_COLLECTION_RELEVES, SOUS_COLLECTION_HISTORIQUE_RELEVES, validerRegistre, lireRegistreBrut } from './registre.js';
 
 export const DELAI_LECTURE_MS = 10_000;
@@ -72,14 +72,21 @@ export async function ecrireReleve({ dbOs, cle, lecture, horodatage }) {
       return 'sans_tampon';
     }
     const structure_code = entier(f.structure_code);
-    tx.set(ref, {
-      version, structure_code, structure_base: entier(f.structure_base), version_depuis: horodatageOuNull(f.version_depuis),
+    const estObjet = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+    // Bâtiment pas encore tamponné avec ses modules : null (jamais un objet vide qui ferait croire « aucun module »).
+    const modules = estObjet(f.modules) ? modulesValides(f.modules) : null;
+    const donnees = {
+      version, structure_code, structure_base: entier(f.structure_base), version_depuis: horodatageOuNull(f.version_depuis), modules,
       dernier_contact_ok: horodatage(), dernier_essai: horodatage(), motif: null,
-    }, { merge: true });
+    };
+    // update (relevé existant) remplace `modules` en entier ; set sans fusion pour un premier relevé (rien à garder).
+    if (avant) tx.update(ref, donnees); else tx.set(ref, donnees);
     const deVersion = typeof avant?.version === 'string' ? avant.version : null;
     const deStructure = Number.isInteger(avant?.structure_code) ? avant.structure_code : null;
-    if (deVersion === version && deStructure === structure_code) return 'vu';
-    tx.set(ref.collection(SOUS_COLLECTION_HISTORIQUE_RELEVES).doc(), { version, de_version: deVersion, structure_code, de_structure: deStructure, le: horodatage() });
+    const deModules = estObjet(avant?.modules) ? modulesValides(avant.modules) : null;
+    const memes = modules === null ? deModules === null : memesModules(deModules, modules);
+    if (deVersion === version && deStructure === structure_code && memes) return 'vu';
+    tx.set(ref.collection(SOUS_COLLECTION_HISTORIQUE_RELEVES).doc(), { version, de_version: deVersion, structure_code, de_structure: deStructure, modules, de_modules: deModules, le: horodatage() });
     return 'change';
   });
 }

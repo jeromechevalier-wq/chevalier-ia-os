@@ -1,4 +1,4 @@
-// Réglages > Console > « Sauvegarde » : un fichier JSON avec les vérifications du filet de sécurité, les versions des bâtiments (phase 2, 28/11/2026) et le registre des bâtiments
+// Réglages > Console > « Sauvegarde » : un fichier JSON avec les vérifications du filet de sécurité, les versions des bâtiments (phase 2, 28/11/2026), les versions des modules et le registre des bâtiments
 // avec leurs relevés (phase 2, PR 2 : seulement ce que l'écran montre, jamais le projet à lire d'une maison). Lecture seule (règle du 27/10/2026).
 import { h, icone, toast } from '../../os/ui.js';
 import { telecharger } from '../crm/composants.js';
@@ -11,9 +11,12 @@ export async function exporterConsole({ lire = D.lireToutPourExport, lireVersion
   try {
     const collections = await lire();
     // Versions des bâtiments (lues par `consoleVersions`) : une lecture qui échoue n'empêche pas l'export du filet (liste vide).
-    let versions = [];
-    try { versions = (await lireVersions())?.batiments ?? []; } catch (e) { console.warn(e); }
+    let reponseVersions = null;
+    try { reponseVersions = await lireVersions(); } catch (e) { console.warn(e); }
+    const versions = reponseVersions?.batiments ?? [];
     collections.console_versions = Array.isArray(versions) ? versions : [];
+    // Versions des modules (28/11/2026) : { module, version_code, <bâtiment>: version tamponnée }, une ligne par module (même lecture).
+    collections.versions_modules = LC.lignesExportVersionsModules(reponseVersions);
     // Registre des bâtiments et relevés (lus par `consoleBatiments`) : même règle, une lecture en échec donne des listes vides.
     let batiments = null;
     try { batiments = await lireBatiments(); } catch (e) { console.warn(e); }

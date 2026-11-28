@@ -40,6 +40,8 @@ export function blocBatiments() {
         d.projets.length ? h('ul', {}, ...d.projets.map((p) => h('li', {}, p))) : h('p', { class: 'aide' }, 'Aucun projet noté dans le registre.')) : null,
       d.modules ? h('div', { dataset: { champ: 'modules' } }, h('h4', {}, 'Modules actifs'),
         d.modules.length ? h('ul', {}, ...d.modules.map((m) => h('li', {}, m))) : h('p', { class: 'aide' }, 'Aucun module actif.')) : null,
+      // Versions des modules d'une maison (28/11/2026), recopiées par le relevé ; « — » tant qu'il n'y en a pas.
+      d.versionsModules ? h('div', { dataset: { champ: 'versions-modules' } }, h('h4', {}, 'Modules'), h('p', {}, d.versionsModules)) : null,
       h('div', { dataset: { champ: 'releve' } }, h('h4', {}, 'Version'),
         rel.vide ? h('p', { class: 'aide', dataset: { vide: '1' } }, 'Aucun relevé pour l\'instant : la copie se fait toutes les heures.')
           : h('div', {}, ...rel.lignes.map((t) => h('p', {}, t)), rel.motif ? h('p', { class: 'aide', dataset: { motif: '1' } }, `Motif : ${rel.motif}.`) : null)),

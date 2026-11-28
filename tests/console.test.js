@@ -9,7 +9,7 @@ import { creerAppelConsole, COMPTES_CONSOLE as LIRE_COMPTES_CONSOLE } from '../f
 const COMPTES_CONSOLE = await LIRE_COMPTES_CONSOLE(); // chantier 0 : liste lue dans la fiche reglages_maison/maison (celle des essais : _fiche-essai.js)
 import { peutVoirConsole } from '../js/modules/console/acces.js';
 import { remplirComptesMaison, viderComptesMaison } from '../js/os/comptes-maison.js';
-import { LIGNES_FILET, etatLigne, lignesAvecEtat, resumeFilet, texteEtat, PLATEFORMES, plateformeValide, lignesVersions, ligneVersion, texteEtatVersion, texteHistorique, LIBELLES_BATIMENTS, TEXTE_VERSION_VIDE } from '../js/modules/console/logique.js';
+import { LIGNES_FILET, etatLigne, lignesAvecEtat, resumeFilet, texteEtat, PLATEFORMES, plateformeValide, lignesVersions, ligneVersion, texteEtatVersion, texteHistorique, LIBELLES_BATIMENTS, TEXTE_VERSION_VIDE, tableauVersionsModules, lignesExportVersionsModules, texteModulesReleve, TEXTE_MODULES_VIDE } from '../js/modules/console/logique.js';
 import { IDS_MODULES, MODULES_DECLARES, modulesActifsDuClient, verifierActivation, interrupteursDuClient, moduleDeRoute } from '../js/os/registre.js';
 import { MODULES, MODULES_CLIENT } from '../js/os/modules.js';
 
@@ -222,5 +222,51 @@ describe('Console : versions des bâtiments à l\'écran (phase 2, 28/11/2026)',
     const exp = readFileSync(new URL('../js/modules/console/export.js', import.meta.url), 'utf8');
     assert.match(exp, /lireVersions = D\.lireVersions/);
     assert.match(exp, /collections\.console_versions = /);
+  });
+});
+
+describe('Console : versions des modules (28/11/2026)', () => {
+  const reponse = {
+    version_reference: '2.60.0',
+    modules_reference: { devis: '0.1.0', devisbase: '0.2.0', achatsfactures: '1.0.0' },
+    batiments: [
+      { cle: 'os', modules: { devis: '0.1.0', devisbase: '0.1.9', achatsfactures: '1.0.0', ancien: '3.0.0' }, etats_modules: { devis: 'a_jour', devisbase: 'en_retard', achatsfactures: 'a_jour' } },
+      { cle: 'immeuble', modules: null, etats_modules: { devis: 'inconnu', devisbase: 'inconnu', achatsfactures: 'inconnu' } },
+    ],
+  };
+
+  test('MV6 tableau : une ligne par module du code (nom du registre), version du code, version et état par bâtiment (libellés du bloc « Versions »)', () => {
+    const t = tableauVersionsModules(reponse);
+    assert.deepEqual(t.colonnes, [{ cle: 'os', libelle: 'Chevalier IA OS' }, { cle: 'immeuble', libelle: 'Chevalier IA App' }]);
+    assert.deepEqual(t.lignes.map((l) => [l.nom, l.version]), [['Devis', '0.1.0'], ['Devis 0.2.0', '0.2.0'], ['Factures', '1.0.0']]);
+    assert.deepEqual(t.lignes[1].batiments.map((b) => [b.version, b.etat, b.texte]), [['0.1.9', 'en_retard', 'en retard'], [null, 'inconnu', 'inconnue']]);
+    assert.deepEqual(t.lignes[0].batiments[0], { cle: 'os', version: '0.1.0', etat: 'a_jour', texte: 'à jour' });
+    assert.equal(t.vide, false);
+  });
+
+  test('MV8 cas vide : aucun bâtiment n\'a encore de modules : « inconnue » partout et la phrase du prochain tampon', () => {
+    const t = tableauVersionsModules({ ...reponse, batiments: reponse.batiments.map((b) => ({ ...b, modules: null })) });
+    assert.equal(t.vide, true);
+    assert.ok(t.lignes.every((l) => l.batiments.every((b) => b.etat === 'inconnu' && b.version === null)));
+    assert.equal(TEXTE_MODULES_VIDE, 'Les versions des bâtiments apparaîtront au prochain tampon (moins d\'une heure après le déploiement).');
+    assert.deepEqual(tableauVersionsModules(null), { colonnes: [], lignes: [], vide: true });
+  });
+
+  test('MV9 détail d\'une maison : versions des modules du relevé en « nom version » ; « — » sans relevé ou sans modules', () => {
+    assert.equal(texteModulesReleve({ modules: { devis: '0.1.0', achatsfactures: '1.0.0', 'Mauvais-Id': '1.0.0' } }), 'Devis 0.1.0, Factures 1.0.0');
+    assert.equal(texteModulesReleve(undefined), '—');
+    assert.equal(texteModulesReleve({ version: '2.59.0', modules: null }), '—');
+  });
+
+  test('MV10 l\'export ajoute versions_modules { module, version_code, <bâtiment> }, sans aucun nom de projet', () => {
+    assert.deepEqual(lignesExportVersionsModules(reponse), [
+      { module: 'Devis', version_code: '0.1.0', os: '0.1.0', immeuble: null },
+      { module: 'Devis 0.2.0', version_code: '0.2.0', os: '0.1.9', immeuble: null },
+      { module: 'Factures', version_code: '1.0.0', os: '1.0.0', immeuble: null },
+    ]);
+    assert.deepEqual(lignesExportVersionsModules(null), []);
+    const exp = readFileSync(new URL('../js/modules/console/export.js', import.meta.url), 'utf8');
+    assert.match(exp, /collections\.versions_modules = LC\.lignesExportVersionsModules\(reponseVersions\)/);
+    assert.doesNotMatch(JSON.stringify(lignesExportVersionsModules(reponse)), /projet|chevalier-ia-|demo-/);
   });
 });
