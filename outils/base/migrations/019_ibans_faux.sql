@@ -28,7 +28,8 @@
 -- Application sur la vraie base : UNE fois, avec le compte propriétaire des tables (le même que 001-018), en une transaction
 -- (psql -1, lock_timeout=5s). Verrous pris d'ABORD, journal en premier : journal_modifications en AccessExclusive (toute écriture de n8n
 -- attend la fin) ; à la 1re application, ibans_confirmes, fournisseurs et factures_identite en ShareRowExclusive (les lectures passent).
--- Au rejeu : seulement journal_modifications (les déclencheurs et clés déjà là ne sont pas refaits). Si n8n écrit à cet instant, 019
+-- Au rejeu : journal_modifications, et ibans_faux elle-même en AccessExclusive (poser_socle et « drop trigger … on ibans_faux » : sa propre
+-- table, verrou court) ; les déclencheurs et clés déjà posés sur les tables existantes ne sont pas refaits. Si n8n écrit à cet instant, 019
 -- attend 5 s puis s'annule sans rien appliquer : on relance. Tout rejeu des migrations va jusqu'à la DERNIÈRE (013 rejouée seule
 -- remet l'ancienne phrase du cadenas des IBAN ; 007 rejouée seule redonne des droits larges sur ibans_faux).
 

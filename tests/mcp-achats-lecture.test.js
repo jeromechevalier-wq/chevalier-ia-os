@@ -425,4 +425,26 @@ describe('I9 Achats par l’assistant : états de l’IBAN (lexique IBAN)', () =
     const sql = e.base.journal.find((j) => /from public\."ibans_confirmes"/.test(j.sql))?.sql ?? '';
     assert.match(sql, /"motif_revocation_type"/);
   });
+
+  test('I9-5 panne de lecture de ibans_faux : lire_facture_achat et valider_facture_achat échouent (message général), jamais de contrôle vert ; (a) erreur pg, (b) ErreurPorte autre que relation_inconnue', async () => {
+    // (a) la table existe, mais sa lecture tombe en panne (erreur de pg).
+    const panneFaux = (sql) => {
+      if (sql === SQL_CATALOGUE_RELATIONS) return { rows: catalogueAvecFaux };
+      if (/from public\."ibans_faux"/.test(sql)) throw Object.assign(new Error('connexion perdue'), { code: '08006' });
+      return null;
+    };
+    // (b) la table existe mais sans une colonne demandée : le catalogue refuse (ErreurPorte colonne_inconnue), ce n'est pas « table absente ».
+    const catalogueIncomplet = [...RELATIONS, ...COLS_FAUX.filter((c) => c !== 'reponse').map((c) => ({ relation: 'ibans_faux', colonne: c, type: c === 'id' || c.endsWith('_id') ? 'uuid' : 'text' }))];
+    const colonneManquante = (sql) => (sql === SQL_CATALOGUE_RELATIONS ? { rows: catalogueIncomplet } : null);
+    for (const [cas, panne] of [['a', panneFaux], ['b', colonneManquante]]) {
+      const lecture = service({ base: fausseBase({ donnees: donnees({ ibans_confirmes: [verif()] }), panne }) });
+      const err = await lecture.s.lireFacture({ email: EMAIL, factureId: F1 }).then(() => null, (x) => x);
+      assert.ok(err, `cas ${cas} : la lecture doit échouer`);
+      assert.equal(err.message, MESSAGE_SOUCI, `cas ${cas} : message général, jamais le texte de la base`);
+      const base = fausseBase({ donnees: donnees({ ibans_confirmes: [verif()] }), panne });
+      const decision = service({ base });
+      await assert.rejects(decision.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE, motif: 'Vérifié avec le fournisseur par téléphone' }), (x) => x.message === MESSAGE_SOUCI, `cas ${cas}`);
+      assert.ok(!base.journal.some((j) => j.sql.includes('"demander_ticket_n8n"')), `cas ${cas} : aucun ticket demandé, rien n'est envoyé`);
+    }
+  });
 });

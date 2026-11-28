@@ -100,7 +100,8 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
     try { corps = await action(nom, champs); } catch (e) {
       if (e instanceof ErreurAction) throw e;
       if (e instanceof ErreurBase && e.code === 'reponse') throw new ErreurAction(MESSAGE_REPONSE_INATTENDUE, 'reponse_inattendue');
-      if (e instanceof ErreurBase) throw new ErreurAction(e.message, e.codeServeur ?? e.code);
+      // Le code de la porte seulement pour un refus : un « Reconnecte-toi » garde le code `reconnexion` (son code de porte, lu depuis A15-1, reste à part).
+      if (e instanceof ErreurBase) throw new ErreurAction(e.message, (e.code === 'refus' && e.codeServeur) || e.code);
       throw new ErreurAction(e && e.message ? e.message : 'Connexion impossible, réessaie.', (e && e.code) || 'reseau');
     }
     if (!corps || corps.ok !== true) throw new ErreurAction(MESSAGE_REPONSE_INATTENDUE, 'reponse_inattendue');

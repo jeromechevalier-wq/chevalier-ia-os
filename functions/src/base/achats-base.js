@@ -39,7 +39,7 @@ export const MESSAGE_PERSONNE = 'Ce geste demande une personne.';
 // Les gestes IBAN (A15-1) : mots du lexique IBAN de docs/consignes-ui.md (IBAN vérifié, IBAN faux… ; jamais « confirmer », « révoquer »).
 export const MESSAGES_IBAN = Object.freeze({
   qui_obligatoire: [403, MESSAGE_PERSONNE],
-  iban_invalide: [409, 'Cet IBAN n\'est pas valide (il a peut-être été mal lu) : il ne peut pas être vérifié.'],
+  iban_invalide: [409, 'Cet IBAN n\'est pas valide (il a peut-être été mal lu).'],
   moyen_verification_obligatoire: [400, 'Dis qui tu as appelé, et à quel numéro (de 3 à 500 caractères).'],
   reponse_obligatoire: [400, 'Dis pourquoi cet IBAN est faux (de 3 à 500 caractères).'],
   motif_revocation_obligatoire: [400, 'Dis ce que le fournisseur t\'a dit (de 3 à 500 caractères).'],

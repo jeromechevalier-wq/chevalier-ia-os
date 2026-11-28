@@ -102,6 +102,7 @@ Les mots de l'IBAN sont les mêmes dans tous les écrans Achats et chez l'assist
 | Boutons | **L'IBAN est exact** · **L'IBAN est faux** · **Le fournisseur a changé d'IBAN** · **J'ai vérifié / J'ai appelé** |
 | Questions (réponse obligatoire) | **Qui as-tu appelé, et à quel numéro ?** (avant « L'IBAN est exact ») · **Pourquoi cet IBAN est-il faux ?** (avant « L'IBAN est faux ») |
 | Ne plus employer (dans le contexte IBAN seulement) | Confirmer · Confirmer quand même · Reconfirmer · Révoquer · Retirer · Revérifier |
+| Règle | On garde le mot IBAN ; on n'invente pas de mots. |
 
 « Revérifier » et « Retirer » restent permis **hors IBAN** (bouton d'accès « Revérifier » des écrans Achats, « Retirer le filtre », « Retirer des favoris »).
 

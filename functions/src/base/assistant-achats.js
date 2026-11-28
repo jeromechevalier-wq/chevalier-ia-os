@@ -210,7 +210,8 @@ export function creerAssistantAchats({
       const r = await lire('ibans_faux', { colonnes: COLONNES_IBANS_FAUX, tri: ['declare_le.desc', 'id'] });
       faux = r.lignes.length >= LIMITE_MAX ? null : r.lignes;
     } catch (e) {
-      if (!(e instanceof ErreurPorte)) throw e;
+      // Liste vide SEULEMENT si la table n'existe pas dans cette base (019 pas installée) ; toute autre panne fait échouer la lecture (jamais de vert).
+      if (!(e instanceof ErreurPorte && e.code === 'relation_inconnue')) throw e;
       faux = [];
     }
     return { meme, ailleurs, ibans, lignes, faux };

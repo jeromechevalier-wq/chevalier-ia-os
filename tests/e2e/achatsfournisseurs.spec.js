@@ -50,6 +50,8 @@ async function poserBase(page, jeu = jeuDemo(), claims = { role: 'authenticated'
           if (u.pathname.endsWith('/fournisseurs_a_verifier')) return pageDe(etat.file);
           if (u.pathname.endsWith('/ibans_confirmes')) return pageDe(etat.confirmations);
           if (u.pathname.endsWith('/fournisseurs')) return pageDe(etat.fournisseurs);
+          // IBAN faux (019 pas installée) : la porte répond 404 avec le code relation_inconnue (seul cas, avec 403 lecture_refusee, lu comme « liste vide »).
+          if (u.pathname === '/rest/v1/ibans_faux') return rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
           return rep(404, { message: 'inconnu' });
         }
         // Webhook des actions métier.

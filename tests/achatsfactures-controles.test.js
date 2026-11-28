@@ -661,6 +661,19 @@ describe('IBAN couleurs : historique d’après l’état de l’IBAN', () => {
     expect(hist(null, null).etat).toBe('indisponible')
     expect(hist([liee({ iban_normalise: IBAN_FR })], null).etat).toBe('indisponible')
   })
+  test('C10 (correction Fable, PR 803) IBAN déclaré faux + facture acceptée du même IBAN : rouge « IBAN faux » ; liste des faux illisible (null) : jamais vert (historique et contrôles complets)', () => {
+    const faux = [{ id: 'z', siren: S, iban: IBAN_FR, declare_le: '2026-11-25T10:00:00Z', reponse: 'Pas son compte' }]
+    const acceptee = [liee({ iban_normalise: IBAN_FR, date_decision: '2026-10-01T10:00:00Z' })]
+    // Témoin : avec la liste des faux lue, l'IBAN faux est rouge.
+    expect(hist(acceptee, [], moi, faux)).toMatchObject({ etat: 'anomalie' })
+    expect(hist(acceptee, [], moi, faux).phrase).toContain('IBAN faux')
+    // Liste des faux illisible : jamais « ok » (sinon un IBAN faux repasserait au vert grâce à l'ancienne facture acceptée).
+    expect(hist(acceptee, [], moi, null).etat).not.toBe('ok')
+    expect(controleIbanPartage(moi, [], acceptee, [], null).etat).not.toBe('ok')
+    const f = { ...moi, extraction: extr({ iban: IBAN_FR, fournisseur: { ...vide, nom: 'Point Q Matériaux', siret: '12345678200010' } }) }
+    const tous = controlerFactureBrut(f, acceptee, [], [], [], IDENT, null)
+    for (const id of ['iban-historique', 'iban-partage']) expect(tous.find((x) => x.id === id).etat).not.toBe('ok')
+  })
 })
 
 // I8 (PR A15-1) : les mots du lexique IBAN. Dans controles.js, assistant-achats.js et mcp/outils/achats.js, aucun texte qui parle d'IBAN n'emploie les mots

@@ -8,6 +8,7 @@
 // De même, « combien de lignes par facture à valider » se lit sur `lignes_facture` filtrée par identifiants (par paquets), sans la jointure `factures!inner(statut)`.
 import { favorisDeReponse } from './favoris.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
+import { avecTypeRetrait, lireIbansFaux } from '../achatscommun/ibans-faux.js';
 
 export const TABLE_FACTURES = 'factures';
 /** Colonnes légères de la liste : pas le texte brut du PDF ni l'analyse (`extraction`, lourde : lue à part, seulement pour les factures « à valider »). */
@@ -25,26 +26,10 @@ export const TABLE_LIGNES = 'lignes_facture';
 export const COLONNES_LIGNES = ['facture_id', 'position'];
 export const TABLE_IBANS = 'ibans_confirmes';
 export const COLONNES_IBANS = ['id', 'fournisseur_id', 'siren', 'iban', 'facture_id', 'moyen_verification', 'confirme_par', 'confirme_le', 'revoque_le', 'motif_revocation'];
-// PR A15-1 (migration 019) : le type du retrait d'une vérification, et les IBAN déclarés faux. Absents d'une base Supabase : jamais demandés (la demande casserait la lecture).
-export const COLONNE_TYPE_RETRAIT = 'motif_revocation_type';
-export const TABLE_IBANS_FAUX = 'ibans_faux';
-export const COLONNES_IBANS_FAUX = ['id', 'fournisseur_id', 'siren', 'iban', 'reponse', 'declare_par', 'declare_le'];
-const estSupabase = (c) => typeof c?.estSupabase === 'function' && c.estSupabase() === true;
+// PR A15-1 (migration 019) : le type du retrait d'une vérification, et les IBAN déclarés faux. LE lecteur commun aux modules Achats : js/modules/achatscommun/ibans-faux.js.
+export { COLONNE_TYPE_RETRAIT, TABLE_IBANS_FAUX, COLONNES_IBANS_FAUX, lireIbansFaux } from '../achatscommun/ibans-faux.js';
 /** Colonnes des vérifications d'IBAN à demander à CETTE base (sans motif_revocation_type chez Supabase). */
-export const colonnesIbans = (c) => (estSupabase(c) ? COLONNES_IBANS : [...COLONNES_IBANS, COLONNE_TYPE_RETRAIT]);
-/**
- * IBAN déclarés faux. Supabase : [] sans rien demander. Table absente (019 pas encore installée : 404) ou refusée par une porte plus ancienne (403) : [] (jamais une erreur).
- * Lecture incomplète ou autre échec : null (les contrôles d'IBAN ne passent alors jamais au vert).
- */
-export async function lireIbansFaux(c) {
-  if (estSupabase(c)) return [];
-  try {
-    const r = await c.lire(TABLE_IBANS_FAUX, { colonnes: COLONNES_IBANS_FAUX, tri: [{ col: 'declare_le', asc: false }, 'id'] });
-    return r.tronque ? null : r.lignes;
-  } catch (e) {
-    return e?.statut === 404 || e?.statut === 403 ? [] : null;
-  }
-}
+export const colonnesIbans = (c) => avecTypeRetrait(c, COLONNES_IBANS);
 /** Nombre d'identifiants de factures par requête pour compter les lignes (l'adresse de la requête reste courte). */
 export const PAQUET_LIGNES = 80;
 

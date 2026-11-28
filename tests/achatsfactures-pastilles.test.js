@@ -167,6 +167,16 @@ describe('5 : pastille et IBAN confirmés', () => {
     expect(confirme.texte).not.toContain('IBAN suspect'); expect(confirme.texte).not.toContain('Premier IBAN')
     expect(calculer([facture], {}, true, true, null).p1.niveau).not.toBe('ok')
   })
+  test('5b (correction Fable, PR 803) IBAN déclaré faux + facture acceptée du même IBAN : pastille rouge « IBAN faux » ; liste des faux illisible (null) : la pastille ne dit jamais l’IBAN vert', () => {
+    const acceptee = { ...facture, id: 'p0', statut: 'acceptee', numero: 'A0', numero_normalise: 'A0', montant_ttc: 99, date_decision: '2026-10-01T10:00:00Z' }
+    const faux = [{ id: 'z', siren: '500000021', iban: IBAN, declare_le: '2026-11-25T10:00:00Z', reponse: 'Pas son compte' }]
+    const avecFaux = calculerBrut([facture, acceptee], {}, true, true, [], IDENT, faux).p1
+    expect(avecFaux.rouge).toBe(true); expect(avecFaux.texte).toContain('IBAN faux')
+    const illisible = calculerBrut([facture, acceptee], {}, true, true, [], IDENT, null).p1
+    expect(illisible.niveau).not.toBe('ok'); expect(illisible.texte).not.toContain('IBAN faux')
+    const c = controlerFacture(facture, [acceptee], [], [], [], IDENT, null)
+    expect(c.find((x) => x.id === 'iban-historique').etat).not.toBe('ok')
+  })
 })
 
 // ---------------------------------------------------------------- score de confiance (lib/score-confiance de l'appli d'origine)
