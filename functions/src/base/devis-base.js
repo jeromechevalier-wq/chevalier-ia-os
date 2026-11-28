@@ -240,7 +240,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     try {
       await Promise.race([
         Promise.resolve().then(() => signaler(espace, objet)),
-        new Promise((_, rejeter) => { minuteur = setTimeout(() => rejeter(new Error('delai')), delaiSignalMs); minuteur.unref?.(); }),
+        new Promise((_, rejeter) => { minuteur = setTimeout(() => rejeter(new Error('delai')), delaiSignalMs); }),
       ]);
       return true;
     } catch { return false; } finally { clearTimeout(minuteur); }
