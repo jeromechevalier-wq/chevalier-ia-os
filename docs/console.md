@@ -88,7 +88,7 @@ Un « bâtiment » est un projet Google qui fait tourner le code : le CRM de Jé
 - **Sécurité** : aucune règle Firestore n'a changé ; la fiche et son historique ne se lisent ni ne s'écrivent depuis un navigateur (tests RM-R3 et RM-P1).
 - **Tests** : V1 à V8 dans `tests/console-versions.test.js`, V10 à V14 dans `tests/console.test.js` et `tests/e2e/console.spec.js`.
 - **Versions des modules** : le tampon note aussi la version de chaque module (`modules`) ; l'écran les montre dans le bloc « Versions des modules » (section 13).
-- **Plus tard** : les maisons des clients (fait, section 12), et le verrou `console_active` (PR séparée).
+- **Plus tard** : les maisons des clients (fait, section 12), et le verrou `console_active` (fait, section 15).
 
 ## 12. Registre privé des bâtiments et relevé horaire (phase 2, PR 2 du 28/11/2026)
 
@@ -125,3 +125,21 @@ Un « bâtiment » est un projet Google qui fait tourner le code : le CRM de Jé
 - **L'écran** (Console > Conformité, `consoleConformite`, Jérôme seul, lecture seule) : une ligne par espace et par module (décision 12) ; noms résolus par le serveur à la lecture (liste unique, nom de l'appartement, « Chevalier IA OS », « Immeuble ») ; colonnes Espace, Module, Version (« — » tant que la version par module n'existe pas), Portes en double (« test absent » tant que le test « une porte par action » n'existe pas), n8n écrit dans la base, Droits de la base, Alerte des refus (« Non vérifié » tant que le robot ne la dépose pas), Dernière vérification, Défauts (« Détail » déplie la liste, « Fermer » la replie). Libellés et couleurs : une seule table, `js/modules/console/conformite-statuts.js` (sans import), partagée avec l'e-mail du robot ; un test croisé vérifie qu'elle a exactement les statuts acceptés par le serveur. Cas vide : « Aucun passage du robot pour l'instant. » ; erreur : message et « Réessayer ». Sur téléphone, une carte par ligne. L'export du module ajoute ce que l'écran montre (libellés), une lecture en échec donne une liste vide. Jamais de projet, d'adresse n8n, de base ni d'e-mail vers le navigateur ou l'export.
 - **Hors code** : le compte `robot-conformite` et le robot lui-même arrivent avec la PR du robot mensuel ; aucun droit `run.invoker` à donner.
 - **Tests** : K1 à K7, K9 à K13 dans `tests/console-conformite.test.js` (K4, K5 et K9 aussi sur l'émulateur) et `tests/e2e/console-conformite.spec.js` ; K8 dans `tests/regles.test.js`.
+
+## 15. Le verrou de la Console (`console_active`, 28/11/2026)
+
+- **À quoi il sert** : une deuxième ceinture, en plus de l'identité. Le dossier `functions/` est déployé tel quel dans une maison : les fonctions de la Console y existent, et le titulaire de la maison passe le contrôle d'identité de sa propre fiche. Le verrou fait que la Console ne s'allume que dans le CRM de Jérôme.
+- **Où** : la fiche privée `reglages_maison/maison`, champ `console_active` (booléen). La Console est ouverte **seulement si la valeur est strictement `true`**. Absent, `false`, le texte « true », `1`, `null`… : fermée. Une valeur mal écrite ferme seulement la Console, jamais le reste de la maison (la fiche reste valide).
+- **Fermé par défaut partout** : dans une maison ou dans l'immeuble, le champ n'existe pas, donc la Console n'existe pas.
+- **Coût** : aucune lecture en plus. Le verrou se lit par le même lecteur que l'identité (`consoleActive`, `functions/src/securite/reglages-maison.js`), avec le même cache de 60 s : changer le verrou agit en une minute au plus.
+- **Ce qui est couvert** : les 4 fonctions appelables (`consoleEtat`, `consoleVersions`, `consoleBatiments`, `consoleConformite`), la porte du robot (`consoleConformiteRobot`) et le relevé horaire (`consoleReleve`). Le garde-fou « hors CRM » (projet lié vide) reste en place à côté.
+- **Réponses quand le verrou est fermé** :
+  - fonctions appelables : `not-found` « Introuvable. », même code et même message pour tous les comptes, Jérôme compris, rien d'autre n'est lu ; l'écran existant affiche « Le serveur ne répond pas pour l'instant. » ;
+  - sans connexion : « Connexion nécessaire. », inchangé, sans aucune lecture (le verrou n'est pas consulté pour un visiteur) ;
+  - porte du robot, jeton valide : 404 `{ erreur: 'Introuvable.' }`, la même réponse que hors CRM ; jeton invalide : 403 sans aucune lecture, inchangé ;
+  - relevé horaire : sortie immédiate, statut `inerte`, aucune base ouverte, rien d'écrit (journal en `INFO`, pas d'alerte) ;
+  - journal du serveur : seulement l'action et le statut `inerte`. Jamais d'e-mail, de projet ni le nom du champ dans une réponse.
+- **Lecture en échec** : fonctions appelables et relevé : fermé (introuvable, inerte), jamais d'ouverture par défaut ; l'échec n'est pas gardé en cache. Porte du robot : 503 « Service indisponible pour l'instant. », inchangé (le robot a déjà prouvé son identité, il doit distinguer « en panne » de « inerte »).
+- **Qui l'écrit** : personne depuis un navigateur, Jérôme compris (règle de `reglages_maison` inchangée, tests RM-R3 et VC11). Il se pose à la main, avec le SDK d'administration ou l'API de Google, **dans le CRM de Jérôme seulement**, jamais dans une maison ni dans l'immeuble. Aucun écran, aucun outil MCP, aucune fonction ne l'écrit : un verrou qu'un écran ou un assistant peut ouvrir ne serait plus une ceinture.
+- **Mise en service** : le réglage s'écrit dans la base de Jérôme **avant** la fusion du code qui le lit (le code d'avant ignore ce champ : l'écrire en premier est sans effet et sans danger). Dans l'autre ordre, la Console de Jérôme répond « introuvable » jusqu'à l'écriture.
+- **Tests** : VC1 à VC10 dans `tests/console-verrou.test.js`, VC11 dans `tests/regles.test.js`.

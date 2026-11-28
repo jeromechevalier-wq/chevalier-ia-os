@@ -41,7 +41,7 @@ const requete = ({ methode = 'POST', jeton, corps = { action: 'plan' } } = {}) =
 const reponse = () => ({ statusCode: null, corps: null, status(c) { this.statusCode = c; return this; }, json(b) { this.corps = b; return this; } });
 
 /** Une base factice : compte les lectures et les écritures ; `piege` = lève dès qu'elle est touchée. */
-function fausseBase({ fiche = { projet_plateforme_lie: 'projet-essai-app' }, piege = false } = {}) {
+function fausseBase({ fiche = { projet_plateforme_lie: 'projet-essai-app', console_active: true }, piege = false } = {}) { // verrou de la Console ouvert (28/11/2026)
   const compte = { ouvertures: 0, lectures: [], ecritures: 0 };
   const db = {
     collection(nom) {

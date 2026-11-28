@@ -21,6 +21,7 @@ export const FICHE_ESSAI = Object.freeze({
   proprietaire_par_defaut: COMPTE_JEROME,
   n8n_url: `https://${HOTE_N8N_ESSAI}`,
   projet_plateforme_lie: '',
+  console_active: true, // verrou de la Console (28/11/2026) : un CRM où la Console est allumée
 });
 
 /** reglages_maison/ecran (lu par l'écran après la connexion) : les noms et portraits d'avant (ancien js/os/firebase-config.js), Jérôme seul pour la Console. */
@@ -50,6 +51,7 @@ export const FICHE_INVENTEE = Object.freeze({
   proprietaire_par_defaut: 'admin@exemple.test',
   n8n_url: 'https://n8n.exemple.test',
   projet_plateforme_lie: '',
+  console_active: true, // verrou de la Console (28/11/2026) : un CRM où la Console est allumée
 });
 
 const SERVEUR = '../functions/src/securite/reglages-maison.js';

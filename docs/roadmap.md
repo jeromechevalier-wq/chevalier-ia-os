@@ -5,7 +5,7 @@ Tenue à jour à chaque discussion sur l'évolution de l'appli. Dernière mise �
 Légende : **décidé** = validé par Jérôme ; **piste** = à trancher avant le cahier des charges.
 
 ## Console : versions des bâtiments (28/11/2026) : **PR 1 écrite**
-Chaque bâtiment (CRM de Jérôme, immeuble des clients) note sa version toutes les heures dans `reglages_maison/version` (fonction planifiée `tamponVersion`), et la Console l'affiche (bloc « Versions » de la Vue d'ensemble, fonction `consoleVersions`, Jérôme seul). Reste : les maisons des clients (PR 2), le verrou `console_active`, le script de migration qui écrira `structure_base`. Détail : `docs/console.md` (phase 2).
+Chaque bâtiment (CRM de Jérôme, immeuble des clients) note sa version toutes les heures dans `reglages_maison/version` (fonction planifiée `tamponVersion`), et la Console l'affiche (bloc « Versions » de la Vue d'ensemble, fonction `consoleVersions`, Jérôme seul). Reste : les maisons des clients (PR 2), le script de migration qui écrira `structure_base`. Verrou `console_active` : fait côté code (la Console ne s'allume que dans le CRM de Jérôme, `docs/console.md` section 15). Détail : `docs/console.md` (phase 2).
 
 ## Architecture des données (26/11/2026) : **décidé**
 Décisions de Jérôme après l'étude `docs/etude-cloud-sql-dossiers.md` (avec l'étude du 25/11 `docs/etude-une-maison-par-client.md`) :
