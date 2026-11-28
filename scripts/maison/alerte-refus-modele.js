@@ -64,7 +64,26 @@ export function politiqueAttendue({ projet, espace, canal }) {
   };
 }
 
-const serrer = (t) => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim() : '');
+export const serrer = (t) => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim() : '');
+
+/** Nom comparable : forme NFC (un accent écrit en deux caractères devient un seul), sans espace au bord. */
+export const nomNormalise = (t) => (typeof t === 'string' ? t.normalize('NFC').trim() : '');
+
+/** Vrai si la politique porte une condition sur les journaux dont le filtre (espaces resserrés) est celui de filtreRefus(projet). */
+export function memeFiltre(politique, projet) {
+  const conditions = Array.isArray(politique?.conditions) ? politique.conditions : [];
+  return conditions.some((c) => typeof c?.conditionMatchedLog?.filter === 'string' && serrer(c.conditionMatchedLog.filter) === serrer(filtreRefus(projet)));
+}
+
+/** Champ de la politique (masque de mise à jour) qui corrige chaque différence de comparerPolitique. */
+export const CHAMP_DE_DIFFERENCE = Object.freeze({
+  'nom différent': 'displayName',
+  'filtre différent': 'conditions',
+  'désactivée': 'enabled',
+  'canal absent': 'notificationChannels',
+  "limite d'envoi différente": 'alertStrategy',
+  'fermeture automatique différente': 'alertStrategy',
+});
 
 /**
  * Différences entre une politique lue chez Google et la politique attendue, SANS aucune valeur (seulement des libellés).

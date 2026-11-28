@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ANCIEN_NOM_POLITIQUE, NOM_CONDITION, MOTIFS_REFUS, nomPolitique, filtreRefus, politiqueAttendue, comparerPolitique, canalAttendu,
 } from '../scripts/maison/alerte-refus-modele.js';
-import { principal, lireArguments, MESSAGE_ATTENTE } from '../scripts/maison/alerte-refus.js';
+import { principal, lireArguments, lireJetonGcloud, MESSAGE_ATTENTE } from '../scripts/maison/alerte-refus.js';
 
 const racine = fileURLToPath(new URL('../', import.meta.url));
 
@@ -190,8 +190,78 @@ describe('L6 --oui, une politique existe', () => {
     assert.equal(resultat, 'ecrit');
     assert.equal(ecritures.length, 1);
     assert.equal(ecritures[0].methode, 'PATCH');
-    assert.match(ecritures[0].url, /updateMask=displayName,documentation,conditions,alertStrategy,combiner,enabled,notificationChannels$/);
+    assert.match(ecritures[0].url, /updateMask=enabled$/, 'seulement les champs qui diffèrent');
     assert.equal(ecritures[0].corps.enabled, true);
+  });
+  test('L6 --mettre-a-jour garde les canaux déjà branchés (jamais moins)', async () => {
+    const api = fausseApi({ canaux: [canalBon()], politiques: [politiqueBonne({ enabled: false, notificationChannels: [AUTRE_CANAL, CANAL] })] });
+    const { ecritures } = await lancer([...ARGS, '--oui', '--mettre-a-jour'], api);
+    assert.equal(ecritures.length, 1);
+    assert.deepEqual(ecritures[0].corps.notificationChannels, [AUTRE_CANAL, CANAL]);
+  });
+  test('L6 --mettre-a-jour, canal à ajouter : les canaux en place plus le nôtre, masque nom + canaux pour une alerte sous l\'ancien nom', async () => {
+    const api = fausseApi({ politiques: [politiqueBonne({ displayName: ANCIEN_NOM_POLITIQUE, notificationChannels: [AUTRE_CANAL] })] });
+    const { ecritures } = await lancer([...ARGS, '--oui', '--mettre-a-jour'], api);
+    assert.equal(ecritures.length, 2);
+    assert.equal(ecritures[0].methode, 'POST');
+    assert.match(ecritures[1].url, /updateMask=displayName,notificationChannels$/);
+    assert.deepEqual(ecritures[1].corps.notificationChannels, [AUTRE_CANAL, CANAL]);
+  });
+  test('L6 ancien nom avec accent décomposé : à renommer, un seul PATCH, aucune création', async () => {
+    const decompose = ` ${ANCIEN_NOM_POLITIQUE.normalize('NFD')} `;
+    assert.notEqual(decompose.trim(), ANCIEN_NOM_POLITIQUE);
+    const api = fausseApi({ canaux: [canalBon()], politiques: [politiqueBonne({ displayName: decompose })] });
+    const { sorties, ecritures } = await lancer([...ARGS, '--oui'], api);
+    assert.match(sorties.join('\n'), /politique : à renommer/);
+    assert.equal(ecritures.length, 1);
+    assert.equal(ecritures[0].methode, 'PATCH');
+    assert.match(ecritures[0].url, /updateMask=displayName$/);
+  });
+  test('L6 même filtre sous un autre nom : refus, aucune écriture (à blanc et avec --oui)', async () => {
+    for (const args of [ARGS, [...ARGS, '--oui'], [...ARGS, '--oui', '--mettre-a-jour']]) {
+      const api = fausseApi({ canaux: [canalBon()], politiques: [politiqueBonne({ displayName: 'Alerte renommée à la main', conditions: [{ displayName: 'x', conditionMatchedLog: { filter: `  ${filtreRefus(PROJET).replace(/ AND /g, '\n AND ')} ` } }] })] });
+      await assert.rejects(lancer(args, api), /même filtre existe sous un autre nom/);
+      assert.equal(api.appels.filter((c) => c.methode !== 'GET').length, 0);
+    }
+  });
+  test('L6 deux fois le nouveau nom : refus, aucune écriture', async () => {
+    const api = fausseApi({ canaux: [canalBon()], politiques: [politiqueBonne(), politiqueBonne({ name: `${POLITIQUE}9` })] });
+    await assert.rejects(lancer([...ARGS, '--oui'], api), /deux politiques/);
+    assert.equal(api.appels.filter((c) => c.methode !== 'GET').length, 0);
+  });
+  test('L6 canal à la bonne adresse mais désactivé : refus, aucune écriture', async () => {
+    const api = fausseApi({ canaux: [canalBon({ enabled: false })] });
+    await assert.rejects(lancer([...ARGS, '--oui'], api), /désactivé/);
+    assert.equal(api.appels.filter((c) => c.methode !== 'GET').length, 0);
+  });
+  test('L6 canal absent et politique en place, sans --mettre-a-jour : canal non créé', async () => {
+    const api = fausseApi({ politiques: [politiqueBonne({ notificationChannels: [AUTRE_CANAL] })] });
+    const { sorties, ecritures } = await lancer([...ARGS, '--oui'], api);
+    assert.equal(ecritures.length, 0);
+    assert.match(sorties.join('\n'), /Canal e-mail non créé/);
+  });
+  test('L6 deux --oui de suite : une seule création de chaque', async () => {
+    const etat = { canaux: [], politiques: [] };
+    const appels = [];
+    const requete = async (c) => {
+      appels.push(c);
+      if (c.url.includes('serviceusage')) return { statut: 200, json: { state: 'ENABLED' } };
+      if (c.methode === 'GET') return { statut: 200, json: c.url.includes('notificationChannels') ? { notificationChannels: etat.canaux } : { alertPolicies: etat.politiques } };
+      if (c.url.includes('notificationChannels')) { const x = { ...c.corps, name: CANAL }; etat.canaux.push(x); return { statut: 200, json: x }; }
+      const x = { ...c.corps, name: POLITIQUE }; etat.politiques.push(x); return { statut: 200, json: x };
+    };
+    const premier = await principal([...ARGS, '--oui'], { lireJeton: () => JETON, requete, afficher: () => {} });
+    const second = await principal([...ARGS, '--oui'], { lireJeton: () => JETON, requete, afficher: () => {} });
+    assert.equal(premier, 'ecrit');
+    assert.equal(second, 'rien');
+    assert.equal(appels.filter((c) => c.methode === 'POST').length, 2);
+    assert.equal(etat.canaux.length + etat.politiques.length, 2);
+  });
+  test('L6 Google ne rend pas le nom du canal créé : message clair, pas de politique créée', async () => {
+    const api = fausseApi();
+    const requete = async (c) => (c.methode === 'POST' && c.url.includes('notificationChannels') ? { statut: 200, json: {} } : api.requete(c));
+    await assert.rejects(principal([...ARGS, '--oui'], { lireJeton: () => JETON, requete, afficher: () => {} }), /n'a pas rendu le nom du canal/);
+    assert.equal(api.appels.filter((c) => c.url.includes('alertPolicies') && c.methode === 'POST').length, 0);
   });
   test('L6 jamais de DELETE dans le script', () => {
     const source = readFileSync(`${racine}scripts/maison/alerte-refus.js`, 'utf8');
@@ -231,6 +301,16 @@ describe('L7 prérequis et arguments', () => {
 });
 
 describe('L8 jeton injectable', () => {
+  test('L8 gcloud en échec : « jeton illisible (gcloud) », sans recopier le texte de gcloud', () => {
+    let options = null;
+    assert.throws(() => lireJetonGcloud({ executer: (cmd, args, o) => { options = o; throw new Error('texte de gcloud avec compte@exemple.test'); } }), (e) => {
+      assert.match(e.message, /jeton illisible \(gcloud\)/);
+      assert.ok(!e.message.includes('compte@exemple.test'));
+      return true;
+    });
+    assert.deepEqual(options.stdio, ['ignore', 'pipe', 'ignore']);
+    assert.equal(lireJetonGcloud({ executer: () => '  jeton-lu \n' }), 'jeton-lu');
+  });
   test('L8 le jeton injecté est le seul utilisé (aucun gcloud dans les tests)', async () => {
     const api = fausseApi();
     let lu = 0;

@@ -23,12 +23,13 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MOTIF_PROJET } from '../../functions/src/console/registre.js';
 import { nomPourNommer } from '../../functions/src/securite/nom-espace.js';
-import { ANCIEN_NOM_POLITIQUE, nomPolitique, canalAttendu, politiqueAttendue, comparerPolitique } from './alerte-refus-modele.js';
+import { ANCIEN_NOM_POLITIQUE, nomPolitique, canalAttendu, politiqueAttendue, comparerPolitique, nomNormalise, memeFiltre, CHAMP_DE_DIFFERENCE } from './alerte-refus-modele.js';
 
 export const MONITORING = 'https://monitoring.googleapis.com/v3';
 export const SERVICE_USAGE = 'https://serviceusage.googleapis.com/v1';
 export const MOTIF_COURRIEL = /^[^\s@"<>]+@[^\s@"<>]+\.[^\s@"<>]+$/;
-export const CHAMPS_POLITIQUE = 'displayName,documentation,conditions,alertStrategy,combiner,enabled,notificationChannels';
+/** Ordre des champs dans le masque de mise à jour (seuls ceux qui diffèrent y sont mis). */
+export const ORDRE_CHAMPS = Object.freeze(['displayName', 'conditions', 'alertStrategy', 'enabled', 'notificationChannels']);
 export const MESSAGE_ATTENTE = "Attendre quelques minutes avant d'essayer (le 28/11/2026, un essai 18 secondes après la création n'a rien envoyé).";
 const MAX_PAGES = 20;
 
@@ -59,6 +60,28 @@ export function lireAdresse(a, lireFichier) {
   }
   if (!MOTIF_COURRIEL.test(adresse || '')) throw new Error("l'adresse e-mail n'a pas la forme d'une adresse");
   return adresse;
+}
+
+/** Jeton par défaut : `gcloud auth print-access-token`, sans jamais recopier le texte de gcloud (il peut nommer un compte). */
+export function lireJetonGcloud({ executer = execFileSync } = {}) {
+  try {
+    return String(executer('gcloud', ['auth', 'print-access-token'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim();
+  } catch {
+    throw new Error("jeton illisible (gcloud) : rien n'a été lu ni écrit");
+  }
+}
+
+/** Le masque de mise à jour : seulement les champs qui diffèrent (et le nom s'il faut renommer). */
+export function masqueMiseAJour(differences, { renommer = false } = {}) {
+  const champs = new Set(differences.map((d) => CHAMP_DE_DIFFERENCE[d]).filter(Boolean));
+  if (renommer) champs.add('displayName');
+  return ORDRE_CHAMPS.filter((c) => champs.has(c));
+}
+
+/** Les canaux à garder : ceux déjà branchés sur la politique, plus le nôtre, sans doublon (jamais moins). */
+export function canauxGardes(existante, canal) {
+  const deja = Array.isArray(existante?.notificationChannels) ? existante.notificationChannels.filter((c) => typeof c === 'string') : [];
+  return [...new Set([...deja, ...(canal ? [canal] : [])])];
 }
 
 /** Requête REST par défaut (fetch). Rend { statut, json } ; ne lève que sur une panne réseau. */
@@ -100,8 +123,9 @@ async function listerTout({ requete, jeton, projet, chemin, cle }) {
  */
 export function planifier({ projet, espace, adresse, canaux, politiques }) {
   const nouveau = nomPolitique(espace);
-  const parNouveau = politiques.filter((p) => p?.displayName === nouveau);
-  const parAncien = politiques.filter((p) => p?.displayName === ANCIEN_NOM_POLITIQUE);
+  // Noms comparés en forme NFC et sans espace au bord : un accent écrit en deux caractères ne doit pas donner un doublon.
+  const parNouveau = politiques.filter((p) => nomNormalise(p?.displayName) === nomNormalise(nouveau));
+  const parAncien = politiques.filter((p) => nomNormalise(p?.displayName) === nomNormalise(ANCIEN_NOM_POLITIQUE));
   if (parNouveau.length + parAncien.length > 1) {
     throw new Error("deux politiques trouvées (ancien et nouveau nom, ou deux fois le même nom) : rien n'a été écrit. Garder une seule alerte à la main dans la console, puis relancer.");
   }
@@ -116,7 +140,13 @@ export function planifier({ projet, espace, adresse, canaux, politiques }) {
     throw new Error("un canal e-mail à cette adresse existe mais il est désactivé : rien n'a été écrit. Le réactiver à la main dans la console (ou le dire à Jérôme), puis relancer.");
   }
   const canal = canalExistant ? { etat: 'en_place', existant: canalExistant } : { etat: 'a_creer' };
-  if (!existante) return { canal, politique: { etat: 'a_creer', differences: [] } };
+  if (!existante) {
+    // Dernier filet contre un doublon : une alerte au même filtre, sous un nom que le script ne reconnaît pas.
+    if (politiques.some((p) => memeFiltre(p, projet))) {
+      throw new Error("une alerte avec le même filtre existe sous un autre nom : rien n'a été écrit. La renommer à la main dans la console (ou le dire à Jérôme), puis relancer.");
+    }
+    return { canal, politique: { etat: 'a_creer', differences: [] } };
+  }
   const attendue = politiqueAttendue({ projet, espace, canal: canalExistant?.name ?? null });
   const differences = comparerPolitique(existante, attendue).filter((d) => d !== 'nom différent');
   if (!canalExistant && !differences.includes('canal absent')) differences.push('canal absent');
@@ -145,7 +175,7 @@ export function lignesPlan(plan, { mettreAJour = false } = {}) {
  * Rend 'essai', 'rien' ou 'ecrit' ; lance une erreur en français (sans valeur) en cas de refus.
  */
 export async function principal(args, {
-  lireJeton = () => execFileSync('gcloud', ['auth', 'print-access-token'], { encoding: 'utf8' }).trim(),
+  lireJeton = lireJetonGcloud,
   requete = requeteParDefaut,
   lireFichier = (chemin) => readFileSync(chemin, 'utf8'),
   afficher = (t) => console.log(t),
@@ -179,7 +209,8 @@ export async function principal(args, {
   if (plan.canal.etat === 'a_creer' && !canalUtile) afficher("Canal e-mail non créé : la politique en place ne le recevrait pas sans --mettre-a-jour.");
   if (plan.canal.etat === 'a_creer' && canalUtile) {
     const r = await requete({ methode: 'POST', url: `${MONITORING}/projects/${projet}/notificationChannels`, corps: canalAttendu({ adresse, espace }), jeton, projet });
-    if (r.statut !== 200 || typeof r.json?.name !== 'string') throw echec('création du canal e-mail', r.statut);
+    if (r.statut !== 200) throw echec('création du canal e-mail', r.statut);
+    if (typeof r.json?.name !== 'string' || !r.json.name) throw new Error("création du canal e-mail : Google n'a pas rendu le nom du canal. Rien d'autre n'a été écrit ; relancer l'essai à blanc pour voir si le canal existe.");
     nomDuCanal = r.json.name;
     ecrit = true;
     afficher('Fait : canal e-mail créé.');
@@ -194,7 +225,10 @@ export async function principal(args, {
     afficher('Fait : politique créée.');
   } else if (p.etat !== 'identique') {
     if (a.mettreAJour && p.differences.length) {
-      const r = await requete({ methode: 'PATCH', url: `${MONITORING}/${p.existante.name}?updateMask=${CHAMPS_POLITIQUE}`, corps: attendue, jeton, projet });
+      // Seulement les champs qui diffèrent ; les canaux déjà branchés restent (jamais moins).
+      const masque = masqueMiseAJour(p.differences, { renommer: p.etat === 'a_renommer' });
+      const corps = { ...attendue, notificationChannels: canauxGardes(p.existante, nomDuCanal) };
+      const r = await requete({ methode: 'PATCH', url: `${MONITORING}/${p.existante.name}?updateMask=${masque.join(',')}`, corps, jeton, projet });
       if (r.statut !== 200) throw echec('mise à jour de la politique', r.statut);
       ecrit = true;
       afficher(`Fait : politique ${p.etat === 'a_renommer' ? 'renommée et ' : ''}mise à jour.`);
