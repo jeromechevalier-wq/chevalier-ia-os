@@ -5,7 +5,9 @@
 //  1. compte : l'e-mail de la connexion doit être dans comptes_autorises de reglages_maison/maison, revérifié À CHAQUE appel, AVANT d'ouvrir la base (pas d'e-mail = refus) ;
 //  2. lectures : seulement LECTURES_ASSISTANT, colonnes nommées, tri obligatoire, transaction en lecture seule, aucune requête libre ;
 //  3. fonctions de la base : demander_ticket_n8n seulement (RPC_ASSISTANT) ;
-//  4. aucune écriture SQL : toute écriture part vers un webhook n8n avec un ticket NEUF à usage unique, demandé juste avant, jamais rendu ni journalisé ;
+//  4. aucune écriture SQL ICI : les écritures partent vers un webhook n8n avec un ticket NEUF à usage unique, demandé juste avant, jamais rendu ni journalisé ;
+//     SAUF archiver (PR A6, 28/11/2026, « une porte par action ») : le service des Achats (base/achats-base.js, le même que la route /action de la porte pour l'écran
+//     et pour n8n), appelé dans ce processus avec la voie de l'assistant ; la règle est dans la base (fonction archiver_facture), plus recopiée ici ;
 //  5. adresse du webhook : base_parametres/connexion, en https, hôte EXACTEMENT celui de n8n_url de reglages_maison/maison (sinon rien n'est envoyé), `redirect: 'error'` ;
 //  6. réponse de n8n : un 200 sans `ok: true` n'est jamais un succès ; un 401 : UN seul nouvel essai avec un ticket neuf ;
 //  7. journal : ni e-mail, ni ticket, ni adresse, ni contenu de facture, ni message de `pg` ;
@@ -19,7 +21,9 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, normaliserIban, synthese } from '../../partage/achats-controles.js';
 import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX, PHRASE_LIAISON_ARCHIVEE } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence } from '../../partage/achats-agences.js';
-import { normaliser, actionArchivage } from '../../partage/achats-logique.js';
+import { normaliser } from '../../partage/achats-logique.js';
+import { creerServiceAchatsBase, VOIES_ASSISTANT } from './achats-base.js';
+import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from '../../partage/achats-pastilles.js';
 import { verifierContenu, TAILLE_MAX_OCTETS, TAILLE_MIN_OCTETS, DELAI_MS, MESSAGE_INCERTAIN, MESSAGES as MESSAGES_UPLOAD, erreurDoublon, issueAjout, MESSAGE_DEJA_CONNUE } from '../../partage/achats-upload.js';
 
@@ -62,6 +66,11 @@ export const COLONNES_MODE_CHAMPS = ['objet', 'champ', 'categorie', 'modifiable'
 export const COLONNES_IBANS = ['id', 'fournisseur_id', 'siren', 'iban', 'facture_id', 'moyen_verification', 'confirme_par', 'confirme_le', 'revoque_le', 'motif_revocation'];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Refus du service des Achats (codes de la base) → codes que l'outil archiver_facture_achat rendait déjà avant la PR A6 (inchangés pour l'assistant). */
+export const CODES_ARCHIVAGE = Object.freeze({
+  archivage_facture_non_decidee: 'facture_a_valider', archivage_deja_fait: 'deja_archivee', facture_introuvable: 'introuvable',
+  porte_non_branchee: 'pas_branchee', base_injoignable: 'base', erreur_base: 'base',
+});
 const CODE_SIMPLE = /^[a-z][a-z0-9_]{1,59}$/;
 
 /** Erreur lisible par l'assistant (le gestionnaire MCP rend son message tel quel : nom « Erreur… »). `code` : pour le journal et les tests ; `statut` : réponse de n8n. */
@@ -133,6 +142,8 @@ export function creerAssistantAchats({
   delaiDecisionMs = DELAI_DECISION_MS, delaiAjoutMs = DELAI_MS,
 }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
+  /** Service des Achats (PR A6) : mêmes injections que l'assistant ; il revérifie le compte autorisé (fermé par défaut) avant d'ouvrir la base. */
+  const achatsBase = creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
 
   /** Droits d'un compte autorisé : aujourd'hui tout (lire et écrire) ; demain, un rôle par compte se branche ici. */
   const droitsDe = () => ({ lire: true, ecrire: true });
@@ -459,16 +470,21 @@ export function creerAssistantAchats({
     return { ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? r.statut ?? 'refusee' };
   }
 
-  async function archiverFacture({ email, factureId, reserver = async () => {} }) {
+  /**
+   * Archiver (PR A6) : plus de ticket ni de webhook. Le contrôle du compte reste ICI (garde-fou 1), puis le service des Achats écrit dans la base avec la voie
+   * de l'assistant (qui = l'e-mail de la connexion, par où = assistant:claude, assistant:chatgpt ou assistant). La règle (« à valider », déjà archivée, introuvable)
+   * est celle de la base ; ses refus gardent les codes d'avant pour l'assistant (CODES_ARCHIVAGE).
+   */
+  async function archiverFacture({ email, factureId, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
-    const url = await adresseService('actions');
-    const f = await transaction(e, true, 'archiver', (lire) => lireUneFacture(lire, factureId, ['id', 'statut', 'archivee_le']));
-    const action = actionArchivage(f);
-    if (action === null) throw new ErreurAchats('Une facture « à valider » ne s\'archive pas : accepte-la ou refuse-la d\'abord.', 'facture_a_valider');
-    if (action === 'desarchiver') throw new ErreurAchats('Cette facture est déjà archivée.', 'deja_archivee');
-    await reserver();
-    await appelerWebhook(e, url, 'actions', { facture_id: f.id, action: 'archiver' }, 'archiver');
-    return { ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? f.statut, archivee: true };
+    if (!UUID.test(String(factureId))) throw new ErreurAchats(MESSAGE_INTROUVABLE, 'introuvable');
+    try {
+      await achatsBase.executer({ voie: VOIES_ASSISTANT.includes(voie) ? voie : 'assistant', email: e, avantEcriture: reserver }, { action: 'archiver_facture', facture_id: factureId });
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, CODES_ARCHIVAGE[err.code] ?? err.code);
+      throw err; // plafond du jeton (ErreurLimite) : tel quel
+    }
+    return { ok: true, factureId, statut: await relireStatut(e, factureId), archivee: true };
   }
 
   async function relierChantier({ email, factureId, chantierId, reserver = async () => {} }) {

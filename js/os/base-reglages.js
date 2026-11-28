@@ -32,6 +32,20 @@ export function adresseHttpsValide(valeur) {
 
 const texte = (v) => (typeof v === 'string' ? v.trim() : '');
 
+/**
+ * Vrai si la connexion vise une base Supabase (hôte de `adresseBase` en « .supabase.co ») : la maison de Jérôme, qui reste sur Supabase (sans porte Cloud SQL).
+ * PR A6 (28/11/2026) : ailleurs (base Cloud SQL derrière basePorte), archiver et désarchiver passent par la porte (route /action) ; ici, toujours par le service n8n.
+ * Adresse illisible ou absente : faux (la couche d'accès la refuse de toute façon).
+ */
+export function estConnexionSupabase(connexion) {
+  try {
+    const hote = new URL(String(connexion?.adresseBase ?? '')).hostname.toLowerCase();
+    return hote === 'supabase.co' || hote.endsWith('.supabase.co');
+  } catch {
+    return false;
+  }
+}
+
 /** Valeurs brutes (champs de l'écran ou document Firestore) -> forme normalisée, sans rien inventer. */
 export function normaliserConnexion(brut) {
   const w = brut && typeof brut.webhooks === 'object' && brut.webhooks ? brut.webhooks : {};

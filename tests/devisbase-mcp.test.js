@@ -206,7 +206,8 @@ describe('M8 catalogue MCP du catalogue de vente', () => {
     const brut = readFileSync(new URL('../functions/src/mcp/outils/devis-base.js', import.meta.url), 'utf8');
     const sansCommentaires = brut.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     assert.ok(!/from\s+['"][^'"]*\/base\//.test(sansCommentaires) && !/from\s+['"][^'"]*partage\//.test(sansCommentaires));
-    assert.deepEqual([...sansCommentaires.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]), ['zod']);
+    // PR A6 : voieDeLAssistant vit dans mcp/voie-assistant.js (commun aux Achats, sans aucun import) et reste réexportée ici.
+    assert.deepEqual([...sansCommentaires.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]), ['zod', '../voie-assistant.js']);
     const code = sansCommentaires.replace(/`(?:\\[\s\S]|[^`\\])*`/g, '``').replace(/'(?:\\.|[^'\\])*'/g, "''");
     for (const mot of ['select ', 'insert', 'validerArticle', 'prixDeVente', 'prixVenteArticle', 'calculerOuvrage', 'liste_unites']) assert.ok(!code.includes(mot), mot);
     assert.ok(!/prix\w*\s*[*/+-]\s*|[*/]\s*\(?\s*1\s*\+\s*marge/i.test(code), 'aucun calcul sur un prix');

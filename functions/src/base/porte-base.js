@@ -3,9 +3,13 @@
 // Contrôle de l'appelant CÔTÉ SERVEUR, à chaque appel :
 //  - navigateur : `Authorization: Bearer <jeton Firebase>` vérifié par le SDK (signature, projet, expiration, révocation), e-mail vérifié,
 //    mentions `role` = « authenticated » et `espace_base` = l'espace de CETTE porte (posées par baseAccorderAcces), e-mail dans comptes_autorises
-//    de reglages_maison/maison ; il LIT (tables et vues), appelle 3 fonctions seulement, et demande un lien temporaire vers un PDF ; jamais d'écriture directe ;
+//    de reglages_maison/maison ; il LIT (tables et vues), appelle 3 fonctions seulement, demande un lien temporaire vers un PDF, et lance les ACTIONS prévues
+//    (route POST /action/<nom>, PR A6 du 28/11/2026 : liste fermée du service des Achats, base/achats-base.js) ; jamais d'écriture directe (la route /action EST « l'action prévue ») ;
 //  - n8n : en-tête `X-Porte-Cle` comparé en temps constant à la clé du secret BASE_PORTE_N8N ; lit, écrit (POST/PATCH), appelle les fonctions
-//    (sauf celles de l'installation), dépose les PDF.
+//    (sauf celles de l'installation), dépose les PDF, et lance les mêmes actions que l'écran (POST /action/<nom>, qui = « n8n », par où = n8n).
+// Route /action (règle de Jérôme du 28/11/2026 « une porte par action, commune à l'écran, au MCP et à n8n ») : la porte reconnaît la voie comme pour le reste,
+// puis appelle le service des Achats (injecté : serviceAchats) avec la personne VÉRIFIÉE ; la règle métier est dans la base, le service ne fait que la traduire.
+// Pas de plafond par minute sur cette route (la voie du ticket en avait un) : décision prise seul, ligne dans .github/A-FAIRE.md.
 // Chaque requête tourne dans UNE transaction : `begin` → `set local role <rôle de la voie>` → set_config('app.espace_id', …, true) et
 // set_config('app.utilisateur', …, true) → travail → `commit`. L'espace vient de la configuration du serveur (secret BASE_PORTE), JAMAIS de la requête.
 // La sécurité par ligne de la base reste la 2e barrière (outils/base/REGLES.md).
@@ -294,10 +298,13 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now }) {
  *  - verifierJeton(jeton) : async → mentions décodées du jeton Firebase (lève s'il est invalide, expiré ou révoqué) ;
  *  - estCompteAutorise(email) : async → vrai si l'e-mail (minuscules) est dans comptes_autorises de reglages_maison/maison (fiche illisible = faux) ;
  *  - ouvrirConnexion(config) : async → { interroger(sql, valeurs) → { rows, rowCount }, liberer(casse) } ;
- *  - stockage : { ecrire, lire } ; maintenant : horloge (ms) ; journal(evenement).
+ *  - stockage : { ecrire, lire } ; maintenant : horloge (ms) ; journal(evenement) ;
+ *  - serviceAchats : { executer(appelant, demande), actions } (base/achats-base.js), facultatif : sans lui, la route /action répond 404.
  */
-export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
+export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
   const { dansTransaction } = creerAccesBase({ ouvrirConnexion, maintenant });
+  /** Actions permises par la route /action : la liste fermée du service des Achats (aucune sans service). */
+  const actionsPermises = Array.isArray(serviceAchats?.actions) ? [...serviceAchats.actions] : [];
   let dernierAvisNonBranchee = -Infinity; // « pas branchée » journalisé une fois par période de cache au plus
 
   /** Qui appelle ? { voie: 'n8n' | 'navigateur', utilisateur }. Lève ErreurPorte 401/403. */
@@ -339,7 +346,21 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
     } else if (route.type === 'deposer') {
       if (methode !== 'POST') throw new ErreurPorte(405, 'methode_refusee', 'Méthode refusée.');
       if (nav) throw new ErreurPorte(403, 'ecriture_refusee', 'Dépôt de fichier refusé.');
+    } else if (route.type === 'action') {
+      // Navigateur ET n8n : les mêmes actions (une porte par action) ; seulement POST, seulement un nom de la liste fermée du service.
+      if (methode !== 'POST') throw new ErreurPorte(405, 'methode_refusee', 'Méthode refusée.');
+      if (!actionsPermises.includes(route.nom)) throw new ErreurPorte(404, 'action_inconnue', 'Action inconnue.');
+    } else {
+      throw new ErreurPorte(404, 'introuvable', 'Introuvable.');
     }
+  }
+
+  /** Route /action : le service des Achats, avec la voie et la personne reconnues ici (jamais lues dans le corps). Réponse { ok: true }, comme un webhook. */
+  async function lancerAction(req, res, appelant, route) {
+    const corps = req.body === undefined || req.body === null || req.body === '' ? {} : req.body;
+    if (typeof corps !== 'object' || Array.isArray(corps) || Buffer.isBuffer(corps)) throw new ErreurPorte(400, 'demande_invalide', 'Demande invalide.');
+    await serviceAchats.executer({ voie: appelant.voie, email: appelant.utilisateur }, { ...corps, action: route.nom }); // le nom de la route gagne toujours
+    return envoyerJson(res, 200, { ok: true });
   }
 
   function pairesDe(req) {
@@ -510,6 +531,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
         return signerLien(req, res, config, route);
       }
       if (route.type === 'deposer') return await deposer(req, res, config, route);
+      if (route.type === 'action') return await lancerAction(req, res, appelant, route);
       throw new ErreurPorte(404, 'introuvable', 'Introuvable.');
     } catch (e) {
       if (e instanceof ErreurConnexionBase) {
