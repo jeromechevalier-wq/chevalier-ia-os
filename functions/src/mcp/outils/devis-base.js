@@ -2,7 +2,7 @@
 // figé par les tests), sous des noms distincts de ceux de Devis 0.1.0 (suffixe `_vente`) : le registre garde `outilsMcp: []` pour devisbase, sinon la maison recevrait
 // les outils Firestore de 0.1.0. Proposés seulement dans une maison dont reglages_maison/ecran liste `devisbase` (mcp/outils-maison.js).
 // Règle « une porte par action » (Jérôme, 28/11/2026) : ces outils ne sont qu'une PRÉSENTATION du service du catalogue (functions/src/base/devis-base), le même que l'écran (fonction devisBase).
-// Chaque outil = UNE action du service, `{ action, ...arguments }` ; aucune règle métier, aucune garde, aucun SQL, aucun calcul ici. Les schémas ne disent que la forme
+// Chaque outil = UNE action du service, `{ ...arguments, action }` (l'action de l'outil gagne toujours) ; aucune règle métier, aucune garde, aucun SQL, aucun calcul ici. Les schémas ne disent que la forme
 // (type, uuid, entier) : c'est le service qui refuse et qui explique (réponse `{ ok: false, erreurs }`, rendue telle quelle).
 // Ce fichier n'importe ni `base/` ni `partage/` (le dossier mcp/ est copié chez les clients, où ils n'existent pas : là, `devisBase()` rend null et chaque outil répond « pas branché »).
 // Le compte est celui de la connexion Google de l'assistant (`contexte.email`) ; un jeton fixe « cia_… » n'a pas d'e-mail : refusé par le service.
@@ -57,7 +57,7 @@ function service(contexte) {
 /** UNE action du service ; une écriture réserve d'abord sa place dans les plafonds du jeton (appelé par le service après ses contrôles, avant d'ouvrir la base). */
 const appeler = (contexte, action, ecriture) => service(contexte).executer(
   { voie: voieDeLAssistant(contexte.acteur), email: contexte.email, ...(ecriture ? { avantEcriture: () => contexte.reserverEcriture?.() } : {}) },
-  { action, ...(contexte.args ?? {}) },
+  { ...(contexte.args ?? {}), action }, // l'action de l'outil gagne toujours sur un argument `action`
 );
 
 export const lister_articles_vente = {

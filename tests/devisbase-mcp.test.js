@@ -12,7 +12,7 @@ import { outilsDeLaMaison } from '../functions/src/mcp/outils-maison.js';
 import { OUTILS, annotationsDe } from '../functions/src/mcp/outils/index.js';
 import { OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
 import { OUTILS_DEVISBASE, voieDeLAssistant, MESSAGE_DEVISBASE_PAS_BRANCHE } from '../functions/src/mcp/outils/devis-base.js';
-import { creerDevisBase, CHAMPS_ARTICLE_ECRIVABLES, ACTIONS_LECTURE, ACTIONS_DEVISBASE, CLES_DEMANDE, MESSAGE_ACCES_REFUSE } from '../functions/src/base/devis-base.js';
+import { creerDevisBase, CHAMPS_ARTICLE_ECRIVABLES, ACTIONS_LECTURE, ACTIONS_DEVISBASE, CLES_DEMANDE, MESSAGE_ACCES_REFUSE, ACTIONS_ASSISTANT } from '../functions/src/base/devis-base.js';
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { empreinte, creerMagasin } from '../functions/src/securite/jetons.js';
@@ -194,6 +194,35 @@ describe('M8 catalogue MCP du catalogue de vente', () => {
   });
 });
 
+describe('M8.5 l\'action de l\'outil gagne toujours (relecture Fable)', () => {
+  const ARGS = {
+    lister_articles_vente: {}, lire_article_vente: { id: ID }, chercher_article_vente: { texte: 'prise' }, rechercher_article_vente_par_phrase: { phrase: '3 prises doubles' },
+    lister_familles_vente: {}, lister_unites_vente: {}, creer_article_vente: { article: { libelle: 'Prise double', prixAchat: 100 } },
+    modifier_article_vente: { id: ID, patch: { marge: 25 }, attendu: T0 }, activer_article_vente: { id: ID, actif: false, attendu: T0 },
+  };
+  test('M8.5a les actions appelées par les 9 outils = exactement ACTIONS_ASSISTANT du service', () => {
+    assert.deepEqual(new Set(Object.values(ACTION_DE)), new Set(ACTIONS_ASSISTANT));
+    assert.equal(ACTIONS_ASSISTANT.length, NOMS.length);
+  });
+  test('M8.5b chaque outil appelé directement avec un argument action → le service reçoit l\'action de l\'outil', async () => {
+    for (const o of OUTILS_DEVISBASE) {
+      for (const pirate of ['creer_famille', 'poser_familles_depart', 'creer_article']) {
+        const sv = fauxService();
+        await o.executer({ devisBase: () => sv, acteur: 'chatgpt-lea', email: EMAIL, args: { ...ARGS[o.nom], action: pirate }, reserverEcriture: async () => {} });
+        assert.equal(sv.appels.length, 1, o.nom);
+        assert.equal(sv.appels[0].demande.action, ACTION_DE[o.nom], `${o.nom} / ${pirate}`);
+      }
+    }
+  });
+  test('M8.5c serveur complet, profil lecture : lister_familles_vente avec { action: creer_article } → erreur, service jamais appelé', async () => {
+    const sv = fauxService();
+    const s = await demarrer({ modules: ['devisbase'], devisBase: sv, profil: 'lecture' });
+    const r = await s.appeler('lister_familles_vente', { action: 'creer_article' });
+    assert.equal(r.isError, true);
+    assert.equal(sv.appels.length, 0);
+  });
+});
+
 describe('M9 proposés seulement là où devisbase est allumé', () => {
   test('M9.1 outilsDeLaMaison : sans réglage → OUTILS (même objet) ; devisbase → qui_suis_je + 9 ; Achats + devisbase → Achats puis les 9 ; devis + devisbase → aucun outil _vente', () => {
     assert.equal(outilsDeLaMaison({ outils: OUTILS, outilsAchats: OUTILS_ACHATS, outilsDevisBase: OUTILS_DEVISBASE, reglage: { etat: 'absent' } }), OUTILS);
@@ -211,6 +240,28 @@ describe('M9 proposés seulement là où devisbase est allumé', () => {
     assert.deepEqual(lecture.filter((n) => NOMS.includes(n)), LECTURE);
     const sans = noms(await (await demarrer({ devisBase: fauxService() })).lister());
     for (const n of NOMS) assert.ok(!sans.includes(n), n);
+  });
+});
+
+describe('M9.3 appel direct tools/call refusé côté serveur, service jamais appelé (relecture Fable)', () => {
+  test('M9.3a sans réglage, maison sans devisbase, devis + devisbase : lecture et écriture refusées', async () => {
+    for (const modules of [undefined, ['affaires'], MODULES_ACHATS, ['devis', 'devisbase']]) {
+      const sv = fauxService();
+      const s = await demarrer({ modules, devisBase: sv });
+      for (const [nom, args] of [['lister_articles_vente', {}], ['creer_article_vente', { article: { libelle: 'Prise double', prixAchat: 100 } }]]) {
+        const r = await s.appeler(nom, args);
+        assert.equal(r.isError, true, `${JSON.stringify(modules)} ${nom}`);
+      }
+      assert.equal(sv.appels.length, 0, JSON.stringify(modules));
+    }
+  });
+  test('M9.3b profil lecture : les 3 outils d\'écriture refusés', async () => {
+    const sv = fauxService();
+    const s = await demarrer({ modules: ['devisbase'], devisBase: sv, profil: 'lecture' });
+    for (const [nom, args] of [['creer_article_vente', { article: { libelle: 'Prise double', prixAchat: 100 } }], ['modifier_article_vente', { id: ID, patch: { marge: 25 }, attendu: T0 }], ['activer_article_vente', { id: ID, actif: false, attendu: T0 }]]) {
+      assert.equal((await s.appeler(nom, args)).isError, true, nom);
+    }
+    assert.equal(sv.appels.length, 0);
   });
 });
 
@@ -253,6 +304,15 @@ describe('M10 exécution par le serveur MCP complet', () => {
     assert.equal(ok.isError, false, ok.texte);
     assert.deepEqual(ok.structuredContent, { ok: true, familles: [] });
     assert.equal(pg.etat.ouvertures, 1);
+  });
+  test('M9.3c jeton fixe cia_… de profil complet sur une écriture → « Accès à la base refusé. » par le VRAI service, base jamais ouverte', async () => {
+    const pg = fauxPg();
+    const vrai = creerDevisBase({ lireConfiguration: async () => CONFIG, ouvrirConnexion: pg.ouvrirConnexion, estCompteAutorise: async (e) => e === EMAIL });
+    const s = await demarrer({ modules: ['devisbase'], devisBase: vrai });
+    const r = await s.appeler('creer_article_vente', { article: { libelle: 'Prise double', prixAchat: 100 } }, JETON);
+    assert.equal(r.isError, true);
+    assert.match(r.texte, new RegExp(MESSAGE_ACCES_REFUSE.replace('.', '\\.')));
+    assert.equal(pg.etat.ouvertures, 0);
   });
   test('M10.3 service non branché → « Le catalogue de vente n\'est pas branché sur ce serveur. »', async () => {
     const s = await demarrer({ modules: ['devisbase'], devisBase: null });

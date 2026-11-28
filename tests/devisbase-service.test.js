@@ -9,7 +9,7 @@ import {
   COLONNES_JAMAIS_RENDUES, CHAMPS_ARTICLE_ECRIVABLES, CHAMPS_FAMILLE_ECRIVABLES, lecteurDevisBase, MESSAGE_OUVRAGE, MESSAGE_PAS_INSTALLE, borneAttendu,
   MESSAGE_DEPART_DEJA, MESSAGE_DEPART_NON_VIDE, ACTIONS_LECTURE, prixDeVente,
   CLES_DEMANDE, SQL_TRGM_PRESENT, SQL_SEUIL_TRGM, SQL_RECHERCHE_TRGM, SQL_RECHERCHE_MOTS, SEUIL_RESSEMBLANCE, LOT_PRETRI, LIMITE_RECHERCHE_ARTICLES, motifMot, motsRecherche,
-  VOIES_ASSISTANT, estVoieAssistant, MESSAGE_ACCES_REFUSE,
+  VOIES_ASSISTANT, estVoieAssistant, MESSAGE_ACCES_REFUSE, ACTIONS_ASSISTANT,
 } from '../functions/src/base/devis-base.js';
 import { creerAppelDevisBase, devisBaseAllume, ligneDeJournalDevisBase, MESSAGE_ETEINT } from '../functions/src/devisbase-appel.js';
 import { validerConfiguration, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
@@ -820,11 +820,41 @@ describe('M1 voie assistant fermée dans le service (compte autorisé exigé, fe
   });
 });
 
+describe('M1.3 voies d\'assistant : familles refusées par le service (relecture Fable)', () => {
+  const FAMILLES = [
+    ['creer_famille', { nom: 'Peinture', type: 'fourniture' }],
+    ['renommer_famille', { id: F1, nom: 'Autre' }],
+    ['activer_famille', { id: F1, actif: false }],
+    ['poser_familles_depart', {}],
+  ];
+  test('M1.3 3 voies × 4 actions de familles, compte autorisé → acces_refuse, configuration jamais lue, base jamais ouverte', async () => {
+    for (const voie of VOIES_ASSISTANT) {
+      for (const [action, champs] of FAMILLES) {
+        let lectures = 0;
+        let ouvertures = 0;
+        const base = fausseBase();
+        const sv = service({ base: { ...base, ouvrir: async () => { ouvertures += 1; return base.ouvrir(); } }, config: async () => { lectures += 1; return CONFIG; } });
+        await assert.rejects(sv.s.executer({ voie, email: EMAIL }, { action, ...champs }), (e) => { assert.equal(e.code, 'acces_refuse'); assert.equal(e.message, MESSAGE_ACCES_REFUSE); return true; }, `${voie} ${action}`);
+        assert.equal(ouvertures, 0, `${voie} ${action}`);
+        assert.equal(lectures, 0, `${voie} ${action} : configuration jamais lue`);
+      }
+    }
+  });
+  test('M1.3b la voie navigateur fait toujours les 4 actions de familles (pas refusées par la liste des assistants)', async () => {
+    for (const [action, champs] of FAMILLES) {
+      const { s } = service();
+      let erreur = null;
+      try { await s.executer({ voie: 'navigateur', email: EMAIL, mentions: { role: 'authenticated', espace_base: ESPACE } }, { action, ...champs }); } catch (e) { erreur = e; }
+      assert.notEqual(erreur?.code, 'acces_refuse', `${action} : ${erreur?.message}`);
+    }
+  });
+});
+
 describe('M2 par où des voies d\'assistant', () => {
   test('M2.1 assistant_claude → assistant:claude, assistant_chatgpt → assistant:chatgpt, assistant → assistant ; rôle porte pour les trois', async () => {
     for (const [voie, parOu] of [['assistant_claude', 'assistant:claude'], ['assistant_chatgpt', 'assistant:chatgpt'], ['assistant', 'assistant']]) {
       const { base, s } = service();
-      const r = await s.executer({ voie, email: EMAIL }, { action: 'creer_famille', nom: `Peinture ${voie}`, type: 'fourniture' });
+      const r = await s.executer({ voie, email: EMAIL }, { action: 'creer_article', article: { libelle: `Prise ${voie}`, unite: 'u', prixAchat: 100, marge: 20 } });
       assert.equal(r.ok, true, JSON.stringify(r));
       assert.equal(base.sqls()[1], 'set local role porte');
       assert.equal(base.journal[2].valeurs[4], parOu);
@@ -841,6 +871,8 @@ describe('M3 listes et SQL constants', () => {
     assert.equal(SEUIL_RESSEMBLANCE, '0.3');
     assert.equal(LOT_PRETRI, 50);
     assert.equal(LIMITE_RECHERCHE_ARTICLES, 50);
+    assert.deepEqual(ACTIONS_ASSISTANT, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase']);
+    assert.ok(Object.isFrozen(ACTIONS_ASSISTANT));
   });
   test('M3.2 SQL_TRGM_PRESENT, SQL_RECHERCHE_TRGM, SQL_RECHERCHE_MOTS (et le seuil) : lecture seule, figés, paramètres $n, seulement articles_vente et pg_extension', () => {
     assert.equal(SQL_TRGM_PRESENT, "select exists (select 1 from pg_extension where extname = 'pg_trgm') as present");

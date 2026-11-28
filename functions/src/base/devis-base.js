@@ -9,6 +9,7 @@
 //  1. voies : navigateur et voies d'assistant seulement (n8n refusé avant d'ouvrir la base) ; mentions du jeton (role, espace_base) exigées pour la voie navigateur ;
 //     voies d'assistant (assistant, assistant_claude, assistant_chatgpt, PR 4) : e-mail parmi les comptes autorisés de la maison (estCompteAutorise injecté),
 //     FERMÉ par défaut (estCompteAutorise absent ou en erreur = refus), contrôlé avant de lire la configuration et avant d'ouvrir la base ;
+//     voies d'assistant limitées aux actions de ACTIONS_ASSISTANT (jamais les familles), refus contrôlé au même endroit ;
 //  2. listes fermées : tables, colonnes rendues, champs écrivables, fonctions de la base, actions ; aucune suppression n'existe ;
 //  3. le SQL est fabriqué par porte-requetes.js (noms contrôlés par le catalogue, valeurs en paramètres), jamais écrit à la main, SAUF la recherche approchée
 //     (PR 4 : porte-requetes.js ne sait pas écrire word_similarity) : trois requêtes de LECTURE constantes, SQL_TRGM_PRESENT, SQL_RECHERCHE_TRGM, SQL_RECHERCHE_MOTS
@@ -72,6 +73,11 @@ export const ACTIONS_DEVISBASE = Object.freeze([
   'rechercher_articles', 'interpreter_phrase',
 ]);
 export const ACTIONS_LECTURE = Object.freeze(['lister_articles', 'lire_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase']);
+/** Les SEULES actions permises aux voies d'assistant (PR 4, relecture Fable) : les 9 outils `*_vente`. Les familles (créer, renommer, activer, poser le départ)
+ *  sont des réglages de l'écran (règle du 09/11/2026) : refusées ici, côté serveur, pas seulement par l'absence d'outil. Ouvrir une action à l'assistant = l'ajouter ici. */
+export const ACTIONS_ASSISTANT = Object.freeze([
+  'lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase',
+]);
 /** Clés permises dans la demande, par action (en plus de `action`). Toute autre clé : « Champ non modifiable. », rien n'est écrit. */
 export const CLES_DEMANDE = Object.freeze({
   lister_articles: ['actif', 'familleId', 'recherche', 'limite', 'decalage'],
@@ -711,6 +717,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     // Voies d'assistant (PR 4) : compte autorisé de la maison exigé, AVANT de lire la configuration et d'ouvrir la base. Fermé par défaut : sans estCompteAutorise,
     // ou s'il lève, c'est non. (La voie navigateur est contrôlée par la fonction appelable, exigerCompteAutorise, puis par les mentions ci-dessous.)
     if (estVoieAssistant(appelant.voie)) {
+      if (!ACTIONS_ASSISTANT.includes(action)) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
       let autorise = false;
       try { autorise = typeof estCompteAutorise === 'function' && (await estCompteAutorise(email)) === true; } catch { autorise = false; }
       if (!autorise) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
