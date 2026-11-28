@@ -104,11 +104,12 @@ export function reglagesFamillesDevisBase(page) {
     }
   }
 
-  async function renommer(f, champ, place) {
+  async function renommer(f, champ, place, explicite) {
     const actuelle = trouver(f.id) ?? f;
     const nom = nomARenommer(champ.value, actuelle.nom);
     if (!nom) { if (!nomNettoye(champ.value)) { champ.value = actuelle.nom; saisies.delete(`nom-${f.id}`); } return; }
-    if (renommages.has(f.id) || refuses.get(f.id) === nom) return; // Entrée puis sortie du champ : un seul appel
+    // Entrée puis sortie du champ : un seul appel ; mais Entrée (explicite) réessaie toujours après une panne ou un conflit.
+    if (renommages.has(f.id) || (!explicite && refuses.get(f.id) === nom)) return;
     renommages.add(f.id);
     try {
       const r = await ecrire(place, () => D.renommerFamille(f.id, nom, actuelle.modifieLe));
@@ -160,8 +161,8 @@ export function reglagesFamillesDevisBase(page) {
     const champ = h('input', {
       type: 'text', class: `champ${haut ? ' champ-famille-haut' : ''}`, value: saisies.get(cle) ?? f.nom, 'aria-label': `Renommer ${mot} ${f.nom}`, maxlength: '200', dataset: { champ: 'nomFamille' },
       oninput: (e) => { saisies.set(cle, e.target.value); refuses.delete(f.id); },
-      onchange: (e) => renommer(f, e.target, place),
-      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); renommer(f, e.target, place); } },
+      onchange: (e) => renommer(f, e.target, place, false),
+      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); renommer(f, e.target, place, true); } },
     });
     const bouton = inactive
       ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'reactiver-famille' }, 'aria-label': `Réactiver ${f.nom}`, onclick: () => reactiver(f, place) }, icone('archive-restore', { taille: 14 }), 'Réactiver')

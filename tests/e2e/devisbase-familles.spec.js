@@ -273,12 +273,8 @@ test('E12 renommer (Entrée puis sortie du champ = UN appel, avec attendu) ; dé
   verifierActions(appels);
 });
 
-test('E12 refus « général » : dernière famille de premier niveau active, puis « modifiée entre-temps » (message sous le groupe, liste relue)', async ({ page }, info) => {
-  let conflit = false;
-  const { appels, etat } = await simulerServeur(page, {
-    depart: true,
-    forcer: (c) => (conflit && c.action === 'renommer_famille' ? ok({ ok: false, code: 'conflit', erreurs: { general: MESSAGE_CONFLIT } }) : null),
-  });
+test('E12 refus « général » : dernière famille de premier niveau active, puis « modifiée entre-temps » (message sous le groupe, liste relue, Entrée renvoie avec le nouvel attendu)', async ({ page }, info) => {
+  const { appels, etat } = await simulerServeur(page, { depart: true });
   for (const f of etat.familles) if (!f.parentId && f.id !== 'u-famille-1') f.actif = false; // seule Fournitures reste active
   await poserBadge(page);
   await ouvrirCatalogue(page);
@@ -291,8 +287,9 @@ test('E12 refus « général » : dernière famille de premier niveau active, pu
   await expect(fournitures.locator('.ligne-reglage[data-niveau="1"]')).not.toHaveClass(/archivee/);
   await fournitures.scrollIntoViewIfNeeded();
   await capturer(page, info, 'E12-refus-derniere');
-  // Conflit : message du serveur sous le groupe, la saisie reste, la liste est relue.
-  conflit = true;
+  // Conflit : une autre personne a modifié la sous-famille entre-temps → message du serveur sous le groupe, la saisie reste, la liste est relue.
+  const peinture = etat.familles.find((x) => x.id === 'u-famille-1-5');
+  peinture.modifieLe = '2026-11-28T11:00:00.000Z';
   const lectures = () => appels.filter((a) => a.action === 'lister_familles').length;
   const avant = lectures();
   const champ = fournitures.locator('.ligne-reglage[data-famille="u-famille-1-5"] input');
@@ -301,6 +298,13 @@ test('E12 refus « général » : dernière famille de premier niveau active, pu
   await expect(fournitures.locator('[data-erreur="famille-u-famille-1"]')).toHaveText(MESSAGE_CONFLIT);
   await expect.poll(lectures).toBeGreaterThan(avant);
   await expect(champ).toHaveValue('Peintures et vernis');
+  // Correction après relecture Fable : Entrée sur le même nom renvoie l'appel, avec le modifieLe relu.
+  const renommages = () => appels.filter((a) => a.action === 'renommer_famille');
+  const nb = renommages().length;
+  await champ.press('Enter');
+  await expect.poll(() => renommages().length).toBe(nb + 1);
+  expect(renommages().at(-1).attendu).toBe('2026-11-28T11:00:00.000Z');
+  await expect(page.locator('.toast').filter({ hasText: 'Sous-famille renommée' })).toBeVisible();
   verifierActions(appels);
 });
 
@@ -332,6 +336,14 @@ test('E12 panne pendant un renommage : message de la table des erreurs sous le g
   await champ.press('Enter');
   await expect(groupe(section, 'famille-2').locator('[data-erreur="famille-u-famille-2"]')).toHaveText('La base a un souci, réessaie dans un instant.');
   await expect(champ).toHaveValue('Main d’œuvre du chantier');
+  // Correction après relecture Fable : un second Entrée sur le même nom réessaie (second appel), la sortie du champ n'en ajoute pas.
+  const renommages = () => appels.filter((a) => a.action === 'renommer_famille').length;
+  expect(renommages()).toBe(1);
+  await champ.press('Enter');
+  await expect.poll(renommages).toBe(2);
+  await champ.blur();
+  await page.waitForTimeout(300);
+  expect(renommages()).toBe(2);
   verifierActions(appels);
 });
 

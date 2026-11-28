@@ -139,7 +139,8 @@ export function prixDeVente(ligne) {
   const achat = nombreOuNull(ligne?.prix_achat);
   if (ligne?.type === TYPE_TEXTE || achat === null) return { prixVente: null, margeAppliquee: null };
   const marge = nombreOuNull(ligne?.marge);
-  return { prixVente: prixVenteArticle({ prixAchat: achat, marge }, null), margeAppliquee: marge ?? MARGE_PAR_DEFAUT.marge };
+  const prixVente = prixVenteArticle({ prixAchat: achat, marge }, null);
+  return { prixVente, margeAppliquee: prixVente === null ? null : (marge ?? MARGE_PAR_DEFAUT.marge) };
 }
 /** Ligne d'article → objet rendu : camelCase, sans colonne interne, avec prixVente et margeAppliquee. */
 export const articleRendu = (ligne) => ({ ...versCamel(ligne), ...prixDeVente(ligne) });
