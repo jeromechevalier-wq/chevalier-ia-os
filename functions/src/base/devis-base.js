@@ -3,7 +3,7 @@
 // passent par une fonction de notre serveur, À PART des Achats (aucun fichier des Achats n'est modifié), jamais par n8n.
 // Même transaction que la porte (creerAccesBase de porte-base.js) : begin → set local role porte → espace du SECRET, utilisateur = e-mail vérifié,
 // par_ou = « ecran » (voie navigateur), « assistant:claude » / « assistant:chatgpt » / « assistant » (voies d'assistant) → travail → commit. L'espace ne vient JAMAIS de la demande.
-// Règle « une porte par action » (28/11/2026) : l'écran (fonction devisBase) ET l'assistant (outils MCP *_vente, mcp/outils/devis-base.js, PR 4) passent par CE service ;
+// Règle « une porte par action » (28/11/2026) : l'écran (fonction devisBase) ET l'assistant (outils MCP *_vente, mcp/outils/devis-base.js, PR 4 et 5-3) passent par CE service ;
 // les outils MCP n'en sont qu'une présentation (aucune règle, garde ni SQL dans mcp/).
 // Garde-fous (chacun verrouillé par un test : tests/devisbase-service.test.js, et outils/base/tester-devisbase.mjs contre un vrai PostgreSQL) :
 //  1. voies : navigateur et voies d'assistant seulement (n8n refusé avant d'ouvrir la base) ; mentions du jeton (role, espace_base) exigées pour la voie navigateur ;
@@ -88,13 +88,15 @@ export const ACTIONS_DEVISBASE = Object.freeze([
   'lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article',
   'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart',
   'rechercher_articles', 'interpreter_phrase',
-  'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens', // PR 5-2 : prix d'achat réels (pas dans ACTIONS_ASSISTANT : outils MCP en 5-3)
+  'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens', // PR 5-2 : prix d'achat réels (ouvertes à l'assistant par les outils MCP de la PR 5-3)
 ]);
 export const ACTIONS_LECTURE = Object.freeze(['lister_articles', 'lire_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase', 'lister_references', 'lire_prix_reel', 'lister_liens']);
-/** Les SEULES actions permises aux voies d'assistant (PR 4, relecture Fable) : les 9 outils `*_vente`. Les familles (créer, renommer, activer, poser le départ)
- *  sont des réglages de l'écran (règle du 09/11/2026) : refusées ici, côté serveur, pas seulement par l'absence d'outil. Ouvrir une action à l'assistant = l'ajouter ici. */
+/** Les SEULES actions permises aux voies d'assistant (PR 4, relecture Fable ; PR 5-3) : les 15 outils `*_vente`. Les familles (créer, renommer, activer, poser le départ)
+ *  sont des réglages de l'écran (règle du 09/11/2026) : refusées ici, côté serveur, pas seulement par l'absence d'outil. Les liens vers les articles internes (PR 5-3)
+ *  sont des données d'UN article, pas des réglages de l'espace : ouverts. Ouvrir une action à l'assistant = l'ajouter ici. */
 export const ACTIONS_ASSISTANT = Object.freeze([
   'lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase',
+  'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens',
 ]);
 /** Clés permises dans la demande, par action (en plus de `action`). Toute autre clé : « Champ non modifiable. », rien n'est écrit. */
 export const CLES_DEMANDE = Object.freeze({
@@ -850,7 +852,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       };
     },
 
-    // ———— prix d'achat réels (PR 5-2) : une porte par action ; l'écran et les futurs outils MCP (PR 5-3) appellent ces actions, sans recopier la règle.
+    // ———— prix d'achat réels (PR 5-2) : une porte par action ; l'écran et les outils MCP de la PR 5-3 appellent ces actions, sans recopier la règle.
 
     /** Les articles internes ACTIFS de l'espace, pour choisir (aucun prix ici). */
     async lister_references(lire, ecr, d) {

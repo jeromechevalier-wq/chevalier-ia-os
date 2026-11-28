@@ -884,7 +884,8 @@ describe('M3 listes et SQL constants', () => {
     assert.equal(SEUIL_RESSEMBLANCE, '0.3');
     assert.equal(LOT_PRETRI, 50);
     assert.equal(LIMITE_RECHERCHE_ARTICLES, 50);
-    assert.deepEqual(ACTIONS_ASSISTANT, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase']);
+    assert.deepEqual(ACTIONS_ASSISTANT, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase',
+      'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens']); // PR 5-3 : + les 6 actions du prix réel
     assert.ok(Object.isFrozen(ACTIONS_ASSISTANT));
   });
   test('M3.2 SQL_TRGM_PRESENT, SQL_RECHERCHE_TRGM, SQL_RECHERCHE_MOTS (et le seuil) : lecture seule, figés, paramètres $n, seulement articles_vente et pg_extension', () => {
@@ -1095,14 +1096,14 @@ import {
 } from '../functions/src/base/devis-base.js';
 
 describe('S21 prix réels (PR 5-2)', () => {
-  test('S21.0 voies d\'assistant : les 6 actions du prix réel sont refusées (acces_refuse, base jamais ouverte) tant qu\'elles ne sont pas dans ACTIONS_ASSISTANT (outils MCP en 5-3)', async () => {
+  test('S21.0 voies d\'assistant : les 6 actions du prix réel sont dans ACTIONS_ASSISTANT (PR 5-3) ; sans compte autorisé, refusées avant la base', async () => {
     const ACTIONS = ['lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens'];
-    for (const a of ACTIONS) assert.ok(!ACTIONS_ASSISTANT.includes(a), a);
+    for (const a of ACTIONS) assert.ok(ACTIONS_ASSISTANT.includes(a), a);
     for (const voie of VOIES_ASSISTANT) {
       for (const action of ACTIONS) {
         let ouvertures = 0;
         const base = fausseBase();
-        const sv = service({ base: { ...base, ouvrir: async () => { ouvertures += 1; return base.ouvrir(); } } });
+        const sv = service({ base: { ...base, ouvrir: async () => { ouvertures += 1; return base.ouvrir(); } }, estCompteAutorise: async () => false });
         await assert.rejects(sv.s.executer({ voie, email: EMAIL }, { action }), (e) => e.code === 'acces_refuse', `${voie} ${action}`);
         assert.equal(ouvertures, 0, `${voie} ${action}`);
       }
@@ -1437,5 +1438,117 @@ describe('S21 prix réels (PR 5-2)', () => {
     assert.deepEqual(lireQuantite('', { defaut: 1 }), { valeur: 1 });
     assert.deepEqual(lireQuantite(''), { erreur: MESSAGES_QUANTITE.illisible });
     assert.deepEqual(lireQuantite(true), { erreur: MESSAGES_QUANTITE.illisible });
+  });
+
+  // ———— PR 5-3 : les 6 actions ouvertes aux voies d'assistant (outils MCP du lien et du prix réel)
+
+  const FAMILLES_FERMEES = ['creer_famille', 'renommer_famille', 'activer_famille', 'poser_familles_depart'];
+  /** Une demande complète par action (correction 4 de la relecture Fable : une demande nue est refusée « introuvable » avant la base pour 4 des 6). */
+  const DEMANDES_COMPLETES = [
+    ['lister_references', () => ({ action: 'lister_references' }), () => base()],
+    ['lire_prix_reel', () => ({ action: 'lire_prix_reel', id: AC }), () => base()],
+    ['lister_liens', () => ({ action: 'lister_liens' }), () => base()],
+    ['lier_reference', () => lier(), () => base()],
+    ['modifier_lien', () => ({ action: 'modifier_lien', articleId: AC, referenceId: R1, quantite: '2', attendu: T0 }), () => base({ liens: [lienDe(L1, AC, R1)] })],
+    ['delier_reference', () => ({ action: 'delier_reference', articleId: AC, referenceId: R1, attendu: T0 }), () => base({ liens: [lienDe(L1, AC, R1)] })],
+  ];
+  /** Le service avec un compteur d'ouvertures de la base et de lectures de la configuration, et l'ordre plafond / ouverture. */
+  const compte = (b, options = {}) => {
+    const etat = { ouvertures: 0, lectures: 0, ordre: [] };
+    const sv = service({ base: { ...b, ouvrir: async () => { etat.ouvertures += 1; etat.ordre.push('ouvrir'); return b.ouvrir(); } }, config: async () => { etat.lectures += 1; return CONFIG; }, ...options });
+    return { ...sv, etat };
+  };
+  const parOuDe = (b) => { const j = b.journal.find((x) => x.sql.startsWith('select set_config')); assert.ok(j, 'set_config posé'); return j.valeurs[4]; };
+
+  test('L1.1 ACTIONS_ASSISTANT : exactement les 15 actions, gelée, incluse dans ACTIONS_DEVISBASE, aucune action de familles', () => {
+    assert.deepEqual(ACTIONS_ASSISTANT, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase',
+      'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens']);
+    assert.ok(Object.isFrozen(ACTIONS_ASSISTANT));
+    for (const a of ACTIONS_ASSISTANT) assert.ok(ACTIONS_DEVISBASE.includes(a), a);
+    for (const a of FAMILLES_FERMEES) assert.ok(!ACTIONS_ASSISTANT.includes(a), a);
+  });
+
+  test('L2.1 3 voies × 6 actions : compte autorisé et demande complète → ok, base ouverte une fois ; compte non autorisé (hors liste, sans e-mail, absent, qui lève) → acces_refuse, ni configuration ni base', async () => {
+    for (const voie of VOIES_ASSISTANT) {
+      for (const [action, demande, b] of DEMANDES_COMPLETES) {
+        const sv = compte(b(), { estCompteAutorise: async (e) => e === EMAIL });
+        const r = await sv.s.executer({ voie, email: EMAIL }, demande());
+        assert.equal(r.ok, true, `${voie} ${action} : ${JSON.stringify(r)}`);
+        assert.equal(sv.etat.ouvertures, 1, `${voie} ${action}`);
+        const refus = [
+          [{ voie, email: 'intrus@exemple.fr' }, async (e) => e === EMAIL],
+          [{ voie }, async () => true],
+          [{ voie, email: EMAIL }, null],
+          [{ voie, email: EMAIL }, async () => { throw new Error('fiche illisible'); }],
+        ];
+        for (const [appelant, estCompteAutorise] of refus) {
+          const non = compte(b(), { estCompteAutorise });
+          await assert.rejects(non.s.executer(appelant, demande()), (e) => { assert.equal(e.code, 'acces_refuse'); assert.equal(e.message, MESSAGE_ACCES_REFUSE); return true; }, `${voie} ${action} ${JSON.stringify(appelant)}`);
+          assert.equal(non.etat.ouvertures, 0, `${voie} ${action}`);
+          assert.equal(non.etat.lectures, 0, `${voie} ${action} : configuration jamais lue`);
+        }
+      }
+    }
+  });
+
+  test('L4.1 gestes par une voie d\'assistant : lier (assistant_claude), changer la quantité et délier (assistant_chatgpt) → rôle porte, par_ou de la voie, plafond une fois avant la base, un signal après commit', async () => {
+    const cas = [
+      ['assistant_claude', 'assistant:claude', lier(T0, { quantite: '25' }), () => base(), (b) => assert.deepEqual(lignesInserees(b), [{ article_vente_id: AC, article_reference_id: R1, quantite_vente_par_reference: 25 }])],
+      ['assistant_chatgpt', 'assistant:chatgpt', { action: 'modifier_lien', articleId: AC, referenceId: R1, quantite: '30', attendu: T0 }, () => base({ liens: [lienDe(L1, AC, R1, 25)] }),
+        (b) => assert.deepEqual(majDe(b, 'articles_vente_references')[0].valeurs.slice(0, 2), [30, L1])],
+      ['assistant_chatgpt', 'assistant:chatgpt', { action: 'delier_reference', articleId: AC, referenceId: R1, attendu: T0 }, () => base({ liens: [lienDe(L1, AC, R1, 25)] }),
+        (b) => assert.equal(b.tables.articles_vente_references[0].actif, false)],
+    ];
+    for (const [voie, parOu, demande, b0, verifier] of cas) {
+      const b = b0();
+      const sv = compte(b);
+      const r = await sv.s.executer({ voie, email: EMAIL, avantEcriture: async () => { sv.etat.ordre.push('plafond'); } }, demande);
+      assert.equal(r.ok, true, `${demande.action} : ${JSON.stringify(r)}`);
+      assert.deepEqual(sv.etat.ordre, ['plafond', 'ouvrir'], demande.action);
+      assert.equal(b.sqls()[0], 'begin');
+      assert.equal(b.sqls()[1], 'set local role porte');
+      assert.equal(parOuDe(b), parOu, demande.action);
+      assert.deepEqual(sv.signaux.map((x) => [x.objet, x.apres]), [['articles', 'commit']], demande.action);
+      verifier(b);
+    }
+  });
+
+  test('L5.1 cas d\'erreur par une voie d\'assistant : attendu mal formé (sans base ni plafond), quantité 0, article interne désactivé, attendu périmé (conflit) ; rien n\'est inséré, aucun signal', async () => {
+    const appelant = (sv) => ({ voie: 'assistant_claude', email: EMAIL, avantEcriture: async () => { sv.etat.ordre.push('plafond'); } });
+    // (a) attendu mal formé : refusé par le service avant la base, plafond jamais réservé
+    const a = compte(base());
+    assert.deepEqual(await a.s.executer(appelant(a), lier('pas-une-date')), { ok: false, erreurs: { attendu: MESSAGE_ATTENDU } });
+    assert.deepEqual(a.etat.ordre, []);
+    assert.equal(a.etat.ouvertures, 0);
+    // (b), (c), (d) : refus rendu par la transaction, APRÈS le plafond (comportement de la porte depuis la PR 4)
+    const cas = [
+      [lier(T0, { quantite: '0' }), (r) => assert.equal(r.erreurs.quantite, MESSAGES_QUANTITE.positive)],
+      [lier(T0, { referenceId: ROFF }), (r) => assert.equal(r.erreurs.referenceId, MESSAGE_REFERENCE_INACTIVE)],
+      [lier('2026-11-27T08:00:00.000Z'), (r) => assert.deepEqual(r, { ok: false, code: 'conflit', erreurs: { general: MESSAGES_CONFLIT.articles_vente.conflit } })],
+    ];
+    for (const [demande, verifier] of cas) {
+      const b = base();
+      const sv = compte(b);
+      const r = await sv.s.executer(appelant(sv), demande);
+      assert.equal(r.ok, false, JSON.stringify(demande));
+      verifier(r);
+      assert.equal(lignesInserees(b).length, 0, JSON.stringify(demande));
+      assert.equal(sv.signaux.length, 0, JSON.stringify(demande));
+      assert.equal(sv.etat.ordre.filter((x) => x === 'plafond').length, 1, JSON.stringify(demande));
+    }
+  });
+
+  test('L6.1 les 3 lectures par une voie d\'assistant : begin read only, plafond jamais réservé, aucun signal, aucun identifiant interdit', async () => {
+    const donnees = () => base({ liens: [lienDe(L1, AC, R1, 25), lienDe(L2, AP, R2, 1)], resumes: [resumeDe(AC)], detail: [detailDe(AC, 1)] });
+    for (const demande of [{ action: 'lister_references' }, { action: 'lire_prix_reel', id: AC }, { action: 'lister_liens' }]) {
+      const b = donnees();
+      const sv = compte(b);
+      const r = await sv.s.executer({ voie: 'assistant_chatgpt', email: EMAIL, avantEcriture: async () => { sv.etat.ordre.push('plafond'); } }, demande);
+      assert.equal(r.ok, true, `${demande.action} : ${JSON.stringify(r)}`);
+      assert.equal(b.sqls()[0], 'begin read only', demande.action);
+      assert.deepEqual(sv.etat.ordre, ['ouvrir'], demande.action);
+      assert.equal(sv.signaux.length, 0, demande.action);
+      if (demande.action !== 'lister_references') sansIdInterdit(r);
+    }
   });
 });
