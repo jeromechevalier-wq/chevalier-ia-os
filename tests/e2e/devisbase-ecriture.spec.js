@@ -37,7 +37,7 @@ const refusUnite = (u) => `L'unité « ${u} » n'est pas dans la liste. Unités 
 const refusCode = (c) => `Le code « ${c} » est déjà utilisé par un article actif.`;
 /** Les seules actions que l'écran a le droit d'envoyer (E14). */
 const ACTIONS_APPELEES = ['lister_articles', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'poser_familles_depart',
-  'lire_article', 'lister_unites', 'creer_article', 'modifier_article', 'activer_article'];
+  'lire_article', 'lister_unites', 'creer_article', 'modifier_article', 'activer_article', 'lire_prix_reel']; // PR 5-2 : « Modifier l'article » lit aussi le prix réel
 const verifierActions = (appels) => { for (const a of appels) expect(ACTIONS_APPELEES).toContain(a.action); };
 const CHAMPS_ARTICLE = ['libelle', 'familleId', 'unite', 'prixAchat', 'marge', 'code', 'tauxTva', 'reference', 'marque', 'urlSource'];
 
@@ -86,6 +86,7 @@ async function simulerServeur(page, { articles = [], forcer = null, retard = nul
     const a = etat.articles.find((x) => x.id === c.id);
     if (!a) return route.fulfill(refus({ general: MESSAGE_INTROUVABLE }, 'introuvable'));
     if (c.action === 'lire_article') return route.fulfill(ok({ ok: true, article: rendu(a) }));
+    if (c.action === 'lire_prix_reel') return route.fulfill(ok({ ok: true, article: { ...rendu(a), prixReel: null }, liens: [], resume: null, lignes: [] })); // PR 5-2 : aucun lien
     if (c.attendu !== a.modifieLe) return route.fulfill(refus({ general: MESSAGE_CONFLIT }, 'conflit'));
     if (c.action === 'modifier_article') { Object.assign(a, c.patch, { modifieLe: date() }); return route.fulfill(ok({ ok: true, article: rendu(a) })); }
     if (c.action === 'activer_article') {

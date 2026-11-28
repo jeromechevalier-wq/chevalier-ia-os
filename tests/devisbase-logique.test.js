@@ -237,8 +237,10 @@ describe('C10 direct (signal.js)', () => {
 describe('C11 actions appelées (verrou « lecture seule » de 3a remplacé en PR 3b-1, complété en PR 3b-2, E14)', () => {
   // Liste écrite ici, à la main : la changer demande de changer ce test (PR 3b-2 : les actions des articles et lister_unites).
   const ATTENDUES = ['lister_articles', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'poser_familles_depart',
-    'lire_article', 'lister_unites', 'creer_article', 'modifier_article', 'activer_article'];
-  const TOUTES = ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart'];
+    'lire_article', 'lister_unites', 'creer_article', 'modifier_article', 'activer_article',
+    'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens']; // PR 5-2
+  const TOUTES = ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart',
+    'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens'];
   test('E14 donnees.js n\'appelle que ACTIONS_APPELEES (liste figée, contrôlée avant l\'appel) ; aucune action de suppression', () => {
     const d = lire('js/modules/devisbase/donnees.js');
     const bloc = /export const ACTIONS_APPELEES = Object\.freeze\(\[([\s\S]*?)\]\);/.exec(d);
@@ -285,7 +287,7 @@ describe('C11 actions appelées (verrou « lecture seule » de 3a remplacé en P
     assert.deepEqual([...new Set([...lire('js/modules/devis/articles.js').matchAll(/from '([^']+)'/g)].map((m) => m[1]))].sort(), ['../crm/logique.js', './familles.js', './logique.js', './ouvrages.js']);
   });
   test('C11 seul donnees.js parle au réseau (Firestore, fonctions) ; signal.js reste pur', () => {
-    for (const f of ['logique.js', 'signal.js', 'ecran.js', 'export.js', 'index.js', 'reglages-familles.js', 'fiche-article.js', 'fiche-logique.js']) assert.doesNotMatch(lire(`js/modules/devisbase/${f}`), /firebase-firestore|firebase-functions|httpsCallable|onSnapshot/, f);
+    for (const f of ['logique.js', 'signal.js', 'ecran.js', 'export.js', 'index.js', 'reglages-familles.js', 'fiche-article.js', 'fiche-logique.js', 'prix-reels.js']) assert.doesNotMatch(lire(`js/modules/devisbase/${f}`), /firebase-firestore|firebase-functions|httpsCallable|onSnapshot/, f);
     assert.doesNotMatch(lire('js/modules/devisbase/signal.js'), /^import /m);
   });
 });

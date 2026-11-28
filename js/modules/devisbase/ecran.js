@@ -12,6 +12,7 @@ import { selecteurTri } from '../crm/composants.js';
 import * as D from './donnees.js';
 import { ouvrirFicheArticle, chargeurUnites } from './fiche-article.js';
 import { suivreSignal } from './signal.js';
+import { badgeHausse } from './prix-reels.js';
 import {
   CRITERES_TRI, TRI_PAR_DEFAUT, VUES, MESSAGE_VIDE, MESSAGE_AUCUN, MESSAGE_ARCHIVES_VIDES, MESSAGE_INCOMPLET, ROUTE_SECTION_FAMILLES,
   classerErreurAppel, preparerArticle, preparerFamille, filtrerArticles, trierArticles, optionsFamilles, texteCompteur, euros, pourcent, texteMarge, cheminDe,
@@ -49,7 +50,9 @@ function cellule(c, a, familles) {
     // Texte long (règle du 27/11/2026) : 2 lignes au plus, puis « … » ; le texte entier au survol.
     return h('td', { class: c.id === 'libelle' ? 'cellule-libelle' : '', dataset: { colonne: c.id, libelle: c.libelle } }, h('span', { class: 'texte-2-lignes', title: v }, v));
   }
-  return h('td', { class: c.montant ? 'montant' : '', dataset: { colonne: c.id, libelle: c.libelle } }, v);
+  // PR 5-2 : le badge « Hausse » dans la cellule « Prix d'achat HT », seulement si le service a rendu `alerte: true`.
+  const badge = c.id === 'prixAchat' ? badgeHausse(a.prixReel, { petit: true }) : null;
+  return h('td', { class: c.montant ? 'montant' : '', dataset: { colonne: c.id, libelle: c.libelle } }, v, badge ? ' ' : null, badge);
 }
 
 /** Boîte d'erreur (dans la page) : le message et, si besoin, son bouton. */

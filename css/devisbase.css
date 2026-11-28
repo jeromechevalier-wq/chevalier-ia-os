@@ -51,3 +51,36 @@
   .tableau-catalogue-base td.montant { text-align: left; }
   .tableau-catalogue-base .cellule-libelle { min-width: 0; }
 }
+/* Prix d'achat réels (PR 5-2) : bloc replié de la fiche, liens vers les articles internes des Achats, badge « Hausse » (fiche et liste). Couleur d'alerte : --attention (orange du thème). */
+.devisbase-prix-reels { border: 1px solid var(--bordure); border-radius: var(--rayon-petit); padding: var(--esp-3); }
+.devisbase-prix-reels[hidden] { display: none; }
+.devisbase-prix-reels > summary { display: flex; align-items: center; gap: var(--esp-2); min-height: var(--h-ctrl-petit); font-weight: var(--poids-moyen); cursor: pointer; }
+.devisbase-prix-reels > .devisbase-prix-corps { margin-top: var(--esp-3); }
+.devisbase-prix-reels p { margin: 0; }
+.devisbase-prix-reels .erreur:empty { display: none; }
+.devisbase-prix-ligne { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-2); font-variant-numeric: tabular-nums; }
+.devisbase-liens { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
+.devisbase-liens[hidden], .devisbase-recherche-reference[hidden] { display: none; }
+.devisbase-lien { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--esp-3); padding-top: var(--esp-3); border-top: 1px solid var(--bordure); }
+.devisbase-lien-nom { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.devisbase-lien-titre { font-weight: var(--poids-moyen); }
+.devisbase-lien-quantite { flex: 0 1 220px; }
+.devisbase-lien-quantite .erreur-champ:empty { display: none; }
+.devisbase-recherche-reference { display: flex; flex-direction: column; gap: var(--esp-2); }
+.devisbase-resultats-reference { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-1); }
+.devisbase-resultat { width: 100%; min-height: var(--h-ctrl-petit); padding: 0 var(--esp-3); border: 1px solid var(--bordure); border-radius: var(--rayon-petit); background: transparent; color: var(--texte); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.devisbase-resultat:hover:not(:disabled), .devisbase-resultat:focus-visible { background: var(--survol); }
+.devisbase-resultat:disabled { color: var(--texte2); cursor: not-allowed; }
+.devisbase-detail-factures > summary { cursor: pointer; color: var(--accent-trait); min-height: var(--h-ctrl-petit); display: flex; align-items: center; }
+.devisbase-lignes-prix { list-style: none; margin: var(--esp-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
+.devisbase-ligne-prix { display: flex; flex-wrap: wrap; gap: var(--esp-1) var(--esp-3); padding-bottom: var(--esp-2); border-bottom: 1px solid var(--bordure); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.devisbase-ligne-vente { font-weight: var(--poids-moyen); }
+.devisbase-badge-hausse { display: inline-flex; align-items: center; gap: var(--esp-1); padding: 2px var(--esp-3); border-radius: var(--rayon-petit); border: 1px solid var(--attention); color: var(--attention); font-size: var(--fs-petit); font-weight: var(--poids-moyen); white-space: nowrap; vertical-align: middle; }
+.devisbase-badge-hausse:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+.devisbase-badge-petit { padding: 0 var(--esp-2); }
+.devisbase-badge-champ:empty { display: none; }
+@media (max-width: 767px) {
+  .devisbase-lien-nom, .devisbase-lien-quantite { flex: 1 1 100%; } /* nom, quantité et bouton les uns sous les autres */
+  .devisbase-prix-reels > summary, .devisbase-resultat, .devisbase-detail-factures > summary, .devisbase-delier, .devisbase-prix-reels .prop-vide { min-height: var(--h-ctrl); } /* 44 px au doigt */
+  .devisbase-delier { min-width: var(--h-ctrl); }
+}
