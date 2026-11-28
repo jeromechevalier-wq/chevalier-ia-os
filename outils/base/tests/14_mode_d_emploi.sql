@@ -141,15 +141,15 @@ begin
   insert into public.favoris (utilisateur, genre, cle) values ('alice-marqa@exemple.test', 'chantier', 'x');
   perform public.demander_ticket_n8n('validation');
   -- Le catalogue de vente (014) : une famille et un article, créés par la personne (« + »).
-  insert into public.familles_articles (nom, type) values ('Famille MARQA', 'fourniture');
+  insert into public.familles_articles (nom, type) values ('Famille MARQA', 'type01');
   insert into public.articles_vente (libelle, unite, prix_achat, code, famille_id)
   values ('Article MARQA', 'u', 10, 'ART-1', (select id from public.familles_articles where nom = 'Famille MARQA'));
 end $$;
 -- Les composants des ouvrages (015) : un ouvrage et sa ligne, dans un bloc À PART (cree_le = heure de la transaction : l'ouvrage doit être
 -- plus récent que « Article MARQA », pour que la première ligne d'articles_vente essayée plus bas reste l'article).
 do $$ begin
-  insert into public.articles_vente (libelle, unite, type) values ('Ouvrage MARQA', 'u', 'ouvrage');
-  insert into public.ouvrages_composants (ouvrage_id, composant_id, quantite, ordre)
+  insert into public.articles_vente (libelle, unite, type) values ('Ouvrage MARQA', 'u', 'compose');
+  insert into public.articles_vente_composants (article_compose_id, composant_id, quantite, ordre)
   values ((select id from public.articles_vente where libelle = 'Ouvrage MARQA'), (select id from public.articles_vente where libelle = 'Article MARQA'), 2, 1);
 end $$;
 -- Le lien article de vente ↔ référence des Achats (016), dans un bloc À PART : « Article MARQA » et la référence de peupler (active).
@@ -164,7 +164,7 @@ declare v_d uuid; v_s uuid;
 begin
   insert into public.devis (nom) values ('Devis brouillon MARQA') returning id into v_d;
   insert into public.devis_sections (devis_id, titre) values (v_d, 'Section MARQA') returning id into v_s;
-  insert into public.devis_lignes (devis_id, section_id, type, unite, quantite, prix_achat, libelle) values (v_d, v_s, 'fourniture', 'u', 1, 10, 'Ligne MARQA');
+  insert into public.devis_lignes (devis_id, section_id, type, unite, quantite, prix_achat, libelle) values (v_d, v_s, 'type01', 'u', 1, 10, 'Ligne MARQA');
 end $$;
 -- Puis, dans un AUTRE bloc, la première ligne de devis_figes, devis_pdf et devis_compteurs : un 2e devis finalisé, sa photo et son PDF
 -- dans la même transaction (la photo est contrôlée à la fin de la transaction).
@@ -173,7 +173,7 @@ declare v_d uuid; v_s uuid;
 begin
   insert into public.devis (nom) values ('Devis finalisé MARQA') returning id into v_d;
   insert into public.devis_sections (devis_id, titre) values (v_d, 'Section MARQA') returning id into v_s;
-  insert into public.devis_lignes (devis_id, section_id, type, unite, quantite, prix_achat, libelle) values (v_d, v_s, 'fourniture', 'u', 1, 10, 'Ligne MARQA');
+  insert into public.devis_lignes (devis_id, section_id, type, unite, quantite, prix_achat, libelle) values (v_d, v_s, 'type01', 'u', 1, 10, 'Ligne MARQA');
   update public.devis set statut = 'en_attente_envoi', total_ht = 10, total_tva = 2, total_ttc = 12 where id = v_d;
   insert into public.devis_figes (devis_id, photo) values (v_d, '{"marque": "MARQA"}');
   insert into public.devis_pdf (devis_id) values (v_d);

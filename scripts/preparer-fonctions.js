@@ -124,6 +124,16 @@ if (/^import /m.test(formatsPilotage)) throw new Error('js/modules/pilotage/form
 writeFileSync(join(destination, 'pilotage-formats.js'), formatsPilotage);
 console.log('functions/partage/pilotage-formats.js mis à jour (copie exacte de js/modules/pilotage/formats.js)');
 
+// Types d'articles du Devis 0.2.0 (PR 7a, 28/11/2026) : la correspondance codes de la base <-> types du Devis 0.1.0, écrite une seule fois
+// (js/modules/devisbase/types-base.js) pour l'écran et le service (functions/src/base/devis-base.js). Import de ../devis/ouvrages.js réécrit.
+// Copie ajoutée seulement à functions/partage/ : PAS vers la plateforme clients (functions/src/base/ n'y existe pas).
+const typesBase = readFileSync(join(racine, 'js', 'modules', 'devisbase', 'types-base.js'), 'utf8');
+if (/^import .*from '(?!\.\.\/devis\/ouvrages\.js')/m.test(typesBase) || !typesBase.includes("from '../devis/ouvrages.js'")) {
+  throw new Error('js/modules/devisbase/types-base.js : seul l\'import de ../devis/ouvrages.js est attendu (il est réécrit vers ./devis-ouvrages.js)');
+}
+writeFileSync(join(destination, 'types-base.js'), typesBase.replaceAll("from '../devis/ouvrages.js'", "from './devis-ouvrages.js'"));
+console.log('functions/partage/types-base.js mis à jour (copie de js/modules/devisbase/types-base.js, import réécrit)');
+
 // Outils Achats de l'assistant d'une maison (26/11/2026) : le serveur (functions/src/base/assistant-achats.js) recalcule les alertes d'une facture, fabrique les corps envoyés à n8n
 // et contrôle un PDF avec EXACTEMENT les fonctions de l'écran (js/modules/achatsfactures/). Copies « achats-… » à plat dans functions/partage/, imports réécrits entre elles.
 // Elles ne sont PAS copiées vers la plateforme clients (functions/src/base/ n'y existe pas ; aucun fichier de mcp/ ni de coeur/ ne les importe : un test le verrouille).

@@ -63,10 +63,10 @@
 .devisbase-composition .champ-quantite { width: 80px; min-width: 0; text-align: right; }
 .devisbase-composition .total-composant { min-width: 70px; text-align: right; font-variant-numeric: tabular-nums; }
 .devisbase-composition .composant .erreur-champ { grid-column: 1 / -1; }
-.devisbase-composition .resume-ouvrage { display: grid; grid-template-columns: auto 1fr; gap: var(--esp-2) var(--esp-7); margin: 0; padding: var(--esp-5) var(--esp-6); background: var(--panneau2); border-radius: var(--rayon-petit); }
-.devisbase-composition .resume-ouvrage dt { color: var(--texte2); }
-.devisbase-composition .resume-ouvrage dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-.devisbase-composition .devisbase-alertes-ouvrage:empty { display: none; }
+.devisbase-composition .resume-compose { display: grid; grid-template-columns: auto 1fr; gap: var(--esp-2) var(--esp-7); margin: 0; padding: var(--esp-5) var(--esp-6); background: var(--panneau2); border-radius: var(--rayon-petit); }
+.devisbase-composition .resume-compose dt { color: var(--texte2); }
+.devisbase-composition .resume-compose dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.devisbase-composition .devisbase-alertes-compose:empty { display: none; }
 .devisbase-composition .devisbase-alerte { margin: 0; color: var(--retard); font-size: var(--fs-petit); }
 /* Relecture Fable : un article enregistré qui devient ouvrage (sans retour, prix d’achat effacé) : l’avertissement sous Unité. */
 .devisbase-dialogue-fiche .aide.devisbase-avertissement { color: var(--retard); }

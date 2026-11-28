@@ -8,6 +8,7 @@
 import { prixVenteArticle } from '../devis/ouvrages.js';
 import { lireNombre, LIMITES } from '../devis/articles.js';
 import { cheminFamille } from '../devis/familles.js';
+import { TYPE_COMPOSE } from './types-base.js';
 import { normaliserNom, surligner } from '../crm/logique.js';
 import { euros, pourcent, nombreOuNull, correspond } from './logique.js';
 
@@ -60,15 +61,15 @@ export const sansPrixNiUnite = (type) => type === 'texte';
  * Ouvrage (PR 3c-2) : prix d'achat et marge cachés (son prix vient de ses composants, chacun avec sa marge : décision prise seul, la marge enregistrée n'est pas effacée).
  * Un article déjà ouvrage garde cet affichage même si l'on choisit une autre famille (le serveur refuse le changement de type : aucun champ ne réapparaît).
  */
-export const estOuvrage = (type) => type === 'ouvrage';
-export const typeAffiche = (typeChoisi, typeLu = '') => (typeLu === 'ouvrage' ? 'ouvrage' : typeChoisi);
+export const estCompose = (type) => type === TYPE_COMPOSE;
+export const typeAffiche = (typeChoisi, typeLu = '') => (typeLu === TYPE_COMPOSE ? TYPE_COMPOSE : typeChoisi);
 export const AIDE_COMPOSANTS_APRES = 'Tu ajouteras ses composants juste après l’enregistrement.';
 /**
  * Relecture Fable (PR 3c-2) : un article DÉJÀ ENREGISTRÉ, pas encore ouvrage, qui passe dans une famille de type ouvrage. Le passage ne se défait pas
  * (un ouvrage reste un ouvrage) et efface le prix d'achat : la phrase le dit sous Famille, et la même phrase est confirmée à Enregistrer. '' sinon.
  */
 export function avertissementOuvrage(lu, type) {
-  if (!lu || lu.type === 'ouvrage' || type !== 'ouvrage') return '';
+  if (!lu || lu.type === TYPE_COMPOSE || type !== TYPE_COMPOSE) return '';
   const achat = nombreOuNull(lu.prixAchat);
   return achat === null
     ? 'Cet article devient un ouvrage : il ne pourra plus redevenir un article simple.'
@@ -114,7 +115,7 @@ const net = (v) => texte(v).replace(/[\s  ]+/g, ' ').trim();
 /** Champs cachés pour un type (leurs refus vont dans la zone générale). */
 export const champsCaches = (type) => CHAMPS_FICHE.filter((c) => !champsVisibles(type).includes(c));
 /** Champs visibles pour un type : tous, sauf unité et prix d'achat d'une ligne de texte, prix d'achat et marge d'un ouvrage. */
-export const champsVisibles = (type) => CHAMPS_FICHE.filter((c) => !(sansPrixNiUnite(type) && (c === 'unite' || c === 'prixAchat')) && !(estOuvrage(type) && (c === 'prixAchat' || c === 'marge')));
+export const champsVisibles = (type) => CHAMPS_FICHE.filter((c) => !(sansPrixNiUnite(type) && (c === 'unite' || c === 'prixAchat')) && !(estCompose(type) && (c === 'prixAchat' || c === 'marge')));
 
 /**
  * Création : `article` envoyé à creer_article. Toutes les clés visibles (vides en ''), textes tels que tapés (le serveur les lit, « 12,50 » compris).
@@ -153,7 +154,7 @@ export function patchArticle(saisie, lu, type) {
  * prix d'achat et marge inchangés → le prix rendu par le serveur (jamais un recalcul qui pourrait le contredire). Relecture Fable de la PR 791.
  */
 export function apercuPrixVente(prixAchat, marge, type, lu = null) {
-  if (type === 'texte' || type === 'ouvrage') return '—';
+  if (type === 'texte' || type === TYPE_COMPOSE) return '—';
   if (lu) {
     const force = nombreOuNull(lu.prixVenteForce);
     if (force !== null) return `${euros(nombreOuNull(lu.prixVente) ?? force)} (prix fixé)`;
@@ -204,10 +205,10 @@ export const INFOBULLE_DEBOURSE = 'Déboursé sec : la somme des coûts des comp
  * Articles proposés par la recherche « Chercher un article à ajouter » (confort d'affichage : le service refait tous les contrôles) : actifs, ni ouvrage ni texte,
  * pas l'ouvrage lui-même, pas déjà présents ; même recherche que la liste (libellé, code, référence, marque, sans accents) ; 8 au plus. Saisie vide : aucun.
  */
-export function resultatsComposants(articles, saisie, ouvrageId, presents = []) {
+export function resultatsComposants(articles, saisie, articleComposeId, presents = []) {
   if (!net(saisie)) return [];
   const pris = new Set(presents);
-  return (articles ?? []).filter((a) => a && a.actif !== false && a.type !== 'ouvrage' && a.type !== 'texte' && a.id !== ouvrageId && !pris.has(a.id) && correspond(a, saisie))
+  return (articles ?? []).filter((a) => a && a.actif !== false && a.type !== TYPE_COMPOSE && a.type !== 'texte' && a.id !== articleComposeId && !pris.has(a.id) && correspond(a, saisie))
     .slice(0, MAX_RESULTATS_COMPOSANTS);
 }
 /** Texte d'un résultat : « unité · prix de vente HT » (le prix rendu par le service). */

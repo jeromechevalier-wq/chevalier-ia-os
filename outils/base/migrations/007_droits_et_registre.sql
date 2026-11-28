@@ -1,7 +1,7 @@
 -- 007 : les droits des trois rôles et le registre des tables.
 --   porte          : lit tout, ajoute et modifie (jamais DELETE ni TRUNCATE : on archive). Le registre : lecture seule.
 --   robot_reflets  : mêmes droits que porte pour l'instant (les robots créent la facture en recopiant le scan),
---                    sauf le catalogue de vente et les devis de 014 à 017 (familles_articles, articles_vente, ouvrages_composants,
+--                    sauf le catalogue de vente et les devis de 014 à 017 (familles_articles, articles_vente, articles_vente_composants,
 --                    articles_vente_references ; devis, devis_sections, devis_lignes, devis_figes, devis_pdf, devis_compteurs) :
 --                    lecture seule.
 --                    (Depuis 012, les écritures des reflets sont réservées à ce rôle, en ajout seul ; l'ancien a-activer/001 y est branché.)
@@ -10,6 +10,20 @@
 -- Les migrations tournent avec un compte d'administration : « app.utilisateur » est posé à « migration » pour que les colonnes
 -- cree_par / modifie_par du registre soient remplies.
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
+
+-- Noms rendus génériques le 28/11/2026 (PR 7a) : la base d'essai installée avant passe d'abord par 018 (voir son en-tête).
+-- Garde : une base qui a encore les anciens noms (table ouvrages_composants, types « fourniture »…) ne reçoit pas ce fichier réécrit.
+do $$
+declare v_ancien boolean := false;
+begin
+  if to_regclass('public.ouvrages_composants') is not null then v_ancien := true;
+  elsif to_regprocedure('public.liste_types_article()') is not null then
+    execute 'select ''fourniture'' = any (public.liste_types_article())' into v_ancien;
+  end if;
+  if v_ancien then
+    raise exception '007 : la base a encore les anciens noms du catalogue de vente : jouer d''abord 018 (puis le rejeu de 001 à 018)';
+  end if;
+end $$;
 
 -- ------------------------------------------------------------------ Tables
 revoke all on all tables in schema public from public;
@@ -21,7 +35,7 @@ begin
     execute format('revoke all on public.%I from porte, robot_reflets, indicateurs', t.relname);
     if t.relname in ('registre_tables', 'mode_emploi_objets', 'mode_emploi_champs') then   -- structure : lecture seule (013)
       execute format('grant select on public.%I to porte, robot_reflets, indicateurs', t.relname);
-    elsif t.relname in ('familles_articles', 'articles_vente', 'ouvrages_composants', 'articles_vente_references',
+    elsif t.relname in ('familles_articles', 'articles_vente', 'articles_vente_composants', 'articles_vente_references',
                         'devis', 'devis_sections', 'devis_lignes', 'devis_figes', 'devis_pdf', 'devis_compteurs') then   -- catalogue de vente et devis (014 à 017) : n8n et le Pilotage lisent seulement
       execute format('grant select, insert, update on public.%I to porte', t.relname);
       execute format('grant select on public.%I to robot_reflets, indicateurs', t.relname);

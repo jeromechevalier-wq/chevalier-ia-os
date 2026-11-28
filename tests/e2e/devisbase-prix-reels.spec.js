@@ -13,6 +13,8 @@ import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 const SOURCE_FAMILLES = readFileSync(new URL('../../js/modules/devis/familles.js', import.meta.url), 'utf8').replace(/^export /gm, '');
 // eslint-disable-next-line no-new-func
 const { FAMILLES_PAR_DEFAUT, typeDeFamille } = new Function(`${SOURCE_FAMILLES}\nreturn { FAMILLES_PAR_DEFAUT, typeDeFamille };`)();
+// PR 7a : le faux service parle en CODES de type, comme le vrai (types-base.js : versBase) ; les familles de départ de 0.1.0 donnent les anciens types.
+const VERS_BASE = { fourniture: 'type01', main_oeuvre: 'type02', ouvrage: 'compose', sous_traitance: 'type03', materiel: 'type04', divers: 'type05', texte: 'texte' };
 
 const DOSSIER = fileURLToPath(new URL('./captures/devisbase/', import.meta.url));
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
@@ -53,7 +55,7 @@ const LIGNES_HAUSSE = [
 const prixReelDe = (r) => (r ? { dernierPrix: r.dernierPrix, derniereDate: r.derniereDate, dernierFournisseur: r.dernierFournisseur, ecartFichePct: r.ecartFichePct, variation6MoisPct: r.variation6MoisPct,
   premierPrix6Mois: r.premierPrix6Mois, premiereDate6Mois: r.premiereDate6Mois, nbReferences: r.nbReferences, nbLignes: r.nbLignes, alerte: r.alerte } : null);
 
-const CIMENT = { id: 'a1', libelle: 'Ciment gris', unite: 'kg', prixAchat: '100.00', code: 'CIM-1', tauxTva: '20.00', type: 'fourniture', prixVenteForce: null, marge: '20.00',
+const CIMENT = { id: 'a1', libelle: 'Ciment gris', unite: 'kg', prixAchat: '100.00', code: 'CIM-1', tauxTva: '20.00', type: 'type01', prixVenteForce: null, marge: '20.00',
   reference: '', marque: '', familleId: 'u-famille-1', urlSource: null, actif: true, creeLe: '2026-11-01T09:00:00.000Z', modifieLe: '2026-11-01T09:00:00.000Z' };
 const PRISE = { ...CIMENT, id: 'a2', libelle: 'Prise double', unite: 'u', code: 'PR-01' };
 
@@ -65,7 +67,7 @@ async function simulerServeur(page, { articles = [CIMENT, PRISE], liens = {}, pr
   const appels = [];
   let horloge = 0;
   const date = () => new Date(Date.UTC(2026, 10, 28, 10, 0, 0, ++horloge)).toISOString();
-  const premiers = FAMILLES_PAR_DEFAUT.filter((f) => !f.parentId).map((f) => ({ id: `u-${f.id}`, nom: f.nom, parentId: null, type: typeDeFamille(FAMILLES_PAR_DEFAUT, f.id), actif: true, modifieLe: '2026-11-28T09:00:00.000Z' }));
+  const premiers = FAMILLES_PAR_DEFAUT.filter((f) => !f.parentId).map((f) => ({ id: `u-${f.id}`, nom: f.nom, parentId: null, type: VERS_BASE[typeDeFamille(FAMILLES_PAR_DEFAUT, f.id)], actif: true, modifieLe: '2026-11-28T09:00:00.000Z' }));
   const sous = FAMILLES_PAR_DEFAUT.filter((f) => f.parentId).map((f) => ({ id: `u-${f.id}`, nom: f.nom, parentId: `u-${f.parentId}`, type: null, actif: true, modifieLe: '2026-11-28T09:00:00.000Z' }));
   const etat = { familles: [...premiers, ...sous], articles: articles.map((a) => ({ ...a })), liens: Object.fromEntries(Object.entries(liens).map(([k, v]) => [k, v.map((l) => ({ ...l }))])) };
   const typeDe = (fid) => { const f = etat.familles.find((x) => x.id === fid); if (!f) return null; const haut = f.parentId ? etat.familles.find((x) => x.id === f.parentId) : f; return haut?.type ?? null; };

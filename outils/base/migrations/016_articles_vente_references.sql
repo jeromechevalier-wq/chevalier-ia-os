@@ -1,4 +1,6 @@
 -- 016 : le prix d'achat RÉEL des articles du futur « Devis 0.2.0 » (identifiant interne devisbase), décisions du 28/11/2026.
+-- Noms rendus génériques le 28/11/2026 (PR 7a) : le type d'un article composé est « compose » (et non plus « ouvrage »), le refus
+-- lien_article_compose (et non plus lien_article_ouvrage) ; messages affichés inchangés. La base d'essai installée avant passe par 018.
 -- PLAN : pas encore appliquée à la base de la maison d'essai (geste fait plus tard, avec Jérôme).
 --
 -- Une table SOURCE (la personne est la source : « + » permis), rangée par espace comme toutes les autres :
@@ -22,7 +24,7 @@
 --   (1,44 et non 0,694444…). La conversion fournisseur → référence reste celle du rapprochement (coefficient, déjà appliqué dans
 --   v_prix_articles). La colonne ne s'appelle PAS « coefficient » (elle dirait le sens inverse de celui du rapprochement) ni « rang »
 --   (classé « sécurité » par remplir_mode_emploi, 013).
---   Retirer un lien = actif = false (jamais de suppression, règle 6), comme ouvrages_composants.actif.
+--   Retirer un lien = actif = false (jamais de suppression, règle 6), comme articles_vente_composants.actif.
 --   Aucun prix dans cette table : rien n'est recopié des factures. LA BASE N'ÉCRIT JAMAIS LA FICHE (articles_vente.prix_achat) toute
 --   seule : pas de déclencheur sur les factures, pas d'écriture cachée. Le service (devis-base.js, PR 5-2) la mettra à jour, sur
 --   demande, à partir de dernier_prix.
@@ -107,9 +109,9 @@ declare v_type text; v_actif boolean;
 begin
   if not new.actif then return new; end if;   -- une ligne retirée n'est plus regardée
   select a.type into v_type from public.articles_vente a where a.id = new.article_vente_id;
-  if found and v_type = 'ouvrage' then
+  if found and v_type = 'compose' then
     raise exception 'Un ouvrage n''a pas de prix d''achat propre : on ne le relie pas à une référence d''achat'
-      using errcode = 'P0001', detail = 'lien_article_ouvrage';
+      using errcode = 'P0001', detail = 'lien_article_compose';
   end if;
   if found and v_type = 'texte' then
     raise exception 'Une ligne de texte n''achète rien : on ne la relie pas à une référence d''achat'
@@ -142,7 +144,7 @@ select l.article_vente_id, l.id as lien_id, l.article_reference_id, p.article_re
        p.prix_unite_reference / l.quantite_vente_par_reference as prix_unite_vente
   from public.articles_vente_references l
   join public.articles_vente a on a.id = l.article_vente_id
-                              and a.type is distinct from 'ouvrage' and a.type is distinct from 'texte'
+                              and a.type is distinct from 'compose' and a.type is distinct from 'texte'
   join public.v_prix_articles p on p.article_reference_id = l.article_reference_id and p.rapproche
  where l.actif;
 
@@ -192,7 +194,7 @@ select a.id as article_vente_id, a.libelle, a.unite, a.prix_achat as prix_achat_
               from public.v_prix_achat_article_vente_lignes x) d
      group by d.article_vente_id
   ) s on s.article_vente_id = a.id
- where a.type is distinct from 'ouvrage' and a.type is distinct from 'texte';
+ where a.type is distinct from 'compose' and a.type is distinct from 'texte';
 
 -- ------------------------------------------------------------------ 4. Registre et listes (les vues ne vont pas au registre : il ne cite que des tables)
 insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication) values

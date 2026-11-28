@@ -70,7 +70,7 @@ begin
   insert into public.devis (nom, test) values (p_nom, p_test) returning id into v_d;
   insert into public.devis_sections (devis_id, titre) values (v_d, 'Section ' || p_nom) returning id into v_s;
   insert into public.devis_lignes (devis_id, section_id, type, unite, quantite, prix_achat, libelle)
-  values (v_d, v_s, 'fourniture', 'u', 1, 10, 'Ligne ' || p_nom);
+  values (v_d, v_s, 'type01', 'u', 1, 10, 'Ligne ' || p_nom);
   return v_d;
 end $$;
 create or replace function pg_temp.finaliser(p_id uuid) returns text language plpgsql as $$
@@ -104,7 +104,7 @@ begin
   update public.devis set chantier_id = (select chantier_id from ids_b) where id = v_d;
   perform pg_temp.egal(pg_temp.finaliser(v_d), 'DEV-' || pg_temp.jour(v_d) || '-001', 'D8 : le premier numéro de B');
   insert into public.devis_pdf (devis_id) values (v_d);
-  insert into public.familles_articles (nom, type) values ('Famille PR6 MARQB', 'fourniture') returning id into v_f;
+  insert into public.familles_articles (nom, type) values ('Famille PR6 MARQB', 'type01') returning id into v_f;
   insert into public.articles_vente (libelle, unite, prix_achat, famille_id) values ('Article PR6 MARQB', 'u', 10, v_f) returning id into v_a;
   create temp table xb as select v_d as devis_id, (select id from public.devis_sections where devis_id = v_d) as section_id,
     (select id from public.devis_lignes where devis_id = v_d) as ligne_id, v_a as article_id, v_f as famille_id,
@@ -204,7 +204,7 @@ begin
   insert into public.devis (nom) values ('Devis PR6 vide MARQA') returning id into v_vide;
   insert into public.devis_sections (devis_id) values (v_vide) returning id into v_s;
   insert into public.devis_lignes (devis_id, section_id, type) values (v_vide, v_s, 'saut');
-  insert into public.devis_lignes (devis_id, section_id, type, unite, libelle, actif) values (v_vide, v_s, 'fourniture', 'u', 'Retirée PR6', false);
+  insert into public.devis_lignes (devis_id, section_id, type, unite, libelle, actif) values (v_vide, v_s, 'type01', 'u', 'Retirée PR6', false);
   perform pg_temp.doit_echouer(format('update public.devis set statut = ''en_attente_envoi'', total_ht = 1, total_tva = 0, total_ttc = 1 where id = %L', v_vide),
                                'devis_sans_ligne');
   v_tot := pg_temp.nouveau_devis('Devis PR6 sans totaux MARQA');
@@ -234,7 +234,7 @@ begin
   perform pg_temp.egal((select numero || '|' || racine_id || '|' || statut from public.devis where id = v2), v_num || '|' || d1 || '|brouillon',
                        'D3 : la version 2 a le numéro de sa racine, en brouillon');
   insert into public.devis_sections (devis_id) values (v2) returning id into v_s;
-  insert into public.devis_lignes (devis_id, section_id, type, unite, libelle) values (v2, v_s, 'fourniture', 'u', 'Ligne v2 PR6');
+  insert into public.devis_lignes (devis_id, section_id, type, unite, libelle) values (v2, v_s, 'type01', 'u', 'Ligne v2 PR6');
   perform pg_temp.egal(pg_temp.finaliser(v2), v_num, 'D3 : la version 2 finalisée garde le numéro');
   perform pg_temp.egal(pg_temp.compteur('global') || '/' || pg_temp.compteur('test'), '1000/1', 'D3 : la version 2 ne touche à aucun compteur');
   update public.devis set statut = 'remplace' where id = d1;

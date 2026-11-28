@@ -43,7 +43,8 @@
 --   déclencheurs et fonctions de 017 ; le mot métier se personnalise à l'affichage. D'où « composition » (la composition figée d'un
 --   article composé, ex. un ouvrage) et non « ouvrage ». Seule exception : chantier_id (et ses devis_chantier_fk / devis_chantier_idx),
 --   la clé vers la table EXISTANTE chantiers, gardée pour rester cohérente ; le renommage de chantiers viendra dans une PR à part.
---   Les valeurs de type des lignes reprennent la liste EXISTANTE des articles (014, liste_types_article), plus « libre » et « saut ».
+--   Les valeurs de type des lignes reprennent la liste EXISTANTE des articles (014, liste_types_article : des CODES type01… depuis la
+--   PR 7a du 28/11/2026, la base d'essai installée avant passe par 018), plus « libre » et « saut ».
 -- Droits : porte lit, ajoute et modifie ; robot_reflets (n8n) et indicateurs LISENT seulement. Posés ici (017 sera jouée SEULE, sans
 -- rejouer 007) ET dans la boucle de 007 (rejouée par tester.js).
 -- Application sur la vraie base : UNE fois, avec le compte propriétaire des tables (le même que 001-016), en une transaction
