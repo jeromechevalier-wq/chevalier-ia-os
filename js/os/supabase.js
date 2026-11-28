@@ -194,7 +194,13 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     return { ok: true };
   }
 
-  return { lire, appeler, lienPdf, demanderTicket, tester, action };
+  /** Vrai si la connexion est une base Supabase (adresse en .supabase.co) : certaines tables et colonnes récentes (019 : ibans_faux, motif_revocation_type)
+   *  n'y existent pas ; les écrans ne les demandent alors pas. Connexion non réglée : faux (la lecture échouera d'elle-même). */
+  function estSupabase() {
+    try { return estConnexionSupabase(lireConnexion()); } catch { return false; }
+  }
+
+  return { lire, appeler, lienPdf, demanderTicket, tester, action, estSupabase };
 }
 
 function messageBase(statut, corps) {

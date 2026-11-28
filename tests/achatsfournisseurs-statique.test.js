@@ -27,11 +27,12 @@ test('F2 aucune adresse web, aucun nom de personne ou de client, aucun secret da
   }
 });
 
-test('F2 les lectures nomment leurs colonnes (jamais d\'étoile) et ne visent que la vue et les deux tables prévues', () => {
+test('F2 les lectures nomment leurs colonnes (jamais d\'étoile) et ne visent que la vue et les trois tables prévues (dont ibans_faux, A15-1)', () => {
   const src = lire(`${DOSSIER}/donnees.js`);
   assert.doesNotMatch(src, /'\*'|"\*"|select\s*=\s*\*/);
   const tables = [...src.matchAll(/\.lire\(\s*([A-Z_]+)/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(tables)].sort(), ['TABLE_CONFIRMATIONS', 'TABLE_FOURNISSEURS', 'VUE_A_VERIFIER']);
+  assert.deepEqual([...new Set(tables)].sort(), ['TABLE_CONFIRMATIONS', 'TABLE_FOURNISSEURS', 'TABLE_IBANS_FAUX', 'VUE_A_VERIFIER']);
+  assert.match(src, /TABLE_IBANS_FAUX\s*=\s*'ibans_faux'/);
   assert.match(src, /VUE_A_VERIFIER\s*=\s*'fournisseurs_a_verifier'/);
   assert.match(src, /TABLE_CONFIRMATIONS\s*=\s*'ibans_confirmes'/);
   assert.match(src, /TABLE_FOURNISSEURS\s*=\s*'fournisseurs'/);

@@ -62,7 +62,7 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
  */
 export const LECTURES_NAVIGATEUR = Object.freeze([
   'articles_fournisseur', 'articles_reference', 'chantiers', 'courriels_recus', 'etablissements_fournisseur', 'factures', 'fournisseurs',
-  'fournisseurs_a_verifier', 'ibans_confirmes', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'rapprochements_articles', 'suggestions_refusees',
+  'fournisseurs_a_verifier', 'ibans_confirmes', 'ibans_faux', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'rapprochements_articles', 'suggestions_refusees',
   'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches',
   'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts',
 ]);
@@ -71,11 +71,13 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
  * Colonnes nommées et tri obligatoire (base/assistant-achats.js) ; aucun outil « requête libre ».
  */
 // Mode d'emploi de la base (migration 013, PR 2b du 27/11/2026) : structure commune sans espace, lecture seule pour `porte` ; l'écran ET l'assistant le lisent (la base fait foi).
-export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etablissements_fournisseur', 'fournisseurs', 'lignes_facture', 'ibans_confirmes', 'mode_emploi_objets', 'mode_emploi_champs']);
+export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etablissements_fournisseur', 'fournisseurs', 'lignes_facture', 'ibans_confirmes', 'ibans_faux', 'mode_emploi_objets', 'mode_emploi_champs']);
 /** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
 export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */
-export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet']);
+// A15-1 (019) : les deux fonctions IBAN nouvelles passent par /action (iban_faux, iban_change), jamais par /rpc ; confirmer_iban et revoquer_iban
+// restent ouvertes à n8n (ancienne voie de la maison d'essai, à fermer quand ses workflows seront passés sur /action).
+export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'revoquer_iban_type', 'declarer_iban_faux']);
 /** Dossiers de stockage connus (un seul : les PDF des factures). */
 export const DOSSIERS = Object.freeze(['factures']);
 export const TYPES_FICHIER = /^(application\/pdf|application\/octet-stream|image\/(png|jpeg|webp|gif|tiff|heic))$/;

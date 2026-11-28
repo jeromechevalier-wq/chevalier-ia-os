@@ -160,11 +160,11 @@ describe('5 : pastille et IBAN confirmés', () => {
     id: 'p1', statut: 'a_valider', fournisseur_siren: '500000021', iban_normalise: IBAN, numero: 'A1', numero_normalise: 'A1', montant_ttc: 120, date_facture: '2026-11-01', extraction_erreur: null,
     extraction: { fournisseur: { nom: 'X', siret: '50000002100005', siren: '500000021', adresse: null }, destinataire: { nom: null, siret: null, siren: null, adresse: null }, numero: 'A1', date_facture: '2026-11-01', montant_ht: 100, montant_tva: 20, montant_ttc: 120, devise: 'EUR', iban: IBAN, annuaire: { interroge: false } },
   }
-  test('5 : IBAN révoqué : pastille rouge qui cite la révocation ; confirmé : plus de point sur l’IBAN ; liste illisible (null) : jamais de vert', () => {
+  test('5 : IBAN dont la vérification a été retirée (type vide) : pastille rouge « IBAN suspect » (lexique IBAN, A15-1) ; vérifié : plus de point sur l’IBAN ; liste illisible (null) : jamais de vert', () => {
     const revoque = calculer([facture], {}, true, true, [{ iban: IBAN, siren: '500000021', revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'RIB piraté' }]).p1
-    expect(revoque.niveau).toBe('danger'); expect(revoque.rouge).toBe(true); expect(revoque.texte).toContain('révoqué')
+    expect(revoque.niveau).toBe('danger'); expect(revoque.rouge).toBe(true); expect(revoque.texte).toContain('IBAN suspect'); expect(revoque.texte).toContain('annulée')
     const confirme = calculer([facture], {}, true, true, [{ iban: IBAN, siren: '500000021', revoque_le: null }]).p1
-    expect(confirme.texte).not.toContain('révoqué'); expect(confirme.texte).not.toContain('Premier IBAN')
+    expect(confirme.texte).not.toContain('IBAN suspect'); expect(confirme.texte).not.toContain('Premier IBAN')
     expect(calculer([facture], {}, true, true, null).p1.niveau).not.toBe('ok')
   })
 })

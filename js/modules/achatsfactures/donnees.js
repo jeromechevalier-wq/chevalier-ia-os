@@ -25,6 +25,26 @@ export const TABLE_LIGNES = 'lignes_facture';
 export const COLONNES_LIGNES = ['facture_id', 'position'];
 export const TABLE_IBANS = 'ibans_confirmes';
 export const COLONNES_IBANS = ['id', 'fournisseur_id', 'siren', 'iban', 'facture_id', 'moyen_verification', 'confirme_par', 'confirme_le', 'revoque_le', 'motif_revocation'];
+// PR A15-1 (migration 019) : le type du retrait d'une vérification, et les IBAN déclarés faux. Absents d'une base Supabase : jamais demandés (la demande casserait la lecture).
+export const COLONNE_TYPE_RETRAIT = 'motif_revocation_type';
+export const TABLE_IBANS_FAUX = 'ibans_faux';
+export const COLONNES_IBANS_FAUX = ['id', 'fournisseur_id', 'siren', 'iban', 'reponse', 'declare_par', 'declare_le'];
+const estSupabase = (c) => typeof c?.estSupabase === 'function' && c.estSupabase() === true;
+/** Colonnes des vérifications d'IBAN à demander à CETTE base (sans motif_revocation_type chez Supabase). */
+export const colonnesIbans = (c) => (estSupabase(c) ? COLONNES_IBANS : [...COLONNES_IBANS, COLONNE_TYPE_RETRAIT]);
+/**
+ * IBAN déclarés faux. Supabase : [] sans rien demander. Table absente (019 pas encore installée : 404) ou refusée par une porte plus ancienne (403) : [] (jamais une erreur).
+ * Lecture incomplète ou autre échec : null (les contrôles d'IBAN ne passent alors jamais au vert).
+ */
+export async function lireIbansFaux(c) {
+  if (estSupabase(c)) return [];
+  try {
+    const r = await c.lire(TABLE_IBANS_FAUX, { colonnes: COLONNES_IBANS_FAUX, tri: [{ col: 'declare_le', asc: false }, 'id'] });
+    return r.tronque ? null : r.lignes;
+  } catch (e) {
+    return e?.statut === 404 || e?.statut === 403 ? [] : null;
+  }
+}
 /** Nombre d'identifiants de factures par requête pour compter les lignes (l'adresse de la requête reste courte). */
 export const PAQUET_LIGNES = 80;
 
@@ -94,10 +114,14 @@ export function creerDonnees({ client, actions }) {
   /** Confirmations d'IBAN (actives et révoquées). Renvoie null si la lecture échoue ou est incomplète : les contrôles d'IBAN ne passent alors jamais au vert. */
   async function chargerIbansConfirmes() {
     try {
-      const r = await valeur(client).lire(TABLE_IBANS, { colonnes: COLONNES_IBANS, tri: [{ col: 'confirme_le', asc: false }, 'id'] });
+      const c = valeur(client);
+      const r = await c.lire(TABLE_IBANS, { colonnes: colonnesIbans(c), tri: [{ col: 'confirme_le', asc: false }, 'id'] });
       return r.tronque ? null : r.lignes;
     } catch { return null; }
   }
+
+  /** IBAN déclarés faux (019) : [] si la table n'existe pas dans cette base ; null si la lecture échoue. */
+  const chargerIbansFaux = () => lireIbansFaux(valeur(client));
 
   /** Favoris (chantier, entreprise) de la personne connectée. */
   async function chargerFavoris() {
@@ -138,5 +162,5 @@ export function creerDonnees({ client, actions }) {
     return { ids: r.lignes.filter((f) => f.statut === 'a_valider' && !f.archivee_le).map((f) => f.id), complete: !r.tronque };
   }
 
-  return { listerAValider, chargerFactures, chargerNombreLignes, chargerIbansConfirmes, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver };
+  return { listerAValider, chargerFactures, chargerNombreLignes, chargerIbansConfirmes, chargerIbansFaux, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver };
 }

@@ -91,6 +91,22 @@ Règle décidée par Jérôme le 28/11/2026. Elle vaut partout (case, interrupte
 - **Maintenance est un seul écran** (23/10/2026 ; identifiant technique `tableaudebord`, routes et tables inchangées) : phrase d'état et compteurs ; « À traiter en premier » ; « Tous les indicateurs » (un bloc repliable par famille, Finance et Stocks sont des familles de plus) ; « Historique des saisies » en bloc replié en bas. Les adresses `#/tableaudebord/technique`, `finance`, `stocks` et `historique` ouvrent le même écran et descendent au bloc concerné. Un indicateur « à traiter » apparaît deux fois (en haut et dans sa famille). Le mot affiché est **« Indicateur »** (les objectifs de l'Accueil s'appellent « Indicateurs » ; la cible chiffrée reste un objectif).
 - L'icône « i » explique ; elle marche au survol, au clavier et au toucher. *(2026-10-17)*
 
+## Lexique IBAN (validé par Jérôme le 28/11/2026, PR A15-1)
+
+Les mots de l'IBAN sont les mêmes dans tous les écrans Achats et chez l'assistant (MCP). Règle : **on garde le mot IBAN ; on n'invente pas de mots.**
+
+| Sorte | Mots exacts |
+|---|---|
+| États (pastilles) | **IBAN vérifié** · **IBAN à vérifier** · **IBAN suspect** (la raison en dessous) · **IBAN faux** |
+| Cas particulier | **ancien IBAN** (le fournisseur a simplement changé de banque) |
+| Boutons | **L'IBAN est exact** · **L'IBAN est faux** · **Le fournisseur a changé d'IBAN** · **J'ai vérifié / J'ai appelé** |
+| Questions (réponse obligatoire) | **Qui as-tu appelé, et à quel numéro ?** (avant « L'IBAN est exact ») · **Pourquoi cet IBAN est-il faux ?** (avant « L'IBAN est faux ») |
+| Ne plus employer (dans le contexte IBAN seulement) | Confirmer · Confirmer quand même · Reconfirmer · Révoquer · Retirer · Revérifier |
+
+« Revérifier » et « Retirer » restent permis **hors IBAN** (bouton d'accès « Revérifier » des écrans Achats, « Retirer le filtre », « Retirer des favoris »).
+
+Couleurs : IBAN vérifié = vert ; IBAN à vérifier et ancien IBAN = orange ; IBAN suspect et IBAN faux = rouge (un rouge ne grise jamais « Accepter » : le motif est demandé). L'état d'un IBAN est calculé par une seule fonction, `etatIban` (`js/modules/achatsfactures/controles.js`), commune aux écrans et à l'assistant. Plusieurs IBAN vérifiés pour un même fournisseur sont tous verts ; « ancien IBAN » seulement quand la vérification a été retirée par « Le fournisseur a changé d'IBAN ». « L'IBAN est faux » n'envoie aucun e-mail. Les écrans passent à ces mots dans la PR A15-2 ; les contrôles des factures et l'assistant les emploient depuis A15-1 (un test vérifie qu'aucun ancien mot n'y reste).
+
 ## Liens, documents et dossier de travail
 - Sur l'affaire et le projet, tout ça est dans l'**onglet « G-Drive »** de la colonne de droite, après « Activité » et « Notes » (pastille de compteur) : la ligne « Dossier de travail de cette fiche  + Ajouter » en haut, puis la ligne « Documents  + Ajouter » (plus de titre « Liens et documents »), puis la liste, puis (projet) « Documents de l'affaire ». Chaque document ajouté affiche la date et l'heure de son ajout (les anciens n'en ont pas). Ajouter ou retirer un document laisse une ligne dans l'Historique (filtre « Documents »). *(2026-10-20, modifié 2026-10-22)*
 - Documents : la ligne « Documents  + Ajouter » est toujours en haut de la liste ; plus de bouton « Ajouter un lien web » (les adresses passent par les notes) ; les liens web déjà enregistrés restent affichés ; nom et note facultatifs. *(2026-10-17, modifié 2026-10-22)*

@@ -2,11 +2,13 @@
 // Recopiés de l'appli d'origine avec LES MÊMES cas et LES MÊMES valeurs. Seules les données changent : le dépôt est public, donc aucune identité réelle ;
 // l'entreprise de l'espace, ses numéros et son adresse sont fictifs (clés de Luhn valides), et le contrôle « Destinataire » reçoit cette identité de l'appelant.
 import { test, describe } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { expect } from './_expect-achatsfactures.js';
 import {
   PREFIXE_SIRET_EXCEPTION,
   controleAdresseEnvoi, controleIban, controleIbanHistorique, controleIbanPartage, ibanValide, normaliserIban, synthese, CONTROLES_BIENTOT, controleDestinataire as controleDestinataireBrut,
   controleDoublon, numeroNormalise, sirenDe, controleSiret, controleTotaux, controleLignes, controlerFacture as controlerFactureBrut, luhnValide, siretValide, nomsCoherents, alertesAffichees, phraseApresDecision, controlesApresDecision,
+  etatIban, ETATS_IBAN,
 } from '../js/modules/achatsfactures/controles.js';
 
 const IDENT = { nom: 'ENTREPRISE TEST', noms: ['ENTREPRISE TEST', 'Entreprise Test Construction'], siren: '987654324', siret: '98765432400019', adresseMots: ['rue des tests'] };
@@ -451,106 +453,169 @@ describe('une facture refusée ne sert jamais de preuve', () => {
   })
 })
 
-describe('5 : IBAN confirmé à la main', () => {
+describe('5 : IBAN vérifié (lexique IBAN, PR A15-1)', () => {
   const moi = moiIban(IBAN_FR)
   const conf = (o = {}) => ({ iban: IBAN_FR, siren: '123456782', revoque_le: null, ...o })
   const avecSiren = { ...moi, fournisseur_siren: '123456782' }
   const REV = '2026-11-20T10:00:00Z'
-  test('5 : un IBAN confirmé pour ce SIREN est vert, même sans facture acceptée, avec la date et le moyen', () => {
+  test('5 : un IBAN vérifié pour ce SIREN est vert, même sans facture acceptée, avec la date et la réponse', () => {
     const c = controleIbanHistorique(avecSiren, [], [{ ...conf(), confirme_le: '2026-11-10T10:00:00Z', moyen_verification: 'Appel' }])
-    expect(c.etat).toBe('ok')
-    expect(c.phrase).toMatch(/confirmé à la main/)
+    expect(c).toMatchObject({ etat: 'ok', phrase: 'IBAN vérifié pour ce fournisseur le 10/11/2026 (Appel).' })
   })
-  test('5 : sans confirmation, le comportement d\'avant est inchangé (premier IBAN : orange)', () => {
+  test('5 : sans vérification, le comportement d\'avant est inchangé (premier IBAN : orange)', () => {
     expect(controleIbanHistorique(avecSiren, [], []).etat).toBe('alerte')
     expect(controleIbanHistorique(avecSiren, []).etat).toBe('alerte')
   })
-  test('5 : une confirmation révoquée est ROUGE (même si l\'historique est identique), avec la date et le motif', () => {
+  test('5 : une vérification annulée (type non précisé) est ROUGE « IBAN suspect » (même si l\'historique est identique), avec la date et le motif', () => {
     const ancienne = liee({ statut: 'acceptee', iban_normalise: IBAN_FR })
     const c = controleIbanHistorique(avecSiren, [ancienne], [conf({ revoque_le: REV, motif_revocation: 'RIB piraté' })])
-    expect(c.etat).toBe('anomalie')
-    expect(c.phrase).toMatch(/révoqué le .*\(RIB piraté\) : appelle avant d’accepter/)
+    expect(c).toMatchObject({ etat: 'anomalie', phrase: 'IBAN suspect : la vérification de cet IBAN a été annulée le 20/11/2026 (RIB piraté). Appelle-le sur un numéro que tu connais déjà avant d’accepter.' })
   })
-  test('5 : révoqué puis reconfirmé : vert', () => {
+  test('5 : annulée puis vérifiée de nouveau : vert', () => {
     expect(controleIbanHistorique(avecSiren, [], [conf({ revoque_le: REV, motif_revocation: 'x' }), conf()]).etat).toBe('ok')
   })
-  test('5 : IBAN confirmé pour un autre SIREN : rouge sur « IBAN partagé » ; révoqué chez un autre SIREN : au moins orange', () => {
-    expect(controleIbanPartage(avecSiren, [], [], [conf({ siren: '222222226' })]).etat).toBe('anomalie')
-    expect(controleIbanPartage(avecSiren, [], [], [conf({ siren: '222222226', revoque_le: REV })]).etat).toBe('alerte')
+  test('5 : IBAN vérifié pour un autre SIREN : rouge sur « IBAN partagé » ; vérifié puis plus vérifié chez un autre SIREN : au moins orange', () => {
+    expect(controleIbanPartage(avecSiren, [], [], [conf({ siren: '222222226' })])).toMatchObject({ etat: 'anomalie', phrase: 'Cet IBAN est vérifié pour un autre fournisseur : appelle avant d’accepter.' })
+    expect(controleIbanPartage(avecSiren, [], [], [conf({ siren: '222222226', revoque_le: REV })])).toMatchObject({ etat: 'alerte', phrase: 'Cet IBAN a été vérifié pour un autre fournisseur, puis ne l’est plus : appelle avant d’accepter.' })
     expect(controleIbanPartage(avecSiren, [], [], []).etat).toBe('ok')
   })
-  test('5 : confirmé pour moi ne masque pas une facture d\'un autre SIREN : acceptée = rouge, à valider = orange', () => {
+  test('5 : vérifié pour moi ne masque pas une facture d\'un autre SIREN : acceptée = rouge, à valider = orange', () => {
     const moiConfirme = [conf()]
     expect(controleIbanPartage(avecSiren, [liee({ statut: 'acceptee', fournisseur_siren: '222222226' })], [], moiConfirme).etat).toBe('anomalie')
     expect(controleIbanPartage(avecSiren, [liee({ statut: 'a_valider', fournisseur_siren: '222222226' })], [], moiConfirme).etat).toBe('alerte')
   })
-  test('5 : liste des confirmations illisible (null) : jamais de vert, mais une anomalie d\'historique reste rouge', () => {
+  test('5 : liste des vérifications illisible (null) : jamais de vert, mais une anomalie d\'historique reste rouge', () => {
     expect(controleIbanHistorique(avecSiren, [liee({ statut: 'acceptee', iban_normalise: IBAN_FR })], null).etat).toBe('indisponible')
     expect(controleIbanPartage(avecSiren, [], [], null).etat).toBe('indisponible')
     expect(controleIbanPartage(avecSiren, [], [], null).aConfirmer).toBe(true)
+    expect(controleIbanPartage(avecSiren, [], [], null).phrase).toBe('Vérification indisponible : la liste des IBAN vérifiés n’a pas pu être lue. Réessaie avant d’accepter.')
     expect(controleIbanHistorique(avecSiren, [liee({ statut: 'acceptee', iban_normalise: IBAN_FR2 })], null).etat).toBe('anomalie')
   })
-  test('5 : sans SIREN, une confirmation ne rend jamais le contrôle vert', () => {
+  test('5 : liste des IBAN faux illisible (null) : jamais de vert non plus (historique et partage)', () => {
+    expect(controleIbanHistorique(avecSiren, [], [conf()], null).etat).toBe('indisponible')
+    expect(controleIbanPartage(avecSiren, [], [], [], null).etat).toBe('indisponible')
+  })
+  test('5 : sans SIREN, une vérification ne rend jamais le contrôle vert', () => {
     const sansSiren = { id: 'me', extraction: extr({ iban: IBAN_FR, fournisseur: { ...vide, siret: null } }) }
     expect(controleIbanHistorique(sansSiren, [], [conf()]).etat).toBe('indisponible')
     expect(controleIbanPartage(sansSiren, [], [], [conf()]).etat).toBe('indisponible')
   })
-  test('5 : controlerFacture transmet les confirmations', () => {
+  test('5 : controlerFacture transmet les vérifications et les IBAN faux', () => {
     const f = { id: 'me', statut: 'a_valider', numero: 'A', numero_normalise: 'A', montant_ttc: 1, date_facture: null, fournisseur_siren: '123456782', iban_normalise: IBAN_FR, extraction: extr({ iban: IBAN_FR }), extraction_erreur: null }
     expect(controler(f, [], [], [], [conf()]).find((c) => c.id === 'iban-historique')?.etat).toBe('ok')
     expect(controler(f, [], [], [], [conf({ revoque_le: REV })]).find((c) => c.id === 'iban-historique')?.etat).toBe('anomalie')
+    const faux = [{ iban: IBAN_FR, siren: '123456782', declare_le: '2026-11-25T10:00:00Z', reponse: 'Pas son compte' }]
+    expect(controlerFactureBrut(f, [], [], [], [], IDENT, faux).find((c) => c.id === 'iban-historique')).toMatchObject({ etat: 'anomalie', phrase: 'IBAN faux : déclaré faux le 25/11/2026 (Pas son compte). Ne paie pas sur cet IBAN.' })
   })
 })
 
-// Corrections de l'essai réel du 28/11/2026 : textes. Puis décision de Jérôme du 28/11/2026 : un IBAN différent de l'IBAN confirmé passe en ROUGE (describe « IBAN couleurs » plus bas).
-describe('T1 IBAN : un seul message cohérent quand le fournisseur a déjà un IBAN confirmé', () => {
+// Corrections de l'essai réel du 28/11/2026 : textes. Mots du lexique IBAN depuis la PR A15-1.
+describe('T1 IBAN : un seul message cohérent quand le fournisseur a déjà un IBAN vérifié', () => {
   const moi = moiIban(IBAN_FR)
   const confAutre = (o = {}) => ({ id: 'k', fournisseur_id: 'fo', siren: '123456782', iban: IBAN_FR2, confirme_le: '2026-06-01T08:00:00Z', revoque_le: null, motif_revocation: null, ...o })
-  test('T1 un AUTRE IBAN est confirmé pour ce fournisseur : plus de « Premier IBAN vu », la phrase dit que ce n’est pas l’IBAN confirmé (rouge depuis la décision du 28/11/2026)', () => {
+  test('T1 un AUTRE IBAN est vérifié pour ce fournisseur : plus de « Premier IBAN vu », « IBAN suspect : ce n’est pas l’IBAN vérifié de ce fournisseur » (rouge)', () => {
     const c = controleIbanHistorique(moi, [], [confAutre()])
     expect(c.etat).toBe('anomalie')
-    expect(c.phrase).toBe('Cet IBAN n’est pas celui confirmé pour ce fournisseur : appelle-le sur un numéro que tu connais déjà avant d’accepter.')
+    expect(c.phrase).toBe('IBAN suspect : ce n’est pas l’IBAN vérifié de ce fournisseur. Appelle-le sur un numéro que tu connais déjà avant d’accepter.')
   })
-  test('T1 l’ancien IBAN confirmé a été retiré : « Nouvel IBAN », jamais « Premier IBAN vu » (toujours orange)', () => {
+  test('T1 l’ancien IBAN vérifié ne l’est plus : « Nouvel IBAN », jamais « Premier IBAN vu » (toujours orange)', () => {
     const c = controleIbanHistorique(moi, [], [confAutre({ revoque_le: '2026-11-20T08:00:00Z', motif_revocation: 'Changement' })])
     expect(c.etat).toBe('alerte')
-    expect(c.phrase).toMatch(/^Nouvel IBAN pour ce fournisseur : son ancien IBAN confirmé a été retiré/)
+    expect(c.phrase).toBe('Nouvel IBAN pour ce fournisseur : son ancien IBAN n’est plus vérifié et celui-ci ne l’est pas encore. Appelle-le sur un numéro que tu connais déjà avant d’accepter.')
   })
-  test('T1 aucun IBAN confirmé pour ce fournisseur (celui d’un autre SIREN ne compte pas) : « Premier IBAN vu » reste juste', () => {
+  test('T1 aucun IBAN vérifié pour ce fournisseur (celui d’un autre SIREN ne compte pas) : « Premier IBAN vu » reste juste', () => {
     expect(controleIbanHistorique(moi, [], []).phrase).toContain('Premier IBAN vu pour ce fournisseur')
     expect(controleIbanHistorique(moi, [], [confAutre({ siren: '222222226' })]).phrase).toContain('Premier IBAN vu pour ce fournisseur')
   })
 })
 
-// Décision de Jérôme du 28/11/2026 : IBAN différent de l'IBAN confirmé = ROUGE (sans bloquer « Accepter ») ; ancien IBAN (prouvé) alors qu'un nouveau est confirmé = ORANGE.
-describe('IBAN couleurs : comparaison avec l’IBAN confirmé du fournisseur', () => {
+// PR A15-1 (28/11/2026) : une seule fonction pure, etatIban, décide de l'état d'un IBAN pour un fournisseur ; l'historique en prend la couleur.
+describe('I7 états de l’IBAN (etatIban)', () => {
+  const S = '123456782'
+  const AUTRE = '222222226'
+  const IBAN_X = 'DE89370400440532013000'
+  const v = (o = {}) => ({ id: 'k', fournisseur_id: 'fo', siren: S, iban: IBAN_FR, confirme_le: '2026-06-01T10:00:00Z', revoque_le: null, motif_revocation: null, moyen_verification: null, ...o })
+  const faux = (o = {}) => ({ id: 'z', siren: S, iban: IBAN_FR, declare_le: '2026-11-25T10:00:00Z', reponse: 'Le gérant dit que ce n’est pas son compte', ...o })
+  const etat = (verifications, o = {}) => etatIban({ iban: IBAN_FR, siren: S, verifications, faux: [], ...o })
+
+  test('I7-1 les cinq états, avec leur mot du lexique et leur couleur', () => {
+    expect(etat([v()]).etat).toBe('verifie')
+    expect(etat([]).etat).toBe('a_verifier')
+    expect(etat([v({ siren: AUTRE })]).etat).toBe('suspect')
+    expect(etat([v()], { faux: [faux()] }).etat).toBe('faux')
+    expect(etat([v({ revoque_le: '2026-11-20T10:00:00Z', motif_revocation_type: 'iban_change' })]).etat).toBe('ancien')
+    expect(Object.fromEntries(Object.entries(ETATS_IBAN).map(([k, x]) => [k, `${x.mot}|${x.couleur}`]))).toEqual({
+      verifie: 'IBAN vérifié|ok', a_verifier: 'IBAN à vérifier|alerte', suspect: 'IBAN suspect|anomalie', faux: 'IBAN faux|anomalie', ancien: 'Ancien IBAN|alerte',
+    })
+  })
+  test('I7-2 chaque raison de « suspect » : vérifié ailleurs, vérification annulée, autre IBAN vérifié, invalide, vu ailleurs', () => {
+    expect(etat([v({ siren: AUTRE })])).toMatchObject({ code: 'verifie_ailleurs', raison: 'Cet IBAN est vérifié pour un autre fournisseur' })
+    expect(etat([v({ revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'RIB piraté', motif_revocation_type: 'fraude_suspectee' })]))
+      .toMatchObject({ code: 'verification_annulee', raison: 'La vérification de cet IBAN a été annulée le 20/11/2026 (RIB piraté)' })
+    expect(etat([v({ iban: IBAN_FR2 })])).toMatchObject({ code: 'autre_iban_verifie', raison: 'Ce n’est pas l’IBAN vérifié de ce fournisseur' })
+    expect(etatIban({ iban: 'FR7630006000011234567890188', siren: S, verifications: [], faux: [] })).toMatchObject({ etat: 'suspect', code: 'invalide', raison: 'Cet IBAN n’est pas valide : il a peut-être été mal lu' })
+    expect(etat([], { vuAilleurs: true })).toMatchObject({ etat: 'suspect', code: 'vu_ailleurs', raison: 'Cet IBAN apparaît aussi sur la facture d’un autre fournisseur' })
+  })
+  test('I7-3 plusieurs IBAN vérifiés pour le même fournisseur : tous verts (aucun n’est « ancien » tant qu’il est vérifié)', () => {
+    const deux = [v({ id: 'a' }), v({ id: 'b', iban: IBAN_X, confirme_le: '2026-11-21T10:00:00Z' })]
+    expect(etat(deux).etat).toBe('verifie')
+    expect(etatIban({ iban: IBAN_X, siren: S, verifications: deux, faux: [] }).etat).toBe('verifie')
+    expect(controleIbanHistorique(moiIban(IBAN_FR, { fournisseur_siren: S }), [], deux).etat).toBe('ok')
+  })
+  test('I7-4 retrait de type iban_change → ancien ; tout autre type (non_precise, vide, erreur_de_saisie, fraude_suspectee, autre) → suspect', () => {
+    const R = '2026-11-20T10:00:00Z'
+    expect(etat([v({ revoque_le: R, motif_revocation_type: 'iban_change' })])).toMatchObject({ etat: 'ancien', raison: 'Le fournisseur a changé d’IBAN le 20/11/2026' })
+    for (const type of ['non_precise', '', null, 'erreur_de_saisie', 'fraude_suspectee', 'autre']) {
+      expect(etat([v({ revoque_le: R, motif_revocation: 'Motif', motif_revocation_type: type })]).etat).toBe('suspect')
+    }
+    // Le dernier retrait compte : vérifié, retiré « changé », revérifié puis annulé pour fraude → suspect.
+    expect(etat([v({ id: 'a', revoque_le: '2026-10-01T10:00:00Z', motif_revocation_type: 'iban_change' }), v({ id: 'b', revoque_le: R, motif_revocation_type: 'fraude_suspectee' })]).etat).toBe('suspect')
+  })
+  test('I7-5 base Supabase (colonne du type absente) : le début du motif décide (« Le fournisseur a changé d’IBAN » → ancien, « IBAN faux » → faux, sinon suspect)', () => {
+    const R = '2026-11-20T10:00:00Z'
+    expect(etat([v({ revoque_le: R, motif_revocation: 'Le fournisseur a changé d’IBAN : nouvelle banque' })]).etat).toBe('ancien')
+    expect(etat([v({ revoque_le: R, motif_revocation: "Le fournisseur a changé d'IBAN" })]).etat).toBe('ancien')
+    expect(etat([v({ revoque_le: R, motif_revocation: 'IBAN faux : pas son compte' })]).etat).toBe('faux')
+    expect(etat([v({ revoque_le: R, motif_revocation: 'Changement de banque' })]).etat).toBe('suspect')
+    // Base Cloud SQL : le type fait foi, le motif ne compte pas.
+    expect(etat([v({ revoque_le: R, motif_revocation: 'Le fournisseur a changé d’IBAN', motif_revocation_type: 'non_precise' })]).etat).toBe('suspect')
+  })
+  test('I7-6 IBAN faux : seulement pour ce SIREN ; il passe avant tout ; un IBAN faux chez un autre fournisseur rend « IBAN partagé » rouge', () => {
+    expect(etat([v()], { faux: [faux({ siren: AUTRE })] }).etat).toBe('verifie')
+    expect(etat([], { faux: [faux(), faux({ id: 'y', declare_le: '2026-11-26T10:00:00Z', reponse: 'Deuxième avis' })] })).toMatchObject({ etat: 'faux', raison: 'Déclaré faux le 26/11/2026 (Deuxième avis)' })
+    expect(controleIbanPartage(moiIban(IBAN_FR, { fournisseur_siren: S }), [], [], [], [faux({ siren: AUTRE })]))
+      .toMatchObject({ etat: 'anomalie', phrase: 'Cet IBAN a été déclaré faux pour un autre fournisseur : appelle avant d’accepter.' })
+  })
+})
+
+// Décision de Jérôme du 28/11/2026 (IBAN différent de l'IBAN vérifié = ROUGE, sans bloquer « Accepter »), reprise par etatIban depuis la PR A15-1.
+describe('IBAN couleurs : historique d’après l’état de l’IBAN', () => {
   const S = '123456782'
   const IBAN_X = 'DE89370400440532013000'
   const moi = moiIban(IBAN_FR, { fournisseur_siren: S })
   const c = (o = {}) => ({ id: 'k', fournisseur_id: 'fo', siren: S, iban: IBAN_FR2, confirme_le: '2026-06-01T10:00:00Z', revoque_le: null, motif_revocation: null, moyen_verification: null, ...o })
-  const PAS_CONFIRME = 'Cet IBAN n’est pas celui confirmé pour ce fournisseur : appelle-le sur un numéro que tu connais déjà avant d’accepter.'
-  const ANCIEN_21 = 'Ancien IBAN : le fournisseur en a confirmé un nouveau le 21/11/2026. Vérifie lequel payer.'
+  const PAS_VERIFIE = 'IBAN suspect : ce n’est pas l’IBAN vérifié de ce fournisseur. Appelle-le sur un numéro que tu connais déjà avant d’accepter.'
+  const ANCIEN_20 = 'Ancien IBAN : le fournisseur a changé d’IBAN le 20/11/2026. Vérifie lequel payer.'
   const NOUVEAU_21 = c({ id: 'nv', confirme_le: '2026-11-21T10:00:00Z' })
-  const hist = (mf, ibans, f = moi) => controleIbanHistorique(f, mf, ibans)
+  const hist = (mf, ibans, f = moi, faux = []) => controleIbanHistorique(f, mf, ibans, faux)
 
-  test('C1 IBAN inconnu alors qu’un autre IBAN est confirmé : ROUGE « n’est pas celui confirmé », avec ou sans factures acceptées', () => {
-    expect(hist([], [c()])).toMatchObject({ etat: 'anomalie', phrase: PAS_CONFIRME })
-    expect(hist([liee({ iban_normalise: IBAN_X, date_decision: '2025-03-03T10:00:00Z' })], [c()])).toMatchObject({ etat: 'anomalie', phrase: PAS_CONFIRME })
-    expect(hist([liee({ iban_normalise: IBAN_FR2, date_decision: '2025-03-03T10:00:00Z' })], [c()])).toMatchObject({ etat: 'anomalie', phrase: PAS_CONFIRME })
+  test('C1 IBAN inconnu alors qu’un autre IBAN est vérifié : ROUGE « IBAN suspect », avec ou sans factures acceptées', () => {
+    expect(hist([], [c()])).toMatchObject({ etat: 'anomalie', phrase: PAS_VERIFIE })
+    expect(hist([liee({ iban_normalise: IBAN_X, date_decision: '2025-03-03T10:00:00Z' })], [c()])).toMatchObject({ etat: 'anomalie', phrase: PAS_VERIFIE })
+    expect(hist([liee({ iban_normalise: IBAN_FR2, date_decision: '2025-03-03T10:00:00Z' })], [c()])).toMatchObject({ etat: 'anomalie', phrase: PAS_VERIFIE })
   })
-  test('C2 ancien IBAN révoqué, un nouveau confirmé ensuite : ORANGE « Ancien IBAN… » avec la date du nouveau', () => {
-    const ancien = c({ id: 'an', iban: IBAN_FR, revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'Changement signalé' })
-    expect(hist([], [ancien, NOUVEAU_21])).toMatchObject({ etat: 'alerte', phrase: ANCIEN_21 })
+  test('C2 le fournisseur a changé d’IBAN (type iban_change), un nouveau est vérifié : ORANGE « Ancien IBAN… » avec la date du changement', () => {
+    const ancien = c({ id: 'an', iban: IBAN_FR, revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'Nouvelle banque', motif_revocation_type: 'iban_change' })
+    expect(hist([], [ancien, NOUVEAU_21])).toMatchObject({ etat: 'alerte', phrase: ANCIEN_20 })
+    expect(hist([], [ancien])).toMatchObject({ etat: 'alerte', phrase: ANCIEN_20 })
   })
-  test('C3 ancien IBAN vu sur une facture acceptée AVANT la confirmation du nouveau (jamais confirmé lui-même) : ORANGE, même phrase ; idem deux confirmations actives, la facture porte la plus ancienne', () => {
-    expect(hist([liee({ iban_normalise: IBAN_FR, date_decision: '2025-03-03T10:00:00Z' })], [NOUVEAU_21])).toMatchObject({ etat: 'alerte', phrase: ANCIEN_21 })
-    expect(hist([], [c({ id: 'an', iban: IBAN_FR }), NOUVEAU_21])).toMatchObject({ etat: 'alerte', phrase: ANCIEN_21 })
+  test('C3 un IBAN jamais vérifié, vu sur une facture acceptée, alors qu’un autre est vérifié : ROUGE (Décision prise seul, A15-1 : seul un changement déclaré rend « ancien »)', () => {
+    expect(hist([liee({ iban_normalise: IBAN_FR, date_decision: '2025-03-03T10:00:00Z' })], [NOUVEAU_21])).toMatchObject({ etat: 'anomalie', phrase: PAS_VERIFIE })
   })
-  test('C4 non-régression : IBAN confirmé le plus récent vert ; révoqué sans nouveau rouge ; « Premier IBAN vu » ; « Nouvel IBAN » ; liste illisible jamais verte', () => {
-    expect(hist([], [c({ iban: IBAN_FR, moyen_verification: 'Appel' })])).toMatchObject({ etat: 'ok', phrase: 'IBAN confirmé à la main pour ce fournisseur le 01/06/2026 (Appel).' })
+  test('C4 non-régression : IBAN vérifié vert ; vérification annulée rouge ; « Premier IBAN vu » ; « Nouvel IBAN » ; liste illisible jamais verte', () => {
+    expect(hist([], [c({ iban: IBAN_FR, moyen_verification: 'Appel' })])).toMatchObject({ etat: 'ok', phrase: 'IBAN vérifié pour ce fournisseur le 01/06/2026 (Appel).' })
     const rev = hist([], [c({ iban: IBAN_FR, revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'RIB piraté' })])
-    expect(rev.etat).toBe('anomalie')
-    expect(rev.phrase).toBe('Cet IBAN a été révoqué le 20/11/2026 (RIB piraté) : appelle avant d’accepter.')
+    expect(rev).toMatchObject({ etat: 'anomalie', phrase: 'IBAN suspect : la vérification de cet IBAN a été annulée le 20/11/2026 (RIB piraté). Appelle-le sur un numéro que tu connais déjà avant d’accepter.' })
     expect(hist([], [])).toMatchObject({ etat: 'alerte', phrase: 'Premier IBAN vu pour ce fournisseur : aucune facture acceptée ne permet de le comparer.' })
     const nv = hist([], [c({ revoque_le: '2026-11-20T10:00:00Z' })])
     expect(nv.etat).toBe('alerte')
@@ -560,44 +625,66 @@ describe('IBAN couleurs : comparaison avec l’IBAN confirmé du fournisseur', (
     expect(hist([liee({ iban_normalise: IBAN_FR2 })], []).phrase).toMatch(/^L’IBAN a changé depuis/)
   })
   test('C5 facture décidée : la phrase orange reste identique, la rouge perd seulement le conseil, états inchangés', () => {
-    expect(phraseApresDecision(ANCIEN_21)).toBe(ANCIEN_21)
+    expect(phraseApresDecision(ANCIEN_20)).toBe(ANCIEN_20)
     const f = { id: 'me', statut: 'acceptee', fournisseur_siren: S, iban_normalise: IBAN_FR, extraction: extr({ iban: IBAN_FR }), extraction_erreur: null, lignes_etat: 'lues' }
-    const ancien = c({ id: 'an', iban: IBAN_FR, revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'Changement signalé' })
+    const ancien = c({ id: 'an', iban: IBAN_FR, revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'Nouvelle banque', motif_revocation_type: 'iban_change' })
     const avant = controler(f, [], [], [], [ancien, NOUVEAU_21])
     const apres = controlesApresDecision(avant)
-    expect(apres.find((x) => x.id === 'iban-historique')).toMatchObject({ etat: 'alerte', phrase: ANCIEN_21 })
+    expect(apres.find((x) => x.id === 'iban-historique')).toMatchObject({ etat: 'alerte', phrase: ANCIEN_20 })
     expect(apres.map((x) => x.etat)).toEqual(avant.map((x) => x.etat))
     const rouge = controlesApresDecision(controler(f, [], [], [], [c()])).find((x) => x.id === 'iban-historique')
-    expect(rouge).toMatchObject({ etat: 'anomalie', phrase: 'Cet IBAN n’est pas celui confirmé pour ce fournisseur.' })
+    expect(rouge).toMatchObject({ etat: 'anomalie', phrase: 'IBAN suspect : ce n’est pas l’IBAN vérifié de ce fournisseur.' })
+    const faux = controlesApresDecision(controlerFactureBrut(f, [], [], [], [], IDENT, [{ iban: IBAN_FR, siren: S, declare_le: '2026-11-25T10:00:00Z', reponse: 'Pas son compte' }])).find((x) => x.id === 'iban-historique')
+    expect(faux.phrase).toBe('IBAN faux : déclaré faux le 25/11/2026 (Pas son compte). Ne paie pas sur cet IBAN.')
   })
-  test('C6 la facture porte l’IBAN confirmé le PLUS RÉCENT : vert, même s’il est sur une facture acceptée ou s’il a été révoqué puis reconfirmé', () => {
+  test('C6 la facture porte un IBAN vérifié : vert, même s’il a été annulé puis vérifié de nouveau, même si un autre IBAN est vérifié plus tard', () => {
     const recent = c({ id: 'r', iban: IBAN_FR, confirme_le: '2026-11-21T10:00:00Z' })
     expect(hist([liee({ iban_normalise: IBAN_FR, date_decision: '2025-03-03T10:00:00Z' })], [c(), recent]).etat).toBe('ok')
-    const revoque = c({ id: 'v', iban: IBAN_FR, confirme_le: '2026-05-01T10:00:00Z', revoque_le: '2026-05-10T10:00:00Z' })
-    expect(hist([], [revoque, c(), recent]).etat).toBe('ok')
-    expect(hist([], [c(), c({ id: 'e', iban: IBAN_FR })]).etat).toBe('ok') // même date : l'IBAN de la facture gagne
+    const annule = c({ id: 'v', iban: IBAN_FR, confirme_le: '2026-05-01T10:00:00Z', revoque_le: '2026-05-10T10:00:00Z' })
+    expect(hist([], [annule, c(), recent]).etat).toBe('ok')
+    expect(hist([], [c({ id: 'e', iban: IBAN_FR, confirme_le: '2026-01-01T10:00:00Z' }), NOUVEAU_21]).etat).toBe('ok')
   })
-  test('C7 IBAN confirmé APRÈS l’IBAN confirmé actuel puis révoqué : ROUGE « révoqué »', () => {
-    const r = hist([], [c(), c({ id: 'v', iban: IBAN_FR, confirme_le: '2026-11-22T10:00:00Z', revoque_le: '2026-11-23T10:00:00Z', motif_revocation: 'RIB piraté' })])
-    expect(r.etat).toBe('anomalie')
-    expect(r.phrase).toBe('Cet IBAN a été révoqué le 23/11/2026 (RIB piraté) : appelle avant d’accepter.')
-    // La révocation récente gagne sur une preuve d'ancienneté (facture acceptée avant REF, ou autre révocation plus ancienne).
-    const piratee = c({ id: 'v', iban: IBAN_FR, confirme_le: '2026-11-22T10:00:00Z', revoque_le: '2026-11-23T10:00:00Z', motif_revocation: 'RIB piraté' })
-    expect(hist([liee({ iban_normalise: IBAN_FR, date_decision: '2025-03-03T10:00:00Z' })], [c(), piratee])).toMatchObject({ etat: 'anomalie', phrase: 'Cet IBAN a été révoqué le 23/11/2026 (RIB piraté) : appelle avant d’accepter.' })
-    const vieille = c({ id: 'w', iban: IBAN_FR, confirme_le: '2026-01-01T10:00:00Z', revoque_le: '2026-02-01T10:00:00Z', motif_revocation: 'Changement de banque' })
-    expect(hist([], [c(), vieille, piratee]).etat).toBe('anomalie')
+  test('C7 IBAN déclaré faux : ROUGE « IBAN faux », même s’il a été vérifié avant ; « IBAN partagé » ne le répète pas pour ce fournisseur', () => {
+    const f = moi
+    const faux = [{ iban: IBAN_FR, siren: S, declare_le: '2026-11-25T10:00:00Z', reponse: 'Pas son compte' }]
+    expect(hist([liee({ iban_normalise: IBAN_FR })], [c({ iban: IBAN_FR, revoque_le: '2026-11-25T10:00:00Z', motif_revocation_type: 'autre' })], f, faux))
+      .toMatchObject({ etat: 'anomalie', phrase: 'IBAN faux : déclaré faux le 25/11/2026 (Pas son compte). Ne paie pas sur cet IBAN.' })
+    expect(controleIbanPartage(f, [], [], [], faux).etat).toBe('ok')
   })
-  test('C8 facture acceptée décidée APRÈS la confirmation du nouvel IBAN, ou sans date : ROUGE « n’est pas celui confirmé »', () => {
-    expect(hist([liee({ iban_normalise: IBAN_FR, date_decision: '2026-11-25T10:00:00Z' })], [NOUVEAU_21])).toMatchObject({ etat: 'anomalie', phrase: PAS_CONFIRME })
-    expect(hist([liee({ iban_normalise: IBAN_FR })], [NOUVEAU_21])).toMatchObject({ etat: 'anomalie', phrase: PAS_CONFIRME })
-    expect(hist([liee({ iban_normalise: IBAN_FR, date_decision: 'illisible' })], [NOUVEAU_21])).toMatchObject({ etat: 'anomalie', phrase: PAS_CONFIRME })
-    // Même règle pour une confirmation révoquée sans date de confirmation : rien ne prouve qu'elle est ancienne, rouge « révoqué ».
-    expect(hist([], [c({ id: 'v', iban: IBAN_FR, confirme_le: null, revoque_le: '2026-11-20T10:00:00Z' }), NOUVEAU_21]).phrase).toMatch(/^Cet IBAN a été révoqué le 20\/11\/2026/)
+  test('C8 IBAN vérifié pour un autre fournisseur : le rouge est dit par « IBAN partagé », l’historique garde ses règles de factures (pas deux fois le même rouge)', () => {
+    const ailleurs = [c({ iban: IBAN_FR, siren: '222222226' })]
+    expect(hist([liee({ iban_normalise: IBAN_FR })], ailleurs).etat).toBe('ok')
+    expect(controleIbanPartage(moi, [], [], ailleurs).etat).toBe('anomalie')
   })
-  test('C9 historique illisible avec un autre IBAN confirmé : ROUGE ; confirmations illisibles : comportement d’avant, jamais vert', () => {
-    expect(hist(null, [c()])).toMatchObject({ etat: 'anomalie', phrase: PAS_CONFIRME })
+  test('C9 historique illisible avec un autre IBAN vérifié : ROUGE ; vérifications illisibles : comportement d’avant, jamais vert', () => {
+    expect(hist(null, [c()])).toMatchObject({ etat: 'anomalie', phrase: PAS_VERIFIE })
     expect(hist(null, null).etat).toBe('indisponible')
     expect(hist([liee({ iban_normalise: IBAN_FR })], null).etat).toBe('indisponible')
+  })
+})
+
+// I8 (PR A15-1) : les mots du lexique IBAN. Dans controles.js, assistant-achats.js et mcp/outils/achats.js, aucun texte qui parle d'IBAN n'emploie les mots
+// à ne plus employer (Confirmer, Confirmer quand même, Reconfirmer, Révoquer, Retirer, Revérifier). A15-2 étendra ce contrôle aux écrans.
+describe('I8 lexique IBAN : aucun ancien mot dans les textes', () => {
+  const ANCIENS = /\b(re)?confirm|révoqu|revoqu|retir|revérifi|reverifi/i
+  const textes = (chemin) => {
+    const code = readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
+    return [...code.matchAll(/'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`|"(?:[^"\\\n]|\\.)*"/g)].map((m) => m[0])
+      // Le code glissé dans un gabarit (${…}) et les noms de colonnes (revoque_le, confirme_le…) ne sont pas du texte montré.
+      .map((t) => t.replace(/\$\{[^}]*\}?/g, ' ').replace(/\b[a-z]+(?:_[a-z]+)+\b/g, ' '))
+  }
+  for (const chemin of ['js/modules/achatsfactures/controles.js', 'functions/src/base/assistant-achats.js', 'functions/src/mcp/outils/achats.js']) {
+    test(`I8 ${chemin}`, () => {
+      const fautifs = textes(chemin).filter((t) => /IBAN/i.test(t) && ANCIENS.test(t))
+      expect(fautifs).toEqual([])
+    })
+  }
+  test('I8 le contrôle trouve bien un ancien mot (témoin)', () => {
+    expect(ANCIENS.test('IBAN confirmé à la main')).toBe(true)
+    expect(ANCIENS.test('Cet IBAN a été révoqué')).toBe(true)
+    expect(ANCIENS.test('IBAN vérifié pour ce fournisseur')).toBe(false)
+    expect(textes('js/modules/achatsfactures/controles.js').filter((t) => /IBAN/.test(t)).length > 10).toBe(true) // le contrôle lit bien les textes
   })
 })
 
@@ -632,7 +719,7 @@ describe('T2 facture décidée : plus de « avant d’accepter »', () => {
     const hist = avant.find((c) => c.id === 'iban-historique')
     expect(hist.phrase).toMatch(/^Nouvel IBAN pour ce fournisseur/)
     const apres = controlesApresDecision(avant)
-    expect(apres.find((c) => c.id === 'iban-historique').phrase).toBe('Nouvel IBAN pour ce fournisseur : son ancien IBAN confirmé a été retiré et celui-ci n’est pas encore confirmé.')
+    expect(apres.find((c) => c.id === 'iban-historique').phrase).toBe('Nouvel IBAN pour ce fournisseur : son ancien IBAN n’est plus vérifié et celui-ci ne l’est pas encore.')
     expect(apres.some((c) => c.phrase.includes('avant d’accepter'))).toBe(false)
     expect(apres.map((c) => c.etat)).toEqual(avant.map((c) => c.etat))
     expect(synthese(apres, true)).not.toMatch(/avant d’accepter/)

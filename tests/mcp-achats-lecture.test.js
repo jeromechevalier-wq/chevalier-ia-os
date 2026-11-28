@@ -90,7 +90,8 @@ describe('Achats par l’assistant : lectures', () => {
 
   test('B5 liste blanche des lectures de l’assistant', async () => {
     // PR 2b (27/11/2026) : + le mode d'emploi de la base (mode_emploi_champs, mode_emploi_objets), lu aussi par l'écran.
-    assert.deepEqual([...LECTURES_ASSISTANT].sort(), ['chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs', 'ibans_confirmes', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets']);
+    // PR A15-1 (migration 019) : + les IBAN déclarés faux (ibans_faux), lus par les contrôles d'une facture.
+    assert.deepEqual([...LECTURES_ASSISTANT].sort(), ['chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs', 'ibans_confirmes', 'ibans_faux', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets']);
     for (const t of LECTURES_ASSISTANT) assert.ok(LECTURES_NAVIGATEUR.includes(t), `${t} est aussi lisible à l'écran`);
     for (const t of ['tickets_n8n', 'favoris', 'favoris_os', 'journal_modifications', 'courriels_recus']) assert.ok(!LECTURES_ASSISTANT.includes(t), t);
     assert.deepEqual([...RPC_ASSISTANT], ['demander_ticket_n8n']);
@@ -368,5 +369,60 @@ describe('Achats par l’assistant : mode d’emploi de la base (PR 2b)', () => 
     assert.deepEqual(await panne.s.listerChantiers({ email: EMAIL }), avantCh, 'lecture en panne : comme avant');
     assert.deepEqual(await panne.s.listerAgences({ email: EMAIL }), avantAg);
     assert.ok(!JSON.stringify(journal).includes(EMAIL), 'journal propre');
+  });
+});
+
+// PR A15-1 (migration 019) : l'assistant lit les IBAN déclarés faux et le type du retrait des vérifications ; lire_facture_achat rend les états du lexique IBAN.
+// Table ibans_faux absente (019 pas encore installée) : liste vide, jamais une erreur.
+describe('I9 Achats par l’assistant : états de l’IBAN (lexique IBAN)', () => {
+  const IBAN = 'FR7630006000011234567890189';
+  const SIREN = '123456789';
+  const COLS_FAUX = ['id', 'fournisseur_id', 'siren', 'iban', 'reponse', 'declare_par', 'declare_le'];
+  const catalogueAvecFaux = [...RELATIONS, ...COLS_FAUX.map((c) => ({ relation: 'ibans_faux', colonne: c, type: c === 'id' || c.endsWith('_id') ? 'uuid' : 'text' }))];
+  const donnees = (o = {}) => {
+    const d = donneesDeBase();
+    d.factures[0] = { ...d.factures[0], iban_normalise: IBAN, fournisseur_siren: SIREN };
+    return { ...d, ...o };
+  };
+  const historique = (r) => r.controles.find((c) => c.id === 'iban-historique');
+  const verif = (o = {}) => ({ id: id(501), fournisseur_id: id(301), siren: SIREN, iban: IBAN, facture_id: F1, moyen_verification: 'Appel au gérant', confirme_par: EMAIL, confirme_le: '2026-11-10T10:00:00Z', revoque_le: null, motif_revocation: null, motif_revocation_type: null, ...o });
+
+  test('I9-1 table ibans_faux absente (019 pas installée) : lire_facture_achat marche, rien n’est demandé à la table, aucune erreur', async () => {
+    const e = service({ base: fausseBase({ donnees: donnees() }) });
+    const r = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.equal(r.facture.id, F1);
+    assert.ok(historique(r));
+    assert.ok(!e.base.tablesLues().includes('ibans_faux'));
+    assert.ok(e.base.tablesLues().includes('ibans_confirmes'));
+  });
+
+  test('I9-2 IBAN déclaré faux : contrôle rouge « IBAN faux : déclaré faux le … (raison). Ne paie pas sur cet IBAN. », dans les alertes', async () => {
+    const base = fausseBase({
+      donnees: donnees({ ibans_faux: [{ id: id(601), fournisseur_id: id(301), siren: SIREN, iban: IBAN, reponse: 'Pas son compte', declare_par: EMAIL, declare_le: '2026-11-25T10:00:00Z' }] }),
+      panne: (sql) => (sql === SQL_CATALOGUE_RELATIONS ? { rows: catalogueAvecFaux } : null),
+    });
+    const e = service({ base });
+    const r = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.deepEqual(historique(r), { id: 'iban-historique', titre: 'IBAN et historique du fournisseur', etat: 'anomalie', phrase: 'IBAN faux : déclaré faux le 25/11/2026 (Pas son compte). Ne paie pas sur cet IBAN.' });
+    assert.ok(JSON.stringify(r.alertes).includes('IBAN faux'));
+    assert.ok(e.base.tablesLues().includes('ibans_faux'));
+  });
+
+  test('I9-3 IBAN vérifié → vert « IBAN vérifié pour ce fournisseur » ; le fournisseur a changé d’IBAN (type iban_change) → orange « Ancien IBAN » ; autre retrait → rouge « IBAN suspect »', async () => {
+    const lire = async (ibans) => historique(await service({ base: fausseBase({ donnees: donnees({ ibans_confirmes: ibans }) }) }).s.lireFacture({ email: EMAIL, factureId: F1 }));
+    assert.deepEqual(await lire([verif()]), { id: 'iban-historique', titre: 'IBAN et historique du fournisseur', etat: 'ok', phrase: 'IBAN vérifié pour ce fournisseur le 10/11/2026 (Appel au gérant).' });
+    const ancien = await lire([verif({ revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'Nouvelle banque', motif_revocation_type: 'iban_change' })]);
+    assert.deepEqual([ancien.etat, ancien.phrase], ['alerte', 'Ancien IBAN : le fournisseur a changé d’IBAN le 20/11/2026. Vérifie lequel payer.']);
+    const suspect = await lire([verif({ revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'RIB piraté', motif_revocation_type: 'fraude_suspectee' })]);
+    assert.equal(suspect.etat, 'anomalie');
+    assert.match(suspect.phrase, /^IBAN suspect : la vérification de cet IBAN a été annulée le 20\/11\/2026 \(RIB piraté\)\./);
+  });
+
+  test('I9-4 l’assistant lit ibans_faux (liste blanche) et demande le type du retrait des vérifications', async () => {
+    assert.ok(LECTURES_ASSISTANT.includes('ibans_faux') && LECTURES_NAVIGATEUR.includes('ibans_faux'));
+    const e = service({ base: fausseBase({ donnees: donnees() }) });
+    await e.s.lireFacture({ email: EMAIL, factureId: F1 });
+    const sql = e.base.journal.find((j) => /from public\."ibans_confirmes"/.test(j.sql))?.sql ?? '';
+    assert.match(sql, /"motif_revocation_type"/);
   });
 });
