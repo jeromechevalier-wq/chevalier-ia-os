@@ -58,6 +58,10 @@ test('R15 secrets-tri.js : masque chaque sous-valeur (JSON, hôte, lignes), pas 
     assert.equal(trier({ noms: ['A'], env, dossier: '', ecrire: (l) => l2.push(l) }).erreur, 'E_DOSSIER_TEMPORAIRE');
     assert.deepEqual(l2, ['::error::E_NOM_SECRET', '::error::E_NOM_SECRET', '::error::E_DOSSIER_TEMPORAIRE']);
     assert.deepEqual(sousValeurs('{pas du json'), ['{pas du json']);
+    // GitHub décode %25, %0D, %0A dans une commande : ils sont encodés.
+    const l4 = [];
+    trier({ noms: ['POURCENT'], env: { POURCENT: 'abc%0Adef%25' }, dossier, ecrire: (l) => l4.push(l) });
+    assert.equal(l4[0], '::add-mask::abc%250Adef%2525');
   } finally { rmSync(dossier, { recursive: true, force: true }); }
 });
 
@@ -85,6 +89,7 @@ test('R15 courriel.js avec un faux nodemailer : réglage SMTP, envoi, refus et p
   assert.equal(nm.transports[0].logger, false);
   assert.deepEqual(nm.envois[0].attachments, [{ filename: 'a.png', content: Buffer.from('x'), cid: 'image' }]);
   assert.equal(nm.envois[0].from, SMTP.de);
+  assert.equal(nm.envois[0].to, 'jerome-piege@exemple.test', 'un seul destinataire : celui donné');
   assert.equal(nm.fermetures, 1);
   // Port 587 : STARTTLS exigé.
   const nm587 = fauxNodemailer();

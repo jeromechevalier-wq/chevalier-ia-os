@@ -36,6 +36,7 @@ describe('S1 un seul fichier fait un POST vers n8n', () => {
     assert.deepEqual(posteurs, [FICHIER_ACHATS, FICHIER_SORTIE, FICHIER_ROBOT_DEMO]);
     const robot = code(lire(FICHIER_ROBOT_DEMO));
     assert.match(robot, /redirect: 'error'/);
+    assert.match(robot, /protocol === 'https:'/);
     assert.ok(!/process\.env|console\.|logger\./.test(robot));
     const achats = code(lire(FICHIER_ACHATS));
     assert.match(achats, /redirect: 'error'/);

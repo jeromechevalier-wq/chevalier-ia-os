@@ -31,7 +31,10 @@ Lancement à la main : GitHub > Actions > « os - robot - démo du devis vocal �
 
 - Le journal ne contient que des ✓/✗ avec une durée, des comptes, des codes (`E_…`) et des ordres de masquage.
 - `secrets-tri.js` tourne **avant** toute installation : il masque chaque sous-valeur des secrets JSON et range les secrets dans un fichier temporaire (droits 600). Seules l'étape de tri et l'étape d'identité Google lisent des secrets.
-- Tout ce qui contient l'identifiant du projet de la démo est un **secret** (le compte de service, le projet), pas une variable : les variables sont écrites en clair dans le journal. `OS_DEMO_VOCAL_PROJET` doit être exactement le projet du compte de service : l'action d'identité Google exporte ce projet dans l'environnement des étapes suivantes, il est masqué parce que le tri l'a masqué.
+- Tout ce qui contient l'identifiant du projet de la démo est un **secret** (le compte de service, le projet), pas une variable : les variables sont écrites en clair dans le journal.
+- L'action d'identité Google est réglée avec `export_environment_variables: false` : elle n'écrit pas l'identifiant du projet dans l'environnement des étapes suivantes (il serait affiché en clair). Le robot ne reçoit que le chemin du fichier d'identité (`GOOGLE_APPLICATION_CREDENTIALS`).
+- `ROBOT_WIF_FOURNISSEUR` est une **variable**, donc affichée en clair : elle contient le numéro du projet qui héberge la fédération. **La fédération est créée dans le projet du CRM** (son identifiant est déjà public). Si elle était créée ailleurs, `ROBOT_WIF_FOURNISSEUR` devrait devenir un secret.
+- Le job ne tourne que sur `main` : un lancement manuel depuis une autre branche ne reçoit pas les secrets.
 - Aucun artefact, aucun cache, rien dans le résumé du passage.
 - **Ne jamais activer le journal de mise au point** (`ACTIONS_STEP_DEBUG`) sur ces workflows : il afficherait les ordres de masquage, donc les secrets.
 - Un `cron` d'un dépôt public est désactivé par GitHub après 60 jours sans activité du dépôt (le dépôt est très actif : risque faible).

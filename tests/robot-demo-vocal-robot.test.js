@@ -80,6 +80,18 @@ test('R6 un total faux, un total absent de la réponse, une question au lieu de 
   const rs = await executer(somme.parametres);
   assert.equal(rs.verdict, 'OK');
   assert.match(rs.etapes.find((e) => e.cle === 'total').detail, /comparé à la somme des lignes/);
+  // Total absent du devis : c'est dit ; et sans total dit non plus : « total non vérifiable », ✗.
+  const absent = passage({ monde: fauxFetch({ n8n: [{ status: 200, corps: REPONSE1 }, { status: 200, corps: { ...REPONSE2, quote: { lines: REPONSE2.quote.lines } } }] }) });
+  const ra = await executer(absent.parametres);
+  assert.equal(ra.verdict, 'OK');
+  assert.match(ra.etapes.find((e) => e.cle === 'total').detail, /total absent du devis : somme des lignes utilisée/);
+  assert.match(absent.nodemailer.envois[0].html, /total absent du devis/);
+  const rien = passage({ monde: fauxFetch({ n8n: [{ status: 200, corps: REPONSE1 }, { status: 200, corps: { ...REPONSE2, reply: 'C\'est ajouté.', quote: { lines: REPONSE2.quote.lines } } }] }) });
+  const rr = await executer(rien.parametres);
+  assert.equal(rr.verdict, 'PROBLÈME');
+  const tr = rr.etapes.find((e) => e.cle === 'total');
+  assert.deepEqual([tr.ok, tr.cause], [false, 'total_non_verifiable']);
+  assert.match(tr.detail, /total non vérifiable/);
   const question = passage({ monde: fauxFetch({ n8n: [{ status: 200, corps: { reply: 'Voulez-vous vraiment ajouter cette prise ?', quote: null } }] }) });
   const rq = await executer(question.parametres);
   assert.equal(rq.verdict, 'PROBLÈME');

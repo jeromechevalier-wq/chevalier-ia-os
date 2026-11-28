@@ -48,6 +48,9 @@ export function creerClientN8n({ fetch, adresse, entete, secret, delaiMs = DELAI
   if (typeof fetch !== 'function' || typeof adresse !== 'string' || !NOM_ENTETE.test(String(entete)) || typeof secret !== 'string' || !secret) {
     throw new ErreurRobot('E_SECRETS');
   }
+  let https = false;
+  try { https = new URL(adresse).protocol === 'https:'; } catch { https = false; }
+  if (!https) throw new ErreurRobot('E_SECRETS');
   const etat = { messages: 0, appels: 0, nouvellesTentatives: 0 };
 
   async function envoyer(contenu) {

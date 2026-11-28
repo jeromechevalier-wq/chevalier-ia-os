@@ -49,7 +49,9 @@ export function sousValeurs(valeur) {
 }
 
 /** Les ordres `::add-mask::` d'une valeur (une ligne par morceau). */
-export const ordresMasque = (valeur) => sousValeurs(valeur).map((m) => `::add-mask::${m}`);
+// GitHub décode %25, %0D et %0A dans une commande : on les encode pour que le masque porte bien sur la valeur exacte.
+const encoder = (m) => m.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+export const ordresMasque = (valeur) => sousValeurs(valeur).map((m) => `::add-mask::${encoder(m)}`);
 
 /**
  * Trie les secrets : masque tout, puis écrit le fichier (droits 600). Rend { chemin, presents: [noms] }.

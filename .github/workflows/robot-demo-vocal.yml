@@ -34,6 +34,8 @@ concurrency:
 jobs:
   verifier:
     name: Vérifier la démo
+    # Jamais depuis une autre branche : son code recevrait les secrets GitHub (Google est déjà limité à main par la fédération).
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -58,16 +60,21 @@ jobs:
         run: npm ci --ignore-scripts --prefix scripts/robots
 
       # Identité Google sans clé (fédération) : seulement pour un vrai passage (l'essai ne lit aucun secret Google).
+      # export_environment_variables: false : l'action n'écrit pas l'identifiant du projet dans l'environnement des étapes suivantes
+      # (il serait affiché en clair dans le journal public) ; le robot reçoit seulement le chemin du fichier d'identité.
       - name: Identité Google
+        id: identite
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.essai) }}
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
           workload_identity_provider: ${{ vars.ROBOT_WIF_FOURNISSEUR }}
           service_account: ${{ secrets.OS_DEMO_VOCAL_COMPTE }}
+          export_environment_variables: false
 
       - name: Vérifier la démo
         env:
           OS_DEMO_VOCAL_PAGE: ${{ vars.OS_DEMO_VOCAL_PAGE }}
           ROBOT_ESSAI: ${{ (github.event_name == 'workflow_dispatch' && inputs.essai) && 'true' || 'false' }}
           ROBOT_METIER: ${{ inputs.metier }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.identite.outputs.credentials_file_path }}
         run: node scripts/robots/demo-vocal/robot.js

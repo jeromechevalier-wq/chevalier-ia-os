@@ -70,6 +70,13 @@ test('R12 workflow : cron du 1er et du 16, lancement manuel, droits minimaux, ac
   assert.match(robot, /OS_DEMO_VOCAL_PAGE: \$\{\{ vars\.OS_DEMO_VOCAL_PAGE \}\}/);
   assert.match(robot, /ROBOT_ESSAI:/);
   assert.match(yml, /name: os - robot - démo du devis vocal/);
+  // L'action d'identité n'exporte pas le projet dans l'environnement (journal public) ; le robot reçoit seulement le chemin du fichier d'identité.
+  const identite = parEtape.find((e) => e.includes('google-github-actions/auth@'));
+  assert.match(identite, /\n\s+id: identite\n/);
+  assert.match(identite, /\n\s+export_environment_variables: false\n/);
+  assert.match(robot, /GOOGLE_APPLICATION_CREDENTIALS: \$\{\{ steps\.identite\.outputs\.credentials_file_path \}\}/);
+  // Jamais lancé depuis une autre branche que main.
+  assert.match(yml, /\n    if: github\.ref == 'refs\/heads\/main'\n/);
 });
 
 test('R3 interdits du contrôle réduit : aucun navigateur, aucun envoi au serveur public, aucun jeton ni cadre anti-robot', () => {

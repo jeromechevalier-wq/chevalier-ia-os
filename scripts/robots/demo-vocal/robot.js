@@ -103,20 +103,22 @@ export async function executer({
       rep1 = await client.envoyer(construireAppelN8n({ premier: true, sessionId, metierId: metier, catalogue, message: exemplePour(catalogue.articles_composes[0]) }));
       reponses.push(rep1.reply);
       const v = verifierReponse(1, rep1);
-      const lignesOk = v.ok || v.cause === 'total_faux';
-      return { ok: lignesOk, cause: v.cause, detail: `${v.lignes} ligne(s)` };
+      const lignesOk = v.lignes === 1; // le total est contrôlé à l'étape « total », après le 2e message
+      return { ok: lignesOk, cause: lignesOk ? null : v.cause, detail: `${v.lignes} ligne(s)` };
     });
     const m2 = m1 && await faire('message2', async () => {
       rep2 = await client.envoyer(construireAppelN8n({ premier: false, sessionId, metierId: metier, catalogue, message: exemplePour(catalogue.articles_composes[1]) }));
       reponses.push(rep2.reply);
       v2 = verifierReponse(2, rep2);
-      const lignesOk = v2.ok || v2.cause === 'total_faux';
-      return { ok: lignesOk, cause: v2.cause, detail: `${v2.lignes} ligne(s)` };
+      const lignesOk = v2.lignes === 2;
+      return { ok: lignesOk, cause: lignesOk ? null : v2.cause, detail: `${v2.lignes} ligne(s)` };
     });
     const tot = m2 && await faire('total', async () => {
-      const detail = v2.comparaison === 'somme'
-        ? `pas de total dans la réponse : ${euros(v2.total)} comparé à la somme des lignes (${euros(v2.totalDit)})`
-        : `${euros(v2.total)} ${v2.ok ? '=' : '≠'} ${euros(v2.totalDit)}`;
+      let detail;
+      if (v2.comparaison === 'aucune') detail = 'total non vérifiable : total absent du devis et aucun total dit par l\'assistant';
+      else if (v2.comparaison === 'somme') detail = `pas de total dans la réponse : ${euros(v2.total)} comparé à la somme des lignes (${euros(v2.totalDit)})`;
+      else detail = `${euros(v2.total)} ${v2.ok ? '=' : '≠'} ${euros(v2.totalDit)}`;
+      if (v2.totalAbsentDuDevis && v2.comparaison !== 'aucune') detail = `total absent du devis : somme des lignes utilisée ; ${detail}`;
       return { ok: v2.ok, cause: v2.cause, detail };
     });
     if (tot) await faire('brouillon', async () => verifierBrouillon(rep2.draft));

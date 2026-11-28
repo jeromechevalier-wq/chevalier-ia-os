@@ -147,7 +147,11 @@ test('R6 verdict du devis : 1 puis 2 lignes ; total ≠ total dit → total_faux
   const sommeFausse = verifierReponse(2, { ...REPONSE2, reply: 'C\'est fait.', quote: { ...REPONSE2.quote, total_ht: 1 } });
   assert.deepEqual([sommeFausse.ok, sommeFausse.cause, sommeFausse.comparaison], [false, 'total_faux', 'somme']);
   const sansTotal = verifierReponse(2, { ...REPONSE2, quote: { lines: REPONSE2.quote.lines } });
-  assert.equal(sansTotal.total, 656.1, 'sans total_ht : somme des lignes');
+  assert.deepEqual([sansTotal.ok, sansTotal.total, sansTotal.totalAbsentDuDevis], [true, 656.1, true], 'sans total_ht : somme des lignes, et c\'est dit');
+  assert.equal(verifierReponse(2, REPONSE2).totalAbsentDuDevis, false);
+  const rien = verifierReponse(2, { ...REPONSE2, reply: 'C\'est fait.', quote: { lines: REPONSE2.quote.lines, total_ht: null } });
+  assert.deepEqual([rien.ok, rien.cause, rien.comparaison], [false, 'total_non_verifiable', 'aucune'], 'aucun total : jamais un ✓');
+  assert.match(PISTES.total_non_verifiable.casse, /pas pu être vérifié/);
   const question = verifierReponse(1, { reply: 'Voulez-vous que j\'ajoute la prise ?', quote: null, draft: null });
   assert.deepEqual([question.ok, question.cause], [false, 'devis_vide']);
   assert.equal(verifierReponse(1, { ...REPONSE2 }).cause, 'nombre_lignes');

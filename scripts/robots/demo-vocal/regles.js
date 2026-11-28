@@ -125,17 +125,23 @@ const ressembleACredit = (t) => typeof t === 'string' && /\b402\b|insufficient|c
 
 /**
  * Verdict d'une réponse normalisée { reply, quote, draft } après le message n (1 ou 2).
- * Rend { ok, cause?, lignes, total, totalDit, comparaison: 'reponse' | 'somme' }.
+ * Rend { ok, cause?, lignes, total, totalDit, comparaison: 'reponse' | 'somme' | 'aucune', totalAbsentDuDevis }.
+ * Total du devis absent : la somme des lignes le remplace, et c'est dit (totalAbsentDuDevis). Si l'assistant ne dit pas non plus de total,
+ * rien ne peut être comparé : « total non vérifiable », jamais un ✓.
  */
 export function verifierReponse(n, reponse) {
   const lignes = Array.isArray(reponse?.quote?.lines) ? reponse.quote.lines : [];
-  const res = { lignes: lignes.length, total: null, totalDit: null, comparaison: 'reponse' };
+  const res = { lignes: lignes.length, total: null, totalDit: null, comparaison: 'reponse', totalAbsentDuDevis: false };
   if (lignes.length < n) return { ...res, ok: false, cause: ressembleACredit(reponse?.reply) ? 'credit' : 'devis_vide' };
   if (lignes.length > n) return { ...res, ok: false, cause: 'nombre_lignes' };
   const somme = lignes.reduce((s, l) => s + (Number(l?.total_ht) || 0), 0);
-  const total = Number.isFinite(Number(reponse.quote.total_ht)) && reponse.quote.total_ht !== null ? Number(reponse.quote.total_ht) : somme;
+  const brut = reponse.quote.total_ht;
+  const present = brut !== null && brut !== undefined && brut !== '' && Number.isFinite(Number(brut));
+  const total = present ? Number(brut) : somme;
   res.total = total;
+  res.totalAbsentDuDevis = !present;
   const dit = totalDansReponse(reponse.reply);
+  if (dit === null && !present) return { ...res, comparaison: 'aucune', ok: false, cause: 'total_non_verifiable' };
   if (dit === null) {
     res.comparaison = 'somme';
     res.totalDit = somme;
@@ -172,6 +178,7 @@ export const PISTES = Object.freeze({
   credit: { casse: 'L\'assistant parle de crédit ou de quota (402, insufficient).', piste: 'Crédit OpenRouter de la démo épuisé (plafond 2 € par jour).', action: 'Regarder l\'activité OpenRouter.', lien: 'openrouter' },
   devis_vide: { casse: 'Réponse polie mais aucune ligne, ou une question au lieu de la ligne.', piste: 'Le modèle n\'appelle plus l\'outil de calcul (modèle changé chez OpenRouter, consigne modifiée).', action: 'Regarder l\'exécution dans n8n.', lien: 'n8n' },
   nombre_lignes: { casse: 'Le devis n\'a pas le bon nombre de lignes.', piste: 'Le workflow ne garde plus la conversation entre deux messages, ou le modèle a ajouté une ligne de trop.', action: 'Regarder l\'exécution dans n8n.', lien: 'n8n' },
+  total_non_verifiable: { casse: 'Le total n\'a pas pu être vérifié : le devis n\'a pas de total et l\'assistant n\'en dit aucun.', piste: 'La réponse du workflow a changé de forme (total du devis absent).', action: 'Regarder l\'exécution dans n8n.', lien: 'n8n' },
   total_faux: { casse: 'Le total du devis n\'est pas celui que dit l\'assistant.', piste: 'Calcul ou affichage faux.', action: 'En parler à Claude.', lien: null },
   brouillon_absent: { casse: 'L\'e-mail préparé n\'est pas dans la réponse de l\'assistant.', piste: 'Le workflow ne prépare plus l\'e-mail (brouillon absent de sa réponse).', action: 'Regarder l\'exécution dans n8n.', lien: 'n8n' },
   reseau: { casse: 'Le robot n\'a pas pu joindre n8n (coupure réseau, même après une nouvelle tentative).', piste: 'Coupure réseau passagère entre GitHub et n8n.', action: 'Rien à faire si le prochain passage est bon.', lien: null },
