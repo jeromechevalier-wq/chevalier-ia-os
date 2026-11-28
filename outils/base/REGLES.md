@@ -44,6 +44,7 @@ node outils/base/tester.js --comme-cloudsql
 | `a-activer/003_qui_verifie.sql` | **Pas appliqué.** « qui » des décisions et du journal pris dans `app.utilisateur` (identité vérifiée), plus dans `p_qui` (règle 4). |
 | `tests/*.sql` | Les vérifications (voir plus bas). |
 | `tester.js` | Le programme qui essaie tout sur une base jetable. |
+| `tester-devisbase.mjs` | Joue le VRAI service du catalogue de vente (`functions/src/base/devis-base.js`) devant un PostgreSQL 17 jetable où les migrations sont installées (deux espaces, unités, familles, code en double, « modifié entre-temps », « par où », journal, noms des contraintes). Lancé à part : `node outils/base/tester-devisbase.mjs`. |
 
 ## Les 25 règles de la base, et comment la base les tient
 
@@ -213,9 +214,15 @@ Le test `05` vérifie, sur le schéma d'aujourd'hui relevé automatiquement : le
 19. **Heure réelle pour les scans et les décisions** : `copie_le` et `decide_le` prennent l'heure exacte (`clock_timestamp()`), pas l'heure du début de la transaction, pour savoir sans erreur si un scan est arrivé avant ou après une décision.
 20. **Deux uuid pour la même personne, avant et après la bascule** : les données reprises de Supabase gardent l'uuid Supabase de la personne (`decide_par_id`, `qui_id`, `confirme_par_id`, `revoque_par_id`), les nouvelles décisions portent l'uuid de `consommer_ticket_porte`. **En partie tranché le 27/11 (règle 4)** : l'identifiant unique de la personne est son **e-mail vérifié** (`decide_par`, `qui`…), qui ne change pas à la bascule ; les uuid restent un renseignement en plus. Reste à décider : une table de correspondance ancien uuid → nouvel uuid à la reprise, ou rien.
 
+## Qui écrit le catalogue de vente (Devis 0.2.0, 28/11/2026)
+
+- **Le service `functions/src/base/devis-base.js`**, derrière la fonction appelable `devisBase` (écran du catalogue). Rôle `porte`, `par_ou = 'ecran'` (voie navigateur ; `assistant` prévu pour les outils de la PR 4), espace pris dans le secret de la porte, jamais dans la demande.
+- **Listes fermées** dans le service : tables (`articles_vente`, `familles_articles`), colonnes rendues, champs écrivables, fonctions de la base (`liste_unites_vente`, `normaliser_unite_vente`), actions. Aucune suppression : un article ou une famille se désactive.
+- **Aucune écriture par n8n** (la voie `n8n` est refusée par le service ; `robot_reflets` n'a que la lecture) **ni par l'assistant des Achats**.
+
 ## Plus tard
 
-- **Garde-fou de simultanéité (règle 12)** : refuser une écriture faite sur une version périmée d'une ligne (deux personnes qui modifient la même fiche en même temps). Pas fait dans ce plan. Les verrous d'aujourd'hui (`for update`, verrous par fournisseur, par IBAN, par code de chantier, par facture) sont gardés.
+- **Garde-fou de simultanéité (règle 12)** : refuser une écriture faite sur une version périmée d'une ligne (deux personnes qui modifient la même fiche en même temps). **Fait pour le catalogue de vente (28/11/2026)**, dans le service `functions/src/base/devis-base.js`, par `modifie_le` (la mise à jour porte `modifie_le >= attendu` et `< attendu + 1 ms`). Pas fait pour le reste du plan. Les verrous d'aujourd'hui (`for update`, verrous par fournisseur, par IBAN, par code de chantier, par facture) sont gardés.
 - Brancher `tester.js` sur la coche « Tests » de GitHub.
 - Activer `a-activer/003` (pas `002`, abandonné le 28/11/2026, règle 14) quand la porte saura faire agir n8n au nom de la personne du ticket (identité vérifiée), que les workflows n8n de SCAB 04 auront suivi, et après un essai en vrai.
 - Créer les vrais comptes de connexion (la porte, les robots, le Pilotage) et leur donner ces rôles.

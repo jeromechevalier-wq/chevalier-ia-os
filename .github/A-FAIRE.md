@@ -5,6 +5,10 @@ Mise à jour : **09/11/2026, nuit « GO NUIT »** (PR 562 à 567) ; avant : **08
 ## Versions 2 en cours (règle « Versions de modules » du 28/11/2026)
 - **Versions 2 en cours** : Devis 2 (catalogue d'articles dans Cloud SQL) : en étude (28/11/2026), d'abord allumé chez la maison d'essai ; à rapatrier chez Jérôme quand il est satisfait (il faudra une base Cloud SQL chez lui, projet `chevalier-ia-donnees` déjà créé, instance pas encore).
 - **Devis 0.2.0 : PR 1 (migration 014) faite, non appliquée à la maison.**
+- **Devis 0.2.0 : PR 2 (service `devisBase`) faite, absente chez les clients (pas de Cloud SQL), inerte tant que le module `devisbase` n'est pas déclaré (PR 3a).**
+  - PR 3a : ajouter une règle Firestore dédiée pour `devisbase_signaux` (lecture par les comptes autorisés, écriture par le serveur seul), mettre la collection dans la liste d'exclusion de la règle joker et adapter `tests/statique.test.js`. D'ici là, la règle joker laisse un compte autorisé lire ET modifier le signal : il ne porte aucune donnée (compteur, objet, heure) et l'écran ne fait jamais confiance à son contenu (il s'en sert seulement pour relire la base).
+  - PR 4 : la voie `assistant` du service `devisBase` (`functions/src/base/devis-base.js`) ne contrôle aujourd'hui ni le compte ni les mentions (aucun chemin ne l'atteint : l'appel écrit `'navigateur'` en dur). À fermer dans le service lui-même : injecter `estCompteAutorise` dans `creerDevisBase` et l'exiger pour la voie `assistant`, comme `assistant-achats.js` (relecture Fable de la PR 783).
+  - PR 3b : action `poser_familles_depart` (les sept familles de départ et leurs sous-familles, une seule fois par espace grâce à `cle_depart`), non faite en PR 2.
 - **Console : afficher la version de chaque module** (demande de Jérôme du 28/11/2026).
 
 ## Module Achats et accueil des maisons (décisions de Jérôme du 26/11/2026)
