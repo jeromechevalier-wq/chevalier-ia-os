@@ -1,4 +1,6 @@
 -- 014 : le catalogue de vente du futur « Devis 0.2.0 » (identifiant interne devisbase), décisions de Jérôme du 28/11/2026.
+-- Noms rendus génériques le 28/11/2026 (PR 7a, règle de Jérôme : « dans la base, des noms génériques ; le mot du métier se personnalise
+-- à l'affichage ») : les types d'article sont des CODES (type01…type05, compose, texte) ; la base d'essai installée avant passe par 018.
 -- PLAN SEULEMENT : pas encore appliquée à la base de la maison d'essai (geste fait plus tard, avec Jérôme).
 --
 -- Deux tables SOURCES (la personne est la source : « + » permis), rangées par espace comme toutes les autres :
@@ -6,7 +8,8 @@
 --                       Le type d'article se pose seulement au premier niveau. Aucune ligne de départ ici (les sept familles et leurs
 --                       sous-familles de départ viendront avec le service, cle_depart garde leurs identifiants « famille-1 », « famille-1-2 »).
 --   articles_vente    : les articles du bordereau, avec les champs modifiables de CHAMPS_MODIFIABLES (js/modules/devis/articles.js),
---                       sans « composants » (les ouvrages viennent plus tard), plus url_source (adresse de la page produit).
+--                       sans « composants » (ceux des articles composés : table articles_vente_composants, 015), plus url_source
+--                       (adresse de la page produit).
 -- Les unités de vente : une LISTE FERMÉE (règle 25) = liste_unites() de 009, plus semaine et mois. La colonne garde la forme normalisée
 -- (normaliser_unite_vente : celle de normaliser_unite, puis « ensemble » -> « ens »). normaliser_unite n'est PAS modifiée : elle sert à des
 -- colonnes calculées et stockées.
@@ -15,11 +18,27 @@
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
+-- Garde (PR 7a) : une base qui a encore les anciens noms (table ouvrages_composants, types « fourniture »…) ne reçoit pas ce fichier réécrit.
+do $$
+declare v_ancien boolean := false;
+begin
+  if to_regclass('public.ouvrages_composants') is not null then v_ancien := true;
+  elsif to_regprocedure('public.liste_types_article()') is not null then
+    execute 'select ''fourniture'' = any (public.liste_types_article())' into v_ancien;
+  end if;
+  if v_ancien then
+    raise exception '014 : la base a encore les anciens noms du catalogue de vente : jouer d''abord 018 (puis le rejeu de 001 à 018)';
+  end if;
+end $$;
+
 -- ------------------------------------------------------------------ 1. Les listes (fonctions immuables, sans lecture de table)
--- Les types d'article : TYPES_ARTICLE de js/modules/devis/articles.js.
+-- Les types d'article, en CODES (PR 7a) : les types de TYPES_ARTICLE de js/modules/devis/articles.js, dans le même ordre. Correspondance
+-- (un seul endroit dans le code : js/modules/devisbase/types-base.js, avec le libellé affiché) : type01 = Fourniture, type02 = Main d'œuvre,
+-- compose = article composé (Ouvrage, ou le mot du métier réglé), type03 = Sous-traitance, type04 = Matériel, type05 = Divers, texte = Texte.
+-- « compose » et « texte » gardent un nom parlant : ils changent le calcul.
 create or replace function public.liste_types_article() returns text[]
 language sql immutable parallel safe as $$
-  select array['fourniture', 'main_oeuvre', 'ouvrage', 'sous_traitance', 'materiel', 'divers', 'texte']::text[]
+  select array['type01', 'type02', 'compose', 'type03', 'type04', 'type05', 'texte']::text[]
 $$;
 
 -- Les unités de vente : celles qu'on saisit pour un article de référence (009), plus la semaine et le mois (location, abonnement).
@@ -107,11 +126,11 @@ alter table public.articles_vente add constraint articles_vente_famille_fk
   foreign key (espace_id, famille_id) references public.familles_articles (espace_id, id);
 select public.poser_contrainte_liste('articles_vente', 'articles_vente_unite_liste', 'unite = any (public.liste_unites_vente())');
 select public.poser_contrainte_liste('articles_vente', 'articles_vente_type_liste', 'type = any (public.liste_types_article())');
--- Une ligne de texte n'a pas d'unité ; tout autre article en a une. Un ouvrage n'a pas de prix d'achat propre (il se calcule).
+-- Une ligne de texte n'a pas d'unité ; tout autre article en a une. Un article composé n'a pas de prix d'achat propre (il se calcule).
 alter table public.articles_vente drop constraint if exists articles_vente_unite_obligatoire;
 alter table public.articles_vente add constraint articles_vente_unite_obligatoire check (unite is not null or coalesce(type, '') = 'texte');
-alter table public.articles_vente drop constraint if exists articles_vente_ouvrage_sans_prix_achat;
-alter table public.articles_vente add constraint articles_vente_ouvrage_sans_prix_achat check (type is distinct from 'ouvrage' or prix_achat is null);
+alter table public.articles_vente drop constraint if exists articles_vente_compose_sans_prix_achat;
+alter table public.articles_vente add constraint articles_vente_compose_sans_prix_achat check (type is distinct from 'compose' or prix_achat is null);
 -- Le code est facultatif ; parmi les articles ACTIFS d'un espace, deux articles n'ont pas le même code (sans accents ni casse).
 create unique index if not exists articles_vente_code_unique on public.articles_vente (espace_id, code_normalise)
   where actif and code_normalise is not null;

@@ -10,34 +10,34 @@ import * as F from '../js/modules/devisbase/fiche-logique.js';
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
 const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 
-const article = (x = {}) => L.preparerArticle({ id: 'a1', libelle: 'Prise double', unite: 'u', type: 'fourniture', prixAchat: '100.00', marge: '20', prixVente: '120.00', actif: true, ...x });
+const article = (x = {}) => L.preparerArticle({ id: 'a1', libelle: 'Prise double', unite: 'u', type: 'type01', prixAchat: '100.00', marge: '20', prixVente: '120.00', actif: true, ...x });
 const CATALOGUE = [
   article(),
   article({ id: 'a2', libelle: 'Prise simple', prixVente: '60.00' }),
   article({ id: 'a3', libelle: 'Prise étanche désactivée', actif: false }),
-  article({ id: 'o1', libelle: 'Pose de prises', type: 'ouvrage', prixAchat: null }),
-  article({ id: 'o2', libelle: 'Prise en ouvrage', type: 'ouvrage', prixAchat: null }),
+  article({ id: 'o1', libelle: 'Pose de prises', type: 'compose', prixAchat: null }),
+  article({ id: 'o2', libelle: 'Prise en ouvrage', type: 'compose', prixAchat: null }),
   article({ id: 't1', libelle: 'Prise : mention', type: 'texte', prixAchat: null }),
 ];
 
 describe('O1 fiche d\'un ouvrage : champs cachés, aide, création', () => {
   test('O1 Prix d\'achat HT et Marge (%) cachés pour un ouvrage, jamais envoyés ; un article simple garde tous ses champs', () => {
-    assert.ok(!F.champsVisibles('ouvrage').includes('prixAchat'));
-    assert.ok(!F.champsVisibles('ouvrage').includes('marge'));
-    assert.ok(F.champsVisibles('ouvrage').includes('unite'));
-    assert.deepEqual(F.champsCaches('ouvrage'), ['prixAchat', 'marge']);
-    assert.deepEqual(F.champsCaches('fourniture'), []);
+    assert.ok(!F.champsVisibles('compose').includes('prixAchat'));
+    assert.ok(!F.champsVisibles('compose').includes('marge'));
+    assert.ok(F.champsVisibles('compose').includes('unite'));
+    assert.deepEqual(F.champsCaches('compose'), ['prixAchat', 'marge']);
+    assert.deepEqual(F.champsCaches('type01'), []);
     assert.deepEqual(F.champsCaches('texte'), ['unite', 'prixAchat']);
-    const cree = F.articleACreer({ libelle: 'Pose de prises', familleId: 'f3', unite: 'u', prixAchat: '100', marge: '20' }, 'ouvrage');
+    const cree = F.articleACreer({ libelle: 'Pose de prises', familleId: 'f3', unite: 'u', prixAchat: '100', marge: '20' }, 'compose');
     assert.ok(!('prixAchat' in cree) && !('marge' in cree) && !('type' in cree));
     assert.equal(cree.libelle, 'Pose de prises');
-    const patch = F.patchArticle({ libelle: 'Pose', prixAchat: '5', marge: '9' }, article({ type: 'ouvrage', prixAchat: null }), 'ouvrage');
+    const patch = F.patchArticle({ libelle: 'Pose', prixAchat: '5', marge: '9' }, article({ type: 'compose', prixAchat: null }), 'compose');
     assert.ok(!('prixAchat' in patch) && !('marge' in patch));
   });
   test('O1 un ouvrage enregistré reste affiché comme ouvrage, même si l\'on choisit une autre famille (le serveur refuse le changement)', () => {
-    assert.equal(F.typeAffiche('fourniture', 'ouvrage'), 'ouvrage');
-    assert.equal(F.typeAffiche('ouvrage', 'fourniture'), 'ouvrage');
-    assert.equal(F.typeAffiche('fourniture', ''), 'fourniture');
+    assert.equal(F.typeAffiche('type01', 'compose'), 'compose');
+    assert.equal(F.typeAffiche('compose', 'type01'), 'compose');
+    assert.equal(F.typeAffiche('type01', ''), 'type01');
     assert.equal(F.AIDE_COMPOSANTS_APRES, 'Tu ajouteras ses composants juste après l’enregistrement.');
   });
   test('O1 « Les ouvrages arrivent plus tard. » a disparu de l\'écran', () => {
@@ -89,11 +89,11 @@ describe('O5 et O6 : affichage des nombres du service, sans calcul', () => {
     assert.deepEqual(F.lignesResume(null).map((l) => l[2]), ['—', '—', '—', '—']);
   });
   test('O5 preparerArticle garde l\'objet `ouvrage` en nombres, sans le recalculer ; prix d\'achat montré = celui du service ; un article simple est inchangé', () => {
-    const o = L.preparerArticle({ id: 'o1', libelle: 'Pose', type: 'ouvrage', prixAchat: null, prixVente: '999.00', ouvrage: { prixAchat: '999.00', prixVente: '999.00', margeBrute: '0', tauxMarge: '0', nombreComposants: 2, alertes: ['A'] } });
-    assert.deepEqual(o.ouvrage, { prixAchat: 999, prixVente: 999, margeBrute: 0, tauxMarge: 0, nombreComposants: 2, alertes: ['A'] });
+    const o = L.preparerArticle({ id: 'o1', libelle: 'Pose', type: 'compose', prixAchat: null, prixVente: '999.00', composition: { prixAchat: '999.00', prixVente: '999.00', margeBrute: '0', tauxMarge: '0', nombreComposants: 2, alertes: ['A'] } });
+    assert.deepEqual(o.composition, { prixAchat: 999, prixVente: 999, margeBrute: 0, tauxMarge: 0, nombreComposants: 2, alertes: ['A'] });
     assert.equal(L.prixAchatMontre(o), 999);
     assert.equal(L.prixAchatMontre(article()), 100);
-    assert.ok(!('ouvrage' in article()));
+    assert.ok(!('composition' in article()));
     const csv = L.articlesCsv([o], []);
     assert.match(csv, /999/);
   });
@@ -102,30 +102,30 @@ describe('O5 et O6 : affichage des nombres du service, sans calcul', () => {
     assert.equal(F.mentionComposant({ libelle: '', actif: true }), '(article introuvable)');
     assert.equal(F.mentionComposant({ libelle: 'Prise', actif: true }), '');
   });
-  test('O5 test statique : calculerOuvrage et erreursOuvrage absents de js/modules/devisbase/ ; prixVenteArticle absent de composition-ouvrage.js', () => {
+  test('O5 test statique : calculerOuvrage et erreursOuvrage absents de js/modules/devisbase/ ; prixVenteArticle absent de composition-compose.js', () => {
     for (const f of readdirSync(new URL('../js/modules/devisbase/', import.meta.url))) {
       assert.doesNotMatch(sansCommentaires(lire(`js/modules/devisbase/${f}`)), /calculerOuvrage|erreursOuvrage/, f);
     }
-    assert.doesNotMatch(lire('js/modules/devisbase/composition-ouvrage.js'), /prixVenteArticle/);
+    assert.doesNotMatch(lire('js/modules/devisbase/composition-compose.js'), /prixVenteArticle/);
   });
 });
 
 describe('O10 et O14 : une porte, une file', () => {
   test('O14 le bloc ne parle au service que par donnees.js (aucun nom d\'action, aucun appel réseau)', () => {
-    const t = lire('js/modules/devisbase/composition-ouvrage.js');
+    const t = lire('js/modules/devisbase/composition-compose.js');
     assert.doesNotMatch(t, /httpsCallable|firebase-|['"`](ajouter|modifier|retirer)_composant['"`]|['"`]lire_ouvrage['"`]/);
     assert.match(t, /D\.ajouterComposant\(/);
     assert.match(t, /D\.modifierComposant\(/);
     assert.match(t, /D\.retirerComposant\(/);
   });
   test('O10 une file : chaque geste part avec l\'attendu rendu par le précédent ; Enregistrer de la fiche attend la file', () => {
-    const t = lire('js/modules/devisbase/composition-ouvrage.js');
+    const t = lire('js/modules/devisbase/composition-compose.js');
     assert.match(t, /function enchainer\(/);
     assert.match(t, /poserAttendu\(r\.article\.modifieLe\)/);
     assert.match(lire('js/modules/devisbase/fiche-article.js'), /await composition\?\.attendre\(\)/);
   });
   test('O4 retrait par retirerAvecAnnulation, tel quel (confirmation, puis « Annuler ») ; js/os/retrait.js n\'est pas modifié ici', () => {
-    const t = lire('js/modules/devisbase/composition-ouvrage.js');
+    const t = lire('js/modules/devisbase/composition-compose.js');
     assert.match(t, /retirerAvecAnnulation\(/);
     assert.match(t, /titre: 'Retirer ce composant \?'/);
     assert.match(t, /messageFait: 'Composant retiré'/);
@@ -135,11 +135,11 @@ describe('O10 et O14 : une porte, une file', () => {
 
 describe('O16 article enregistré qui devient ouvrage : avertissement (relecture Fable)', () => {
   test('O16.1 la phrase dit le prix d\'achat effacé et le passage sans retour, seulement pour un article enregistré, non ouvrage, qui passe en type ouvrage', () => {
-    assert.equal(F.avertissementOuvrage(article(), 'ouvrage'), `Cet article devient un ouvrage : son prix d’achat (${L.euros(100)}) sera effacé, et il ne pourra plus redevenir un article simple.`);
-    assert.equal(F.avertissementOuvrage(article({ prixAchat: null }), 'ouvrage'), 'Cet article devient un ouvrage : il ne pourra plus redevenir un article simple.');
-    assert.equal(F.avertissementOuvrage(null, 'ouvrage'), '', 'création : l\'aide habituelle');
-    assert.equal(F.avertissementOuvrage(article({ type: 'ouvrage', prixAchat: null }), 'ouvrage'), '', 'déjà un ouvrage');
-    assert.equal(F.avertissementOuvrage(article(), 'fourniture'), '');
+    assert.equal(F.avertissementOuvrage(article(), 'compose'), `Cet article devient un ouvrage : son prix d’achat (${L.euros(100)}) sera effacé, et il ne pourra plus redevenir un article simple.`);
+    assert.equal(F.avertissementOuvrage(article({ prixAchat: null }), 'compose'), 'Cet article devient un ouvrage : il ne pourra plus redevenir un article simple.');
+    assert.equal(F.avertissementOuvrage(null, 'compose'), '', 'création : l\'aide habituelle');
+    assert.equal(F.avertissementOuvrage(article({ type: 'compose', prixAchat: null }), 'compose'), '', 'déjà un ouvrage');
+    assert.equal(F.avertissementOuvrage(article(), 'type01'), '');
     assert.equal(F.avertissementOuvrage(article(), 'texte'), '');
     assert.deepEqual([F.TITRE_TRANSFORMER, F.LIBELLE_TRANSFORMER], ['Transformer en ouvrage ?', 'Transformer en ouvrage']);
   });

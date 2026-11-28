@@ -232,10 +232,10 @@ begin
   perform pg_temp.doit_echouer(format('update public.articles_vente_references set actif = true where id = %L', v_ancien),
                                'MESSAGE:articles_vente_references_unique');
   -- DB5 : les gardes des types.
-  insert into public.articles_vente (libelle, unite, type) values ('Ouvrage PR5 MARQA', 'u', 'ouvrage') returning id into v_ouv;
+  insert into public.articles_vente (libelle, unite, type) values ('Ouvrage PR5 MARQA', 'u', 'compose') returning id into v_ouv;
   insert into public.articles_vente (libelle, type) values ('Conditions PR5 MARQA', 'texte') returning id into v_txt;
   perform pg_temp.doit_echouer(format('insert into public.articles_vente_references (article_vente_id, article_reference_id) values (%L, %L)', v_ouv, v_ref),
-                               'lien_article_ouvrage');
+                               'lien_article_compose');
   perform pg_temp.doit_echouer(format('insert into public.articles_vente_references (article_vente_id, article_reference_id) values (%L, %L)', v_txt, v_ref),
                                'lien_article_texte');
   v_ref_off := public.creer_article_reference('Ancienne référence PR5 MARQA', 'sac', v_qui);

@@ -14,6 +14,8 @@ import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 const SOURCE_FAMILLES = readFileSync(new URL('../../js/modules/devis/familles.js', import.meta.url), 'utf8').replace(/^export /gm, '');
 // eslint-disable-next-line no-new-func
 const { FAMILLES_PAR_DEFAUT, typeDeFamille } = new Function(`${SOURCE_FAMILLES}\nreturn { FAMILLES_PAR_DEFAUT, typeDeFamille };`)();
+// PR 7a : le faux service parle en CODES de type, comme le vrai (types-base.js : versBase) ; les familles de départ de 0.1.0 donnent les anciens types.
+const VERS_BASE = { fourniture: 'type01', main_oeuvre: 'type02', ouvrage: 'compose', sous_traitance: 'type03', materiel: 'type04', divers: 'type05', texte: 'texte' };
 
 const DOSSIER = fileURLToPath(new URL('./captures/devisbase/', import.meta.url));
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
@@ -57,7 +59,7 @@ async function simulerServeur(page, { articles = [], forcer = null, retard = nul
   const appels = [];
   let horloge = 0;
   const date = () => new Date(Date.UTC(2026, 10, 28, 10, 0, 0, ++horloge)).toISOString();
-  const premiers = FAMILLES_PAR_DEFAUT.filter((f) => !f.parentId).map((f) => ({ id: `u-${f.id}`, nom: f.nom, parentId: null, type: typeDeFamille(FAMILLES_PAR_DEFAUT, f.id), cleDepart: f.id, actif: true, modifieLe: '2026-11-28T09:00:00.000Z' }));
+  const premiers = FAMILLES_PAR_DEFAUT.filter((f) => !f.parentId).map((f) => ({ id: `u-${f.id}`, nom: f.nom, parentId: null, type: VERS_BASE[typeDeFamille(FAMILLES_PAR_DEFAUT, f.id)], cleDepart: f.id, actif: true, modifieLe: '2026-11-28T09:00:00.000Z' }));
   const sous = FAMILLES_PAR_DEFAUT.filter((f) => f.parentId).map((f) => ({ id: `u-${f.id}`, nom: f.nom, parentId: `u-${f.parentId}`, type: null, cleDepart: f.id, actif: true, modifieLe: '2026-11-28T09:00:00.000Z' }));
   const etat = { familles: [...premiers, ...sous], articles: articles.map((a) => ({ ...a })) };
   const typeDe = (fid) => { const f = etat.familles.find((x) => x.id === fid); if (!f) return null; const haut = f.parentId ? etat.familles.find((x) => x.id === f.parentId) : f; return haut?.type ?? null; };
@@ -98,7 +100,7 @@ async function simulerServeur(page, { articles = [], forcer = null, retard = nul
   });
   return { appels, etat };
 }
-const PRISE = { id: 'a1', libelle: 'Prise double', unite: 'u', prixAchat: '100.00', code: 'PR-01', tauxTva: '20.00', type: 'fourniture', prixVenteForce: null, marge: '20.00',
+const PRISE = { id: 'a1', libelle: 'Prise double', unite: 'u', prixAchat: '100.00', code: 'PR-01', tauxTva: '20.00', type: 'type01', prixVenteForce: null, marge: '20.00',
   reference: '', marque: '', familleId: 'u-famille-1-8', urlSource: null, actif: true, creeLe: '2026-11-01T09:00:00.000Z', modifieLe: '2026-11-01T09:00:00.000Z' };
 
 async function poserBadge(page, espace = 'espace-essai') {

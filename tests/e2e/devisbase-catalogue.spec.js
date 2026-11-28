@@ -21,9 +21,9 @@ const sansDefilementHorizontal = (page) => page.evaluate(() => document.document
 
 // ---------------------------------------------------------------- données fictives
 const FAMILLES = [
-  { id: 'fam-1', nom: 'Fournitures', parentId: null, type: 'fourniture', cleDepart: 'fournitures', actif: true, modifieLe: '2026-11-28T09:00:00Z' },
+  { id: 'fam-1', nom: 'Fournitures', parentId: null, type: 'type01', cleDepart: 'fournitures', actif: true, modifieLe: '2026-11-28T09:00:00Z' },
   { id: 'fam-1a', nom: 'Électricité', parentId: 'fam-1', type: null, cleDepart: null, actif: true, modifieLe: '2026-11-28T09:00:00Z' },
-  { id: 'fam-2', nom: 'Main d’œuvre', parentId: null, type: 'main_oeuvre', cleDepart: 'main_oeuvre', actif: true, modifieLe: '2026-11-28T09:00:00Z' },
+  { id: 'fam-2', nom: 'Main d’œuvre', parentId: null, type: 'type02', cleDepart: 'type02', actif: true, modifieLe: '2026-11-28T09:00:00Z' },
 ];
 // PR 3b-1 : le prix de vente et la marge appliquée viennent du service (règle « une porte par action ») ; le faux serveur les calcule comme lui (marge vide = 20 %).
 function prixDuService(a) {
@@ -34,7 +34,7 @@ function prixDuService(a) {
 }
 const article = (id, x = {}) => {
   const a = {
-    id, libelle: `Article ${id}`, unite: 'u', prixAchat: '100.00', code: '', tauxTva: '20.00', type: 'fourniture', prixVenteForce: null, marge: null,
+    id, libelle: `Article ${id}`, unite: 'u', prixAchat: '100.00', code: '', tauxTva: '20.00', type: 'type01', prixVenteForce: null, marge: null,
     reference: '', marque: '', familleId: null, urlSource: null, actif: true, creeLe: '2026-11-01T09:00:00Z', modifieLe: '2026-11-01T09:00:00Z', ...x,
   };
   return { ...a, ...prixDuService(a) };
@@ -42,7 +42,7 @@ const article = (id, x = {}) => {
 const ARTICLES = [
   article('a1', { libelle: 'Prise double', code: 'PR-01', familleId: 'fam-1a', marque: 'Marque A', modifieLe: '2026-11-20T09:00:00Z' }),
   article('a2', { libelle: 'Câble souple', code: 'CA-02', familleId: 'fam-1', prixAchat: '50.00', marge: '50.00', modifieLe: '2026-11-25T09:00:00Z' }),
-  article('a3', { libelle: 'Pose d’un interrupteur', code: 'MO-03', familleId: 'fam-2', type: 'main_oeuvre', unite: 'h', prixAchat: '200.00', reference: 'REF-prise' }),
+  article('a3', { libelle: 'Pose d’un interrupteur', code: 'MO-03', familleId: 'fam-2', type: 'type02', unite: 'h', prixAchat: '200.00', reference: 'REF-prise' }),
   article('a4', { libelle: 'Prisé murale ancienne', familleId: 'fam-1a', actif: false }),
   article('a5', { libelle: 'Mention sur le devis', type: 'texte', prixAchat: null, unite: null, tauxTva: null, familleId: null }),
 ];
