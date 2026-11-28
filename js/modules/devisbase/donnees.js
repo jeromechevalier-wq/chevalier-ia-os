@@ -1,4 +1,4 @@
-// Devis 0.2.0 (PR 3a, 28/11/2026 ; écritures des familles en PR 3b-1) : le SEUL fichier du module qui parle au réseau.
+// Devis 0.2.0 (PR 3a, 28/11/2026 ; écritures des familles en PR 3b-1 ; fiche article en PR 3b-2) : le SEUL fichier du module qui parle au réseau.
 //  - le catalogue se lit ET s'écrit par la fonction appelable `devisBase` (PR 2 : le serveur contrôle le compte, le module allumé et l'accès à la base) ; seules les actions
 //    de la liste figée ACTIONS_APPELEES partent (une action hors liste lève une erreur AVANT l'appel ; aucune suppression n'existe). Chaque fonction rend la réponse
 //    `{ ok, ... }` du service telle quelle ; une panne (HttpsError) remonte et se classe avec classerErreurAppel (logique.js) ;
@@ -13,10 +13,11 @@ import { chargerCatalogue } from './logique.js';
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 
-/** Les seules actions que l'écran envoie (verrou C11 remplacé en PR 3b-1 : lectures de 3a + écritures des familles ; la fiche article viendra en PR 3b-2). */
+/** Les seules actions que l'écran envoie (verrou C11 remplacé en PR 3b-1 : lectures de 3a + écritures des familles ; PR 3b-2 : la fiche article et les unités). */
 export const ACTIONS_APPELEES = Object.freeze([
   'lister_articles', 'lister_familles',
   'creer_famille', 'renommer_famille', 'activer_famille', 'poser_familles_depart',
+  'lire_article', 'lister_unites', 'creer_article', 'modifier_article', 'activer_article',
 ]);
 
 /** Un appel à devisBase : seules les actions d'ACTIONS_APPELEES partent. Rend les données de la réponse. */
@@ -36,6 +37,19 @@ export const creerFamille = ({ nom, parentId = '', type = '' }) => appeler({ act
 export const renommerFamille = (id, nom, attendu) => appeler({ action: 'renommer_famille', id, nom, attendu });
 export const activerFamille = (id, actif, attendu) => appeler({ action: 'activer_famille', id, actif, attendu });
 export const poserFamillesDepart = () => appeler({ action: 'poser_familles_depart' });
+
+// ———————————————————— articles (fiche « Ajouter un article » / « Modifier l'article », PR 3b-2)
+
+/** Un article frais (valeurs et `modifieLe`, qui sert d'« attendu »). */
+export const lireArticle = (id) => appeler({ action: 'lire_article', id });
+/** La liste fermée des unités (la seule source du menu Unité). */
+export const listerUnites = () => appeler({ action: 'lister_unites' });
+/** `article` = les champs de la fiche (fiche-logique.js, articleACreer) : jamais `type`, `prixVenteForce`, `composants` ni `actif`. */
+export const creerArticle = (article) => appeler({ action: 'creer_article', article });
+/** `patch` = seulement les champs changés (fiche-logique.js, patchArticle) ; `attendu` = le `modifieLe` lu. */
+export const modifierArticle = (id, patch, attendu) => appeler({ action: 'modifier_article', id, patch, attendu });
+/** Désactiver (`actif: false`) ou réactiver un article. */
+export const activerArticle = (id, actif, attendu) => appeler({ action: 'activer_article', id, actif, attendu });
 
 /** Nom de l'espace de la base d'après le badge (`forcer` : badge neuf, bouton « Revérifier ») ; null s'il manque ou n'a pas la forme d'un nom de document. */
 export async function espaceDuBadge(forcer = false) {
