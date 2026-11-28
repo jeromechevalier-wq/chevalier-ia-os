@@ -2,6 +2,8 @@
 // reglages_maison/registre_console de la base du CRM de Jérôme. Fermée aux navigateurs (firestore.rules : reglages_maison ne se lit ni ne s'écrit, sauf deux fiches) ;
 // lue par le serveur seul (`consoleBatiments`, `consoleReleve`) et écrite par le script scripts/console-registre.js (essai à blanc par défaut).
 // Ce fichier n'importe RIEN (ni firebase-admin, ni firebase-functions) : le script du Mac l'importe tel quel pour valider le fichier privé avant de l'écrire.
+// Liste unique des espaces (28/11/2026) : champ `espaces` de la même fiche, lu par `listerEspaces` (functions/src/console/espaces.js) ; `validerRegistre` et le
+// champ `batiments` restent inchangés (le script écrit les deux : `batiments` = les maisons non retirées, recalculées depuis `espaces`).
 // Dépôt public : aucun nom, aucun projet ici ; les vraies valeurs n'existent que dans la base. Un motif ne contient jamais une valeur lue (seulement un rang et une raison).
 
 export const COLLECTION_REGISTRE = 'reglages_maison';
@@ -26,10 +28,10 @@ export function texteBorne(v, max = MAX_TEXTE) {
   return t.length >= 1 && t.length <= max ? t : null;
 }
 
-const estObjet = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+export const estObjet = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
 /** Liste de projets { role, libelle } ; une entrée invalide est ignorée avec un motif. Absente : liste vide. */
-function validerProjets(liste, ou, motifs) {
+export function validerProjets(liste, ou, motifs) {
   if (liste === undefined || liste === null) return [];
   if (!Array.isArray(liste)) { motifs.push(`${ou} : projets ignorés (ce n'est pas une liste)`); return []; }
   const r = [];
@@ -93,3 +95,4 @@ export async function lireRegistreBrut(db) {
   const f = await db.collection(COLLECTION_REGISTRE).doc(DOCUMENT_REGISTRE).get();
   return f.exists ? (f.data() ?? null) : null;
 }
+

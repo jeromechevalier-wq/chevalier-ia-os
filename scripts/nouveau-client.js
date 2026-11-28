@@ -10,5 +10,7 @@ try {
   throw e;
 }
 const [{ creerSortie }, { executerNouveauClient }] = outils;
+// Accès au registre des espaces du CRM (vérification et réservation de l'identifiant d'une création) : compte gcloud de Jérôme, branché SEULEMENT ici.
+const { accesRegistreParDefaut } = await import('./console-registre.js');
 const { out } = creerSortie();
-process.exitCode = await executerNouveauClient(process.argv.slice(2), { out });
+process.exitCode = await executerNouveauClient(process.argv.slice(2), { out, ...accesRegistreParDefaut() });

@@ -38,16 +38,34 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('autre-image-fictive')]);
 function fichier(nom, contenu) { const p = join(dossier, nom); writeFileSync(p, contenu); return p; }
 
+/**
+ * Faux registre des espaces du CRM (liste des espaces, 28/11/2026) : une création vérifie et réserve son identifiant dans le registre.
+ * Remis à zéro avant chaque test ; jamais d'appel à gcloud. `lie` = le projet de l'émulateur (la base visée par les outils).
+ */
+const PROJET_CRM = 'crm-exemple';
+const fauxRegistre = { brut: { espaces: [] }, updateTime: 't0', lie: PROJET, ecritures: [] };
+function remettreFauxRegistre() { Object.assign(fauxRegistre, { brut: { espaces: [] }, updateTime: 't0', lie: PROJET, ecritures: [] }); }
+const accesFauxRegistre = () => ({
+  lireProjetLie: async () => fauxRegistre.lie,
+  lireRegistre: async () => ({ brut: structuredClone(fauxRegistre.brut), updateTime: fauxRegistre.updateTime }),
+  ecrireRegistre: async (projet, { espaces, updateTime }) => {
+    if (updateTime !== fauxRegistre.updateTime) throw new Error('la fiche a changé entre-temps : relance');
+    fauxRegistre.brut = { ...fauxRegistre.brut, espaces: structuredClone(espaces) };
+    fauxRegistre.updateTime = `t${fauxRegistre.ecritures.length + 1}`;
+    fauxRegistre.ecritures.push({ projet, espaces: structuredClone(espaces) });
+  },
+});
+
 /** Lance un outil en mémoire : renvoie { code, texte }. */
 async function lancer(outil, argv, extra = {}) {
   const lignes = [];
-  const ctx = { out: (l = '') => lignes.push(l), env: process.env, ...extra };
+  const ctx = { out: (l = '') => lignes.push(l), env: process.env, ...accesFauxRegistre(), ...extra };
   const code = await (outil === 'nc' ? executerNouveauClient : executerDonneesClient)(argv, ctx);
   return { code, texte: lignes.join('\n') };
 }
 // Le dossier de stockage par défaut des tests de règles est « <projet>.appspot.com » : on l'indique aux outils avec --bucket.
 const BUCKET = `${PROJET}.appspot.com`;
-const nc = (...argv) => lancer('nc', [...argv, '--bucket', BUCKET]);
+const nc = (...argv) => lancer('nc', [...argv, '--bucket', BUCKET, '--projet-crm', PROJET_CRM]);
 const dc = (argv, extra) => lancer('dc', [...argv, '--bucket', BUCKET], extra);
 
 const lireDoc = async (chemin) => { const s = await admin.db.doc(chemin).get(); return s.exists ? s.data() : null; };
@@ -85,6 +103,7 @@ before(async () => {
 });
 after(async () => { await env?.cleanup(); rmSync(dossier, { recursive: true, force: true }); });
 beforeEach(async () => {
+  remettreFauxRegistre();
   await env.clearFirestore();
   await admin.bucket.deleteFiles({ prefix: 'marques/', force: true }); // clearStorage() ne vide que le dossier par défaut
 });
@@ -331,20 +350,23 @@ describe('nouveau client : commandes annexes', () => {
     assert.equal((await nc('desactiver-module', 'autocourt', 'automatisations', '--ecrire')).code, 0);
     assert.equal((await nc('activer-module', 'autocourt', 'automatisations', '--ecrire')).code, 0);
     assert.equal((await lireDoc('clients/autocourt')).modules.automatisations, true);
+    // Règle des nouveaux espaces (28/11/2026) : une création se fait avec 16 caractères au plus ; 17 est refusé par le motif.
+    const seize = 'a'.repeat(16);
+    assert.equal((await nc(seize, '--nom', 'Limite', '--membre', `${ALICE}:editeur`, '--modules', 'automatisations', '--ecrire')).code, 0);
     const dixSept = 'a'.repeat(17);
-    assert.equal((await nc(dixSept, '--nom', 'Limite', '--membre', `${ALICE}:editeur`, '--modules', 'automatisations', '--ecrire')).code, 0);
+    const creationDixSept = await nc(dixSept, '--nom', 'Limite', '--membre', `${ALICE}:editeur`, '--modules', 'affaires', '--ecrire');
+    assert.equal(creationDixSept.code, 1);
+    assert.match(creationDixSept.texte, /pas permis pour un nouvel espace/);
+    // La limite de 17 caractères liée à n8n ne se voit plus qu'avec d'anciens clients (créés avant la règle), posés directement dans l'émulateur.
+    await admin.db.doc(`clients/${dixSept}`).set({ nom: 'Limite', modules: { affaires: true } });
+    assert.equal((await nc('activer-module', dixSept, 'automatisations', '--ecrire')).code, 0);
     const long = 'cabinet-de-conseil-martin-et-associes';
-    const refus = await nc(long, '--nom', 'Long', '--membre', `${ALICE}:editeur`, '--modules', 'automatisations', '--ecrire');
-    assert.equal(refus.code, 1);
-    assert.match(refus.texte, /17 caractères au plus/);
-    assert.match(refus.texte, /24 caractères/);
-    assert.equal(await lireDoc(`clients/${long}`), null, 'rien n\'est écrit');
-    // Un client à nom long peut exister sans ce module, mais ne peut pas l'activer ensuite.
-    assert.equal((await nc(long, '--nom', 'Long', '--membre', `${ALICE}:editeur`, '--modules', 'affaires', '--ecrire')).code, 0);
+    await admin.db.doc(`clients/${long}`).set({ nom: 'Long', modules: { affaires: true } });
     const apres = await nc('activer-module', long, 'automatisations', '--ecrire');
     assert.equal(apres.code, 1);
     assert.match(apres.texte, /17 caractères au plus/);
-    assert.equal((await lireDoc(`clients/${long}`)).modules.automatisations, false);
+    assert.match(apres.texte, /24 caractères/);
+    assert.ok(!(await lireDoc(`clients/${long}`)).modules.automatisations, 'le module n\'est pas activé');
   });
 
   test('A2d ancien nom « journal » : accepté par l\'outil et traduit en « automatisations » ; une fiche ancienne (journal: true) est comprise et migrée à l\'écriture', async () => {
@@ -560,6 +582,7 @@ describe('lancement en ligne de commande', () => {
     const sim = lancerCli('cli1', '--nom', 'N', '--membre', `${ALICE}:editeur`, '--modules', 'affaires', '--hors-ligne');
     assert.equal(sim.status, 0, sim.stdout + sim.stderr);
     assert.match(sim.stdout, /SIMULATION/);
+    assert.match(sim.stdout, /registre des espaces n'est pas vérifié/);
     const crm = lancerCli('cli1', '--nom', 'N', '--membre', `${ALICE}:editeur`, '--projet', 'chevalier-ia-os', '--hors-ligne');
     assert.equal(crm.status, 1);
     assert.match(crm.stdout, /CRM de Jérôme/);
