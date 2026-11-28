@@ -234,9 +234,10 @@ describe('C10 direct (signal.js)', () => {
   });
 });
 
-describe('C11 actions appelées (verrou « lecture seule » de 3a remplacé en PR 3b-1, E14)', () => {
-  // Liste écrite ici, à la main : la changer demande de changer ce test (3b-2 y ajoutera les actions des articles et lister_unites).
-  const ATTENDUES = ['lister_articles', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'poser_familles_depart'];
+describe('C11 actions appelées (verrou « lecture seule » de 3a remplacé en PR 3b-1, complété en PR 3b-2, E14)', () => {
+  // Liste écrite ici, à la main : la changer demande de changer ce test (PR 3b-2 : les actions des articles et lister_unites).
+  const ATTENDUES = ['lister_articles', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'poser_familles_depart',
+    'lire_article', 'lister_unites', 'creer_article', 'modifier_article', 'activer_article'];
   const TOUTES = ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart'];
   test('E14 donnees.js n\'appelle que ACTIONS_APPELEES (liste figée, contrôlée avant l\'appel) ; aucune action de suppression', () => {
     const d = lire('js/modules/devisbase/donnees.js');
@@ -260,24 +261,31 @@ describe('C11 actions appelées (verrou « lecture seule » de 3a remplacé en P
       assert.doesNotMatch(t, /supprimer_|delete_/, f);
     }
   });
-  test('C11 aucun bouton « + Article » ni bouton jaune sur l\'écran', () => {
+  test('E1 un seul bouton plein sur l\'écran Catalogue : « + Article », passé par enteteListe (PR 3b-2)', () => {
     const e = lire('js/modules/devisbase/ecran.js');
-    assert.doesNotMatch(e, /bouton-principal/);
-    assert.doesNotMatch(e, /'Article'\)/);
+    assert.equal((e.match(/bouton-principal/g) ?? []).length, 1);
+    assert.match(e, /class: 'bouton bouton-principal', dataset: \{ action: 'nouvel-article' \}[^\n]*icone\('plus', \{ taille: 16 \}\), 'Article'\)/);
+    assert.match(e, /enteteListe\(\{ titre: TITRE, compteur, actions: \[boutonAjout\] \}\)/);
   });
-  test('C11 imports : seulement les fichiers purs de Devis 0.1.0 (ouvrages.js, familles.js), rien des Achats', () => {
+  test('C11 imports : seulement les fichiers purs de Devis 0.1.0 (familles.js, ouvrages.js, articles.js, menu-taux.js), rien des Achats ; jamais champ-famille, menu-unite, reglages-familles, bordereau, donnees', () => {
+    const PERMIS = ['../devis/familles.js', '../devis/ouvrages.js', '../devis/articles.js', '../devis/menu-taux.js'];
     for (const f of readdirSync(new URL('../js/modules/devisbase/', import.meta.url))) {
       const t = lire(`js/modules/devisbase/${f}`);
       for (const [, chemin] of t.matchAll(/from '([^']+)'/g)) {
         assert.ok(!/achats/.test(chemin), `${f} : ${chemin}`);
-        if (chemin.startsWith('../devis/')) assert.ok(['../devis/familles.js'].includes(chemin), `${f} : ${chemin}`); // PR 3b-1 : ouvrages.js n'est plus importé (prix calculé par le service)
+        if (chemin.startsWith('../devis/')) assert.ok(PERMIS.includes(chemin), `${f} : ${chemin}`);
       }
     }
+    // ouvrages.js (aperçu du prix de vente, même fichier que le serveur) n'est importé que par la fiche ; la liste et l'export gardent le prix rendu par le service.
+    for (const f of ['logique.js', 'ecran.js', 'export.js']) assert.doesNotMatch(lire(`js/modules/devisbase/${f}`), /devis\/ouvrages\.js/, f);
     assert.doesNotMatch(lire('js/modules/devis/familles.js'), /^import /m);
     assert.deepEqual([...lire('js/modules/devis/ouvrages.js').matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]), ['./logique.js']);
+    assert.deepEqual([...lire('js/modules/devis/menu-taux.js').matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]), ['../../os/ui.js', './articles.js']);
+    // articles.js n'importe que des fichiers purs (ni Firebase ni le DOM).
+    assert.deepEqual([...new Set([...lire('js/modules/devis/articles.js').matchAll(/from '([^']+)'/g)].map((m) => m[1]))].sort(), ['../crm/logique.js', './familles.js', './logique.js', './ouvrages.js']);
   });
   test('C11 seul donnees.js parle au réseau (Firestore, fonctions) ; signal.js reste pur', () => {
-    for (const f of ['logique.js', 'signal.js', 'ecran.js', 'export.js', 'index.js', 'reglages-familles.js']) assert.doesNotMatch(lire(`js/modules/devisbase/${f}`), /firebase-firestore|firebase-functions|httpsCallable|onSnapshot/, f);
+    for (const f of ['logique.js', 'signal.js', 'ecran.js', 'export.js', 'index.js', 'reglages-familles.js', 'fiche-article.js', 'fiche-logique.js']) assert.doesNotMatch(lire(`js/modules/devisbase/${f}`), /firebase-firestore|firebase-functions|httpsCallable|onSnapshot/, f);
     assert.doesNotMatch(lire('js/modules/devisbase/signal.js'), /^import /m);
   });
 });

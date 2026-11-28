@@ -4,8 +4,8 @@
 .tableau-catalogue-base td { vertical-align: middle; }
 .tableau-catalogue-base .col-montant, .tableau-catalogue-base td.montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tableau-catalogue-base .cellule-libelle { font-weight: var(--poids-moyen); min-width: 160px; }
-.tableau-catalogue-base tr.ligne-liste { cursor: default; } /* lecture seule : la ligne ne s'ouvre pas (la fiche arrive en PR 3b) */
-.tableau-catalogue-base tr.ligne-liste:hover { background: transparent; }
+/* PR 3b-2 : la ligne ouvre la fiche (clic, ou Entrée au clavier) : curseur et survol de crm.css, contour visible au focus clavier. */
+.tableau-catalogue-base tr.ligne-cliquable:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: -2px; }
 .tableau-catalogue-base tr.article-desactive { color: var(--texte2); }
 .devisbase-avis { display: flex; flex-direction: column; gap: var(--esp-3); }
 .devisbase-avis:empty { display: none; }
@@ -27,6 +27,22 @@
   .devisbase-familles .groupe-famille > .vide-discret, .devisbase-familles .groupe-famille > .devisbase-ajout-ligne, .devisbase-familles .groupe-famille > .devisbase-ajout { padding-left: var(--esp-4); }
   .devisbase-ajout .champ, .devisbase-ajout .champ-type-famille { flex: 1 1 100%; } /* champs les uns sous les autres */
   .devisbase-familles .bouton, .devisbase-familles .prop-vide, .devisbase-sans-famille .bouton { min-height: var(--h-ctrl); } /* 44 px au doigt (tokens.css) */
+}
+/* Fiche article (PR 3b-2) : fenêtre « Ajouter un article » / « Modifier l'article », même forme que celle de Devis 0.1.0. */
+.devisbase-fiche .erreur-champ:empty, .devisbase-fiche .devisbase-aide-ouvrage:empty { display: none; }
+.devisbase-fiche .devisbase-aide-ouvrage { margin: 0; color: var(--attention); }
+.devisbase-fiche .bloc-champ > .aide { margin: 0; }
+.devisbase-fiche .devisbase-ligne-champs > .bloc-champ { flex: 1 1 140px; }
+.devisbase-fiche .devisbase-prix-vente { margin: 0; color: var(--texte2); font-variant-numeric: tabular-nums; }
+.devisbase-fiche .devisbase-plus { align-self: flex-start; min-height: var(--h-ctrl-petit); padding: 0 var(--esp-3); border: 0; background: transparent; color: var(--accent-trait); font: inherit; cursor: pointer; }
+.devisbase-fiche .devisbase-plus:hover, .devisbase-fiche .devisbase-plus:focus-visible { text-decoration: underline; }
+.devisbase-fiche .devisbase-champs-rares[hidden], .devisbase-fiche .devisbase-conflit[hidden], .devisbase-fiche [data-bloc][hidden], .devisbase-fiche .devisbase-prix-vente[hidden] { display: none; }
+.devisbase-fiche .devisbase-conflit { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-3); }
+.devisbase-fiche .devisbase-conflit p { margin: 0; }
+.devisbase-fiche .champ-intelligent { width: 100%; }
+@media (max-width: 767px) {
+  .devisbase-fiche .devisbase-ligne-champs > .bloc-champ { flex: 1 1 100%; } /* champs les uns sous les autres */
+  .devisbase-dialogue-fiche .dialogue-pied .bouton, .devisbase-fiche .bouton, .devisbase-fiche .devisbase-plus { min-height: var(--h-ctrl); } /* 44 px au doigt (tokens.css) */
 }
 @media (max-width: 767px) {
   .tableau-catalogue-base thead { display: none; } /* chaque carte porte ses libellés ; le tri passe par le menu « Trier par » */

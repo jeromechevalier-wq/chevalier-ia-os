@@ -1,0 +1,163 @@
+// Devis 0.2.0, fiche article (PR 3b-2, 28/11/2026) : règles PURES de la fenêtre « Ajouter un article » / « Modifier l'article », sans DOM ni Firebase,
+// testées seules (tests/devisbase-ecriture.test.js). Le serveur (fonction devisBase) reste la seule porte : il valide, déduit le type de la famille, refuse
+// l'ouvrage et calcule le prix de vente qu'il range. Ici : la forme exacte de ce qui part (création, `patch` des seuls champs changés), les champs cachés selon
+// le type, les unités telles que le serveur les rend (m2 → « m² » à l'affichage seulement), le chemin des familles proposées, et l'APERÇU du prix de vente
+// pendant la saisie. Décision prise seul (nuit) : l'aperçu appelle prixVenteArticle de Devis 0.1.0, le MÊME fichier que le serveur importe (copie partagée
+// functions/partage/devis-ouvrages.js) : aucune règle recopiée ; le prix affiché dans la liste reste celui que le service rend.
+// Imports permis depuis Devis 0.1.0 (fichiers purs) : ouvrages.js, articles.js, familles.js. À déplacer dans un dossier commun quand Devis 0.1.0 sera retiré.
+import { prixVenteArticle } from '../devis/ouvrages.js';
+import { lireNombre, LIMITES } from '../devis/articles.js';
+import { cheminFamille } from '../devis/familles.js';
+import { normaliserNom, surligner } from '../crm/logique.js';
+import { euros, nombreOuNull } from './logique.js';
+
+export { LIMITES };
+export { MESSAGE_DESACTIVER } from '../devis/articles.js';
+
+/** Message du serveur pour une famille de type ouvrage (MESSAGE_OUVRAGE de devis-base.js ; un test vérifie l'égalité). */
+export const MESSAGE_OUVRAGE = 'Les ouvrages arrivent plus tard.';
+export const MESSAGE_UNITES = 'Les unités ne se chargent pas.';
+export const MESSAGE_ARTICLE_DISPARU = 'Cet article n’existe plus.';
+export const MESSAGE_CONFLIT_AIDE = '« Recharger la fiche » remet les valeurs enregistrées : ta saisie en cours sera perdue.';
+export const MESSAGE_ECHEC_DESACTIVER = 'L’article n’a pas pu être désactivé.';
+export const AIDE_MARGE = 'Vide : 20 %';
+
+/** Les champs de la fiche, dans l'ordre de l'écran (celui de Devis 0.1.0). Jamais `type` : il se déduit de la famille, côté serveur. */
+export const CHAMPS_FICHE = Object.freeze(['libelle', 'familleId', 'unite', 'prixAchat', 'marge', 'code', 'tauxTva', 'reference', 'marque', 'urlSource']);
+/** Champs repliés sous « Plus… ». */
+export const CHAMPS_RARES = Object.freeze(['reference', 'marque', 'urlSource']);
+const NOMBRES = new Set(['prixAchat', 'marge', 'tauxTva']);
+
+// ---------------------------------------------------------------- unités (valeurs du serveur, telles quelles)
+
+/** Décision prise seul (nuit) : seule exception d'affichage, m2 → « m² » et m3 → « m³ » ; la valeur envoyée reste celle du serveur. */
+export const LIBELLES_UNITE = Object.freeze({ m2: 'm²', m3: 'm³' });
+export const libelleUnite = (u) => LIBELLES_UNITE[u] ?? String(u ?? '');
+/** Unités rendues par lister_unites : seulement des textes non vides, sans doublon, dans l'ordre reçu. */
+export const unitesValides = (liste) => [...new Set((Array.isArray(liste) ? liste : []).filter((u) => typeof u === 'string' && u.trim()))];
+/** Unité proposée à la création : `u` s'il est dans la liste, sinon la première. */
+export const uniteParDefaut = (unites) => (unites.includes('u') ? 'u' : (unites[0] ?? ''));
+/** Valeurs du menu : la liste du serveur, plus l'unité actuelle de l'article si elle n'y est pas (jamais perdue en silence). */
+export const optionsUnite = (unites, actuelle = '') => (actuelle && !unites.includes(actuelle) ? [...unites, actuelle] : [...unites]);
+
+// ---------------------------------------------------------------- familles et type
+
+/** Type d'une famille (celui de sa famille de premier niveau) ; null si aucune ou non classée. `familles` = familles préparées (preparerFamille). */
+export function typeFamille(familles, id) {
+  if (!id) return null;
+  const liste = familles ?? [];
+  const f = liste.find((x) => x.id === id);
+  if (!f) return null;
+  const haut = f.parentId ? liste.find((x) => x.id === f.parentId) ?? f : f;
+  return haut.type || null;
+}
+
+/** Type qui commande l'écran : celui de la famille choisie ; sans famille typée, le type lu de l'article (le serveur garde l'ancien type quand on retire la famille). */
+export const typeEffectif = (familles, familleId, typeLu = '') => typeFamille(familles, familleId) || typeLu || null;
+/** Unité et prix d'achat cachés pour une ligne de texte. */
+export const sansPrixNiUnite = (type) => type === 'texte';
+
+/** Chemin affiché d'une famille dans le champ : « Parent › Sous-famille », « (désactivée) » si elle l'est. */
+export function libelleFamille(familles, id) {
+  const f = (familles ?? []).find((x) => x.id === id);
+  if (!f) return '';
+  const chemin = cheminFamille(familles, id);
+  return f.actif === false ? `${chemin} (désactivée)` : chemin;
+}
+
+/**
+ * Familles proposées pour une saisie : `[{ titre, resultats: [{ id, libelle, segments }] }]`, un groupe par famille de premier niveau.
+ * Familles ACTIVES seulement, plus la famille actuelle de l'article même désactivée (« (désactivée) »).
+ */
+export function groupesFamilles(familles, saisie = '', actuelle = '') {
+  const liste = familles ?? [];
+  const mots = normaliserNom(saisie).split(' ').filter(Boolean);
+  const garde = (f) => f.actif !== false || f.id === actuelle;
+  const groupes = [];
+  for (const haut of liste.filter((f) => !f.parentId)) {
+    // Une famille désactivée n'est plus proposée, ni ses sous-familles (comme Devis 0.1.0) ; seule exception : la famille actuelle de l'article.
+    const enfants = liste.filter((e) => e.parentId === haut.id && (haut.actif !== false ? garde(e) : e.id === actuelle));
+    const membres = [...(garde(haut) ? [haut] : []), ...enfants];
+    const resultats = membres.map((f) => ({ id: f.id, libelle: libelleFamille(liste, f.id) }))
+      .filter((r) => { const n = normaliserNom(r.libelle); return mots.every((m) => n.includes(m)); })
+      .map((r) => ({ ...r, segments: mots.length ? surligner(r.libelle, saisie) : null }));
+    if (resultats.length) groupes.push({ titre: haut.nom, resultats });
+  }
+  return groupes;
+}
+
+// ---------------------------------------------------------------- ce qui part au serveur
+
+const texte = (v) => (typeof v === 'string' ? v : (v === null || v === undefined ? '' : String(v)));
+const net = (v) => texte(v).replace(/[\s  ]+/g, ' ').trim();
+
+/** Champs visibles pour un type : tous, sauf unité et prix d'achat d'une ligne de texte. */
+export const champsVisibles = (type) => CHAMPS_FICHE.filter((c) => !(sansPrixNiUnite(type) && (c === 'unite' || c === 'prixAchat')));
+
+/**
+ * Création : `article` envoyé à creer_article. Toutes les clés visibles (vides en ''), textes tels que tapés (le serveur les lit, « 12,50 » compris).
+ * Jamais `type` ; ligne de texte : ni `unite` ni `prixAchat`.
+ */
+export function articleACreer(saisie, type) {
+  return Object.fromEntries(champsVisibles(type).map((c) => [c, texte(saisie?.[c])]));
+}
+
+/** Même valeur, au même format : nombres par leur valeur (vide et null = rien), textes après nettoyage des espaces (null et '' = rien). */
+function pareil(champ, saisi, lu) {
+  if (NOMBRES.has(champ)) {
+    const s = net(saisi);
+    const a = s ? lireNombre(s) : null;
+    if (s && a === null) return false; // illisible : il part, le serveur dira pourquoi
+    return a === nombreOuNull(lu);
+  }
+  return net(saisi) === net(lu);
+}
+
+/**
+ * Modification : `patch` = seulement les champs VISIBLES qui ont changé par rapport à l'article lu (lire_article). Jamais `type`, jamais un champ caché.
+ * Un article sans unité rangé dans une famille non texte : le menu montre une unité, qui diffère du vide lu, donc `unite` part.
+ */
+export function patchArticle(saisie, lu, type) {
+  const patch = {};
+  for (const c of champsVisibles(type)) if (!pareil(c, saisie?.[c], lu?.[c])) patch[c] = texte(saisie?.[c]);
+  return patch;
+}
+
+// ---------------------------------------------------------------- aperçu du prix de vente
+
+/** « 120,00 € » pendant la saisie (marge vide = défaut de Devis, 20 %) ; « — » si le prix d'achat est vide ou illisible, ou pour un texte ou un ouvrage. */
+export function apercuPrixVente(prixAchat, marge, type) {
+  if (type === 'texte' || type === 'ouvrage') return '—';
+  const achat = net(prixAchat) ? lireNombre(net(prixAchat)) : null;
+  if (achat === null || achat < 0) return '—';
+  const m = net(marge) ? lireNombre(net(marge)) : null;
+  if (net(marge) && m === null) return '—';
+  const p = prixVenteArticle({ prixAchat: achat, ...(m === null ? {} : { marge: m }) }, null);
+  return typeof p === 'number' && Number.isFinite(p) ? euros(p) : '—';
+}
+
+// ---------------------------------------------------------------- refus du serveur
+
+/** Champ de l'écran où montrer une clé d'erreur ; null = zone générale. `type` se montre sous la famille. */
+export const champDeErreur = (cle) => (cle === 'type' ? 'familleId' : (CHAMPS_FICHE.includes(cle) ? cle : null));
+
+/**
+ * Refus `{ erreurs }` → { parChamp: { champ: message }, general: [messages], premier: champ ou null, rares: vrai si « Plus… » doit se déplier }.
+ * Les messages sont ceux du serveur, tels quels. Champs cachés (`caches`) : leur message va dans la zone générale.
+ */
+export function repartirErreurs(erreurs, caches = []) {
+  const e = erreurs && typeof erreurs === 'object' ? erreurs : {};
+  const parChamp = {};
+  const general = [];
+  for (const [cle, m] of Object.entries(e)) {
+    if (typeof m !== 'string' || !m.trim()) continue;
+    const c = champDeErreur(cle);
+    if (c && !caches.includes(c)) parChamp[c] = parChamp[c] ? `${parChamp[c]} ${m}` : m;
+    else general.push(m);
+  }
+  const premier = CHAMPS_FICHE.find((c) => c in parChamp) ?? null;
+  return { parChamp, general, premier, rares: CHAMPS_RARES.some((c) => c in parChamp) };
+}
+
+/** Nombre lu → texte du champ (virgule française) ; prix à 2 décimales ; vide si absent. */
+export const enTexte = (n, decimales = null) => (typeof n === 'number' && Number.isFinite(n) ? (decimales === null ? String(n) : n.toFixed(decimales)).replace('.', ',') : '');

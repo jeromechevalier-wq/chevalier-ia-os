@@ -8,9 +8,10 @@ import { MODULES, MODULES_CLIENT } from '../js/os/modules.js';
 import { modulesDeLaMaison } from '../js/os/maison-modules.js';
 import { modulesDuPortail } from '../js/os/portail.js';
 import { devisBaseAllume, MESSAGE_ETEINT } from '../functions/src/devisbase-appel.js';
-import { MESSAGE_PAS_BRANCHEE, MESSAGE_PAS_INSTALLE, ACTIONS_DEVISBASE } from '../functions/src/base/devis-base.js';
+import { MESSAGE_PAS_BRANCHEE, MESSAGE_PAS_INSTALLE, ACTIONS_DEVISBASE, MESSAGE_OUVRAGE } from '../functions/src/base/devis-base.js';
 import { readFileSync } from 'node:fs';
 import * as L from '../js/modules/devisbase/logique.js';
+import * as F from '../js/modules/devisbase/fiche-logique.js';
 
 const ACHATS = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
 const ERREUR_DEUX = 'Le module « Devis 0.2.0 » ne s\'allume pas avec « Devis » : un seul des deux.';
@@ -111,6 +112,9 @@ describe('C9 messages de l\'écran = messages du serveur', () => {
     assert.equal(L.MESSAGE_PAS_BRANCHEE, MESSAGE_PAS_BRANCHEE);
     assert.equal(L.MESSAGE_PAS_INSTALLE, MESSAGE_PAS_INSTALLE);
   });
+  test('E6 le message « ouvrage » de la fiche article est celui du serveur (PR 3b-2)', () => {
+    assert.equal(F.MESSAGE_OUVRAGE, MESSAGE_OUVRAGE);
+  });
 });
 
 describe('E14 actions appelées par l\'écran = actions du service (PR 3b-1)', () => {
@@ -118,7 +122,7 @@ describe('E14 actions appelées par l\'écran = actions du service (PR 3b-1)', (
     const d = readFileSync(new URL('../js/modules/devisbase/donnees.js', import.meta.url), 'utf8');
     const bloc = /export const ACTIONS_APPELEES = Object\.freeze\(\[([\s\S]*?)\]\);/.exec(d);
     const appelees = [...bloc[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
-    assert.ok(appelees.length >= 6);
+    assert.ok(appelees.length >= 11); // PR 3b-2 : + lire_article, lister_unites, creer_article, modifier_article, activer_article
     for (const a of appelees) assert.ok(ACTIONS_DEVISBASE.includes(a), a);
     assert.equal((d.match(/httpsCallable\(/g) ?? []).length, 1);
   });

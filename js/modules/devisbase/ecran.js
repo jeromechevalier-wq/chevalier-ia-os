@@ -1,7 +1,8 @@
 // Devis 0.2.0, écran Catalogue EN LECTURE (PR 3a, 28/11/2026) : les articles de vente lus dans la base de l'espace par la fonction devisBase.
 // Chargement complet (familles, puis articles par pages, 5 000 au plus), puis tout dans le navigateur : recherche sans accents, filtre « Famille »,
-// vues « Liste | Archives » (Archives = articles désactivés), tri. Barre commune des listes (js/modules/crm/barre-liste.js). Aucune ligne ne s'ouvre :
-// la fiche et la création arrivent en PR 3b (Décision prise seul (nuit) : aucun bouton jaune en 3a, ni grisé).
+// vues « Liste | Archives » (Archives = articles désactivés), tri. Barre commune des listes (js/modules/crm/barre-liste.js).
+// PR 3b-2 : bouton jaune « + Article » (enteteListe, comme le Catalogue de Devis 0.1.0) et ligne cliquable (clic, ou Entrée au clavier) qui ouvre la fiche
+// (fiche-article.js) ; après une écriture réussie, la liste se relit par la même file que le signal (jamais deux chargements à la fois).
 // Trois états : chargement, cas vide, cas d'erreur (message lisible dans la page, avec le bouton qui convient). Direct : signal.js.
 import { h, icone, remplir } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
@@ -9,6 +10,7 @@ import { enteteListe, barreListe, basculeVues } from '../crm/barre-liste.js';
 import { boutonFiltres, fenetreFiltres } from '../crm/filtres.js';
 import { selecteurTri } from '../crm/composants.js';
 import * as D from './donnees.js';
+import { ouvrirFicheArticle, chargeurUnites } from './fiche-article.js';
 import { suivreSignal } from './signal.js';
 import {
   CRITERES_TRI, TRI_PAR_DEFAUT, VUES, MESSAGE_VIDE, MESSAGE_AUCUN, MESSAGE_ARCHIVES_VIDES, MESSAGE_INCOMPLET, ROUTE_SECTION_FAMILLES,
@@ -76,6 +78,7 @@ export function rendreEcran(conteneur) {
   let enCours = false;
   let encore = false;
   let arretSignal = null;
+  const obtenirUnites = chargeurUnites(); // lister_unites une fois par ouverture de l'écran
 
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const zone = h('div', { class: 'zone-tableau devisbase-zone' });
@@ -104,6 +107,13 @@ export function rendreEcran(conteneur) {
     rendre();
   }
   function changerVue(v) { vue = v; rendre(); }
+
+  /** Fiche d'un article (`id`) ou nouvelle fiche (sans `id`). */
+  function ouvrirFiche(id = null) {
+    if (quitte) return;
+    ouvrirFicheArticle({ id, familles: donnees?.familles ?? [], obtenirUnites, recharger: () => charger() });
+  }
+  const boutonAjout = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvel-article' }, onclick: () => ouvrirFiche() }, icone('plus', { taille: 16 }), 'Article');
 
   async function reverifier() {
     await D.espaceDuBadge(true); // badge neuf (accès donné entre-temps)
@@ -138,7 +148,12 @@ export function rendreEcran(conteneur) {
       return;
     }
     const entete = h('tr', {}, COLONNES.map((c) => h('th', { scope: 'col', class: c.montant ? 'col-montant' : '' }, c.libelle)));
-    const corps = lignes.map((a) => h('tr', { class: `ligne-liste${a.actif ? '' : ' article-desactive'}`, dataset: { id: a.id } }, COLONNES.map((c) => cellule(c, a, familles))));
+    // Ligne cliquable : clic, ou Entrée quand elle a le focus clavier ; nom lu « Modifier l'article <libellé> ».
+    const corps = lignes.map((a) => h('tr', {
+      class: `ligne-liste ligne-cliquable${a.actif ? '' : ' article-desactive'}`, dataset: { id: a.id }, tabindex: '0', 'aria-label': `Modifier l’article ${a.libelle}`,
+      onclick: () => ouvrirFiche(a.id),
+      onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); ouvrirFiche(a.id); } },
+    }, COLONNES.map((c) => cellule(c, a, familles))));
     remplir(zone, h('table', { class: 'tableau tableau-catalogue-base' }, h('thead', {}, entete), h('tbody', {}, corps)));
   }
 
@@ -171,7 +186,7 @@ export function rendreEcran(conteneur) {
   }
 
   conteneur.replaceChildren(h('div', { class: 'page page-liste page-devisbase', dataset: { module: 'devisbase' } },
-    enteteListe({ titre: TITRE, compteur }),
+    enteteListe({ titre: TITRE, compteur, actions: [boutonAjout] }),
     barre.element,
     avis,
     zone));

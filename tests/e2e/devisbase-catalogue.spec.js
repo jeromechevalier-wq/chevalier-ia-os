@@ -164,7 +164,9 @@ test('C5 liste : titre, compteur, colonnes, « Parent › Sous-famille », 120,0
   const texte = page.locator('tr[data-id="a5"]');
   for (const c of ['prixAchat', 'marge', 'prixVente', 'unite', 'famille', 'tauxTva']) await expect(texte.locator(`[data-colonne="${c}"]`)).toHaveText('—');
   await expect(prise.locator('.texte-2-lignes').first()).toHaveAttribute('title', 'Prise double');
-  await expect(page.locator('.page-devisbase .bouton-principal')).toHaveCount(0); // C11 : aucun bouton jaune « + Article » en 3a
+  // PR 3b-2 : un seul bouton jaune, « + Article » (assertion changée : 0 en 3a) ; la liste reste lue sans rien écrire tant qu'on n'ouvre pas de fiche.
+  await expect(page.locator('.page-devisbase .bouton-principal')).toHaveCount(1);
+  await expect(page.locator('.page-devisbase .bouton-principal')).toHaveText('Article');
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'C5-liste');
   expect(actionsRecues(appels).sort()).toEqual(['lister_articles', 'lister_familles']);
