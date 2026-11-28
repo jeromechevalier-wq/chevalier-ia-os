@@ -958,3 +958,23 @@ body.page-espace { background: #241b2e; color: #fff; }
 .console-schema-grue line { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
 .console-schema-avenir { opacity: .5; }
 .console-schema-pointilles polygon, .console-schema-pointilles rect { stroke-dasharray: 5 4; fill: none; }
+/* Console > Conformité (28/11/2026) : tableau sur ordinateur, une carte par ligne sur téléphone (sans défilement horizontal). */
+.console-conformite-cadre { overflow-x: auto; }
+.console-conformite { width: 100%; border-collapse: collapse; font-size: var(--fs-petit); }
+.console-conformite th { text-align: left; padding: var(--esp-3); color: var(--texte2); font-weight: var(--poids-moyen); border-bottom: 1px solid var(--bordure-forte); }
+.console-conformite td { padding: var(--esp-3); border-bottom: 1px solid var(--bordure); vertical-align: middle; overflow-wrap: anywhere; }
+.console-conformite .pastille-statut { white-space: normal; }
+.console-conformite-detail td { background: var(--panneau2); }
+.console-conformite-detail h3 { margin: 0 0 var(--esp-3); font-size: var(--fs-petit); }
+.console-conformite-defauts { margin: 0 0 var(--esp-3); padding-left: var(--esp-6); }
+@media (max-width: 767px) {
+  .console-conformite-cadre { overflow-x: visible; }
+  .console-conformite thead { display: none; }
+  .console-conformite, .console-conformite tbody, .console-conformite tr, .console-conformite td { display: block; width: 100%; box-sizing: border-box; }
+  .console-conformite-ligne { border: 1px solid var(--bordure); border-radius: var(--rayon); margin-top: var(--esp-4); padding: var(--esp-2) 0; }
+  .console-conformite-ligne td { display: flex; gap: var(--esp-3); justify-content: space-between; align-items: center; border-bottom: none; padding: var(--esp-2) var(--esp-4); min-width: 0; }
+  .console-conformite-ligne td::before { content: attr(data-titre); color: var(--texte2); flex: 0 0 45%; min-width: 0; }
+  .console-conformite-ligne td > * { min-width: 0; text-align: right; }
+  .console-conformite-detail td { border-radius: var(--rayon); margin-top: var(--esp-2); }
+  .console-conformite-ligne .bouton { min-height: 44px; }
+}
