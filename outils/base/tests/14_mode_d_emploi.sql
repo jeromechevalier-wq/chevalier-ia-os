@@ -145,6 +145,13 @@ begin
   insert into public.articles_vente (libelle, unite, prix_achat, code, famille_id)
   values ('Article MARQA', 'u', 10, 'ART-1', (select id from public.familles_articles where nom = 'Famille MARQA'));
 end $$;
+-- Les composants des ouvrages (015) : un ouvrage et sa ligne, dans un bloc À PART (cree_le = heure de la transaction : l'ouvrage doit être
+-- plus récent que « Article MARQA », pour que la première ligne d'articles_vente essayée plus bas reste l'article).
+do $$ begin
+  insert into public.articles_vente (libelle, unite, type) values ('Ouvrage MARQA', 'u', 'ouvrage');
+  insert into public.ouvrages_composants (ouvrage_id, composant_id, quantite, ordre)
+  values ((select id from public.articles_vente where libelle = 'Ouvrage MARQA'), (select id from public.articles_vente where libelle = 'Article MARQA'), 2, 1);
+end $$;
 grant select on a_valider to public;
 
 do $$
