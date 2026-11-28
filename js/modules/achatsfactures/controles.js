@@ -226,6 +226,12 @@ export function controleIban(f) {
 export function controleIbanHistorique(f, memeFournisseur, ibansConfirmes) {
   return indisponibleSiVerrou(historique(f, memeFournisseur, ibansConfirmes), ibansConfirmes);
 }
+/** Décision du 28/11/2026 : l'IBAN de la facture est comparé à « l'IBAN confirmé du fournisseur » (`REF` = sa confirmation ACTIVE la plus récente, même définition que `fournisseursDuVolet`).
+ *  - la facture porte `REF` → vert ;
+ *  - elle porte un autre IBAN → ROUGE par défaut (« n’est pas celui confirmé », ou « révoqué » si cet IBAN a une confirmation révoquée qui n'est pas plus ancienne que `REF` : cette révocation gagne sur toute preuve d'ancienneté), sans bloquer « Accepter » ;
+ *  - ORANGE « Ancien IBAN… » seulement si l'ancienneté est PROUVÉE : autre confirmation active de cet IBAN, confirmation révoquée antérieure à `REF`,
+ *    ou facture ACCEPTÉE de ce fournisseur avec cet IBAN, décidée avant la confirmation de `REF` ;
+ *  - aucune confirmation active : règles précédentes inchangées. */
 function historique(f, memeFournisseur, ibansConfirmes) {
   const base = { id: 'iban-historique', titre: 'IBAN et historique du fournisseur' };
   const iban = ibanFacture(f);
@@ -234,10 +240,20 @@ function historique(f, memeFournisseur, ibansConfirmes) {
   if (!siren) return { ...base, etat: 'indisponible', phrase: 'SIRET du fournisseur non lu : impossible de retrouver ses factures précédentes.' };
   // IBAN confirmé à la main : la confirmation d'un autre SIREN est traitée par « IBAN partagé » ; ici seule celle de CE fournisseur compte.
   const mesConfirmations = confirmationsDe(ibansConfirmes, iban).filter((c) => c.siren === siren);
-  const active = mesConfirmations.find((c) => !c.revoque_le);
-  if (active) return { ...base, etat: 'ok', phrase: `IBAN confirmé à la main pour ce fournisseur${active.confirme_le ? ` le ${dateFr(active.confirme_le)}` : ''}${active.moyen_verification ? ` (${active.moyen_verification})` : ''}.` };
-  const derniere = [...mesConfirmations].sort((a, b) => (b.revoque_le ?? '').localeCompare(a.revoque_le ?? ''))[0];
-  if (derniere) return { ...base, etat: 'anomalie', phrase: `Cet IBAN a été révoqué le ${dateFr(derniere.revoque_le ?? null)}${derniere.motif_revocation ? ` (${derniere.motif_revocation})` : ''} : appelle avant d’accepter.` };
+  const ref = confirmationDeReference(ibansConfirmes, siren, iban);
+  if (ref) {
+    if (normaliserIban(ref.iban) === iban) return { ...base, etat: 'ok', phrase: phraseConfirme(ref) };
+    const tRef = instant(ref.confirme_le);
+    // Une confirmation RÉVOQUÉE de cet IBAN qui n'est pas prouvée plus ancienne que REF (confirmée après, ou date illisible) gagne sur toute preuve d'ancienneté : rouge « révoqué ».
+    if (mesConfirmations.some((c) => c.revoque_le && !avantRef(c.confirme_le, tRef))) return { ...base, etat: 'anomalie', phrase: phraseRevoque(mesConfirmations) };
+    const ancien = mesConfirmations.some((c) => !c.revoque_le)
+      || mesConfirmations.some((c) => c.revoque_le && avantRef(c.confirme_le, tRef))
+      || (Array.isArray(memeFournisseur) && memeFournisseur.some((a) => a.id !== f.id && a.statut === 'acceptee' && normaliserIban(a.iban_normalise) === iban && avantRef(a.date_decision, tRef)));
+    if (ancien) return { ...base, etat: 'alerte', phrase: `Ancien IBAN : le fournisseur en a confirmé un nouveau le ${dateFr(ref.confirme_le ?? null)}. Vérifie lequel payer.` };
+    if (mesConfirmations.length) return { ...base, etat: 'anomalie', phrase: phraseRevoque(mesConfirmations) };
+    return { ...base, etat: 'anomalie', phrase: 'Cet IBAN n’est pas celui confirmé pour ce fournisseur : appelle-le sur un numéro que tu connais déjà avant d’accepter.' };
+  }
+  if (mesConfirmations.length) return { ...base, etat: 'anomalie', phrase: phraseRevoque(mesConfirmations) };
   if (memeFournisseur === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Vérification indisponible : les factures précédentes de ce fournisseur n’ont pas pu être lues. Réessaie avant d’accepter.' };
   const connus = new Set(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee').map((a) => normaliserIban(a.iban_normalise)).filter((x) => !!x));
   if (connus.size === 0) return { ...base, etat: 'alerte', phrase: phrasePremierIban(ibansConfirmes, siren) };
@@ -245,11 +261,33 @@ function historique(f, memeFournisseur, ibansConfirmes) {
   return { ...base, etat: 'anomalie', phrase: 'L’IBAN a changé depuis les factures précédentes de ce fournisseur : appelle-le sur un numéro que tu connais déjà avant d’accepter.' };
 }
 
-/** Aucune facture acceptée pour comparer (correction du 28/11/2026, même état orange) : « Premier IBAN vu » seulement si ce fournisseur n'a AUCUN IBAN confirmé.
- *  Sinon la phrase dit que cet IBAN n'est pas celui qu'on connaît (sans quoi la fiche « IBAN confirmé : Oui » ou l'alerte « IBAN changé récemment » la contrediraient). */
+/** Instant d'une date (une date absente ou illisible vaut « la plus ancienne » : jamais de comparaison de chaînes). */
+const instant = (x) => { const t = x ? Date.parse(x) : NaN; return Number.isNaN(t) ? -Infinity : t; };
+/** Preuve d'ancienneté : une date LISIBLE strictement avant celle de l'IBAN confirmé actuel (sans date, rien n'est prouvé : rouge). */
+const avantRef = (x, tRef) => { const t = instant(x); return t !== -Infinity && t < tRef; };
+
+/** Confirmation ACTIVE la plus récente de ce SIREN (null s'il n'y en a pas). À date égale, celle qui porte l'IBAN de la facture gagne. */
+function confirmationDeReference(ibansConfirmes, siren, iban) {
+  let ref = null;
+  for (const c of (ibansConfirmes ?? []).filter((x) => x.siren === siren && !x.revoque_le)) {
+    if (!ref) { ref = c; continue; }
+    const a = instant(c.confirme_le), b = instant(ref.confirme_le);
+    if (a > b || (a === b && normaliserIban(c.iban) === iban)) ref = c;
+  }
+  return ref;
+}
+
+const phraseConfirme = (c) => `IBAN confirmé à la main pour ce fournisseur${c.confirme_le ? ` le ${dateFr(c.confirme_le)}` : ''}${c.moyen_verification ? ` (${c.moyen_verification})` : ''}.`;
+
+function phraseRevoque(mesConfirmations) {
+  const derniere = [...mesConfirmations].sort((a, b) => (b.revoque_le ?? '').localeCompare(a.revoque_le ?? ''))[0];
+  return `Cet IBAN a été révoqué le ${dateFr(derniere.revoque_le ?? null)}${derniere.motif_revocation ? ` (${derniere.motif_revocation})` : ''} : appelle avant d’accepter.`;
+}
+
+/** Aucune facture acceptée pour comparer et AUCUNE confirmation active pour ce fournisseur (le cas « un autre IBAN est confirmé » est traité plus haut, en rouge, décision du 28/11/2026) :
+ *  « Nouvel IBAN » si un ancien IBAN confirmé a été retiré, sinon « Premier IBAN vu ». Toujours orange. */
 function phrasePremierIban(ibansConfirmes, siren) {
   const autres = (ibansConfirmes ?? []).filter((c) => c.siren === siren);
-  if (autres.some((c) => !c.revoque_le)) return 'Cet IBAN n’est pas celui confirmé pour ce fournisseur : appelle-le sur un numéro que tu connais déjà avant d’accepter.';
   if (autres.length) return 'Nouvel IBAN pour ce fournisseur : son ancien IBAN confirmé a été retiré et celui-ci n’est pas encore confirmé. Appelle-le sur un numéro que tu connais déjà avant d’accepter.';
   return 'Premier IBAN vu pour ce fournisseur : aucune facture acceptée ne permet de le comparer.';
 }
