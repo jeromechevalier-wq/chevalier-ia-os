@@ -2,7 +2,7 @@
 // sans « Monter / Descendre » ni prix forcé : recherche d'un article à ajouter, liste des composants (quantité, total, retrait), résumé, alertes.
 // Règle du 28/11/2026 (une porte par action) : AUCUN calcul de prix ici. Chaque geste part tout de suite au service devisBase (ajouter_composant,
 // modifier_composant, retirer_composant), qui contrôle, enregistre et rend la composition et ses prix ; l'écran affiche ces nombres tels quels.
-// Décision prise seul : un geste = un enregistrement (écart à la règle du 30/10/2026 « rien n'est écrit avant Enregistrer », voir la PR).
+// Un geste = un enregistrement : décision de Jérôme du 28/11/2026 : chaque geste s'enregistre (docs/consignes-ui.md, fenêtre Composition).
 // Un seul geste à la fois (file) : chacun part avec l'`attendu` rendu par le précédent ; « Enregistrer » de la fiche attend la file (`attendre()`).
 import { h, icone, remplir } from '../../os/ui.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
@@ -11,7 +11,7 @@ import { classerErreurAppel, euros, nombreOuNull } from './logique.js';
 import * as F from './fiche-logique.js';
 
 /**
- * `ouvrageId` ; `depart` = { composants, calcul } de lire_ouvrage ; `obtenirArticles()` = les articles déjà chargés par l'écran (relus à chaque frappe) ;
+ * `articleComposeId` ; `depart` = { composants, calcul } de lire_ouvrage ; `obtenirArticles()` = les articles déjà chargés par l'écran (relus à chaque frappe) ;
  * `lireAttendu()` / `poserAttendu(v)` = l'« attendu » partagé avec la fiche ; `surCode(code)` = 'conflit' ou 'introuvable' (la fiche montre « Recharger la fiche » ou grise) ;
  * `surEcrit()` = après chaque geste réussi (relecture du Catalogue).
  * Rend { element, attendre(), occupe(), aDesSaisies(), validerEtAttendre(), focusRecherche(), poser({ composants, calcul }), reinitialiser(r), griser() } :
@@ -22,7 +22,7 @@ import * as F from './fiche-logique.js';
 /** Double clic : temps pendant lequel le 2e appui ne ferme pas la confirmation qui vient de s'ouvrir. */
 const DELAI_DOUBLE_CLIC = 500;
 
-export function blocComposition({ ouvrageId, depart = {}, obtenirArticles = () => [], lireAttendu, poserAttendu, surCode = () => {}, surEcrit = () => {} }) {
+export function blocComposition({ articleComposeId, depart = {}, obtenirArticles = () => [], lireAttendu, poserAttendu, surCode = () => {}, surEcrit = () => {} }) {
   let composants = [];
   let calcul = null;
   let grise = false;
@@ -41,8 +41,8 @@ export function blocComposition({ ouvrageId, depart = {}, obtenirArticles = () =
   const resultats = h('ul', { class: 'resultats-composants', role: 'listbox', 'aria-label': 'Articles trouvés', hidden: true });
   const erreurRecherche = h('p', { class: 'erreur erreur-champ', role: 'alert', dataset: { erreur: 'composantId' } });
   const zoneListe = h('div', { class: 'liste-composants' });
-  const resume = h('dl', { class: 'resume-ouvrage', 'aria-live': 'polite', dataset: { zone: 'resume-ouvrage' } });
-  const alertes = h('div', { class: 'devisbase-alertes-ouvrage', dataset: { zone: 'alertes-ouvrage' } });
+  const resume = h('dl', { class: 'resume-compose', 'aria-live': 'polite', dataset: { zone: 'resume-compose' } });
+  const alertes = h('div', { class: 'devisbase-alertes-compose', dataset: { zone: 'alertes-compose' } });
   const general = h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'composition' } });
 
   const element = h('section', { class: 'editeur-ouvrage devisbase-composition pile', 'aria-label': 'Composants de l’ouvrage', dataset: { zone: 'composition' } },
@@ -105,7 +105,7 @@ export function blocComposition({ ouvrageId, depart = {}, obtenirArticles = () =
     return enchainer(async () => {
       effacerMessages();
       try {
-        const ok = traiter(await D.ajouterComposant(ouvrageId, composantId, '1', lireAttendu()));
+        const ok = traiter(await D.ajouterComposant(articleComposeId, composantId, '1', lireAttendu()));
         if (!estChampQuantite(document.activeElement)) recherche.focus(); // ne pas reprendre le focus à une quantité en cours de frappe
         return ok;
       } catch (e) { panne(e); return false; } finally { enAjout.delete(composantId); }
@@ -133,7 +133,7 @@ export function blocComposition({ ouvrageId, depart = {}, obtenirArticles = () =
       champ.erreur.textContent = '';
       champ.input.classList.remove('invalide');
       try {
-        const ok = traiter(await D.modifierComposant(ouvrageId, c.composantId, saisie.trim(), lireAttendu()), { quantite: champ });
+        const ok = traiter(await D.modifierComposant(articleComposeId, c.composantId, saisie.trim(), lireAttendu()), { quantite: champ });
         if (!ok) champ.refusee = saisie;
         return ok;
       } catch (e) { panne(e); return false; } finally { champ.enCours = false; }
@@ -161,13 +161,13 @@ export function blocComposition({ ouvrageId, depart = {}, obtenirArticles = () =
       faire: () => enchainer(async () => {
         effacerMessages();
         let r;
-        try { r = await D.retirerComposant(ouvrageId, c.composantId, lireAttendu()); } catch (e) { panne(e); throw e; }
+        try { r = await D.retirerComposant(articleComposeId, c.composantId, lireAttendu()); } catch (e) { panne(e); throw e; }
         if (!traiter(r)) throw new Error('refus');
       }),
       // L'attendu COURANT au moment du clic (un autre geste a pu passer entre-temps).
       defaire: () => enchainer(async () => {
         effacerMessages();
-        if (!traiter(await D.ajouterComposant(ouvrageId, c.composantId, quantite, lireAttendu()))) throw new Error('refus');
+        if (!traiter(await D.ajouterComposant(articleComposeId, c.composantId, quantite, lireAttendu()))) throw new Error('refus');
       }),
       messageFait: 'Composant retiré',
       messageErreur: F.MESSAGE_ECHEC_RETRAIT,
@@ -177,7 +177,7 @@ export function blocComposition({ ouvrageId, depart = {}, obtenirArticles = () =
   // ———————————————————— dessin
   function dessinerResultats() {
     const texte = recherche.value;
-    const trouves = F.resultatsComposants(obtenirArticles(), texte, ouvrageId, composants.map((c) => c.composantId));
+    const trouves = F.resultatsComposants(obtenirArticles(), texte, articleComposeId, composants.map((c) => c.composantId));
     if (!texte.trim()) { remplir(resultats); resultats.hidden = true; return; }
     resultats.hidden = false;
     remplir(resultats, ...(trouves.length

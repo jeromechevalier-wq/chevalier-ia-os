@@ -5,6 +5,7 @@
 // À déplacer dans un dossier commun quand Devis 0.1.0 sera retiré. Le prix de vente n'est PLUS calculé ici (PR 3b-1, règle « une porte par action » du 28/11/2026) :
 // le service devisBase le rend avec chaque article (`prixVente`, `margeAppliquee`) ; l'écran et l'export l'affichent tels quels.
 import { cheminFamille, idsAvecSousFamilles } from '../devis/familles.js';
+import { libelleTypeBase, TYPE_COMPOSE, TYPE_TEXTE_BASE } from './types-base.js';
 
 // ---------------------------------------------------------------- messages connus du serveur (recopiés : le navigateur n'importe pas functions/ ; un test vérifie l'égalité)
 
@@ -112,11 +113,11 @@ export function preparerArticle(brut) {
   // Affichage seulement : « — » dans la colonne Prix d'achat d'une ligne de texte ou sans prix d'achat (aucun calcul de prix ici).
   a.sansPrix = (a.type === 'texte' || a.prixAchat === null) && a.prixVenteForce === null;
   // Ouvrage (PR 3c-2) : les nombres calculés par le service, gardés tels quels (convertis en nombres, jamais recalculés).
-  if (a.type === 'ouvrage') a.ouvrage = preparerOuvrage(brut?.ouvrage);
+  if (a.type === TYPE_COMPOSE) a.composition = preparerOuvrage(brut?.composition);
   return a;
 }
 
-/** Résumé d'un ouvrage reçu (`ouvrage` d'un article, ou `calcul` de lire_ouvrage) → { prixAchat, prixVente, margeBrute, tauxMarge, nombreComposants, alertes }. */
+/** Résumé d'un ouvrage reçu (`composition` d'un article, ou `calcul` de lire_ouvrage) → { prixAchat, prixVente, margeBrute, tauxMarge, nombreComposants, alertes }. */
 export function preparerOuvrage(brut) {
   const o = brut && typeof brut === 'object' ? brut : {};
   return {
@@ -125,7 +126,7 @@ export function preparerOuvrage(brut) {
   };
 }
 /** Prix d'achat montré (Catalogue, export) : celui calculé par le service pour un ouvrage (« déboursé sec »), sinon celui de l'article. */
-export const prixAchatMontre = (a) => (a?.ouvrage ? a.ouvrage.prixAchat : a?.prixAchat ?? null);
+export const prixAchatMontre = (a) => (a?.composition ? a.composition.prixAchat : a?.prixAchat ?? null);
 
 /** Famille reçue → { id, nom, parentId?, type, actif, modifieLe } (forme des règles de familles.js ; `modifieLe` sert d'« attendu » aux écritures des Réglages). */
 export function preparerFamille(brut) {
@@ -233,8 +234,10 @@ export function celluleCsv(c) {
 }
 export const construireCsv = (entetes, lignes) => BOM + [entetes, ...lignes].map((l) => l.map(celluleCsv).join(SEPARATEUR)).join(FIN_DE_LIGNE) + FIN_DE_LIGNE;
 
-const LIBELLES_TYPE = Object.freeze({ fourniture: 'Fourniture', main_oeuvre: 'Main d’œuvre', ouvrage: 'Ouvrage', sous_traitance: 'Sous-traitance', materiel: 'Matériel', texte: 'Texte', divers: 'Divers' });
-export const libelleType = (t) => LIBELLES_TYPE[t] ?? texte(t);
+// PR 7a : la base parle en CODES de type (type01…, compose, texte) ; le mot affiché vient de types-base.js (sans réglage : les mots d'avant).
+// Ordre de l'écran inchangé (« Texte » avant « Divers »).
+const ORDRE_TYPES_ECRAN = Object.freeze(['type01', 'type02', TYPE_COMPOSE, 'type03', 'type04', TYPE_TEXTE_BASE, 'type05']);
+export const libelleType = (t) => libelleTypeBase(t) || texte(t);
 
 const FORMAT_JOUR = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' });
 /** Date ISO → « JJ/MM/AAAA » (heure de Paris) ; vide si illisible. */
@@ -281,7 +284,7 @@ export const MESSAGE_LECTURE_FAMILLES = 'Les familles ne se chargent pas.';
 export const MESSAGE_REFUS_INCONNU = 'La base a refusé la demande.';
 export const ROUTE_SECTION_FAMILLES = 'reglages/devisbase/reglages-familles-devisbase';
 /** « Type d'article » d'une nouvelle famille de premier niveau : les 7 types, puis « Aucun (non classé) » (valeur vide). */
-export const OPTIONS_TYPE_FAMILLE = Object.freeze([...Object.entries(LIBELLES_TYPE).map(([valeur, libelle]) => ({ valeur, libelle })), { valeur: '', libelle: 'Aucun (non classé)' }]);
+export const OPTIONS_TYPE_FAMILLE = Object.freeze([...ORDRE_TYPES_ECRAN.map((valeur) => ({ valeur, libelle: libelleTypeBase(valeur) })), { valeur: '', libelle: 'Aucun (non classé)' }]);
 /** Petit texte sous le nom d'une famille de premier niveau : « type Fourniture », ou « non classé ». */
 export const texteTypeFamille = (type) => (type ? `type ${libelleType(type)}` : 'non classé');
 /** Nom nettoyé (espaces réduits), comme le serveur le range. */

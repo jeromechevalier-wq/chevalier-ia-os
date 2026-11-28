@@ -13,6 +13,8 @@ import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 const SOURCE_FAMILLES = readFileSync(new URL('../../js/modules/devis/familles.js', import.meta.url), 'utf8').replace(/^export /gm, '');
 // eslint-disable-next-line no-new-func
 const { FAMILLES_PAR_DEFAUT, typeDeFamille } = new Function(`${SOURCE_FAMILLES}\nreturn { FAMILLES_PAR_DEFAUT, typeDeFamille };`)();
+// PR 7a : le faux service parle en CODES de type, comme le vrai (types-base.js : versBase) ; les familles de départ de 0.1.0 donnent les anciens types.
+const VERS_BASE = { fourniture: 'type01', main_oeuvre: 'type02', ouvrage: 'compose', sous_traitance: 'type03', materiel: 'type04', divers: 'type05', texte: 'texte' };
 
 const DOSSIER = fileURLToPath(new URL('./captures/devisbase/', import.meta.url));
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
@@ -55,14 +57,14 @@ const PRIX = {
 };
 
 /**
- * Faux service avec état. `composants` = { ouvrageId: [{ composantId, quantite }] } ; `prix` = table des prix (PRIX par défaut) ;
+ * Faux service avec état. `composants` = { articleComposeId: [{ composantId, quantite }] } ; `prix` = table des prix (PRIX par défaut) ;
  * `forcer(corps, etat)` : réponse imposée ; `retard(corps)` : ms d'attente. Rend { appels, etat }.
  */
 async function simulerServeur(page, { articles = [], composants = {}, prix = PRIX, forcer = null, retard = null } = {}) {
   const appels = [];
   let horloge = 0;
   const date = () => new Date(Date.UTC(2026, 10, 28, 10, 0, 0, ++horloge)).toISOString();
-  const premiers = FAMILLES_PAR_DEFAUT.filter((f) => !f.parentId).map((f) => ({ id: `u-${f.id}`, nom: f.nom, parentId: null, type: typeDeFamille(FAMILLES_PAR_DEFAUT, f.id), cleDepart: f.id, actif: true, modifieLe: '2026-11-28T09:00:00.000Z' }));
+  const premiers = FAMILLES_PAR_DEFAUT.filter((f) => !f.parentId).map((f) => ({ id: `u-${f.id}`, nom: f.nom, parentId: null, type: VERS_BASE[typeDeFamille(FAMILLES_PAR_DEFAUT, f.id)], cleDepart: f.id, actif: true, modifieLe: '2026-11-28T09:00:00.000Z' }));
   const sous = FAMILLES_PAR_DEFAUT.filter((f) => f.parentId).map((f) => ({ id: `u-${f.id}`, nom: f.nom, parentId: `u-${f.parentId}`, type: null, cleDepart: f.id, actif: true, modifieLe: '2026-11-28T09:00:00.000Z' }));
   const etat = { familles: [...premiers, ...sous], articles: articles.map((a) => ({ ...a })), composants: Object.fromEntries(Object.entries(composants).map(([k, v]) => [k, v.map((c) => ({ ...c }))])) };
   const typeDe = (fid) => { const f = etat.familles.find((x) => x.id === fid); if (!f) return null; const haut = f.parentId ? etat.familles.find((x) => x.id === f.parentId) : f; return haut?.type ?? null; };
@@ -71,11 +73,11 @@ async function simulerServeur(page, { articles = [], composants = {}, prix = PRI
   const entree = (id) => prix[lignes(id).map((c) => `${c.composantId}:${c.quantite}`).join(',')] ?? { prixAchat: null, prixVente: null, margeBrute: null, tauxMarge: null, alertes: [], totaux: {} };
   const resume = (id) => { const { totaux, ...r } = entree(id); return { ...r, nombreComposants: lignes(id).length }; };
   const rendu = (a) => {
-    if (a.type === 'ouvrage') { const r = resume(a.id); return { ...a, prixAchat: null, prixVente: r.prixVente, margeAppliquee: null, ouvrage: r }; }
+    if (a.type === 'compose') { const r = resume(a.id); return { ...a, prixAchat: null, prixVente: r.prixVente, margeAppliquee: null, composition: r }; }
     if (a.type === 'texte' || a.prixAchat === null) return { ...a, prixVente: null, margeAppliquee: null };
     return { ...a }; // prixVente donné par le scénario
   };
-  const reponseOuvrage = (a) => {
+  const reponseCompose = (a) => {
     const e = entree(a.id);
     return ok({
       ok: true, article: rendu(a), calcul: resume(a.id),
@@ -100,21 +102,21 @@ async function simulerServeur(page, { articles = [], composants = {}, prix = PRI
     if (c.action === 'creer_article') {
       const s = c.article ?? {};
       const type = typeDe(s.familleId) ?? null;
-      const a = { id: `n${horloge}`, libelle: s.libelle.trim(), unite: s.unite, prixAchat: type === 'ouvrage' ? null : (s.prixAchat || null), code: s.code, tauxTva: s.tauxTva || null, type, prixVenteForce: null,
+      const a = { id: `n${horloge}`, libelle: s.libelle.trim(), unite: s.unite, prixAchat: type === 'compose' ? null : (s.prixAchat || null), code: s.code, tauxTva: s.tauxTva || null, type, prixVenteForce: null,
         marge: s.marge || null, reference: s.reference, marque: s.marque, familleId: s.familleId || null, urlSource: s.urlSource || null, actif: true, creeLe: date(), modifieLe: date() };
       etat.articles.push(a);
       return route.fulfill(ok({ ok: true, article: rendu(a) }));
     }
-    const a = etat.articles.find((x) => x.id === (c.ouvrageId ?? c.id));
+    const a = etat.articles.find((x) => x.id === (c.articleComposeId ?? c.id));
     if (!a) return route.fulfill(refus({ general: MESSAGE_INTROUVABLE }, 'introuvable'));
     if (c.action === 'lire_article') return route.fulfill(ok({ ok: true, article: rendu(a) }));
-    if (c.action === 'lire_ouvrage') return route.fulfill(reponseOuvrage(a));
+    if (c.action === 'lire_ouvrage') return route.fulfill(reponseCompose(a));
     if (c.action === 'lire_prix_reel') return route.fulfill(ok({ ok: true, article: { ...rendu(a), prixReel: null }, liens: [], resume: null, lignes: [] })); // PR 5-2 : aucun lien
     if (c.attendu !== a.modifieLe) return route.fulfill(refus({ general: MESSAGE_CONFLIT }, 'conflit'));
     const q = (v) => Number(String(v).replace(',', '.'));
-    if (c.action === 'ajouter_composant') { etat.composants[a.id] = [...lignes(a.id), { composantId: c.composantId, quantite: q(c.quantite) }]; a.modifieLe = date(); return route.fulfill(reponseOuvrage(a)); }
-    if (c.action === 'modifier_composant') { lignes(a.id).find((x) => x.composantId === c.composantId).quantite = q(c.quantite); a.modifieLe = date(); return route.fulfill(reponseOuvrage(a)); }
-    if (c.action === 'retirer_composant') { etat.composants[a.id] = lignes(a.id).filter((x) => x.composantId !== c.composantId); a.modifieLe = date(); return route.fulfill(reponseOuvrage(a)); }
+    if (c.action === 'ajouter_composant') { etat.composants[a.id] = [...lignes(a.id), { composantId: c.composantId, quantite: q(c.quantite) }]; a.modifieLe = date(); return route.fulfill(reponseCompose(a)); }
+    if (c.action === 'modifier_composant') { lignes(a.id).find((x) => x.composantId === c.composantId).quantite = q(c.quantite); a.modifieLe = date(); return route.fulfill(reponseCompose(a)); }
+    if (c.action === 'retirer_composant') { etat.composants[a.id] = lignes(a.id).filter((x) => x.composantId !== c.composantId); a.modifieLe = date(); return route.fulfill(reponseCompose(a)); }
     if (c.action === 'modifier_article') { Object.assign(a, c.patch, { modifieLe: date() }); return route.fulfill(ok({ ok: true, article: rendu(a) })); }
     return route.fulfill(erreurServeur(400, 'INVALID_ARGUMENT', 'Demande invalide.'));
   });
@@ -122,12 +124,12 @@ async function simulerServeur(page, { articles = [], composants = {}, prix = PRI
 }
 
 const base = { code: '', tauxTva: '20.00', prixVenteForce: null, reference: '', marque: '', urlSource: null, actif: true, creeLe: '2026-11-01T09:00:00.000Z', modifieLe: '2026-11-01T09:00:00.000Z' };
-const PRISE = { ...base, id: 'a1', libelle: 'Prise double', unite: 'u', prixAchat: '100.00', marge: '20.00', prixVente: 120, margeAppliquee: 20, type: 'fourniture', familleId: 'u-famille-1-8' };
-const SIMPLE = { ...base, id: 'a2', libelle: 'Prise simple', unite: 'u', prixAchat: '50.00', marge: '20.00', prixVente: 60, margeAppliquee: 20, type: 'fourniture', familleId: 'u-famille-1-8' };
-const ETANCHE = { ...base, id: 'a3', libelle: 'Prise étanche', unite: 'u', prixAchat: '80.00', marge: '20.00', prixVente: 96, margeAppliquee: 20, type: 'fourniture', familleId: 'u-famille-1-8', actif: false };
+const PRISE = { ...base, id: 'a1', libelle: 'Prise double', unite: 'u', prixAchat: '100.00', marge: '20.00', prixVente: 120, margeAppliquee: 20, type: 'type01', familleId: 'u-famille-1-8' };
+const SIMPLE = { ...base, id: 'a2', libelle: 'Prise simple', unite: 'u', prixAchat: '50.00', marge: '20.00', prixVente: 60, margeAppliquee: 20, type: 'type01', familleId: 'u-famille-1-8' };
+const ETANCHE = { ...base, id: 'a3', libelle: 'Prise étanche', unite: 'u', prixAchat: '80.00', marge: '20.00', prixVente: 96, margeAppliquee: 20, type: 'type01', familleId: 'u-famille-1-8', actif: false };
 const MENTION = { ...base, id: 't1', libelle: 'Prise : mention', unite: null, prixAchat: null, marge: null, type: 'texte', familleId: 'u-famille-6' };
-const AUTRE_OUVRAGE = { ...base, id: 'o2', libelle: 'Prise en ouvrage', unite: 'u', prixAchat: null, marge: null, type: 'ouvrage', familleId: 'u-famille-3' };
-const OUVRAGE = { ...base, id: 'o1', libelle: 'Pose de prises', unite: 'u', prixAchat: null, marge: null, type: 'ouvrage', familleId: 'u-famille-3', modifieLe: '2026-11-02T09:00:00.000Z' };
+const AUTRE_OUVRAGE = { ...base, id: 'o2', libelle: 'Prise en ouvrage', unite: 'u', prixAchat: null, marge: null, type: 'compose', familleId: 'u-famille-3' };
+const OUVRAGE = { ...base, id: 'o1', libelle: 'Pose de prises', unite: 'u', prixAchat: null, marge: null, type: 'compose', familleId: 'u-famille-3', modifieLe: '2026-11-02T09:00:00.000Z' };
 const CATALOGUE = [PRISE, SIMPLE, ETANCHE, MENTION, AUTRE_OUVRAGE, OUVRAGE];
 
 async function poserBadge(page) {
@@ -216,7 +218,7 @@ test('O2 ajouter un composant : envoi exact, liste et résumé tels que rendus ;
   await expect(fiche(page)).toBeVisible();
   await resultats.filter({ hasText: 'Prise double' }).click();
   await expect(quantite(page, 'Prise double')).toHaveValue('1');
-  expect(appels.filter((a) => a.action === 'ajouter_composant')).toEqual([{ action: 'ajouter_composant', ouvrageId: 'o1', composantId: 'a1', quantite: '1', attendu: OUVRAGE.modifieLe }]);
+  expect(appels.filter((a) => a.action === 'ajouter_composant')).toEqual([{ action: 'ajouter_composant', articleComposeId: 'o1', composantId: 'a1', quantite: '1', attendu: OUVRAGE.modifieLe }]);
   await expect(bloc(page).locator('li.composant[data-composant-id="a1"] [data-role="total"]')).toHaveText(eur('120,00'));
   await expect(resume(page, 'prix-vente')).toHaveText(eur('120,00'));
   await expect(resume(page, 'debours')).toHaveText(eur('100,00'));
@@ -246,7 +248,7 @@ test('O3 quantité : « 2,5 » puis Entrée puis perte du focus = un seul modifi
   await quantite(page, 'Prise double').blur(); // pendant l'appel
   await expect(resume(page, 'prix-vente')).toHaveText(eur('300,00'));
   await expect(fiche(page)).toBeVisible();
-  expect(appels.filter((a) => a.action === 'modifier_composant')).toEqual([{ action: 'modifier_composant', ouvrageId: 'o1', composantId: 'a1', quantite: '2,5', attendu }]);
+  expect(appels.filter((a) => a.action === 'modifier_composant')).toEqual([{ action: 'modifier_composant', articleComposeId: 'o1', composantId: 'a1', quantite: '2,5', attendu }]);
   await quantite(page, 'Prise double').fill('2,500');
   await quantite(page, 'Prise double').press('Enter');
   await quantite(page, 'Prise double').blur();
@@ -279,12 +281,12 @@ test('O4 retirer : confirmation (Annuler = aucun appel), puis retirer_composant,
   const toastAnnuler = page.locator('.toast').filter({ hasText: 'Composant retiré' });
   await expect(toastAnnuler).toBeVisible();
   await expect(bloc(page).locator('[data-vide="composants"]')).toBeVisible();
-  expect(appels.filter((a) => a.action === 'retirer_composant')).toEqual([{ action: 'retirer_composant', ouvrageId: 'o1', composantId: 'a1', attendu }]);
+  expect(appels.filter((a) => a.action === 'retirer_composant')).toEqual([{ action: 'retirer_composant', articleComposeId: 'o1', composantId: 'a1', attendu }]);
   await capturer(page, info, 'O4-toast');
   const attenduCourant = etat.articles.find((a) => a.id === 'o1').modifieLe;
   await toastAnnuler.locator('[data-action="toast-action"]').click();
   await expect(quantite(page, 'Prise double')).toHaveValue('2,5');
-  expect(appels.filter((a) => a.action === 'ajouter_composant')).toEqual([{ action: 'ajouter_composant', ouvrageId: 'o1', composantId: 'a1', quantite: '2.5', attendu: attenduCourant }]);
+  expect(appels.filter((a) => a.action === 'ajouter_composant')).toEqual([{ action: 'ajouter_composant', articleComposeId: 'o1', composantId: 'a1', quantite: '2.5', attendu: attenduCourant }]);
   verifierActions(appels);
 });
 
@@ -513,7 +515,7 @@ for (const [nom, sortir] of SORTIES) {
     await quantite(page, 'Prise double').fill('2,5');
     await sortir(page);
     await expect(fiche(page)).toBeHidden();
-    expect(appels.filter((a) => a.action === 'modifier_composant')).toEqual([{ action: 'modifier_composant', ouvrageId: 'o1', composantId: 'a1', quantite: '2,5', attendu: OUVRAGE.modifieLe }]);
+    expect(appels.filter((a) => a.action === 'modifier_composant')).toEqual([{ action: 'modifier_composant', articleComposeId: 'o1', composantId: 'a1', quantite: '2,5', attendu: OUVRAGE.modifieLe }]);
     await expect(page.locator('.tableau-catalogue-base tr[data-id="o1"] [data-colonne="prixVente"]')).toHaveText(eur('300,00'));
     verifierActions(appels);
   });
@@ -571,7 +573,7 @@ test('O18 la réponse d\'un geste n\'efface pas la quantité en cours de frappe 
   const apres = etat.articles.find((a) => a.id === 'o1').modifieLe;
   await quantite(page, 'Prise simple').blur();
   await expect.poll(() => appels.filter((a) => a.action === 'modifier_composant').length).toBe(2);
-  expect(appels.filter((a) => a.action === 'modifier_composant')[1]).toEqual({ action: 'modifier_composant', ouvrageId: 'o1', composantId: 'a2', quantite: '5', attendu: apres });
+  expect(appels.filter((a) => a.action === 'modifier_composant')[1]).toEqual({ action: 'modifier_composant', articleComposeId: 'o1', composantId: 'a2', quantite: '5', attendu: apres });
 });
 
 test('O19 un article simple qui devient ouvrage : l\'avertissement (prix d\'achat effacé, sans retour) sous Unité, puis une confirmation ; « Annuler » n\'envoie rien', async ({ page }, info) => {

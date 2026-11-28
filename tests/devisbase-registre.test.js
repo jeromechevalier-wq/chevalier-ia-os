@@ -133,8 +133,8 @@ describe('E14 actions appelées par l\'écran = actions du service (PR 3b-1)', (
 describe('E2 aperçu du prix de la fiche = prix rendu par le service (relecture Fable de la PR 791)', () => {
   test('E2 pour (100 ; 20), (100 ; vide), (12,35 ; 33,33), (0 ; 20) : apercuPrixVente = euros(prixDeVente(...).prixVente)', () => {
     for (const [achatTexte, margeTexte, achat, marge] of [['100', '20', 100, 20], ['100', '', 100, null], ['12,35', '33,33', 12.35, 33.33], ['0', '20', 0, 20]]) {
-      const serveur = L.euros(prixDeVente({ prix_achat: achat, marge, type: 'fourniture' }).prixVente);
-      assert.equal(F.apercuPrixVente(achatTexte, margeTexte, 'fourniture'), serveur, `${achatTexte} ; ${margeTexte}`);
+      const serveur = L.euros(prixDeVente({ prix_achat: achat, marge, type: 'type01' }).prixVente);
+      assert.equal(F.apercuPrixVente(achatTexte, margeTexte, 'type01'), serveur, `${achatTexte} ; ${margeTexte}`);
     }
   });
 });

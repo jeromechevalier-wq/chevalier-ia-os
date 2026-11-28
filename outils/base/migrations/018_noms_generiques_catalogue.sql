@@ -27,7 +27,8 @@
 --      type ») est coupée, par son nom, et remise dans le même bloc ; refus si un devis finalisé existe (sa photo garde les anciens
 --      types) ; à la fin, refus s'il reste une seule ancienne valeur ou si une liste fermée concernée n'est pas validée ;
 --   2. les renommages (si ouvrages_composants existe et articles_vente_composants non) : table, colonne, chaque contrainte, index et
---      déclencheur (table de correspondance écrite en dur ; refus si un nom contenant « ouvrage » reste), les deux fonctions de garde,
+--      déclencheur (table de correspondance écrite en dur ; refus si un nom contenant « ouvrage » reste, colonnes des index comprises :
+--      un index qui garde « ouvrage_id » comme nom de colonne est reconstruit à l'identique), les deux fonctions de garde,
 --      les lignes de structure (registre_tables, mode_emploi_objets, mode_emploi_champs) par mise à jour (jamais de suppression).
 -- Marche sur une base VIDE ou déjà au nouveau format (ne fait RIEN : ni écriture, ni renommage) et sur une base 001-017 (renomme).
 -- Une base neuve obtient directement les noms génériques : les migrations 007, 009, 014, 015, 016 et 017 sont RÉÉCRITES avec ces noms

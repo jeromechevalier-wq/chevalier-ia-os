@@ -38,7 +38,7 @@ function valeurCellule(c, a, familles) {
   if (c.id === 'code') return a.code || '—';
   if (c.id === 'famille') return cheminDe(familles, a);
   if (c.id === 'unite') return a.unite || '—';
-  if (c.id === 'prixAchat') return a.ouvrage ? euros(a.ouvrage.prixAchat) : (a.sansPrix ? '—' : euros(a.prixAchat));
+  if (c.id === 'prixAchat') return a.composition ? euros(a.composition.prixAchat) : (a.sansPrix ? '—' : euros(a.prixAchat));
   if (c.id === 'marge') return texteMarge(a);
   if (c.id === 'prixVente') return euros(a.prixVente);
   if (c.id === 'tauxTva') return pourcent(a.tauxTva);
@@ -55,9 +55,9 @@ function cellule(c, a, familles) {
   // PR 5-2 : le badge « Hausse » dans la cellule « Prix d'achat HT », seulement si le service a rendu `alerte: true` (jamais pour un ouvrage : prixReel null).
   const badge = c.id === 'prixAchat' ? badgeHausse(a.prixReel, { petit: true }) : null;
   const td = h('td', { class: c.montant ? 'montant' : '', dataset: { colonne: c.id, libelle: c.libelle } }, v, badge ? ' ' : null, badge);
-  if (a.ouvrage && c.id === 'prixAchat') td.title = INFOBULLE_DEBOURSE;
-  if (a.ouvrage?.alertes.length && c.id === 'prixVente') {
-    td.append(' ', h('span', { class: 'devisbase-badge-incomplet', title: a.ouvrage.alertes[0], dataset: { role: 'prix-incomplet' } }, 'Prix incomplet'));
+  if (a.composition && c.id === 'prixAchat') td.title = INFOBULLE_DEBOURSE;
+  if (a.composition?.alertes.length && c.id === 'prixVente') {
+    td.append(' ', h('span', { class: 'devisbase-badge-incomplet', title: a.composition.alertes[0], dataset: { role: 'prix-incomplet' } }, 'Prix incomplet'));
   }
   return td;
 }

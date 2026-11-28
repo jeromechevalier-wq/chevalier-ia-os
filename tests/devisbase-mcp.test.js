@@ -217,7 +217,7 @@ describe('M8 catalogue MCP du catalogue de vente', () => {
     const args = {
       lister_articles_vente: { actif: 'tous', familleId: ID, recherche: 'prise', limite: 10, decalage: 5 },
       lire_article_vente: { id: ID },
-      chercher_article_vente: { texte: 'prise double', type: 'fourniture', limite: 5 },
+      chercher_article_vente: { texte: 'prise double', type: 'type01', limite: 5 },
       rechercher_article_vente_par_phrase: { phrase: '3 prises doubles', limite: 2 },
       lister_familles_vente: {},
       lister_unites_vente: {},

@@ -78,10 +78,10 @@ try {
   let sousA = null;
   let art = null;
   await verifier('S17.1 créer une famille, une sous-famille et un article ; le lire ; le lister', async () => {
-    famA = ok(await ex({ action: 'creer_famille', nom: 'Fournitures', type: 'fourniture' })).famille;
+    famA = ok(await ex({ action: 'creer_famille', nom: 'Fournitures', type: 'type01' })).famille;
     sousA = ok(await ex({ action: 'creer_famille', nom: 'Carrelage', parentId: famA.id })).famille;
     art = ok(await ex({ action: 'creer_article', article: { libelle: 'Carrelage 60 x 60', unite: 'm²', prixAchat: '12,50', familleId: sousA.id, code: 'CAR60', tauxTva: 20 } })).article;
-    assert.equal(art.type, 'fourniture');
+    assert.equal(art.type, 'type01');
     assert.equal(art.prixAchat, 12.5);
     assert.match(art.modifieLe, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     const { prixReel, ...lu } = ok(await ex({ action: 'lire_article', id: art.id })).article;
@@ -113,7 +113,7 @@ try {
   let famB = null;
   await verifier('S17.3 une famille de espace-b est invisible et refusée depuis espace-a', async () => {
     espace = 'espace-b';
-    famB = ok(await ex({ action: 'creer_famille', nom: 'Fournitures', type: 'fourniture' })).famille;
+    famB = ok(await ex({ action: 'creer_famille', nom: 'Fournitures', type: 'type01' })).famille;
     assert.equal(ok(await ex({ action: 'lister_articles', actif: 'tous' })).total, 0);
     espace = 'espace-a';
     const r = await ex({ action: 'creer_article', article: { libelle: 'Vol', unite: 'u', prixAchat: 1, familleId: famB.id } });
@@ -160,10 +160,10 @@ try {
     assert.equal(compter(), n0 + 1, 'rien n\'a changé : pas de ligne');
   });
   await verifier('S17.8 chaque nom de contrainte et d\'index des cartes du service existe dans la vraie base', async () => {
-    // PR 5-2 : + articles_vente_references (contraintes et index unique de 016) ; PR 3c-2 : + ouvrages_composants (015).
-    const contraintes = new Set(admin("select conname from pg_constraint where conrelid in ('public.articles_vente'::regclass, 'public.familles_articles'::regclass, 'public.ouvrages_composants'::regclass, 'public.articles_vente_references'::regclass)").split('\n'));
+    // PR 5-2 : + articles_vente_references (contraintes et index unique de 016) ; PR 3c-2 : + articles_vente_composants (015).
+    const contraintes = new Set(admin("select conname from pg_constraint where conrelid in ('public.articles_vente'::regclass, 'public.familles_articles'::regclass, 'public.articles_vente_composants'::regclass, 'public.articles_vente_references'::regclass)").split('\n'));
     for (const n of [...Object.keys(db.CONTRAINTES_CHECK), ...Object.keys(db.CONTRAINTES_ETRANGERES)]) assert.ok(contraintes.has(n), `contrainte absente : ${n}`);
-    const index = new Set(admin("select indexname from pg_indexes where schemaname = 'public' and tablename in ('articles_vente', 'familles_articles', 'ouvrages_composants', 'articles_vente_references')").split('\n'));
+    const index = new Set(admin("select indexname from pg_indexes where schemaname = 'public' and tablename in ('articles_vente', 'familles_articles', 'articles_vente_composants', 'articles_vente_references')").split('\n'));
     for (const n of Object.keys(db.CONTRAINTES_UNIQUES)) assert.ok(index.has(n), `index absent : ${n}`);
   });
   await verifier('S17.9 familles : 3e niveau refusé ; nom en double sous le même parent refusé ; dernière famille de premier niveau active gardée', async () => {
@@ -220,14 +220,14 @@ try {
   });
 
   // ———————————————————— ouvrages (PR 3c-2)
-  const nbComposants = (id) => Number(admin(`select count(*) from public.ouvrages_composants where ouvrage_id = '${id}' and actif`));
+  const nbComposants = (id) => Number(admin(`select count(*) from public.articles_vente_composants where article_compose_id = '${id}' and actif`));
   let famOuv = null;
   let famTexte = null;
   let prise = null;
   let simple = null;
   let ouv = null;
   await verifier('S17.13 créer un ouvrage (famille de type ouvrage, sans prix d\'achat ni composant) ; un prix d\'achat est refusé ; lire_ouvrage d\'un ouvrage vide', async () => {
-    famOuv = ok(await ex({ action: 'creer_famille', nom: 'Ouvrages', type: 'ouvrage' })).famille;
+    famOuv = ok(await ex({ action: 'creer_famille', nom: 'Ouvrages', type: 'compose' })).famille;
     famTexte = ok(await ex({ action: 'creer_famille', nom: 'Textes', type: 'texte' })).famille;
     prise = ok(await ex({ action: 'creer_article', article: { libelle: 'Douille E27', unite: 'u', prixAchat: '100', marge: '20', familleId: sousA.id } })).article;
     simple = ok(await ex({ action: 'creer_article', article: { libelle: 'Boîte de dérivation', unite: 'u', prixAchat: '50', marge: '20', familleId: sousA.id } })).article;
@@ -235,7 +235,7 @@ try {
     assert.equal(refuse.ok, false);
     assert.ok(refuse.erreurs.prixAchat, JSON.stringify(refuse));
     ouv = ok(await ex({ action: 'creer_article', article: { libelle: 'Pose de luminaires', unite: 'u', familleId: famOuv.id } })).article;
-    assert.equal(ouv.type, 'ouvrage');
+    assert.equal(ouv.type, 'compose');
     assert.equal(ouv.prixAchat, null);
     assert.equal(ouv.prixVente, null);
     const lu = ok(await ex({ action: 'lire_ouvrage', id: ouv.id }));
@@ -245,43 +245,43 @@ try {
     assert.match(lu.calcul.alertes[0], /au moins un composant/);
   });
   await verifier('S17.14 ajouter, modifier, retirer : prix calculé par le service (100 → 120 ; × 2,5 → 250 / 300), le même dans lire_article et lister_articles ; attendu tenu', async () => {
-    let r = ok(await ex({ action: 'ajouter_composant', ouvrageId: ouv.id, composantId: prise.id, quantite: '1', attendu: ouv.modifieLe }));
+    let r = ok(await ex({ action: 'ajouter_composant', articleComposeId: ouv.id, composantId: prise.id, quantite: '1', attendu: ouv.modifieLe }));
     assert.equal(r.calcul.prixAchat, 100);
     assert.equal(r.calcul.prixVente, 120);
     assert.equal(r.composants[0].composantId, prise.id);
     assert.notEqual(r.article.modifieLe, ouv.modifieLe);
     ouv = r.article;
-    r = ok(await ex({ action: 'modifier_composant', ouvrageId: ouv.id, composantId: prise.id, quantite: '2,5', attendu: ouv.modifieLe }));
+    r = ok(await ex({ action: 'modifier_composant', articleComposeId: ouv.id, composantId: prise.id, quantite: '2,5', attendu: ouv.modifieLe }));
     assert.equal(r.calcul.prixAchat, 250);
     assert.equal(r.calcul.prixVente, 300);
     assert.equal(r.calcul.tauxMarge, 20); // marge brute / déboursé sec (50 / 250), comme calculerOuvrage de Devis 0.1.0
     ouv = r.article;
     const lu = ok(await ex({ action: 'lire_article', id: ouv.id })).article;
     assert.equal(lu.prixVente, 300);
-    assert.equal(lu.ouvrage.prixAchat, 250);
+    assert.equal(lu.composition.prixAchat, 250);
     const liste = ok(await ex({ action: 'lister_articles', familleId: famOuv.id })).articles;
-    assert.equal(liste.find((a) => a.id === ouv.id).ouvrage.prixVente, 300);
-    r = ok(await ex({ action: 'retirer_composant', ouvrageId: ouv.id, composantId: prise.id, attendu: ouv.modifieLe }));
+    assert.equal(liste.find((a) => a.id === ouv.id).composition.prixVente, 300);
+    r = ok(await ex({ action: 'retirer_composant', articleComposeId: ouv.id, composantId: prise.id, attendu: ouv.modifieLe }));
     assert.deepEqual(r.composants, []);
     assert.equal(nbComposants(ouv.id), 0);
-    ouv = ok(await ex({ action: 'ajouter_composant', ouvrageId: ouv.id, composantId: prise.id, quantite: '1', attendu: r.article.modifieLe })).article;
+    ouv = ok(await ex({ action: 'ajouter_composant', articleComposeId: ouv.id, composantId: prise.id, quantite: '1', attendu: r.article.modifieLe })).article;
     assert.equal(nbComposants(ouv.id), 1);
   });
   await verifier('S17.15 refus : lui-même, un ouvrage comme composant, quantité 0 ou trop grande ; rien n\'est écrit ; la base refuse aussi une quantité 0 si on contourne le service', async () => {
     const autre = ok(await ex({ action: 'creer_article', article: { libelle: 'Autre ouvrage', unite: 'u', familleId: famOuv.id } })).article;
     const signauxAvant = signaux.length;
-    let r = await ex({ action: 'ajouter_composant', ouvrageId: ouv.id, composantId: ouv.id, quantite: '1', attendu: ouv.modifieLe });
+    let r = await ex({ action: 'ajouter_composant', articleComposeId: ouv.id, composantId: ouv.id, quantite: '1', attendu: ouv.modifieLe });
     assert.equal(r.ok, false);
     assert.match(r.erreurs.composantId, /lui-même/);
-    r = await ex({ action: 'ajouter_composant', ouvrageId: ouv.id, composantId: autre.id, quantite: '1', attendu: ouv.modifieLe });
+    r = await ex({ action: 'ajouter_composant', articleComposeId: ouv.id, composantId: autre.id, quantite: '1', attendu: ouv.modifieLe });
     assert.equal(r.ok, false);
     assert.ok(r.erreurs.composantId, JSON.stringify(r));
     for (const q of ['0', '-1', 'abc', '1,2345']) {
-      r = await ex({ action: 'modifier_composant', ouvrageId: ouv.id, composantId: prise.id, quantite: q, attendu: ouv.modifieLe });
+      r = await ex({ action: 'modifier_composant', articleComposeId: ouv.id, composantId: prise.id, quantite: q, attendu: ouv.modifieLe });
       assert.equal(r.ok, false, q);
       assert.ok(r.erreurs.quantite, `${q} : ${JSON.stringify(r)}`);
     }
-    r = await ex({ action: 'modifier_composant', ouvrageId: ouv.id, composantId: prise.id, quantite: '2000000', attendu: ouv.modifieLe });
+    r = await ex({ action: 'modifier_composant', articleComposeId: ouv.id, composantId: prise.id, quantite: '2000000', attendu: ouv.modifieLe });
     assert.equal(r.erreurs.quantite, 'La quantité est trop grande : vérifie le nombre de zéros.');
     assert.equal(signaux.length, signauxAvant);
     assert.equal(nbComposants(ouv.id), 1);
@@ -291,14 +291,14 @@ try {
       await c.query('begin');
       await c.query('set local role porte');
       await c.query("select set_config('app.espace_id', 'espace-a', true), set_config('app.utilisateur', 'lea@exemple.fr', true), set_config('app.par_ou', 'ecran', true)");
-      await assert.rejects(c.query(`insert into public.ouvrages_composants (ouvrage_id, composant_id, quantite, ordre) values ('${ouv.id}', '${simple.id}', 0, 2)`), (e) => e.code === '23514' && e.constraint === 'ouvrages_composants_quantite_check');
+      await assert.rejects(c.query(`insert into public.articles_vente_composants (article_compose_id, composant_id, quantite, ordre) values ('${ouv.id}', '${simple.id}', 0, 2)`), (e) => e.code === '23514' && e.constraint === 'articles_vente_composants_quantite_check');
     } finally { await c.query('rollback'); c.release(); }
   });
   await verifier('S17.16 vraie concurrence : deux ajouter_composant de deux articles avec le même attendu (pool de 2) → un ok, un conflit, une ligne, un signal ; la mise à jour à vide n\'écrit aucun journal d\'article', async () => {
     const vide = ok(await ex({ action: 'creer_article', article: { libelle: 'Ouvrage concurrent', unite: 'u', familleId: famOuv.id } })).article;
     const journal = (table, id = null) => Number(admin(`select count(*) from public.journal_modifications where table_nom = '${table}'${id ? ` and enregistrement_id = '${id}'` : ''}`));
     const jArticle = journal('articles_vente', vide.id);
-    const jComposants = journal('ouvrages_composants');
+    const jComposants = journal('articles_vente_composants');
     const pool2 = new pg.Pool({ host: racine, port, user: 'porte_fn', database: 'plan', max: 2, types: creerTypes(pg.types) });
     try {
       const signaux2 = [];
@@ -308,14 +308,14 @@ try {
         signaler: async (e, objet) => { signaux2.push({ espace: e, objet }); },
       });
       const ex2 = (composantId) => service2.executer({ voie: 'navigateur', email: 'Lea@Exemple.fr', mentions: { role: 'authenticated', espace_base: 'espace-a' } },
-        { action: 'ajouter_composant', ouvrageId: vide.id, composantId, quantite: '1', attendu: vide.modifieLe });
+        { action: 'ajouter_composant', articleComposeId: vide.id, composantId, quantite: '1', attendu: vide.modifieLe });
       const rs = await Promise.all([ex2(prise.id), ex2(simple.id)]);
       assert.equal(rs.filter((r) => r.ok === true).length, 1, JSON.stringify(rs.map((r) => r.erreurs ?? 'ok')));
       assert.equal(rs.find((r) => r.ok !== true).code, 'conflit');
       assert.equal(nbComposants(vide.id), 1);
       assert.equal(signaux2.length, 1);
       assert.equal(journal('articles_vente', vide.id), jArticle, 'verrou à vide : pas de ligne de journal pour l\'article');
-      assert.equal(journal('ouvrages_composants'), jComposants + 1);
+      assert.equal(journal('articles_vente_composants'), jComposants + 1);
     } finally { await pool2.end(); }
   });
   await verifier('S17.17 changer de type : un composant ne devient ni ouvrage ni texte ; un ouvrage ne passe pas en Fournitures (composants intacts) ; un article simple qui devient ouvrage perd son prix d\'achat', async () => {
@@ -331,23 +331,23 @@ try {
     assert.equal(r.ok, false);
     assert.equal(r.erreurs.familleId, 'Un ouvrage reste dans une famille de type Ouvrage. Pour en faire un article simple, crée un nouvel article.');
     assert.equal(nbComposants(ouv.id), 1);
-    assert.equal(admin(`select type from public.articles_vente where id = '${ouv.id}'`), 'ouvrage');
+    assert.equal(admin(`select type from public.articles_vente where id = '${ouv.id}'`), 'compose');
     const devient = ok(await ex({ action: 'creer_article', article: { libelle: 'Futur ouvrage', unite: 'u', prixAchat: '30', familleId: sousA.id } })).article;
     const fait = ok(await ex({ action: 'modifier_article', id: devient.id, attendu: devient.modifieLe, patch: { familleId: famOuv.id } })).article;
-    assert.equal(fait.type, 'ouvrage');
+    assert.equal(fait.type, 'compose');
     assert.equal(fait.prixAchat, null);
   });
   await verifier('S17.18 espace-b ne voit ni ne touche les composants de espace-a', async () => {
     espace = 'espace-b';
     try {
       assert.equal((await ex({ action: 'lire_ouvrage', id: ouv.id })).code, 'introuvable');
-      assert.equal((await ex({ action: 'ajouter_composant', ouvrageId: ouv.id, composantId: prise.id, quantite: '1', attendu: ouv.modifieLe })).code, 'introuvable');
-      assert.ok(ok(await ex({ action: 'lister_articles', actif: 'tous' })).articles.every((a) => a.type !== 'ouvrage'));
+      assert.equal((await ex({ action: 'ajouter_composant', articleComposeId: ouv.id, composantId: prise.id, quantite: '1', attendu: ouv.modifieLe })).code, 'introuvable');
+      assert.ok(ok(await ex({ action: 'lister_articles', actif: 'tous' })).articles.every((a) => a.type !== 'compose'));
     } finally { espace = 'espace-a'; }
     assert.equal(nbComposants(ouv.id), 1);
   });
 
-  // ———————————————————— PR 5-2 : prix d'achat réels (S17.13 à S17.39 sont laissés à la 3c-2). Les factures suivent le chemin de `peupler` (aides.inc) :
+  // ———————————————————— PR 5-2 : prix d'achat réels (S17.40 et suivants ; la 3c-2 a pris S17.13 à S17.18, les numéros S17.19 à S17.39 restent libres). Les factures suivent le chemin de `peupler` (aides.inc) :
   // le robot écrit la facture et ses lignes, la personne l'accepte, puis valider_rapprochement ; dates calculées d'après le jour de Paris. UNE session psql
   // (les aides vivent dans pg_temp), en administrateur. Données inventées (« PR52 »).
   const AIDES = path.join(RACINE_DEPOT, 'outils/base/tests/aides.inc');
@@ -451,7 +451,7 @@ end $d$;`;
   await verifier('S17.42 (R4, R8) un article lié ne devient pas texte (liens intacts) ; délier = actif false (jamais archive_le) ; lier de nouveau = ligne neuve ; désactiver l\'article garde ses liens', async () => {
     assert.deepEqual(await ex({ action: 'modifier_article', id: cg.id, patch: { familleId: textes.id }, attendu: cg.modifieLe }), { ok: false, erreurs: { familleId: db.MESSAGE_ARTICLE_LIE } });
     assert.equal(liensDe(cg.id, true), 1);
-    assert.equal(ok(await ex({ action: 'lire_article', id: cg.id })).article.type, 'fourniture');
+    assert.equal(ok(await ex({ action: 'lire_article', id: cg.id })).article.type, 'type01');
     const d = ok(await ex({ action: 'delier_reference', articleId: cg.id, referenceId: ciment.id, attendu: cg.modifieLe }));
     assert.equal(d.resume, null);
     assert.equal(admin(`select actif::text || '|' || coalesce(archive_le::text, 'vide') from public.articles_vente_references where article_vente_id = '${cg.id}'`), 'false|vide');
@@ -530,7 +530,7 @@ end $d$;`;
   const creerDevis = (esp, nom, test = false) => transaction(esp, async (c) => {
     const d = (await c.query('insert into public.devis (nom, test) values ($1, $2) returning id', [nom, test])).rows[0].id;
     const s = (await c.query("insert into public.devis_sections (devis_id, titre) values ($1, 'Section PR6') returning id", [d])).rows[0].id;
-    await c.query("insert into public.devis_lignes (devis_id, section_id, type, unite, libelle) values ($1, $2, 'fourniture', 'u', 'Ligne PR6')", [d, s]);
+    await c.query("insert into public.devis_lignes (devis_id, section_id, type, unite, libelle) values ($1, $2, 'type01', 'u', 'Ligne PR6')", [d, s]);
     return { id: d, section: s };
   });
   const finaliserSeul = (esp, id) => transaction(esp, (c) => finaliserDans(c, id));
@@ -623,7 +623,7 @@ end $d$;`;
         await finaliserDans(cA, d.id);
         cB = await debut(E);
         const pidB = (await cB.query('select pg_backend_pid() as p')).rows[0].p;
-        const pB = cB.query("insert into public.devis_lignes (devis_id, section_id, type, unite, libelle) values ($1, $2, 'fourniture', 'u', 'Ligne tardive PR6')", [d.id, d.section]);
+        const pB = cB.query("insert into public.devis_lignes (devis_id, section_id, type, unite, libelle) values ($1, $2, 'type01', 'u', 'Ligne tardive PR6')", [d.id, d.section]);
         pB.catch(() => {});
         await attendreVerrou(pidB);
         await finir(cA);
@@ -641,7 +641,7 @@ end $d$;`;
     await verifier('S17.64 (D7) deux transactions ajoutent chacune une ligne au MÊME brouillon puis modifient le devis : les deux se valident, aucun interblocage (40P01)', async () => {
       const E = 'espace-s64';
       const d = await creerDevis(E, 'Devis PR6 deux écritures');
-      const LIGNE = "insert into public.devis_lignes (devis_id, section_id, type, unite, libelle) values ($1, $2, 'fourniture', 'u', $3)";
+      const LIGNE = "insert into public.devis_lignes (devis_id, section_id, type, unite, libelle) values ($1, $2, 'type01', 'u', $3)";
       let c1 = await debut(E);
       let c2 = null;
       try {
@@ -678,7 +678,7 @@ end $d$;`;
     espace = 'espace-a';
     prises.double = ok(await ex({ action: 'creer_article', article: { libelle: 'Prise double', unite: 'u', prixAchat: 100, marge: 20, familleId: sousA.id } })).article;
     prises.simple = ok(await ex({ action: 'creer_article', article: { libelle: 'Prise simple', unite: 'u', prixAchat: 80, code: 'PD16', familleId: famA.id } })).article;
-    prises.inter = ok(await ex({ action: 'creer_article', article: { libelle: 'Interrupteur double', unite: 'u', prixAchat: 50, type: 'divers' } })).article;
+    prises.inter = ok(await ex({ action: 'creer_article', article: { libelle: 'Interrupteur double', unite: 'u', prixAchat: 50, type: 'type05' } })).article;
     ok(await ex({ action: 'creer_article', article: { libelle: 'Câble 3G2,5', unite: 'm', prixAchat: 2 } }));
     const ancienne = ok(await ex({ action: 'creer_article', article: { libelle: 'Prise double ancienne', unite: 'u', prixAchat: 90 } })).article;
     ok(await ex({ action: 'activer_article', id: ancienne.id, actif: false, attendu: ancienne.modifieLe }));
@@ -711,7 +711,7 @@ end $d$;`;
   await verifier('M13.4 filtres famille (avec sous-famille) et type ; limite respectée', async () => {
     const f = ok(await cherche({ texte: 'prise double', familleId: famA.id })).articles.map((a) => a.id);
     assert.ok(f.includes(prises.double.id) && f.includes(prises.simple.id) && !f.includes(prises.inter.id), 'famille et sa sous-famille');
-    const t = ok(await cherche({ texte: 'double', type: 'divers' })).articles.map((a) => a.id);
+    const t = ok(await cherche({ texte: 'double', type: 'type05' })).articles.map((a) => a.id);
     assert.deepEqual(t, [prises.inter.id]);
     assert.equal(ok(await cherche({ texte: 'prise', limite: 1 })).articles.length, 1);
   });
