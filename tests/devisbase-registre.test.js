@@ -8,7 +8,8 @@ import { MODULES, MODULES_CLIENT } from '../js/os/modules.js';
 import { modulesDeLaMaison } from '../js/os/maison-modules.js';
 import { modulesDuPortail } from '../js/os/portail.js';
 import { devisBaseAllume, MESSAGE_ETEINT } from '../functions/src/devisbase-appel.js';
-import { MESSAGE_PAS_BRANCHEE, MESSAGE_PAS_INSTALLE } from '../functions/src/base/devis-base.js';
+import { MESSAGE_PAS_BRANCHEE, MESSAGE_PAS_INSTALLE, ACTIONS_DEVISBASE } from '../functions/src/base/devis-base.js';
+import { readFileSync } from 'node:fs';
 import * as L from '../js/modules/devisbase/logique.js';
 
 const ACHATS = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
@@ -31,7 +32,7 @@ describe('C1 déclaration', () => {
     assert.deepEqual([...d.outilsMcp], []);
     assert.deepEqual([...d.dependances], []);
     assert.equal(d.socle, undefined, 'pas de socle en 3a');
-    assert.deepEqual(d.reglages.sections.map((s) => [s.id, s.libelle]), [['reglages-export-devisbase', 'Sauvegarde du catalogue']]);
+    assert.deepEqual(d.reglages.sections.map((s) => [s.id, s.libelle]), [['reglages-familles-devisbase', 'Familles d’articles'], ['reglages-export-devisbase', 'Sauvegarde du catalogue']]); // PR 3b-1 : + Familles d'articles, avant la sauvegarde
     assert.equal(moduleDeclare('devis').incompatibles, undefined, 'la déclaration de Devis 0.1.0 ne change pas');
   });
   test('C1 jamais sur la plateforme des clients', () => {
@@ -109,5 +110,16 @@ describe('C9 messages de l\'écran = messages du serveur', () => {
     assert.equal(L.MESSAGE_ETEINT, MESSAGE_ETEINT);
     assert.equal(L.MESSAGE_PAS_BRANCHEE, MESSAGE_PAS_BRANCHEE);
     assert.equal(L.MESSAGE_PAS_INSTALLE, MESSAGE_PAS_INSTALLE);
+  });
+});
+
+describe('E14 actions appelées par l\'écran = actions du service (PR 3b-1)', () => {
+  test('E14 chaque action d\'ACTIONS_APPELEES (donnees.js) existe dans ACTIONS_DEVISBASE du serveur ; un seul httpsCallable', () => {
+    const d = readFileSync(new URL('../js/modules/devisbase/donnees.js', import.meta.url), 'utf8');
+    const bloc = /export const ACTIONS_APPELEES = Object\.freeze\(\[([\s\S]*?)\]\);/.exec(d);
+    const appelees = [...bloc[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+    assert.ok(appelees.length >= 6);
+    for (const a of appelees) assert.ok(ACTIONS_DEVISBASE.includes(a), a);
+    assert.equal((d.match(/httpsCallable\(/g) ?? []).length, 1);
   });
 });

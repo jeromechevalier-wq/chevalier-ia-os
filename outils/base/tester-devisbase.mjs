@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Joue le VRAI service du catalogue de vente du Devis 0.2.0 (functions/src/base/devis-base.js) devant un PostgreSQL 17 JETABLE où le plan (outils/base/migrations,
 // 001 à 014 comprise) est installé. Les tests de tests/devisbase-service.test.js simulent `pg` ; ici, le catalogue réel, la sécurité par espace, les unités,
-// l'unicité du code, la garde « modifié entre-temps » sur modifie_le (microseconde en base, milliseconde dans `pg`), le « par où », le journal et les NOMS
+// l'unicité du code, les familles de départ (S17.11, S17.12 : vraie concurrence sur un pool de 2), la garde « modifié entre-temps » sur modifie_le (microseconde en base, milliseconde dans `pg`), le « par où », le journal et les NOMS
 // des contraintes que le service traduit sont vérifiés contre la vraie base. Lancé à part, comme tester-porte.mjs (pas dans la coche des tests) :
 //   node outils/base/tester-devisbase.mjs
 // Prérequis : Postgres.app (PostgreSQL 17) ou PG_BIN ; `npm ci` dans functions/ (paquet `pg`). Même prudence que tester-porte.mjs : refuse PGHOST / DATABASE_URL,
@@ -170,6 +170,48 @@ try {
   await verifier('S17.10 voie n8n refusée par le service ; aucune suppression dans le journal', async () => {
     await assert.rejects(service.executer({ voie: 'n8n', email: 'n8n' }, { action: 'lister_familles' }), (e) => e.code === 'voie_refusee');
     assert.equal(admin("select count(*) from public.journal_modifications where table_nom in ('articles_vente', 'familles_articles') and action = 'delete'"), '0');
+  });
+  const compterFamilles = (e) => Number(admin(`select count(*) from public.familles_articles where espace_id = '${e}'`));
+  await verifier('S17.11 familles de départ : 42 lignes dans un espace sans famille (7 typées, 35 sous-familles), un second appel refusé, les autres espaces intacts', async () => {
+    const avantA = compterFamilles('espace-a');
+    const avantB = compterFamilles('espace-b');
+    const signauxAvant = signaux.length;
+    espace = 'espace-c';
+    try {
+      const r = ok(await ex({ action: 'poser_familles_depart' }));
+      assert.equal(r.familles.length, 42);
+      assert.equal(compterFamilles('espace-c'), 42);
+      assert.equal(admin("select count(*) from public.familles_articles where espace_id = 'espace-c' and parent_id is null and type is not null"), '7');
+      assert.equal(admin("select count(*) from public.familles_articles f join public.familles_articles p on p.id = f.parent_id where f.espace_id = 'espace-c' and f.type is null and p.espace_id = 'espace-c'"), '35');
+      assert.equal(admin("select count(distinct cle_depart) from public.familles_articles where espace_id = 'espace-c'"), '42');
+      assert.equal(admin("select type from public.familles_articles where espace_id = 'espace-c' and cle_depart = 'famille-6'"), 'texte');
+      assert.deepEqual(signaux.slice(signauxAvant), [{ espace: 'espace-c', objet: 'familles' }]);
+      assert.deepEqual(await ex({ action: 'poser_familles_depart' }), { ok: false, erreurs: { general: db.MESSAGE_DEPART_NON_VIDE } });
+      assert.equal(compterFamilles('espace-c'), 42);
+    } finally { espace = 'espace-a'; }
+    assert.deepEqual(await ex({ action: 'poser_familles_depart' }), { ok: false, erreurs: { general: db.MESSAGE_DEPART_NON_VIDE } });
+    assert.equal(compterFamilles('espace-a'), avantA);
+    assert.equal(compterFamilles('espace-b'), avantB);
+    assert.equal(signaux.length, signauxAvant + 1);
+  });
+  await verifier('S17.12 vraie concurrence : deux poser_familles_depart en même temps (pool de 2) → un seul ok, l\'autre refusé, 42 lignes jamais 84, un seul signal', async () => {
+    const pool2 = new pg.Pool({ host: racine, port, user: 'porte_fn', database: 'plan', max: 2, types: creerTypes(pg.types) });
+    try {
+      const signaux2 = [];
+      const service2 = db.creerDevisBase({
+        lireConfiguration: async () => pb.validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'plan', utilisateur: 'porte_fn', mot_de_passe: 'x', espace: 'espace-d', bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [] })),
+        ouvrirConnexion: async () => { const c = await pool2.connect(); return { interroger: (s, v) => (v?.length ? c.query(s, v) : c.query(s)), liberer: (x) => c.release(x ? true : undefined) }; },
+        signaler: async (e, objet) => { signaux2.push({ espace: e, objet }); },
+      });
+      const ex2 = () => service2.executer({ voie: 'navigateur', email: 'Lea@Exemple.fr', mentions: { role: 'authenticated', espace_base: 'espace-d' } }, { action: 'poser_familles_depart' });
+      const rs = await Promise.all([ex2(), ex2()]);
+      assert.equal(rs.filter((r) => r.ok === true).length, 1, JSON.stringify(rs.map((r) => r.erreurs ?? 'ok')));
+      const refus = rs.find((r) => r.ok !== true);
+      assert.ok([db.MESSAGE_DEPART_DEJA, db.MESSAGE_DEPART_NON_VIDE].includes(refus.erreurs?.general), JSON.stringify(refus));
+      console.log(`     (second appel : « ${refus.erreurs.general} »)`);
+      assert.equal(compterFamilles('espace-d'), 42);
+      assert.deepEqual(signaux2, [{ espace: 'espace-d', objet: 'familles' }]);
+    } finally { await pool2.end(); }
   });
   await pool.end();
 } catch (e) {

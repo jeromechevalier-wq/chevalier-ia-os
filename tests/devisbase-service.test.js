@@ -7,12 +7,14 @@ import { readFileSync, readdirSync } from 'node:fs';
 import {
   creerDevisBase, ErreurDevisBase, LECTURES_DEVISBASE, ECRITURES_DEVISBASE, RPC_DEVISBASE, ACTIONS_DEVISBASE, VOIES_DEVISBASE, COLONNES_ARTICLE, COLONNES_FAMILLE,
   COLONNES_JAMAIS_RENDUES, CHAMPS_ARTICLE_ECRIVABLES, CHAMPS_FAMILLE_ECRIVABLES, lecteurDevisBase, MESSAGE_OUVRAGE, MESSAGE_PAS_INSTALLE, borneAttendu,
+  MESSAGE_DEPART_DEJA, MESSAGE_DEPART_NON_VIDE, ACTIONS_LECTURE, prixDeVente,
 } from '../functions/src/base/devis-base.js';
 import { creerAppelDevisBase, devisBaseAllume, ligneDeJournalDevisBase, MESSAGE_ETEINT } from '../functions/src/devisbase-appel.js';
 import { validerConfiguration, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { MODULES_DECLARES } from '../functions/partage/registre.js';
+import { FAMILLES_PAR_DEFAUT, typeDeFamille } from '../functions/partage/devis-familles.js';
 
 const ESPACE = 'espace-essai';
 const EMAIL = 'lea@exemple.fr';
@@ -260,7 +262,7 @@ describe('S4 listes fermées', () => {
     assert.deepEqual(ECRITURES_DEVISBASE, ['articles_vente', 'familles_articles']);
     assert.deepEqual(RPC_DEVISBASE, ['liste_unites_vente', 'normaliser_unite_vente']);
     assert.deepEqual(VOIES_DEVISBASE, ['navigateur', 'assistant']);
-    assert.deepEqual(ACTIONS_DEVISBASE, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites']);
+    assert.deepEqual(ACTIONS_DEVISBASE, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart']); // PR 3b-1 : poser_familles_depart ajoutée à la fin
     assert.deepEqual(COLONNES_ARTICLE, ['id', 'libelle', 'unite', 'prix_achat', 'code', 'taux_tva', 'type', 'prix_vente_force', 'marge', 'reference', 'marque', 'famille_id', 'url_source', 'actif', 'cree_le', 'modifie_le']);
     assert.deepEqual(COLONNES_FAMILLE, ['id', 'nom', 'parent_id', 'type', 'cle_depart', 'actif', 'modifie_le']);
     assert.deepEqual(COLONNES_JAMAIS_RENDUES, ['espace_id', 'cree_par', 'modifie_par', 'par_ou', 'archive_le', 'archive_par', 'libelle_normalise', 'code_normalise', 'nom_normalise']);
@@ -298,7 +300,7 @@ describe('S5 créer un article', () => {
       assert.equal(r.article.familleId, F1A);
       assert.equal(r.article.type, 'fourniture', 'type déduit de la famille (colonne type du parent)');
       for (const c of [...COLONNES_JAMAIS_RENDUES, 'espaceId', 'creePar', 'parOu']) assert.ok(!(c in r.article), c);
-      assert.deepEqual(Object.keys(r.article).sort(), COLONNES_ARTICLE.map((c) => c.replace(/_([a-z])/g, (_, l) => l.toUpperCase())).sort());
+      assert.deepEqual(Object.keys(r.article).sort(), [...COLONNES_ARTICLE.map((c) => c.replace(/_([a-z])/g, (_, l) => l.toUpperCase())), 'prixVente', 'margeAppliquee'].sort()); // PR 3b-1 : + prix de vente calculé par le service
       assert.equal(signaux.length, 1);
     }
   });
@@ -654,5 +656,108 @@ describe('S16 branchement', () => {
     parcourir('../functions/src/mcp/');
     parcourir('../functions/src/coeur/');
     for (const f of fichiers) assert.ok(!/devis-base\.js|devisbase-appel/.test(readFileSync(new URL(f, import.meta.url), 'utf8')), f);
+  });
+});
+
+describe('S18 familles de départ (PR 3b-1)', () => {
+  const insertionsFamilles = (base) => base.journal.filter((j) => j.sql.startsWith('insert into public."familles_articles"'));
+  const ligneInseree = (j) => {
+    const cols = /\((.*?)\) values/.exec(j.sql)[1].split(', ').map((c) => c.replace(/"/g, ''));
+    return Object.fromEntries(cols.map((c, i) => [c, j.valeurs[i]]));
+  };
+  test('S18.1 catalogue vide → 42 insertions (7 typées sans parent, puis 35 sans type avec le bon parent), cle_depart conformes, noms de FAMILLES_PAR_DEFAUT, un signal', async () => {
+    const { base, executer, signaux } = service({ base: fausseBase({ familles: [] }) });
+    const r = await executer({ action: 'poser_familles_depart' });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const lignes = insertionsFamilles(base).map(ligneInseree);
+    assert.equal(lignes.length, 42);
+    const premiers = lignes.slice(0, 7);
+    const sous = lignes.slice(7);
+    assert.equal(sous.length, 35);
+    for (const l of premiers) { assert.equal(l.parent_id, null); assert.equal(l.type, typeDeFamille(FAMILLES_PAR_DEFAUT, l.cle_depart)); assert.ok(l.type); }
+    assert.deepEqual(premiers.map((l) => l.type), ['fourniture', 'main_oeuvre', 'ouvrage', 'sous_traitance', 'materiel', 'texte', 'divers']);
+    const uuidDe = new Map(base.tables.familles_articles.filter((f) => !f.parent_id).map((f) => [f.cle_depart, f.id]));
+    for (const l of sous) {
+      assert.equal(l.type, null);
+      const depart = FAMILLES_PAR_DEFAUT.find((f) => f.id === l.cle_depart);
+      assert.equal(l.parent_id, uuidDe.get(depart.parentId), l.cle_depart);
+    }
+    for (const l of lignes) assert.match(l.cle_depart, /^famille-[0-9]{1,3}(-[0-9]{1,3})?$/);
+    assert.deepEqual(lignes.map((l) => [l.nom, l.cle_depart]), FAMILLES_PAR_DEFAUT.map((f) => [f.nom, f.id]));
+    assert.equal(new Set(lignes.map((l) => l.cle_depart)).size, 42);
+    assert.equal(r.familles.length, 42);
+    assert.ok(r.familles.every((f) => typeof f.id === 'string' && 'parentId' in f && 'cleDepart' in f && !('nomNormalise' in f) && !('espaceId' in f)));
+    assert.deepEqual(signaux.map((x) => [x.objet, x.apres]), [['familles', 'commit']]);
+    assert.ok(!('ecrit' in r));
+  });
+  test('S18.2 une famille déjà là (même désactivée) → refus « seulement quand… », aucune insertion, aucun signal, journal « saisie »', async () => {
+    for (const familles of [famillesDepart(), [familleDe(F3, 'Ancienne', null, 'divers', false)]]) {
+      const { base, executer, signaux, evenements } = service({ base: fausseBase({ familles }) });
+      const r = await executer({ action: 'poser_familles_depart' });
+      assert.deepEqual(r, { ok: false, erreurs: { general: MESSAGE_DEPART_NON_VIDE } });
+      assert.equal(ecritures(base).length, 0);
+      assert.equal(signaux.length, 0);
+      assert.deepEqual([evenements.at(-1).statut, evenements.at(-1).code], ['refus', 'saisie']);
+    }
+    assert.equal(MESSAGE_DEPART_NON_VIDE, 'Les familles de départ se posent seulement quand le catalogue n’a encore aucune famille.');
+  });
+  test('S18.3 second appel simultané : 23505 sur familles_articles_nom_unique PUIS sur familles_articles_cle_depart_unique → « déjà posées », pas de signal', async () => {
+    for (const constraint of ['familles_articles_nom_unique', 'familles_articles_cle_depart_unique']) {
+      const d = Object.assign(new Error('duplicate'), { code: '23505', constraint });
+      let n = 0;
+      const { executer, signaux, base } = service({ base: fausseBase({ familles: [], erreur: (sql) => (sql.startsWith('insert') && ++n === 3 ? d : null) }) });
+      assert.deepEqual(await executer({ action: 'poser_familles_depart' }), { ok: false, erreurs: { general: 'Les familles de départ sont déjà posées.' } }, constraint);
+      assert.equal(signaux.length, 0);
+      assert.ok(base.sqls().includes('rollback'));
+    }
+    assert.equal(MESSAGE_DEPART_DEJA, 'Les familles de départ sont déjà posées.');
+  });
+  test('S18.4 une clé en trop dans la demande → « Champ non modifiable. », rien n\'est ouvert', async () => {
+    const { base, executer } = service({ base: fausseBase({ familles: [] }) });
+    for (const cle of ['familles', 'espace', 'cle_depart']) {
+      assert.deepEqual(await executer({ action: 'poser_familles_depart', [cle]: 'x' }), { ok: false, erreurs: { [cle]: 'Champ non modifiable.' } });
+    }
+    assert.equal(base.journal.length, 0);
+  });
+  test('S18.5 la même erreur familles_articles_nom_unique sur creer_famille reste « Une famille porte déjà ce nom à cet endroit. » sous nom ; cle_depart toujours refusé dans creer_famille', async () => {
+    const d = Object.assign(new Error('duplicate'), { code: '23505', constraint: 'familles_articles_nom_unique' });
+    const s = service({ base: fausseBase({ erreur: (sql) => (sql.startsWith('insert') ? d : null) }) });
+    assert.deepEqual(await s.executer({ action: 'creer_famille', nom: 'Z' }), { ok: false, erreurs: { nom: 'Une famille porte déjà ce nom à cet endroit.' } });
+    assert.deepEqual((await service().executer({ action: 'creer_famille', nom: 'Z', cle_depart: 'famille-1' })).erreurs, { cle_depart: 'Champ non modifiable.' });
+    assert.ok(!('cle_depart' in CHAMPS_FAMILLE_ECRIVABLES) && !Object.values(CHAMPS_FAMILLE_ECRIVABLES).includes('cle_depart'));
+  });
+  test('S18.6 transaction d\'écriture (begin sans read only), pas une lecture ; voie n8n refusée avant la base ; aucune colonne de COLONNES_JAMAIS_RENDUES dans la réponse', async () => {
+    assert.ok(!ACTIONS_LECTURE.includes('poser_familles_depart'));
+    const { base, executer } = service({ base: fausseBase({ familles: [] }) });
+    const r = await executer({ action: 'poser_familles_depart' });
+    assert.equal(base.sqls().find((x) => x.startsWith('begin')), 'begin');
+    const texte = JSON.stringify(r);
+    for (const c of COLONNES_JAMAIS_RENDUES) {
+      const camel = c.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
+      assert.ok(!texte.includes(`"${c}"`) && !texte.includes(`"${camel}"`), c);
+    }
+    const n8n = service({ base: fausseBase({ familles: [] }) });
+    await rejette(n8n.executer({ action: 'poser_familles_depart' }, { voie: 'n8n', email: 'n8n' }), 'voie_refusee');
+    assert.equal(n8n.base.journal.length, 0);
+  });
+});
+
+describe('S19 prix de vente rendu par le service (règle « une porte par action », PR 3b-1)', () => {
+  test('S19.1 100 € à marge vide → 120 € et margeAppliquee 20 ; marge 50 → 150 ; prix forcé gagne ; texte ou sans prix d\'achat → null', () => {
+    assert.deepEqual(prixDeVente({ prix_achat: 100, marge: null, type: 'fourniture' }), { prixVente: 120, margeAppliquee: 20 });
+    assert.deepEqual(prixDeVente({ prix_achat: '100.00', marge: '50.00', type: 'fourniture' }), { prixVente: 150, margeAppliquee: 50 });
+    assert.deepEqual(prixDeVente({ prix_achat: 100, marge: 20, prix_vente_force: 99.9 }), { prixVente: 99.9, margeAppliquee: null });
+    assert.deepEqual(prixDeVente({ prix_achat: null, type: 'texte' }), { prixVente: null, margeAppliquee: null });
+    assert.deepEqual(prixDeVente({ prix_achat: null, type: 'fourniture' }), { prixVente: null, margeAppliquee: null });
+    assert.deepEqual(prixDeVente({ prix_achat: 100, type: 'texte' }), { prixVente: null, margeAppliquee: null });
+  });
+  test('S19.2 lister_articles, lire_article et creer_article rendent prixVente et margeAppliquee', async () => {
+    const { executer } = service({ base: fausseBase({ articles: [articleDe(A1, { prix_achat: 100, marge: null })] }) });
+    const l = await executer({ action: 'lister_articles' });
+    assert.deepEqual([l.articles[0].prixVente, l.articles[0].margeAppliquee], [120, 20]);
+    const lu = await executer({ action: 'lire_article', id: A1 });
+    assert.deepEqual([lu.article.prixVente, lu.article.margeAppliquee], [120, 20]);
+    const c = await executer({ action: 'creer_article', article: { libelle: 'Prise double', unite: 'u', prixAchat: 100, marge: 20 } });
+    assert.deepEqual([c.article.prixVente, c.article.margeAppliquee], [120, 20]);
   });
 });

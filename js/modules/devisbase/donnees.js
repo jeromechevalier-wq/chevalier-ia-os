@@ -1,5 +1,7 @@
-// Devis 0.2.0 (PR 3a, 28/11/2026) : le SEUL fichier du module qui parle au réseau.
-//  - le catalogue se lit par la fonction appelable `devisBase` (PR 2 : le serveur contrôle le compte, le module allumé et l'accès à la base), actions de LECTURE seulement ;
+// Devis 0.2.0 (PR 3a, 28/11/2026 ; écritures des familles en PR 3b-1) : le SEUL fichier du module qui parle au réseau.
+//  - le catalogue se lit ET s'écrit par la fonction appelable `devisBase` (PR 2 : le serveur contrôle le compte, le module allumé et l'accès à la base) ; seules les actions
+//    de la liste figée ACTIONS_APPELEES partent (une action hors liste lève une erreur AVANT l'appel ; aucune suppression n'existe). Chaque fonction rend la réponse
+//    `{ ok, ... }` du service telle quelle ; une panne (HttpsError) remonte et se classe avec classerErreurAppel (logique.js) ;
 //  - le signal devisbase_signaux/<espace> (écrit par le serveur seul, règle Firestore dédiée) se suit en direct : l'écran relit tout quand il change ;
 //  - `espace` = la mention `espace_base` du badge de la session (js/os/acces-base.js ; en mode émulateurs, le crochet de test la fournit). Pas de mention : pas de direct.
 import { doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
@@ -7,18 +9,33 @@ import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/
 import { app, db } from '../../os/firebase.js';
 import { cheminCollection } from '../../os/chemins.js';
 import { obtenirBadge } from '../../os/acces-base.js';
-import { ACTIONS_LUES, chargerCatalogue } from './logique.js';
+import { chargerCatalogue } from './logique.js';
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 
-/** Un appel de lecture : seules les actions de ACTIONS_LUES partent (lecture seule vérifiable). Rend les données de la réponse. */
-export async function lire(demande) {
-  if (!ACTIONS_LUES.includes(demande?.action)) throw new Error('Action refusée par l\'écran.');
+/** Les seules actions que l'écran envoie (verrou C11 remplacé en PR 3b-1 : lectures de 3a + écritures des familles ; la fiche article viendra en PR 3b-2). */
+export const ACTIONS_APPELEES = Object.freeze([
+  'lister_articles', 'lister_familles',
+  'creer_famille', 'renommer_famille', 'activer_famille', 'poser_familles_depart',
+]);
+
+/** Un appel à devisBase : seules les actions d'ACTIONS_APPELEES partent. Rend les données de la réponse. */
+export async function appeler(demande) {
+  if (!ACTIONS_APPELEES.includes(demande?.action)) throw new Error('Action refusée par l\'écran.');
   return (await httpsCallable(getFunctions(app, 'europe-west9'), 'devisBase')(demande)).data;
 }
 
 /** Tout le catalogue : { familles, articles, incomplet } (logique.js, chargerCatalogue). */
-export const chargerTout = () => chargerCatalogue(lire);
+export const chargerTout = () => chargerCatalogue(appeler);
+
+// ———————————————————— familles (Réglages > Devis 0.2.0 > « Familles d'articles »)
+
+export const listerFamilles = () => appeler({ action: 'lister_familles' });
+/** Nouvelle famille : `parentId` pour une sous-famille (jamais de type), `type` pour une famille de premier niveau (facultatif). */
+export const creerFamille = ({ nom, parentId = '', type = '' }) => appeler({ action: 'creer_famille', nom, ...(parentId ? { parentId } : {}), ...(!parentId && type ? { type } : {}) });
+export const renommerFamille = (id, nom, attendu) => appeler({ action: 'renommer_famille', id, nom, attendu });
+export const activerFamille = (id, actif, attendu) => appeler({ action: 'activer_famille', id, actif, attendu });
+export const poserFamillesDepart = () => appeler({ action: 'poser_familles_depart' });
 
 /** Nom de l'espace de la base d'après le badge (`forcer` : badge neuf, bouton « Revérifier ») ; null s'il manque ou n'a pas la forme d'un nom de document. */
 export async function espaceDuBadge(forcer = false) {

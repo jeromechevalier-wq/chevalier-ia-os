@@ -4,13 +4,14 @@
 // la fiche et la création arrivent en PR 3b (Décision prise seul (nuit) : aucun bouton jaune en 3a, ni grisé).
 // Trois états : chargement, cas vide, cas d'erreur (message lisible dans la page, avec le bouton qui convient). Direct : signal.js.
 import { h, icone, remplir } from '../../os/ui.js';
+import { lien } from '../../os/router.js';
 import { enteteListe, barreListe, basculeVues } from '../crm/barre-liste.js';
 import { boutonFiltres, fenetreFiltres } from '../crm/filtres.js';
 import { selecteurTri } from '../crm/composants.js';
 import * as D from './donnees.js';
 import { suivreSignal } from './signal.js';
 import {
-  CRITERES_TRI, TRI_PAR_DEFAUT, VUES, MESSAGE_VIDE, MESSAGE_AUCUN, MESSAGE_ARCHIVES_VIDES, MESSAGE_INCOMPLET,
+  CRITERES_TRI, TRI_PAR_DEFAUT, VUES, MESSAGE_VIDE, MESSAGE_AUCUN, MESSAGE_ARCHIVES_VIDES, MESSAGE_INCOMPLET, ROUTE_SECTION_FAMILLES,
   classerErreurAppel, preparerArticle, preparerFamille, filtrerArticles, trierArticles, optionsFamilles, texteCompteur, euros, pourcent, texteMarge, cheminDe,
 } from './logique.js';
 
@@ -59,6 +60,9 @@ function boiteErreur({ message, bouton }, actions) {
 }
 
 const boiteVide = (message, action = null) => h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, message), action);
+/** Catalogue vide ET sans aucune famille (PR 3b-1) : une ligne d'aide vers Réglages > Devis 0.2.0 > « Familles d'articles ». */
+const aideSansFamille = () => h('p', { class: 'aide', dataset: { role: 'aide-familles' } }, 'Commence par ranger ton catalogue : ',
+  h('a', { href: lien(ROUTE_SECTION_FAMILLES), dataset: { lien: 'familles-depart' } }, 'Créer les familles de départ'), '.');
 
 /** Monte l'écran dans `conteneur` ; rend la fonction qui le quitte (arrête le direct). */
 export function rendreEcran(conteneur) {
@@ -112,6 +116,7 @@ export function rendreEcran(conteneur) {
     if (quitte) return;
     remplir(bascule, basculeVues({ vues: VUES, courante: vue, surChangement: changerVue }));
     filtres.majCompte(cochees.length);
+    filtres.element.hidden = !donnees?.familles?.length; // sans aucune famille, la fenêtre « Filtres » serait vide (relecture Fable de la PR 3a)
     remplir(avis,
       donnees && erreur ? boiteErreur(erreur, actions) : null,
       donnees?.incomplet ? h('p', { class: 'devisbase-incomplet', role: 'status', dataset: { role: 'incomplet' } }, icone('triangle-alert', { taille: 16 }), MESSAGE_INCOMPLET) : null);
@@ -129,7 +134,7 @@ export function rendreEcran(conteneur) {
       if (filtre) {
         remplir(zone, boiteVide(MESSAGE_AUCUN, h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-effacer' }, onclick: toutEffacer }, 'Tout effacer')));
       } else if (vue === 'archives') remplir(zone, boiteVide(MESSAGE_ARCHIVES_VIDES));
-      else remplir(zone, boiteVide(articles.length ? MESSAGE_SANS_ACTIF : MESSAGE_VIDE));
+      else remplir(zone, boiteVide(articles.length ? MESSAGE_SANS_ACTIF : MESSAGE_VIDE, !articles.length && !familles.length ? aideSansFamille() : null));
       return;
     }
     const entete = h('tr', {}, COLONNES.map((c) => h('th', { scope: 'col', class: c.montant ? 'col-montant' : '' }, c.libelle)));

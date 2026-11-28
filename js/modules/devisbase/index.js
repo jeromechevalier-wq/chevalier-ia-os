@@ -1,9 +1,10 @@
 // Module « Devis 0.2.0 » (identifiant interne `devisbase`, PR 3a, 28/11/2026) : le catalogue de vente lu dans la base de l'espace (Cloud SQL) par la fonction devisBase.
 // Déclaration : js/os/registre.js (`seulJerome`, `surReglage`, `incompatibles`) ; il ne s'allume que par le champ `modules` d'une maison, jamais avec Devis 0.1.0.
-// Route : devisbase/catalogue (lecture seule en 3a). Les données vivent dans la base de l'espace (pas dans Firebase) : `demarrer` n'écoute rien ; le direct suit l'écran.
+// Route : devisbase/catalogue (lecture seule en 3a ; familles écrites dans Réglages en 3b-1). Les données vivent dans la base de l'espace (pas dans Firebase) : `demarrer` n'écoute rien ; le direct suit l'écran.
 import { naviguer } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
 import { reglagesExportDevisBase } from './export.js';
+import { reglagesFamillesDevisBase } from './reglages-familles.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -15,11 +16,14 @@ function ajouterFeuille() {
   document.head.append(l);
 }
 
-export const actionsRapides = []; // rien à créer en 3a (lecture seule)
+export const actionsRapides = []; // rien à créer depuis le menu (la fiche article arrive en PR 3b-2)
 
-/** Réglages du module : la section « Sauvegarde du catalogue ». */
+/** Réglages du module : « Familles d'articles » (PR 3b-1) puis « Sauvegarde du catalogue ». Rend la fonction qui arrête la section des familles (direct). */
 export function reglages(page) {
+  ajouterFeuille();
+  const arret = reglagesFamillesDevisBase(page);
   reglagesExportDevisBase(page);
+  return arret;
 }
 
 let montee = null;
