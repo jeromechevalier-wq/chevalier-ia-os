@@ -109,7 +109,7 @@ select public.poser_contrainte_liste('articles_vente', 'articles_vente_unite_lis
 select public.poser_contrainte_liste('articles_vente', 'articles_vente_type_liste', 'type = any (public.liste_types_article())');
 -- Une ligne de texte n'a pas d'unité ; tout autre article en a une. Un ouvrage n'a pas de prix d'achat propre (il se calcule).
 alter table public.articles_vente drop constraint if exists articles_vente_unite_obligatoire;
-alter table public.articles_vente add constraint articles_vente_unite_obligatoire check (unite is not null or type = 'texte');
+alter table public.articles_vente add constraint articles_vente_unite_obligatoire check (unite is not null or coalesce(type, '') = 'texte');
 alter table public.articles_vente drop constraint if exists articles_vente_ouvrage_sans_prix_achat;
 alter table public.articles_vente add constraint articles_vente_ouvrage_sans_prix_achat check (type is distinct from 'ouvrage' or prix_achat is null);
 -- Le code est facultatif ; parmi les articles ACTIFS d'un espace, deux articles n'ont pas le même code (sans accents ni casse).
@@ -143,6 +143,23 @@ begin
     execute format('create index if not exists articles_vente_libelle_trgm on public.articles_vente using gin (libelle_normalise %I.gin_trgm_ops)',
                    (select n.nspname from pg_extension e join pg_namespace n on n.oid = e.extnamespace where e.extname = 'pg_trgm'));
   end if;
+end $$;
+-- Les fonctions de pg_trgm (similarity, opérateur %…) se lancent par les trois rôles, sans attendre un rejeu de 007.
+do $$
+declare f record;
+begin
+  for f in select p.oid::regprocedure as sig
+             from pg_depend d
+             join pg_extension e on e.oid = d.refobjid and d.refclassid = 'pg_extension'::regclass and e.extname = 'pg_trgm'
+             join pg_proc p on p.oid = d.objid and d.classid = 'pg_proc'::regclass
+            where d.deptype = 'e'
+              and not (has_function_privilege('porte', p.oid, 'execute') and has_function_privilege('robot_reflets', p.oid, 'execute')
+                       and has_function_privilege('indicateurs', p.oid, 'execute')) loop
+    begin
+      execute format('grant execute on function %s to porte, robot_reflets, indicateurs', f.sig);
+    exception when insufficient_privilege then null;   -- fonctions d'un autre compte : rien à faire ici
+    end;
+  end loop;
 end $$;
 
 -- ------------------------------------------------------------------ 5. Registre, listes, par où, identifiant figé, mode d'emploi

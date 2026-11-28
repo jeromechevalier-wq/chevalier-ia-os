@@ -43,6 +43,7 @@ begin
                    and indexname = 'articles_vente_libelle_trgm' and indexdef ~ 'gin_trgm_ops') then
     raise exception 'DB5 : l''index trigramme articles_vente_libelle_trgm manque';
   end if;
+  if not has_function_privilege('porte', 'public.similarity(text, text)'::regprocedure, 'execute') then raise exception 'DB5 : porte ne peut pas lancer similarity'; end if;
 end $$;
 
 -- DB3 : les unités de vente (fonctions).
@@ -124,6 +125,7 @@ begin
   perform pg_temp.doit_echouer('insert into public.articles_vente (libelle, url_source, unite) values (''X'', ''javascript:alert(1)'', ''u'')', 'MESSAGE:check constraint');
   insert into public.articles_vente (libelle, type) values ('Conditions générales', 'texte');   -- une ligne de texte n'a pas d'unité
   perform pg_temp.doit_echouer('insert into public.articles_vente (libelle, type) values (''Sans unité'', ''fourniture'')', 'MESSAGE:articles_vente_unite_obligatoire');
+  perform pg_temp.doit_echouer('insert into public.articles_vente (libelle) values (''Sans type ni unité'')', 'MESSAGE:articles_vente_unite_obligatoire');
 
   -- DB3 : l'unité est rangée sous sa forme normalisée ; hors liste = refusée.
   perform pg_temp.egal((select unite from public.articles_vente where id = v_a1), 'm2', 'DB3 : m² rangé m2');
