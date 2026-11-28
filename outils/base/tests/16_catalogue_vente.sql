@@ -64,7 +64,7 @@ begin
   perform pg_temp.egal((select array_agg(u) from unnest(array['u', 'm', 'm²', 'm³', 'ml', 'h', 'jour', 'semaine', 'mois', 'forfait', 'lot', 'kg', 't', 'L', 'paire', 'ensemble']) u
                          where not (public.normaliser_unite_vente(u) = any (public.liste_unites_vente()))), null::text[], 'DB3 : unités de l''écran hors liste');
   perform pg_temp.egal(public.liste_types_article(),
-                       array['fourniture', 'main_oeuvre', 'ouvrage', 'sous_traitance', 'materiel', 'divers', 'texte']::text[], 'DB1 : types d''article');
+                       array['type01', 'type02', 'compose', 'type03', 'type04', 'type05', 'texte']::text[], 'DB1 : types d''article');
 end $$;
 
 -- Les écritures, sous le rôle de la porte, dans deux espaces.
@@ -74,13 +74,13 @@ declare v_f1 uuid; v_s1 uuid; v_s2 uuid; v_fb uuid; v_a1 uuid; v_a2 uuid; v_n in
 begin
   -- Espace B d'abord (pour vérifier l'isolement depuis A).
   perform pg_temp.entrer('espace-b', 'bob@exemple.test');
-  insert into public.familles_articles (nom, type) values ('Fournitures MARQB', 'fourniture') returning id into v_fb;
+  insert into public.familles_articles (nom, type) values ('Fournitures MARQB', 'type01') returning id into v_fb;
   insert into public.articles_vente (libelle, unite, prix_achat, code, famille_id) values ('Ciment MARQB', 'sac', 10, 'CIM-1', v_fb);
   create temp table famille_b as select v_fb as id;
 
   perform pg_temp.entrer('espace-a', 'alice@exemple.test');
   -- DB1 : deux niveaux.
-  insert into public.familles_articles (nom, type, cle_depart) values ('Fournitures', 'fourniture', 'famille-1') returning id into v_f1;
+  insert into public.familles_articles (nom, type, cle_depart) values ('Fournitures', 'type01', 'famille-1') returning id into v_f1;
   insert into public.familles_articles (nom, parent_id, cle_depart) values ('Carrelage', v_f1, 'famille-1-2') returning id into v_s1;
   insert into public.familles_articles (nom, parent_id) values ('Peinture', v_f1) returning id into v_s2;
   perform pg_temp.doit_echouer(format('insert into public.familles_articles (nom, parent_id) values (''Faïence'', %L)', v_s1), 'famille_deux_niveaux');
@@ -89,7 +89,7 @@ begin
   insert into public.familles_articles (nom) values ('Seule') returning id into v_a1;
   perform pg_temp.doit_echouer(format('update public.familles_articles set parent_id = id where id = %L', v_a1), 'MESSAGE:familles_articles_pas_son_parent');
   -- DB1 : le type seulement au premier niveau, et dans la liste fermée.
-  perform pg_temp.doit_echouer(format('insert into public.familles_articles (nom, parent_id, type) values (''Joints'', %L, ''fourniture'')', v_f1),
+  perform pg_temp.doit_echouer(format('insert into public.familles_articles (nom, parent_id, type) values (''Joints'', %L, ''type01'')', v_f1),
                                'MESSAGE:familles_articles_type_premier_niveau');
   perform pg_temp.doit_echouer('insert into public.familles_articles (nom, type) values (''Bizarre'', ''zorglub'')', 'MESSAGE:familles_articles_type_liste');
   -- DB1 : un nom par parent (sans accents ni casse) ; le même nom ailleurs est permis.
@@ -121,10 +121,10 @@ begin
   perform pg_temp.doit_echouer('insert into public.articles_vente (libelle, unite, type) values (''X'', ''u'', ''zorglub'')', 'MESSAGE:articles_vente_type_liste');
   perform pg_temp.doit_echouer('insert into public.articles_vente (libelle, unite, prix_achat) values (''X'', ''u'', 1.234)', 'MESSAGE:check constraint');
   perform pg_temp.doit_echouer('insert into public.articles_vente (libelle, unite, prix_achat) values (''X'', ''u'', -1)', 'MESSAGE:check constraint');
-  perform pg_temp.doit_echouer('insert into public.articles_vente (libelle, unite, type, prix_achat) values (''X'', ''u'', ''ouvrage'', 10)', 'MESSAGE:articles_vente_ouvrage_sans_prix_achat');
+  perform pg_temp.doit_echouer('insert into public.articles_vente (libelle, unite, type, prix_achat) values (''X'', ''u'', ''compose'', 10)', 'MESSAGE:articles_vente_compose_sans_prix_achat');
   perform pg_temp.doit_echouer('insert into public.articles_vente (libelle, url_source, unite) values (''X'', ''javascript:alert(1)'', ''u'')', 'MESSAGE:check constraint');
   insert into public.articles_vente (libelle, type) values ('Conditions générales', 'texte');   -- une ligne de texte n'a pas d'unité
-  perform pg_temp.doit_echouer('insert into public.articles_vente (libelle, type) values (''Sans unité'', ''fourniture'')', 'MESSAGE:articles_vente_unite_obligatoire');
+  perform pg_temp.doit_echouer('insert into public.articles_vente (libelle, type) values (''Sans unité'', ''type01'')', 'MESSAGE:articles_vente_unite_obligatoire');
   perform pg_temp.doit_echouer('insert into public.articles_vente (libelle) values (''Sans type ni unité'')', 'MESSAGE:articles_vente_unite_obligatoire');
 
   -- DB3 : l'unité est rangée sous sa forme normalisée ; hors liste = refusée.
