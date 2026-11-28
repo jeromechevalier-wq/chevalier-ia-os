@@ -47,12 +47,13 @@ describe('Lecture seule vers n8n : seulement des requêtes GET', () => {
 });
 
 describe('Aucun secret dans le dépôt', () => {
-  test('la clé n8n n\'est lue que par defineSecret, au moment d\'un appel, et jamais écrite ni affichée', () => {
+  test('la clé n8n n\'est lue qu\'au moment d\'un appel (securite/cle-n8n.js, nom de l\'espace, 29/11/2026), jamais liée au déploiement, jamais écrite ni affichée', () => {
     const index = code('index.js');
-    assert.match(index, /defineSecret\('N8N_API_KEY'\)/);
-    assert.match(index, /const lecteur = \(\) => creerLecteurN8n\(\{ cle: CLE_N8N\.value\(\), url: \(\) => texteDe\('n8n_url'\) \}\)/);
-    // Deux lectures : le lecteur des automatisations et la porte des workflows (lireSecret, au moment d'un appel).
-    assert.equal((index.match(/CLE_N8N\.value\(\)/g) || []).length, 2);
+    assert.ok(!/defineSecret/.test(index), 'plus aucune liaison au déploiement dans l\'immeuble');
+    assert.match(index, /const lecteur = \(\) => creerLecteurN8nDiffere\(\{ lireCle: lireCleN8n, creer: \(cle\) => creerLecteurN8n\(\{ cle, url: \(\) => texteDe\('n8n_url'\) \}\) \}\)/);
+    // Un seul lecteur de la clé, partagé par les automatisations et la porte des workflows (lireSecret, au moment d'un appel).
+    assert.equal((index.match(/creerLecteurCleApiN8n\(/g) || []).length, 1);
+    assert.match(index, /creerGestionnairePortePlateforme\(\{ lireSecret: lireCleN8n \}\)/);
     for (const f of fichiers) assert.ok(!/console\.|logger\.\w+\([^)]*\bcle\b/.test(code(f)), `${f} n'affiche pas la clé`);
     assert.ok(!/process\.env/.test(code('n8n.js')));
   });
@@ -131,19 +132,19 @@ describe('Cohérence : registre, règles, fonctions, déploiement', () => {
 });
 
 describe('Les fonctions se chargent comme Firebase les chargera', () => {
-  test('trente-deux fonctions (dont les cinq du module Rendez-vous (état du branchement, envoi de SMS, filet planifié toutes les 15 minutes, réponses par SMS, saisie de la connexion réservée à Jérôme),  les quatre des fichiers de l\'onglet « Documents »,  les trois du PDF des devis, les neuf opérations de devis (dont « marquer comme test »), les deux de « Préparer l\'e-mail » et la vérification du déploiement), région de Paris, planifiée toutes les heures, clé n8n liée par secret sur les deux qui lisent n8n, aucun secret pour « renommer »', async () => {
+  test('trente-deux fonctions (dont les cinq du module Rendez-vous (état du branchement, envoi de SMS, filet planifié toutes les 15 minutes, réponses par SMS, saisie de la connexion réservée à Jérôme),  les quatre des fichiers de l\'onglet « Documents »,  les trois du PDF des devis, les neuf opérations de devis (dont « marquer comme test »), les deux de « Préparer l\'e-mail » et la vérification du déploiement), région de Paris, planifiée toutes les heures, clé n8n lue à l\'appel (aucune liaison au déploiement, 29/11/2026), aucun secret pour « renommer »', async () => {
     process.env.GCLOUD_PROJECT ??= 'demo-chevalier-ia-os';
     const m = await import('../functions-plateforme/src/index.js');
     assert.deepEqual(Object.keys(m).sort(), ['automatisationsCopieHoraire', 'automatisationsDecider', 'automatisationsRafraichir', 'automatisationsRenommer', 'deploiementVerifier', 'devisArchiver', 'devisChangerStatut', 'devisChoisirAffaire', 'devisEnregistrerEnvoi', 'devisFinaliser', 'devisMarquerTest', 'devisModifierDestinataires', 'devisNouvelleVersion', 'devisPdf', 'devisPdfAuto', 'devisPdfLien', 'devisPreparerEmail', 'devisPreparerEmailEtat', 'devisSupprimer', 'documentDeposer', 'documentLien', 'documentRenommer', 'documentSupprimer', 'espaceReglages', 'mcpclients', 'modeTestSupprimer', 'porte', 'rdvConnexionSms', 'rdvEnvoiPlanifie', 'rdvEnvoyer', 'rdvEtat', 'rdvReponseSms', 'tamponVersion', 'villageOr']); // + tamponVersion (28/11/2026) : tampon de version horaire
     for (const f of Object.values(m)) assert.deepEqual(f.__endpoint.region, ['europe-west9']);
     assert.equal(m.automatisationsCopieHoraire.__endpoint.scheduleTrigger.schedule, '0 * * * *');
-    assert.deepEqual(m.automatisationsCopieHoraire.__endpoint.secretEnvironmentVariables, [{ key: 'N8N_API_KEY' }]);
-    assert.deepEqual(m.automatisationsRafraichir.__endpoint.secretEnvironmentVariables, [{ key: 'N8N_API_KEY' }]);
+    assert.equal(m.automatisationsCopieHoraire.__endpoint.secretEnvironmentVariables, undefined); // clé lue à l'appel (cle-n8n.js)
+    assert.equal(m.automatisationsRafraichir.__endpoint.secretEnvironmentVariables, undefined);
     assert.equal(m.automatisationsRenommer.__endpoint.secretEnvironmentVariables, undefined);
-    // La porte des workflows des clients (31/10/2026) : HTTPS public côté Google (la vraie porte est la clé), clé n8n liée par secret, compte des PDF.
+    // La porte des workflows des clients (31/10/2026) : HTTPS public côté Google (la vraie porte est la clé), clé n8n lue à l'appel (29/11/2026), compte des PDF.
     const po = m.porte.__endpoint;
     assert.ok(po.httpsTrigger, 'fonction HTTPS');
-    assert.deepEqual(po.secretEnvironmentVariables, [{ key: 'N8N_API_KEY' }]);
+    assert.equal(po.secretEnvironmentVariables, undefined);
     assert.equal(po.serviceAccountEmail, compteDeService('devis-pdf')); // chantier 0 : « devis-pdf@ », complété avec le projet au déploiement
     assert.equal(po.maxInstances, 3);
     // Mon espace (2.10.0) : compte dédié (à créer avant le déploiement), 5 instances au plus, aucun secret

@@ -116,7 +116,7 @@ Conséquence : **le paquet « racine » (celui de ton CRM) n'est pas utilisable 
 |---|---|
 | Dépôt GitHub et workflows | Toutes les données du client |
 | Console (lecture des maisons par un compte dédié en lecture seule, `docs/console.md` section 3) | Ses secrets, sous le **même nom** que chez toi (`CLICKSEND_RDV` et non `CLICKSEND_RDV_<client>`) |
-| Liste des maisons et de leur version (hors dépôt public) | Son n8n, ses workflows, sa clé n8n (`N8N_API_KEY` par maison) |
+| Liste des maisons et de leur version (hors dépôt public) | Son n8n, ses workflows, sa clé n8n (`<NOM>_N8N_API_KEY` par maison, nom de l'espace) |
 | Ton CRM | Son client OAuth et ses adresses de retour |
 | Sauvegardes hors Google (Backblaze, **prévu**, `docs/securite-et-pannes.md:47`) | Ses sauvegardes (Firestore, Storage, Supabase, VPS) |
 

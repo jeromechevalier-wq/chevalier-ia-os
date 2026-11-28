@@ -11,7 +11,8 @@ import { creerGestionnaire, baseLienMaison } from './mcp/gestionnaire.js';
 import { OUTILS_ACHATS } from './mcp/outils/achats.js';
 import { OUTILS_DEVISBASE } from './mcp/outils/devis-base.js';
 import { adresseFonction, adresseSite, compteDeService, projetCourant } from './securite/maison.js';
-import { texteDe, comptesAutorises, emailDans } from './securite/reglages-maison.js';
+import { texteDe, comptesAutorises, emailDans, espaceDe } from './securite/reglages-maison.js';
+import { creerLecteurCleApiN8n, creerLecteurN8nDiffere } from './securite/cle-n8n.js';
 import { creerAccesFirestore } from './coeur/donnees.js';
 import { creerMagasin } from './securite/jetons.js';
 import { creerLimiteur } from './securite/limites.js';
@@ -106,7 +107,8 @@ export const porte = onRequest(
     timeoutSeconds: 60,
     invoker: 'public',
     cors: false,
-    // Compte dédié : seulement « Utilisateur Cloud Datastore » (Firestore) et « Accesseur de secrets » sur N8N_API_KEY.
+    // Compte dédié : seulement « Utilisateur Cloud Datastore » (Firestore) et « Accesseur de secrets » sur la clé n8n de l'espace (<NOM>_N8N_API_KEY, et N8N_API_KEY
+    // pendant la transition), lue à l'appel par securite/cle-n8n.js.
     serviceAccount: compteDeService('porte-serveur'),
   },
   creerGestionnairePorteCrm(),
@@ -515,12 +517,13 @@ export const reseauxsociauxReleverMesures = onCall(
 );
 
 // Automatisations (workflows n8n) dans Chevalier IA OS : copie de TES workflows « interne » et vue administrateur de tous les propriétaires.
-// INTERRUPTEUR DE MISE EN SERVICE. Toute fusion dans main déploie TOUTES les fonctions de ce dossier (.github/workflows/firebase-hosting.yml) ; si le secret N8N_API_KEY
-// ou le compte de service ci-dessous n'existe pas encore dans chevalier-ia-os, le déploiement ÉCHOUE et le CRM n'est plus mis à jour. Tant que cette constante est `false`,
+// INTERRUPTEUR DE MISE EN SERVICE. Toute fusion dans main déploie TOUTES les fonctions de ce dossier (.github/workflows/firebase-hosting.yml) ; si le compte de service
+// ci-dessous n'existe pas encore dans chevalier-ia-os, le déploiement ÉCHOUE et le CRM n'est plus mis à jour. La clé n8n n'est plus liée au déploiement (29/11/2026) :
+// elle est lue à l'appel (securite/cle-n8n.js), un secret absent donne « clé absente » à l'appel, jamais un déploiement en échec. Tant que cette constante est `false`,
 // les deux fonctions ne sont donc pas déclarées (rien n'est déployé, l'écran le dit poliment). Elle passe à `true` dans une petite PR, APRÈS le guide de
 // docs/automatisations-n8n.md (partie 11) : secret créé, compte de service créé avec ses trois droits.
 export const AUTOMATISATIONS_EN_SERVICE = true;
-// Compte dédié : « Utilisateur Cloud Datastore » sur le projet du CRM (écrire TES copies), « Accesseur de secrets » sur N8N_API_KEY, et SEULEMENT « Lecteur Cloud Datastore » sur le projet lié
+// Compte dédié : « Utilisateur Cloud Datastore » sur le projet du CRM (écrire TES copies), « Accesseur de secrets » sur <NOM>_N8N_API_KEY (et N8N_API_KEY pendant la transition), et SEULEMENT « Lecteur Cloud Datastore » sur le projet lié
 // (champ projet_plateforme_lie de la fiche reglages_maison/maison : lecture de l'autre base, le compte ne peut pas y écrire, même par erreur).
 const COMPTE_AUTOMATISATIONS = compteDeService('automatisations-serveur'); // adresse complète dans le projet courant (securite/maison.js)
 const dbOs = () => { if (!getApps().length) initializeApp(); return getFirestore(); };
@@ -615,16 +618,18 @@ export const consoleReleve = onSchedule(
   },
 );
 
-const CLE_N8N = AUTOMATISATIONS_EN_SERVICE ? defineSecret('N8N_API_KEY') : null;
-const lecteurN8n = () => creerLecteurN8n({ cle: CLE_N8N.value(), url: () => texteDe('n8n_url') }); // adresse du n8n : fiche de la maison
+// Clé d'API n8n de l'espace (<NOM>_N8N_API_KEY, nom calculé depuis le champ `espace` de la fiche de la maison), lue dans Secret Manager au premier appel d'une méthode
+// du lecteur, gardée 5 minutes ; repli sur l'ancien nom N8N_API_KEY pendant la transition (securite/cle-n8n.js). Aucune liaison au déploiement.
+const lireCleN8n = creerLecteurCleApiN8n({ lireEspace: () => espaceDe() });
+const lecteurN8n = () => creerLecteurN8nDiffere({ lireCle: lireCleN8n, creer: (cle) => creerLecteurN8n({ cle, url: () => texteDe('n8n_url') }) }); // adresse du n8n : fiche de la maison
 
 export const automatisationsInterneHoraire = AUTOMATISATIONS_EN_SERVICE ? onSchedule(
-  { region: 'europe-west9', schedule: '0 * * * *', timeZone: 'Europe/Paris', secrets: [CLE_N8N], timeoutSeconds: 300, memory: '512MiB', maxInstances: 1, serviceAccount: COMPTE_AUTOMATISATIONS },
+  { region: 'europe-west9', schedule: '0 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '512MiB', maxInstances: 1, serviceAccount: COMPTE_AUTOMATISATIONS },
   async () => { await copieInterne({ db: dbOs(), dbPlateforme: await dbApp(), n8n: lecteurN8n() }); },
 ) : undefined;
 
 export const automatisationsAdmin = AUTOMATISATIONS_EN_SERVICE ? onCall(
-  { region: 'europe-west9', secrets: [CLE_N8N], timeoutSeconds: 120, memory: '256MiB', maxInstances: 3, serviceAccount: COMPTE_AUTOMATISATIONS },
+  { region: 'europe-west9', timeoutSeconds: 120, memory: '256MiB', maxInstances: 3, serviceAccount: COMPTE_AUTOMATISATIONS },
   async (requete) => {
     try {
       return await administrateur({ db: dbOs(), dbPlateforme: await dbApp(), n8n: lecteurN8n, auth: requete.auth, donnees: requete.data });

@@ -56,7 +56,7 @@ Les règles Firestore et Storage **ne changent pas** : un navigateur ne peut tou
 
 **3. Déployer, dans cet ordre** (après fusion de la PR)
 - Ouvre <https://github.com/jeromechevalier-wq/chevalier-ia-os/actions/workflows/deploiement-plateforme.yml> > bouton **Run workflow**, branche `main`.
-- Choisis **fonctions**. Attention : ce choix publie **toutes** les fonctions de la plateforme, y compris celles des automatisations, qui exigent la clé n8n (`N8N_API_KEY` dans Secret Manager, voir `automatisations-n8n.md`). Si elle n'est pas en place, le déploiement s'arrête avant d'avoir publié quoi que ce soit.
+- Choisis **fonctions**. Attention : ce choix publie **toutes** les fonctions de la plateforme, y compris celles des automatisations, qui lisent la clé n8n à l'appel (`IMMEUBLE_N8N_API_KEY` dans Secret Manager, repli sur `N8N_API_KEY` pendant la transition ; voir `porte-cles.md`, section 7 bis). Depuis le 29/11/2026, une clé absente ne bloque plus le déploiement : les automatisations le disent à l'appel.
 - Puis choisis **hosting** (le site avec les nouveaux écrans). **Les règles ne changent pas** : inutile de choisir « regles ».
 
 **4. Essayer** (avec Ingrid, ou avec un compte de test éditeur)

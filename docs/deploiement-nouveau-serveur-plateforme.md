@@ -101,7 +101,7 @@ Un compte de service s'appelle `<nom>@<ID-DU-NOUVEAU-PROJET>.iam.gserviceaccount
 | `mcp-clients` | Fonction `mcpclients` | Utilisateur Cloud Datastore (`roles/datastore.user`), rien d'autre | Étape 8 ; `docs/mcp-clients.md` |
 | `espace-reglages` | Fonction `espaceReglages` (« Mon espace ») | Utilisateur Cloud Datastore ; Administrateur des objets Storage **avec condition** sur `marques/` | Étape 9 ; `docs/mon-espace.md` |
 | `devis-pdf` | Fonctions `devisPdf`, `devisPdfLien`, `devisPdfAuto` | Utilisateur Cloud Datastore ; Administrateur des objets Storage **avec condition** sur `clients/` ; Créateur de jetons du compte de service **sur lui-même** ; Récepteur d'événements Eventarc (`roles/eventarc.eventReceiver`) ; Demandeur Cloud Run (`roles/run.invoker`) | Étape 10 ; `docs/pdf-clients.md` |
-| Compte de calcul par défaut `<NUMERO-DU-PROJET>-compute@developer.gserviceaccount.com` | Les fonctions sans compte dédié (automatisations, devis, déploiement) et le transport des déclencheurs | Demandeur Cloud Run ; Récepteur d'événements Eventarc (étape 11) ; accès au secret `N8N_API_KEY` (étape 12) | Étape 11 |
+| Compte de calcul par défaut `<NUMERO-DU-PROJET>-compute@developer.gserviceaccount.com` | Les fonctions sans compte dédié (automatisations, devis, déploiement) et le transport des déclencheurs | Demandeur Cloud Run ; Récepteur d'événements Eventarc (étape 11) ; accès au secret de la clé n8n `<NOM>_N8N_API_KEY` (étape 12 ; à donner à la main depuis le 29/11/2026 : la clé n'est plus liée au déploiement) | Étape 11 |
 | Agent de service Pub/Sub `service-<NUMERO-DU-PROJET>@gcp-sa-pubsub.iam.gserviceaccount.com` | Livrer les événements de Firestore | Créateur de jetons du compte de service (`roles/iam.serviceAccountTokenCreator`) | Étape 11 |
 
 Si le code mentionne un autre compte de service (par exemple pour la marque ou « Mon espace »), cherche `serviceAccount:` dans `functions-plateforme/src/index.js` : au 26/10/2026 il n'y en a que trois (`mcp-clients`, `espace-reglages`, `devis-pdf`). **Tous doivent exister avant le premier déploiement `fonctions`** : un seul absent fait échouer toutes les fonctions ensemble avec « serviceAccount … does not exist ».
@@ -189,10 +189,10 @@ Réussi : chaque commande affiche la liste des liaisons (`bindings:`) sans erreu
 
 | Où | Nom | Pour quoi | Comment |
 |---|---|---|---|
-| Secret Manager du projet Google | `N8N_API_KEY` | Fonctions des automatisations (lecture de n8n) | `docs/automatisations-n8n.md`, partie 7.b (commande `firebase functions:secrets:set N8N_API_KEY --project <ID-DU-NOUVEAU-PROJET>` : le programme demande la valeur, colle-la, elle ne s'affiche pas). Contrôle : <https://console.cloud.google.com/security/secret-manager?project=<ID-DU-NOUVEAU-PROJET>> liste `N8N_API_KEY`, version 1 « activée ». |
+| Secret Manager du projet Google | `<NOM>_N8N_API_KEY` (nom de l'espace du serveur, `porte-cles.md` section 7 bis ; avant le 29/11/2026 : `N8N_API_KEY`) | Fonctions des automatisations (lecture de n8n), lu à l'appel | `docs/automatisations-n8n.md`, partie 7.b (commande `firebase functions:secrets:set N8N_API_KEY --project <ID-DU-NOUVEAU-PROJET>` : le programme demande la valeur, colle-la, elle ne s'affiche pas). Contrôle : <https://console.cloud.google.com/security/secret-manager?project=<ID-DU-NOUVEAU-PROJET>> liste `N8N_API_KEY`, version 1 « activée ». |
 | Secrets GitHub du dépôt | `FIREBASE_SERVICE_ACCOUNT_<NOUVEAU-PROJET>` (nom exact à fixer par l'étape 0) | Clé JSON de `deploiement-github` | Étape 13 |
 
-- [ ] **Sans `N8N_API_KEY`, le choix `fonctions` s'arrête avant d'avoir rien publié.** Si le nouveau serveur n'aura aucun client avec automatisations, demande à Claude, dans l'étape 0, de ne pas déclarer ces fonctions pour ce projet plutôt que de poser une fausse clé.
+- [ ] **Depuis le 29/11/2026, la clé n8n est lue à l'appel** : sans elle, le choix `fonctions` publie quand même, et les automatisations disent « n8n injoignable » à l'appel. Écris aussi le champ `espace` de la fiche `reglages_maison/maison` (`node scripts/maison-espace.js --projet <projet> --espace <espace> --oui`), sinon le serveur lit l'ancien nom `N8N_API_KEY`.
 - [ ] Les fonctions des devis n'ont **aucun secret** déclaré (volontairement : un secret absent ferait échouer toutes les fonctions). Le bouton « Préparer l'e-mail » a besoin de secrets propres à n8n, voir `docs/ajouter-un-bouton-workflow.md` (le compte de service de la fonction doit avoir « Accesseur de secrets » sur eux). À vérifier au premier essai.
 
 ### Étape 13. GitHub : le secret et les variables
@@ -213,7 +213,7 @@ Pour chaque lancement : attends le vert (la roue jaune devient une coche verte) 
 
 1. - [ ] **`regles`** (en premier : la base existe, les règles Firestore et Storage). Prérequis : étapes 3 et 4. Échec « storage » : Storage n'est pas activé.
 2. - [ ] **Étapes 15 et 16** (index ; le CORS n'est plus nécessaire depuis le 27/10/2026) : rien à publier ici, voir plus bas.
-3. - [ ] **Avant `fonctions`** : vérifie que les comptes de l'étape 6 existent (surtout `devis-pdf`, `mcp-clients`, `espace-reglages`), que les trois droits de l'étape 11 sont donnés, que `N8N_API_KEY` existe, que la PR de l'étape 0 est fusionnée, et **qu'il n'y a pas de fonction orpheline** (voir l'encadré ci-dessous).
+3. - [ ] **Avant `fonctions`** : vérifie que les comptes de l'étape 6 existent (surtout `devis-pdf`, `mcp-clients`, `espace-reglages`), que les trois droits de l'étape 11 sont donnés, que la clé n8n `<NOM>_N8N_API_KEY` existe (sinon les automatisations répondront « n8n injoignable »), que la PR de l'étape 0 est fusionnée, et **qu'il n'y a pas de fonction orpheline** (voir l'encadré ci-dessous).
 4. - [ ] **`fonctions`** : publie TOUTES les fonctions : automatisations (`automatisationsCopieHoraire`, `automatisationsRafraichir`, `automatisationsRenommer`, `automatisationsDecider`), `mcpclients`, `espaceReglages`, les fonctions des devis, `deploiementVerifier`, les trois du PDF (`devisPdf`, `devisPdfLien`, `devisPdfAuto`). Peut durer plusieurs minutes. Réussi : les fonctions sont listées sur <https://console.cloud.google.com/functions/list?project=<ID-DU-NOUVEAU-PROJET>>, région `europe-west9`.
    - Variantes plus petites : `mcp` publie seulement `mcpclients` (aucun secret nécessaire), `espace` publie seulement `espaceReglages`. Utiles pour corriger une seule fonction.
 5. - [ ] **`hosting`** (en dernier : le site et ses réécritures vers `/mcp/…` et `/oauth/…`). **Si tu le lances avant les fonctions**, Hosting refuse une réécriture vers un service qui n'existe pas encore.
@@ -229,7 +229,7 @@ Pour chaque lancement : attends le vert (la roue jaune devient une coche verte) 
 | `fonctions` avant l'étape 11 | `Failed to verify the project has the correct IAM bindings… We failed to modify the IAM policy for the project` |
 | `fonctions` sans le rôle Cloud Scheduler | 403 `cloudscheduler.jobs.update` sur `automatisationsCopieHoraire` |
 | `fonctions` sans le rôle « Utilisateur du compte de service » | « Missing permissions … iam.serviceAccounts.ActAs » |
-| `fonctions` sans `N8N_API_KEY` | Le déploiement s'arrête avant d'avoir rien publié |
+| `fonctions` sans clé n8n | Depuis le 29/11/2026 : le déploiement passe ; les automatisations disent « n8n injoignable » à l'appel |
 | `tout` en croyant publier les fonctions | Rien côté fonctions : `tout` = hosting + règles |
 
 > **Piège : les fonctions orphelines.** Le déploiement `fonctions` s'arrête si une ancienne fonction existe en ligne sans exister dans le code. Sur un projet neuf, cela ne devrait pas arriver ; mais si un message parle de fonctions « à supprimer » (exemple vécu : `journalCopieHoraire`, `journalRafraichir`, `journalRenommer`), supprime-les à la main : console Firebase > Functions (<https://console.firebase.google.com/project/<ID-DU-NOUVEAU-PROJET>/functions>), menu « … » de la ligne > **Supprimer** ; ou console Google Cloud > Cloud Functions (<https://console.cloud.google.com/functions/list?project=<ID-DU-NOUVEAU-PROJET>>), case à cocher > **Supprimer**. Puis relance `fonctions`.
@@ -323,7 +323,7 @@ Les deux contrôles du serveur (`CONTROLES_SERVEUR` = `fonctions`, `membres`, `p
 | « Failed to verify the project has the correct IAM bindings… We failed to modify the IAM policy for the project » | Premier déclencheur Firestore dans ce projet, droits de l'étape 11 absents | Étape 11, puis relancer `fonctions` |
 | Le déploiement `fonctions` s'arrête alors que le code est bon, en parlant de fonctions à supprimer | Fonction orpheline (en ligne, absente du code) | Encadré de l'étape 14 |
 | « Permission denied while using the Eventarc Service Agent… may take a few minutes… propagated » | Premier usage des fonctions 2e génération dans le projet, permissions pas encore propagées | Attendre 5 minutes et relancer `fonctions` (aucun rôle ajouté en 2026) ; si ça persiste : rôle « Agent de service Eventarc » de `service-<NUMERO-DU-PROJET>@gcp-sa-eventarc.iam.gserviceaccount.com` |
-| Le déploiement `fonctions` s'arrête avant de publier, parlant d'un secret | `N8N_API_KEY` absent de Secret Manager | Étape 12 |
+| Le déploiement `fonctions` s'arrête avant de publier, parlant d'un secret | Un secret encore lié au déploiement est absent (plus la clé n8n depuis le 29/11/2026) | Étape 12 |
 | « Le secret … n'existe pas encore » | Secret GitHub absent ou nom mal écrit | Étape 13 |
 | Hosting refuse une réécriture | Fonctions pas encore publiées | Lancer `fonctions` (ou `mcp`) avant `hosting` |
 | « API … has not been used in project … or it is disabled » | API non activée | Étape 2 (le lien est dans le message) |
@@ -347,7 +347,7 @@ Les deux contrôles du serveur (`CONTROLES_SERVEUR` = `fonctions`, `membres`, `p
 - Tout le parcours sur un vrai deuxième projet (ce document est une première version).
 - L'étape 0 : la liste des endroits en dur vient d'une recherche dans le dépôt, pas d'un essai.
 - Les libellés exacts de la console Google marqués « à vérifier au premier essai ».
-- Les droits du compte de calcul par défaut sur le secret `N8N_API_KEY` (Firebase les donne d'habitude au déploiement).
+- Les droits du compte de calcul par défaut sur le secret de la clé n8n `<NOM>_N8N_API_KEY` (depuis le 29/11/2026, Firebase ne les donne plus au déploiement : à donner à la main).
 - Le vrai Chromium dans la fonction du PDF sur le nouveau projet (mémoire 2 GiB, démarrage à froid, coût).
 
 ## Pour aller plus loin

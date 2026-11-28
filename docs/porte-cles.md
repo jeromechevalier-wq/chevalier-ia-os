@@ -186,8 +186,32 @@ Un navigateur ne peut pas appeler la porte (toute requête avec une origine est 
 - **Un workflow qui appelle la porte doit s'appeler `interne-…` (ou `produit-…`, `perso-…`) et porter l'étiquette correspondante** : sans cela, la porte répond 403 (`pour_qui_absent_ou_multiple`).
 - **La valeur du credential n8n est `Bearer ` + la clé** : l'outil copie maintenant ce texte complet, à coller tel quel dans le champ *Value*. Sans `Bearer`, la porte répond 401 (`cle_format`).
 - **Ne rien copier d'autre entre la création de la clé et le collage** : copier une commande remplace le presse-papiers.
-- **La clé d'API n8n** se dépose avec un champ caché : `read -s "K?…" && printf %s "$K" | gcloud secrets versions add N8N_API_KEY …`. La porte la garde 5 minutes en mémoire : attendre avant de retester.
+- **La clé d'API n8n** se dépose avec un champ caché : `read -s "K?…" && printf %s "$K" | gcloud secrets versions add N8N_API_KEY …` (depuis le 29/11/2026 : sous le nom de l'espace, `<NOM>_N8N_API_KEY`, section 7 bis). La porte la garde 5 minutes en mémoire : attendre avant de retester.
 - **Sur Firebase, le corps de la requête est déjà lu** quand la porte le reçoit : elle le lit dans `req.rawBody` (corrigé le 2026-10-14, test dédié dans `tests/porte.test.js`).
+
+## 7 bis. La clé d'API n8n porte le nom de son espace (29/11/2026)
+
+**Décision de Jérôme (28/11/2026)** : la clé d'API n8n d'un bâtiment s'appelle `<NOM>_N8N_API_KEY`, où `<NOM>` est l'identifiant de l'espace sans tirets, en majuscules (fonction `nomCleN8n`, `functions/src/securite/nom-espace.js`, seule fabrique de ce nom). Exemples inventés : `atelier-dupont` → `ATELIERDUPONT_N8N_API_KEY`. Le CRM de Jérôme est l'espace `os` → `OS_N8N_API_KEY` ; l'immeuble est l'espace `immeuble` → `IMMEUBLE_N8N_API_KEY` (deux noms, un par projet, même valeur). La clé n'est **pas** copiée dans GitHub : le robot mensuel la lit chez Google.
+
+**Comment le serveur la lit** (`functions/src/securite/cle-n8n.js`, copié chez l'immeuble) : au moment d'un appel, jamais au déploiement (plus de `defineSecret`). L'espace vient du champ `espace` de la fiche `reglages_maison/maison` du projet (écrit par `scripts/maison-espace.js`). Gardée 5 minutes en mémoire ; seul un succès est gardé.
+
+| Cas | Nom lu | Journal du serveur |
+|---|---|---|
+| champ `espace` absent ou vide | ancien nom `N8N_API_KEY` | « clé n8n : ancien nom » |
+| champ `espace` invalide | ancien nom (jamais de refus de la fiche pour ce champ) | « clé n8n : espace invalide » |
+| espace valide, nouveau secret lisible | `<NOM>_N8N_API_KEY` | aucun |
+| espace valide, nouveau secret introuvable, droit refusé, réseau, vide | ancien nom | « clé n8n : nouveau nom illisible » (avec le seul code d'erreur) |
+
+Les journaux ne contiennent jamais le nom réel du secret, l'espace ni une valeur. **Un secret absent ne casse plus un déploiement** : la fonction répond « clé absente » à l'appel (porte : 503 ; copie des workflows : « n8n injoignable »).
+
+**Mise en service, dans l'ordre** :
+1. Dans chaque projet, créer le nouveau secret avec la valeur de l'ancien (par commande, sans affichage) et donner « Accesseur de secrets » sur ce nouveau secret à **chaque** compte qui lit la clé : CRM et chaque maison : `automatisations-serveur` et `porte-serveur` ; immeuble : le compte de calcul par défaut (copie horaire et « Rafraîchir ») et `devis-pdf` (porte de l'immeuble).
+2. Écrire le champ `espace` de chaque projet : `node scripts/maison-espace.js --projet <projet> --espace <espace>` (essai à blanc), puis la même commande avec `--oui` (n'écrit que ce champ).
+3. Fusionner la PR du code (le CRM se redéploie seul ; l'immeuble se déploie quand Jérôme lance « Déploiement plateforme clients », choix `fonctions` puis `porte` ; une maison se déploie à part).
+4. Vérifier : les journaux ne disent plus « ancien nom » ; la copie horaire des workflows, la porte (CRM et immeuble) marchent.
+5. **Plus tard, PR séparée** : retirer le repli seulement quand le CRM, l'immeuble et chaque maison tournent avec ce code (Console > versions) **et** après 7 jours sans aucun journal « ancien nom » ni « nouveau nom illisible ». Puis **désactiver** (jamais supprimer) la version de `N8N_API_KEY`, avec l'accord de Jérôme.
+
+Hors de ce changement : `BASE_PORTE_N8N` (porte de la base Cloud SQL), `N8N_DEVIS_EMAIL_*`, `CLICKSEND_RDV_*`.
 
 ## 9. La veille passe par la porte (étape 3, faite le 2026-10-14)
 

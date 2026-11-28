@@ -10,7 +10,10 @@
 //  - comptes_oauth_autorises : comptes qui peuvent connecter un assistant (claude.ai, ChatGPT) au MCP de la maison par l'écran de consentement ;
 //  - proprietaire_par_defaut : propriétaire des fiches créées par un jeton « cia_… » (sans e-mail) sur le serveur de Jérôme ; vide = aucun ;
 //  - n8n_url                 : adresse de base du n8n de la maison (https://hôte, sans chemin) : veille, copie des workflows, contrôle des webhooks ;
-//  - projet_plateforme_lie   : projet Google dont le serveur de Jérôme LIT la base (vue administrateur des automatisations) ; vide = aucune lecture.
+//  - projet_plateforme_lie   : projet Google dont le serveur de Jérôme LIT la base (vue administrateur des automatisations) ; vide = aucune lecture ;
+//  - espace                  : identifiant de l'espace de ce bâtiment (« os » pour le CRM, « immeuble », l'identifiant interne d'une maison), qui donne le nom de la clé
+//                              d'API n8n <NOM>_N8N_API_KEY (securite/cle-n8n.js). Lu AVEC TOLÉRANCE : un espace absent, mal typé ou invalide ne fait JAMAIS refuser la fiche
+//                              (il n'est pas dans TEXTES) ; cle-n8n.js le juge et retombe sur l'ancien nom de la clé. Écrit par scripts/maison-espace.js.
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
@@ -51,6 +54,7 @@ export function validerReglagesMaison(brut) {
     sortie.n8n_url = `https://${u.hostname}`;
   }
   if (sortie.projet_plateforme_lie && !PROJET.test(sortie.projet_plateforme_lie)) throw new ReglagesMaisonIndisponibles('champ projet_plateforme_lie mal formé');
+  sortie.espace = typeof brut.espace === 'string' ? brut.espace.trim().slice(0, 80) : ''; // tolérant : jamais de refus pour ce champ (voir l'en-tête)
   return Object.freeze(sortie);
 }
 
@@ -148,6 +152,11 @@ export async function emailDans(comptes, email, forme = 'exacte') {
 export async function texteDe(champ, lire = lireReglagesMaison) {
   if (!TEXTES.includes(champ)) throw new Error(`champ inconnu : ${champ}`);
   return (await lire())[champ];
+}
+
+/** L'espace de ce bâtiment (champ `espace` de la fiche, texte tel quel, '' s'il manque). Lève ReglagesMaisonIndisponibles si la fiche est illisible : l'appelant décide (cle-n8n.js retombe sur l'ancien nom). */
+export async function espaceDe(lire = lireReglagesMaison) {
+  return (await lire()).espace ?? '';
 }
 
 /**

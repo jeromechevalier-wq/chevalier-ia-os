@@ -52,12 +52,12 @@ Le code se vérifie une fois par version ; les workflows n8n se revérifient cha
 
 ## Accéder au n8n d'une maison
 
-- La clé de l'API n8n d'une maison est rangée dans **Secret Manager**, dans le projet Google de la maison, sous le nom `N8N_API_KEY`.
+- La clé de l'API n8n d'une maison est rangée dans **Secret Manager**, dans le projet Google de la maison, sous le nom `<NOM>_N8N_API_KEY` (identifiant de l'espace sans tirets, en majuscules ; décision du 28/11/2026, `docs/porte-cles.md` section 7 bis). Pendant la transition, l'ancien nom `N8N_API_KEY` existe encore.
 - L'adresse du n8n d'une maison est `https://<maison>.app.n8n.cloud`.
 - On lit la clé dans une variable, **jamais affichée**, puis on l'envoie dans l'en-tête `X-N8N-API-KEY` :
 
 ```
-CLE=$(gcloud secrets versions access latest --secret=N8N_API_KEY --project <projet-de-la-maison>)
+CLE=$(gcloud secrets versions access latest --secret=<NOM>_N8N_API_KEY --project <projet-de-la-maison>)
 curl -s -H "X-N8N-API-KEY: $CLE" "https://<maison>.app.n8n.cloud/api/v1/workflows"
 ```
 
