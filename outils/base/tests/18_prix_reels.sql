@@ -8,6 +8,7 @@
 -- DB5 : gardes des valeurs et des types (quantité, unicité, ouvrage, texte, référence désactivée).
 -- DB6 : isolement entre les espaces A et B, sous les trois rôles.
 -- DB7 : pas de suppression, journal, par_ou et cree_par remplis par la base.
+-- DB8 : les arrondis du résumé (55 € / 3 = 18,33 ; écart avec la fiche à 18,33 puis 18,00).
 -- Les factures sont datées PAR RAPPORT AU JOUR (calculé une seule fois, table « jour ») : le test reste juste avec le temps.
 \ir aides.inc
 
@@ -271,6 +272,23 @@ begin
   update public.articles_vente_references set par_ou = 'mcp' where id = v_lien;
   perform pg_temp.egal((select par_ou from public.articles_vente_references where id = v_lien), 'ecran', 'DB7 : par_ou rempli par la base');
   perform pg_temp.egal((select cree_par from public.articles_vente_references where id = v_lien), v_qui, 'DB7 : cree_par');
+
+  -- DB8 : les arrondis du résumé. Un NOUVEL article, lié à la première référence de ciment par 3 : 55 € / 3 = 18,333… → 18,33 ;
+  -- fiche à 18,33 → écart 0,00 % ; fiche à 18,00 → écart 1,83 %. `egal` compare des numeric : sans arrondi dans la vue, 18,333… ≠ 18,33.
+  insert into public.articles_vente (libelle, unite, prix_achat) values ('Ciment par 3 PR5 MARQA', 'u', 18.33) returning id into v_nc;
+  insert into public.articles_vente_references (article_vente_id, article_reference_id, quantite_vente_par_reference) values (v_nc, v_ref, 3);
+  select * into v_res from public.v_prix_achat_article_vente where article_vente_id = v_nc;
+  perform pg_temp.egal(v_res.dernier_prix, 18.33, 'DB8 : dernier prix arrondi au centime');
+  perform pg_temp.egal(v_res.ecart_fiche_pct, 0.00, 'DB8 : écart avec une fiche à 18,33');
+  -- 50 € (il y a 40 jours), 52 € et 55 € le sac, divisés par 3 : premier 16,67, moyenne 17,67, hausse de 50 à 55 € = 10,00 %.
+  perform pg_temp.egal(v_res.premier_prix_6_mois, 16.67, 'DB8 : premier prix des 6 mois');
+  perform pg_temp.egal(v_res.prix_moyen_6_mois, 17.67, 'DB8 : prix moyen des 6 mois');
+  perform pg_temp.egal(v_res.variation_6_mois_pct, 10.00, 'DB8 : variation sur 6 mois');
+  update public.articles_vente set prix_achat = 18.00 where id = v_nc;
+  perform pg_temp.egal((select ecart_fiche_pct from public.v_prix_achat_article_vente where article_vente_id = v_nc), 1.83, 'DB8 : écart avec une fiche à 18,00');
+  -- DB5 : un lien retiré dont la référence est désactivée ne se réactive pas.
+  perform pg_temp.doit_echouer(format('update public.articles_vente_references set actif = true where article_vente_id = %L and article_reference_id = %L',
+                                      v_sans, v_ref_off), 'lien_reference_inactive');
 
   create temp table xa as select v_a as article_id, v_lien as lien_id;
 end $$;

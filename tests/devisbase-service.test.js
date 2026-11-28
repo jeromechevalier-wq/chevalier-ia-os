@@ -27,7 +27,17 @@ const COLS_ARTICLES = ['id:uuid', 'libelle:text', 'libelle_normalise:text', 'uni
   'prix_vente_force:numeric', 'marge:numeric', 'reference:text', 'marque:text', 'famille_id:uuid', 'url_source:text', 'actif:boolean', ...SOCLE];
 const COLS_FAMILLES = ['id:uuid', 'nom:text', 'nom_normalise:text', 'parent_id:uuid', 'type:text', 'cle_depart:text', 'actif:boolean', ...SOCLE];
 const rel = (relation, cols) => cols.map((c) => ({ relation, colonne: c.split(':')[0], type: c.split(':')[1] }));
-const RELATIONS = [...rel('articles_vente', COLS_ARTICLES), ...rel('familles_articles', COLS_FAMILLES), ...rel('factures', ['id:uuid', 'numero:text'])];
+// PR 5-2 : + les articles internes des Achats, le lien et les deux vues du prix réel (colonnes et types de 002 et 016).
+const COLS_REFERENCES = ['id:uuid', 'nom:text', 'nom_normalise:text', 'unite_reference:text', 'actif:boolean', ...SOCLE];
+const COLS_LIENS = ['id:uuid', 'article_vente_id:uuid', 'article_reference_id:uuid', 'quantite_vente_par_reference:numeric', 'actif:boolean', ...SOCLE];
+const COLS_RESUME = ['article_vente_id:uuid', 'libelle:text', 'unite:text', 'prix_achat_fiche:numeric', 'nb_references:integer', 'nb_lignes:integer', 'dernier_prix:numeric', 'derniere_date:date',
+  'dernier_fournisseur_id:uuid', 'dernier_fournisseur:text', 'derniere_facture_id:uuid', 'ecart_fiche_pct:numeric', 'nb_lignes_6_mois:integer', 'premiere_date_6_mois:date', 'premier_prix_6_mois:numeric',
+  'prix_min_6_mois:numeric', 'prix_moyen_6_mois:numeric', 'variation_6_mois_pct:numeric'];
+const COLS_DETAIL = ['article_vente_id:uuid', 'lien_id:uuid', 'article_reference_id:uuid', 'article_reference:text', 'unite_reference:text', 'quantite_vente_par_reference:numeric', 'ligne_id:uuid',
+  'facture_id:uuid', 'date_prix:date', 'fournisseur_id:uuid', 'fournisseur:text', 'etablissement_id:uuid', 'nom_agence:text', 'article_fournisseur_id:uuid', 'reference_fournisseur:text',
+  'designation_fournisseur:text', 'montant_ht:numeric', 'prix_unite_reference:numeric', 'quantite_unite_vente:numeric', 'prix_unite_vente:numeric'];
+const RELATIONS = [...rel('articles_vente', COLS_ARTICLES), ...rel('familles_articles', COLS_FAMILLES), ...rel('factures', ['id:uuid', 'numero:text']),
+  ...rel('articles_reference', COLS_REFERENCES), ...rel('articles_vente_references', COLS_LIENS), ...rel('v_prix_achat_article_vente', COLS_RESUME), ...rel('v_prix_achat_article_vente_lignes', COLS_DETAIL)];
 const FONCTIONS = [
   { nom: 'liste_unites_vente', ensemble: false, composite: false, vide: false, noms: [], modes: [], types: [] },
   { nom: 'normaliser_unite_vente', ensemble: false, composite: false, vide: false, noms: ['t'], modes: [], types: ['text'] },
@@ -57,10 +67,11 @@ const articleDe = (id, champs = {}) => ({
 });
 
 /** Faux `pg` : une petite base en mémoire qui comprend le SQL fabriqué par porte-requetes.js. `erreur(sql)` : lève une erreur choisie. */
-function fausseBase({ familles = famillesDepart(), articles = [], relations = RELATIONS, erreur = () => null, horloge = () => '2026-11-28T10:05:00.456Z' } = {}) {
+function fausseBase({ familles = famillesDepart(), articles = [], relations = RELATIONS, erreur = () => null, horloge = () => '2026-11-28T10:05:00.456Z',
+  references = [], liens = [], resumes = [], detail = [] } = {}) { // PR 5-2 : quatre relations de plus, vides par défaut ; le faux `pg` ne trie pas
   const journal = [];
   const liberes = [];
-  const tables = { familles_articles: familles, articles_vente: articles };
+  const tables = { familles_articles: familles, articles_vente: articles, articles_reference: references, articles_vente_references: liens, v_prix_achat_article_vente: resumes, v_prix_achat_article_vente_lignes: detail };
   let n = 100;
   const lireWhere = (sql, valeurs) => {
     const conds = [];
@@ -73,10 +84,10 @@ function fausseBase({ familles = famillesDepart(), articles = [], relations = RE
       else if (op === '>=') conds.push((l) => String(l[col]) >= String(valeurs[Number(i) - 1]));
       else if (op === '<') conds.push((l) => String(l[col]) < String(valeurs[Number(i) - 1]));
     }
-    const like = /"libelle"::text ilike \$(\d+)/.exec(where);
+    const like = /"(libelle|nom)"::text ilike \$(\d+)/.exec(where); // PR 5-2 : + "nom" (lister_references)
     if (like) {
-      const motif = valeurs[Number(like[1]) - 1].replace(/^%|%$/g, '').replace(/\\(.)/g, '$1').toLowerCase();
-      conds.push((l) => l.libelle.toLowerCase().includes(motif));
+      const motif = valeurs[Number(like[2]) - 1].replace(/^%|%$/g, '').replace(/\\(.)/g, '$1').toLowerCase();
+      conds.push((l) => String(l[like[1]]).toLowerCase().includes(motif));
     }
     return (l) => conds.every((c) => c(l));
   };
@@ -258,11 +269,13 @@ describe('S3 transaction', () => {
 
 describe('S4 listes fermées', () => {
   test('S4.1 listes figées (deepEqual)', () => {
-    assert.deepEqual(LECTURES_DEVISBASE, ['articles_vente', 'familles_articles']);
-    assert.deepEqual(ECRITURES_DEVISBASE, ['articles_vente', 'familles_articles']);
+    // PR 5-2 : + articles internes (lus seulement), le lien (lu et écrit), les deux vues du prix réel (lues seulement).
+    assert.deepEqual(LECTURES_DEVISBASE, ['articles_vente', 'familles_articles', 'articles_reference', 'articles_vente_references', 'v_prix_achat_article_vente', 'v_prix_achat_article_vente_lignes']);
+    assert.deepEqual(ECRITURES_DEVISBASE, ['articles_vente', 'familles_articles', 'articles_vente_references']);
     assert.deepEqual(RPC_DEVISBASE, ['liste_unites_vente', 'normaliser_unite_vente']);
     assert.deepEqual(VOIES_DEVISBASE, ['navigateur', 'assistant']);
-    assert.deepEqual(ACTIONS_DEVISBASE, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart']); // PR 3b-1 : poser_familles_depart ajoutée à la fin
+    assert.deepEqual(ACTIONS_DEVISBASE, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart',
+      'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens']); // PR 3b-1 : poser_familles_depart ajoutée à la fin ; PR 5-2 : les six actions du prix réel
     assert.deepEqual(COLONNES_ARTICLE, ['id', 'libelle', 'unite', 'prix_achat', 'code', 'taux_tva', 'type', 'prix_vente_force', 'marge', 'reference', 'marque', 'famille_id', 'url_source', 'actif', 'cree_le', 'modifie_le']);
     assert.deepEqual(COLONNES_FAMILLE, ['id', 'nom', 'parent_id', 'type', 'cle_depart', 'actif', 'modifie_le']);
     assert.deepEqual(COLONNES_JAMAIS_RENDUES, ['espace_id', 'cree_par', 'modifie_par', 'par_ou', 'archive_le', 'archive_par', 'libelle_normalise', 'code_normalise', 'nom_normalise']);
@@ -759,5 +772,346 @@ describe('S19 prix de vente rendu par le service (règle « une porte par action
     assert.deepEqual([lu.article.prixVente, lu.article.margeAppliquee], [120, 20]);
     const c = await executer({ action: 'creer_article', article: { libelle: 'Prise double', unite: 'u', prixAchat: 100, marge: 20 } });
     assert.deepEqual([c.article.prixVente, c.article.margeAppliquee], [120, 20]);
+  });
+});
+
+// ———————————————————— PR 5-2 : prix d'achat réels (lien vers les articles internes des Achats, prix réel, alerte de hausse)
+
+import {
+  COLONNES_LIEN, COLONNES_REFERENCE, COLONNES_PRIX_REEL, COLONNES_PRIX_LIGNE, SEUIL_HAUSSE_PCT, alerteHausse, lireQuantite, RefusAnnule, DETAILS_P0001, CONTRAINTES_UNIQUES,
+  CONTRAINTES_CHECK, CONTRAINTES_ETRANGERES, MESSAGE_REFERENCE_INTROUVABLE, MESSAGE_REFERENCE_INACTIVE, MESSAGE_LIEN_TEXTE, MESSAGE_LIEN_OUVRAGE, MESSAGE_LIEN_ARTICLE_DESACTIVE,
+  MESSAGE_LIEN_DOUBLON, MESSAGE_LIEN_ABSENT, MESSAGE_ARTICLE_LIE, MESSAGES_QUANTITE, MESSAGE_ATTENDU, MESSAGES_CONFLIT,
+} from '../functions/src/base/devis-base.js';
+
+describe('S21 prix réels (PR 5-2)', () => {
+  const R1 = uuid(21); // « Ciment 25 kg » (sac), actif
+  const R2 = uuid(22); // « Béton 35 kg » (sac), actif
+  const ROFF = uuid(23); // désactivé dans les Achats
+  const RX = uuid(24); // inconnu (ou d'un autre espace : invisible)
+  const AC = uuid(31); // « Ciment gris » au kg, fiche 100 €
+  const AT = uuid(32); // ligne de texte
+  const AO = uuid(33); // ouvrage
+  const AD = uuid(34); // article désactivé
+  const AP = uuid(35); // « Prise double » 100 €, sans lien
+  const L1 = uuid(41);
+  const L2 = uuid(42);
+  const refDe = (id, nom, unite = 'sac', actif = true) => ({ id, nom, nom_normalise: nom.toLowerCase(), unite_reference: unite, actif, espace_id: ESPACE });
+  const lienDe = (id, art, ref, q = 25, actif = true) => ({ id, article_vente_id: art, article_reference_id: ref, quantite_vente_par_reference: q, actif, modifie_le: T0, espace_id: ESPACE, par_ou: 'ecran' });
+  const resumeDe = (art, champs = {}) => ({
+    article_vente_id: art, libelle: 'Ciment gris', unite: 'kg', prix_achat_fiche: 100, nb_references: 1, nb_lignes: 2, dernier_prix: 115, derniere_date: '2026-11-12', dernier_fournisseur_id: uuid(90),
+    dernier_fournisseur: 'Fournisseur A', derniere_facture_id: uuid(91), ecart_fiche_pct: 15, nb_lignes_6_mois: 2, premiere_date_6_mois: '2026-06-12', premier_prix_6_mois: 100, prix_min_6_mois: 100,
+    prix_moyen_6_mois: 107.5, variation_6_mois_pct: 15, ...champs,
+  });
+  const detailDe = (art, n, champs = {}) => ({
+    article_vente_id: art, lien_id: L1, article_reference_id: R1, article_reference: 'Ciment 25 kg', unite_reference: 'sac', quantite_vente_par_reference: 25, ligne_id: uuid(200 + n), facture_id: uuid(300 + n),
+    date_prix: '2026-11-12', fournisseur_id: uuid(90), fournisseur: 'Fournisseur A', etablissement_id: uuid(92), nom_agence: 'Agence A', article_fournisseur_id: uuid(93), reference_fournisseur: 'REF-1',
+    designation_fournisseur: 'Ciment 25 kg', montant_ht: 115, prix_unite_reference: 115, quantite_unite_vente: 25, prix_unite_vente: 4.6, ...champs,
+  });
+  const horlogeQuiAvance = () => { let n = 0; return () => new Date(Date.UTC(2026, 10, 28, 10, 5, 0, ++n)).toISOString(); };
+  const articles = () => [
+    articleDe(AC, { libelle: 'Ciment gris', unite: 'kg', prix_achat: 100, code: 'CIM', famille_id: F1 }),
+    articleDe(AT, { libelle: 'Conditions', type: 'texte', unite: null, prix_achat: null, code: null, famille_id: F2 }),
+    articleDe(AO, { libelle: 'Ouvrage', type: 'ouvrage', prix_achat: null, code: null, famille_id: FO }),
+    articleDe(AD, { libelle: 'Vieux ciment', actif: false, code: null }),
+    articleDe(AP, { libelle: 'Prise double', unite: 'u', prix_achat: 100, code: 'PR' }),
+  ];
+  const base = (o = {}) => fausseBase({ articles: articles(), references: [refDe(R1, 'Ciment 25 kg'), refDe(R2, 'Béton 35 kg'), refDe(ROFF, 'Ancien ciment', 'sac', false)], horloge: horlogeQuiAvance(), ...o });
+  /** Le faux `pg`, avec une réponse imposée pour certaines requêtes (`rows` rendu tel quel ; null = la règle normale). */
+  const intercepter = (b, f) => ({ ...b, ouvrir: async () => { const cx = await b.ouvrir(); return { ...cx, interroger: async (sql, v) => { const r = f(sql, v); if (r) { b.journal.push({ sql, valeurs: v }); return r; } return cx.interroger(sql, v); } }; } });
+  const lignesInserees = (b) => b.journal.filter((j) => j.sql.startsWith('insert into public."articles_vente_references"')).map((j) => {
+    const cols = /\((.*?)\) values/.exec(j.sql)[1].split(', ').map((c) => c.replace(/"/g, ''));
+    return Object.fromEntries(cols.map((c, i) => [c, j.valeurs[i]]));
+  });
+  const majDe = (b, table) => b.journal.filter((j) => j.sql.startsWith(`update public."${table}"`));
+  const lecturesDe = (b, table) => b.sqls().filter((x) => x.startsWith('select ') && x.includes(`from public."${table}"`));
+  const IDS_INTERDITS = ['factureId', 'fournisseurId', 'etablissementId', 'ligneId', 'lienId', 'derniereFactureId', 'dernierFournisseurId', 'articleFournisseurId', 'facture_id', 'fournisseur_id', 'etablissement_id', 'ligne_id', 'lien_id'];
+  const sansIdInterdit = (r) => { const t = JSON.stringify(r); for (const k of [...IDS_INTERDITS, ...COLONNES_JAMAIS_RENDUES]) assert.ok(!t.includes(`"${k}"`), k); };
+  const lier = (attendu = T0, champs = {}) => ({ action: 'lier_reference', articleId: AC, referenceId: R1, attendu, ...champs });
+
+  test('S21.1 (R1) listes fermées : articles_reference lue, jamais écrite ; 6 actions, aucune suppression ; lectures en « begin read only », écritures en « begin » ; n8n refusé avant la base', async () => {
+    assert.ok(LECTURES_DEVISBASE.includes('articles_reference') && !ECRITURES_DEVISBASE.includes('articles_reference'));
+    assert.ok(!ECRITURES_DEVISBASE.includes('v_prix_achat_article_vente') && !ECRITURES_DEVISBASE.includes('v_prix_achat_article_vente_lignes'));
+    assert.deepEqual(COLONNES_LIEN, ['id', 'article_vente_id', 'article_reference_id', 'quantite_vente_par_reference', 'actif', 'modifie_le']);
+    assert.deepEqual(COLONNES_REFERENCE, ['id', 'nom', 'unite_reference', 'actif']);
+    assert.ok(!COLONNES_PRIX_REEL.includes('dernier_fournisseur_id') && !COLONNES_PRIX_REEL.includes('derniere_facture_id'));
+    assert.deepEqual(COLONNES_PRIX_LIGNE, ['date_prix', 'ligne_id', 'fournisseur', 'nom_agence', 'article_reference', 'unite_reference', 'quantite_vente_par_reference', 'reference_fournisseur', 'designation_fournisseur', 'prix_unite_reference', 'prix_unite_vente']);
+    for (const a of ['lister_references', 'lire_prix_reel', 'lister_liens']) assert.ok(ACTIONS_LECTURE.includes(a), a);
+    for (const a of ['lier_reference', 'modifier_lien', 'delier_reference']) assert.ok(!ACTIONS_LECTURE.includes(a), a);
+    assert.ok(!ACTIONS_DEVISBASE.some((a) => /suppr|delete|effac/.test(a)));
+    for (const [demande, debut] of [[{ action: 'lister_references' }, 'begin read only'], [{ action: 'lire_prix_reel', id: AC }, 'begin read only'], [{ action: 'lister_liens' }, 'begin read only'],
+      [lier(), 'begin'], [{ action: 'modifier_lien', articleId: AC, referenceId: R1, quantite: '2', attendu: T0 }, 'begin'], [{ action: 'delier_reference', articleId: AC, referenceId: R1, attendu: T0 }, 'begin']]) {
+      const b = base({ liens: demande.action === 'lier_reference' ? [] : [lienDe(L1, AC, R1)] });
+      const { executer } = service({ base: b });
+      await executer(demande);
+      assert.equal(b.sqls()[0], debut, demande.action);
+      const n8n = service({ base: base() });
+      await rejette(n8n.executer(demande, { voie: 'n8n', email: 'n8n' }), 'voie_refusee');
+      assert.equal(n8n.base.journal.length, 0, demande.action);
+    }
+  });
+
+  test('S21.2 (R2) lier : écrit exactement le lien ; quantité absente → 1, « 1,44 » → 1.44 ; ordre lire l\'article, liens, article interne, verrou, insertion, relecture ; forme de lire_prix_reel ; un signal', async () => {
+    for (const [quantite, attendue] of [[undefined, 1], ['', 1], ['1,44', 1.44], ['25', 25], [25, 25]]) {
+      const b = base();
+      const { executer, signaux } = service({ base: b });
+      const r = await executer(lier(T0, quantite === undefined ? {} : { quantite }));
+      assert.equal(r.ok, true, JSON.stringify(r));
+      assert.deepEqual(lignesInserees(b), [{ article_vente_id: AC, article_reference_id: R1, quantite_vente_par_reference: attendue }]);
+      assert.deepEqual(signaux.map((x) => [x.objet, x.apres]), [['articles', 'commit']]);
+      assert.notEqual(r.article.modifieLe, T0, 'nouvel attendu');
+      assert.deepEqual(Object.keys(r).sort(), ['article', 'liens', 'lignes', 'ok', 'resume']);
+      assert.deepEqual(r.liens, [{ referenceId: R1, nom: 'Ciment 25 kg', uniteReference: 'sac', referenceActive: true, quantite: attendue, modifieLe: b.tables.articles_vente_references[0].modifie_le }]);
+    }
+    const b = base();
+    await service({ base: b }).executer(lier());
+    const travail = b.sqls().filter((x) => !/^(begin|commit|rollback|set local role|select set_config)/.test(x) && !x.includes('pg_catalog'));
+    const etapes = travail.map((x) => `${x.split(' ')[0]} ${/public\."(\w+)"/.exec(x)?.[1]}`);
+    assert.deepEqual(etapes.slice(0, 6), ['select articles_vente', 'select articles_vente_references', 'select articles_reference', 'update articles_vente', 'insert articles_vente_references', 'select articles_vente']);
+    const verrou = majDe(b, 'articles_vente')[0];
+    assert.match(verrou.sql, /^update public\."articles_vente" set "type" = \$1 where "id" = \$2 and "modifie_le" >= \$3 and "modifie_le" < \$4/);
+    assert.deepEqual(verrou.valeurs.slice(0, 3), ['fourniture', AC, T0], 'mise à jour SANS changement (le type relu), avec la garde attendu');
+  });
+
+  test('S21.3 (R3) refus AVANT d\'écrire : quantité, article interne inconnu / invisible / désactivé, doublon, article texte / ouvrage / désactivé ; aucune écriture, aucun signal, le même attendu passe ensuite', async () => {
+    const cas = [
+      [{ quantite: 0 }, { quantite: MESSAGES_QUANTITE.positive }], [{ quantite: '-1' }, { quantite: MESSAGES_QUANTITE.positive }], [{ quantite: 'abc' }, { quantite: MESSAGES_QUANTITE.illisible }],
+      [{ quantite: '1,1234567' }, { quantite: MESSAGES_QUANTITE.decimales }], [{ quantite: 1000001 }, { quantite: MESSAGES_QUANTITE.tropGrande }], [{ quantite: { x: 1 } }, { quantite: MESSAGES_QUANTITE.illisible }],
+      [{ referenceId: RX }, { referenceId: MESSAGE_REFERENCE_INTROUVABLE }], [{ referenceId: ROFF }, { referenceId: MESSAGE_REFERENCE_INACTIVE }],
+      [{ articleId: AT }, { general: MESSAGE_LIEN_TEXTE }], [{ articleId: AO }, { general: MESSAGE_LIEN_OUVRAGE }], [{ articleId: AD }, { general: MESSAGE_LIEN_ARTICLE_DESACTIVE }],
+      [{ articleId: uuid(98) }, { general: 'Article introuvable.' }, 'introuvable'],
+    ];
+    for (const [champs, erreurs, code] of cas) {
+      const b = base({ liens: [lienDe(L2, AC, R2)] });
+      const { executer, signaux } = service({ base: b });
+      const r = await executer(lier(T0, champs));
+      assert.deepEqual(r, { ok: false, ...(code ? { code } : {}), erreurs }, JSON.stringify(champs));
+      assert.equal(ecritures(b).length, 0, JSON.stringify(champs));
+      assert.equal(signaux.length, 0);
+      assert.equal(b.tables.articles_vente.find((a) => a.id === AC).modifie_le, T0, 'l\'article n\'a pas bougé');
+      if (!code && !champs.articleId) assert.equal((await executer(lier(T0))).ok, true, `le même attendu passe après ${JSON.stringify(champs)}`);
+    }
+    // Doublon : le même couple déjà actif.
+    const b = base({ liens: [lienDe(L1, AC, R1)] });
+    assert.deepEqual(await service({ base: b }).executer(lier()), { ok: false, erreurs: { referenceId: MESSAGE_LIEN_DOUBLON } });
+    assert.equal(ecritures(b).length, 0);
+    // Contrôles de la demande, sans ouvrir la base.
+    const s = service();
+    assert.deepEqual(await s.executer(lier(T0, { articleId: 'pas-un-uuid' })), { ok: false, code: 'introuvable', erreurs: { general: 'Article introuvable.' } });
+    assert.deepEqual(await s.executer(lier(T0, { referenceId: 'x' })), { ok: false, erreurs: { referenceId: MESSAGE_REFERENCE_INTROUVABLE } });
+    assert.deepEqual(await s.executer(lier('hier')), { ok: false, erreurs: { attendu: MESSAGE_ATTENDU } });
+    assert.deepEqual(await s.executer({ action: 'delier_reference', articleId: AC, referenceId: R1 }), { ok: false, erreurs: { attendu: MESSAGE_ATTENDU } });
+    assert.deepEqual(await s.executer({ ...lier(), prix: 1 }), { ok: false, erreurs: { prix: 'Champ non modifiable.' } });
+    assert.equal(s.base.journal.length, 0);
+    assert.equal(MESSAGE_REFERENCE_INTROUVABLE, 'Article interne introuvable.');
+  });
+
+  test('S21.4 (R3) le filet de la base : erreurs levées APRÈS le verrou → rollback (jamais de commit après la mise à jour de l\'article), messages traduits', async () => {
+    const leve = (props) => Object.assign(new Error('pg'), props);
+    const cas = [
+      [leve({ code: 'P0001', detail: 'lien_article_texte' }), { general: MESSAGE_LIEN_TEXTE }],
+      [leve({ code: 'P0001', detail: 'lien_article_ouvrage' }), { general: MESSAGE_LIEN_OUVRAGE }],
+      [leve({ code: 'P0001', detail: 'lien_reference_inactive' }), { referenceId: MESSAGE_REFERENCE_INACTIVE }],
+      [leve({ code: '23505', constraint: 'articles_vente_references_unique' }), { referenceId: MESSAGE_LIEN_DOUBLON }],
+      [leve({ code: '23503', constraint: 'articles_vente_references_reference_fk' }), { referenceId: 'Article interne introuvable.' }],
+      [leve({ code: '23503', constraint: 'articles_vente_references_article_fk' }), { general: 'Article introuvable.' }],
+      [leve({ code: '23514', constraint: 'articles_vente_references_quantite_check' }), { quantite: 'Valeur refusée : quantite.' }],
+    ];
+    for (const [e, erreurs] of cas) {
+      const b = base({ erreur: (sql) => (sql.startsWith('insert into public."articles_vente_references"') ? e : null) });
+      const { executer, signaux } = service({ base: b });
+      assert.deepEqual(await executer(lier()), { ok: false, erreurs }, e.detail ?? e.constraint);
+      const s = b.sqls();
+      assert.equal(s.at(-1), 'rollback');
+      assert.ok(!s.includes('commit'));
+      assert.ok(s.some((x) => x.startsWith('update public."articles_vente"')), 'le verrou a été posé puis annulé');
+      assert.equal(signaux.length, 0);
+    }
+    assert.deepEqual(DETAILS_P0001.lien_reference_inactive, ['referenceId', MESSAGE_REFERENCE_INACTIVE]);
+    assert.equal(CONTRAINTES_UNIQUES.articles_vente_references_unique, 'referenceId');
+    assert.equal(CONTRAINTES_CHECK.articles_vente_references_quantite_check, 'quantite');
+    assert.deepEqual(CONTRAINTES_ETRANGERES.articles_vente_references_reference_fk, ['referenceId', 'Article interne introuvable.']);
+  });
+
+  test('S21.5 (R4) modifier_lien n\'écrit que la quantité ; delier_reference que actif = false (jamais archive_le ni suppression) ; lier de nouveau = ligne neuve ; lien absent → referenceId', async () => {
+    const b = base({ liens: [lienDe(L1, AC, R1, 25)] });
+    const { executer, signaux } = service({ base: b });
+    const m = await executer({ action: 'modifier_lien', articleId: AC, referenceId: R1, quantite: '30', attendu: T0 });
+    assert.equal(m.ok, true, JSON.stringify(m));
+    const majLien = majDe(b, 'articles_vente_references');
+    assert.equal(majLien.length, 1);
+    assert.match(majLien[0].sql, /^update public\."articles_vente_references" set "quantite_vente_par_reference" = \$1 where "id" = \$2 and "modifie_le" >= \$3/);
+    assert.deepEqual(majLien[0].valeurs.slice(0, 3), [30, L1, T0]);
+    assert.equal(m.liens[0].quantite, 30);
+    const d = await executer({ action: 'delier_reference', articleId: AC, referenceId: R1, attendu: m.article.modifieLe });
+    assert.equal(d.ok, true, JSON.stringify(d));
+    const majs = majDe(b, 'articles_vente_references');
+    assert.match(majs[1].sql, /^update public\."articles_vente_references" set "actif" = \$1 where/);
+    assert.equal(majs[1].valeurs[0], false);
+    assert.ok(!b.sqls().some((x) => /archive_le|^delete/.test(x)));
+    assert.deepEqual(d.liens, []);
+    assert.equal(d.resume, null);
+    const l = await executer(lier(d.article.modifieLe, { quantite: '25' }));
+    assert.equal(l.ok, true, JSON.stringify(l));
+    assert.equal(b.tables.articles_vente_references.length, 2, 'une ligne neuve, l\'ancienne reste retirée');
+    assert.deepEqual(b.tables.articles_vente_references.map((x) => x.actif), [false, true]);
+    assert.deepEqual(signaux.map((x) => x.objet), ['articles', 'articles', 'articles']);
+    assert.deepEqual(await service({ base: base() }).executer({ action: 'modifier_lien', articleId: AC, referenceId: R1, quantite: '2', attendu: T0 }), { ok: false, erreurs: { referenceId: MESSAGE_LIEN_ABSENT } });
+    assert.deepEqual(await service({ base: base() }).executer({ action: 'delier_reference', articleId: AC, referenceId: R1, attendu: T0 }), { ok: false, erreurs: { referenceId: MESSAGE_LIEN_ABSENT } });
+    // On peut toujours retirer : délier passe pour une ligne de texte (lien d'avant) ; changer sa quantité, non.
+    assert.equal((await service({ base: base({ liens: [lienDe(L1, AT, R1)] }) }).executer({ action: 'delier_reference', articleId: AT, referenceId: R1, attendu: T0 })).ok, true);
+    assert.deepEqual((await service({ base: base({ liens: [lienDe(L1, AT, R1)] }) }).executer({ action: 'modifier_lien', articleId: AT, referenceId: R1, quantite: '2', attendu: T0 })).erreurs, { general: MESSAGE_LIEN_TEXTE });
+    // Le lien a bougé entre la lecture et l'écriture (0 ligne) : RefusAnnule → conflit, transaction annulée.
+    const bc = base({ liens: [lienDe(L1, AC, R1)] });
+    const ic = intercepter(bc, (sql) => (sql.startsWith('update public."articles_vente_references"') ? { rows: [] } : null));
+    const rc = await service({ base: ic }).executer({ action: 'modifier_lien', articleId: AC, referenceId: R1, quantite: '2', attendu: T0 });
+    assert.deepEqual(rc, { ok: false, code: 'conflit', erreurs: { general: MESSAGES_CONFLIT.articles_vente.conflit } });
+    assert.equal(bc.sqls().at(-1), 'rollback');
+    assert.ok(new RefusAnnule({ ok: false }) instanceof Error);
+  });
+
+  test('S21.6 (R5) lire_prix_reel : forme, liens triés par nom, article interne désactivé signalé, 20 dernières lignes (SQL), arrondis au centime, aucun identifiant ; sans lien : resume null', async () => {
+    const b = base({
+      liens: [lienDe(L1, AC, R1, 25), lienDe(L2, AC, ROFF, 1)], resumes: [resumeDe(AC, { prix_moyen_6_mois: 107.505 })],
+      detail: [detailDe(AC, 1, { prix_unite_vente: 18.3333, prix_unite_reference: 2.675 }), detailDe(AC, 2, { date_prix: '2026-06-12', prix_unite_vente: 4, prix_unite_reference: 100 })],
+    });
+    const r = await service({ base: b }).executer({ action: 'lire_prix_reel', id: AC });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(r.liens.map((l) => [l.nom, l.referenceActive, l.quantite]), [['Ancien ciment', false, 1], ['Ciment 25 kg', true, 25]]);
+    assert.deepEqual(r.resume, {
+      dernierPrix: 115, derniereDate: '2026-11-12', dernierFournisseur: 'Fournisseur A', ecartFichePct: 15, nbReferences: 1, nbLignes: 2, nbLignes6Mois: 2, premiereDate6Mois: '2026-06-12',
+      premierPrix6Mois: 100, prixMin6Mois: 100, prixMoyen6Mois: 107.51, variation6MoisPct: 15, alerte: true,
+    });
+    assert.deepEqual(r.article.prixReel, { dernierPrix: 115, derniereDate: '2026-11-12', dernierFournisseur: 'Fournisseur A', ecartFichePct: 15, variation6MoisPct: 15, premierPrix6Mois: 100, premiereDate6Mois: '2026-06-12', nbReferences: 1, nbLignes: 2, alerte: true });
+    assert.deepEqual(r.lignes[0], { datePrix: '2026-11-12', fournisseur: 'Fournisseur A', nomAgence: 'Agence A', articleInterne: 'Ciment 25 kg', uniteReference: 'sac', quantite: 25, referenceFournisseur: 'REF-1', designationFournisseur: 'Ciment 25 kg', prixUniteReference: 2.68, prixUniteVente: 18.33 });
+    sansIdInterdit(r);
+    const sqlDetail = b.journal.find((j) => j.sql.includes('from public."v_prix_achat_article_vente_lignes"'));
+    assert.match(sqlDetail.sql, /order by "date_prix" desc, "ligne_id" desc limit/);
+    assert.equal(sqlDetail.valeurs.at(-2), 20);
+    // Sans lien : resume null, liens et lignes vides, aucune lecture des vues.
+    const b2 = base();
+    const r2 = await service({ base: b2 }).executer({ action: 'lire_prix_reel', id: AP });
+    assert.deepEqual([r2.resume, r2.liens, r2.lignes, r2.article.prixReel], [null, [], [], null]);
+    assert.equal(lecturesDe(b2, 'v_prix_achat_article_vente').length + lecturesDe(b2, 'v_prix_achat_article_vente_lignes').length, 0);
+    assert.deepEqual(await service({ base: base() }).executer({ action: 'lire_prix_reel', id: uuid(97) }), { ok: false, code: 'introuvable', erreurs: { general: 'Article introuvable.' } });
+    const s = service();
+    assert.equal((await s.executer({ action: 'lire_prix_reel', id: 'x' })).code, 'introuvable');
+    assert.equal(s.base.journal.length, 0);
+  });
+
+  test('S21.7 (R6) l\'alerte, calculée par le service : hausse de PLUS de 10 % en 6 mois ; jamais sur l\'écart avec la fiche', async () => {
+    assert.equal(SEUIL_HAUSSE_PCT, 10);
+    for (const [v, attendu] of [[15, true], [10.01, true], [10, false], [5, false], [-10, false], [null, false], [undefined, false], ['15.00', true]]) assert.equal(alerteHausse({ variation6MoisPct: v }), attendu, String(v));
+    assert.equal(alerteHausse(null), false);
+    for (const [champs, attendu] of [
+      [{ variation_6_mois_pct: 15 }, true], [{ variation_6_mois_pct: 10 }, false], [{ variation_6_mois_pct: 5, dernier_prix: 105 }, false], [{ variation_6_mois_pct: -10, dernier_prix: 90 }, false],
+      [{ variation_6_mois_pct: null, nb_lignes_6_mois: 1 }, false], [{ variation_6_mois_pct: null, nb_lignes: 0, dernier_prix: null, ecart_fiche_pct: null }, false],
+      [{ variation_6_mois_pct: 0, ecart_fiche_pct: 50 }, false], [{ variation_6_mois_pct: 15, prix_achat_fiche: null, ecart_fiche_pct: null }, true],
+    ]) {
+      const r = await service({ base: base({ liens: [lienDe(L1, AC, R1)], resumes: [resumeDe(AC, champs)] }) }).executer({ action: 'lire_prix_reel', id: AC });
+      assert.equal(r.resume.alerte, attendu, JSON.stringify(champs));
+      assert.equal(r.article.prixReel.alerte, attendu);
+    }
+  });
+
+  test('S21.8 (R7) lister_articles : prixReel par article (null sans lien, toujours null pour texte et ouvrage), UNE lecture de la vue par page ; page vide : aucune ; lire_article aussi ; creer / modifier / activer inchangés', async () => {
+    const b = base({ liens: [lienDe(L1, AC, R1), lienDe(L2, AP, R2, 1)], resumes: [resumeDe(AC), resumeDe(AP, { libelle: 'Prise double', variation_6_mois_pct: 5 }), resumeDe(AT)] });
+    const { executer } = service({ base: b });
+    const r = await executer({ action: 'lister_articles', actif: 'tous' });
+    const par = Object.fromEntries(r.articles.map((a) => [a.id, a.prixReel]));
+    assert.equal(par[AC].alerte, true);
+    assert.equal(par[AP].alerte, false);
+    assert.equal(par[AT], null, 'texte : jamais de prix réel');
+    assert.equal(par[AO], null);
+    assert.equal(par[AD], null, 'sans lien');
+    assert.equal(lecturesDe(b, 'v_prix_achat_article_vente').length, 1, 'une seule lecture de la vue pour toute la page');
+    const lecture = b.journal.find((j) => j.sql.includes('from public."v_prix_achat_article_vente"'));
+    assert.match(lecture.sql, /"article_vente_id" = any\(\$1\)/);
+    assert.deepEqual([...lecture.valeurs[0]].sort(), [AC, AD, AP].sort(), 'ni texte ni ouvrage demandés');
+    sansIdInterdit(r);
+    const vide = fausseBase({ articles: [] });
+    await service({ base: vide }).executer({ action: 'lister_articles' });
+    assert.equal(lecturesDe(vide, 'v_prix_achat_article_vente').length, 0, 'page vide : pas de in.() vide');
+    assert.equal((await executer({ action: 'lire_article', id: AC })).article.prixReel.dernierPrix, 115);
+    assert.equal((await executer({ action: 'lire_article', id: AP })).article.prixReel.variation6MoisPct, 5);
+    for (const demande of [
+      { action: 'creer_article', article: { libelle: 'Sable', unite: 'kg', prixAchat: 1 } },
+      { action: 'modifier_article', id: AP, patch: { libelle: 'Prise double blanche' }, attendu: T0 },
+      { action: 'activer_article', id: AC, actif: false, attendu: T0 },
+    ]) {
+      const bb = base({ liens: [lienDe(L1, AC, R1)], resumes: [resumeDe(AC)] });
+      const rr = await service({ base: bb }).executer(demande);
+      assert.equal(rr.ok, true, JSON.stringify(rr));
+      assert.ok(!('prixReel' in rr.article), demande.action);
+      assert.equal(lecturesDe(bb, 'v_prix_achat_article_vente').length + lecturesDe(bb, 'articles_vente_references').length, 0, demande.action);
+    }
+  });
+
+  test('S21.9 (R8) un article lié ne devient pas texte : refus sous Famille, rien n\'est écrit ; sans lien : accepté ; sans changement de type : aucune lecture des liens ; désactiver garde les liens', async () => {
+    const b = base({ liens: [lienDe(L1, AC, R1), lienDe(L2, AC, R2)] });
+    const r = await service({ base: b }).executer({ action: 'modifier_article', id: AC, patch: { familleId: F2 }, attendu: T0 });
+    assert.deepEqual(r, { ok: false, erreurs: { familleId: MESSAGE_ARTICLE_LIE } });
+    assert.equal(ecritures(b).length, 0);
+    assert.deepEqual(b.tables.articles_vente_references.map((l) => l.actif), [true, true]);
+    const sans = base();
+    assert.equal((await service({ base: sans }).executer({ action: 'modifier_article', id: AP, patch: { familleId: F2 }, attendu: T0 })).ok, true);
+    const meme = base({ liens: [lienDe(L1, AC, R1)] });
+    assert.equal((await service({ base: meme }).executer({ action: 'modifier_article', id: AC, patch: { libelle: 'Ciment gris foncé', familleId: F1A }, attendu: T0 })).ok, true);
+    assert.equal(lecturesDe(meme, 'articles_vente_references').length, 0, 'type inchangé (fourniture) : aucune lecture de plus');
+    const des = base({ liens: [lienDe(L1, AC, R1)] });
+    assert.equal((await service({ base: des }).executer({ action: 'activer_article', id: AC, actif: false, attendu: T0 })).ok, true);
+    assert.equal(majDe(des, 'articles_vente_references').length, 0);
+    assert.equal(des.tables.articles_vente_references[0].actif, true);
+    assert.equal(MESSAGE_ARTICLE_LIE, 'Cet article est lié à des articles internes (prix d\'achat réels) : retire d\'abord ses liens.');
+  });
+
+  test('S21.10 (R9) attendu périmé → conflit, aucun lien écrit, aucun signal', async () => {
+    const b = base();
+    const { executer, signaux } = service({ base: b });
+    const r = await executer(lier('2026-11-27T08:00:00.000Z'));
+    assert.deepEqual(r, { ok: false, code: 'conflit', erreurs: { general: 'Cet article a été modifié entre-temps : recharge-le.' } });
+    assert.equal(lignesInserees(b).length, 0);
+    assert.equal(signaux.length, 0);
+  });
+
+  test('S21.11 lister_references : actifs seulement, recherche sur le nom, limite 20 par défaut (1 à 50), tri nom ; aucun prix', async () => {
+    const b = base();
+    const { executer } = service({ base: b });
+    const r = await executer({ action: 'lister_references', recherche: 'ciment' });
+    assert.deepEqual(r, { ok: true, references: [{ id: R1, nom: 'Ciment 25 kg', uniteReference: 'sac', actif: true }] });
+    const sql = b.journal.find((j) => j.sql.includes('from public."articles_reference"'));
+    assert.match(sql.sql, /"actif" is true and "nom"::text ilike \$1 order by "nom_normalise" asc, "id" asc limit/);
+    assert.equal(sql.valeurs.at(-2), 20);
+    assert.equal((await executer({ action: 'lister_references' })).references.length, 2, 'le désactivé ne se propose pas');
+    for (const limite of [0, 51, 1.5, '10']) assert.ok((await executer({ action: 'lister_references', limite })).erreurs.limite, String(limite));
+    assert.ok((await executer({ action: 'lister_references', recherche: 'x'.repeat(201) })).erreurs.recherche);
+    assert.deepEqual((await executer({ action: 'lister_references', prix: true })).erreurs, { prix: 'Champ non modifiable.' });
+  });
+
+  test('S21.12 lister_liens (export) : liens actifs avec article, code, article interne, unité, quantité, dernier prix ; aucun identifiant ; 3 lectures in.(…) par page ; page vide : aucune', async () => {
+    const b = base({ liens: [lienDe(L1, AC, R1, 25), lienDe(L2, AP, R2, 1), lienDe(uuid(43), AC, R2, 35, false)], resumes: [resumeDe(AC, { dernier_prix: 4.6 })] });
+    const { executer } = service({ base: b });
+    const r = await executer({ action: 'lister_liens' });
+    assert.equal(r.total, 2);
+    assert.deepEqual(r.liens, [
+      { article: 'Ciment gris', codeArticle: 'CIM', articleInterne: 'Ciment 25 kg', uniteReference: 'sac', quantite: 25, dernierPrix: 4.6, derniereDate: '2026-11-12' },
+      { article: 'Prise double', codeArticle: 'PR', articleInterne: 'Béton 35 kg', uniteReference: 'sac', quantite: 1, dernierPrix: null, derniereDate: null },
+    ]);
+    sansIdInterdit(r);
+    assert.ok(!JSON.stringify(r).includes(AC) && !JSON.stringify(r).includes(R1));
+    for (const t of ['articles_vente', 'articles_reference', 'v_prix_achat_article_vente']) assert.equal(lecturesDe(b, t).length, 1, t);
+    const vide = base();
+    assert.deepEqual(await service({ base: vide }).executer({ action: 'lister_liens' }), { ok: true, liens: [], total: 0 });
+    assert.equal(lecturesDe(vide, 'articles_reference').length, 0);
+    for (const limite of [0, 501]) assert.ok((await executer({ action: 'lister_liens', limite })).erreurs.limite);
+  });
+
+  test('S21.13 quantité : lecture française, bornes de 016, valeur exacte (pas d\'arrondi)', () => {
+    assert.deepEqual(lireQuantite('1,44'), { valeur: 1.44 });
+    assert.deepEqual(lireQuantite('25'), { valeur: 25 });
+    assert.deepEqual(lireQuantite('0,000001'), { valeur: 0.000001 });
+    assert.deepEqual(lireQuantite('1000000'), { valeur: 1000000 });
+    assert.deepEqual(lireQuantite('', { defaut: 1 }), { valeur: 1 });
+    assert.deepEqual(lireQuantite(''), { erreur: MESSAGES_QUANTITE.illisible });
+    assert.deepEqual(lireQuantite(true), { erreur: MESSAGES_QUANTITE.illisible });
   });
 });

@@ -11,6 +11,10 @@ import { menuTaux } from '../devis/menu-taux.js';
 import * as D from './donnees.js';
 import { classerErreurAppel, preparerArticle, messagesRefus } from './logique.js';
 import * as F from './fiche-logique.js';
+import { blocPrixReels } from './prix-reels.js';
+
+/** Le bloc « Prix d'achat réels » (PR 5-2) se montre selon le type ENREGISTRÉ de l'article : ni ligne de texte, ni ouvrage. */
+const avecPrixReels = (type) => type !== 'texte' && type !== 'ouvrage';
 
 /** Chargeur des unités, une fois par ouverture de l'écran (un échec se retente à la fiche suivante). Rend `() => Promise<{ unites } | { erreur }>`. */
 export function chargeurUnites() {
@@ -126,10 +130,20 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
   const boutonRecharger = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'recharger-fiche' }, onclick: () => rechargerFiche() }, icone('refresh-cw', { taille: 16 }), 'Recharger la fiche');
   const zoneConflit = h('div', { class: 'devisbase-conflit', hidden: true, dataset: { zone: 'conflit' } }, h('p', { class: 'aide' }, F.MESSAGE_CONFLIT_AIDE), boutonRecharger);
 
+  // Prix d'achat réels (PR 5-2) : seulement dans « Modifier l'article ». Ses gestes s'enregistrent tout de suite et rangent l'« attendu » rendu par le service.
+  const prixReels = lu ? blocPrixReels({
+    articleId: id, uniteVente: lu.unite, obtenirAttendu: () => attendu, poserAttendu: (m) => { attendu = m; },
+    surRefusFiche: (r) => montrerRefus(r), recharger,
+  }) : null;
+  if (prixReels) {
+    prixReels.element.hidden = !avecPrixReels(lu.type);
+    prix.bloc.append(prixReels.badgeChamp); // le badge « Hausse » près de « Prix d'achat HT »
+  }
+
   const corps = h('div', { class: 'pile formulaire-creation devisbase-fiche' },
     libelle.bloc, blocs.familleId.bloc,
     h('div', { class: 'ligne-champs devisbase-ligne-champs' }, blocs.unite.bloc, prix.bloc, marge.bloc),
-    ligneVente,
+    ligneVente, prixReels?.element ?? null,
     h('div', { class: 'ligne-champs devisbase-ligne-champs' }, code.bloc, blocs.tauxTva.bloc),
     plus, rares, general, zoneConflit);
 
@@ -219,6 +233,10 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
       effacerErreurs();
       poserValeurs(lu);
       maj();
+      if (prixReels) {
+        prixReels.element.hidden = !avecPrixReels(lu.type);
+        if (!prixReels.element.hidden) prixReels.charger();
+      }
       libelle.input.focus();
     } finally { boutonRecharger.disabled = false; }
   }
@@ -229,6 +247,7 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
     poserEnCours(true);
     effacerErreurs();
     try {
+      await prixReels?.attendre(); // un geste de lien en cours : Enregistrer part après lui, avec l'« attendu » qu'il a rendu
       const type = typeCourant();
       const r = lu ? await D.modifierArticle(id, changements(), attendu) : await D.creerArticle(F.articleACreer(saisie(), type));
       if (r?.ok === true) {
@@ -258,6 +277,7 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
         titre: 'Désactiver cet article ?', message: F.MESSAGE_DESACTIVER, libelleOk: 'Désactiver',
         faire: async () => {
           let r;
+          await prixReels?.attendre();
           try { r = await D.activerArticle(id, false, attendu); } catch (e) { dire(classerErreurAppel(e).message); throw e; }
           if (r?.ok !== true) { montrerRefus(r); throw new Error('refus'); }
           attenduRemise = r.article?.modifieLe ?? null; // « Annuler » part avec le modifieLe rendu par la désactivation
@@ -313,6 +333,7 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
       bouton.dataset.action = 'enregistrer-article';
       if (lu) { boutonGauche = boutons[0]; boutonGauche.dataset.action = actif ? 'desactiver-article' : 'reactiver-article'; }
       maj();
+      if (prixReels && !prixReels.element.hidden) prixReels.charger(); // en plus de lire_article : ne change pas l'« attendu »
       corps.addEventListener('input', maj);
       corps.addEventListener('change', maj);
       boite.addEventListener('keydown', async (e) => {

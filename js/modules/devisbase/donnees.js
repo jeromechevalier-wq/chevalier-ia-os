@@ -13,11 +13,13 @@ import { chargerCatalogue } from './logique.js';
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 
-/** Les seules actions que l'écran envoie (verrou C11 remplacé en PR 3b-1 : lectures de 3a + écritures des familles ; PR 3b-2 : la fiche article et les unités). */
+/** Les seules actions que l'écran envoie (verrou C11 remplacé en PR 3b-1 : lectures de 3a + écritures des familles ; PR 3b-2 : la fiche article et les unités ;
+ *  PR 5-2 : les prix d'achat réels, c'est-à-dire les liens vers les articles internes des Achats, et leur export). */
 export const ACTIONS_APPELEES = Object.freeze([
   'lister_articles', 'lister_familles',
   'creer_famille', 'renommer_famille', 'activer_famille', 'poser_familles_depart',
   'lire_article', 'lister_unites', 'creer_article', 'modifier_article', 'activer_article',
+  'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens',
 ]);
 
 /** Un appel à devisBase : seules les actions d'ACTIONS_APPELEES partent. Rend les données de la réponse. */
@@ -50,6 +52,19 @@ export const creerArticle = (article) => appeler({ action: 'creer_article', arti
 export const modifierArticle = (id, patch, attendu) => appeler({ action: 'modifier_article', id, patch, attendu });
 /** Désactiver (`actif: false`) ou réactiver un article. */
 export const activerArticle = (id, actif, attendu) => appeler({ action: 'activer_article', id, actif, attendu });
+
+// ———————————————————— prix d'achat réels (bloc « Prix d'achat réels » de la fiche, PR 5-2). Le service calcule tout (prix, écart, alerte) : l'écran affiche.
+
+/** Articles internes ACTIFS des Achats dont le nom contient `recherche` (20 au plus) : { references: [{ id, nom, uniteReference }] }. */
+export const listerReferences = (recherche) => appeler({ action: 'lister_references', recherche });
+/** Prix réel d'un article : { article, liens, resume, lignes } (forme rendue aussi par les trois gestes ci-dessous). */
+export const lirePrixReel = (id) => appeler({ action: 'lire_prix_reel', id });
+/** Lier un article interne ; `quantite` = texte de la saisie (« 25 », « 1,44 ») ; `attendu` = le `modifieLe` de la fiche. */
+export const lierReference = (articleId, referenceId, quantite, attendu) => appeler({ action: 'lier_reference', articleId, referenceId, quantite, attendu });
+export const modifierLien = (articleId, referenceId, quantite, attendu) => appeler({ action: 'modifier_lien', articleId, referenceId, quantite, attendu });
+export const delierReference = (articleId, referenceId, attendu) => appeler({ action: 'delier_reference', articleId, referenceId, attendu });
+/** Une page des liens actifs, pour l'export (sans aucun identifiant) : { liens, total }. */
+export const listerLiens = (limite, decalage) => appeler({ action: 'lister_liens', limite, decalage });
 
 /** Nom de l'espace de la base d'après le badge (`forcer` : badge neuf, bouton « Revérifier ») ; null s'il manque ou n'a pas la forme d'un nom de document. */
 export async function espaceDuBadge(forcer = false) {

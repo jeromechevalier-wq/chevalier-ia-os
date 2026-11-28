@@ -107,6 +107,7 @@ export function preparerArticle(brut) {
     prixAchat: nombreOuNull(brut?.prixAchat), marge: nombreOuNull(brut?.marge), tauxTva: nombreOuNull(brut?.tauxTva), prixVenteForce: nombreOuNull(brut?.prixVenteForce),
     actif: brut?.actif !== false, creeLe: texte(brut?.creeLe), modifieLe: texte(brut?.modifieLe),
     prixVente: nombreOuNull(brut?.prixVente), margeAppliquee: nombreOuNull(brut?.margeAppliquee),
+    prixReel: preparerPrixReel(brut?.prixReel), // PR 5-2 : liste blanche, sinon le badge de hausse ne paraîtrait jamais dans la liste
   };
   // Affichage seulement : « — » dans la colonne Prix d'achat d'une ligne de texte ou sans prix d'achat (aucun calcul de prix ici).
   a.sansPrix = (a.type === 'texte' || a.prixAchat === null) && a.prixVenteForce === null;
@@ -291,4 +292,80 @@ export function messagesRefus(erreurs) {
   const cles = [...ordre.filter((k) => k in e), ...Object.keys(e).filter((k) => !ordre.includes(k))];
   const messages = cles.map((k) => e[k]).filter((m) => typeof m === 'string' && m.trim());
   return messages.length ? messages.join(' ') : MESSAGE_REFUS_INCONNU;
+}
+
+// ---------------------------------------------------------------- prix d'achat réels (PR 5-2)
+// Le service devisBase calcule TOUT (dernier prix par unité de vente, écart avec la fiche, hausse sur 6 mois, alerte) : ici, seulement la mise en forme.
+// Aucune comparaison à un seuil : le badge paraît quand le service rend `alerte: true`, jamais autrement.
+
+export const MESSAGE_LECTURE_PRIX_REELS = 'Les prix réels ne se chargent pas.';
+
+/** `prixReel` reçu (avec chaque article, ou `resume` de lire_prix_reel) → objet de l'écran, ou null. `alerte` n'est vraie que si le service a rendu `true`. */
+export function preparerPrixReel(brut) {
+  if (!brut || typeof brut !== 'object') return null;
+  return {
+    dernierPrix: nombreOuNull(brut.dernierPrix), derniereDate: texte(brut.derniereDate), dernierFournisseur: texte(brut.dernierFournisseur),
+    ecartFichePct: nombreOuNull(brut.ecartFichePct), variation6MoisPct: nombreOuNull(brut.variation6MoisPct),
+    premierPrix6Mois: nombreOuNull(brut.premierPrix6Mois), premiereDate6Mois: texte(brut.premiereDate6Mois),
+    nbReferences: nombreOuNull(brut.nbReferences) ?? 0, nbLignes: nombreOuNull(brut.nbLignes) ?? 0, alerte: brut.alerte === true,
+  };
+}
+
+/** Pourcentage signé : « +15 % », « −10 % » (vrai signe moins), « 0 % » ; absent : « — ». Seule comparaison permise de l'écran (à 0). */
+export function pourcentSigne(n) {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return '—';
+  if (n > 0) return `+${pourcent(n)}`;
+  if (n < 0) return `−${pourcent(-n)}`;
+  return pourcent(0);
+}
+
+/** Texte du badge : « Hausse +15 % » (la hausse sur 6 mois rendue par le service). */
+export const texteBadgeHausse = (p) => `Hausse ${pourcentSigne(p?.variation6MoisPct)}`;
+/** Infobulle du badge : « +15 % en 6 mois : 100,00 € le 12/06/2026, 115,00 € le 12/11/2026. » */
+export const infobulleHausse = (p) => `${pourcentSigne(p?.variation6MoisPct)} en 6 mois : ${euros(p?.premierPrix6Mois)} le ${jourFr(p?.premiereDate6Mois) || '—'}, ${euros(p?.dernierPrix)} le ${jourFr(p?.derniereDate) || '—'}.`;
+
+/** Quantité saisie (« 25 », « 25,000 », « 1 000,5 ») → nombre, sans arrondi ; illisible ou vide : null. Sert seulement à savoir si la valeur a changé. */
+export function quantiteLue(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const t = texte(v).replace(/[\s  ]/g, '').replace(',', '.');
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(t)) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+/** Vrai si la saisie vaut la quantité enregistrée (« 25 » et « 25,000 » sont pareils) : aucun appel à faire. Une saisie illisible n'est jamais « pareille » (le service la refuse). */
+export function memeQuantite(saisie, enregistree) {
+  const a = quantiteLue(saisie);
+  return a !== null && a === quantiteLue(enregistree);
+}
+/** Quantité affichée dans le champ : « 25 », « 1,44 » (sans zéros inutiles). */
+export const texteQuantite = (n) => (typeof n === 'number' && Number.isFinite(n) ? String(n).replace('.', ',') : '');
+
+// Export des liens (Réglages > Devis 0.2.0 > « Sauvegarde du catalogue », 3e bouton). Lecture par pages de 500, 10 appels au plus (même plafond que le catalogue).
+export const TAILLE_PAGE_LIENS = 500;
+export const nomFichierLiens = (maintenant) => `catalogue-liens-${jourFichier(maintenant)}.csv`;
+export const ENTETES_LIENS = Object.freeze(['Article', 'Code de l’article', 'Article interne', 'Unité de l’article interne', 'Quantité', 'Dernier prix HT', 'Date du dernier prix']);
+
+/** Tous les liens actifs par `lirePage(limite, decalage)` (injecté : donnees.js, ou une fausse dans les tests). Rend { liens, incomplet }. */
+export async function chargerLiens(lirePage) {
+  const liens = [];
+  let decalage = 0;
+  let total = 0;
+  let appels = 0;
+  while (appels < MAX_APPELS) {
+    const r = await lirePage(TAILLE_PAGE_LIENS, decalage);
+    appels += 1;
+    if (r?.ok !== true || !Array.isArray(r.liens)) throw new ErreurReponse();
+    total = Number.isInteger(r.total) ? r.total : 0;
+    if (!r.liens.length) break;
+    liens.push(...r.liens.filter((l) => l && typeof l === 'object'));
+    decalage += r.liens.length;
+    if (decalage >= total) break;
+  }
+  return { liens, incomplet: appels >= MAX_APPELS && decalage < total };
+}
+
+/** CSV des liens : une ligne par lien actif, jamais d'identifiant. La quantité garde ses décimales (« 1,44 », « 0,333333 »). */
+export function liensCsv(liens) {
+  return construireCsv(ENTETES_LIENS, (liens ?? []).map((l) => [texte(l.article), texte(l.codeArticle), texte(l.articleInterne), texte(l.uniteReference),
+    texteQuantite(nombreOuNull(l.quantite)), nombreOuNull(l.dernierPrix), jourFr(l.derniereDate)]));
 }
