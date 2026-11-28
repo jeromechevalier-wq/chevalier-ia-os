@@ -42,6 +42,8 @@
 .devisbase-fiche .champ-intelligent { width: 100%; }
 @media (max-width: 767px) {
   .devisbase-fiche .devisbase-ligne-champs > .bloc-champ { flex: 1 1 100%; } /* champs les uns sous les autres */
+  /* Le pied de la fenêtre est collé en bas (os.css) : le message général et « Recharger la fiche » ramenés à l'écran s'arrêtent au-dessus de lui (relecture Fable de la PR 791). */
+  .devisbase-fiche [data-erreur="general"], .devisbase-fiche [data-action="recharger-fiche"] { scroll-margin-bottom: calc(var(--h-ctrl) + 48px); }
   .devisbase-dialogue-fiche .dialogue-pied .bouton, .devisbase-fiche .bouton, .devisbase-fiche .devisbase-plus { min-height: var(--h-ctrl); } /* 44 px au doigt (tokens.css) */
 }
 @media (max-width: 767px) {

@@ -23,6 +23,8 @@ const ENTETES = { 'access-control-allow-origin': '*', 'access-control-allow-head
 const ok = (donnees) => ({ status: 200, headers: ENTETES, contentType: 'application/json', body: JSON.stringify({ result: donnees }) });
 const erreurServeur = (status, code, message) => ({ status, headers: ENTETES, contentType: 'application/json', body: JSON.stringify({ error: { status: code, message } }) });
 const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } };
+/** Vrai si l'élément est entièrement visible au-dessus du pied (collé en bas sur téléphone) de la fiche. */
+const auDessusDuPied = async (page, el) => { const b = await el.boundingBox(); const p = await page.locator('.devisbase-dialogue-fiche .dialogue-pied').boundingBox(); return !!b && !!p && b.y >= 0 && b.y + b.height <= p.y + 1; };
 const sansDefilementHorizontal = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
 
 // Textes du service (functions/src/base/devis-base.js).
@@ -51,7 +53,7 @@ function avecPrix(a) {
  * Faux service avec état : familles de départ posées, `articles` (forme du service). `forcer(corps, etat)` : réponse imposée (refus, panne), sinon la règle normale.
  * Rend { appels, etat }.
  */
-async function simulerServeur(page, { articles = [], forcer = null } = {}) {
+async function simulerServeur(page, { articles = [], forcer = null, retard = null } = {}) {
   const appels = [];
   let horloge = 0;
   const date = () => new Date(Date.UTC(2026, 10, 28, 10, 0, 0, ++horloge)).toISOString();
@@ -61,10 +63,12 @@ async function simulerServeur(page, { articles = [], forcer = null } = {}) {
   const typeDe = (fid) => { const f = etat.familles.find((x) => x.id === fid); if (!f) return null; const haut = f.parentId ? etat.familles.find((x) => x.id === f.parentId) : f; return haut?.type ?? null; };
   const refus = (erreurs, code) => ok({ ok: false, ...(code ? { code } : {}), erreurs });
   const rendu = (a) => avecPrix({ ...a });
-  await page.route('**/devisBase', (route) => {
+  await page.route('**/devisBase', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ENTETES });
     const c = route.request().postDataJSON()?.data ?? {};
     appels.push(c);
+    const ms = retard?.(c); // `retard(corps)` : réponse lente (base qui se réveille), pour les gardes contre les doubles appels
+    if (ms) await new Promise((r) => { setTimeout(r, ms); });
     const special = forcer?.(c, etat);
     if (special) return route.fulfill(special);
     if (c.action === 'lister_familles') return route.fulfill(ok({ ok: true, familles: etat.familles }));
@@ -478,4 +482,140 @@ test('E15 téléphone : fenêtre lisible sans défilement de côté, champs les 
   await expect(page.locator('.coquille.menu-ouvert')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(page.locator('.coquille.menu-ouvert')).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------- relecture Fable de la PR 791 : un seul appel à la fois, une seule fiche, messages visibles
+
+test('E1 deux clics rapides sur + Article : une seule fenêtre, un seul lister_unites', async ({ page }) => {
+  const { appels } = await simulerServeur(page, { retard: (c) => (c.action === 'lister_unites' ? 600 : 0) });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  const ajout = page.locator('.page-devisbase [data-action="nouvel-article"]');
+  await ajout.click();
+  await ajout.click();
+  await expect(fiche(page).getByRole('heading', { name: 'Ajouter un article' })).toBeVisible();
+  await page.waitForTimeout(800);
+  await expect(fiche(page)).toHaveCount(1);
+  expect(appels.filter((a) => a.action === 'lister_unites')).toHaveLength(1);
+  verifierActions(appels);
+});
+
+test('E7 double clic sur une ligne : une seule fiche, un seul lire_article', async ({ page }) => {
+  const { appels } = await simulerServeur(page, { articles: [PRISE], retard: (c) => (c.action === 'lire_article' ? 400 : 0) });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await page.locator('.tableau-catalogue-base tr[data-id="a1"]').dblclick();
+  await expect(fiche(page).getByRole('heading', { name: 'Modifier l’article' })).toBeVisible();
+  await page.waitForTimeout(800);
+  await expect(fiche(page)).toHaveCount(1);
+  expect(appels.filter((a) => a.action === 'lire_article')).toHaveLength(1);
+  verifierActions(appels);
+});
+
+test('E7 deux Entrée rapides et double clic sur Enregistrer : un seul modifier_article, bouton « Enregistrement… » grisé pendant l\'appel', async ({ page }) => {
+  const { appels } = await simulerServeur(page, { articles: [PRISE], retard: (c) => (c.action === 'modifier_article' ? 600 : 0) });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  const ligne = page.locator('.tableau-catalogue-base tr[data-id="a1"]');
+  const envois = () => appels.filter((a) => a.action === 'modifier_article').length;
+  await ligne.click();
+  await champ(page, 'prixAchat').fill('110');
+  await champ(page, 'prixAchat').press('Enter');
+  await champ(page, 'prixAchat').press('Enter');
+  await expect(enregistrer(page)).toHaveText('Enregistrement…');
+  await expect(enregistrer(page)).toBeDisabled();
+  await expect(page.locator('.toast').filter({ hasText: 'Article enregistré' })).toBeVisible();
+  await expect(fiche(page)).toHaveCount(0);
+  expect(envois()).toBe(1);
+  await ligne.click();
+  await champ(page, 'prixAchat').fill('120');
+  await enregistrer(page).dblclick();
+  await expect(fiche(page)).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(envois()).toBe(2);
+  verifierActions(appels);
+});
+
+test('E9 double clic sur Réactiver : un seul activer_article', async ({ page }) => {
+  const ANCIEN = { ...PRISE, actif: false };
+  const { appels } = await simulerServeur(page, { articles: [ANCIEN], retard: (c) => (c.action === 'activer_article' ? 600 : 0) });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await page.locator('.page-devisbase .bascule-vue[data-vue="archives"]').click();
+  await page.locator('.tableau-catalogue-base tr[data-id="a1"]').click();
+  await fiche(page).locator('[data-action="reactiver-article"]').dblclick();
+  await expect(page.locator('.toast').filter({ hasText: 'Article réactivé' })).toBeVisible();
+  await expect(fiche(page)).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(appels.filter((a) => a.action === 'activer_article')).toHaveLength(1);
+  verifierActions(appels);
+});
+
+test('E9 désactivation refusée (conflit) : message du serveur dans la fiche, toast « L’article n’a pas pu être désactivé. », fiche ouverte', async ({ page }) => {
+  const { appels, etat } = await simulerServeur(page, { articles: [PRISE] });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await page.locator('.tableau-catalogue-base tr[data-id="a1"]').click();
+  await expect(fiche(page).getByRole('heading', { name: 'Modifier l’article' })).toBeVisible();
+  etat.articles[0].modifieLe = '2026-11-28T11:00:00.000Z'; // quelqu'un d'autre l'a changé
+  await fiche(page).locator('[data-action="desactiver-article"]').click();
+  await page.getByRole('dialog').last().getByRole('button', { name: 'Désactiver' }).click();
+  await expect(page.locator('.toast').filter({ hasText: 'L’article n’a pas pu être désactivé.' })).toBeVisible();
+  await expect(fiche(page)).toBeVisible();
+  await expect(erreur(page, 'general')).toHaveText(MESSAGE_CONFLIT);
+  await expect(fiche(page).locator('[data-action="recharger-fiche"]')).toBeVisible();
+  verifierActions(appels);
+});
+
+test('E10 Échap et Annuler pendant l\'enregistrement : la fenêtre reste, puis le message de panne s\'affiche et un second Enregistrer réussit', ATTENDUES, async ({ page }) => {
+  let premier = true;
+  const { appels } = await simulerServeur(page, {
+    retard: (c) => (c.action === 'creer_article' ? 700 : 0),
+    forcer: (c) => { if (c.action !== 'creer_article' || !premier) return null; premier = false; return erreurServeur(503, 'UNAVAILABLE', 'x'); },
+  });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await ouvrirAjout(page);
+  await champ(page, 'libelle').fill('Prise double');
+  await champ(page, 'prixAchat').fill('100');
+  await enregistrer(page).click();
+  await page.keyboard.press('Escape');
+  await fiche(page).getByRole('button', { name: 'Annuler' }).click();
+  await expect(fiche(page)).toBeVisible();
+  await expect(erreur(page, 'general')).toHaveText('La base a un souci, réessaie dans un instant.');
+  await expect(champ(page, 'libelle')).toHaveValue('Prise double');
+  await enregistrer(page).click();
+  await expect(page.locator('.toast').filter({ hasText: 'Article ajouté' })).toBeVisible();
+  await expect(fiche(page)).toHaveCount(0);
+  expect(appels.filter((a) => a.action === 'creer_article')).toHaveLength(2);
+  verifierActions(appels);
+});
+
+test('E15 téléphone : avec « Plus… » déplié, le message général et « Recharger la fiche » restent à l\'écran', ATTENDUES, async ({ page }, info) => {
+  test.skip(!estTelephone(page), 'format téléphone seulement');
+  const { etat } = await simulerServeur(page, { articles: [PRISE], forcer: (c) => (c.action === 'creer_article' ? erreurServeur(503, 'UNAVAILABLE', 'x') : null) });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await ouvrirAjout(page);
+  await champ(page, 'libelle').fill('Prise double');
+  await champ(page, 'prixAchat').fill('100');
+  await fiche(page).locator('[data-action="plus-moins"]').click();
+  await enregistrer(page).click();
+  await expect(erreur(page, 'general')).toHaveText('La base a un souci, réessaie dans un instant.');
+  await expect(erreur(page, 'general')).toBeInViewport();
+  await expect.poll(() => auDessusDuPied(page, erreur(page, 'general'))).toBe(true);
+  await capturer(page, info, 'E15-panne-visible');
+  await fiche(page).getByRole('button', { name: 'Annuler' }).click();
+  await expect(fiche(page)).toHaveCount(0);
+  await page.locator('.tableau-catalogue-base tr[data-id="a1"]').click();
+  await expect(fiche(page).getByRole('heading', { name: 'Modifier l’article' })).toBeVisible();
+  await fiche(page).locator('[data-action="plus-moins"]').click();
+  etat.articles[0].modifieLe = '2026-11-28T11:00:00.000Z';
+  await champ(page, 'marge').fill('30');
+  await enregistrer(page).click();
+  const recharger = fiche(page).locator('[data-action="recharger-fiche"]');
+  await expect(recharger).toBeVisible();
+  await expect(recharger).toBeInViewport();
+  await expect.poll(() => auDessusDuPied(page, recharger)).toBe(true);
+  await capturer(page, info, 'E15-conflit-visible');
 });

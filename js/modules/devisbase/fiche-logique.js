@@ -125,9 +125,19 @@ export function patchArticle(saisie, lu, type) {
 
 // ---------------------------------------------------------------- aperçu du prix de vente
 
-/** « 120,00 € » pendant la saisie (marge vide = défaut de Devis, 20 %) ; « — » si le prix d'achat est vide ou illisible, ou pour un texte ou un ouvrage. */
-export function apercuPrixVente(prixAchat, marge, type) {
+/**
+ * « 120,00 € » pendant la saisie (marge vide = défaut de Devis, 20 %) ; « — » si le prix d'achat est vide ou illisible, ou pour un texte ou un ouvrage.
+ * En modification (`lu` = article lu) : prix forcé → le prix rendu par le serveur suivi de « (prix fixé) », qui ne suit pas la saisie ;
+ * prix d'achat et marge inchangés → le prix rendu par le serveur (jamais un recalcul qui pourrait le contredire). Relecture Fable de la PR 791.
+ */
+export function apercuPrixVente(prixAchat, marge, type, lu = null) {
   if (type === 'texte' || type === 'ouvrage') return '—';
+  if (lu) {
+    const force = nombreOuNull(lu.prixVenteForce);
+    if (force !== null) return `${euros(nombreOuNull(lu.prixVente) ?? force)} (prix fixé)`;
+    const serveur = nombreOuNull(lu.prixVente);
+    if (serveur !== null && pareil('prixAchat', prixAchat, lu.prixAchat) && pareil('marge', marge, lu.marge)) return euros(serveur);
+  }
   const achat = net(prixAchat) ? lireNombre(net(prixAchat)) : null;
   if (achat === null || achat < 0) return '—';
   const m = net(marge) ? lireNombre(net(marge)) : null;

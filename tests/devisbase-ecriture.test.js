@@ -112,6 +112,17 @@ describe('E2 aperçu du prix de vente', () => {
     assert.equal(F.apercuPrixVente('100', '20', 'texte'), '—');
     assert.equal(F.apercuPrixVente('100', '20', 'ouvrage'), '—');
   });
+  test('E2 prix forcé (relecture Fable de la PR 791) : le prix du serveur suivi de « (prix fixé) », même si la saisie du prix change', () => {
+    const a = lu({ prixVenteForce: 150, prixVente: 150 });
+    assert.match(F.apercuPrixVente('100,00', '20', 'fourniture', a), /^150,00\s€ \(prix fixé\)$/);
+    assert.match(F.apercuPrixVente('200', '50', 'fourniture', a), /^150,00\s€ \(prix fixé\)$/);
+  });
+  test('E2 modification : prix d\'achat et marge inchangés → le prix rendu par le serveur ; changés → l\'aperçu suit la saisie', () => {
+    const a = lu({ prixVente: 121 }); // valeur du serveur volontairement différente du calcul : elle est reprise telle quelle
+    assert.match(F.apercuPrixVente('100,00', '20', 'fourniture', a), /^121,00\s€$/);
+    assert.match(F.apercuPrixVente('110', '20', 'fourniture', a), /^132,00\s€$/);
+    assert.match(F.apercuPrixVente('100', '30', 'fourniture', a), /^130,00\s€$/);
+  });
 });
 
 describe('E4 refus du serveur répartis sous les champs', () => {

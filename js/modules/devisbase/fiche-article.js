@@ -45,7 +45,7 @@ async function lireFrais(id) {
  * Ouvre la fiche. `id` absent = création. `familles` = familles préparées de l'écran ; `obtenirUnites` = chargeurUnites() de l'écran ;
  * `recharger()` = relit le catalogue par la file de l'écran (un seul chargement à la fois).
  */
-export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnites, recharger = () => {} }) {
+export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnites, recharger = () => {}, estQuitte = () => false }) {
   let lu = null;
   if (id) {
     const r = await lireFrais(id);
@@ -53,12 +53,15 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
     if (!r.article) { toast(F.MESSAGE_ARTICLE_DISPARU, { type: 'erreur', duree: 7000 }); recharger(); return; }
     lu = r.article;
   }
+  if (estQuitte()) return; // écran quitté pendant la lecture : pas de fenêtre sur une autre page
   const { unites = [], erreur: unitesEnEchec = false } = await obtenirUnites();
+  if (estQuitte()) return;
   let attendu = lu?.modifieLe ?? '';
   let familleId = lu?.familleId ?? '';
   let introuvable = false;
   let enCours = false;
   let bouton = null; // « Enregistrer »
+  let boutonGauche = null; // « Désactiver » ou « Réactiver »
 
   // ———————————————————— champs
   const blocs = {};
@@ -160,14 +163,29 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
     blocs.unite.bloc.hidden = texte;
     prix.bloc.hidden = texte;
     ligneVente.hidden = texte;
-    ligneVente.textContent = `Prix de vente HT : ${F.apercuPrixVente(prix.input.value, marge.input.value, type)}`;
+    ligneVente.textContent = `Prix de vente HT : ${F.apercuPrixVente(prix.input.value, marge.input.value, type, lu)}`;
     aideOuvrage.textContent = type === 'ouvrage' ? F.MESSAGE_OUVRAGE : '';
     if (!bouton) return;
-    const bloque = introuvable || type === 'ouvrage' || (unitesEnEchec && !texte);
+    const bloque = enCours || introuvable || type === 'ouvrage' || (unitesEnEchec && !texte);
     const pret = !bloque && (lu ? Object.keys(changements()).length > 0 : /\S/.test(libelle.input.value));
     bouton.disabled = !pret;
-    bouton.classList.toggle('bouton-principal', pret);
-    bouton.classList.toggle('bouton-secondaire', !pret);
+    bouton.classList.toggle('bouton-principal', pret || enCours);
+    bouton.classList.toggle('bouton-secondaire', !pret && !enCours);
+    bouton.textContent = enCours ? 'Enregistrement…' : 'Enregistrer';
+    if (boutonGauche) boutonGauche.disabled = enCours;
+  }
+
+  /** Un seul appel à la fois (Enregistrer, Désactiver, Réactiver) : boutons grisés et fenêtre qui ne se ferme pas pendant l'appel. */
+  function poserEnCours(v) { enCours = v; maj(); }
+
+  /** Message général, ramené à l'écran (sur téléphone, le bas de la fiche est hors de vue). */
+  function dire(texte) {
+    general.textContent = texte;
+    montrerBas();
+  }
+  function montrerBas() {
+    const cible = !zoneConflit.hidden ? boutonRecharger : (general.textContent ? general : null);
+    cible?.scrollIntoView?.({ block: 'nearest' });
   }
 
   function effacerErreurs() {
@@ -187,13 +205,14 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
     if (r?.code === 'introuvable') introuvable = true;
     maj();
     if (premier) (blocs[premier].focus ?? (() => blocs[premier].input.focus()))();
+    if (!premier || r?.code === 'conflit') montrerBas();
   }
 
   async function rechargerFiche() {
     boutonRecharger.disabled = true;
     try {
       const r = await lireFrais(id);
-      if (r.panne) { general.textContent = r.panne.message; return; }
+      if (r.panne) { dire(r.panne.message); return; }
       if (!r.article) { effacerErreurs(); montrerRefus({ code: 'introuvable', erreurs: { general: F.MESSAGE_ARTICLE_DISPARU }, ...r.refus }); return; }
       lu = r.article;
       attendu = lu.modifieLe;
@@ -207,7 +226,7 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
   /** Enregistrer : création (tous les champs) ou modification (seulement les champs changés, avec `attendu`). Deux Entrée rapides : un seul appel. */
   async function tenter() {
     if (enCours || !bouton || bouton.disabled) return false;
-    enCours = true;
+    poserEnCours(true);
     effacerErreurs();
     try {
       const type = typeCourant();
@@ -221,40 +240,44 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
       return false;
     } catch (e) {
       console.warn('Devis 0.2.0 : enregistrement d\'un article impossible', String(e?.code ?? 'inconnue').slice(0, 40));
-      general.textContent = classerErreurAppel(e).message;
+      dire(classerErreurAppel(e).message);
       return false;
     } finally {
-      enCours = false;
+      poserEnCours(false);
     }
   }
 
   /** Désactiver : confirmation (phrase de 0.1.0), puis « Article désactivé · Annuler » 8 s. Un refus reste dans la fiche, qui reste ouverte. */
   async function desactiver() {
     if (enCours) return false;
+    poserEnCours(true); // de la confirmation jusqu'à la réponse du serveur
     effacerErreurs();
     let attenduRemise = null;
-    return retirerAvecAnnulation({
-      titre: 'Désactiver cet article ?', message: F.MESSAGE_DESACTIVER, libelleOk: 'Désactiver',
-      faire: async () => {
-        let r;
-        try { r = await D.activerArticle(id, false, attendu); } catch (e) { general.textContent = classerErreurAppel(e).message; throw e; }
-        if (r?.ok !== true) { montrerRefus(r); throw new Error('refus'); }
-        attenduRemise = r.article?.modifieLe ?? null; // « Annuler » part avec le modifieLe rendu par la désactivation
-        recharger();
-      },
-      defaire: async () => {
-        const r = await D.activerArticle(id, true, attenduRemise);
-        if (r?.ok !== true) throw new Error('refus');
-        recharger();
-      },
-      messageFait: 'Article désactivé',
-      messageErreur: F.MESSAGE_ECHEC_DESACTIVER,
-    });
+    try {
+      return await retirerAvecAnnulation({
+        titre: 'Désactiver cet article ?', message: F.MESSAGE_DESACTIVER, libelleOk: 'Désactiver',
+        faire: async () => {
+          let r;
+          try { r = await D.activerArticle(id, false, attendu); } catch (e) { dire(classerErreurAppel(e).message); throw e; }
+          if (r?.ok !== true) { montrerRefus(r); throw new Error('refus'); }
+          attenduRemise = r.article?.modifieLe ?? null; // « Annuler » part avec le modifieLe rendu par la désactivation
+          recharger();
+        },
+        defaire: async () => {
+          const r = await D.activerArticle(id, true, attenduRemise);
+          if (r?.ok !== true) throw new Error('refus');
+          recharger();
+        },
+        messageFait: 'Article désactivé',
+        messageErreur: F.MESSAGE_ECHEC_DESACTIVER,
+      });
+    } finally { poserEnCours(false); }
   }
 
   /** Réactiver, sans confirmation ; refus (code repris par un autre article actif) : message sous « Code », la fiche reste ouverte. */
   async function reactiver() {
     if (enCours) return false;
+    poserEnCours(true);
     effacerErreurs();
     try {
       const r = await D.activerArticle(id, true, attendu);
@@ -262,8 +285,10 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
       montrerRefus(r);
       return false;
     } catch (e) {
-      general.textContent = classerErreurAppel(e).message;
+      dire(classerErreurAppel(e).message);
       return false;
+    } finally {
+      poserEnCours(false);
     }
   }
 
@@ -275,17 +300,18 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
     titre: lu ? 'Modifier l’article' : 'Ajouter un article',
     classe: 'dialogue-formulaire devisbase-dialogue-fiche',
     contenu: corps,
+    peutFermer: () => !enCours, // Échap, croix ou clic à côté pendant un appel : la fenêtre reste (le message du serveur doit pouvoir s'afficher)
     boutons: [
       ...(lu ? [actif
         ? { libelle: 'Désactiver', valeur: 'desactive', avantFermeture: desactiver }
         : { libelle: 'Réactiver', valeur: 'reactive', avantFermeture: reactiver }] : []),
-      { libelle: 'Annuler', valeur: false },
+      { libelle: 'Annuler', valeur: false, avantFermeture: () => !enCours },
       { libelle: 'Enregistrer', valeur: true, style: 'principal', desactive: true, avantFermeture: tenter },
     ],
     auMontage: ({ boite, boutons, fermer }) => {
       bouton = boutons.at(-1);
       bouton.dataset.action = 'enregistrer-article';
-      if (lu) boutons[0].dataset.action = actif ? 'desactiver-article' : 'reactiver-article';
+      if (lu) { boutonGauche = boutons[0]; boutonGauche.dataset.action = actif ? 'desactiver-article' : 'reactiver-article'; }
       maj();
       corps.addEventListener('input', maj);
       corps.addEventListener('change', maj);

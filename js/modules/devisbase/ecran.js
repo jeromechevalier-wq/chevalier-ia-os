@@ -109,9 +109,14 @@ export function rendreEcran(conteneur) {
   function changerVue(v) { vue = v; rendre(); }
 
   /** Fiche d'un article (`id`) ou nouvelle fiche (sans `id`). */
-  function ouvrirFiche(id = null) {
-    if (quitte) return;
-    ouvrirFicheArticle({ id, familles: donnees?.familles ?? [], obtenirUnites, recharger: () => charger() });
+  // Une seule fiche à la fois (double clic sur une ligne, deux clics rapides sur « + Article » : relecture Fable de la PR 791) ; la promesse dure jusqu'à la fermeture.
+  let ficheOuverte = false;
+  async function ouvrirFiche(id = null) {
+    if (quitte || ficheOuverte) return;
+    ficheOuverte = true;
+    try {
+      await ouvrirFicheArticle({ id, familles: donnees?.familles ?? [], obtenirUnites, recharger: () => charger(), estQuitte: () => quitte });
+    } finally { ficheOuverte = false; }
   }
   const boutonAjout = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouvel-article' }, onclick: () => ouvrirFiche() }, icone('plus', { taille: 16 }), 'Article');
 
