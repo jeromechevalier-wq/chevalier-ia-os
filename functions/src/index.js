@@ -12,7 +12,7 @@ import { OUTILS_ACHATS } from './mcp/outils/achats.js';
 import { OUTILS_DEVISBASE } from './mcp/outils/devis-base.js';
 import { adresseFonction, adresseSite, compteDeService, projetCourant } from './securite/maison.js';
 import { texteDe, comptesAutorises, emailDans, espaceDe } from './securite/reglages-maison.js';
-import { creerLecteurCleApiN8n, creerLecteurN8nDiffere } from './securite/cle-n8n.js';
+import { creerLecteurCleApiN8n, creerLecteurN8nDiffere, TEXTE_CLE_ABSENTE } from './securite/cle-n8n.js';
 import { creerAccesFirestore } from './coeur/donnees.js';
 import { creerMagasin } from './securite/jetons.js';
 import { creerLimiteur } from './securite/limites.js';
@@ -59,7 +59,7 @@ import { creerAppelRdvConnexion } from './rdv-connexion-appel.js';
 import { creerLecteurSecrets } from './securite/secrets.js';
 import { convertirHtmlEnPdf } from './devis/chromium.js';
 import { copieInterne, administrateur, Refus } from './automatisations/appels.js';
-import { creerLecteurN8n } from '../partage/automatisations/n8n.js';
+import { creerLecteurN8n, ErreurN8n } from '../partage/automatisations/n8n.js';
 import { creerAppelDeploiement, ligneDeJournalDeploiement } from './deploiement-appel.js';
 import { VERSION_SERVEUR } from './version.js';
 import { creerAppelConsole, creerAppelConsoleVersions, creerAppelConsoleBatiments, creerAppelConsoleConformite, ligneDeJournalConsole } from './console/appel.js';
@@ -621,7 +621,7 @@ export const consoleReleve = onSchedule(
 // Clé d'API n8n de l'espace (<NOM>_N8N_API_KEY, nom calculé depuis le champ `espace` de la fiche de la maison), lue dans Secret Manager au premier appel d'une méthode
 // du lecteur, gardée 5 minutes ; repli sur l'ancien nom N8N_API_KEY pendant la transition (securite/cle-n8n.js). Aucune liaison au déploiement.
 const lireCleN8n = creerLecteurCleApiN8n({ lireEspace: () => espaceDe() });
-const lecteurN8n = () => creerLecteurN8nDiffere({ lireCle: lireCleN8n, creer: (cle) => creerLecteurN8n({ cle, url: () => texteDe('n8n_url') }) }); // adresse du n8n : fiche de la maison
+const lecteurN8n = () => creerLecteurN8nDiffere({ lireCle: lireCleN8n, creer: (cle) => creerLecteurN8n({ cle, url: () => texteDe('n8n_url') }), erreurCleAbsente: () => new ErreurN8n('refuse', TEXTE_CLE_ABSENTE) }); // adresse du n8n : fiche de la maison
 
 export const automatisationsInterneHoraire = AUTOMATISATIONS_EN_SERVICE ? onSchedule(
   { region: 'europe-west9', schedule: '0 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '512MiB', maxInstances: 1, serviceAccount: COMPTE_AUTOMATISATIONS },

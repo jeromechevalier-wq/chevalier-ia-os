@@ -129,21 +129,15 @@ GitHub > <https://github.com/jeromechevalier-wq/chevalier-ia-os/actions> > *Dép
 
 ### b. Déposer la clé de n8n dans Secret Manager (sans jamais me la montrer)
 
-Dans le Terminal, dans le dossier du projet (une fois `firebase login` fait) :
+**Depuis le 29/11/2026, la clé porte le nom de l'espace** : `IMMEUBLE_N8N_API_KEY` chez l'immeuble (`<NOM>_N8N_API_KEY` ailleurs ; `docs/porte-cles.md`, section 7 bis). Jamais l'ancien nom `N8N_API_KEY` pour une nouvelle clé. Dans le Terminal (zsh), dans le dossier du projet :
 
-```bash
-firebase functions:secrets:set N8N_API_KEY --project chevalier-ia-app
+```zsh
+read -s "K?Clé n8n (rien ne s'affiche) : " && printf %s "$K" | gcloud secrets create IMMEUBLE_N8N_API_KEY --project chevalier-ia-app --replication-policy=automatic --data-file=- ; unset K
 ```
 
-Le programme te **demande la valeur** : colle ta clé n8n (elle ne s'affiche pas à l'écran) puis Entrée. Rien n'est écrit dans un fichier ni dans l'historique du Terminal. Si Firebase demande d'activer l'API *Secret Manager*, réponds oui.
+Colle ta clé n8n (elle ne s'affiche pas) puis Entrée. Rien n'est écrit dans un fichier ni dans l'historique du Terminal. Donne ensuite « Accesseur de secrets » sur ce secret au compte de calcul par défaut et à `devis-pdf` (la clé n'est plus liée au déploiement : Firebase ne donne plus ce droit tout seul).
 
-Variante avec `gcloud` (même résultat ; la valeur est lue sur l'entrée du clavier, tape-la puis `Ctrl+D`) :
-
-```bash
-gcloud secrets create N8N_API_KEY --project chevalier-ia-app --replication-policy=automatic --data-file=-
-```
-
-Contrôle sans afficher la valeur : <https://console.cloud.google.com/security/secret-manager?project=chevalier-ia-app> doit lister `N8N_API_KEY` (version 1 « activée »). La clé n8n expire : quand tu la renouvelles, relance la première commande, puis redéploie les fonctions (étape c) pour qu'elles prennent la nouvelle version.
+Contrôle sans afficher la valeur : <https://console.cloud.google.com/security/secret-manager?project=chevalier-ia-app> doit lister `IMMEUBLE_N8N_API_KEY` (version 1 « activée »). La clé n8n expire : quand tu la renouvelles, ajoute une version **au même nom** (`read -s "K?Clé n8n : " && printf %s "$K" | gcloud secrets versions add IMMEUBLE_N8N_API_KEY --project chevalier-ia-app --data-file=- ; unset K`). Aucun redéploiement : les fonctions la prennent en 10 minutes au plus.
 
 ### c. Déployer les fonctions
 
@@ -195,7 +189,7 @@ Le choix `tout` du workflow ne déploie **jamais** les fonctions.
 - **Qui est prévenu** : `jerome.chevalier@gmail.com`, par e-mail de « Google Cloud Alerting » (regarde aussi les courriers indésirables).
 - **Fréquence** : un e-mail à l'ouverture de la panne, puis **un rappel au plus une fois par jour** tant que les erreurs continuent. Il n'y a **pas d'e-mail de retour à la normale** (Google ne le permet pas pour ce type d'alerte) : pour vérifier, ouvre l'espace d'un client et regarde si le journal se remet à jour.
 - **Où la voir ou la modifier** : Google Cloud > Surveillance (Monitoring) > Alertes > règles > « Journal des workflows : n8n injoignable ou erreur de copie » ; le destinataire est dans *Canaux de notification*. Elle a été créée par l'API de Monitoring avec les identifiants d'administrateur, pas par le code du dépôt : elle n'est pas recréée par un déploiement.
-- **Que faire quand l'e-mail arrive** : le texte de l'e-mail le dit (n8n en panne : relancer ; clé refusée : nouvelle clé dans n8n > Settings > n8n API, puis `firebase functions:secrets:set N8N_API_KEY --project chevalier-ia-app` et redéploiement des fonctions).
+- **Que faire quand l'e-mail arrive** : le texte de l'e-mail le dit (n8n en panne : relancer ; clé refusée : nouvelle clé dans n8n > Settings > n8n API, puis nouvelle version de `IMMEUBLE_N8N_API_KEY` (commande de la partie 7.b), prise en 10 minutes au plus, sans redéploiement).
 - **Tester sans casser n8n** : écrire une fausse erreur dans les journaux. L'alerte reconnaît le type de journal des fonctions (`cloud_run_revision`) ; une entrée de type « global » n'a pas déclenché l'alerte lors du premier essai.
 
 ## 10. Chez Jérôme (Chevalier IA OS) : tes workflows et la vue administrateur (2.7.0, 17/10/2026)
@@ -243,7 +237,7 @@ Ce qui se passe :
 - **La base des clients n'est jamais écrite** depuis Chevalier IA OS : la fonction lit avec un compte qui n'a que le droit de lecture (voir partie 11), et un test compare la base avant/après.
 - Compte d'assistant : écran vide propre comme avant (pas de filtre, pas de bouton, aucun appel).
 
-> **Nom de la clé n8n (29/11/2026)** : la clé se lit **au moment d'un appel** (`functions/src/securite/cle-n8n.js`), sous le nom de l'espace du projet, `<NOM>_N8N_API_KEY` (champ `espace` de la fiche `reglages_maison/maison`, écrit par `scripts/maison-espace.js`). Elle n'est plus liée au déploiement : **un secret absent ne fait plus échouer le déploiement**, la fonction le dit à l'appel (« n8n injoignable »). Pendant la transition, l'ancien nom `N8N_API_KEY` sert de repli, avec un journal « clé n8n : ancien nom » ou « nouveau nom illisible ». Les commandes ci-dessous (`N8N_API_KEY`) datent d'avant : pour une nouvelle clé, utilise le nom de l'espace. Détail et ordre de mise en service : `docs/porte-cles.md`, section 7 bis.
+> **Nom de la clé n8n (29/11/2026)** : la clé se lit **au moment d'un appel** (`functions/src/securite/cle-n8n.js`), sous le nom de l'espace du projet, `<NOM>_N8N_API_KEY` (champ `espace` de la fiche `reglages_maison/maison`, écrit par `scripts/maison-espace.js`). Elle n'est plus liée au déploiement : **un secret absent ne fait plus échouer le déploiement**, la fonction le dit à l'appel (« n8n injoignable »). Pendant la transition, l'ancien nom `N8N_API_KEY` sert de repli, avec un journal « clé n8n : ancien nom » ou « nouveau nom illisible ». Les commandes de ce document utilisent le nouveau nom ; une nouvelle clé se dépose toujours sous le nom de l'espace. Détail et ordre de mise en service : `docs/porte-cles.md`, section 7 bis.
 
 ### Les deux fonctions (projet `chevalier-ia-os`, `functions/src/automatisations/appels.js`)
 - `automatisationsInterneHoraire` : toutes les heures, liste les workflows de n8n, garde ceux aux trois signes, copie, écrit les « À vérifier » dans `plateforme_journal/signalements` de ta base.
@@ -264,20 +258,20 @@ La vue lit « par source » (ta base, la base des clients). Un second serveur = 
 
 Rien ici ne touche à tes données existantes. Compte ~20 minutes.
 
-**1. Déposer la clé n8n dans chevalier-ia-os** (la même clé que pour chevalier-ia-app, sans la montrer à personne). Dans le Terminal, dans le dossier du projet :
+**1. Déposer la clé n8n dans chevalier-ia-os** (la même clé que pour chevalier-ia-app, sans la montrer à personne), **sous le nom de l'espace du CRM, `OS_N8N_API_KEY`** (depuis le 29/11/2026, `docs/porte-cles.md` section 7 bis ; jamais l'ancien nom `N8N_API_KEY`). Dans le Terminal (zsh) :
 
-```bash
-firebase functions:secrets:set N8N_API_KEY --project chevalier-ia-os
+```zsh
+read -s "K?Clé n8n (rien ne s'affiche) : " && printf %s "$K" | gcloud secrets create OS_N8N_API_KEY --project chevalier-ia-os --replication-policy=automatic --data-file=- ; unset K
 ```
 
-Le Terminal te demande la valeur : colle la clé (champ caché, rien ne s'affiche) puis Entrée. Contrôle : <https://console.cloud.google.com/security/secret-manager?project=chevalier-ia-os> doit lister `N8N_API_KEY`.
+Colle la clé (champ caché, rien ne s'affiche) puis Entrée. Contrôle : <https://console.cloud.google.com/security/secret-manager?project=chevalier-ia-os> doit lister `OS_N8N_API_KEY`.
 
 **2. Créer le compte de service** : <https://console.cloud.google.com/iam-admin/serviceaccounts/create?project=chevalier-ia-os>
 - Nom : `automatisations-serveur` (l'adresse sera `automatisations-serveur@chevalier-ia-os.iam.gserviceaccount.com`).
 - Étape « Accorder l'accès » : ajoute **Utilisateur Cloud Datastore** (*Cloud Datastore User*). *OK*.
 - Comme pour `mcp-serveur` : le compte qui déploie depuis GitHub doit pouvoir « agir en tant que » lui (rôle *Utilisateur du compte de service* sur ce compte) ; si le déploiement refuse, la phrase d'erreur le dit.
 
-**3. Lui donner la clé** : <https://console.cloud.google.com/security/secret-manager?project=chevalier-ia-os> > clique `N8N_API_KEY` > onglet *Autorisations* > *Accorder l'accès* > principal `automatisations-serveur@chevalier-ia-os.iam.gserviceaccount.com`, rôle **Accesseur de secrets Secret Manager**.
+**3. Lui donner la clé** : <https://console.cloud.google.com/security/secret-manager?project=chevalier-ia-os> > clique `OS_N8N_API_KEY` > onglet *Autorisations* > *Accorder l'accès* > principal `automatisations-serveur@chevalier-ia-os.iam.gserviceaccount.com`, rôle **Accesseur de secrets Secret Manager**.
 
 **4. Lui donner la LECTURE SEULE des clients** : <https://console.cloud.google.com/iam-admin/iam?project=chevalier-ia-app> > *Accorder l'accès* > même adresse > rôle **Lecteur Cloud Datastore** (*Cloud Datastore Viewer*) **et rien d'autre**. C'est ce qui garantit que Chevalier IA OS ne peut jamais écrire chez les clients.
 

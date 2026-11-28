@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nomCleN8n } from '../functions/src/securite/nom-espace.js';
 import {
-  creerLecteurCleApiN8n, creerLecteurN8nDiffere, ANCIEN_NOM_CLE_N8N, DUREE_CACHE_CLE_N8N_MS, JOURNAUX_CLE_N8N, METHODES_LECTEUR_N8N, codeErreurSecret,
+  creerLecteurCleApiN8n, creerLecteurN8nDiffere, ANCIEN_NOM_CLE_N8N, DUREE_CACHE_CLE_N8N_MS, JOURNAUX_CLE_N8N, METHODES_LECTEUR_N8N, codeErreurSecret, TEXTE_CLE_ABSENTE,
 } from '../functions/src/securite/cle-n8n.js';
 import { validerReglagesMaison, espaceDe } from '../functions/src/securite/reglages-maison.js';
 import { creerLecteurN8n, ErreurN8n } from '../functions-plateforme/src/n8n.js';
@@ -85,9 +85,14 @@ describe('N3 échec sur le nouveau nom : un journal et repli', () => {
     secrets.ATELIERDUPONT_N8N_API_KEY = VALEUR;
     t = DUREE_CACHE_CLE_N8N_MS;
     assert.equal(await cle(), VALEUR);
-    // Les deux noms manquent : la lecture lève (« clé absente » chez l'appelant), et rien n'est gardé.
-    const vide = creerLecteurCleApiN8n({ lireSecret: fauxSecrets({}).lireSecret, lireEspace: async () => 'atelier-dupont', journal: () => {} });
-    await assert.rejects(vide());
+    // Les deux noms manquent : journal « absente » (code seul), la lecture lève une erreur au texte fixe (jamais celle de Google), rien n'est gardé.
+    const journauxVide = [];
+    const vide = creerLecteurCleApiN8n({ lireSecret: fauxSecrets({}).lireSecret, lireEspace: async () => 'atelier-dupont', journal: (e) => journauxVide.push(e) });
+    await assert.rejects(vide(), (e) => e.message === TEXTE_CLE_ABSENTE);
+    assert.deepEqual(journauxVide, [{ message: JOURNAUX_CLE_N8N.nouveauNomIllisible, code: 'NOT_FOUND' }, { message: JOURNAUX_CLE_N8N.absente, code: 'NOT_FOUND' }]);
+    const journauxSansEspace = [];
+    await assert.rejects(creerLecteurCleApiN8n({ lireSecret: fauxSecrets({ [ANCIEN_NOM_CLE_N8N]: erreurGrpc(7, ANCIEN_NOM_CLE_N8N) }).lireSecret, journal: (e) => journauxSansEspace.push(e) })(), (e) => e.message === TEXTE_CLE_ABSENTE);
+    assert.deepEqual(journauxSansEspace, [{ message: JOURNAUX_CLE_N8N.ancienNom }, { message: JOURNAUX_CLE_N8N.absente, code: 'PERMISSION_DENIED' }]);
     assert.equal(codeErreurSecret({ code: 7 }), 'PERMISSION_DENIED');
   });
 });
@@ -163,6 +168,10 @@ describe('N6 une seule fabrique du nom', () => {
     assert.deepEqual([...METHODES_LECTEUR_N8N].sort(), Object.keys(vrai).sort());
     const differe = creerLecteurN8nDiffere({ lireCle: async () => { throw new Error('absente'); }, creer: (cle) => creerLecteurN8n({ cle, url: 'https://n8n.exemple.test' }) });
     await assert.rejects(differe.workflows(), (e) => e instanceof ErreurN8n && e.genre === 'refuse');
+    // Avec erreurCleAbsente (branché ainsi dans les deux index.js) : le texte dit la vraie cause, pas « clé refusée par n8n ».
+    const vrai2 = creerLecteurN8nDiffere({ lireCle: async () => { throw new Error('absente'); }, creer: () => assert.fail('jamais créé sans clé'), erreurCleAbsente: () => new ErreurN8n('refuse', TEXTE_CLE_ABSENTE) });
+    await assert.rejects(vrai2.workflows(), (e) => e instanceof ErreurN8n && e.message === TEXTE_CLE_ABSENTE);
+    for (const f of ['functions/src/index.js', 'functions-plateforme/src/index.js']) assert.match(lire(f), /erreurCleAbsente: \(\) => new ErreurN8n\('refuse', TEXTE_CLE_ABSENTE\)/, f);
     const vus = [];
     const bon = creerLecteurN8nDiffere({ lireCle: async () => ` ${VALEUR} `, creer: (cle) => ({ workflows: async (o) => { vus.push([cle, o]); return []; } }) });
     assert.deepEqual(await bon.workflows({ etiquette: 'x' }), []);
@@ -182,10 +191,12 @@ describe('N7 aucune valeur, aucun nom réel, aucun espace dans les sorties', () 
         await creerLecteurCleApiN8n({ lireSecret: s.lireSecret, lireEspace: async () => 'atelier-dupont' })();
       }
       await creerLecteurCleApiN8n({ lireSecret: fauxSecrets({ [ANCIEN_NOM_CLE_N8N]: ANCIENNE }).lireSecret, lireEspace: async () => 'Atelier-Dupont!' })();
+      // Les deux noms manquent : deux lignes (« nouveau nom illisible », « absente »), et l'erreur levée ne contient aucun nom.
+      await assert.rejects(creerLecteurCleApiN8n({ lireSecret: fauxSecrets({}).lireSecret, lireEspace: async () => 'atelier-dupont' })(), (e) => !/ATELIERDUPONT|N8N_API_KEY|projet/i.test(e.message));
     } finally {
       process.stdout.write = ecrire;
     }
-    assert.equal(lignes.length, 4);
+    assert.equal(lignes.length, 6);
     for (const l of lignes) {
       const j = JSON.parse(l);
       assert.deepEqual(Object.keys(j).filter((k) => !['severity', 'message', 'code'].includes(k)), [], l);

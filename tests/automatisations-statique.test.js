@@ -50,7 +50,7 @@ describe('Aucun secret dans le dépôt', () => {
   test('la clé n8n n\'est lue qu\'au moment d\'un appel (securite/cle-n8n.js, nom de l\'espace, 29/11/2026), jamais liée au déploiement, jamais écrite ni affichée', () => {
     const index = code('index.js');
     assert.ok(!/defineSecret/.test(index), 'plus aucune liaison au déploiement dans l\'immeuble');
-    assert.match(index, /const lecteur = \(\) => creerLecteurN8nDiffere\(\{ lireCle: lireCleN8n, creer: \(cle\) => creerLecteurN8n\(\{ cle, url: \(\) => texteDe\('n8n_url'\) \}\) \}\)/);
+    assert.match(index, /const lecteur = \(\) => creerLecteurN8nDiffere\(\{ lireCle: lireCleN8n, creer: \(cle\) => creerLecteurN8n\(\{ cle, url: \(\) => texteDe\('n8n_url'\) \}\), erreurCleAbsente: \(\) => new ErreurN8n\('refuse', TEXTE_CLE_ABSENTE\) \}\)/);
     // Un seul lecteur de la clé, partagé par les automatisations et la porte des workflows (lireSecret, au moment d'un appel).
     assert.equal((index.match(/creerLecteurCleApiN8n\(/g) || []).length, 1);
     assert.match(index, /creerGestionnairePortePlateforme\(\{ lireSecret: lireCleN8n \}\)/);

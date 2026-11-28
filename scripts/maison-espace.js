@@ -57,7 +57,7 @@ export async function principal(args, {
   afficher(`Clé d'API n8n que lira ce bâtiment : ${nomCleN8n(a.espace)} (repli sur l'ancien nom tant qu'elle manque).`);
   if (!a.oui) { afficher('Essai à blanc : rien n\'a été écrit. Ajoute --oui pour écrire le champ « espace ».'); return 'essai'; }
   await ecrireEspace({ projet: a.projet, jeton: lireJeton(), espace: a.espace, requete });
-  afficher('Fait : champ « espace » écrit (et seulement lui). Les fonctions le lisent en 5 minutes au plus.');
+  afficher('Fait : champ « espace » écrit (et seulement lui). Compter environ 6 minutes avant que les fonctions lisent le nouveau nom (fiche gardée 1 minute, clé gardée 5 minutes).');
   return 'ecrit';
 }
 

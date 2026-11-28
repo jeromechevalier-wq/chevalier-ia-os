@@ -10,7 +10,7 @@ import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions';
-import { creerLecteurN8n } from './n8n.js';
+import { creerLecteurN8n, ErreurN8n } from './n8n.js';
 import { copieHoraire, rafraichir, renommer, Refus } from './appels.js';
 import { creerMcpClients } from './mcp-clients.js';
 import { reglerEspace } from './espace.js';
@@ -26,7 +26,7 @@ import { creerAdaptateur } from '../serveur/partage/porte/adaptateur.js';
 import { fabriquerPdfClient, lienPdfClient, creerDeclencheurPdfClient, baseLienPlateforme } from './devis-pdf.js';
 import { adresseFonction, reserveParDefaut, compteDeService } from '../serveur/src/securite/maison.js';
 import { texteDe, espaceDe } from '../serveur/src/securite/reglages-maison.js';
-import { creerLecteurCleApiN8n, creerLecteurN8nDiffere } from '../serveur/src/securite/cle-n8n.js';
+import { creerLecteurCleApiN8n, creerLecteurN8nDiffere, TEXTE_CLE_ABSENTE } from '../serveur/src/securite/cle-n8n.js';
 import { appelDocument } from './documents.js';
 import { verifierDeploiementClient } from './deploiement.js';
 import { VERSION_SERVEUR } from '../serveur/src/version.js';
@@ -43,7 +43,7 @@ const bucketMarques = () => reserveParDefaut(); // images des marques : la rése
 
 // Clé d'API n8n de l'espace, lue au premier appel d'une méthode du lecteur, gardée 5 minutes, repli sur l'ancien nom pendant la transition (cle-n8n.js).
 const lireCleN8n = creerLecteurCleApiN8n({ lireEspace: () => espaceDe() });
-const lecteur = () => creerLecteurN8nDiffere({ lireCle: lireCleN8n, creer: (cle) => creerLecteurN8n({ cle, url: () => texteDe('n8n_url') }) }); // adresse du n8n : fiche de la maison
+const lecteur = () => creerLecteurN8nDiffere({ lireCle: lireCleN8n, creer: (cle) => creerLecteurN8n({ cle, url: () => texteDe('n8n_url') }), erreurCleAbsente: () => new ErreurN8n('refuse', TEXTE_CLE_ABSENTE) }); // adresse du n8n : fiche de la maison
 
 /** Traduit un refus interne en erreur Firebase (le message est écrit pour être lu par l'utilisateur). */
 function enHttps(e) {

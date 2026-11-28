@@ -186,14 +186,14 @@ Un navigateur ne peut pas appeler la porte (toute requête avec une origine est 
 - **Un workflow qui appelle la porte doit s'appeler `interne-…` (ou `produit-…`, `perso-…`) et porter l'étiquette correspondante** : sans cela, la porte répond 403 (`pour_qui_absent_ou_multiple`).
 - **La valeur du credential n8n est `Bearer ` + la clé** : l'outil copie maintenant ce texte complet, à coller tel quel dans le champ *Value*. Sans `Bearer`, la porte répond 401 (`cle_format`).
 - **Ne rien copier d'autre entre la création de la clé et le collage** : copier une commande remplace le presse-papiers.
-- **La clé d'API n8n** se dépose avec un champ caché : `read -s "K?…" && printf %s "$K" | gcloud secrets versions add N8N_API_KEY …` (depuis le 29/11/2026 : sous le nom de l'espace, `<NOM>_N8N_API_KEY`, section 7 bis). La porte la garde 5 minutes en mémoire : attendre avant de retester.
+- **La clé d'API n8n** se dépose avec un champ caché : `read -s "K?…" && printf %s "$K" | gcloud secrets versions add N8N_API_KEY …` (depuis le 29/11/2026 : sous le nom de l'espace, `<NOM>_N8N_API_KEY`, section 7 bis). La porte la garde jusqu'à 10 minutes en mémoire (deux caches de 5 minutes) : attendre avant de retester.
 - **Sur Firebase, le corps de la requête est déjà lu** quand la porte le reçoit : elle le lit dans `req.rawBody` (corrigé le 2026-10-14, test dédié dans `tests/porte.test.js`).
 
 ## 7 bis. La clé d'API n8n porte le nom de son espace (29/11/2026)
 
 **Décision de Jérôme (28/11/2026)** : la clé d'API n8n d'un bâtiment s'appelle `<NOM>_N8N_API_KEY`, où `<NOM>` est l'identifiant de l'espace sans tirets, en majuscules (fonction `nomCleN8n`, `functions/src/securite/nom-espace.js`, seule fabrique de ce nom). Exemples inventés : `atelier-dupont` → `ATELIERDUPONT_N8N_API_KEY`. Le CRM de Jérôme est l'espace `os` → `OS_N8N_API_KEY` ; l'immeuble est l'espace `immeuble` → `IMMEUBLE_N8N_API_KEY` (deux noms, un par projet, même valeur). La clé n'est **pas** copiée dans GitHub : le robot mensuel la lit chez Google.
 
-**Comment le serveur la lit** (`functions/src/securite/cle-n8n.js`, copié chez l'immeuble) : au moment d'un appel, jamais au déploiement (plus de `defineSecret`). L'espace vient du champ `espace` de la fiche `reglages_maison/maison` du projet (écrit par `scripts/maison-espace.js`). Gardée 5 minutes en mémoire ; seul un succès est gardé.
+**Comment le serveur la lit** (`functions/src/securite/cle-n8n.js`, copié chez l'immeuble) : au moment d'un appel, jamais au déploiement (plus de `defineSecret`). L'espace vient du champ `espace` de la fiche `reglages_maison/maison` du projet (écrit par `scripts/maison-espace.js`). La clé est gardée 5 minutes en mémoire (seul un succès est gardé) ; la porte garde en plus son lecteur 5 minutes : **une clé changée peut mettre jusqu'à 10 minutes** à être prise. La fiche est gardée 1 minute : après avoir écrit `espace`, compter **environ 6 minutes** avant que le nouveau nom soit lu.
 
 | Cas | Nom lu | Journal du serveur |
 |---|---|---|
@@ -201,15 +201,34 @@ Un navigateur ne peut pas appeler la porte (toute requête avec une origine est 
 | champ `espace` invalide | ancien nom (jamais de refus de la fiche pour ce champ) | « clé n8n : espace invalide » |
 | espace valide, nouveau secret lisible | `<NOM>_N8N_API_KEY` | aucun |
 | espace valide, nouveau secret introuvable, droit refusé, réseau, vide | ancien nom | « clé n8n : nouveau nom illisible » (avec le seul code d'erreur) |
+| l'ancien nom est illisible aussi | aucun : « clé absente » à l'appel (porte : 503 ; copie : « clé d'API n8n absente ou illisible ») | « clé n8n : absente » (avec le seul code d'erreur) |
 
 Les journaux ne contiennent jamais le nom réel du secret, l'espace ni une valeur. **Un secret absent ne casse plus un déploiement** : la fonction répond « clé absente » à l'appel (porte : 503 ; copie des workflows : « n8n injoignable »).
 
 **Mise en service, dans l'ordre** :
-1. Dans chaque projet, créer le nouveau secret avec la valeur de l'ancien (par commande, sans affichage) et donner « Accesseur de secrets » sur ce nouveau secret à **chaque** compte qui lit la clé : CRM et chaque maison : `automatisations-serveur` et `porte-serveur` ; immeuble : le compte de calcul par défaut (copie horaire et « Rafraîchir ») et `devis-pdf` (porte de l'immeuble).
+1. Dans chaque projet, créer le nouveau secret avec la valeur de l'ancien (par commande, sans affichage, **même réplication que l'ancien**), vérifier que les deux ont la même empreinte (la commande n'affiche que « identiques » ou « différents »), puis donner « Accesseur de secrets » sur ce nouveau secret à **chaque** compte qui lit la clé : CRM et chaque maison : `automatisations-serveur` et `porte-serveur` ; immeuble : le compte de calcul par défaut (copie horaire et « Rafraîchir ») et `devis-pdf` (porte de l'immeuble). Commande (zsh ; testée avec un faux `gcloud`, jamais lancée en vrai ; « différents » = ne pas continuer, le serveur reste sur l'ancien nom sans panne) :
+
+```zsh
+setopt pipefail
+P=<projet>; NOUVEAU=<NOM>_N8N_API_KEY
+R=$(mktemp) && gcloud secrets describe N8N_API_KEY --project "$P" --format=json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["replication"]))' > "$R" \
+  && gcloud secrets create "$NOUVEAU" --project "$P" --replication-policy-file="$R" \
+  && gcloud secrets versions access latest --secret N8N_API_KEY --project "$P" | gcloud secrets versions add "$NOUVEAU" --project "$P" --data-file=- >/dev/null \
+  && A=$(gcloud secrets versions access latest --secret N8N_API_KEY --project "$P" | shasum -a 256) \
+  && B=$(gcloud secrets versions access latest --secret "$NOUVEAU" --project "$P" | shasum -a 256) \
+  && [ "$A" = "$B" ] && [ "$A" != "$(printf "" | shasum -a 256)" ] && echo "identiques" || echo "différents (ou une commande a échoué : rien n'est sûr, regarder le message au-dessus)"
+rm -f "$R"
+```
+
+   Droit à donner ensuite, pour chaque compte : `gcloud secrets add-iam-policy-binding "$NOUVEAU" --project "$P" --member serviceAccount:<compte> --role roles/secretmanager.secretAccessor`.
 2. Écrire le champ `espace` de chaque projet : `node scripts/maison-espace.js --projet <projet> --espace <espace>` (essai à blanc), puis la même commande avec `--oui` (n'écrit que ce champ).
 3. Fusionner la PR du code (le CRM se redéploie seul ; l'immeuble se déploie quand Jérôme lance « Déploiement plateforme clients », choix `fonctions` puis `porte` ; une maison se déploie à part).
-4. Vérifier : les journaux ne disent plus « ancien nom » ; la copie horaire des workflows, la porte (CRM et immeuble) marchent.
+4. Vérifier, **environ 6 minutes** après l'étape 2 et le déploiement (fiche gardée 1 minute, clé gardée 5 minutes) : les journaux ne disent plus « ancien nom » ; la copie horaire des workflows, la porte (CRM et immeuble) marchent.
 5. **Plus tard, PR séparée** : retirer le repli seulement quand le CRM, l'immeuble et chaque maison tournent avec ce code (Console > versions) **et** après 7 jours sans aucun journal « ancien nom » ni « nouveau nom illisible ». Puis **désactiver** (jamais supprimer) la version de `N8N_API_KEY`, avec l'accord de Jérôme.
+
+**Pendant la transition (jusqu'à l'étape 5), deux règles :**
+- **Ne jamais lancer `firebase functions:secrets:prune` ni `firebase functions:secrets:destroy`.** L'ancien `N8N_API_KEY` a été créé par `firebase functions:secrets:set` : plus aucune fonction ne le lie, ces commandes le verraient « inutilisé » et proposeraient de détruire ses versions, ce qui casserait le repli.
+- **Une nouvelle clé se dépose toujours sous le nouveau nom** (`printf %s "$K" | gcloud secrets versions add <NOM>_N8N_API_KEY --project <projet> --data-file=-`, valeur lue avec un champ caché). Le repli ne joue que si le nouveau secret est illisible : une clé renouvelée sous l'ancien nom seulement ne serait jamais lue (le serveur garderait la clé périmée du nouveau nom, refusée par n8n). Aucun redéploiement n'est nécessaire : la clé est prise en 10 minutes au plus.
 
 Hors de ce changement : `BASE_PORTE_N8N` (porte de la base Cloud SQL), `N8N_DEVIS_EMAIL_*`, `CLICKSEND_RDV_*`.
 
