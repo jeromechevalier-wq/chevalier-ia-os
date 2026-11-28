@@ -152,6 +152,11 @@ do $$ begin
   insert into public.ouvrages_composants (ouvrage_id, composant_id, quantite, ordre)
   values ((select id from public.articles_vente where libelle = 'Ouvrage MARQA'), (select id from public.articles_vente where libelle = 'Article MARQA'), 2, 1);
 end $$;
+-- Le lien article de vente ↔ référence des Achats (016), dans un bloc À PART : « Article MARQA » et la référence de peupler (active).
+do $$ begin
+  insert into public.articles_vente_references (article_vente_id, article_reference_id, quantite_vente_par_reference)
+  values ((select id from public.articles_vente where libelle = 'Article MARQA'), (select reference_id from ids_a), 1);
+end $$;
 grant select on a_valider to public;
 
 do $$

@@ -40,6 +40,7 @@ node outils/base/tester.js --comme-cloudsql
 | `migrations/013_mode_d_emploi.sql` | Règles 23 et 24 : le mode d'emploi rangé dans la base. `mode_emploi_objets` (la personne peut-elle créer, « + », sinon pourquoi) et `mode_emploi_champs` (catégorie, modifiable, phrase du cadenas), sans espace, lecture seule pour les trois rôles. Et l'identifiant d'une ligne ne change plus jamais (`ab_socle_id_fige` sur toutes les tables). |
 | `migrations/014_catalogue_vente.sql` | Le catalogue de vente du futur **Devis 0.2.0** (`devisbase`) : `familles_articles` (deux niveaux, type d'article au premier niveau) et `articles_vente` (champs de `CHAMPS_MODIFIABLES` sans `composants`, plus `type`, `actif`, `famille_id`, `url_source`), unités de vente en liste fermée, extension `pg_trgm` et index trigramme sur `libelle_normalise` (si la base la refuse, la migration continue sans l'index). **Pas encore appliquée à la base de la maison d'essai** (geste à faire avec Jérôme). |
 | `migrations/015_ouvrages_composants.sql` | Les composants des ouvrages du **Devis 0.2.0** : `ouvrages_composants` (ouvrage, article, `quantite`, `ordre`, `actif`), même espace garanti par les deux clés étrangères. Gardes tenues par la base (déclencheurs) : l'ouvrage est de type `ouvrage` ; un composant n'est ni un ouvrage (profondeur 1, aucune boucle possible), ni une ligne de texte, ni un article désactivé ; 30 composants actifs au plus ; quantité > 0, 3 décimales, au plus 1 000 000 ; un composant ou un ouvrage qui a des composants actifs ne change pas de type. Retirer = `actif = false`. Aucun prix dans la base : le prix d'un ouvrage est calculé par le service (`calculerOuvrage`, les marges des réglages vivent dans Firestore). **Pas encore appliquée à la base de la maison d'essai.** |
+| `migrations/016_articles_vente_references.sql` | Le prix d'achat **réel** des articles du **Devis 0.2.0** : `articles_vente_references` (un article de vente lié à un ou plusieurs **articles de référence** des Achats, `quantite_vente_par_reference` = unités de vente dans une unité de référence, ex. sac de 25 kg vendu au kg → 25 ; `actif`) et deux vues en lecture : `v_prix_achat_article_vente_lignes` (le détail, prix ramené à l'unité de vente) et `v_prix_achat_article_vente` (dernier prix réel, sa date, son fournisseur, écart avec la fiche, fenêtre de 6 mois). Factures prises en compte : celles de `v_prix_articles` seulement (acceptées, archivées comprises ; ni refusées, ni « à valider », ni avoirs ; rapprochement validé). Gardes (déclencheur) : ni ouvrage, ni ligne de texte, ni référence désactivée ; conversion > 0, 6 décimales, au plus 1 000 000. **La base n'écrit jamais la fiche** (`articles_vente.prix_achat`) : le service le fera sur demande (PR 5-2). **Pas encore appliquée à la base de la maison d'essai.** |
 | `a-activer/001_bloquer_reflets.sql` | Vide : branché dans 012 le 27/11/2026. |
 | `a-activer/002_robot_ne_decide_pas.sql` | **Pas appliqué, abandonné (décision de Jérôme du 28/11/2026, règle 14).** Le rôle du robot ne pourrait plus écrire une décision ni une correction. Gardé pour mémoire, à ne pas brancher. |
 | `a-activer/003_qui_verifie.sql` | **Pas appliqué.** « qui » des décisions et du journal pris dans `app.utilisateur` (identité vérifiée), plus dans `p_qui` (règle 4). |
@@ -109,9 +110,9 @@ Restent libres, exprès : ce qui est **lu** sur une facture (dont l'unité lue e
 - À chaque requête, la porte dira « je suis dans l'espace X, pour la personne Y » (`app.espace_id` et `app.utilisateur`). La base ne montre et n'écrit **que** les lignes de l'espace X.
 - **Important pour la porte** : elle pose ces deux réglages avec `set_config(…, true)` **à l'intérieur d'une transaction** (`begin` … `commit`). Ainsi ils disparaissent à la fin de la transaction. Sinon, avec un pool de connexions (des connexions réutilisées d'un client à l'autre), l'espace du client précédent pourrait rester posé sur la connexion.
 - **Sans espace (absent, vide ou blanc), rien n'est visible et rien ne s'écrit.**
-- `robot_reflets` (n8n) et `indicateurs` **lisent seulement** le catalogue de vente (`familles_articles`, `articles_vente`, 014 ; `ouvrages_composants`, 015) : seule la porte y écrit. Ces droits sont posés par 014 et 015 elles-mêmes, et par la boucle de 007 (rejouée).
+- `robot_reflets` (n8n) et `indicateurs` **lisent seulement** le catalogue de vente (`familles_articles`, `articles_vente`, 014 ; `ouvrages_composants`, 015 ; `articles_vente_references`, 016) : seule la porte y écrit. Ces droits sont posés par 014, 015 et 016 elles-mêmes, et par la boucle de 007 (rejouée).
 - Sécurité par ligne **forcée** sur toutes les tables (même pour leur propriétaire), toutes les vues lisent avec les droits de celui qui demande (`security_invoker`), **aucune** fonction ne passe outre (`security definer` : zéro).
-- Le test `02` remplit deux espaces A et B, puis vérifie depuis A, avec chacun des 3 rôles : chaque table, **chaque vue** (les 74) et chaque fonction de lecture ; et que les fonctions d'écriture ne trouvent pas les lignes de B.
+- Le test `02` remplit deux espaces A et B, puis vérifie depuis A, avec chacun des 3 rôles : chaque table, **chaque vue** (les 77) et chaque fonction de lecture ; et que les fonctions d'écriture ne trouvent pas les lignes de B.
 
 ## Les tables
 
@@ -131,6 +132,7 @@ Restent libres, exprès : ce qui est **lu** sur une facture (dont l'unité lue e
 | `familles_articles` | source | Les familles d'articles du devis (Devis 0.2.0), sur deux niveaux. |
 | `articles_vente` | source | Les articles du bordereau de vente (Devis 0.2.0) : le prix d'achat d'une ligne de devis viendra d'ici. |
 | `ouvrages_composants` | source | Les composants de chaque ouvrage (Devis 0.2.0) : article, quantité, ordre ; retirer = `actif = false`. |
+| `articles_vente_references` | source | Le lien article de vente → article de référence des Achats (Devis 0.2.0), avec la conversion d'unité ; retirer = `actif = false`. |
 | `journal_modifications` | source | Le journal avant / après. |
 | `registre_tables` | source | La liste des tables (sans espace). |
 | `factures_identite` | source | Qui est la facture (fournisseur + numéro, agence, chantier, archivage). |
@@ -221,6 +223,7 @@ Le test `05` vérifie, sur le schéma d'aujourd'hui relevé automatiquement : le
 - **Le service `functions/src/base/devis-base.js`**, derrière la fonction appelable `devisBase` (écran du catalogue). Rôle `porte`, `par_ou = 'ecran'` (voie navigateur ; `assistant` prévu pour les outils de la PR 4), espace pris dans le secret de la porte, jamais dans la demande.
 - **Listes fermées** dans le service : tables (`articles_vente`, `familles_articles`), colonnes rendues, champs écrivables, fonctions de la base (`liste_unites_vente`, `normaliser_unite_vente`), actions. Aucune suppression : un article ou une famille se désactive.
 - **Aucune écriture par n8n** (la voie `n8n` est refusée par le service ; `robot_reflets` n'a que la lecture) **ni par l'assistant des Achats**.
+- Le lien article ↔ référence des Achats (`articles_vente_references`, 016) s'écrira par le même service (PR 5-2) ; n8n le lit seulement.
 
 ## Plus tard
 
