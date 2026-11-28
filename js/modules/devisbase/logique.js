@@ -1,9 +1,9 @@
 // Devis 0.2.0, écran Catalogue (PR 3a, 28/11/2026) : règles PURES, sans DOM ni Firebase, testées seules (tests/devisbase-logique.test.js).
 // Mise en forme des lignes lues par la fonction devisBase (champs en camelCase : prixAchat, tauxTva, prixVenteForce, familleId, urlSource, creeLe, modifieLe, parentId),
 // chemin de famille, recherche sans accents, filtres, tri, chargement complet par pages, classement des erreurs de l'appel, fichiers CSV de la sauvegarde.
-// Imports permis depuis Devis 0.1.0 : les deux fichiers purs ouvrages.js (prixVenteArticle) et familles.js (cheminFamille, idsAvecSousFamilles), réutilisables tels quels
-// (étude 1.7, comme le serveur de la PR 2). À déplacer dans un dossier commun quand Devis 0.1.0 sera retiré.
-import { prixVenteArticle } from '../devis/ouvrages.js';
+// Import permis depuis Devis 0.1.0 : le fichier pur familles.js (cheminFamille, idsAvecSousFamilles), réutilisable tel quel (étude 1.7, comme le serveur de la PR 2).
+// À déplacer dans un dossier commun quand Devis 0.1.0 sera retiré. Le prix de vente n'est PLUS calculé ici (PR 3b-1, règle « une porte par action » du 28/11/2026) :
+// le service devisBase le rend avec chaque article (`prixVente`, `margeAppliquee`) ; l'écran et l'export l'affichent tels quels.
 import { cheminFamille, idsAvecSousFamilles } from '../devis/familles.js';
 
 // ---------------------------------------------------------------- messages connus du serveur (recopiés : le navigateur n'importe pas functions/ ; un test vérifie l'égalité)
@@ -26,7 +26,6 @@ export const MESSAGE_ARCHIVES_VIDES = 'Aucun article désactivé.';
 
 // ---------------------------------------------------------------- chargement
 
-export const ACTIONS_LUES = Object.freeze(['lister_articles', 'lister_familles']);
 export const TAILLE_PAGE = 500; // LIMITE_ARTICLES du service
 export const PLAFOND_ARTICLES = 5000; // Décision prise seul (nuit) : 10 appels au plus
 export const MAX_APPELS = PLAFOND_ARTICLES / TAILLE_PAGE;
@@ -100,24 +99,23 @@ export function nombreOuNull(v) {
 
 const texte = (v) => (typeof v === 'string' ? v : (v === null || v === undefined ? '' : String(v)));
 
-/** Article reçu → article de l'écran : nombres convertis, textes sûrs, prix de vente calculé (null si impossible). */
+/** Article reçu → article de l'écran : nombres convertis, textes sûrs ; prix de vente et marge appliquée tels que le service les rend (null si absents). */
 export function preparerArticle(brut) {
   const a = {
     id: texte(brut?.id), libelle: texte(brut?.libelle), code: texte(brut?.code), unite: texte(brut?.unite), type: texte(brut?.type),
     reference: texte(brut?.reference), marque: texte(brut?.marque), familleId: texte(brut?.familleId), urlSource: texte(brut?.urlSource),
     prixAchat: nombreOuNull(brut?.prixAchat), marge: nombreOuNull(brut?.marge), tauxTva: nombreOuNull(brut?.tauxTva), prixVenteForce: nombreOuNull(brut?.prixVenteForce),
     actif: brut?.actif !== false, creeLe: texte(brut?.creeLe), modifieLe: texte(brut?.modifieLe),
+    prixVente: nombreOuNull(brut?.prixVente), margeAppliquee: nombreOuNull(brut?.margeAppliquee),
   };
-  // Décision prise seul (nuit) : prix de vente = prixVenteForce s'il est un nombre, sinon le prix d'achat et la marge (marge vide = 20 % en majoration, le défaut de Devis).
-  const sansPrix = a.type === 'texte' || a.prixAchat === null;
-  a.prixVente = a.prixVenteForce !== null ? a.prixVenteForce : (sansPrix ? null : prixVenteArticle({ prixAchat: a.prixAchat, marge: a.marge }, null));
-  a.sansPrix = sansPrix && a.prixVenteForce === null;
+  // Affichage seulement : « — » dans la colonne Prix d'achat d'une ligne de texte ou sans prix d'achat (aucun calcul de prix ici).
+  a.sansPrix = (a.type === 'texte' || a.prixAchat === null) && a.prixVenteForce === null;
   return a;
 }
 
-/** Famille reçue → { id, nom, parentId?, type, actif } (forme des règles de familles.js). */
+/** Famille reçue → { id, nom, parentId?, type, actif, modifieLe } (forme des règles de familles.js ; `modifieLe` sert d'« attendu » aux écritures des Réglages). */
 export function preparerFamille(brut) {
-  return { id: texte(brut?.id), nom: texte(brut?.nom), type: texte(brut?.type), actif: brut?.actif !== false, ...(brut?.parentId ? { parentId: texte(brut.parentId) } : {}) };
+  return { id: texte(brut?.id), nom: texte(brut?.nom), type: texte(brut?.type), actif: brut?.actif !== false, modifieLe: texte(brut?.modifieLe), ...(brut?.parentId ? { parentId: texte(brut.parentId) } : {}) };
 }
 
 const FORMAT_EUROS = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -127,8 +125,8 @@ const FORMAT_POURCENT = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 
 export const euros = (n) => (typeof n === 'number' && Number.isFinite(n) ? FORMAT_EUROS.format(n) : '—');
 /** « 20 % », « 12,5 % » ; absent : « — ». */
 export const pourcent = (n) => (typeof n === 'number' && Number.isFinite(n) ? `${FORMAT_POURCENT.format(n)} %` : '—');
-/** Marge affichée : la sienne, sinon « 20 % (défaut) » ; « — » pour un article sans prix. */
-export const texteMarge = (a) => (a.sansPrix || a.prixVenteForce !== null ? '—' : (a.marge !== null ? pourcent(a.marge) : '20 % (défaut)'));
+/** Marge affichée : celle que le service a appliquée ; « (défaut) » quand l'article n'en a pas à lui ; « — » si aucune (prix forcé, article sans prix). */
+export const texteMarge = (a) => (a.margeAppliquee === null ? '—' : (a.marge !== null ? pourcent(a.marge) : `${pourcent(a.margeAppliquee)} (défaut)`));
 
 /** Chemin de la famille d'un article : « Parent › Sous-famille », ou « — ». */
 export const cheminDe = (familles, a) => (a.familleId ? cheminFamille(familles, a.familleId) : '') || '—';
@@ -259,4 +257,38 @@ export function articlesCsv(articles, familles) {
 export function famillesCsv(familles) {
   const liste = familles ?? [];
   return construireCsv(ENTETES_FAMILLES, liste.map((f) => [f.nom, f.parentId ? (liste.find((x) => x.id === f.parentId)?.nom ?? '') : '', libelleType(f.type), f.actif ? 'Oui' : 'Non']));
+}
+
+// ---------------------------------------------------------------- familles (Réglages > Devis 0.2.0 > « Familles d'articles », PR 3b-1)
+
+export const MESSAGE_SANS_FAMILLE = 'Ton catalogue n\'a encore aucune famille.';
+export const MESSAGE_FAMILLES_POSEES = '7 familles et leurs sous-familles créées';
+export const MESSAGE_LECTURE_FAMILLES = 'Les familles ne se chargent pas.';
+export const MESSAGE_REFUS_INCONNU = 'La base a refusé la demande.';
+export const ROUTE_SECTION_FAMILLES = 'reglages/devisbase/reglages-familles-devisbase';
+/** « Type d'article » d'une nouvelle famille de premier niveau : les 7 types, puis « Aucun (non classé) » (valeur vide). */
+export const OPTIONS_TYPE_FAMILLE = Object.freeze([...Object.entries(LIBELLES_TYPE).map(([valeur, libelle]) => ({ valeur, libelle })), { valeur: '', libelle: 'Aucun (non classé)' }]);
+/** Petit texte sous le nom d'une famille de premier niveau : « type Fourniture », ou « non classé ». */
+export const texteTypeFamille = (type) => (type ? `type ${libelleType(type)}` : 'non classé');
+/** Nom nettoyé (espaces réduits), comme le serveur le range. */
+export const nomNettoye = (v) => texte(v).replace(/[\s\u00a0\u202f]+/g, ' ').trim();
+/** Nom à envoyer pour un renommage, ou null s'il n'y a rien à envoyer (vide, ou identique au nom actuel après nettoyage des espaces). */
+export function nomARenommer(saisi, actuel) {
+  const n = nomNettoye(saisi);
+  return n && n !== nomNettoye(actuel) ? n : null;
+}
+/** Familles préparées → groupes { famille, enfants } (premier niveau dans l'ordre reçu, ses sous-familles dessous). Une sous-famille sans parent connu devient un groupe. */
+export function groupesFamilles(familles) {
+  const liste = familles ?? [];
+  const ids = new Set(liste.map((f) => f.id));
+  const premiers = liste.filter((f) => !f.parentId || !ids.has(f.parentId));
+  return premiers.map((famille) => ({ famille, enfants: famille.parentId ? [] : liste.filter((e) => e.parentId === famille.id) }));
+}
+/** Messages d'un refus du serveur, dans l'ordre nom, parent, type, général, puis les autres clés : affichés tels quels (jamais recopiés ici). */
+export function messagesRefus(erreurs) {
+  const e = erreurs && typeof erreurs === 'object' ? erreurs : {};
+  const ordre = ['nom', 'parentId', 'type', 'general'];
+  const cles = [...ordre.filter((k) => k in e), ...Object.keys(e).filter((k) => !ordre.includes(k))];
+  const messages = cles.map((k) => e[k]).filter((m) => typeof m === 'string' && m.trim());
+  return messages.length ? messages.join(' ') : MESSAGE_REFUS_INCONNU;
 }

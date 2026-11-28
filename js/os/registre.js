@@ -171,7 +171,7 @@ export const MODULES_DECLARES = geler([
     seulJerome: true,
     surReglage: true,
     incompatibles: ['devis'],
-    reglages: { sections: [{ id: 'reglages-export-devisbase', libelle: 'Sauvegarde du catalogue' }], resume: 'Le catalogue se lit dans la base de l’espace.' },
+    reglages: { sections: [{ id: 'reglages-familles-devisbase', libelle: 'Familles d’articles' }, { id: 'reglages-export-devisbase', libelle: 'Sauvegarde du catalogue' }], resume: 'Le catalogue se lit et s’écrit dans la base de l’espace.' },
     entreeMenu: 'devisbase/catalogue',
     ecrans: [{ route: 'devisbase/catalogue', libelle: 'Catalogue', icone: 'list' }],
     collections: [], // données dans la base de l'espace ; devisbase_signaux est écrit par le serveur seul, jamais exporté

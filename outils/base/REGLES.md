@@ -223,6 +223,7 @@ Le test `05` vérifie, sur le schéma d'aujourd'hui relevé automatiquement : le
 - **Le service `functions/src/base/devis-base.js`**, derrière la fonction appelable `devisBase` (écran du catalogue). Rôle `porte`, `par_ou = 'ecran'` (voie navigateur ; `assistant` prévu pour les outils de la PR 4), espace pris dans le secret de la porte, jamais dans la demande.
 - **Listes fermées** dans le service : tables (`articles_vente`, `familles_articles`), colonnes rendues, champs écrivables, fonctions de la base (`liste_unites_vente`, `normaliser_unite_vente`), actions. Aucune suppression : un article ou une famille se désactive.
 - **Aucune écriture par n8n** (la voie `n8n` est refusée par le service ; `robot_reflets` n'a que la lecture) **ni par l'assistant des Achats**.
+- **Familles de départ** (PR 3b-1) : l'action `poser_familles_depart` du même service pose, dans un catalogue qui n'a encore **aucune** famille, les 7 familles de Devis 0.1.0 (avec leur type) et leurs 35 sous-familles, en une transaction ; `cle_depart` (« famille-1 », « famille-1-2 ») n'est écrite que par elle, et ses index uniques refusent un second appel simultané (« Les familles de départ sont déjà posées. »). Le service calcule aussi le prix de vente rendu avec chaque article (`prixVente`, `margeAppliquee`).
 - Le lien article ↔ référence des Achats (`articles_vente_references`, 016) s'écrira par le même service (PR 5-2) ; n8n le lit seulement.
 
 ## Plus tard

@@ -25,10 +25,20 @@ const FAMILLES = [
   { id: 'fam-1a', nom: 'Électricité', parentId: 'fam-1', type: null, cleDepart: null, actif: true, modifieLe: '2026-11-28T09:00:00Z' },
   { id: 'fam-2', nom: 'Main d’œuvre', parentId: null, type: 'main_oeuvre', cleDepart: 'main_oeuvre', actif: true, modifieLe: '2026-11-28T09:00:00Z' },
 ];
-const article = (id, x = {}) => ({
-  id, libelle: `Article ${id}`, unite: 'u', prixAchat: '100.00', code: '', tauxTva: '20.00', type: 'fourniture', prixVenteForce: null, marge: null,
-  reference: '', marque: '', familleId: null, urlSource: null, actif: true, creeLe: '2026-11-01T09:00:00Z', modifieLe: '2026-11-01T09:00:00Z', ...x,
-});
+// PR 3b-1 : le prix de vente et la marge appliquée viennent du service (règle « une porte par action ») ; le faux serveur les calcule comme lui (marge vide = 20 %).
+function prixDuService(a) {
+  if (a.prixVenteForce !== null && a.prixVenteForce !== undefined) return { prixVente: Number(a.prixVenteForce), margeAppliquee: null };
+  if (a.type === 'texte' || a.prixAchat === null || a.prixAchat === undefined) return { prixVente: null, margeAppliquee: null };
+  const marge = a.marge === null || a.marge === undefined ? 20 : Number(a.marge);
+  return { prixVente: Math.round(Number(a.prixAchat) * (100 + marge)) / 100, margeAppliquee: marge };
+}
+const article = (id, x = {}) => {
+  const a = {
+    id, libelle: `Article ${id}`, unite: 'u', prixAchat: '100.00', code: '', tauxTva: '20.00', type: 'fourniture', prixVenteForce: null, marge: null,
+    reference: '', marque: '', familleId: null, urlSource: null, actif: true, creeLe: '2026-11-01T09:00:00Z', modifieLe: '2026-11-01T09:00:00Z', ...x,
+  };
+  return { ...a, ...prixDuService(a) };
+};
 const ARTICLES = [
   article('a1', { libelle: 'Prise double', code: 'PR-01', familleId: 'fam-1a', marque: 'Marque A', modifieLe: '2026-11-20T09:00:00Z' }),
   article('a2', { libelle: 'Câble souple', code: 'CA-02', familleId: 'fam-1', prixAchat: '50.00', marge: '50.00', modifieLe: '2026-11-25T09:00:00Z' }),
@@ -234,19 +244,19 @@ test('C8 cas vides : catalogue vide, recherche sans résultat (« Tout effacer �
   await poserBadge(page);
   await ouvrirCatalogue(page);
   const vide = page.locator('.page-devisbase [data-etat="vide"]');
-  await expect(vide).toHaveText('Ton catalogue est vide pour l\'instant.');
+  // PR 3b-1 : catalogue vide ET sans famille → une ligne d'aide (lien vers Réglages > Devis 0.2.0 > « Familles d'articles ») sous le message.
+  await expect(vide.locator('p').first()).toHaveText('Ton catalogue est vide pour l\'instant.');
+  await expect(vide.locator('[data-role="aide-familles"] a')).toHaveAttribute('href', '#/reglages/devisbase/reglages-familles-devisbase');
   await expect(vide.locator('button')).toHaveCount(0);
   await expect(page.locator('.page-devisbase [data-etat="erreur"]')).toHaveCount(0);
   await capturer(page, info, 'C8-catalogue-vide');
-  // Articles présents, familles vides : colonne Famille « — », pas de groupe « Famille » dans les filtres.
+  // Articles présents, familles vides : colonne Famille « — », bouton « Filtres » caché (PR 3b-1 : sa fenêtre serait vide), pas de ligne d'aide.
   articles = [article('v1', { libelle: 'Prise double' })];
   familles = [];
   await page.reload();
   await expect(lignes(page)).toHaveCount(1);
   await expect(page.locator('tr[data-id="v1"] [data-colonne="famille"]')).toHaveText('—');
-  await page.locator('.page-devisbase [data-action="filtres"]').click();
-  await expect(page.getByRole('dialog').locator('input[data-cle="familles"]')).toHaveCount(0);
-  await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
+  await expect(page.locator('.page-devisbase [data-action="filtres"]')).toBeHidden();
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('zzz');
   await expect(vide).toContainText('Aucun article ne correspond à ta recherche.');
   await capturer(page, info, 'C8-aucun-resultat');

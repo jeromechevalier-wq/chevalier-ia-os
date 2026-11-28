@@ -7,12 +7,27 @@ import * as L from '../js/modules/devisbase/logique.js';
 import { suivreSignal } from '../js/modules/devisbase/signal.js';
 
 const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/ \/\/ .*$/gm, '');
 const FAMILLES = [
   { id: 'f1', nom: 'Fournitures', type: 'fourniture', actif: true },
   { id: 'f1a', nom: 'Électricité', parentId: 'f1', type: null, actif: true },
   { id: 'f2', nom: 'Main d’œuvre', type: 'main_oeuvre', actif: true },
 ];
-const brut = (x) => ({ id: x.id, libelle: x.libelle ?? 'Article', unite: 'u', prixAchat: '100.00', marge: null, tauxTva: '20.00', type: 'fourniture', code: '', reference: '', marque: '', familleId: '', actif: true, ...x });
+// PR 3b-1 : le prix de vente et la marge appliquée viennent du SERVICE (règle « une porte par action ») ; ce petit simulateur joue le service pour les données d'essai
+// (le vrai calcul est verrouillé par S19 de tests/devisbase-service.test.js) : prix forcé, sinon achat × (1 + marge), marge vide = 20 ; texte ou sans prix d'achat = null.
+const nombre = (v) => (v === null || v === undefined || v === '' ? null : (Number.isFinite(Number(v)) ? Number(v) : null));
+function simulerService(b) {
+  const force = nombre(b.prixVenteForce);
+  if (force !== null) return { prixVente: force, margeAppliquee: null };
+  const achat = nombre(b.prixAchat);
+  if (b.type === 'texte' || achat === null) return { prixVente: null, margeAppliquee: null };
+  const marge = nombre(b.marge) ?? 20;
+  return { prixVente: Math.round(achat * (100 + marge)) / 100, margeAppliquee: marge };
+}
+const brut = (x) => {
+  const b = { id: x.id, libelle: x.libelle ?? 'Article', unite: 'u', prixAchat: '100.00', marge: null, tauxTva: '20.00', type: 'fourniture', code: '', reference: '', marque: '', familleId: '', actif: true, ...x };
+  return { ...simulerService(b), ...b };
+};
 
 describe('C5 mise en forme', () => {
   test('C5 prix de vente : 100 € à 20 % → 120,00 € ; marge vide = 20 % (défaut) ; marge reçue en chaîne lue comme un nombre', () => {
@@ -25,6 +40,16 @@ describe('C5 mise en forme', () => {
     assert.equal(b.prixVente, 150);
     assert.equal(L.texteMarge(b), '50 %');
     assert.equal(L.pourcent(b.tauxTva), '20 %');
+  });
+  test('C5 (PR 3b-1) le prix de vente et la marge appliquée sont ceux du service, jamais recalculés par l\'écran ; absents = « — »', () => {
+    const a = L.preparerArticle(brut({ id: 'a1', prixAchat: '100.00', marge: null, prixVente: 999, margeAppliquee: 35 }));
+    assert.equal(a.prixVente, 999);
+    assert.equal(L.texteMarge(a), '35 % (défaut)');
+    const b = L.preparerArticle({ id: 'b', libelle: 'Sans réponse de prix', prixAchat: '100.00', type: 'fourniture' });
+    assert.equal(b.prixVente, null);
+    assert.equal(L.euros(b.prixVente), '—');
+    assert.equal(L.texteMarge(b), '—');
+    assert.doesNotMatch(lire('js/modules/devisbase/logique.js'), /prixVenteArticle|ouvrages\.js/);
   });
   test('C5 prix forcé : gagne sur le calcul', () => {
     const a = L.preparerArticle(brut({ id: 'a1', prixVenteForce: '99.90', marge: 20 }));
@@ -209,14 +234,31 @@ describe('C10 direct (signal.js)', () => {
   });
 });
 
-describe('C11 lecture seule', () => {
-  test('C11 aucun fichier du module ne nomme une action d\'écriture ; seules lister_articles et lister_familles partent', () => {
+describe('C11 actions appelées (verrou « lecture seule » de 3a remplacé en PR 3b-1, E14)', () => {
+  // Liste écrite ici, à la main : la changer demande de changer ce test (3b-2 y ajoutera les actions des articles et lister_unites).
+  const ATTENDUES = ['lister_articles', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'poser_familles_depart'];
+  const TOUTES = ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart'];
+  test('E14 donnees.js n\'appelle que ACTIONS_APPELEES (liste figée, contrôlée avant l\'appel) ; aucune action de suppression', () => {
+    const d = lire('js/modules/devisbase/donnees.js');
+    const bloc = /export const ACTIONS_APPELEES = Object\.freeze\(\[([\s\S]*?)\]\);/.exec(d);
+    assert.ok(bloc, 'ACTIONS_APPELEES introuvable dans donnees.js');
+    assert.deepEqual([...bloc[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]), ATTENDUES);
+    assert.match(d, /if \(!ACTIONS_APPELEES\.includes\(demande\?\.action\)\) throw/);
+    for (const [, action] of d.matchAll(/action: '([a-z_]+)'/g)) assert.ok(ATTENDUES.includes(action), action);
+    assert.doesNotMatch(sansCommentaires(d), /suppr|delete|effac/i);
+  });
+  test('E14 aucun nom d\'action d\'écriture entre guillemets hors donnees.js (seules les deux lectures de 3a restent dans logique.js, chargement par pages)', () => {
     const dossier = 'js/modules/devisbase/';
     for (const f of readdirSync(new URL(`../${dossier}`, import.meta.url))) {
-      assert.doesNotMatch(lire(dossier + f), /creer_|modifier_|activer_|renommer_/, f);
+      if (f === 'donnees.js') continue;
+      const t = lire(dossier + f);
+      for (const a of TOUTES) {
+        const cite = new RegExp(`['"\`]${a}['"\`]`).test(t);
+        if (f === 'logique.js' && ['lister_articles', 'lister_familles'].includes(a)) continue;
+        assert.ok(!cite, `${f} cite ${a}`);
+      }
+      assert.doesNotMatch(t, /supprimer_|delete_/, f);
     }
-    assert.deepEqual([...L.ACTIONS_LUES], ['lister_articles', 'lister_familles']);
-    assert.match(lire('js/modules/devisbase/donnees.js'), /if \(!ACTIONS_LUES\.includes\(demande\?\.action\)\) throw/);
   });
   test('C11 aucun bouton « + Article » ni bouton jaune sur l\'écran', () => {
     const e = lire('js/modules/devisbase/ecran.js');
@@ -228,14 +270,14 @@ describe('C11 lecture seule', () => {
       const t = lire(`js/modules/devisbase/${f}`);
       for (const [, chemin] of t.matchAll(/from '([^']+)'/g)) {
         assert.ok(!/achats/.test(chemin), `${f} : ${chemin}`);
-        if (chemin.startsWith('../devis/')) assert.ok(['../devis/ouvrages.js', '../devis/familles.js'].includes(chemin), `${f} : ${chemin}`);
+        if (chemin.startsWith('../devis/')) assert.ok(['../devis/familles.js'].includes(chemin), `${f} : ${chemin}`); // PR 3b-1 : ouvrages.js n'est plus importé (prix calculé par le service)
       }
     }
     assert.doesNotMatch(lire('js/modules/devis/familles.js'), /^import /m);
     assert.deepEqual([...lire('js/modules/devis/ouvrages.js').matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]), ['./logique.js']);
   });
   test('C11 seul donnees.js parle au réseau (Firestore, fonctions) ; signal.js reste pur', () => {
-    for (const f of ['logique.js', 'signal.js', 'ecran.js', 'export.js', 'index.js']) assert.doesNotMatch(lire(`js/modules/devisbase/${f}`), /firebase-firestore|firebase-functions|httpsCallable|onSnapshot/, f);
+    for (const f of ['logique.js', 'signal.js', 'ecran.js', 'export.js', 'index.js', 'reglages-familles.js']) assert.doesNotMatch(lire(`js/modules/devisbase/${f}`), /firebase-firestore|firebase-functions|httpsCallable|onSnapshot/, f);
     assert.doesNotMatch(lire('js/modules/devisbase/signal.js'), /^import /m);
   });
 });
@@ -267,5 +309,39 @@ describe('C12 export', () => {
     const d = new Date('2026-11-28T12:00:00Z');
     assert.equal(L.nomFichierArticles(d), 'catalogue-articles-2026-11-28.csv');
     assert.equal(L.nomFichierFamilles(d), 'catalogue-familles-2026-11-28.csv');
+  });
+});
+
+describe('E12 familles (Réglages) : règles pures de l\'écran', () => {
+  test('E12 renommer : rien à envoyer si le nom est vide ou identique après nettoyage des espaces ; sinon le nom nettoyé', () => {
+    assert.equal(L.nomARenommer('  Fournitures  ', 'Fournitures'), null);
+    assert.equal(L.nomARenommer('   ', 'Fournitures'), null);
+    assert.equal(L.nomARenommer('Fournitures   et  outils', 'Fournitures'), 'Fournitures et outils');
+    assert.equal(L.nomNettoye('a\u00a0 b'), 'a b');
+  });
+  test('E12 messages du serveur montrés tels quels, dans l\'ordre nom, parent, type, général ; rien reçu = message fixe', () => {
+    assert.equal(L.messagesRefus({ general: 'Il en faut au moins une.' }), 'Il en faut au moins une.');
+    assert.equal(L.messagesRefus({ general: 'G.', nom: 'N.', autre: 'A.' }), 'N. G. A.');
+    assert.equal(L.messagesRefus(undefined), 'La base a refusé la demande.');
+    assert.equal(L.messagesRefus({ nom: 42 }), 'La base a refusé la demande.');
+  });
+  test('E12 groupes : premier niveau dans l\'ordre reçu, sous-familles dessous ; type en petit ; 7 types + « Aucun (non classé) »', () => {
+    const f = [{ id: 'p2', nom: 'Main d’œuvre', type: 'main_oeuvre' }, { id: 's1', nom: 'Électricité', parentId: 'p1' }, { id: 'p1', nom: 'Fournitures', type: 'fourniture' }, { id: 'x', nom: 'Orpheline', parentId: 'inconnu' }].map(L.preparerFamille);
+    assert.deepEqual(L.groupesFamilles(f).map((g) => [g.famille.id, g.enfants.map((e) => e.id)]), [['p2', []], ['p1', ['s1']], ['x', []]]);
+    assert.equal(L.texteTypeFamille('fourniture'), 'type Fourniture');
+    assert.equal(L.texteTypeFamille(''), 'non classé');
+    assert.deepEqual(L.OPTIONS_TYPE_FAMILLE.map((o) => o.valeur), ['fourniture', 'main_oeuvre', 'ouvrage', 'sous_traitance', 'materiel', 'texte', 'divers', '']);
+    assert.equal(L.OPTIONS_TYPE_FAMILLE.at(-1).libelle, 'Aucun (non classé)');
+    assert.equal(L.preparerFamille({ id: 'a', nom: 'A', modifieLe: '2026-11-28T10:00:00.000Z' }).modifieLe, '2026-11-28T10:00:00.000Z');
+  });
+  test('E11 messages et route de la section', () => {
+    assert.equal(L.MESSAGE_SANS_FAMILLE, 'Ton catalogue n\'a encore aucune famille.');
+    assert.equal(L.MESSAGE_FAMILLES_POSEES, '7 familles et leurs sous-familles créées');
+    assert.equal(L.ROUTE_SECTION_FAMILLES, 'reglages/devisbase/reglages-familles-devisbase');
+  });
+  test('E12 l\'écran ne recopie aucun message de règle du serveur (il affiche erreurs.* reçus)', () => {
+    const t = sansCommentaires(lire('js/modules/devisbase/reglages-familles.js'));
+    for (const m of ['existe déjà', 'Il en faut au moins une', 'porte déjà ce nom', 'déjà posées', 'seulement quand', 'Deux niveaux']) assert.ok(!t.includes(m), m);
+    assert.doesNotMatch(t, /innerHTML/);
   });
 });

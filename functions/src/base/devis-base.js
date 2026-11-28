@@ -17,7 +17,8 @@ import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { ErreurPorte, analyserRequete, sqlLecture, sqlCompte, sqlInsertion, sqlMiseAJour, sqlRpc, resultatRpc, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { validerArticle, TYPES_ARTICLE, TYPE_TEXTE } from '../../partage/devis-articles.js';
-import { erreursFamille, ERREUR_DERNIERE_FAMILLE } from '../../partage/devis-familles.js';
+import { erreursFamille, ERREUR_DERNIERE_FAMILLE, FAMILLES_PAR_DEFAUT, typeDeFamille } from '../../partage/devis-familles.js';
+import { prixVenteArticle, MARGE_PAR_DEFAUT } from '../../partage/devis-ouvrages.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -35,6 +36,9 @@ export const MESSAGE_ATTENDU = 'Recharge la fiche avant de la modifier (date de 
 export const MESSAGE_DEUX_NIVEAUX = 'Deux niveaux de familles seulement.';
 export const MESSAGE_FAMILLE_INTROUVABLE = 'Famille introuvable.';
 export const MESSAGE_PARENT_INTROUVABLE = 'Famille parente introuvable.';
+/** Familles de départ (PR 3b-1) : refus dans un catalogue qui a déjà une famille (active ou non), et second appel simultané (index uniques de 014). */
+export const MESSAGE_DEPART_NON_VIDE = 'Les familles de départ se posent seulement quand le catalogue n’a encore aucune famille.';
+export const MESSAGE_DEPART_DEJA = 'Les familles de départ sont déjà posées.';
 export const MESSAGES_CONFLIT = Object.freeze({
   articles_vente: { conflit: 'Cet article a été modifié entre-temps : recharge-le.', introuvable: 'Article introuvable.' },
   familles_articles: { conflit: 'Cette famille a été modifiée entre-temps : recharge-la.', introuvable: 'Cette famille est introuvable.' },
@@ -50,7 +54,7 @@ export const RPC_DEVISBASE = Object.freeze(['liste_unites_vente', 'normaliser_un
 /** Une action par appel. Aucune suppression : un article ou une famille se désactive. */
 export const ACTIONS_DEVISBASE = Object.freeze([
   'lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article',
-  'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites',
+  'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart',
 ]);
 export const ACTIONS_LECTURE = Object.freeze(['lister_articles', 'lire_article', 'lister_familles', 'lister_unites']);
 /** Clés permises dans la demande, par action (en plus de `action`). Toute autre clé : « Champ non modifiable. », rien n'est écrit. */
@@ -65,6 +69,7 @@ export const CLES_DEMANDE = Object.freeze({
   renommer_famille: ['id', 'nom', 'attendu'],
   activer_famille: ['id', 'actif', 'attendu'],
   lister_unites: [],
+  poser_familles_depart: [],
 });
 
 /** Colonnes rendues (noms de 014). */
@@ -118,6 +123,27 @@ export class ErreurDevisBase extends Error {
 const camel = (cle) => cle.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
 /** Ligne de la base → objet rendu (camelCase), sans aucune colonne interne. */
 export const versCamel = (ligne) => Object.fromEntries(Object.entries(ligne ?? {}).filter(([k]) => !COLONNES_JAMAIS_RENDUES.includes(k)).map(([k, v]) => [camel(k), v]));
+const nombreOuNull = (v) => {
+  if (v === null || v === undefined || (typeof v === 'string' && !v.trim())) return null;
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+/**
+ * Prix de vente d'un article, calculé ICI (règle « une porte par action » du 28/11/2026 : l'écran, l'export et les futurs outils MCP l'affichent sans le recalculer).
+ * Prix forcé s'il existe ; sinon prix d'achat et marge (marge vide = la marge par défaut de Devis, 20 % en majoration : prixVenteArticle de Devis 0.1.0, même calcul) ;
+ * article sans prix (type texte, prix d'achat absent) : null. `margeAppliquee` = la marge qui a servi au calcul (null si aucune).
+ */
+export function prixDeVente(ligne) {
+  const force = nombreOuNull(ligne?.prix_vente_force);
+  if (force !== null) return { prixVente: force, margeAppliquee: null };
+  const achat = nombreOuNull(ligne?.prix_achat);
+  if (ligne?.type === TYPE_TEXTE || achat === null) return { prixVente: null, margeAppliquee: null };
+  const marge = nombreOuNull(ligne?.marge);
+  const prixVente = prixVenteArticle({ prixAchat: achat, marge }, null);
+  return { prixVente, margeAppliquee: prixVente === null ? null : (marge ?? MARGE_PAR_DEFAUT.marge) };
+}
+/** Ligne d'article → objet rendu : camelCase, sans colonne interne, avec prixVente et margeAppliquee. */
+export const articleRendu = (ligne) => ({ ...versCamel(ligne), ...prixDeVente(ligne) });
 /** Texte cherché dans un filtre « ilike » : les jokers et la barre oblique inverse tapés restent littéraux (même règle que assistant-achats.js). */
 const motifContient = (texte) => `ilike.*${String(texte).replace(/[\\*%_]/g, (c) => `\\${c}`)}*`;
 const espaces = (v) => String(v ?? '').replace(/[\s  ]+/g, ' ').trim();
@@ -272,7 +298,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     const decalage = d.decalage === undefined ? 0 : d.decalage;
     if (!Number.isInteger(decalage) || decalage < 0 || decalage > 1_000_000) return refus({ decalage: 'Le décalage est un entier positif.' });
     const r = await lire('articles_vente', { colonnes: [...COLONNES_ARTICLE], filtres, tri: ['libelle_normalise', 'id'], limite, decalage, compter: true });
-    return { ok: true, articles: r.lignes.map(versCamel), total: r.total };
+    return { ok: true, articles: r.lignes.map(articleRendu), total: r.total };
   }
 
   // ———————————————————— articles
@@ -348,7 +374,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
   /** Mise à jour d'une ligne avec la garde « modifié entre-temps » ; 0 ligne : relue → conflit ou introuvable. */
   async function modifierAvecGarde(lire, ecr, table, id, attendu, corps, colonnes, cle) {
     const ligne = await ecr.modifier(table, id, attendu, corps, [...colonnes]);
-    if (ligne) return { ok: true, [cle]: versCamel(ligne), ecrit: table === 'articles_vente' ? 'articles' : 'familles' };
+    if (ligne) return { ok: true, [cle]: table === 'articles_vente' ? articleRendu(ligne) : versCamel(ligne), ecrit: table === 'articles_vente' ? 'articles' : 'familles' };
     const relue = table === 'articles_vente' ? await lireArticle(lire, id) : await lireFamille(lire, id);
     return relue ? refus({ general: MESSAGES_CONFLIT[table].conflit }, 'conflit') : refus({ general: MESSAGES_CONFLIT[table].introuvable }, 'introuvable');
   }
@@ -391,7 +417,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     lister_articles: (lire, ecr, d) => listerArticles(lire, d),
     async lire_article(lire, ecr, d) {
       const a = await lireArticle(lire, d.id);
-      return a ? { ok: true, article: versCamel(a) } : refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
+      return a ? { ok: true, article: articleRendu(a) } : refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
     },
     async creer_article(lire, ecr, d, ctx) {
       const familles = await lireFamilles(lire);
@@ -399,7 +425,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       if (p.erreurs) return refus(p.erreurs);
       ctx.code = p.code;
       const ligne = await ecr.inserer('articles_vente', p.ligne, [...COLONNES_ARTICLE]);
-      return { ok: true, article: versCamel(ligne), ecrit: 'articles' };
+      return { ok: true, article: articleRendu(ligne), ecrit: 'articles' };
     },
     async modifier_article(lire, ecr, d, ctx) {
       const courant = await lireArticle(lire, d.id);
@@ -453,6 +479,25 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       const u = await ecr.rpc('liste_unites_vente', {});
       return { ok: true, unites: Array.isArray(u) ? u : [] };
     },
+    /**
+     * Les familles de départ (celles de Devis 0.1.0, FAMILLES_PAR_DEFAUT, jamais recopiées à la main) : 7 familles de premier niveau avec leur type, puis leurs 35 sous-familles,
+     * `cle_depart` = l'identifiant de départ (« famille-1 », « famille-1-2 »), dans UNE transaction. Seulement dans un catalogue SANS aucune famille (active ou non) ;
+     * deux appels simultanés : le second tombe sur un index unique de 014 (le nom, contrôlé en premier, ou cle_depart) → « déjà posées » (traduire, ctx.depart).
+     * `cle_depart` n'est écrivable QUE par cette action (pas dans CHAMPS_FAMILLE_ECRIVABLES).
+     */
+    async poser_familles_depart(lire, ecr, d, ctx) {
+      if ((await lireFamilles(lire)).length) return refus({ general: MESSAGE_DEPART_NON_VIDE });
+      ctx.depart = true;
+      const uuids = new Map();
+      for (const f of FAMILLES_PAR_DEFAUT.filter((x) => !x.parentId)) {
+        const l = await ecr.inserer('familles_articles', { nom: f.nom, parent_id: null, type: typeDeFamille(FAMILLES_PAR_DEFAUT, f.id), cle_depart: f.id }, [...COLONNES_FAMILLE]);
+        uuids.set(f.id, l.id);
+      }
+      for (const f of FAMILLES_PAR_DEFAUT.filter((x) => x.parentId)) {
+        await ecr.inserer('familles_articles', { nom: f.nom, parent_id: uuids.get(f.parentId), type: null, cle_depart: f.id }, [...COLONNES_FAMILLE]);
+      }
+      return { ok: true, familles: (await lireFamilles(lire)).map(versCamel), ecrit: 'familles' };
+    },
   };
 
   /** Erreur levée dans la transaction (déjà annulée) → réponse { ok: false } ou ErreurDevisBase. Jamais le texte de `pg`. `ctx.code` : le code de l'article de la demande. */
@@ -467,6 +512,8 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     const contrainte = typeof e?.constraint === 'string' ? e.constraint : '';
     if (code === '23505') {
       const champ = Object.hasOwn(CONTRAINTES_UNIQUES, contrainte) ? CONTRAINTES_UNIQUES[contrainte] : 'general';
+      // Familles de départ : un second appel simultané tombe sur l'index du nom (créé avant celui de cle_depart, donc contrôlé en premier) ou sur cle_depart.
+      if (contrainte === 'familles_articles_cle_depart_unique' || (contrainte === 'familles_articles_nom_unique' && ctx.depart)) return { reponse: refus({ general: MESSAGE_DEPART_DEJA }), code };
       let message = 'Doublon refusé par la base.';
       if (contrainte === 'articles_vente_code_unique') message = `Le code « ${String(ctx.code ?? '').slice(0, 40)} » est déjà utilisé par un article actif.`;
       else if (contrainte === 'familles_articles_nom_unique') message = 'Une famille porte déjà ce nom à cet endroit.';
@@ -509,7 +556,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     const avant = controlerDemande(action, d);
     if (avant) { noter('refus', avant.code ?? 'saisie'); return avant; }
 
-    const ctx = { code: null };
+    const ctx = { code: null, depart: false };
     let resultat;
     try {
       resultat = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: email }, lecture, (cx, cat) => ACTIONS[action](lecteurDevisBase(cx, cat), ecrivainDevisBase(cx, cat), d, ctx));
