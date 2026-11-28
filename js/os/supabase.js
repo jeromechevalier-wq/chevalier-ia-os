@@ -1,7 +1,9 @@
 // Couche d'accès à la base de l'espace : LE SEUL fichier (avec actions-metier.js) du dossier js/ qui parle au réseau (verrou : tests/supabase-acces.test.js).
-// Trois gestes seulement : lire une table ou une vue, appeler une fonction de la base, demander un lien temporaire vers un PDF.
+// Quatre gestes seulement : lire une table ou une vue, appeler une fonction de la base, demander un lien temporaire vers un PDF, et lancer une ACTION prévue
+// (PR A6, 28/11/2026 : route POST /action/<nom> de la porte, base Cloud SQL seulement ; la personne et le « par où » sont posés par le serveur, jamais par l'écran).
 // Tout vient de l'extérieur (injection) : lireConnexion() donne l'adresse, la clé publique et l'espace ; obtenirBadge(forcer) donne le badge Firebase ;
 // fetchImpl remplace le réseau dans les tests. Aucune adresse n'est écrite ici.
+import { estConnexionSupabase } from './base-reglages.js';
 
 /** Plafond de lecture : 20 pages de 1 000 lignes. Au-delà, on le DIT (jamais une liste coupée en silence). */
 export const TAILLE_PAGE = 1000;
@@ -89,7 +91,12 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
       const detail = contenu && typeof contenu === 'object' && typeof contenu.details === 'string' ? contenu.details : null;
       // Refus SQL de l'accès (HTTP 400, details « acces_base_refuse ») : même message que le badge périmé.
       if (detail === 'acces_base_refuse') throw new ErreurBase(MESSAGE_RECONNEXION, 'reconnexion', rep.status, detail);
-      throw new ErreurBase(messageBase(rep.status, contenu), 'refus', rep.status, detail);
+      const e = new ErreurBase(messageBase(rep.status, contenu), 'refus', rep.status, detail);
+      // Code du refus (ex. « archivage_deja_fait ») : lu par action() et par l'écran ; jamais un texte libre.
+      e.codeServeur = contenu && typeof contenu === 'object' && typeof contenu.code === 'string' && /^[a-z][a-z0-9_]{1,59}$/.test(contenu.code) ? contenu.code : null;
+      // Message du refus (4xx seulement), gardé à part : action() le montre tel quel (la porte écrit ses messages elle-même, jamais le texte de la base).
+      e.messageServeur = rep.status < 500 && contenu && typeof contenu === 'object' && typeof contenu.message === 'string' && contenu.message ? contenu.message.slice(0, 300) : null;
+      throw e;
     }
     let total = null;
     try { const m = /\/(\d+)\s*$/.exec(rep.headers.get('Content-Range') || ''); total = m ? Number(m[1]) : null; } catch { total = null; }
@@ -152,6 +159,27 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     return url.toString();
   }
 
+  /**
+   * Action prévue de la porte (PR A6) : POST /action/<nom>, avec le badge ; la porte reconnaît la personne et le « par où », jamais l'écran.
+   * Seulement derrière une porte (base Cloud SQL) : refusée pour une base Supabase (la maison de Jérôme garde son service n8n).
+   * Succès : la réponse doit être exactement `{ ok: true }`. Refus 4xx : le message de la porte (une phrase écrite côté serveur, carte fermée) et son code.
+   */
+  async function action(nom, corps = {}) {
+    verifierNom(nom, 'L’action');
+    if (estConnexionSupabase(lireConnexion())) throw new ErreurBase('Cette action ne passe pas par la porte pour cette base.', 'refus');
+    let r;
+    try {
+      r = await appel('POST', `/action/${nom}`, { corps });
+    } catch (e) {
+      if (!(e instanceof ErreurBase) || e.code !== 'refus' || !e.messageServeur) throw e;
+      const refus = new ErreurBase(e.messageServeur, 'refus', e.statut, e.detail);
+      refus.codeServeur = e.codeServeur;
+      throw refus;
+    }
+    if (!r.corps || typeof r.corps !== 'object' || r.corps.ok !== true) throw new ErreurBase('Réponse inattendue de la base : l’action n’est peut-être pas faite.', 'reponse');
+    return r.corps;
+  }
+
   /** Ticket à usage unique (60 s) pour UN appel à n8n : usage = validation | actions | suggestions | ajoutFacture. */
   async function demanderTicket(usage) {
     const t = await appeler('demander_ticket_n8n', { p_usage: usage });
@@ -166,7 +194,7 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     return { ok: true };
   }
 
-  return { lire, appeler, lienPdf, demanderTicket, tester };
+  return { lire, appeler, lienPdf, demanderTicket, tester, action };
 }
 
 function messageBase(statut, corps) {

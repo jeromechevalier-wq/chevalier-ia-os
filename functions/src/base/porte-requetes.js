@@ -66,13 +66,15 @@ export function cheminObjet(segmentsBruts) {
 export const encoderChemin = (chemin) => chemin.split('/').map(encodeURIComponent).join('/');
 
 /**
- * Route d'une requête. `type` : 'auth' (/auth/v1/user), 'rpc', 'table', 'signer' (POST lien), 'lien' (GET avec jeton), 'deposer' (POST d'un fichier), 'inconnu'.
+ * Route d'une requête. `type` : 'auth' (/auth/v1/user), 'rpc', 'table', 'signer' (POST lien), 'lien' (GET avec jeton), 'deposer' (POST d'un fichier),
+ * 'action' (/action/<nom>, PR A6 : une action métier du service des Achats ; nom ^[a-z_]{1,60}$, porte-base.js n'accepte que la liste fermée du service), 'inconnu'.
  * Le dossier de stockage est rendu tel quel : porte-base.js n'accepte que les dossiers connus.
  */
 export function analyserRoute(methode, cheminBrut) {
   const chemin = normaliserChemin(cheminBrut);
   const morceaux = chemin.split('/').slice(1);
   if (morceaux[0] === 'auth' && morceaux[1] === 'v1') return { type: 'auth' };
+  if (morceaux[0] === 'action') return morceaux.length === 2 && /^[a-z_]{1,60}$/.test(morceaux[1]) ? { type: 'action', nom: morceaux[1] } : { type: 'inconnu' };
   if (morceaux[0] === 'rest' && morceaux[1] === 'v1') {
     if (morceaux[2] === 'rpc' && morceaux.length === 4) return { type: 'rpc', nom: morceaux[3] };
     if (morceaux.length === 3 && morceaux[2]) return { type: 'table', nom: morceaux[2] };

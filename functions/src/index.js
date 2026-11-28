@@ -24,6 +24,7 @@ import { creerAppelAccorderAcces, ligneDeJournalBase } from './base/acces-appel.
 import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN8n, creerStockageGcs, ligneDeJournalPorte } from './base/porte-base.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
+import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
 import { getAuth } from 'firebase-admin/auth';
 import { creerAppelSaisie, ligneDeJournalSaisie } from './tableaudebord-saisie.js';
 import { creerAppelDecider, ligneDeJournalDecision } from './automatisations/decider-appel.js';
@@ -174,6 +175,15 @@ export const baseAccorderAcces = onCall(
 // « Client Cloud SQL », « Accesseur de secrets » sur BASE_PORTE et BASE_PORTE_N8N, « Administrateur des objets Storage » sur la réserve des factures, et le droit de lire les comptes
 // Firebase (révocation du jeton). Absente de la plateforme (RESERVEES_JEROME, .github/A-FAIRE.md). Le seul fichier qui charge le connecteur et `pg` : base/cloudsql.js.
 const lecteurSecretsPorte = creerLecteurSecrets();
+// Route /action de la porte (PR A6, 28/11/2026, « une porte par action ») : archiver et désarchiver une facture d'achat, pour l'écran (jeton vérifié) ET pour n8n (clé),
+// par le service des Achats (base/achats-base.js) : qui = l'e-mail vérifié (ou « n8n »), par où = la voie. Même connecteur et même configuration que la porte.
+const ouvreurPorte = creerOuvreurCloudSql();
+const serviceAchatsPorte = creerServiceAchatsBase({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
+});
 export const basePorte = onRequest(
   {
     region: 'europe-west9',
@@ -189,14 +199,16 @@ export const basePorte = onRequest(
     lireCleN8n: creerLecteurCleN8n({ lireSecret: lecteurSecretsPorte }),
     verifierJeton: (jeton) => { if (!getApps().length) initializeApp(); return getAuth().verifyIdToken(jeton, true); },
     estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
-    ouvrirConnexion: creerOuvreurCloudSql(),
+    ouvrirConnexion: ouvreurPorte,
     stockage: creerStockageGcs(),
+    serviceAchats: serviceAchatsPorte,
     journal: (e) => process.stdout.write(`${ligneDeJournalPorte(e)}\n`),
   }),
 );
 
 // Service des achats d'une maison pour l'assistant (outils MCP *_facture_achat, et dépôt d'une facture par lien d'envoi) : il ouvre lui-même la base (rôle `porte`, voie interne,
-// même configuration que la porte ci-dessus) et passe par n8n pour toute écriture (ticket neuf, webhooks de base_parametres/connexion sur l'hôte de n8n_url). Inerte sans base
+// même configuration que la porte ci-dessus) et passe par n8n pour les autres écritures (ticket neuf, webhooks de base_parametres/connexion sur l'hôte de n8n_url) ; archiver
+// passe par le service des Achats (base/achats-base.js, le même que la route /action de la porte), dans ce processus, avec la voie de l'assistant (PR A6). Inerte sans base
 // (« pas branchée »). Droits du compte `mcp-serveur` À DONNER dans la maison qui a la base : « Client Cloud SQL » et « Accesseur de secrets » sur le secret de configuration de la porte.
 // Le compte du dépôt (`depotdocument`) a déjà ces droits (même compte que la porte). Aucune valeur n'est écrite dans les journaux (action, statut, code seulement).
 const assistantAchats = creerAssistantAchats({
