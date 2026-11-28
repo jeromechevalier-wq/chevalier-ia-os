@@ -132,7 +132,7 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
 
   // Prix d'achat réels (PR 5-2) : seulement dans « Modifier l'article ». Ses gestes s'enregistrent tout de suite et rangent l'« attendu » rendu par le service.
   const prixReels = lu ? blocPrixReels({
-    articleId: id, uniteVente: lu.unite, obtenirAttendu: () => attendu, poserAttendu: (m) => { attendu = m; },
+    articleId: id, uniteVente: lu.unite, articleActif: lu.actif !== false, obtenirAttendu: () => attendu, poserAttendu: (m) => { attendu = m; },
     surRefusFiche: (r) => montrerRefus(r), recharger,
   }) : null;
   if (prixReels) {
@@ -300,6 +300,7 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
     poserEnCours(true);
     effacerErreurs();
     try {
+      await prixReels?.attendre(); // un « Délier » encore en route : Réactiver part après lui, avec l'« attendu » qu'il a rendu
       const r = await D.activerArticle(id, true, attendu);
       if (r?.ok === true) { toast('Article réactivé'); recharger(); return true; }
       montrerRefus(r);
@@ -320,12 +321,12 @@ export async function ouvrirFicheArticle({ id = null, familles = [], obtenirUnit
     titre: lu ? 'Modifier l’article' : 'Ajouter un article',
     classe: 'dialogue-formulaire devisbase-dialogue-fiche',
     contenu: corps,
-    peutFermer: () => !enCours, // Échap, croix ou clic à côté pendant un appel : la fenêtre reste (le message du serveur doit pouvoir s'afficher)
+    peutFermer: () => !enCours && !prixReels?.occupe(), // Échap, croix ou clic à côté pendant un appel (geste de lien compris) : la fenêtre reste (le message du serveur doit pouvoir s'afficher)
     boutons: [
       ...(lu ? [actif
         ? { libelle: 'Désactiver', valeur: 'desactive', avantFermeture: desactiver }
         : { libelle: 'Réactiver', valeur: 'reactive', avantFermeture: reactiver }] : []),
-      { libelle: 'Annuler', valeur: false, avantFermeture: () => !enCours },
+      { libelle: 'Annuler', valeur: false, avantFermeture: () => !enCours && !prixReels?.occupe() },
       { libelle: 'Enregistrer', valeur: true, style: 'principal', desactive: true, avantFermeture: tenter },
     ],
     auMontage: ({ boite, boutons, fermer }) => {

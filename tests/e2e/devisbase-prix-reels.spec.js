@@ -436,3 +436,74 @@ test('R15 « Télécharger les liens » : catalogue-liens-AAAA-MM-JJ.csv, une li
   expect(appels.filter((x) => x.action === 'lister_liens')).toEqual([{ action: 'lister_liens', limite: 500, decalage: 0 }]);
   verifierActions(appels);
 });
+
+// ---------------------------------------------------------------- corrections après relecture Fable (PR 793)
+
+test('R11 double clic sur un résultat (réponse lente) : un seul lier_reference, aucun message d\'erreur', async ({ page }) => {
+  const { appels } = await simulerServeur(page, { retard: (c) => (c.action === 'lier_reference' ? 400 : 0) });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await ouvrirFiche(page, 'Ciment gris');
+  await bloc(page).locator('summary').first().click();
+  await bloc(page).locator('[data-action="lier-reference"]').click();
+  await bloc(page).locator('[data-reference="r-ciment"][data-action="choisir-reference"]').dblclick();
+  await expect(ligneLien(page, 'r-ciment')).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(appels.filter((x) => x.action === 'lier_reference')).toHaveLength(1);
+  await expect(bloc(page).locator('[data-erreur="prix-reels"]')).toHaveText('');
+  verifierActions(appels);
+});
+
+test('R4 délier un article interne désactivé dans les Achats : la confirmation dit qu\'on ne pourra pas le relier, le toast n\'a pas « Annuler »', async ({ page }, info) => {
+  const { appels } = await simulerServeur(page, { liens: { a1: [{ referenceId: 'r-vieux', quantite: 25 }] } });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await ouvrirFiche(page, 'Ciment gris');
+  await ligneLien(page, 'r-vieux').locator('[data-action="delier-reference"]').click();
+  const confirmation = page.getByRole('dialog').filter({ hasText: 'Délier cet article interne ?' });
+  await expect(confirmation).toContainText('Tu ne pourras pas le relier : cet article interne est désactivé dans les Achats.');
+  await capturer(page, info, 'R4-delier-sans-retour');
+  await confirmation.getByRole('button', { name: 'Délier' }).click();
+  await expect(toast(page, 'Lien retiré')).toBeVisible();
+  await expect(toast(page, 'Lien retiré').getByRole('button', { name: 'Annuler' })).toHaveCount(0);
+  expect(appels.filter((x) => x.action === 'delier_reference')).toHaveLength(1);
+  verifierActions(appels);
+});
+
+test('R9 lier (réponse lente) puis changer la quantité d\'un autre lien sans attendre : le second part avec l\'attendu rendu par le premier, aucun conflit', async ({ page }) => {
+  const { appels } = await simulerServeur(page, { liens: { a1: [{ referenceId: 'r-sable', quantite: 35 }] }, retard: (c) => (c.action === 'lier_reference' ? 400 : 0) });
+  const reponses = [];
+  page.on('response', async (r) => { if (r.url().includes('devisBase') && r.request().method() === 'POST') reponses.push(await r.json().catch(() => null)); });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await ouvrirFiche(page, 'Ciment gris');
+  await bloc(page).locator('[data-action="lier-reference"]').click();
+  await bloc(page).locator('[data-reference="r-ciment"][data-action="choisir-reference"]').click();
+  const q = ligneLien(page, 'r-sable').locator('[data-champ="quantite"]');
+  await q.fill('30');
+  await q.press('Enter');
+  await expect(ligneLien(page, 'r-ciment')).toBeVisible();
+  await expect(ligneLien(page, 'r-sable').locator('[data-champ="quantite"]')).toHaveValue('30');
+  const lier = appels.find((x) => x.action === 'lier_reference');
+  const modif = appels.find((x) => x.action === 'modifier_lien');
+  expect(modif.attendu).not.toBe(lier.attendu);
+  expect(reponses.some((r) => r?.result?.code === 'conflit')).toBe(false);
+  verifierActions(appels);
+});
+
+test('R9 la fiche ne se ferme pas pendant un geste de lien : Échap pendant un modifier_lien lent reste sans effet, le refus s\'affiche sous Quantité, puis Échap ferme', async ({ page }) => {
+  const { appels } = await simulerServeur(page, { liens: { a1: [{ referenceId: 'r-ciment', quantite: 25 }] }, retard: (c) => (c.action === 'modifier_lien' ? 400 : 0) });
+  await poserBadge(page);
+  await ouvrirCatalogue(page);
+  await ouvrirFiche(page, 'Ciment gris');
+  const q = ligneLien(page, 'r-ciment').locator('[data-champ="quantite"]');
+  await q.fill('0');
+  await q.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(fiche(page)).toBeVisible();
+  await expect(ligneLien(page, 'r-ciment').locator('[data-erreur="quantite"]')).toHaveText(MESSAGE_QUANTITE_POSITIVE);
+  await expect(fiche(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(fiche(page)).toHaveCount(0);
+  verifierActions(appels);
+});

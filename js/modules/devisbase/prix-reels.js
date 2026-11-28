@@ -21,6 +21,9 @@ export const MESSAGE_PLUS_DE_FACTURE = 'Ses articles internes sont désactivés 
 export const MESSAGE_AUCUNE_REFERENCE = 'Aucun article interne de ce nom. Un article de fournisseur doit d’abord être rapproché dans Achats > Articles.';
 export const NOTE_LIENS = 'Les liens s’enregistrent tout de suite. Les autres champs, avec Enregistrer.';
 export const MESSAGE_ECHEC_DELIER = 'Le lien n’a pas pu être retiré.';
+// Délier sans retour possible (le service refuse de relier) : pas de « Annuler » (règle de js/os/retrait.js), et la confirmation le dit.
+export const SANS_RETOUR_REFERENCE = 'Tu ne pourras pas le relier : cet article interne est désactivé dans les Achats.';
+export const SANS_RETOUR_ARTICLE = 'Tu ne pourras pas le relier : cet article est désactivé.';
 export const MENTION_DESACTIVE = '(désactivé dans les Achats)';
 const ATTENTE_RECHERCHE = 300; // ms
 
@@ -38,15 +41,19 @@ export function badgeHausse(prixReel, { petit = false } = {}) {
 /**
  * Le bloc. `articleId` ; `uniteVente` = unité de l'article (aide de la quantité) ; `obtenirAttendu()` / `poserAttendu(modifieLe)` = l'« attendu » de la fiche ;
  * `surRefusFiche(r)` = conflit ou article disparu, montrés par la fiche (« Recharger la fiche ») ; `recharger()` = relit le catalogue par la file de l'écran.
- * Rend { element, badgeChamp, charger, attendre } : `badgeChamp` se place près de « Prix d'achat HT » ; `attendre()` rend la fin du geste en cours (Enregistrer l'attend).
+ * `articleActif` = faux pour un article désactivé (délier ne propose alors pas « Annuler »).
+ * Rend { element, badgeChamp, charger, attendre, occupe } : `badgeChamp` se place près de « Prix d'achat HT » ; `attendre()` rend la fin du geste en cours
+ * (Enregistrer, Désactiver et Réactiver l'attendent) ; `occupe()` est vrai tant qu'un geste est en route (la fiche ne se ferme pas : son message doit pouvoir s'afficher).
  */
-export function blocPrixReels({ articleId, uniteVente = '', obtenirAttendu, poserAttendu, surRefusFiche = () => {}, recharger = () => {} }) {
+export function blocPrixReels({ articleId, uniteVente = '', articleActif = true, obtenirAttendu, poserAttendu, surRefusFiche = () => {}, recharger = () => {} }) {
   let liens = [];
   let resume = null;
   let lignes = [];
   let charge = false;
   let introuvable = false;
   let file = Promise.resolve();
+  let enRoute = 0; // gestes dans la file (envoyés ou en attente)
+  let choixEnCours = false; // un seul « Lier » à la fois (double clic)
   let deplie = null; // le bloc s'ouvre tout seul la première fois s'il y a des liens ; ensuite, la personne décide
 
   const zoneResume = h('div', { class: 'devisbase-prix-resume', dataset: { zone: 'resume-prix' } });
@@ -64,7 +71,12 @@ export function blocPrixReels({ articleId, uniteVente = '', obtenirAttendu, pose
   const dire = (m) => { erreurBloc.textContent = m; erreurBloc.scrollIntoView?.({ block: 'nearest' }); };
   const effacer = () => { erreurBloc.textContent = ''; };
   /** Un geste à la fois : le suivant attend la fin du précédent (et Enregistrer, par `attendre`). */
-  const enFile = (fn) => { const p = file.then(fn, fn); file = p.catch(() => {}); return p; };
+  const enFile = (fn) => {
+    enRoute += 1;
+    const p = file.then(fn, fn).finally(() => { enRoute -= 1; });
+    file = p.catch(() => {});
+    return p;
+  };
   const desactiverGestes = (v) => { for (const el of corps.querySelectorAll('button, input')) el.disabled = v; };
 
   // ———————————————————— dessin
@@ -201,16 +213,18 @@ export function blocPrixReels({ articleId, uniteVente = '', obtenirAttendu, pose
 
   // ———————————————————— délier (confirmation, puis « Lien retiré · Annuler » 8 s)
   function delierLien(l) {
+    // Le service refuse de relier un article interne désactivé dans les Achats, ou un article désactivé : « Annuler » ne marcherait pas, il n'est pas proposé.
+    const sansRetour = l.referenceActive === false ? SANS_RETOUR_REFERENCE : (articleActif === false ? SANS_RETOUR_ARTICLE : '');
     return retirerAvecAnnulation({
       titre: 'Délier cet article interne ?',
-      message: `« ${l.nom} » ne donnera plus de prix d’achat réel à cet article. L’article interne reste dans les Achats.`,
+      message: `« ${l.nom} » ne donnera plus de prix d’achat réel à cet article. L’article interne reste dans les Achats.${sansRetour ? ` ${sansRetour}` : ''}`,
       libelleOk: 'Délier',
       faire: async () => {
         const r = await geste((attendu) => D.delierReference(articleId, l.referenceId, attendu));
         if (r?.ok !== true) throw new Error('refus');
       },
       // « Annuler » : même quantité, et l'attendu COURANT de la fiche (un autre geste a pu passer depuis le retrait).
-      defaire: async () => {
+      defaire: sansRetour ? null : async () => {
         const r = await geste((attendu) => D.lierReference(articleId, l.referenceId, texteQuantite(l.quantite) || '1', attendu));
         if (r?.ok !== true) throw new Error('refus');
       },
@@ -275,10 +289,18 @@ export function blocPrixReels({ articleId, uniteVente = '', obtenirAttendu, pose
   }
 
   async function choisir(x) {
-    const r = await geste((attendu) => D.lierReference(articleId, x.id, '1', attendu));
-    if (r?.ok === true) { zoneRecherche.hidden = true; boutonLier.focus(); }
+    if (choixEnCours) return; // double clic : un seul lier_reference
+    choixEnCours = true;
+    for (const b of resultats.querySelectorAll('[data-action="choisir-reference"]')) b.disabled = true;
+    try {
+      const r = await geste((attendu) => D.lierReference(articleId, x.id, '1', attendu));
+      if (r?.ok === true) { zoneRecherche.hidden = true; boutonLier.focus(); }
+    } finally {
+      choixEnCours = false;
+      marquerDejaLies(); // rend les boutons selon les liens (déjà liés grisés)
+    }
   }
 
   dessiner();
-  return { element, badgeChamp, charger, attendre: () => file };
+  return { element, badgeChamp, charger, attendre: () => file, occupe: () => enRoute > 0 };
 }
