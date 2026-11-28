@@ -61,7 +61,8 @@ import { copieInterne, administrateur, Refus } from './automatisations/appels.js
 import { creerLecteurN8n } from '../partage/automatisations/n8n.js';
 import { creerAppelDeploiement, ligneDeJournalDeploiement } from './deploiement-appel.js';
 import { VERSION_SERVEUR } from './version.js';
-import { creerAppelConsole, creerAppelConsoleVersions, creerAppelConsoleBatiments, ligneDeJournalConsole } from './console/appel.js';
+import { creerAppelConsole, creerAppelConsoleVersions, creerAppelConsoleBatiments, creerAppelConsoleConformite, ligneDeJournalConsole } from './console/appel.js';
+import { lireConformite, creerPorteRobotConformite, actionsRobotConformite, ligneDeJournalRobot } from './console/conformite.js';
 import { lireVersionsBatiments } from './console/versions.js';
 import { lireBatimentsConsole } from './console/batiments.js';
 import { releverBatiments, ligneDeJournalReleve } from './console/releve.js';
@@ -566,6 +567,39 @@ export const consoleBatiments = onCall(
     lireBatiments: async () => lireBatimentsConsole({ dbOs, dbApp, projetCourant: projetOuNull(), projetImmeuble: await projetImmeubleOuNull() }),
     journal: (e) => process.stdout.write(`${ligneDeJournalConsole(e)}\n`),
   })(requete),
+);
+
+// `consoleConformite` (28/11/2026) : Console > Conformité, le dernier passage du robot mensuel (console/conformite.js), noms résolus à la lecture.
+// Jérôme seul, même contrôle d'identité que `consoleEtat`. Lecture seule. Absente de l'immeuble (RESERVEES_JEROME). Compte des automatisations (seul lecteur de l'immeuble).
+export const consoleConformite = onCall(
+  { region: 'europe-west9', maxInstances: 2, memory: '256MiB', timeoutSeconds: 30, serviceAccount: COMPTE_AUTOMATISATIONS },
+  (requete) => creerAppelConsoleConformite({
+    lireConformite: async () => lireConformite({ db: dbOs(), dbApp, projetCourant: projetOuNull(), projetImmeuble: await projetImmeubleOuNull() }),
+    journal: (e) => process.stdout.write(`${ligneDeJournalConsole(e)}\n`),
+  })(requete),
+);
+
+// `consoleConformiteRobot` (28/11/2026) : LA seule porte de la Console réservée au robot du mois (exception écrite à « Jérôme seul » et à « lecture seule »,
+// docs/console.md section 13). Invocation publique côté Google, comme `porte` : un `invoker` nommant un compte casserait le déploiement dans les maisons, et un droit
+// donné à la main serait effacé à chaque déploiement. Le contrôle est DANS LE CODE (console/conformite.js) : jeton d'identité Google du compte `robot-conformite`
+// (en-tête X-Robot-Jeton, audience = adresse de cette fonction, e-mail vérifié), AVANT toute lecture ; puis inerte hors du CRM (projet lié vide = 404).
+// Déployée aussi dans les maisons (même dossier) : elle n'y fait rien. Absente de l'immeuble (RESERVEES_JEROME). Aucun secret lu.
+let verificateurJeton = null; // google-auth-library chargée seulement au premier appel (rien au chargement du module)
+const verifierJetonRobot = async (jeton, audience) => {
+  if (!verificateurJeton) { const { OAuth2Client } = await import('google-auth-library'); verificateurJeton = new OAuth2Client(); }
+  const ticket = await verificateurJeton.verifyIdToken({ idToken: jeton, audience });
+  return ticket.getPayload();
+};
+export const consoleConformiteRobot = onRequest(
+  { region: 'europe-west9', maxInstances: 2, memory: '256MiB', timeoutSeconds: 60, invoker: 'public', cors: false, serviceAccount: COMPTE_AUTOMATISATIONS },
+  (req, res) => creerPorteRobotConformite({
+    verifierJeton: verifierJetonRobot,
+    audience: () => adresseFonction('consoleConformiteRobot'),
+    compteRobot: () => compteDeService('robot-conformite'),
+    dbOs,
+    ...actionsRobotConformite({ db: dbOs, dbApp, ouvrirBase: ouvrirBaseMaison, projetCourant: projetOuNull, horodatage: () => FieldValue.serverTimestamp() }),
+    journal: (e) => process.stdout.write(`${ligneDeJournalRobot(e)}\n`),
+  })(req, res),
 );
 
 // `consoleReleve` (28/11/2026, Console phase 2, PR 2) : toutes les heures (au quart, après les tampons de l'heure pile), copie dans la base de Jérôme la version tamponnée

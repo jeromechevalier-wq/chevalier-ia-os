@@ -4,6 +4,7 @@
 // `consoleEtat` ne lit aucune base ni aucun secret : elle répond seulement { version, serveur, plateforme }.
 // `consoleVersions` (28/11/2026, phase 2) lit la fiche reglages_maison/version de chaque bâtiment (console/versions.js), le même contrôle d'identité d'abord.
 // `consoleBatiments` (28/11/2026, phase 2, PR 2) lit le registre privé, les appartements de l'immeuble et les relevés (console/batiments.js), le même contrôle d'abord.
+// `consoleConformite` (28/11/2026) lit le tableau de conformité déposé par le robot mensuel (console/conformite.js), le même contrôle d'abord.
 // Les messages d'erreur sont écrits pour être affichés tels quels ; jamais de détail technique ni de valeur de secret dans une réponse.
 import { HttpsError } from 'firebase-functions/v2/https';
 import { comptesJeromeSeul, emailDans } from '../securite/reglages-maison.js';
@@ -62,6 +63,24 @@ export function creerAppelConsoleBatiments({ lireBatiments, comptes = COMPTES_CO
     } catch {
       journal({ action: 'batiments', statut: 'erreur' });
       throw new HttpsError('internal', 'Les bâtiments ne se lisent pas pour l\'instant.');
+    }
+  };
+}
+
+/**
+ * `consoleConformite` (28/11/2026) : `lireConformite` = async () => { passage, lignes, motifs } (console/conformite.js). Même contrôle d'identité d'abord.
+ * Jamais de projet, d'adresse n8n ni de base dans la réponse (lireConformite ne les rend pas) ; une erreur inattendue devient un message lisible.
+ */
+export function creerAppelConsoleConformite({ lireConformite, comptes = COMPTES_CONSOLE, journal = () => {} }) {
+  return async function appel(requete) {
+    await verifierAccesConsole(requete, { comptes, journal, action: 'conformite' });
+    try {
+      const r = await lireConformite();
+      journal({ action: 'conformite', statut: 'ok' });
+      return r;
+    } catch {
+      journal({ action: 'conformite', statut: 'erreur' });
+      throw new HttpsError('internal', 'Le tableau de conformité ne se lit pas pour l\'instant.');
     }
   };
 }

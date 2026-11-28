@@ -1,9 +1,9 @@
-// Module Console (phase 0) : outil d'exploitation, RÉSERVÉ à Jérôme (CLAUDE.md, docs/console.md). Routes : console/vue, console/filet.
+// Module Console (phase 0) : outil d'exploitation, RÉSERVÉ à Jérôme (CLAUDE.md, docs/console.md). Routes : console/vue, console/filet, console/conformite (28/11/2026).
 // Chez Jérôme, les données sont à la racine de la base (console_filet). Le module n'est monté que pour son compte (js/main.js) ; le serveur recontrôle l'identité.
 import { vider } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import * as D from './donnees.js';
-import { rendreVue, rendreFilet } from './ecran.js';
+import { rendreVue, rendreFilet, rendreConformite } from './ecran.js';
 import { reglagesExportConsole } from './export.js';
 
 export const actionsRapides = []; // rien à créer depuis l'écran
@@ -31,13 +31,13 @@ function quitter() {
 
 export function afficher(conteneur, segs) {
   const ecran = segs[0];
-  if (ecran !== 'vue' && ecran !== 'filet') {
+  if (ecran !== 'vue' && ecran !== 'filet' && ecran !== 'conformite') {
     naviguer('console/vue', { remplacer: true });
     return quitter;
   }
   quitter();
   vider(conteneur);
-  montee = (ecran === 'vue' ? rendreVue : rendreFilet)(conteneur, segs.slice(1));
+  montee = (ecran === 'vue' ? rendreVue : ecran === 'conformite' ? rendreConformite : rendreFilet)(conteneur, segs.slice(1));
   conteneur.scrollTop = 0;
   return quitter;
 }

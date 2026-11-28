@@ -6,6 +6,7 @@ import { MOTIF_IDENTIFIANT_CLIENT } from '../../partage/automatisations/etiquett
 import { modulesActifsDuClient } from '../../partage/registre.js';
 import { validerRegistre, lireRegistreBrut, texteBorne, SOUS_COLLECTION_HISTORIQUE_RELEVES } from './registre.js';
 import { refReleve, DELAI_LECTURE_MS } from './releve.js';
+import { modulesValides, changementsModules } from '../coeur/tampon-version.js';
 
 export const MAX_APPARTEMENTS = 30;
 export const NB_HISTORIQUE_RELEVES = 10;
@@ -70,9 +71,14 @@ export async function lireReleve(dbOs, cle) {
     version: texte40(d.version), structure_code: entier(d.structure_code), structure_base: entier(d.structure_base),
     version_depuis: iso(d.version_depuis), dernier_contact_ok: iso(d.dernier_contact_ok), dernier_essai: iso(d.dernier_essai),
     motif: MOTIFS_RELEVE_CONNUS.includes(d.motif) ? d.motif : null,
+    // Versions des modules de la maison (28/11/2026), recopiées par le relevé ; null tant que le bâtiment ne les tamponne pas.
+    modules: d.modules && typeof d.modules === 'object' && !Array.isArray(d.modules) ? modulesValides(d.modules) : null,
     historique: lignes.docs.map((l) => {
       const h = l.data() ?? {};
-      return { version: texte40(h.version), de_version: texte40(h.de_version), structure_code: entier(h.structure_code), de_structure: entier(h.de_structure), le: iso(h.le) };
+      return {
+        version: texte40(h.version), de_version: texte40(h.de_version), structure_code: entier(h.structure_code), de_structure: entier(h.de_structure), le: iso(h.le),
+        changements_modules: h.modules && typeof h.modules === 'object' ? changementsModules(h.de_modules, h.modules) : [],
+      };
     }),
   };
 }
