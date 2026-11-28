@@ -61,7 +61,7 @@ export function memesModules(a, b) {
 /** Les changements entre deux versions de modules : [{ id, de, a }] (de null = module ajouté, a null = module retiré), modules de `apres` d'abord. */
 export function changementsModules(avant, apres) {
   const de = modulesValides(avant); const a = modulesValides(apres);
-  const ids = [...Object.keys(a), ...Object.keys(de).filter((id) => !(id in a))];
+  const ids = [...Object.keys(a), ...Object.keys(de).filter((id) => !Object.hasOwn(a, id))];
   return ids.filter((id) => de[id] !== a[id]).map((id) => ({ id, de: de[id] ?? null, a: a[id] ?? null }));
 }
 

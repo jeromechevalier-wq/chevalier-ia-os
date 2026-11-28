@@ -385,7 +385,7 @@ test('MV6 cas d\'erreur : le bloc « Versions des modules » se cache, le messag
   await expect(page.locator('[data-bloc="versions-modules"]')).toBeVisible();
 });
 
-test('MV9 détail d\'une maison : ligne « Modules » (nom et version recopiés par le relevé) ; « — » sans relevé', async ({ page }, info) => {
+test('MV9 détail d\'une maison : ligne « Versions des modules » (nom et version recopiés par le relevé) ; « — » sans relevé', async ({ page }, info) => {
   await simulerServeur(page);
   const reponse = structuredClone(BATIMENTS_PLEINS);
   reponse.releves['maison-a'] = { ...reponse.releves.os, modules: { devis: '0.1.0', achatsfactures: '1.0.0' } };
@@ -395,7 +395,7 @@ test('MV9 détail d\'une maison : ligne « Modules » (nom et version recopiés 
   const bloc = page.locator('[data-bloc="batiments"]');
   const detail = bloc.locator('.console-detail');
   await bloc.getByRole('button', { name: 'Maison essai A' }).click();
-  await expect(detail.locator('[data-champ="versions-modules"] h4')).toHaveText('Modules');
+  await expect(detail.locator('[data-champ="versions-modules"] h4')).toHaveText('Versions des modules');
   await expect(detail.locator('[data-champ="versions-modules"] p')).toHaveText('Devis 0.1.0, Factures 1.0.0');
   await detail.scrollIntoViewIfNeeded();
   await capturer(page, info, 'MV9-detail-maison-modules');

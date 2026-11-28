@@ -259,6 +259,19 @@ describe('V2 à V4, V8 tampon et lecture sur Firestore (émulateur)', { skip: em
     assert.deepEqual(lu.historique[0].changements_modules, [{ id: 'ancien', de: '1.0.0', a: null }]);
   });
 
+  test('MV13 fiche existante sans `modules` (bâtiment à l\'ancien code) : le premier tampon écrit `modules` en une seule ligne, version_depuis inchangée, puis « vu »', async () => {
+    await dbOs.doc('reglages_maison/version').set({ version: '2.60.0', structure_code: STRUCTURE_DONNEES, version_depuis: Timestamp.fromMillis(T0), vu_le: Timestamp.fromMillis(T0), structure_base: 1 });
+    t = T0 + HEURE;
+    assert.equal(await tamponner(dbOs, { version: '2.60.0', modules: { devis: '0.1.0' } }), 'change');
+    const f = await fiche(dbOs);
+    assert.deepEqual([f.modules, f.version_depuis.toMillis(), f.vu_le.toMillis(), f.structure_base], [{ devis: '0.1.0' }, T0, T0 + HEURE, 1]);
+    const h = await historique(dbOs);
+    assert.deepEqual(h.map((l) => [l.version, l.de_version, l.modules, l.de_modules]), [['2.60.0', '2.60.0', { devis: '0.1.0' }, null]], 'une seule écriture d\'historique');
+    t = T0 + 2 * HEURE;
+    assert.equal(await tamponner(dbOs, { version: '2.60.0', modules: { devis: '0.1.0' } }), 'vu', 'pas de boucle : le tampon suivant ne change rien');
+    assert.equal((await historique(dbOs)).length, 1);
+  });
+
   test('MV3 une entrée de module hors forme est ignorée et la version de l\'appli est quand même tamponnée', async () => {
     const mods = { devis: '0.1.0', 'Majuscule': '1.0.0', 'tiret-x': '1.0.0', achatsfactures: 'v1', rdv: 12, veille: '1.0.0' };
     assert.equal(await tamponner(dbOs, { version: '2.61.0', modules: mods }), 'change');

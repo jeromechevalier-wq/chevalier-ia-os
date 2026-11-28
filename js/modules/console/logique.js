@@ -93,6 +93,13 @@ export function texteHistorique(l) {
   const quand = q ? `, le ${q.jour} à ${q.heure}` : '';
   const structureSeule = l?.de_version && l.de_version === l?.version && Number.isInteger(l?.de_structure) && Number.isInteger(l?.structure_code) && l.de_structure !== l.structure_code;
   if (structureSeule) return `structure ${l.de_structure} → ${l.structure_code}${quand}`;
+  // Versions des modules (relecture Fable de la PR 801) : même version, même structure, seuls des modules changent.
+  const changements = Array.isArray(l?.changements_modules) ? l.changements_modules.filter((c) => typeof c?.id === 'string') : [];
+  const modulesSeuls = l?.de_version && l.de_version === l?.version && (l?.de_structure ?? null) === (l?.structure_code ?? null) && changements.length;
+  if (modulesSeuls) {
+    if (changements.every((c) => c.de == null)) return `versions des modules notées${quand}`;
+    return `modules : ${changements.map((c) => `${nomModule(c.id)} ${c.de ?? '—'} → ${c.a ?? '—'}`).join(', ')}${quand}`;
+  }
   return `${l?.version ?? '?'}${l?.de_version ? ` (avant : ${l.de_version})` : ' (premier tampon)'}${quand}`;
 }
 

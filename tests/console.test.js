@@ -258,6 +258,19 @@ describe('Console : versions des modules (28/11/2026)', () => {
     assert.equal(texteModulesReleve({ version: '2.59.0', modules: null }), '—');
   });
 
+  test('MV12 historique : une ligne où seuls des modules changent dit lesquels ; la première fois, « versions des modules notées »', () => {
+    const le = '2026-11-28T09:00:00.000Z';
+    const base = { version: '2.60.0', de_version: '2.60.0', structure_code: 1, de_structure: 1, le };
+    assert.equal(texteHistorique({ ...base, changements_modules: [{ id: 'devis', de: '0.1.0', a: '0.1.1' }, { id: 'achatsfactures', de: '1.0.0', a: '1.1.0' }] }),
+      'modules : Devis 0.1.0 → 0.1.1, Factures 1.0.0 → 1.1.0, le 28/11/2026 à 10:00');
+    assert.equal(texteHistorique({ ...base, changements_modules: [{ id: 'devis', de: null, a: '0.1.0' }, { id: 'veille', de: null, a: '1.0.0' }] }), 'versions des modules notées, le 28/11/2026 à 10:00');
+    assert.equal(texteHistorique({ ...base, changements_modules: [{ id: 'ancien', de: '1.0.0', a: null }] }), 'modules : ancien 1.0.0 → —, le 28/11/2026 à 10:00');
+    // La version change aussi : la phrase de version reste ; sans changement de module : inchangé.
+    assert.equal(texteHistorique({ ...base, de_version: '2.59.0', changements_modules: [{ id: 'devis', de: '0.1.0', a: '0.1.1' }] }), '2.60.0 (avant : 2.59.0), le 28/11/2026 à 10:00');
+    assert.equal(texteHistorique({ ...base, structure_code: 2, changements_modules: [{ id: 'devis', de: '0.1.0', a: '0.1.1' }] }), 'structure 1 → 2, le 28/11/2026 à 10:00');
+    assert.equal(texteHistorique({ ...base, changements_modules: [] }), '2.60.0 (avant : 2.60.0), le 28/11/2026 à 10:00');
+  });
+
   test('MV10 l\'export ajoute versions_modules { module, version_code, <bâtiment> }, sans aucun nom de projet', () => {
     assert.deepEqual(lignesExportVersionsModules(reponse), [
       { module: 'Devis', version_code: '0.1.0', os: '0.1.0', immeuble: null },
