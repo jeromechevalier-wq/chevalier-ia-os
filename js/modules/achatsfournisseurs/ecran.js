@@ -176,7 +176,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       try { g = await gestes(); } catch (e) { toast(e instanceof Error && e.message ? e.message : MESSAGE_ERREUR_LECTURE, { type: 'erreur' }); return; }
       if (!vivant) return;
       const cible = cibleDe(f, l);
-      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), limites: { exact: g.reponseMax(cible, 'exact'), faux: g.reponseMax(cible, 'faux') }, exact: (reponse) => g.exact(cible, reponse), faux: (reponse) => g.faux(cible, reponse) });
+      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), limites: { exact: g.reponseMax(cible, 'exact'), faux: g.reponseMax(cible, 'faux') }, exact: (reponse, options) => g.exact(cible, reponse, options), faux: (reponse) => g.faux(cible, reponse) });
       if (!r || !vivant) return;
       toast(messageApres(r));
       await charger(true);
@@ -204,7 +204,12 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     // Le bouton de la ligne vise son IBAN le plus à risque parmi ceux à vérifier ; sinon l'IBAN vérifié montré (pour pouvoir le déclarer faux, relecture Fable PR 808).
     // Les autres IBAN ont leur bouton dans la liste dépliée.
     const cible = f.aVerifier[0] ?? (f.montre?.etat === 'verifie' ? f.montre : null);
-    const rangs = [h('tr', { class: 'ligne-liste', dataset: { cle: f.cle, etat: f.etat ?? 'sans-iban' } },
+    // Règle « fiche = vue table » (29/11/2026, PR 840) : un clic n'importe où sur la ligne ouvre la fiche ; un clic sur un bouton ou un lien de la ligne
+    // (« + N autres », « J'ai vérifié / J'ai appelé », le nom) garde son propre geste. Le bouton du nom reste le chemin au clavier (la ligne n'a pas de tabindex).
+    const rangs = [h('tr', {
+      class: 'ligne-liste ligne-ouvrable', dataset: { cle: f.cle, etat: f.etat ?? 'sans-iban' },
+      onclick: (e) => { if (f.fournisseurId && !e.target.closest('a, button, input, select, textarea, label')) void ouvrirFiche(f.fournisseurId); },
+    },
       h('td', { dataset: { libelle: 'Fournisseur' } }, h('button', {
         type: 'button', class: 'cellule-nom lien-fiche', dataset: { action: 'ouvrir-fiche', fournisseur: f.fournisseurId }, title: 'Ouvrir la fiche',
         'aria-label': `Ouvrir la fiche de ${f.nom ?? 'ce fournisseur'}`, onclick: () => { void ouvrirFiche(f.fournisseurId); },

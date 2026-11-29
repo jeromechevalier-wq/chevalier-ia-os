@@ -177,7 +177,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     try {
       const g = donnees().gestesIban();
       const cible = cibleIban(fo, x);
-      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), limites: { exact: g.reponseMax(cible, 'exact'), faux: g.reponseMax(cible, 'faux') }, exact: (reponse) => g.exact(cible, reponse), faux: (reponse) => g.faux(cible, reponse) });
+      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), limites: { exact: g.reponseMax(cible, 'exact'), faux: g.reponseMax(cible, 'faux') }, exact: (reponse, options) => g.exact(cible, reponse, options), faux: (reponse) => g.faux(cible, reponse) });
       if (!r || !vivant()) return;
       toast(messageApres(r), { duree: DUREE_MESSAGE });
       await rechargerFournisseurs();

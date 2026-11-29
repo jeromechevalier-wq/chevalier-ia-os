@@ -99,3 +99,31 @@ describe('A53 la même fiche sur les deux écrans', () => {
     assert.equal(b.agences[0].adresseLue, '1 rue Fictive');
   });
 });
+
+// A31 × A53 (relecture Fable de la PR 827) : la 819 a ajouté l'avertissement d'un IBAN suspect (« Confirmer » puis `malgre_alerte: true` et `raisons_alerte`).
+// Le code du volet a été DÉPLACÉ dans achatscommun/fiche-fournisseur.js : ce verrou dit que l'option de la fenêtre arrive bien jusqu'à la porte depuis la fiche.
+describe('A31 l’avertissement accepté part depuis la fiche commune', () => {
+  test('A31 la fiche commune et l’écran Fournisseurs passent les options de la fenêtre à « L’IBAN est exact »', () => {
+    for (const f of ['js/modules/achatscommun/fiche-fournisseur.js', 'js/modules/achatsfournisseurs/ecran.js']) {
+      const src = lire(f);
+      assert.match(src, /exact: \(reponse, options\) => g\.exact\(cible, reponse, options\)/, f);
+      assert.doesNotMatch(src, /exact: \(reponse\) => g\.exact\(cible, reponse\)/, `${f} : l’option malgreAlerte ne doit pas se perdre`);
+    }
+  });
+  test('A31 les gestes de la fiche (base porte) envoient malgre_alerte: true et raisons_alerte après « Confirmer », rien sans', async () => {
+    const appels = [];
+    const client = { url: 'https://base.exemple.test', lire: async () => ({ lignes: [], tronque: false, message: '' }) };
+    const actions = { appelerActionMetier: async (nom, corps) => { appels.push([nom, corps]); return { ok: true }; } };
+    const g = donneesFiche.creerDonneesFiche({ client, actions, ...donneesFiche.lecturesFiche(client) }).gestesIban();
+    const cible = { fournisseurId: 'fo1', nom: 'Fournisseur Exemple', siren: '500000005', iban: 'FR7630006000011234567890189',
+      etat: { etat: 'suspect', code: 'verifie_ailleurs', raison: 'Cet IBAN est vérifié pour un autre fournisseur' }, factureId: 'fa1', verificationId: null };
+    assert.equal(g.possibilites(cible).exact.ok, true);
+    await assert.rejects(() => g.exact(cible, 'Standard du fournisseur'), /Confirmer/);
+    assert.equal(appels.length, 0);
+    await g.exact(cible, 'Standard du fournisseur', { malgreAlerte: true });
+    assert.equal(appels.length, 1);
+    assert.equal(appels[0][0], 'confirmer_iban');
+    assert.equal(appels[0][1].malgre_alerte, true);
+    assert.deepEqual(appels[0][1].raisons_alerte, ['verifie_ailleurs']);
+  });
+});

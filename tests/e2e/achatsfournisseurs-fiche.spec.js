@@ -4,7 +4,8 @@
 //  A53-1 un clic sur le nom ouvre la fiche (Modifier, crayon d'agence, « + Agence », « Le fournisseur a changé d'IBAN », adresse sous l'agence) ; « ← Fournisseurs » ramène à la liste ;
 //  A53-2 « Modifier » marche depuis cette page, et la liste se met à jour ;
 //  A53-3 « + Agence » et le crayon d'agence marchent depuis cette fiche ;
-//  A53-4 cas d'erreur : la fiche illisible le dit, avec « Réessayer ».
+//  A53-4 cas d'erreur : la fiche illisible le dit, avec « Réessayer » ;
+//  A53-5 un clic sur la ligne ouvre la fiche (règle de Jérôme du 29/11, PR 840) ; A53-6 le geste IBAN d'A31 (malgre_alerte) marche depuis la fiche.
 // Le réseau est SIMULÉ par le crochet d'émulateurs (window.__accesBase) : aucun appel réseau réel, base « porte » (Cloud SQL). Données inventées.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, estTelephone } from './outils.js';
@@ -78,6 +79,11 @@ async function poserBase(page, donnees = jeu()) {
         if (u.pathname === '/action/modifier_fournisseur') { Object.assign(etat.fournisseurs.find((x) => x.id === corps.id), corps.champs); Object.assign(etat.file.find((x) => x.fournisseur_id === corps.id) ?? {}, corps.champs.nom ? { nom: corps.champs.nom } : {}); return rep(200, { ok: true }); }
         if (u.pathname === '/action/modifier_agence') { Object.assign(etat.agences.find((x) => x.id === corps.id), corps.champs); return rep(200, { ok: true }); }
         if (u.pathname === '/action/ajouter_agence') { const id = `ag-${etat.agences.length + 1}`; etat.agences.push({ id, fournisseur_id: corps.fournisseur_id, siret: corps.siret ?? null, nom_agence: corps.nom_agence ?? null, ville: corps.ville ?? null, actif: true, fusionne_dans: null }); return rep(200, { ok: true, agence_id: id }); }
+        if (u.pathname === '/action/iban_exact') {
+          const l = etat.file.find((x) => x.fournisseur_id === corps.fournisseur_id && x.iban === corps.iban) || {};
+          etat.confirmations.unshift({ id: `ic-${etat.confirmations.length + 1}`, fournisseur_id: corps.fournisseur_id, siren: l.siren, iban: corps.iban, facture_id: corps.facture_id, moyen_verification: corps.reponse, confirme_par: 'a@b.fr', confirme_le: '2026-11-24T10:00:00Z', revoque_le: null, motif_revocation: null });
+          return rep(200, { ok: true, existait: false });
+        }
         return rep(404, { message: 'inconnu' });
       },
     };
@@ -193,4 +199,50 @@ test('A53-4 cas d’erreur : la fiche illisible le dit avec « Réessayer » (ja
   await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Aciers Exemple');
   await expect(fiche(page).locator('[data-ligne="agences"] dd')).toHaveText('—');
   await expect(fiche(page).locator('[data-action="verifier-iban"]').last()).toBeVisible(); // IBAN à vérifier : le bouton « J'ai vérifié / J'ai appelé » du bas de la fiche (celui de la liste dépliée est caché, comme dans le volet Factures)
+});
+
+// Relecture Fable de la PR 827 : la règle de Jérôme du 29/11 (PR 840, « fiche = vue table ») veut qu'un clic sur la ligne ouvre la fiche ; et le geste IBAN d'A31
+// (avertissement d'un IBAN suspect, « Confirmer », malgre_alerte) doit marcher depuis la fiche déplacée dans achatscommun. Aciers : IBAN à la clé fausse (inventé).
+const IBAN_CLE_FAUSSE = 'FR7630006000011234567890188';
+const ligneDe = (page, texte) => page.locator('tr.ligne-liste', { has: page.locator('[data-action="ouvrir-fiche"]', { hasText: texte }) });
+function jeuCleFausse() {
+  const j = jeu();
+  j.file = j.file.map((l) => (l.fournisseur_id === 'f-aciers' ? { ...l, iban: IBAN_CLE_FAUSSE } : l));
+  j.factures = j.factures.map((f) => (f.id === 'fa-1' ? { ...f, iban_normalise: IBAN_CLE_FAUSSE } : f));
+  return j;
+}
+
+test('A53-5 un clic n’importe où sur la ligne ouvre la fiche ; un clic sur un bouton de la ligne garde son geste', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await ligneDe(page, 'Quincaillerie Fictive').locator('td.col-factures').click();
+  await expect(vueFiche(page)).toBeVisible();
+  await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Quincaillerie Fictive');
+  await capturer(page, info, '5-fiche-par-la-ligne');
+  await vueFiche(page).locator('[data-action="retour-liste"]').click();
+  // Le bouton « J'ai vérifié / J'ai appelé » de la ligne ouvre sa fenêtre, pas la fiche.
+  await ligneDe(page, 'Aciers Exemple').locator('[data-action="verifier-iban"]').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(vueFiche(page)).toBeHidden();
+});
+
+test('A53-6 depuis la fiche ouverte par la ligne, « L’IBAN est exact » d’un IBAN suspect : avertissement, « Confirmer », puis la porte iban_exact avec malgre_alerte', async ({ page }, info) => {
+  await poserBase(page, jeuCleFausse());
+  await ouvrir(page);
+  await ligneDe(page, 'Aciers Exemple').locator('td.col-factures').click();
+  await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Aciers Exemple');
+  await fiche(page).locator('[data-action="verifier-iban"]').last().click();
+  const f = page.getByRole('dialog');
+  await f.locator('[data-action="iban-exact"]').click();
+  await expect(f.locator('[data-role="avertissement-iban"]')).toHaveText('La clé de contrôle de cet IBAN ne correspond pas : il a peut-être été mal lu. As-tu appelé le fournisseur pour en être sûr ?');
+  await f.locator('[data-action="accepter-avertissement-iban"]').click();
+  await f.locator('[data-champ="reponse-iban"]').fill('M. Martin, comptable, au numéro de l’annuaire');
+  await capturer(page, info, '6-fiche-iban-confirmer');
+  await f.locator('[data-action="valider-iban-exact"]').click();
+  await expect(page.locator('.toast')).toContainText('IBAN vérifié');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const envois = await appelsPorte(page);
+  expect(envois.map((e) => e.action)).toEqual(['iban_exact']);
+  expect(envois[0].corps).toMatchObject({ fournisseur_id: 'f-aciers', iban: IBAN_CLE_FAUSSE, facture_id: 'fa-1', malgre_alerte: true, raisons_alerte: ['cle_fausse'] });
+  expect(await sansDefilementHorizontal(page)).toBe(true);
 });

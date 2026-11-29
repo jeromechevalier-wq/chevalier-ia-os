@@ -16,7 +16,7 @@ import { fenetreChantier } from './fenetre.js';
 import { boutonEtoile, selecteurTri, boutonFiltres, etatVide, etatErreur, chargement, telechargerTexte } from './composants.js';
 import {
   CRITERES_CHANTIERS_VIDES, CRITERES_TRI_CHANTIERS, STATUTS_CHANTIER, LIBELLE_ACTION_CHANTIER, COULEUR_STATUT_CHANTIER,
-  actionArchivageChantier, actionsChantier, annulerArchivage, archiverPuisRelire, chantiersDeVue, criteresChantiersActifs, dateFr, dateJourFichier, euros, filtrerChantiers,
+  actionArchivageChantier, actionsChantier, annulerArchivage, estArchive, archiverPuisRelire, chantiersDeVue, criteresChantiersActifs, dateFr, dateJourFichier, euros, filtrerChantiers,
   libelleChantier, libelleStatutChantier, lireTriChantiers, lireVueChantiers, nombreFiltresChantiers, pastillesChantiers, regrouperParStatut, retirerCritereChantier,
   textePourcentage, texteCompteurChantiers, texteTeteColonne, textesArchivage, totalBudget, trierChantiers, chantierSeul, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_REMIS,
 } from './logique.js';
@@ -152,13 +152,16 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
   }
   const pourcentage = (c) => { const l = chiffres?.get(c.id); return l && l.budget_renseigne ? textePourcentage(l.pct_budget_consomme) : null; };
 
+  /** Ouvre la fiche (la fenêtre « Modifier ») au clic, ou avec Entrée sur l'élément qui a le focus ; même chemin pour la carte du Kanban et la ligne de la Liste.
+   *  Un clic sur un bouton ou un lien de l'élément (étoile, menu « … ») ne l'ouvre pas. */
+  const surOuverture = (c) => (e) => { if (e.type === 'click' ? !e.target.closest('a, button') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrirFenetre(c); };
+
   function carte(c) {
     const titre = libelleChantier(c);
     const pct = pourcentage(c);
     return h('article', {
       class: 'carte-affaire', tabIndex: 0, dataset: { chantier: c.id }, 'aria-label': `Modifier le chantier : ${titre}`,
-      onclick: (e) => { if (!e.target.closest('a, button')) ouvrirFenetre(c); },
-      onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) ouvrirFenetre(c); },
+      onclick: surOuverture(c), onkeydown: surOuverture(c),
     },
     h('div', { class: 'carte-ligne' }, h('strong', { class: 'carte-titre' }, titre), etoile(c), boutonMenu(c)),
     h('span', { class: 'carte-sous' }, `${c.code ?? '—'}${c.client ? ` · ${c.client}` : ''}`),
@@ -174,7 +177,10 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
   }
 
   function rendreTableau(liste) {
-    const lignes = liste.map((c) => h('tr', { class: 'ligne-liste', dataset: { chantier: c.id } },
+    // A36 (règle « fiche = vue table » du 29/11/2026) : la ligne ouvre la même fiche que la carte du Kanban. Un chantier archivé ne se modifie pas (son menu
+    // ne propose que « Désarchiver ») : sa ligne n'ouvre rien.
+    const ouvrable = (c) => (estArchive(c) ? {} : { tabIndex: 0, 'aria-label': `Modifier le chantier : ${libelleChantier(c)}`, onclick: surOuverture(c), onkeydown: surOuverture(c) });
+    const lignes = liste.map((c) => h('tr', { class: 'ligne-liste', dataset: { chantier: c.id }, ...ouvrable(c) },
       h('td', { class: 'col-code', dataset: { libelle: 'Code' } }, c.code ?? '—'),
       h('td', { dataset: { libelle: 'Chantier' } }, h('span', { class: 'cellule-nom' }, libelleChantier(c)), c.client ? h('span', { class: 'aide' }, ` · ${c.client}`) : null),
       h('td', { dataset: { libelle: 'Statut' } }, h('span', { class: 'pastille-statut', style: { '--couleur': COULEUR_STATUT_CHANTIER[c.statut] ?? 'var(--texte2)' } }, libelleStatutChantier(c.statut))),
