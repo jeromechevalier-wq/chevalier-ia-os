@@ -10,7 +10,9 @@
 //  - comptes_oauth_autorises : comptes qui peuvent connecter un assistant (claude.ai, ChatGPT) au MCP de la maison par l'écran de consentement ;
 //  - proprietaire_par_defaut : propriétaire des fiches créées par un jeton « cia_… » (sans e-mail) sur le serveur de Jérôme ; vide = aucun ;
 //  - n8n_url                 : adresse de base du n8n de la maison (https://hôte, sans chemin) : veille, copie des workflows, contrôle des webhooks ;
-//  - projet_plateforme_lie   : projet Google dont le serveur de Jérôme LIT la base (vue administrateur des automatisations) ; vide = aucune lecture.
+//  - projet_plateforme_lie   : projet Google dont le serveur de Jérôme LIT la base (vue administrateur des automatisations) ; vide = aucune lecture ;
+//  - console_active          : le verrou de la Console (28/11/2026, docs/console.md section 15) : la Console ne s'allume que si ce booléen vaut STRICTEMENT true.
+//                              Toute autre valeur (absente, false, le texte « true », 1, null…) ferme la Console SANS rendre la fiche invalide.
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
@@ -51,6 +53,8 @@ export function validerReglagesMaison(brut) {
     sortie.n8n_url = `https://${u.hostname}`;
   }
   if (sortie.projet_plateforme_lie && !PROJET.test(sortie.projet_plateforme_lie)) throw new ReglagesMaisonIndisponibles('champ projet_plateforme_lie mal formé');
+  // Verrou de la Console : jamais de levée ici (une faute de frappe sur ce champ ne doit fermer que la Console, pas toute la maison).
+  sortie.console_active = brut.console_active === true;
   return Object.freeze(sortie);
 }
 
@@ -148,6 +152,14 @@ export async function emailDans(comptes, email, forme = 'exacte') {
 export async function texteDe(champ, lire = lireReglagesMaison) {
   if (!TEXTES.includes(champ)) throw new Error(`champ inconnu : ${champ}`);
   return (await lire())[champ];
+}
+
+/**
+ * Le verrou de la Console (deuxième ceinture, en plus de l'identité) : vrai seulement si la fiche a `console_active === true`.
+ * Même lecteur (et même cache de 60 s) que les listes de comptes : une seule lecture sert au verrou et à l'identité. Fiche absente, illisible ou lecture en échec : faux. Ne lève jamais.
+ */
+export async function consoleActive(lire = lireReglagesMaison) {
+  try { return (await lire())?.console_active === true; } catch { return false; }
 }
 
 /**

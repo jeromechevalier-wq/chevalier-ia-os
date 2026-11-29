@@ -414,6 +414,15 @@ describe('Chantier 0 : les comptes viennent de la fiche reglages_maison/maison',
       await assertFails(getDocs(collection(db, 'reglages_maison', 'registre_console', 'releves', 'os', 'historique')));
     }
   });
+  test('VC11 verrou de la Console (28/11/2026) : ni Jérôme, ni le bot, ni un visiteur ne lisent la fiche « maison » ni n\'y écrivent console_active depuis un navigateur ; firestore.rules ne cite pas le verrou', async () => {
+    for (const db of [contexte(JEROME), contexte(BOT), env.unauthenticatedContext().firestore()]) {
+      await assertFails(getDoc(doc(db, 'reglages_maison', 'maison')));
+      await assertFails(updateDoc(doc(db, 'reglages_maison', 'maison'), { console_active: true }));
+      await assertFails(setDoc(doc(db, 'reglages_maison', 'maison'), { console_active: true }, { merge: true }));
+      await assertFails(setDoc(doc(db, 'reglages_maison', 'maison'), { ...FICHE_ESSAI, console_active: true }));
+    }
+    assert.doesNotMatch(REGLES, /console_active/, 'aucune règle ne cite le verrou : il ne s\'écrit qu\'avec le SDK d\'administration');
+  });
   test('K8 tableau de conformité (28/11/2026) : conformite/x, son historique et conformite_passages/x ne se lisent ni ne s\'écrivent depuis un navigateur, même par Jérôme (firestore.rules inchangé)', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), 'reglages_maison', 'registre_console', 'conformite', 'x'), { cle: 'x' });

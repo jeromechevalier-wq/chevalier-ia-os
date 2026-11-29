@@ -138,7 +138,7 @@ export const tableaudebordSaisir = onCall(
   },
 );
 
-// `consoleEtat` : appelée par la Console (module réservé à Jérôme, exception du 16/11/2026). Contrôle l'identité à chaque appel (un seul compte) ; phase 0 : ne lit aucune base ni aucun secret.
+// `consoleEtat` : appelée par la Console (module réservé à Jérôme, exception du 16/11/2026). Contrôle l'identité à chaque appel (un seul compte), et le verrou `console_active` ; phase 0 : ne lit aucune base ni aucun secret.
 // Absente de la plateforme (RESERVEES_JEROME). Compte de service de la porte pour l'instant : un compte dédié en lecture seule prendra le relais en phase 1, avec l'autorisation de
 // déploiement à lui donner en même temps.
 export const consoleEtat = onCall(
@@ -537,7 +537,7 @@ const dbApp = async () => {
   return getFirestore(existante ?? initializeApp({ projectId: projet }, `plateforme-${projet}`));
 };
 
-// `consoleVersions` (28/11/2026, Console phase 2) : lit la version tamponnée du CRM et de l'immeuble (console/versions.js). Jérôme seul, même contrôle d'identité que `consoleEtat`.
+// `consoleVersions` (28/11/2026, Console phase 2) : lit la version tamponnée du CRM et de l'immeuble (console/versions.js). Jérôme seul, même contrôle d'identité que `consoleEtat`, et le verrou `console_active`.
 // Absente de la plateforme (RESERVEES_JEROME). Tourne avec le compte des automatisations, seul compte qui lit l'immeuble aujourd'hui ; à remplacer par un compte dédié en lecture seule plus tard.
 const DEMARRAGE_INSTANCE = Date.now(); // heure de démarrage de cette instance : un CRM « en retard » tamponné avant elle attend son prochain tampon (moins d'une heure)
 export const consoleVersions = onCall(
@@ -560,7 +560,7 @@ const projetOuNull = () => { try { return projetCourant(); } catch { return null
 const projetImmeubleOuNull = async () => { try { return (await texteDe('projet_plateforme_lie')) || null; } catch { return null; } };
 
 // `consoleBatiments` (28/11/2026, Console phase 2, PR 2) : le registre privé (maisons), les appartements de l'immeuble et les relevés copiés chez Jérôme (console/batiments.js).
-// Jérôme seul, même contrôle d'identité que `consoleEtat`. Absente de l'immeuble (RESERVEES_JEROME). Compte des automatisations, seul lecteur de l'immeuble aujourd'hui.
+// Jérôme seul, même contrôle d'identité que `consoleEtat`, et le verrou `console_active`. Absente de l'immeuble (RESERVEES_JEROME). Compte des automatisations, seul lecteur de l'immeuble aujourd'hui.
 export const consoleBatiments = onCall(
   { region: 'europe-west9', maxInstances: 2, memory: '256MiB', timeoutSeconds: 30, serviceAccount: COMPTE_AUTOMATISATIONS },
   (requete) => creerAppelConsoleBatiments({
@@ -570,7 +570,7 @@ export const consoleBatiments = onCall(
 );
 
 // `consoleConformite` (28/11/2026) : Console > Conformité, le dernier passage du robot mensuel (console/conformite.js), noms résolus à la lecture.
-// Jérôme seul, même contrôle d'identité que `consoleEtat`. Lecture seule. Absente de l'immeuble (RESERVEES_JEROME). Compte des automatisations (seul lecteur de l'immeuble).
+// Jérôme seul, même contrôle d'identité que `consoleEtat`, et le verrou `console_active`. Lecture seule. Absente de l'immeuble (RESERVEES_JEROME). Compte des automatisations (seul lecteur de l'immeuble).
 export const consoleConformite = onCall(
   { region: 'europe-west9', maxInstances: 2, memory: '256MiB', timeoutSeconds: 30, serviceAccount: COMPTE_AUTOMATISATIONS },
   (requete) => creerAppelConsoleConformite({
@@ -582,7 +582,7 @@ export const consoleConformite = onCall(
 // `consoleConformiteRobot` (28/11/2026) : LA seule porte de la Console réservée au robot du mois (exception écrite à « Jérôme seul » et à « lecture seule »,
 // docs/console.md section 13). Invocation publique côté Google, comme `porte` : un `invoker` nommant un compte casserait le déploiement dans les maisons, et un droit
 // donné à la main serait effacé à chaque déploiement. Le contrôle est DANS LE CODE (console/conformite.js) : jeton d'identité Google du compte `robot-conformite`
-// (en-tête X-Robot-Jeton, audience = adresse de cette fonction, e-mail vérifié), AVANT toute lecture ; puis inerte hors du CRM (projet lié vide = 404).
+// (en-tête X-Robot-Jeton, audience = adresse de cette fonction, e-mail vérifié), AVANT toute lecture ; puis inerte hors du CRM (projet lié vide = 404), et le verrou `console_active` (fermé = 404).
 // Déployée aussi dans les maisons (même dossier) : elle n'y fait rien. Absente de l'immeuble (RESERVEES_JEROME). Aucun secret lu.
 let verificateurJeton = null; // google-auth-library chargée seulement au premier appel (rien au chargement du module)
 const verifierJetonRobot = async (jeton, audience) => {
@@ -604,7 +604,7 @@ export const consoleConformiteRobot = onRequest(
 
 // `consoleReleve` (28/11/2026, Console phase 2, PR 2) : toutes les heures (au quart, après les tampons de l'heure pile), copie dans la base de Jérôme la version tamponnée
 // du CRM, de l'immeuble et de chaque maison du registre (console/releve.js). N'écrit QUE dans la base de Jérôme ; jamais au chargement du module.
-// Déployée aussi dans les maisons (même dossier) : sans immeuble relié, elle sort sans rien écrire. Absente de l'immeuble (RESERVEES_JEROME).
+// Déployée aussi dans les maisons (même dossier) : verrou `console_active` fermé ou sans immeuble relié, elle sort sans rien écrire. Absente de l'immeuble (RESERVEES_JEROME).
 export const consoleReleve = onSchedule(
   { region: 'europe-west9', schedule: '15 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 120, memory: '256MiB', maxInstances: 1, serviceAccount: COMPTE_AUTOMATISATIONS },
   async () => {

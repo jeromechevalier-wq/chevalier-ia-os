@@ -52,6 +52,7 @@ describe('Fiche reglages_maison/maison : lecture', () => {
     const f = validerReglagesMaison({});
     for (const l of ['comptes_autorises', 'comptes_jerome_seul', 'super_admins', 'comptes_oauth_autorises']) assert.deepEqual([...f[l]], []);
     for (const t of ['proprietaire_par_defaut', 'n8n_url', 'projet_plateforme_lie']) assert.equal(f[t], '');
+    assert.equal(f.console_active, false, 'verrou de la Console absent = fermé');
   });
   test('RM5 cache de 60 s : une seule lecture pendant 60 s, une nouvelle ensuite', async () => {
     let t = 0;
@@ -173,7 +174,8 @@ describe('Contrôles d\'accès du serveur branchés sur la fiche', () => {
     assert.deepEqual(await appel({ auth: { token: { email: 'admin@exemple.test', email_verified: true } } }), { version: '0.0.0', serveur: 'ok', plateforme: 'demo-maison-essai' });
     await assert.rejects(appel({ auth: { token: { email: 'bot@exemple.test', email_verified: true } } }), { code: 'permission-denied' });
     await brancherFicheEssai(null);
-    await assert.rejects(appel({ auth: { token: { email: 'admin@exemple.test', email_verified: true } } }), { code: 'permission-denied' }, 'fiche absente : même Jérôme est refusé');
+    // Verrou de la Console (28/11/2026) : fiche absente = verrou fermé, vu avant l'identité, donc « introuvable ».
+    await assert.rejects(appel({ auth: { token: { email: 'admin@exemple.test', email_verified: true } } }), { code: 'not-found' }, 'fiche absente : même Jérôme est refusé');
   });
   test('RM12 super admins (outils MCP réservés) : lus dans super_admins ; fiche absente = personne', async () => {
     await brancherFicheEssai(FICHE_INVENTEE);

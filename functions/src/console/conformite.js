@@ -401,7 +401,8 @@ const ACTIONS_ROBOT = ['plan', 'deposer'];
 
 /**
  * La porte du robot (`consoleConformiteRobot`, onRequest). Ordre des contrôles : (1) méthode POST et JETON D'ABORD (403, même réponse, sans rien lire) ;
- * (2) puis le garde-fou hors CRM : une seule lecture, reglages_maison/maison ; `projet_plateforme_lie` vide = 404 (inerte dans les maisons) ; (3) puis l'action.
+ * (2) puis, dans UNE seule lecture de reglages_maison/maison : le verrou de la Console (`console_active` strictement true, sinon 404, docs/console.md section 15)
+ * et le garde-fou hors CRM (`projet_plateforme_lie` vide = 404, inerte dans les maisons) ; même réponse 404 pour les deux ; lecture en échec = 503 ; (3) puis l'action.
  *  - `verifierJeton(jeton, audience)` : async, rend la charge du jeton d'identité Google (signature, émetteur, audience, expiration vérifiés), ou lève ;
  *  - `audience()` : l'adresse de la fonction ; `compteRobot()` : l'adresse du compte de service du robot ;
  *  - `dbOs()` : la base du CRM ; `planifier({ projetImmeuble })` et `deposer({ brut, projetImmeuble })` : les deux actions (index.js les branche sur planRobot / validerDepot + deposerConformite).
@@ -423,14 +424,18 @@ export function creerPorteRobotConformite({ verifierJeton, audience, compteRobot
     if (charge.email_verified !== true || typeof charge.email !== 'string' || charge.email.toLowerCase() !== String(compteRobot()).toLowerCase()) return refuser(res);
 
     let projetImmeuble = '';
+    let consoleActive = false;
     try {
       const f = await dbOs().collection('reglages_maison').doc('maison').get();
-      const v = f.exists ? f.data()?.projet_plateforme_lie : '';
+      const d = f.exists ? f.data() : null;
+      consoleActive = d?.console_active === true;
+      const v = d?.projet_plateforme_lie ?? '';
       projetImmeuble = typeof v === 'string' ? v.trim() : '';
     } catch {
       noter('appel', 'erreur');
       return res.status(503).json({ erreur: 'Service indisponible pour l\'instant.' });
     }
+    if (!consoleActive) { noter('appel', 'inerte'); return res.status(404).json({ erreur: 'Introuvable.' }); } // verrou de la Console fermé
     if (!projetImmeuble) { noter('appel', 'inerte'); return res.status(404).json({ erreur: 'Introuvable.' }); }
 
     let corps = req.body;

@@ -7,8 +7,10 @@
 // { version, de_version, structure_code, de_structure, modules, de_modules, le }. `modules` (versions des modules, 28/11/2026) est REMPLACÉ en entier, jamais fusionné. Jamais de suppression. Exception écrite à « lecture seule d'abord » (docs/console.md) : n'écrit que dans la base de Jérôme.
 // Un bâtiment illisible (droit absent, hors ligne, délai dépassé) : seulement dernier_essai et motif « injoignable » ; dernier_contact_ok ne bouge pas ; aucune erreur.
 // Déployé aussi dans les maisons (même dossier functions/) : sans immeuble relié (dbApp() rend null), la fonction sort SANS RIEN ÉCRIRE.
+// Verrou de la Console (28/11/2026, docs/console.md section 15) : tout d'abord, `console_active` doit valoir strictement true ; sinon sortie « inerte », rien d'ouvert, rien d'écrit.
 // Journal : une ligne, des nombres seulement ; jamais une clé de maison, un nom, un projet ni le message d'une erreur (il peut contenir un identifiant de projet).
 import { COLLECTION_VERSION, DOCUMENT_VERSION, modulesValides, memesModules } from '../coeur/tampon-version.js';
+import { consoleActive } from '../securite/reglages-maison.js';
 import { COLLECTION_REGISTRE, DOCUMENT_REGISTRE, SOUS_COLLECTION_RELEVES, SOUS_COLLECTION_HISTORIQUE_RELEVES, validerRegistre, lireRegistreBrut } from './registre.js';
 
 export const DELAI_LECTURE_MS = 10_000;
@@ -95,10 +97,14 @@ export async function ecrireReleve({ dbOs, cle, lecture, horodatage }) {
  * Le relevé complet. `dbOs` : () => base du CRM ; `dbApp` : async () => base de l'immeuble ou null ; `ouvrirBase` : (projet) => base d'une maison (application nommée) ;
  * `projetCourant` : identifiant du projet courant (une maison ne peut pas pointer vers lui) ; `projetImmeuble` : projet de l'immeuble lié s'il est connu (idem) ;
  * `horodatage` : () => horodatage serveur.
- * Rend { statut: 'sans_immeuble' | 'ok' | 'erreur', resultats: { [cle]: résultat } } ('erreur' aussi quand une écriture a échoué, comme le journal) ; ne lève jamais.
+ * `verrou` : async () => booléen, le verrou de la Console (par défaut `console_active` de la fiche de la maison) ; fermé ou en échec = sortie « inerte ».
+ * Rend { statut: 'inerte' | 'sans_immeuble' | 'ok' | 'erreur', resultats: { [cle]: résultat } } ('erreur' aussi quand une écriture a échoué, comme le journal) ; ne lève jamais.
  */
-export async function releverBatiments({ dbOs, dbApp, ouvrirBase, projetCourant = null, projetImmeuble = null, horodatage, delaiMs = DELAI_LECTURE_MS, journal = () => {} }) {
+export async function releverBatiments({ dbOs, dbApp, ouvrirBase, projetCourant = null, projetImmeuble = null, horodatage, delaiMs = DELAI_LECTURE_MS, verrou = consoleActive, journal = () => {} }) {
   const noter = (e) => { try { journal(e); } catch { /* le journal ne fait jamais échouer le relevé */ } };
+  let ouvert = false;
+  try { ouvert = (await verrou()) === true; } catch { ouvert = false; }
+  if (!ouvert) { noter({ statut: 'inerte' }); return { statut: 'inerte', resultats: {} }; }
   try {
     const app = await dbApp();
     if (!app) { noter({ statut: 'sans_immeuble' }); return { statut: 'sans_immeuble', resultats: {} }; }
