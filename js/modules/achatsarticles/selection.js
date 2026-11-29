@@ -185,7 +185,16 @@ export function articlesChanges(vus, fraiches, ignorer = []) {
 export const messageArticlesChanges = (n) =>
   n > 1 ? `${n} articles ont changé depuis que tu as ouvert cette fenêtre (quelqu’un d’autre les a modifiés). Rien n’a été enregistré : ferme la fenêtre, regarde la liste à jour, puis recommence.`
     : 'Un article a changé depuis que tu as ouvert cette fenêtre (quelqu’un d’autre l’a modifié). Rien n’a été enregistré : ferme la fenêtre, regarde la liste à jour, puis recommence.'
-export const TEXTE_RELECTURE_IMPOSSIBLE = 'La liste n’a pas pu être relue : rien n’a été enregistré. Vérifie ta connexion, puis réessaie.'
+/**
+ * A58 (relecture Fable) : relecture après un enregistrement interrompu. Les articles déjà écrits par cette fenêtre (`faits`) sont ignorés ;
+ * si un AUTRE article a changé entre-temps (validé ailleurs, par exemple), la fenêtre devient périmée : on ne le renverra pas (il sortirait de son groupe validé).
+ */
+export function relectureApresEchec(vus, fraiches, faits) {
+  const n = articlesChanges(vus, fraiches, faits).length
+  return { vus: fraiches, perime: n > 0, message: n === 0 ? null : n > 1 ? `${n} autres articles ont changé entre-temps (quelqu’un d’autre les a modifiés) : ferme la fenêtre, regarde la liste à jour, puis recommence.`
+    : 'Un autre article a changé entre-temps (quelqu’un d’autre l’a modifié) : ferme la fenêtre, regarde la liste à jour, puis recommence.' }
+}
+export const TEXTE_RELECTURE_IMPOSSIBLE ='La liste n’a pas pu être relue : rien n’a été enregistré. Vérifie ta connexion, puis réessaie.'
 export const messageRegroupementTermine = (type, n) =>
   type === 'ajouter' ? `${pluriel(n, 'article ajouté', 'articles ajoutés')} au groupe.` : `Rapprochement validé (${pluriel(n, 'article')}).`
 /** Message quand l'enregistrement s'arrête en route : ce qui est fait le reste, ce qui reste à faire est dit. */

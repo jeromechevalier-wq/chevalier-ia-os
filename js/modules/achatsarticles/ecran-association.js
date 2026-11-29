@@ -15,7 +15,7 @@ import {
   confirmationPrete, eurosPrix, executerEnSerie, memeNom, messageErreur, nomPropre, normaliserUnite, parUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
   verifierNomReferenceGroupe, verifierNouvelleReference,
 } from './logique.js';
-import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
+import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, relectureApresEchec, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
 import {
   comparerPrix, estLienValide, estMembre, etatAssociation, texteComparaison, TEXTE_BADGE_MOINS_CHER, messageFinal, nomPropose, renommerSiBesoin, saisiesDepart, planEnregistrement,
   resumeDejaFait, texteConfirmationEnregistrement, TEXTE_PRIX_VILLES_INDISPONIBLES, TEXTE_AJOUT_A_ASSOCIATION_VALIDEE, TEXTE_CORRECTION_PRIX, TEXTE_CORRECTION_PRIX_PLURIEL,
@@ -299,8 +299,10 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
         if (r.echecs.length > 0) {
           faits = tousFaits; confirmer = false;
           // Ce qui vient d'être écrit change l'aspect des autres lignes : on repart de l'état relu.
-          try { const f = await relire(ids); if (actif) vus = f; } catch { /* la prochaine écriture relira */ }
-          erreur = messageRegroupementInterrompu(tousFaits.length, tousFaits.length + r.echecs.length + r.nonTentes.length, r.echecs[0].element.designation, messageErreur(r.echecs[0].erreur));
+          // A58 : même contrôle qu'avant le premier envoi (les articles déjà écrits mis à part) : un article changé ailleurs rend la fenêtre périmée.
+          let changeAilleurs = null;
+          try { const f = await relire(ids); if (actif) { const rel = relectureApresEchec(vus, f, tousFaits); vus = rel.vus; if (rel.perime) { perime = true; changeAilleurs = rel.message; } } } catch { /* la prochaine écriture relira */ }
+          erreur = messageRegroupementInterrompu(tousFaits.length, tousFaits.length + r.echecs.length + r.nonTentes.length, r.echecs[0].element.designation, messageErreur(r.echecs[0].erreur)) + (changeAilleurs ? ` ${changeAilleurs}` : '');
           return;
         }
       }

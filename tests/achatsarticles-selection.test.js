@@ -5,7 +5,7 @@ import { estLienValide, estMembre, etatAssociation, planEnregistrement, saisiesD
 import { badgePastilleAssociation, construireListe, CRITERES_ARTICLES_VIDES, STATS_VIDES, filtrerArticles, libelleEtatFiltre, lignesAssociations, texteCompteur, textePastilleAssociation, TRI_ARTICLES_DEFAUT } from '../js/modules/achatsarticles/logique.js'
 import {
   FILTRES_RAPIDES, analyserSelection, appliquerFiltreRapide, articlesChanges, comptesFiltres, dejaValidesDeReference, filtreRapideActif, lignesDeRegroupement, modifieUnGroupeValide, pastilleLigne, phraseSelection,
-  preparerEnvoi, saisiesDeDepart, taillesAvecSuggestions, taillesGroupes, estEnGroupe, aUnRapprochement, TEXTE_COCHE_UN_AUTRE, TEXTE_COCHE_UN_LIBRE_SEUL, TEXTE_DEUX_GROUPES, TEXTE_SEUL, BADGE_SEUL,
+  preparerEnvoi, relectureApresEchec, saisiesDeDepart, taillesAvecSuggestions, taillesGroupes, estEnGroupe, aUnRapprochement, TEXTE_COCHE_UN_AUTRE, TEXTE_COCHE_UN_LIBRE_SEUL, TEXTE_DEUX_GROUPES, TEXTE_SEUL, BADGE_SEUL,
 } from '../js/modules/achatsarticles/selection.js'
 
 const art = (id, designation, f = 'ALPHA') => ({ id, fournisseur_id: `f-${f}`, reference: null, designation, unite: 'u', fournisseurs: { nom: f } })
@@ -310,5 +310,23 @@ describe('A58 : une suggestion de l’IA n’est jamais comptée comme un rappro
     expect(etatAssociation(xs, saisiesDepart(xs, 'sac', 'R-sable'), [], [], 'R-sable').aEnvoyer.map((l) => l.suggestion)).toEqual([true, true])
     // Sans article interne donné : l'ancien comportement (tout lien compte).
     expect(estMembre(d('s1'))).toBe(true)
+  })
+  it('A58-9 : après un enregistrement interrompu, un article validé ailleurs entre-temps rend la fenêtre périmée (il ne sera pas renvoyé) ; les articles déjà écrits par la fenêtre sont ignorés', () => {
+    const vus = [d('s1'), d('z1')]
+    // La fenêtre a écrit z1 (nouvel article interne R-neuf), puis l'envoi de s1 a échoué.
+    const ecritParLaFenetre = rap('z1', 'R-neuf', 1, true)
+    const relue = (autres) => construireListe(arts, [...rp.filter((r) => !['s1', 'z1'].includes(r.article_fournisseur_id)), ecritParLaFenetre, ...autres], [...rs, ref('R-neuf', 'Neuf')], new Map())
+      .filter((x) => ['s1', 'z1'].includes(x.article.id))
+    // Personne d'autre n'a rien changé : la fenêtre reste utilisable (s1 sera renvoyé au prochain clic).
+    const ok = relectureApresEchec(vus, relue([rap('s1', 'R-sable', 0.5, false)]), ['z1'])
+    expect(ok.perime).toBe(false)
+    expect(ok.message).toBeNull()
+    expect(ok.vus.map((x) => x.article.id)).toEqual(['s1', 'z1'])
+    // s1 a été validé ailleurs dans son groupe « Sable » : périmée, avec un message ; sans le contrôle, s1 aurait été renvoyé et serait sorti de « Sable ».
+    const ko = relectureApresEchec(vus, relue([rap('s1', 'R-sable', 0.5, true)]), ['z1'])
+    expect(ko.perime).toBe(true)
+    expect(ko.message).toBe('Un autre article a changé entre-temps (quelqu’un d’autre l’a modifié) : ferme la fenêtre, regarde la liste à jour, puis recommence.')
+    // Sans ignorer les articles déjà écrits, z1 serait compté à tort comme « changé ailleurs ».
+    expect(relectureApresEchec(vus, relue([rap('s1', 'R-sable', 0.5, false)]), []).perime).toBe(true)
   })
 })

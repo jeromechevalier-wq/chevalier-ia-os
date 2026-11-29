@@ -65,9 +65,14 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
         if (deja) return { ok: true, article_reference_id: deja.id };
         const id = `r${suite += 1}`; tables.articles_reference.push({ id, nom: c.nom, unite_reference: c.unite_reference, actif: true }); return { ok: true, article_reference_id: id };
       },
+      // Comme le SQL (005, valider_rapprochement) : insert … on conflict do update de la ligne en cours (référence, coefficient, valide_par, valide_le) ;
+      // `suggere_par_ia` de la ligne existante est GARDÉ. Le refus est retiré (déclencheur rapprochements_retirer_refus).
       valider_rapprochement: (c) => {
-        retirer('rapprochements_articles', c.article_fournisseur_id); retirer('suggestions_refusees', c.article_fournisseur_id);
-        tables.rapprochements_articles.push({ article_fournisseur_id: c.article_fournisseur_id, article_reference_id: c.article_reference_id, coefficient: c.coefficient, valide_le: '2026-11-24T10:00:00Z', valide_par: 'Essai', suggere_par_ia: false });
+        retirer('suggestions_refusees', c.article_fournisseur_id);
+        const champs = { article_reference_id: c.article_reference_id, coefficient: c.coefficient, valide_le: '2026-11-24T10:00:00Z', valide_par: 'Essai' };
+        const enCours = tables.rapprochements_articles.find((x) => x.article_fournisseur_id === c.article_fournisseur_id);
+        if (enCours) Object.assign(enCours, champs);
+        else tables.rapprochements_articles.push({ article_fournisseur_id: c.article_fournisseur_id, ...champs, suggere_par_ia: false });
         return { ok: true };
       },
       refuser_suggestion: (c) => {
@@ -647,9 +652,13 @@ test('A58 un article refusé + un article « À valider · groupe de 2 » : « 2
   await expect(page.locator('#toasts')).toContainText('2 articles rapprochés.');
   expect(await appels(page)).toEqual(['creer_article_reference', 'valider_rapprochement', 'valider_rapprochement']);
   expect(await page.evaluate(() => window.__appels.filter((a) => a.action === 'valider_rapprochement').map((a) => a.article_fournisseur_id).sort())).toEqual(['a5', 'a7']);
-  // a5 n'est plus que dans le nouveau groupe (la ligne de sa suggestion est remplacée) ; a6, resté seul dans l'ancienne suggestion, redevient « À rapprocher ».
+  // a5 n'est plus que dans le nouveau groupe (la ligne de sa suggestion est mise à jour sur place, comme le SQL) ; a6, resté seul dans l'ancienne suggestion, redevient « À rapprocher ».
   await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toContainText('· 2');
   await expect(ligne(page, 'a7').locator('.pastille-rapprochement')).toContainText('· 2');
   await expect(ligne(page, 'a6').locator('.pastille-rapprochement')).toHaveText('À rapprocher');
-  expect(await page.evaluate(() => window.__base.tables.rapprochements_articles.filter((r) => r.article_fournisseur_id === 'a5').length)).toBe(1);
+  const lignesBase = await page.evaluate(() => window.__base.tables.rapprochements_articles.filter((r) => ['a5', 'a7'].includes(r.article_fournisseur_id))
+    .map((r) => [r.article_fournisseur_id, r.article_reference_id !== 'r2', !!r.valide_le, r.suggere_par_ia]).sort());
+  // Une seule ligne en cours par article, vers le nouvel article interne, validée ; a5 garde la trace que l'idée venait de l'IA (suggere_par_ia gardé), a7 non.
+  expect(lignesBase).toEqual([['a5', true, true, true], ['a7', true, true, false]]);
+  expect(await page.evaluate(() => window.__base.tables.suggestions_refusees.some((s) => s.article_fournisseur_id === 'a7'))).toBe(false);
 });
