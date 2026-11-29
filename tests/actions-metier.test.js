@@ -192,7 +192,8 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference', // + PR A18 (voir V5)
       'rouvrir', 'relier_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier', // + PR A1 (voir A1-11)
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement',
-      'changer_chantier']); // + A32
+      'changer_chantier', // + A32
+      'saisir_iban', 'creer_fournisseur', 'chercher_entreprise']); // + A48 et A49 (voir A49-1)
   });
 
   test('A32-2 changer de chantier : /action/changer_chantier derrière une base Cloud SQL (même corps, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {
@@ -205,6 +206,23 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     await assert.rejects(s.a.appelerActionMetier('changer_chantier', { facture_id: 'f1', chantier_id: 'c2' }),
       (e) => e instanceof ErreurAction && e.message === MESSAGE_PAS_CETTE_BASE && e.code === 'non_disponible');
     assert.deepEqual([s.appels.length, s.tickets.length], [0, 0], 'A32 : le comportement de n8n ne change pas (rien ne lui est envoyé)');
+  });
+
+  test('A49-1 saisir un IBAN, créer un fournisseur, chercher dans l’annuaire : par la porte (Cloud SQL) ; refusés sans rien envoyer chez Jérôme (Supabase) ; le SIREN en double garde l’identifiant de la fiche', async () => {
+    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true, fournisseur_id: 'fo1', etat_iban: 'verifie' } }) });
+    await a.appelerActionMetier('saisir_iban', { fournisseur_id: 'fo1', iban: 'FR7619901000010000000000113' });
+    const r = await a.appelerActionMetier('creer_fournisseur', { siren: '123456782', nom: 'Matériaux Essai', verifie_au_telephone: true });
+    await a.appelerActionMetier('chercher_entreprise', { numero: '123456782' });
+    assert.deepEqual(appels.map((c) => c.url), [`${PORTE}/action/saisir_iban`, `${PORTE}/action/creer_fournisseur`, `${PORTE}/action/chercher_entreprise`]);
+    assert.equal(r.etat_iban, 'verifie');
+    assert.deepEqual(tickets, []);
+    const { a: supa, appels: rien } = monterPorte({ adresseBase: SUPA, repondre: () => ({ status: 200, corps: { ok: true } }) });
+    for (const nom of ['saisir_iban', 'creer_fournisseur', 'chercher_entreprise']) {
+      await assert.rejects(supa.appelerActionMetier(nom, {}), (e) => e instanceof ErreurAction && e.code === 'non_disponible' && e.message === MESSAGE_PAS_CETTE_BASE, nom);
+    }
+    assert.equal(rien.length, 0);
+    const { a: double } = monterPorte({ repondre: () => ({ status: 409, corps: { code: 'fournisseur_existe', message: 'Ce fournisseur existe déjà (même SIREN) : ouvre sa fiche.', details: 'fo-existant', hint: null } }) });
+    await assert.rejects(double.appelerActionMetier('creer_fournisseur', { siren: '123456782', nom: 'X' }), (e) => e instanceof ErreurAction && e.code === 'fournisseur_existe' && e.detail === 'fo-existant');
   });
 
   test('A6-6 base Supabase (maison de Jérôme) : archiver et désarchiver partent vers le webhook « actions » avec un ticket, exactement comme avant ; la porte n’est jamais appelée', async () => {

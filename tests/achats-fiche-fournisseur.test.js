@@ -71,11 +71,12 @@ describe('A53 la même fiche sur les deux écrans', () => {
     // Le volet ne garde plus sa propre copie de la fiche fournisseur.
     assert.doesNotMatch(volet, /function fenetreAgence|function changerIban|function valeurIban|function lignesSiret/);
   });
-  test('A53 l’écran Fournisseurs : le nom ouvre la fiche, « ← Fournisseurs » ramène à la liste ; pas de « + Fournisseur » (A49) ; aucun mot « Annuler » ajouté', () => {
+  test('A53 l’écran Fournisseurs : le nom ouvre la fiche, « ← Fournisseurs » ramène à la liste ; « + Fournisseur » est LA fenêtre commune (A49) ; aucun mot « Annuler » ajouté', () => {
     const ecran = lire('js/modules/achatsfournisseurs/ecran.js');
     assert.match(ecran, /dataset: \{ action: 'ouvrir-fiche', fournisseur: f\.fournisseurId \}/);
     assert.match(ecran, /dataset: \{ action: 'retour-liste' \}/);
-    assert.doesNotMatch(ecran, /nouveau-fournisseur|'\+ Fournisseur'/);
+    // A49 (PR 831, après la 827) : « + Fournisseur » ouvre LA fenêtre commune des Achats, comme dans le volet.
+    assert.match(ecran, /fenetreNouveauFournisseur\(\{/);
     assert.doesNotMatch(ecran.replace(/\/\/.*$/gm, ''), /Annuler/);
   });
   test('A53 données de la fiche, branchées sur les lectures de l’écran Fournisseurs : le même résultat que l’application Factures pour un même jeu', async () => {
@@ -83,6 +84,8 @@ describe('A53 la même fiche sur les deux écrans', () => {
       fournisseurs: [{ id: 'fo1', siren: '500000005', nom: 'Fictif', statut: 'actif', email: 'compta@exemple.test' }],
       etablissements_fournisseur: [{ id: 'ag1', fournisseur_id: 'fo1', siret: '50000000500008', nom_agence: 'Agence Nord', ville: 'Valmoran', actif: true, fusionne_dans: null }],
       ibans_confirmes: [], ibans_faux: [], chantiers: [],
+      // A48 (028) : un IBAN saisi à la main (IBAN d'essai inventé, banque 199xx) : la fiche le lit sur les deux écrans.
+      ibans_saisis: [{ id: 's1', fournisseur_id: 'fo1', siren: '500000005', iban: 'FR7619999000010000000000121', origine: 'rib', saisi_le: '2026-11-20T08:00:00Z' }],
       factures: [{ id: 'f1', fournisseur_siren: '500000005', iban_normalise: null, email_expediteur: 'factures@exemple.test', statut: 'a_valider', date_facture: '2026-11-01', created_at: '2026-11-01T08:00:00Z', etablissement_id: 'ag1', extraction: { fournisseur: { adresse: '1 rue Fictive' } } }],
     };
     const client = {
@@ -97,6 +100,9 @@ describe('A53 la même fiche sur les deux écrans', () => {
     for (const k of ['id', 'nom', 'siren', 'emailSaisi', 'emailFacture', 'emailsLus', 'nbFactures', 'derniere', 'ibansLus']) assert.deepEqual(b[k], a[k], k);
     assert.deepEqual(b.agences, a.agences);
     assert.equal(b.agences[0].adresseLue, '1 rue Fictive');
+    assert.deepEqual(b.ibans, a.ibans);
+    assert.equal(b.ibans.length, 1);
+    assert.equal(b.ibans[0].saisi, true, 'A48 : l’IBAN saisi est lu par la fiche de l’écran Fournisseurs aussi');
   });
 });
 
