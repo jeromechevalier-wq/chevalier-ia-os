@@ -19,6 +19,7 @@ import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { champsAgenceDepuis, verifierChampsAgence } from './agences.js';
 import { dateFr, nomFournisseur, SANS_FOURNISSEUR, DUREE_MESSAGE } from './logique.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
+import { etiquetteEssai } from '../achatscommun/essai.js';
 import { fournirClients } from '../achatscommun/clients-chantiers.js';
 import { PHRASE_ARTICLE_FOURNISSEUR } from '../achatscommun/cles-metier.js';
 import { PHRASE_IBAN } from '../achatscommun/gestes-iban.js';
@@ -237,7 +238,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     } else if (onglet === 'fournisseurs') {
       titre = x.nom;
       detail = x.nbFactures === null ? 'Factures non lues' : `${x.nbFactures} facture${x.nbFactures > 1 ? 's' : ''}${x.derniere ? ` · dernière le ${dateFr(x.derniere)}` : ''}`;
-      contenu = [pastille(initiales(x.nom)), textes(titre, detail), x.changement ? h('span', { class: 'af-puce-iban', dataset: { role: 'puce-iban' } }, 'IBAN changé') : null];
+      contenu = [pastille(initiales(x.nom)), textes(titre, detail), x.essai ? etiquetteEssai() : null, x.changement ? h('span', { class: 'af-puce-iban', dataset: { role: 'puce-iban' } }, 'IBAN changé') : null];
     } else if (onglet === 'chantiers') {
       titre = x.nom;
       detail = [LIBELLE_STATUT_CHANTIER[x.statut] ?? x.statut, x.client].filter(Boolean).join(' · ') || '—';

@@ -25,6 +25,7 @@ import {
   lignesIban, lireTriFournisseurs, LIBELLE_ETAT_FOURNISSEUR, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr,
 } from './logique.js';
 import { lireFournisseurs, gestesIban, donneesFiche } from './donnees.js';
+import { estEssai, etiquetteEssai } from '../achatscommun/essai.js';
 import { exporterLignes } from './export.js';
 import { TEXTE_RIEN_A_EXPORTER } from './csv.js';
 
@@ -108,6 +109,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   conteneur.append(page);
   let vivant = true;
   let toutes = [];
+  let essais = null; // A41 : fournisseurs d'essai ({ ids, sirens }) ou null
   let criteres = { ...CRITERES_FOURNISSEURS_VIDES };
   let tri = lireTriFournisseurs(lirePreference(PREFERENCE_TRI, ''));
   const deplies = new Set(); // fournisseurs dont « + N autres » est déplié (gardé d'une relecture à l'autre)
@@ -151,6 +153,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     }
     if (!vivant || numero !== rafraichissement) return;
     toutes = fournisseursDepuis(lignesIban(r.file, r.confirmations, r.faux), r.fournisseurs);
+    essais = r.essais ?? null;
     if (silencieux && zone) { avis.textContent = r.message; avis.hidden = !r.message; dessinerZone(); return; }
     dessinerPage(r.message);
   }
@@ -213,7 +216,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       h('td', { dataset: { libelle: 'Fournisseur' } }, h('button', {
         type: 'button', class: 'cellule-nom lien-fiche', dataset: { action: 'ouvrir-fiche', fournisseur: f.fournisseurId }, title: 'Ouvrir la fiche',
         'aria-label': `Ouvrir la fiche de ${f.nom ?? 'ce fournisseur'}`, onclick: () => { void ouvrirFiche(f.fournisseurId); },
-      }, f.nom ?? '—'), h('span', { class: 'aide' }, ` · SIREN ${f.siren ?? '—'}`)),
+      }, f.nom ?? '—'), estEssai(essais, { siren: f.siren }) ? [' ', etiquetteEssai()] : null, h('span', { class: 'aide' }, ` · SIREN ${f.siren ?? '—'}`)),
       h('td', { class: 'col-iban', dataset: { libelle: 'IBAN' } }, f.montre
         ? [h('span', { class: 'iban-complet', dataset: { role: 'iban-montre' } }, ibanLisible(f.montre.iban)), autres]
         : h('span', { class: 'aide', dataset: { role: 'sans-iban' } }, TEXTE_SANS_IBAN)),
@@ -247,7 +250,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     remplir(cadre, h('h2', { class: 'cadre-suspects-titre' }, resume),
       h('ul', { class: 'cadre-suspects-liste', id: 'liste-iban-suspects', hidden: !cadreDeplie }, suspects.map(({ fournisseur: f, ligne: l }) => h('li', { dataset: { cle: f.cle, iban: l.iban } },
         h('div', { class: 'cadre-suspects-texte' },
-          h('p', {}, h('strong', {}, f.nom ?? 'Fournisseur sans nom'), f.siren ? ` · SIREN ${f.siren}` : ''),
+          h('p', {}, h('strong', {}, f.nom ?? 'Fournisseur sans nom'), estEssai(essais, { siren: f.siren }) ? [' ', etiquetteEssai()] : null, f.siren ? ` · SIREN ${f.siren}` : ''),
           h('p', { class: 'iban-complet' }, ibanLisible(l.iban)),
           h('p', { class: 'cadre-suspects-raison', dataset: { role: 'raison' } }, l.raison ?? '')),
         boutonVerifier(f, l)))));
