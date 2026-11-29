@@ -436,7 +436,7 @@ export function controlerFacture(f, memeFournisseur, ailleursIban, lignes, ibans
   const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai), controleDestinataire(x, identite)];
   const lues = probleme ? liste.map((c) => ({ ...c, phrase: probleme })) : liste;
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memeFournisseur);
-  const e = { id: f.id, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, email_expediteur: f.email_expediteur, courriel_id: f.courriel_id, extraction: x };
+  const e = { id: f.id, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, email_expediteur: f.email_expediteur, courriel_id: f.courriel_id, email_message_id: f.email_message_id, extraction: x };
   const ibans = [controleIban(e), controleIbanHistorique(e, memeFournisseur, ibansConfirmes, ibansFaux), controleIbanPartage(e, ailleursIban, memeFournisseur, ibansConfirmes, ibansFaux)];
   return [...lues, doublon, ...ibans.map((c) => (probleme ? { ...c, phrase: probleme } : c)), controleAdresseEnvoi(e, memeFournisseur), controleLignes(f, lignes)];
 }
