@@ -1,7 +1,7 @@
 // Logique pure de « l'application Factures » (27/11/2026, maquette v3 validée) : aucun import de la coque, aucun réseau, aucun écran. Se teste seule (tests/achatsfactures-appli.test.js).
 // Ce fichier calcule : les durées des animations, l'alerte « IBAN changé récemment », la liste des fournisseurs du volet, le fournisseur d'une facture (connu ou nouveau),
 // les chiffres du tableau de bord des factures et le bilan de fin de pile. Rien n'est inventé : une donnée absente donne « — » ou null, jamais un nombre deviné.
-import { normaliserIban, sirenDe } from './controles.js';
+import { etatIban, normaliserIban, sirenDe } from './controles.js';
 import { centimesSignes, dateFr } from './logique.js';
 import { CHAMPS_SOUS_CADENAS, champSousCadenas, cadenasFerme } from '../achatscommun/cles-metier.js';
 
@@ -61,6 +61,9 @@ export function jourParis(valeur) {
  * Une révocation ne compte pas si le MÊME IBAN a une confirmation active plus récente (il a été reconfirmé : rien n'a changé pour qui paie).
  * Renvoie { date, motif } (le plus récent) ou null. `miennes` null (lecture impossible) = null : jamais d'alerte inventée ; les contrôles de la facture disent déjà « non vérifié ».
  */
+/** Cette vérification a-t-elle été retirée parce que l'IBAN est faux ? (LA fonction commune `etatIban`, sur cette seule vérification.) */
+const retraitFaux = (c) => Boolean(c?.revoque_le) && etatIban({ iban: c.iban, siren: c.siren ?? null, verifications: [{ ...c, siren: c.siren ?? null }], faux: [] }).etat === 'faux';
+
 export function changementDansConfirmations(miennes, maintenant = new Date()) {
   if (!Array.isArray(miennes)) return null;
   const limite = maintenant.getTime() - JOURS_ALERTE_IBAN * JOUR_MS;
@@ -70,7 +73,8 @@ export function changementDansConfirmations(miennes, maintenant = new Date()) {
     const rev = quand(c.revoque_le);
     const conf = quand(c.confirme_le);
     const reconfirme = miennes.some((x) => x !== c && !x.revoque_le && normaliserIban(x.iban) === normaliserIban(c.iban) && quand(x.confirme_le) > (Number.isFinite(conf) ? conf : -Infinity));
-    if (Number.isFinite(rev) && rev >= limite && !reconfirme) evenements.push({ quand: rev, date: c.revoque_le, motif: c.motif_revocation ?? '' });
+    // Un IBAN déclaré faux n'est pas un « IBAN changé » (relecture Fable PR 808) : ce retrait-là ne donne pas l'alerte.
+    if (Number.isFinite(rev) && rev >= limite && !reconfirme && !retraitFaux(c)) evenements.push({ quand: rev, date: c.revoque_le, motif: c.motif_revocation ?? '' });
     const autreAvant = miennes.some((x) => x !== c && normaliserIban(x.iban) !== normaliserIban(c.iban) && x.confirme_le && Date.parse(x.confirme_le) < conf);
     if (Number.isFinite(conf) && conf >= limite && autreAvant) evenements.push({ quand: conf, date: c.confirme_le, motif: '' });
   }
@@ -78,14 +82,14 @@ export function changementDansConfirmations(miennes, maintenant = new Date()) {
   return evenements[0] ? { date: evenements[0].date, motif: evenements[0].motif } : null;
 }
 
-/** Titre de l'alerte orange « IBAN changé récemment » au-dessus d'une facture (correction du 28/11/2026). Si la facture porte l'IBAN confirmé à la main (actif), le titre le dit,
+/** Titre de l'alerte orange « IBAN changé récemment » au-dessus d'une facture (correction du 28/11/2026). Si la facture porte l'IBAN vérifié à la main (actif), le titre le dit,
  *  sans le dire « nouveau » (ce peut être l'ancien, resté confirmé) et en gardant le rappel « Vérifie avant de payer » (dernier rappel contre la fraude pendant 60 jours).
  *  `fo` : la fiche du volet (`fournisseursDuVolet`). */
 export const TITRE_ALERTE_IBAN = 'IBAN changé récemment : vérifie avant de payer';
 export function titreAlerteIban(f, fo) {
   const iban = f?.iban_normalise ?? normaliserIban(f?.extraction?.iban);
   const conf = fo?.confirmation;
-  if (iban && conf && !conf.revoque_le && normaliserIban(conf.iban) === iban) return `IBAN changé récemment : cette facture porte l’IBAN confirmé à la main le ${dateFr(conf.confirme_le)}. Vérifie avant de payer.`;
+  if (iban && conf && !conf.revoque_le && normaliserIban(conf.iban) === iban) return `IBAN changé récemment : cette facture porte l’IBAN vérifié à la main le ${dateFr(conf.confirme_le)}. Vérifie avant de payer.`;
   return TITRE_ALERTE_IBAN;
 }
 
@@ -96,25 +100,68 @@ export function changementIbanRecent(ibans, siren, maintenant = new Date()) {
 }
 
 // ------------------------------------------------------------------ fournisseurs du volet
+const instantDe = (v) => { const t = v ? Date.parse(v) : NaN; return Number.isNaN(t) ? -Infinity : t; };
+const plusRecente = (a, b) => (instantDe(a) >= instantDe(b) ? a : b);
+/** Ordre des états, du plus risqué au moins risqué (lexique IBAN). */
+export const ORDRE_ETATS_IBAN = Object.freeze(['faux', 'suspect', 'a_verifier', 'ancien', 'verifie']);
+const rangIban = (e) => { const i = ORDRE_ETATS_IBAN.indexOf(e); return i < 0 ? ORDRE_ETATS_IBAN.length : i; };
+
 /**
- * Une fiche par fournisseur de la table `fournisseurs`, enrichie de ce que l'écran sait déjà lire : ses agences, ses confirmations d'IBAN (l'historique), ses factures (nombre, dernière, e-mail).
- * `ibans` null = confirmations illisibles (la fiche dit « non lu ») ; `factures` null = factures illisibles (nombre et dernière facture : « — »).
- * L'IBAN de référence est la confirmation ACTIVE la plus récente ; à défaut, l'IBAN de la dernière facture acceptée (dit « jamais confirmé »).
+ * Les IBAN d'UN fournisseur (PR A15-2) : ceux de ses factures, de ses vérifications et de ses déclarations « IBAN faux », chacun avec son état (LA fonction commune
+ * `etatIban`, mots du lexique IBAN). [{ iban, etat, code, raison, vuLe, verifieLe, declareLe, factureId (sa facture non refusée la plus récente), verificationId }],
+ * du plus à risque au moins risqué, puis du plus récent. `toutesVerifs` / `tousFaux` : TOUTES les lignes lues (« vérifié pour un autre fournisseur ») ; `toutesFactures` : idem.
  */
-export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = null, factures = null }, maintenant = new Date()) {
+export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutesVerifs, tousFaux, toutesFactures }) {
+  const vus = new Map();
+  const vu = (iban) => {
+    const i = normaliserIban(iban);
+    if (!i) return null;
+    if (!vus.has(i)) vus.set(i, { iban: i, vuLe: null, factureId: null, factureLe: null });
+    return vus.get(i);
+  };
+  for (const f of mesFactures ?? []) {
+    const x = vu(f.iban_normalise);
+    if (!x) continue;
+    const quand = f.date_facture ?? f.created_at ?? null;
+    x.vuLe = plusRecente(x.vuLe, quand);
+    if (f.statut !== 'refusee' && f.id && instantDe(quand) >= instantDe(x.factureLe)) { x.factureId = f.id; x.factureLe = quand; }
+  }
+  for (const c of mesVerifs ?? []) { const x = vu(c.iban); if (x) x.vuLe = plusRecente(x.vuLe, c.confirme_le); }
+  for (const d of mesFaux ?? []) { const x = vu(d.iban); if (x) x.vuLe = plusRecente(x.vuLe, d.declare_le); }
+  return [...vus.values()].map((x) => {
+    const vuAilleurs = (toutesFactures ?? []).some((f) => f.fournisseur_siren && fo.siren && f.fournisseur_siren !== fo.siren && normaliserIban(f.iban_normalise) === x.iban);
+    const e = etatIban({ iban: x.iban, siren: fo.siren, verifications: toutesVerifs, faux: tousFaux, vuAilleurs });
+    return { iban: x.iban, etat: e.etat, code: e.code, raison: e.raison, vuLe: x.vuLe, verifieLe: e.verification?.confirme_le ?? null, declareLe: e.declaration?.declare_le ?? null,
+      factureId: x.factureId, verificationId: e.verification?.id ?? null, facturesLues: mesFactures != null };
+  }).sort((a, b) => rangIban(a.etat) - rangIban(b.etat) || instantDe(b.vuLe) - instantDe(a.vuLe) || a.iban.localeCompare(b.iban));
+}
+
+/**
+ * Une fiche par fournisseur de la table `fournisseurs`, enrichie de ce que l'écran sait déjà lire : ses agences, ses IBAN et leur état, ses factures (nombre, dernière, e-mail).
+ * `ibans` null = vérifications illisibles, `faux` null = IBAN faux illisibles : la fiche dit « Non lu » (jamais un IBAN montré « vérifié » sur une lecture incomplète) ;
+ * `factures` null = factures illisibles (nombre et dernière facture : « — »).
+ * L'IBAN montré (`montre`) est le dernier vérifié ; à défaut, le plus récent vu. `confirmation` : la vérification ACTIVE la plus récente (bandeau des factures, « Le fournisseur a changé d'IBAN »).
+ */
+export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = null, faux = [], factures = null }, maintenant = new Date()) {
   return fournisseurs.map((fo) => {
     const mesAgences = agences.filter((a) => a.fournisseur_id === fo.id && !a.fusionne_dans);
     const mesIbans = Array.isArray(ibans) ? ibans.filter((c) => c.fournisseur_id === fo.id || (fo.siren && c.siren === fo.siren)) : null;
+    const mesFaux = Array.isArray(faux) ? faux.filter((d) => d.fournisseur_id === fo.id || (fo.siren && d.siren === fo.siren)) : null;
     const confirmation = mesIbans ? mesIbans.filter((c) => !c.revoque_le).sort((a, b) => String(b.confirme_le ?? '').localeCompare(String(a.confirme_le ?? '')))[0] ?? null : null;
     const mesFactures = Array.isArray(factures) && fo.siren ? factures.filter((f) => f.fournisseur_siren === fo.siren) : (Array.isArray(factures) ? [] : null);
     const parDate = mesFactures ? [...mesFactures].sort((a, b) => String(b.date_facture ?? b.created_at ?? '').localeCompare(String(a.date_facture ?? a.created_at ?? ''))) : [];
-    const acceptee = parDate.find((f) => f.statut === 'acceptee' && f.iban_normalise);
+    const ibansLus = mesIbans !== null && mesFaux !== null;
+    const liste = ibansLus ? ibansDuFournisseur({ siren: fo.siren ?? null }, { mesVerifs: mesIbans, mesFaux, mesFactures, toutesVerifs: ibans, tousFaux: faux, toutesFactures: factures }) : [];
+    const verifies = liste.filter((x) => x.etat === 'verifie').sort((a, b) => instantDe(b.verifieLe) - instantDe(a.verifieLe));
+    const montre = verifies[0] ?? [...liste].sort((a, b) => instantDe(b.vuLe) - instantDe(a.vuLe))[0] ?? null;
     return {
       id: fo.id, nom: fo.nom?.trim() || 'Fournisseur sans nom', siren: fo.siren ?? null, statut: fo.statut ?? null,
       agences: mesAgences,
       confirmation,
-      iban: confirmation ? normaliserIban(confirmation.iban) : (acceptee ? normaliserIban(acceptee.iban_normalise) : null),
-      ibansLus: mesIbans !== null,
+      ibans: liste,
+      montre,
+      iban: montre?.iban ?? null,
+      ibansLus,
       historique: mesIbans ?? [],
       nbFactures: mesFactures ? mesFactures.length : null,
       derniere: parDate[0] ? (parDate[0].date_facture ?? jourParis(parDate[0].created_at)) : null,
@@ -157,12 +204,24 @@ export function etatFournisseurFacture(f, liste) {
   return { etat: sirenFacture(f) ? 'nouveau' : 'non-reconnu', fournisseur: null };
 }
 
-/** Motif écrit avec la révocation quand un changement d'IBAN est signalé depuis la fiche : le nouvel IBAN n'y figure JAMAIS en entier (forme masquée seulement). */
+/** Ce qui suit « Le fournisseur a changé d’IBAN : » dans le motif (achatscommun/gestes-iban.js) : le nouvel IBAN annoncé n'y figure JAMAIS en entier (forme masquée seulement). */
 export function motifChangementIban(nouvelIban) {
   const n = normaliserIban(nouvelIban);
-  return `Changement d’IBAN signalé depuis la fiche du fournisseur.${n ? ` Nouvel IBAN annoncé : ${masquerIban(n)}.` : ''}`;
+  return `signalé depuis la fiche du fournisseur.${n ? ` Nouvel IBAN annoncé : ${masquerIban(n)}.` : ''}`;
 }
-export const MESSAGE_IBAN_RETIRE = 'Ancien IBAN retiré : le nouveau sera confirmé à la prochaine facture';
+/**
+ * Le texte d'une ligne de l'historique des IBAN de la fiche (relecture Fable PR 808) : choisi d'après l'état que donne LA fonction commune `etatIban`
+ * pour CETTE vérification seule. Retirée : « ancien IBAN depuis le … » (le fournisseur a changé d'IBAN), « IBAN faux depuis le … », sinon « vérification annulée le … ».
+ */
+export function texteHistoriqueIban(c) {
+  if (!c?.revoque_le) return `vérifié le ${dateFr(c?.confirme_le ?? null)}`;
+  const { etat } = etatIban({ iban: c.iban, siren: c.siren ?? null, verifications: [{ ...c, siren: c.siren ?? null }], faux: [] });
+  if (etat === 'ancien') return `ancien IBAN depuis le ${dateFr(c.revoque_le)}`;
+  if (etat === 'faux') return `IBAN faux depuis le ${dateFr(c.revoque_le)}`;
+  return `vérification annulée le ${dateFr(c.revoque_le)}`;
+}
+
+export const MESSAGE_IBAN_RETIRE = 'Ancien IBAN noté : le nouveau sera à vérifier à sa prochaine facture';
 
 // ------------------------------------------------------------------ chantier (fiche du volet)
 /** Contrôle de forme des champs de texte d'un chantier modifiés depuis sa fiche (le serveur refait les mêmes). Phrase française, ou null. */

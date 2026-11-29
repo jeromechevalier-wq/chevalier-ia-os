@@ -35,7 +35,7 @@ export const EXPLICATIONS = {
     quoi: 'Vérifie que l’IBAN (les coordonnées bancaires) lu sur la facture est bien écrit : pays connu, bonne longueur et clé de contrôle correcte.',
     cas: 'Un IBAN avec un chiffre faux, par erreur de frappe ou parce qu’il est inventé, est repéré avant le virement.',
     limite: 'Un IBAN bien écrit ne prouve pas à qui appartient le compte : n’importe qui peut avoir un IBAN valide. L’outil ne vérifie pas le titulaire du compte.',
-    faire: 'IBAN invalide : compare avec le PDF, l’outil a peut-être mal lu ; si c’est bien écrit ainsi, demande l’IBAN au fournisseur. IBAN étranger : normal pour certains fournisseurs ; si tu ne l’attendais pas, fais-le confirmer par le fournisseur.',
+    faire: 'IBAN invalide : compare avec le PDF, l’outil a peut-être mal lu ; si c’est bien écrit ainsi, demande l’IBAN au fournisseur. IBAN étranger : normal pour certains fournisseurs ; si tu ne l’attendais pas, appelle le fournisseur pour le vérifier.',
   },
   'iban-historique': {
     quoi: 'Compare l’IBAN de la facture avec ceux des factures déjà acceptées pour le même fournisseur (même SIREN). Seules les factures acceptées servent de référence. Regarde aussi l’état de l’IBAN : IBAN vérifié (vert), IBAN à vérifier (orange), ancien IBAN quand le fournisseur a changé d’IBAN (orange), IBAN suspect ou IBAN faux (rouge).',

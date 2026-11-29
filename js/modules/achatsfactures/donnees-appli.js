@@ -1,11 +1,14 @@
 // Données de « l'application Factures » (27/11/2026) : ce que lisent le volet « Fournisseurs, Chantiers, Articles » et le tableau de bord des factures.
 // LECTURES : seulement par le client de la base (tables nommées, colonnes nommées, tri obligatoire) ; aucune table nouvelle : ce sont celles que lisent déjà les écrans Achats.
-// ÉCRITURES : seulement par la couche des actions métier, avec des actions qui EXISTENT déjà (`creer_agence`, `creer_chantier`, `revoquer_iban`, `modifier_chantier`) : n8n garde les règles.
+// ÉCRITURES : seulement par la couche des actions métier (`creer_agence`, `creer_chantier`, `modifier_chantier`) ; les gestes sur un IBAN passent par le code commun des Achats
+// (achatscommun/gestes-iban.js : « L'IBAN est exact », « L'IBAN est faux », « Le fournisseur a changé d'IBAN », PR A15-2), le même que l'écran Fournisseurs.
 // Le fichier ne connaît pas la coque : `client` et `actions` lui sont donnés. Aucun appel réseau n'est écrit ici. Un module Achats n'importe pas un autre module : les lectures sont refaites ici.
 import { creerDonnees, TABLE_AGENCES, TABLE_CHANTIERS } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
 import { COLONNES_AGENCES_EXAMINER, COLONNES_FOURNISSEURS, TABLE_FOURNISSEURS } from './donnees-examiner.js';
 import { champsChantierModifies, corpsCreationChantier, preparerModeEmploi, OBJET_DU_VOLET } from './logique-appli.js';
+import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
+import { creerGestesIban } from '../achatscommun/gestes-iban.js';
 
 export const COLONNES_CHANTIERS_VOLET = ['id', 'nom', 'code', 'client', 'statut', 'archive', 'adresse'];
 export const TABLE_ARTICLES = 'articles_fournisseur';
@@ -25,23 +28,25 @@ export function creerDonneesAppli({ client, actions }) {
   const factures = creerDonnees({ client, actions });
 
   /**
-   * Tout ce qu'il faut pour les fournisseurs : la table des fournisseurs (obligatoire : une erreur est levée), puis leurs agences, les confirmations d'IBAN et les factures
-   * (facultatifs : un échec donne null, et la fiche dit « non lu » au lieu d'inventer). Une lecture coupée par le plafond est traitée comme un échec.
+   * Tout ce qu'il faut pour les fournisseurs : la table des fournisseurs (obligatoire : une erreur est levée), puis leurs agences, les vérifications d'IBAN, les IBAN déclarés
+   * faux et les factures (facultatifs : un échec donne null, et la fiche dit « non lu » au lieu d'inventer). Une lecture coupée par le plafond est traitée comme un échec.
    */
   async function lireFournisseurs() {
     const c = valeur(client);
     const fo = await c.lire(TABLE_FOURNISSEURS, { colonnes: COLONNES_FOURNISSEURS, tri: ['id'] });
     if (fo.tronque) throw new Error(fo.message || 'Liste des fournisseurs incomplète.');
-    const [ag, ib, fa] = await Promise.allSettled([
+    const [ag, ib, fa, fx] = await Promise.allSettled([
       c.lire(TABLE_AGENCES, { colonnes: COLONNES_AGENCES_EXAMINER, tri: ['id'] }),
       factures.chargerIbansConfirmes(),
       factures.chargerFactures(),
+      factures.chargerIbansFaux(),
     ]);
     return {
       fournisseurs: fo.lignes,
       agences: ag.status === 'fulfilled' && !ag.value.tronque ? ag.value.lignes : [],
       ibans: ib.status === 'fulfilled' ? ib.value : null,
       factures: fa.status === 'fulfilled' && fa.value.complete ? fa.value.liste : null,
+      faux: fx.status === 'fulfilled' ? fx.value : null, // [] chez Supabase (pas de table) ; null = illisible
     };
   }
 
@@ -94,13 +99,8 @@ export function creerDonneesAppli({ client, actions }) {
   /** Crée un chantier (action `creer_chantier`, la même que le module Chantiers) ; le code vide est attribué par la base. Réponse `{ ok, chantier_id }`. */
   const creerChantier = (champs) => valeur(actions).appelerActionMetier('creer_chantier', corpsCreationChantier(champs));
 
-  /** Révoque la confirmation d'un IBAN (action `revoquer_iban`) : c'est ainsi qu'un IBAN « changé » est noté, avec son motif ; l'ancienne confirmation reste dans l'historique. */
-  async function revoquerIban(id, motif) {
-    const m = String(motif ?? '').trim();
-    if (!id) throw new Error('Confirmation introuvable.');
-    if (m.length < MOTIF_MIN || m.length > MOTIF_MAX) throw new Error(`Le motif doit faire de ${MOTIF_MIN} à ${MOTIF_MAX} caractères.`);
-    return valeur(actions).appelerActionMetier('revoquer_iban', { id, motif: m });
-  }
+  /** Les gestes sur un IBAN (code commun des Achats) : une base Supabase garde ses webhooks, les autres passent par la porte. */
+  const gestesIban = () => creerGestesIban({ actions: () => valeur(actions), supabase: estBaseSupabase(valeur(client)) });
 
   /** Modifie les champs de texte d'un chantier (action `modifier_chantier`) : seulement ce qui a changé. Renvoie false si rien n'a changé (rien n'est envoyé). */
   async function enregistrerChantier(origine, champs) {
@@ -110,5 +110,5 @@ export function creerDonneesAppli({ client, actions }) {
     return true;
   }
 
-  return { lireFournisseurs, lireChantiers, lireArticles, lireModeEmploi, creerFournisseur, creerChantier, revoquerIban, enregistrerChantier, chargerFactures: factures.chargerFactures };
+  return { lireFournisseurs, lireChantiers, lireArticles, lireModeEmploi, creerFournisseur, creerChantier, gestesIban, enregistrerChantier, chargerFactures: factures.chargerFactures };
 }

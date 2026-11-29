@@ -39,8 +39,18 @@ export const CODES_A_RECHARGER = new Set([
   'agence_obligatoire', 'agence_introuvable', 'agence_inactive',
 ]);
 
-/** Actions métier qui passent par la porte (route /action) quand la base n'est pas Supabase : nom de l'écran → nom de l'action de la porte. Table FERMÉE. */
-export const ACTIONS_PAR_LA_PORTE = Object.freeze({ archiver: 'archiver_facture', desarchiver: 'desarchiver_facture' });
+/** Actions métier qui passent par la porte (route /action) quand la base n'est pas Supabase : nom de l'écran → nom de l'action de la porte. Table FERMÉE.
+ *  PR A15-2 : les gestes IBAN (« L'IBAN est exact », « Le fournisseur a changé d'IBAN », « L'IBAN est faux ») passent eux aussi par la porte. */
+export const ACTIONS_PAR_LA_PORTE = Object.freeze({
+  archiver: 'archiver_facture', desarchiver: 'desarchiver_facture', confirmer_iban: 'iban_exact', revoquer_iban: 'iban_change', iban_faux: 'iban_faux',
+});
+/** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas) : la réponse à « Qui as-tu appelé, et à quel numéro ? » s'appelle `reponse` à la porte. */
+const CHAMPS_POUR_LA_PORTE = Object.freeze({
+  confirmer_iban: ({ moyen_verification: reponse, ...reste }) => ({ ...reste, reponse }),
+});
+/** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
+export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux']);
+export const MESSAGE_PAS_CETTE_BASE = 'Pas encore possible avec cette base.';
 
 /** @param {{ lireConnexion: () => object, demanderTicket: (usage: string) => Promise<string>, fetchImpl?: Function, modeEmulateurs?: boolean, action?: (nom: string, corps: object) => Promise<object> }} dep */
 export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmulateurs = false, action = null }) {
@@ -109,13 +119,16 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
   }
 
   /**
-   * Action métier : `nom` + ses champs (archiver, créer un chantier, rapprocher un article…). Archiver et désarchiver passent par la porte quand la base n'est pas
-   * Supabase (et que l'action de la porte est fournie) ; tout le reste, et tout chez Jérôme (Supabase), part vers le webhook « actions » exactement comme avant.
+   * Action métier : `nom` + ses champs (archiver, créer un chantier, rapprocher un article…). Les actions de ACTIONS_PAR_LA_PORTE passent par la porte quand la base n'est
+   * pas Supabase (et que l'action de la porte est fournie) ; tout le reste, et tout chez Jérôme (Supabase), part vers le webhook « actions » exactement comme avant
+   * (sauf une action qui n'existe que par la porte : refusée, rien n'est envoyé).
    */
   async function appelerActionMetier(nom, champs = {}) {
     if (typeof action === 'function' && Object.hasOwn(ACTIONS_PAR_LA_PORTE, nom) && !estConnexionSupabase(lireConnexion())) {
-      return parLaPorte(ACTIONS_PAR_LA_PORTE[nom], { ...champs });
+      const renommer = Object.hasOwn(CHAMPS_POUR_LA_PORTE, nom) ? CHAMPS_POUR_LA_PORTE[nom] : (c) => c;
+      return parLaPorte(ACTIONS_PAR_LA_PORTE[nom], renommer({ ...champs }));
     }
+    if (ACTIONS_PORTE_SEULEMENT.includes(nom)) throw new ErreurAction(MESSAGE_PAS_CETTE_BASE, 'non_disponible');
     return appelerWebhook('actions', { ...champs, action: nom });
   }
   /** Décision sur une facture : le corps est fabriqué par le module (jamais l'identité de la personne : elle vient du ticket). */

@@ -15,7 +15,7 @@ const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.'
  * `surEnregistrer(valeurs)` : reçoit { cle: texte } des lignes modifiables ; renvoie false pour rester en modification sans message (l'utilisateur a renoncé),
  * lève une erreur (message français) pour l'afficher sous la fiche. Après un succès, l'appelant redessine la fiche avec les nouvelles données.
  * `mode` : 'lecture' (défaut) ou 'creation' (tout de suite en saisie : « Annuler » appelle `surAnnuler`).
- * `actionsLecture` : boutons montrés en bas de la fiche en lecture, avant « Modifier » (par exemple « Signaler un changement d'IBAN »).
+ * `actionsLecture` : boutons montrés en bas de la fiche en lecture, avant « Modifier » (par exemple « Le fournisseur a changé d'IBAN »).
  * Clavier : « Modifier » pose le focus dans le premier champ ; « Annuler » le rend au bouton « Modifier ».
  * Renvoie { element, modifier(), enModification() }.
  */

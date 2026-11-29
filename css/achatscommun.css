@@ -1,0 +1,16 @@
+/* Code partagé des modules Achats (PR A15-2) : pastille de l'état d'un IBAN et fenêtre « J'ai vérifié / J'ai appelé ». Variables de tokens.css seulement (thème clair et sombre).
+   Pastille : texte ET couleur (jamais la couleur seule) ; vert = IBAN vérifié ; orange = IBAN à vérifier, ancien IBAN ; rouge = IBAN suspect, IBAN faux. */
+.pastille-iban { display: inline-block; padding: var(--esp-1) var(--esp-3); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); line-height: 1.3; white-space: nowrap; background: var(--survol); color: var(--texte); }
+.pastille-iban-ok { background: color-mix(in srgb, var(--succes) 18%, var(--panneau)); color: var(--succes); }
+.pastille-iban-alerte { background: color-mix(in srgb, var(--attention) 22%, var(--panneau)); color: var(--attention); }
+.pastille-iban-anomalie { background: var(--retard-fond); color: var(--retard); }
+
+.fenetre-iban p { margin: 0; }
+.fenetre-iban-tete { display: flex; flex-direction: column; gap: var(--esp-3); }
+.fenetre-iban .iban-complet { font-family: ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fenetre-iban-etat { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-2); }
+.fenetre-iban-raison { font-size: var(--fs-petit); color: var(--retard); overflow-wrap: anywhere; } /* une raison longue (motif d'une vérification annulée) ne sort jamais de la fenêtre */
+.fenetre-iban-choix { display: flex; flex-wrap: wrap; gap: var(--esp-5); }
+.fenetre-iban-option { display: flex; flex-direction: column; gap: var(--esp-2); flex: 1 1 180px; min-width: 0; }
+.fenetre-iban-option .bouton { width: 100%; justify-content: center; }
+.fenetre-iban textarea { width: 100%; box-sizing: border-box; }

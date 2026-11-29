@@ -2,7 +2,7 @@
 // Recopiés de l'appli d'origine avec LES MÊMES cas et LES MÊMES valeurs. Seules les données changent : le dépôt est public, donc aucune identité réelle ;
 // l'entreprise de l'espace, ses numéros et son adresse sont fictifs (clés de Luhn valides), et le contrôle « Destinataire » reçoit cette identité de l'appelant.
 import { test, describe } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { expect } from './_expect-achatsfactures.js';
 import {
   PREFIXE_SIRET_EXCEPTION,
@@ -677,7 +677,7 @@ describe('IBAN couleurs : historique d’après l’état de l’IBAN', () => {
 })
 
 // I8 (PR A15-1) : les mots du lexique IBAN. Dans controles.js, assistant-achats.js et mcp/outils/achats.js, aucun texte qui parle d'IBAN n'emploie les mots
-// à ne plus employer (Confirmer, Confirmer quand même, Reconfirmer, Révoquer, Retirer, Revérifier). A15-2 étendra ce contrôle aux écrans.
+// à ne plus employer (Confirmer, Confirmer quand même, Reconfirmer, Révoquer, Retirer, Revérifier). PR A15-2 : le contrôle couvre tout le périmètre (les écrans Achats et le code commun).
 describe('I8 lexique IBAN : aucun ancien mot dans les textes', () => {
   const ANCIENS = /\b(re)?confirm|révoqu|revoqu|retir|revérifi|reverifi/i
   const textes = (chemin) => {
@@ -687,7 +687,13 @@ describe('I8 lexique IBAN : aucun ancien mot dans les textes', () => {
       // Le code glissé dans un gabarit (${…}) et les noms de colonnes (revoque_le, confirme_le…) ne sont pas du texte montré.
       .map((t) => t.replace(/\$\{[^}]*\}?/g, ' ').replace(/\b[a-z]+(?:_[a-z]+)+\b/g, ' '))
   }
-  for (const chemin of ['js/modules/achatsfactures/controles.js', 'functions/src/base/assistant-achats.js', 'functions/src/mcp/outils/achats.js']) {
+  const DOSSIERS = ['js/modules/achatsfournisseurs', 'js/modules/achatsfactures', 'js/modules/achatsarticles', 'js/modules/achatschantiers', 'js/modules/tableauachats', 'js/modules/achatscommun']
+  const PERIMETRE = DOSSIERS.flatMap((d) => readdirSync(new URL(`../${d}`, import.meta.url)).filter((f) => f.endsWith('.js')).sort().map((f) => `${d}/${f}`))
+    .concat(['functions/src/base/assistant-achats.js', 'functions/src/mcp/outils/achats.js'])
+  test('I8 le périmètre couvre les écrans Achats et le code commun', () => {
+    for (const f of ['js/modules/achatsfournisseurs/ecran.js', 'js/modules/achatsfactures/volet.js', 'js/modules/achatscommun/fenetre-iban.js', 'js/modules/achatscommun/gestes-iban.js']) expect(PERIMETRE).toContain(f)
+  })
+  for (const chemin of PERIMETRE) {
     test(`I8 ${chemin}`, () => {
       const fautifs = textes(chemin).filter((t) => /IBAN/i.test(t) && ANCIENS.test(t))
       expect(fautifs).toEqual([])

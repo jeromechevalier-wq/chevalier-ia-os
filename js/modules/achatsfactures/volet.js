@@ -4,8 +4,9 @@
 // « + Fournisseur » et « + Chantier » (28/11/2026) : le bouton suit la liste active ; la liste des articles n'a pas de « + » (les articles naissent des factures).
 // Fiche d'un fournisseur ou d'un chantier : d'abord en lecture, puis « Modifier », « Enregistrer » / « Annuler » (fiche.js : la mise en page ne bouge pas). Fiche d'un article : lecture seule.
 // LECTURES et ÉCRITURES : seulement par donnees-appli.js (client de la base ; actions métier existantes). Trois cas partout : chargement, cas vide, cas d'erreur avec « Réessayer ».
-// IBAN (correction du 27/11/2026) : il ne se saisit plus dans la fiche. Le bouton « Signaler un changement d'IBAN » retire l'ancienne confirmation (action existante `revoquer_iban`), après une
-// confirmation explicite ; le nouvel IBAN sera lu sur la prochaine facture puis confirmé après vérification. Un IBAN annoncé n'est gardé que sous sa forme masquée, dans le motif.
+// IBAN (PR A15-2, mots du lexique IBAN) : il ne se tape pas dans la fiche (cadenas). La fiche montre l'IBAN (masqué) avec sa pastille, « + N autres » pour les autres IBAN du fournisseur,
+// et deux gestes communs aux Achats (achatscommun/) : « J'ai vérifié / J'ai appelé » (la fenêtre commune) et « Le fournisseur a changé d'IBAN » (après une validation explicite,
+// l'IBAN vérifié devient « Ancien IBAN » ; le nouveau sera à vérifier à sa prochaine facture). Un IBAN annoncé n'est gardé que sous sa forme masquée, dans le motif.
 // CLAVIER : à l'ouverture le focus va sur le premier bouton du volet ; après chaque redessin d'une fiche, sur son titre ; à la fermeture, il revient au bouton d'où l'on a ouvert.
 // Échap ferme le volet (sauf si une fenêtre est ouverte : Échap ferme alors la fenêtre). Sur téléphone le volet est une fenêtre (role="dialog", aria-modal) et la page ne défile pas derrière.
 import { h, icone, iconeInfo, remplir, toast } from '../../os/ui.js';
@@ -17,7 +18,9 @@ import { champsAgenceDepuis, verifierChampsAgence } from './agences.js';
 import { dateFr, nomFournisseur, SANS_FOURNISSEUR, DUREE_MESSAGE } from './logique.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { PHRASE_ARTICLE_FOURNISSEUR } from '../achatscommun/cles-metier.js';
-import { initiales, masquerIban, correspond, verifierChantierFiche, verifierChantierCreation, champsChantierModifies, motifChangementIban, MESSAGE_IBAN_RETIRE, LIBELLE_STATUT_CHANTIER, OBJET_DU_VOLET, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi } from './logique-appli.js';
+import { fenetreIban, pastilleIban } from '../achatscommun/fenetre-iban.js';
+import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, aVerifier, avecBouton, cibleIban, messageApres } from '../achatscommun/gestes-iban.js';
+import { initiales, masquerIban, correspond, verifierChantierFiche, verifierChantierCreation, champsChantierModifies, motifChangementIban, texteHistoriqueIban, MESSAGE_IBAN_RETIRE, LIBELLE_STATUT_CHANTIER, OBJET_DU_VOLET, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi } from './logique-appli.js';
 
 export const ONGLETS = Object.freeze([['fournisseurs', 'Fournisseurs', 'building-2'], ['chantiers', 'Chantiers', 'folder-kanban'], ['articles', 'Articles', 'tag']]);
 const TITRE = Object.fromEntries(ONGLETS.map(([id, libelle]) => [id, libelle]));
@@ -26,11 +29,10 @@ const VIDE_SANS_PLUS = { fournisseurs: 'Aucun fournisseur pour l’instant. Ils 
 const PLUS = { fournisseurs: ['nouveau-fournisseur', 'Fournisseur'], chantiers: ['nouveau-chantier', 'Chantier'] };
 const VIDE = { fournisseurs: 'Aucun fournisseur pour l’instant. Ils naissent des factures lues, ou du bouton « + Fournisseur ».', chantiers: 'Aucun chantier pour l’instant. Ajoute le premier avec le bouton « + Chantier ».', articles: 'Aucun article pour l’instant. Ils naissent des lignes des factures.' };
 const ERREUR = { fournisseurs: 'Impossible de lire les fournisseurs. Vérifie ta connexion, puis réessaie.', chantiers: 'Impossible de lire les chantiers. Vérifie ta connexion, puis réessaie.', articles: 'Impossible de lire les articles. Vérifie ta connexion, puis réessaie.' };
-const NOTE_FOURNISSEUR = 'Le nom, le SIREN, les agences et l’e-mail viennent des factures lues : ils ne se modifient pas ici pour l’instant. L’IBAN ne se saisit pas ici : il est lu sur les factures, puis confirmé après vérification.';
-const NOTE_CONFIRME = 'Si le fournisseur t’annonce un nouvel IBAN, signale-le : l’ancien ne sera plus reconnu.';
-const NOTE_SANS_CONFIRMATION = 'Cet IBAN n’a jamais été confirmé : il n’y a rien à signaler ici. Chaque facture reste contrôlée (IBAN nouveau ou changé = alerte).';
+const NOTE_FOURNISSEUR = 'Le nom, le SIREN, les agences et l’e-mail viennent des factures lues : ils ne se modifient pas ici pour l’instant.';
+const NOTE_VERIFIE = 'Si le fournisseur t’annonce un nouvel IBAN, clique sur « Le fournisseur a changé d’IBAN » : l’IBAN vérifié deviendra un ancien IBAN.';
+const NOTE_A_VERIFIER = 'Un IBAN à vérifier ou suspect se vérifie avec « J’ai vérifié / J’ai appelé ». Chaque facture reste contrôlée (IBAN nouveau ou changé = alerte).';
 const NOTE_PERIMEE = 'La liste n’a pas pu être relue : elle n’est peut-être pas à jour.';
-const LIBELLE_SIGNALER = 'Signaler un changement d’IBAN';
 const TELEPHONE = '(max-width: 767px)';
 const CLASSE_PAGE_FIGEE = 'af-volet-ouvert'; // posée sur <html> : sur téléphone, la page ne défile pas derrière le volet (css/achatsfactures-appli.css)
 
@@ -274,6 +276,30 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     })));
   }
 
+  /** Ce qu'on sait de la date d'un IBAN : vérifié le…, sinon vu le… */
+  const dateIban = (x) => (x.etat === 'verifie' && x.verifieLe ? `vérifié le ${dateFr(x.verifieLe)}` : x.vuLe ? `vu le ${dateFr(x.vuLe)}` : '');
+
+  /** Le bouton « J'ai vérifié / J'ai appelé » pour UN IBAN de la fiche. */
+  const boutonVerifier = (fo, x, petit = false) => h('button', {
+    type: 'button', class: `bouton bouton-secondaire${petit ? ' bouton-petit' : ''}`, dataset: { action: 'verifier-iban', iban: x.iban },
+    'aria-label': `${LIBELLE_FENETRE} : IBAN ${masquerIban(x.iban)}`, onclick: () => { void verifierIban(fo, x); },
+  }, icone('phone', { taille: petit ? 14 : 16 }), LIBELLE_FENETRE);
+
+  /** La valeur de la ligne « IBAN » : l'IBAN montré (masqué), sa pastille, et « + N autres » qui déplie la liste des IBAN du fournisseur. */
+  function valeurIban(fo, liste) {
+    if (!fo.ibansLus) return 'Non lu';
+    if (!fo.montre) return '—';
+    const autres = fo.ibans.length - 1;
+    const bouton = autres > 0 ? h('button', {
+      type: 'button', class: 'af-autres-iban', 'aria-expanded': 'false', dataset: { action: 'autres-iban' },
+      onclick: (ev) => { const ouvert = liste.hidden; liste.hidden = !ouvert; ev.currentTarget.setAttribute('aria-expanded', String(ouvert)); },
+    }, `+ ${autres} ${autres > 1 ? 'autres' : 'autre'}`) : null;
+    const raison = fo.montre.etat !== 'verifie' && fo.montre.raison ? h('span', { class: `aide af-raison-iban${['suspect', 'faux'].includes(fo.montre.etat) ? ' erreur' : ''}`, dataset: { role: 'raison-iban' } }, fo.montre.raison) : null;
+    // Tout dans la même case (la liste dépliée comprise) : la fiche peut se redessiner sans rien perdre.
+    return h('span', { class: 'af-iban-bloc' }, h('span', { class: 'af-iban-montre' }, h('span', { class: 'af-iban', dataset: { role: 'iban-montre' } }, masquerIban(fo.montre.iban)),
+      pastilleIban(fo.montre.etat), bouton), raison, liste);
+  }
+
   function dessinerFournisseur() {
     teteFiche('fournisseurs');
     const e = etatFournisseurs();
@@ -281,52 +307,77 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     if (!fo) { if (e.etat === 'chargement' || e.etat === 'vide') remplir(corps, roue()); else if (e.etat === 'erreur') ficheIllisible('fournisseurs'); else introuvable('fournisseurs'); return; }
     const agences = fo.agences.map((a) => [a.nom_agence, a.ville].filter(Boolean).join(' · ') || (a.siret ? `SIRET ${a.siret}` : 'Agence')).join(' ; ') || '—';
     const villes = [...new Set(fo.agences.map((a) => a.ville?.trim()).filter(Boolean))].join(', ') || '—';
-    // L'IBAN (masqué) a sa case à lui ; « confirmé ou non » est dit sur la ligne suivante : rien n'est coupé, même sur téléphone.
-    const ibanTexte = !fo.ibansLus ? 'Non lu' : fo.iban ? masquerIban(fo.iban) : '—';
-    const confirmeTexte = !fo.ibansLus ? 'Non lu' : fo.confirmation ? `Oui, le ${dateFr(fo.confirmation.confirme_le)}` : fo.iban ? 'Non, jamais' : '—';
-    const signaler = fo.confirmation ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'signaler-iban' }, onclick: () => { void signalerChangementIban(fo); } }, icone('triangle-alert', { taille: 16 }), LIBELLE_SIGNALER) : null;
+    // Tous les IBAN du fournisseur, chacun avec sa pastille, sa raison, sa date et, s'il est à vérifier, son bouton : dépliée par « + N autres ».
+    const liste = h('ul', { class: 'af-liste-ibans', hidden: true, dataset: { role: 'ibans-fournisseur' } }, fo.ibans.map((x) => h('li', { dataset: { iban: x.iban, etat: x.etat } },
+      h('span', { class: 'af-iban' }, masquerIban(x.iban)), pastilleIban(x.etat),
+      x.raison && x.etat !== 'verifie' ? h('span', { class: 'aide', dataset: { role: 'raison' } }, x.raison) : null,
+      h('span', { class: 'aide' }, dateIban(x)), avecBouton(x.etat) ? boutonVerifier(fo, x, true) : null)));
+    const aFaire = fo.ibansLus ? fo.ibans.find((x) => aVerifier(x.etat)) ?? null : null;
+    // Sans IBAN à vérifier, le bouton vise l'IBAN vérifié montré : on peut le déclarer faux (relecture Fable PR 808).
+    const viseBouton = aFaire ?? (fo.ibansLus && fo.montre?.etat === 'verifie' ? fo.montre : null);
+    const actions = [
+      viseBouton ? boutonVerifier(fo, viseBouton) : null,
+      fo.ibansLus && fo.confirmation ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'iban-change' }, onclick: () => { void changerIban(fo); } }, icone('triangle-alert', { taille: 16 }), LIBELLE_CHANGE) : null,
+    ].filter(Boolean);
     const fiche = creerFiche({
       lignes: selonBase('fournisseurs', [
         { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: fo.nom }, { cle: 'siren', champBase: 'siren', libelle: 'SIREN', valeur: fo.siren ?? '—' },
         { cle: 'agences', libelle: 'Agence(s)', valeur: agences }, ...lignesSiret(fo.agences), { cle: 'adresse', libelle: 'Adresse', valeur: villes }, { cle: 'email', libelle: 'E-mail', valeur: fo.email ?? '—' },
-        { cle: 'iban', libelle: 'IBAN', valeur: ibanTexte, classe: 'af-iban' }, { cle: 'iban-confirme', libelle: 'IBAN confirmé', valeur: confirmeTexte },
+        { cle: 'iban', libelle: 'IBAN', valeur: valeurIban(fo, liste), cadenas: PHRASE_IBAN },
         { cle: 'nb', libelle: 'Nombre de factures', valeur: fo.nbFactures === null ? '—' : String(fo.nbFactures) }, { cle: 'derniere', libelle: 'Dernière facture', valeur: fo.derniere ? dateFr(fo.derniere) : '—' },
       ]),
-      note: `${NOTE_FOURNISSEUR} ${fo.confirmation ? NOTE_CONFIRME : fo.iban && fo.ibansLus ? NOTE_SANS_CONFIRMATION : ''}`.trim(),
-      actionsLecture: signaler ? [signaler] : [],
+      note: `${NOTE_FOURNISSEUR} ${aFaire ? NOTE_A_VERIFIER : fo.confirmation && fo.ibansLus ? NOTE_VERIFIE : ''}`.trim(),
+      actionsLecture: actions,
     });
     const alerte = fo.changement ? h('div', { class: 'af-alerte', role: 'status', dataset: { role: 'alerte-iban-fiche' } }, icone('triangle-alert', { taille: 16 }),
       h('div', {}, h('b', {}, `L’IBAN a été changé le ${dateFr(fo.changement.date)}`), h('span', {}, 'Ses prochaines factures portent une alerte orange : appelle le fournisseur sur un numéro que tu connais déjà avant de payer.'))) : null;
     const historique = fo.historique.length ? [h('p', { class: 'af-titre-sec' }, 'Historique des IBAN'),
       h('ul', { class: 'af-histo', dataset: { role: 'historique-iban' } }, fo.historique.map((c) => h('li', {}, h('span', { class: 'af-iban' }, masquerIban(c.iban)),
-        h('span', { class: 'aide' }, c.revoque_le ? `révoqué le ${dateFr(c.revoque_le)}` : `confirmé le ${dateFr(c.confirme_le)}`))))] : null;
+        h('span', { class: 'aide', dataset: { role: 'date-historique' } }, texteHistoriqueIban(c)))))] : null;
     remplir(corps, titreFiche(fo.nom, 'Fiche fournisseur', initiales(fo.nom)), alerte, fiche.element, historique);
   }
 
+  let fenetreIbanOuverte = false;
+  /** « J'ai vérifié / J'ai appelé » : LA fenêtre commune (la même que l'écran Fournisseurs). Après un succès : message court, fiche relue. Un refus est dit dans la fenêtre. */
+  async function verifierIban(fo, x) {
+    if (fenetreIbanOuverte) return;
+    fenetreIbanOuverte = true;
+    try {
+      const g = donnees().gestesIban();
+      const cible = cibleIban(fo, x);
+      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), limites: { exact: g.reponseMax(cible, 'exact'), faux: g.reponseMax(cible, 'faux') }, exact: (reponse) => g.exact(cible, reponse), faux: (reponse) => g.faux(cible, reponse) });
+      if (!r || !vivant) return;
+      toast(messageApres(r), { duree: DUREE_MESSAGE });
+      await rechargerFournisseurs();
+      if (vivant) { dessiner(); surEcriture(); }
+    } finally { fenetreIbanOuverte = false; }
+  }
+
   /**
-   * « Signaler un changement d'IBAN » : après une confirmation explicite, l'ancienne confirmation est révoquée (action existante). Rien d'autre n'est écrit : le nouvel IBAN sera lu sur la
-   * prochaine facture, puis confirmé après vérification. Si la personne écrit l'IBAN qu'on lui annonce, seule sa forme masquée va dans le motif (jamais l'IBAN entier).
+   * « Le fournisseur a changé d'IBAN » : après une validation explicite, l'IBAN vérifié devient « Ancien IBAN » (porte `iban_change` ; webhook `revoquer_iban` chez Supabase).
+   * Rien d'autre n'est écrit : le nouvel IBAN sera lu sur la prochaine facture, puis vérifié. Si la personne écrit l'IBAN qu'on lui annonce, seule sa forme masquée va dans le motif.
    * La fenêtre reste ouverte si le serveur refuse (son message y est dit).
    */
-  async function signalerChangementIban(fo) {
+  async function changerIban(fo) {
+    const ancien = fo.confirmation.iban;
     const champ = h('input', { type: 'text', class: 'champ af-iban', placeholder: 'FR76 …', 'aria-label': 'Nouvel IBAN annoncé (facultatif)', autocomplete: 'off', spellcheck: false, dataset: { champ: 'nouvel-iban' } });
     const r = await fenetreAction({
-      titre: 'Signaler un changement d’IBAN ?', libelle: 'Retirer l’ancien IBAN',
+      titre: `${LIBELLE_CHANGE} ?`, libelle: LIBELLE_CHANGE,
       contenu: () => [
-        h('p', {}, `L’IBAN confirmé de ${fo.nom} (${masquerIban(fo.iban)}) ne sera plus reconnu : ses prochaines factures porteront une alerte orange. Le nouvel IBAN sera lu sur sa prochaine facture, puis confirmé après vérification.`),
+        h('p', {}, `L’IBAN vérifié de ${fo.nom} (${masquerIban(ancien)}) deviendra un ancien IBAN : ses prochaines factures porteront une alerte orange. Le nouvel IBAN sera lu sur sa prochaine facture, puis sera à vérifier.`),
         h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Nouvel IBAN annoncé (facultatif)'), champ),
-        h('p', { class: 'aide' }, 'Il sert seulement de trace : il n’est gardé que masqué (4 premiers et 4 derniers caractères), et il n’est pas confirmé.')],
+        h('p', { class: 'aide' }, 'Il sert seulement de trace : il n’est gardé que masqué (4 premiers et 4 derniers caractères), et il n’est pas vérifié.')],
       executer: async () => {
         const nouveau = normaliserIban(champ.value);
         if (nouveau && !ibanValide(nouveau)) throw new Error('Cet IBAN n’est pas valide (format ou clé de contrôle) : vérifie les caractères, ou laisse le champ vide.');
-        if (nouveau && nouveau === normaliserIban(fo.iban)) throw new Error('C’est l’IBAN déjà confirmé : il n’y a pas de changement à signaler.');
-        await donnees().revoquerIban(fo.confirmation.id, motifChangementIban(nouveau));
+        if (nouveau && nouveau === normaliserIban(ancien)) throw new Error('C’est l’IBAN déjà vérifié : il n’y a pas de changement à noter.');
+        await donnees().gestesIban().change(fo.confirmation.id, motifChangementIban(nouveau));
       },
     });
     if (!r?.ok || !vivant) return;
     toast(MESSAGE_IBAN_RETIRE, { duree: DUREE_MESSAGE });
-    for (const b of corps.querySelectorAll('[data-action="signaler-iban"]')) b.disabled = true; // c'est fait : pas de second signalement pendant la relecture
-    await rechargerFournisseurs(); // en échec : la fiche dit « impossible de lire » avec « Réessayer », jamais « introuvable » ni l'ancien IBAN « confirmé »
+    for (const b of corps.querySelectorAll('[data-action="iban-change"]')) b.disabled = true; // c'est fait : pas de second geste pendant la relecture
+    await rechargerFournisseurs(); // en échec : la fiche dit « impossible de lire » avec « Réessayer », jamais « introuvable » ni l'ancien IBAN « vérifié »
     if (vivant) { dessiner(); surEcriture(); }
   }
 
@@ -344,7 +395,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
         { cle: 'siret', libelle: 'SIRET', valeur: lus.siret, modifiable: true, placeholder: '14 chiffres' }, { cle: 'siren', libelle: 'SIREN', valeur: lus.siren, modifiable: true, placeholder: '9 chiffres' },
         { cle: 'nom_agence', libelle: 'Agence', valeur: lus.nom_agence, modifiable: true, placeholder: 'Par exemple « Agence Nord »' }, { cle: 'ville', libelle: 'Ville', valeur: lus.ville, modifiable: true, placeholder: 'Ville de l’agence' },
       ],
-      note: 'L’IBAN ne se saisit pas ici : il est lu sur les factures, puis confirmé après vérification.',
+      note: PHRASE_IBAN,
       surAnnuler: () => { if (f) fermer(); else { vue = 'liste'; depuisFacture = null; dessiner(); } },
       surEnregistrer: async (v) => {
         const probleme = verifierChampsAgence(v);

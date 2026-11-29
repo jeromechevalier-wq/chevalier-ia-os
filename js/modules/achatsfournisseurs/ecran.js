@@ -1,17 +1,23 @@
-// Écran « Fournisseurs » (module Achats) : UN tableau, une ligne par fournisseur et IBAN (à vérifier, en alerte, révoqués, confirmés), avec la barre commune des listes
-// (recherche, Filtres, tri), le bouton « Exporter » et le menu « … » de chaque ligne (confirmer ou révoquer un IBAN : l'écriture passe par les actions métier, jamais par le navigateur).
-// Pas de boutons de vue Kanban/Liste/Archives (rien à archiver : écart voulu) ni de « + Fournisseur » : les fournisseurs naissent des factures lues.
+// Écran « Fournisseurs » (module Achats), refondu par la PR A15-2 (29/11/2026) avec les mots du lexique IBAN (docs/consignes-ui.md) :
+//  - UNE ligne par fournisseur : nom, SIREN, la pastille de son IBAN le plus à risque (IBAN faux, IBAN suspect, IBAN à vérifier, ancien IBAN, IBAN vérifié), l'IBAN montré
+//    (le dernier vérifié, sinon le plus récent vu) et « + N autres » (dépliable : chaque IBAN avec sa pastille) ;
+//  - un cadre rouge « IBAN suspects » en haut (absent sans IBAN suspect), chacun avec sa raison et le bouton « J'ai vérifié / J'ai appelé » ;
+//  - le bouton visible « J'ai vérifié / J'ai appelé » sur chaque IBAN suspect ou à vérifier : il ouvre LA fenêtre commune des Achats (achatscommun/fenetre-iban.js) ;
+//  - la barre commune des listes (recherche, Filtres par état, tri), « Exporter » (une ligne par IBAN, sans l'IBAN), le compteur.
+// Pas de boutons de vue Kanban/Liste/Archives (liste de référence, rien à archiver : écart voulu, décision A22) ni de « + Fournisseur » : les fournisseurs naissent des factures lues.
 // Cinq états à l'écran : chargement, accès à régler (non réglé, badge à renouveler, réglages illisibles), erreur de lecture (« Réessayer »), liste vide, liste sans résultat (« Tout effacer »).
-import { h, icone, remplir, vider, toast, dialogue, ouvrirMenu, iconeInfo, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { h, icone, remplir, vider, toast, dialogue, iconeInfo, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { enteteListe, barreListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
+import { fenetreIban, pastilleIban } from '../achatscommun/fenetre-iban.js';
+import { LIBELLE_FENETRE, avecBouton, messageApres } from '../achatscommun/gestes-iban.js';
 import {
-  actionsLigne, CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, criteresFournisseursActifs, detailsEtat, ETATS_FOURNISSEUR, filtrerFournisseurs, fusionner, ibanLisible,
-  lireTriFournisseurs, LIBELLE_ACTION, LIBELLE_ETAT_FOURNISSEUR, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteCompteur, trierFournisseurs, dateFr,
+  CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, cibleDe, criteresFournisseursActifs, ETATS_FOURNISSEUR, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects,
+  lignesIban, lireTriFournisseurs, LIBELLE_ETAT_FOURNISSEUR, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr,
 } from './logique.js';
-import { lireFournisseurs, confirmerIban, revoquerIban } from './donnees.js';
+import { lireFournisseurs, gestesIban } from './donnees.js';
 import { exporterLignes } from './export.js';
 import { TEXTE_RIEN_A_EXPORTER } from './csv.js';
 
@@ -20,11 +26,12 @@ export const AIDE = 'Les fournisseurs de l’espace et leurs IBAN, lus dans la b
 export const MESSAGE_ERREUR_LECTURE = 'Impossible de charger les fournisseurs. Vérifie ta connexion, puis réessaie.';
 export const TEXTE_VIDE = 'Aucun IBAN de fournisseur pour l’instant. Ils apparaissent quand une facture dont le fournisseur est identifié est lue.';
 export const TEXTE_SANS_RESULTAT = 'Aucun fournisseur ne correspond à ta recherche.';
-export const TEXTE_EXPLICATION = '« Confirmé » veut dire : une personne a vérifié cet IBAN pour ce fournisseur (appel à un numéro connu, RIB papier…). Cela ne rend pas le fournisseur sûr. Un fournisseur sans fiche (SIREN non lu sur ses factures) n’apparaît pas ici.';
+export const TEXTE_EXPLICATION = '« IBAN vérifié » veut dire : une personne a vérifié cet IBAN pour ce fournisseur (appel à un numéro connu, RIB papier…). Cela ne rend pas le fournisseur sûr. Chaque IBAN nouveau reste « IBAN à vérifier » tant que personne ne l’a vérifié. Un fournisseur sans fiche (SIREN non lu sur ses factures) n’apparaît pas ici.';
+export const TITRE_SUSPECTS = 'IBAN suspects';
+// Messages courts après un geste (mots du lexique IBAN) : communs aux Achats (achatscommun/gestes-iban.js).
+export { MESSAGE_VERIFIE, MESSAGE_DEJA_VERIFIE, MESSAGE_FAUX } from '../achatscommun/gestes-iban.js';
 export const PREFERENCE_TRI = 'tri.achatsfournisseurs';
 const NB_COLONNES = 5;
-const CLASSE_ETAT = { a_verifier: 'etat-attention', alerte: 'etat-retard', revoque: 'etat-retard', confirme: 'etat-succes' };
-const ICONE_ACTION = { confirmer: 'circle-check', confirmer_quand_meme: 'circle-check', reconfirmer: 'circle-check', revoquer: 'x' };
 
 /** Carte d'état d'accès : mêmes attributs que l'écran d'état commun (data-role « achats-etat », bouton « Revérifier » ou « Réessayer »). */
 function carteAcces(etat, relancer) {
@@ -81,9 +88,9 @@ async function fenetreFiltres(criteres) {
 
 /**
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
- * `lire`, `confirmer`, `revoquer`, `verifier` se remplacent dans les tests.
+ * `lire`, `gestes` (promesse des gestes IBAN : { possibilites, exact, faux }), `verifier` se remplacent dans les tests.
  */
-export function rendreEcran(conteneur, { lire = lireFournisseurs, confirmer = confirmerIban, revoquer = revoquerIban, verifier = verifierAcces } = {}) {
+export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = gestesIban, verifier = verifierAcces } = {}) {
   const page = h('div', { class: 'page page-liste page-fournisseurs', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
@@ -91,12 +98,11 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, confirmer = co
   let toutes = [];
   let criteres = { ...CRITERES_FOURNISSEURS_VIDES };
   let tri = lireTriFournisseurs(lirePreference(PREFERENCE_TRI, ''));
-  let saisie = null; // { type: 'confirmer' | 'revoquer', cle }
-  let formulaire = null; // le formulaire ouvert (gardé d'un redessin à l'autre : le texte tapé ne se perd pas)
-  let enCours = false;
+  const deplies = new Set(); // fournisseurs dont « + N autres » est déplié (gardé d'une relecture à l'autre)
+  let fenetreOuverte = false;
   let rafraichissement = 0; // numéro de la dernière lecture : une lecture plus ancienne qui arrive après est ignorée
 
-  const entete = (compteurListe = null, actions = []) => enteteListe({ titre: h('div', { class: 'titre-avec-aide' }, h('h1', {}, TITRE), iconeInfo(TEXTE_EXPLICATION, 'fournisseurs et IBAN confirmés')), compteur: compteurListe, actions });
+  const entete = (compteurListe = null, actions = []) => enteteListe({ titre: h('div', { class: 'titre-avec-aide' }, h('h1', {}, TITRE), iconeInfo(TEXTE_EXPLICATION, 'fournisseurs et état de leurs IBAN')), compteur: compteurListe, actions });
 
   function montrerChargement() {
     remplir(page, entete(), h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT)));
@@ -131,13 +137,13 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, confirmer = co
       return;
     }
     if (!vivant || numero !== rafraichissement) return;
-    toutes = fusionner(r.file, r.confirmations);
+    toutes = fournisseursDepuis(lignesIban(r.file, r.confirmations, r.faux));
     if (silencieux && zone) { avis.textContent = r.message; avis.hidden = !r.message; dessinerZone(); return; }
     dessinerPage(r.message);
   }
 
   // ---- la page (après une lecture réussie)
-  let zone = null; let compteur = null; let boutonExport = null; let zonePastilles = null; let boutonFiltres = null; let barre = null; let avis = null; let avisErreur = null; let champRecherche = null;
+  let zone = null; let cadre = null; let compteur = null; let boutonExport = null; let zonePastilles = null; let boutonFiltres = null; let barre = null; let avis = null; let champRecherche = null;
 
   function majFiltres() {
     const n = nombreFiltresFournisseurs(criteres);
@@ -148,107 +154,77 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, confirmer = co
       nombreFiltresFournisseurs(criteres) > 1 ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { criteres = { ...criteres, etats: [] }; dessinerZone(); } }, 'Tout effacer') : null);
   }
 
-  function fermerFormulaire() { saisie = null; formulaire = null; dessinerZone(); }
-
-  function ouvrir(type, ligne) {
-    if (saisie?.cle === ligne.cle && saisie.type === type) return; // déjà ouvert : on garde le texte déjà tapé
-    saisie = { type, cle: ligne.cle };
-    formulaire = construireFormulaire(type, ligne);
-    dessinerZone();
-    formulaire.champ.focus();
-  }
-
-  /** Formulaire placé SOUS la ligne cliquée : il rappelle de quoi on parle (nom, SIREN, IBAN en entier) avant de demander le texte. */
-  function construireFormulaire(type, l) {
-    let libelle; let bouton; let alerte = null;
-    if (type === 'revoquer') {
-      libelle = 'Pourquoi révoquer cette confirmation ? (obligatoire)'; bouton = 'Révoquer';
-    } else {
-      const e = actionsLigne(l);
-      const direct = e[0] === 'confirmer';
-      libelle = direct ? 'Comment as-tu vérifié cet IBAN ? (obligatoire)' : 'Pourquoi confirmer malgré l’alerte, et comment as-tu vérifié ? (obligatoire)';
-      bouton = direct ? 'Confirmer cet IBAN' : 'Confirmer quand même';
-      alerte = direct ? null : detailsEtat(l).find((d) => d.erreur)?.texte ?? null;
-    }
-    const champ = h('textarea', { class: 'champ', rows: 2, maxLength: 500, 'aria-label': libelle });
-    const erreur = h('p', { class: 'erreur', role: 'alert', dataset: { role: 'erreur-action' } });
-    const valider = h('button', { type: 'submit', class: 'bouton bouton-principal' }, bouton);
-    const annuler = h('button', { type: 'button', class: 'bouton bouton-secondaire', onclick: fermerFormulaire }, 'Annuler');
-    const el = h('form', { class: 'carte-section formulaire-iban', dataset: { role: 'formulaire-iban', type }, onsubmit: (ev) => { ev.preventDefault(); envoyer(); } },
-      h('p', {}, h('strong', {}, l.nom ?? 'Fournisseur sans nom'), ` · SIREN ${l.siren}`, h('br'), 'IBAN ', h('span', { class: 'iban-complet' }, ibanLisible(l.iban))),
-      alerte ? h('p', { class: 'erreur', role: 'alert' }, alerte) : null,
-      h('label', { class: 'champ-etiquette' }, libelle, champ), erreur,
-      h('div', { class: 'page-actions' }, valider, annuler));
-    return { el, champ, erreur, valider, annuler, bouton };
-  }
-
-  function majFormulaire() {
-    if (!formulaire) return;
-    formulaire.valider.disabled = enCours;
-    formulaire.valider.textContent = enCours ? 'Envoi…' : formulaire.bouton;
-    formulaire.annuler.disabled = enCours;
-    formulaire.champ.disabled = enCours;
-  }
-
-  async function envoyer() {
-    if (!saisie || !formulaire || enCours) return;
-    enCours = true; formulaire.erreur.textContent = ''; if (avisErreur) { avisErreur.textContent = ''; avisErreur.hidden = true; } majFormulaire();
-    const { type, cle } = saisie;
-    const texte = formulaire.champ.value;
+  /** « J'ai vérifié / J'ai appelé » : LA fenêtre commune. Après un succès : message court, liste relue. Un refus est dit dans la fenêtre (qui reste ouverte). */
+  async function verifierIban(f, l) {
+    if (fenetreOuverte) return;
+    fenetreOuverte = true;
     try {
-      const l = toutes.find((x) => x.cle === cle);
-      if (type === 'confirmer') {
-        // La ligne à vérifier d'origine est passée telle quelle : elle porte la facture qui sert de support à la confirmation.
-        if (!l || l.source.type !== 'a_verifier') throw new Error('Cette ligne n’existe plus : la liste va être relue.');
-        const r = await confirmer(l.source.ligne, texte);
-        toast(r?.existait ? 'Cet IBAN était déjà confirmé' : 'IBAN confirmé');
-      } else {
-        if (!l || l.source.type !== 'confirme') throw new Error('Cette ligne n’existe plus : la liste va être relue.');
-        await revoquer(l.source.confirmation.id, texte);
-        toast('Confirmation révoquée');
-      }
-      saisie = null; formulaire = null; enCours = false;
-      if (vivant) { dessinerZone(); await charger(true); }
-    } catch (e) {
-      enCours = false;
+      let g;
+      try { g = await gestes(); } catch (e) { toast(e instanceof Error && e.message ? e.message : MESSAGE_ERREUR_LECTURE, { type: 'erreur' }); return; }
       if (!vivant) return;
-      const texteErreur = e instanceof Error && e.message ? e.message : 'Une erreur est survenue, réessaie dans un instant.';
-      if (avisErreur) { avisErreur.textContent = texteErreur; avisErreur.hidden = false; } // reste affiché même si la ligne disparaît à la relecture
-      if (formulaire) { formulaire.erreur.textContent = texteErreur; majFormulaire(); }
-      charger(true); // un autre utilisateur a pu agir entre-temps : on relit, la saisie reste
-    }
+      const cible = cibleDe(f, l);
+      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), limites: { exact: g.reponseMax(cible, 'exact'), faux: g.reponseMax(cible, 'faux') }, exact: (reponse) => g.exact(cible, reponse), faux: (reponse) => g.faux(cible, reponse) });
+      if (!r || !vivant) return;
+      toast(messageApres(r));
+      await charger(true);
+    } finally { fenetreOuverte = false; }
   }
 
-  function menuLigne(l) {
-    const actions = actionsLigne(l);
-    if (!actions.length) return null;
-    const nom = l.nom ?? 'Fournisseur sans nom';
-    return h('button', {
-      type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${nom}`, 'aria-haspopup': 'menu', disabled: enCours, dataset: { action: 'menu-fournisseur' },
-      onclick: (e) => ouvrirMenu(e.currentTarget, actions.map((a) => ({ libelle: LIBELLE_ACTION[a], icone: ICONE_ACTION[a], action: () => ouvrir(a === 'revoquer' ? 'revoquer' : 'confirmer', l) }))),
-    }, icone('ellipsis', { taille: 16 }));
-  }
+  const boutonVerifier = (f, l) => h('button', {
+    type: 'button', class: 'bouton bouton-secondaire bouton-petit bouton-verifier-iban', dataset: { action: 'verifier-iban', iban: l.iban },
+    'aria-label': `${LIBELLE_FENETRE} : ${f.nom ?? 'fournisseur sans nom'}, IBAN ${ibanLisible(l.iban)}`, onclick: () => { void verifierIban(f, l); },
+  }, icone('phone', { taille: 14 }), LIBELLE_FENETRE);
 
-  function ligneTableau(l) {
-    const details = detailsEtat(l);
-    const factures = l.source.type === 'a_verifier'
-      ? [String(l.nbFactures), l.derniere ? h('span', { class: 'aide' }, ` · dernière le ${dateFr(l.derniere)}`) : null]
-      : '—';
-    const rangs = [h('tr', { class: 'ligne-liste', dataset: { cle: l.cle, etat: l.etat } },
-      h('td', { dataset: { libelle: 'Fournisseur' } }, h('span', { class: 'cellule-nom' }, l.nom ?? '—'), h('span', { class: 'aide' }, ` · SIREN ${l.siren}`)),
-      h('td', { class: 'col-iban', dataset: { libelle: 'IBAN' } }, ibanLisible(l.iban)),
-      h('td', { dataset: { libelle: 'État' } }, h('span', { class: `etat-fournisseur ${CLASSE_ETAT[l.etat]}`, dataset: { role: 'etat' } }, LIBELLE_ETAT_FOURNISSEUR[l.etat]),
-        details.map((d) => h('span', { class: `detail-etat${d.erreur ? ' erreur' : ''}` }, d.texte))),
+  /** Ce qu'on sait de la date d'un IBAN : vérifié le…, sinon vu le… */
+  const dateIban = (l) => (l.etat === 'verifie' && l.verifieLe ? `vérifié le ${dateFr(l.verifieLe)}` : l.vuLe ? `vu le ${dateFr(l.vuLe)}` : '');
+
+  const cellEtat = (etat, raison) => [pastilleIban(etat),
+    raison ? h('span', { class: `detail-etat${etat === 'suspect' || etat === 'faux' ? ' erreur' : ''}`, dataset: { role: 'raison' } }, raison) : null];
+
+  function ligneTableau(f) {
+    const deplie = deplies.has(f.cle);
+    const autres = f.autres > 0 ? h('button', {
+      type: 'button', class: 'bouton-autres-iban', 'aria-expanded': deplie ? 'true' : 'false', dataset: { action: 'autres-iban' },
+      onclick: () => { if (deplie) deplies.delete(f.cle); else deplies.add(f.cle); dessinerZone(); },
+    }, texteAutres(f.autres)) : null;
+    const factures = f.nbFactures === null ? '—' : [String(f.nbFactures), f.derniere ? h('span', { class: 'aide' }, ` · dernière le ${dateFr(f.derniere)}`) : null];
+    // Le bouton de la ligne vise son IBAN le plus à risque parmi ceux à vérifier ; sinon l'IBAN vérifié montré (pour pouvoir le déclarer faux, relecture Fable PR 808).
+    // Les autres IBAN ont leur bouton dans la liste dépliée.
+    const cible = f.aVerifier[0] ?? (f.montre?.etat === 'verifie' ? f.montre : null);
+    const rangs = [h('tr', { class: 'ligne-liste', dataset: { cle: f.cle, etat: f.etat } },
+      h('td', { dataset: { libelle: 'Fournisseur' } }, h('span', { class: 'cellule-nom' }, f.nom ?? '—'), h('span', { class: 'aide' }, ` · SIREN ${f.siren ?? '—'}`)),
+      h('td', { class: 'col-iban', dataset: { libelle: 'IBAN' } }, h('span', { class: 'iban-complet', dataset: { role: 'iban-montre' } }, ibanLisible(f.montre.iban)), autres),
+      h('td', { class: 'col-etat', dataset: { libelle: 'État' } }, cellEtat(f.etat, f.raison)),
       h('td', { class: 'col-factures', dataset: { libelle: 'Factures' } }, factures),
-      h('td', { class: 'col-actions' }, menuLigne(l)))];
-    if (saisie?.cle === l.cle && formulaire) rangs.push(h('tr', { class: 'ligne-saisie' }, h('td', { colSpan: NB_COLONNES }, formulaire.el)));
+      h('td', { class: 'col-actions' }, cible ? boutonVerifier(f, cible) : null))];
+    if (deplie) {
+      rangs.push(h('tr', { class: 'ligne-ibans' }, h('td', { colSpan: NB_COLONNES },
+        h('ul', { class: 'liste-ibans', dataset: { role: 'ibans-fournisseur' } }, f.ibans.map((l) => h('li', { dataset: { iban: l.iban, etat: l.etat } },
+          h('span', { class: 'iban-complet' }, ibanLisible(l.iban)), h('span', { class: 'liste-ibans-etat' }, cellEtat(l.etat, l.raison)), h('span', { class: 'aide' }, dateIban(l)),
+          avecBouton(l.etat) ? boutonVerifier(f, l) : null))))));
+    }
     return rangs;
   }
 
-  /** Redessine ce qui dépend des critères : compteur, bouton d'export, pastilles et tableau (la barre de recherche, elle, n'est pas recréée : on garde le curseur). */
+  /** Cadre rouge « IBAN suspects » en haut : absent sans IBAN suspect (il ne suit ni la recherche ni les filtres : il se voit toujours). */
+  function dessinerCadre() {
+    const suspects = ibansSuspects(toutes);
+    cadre.hidden = suspects.length === 0;
+    if (!suspects.length) { vider(cadre); return; }
+    remplir(cadre, h('h2', { class: 'cadre-suspects-titre' }, icone('triangle-alert', { taille: 18 }), TITRE_SUSPECTS),
+      h('ul', { class: 'cadre-suspects-liste' }, suspects.map(({ fournisseur: f, ligne: l }) => h('li', { dataset: { cle: f.cle, iban: l.iban } },
+        h('div', { class: 'cadre-suspects-texte' },
+          h('p', {}, h('strong', {}, f.nom ?? 'Fournisseur sans nom'), f.siren ? ` · SIREN ${f.siren}` : ''),
+          h('p', { class: 'iban-complet' }, ibanLisible(l.iban)),
+          h('p', { class: 'cadre-suspects-raison', dataset: { role: 'raison' } }, l.raison ?? '')),
+        boutonVerifier(f, l)))));
+  }
+
+  /** Redessine ce qui dépend des critères : cadre, compteur, bouton d'export, pastilles et tableau (la barre de recherche, elle, n'est pas recréée : on garde le curseur). */
   function dessinerZone() {
     if (!zone) return;
     const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres), tri);
+    dessinerCadre();
     compteur.textContent = toutes.length ? texteCompteur(toutes, visibles.length) : '';
     barre.style.display = toutes.length ? '' : 'none';
     boutonExport.disabled = visibles.length === 0;
@@ -284,9 +260,9 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, confirmer = co
       elements: { filtres: boutonFiltres, pastilles: zonePastilles }, tri: choixTri,
     });
     barre = b.element; champRecherche = b.champ;
-    avisErreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { role: 'erreur-envoi' } });
+    cadre = h('section', { class: 'carte-section cadre-suspects', 'aria-label': TITRE_SUSPECTS, dataset: { role: 'cadre-suspects' }, hidden: true });
     zone = h('div', { class: 'zone-affaires' });
-    remplir(page, entete(compteur, [boutonExport]), avis, avisErreur, barre, zone);
+    remplir(page, entete(compteur, [boutonExport]), avis, cadre, barre, zone);
     dessinerZone();
   }
 
