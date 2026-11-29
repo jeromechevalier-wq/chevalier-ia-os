@@ -186,11 +186,12 @@ describe('A32 changer de chantier', () => {
   })
 
   test('A32-2 corps de l’action : la facture et le NOUVEAU chantier seulement (jamais l’identité) ; nouveau chantier obligatoire et différent', () => {
-    assert.deepEqual(corpsChangementChantier('f1', 'c1', 'c2'), { facture_id: 'f1', chantier_id: 'c2' })
+    assert.deepEqual(corpsChangementChantier('f1', 'c1', 'c2'), { facture_id: 'f1', ancien_chantier_id: 'c1', chantier_id: 'c2' }) // A66 : l'ancien chantier affiché est envoyé
+    assert.throws(() => corpsChangementChantier('f1', null, 'c2'), /Relis la facture/) // A66 : jamais sans l'ancien chantier
     assert.throws(() => corpsChangementChantier('f1', 'c1', null), /Choisis le nouveau chantier/)
     assert.throws(() => corpsChangementChantier('f1', 'c1', 'c1'), (e) => e.message === PHRASE_MEME_CHANTIER)
     // Un refus qui dit que la facture a changé : la fenêtre se ferme et la facture est relue.
-    for (const c of ['facture_sans_chantier', 'liaison_facture_archivee', 'liaison_facture_non_acceptee', 'facture_introuvable']) assert.ok(CODES_CHANGEMENT_PERIME.has(c), c)
+    for (const c of ['facture_sans_chantier', 'liaison_facture_archivee', 'liaison_facture_non_acceptee', 'facture_introuvable', 'chantier_a_change']) assert.ok(CODES_CHANGEMENT_PERIME.has(c), c)
     assert.ok(!CODES_CHANGEMENT_PERIME.has('meme_chantier'))
   })
 })

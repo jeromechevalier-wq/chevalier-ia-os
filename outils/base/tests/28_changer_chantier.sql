@@ -6,6 +6,7 @@
 --         archivée, introuvable (ou d'un autre espace), sans personne, sans chantier ; le garde-fou de la table ne laisse pas retirer le chantier
 --         ni le changer sans la fonction. relier_facture_chantier refuse toujours une facture déjà reliée.
 -- Droits : porte seulement (jamais robot_reflets, indicateurs ni public), même après le 2e passage des migrations (tester.js les joue deux fois).
+-- A66 (034) : la fonction reçoit en plus l'ancien chantier attendu (2e argument) ; le refus « chantier périmé » est testé par 36_ancien_chantier_attendu.sql.
 \ir aides.inc
 
 create or replace function pg_temp.code_erreur(p_sql text) returns text language plpgsql as $$
@@ -55,7 +56,7 @@ begin
   select f.statut::text as statut, f.decide_par, f.decide_par_id, f.date_decision, f.etablissement_id, f.chantier_id into avant from public.factures f where f.id = v_f;
   perform pg_temp.egal(avant.chantier_id, v_ch1, 'A32-2 : chantier de départ');
   v_dec := (select count(*)::int from public.factures_decisions where facture_id = v_f);
-  perform public.changer_chantier_facture(v_f, v_ch2, 'bob-marqa@exemple.test');
+  perform public.changer_chantier_facture(v_f, v_ch1, v_ch2, 'bob-marqa@exemple.test');
   select f.statut::text as statut, f.decide_par, f.decide_par_id, f.date_decision, f.etablissement_id, f.chantier_id into apres from public.factures f where f.id = v_f;
   perform pg_temp.egal(apres.chantier_id, v_ch2, 'A32-2 : nouveau chantier');
   perform pg_temp.egal(apres.statut, 'acceptee', 'A32-2 : toujours acceptée');
@@ -66,7 +67,7 @@ begin
   perform pg_temp.egal((select count(*)::int from public.factures_decisions where facture_id = v_f), v_dec, 'A32-2 : aucune décision ajoutée (pas de réouverture)');
   perform pg_temp.egal((select par_ou from public.factures_identite where id = v_f), 'ecran', 'A32-2 : par où = ecran');
   -- Et on peut revenir au premier chantier.
-  perform public.changer_chantier_facture(v_f, v_ch1, 'alice-marqa@exemple.test');
+  perform public.changer_chantier_facture(v_f, v_ch2, v_ch1, 'alice-marqa@exemple.test');
   perform pg_temp.egal((select chantier_id from public.factures where id = v_f), v_ch1, 'A32-2 : retour au premier chantier');
 end $$;
 
@@ -89,26 +90,26 @@ declare v_f uuid := (select id from f28 where nom = 'C-1'); v_ch1 uuid := (selec
 begin
   v_n := (select count(*)::int from public.journal_modifications where action = 'relier_chantier' and avant ->> 'chantier_id' is not null);
   -- Forme.
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L)', v_f, (select id from f28 where nom = 'chantier-2'), ''), 'qui_obligatoire');
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, null)', v_f, (select id from f28 where nom = 'chantier-2')), 'qui_obligatoire');
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, null, %L)', v_f, 'alice-marqa@exemple.test'), 'chantier_obligatoire');
+  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', v_f, (select chantier_id from ids_a), (select id from f28 where nom = 'chantier-2'), ''), 'qui_obligatoire');
+  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, null)', v_f, (select chantier_id from ids_a), (select id from f28 where nom = 'chantier-2')), 'qui_obligatoire');
+  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, null, %L)', v_f, (select chantier_id from ids_a), 'alice-marqa@exemple.test'), 'chantier_obligatoire');
   -- La facture.
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L)', gen_random_uuid(), v_ch1, 'alice-marqa@exemple.test'), 'facture_introuvable');
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L)', (select facture_id from ids_b), v_ch1, 'alice-marqa@exemple.test'), 'facture_introuvable');
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L)', (select id from f28 where nom = 'C-2'), v_ch1, 'alice-marqa@exemple.test'), 'facture_sans_chantier');
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L)', (select id from f28 where nom = 'C-3'), v_ch1, 'alice-marqa@exemple.test'), 'liaison_facture_non_acceptee');
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L)', (select id from f28 where nom = 'C-4'), (select id from f28 where nom = 'chantier-2'), 'alice-marqa@exemple.test'), 'liaison_facture_archivee');
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L)', v_f, v_ch1, 'alice-marqa@exemple.test'), 'meme_chantier');
+  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', gen_random_uuid(), (select chantier_id from ids_a), v_ch1, 'alice-marqa@exemple.test'), 'facture_introuvable');
+  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', (select facture_id from ids_b), (select chantier_id from ids_a), v_ch1, 'alice-marqa@exemple.test'), 'facture_introuvable');
+  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', (select id from f28 where nom = 'C-2'), (select chantier_id from ids_a), v_ch1, 'alice-marqa@exemple.test'), 'facture_sans_chantier');
+  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', (select id from f28 where nom = 'C-3'), (select chantier_id from ids_a), v_ch1, 'alice-marqa@exemple.test'), 'liaison_facture_non_acceptee');
+  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', (select id from f28 where nom = 'C-4'), (select chantier_id from ids_a), (select id from f28 where nom = 'chantier-2'), 'alice-marqa@exemple.test'), 'liaison_facture_archivee');
+  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', v_f, (select chantier_id from ids_a), v_ch1, 'alice-marqa@exemple.test'), 'meme_chantier');
   -- Le chantier : inconnu, d'un autre espace (invisible : inconnu), terminé, suspendu, archivé.
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L)', v_f, gen_random_uuid(), 'alice-marqa@exemple.test'), 'chantier_introuvable');
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L)', v_f, (select chantier_id from ids_b), 'alice-marqa@exemple.test'), 'chantier_introuvable');
+  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', v_f, (select chantier_id from ids_a), gen_random_uuid(), 'alice-marqa@exemple.test'), 'chantier_introuvable');
+  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', v_f, (select chantier_id from ids_a), (select chantier_id from ids_b), 'alice-marqa@exemple.test'), 'chantier_introuvable');
   v_ch := public.creer_chantier('Chantier terminé 28', null, null, null, 0, 'termine', null, null, 'alice-marqa@exemple.test');
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L)', v_f, v_ch, 'alice-marqa@exemple.test'), 'chantier_termine');
+  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', v_f, (select chantier_id from ids_a), v_ch, 'alice-marqa@exemple.test'), 'chantier_termine');
   v_ch := public.creer_chantier('Chantier suspendu 28', null, null, null, 0, 'suspendu', null, null, 'alice-marqa@exemple.test');
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L)', v_f, v_ch, 'alice-marqa@exemple.test'), 'chantier_suspendu');
+  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', v_f, (select chantier_id from ids_a), v_ch, 'alice-marqa@exemple.test'), 'chantier_suspendu');
   v_ch := public.creer_chantier('Chantier archivé 28', null, null, null, 0, 'en_cours', null, null, 'alice-marqa@exemple.test');
   perform public.modifier_chantier(v_ch, '{"archive": true}', 'alice-marqa@exemple.test');
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L)', v_f, v_ch, 'alice-marqa@exemple.test'), 'chantier_archive');
+  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', v_f, (select chantier_id from ids_a), v_ch, 'alice-marqa@exemple.test'), 'chantier_archive');
   perform pg_temp.egal((select chantier_id from public.factures where id = v_f), v_ch1, 'A32-4 : un refus ne change rien');
   perform pg_temp.egal((select count(*)::int from public.journal_modifications where action = 'relier_chantier' and avant ->> 'chantier_id' is not null), v_n, 'A32-4 : un refus n''écrit rien au journal');
   -- relier_facture_chantier refuse toujours une facture déjà reliée (inchangé).
@@ -124,7 +125,7 @@ end $$;
 -- ------------------------------------------------------------------ Droits : porte seulement, même après le 2e passage des migrations
 reset role;
 do $$
-declare f text := 'public.changer_chantier_facture(uuid, uuid, text, uuid)';
+declare f text := 'public.changer_chantier_facture(uuid, uuid, uuid, text, uuid)'; -- A66 (034) : l'ancien chantier attendu en 2e argument
 begin
   if not has_function_privilege('porte', f, 'EXECUTE') then raise exception 'Droits : % refusée à porte', f; end if;
   if has_function_privilege('robot_reflets', f, 'EXECUTE') then raise exception 'Droits : % ouverte à robot_reflets (n8n ne change pas de chantier)', f; end if;
@@ -136,7 +137,7 @@ end $$;
 select pg_temp.entrer('espace-a', 'n8n');
 set role robot_reflets;
 do $$ begin
-  perform pg_temp.egal(pg_temp.code_erreur(format('select public.changer_chantier_facture(%L, %L, %L)', (select id from f28 where nom = 'C-1'), (select id from f28 where nom = 'chantier-2'), 'n8n')),
+  perform pg_temp.egal(pg_temp.code_erreur(format('select public.changer_chantier_facture(%L, %L, %L, %L)', (select id from f28 where nom = 'C-1'), (select chantier_id from ids_a), (select id from f28 where nom = 'chantier-2'), 'n8n')),
                        '42501', 'le robot ne lance pas changer_chantier_facture');
 end $$;
 reset role;

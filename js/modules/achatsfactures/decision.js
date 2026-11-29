@@ -74,8 +74,9 @@ export const MESSAGE_CHANTIER_CHANGE = 'Chantier de la facture changé';
 /** Base Supabase (chemin n8n) : le geste n'y existe pas ; le bouton est grisé avec cette raison (le comportement de n8n ne change pas). */
 export const RAISON_CHANGEMENT_SUPABASE = 'Pas encore possible avec cette base : pour changer de chantier, rouvre la facture puis accepte-la avec le bon chantier.';
 export const PHRASE_MEME_CHANTIER = 'C’est déjà le chantier de cette facture : choisis-en un autre.';
-/** Refus qui disent que la facture a changé depuis l'ouverture de l'écran (la fenêtre se ferme, le message s'affiche hors de la fenêtre, la facture est relue). */
-export const CODES_CHANGEMENT_PERIME = new Set(['facture_sans_chantier', 'liaison_facture_archivee', 'liaison_facture_non_acceptee', 'facture_introuvable']);
+/** Refus qui disent que la facture a changé depuis l'ouverture de l'écran (la fenêtre se ferme, le message s'affiche hors de la fenêtre, la facture est relue).
+ *  A66 (034) : `chantier_a_change` = quelqu'un a déplacé la facture entre-temps ; relue, la page montre le vrai chantier (le nouvel « Ancien »). */
+export const CODES_CHANGEMENT_PERIME = new Set(['facture_sans_chantier', 'liaison_facture_archivee', 'liaison_facture_non_acceptee', 'facture_introuvable', 'chantier_a_change']);
 
 /** Ce que l'écran propose pour changer de chantier : 'aucune' (pas acceptée, sans chantier ou archivée), 'bouton', ou 'grise' (base Supabase : bouton grisé avec sa raison). */
 export function offreChangementChantier(f, { supabase = false } = {}) {
@@ -83,11 +84,13 @@ export function offreChangementChantier(f, { supabase = false } = {}) {
   return supabase ? 'grise' : 'bouton';
 }
 
-/** Corps de l'action `changer_chantier` (sans l'action). Aucune identité. Le nouveau chantier doit être choisi et différent de l'ancien. */
+/** Corps de l'action `changer_chantier` (sans l'action). Aucune identité. Le nouveau chantier doit être choisi et différent de l'ancien.
+ *  A66 (034) : l'ancien chantier est celui que l'écran a affiché (« Ancien ») ; la base refuse (chantier_a_change) si la facture n'y est plus. */
 export function corpsChangementChantier(factureId, ancienId, nouveauId) {
+  if (!ancienId) throw new Error('Relis la facture : son chantier actuel est inconnu.');
   if (!nouveauId) throw new Error('Choisis le nouveau chantier de la facture.');
   if (nouveauId === ancienId) throw new Error(PHRASE_MEME_CHANTIER);
-  return { facture_id: factureId, chantier_id: nouveauId };
+  return { facture_id: factureId, ancien_chantier_id: ancienId, chantier_id: nouveauId };
 }
 
 // ------------------------------------------------------------------ rouvrir une facture décidée

@@ -41,8 +41,8 @@ const FONCTIONS = [
   { nom: 'decider_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_decision', 'p_etablissement_id', 'p_chantier_id', 'p_motif', 'p_alertes', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid', 'uuid', 'text', 'jsonb', 'text', 'uuid'] },
   { nom: 'rouvrir_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_motif', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'uuid'] },
   { nom: 'relier_facture_chantier', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_chantier_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'text', 'uuid'] },
-  // A32 (026) : changer le chantier d'une facture déjà reliée.
-  { nom: 'changer_chantier_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_chantier_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'text', 'uuid'] },
+  // A32 (026) : changer le chantier d'une facture déjà reliée ; A66 (034) : avec l'ancien chantier attendu.
+  { nom: 'changer_chantier_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_ancien_chantier_id', 'p_chantier_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'uuid', 'text', 'uuid'] },
   { nom: 'creer_agence_et_fournisseur', ensemble: true, composite: false, vide: false, noms: ['p_siret', 'p_siren', 'p_nom_fournisseur', 'p_nom_agence', 'p_ville', 'p_qui', 'p_qui_id', 'agence_id', 'entreprise_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'text', 'text', 'uuid'] },
   { nom: 'creer_chantier', ensemble: false, composite: false, vide: false, noms: ['p_nom', 'p_code', 'p_client', 'p_adresse', 'p_budget_ht', 'p_statut', 'p_date_debut', 'p_date_fin_prevue', 'p_qui', 'p_qui_id'], modes: [], types: ['text', 'text', 'text', 'text', 'numeric', 'text', 'date', 'date', 'text', 'uuid'] },
   { nom: 'modifier_chantier', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_champs', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'jsonb', 'text', 'uuid'] },
@@ -685,6 +685,7 @@ describe('V5 A18 : les 5 actions par la porte (écran, assistant, n8n)', () => {
 describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier, agence, chantier, articles)', () => {
   const AGENCE = '00000000-0000-4000-8000-0000000000a1';
   const CHANTIER = '00000000-0000-4000-8000-0000000000c1';
+  const ANCIEN = '00000000-0000-4000-8000-0000000000c0'; // A66 : le chantier que l'appelant a lu juste avant
   const ARTICLE = '00000000-0000-4000-8000-0000000000d1';
   const REFERENCE = '00000000-0000-4000-8000-0000000000e1';
   const ENTREPRISE = '00000000-0000-4000-8000-0000000000f1';
@@ -701,7 +702,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     ['refuser_facture', { facture_id: F, motif: 'Doublon d’une facture déjà reçue.' }, 'decider_facture'],
     ['rouvrir_facture', { facture_id: F, motif: 'Erreur de chantier.' }, 'rouvrir_facture'],
     ['relier_chantier', { facture_id: F, chantier_id: CHANTIER }, 'relier_facture_chantier'],
-    ['changer_chantier', { facture_id: F, chantier_id: CHANTIER }, 'changer_chantier_facture'],
+    ['changer_chantier', { facture_id: F, ancien_chantier_id: ANCIEN, chantier_id: CHANTIER }, 'changer_chantier_facture'],
     ['creer_agence', { nom_fournisseur: 'Matériaux Essai', siret: '12345678900011' }, 'creer_agence_et_fournisseur'],
     ['creer_chantier', { nom: 'Maison Essai', statut: 'en_cours', adresse: 'a'.repeat(300), budget_ht: 100, date_debut: '2026-12-01' }, 'creer_chantier'],
     ['modifier_chantier', { id: CHANTIER, champs: { nom: 'Maison Essai 2', budget_ht: 0, archive: true, client: null } }, 'modifier_chantier'],
@@ -877,27 +878,28 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     }
   });
 
-  test('A32-2 changer_chantier par l’écran : changer_chantier_facture(facture, nouveau chantier, qui = e-mail vérifié), par où = ecran, rôle porte', async () => {
+  test('A32-2 changer_chantier par l’écran : changer_chantier_facture(facture, ancien chantier lu, nouveau chantier, qui = e-mail vérifié), par où = ecran, rôle porte', async () => {
     const p = monter();
-    const r = await appeler(p, 'POST', '/action/changer_chantier', { entetes: NAV, corps: { facture_id: F, chantier_id: CHANTIER } });
+    const r = await appeler(p, 'POST', '/action/changer_chantier', { entetes: NAV, corps: { facture_id: F, ancien_chantier_id: ANCIEN, chantier_id: CHANTIER } });
     assert.equal(r.statut, 200, r.corps);
     assert.deepEqual(r.json(), { ok: true });
     assert.equal(p.base.sqls()[1], 'set local role porte');
     assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
-    assert.deepEqual(appelDe(p.base, 'changer_chantier_facture').valeurs, [F, CHANTIER, 'lea@exemple.fr']);
+    assert.deepEqual(appelDe(p.base, 'changer_chantier_facture').valeurs, [F, ANCIEN, CHANTIER, 'lea@exemple.fr']);
     assert.ok(!appelDe(p.base, 'decider_facture') && !appelDe(p.base, 'rouvrir_facture'), 'A32-2 : la décision n’est pas touchée');
   });
 
   test('A32-4 changer_chantier : demande mal formée refusée avant la base ; n8n refusé ; refus de la base traduits (facture non reliée, même chantier, chantier inconnu…)', async () => {
-    for (const corps of [{ facture_id: F }, { chantier_id: CHANTIER }, { facture_id: F, chantier_id: 'x' }, { facture_id: F, chantier_id: null },
-      { facture_id: F, chantier_id: CHANTIER, qui: 'pirate@exemple.test' }]) {
+    for (const corps of [{ facture_id: F, ancien_chantier_id: ANCIEN }, { ancien_chantier_id: ANCIEN, chantier_id: CHANTIER },
+      { facture_id: F, ancien_chantier_id: ANCIEN, chantier_id: 'x' }, { facture_id: F, ancien_chantier_id: ANCIEN, chantier_id: null },
+      { facture_id: F, ancien_chantier_id: 'x', chantier_id: CHANTIER }, { facture_id: F, ancien_chantier_id: ANCIEN, chantier_id: CHANTIER, qui: 'pirate@exemple.test' }]) {
       const p = monter();
       const r = await appeler(p, 'POST', '/action/changer_chantier', { entetes: NAV, corps });
       assert.equal(r.statut, 400, JSON.stringify(corps));
       assert.equal(p.base.ouvertures.n, 0);
     }
     const n = monter();
-    const rn = await appeler(n, 'POST', '/action/changer_chantier', { entetes: N8N, corps: { facture_id: F, chantier_id: CHANTIER } });
+    const rn = await appeler(n, 'POST', '/action/changer_chantier', { entetes: N8N, corps: { facture_id: F, ancien_chantier_id: ANCIEN, chantier_id: CHANTIER } });
     assert.deepEqual([rn.statut, rn.json().code], [403, 'personne_obligatoire']);
     assert.equal(n.base.ouvertures.n, 0);
     assert.ok(RPC_INTERDITES_N8N.includes('changer_chantier_facture'), 'A32 : jamais par n8n en direct');
@@ -911,14 +913,40 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
       ['liaison_facture_non_acceptee', 409, 'Seule une facture acceptée change de chantier.'],
       ['liaison_facture_archivee', 409, 'Cette facture est archivée : sors-la d’abord des archives pour changer son chantier.'],
       ['facture_introuvable', 404, MESSAGE_INTROUVABLE],
+      // A66 (034) : la facture a changé de chantier depuis la lecture de l'appelant.
+      ['chantier_a_change', 409, 'Le chantier de cette facture a changé entre-temps : relis la facture avant de la déplacer.'],
     ];
     for (const [detail, statut, message] of cas) {
       const base = fausseBase((sql) => { if (sql.includes('"changer_chantier_facture"')) throw erreurPg(detail); return { rows: [] }; });
       const p = monter({ base });
-      const r = await appeler(p, 'POST', '/action/changer_chantier', { entetes: NAV, corps: { facture_id: F, chantier_id: CHANTIER } });
+      const r = await appeler(p, 'POST', '/action/changer_chantier', { entetes: NAV, corps: { facture_id: F, ancien_chantier_id: ANCIEN, chantier_id: CHANTIER } });
       assert.deepEqual([r.statut, r.json().code, r.json().message], [statut, detail, message], detail);
       assert.ok(base.sqls().includes('rollback'), detail);
     }
+  });
+
+  test('A66-1 changer_chantier sans l’ancien chantier lu (absent ou null) : refusé AVANT la base (ancien_chantier_obligatoire), message lisible ; n8n toujours refusé d’abord', async () => {
+    for (const corps of [{ facture_id: F, chantier_id: CHANTIER }, { facture_id: F, ancien_chantier_id: null, chantier_id: CHANTIER }]) {
+      const p = monter();
+      const r = await appeler(p, 'POST', '/action/changer_chantier', { entetes: NAV, corps });
+      assert.deepEqual([r.statut, r.json().code, r.json().message], [400, 'ancien_chantier_obligatoire', 'Indique le chantier actuel de la facture, lu juste avant de la déplacer.'], JSON.stringify(corps));
+      assert.equal(p.base.ouvertures.n, 0, 'la base n’est pas ouverte');
+      const n = monter();
+      const rn = await appeler(n, 'POST', '/action/changer_chantier', { entetes: N8N, corps });
+      assert.deepEqual([rn.statut, rn.json().code], [403, 'personne_obligatoire'], 'n8n : refusé comme avant');
+      assert.equal(n.base.ouvertures.n, 0);
+    }
+  });
+
+  test('A66-2 changer_chantier : la base dit chantier_a_change → 409, code et phrase lisibles (jamais le texte de pg), transaction annulée', async () => {
+    const base = fausseBase((sql) => { if (sql.includes('"changer_chantier_facture"')) throw erreurPg('chantier_a_change'); return { rows: [] }; });
+    const p = monter({ base });
+    const r = await appeler(p, 'POST', '/action/changer_chantier', { entetes: NAV, corps: { facture_id: F, ancien_chantier_id: ANCIEN, chantier_id: CHANTIER } });
+    assert.deepEqual([r.statut, r.json().code, r.json().message], [409, 'chantier_a_change', 'Le chantier de cette facture a changé entre-temps : relis la facture avant de la déplacer.']);
+    assert.ok(!r.corps.includes('secrète'), 'jamais le texte de pg');
+    assert.ok(!/annuler/i.test(r.json().message), 'le message ne parle d’aucun bouton « Annuler »');
+    assert.ok(base.sqls().includes('rollback'));
+    assert.deepEqual(appelDe(base, 'changer_chantier_facture').valeurs, [F, ANCIEN, CHANTIER, 'lea@exemple.fr'], 'l’ancien chantier lu est transmis à la base');
   });
 
   test('A43b-1 défaire le groupe par la porte : UN appel defaire_groupe(référence, articles vus, qui vérifié) ; refus traduits ; n8n refusé avant la base', async () => {
