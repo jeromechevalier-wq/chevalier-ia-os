@@ -98,12 +98,12 @@ export async function requeteParDefaut({ methode, url, corps, jeton, projet }) {
 
 const RAISONS = { 400: 'requête refusée', 401: 'jeton refusé', 403: 'accès refusé', 404: 'introuvable', 409: 'conflit', 429: 'trop de requêtes' };
 /** Message d'erreur SANS valeur (jamais le corps de la réponse, qui peut contenir le projet). */
-function echec(quoi, statut) {
+export function echec(quoi, statut) {
   return new Error(`${quoi} : Google a répondu ${statut} (${RAISONS[statut] ?? 'erreur'}). Rien de plus n'a été écrit.`);
 }
 
 /** Lit toutes les pages d'une liste de Monitoring (`cle` : notificationChannels ou alertPolicies). */
-async function listerTout({ requete, jeton, projet, chemin, cle }) {
+export async function listerTout({ requete, jeton, projet, chemin, cle }) {
   const tous = [];
   let page = '';
   for (let i = 0; i < MAX_PAGES; i++) {
