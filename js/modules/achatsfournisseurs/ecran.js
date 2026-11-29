@@ -7,24 +7,28 @@
 //  - le bouton visible « J'ai vérifié / J'ai appelé » sur chaque IBAN suspect ou à vérifier : il ouvre LA fenêtre commune des Achats (achatscommun/fenetre-iban.js) ;
 //  - la barre commune des listes (recherche, Filtres par état, tri), « Exporter » (une ligne par IBAN, sans l'IBAN), le compteur.
 // Pas de boutons de vue Kanban/Liste/Archives (liste de référence, rien à archiver : écart voulu, décision A22).
+// A49 (29/11/2026) : le bouton jaune « + Fournisseur » ouvre LA fenêtre commune des Achats (achatscommun/fenetre-fournisseur.js), la même que dans le volet : un fournisseur
+// se crée avant sa première facture. Chez Supabase, le bouton est grisé avec sa raison dessous. SIREN déjà connu : « Ouvrir sa fiche » montre sa ligne.
 // A53 (29/11/2026, règle « fiche = vue table ») : un clic sur le nom d'un fournisseur ouvre SA fiche, LA MÊME que dans le volet de l'application Factures (« Modifier », crayon
 // d'agence, « + Agence », « Le fournisseur a changé d'IBAN », adresses sous les agences) : achatscommun/fiche-fournisseur.js. Elle remplace la liste ; « ← Fournisseurs » y ramène.
-// Ses lectures ne partent qu'à l'ouverture d'une fiche ; après une écriture, la fiche ET la liste sont relues. Pas encore de « + Fournisseur » (A49).
+// Ses lectures ne partent qu'à l'ouverture d'une fiche ; après une écriture, la fiche ET la liste sont relues.
 // Cinq états à l'écran : chargement, accès à régler (non réglé, badge à renouveler, réglages illisibles), erreur de lecture (« Réessayer »), liste vide, liste sans résultat (« Tout effacer »).
 import { h, icone, remplir, vider, toast, dialogue, iconeInfo, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { enteteListe, barreListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
-import { fenetreIban, pastilleIban } from '../achatscommun/fenetre-iban.js';
-import { LIBELLE_FENETRE, avecBouton, messageApres } from '../achatscommun/gestes-iban.js';
+import { fenetreIban, pastilleIban, feuilleCommune } from '../achatscommun/fenetre-iban.js';
+import { LIBELLE_FENETRE, MENTION_SAISI, RAISON_SUPABASE, avecBouton, messageApres } from '../achatscommun/gestes-iban.js';
+import { fenetreNouveauFournisseur } from '../achatscommun/fenetre-fournisseur.js';
+import { LIBELLE_PLUS, messageCree } from '../achatscommun/nouveau-fournisseur.js';
 import { creerFicheFournisseur } from '../achatscommun/fiche-fournisseur.js';
 import { fournisseursDuVolet } from '../achatscommun/fiche-fournisseur-logique.js';
 import {
   CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, cibleDe, criteresFournisseursActifs, ETATS_FOURNISSEUR, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects, texteResumeSuspects,
   lignesIban, lireTriFournisseurs, LIBELLE_ETAT_FOURNISSEUR, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr,
 } from './logique.js';
-import { lireFournisseurs, gestesIban, donneesFiche } from './donnees.js';
+import { lireFournisseurs, gestesIban, gestesFournisseur, donneesFiche } from './donnees.js';
 import { estEssai, etiquetteEssai } from '../achatscommun/essai.js';
 import { exporterLignes } from './export.js';
 import { TEXTE_RIEN_A_EXPORTER } from './csv.js';
@@ -32,7 +36,7 @@ import { TEXTE_RIEN_A_EXPORTER } from './csv.js';
 export const TITRE = 'Fournisseurs';
 export const AIDE = 'Les fournisseurs de l’espace et leurs IBAN, lus dans la base.';
 export const MESSAGE_ERREUR_LECTURE = 'Impossible de charger les fournisseurs. Vérifie ta connexion, puis réessaie.';
-export const TEXTE_VIDE = 'Aucun fournisseur pour l’instant. Ils apparaissent quand une facture dont le fournisseur est identifié est lue.';
+export const TEXTE_VIDE = 'Aucun fournisseur pour l’instant. Ils apparaissent quand une facture dont le fournisseur est identifié est lue, ou avec le bouton « + Fournisseur ».';
 /** A35 : un fournisseur sans aucun IBAN (colonne IBAN). Mots déjà employés par les contrôles des factures (« Aucun IBAN lu sur cette facture »). */
 export const TEXTE_SANS_IBAN = 'Aucun IBAN lu';
 export const TEXTE_SANS_RESULTAT = 'Aucun fournisseur ne correspond à ta recherche.';
@@ -103,7 +107,7 @@ async function fenetreFiltres(criteres) {
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
  * `lire`, `gestes` (promesse des gestes IBAN : { possibilites, exact, faux }), `verifier`, `fiche` (promesse des données de la fiche, A53) se remplacent dans les tests.
  */
-export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = gestesIban, verifier = verifierAcces, fiche = donneesFiche } = {}) {
+export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = gestesIban, gestesCreation = gestesFournisseur, verifier = verifierAcces, fiche = donneesFiche } = {}) {
   const page = h('div', { class: 'page page-liste page-fournisseurs', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
@@ -115,6 +119,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   const deplies = new Set(); // fournisseurs dont « + N autres » est déplié (gardé d'une relecture à l'autre)
   let cadreDeplie = false; // A34 : le cadre « IBAN suspects » est replié par défaut ; son état est gardé d'une relecture à l'autre
   let fenetreOuverte = false;
+  let creation = null; // A49 : les gestes de « + Fournisseur » (lus après l'accès) ; null = pas encore lus ou illisibles (bouton grisé)
   let rafraichissement = 0; // numéro de la dernière lecture : une lecture plus ancienne qui arrive après est ignorée
 
   const entete = (compteurListe = null, actions = []) => enteteListe({ titre: h('div', { class: 'titre-avec-aide' }, h('h1', {}, TITRE), iconeInfo(TEXTE_EXPLICATION, 'fournisseurs et état de leurs IBAN')), compteur: compteurListe, actions });
@@ -152,7 +157,9 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       return;
     }
     if (!vivant || numero !== rafraichissement) return;
-    toutes = fournisseursDepuis(lignesIban(r.file, r.confirmations, r.faux), r.fournisseurs);
+    if (!creation) { try { creation = await gestesCreation(); } catch { creation = null; } }
+    if (!vivant || numero !== rafraichissement) return;
+    toutes = fournisseursDepuis(lignesIban(r.file, r.confirmations, r.faux, r.saisis), r.fournisseurs);
     essais = r.essais ?? null;
     if (silencieux && zone) { avis.textContent = r.message; avis.hidden = !r.message; dessinerZone(); return; }
     dessinerPage(r.message);
@@ -191,6 +198,33 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     'aria-label': `${LIBELLE_FENETRE} : ${f.nom ?? 'fournisseur sans nom'}, IBAN ${ibanLisible(l.iban)}`, onclick: () => { void verifierIban(f, l); },
   }, icone('phone', { taille: 14 }), LIBELLE_FENETRE);
 
+  /** A49 : « + Fournisseur ». Après la création : message court (avec l'état de l'IBAN), liste relue. SIREN déjà connu : « Ouvrir sa fiche » cherche sa ligne. */
+  async function nouveauFournisseur() {
+    if (fenetreOuverte || !creation || creation.supabase) return;
+    fenetreOuverte = true;
+    try {
+      const r = await fenetreNouveauFournisseur({ gestes: creation, ouvrirExistant: (id) => {
+        const f = toutes.find((x) => x.fournisseurId === id);
+        criteres = { ...CRITERES_FOURNISSEURS_VIDES, recherche: f ? (f.siren ?? f.nom ?? '') : '' };
+        if (champRecherche) champRecherche.value = criteres.recherche;
+        dessinerZone();
+      } });
+      if (!r || !vivant) return;
+      toast(messageCree(String(r.saisie?.nom ?? '').trim(), r.etat_iban));
+      await charger(true);
+    } finally { fenetreOuverte = false; }
+  }
+
+  /** Le bouton jaune « + Fournisseur » ; chez Supabase, grisé avec sa raison dessous (lisible au toucher). */
+  function blocPlus() {
+    const bloque = !creation || creation.supabase === true;
+    const raison = creation?.supabase ? RAISON_SUPABASE : null;
+    const b = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: bloque, title: raison, dataset: { action: 'nouveau-fournisseur' }, onclick: () => { void nouveauFournisseur(); } },
+      icone('plus', { taille: 16 }), LIBELLE_PLUS);
+    feuilleCommune(); // la raison s'écrit sous le bouton, même sans pastille sur la page
+    return raison ? h('span', { class: 'bloc-plus-grise' }, b, h('span', { class: 'aide', dataset: { role: 'raison-plus' } }, raison)) : b;
+  }
+
   /** Ce qu'on sait de la date d'un IBAN : vérifié le…, sinon vu le… */
   const dateIban = (l) => (l.etat === 'verifie' && l.verifieLe ? `vérifié le ${dateFr(l.verifieLe)}` : l.vuLe ? `vu le ${dateFr(l.vuLe)}` : '');
 
@@ -218,7 +252,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
         'aria-label': `Ouvrir la fiche de ${f.nom ?? 'ce fournisseur'}`, onclick: () => { void ouvrirFiche(f.fournisseurId); },
       }, f.nom ?? '—'), estEssai(essais, { siren: f.siren }) ? [' ', etiquetteEssai()] : null, h('span', { class: 'aide' }, ` · SIREN ${f.siren ?? '—'}`)),
       h('td', { class: 'col-iban', dataset: { libelle: 'IBAN' } }, f.montre
-        ? [h('span', { class: 'iban-complet', dataset: { role: 'iban-montre' } }, ibanLisible(f.montre.iban)), autres]
+        ? [h('span', { class: 'iban-complet', dataset: { role: 'iban-montre' } }, ibanLisible(f.montre.iban)), f.montre.saisi ? h('span', { class: 'mention-saisi', dataset: { role: 'iban-saisi' } }, ` ${MENTION_SAISI}`) : null, autres]
         : h('span', { class: 'aide', dataset: { role: 'sans-iban' } }, TEXTE_SANS_IBAN)),
       h('td', { class: 'col-etat', dataset: { libelle: 'État' } }, f.etat ? cellEtat(f.etat, f.raison) : null),
       h('td', { class: 'col-factures', dataset: { libelle: 'Factures' } }, factures),
@@ -227,6 +261,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       rangs.push(h('tr', { class: 'ligne-ibans' }, h('td', { colSpan: NB_COLONNES },
         h('ul', { class: 'liste-ibans', dataset: { role: 'ibans-fournisseur' } }, f.ibans.map((l) => h('li', { dataset: { iban: l.iban, etat: l.etat } },
           h('span', { class: 'iban-complet' }, ibanLisible(l.iban)), h('span', { class: 'liste-ibans-etat' }, cellEtat(l.etat, l.raison)), h('span', { class: 'aide' }, dateIban(l)),
+          l.saisi ? h('span', { class: 'mention-saisi', dataset: { role: 'iban-saisi' } }, MENTION_SAISI) : null,
           avecBouton(l.etat) ? boutonVerifier(f, l) : null))))));
     }
     return rangs;
@@ -301,7 +336,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     zone = h('div', { class: 'zone-affaires' });
     fermerFiche({ sansFocus: true }); // une liste redessinée en entier : la fiche se referme
     vueFiche = h('section', { class: 'vue-fiche-fournisseur', 'aria-label': 'Fiche du fournisseur', hidden: true, dataset: { role: 'fiche-fournisseur' } });
-    remplir(page, entete(compteur, [boutonExport]), avis, cadre, barre, zone, vueFiche);
+    remplir(page, entete(compteur, [boutonExport, blocPlus()]), avis, cadre, barre, zone, vueFiche);
     dessinerZone();
   }
 

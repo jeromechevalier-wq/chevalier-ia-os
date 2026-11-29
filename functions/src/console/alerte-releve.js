@@ -15,6 +15,13 @@ export const MESSAGES_ALERTE_RELEVE = Object.freeze({
   joignable: 'console releve alerte joignable',
 });
 
+/**
+ * A68 (29/11/2026) : texte exact de la ligne écrite à la fin de CHAQUE relevé qui a parcouru les bâtiments (même si l'un d'eux a échoué), sans clé ni nombre.
+ * Un compteur du journal (métrique basée sur les journaux) la compte ; l'alerte « os - console - relevé absent depuis 3 h » part quand il n'y en a plus
+ * depuis 3 heures (fonction `consoleReleve` en panne, plus planifiée, ou relevé qui ne va plus au bout).
+ */
+export const MESSAGE_RELEVE_TERMINE = 'console releve termine';
+
 /** Sorte d'un bâtiment : « os » et « immeuble » gardent leur clé fixe ; toute autre clé (une maison du registre) devient « maison ». */
 export const sorteDe = (cle) => (cle === 'os' || cle === 'immeuble' ? cle : 'maison');
 

@@ -156,6 +156,10 @@ end $$;
 do $$ begin
   perform public.declarer_iban_faux((select fournisseur_id from ids_a), 'DE89370400440532013000', null, 'Pas son compte', 'alice-marqa@exemple.test');
 end $$;
+-- Un IBAN saisi à la main (028, A48) : IBAN d'essai inventé (banque 19901).
+do $$ begin
+  perform public.saisir_iban((select fournisseur_id from ids_a), 'FR7619901000010000000000113', 'alice-marqa@exemple.test');
+end $$;
 -- Le lien article de vente ↔ référence des Achats (016), dans un bloc À PART : « Article MARQA » et la référence de peupler (active).
 do $$ begin
   insert into public.articles_vente_references (article_vente_id, article_reference_id, quantite_vente_par_reference)
