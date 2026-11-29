@@ -17,9 +17,9 @@ import {
   CODES_A_RELIRE, construireListe, CRITERES_ARTICLES_VIDES, CRITERES_TRI_ARTICLES, DUREE_ANNULATION_MS, erreurEtatChange, executerEnSerie, filtrerArticles, fournisseursDe, lignesAssociations,
   messageAnnulationDissociationImpossible, messageAnnulationGroupe, messageErreur, messageRefusAnnule, nombreFiltresArticles, pastillesArticles, peutReprendre, resultatClic, retirerPastille,
   statistiquesLignes, texteAucunResultat, TEXTE_ANNULATION_DISSOCIATION_CHANGE, TEXTE_DISSOCIE_ANNULABLE, TEXTE_REFUSEES_INDISPONIBLES, TEXTE_TRONQUE, TEXTE_VIDE, MESSAGE_DISSOCIATION_ANNULEE,
-  texteCompteur, texteRefusAnnulable, textePastilleAssociation, textePrixAssociation, texteReferencesAssociation, texteSuggestionRefusee, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
+  texteCompteur, texteRefusAnnulable, badgePastilleAssociation, textePastilleAssociation, textePrixAssociation, texteReferencesAssociation, texteSuggestionRefusee, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
 } from './logique.js';
-import { analyserSelection, appliquerFiltreRapide, comptesFiltres, estEnGroupe, filtreRapideActif, FILTRES_RAPIDES, pastilleLigne, taillesGroupes } from './selection.js';
+import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFiltres, filtreRapideActif, FILTRES_RAPIDES, pastilleLigne, taillesAvecSuggestions, taillesGroupes } from './selection.js';
 import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
 import { euros } from './formats.js';
 import { lireDonnees, lireVilles, messageLecture } from './donnees.js';
@@ -69,6 +69,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const boutonExporter = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'exporter-articles' }, onclick: () => exporterListe(affiches()) }, icone('download', { taille: 16 }), 'Exporter');
   const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => { void demander(); } }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
+  // A36 (décision de Jérôme du 29/11/2026) : table reflet des factures des fournisseurs, pas de bouton « + » (on n'y crée rien à la main).
   const entete = enteteListe({ titre: TITRE, compteur, actions: [boutonExporter, boutonSuggestions] });
   const blocSuggestions = h('p', { class: 'aide', role: 'status', hidden: true }, 'L’IA regarde tous les articles pas encore rapprochés pour trouver ceux qui sont le même produit : ça peut prendre jusqu’à quatre minutes. Rien n’est validé sans toi.');
   const blocIA = h('div', { class: 'bandeau-ia', role: 'status', hidden: true });
@@ -164,15 +165,16 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   }
 
   function tableauArticles(lignes, toute) {
-    const tailles = taillesGroupes(toute);
+    const tailles = taillesGroupes(toute), taillesSuggestions = taillesAvecSuggestions(toute);
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique' },
       h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), h('th', { scope: 'col' }, 'Article du fournisseur'), h('th', { scope: 'col' }, 'Fournisseur'),
         h('th', { scope: 'col', class: 'col-montant' }, 'Dernier prix HT'), h('th', { scope: 'col' }, 'Rapprochement'))),
       h('tbody', {}, lignes.map((x) => {
         const id = x.article.id;
         const coche = selection.includes(id);
-        const pastille = pastilleLigne(x, tailles);
-        return h('tr', { class: `ligne-liste ligne-statique${coche ? ' ligne-cochee' : ''}`, dataset: { article: id } },
+        const pastille = pastilleLigne(x, tailles, taillesSuggestions);
+        return h('tr', { class: `ligne-liste ligne-statique${coche ? ' ligne-cochee' : ''}`, dataset: { article: id }, tabIndex: 0, 'aria-label': `Ouvrir : ${x.article.designation}, ${x.fournisseur}`,
+          onclick: surOuverture(() => ouvrir(x)), onkeydown: surOuverture(() => ouvrir(x)) },
           h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', checked: coche, 'aria-label': `Cocher : ${x.article.designation}, ${x.fournisseur}`, onchange: () => bascule(id) }))),
           h('td', { dataset: { libelle: 'Article du fournisseur' } },
             h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir : ${x.article.designation}`, onclick: () => ouvrir(x) }, h('span', { class: 'cellule-nom' }, x.article.designation)),
@@ -195,7 +197,8 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique tableau-associations' },
       h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), h('th', { scope: 'col' }, 'Article interne'), h('th', { scope: 'col' }, 'Fournisseurs'),
         h('th', { scope: 'col', class: 'col-montant' }, 'Prix HT'), h('th', { scope: 'col' }, 'Rapprochement'))),
-      h('tbody', {}, associations.map((l) => h('tr', { class: 'ligne-liste ligne-statique ligne-association', dataset: { association: l.referenceId } },
+      h('tbody', {}, associations.map((l) => h('tr', { class: 'ligne-liste ligne-statique ligne-association', dataset: { association: l.referenceId }, tabIndex: 0, 'aria-label': `Ouvrir l’association : ${l.nom}`,
+        onclick: surOuverture(() => ouvrirLigneAssociation(l, toute)), onkeydown: surOuverture(() => ouvrirLigneAssociation(l, toute)) },
         h('td', { class: 'cellule-coche', 'aria-hidden': 'true' }),
         h('td', { dataset: { libelle: 'Article interne' } },
           h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir l’association : ${l.nom}`, onclick: () => ouvrirLigneAssociation(l, toute) }, h('span', { class: 'cellule-nom' }, h('b', {}, l.nom))),
@@ -203,7 +206,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
         h('td', { dataset: { libelle: 'Fournisseurs' } }, l.fournisseurs.map((f) => h('span', { class: 'association-fournisseur' }, f))),
         h('td', { class: 'montant', dataset: { libelle: 'Prix HT' } }, textePrixAssociation(l)),
         h('td', { class: 'actions-article cellule-pastille', dataset: { libelle: 'Rapprochement' } },
-          h('button', { type: 'button', class: 'badge pastille-rapprochement badge-succes', 'aria-label': `${textePastilleAssociation(l)} : ouvrir l’association ${l.nom}`, onclick: () => ouvrirLigneAssociation(l, toute) }, textePastilleAssociation(l))))))));
+          h('button', { type: 'button', class: `badge pastille-rapprochement ${badgePastilleAssociation(l)}`, 'aria-label': `${textePastilleAssociation(l)} : ouvrir l’association ${l.nom}`, onclick: () => ouvrirLigneAssociation(l, toute) }, textePastilleAssociation(l))))))));
   }
 
   /** Barre d'action : seulement avec une case cochée ; un bouton (ou un texte d'aide), jamais de case grisée. */
@@ -232,19 +235,29 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     }
     majBarreAction();
   }
-  /** Clic sur la ligne ou sur la pastille : un article déjà en association ouvre SON association (tous ses articles) ; un article libre se coche, pour le rapprocher d'un autre. */
+  /**
+   * Ouvre la fiche au clic sur la ligne (ou Entrée sur la ligne qui a le focus), même motif que Chantiers et Factures (A36, règle « fiche = vue table » du 29/11/2026).
+   * Un clic sur la case, un bouton (nom, pastille, « Reprendre ») ou un lien garde son action propre : la case coche, les boutons font leur geste.
+   */
+  function surOuverture(ouvrirFiche) {
+    return (e) => { if (e.type === 'click' ? !e.target.closest('a, button, input, label, .cellule-coche') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrirFiche(); };
+  }
+  /**
+   * Clic sur la ligne, le nom ou la pastille : un article déjà en association ouvre SON association (tous ses articles) ; un article libre (A36) ouvre sa fiche,
+   * la fenêtre « Association » avec lui seul (fournisseur, villes, référence, prix). Pour le rapprocher : sa case à cocher, puis « Rapprocher ces N articles ».
+   */
   function ouvrir(x) {
     erreurAction = '';
-    if (estEnGroupe(x) && x.reference) {
+    if (aUnRapprochement(x) && x.reference) {
       const ref = x.reference;
-      ouvrirLaFenetre(ref, liste().filter((y) => estEnGroupe(y) && y.reference?.id === ref.id));
-    } else bascule(x.article.id);
+      ouvrirLaFenetre(ref, liste().filter((y) => aUnRapprochement(y) && y.reference?.id === ref.id));
+    } else ouvrirLaFenetre(null, [x]);
     blocErreurAction.hidden = true;
   }
   function ouvrirLigneAssociation(l, toute) {
     erreurAction = ''; blocErreurAction.hidden = true;
     const ref = l.articles[0]?.reference;
-    if (ref) ouvrirLaFenetre(ref, toute.filter((y) => estEnGroupe(y) && y.reference?.id === ref.id));
+    if (ref) ouvrirLaFenetre(ref, toute.filter((y) => aUnRapprochement(y) && y.reference?.id === ref.id));
   }
   /** Les deux gestes de la barre : « Rapprocher ces N articles » (création) et « Ajouter au groupe » (l'association existante + les articles libres cochés). */
   function ouvrirDepuisBarre(analyse) {
@@ -448,11 +461,11 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
 
   function ouvrirLaFenetre(reference, depart) {
     fenetre?.fermer();
-    const tailles = taillesGroupes(liste());
+    const tailles = taillesAvecSuggestions(liste());
     fenetre = ouvrirAssociation({
       depart, reference, occupees: [...tailles.keys()], references: donnees.references,
       // A45 : nombre d'articles reliés à un article interne, lu dans la liste À JOUR (elle est relue à l'ouverture de la fenêtre).
-      nbArticlesDe: (refId) => taillesGroupes(liste()).get(refId) ?? 0,
+      nbArticlesDe: (refId) => taillesAvecSuggestions(liste()).get(refId) ?? 0,
       relire: relireLignes, lireVilles: (ids) => lireLesVilles(ids),
       renommer: async (refId, nom) => { await renommerReference(refId, nom); },
       creerReference: async (nom, unite) => (await creerArticleReference(nom, unite)).article_reference_id,

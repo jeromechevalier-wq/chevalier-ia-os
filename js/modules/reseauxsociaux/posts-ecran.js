@@ -158,9 +158,16 @@ function vueStatistiques(posts, rafraichir, tous) {
     impressions: R.formaterNombre(l.impressions), portee: R.formaterNombre(l.portee), reactions: R.formaterNombre(l.reactions), commentaires: R.formaterNombre(l.commentaires),
     tauxEngagement: P.formaterTaux(l.tauxEngagement),
   });
+  // Règle « Fiche et vue table : les mêmes gestes » (29/11/2026, A36) : cliquer la ligne ouvre la même fenêtre « Classer ce post » que la carte du Kanban.
+  const parId = new Map(posts.map((p) => [p.id, p]));
   const ligne = (l) => {
     const v = cellules(l);
-    return h('tr', { class: 'ligne-liste', dataset: { post: l.id } }, P.COLONNES_STATS.map((c) => h('td', { class: c.numerique ? 'rs-nombre' : '', dataset: { colonne: c.id, libelle: c.libelle } }, v[c.id])));
+    const post = parId.get(l.id);
+    const ouvrir = () => { if (post) ouvrirClassement(post); };
+    return h('tr', { class: 'ligne-liste', tabindex: '0', dataset: { post: l.id }, 'aria-label': `Classer le post : ${v.texte}`,
+      onclick: ouvrir,
+      onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) ouvrir(); } },
+    P.COLONNES_STATS.map((c) => h('td', { class: c.numerique ? 'rs-nombre' : '', dataset: { colonne: c.id, libelle: c.libelle } }, v[c.id])));
   };
   const pied = h('tr', { class: 'ligne-liste ligne-moyenne', dataset: { role: 'moyenne' } }, P.COLONNES_STATS.map((c) => {
     if (c.id === 'date') return h('td', { dataset: { colonne: c.id, libelle: c.libelle } }, 'Moyenne');

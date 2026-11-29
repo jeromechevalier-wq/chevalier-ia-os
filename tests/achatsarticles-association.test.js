@@ -4,7 +4,7 @@ import { expect } from './fixtures/achats/attendre.js'
 import { TEXTE_NOM_DEJA_PRIS, construireListe, } from '../js/modules/achatsarticles/logique.js'
 import {
   estLienValide, etatAssociation, MESSAGE_ASSOCIATION_ENREGISTREE, messageAnnulationPartielle, messageFinal, messageSortieInterrompue, nomPropose, planEnregistrement, renommerSiBesoin, TEXTE_COCHE_DEUX, TEXTE_CORRECTION_PRIX_PLURIEL, vocabulaireAssociation, saisiesDepart, texteConfirmationEnregistrement,
-  resumeDejaFait, texteReferenceExistante, TEXTE_RIEN_A_ENREGISTRER, retirerDesBandeaux, uniteDeCreation, villesParArticle,
+  resumeDejaFait, texteReferenceExistante, TEXTE_RIEN_A_ENREGISTRER, retirerDesBandeaux, uniteDeCreation, villesParArticle, memeUnite, uniteComparable,
 } from '../js/modules/achatsarticles/association.js'
 
 const art = (id, designation, f = 'ALPHA', unite = 'sac') => ({ id, fournisseur_id: `f-${f}`, reference: `R-${id}`, designation, unite, fournisseurs: { nom: f } })
@@ -435,5 +435,37 @@ describe('A45 : textes de la fenêtre Association (29/11/2026)', () => {
       const e = etatAssociation(xs, decoche(saisiesDepart(xs), ...decoches))
       for (const t of [e.message, texteConfirmationEnregistrement(e.sortants, e.defaite), texteConfirmationEnregistrement(e.sortants, e.defaite, 2)]) expect(t).not.toMatch(/Annuler|bandeau/i)
     }
+  })
+})
+
+describe('A44 : coefficient pré-rempli à l’ouverture de la fenêtre « Association »', () => {
+  it('A44-1 : un article déjà rapproché reprend le coefficient enregistré sur son rapprochement, même si l’unité est la même que celle de l’article interne', () => {
+    // s2 (unité « sac ») est rapproché avec le coefficient 2 : on garde 2, jamais 1.
+    expect(saisiesDepart(de('s2', 'v2'), 'sac')).toEqual({ s2: { coche: true, coefficient: '2' }, v2: { coche: true, coefficient: '0,5' } })
+  })
+  it('A44-2 : un article libre avec la même unité que l’article interne a « 1 » ; « par u » = « u » (sans « par », espaces ni casse)', () => {
+    expect(saisiesDepart(de('l1', 'l2'), 'u')).toEqual({ l1: { coche: true, coefficient: '1' }, l2: { coche: true, coefficient: '1' } })
+    expect(memeUnite('par u', 'u')).toBe(true)
+    expect(memeUnite('Par  U', ' u ')).toBe(true)
+    expect(memeUnite('par sac', 'Sacs')).toBe(true)
+    expect(memeUnite('PAR M2', 'm²')).toBe(true)
+    expect(uniteComparable('par u')).toBe('u')
+    const xs = [{ article: { id: 'p1', unite: 'par u' }, rapprochement: null }]
+    expect(saisiesDepart(xs, 'u')).toEqual({ p1: { coche: true, coefficient: '1' } })
+    // La valeur pré-remplie est bien celle envoyée au serveur si on n'y touche pas.
+    const e = etatAssociation(de('l1', 'l2'), saisiesDepart(de('l1', 'l2'), 'u'))
+    expect(e.erreurs).toEqual({})
+    expect(e.aEnvoyer.map((a) => [a.id, a.coefficient])).toEqual([['l1', 1], ['l2', 1]])
+    expect(e.enregistrerPossible).toBe(true)
+  })
+  it('A44-3 : unités différentes (ou inconnues) : le champ reste vide et le message rouge « Indique le coefficient » reste', () => {
+    expect(saisiesDepart(de('l1', 'l2'), 'kg')).toEqual({ l1: { coche: true, coefficient: '' }, l2: { coche: true, coefficient: '' } })
+    expect(saisiesDepart(de('l1'), '')).toEqual({ l1: { coche: true, coefficient: '' } })
+    expect(memeUnite('', '')).toBe(false)
+    expect(memeUnite('par', 'u')).toBe(false)
+    expect(memeUnite('u', 'kg')).toBe(false)
+    const e = etatAssociation(de('l1', 'l2'), saisiesDepart(de('l1', 'l2'), 'kg'))
+    expect(e.erreurs.l1).toBe('Indique le coefficient (par exemple 1 si c’est la même unité).')
+    expect(e.enregistrerPossible).toBe(false)
   })
 })

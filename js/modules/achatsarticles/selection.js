@@ -2,7 +2,7 @@
  * Écran « Articles » : UNE seule liste, des cases à cocher et une barre d'action (décision du 24/11/2026).
  * Tout ce fichier est de la logique pure (sans écran, sans réseau) pour être testée : pastille de chaque ligne, filtres en un clic,
  * analyse de la sélection (quel bouton proposer), préparation de l'envoi des coefficients.
- * Les écritures restent faites par n8n (une action `valider_rapprochement` par article) : voir ecran-association.js.
+ * Les écritures passent par la porte (une action `valider_rapprochement` par article) : voir ecran-association.js.
  */
 import {
   coefficientFr, ETATS, verifierCoefficient,
@@ -10,29 +10,47 @@ import {
 
 // ------------------------------------------------------------------ pastille de chaque ligne
 
-/** Un article est « en groupe » dès qu'il a un rapprochement (suggéré ou validé) ; sinon il est libre (à rapprocher ou refusé). */
-export const estEnGroupe = (x) => !!x.rapprochement && !!x.reference
+/**
+ * A58 (règle de Jérôme du 29/11/2026 : « le code ne doit pas confondre un rapprochement suggéré d'un rapprochement validé ») :
+ * un article est « en groupe » seulement si son rapprochement est VALIDÉ. Une suggestion de l'IA non validée le laisse libre
+ * (on peut le rapprocher d'un autre article : la validation remplace la suggestion en base, même ligne mise à jour).
+ */
+export const estEnGroupe = (x) => !!x.rapprochement?.valide_le && !!x.reference
+/** L'article a un rapprochement, suggéré OU validé : sert seulement à ouvrir la fenêtre de SA référence (pour y valider ou refuser une suggestion). */
+export const aUnRapprochement = (x) => !!x.rapprochement && !!x.reference
 
-/** Nombre d'articles par article de référence (un groupe = tous les articles qui pointent vers la même référence, suggérés ou validés). */
-export function taillesGroupes(liste) {
+const compterParReference = (liste, garder) => {
   const m = new Map()
-  for (const x of liste) if (estEnGroupe(x)) { const id = (x.reference).id; m.set(id, (m.get(id) ?? 0) + 1) }
+  for (const x of liste) if (garder(x)) { const id = (x.reference).id; m.set(id, (m.get(id) ?? 0) + 1) }
   return m
 }
+/** Taille de chaque groupe : les articles VALIDÉS qui pointent vers la même référence (A58 : une suggestion en attente ne grossit pas un groupe validé). */
+export const taillesGroupes = (liste) => compterParReference(liste, estEnGroupe)
+/** Articles validés ET suggérés par référence : le « groupe de N » d'une suggestion (le groupe qu'elle formerait si on la validait), et les articles internes déjà pris. */
+export const taillesAvecSuggestions = (liste) => compterParReference(liste, aUnRapprochement)
 
 const BADGE = Object.fromEntries(ETATS.map((e) => [e.id, e.badge]))
+/** Pastille d'un rapprochement à UN SEUL article (A43 a) : grise (la couleur de base de `.badge`), jamais présentée comme un groupe. */
+export const TEXTE_SEUL = 'Seul'
+export const BADGE_SEUL = 'badge-seul'
 /**
  * Vocabulaire validé (24/11/2026) : « À rapprocher » (article libre, sans couleur forte), « ✦ À valider · groupe de N » (suggestion de l'IA),
  * « Groupe « nom » · N » (rapproché, validé ; pas d'étincelle). Un groupe validé qui avait été proposé par l'IA a une infobulle « proposé par l'IA, validé par … ».
  */
-export function pastilleLigne(x, tailles) {
+export function pastilleLigne(x, tailles, taillesSuggestions = tailles) {
   if (x.etat === 'refusee') return { texte: 'Refusé', badge: BADGE.refusee, etincelle: false }
-  if (!estEnGroupe(x)) return { texte: 'À rapprocher', badge: BADGE.a_rapprocher, etincelle: false }
+  if (!aUnRapprochement(x)) return { texte: 'À rapprocher', badge: BADGE.a_rapprocher, etincelle: false }
   const ref = x.reference
+  // A43 (a) : un groupe compte au moins 2 articles. Un rapprochement à un seul article dit « Seul » (pastille grise), jamais « Groupe · 1 ».
+  // A58 : une suggestion garde son « groupe de N » (validés + suggérés : le groupe qu'elle formerait) ; un groupe validé ne compte que ses articles validés.
+  if (x.etat !== 'valide') {
+    const ns = taillesSuggestions.get(ref.id) ?? 1
+    return { texte: ns > 1 ? `À valider · groupe de ${ns}` : 'À valider · seul', badge: BADGE.suggere, etincelle: true }
+  }
   const n = tailles.get(ref.id) ?? 1
-  if (x.etat !== 'valide') return { texte: `À valider · groupe de ${n}`, badge: BADGE.suggere, etincelle: true }
   const r = x.rapprochement
   const par = r?.valide_par?.trim()
+  if (n <= 1) return { texte: TEXTE_SEUL, badge: BADGE_SEUL, etincelle: false, infobulle: `rapproché de « ${ref.nom} », sans autre article` }
   return { texte: `Groupe « ${ref.nom} » · ${n}`, badge: BADGE.valide, etincelle: false, infobulle: r?.suggere_par_ia ? `proposé par l’IA, validé par ${par || 'une personne'}` : undefined }
 }
 
@@ -70,12 +88,14 @@ export const TEXTE_MEME_GROUPE = 'Ces articles sont déjà dans le même groupe 
 /** Deux groupes ou plus cochés : la fusion est interdite (décision du 24/11/2026, cas très rare) ; on dissocie puis on ajoute. */
 export const TEXTE_DEUX_GROUPES = 'Tu as coché plusieurs groupes. Pour les réunir : ouvre l’un des groupes, décoche ses articles et clique sur « Enregistrer », puis coche-les avec l’autre groupe et clique sur « Ajouter au groupe ».'
 export const TEXTE_COCHE_UN_LIBRE = 'Coche au moins un article libre pour l’ajouter à ce groupe.'
+export const TEXTE_COCHE_UN_LIBRE_SEUL = 'Coche au moins un article libre pour le rapprocher de cet article.'
 
 const pluriel = (n, mot, motPluriel = `${mot}s`) => `${n} ${n > 1 ? motPluriel : mot}`
-export function phraseSelection(nbLibres, nbEnGroupe) {
-  const n = nbLibres + nbEnGroupe
+export function phraseSelection(nbLibres, nbEnGroupe, nbSeuls = 0) {
+  const n = nbLibres + nbEnGroupe + nbSeuls
   const parts = []
   if (nbEnGroupe > 0) parts.push(`${nbEnGroupe} déjà en groupe`)
+  if (nbSeuls > 0) parts.push(`${nbSeuls} rapproché${nbSeuls > 1 ? 's' : ''} seul${nbSeuls > 1 ? 's' : ''}`)
   if (nbLibres > 0) parts.push(`${pluriel(nbLibres, 'libre')}`)
   return `${n} article${n > 1 ? 's' : ''} coché${n > 1 ? 's' : ''} : ${parts.join(', ')}`
 }
@@ -104,13 +124,16 @@ export function analyserSelection(liste, ids) {
     const membres = parRef.get(reference.id) ?? []
     return { reference, membres, coches: membres.filter((m) => idsCoches.has(m.article.id)).length, valide: membres.some((m) => m.etat === 'valide') }
   })
-  const base = { coches, libres, enGroupe, groupes, phrase: phraseSelection(libres.length, enGroupe.length) }
+  // A43 (a) : un article rapproché seul (sa référence n'a qu'un article) n'est pas dit « en groupe ».
+  const seuls = enGroupe.filter((x) => (parRef.get((x.reference).id) ?? []).length <= 1).length
+  const base = { coches, libres, enGroupe, groupes, phrase: phraseSelection(libres.length, enGroupe.length - seuls, seuls) }
   const nul = { libelle: '', aide: '' }
   if (coches.length === 0) return { ...base, type: 'aucune', phrase: '', ...nul }
   if (groupes.length >= 2) return { ...base, type: 'impossible', libelle: '', aide: TEXTE_DEUX_GROUPES }
   if (groupes.length === 1) {
-    if (libres.length >= 1) return { ...base, type: 'ajouter', libelle: `Ajouter au groupe « ${groupes[0].reference.nom} »`, aide: '' }
-    return { ...base, type: 'impossible', libelle: '', aide: coches.length >= 2 ? TEXTE_MEME_GROUPE : TEXTE_COCHE_UN_LIBRE }
+    const seul = groupes[0].membres.length <= 1
+    if (libres.length >= 1) return { ...base, type: 'ajouter', libelle: seul ? `Rapprocher de « ${groupes[0].reference.nom} »` : `Ajouter au groupe « ${groupes[0].reference.nom} »`, aide: '' }
+    return { ...base, type: 'impossible', libelle: '', aide: coches.length >= 2 ? TEXTE_MEME_GROUPE : seul ? TEXTE_COCHE_UN_LIBRE_SEUL : TEXTE_COCHE_UN_LIBRE }
   }
   if (libres.length >= 2) return { ...base, type: 'rapprocher', libelle: `Rapprocher ces ${libres.length} articles`, aide: '' }
   return { ...base, type: 'impossible', libelle: '', aide: TEXTE_COCHE_UN_AUTRE }
@@ -162,7 +185,16 @@ export function articlesChanges(vus, fraiches, ignorer = []) {
 export const messageArticlesChanges = (n) =>
   n > 1 ? `${n} articles ont changé depuis que tu as ouvert cette fenêtre (quelqu’un d’autre les a modifiés). Rien n’a été enregistré : ferme la fenêtre, regarde la liste à jour, puis recommence.`
     : 'Un article a changé depuis que tu as ouvert cette fenêtre (quelqu’un d’autre l’a modifié). Rien n’a été enregistré : ferme la fenêtre, regarde la liste à jour, puis recommence.'
-export const TEXTE_RELECTURE_IMPOSSIBLE = 'La liste n’a pas pu être relue : rien n’a été enregistré. Vérifie ta connexion, puis réessaie.'
+/**
+ * A58 (relecture Fable) : relecture après un enregistrement interrompu. Les articles déjà écrits par cette fenêtre (`faits`) sont ignorés ;
+ * si un AUTRE article a changé entre-temps (validé ailleurs, par exemple), la fenêtre devient périmée : on ne le renverra pas (il sortirait de son groupe validé).
+ */
+export function relectureApresEchec(vus, fraiches, faits) {
+  const n = articlesChanges(vus, fraiches, faits).length
+  return { vus: fraiches, perime: n > 0, message: n === 0 ? null : n > 1 ? `${n} autres articles ont changé entre-temps (quelqu’un d’autre les a modifiés) : ferme la fenêtre, regarde la liste à jour, puis recommence.`
+    : 'Un autre article a changé entre-temps (quelqu’un d’autre l’a modifié) : ferme la fenêtre, regarde la liste à jour, puis recommence.' }
+}
+export const TEXTE_RELECTURE_IMPOSSIBLE ='La liste n’a pas pu être relue : rien n’a été enregistré. Vérifie ta connexion, puis réessaie.'
 export const messageRegroupementTermine = (type, n) =>
   type === 'ajouter' ? `${pluriel(n, 'article ajouté', 'articles ajoutés')} au groupe.` : `Rapprochement validé (${pluriel(n, 'article')}).`
 /** Message quand l'enregistrement s'arrête en route : ce qui est fait le reste, ce qui reste à faire est dit. */

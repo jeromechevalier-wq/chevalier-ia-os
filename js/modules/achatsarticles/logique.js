@@ -164,6 +164,11 @@ export const coefficientFr = (n) => nombreFr(n, 15)
 
 // ------------------------------------------------------------------ article de référence
 
+/** Affichage seulement : « par u » pour « u », et aussi pour « par u », « Par u » ou «  par  u » (jamais « par par u »). Chaîne vide si l'unité est vide. */
+export function parUnite(unite) {
+  const u = String(unite ?? '').trim().replace(/^par\s+/i, '').trim()
+  return u ? `par ${u}` : ''
+}
 export const LIMITES_REFERENCE = { nom: 120, unite: 30 }
 /** Même normalisation que normaliser_unite de la base (010) et que le workflow 05 : « Sacs » = « sac », « m² » = « m2 », « pièce » = « u »… */
 export function normaliserUnite(t) {
@@ -376,7 +381,8 @@ export function regrouperParAssociation(liste) {
  */
 export function lignesAssociations(liste, c, tri) {
   const retenues = new Set(filtrerArticles(liste, c).filter((x) => x.etat === 'valide' && x.reference).map((x) => (x.reference).id))
-  const membres = liste.filter((x) => x.reference && retenues.has(x.reference.id))
+  // A58 : une ligne de la vue « Rapprochés » ne compte que les articles VALIDÉS (une suggestion en attente ne change ni « Groupe · N » ni les prix).
+  const membres = liste.filter((x) => x.etat === 'valide' && x.reference && retenues.has(x.reference.id))
   const s = tri.sens === 'asc' ? 1 : -1
   const texte = (a, b) => normaliser(a).localeCompare(normaliser(b), 'fr')
   const departage = (a, b) => texte(a.nom, b.nom) || a.referenceId.localeCompare(b.referenceId)
@@ -404,8 +410,9 @@ export function textePrixAssociation(l) {
 }
 /** Sous le nom : « réf. M031 · BAR » (rien si aucun article n'a de référence). */
 export const texteReferencesAssociation = (l) => (l.references.length ? `réf. ${l.references.join(' · ')}` : '')
-/** Pastille verte de la ligne. */
-export const textePastilleAssociation = (l) => `Groupe · ${l.nb}`
+/** Pastille de la ligne : verte « Groupe · N » ; grise « Seul » quand l'association n'a qu'un article (A43 a : un groupe, c'est 2 articles au moins). */
+export const textePastilleAssociation = (l) => (l.nb > 1 ? `Groupe · ${l.nb}` : 'Seul')
+export const badgePastilleAssociation = (l) => (l.nb > 1 ? 'badge-succes' : 'badge-seul')
 
 // ------------------------------------------------------------------ vue groupée (filtre « Suggéré par l’IA » seul)
 // Décision du 23/11/2026 : comparer les prix de plusieurs fournisseurs pour une même référence.
@@ -495,7 +502,7 @@ export const texteMorceaux = (m) => m.map((x) => x.t).join('')
 
 /** Phrase de comparaison d'un groupe (`noms[i]` et `c.lignes[i]` vont ensemble). Dit aussi quand rien ne peut être comparé. */
 export function phraseComparaison(noms, c, uniteReference) {
-  const par = uniteReference.trim() ? ` par ${uniteReference.trim()}` : ''
+  const par = parUnite(uniteReference) ? ` ${parUnite(uniteReference)}` : ''
   const sansPrix = c.lignes.filter((l) => l.prix === null).length
   const aVerifier = c.lignes.filter((l) => l.aVerifier).length
   const queue = []
@@ -591,7 +598,7 @@ export function phraseResumeFenetre(noms, e, uniteReference) {
   if (gardees.length === 1) {
     const p = gardees[0].l.prixRamene
     return p === null ? [{ t: 'Une seule ligne gardée : rien à comparer.' }]
-      : [{ t: 'Une seule ligne gardée : ' }, { t: eurosPrix(p), fort: true }, { t: ` HT${uniteReference.trim() ? ` par ${uniteReference.trim()}` : ''}.` }]
+      : [{ t: 'Une seule ligne gardée : ' }, { t: eurosPrix(p), fort: true }, { t: ` HT${parUnite(uniteReference) ? ` ${parUnite(uniteReference)}` : ''}.` }]
   }
   return phraseComparaison(gardees.map((x) => x.nom), e.comparaison, uniteReference)
 }

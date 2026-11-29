@@ -65,9 +65,14 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
         if (deja) return { ok: true, article_reference_id: deja.id };
         const id = `r${suite += 1}`; tables.articles_reference.push({ id, nom: c.nom, unite_reference: c.unite_reference, actif: true }); return { ok: true, article_reference_id: id };
       },
+      // Comme le SQL (005, valider_rapprochement) : insert … on conflict do update de la ligne en cours (référence, coefficient, valide_par, valide_le) ;
+      // `suggere_par_ia` de la ligne existante est GARDÉ. Le refus est retiré (déclencheur rapprochements_retirer_refus).
       valider_rapprochement: (c) => {
-        retirer('rapprochements_articles', c.article_fournisseur_id); retirer('suggestions_refusees', c.article_fournisseur_id);
-        tables.rapprochements_articles.push({ article_fournisseur_id: c.article_fournisseur_id, article_reference_id: c.article_reference_id, coefficient: c.coefficient, valide_le: '2026-11-24T10:00:00Z', valide_par: 'Essai', suggere_par_ia: false });
+        retirer('suggestions_refusees', c.article_fournisseur_id);
+        const champs = { article_reference_id: c.article_reference_id, coefficient: c.coefficient, valide_le: '2026-11-24T10:00:00Z', valide_par: 'Essai' };
+        const enCours = tables.rapprochements_articles.find((x) => x.article_fournisseur_id === c.article_fournisseur_id);
+        if (enCours) Object.assign(enCours, champs);
+        else tables.rapprochements_articles.push({ article_fournisseur_id: c.article_fournisseur_id, ...champs, suggere_par_ia: false });
         return { ok: true };
       },
       refuser_suggestion: (c) => {
@@ -222,8 +227,11 @@ test('A1-11 E4 rapprocher deux articles libres (tout par la porte) : cases, barr
   await page.locator('[data-action="ouvrir-association"]').click();
   await expect(fenetre(page)).toBeVisible();
   await expect(page.locator('[data-role="assoc-nom"]')).toHaveValue('Vis inox 4x40 boîte');
-  await expect(enregistrer(page)).toBeDisabled(); // pas de coefficient : on ne devine jamais
+  // A44 : les deux articles ont l'unité « u », comme l'article interne créé : « Coef. » est pré-rempli à 1 (modifiable).
   const coefs = page.locator('[data-role="assoc-coef"]');
+  await expect(coefs.nth(0)).toHaveValue('1');
+  await expect(coefs.nth(1)).toHaveValue('1');
+  await expect(enregistrer(page)).toBeEnabled();
   await coefs.nth(0).fill('1');
   await coefs.nth(1).fill('0,5');
   await expect(enregistrer(page)).toBeEnabled();
@@ -263,6 +271,7 @@ test('E5 refuser une suggestion de groupe (décocher dans la fenêtre), puis « 
   await expect(fenetre(page)).toBeVisible();
   await expect(fenetre(page).locator('li[data-article]')).toHaveCount(2);
   await expect(fenetre(page).locator('li[data-article="a6"]')).toContainText('suggéré par l’IA');
+  await expect(fenetre(page)).not.toContainText('par par'); // PAR-1 : jamais « par par u » sous les prix
   await capturer(page, info, 'E5-suggestion');
   await fenetre(page).locator('li[data-article="a6"] input[type=checkbox]').uncheck();
   await expect(fenetre(page).locator('.fa-message')).toHaveText(''); // A45-3 : un seul texte, celui de l'encadré
@@ -540,4 +549,149 @@ test('A45-3 décocher jusqu’à 1 article : un seul texte (l’encadré), « Re
   await enregistrer(page).click();
   await expect(fenetre(page)).toHaveCount(0);
   await expect(page.locator('tr[data-association="r1"]')).toHaveCount(0);
+});
+
+test('A44 « Coef. » pré-rempli à l\'ouverture de la fenêtre Association : coefficient précédent, 1 si même unité (« par u » = « u »), sinon vide avec le message rouge', async ({ page }, info) => {
+  const tables = DONNEES();
+  tables.articles_fournisseur.find((a) => a.id === 'a4').unite = 'par u';
+  tables.rapprochements_articles.find((r) => r.article_fournisseur_id === 'a2').coefficient = 2.5;
+  await ouvrirEcran(page, { tables });
+  // Le groupe « Planche sapin 27 » (unité « u ») et deux articles libres : a4 (« par u ») et a7 (« kg »).
+  await ligne(page, 'a1').locator('input[type=checkbox]').check();
+  await ligne(page, 'a4').locator('input[type=checkbox]').check();
+  await ligne(page, 'a7').locator('input[type=checkbox]').check();
+  await page.locator('[data-action="ouvrir-association"]').click();
+  await expect(fenetre(page)).toBeVisible();
+  const coef = (id) => fenetre(page).locator(`li[data-article="${id}"] [data-role="assoc-coef"]`);
+  await expect(coef('a1')).toHaveValue('1'); // A44-1 : coefficient enregistré
+  await expect(coef('a2')).toHaveValue('2,5'); // A44-1 : coefficient enregistré, jamais remplacé par 1
+  await expect(coef('a4')).toHaveValue('1'); // A44-2 : « par u » = « u »
+  await expect(coef('a7')).toHaveValue(''); // A44-3 : « kg » contre « u » : vide
+  await expect(fenetre(page).locator('li[data-article="a7"] .erreur')).toHaveText('Indique le coefficient (par exemple 1 si c’est la même unité).');
+  await expect(fenetre(page).locator('li[data-article="a4"] .erreur')).toBeHidden();
+  await expect(enregistrer(page)).toBeDisabled();
+  if (estTelephone(page)) await expect(fenetre(page)).toBeInViewport();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A44-coef-prerempli');
+  // Le pré-remplissage reste modifiable ; la valeur pré-remplie de a4 est celle envoyée au serveur.
+  await coef('a7').fill('0,2');
+  await coef('a4').fill('1,5');
+  await coef('a4').fill('1');
+  await expect(enregistrer(page)).toBeEnabled();
+  await enregistrer(page).click(); // ajout à une association validée : confirmation d'abord
+  await expect(fenetre(page).locator('.avertissement-fort')).toBeVisible();
+  await page.waitForTimeout(500); // délai de sécurité de la confirmation (DELAI_CONFIRMATION_MS)
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  const corps = await page.evaluate(() => window.__appels.filter((a) => a.action === 'valider_rapprochement').map((a) => [a.article_fournisseur_id, a.coefficient]));
+  expect(corps).toEqual([['a4', 1], ['a7', 0.2]]);
+});
+
+// A43 (a) : « un groupe, c'est 2 éléments minimum » (Jérôme). Un rapprochement validé à UN SEUL article affiche une pastille grise « Seul », jamais « Groupe · 1 ».
+const DONNEES_SEUL = () => {
+  const t = DONNEES();
+  t.articles_fournisseur.push({ id: 'a8', fournisseur_id: 'f3', reference: 'AGG20', designation: 'Agglo 20 cm', unite: 'u', created_at: T0 });
+  t.articles_reference.push({ id: 'r3', nom: 'Murs en agglo 20 cm, main-d’œuvre', unite_reference: 'u', actif: true });
+  t.rapprochements_articles.push({ article_fournisseur_id: 'a8', article_reference_id: 'r3', coefficient: 1, valide_le: T0, valide_par: 'Essai', suggere_par_ia: false });
+  return t;
+};
+test('A43a un rapprochement à un seul article affiche « Seul » (gris), un groupe de 2 garde « Groupe · 2 », le filtre « Rapprochés » le compte toujours', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_SEUL() });
+  // A43a-1 : liste, recherche « agglo » : « Seul », pas « Groupe … · 1 ».
+  await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('agglo');
+  const p = ligne(page, 'a8').locator('.pastille-rapprochement');
+  await expect(p).toHaveText('Seul');
+  await expect(p).toHaveClass(/badge-seul/);
+  await expect(p).not.toHaveClass(/badge-succes/);
+  await expect(page.locator('.pastille-rapprochement', { hasText: /· 1$/ })).toHaveCount(0);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A43a-seul');
+  await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('');
+  // A43a-2 : le groupe de 2 garde sa pastille verte.
+  await expect(ligne(page, 'a1').locator('.pastille-rapprochement')).toContainText('Groupe « Planche sapin 27 » · 2');
+  // A43a-3 : le filtre « Rapprochés » compte l'article seul (3 articles rapprochés) ; vue par association : « Seul » et « Groupe · 2 ».
+  await expect(page.locator('[data-filtre="valide"] .filtre-rapide-nombre')).toHaveText('3');
+  await page.locator('[data-filtre="valide"]').click();
+  await expect(page.locator('tr[data-association]')).toHaveCount(2);
+  await expect(page.locator('tr[data-association="r3"] .pastille-rapprochement')).toHaveText('Seul');
+  await expect(page.locator('tr[data-association="r3"] .pastille-rapprochement')).toHaveClass(/badge-seul/);
+  await expect(page.locator('tr[data-association="r1"] .pastille-rapprochement')).toHaveText('Groupe · 2');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A43a-rapproches');
+});
+
+// A58 : une suggestion de l'IA n'est pas un rapprochement validé. Données : a3 est une suggestion de l'IA pour le groupe VALIDÉ « Planche sapin 27 » (a1, a2).
+const DONNEES_A58 = () => {
+  const t = DONNEES();
+  t.rapprochements_articles.push({ article_fournisseur_id: 'a3', article_reference_id: 'r1', coefficient: 1, valide_le: null, valide_par: null, suggere_par_ia: true });
+  return t;
+};
+test('A58 un article refusé + un article « À valider · groupe de 2 » : « 2 libres » et « Rapprocher ces 2 articles », la validation remplace la suggestion ; un groupe validé ne compte pas les suggestions', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_A58() });
+  // Un groupe validé de 2 + 1 suggestion de l'IA : la pastille du groupe reste « · 2 » ; la suggestion garde « À valider · groupe de 3 ».
+  await expect(ligne(page, 'a1').locator('.pastille-rapprochement')).toContainText('Groupe « Planche sapin 27 » · 2');
+  await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toContainText('À valider · groupe de 3');
+  // Le cas de Jérôme : un article « Refusé » et un article suggéré par l'IA dans un autre groupe.
+  await expect(ligne(page, 'a7').locator('.pastille-rapprochement')).toHaveText('Refusé');
+  await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toContainText('À valider · groupe de 2');
+  await ligne(page, 'a7').locator('input[type=checkbox]').check();
+  await ligne(page, 'a5').locator('input[type=checkbox]').check();
+  await expect(page.locator('.baa-texte')).toHaveText('2 articles cochés : 2 libres');
+  await expect(page.locator('[data-action="ouvrir-association"]')).toHaveText('Rapprocher ces 2 articles');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A58-bandeau');
+  await page.locator('[data-action="ouvrir-association"]').click();
+  await expect(fenetre(page)).toBeVisible();
+  const coefs = page.locator('[data-role="assoc-coef"]');
+  await coefs.nth(0).fill('1');
+  await coefs.nth(1).fill('1');
+  // Dans cette fenêtre, la suggestion vers l'autre groupe n'est pas présentée comme un membre « suggéré par l'IA ».
+  await expect(fenetre(page).getByText('suggéré par l’IA')).toHaveCount(0);
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await expect(page.locator('#toasts')).toContainText('2 articles rapprochés.');
+  expect(await appels(page)).toEqual(['creer_article_reference', 'valider_rapprochement', 'valider_rapprochement']);
+  expect(await page.evaluate(() => window.__appels.filter((a) => a.action === 'valider_rapprochement').map((a) => a.article_fournisseur_id).sort())).toEqual(['a5', 'a7']);
+  // a5 n'est plus que dans le nouveau groupe (la ligne de sa suggestion est mise à jour sur place, comme le SQL) ; a6, resté seul dans l'ancienne suggestion, redevient « À rapprocher ».
+  await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toContainText('· 2');
+  await expect(ligne(page, 'a7').locator('.pastille-rapprochement')).toContainText('· 2');
+  await expect(ligne(page, 'a6').locator('.pastille-rapprochement')).toHaveText('À rapprocher');
+  const lignesBase = await page.evaluate(() => window.__base.tables.rapprochements_articles.filter((r) => ['a5', 'a7'].includes(r.article_fournisseur_id))
+    .map((r) => [r.article_fournisseur_id, r.article_reference_id !== 'r2', !!r.valide_le, r.suggere_par_ia]).sort());
+  // Une seule ligne en cours par article, vers le nouvel article interne, validée ; a5 garde la trace que l'idée venait de l'IA (suggere_par_ia gardé), a7 non.
+  expect(lignesBase).toEqual([['a5', true, true, true], ['a7', true, true, false]]);
+  expect(await page.evaluate(() => window.__base.tables.suggestions_refusees.some((s) => s.article_fournisseur_id === 'a7'))).toBe(false);
+});
+
+test('A36-2 un article libre s’ouvre au clic (sa fiche : la fenêtre Association avec lui seul), la case ne l’ouvre pas, Entrée l’ouvre, pas de bouton « + » (table reflet)', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  // A36-2-1 : clic sur la ligne d'un article libre (a3, « À rapprocher ») : sa fiche s'ouvre, avec lui seul et la phrase qui dit comment le rapprocher.
+  await ligne(page, 'a3').locator('td[data-libelle="Fournisseur"]').click();
+  await expect(fenetre(page)).toBeVisible();
+  await expect(fenetre(page).locator('li[data-article]')).toHaveCount(1);
+  await expect(fenetre(page).locator('li[data-article="a3"]')).toContainText('Vis inox 4x40 boîte');
+  await expect(fenetre(page)).toContainText('Cet article n’est rapproché d’aucun autre.');
+  await expect(enregistrer(page)).toBeDisabled();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A36-2-fiche-libre');
+  await page.locator('[data-action="assoc-retour"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  // A36-2-2 : la case à cocher garde son action : elle coche, sans ouvrir la fiche.
+  await ligne(page, 'a3').locator('input[type=checkbox]').check();
+  await expect(fenetre(page)).toHaveCount(0);
+  await expect(page.locator('.barre-action-articles')).toBeVisible();
+  await ligne(page, 'a3').locator('input[type=checkbox]').uncheck();
+  await expect(page.locator('.barre-action-articles')).toBeHidden();
+  // A36-2-3 : Entrée sur la ligne qui a le focus ouvre la fiche ; un article rapproché ouvre toujours son association (2 articles).
+  await ligne(page, 'a1').focus();
+  await page.keyboard.press('Enter');
+  await expect(fenetre(page).locator('li[data-article]')).toHaveCount(2);
+  await page.locator('[data-action="assoc-retour"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  // A36-2-4 : table reflet des factures des fournisseurs : pas de bouton « + » (décision de Jérôme du 29/11) ; le bouton jaune reste « Demander des suggestions à l'IA ».
+  await expect(page.locator('.page-actions .bouton-principal')).toHaveCount(1);
+  await expect(page.locator('[data-action="demander-suggestions"]')).toHaveClass(/bouton-principal/);
+  await expect(page.locator('[data-action="nouvel-article"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^\+?\s*Article$/ })).toHaveCount(0);
+  expect(await appels(page)).toEqual([]);
 });

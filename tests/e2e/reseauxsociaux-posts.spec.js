@@ -230,6 +230,36 @@ test('E5 vue Statistiques : une ligne par post publié, colonnes triables, moyen
   await capture(page, 'E5-statistiques');
 });
 
+test('A36-3 vue Statistiques : cliquer la ligne d’un post ouvre « Classer ce post » (le même geste que la carte du Kanban), et le classement s’enregistre depuis la table', async ({ page }) => {
+  await ouvrirPosts(page, () => reponseBuffer([
+    poste('pub-1', { publieLe: '2026-11-03T05:08:00.000Z', texte: 'Le post publié', stats: STATS_1 }),
+    poste('pub-2', { publieLe: '2026-10-27T05:08:00.000Z', texte: 'Un autre post publié' }),
+  ]));
+  await page.locator('[data-vue="stats"]').click();
+  const ligne = page.locator('.tableau-posts tbody tr[data-post="pub-1"]');
+  await expect(ligne).toBeVisible();
+  await attendreCalme(page);
+  await ligne.locator('td[data-colonne="texte"]').click();
+  await expect(fenetre(page)).toBeVisible();
+  await expect(fenetre(page).locator('[data-role="post-classe"]')).toHaveText('Le post publié');
+  await fenetre(page).locator('[data-champ="pilier"]').selectOption({ label: 'Cas concrets' });
+  await fenetre(page).locator('[data-champ="format"]').selectOption({ label: 'Vidéo 9:16' });
+  await capture(page, 'A36-3-classer-depuis-statistiques');
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  expect(await lireDocument('reseauxsociaux_posts/pub-1')).toMatchObject({ pilier: 'cas_concrets', format: 'video' });
+  await expect(page.locator('.tableau-posts tr[data-post="pub-1"] td[data-colonne="pilier"]')).toHaveText('Cas concrets'); // la vue Statistiques reste affichée
+  // Au clavier : Entrée sur la ligne ouvre aussi la fenêtre.
+  await page.locator('.tableau-posts tbody tr[data-post="pub-2"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(fenetre(page).locator('[data-role="post-classe"]')).toHaveText('Un autre post publié');
+  await fenetre(page).getByRole('button', { name: 'Annuler' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  // Un clic sur un en-tête trie sans ouvrir de fenêtre.
+  await page.locator('th[data-colonne="impressions"] .tri').click();
+  await expect(fenetre(page)).toHaveCount(0);
+});
+
 test('E5 vue Statistiques sans post publié : une phrase, pas de tableau', async ({ page }) => {
   await ouvrirPosts(page, () => reponseBuffer([poste('prog-1', { statut: 'programme', prevuLe: '2026-11-17T05:08:00.000Z' })]));
   await page.locator('[data-vue="stats"]').click();

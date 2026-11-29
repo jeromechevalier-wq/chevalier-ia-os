@@ -12,10 +12,10 @@
 // La fenêtre est construite UNE fois ; `actualiser()` met à jour les textes, les états grisés et les libellés sans refaire les champs (le focus ne saute jamais).
 import { h, icone, dialogue } from '../../os/ui.js';
 import {
-  confirmationPrete, eurosPrix, executerEnSerie, memeNom, messageErreur, nomPropre, normaliserUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
+  confirmationPrete, eurosPrix, executerEnSerie, memeNom, messageErreur, nomPropre, normaliserUnite, parUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
   verifierNomReferenceGroupe, verifierNouvelleReference,
 } from './logique.js';
-import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
+import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, relectureApresEchec, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
 import {
   comparerPrix, estLienValide, estMembre, etatAssociation, texteComparaison, TEXTE_BADGE_MOINS_CHER, messageFinal, nomPropose, renommerSiBesoin, saisiesDepart, planEnregistrement,
   resumeDejaFait, texteConfirmationEnregistrement, TEXTE_PRIX_VILLES_INDISPONIBLES, TEXTE_AJOUT_A_ASSOCIATION_VALIDEE, TEXTE_CORRECTION_PRIX, TEXTE_CORRECTION_PRIX_PLURIEL,
@@ -44,7 +44,6 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const uid = `assoc${compteur += 1}`;
   const photo = depart; // la fenêtre travaille sur CETTE photo (la liste derrière peut se relire)
   const ids = photo.map((x) => x.article.id);
-  let saisies = saisiesDepart(photo);
   let vus = photo;
   let refs = references;
   let idCree = null;
@@ -53,6 +52,10 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   let nomRefuse = null;
   const depuisCreation = uniteDeCreation(photo);
   let unite = depuisCreation.unite;
+  // A44 : unité de l'article interne à l'ouverture (celle de l'article interne, sinon celle d'un article interne existant du même nom, sinon le champ « Unité »),
+  // pour pré-remplir « Coef. » à 1 quand l'article du fournisseur a la même unité. Calculée UNE fois : le pré-remplissage ne suit pas les frappes.
+  const uniteOuverture = reference?.unite_reference ?? (reference ? '' : verifierNouvelleReference(nom, unite, refs)?.existante?.unite_reference) ?? unite;
+  let saisies = saisiesDepart(photo, uniteOuverture, reference?.id ?? null);
   let faits = [];
   let valides = []; // A45 : articles validés pendant cette ouverture, avec leur coefficient ({ id, coefficient }), pour que l'écran montre tout de suite l'état confirmé
   let dejaRapproches = false; // A45 : à l'ouverture, la liste relue montre ces articles déjà rapprochés ensemble (fenêtre ouverte depuis une liste périmée)
@@ -133,7 +136,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   // ---------------------------------------------------------------- calculs (reprennent ceux du code d'origine)
   function calculer() {
     const refId = reference?.id ?? idCree;
-    const etat = etatAssociation(photo, saisies, faits, vus);
+    const etat = etatAssociation(photo, saisies, faits, vus, refId ?? null);
     const comparaison = villes === 'erreur' ? null : comparerPrix(photo, saisies);
     const erreurNom = vocabulaireAssociation(verifierNomReferenceGroupe(nom));
     const nomPris = nomRefuse !== null && memeNom(nomRefuse, nom);
@@ -145,7 +148,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const problemeCreation = vocabulaireAssociation(verifNouvelle?.erreur ?? (existantePrise ? TEXTE_NOM_DEJA_PRIS : null));
     const uniteRef = reference?.unite_reference ?? existante?.unite_reference ?? (idCree ? refs.find((r) => r.id === idCree)?.unite_reference : undefined) ?? unite.trim();
     const uniteEditable = !reference && !idCree && !existante && !depuisCreation.commune;
-    const ajoutAGroupeValide = photo.some(estLienValide) && photo.some((x) => !estMembre(x) && saisies[x.article.id]?.coche);
+    const ajoutAGroupeValide = photo.some((x) => estLienValide(x, refId ?? null)) && photo.some((x) => !estMembre(x, refId ?? null) && saisies[x.article.id]?.coche);
     const sortie = etat.sortants.length > 0;
     const confirmationRequise = sortie || (!etat.defaite && (etat.coefficientsChanges.length > 0 || ajoutAGroupeValide));
     const enConfirmation = confirmationRequise && confirmer;
@@ -177,6 +180,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     messageExistante.hidden = !c.existante;
     messageExistante.textContent = c.existante ? texteReferenceExistante(c.existante, c.nbExistante) : '';
 
+    // A58 : « validé » / « suggéré par l'IA » seulement pour un lien vers l'article interne de CETTE fenêtre (déjà rapprochés à l'ouverture : celui de la liste relue).
+    const refBadges = dejaRapproches ? undefined : c.refId ?? null;
     for (const [id, l] of lignes) {
       const s = saisies[id] ?? { coche: true, coefficient: '' };
       const fait = faits.includes(id);
@@ -191,13 +196,13 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       l.etats.replaceChildren(...[
         comparaison?.moinsChers.includes(id) ? h('span', { class: 'badge badge-succes dg-etat' }, TEXTE_BADGE_MOINS_CHER) : null,
         fait ? h('span', { class: 'badge badge-succes dg-etat' }, 'Enregistré')
-          : estLienValide(xv) ? h('span', { class: 'badge badge-succes dg-etat' }, 'validé')
-            : estMembre(xv) ? h('span', { class: 'badge badge-attention dg-etat' }, icone('sparkles', { taille: 12 }), 'suggéré par l’IA') : null,
+          : estLienValide(xv, refBadges) ? h('span', { class: 'badge badge-succes dg-etat' }, 'validé')
+            : estMembre(xv, refBadges) ? h('span', { class: 'badge badge-attention dg-etat' }, icone('sparkles', { taille: 12 }), 'suggéré par l’IA') : null,
       ].filter(Boolean));
       l.prix.replaceChildren(...[
         ...(l.x.stats.dernierPrix === null
           ? [h('span', { class: 'aide' }, 'Pas encore de prix')]
-          : [h('span', { class: 'dg-prix-fourn' }, h('b', {}, eurosPrix(l.x.stats.dernierPrix)), ' HT'), l.x.article.unite?.trim() ? h('span', { class: 'aide' }, `par ${l.x.article.unite.trim()}`) : null]),
+          : [h('span', { class: 'dg-prix-fourn' }, h('b', {}, eurosPrix(l.x.stats.dernierPrix)), ' HT'), parUnite(l.x.article.unite) ? h('span', { class: 'aide' }, parUnite(l.x.article.unite)) : null]),
         fait ? null : l.etiquetteCoef,
       ].filter(Boolean));
       l.coef.disabled = enCours || !s.coche;
@@ -256,7 +261,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     try {
       if (!(await relireAvantEcrire())) return;
       // Plan sur l'état RELU (vus) et les articles déjà écrits (faits), jamais sur la photo d'ouverture.
-      const plan = planEnregistrement(photo, saisies, faits, vus, !!c0.refId && nomPropre(nom) !== nomEnregistre);
+      const plan = planEnregistrement(photo, saisies, faits, vus, !!c0.refId && nomPropre(nom) !== nomEnregistre, c0.refId ?? null);
       let tousFaits = faits;
       let nbEcrits = 0;
       if (!plan.defaite) {
@@ -294,8 +299,10 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
         if (r.echecs.length > 0) {
           faits = tousFaits; confirmer = false;
           // Ce qui vient d'être écrit change l'aspect des autres lignes : on repart de l'état relu.
-          try { const f = await relire(ids); if (actif) vus = f; } catch { /* la prochaine écriture relira */ }
-          erreur = messageRegroupementInterrompu(tousFaits.length, tousFaits.length + r.echecs.length + r.nonTentes.length, r.echecs[0].element.designation, messageErreur(r.echecs[0].erreur));
+          // A58 : même contrôle qu'avant le premier envoi (les articles déjà écrits mis à part) : un article changé ailleurs rend la fenêtre périmée.
+          let changeAilleurs = null;
+          try { const f = await relire(ids); if (actif) { const rel = relectureApresEchec(vus, f, tousFaits); vus = rel.vus; if (rel.perime) { perime = true; changeAilleurs = rel.message; } } } catch { /* la prochaine écriture relira */ }
+          erreur = messageRegroupementInterrompu(tousFaits.length, tousFaits.length + r.echecs.length + r.nonTentes.length, r.echecs[0].element.designation, messageErreur(r.echecs[0].erreur)) + (changeAilleurs ? ` ${changeAilleurs}` : '');
           return;
         }
       }
@@ -360,7 +367,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       if (changes.length > 0 && memeGroupe) {
         // La fenêtre montre l'association telle qu'elle est : son nom et les coefficients enregistrés (aucune erreur « Indique le coefficient » sur des lignes déjà faites).
         perime = true; dejaRapproches = true; vus = fraiches;
-        saisies = saisiesDepart(fraiches);
+        saisies = saisiesDepart(fraiches, uniteOuverture);
         for (const [id, l] of lignes) l.coef.value = saisies[id]?.coefficient ?? '';
         if (fraiches[0].reference?.nom) { nom = fraiches[0].reference.nom; champNom.value = nom; }
       }
