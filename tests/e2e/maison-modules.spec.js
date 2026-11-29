@@ -9,7 +9,7 @@ import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 const DOSSIER = fileURLToPath(new URL('./captures/maison-modules/', import.meta.url));
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
 const HOTE = new URL(FIRESTORE).host;
-const ACHATS_SCAB = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
+const ACHATS_MAISON = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
 const TITRES_ACHATS = ['Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord 2']; // ordre du bloc « Achats » du menu
 const semerModules = (modules) => semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules } });
 
@@ -45,7 +45,7 @@ test('1b sans réglage : un autre compte de la maison n’a ni Console ni Achats
 });
 
 test('2 réglage = 5 modules Achats, compte NON titulaire : menu = les 5 modules, arrivée sur Factures, pas de Console, la route crm/accueil est introuvable', async ({ page }, info) => {
-  await semerModules(ACHATS_SCAB);
+  await semerModules(ACHATS_MAISON);
   await ouvrir(page, CHARLES);
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
@@ -66,7 +66,7 @@ test('2 réglage = 5 modules Achats, compte NON titulaire : menu = les 5 modules
 });
 
 test('3 même réglage, compte titulaire : les 5 modules Achats ET la Console ; arrivée sur Factures', async ({ page }, info) => {
-  await semerModules(ACHATS_SCAB);
+  await semerModules(ACHATS_MAISON);
   await ouvrir(page, JEROME);
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await ouvrirMenu(page);
