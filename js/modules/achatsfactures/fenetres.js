@@ -119,18 +119,32 @@ export function fenetreAgence({ champsInitiaux, executer }) {
 
 // ------------------------------------------------------------------ relier à un chantier
 /** Choisir un chantier (obligatoire) pour une facture acceptée sans chantier. `fournir(saisie)` : résultats du champ ; `executer(chantierId)` écrit. */
-export function fenetreLiaison({ fournir, executer, phraseFerme }) {
+export function fenetreLiaison({ fournir, executer, phraseFerme, titre = 'Relier à un chantier', libelle = 'Relier', consigne = 'Choisis le chantier auquel rattacher cette facture.' }) {
   let choisi = null;
   const note = h('p', { class: 'erreur', role: 'status', hidden: true });
   return fenetreAction({
-    titre: 'Relier à un chantier', libelle: 'Relier',
+    titre, libelle,
     contenu: (majBouton) => {
       const champ = champIntelligent({ etiquette: 'Chantier', placeholder: 'Chercher un chantier', icone: 'search', ouvrirAuFocus: true, fournir,
         surChoix: (el) => { choisi = el; const ph = el && phraseFerme ? phraseFerme(el.id) : null; note.textContent = ph ?? ''; note.hidden = !ph; majBouton(); } });
-      return [h('p', {}, 'Choisis le chantier auquel rattacher cette facture.'), champ.element, note];
+      return [h('p', {}, consigne), champ.element, note];
     },
     pret: () => !!choisi && note.hidden,
     executer: () => executer(choisi.id),
+  });
+}
+
+/**
+ * A32 (29/11/2026) : confirmation du changement de chantier d'une facture déjà reliée. « Retour » ne change rien ; « Oui, changer de chantier » écrit
+ * (`executer()` : si elle lève, la fenêtre reste ouverte avec le message). Rend { ok: true, resultat } ou null.
+ */
+export function fenetreChangementChantier({ ancien, nouveau, executer }) {
+  return fenetreAction({
+    titre: 'Changer le chantier de cette facture ?', libelle: 'Oui, changer de chantier', libelleRetour: 'Retour',
+    contenu: () => [h('p', { dataset: { role: 'ancien-chantier' } }, h('b', {}, 'Ancien : '), `${ancien}.`),
+      h('p', { dataset: { role: 'nouveau-chantier' } }, h('b', {}, 'Nouveau : '), `${nouveau}.`),
+      h('p', { class: 'aide' }, 'La décision sur la facture ne change pas. Le changement est noté dans le journal.')],
+    executer,
   });
 }
 

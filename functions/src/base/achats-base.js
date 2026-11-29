@@ -13,11 +13,12 @@
 //  1. voies : liste fermée (VOIES_ACHATSBASE) ; voies d'assistant : e-mail parmi les comptes autorisés de la maison (estCompteAutorise injecté), FERMÉ par défaut,
 //     contrôlé avant de lire la configuration et avant d'ouvrir la base ;
 //  2. actions : liste fermée (ACTIONS_ACHATSBASE) ; ajouter une action = UNE ligne de DEFINITIONS + ses tests (A18 : fiches fournisseur et agence, articles de référence ;
-//     A1 du 29/11/2026 : accepter, refuser, rouvrir, relier, créer une agence, créer et modifier un chantier, les 4 gestes des articles, qui quittent n8n) ;
+//     A1 du 29/11/2026 : accepter, refuser, rouvrir, relier, créer une agence, créer et modifier un chantier, les 4 gestes des articles, qui quittent n8n ;
+//     A32 du 29/11/2026 : changer le chantier d'une facture déjà reliée, sans la rouvrir, porte seulement : n8n ne le fait pas) ;
 //     une action « personne » (IBAN, décisions sur une facture, rapprochements) est refusée à n8n AVANT la base (décision de Jérôme du 29/11/2026 :
 //     n8n n'accepte ni ne refuse une facture) ;
 //  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères, nombre, date, alertes…) AVANT d'ouvrir la base ;
-//  4. la RÈGLE reste dans la base (fonctions SQL de 005, 019, 021, 022 : facture « à valider », déjà archivée, agence, chantier, doublon…) : ce fichier n'en recopie aucune ;
+//  4. la RÈGLE reste dans la base (fonctions SQL de 005, 019, 021, 022, 026 : facture « à valider », déjà archivée, agence, chantier, doublon…) : ce fichier n'en recopie aucune ;
 //     le SQL est fabriqué par porte-requetes.js (sqlRpc : nom contrôlé par le catalogue, valeurs en paramètres) ;
 //  5. erreurs traduites par le code `detail` de la base (carte fermée DETAILS_REFUS), jamais le texte de `pg` ;
 //  6. journal : action, statut, code, durée ; jamais d'e-mail, d'identifiant, de valeur ni de message de `pg`.
@@ -104,6 +105,9 @@ export const MESSAGES_GESTES = Object.freeze({
   liaison_facture_non_acceptee: [409, 'Seule une facture acceptée se relie à un chantier après coup.'],
   liaison_facture_archivee: [409, 'Cette facture est archivée : sors-la d’abord des archives pour la relier à un chantier.'],
   facture_deja_reliee: [409, 'Cette facture est déjà reliée à un chantier. Pour la changer, rouvre-la puis accepte-la de nouveau.'],
+  // A32 (026) : changer le chantier d'une facture déjà reliée.
+  facture_sans_chantier: [409, 'Cette facture n’a pas encore de chantier : relie-la d’abord à un chantier.'],
+  meme_chantier: [409, 'C’est déjà le chantier de cette facture : choisis-en un autre.'],
   chantier_nom_obligatoire: [409, 'Le nom du chantier est obligatoire.'],
   chantier_code_obligatoire: [409, 'Le code du chantier ne peut pas être vide.'],
   chantier_code_deja_pris: [409, 'Ce code de chantier est déjà utilisé : choisis-en un autre.'],
@@ -211,6 +215,11 @@ const DEFINITIONS = Object.freeze({
     fonction: 'relier_facture_chantier', personne: true,
     cles: Object.freeze({ facture_id: 'uuid', chantier_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_chantier_id: d.chantier_id }),
   }),
+  // A32 (026) : remplacer le chantier d'une facture acceptée déjà reliée, sans la rouvrir (la décision ne bouge pas). Une personne seulement.
+  changer_chantier: Object.freeze({
+    fonction: 'changer_chantier_facture', personne: true,
+    cles: Object.freeze({ facture_id: 'uuid', chantier_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_chantier_id: d.chantier_id }),
+  }),
   creer_agence: Object.freeze({
     fonction: 'creer_agence_et_fournisseur', refusSansCode: 'agence_non_creee',
     rend: Object.freeze({ agence_id: Object.freeze(['agence_id', 'uuid']), fournisseur_id: Object.freeze(['entreprise_id', 'uuid']), existait: Object.freeze(['existait', 'booleen']) }),
@@ -303,6 +312,11 @@ const DETAILS_PAR_ACTION = Object.freeze({
   refuser_facture: Object.freeze({ motif_obligatoire: MESSAGES_MOTIF.refuser_facture }),
   rouvrir_facture: Object.freeze({ motif_obligatoire: MESSAGES_MOTIF.rouvrir_facture }),
   relier_chantier: Object.freeze({ chantier_introuvable: [409, 'Ce chantier est introuvable.'] }),
+  changer_chantier: Object.freeze({
+    chantier_introuvable: [409, 'Ce chantier est introuvable.'],
+    liaison_facture_non_acceptee: [409, 'Seule une facture acceptée change de chantier.'],
+    liaison_facture_archivee: [409, 'Cette facture est archivée : sors-la d’abord des archives pour changer son chantier.'],
+  }),
   reprendre_suggestion: Object.freeze({
     reference_introuvable: [409, 'Cette suggestion refusée n’a pas été gardée (refus ancien) ou son article de référence n’existe plus : rapproche cet article toi-même.'],
   }),

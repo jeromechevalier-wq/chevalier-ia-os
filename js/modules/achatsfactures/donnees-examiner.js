@@ -6,7 +6,8 @@ import { COLONNES_COURRIEL } from './courriel.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from './pastilles.js';
 import { colonnesIbans, lireIbansFaux, TABLE_IBANS, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
-import { corpsLiaison, corpsRouverture, construireCorps } from './decision.js';
+import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier } from './decision.js';
+import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
 
 export const COLONNES_FACTURE_EXAMINER = ['id', 'chantier_id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par',
   'fichier_path', 'email_expediteur', 'created_at', 'extraction', 'extraction_erreur', 'alertes_a_la_decision', 'acceptee_malgre_alerte', 'motif_acceptation', 'fournisseur_siren', 'numero_normalise',
@@ -108,6 +109,10 @@ export function creerDonneesExaminer({ client, actions }) {
   const desarchiver = (id) => valeur(actions).appelerActionMetier('desarchiver', { facture_id: id });
   const rouvrir = (id, motif) => valeur(actions).appelerActionMetier('rouvrir', corpsRouverture(id, motif));
   const relier = (id, chantierId) => valeur(actions).appelerActionMetier('relier_chantier', corpsLiaison(id, chantierId));
+  // A32 : changer le chantier d'une facture déjà reliée (porte seulement : une base Supabase ne l'a pas, l'écran grise le bouton).
+  const changerChantier = (id, ancienId, nouveauId) => valeur(actions).appelerActionMetier('changer_chantier', corpsChangementChantier(id, ancienId, nouveauId));
+  const estSupabase = () => estBaseSupabase(valeur(client));
 
-  return { lireFacture, lireCourriel, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, lienPdf, decider, creerAgence, archiver, desarchiver, rouvrir, relier };
+  return { lireFacture, lireCourriel, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, lienPdf, decider, creerAgence, archiver, desarchiver, rouvrir, relier,
+    changerChantier, estSupabase };
 }

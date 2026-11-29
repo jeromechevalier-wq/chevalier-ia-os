@@ -4,7 +4,8 @@ import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { expect } from './_expect-achatsfactures.js'
 import { alertesAffichees } from '../js/modules/achatsfactures/controles.js'
-import { alerteNomFournisseur, comparerNomFournisseur, construireCorps, motifValide, CODES_LIAISON_PERIMEE, AUCUN_CHANTIER, chantierDepuisChamp, corpsLiaison, offreLiaison, valeurChampChantier, corpsRouverture, MESSAGE_MOTIF, motifRouverture, offreRouverture, PHRASE_ARCHIVEE } from '../js/modules/achatsfactures/decision.js'
+import { alerteNomFournisseur, comparerNomFournisseur, construireCorps, motifValide, CODES_LIAISON_PERIMEE, AUCUN_CHANTIER, chantierDepuisChamp, corpsLiaison, offreLiaison, valeurChampChantier, corpsRouverture, MESSAGE_MOTIF, motifRouverture, offreRouverture, PHRASE_ARCHIVEE,
+  offreChangementChantier, corpsChangementChantier, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, MESSAGE_CHANTIER_CHANGE, CODES_CHANGEMENT_PERIME } from '../js/modules/achatsfactures/decision.js'
 import { actionArchivage, valeursDeFiltre, SANS_CHANTIER } from '../js/modules/achatsfactures/logique.js'
 import { creerActions, messageServeur } from '../js/os/actions-metier.js'
 
@@ -168,5 +169,28 @@ describe('appel du webhook « actions métier » (couche des actions de l’OS, 
   })
   test('erreur 500 : phrase générique, rien de technique', () => {
     expect(messageServeur(500, { erreur: 'détail technique' })).toMatch(/erreur est survenue/)
+  })
+})
+
+// A32 (29/11/2026) : changer le chantier d'une facture déjà reliée, sans la rouvrir.
+describe('A32 changer de chantier', () => {
+  test('A32-1 le bouton est proposé sur une facture acceptée reliée et non archivée ; grisé chez Supabase ; jamais sinon', () => {
+    expect(offreChangementChantier({ statut: 'acceptee', chantier_id: 'c1', archivee_le: null })).toBe('bouton')
+    expect(offreChangementChantier({ statut: 'acceptee', chantier_id: 'c1' }, { supabase: true })).toBe('grise')
+    expect(offreChangementChantier({ statut: 'acceptee', chantier_id: null })).toBe('aucune')
+    expect(offreChangementChantier({ statut: 'acceptee', chantier_id: 'c1', archivee_le: '2026-11-01T10:00:00Z' })).toBe('aucune')
+    expect(offreChangementChantier({ statut: 'refusee', chantier_id: 'c1' })).toBe('aucune')
+    expect(offreChangementChantier({ statut: 'a_valider', chantier_id: 'c1' })).toBe('aucune')
+    // La raison du bouton grisé ne parle jamais du bouton « Annuler » (règle de Jérôme du 29/11/2026).
+    for (const t of [RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, MESSAGE_CHANTIER_CHANGE]) assert.ok(!/annuler/i.test(t), t)
+  })
+
+  test('A32-2 corps de l’action : la facture et le NOUVEAU chantier seulement (jamais l’identité) ; nouveau chantier obligatoire et différent', () => {
+    assert.deepEqual(corpsChangementChantier('f1', 'c1', 'c2'), { facture_id: 'f1', chantier_id: 'c2' })
+    assert.throws(() => corpsChangementChantier('f1', 'c1', null), /Choisis le nouveau chantier/)
+    assert.throws(() => corpsChangementChantier('f1', 'c1', 'c1'), (e) => e.message === PHRASE_MEME_CHANTIER)
+    // Un refus qui dit que la facture a changé : la fenêtre se ferme et la facture est relue.
+    for (const c of ['facture_sans_chantier', 'liaison_facture_archivee', 'liaison_facture_non_acceptee', 'facture_introuvable']) assert.ok(CODES_CHANGEMENT_PERIME.has(c), c)
+    assert.ok(!CODES_CHANGEMENT_PERIME.has('meme_chantier'))
   })
 })

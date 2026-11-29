@@ -38,6 +38,8 @@ const FONCTIONS = [
   { nom: 'decider_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_decision', 'p_etablissement_id', 'p_chantier_id', 'p_motif', 'p_alertes', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid', 'uuid', 'text', 'jsonb', 'text', 'uuid'] },
   { nom: 'rouvrir_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_motif', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'uuid'] },
   { nom: 'relier_facture_chantier', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_chantier_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'text', 'uuid'] },
+  // A32 (026) : changer le chantier d'une facture déjà reliée.
+  { nom: 'changer_chantier_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_chantier_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'text', 'uuid'] },
   { nom: 'creer_agence_et_fournisseur', ensemble: true, composite: false, vide: false, noms: ['p_siret', 'p_siren', 'p_nom_fournisseur', 'p_nom_agence', 'p_ville', 'p_qui', 'p_qui_id', 'agence_id', 'entreprise_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'text', 'text', 'uuid'] },
   { nom: 'creer_chantier', ensemble: false, composite: false, vide: false, noms: ['p_nom', 'p_code', 'p_client', 'p_adresse', 'p_budget_ht', 'p_statut', 'p_date_debut', 'p_date_fin_prevue', 'p_qui', 'p_qui_id'], modes: [], types: ['text', 'text', 'text', 'text', 'numeric', 'text', 'date', 'date', 'text', 'uuid'] },
   { nom: 'modifier_chantier', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_champs', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'jsonb', 'text', 'uuid'] },
@@ -214,8 +216,8 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
     for (const c of ['/action', '/action/', '/action/a-b', '/action/x/y', `/action/${'a'.repeat(61)}`]) assert.deepEqual(analyserRoute('POST', c), { type: 'inconnu' }, c);
     assert.deepEqual([...ACTIONS_ACHATSBASE], ['archiver_facture', 'desarchiver_facture', 'iban_exact', 'iban_faux', 'iban_change',
       'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
-      'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
-      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1)');
+      'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
+      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -560,6 +562,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     ['refuser_facture', { facture_id: F, motif: 'Doublon d’une facture déjà reçue.' }, 'decider_facture'],
     ['rouvrir_facture', { facture_id: F, motif: 'Erreur de chantier.' }, 'rouvrir_facture'],
     ['relier_chantier', { facture_id: F, chantier_id: CHANTIER }, 'relier_facture_chantier'],
+    ['changer_chantier', { facture_id: F, chantier_id: CHANTIER }, 'changer_chantier_facture'],
     ['creer_agence', { nom_fournisseur: 'Matériaux Essai', siret: '12345678900011' }, 'creer_agence_et_fournisseur'],
     ['creer_chantier', { nom: 'Maison Essai', statut: 'en_cours', adresse: 'a'.repeat(300), budget_ht: 100, date_debut: '2026-12-01' }, 'creer_chantier'],
     ['modifier_chantier', { id: CHANTIER, champs: { nom: 'Maison Essai 2', budget_ht: 0, archive: true, client: null } }, 'modifier_chantier'],
@@ -690,7 +693,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
   });
 
   test('A1-6 n8n par /action : les gestes d’une personne refusés 403 avant la base ; créer et modifier un chantier, créer une agence acceptés, signés n8n', async () => {
-    const personnes = ['accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement'];
+    const personnes = ['accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement'];
     for (const [action, corps] of GESTES) {
       const p = monter({ base: baseA1() });
       const r = await appeler(p, 'POST', `/action/${action}`, { entetes: N8N, corps });
@@ -714,6 +717,50 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
       const r = await appeler(p, 'POST', `/rest/v1/rpc/${f}`, { entetes: N8N, corps: {} });
       assert.equal(r.statut, 403, f);
       assert.equal(p.base.ouvertures.n, 0, f);
+    }
+  });
+
+  test('A32-2 changer_chantier par l’écran : changer_chantier_facture(facture, nouveau chantier, qui = e-mail vérifié), par où = ecran, rôle porte', async () => {
+    const p = monter();
+    const r = await appeler(p, 'POST', '/action/changer_chantier', { entetes: NAV, corps: { facture_id: F, chantier_id: CHANTIER } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true });
+    assert.equal(p.base.sqls()[1], 'set local role porte');
+    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+    assert.deepEqual(appelDe(p.base, 'changer_chantier_facture').valeurs, [F, CHANTIER, 'lea@exemple.fr']);
+    assert.ok(!appelDe(p.base, 'decider_facture') && !appelDe(p.base, 'rouvrir_facture'), 'A32-2 : la décision n’est pas touchée');
+  });
+
+  test('A32-4 changer_chantier : demande mal formée refusée avant la base ; n8n refusé ; refus de la base traduits (facture non reliée, même chantier, chantier inconnu…)', async () => {
+    for (const corps of [{ facture_id: F }, { chantier_id: CHANTIER }, { facture_id: F, chantier_id: 'x' }, { facture_id: F, chantier_id: null },
+      { facture_id: F, chantier_id: CHANTIER, qui: 'pirate@exemple.test' }]) {
+      const p = monter();
+      const r = await appeler(p, 'POST', '/action/changer_chantier', { entetes: NAV, corps });
+      assert.equal(r.statut, 400, JSON.stringify(corps));
+      assert.equal(p.base.ouvertures.n, 0);
+    }
+    const n = monter();
+    const rn = await appeler(n, 'POST', '/action/changer_chantier', { entetes: N8N, corps: { facture_id: F, chantier_id: CHANTIER } });
+    assert.deepEqual([rn.statut, rn.json().code], [403, 'personne_obligatoire']);
+    assert.equal(n.base.ouvertures.n, 0);
+    assert.ok(RPC_INTERDITES_N8N.includes('changer_chantier_facture'), 'A32 : jamais par n8n en direct');
+    const cas = [
+      ['facture_sans_chantier', 409, MESSAGES_GESTES.facture_sans_chantier[1]],
+      ['meme_chantier', 409, MESSAGES_GESTES.meme_chantier[1]],
+      ['chantier_introuvable', 409, 'Ce chantier est introuvable.'],
+      ['chantier_termine', 409, MESSAGES_GESTES.chantier_termine[1]],
+      ['chantier_suspendu', 409, MESSAGES_GESTES.chantier_suspendu[1]],
+      ['chantier_archive', 409, MESSAGES_GESTES.chantier_archive[1]],
+      ['liaison_facture_non_acceptee', 409, 'Seule une facture acceptée change de chantier.'],
+      ['liaison_facture_archivee', 409, 'Cette facture est archivée : sors-la d’abord des archives pour changer son chantier.'],
+      ['facture_introuvable', 404, MESSAGE_INTROUVABLE],
+    ];
+    for (const [detail, statut, message] of cas) {
+      const base = fausseBase((sql) => { if (sql.includes('"changer_chantier_facture"')) throw erreurPg(detail); return { rows: [] }; });
+      const p = monter({ base });
+      const r = await appeler(p, 'POST', '/action/changer_chantier', { entetes: NAV, corps: { facture_id: F, chantier_id: CHANTIER } });
+      assert.deepEqual([r.statut, r.json().code, r.json().message], [statut, detail, message], detail);
+      assert.ok(base.sqls().includes('rollback'), detail);
     }
   });
 

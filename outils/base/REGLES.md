@@ -181,7 +181,7 @@ Restent libres, exprès : ce qui est **lu** sur une facture (dont l'unité lue e
 | `rapprochements_articles` | `rapprochements_articles_tous` (avec les liens archivés) | `rapprochements_articles` (seulement ceux en cours) |
 | `suggestions_refusees` | `suggestions_refusees_tous` | `suggestions_refusees` |
 
-Les garde-fous des factures ne tiennent pas seulement par la vue : ils sont **aussi posés sur les tables** (la porte peut les écrire en direct). Une facture décidée a son identité figée (fournisseur, numéro, agence ; le chantier seulement par `relier_facture_chantier`) ; seule une facture décidée s'archive ; une décision « accepter » exige une agence active et l'identifiant du décideur ; on ne décide pas deux fois sans rouvrir. Le test `07` le vérifie par des écritures directes.
+Les garde-fous des factures ne tiennent pas seulement par la vue : ils sont **aussi posés sur les tables** (la porte peut les écrire en direct). Une facture décidée a son identité figée (fournisseur, numéro, agence ; le chantier seulement par `relier_facture_chantier` quand il est vide, et par `changer_chantier_facture` (026) pour passer d’un chantier à un autre, sans rouvrir la facture) ; seule une facture décidée s'archive ; une décision « accepter » exige une agence active et l'identifiant du décideur ; on ne décide pas deux fois sans rouvrir. Le test `07` le vérifie par des écritures directes.
 
 Il n'y a **pas** de table des bons de livraison. Une facture re-scannée (avec des notes à la main) est un **2e scan de la même facture** : même SIREN + même numéro = même facture, jamais un doublon. Si deux scans ne disent pas la même chose (montant, date, IBAN), la vue `v_factures_desaccords` le montre ; le robot ne tranche pas.
 
