@@ -325,6 +325,8 @@ function jeuSuspects() {
   return jeu;
 }
 const ouvrirFenetre = async (page, cle) => {
+  const resume = page.locator('[data-role="cadre-suspects"] [data-action="deplier-suspects"]');
+  if (await resume.getAttribute('aria-expanded') !== 'true') await resume.click(); // A34 : le cadre est replié par défaut
   await page.locator(`[data-role="cadre-suspects"] li[data-cle="${cle}"] [data-action="verifier-iban"]`).click();
   return page.getByRole('dialog');
 };
