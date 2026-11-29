@@ -55,7 +55,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   // A44 : unité de l'article interne à l'ouverture (celle de l'article interne, sinon celle d'un article interne existant du même nom, sinon le champ « Unité »),
   // pour pré-remplir « Coef. » à 1 quand l'article du fournisseur a la même unité. Calculée UNE fois : le pré-remplissage ne suit pas les frappes.
   const uniteOuverture = reference?.unite_reference ?? (reference ? '' : verifierNouvelleReference(nom, unite, refs)?.existante?.unite_reference) ?? unite;
-  let saisies = saisiesDepart(photo, uniteOuverture);
+  let saisies = saisiesDepart(photo, uniteOuverture, reference?.id ?? null);
   let faits = [];
   let valides = []; // A45 : articles validés pendant cette ouverture, avec leur coefficient ({ id, coefficient }), pour que l'écran montre tout de suite l'état confirmé
   let dejaRapproches = false; // A45 : à l'ouverture, la liste relue montre ces articles déjà rapprochés ensemble (fenêtre ouverte depuis une liste périmée)
@@ -136,7 +136,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   // ---------------------------------------------------------------- calculs (reprennent ceux du code d'origine)
   function calculer() {
     const refId = reference?.id ?? idCree;
-    const etat = etatAssociation(photo, saisies, faits, vus);
+    const etat = etatAssociation(photo, saisies, faits, vus, refId ?? null);
     const comparaison = villes === 'erreur' ? null : comparerPrix(photo, saisies);
     const erreurNom = vocabulaireAssociation(verifierNomReferenceGroupe(nom));
     const nomPris = nomRefuse !== null && memeNom(nomRefuse, nom);
@@ -148,7 +148,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const problemeCreation = vocabulaireAssociation(verifNouvelle?.erreur ?? (existantePrise ? TEXTE_NOM_DEJA_PRIS : null));
     const uniteRef = reference?.unite_reference ?? existante?.unite_reference ?? (idCree ? refs.find((r) => r.id === idCree)?.unite_reference : undefined) ?? unite.trim();
     const uniteEditable = !reference && !idCree && !existante && !depuisCreation.commune;
-    const ajoutAGroupeValide = photo.some(estLienValide) && photo.some((x) => !estMembre(x) && saisies[x.article.id]?.coche);
+    const ajoutAGroupeValide = photo.some((x) => estLienValide(x, refId ?? null)) && photo.some((x) => !estMembre(x, refId ?? null) && saisies[x.article.id]?.coche);
     const sortie = etat.sortants.length > 0;
     const confirmationRequise = sortie || (!etat.defaite && (etat.coefficientsChanges.length > 0 || ajoutAGroupeValide));
     const enConfirmation = confirmationRequise && confirmer;
@@ -180,6 +180,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     messageExistante.hidden = !c.existante;
     messageExistante.textContent = c.existante ? texteReferenceExistante(c.existante, c.nbExistante) : '';
 
+    // A56 : « validé » / « suggéré par l'IA » seulement pour un lien vers l'article interne de CETTE fenêtre (déjà rapprochés à l'ouverture : celui de la liste relue).
+    const refBadges = dejaRapproches ? undefined : c.refId ?? null;
     for (const [id, l] of lignes) {
       const s = saisies[id] ?? { coche: true, coefficient: '' };
       const fait = faits.includes(id);
@@ -194,8 +196,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       l.etats.replaceChildren(...[
         comparaison?.moinsChers.includes(id) ? h('span', { class: 'badge badge-succes dg-etat' }, TEXTE_BADGE_MOINS_CHER) : null,
         fait ? h('span', { class: 'badge badge-succes dg-etat' }, 'Enregistré')
-          : estLienValide(xv) ? h('span', { class: 'badge badge-succes dg-etat' }, 'validé')
-            : estMembre(xv) ? h('span', { class: 'badge badge-attention dg-etat' }, icone('sparkles', { taille: 12 }), 'suggéré par l’IA') : null,
+          : estLienValide(xv, refBadges) ? h('span', { class: 'badge badge-succes dg-etat' }, 'validé')
+            : estMembre(xv, refBadges) ? h('span', { class: 'badge badge-attention dg-etat' }, icone('sparkles', { taille: 12 }), 'suggéré par l’IA') : null,
       ].filter(Boolean));
       l.prix.replaceChildren(...[
         ...(l.x.stats.dernierPrix === null
@@ -259,7 +261,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     try {
       if (!(await relireAvantEcrire())) return;
       // Plan sur l'état RELU (vus) et les articles déjà écrits (faits), jamais sur la photo d'ouverture.
-      const plan = planEnregistrement(photo, saisies, faits, vus, !!c0.refId && nomPropre(nom) !== nomEnregistre);
+      const plan = planEnregistrement(photo, saisies, faits, vus, !!c0.refId && nomPropre(nom) !== nomEnregistre, c0.refId ?? null);
       let tousFaits = faits;
       let nbEcrits = 0;
       if (!plan.defaite) {

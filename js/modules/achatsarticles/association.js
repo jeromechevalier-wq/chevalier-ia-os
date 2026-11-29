@@ -5,10 +5,14 @@
  */
 import { coefficientFr, decimalesPrix, estNomDejaPris, eurosPrix, messageReferenceRenommee, normaliserUnite, nomPropre, parUnite, pourcentFr, prixRamene, SEUIL_EGALITE_POURCENT, verifierCoefficient, LIMITES_REFERENCE } from './logique.js'
 
-/** Vrai si l'article a déjà un lien (validé ou suggéré par l'IA) dans l'association ouverte. */
-export const estMembre = (x) => !!x.rapprochement
-/** Vrai si le lien est VALIDÉ (colonne `valide_le` de la base : jamais l'état affiché). */
-export const estLienValide = (x) => !!x.rapprochement?.valide_le
+/**
+ * Vrai si l'article a déjà un lien (validé ou suggéré par l'IA) dans l'association ouverte.
+ * A56 : `refId` = l'article interne de la fenêtre (null pour un nouveau groupe). Une suggestion qui vise UN AUTRE article interne
+ * n'est pas membre : l'article est libre ici (le rapprocher remplace la suggestion). Sans `refId` (undefined) : tout lien compte, comme avant.
+ */
+export const estMembre = (x, refId) => !!x.rapprochement && (refId === undefined || x.rapprochement.article_reference_id === refId)
+/** Vrai si le lien est VALIDÉ (colonne `valide_le` de la base : jamais l'état affiché), vers l'article interne `refId` quand il est donné. */
+export const estLienValide = (x, refId) => !!x.rapprochement?.valide_le && estMembre(x, refId)
 
 /** A44 : unité ramenée à une forme comparable : sans « par » devant, sans espaces ni casse, avec la normalisation de la base (« par u » = « u », « Sacs » = « sac »). */
 export const uniteComparable = (t) => normaliserUnite(String(t ?? '').trim().replace(/^par(\s+|$)/i, ''))
@@ -21,10 +25,11 @@ export const memeUnite = (a, b) => { const x = uniteComparable(a); return x !== 
  * 2. sinon, même unité que l'article interne (`uniteReference`) : 1 ;
  * 3. sinon vide (le message rouge « Indique le coefficient » reste). Le champ reste modifiable.
  */
-export const saisiesDepart = (xs, uniteReference = '') =>
+export const saisiesDepart = (xs, uniteReference = '', refId) =>
   Object.fromEntries(xs.map((x) => [x.article.id, {
     coche: true,
-    coefficient: x.rapprochement ? coefficientFr(x.rapprochement.coefficient) : memeUnite(x.article.unite, uniteReference) ? '1' : '',
+    // A56 : le coefficient d'une suggestion vers un AUTRE article interne (autre unité possible) n'est pas repris.
+    coefficient: estMembre(x, refId) ? coefficientFr(x.rapprochement.coefficient) : memeUnite(x.article.unite, uniteReference) ? '1' : '',
   }]))
 
 /** Nom proposé à la création : la désignation du premier article (rangée, 120 caractères au plus). */
@@ -61,11 +66,11 @@ export const vocabulaireAssociation = (t) => (t === null ? null : t.replace(/art
  * Exception (décision prise seul) : une association qui n'a qu'UN article lié et aucune autre ligne reste renommable et corrigible avec une seule case cochée.
  * Sortie après une panne : si un seul article lié reste coché après des écritures déjà faites, « Enregistrer » le fait sortir.
  */
-export function etatAssociation(xs, saisies, dejaFaits = [], vus = []) {
+export function etatAssociation(xs, saisies, dejaFaits = [], vus = [], refId) {
   const frais = new Map(vus.map((v) => [v.article.id, v]))
   const vue = (x) => frais.get(x.article.id) ?? x
-  const membre = (x) => estMembre(vue(x)) || dejaFaits.includes(x.article.id)
-  const valide = (x) => estLienValide(vue(x)) || dejaFaits.includes(x.article.id)
+  const membre = (x) => estMembre(vue(x), refId) || dejaFaits.includes(x.article.id)
+  const valide = (x) => estLienValide(vue(x), refId) || dejaFaits.includes(x.article.id)
   const coche = (x) => saisies[x.article.id]?.coche ?? true
   const coches = xs.filter(coche)
   const membresCoches = coches.filter(membre)
@@ -82,10 +87,10 @@ export function etatAssociation(xs, saisies, dejaFaits = [], vus = []) {
     if (v.erreur !== undefined) { erreurs[id] = v.erreur; continue }
     const r = vue(x).rapprochement
     const change = !!r && Math.abs(Number(r.coefficient) - v.valeur) >= 1e-12
-    if (estLienValide(vue(x)) && change) coefficientsChanges.push(x)
+    if (estLienValide(vue(x), refId) && change) coefficientsChanges.push(x)
     if (dejaFaits.includes(id)) continue
     // Un lien validé qui ne change pas n'est pas renvoyé ; un article libre ou une suggestion cochée est écrit (validé par la personne).
-    if (!estLienValide(vue(x)) || change) aEnvoyer.push({ id, coefficient: v.valeur, designation: x.article.designation, suggestion: membre(x) && !valide(x) })
+    if (!estLienValide(vue(x), refId) || change) aEnvoyer.push({ id, coefficient: v.valeur, designation: x.article.designation, suggestion: membre(x) && !valide(x) })
   }
   // Association défaite : AUCUN message sous la liste (A45, 29/11/2026) : le seul texte est celui de l'encadré de confirmation (texteConfirmationEnregistrement).
   let message = ''
@@ -108,8 +113,8 @@ export function etatAssociation(xs, saisies, dejaFaits = [], vus = []) {
  * Association défaite : renommage et validations sont SAUTÉS, seule la sortie de tous les articles liés a lieu.
  * Le choix dissocier / refuser suit l'état relu (`vus`) et `dejaFaits`, jamais la photo d'ouverture.
  */
-export function planEnregistrement(xs, saisies, dejaFaits, vus, renommage) {
-  const e = etatAssociation(xs, saisies, dejaFaits, vus)
+export function planEnregistrement(xs, saisies, dejaFaits, vus, renommage, refId) {
+  const e = etatAssociation(xs, saisies, dejaFaits, vus, refId)
   const valider = e.defaite ? [] : e.aEnvoyer
   const etapes = []
   if (renommage && !e.defaite) etapes.push('renommer')
