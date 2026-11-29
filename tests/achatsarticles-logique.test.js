@@ -6,7 +6,7 @@ import {
   avertissementAvantValidation, AVERTISSEMENT_CORRECTION, coefficientDepuisAide, coefficientFr, construireListe, corpsCreationReference, corpsRefus, corpsValidation,
   CRITERES_ARTICLES_VIDES, etatArticle, filtrerArticles, fournisseursDe, lireNombre, messageErreur, MESSAGE_GENERIQUE, pastillesArticles, peutRefuser,
   grouperSuggestions, phraseApercu, phraseErreurSuggestions, phraseSuggestions, resultatClic, prixRamene, retirerPastille, statistiquesLignes, TEXTE_ERREUR_LECTURE, TEXTE_VIDE, trierArticles,
-  verifierCoefficient, verifierNouvelleReference, normaliserUnite, arrondirCoefficient,
+  verifierCoefficient, verifierNouvelleReference, normaliserUnite, parUnite, arrondirCoefficient,
   corpsReprise, corpsDissociation, TEXTE_CONFIRMATION_DISSOCIATION, TEXTE_DISSOCIE_ANNULABLE, messageDissociationImpossible, messageAnnulationDissociationImpossible, lectureDeSecours, TEXTE_REFUSEES_INDISPONIBLES, CODES_A_RELIRE, DUREE_ANNULATION_MS, ETATS, libelleEtat, peutReprendre, texteAucunResultat, TEXTE_AUCUNE_REFUSEE, texteCompteur, TEXTE_REFUS_ANNULABLE, texteSuggestionRefusee,
 } from '../js/modules/achatsarticles/logique.js'
 import { ErreurAction as ErreurDecision, messageServeur } from '../js/os/actions-metier.js'
@@ -398,5 +398,20 @@ describe('un rapprochement relie au moins deux articles (décision du 24/11/2026
     const l = construireListe(arts, [rap('a1', 'r1', 1, false), rap('a3', 'r2', 1, false)], [REF_CIMENT, REF_VIS], new Map())
     expect(grouperSuggestions(filtrerArticles(l, { ...CRITERES_ARTICLES_VIDES, etats: ['suggere'] })).groupes).toHaveLength(0)
     expect(filtrerArticles(l, { ...CRITERES_ARTICLES_VIDES, etats: ['suggere'] })).toHaveLength(0)
+  })
+})
+
+describe('parUnite (affichage sous le prix)', () => {
+  it('PAR-1 : « u », « par u », « Par u » et «  par  u » donnent « par u » ; vide donne une chaîne vide', () => {
+    expect(parUnite('u')).toBe('par u')
+    expect(parUnite('par u')).toBe('par u')
+    expect(parUnite('Par u')).toBe('par u')
+    expect(parUnite('  par  u ')).toBe('par u')
+    expect(parUnite('sac')).toBe('par sac')
+    expect(parUnite('')).toBe('')
+    expect(parUnite('   ')).toBe('')
+    expect(parUnite(null)).toBe('')
+    expect(parUnite(undefined)).toBe('')
+    expect(parUnite('parpaing')).toBe('par parpaing')
   })
 })
