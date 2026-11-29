@@ -3,16 +3,29 @@
  * Une association relie AU MOINS DEUX articles de fournisseurs qui sont « à peu près la même chose » ; elle porte un article interne (`articles_reference`).
  * Écritures : uniquement les actions n8n existantes (valider_rapprochement, dissocier_rapprochement, refuser_suggestion, renommer_reference, creer_article_reference).
  */
-import { coefficientFr, decimalesPrix, estNomDejaPris, eurosPrix, messageReferenceRenommee, normaliserUnite, nomPropre, pourcentFr, prixRamene, SEUIL_EGALITE_POURCENT, verifierCoefficient, LIMITES_REFERENCE } from './logique.js'
+import { coefficientFr, decimalesPrix, estNomDejaPris, eurosPrix, messageReferenceRenommee, normaliserUnite, nomPropre, parUnite, pourcentFr, prixRamene, SEUIL_EGALITE_POURCENT, verifierCoefficient, LIMITES_REFERENCE } from './logique.js'
 
 /** Vrai si l'article a déjà un lien (validé ou suggéré par l'IA) dans l'association ouverte. */
 export const estMembre = (x) => !!x.rapprochement
 /** Vrai si le lien est VALIDÉ (colonne `valide_le` de la base : jamais l'état affiché). */
 export const estLienValide = (x) => !!x.rapprochement?.valide_le
 
-/** Départ : tout est coché ; un article lié garde son coefficient, un article libre est vide (on ne devine jamais un coefficient). */
-export const saisiesDepart = (xs) =>
-  Object.fromEntries(xs.map((x) => [x.article.id, { coche: true, coefficient: x.rapprochement ? coefficientFr(x.rapprochement.coefficient) : '' }]))
+/** A44 : unité ramenée à une forme comparable : sans « par » devant, sans espaces ni casse, avec la normalisation de la base (« par u » = « u », « Sacs » = « sac »). */
+export const uniteComparable = (t) => normaliserUnite(String(t ?? '').trim().replace(/^par(\s+|$)/i, ''))
+/** A44 : vrai si l'unité de l'article du fournisseur est la même que celle de l'article interne (une unité vide n'est jamais « la même »). */
+export const memeUnite = (a, b) => { const x = uniteComparable(a); return x !== '' && x === uniteComparable(b) }
+
+/**
+ * Départ : tout est coché. Coefficient pré-rempli (A44, demande de Jérôme du 29/11/2026), dans cet ordre :
+ * 1. article déjà rapproché : le coefficient enregistré sur son rapprochement ;
+ * 2. sinon, même unité que l'article interne (`uniteReference`) : 1 ;
+ * 3. sinon vide (le message rouge « Indique le coefficient » reste). Le champ reste modifiable.
+ */
+export const saisiesDepart = (xs, uniteReference = '') =>
+  Object.fromEntries(xs.map((x) => [x.article.id, {
+    coche: true,
+    coefficient: x.rapprochement ? coefficientFr(x.rapprochement.coefficient) : memeUnite(x.article.unite, uniteReference) ? '1' : '',
+  }]))
 
 /** Nom proposé à la création : la désignation du premier article (rangée, 120 caractères au plus). */
 export const nomPropose = (xs) => nomPropre(xs[0]?.article.designation ?? '').slice(0, LIMITES_REFERENCE.nom).trim()
@@ -27,6 +40,8 @@ export function uniteDeCreation(xs) {
 export const TEXTE_SUGGESTIONS_REFUSEES = ' Les suggestions de l’IA décochées sont refusées.'
 export const messageDecoches = (reste) => `Les articles décochés sortent de l’association. Il reste ${reste} articles.`
 export const TEXTE_COCHE_DEUX = 'Coche au moins deux articles pour faire une association.'
+/** A36 (29/11/2026) : fiche d'un article libre ouverte au clic sur sa ligne (lui seul dans la fenêtre) : comment le rapprocher. */
+export const TEXTE_ARTICLE_LIBRE_SEUL = 'Cet article n’est rapproché d’aucun autre. Pour le rapprocher, ferme cette fenêtre, coche sa case dans la liste avec celle d’un autre article, puis clique sur « Rapprocher ces 2 articles ».'
 /** A45 (29/11/2026) : phrase dite SOUS le bouton « Enregistrer » grisé quand il n'y a rien à écrire (association inchangée, ou articles déjà rapprochés entre-temps). */
 export const TEXTE_RIEN_A_ENREGISTRER = 'Ces articles sont déjà rapprochés : rien à enregistrer.'
 export const TEXTE_ACTION_EN_COURS = 'Un instant : l’action précédente se termine. Réessaie dans quelques secondes.'
@@ -83,7 +98,8 @@ export function etatAssociation(xs, saisies, dejaFaits = [], vus = []) {
   const seul = xs.length === 1 && membre(xs[0])
   const assezDeCoches = coches.length >= 2 || (seul && coches.length === 1)
   // Pourquoi « Enregistrer » est grisé (texte court sous la liste) : pas assez d'articles cochés.
-  const aide = decochees.length === 0 && !defaite && !assezDeCoches ? TEXTE_COCHE_DEUX : ''
+  const libreSeul = xs.length === 1 && !membre(xs[0])
+  const aide = decochees.length === 0 && !defaite && !assezDeCoches ? (libreSeul ? TEXTE_ARTICLE_LIBRE_SEUL : TEXTE_COCHE_DEUX) : ''
   return {
     nbCoches: coches.length, decochees, defaite, sortants, aEnvoyer, erreurs, coefficientsChanges, message, aide,
     enregistrerPossible: defaite ? sortants.length > 0 : assezDeCoches && Object.keys(erreurs).length === 0,
@@ -230,5 +246,5 @@ export function comparerPrix(xs, saisies) {
 export function texteComparaison(c, unite) {
   if (c.egal) return TEXTE_MEME_PRIX
   const e = eurosPrix(c.ecart, c.decimales === 2 && c.ecart < 0.005 ? 4 : c.decimales)
-  return `Écart entre le moins cher et le plus cher : ${e} par ${unite.trim() || 'unité'}, soit ${pourcentFr(c.pourcent)}`
+  return `Écart entre le moins cher et le plus cher : ${e} ${parUnite(unite) || 'par unité'}, soit ${pourcentFr(c.pourcent)}`
 }
