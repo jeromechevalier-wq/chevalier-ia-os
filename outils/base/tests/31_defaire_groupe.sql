@@ -3,6 +3,8 @@
 --          pour chacun (signée par la personne), la référence se désactive ; les suggestions de l'IA de la même référence ne sont pas touchées.
 -- A43b-2 : dissocier 1 article d'un groupe de 2 est refusé (groupe_un_seul_article) et rien ne change ; d'un groupe de 3, c'est permis ;
 --          un article seul sur sa référence (« Seul ») se dissocie toujours.
+-- A43b-5 : defaire_groupe reçoit la liste des articles que la personne a vus : si les validés de la référence ne sont pas exactement ceux-là (un en plus,
+--          un en moins), refus groupe_a_relire et rien ne bouge (relecture Fable du 29/11/2026).
 -- A43b-3 : defaire_groupe reprend les contrôles de dissocier_rapprochement : qui obligatoire, référence d'un autre espace introuvable (et intacte),
 --          rien à défaire, que des suggestions ; droits : rôle porte seulement (jamais robot_reflets, indicateurs ni public).
 \ir aides.inc
@@ -43,7 +45,9 @@ create or replace function pg_temp.valides(p_ref text) returns int language sql 
   select count(*)::int from public.rapprochements_articles where article_reference_id = pg_temp.id(p_ref) and valide_le is not null $$;
 create or replace function pg_temp.dissociations(p_art text) returns int language sql as $$
   select count(*)::int from public.journal_modifications where table_nom = 'rapprochements_articles' and enregistrement_id = pg_temp.id(p_art) and action = 'dissociation' $$;
-grant execute on function pg_temp.id(text), pg_temp.valides(text), pg_temp.dissociations(text) to public;
+-- ids(noms) : les identifiants des articles nommés (la liste que l'écran a montrée et que la personne a confirmée).
+create or replace function pg_temp.ids(p text[]) returns uuid[] language sql as $$ select array_agg(id order by id) from g31 where nom = any(p) $$;
+grant execute on function pg_temp.id(text), pg_temp.valides(text), pg_temp.dissociations(text), pg_temp.ids(text[]) to public;
 
 -- ------------------------------------------------------------------ A43b-2 : dissocier un seul article
 do $$ begin
@@ -81,10 +85,27 @@ do $$ begin
   perform pg_temp.doit_echouer(format('select public.dissocier_rapprochement(%L, %L)', pg_temp.id('a1'), ' '), 'qui_obligatoire');
 end $$;
 
+-- ------------------------------------------------------------------ A43b-5 : la liste des articles vus doit être EXACTEMENT celle des validés (relecture Fable)
+do $$ begin
+  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L, %L)', pg_temp.id('R2'), pg_temp.ids(array['a1']), 'alice-marqa@exemple.test'), 'groupe_a_relire');
+  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L, %L)', pg_temp.id('R2'), pg_temp.ids(array['a1', 'a2', 'c1']), 'alice-marqa@exemple.test'), 'groupe_a_relire');
+  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L, %L)', pg_temp.id('R2'), pg_temp.ids(array['a1', 'c1']), 'alice-marqa@exemple.test'), 'groupe_a_relire');
+  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, null, %L)', pg_temp.id('R2'), 'alice-marqa@exemple.test'), 'groupe_a_relire');
+  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L, %L)', pg_temp.id('R2'), '{}', 'alice-marqa@exemple.test'), 'groupe_a_relire');
+  perform pg_temp.egal(pg_temp.valides('R2'), 2, 'A43b-5 : un refus « à relire » ne touche à rien');
+  perform pg_temp.egal(pg_temp.dissociations('a1') + pg_temp.dissociations('a2'), 0, 'A43b-5 : rien au journal');
+  -- Un 3e article validé arrive APRÈS la photo de l'écran : la liste vue (a1, a2) est refusée, le nouveau n'est jamais dissocié en silence.
+  insert into g31 values ('n1', public.article_pour_ligne((select fournisseur_id from ids_a), 'REF-31-n1', 'Article n1', 'kg', null, null, 'alice-marqa@exemple.test', null));
+  perform public.valider_rapprochement(pg_temp.id('n1'), pg_temp.id('R2'), 1, 'alice-marqa@exemple.test');
+  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L, %L)', pg_temp.id('R2'), pg_temp.ids(array['a1', 'a2']), 'alice-marqa@exemple.test'), 'groupe_a_relire');
+  perform pg_temp.egal(pg_temp.valides('R2'), 3, 'A43b-5 : le groupe de 3 est intact');
+  perform public.dissocier_rapprochement(pg_temp.id('n1'), 'alice-marqa@exemple.test');   -- le groupe redevient (a1, a2)
+end $$;
+
 -- ------------------------------------------------------------------ A43b-1 : défaire tout un groupe d'un seul coup
 do $$ begin
-  -- Groupe de 2.
-  perform public.defaire_groupe(pg_temp.id('R2'), 'alice-marqa@exemple.test');
+  -- Groupe de 2 : la liste exacte (dans n'importe quel ordre, un doublon ne gêne pas) est acceptée.
+  perform public.defaire_groupe(pg_temp.id('R2'), array[pg_temp.id('a2'), pg_temp.id('a1'), pg_temp.id('a2')], 'alice-marqa@exemple.test');
   perform pg_temp.egal((select count(*)::int from public.rapprochements_articles where article_fournisseur_id in (pg_temp.id('a1'), pg_temp.id('a2'))), 0,
                        'A43b-1 : groupe de 2 défait, les 2 articles sont libres');
   perform pg_temp.egal((select count(*)::int from public.rapprochements_articles_tous where article_fournisseur_id in (pg_temp.id('a1'), pg_temp.id('a2')) and archive_le is not null), 2,
@@ -98,16 +119,16 @@ do $$ begin
   perform pg_temp.egal((select actif from public.articles_reference where id = pg_temp.id('R2')), false, 'A43b-1 : la référence se désactive');
 
   -- Groupe de 3.
-  perform public.defaire_groupe(pg_temp.id('R3'), 'alice-marqa@exemple.test');
+  perform public.defaire_groupe(pg_temp.id('R3'), pg_temp.ids(array['b1', 'b2', 'b3']), 'alice-marqa@exemple.test');
   perform pg_temp.egal(pg_temp.valides('R3'), 0, 'A43b-1 : groupe de 3 défait');
   perform pg_temp.egal(pg_temp.dissociations('b1') + pg_temp.dissociations('b2') + pg_temp.dissociations('b3'), 3, 'A43b-1 : 3 lignes au journal');
 
   -- Le groupe réduit à 2 (R3B) se défait aussi en un geste.
-  perform public.defaire_groupe(pg_temp.id('R3B'), 'alice-marqa@exemple.test');
+  perform public.defaire_groupe(pg_temp.id('R3B'), pg_temp.ids(array['d2', 'd3']), 'alice-marqa@exemple.test');
   perform pg_temp.egal(pg_temp.valides('R3B'), 0, 'A43b-1 : groupe de 3 devenu 2, défait');
 
   -- Validés et suggestions sur la même référence : seuls les validés sortent, la référence reste active (les suggestions la visent encore).
-  perform public.defaire_groupe(pg_temp.id('RMIX'), 'alice-marqa@exemple.test');
+  perform public.defaire_groupe(pg_temp.id('RMIX'), pg_temp.ids(array['m1']), 'alice-marqa@exemple.test');
   perform pg_temp.egal(pg_temp.valides('RMIX'), 0, 'A43b-1 : le validé de RMIX sort');
   perform pg_temp.egal((select count(*)::int from public.rapprochements_articles where article_reference_id = pg_temp.id('RMIX') and valide_le is null), 2,
                        'A43b-1 : les suggestions de l''IA ne sont pas touchées');
@@ -116,15 +137,15 @@ end $$;
 
 -- ------------------------------------------------------------------ A43b-3 : contrôles et droits de defaire_groupe
 do $$ begin
-  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L)', pg_temp.id('R2B'), ''), 'qui_obligatoire');
-  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, null)', pg_temp.id('R2B')), 'qui_obligatoire');
-  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L)', pg_temp.id('R2'), 'alice-marqa@exemple.test'), 'rapprochement_introuvable');
-  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L)', gen_random_uuid(), 'alice-marqa@exemple.test'), 'rapprochement_introuvable');
-  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L)', pg_temp.id('RSUG'), 'alice-marqa@exemple.test'), 'rapprochement_non_valide');
+  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L, %L)', pg_temp.id('R2B'), pg_temp.ids(array['c1', 'c2']), ''), 'qui_obligatoire');
+  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L, null)', pg_temp.id('R2B'), pg_temp.ids(array['c1', 'c2'])), 'qui_obligatoire');
+  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L, %L)', pg_temp.id('R2'), pg_temp.ids(array['a1', 'a2']), 'alice-marqa@exemple.test'), 'rapprochement_introuvable');
+  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L, %L)', gen_random_uuid(), pg_temp.ids(array['a1']), 'alice-marqa@exemple.test'), 'rapprochement_introuvable');
+  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L, %L)', pg_temp.id('RSUG'), pg_temp.ids(array['s2']), 'alice-marqa@exemple.test'), 'rapprochement_non_valide');
   perform pg_temp.egal((select count(*)::int from public.rapprochements_articles where article_reference_id = pg_temp.id('RSUG')), 2, 'A43b-3 : les suggestions restent');
   perform pg_temp.egal(pg_temp.valides('R2B'), 2, 'A43b-3 : un refus ne touche à rien');
   -- Une référence de l'espace B, depuis A : invisible, donc introuvable.
-  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L)', (select reference_id from ids_b), 'alice-marqa@exemple.test'), 'rapprochement_introuvable');
+  perform pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L, %L)', (select reference_id from ids_b), array[(select article_id from ids_b)], 'alice-marqa@exemple.test'), 'rapprochement_introuvable');
 end $$;
 select pg_temp.entrer('espace-b', 'bob-marqb@exemple.test');
 do $$ begin
@@ -133,18 +154,18 @@ do $$ begin
 end $$;
 -- Sans espace : rien n'est visible, donc rien à défaire.
 select pg_temp.entrer('', 'alice-marqa@exemple.test');
-select pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L)', (select reference_id from ids_b), 'alice-marqa@exemple.test'), null);
+select pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L, %L)', (select reference_id from ids_b), array[(select article_id from ids_b)], 'alice-marqa@exemple.test'), null);
 
 -- Le robot de n8n (ancienne voie) ne lance pas defaire_groupe.
 select pg_temp.entrer('espace-a', 'n8n');
 set role robot_reflets;
-select pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L)', (select id from g31 where nom = 'R2B'), 'n8n'), 'MESSAGE:permission denied');
+select pg_temp.doit_echouer(format('select public.defaire_groupe(%L, %L, %L)', (select id from g31 where nom = 'R2B'), (select array_agg(id) from g31 where nom in ('c1', 'c2')), 'n8n'), 'MESSAGE:permission denied');
 reset role;
 do $$
 declare r text;
 begin
-  if not has_function_privilege('porte', 'public.defaire_groupe(uuid, text, uuid)', 'EXECUTE') then raise exception 'A43b-3 : defaire_groupe refusée à porte'; end if;
+  if not has_function_privilege('porte', 'public.defaire_groupe(uuid, uuid[], text, uuid)', 'EXECUTE') then raise exception 'A43b-3 : defaire_groupe refusée à porte'; end if;
   foreach r in array array['public', 'robot_reflets', 'indicateurs'] loop
-    if has_function_privilege(r, 'public.defaire_groupe(uuid, text, uuid)', 'EXECUTE') then raise exception 'A43b-3 : defaire_groupe ouverte à %', r; end if;
+    if has_function_privilege(r, 'public.defaire_groupe(uuid, uuid[], text, uuid)', 'EXECUTE') then raise exception 'A43b-3 : defaire_groupe ouverte à %', r; end if;
   end loop;
 end $$;

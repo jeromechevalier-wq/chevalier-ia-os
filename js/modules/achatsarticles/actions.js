@@ -17,7 +17,7 @@ export const reprendreSuggestion = (articleFournisseurId) => appeler('reprendre_
 /** Dissocie un rapprochement VALIDÉ : l'article redevient « à rapprocher ». */
 export const dissocierRapprochement = (articleFournisseurId) => appeler('dissocier_rapprochement', corpsDissociation(articleFournisseurId));
 /** A43 b : défait TOUT un groupe (tous les articles validés de la référence) en UN appel. Base Supabase : refus « non_disponible » (l'écran fait alors la série d'avant). */
-export const defaireGroupe = (articleReferenceId) => appeler('defaire_groupe', corpsDefaireGroupe(articleReferenceId));
+export const defaireGroupe = (articleReferenceId, articleFournisseurIds) => appeler('defaire_groupe', corpsDefaireGroupe(articleReferenceId, articleFournisseurIds));
 /** Renomme un article de référence (même identifiant : les articles déjà liés suivent). Refus « nom_deja_pris » (code de l'erreur) si une autre référence porte ce nom. */
 export const renommerReference = (articleReferenceId, nom) => appeler('renommer_reference', corpsRenommage(articleReferenceId, nom));
 

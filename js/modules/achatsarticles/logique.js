@@ -231,8 +231,11 @@ export const TEXTE_NOM_DEJA_PRIS = 'Ce nom existe déjà. Choisis un autre nom.'
 export const estNomDejaPris = (e) => typeof e === 'object' && e !== null && (e).code === 'nom_deja_pris'
 /** Corps de `dissocier_rapprochement` (migration 031) : l'article seul ; jamais d'identité (elle vient de la connexion). */
 export const corpsDissociation = (articleFournisseurId) => ({ article_fournisseur_id: articleFournisseurId })
-/** Corps de `defaire_groupe` (migration 029, A43 b) : la référence du groupe seule ; jamais d'identité. */
-export const corpsDefaireGroupe = (articleReferenceId) => ({ article_reference_id: articleReferenceId })
+/**
+ * Corps de `defaire_groupe` (migration 029, A43 b) : la référence du groupe et les articles que la personne a VUS et confirmés (la base refuse
+ * « groupe_a_relire » si les validés ne sont plus exactement ceux-là) ; jamais d'identité.
+ */
+export const corpsDefaireGroupe = (articleReferenceId, articleFournisseurIds) => ({ article_reference_id: articleReferenceId, article_fournisseur_ids: [...articleFournisseurIds] })
 /**
  * A43 b : la sortie d'« Enregistrer » (fenêtre Association) défait-elle TOUT le groupe d'un seul appel ? Oui quand le groupe est défait (`defaite`) et qu'au moins
  * deux liens VALIDÉS d'une même référence sortent : un seul appel defaire_groupe pour eux, les suggestions de l'IA restent refusées une par une.
@@ -241,7 +244,8 @@ export const corpsDefaireGroupe = (articleReferenceId) => ({ article_reference_i
 export function planDefaireGroupe(items, defaite) {
   if (!defaite) return null
   const dissocies = items.filter((s) => s.action === 'dissocier')
-  const refs = new Set(dissocies.map((s) => s.x?.rapprochement?.article_reference_id ?? null))
+  // Sans rapprochement relu sur la ligne, la référence de la fenêtre (sinon la personne tournerait en boucle sur « défais tout le groupe »).
+  const refs = new Set(dissocies.map((s) => s.x?.rapprochement?.article_reference_id ?? s.x?.reference?.id ?? null))
   if (dissocies.length < 2 || refs.size !== 1 || refs.has(null)) return null
   return { referenceId: [...refs][0], dissocies, reste: items.filter((s) => s.action !== 'dissocier') }
 }
@@ -788,7 +792,7 @@ export const messageErreur = (e) => (e instanceof Error && e.message.trim() ? e.
 
 /** Codes du serveur après lesquels la liste est relue (un autre utilisateur ou l'IA l'a changée entre-temps). */
 export const CODES_A_RELIRE = ['suggestion_introuvable', 'rapprochement_deja_valide', 'article_introuvable', 'refus_introuvable', 'deja_rapproche', 'reference_introuvable', 'rapprochement_introuvable', 'rapprochement_non_valide',
-  'groupe_un_seul_article']
+  'groupe_un_seul_article', 'groupe_a_relire']
 
 /** Résultat de « Demander des suggestions à l'IA » (réponse du workflow 05). Jamais vide. */
 export function phraseSuggestions(r) {

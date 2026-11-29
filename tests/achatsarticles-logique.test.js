@@ -372,8 +372,9 @@ describe('refus réversible (décision du 23/11/2026, migration 017)', () => {
     expect(messageAnnulationDissociationImpossible(null)).toMatch(/pas pu être annulée/)
   })
   it('A43b-4 : défaire le groupe : un seul appel pour les liens validés d’une même référence quand le groupe est défait ; sinon la série d’avant', () => {
-    expect(corpsDefaireGroupe('r1')).toEqual({ article_reference_id: 'r1' })
+    expect(corpsDefaireGroupe('r1', ['a1', 'a3'])).toEqual({ article_reference_id: 'r1', article_fournisseur_ids: ['a1', 'a3'] })
     expect(CODES_A_RELIRE).toContain('groupe_un_seul_article')
+    expect(CODES_A_RELIRE).toContain('groupe_a_relire')
     const s = (id, action, ref = 'r1') => ({ x: { article: { id }, rapprochement: { article_reference_id: ref } }, action })
     const tous = [s('a1', 'dissocier'), s('a2', 'refuser'), s('a3', 'dissocier')]
     const p = planDefaireGroupe(tous, true)
@@ -383,6 +384,11 @@ describe('refus réversible (décision du 23/11/2026, migration 017)', () => {
     expect(planDefaireGroupe(tous, false)).toBeNull()                                         // groupe de 3 ou plus qui perd un article : la série
     expect(planDefaireGroupe([s('a1', 'dissocier'), s('a2', 'refuser')], true)).toBeNull()      // un seul lien validé : dissocier suffit
     expect(planDefaireGroupe([s('a1', 'dissocier'), s('a2', 'dissocier', 'r2')], true)).toBeNull() // deux références : jamais un seul appel
+    // Relecture Fable : une ligne sans rapprochement relu prend la référence de la fenêtre (jamais null, sinon la série d'avant et « défais tout le groupe » en boucle).
+    const sansRap = (id, action, ref) => ({ x: { article: { id }, rapprochement: null, reference: { id: ref } }, action })
+    expect(planDefaireGroupe([s('a1', 'dissocier'), sansRap('a2', 'dissocier', 'r1')], true).referenceId).toBe('r1')
+    expect(planDefaireGroupe([sansRap('a1', 'dissocier', 'r1'), sansRap('a2', 'dissocier', 'r1')], true).dissocies).toHaveLength(2)
+    expect(planDefaireGroupe([{ x: { article: { id: 'a1' } }, action: 'dissocier' }, { x: { article: { id: 'a2' } }, action: 'dissocier' }], true)).toBeNull()
     expect(estDefaireGroupeIndisponible({ code: 'non_disponible' })).toBe(true)
     expect(estDefaireGroupeIndisponible(new Error('x'))).toBe(false)
   })

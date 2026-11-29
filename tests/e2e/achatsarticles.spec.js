@@ -85,8 +85,12 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
         return { ok: true };
       },
       dissocier_rapprochement: (c) => { retirer('rapprochements_articles', c.article_fournisseur_id); return { ok: true }; },
-      // A43 b : tous les liens VALIDÉS de la référence sortent d'un coup (les suggestions de l'IA restent) ; rien à défaire = refus, comme la vraie base.
+      // A43 b : tous les liens VALIDÉS de la référence sortent d'un coup (les suggestions de l'IA restent) ; rien à défaire = refus, comme la vraie base ;
+      // les articles vus (article_fournisseur_ids) doivent être EXACTEMENT les validés de la référence, sinon « groupe_a_relire » (comme 029).
       defaire_groupe: (c) => {
+        const valides = tables.rapprochements_articles.filter((l) => l.article_reference_id === c.article_reference_id && l.valide_le).map((l) => l.article_fournisseur_id).sort();
+        const vus = [...new Set(c.article_fournisseur_ids ?? [])].sort();
+        if (valides.length > 0 && JSON.stringify(valides) !== JSON.stringify(vus)) return { statut: 409, corps: { erreur: 'Le groupe a changé depuis l’ouverture de la fenêtre. Rouvre-le pour voir ses articles à jour.', code: 'groupe_a_relire' } };
         const avant = tables.rapprochements_articles.length;
         tables.rapprochements_articles = tables.rapprochements_articles.filter((l) => !(l.article_reference_id === c.article_reference_id && l.valide_le));
         if (tables.rapprochements_articles.length === avant) return { statut: 409, corps: { erreur: 'Cet article n’a plus de rapprochement (la liste a changé entre-temps) : recharge la liste.', code: 'rapprochement_introuvable' } };
@@ -133,6 +137,12 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
         const c = nomAction === 'renommer_reference' ? { ...champs, article_reference_id: id } : { ...champs, ...(id === undefined ? {} : { id }) };
         etat.appels.push({ action: nomAction, ...c, voie: 'porte' });
         if (etat.refus[nomAction]) return rep(400, { code: 'refus_essai', message: etat.refus[nomAction] });
+        // A43 b (029, voie porte seulement) : la base refuse une dissociation qui laisserait UN seul article validé sur la référence.
+        if (nomAction === 'dissocier_rapprochement') {
+          const r = tables.rapprochements_articles.find((l) => l.article_fournisseur_id === c.article_fournisseur_id && l.valide_le);
+          const autres = r ? tables.rapprochements_articles.filter((l) => l.article_reference_id === r.article_reference_id && l.valide_le && l.article_fournisseur_id !== r.article_fournisseur_id).length : 0;
+          if (autres === 1) return rep(409, { code: 'groupe_un_seul_article', message: 'Il ne resterait qu’un seul article dans ce groupe. Pour le sortir, défais tout le groupe : décoche les articles, puis « Oui, défaire le groupe ».' });
+        }
         const r = executer(nomAction, c);
         return r.statut ? rep(r.statut, { code: r.corps.code, message: r.corps.erreur }) : rep(200, r);
       }
@@ -441,7 +451,7 @@ test('A43b-1 défaire un groupe de 2 : « Oui, défaire le groupe » envoie UN s
   await expect(fenetre(page)).toHaveCount(0);
   await expect(page.locator('#toasts')).toContainText('Dissocié.');
   const faits = await page.evaluate(() => window.__appels.map((a) => ({ ...a })));
-  expect(faits).toEqual([{ action: 'defaire_groupe', article_reference_id: 'r1', voie: 'porte' }]);
+  expect(faits).toEqual([{ action: 'defaire_groupe', article_reference_id: 'r1', article_fournisseur_ids: ['a1', 'a2'], voie: 'porte' }]);
   expect(await page.evaluate(() => window.__base.tables.rapprochements_articles.filter((r) => r.article_reference_id === 'r1').length)).toBe(0);
   await expect(page.locator('tr[data-association="r1"]')).toHaveCount(0);
   await expect(page.locator('.erreur[role="alert"]:not([hidden])')).toHaveCount(0);

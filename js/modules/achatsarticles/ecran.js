@@ -378,7 +378,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     const groupe = planDefaireGroupe(items, defaite);
     if (!groupe) return executerEnSerie(items, unParUn, erreurEtatChange);
     try {
-      await defaireGroupe(groupe.referenceId);
+      await defaireGroupe(groupe.referenceId, groupe.dissocies.map((s) => s.x.article.id));
     } catch (erreur) {
       if (estDefaireGroupeIndisponible(erreur)) return executerEnSerie(items, unParUn, erreurEtatChange);
       // Refus ou panne : AUCUN lien du groupe n'est sorti (une seule transaction). La liste a changé : on refuse quand même les suggestions ; sinon on s'arrête.

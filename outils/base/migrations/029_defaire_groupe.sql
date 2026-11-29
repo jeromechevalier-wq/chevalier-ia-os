@@ -5,8 +5,11 @@
 -- groupe d'UN seul article validé (« Groupe · 1 »), ce qui n'a pas de sens.
 --
 -- Ce que fait ce fichier :
---   1. defaire_groupe(p_article_reference_id, p_qui, p_qui_id) : dissocie D'UN COUP, dans la même transaction, TOUS les articles dont le rapprochement
---      validé vise cette référence. Mêmes contrôles que dissocier_rapprochement : « qui » obligatoire (qui_obligatoire), l'espace (sécurité par ligne :
+--   1. defaire_groupe(p_article_reference_id, p_article_fournisseur_ids, p_qui, p_qui_id) : dissocie D'UN COUP, dans la même transaction, les articles
+--      dont le rapprochement validé vise cette référence. p_article_fournisseur_ids = les articles que la personne a VUS et confirmés (la photo de
+--      l'écran à l'ouverture de la fenêtre) : si les articles validés de la référence ne sont pas EXACTEMENT ceux-là (un en plus, un en moins),
+--      refus groupe_a_relire et rien ne bouge (correction après la relecture Fable du 29/11/2026 : on ne dissocie jamais un article que la personne
+--      n'a pas vu). Mêmes contrôles que dissocier_rapprochement : « qui » obligatoire (qui_obligatoire), l'espace (sécurité par ligne :
 --      une référence d'un autre espace est invisible, donc introuvable), le statut validé (une référence qui n'a que des suggestions de l'IA :
 --      rapprochement_non_valide ; rien du tout : rapprochement_introuvable). Une ligne « dissociation » au journal POUR CHAQUE article (même forme que
 --      dissocier_rapprochement), puis la référence se désactive si plus aucun rapprochement ne la vise (desactiver_reference_orpheline de 005).
@@ -35,10 +38,12 @@ do $$ begin
 end $$;
 
 -- ------------------------------------------------------------------ 1. Défaire tout un groupe, d'un seul coup
-create or replace function public.defaire_groupe(p_article_reference_id uuid, p_qui text, p_qui_id uuid default null)
+-- Première version de cette PR (jamais installée) : sans la liste des articles attendus. Retirée pour qu'une base d'essai n'en garde pas deux.
+drop function if exists public.defaire_groupe(uuid, text, uuid);
+create or replace function public.defaire_groupe(p_article_reference_id uuid, p_article_fournisseur_ids uuid[], p_qui text, p_qui_id uuid default null)
 returns void language plpgsql
 set search_path = public, pg_temp as $$
-declare v_r public.rapprochements_articles%rowtype; v_n integer := 0;
+declare v_r public.rapprochements_articles%rowtype; v_n integer := 0; v_attendus uuid[]; v_valides uuid[];
 begin
   if char_length(btrim(coalesce(p_qui, ''))) = 0 then
     raise exception 'Défaire le groupe : l''identité de la personne (qui) est obligatoire' using errcode = 'P0001', detail = 'qui_obligatoire';
@@ -49,6 +54,16 @@ begin
    order by r.article_fournisseur_id for update;
   if not exists (select 1 from public.rapprochements_articles r where r.article_reference_id = p_article_reference_id) then
     raise exception 'Défaire le groupe : aucun rapprochement pour cet article de référence' using errcode = 'P0001', detail = 'rapprochement_introuvable';
+  end if;
+  if not exists (select 1 from public.rapprochements_articles r where r.article_reference_id = p_article_reference_id and r.valide_le is not null) then
+    raise exception 'Défaire le groupe : ces rapprochements ne sont pas validés (ce sont des suggestions : on les refuse)' using errcode = 'P0001', detail = 'rapprochement_non_valide';
+  end if;
+  -- Les articles validés de la référence doivent être EXACTEMENT ceux que la personne a vus (ni un en plus, ni un en moins).
+  select coalesce(array_agg(distinct x order by x), '{}') into v_attendus from unnest(coalesce(p_article_fournisseur_ids, '{}'::uuid[])) x where x is not null;
+  select coalesce(array_agg(r.article_fournisseur_id order by r.article_fournisseur_id), '{}') into v_valides
+    from public.rapprochements_articles r where r.article_reference_id = p_article_reference_id and r.valide_le is not null;
+  if v_attendus is distinct from v_valides then
+    raise exception 'Défaire le groupe : le groupe a changé depuis que la personne l''a vu' using errcode = 'P0001', detail = 'groupe_a_relire';
   end if;
   for v_r in select r.* from public.rapprochements_articles r
               where r.article_reference_id = p_article_reference_id and r.valide_le is not null order by r.article_fournisseur_id loop
@@ -100,8 +115,8 @@ end $$;
 
 -- ------------------------------------------------------------------ 3. Droits : la personne (rôle porte) seulement
 do $$ begin
-  execute 'revoke all on function public.defaire_groupe(uuid, text, uuid) from public, indicateurs, robot_reflets';
-  execute 'grant execute on function public.defaire_groupe(uuid, text, uuid) to porte';
+  execute 'revoke all on function public.defaire_groupe(uuid, uuid[], text, uuid) from public, indicateurs, robot_reflets';
+  execute 'grant execute on function public.defaire_groupe(uuid, uuid[], text, uuid) to porte';
 end $$;
 
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

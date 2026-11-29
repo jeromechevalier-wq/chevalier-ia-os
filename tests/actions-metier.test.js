@@ -196,12 +196,12 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
 
   test('A43b-3 « défaire le groupe » : par la porte (base Cloud SQL), un seul appel /action/defaire_groupe ; base Supabase : refusé AVANT tout envoi (non_disponible), aucun ticket', async () => {
     const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true } }) });
-    await a.appelerActionMetier('defaire_groupe', { article_reference_id: 'r1' });
-    assert.deepEqual(appels.map((c) => [c.url, JSON.parse(c.init.body)]), [[`${PORTE}/action/defaire_groupe`, { article_reference_id: 'r1' }]]);
+    await a.appelerActionMetier('defaire_groupe', { article_reference_id: 'r1', article_fournisseur_ids: ['a1', 'a2'] });
+    assert.deepEqual(appels.map((c) => [c.url, JSON.parse(c.init.body)]), [[`${PORTE}/action/defaire_groupe`, { article_reference_id: 'r1', article_fournisseur_ids: ['a1', 'a2'] }]]);
     assert.deepEqual(tickets, []);
     assert.ok(ACTIONS_PORTE_SEULEMENT.includes('defaire_groupe'));
     const { a: supa, appels: rien, tickets: aucun } = monterPorte({ adresseBase: SUPA, repondre: () => ({ status: 200, corps: { ok: true } }) });
-    await assert.rejects(supa.appelerActionMetier('defaire_groupe', { article_reference_id: 'r1' }), (e) => e instanceof ErreurAction && e.code === 'non_disponible');
+    await assert.rejects(supa.appelerActionMetier('defaire_groupe', { article_reference_id: 'r1', article_fournisseur_ids: ['a1', 'a2'] }), (e) => e instanceof ErreurAction && e.code === 'non_disponible');
     assert.deepEqual([rien.length, aucun.length], [0, 0]);
     // Le refus d'une dissociation qui laisserait 1 article : la phrase de la porte, telle quelle, avec son code.
     const message = 'Il ne resterait qu’un seul article dans ce groupe. Pour le sortir, défais tout le groupe : décoche les articles, puis « Oui, défaire le groupe ».';
