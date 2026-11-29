@@ -67,6 +67,7 @@ import { lireConformite, creerPorteRobotConformite, actionsRobotConformite, lign
 import { lireVersionsBatiments } from './console/versions.js';
 import { lireBatimentsConsole } from './console/batiments.js';
 import { releverBatiments, ligneDeJournalReleve } from './console/releve.js';
+import { ligneAlerteReleve } from './console/alerte-releve.js';
 import { tamponnerVersion, versionApplication } from './coeur/tampon-version.js';
 import { creerAppelPilotageLire, creerAppelPilotageEnregistrer, ligneDeJournalPilotage } from './pilotage/appel.js';
 import { creerServicePilotage } from './pilotage/service.js';
@@ -607,12 +608,15 @@ export const consoleConformiteRobot = onRequest(
 // `consoleReleve` (28/11/2026, Console phase 2, PR 2) : toutes les heures (au quart, après les tampons de l'heure pile), copie dans la base de Jérôme la version tamponnée
 // du CRM, de l'immeuble et de chaque maison du registre (console/releve.js). N'écrit QUE dans la base de Jérôme ; jamais au chargement du module.
 // Déployée aussi dans les maisons (même dossier) : sans immeuble relié, elle sort sans rien écrire. Absente de l'immeuble (RESERVEES_JEROME).
+// A61 (29/11/2026) : au changement d'état d'un bâtiment (devient injoignable, redevient joignable), une ligne de journal dédiée (console/alerte-releve.js) ;
+// l'alerte de Cloud Monitoring du projet du CRM (scripts/console-alerte-injoignable.js) en fait un e-mail à Jérôme. Aucun secret, aucun envoi de courrier ici.
 export const consoleReleve = onSchedule(
   { region: 'europe-west9', schedule: '15 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 120, memory: '256MiB', maxInstances: 1, serviceAccount: COMPTE_AUTOMATISATIONS },
   async () => {
     await releverBatiments({
       dbOs, dbApp, ouvrirBase: ouvrirBaseMaison, projetCourant: projetOuNull(), projetImmeuble: await projetImmeubleOuNull(), horodatage: () => FieldValue.serverTimestamp(),
       journal: (e) => process.stdout.write(`${ligneDeJournalReleve(e)}\n`),
+      alerter: (a) => { process.stdout.write(`${ligneAlerteReleve(a)}\n`); },
     });
   },
 );
