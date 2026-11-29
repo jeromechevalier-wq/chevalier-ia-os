@@ -170,7 +170,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       try { g = await gestes(); } catch (e) { toast(e instanceof Error && e.message ? e.message : MESSAGE_ERREUR_LECTURE, { type: 'erreur' }); return; }
       if (!vivant) return;
       const cible = cibleDe(f, l);
-      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), limites: { exact: g.reponseMax(cible, 'exact'), faux: g.reponseMax(cible, 'faux') }, exact: (reponse) => g.exact(cible, reponse), faux: (reponse) => g.faux(cible, reponse) });
+      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), limites: { exact: g.reponseMax(cible, 'exact'), faux: g.reponseMax(cible, 'faux') }, exact: (reponse, options) => g.exact(cible, reponse, options), faux: (reponse) => g.faux(cible, reponse) });
       if (!r || !vivant) return;
       toast(messageApres(r));
       await charger(true);
