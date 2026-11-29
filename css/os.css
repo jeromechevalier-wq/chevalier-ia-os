@@ -687,6 +687,15 @@ a.suggestion { color: inherit; text-decoration: none; }
 .dialogue-filtres-defile .dialogue-tete, .dialogue-filtres-defile .dialogue-pied { flex: none; }
 .dialogue-filtres-defile .dialogue-pied { padding-top: var(--esp-5); border-top: 1px solid var(--bordure); }
 .dialogue-filtres.dialogue-filtres-defile .dialogue-corps { flex: 1 1 auto; min-height: 0; overflow: auto; }
+/* Liste déroulante à cases (groupe de plus de 8 valeurs, A38) : « Toutes ▾ », puis « Rechercher » et toutes les cases, en entier : seule la fenêtre défile. */
+.liste-a-cases { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; }
+.liste-a-cases-bouton { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-3); width: 100%; text-align: left; cursor: pointer; }
+.liste-a-cases-resume { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.liste-a-cases-bouton[aria-expanded="true"] .icone { transform: rotate(180deg); }
+.liste-a-cases-panneau { display: flex; flex-direction: column; gap: var(--esp-2); padding: var(--esp-3); border: 1px solid var(--bordure); border-radius: var(--rayon-petit); background: var(--panneau2); }
+.liste-a-cases-panneau[hidden] { display: none; }
+.liste-a-cases-options { display: flex; flex-direction: column; gap: var(--esp-2); }
+.liste-a-cases-options > [hidden] { display: none; }
 @media (max-width: 767px) {
   .voile-dialogue:has(.dialogue-formulaire) { padding: 0; place-items: stretch; }
   .dialogue-formulaire { width: 100%; max-height: none; height: 100%; border-radius: 0; border: 0; overflow: auto; display: flex; flex-direction: column; }

@@ -64,7 +64,7 @@
 .pilotage-filtres-note { margin: var(--esp-3) 0 0; }
 .pilotage-filtre-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--esp-4); margin-top: var(--esp-3); }
 .pilotage-filtre-dates[hidden] { display: none; }
-.pilotage-cases { max-height: 240px; overflow: auto; }
+/* A38 : plus de boîte qui défile dans la fenêtre « Filtres » (la recherche du groupe reste) ; seule la fenêtre défile. */
 .pilotage-filtre-erreur { margin: 0; color: var(--retard); font-size: var(--fs-menu); }
 .pilotage-repere { display: inline-flex; align-items: center; color: var(--texte2); }
 .pilotage-mention { margin: var(--esp-2) 0 0; font-size: var(--fs-menu); }

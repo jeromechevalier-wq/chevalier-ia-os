@@ -2,6 +2,31 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../js/modules/crm/logique.js';
+import { readFileSync } from 'node:fs';
+import { SEUIL_LISTE_A_CASES, enListeDeroulante, resumeChoix } from '../js/os/liste-a-cases.js';
+
+// A38 (29/11/2026) : règle de Jérôme pour la fenêtre « Filtres » commune.
+describe('A38 fenêtre « Filtres » : pas de boîte qui défile, liste à cases au-delà de 8 valeurs', () => {
+  test('A38-2 8 valeurs ou moins : cases en ligne ; A38-3 plus de 8 : liste déroulante à cases', () => {
+    assert.equal(SEUIL_LISTE_A_CASES, 8);
+    assert.equal(enListeDeroulante(8), false);
+    assert.equal(enListeDeroulante(9), true);
+    assert.equal(resumeChoix([]), 'Toutes');
+    assert.equal(resumeChoix(['Béton X']), 'Béton X');
+    assert.equal(resumeChoix(['a', 'b', 'c']), '3 choisies');
+  });
+  test('A38-1 le composant commun branche la liste à cases (hors arbre) et peut s’ouvrir sur un groupe précis', () => {
+    const code = readFileSync(new URL('../js/modules/crm/filtres.js', import.meta.url), 'utf8');
+    assert.match(code, /!ctl\.arbre && enListeDeroulante\(ctl\.options\.length\)/);
+    assert.match(code, /groupe = null \}\)/);
+    const css = readFileSync(new URL('../css/os.css', import.meta.url), 'utf8');
+    const bloc = css.slice(css.indexOf('.liste-a-cases {'), css.indexOf('@media', css.indexOf('.liste-a-cases {')));
+    assert.doesNotMatch(bloc, /max-height|overflow-y|overflow: auto/); // la liste ouverte s'affiche en entier : seule la fenêtre défile
+    for (const f of ['achatsfactures.css', 'achatsarticles.css', 'pilotage.css']) {
+      assert.doesNotMatch(readFileSync(new URL(`../css/${f}`, import.meta.url), 'utf8'), /\.(filtre-liste|pilotage-cases) \{[^}]*max-height/);
+    }
+  });
+});
 
 const donnees = {
   activites: [{ id: 'a', fait: true, dateFait: new Date('2026-10-12T10:00:00Z'), type: 'appel', titre: 'Appel' }],
