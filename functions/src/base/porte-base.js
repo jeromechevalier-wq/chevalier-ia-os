@@ -87,7 +87,7 @@ export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence',
   'decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'confirmer_iban_alerte',
   // A48 et A49 (028) : saisir un IBAN à la main et créer un fournisseur : des gestes d'une personne, jamais par /rpc pour n8n.
-  'saisir_iban', 'creer_fournisseur', 'enregistrer_iban_saisi',
+  'saisir_iban', 'creer_fournisseur', 'enregistrer_iban_saisi', 'defaire_groupe',
   'changer_chantier_facture']); // A32 (026) : changer de chantier, jamais par n8n
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par

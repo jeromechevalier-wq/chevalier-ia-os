@@ -50,6 +50,8 @@ const FONCTIONS = [
   { nom: 'refuser_suggestion', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'reprendre_suggestion', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'dissocier_rapprochement', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+  // A43 b (029) : défaire tout un groupe.
+  { nom: 'defaire_groupe', ensemble: false, composite: false, vide: true, noms: ['p_article_reference_id', 'p_article_fournisseur_ids', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid[]', 'text', 'uuid'] },
   // A48 et A49 (028).
   { nom: 'saisir_iban', ensemble: true, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_qui', 'p_qui_id', 'saisie_id', 'existait', 'etat'], modes: ['i', 'i', 'i', 'i', 't', 't', 't'], types: ['uuid', 'text', 'text', 'uuid'] },
   { nom: 'creer_fournisseur', ensemble: true, composite: false, vide: false, noms: ['p_siren_ou_siret', 'p_nom', 'p_ville', 'p_email', 'p_iban', 'p_verifie_au_telephone', 'p_qui', 'p_qui_id', 'fournisseur_id', 'agence_id', 'saisie_id', 'etat_iban'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'text', 'boolean', 'text', 'uuid'] },
@@ -226,7 +228,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
     assert.deepEqual([...ACTIONS_ACHATSBASE], ['archiver_facture', 'desarchiver_facture', 'iban_exact', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise', 'iban_faux', 'iban_change',
       'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
-      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32)');
+      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -707,6 +709,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     ['refuser_suggestion', { article_fournisseur_id: ARTICLE }, 'refuser_suggestion'],
     ['reprendre_suggestion', { article_fournisseur_id: ARTICLE }, 'reprendre_suggestion'],
     ['dissocier_rapprochement', { article_fournisseur_id: ARTICLE }, 'dissocier_rapprochement'],
+    ['defaire_groupe', { article_reference_id: REFERENCE, article_fournisseur_ids: [ARTICLE] }, 'defaire_groupe'],
   ];
   const appelDe = (base, fonction) => base.journal.find((j) => j.sql.includes(`"${fonction}"`));
 
@@ -830,7 +833,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
   });
 
   test('A1-6 n8n par /action : les gestes d’une personne refusés 403 avant la base ; créer et modifier un chantier, créer une agence acceptés, signés n8n', async () => {
-    const personnes = ['accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement'];
+    const personnes = ['accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe'];
     for (const [action, corps] of GESTES) {
       const p = monter({ base: baseA1() });
       const r = await appeler(p, 'POST', `/action/${action}`, { entetes: N8N, corps });
@@ -865,7 +868,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
   test('A1-10 aucune fonction des actions n’est permise à n8n en direct ; decider_facture et personne_id interdites à n8n par /rpc', async () => {
     for (const f of FONCTIONS_ACHATSBASE) assert.ok(!RPC_PERMISES_N8N.includes(f), f);
     assert.ok(FONCTIONS_ACHATSBASE.includes('decider_facture'));
-    for (const f of ['decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n']) {
+    for (const f of ['decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'defaire_groupe']) {
       assert.ok(RPC_INTERDITES_N8N.includes(f), f);
       const p = monter();
       const r = await appeler(p, 'POST', `/rest/v1/rpc/${f}`, { entetes: N8N, corps: {} });
@@ -916,6 +919,47 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
       assert.deepEqual([r.statut, r.json().code, r.json().message], [statut, detail, message], detail);
       assert.ok(base.sqls().includes('rollback'), detail);
     }
+  });
+
+  test('A43b-1 défaire le groupe par la porte : UN appel defaire_groupe(référence, articles vus, qui vérifié) ; refus traduits ; n8n refusé avant la base', async () => {
+    const ARTICLE2 = '00000000-0000-4000-8000-0000000000d2';
+    const p = monter({ base: baseA1() });
+    const r = await appeler(p, 'POST', '/action/defaire_groupe', { entetes: NAV, corps: { article_reference_id: REFERENCE, article_fournisseur_ids: [ARTICLE, ARTICLE2] } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true });
+    const appelsSql = p.base.journal.filter((j) => j.sql.includes('"defaire_groupe"') || j.sql.includes('"dissocier_rapprochement"'));
+    assert.equal(appelsSql.length, 1, 'un seul appel à la base');
+    assert.deepEqual(appelsSql[0].valeurs, [REFERENCE, [ARTICLE, ARTICLE2], 'lea@exemple.fr']);
+    assert.match(appelsSql[0].sql, /"p_article_fournisseur_ids" => \$2::uuid\[\]/);
+    assert.equal(p.base.sqls()[1], 'set local role porte');
+    // Demande mal formée : refusée avant la base (clé inconnue, identifiant d'article au lieu de la référence, pas un uuid).
+    for (const corps of [{}, { article_reference_id: 'pas-un-uuid', article_fournisseur_ids: [ARTICLE] }, { article_fournisseur_id: ARTICLE },
+      { article_reference_id: REFERENCE, article_fournisseur_ids: [ARTICLE], qui: 'pirate@exemple.fr' },
+      { article_reference_id: REFERENCE }, { article_reference_id: REFERENCE, article_fournisseur_ids: [] }, { article_reference_id: REFERENCE, article_fournisseur_ids: [ARTICLE, ARTICLE] },
+      { article_reference_id: REFERENCE, article_fournisseur_ids: ['x'] }, { article_reference_id: REFERENCE, article_fournisseur_ids: ARTICLE },
+      { article_reference_id: REFERENCE, article_fournisseur_ids: Array.from({ length: 201 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`) }]) {
+      const q = monter();
+      assert.equal((await appeler(q, 'POST', '/action/defaire_groupe', { entetes: NAV, corps })).statut, 400, JSON.stringify(corps));
+      assert.equal(q.base.ouvertures.n, 0);
+    }
+    // Les refus de la base : mêmes phrases que la dissociation d'un article.
+    const relire = traduireErreurAchats(erreurPg('groupe_a_relire'), 'defaire_groupe');
+    assert.deepEqual([relire.statut, relire.code, relire.message], [409, 'groupe_a_relire', 'Le groupe a changé depuis l’ouverture de la fenêtre. Rouvre-le pour voir ses articles à jour.']);
+    assert.doesNotMatch(relire.message, /Annuler/i);
+    for (const code of ['rapprochement_introuvable', 'rapprochement_non_valide', 'qui_obligatoire']) {
+      const e = traduireErreurAchats(erreurPg(code), 'defaire_groupe');
+      assert.equal(e.code, code);
+      assert.ok(!e.message.includes('secrète'));
+    }
+  });
+
+  test('A43b-2 dissocier un article d’un groupe de 2 : code groupe_un_seul_article, phrase simple qui renvoie à « défaire le groupe », jamais « Annuler »', () => {
+    const e = traduireErreurAchats(erreurPg('groupe_un_seul_article'), 'dissocier_rapprochement');
+    assert.deepEqual([e.statut, e.code], [409, 'groupe_un_seul_article']);
+    assert.equal(e.message, MESSAGES_GESTES.groupe_un_seul_article[1]);
+    assert.match(e.message, /défais tout le groupe/);
+    assert.match(e.message, /« Oui, défaire le groupe »/);
+    assert.doesNotMatch(e.message, /Annuler/i);
   });
 
   test('A1-14 journal : action, statut, code, durée ; ni e-mail, ni identifiant, ni motif, ni texte de pg', async () => {
