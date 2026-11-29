@@ -28,7 +28,7 @@ Règle décidée par Jérôme le 28/11/2026. Elle vaut partout (case, interrupte
 
 ## Sortes de vues : vue table, vue application, le reste (règle de Jérôme du 29/11/2026, commune à toutes les applis)
 
-- **Vue table** : l'écran qui liste tous les éléments d'une même sorte, une ligne par élément ; on y cherche, filtre, trie et ouvre la fiche. Exemples : Fournisseurs, Chantiers, Articles, Factures, Devis, Affaires, Personnes. Kanban et Liste d'un même écran sont **la même vue table** (mêmes filtres).
+- **Vue table** : l'écran qui liste tous les éléments d'une même sorte, une ligne par élément ; on y cherche, filtre, trie et ouvre la fiche. Exemples : Fournisseurs, Chantiers, Articles, Factures, Devis, Affaires, Personnes. Kanban et Liste d'un même écran sont **la même vue table** (mêmes filtres). **Confirmé par Jérôme le 29/11** : le filtre suit l'utilisateur quand il change de vue (Liste, Kanban, Archives). Si on filtre la colonne qui fait les colonnes du Kanban (ex. « Statut » des Factures), les colonnes exclues **restent affichées, vides**, avec une phrase grise « Cachées par le filtre <nom du groupe> » (jamais de colonne qui disparaît). Archives garde les mêmes filtres, sauf ceux qui n'ont pas de sens pour un élément archivé.
 - **Vue application** : un parcours guidé qui traite les éléments un par un, en plein écran (exemple : « Valider à la suite » des Factures). Ses règles seront écrites quand il y en aura plusieurs. On dit « application », pas « mini-application ».
 - **Sans type particulier** : Tableau de bord, Console, etc. Pas de règle commune.
 
