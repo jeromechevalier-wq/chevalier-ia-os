@@ -369,7 +369,7 @@ test('5 cliquer sur le nom du fournisseur d\'une facture ouvre directement sa fi
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Point Q Matériaux');
   await volet(page).evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
   await expect(volet(page).locator('[data-role="volet-onglets"]')).toHaveCount(0); // la fiche, pas la liste
-  await expect(fiche(page).locator('[data-ligne="siren"] dd')).toHaveText(SIREN_PP);
+  await expect(fiche(page).locator('[data-ligne="siren"] .af-valeur')).toHaveText(SIREN_PP); // A17 : le SIREN rempli porte son cadenas dans la même case
   await expect(fiche(page).locator('[data-ligne="agences"] dd')).toHaveText('Agence Nord · Valmoran');
   await expect(fiche(page).locator('[data-ligne="nb"] dd')).toHaveText('3'); // a1, a14 et h9
   await expect(numero(page)).toContainText('FA-2026-0412'); // la facture reste derrière
@@ -381,7 +381,7 @@ test('6 fiche fournisseur (C3) : en lecture seule, l\'IBAN masqué tient en enti
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
   await expect(fiche(page)).toHaveAttribute('data-mode', 'lecture');
-  await expect(fiche(page).locator('dt')).toHaveText(['Nom', 'SIREN', 'Agence(s)', 'Adresse', 'E-mail', 'IBAN', 'IBAN confirmé', 'Nombre de factures', 'Dernière facture']);
+  await expect(fiche(page).locator('dt')).toHaveText(['Nom', 'SIREN', 'Agence(s)', 'SIRET', 'Adresse', 'E-mail', 'IBAN', 'IBAN confirmé', 'Nombre de factures', 'Dernière facture']);
   await expect(fiche(page).locator('[data-ligne="iban"] dd')).toHaveText('FR78 •••• 5678'); // jamais l'IBAN entier
   await expect(fiche(page).locator('[data-ligne="iban-confirme"] dd')).toHaveText('Oui, le 01/06/2026');
   expect(await coupes(fiche(page).locator('[data-ligne="iban"] .af-valeur, [data-ligne="iban-confirme"] .af-valeur'))).toEqual([]); // rien n'est coupé dans sa case (ordinateur et téléphone)
@@ -1166,7 +1166,7 @@ test('MD2 mode d\'emploi de la base : « + Fournisseur » retiré si la base ne 
   await ouvrirVolet(page);
   expect(await lectures()).toBe(2); // pas relu à chaque ouverture
   await volet(page).locator('[data-role="volet-liste"] button', { hasText: 'Point Q Matériaux' }).click();
-  await expect(fiche(page).locator('[data-ligne="siren"] [data-role="cadenas"]')).toHaveAttribute('aria-label', /le SIREN se remplit une fois/);
+  await expect(fiche(page).locator('[data-ligne="siren"] [data-role="cadenas"]')).toHaveAttribute('aria-label', /Le SIREN d.une entreprise se remplit une fois/); // A17 : la phrase figée de l'écran l'emporte sur celle du jour (jamais un cadenas qui change)
   await volet(page).locator('[data-action="retour-liste-volet"]').click();
   await ficheChantier(page);
   const cadenas = fiche(page).locator('[data-ligne="nom"] [data-role="cadenas"]');
@@ -1210,6 +1210,41 @@ for (const [nom, modeEmploi, quand] of [['MD3a', null, 'ancienne base (maison de
     await capturer(page, info, `${nom}-sans-mode-d-emploi`);
   });
 }
+test('K10 clés sous cadenas (A17), sans mode d\'emploi : le SIRET de l\'agence et le SIREN portent le cadenas et leur phrase (survol, clavier) ; la liste Articles a sa bulle ; la fiche article a le cadenas sur le fournisseur, la référence, le libellé et l\'unité', async ({ page }, info) => {
+  await ouvrirAppli(page);
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirFicheFournisseur(page);
+  await expect(fiche(page).locator('[data-ligne^="siret"] .af-valeur')).toHaveText(SIRET_PP);
+  const siret = fiche(page).locator('[data-ligne^="siret"] [data-role="cadenas"]');
+  await expect(siret).toBeVisible();
+  await expect(siret).toHaveAttribute('aria-label', /Le SIRET d.une agence se remplit une fois ; ensuite il ne change plus\./);
+  await expect(fiche(page).locator('[data-ligne="siren"] [data-role="cadenas"]')).toHaveAttribute('aria-label', /Le SIREN d.une entreprise se remplit une fois/);
+  await siret.hover();
+  await expect(siret.locator('[role="tooltip"]')).toBeVisible();
+  await expect(siret.locator('[role="tooltip"]')).toHaveText('Le SIRET d\'une agence se remplit une fois ; ensuite il ne change plus.');
+  await capturer(page, info, 'K10-fiche-fournisseur-siret-cadenas');
+  await page.mouse.move(0, 0);
+  await siret.focus(); // au clavier aussi
+  await expect(siret.locator('[role="tooltip"]')).toBeVisible();
+  await expect(fiche(page).locator('input')).toHaveCount(0);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  // Liste Articles : une seule bulle, à côté de la recherche.
+  await volet(page).locator('[data-action="retour-liste-volet"]').click();
+  await ongletVolet(page, 2).click();
+  const bulle = volet(page).locator('[data-cadenas="articles"]');
+  await expect(bulle).toHaveCount(1);
+  await expect(bulle).toHaveAttribute('aria-label', /La référence, le libellé et l.unité viennent des factures du fournisseur : ils ne se modifient pas\./);
+  await bulle.click();
+  await expect(bulle.locator('[role="tooltip"]')).toBeVisible();
+  await capturer(page, info, 'K10-liste-articles-bulle');
+  await volet(page).locator('[data-role="volet-liste"] button.af-ligne', { hasText: 'Ciment fictif 35 kg' }).click();
+  for (const l of ['fournisseur', 'reference', 'designation', 'unite']) await expect(fiche(page).locator(`[data-ligne="${l}"] [data-role="cadenas"]`)).toBeVisible();
+  await expect(fiche(page).locator('[data-ligne="designation"] dt')).toContainText('Libellé');
+  await expect(fiche(page).locator('input, textarea, [data-action="modifier-fiche"]')).toHaveCount(0);
+  await capturer(page, info, 'K10-fiche-article-cadenas');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+});
+
 // « + Chantier » dans le volet (28/11/2026, décision de Jérôme) : PC1 le bouton suit la liste active ; PC2 le formulaire « Nouveau chantier » ; PC3 après la création ;
 // PC4 refus de la base ou de n8n ; PC5 cas vide. Le chemin d'écriture est l'action existante `creer_chantier` (la même que le module Chantiers).
 const ongletVolet = (page, n) => volet(page).locator('[data-role="volet-onglets"] button').nth(n);

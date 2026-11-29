@@ -8,7 +8,7 @@ import { creerGestionnaireBasePorte, validerConfiguration, ConfigurationAbsente,
 import { analyserRoute, SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
   creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_A_VALIDER, MESSAGE_DEJA_ARCHIVEE, MESSAGE_PAS_ARCHIVEE, MESSAGE_INTROUVABLE,
-  MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN,
+  MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN, MESSAGE_CLE_FIGEE, traduireErreurAchats,
 } from '../functions/src/base/achats-base.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 
@@ -383,5 +383,19 @@ describe('A15-1 gestes IBAN par la porte (I6)', () => {
       'iban_confirme_fige', 'iban_declare_faux', 'reponse_obligatoire', 'type_revocation_inconnu']) assert.ok(Object.hasOwn(DETAILS_REFUS, d), d);
     // La facture introuvable garde le message de A6 (même mot partout).
     assert.equal(DETAILS_REFUS.facture_introuvable[1], MESSAGE_INTROUVABLE);
+  });
+
+  test('K8b (A17) la carte du service traduit cle_metier_figee : « Ce champ ne change plus après sa création. » (409), par une action et par la traduction seule ; jamais la colonne', async () => {
+    assert.equal(MESSAGE_CLE_FIGEE, 'Ce champ ne change plus après sa création.');
+    assert.deepEqual(DETAILS_REFUS.cle_metier_figee, [409, MESSAGE_CLE_FIGEE]);
+    const e = traduireErreurAchats(Object.assign(new Error('texte interne de pg'), { code: 'P0001', detail: 'cle_metier_figee', hint: 'etablissements_fournisseur.siret' }));
+    assert.deepEqual([e.statut, e.code, e.message], [409, 'cle_metier_figee', MESSAGE_CLE_FIGEE]);
+    // Par le faux pg, derrière une action (la base refuse au milieu d'une transaction) : même message, transaction annulée.
+    const base = fausseBase((sql) => { if (sql.includes('"archiver_facture"')) throw Object.assign(erreurPg('cle_metier_figee'), { hint: 'articles_fournisseur.designation' }); return { rows: [] }; });
+    const p = monter({ base });
+    const r = await appeler(p, 'POST', '/action/archiver_facture', { entetes: NAV, corps: { facture_id: F } });
+    assert.deepEqual([r.statut, r.json().code, r.json().message], [409, 'cle_metier_figee', MESSAGE_CLE_FIGEE]);
+    assert.ok(!r.corps.includes('designation') && !r.corps.includes('pg'), r.corps);
+    assert.ok(base.sqls().includes('rollback'));
   });
 });

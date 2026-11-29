@@ -264,6 +264,25 @@ try {
     assert.equal((await appel('GET', '/rest/v1/ibans_faux?select=iban', N)).statut, 200);
     await propre();
   });
+  // ———————————————— PR A17 (migration 020) : les clés métier sous cadenas ; la base refuse pour toutes les voies, la porte rend le detail à n8n
+  await verifier('K8 n8n : PATCH du SIRET d’une agence déjà rempli → 400 « cle_metier_figee » (rien ne change) ; libellé d’un article → même refus ; le nom de l’agence se modifie ; le service traduit', async () => {
+    const ag = admin(`select id from public.etablissements_fournisseur where fournisseur_id = '${i6.four}' and siret is not null order by cree_le, id limit 1`);
+    const siret = admin(`select siret from public.etablissements_fournisseur where id = '${ag}'`);
+    assert.match(siret, /^[0-9]{14}$/);
+    const r = await appel('PATCH', `/rest/v1/etablissements_fournisseur?id=eq.${ag}`, N, { siret: `${siret.slice(0, 9)}00020` });
+    assert.equal(r.statut, 400, JSON.stringify(r.json));
+    assert.deepEqual([r.json.code, r.json.details, r.json.message, r.json.hint], ['P0001', 'cle_metier_figee', 'Ce champ ne change plus après sa création.', null]);
+    assert.equal(admin(`select siret from public.etablissements_fournisseur where id = '${ag}'`), siret, 'rien n’a changé');
+    const art = admin(`select id from public.articles_fournisseur where fournisseur_id = '${i6.four}' order by cree_le, id limit 1`);
+    const r2 = await appel('PATCH', `/rest/v1/articles_fournisseur?id=eq.${art}`, N, { designation: 'Autre libellé' });
+    assert.deepEqual([r2.statut, r2.json?.details], [400, 'cle_metier_figee'], JSON.stringify(r2.json));
+    const r3 = await appel('PATCH', `/rest/v1/etablissements_fournisseur?id=eq.${ag}`, N, { nom_agence: 'Agence renommée K8' });
+    assert.ok(r3.statut === 200 || r3.statut === 204, JSON.stringify(r3.json));
+    assert.equal(admin(`select nom_agence || '|' || siret from public.etablissements_fournisseur where id = '${ag}'`), `Agence renommée K8|${siret}`);
+    assert.deepEqual(ab.DETAILS_REFUS.cle_metier_figee, [409, 'Ce champ ne change plus après sa création.']);
+    assert.equal(admin('select coalesce(string_agg(table_nom, \',\'), \'\') from public.controle_cles_metier()'), 'chantiers', 'seule la liste « en attente »');
+    await propre();
+  });
   await verifier('A6-6 autre espace : la facture de A est introuvable (404), rien ne change ; connexion propre', async () => {
     espace = 'esp-b';
     const r = await appel('POST', '/action/archiver_facture', NAV('lea'), { facture_id: fRefusee });

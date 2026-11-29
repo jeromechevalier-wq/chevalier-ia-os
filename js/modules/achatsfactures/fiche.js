@@ -2,18 +2,11 @@
 // RÈGLE : en mode « Modifier », LA MISE EN PAGE NE BOUGE PAS. La colonne des libellés reste exactement à sa place ; chaque valeur modifiable devient un champ SUR PLACE,
 // dans la même case (même largeur, même hauteur de ligne : la valeur lue et le champ ont la même boîte, voir css/achatsfactures-appli.css, `.af-valeur` et `.af-champ-fiche`).
 // D'abord en lecture ; « Modifier » ; puis « Enregistrer » / « Annuler ». « Annuler » jette la saisie et rend les valeurs d'origine. Aucun appel réseau ici : `surEnregistrer` est donné.
-import { h, icone, iconeInfo, remplir } from '../../os/ui.js';
+import { h, icone, remplir } from '../../os/ui.js';
+import { bulleCadenas } from '../achatscommun/cadenas.js';
 
-/** La bulle d'explication commune (iconeInfo), avec un cadenas à la place du « i ». */
-function cadenasDe(l) {
-  const b = iconeInfo(l.cadenas, l.libelle);
-  if (!b) return null;
-  b.querySelector('svg')?.replaceWith(icone('lock', { taille: 14 }));
-  b.classList.add('af-cadenas');
-  b.dataset.role = 'cadenas';
-  b.dataset.cadenas = l.cle;
-  return b;
-}
+/** Le cadenas d'une ligne : le composant commun des Achats (bulle d'explication avec un cadenas à la place du « i »). */
+const cadenasDe = (l) => bulleCadenas(l.cadenas, l.libelle, l.cle);
 
 const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.';
 
@@ -64,7 +57,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
       } else {
         case_ = h('span', { class: `af-valeur${l.classe ? ` ${l.classe}` : ''}`, dataset: { valeur: l.cle } }, l.valeur); // texte entier, jamais coupé : pas d'infobulle
       }
-      // Champ cadenassé par le mode d'emploi de la base (PR 2b) : un cadenas après la valeur ; sa phrase s'affiche comme toute explication (iconeInfo : survol, focus, toucher).
+      // Champ cadenassé par le mode d'emploi de la base (PR 2b) : un cadenas après la valeur ; sa phrase s'affiche comme toute explication (composant commun bulleCadenas : survol, focus, toucher).
       const cadenas = l.cadenas ? cadenasDe(l) : null;
       return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle), h('dd', { class: cadenas ? 'af-avec-cadenas' : null }, case_, cadenas));
     }));
