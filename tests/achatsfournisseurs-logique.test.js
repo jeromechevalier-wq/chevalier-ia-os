@@ -9,8 +9,8 @@ import {
   texteResumeSuspects,
 } from '../js/modules/achatsfournisseurs/logique.js';
 import { BOM, construireCsv, ENTETES_FOURNISSEURS, formaterCellule, fournisseursCsv, nomFichierFournisseurs, nombreCsv, protegerFormule, TEXTE_RIEN_A_EXPORTER } from '../js/modules/achatsfournisseurs/csv.js';
-import { IBAN, IBAN2, IBAN3, ligne, conf } from './fixtures/achats/fournisseurs.js';
-import { possibilites, corpsExact, corpsSaisie, creerGestesIban, messageSaisie, MESSAGE_IBAN_SAISI_INVALIDE, RAISON_SUPABASE } from '../js/modules/achatscommun/gestes-iban.js';
+import { IBAN, IBAN2, IBAN3, IBAN_NL, IBAN_BE, ligne, conf } from './fixtures/achats/fournisseurs.js';
+import { possibilites, corpsExact, corpsSaisie, creerGestesIban, messageSaisie, MESSAGE_IBAN_SAISI_INVALIDE, RAISON_SUPABASE, nombreNouveauxSuspects, phraseNouveauxSuspects } from '../js/modules/achatscommun/gestes-iban.js';
 import { verifierNouveauFournisseur, corpsNouveauFournisseur, messageCree, texteAnnuaire, creerGestesFournisseur, numeroValide, MESSAGES_NOUVEAU } from '../js/modules/achatscommun/nouveau-fournisseur.js';
 import { lireIbansSaisis, TABLE_IBANS_SAISIS } from '../js/modules/achatscommun/ibans-saisis.js';
 
@@ -79,8 +79,46 @@ describe('I12. cible des gestes', () => {
   test('I12a. la cible porte le fournisseur, l’IBAN, son état, la facture qui sert à le vérifier et la vérification active', () => {
     const [f] = depuis([ligne(), ligne({ iban: IBAN2 })], [conf()]);
     const suspect = f.ibans.find((x) => x.iban === IBAN2);
-    assert.deepEqual(cibleDe(f, suspect), { fournisseurId: 'fo', nom: 'Point P', siren: '830825741', iban: IBAN2, etat: { etat: 'suspect', code: 'autre_iban_verifie', raison: 'Ce n’est pas l’IBAN vérifié de ce fournisseur' }, factureId: 'f1', verificationId: null, facturesLues: true, saisi: false });
+    assert.deepEqual(cibleDe(f, suspect), { fournisseurId: 'fo', nom: 'Point P', siren: '830825741', iban: IBAN2, etat: { etat: 'suspect', code: 'autre_iban_verifie', raison: 'Ce n’est pas l’IBAN vérifié de ce fournisseur' }, factureId: 'f1', verificationId: null, facturesLues: true, saisi: false, nouveauxSuspects: 0 });
     assert.equal(cibleDe(f, f.ibans.find((x) => x.iban === IBAN)).verificationId, 'c1');
+  });
+});
+
+// A52 : la fenêtre prévient avant « L'IBAN est exact » que les autres IBAN du fournisseur encore « à vérifier » deviendront suspects (règle autre_iban_verifie).
+describe('A52. autres IBAN qui deviendront suspects', () => {
+  // Ce que la règle fait vraiment : les IBAN « à vérifier » qui passent « suspect » une fois `iban` vérifié.
+  const vraimentDevenus = (file, iban) => {
+    const [avant] = depuis(file); const [apres] = depuis(file, [conf({ iban })]);
+    return apres.ibans.filter((x) => x.iban !== iban && x.etat === 'suspect' && avant.ibans.find((y) => y.iban === x.iban).etat === 'a_verifier').length;
+  };
+  test('A52-1 deux autres IBAN à vérifier : « Ses 2 autres IBAN deviendront suspects » (un IBAN déjà suspect ne compte pas)', () => {
+    const file = [ligne(), ligne({ iban: IBAN2, facture_a_confirmer: 'f2' }), ligne({ iban: IBAN3, facture_a_confirmer: 'f3' }), ligne({ iban: IBAN_NL, facture_a_confirmer: 'f4', vu_chez_autre_siren: true })];
+    const [f] = depuis(file);
+    const cible = cibleDe(f, f.ibans.find((x) => x.iban === IBAN));
+    assert.equal(cible.nouveauxSuspects, 2);
+    assert.equal(cible.nouveauxSuspects, vraimentDevenus(file, IBAN));
+    assert.equal(phraseNouveauxSuspects(cible.nouveauxSuspects), 'Ses 2 autres IBAN deviendront suspects');
+  });
+  test('A52-2 un seul autre IBAN à vérifier : « Son autre IBAN deviendra suspect »', () => {
+    const file = [ligne(), ligne({ iban: IBAN_BE, facture_a_confirmer: 'f2' })];
+    const [f] = depuis(file);
+    const cible = cibleDe(f, f.ibans.find((x) => x.iban === IBAN));
+    assert.equal(cible.nouveauxSuspects, 1);
+    assert.equal(cible.nouveauxSuspects, vraimentDevenus(file, IBAN));
+    assert.equal(phraseNouveauxSuspects(1), 'Son autre IBAN deviendra suspect');
+  });
+  test('A52-3 aucun autre IBAN à vérifier : aucune phrase (un seul IBAN, l’autre déjà vérifié, ou fournisseur sans SIREN)', () => {
+    const [seul] = depuis([ligne()]);
+    assert.equal(cibleDe(seul, seul.ibans[0]).nouveauxSuspects, 0);
+    const [f] = depuis([ligne(), ligne({ iban: IBAN2 })], [conf()]);
+    assert.equal(cibleDe(f, f.ibans.find((x) => x.iban === IBAN2)).nouveauxSuspects, 0);
+    assert.equal(nombreNouveauxSuspects(null, IBAN, [{ iban: IBAN2, etat: 'a_verifier' }]), 0);
+    assert.equal(phraseNouveauxSuspects(0), null);
+  });
+  test('A52-4 fiche du volet (lignes sans SIREN, celles du fournisseur) : même compte, un IBAN compté une seule fois', () => {
+    const lignes = [{ iban: IBAN, etat: 'a_verifier' }, { iban: IBAN2, etat: 'a_verifier' }, { iban: IBAN2, etat: 'a_verifier' }, { iban: IBAN3, etat: 'faux' }, { iban: IBAN_NL, etat: 'ancien' }];
+    assert.equal(nombreNouveauxSuspects('830825741', IBAN, lignes), 1);
+    assert.equal(nombreNouveauxSuspects('830825741', IBAN, [{ iban: IBAN2, etat: 'a_verifier', siren: '999999999' }]), 0);
   });
 });
 

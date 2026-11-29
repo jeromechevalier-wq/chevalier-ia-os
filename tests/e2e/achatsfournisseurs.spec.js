@@ -206,6 +206,46 @@ test('I12 « J’ai vérifié / J’ai appelé » puis « L’IBAN est exact » 
   await capturer(page, info, 'I12-verifie');
 });
 
+// A52 : avant « L'IBAN est exact », la fenêtre dit combien d'autres IBAN du fournisseur (encore « à vérifier ») deviendront suspects. Aucun mot de la fenêtre ne change.
+test('A52 « L’IBAN est exact » : « Ses 2 autres IBAN deviendront suspects », « Son autre IBAN deviendra suspect », rien sans autre IBAN', async ({ page }, info) => {
+  const jeu = jeuDemo();
+  const aciers = jeu.file[0];
+  const autre = (iban, id) => ({ ...aciers, iban, facture_a_confirmer: id, nb_factures: 1, derniere_facture_le: '2026-11-01T09:00:00Z' });
+  jeu.file.push(autre('GB82WEST12345698765432', 'fa-5'), autre('ES9121000418450200051332', 'fa-6'));
+  jeu.file.push({ ...jeu.file[1], fournisseur_id: 'f-deux', nom: 'Deux IBAN Démo', siren: '900000005', iban: 'GB82WEST12345698765432', vu_chez_autre_siren: false, facture_a_confirmer: 'fa-7' },
+    { ...jeu.file[1], fournisseur_id: 'f-deux', nom: 'Deux IBAN Démo', siren: '900000005', iban: 'ES9121000418450200051332', vu_chez_autre_siren: false, facture_a_confirmer: 'fa-8', derniere_facture_le: '2026-10-01T09:00:00Z' });
+  jeu.fournisseurs.push({ id: 'f-deux', nom: 'Deux IBAN Démo' });
+  await poserBase(page, jeu);
+  await ouvrir(page);
+  const fenetre = page.getByRole('dialog');
+  const phrase = fenetre.locator('[data-role="nouveaux-suspects"]');
+  // Pluriel : Aciers Exemple a trois IBAN à vérifier.
+  await ligne(page, 'f-aciers').locator('td.col-actions [data-action="verifier-iban"]').click();
+  await expect(phrase).toHaveCount(0); // pas encore : seulement après le choix « L'IBAN est exact »
+  await fenetre.locator('[data-action="iban-exact"]').click();
+  await expect(phrase).toHaveText('Ses 2 autres IBAN deviendront suspects.');
+  await fenetre.locator('[data-champ="reponse-iban"]').fill('Standard du fournisseur, numéro de l’annuaire');
+  await expect(fenetre.locator('[data-action="valider-iban-exact"]')).toBeEnabled();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A52-autres-suspects');
+  await fenetre.locator('[data-action="retour-iban"]').click();
+  await fenetre.locator('[data-action="iban-faux"]').click();
+  await expect(phrase).toHaveCount(0); // jamais avant « L'IBAN est faux »
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // Singulier : Deux IBAN Démo a deux IBAN à vérifier.
+  await ligne(page, 'f-deux').locator('td.col-actions [data-action="verifier-iban"]').click();
+  await fenetre.locator('[data-action="iban-exact"]').click();
+  await expect(phrase).toHaveText('Son autre IBAN deviendra suspect.');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // Aucun autre IBAN : Négoce Démo n'a qu'un IBAN.
+  await ligne(page, 'f-negoce').locator('td.col-actions [data-action="verifier-iban"]').click();
+  await fenetre.locator('[data-action="iban-exact"]').click();
+  await expect(fenetre).toContainText('Qui as-tu appelé, et à quel numéro ?');
+  await expect(phrase).toHaveCount(0);
+});
+
 test('I12 « L’IBAN est faux » depuis le cadre rouge : la porte iban_faux, aucun e-mail ; l’IBAN passe à « IBAN faux »', async ({ page }, info) => {
   await poserBase(page, { ...jeuDemo(), faux: [] });
   await ouvrir(page);
