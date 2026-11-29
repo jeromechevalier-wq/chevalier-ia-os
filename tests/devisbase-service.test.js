@@ -836,13 +836,25 @@ describe('A50-E1 le prix de vente suit le réglage de marge (mode de calcul et m
     // Mode réglé seul (marge par défaut non réglée) : 20 % en calcul comptable → 125 €.
     assert.deepEqual(prixDeVente(ligne, { modeMarge: 'marge_vente' }), { prixVente: 125, margeAppliquee: 20 });
   });
-  test('A50-E1.2 reglagesMargeDe garde seulement marge et modeMarge ; document absent ou mal formé → null ; margeEffective remplit les défauts', () => {
+  test('A50-E1.2 reglagesMargeDe garde seulement marge et modeMarge ; document absent → null ; valeurs mal formées → défauts ; margeEffective remplit les défauts', () => {
     assert.deepEqual(reglagesMargeDe({ id: 'reglages', marge: 25, modeMarge: 'marge_vente', motOuvrage: 'lot', tauxTva: 10 }), COMPTA25);
     assert.equal(reglagesMargeDe(null), null);
-    assert.equal(reglagesMargeDe({ marge: '25', modeMarge: '' }), null);
-    assert.deepEqual(reglagesMargeDe({ marge: 30 }), { marge: 30 });
+    assert.deepEqual(reglagesMargeDe({ marge: '25', modeMarge: '' }), { marge: 20, modeMarge: 'majoration' });
+    assert.deepEqual(reglagesMargeDe({ marge: 30 }), { marge: 30, modeMarge: 'majoration' });
     assert.deepEqual(margeEffective(null), { marge: 20, modeMarge: 'majoration' });
     assert.deepEqual(margeEffective({ marge: 30 }), { marge: 30, modeMarge: 'majoration' });
+  });
+  test('A50-E1.2b normalisé comme l\'écran de 0.1 : mode inconnu → majoration (100 € à 25 % → 125 €)', () => {
+    const r = reglagesMargeDe({ marge: 25, modeMarge: 'inconnu' });
+    assert.deepEqual(r, MAJ25);
+    assert.deepEqual(prixDeVente({ prix_achat: 100, marge: null, type: 'type01' }, r), { prixVente: 125, margeAppliquee: 25 });
+  });
+  test('A50-E1.2c marge par défaut de 100 % ou plus en calcul comptable → 20 % (100 € → 125 €) ; en majoration, 100 % reste 100 % (200 €)', () => {
+    const r = reglagesMargeDe({ marge: 100, modeMarge: 'marge_vente' });
+    assert.deepEqual(r, { marge: 20, modeMarge: 'marge_vente' });
+    assert.deepEqual(prixDeVente({ prix_achat: 100, marge: null, type: 'type01' }, r), { prixVente: 125, margeAppliquee: 20 });
+    assert.deepEqual(reglagesMargeDe({ marge: 150, modeMarge: 'marge_vente' }), { marge: 20, modeMarge: 'marge_vente' });
+    assert.deepEqual(prixDeVente({ prix_achat: 100, marge: null, type: 'type01' }, reglagesMargeDe({ marge: 100, modeMarge: 'majoration' })), { prixVente: 200, margeAppliquee: 100 });
   });
   test('A50-E1.3 calculerPrixCompose : les composants sans marge propre suivent les réglages (2 × 100 € à 25 % comptable → 266,66 €)', () => {
     const O = uuid(41); const P = uuid(42);
@@ -873,6 +885,19 @@ describe('A50-E1 le prix de vente suit le réglage de marge (mode de calcul et m
       const l = await executer({ action: 'lister_articles' });
       assert.deepEqual([l.articles[0].prixVente, l.articles[0].margeAppliquee], [120, 20]);
       assert.deepEqual(l.reglagesMarge, { marge: 20, modeMarge: 'majoration' });
+    }
+  });
+  test('A50-E1.7 voie d\'assistant : le prix suit les réglages, mais la réponse ne montre jamais le mode de calcul (ni reglagesMarge ni modeMarge, décision du 30/10/2026)', async () => {
+    for (const voie of VOIES_ASSISTANT) {
+      const { executer } = service({ base: fausseBase({ articles: [articleDe(A1, { prix_achat: 100, marge: null })] }), lireReglagesMarge: async () => COMPTA25 });
+      for (const d of [{ action: 'lister_articles' }, { action: 'lire_article', id: A1 }]) {
+        const r = await executer(d, { voie, email: EMAIL });
+        assert.equal(r.ok, true, JSON.stringify(r));
+        const cles = clesProfondes(r);
+        assert.ok(!cles.has('reglagesMarge') && !cles.has('modeMarge'), `${voie} ${d.action}`);
+        const a = r.articles?.[0] ?? r.article;
+        assert.equal(a.prixVente, 133.33);
+      }
     }
   });
   test('A50-E1.6 index.js branche la lecture de devis_parametres/reglages dans le service', () => {
@@ -2034,5 +2059,22 @@ describe('S21 prix réels (PR 5-2)', () => {
       assert.equal(sv.signaux.length, 0, demande.action);
       if (demande.action !== 'lister_references') sansIdInterdit(r);
     }
+  });
+});
+
+describe('A50-E1 même prix partout', () => {
+  test('A50-E1.8 avec 25 % en calcul comptable, interpreter_phrase et rechercher_articles donnent le même prix que lister_articles', async () => {
+    const reglages = async () => ({ marge: 25, modeMarge: 'marge_vente' });
+    const { executer } = service({ base: fausseBase({ articles: LOT_PRISES() }), lireReglagesMarge: reglages });
+    const l = await executer({ action: 'lister_articles' });
+    const double = l.articles.find((a) => a.libelle === 'Prise double');
+    assert.ok(double, JSON.stringify(l));
+    const attendu = double.prixVente;
+    assert.notEqual(attendu, 120, 'le réglage s\'applique');
+    const r = await executer({ action: 'rechercher_articles', texte: 'prise' });
+    assert.equal(r.articles.find((a) => a.id === double.id).prixVente, attendu);
+    const p = await executer({ action: 'interpreter_phrase', phrase: '3 prises doubles' });
+    assert.equal(p.ok, true, JSON.stringify(p));
+    assert.equal(p.candidats.find((c) => c.articleId === double.id).prixVenteHT, attendu);
   });
 });

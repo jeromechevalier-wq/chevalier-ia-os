@@ -26,7 +26,7 @@ import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { ErreurPorte, analyserRequete, sqlLecture, sqlCompte, sqlInsertion, sqlMiseAJour, sqlRpc, resultatRpc, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { validerArticle, TYPE_TEXTE, lireNombre } from '../../partage/devis-articles.js';
-import { arrondiCentime } from '../../partage/devis.js';
+import { arrondiCentime, MODES_MARGE } from '../../partage/devis.js';
 import { erreursFamille, ERREUR_DERNIERE_FAMILLE, FAMILLES_PAR_DEFAUT, typeDeFamille } from '../../partage/devis-familles.js';
 import { prixVenteArticle, MARGE_PAR_DEFAUT, calculerOuvrage, erreursOuvrage, MAX_COMPOSANTS } from '../../partage/devis-ouvrages.js';
 // Les types d'articles de la base sont des CODES (migration 018 : type01…, compose, texte) ; ceux de Devis 0.1.0 restent « fourniture », « ouvrage »… :
@@ -297,14 +297,16 @@ const nombreOuNull = (v) => {
  * Réglages de marge de l'espace (A50-E1, 29/11/2026) : le document `devis_parametres/reglages` de Devis 0.1.0 (Firestore : « données en SQL, réglages en Firestore »)
  * → `{ marge, modeMarge }`, seulement ces deux champs (le mot du métier et le reste des réglages n'entrent pas dans le prix). Absent ou illisible : null, et
  * prixVenteArticle prend alors 20 % en majoration, exactement comme Devis 0.1.0 quand le document n'existe pas encore (coeur/lecture.js, reglagesDevis).
- * Une valeur mal formée est laissée de côté champ par champ (même tolérance que reglagesMarge de 0.1.0 pour la marge).
+ * Normalisé comme l'écran de Devis 0.1.0 (reglagesDevis de js/modules/devis/articles.js) : mode inconnu → majoration ; marge absente ou mal formée → 20 % ;
+ * marge par défaut de 100 % ou plus en calcul comptable → 20 % (une marge sur le prix de vente de 100 % n'a pas de prix).
  */
 export function reglagesMargeDe(brut) {
   if (!brut || typeof brut !== 'object') return null;
-  const r = {};
-  if (typeof brut.marge === 'number' && Number.isFinite(brut.marge)) r.marge = brut.marge;
-  if (typeof brut.modeMarge === 'string' && brut.modeMarge) r.modeMarge = brut.modeMarge;
-  return Object.keys(r).length ? r : null;
+  const nombre = typeof brut.marge === 'number' && Number.isFinite(brut.marge);
+  return {
+    marge: nombre && !(brut.modeMarge === 'marge_vente' && brut.marge >= 100) ? brut.marge : MARGE_PAR_DEFAUT.marge,
+    modeMarge: MODES_MARGE.some((m) => m.id === brut.modeMarge) ? brut.modeMarge : MARGE_PAR_DEFAUT.modeMarge,
+  };
 }
 /** Les réglages de marge qui s'appliquent (défauts de Devis 0.1.0 compris) : rendus à l'écran pour l'aperçu du prix pendant la saisie. */
 export const margeEffective = (reglages) => ({ marge: reglages?.marge ?? MARGE_PAR_DEFAUT.marge, modeMarge: reglages?.modeMarge ?? MARGE_PAR_DEFAUT.modeMarge });
@@ -564,6 +566,11 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
    */
   const avecMarge = (lire, reglages) => Object.assign(lire, { reglagesMarge: reglages });
   const margeDe = (lire) => lire?.reglagesMarge ?? null;
+  /**
+   * `reglagesMarge` pour l'aperçu de la fiche : à la voie NAVIGATEUR seulement. Le mode de calcul de la marge n'est jamais montré à l'assistant
+   * (décision de Jérôme du 30/10/2026, coeur/lecture.js, lireReglagesDevis) : il s'applique au prix sans être dit.
+   */
+  const pourEcran = (lire, ctx) => (ctx?.voie === 'navigateur' ? { reglagesMarge: margeEffective(margeDe(lire)) } : {});
 
   /** Droits d'un compte qui a passé les contrôles : aujourd'hui tout (lire et écrire) ; un rôle par compte se branchera ICI. */
   const droitsDe = () => ({ lire: true, ecrire: true });
@@ -642,7 +649,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     return [familleId, ...enfants];
   }
 
-  async function listerArticles(lire, d) {
+  async function listerArticles(lire, d, ctx) {
     const filtres = [];
     const actif = d.actif === undefined ? true : d.actif;
     if (actif === true) filtres.push(['actif', 'is.true']);
@@ -662,7 +669,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     if (!Number.isInteger(decalage) || decalage < 0 || decalage > 1_000_000) return refus({ decalage: 'Le décalage est un entier positif.' });
     const r = await lire('articles_vente', { colonnes: [...COLONNES_ARTICLE], filtres, tri: ['libelle_normalise', 'id'], limite, decalage, compter: true });
     const prix = await resumesParArticle(lire, r.lignes);
-    return { ok: true, articles: (await rendreArticles(lire, r.lignes)).articles.map((a) => ({ ...a, prixReel: prixReelDe(prix.get(a.id)) })), total: r.total, reglagesMarge: margeEffective(margeDe(lire)) };
+    return { ok: true, articles: (await rendreArticles(lire, r.lignes)).articles.map((a) => ({ ...a, prixReel: prixReelDe(prix.get(a.id)) })), total: r.total, ...pourEcran(lire, ctx) };
   }
 
   // ———————————————————— prix d'achat réels (PR 5-2)
@@ -897,12 +904,12 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
   }
 
   const ACTIONS = {
-    lister_articles: (lire, ecr, d) => listerArticles(lire, d),
-    async lire_article(lire, ecr, d) {
+    lister_articles: (lire, ecr, d, ctx) => listerArticles(lire, d, ctx),
+    async lire_article(lire, ecr, d, ctx) {
       const a = await lireArticle(lire, d.id);
       if (!a) return refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
       const prix = await resumesParArticle(lire, [a]);
-      return { ok: true, article: { ...(await rendreArticle(lire, a)), prixReel: prixReelDe(prix.get(a.id)) }, reglagesMarge: margeEffective(margeDe(lire)) };
+      return { ok: true, article: { ...(await rendreArticle(lire, a)), prixReel: prixReelDe(prix.get(a.id)) }, ...pourEcran(lire, ctx) };
     },
     async creer_article(lire, ecr, d, ctx) {
       const familles = await lireFamilles(lire);
