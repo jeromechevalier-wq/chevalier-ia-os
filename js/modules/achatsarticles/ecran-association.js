@@ -4,7 +4,7 @@
 //
 // Deux boutons seulement : « Annuler » et « Enregistrer ». « Enregistrer » écrit dans un ordre unique : (a) renomme l'article interne (ou le crée), (b) valide chaque article coché
 // (un appel par article, ceux qui ne changent pas ne sont pas renvoyés), (c) EN DERNIER fait sortir les articles liés décochés : un lien validé est dissocié, une suggestion de l'IA est refusée
-// (le bandeau « Annuler » de l'écran remet tout). Association de 2 : décocher un ou deux articles la défait ; alors (a) et (b) sont sautés (on ne valide jamais ce qui va être dissocié).
+// (l'écran affiche ensuite un bandeau de 8 secondes ; aucun texte de la fenêtre n'en parle, règle de Jérôme du 29/11/2026). Association de 2 : décocher un ou deux articles la défait ; alors (a) et (b) sont sautés (on ne valide jamais ce qui va être dissocié).
 //
 // NE PAS ÉCRASER LE TRAVAIL D'UN COLLÈGUE : la liste est relue à l'ouverture et juste avant chaque écriture ; si un article n'est plus celui que la personne a vu, rien n'est envoyé.
 // Panne en route : la fenêtre reste ouverte, ce qui est écrit le reste et n'est jamais renvoyé. Entrée n'envoie jamais rien (seuls les boutons agissent).
@@ -19,8 +19,9 @@ import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu,
 import {
   comparerPrix, estLienValide, estMembre, etatAssociation, texteComparaison, TEXTE_BADGE_MOINS_CHER, messageFinal, nomPropose, renommerSiBesoin, saisiesDepart, planEnregistrement,
   resumeDejaFait, texteConfirmationEnregistrement, TEXTE_PRIX_VILLES_INDISPONIBLES, TEXTE_AJOUT_A_ASSOCIATION_VALIDEE, TEXTE_CORRECTION_PRIX, TEXTE_CORRECTION_PRIX_PLURIEL,
-  TEXTE_REFERENCE_ENREGISTREE_RELECTURE, TEXTE_RIEN_A_ENREGISTRER, uniteDeCreation, vocabulaireAssociation,
+  TEXTE_REFERENCE_ENREGISTREE_RELECTURE, TEXTE_RIEN_A_ENREGISTRER, texteReferenceExistante, uniteDeCreation, vocabulaireAssociation,
 } from './association.js';
+import { ecritValides } from './relecture.js';
 
 let compteur = 0;
 /** Attente avant le second essai d'une lecture de l'ouverture (relecture de la liste, villes d'achat). */
@@ -31,14 +32,15 @@ export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
  *  depart      : articles de la fenêtre à l'ouverture (membres de l'association et, au besoin, articles libres cochés) ;
  *  reference   : l'article interne de l'association ; null = création (nom à saisir) ;
  *  occupees    : identifiants des articles internes qui ont déjà des articles (un nouveau nom ne peut pas être l'un d'eux) ;
+ *  nbArticlesDe(refId) : nombre d'articles reliés à cet article interne, lu dans la liste À JOUR (A45 : `occupees` est la photo de l'ouverture) ;
  *  references  : tous les articles internes ;
  *  relire(ids) : relit la liste sur le serveur et renvoie ces articles dans leur état du moment (lève une erreur si la lecture échoue) ;
  *  lireVilles(ids), renommer(id, nom), creerReference(nom, unite) -> id, relireReferences() -> références, valider(id, refId, coefficient) ;
  *  sortir(sortants, apres) : fait sortir les articles (dissocier / refuser) puis ferme ; renvoie un message si une sortie a échoué (la fenêtre reste ouverte) ;
- *  surFerme()  : la fenêtre est fermée sans tout enregistrer ; surTermine(message, ids) : tout est enregistré.
+ *  surFerme()  : la fenêtre est fermée sans tout enregistrer ; surTermine(message, ids, ecrit) : tout est enregistré (`ecrit` = ce que le serveur a confirmé, relecture.js).
  * @returns {{ fermer: () => void }}
  */
-export function ouvrirAssociation({ depart, reference, occupees, references, relire, lireVilles, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine }) {
+export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine }) {
   const uid = `assoc${compteur += 1}`;
   const photo = depart; // la fenêtre travaille sur CETTE photo (la liste derrière peut se relire)
   const ids = photo.map((x) => x.article.id);
@@ -52,6 +54,9 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
   const depuisCreation = uniteDeCreation(photo);
   let unite = depuisCreation.unite;
   let faits = [];
+  let valides = []; // A45 : articles validés pendant cette ouverture, avec leur coefficient ({ id, coefficient }), pour que l'écran montre tout de suite l'état confirmé
+  let dejaRapproches = false; // A45 : à l'ouverture, la liste relue montre ces articles déjà rapprochés ensemble (fenêtre ouverte depuis une liste périmée)
+  const articlesDe = (id) => (nbArticlesDe ? nbArticlesDe(id) : occupees.includes(id) ? 1 : 0);
   let renommeFait = false;
   let enCours = false;
   let erreur = null;
@@ -83,6 +88,8 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
   const blocRelecture = h('p', { class: 'aide', role: 'status', hidden: true }, 'La liste n’a pas pu être relue à l’ouverture : elle le sera au moment d’enregistrer.');
   const blocInfo = h('p', { class: 'aide', role: 'status', hidden: true });
   const blocErreur = h('p', { class: 'erreur', role: 'alert', hidden: true });
+  // A45 : pourquoi « Enregistrer » est grisé quand il n'y a rien à écrire, dit SOUS le bouton (pied de la fenêtre, sur toute la largeur).
+  const blocRien = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'assoc-rien' }, style: { flexBasis: '100%', margin: '0', textAlign: 'right' } }, TEXTE_RIEN_A_ENREGISTRER);
   const boutonRetour = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'assoc-retour' }, onclick: () => { if (confirmer) { confirmer = false; actualiser(); } else fermerFenetre(); } }, 'Annuler');
   const boutonEnregistrer = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'assoc-enregistrer' }, onclick: () => { void enregistrer(); } }, 'Enregistrer');
 
@@ -133,7 +140,8 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
     // Création : nom déjà porté par un article interne qui a des articles = refusé ; porté par un article interne sans article = réutilisé (son unité fait foi).
     const verifNouvelle = !reference && !idCree ? verifierNouvelleReference(nom, unite, refs) : null;
     const existante = verifNouvelle?.existante ?? null;
-    const existantePrise = !!existante && occupees.includes(existante.id);
+    const nbExistante = existante ? articlesDe(existante.id) : 0;
+    const existantePrise = !!existante && nbExistante > 0;
     const problemeCreation = vocabulaireAssociation(verifNouvelle?.erreur ?? (existantePrise ? TEXTE_NOM_DEJA_PRIS : null));
     const uniteRef = reference?.unite_reference ?? existante?.unite_reference ?? (idCree ? refs.find((r) => r.id === idCree)?.unite_reference : undefined) ?? unite.trim();
     const uniteEditable = !reference && !idCree && !existante && !depuisCreation.commune;
@@ -144,12 +152,12 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
     const pret = relecture !== 'en_cours' && !perime;
     const bloque = enCours || !pret;
     // Rien à écrire : association existante, nom inchangé, aucun article à valider, aucun coefficient changé, personne ne sort.
-    const rienAEcrire = !!refId && etat.aEnvoyer.length === 0 && !sortie && nomPropre(nom) === nomEnregistre;
+    const rienAEcrire = dejaRapproches || (!!refId && etat.aEnvoyer.length === 0 && !sortie && nomPropre(nom) === nomEnregistre);
     // Association défaite : le nom ne compte pas (rien n'est renommé ni créé).
     const peutEnregistrer = !bloque && etat.enregistrerPossible && (etat.defaite || (erreurNom === null && !nomPris && !problemeCreation)) && !rienAEcrire;
     const texteValidation = etat.defaite ? '' : etat.coefficientsChanges.length > 1 ? TEXTE_CORRECTION_PRIX_PLURIEL : etat.coefficientsChanges.length === 1 ? TEXTE_CORRECTION_PRIX : ajoutAGroupeValide ? TEXTE_AJOUT_A_ASSOCIATION_VALIDEE : '';
     const texteConfirmation = [sortie ? texteConfirmationEnregistrement(etat.sortants, etat.defaite, etat.defaite ? 0 : etat.aEnvoyer.filter((a) => a.suggestion).length) : '', texteValidation].filter(Boolean).join(' ');
-    return { refId, etat, comparaison, erreurNom, nomPris, verifNouvelle, existante, existantePrise, problemeCreation, uniteRef, uniteEditable, sortie, confirmationRequise, enConfirmation, pret, rienAEcrire, peutEnregistrer, texteConfirmation };
+    return { refId, etat, comparaison, erreurNom, nomPris, verifNouvelle, existante, nbExistante, existantePrise, problemeCreation, uniteRef, uniteEditable, sortie, confirmationRequise, enConfirmation, pret, rienAEcrire, peutEnregistrer, texteConfirmation };
   }
 
   // ---------------------------------------------------------------- affichage
@@ -164,13 +172,15 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
     blocUnite.hidden = !c.uniteEditable;
     messageNom.className = nomEnErreur || c.problemeCreation ? 'erreur' : 'aide';
     if (c.nomPris) messageNom.setAttribute('role', 'alert'); else messageNom.removeAttribute('role');
-    messageNom.textContent = c.nomPris ? TEXTE_NOM_DEJA_PRIS : c.problemeCreation ?? (c.erreurNom && nom.trim() ? c.erreurNom : c.uniteRef ? `Unité : ${c.uniteRef}.` : '');
-    messageExistante.hidden = !(c.existante && !c.existantePrise);
-    messageExistante.textContent = c.existante ? `« ${c.existante.nom} » existe déjà, sans article : il sera réutilisé (unité : ${c.existante.unite_reference}).` : '';
+    messageNom.textContent = dejaRapproches ? '' : c.nomPris ? TEXTE_NOM_DEJA_PRIS : c.problemeCreation ?? (c.erreurNom && nom.trim() ? c.erreurNom : c.uniteRef ? `Unité : ${c.uniteRef}.` : '');
+    // A45 : « sans article : il sera réutilisé » seulement si l'article interne n'a VRAIMENT aucun article relié (liste à jour) ; sinon « existe déjà avec N articles ».
+    messageExistante.hidden = !c.existante;
+    messageExistante.textContent = c.existante ? texteReferenceExistante(c.existante, c.nbExistante) : '';
 
     for (const [id, l] of lignes) {
       const s = saisies[id] ?? { coche: true, coefficient: '' };
       const fait = faits.includes(id);
+      const xv = vus.find((v) => v.article.id === id) ?? l.x; // état relu : un article rapproché entre-temps se montre « validé »
       const err = etat.erreurs[id];
       const lieux = villes && villes !== 'erreur' ? villes[id] : undefined;
       l.li.classList.toggle('sortie', !s.coche);
@@ -181,8 +191,8 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
       l.etats.replaceChildren(...[
         comparaison?.moinsChers.includes(id) ? h('span', { class: 'badge badge-succes dg-etat' }, TEXTE_BADGE_MOINS_CHER) : null,
         fait ? h('span', { class: 'badge badge-succes dg-etat' }, 'Enregistré')
-          : estLienValide(l.x) ? h('span', { class: 'badge badge-succes dg-etat' }, 'validé')
-            : estMembre(l.x) ? h('span', { class: 'badge badge-attention dg-etat' }, icone('sparkles', { taille: 12 }), 'suggéré par l’IA') : null,
+          : estLienValide(xv) ? h('span', { class: 'badge badge-succes dg-etat' }, 'validé')
+            : estMembre(xv) ? h('span', { class: 'badge badge-attention dg-etat' }, icone('sparkles', { taille: 12 }), 'suggéré par l’IA') : null,
       ].filter(Boolean));
       l.prix.replaceChildren(...[
         ...(l.x.stats.dernierPrix === null
@@ -200,7 +210,9 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
     blocComparaison.hidden = !comparaison;
     blocComparaison.textContent = comparaison ? texteComparaison(comparaison, c.uniteRef) : '';
     blocVilles.hidden = villes !== 'erreur';
-    blocMessage.textContent = etat.message || (c.rienAEcrire && etat.enregistrerPossible ? TEXTE_RIEN_A_ENREGISTRER : etat.aide);
+    // A45 : un seul texte à la fois : pendant la confirmation, seul l'encadré parle ; « rien à enregistrer » est dit sous le bouton (blocRien).
+    blocMessage.textContent = c.enConfirmation ? '' : etat.message || (c.rienAEcrire ? '' : etat.aide);
+    blocRien.hidden = !(c.rienAEcrire && !enCours && !erreur && (dejaRapproches || etat.enregistrerPossible));
     blocConfirmation.hidden = !c.enConfirmation;
     blocConfirmation.replaceChildren(...(c.enConfirmation ? [icone('triangle-alert', { taille: 16 }), `${c.texteConfirmation} Tu confirmes ?`] : []));
     blocRelecture.hidden = !(relecture === 'echec' && !erreur);
@@ -212,7 +224,7 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
     boutonEnregistrer.disabled = !c.peutEnregistrer;
     boutonEnregistrer.className = `bouton ${c.enConfirmation && c.sortie ? 'bouton-danger' : 'bouton-principal'}`;
     if (enCours || relecture === 'en_cours') boutonEnregistrer.setAttribute('aria-busy', 'true'); else boutonEnregistrer.removeAttribute('aria-busy');
-    boutonEnregistrer.textContent = enCours ? 'Enregistrement…' : relecture === 'en_cours' ? 'Relecture…' : c.enConfirmation ? (c.sortie ? 'Oui, enregistrer' : etat.coefficientsChanges.length > 0 ? 'Oui, corriger' : 'Oui, ajouter') : 'Enregistrer';
+    boutonEnregistrer.textContent = enCours ? 'Enregistrement…' : relecture === 'en_cours' ? 'Relecture…' : c.enConfirmation ? (c.sortie ? (etat.defaite ? 'Oui, défaire le groupe' : 'Oui, enregistrer') : etat.coefficientsChanges.length > 0 ? 'Oui, corriger' : 'Oui, ajouter') : 'Enregistrer';
     // Focus : pendant la confirmation le bouton cliqué change de rôle ; le focus va sur « Retour », puis revient sur « Enregistrer ».
     if (c.enConfirmation && !etaitEnConfirmation) { etaitEnConfirmation = true; boutonRetour.focus(); }
     else if (!c.enConfirmation && etaitEnConfirmation) { etaitEnConfirmation = false; boutonEnregistrer.focus(); }
@@ -237,6 +249,10 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
     enCours = true; erreur = null; info = null;
     actualiser();
     let renomme = renommeFait;
+    let refFinale = c0.refId;
+    // Ce que le serveur a confirmé (A45) : l'écran le montre tout de suite, puis relit jusqu'à le voir.
+    const ecritConfirme = () => (refFinale && (valides.length > 0 || renomme)
+      ? ecritValides(valides.map((v) => ({ ...v, referenceId: refFinale })), { id: refFinale, nom: nomEnregistre, unite_reference: c0.uniteRef }) : null);
     try {
       if (!(await relireAvantEcrire())) return;
       // Plan sur l'état RELU (vus) et les articles déjà écrits (faits), jamais sur la photo d'ouverture.
@@ -270,6 +286,8 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
         if (!id) throw new Error('Écris un nom pour l’article interne.');
         // (b) Les articles cochés, un appel chacun (les liens validés inchangés ne sont pas renvoyés).
         const r = await executerEnSerie(plan.valider, (l) => valider(l.id, id, l.coefficient));
+        refFinale = id;
+        valides = [...valides.filter((v) => !r.faits.some((l) => l.id === v.id)), ...r.faits.map((l) => ({ id: l.id, coefficient: l.coefficient }))];
         if (!actif) return;
         tousFaits = [...faits, ...r.faits.map((l) => l.id)];
         nbEcrits = plan.valider.length;
@@ -281,11 +299,11 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
           return;
         }
       }
-      const message = renomme || nbEcrits > 0 ? messageFinal(renomme, nom, nbEcrits) : null;
+      const message = renomme || nbEcrits > 0 ? messageFinal(renomme, nom, nbEcrits, c0.etat.nbCoches) : null;
       // (c) EN DERNIER, la sortie des articles décochés (la fenêtre se ferme, les bandeaux « Annuler » prennent le relais).
       if (plan.sortir.length > 0) {
         faits = tousFaits;
-        const echec = await sortir(plan.sortir, { message, ids: tousFaits, dejaFait: resumeDejaFait(renomme, nbEcrits, nom) });
+        const echec = await sortir(plan.sortir, { message, ids: tousFaits, dejaFait: resumeDejaFait(renomme, nbEcrits, nom), ecrit: plan.defaite ? null : ecritConfirme() });
         if (echec !== null && actif) {
           confirmer = false; erreur = echec;
           // Certains articles sont sortis : on repart de l'état relu.
@@ -295,7 +313,7 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
       }
       actif = false;
       fermerFenetre(true);
-      surTermine(messageFinal(renomme, nom, nbEcrits), tousFaits);
+      surTermine(messageFinal(renomme, nom, nbEcrits, c0.etat.nbCoches), tousFaits, ecritConfirme());
     } catch (e) {
       if (actif) { erreur = messageErreur(e); confirmer = false; }
     } finally {
@@ -305,7 +323,7 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
   }
 
   // ---------------------------------------------------------------- ouverture
-  const pied = [boutonRetour, boutonEnregistrer];
+  const pied = [boutonRetour, boutonEnregistrer, blocRien];
   dialogue({
     titre: 'Association',
     contenu: formulaire,
@@ -334,7 +352,19 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
       const fraiches = await unNouvelEssai(() => relire(ids));
       if (!actif) return;
       const changes = articlesChanges(photo, fraiches);
-      if (changes.length > 0) { perime = true; erreur = messageArticlesChanges(changes.length); }
+      // A45 : fenêtre ouverte depuis une liste pas encore à jour, et ces articles sont DÉJÀ rapprochés ensemble (le rapprochement vient d'être enregistré) :
+      // rien à écrire, et on le dit (« Ces articles sont déjà rapprochés : rien à enregistrer. ») au lieu de « quelqu'un d'autre les a modifiés ».
+      const memeGroupe = fraiches.length === photo.length && fraiches.length >= 2 && fraiches.every((x) => estLienValide(x) && x.rapprochement.article_reference_id === fraiches[0].rapprochement.article_reference_id);
+      // Les articles internes vus dans la relecture (créés entre-temps) comptent pour les vérifications du nom.
+      for (const x of fraiches) if (x.reference && !refs.some((r) => r.id === x.reference.id)) refs = [...refs, x.reference];
+      if (changes.length > 0 && memeGroupe) {
+        // La fenêtre montre l'association telle qu'elle est : son nom et les coefficients enregistrés (aucune erreur « Indique le coefficient » sur des lignes déjà faites).
+        perime = true; dejaRapproches = true; vus = fraiches;
+        saisies = saisiesDepart(fraiches);
+        for (const [id, l] of lignes) l.coef.value = saisies[id]?.coefficient ?? '';
+        if (fraiches[0].reference?.nom) { nom = fraiches[0].reference.nom; champNom.value = nom; }
+      }
+      else if (changes.length > 0) { perime = true; erreur = messageArticlesChanges(changes.length); }
       relecture = 'faite';
     } catch (e) { console.warn('Association : relecture impossible à l’ouverture', e?.code ?? e?.message); if (actif) relecture = 'echec'; }
     if (actif) actualiser();
