@@ -24,8 +24,8 @@ export function exporterLignes(lignes) {
 /** Lit tous les fournisseurs et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message, nombre }. Lève l'erreur de lecture.
  *  Sert au bouton ci-dessous ET à la sauvegarde complète des achats (.zip) : même contenu, mêmes colonnes, jamais de coordonnées bancaires. */
 export async function fichierFournisseurs({ lire = lireFournisseurs } = {}) {
-  const { file, confirmations, faux, message } = await lire();
-  const fournisseurs = fournisseursDepuis(lignesIban(file, confirmations, faux));
+  const { file, confirmations, faux, fournisseurs: fiches, message } = await lire();
+  const fournisseurs = fournisseursDepuis(lignesIban(file, confirmations, faux), fiches);
   return { nom: nomFichierFournisseurs(dateJourFichier()), contenu: fournisseursCsv(fournisseurs), message: message || '', nombre: fournisseurs.length };
 }
 
@@ -47,7 +47,7 @@ export async function exporterFournisseurs({ lire = lireFournisseurs } = {}) {
 export function reglagesExportFournisseurs(page) {
   page.append(h('section', { class: 'carte-section', id: 'reglages-export-achatsfournisseurs' },
     h('h2', {}, icone('download', { taille: 18 }), 'Sauvegarde des fournisseurs'),
-    h('p', { class: 'aide' }, 'Télécharge la liste des fournisseurs dans un fichier pour Excel, une ligne par IBAN (nom, SIREN, état de l’IBAN, nombre de factures, dernière facture). Les coordonnées bancaires n’y figurent jamais.'),
+    h('p', { class: 'aide' }, 'Télécharge la liste des fournisseurs dans un fichier pour Excel, une ligne par IBAN (nom, SIREN, état de l’IBAN, nombre de factures, dernière facture) et une ligne pour chaque fournisseur sans IBAN. Les coordonnées bancaires n’y figurent jamais.'),
     h('div', { class: 'ligne-boutons' },
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-achatsfournisseurs' }, onclick: () => exporterFournisseurs() }, icone('download', { taille: 16 }), 'Exporter mes données'))));
 }
