@@ -103,6 +103,14 @@ do $$ begin
   if has_function_privilege('public', 'public.porte_n8n_fermee()', 'EXECUTE') then raise exception 'A1-9 : marque ouverte à tous'; end if;
 end $$;
 
+-- Deux articles VRAIMENT libres (ni rapprochés, ni suggérés, ni refusés), créés ici pour la suggestion de l'IA ci-dessous (correction Fable de la PR 813).
+select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
+create temp table libres25 (rang int primary key, id uuid not null);
+grant select on libres25 to public;
+insert into libres25 values
+  (1, public.article_pour_ligne((select fournisseur_id from ids_a), 'LIBRE-25-1', 'Gravier libre 1', 'kg', null, null, 'alice-marqa@exemple.test', null)),
+  (2, public.article_pour_ligne((select fournisseur_id from ids_a), 'LIBRE-25-2', 'Gravier libre 2', 'kg', null, null, 'alice-marqa@exemple.test', null));
+
 -- Le robot : plus de décision, plus de geste d'une personne ; il garde l'ajout, la relecture, ses lignes et les suggestions de l'IA.
 select pg_temp.entrer('espace-a', 'n8n');
 set role robot_reflets;
@@ -128,9 +136,17 @@ begin
   perform pg_temp.egal((select count(*)::int from public.lignes_facture where facture_id = v_id), 1, 'A1-9 après : le robot écrit les lignes');
   perform pg_temp.egal((select count(*)::int from public.catalogue_a_rapprocher(10)) >= 0, true, 'A1-9 après : catalogue_a_rapprocher');
   perform pg_temp.egal((select count(*)::int from public.references_pour_suggestion()) >= 0, true, 'A1-9 après : references_pour_suggestion');
-  -- Les suggestions de l'IA : la fonction se lance encore (ici, aucun article libre : rien n'est écrit).
-  v_r := public.suggerer_groupe_rapprochement('Sable de référence', 'kg', '[]'::jsonb || jsonb_build_object('article_fournisseur_id', gen_random_uuid(), 'coefficient', 1), 'n8n');
-  perform pg_temp.egal(v_r ->> 'raison', 'aucun_membre_libre', 'A1-9 après : le robot lance encore suggerer_groupe_rapprochement');
+  -- Les suggestions de l'IA : une VRAIE suggestion sur les deux articles libres (le déclencheur ac_qui_verifie de rapprochements_articles_tous est joué),
+  -- envoyée avec un autre nom : la ligne est une suggestion (pas une validation) et le journal la signe « n8n » (app.utilisateur).
+  v_r := public.suggerer_groupe_rapprochement('Gravier de référence 25', 'kg',
+    jsonb_build_array(jsonb_build_object('article_fournisseur_id', (select id from libres25 where rang = 1), 'coefficient', 1),
+                      jsonb_build_object('article_fournisseur_id', (select id from libres25 where rang = 2), 'coefficient', 2)), 'pirate@exemple.test');
+  perform pg_temp.egal((v_r ->> 'ecrits')::int, 2, 'A1-9 après : le robot écrit encore une suggestion de l''IA (2 articles)');
+  v_art := (select id from libres25 where rang = 1);
+  perform pg_temp.egal((select suggere_par_ia::text || '|' || (valide_le is null)::text || '|' || coalesce(valide_par, '') from public.rapprochements_articles where article_fournisseur_id = v_art),
+                       'true|true|', 'A1-9 après : la ligne est une suggestion de l''IA (suggere_par_ia, ni validée ni signée)');
+  perform pg_temp.egal((select qui from public.journal_modifications where table_nom = 'rapprochements_articles' and enregistrement_id = v_art and action = 'suggestion' order by id desc limit 1),
+                       'n8n', 'A1-9 après : la suggestion est signée « n8n » au journal, pas le nom envoyé');
   -- Ce qu'il écrit est signé « n8n » au journal, même s'il envoie un autre nom.
   v_id := public.creer_chantier('Chantier du robot', null, null, null, 0, 'en_cours', null, null, 'pirate@exemple.test');
   perform pg_temp.egal((select qui from public.journal_modifications where table_nom = 'chantiers' and enregistrement_id = v_id order by id desc limit 1), 'n8n',

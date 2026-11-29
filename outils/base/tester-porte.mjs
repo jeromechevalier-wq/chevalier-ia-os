@@ -384,9 +384,9 @@ try {
   await verifier('A1-0 préparation : n8n ajoute trois factures « à valider » du fournisseur de I6 (vue factures)', async () => {
     const siren = admin(`select siren from public.fournisseurs where id = '${i6.four}'`);
     a1.ag = admin(`select id from public.etablissements_fournisseur where fournisseur_id = '${i6.four}' and actif and fusionne_dans is null order by cree_le, id limit 1`);
-    const r = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, ['A1-1', 'A1-2', 'A1-3'].map((numero) => ({ fournisseur: 'Fournisseur A1', numero, date_facture: '2026-11-03', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction: { numero, fournisseur: { siren } } })));
+    const r = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, ['A1-1', 'A1-2', 'A1-3', 'A1-1b'].map((numero) => ({ fournisseur: 'Fournisseur A1', numero, date_facture: '2026-11-03', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction: { numero, fournisseur: { siren } } })));
     assert.equal(r.statut, 201, JSON.stringify(r.json));
-    [a1.f1, a1.f2, a1.f3] = r.json.map((l) => l.id);
+    [a1.f1, a1.f2, a1.f3, a1.f4] = r.json.map((l) => l.id);
     assert.match(a1.ag, /^[0-9a-f-]{36}$/);
   });
   await verifier('A1-1 écran : accepter_facture → acceptée, decide_par = l’e-mail du jeton, decide_par_id = personne_id(e-mail), par_ou = ecran ; une 2e fois → 409 deja_traitee', async () => {
@@ -396,6 +396,17 @@ try {
     assert.equal(parOuDecision(a1.f1), 'ecran');
     const deja = await appel('POST', '/action/accepter_facture', NAV('lea'), { facture_id: a1.f1, etablissement_id: a1.ag });
     assert.deepEqual([deja.statut, deja.json.code, deja.json.message], [409, 'deja_traitee', ab.MESSAGE_DEJA_TRAITEE]);
+  });
+  await verifier('A1-1b écran : accepter malgré une vraie alerte : sans motif → 409 motif_obligatoire (rien ne change) ; avec un motif → acceptée, alertes et motif rangés', async () => {
+    const alertes = [{ code: 'siret_nom', niveau: 'orange', message: 'Le nom lu ne correspond pas au SIRET.' }];
+    const sans = await appel('POST', '/action/accepter_facture', NAV('lea'), { facture_id: a1.f4, etablissement_id: a1.ag, alertes });
+    assert.deepEqual([sans.statut, sans.json.code, sans.json.message], [409, 'motif_obligatoire', ab.MESSAGES_MOTIF.accepter_facture[1]], JSON.stringify(sans.json));
+    assert.equal(facture(a1.f4).split('|')[0], 'a_valider');
+    const r = await appel('POST', '/action/accepter_facture', NAV('lea'), { facture_id: a1.f4, etablissement_id: a1.ag, alertes, motif: 'Vérifié avec le fournisseur par téléphone' });
+    assert.deepEqual([r.statut, r.json], [200, { ok: true }], JSON.stringify(r.json));
+    assert.equal(facture(a1.f4), 'acceptee|lea@exemple.fr||true');
+    assert.equal(admin(`select acceptee_malgre_alerte::text || '|' || motif_acceptation || '|' || (alertes_a_la_decision -> 0 ->> 'code') from public.factures where id = '${a1.f4}'`),
+      'true|Vérifié avec le fournisseur par téléphone|siret_nom');
   });
   await verifier('A1-2 écran : refuser_facture sans vrai motif → refus, rien ne change ; avec un motif → refusée, decide_par = l’e-mail', async () => {
     const court = await appel('POST', '/action/refuser_facture', NAV('lea'), { facture_id: a1.f2, motif: 'no' });

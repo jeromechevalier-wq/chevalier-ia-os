@@ -14,7 +14,7 @@ async function capturer(page, info, nom) {
 }
 const sansDefilementHorizontal = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
 const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
-const FICHE = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai',
+const FICHE = (adresseBase = https('base.exemple.test')) => ({ adresseBase, clePublique: 'cle-publique-fictive', espace: 'espace-essai',
   webhooks: { actions: https('hooks.exemple.test', '/actions'), validation: https('hooks.exemple.test', '/validation'), ajoutFacture: https('hooks.exemple.test', '/ajout'), suggestions: https('hooks.exemple.test', '/suggestions') } });
 
 /** Un petit PDF d'une page, fabriqué ici (décalages calculés) : « Facture fictive ». */
@@ -63,7 +63,7 @@ async function poserFauxReseau(page, options = {}) {
       const envoi = typeof FormData !== 'undefined' && init.body instanceof FormData ? init.body : null;
       const corps = envoi ? { champs: [...envoi.keys()], fichier: { nom: envoi.get('fichier')?.name, type: envoi.get('fichier')?.type, taille: envoi.get('fichier')?.size }, contentType: Object.keys(init.headers ?? {}).filter((k) => k.toLowerCase() === 'content-type') }
         : init.body ? JSON.parse(init.body) : null;
-      if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
+      if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps, auth: init.headers?.Authorization ?? null });
       // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
       // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
       const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
@@ -126,7 +126,7 @@ const gestesPorte = (page) => page.evaluate(() => window.__appels.filter((a) => 
   .map((a) => ({ ...a.corps, action: a.chemin === '/action/rouvrir_facture' ? 'rouvrir' : a.chemin.slice('/action/'.length) })));
 
 async function ouvrirListe(page, options) {
-  await ecrireDocument('base_parametres/connexion', FICHE());
+  await ecrireDocument('base_parametres/connexion', FICHE(options?.adresseBase)); // `options.adresseBase` : une autre adresse de base (A1-12 : .supabase.co inventée)
   await poserFauxReseau(page, options);
   await connecter(page, undefined, { route: 'achatsfactures/liste' });
   await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
@@ -457,4 +457,37 @@ test('A6-9 Examiner : « Archiver » puis « Désarchiver » passent par la port
   expect(await appelsVers(page, '/action/desarchiver_facture')).toEqual([{ facture_id: 'h1' }]);
   expect((await gestesPorte(page)).filter((c) => /archiver/.test(c.action))).toEqual([]);
   expect(await appelsVers(page, '/rest/v1/rpc/demander_ticket_n8n')).toEqual([]);
+});
+
+// PR A1, critère A1-12 (correction Fable de la PR 813) : la maison de Jérôme (base Supabase, adresse .supabase.co inventée) garde les webhooks d'avant.
+const SUPABASE = () => ({ adresseBase: https('abcdefghijklmnop.supabase.co') });
+const appelsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin.startsWith('/action/')));
+const authsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.auth), chemin);
+
+test('A1-12 base Supabase : « Accepter » part par le webhook « validation » avec un ticket neuf, corps inchangé ; zéro appel à la porte /action', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'a1', SUPABASE());
+  await versVerifications(page);
+  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  expect(await appelsVers(page, '/validation')).toEqual([{ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' }]);
+  expect(await authsVers(page, '/validation')).toEqual(['Bearer ticket-essai']);
+  expect((await appelsVers(page, '/rest/v1/rpc/demander_ticket_n8n')).length).toBeGreaterThanOrEqual(1);
+  expect(await appelsPorte(page), 'A1-12 : aucun appel à la porte').toEqual([]);
+  await capturer(page, info, 'A1-12-supabase-acceptee');
+});
+
+test('A1-12 base Supabase : « Refuser » part par le webhook « validation » avec un ticket ; zéro appel à la porte /action', async ({ page }) => {
+  await ouvrirExaminer(page, 'a14', SUPABASE());
+  await versVerifications(page);
+  await bloc(page, 'decision').locator('[data-action="refuser-doublon"]').click();
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre.locator('[data-champ="motif"]')).toHaveValue(/Doublon/);
+  await fenetre.getByRole('button', { name: 'Refuser' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Refusée');
+  const corps = await appelsVers(page, '/validation');
+  expect(corps).toHaveLength(1);
+  expect(corps[0]).toMatchObject({ facture_id: 'a14', decision: 'refuser' });
+  expect(await authsVers(page, '/validation')).toEqual(['Bearer ticket-essai']);
+  expect(await appelsPorte(page), 'A1-12 : aucun appel à la porte').toEqual([]);
 });
