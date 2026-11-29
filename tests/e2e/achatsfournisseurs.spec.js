@@ -632,3 +632,27 @@ test('A49-4 chez Supabase (base de la maison) : « + Fournisseur » grisé, la r
   await expect(page.locator('[data-role="raison-plus"]')).toHaveText('Pas encore possible avec cette base.');
   await capturer(page, info, 'A49-4-supabase-grise');
 });
+
+// Relecture Fable PR 831 : un autre numéro vide ce que l'annuaire avait mis pour le précédent (jamais le nom de l'entreprise A sur l'entreprise B) ; ce que la personne a tapé reste.
+test('A49-7 changer de SIREN vide le nom et la ville pré-remplis pour l’ancien numéro ; un nom tapé à la main est gardé', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await page.locator('[data-action="nouveau-fournisseur"]').click();
+  const f = fenetreFournisseur(page);
+  await f.locator('[data-champ="numero-fournisseur"]').fill('123456782');
+  await expect(f.locator('[data-champ="nom-fournisseur"]')).toHaveValue('MATERIAUX ESSAI');
+  await expect(f.locator('[data-champ="ville-fournisseur"]')).toHaveValue('VALMORAN');
+  // L'entreprise B : l'annuaire ne répond pas ; le nom et la ville de A ne doivent pas rester.
+  await page.evaluate(() => { window.__mode.annuaire = { ok: true, disponible: false }; });
+  await f.locator('[data-champ="numero-fournisseur"]').fill('222222226');
+  await expect(f.locator('[data-role="annuaire"]')).toContainText('ne répond pas');
+  await expect(f.locator('[data-champ="nom-fournisseur"]')).toHaveValue('');
+  await expect(f.locator('[data-champ="ville-fournisseur"]')).toHaveValue('');
+  await capturer(page, info, 'A49-7-numero-change');
+  // Un nom tapé à la main n'est jamais effacé par un changement de numéro ; l'annuaire remplit seulement ce qui est vide.
+  await f.locator('[data-champ="nom-fournisseur"]').fill('Mon Nom Essai');
+  await page.evaluate(() => { window.__mode.annuaire = { ok: true, disponible: true, trouve: true, nom: 'AUTRE ESSAI', ville: 'AUTREVILLE', actif: true }; });
+  await f.locator('[data-champ="numero-fournisseur"]').fill('123456782');
+  await expect(f.locator('[data-champ="ville-fournisseur"]')).toHaveValue('AUTREVILLE');
+  await expect(f.locator('[data-champ="nom-fournisseur"]')).toHaveValue('Mon Nom Essai');
+});

@@ -8,13 +8,16 @@ import { feuilleCommune, MESSAGE_PAR_DEFAUT } from './fenetre-iban.js';
 import { TITRE_NOUVEAU, LIBELLE_CREER, LIBELLE_CASE, AIDE_CASE, LIMITE_TEXTE, chiffresDe, numeroValide, texteAnnuaire, verifierNouveauFournisseur } from './nouveau-fournisseur.js';
 
 export const LIBELLE_OUVRIR_FICHE = 'Ouvrir sa fiche';
+/** Fable PR 831 (règle « ne rien perdre ») : le formulaire d'avant reste ouvert aux fournisseurs sans SIREN et aux agences dont le nom n'est pas la ville. */
+export const LIBELLE_SANS_SIREN = 'Fournisseur sans SIREN (étranger, particulier)';
 
 /**
  * Ouvre la fenêtre. `gestes` : { chercher(numero), creer(v) } (nouveau-fournisseur.js, creerGestesFournisseur) ;
  * `ouvrirExistant(id)` (facultatif) : montre le fournisseur déjà connu (SIREN en double) ; sans lui, seul le message est dit.
+ * `sansSiren()` (facultatif) : ferme la fenêtre et ouvre le formulaire d'avant (fournisseur sans SIREN, nom d'agence libre) ; sans lui, pas de lien.
  * Rend une promesse : la réponse de la base après un succès ({ fournisseur_id, agence_id, saisie_id, etat_iban } et les valeurs saisies sous `saisie`), null si on ferme sans créer.
  */
-export function fenetreNouveauFournisseur({ gestes, ouvrirExistant = null }) {
+export function fenetreNouveauFournisseur({ gestes, ouvrirExistant = null, sansSiren = null }) {
   feuilleCommune();
   let occupe = false;
   let resultat = null;
@@ -53,7 +56,20 @@ export function fenetreNouveauFournisseur({ gestes, ouvrirExistant = null }) {
       if (r.ville && (!ville.value.trim() || ville.value === prerempli.ville)) { ville.value = r.ville; prerempli.ville = r.ville; }
     }
   }
-  numero.addEventListener('input', () => { dire(null); void chercher(); }); // un numéro corrigé efface l'ancien refus
+  /** Le numéro a changé : ce que l'annuaire avait mis (et que la personne n'a pas retouché) est vidé, pour ne jamais garder le nom de l'entreprise A sur l'entreprise B. */
+  function oublierPrerempli() {
+    if (prerempli.nom != null && nom.value === prerempli.nom) nom.value = '';
+    if (prerempli.ville != null && ville.value === prerempli.ville) ville.value = '';
+    prerempli.nom = null; prerempli.ville = null;
+    dernierCherche = '';
+    numeroRecherche += 1; // une réponse encore en route pour l'ancien numéro est ignorée
+    annuaire.hidden = true; annuaire.textContent = '';
+  }
+  numero.addEventListener('input', () => {
+    dire(null); // un numéro corrigé efface l'ancien refus
+    if (chiffresDe(numero.value) !== dernierCherche && (prerempli.nom != null || prerempli.ville != null || dernierCherche)) oublierPrerempli();
+    void chercher();
+  });
 
   const contenu = h('div', { class: 'pile fenetre-fournisseur', dataset: { role: 'fenetre-fournisseur' } },
     bloc('SIREN ou SIRET', numero), annuaire,
@@ -61,7 +77,8 @@ export function fenetreNouveauFournisseur({ gestes, ouvrirExistant = null }) {
     bloc('E-mail (facultatif)', email), bloc('IBAN (facultatif)', iban),
     h('label', { class: 'case case-fournisseur' }, caseTel, h('span', {}, LIBELLE_CASE)),
     h('p', { class: 'aide', dataset: { role: 'aide-case' } }, AIDE_CASE),
-    erreur);
+    erreur,
+    typeof sansSiren === 'function' ? h('p', { class: 'aide' }, h('button', { type: 'button', class: 'lien-sans-siren', dataset: { action: 'sans-siren' }, onclick: () => { if (occupe) return; fermer(null); sansSiren(); } }, LIBELLE_SANS_SIREN)) : null);
 
   const saisie = () => ({ numero: numero.value, nom: nom.value, ville: ville.value, email: email.value, iban: iban.value, verifie: caseTel.checked });
 

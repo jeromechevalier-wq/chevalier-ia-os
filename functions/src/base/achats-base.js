@@ -60,6 +60,8 @@ export const MESSAGES_IBAN = Object.freeze({
   type_revocation_inconnu: [400, MESSAGE_DEMANDE_INVALIDE],
   // A48 (028) : « L'IBAN est exact » sans facture, seulement pour un IBAN saisi à la main.
   facture_obligatoire: [409, 'Cet IBAN a été lu sur une facture : il se vérifie depuis cette facture.'],
+  // Relecture Fable PR 831 : sans facture, seule une personne (rôle porte) vérifie un IBAN ; jamais n8n.
+  sans_facture_personne_seulement: [403, 'Un IBAN sans facture ne se vérifie que par une personne.'],
 });
 /** A48 et A49 (028) : saisir un IBAN à la main, créer un fournisseur avant sa première facture. Mots proposés (à valider par Jérôme). */
 export const MESSAGE_FOURNISSEUR_EXISTE = 'Ce fournisseur existe déjà (même SIREN) : ouvre sa fiche.';

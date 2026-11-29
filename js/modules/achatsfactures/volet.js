@@ -560,7 +560,12 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     if (fenetreFournisseurOuverte) return;
     fenetreFournisseurOuverte = true;
     try {
-      const r = await fenetreNouveauFournisseur({ gestes: donnees().gestesFournisseur(), ouvrirExistant: (id) => { if (vivant) { vue = 'fiche'; onglet = 'fournisseurs'; cle = id; dessiner(); } } });
+      const r = await fenetreNouveauFournisseur({
+        gestes: donnees().gestesFournisseur(),
+        ouvrirExistant: (id) => { if (vivant) { vue = 'fiche'; onglet = 'fournisseurs'; cle = id; dessiner(); } },
+        // Fable PR 831 (ne rien perdre) : le formulaire d'avant reste là pour un fournisseur sans SIREN (étranger, particulier) ou une agence au nom libre.
+        sansSiren: () => { if (vivant) ouvrirNouveau(null, 'fournisseurs'); },
+      });
       if (!r || !vivant) return;
       toast(messageCree(String(r.saisie?.nom ?? '').trim(), r.etat_iban), { duree: DUREE_MESSAGE });
       await rechargerFournisseurs();

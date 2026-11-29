@@ -85,6 +85,17 @@ export function lignesIban(file, verifications, faux = [], saisis = []) {
     c.vuLe = plusRecente(c.vuLe, x.saisi_le);
     c.saisi = true;
   }
+  // Relecture Fable PR 831 : un IBAN seulement saisi (aucune facture de ce fournisseur ne le porte) est « vu ailleurs » s'il est lu sur une facture
+  // d'un AUTRE SIREN (les autres lignes de la file), comme un IBAN lu : il devient « suspect ».
+  const sirensParIban = new Map();
+  for (const l of file ?? []) {
+    const i = normaliserIban(l.iban) ?? l.iban;
+    if (!sirensParIban.has(i)) sirensParIban.set(i, new Set());
+    sirensParIban.get(i).add(l.siren);
+  }
+  for (const c of couples.values()) {
+    if (c.saisi && c.nbFactures === null && [...(sirensParIban.get(c.iban) ?? [])].some((s) => s && s !== c.siren)) c.vuAilleurs = true;
+  }
   return [...couples.values()].map(({ vuAilleurs, ...c }) => {
     const e = etatIban({ iban: c.iban, siren: c.siren, verifications, faux, vuAilleurs });
     return { ...c, etat: e.etat, code: e.code, raison: e.raison, verifieLe: e.verification?.confirme_le ?? null, verificationId: e.verification?.id ?? null };

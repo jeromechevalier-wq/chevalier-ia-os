@@ -24,3 +24,5 @@
 .mention-saisi { font-size: var(--fs-petit); color: var(--texte2); font-style: italic; white-space: nowrap; }
 .bloc-plus-grise { display: inline-flex; flex-direction: column; align-items: flex-end; gap: var(--esp-1); }
 .bloc-bouton-grise { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--esp-1); }
+/* Fable PR 831 : le lien vers le formulaire d'avant (fournisseur sans SIREN), discret, souligné, au clavier comme un bouton. */
+.fenetre-fournisseur .lien-sans-siren { background: none; border: 0; padding: 0; color: var(--accent-trait); text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }

@@ -13,11 +13,11 @@
 --   2. ibans_confirmes.facture_id devient facultatif, SEULEMENT pour un IBAN saisi à la main pour ce fournisseur (déclencheur ad_iban_sans_facture :
 --      sans facture et sans saisie, refus « facture_obligatoire »). Un IBAN lu sur une facture se vérifie toujours avec sa facture.
 --   3. confirmer_iban (005) redéfinie : même règle, même signature, mêmes refus ; la facture devient facultative pour un IBAN saisi à la main
---      (« L'IBAN est exact » sans facture). Avec une facture : exactement comme avant. Les droits de la fonction sont gardés (create or replace).
+--      (« L'IBAN est exact » sans facture), par le rôle porte seulement (n8n : « sans_facture_personne_seulement »). Avec une facture : exactement comme avant. Les droits de la fonction sont gardés (create or replace).
 --   4. enregistrer_iban_saisi(fournisseur, iban, origine, qui) (interne) et saisir_iban(fournisseur, iban, qui) : contrôle la clé de l'IBAN
 --      (iban_valide de 002), refuse un IBAN déclaré faux pour ce SIREN (iban_declare_faux), un fournisseur sans SIREN, et rend l'état :
 --      « verifie » (déjà vérifié pour lui : rien n'est écrit), « suspect » (déjà vérifié pour un AUTRE fournisseur, comme un IBAN lu sur une
---      facture), sinon « a_verifier ».
+--      facture, ou déclaré faux pour un AUTRE fournisseur), sinon « a_verifier ».
 --   5. creer_fournisseur(siren ou siret, nom, ville, e-mail, iban, vérifié au téléphone, qui) : le SIREN (ou le SIRET) est obligatoire, sa clé
 --      est contrôlée ; un SIREN déjà connu est refusé (« fournisseur_existe », l'identifiant de la fiche existante dans « hint ») ; l'agence
 --      (SIRET et/ou ville) par ajouter_agence de 021 ; l'IBAN par enregistrer_iban_saisi ; case cochée : confirmer_iban sans facture, motif
@@ -99,6 +99,10 @@ create or replace function public.ibans_confirmes_sans_facture() returns trigger
 language plpgsql
 set search_path = public, pg_temp as $$
 begin
+  -- Relecture Fable PR 831 : sans facture, seule la porte (une personne) vérifie un IBAN ; n8n (robot_reflets) ne le peut jamais.
+  if new.facture_id is null and current_user::text <> 'porte' then
+    raise exception 'Un IBAN sans facture ne se vérifie que par une personne' using errcode = 'P0001', detail = 'sans_facture_personne_seulement';
+  end if;
   if new.facture_id is null
      and not exists (select 1 from public.ibans_saisis s where s.fournisseur_id = new.fournisseur_id and s.iban = new.iban) then
     raise exception 'Un IBAN lu sur une facture se vérifie avec sa facture' using errcode = 'P0001', detail = 'facture_obligatoire';
@@ -129,6 +133,11 @@ declare
 begin
   if char_length(btrim(coalesce(p_qui, ''))) = 0 then
     raise exception 'Confirmation : l''identité de la personne (qui) est obligatoire' using errcode = 'P0001', detail = 'qui_obligatoire';
+  end if;
+  -- Relecture Fable PR 831 : la vérification SANS facture (IBAN saisi à la main) est réservée au rôle porte (écran, assistant) ; n8n garde
+  -- l'ancienne voie, toujours avec une facture.
+  if p_facture_id is null and current_user::text <> 'porte' then
+    raise exception 'Un IBAN sans facture ne se vérifie que par une personne' using errcode = 'P0001', detail = 'sans_facture_personne_seulement';
   end if;
   if not public.iban_valide(v_iban) then
     raise exception 'Cet IBAN n''est pas valide (il a peut-être été mal lu) : il ne peut pas être confirmé' using errcode = 'P0001', detail = 'iban_invalide';
@@ -183,13 +192,15 @@ end $$;
 
 -- ------------------------------------------------------------------ 4. Saisir un IBAN à la main
 -- L'état d'un IBAN pour un fournisseur, vu par la base (les écrans le recalculent avec etatIban, js/modules/achatsfactures/controles.js) :
--- verifie (vérification active pour ce SIREN), suspect (vérification active pour un AUTRE SIREN), sinon a_verifier.
+-- verifie (vérification active pour ce SIREN), suspect (vérification active pour un AUTRE SIREN, ou déclaré faux pour un AUTRE SIREN :
+-- relecture Fable PR 831), sinon a_verifier. Un IBAN « suspect » ne se vérifie jamais par la case « vérifié au téléphone ».
 create or replace function public.etat_iban_saisi(p_siren text, p_iban text) returns text
 language sql stable
 set search_path = public, pg_temp as $$
   select case
     when exists (select 1 from public.ibans_confirmes c where c.iban = p_iban and c.siren = p_siren and c.revoque_le is null) then 'verifie'
     when exists (select 1 from public.ibans_confirmes c where c.iban = p_iban and c.siren <> p_siren and c.revoque_le is null) then 'suspect'
+    when exists (select 1 from public.ibans_faux x where x.iban = p_iban and x.siren <> p_siren) then 'suspect'
     else 'a_verifier' end
 $$;
 

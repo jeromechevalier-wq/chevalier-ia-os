@@ -226,6 +226,39 @@ begin
   perform pg_temp.doit_echouer(format('select * from public.saisir_iban(%L, %L, %L)', (select fournisseur_id from ids_a), pg_temp.ib(5), 'n8n'), null);
 end $$;
 
+-- ------------------------------------------------------------------ Relecture Fable PR 831 (1/2) : sans facture, seule la porte vérifie un IBAN
+-- Un IBAN saisi à la main pour un nouveau fournisseur : n8n (robot_reflets) ne peut ni le vérifier par confirmer_iban sans facture, ni écrire
+-- la vérification directement ; la porte (une personne) le peut.
+do $$
+declare v_four uuid; v_n int;
+begin
+  select f.fournisseur_id into v_four from public.creer_fournisseur(pg_temp.siren('7400031'), 'Saisi sans facture MARQA', null, null, pg_temp.ib(5), false, 'alice-marqa@exemple.test') f;
+  v_n := (select count(*)::int from public.ibans_confirmes);
+  perform pg_temp.robot('n8n');
+  perform pg_temp.doit_echouer(format('select * from public.confirmer_iban(%L, %L, null, %L, %L)', v_four, pg_temp.ib(5), 'Appel MARQA', 'n8n'), 'sans_facture_personne_seulement');
+  perform pg_temp.doit_echouer(format('insert into public.ibans_confirmes (fournisseur_id, siren, iban, facture_id, moyen_verification, confirme_par) values (%L, %L, %L, null, %L, %L)',
+    v_four, pg_temp.siren('7400031'), pg_temp.ib(5), 'Appel MARQA', 'n8n'), null);
+  perform pg_temp.redevenir('porte', 'alice-marqa@exemple.test');
+  perform pg_temp.egal((select count(*)::int from public.ibans_confirmes), v_n, 'Fable 831 : n8n n''a rien vérifié sans facture');
+  perform public.confirmer_iban(v_four, pg_temp.ib(5), null, 'Appel au 04 00 00 00 05 (standard MARQA)', 'alice-marqa@exemple.test');
+  perform pg_temp.egal((select count(*)::int from public.ibans_confirmes where iban = pg_temp.ib(5) and revoque_le is null and facture_id is null), 1, 'Fable 831 : la porte vérifie sans facture');
+end $$;
+
+-- ------------------------------------------------------------------ Relecture Fable PR 831 (2/2) : un IBAN déclaré faux chez un AUTRE fournisseur
+-- ib(2) a été déclaré faux pour le fournisseur de ids_a (A48-1). Saisi pour un autre fournisseur : « suspect » ; la case « vérifié au téléphone »
+-- ne le vérifie pas.
+do $$
+declare r record; v_n int;
+begin
+  v_n := (select count(*)::int from public.ibans_confirmes where iban = pg_temp.ib(2));
+  select * into r from public.creer_fournisseur(pg_temp.siren('7400032'), 'Faux ailleurs MARQA', null, null, pg_temp.ib(2), true, 'alice-marqa@exemple.test');
+  perform pg_temp.egal(r.etat_iban, 'suspect', 'Fable 831 : déclaré faux ailleurs = suspect à la création');
+  perform pg_temp.egal((select count(*)::int from public.ibans_confirmes where iban = pg_temp.ib(2)), v_n, 'Fable 831 : la case cochée ne vérifie pas un IBAN déclaré faux ailleurs');
+  perform pg_temp.egal(public.etat_iban_saisi(pg_temp.siren('7400032'), pg_temp.ib(2)), 'suspect', 'Fable 831 : etat_iban_saisi');
+  select s.etat into r from public.saisir_iban((select id from public.fournisseurs where siren = pg_temp.siren('7400031')), pg_temp.ib(2), 'alice-marqa@exemple.test') s;
+  perform pg_temp.egal(r.etat, 'suspect', 'Fable 831 : saisi depuis la fiche d''un autre fournisseur = suspect');
+end $$;
+
 -- ------------------------------------------------------------------ Droits, mode d'emploi, registre, contrôle des clés métier
 reset role;
 do $$
@@ -245,7 +278,9 @@ begin
   perform pg_temp.egal((select creer::text || '|' || phrase_sans_creer from public.mode_emploi_objets where objet = 'ibans_saisis'),
                        'false|Un IBAN se saisit depuis la fiche du fournisseur, avec le bouton « Saisir l''IBAN (RIB reçu à part) ».', 'mode d''emploi');
   perform pg_temp.egal((select nature || '|' || raison_sans_cle_metier from public.registre_tables where nom_table = 'ibans_saisis'), 'source|Ajout seul : aucune ligne ne se modifie.', 'registre');
-  perform pg_temp.egal((select string_agg(table_nom, ',') from public.controle_cles_metier()), 'chantiers', 'contrôle des clés métier inchangé');
+  -- Comme 22 et 23 après la PR 825 (025 cadenasse le code des chantiers : la liste devient vide). Tant que 825 n'est pas fusionnée, « chantiers »
+  -- y reste : on compte donc tout ce qui n'est pas « chantiers » (0 avant comme après 825 ; 028 n'ajoute rien à la liste).
+  perform pg_temp.egal((select count(*) from public.controle_cles_metier() where table_nom <> 'chantiers'), 0::bigint, 'contrôle des clés métier : 028 n''ajoute rien');
 end $$;
 
 -- ------------------------------------------------------------------ 028 rejouée sur une base remplie ne change rien

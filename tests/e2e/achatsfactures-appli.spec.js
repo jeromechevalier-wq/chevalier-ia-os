@@ -2235,3 +2235,28 @@ test('A48-A49 maison de Jérôme (base Supabase) : « Saisir l’IBAN » grisé 
   expect(chemins.filter((c) => c.startsWith('/action/'))).toEqual([]);
   expect(chemins).not.toContain('/rest/v1/ibans_saisis');
 });
+
+// Relecture Fable PR 831 (règle « ne rien perdre ») : le formulaire d'avant reste ouvert depuis la nouvelle fenêtre, pour un fournisseur sans SIREN ou une agence au nom libre.
+test('A49-6 volet : « Fournisseur sans SIREN (étranger, particulier) » ouvre le formulaire d’avant ; un fournisseur sans SIREN, avec un nom d’agence libre, se crée encore', async ({ page }, info) => {
+  await ouvrirAppli(page);
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirVolet(page);
+  await volet(page).locator('[data-action="nouveau-fournisseur"]').click();
+  const nouveau = page.locator('[data-role="fenetre-fournisseur"]');
+  await expect(nouveau.locator('[data-action="sans-siren"]')).toHaveText('Fournisseur sans SIREN (étranger, particulier)');
+  await capturer(page, info, 'A49-6-lien-sans-siren');
+  await nouveau.locator('[data-action="sans-siren"]').click();
+  await expect(nouveau).toHaveCount(0);
+  await expect(volet(page)).toHaveAttribute('data-vue', 'nouveau');
+  await fiche(page).locator('[data-champ="nom_fournisseur"]').fill('Atelier Étranger Essai');
+  await fiche(page).locator('[data-champ="nom_agence"]').fill('Dépôt du Port');
+  await fiche(page).locator('[data-champ="ville"]').fill('Valmoran');
+  await capturer(page, info, 'A49-6-formulaire-avant');
+  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
+  await expect(volet(page)).toHaveAttribute('data-vue', 'fiche');
+  await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Atelier Étranger Essai');
+  const gestes = await gestesPorte(page);
+  expect(gestes.at(-1)).toMatchObject({ nom_fournisseur: 'Atelier Étranger Essai', nom_agence: 'Dépôt du Port', ville: 'Valmoran', action: 'creer_agence' });
+  expect(gestes.at(-1).siren ?? null).toBeNull();
+  expect(await appelsVers(page, '/action/creer_fournisseur')).toEqual([]);
+});

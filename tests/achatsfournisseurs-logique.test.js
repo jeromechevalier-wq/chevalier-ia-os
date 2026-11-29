@@ -316,6 +316,16 @@ describe('A48 A49 IBAN saisi à la main, nouveau fournisseur', () => {
     const [g] = fournisseursDepuis(lignesIban([], [lui], [], [saisie()]), [fiche]);
     assert.equal(g.etat, 'verifie');
   });
+  test('A48-5 un IBAN seulement saisi, lu sur la facture d’un AUTRE fournisseur (autre SIREN) : « IBAN suspect » (vu ailleurs) ; lu chez lui seulement : rien ne change', () => {
+    const chezAutre = ligne({ fournisseur_id: 'autre', siren: '999999999', nom: 'Autre Essai', iban: SAISI });
+    const [f] = fournisseursDepuis(lignesIban([chezAutre], [], [], [saisie()]), [fiche]).filter((x) => x.fournisseurId === 'fo9');
+    assert.equal(f.etat, 'suspect');
+    const [g] = fournisseursDepuis(lignesIban([], [], [], [saisie()]), [fiche]);
+    assert.equal(g.etat, 'a_verifier');
+    const autreIban = ligne({ fournisseur_id: 'autre', siren: '999999999', nom: 'Autre Essai', iban: SAISI2 });
+    const [h] = fournisseursDepuis(lignesIban([autreIban], [], [], [saisie()]), [fiche]).filter((x) => x.fournisseurId === 'fo9');
+    assert.equal(h.etat, 'a_verifier');
+  });
   test('A48-3 « L’IBAN est exact » permis sans facture pour un IBAN saisi (corps sans facture_id) ; toujours refusé pour un IBAN lu sans facture', () => {
     const [f] = fournisseursDepuis(lignesIban([], [], [], [saisie()]), [fiche]);
     const cible = cibleDe(f, f.montre);
