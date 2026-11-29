@@ -7,6 +7,14 @@ Légende : **décidé** = validé par Jérôme ; **piste** = à trancher avant l
 ## Console : versions des bâtiments (28/11/2026) : **PR 1 écrite**
 Chaque bâtiment (CRM de Jérôme, immeuble des clients) note sa version toutes les heures dans `reglages_maison/version` (fonction planifiée `tamponVersion`), et la Console l'affiche (bloc « Versions » de la Vue d'ensemble, fonction `consoleVersions`, Jérôme seul). Reste : les maisons des clients (PR 2), le verrou `console_active`, le script de migration qui écrira `structure_base`. Détail : `docs/console.md` (phase 2).
 
+## Architecture des données : voie du milieu (28/11/2026) : **décidé**
+Décision D1 de Jérôme (28/11/2026), qui précise l'ordre de passage à Cloud SQL décidé le 26/11 (section suivante) :
+- **L'existant reste dans Firestore tant qu'il marche.**
+- **Le lourd ou le calculé va dans Cloud SQL** : factures, achats, chantiers, articles.
+- **On migre un module vers Cloud SQL seulement s'il devient pénible** dans Firestore (pas de migration « pour le principe »).
+
+Décision D1b de Jérôme (28/11/2026) : **une seule instance Cloud SQL pour l'OS et l'App**, dans le projet Google « chevalier-ia-donnees », déjà créé. **L'instance n'est pas encore créée.**
+
 ## Architecture des données (26/11/2026) : **décidé**
 Décisions de Jérôme après l'étude `docs/etude-cloud-sql-dossiers.md` (avec l'étude du 25/11 `docs/etude-une-maison-par-client.md`) :
 - **Firestore est gardé pour les réglages** (modules, vocabulaire, modèles d'affaires et de projets, réglages de la maison) ; **les données métier vont dans Cloud SQL** (PostgreSQL), toujours par nos fonctions serveur (la « porte »), jamais directement depuis le navigateur ; n8n écrit aussi par la porte.
