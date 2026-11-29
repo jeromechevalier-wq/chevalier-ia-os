@@ -61,6 +61,9 @@ export function jourParis(valeur) {
  * Une révocation ne compte pas si le MÊME IBAN a une confirmation active plus récente (il a été reconfirmé : rien n'a changé pour qui paie).
  * Renvoie { date, motif } (le plus récent) ou null. `miennes` null (lecture impossible) = null : jamais d'alerte inventée ; les contrôles de la facture disent déjà « non vérifié ».
  */
+/** Cette vérification a-t-elle été retirée parce que l'IBAN est faux ? (LA fonction commune `etatIban`, sur cette seule vérification.) */
+const retraitFaux = (c) => Boolean(c?.revoque_le) && etatIban({ iban: c.iban, siren: c.siren ?? null, verifications: [{ ...c, siren: c.siren ?? null }], faux: [] }).etat === 'faux';
+
 export function changementDansConfirmations(miennes, maintenant = new Date()) {
   if (!Array.isArray(miennes)) return null;
   const limite = maintenant.getTime() - JOURS_ALERTE_IBAN * JOUR_MS;
@@ -70,7 +73,8 @@ export function changementDansConfirmations(miennes, maintenant = new Date()) {
     const rev = quand(c.revoque_le);
     const conf = quand(c.confirme_le);
     const reconfirme = miennes.some((x) => x !== c && !x.revoque_le && normaliserIban(x.iban) === normaliserIban(c.iban) && quand(x.confirme_le) > (Number.isFinite(conf) ? conf : -Infinity));
-    if (Number.isFinite(rev) && rev >= limite && !reconfirme) evenements.push({ quand: rev, date: c.revoque_le, motif: c.motif_revocation ?? '' });
+    // Un IBAN déclaré faux n'est pas un « IBAN changé » (relecture Fable PR 808) : ce retrait-là ne donne pas l'alerte.
+    if (Number.isFinite(rev) && rev >= limite && !reconfirme && !retraitFaux(c)) evenements.push({ quand: rev, date: c.revoque_le, motif: c.motif_revocation ?? '' });
     const autreAvant = miennes.some((x) => x !== c && normaliserIban(x.iban) !== normaliserIban(c.iban) && x.confirme_le && Date.parse(x.confirme_le) < conf);
     if (Number.isFinite(conf) && conf >= limite && autreAvant) evenements.push({ quand: conf, date: c.confirme_le, motif: '' });
   }
@@ -128,7 +132,7 @@ export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutes
     const vuAilleurs = (toutesFactures ?? []).some((f) => f.fournisseur_siren && fo.siren && f.fournisseur_siren !== fo.siren && normaliserIban(f.iban_normalise) === x.iban);
     const e = etatIban({ iban: x.iban, siren: fo.siren, verifications: toutesVerifs, faux: tousFaux, vuAilleurs });
     return { iban: x.iban, etat: e.etat, code: e.code, raison: e.raison, vuLe: x.vuLe, verifieLe: e.verification?.confirme_le ?? null, declareLe: e.declaration?.declare_le ?? null,
-      factureId: x.factureId, verificationId: e.verification?.id ?? null };
+      factureId: x.factureId, verificationId: e.verification?.id ?? null, facturesLues: mesFactures != null };
   }).sort((a, b) => rangIban(a.etat) - rangIban(b.etat) || instantDe(b.vuLe) - instantDe(a.vuLe) || a.iban.localeCompare(b.iban));
 }
 
@@ -205,6 +209,18 @@ export function motifChangementIban(nouvelIban) {
   const n = normaliserIban(nouvelIban);
   return `signalé depuis la fiche du fournisseur.${n ? ` Nouvel IBAN annoncé : ${masquerIban(n)}.` : ''}`;
 }
+/**
+ * Le texte d'une ligne de l'historique des IBAN de la fiche (relecture Fable PR 808) : choisi d'après l'état que donne LA fonction commune `etatIban`
+ * pour CETTE vérification seule. Retirée : « ancien IBAN depuis le … » (le fournisseur a changé d'IBAN), « IBAN faux depuis le … », sinon « vérification annulée le … ».
+ */
+export function texteHistoriqueIban(c) {
+  if (!c?.revoque_le) return `vérifié le ${dateFr(c?.confirme_le ?? null)}`;
+  const { etat } = etatIban({ iban: c.iban, siren: c.siren ?? null, verifications: [{ ...c, siren: c.siren ?? null }], faux: [] });
+  if (etat === 'ancien') return `ancien IBAN depuis le ${dateFr(c.revoque_le)}`;
+  if (etat === 'faux') return `IBAN faux depuis le ${dateFr(c.revoque_le)}`;
+  return `vérification annulée le ${dateFr(c.revoque_le)}`;
+}
+
 export const MESSAGE_IBAN_RETIRE = 'Ancien IBAN noté : le nouveau sera à vérifier à sa prochaine facture';
 
 // ------------------------------------------------------------------ chantier (fiche du volet)

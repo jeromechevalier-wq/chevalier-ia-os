@@ -8,7 +8,7 @@
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, allerA, attendreCalme, ecrireDocument, estTelephone, ouvrirSectionReglages } from './outils.js';
-import { jeuDemo, IBAN, IBAN2 } from '../fixtures/achats/fournisseurs.js';
+import { jeuDemo, IBAN, IBAN2, IBAN_NL } from '../fixtures/achats/fournisseurs.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -64,7 +64,7 @@ async function poserBase(page, jeu = jeuDemo(), claims = { role: 'authenticated'
             return rep(200, { ok: true, existait: false });
           }
           if (nom === 'iban_faux') {
-            const l = etat.file.find((x) => x.fournisseur_id === corps.fournisseur_id && x.iban === corps.iban) || {};
+            const l = etat.file.find((x) => x.fournisseur_id === corps.fournisseur_id && x.iban === corps.iban) || etat.confirmations.find((x) => x.fournisseur_id === corps.fournisseur_id) || {};
             (etat.faux = etat.faux || []).unshift({ id: `if-${compteur}`, fournisseur_id: corps.fournisseur_id, siren: l.siren, iban: corps.iban, reponse: corps.reponse, declare_par: 'a@b.fr', declare_le: '2026-11-24T10:00:00Z' });
             return rep(200, { ok: true });
           }
@@ -115,7 +115,8 @@ test('I10 une ligne par fournisseur : l’IBAN montré en groupes de 4, l’éta
   await expect(liste.locator('li[data-etat="suspect"]')).toContainText('Ce n’est pas l’IBAN vérifié de ce fournisseur');
   await expect(liste.locator('li[data-etat="verifie"] [data-role="pastille-iban"]')).toHaveText('IBAN vérifié');
   await expect(liste.locator('li[data-etat="verifie"]')).toContainText('vérifié le 10/11/2026');
-  await expect(liste.locator('li[data-etat="verifie"] [data-action="verifier-iban"]')).toHaveCount(0);
+  // Un IBAN vérifié a aussi son bouton : on peut le déclarer faux (relecture Fable PR 808).
+  await expect(liste.locator('li[data-etat="verifie"] [data-action="verifier-iban"]')).toHaveCount(1);
   await expect(ligne(page, 'f-quinc').locator('[data-action="autres-iban"]')).toHaveAttribute('aria-expanded', 'true');
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'I10-autres-deplies');
@@ -204,6 +205,52 @@ test('I12 « L’IBAN est faux » depuis le cadre rouge : la porte iban_faux, au
   expect(envois[0].corps).toEqual({ fournisseur_id: 'f-negoce', iban: IBAN2, reponse: 'Le fournisseur ne connaît pas ce compte', facture_id: 'fa-2' });
   expect(await horsPorte(page)).toEqual([]);
   await capturer(page, info, 'I12-faux');
+});
+
+test('I12 « L’IBAN est faux » sur un IBAN VÉRIFIÉ (relecture Fable PR 808) : « L’IBAN est exact » grisé ; la porte iban_faux ; la pastille passe à « IBAN faux »', async ({ page }, info) => {
+  await poserBase(page, { ...jeuDemo(), faux: [] });
+  await ouvrir(page);
+  await ligne(page, 'f-quinc').locator('[data-action="autres-iban"]').click();
+  await page.locator(`[data-role="ibans-fournisseur"] li[data-iban="${IBAN_NL}"] [data-action="verifier-iban"]`).click();
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre.locator('.fenetre-iban-etat [data-role="pastille-iban"]')).toHaveText('IBAN vérifié');
+  await expect(fenetre.locator('[data-action="iban-exact"]')).toBeDisabled();
+  await expect(fenetre.locator('[data-role="raison-exact"]')).toHaveText('Cet IBAN est déjà vérifié.');
+  await expect(fenetre.locator('[data-action="iban-faux"]')).toBeEnabled();
+  await capturer(page, info, 'I12-verifie-faux-choix');
+  await fenetre.locator('[data-action="iban-faux"]').click();
+  await fenetre.locator('[data-champ="reponse-iban"]').fill('Le fournisseur dit que ce compte est fermé');
+  await fenetre.locator('[data-action="valider-iban-faux"]').click();
+  await expect(page.locator('.toast')).toContainText('IBAN faux : c’est noté');
+  await expect(etatDe(page, 'f-quinc')).toHaveText('IBAN faux');
+  const envois = (await requetes(page)).filter((r) => r.chemin.startsWith('/action/'));
+  expect(envois.map((r) => r.chemin)).toEqual(['/action/iban_faux']);
+  expect(envois[0].corps).toMatchObject({ fournisseur_id: 'f-quinc', iban: IBAN_NL, reponse: 'Le fournisseur dit que ce compte est fermé' });
+  expect(await horsPorte(page)).toEqual([]);
+  await capturer(page, info, 'I12-verifie-devenu-faux');
+});
+
+test('I12 raison longue (relecture Fable PR 808) : la fenêtre donne la vraie limite ; une réponse de 200 caractères part, le tout ≤ 500', async ({ page }) => {
+  const jeu = jeuDemo();
+  // Une vérification d'Aciers annulée avec un motif de 480 caractères : l'IBAN est suspect avec une raison très longue.
+  jeu.confirmations.push({ id: 'ic-long', fournisseur_id: 'f-aciers', siren: '900000001', iban: IBAN, facture_id: 'fa-1', moyen_verification: 'x', confirme_par: 'a@b.fr', confirme_le: '2026-10-01T10:00:00Z', revoque_le: '2026-10-02T10:00:00Z', motif_revocation: 'm'.repeat(480), motif_revocation_type: 'non_precise' });
+  await poserBase(page, jeu);
+  await ouvrir(page);
+  await expect(etatDe(page, 'f-aciers')).toHaveText('IBAN suspect');
+  await ligne(page, 'f-aciers').locator('[data-action="verifier-iban"]').click();
+  const fenetre = page.getByRole('dialog');
+  await fenetre.locator('[data-action="iban-exact"]').click();
+  const champ = fenetre.locator('[data-champ="reponse-iban"]');
+  const max = Number(await champ.getAttribute('maxlength'));
+  expect(max).toBeGreaterThanOrEqual(300);
+  expect(max).toBeLessThan(500);
+  await expect(fenetre).toContainText(`de 3 à ${max} caractères`);
+  await champ.fill('r'.repeat(200));
+  await fenetre.locator('[data-action="valider-iban-exact"]').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const envoi = (await requetes(page)).find((r) => r.chemin === '/action/iban_exact');
+  expect(envoi.corps.reponse.length).toBeLessThanOrEqual(500);
+  expect(envoi.corps.reponse).toMatch(/^IBAN suspect \(La vérification de cet IBAN a été annulée le 02\/10\/2026 \(m+…\) : r{200}$/);
 });
 
 test('I12 cas d’erreur : la base refuse ; son message est dit dans la fenêtre, la réponse reste, rien ne change', async ({ page }, info) => {

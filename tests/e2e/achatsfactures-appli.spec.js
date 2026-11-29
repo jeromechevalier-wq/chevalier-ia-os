@@ -1695,3 +1695,61 @@ test('I16 maison de Jérôme (base Supabase) : « L’IBAN est exact » et « Le
   expect(chemins).not.toContain('/rest/v1/ibans_faux'); // pas de table des IBAN faux chez Supabase : jamais demandée, aucune erreur
   await expect(page.locator('[data-erreur]:visible, .toast-erreur')).toHaveCount(0); // aucun message d'erreur montré
 });
+
+// Relecture Fable PR 808 : un IBAN VÉRIFIÉ peut être déclaré faux depuis la fiche (porte et Supabase) ; l'historique suit l'état donné par etatIban.
+test('I13 « L’IBAN est faux » sur l’IBAN vérifié montré de la fiche : « L’IBAN est exact » grisé (« Cet IBAN est déjà vérifié. ») ; la porte iban_faux ; la pastille passe à « IBAN faux »', async ({ page }, info) => {
+  await ouvrirAppli(page, { ibansFaux: [] });
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirFicheFournisseur(page);
+  await expect(fiche(page).locator('[data-ligne="iban"] .af-iban-montre [data-role="pastille-iban"]')).toHaveText('IBAN vérifié');
+  await fiche(page).locator(`[data-action="verifier-iban"][data-iban="${IBAN_CONFIRME}"]:visible`).click();
+  const f = fenetre(page);
+  await expect(f.locator('[data-action="iban-exact"]')).toBeDisabled();
+  await expect(f.locator('[data-role="raison-exact"]')).toHaveText('Cet IBAN est déjà vérifié.');
+  await expect(f.locator('[data-action="iban-faux"]')).toBeEnabled();
+  await capturer(page, info, 'I13-verifie-faux-choix');
+  await f.locator('[data-action="iban-faux"]').click();
+  await f.locator('[data-champ="reponse-iban"]').fill('Le fournisseur dit que ce compte est fermé');
+  await f.locator('[data-action="valider-iban-faux"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  const envois = await appelsVers(page, '/action/iban_faux');
+  expect(envois).toHaveLength(1);
+  expect(envois[0]).toMatchObject({ fournisseur_id: 'fo1', iban: IBAN_CONFIRME, reponse: 'Le fournisseur dit que ce compte est fermé' });
+  expect(await appelsVers(page, '/actions')).toEqual([]);
+  await expect(fiche(page).locator('[data-ligne="iban"] .af-iban-montre [data-role="pastille-iban"]')).toHaveText('IBAN faux');
+  await capturer(page, info, 'I13-verifie-devenu-faux');
+});
+
+test('I16 maison de Jérôme (Supabase) : « L’IBAN est faux » sur un IBAN vérifié part par le webhook revoquer_iban { id, motif: « IBAN faux : … » } ; la pastille passe à « IBAN faux », l’historique dit « IBAN faux depuis le »', async ({ page }, info) => {
+  await ouvrirAppli(page, { adresseBase: https('abcdefghijklmnop.supabase.co') });
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirFicheFournisseur(page);
+  await fiche(page).locator(`[data-action="verifier-iban"][data-iban="${IBAN_CONFIRME}"]:visible`).click();
+  const f = fenetre(page);
+  await expect(f.locator('[data-action="iban-faux"]')).toBeEnabled();
+  await f.locator('[data-action="iban-faux"]').click();
+  await f.locator('[data-champ="reponse-iban"]').fill('Compte fermé, dit le fournisseur');
+  await f.locator('[data-action="valider-iban-faux"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  expect(await appelsVers(page, '/actions')).toEqual([{ id: 'ib1', motif: 'IBAN faux : Compte fermé, dit le fournisseur', action: 'revoquer_iban' }]);
+  const chemins = await page.evaluate(() => window.__appels.map((a) => a.chemin));
+  expect(chemins.filter((c) => c.startsWith('/action/'))).toEqual([]);
+  await expect(fiche(page).locator('[data-ligne="iban"] .af-iban-montre [data-role="pastille-iban"]')).toHaveText('IBAN faux');
+  await expect(volet(page).locator('[data-role="historique-iban"]')).toContainText('IBAN faux depuis le');
+  await expect(volet(page).locator('[data-role="alerte-iban-fiche"]')).toHaveCount(0); // un IBAN faux n'est pas un « IBAN changé »
+  await capturer(page, info, 'I16-supabase-verifie-devenu-faux');
+});
+
+test('I14 historique des IBAN de la fiche : « ancien IBAN depuis le » (changement), « IBAN faux depuis le » (faux), « vérification annulée le » (autre retrait)', async ({ page }, info) => {
+  const retire = (id, iban, type) => ({ ...IBANS[0], id, iban, revoque_le: '2026-07-01T08:00:00Z', motif_revocation: 'Motif d’essai', motif_revocation_type: type });
+  await ouvrirAppli(page, { ibans: [IBANS[0], retire('ib2', 'FR7630006000011234567890189', 'iban_change'), retire('ib3', 'DE89370400440532013000', 'faux'), retire('ib4', 'GB29NWBK60161331926819', 'non_precise')] });
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirFicheFournisseur(page);
+  const histo = volet(page).locator('[data-role="historique-iban"] li');
+  await expect(histo).toHaveCount(4);
+  await expect(histo.filter({ hasText: 'FR76' })).toContainText('ancien IBAN depuis le 01/07/2026');
+  await expect(histo.filter({ hasText: 'DE89' })).toContainText('IBAN faux depuis le 01/07/2026');
+  await expect(histo.filter({ hasText: 'GB29' })).toContainText('vérification annulée le 01/07/2026');
+  await expect(histo.filter({ hasText: 'FR78' })).toContainText('vérifié le 01/06/2026');
+  await capturer(page, info, 'I14-historique-trois-cas');
+});

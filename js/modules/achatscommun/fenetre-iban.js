@@ -32,10 +32,11 @@ export const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un in
 
 /**
  * Ouvre la fenêtre. `cible` : { nom, siren, iban, etat: { etat, raison } } ; `possibles` : { exact: { ok, raison }, faux: { ok, raison } } ;
+ * `limites` : { exact, faux } la vraie longueur au plus de chaque réponse (500 moins le début ajouté devant, gestes-iban.js reponseMax) ;
  * `exact(reponse)`, `faux(reponse)` : écrivent (promesse ; un refus lève le message à montrer).
  * Rend une promesse : { geste: 'exact' | 'faux', resultat } après un succès, null si on ferme sans rien écrire.
  */
-export function fenetreIban({ cible, possibles, exact, faux }) {
+export function fenetreIban({ cible, possibles, limites = {}, exact, faux }) {
   feuilleCommune();
   let occupe = false;
   let choix = null; // null (les deux boutons) | 'exact' | 'faux'
@@ -73,21 +74,22 @@ export function fenetreIban({ cible, possibles, exact, faux }) {
     choix = cle; dire(null);
     const question = cle === 'exact' ? QUESTION_EXACT : QUESTION_FAUX;
     const libelle = cle === 'exact' ? LIBELLE_EXACT : LIBELLE_FAUX;
-    const champ = h('textarea', { class: 'champ', rows: 3, maxLength: REPONSE_MAX, 'aria-label': question, dataset: { champ: 'reponse-iban' } });
+    const max = limites[cle] ?? REPONSE_MAX;
+    const champ = h('textarea', { class: 'champ', rows: 3, maxLength: max, 'aria-label': question, dataset: { champ: 'reponse-iban' } });
     champ.value = saisies[cle];
-    const valider = bouton(libelle, cle === 'exact' ? 'bouton-principal' : 'bouton-danger', { dataset: { action: `valider-iban-${cle}` }, onclick: () => { void envoyer(champ, valider, maj); } });
+    const valider = bouton(libelle, cle === 'exact' ? 'bouton-principal' : 'bouton-danger', { dataset: { action: `valider-iban-${cle}` }, onclick: () => { void envoyer(champ, valider, maj, max); } });
     const retour = bouton('Retour', 'bouton-secondaire', { dataset: { action: 'retour-iban' }, onclick: () => { saisies[cle] = champ.value; dessinerChoix(); } });
-    const maj = () => { saisies[cle] = champ.value; valider.disabled = occupe || !reponseValide(champ.value); retour.disabled = occupe; champ.disabled = occupe; };
+    const maj = () => { saisies[cle] = champ.value; valider.disabled = occupe || !reponseValide(champ.value, max); retour.disabled = occupe; champ.disabled = occupe; };
     champ.addEventListener('input', maj);
     etape.replaceChildren(h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, question), champ),
-      h('p', { class: 'aide' }, `Réponse obligatoire, de ${REPONSE_MIN} à ${REPONSE_MAX} caractères.`));
+      h('p', { class: 'aide' }, `Réponse obligatoire, de ${REPONSE_MIN} à ${max} caractères.`));
     if (pied) pied.replaceChildren(retour, valider);
     maj();
     requestAnimationFrame(() => champ.focus());
   }
 
-  async function envoyer(champ, valider, maj) {
-    if (occupe || !choix || !reponseValide(champ.value)) return;
+  async function envoyer(champ, valider, maj, max) {
+    if (occupe || !choix || !reponseValide(champ.value, max)) return;
     const cle = choix;
     occupe = true; dire(null); maj();
     valider.textContent = 'Envoi…';

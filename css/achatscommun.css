@@ -9,7 +9,7 @@
 .fenetre-iban-tete { display: flex; flex-direction: column; gap: var(--esp-3); }
 .fenetre-iban .iban-complet { font-family: ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .fenetre-iban-etat { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-2); }
-.fenetre-iban-raison { font-size: var(--fs-petit); color: var(--retard); }
+.fenetre-iban-raison { font-size: var(--fs-petit); color: var(--retard); overflow-wrap: anywhere; } /* une raison longue (motif d'une vérification annulée) ne sort jamais de la fenêtre */
 .fenetre-iban-choix { display: flex; flex-wrap: wrap; gap: var(--esp-5); }
 .fenetre-iban-option { display: flex; flex-direction: column; gap: var(--esp-2); flex: 1 1 180px; min-width: 0; }
 .fenetre-iban-option .bouton { width: 100%; justify-content: center; }

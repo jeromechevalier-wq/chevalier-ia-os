@@ -23,14 +23,19 @@ export const REPONSE_MAX = 500;
 /** Début du motif écrit avec le retrait d'une vérification : c'est lui qui dit, chez Supabase (sans colonne de type), « ancien IBAN » ou « IBAN faux » (controles.js, typeRetrait). */
 export const PREFIXE_CHANGEMENT = 'Le fournisseur a changé d’IBAN : ';
 export const PREFIXE_FAUX = 'IBAN faux : ';
-/** Une réponse donnée pour un IBAN suspect garde la raison de l'alerte devant : le journal dit pourquoi l'IBAN a été vérifié malgré tout. */
-export const prefixeSuspect = (raison) => `IBAN suspect (${String(raison ?? '').trim() || 'raison non dite'}) : `;
+/** Longueur au plus de la raison recopiée devant une réponse (relecture Fable PR 808) : il reste toujours au moins 300 caractères pour répondre. */
+export const RAISON_PREFIXE_MAX = 120;
+const raisonCourte = (raison) => { const t = String(raison ?? '').trim() || 'raison non dite'; return t.length > RAISON_PREFIXE_MAX ? `${t.slice(0, RAISON_PREFIXE_MAX - 1).trimEnd()}…` : t; };
+/** Une réponse donnée pour un IBAN suspect garde la raison de l'alerte devant (coupée à 120 caractères) : le journal dit pourquoi l'IBAN a été vérifié malgré tout. */
+export const prefixeSuspect = (raison) => `IBAN suspect (${raisonCourte(raison)}) : `;
 
 // Raisons d'un bouton grisé : les mêmes phrases que la porte (functions/src/base/achats-base.js, MESSAGES_IBAN) quand elle a la même raison.
 export const RAISON_DEJA_FAUX = 'Cet IBAN a été déclaré faux : il ne peut pas être vérifié.';
 export const RAISON_INVALIDE = 'Cet IBAN n\'est pas valide (il a peut-être été mal lu).';
 export const RAISON_AILLEURS = 'Cet IBAN est déjà vérifié pour un autre fournisseur : appelle avant toute chose.';
 export const RAISON_SANS_FACTURE = 'Une facture refusée ne sert pas à vérifier un IBAN.';
+export const RAISON_FACTURES_NON_LUES = 'Les factures de ce fournisseur n’ont pas pu être lues : rouvre la fiche pour réessayer.';
+export const RAISON_DEJA_VERIFIE = 'Cet IBAN est déjà vérifié.';
 export const RAISON_SUPABASE = 'Pas encore possible avec cette base.';
 // Messages courts après un geste (mots du lexique IBAN), les mêmes sur l'écran Fournisseurs et dans la fiche du volet.
 export const MESSAGE_VERIFIE = 'IBAN vérifié';
@@ -39,14 +44,17 @@ export const MESSAGE_FAUX = 'IBAN faux : c’est noté';
 /** La cible de la fenêtre et des gestes : le fournisseur (`fournisseurId` ou `id`, nom, SIREN) et UNE ligne d'IBAN (iban, etat, code, raison, factureId, verificationId). */
 export const cibleIban = (fo, l) => ({
   fournisseurId: fo.fournisseurId ?? fo.id, nom: fo.nom, siren: fo.siren ?? null, iban: l.iban, etat: { etat: l.etat, code: l.code, raison: l.raison },
-  factureId: l.factureId ?? null, verificationId: l.verificationId ?? null,
+  factureId: l.factureId ?? null, verificationId: l.verificationId ?? null, facturesLues: l.facturesLues !== false,
 });
 /** Le message court après la fenêtre « J'ai vérifié / J'ai appelé » (`r` : ce qu'elle rend après un succès). */
 export const messageApres = (r) => (r?.geste === 'exact' ? (r.resultat?.existait ? MESSAGE_DEJA_VERIFIE : MESSAGE_VERIFIE) : MESSAGE_FAUX);
 
-/** États pour lesquels le bouton « J'ai vérifié / J'ai appelé » est montré. */
+/** États « à vérifier » : ceux qui demandent un appel (compteur, bouton de la fiche). */
 export const ETATS_A_VERIFIER = Object.freeze(['suspect', 'a_verifier']);
 export const aVerifier = (etat) => ETATS_A_VERIFIER.includes(etat);
+/** États pour lesquels le bouton « J'ai vérifié / J'ai appelé » est montré : un IBAN vérifié aussi, pour pouvoir le déclarer faux (relecture Fable PR 808). */
+export const ETATS_AVEC_BOUTON = Object.freeze(['suspect', 'a_verifier', 'verifie']);
+export const avecBouton = (etat) => ETATS_AVEC_BOUTON.includes(etat);
 
 /** Réponse obligatoire : de 3 à `max` caractères après les espaces du bord. */
 export const reponseValide = (brut, max = REPONSE_MAX) => { const t = String(brut ?? '').trim(); return t.length >= REPONSE_MIN && t.length <= max; };
@@ -69,14 +77,24 @@ export function possibilites(cible, { supabase = false } = {}) {
   const valide = ibanValide(cible?.iban);
   let exact = { ok: true, raison: null };
   if (etat === 'faux') exact = { ok: false, raison: RAISON_DEJA_FAUX };
+  else if (etat === 'verifie') exact = { ok: false, raison: RAISON_DEJA_VERIFIE };
   else if (!valide) exact = { ok: false, raison: RAISON_INVALIDE };
   else if (cible?.etat?.code === 'verifie_ailleurs') exact = { ok: false, raison: RAISON_AILLEURS };
-  else if (!cible?.factureId) exact = { ok: false, raison: RAISON_SANS_FACTURE };
+  else if (!cible?.factureId) exact = { ok: false, raison: cible?.facturesLues === false ? RAISON_FACTURES_NON_LUES : RAISON_SANS_FACTURE };
   let faux = { ok: true, raison: null };
   if (etat === 'faux') faux = { ok: false, raison: RAISON_DEJA_FAUX };
   else if (!valide) faux = { ok: false, raison: RAISON_INVALIDE };
   else if (supabase && !cible?.verificationId) faux = { ok: false, raison: RAISON_SUPABASE };
   return { exact, faux };
+}
+
+/**
+ * La vraie limite de la réponse dans la fenêtre (le champ et son aide) : 500 caractères moins le début ajouté devant
+ * (« IBAN suspect (raison) : » pour « L'IBAN est exact » d'un IBAN suspect ; « IBAN faux : » chez Supabase).
+ */
+export function reponseMax(cible, geste, { supabase = false } = {}) {
+  if (geste === 'exact') return REPONSE_MAX - (cible?.etat?.etat === 'suspect' ? prefixeSuspect(cible.etat.raison).length : 0);
+  return REPONSE_MAX - (supabase ? PREFIXE_FAUX.length : 0);
 }
 
 /** Corps de « L'IBAN est exact » : celui du webhook `confirmer_iban` d'avant, inchangé (la porte le reçoit sous le nom iban_exact, `reponse` à la place de `moyen_verification`). */
@@ -111,6 +129,7 @@ export function creerGestesIban({ actions, supabase = false }) {
   return {
     supabase,
     possibilites: (cible) => possibilites(cible, { supabase }),
+    reponseMax: (cible, geste) => reponseMax(cible, geste, { supabase }),
     /** « L'IBAN est exact » : réponse à « Qui as-tu appelé, et à quel numéro ? ». */
     async exact(cible, reponse) { return appeler('confirmer_iban', corpsExact(cible, reponse)); },
     /** « L'IBAN est faux » : réponse à « Pourquoi cet IBAN est-il faux ? ». Aucun e-mail. */

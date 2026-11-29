@@ -12,7 +12,7 @@ import { verifierAcces } from '../../os/acces-base.js';
 import { enteteListe, barreListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { fenetreIban, pastilleIban } from '../achatscommun/fenetre-iban.js';
-import { LIBELLE_FENETRE, messageApres } from '../achatscommun/gestes-iban.js';
+import { LIBELLE_FENETRE, avecBouton, messageApres } from '../achatscommun/gestes-iban.js';
 import {
   CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, cibleDe, criteresFournisseursActifs, ETATS_FOURNISSEUR, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects,
   lignesIban, lireTriFournisseurs, LIBELLE_ETAT_FOURNISSEUR, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr,
@@ -163,7 +163,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       try { g = await gestes(); } catch (e) { toast(e instanceof Error && e.message ? e.message : MESSAGE_ERREUR_LECTURE, { type: 'erreur' }); return; }
       if (!vivant) return;
       const cible = cibleDe(f, l);
-      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), exact: (reponse) => g.exact(cible, reponse), faux: (reponse) => g.faux(cible, reponse) });
+      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), limites: { exact: g.reponseMax(cible, 'exact'), faux: g.reponseMax(cible, 'faux') }, exact: (reponse) => g.exact(cible, reponse), faux: (reponse) => g.faux(cible, reponse) });
       if (!r || !vivant) return;
       toast(messageApres(r));
       await charger(true);
@@ -188,8 +188,9 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       onclick: () => { if (deplie) deplies.delete(f.cle); else deplies.add(f.cle); dessinerZone(); },
     }, texteAutres(f.autres)) : null;
     const factures = f.nbFactures === null ? '—' : [String(f.nbFactures), f.derniere ? h('span', { class: 'aide' }, ` · dernière le ${dateFr(f.derniere)}`) : null];
-    // Le bouton de la ligne vise son IBAN le plus à risque parmi ceux à vérifier (les autres ont leur bouton dans la liste dépliée).
-    const cible = f.aVerifier[0] ?? null;
+    // Le bouton de la ligne vise son IBAN le plus à risque parmi ceux à vérifier ; sinon l'IBAN vérifié montré (pour pouvoir le déclarer faux, relecture Fable PR 808).
+    // Les autres IBAN ont leur bouton dans la liste dépliée.
+    const cible = f.aVerifier[0] ?? (f.montre?.etat === 'verifie' ? f.montre : null);
     const rangs = [h('tr', { class: 'ligne-liste', dataset: { cle: f.cle, etat: f.etat } },
       h('td', { dataset: { libelle: 'Fournisseur' } }, h('span', { class: 'cellule-nom' }, f.nom ?? '—'), h('span', { class: 'aide' }, ` · SIREN ${f.siren ?? '—'}`)),
       h('td', { class: 'col-iban', dataset: { libelle: 'IBAN' } }, h('span', { class: 'iban-complet', dataset: { role: 'iban-montre' } }, ibanLisible(f.montre.iban)), autres),
@@ -200,7 +201,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       rangs.push(h('tr', { class: 'ligne-ibans' }, h('td', { colSpan: NB_COLONNES },
         h('ul', { class: 'liste-ibans', dataset: { role: 'ibans-fournisseur' } }, f.ibans.map((l) => h('li', { dataset: { iban: l.iban, etat: l.etat } },
           h('span', { class: 'iban-complet' }, ibanLisible(l.iban)), h('span', { class: 'liste-ibans-etat' }, cellEtat(l.etat, l.raison)), h('span', { class: 'aide' }, dateIban(l)),
-          ['suspect', 'a_verifier'].includes(l.etat) ? boutonVerifier(f, l) : null))))));
+          avecBouton(l.etat) ? boutonVerifier(f, l) : null))))));
     }
     return rangs;
   }

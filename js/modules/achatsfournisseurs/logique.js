@@ -199,11 +199,12 @@ export function trierFournisseurs(lignes, tri) {
 
 // ------------------------------------------------------------------ compteur
 
-/** « 4 fournisseurs · 1 IBAN suspect · 2 IBAN à vérifier » (fournisseurs comptés par l'état de leur pastille). Avec un filtre actif : « 2 sur 4 fournisseurs · … ». */
+/** « 4 fournisseurs · 1 IBAN suspect · 2 IBAN à vérifier » : les IBAN sont comptés un par un, comme dans le cadre rouge (relecture Fable PR 808). Avec un filtre actif : « 2 sur 4 fournisseurs · … ». */
 export function texteCompteur(fournisseurs, visibles) {
   const n = fournisseurs.length;
-  const suspects = fournisseurs.filter((f) => f.etat === 'suspect').length;
-  const aVerif = fournisseurs.filter((f) => f.etat === 'a_verifier').length;
+  const compter = (etat) => fournisseurs.reduce((s, f) => s + f.ibans.filter((x) => x.etat === etat).length, 0);
+  const suspects = compter('suspect');
+  const aVerif = compter('a_verifier');
   const partiel = visibles !== undefined && visibles !== n ? `${visibles} sur ` : '';
   return `${partiel}${n} fournisseur${n > 1 ? 's' : ''} · ${suspects} IBAN suspect${suspects > 1 ? 's' : ''} · ${aVerif} IBAN à vérifier`;
 }

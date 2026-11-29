@@ -5,12 +5,12 @@ import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
-  DUREES, COURBE_ENTREE, VUES_APPLI, JOURS_ALERTE_IBAN, initiales, masquerIban, ibanLisible, sirenFacture, jourParis, changementIbanRecent, changementDansConfirmations, fournisseursDuVolet, fournisseurDeFacture, etatFournisseurFacture, motifChangementIban, MESSAGE_IBAN_RETIRE,
+  DUREES, COURBE_ENTREE, VUES_APPLI, JOURS_ALERTE_IBAN, initiales, masquerIban, ibanLisible, sirenFacture, jourParis, changementIbanRecent, changementDansConfirmations, fournisseursDuVolet, fournisseurDeFacture, etatFournisseurFacture, motifChangementIban, texteHistoriqueIban, MESSAGE_IBAN_RETIRE,
   verifierChantierFiche, verifierChantierCreation, corpsCreationChantier, STATUT_NOUVEAU_CHANTIER, champsChantierModifies, semaineIso, chiffresTableau, libelleMois, delaiLisible, bilanDuJour, texteBilan, correspond,
   preparerModeEmploi, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi, OBJET_DU_VOLET, titreAlerteIban, TITRE_ALERTE_IBAN,
 } from '../js/modules/achatsfactures/logique-appli.js';
 import { creerDonneesAppli } from '../js/modules/achatsfactures/donnees-appli.js';
-import { possibilites, corpsExact, corpsFaux, messageApres, PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, RAISON_SANS_FACTURE, RAISON_DEJA_FAUX, RAISON_INVALIDE, RAISON_AILLEURS, RAISON_SUPABASE } from '../js/modules/achatscommun/gestes-iban.js';
+import { possibilites, corpsExact, corpsFaux, messageApres, reponseMax, creerGestesIban, avecBouton, RAISON_DEJA_VERIFIE, RAISON_FACTURES_NON_LUES, PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, RAISON_SANS_FACTURE, RAISON_DEJA_FAUX, RAISON_INVALIDE, RAISON_AILLEURS, RAISON_SUPABASE } from '../js/modules/achatscommun/gestes-iban.js';
 // Le TEST (pas l'écran) lit le module Chantiers : il vérifie que la copie de logique-appli.js reste identique à l'original.
 import { verifierChantier as verifierChantierOrigine, corpsCreationChantier as corpsCreationOrigine } from '../js/modules/achatschantiers/logique.js';
 
@@ -504,6 +504,32 @@ describe('I13 / I14 fiche fournisseur du volet : ses IBAN avec leur état', () =
     assert.equal(fo.confirmation, null);
     assert.equal(fo.montre.etat, 'ancien'); assert.match(fo.montre.raison, /^Le fournisseur a changé d’IBAN le 22\/11\/2026/);
   });
+  test('I14b. historique de la fiche (relecture Fable PR 808) : le texte suit l’état donné par etatIban (ancien IBAN, IBAN faux, vérification annulée)', () => {
+    const retire = (o) => ({ ...verif, revoque_le: '2026-11-22T10:00:00Z', ...o });
+    assert.equal(texteHistoriqueIban(verif), 'vérifié le 02/11/2026');
+    // Supabase (pas de colonne de type) : le début du motif.
+    assert.equal(texteHistoriqueIban(retire({ motif_revocation: 'Le fournisseur a changé d’IBAN : signalé.' })), 'ancien IBAN depuis le 22/11/2026');
+    assert.equal(texteHistoriqueIban(retire({ motif_revocation: 'IBAN faux : compte fermé' })), 'IBAN faux depuis le 22/11/2026');
+    assert.equal(texteHistoriqueIban(retire({ motif_revocation: 'Erreur de saisie' })), 'vérification annulée le 22/11/2026');
+    // Base de la porte (019) : la colonne de type.
+    assert.equal(texteHistoriqueIban(retire({ motif_revocation_type: 'iban_change' })), 'ancien IBAN depuis le 22/11/2026');
+    assert.equal(texteHistoriqueIban(retire({ motif_revocation_type: 'faux' })), 'IBAN faux depuis le 22/11/2026');
+    assert.equal(texteHistoriqueIban(retire({ motif_revocation_type: '' })), 'vérification annulée le 22/11/2026');
+  });
+  test('I14d. un IBAN déclaré faux n’est pas un « IBAN changé » : pas d’alerte orange (Supabase : motif « IBAN faux : » ; porte : type faux)', () => {
+    const retire = (o) => ({ ...verif, revoque_le: new Date(MAINTENANT.getTime() - 24 * 3600 * 1000).toISOString(), ...o });
+    assert.equal(changementDansConfirmations([retire({ motif_revocation: 'IBAN faux : compte fermé' })], MAINTENANT), null);
+    assert.equal(changementDansConfirmations([retire({ motif_revocation_type: 'faux' })], MAINTENANT), null);
+    assert.notEqual(changementDansConfirmations([retire({ motif_revocation: 'Le fournisseur a changé d’IBAN : signalé.' })], MAINTENANT), null);
+  });
+  test('I14c. factures illisibles : « L’IBAN est exact » grisé avec un message juste (pas « facture refusée »)', () => {
+    const [fo] = fournisseursDuVolet({ fournisseurs, ibans: [verif], faux: [], factures: null });
+    const x = fo.ibans.find((l) => l.iban === A);
+    assert.equal(x.facturesLues, false);
+    const cible = { fournisseurId: 'fo1', iban: A, etat: { etat: 'a_verifier' }, factureId: null, facturesLues: false };
+    assert.equal(possibilites(cible).exact.raison, RAISON_FACTURES_NON_LUES);
+    assert.equal(possibilites({ ...cible, facturesLues: true }).exact.raison, RAISON_SANS_FACTURE);
+  });
 });
 
 describe('gestes IBAN communs (achatscommun/gestes-iban.js)', () => {
@@ -516,6 +542,31 @@ describe('gestes IBAN communs (achatscommun/gestes-iban.js)', () => {
     assert.equal(possibilites(cible({ etat: { etat: 'suspect', code: 'verifie_ailleurs', raison: 'x' } })).exact.raison, RAISON_AILLEURS);
     assert.equal(possibilites(cible(), { supabase: true }).faux.raison, RAISON_SUPABASE);
     assert.equal(possibilites(cible({ verificationId: 'v1' }), { supabase: true }).faux.ok, true);
+  });
+  test('G1b IBAN vérifié (relecture Fable PR 808) : le bouton est montré ; « L’IBAN est exact » grisé (« Cet IBAN est déjà vérifié. »), « L’IBAN est faux » actif, chez la porte comme chez Supabase', () => {
+    assert.equal(avecBouton('verifie'), true); assert.equal(avecBouton('suspect'), true); assert.equal(avecBouton('a_verifier'), true);
+    assert.equal(avecBouton('faux'), false); assert.equal(avecBouton('ancien'), false);
+    const v = cible({ etat: { etat: 'verifie', code: 'verifie', raison: null }, verificationId: 'v1' });
+    assert.deepEqual(possibilites(v), { exact: { ok: false, raison: RAISON_DEJA_VERIFIE }, faux: { ok: true, raison: null } });
+    assert.deepEqual(possibilites(v, { supabase: true }), { exact: { ok: false, raison: 'Cet IBAN est déjà vérifié.' }, faux: { ok: true, raison: null } });
+  });
+  test('G2b raison de 500 caractères (relecture Fable PR 808) : coupée à 120 dans le début ; une réponse de 200 caractères part ; total ≤ 500 ; la fenêtre reçoit la vraie limite', async () => {
+    const longue = cible({ etat: { etat: 'suspect', code: 'verification_annulee', raison: 'r'.repeat(500) } });
+    const max = reponseMax(longue, 'exact');
+    assert.ok(max >= 300, `il reste ${max} caractères`);
+    const c = corpsExact(longue, 'x'.repeat(200));
+    assert.ok(c.moyen_verification.length <= 500);
+    assert.match(c.moyen_verification, /^IBAN suspect \(r{119}…\) : x{200}$/);
+    assert.equal(corpsExact(longue, 'x'.repeat(max)).moyen_verification.length, 500);
+    assert.throws(() => corpsExact(longue, 'x'.repeat(max + 1)), new RegExp(`${max} caractères au plus`));
+    assert.equal(reponseMax(cible(), 'exact'), 500);
+    assert.equal(reponseMax(cible(), 'faux'), 500);
+    assert.equal(reponseMax(cible(), 'faux', { supabase: true }), 500 - 'IBAN faux : '.length);
+    // Chez Supabase, « L'IBAN est faux » d'un IBAN vérifié : revoquer_iban avec le motif « IBAN faux : … ».
+    const appels = [];
+    const g = creerGestesIban({ actions: { appelerActionMetier: async (nom, corps) => { appels.push([nom, corps]); return { ok: true }; } }, supabase: true });
+    await g.faux(cible({ etat: { etat: 'verifie', code: 'verifie', raison: null }, verificationId: 'v1' }), 'Compte fermé, dit le fournisseur');
+    assert.deepEqual(appels, [['revoquer_iban', { id: 'v1', motif: 'IBAN faux : Compte fermé, dit le fournisseur' }]]);
   });
   test('G2 corps : la réponse est obligatoire (3 à 500 caractères) ; un IBAN suspect garde sa raison devant la réponse', () => {
     assert.deepEqual(corpsExact(cible(), '  Standard, numéro connu  '), { fournisseur_id: 'fo1', iban: 'FR7630006000011234567890189', facture_id: 'fa1', moyen_verification: 'Standard, numéro connu' });

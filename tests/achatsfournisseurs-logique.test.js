@@ -75,7 +75,7 @@ describe('I12. cible des gestes', () => {
   test('I12a. la cible porte le fournisseur, l’IBAN, son état, la facture qui sert à le vérifier et la vérification active', () => {
     const [f] = depuis([ligne(), ligne({ iban: IBAN2 })], [conf()]);
     const suspect = f.ibans.find((x) => x.iban === IBAN2);
-    assert.deepEqual(cibleDe(f, suspect), { fournisseurId: 'fo', nom: 'Point P', siren: '830825741', iban: IBAN2, etat: { etat: 'suspect', code: 'autre_iban_verifie', raison: 'Ce n’est pas l’IBAN vérifié de ce fournisseur' }, factureId: 'f1', verificationId: null });
+    assert.deepEqual(cibleDe(f, suspect), { fournisseurId: 'fo', nom: 'Point P', siren: '830825741', iban: IBAN2, etat: { etat: 'suspect', code: 'autre_iban_verifie', raison: 'Ce n’est pas l’IBAN vérifié de ce fournisseur' }, factureId: 'f1', verificationId: null, facturesLues: true });
     assert.equal(cibleDe(f, f.ibans.find((x) => x.iban === IBAN)).verificationId, 'c1');
   });
 });
@@ -89,6 +89,11 @@ describe('B2. compteur et pluriels', () => {
   test('B2c. avec un filtre : « k sur N »', () => {
     const r = depuis([ligne({ fournisseur_id: 'a', siren: '100000001' }), ligne({ fournisseur_id: 'b', siren: '100000002', iban: IBAN2 })]);
     assert.equal(texteCompteur(r, 1), '1 sur 2 fournisseurs · 0 IBAN suspect · 2 IBAN à vérifier');
+  });
+  test('B2d. le compteur compte des IBAN, pas des fournisseurs (relecture Fable PR 808) : un fournisseur à deux IBAN suspects compte pour 2', () => {
+    const f = { ibans: [{ etat: 'suspect' }, { etat: 'suspect' }, { etat: 'faux' }], etat: 'faux' };
+    const g = { ibans: [{ etat: 'a_verifier' }, { etat: 'verifie' }], etat: 'a_verifier' };
+    assert.equal(texteCompteur([f, g]), '2 fournisseurs · 2 IBAN suspects · 1 IBAN à vérifier');
   });
 });
 

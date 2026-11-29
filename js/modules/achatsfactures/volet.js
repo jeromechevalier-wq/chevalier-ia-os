@@ -19,8 +19,8 @@ import { dateFr, nomFournisseur, SANS_FOURNISSEUR, DUREE_MESSAGE } from './logiq
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { PHRASE_ARTICLE_FOURNISSEUR } from '../achatscommun/cles-metier.js';
 import { fenetreIban, pastilleIban } from '../achatscommun/fenetre-iban.js';
-import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, aVerifier, cibleIban, messageApres } from '../achatscommun/gestes-iban.js';
-import { initiales, masquerIban, correspond, verifierChantierFiche, verifierChantierCreation, champsChantierModifies, motifChangementIban, MESSAGE_IBAN_RETIRE, LIBELLE_STATUT_CHANTIER, OBJET_DU_VOLET, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi } from './logique-appli.js';
+import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, aVerifier, avecBouton, cibleIban, messageApres } from '../achatscommun/gestes-iban.js';
+import { initiales, masquerIban, correspond, verifierChantierFiche, verifierChantierCreation, champsChantierModifies, motifChangementIban, texteHistoriqueIban, MESSAGE_IBAN_RETIRE, LIBELLE_STATUT_CHANTIER, OBJET_DU_VOLET, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi } from './logique-appli.js';
 
 export const ONGLETS = Object.freeze([['fournisseurs', 'Fournisseurs', 'building-2'], ['chantiers', 'Chantiers', 'folder-kanban'], ['articles', 'Articles', 'tag']]);
 const TITRE = Object.fromEntries(ONGLETS.map(([id, libelle]) => [id, libelle]));
@@ -311,10 +311,12 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     const liste = h('ul', { class: 'af-liste-ibans', hidden: true, dataset: { role: 'ibans-fournisseur' } }, fo.ibans.map((x) => h('li', { dataset: { iban: x.iban, etat: x.etat } },
       h('span', { class: 'af-iban' }, masquerIban(x.iban)), pastilleIban(x.etat),
       x.raison && x.etat !== 'verifie' ? h('span', { class: 'aide', dataset: { role: 'raison' } }, x.raison) : null,
-      h('span', { class: 'aide' }, dateIban(x)), aVerifier(x.etat) ? boutonVerifier(fo, x, true) : null)));
+      h('span', { class: 'aide' }, dateIban(x)), avecBouton(x.etat) ? boutonVerifier(fo, x, true) : null)));
     const aFaire = fo.ibansLus ? fo.ibans.find((x) => aVerifier(x.etat)) ?? null : null;
+    // Sans IBAN à vérifier, le bouton vise l'IBAN vérifié montré : on peut le déclarer faux (relecture Fable PR 808).
+    const viseBouton = aFaire ?? (fo.ibansLus && fo.montre?.etat === 'verifie' ? fo.montre : null);
     const actions = [
-      aFaire ? boutonVerifier(fo, aFaire) : null,
+      viseBouton ? boutonVerifier(fo, viseBouton) : null,
       fo.ibansLus && fo.confirmation ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'iban-change' }, onclick: () => { void changerIban(fo); } }, icone('triangle-alert', { taille: 16 }), LIBELLE_CHANGE) : null,
     ].filter(Boolean);
     const fiche = creerFiche({
@@ -331,7 +333,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
       h('div', {}, h('b', {}, `L’IBAN a été changé le ${dateFr(fo.changement.date)}`), h('span', {}, 'Ses prochaines factures portent une alerte orange : appelle le fournisseur sur un numéro que tu connais déjà avant de payer.'))) : null;
     const historique = fo.historique.length ? [h('p', { class: 'af-titre-sec' }, 'Historique des IBAN'),
       h('ul', { class: 'af-histo', dataset: { role: 'historique-iban' } }, fo.historique.map((c) => h('li', {}, h('span', { class: 'af-iban' }, masquerIban(c.iban)),
-        h('span', { class: 'aide' }, c.revoque_le ? `ancien IBAN depuis le ${dateFr(c.revoque_le)}` : `vérifié le ${dateFr(c.confirme_le)}`))))] : null;
+        h('span', { class: 'aide', dataset: { role: 'date-historique' } }, texteHistoriqueIban(c)))))] : null;
     remplir(corps, titreFiche(fo.nom, 'Fiche fournisseur', initiales(fo.nom)), alerte, fiche.element, historique);
   }
 
@@ -343,7 +345,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     try {
       const g = donnees().gestesIban();
       const cible = cibleIban(fo, x);
-      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), exact: (reponse) => g.exact(cible, reponse), faux: (reponse) => g.faux(cible, reponse) });
+      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), limites: { exact: g.reponseMax(cible, 'exact'), faux: g.reponseMax(cible, 'faux') }, exact: (reponse) => g.exact(cible, reponse), faux: (reponse) => g.faux(cible, reponse) });
       if (!r || !vivant) return;
       toast(messageApres(r), { duree: DUREE_MESSAGE });
       await rechargerFournisseurs();
