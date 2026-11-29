@@ -1356,6 +1356,26 @@ test('PC2 formulaire « Nouveau chantier » : nom, code, client, adresse ; le no
   expect(await gestesPorte(page)).toHaveLength(0);
 });
 
+test('A42 volet, « + Chantier » : le champ Client propose dès 3 lettres les clients des chantiers déjà lus (accents et majuscules ignorés) ; la suggestion choisie est enregistrée', async ({ page }, info) => {
+  await ouvrirAppli(page, { chantiers: [...CHANTIERS, { ...CHANTIERS[0], id: 'c2', nom: 'Bureaux fictifs', code: 'CH-2', client: 'Société PROVENÇALE' }] });
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirVolet(page);
+  await nouveauChantier(page);
+  const suggestions = volet(page).locator('.suggestions:not([hidden]) [role="option"]');
+  await fiche(page).locator('[data-champ="nom"]').fill('Maison fictive des essais');
+  await fiche(page).locator('[data-champ="client"]').pressSequentially('pr');
+  await expect(suggestions).toHaveCount(0); // sous 3 lettres : rien
+  await fiche(page).locator('[data-champ="client"]').pressSequentially('o');
+  await expect(suggestions).toHaveText(['Société PROVENÇALE']);
+  await capturer(page, info, 'A42-volet-suggestions-client');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await suggestions.first().click();
+  await expect(fiche(page).locator('[data-champ="client"]')).toHaveValue('Société PROVENÇALE');
+  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
+  await expect(volet(page)).toHaveAttribute('data-vue', 'fiche');
+  expect(await gestesPorte(page)).toEqual([{ nom: 'Maison fictive des essais', statut: 'en_preparation', client: 'Société PROVENÇALE', action: 'creer_chantier' }]);
+});
+
 test('PC3 après la création : la liste est relue, la fiche du nouveau chantier s\'ouvre (code attribué par la base) et la facture est relue en silence', async ({ page }, info) => {
   await ouvrirAppli(page);
   await attendreFacture(page, 'FA-2026-0412');

@@ -21,6 +21,9 @@ export function taillesGroupes(liste) {
 }
 
 const BADGE = Object.fromEntries(ETATS.map((e) => [e.id, e.badge]))
+/** Pastille d'un rapprochement à UN SEUL article (A43 a) : grise (la couleur de base de `.badge`), jamais présentée comme un groupe. */
+export const TEXTE_SEUL = 'Seul'
+export const BADGE_SEUL = 'badge-seul'
 /**
  * Vocabulaire validé (24/11/2026) : « À rapprocher » (article libre, sans couleur forte), « ✦ À valider · groupe de N » (suggestion de l'IA),
  * « Groupe « nom » · N » (rapproché, validé ; pas d'étincelle). Un groupe validé qui avait été proposé par l'IA a une infobulle « proposé par l'IA, validé par … ».
@@ -30,9 +33,11 @@ export function pastilleLigne(x, tailles) {
   if (!estEnGroupe(x)) return { texte: 'À rapprocher', badge: BADGE.a_rapprocher, etincelle: false }
   const ref = x.reference
   const n = tailles.get(ref.id) ?? 1
-  if (x.etat !== 'valide') return { texte: `À valider · groupe de ${n}`, badge: BADGE.suggere, etincelle: true }
+  // A43 (a) : un groupe compte au moins 2 articles. Un rapprochement à un seul article dit « Seul » (pastille grise), jamais « Groupe · 1 ».
+  if (x.etat !== 'valide') return { texte: n > 1 ? `À valider · groupe de ${n}` : 'À valider · seul', badge: BADGE.suggere, etincelle: true }
   const r = x.rapprochement
   const par = r?.valide_par?.trim()
+  if (n <= 1) return { texte: TEXTE_SEUL, badge: BADGE_SEUL, etincelle: false, infobulle: `rapproché de « ${ref.nom} », sans autre article` }
   return { texte: `Groupe « ${ref.nom} » · ${n}`, badge: BADGE.valide, etincelle: false, infobulle: r?.suggere_par_ia ? `proposé par l’IA, validé par ${par || 'une personne'}` : undefined }
 }
 
@@ -70,12 +75,14 @@ export const TEXTE_MEME_GROUPE = 'Ces articles sont déjà dans le même groupe 
 /** Deux groupes ou plus cochés : la fusion est interdite (décision du 24/11/2026, cas très rare) ; on dissocie puis on ajoute. */
 export const TEXTE_DEUX_GROUPES = 'Tu as coché plusieurs groupes. Pour les réunir : ouvre l’un des groupes, décoche ses articles et clique sur « Enregistrer », puis coche-les avec l’autre groupe et clique sur « Ajouter au groupe ».'
 export const TEXTE_COCHE_UN_LIBRE = 'Coche au moins un article libre pour l’ajouter à ce groupe.'
+export const TEXTE_COCHE_UN_LIBRE_SEUL = 'Coche au moins un article libre pour le rapprocher de cet article.'
 
 const pluriel = (n, mot, motPluriel = `${mot}s`) => `${n} ${n > 1 ? motPluriel : mot}`
-export function phraseSelection(nbLibres, nbEnGroupe) {
-  const n = nbLibres + nbEnGroupe
+export function phraseSelection(nbLibres, nbEnGroupe, nbSeuls = 0) {
+  const n = nbLibres + nbEnGroupe + nbSeuls
   const parts = []
   if (nbEnGroupe > 0) parts.push(`${nbEnGroupe} déjà en groupe`)
+  if (nbSeuls > 0) parts.push(`${nbSeuls} rapproché${nbSeuls > 1 ? 's' : ''} seul${nbSeuls > 1 ? 's' : ''}`)
   if (nbLibres > 0) parts.push(`${pluriel(nbLibres, 'libre')}`)
   return `${n} article${n > 1 ? 's' : ''} coché${n > 1 ? 's' : ''} : ${parts.join(', ')}`
 }
@@ -104,13 +111,16 @@ export function analyserSelection(liste, ids) {
     const membres = parRef.get(reference.id) ?? []
     return { reference, membres, coches: membres.filter((m) => idsCoches.has(m.article.id)).length, valide: membres.some((m) => m.etat === 'valide') }
   })
-  const base = { coches, libres, enGroupe, groupes, phrase: phraseSelection(libres.length, enGroupe.length) }
+  // A43 (a) : un article rapproché seul (sa référence n'a qu'un article) n'est pas dit « en groupe ».
+  const seuls = enGroupe.filter((x) => (parRef.get((x.reference).id) ?? []).length <= 1).length
+  const base = { coches, libres, enGroupe, groupes, phrase: phraseSelection(libres.length, enGroupe.length - seuls, seuls) }
   const nul = { libelle: '', aide: '' }
   if (coches.length === 0) return { ...base, type: 'aucune', phrase: '', ...nul }
   if (groupes.length >= 2) return { ...base, type: 'impossible', libelle: '', aide: TEXTE_DEUX_GROUPES }
   if (groupes.length === 1) {
-    if (libres.length >= 1) return { ...base, type: 'ajouter', libelle: `Ajouter au groupe « ${groupes[0].reference.nom} »`, aide: '' }
-    return { ...base, type: 'impossible', libelle: '', aide: coches.length >= 2 ? TEXTE_MEME_GROUPE : TEXTE_COCHE_UN_LIBRE }
+    const seul = groupes[0].membres.length <= 1
+    if (libres.length >= 1) return { ...base, type: 'ajouter', libelle: seul ? `Rapprocher de « ${groupes[0].reference.nom} »` : `Ajouter au groupe « ${groupes[0].reference.nom} »`, aide: '' }
+    return { ...base, type: 'impossible', libelle: '', aide: coches.length >= 2 ? TEXTE_MEME_GROUPE : seul ? TEXTE_COCHE_UN_LIBRE_SEUL : TEXTE_COCHE_UN_LIBRE }
   }
   if (libres.length >= 2) return { ...base, type: 'rapprocher', libelle: `Rapprocher ces ${libres.length} articles`, aide: '' }
   return { ...base, type: 'impossible', libelle: '', aide: TEXTE_COCHE_UN_AUTRE }

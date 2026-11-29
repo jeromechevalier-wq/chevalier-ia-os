@@ -580,3 +580,36 @@ test('A44 « Coef. » pré-rempli à l\'ouverture de la fenêtre Association : c
   const corps = await page.evaluate(() => window.__appels.filter((a) => a.action === 'valider_rapprochement').map((a) => [a.article_fournisseur_id, a.coefficient]));
   expect(corps).toEqual([['a4', 1], ['a7', 0.2]]);
 });
+
+// A43 (a) : « un groupe, c'est 2 éléments minimum » (Jérôme). Un rapprochement validé à UN SEUL article affiche une pastille grise « Seul », jamais « Groupe · 1 ».
+const DONNEES_SEUL = () => {
+  const t = DONNEES();
+  t.articles_fournisseur.push({ id: 'a8', fournisseur_id: 'f3', reference: 'AGG20', designation: 'Agglo 20 cm', unite: 'u', created_at: T0 });
+  t.articles_reference.push({ id: 'r3', nom: 'Murs en agglo 20 cm, main-d’œuvre', unite_reference: 'u', actif: true });
+  t.rapprochements_articles.push({ article_fournisseur_id: 'a8', article_reference_id: 'r3', coefficient: 1, valide_le: T0, valide_par: 'Essai', suggere_par_ia: false });
+  return t;
+};
+test('A43a un rapprochement à un seul article affiche « Seul » (gris), un groupe de 2 garde « Groupe · 2 », le filtre « Rapprochés » le compte toujours', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_SEUL() });
+  // A43a-1 : liste, recherche « agglo » : « Seul », pas « Groupe … · 1 ».
+  await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('agglo');
+  const p = ligne(page, 'a8').locator('.pastille-rapprochement');
+  await expect(p).toHaveText('Seul');
+  await expect(p).toHaveClass(/badge-seul/);
+  await expect(p).not.toHaveClass(/badge-succes/);
+  await expect(page.locator('.pastille-rapprochement', { hasText: /· 1$/ })).toHaveCount(0);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A43a-seul');
+  await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('');
+  // A43a-2 : le groupe de 2 garde sa pastille verte.
+  await expect(ligne(page, 'a1').locator('.pastille-rapprochement')).toContainText('Groupe « Planche sapin 27 » · 2');
+  // A43a-3 : le filtre « Rapprochés » compte l'article seul (3 articles rapprochés) ; vue par association : « Seul » et « Groupe · 2 ».
+  await expect(page.locator('[data-filtre="valide"] .filtre-rapide-nombre')).toHaveText('3');
+  await page.locator('[data-filtre="valide"]').click();
+  await expect(page.locator('tr[data-association]')).toHaveCount(2);
+  await expect(page.locator('tr[data-association="r3"] .pastille-rapprochement')).toHaveText('Seul');
+  await expect(page.locator('tr[data-association="r3"] .pastille-rapprochement')).toHaveClass(/badge-seul/);
+  await expect(page.locator('tr[data-association="r1"] .pastille-rapprochement')).toHaveText('Groupe · 2');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A43a-rapproches');
+});

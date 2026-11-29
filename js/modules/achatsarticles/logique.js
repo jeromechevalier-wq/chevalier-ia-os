@@ -404,8 +404,9 @@ export function textePrixAssociation(l) {
 }
 /** Sous le nom : « réf. M031 · BAR » (rien si aucun article n'a de référence). */
 export const texteReferencesAssociation = (l) => (l.references.length ? `réf. ${l.references.join(' · ')}` : '')
-/** Pastille verte de la ligne. */
-export const textePastilleAssociation = (l) => `Groupe · ${l.nb}`
+/** Pastille de la ligne : verte « Groupe · N » ; grise « Seul » quand l'association n'a qu'un article (A43 a : un groupe, c'est 2 articles au moins). */
+export const textePastilleAssociation = (l) => (l.nb > 1 ? `Groupe · ${l.nb}` : 'Seul')
+export const badgePastilleAssociation = (l) => (l.nb > 1 ? 'badge-succes' : 'badge-seul')
 
 // ------------------------------------------------------------------ vue groupée (filtre « Suggéré par l’IA » seul)
 // Décision du 23/11/2026 : comparer les prix de plusieurs fournisseurs pour une même référence.
