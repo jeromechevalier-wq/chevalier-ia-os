@@ -89,7 +89,7 @@ test('7 lecture du document `ecran` : le champ est copié, oublié à la déconn
   viderComptesMaison();
   assert.equal(modulesEcranBrut(), undefined);
   const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
-  assert.match(main, /modulesDeLaMaison\(MODULES_TOUS, \{ titulaire: peutVoirConsole\(compte\), brut: modulesEcranBrut\(\) \}\)/);
+  assert.match(main, /modulesDeLaMaison\(MODULES_TOUS, \{ titulaire: peutVoirConsole\(compte\), brut: modulesEcranBrut\(\), masques: caches\.masques \}\)/); // modules cachés (A51, 29/11/2026)
   assert.match(main, /if \(!m && accueilMaison\)/);
   assert.match(main, /'Page introuvable'/);
 });
