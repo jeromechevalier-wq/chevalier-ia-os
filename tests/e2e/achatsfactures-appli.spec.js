@@ -2077,3 +2077,25 @@ test('A47-2 bas de la fiche fournisseur : plus la phrase « Le SIREN et l’IBAN
   await fiche(page).locator('.af-fiche-note').scrollIntoViewIfNeeded();
   await capturer(page, info, 'A47-2-bas-de-fiche');
 });
+
+// PR A41 (29/11/2026) : le fournisseur d'essai. L'étiquette ESSAI se voit sur la facture (pile) et dans le volet (liste et fiche) ; la case se montre au compte de Jérôme
+// (titulaire des parcours) et passe par la porte `modifier_fournisseur` (le serveur et la base la réservent aussi à Jérôme : tests/base-porte-action.test.js, outils/base).
+test('A41-2 fournisseur d’essai : étiquette ESSAI sur la facture et dans le volet, case cochée dans la fiche ; la décocher passe par la porte et retire l’étiquette', async ({ page }, info) => {
+  await ouvrirAppli(page, { fournisseurs: [{ ...FOURNISSEURS[0], essai: true }] });
+  await attendreFacture(page, 'FA-2026-0412');
+  const essaiFacture = page.locator('[data-champ="fournisseur"] [data-role="essai"]');
+  await expect(essaiFacture).toHaveCount(1);
+  await expect(essaiFacture).toHaveText('ESSAI');
+  await ouvrirFicheFournisseur(page);
+  await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Point Q Matériaux');
+  await expect(volet(page).locator('[data-role="essai"]')).toHaveCount(1); // l'étiquette sous le titre de la fiche
+  const caseEssai = volet(page).locator('[data-role="case-essai"] input[type="checkbox"]');
+  await expect(caseEssai).toBeChecked();
+  await expect(volet(page).locator('[data-role="case-essai"]')).toContainText('Fournisseur d’essai');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'a41-fournisseur-essai');
+  await caseEssai.uncheck();
+  await expect.poll(() => appelsVers(page, '/action/modifier_fournisseur')).toEqual([{ id: 'fo1', champs: { essai: false } }]);
+  await expect(volet(page).locator('[data-role="essai"]')).toHaveCount(0);
+  await expect(volet(page).locator('[data-role="case-essai"] input[type="checkbox"]')).not.toBeChecked();
+});

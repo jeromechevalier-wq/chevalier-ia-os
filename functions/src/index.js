@@ -20,7 +20,7 @@ import { creerRouteurOauth } from './oauth/routeur.js';
 import { creerVerificateurIdentite } from './oauth/identite-google.js';
 import { creerGestionnairePorteCrm } from './porte.js';
 import { creerGestionnaireTableauCrm } from './tableaudebord.js';
-import { creerAppelAccorderAcces, ligneDeJournalBase } from './base/acces-appel.js';
+import { creerAppelAccorderAcces, ligneDeJournalBase, COMPTES_BASE } from './base/acces-appel.js';
 import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN8n, creerStockageGcs, ligneDeJournalPorte } from './base/porte-base.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
@@ -182,6 +182,7 @@ const serviceAchatsPorte = creerServiceAchatsBase({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  comptesEssai: COMPTES_BASE, // A41 : la case « fournisseur d'essai » (le compte de Jérôme seul, voie de l'écran)
   journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
 });
 export const basePorte = onRequest(

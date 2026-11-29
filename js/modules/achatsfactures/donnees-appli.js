@@ -10,6 +10,7 @@ import { COLONNES_AGENCES_EXAMINER, COLONNES_FOURNISSEURS, TABLE_FOURNISSEURS } 
 import { champsChantierModifies, corpsCreationChantier, preparerModeEmploi, OBJET_DU_VOLET, champsFournisseurModifies, champsAgenceModifies, corpsAjoutAgence, nomRange } from './logique-appli.js';
 import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
 import { creerGestesIban } from '../achatscommun/gestes-iban.js';
+import { lireEssais } from '../achatscommun/essai.js';
 
 export const COLONNES_CHANTIERS_VOLET = ['id', 'nom', 'code', 'client', 'statut', 'archive', 'adresse'];
 export const TABLE_ARTICLES = 'articles_fournisseur';
@@ -43,12 +44,13 @@ export function creerDonneesAppli({ client, actions }) {
     const c = valeur(client);
     const fo = await c.lire(TABLE_FOURNISSEURS, { colonnes: COLONNES_FOURNISSEURS, tri: ['id'] });
     if (fo.tronque) throw new Error(fo.message || 'Liste des fournisseurs incomplète.');
-    const [ag, ib, fa, fx, em] = await Promise.allSettled([
+    const [ag, ib, fa, fx, em, es] = await Promise.allSettled([
       c.lire(TABLE_AGENCES, { colonnes: COLONNES_AGENCES_EXAMINER, tri: ['id'] }),
       factures.chargerIbansConfirmes(),
       factures.chargerFactures(),
       factures.chargerIbansFaux(),
       lireEmails(c),
+      lireEssais(c), // A41 : la case « fournisseur d'essai » (027) ; null = colonne absente ou illisible (aucune case montrée)
     ]);
     const emails = em.status === 'fulfilled' ? em.value : null; // null : base sans 021, Supabase, ou lecture en échec (la fiche garde l'e-mail de la dernière facture)
     return {
@@ -58,6 +60,7 @@ export function creerDonneesAppli({ client, actions }) {
       ibans: ib.status === 'fulfilled' ? ib.value : null,
       factures: fa.status === 'fulfilled' && fa.value.complete ? fa.value.liste : null,
       faux: fx.status === 'fulfilled' ? fx.value : null, // [] chez Supabase (pas de table) ; null = illisible
+      essais: es.status === 'fulfilled' ? es.value : null,
     };
   }
 
@@ -142,6 +145,12 @@ export function creerDonneesAppli({ client, actions }) {
     await valeur(actions).appelerActionMetier('modifier_fournisseur', { id: origine.id, champs });
     return true;
   }
+  /** A41 : la case « fournisseur d'essai » (porte `modifier_fournisseur`, champ `essai` ; le serveur la réserve au compte titulaire). */
+  async function enregistrerEssai(origine, essai) {
+    if (origine.essai === essai) return false;
+    await valeur(actions).appelerActionMetier('modifier_fournisseur', { id: origine.id, champs: { essai: essai === true } });
+    return true;
+  }
   /** `modifier_agence` : seulement ce qui a changé (nom de l'agence, ville ; SIRET seulement s'il était vide). Renvoie false si rien n'a changé. */
   async function enregistrerAgence(origine, saisie) {
     const champs = champsAgenceModifies(origine, saisie);
@@ -164,6 +173,6 @@ export function creerDonneesAppli({ client, actions }) {
 
   return {
     lireFournisseurs, lireChantiers, lireArticles, lireModeEmploi, creerFournisseur, creerChantier, gestesIban, enregistrerChantier, chargerFactures: factures.chargerFactures,
-    peutModifierFiches, enregistrerFournisseur, enregistrerAgence, ajouterAgence, lireReferences, creerReference, renommerReference,
+    peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence, lireReferences, creerReference, renommerReference,
   };
 }

@@ -150,7 +150,7 @@ export function adresseLueDeLAgence(id, factures) {
   return avec[0] ? avec[0].extraction.fournisseur.adresse.trim().replace(/\s*\n\s*/g, ', ') : null;
 }
 
-export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = null, faux = [], factures = null, emailsLus = false }, maintenant = new Date()) {
+export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = null, faux = [], factures = null, emailsLus = false, essais = null }, maintenant = new Date()) {
   return fournisseurs.map((fo) => {
     // A46 (29/11/2026) : une adresse appartient à une agence. `adresseLue` : l'adresse du fournisseur lue sur la facture la plus récente reliée à CETTE agence
     // (seules les factures dont l'analyse est lue la portent, c'est-à-dire celles à valider) ; null s'il n'y en a pas (la fiche n'écrit alors rien).
@@ -180,6 +180,9 @@ export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = n
       emailFacture: parDate.find((f) => f.email_expediteur)?.email_expediteur ?? null,
       email: (typeof fo.email === 'string' && fo.email.trim()) || parDate.find((f) => f.email_expediteur)?.email_expediteur || null,
       emailsLus: emailsLus === true,
+      // A41 : la case « fournisseur d'essai » ; `essaiLu` faux = colonne absente (027 pas installée) ou illisible : la case ne se montre pas.
+      essai: !!essais && essais.ids.has(fo.id),
+      essaiLu: !!essais,
       changement: changementDansConfirmations(mesIbans, maintenant), // `mesIbans` sont déjà les siennes (par sa fiche ou par son SIREN) : un fournisseur sans SIREN garde son alerte
     };
   }).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));

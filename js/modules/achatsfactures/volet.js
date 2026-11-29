@@ -19,6 +19,7 @@ import { fenetreAction } from './fenetres.js';
 import { champsAgenceDepuis, verifierChampsAgence } from './agences.js';
 import { dateFr, nomFournisseur, SANS_FOURNISSEUR, DUREE_MESSAGE } from './logique.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
+import { etiquetteEssai, peutCocherEssai, LIBELLE_CASE_ESSAI, AIDE_ESSAI } from '../achatscommun/essai.js';
 import { PHRASE_ARTICLE_FOURNISSEUR, PHRASE_SIRET } from '../achatscommun/cles-metier.js';
 import { fenetreIban, pastilleIban } from '../achatscommun/fenetre-iban.js';
 import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, RAISON_SUPABASE, aVerifier, avecBouton, cibleIban, messageApres } from '../achatscommun/gestes-iban.js';
@@ -240,7 +241,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     } else if (onglet === 'fournisseurs') {
       titre = x.nom;
       detail = x.nbFactures === null ? 'Factures non lues' : `${x.nbFactures} facture${x.nbFactures > 1 ? 's' : ''}${x.derniere ? ` · dernière le ${dateFr(x.derniere)}` : ''}`;
-      contenu = [pastille(initiales(x.nom)), textes(titre, detail), x.changement ? h('span', { class: 'af-puce-iban', dataset: { role: 'puce-iban' } }, 'IBAN changé') : null];
+      contenu = [pastille(initiales(x.nom)), textes(titre, detail), x.essai ? etiquetteEssai() : null, x.changement ? h('span', { class: 'af-puce-iban', dataset: { role: 'puce-iban' } }, 'IBAN changé') : null];
     } else if (onglet === 'chantiers') {
       titre = x.nom;
       detail = [LIBELLE_STATUT_CHANTIER[x.statut] ?? x.statut, x.client].filter(Boolean).join(' · ') || '—';
@@ -472,7 +473,29 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     const historique = fo.historique.length ? [h('p', { class: 'af-titre-sec' }, 'Historique des IBAN'),
       h('ul', { class: 'af-histo', dataset: { role: 'historique-iban' } }, fo.historique.map((c) => h('li', {}, h('span', { class: 'af-iban' }, masquerIban(c.iban)),
         h('span', { class: 'aide', dataset: { role: 'date-historique' } }, texteHistoriqueIban(c)))))] : null;
-    remplir(corps, titreFiche(fo.nom, 'Fiche fournisseur', initiales(fo.nom)), alerte, fiche.element, historique);
+    remplir(corps, titreFiche(fo.nom, 'Fiche fournisseur', initiales(fo.nom)), fo.essai ? h('p', { class: 'af-etiquettes' }, etiquetteEssai()) : null, alerte, fiche.element, caseEssai(fo), historique);
+  }
+
+  /** A41 : la case « Fournisseur d'essai », montrée au seul compte titulaire (le serveur et la base le vérifient aussi, à chaque appel). */
+  function caseEssai(fo) {
+    if (!fo.essaiLu || !peutCocherEssai() || !peutModifierFiches()) return null;
+    const boite = h('input', { type: 'checkbox', checked: fo.essai === true, dataset: { action: 'case-essai' }, onchange: () => { void cocherEssai(fo, boite); } });
+    return h('label', { class: 'af-case-essai', dataset: { role: 'case-essai' } }, boite, h('span', {}, LIBELLE_CASE_ESSAI), iconeInfo(AIDE_ESSAI, LIBELLE_CASE_ESSAI));
+  }
+  async function cocherEssai(fo, boite) {
+    const voulu = boite.checked;
+    boite.disabled = true;
+    try {
+      await donnees().enregistrerEssai(fo, voulu);
+    } catch (e) {
+      boite.checked = !voulu; boite.disabled = false;
+      toast(e?.message || 'La case n’a pas pu être enregistrée.', { type: 'erreur' });
+      return;
+    }
+    if (!vivant) return;
+    toast(voulu ? 'Fournisseur marqué « essai »' : 'Fournisseur remis en fournisseur normal', { duree: DUREE_MESSAGE });
+    await rechargerFournisseurs();
+    if (vivant) { dessiner(); surEcriture(); }
   }
 
   const peutModifierFiches = () => { try { return donnees().peutModifierFiches?.() === true; } catch { return false; } };

@@ -9,12 +9,13 @@
 import { favorisDeReponse } from './favoris.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { avecTypeRetrait, lireIbansFaux } from '../achatscommun/ibans-faux.js';
+import { lireEssais } from '../achatscommun/essai.js';
 
 export const TABLE_FACTURES = 'factures';
 /** Colonnes légères de la liste : pas le texte brut du PDF ni l'analyse (`extraction`, lourde : lue à part, seulement pour les factures « à valider »). */
 export const COLONNES_FACTURES = ['id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par', 'created_at',
   'extraction_erreur', 'acceptee_malgre_alerte', 'type_document', 'fournisseur_siren', 'numero_normalise', 'iban_normalise', 'email_expediteur', 'lignes_etat', 'lignes_somme_ht', 'archivee_le',
-  'chantier_id', 'etablissement_id'];
+  'chantier_id', 'etablissement_id', 'courriel_id']; // A41 : courriel_id dit si la facture est déposée à la main (adresse d'envoi « sans objet »)
 export const COLONNES_ANALYSES = ['id', 'extraction'];
 /** Colonnes de la pile « Valider à la suite » (pile.js) : juste de quoi ordonner les factures à valider. */
 export const COLONNES_PILE = ['id', 'statut', 'archivee_le', 'created_at'];
@@ -128,6 +129,9 @@ export function creerDonnees({ client, actions }) {
   /** IBAN déclarés faux (019) : [] si la table n'existe pas dans cette base ; null si la lecture échoue. */
   const chargerIbansFaux = () => lireIbansFaux(valeur(client));
 
+  /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (027 pas installée, Supabase, lecture en échec : aucun). */
+  const chargerEssais = () => lireEssais(valeur(client));
+
   /** Favoris (chantier, entreprise) de la personne connectée. */
   async function chargerFavoris() {
     return favorisDeReponse(await valeur(client).appeler('lister_favoris_os', {}));
@@ -167,5 +171,5 @@ export function creerDonnees({ client, actions }) {
     return { ids: r.lignes.filter((f) => f.statut === 'a_valider' && !f.archivee_le).map((f) => f.id), complete: !r.tronque };
   }
 
-  return { listerAValider, chargerFactures, chargerNombreLignes, chargerIbansConfirmes, chargerIbansFaux, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver };
+  return { listerAValider, chargerFactures, chargerNombreLignes, chargerIbansConfirmes, chargerIbansFaux, chargerEssais, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver };
 }
