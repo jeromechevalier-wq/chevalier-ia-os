@@ -1,16 +1,16 @@
 // Fonctions Firebase de la plateforme clients (codebase « plateforme »), région de Paris. Chantier 0 (25/11/2026) : aucun nom de projet ici ; il vient de Google
 // (GCLOUD_PROJECT : serveur/src/securite/maison.js), les comptes de service se calculent avec compteDeService (projet courant), l'adresse de n8n est dans la fiche reglages_maison/maison.
 // Module Automatisations (workflows n8n, chantier 14). NON déployées par le workflow du CRM ; voir docs/automatisations-n8n.md.
-// La clé d'API de n8n est dans Secret Manager (nom : N8N_API_KEY), déposée par Jérôme ; elle n'est lue qu'au moment d'un appel.
+// La clé d'API de n8n est dans Secret Manager (nom : IMMEUBLE_N8N_API_KEY, calculé depuis le champ `espace` de la fiche ; repli sur N8N_API_KEY pendant la transition) ;
+// elle n'est lue qu'au moment d'un appel (serveur/src/securite/cle-n8n.js), jamais liée au déploiement.
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getFirestore, Timestamp, FieldValue } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { defineSecret } from 'firebase-functions/params';
 import { logger } from 'firebase-functions';
-import { creerLecteurN8n } from './n8n.js';
+import { creerLecteurN8n, ErreurN8n } from './n8n.js';
 import { copieHoraire, rafraichir, renommer, Refus } from './appels.js';
 import { creerMcpClients } from './mcp-clients.js';
 import { reglerEspace } from './espace.js';
@@ -25,7 +25,8 @@ import { creerEcrivainSecrets } from '../serveur/src/securite/ecrire-secret.js';
 import { creerAdaptateur } from '../serveur/partage/porte/adaptateur.js';
 import { fabriquerPdfClient, lienPdfClient, creerDeclencheurPdfClient, baseLienPlateforme } from './devis-pdf.js';
 import { adresseFonction, reserveParDefaut, compteDeService } from '../serveur/src/securite/maison.js';
-import { texteDe } from '../serveur/src/securite/reglages-maison.js';
+import { texteDe, espaceDe } from '../serveur/src/securite/reglages-maison.js';
+import { creerLecteurCleApiN8n, creerLecteurN8nDiffere, TEXTE_CLE_ABSENTE } from '../serveur/src/securite/cle-n8n.js';
 import { appelDocument } from './documents.js';
 import { verifierDeploiementClient } from './deploiement.js';
 import { VERSION_SERVEUR } from '../serveur/src/version.js';
@@ -37,11 +38,12 @@ import { convertirHtmlEnPdf } from '../serveur/src/devis/chromium.js';
 
 if (!getApps().length) initializeApp();
 const db = () => getFirestore();
-const CLE_N8N = defineSecret('N8N_API_KEY');
 const REGION = 'europe-west9';
 const bucketMarques = () => reserveParDefaut(); // images des marques : la réserve par défaut du projet (celle de storage.plateforme.rules), lue à l'appel
 
-const lecteur = () => creerLecteurN8n({ cle: CLE_N8N.value(), url: () => texteDe('n8n_url') }); // adresse du n8n : fiche de la maison
+// Clé d'API n8n de l'espace, lue au premier appel d'une méthode du lecteur, gardée 5 minutes, repli sur l'ancien nom pendant la transition (cle-n8n.js).
+const lireCleN8n = creerLecteurCleApiN8n({ lireEspace: () => espaceDe() });
+const lecteur = () => creerLecteurN8nDiffere({ lireCle: lireCleN8n, creer: (cle) => creerLecteurN8n({ cle, url: () => texteDe('n8n_url') }), erreurCleAbsente: () => new ErreurN8n('refuse', TEXTE_CLE_ABSENTE) }); // adresse du n8n : fiche de la maison
 
 /** Traduit un refus interne en erreur Firebase (le message est écrit pour être lu par l'utilisateur). */
 function enHttps(e) {
@@ -52,13 +54,13 @@ function enHttps(e) {
 
 // Toutes les heures (heure de Paris).
 export const automatisationsCopieHoraire = onSchedule(
-  { region: REGION, schedule: '0 * * * *', timeZone: 'Europe/Paris', secrets: [CLE_N8N], timeoutSeconds: 300, memory: '512MiB', maxInstances: 1 },
+  { region: REGION, schedule: '0 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '512MiB', maxInstances: 1 },
   async () => { await copieHoraire({ db: db(), n8n: lecteur() }); },
 );
 
 // Bouton « Rafraîchir » et mise à jour automatique de l'écran : le client est déduit de l'identité, jamais d'un paramètre.
 export const automatisationsRafraichir = onCall(
-  { region: REGION, secrets: [CLE_N8N], timeoutSeconds: 120, memory: '256MiB', maxInstances: 5 },
+  { region: REGION, timeoutSeconds: 120, memory: '256MiB', maxInstances: 5 },
   async (requete) => {
     try { return await rafraichir({ db: db(), n8n: lecteur(), auth: requete.auth }); } catch (e) { throw enHttps(e); }
   },
@@ -239,10 +241,10 @@ export const devisPdfAuto = onDocumentUpdated(
 
 // La porte des workflows n8n des clients (31/10/2026) : les workflows d'un client (ex. « préparer l'e-mail d'un devis ») rappellent le serveur par HTTPS avec une clé PAR CLIENT
 // (cle-n8n.<client>.…, retrouvée par son empreinte dans `plateforme_cles`). Atteinte par la réécriture Hosting `/porte` (firebase.plateforme.json). L'invocation est publique côté Google
-// (invoker 'public') : la vraie porte est la clé + le contrôle d'intégrité du workflow (étiquette et nom « client-<client> », lu dans n8n avec N8N_API_KEY) ; le client vient de la clé, jamais de la requête.
+// (invoker 'public') : la vraie porte est la clé + le contrôle d'intégrité du workflow (étiquette et nom « client-<client> », lu dans n8n avec la clé d'API n8n de l'espace, IMMEUBLE_N8N_API_KEY) ; le client vient de la clé, jamais de la requête.
 // Tourne avec le compte existant des PDF (devis-pdf@ : Firestore, lecture de clients/ dans le bucket, jeton pour signer le lien du PDF). Aucune règle Firestore : le serveur seul lit `plateforme_cles`.
 // Déployée seulement par le workflow MANUEL de la plateforme (choix « porte »), avec Jérôme ; la réécriture est publiée ensuite par le choix « hosting ».
 export const porte = onRequest(
-  { region: REGION, maxInstances: 3, memory: '256MiB', timeoutSeconds: 60, invoker: 'public', cors: false, secrets: [CLE_N8N], serviceAccount: COMPTE_PDF },
-  creerGestionnairePortePlateforme({ lireSecret: async () => CLE_N8N.value() }),
+  { region: REGION, maxInstances: 3, memory: '256MiB', timeoutSeconds: 60, invoker: 'public', cors: false, serviceAccount: COMPTE_PDF },
+  creerGestionnairePortePlateforme({ lireSecret: lireCleN8n }),
 );

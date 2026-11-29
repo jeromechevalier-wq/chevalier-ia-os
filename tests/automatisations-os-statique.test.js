@@ -41,7 +41,7 @@ describe('Chevalier IA OS : copie de tes workflows et vue administrateur (2.7.0)
     const m = await import('../functions/src/index.js');
     for (const f of [m.automatisationsAdmin, m.automatisationsInterneHoraire]) {
       assert.deepEqual(f.__endpoint.region, ['europe-west9']);
-      assert.deepEqual(f.__endpoint.secretEnvironmentVariables, [{ key: 'N8N_API_KEY' }]);
+      assert.equal(f.__endpoint.secretEnvironmentVariables, undefined); // 29/11/2026 : clé n8n de l'espace lue à l'appel (securite/cle-n8n.js), plus liée au déploiement
       assert.equal(f.__endpoint.serviceAccountEmail, compteDeService('automatisations-serveur')); // B1 : adresse complète dans le projet courant ; valeurs exactes de chevalier-ia-os / -app : maison-comptes-de-service.test.js
     }
     assert.equal(m.automatisationsInterneHoraire.__endpoint.scheduleTrigger.schedule, '0 * * * *');

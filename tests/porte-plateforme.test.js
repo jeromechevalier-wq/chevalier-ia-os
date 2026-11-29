@@ -118,11 +118,11 @@ describe('P2 déclaration de la fonction « porte » et contexte', () => {
   const index = lire('functions-plateforme/src/index.js');
   const section = index.slice(index.indexOf('export const porte = '));
   test('P2 index.js déclare porte avec les réglages attendus', () => {
-    assert.match(section, /region: REGION, maxInstances: 3, memory: '256MiB', timeoutSeconds: 60, invoker: 'public', cors: false, secrets: \[CLE_N8N\], serviceAccount: COMPTE_PDF/);
-    assert.match(section, /creerGestionnairePortePlateforme\(\{ lireSecret: async \(\) => CLE_N8N\.value\(\) \}\)/);
+    assert.match(section, /region: REGION, maxInstances: 3, memory: '256MiB', timeoutSeconds: 60, invoker: 'public', cors: false, serviceAccount: COMPTE_PDF/);
+    assert.match(section, /creerGestionnairePortePlateforme\(\{ lireSecret: lireCleN8n \}\)/);
     assert.match(index, /const COMPTE_PDF = compteDeService\('devis-pdf'\);/); // B1 : adresse complète dans le projet courant ; valeurs exactes de chevalier-ia-os / -app : maison-comptes-de-service.test.js
     assert.ok(index.indexOf("const COMPTE_PDF") < index.indexOf('export const porte = '), 'le compte est défini avant la porte');
-    assert.match(index, /const CLE_N8N = defineSecret\('N8N_API_KEY'\)/);
+    assert.match(index, /const lireCleN8n = creerLecteurCleApiN8n\(\{ lireEspace: \(\) => espaceDe\(\) \}\);/); // 29/11/2026 : clé de l'espace lue à l'appel, plus de defineSecret
   });
   test('P2 le bucket de la porte est celui de index.js : la réserve par défaut du projet (chantier 0), la même qu\'avant chez la plateforme', async () => {
     assert.match(index, /const bucketMarques = \(\) => reserveParDefaut\(\);/);

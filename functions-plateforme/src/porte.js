@@ -1,7 +1,8 @@
 // La porte des workflows n8n pour les espaces clients (base 2, la plateforme des clients) : la MÊME logique que celle du CRM de Jérôme (serveur/partage/porte/, copie de scripts/porte/),
 // avec le contexte « plateforme » : le client vient de la CLÉ seulement (jamais d'un paramètre), les écritures vont sous clients/<client>/, et un workflow n'est accepté que s'il est
 // étiqueté et nommé « client-<client> ». Les clés sont retrouvées par leur empreinte dans la collection racine `plateforme_cles` (aucune règle Firestore : le serveur seul y accède).
-// La clé d'API n8n est lue dans Secret Manager (N8N_API_KEY) au moment d'un appel. Voir docs/porte-cles.md.
+// La clé d'API n8n est lue dans Secret Manager (IMMEUBLE_N8N_API_KEY, repli sur N8N_API_KEY pendant la transition) au moment d'un appel, par
+// serveur/src/securite/cle-n8n.js (lecteur passé par index.js). Voir docs/porte-cles.md.
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
