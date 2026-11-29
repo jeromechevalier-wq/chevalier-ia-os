@@ -20,7 +20,7 @@ import { creerRouteurOauth } from './oauth/routeur.js';
 import { creerVerificateurIdentite } from './oauth/identite-google.js';
 import { creerGestionnairePorteCrm } from './porte.js';
 import { creerGestionnaireTableauCrm } from './tableaudebord.js';
-import { creerAppelAccorderAcces, ligneDeJournalBase } from './base/acces-appel.js';
+import { creerAppelAccorderAcces, ligneDeJournalBase, COMPTES_BASE } from './base/acces-appel.js';
 import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN8n, creerStockageGcs, ligneDeJournalPorte } from './base/porte-base.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
@@ -183,6 +183,7 @@ const serviceAchatsPorte = creerServiceAchatsBase({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  comptesEssai: COMPTES_BASE, // A41 : la case « fournisseur d'essai » (le compte de Jérôme seul, voie de l'écran)
   journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
 });
 export const basePorte = onRequest(
@@ -287,6 +288,8 @@ const serviceDevisBase = creerDevisBase({
   ouvrirConnexion: creerOuvreurCloudSql(),
   // Voies d'assistant (outils MCP *_vente, PR 4) : compte autorisé de la maison exigé dans le service (même ligne que assistantAchats).
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  // Prix de vente (A50-E1) : marge par défaut et mode de calcul des réglages de Devis (devis_parametres/reglages, Firestore), comme Devis 0.1.0 ; absent = 20 % en majoration.
+  lireReglagesMarge: () => donnees.document('devis_parametres', 'reglages'),
   signaler: async (espace, objet) => {
     if (!getApps().length) initializeApp();
     await getFirestore().collection('devisbase_signaux').doc(espace).set({ compteur: FieldValue.increment(1), objet, maj_le: FieldValue.serverTimestamp() }, { merge: true });

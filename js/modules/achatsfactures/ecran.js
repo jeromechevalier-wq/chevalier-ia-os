@@ -16,6 +16,9 @@ import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { creerMagasinFavoris, favorisDeListe, clesParNom, cleEntreprise, ordonnerAvecFavoris, GENRE_CHANTIER, GENRE_ENTREPRISE } from './favoris.js';
 import { facturesCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
 import { calculerPastilles, PASTILLE_INCONNUE } from './pastilles.js';
+import { factureDeFournisseurEssai } from './controles.js';
+import { etiquetteEssai } from '../achatscommun/essai.js';
+import { identiteEspace } from '../achatscommun/identite-espace.js';
 import { boutonEtoile, selecteurTri, boutonFiltres, etatVide, etatErreur, chargement, telechargerTexte, pastilleControles, etiquetteAvoir } from './composants.js';
 import {
   CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, SANS_CHANTIER, SANS_FOURNISSEUR, STATUTS, VUES,
@@ -116,6 +119,7 @@ export function rendreEcran(conteneur) {
   let complete = true;
   let analysesLues = true;
   let pastilles = {}; // identifiant de facture -> pastille de contrôles
+  let essais = null; // A41 : fournisseurs d'essai ({ ids, sirens }) ou null
   let favorisDispo = false;
   let lecture = 'chargement'; // chargement | ok | erreur
   let messageLecture = '';
@@ -179,11 +183,14 @@ export function rendreEcran(conteneur) {
       return;
     }
     if (!vivant || numero !== numeroLecture) return;
-    const [nb, ib, fa, fx] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerIbansConfirmes(), d.chargerFavoris(), typeof d.chargerIbansFaux === 'function' ? d.chargerIbansFaux() : Promise.resolve([])]);
+    const [nb, ib, fa, fx, es] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerIbansConfirmes(), d.chargerFavoris(), typeof d.chargerIbansFaux === 'function' ? d.chargerIbansFaux() : Promise.resolve([]),
+      typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null)]);
     if (!vivant || numero !== numeroLecture) return;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
     lecture = 'ok'; peutEtreAncienne = false;
-    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, ib.status === 'fulfilled' ? ib.value : null, null, fx.status === 'fulfilled' ? fx.value : null);
+    essais = es.status === 'fulfilled' ? es.value : null;
+    // A41 : l'identité de l'espace (réglages de la maison) pour le contrôle « Destinataire » ; les fournisseurs d'essai pour le contrôle SIRET.
+    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, ib.status === 'fulfilled' ? ib.value : null, identiteEspace(), fx.status === 'fulfilled' ? fx.value : null, essais);
     favorisDispo = fa.status === 'fulfilled';
     if (favorisDispo) favoris.charger(fa.value);
     rendre();
@@ -210,6 +217,8 @@ export function rendreEcran(conteneur) {
   }
 
   const pastilleDe = (f) => pastilleControles(pastilles[f.id] ?? PASTILLE_INCONNUE);
+  /** A41 : l'étiquette ESSAI d'une facture d'un fournisseur d'essai (rien sinon). */
+  const essaiDe = (f) => (factureDeFournisseurEssai(f, essais) ? etiquetteEssai() : null);
 
   function carte(f) {
     const nom = f.fournisseur?.trim() || null;
@@ -219,7 +228,7 @@ export function rendreEcran(conteneur) {
       class: 'carte-affaire', tabIndex: 0, dataset: { facture: f.id }, 'aria-label': `Examiner la facture : ${titre}. ${p.texte}`,
       onclick: surOuverture(f), onkeydown: surOuverture(f),
     },
-    h('div', { class: 'carte-ligne' }, h('strong', { class: `carte-titre${nom ? '' : ' nom-inconnu'}` }, titre), boutonMenu(f)),
+    h('div', { class: 'carte-ligne' }, h('strong', { class: `carte-titre${nom ? '' : ' nom-inconnu'}` }, titre, essaiDe(f)), boutonMenu(f)),
     h('span', { class: 'carte-sous' }, icone('file-text', { taille: 12 }), `N° ${f.numero ?? '—'}`, etiquetteAvoir(f), ` · ${dateFr(f.date_facture)}`),
     h('span', { class: 'carte-sous' }, nomChantier(f)),
     h('div', { class: 'carte-pied' },
@@ -242,7 +251,7 @@ export function rendreEcran(conteneur) {
     const lignes = liste.map((f) => {
       const nom = f.fournisseur?.trim() || SANS_FOURNISSEUR;
       return h('tr', { class: 'ligne-liste', tabIndex: 0, dataset: { facture: f.id }, 'aria-label': `Examiner la facture : ${nom}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
-        h('td', {}, h('span', { class: `cellule-nom${f.fournisseur?.trim() ? '' : ' nom-inconnu'}` }, nom)),
+        h('td', {}, h('span', { class: `cellule-nom${f.fournisseur?.trim() ? '' : ' nom-inconnu'}` }, nom), essaiDe(f)),
         h('td', { dataset: { libelle: 'N°' } }, f.numero ?? '—', etiquetteAvoir(f)),
         h('td', { dataset: { libelle: 'Date' } }, dateFr(f.date_facture)),
         h('td', { dataset: { libelle: 'Chantier' } }, f.chantiers?.nom ?? SANS_CHANTIER),

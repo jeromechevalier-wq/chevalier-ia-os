@@ -5,6 +5,8 @@
 import { clientBase, actionsBase, connexionPrete } from '../../os/acces-base.js';
 import { avecTypeRetrait, estBaseSupabase, lireIbansFaux } from '../achatscommun/ibans-faux.js';
 import { creerGestesIban } from '../achatscommun/gestes-iban.js';
+import { creerDonneesFiche, lecturesFiche } from '../achatscommun/fiche-fournisseur-donnees.js';
+import { lireEssais } from '../achatscommun/essai.js';
 
 export const VUE_A_VERIFIER = 'fournisseurs_a_verifier';
 export const TABLE_CONFIRMATIONS = 'ibans_confirmes';
@@ -27,11 +29,12 @@ export async function lireFournisseurs() {
   const base = clientBase();
   // Le type du retrait d'une vérification (019) n'existe pas chez Supabase : jamais demandé à cette base.
   const colonnes = avecTypeRetrait(base, COLONNES_CONFIRMATION);
-  const [file, confirmations, noms, faux] = await Promise.all([
+  const [file, confirmations, noms, faux, essais] = await Promise.all([
     base.lire(VUE_A_VERIFIER, { colonnes: COLONNES_A_VERIFIER, tri: ['fournisseur_id', 'iban'] }),
     base.lire(TABLE_CONFIRMATIONS, { colonnes, tri: [{ col: 'confirme_le', asc: false }, 'id'] }),
     base.lire(TABLE_FOURNISSEURS, { colonnes: COLONNES_FOURNISSEUR, tri: ['id'] }),
     lireIbansFaux(base),
+    lireEssais(base), // A41 : jamais en échec (null = aucun fournisseur d'essai connu)
   ]);
   // Une liste des IBAN faux illisible (panne) : la lecture échoue (« Réessayer ») ; jamais un IBAN montré « vérifié » alors qu'il a peut-être été déclaré faux.
   if (faux === null) throw new Error('Lecture des IBAN faux impossible.');
@@ -41,6 +44,7 @@ export async function lireFournisseurs() {
     confirmations: confirmations.lignes.map((c) => ({ ...c, nom: nomDe.get(c.fournisseur_id) ?? null })),
     faux: faux.map((d) => ({ ...d, nom: nomDe.get(d.fournisseur_id) ?? null })),
     fournisseurs: noms.lignes,
+    essais,
     message: [...new Set([file, confirmations, noms].map((r) => r.message).filter(Boolean))].join(' '),
   };
 }
@@ -49,4 +53,14 @@ export async function lireFournisseurs() {
 export async function gestesIban() {
   await connexionPrete();
   return creerGestesIban({ actions: actionsBase(), supabase: estBaseSupabase(clientBase()) });
+}
+
+/**
+ * A53 (29/11/2026) : les données de LA fiche fournisseur commune des Achats (achatscommun/fiche-fournisseur-donnees.js), la même que dans le volet de l'application Factures.
+ * Ses lectures (fournisseurs, agences, vérifications d'IBAN, factures, IBAN faux, e-mails, mode d'emploi) ne partent qu'à l'ouverture d'une fiche ; ses écritures (Modifier,
+ * agences, gestes IBAN) passent par les actions métier existantes. Aucune porte nouvelle.
+ */
+export async function donneesFiche() {
+  await connexionPrete();
+  return creerDonneesFiche({ client: () => clientBase(), actions: () => actionsBase(), ...lecturesFiche(() => clientBase()) });
 }
