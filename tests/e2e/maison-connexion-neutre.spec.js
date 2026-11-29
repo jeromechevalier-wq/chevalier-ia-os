@@ -11,7 +11,7 @@ const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-
 const HOTE = new URL(FIRESTORE).host;
 const semer = (document, fiche) => semerFicheEmulateur({ projet: PROJET, hote: HOTE, document, fiche });
 const bouton = (page) => page.getByRole('button', { name: 'Se connecter avec Google' });
-const NOM = 'Chevalier IA - SCAB 04';
+const NOM = 'Chevalier IA - Maison Exemple';
 const ECRAN_NEUTRE = { personnes: [{ email: JEROME, nom: 'Alice Martin', portrait: '' }], comptes_jerome_seul: [], configuration_crm: 'neutre' };
 
 /** Aucune trace de Jérôme, de Charles ni de « Chevalier IA OS » dans la page. */
