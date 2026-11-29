@@ -9,7 +9,7 @@ import { analyserRoute, SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from 
 import {
   MESSAGE_NOM_PRIS, MESSAGE_SANS_SIREN_AGENCE, MESSAGES_FICHES,
   creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_A_VALIDER, MESSAGE_DEJA_ARCHIVEE, MESSAGE_PAS_ARCHIVEE, MESSAGE_INTROUVABLE,
-  MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN, MESSAGE_CLE_FIGEE, traduireErreurAchats,
+  MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN, MESSAGE_CLE_FIGEE, traduireErreurAchats, MESSAGE_ESSAI_RESERVE,
   FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
 } from '../functions/src/base/achats-base.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
@@ -73,12 +73,15 @@ function fausseBase(repondre = () => ({ rows: [] })) {
 const JETONS = {
   bon: { email: 'Lea@Exemple.fr', email_verified: true, role: 'authenticated', espace_base: ESPACE },
   autreEspace: { email: 'lea@exemple.fr', email_verified: true, role: 'authenticated', espace_base: 'autre-espace' },
+  // A41 : le compte de Jérôme (adresse d'exemple ; la vraie liste est COMPTES_BASE, injectée par functions/src/index.js) et un lecteur d'un client.
+  jerome: { email: 'Jerome@Exemple.fr', email_verified: true, role: 'authenticated', espace_base: ESPACE },
+  lecteur: { email: 'lecteur@exemple.fr', email_verified: true, role: 'authenticated', espace_base: ESPACE },
 };
 
-function monter({ base = fausseBase(), comptes = ['lea@exemple.fr'], config = async () => CONFIG, sansService = false } = {}) {
+function monter({ base = fausseBase(), comptes = ['lea@exemple.fr'], config = async () => CONFIG, sansService = false, comptesEssai = [] } = {}) {
   const evenements = [];
   const evenementsService = [];
-  const service = creerServiceAchatsBase({ lireConfiguration: config, ouvrirConnexion: base.ouvrir, estCompteAutorise: async (e) => comptes.includes(e), journal: (e) => evenementsService.push(e) });
+  const service = creerServiceAchatsBase({ lireConfiguration: config, ouvrirConnexion: base.ouvrir, estCompteAutorise: async (e) => comptes.includes(e), comptesEssai, journal: (e) => evenementsService.push(e) });
   const gestionnaire = creerGestionnaireBasePorte({
     lireConfiguration: config,
     lireCleN8n: async () => CLE_N8N,
@@ -478,6 +481,75 @@ describe('A15-1 gestes IBAN par la porte (I6)', () => {
     assert.deepEqual([r.statut, r.json().code, r.json().message], [409, 'cle_metier_figee', MESSAGE_CLE_FIGEE]);
     assert.ok(!r.corps.includes('designation') && !r.corps.includes('pg'), r.corps);
     assert.ok(base.sqls().includes('rollback'));
+  });
+});
+
+// ─── PR A41 (027) : la case « fournisseur d'essai », Jérôme seul (identité contrôlée côté serveur à chaque appel) ───
+describe('A41-3 la case « fournisseur d’essai » : seul Jérôme, par l’écran', () => {
+  const ID = '00000000-0000-4000-8000-0000000000a1';
+  const JEROME = ['jerome@exemple.fr'];
+  const essai = (valeur = true) => ({ id: ID, champs: { essai: valeur } });
+
+  test('A41-3 Jérôme (voie de l’écran, e-mail vérifié de la liste) coche et décoche : la fonction reçoit { essai } en jsonb', async () => {
+    for (const valeur of [true, false]) {
+      const p = monter({ comptes: ['lea@exemple.fr', 'jerome@exemple.fr'], comptesEssai: JEROME });
+      const r = await appeler(p, 'POST', '/action/modifier_fournisseur', { entetes: { ...NAV, Authorization: 'Bearer jerome' }, corps: essai(valeur) });
+      assert.equal(r.statut, 200, r.corps);
+      const appel = p.base.journal.find((j) => j.sql.includes('"modifier_fournisseur"'));
+      assert.deepEqual([appel.valeurs[1], appel.valeurs.at(-1), p.base.reglages()[4]], [JSON.stringify({ essai: valeur }), 'jerome@exemple.fr', 'ecran']);
+    }
+  });
+
+  test('A41-3 refus 1/4 : un éditeur d’un client (compte autorisé de la maison, pas Jérôme) → 403, base jamais ouverte', async () => {
+    const p = monter({ comptes: ['lea@exemple.fr'], comptesEssai: JEROME });
+    const r = await appeler(p, 'POST', '/action/modifier_fournisseur', { entetes: NAV, corps: essai() });
+    assert.deepEqual([r.statut, r.json().code, r.json().message], [403, 'essai_reserve', MESSAGE_ESSAI_RESERVE]);
+    assert.equal(p.base.ouvertures.n, 0);
+    // Le même éditeur garde le droit de changer le nom (A18 inchangée), mais pas avec la case dans la même demande.
+    assert.equal((await appeler(monter({ comptesEssai: JEROME }), 'POST', '/action/modifier_fournisseur', { entetes: NAV, corps: { id: ID, champs: { nom: 'Nom' } } })).statut, 200);
+    assert.equal((await appeler(monter({ comptesEssai: JEROME }), 'POST', '/action/modifier_fournisseur', { entetes: NAV, corps: { id: ID, champs: { nom: 'Nom', essai: false } } })).statut, 403);
+  });
+
+  test('A41-3 refus 2/4 : un lecteur d’un client → 403, base jamais ouverte', async () => {
+    const p = monter({ comptes: ['lea@exemple.fr', 'lecteur@exemple.fr'], comptesEssai: JEROME });
+    const r = await appeler(p, 'POST', '/action/modifier_fournisseur', { entetes: { ...NAV, Authorization: 'Bearer lecteur' }, corps: essai() });
+    assert.deepEqual([r.statut, r.json().code], [403, 'essai_reserve']);
+    assert.equal(p.base.ouvertures.n, 0);
+  });
+
+  test('A41-3 refus 3/4 : le jeton n8n (clé de la porte) → 403, base jamais ouverte', async () => {
+    const p = monter({ comptesEssai: JEROME });
+    const r = await appeler(p, 'POST', '/action/modifier_fournisseur', { entetes: N8N, corps: essai() });
+    assert.deepEqual([r.statut, r.json().code], [403, 'essai_reserve']);
+    assert.equal(p.base.ouvertures.n, 0);
+  });
+
+  test('A41-3 refus 4/4 : un assistant (Claude, ChatGPT, autre), même connecté avec le compte de Jérôme → refusé avant la base, plafond non consommé', async () => {
+    for (const voie of ['assistant', 'assistant_claude', 'assistant_chatgpt']) {
+      const base = fausseBase();
+      let plafond = 0;
+      const s = creerServiceAchatsBase({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, estCompteAutorise: async () => true, comptesEssai: JEROME });
+      await assert.rejects(s.executer({ voie, email: 'jerome@exemple.fr', avantEcriture: async () => { plafond += 1; } }, { action: 'modifier_fournisseur', ...essai() }), { statut: 403, code: 'essai_reserve' }, voie);
+      assert.deepEqual([base.ouvertures.n, plafond], [0, 0], voie);
+    }
+  });
+
+  test('A41-3 fermé par défaut : sans liste injectée, même Jérôme est refusé ; « essai » doit être un booléen (texte, null, nombre : 400)', async () => {
+    const p = monter({ comptes: ['jerome@exemple.fr'] });
+    assert.equal((await appeler(p, 'POST', '/action/modifier_fournisseur', { entetes: { ...NAV, Authorization: 'Bearer jerome' }, corps: essai() })).statut, 403);
+    for (const v of ['oui', null, 1]) {
+      const q = monter({ comptes: ['jerome@exemple.fr'], comptesEssai: JEROME });
+      const r = await appeler(q, 'POST', '/action/modifier_fournisseur', { entetes: { ...NAV, Authorization: 'Bearer jerome' }, corps: { id: ID, champs: { essai: v } } });
+      assert.equal(r.statut, 400, String(v));
+      assert.equal(q.base.ouvertures.n, 0);
+    }
+    // La base refuse aussi hors de l'écran (027) : son code est traduit.
+    assert.deepEqual([traduireErreurAchats(erreurPg('essai_reserve')).statut, traduireErreurAchats(erreurPg('essai_reserve')).message], [403, MESSAGE_ESSAI_RESERVE]);
+  });
+
+  test('A41-3 functions/src/index.js injecte la liste du compte de Jérôme (COMPTES_BASE) dans le service de la porte', () => {
+    const index = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
+    assert.match(index, /comptesEssai: COMPTES_BASE/);
   });
 });
 
