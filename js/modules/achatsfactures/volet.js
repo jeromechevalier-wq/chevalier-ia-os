@@ -21,7 +21,7 @@ import { dateFr, nomFournisseur, SANS_FOURNISSEUR, DUREE_MESSAGE } from './logiq
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { etiquetteEssai } from '../achatscommun/essai.js';
 import { fournirClients } from '../achatscommun/clients-chantiers.js';
-import { PHRASE_ARTICLE_FOURNISSEUR } from '../achatscommun/cles-metier.js';
+import { PHRASE_ARTICLE_FOURNISSEUR, LIBELLE_CODE_CREATION } from '../achatscommun/cles-metier.js';
 import { PHRASE_IBAN } from '../achatscommun/gestes-iban.js';
 import { creerFicheFournisseur, pastille, titreFiche } from '../achatscommun/fiche-fournisseur.js';
 import { initiales, correspond, verifierChantierFiche, verifierChantierCreation, champsChantierModifies, LIBELLE_STATUT_CHANTIER, OBJET_DU_VOLET, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi,
@@ -346,7 +346,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
       return;
     }
     const lignesChantier = [
-        { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: x.nom ?? '—', modifiable: true }, { cle: 'code', champBase: 'code', libelle: 'Code', valeur: x.code ?? '—', modifiable: true },
+        { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: x.nom ?? '—', modifiable: true }, { cle: 'code', champBase: 'code', libelle: 'Code', valeur: x.code ?? '—' }, // A40 : le code ne change jamais (cadenas de CHAMPS_SOUS_CADENAS)
         { cle: 'client', champBase: 'client', libelle: 'Client', valeur: x.client ?? '—', modifiable: true, suggestions: fournirClients(() => cache.chantiers.lignes ?? []) }, { cle: 'adresse', champBase: 'adresse', libelle: 'Adresse', valeur: x.adresse ?? '—', modifiable: true },
         { cle: 'statut', champBase: 'statut', libelle: 'Statut', valeur: LIBELLE_STATUT_CHANTIER[x.statut] ?? x.statut ?? '—' },
     ];
@@ -445,7 +445,8 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
   }
 
   /**
-   * « Nouveau chantier » (bouton « + Chantier », 28/11/2026) : nom (obligatoire), code (facultatif : vide = attribué par la base), client, adresse ; statut « en préparation ».
+   * « Nouveau chantier » (bouton « + Chantier », 28/11/2026) : nom (obligatoire), code (facultatif : vide = attribué par la base ;
+   * il ne pourra plus être changé ensuite, A40), client, adresse ; statut « en préparation ».
    * Le mode d'emploi des champs ne s'applique pas ici (comme « Nouveau fournisseur »). Après la création : la liste est relue, puis la fiche du nouveau chantier s'ouvre
    * (retrouvé par `chantier_id` ; sans `chantier_id` dans la réponse, par son nom exact, comme « + Fournisseur ») ; s'il n'est pas dans la liste relue (relecture en échec), on revient
    * à la liste avec le message « Chantier créé ». Refus de la base ou de n8n : le message sous le formulaire, la saisie est gardée.
@@ -459,7 +460,8 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
       mode: 'creation', libelleEnregistrer: 'Enregistrer',
       lignes: [
         { cle: 'nom', libelle: 'Nom', valeur: '', modifiable: true, placeholder: 'Nom du chantier' },
-        { cle: 'code', libelle: 'Code', valeur: '', modifiable: true, placeholder: 'Facultatif' },
+        // A40 : le code se tape (facultatif) À LA CRÉATION seulement ; vide = attribué par la base ; ensuite il ne change jamais (fiche : cadenas).
+        { cle: 'code', libelle: LIBELLE_CODE_CREATION, valeur: '', modifiable: true, placeholder: 'Facultatif' },
         { cle: 'client', libelle: 'Client', valeur: '', modifiable: true, placeholder: 'Nom du client', suggestions: fournirClients(() => cache.chantiers.lignes ?? []) },
         { cle: 'adresse', libelle: 'Adresse', valeur: '', modifiable: true, placeholder: 'Adresse du chantier' },
       ],

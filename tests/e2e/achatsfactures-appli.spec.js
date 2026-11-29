@@ -510,7 +510,8 @@ test('6 fiche chantier : lecture, « Modifier », « Enregistrer » / « Annuler
   await expect(fiche(page).locator('[data-action="enregistrer-fiche"]')).toHaveText('Enregistrer');
   await expect(fiche(page).locator('[data-action="annuler-fiche"]')).toHaveText('Annuler');
   // Texte long (règle commune du 27/11/2026) : une valeur lue sur plusieurs lignes (l'adresse, sur ordinateur) devient un champ sur plusieurs lignes (textarea) de la même hauteur.
-  await expect(fiche(page).locator('input, textarea')).toHaveCount(4);
+  await expect(fiche(page).locator('input, textarea')).toHaveCount(3); // nom, client, adresse (A40 : le code reste affiché, avec son cadenas)
+  await expect(fiche(page).locator('[data-ligne="code"] [data-role="cadenas"]')).toBeVisible();
   await expect(fiche(page).locator('[data-champ="client"]')).toHaveValue('Client fictif'); // modifiable sur place, avec sa valeur
   // LA MISE EN PAGE NE BOUGE PAS : mêmes positions et mêmes tailles, au demi-pixel, pour les libellés, les cases de valeur et les lignes.
   expect(await boites(fiche(page).locator('dt'))).toEqual(libellesAvant);
@@ -1254,12 +1255,12 @@ test('MD2 mode d\'emploi de la base : « + Fournisseur » retiré si la base ne 
   await capturer(page, info, 'MD2-fiche-cadenas-phrase');
   await fiche(page).locator('[data-action="modifier-fiche"]').click();
   await expect(fiche(page).locator('[data-champ="nom"]')).toHaveCount(0); // cadenassé : pas de champ
-  await expect(fiche(page).locator('input, textarea')).toHaveCount(3);
+  await expect(fiche(page).locator('input, textarea')).toHaveCount(2); // A40 : le code non plus n'a pas de champ
   await expect(fiche(page).locator('[data-ligne="nom"] [data-role="cadenas"]')).toBeVisible();
   await capturer(page, info, 'MD2-fiche-modification-cadenas');
-  await fiche(page).locator('[data-champ="code"]').fill('CH-2');
+  await fiche(page).locator('[data-champ="client"]').fill('Client MD2');
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
-  await expect.poll(async () => (await gestesPorte(page)).find((c) => c.action === 'modifier_chantier')?.champs).toEqual({ code: 'CH-2' }); // le nom cadenassé n'est jamais envoyé
+  await expect.poll(async () => (await gestesPorte(page)).find((c) => c.action === 'modifier_chantier')?.champs).toEqual({ client: 'Client MD2' }); // le nom cadenassé n'est jamais envoyé
   expect(await sansDefilementHorizontal(page)).toBe(true);
   // L'autre porte de création, le bandeau « Nouveau fournisseur détecté » de la facture, suit aussi la base : pas de bouton « Ajouter ».
   await volet(page).locator('[data-action="fermer-volet"]').click();
@@ -1279,10 +1280,11 @@ for (const [nom, modeEmploi, quand] of [['MD3a', null, 'ancienne base (maison de
     await page.waitForTimeout(300); // le temps que la réponse soit traitée : rien ne doit changer
     await expect(volet(page).locator('[data-action="nouveau-fournisseur"]')).toBeVisible(); // « + Fournisseur » comme aujourd'hui
     await ficheChantier(page);
-    await expect(fiche(page).locator('[data-role="cadenas"]')).toHaveCount(0);
+    await expect(fiche(page).locator('[data-role="cadenas"]')).toHaveCount(1); // A40 : seul le code, figé dans l'écran (comme le SIREN), avec ou sans mode d'emploi
+    await expect(fiche(page).locator('[data-ligne="code"] [data-role="cadenas"]')).toHaveCount(1);
     await expect(page.locator('[role="alert"]:visible, .erreur:visible, [data-etat="erreur"], .toast')).toHaveCount(0); // aucun message d'erreur, ni dans le volet ni sur l'écran (pas de « Reconnecte-toi »)
     await fiche(page).locator('[data-action="modifier-fiche"]').click();
-    await expect(fiche(page).locator('input, textarea')).toHaveCount(4); // nom, code, client, adresse : comme aujourd'hui
+    await expect(fiche(page).locator('input, textarea')).toHaveCount(3); // nom, client, adresse : comme avant, sauf le code (A40)
     await capturer(page, info, `${nom}-sans-mode-d-emploi`);
   });
 }
@@ -1367,14 +1369,16 @@ test('PC1 bis la base dit « chantiers.creer = false » : « + Chantier » est c
   await capturer(page, info, 'PC1-bis-sans-plus-chantier');
 });
 
-test('PC2 formulaire « Nouveau chantier » : nom, code, client, adresse ; le nom est obligatoire ; « Annuler » ramène à la liste sans rien écrire', async ({ page }, info) => {
+test('PC2 formulaire « Nouveau chantier » : nom, code (A40 : facultatif, « ne pourra plus être changé »), client, adresse ; le nom est obligatoire ; « Annuler » ramène à la liste sans rien écrire', async ({ page }, info) => {
   await ouvrirAppli(page);
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirVolet(page);
   await nouveauChantier(page);
   await expect(volet(page).locator('[data-role="volet-onglets"]')).toHaveCount(0); // « ← » et la croix seulement
-  await expect(fiche(page).locator('dt')).toHaveText(['Nom', 'Code', 'Client', 'Adresse']);
+  await expect(fiche(page).locator('dt')).toHaveText(['Nom', 'Code (facultatif, ne pourra plus être changé)', 'Client', 'Adresse']);
   await expect(fiche(page).locator('input, textarea')).toHaveCount(4);
+  await expect(fiche(page).locator('[data-champ="code"]')).toBeVisible(); // A40 : le code se tape encore à la création (décision prise seul, à confirmer par Jérôme)
+  await expect(fiche(page).locator('[data-champ="code"]')).toBeEditable();
   await expect(fiche(page).locator('[data-champ="code"]')).toHaveAttribute('placeholder', 'Facultatif');
   await expect(fiche(page).locator('[data-role="cadenas"]')).toHaveCount(0);
   await capturer(page, info, 'PC2-formulaire-nouveau-chantier');
@@ -1433,14 +1437,16 @@ test('PC4 refus de la base ou de n8n : le message clair sous le formulaire, la s
   await ouvrirAppli(page);
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirVolet(page);
-  await page.evaluate(() => { window.__faux.refusChantier = 'Ce code de chantier existe déjà : choisis-en un autre ou laisse le champ vide.'; });
+  await page.evaluate(() => { window.__faux.refusChantier = 'Ce chantier existe déjà : choisis un autre nom.'; });
   await nouveauChantier(page);
   await fiche(page).locator('[data-champ="nom"]').fill('Maison fictive refusée');
+  await fiche(page).locator('[data-champ="client"]').fill('Client fictif refusé');
   await fiche(page).locator('[data-champ="code"]').fill('CH-1');
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
-  await expect(fiche(page).locator('[data-erreur="fiche"]')).toHaveText('Ce code de chantier existe déjà : choisis-en un autre ou laisse le champ vide.');
+  await expect(fiche(page).locator('[data-erreur="fiche"]')).toHaveText('Ce chantier existe déjà : choisis un autre nom.');
   await expect(volet(page)).toHaveAttribute('data-vue', 'nouveau');
   await expect(fiche(page).locator('[data-champ="nom"]')).toHaveValue('Maison fictive refusée');
+  await expect(fiche(page).locator('[data-champ="client"]')).toHaveValue('Client fictif refusé');
   await expect(fiche(page).locator('[data-champ="code"]')).toHaveValue('CH-1');
   await expect(fiche(page).locator('[data-action="enregistrer-fiche"]')).toBeEnabled();
   await capturer(page, info, 'PC4-refus-formulaire-garde');
@@ -1608,7 +1614,7 @@ test('T2 texte long (règle commune) : au clic la fiche s\'ouvre et montre le te
   const lignesAvant = await relatives();
   await fiche(page).locator('[data-action="modifier-fiche"]').click();
   await expect(fiche(page).locator('textarea[data-champ="nom"]')).toHaveValue(LONG_CH); // valeur longue : champ sur plusieurs lignes, texte entier
-  await expect(fiche(page).locator('input[data-champ="code"]')).toHaveValue('CH-1'); // valeur courte : champ d'une ligne, comme avant
+  await expect(fiche(page).locator('[data-ligne="code"] .af-valeur')).toHaveText('CH-1'); // A40 : le code reste affiché, jamais un champ
   expect(await relatives()).toEqual(lignesAvant); // la mise en page ne bouge pas, même avec des textes longs
   await capturer(page, info, 'T2-fiche-chantier-modification-texte-long');
   // Un texte collé sur plusieurs lignes est enregistré sur UNE ligne (aucun retour à la ligne n'arrive dans la base).

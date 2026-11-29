@@ -13,11 +13,13 @@
 //  1. voies : liste fermée (VOIES_ACHATSBASE) ; voies d'assistant : e-mail parmi les comptes autorisés de la maison (estCompteAutorise injecté), FERMÉ par défaut,
 //     contrôlé avant de lire la configuration et avant d'ouvrir la base ;
 //  2. actions : liste fermée (ACTIONS_ACHATSBASE) ; ajouter une action = UNE ligne de DEFINITIONS + ses tests (A18 : fiches fournisseur et agence, articles de référence ;
-//     A1 du 29/11/2026 : accepter, refuser, rouvrir, relier, créer une agence, créer et modifier un chantier, les 4 gestes des articles, qui quittent n8n) ;
+//     A1 du 29/11/2026 : accepter, refuser, rouvrir, relier, créer une agence, créer et modifier un chantier, les 4 gestes des articles, qui quittent n8n ;
+//     A32 du 29/11/2026 : changer le chantier d'une facture déjà reliée, sans la rouvrir, porte seulement : n8n ne le fait pas ;
+//     A43 b du 29/11/2026 : défaire tout un groupe d'articles en un geste) ;
 //     une action « personne » (IBAN, décisions sur une facture, rapprochements) est refusée à n8n AVANT la base (décision de Jérôme du 29/11/2026 :
 //     n8n n'accepte ni ne refuse une facture) ;
 //  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères, nombre, date, alertes…) AVANT d'ouvrir la base ;
-//  4. la RÈGLE reste dans la base (fonctions SQL de 005, 019, 021, 022 : facture « à valider », déjà archivée, agence, chantier, doublon…) : ce fichier n'en recopie aucune ;
+//  4. la RÈGLE reste dans la base (fonctions SQL de 005, 019, 021, 022, 026 : facture « à valider », déjà archivée, agence, chantier, doublon…) : ce fichier n'en recopie aucune ;
 //     le SQL est fabriqué par porte-requetes.js (sqlRpc : nom contrôlé par le catalogue, valeurs en paramètres) ;
 //  5. erreurs traduites par le code `detail` de la base (carte fermée DETAILS_REFUS), jamais le texte de `pg` ;
 //  6. journal : action, statut, code, durée ; jamais d'e-mail, d'identifiant, de valeur ni de message de `pg`.
@@ -40,6 +42,9 @@ export const MESSAGE_INTROUVABLE = 'Facture introuvable.';
 export const MESSAGE_PERSONNE = 'Ce geste demande une personne.';
 // A17 (migration 020) : une clé métier sous cadenas (SIRET d'une agence déjà rempli, article du fournisseur, SIREN connu). La colonne (hint de la base) n'est jamais montrée.
 export const MESSAGE_CLE_FIGEE = 'Ce champ ne change plus après sa création.';
+// A40 (décision de Jérôme du 29/11/2026) : le code d'un chantier (CH-0001…) est donné par la base et ne change jamais. La porte refuse la clé `code` de
+// modifier_chantier AVANT la base (toutes les voies : écran, assistants, n8n) ; la base le refuse aussi (migration 025, cle_metier_figee, même phrase ici).
+export const MESSAGE_CODE_CHANTIER_FIGE = 'Le code d’un chantier ne change jamais : il est donné à sa création.';
 // Les gestes IBAN (A15-1) : mots du lexique IBAN de docs/consignes-ui.md (IBAN vérifié, IBAN faux… ; jamais « confirmer », « révoquer »).
 export const MESSAGES_IBAN = Object.freeze({
   qui_obligatoire: [403, MESSAGE_PERSONNE],
@@ -131,7 +136,10 @@ export const MESSAGES_GESTES = Object.freeze({
   rouverture_facture_archivee: [409, 'Cette facture est archivée : sors-la d’abord des archives pour la rouvrir.'],
   liaison_facture_non_acceptee: [409, 'Seule une facture acceptée se relie à un chantier après coup.'],
   liaison_facture_archivee: [409, 'Cette facture est archivée : sors-la d’abord des archives pour la relier à un chantier.'],
-  facture_deja_reliee: [409, 'Cette facture est déjà reliée à un chantier. Pour la changer, rouvre-la puis accepte-la de nouveau.'],
+  facture_deja_reliee: [409, 'Cette facture est déjà reliée à un chantier. Pour la changer, utilise « Changer de chantier ».'],
+  // A32 (026) : changer le chantier d'une facture déjà reliée.
+  facture_sans_chantier: [409, 'Cette facture n’a pas encore de chantier : relie-la d’abord à un chantier.'],
+  meme_chantier: [409, 'C’est déjà le chantier de cette facture : choisis-en un autre.'],
   chantier_nom_obligatoire: [409, 'Le nom du chantier est obligatoire.'],
   chantier_code_obligatoire: [409, 'Le code du chantier ne peut pas être vide.'],
   chantier_code_deja_pris: [409, 'Ce code de chantier est déjà utilisé : choisis-en un autre.'],
@@ -146,6 +154,9 @@ export const MESSAGES_GESTES = Object.freeze({
   deja_rapproche: [409, 'Cet article a déjà un rapprochement : la suggestion refusée ne peut pas être reprise. Recharge la liste.'],
   rapprochement_introuvable: [409, 'Cet article n’a plus de rapprochement (la liste a changé entre-temps) : recharge la liste.'],
   rapprochement_non_valide: [409, 'Ce rapprochement n’est pas encore validé : il n’y a rien à dissocier. Tu peux refuser la suggestion à la place.'],
+  // A43 b (029) : un groupe ne reste jamais avec un seul article.
+  groupe_a_relire: [409, 'Le groupe a changé depuis l’ouverture de la fenêtre. Rouvre-le pour voir ses articles à jour.'],
+  groupe_un_seul_article: [409, 'Il ne resterait qu’un seul article dans ce groupe. Pour le sortir, défais tout le groupe : décoche les articles, puis « Oui, défaire le groupe ».'],
   // Proposées (n8n n'en avait pas : mots à valider par Jérôme, docs/lexique.md).
   unite_differente: [409, 'Cet article de référence existe déjà avec une autre unité.'],
   alertes_invalides: [400, 'Les alertes envoyées ne sont pas valides : recharge la page puis réessaie.'],
@@ -168,7 +179,7 @@ export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
  * Sortes : 'uuid' (obligatoire), 'uuid?' (facultatif : absent ou null), 'iban' (texte de 1 à 64 caractères : la base le normalise et le contrôle),
  * 'texte' (3 à 500 caractères après les espaces du bord : la base refait le contrôle), 'texte?' (absent, null ou 'texte'), 'court' / 'court?' (200 caractères au plus),
  * 'adresse?' (300 au plus, comme n8n), 'nombre?' (nombre fini), 'date?' (AAAA-MM-JJ qui existe), 'coefficient' (nombre fini de 0,000001 à 1 000 000, jamais un texte),
- * 'alertes' (absentes, ou 20 objets { code, niveau orange | rouge, message } au plus), 'champs' (A18), 'champs_libres' (modifier_chantier),
+ * 'alertes' (absentes, ou 20 objets { code, niveau orange | rouge, message } au plus), 'uuids' (A43 b : 1 à 200 uuid sans doublon), 'champs' (A18), 'champs_libres' (modifier_chantier),
  * 'booleen?' (absent, null, true ou false ; jamais un texte), 'raisons?' (A31 : absent, null, ou 1 à 3 codes distincts parmi RAISONS_ALERTE : cle_fausse, verifie_ailleurs et, depuis A71, faux_ailleurs). `malgre` (A31) : la fonction appelée, et ses arguments en plus, quand la demande porte
  * `malgre_alerte: true`.
  * `personne: true` : refusée à n8n avant la base. `rend` : le nom de l'identifiant créé (une valeur), ou { nom rendu: [colonne, 'uuid' | 'booleen'] } (une ligne).
@@ -268,6 +279,11 @@ const DEFINITIONS = Object.freeze({
     fonction: 'relier_facture_chantier', personne: true,
     cles: Object.freeze({ facture_id: 'uuid', chantier_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_chantier_id: d.chantier_id }),
   }),
+  // A32 (026) : remplacer le chantier d'une facture acceptée déjà reliée, sans la rouvrir (la décision ne bouge pas). Une personne seulement.
+  changer_chantier: Object.freeze({
+    fonction: 'changer_chantier_facture', personne: true,
+    cles: Object.freeze({ facture_id: 'uuid', chantier_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_chantier_id: d.chantier_id }),
+  }),
   creer_agence: Object.freeze({
     fonction: 'creer_agence_et_fournisseur', refusSansCode: 'agence_non_creee',
     rend: Object.freeze({ agence_id: Object.freeze(['agence_id', 'uuid']), fournisseur_id: Object.freeze(['entreprise_id', 'uuid']), existait: Object.freeze(['existait', 'booleen']) }),
@@ -280,8 +296,10 @@ const DEFINITIONS = Object.freeze({
     args: (d) => ({ p_nom: d.nom, p_code: d.code ?? null, p_client: d.client ?? null, p_adresse: d.adresse ?? null, p_budget_ht: d.budget_ht ?? null, p_statut: d.statut ?? null,
       p_date_debut: d.date_debut ?? null, p_date_fin_prevue: d.date_fin_prevue ?? null }),
   }),
+  // A40 : `champsFiges` = les clés de `champs` refusées avant la base (le code ne change jamais).
   modifier_chantier: Object.freeze({
     fonction: 'modifier_chantier', cles: Object.freeze({ id: 'uuid', champs: 'champs_libres' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
+    champsFiges: Object.freeze(['code']),
   }),
   valider_rapprochement: Object.freeze({
     fonction: 'valider_rapprochement', personne: true, cleEtrangere: 'article_introuvable',
@@ -296,6 +314,12 @@ const DEFINITIONS = Object.freeze({
   }),
   dissocier_rapprochement: Object.freeze({
     fonction: 'dissocier_rapprochement', personne: true, cles: Object.freeze({ article_fournisseur_id: 'uuid' }), args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id }),
+  }),
+  // A43 b (029) : défaire TOUT un groupe (tous les articles validés d'une référence) en un seul appel, une seule transaction ; mêmes contrôles que dissocier.
+  // article_fournisseur_ids : les articles que la personne a vus ; la base refuse (groupe_a_relire) si les validés ne sont pas exactement ceux-là (relecture Fable).
+  defaire_groupe: Object.freeze({
+    fonction: 'defaire_groupe', personne: true, cles: Object.freeze({ article_reference_id: 'uuid', article_fournisseur_ids: 'uuids' }),
+    args: (d) => ({ p_article_reference_id: d.article_reference_id, p_article_fournisseur_ids: d.article_fournisseur_ids }),
   }),
 });
 /** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null ; A41 : `essai` est un booléen (vrai ou faux, rien d'autre).
@@ -320,6 +344,8 @@ const alertesPermises = (v) => v === undefined || v === null || (Array.isArray(v
   && ['code', 'message'].every((k) => typeof a[k] === 'string' && a[k].length >= 1 && a[k].length <= 300)));
 const valeurPermise = (sorte, v) => {
   if (sorte === 'uuid') return typeof v === 'string' && UUID.test(v);
+  // A43 b : une liste de 1 à 200 identifiants (uuid), sans doublon.
+  if (sorte === 'uuids') return Array.isArray(v) && v.length >= 1 && v.length <= 200 && v.every((x) => typeof x === 'string' && UUID.test(x)) && new Set(v.map((x) => x.toLowerCase())).size === v.length;
   if (sorte === 'uuid?') return v === undefined || v === null || (typeof v === 'string' && UUID.test(v));
   if (sorte === 'iban') return typeof v === 'string' && v.trim().length >= 1 && v.length <= 64;
   if (sorte === 'texte') return typeof v === 'string' && v.trim().length >= 3 && v.trim().length <= 500;
@@ -370,6 +396,13 @@ const DETAILS_PAR_ACTION = Object.freeze({
   refuser_facture: Object.freeze({ motif_obligatoire: MESSAGES_MOTIF.refuser_facture }),
   rouvrir_facture: Object.freeze({ motif_obligatoire: MESSAGES_MOTIF.rouvrir_facture }),
   relier_chantier: Object.freeze({ chantier_introuvable: [409, 'Ce chantier est introuvable.'] }),
+  changer_chantier: Object.freeze({
+    chantier_introuvable: [409, 'Ce chantier est introuvable.'],
+    liaison_facture_non_acceptee: [409, 'Seule une facture acceptée change de chantier.'],
+    liaison_facture_archivee: [409, 'Cette facture est archivée : sors-la d’abord des archives pour changer son chantier.'],
+  }),
+  // A40 : le seul champ cadenassé d'un chantier est son code (migration 025).
+  modifier_chantier: Object.freeze({ cle_metier_figee: [409, MESSAGE_CODE_CHANTIER_FIGE] }),
   // A48 et A49 : un IBAN tapé à la main n'a pas été « mal lu » ; un SIRET tapé a une clé de contrôle.
   saisir_iban: Object.freeze({ iban_invalide: [400, MESSAGE_IBAN_SAISI_INVALIDE], iban_declare_faux: [409, MESSAGE_IBAN_SAISI_FAUX] }),
   creer_fournisseur: Object.freeze({ iban_invalide: [400, MESSAGE_IBAN_SAISI_INVALIDE], siret_invalide: [400, 'Ce SIRET n\'est pas valide : vérifie-le chiffre par chiffre.'] }),
@@ -491,6 +524,8 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     const def = DEFINITIONS[action];
     if (!objetSimple(demande) || Object.keys(d).some((k) => k !== 'action' && !Object.hasOwn(def.cles, k))) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     if (Object.entries(def.cles).some(([k, sorte]) => !valeurPermise(sorte, d[k]))) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    // A40 : un champ qui ne change jamais (le code d'un chantier) est refusé ici, même s'il porte la valeur actuelle.
+    if (def.champsFiges && Object.keys(d.champs).some((k) => def.champsFiges.includes(k))) refuser(new ErreurPorte(409, 'chantier_code_fige', MESSAGE_CODE_CHANTIER_FIGE));
     // Les gestes d'une personne (IBAN, décisions, rapprochements) : jamais par n8n (la base exige un e-mail dans confirme_par, decide_par, valide_par…).
     if (def.personne && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));
 
