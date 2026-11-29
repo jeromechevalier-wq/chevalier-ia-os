@@ -4,6 +4,7 @@
 import { etatIban, normaliserIban } from '../achatsfactures/controles.js';
 import { dateFr } from './dates.js';
 import { champSousCadenas, cadenasFerme } from './cles-metier.js';
+import { etatAvecBase, etatBaseConnu } from './ibans-saisis.js';
 
 const FUSEAU = 'Europe/Paris';
 const JOUR_MS = 24 * 3600 * 1000;
@@ -81,7 +82,7 @@ export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutes
   const vu = (iban) => {
     const i = normaliserIban(iban);
     if (!i) return null;
-    if (!vus.has(i)) vus.set(i, { iban: i, vuLe: null, factureId: null, factureLe: null, saisi: false });
+    if (!vus.has(i)) vus.set(i, { iban: i, vuLe: null, factureId: null, factureLe: null, saisi: false, saisies: [] });
     return vus.get(i);
   };
   for (const f of mesFactures ?? []) {
@@ -94,10 +95,14 @@ export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutes
   for (const c of mesVerifs ?? []) { const x = vu(c.iban); if (x) x.vuLe = plusRecente(x.vuLe, c.confirme_le); }
   for (const d of mesFaux ?? []) { const x = vu(d.iban); if (x) x.vuLe = plusRecente(x.vuLe, d.declare_le); }
   // A48 (028) : un IBAN saisi à la main (RIB reçu à part) ; son état se calcule comme celui d'un IBAN lu (jamais vérifié d'office). `saisi` : la fiche le dit.
-  for (const s of mesSaisis ?? []) { const x = vu(s.iban); if (x) { x.vuLe = plusRecente(x.vuLe, s.saisi_le); x.saisi = true; } }
+  for (const s of mesSaisis ?? []) { const x = vu(s.iban); if (x) { x.vuLe = plusRecente(x.vuLe, s.saisi_le); x.saisi = true; x.saisies.push(s); } }
   return [...vus.values()].map((x) => {
-    const vuAilleurs = (toutesFactures ?? []).some((f) => f.fournisseur_siren && fo.siren && f.fournisseur_siren !== fo.siren && normaliserIban(f.iban_normalise) === x.iban);
-    const e = etatIban({ iban: x.iban, siren: fo.siren, verifications: toutesVerifs, faux: tousFaux, vuAilleurs });
+    // A71 (033) : pour un IBAN saisi dont la base a écrit l'état (vue v_ibans_saisis_etat), « vu sur la facture d'un autre fournisseur » n'est pas recalculé :
+    // l'état de la base est pris (etatAvecBase). Sans lui (033 pas installée, Supabase, panne), le calcul d'avant.
+    const parLaBase = x.saisi && etatBaseConnu(x.saisies);
+    const vuAilleurs = !parLaBase && (toutesFactures ?? []).some((f) => f.fournisseur_siren && fo.siren && f.fournisseur_siren !== fo.siren && normaliserIban(f.iban_normalise) === x.iban);
+    const calcule = etatIban({ iban: x.iban, siren: fo.siren, verifications: toutesVerifs, faux: tousFaux, vuAilleurs });
+    const e = parLaBase ? etatAvecBase(calcule, x.saisies) : calcule;
     return { iban: x.iban, etat: e.etat, code: e.code, raison: e.raison, vuLe: x.vuLe, verifieLe: e.verification?.confirme_le ?? null, declareLe: e.declaration?.declare_le ?? null,
       factureId: x.factureId, verificationId: e.verification?.id ?? null, facturesLues: mesFactures != null, saisi: x.saisi };
   }).sort((a, b) => rangIban(a.etat) - rangIban(b.etat) || instantDe(b.vuLe) - instantDe(a.vuLe) || a.iban.localeCompare(b.iban));
