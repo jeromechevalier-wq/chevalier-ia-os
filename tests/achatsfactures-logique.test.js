@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import { expect, espion } from './_expect-achatsfactures.js';
 import {
-  CRITERES_VIDES, filtrer, lireTri, normaliser, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, texteTete, totaux, trier, triApresClicColonne, valeursDeFiltre,
+  CRITERES_VIDES, CRITERES_TRI, centimesSaisis, colonneFiltree, jourParis, filtrer, lireTri, normaliser, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, texteTete, totaux, trier, triApresClicColonne, valeursDeFiltre,
   dateFr, dateHeureFr, estAvoir, eurosFacture, montantSigne, dateJourFichier, DUREE_ANNULATION, MESSAGE_ERREUR_PAR_DEFAUT, annulerArchivage, archiverPuisRelire, textesArchivage,
 } from '../js/modules/achatsfactures/logique.js';
 import { BOM, construireCsv, ENTETES_FACTURES, facturesCsv, formaterCellule, nombreCsv, nomFichierExport, protegerFormule, TEXTE_RIEN_A_EXPORTER } from '../js/modules/achatsfactures/export-csv.js';
@@ -468,4 +468,85 @@ describe('F7. cleEntreprise : le SIRET de l’agence d’abord, sinon le SIREN l
   test('F7c. ni l’un ni l’autre, ou SIREN mal formé : null', () => { for (const v of [null, '', '7328', '73282932A']) expect(cleEntreprise(null, v)).toBeNull() })
 })
 
+}
+// A39 (29/11/2026) : l'écran Factures en « vue table » : chaque colonne se filtre selon son type (contient, de … à …, du … au …, valeurs, Tous / Oui / Non), se trie,
+// et l'entonnoir de son en-tête est en couleur quand elle est filtrée. Les mêmes critères servent au Kanban et à la Liste (une seule fonction `filtrer`).
+{
+let n = 0
+const f = (o = {}) => ({ id: `t${++n}`, fournisseur: 'Point Q', numero: 'FA-1', date_facture: '2026-11-10', montant_ttc: 120, statut: 'a_valider', date_decision: null, chantiers: null, type_document: 'facture', ...o })
+const jour = (v) => v.split('-').reverse().join('/')
+const liste = [
+  f({ id: 'a', numero: 'FA-2026-0412', montant_ttc: 1541.4, statut: 'a_valider' }),
+  f({ id: 'b', numero: 'L-88213', montant_ttc: 120, statut: 'acceptee', date_decision: '2026-11-12T10:00:00Z' }),
+  f({ id: 'c', numero: null, montant_ttc: null, statut: 'refusee', date_decision: '2026-10-31T23:30:00Z' }), // 1er novembre à Paris
+  f({ id: 'd', numero: 'AV-1', montant_ttc: 20, type_document: 'avoir', statut: 'acceptee', date_decision: '2026-11-02T09:00:00Z' }),
+]
+const pastilles = { a: { niveau: 'danger', rouge: true }, b: { niveau: 'neutre' }, c: { niveau: 'danger', rouge: false }, d: { niveau: 'ok' } }
+const ids = (c, ctx) => filtrer(liste, { ...CRITERES_VIDES, ...c }, ctx).map((x) => x.id)
+
+describe('A39 vue table : types de groupes de la colonne', () => {
+  test('A39-1 « contient » (N°) : sans casse ni accents ; une facture sans numéro ne passe pas', () => {
+    expect(ids({ numero: 'fa-2026' })).toEqual(['a'])
+    expect(ids({ numero: '  ' })).toEqual(['a', 'b', 'c', 'd'])
+    expect(ids({ numero: '8' })).toEqual(['b'])
+  })
+  test('A39-2 « de … à … » (Montant TTC) : bornes comprises, virgule acceptée, un avoir compte en négatif, sans montant : exclue', () => {
+    expect(ids({ montantDe: '120' })).toEqual(['a', 'b'])
+    expect(ids({ montantA: '120,00' })).toEqual(['b', 'd'])
+    expect(ids({ montantA: '0' })).toEqual(['d'])
+    expect(ids({ montantDe: '100', montantA: '200' })).toEqual(['b'])
+    expect(ids({ montantDe: 'abc' })).toEqual(['a', 'b', 'c', 'd']) // illisible : pas de filtre
+  })
+  test('A39-3 « du … au … » (Décidée le) : jour de Paris, bornes comprises ; une facture pas encore décidée ne passe pas', () => {
+    expect(ids({ decideeDu: '2026-11-01' })).toEqual(['b', 'c', 'd'])
+    expect(ids({ decideeDu: '2026-11-01', decideeAu: '2026-11-01' })).toEqual(['c'])
+    expect(ids({ decideeAu: '2026-11-02' })).toEqual(['c', 'd'])
+  })
+  test('A39-4 « Tous / Oui / Non » (Contrôles : un point à vérifier)', () => {
+    expect(ids({ controles: 'oui' }, { pastilles })).toEqual(['a', 'c'])
+    expect(ids({ controles: 'non' }, { pastilles })).toEqual(['b', 'd'])
+    expect(ids({ controles: '' }, { pastilles })).toEqual(['a', 'b', 'c', 'd'])
+    expect(ids({ controles: 'oui' })).toEqual([]) // pastilles inconnues : aucune facture n'a de point à vérifier
+  })
+  test('A39-5 valeurs (Statut) : plusieurs à la fois, « ou » dans le groupe, « et » entre les groupes', () => {
+    expect(ids({ statuts: ['acceptee', 'refusee'] })).toEqual(['b', 'c', 'd'])
+    expect(ids({ statuts: ['acceptee'], montantDe: '50' })).toEqual(['b'])
+  })
+  test('A39-6 l’entonnoir est en couleur seulement sur la colonne filtrée', () => {
+    const c = { ...CRITERES_VIDES, numero: 'FA', statuts: ['acceptee'], montantDe: 'x' }
+    const filtrees = ['fournisseur', 'numero', 'date', 'chantier', 'montant', 'statut', 'decision', 'controles'].filter((col) => colonneFiltree(c, col))
+    expect(filtrees).toEqual(['numero', 'statut'])
+    expect(colonneFiltree({ ...CRITERES_VIDES, au: '2026-11-01' }, 'date')).toBe(true)
+    expect(colonneFiltree({ ...CRITERES_VIDES, decideeDu: '2026-11-01' }, 'decision')).toBe(true)
+    expect(colonneFiltree({ ...CRITERES_VIDES, controles: 'non' }, 'controles')).toBe(true)
+    expect(colonneFiltree({ ...CRITERES_VIDES, montantA: '0' }, 'montant')).toBe(true)
+  })
+  test('A39-7 pastilles sous la barre, dans l’ordre des colonnes, et retrait une à une', () => {
+    const c = { ...CRITERES_VIDES, numero: ' FA ', montantDe: '100', montantA: '200,5', statuts: ['refusee'], decideeDu: '2026-11-01', decideeAu: '2026-11-30', controles: 'oui' }
+    const p = pastillesFiltres(c, jour)
+    expect(p.map((x) => x.libelle.replace(/\s/g, ' '))).toEqual([
+      'N° contient « FA »', 'Montant à partir de 100,00 €', 'Montant jusqu’à 200,50 €', 'Statut : Refusée', 'Décidée depuis le 01/11/2026', 'Décidée jusqu’au 30/11/2026', 'Contrôles : un point à vérifier',
+    ])
+    expect(nombreFiltres(c)).toBe(7)
+    expect(nombreFiltres(p.reduce((x, q) => retirerCritere(x, q), c))).toBe(0)
+    expect(nombreFiltres({ recherche: '', fournisseurs: [], chantiers: [], du: '', au: '' })).toBe(0) // ancienne forme des critères : rien ne casse
+  })
+  test('A39-8 tri de la colonne Contrôles : anomalie, à vérifier, rien de spécial, tout va bien ; sans pastille en dernier', () => {
+    expect(trier(liste, { critere: 'controles', sens: 'asc' }, { pastilles }).map((x) => x.id)).toEqual(['a', 'c', 'b', 'd'])
+    expect(trier(liste, { critere: 'controles', sens: 'desc' }, { pastilles }).map((x) => x.id)).toEqual(['d', 'b', 'c', 'a'])
+    expect(trier(liste, { critere: 'controles', sens: 'asc' }).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd'])
+    expect(lireTri('controles:asc')).toEqual({ critere: 'controles', sens: 'asc' })
+  })
+  test('A39-9 chaque colonne du tableau a son critère de tri', () => {
+    for (const col of ['fournisseur', 'numero', 'date', 'chantier', 'montant', 'statut', 'decision', 'controles']) expect(CRITERES_TRI.some((c) => c.id === col)).toBe(true)
+    expect(trier(liste, { critere: 'decision', sens: 'desc' }).map((x) => x.id)).toEqual(['b', 'd', 'c', 'a'])
+    expect(trier(liste, { critere: 'statut', sens: 'asc' }).map((x) => x.id)).toEqual(['a', 'b', 'd', 'c'])
+  })
+  test('A39-10 jour de Paris d’un horodatage, montant saisi en centimes', () => {
+    expect(jourParis('2026-10-31T23:30:00Z')).toBe('2026-11-01')
+    expect(jourParis(null)).toBeNull()
+    expect(centimesSaisis('1 000,5')).toBe(100050)
+    expect(centimesSaisis('')).toBeNull()
+  })
+})
 }
