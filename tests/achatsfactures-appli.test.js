@@ -10,7 +10,7 @@ import {
   preparerModeEmploi, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi, OBJET_DU_VOLET, titreAlerteIban, TITRE_ALERTE_IBAN,
 } from '../js/modules/achatsfactures/logique-appli.js';
 import { creerDonneesAppli } from '../js/modules/achatsfactures/donnees-appli.js';
-import { possibilites, corpsExact, corpsFaux, messageApres, reponseMax, creerGestesIban, avecBouton, RAISON_DEJA_VERIFIE, RAISON_FACTURES_NON_LUES, PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, RAISON_SANS_FACTURE, RAISON_DEJA_FAUX, RAISON_INVALIDE, RAISON_AILLEURS, RAISON_SUPABASE } from '../js/modules/achatscommun/gestes-iban.js';
+import { possibilites, corpsExact, corpsFaux, messageApres, reponseMax, creerGestesIban, avecBouton, RAISON_DEJA_VERIFIE, RAISON_FACTURES_NON_LUES, PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, RAISON_SANS_FACTURE, RAISON_DEJA_FAUX, RAISON_INVALIDE, RAISON_AILLEURS, RAISON_SUPABASE, AVERTISSEMENT_CLE, AVERTISSEMENT_AILLEURS, MESSAGE_AVERTISSEMENT_NON_ACCEPTE } from '../js/modules/achatscommun/gestes-iban.js';
 // Le TEST (pas l'écran) lit le module Chantiers : il vérifie que la copie de logique-appli.js reste identique à l'original.
 import { verifierChantier as verifierChantierOrigine, corpsCreationChantier as corpsCreationOrigine } from '../js/modules/achatschantiers/logique.js';
 
@@ -222,7 +222,7 @@ describe('lectures et actions du volet (faux client : aucune table nouvelle, seu
     assert.equal(lu.agences.length, 1);
     assert.deepEqual(lu.ibans, []);
     for (const l of lectures) { assert.ok(Array.isArray(l.options.colonnes) && l.options.colonnes.length > 0 && !l.options.colonnes.includes('*'), l.table); assert.ok(l.options.tri?.length, l.table); }
-    assert.deepEqual([...new Set(lectures.map((l) => l.table))].sort(), ['chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs', 'ibans_confirmes', 'ibans_faux']);
+    assert.deepEqual([...new Set(lectures.map((l) => l.table))].sort(), ['chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs', 'ibans_confirmes', 'ibans_faux', 'ibans_saisis']); // + A48 (028)
     assert.deepEqual(lu.faux, []);
     const panne = await faux({ panne: ['ibans_confirmes', 'factures', 'ibans_faux'] }).d.lireFournisseurs();
     assert.equal(panne.ibans, null);
@@ -427,7 +427,8 @@ describe('« + Chantier » dans le volet (PC1 à PC5)', () => {
     assert.match(volet, /const PLUS = \{ fournisseurs: \['nouveau-fournisseur', 'Fournisseur'\], chantiers: \['nouveau-chantier', 'Chantier'\], articles: \['nouvel-article', 'Article'\] \};/);
     assert.match(volet, /plusSelonModeEmploi\(modeEmploi, OBJET_DU_VOLET\[quoi\], !!PLUS\[quoi\]\)/);
     assert.match(volet, /const sansPlus = \(quoi\) => \{ if \(!PLUS\[quoi\]\) return null;/);
-    assert.match(volet, /onclick: \(\) => \(onglet === 'articles' \? void nouvelArticle\(\) : ouvrirNouveau\(null, onglet\)\)/);
+    // A49 : « + Fournisseur » ouvre la fenêtre commune derrière la porte ; chez Supabase, le formulaire d'avant.
+    assert.match(volet, /onclick: \(\) => \(onglet === 'articles' \? void nouvelArticle\(\) : onglet === 'fournisseurs' && peutModifierFiches\(\) \? void nouveauFournisseur\(\) : ouvrirNouveau\(null, onglet\)\)/);
     assert.doesNotMatch(volet, /appelerActionMetier/, 'aucune écriture directe dans le volet : tout passe par donnees-appli.js');
     const mode = preparerModeEmploi([{ objet: 'chantiers', creer: false, phrase_sans_creer: 'Phrase fictive.' }], []);
     assert.deepEqual(plusSelonModeEmploi(mode, 'chantiers', true), { montrer: false, phrase: 'Phrase fictive.' });
@@ -548,8 +549,10 @@ describe('gestes IBAN communs (achatscommun/gestes-iban.js)', () => {
     assert.deepEqual(possibilites(cible()), { exact: { ok: true, raison: null }, faux: { ok: true, raison: null } });
     assert.equal(possibilites(cible({ factureId: null })).exact.raison, RAISON_SANS_FACTURE);
     assert.equal(possibilites(cible({ etat: { etat: 'faux', code: 'declare_faux', raison: 'x' } })).faux.raison, RAISON_DEJA_FAUX);
-    assert.equal(possibilites(cible({ iban: 'FR7630006000011234567890188' })).exact.raison, RAISON_INVALIDE);
-    assert.equal(possibilites(cible({ etat: { etat: 'suspect', code: 'verifie_ailleurs', raison: 'x' } })).exact.raison, RAISON_AILLEURS);
+    // A31 : la clé fausse et « déjà vérifié ailleurs » ne grisent plus « L'IBAN est exact » (voir A31-1) ; un format impossible, si.
+    assert.equal(possibilites(cible({ iban: 'FR76' })).exact.raison, RAISON_INVALIDE);
+    assert.equal(possibilites(cible({ iban: 'FR76' })).faux.raison, RAISON_INVALIDE);
+    assert.equal(RAISON_AILLEURS, 'Cet IBAN est déjà vérifié pour un autre fournisseur : appelle avant toute chose.');
     assert.equal(possibilites(cible(), { supabase: true }).faux.raison, RAISON_SUPABASE);
     assert.equal(possibilites(cible({ verificationId: 'v1' }), { supabase: true }).faux.ok, true);
   });
@@ -585,6 +588,53 @@ describe('gestes IBAN communs (achatscommun/gestes-iban.js)', () => {
     const s = corpsExact(cible({ etat: { etat: 'suspect', code: 'vu_ailleurs', raison: 'Cet IBAN apparaît aussi sur la facture d’un autre fournisseur' } }), 'Comptable du fournisseur');
     assert.equal(s.moyen_verification, 'IBAN suspect (Cet IBAN apparaît aussi sur la facture d’un autre fournisseur) : Comptable du fournisseur');
     assert.deepEqual(corpsFaux(cible({ factureId: null }), 'Le fournisseur dit que ce n’est pas son compte'), { fournisseur_id: 'fo1', iban: 'FR7630006000011234567890189', reponse: 'Le fournisseur dit que ce n’est pas son compte' });
+  });
+  // A31 (demande de Jérôme du 29/11/2026) : un IBAN suspect garde ses deux boutons ; « L'IBAN est exact » porte l'avertissement de sa raison.
+  const CLE_FAUSSE = 'FR7630006000011234567890188';
+  const suspectCle = () => cible({ iban: CLE_FAUSSE, etat: { etat: 'suspect', code: 'invalide', raison: 'Cet IBAN n’est pas valide : il a peut-être été mal lu' } });
+  const suspectAilleurs = () => cible({ etat: { etat: 'suspect', code: 'verifie_ailleurs', raison: 'Cet IBAN est vérifié pour un autre fournisseur' } });
+  test('A31-1 suspect par clé fausse : les deux boutons restent cliquables ; « L’IBAN est exact » porte l’avertissement de la clé de contrôle', () => {
+    assert.deepEqual(possibilites(suspectCle()), { exact: { ok: true, raison: null, avertissements: [AVERTISSEMENT_CLE], alertes: ['cle_fausse'] }, faux: { ok: true, raison: null } });
+    assert.equal(AVERTISSEMENT_CLE, 'La clé de contrôle de cet IBAN ne correspond pas : il a peut-être été mal lu. As-tu appelé le fournisseur pour en être sûr ?');
+    // Chez Supabase (webhook sans drapeau) : « L'IBAN est exact » reste grisé, avec la raison.
+    assert.deepEqual(possibilites(suspectCle(), { supabase: true }).exact, { ok: false, raison: RAISON_SUPABASE });
+  });
+  test('A31-1 suspect déjà vérifié ailleurs : les deux boutons restent cliquables ; « L’IBAN est exact » porte l’avertissement « déjà vérifié pour un autre fournisseur »', () => {
+    assert.deepEqual(possibilites(suspectAilleurs()), { exact: { ok: true, raison: null, avertissements: [AVERTISSEMENT_AILLEURS], alertes: ['verifie_ailleurs'] }, faux: { ok: true, raison: null } });
+    assert.equal(AVERTISSEMENT_AILLEURS, 'Cet IBAN est déjà vérifié pour un autre fournisseur : as-tu appelé le fournisseur pour en être sûr ?');
+    // Les deux raisons à la fois : les deux avertissements.
+    const deux = cible({ iban: CLE_FAUSSE, etat: { etat: 'suspect', code: 'verifie_ailleurs', raison: 'x' } });
+    assert.deepEqual(possibilites(deux).exact.avertissements, [AVERTISSEMENT_AILLEURS, AVERTISSEMENT_CLE]);
+    assert.deepEqual(possibilites(deux).exact.alertes, ['verifie_ailleurs', 'cle_fausse']);
+    assert.deepEqual(corpsExact(deux, 'Standard', { malgreAlerte: true }).raisons_alerte, ['verifie_ailleurs', 'cle_fausse'], 'A31-2 : la liste des raisons montrées part avec le corps');
+    // Les autres cas ne changent pas : facture manquante, IBAN faux, IBAN vérifié.
+    assert.equal(possibilites(cible({ factureId: null, etat: suspectAilleurs().etat })).exact.raison, RAISON_SANS_FACTURE);
+    assert.equal(possibilites(cible({ iban: CLE_FAUSSE, etat: { etat: 'faux', code: 'declare_faux', raison: 'x' } })).exact.raison, RAISON_DEJA_FAUX);
+    assert.equal(possibilites(cible({ iban: CLE_FAUSSE, etat: { etat: 'faux', code: 'declare_faux', raison: 'x' } })).faux.raison, RAISON_DEJA_FAUX);
+  });
+  test('A31-2 sans « Confirmer » de l’avertissement, rien ne part ; avec, le corps porte malgre_alerte: true (et jamais pour un IBAN sans alerte)', async () => {
+    assert.throws(() => corpsExact(suspectCle(), 'M. Martin au 04 00 00 00 00'), new RegExp(MESSAGE_AVERTISSEMENT_NON_ACCEPTE.replace(/[«»()?]/g, '.')));
+    assert.throws(() => corpsExact(suspectAilleurs(), 'M. Martin au 04 00 00 00 00', { malgreAlerte: false }));
+    const c = corpsExact(suspectCle(), 'M. Martin au 04 00 00 00 00', { malgreAlerte: true });
+    assert.deepEqual(c, { fournisseur_id: 'fo1', iban: CLE_FAUSSE, facture_id: 'fa1', moyen_verification: 'IBAN suspect (Cet IBAN n’est pas valide : il a peut-être été mal lu) : M. Martin au 04 00 00 00 00', malgre_alerte: true, raisons_alerte: ['cle_fausse'] });
+    assert.equal(corpsExact(suspectAilleurs(), 'Standard', { malgreAlerte: true }).malgre_alerte, true);
+    assert.deepEqual(corpsExact(suspectAilleurs(), 'Standard', { malgreAlerte: true }).raisons_alerte, ['verifie_ailleurs']);
+    assert.equal('malgre_alerte' in corpsExact(cible(), 'Standard', { malgreAlerte: true }), false, 'un IBAN sans alerte : corps inchangé');
+    assert.equal('raisons_alerte' in corpsExact(cible(), 'Standard', { malgreAlerte: true }), false);
+    const appels = [];
+    const g = creerGestesIban({ actions: { appelerActionMetier: async (nom, corps) => { appels.push([nom, corps]); return { ok: true }; } } });
+    await assert.rejects(() => g.exact(suspectAilleurs(), 'Standard'), /Confirmer/);
+    assert.equal(appels.length, 0, 'A31-2 : rien n’est écrit sans « Confirmer »');
+    await g.exact(suspectAilleurs(), 'Standard du fournisseur', { malgreAlerte: true });
+    assert.deepEqual(appels, [['confirmer_iban', { fournisseur_id: 'fo1', iban: 'FR7630006000011234567890189', facture_id: 'fa1', moyen_verification: 'IBAN suspect (Cet IBAN est vérifié pour un autre fournisseur) : Standard du fournisseur', malgre_alerte: true, raisons_alerte: ['verifie_ailleurs'] }]]);
+    // Supabase : jamais de drapeau envoyé (bouton grisé, et le geste refuse).
+    const s = creerGestesIban({ actions: { appelerActionMetier: async (nom, corps) => { appels.push([nom, corps]); return { ok: true }; } }, supabase: true });
+    await assert.rejects(() => s.exact(suspectAilleurs(), 'Standard', { malgreAlerte: true }), new RegExp(RAISON_SUPABASE.replace('.', '\\.')));
+    assert.equal(appels.length, 1);
+  });
+  test('A31-4 « L’IBAN est faux » sur un IBAN suspect par clé fausse : la même question qu’aujourd’hui, le corps part sans drapeau', () => {
+    assert.deepEqual(corpsFaux(suspectCle(), 'Le gérant dit que ce n’est pas son compte'), { fournisseur_id: 'fo1', iban: CLE_FAUSSE, facture_id: 'fa1', reponse: 'Le gérant dit que ce n’est pas son compte' });
+    assert.throws(() => corpsFaux(cible({ iban: 'FR76' }), 'Raison'), new RegExp(RAISON_INVALIDE.replace(/[()]/g, '.')));
   });
   test('G3 les mots du lexique', () => {
     assert.equal(PHRASE_IBAN, 'L\'IBAN ne se tape pas ici : il est lu sur les factures, puis vérifié avec « J\'ai vérifié / J\'ai appelé » (L\'IBAN est exact, L\'IBAN est faux, Le fournisseur a changé d\'IBAN).');
@@ -699,5 +749,22 @@ describe('V6 V7 V8 V10 A18 : logique et lectures des fiches modifiables', async 
       { action: 'renommer_reference', champs: { article_reference_id: 'r1', nom: 'Ciment gris' } },
     ]);
     assert.deepEqual(await d.lireReferences(), [{ id: 'r1', nom: 'Ciment', unite_reference: 'sac', actif: true }]);
+  });
+});
+
+describe('A48 volet : un IBAN saisi à la main (028)', () => {
+  test('A48-3 la fiche montre l’IBAN saisi « IBAN à vérifier », marqué saisi à la main, vérifiable sans facture ; sans IBAN en cours, rien à montrer', () => {
+    const SAISI = 'FR7619901000010000000000113';
+    const lu = { fournisseurs: [{ id: 'fo9', siren: '123456782', nom: 'Matériaux Essai' }], agences: [], ibans: [], faux: [], factures: [], saisis: [{ id: 's1', fournisseur_id: 'fo9', siren: '123456782', iban: SAISI, origine: 'fiche', saisi_le: '2026-11-29T08:00:00Z' }] };
+    const [fo] = fournisseursDuVolet(lu);
+    assert.equal(fo.montre.iban, SAISI);
+    assert.equal(fo.montre.etat, 'a_verifier');
+    assert.equal(fo.montre.saisi, true);
+    const p = possibilites({ fournisseurId: 'fo9', iban: SAISI, etat: { etat: 'a_verifier' }, factureId: null, saisi: true });
+    assert.equal(p.exact.ok, true);
+    const [sans] = fournisseursDuVolet({ ...lu, saisis: [] });
+    assert.equal(sans.montre, null);
+    const [illisibles] = fournisseursDuVolet({ ...lu, saisis: null });
+    assert.equal(illisibles.montre, null, 'IBAN saisis illisibles : rien d’inventé');
   });
 });

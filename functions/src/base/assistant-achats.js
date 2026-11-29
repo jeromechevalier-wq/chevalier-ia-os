@@ -53,7 +53,7 @@ export const DUREE_LIEN_PDF_S = DUREE_LIEN_MAX_S;
 export const COLONNES_LISTE = ['id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_ttc', 'statut', 'archivee_le', 'type_document', 'chantier_id', 'extraction_erreur', 'created_at', 'date_decision', 'decide_par', 'archivee_par'];
 export const COLONNES_FACTURE = ['id', 'chantier_id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par',
   'fichier_path', 'email_expediteur', 'created_at', 'extraction', 'extraction_erreur', 'alertes_a_la_decision', 'acceptee_malgre_alerte', 'motif_acceptation', 'fournisseur_siren', 'numero_normalise',
-  'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht', 'archivee_le', 'archivee_par', 'courriel_id'];
+  'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht', 'archivee_le', 'archivee_par', 'courriel_id', 'email_message_id'];
 /** Jamais rendus à l'assistant : l'analyse brute du PDF, le chemin du fichier, les alertes figées à la décision.
  * L'identité des personnes qui ont décidé ou archivé (decide_par, archivee_par) était cachée aussi : Jérôme a levé ce garde-fou le 28/11/2026 (« Oui, montre ») ; elle est rendue (decidePar, archiveePar). */
 export const COLONNES_JAMAIS_RENDUES = Object.freeze(['extraction', 'fichier_path', 'alertes_a_la_decision']);

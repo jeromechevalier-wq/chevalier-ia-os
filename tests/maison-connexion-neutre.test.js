@@ -12,12 +12,12 @@ const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 
 beforeEach(() => { oublierPublic(); viderComptesMaison(); });
 
 test('1 nom_espace dans « public » : connexion neutre, le nom de la maison remplace « Chevalier IA OS »', () => {
-  retenirPublic({ mode_crm: true, nom_espace: '  Chevalier IA -   SCAB 04 ' });
+  retenirPublic({ mode_crm: true, nom_espace: '  Chevalier IA -   Maison Exemple ' });
   assert.equal(connexionNeutre(), true);
   assert.equal(maisonNeutre(), true);
-  assert.equal(nomEspaceMaison(), 'Chevalier IA - SCAB 04');
-  assert.equal(nomAfficheMaison(), 'Chevalier IA - SCAB 04');
-  assert.equal(nomEspaceRacine('Chevalier IA OS'), 'Chevalier IA - SCAB 04');
+  assert.equal(nomEspaceMaison(), 'Chevalier IA - Maison Exemple');
+  assert.equal(nomAfficheMaison(), 'Chevalier IA - Maison Exemple');
+  assert.equal(nomEspaceRacine('Chevalier IA OS'), 'Chevalier IA - Maison Exemple');
 });
 
 test('2 connexion_neutre seul : page neutre, titre « Votre espace »', () => {

@@ -113,7 +113,8 @@ export const agencesProposables = (toutes) => toutes.filter((a) => a.actif && !a
 
 export const libelleAgence = (a) => {
   const nom = a.fournisseur?.nom ?? 'Fournisseur inconnu';
-  const lieu = [a.nom_agence, a.ville].filter(Boolean).join(' · ');
+  // A49 : une agence créée sans SIRET porte sa ville pour nom ; la ville ne s'écrit alors qu'une fois.
+  const lieu = [a.nom_agence, a.ville].filter((x, i, t) => x && (i === 0 || String(x).toLowerCase() !== String(t[0] ?? '').toLowerCase())).join(' · ');
   return lieu ? `${nom} · ${lieu}` : nom;
 };
 

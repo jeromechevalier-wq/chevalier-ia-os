@@ -94,7 +94,7 @@
 .controle-ok .controle-icone { color: var(--succes); }
 .controle-alerte .controle-icone { color: var(--attention); }
 .controle-anomalie .controle-icone { color: var(--retard); }
-.controle-indisponible .controle-icone, .controle-bientot { color: var(--texte2); }
+.controle-indisponible .controle-icone, .controle-sans_objet .controle-icone, .controle-bientot { color: var(--texte2); }
 .controle-explique { padding: var(--esp-3) 0; border-top: 1px solid var(--bordure); }
 .controle-explique p { margin: var(--esp-1) 0; }
 .dialogue-controles .dialogue-corps, .dialogue-courriel .dialogue-corps { max-height: 70vh; overflow-y: auto; }
@@ -124,3 +124,5 @@
   .champs-lus { grid-template-columns: 1fr; }
   .page-examiner { overflow-x: clip; }
 }
+/* A41 : la case « Fournisseur d'essai » de la fiche fournisseur (compte de Jérôme seulement) */
+.af-case-essai { display: flex; align-items: center; gap: 8px; margin: 12px 0; }

@@ -71,7 +71,12 @@ export function controleTotaux(x, avoir = false) {
 }
 
 // ---------- 2. SIRET du fournisseur ----------
-export function controleSiret(x) {
+/** A41 (29/11/2026) : phrase du contrôle SIRET pour un fournisseur d'essai (case de la fiche fournisseur, migration 027 ; seul le titulaire la coche). */
+export const PHRASE_SIRET_ESSAI = 'Fournisseur d’essai : annuaire non consulté.';
+/** `essai` (A41) : le fournisseur de la facture est un fournisseur d'essai (fictif, scripts/facture-essai.js). Son SIRET (au bon format) n'est pas cherché dans l'annuaire :
+ *  vert, avec PHRASE_SIRET_ESSAI, seulement quand l'annuaire a répondu « inconnu » (trouve === false). Garde-fou : jamais pour une entreprise que l'annuaire a TROUVÉE
+ *  (une vraie entreprise cochée par erreur garde le contrôle normal), ni quand l'annuaire était en panne ou non interrogé (« non fait »). */
+export function controleSiret(x, essai = false) {
   const base = { id: 'siret', titre: 'SIRET du fournisseur' };
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Analyse non disponible pour cette facture.' };
   const siret = x.fournisseur.siret?.replace(/\s/g, '') ?? '';
@@ -84,6 +89,8 @@ export function controleSiret(x) {
   }
   if (!siretValide(siret)) return { ...base, etat: 'anomalie', phrase: `Le SIRET ${siret} n’est pas valide (numéro impossible).` };
   const a = x.annuaire;
+  // Relecture Fable (PR 830) : vert « essai » seulement si l'annuaire a répondu « inconnu » ; annuaire en panne ou non interrogé = « non fait », comme pour les autres.
+  if (essai === true && a?.interroge && a.disponible !== false && a.trouve === false) return { ...base, etat: 'ok', essai: true, phrase: PHRASE_SIRET_ESSAI };
   if (!a || !a.interroge || a.disponible === false) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Ce contrôle n’a pas été fait (l’annuaire officiel était indisponible).' };
   if (a.trouve === false) return { ...base, etat: 'anomalie', phrase: `Le SIRET ${siret} n’existe pas dans l’annuaire officiel des entreprises.` };
   if (a.actif === false) return { ...base, etat: 'anomalie', phrase: `Cette entreprise est fermée (${a.denomination ?? siret}) dans l’annuaire officiel.` };
@@ -123,6 +130,13 @@ export function controleDestinataire(x, identite = null) {
   }
   if (!d.nom && !d.adresse) return { ...base, etat: 'indisponible', phrase: 'Le destinataire n’a pas pu être lu sur la facture.' };
   return { ...base, etat: 'anomalie', phrase: `La facture est adressée à « ${d.nom ?? 'inconnu'} », pas à ${identite.nom}.` };
+}
+
+/** A41 : le fournisseur de la facture est-il un fournisseur d'essai ? `essais` : { sirens: Set } lu à part (achatscommun/essai.js), ou null (colonne absente, illisible : non). */
+export function factureDeFournisseurEssai(f, essais) {
+  if (!essais?.sirens?.size) return false;
+  const siren = f?.fournisseur_siren ?? sirenDe(f?.extraction ?? null);
+  return !!siren && essais.sirens.has(siren);
 }
 
 // ---------- 4. Doublon ----------
@@ -359,10 +373,19 @@ function partage(f, ailleurs, memeFournisseur, ibansConfirmes, ibansFaux) {
 // ---------- 8. Adresse d'envoi ----------
 const adresseMail = (v) => (v ?? '').trim().toLowerCase() || null;
 
-/** Signal faible (jamais une preuve). Référence : adresses d'envoi des factures ACCEPTÉES du même SIREN. */
+/** A41 : phrase d'un contrôle « sans objet » (facture déposée à la main par « + Facture » : il n'y a pas d'e-mail d'envoi à comparer). */
+export const PHRASE_ADRESSE_SANS_OBJET = 'Sans objet : facture déposée à la main, sans e-mail d’envoi.';
+/** Une facture déposée à la main : aucun courriel relié (courriel_id LU et vide), aucun identifiant de message (email_message_id LU et vide) et aucune adresse d'envoi.
+ *  Une colonne non lue (undefined) : on ne sait pas, donc non (relecture Fable de la PR 830 : une vraie facture venue par e-mail ne passe jamais « sans objet »). */
+const luEtVide = (v) => v !== undefined && !String(v ?? '').trim();
+export const estDeposeeALaMain = (f) => f?.courriel_id === null && luEtVide(f?.email_message_id) && !adresseMail(f?.email_expediteur);
+
+/** Signal faible (jamais une preuve). Référence : adresses d'envoi des factures ACCEPTÉES du même SIREN.
+ *  A41 : une facture déposée à la main est « sans objet » (état `sans_objet` : ni vert, ni orange, ni rouge, ni « non fait » ; il ne compte pas dans le score). */
 export function controleAdresseEnvoi(f, memeFournisseur) {
   const base = { id: 'adresse-envoi', titre: 'Adresse d’envoi' };
   const adresse = adresseMail(f.email_expediteur);
+  if (!adresse && estDeposeeALaMain(f)) return { ...base, etat: 'sans_objet', phrase: PHRASE_ADRESSE_SANS_OBJET };
   if (!adresse) return { ...base, etat: 'indisponible', phrase: 'Adresse d’envoi non connue pour cette facture.' };
   if (!(f.fournisseur_siren ?? sirenDe(f.extraction))) return { ...base, etat: 'indisponible', phrase: 'SIRET du fournisseur non lu : impossible de retrouver ses factures précédentes.' };
   if (memeFournisseur === null) return { ...base, etat: 'indisponible', phrase: 'Vérification indisponible : les factures précédentes de ce fournisseur n’ont pas pu être lues.' };
@@ -405,21 +428,22 @@ export function problemeLecture(f) {
 }
 
 /** Les neuf vérifications actives (les quatre dernières avant « Lignes » ont besoin des autres factures : même fournisseur, ou même IBAN chez un autre fournisseur ; « Lignes » a besoin des lignes lues, null si leur lecture a échoué).
- *  `identite` : voir `controleDestinataire` (null = destinataire non vérifié). `ibansFaux` : IBAN déclarés faux (019 ; [] si la table n'existe pas, null si sa lecture a échoué). */
-export function controlerFacture(f, memeFournisseur, ailleursIban, lignes, ibansConfirmes, identite = null, ibansFaux = []) {
+ *  `identite` : voir `controleDestinataire` (null = destinataire non vérifié). `ibansFaux` : IBAN déclarés faux (019 ; [] si la table n'existe pas, null si sa lecture a échoué).
+ *  `fournisseurEssai` (A41) : le fournisseur de la facture est coché « fournisseur d'essai » (voir controleSiret). */
+export function controlerFacture(f, memeFournisseur, ailleursIban, lignes, ibansConfirmes, identite = null, ibansFaux = [], { fournisseurEssai = false } = {}) {
   const x = f.extraction_erreur ? null : f.extraction;
   const probleme = problemeLecture(f);
-  const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x), controleDestinataire(x, identite)];
+  const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai), controleDestinataire(x, identite)];
   const lues = probleme ? liste.map((c) => ({ ...c, phrase: probleme })) : liste;
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memeFournisseur);
-  const e = { id: f.id, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, email_expediteur: f.email_expediteur, extraction: x };
+  const e = { id: f.id, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, email_expediteur: f.email_expediteur, courriel_id: f.courriel_id, email_message_id: f.email_message_id, extraction: x };
   const ibans = [controleIban(e), controleIbanHistorique(e, memeFournisseur, ibansConfirmes, ibansFaux), controleIbanPartage(e, ailleursIban, memeFournisseur, ibansConfirmes, ibansFaux)];
   return [...lues, doublon, ...ibans.map((c) => (probleme ? { ...c, phrase: probleme } : c)), controleAdresseEnvoi(e, memeFournisseur), controleLignes(f, lignes)];
 }
 
 /** Phrase de synthèse en haut des vérifications. Ne dit jamais « facture sûre ». `decidee` : facture déjà acceptée ou refusée (plus de « avant d’accepter »). */
 export function synthese(controles, decidee = false) {
-  const actifs = controles.filter((c) => !c.bientot);
+  const actifs = controles.filter((c) => !c.bientot && c.etat !== 'sans_objet'); // A41 : un contrôle sans objet n'est ni un point ni une vérification manquante
   const anomalies = actifs.filter((c) => c.etat === 'anomalie').length;
   const points = anomalies + actifs.filter((c) => c.etat === 'alerte' || (c.aConfirmer && c.etat === 'indisponible')).length;
   const grises = actifs.filter((c) => c.etat === 'indisponible' && !c.aConfirmer).length;

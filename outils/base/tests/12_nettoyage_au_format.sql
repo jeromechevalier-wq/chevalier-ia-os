@@ -1,4 +1,4 @@
--- 12 : la migration 010 met les anciennes valeurs au format des listes fermées (base de test SCAB 04), sans rien inventer,
+-- 12 : la migration 010 met les anciennes valeurs au format des listes fermées (base de test Maison Exemple), sans rien inventer,
 -- seulement quand l'e-mail de Jérôme est donné au moment de la jouer, et en laissant une trace au journal. Données INVENTÉES.
 \ir aides.inc
 set role porte;
