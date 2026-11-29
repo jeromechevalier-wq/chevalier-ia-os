@@ -385,7 +385,7 @@ test('C12 Réglages > Devis 0.2.0 > « Sauvegarde du catalogue » : deux fichier
   const [dlA] = await Promise.all([page.waitForEvent('download'), section.locator('[data-action="exporter-articles"]').click()]);
   expect(dlA.suggestedFilename()).toMatch(/^catalogue-articles-\d{4}-\d{2}-\d{2}\.csv$/);
   const csvA = (await readFile(await dlA.path(), 'utf8')).replace(/^﻿/, '').split('\r\n');
-  expect(csvA[0]).toBe('Libellé;Code;Famille;Sous-famille;Unité;Type;Prix d’achat HT;Marge (%);Prix de vente HT;TVA (%);Référence;Marque;Adresse de la page produit;Actif;Créé le;Modifié le');
+  expect(csvA[0]).toBe('Libellé;Code;Famille;Sous-famille;Unité;Type;Prix d’achat HT;Marge;Prix de vente HT;TVA (%);Référence;Marque;Adresse de la page produit;Actif;Créé le;Modifié le');
   expect(csvA).toContain('Prise double;PR-01;Fournitures;Électricité;u;Fourniture;100,00;;120,00;20,00;;Marque A;;Oui;01/11/2026;20/11/2026');
   expect(csvA.some((l) => l.startsWith('Prisé murale ancienne;') && l.includes(';Non;'))).toBe(true);
   expect(csvA.join('\n')).not.toMatch(/fam-1|a1;|\ba4\b/);

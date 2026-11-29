@@ -21,7 +21,7 @@ const CATALOGUE = [
 ];
 
 describe('O1 fiche d\'un ouvrage : champs cachés, aide, création', () => {
-  test('O1 Prix d\'achat HT et Marge (%) cachés pour un ouvrage, jamais envoyés ; un article simple garde tous ses champs', () => {
+  test('O1 Prix d\'achat HT et Marge cachés pour un ouvrage, jamais envoyés ; un article simple garde tous ses champs', () => {
     assert.ok(!F.champsVisibles('compose').includes('prixAchat'));
     assert.ok(!F.champsVisibles('compose').includes('marge'));
     assert.ok(F.champsVisibles('compose').includes('unite'));
