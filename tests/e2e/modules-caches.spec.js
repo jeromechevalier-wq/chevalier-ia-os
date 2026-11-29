@@ -3,7 +3,7 @@
 // Un test par critère (le nom commence par son numéro). Captures dans tests/e2e/captures/modules-caches/ (nommées avec le projet : ordinateur ou telephone).
 // Logique sans navigateur : tests/modules-caches.test.js. Exemple générique : le module `devisbase` (réponse du service simulée, modèle tests/e2e/devisbase-catalogue.spec.js).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, estTelephone, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, estTelephone, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/modules-caches/', import.meta.url));
@@ -78,4 +78,17 @@ test('A51 champ absent : aucune pastille dans Modules actifs (rien ne change à 
   await expect(page.locator('[data-reglages="espace:modules"]')).toBeVisible();
   await expect(page.locator('.reglages-module-ligne[data-module="achats"]')).toBeVisible();
   await expect(page.locator('[data-role="pastille-menu"]')).toHaveCount(0);
+});
+
+test('A51 sans champ `modules` (maison de Jérôme), CRM caché : l’adresse vide n’ouvre pas crm/accueil, le menu n’a pas de bloc CRM, crm/accueil s’ouvre toujours', async ({ page }) => {
+  await semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules_masques: ['affaires'] } });
+  await connecter(page, JEROME, { attendreAccueil: false, route: '' });
+  await expect(page.locator('.coquille')).toBeVisible();
+  await expect(page).not.toHaveURL(/#\/?$/);
+  await expect(page).not.toHaveURL(/#\/crm\//);
+  await ouvrirMenu(page);
+  await expect(page.locator('.menu .menu-entree[data-chemin="crm/accueil"]')).toHaveCount(0);
+  await fermerMenu(page);
+  await aller(page, 'crm/accueil');
+  await expect(page.locator('.grille-objectifs')).toBeVisible();
 });

@@ -9,9 +9,11 @@
 // Modules CACHÉS (A51, 29/11/2026) : champ FACULTATIF `modules_masques` de reglages_maison/ecran. Un module caché reste monté et démarré, ses routes s'ouvrent par l'adresse,
 // mais il sort du menu et des Réglages des modules pour TOUS les comptes (titulaire compris) ; il n'est jamais l'accueil. Inconnu : ignoré ; champ absent : rien ne change.
 // Ce fichier ne fait que montrer ou cacher : les vraies barrières restent les règles Firestore, la porte de la base et les contrôles du serveur (Console : `consoleEtat`).
-import { moduleDeclare, verifierActivation } from './registre.js';
+import { MODULES_DECLARES, moduleDeclare, verifierActivation } from './registre.js';
 
 const ID_CONSOLE = 'console';
+// Même valeur que ROUTE_DEFAUT (js/os/router.js), recopiée : ce fichier est aussi copié côté serveur (functions/partage), sans router.js. Un test vérifie l'égalité.
+export const ROUTE_DEFAUT_MAISON = 'crm/accueil';
 
 /** Range la valeur brute du champ : { reglage, demandes, avertissements }. `reglage` faux = champ absent (comportement d'avant). */
 export function lireModulesMaison(brut) {
@@ -53,10 +55,33 @@ export function lireModulesMasques(brut) {
 export function modulesDeLaMaison(tous, { titulaire = false, brut, masques = [] } = {}) {
   const lu = lireModulesMaison(brut);
   // Sans réglage : un module `surReglage` (Devis 0.2.0) n'est jamais monté, même pour le titulaire (il n'existe que dans une maison qui le liste).
-  if (!lu.reglage) return { modules: tous.filter((m) => (!m.seulJerome || titulaire) && !m.surReglage), accueil: null, avertissements: [] };
+  if (!lu.reglage) {
+    const modules = tous.filter((m) => (!m.seulJerome || titulaire) && !m.surReglage);
+    // Accueil d'avant (null = crm/accueil), sauf si son module est caché : premier module non caché (A51, relecture du 29/11/2026).
+    return { modules, accueil: masques.includes(moduleDeLaRoute(ROUTE_DEFAUT_MAISON)) ? premierNonCache(modules, masques) : null, avertissements: [] };
+  }
   const v = verifierActivation(lu.demandes, { maison: true });
   const modules = tous.filter((m) => (m.id === ID_CONSOLE ? titulaire === true : v.actifs.includes(m.id)));
   const premier = lu.demandes.map(moduleDeclare).find((d) => d && v.actifs.includes(d.id) && !masques.includes(d.id) && d.ecrans.length);
   const accueil = premier ? (premier.entreeMenu || premier.ecrans[0].route) : (modules.some((m) => m.id === ID_CONSOLE) && !masques.includes(ID_CONSOLE) ? 'console/vue' : 'reglages');
   return { modules, accueil, avertissements: [...lu.avertissements, ...v.erreurs] };
+}
+
+/** Identifiant du module déclaré qui sert cette route (par son préfixe), ou null. */
+export const moduleDeLaRoute = (route) => MODULES_DECLARES.find((d) => d.prefixe === String(route ?? '').split('/')[0])?.id ?? null;
+
+/** Premier écran du premier module non caché (Console à part) ; sinon 'console/vue' si elle est là et visible ; sinon 'reglages'. */
+function premierNonCache(modules, masques) {
+  const d = modules.map((m) => moduleDeclare(m.id)).find((x) => x && x.id !== ID_CONSOLE && !masques.includes(x.id) && x.ecrans.length);
+  if (d) return d.entreeMenu || d.ecrans[0].route;
+  return modules.some((m) => m.id === ID_CONSOLE) && !masques.includes(ID_CONSOLE) ? 'console/vue' : 'reglages';
+}
+
+/**
+ * Modules et API donnés à la coque (menu, « + », recherche) : jamais un module caché, portail compris. `idsPortail` (liste ou null) : modules du portail.
+ * Les modules retirés restent montés et démarrés ; leurs routes restent servies.
+ */
+export function modulesDeLaCoquille(modules, apis, { masques = [], idsPortail = null } = {}) {
+  const garde = (id) => !masques.includes(id) && (!idsPortail || idsPortail.includes(id));
+  return { modules: modules.filter((m) => garde(m.id)), apis: new Map([...apis].filter(([id]) => garde(id))) };
 }

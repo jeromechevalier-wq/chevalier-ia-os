@@ -3,7 +3,9 @@
 // Parcours dans le navigateur : tests/e2e/modules-caches.spec.js.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { lireModulesMasques, modulesDeLaMaison } from '../js/os/maison-modules.js';
+import { readFileSync } from 'node:fs';
+import { lireModulesMasques, modulesDeLaMaison, modulesDeLaCoquille, moduleDeLaRoute, ROUTE_DEFAUT_MAISON } from '../js/os/maison-modules.js';
+import { ROUTE_DEFAUT } from '../js/os/router.js';
 import { remplirComptesMaison, viderComptesMaison, modulesMasquesEcranBrut } from '../js/os/comptes-maison.js';
 import { MODULES_DECLARES, reglagesDesModules } from '../js/os/registre.js';
 
@@ -43,7 +45,7 @@ test('A51-3 absent : rien ne change (aucun module caché, accueil et Réglages i
   assert.deepEqual(apres, avant);
   const actifs = ids(avant);
   assert.deepEqual(reglagesDesModules(actifs, { masques: [] }), reglagesDesModules(actifs));
-  assert.equal(modulesDeLaMaison(TOUS, { titulaire: true, brut: undefined, masques: ['affaires'] }).accueil, null); // sans réglage `modules` : accueil d'avant
+  assert.equal(modulesDeLaMaison(TOUS, { titulaire: true, brut: undefined, masques: ['devis'] }).accueil, null); // sans réglage `modules`, accueil non caché : accueil d'avant
 });
 
 test('A51-4 accueil masqué : on prend le premier module non caché ; tous cachés : Réglages', () => {
@@ -51,4 +53,31 @@ test('A51-4 accueil masqué : on prend le premier module non caché ; tous cach�
   assert.equal(modulesDeLaMaison(TOUS, { brut: ['devisbase', ...ACHATS], masques: ['devisbase'] }).accueil, 'achatsfactures/liste');
   assert.equal(modulesDeLaMaison(TOUS, { brut: ['devisbase'], masques: ['devisbase'] }).accueil, 'reglages');
   assert.equal(modulesDeLaMaison(TOUS, { titulaire: true, brut: ['devisbase'], masques: ['devisbase', 'console'] }).accueil, 'reglages');
+});
+
+test('A51-5 sans champ `modules` (maison de Jérôme) : si le module de l’accueil par défaut (crm/accueil) est caché, accueil = premier module non caché ; tous cachés : Réglages', () => {
+  assert.equal(ROUTE_DEFAUT_MAISON, ROUTE_DEFAUT); // copie de la route par défaut du routeur
+  assert.equal(moduleDeLaRoute('crm/accueil'), 'affaires');
+  assert.equal(modulesDeLaMaison(TOUS, { titulaire: true, brut: undefined, masques: ['devis'] }).accueil, null); // accueil d'avant si son module n'est pas caché
+  const r = modulesDeLaMaison(TOUS, { titulaire: true, brut: undefined, masques: ['affaires'] });
+  assert.ok(r.accueil && !r.accueil.startsWith('crm/'));
+  assert.notEqual(moduleDeLaRoute(r.accueil), 'affaires');
+  assert.ok(ids(r).includes('affaires')); // toujours monté
+  assert.equal(modulesDeLaMaison(TOUS, { titulaire: true, brut: undefined, masques: TOUS.map((m) => m.id) }).accueil, 'reglages');
+  const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
+  assert.match(main, /adresseVide\(\) && accueilMaison && modulesCachesSession\.includes\(moduleDeLaRoute\(ROUTE_DEFAUT\)\)/);
+});
+
+test('A51-6 coque : aucun module caché, ni hors portail ni dans un portail qui le liste (ni « + » ni recherche)', () => {
+  const modules = [{ id: 'affaires' }, { id: 'devis' }, { id: 'veille' }];
+  const apis = new Map(modules.map((m) => [m.id, { id: m.id }]));
+  const hors = modulesDeLaCoquille(modules, apis, { masques: ['devis'] });
+  assert.deepEqual(hors.modules.map((m) => m.id), ['affaires', 'veille']);
+  assert.deepEqual([...hors.apis.keys()], ['affaires', 'veille']);
+  const portail = modulesDeLaCoquille(modules, apis, { masques: ['devis'], idsPortail: ['devis', 'affaires'] });
+  assert.deepEqual(portail.modules.map((m) => m.id), ['affaires']);
+  assert.deepEqual([...portail.apis.keys()], ['affaires']);
+  assert.deepEqual(modulesDeLaCoquille(modules, apis, { idsPortail: ['devis'] }).modules.map((m) => m.id), ['devis']); // sans masques : portail inchangé
+  const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
+  assert.match(main, /modulesDeLaCoquille\(MODULES, apis, \{ masques: caches\.masques, idsPortail: ids \}\)/);
 });

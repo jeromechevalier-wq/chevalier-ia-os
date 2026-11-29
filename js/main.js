@@ -3,7 +3,7 @@ import { demarrerPwa } from './os/pwa.js';
 import { appliquerTheme, afficherConnexion, monterCoquille, ESPACE_RACINE, espaceRacineAffiche, nommerOngletMaison } from './os/shell.js';
 import { surveillerCompte, connecter, deconnecter, preparerCrm, MESSAGE_REFUS } from './os/auth.js';
 import { MESSAGE_PUBLIC_ABSENT, MESSAGE_PANNE_REGLAGES, configurationNeutre, modulesEcranBrut, modulesMasquesEcranBrut, besoinsEcranBrut } from './os/comptes-maison.js';
-import { modulesDeLaMaison, lireModulesMasques } from './os/maison-modules.js';
+import { modulesDeLaMaison, lireModulesMasques, modulesDeLaCoquille, moduleDeLaRoute } from './os/maison-modules.js';
 import { lireBesoinsMaison, ROUTE_VILLAGE, routeDuBesoin } from './os/maison-village.js';
 import { monterVillage } from './os/village-ecran.js';
 import { besoinsServis } from './os/village-damier.js';
@@ -100,6 +100,7 @@ function afficherChargement() {
 // présent = seuls les modules listés, pour tous les comptes de la maison, et la Console en plus pour le titulaire seul. `accueilMaison` : null sans réglage.
 let MODULES = MODULES_TOUS;
 let accueilMaison = null;
+let modulesCachesSession = []; // modules cachés (A51) de la session ouverte
 // Accueil « village » (26/11/2026, js/os/maison-village.js) : champ facultatif `besoins` de reglages_maison/ecran ; liste vide = accueil d'avant (jamais dans le portail devis).
 let besoinsVillage = [];
 // Les besoins RÉELS de la maison (l'espace a-t-il un village ? pour la carte « Mon accueil ») ; `besoinsVillage` est l'accueil effectif (vide en accueil classique).
@@ -121,6 +122,7 @@ async function ouvrirSession(compte) {
   const choix = modulesDeLaMaison(MODULES_TOUS, { titulaire: peutVoirConsole(compte), brut: modulesEcranBrut(), masques: caches.masques });
   for (const a of [...caches.avertissements, ...choix.avertissements]) console.warn(a);
   MODULES = choix.modules;
+  modulesCachesSession = caches.masques;
   const village = portail ? { besoins: [], avertissements: [] } : lireBesoinsMaison(besoinsEcranBrut());
   for (const a of village.avertissements) console.warn(a);
   besoinsVillage = village.besoins;
@@ -148,13 +150,11 @@ async function ouvrirSession(compte) {
   demarrerSocle(compte, '', { noyau: true }); // socle commun, racine ; le module Affaires démarre par-dessus en complet (cinq écouteurs, aucun doublon)
   for (const api of apis.values()) api.demarrer({ compte, cheminBase: '' }); // '' = racine (CRM de Jérôme) ; chez un client : cheminBaseClient(client)
   // Modules cachés (A51) : retirés du menu, du « + » et de la recherche de la coque, sans être démontés ; leurs routes restent servies (afficherRoute lit MODULES).
-  let modulesCoquille = MODULES.filter((m) => !caches.masques.includes(m.id));
-  let apisCoquille = new Map([...apis].filter(([id]) => !caches.masques.includes(id)));
+  let { modules: modulesCoquille, apis: apisCoquille } = modulesDeLaCoquille(MODULES, apis, { masques: caches.masques });
   let options = accueilMaison ? { accueil: accueilMaison } : {}; // logo et « Retour à l'accueil » : le premier écran du réglage (jamais crm/accueil d'un CRM éteint)
   if (portail) {
     const ids = modulesDuPortail(portail.id, MODULES.map((m) => m.id));
-    modulesCoquille = MODULES.filter((m) => ids.includes(m.id));
-    apisCoquille = new Map([...apis].filter(([id]) => ids.includes(id))); // les autres modules restent montés et démarrés (Devis lit les affaires par le CRM), mais n'offrent ni « + » ni recherche
+    ({ modules: modulesCoquille, apis: apisCoquille } = modulesDeLaCoquille(MODULES, apis, { masques: caches.masques, idsPortail: ids })); // les autres modules (et les modules cachés) restent montés et démarrés (Devis lit les affaires par le CRM), mais n'offrent ni « + » ni recherche
     definirPrefixe(portail.id);
     arretLiens = suivreLiensDuPrefixe();
     options = { accueil: accueilPortail, menu: PORTAILS[portail.id].menu, supplements: PORTAILS[portail.id].supplements, retour: { libelle: PORTAILS[portail.id].libelleRetour, href: '#/' + accueilPortail }, actionsRetour: actionsDuPortail(PORTAILS[portail.id]) }; // href hors portail : l'espace complet
@@ -179,6 +179,7 @@ function fermerSession() {
   generationSession += 1;
   preferencesAccueil = defautsAccueil();
   accueilClassique = ROUTE_DEFAUT;
+  modulesCachesSession = [];
   if (!session) return;
   arretRoute?.();
   arretRoute = null;
@@ -266,6 +267,8 @@ function afficherRoute(route) {
   // Accueil classique (interrupteur « Mon accueil ») : l'adresse du village (favori, retour arrière) ramène au premier écran classique, jamais « Page introuvable ».
   if (preferencesAccueil.accueil === 'classique' && segs.length === 1 && segs[0] === ROUTE_VILLAGE) { naviguer(accueilClassique, { remplacer: true }); return; }
   if (besoinsVillage.length && adresseVide()) { naviguer(ROUTE_VILLAGE, { remplacer: true }); return; } // maison avec `besoins` : l'adresse vide ouvre le village
+  // Adresse vide alors que l'accueil par défaut (crm/accueil) est celui d'un module caché (A51) : l'accueil de la maison (premier module non caché).
+  if (adresseVide() && accueilMaison && modulesCachesSession.includes(moduleDeLaRoute(ROUTE_DEFAUT))) { naviguer(accueilMaison, { remplacer: true }); return; }
   let cle;
   let afficher;
   if (besoinsVillage.length && segs.length === 1 && segs[0] === ROUTE_VILLAGE) { // accueil village : le dessin seul (ni journal, ni carrés)
