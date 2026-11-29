@@ -72,6 +72,7 @@ Règle décidée par Jérôme le 28/11/2026. Elle vaut partout (case, interrupte
 - Pas de bouton « Modifier » quand « Retirer » puis recréer suffit. *(2026-10-17)*
 
 ## Vocabulaire et messages
+- **Lexique des mots autorisés (décision de Jérôme, 28/11/2026)** : la liste des mots retenus est dans [`docs/lexique.md`](lexique.md) (mots autorisés seulement, aucun mot interdit, rien ne bloque). Chaque consigne d'agent donne les mots autorisés ; s'il en manque un, l'agent propose le sien sans attendre et le signale dans son rapport (avec 1 ou 2 autres idées). Un mot nouveau reste « à valider par Jérôme » jusqu'à son oui.
 - **« ChatGPT » à l'écran, jamais « l'IA » (01/11/2026), seulement dans une appli qui a un assistant connecté (22/11/2026)** : l'outil d'intelligence artificielle que l'utilisateur connecte s'appelle « ChatGPT » partout dans ce qu'il voit (menu « Connecter mon ChatGPT », « Connexion de ChatGPT », « ChatGPT te pose une question », « ChatGPT (MCP) configuré »), sans article, même si l'outil marche aussi avec Claude ou Gemini (la page de connexion le dit sur une ligne discrète : « Ça marche aussi avec Claude ou Gemini. », et donne d'abord les étapes de ChatGPT). Mot fixe pour tous les espaces. Restent inchangés : « Chevalier IA OS » / « Chevalier IA APP » et les phrases qui parlent d'IA en général. *(2026-11-01)*
 - Un mot = une seule chose (deux compteurs n'ont jamais le même nom). *(2026-10-17)*
 - On dit « dossier », jamais « répertoire ». On dit « Chevalier IA OS » et « Chevalier IA APP ». *(2026-10-17)*
