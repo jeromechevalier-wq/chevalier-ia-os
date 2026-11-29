@@ -6,6 +6,9 @@
 //    modules (27/11/2026, facultatif) : liste d'identifiants de modules allumés dans cette maison (js/os/maison-modules.js) ; ABSENT = comportement d'avant.
 //    modules_masques (29/11/2026, facultatif) : modules allumés mais cachés du menu et des Réglages, pour tous les comptes (js/os/maison-modules.js) ; jamais écrit par le navigateur.
 //    besoins (26/11/2026, facultatif) : 1 à 12 besoins du client (27/11/2026 : champs facultatifs `id` et `depart`), dessinés en village à l'accueil (js/os/maison-village.js) ; ABSENT = accueil d'avant.
+//    identite_destinataire (29/11/2026, PR A41, facultatif) : { nom, siret?, siren?, noms?, adresse_mots? } de l'entreprise qui REÇOIT les factures d'achat de cette maison
+//    (contrôle « Destinataire » des Achats : js/modules/achatscommun/identite-espace.js la range et la vérifie). Écrit par le SDK d'administration seulement, JAMAIS dans le dépôt.
+//    ABSENT = destinataire « non vérifié » (comme avant).
 //    configuration_crm (26/11/2026) : 'neutre' = la maison d'un client (étapes, phases, réglages et membres neutres, comme un espace de la plateforme) ;
 //    champ ABSENT ou toute autre valeur = la configuration de Jérôme (sa maison n'a pas ce champ : rien ne change chez lui).
 // Ce fichier n'importe rien (pas de Firebase) : il se teste seul. Il ne fait que montrer ou cacher : les vraies barrières sont les règles et le serveur.
@@ -19,6 +22,7 @@ let modeCrm = false;
 let configurationCrm = ''; // valeur du champ configuration_crm de `ecran` ('' tant que rien n'est lu)
 let besoinsBrut; // valeur brute du champ `besoins` de `ecran` (undefined = champ absent) : rangée et vérifiée par js/os/maison-village.js
 let modulesBrut; // valeur brute du champ `modules` de `ecran` (undefined = champ absent) : rangée et vérifiée par js/os/maison-modules.js
+let identiteBrut; // valeur brute du champ `identite_destinataire` de `ecran` (undefined = champ absent) : rangée et vérifiée par js/modules/achatscommun/identite-espace.js
 let masquesBrut; // valeur brute du champ `modules_masques` de `ecran` (undefined = champ absent)
 
 /** Range en mémoire le document `ecran` (données lues dans Firestore). Les entrées mal formées sont ignorées. */
@@ -32,6 +36,7 @@ export function remplirComptesMaison(ecran) {
   modulesBrut = Array.isArray(ecran?.modules) ? [...ecran.modules] : ecran?.modules ?? undefined; // copie : rien ne remonte vers le document lu
   masquesBrut = Array.isArray(ecran?.modules_masques) ? [...ecran.modules_masques] : ecran?.modules_masques ?? undefined;
   besoinsBrut = Array.isArray(ecran?.besoins) ? ecran.besoins.map(copieFiche) : ecran?.besoins ?? undefined;
+  identiteBrut = copieFiche(ecran?.identite_destinataire ?? undefined);
 }
 
 const copieFiche = (b) => (b && typeof b === 'object' && !Array.isArray(b) ? { ...b } : b);
@@ -44,10 +49,14 @@ export function viderComptesMaison() {
   modulesBrut = undefined;
   masquesBrut = undefined;
   besoinsBrut = undefined;
+  identiteBrut = undefined;
 }
 
 /** Valeur brute du champ `besoins` de `ecran` (copie ; undefined = champ absent ou null). Lue par js/os/maison-village.js. */
 export const besoinsEcranBrut = () => (Array.isArray(besoinsBrut) ? besoinsBrut.map(copieFiche) : besoinsBrut);
+
+/** Valeur brute du champ `identite_destinataire` de `ecran` (copie ; undefined = champ absent ou null). Lue par js/modules/achatscommun/identite-espace.js. */
+export const identiteEcranBrut = () => copieFiche(identiteBrut);
 
 /** Valeur brute du champ `modules` de `ecran` (copie d'une liste ; undefined = champ absent ou null). Lue par js/os/maison-modules.js. */
 export const modulesEcranBrut = () => (Array.isArray(modulesBrut) ? [...modulesBrut] : modulesBrut);

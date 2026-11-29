@@ -58,3 +58,18 @@ test('arguments : --sortie et --client exigent une valeur, le reste est refusé'
   assert.throws(() => lireArguments(['--sorti', 'x']));
   assert.throws(() => lireArguments(['--help']));
 });
+
+test('A41-5 script : --client-siret écrit le SIRET du client sous son nom (SIRET inventé, clé juste), et refuse un SIRET faux', () => {
+  const debut = '7328293200001'; // inventé (13 chiffres) ; le 14e est la clé
+  const bon = [...'0123456789'].map((c) => `${debut}${c}`).find((x) => luhnValide(x));
+  const faux = `${debut}${(Number(bon[13]) + 1) % 10}`;
+  const a = lireArguments(['--client', 'Client d’essai', '--client-siret', bon]);
+  assert.equal(a.clientSiret, bon);
+  assert.equal(lireArguments([]).clientSiret, null);
+  const f = composerFacture(new Date('2026-11-29T10:00:00Z'), () => 0.5);
+  assert.ok(htmlFacture(f, FOURNISSEUR, a.client, a.clientSiret).includes(`<br>SIRET : ${bon}</p>`), 'le SIRET du client est sous son nom');
+  assert.ok(!htmlFacture(f).includes('Client d\'essai<br>SIRET'), 'sans option : pas de ligne SIRET client');
+  assert.throws(() => lireArguments(['--client-siret', faux]), /clé juste/);
+  assert.throws(() => lireArguments(['--client-siret', '1234']), /clé juste/);
+  assert.throws(() => lireArguments(['--client-siret']), /demande une valeur/);
+});
