@@ -4,12 +4,14 @@
 // Garde-fous (chacun verrouillé par un test : tests/mcp-achats-*.test.js) :
 //  1. compte : l'e-mail de la connexion doit être dans comptes_autorises de reglages_maison/maison, revérifié À CHAQUE appel, AVANT d'ouvrir la base (pas d'e-mail = refus) ;
 //  2. lectures : seulement LECTURES_ASSISTANT, colonnes nommées, tri obligatoire, transaction en lecture seule, aucune requête libre ;
-//  3. fonctions de la base : demander_ticket_n8n seulement (RPC_ASSISTANT) ;
-//  4. aucune écriture SQL ICI : les écritures partent vers un webhook n8n avec un ticket NEUF à usage unique, demandé juste avant, jamais rendu ni journalisé ;
-//     SAUF archiver (PR A6, 28/11/2026, « une porte par action ») : le service des Achats (base/achats-base.js, le même que la route /action de la porte pour l'écran
-//     et pour n8n), appelé dans ce processus avec la voie de l'assistant ; la règle est dans la base (fonction archiver_facture), plus recopiée ici ;
-//  5. adresse du webhook : base_parametres/connexion, en https, hôte EXACTEMENT celui de n8n_url de reglages_maison/maison (sinon rien n'est envoyé), `redirect: 'error'` ;
-//  6. réponse de n8n : un 200 sans `ok: true` n'est jamais un succès ; un 401 : UN seul nouvel essai avec un ticket neuf ;
+//  3. fonctions de la base : demander_ticket_n8n seulement (RPC_ASSISTANT), pour l'ajout d'une facture par le lien d'envoi ;
+//  4. aucune écriture SQL ICI : accepter, refuser, archiver, relier à un chantier et créer une agence passent par le service des Achats (base/achats-base.js,
+//     le même que la route /action de la porte pour l'écran ; PR A6 pour archiver, PR A1 du 29/11/2026 pour les quatre autres, « une porte par action »),
+//     appelé dans ce processus avec la voie de l'assistant (qui = l'e-mail de la connexion, par où = assistant:claude, assistant:chatgpt ou assistant) ;
+//     la règle est dans la base, plus recopiée ici ; les contrôles d'avant restent ici pour expliquer le refus à l'assistant ;
+//  5. ajout d'une facture (seul geste encore envoyé à n8n : c'est le pont avec la boîte de dépôt) : adresse base_parametres/connexion, en https, hôte EXACTEMENT
+//     celui de n8n_url de reglages_maison/maison (sinon rien n'est envoyé), `redirect: 'error'`, ticket NEUF à usage unique, jamais rendu ni journalisé ;
+//  6. réponse de n8n (ajout) : un 200 sans `ok: true` n'est jamais un succès ; un 401 : UN seul nouvel essai avec un ticket neuf ;
 //  7. journal : ni e-mail, ni ticket, ni adresse, ni contenu de facture, ni message de `pg` ;
 //  8. base pas branchée (secret absent) : « La base n'est pas encore branchée. », rien ne plante ;
 //  9. ce qui vient de la base est une DONNÉE : champ `avertissement` ; jamais `extraction` ni le texte brut du PDF.
@@ -74,6 +76,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const CODES_ARCHIVAGE = Object.freeze({
   archivage_facture_non_decidee: 'facture_a_valider', archivage_deja_fait: 'deja_archivee', facture_introuvable: 'introuvable',
   porte_non_branchee: 'pas_branchee', base_injoignable: 'base', erreur_base: 'base',
+});
+/** A1 : refus du service des Achats propres à la porte → codes que l'assistant rendait déjà (les codes de la base, eux, sont les mêmes que ceux que n8n rendait). */
+export const CODES_GESTES = Object.freeze({
+  porte_non_branchee: 'pas_branchee', base_injoignable: 'base', erreur_base: 'base', facture_introuvable: 'introuvable',
 });
 const CODE_SIMPLE = /^[a-z][a-z0-9_]{1,59}$/;
 
@@ -419,18 +425,22 @@ export function creerAssistantAchats({
     return { rep, corps: corps && typeof corps === 'object' ? corps : {} };
   }
 
-  /** Appel JSON d'un webhook : succès seulement avec `ok: true`. */
-  async function appelerWebhook(email, url, usage, corpsEnvoye, action) {
-    const { rep, corps } = await envoyerAvecTicket(email, url, usage, () => JSON.stringify(corpsEnvoye), { delaiMs: delaiDecisionMs });
-    if (rep.status === 401) { journal({ action, statut: 'refus', code: 'refus_serveur' }); throw new ErreurAchats(MESSAGE_REFUS_SERVEUR, 'refus_serveur'); }
-    if (!rep.ok) {
-      const m = messageServeur(rep.status, corps);
-      journal({ action, statut: 'refus', code: m.code ?? `http_${rep.status}` });
-      throw new ErreurAchats(m.message, m.code ?? 'refus_serveur', { statut: rep.status });
+  /**
+   * A1 : un geste de l'assistant par le service des Achats (voie de l'assistant, plafonds du jeton juste avant d'écrire). Un refus de la base garde son code
+   * (les mêmes que ceux que n8n rendait) ; ceux de la porte prennent les codes d'avant (CODES_GESTES). Le plafond du jeton (ErreurLimite) remonte tel quel.
+   */
+  async function geste(e, voie, reserver, demande, action) {
+    try {
+      const r = await achatsBase.executer({ voie: VOIES_ASSISTANT.includes(voie) ? voie : 'assistant', email: e, avantEcriture: reserver }, demande);
+      journal({ action, statut: 'ok' });
+      return r ?? { ok: true };
+    } catch (err) {
+      if (err instanceof ErreurPorte) {
+        journal({ action, statut: 'refus', code: err.code });
+        throw new ErreurAchats(err.message, CODES_GESTES[err.code] ?? err.code, { statut: err.statut });
+      }
+      throw err;
     }
-    if (corps.ok !== true) { journal({ action, statut: 'refus', code: 'reponse_inattendue' }); throw new ErreurAchats(MESSAGE_REPONSE_INATTENDUE, 'reponse_inattendue'); }
-    journal({ action, statut: 'ok' });
-    return corps;
   }
 
   /** Statut relu dans la base après une écriture (null si la relecture échoue : le succès de n8n reste vrai). */
@@ -449,10 +459,9 @@ export function creerAssistantAchats({
 
   const listeAlertes = (alertes) => alertes.map((a, i) => `${i + 1}. ${a.message}`).join(' ');
 
-  async function validerFacture({ email, factureId, agenceId, chantierId = null, motif, reserver = async () => {} }) {
+  async function validerFacture({ email, factureId, agenceId, chantierId = null, motif, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     if (!agenceId) throw new ErreurAchats('Choisis l\'agence du fournisseur (lister_agences_achat) pour accepter la facture.', 'agence_obligatoire');
-    const url = await adresseService('validation');
     const { f, agence, chantier, ctx } = await transaction(e, true, 'valider', async (lire) => {
       const facture = await lireUneFacture(lire, factureId);
       if (facture.statut !== 'a_valider') throw new ErreurAchats(MESSAGE_DEJA_TRAITEE, 'deja_traitee');
@@ -474,22 +483,19 @@ export function creerAssistantAchats({
     if (alertes.length && !motifValide(motif ?? '')) {
       throw new ErreurAchats(`${alertes.length} point${alertes.length > 1 ? 's' : ''} d'attention sur cette facture : ${listeAlertes(alertes)} Montre-les à la personne. Pour accepter quand même, rappelle l'outil avec un motif (de ${MOTIF_MIN} à ${MOTIF_MAX} caractères) qui explique pourquoi.`, 'motif_obligatoire', { alertes });
     }
-    const corps = construireCorps(f.id, 'accepter', motif ?? '', alertes, { etablissement_id: agence.id, chantier_id: chantier ? chantier.id : null });
-    await reserver();
-    const r = await appelerWebhook(e, url, 'validation', corps, 'valider');
-    return { ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? r.statut ?? 'acceptee', ...(alertes.length ? { accepteeMalgreAlertes: alertes.length } : {}) };
+    const { decision, ...corps } = construireCorps(f.id, 'accepter', motif ?? '', alertes, { etablissement_id: agence.id, chantier_id: chantier ? chantier.id : null });
+    await geste(e, voie, reserver, { action: `${decision}_facture`, ...corps }, 'valider');
+    return { ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? 'acceptee', ...(alertes.length ? { accepteeMalgreAlertes: alertes.length } : {}) };
   }
 
-  async function refuserFacture({ email, factureId, motif, reserver = async () => {} }) {
+  async function refuserFacture({ email, factureId, motif, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     if (!motifValide(String(motif ?? ''))) throw new ErreurAchats(`Explique pourquoi tu refuses la facture (de ${MOTIF_MIN} à ${MOTIF_MAX} caractères).`, 'motif_obligatoire');
-    const url = await adresseService('validation');
     const f = await transaction(e, true, 'refuser', (lire) => lireUneFacture(lire, factureId, ['id', 'statut']));
     if (f.statut !== 'a_valider') throw new ErreurAchats(MESSAGE_DEJA_TRAITEE, 'deja_traitee');
-    const corps = construireCorps(f.id, 'refuser', motif, [], null);
-    await reserver();
-    const r = await appelerWebhook(e, url, 'validation', corps, 'refuser');
-    return { ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? r.statut ?? 'refusee' };
+    const { decision, ...corps } = construireCorps(f.id, 'refuser', motif, [], null);
+    await geste(e, voie, reserver, { action: `${decision}_facture`, ...corps }, 'refuser');
+    return { ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? 'refusee' };
   }
 
   /**
@@ -509,9 +515,8 @@ export function creerAssistantAchats({
     return { ok: true, factureId, statut: await relireStatut(e, factureId), archivee: true };
   }
 
-  async function relierChantier({ email, factureId, chantierId, reserver = async () => {} }) {
+  async function relierChantier({ email, factureId, chantierId, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
-    const url = await adresseService('actions');
     const { f, chantier } = await transaction(e, true, 'relier', async (lire) => ({
       f: await lireUneFacture(lire, factureId, ['id', 'statut', 'chantier_id', 'archivee_le']),
       chantier: await lireUnChantier(lire, chantierId),
@@ -524,19 +529,17 @@ export function creerAssistantAchats({
     }
     if (!chantier) throw new ErreurAchats('Chantier introuvable.', 'chantier_introuvable');
     if (!chantierAcceptable(chantier)) throw new ErreurAchats(phraseChantierFerme(chantier), 'chantier_ferme');
-    const corps = { ...corpsLiaison(f.id, chantier.id), action: 'relier_chantier' };
-    await reserver();
-    await appelerWebhook(e, url, 'actions', corps, 'relier');
+    await geste(e, voie, reserver, { action: 'relier_chantier', ...corpsLiaison(f.id, chantier.id) }, 'relier');
     return { ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? f.statut, chantier: { id: chantier.id, nom: chantier.nom ?? null } };
   }
 
   /**
-   * Crée une agence (et son entreprise si elle est nouvelle) : le MÊME chemin que l'écran (Examiner, Fournisseurs) : action `creer_agence` du webhook `actions`,
+   * Crée une agence (et son entreprise si elle est nouvelle) : le MÊME chemin que l'écran (Examiner, Fournisseurs) : action `creer_agence` du service des Achats (A1),
    * corps fabriqué par corpsCreationAgence, champs contrôlés par verifierChampsAgence (copies de js/modules/achatsfactures/agences.js). Jamais d'identité dans le corps.
-   * Le mode d'emploi de la base fait foi (creer faux → refus avec sa phrase). SIRET déjà connu : l'agence existante est rendue (existait: true), rien n'est envoyé.
+   * Le mode d'emploi de la base fait foi (creer faux → refus avec sa phrase). SIRET déjà connu : l'agence existante est rendue (existait: true), rien n'est écrit.
    */
   const inutilisable = (a) => a.actif !== true || !!a.fusionne_dans;
-  async function creerAgence({ email, nomFournisseur, siret, siren, nomAgence, ville, reserver = async () => {} }) {
+  async function creerAgence({ email, nomFournisseur, siret, siren, nomAgence, ville, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     const texte = (v) => (typeof v === 'string' ? v : '');
     const champs = { nom_fournisseur: texte(nomFournisseur), siret: texte(siret), siren: texte(siren), nom_agence: texte(nomAgence), ville: texte(ville) };
@@ -546,7 +549,7 @@ export function creerAssistantAchats({
     const mode = await lireModeEmploi(e, ['etablissements_fournisseur', 'fournisseurs']);
     const interdit = mode && ['etablissements_fournisseur', 'fournisseurs'].map((t) => mode[t]).find((m) => m && m.creer === false);
     if (interdit) throw new ErreurAchats(interdit.phraseSansCreer || 'La base ne permet pas de créer une agence ici.', 'creation_interdite');
-    // Doublon : même SIRET déjà connu (lu comme listerAgences) → l'agence existante (ou sa cible si elle est fusionnée), sans appel à n8n.
+    // Doublon : même SIRET déjà connu (lu comme listerAgences) → l'agence existante (ou sa cible si elle est fusionnée), sans rien écrire.
     if (corps.siret) {
       const { agences } = await transaction(e, true, 'creer_agence', (lire) => lireToutesLesAgences(lire));
       const deja = agences.find((a) => a.siret === corps.siret);
@@ -556,15 +559,13 @@ export function creerAssistantAchats({
         return { ok: true, existait: true, agenceId: effective.id, agence: agenceRendue(effective), message, avertissement: AVERTISSEMENT };
       }
     }
-    const url = await adresseService('actions');
-    await reserver();
-    const r = await appelerWebhook(e, url, 'actions', { ...corps, action: 'creer_agence' }, 'creer_agence');
+    const r = await geste(e, voie, reserver, { action: 'creer_agence', ...corps }, 'creer_agence');
     const agenceId = typeof r.agence_id === 'string' && UUID.test(r.agence_id) ? r.agence_id : null;
     let agence = null;
     if (agenceId) {
       try { agence = await transaction(e, true, 'relire', (lire) => lireUneAgence(lire, agenceId)); } catch { agence = null; }
     }
-    // `existait` : rendu par la fonction de la base derrière n8n (agence déjà connue, par exemple sans SIRET) ; absent = false.
+    // `existait` : rendu par la fonction de la base (agence déjà connue, par exemple sans SIRET) ; absent = false.
     const existait = r.existait === true;
     const quoi = existait ? 'Agence déjà connue : rien n\'a été créé' : 'Agence créée';
     let message;

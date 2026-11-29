@@ -87,7 +87,18 @@ async function poserFauxReseau(page, options = {}) {
     const fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
       const corps = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : null;
-      window.__appels.push({ methode: init.method, chemin: u.pathname, corps, id: u.searchParams.get('id') });
+      if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps, id: u.searchParams.get('id') });
+      // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
+      // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
+      const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
+      if (geste && init.method === 'POST' && !init.interne) {
+        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser' }[geste[1]];
+        const ancien = decision ? ['/validation', { ...corps, decision }] : ['/actions', { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
+        const r = await fetchImpl(`${u.origin}${ancien[0]}`, { method: 'POST', body: JSON.stringify(ancien[1]), interne: true });
+        if (r.ok) return r;
+        const j = await r.json().catch(() => ({}));
+        return rep({ code: j.code ?? 'refus_essai', message: j.erreur ?? j.message ?? (j.code === 'deja_traitee' ? 'Cette facture a déjà été traitée.' : 'Refusé.') }, r.status);
+      }
       for (const a of [...faux.attentes]) if (a.chemin === u.pathname && (!a.id || u.searchParams.get('id') === `eq.${a.id}`) && (!a.factureId || corps?.facture_id === a.factureId)) await a.promesse; // réponse retenue par le test
       if (u.pathname === '/rest/v1/factures') {
         const select = u.searchParams.get('select') ?? '';
@@ -167,6 +178,10 @@ async function poserFauxReseau(page, options = {}) {
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 const appelsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
+/** PR A1 : les gestes partis par la porte (POST /action/<nom>), remis sous la forme de l'ancien webhook (`decision` ou `action` ajouté) pour comparer aux corps d'avant. */
+const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(accepter|refuser)_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: a.chemin.includes('accepter') ? 'accepter' : 'refuser' })));
+const gestesPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.test(a.chemin))
+  .map((a) => ({ ...a.corps, action: a.chemin === '/action/rouvrir_facture' ? 'rouvrir' : a.chemin.slice('/action/'.length) })));
 /** Retient les réponses du faux réseau pour ce chemin (et cette facture) jusqu'à `lacher(page, cle)` : le test regarde l'écran pendant qu'il attend. */
 const retenir = (page, cle, filtre) => page.evaluate(({ cle, filtre }) => {
   let ouvrir; const promesse = new Promise((r) => { ouvrir = r; });
@@ -434,7 +449,7 @@ test('6 / I13 fiche fournisseur : en lecture seule, l\'IBAN masqué avec sa past
   await capturer(page, info, '6-fenetre-signaler-iban');
   await fenetre(page).getByRole('button', { name: 'Annuler' }).click();
   await expect(fenetre(page)).toHaveCount(0);
-  expect(await appelsVers(page, '/actions')).toHaveLength(0);
+  expect(await gestesPorte(page)).toHaveLength(0);
   expect(await appelsVers(page, '/action/iban_change')).toHaveLength(0);
   await expect(fiche(page).locator('[data-ligne="iban"] .af-iban-montre [data-role="pastille-iban"]')).toHaveText('IBAN vérifié');
   expect(await boites(fiche(page).locator('dt'))).toEqual(libellesAvant);
@@ -481,7 +496,7 @@ test('6 fiche chantier : lecture, « Modifier », « Enregistrer » / « Annuler
   await expect(fiche(page).locator('[data-champ="client"]')).toHaveValue('Client fictif');
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
   await expect(fiche(page)).toHaveAttribute('data-mode', 'lecture');
-  expect(await appelsVers(page, '/actions')).toHaveLength(0);
+  expect(await gestesPorte(page)).toHaveLength(0);
   await fiche(page).locator('[data-action="modifier-fiche"]').click();
   // Cas d'erreur : un nom vide est refusé avec une phrase, on reste en modification avec la saisie.
   await fiche(page).locator('[data-champ="nom"]').fill('');
@@ -494,7 +509,7 @@ test('6 fiche chantier : lecture, « Modifier », « Enregistrer » / « Annuler
   await fiche(page).locator('[data-action="enregistrer-fiche"]').dblclick();
   await expect(fiche(page)).toHaveAttribute('data-mode', 'lecture');
   await expect(fiche(page).locator('[data-ligne="client"] dd')).toHaveText('Nouveau client fictif');
-  expect(await appelsVers(page, '/actions')).toEqual([{ id: 'c1', champs: { client: 'Nouveau client fictif' }, action: 'modifier_chantier' }]);
+  expect(await gestesPorte(page)).toEqual([{ id: 'c1', champs: { client: 'Nouveau client fictif' }, action: 'modifier_chantier' }]);
 });
 
 test('7 / I14 « Le fournisseur a changé d’IBAN » dans la fiche : la porte iban_change, l\'IBAN devient « Ancien IBAN », le nouveau n\'est écrit nulle part en entier ; alerte orange sur les factures suivantes de ce fournisseur dans la pile, et sur celles-là seulement', async ({ page }, info) => {
@@ -512,7 +527,7 @@ test('7 / I14 « Le fournisseur a changé d’IBAN » dans la fiche : la porte i
   await champ.fill('FR78 3000 4000 0100 0001 2345 678');
   await valider.click();
   await expect(fenetre(page).locator('[data-erreur="fenetre"]')).toContainText('C’est l’IBAN déjà vérifié');
-  expect(await appelsVers(page, '/actions')).toHaveLength(0);
+  expect(await gestesPorte(page)).toHaveLength(0);
   expect(await appelsVers(page, '/action/iban_change')).toHaveLength(0);
   await champ.fill('FR48 1027 8000 0100 0200 0000 001');
   await valider.click();
@@ -520,7 +535,7 @@ test('7 / I14 « Le fournisseur a changé d’IBAN » dans la fiche : la porte i
   await expect(volet(page).locator('[data-role="alerte-iban-fiche"]')).toContainText('L’IBAN a été changé le');
   // L'écriture passe par la porte (iban_change), jamais par un webhook. Le nouvel IBAN n'y figure que MASQUÉ ; il n'est écrit en entier dans aucun appel.
   expect(await appelsVers(page, '/action/iban_change')).toEqual([{ id: 'ib1', motif: 'Le fournisseur a changé d’IBAN : signalé depuis la fiche du fournisseur. Nouvel IBAN annoncé : FR48 •••• 0001.' }]);
-  expect(await appelsVers(page, '/actions')).toEqual([]);
+  expect(await gestesPorte(page)).toEqual([]);
   expect(await page.evaluate(() => JSON.stringify(window.__appels).replace(/\s/g, ''))).not.toContain('FR4810278000010002000000001');
   await expect(page.locator('.toast').filter({ hasText: 'Ancien IBAN noté : le nouveau sera à vérifier à sa prochaine facture' })).toBeVisible();
   // La fiche montre l'ancien IBAN comme « Ancien IBAN », ne prétend pas connaître le nouveau, et n'offre plus « Le fournisseur a changé d'IBAN » ; l'historique garde la trace.
@@ -581,7 +596,7 @@ test('8 bandeau « Nouveau fournisseur détecté » sur une facture au fournisse
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
   await expect(volet(page)).toHaveAttribute('data-vue', 'fiche'); // la fiche du fournisseur créé s'ouvre
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Ferronnerie du Verdon');
-  expect(await appelsVers(page, '/actions')).toEqual([{ nom_fournisseur: 'Ferronnerie du Verdon', siret: '50000002100005', siren: '500000021', nom_agence: 'Agence du Lac', ville: 'Valmoran', action: 'creer_agence' }]);
+  expect(await gestesPorte(page)).toEqual([{ nom_fournisseur: 'Ferronnerie du Verdon', siret: '50000002100005', siren: '500000021', nom_agence: 'Agence du Lac', ville: 'Valmoran', action: 'creer_agence' }]);
   await expect(bandeau).toHaveCount(0); // le fournisseur est connu : le bandeau disparaît
   // « + Fournisseur » dans le volet : formulaire vide ; un nom manquant est refusé avec une phrase ; « Annuler » ramène à la liste.
   await volet(page).locator('[data-action="retour-liste-volet"]').click();
@@ -595,7 +610,7 @@ test('8 bandeau « Nouveau fournisseur détecté » sur une facture au fournisse
   await expect(fiche(page).locator('[data-erreur="fiche"]')).toHaveText('Indique le nom de l’entreprise.');
   await fiche(page).locator('[data-action="annuler-fiche"]').click();
   await expect(volet(page)).toHaveAttribute('data-vue', 'liste');
-  expect(await appelsVers(page, '/actions')).toHaveLength(1);
+  expect(await gestesPorte(page)).toHaveLength(1);
 });
 
 test('9 plein écran « concentration » : bouton, touches V = valider, R = refuser, P = passer, Échap = sortir ; plus aucune touche n\'agit après la sortie', async ({ page }, info) => {
@@ -615,12 +630,12 @@ test('9 plein écran « concentration » : bouton, touches V = valider, R = refu
   // V = valider (la facture a1 est validable : son agence est proposée).
   await page.keyboard.press('v');
   await attendreFacture(page, 'FA-2026-0300');
-  expect(await appelsVers(page, '/validation')).toEqual([{ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' }]);
+  expect(await decisionsPorte(page)).toEqual([{ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' }]);
   await expect(page.locator('[data-role="focus-restantes"]')).toHaveText('2 restantes');
   // V sur une facture qui ne peut pas être validée tout de suite (doublon : il faut un motif) : un message, aucune décision.
   await page.keyboard.press('V');
   await expect(page.locator('.toast').filter({ hasText: 'ne peut pas être validée tout de suite' })).toBeVisible();
-  expect(await appelsVers(page, '/validation')).toHaveLength(1);
+  expect(await decisionsPorte(page)).toHaveLength(1);
   // P = passer.
   await page.keyboard.press('p');
   await attendreFacture(page, 'FQ-100');
@@ -639,7 +654,7 @@ test('9 plein écran « concentration » : bouton, touches V = valider, R = refu
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(appli).toHaveClass(/af-focus/);
-  expect(await appelsVers(page, '/validation')).toHaveLength(1);
+  expect(await decisionsPorte(page)).toHaveLength(1);
   // Échap = sortir.
   await page.locator('[data-role="focus-restantes"]').click();
   await page.keyboard.press('Escape');
@@ -654,7 +669,7 @@ test('9 plein écran « concentration » : bouton, touches V = valider, R = refu
   await page.waitForTimeout(900); // plus long que l'animation de « Passer » (550 ms) et de sortie (700 ms)
   await expect(numero(page)).toContainText('FQ-100');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(await appelsVers(page, '/validation')).toHaveLength(1);
+  expect(await decisionsPorte(page)).toHaveLength(1);
   // Le bouton « Quitter le plein écran » sort aussi du mode ; quitter l'écran en plein écran ne laisse rien derrière.
   await page.locator('[data-action="plein-ecran"]').click();
   await expect(appli).toHaveClass(/af-focus/);
@@ -812,7 +827,7 @@ async function accepterPuisAnnuler(page) {
   await expect(page.locator('.toast').filter({ hasText: 'Décision annulée : la facture est de nouveau à valider' })).toBeVisible();
   await attendreFacture(page, 'FA-2026-0300');
   await expect(restantes(page)).toHaveText('2 restantes');
-  const actions = await appelsVers(page, '/actions');
+  const actions = await gestesPorte(page);
   expect(actions).toEqual([{ facture_id: 'a14', motif: 'Décision annulée tout de suite depuis la pile (bouton « Annuler »).', action: 'rouvrir' }]);
   await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
 }
@@ -868,7 +883,7 @@ test('C1 double clic sur « Annuler » du message : un seul « rouvrir » part, 
   await attendreFacture(page, 'FA-2026-0412');
   await expect(restantes(page)).toHaveText('3 restantes');
   await page.waitForTimeout(500); // plus long que la sortie du message (250 ms) : un second envoi serait déjà parti
-  expect(await appelsVers(page, '/actions')).toEqual([{ facture_id: 'a1', motif: 'Décision annulée tout de suite depuis la pile (bouton « Annuler »).', action: 'rouvrir' }]);
+  expect(await gestesPorte(page)).toEqual([{ facture_id: 'a1', motif: 'Décision annulée tout de suite depuis la pile (bouton « Annuler »).', action: 'rouvrir' }]);
   await expect(page.locator('.toast').filter({ hasText: 'Décision annulée' })).toHaveCount(1);
   await expect(page.locator('.toast-erreur')).toHaveCount(0);
   await capturer(page, info, 'C1-annuler-double-clic');
@@ -934,8 +949,8 @@ test('C4 « Annuler » pendant qu\'une décision s\'écrit sur la facture suivan
   await attendreFacture(page, 'FQ-100');
   await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
   await expect(restantes(page)).toHaveText('2 restantes');
-  expect((await appelsVers(page, '/validation')).map((c) => [c.facture_id, c.decision])).toEqual([['a12', 'refuser'], ['a1', 'accepter']]);
-  expect((await appelsVers(page, '/actions')).map((c) => [c.facture_id, c.action])).toEqual([['a12', 'rouvrir']]);
+  expect((await decisionsPorte(page)).map((c) => [c.facture_id, c.decision])).toEqual([['a12', 'refuser'], ['a1', 'accepter']]);
+  expect((await gestesPorte(page)).map((c) => [c.facture_id, c.action])).toEqual([['a12', 'rouvrir']]);
 });
 
 test('C5 volet : focus sur le premier bouton à l\'ouverture, sur le titre après chaque redessin d\'une fiche, retour au bouton d\'origine à la fermeture ; Échap ferme le volet (sauf fenêtre ouverte) ; sur téléphone c\'est une fenêtre et la page ne défile pas derrière', async ({ page }, info) => {
@@ -1092,7 +1107,7 @@ test('C9 relecture en échec après un enregistrement réussi : jamais « fiche 
   await erreur.locator('[data-action="reessayer"]').click();
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Point Q Matériaux');
   await expect(volet(page).locator('[data-role="alerte-iban-fiche"]')).toBeVisible();
-  expect((await appelsVers(page, '/actions')).map((c) => c.action)).toEqual(['modifier_chantier']);
+  expect((await gestesPorte(page)).map((c) => c.action)).toEqual(['modifier_chantier']);
   expect(await appelsVers(page, '/action/iban_change')).toHaveLength(1); // le geste IBAN passe par la porte
 });
 
@@ -1126,11 +1141,11 @@ test('C11 touche V pendant qu\'une décision s\'écrit ou que la facture charge 
   await retenir(page, 'facture-a14', { chemin: '/rest/v1/factures', id: 'a14' });
   // Pendant l'écriture : V une première fois lance la décision ; V de nouveau ne dit rien.
   await page.keyboard.press('v');
-  await expect.poll(async () => (await appelsVers(page, '/validation')).length).toBe(1);
+  await expect.poll(async () => (await decisionsPorte(page)).length).toBe(1);
   await page.keyboard.press('v');
   await page.waitForTimeout(300);
   await expect(rouge).toHaveCount(0);
-  expect(await appelsVers(page, '/validation')).toHaveLength(1);
+  expect(await decisionsPorte(page)).toHaveLength(1);
   await lacher(page, 'validation-a1');
   // Pendant le chargement de la facture suivante : V ne dit rien non plus.
   await expect(page.locator('[data-role="pile-facture"][data-facture="a14"]')).toHaveCount(1);
@@ -1141,7 +1156,7 @@ test('C11 touche V pendant qu\'une décision s\'écrit ou que la facture charge 
   await attendreFacture(page, 'FA-2026-0300');
   await page.keyboard.press('v'); // facture lue, mais il manque le motif (doublon) : là, le message est juste
   await expect(rouge.filter({ hasText: 'ne peut pas être validée tout de suite' })).toBeVisible();
-  expect(await appelsVers(page, '/validation')).toHaveLength(1);
+  expect(await decisionsPorte(page)).toHaveLength(1);
 });
 
 test('C1 bis message avec « Annuler » : un clic pendant le fondu de sortie (250 ms) compte encore, et l\'action ne part qu\'une fois', async ({ page }) => {
@@ -1219,7 +1234,7 @@ test('MD2 mode d\'emploi de la base : « + Fournisseur » retiré si la base ne 
   await capturer(page, info, 'MD2-fiche-modification-cadenas');
   await fiche(page).locator('[data-champ="code"]').fill('CH-2');
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
-  await expect.poll(async () => (await appelsVers(page, '/actions')).find((c) => c.action === 'modifier_chantier')?.champs).toEqual({ code: 'CH-2' }); // le nom cadenassé n'est jamais envoyé
+  await expect.poll(async () => (await gestesPorte(page)).find((c) => c.action === 'modifier_chantier')?.champs).toEqual({ code: 'CH-2' }); // le nom cadenassé n'est jamais envoyé
   expect(await sansDefilementHorizontal(page)).toBe(true);
   // L'autre porte de création, le bandeau « Nouveau fournisseur détecté » de la facture, suit aussi la base : pas de bouton « Ajouter ».
   await volet(page).locator('[data-action="fermer-volet"]').click();
@@ -1345,7 +1360,7 @@ test('PC2 formulaire « Nouveau chantier » : nom, code, client, adresse ; le no
   await fiche(page).locator('[data-action="annuler-fiche"]').click();
   await expect(volet(page)).toHaveAttribute('data-vue', 'liste');
   await expect(volet(page)).toHaveAttribute('data-onglet', 'chantiers');
-  expect(await appelsVers(page, '/actions')).toHaveLength(0);
+  expect(await gestesPorte(page)).toHaveLength(0);
 });
 
 test('PC3 après la création : la liste est relue, la fiche du nouveau chantier s\'ouvre (code attribué par la base) et la facture est relue en silence', async ({ page }, info) => {
@@ -1362,7 +1377,7 @@ test('PC3 après la création : la liste est relue, la fiche du nouveau chantier
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Maison fictive des essais');
   await expect(fiche(page).locator('[data-valeur="code"]')).toHaveText('CH-0002'); // code vide : attribué par la base
   await expect(fiche(page).locator('[data-valeur="statut"]')).toHaveText('En préparation');
-  expect(await appelsVers(page, '/actions')).toEqual([{ nom: 'Maison fictive des essais', statut: 'en_preparation', client: 'Client fictif bis', adresse: '2 rue des essais 75000 Valmoran', action: 'creer_chantier' }]);
+  expect(await gestesPorte(page)).toEqual([{ nom: 'Maison fictive des essais', statut: 'en_preparation', client: 'Client fictif bis', adresse: '2 rue des essais 75000 Valmoran', action: 'creer_chantier' }]);
   await expect.poll(() => lecturesFacture(page, 'a1')).toBeGreaterThan(avant); // surEcriture : la facture affichée est relue
   await capturer(page, info, 'PC3-fiche-nouveau-chantier');
   await volet(page).locator('[data-action="retour-liste-volet"]').click();
@@ -1410,7 +1425,7 @@ test('PC6 pendant la relecture qui suit la création, le formulaire reste grisé
   await fiche(page).locator('[data-champ="nom"]').fill('Maison fictive unique');
   await retenir(page, 'chantiers', { chemin: '/rest/v1/chantiers' });
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
-  await expect.poll(async () => (await appelsVers(page, '/actions')).length).toBe(1);
+  await expect.poll(async () => (await gestesPorte(page)).length).toBe(1);
   await page.waitForTimeout(300); // la relecture est partie et attend
   const enregistrer = fiche(page).locator('[data-action="enregistrer-fiche"]');
   await expect(enregistrer).toBeDisabled(); // fiche.js grise les boutons pendant l'envoi (le libellé reste « Enregistrer » : la fiche n'est pas redessinée)
@@ -1421,7 +1436,7 @@ test('PC6 pendant la relecture qui suit la création, le formulaire reste grisé
   await enregistrer.click({ force: true }); // un clic de plus ne fait rien
   await lacher(page, 'chantiers');
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Maison fictive unique');
-  expect((await appelsVers(page, '/actions')).filter((c) => c.action === 'creer_chantier')).toHaveLength(1);
+  expect((await gestesPorte(page)).filter((c) => c.action === 'creer_chantier')).toHaveLength(1);
 });
 
 test('PC3 bis réponse sans `chantier_id` : la fiche est retrouvée par le nom exact dans la liste relue', async ({ page }) => {
@@ -1444,7 +1459,7 @@ test('PC7 volet fermé puis rouvert pendant l\'envoi : la fin de l\'envoi n\'éc
   await fiche(page).locator('[data-champ="nom"]').fill('Maison fictive première');
   await retenir(page, 'creation', { chemin: '/actions' });
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
-  await expect.poll(async () => (await appelsVers(page, '/actions')).length).toBe(1);
+  await expect.poll(async () => (await gestesPorte(page)).length).toBe(1);
   await volet(page).locator('[data-action="fermer-volet"]').click();
   await ouvrirVolet(page);
   await nouveauChantier(page);
@@ -1554,7 +1569,7 @@ test('T2 texte long (règle commune) : au clic la fiche s\'ouvre et montre le te
   // Un texte collé sur plusieurs lignes est enregistré sur UNE ligne (aucun retour à la ligne n'arrive dans la base).
   await fiche(page).locator('textarea[data-champ="nom"]').fill('Nom fictif\nsur deux lignes');
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
-  await expect.poll(async () => (await appelsVers(page, '/actions')).find((c) => c.action === 'modifier_chantier')?.champs?.nom).toBe('Nom fictif sur deux lignes');
+  await expect.poll(async () => (await gestesPorte(page)).find((c) => c.action === 'modifier_chantier')?.champs?.nom).toBe('Nom fictif sur deux lignes');
   await expect(fiche(page)).toHaveAttribute('data-mode', 'lecture');
   // Article : la désignation entière.
   await volet(page).locator('[data-action="retour-liste-volet"]').click();
@@ -1689,7 +1704,7 @@ test('I13 « J’ai vérifié / J’ai appelé » depuis la fiche : la fenêtre 
   await expect(page.locator('.toast').filter({ hasText: 'IBAN vérifié' })).toBeVisible();
   await expect(fenetre(page)).toHaveCount(0);
   expect(await appelsVers(page, '/action/iban_exact')).toEqual([{ fournisseur_id: 'fo1', iban: IBAN_NOUVEAU, facture_id: 'a1', reponse: 'IBAN suspect (Ce n’est pas l’IBAN vérifié de ce fournisseur) : Comptable du fournisseur, numéro du site officiel' }]);
-  expect(await appelsVers(page, '/actions')).toEqual([]);
+  expect(await gestesPorte(page)).toEqual([]);
   await expect(fiche(page).locator(`[data-role="ibans-fournisseur"] li[data-iban="${IBAN_NOUVEAU}"] [data-role="pastille-iban"]`)).toHaveText('IBAN vérifié');
   expect((await focusDans(page)).role).toBe('fiche-titre');
 });
@@ -1740,7 +1755,7 @@ test('I13 « L’IBAN est faux » sur l’IBAN vérifié montré de la fiche : �
   const envois = await appelsVers(page, '/action/iban_faux');
   expect(envois).toHaveLength(1);
   expect(envois[0]).toMatchObject({ fournisseur_id: 'fo1', iban: IBAN_CONFIRME, reponse: 'Le fournisseur dit que ce compte est fermé' });
-  expect(await appelsVers(page, '/actions')).toEqual([]);
+  expect(await gestesPorte(page)).toEqual([]);
   await expect(fiche(page).locator('[data-ligne="iban"] .af-iban-montre [data-role="pastille-iban"]')).toHaveText('IBAN faux');
   await capturer(page, info, 'I13-verifie-devenu-faux');
 });
@@ -1812,7 +1827,7 @@ test('V6 fiche fournisseur : « Modifier » le nom et l\'e-mail ; seul ce qui a 
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Point Q Matériaux Sud');
   expect((await appelsPorte(page))[1]).toEqual({ action: 'modifier_fournisseur', corps: { id: 'fo1', champs: { nom: 'Point Q Matériaux Sud' } } });
-  expect(await appelsVers(page, '/actions')).toHaveLength(0); // jamais par le webhook n8n
+  expect(await gestesPorte(page)).toHaveLength(0); // jamais par le webhook n8n
   await capturer(page, info, 'V6-fiche-fournisseur-enregistree');
   expect(await sansDefilementHorizontal(page)).toBe(true);
 });
@@ -1903,7 +1918,7 @@ test('V8 onglet Articles : « Articles de référence » puis « Articles des fo
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Gravier roulé');
   expect((await appelsPorte(page))[1]).toEqual({ action: 'renommer_reference', corps: { id: 'r3', nom: 'Gravier roulé' } });
-  expect(await appelsVers(page, '/actions')).toHaveLength(0);
+  expect(await gestesPorte(page)).toHaveLength(0);
   await capturer(page, info, 'V8-fiche-article-reference');
   expect(await sansDefilementHorizontal(page)).toBe(true);
 });

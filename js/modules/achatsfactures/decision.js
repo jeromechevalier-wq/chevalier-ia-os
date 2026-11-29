@@ -1,5 +1,5 @@
 // Logique pure de la décision (PR 8b, portée de l'appli BTP : lib/decision.ts, liaison-chantier.ts, rouverture.ts), sans appel réseau : corps envoyés au serveur, motif, comparaison des noms.
-// Le serveur (n8n) refait les mêmes contrôles de forme ; il enregistre ce que l'écran déclare, il ne recalcule pas les vérifications. Les alertes affichées viennent de controles.js (`alertesAffichees`).
+// Le serveur (la base, par la porte depuis la PR A1 ; n8n pour une base Supabase) refait les mêmes contrôles de forme ; il enregistre ce que l'écran déclare, il ne recalcule pas les vérifications. Les alertes affichées viennent de controles.js (`alertesAffichees`).
 import { nomsCoherents, ALERTES_MAX, TEXTE_MAX } from './controles.js';
 
 export const MOTIF_MIN = 3;

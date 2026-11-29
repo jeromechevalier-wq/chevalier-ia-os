@@ -1,5 +1,6 @@
 // Outils d'essai des tests Achats de l'assistant (tests/mcp-achats-*.test.js) : un faux `pg` qui garde des tables en mémoire et comprend les SELECT
-// fabriqués par functions/src/base/porte-requetes.js, un faux réseau (webhooks n8n) et le service creerAssistantAchats prêt à l'emploi.
+// fabriqués par functions/src/base/porte-requetes.js, un faux réseau (webhook d'ajout de n8n) et le service creerAssistantAchats prêt à l'emploi.
+// PR A1 (29/11/2026) : accepter, refuser, relier et créer une agence passent par le service des Achats ; le faux pg en joue la règle (gesteDansLaFausseBase).
 // Aucune donnée réelle : adresses en exemple.test, identifiants inventés.
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
@@ -46,7 +47,13 @@ const FONCTIONS = [
   // PR A6 : archiver passe par le service des Achats, qui appelle ces fonctions de la base (005) ; le faux pg en joue la règle (archiverDansLaFausseBase).
   { nom: 'archiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'desarchiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+  // PR A1 : les gestes qui quittaient n8n (022 et 005).
+  { nom: 'decider_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_decision', 'p_etablissement_id', 'p_chantier_id', 'p_motif', 'p_alertes', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid', 'uuid', 'text', 'jsonb', 'text', 'uuid'] },
+  { nom: 'relier_facture_chantier', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_chantier_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'text', 'uuid'] },
+  { nom: 'creer_agence_et_fournisseur', ensemble: true, composite: false, vide: false, noms: ['p_siret', 'p_siren', 'p_nom_fournisseur', 'p_nom_agence', 'p_ville', 'p_qui', 'p_qui_id', 'agence_id', 'entreprise_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'text', 'text', 'uuid'] },
 ];
+export const AG_CREEE = id(250);
+export const FO_CREE = id(350);
 const refusBase = (detail) => Object.assign(new Error(`refus de la base (${detail})`), { code: 'P0001', detail });
 /** Règle de archiver_facture / desarchiver_facture (005), jouée en mémoire : mêmes refus (P0001 + detail) que la vraie base. */
 function archiverDansLaFausseBase(donnees, fonction, factureId, qui) {
@@ -63,6 +70,41 @@ function archiverDansLaFausseBase(donnees, fonction, factureId, qui) {
     f.archivee_par = null;
   }
   return { rows: [] };
+}
+
+/**
+ * Règle des gestes de la PR A1 (decider_facture de 022, relier_facture_chantier et creer_agence_et_fournisseur de 005), jouée en mémoire (simplifiée) :
+ * mêmes refus (P0001 + detail) que la vraie base pour les cas essayés ici. `valeurs` : dans l'ordre des arguments envoyés par le service (p_qui en dernier).
+ */
+function gesteDansLaFausseBase(donnees, fonction, valeurs) {
+  const qui = valeurs.at(-1);
+  if (fonction === 'decider_facture') {
+    const [factureId, decision, agence, chantier, motif, alertes] = valeurs;
+    const f = (donnees.factures ?? []).find((x) => x.id === factureId);
+    if (!f) throw refusBase('facture_introuvable');
+    if (f.statut !== 'a_valider') throw refusBase('deja_traitee');
+    if (decision === 'refuser') Object.assign(f, { statut: 'refusee', motif_refus: motif, decide_par: qui });
+    else {
+      const liste = alertes ? JSON.parse(alertes) : [];
+      Object.assign(f, { statut: 'acceptee', motif_refus: null, decide_par: qui, etablissement_id: agence, chantier_id: chantier,
+        acceptee_malgre_alerte: liste.length > 0, alertes_a_la_decision: liste.length ? liste : null, motif_acceptation: liste.length ? motif : null });
+    }
+    return { rows: [] };
+  }
+  if (fonction === 'relier_facture_chantier') {
+    const [factureId, chantier] = valeurs;
+    const f = (donnees.factures ?? []).find((x) => x.id === factureId);
+    if (!f) throw refusBase('facture_introuvable');
+    if (f.statut !== 'acceptee') throw refusBase('liaison_facture_non_acceptee');
+    if (f.chantier_id) throw refusBase('facture_deja_reliee');
+    f.chantier_id = chantier;
+    return { rows: [] };
+  }
+  // creer_agence_et_fournisseur
+  const [siret, siren, nomFournisseur, nomAgence, ville] = valeurs;
+  (donnees.fournisseurs ??= []).push({ id: FO_CREE, siren: siren ?? (siret ? siret.slice(0, 9) : null), nom: nomFournisseur, statut: 'actif' });
+  (donnees.etablissements_fournisseur ??= []).push({ id: AG_CREEE, fournisseur_id: FO_CREE, siret: siret ?? null, nom_agence: nomAgence ?? null, ville: ville ?? null, actif: true, fusionne_dans: null, cree_par: qui });
+  return { rows: [{ agence_id: AG_CREEE, entreprise_id: FO_CREE, existait: false }] };
 }
 
 /** Extraction « propre » : totaux justes, SIRET présent ; les contrôles de l'écran n'y voient rien d'anormal (ou peu). */
@@ -144,6 +186,8 @@ export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = n
       if (/^(insert|update|delete)/i.test(sql)) throw new Error(`écriture SQL interdite à l'assistant : ${sql.slice(0, 60)}`);
       const archive = sql.match(/^select public\."((?:des)?archiver_facture)"\(/);
       if (archive) return archiverDansLaFausseBase(donnees, archive[1], valeurs[0], valeurs[1]);
+      const geste = sql.match(/^select (?:\* from )?public\."(decider_facture|relier_facture_chantier|creer_agence_et_fournisseur)"\(/);
+      if (geste) return gesteDansLaFausseBase(donnees, geste[1], valeurs);
       let x = sql.match(/^select count\(\*\) as total from public\."(\w+)"(?: where (.*))?$/s);
       if (x) return { rows: [{ total: filtrer(donnees[x[1]] ?? [], x[2], valeurs).length }] };
       x = sql.match(/^select (.+?) from public\."(\w+)"(?: where (.*?))?(?: order by .*?)? limit \$(\d+) offset \$(\d+)$/s);

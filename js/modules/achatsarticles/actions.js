@@ -1,4 +1,5 @@
-// Écritures du module Articles : TOUTES passent par les actions métier (js/os/acces-base.js > actionsBase, webhooks n8n, un ticket neuf par appel).
+// Écritures du module Articles : TOUTES passent par les actions métier (js/os/acces-base.js > actionsBase : porte de la base depuis la PR A1 du 29/11/2026,
+// webhook avec un ticket neuf pour une base Supabase). Seules les suggestions de l'IA passent encore par n8n.
 // Jamais d'écriture directe dans la base depuis le navigateur. Les corps des appels sont fabriqués par logique.js (testés).
 import { actionsBase, connexionPrete } from '../../os/acces-base.js';
 import { corpsCreationReference, corpsDissociation, corpsRefus, corpsRenommage, corpsReprise, corpsValidation } from './logique.js';

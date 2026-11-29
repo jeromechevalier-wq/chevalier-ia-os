@@ -200,7 +200,7 @@ test('E3 cas d\'erreur : la lecture échoue : phrase claire et « Réessayer » 
   await expect(page.locator('tr[data-article]')).toHaveCount(7);
 });
 
-test('E4 rapprocher deux articles libres : cases, barre d\'action, nom proposé, coefficients, un article interne créé puis chaque article validé', async ({ page }, info) => {
+test('A1-11 E4 rapprocher deux articles libres (tout par la porte) : cases, barre d\'action, nom proposé, coefficients, un article interne créé puis chaque article validé', async ({ page }, info) => {
   await ouvrirEcran(page);
   await ligne(page, 'a3').locator('input[type=checkbox]').check();
   await expect(page.locator('.barre-action-articles')).toBeVisible();
@@ -227,8 +227,8 @@ test('E4 rapprocher deux articles libres : cases, barre d\'action, nom proposé,
   expect(await appels(page)).toEqual(['creer_article_reference', 'valider_rapprochement', 'valider_rapprochement']);
   const corps = await page.evaluate(() => window.__appels.filter((a) => a.action === 'valider_rapprochement').map((a) => [a.article_fournisseur_id, a.coefficient]));
   expect(corps).toEqual([['a3', 1], ['a4', 0.5]]);
-  // PR A18 : derrière une porte, l'article interne est créé par la porte (POST /action/creer_article_reference), le reste ne change pas de chemin.
-  expect(await page.evaluate(() => window.__appels.map((a) => [a.action, a.voie ?? 'webhook']))).toEqual([['creer_article_reference', 'porte'], ['valider_rapprochement', 'webhook'], ['valider_rapprochement', 'webhook']]);
+  // PR A18 : derrière une porte, l'article interne est créé par la porte (POST /action/creer_article_reference) ; PR A1 : la validation aussi (zéro webhook).
+  expect(await page.evaluate(() => window.__appels.map((a) => [a.action, a.voie ?? 'webhook']))).toEqual([['creer_article_reference', 'porte'], ['valider_rapprochement', 'porte'], ['valider_rapprochement', 'porte']]);
   await capturer(page, info, 'E4-apres');
 });
 
