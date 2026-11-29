@@ -13,7 +13,8 @@
 //  1. voies : liste fermée (VOIES_ACHATSBASE) ; voies d'assistant : e-mail parmi les comptes autorisés de la maison (estCompteAutorise injecté), FERMÉ par défaut,
 //     contrôlé avant de lire la configuration et avant d'ouvrir la base ;
 //  2. actions : liste fermée (ACTIONS_ACHATSBASE) ; ajouter une action = UNE ligne de DEFINITIONS + ses tests (A18 : fiches fournisseur et agence, articles de référence ;
-//     A1 du 29/11/2026 : accepter, refuser, rouvrir, relier, créer une agence, créer et modifier un chantier, les 4 gestes des articles, qui quittent n8n) ;
+//     A1 du 29/11/2026 : accepter, refuser, rouvrir, relier, créer une agence, créer et modifier un chantier, les 4 gestes des articles, qui quittent n8n ;
+//     A43 b du 29/11/2026 : défaire tout un groupe d'articles en un geste) ;
 //     une action « personne » (IBAN, décisions sur une facture, rapprochements) est refusée à n8n AVANT la base (décision de Jérôme du 29/11/2026 :
 //     n8n n'accepte ni ne refuse une facture) ;
 //  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères, nombre, date, alertes…) AVANT d'ouvrir la base ;
@@ -118,6 +119,8 @@ export const MESSAGES_GESTES = Object.freeze({
   deja_rapproche: [409, 'Cet article a déjà un rapprochement : la suggestion refusée ne peut pas être reprise. Recharge la liste.'],
   rapprochement_introuvable: [409, 'Cet article n’a plus de rapprochement (la liste a changé entre-temps) : recharge la liste.'],
   rapprochement_non_valide: [409, 'Ce rapprochement n’est pas encore validé : il n’y a rien à dissocier. Tu peux refuser la suggestion à la place.'],
+  // A43 b (029) : un groupe ne reste jamais avec un seul article.
+  groupe_un_seul_article: [409, 'Il ne resterait qu’un seul article dans ce groupe. Pour le sortir, défais tout le groupe : décoche les articles, puis « Oui, défaire le groupe ».'],
   // Proposées (n8n n'en avait pas : mots à valider par Jérôme, docs/lexique.md).
   unite_differente: [409, 'Cet article de référence existe déjà avec une autre unité.'],
   alertes_invalides: [400, 'Les alertes envoyées ne sont pas valides : recharge la page puis réessaie.'],
@@ -239,6 +242,10 @@ const DEFINITIONS = Object.freeze({
   }),
   dissocier_rapprochement: Object.freeze({
     fonction: 'dissocier_rapprochement', personne: true, cles: Object.freeze({ article_fournisseur_id: 'uuid' }), args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id }),
+  }),
+  // A43 b (029) : défaire TOUT un groupe (tous les articles validés d'une référence) en un seul appel, une seule transaction ; mêmes contrôles que dissocier.
+  defaire_groupe: Object.freeze({
+    fonction: 'defaire_groupe', personne: true, cles: Object.freeze({ article_reference_id: 'uuid' }), args: (d) => ({ p_article_reference_id: d.article_reference_id }),
   }),
 });
 /** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null. La base refait le contrôle (champs permis, longueurs). */

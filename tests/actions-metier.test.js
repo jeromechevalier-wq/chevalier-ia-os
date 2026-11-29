@@ -1,7 +1,7 @@
 // Actions métier (js/os/actions-metier.js) : faux n8n et faux tickets en mémoire, aucun réseau. Adresses et jetons : inventés (domaine réservé « .invalid »).
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
-import { creerActions, ErreurAction, messageServeur, CODES_A_RECHARGER, MESSAGE_REFUS_SERVEUR, MESSAGE_REPONSE_INATTENDUE, ACTIONS_PAR_LA_PORTE, MESSAGE_PAS_CETTE_BASE } from '../js/os/actions-metier.js';
+import { creerActions, ErreurAction, messageServeur, CODES_A_RECHARGER, MESSAGE_REFUS_SERVEUR, MESSAGE_REPONSE_INATTENDUE, ACTIONS_PAR_LA_PORTE, ACTIONS_PORTE_SEULEMENT, MESSAGE_PAS_CETTE_BASE } from '../js/os/actions-metier.js';
 import { creerGestesIban, RAISON_SUPABASE } from '../js/modules/achatscommun/gestes-iban.js';
 import { creerClient, ErreurBase } from '../js/os/supabase.js';
 import { estConnexionSupabase } from '../js/os/base-reglages.js';
@@ -191,7 +191,22 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     assert.deepEqual(Object.keys(ACTIONS_PAR_LA_PORTE), ['archiver', 'desarchiver', 'confirmer_iban', 'revoquer_iban', 'iban_faux', // + les gestes IBAN (PR A15-2, voir I16)
       'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference', // + PR A18 (voir V5)
       'rouvrir', 'relier_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier', // + PR A1 (voir A1-11)
-      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement']);
+      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe']); // + PR A43 b (voir A43b-3)
+  });
+
+  test('A43b-3 « défaire le groupe » : par la porte (base Cloud SQL), un seul appel /action/defaire_groupe ; base Supabase : refusé AVANT tout envoi (non_disponible), aucun ticket', async () => {
+    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true } }) });
+    await a.appelerActionMetier('defaire_groupe', { article_reference_id: 'r1' });
+    assert.deepEqual(appels.map((c) => [c.url, JSON.parse(c.init.body)]), [[`${PORTE}/action/defaire_groupe`, { article_reference_id: 'r1' }]]);
+    assert.deepEqual(tickets, []);
+    assert.ok(ACTIONS_PORTE_SEULEMENT.includes('defaire_groupe'));
+    const { a: supa, appels: rien, tickets: aucun } = monterPorte({ adresseBase: SUPA, repondre: () => ({ status: 200, corps: { ok: true } }) });
+    await assert.rejects(supa.appelerActionMetier('defaire_groupe', { article_reference_id: 'r1' }), (e) => e instanceof ErreurAction && e.code === 'non_disponible');
+    assert.deepEqual([rien.length, aucun.length], [0, 0]);
+    // Le refus d'une dissociation qui laisserait 1 article : la phrase de la porte, telle quelle, avec son code.
+    const message = 'Il ne resterait qu’un seul article dans ce groupe. Pour le sortir, défais tout le groupe : décoche les articles, puis « Oui, défaire le groupe ».';
+    const { a: refus } = monterPorte({ repondre: () => ({ status: 409, corps: { code: 'groupe_un_seul_article', message } }) });
+    await assert.rejects(refus.appelerActionMetier('dissocier_rapprochement', { article_fournisseur_id: 'a1' }), (e) => e instanceof ErreurAction && e.code === 'groupe_un_seul_article' && e.message === message);
   });
 
   test('A6-6 base Supabase (maison de Jérôme) : archiver et désarchiver partent vers le webhook « actions » avec un ticket, exactement comme avant ; la porte n’est jamais appelée', async () => {

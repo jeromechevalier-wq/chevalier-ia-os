@@ -7,7 +7,7 @@ import {
   CRITERES_ARTICLES_VIDES, etatArticle, filtrerArticles, fournisseursDe, lireNombre, messageErreur, MESSAGE_GENERIQUE, pastillesArticles, peutRefuser,
   grouperSuggestions, phraseApercu, phraseErreurSuggestions, phraseSuggestions, resultatClic, prixRamene, retirerPastille, statistiquesLignes, TEXTE_ERREUR_LECTURE, TEXTE_VIDE, trierArticles,
   verifierCoefficient, verifierNouvelleReference, normaliserUnite, arrondirCoefficient,
-  corpsReprise, corpsDissociation, TEXTE_CONFIRMATION_DISSOCIATION, TEXTE_DISSOCIE_ANNULABLE, messageDissociationImpossible, messageAnnulationDissociationImpossible, lectureDeSecours, TEXTE_REFUSEES_INDISPONIBLES, CODES_A_RELIRE, DUREE_ANNULATION_MS, ETATS, libelleEtat, peutReprendre, texteAucunResultat, TEXTE_AUCUNE_REFUSEE, texteCompteur, TEXTE_REFUS_ANNULABLE, texteSuggestionRefusee,
+  corpsReprise, corpsDissociation, corpsDefaireGroupe, planDefaireGroupe, estDefaireGroupeIndisponible, TEXTE_CONFIRMATION_DISSOCIATION, TEXTE_DISSOCIE_ANNULABLE, messageDissociationImpossible, messageAnnulationDissociationImpossible, lectureDeSecours, TEXTE_REFUSEES_INDISPONIBLES, CODES_A_RELIRE, DUREE_ANNULATION_MS, ETATS, libelleEtat, peutReprendre, texteAucunResultat, TEXTE_AUCUNE_REFUSEE, texteCompteur, TEXTE_REFUS_ANNULABLE, texteSuggestionRefusee,
 } from '../js/modules/achatsarticles/logique.js'
 import { ErreurAction as ErreurDecision, messageServeur } from '../js/os/actions-metier.js'
 import { euros } from '../js/modules/achatsarticles/formats.js'
@@ -370,6 +370,21 @@ describe('refus réversible (décision du 23/11/2026, migration 017)', () => {
     expect(TEXTE_DISSOCIE_ANNULABLE).toBe('Dissocié.')
     expect(messageDissociationImpossible(new Error('Panne.'))).toBe('La dissociation n’a pas pu être faite : Panne.')
     expect(messageAnnulationDissociationImpossible(null)).toMatch(/pas pu être annulée/)
+  })
+  it('A43b-4 : défaire le groupe : un seul appel pour les liens validés d’une même référence quand le groupe est défait ; sinon la série d’avant', () => {
+    expect(corpsDefaireGroupe('r1')).toEqual({ article_reference_id: 'r1' })
+    expect(CODES_A_RELIRE).toContain('groupe_un_seul_article')
+    const s = (id, action, ref = 'r1') => ({ x: { article: { id }, rapprochement: { article_reference_id: ref } }, action })
+    const tous = [s('a1', 'dissocier'), s('a2', 'refuser'), s('a3', 'dissocier')]
+    const p = planDefaireGroupe(tous, true)
+    expect(p.referenceId).toBe('r1')
+    expect(p.dissocies.map((x) => x.x.article.id)).toEqual(['a1', 'a3'])
+    expect(p.reste.map((x) => x.x.article.id)).toEqual(['a2'])
+    expect(planDefaireGroupe(tous, false)).toBeNull()                                         // groupe de 3 ou plus qui perd un article : la série
+    expect(planDefaireGroupe([s('a1', 'dissocier'), s('a2', 'refuser')], true)).toBeNull()      // un seul lien validé : dissocier suffit
+    expect(planDefaireGroupe([s('a1', 'dissocier'), s('a2', 'dissocier', 'r2')], true)).toBeNull() // deux références : jamais un seul appel
+    expect(estDefaireGroupeIndisponible({ code: 'non_disponible' })).toBe(true)
+    expect(estDefaireGroupeIndisponible(new Error('x'))).toBe(false)
   })
   it('12 : repli : si la lecture des refusées échoue (017 pas encore appliquée), liste vide marquée indisponible, sans erreur ; sinon lue telle quelle', async () => {
     await expect(lectureDeSecours(async () => { throw new Error('column suggestions_refusees.coefficient does not exist') })).resolves.toEqual({ lignes: [], tronque: false, indisponible: true })

@@ -85,13 +85,20 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
         return { ok: true };
       },
       dissocier_rapprochement: (c) => { retirer('rapprochements_articles', c.article_fournisseur_id); return { ok: true }; },
+      // A43 b : tous les liens VALIDÉS de la référence sortent d'un coup (les suggestions de l'IA restent) ; rien à défaire = refus, comme la vraie base.
+      defaire_groupe: (c) => {
+        const avant = tables.rapprochements_articles.length;
+        tables.rapprochements_articles = tables.rapprochements_articles.filter((l) => !(l.article_reference_id === c.article_reference_id && l.valide_le));
+        if (tables.rapprochements_articles.length === avant) return { statut: 409, corps: { erreur: 'Cet article n’a plus de rapprochement (la liste a changé entre-temps) : recharge la liste.', code: 'rapprochement_introuvable' } };
+        return { ok: true };
+      },
       renommer_reference: (c) => {
         if (tables.articles_reference.some((r) => r.id !== c.article_reference_id && r.nom.toLowerCase() === c.nom.toLowerCase())) return { statut: 409, corps: { erreur: 'Ce nom existe déjà.', code: 'nom_deja_pris' } };
         tables.articles_reference.find((r) => r.id === c.article_reference_id).nom = c.nom; return { ok: true, article_reference_id: c.article_reference_id };
       },
     };
     // A45 : écritures appliquées en retard (le service a répondu « ok » avant que la lecture voie le changement).
-    const DIFFERABLES = new Set(['valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement']);
+    const DIFFERABLES = new Set(['valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe']);
     const executer = (nom, c) => {
       if (!rt || !DIFFERABLES.has(nom)) return actions[nom](c);
       setTimeout(() => actions[nom](c), rt);
@@ -405,12 +412,54 @@ for (const [nom, adresseBase, voie] of [['porte (base Cloud SQL)', undefined, 'p
     await expect(fenetre(page)).toHaveCount(0);
     await expect(page.locator('.erreur[role="alert"]:not([hidden])')).toHaveCount(0);
     await expect(page.locator('tr[data-association]')).toHaveCount(0);
-    const faits = await page.evaluate(() => window.__appels.map((a) => [a.action, a.voie ?? 'webhook']));
-    expect(faits).toEqual(['a1', 'a2', 'a3', 'a5', 'a6'].map(() => ['dissocier_rapprochement', voie]));
+    const faits = await page.evaluate(() => window.__appels.map((a) => [a.action, a.voie ?? 'webhook', a.article_reference_id ?? a.article_fournisseur_id]));
+    // A43 b : par la porte, UN appel defaire_groupe par groupe défait ; une base Supabase (son n8n ne connaît pas defaire_groupe) garde la série d'avant.
+    expect(faits).toEqual(voie === 'porte' ? [['defaire_groupe', 'porte', 'r1'], ['defaire_groupe', 'porte', 'r2']]
+      : ['a1', 'a2', 'a3', 'a5', 'a6'].map((a) => ['dissocier_rapprochement', voie, a]));
     expect(await page.evaluate(() => window.__base.tables.rapprochements_articles.length)).toBe(0);
     await capturer(page, info, `A37-degroupage-${voie}`);
   });
 }
+
+// A43 b (29/11/2026) : « Oui, défaire le groupe » = UN seul appel defaire_groupe (la base dissocie tout le groupe dans une seule transaction), jamais une série.
+test('A43b-1 défaire un groupe de 2 : « Oui, défaire le groupe » envoie UN seul appel defaire_groupe (référence r1), aucun dissocier_rapprochement ; les 2 articles redeviennent libres', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  await page.locator('[data-filtre="valide"]').click();
+  await page.locator('tr[data-association="r1"] .pastille-rapprochement').click();
+  await expect(fenetre(page).locator('li[data-article]')).toHaveCount(2);
+  await fenetre(page).locator('li[data-article="a2"] input[type=checkbox]').uncheck();
+  await enregistrer(page).click();
+  await expect(fenetre(page).locator('.avertissement-fort')).toContainText('Le groupe sera défait');
+  await expect(enregistrer(page)).toHaveText('Oui, défaire le groupe');
+  await capturer(page, info, 'A43b-1-confirmation');
+  await page.waitForTimeout(500);
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await expect(page.locator('#toasts')).toContainText('Dissocié.');
+  const faits = await page.evaluate(() => window.__appels.map((a) => ({ ...a })));
+  expect(faits).toEqual([{ action: 'defaire_groupe', article_reference_id: 'r1', voie: 'porte' }]);
+  expect(await page.evaluate(() => window.__base.tables.rapprochements_articles.filter((r) => r.article_reference_id === 'r1').length)).toBe(0);
+  await expect(page.locator('tr[data-association="r1"]')).toHaveCount(0);
+  await expect(page.locator('.erreur[role="alert"]:not([hidden])')).toHaveCount(0);
+  await capturer(page, info, 'A43b-1-groupe-defait');
+});
+
+test('A43b-2 cas d’erreur : la base refuse « défaire le groupe » : la fenêtre reste ouverte avec le message, rien n’a bougé, un seul appel', async ({ page }, info) => {
+  await ouvrirEcran(page, { refus: { defaire_groupe: 'La base a refusé la demande.' } });
+  await page.locator('[data-filtre="valide"]').click();
+  await page.locator('tr[data-association="r1"] .pastille-rapprochement').click();
+  await fenetre(page).locator('li[data-article="a2"] input[type=checkbox]').uncheck();
+  await enregistrer(page).click();
+  await expect(enregistrer(page)).toHaveText('Oui, défaire le groupe');
+  await page.waitForTimeout(500);
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toContainText('La base a refusé la demande');
+  await expect(fenetre(page)).toHaveCount(1);
+  expect(await appels(page)).toEqual(['defaire_groupe']);
+  expect(await page.evaluate(() => window.__base.tables.rapprochements_articles.filter((r) => r.article_reference_id === 'r1' && r.valide_le).length)).toBe(2);
+  await capturer(page, info, 'A43b-2-refus');
+  if (estTelephone(page)) await expect(fenetre(page)).toBeInViewport();
+});
 
 test('A37-4 base occupée à l’ouverture : la lecture des villes est réessayée une fois, la fenêtre montre les villes (pas « Villes indisponibles » pour un raté passager)', async ({ page }, info) => {
   await ouvrirEcran(page, { pannesUneFois: ['v_td_prix_lignes'] });
