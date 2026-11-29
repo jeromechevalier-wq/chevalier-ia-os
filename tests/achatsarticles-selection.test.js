@@ -284,7 +284,7 @@ describe('A58 : une suggestion de l’IA n’est jamais comptée comme un rappro
     expect(textePastilleAssociation(l)).toBe('Groupe · 3')
     expect(l.prixMin).toBe(10)
     // Les compteurs et le filtre « Rapprochés » ne comptaient déjà que les validés (état de chaque article) : inchangés.
-    expect(comptesFiltres(ls)).toEqual({ a_rapprocher: 1, suggere: 5, valide: 4 })
+    expect(comptesFiltres(ls)).toEqual({ a_rapprocher: 2, suggere: 5, valide: 4 }) // A57 : z1 (ancien refus) est libre
   })
   it('A58-8 : fenêtre « Rapprocher ces 2 articles » (nouvel article interne) : la suggestion vers un AUTRE groupe est un article libre ici', () => {
     const xs = [d('s1'), d('z1')]

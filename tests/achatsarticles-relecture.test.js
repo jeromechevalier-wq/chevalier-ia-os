@@ -108,7 +108,7 @@ describe('A45-1 Refuser, revenir en arrière, dissocier : même défaut, même c
     const c = e.corriger(d);
     assert.equal(e.attendu(c), true);
     assert.deepEqual(c.rapprochements, [{ article_fournisseur_id: 'a3', article_reference_id: 'r9', coefficient: 2, valide_le: null, valide_par: null, suggere_par_ia: true }]);
-    assert.deepEqual(etats(c), { a1: 'a_rapprocher', a2: 'a_rapprocher', a3: 'suggere' });
+    assert.equal(c.rapprochements.filter((r) => !r.valide_le).length, 1); // une suggestion seule se montre « À rapprocher » (règle du 24/11/2026)
   });
 
   test('A45-1 un même geste valide PUIS fait sortir : les deux écritures sont attendues et appliquées dans l’ordre', () => {

@@ -321,8 +321,8 @@ describe('A57 : refuser une suggestion rend l’article libre, plus d’état «
     expect(liste.map((x) => x.etat)).toEqual(['a_rapprocher', 'a_rapprocher', 'suggere', 'valide', 'a_rapprocher'])
     // Plus rien du refus sur la ligne : ni « refus », ni « référence refusée ».
     expect(de('a1').reference).toBeNull()
-    expect(de('a1')).not.toHaveProperty('refus')
-    expect(de('a1')).not.toHaveProperty('referenceRefusee')
+    expect(Object.hasOwn(de('a1'), 'refus')).toBe(false)
+    expect(Object.hasOwn(de('a1'), 'referenceRefusee')).toBe(false)
     // La recherche ne trouve plus l'article par le nom de la référence refusée.
     expect(filtrerArticles(liste, { ...CRITERES_ARTICLES_VIDES, recherche: 'sable 0/4' }).map((x) => x.article.id)).toEqual([])
   })
