@@ -300,7 +300,7 @@ describe('R5 et R7 relevé et lecture sur Firestore (émulateur)', { skip: emula
     const m = await releve('maison-a');
     assert.deepEqual([m.motif, m.version, m.dernier_contact_ok.toMillis(), m.dernier_essai.toMillis()], ['injoignable', '2.57.0', T0, T0 + HEURE]);
     assert.equal((await historique('maison-a')).length, 1);
-    assert.deepEqual(lignes.map((l) => JSON.parse(l)), [{ severity: 'INFO', message: 'console releve ok', batiments: 3, injoignables: 1 }]);
+    assert.deepEqual(lignes.map((l) => JSON.parse(l)), [{ severity: 'INFO', message: 'console releve ok', batiments: 3, injoignables: 1 }, { severity: 'INFO', message: 'console releve termine' }], 'A68 : « relevé terminé » après le bilan');
     assert.ok(!lignes.some((l) => /maison-a|projet-essai|Espace/.test(l)));
     assert.equal((await dbMaison.collection('reglages_maison').listDocuments()).map((d) => d.id).join(), 'version', 'rien n\'est écrit dans la maison');
     assert.equal((await dbApp.collection('reglages_maison').listDocuments()).map((d) => d.id).join(), 'version', 'rien n\'est écrit dans l\'immeuble');

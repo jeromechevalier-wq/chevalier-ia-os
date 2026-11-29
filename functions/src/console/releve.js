@@ -13,6 +13,8 @@
 //  - joignable -> injoignable (le relevé précédent avait un contact réussi et un autre motif que « injoignable ») : une alerte, `alerte_injoignable` = vrai ;
 //  - injoignable deux heures de suite : rien (le motif était déjà « injoignable ») ; un bâtiment jamais joint (droit pas encore donné) : rien ;
 //  - retour (contact réussi, avec ou sans tampon) alors que `alerte_injoignable` est vrai : une alerte, `alerte_injoignable` = faux.
+// A68 (29/11/2026) : à la fin de chaque relevé qui a parcouru les bâtiments, une ligne « console releve termine » (sans clé ni nombre) ; une alerte d'absence
+// de Cloud Monitoring écrit à Jérôme quand il n'y en a plus depuis 3 heures. Pas de ligne « termine » sans immeuble relié (une maison) ni après une panne générale.
 // L'alerte ne fait jamais échouer le relevé : une panne (ou plus de `delaiMs`) donne une ligne de journal « alerte_echec » et le relevé continue (pas de nouvel essai à l'heure suivante).
 import { COLLECTION_VERSION, DOCUMENT_VERSION, modulesValides, memesModules } from '../coeur/tampon-version.js';
 import { COLLECTION_REGISTRE, DOCUMENT_REGISTRE, SOUS_COLLECTION_RELEVES, SOUS_COLLECTION_HISTORIQUE_RELEVES, validerRegistre, lireRegistreBrut } from './registre.js';
@@ -153,6 +155,8 @@ export async function releverBatiments({ dbOs, dbApp, ouvrirBase, projetCourant 
     // Même statut dans le journal et dans la valeur rendue : « erreur » dès qu'une écriture a échoué (relecture Fable de la PR 771).
     const statut = valeurs.includes('erreur') ? 'erreur' : 'ok';
     noter({ statut, batiments: valeurs.length, injoignables: valeurs.filter((v) => v === 'injoignable').length });
+    // A68 : « relevé terminé » (console/alerte-releve.js, MESSAGE_RELEVE_TERMINE), à chaque relevé allé au bout, même avec un bâtiment injoignable ou une écriture échouée.
+    noter({ statut: 'termine' });
     return { statut, resultats };
   } catch (e) {
     noter({ statut: 'erreur', nom: String(e?.name ?? 'Error').slice(0, 40) });
