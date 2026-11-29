@@ -1,11 +1,12 @@
 // Module Achats « Fournisseurs » (refonte PR A15-2) : règles pures. Une ligne par fournisseur, ses IBAN avec leur état (LA fonction commune `etatIban`, mots du lexique IBAN).
 // I10 une ligne par fournisseur (IBAN montré, « + N autres », état du plus à risque) ; I11 cadre des IBAN suspects ; I12 cible des gestes ; B2 compteur, B3 tri, B4 recherche,
-// B5 filtre par état ; I18 export (une ligne par IBAN, sans l'IBAN) ; D format de l'IBAN ; E dates.
+// B5 filtre par état ; I18 export (une ligne par IBAN, sans l'IBAN) ; D format de l'IBAN ; E dates ; A34 ligne de résumé du cadre replié ; A35 fournisseurs sans IBAN.
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import {
   cibleDe, CRITERES_FOURNISSEURS_VIDES, dateFr, dateJourFichier, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects, ibanValide, lignesIban,
   lireTriFournisseurs, normaliserIban, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, TRI_FOURNISSEURS_DEFAUT, ETATS_FOURNISSEUR, LIBELLE_ETAT_FOURNISSEUR,
+  texteResumeSuspects,
 } from '../js/modules/achatsfournisseurs/logique.js';
 import { BOM, construireCsv, ENTETES_FOURNISSEURS, formaterCellule, fournisseursCsv, nomFichierFournisseurs, nombreCsv, protegerFormule, TEXTE_RIEN_A_EXPORTER } from '../js/modules/achatsfournisseurs/csv.js';
 import { IBAN, IBAN2, IBAN3, ligne, conf } from './fixtures/achats/fournisseurs.js';
@@ -209,5 +210,42 @@ describe('E. dates', () => {
     assert.equal(dateFr('2026-11-05'), '05/11/2026');
     assert.equal(dateFr('2026-11-22T23:30:00Z'), '23/11/2026');
     assert.equal(dateFr(null), '—');
+  });
+});
+
+describe('A34. cadre « IBAN suspects » replié : la ligne de résumé', () => {
+  test('A34-1. « N IBAN suspects : voir » replié, « : masquer » déplié, avec le bon pluriel', () => {
+    assert.equal(texteResumeSuspects(5, false), '5 IBAN suspects : voir');
+    assert.equal(texteResumeSuspects(1, false), '1 IBAN suspect : voir');
+    assert.equal(texteResumeSuspects(2, true), '2 IBAN suspects : masquer');
+  });
+});
+
+describe('A35. les fournisseurs sans IBAN sont aussi dans la liste', () => {
+  const fiches = [{ id: 'fo', siren: '830825741', nom: 'Point P' }, { id: 'fo-sans', siren: '900000009', nom: 'Bois Sans Iban' }];
+  test('A35-3a. une fiche sans aucun IBAN donne une ligne : état vide, aucun IBAN, rangée après les autres', () => {
+    const r = fournisseursDepuis(lignesIban([ligne()], []), fiches);
+    assert.deepEqual(r.map((f) => f.cle), ['fo', 'fo-sans']);
+    const sans = r[1];
+    assert.equal(sans.etat, null); assert.deepEqual(sans.ibans, []); assert.equal(sans.montre, null); assert.equal(sans.autres, 0);
+    assert.deepEqual(sans.aVerifier, []); assert.equal(sans.nbFactures, null); assert.equal(sans.nom, 'Bois Sans Iban'); assert.equal(sans.siren, '900000009');
+    assert.equal(ibansSuspects(r).length, 0);
+  });
+  test('A35-3b. un fournisseur qui a des IBAN n’est jamais en double ; sans fiches, rien ne change', () => {
+    assert.equal(fournisseursDepuis(lignesIban([ligne()], []), [fiches[0]]).length, 1);
+    assert.equal(fournisseursDepuis(lignesIban([ligne()], [])).length, 1);
+    assert.equal(fournisseursDepuis([], fiches).length, 2);
+  });
+  test('A35-3c. compteur, recherche, filtre, tri et export comptent le fournisseur sans IBAN', () => {
+    const r = fournisseursDepuis(lignesIban([ligne()], []), fiches);
+    assert.equal(texteCompteur(r), '2 fournisseurs · 0 IBAN suspect · 1 IBAN à vérifier');
+    assert.deepEqual(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, recherche: 'bois' }).map((f) => f.cle), ['fo-sans']);
+    assert.deepEqual(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, recherche: '900000009' }).map((f) => f.cle), ['fo-sans']);
+    assert.deepEqual(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, etats: ['a_verifier'] }).map((f) => f.cle), ['fo']); // pas d'état : hors d'un filtre par état
+    assert.deepEqual(trierFournisseurs(r, { critere: 'nom', sens: 'asc' }).map((f) => f.cle), ['fo-sans', 'fo']);
+    assert.deepEqual(trierFournisseurs(r, { critere: 'factures', sens: 'desc' }).map((f) => f.cle), ['fo', 'fo-sans']); // nombre inconnu : en dernier
+    const lignesCsv = fournisseursCsv(r).split('\r\n').filter(Boolean);
+    assert.equal(lignesCsv.length, 3);
+    assert.equal(lignesCsv[2], 'Bois Sans Iban;900000009;;;');
   });
 });

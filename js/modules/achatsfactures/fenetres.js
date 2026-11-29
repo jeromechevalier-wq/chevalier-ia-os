@@ -17,7 +17,7 @@ const messageDe = (e) => (e instanceof Error && e.message ? e.message : MESSAGE_
  * Fenêtre dont le bouton principal écrit. `executer()` renvoie une promesse : si elle lève, la fenêtre RESTE ouverte avec le message ; sinon elle se ferme et la promesse de `fenetreAction` rend { ok: true, resultat }.
  * Fermer sans valider rend null. `pret()` (facultatif) dit si le bouton peut être cliqué ; `majBouton()` est à rappeler quand ce que `pret` lit change.
  */
-export function fenetreAction({ titre, classe = 'dialogue-formulaire', contenu, libelle, style = 'principal', executer, pret = null, apres = null, messageErreur = null }) {
+export function fenetreAction({ titre, classe = 'dialogue-formulaire', contenu, libelle, libelleRetour = 'Annuler', style = 'principal', executer, pret = null, apres = null, messageErreur = null }) {
   const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'fenetre' } });
   let bouton = null;
   let resultat = null;
@@ -29,7 +29,7 @@ export function fenetreAction({ titre, classe = 'dialogue-formulaire', contenu, 
   const p = dialogue({
     titre, classe, contenu: h('div', { class: 'pile' }, contenu(majBouton, dire), erreur),
     peutFermer: () => !occupe,
-    boutons: [{ libelle: 'Annuler', valeur: null }, { libelle, valeur: 'ok', style, avantFermeture: async () => {
+    boutons: [{ libelle: libelleRetour, valeur: null }, { libelle, valeur: 'ok', style, avantFermeture: async () => {
       if (occupe) return false;
       occupe = true; dire(null); majBouton();
       try { resultat = await executer(); } catch (e) { occupe = false; dire(messageErreur?.(e, () => fermerFenetre()) ?? messageDe(e)); majBouton(); return false; }

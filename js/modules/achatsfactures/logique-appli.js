@@ -142,9 +142,19 @@ export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutes
  * `factures` null = factures illisibles (nombre et dernière facture : « — »).
  * L'IBAN montré (`montre`) est le dernier vérifié ; à défaut, le plus récent vu. `confirmation` : la vérification ACTIVE la plus récente (bandeau des factures, « Le fournisseur a changé d'IBAN »).
  */
+/** A46 : l'adresse lue sur la facture la plus récente reliée à l'agence `id` (analyse lue), ou null. */
+export function adresseLueDeLAgence(id, factures) {
+  if (!Array.isArray(factures) || id === undefined || id === null) return null;
+  const avec = factures.filter((f) => f.etablissement_id === id && typeof f.extraction?.fournisseur?.adresse === 'string' && f.extraction.fournisseur.adresse.trim());
+  avec.sort((a, b) => String(b.date_facture ?? b.created_at ?? '').localeCompare(String(a.date_facture ?? a.created_at ?? '')));
+  return avec[0] ? avec[0].extraction.fournisseur.adresse.trim().replace(/\s*\n\s*/g, ', ') : null;
+}
+
 export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = null, faux = [], factures = null, emailsLus = false }, maintenant = new Date()) {
   return fournisseurs.map((fo) => {
-    const mesAgences = agences.filter((a) => a.fournisseur_id === fo.id && !a.fusionne_dans);
+    // A46 (29/11/2026) : une adresse appartient à une agence. `adresseLue` : l'adresse du fournisseur lue sur la facture la plus récente reliée à CETTE agence
+    // (seules les factures dont l'analyse est lue la portent, c'est-à-dire celles à valider) ; null s'il n'y en a pas (la fiche n'écrit alors rien).
+    const mesAgences = agences.filter((a) => a.fournisseur_id === fo.id && !a.fusionne_dans).map((a) => ({ ...a, adresseLue: adresseLueDeLAgence(a.id, factures) }));
     const mesIbans = Array.isArray(ibans) ? ibans.filter((c) => c.fournisseur_id === fo.id || (fo.siren && c.siren === fo.siren)) : null;
     const mesFaux = Array.isArray(faux) ? faux.filter((d) => d.fournisseur_id === fo.id || (fo.siren && d.siren === fo.siren)) : null;
     const confirmation = mesIbans ? mesIbans.filter((c) => !c.revoque_le).sort((a, b) => String(b.confirme_le ?? '').localeCompare(String(a.confirme_le ?? '')))[0] ?? null : null;
