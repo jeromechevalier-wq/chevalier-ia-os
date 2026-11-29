@@ -139,6 +139,8 @@ begin
   ('creer_article_reference(p_nom text, p_unite_reference text, p_qui text, p_qui_id uuid)'),
   ('creer_chantier(p_nom text, p_code text, p_client text, p_adresse text, p_budget_ht numeric, p_statut text, p_date_debut date, p_date_fin_prevue date, p_qui text, p_qui_id uuid)'),
   ('demander_ticket_n8n(p_usage text)'),
+  -- A43 b (029) : défaire tout un groupe d'un seul geste.
+  ('defaire_groupe(p_article_reference_id uuid, p_article_fournisseur_ids uuid[], p_qui text, p_qui_id uuid)'),
   ('desactiver_agence(p_id uuid, p_qui text, p_qui_id uuid)'),
   ('desarchiver_facture(p_facture_id uuid, p_qui text, p_qui_id uuid)'),
   ('dissocier_rapprochement(p_article_fournisseur_id uuid, p_qui text, p_qui_id uuid)'),

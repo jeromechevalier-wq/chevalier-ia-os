@@ -21,11 +21,13 @@ import { dateFr, nomFournisseur, SANS_FOURNISSEUR, DUREE_MESSAGE } from './logiq
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { etiquetteEssai } from '../achatscommun/essai.js';
 import { fournirClients } from '../achatscommun/clients-chantiers.js';
-import { PHRASE_ARTICLE_FOURNISSEUR } from '../achatscommun/cles-metier.js';
+import { PHRASE_ARTICLE_FOURNISSEUR, LIBELLE_CODE_CREATION } from '../achatscommun/cles-metier.js';
 import { PHRASE_IBAN } from '../achatscommun/gestes-iban.js';
 import { creerFicheFournisseur, pastille, titreFiche } from '../achatscommun/fiche-fournisseur.js';
 import { initiales, correspond, verifierChantierFiche, verifierChantierCreation, champsChantierModifies, LIBELLE_STATUT_CHANTIER, OBJET_DU_VOLET, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi,
   verifierNouvelleReference, nomRange, nomCompare, MESSAGE_NOM_REFERENCE_PRIS, MESSAGE_REFERENCES_ILLISIBLES, referenceExistaitDeja, LIMITES_FICHES } from './logique-appli.js';
+import { fenetreNouveauFournisseur } from '../achatscommun/fenetre-fournisseur.js';
+import { messageCree } from '../achatscommun/nouveau-fournisseur.js';
 
 export const ONGLETS = Object.freeze([['fournisseurs', 'Fournisseurs', 'building-2'], ['chantiers', 'Chantiers', 'folder-kanban'], ['articles', 'Articles', 'tag']]);
 const TITRE = Object.fromEntries(ONGLETS.map(([id, libelle]) => [id, libelle]));
@@ -179,7 +181,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     const boite = champRecherche({ placeholder: 'Rechercher…', libelleAria: `Rechercher dans ${TITRE[onglet]}`, valeur: recherche, surSaisie: (v) => { recherche = v; if (zoneArticles) zoneArticles(); else remplir(zone, lignes()); } });
     const zone = h('div', { class: 'af-liste-zone' });
     const outils = h('div', { class: 'af-volet-outils' }, boite.element,
-      PLUS[onglet] && plus(onglet).montrer ? h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: PLUS[onglet][0] }, onclick: () => (onglet === 'articles' ? void nouvelArticle() : ouvrirNouveau(null, onglet)) }, icone('plus', { taille: 16 }), PLUS[onglet][1]) : sansPlus(onglet));
+      PLUS[onglet] && plus(onglet).montrer ? h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: PLUS[onglet][0] }, onclick: () => (onglet === 'articles' ? void nouvelArticle() : onglet === 'fournisseurs' && peutModifierFiches() ? void nouveauFournisseur() : ouvrirNouveau(null, onglet)) }, icone('plus', { taille: 16 }), PLUS[onglet][1]) : sansPlus(onglet));
     function lignes() {
       if (e.etat === 'chargement' || e.etat === 'vide') return h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, 'Chargement…'));
       if (e.etat === 'erreur') return etatBloc('alert', { etat: 'erreur' }, h('p', { class: 'mon-espace-erreur' }, ERREUR[onglet]),
@@ -344,7 +346,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
       return;
     }
     const lignesChantier = [
-        { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: x.nom ?? '—', modifiable: true }, { cle: 'code', champBase: 'code', libelle: 'Code', valeur: x.code ?? '—', modifiable: true },
+        { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: x.nom ?? '—', modifiable: true }, { cle: 'code', champBase: 'code', libelle: 'Code', valeur: x.code ?? '—' }, // A40 : le code ne change jamais (cadenas de CHAMPS_SOUS_CADENAS)
         { cle: 'client', champBase: 'client', libelle: 'Client', valeur: x.client ?? '—', modifiable: true, suggestions: fournirClients(() => cache.chantiers.lignes ?? []) }, { cle: 'adresse', champBase: 'adresse', libelle: 'Adresse', valeur: x.adresse ?? '—', modifiable: true },
         { cle: 'statut', champBase: 'statut', libelle: 'Statut', valeur: LIBELLE_STATUT_CHANTIER[x.statut] ?? x.statut ?? '—' },
     ];
@@ -379,6 +381,30 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     const fo = e.lignes.find((l) => l.id === cle);
     if (!fo) { if (e.etat === 'chargement' || e.etat === 'vide') remplir(corps, roue()); else if (e.etat === 'erreur') ficheIllisible('fournisseurs'); else introuvable('fournisseurs'); return; }
     remplir(corps, ...ficheFournisseur.elements(fo)); // A53 : la fiche elle-même vit dans achatscommun/fiche-fournisseur.js (la même sur l'écran Fournisseurs)
+  }
+
+  const peutModifierFiches = () => { try { return donnees().peutModifierFiches?.() === true; } catch { return false; } };
+
+  /** A49 : « + Fournisseur » derrière la porte : LA fenêtre commune des Achats. Après la création, la fiche du nouveau fournisseur s'ouvre ; SIREN déjà connu : « Ouvrir sa fiche ». */
+  let fenetreFournisseurOuverte = false;
+  async function nouveauFournisseur() {
+    if (fenetreFournisseurOuverte) return;
+    fenetreFournisseurOuverte = true;
+    try {
+      const r = await fenetreNouveauFournisseur({
+        gestes: donnees().gestesFournisseur(),
+        ouvrirExistant: (id) => { if (vivant) { vue = 'fiche'; onglet = 'fournisseurs'; cle = id; dessiner(); } },
+        // Fable PR 831 (ne rien perdre) : le formulaire d'avant reste là pour un fournisseur sans SIREN (étranger, particulier) ou une agence au nom libre.
+        sansSiren: () => { if (vivant) ouvrirNouveau(null, 'fournisseurs'); },
+      });
+      if (!r || !vivant) return;
+      toast(messageCree(String(r.saisie?.nom ?? '').trim(), r.etat_iban), { duree: DUREE_MESSAGE });
+      await rechargerFournisseurs();
+      if (!vivant) return;
+      if (r.fournisseur_id && etatFournisseurs().lignes.some((x) => x.id === r.fournisseur_id)) { vue = 'fiche'; cle = r.fournisseur_id; }
+      dessiner();
+      surEcriture();
+    } finally { fenetreFournisseurOuverte = false; }
   }
 
   function dessinerNouveau() {
@@ -419,7 +445,8 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
   }
 
   /**
-   * « Nouveau chantier » (bouton « + Chantier », 28/11/2026) : nom (obligatoire), code (facultatif : vide = attribué par la base), client, adresse ; statut « en préparation ».
+   * « Nouveau chantier » (bouton « + Chantier », 28/11/2026) : nom (obligatoire), code (facultatif : vide = attribué par la base ;
+   * il ne pourra plus être changé ensuite, A40), client, adresse ; statut « en préparation ».
    * Le mode d'emploi des champs ne s'applique pas ici (comme « Nouveau fournisseur »). Après la création : la liste est relue, puis la fiche du nouveau chantier s'ouvre
    * (retrouvé par `chantier_id` ; sans `chantier_id` dans la réponse, par son nom exact, comme « + Fournisseur ») ; s'il n'est pas dans la liste relue (relecture en échec), on revient
    * à la liste avec le message « Chantier créé ». Refus de la base ou de n8n : le message sous le formulaire, la saisie est gardée.
@@ -433,7 +460,8 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
       mode: 'creation', libelleEnregistrer: 'Enregistrer',
       lignes: [
         { cle: 'nom', libelle: 'Nom', valeur: '', modifiable: true, placeholder: 'Nom du chantier' },
-        { cle: 'code', libelle: 'Code', valeur: '', modifiable: true, placeholder: 'Facultatif' },
+        // A40 : le code se tape (facultatif) À LA CRÉATION seulement ; vide = attribué par la base ; ensuite il ne change jamais (fiche : cadenas).
+        { cle: 'code', libelle: LIBELLE_CODE_CREATION, valeur: '', modifiable: true, placeholder: 'Facultatif' },
         { cle: 'client', libelle: 'Client', valeur: '', modifiable: true, placeholder: 'Nom du client', suggestions: fournirClients(() => cache.chantiers.lignes ?? []) },
         { cle: 'adresse', libelle: 'Adresse', valeur: '', modifiable: true, placeholder: 'Adresse du chantier' },
       ],

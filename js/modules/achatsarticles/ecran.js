@@ -14,7 +14,7 @@ import { verifierAcces } from '../../os/acces-base.js';
 import { barreListe, enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import {
-  CODES_A_RELIRE, construireListe, CRITERES_ARTICLES_VIDES, CRITERES_TRI_ARTICLES, DUREE_ANNULATION_MS, erreurEtatChange, executerEnSerie, filtrerArticles, fournisseursDe, lignesAssociations,
+  CODES_A_RELIRE, construireListe, CRITERES_ARTICLES_VIDES, CRITERES_TRI_ARTICLES, DUREE_ANNULATION_MS, erreurEtatChange, estDefaireGroupeIndisponible, executerEnSerie, planDefaireGroupe, filtrerArticles, fournisseursDe, lignesAssociations,
   messageAnnulationDissociationImpossible, messageAnnulationGroupe, messageErreur, messageRefusAnnule, nombreFiltresArticles, pastillesArticles, peutReprendre, resultatClic, retirerPastille,
   statistiquesLignes, texteAucunResultat, TEXTE_ANNULATION_DISSOCIATION_CHANGE, TEXTE_DISSOCIE_ANNULABLE, TEXTE_REFUSEES_INDISPONIBLES, TEXTE_TRONQUE, TEXTE_VIDE, MESSAGE_DISSOCIATION_ANNULEE,
   texteCompteur, texteRefusAnnulable, badgePastilleAssociation, textePastilleAssociation, textePrixAssociation, texteReferencesAssociation, texteSuggestionRefusee, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
@@ -23,7 +23,7 @@ import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFilt
 import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
 import { euros } from './formats.js';
 import { lireDonnees, lireVilles, messageLecture } from './donnees.js';
-import { creerArticleReference, demanderSuggestions, dissocierRapprochement, refuserSuggestion, renommerReference, reprendreSuggestion, validerRapprochement } from './actions.js';
+import { creerArticleReference, defaireGroupe, demanderSuggestions, dissocierRapprochement, refuserSuggestion, renommerReference, reprendreSuggestion, validerRapprochement } from './actions.js';
 import { ouvrirAssociation } from './ecran-association.js';
 import { ouvrirFiltres } from './filtres.js';
 import { exporterListe } from './export.js';
@@ -353,6 +353,8 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   /**
    * Dernière étape d'« Enregistrer » dans la fenêtre « Association » : chaque article qui sort passe par l'action qui lui convient (un lien validé est dissocié, une suggestion de l'IA est refusée),
    * l'un après l'autre. La fenêtre se ferme ; les bandeaux « Annuler » (8 s) prennent le relais, UN par sorte de geste. Une panne arrête la série : ce qui est fait est dit.
+   * A43 b : groupe défait (`apres.defaite`) avec au moins 2 liens validés d'une même référence → UN appel defaire_groupe pour eux (la base les dissocie ensemble ou pas du tout),
+   * puis les suggestions de l'IA refusées une par une. Base Supabase (defaire_groupe inconnu) : la série d'avant.
    */
   async function sortir(items, apres) {
     if (items.length === 0) return null;
@@ -360,7 +362,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     if (verrou) throw new Error(TEXTE_ACTION_EN_COURS);
     verrou = true;
     ecrireErreurAction('');
-    const r = await executerEnSerie(items, (s) => (s.action === 'dissocier' ? dissocierRapprochement(s.x.article.id) : refuserSuggestion(s.x.article.id)), erreurEtatChange);
+    const r = await sortirArticles(items, apres?.defaite === true);
     verrou = false;
     if (!vivant) return null;
     // Articles déjà validés pendant ce même « Enregistrer » : plus rien à annuler pour eux dans un ancien bandeau, et le message final est dit.
@@ -381,6 +383,25 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     }
     fenetre?.fermer(); fenetre = null; selection = []; maj();
     return null;
+  }
+
+  /** Les écritures de sortir() : { faits, echecs, nonTentes }, comme executerEnSerie (jamais d'exception). */
+  async function sortirArticles(items, defaite) {
+    const unParUn = (s) => (s.action === 'dissocier' ? dissocierRapprochement(s.x.article.id) : refuserSuggestion(s.x.article.id));
+    const groupe = planDefaireGroupe(items, defaite);
+    if (!groupe) return executerEnSerie(items, unParUn, erreurEtatChange);
+    try {
+      await defaireGroupe(groupe.referenceId, groupe.dissocies.map((s) => s.x.article.id));
+    } catch (erreur) {
+      if (estDefaireGroupeIndisponible(erreur)) return executerEnSerie(items, unParUn, erreurEtatChange);
+      // Refus ou panne : AUCUN lien du groupe n'est sorti (une seule transaction). La liste a changé : on refuse quand même les suggestions ; sinon on s'arrête.
+      const echec = { element: groupe.dissocies[0], erreur };
+      if (!erreurEtatChange(erreur)) return { faits: [], echecs: [echec], nonTentes: [...groupe.dissocies.slice(1), ...groupe.reste] };
+      const suite = await executerEnSerie(groupe.reste, unParUn, erreurEtatChange);
+      return { faits: suite.faits, echecs: [echec, ...suite.echecs], nonTentes: suite.nonTentes };
+    }
+    const suite = await executerEnSerie(groupe.reste, unParUn, erreurEtatChange);
+    return { faits: [...groupe.dissocies, ...suite.faits], echecs: suite.echecs, nonTentes: suite.nonTentes };
   }
 
   /** Bandeau « Suggestion refusée. [Annuler] » (8 s) : les articles refusés d'un seul geste (un article, ou tout un groupe). */

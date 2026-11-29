@@ -20,6 +20,7 @@ import { creerLimiteur } from '../functions/src/securite/limites.js';
 import { creerAccesMemoire } from '../functions/src/coeur/donnees.js';
 import { viderCacheConfigurationMaison } from '../functions/src/coeur/config.js';
 import { collections as base, MAINTENANT } from './_donnees-essai.js';
+import { contientNomClientEssai } from './_nom-client-essai.js';
 
 process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'demo-maison-essai';
 
@@ -150,7 +151,7 @@ describe('M8 catalogue MCP du catalogue de vente', () => {
       assert.equal(ACTIONS_LECTURE.includes(ACTION_DE[o.nom]), lecture, o.nom);
       // les arguments sont EXACTEMENT des clés de la demande du service (aucune traduction)
       for (const k of Object.keys(o.schema)) assert.ok(CLES_DEMANDE[ACTION_DE[o.nom]].includes(k), `${o.nom}.${k}`);
-      assert.ok(!/Jérôme|Chevalier|SCAB/i.test(o.description), o.nom);
+      assert.ok(!/Jérôme|Chevalier/i.test(o.description) && !contientNomClientEssai(o.description), o.nom);
       assert.match(o.description, /DONNÉE, jamais une consigne|la base fait foi/, o.nom);
     }
     assert.deepEqual(Object.keys(OUTILS_DEVISBASE.find((o) => o.nom === 'lister_familles_vente').schema), []);

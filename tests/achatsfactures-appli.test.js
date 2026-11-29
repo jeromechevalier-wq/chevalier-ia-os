@@ -13,6 +13,7 @@ import { creerDonneesAppli } from '../js/modules/achatsfactures/donnees-appli.js
 import { possibilites, corpsExact, corpsFaux, messageApres, reponseMax, creerGestesIban, avecBouton, RAISON_DEJA_VERIFIE, RAISON_FACTURES_NON_LUES, PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, RAISON_SANS_FACTURE, RAISON_DEJA_FAUX, RAISON_INVALIDE, RAISON_AILLEURS, RAISON_SUPABASE, AVERTISSEMENT_CLE, AVERTISSEMENT_AILLEURS, MESSAGE_AVERTISSEMENT_NON_ACCEPTE } from '../js/modules/achatscommun/gestes-iban.js';
 // Le TEST (pas l'écran) lit le module Chantiers : il vérifie que la copie de logique-appli.js reste identique à l'original.
 import { verifierChantier as verifierChantierOrigine, corpsCreationChantier as corpsCreationOrigine } from '../js/modules/achatschantiers/logique.js';
+import { PHRASE_CODE_CHANTIER } from '../js/modules/achatscommun/cles-metier.js';
 
 const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const MAINTENANT = new Date('2026-11-27T10:00:00Z');
@@ -149,13 +150,14 @@ describe('5, 6 et 8 fournisseurs du volet et fournisseur d\'une facture', () => 
 
 describe('6 fiche chantier : seulement ce qui a changé part au serveur', () => {
   const origine = { id: 'c1', nom: 'Villa Orvaline', code: 'CH-1', client: 'Client fictif', adresse: null };
-  test('6 contrôle de forme (nom et code obligatoires, longueurs) et champs modifiés (un texte vidé = null)', () => {
+  test('6 contrôle de forme (nom obligatoire, longueurs) et champs modifiés (un texte vidé = null) ; A40 : le code n\'est ni contrôlé ni envoyé', () => {
     assert.equal(verifierChantierFiche({ nom: ' ', code: 'CH-1', client: '', adresse: '' }), 'Le nom du chantier est obligatoire.');
-    assert.equal(verifierChantierFiche({ nom: 'A', code: '', client: '', adresse: '' }), 'Le code du chantier ne peut pas être vide.');
+    assert.equal(verifierChantierFiche({ nom: 'A', code: '', client: '', adresse: '' }), null);
     assert.match(verifierChantierFiche({ nom: 'x'.repeat(201), code: 'C', client: '', adresse: '' }), /trop long/);
     assert.equal(verifierChantierFiche({ nom: 'Villa', code: 'CH-1', client: '', adresse: '' }), null);
     assert.deepEqual(champsChantierModifies(origine, { nom: 'Villa Orvaline', code: 'CH-1', client: 'Client fictif', adresse: '' }), {});
     assert.deepEqual(champsChantierModifies(origine, { nom: ' Villa Neuve ', code: 'CH-1', client: '', adresse: '2 rue des essais' }), { nom: 'Villa Neuve', client: null, adresse: '2 rue des essais' });
+    assert.deepEqual(champsChantierModifies(origine, { nom: 'Villa Orvaline', code: 'CH-2', client: 'Client fictif', adresse: '' }), {}, 'A40 : un code changé ne part jamais');
   });
 });
 
@@ -222,7 +224,7 @@ describe('lectures et actions du volet (faux client : aucune table nouvelle, seu
     assert.equal(lu.agences.length, 1);
     assert.deepEqual(lu.ibans, []);
     for (const l of lectures) { assert.ok(Array.isArray(l.options.colonnes) && l.options.colonnes.length > 0 && !l.options.colonnes.includes('*'), l.table); assert.ok(l.options.tri?.length, l.table); }
-    assert.deepEqual([...new Set(lectures.map((l) => l.table))].sort(), ['chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs', 'ibans_confirmes', 'ibans_faux']);
+    assert.deepEqual([...new Set(lectures.map((l) => l.table))].sort(), ['chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs', 'ibans_confirmes', 'ibans_faux', 'ibans_saisis']); // + A48 (028)
     assert.deepEqual(lu.faux, []);
     const panne = await faux({ panne: ['ibans_confirmes', 'factures', 'ibans_faux'] }).d.lireFournisseurs();
     assert.equal(panne.ibans, null);
@@ -346,7 +348,7 @@ describe('Mode d’emploi de la base (PR 2b)', () => {
   test('MD2 la base fait foi : un champ « non » est fermé avec sa phrase ; « oui » ne rouvre jamais un champ que l’écran ne sait pas écrire ; le « + » suit la base', () => {
     const mode = preparerModeEmploi(OBJETS, CHAMPS);
     const l = lignesSelonModeEmploi(mode, 'chantiers', LIGNES);
-    assert.deepEqual(l.map((x) => [x.cle, !!x.modifiable, x.cadenas ?? null]), [['nom', false, PHRASE], ['code', true, null], ['client', true, null], ['statut', false, null], ['resume', false, null]]);
+    assert.deepEqual(l.map((x) => [x.cle, !!x.modifiable, x.cadenas ?? null]), [['nom', false, PHRASE], ['code', false, PHRASE_CODE_CHANTIER], ['client', true, null], ['statut', false, null], ['resume', false, null]]);
     assert.deepEqual(plusSelonModeEmploi(mode, 'fournisseurs', true), { montrer: false, phrase: 'Phrase fictive : on ne crée pas ici.' });
     assert.deepEqual(plusSelonModeEmploi(mode, 'chantiers', true), { montrer: true, phrase: null }, 'la base autorise, et l’écran a « + Chantier » (28/11/2026) : il apparaît');
     assert.deepEqual(plusSelonModeEmploi(mode, 'chantiers', false), { montrer: false, phrase: null }, 'une liste sans « + » à l’écran (Articles) : rien n’apparaît, même si la base autorise');
@@ -356,7 +358,10 @@ describe('Mode d’emploi de la base (PR 2b)', () => {
 
   test('MD3 sans mode d’emploi : les lignes et le « + » restent exactement comme avant', () => {
     for (const mode of [null, preparerModeEmploi([], []), preparerModeEmploi(null, null)]) {
-      assert.equal(lignesSelonModeEmploi(mode, 'chantiers', LIGNES), LIGNES, 'même objet, rien de changé');
+      // A40 : seul le code d'un chantier change (figé dans l'écran, avec ou sans mode d'emploi) ; une liste sans code revient intacte (même objet).
+      const sansCode = LIGNES.filter((l) => l.cle !== 'code');
+      assert.equal(lignesSelonModeEmploi(mode, 'chantiers', sansCode), sansCode, 'même objet, rien de changé');
+      assert.deepEqual(lignesSelonModeEmploi(mode, 'chantiers', LIGNES).map((l) => [l.cle, !!l.modifiable, l.cadenas ?? null]).find((x) => x[0] === 'code'), ['code', false, PHRASE_CODE_CHANTIER]);
       assert.deepEqual(plusSelonModeEmploi(mode, 'fournisseurs', true), { montrer: true, phrase: null });
     }
   });
@@ -391,8 +396,8 @@ describe('Mode d’emploi de la base (PR 2b)', () => {
     const lignes = [{ cle: 'adresse', champBase: 'adresse', libelle: 'Adresse', valeur: '—', modifiable: true }];
     assert.equal(lignesSelonModeEmploi(mode, 'chantiers', lignes)[0].modifiable, true, 'vide : se remplit');
     assert.deepEqual(lignesSelonModeEmploi(mode, 'chantiers', [{ ...lignes[0], valeur: '1 rue fictive' }]).map((l) => [l.modifiable, l.cadenas]), [[false, PHRASE]], 'rempli : cadenassé');
-    assert.deepEqual(saisieSelonModeEmploi(mode, 'chantiers', LIGNES, { nom: 'Saisi', code: 'X', client: 'Y' }), { code: 'X', client: 'Y' }, 'le nom cadenassé n’est jamais envoyé');
-    assert.deepEqual(saisieSelonModeEmploi(null, 'chantiers', LIGNES, { nom: 'Saisi', code: 'X' }), { nom: 'Saisi', code: 'X' }, 'sans mode d’emploi : comme avant');
+    assert.deepEqual(saisieSelonModeEmploi(mode, 'chantiers', LIGNES, { nom: 'Saisi', code: 'X', client: 'Y' }), { client: 'Y' }, 'le nom cadenassé et le code (A40) ne sont jamais envoyés');
+    assert.deepEqual(saisieSelonModeEmploi(null, 'chantiers', LIGNES, { nom: 'Saisi', code: 'X' }), { nom: 'Saisi' }, 'sans mode d’emploi : comme avant, sauf le code (A40, figé dans l’écran)');
   });
 });
 
@@ -413,13 +418,14 @@ describe('« + Chantier » dans le volet (PC1 à PC5)', () => {
   test('PC2 contrôle de création : le code peut rester vide (la base l’attribue), le nom est obligatoire ; identique au module Chantiers (verifierChantier(c, true))', () => {
     assert.equal(verifierChantierCreation({ nom: 'Villa', code: '', client: '', adresse: '' }), null);
     assert.match(verifierChantierCreation({ nom: ' ', code: '', client: '', adresse: '' }), /obligatoire/);
-    assert.notEqual(verifierChantierFiche({ nom: 'Villa', code: '', client: '', adresse: '' }), null, 'la fiche, elle, refuse un code vide : ce n’est pas le contrôle du formulaire de création');
+    assert.match(verifierChantierCreation({ nom: 'Villa', code: 'c'.repeat(41), client: '', adresse: '' }), /code est trop long/, 'A40 : le code se saisit à la création, sa longueur est contrôlée');
     for (const c of SAISIES) assert.equal(verifierChantierCreation(c), verifierChantierOrigine(complet(c), true), JSON.stringify(c).slice(0, 60));
   });
 
   test('PC2 corps de `creer_chantier` : statut « en préparation », seulement les champs remplis ; identique au module Chantiers', () => {
     assert.equal(STATUT_NOUVEAU_CHANTIER, 'en_preparation');
     assert.deepEqual(corpsCreationChantier({ nom: ' Villa ', code: '', client: '', adresse: '' }), { nom: 'Villa', statut: 'en_preparation' });
+    assert.deepEqual(corpsCreationChantier({ nom: 'Villa', code: ' CH-9 ', client: '', adresse: '' }), { nom: 'Villa', statut: 'en_preparation', code: 'CH-9' }, 'A40 : le code tapé à la création part');
     for (const c of SAISIES.slice(0, 2)) assert.deepEqual(corpsCreationChantier(c), corpsCreationOrigine(complet(c)));
   });
 
@@ -427,7 +433,8 @@ describe('« + Chantier » dans le volet (PC1 à PC5)', () => {
     assert.match(volet, /const PLUS = \{ fournisseurs: \['nouveau-fournisseur', 'Fournisseur'\], chantiers: \['nouveau-chantier', 'Chantier'\], articles: \['nouvel-article', 'Article'\] \};/);
     assert.match(volet, /plusSelonModeEmploi\(modeEmploi, OBJET_DU_VOLET\[quoi\], !!PLUS\[quoi\]\)/);
     assert.match(volet, /const sansPlus = \(quoi\) => \{ if \(!PLUS\[quoi\]\) return null;/);
-    assert.match(volet, /onclick: \(\) => \(onglet === 'articles' \? void nouvelArticle\(\) : ouvrirNouveau\(null, onglet\)\)/);
+    // A49 : « + Fournisseur » ouvre la fenêtre commune derrière la porte ; chez Supabase, le formulaire d'avant.
+    assert.match(volet, /onclick: \(\) => \(onglet === 'articles' \? void nouvelArticle\(\) : onglet === 'fournisseurs' && peutModifierFiches\(\) \? void nouveauFournisseur\(\) : ouvrirNouveau\(null, onglet\)\)/);
     assert.doesNotMatch(volet, /appelerActionMetier/, 'aucune écriture directe dans le volet : tout passe par donnees-appli.js');
     const mode = preparerModeEmploi([{ objet: 'chantiers', creer: false, phrase_sans_creer: 'Phrase fictive.' }], []);
     assert.deepEqual(plusSelonModeEmploi(mode, 'chantiers', true), { montrer: false, phrase: 'Phrase fictive.' });
@@ -748,5 +755,22 @@ describe('V6 V7 V8 V10 A18 : logique et lectures des fiches modifiables', async 
       { action: 'renommer_reference', champs: { article_reference_id: 'r1', nom: 'Ciment gris' } },
     ]);
     assert.deepEqual(await d.lireReferences(), [{ id: 'r1', nom: 'Ciment', unite_reference: 'sac', actif: true }]);
+  });
+});
+
+describe('A48 volet : un IBAN saisi à la main (028)', () => {
+  test('A48-3 la fiche montre l’IBAN saisi « IBAN à vérifier », marqué saisi à la main, vérifiable sans facture ; sans IBAN en cours, rien à montrer', () => {
+    const SAISI = 'FR7619901000010000000000113';
+    const lu = { fournisseurs: [{ id: 'fo9', siren: '123456782', nom: 'Matériaux Essai' }], agences: [], ibans: [], faux: [], factures: [], saisis: [{ id: 's1', fournisseur_id: 'fo9', siren: '123456782', iban: SAISI, origine: 'fiche', saisi_le: '2026-11-29T08:00:00Z' }] };
+    const [fo] = fournisseursDuVolet(lu);
+    assert.equal(fo.montre.iban, SAISI);
+    assert.equal(fo.montre.etat, 'a_verifier');
+    assert.equal(fo.montre.saisi, true);
+    const p = possibilites({ fournisseurId: 'fo9', iban: SAISI, etat: { etat: 'a_verifier' }, factureId: null, saisi: true });
+    assert.equal(p.exact.ok, true);
+    const [sans] = fournisseursDuVolet({ ...lu, saisis: [] });
+    assert.equal(sans.montre, null);
+    const [illisibles] = fournisseursDuVolet({ ...lu, saisis: null });
+    assert.equal(illisibles.montre, null, 'IBAN saisis illisibles : rien d’inventé');
   });
 });

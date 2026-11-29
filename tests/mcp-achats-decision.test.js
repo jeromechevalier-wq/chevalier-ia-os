@@ -218,7 +218,7 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     const cas = [
       ['deja_traitee', 'Cette facture a déjà été traitée.'],
       ['chantier_termine', 'Ce chantier est terminé : choisis un autre chantier.'],
-      ['facture_deja_reliee', 'Cette facture est déjà reliée à un chantier. Pour la changer, rouvre-la puis accepte-la de nouveau.'],
+      ['facture_deja_reliee', 'Cette facture est déjà reliée à un chantier. Pour la changer, utilise « Changer de chantier ».'],
       ['chantier_introuvable', 'Ce chantier est introuvable.'],
       ['liaison_facture_archivee', 'Cette facture est archivée : sors-la d’abord des archives pour la relier à un chantier.'],
     ];
