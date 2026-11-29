@@ -1210,18 +1210,18 @@ for (const [nom, modeEmploi, quand] of [['MD3a', null, 'ancienne base (maison de
     await capturer(page, info, `${nom}-sans-mode-d-emploi`);
   });
 }
-test('K10 clés sous cadenas (A17), sans mode d\'emploi : le SIRET de l\'agence et le SIREN portent le cadenas et leur phrase (survol, clavier) ; la liste Articles a sa bulle ; la fiche article a le cadenas sur le fournisseur, la référence, le libellé et l\'unité', async ({ page }, info) => {
+test('K10 clés sous cadenas (A17), sans mode d\'emploi : le SIRET de l\'agence et le SIREN portent le cadenas et leur phrase (survol, clavier) ; la liste Articles a sa bulle ; la fiche article a le cadenas sur le fournisseur, la référence, la désignation et l\'unité', async ({ page }, info) => {
   await ouvrirAppli(page);
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
   await expect(fiche(page).locator('[data-ligne^="siret"] .af-valeur')).toHaveText(SIRET_PP);
   const siret = fiche(page).locator('[data-ligne^="siret"] [data-role="cadenas"]');
   await expect(siret).toBeVisible();
-  await expect(siret).toHaveAttribute('aria-label', /Le SIRET d.une agence se remplit une fois ; ensuite il ne change plus\./);
+  await expect(siret).toHaveAttribute('aria-label', /Le SIRET d.une agence se remplit une fois\u00a0; ensuite il ne change plus\./);
   await expect(fiche(page).locator('[data-ligne="siren"] [data-role="cadenas"]')).toHaveAttribute('aria-label', /Le SIREN d.une entreprise se remplit une fois/);
   await siret.hover();
   await expect(siret.locator('[role="tooltip"]')).toBeVisible();
-  await expect(siret.locator('[role="tooltip"]')).toHaveText('Le SIRET d\'une agence se remplit une fois ; ensuite il ne change plus.');
+  await expect(siret.locator('[role="tooltip"]')).toHaveText('Le SIRET d\'une agence se remplit une fois\u00a0; ensuite il ne change plus.');
   await capturer(page, info, 'K10-fiche-fournisseur-siret-cadenas');
   await page.mouse.move(0, 0);
   await siret.focus(); // au clavier aussi
@@ -1233,13 +1233,13 @@ test('K10 clés sous cadenas (A17), sans mode d\'emploi : le SIRET de l\'agence 
   await ongletVolet(page, 2).click();
   const bulle = volet(page).locator('[data-cadenas="articles"]');
   await expect(bulle).toHaveCount(1);
-  await expect(bulle).toHaveAttribute('aria-label', /La référence, le libellé et l.unité viennent des factures du fournisseur : ils ne se modifient pas\./);
+  await expect(bulle).toHaveAttribute('aria-label', /La référence, la désignation et l.unité viennent des factures du fournisseur : elles ne se modifient pas\./);
   await bulle.click();
   await expect(bulle.locator('[role="tooltip"]')).toBeVisible();
   await capturer(page, info, 'K10-liste-articles-bulle');
   await volet(page).locator('[data-role="volet-liste"] button.af-ligne', { hasText: 'Ciment fictif 35 kg' }).click();
   for (const l of ['fournisseur', 'reference', 'designation', 'unite']) await expect(fiche(page).locator(`[data-ligne="${l}"] [data-role="cadenas"]`)).toBeVisible();
-  await expect(fiche(page).locator('[data-ligne="designation"] dt')).toContainText('Libellé');
+  await expect(fiche(page).locator('[data-ligne="designation"] dt')).toContainText('Désignation');
   await expect(fiche(page).locator('input, textarea, [data-action="modifier-fiche"]')).toHaveCount(0);
   await capturer(page, info, 'K10-fiche-article-cadenas');
   expect(await sansDefilementHorizontal(page)).toBe(true);

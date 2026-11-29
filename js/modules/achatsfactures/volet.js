@@ -230,7 +230,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
       remplir(corps, titreFiche(x.designation?.trim() || x.reference || 'Article sans nom', 'Fiche article', icone('tag', { taille: 18 })),
         creerFiche({ lignes: selonBase('articles', [
           { cle: 'fournisseur', champBase: 'fournisseur_id', libelle: 'Fournisseur', valeur: x.fournisseur ?? '—' }, { cle: 'reference', champBase: 'reference', libelle: 'Référence', valeur: x.reference ?? '—' },
-          { cle: 'designation', champBase: 'designation', libelle: 'Libellé', valeur: x.designation ?? '—' }, { cle: 'unite', champBase: 'unite', libelle: 'Unité', valeur: x.unite ?? '—' },
+          { cle: 'designation', champBase: 'designation', libelle: 'Désignation', valeur: x.designation ?? '—' }, { cle: 'unite', champBase: 'unite', libelle: 'Unité', valeur: x.unite ?? '—' },
         ]), note: 'Un article se lit sur les factures : il ne se modifie pas ici.' }).element);
       return;
     }

@@ -15,7 +15,7 @@
 --      P0001, detail « cle_metier_figee », hint « <table>.<colonne> » (pour le journal du serveur, jamais montré à la personne).
 --      Seule exception : une migration (app.utilisateur = 'migration') jouée par le compte propriétaire, jamais sous le rôle porte,
 --      robot_reflets ou indicateurs (la PR 7b pourra réécrire ; une requête qui se dirait « migration » ne passe pas).
---   2. Les déclencheurs ac_cle_metier : agences (SIRET, une fois rempli), articles des fournisseurs (fournisseur, référence, libellé, unité,
+--   2. Les déclencheurs ac_cle_metier : agences (SIRET, une fois rempli), articles des fournisseurs (fournisseur, référence, désignation, unité,
 --      toujours), entreprises (SIREN, une fois rempli : en double de fournisseurs_garde de 002, voulu ; l'ancienne garde reste).
 --      Par ordre alphabétique, ac_cle_metier passe AVANT etablissements_garde et fournisseurs_garde (sans conséquence).
 --   3. Le registre : chaque table a sa clé métier (cle_metier) OU la raison écrite de ne pas en avoir (raison_sans_cle_metier).
@@ -65,7 +65,7 @@ declare
   i int;
 begin
   if v_mode is null or v_mode not in ('toujours', 'tant_que_vide') or tg_nargs < 2 then
-    raise exception 'cle_metier_garde : mode ou colonnes manquants sur %', tg_table_name using errcode = 'P0001', detail = 'cle_metier_mal_posee';
+    raise exception 'Le cadenas de ce champ est mal posé.' using errcode = 'P0001', detail = 'cle_metier_mal_posee';
   end if;
   -- Une migration jouée par le compte propriétaire peut réécrire (la PR 7b) ; jamais sous un rôle de requête (porte, robots, Pilotage).
   if coalesce(current_setting('app.utilisateur', true), '') = 'migration'
@@ -75,7 +75,7 @@ begin
   for i in 1 .. tg_nargs - 1 loop
     v_col := tg_argv[i];
     if not (v_avant ? v_col) then
-      raise exception 'cle_metier_garde : colonne % inconnue sur %', v_col, tg_table_name using errcode = 'P0001', detail = 'cle_metier_mal_posee';
+      raise exception 'Le cadenas de ce champ est mal posé.' using errcode = 'P0001', detail = 'cle_metier_mal_posee';
     end if;
     if v_mode = 'tant_que_vide' and (jsonb_typeof(v_avant -> v_col) = 'null' or btrim(coalesce(v_avant ->> v_col, '')) = '') then
       continue;   -- encore vide : se remplit une fois
@@ -215,10 +215,10 @@ $$;
 
 -- siret_connu
 select pg_temp.cas_020('etablissements_fournisseur', 'siret', 'saisi', 'tant_que_vide',
-         'Le SIRET d''une agence se remplit une fois ; ensuite il ne change plus.');
+         'Le SIRET d''une agence se remplit une fois ; ensuite il ne change plus.');
 -- cle_article_fournisseur
 select pg_temp.cas_020('articles_fournisseur', c, 'lu_sur_facture', 'non',
-         'La référence, le libellé et l''unité viennent des factures du fournisseur : ils ne se modifient pas.')
+         'La référence, la désignation et l''unité viennent des factures du fournisseur : elles ne se modifient pas.')
   from unnest(array['fournisseur_id', 'reference', 'designation', 'unite']) c;
 
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

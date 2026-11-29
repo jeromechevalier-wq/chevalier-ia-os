@@ -5,8 +5,8 @@
 // Aucun import, aucun réseau.
 
 export const PHRASE_SIREN = 'Le SIREN d\'une entreprise se remplit une fois ; ensuite il ne change plus.';
-export const PHRASE_SIRET = 'Le SIRET d\'une agence se remplit une fois ; ensuite il ne change plus.';
-export const PHRASE_ARTICLE_FOURNISSEUR = 'La référence, le libellé et l\'unité viennent des factures du fournisseur : ils ne se modifient pas.';
+export const PHRASE_SIRET = 'Le SIRET d\'une agence se remplit une fois ; ensuite il ne change plus.';
+export const PHRASE_ARTICLE_FOURNISSEUR = 'La référence, la désignation et l\'unité viennent des factures du fournisseur : elles ne se modifient pas.';
 
 const fige = (modifiable, phrase) => Object.freeze({ modifiable, phrase });
 

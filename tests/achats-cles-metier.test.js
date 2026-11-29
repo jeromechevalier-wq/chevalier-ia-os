@@ -41,7 +41,7 @@ describe('K9 la constante de l’écran = ce que dit la base', () => {
 
   test('K9 les phrases n’emploient que les mots permis (aucun mot technique à l’écran)', () => {
     for (const p of [PHRASE_SIREN, PHRASE_SIRET, PHRASE_ARTICLE_FOURNISSEUR]) {
-      assert.doesNotMatch(p, /clé métier|cle_metier|désignation/i, p);
+      assert.doesNotMatch(p, /clé métier|cle_metier|libellé/i, p);
       assert.ok(p.length >= 10 && p.endsWith('.'), p);
     }
   });
@@ -88,12 +88,12 @@ describe('K10 (logique) l’écran figé : cadenas avec ou sans mode d’emploi'
     assert.deepEqual(saisieSelonModeEmploi(null, 'articles_fournisseur', ARTICLE, { reference: 'X', designation: 'Y', autre: 'Z' }), {});
   });
 
-  test('K10 le volet : SIRET de chaque agence par la règle des agences, bulle de la liste Articles, fiche article (Libellé, fournisseur) ; un seul composant de cadenas', () => {
+  test('K10 le volet : SIRET de chaque agence par la règle des agences, bulle de la liste Articles, fiche article (Désignation, fournisseur) ; un seul composant de cadenas', () => {
     const volet = lire('js/modules/achatsfactures/volet.js');
     assert.match(volet, /lignesSelonModeEmploi\(modeEmploi, 'etablissements_fournisseur'/);
     assert.match(volet, /onglet === 'articles' \? bulleCadenas\(PHRASE_ARTICLE_FOURNISSEUR, 'Articles', 'articles'\)/);
     assert.match(volet, /\{ cle: 'fournisseur', champBase: 'fournisseur_id', libelle: 'Fournisseur'/);
-    assert.match(volet, /libelle: 'Libellé'/);
+    assert.match(volet, /libelle: 'Désignation', valeur: x\.designation/);
     const fiche = lire('js/modules/achatsfactures/fiche.js');
     assert.match(fiche, /import \{ bulleCadenas \} from '\.\.\/achatscommun\/cadenas\.js';/);
     assert.doesNotMatch(fiche, /iconeInfo\(/, 'la fiche n’a plus sa propre copie du cadenas');

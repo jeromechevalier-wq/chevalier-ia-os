@@ -12,6 +12,12 @@ export function bulleCadenas(phrase, nom = '', cle = '') {
   const b = iconeInfo(phrase, nom);
   if (!b) return null;
   b.querySelector('svg')?.replaceWith(icone('lock', { taille: 14 }));
+  // iconeInfo remplace toute espace (\s) par une espace simple : on remet le texte de la phrase en gardant ses espaces insécables (le « ; » ne commence
+  // jamais une ligne de la bulle ; relecture Fable de la PR 807). Seuls les blancs ordinaires sont resserrés.
+  const t = String(phrase).replace(/[ \t\r\n]+/g, ' ').trim();
+  const bulle = b.querySelector('[role="tooltip"]');
+  if (bulle) bulle.textContent = t;
+  b.setAttribute('aria-label', `Explication${nom ? ` : ${nom}` : ''} : ${t}`);
   b.classList.add('af-cadenas');
   b.dataset.role = 'cadenas';
   if (cle) b.dataset.cadenas = cle;

@@ -1,7 +1,7 @@
 -- 22 : les clés métier sous cadenas (migration 020, PR A17 du 28/11/2026). Données INVENTÉES (SIREN/SIRET de test valides, espaces
 -- espace-a / espace-b, e-mails @exemple.test).
 -- K1 : SIRET d'une agence déjà rempli → refus cle_metier_figee ; vide → se remplit une fois (puis refus).
--- K2 : article du fournisseur : fournisseur, référence, libellé, unité → refus ; les autres colonnes restent permises.
+-- K2 : article du fournisseur : fournisseur, référence, désignation, unité → refus ; les autres colonnes restent permises.
 -- K3 : une migration (app.utilisateur = 'migration') jouée par le compte propriétaire peut réécrire ; sous le rôle porte, non.
 -- K4 : désactiver et fusionner une agence marchent toujours (ils ne touchent pas le SIRET).
 -- K5 : controle_cles_metier() ne rend que la liste « en attente » ; il voit une clé sans cadenas et une table sans clé ni raison.
@@ -93,7 +93,7 @@ begin
   perform pg_temp.egal((select siret from public.etablissements_fournisseur where id = v_ag), v_siren || '00020', 'K3 : une migration réécrit le SIRET');
   update public.articles_fournisseur set designation = 'Ciment MARQA renommé par migration' where id = (select article_id from ids_a);
   perform pg_temp.egal((select designation from public.articles_fournisseur where id = (select article_id from ids_a)), 'Ciment MARQA renommé par migration',
-                       'K3 : une migration réécrit le libellé');
+                       'K3 : une migration réécrit la désignation');
 end $$;
 -- Le même compte sans « migration » : refusé (la garde vaut aussi pour le propriétaire).
 select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
@@ -192,12 +192,12 @@ end $$;
 do $$
 declare v_attendu jsonb := '{
   "fournisseurs": { "siren": { "modifiable": "tant_que_vide", "phrase": "Le SIREN d''une entreprise se remplit une fois ; ensuite il ne change plus." } },
-  "etablissements_fournisseur": { "siret": { "modifiable": "tant_que_vide", "phrase": "Le SIRET d''une agence se remplit une fois ; ensuite il ne change plus." } },
+  "etablissements_fournisseur": { "siret": { "modifiable": "tant_que_vide", "phrase": "Le SIRET d''une agence se remplit une fois ; ensuite il ne change plus." } },
   "articles_fournisseur": {
-    "fournisseur_id": { "modifiable": "non", "phrase": "La référence, le libellé et l''unité viennent des factures du fournisseur : ils ne se modifient pas." },
-    "reference": { "modifiable": "non", "phrase": "La référence, le libellé et l''unité viennent des factures du fournisseur : ils ne se modifient pas." },
-    "designation": { "modifiable": "non", "phrase": "La référence, le libellé et l''unité viennent des factures du fournisseur : ils ne se modifient pas." },
-    "unite": { "modifiable": "non", "phrase": "La référence, le libellé et l''unité viennent des factures du fournisseur : ils ne se modifient pas." }
+    "fournisseur_id": { "modifiable": "non", "phrase": "La référence, la désignation et l''unité viennent des factures du fournisseur : elles ne se modifient pas." },
+    "reference": { "modifiable": "non", "phrase": "La référence, la désignation et l''unité viennent des factures du fournisseur : elles ne se modifient pas." },
+    "designation": { "modifiable": "non", "phrase": "La référence, la désignation et l''unité viennent des factures du fournisseur : elles ne se modifient pas." },
+    "unite": { "modifiable": "non", "phrase": "La référence, la désignation et l''unité viennent des factures du fournisseur : elles ne se modifient pas." }
   }
 }'::jsonb;
   v_trouve jsonb;
