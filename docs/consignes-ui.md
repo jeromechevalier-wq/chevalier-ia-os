@@ -91,6 +91,7 @@ Constat qui a fait naître la règle : chez SCAB 04, la page Fournisseurs ne per
 ## Destructif
 - **Règle commune à toutes les applis (22/11/2026) : suppression grave = taper le nom, avec « Archiver à la place ».** **Supprimer un devis à tous ses statuts (décision de Jérôme, 04/11/2026)** : entrée danger « Supprimer définitivement… » du menu « … » (liste et devis ouvert), jamais en un clic : fenêtre d'avertissement en français simple (le devis appartient au client, versions supprimées, numéro jamais réutilisé, chiffre d'affaires recalculé, PDF non touchés, copie dans le journal), saisie du numéro ou du nom, et « Archiver à la place » (ranger sans supprimer). Un brouillon seul garde la petite confirmation.
 - Tout bouton qui retire ou supprime : **fenêtre de confirmation**, puis un message « Retiré · Annuler » pendant **8 secondes** quand l'action est réversible. *(2026-10-17)*
+- **Les messages ne parlent jamais du bouton « Annuler » (règle de Jérôme du 29/11/2026, commune à toutes les applis)** : une fenêtre de confirmation dit ce qui va se passer, puis « Tu confirmes ? », sans phrase du genre « le bandeau « Annuler » remet… » ou « tu pourras annuler ». Le bandeau « Annuler » de 8 secondes reste : c'est un petit plus qu'on ne mentionne pas. Le bouton de confirmation nomme le geste (« Oui, défaire le groupe »), pas « Oui, enregistrer ».
 - Pas de bouton « Modifier » quand « Retirer » puis recréer suffit. *(2026-10-17)*
 
 ## Vocabulaire et messages
