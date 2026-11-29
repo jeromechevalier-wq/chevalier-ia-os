@@ -56,7 +56,7 @@ const ARRIVEES = { a1: '2026-11-18T08:00:00Z', a14: '2026-11-19T08:00:00Z', a12:
 const lignesTable = ({ sansAValider = false, retouches = {} } = {}) => listeComplete()
   .filter((f) => (f.statut === 'a_valider' ? !sansAValider && f.id in ARRIVEES : true))
   .map((f) => { const { chantiers, etablissements_fournisseur, ...r } = { ...f, ...(retouches[f.id] ?? {}) };
-    return { ...r, created_at: ARRIVEES[f.id] ?? '2025-03-01T08:00:00Z', date_decision: r.date_decision ? '2025-03-03T08:00:00Z' : null, chantier_id: null, etablissement_id: r.etablissement_id ?? null, fichier_path: `espace-essai/${f.id}.pdf`, courriel_id: null, alertes_a_la_decision: null, motif_acceptation: null, archivee_par: null }; });
+    return { ...r, created_at: ARRIVEES[f.id] ?? '2025-03-01T08:00:00Z', date_decision: r.date_decision ? '2025-03-03T08:00:00Z' : null, chantier_id: null, etablissement_id: r.etablissement_id ?? null, fichier_path: `espace-essai/${f.id}.pdf`, courriel_id: null, email_message_id: null, alertes_a_la_decision: null, motif_acceptation: null, archivee_par: null }; });
 
 /**
  * Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets, webhook de validation et actions métier (rouvrir, revoquer_iban, creer_agence, modifier_chantier, creer_chantier),
@@ -2259,4 +2259,26 @@ test('A49-6 volet : « Fournisseur sans SIREN (étranger, particulier) » ouvre 
   expect(gestes.at(-1)).toMatchObject({ nom_fournisseur: 'Atelier Étranger Essai', nom_agence: 'Dépôt du Port', ville: 'Valmoran', action: 'creer_agence' });
   expect(gestes.at(-1).siren ?? null).toBeNull();
   expect(await appelsVers(page, '/action/creer_fournisseur')).toEqual([]);
+});
+
+// PR A41 (29/11/2026) : le fournisseur d'essai. L'étiquette ESSAI se voit sur la facture (pile) et dans le volet (liste et fiche) ; la case se montre au compte de Jérôme
+// (titulaire des parcours) et passe par la porte `modifier_fournisseur` (le serveur et la base la réservent aussi à Jérôme : tests/base-porte-action.test.js, outils/base).
+test('A41-2 fournisseur d’essai : étiquette ESSAI sur la facture et dans le volet, case cochée dans la fiche ; la décocher passe par la porte et retire l’étiquette', async ({ page }, info) => {
+  await ouvrirAppli(page, { fournisseurs: [{ ...FOURNISSEURS[0], essai: true }] });
+  await attendreFacture(page, 'FA-2026-0412');
+  const essaiFacture = page.locator('[data-champ="fournisseur"] [data-role="essai"]');
+  await expect(essaiFacture).toHaveCount(1);
+  await expect(essaiFacture).toHaveText('ESSAI');
+  await ouvrirFicheFournisseur(page);
+  await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Point Q Matériaux');
+  await expect(volet(page).locator('[data-role="essai"]')).toHaveCount(1); // l'étiquette sous le titre de la fiche
+  const caseEssai = volet(page).locator('[data-role="case-essai"] input[type="checkbox"]');
+  await expect(caseEssai).toBeChecked();
+  await expect(volet(page).locator('[data-role="case-essai"]')).toContainText('Fournisseur d’essai');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'a41-fournisseur-essai');
+  await caseEssai.uncheck();
+  await expect.poll(() => appelsVers(page, '/action/modifier_fournisseur')).toEqual([{ id: 'fo1', champs: { essai: false } }]);
+  await expect(volet(page).locator('[data-role="essai"]')).toHaveCount(0);
+  await expect(volet(page).locator('[data-role="case-essai"] input[type="checkbox"]')).not.toBeChecked();
 });

@@ -5,6 +5,8 @@
 //   node scripts/facture-essai.js                     une facture du jour, montant tiré au hasard, rangée HORS du dépôt
 //   node scripts/facture-essai.js --sortie <dossier>  ailleurs (par défaut ~/Code-Chevalier-IA/factures-essai)
 //   node scripts/facture-essai.js --client "<nom>"   nom du client écrit sur la facture (par défaut « Client d'essai » ; jamais un nom de client dans ce fichier)
+//   node scripts/facture-essai.js --client-siret <14 chiffres>   SIRET du client écrit sous son nom (A41, 29/11/2026 : le contrôle « Destinataire » le compare
+//                                                    à l'identité de l'espace ; jamais un SIRET réel dans ce fichier, il se donne à la commande)
 //
 // Le fournisseur est TOUJOURS le même (fictif, mais SIRET, n° de TVA et IBAN aux clés justes) : la 1re facture le fait connaître
 // dans la base, les suivantes tombent sur un fournisseur connu. Aucune donnée de client ici (dépôt public).
@@ -89,7 +91,7 @@ export function composerFacture(maintenant = new Date(), hasard = Math.random) {
   };
 }
 
-export function htmlFacture(f, four = FOURNISSEUR, client = 'Client d\'essai') {
+export function htmlFacture(f, four = FOURNISSEUR, client = 'Client d\'essai', clientSiret = null) {
   const lignes = f.lignes.map((l) => `<tr><td>${echapper(l.libelle)}</td><td class="n">${l.qte}</td><td>${echapper(l.unite)}</td><td class="n">${euros(l.pu)}</td><td class="n">${euros(l.total)}</td></tr>`).join('');
   const ibanLisible = four.iban.replace(/(.{4})/g, '$1 ').trim();
   return `<!doctype html><html lang="fr"><meta charset="utf-8"><style>
@@ -99,7 +101,7 @@ th,td{border-bottom:1px solid #ccc;padding:6px;text-align:left}.n{text-align:rig
 .totaux td{border:none;padding:3px 6px}.pied{margin-top:40px;font-size:10px;color:#666}</style>
 <div class="entete"><div><h1>${echapper(four.nom)}</h1>${four.adresse.map(echapper).join('<br>')}<br>SIRET : ${four.siret}<br>N° TVA : ${four.tva}</div>
 <div><h1>FACTURE</h1>N° ${f.numero}<br>Date : ${f.date}<br>Échéance : ${f.echeance}</div></div>
-<p style="margin-top:24px"><b>Client :</b> ${echapper(client)}</p>
+<p style="margin-top:24px"><b>Client :</b> ${echapper(client)}${clientSiret ? `<br>SIRET : ${echapper(clientSiret)}` : ''}</p>
 <table><tr><th>Désignation</th><th class="n">Qté</th><th>Unité</th><th class="n">PU HT</th><th class="n">Total HT</th></tr>${lignes}</table>
 <table class="totaux"><tr><td>Total HT</td><td class="n">${euros(f.ht)}</td></tr><tr><td>TVA 20 %</td><td class="n">${euros(f.tva)}</td></tr>
 <tr><td><b>Total TTC</b></td><td class="n"><b>${euros(f.ttc)}</b></td></tr></table>
@@ -107,16 +109,22 @@ th,td{border-bottom:1px solid #ccc;padding:6px;text-align:left}.n{text-align:rig
 <p class="pied">Document d'essai fabriqué par Chevalier IA OS (fournisseur fictif) : ne pas payer.</p></html>`;
 }
 
-/** Arguments : --sortie <dossier>, --client <nom> ; tout le reste est refusé. */
+/** Arguments : --sortie <dossier>, --client <nom>, --client-siret <14 chiffres, clé juste> ; tout le reste est refusé. */
 export function lireArguments(args) {
-  const r = { sortie: join(homedir(), 'Code-Chevalier-IA', 'factures-essai'), client: 'Client d\'essai' };
+  const r = { sortie: join(homedir(), 'Code-Chevalier-IA', 'factures-essai'), client: 'Client d\'essai', clientSiret: null };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === '--sortie' || a === '--client') {
+    if (a === '--sortie' || a === '--client' || a === '--client-siret') {
       const v = args[++i];
       if (!v || v.startsWith('--')) throw new Error(`${a} demande une valeur`);
-      r[a.slice(2)] = a === '--sortie' ? resolve(v) : v;
-    } else throw new Error(`argument inconnu : ${a} (permis : --sortie <dossier>, --client <nom>)`);
+      if (a === '--sortie') r.sortie = resolve(v);
+      else if (a === '--client') r.client = v;
+      else {
+        const siret = v.replace(/\s/g, '');
+        if (!/^\d{14}$/.test(siret) || !(siret.startsWith('356000000') || luhnValide(siret))) throw new Error('--client-siret demande un SIRET de 14 chiffres à la clé juste');
+        r.clientSiret = siret;
+      }
+    } else throw new Error(`argument inconnu : ${a} (permis : --sortie <dossier>, --client <nom>, --client-siret <SIRET>)`);
   }
   return r;
 }
@@ -131,7 +139,7 @@ function principal() {
   if (!existsSync(chrome)) throw new Error('Chrome introuvable : il sert à fabriquer le PDF');
   const html = join(tmpdir(), `facture-essai-${process.pid}-${Date.now()}.html`);
   try {
-    writeFileSync(html, htmlFacture(f, FOURNISSEUR, a.client));
+    writeFileSync(html, htmlFacture(f, FOURNISSEUR, a.client, a.clientSiret));
     execFileSync(chrome, ['--headless', '--disable-gpu', '--no-pdf-header-footer', `--print-to-pdf=${pdf}`, `file://${html}`], { stdio: 'ignore' });
   } finally { rmSync(html, { force: true }); }
   if (!existsSync(pdf)) throw new Error('le PDF n\'a pas été fabriqué');

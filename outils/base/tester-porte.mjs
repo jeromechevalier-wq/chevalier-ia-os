@@ -64,7 +64,8 @@ try {
   const configuration = async () => pb.validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'plan', utilisateur: 'porte_fn', mot_de_passe: 'x', espace, bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [] }));
   // PR A6 : le service des Achats (route /action de la porte, et voies d'assistant appelées directement, comme le serveur MCP).
   let comptesAssistant = ['lea@exemple.fr'];
-  const achats = ab.creerServiceAchatsBase({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, estCompteAutorise: async (e) => comptesAssistant.includes(e) });
+  // PR A41 : la case « fournisseur d'essai » est réservée au compte de Jérôme (ici, l'adresse inventée jerome@exemple.fr).
+  const achats = ab.creerServiceAchatsBase({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, estCompteAutorise: async (e) => comptesAssistant.includes(e), comptesEssai: ['jerome@exemple.fr'] });
   // PR A1 : un gestionnaire neuf relit le catalogue (la bascule fermer_voie_n8n est vue tout de suite, sans attendre 5 minutes).
   const fabriquerGestionnaire = () => pb.creerGestionnaireBasePorte({
     serviceAchats: achats,
@@ -329,6 +330,22 @@ try {
     assert.deepEqual([mauvais.statut, mauvais.json.code, mauvais.json.message], [400, 'email_invalide', 'Cette adresse e-mail n\'est pas valide.']);
     const siren = await appel('POST', '/action/modifier_fournisseur', NAV('lea'), { id: i6.four, champs: { siren: '123456782' } });
     assert.deepEqual([siren.statut, siren.json.code], [409, 'champ_non_modifiable']);
+  });
+  await verifier('A41-6d case « fournisseur d’essai » : Jérôme (écran) coche et décoche ; Léa (écran), n8n et l’assistant de Jérôme → 403 essai_reserve, rien d’écrit', async () => {
+    const coche = await appel('POST', '/action/modifier_fournisseur', NAV('jerome'), { id: i6.four, champs: { essai: true } });
+    assert.deepEqual([coche.statut, coche.json], [200, { ok: true }], JSON.stringify(coche.json));
+    assert.equal(admin(`select essai from public.fournisseurs where id = '${i6.four}'`), 't');
+    assert.equal(dernierJournal('fournisseurs', i6.four), 'modification|jerome@exemple.fr|ecran');
+    for (const [qui, entetes] of [['Léa', NAV('lea')], ['n8n', N]]) {
+      const r = await appel('POST', '/action/modifier_fournisseur', entetes, { id: i6.four, champs: { essai: false } });
+      assert.deepEqual([r.statut, r.json?.code], [403, 'essai_reserve'], qui);
+    }
+    await assert.rejects(achats.executer({ voie: 'assistant_claude', email: 'jerome@exemple.fr' }, { action: 'modifier_fournisseur', id: i6.four, champs: { essai: false } }), (e) => e.code === 'essai_reserve');
+    assert.equal(admin(`select essai from public.fournisseurs where id = '${i6.four}'`), 't', 'rien n’a bougé');
+    const decoche = await appel('POST', '/action/modifier_fournisseur', NAV('jerome'), { id: i6.four, champs: { essai: false } });
+    assert.equal(decoche.statut, 200, JSON.stringify(decoche.json));
+    assert.equal(admin(`select essai from public.fournisseurs where id = '${i6.four}'`), 'f');
+    await propre();
   });
   let agV5 = null;
   await verifier('V5-2 n8n : ajouter_agence (sans SIRET) → { ok, agence_id }, qui = n8n, par_ou = n8n ; la même agence une 2e fois → 409 « Cette agence existe déjà. » ; /rpc refusé', async () => {

@@ -26,7 +26,7 @@ import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { ErreurPorte, analyserRequete, sqlLecture, sqlCompte, sqlInsertion, sqlMiseAJour, sqlRpc, resultatRpc, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { validerArticle, TYPE_TEXTE, lireNombre } from '../../partage/devis-articles.js';
-import { arrondiCentime } from '../../partage/devis.js';
+import { arrondiCentime, MODES_MARGE } from '../../partage/devis.js';
 import { erreursFamille, ERREUR_DERNIERE_FAMILLE, FAMILLES_PAR_DEFAUT, typeDeFamille } from '../../partage/devis-familles.js';
 import { prixVenteArticle, MARGE_PAR_DEFAUT, calculerOuvrage, erreursOuvrage, MAX_COMPOSANTS } from '../../partage/devis-ouvrages.js';
 // Les types d'articles de la base sont des CODES (migration 018 : type01…, compose, texte) ; ceux de Devis 0.1.0 restent « fourniture », « ouvrage »… :
@@ -294,18 +294,36 @@ const nombreOuNull = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 /**
- * Prix de vente d'un article, calculé ICI (règle « une porte par action » du 28/11/2026 : l'écran, l'export et les futurs outils MCP l'affichent sans le recalculer).
- * Prix forcé s'il existe ; sinon prix d'achat et marge (marge vide = la marge par défaut de Devis, 20 % en majoration : prixVenteArticle de Devis 0.1.0, même calcul) ;
- * article sans prix (type texte, prix d'achat absent) : null. `margeAppliquee` = la marge qui a servi au calcul (null si aucune).
+ * Réglages de marge de l'espace (A50-E1, 29/11/2026) : le document `devis_parametres/reglages` de Devis 0.1.0 (Firestore : « données en SQL, réglages en Firestore »)
+ * → `{ marge, modeMarge }`, seulement ces deux champs (le mot du métier et le reste des réglages n'entrent pas dans le prix). Absent ou illisible : null, et
+ * prixVenteArticle prend alors 20 % en majoration, exactement comme Devis 0.1.0 quand le document n'existe pas encore (coeur/lecture.js, reglagesDevis).
+ * Normalisé comme l'écran de Devis 0.1.0 (reglagesDevis de js/modules/devis/articles.js) : mode inconnu → majoration ; marge absente ou mal formée → 20 % ;
+ * marge par défaut de 100 % ou plus en calcul comptable → 20 % (une marge sur le prix de vente de 100 % n'a pas de prix).
  */
-export function prixDeVente(ligne) {
+export function reglagesMargeDe(brut) {
+  if (!brut || typeof brut !== 'object') return null;
+  const nombre = typeof brut.marge === 'number' && Number.isFinite(brut.marge);
+  return {
+    marge: nombre && !(brut.modeMarge === 'marge_vente' && brut.marge >= 100) ? brut.marge : MARGE_PAR_DEFAUT.marge,
+    modeMarge: MODES_MARGE.some((m) => m.id === brut.modeMarge) ? brut.modeMarge : MARGE_PAR_DEFAUT.modeMarge,
+  };
+}
+/** Les réglages de marge qui s'appliquent (défauts de Devis 0.1.0 compris) : rendus à l'écran pour l'aperçu du prix pendant la saisie. */
+export const margeEffective = (reglages) => ({ marge: reglages?.marge ?? MARGE_PAR_DEFAUT.marge, modeMarge: reglages?.modeMarge ?? MARGE_PAR_DEFAUT.modeMarge });
+/**
+ * Prix de vente d'un article, calculé ICI (règle « une porte par action » du 28/11/2026 : l'écran, l'export et les futurs outils MCP l'affichent sans le recalculer).
+ * Prix forcé s'il existe ; sinon prix d'achat et marge (marge vide = la marge par défaut des réglages de l'espace, sinon 20 % ; mode de calcul des réglages,
+ * sinon majoration : prixVenteArticle de Devis 0.1.0, même calcul, A50-E1) ; article sans prix (type texte, prix d'achat absent) : null.
+ * `reglages` = reglagesMargeDe(...) ou null. `margeAppliquee` = la marge qui a servi au calcul (null si aucune).
+ */
+export function prixDeVente(ligne, reglages = null) {
   const force = nombreOuNull(ligne?.prix_vente_force);
   if (force !== null) return { prixVente: force, margeAppliquee: null };
   const achat = nombreOuNull(ligne?.prix_achat);
   if (ligne?.type === TYPE_TEXTE || achat === null) return { prixVente: null, margeAppliquee: null };
   const marge = nombreOuNull(ligne?.marge);
-  const prixVente = prixVenteArticle({ prixAchat: achat, marge }, null);
-  return { prixVente, margeAppliquee: prixVente === null ? null : (marge ?? MARGE_PAR_DEFAUT.marge) };
+  const prixVente = prixVenteArticle({ prixAchat: achat, marge }, reglages);
+  return { prixVente, margeAppliquee: prixVente === null ? null : (marge ?? margeEffective(reglages).marge) };
 }
 /** Ligne d'article de la base → article de la forme de Devis 0.1.0 (celle de calculerOuvrage ; type traduit : « compose » → « ouvrage »…). Le prix forcé d'un composant n'entre pas (comme 0.1.0). */
 const pourCalcul = (l) => ({ id: l.id, libelle: l.libelle ?? '', unite: l.unite ?? '', type: depuisBase(l.type), actif: l.actif !== false, prixAchat: nombreOuNull(l.prix_achat), marge: nombreOuNull(l.marge) });
@@ -318,12 +336,13 @@ const ordreComposants = (x, y) => (Number(x.ordre) - Number(y.ordre)) || String(
  * Rend { prixAchat, prixVente, margeBrute, tauxMarge, nombreComposants, alertes, composants: [détail] } ; sans composant : montants null et l'alerte de 0.1.0
  * « … a besoin d'au moins un composant… ».
  */
-export function calculerPrixCompose(ouvrage, composants, articles) {
+export function calculerPrixCompose(ouvrage, composants, articles, reglages = null) {
   const lignesArticles = articles instanceof Map ? articles : new Map((articles ?? []).filter((a) => a?.id).map((a) => [a.id, a]));
   const liste = (composants ?? []).filter((c) => c && c.actif !== false && (c.article_compose_id === undefined || c.article_compose_id === ouvrage?.id)).sort(ordreComposants);
   const parId = {};
   for (const c of liste) { const a = lignesArticles.get(c.composant_id); if (a) parId[c.composant_id] = pourCalcul(a); }
-  const calcul = calculerOuvrage({ composants: liste.map((c) => ({ articleId: c.composant_id, quantite: nombreOuNull(c.quantite) ?? 0 })) }, parId, null);
+  // Réglages de marge de l'espace (A50-E1) : seulement marge et mode, le mot du métier n'est pas lu ici (alertes avec le mot « ouvrage », comme avant).
+  const calcul = calculerOuvrage({ composants: liste.map((c) => ({ articleId: c.composant_id, quantite: nombreOuNull(c.quantite) ?? 0 })) }, parId, reglagesMargeDe(reglages));
   const vide = liste.length === 0;
   return {
     prixAchat: vide ? null : calcul.deboursSecHT,
@@ -349,10 +368,10 @@ const resumeCompose = (c) => ({ prixAchat: c.prixAchat, prixVente: c.prixVente, 
  * Ligne d'article → objet rendu : camelCase, sans colonne interne, avec prixVente et margeAppliquee. Un ouvrage (PR 3c-2) : `calcul` = calculerPrixCompose ;
  * prixVente = son prix de vente (null sans composant), margeAppliquee null, et `ouvrage` = { prixAchat, prixVente, margeBrute, tauxMarge, nombreComposants, alertes }.
  */
-export function articleRendu(ligne, calcul = null) {
-  const rendu = { ...versCamel(ligne), ...prixDeVente(ligne) };
+export function articleRendu(ligne, calcul = null, reglages = null) {
+  const rendu = { ...versCamel(ligne), ...prixDeVente(ligne, reglages) };
   if (ligne?.type !== TYPE_COMPOSE) return rendu;
-  const c = calcul ?? calculerPrixCompose(ligne, [], []);
+  const c = calcul ?? calculerPrixCompose(ligne, [], [], reglages);
   return { ...rendu, prixVente: c.prixVente, margeAppliquee: null, composition: resumeCompose(c) };
 }
 /** Alerte de hausse (voir SEUIL_HAUSSE_PCT) : vraie seulement si la variation sur 6 mois existe et dépasse STRICTEMENT le seuil. */
@@ -533,11 +552,25 @@ const nullSiVide = (v) => (vide(v) ? null : v);
  *  - signaler(espace, objet) : async, après chaque écriture réussie ('articles' | 'familles') ;
  *  - maintenant : horloge (ms) ; journal(evenement) : { action, statut, code, dureeMs } seulement ;
  *  - estCompteAutorise(email) : async → vrai si l'e-mail (minuscules) est un compte autorisé de la maison (PR 4, voies d'assistant ; absent = refus, fermé par défaut).
+ *  - lireReglagesMarge() : async → le document devis_parametres/reglages de l'espace (Firestore) ou null (A50-E1) ; seuls marge et modeMarge sont gardés
+ *    (reglagesMargeDe) ; absent, illisible ou en erreur : 20 % en majoration, comme Devis 0.1.0.
  * Rend `{ executer(appelant, demande), droitsDe }` ; `appelant` = { voie, email, mentions, avantEcriture } (mentions : celles du jeton Firebase, voie navigateur ;
  * avantEcriture : async, facultatif, appelé pour une écriture APRÈS les contrôles de la demande et AVANT d'ouvrir la base : plafonds du jeton de l'assistant).
  */
-export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = async () => {}, maintenant = Date.now, journal = () => {}, delaiSignalMs = DELAI_SIGNAL_MS, estCompteAutorise = null }) {
+export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = async () => {}, maintenant = Date.now, journal = () => {}, delaiSignalMs = DELAI_SIGNAL_MS, estCompteAutorise = null, lireReglagesMarge = async () => null }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
+
+  /**
+   * Réglages de marge de L'APPEL (A50-E1) portés par le lecteur de la transaction : `lecteurDevisBase` rend une fonction neuve à chaque appel, donc deux appels
+   * simultanés (plusieurs requêtes par instance) ne partagent jamais leurs réglages. margeDe(lire) : null si absents.
+   */
+  const avecMarge = (lire, reglages) => Object.assign(lire, { reglagesMarge: reglages });
+  const margeDe = (lire) => lire?.reglagesMarge ?? null;
+  /**
+   * `reglagesMarge` pour l'aperçu de la fiche : à la voie NAVIGATEUR seulement. Le mode de calcul de la marge n'est jamais montré à l'assistant
+   * (décision de Jérôme du 30/10/2026, coeur/lecture.js, lireReglagesDevis) : il s'applique au prix sans être dit.
+   */
+  const pourEcran = (lire, ctx) => (ctx?.voie === 'navigateur' ? { reglagesMarge: margeEffective(margeDe(lire)) } : {});
 
   /** Droits d'un compte qui a passé les contrôles : aujourd'hui tout (lire et écrire) ; un rôle par compte se branchera ICI. */
   const droitsDe = () => ({ lire: true, ecrire: true });
@@ -590,17 +623,18 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
    * à la liste ; aucune requête de plus quand la liste n'a pas d'ouvrage. Rend aussi les calculs par id d'ouvrage.
    */
   async function rendreArticles(lire, lignes) {
+    const r = margeDe(lire);
     const ouvrages = lignes.filter((l) => l.type === TYPE_COMPOSE);
-    if (!ouvrages.length) return { articles: lignes.map((l) => articleRendu(l)), calculs: new Map() };
+    if (!ouvrages.length) return { articles: lignes.map((l) => articleRendu(l, null, r)), calculs: new Map() };
     const composants = await lireComposants(lire, ouvrages.map((o) => o.id));
     const connus = new Map(lignes.map((l) => [l.id, l]));
     for (const a of await lireArticlesParIds(lire, composants.map((c) => c.composant_id).filter((id) => !connus.has(id)))) connus.set(a.id, a);
     const parCompose = new Map();
     for (const c of composants) { if (!parCompose.has(c.article_compose_id)) parCompose.set(c.article_compose_id, []); parCompose.get(c.article_compose_id).push(c); }
-    const calculs = new Map(ouvrages.map((o) => [o.id, calculerPrixCompose(o, parCompose.get(o.id) ?? [], connus)]));
-    return { articles: lignes.map((l) => articleRendu(l, calculs.get(l.id) ?? null)), calculs };
+    const calculs = new Map(ouvrages.map((o) => [o.id, calculerPrixCompose(o, parCompose.get(o.id) ?? [], connus, r)]));
+    return { articles: lignes.map((l) => articleRendu(l, calculs.get(l.id) ?? null, r)), calculs };
   }
-  const rendreArticle = async (lire, ligne) => (ligne.type === TYPE_COMPOSE ? (await rendreArticles(lire, [ligne])).articles[0] : articleRendu(ligne));
+  const rendreArticle = async (lire, ligne) => (ligne.type === TYPE_COMPOSE ? (await rendreArticles(lire, [ligne])).articles[0] : articleRendu(ligne, null, margeDe(lire)));
 
   /** Réponse de lire_ouvrage (et des trois gestes) : l'article, ses composants (détail du calcul) et le calcul. `ouvrage` = la ligne lue (ou rendue par l'écriture). */
   async function reponseCompose(lire, ouvrage) {
@@ -615,7 +649,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     return [familleId, ...enfants];
   }
 
-  async function listerArticles(lire, d) {
+  async function listerArticles(lire, d, ctx) {
     const filtres = [];
     const actif = d.actif === undefined ? true : d.actif;
     if (actif === true) filtres.push(['actif', 'is.true']);
@@ -635,7 +669,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     if (!Number.isInteger(decalage) || decalage < 0 || decalage > 1_000_000) return refus({ decalage: 'Le décalage est un entier positif.' });
     const r = await lire('articles_vente', { colonnes: [...COLONNES_ARTICLE], filtres, tri: ['libelle_normalise', 'id'], limite, decalage, compter: true });
     const prix = await resumesParArticle(lire, r.lignes);
-    return { ok: true, articles: (await rendreArticles(lire, r.lignes)).articles.map((a) => ({ ...a, prixReel: prixReelDe(prix.get(a.id)) })), total: r.total };
+    return { ok: true, articles: (await rendreArticles(lire, r.lignes)).articles.map((a) => ({ ...a, prixReel: prixReelDe(prix.get(a.id)) })), total: r.total, ...pourEcran(lire, ctx) };
   }
 
   // ———————————————————— prix d'achat réels (PR 5-2)
@@ -870,12 +904,12 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
   }
 
   const ACTIONS = {
-    lister_articles: (lire, ecr, d) => listerArticles(lire, d),
-    async lire_article(lire, ecr, d) {
+    lister_articles: (lire, ecr, d, ctx) => listerArticles(lire, d, ctx),
+    async lire_article(lire, ecr, d, ctx) {
       const a = await lireArticle(lire, d.id);
       if (!a) return refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
       const prix = await resumesParArticle(lire, [a]);
-      return { ok: true, article: { ...(await rendreArticle(lire, a)), prixReel: prixReelDe(prix.get(a.id)) } };
+      return { ok: true, article: { ...(await rendreArticle(lire, a)), prixReel: prixReelDe(prix.get(a.id)) }, ...pourEcran(lire, ctx) };
     },
     async creer_article(lire, ecr, d, ctx) {
       const familles = await lireFamilles(lire);
@@ -884,7 +918,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       if (estVoieAssistant(ctx.voie) && p.ligne.type === TYPE_COMPOSE) return refus({ ['familleId' in d.article ? 'familleId' : 'type']: MESSAGE_COMPOSE_ECRAN });
       ctx.code = p.code;
       const ligne = await ecr.inserer('articles_vente', p.ligne, [...COLONNES_ARTICLE]);
-      return { ok: true, article: articleRendu(ligne), ecrit: 'articles' }; // un ouvrage neuf n'a encore aucun composant : pas de lecture
+      return { ok: true, article: articleRendu(ligne, null, margeDe(lire)), ecrit: 'articles' }; // un ouvrage neuf n'a encore aucun composant : pas de lecture
     },
     async modifier_article(lire, ecr, d, ctx) {
       const courant = await lireArticle(lire, d.id);
@@ -1009,13 +1043,13 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
         id: l.id, libelle: l.libelle, code: l.code ?? '', reference: l.reference ?? '', unite: l.unite ?? '', prixAchat: nombreOuNull(l.prix_achat), marge: nombreOuNull(l.marge),
         type: depuisBase(l.type), familleId: l.famille_id ?? '', actif: true,
       }));
-      const r = interpreter(phrase, { regles: [], articles, familles });
+      const r = interpreter(phrase, { regles: [], articles, familles, reglages: margeDe(lire) ?? undefined });
       const parId = new Map(lot.map((l) => [l.id, l]));
       // Jamais moins de candidats que d'articles cités par la question ; une question de précision ou de famille ne cite aucun article (coeur/lecture.js, Devis 0.1.0).
       const precision = r.etape === 'precision' || r.etape === 'famille';
       const cites = r.decision === 'proposer' && !precision ? Math.min(SEUILS.maxChoixQuestion, r.candidats.filter((c) => c.score >= SEUILS.proposer).length) : 0;
       const candidats = (precision ? [] : r.candidats).slice(0, Math.max(d.limite ?? LIMITE_PHRASE_DEFAUT, cites))
-        .map(({ articleId, libelle, unite, score, pourquoi }) => ({ articleId, libelle, unite, prixVenteHT: prixDeVente(parId.get(articleId)).prixVente, score, pourquoi }));
+        .map(({ articleId, libelle, unite, score, pourquoi }) => ({ articleId, libelle, unite, prixVenteHT: prixDeVente(parId.get(articleId), margeDe(lire)).prixVente, score, pourquoi }));
       return {
         ok: true, cle: r.cle, quantite: r.quantite, prixVente: r.prixVente, quantiteIncertaine: r.quantiteIncertaine, prixIncertain: r.prixIncertain,
         decision: r.decision, etape: r.etape, question: r.question, autres: r.autres, precision: r.precision, choixFamilles: r.choixFamilles,
@@ -1206,10 +1240,13 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     }
 
     const ctx = { code: null, depart: false, action, libelleComposant: '', voie: appelant.voie };
+    // Réglages de marge de l'espace (A50-E1) : lus UNE fois par appel, avant d'ouvrir la base ; illisibles = null (20 % en majoration, comme Devis 0.1.0).
+    let reglages = null;
+    try { reglages = reglagesMargeDe(await lireReglagesMarge()); } catch { reglages = null; }
     let resultat;
     try {
       resultat = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: email }, lecture,
-        (cx, cat) => ACTIONS[action](lecteurDevisBase(cx, cat), ecrivainDevisBase(cx, cat), d, ctx, chercheurDevisBase(cx, cat)));
+        (cx, cat) => ACTIONS[action](avecMarge(lecteurDevisBase(cx, cat), reglages), ecrivainDevisBase(cx, cat), d, ctx, chercheurDevisBase(cx, cat)));
     } catch (e) {
       const t = traduire(e, ctx);
       if (t.reponse) { noter('refus', t.code); return t.reponse; }
