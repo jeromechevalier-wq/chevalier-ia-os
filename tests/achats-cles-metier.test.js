@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { CHAMPS_SOUS_CADENAS, PHRASE_SIREN, PHRASE_SIRET, PHRASE_ARTICLE_FOURNISSEUR, champSousCadenas, cadenasFerme, valeurVide } from '../js/modules/achatscommun/cles-metier.js';
+import { CHAMPS_SOUS_CADENAS, PHRASE_SIREN, PHRASE_SIRET, PHRASE_ARTICLE_FOURNISSEUR, PHRASE_CODE_CHANTIER, champSousCadenas, cadenasFerme, valeurVide } from '../js/modules/achatscommun/cles-metier.js';
 import { CHAMPS_SOUS_CADENAS as DEPUIS_LE_VOLET, preparerModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi } from '../js/modules/achatsfactures/logique-appli.js';
 
 const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
@@ -34,13 +34,16 @@ describe('K9 la constante de l’écran = ce que dit la base', () => {
     assert.match(m020, /on public\.etablissements_fournisseur\s+for each row execute function public\.cle_metier_garde\('tant_que_vide', 'siret'\)/);
     assert.match(m020, /on public\.articles_fournisseur\s+for each row execute function public\.cle_metier_garde\('toujours', 'fournisseur_id', 'reference', 'designation', 'unite'\)/);
     assert.match(m020, /on public\.fournisseurs\s+for each row execute function public\.cle_metier_garde\('tant_que_vide', 'siren'\)/);
-    // Reporté après la 7b : aucun cadenas sur les chantiers ici, et la liste « en attente » du test 22 le dit.
+    // A40 (29/11/2026) : le code des chantiers est cadenassé par 025 (pas par 020) ; la liste « en attente » du test 22 est vide.
     assert.doesNotMatch(m020, /on public\.chantiers/);
-    assert.match(t22, /v_attente text\[\] := array\['chantiers'\]/);
+    const m025 = lire('outils/base/migrations/025_code_chantier_fige.sql');
+    assert.match(m025, /on public\.chantiers\s+for each row execute function public\.cle_metier_garde\('toujours', 'code'\)/);
+    assert.ok(m025.includes(`'calcule', 'non',\n         '${sql(PHRASE_CODE_CHANTIER)}'`), 'code du chantier dans 025');
+    assert.match(t22, /v_attente text\[\] := array\[\]::text\[\]/);
   });
 
   test('K9 les phrases n’emploient que les mots permis (aucun mot technique à l’écran)', () => {
-    for (const p of [PHRASE_SIREN, PHRASE_SIRET, PHRASE_ARTICLE_FOURNISSEUR]) {
+    for (const p of [PHRASE_SIREN, PHRASE_SIRET, PHRASE_ARTICLE_FOURNISSEUR, PHRASE_CODE_CHANTIER]) {
       assert.doesNotMatch(p, /clé métier|cle_metier|libellé/i, p);
       assert.ok(p.length >= 10 && p.endsWith('.'), p);
     }
@@ -71,7 +74,8 @@ describe('K10 (logique) l’écran figé : cadenas avec ou sans mode d’emploi'
     assert.equal(cadenasFerme(champSousCadenas('articles_fournisseur', 'unite'), '—'), true, '« non » : toujours fermé');
     assert.equal(cadenasFerme(null, 'x'), false);
     assert.ok(valeurVide(null) && valeurVide('—') && valeurVide(' ') && !valeurVide('0'));
-    assert.equal(champSousCadenas('chantiers', 'code'), null, 'reporté après la 7b');
+    assert.equal(champSousCadenas('chantiers', 'code')?.modifiable, 'non', 'A40 : le code d’un chantier ne change jamais');
+    assert.equal(cadenasFerme(champSousCadenas('chantiers', 'code'), '—'), true, 'A40 : fermé même vide (« Attribué automatiquement »)');
     assert.equal(champSousCadenas('fournisseurs', 'toString'), null);
   });
 
@@ -90,12 +94,14 @@ describe('K10 (logique) l’écran figé : cadenas avec ou sans mode d’emploi'
 
   test('K10 le volet : SIRET de chaque agence par la règle des agences, bulle de la liste Articles, fiche article (Désignation, fournisseur) ; un seul composant de cadenas', () => {
     const volet = lire('js/modules/achatsfactures/volet.js');
-    assert.match(volet, /lignesSelonModeEmploi\(modeEmploi, 'etablissements_fournisseur'/);
+    // A53 (29/11/2026) : la fiche fournisseur (et ses lignes SIRET) est déplacée dans achatscommun/fiche-fournisseur.js, la même sur l'écran Fournisseurs.
+    assert.match(lire('js/modules/achatscommun/fiche-fournisseur.js'), /lignesSelonModeEmploi\(modeEmploi, 'etablissements_fournisseur'/);
+    assert.match(volet, /creerFicheFournisseur\(\{ donnees, rechargerFournisseurs, dessiner: \(\) => dessiner\(\), surEcriture: \(\) => surEcriture\(\), vivant: \(\) => vivant, lireModeEmploi: \(\) => modeEmploi, racine: \(\) => corps \}\)/);
     // PR A18 : la bulle est sur le titre de la partie « Articles des fournisseurs » (l'onglet Articles a deux parties).
     assert.match(volet, /dataset: \{ role: 'partie-articles' \} \}, h\('h3', \{ class: 'af-titre-sec' \}, 'Articles des fournisseurs',\s*bulleCadenas\(PHRASE_ARTICLE_FOURNISSEUR, 'Articles', 'articles'\)/);
     assert.match(volet, /\{ cle: 'fournisseur', champBase: 'fournisseur_id', libelle: 'Fournisseur'/);
     assert.match(volet, /libelle: 'Désignation', valeur: x\.designation/);
-    const fiche = lire('js/modules/achatsfactures/fiche.js');
+    const fiche = lire('js/modules/achatscommun/fiche.js'); // A53 : fiche.js est déplacée dans achatscommun (la même sur l'écran Fournisseurs)
     assert.match(fiche, /import \{ bulleCadenas \} from '\.\.\/achatscommun\/cadenas\.js';/);
     // PR A18 : une seule bulle d'information reste dans la fiche, celle de « Modifier » grisé (ce n'est pas un cadenas).
     assert.deepEqual(fiche.match(/iconeInfo\([^)]*\)/g), ["iconeInfo(modifierBloque, 'Modifier')"], 'la fiche n’a plus sa propre copie du cadenas');

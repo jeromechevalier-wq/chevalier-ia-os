@@ -9,6 +9,7 @@ import { rendreAppli } from './appli.js';
 import { VUES_APPLI } from './logique-appli.js';
 import { reglagesExportFactures, fichierFactures } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
+import { retenirCompteEssai } from '../achatscommun/essai.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -31,7 +32,8 @@ export function reglages(page, ctx) {
 
 let montee = null;
 
-export function demarrer() { /* aucune donnée Firebase à écouter : tout se lit dans la base de l'espace, à l'ouverture de l'écran */ }
+// Aucune donnée Firebase à écouter : tout se lit dans la base de l'espace, à l'ouverture de l'écran. A41 : le compte est retenu pour montrer (ou non) la case « fournisseur d'essai ».
+export function demarrer({ compte = null } = {}) { retenirCompteEssai(compte); }
 
 function quitter() {
   montee?.();

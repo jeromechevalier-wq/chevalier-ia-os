@@ -1,7 +1,7 @@
 // Pastille de contrôle des cartes de factures (module Achats « Factures », 25/11/2026, PR 8a) : calcul PUR, sans appel réseau.
 // Une seule vérité : on appelle exactement `controlerFacture` (celle de l'écran Examiner) ; aucune règle n'est recopiée ici.
 // Les factures « liées » (doublon, IBAN) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
-import { alertesAffichees, controlerFacture, normaliserIban, problemeLecture, sirenDe } from './controles.js';
+import { alertesAffichees, controlerFacture, factureDeFournisseurEssai, normaliserIban, problemeLecture, sirenDe } from './controles.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
 export const LIMITE_HISTORIQUE = 500;
@@ -13,7 +13,8 @@ export const MAXIMUM_FACTURES = 10000;
 const GRISE_ILLISIBLE = Object.freeze({ niveau: 'neutre', rouge: false, texte: 'Contrôles non faits : à regarder à la main' });
 export const PASTILLE_INCONNUE = GRISE_ILLISIBLE;
 
-/** Niveau et phrase d'après les contrôles de l'Examiner. `danger` = au moins un point affiché (`alertesAffichees`) ; `ok` = aucun point ET les neuf contrôles tous verts ; sinon `neutre`. */
+/** Niveau et phrase d'après les contrôles de l'Examiner. `danger` = au moins un point affiché (`alertesAffichees`) ; `ok` = aucun point ET les neuf contrôles tous verts ; sinon `neutre`.
+ *  A41 : un contrôle « sans objet » (adresse d'envoi d'une facture déposée à la main) compte comme vert ici. */
 export function niveauPastille(controles, facture) {
   if (facture.statut !== 'a_valider') return { niveau: 'neutre', rouge: false, texte: 'Facture déjà décidée : rien à contrôler' };
   const points = alertesAffichees(controles);
@@ -24,7 +25,7 @@ export function niveauPastille(controles, facture) {
     return { niveau: 'danger', rouge, texte: `${rouge ? 'Anomalie' : 'À vérifier'} : ${cites}${reste}` };
   }
   const actifs = controles.filter((c) => !c.bientot);
-  if (actifs.length === 9 && actifs.every((c) => c.etat === 'ok')) return { niveau: 'ok', rouge: false, texte: 'Contrôles automatiques : tout va bien' };
+  if (actifs.length === 9 && actifs.every((c) => c.etat === 'ok' || c.etat === 'sans_objet')) return { niveau: 'ok', rouge: false, texte: 'Contrôles automatiques : tout va bien' };
   if (problemeLecture(facture)) return { ...GRISE_ILLISIBLE };
   return { niveau: 'neutre', rouge: false, texte: 'Rien de spécial' };
 }
@@ -40,8 +41,9 @@ const lignesFactices = (n) => Array.from({ length: n }, (_, i) => ({ position: i
  *  `toutes` : la liste COMPLÈTE (archives comprises), jamais la liste filtrée. `analysesLues` : false si la lecture des analyses a échoué : les factures à valider restent grises (« Contrôles non faits »). `complete` : false si la liste lue est incomplète (factures liées inconnues : contrôles indisponibles, jamais verts).
  *  `ibansConfirmes` : les vérifications d'IBAN (null = lecture échouée : jamais de vert sur les contrôles d'IBAN) ; `ibansFaux` : les IBAN déclarés faux (019 ; null = lecture échouée).
  *  `nombreLignes` : null si leur lecture a échoué : le contrôle « Lignes » est alors écarté (jamais vert, jamais de faux danger), et seul un vrai point des 8 autres contrôles donne un danger.
- *  `identite` : identité de l'espace pour le contrôle « Destinataire » (null = non vérifié, voir controles.js). */
-export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, ibansConfirmes, identite = null, ibansFaux = []) {
+ *  `identite` : identité de l'espace pour le contrôle « Destinataire » (null = non vérifié, voir controles.js).
+ *  `essais` (A41) : { sirens: Set } des fournisseurs d'essai (achatscommun/essai.js), ou null : contrôle SIRET de ces fournisseurs sans l'annuaire. */
+export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, ibansConfirmes, identite = null, ibansFaux = [], essais = null) {
   const resultat = {};
   const incomplete = !complete || toutes.length >= MAXIMUM_FACTURES;
   const parSiren = {};
@@ -62,14 +64,15 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       if (siren) { const g = (parSiren[siren] ?? []).filter((a) => a.id !== f.id); memes = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
       let ailleurs = [];
       if (siren && iban) { const g = (parIban[iban] ?? []).filter((a) => a.id !== f.id && !!a.fournisseur_siren && a.fournisseur_siren !== siren); ailleurs = incomplete || g.length >= LIMITE_IBAN_AILLEURS ? null : g; }
+      const options = { fournisseurEssai: factureDeFournisseurEssai(f, essais) };
       if (nombreLignes === null) {
         // Lignes illisibles : on ne passe pas `null` (cela compterait comme une alerte partout) ; on retire ce contrôle et on juge les 8 autres.
-        const huit = controlerFacture(f, memes, ailleurs, [], ibansConfirmes, identite, ibansFaux).filter((c) => c.id !== 'lignes');
+        const huit = controlerFacture(f, memes, ailleurs, [], ibansConfirmes, identite, ibansFaux, options).filter((c) => c.id !== 'lignes');
         const p = niveauPastille(huit, f);
         resultat[f.id] = p.niveau === 'danger' ? p : { niveau: 'neutre', rouge: false, texte: 'Lignes non vérifiées dans la liste : ouvre la facture' };
         continue;
       }
-      resultat[f.id] = niveauPastille(controlerFacture(f, memes, ailleurs, lignesFactices(nombreLignes[f.id] ?? 0), ibansConfirmes, identite, ibansFaux), f);
+      resultat[f.id] = niveauPastille(controlerFacture(f, memes, ailleurs, lignesFactices(nombreLignes[f.id] ?? 0), ibansConfirmes, identite, ibansFaux, options), f);
     } catch {
       resultat[f.id] = { ...GRISE_ILLISIBLE }; // un calcul qui échoue ne casse jamais la liste, et n'est jamais vert
     }

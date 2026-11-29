@@ -54,11 +54,11 @@ const cleCouple = (fournisseurId, iban) => `${fournisseurId}|${normaliserIban(ib
  *           derniere (dernière facture), vuLe (le plus récent : facture, vérification ou déclaration), verifieLe (vérification active), factureId, verificationId }.
  * `verifications` : TOUTES les vérifications lues (celles des autres fournisseurs servent à dire « vérifié pour un autre fournisseur »). `faux` : les IBAN déclarés faux.
  */
-export function lignesIban(file, verifications, faux = []) {
+export function lignesIban(file, verifications, faux = [], saisis = []) {
   const couples = new Map();
   const ajouter = (fournisseurId, siren, nom, iban) => {
     const k = cleCouple(fournisseurId, iban);
-    if (!couples.has(k)) couples.set(k, { cle: k, fournisseurId, siren, nom: nom ?? null, iban: normaliserIban(iban) ?? iban, nbFactures: null, derniere: null, vuLe: null, factureId: null, vuAilleurs: false });
+    if (!couples.has(k)) couples.set(k, { cle: k, fournisseurId, siren, nom: nom ?? null, iban: normaliserIban(iban) ?? iban, nbFactures: null, derniere: null, vuLe: null, factureId: null, vuAilleurs: false, saisi: false });
     const c = couples.get(k);
     if (!c.nom && nom) c.nom = nom;
     return c;
@@ -78,6 +78,23 @@ export function lignesIban(file, verifications, faux = []) {
   for (const d of faux ?? []) {
     const c = ajouter(d.fournisseur_id, d.siren, d.nom, d.iban);
     c.vuLe = plusRecente(c.vuLe, d.declare_le);
+  }
+  // A48 (028) : les IBAN saisis à la main (RIB reçu à part, ou donnés à la création du fournisseur) : même état qu'un IBAN lu, jamais vérifiés d'office.
+  for (const x of saisis ?? []) {
+    const c = ajouter(x.fournisseur_id, x.siren, x.nom, x.iban);
+    c.vuLe = plusRecente(c.vuLe, x.saisi_le);
+    c.saisi = true;
+  }
+  // Relecture Fable PR 831 : un IBAN seulement saisi (aucune facture de ce fournisseur ne le porte) est « vu ailleurs » s'il est lu sur une facture
+  // d'un AUTRE SIREN (les autres lignes de la file), comme un IBAN lu : il devient « suspect ».
+  const sirensParIban = new Map();
+  for (const l of file ?? []) {
+    const i = normaliserIban(l.iban) ?? l.iban;
+    if (!sirensParIban.has(i)) sirensParIban.set(i, new Set());
+    sirensParIban.get(i).add(l.siren);
+  }
+  for (const c of couples.values()) {
+    if (c.saisi && c.nbFactures === null && [...(sirensParIban.get(c.iban) ?? [])].some((s) => s && s !== c.siren)) c.vuAilleurs = true;
   }
   return [...couples.values()].map(({ vuAilleurs, ...c }) => {
     const e = etatIban({ iban: c.iban, siren: c.siren, verifications, faux, vuAilleurs });

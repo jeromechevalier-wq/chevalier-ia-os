@@ -63,7 +63,7 @@ describe('formulaire', () => {
   test('verifierChantier : messages', () => {
     expect(L.verifierChantier(champs(), true)).toBe('Le nom du chantier est obligatoire.');
     expect(L.verifierChantier(champs({ nom: 'A' }), true)).toBeNull();
-    expect(L.verifierChantier(champs({ nom: 'A' }), false)).toBe('Le code du chantier ne peut pas être vide.');
+    expect(L.verifierChantier(champs({ nom: 'A' }), false)).toBeNull(); // A40 : le code n'est jamais saisi, donc jamais contrôlé ici
     expect(L.verifierChantier(champs({ nom: 'x'.repeat(201) }), true)).toMatch(/trop long/);
     expect(L.verifierChantier(champs({ nom: 'A', budget_ht: 'zz' }), true)).toMatch(/budget/);
     expect(L.verifierChantier(champs({ nom: 'A', statut: 'nimporte' }), true)).toBe('Choisis le statut du chantier.');
@@ -74,6 +74,18 @@ describe('formulaire', () => {
   test('corpsCreationChantier : seulement les champs remplis, jamais date_fin_reelle', () => {
     expect(L.corpsCreationChantier(champs({ nom: ' A ' }))).toEqual({ nom: 'A', statut: 'en_preparation' });
     expect(L.corpsCreationChantier(champs({ nom: 'A', code: 'X', budget_ht: '10,5', date_debut: '2026-01-02' }))).toEqual({ nom: 'A', statut: 'en_preparation', code: 'X', budget_ht: 10.5, date_debut: '2026-01-02' });
+  });
+  test('A40-1 création : le code reste facultatif et saisissable (vide = la base l’attribue) ; sa longueur est contrôlée à la création seulement', () => {
+    expect(L.corpsCreationChantier(champs({ nom: 'A', code: ' MON-CODE ' }))).toEqual({ nom: 'A', statut: 'en_preparation', code: 'MON-CODE' });
+    expect(L.corpsCreationChantier(champs({ nom: 'A', code: '   ' }))).toEqual({ nom: 'A', statut: 'en_preparation' });
+    expect(L.verifierChantier(champs({ nom: 'A', code: 'c'.repeat(41) }), true)).toMatch(/code est trop long/);
+    expect(L.verifierChantier(champs({ nom: 'A', code: 'c'.repeat(41) }), false)).toBeNull();
+  });
+  test('A40-2 champsModifies : un code changé n’est jamais envoyé (seuls les autres champs partent)', () => {
+    const c = ch();
+    const f = L.champsDepuis(c);
+    expect(L.champsModifies(c, { ...f, code: 'CH-9999' })).toEqual({});
+    expect(L.champsModifies(c, { ...f, code: 'CH-9999', nom: 'Autre' })).toEqual({ nom: 'Autre' });
   });
   test('champsDepuis puis champsModifies : rien changé = objet vide', () => {
     const c = ch();
