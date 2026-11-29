@@ -93,9 +93,11 @@ const ordreIbans = (a, b) => rangEtat(a.etat) - rangEtat(b.etat) || instant(b.vu
 /**
  * Une ligne par fournisseur : { cle, fournisseurId, nom, siren, etat (celui de son IBAN le plus à risque), raison, ibans (du plus à risque au moins risqué),
  * montre (le dernier IBAN vérifié, sinon le plus récent vu), autres (nombre d'IBAN en plus), aVerifier (IBAN suspects ou à vérifier), nbFactures, derniere }.
+ * `fiches` (A35, 29/11/2026) : les fiches de la table des fournisseurs ({ id, siren, nom }). Un fournisseur qui n'a encore AUCUN IBAN y figure aussi :
+ * etat null, ibans [], montre null (l'écran écrit « Aucun IBAN lu »). Il est rangé après tous les autres dans l'ordre par défaut.
  * Défaut d'affichage : le plus à risque d'abord, puis la dernière facture la plus récente, puis le nom.
  */
-export function fournisseursDepuis(lignes) {
+export function fournisseursDepuis(lignes, fiches = []) {
   const parFournisseur = new Map();
   for (const l of lignes) {
     if (!parFournisseur.has(l.fournisseurId)) parFournisseur.set(l.fournisseurId, []);
@@ -114,10 +116,20 @@ export function fournisseursDepuis(lignes) {
       derniere: ibans.reduce((m, x) => plusRecente(m, x.derniere), null),
     };
   });
+  for (const fiche of fiches ?? []) {
+    if (fiche?.id === undefined || fiche.id === null || parFournisseur.has(fiche.id)) continue;
+    resultat.push({
+      cle: fiche.id, fournisseurId: fiche.id, nom: fiche.nom ?? null, siren: fiche.siren ?? null,
+      etat: null, raison: null, ibans: [], montre: null, autres: 0, aVerifier: [], nbFactures: null, derniere: null,
+    });
+  }
   return resultat.sort((a, b) => rangEtat(a.etat) - rangEtat(b.etat) || instant(b.derniere) - instant(a.derniere) || (a.nom ?? '').localeCompare(b.nom ?? '', 'fr') || String(a.cle).localeCompare(String(b.cle)));
 }
 
-/** Les IBAN suspects, pour le cadre rouge en haut de l'écran (un par IBAN, avec sa raison). */
+/** Les IBAN suspects, pour le cadre « IBAN suspects » en haut de l'écran (un par IBAN, avec sa raison). */
+
+/** Ligne de résumé du cadre replié ou déplié (A34) : « 5 IBAN suspects : voir » ; « … : masquer » une fois déplié. */
+export const texteResumeSuspects = (n, deplie) => `${n} IBAN suspect${n > 1 ? 's' : ''} : ${deplie ? 'masquer' : 'voir'}`;
 export const ibansSuspects = (fournisseurs) => fournisseurs.flatMap((f) => f.ibans.filter((x) => x.etat === 'suspect').map((x) => ({ fournisseur: f, ligne: x })));
 
 /** « + N autres » (rien pour un seul IBAN). */
