@@ -164,6 +164,11 @@ export const coefficientFr = (n) => nombreFr(n, 15)
 
 // ------------------------------------------------------------------ article de référence
 
+/** Affichage seulement : « par u » pour « u », et aussi pour « par u », « Par u » ou «  par  u » (jamais « par par u »). Chaîne vide si l'unité est vide. */
+export function parUnite(unite) {
+  const u = String(unite ?? '').trim().replace(/^par\s+/i, '').trim()
+  return u ? `par ${u}` : ''
+}
 export const LIMITES_REFERENCE = { nom: 120, unite: 30 }
 /** Même normalisation que normaliser_unite de la base (010) et que le workflow 05 : « Sacs » = « sac », « m² » = « m2 », « pièce » = « u »… */
 export function normaliserUnite(t) {
@@ -512,7 +517,7 @@ export const texteMorceaux = (m) => m.map((x) => x.t).join('')
 
 /** Phrase de comparaison d'un groupe (`noms[i]` et `c.lignes[i]` vont ensemble). Dit aussi quand rien ne peut être comparé. */
 export function phraseComparaison(noms, c, uniteReference) {
-  const par = uniteReference.trim() ? ` par ${uniteReference.trim()}` : ''
+  const par = parUnite(uniteReference) ? ` ${parUnite(uniteReference)}` : ''
   const sansPrix = c.lignes.filter((l) => l.prix === null).length
   const aVerifier = c.lignes.filter((l) => l.aVerifier).length
   const queue = []
@@ -608,7 +613,7 @@ export function phraseResumeFenetre(noms, e, uniteReference) {
   if (gardees.length === 1) {
     const p = gardees[0].l.prixRamene
     return p === null ? [{ t: 'Une seule ligne gardée : rien à comparer.' }]
-      : [{ t: 'Une seule ligne gardée : ' }, { t: eurosPrix(p), fort: true }, { t: ` HT${uniteReference.trim() ? ` par ${uniteReference.trim()}` : ''}.` }]
+      : [{ t: 'Une seule ligne gardée : ' }, { t: eurosPrix(p), fort: true }, { t: ` HT${parUnite(uniteReference) ? ` ${parUnite(uniteReference)}` : ''}.` }]
   }
   return phraseComparaison(gardees.map((x) => x.nom), e.comparaison, uniteReference)
 }

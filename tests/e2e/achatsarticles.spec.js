@@ -229,8 +229,11 @@ test('A1-11 E4 rapprocher deux articles libres (tout par la porte) : cases, barr
   await page.locator('[data-action="ouvrir-association"]').click();
   await expect(fenetre(page)).toBeVisible();
   await expect(page.locator('[data-role="assoc-nom"]')).toHaveValue('Vis inox 4x40 boîte');
-  await expect(enregistrer(page)).toBeDisabled(); // pas de coefficient : on ne devine jamais
+  // A44 : les deux articles ont l'unité « u », comme l'article interne créé : « Coef. » est pré-rempli à 1 (modifiable).
   const coefs = page.locator('[data-role="assoc-coef"]');
+  await expect(coefs.nth(0)).toHaveValue('1');
+  await expect(coefs.nth(1)).toHaveValue('1');
+  await expect(enregistrer(page)).toBeEnabled();
   await coefs.nth(0).fill('1');
   await coefs.nth(1).fill('0,5');
   await expect(enregistrer(page)).toBeEnabled();
@@ -270,6 +273,7 @@ test('E5 refuser une suggestion de groupe (décocher dans la fenêtre), puis « 
   await expect(fenetre(page)).toBeVisible();
   await expect(fenetre(page).locator('li[data-article]')).toHaveCount(2);
   await expect(fenetre(page).locator('li[data-article="a6"]')).toContainText('suggéré par l’IA');
+  await expect(fenetre(page)).not.toContainText('par par'); // PAR-1 : jamais « par par u » sous les prix
   await capturer(page, info, 'E5-suggestion');
   await fenetre(page).locator('li[data-article="a6"] input[type=checkbox]').uncheck();
   await expect(fenetre(page).locator('.fa-message')).toHaveText(''); // A45-3 : un seul texte, celui de l'encadré
@@ -589,6 +593,42 @@ test('A45-3 décocher jusqu’à 1 article : un seul texte (l’encadré), « Re
   await enregistrer(page).click();
   await expect(fenetre(page)).toHaveCount(0);
   await expect(page.locator('tr[data-association="r1"]')).toHaveCount(0);
+});
+
+test('A44 « Coef. » pré-rempli à l\'ouverture de la fenêtre Association : coefficient précédent, 1 si même unité (« par u » = « u »), sinon vide avec le message rouge', async ({ page }, info) => {
+  const tables = DONNEES();
+  tables.articles_fournisseur.find((a) => a.id === 'a4').unite = 'par u';
+  tables.rapprochements_articles.find((r) => r.article_fournisseur_id === 'a2').coefficient = 2.5;
+  await ouvrirEcran(page, { tables });
+  // Le groupe « Planche sapin 27 » (unité « u ») et deux articles libres : a4 (« par u ») et a7 (« kg »).
+  await ligne(page, 'a1').locator('input[type=checkbox]').check();
+  await ligne(page, 'a4').locator('input[type=checkbox]').check();
+  await ligne(page, 'a7').locator('input[type=checkbox]').check();
+  await page.locator('[data-action="ouvrir-association"]').click();
+  await expect(fenetre(page)).toBeVisible();
+  const coef = (id) => fenetre(page).locator(`li[data-article="${id}"] [data-role="assoc-coef"]`);
+  await expect(coef('a1')).toHaveValue('1'); // A44-1 : coefficient enregistré
+  await expect(coef('a2')).toHaveValue('2,5'); // A44-1 : coefficient enregistré, jamais remplacé par 1
+  await expect(coef('a4')).toHaveValue('1'); // A44-2 : « par u » = « u »
+  await expect(coef('a7')).toHaveValue(''); // A44-3 : « kg » contre « u » : vide
+  await expect(fenetre(page).locator('li[data-article="a7"] .erreur')).toHaveText('Indique le coefficient (par exemple 1 si c’est la même unité).');
+  await expect(fenetre(page).locator('li[data-article="a4"] .erreur')).toBeHidden();
+  await expect(enregistrer(page)).toBeDisabled();
+  if (estTelephone(page)) await expect(fenetre(page)).toBeInViewport();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A44-coef-prerempli');
+  // Le pré-remplissage reste modifiable ; la valeur pré-remplie de a4 est celle envoyée au serveur.
+  await coef('a7').fill('0,2');
+  await coef('a4').fill('1,5');
+  await coef('a4').fill('1');
+  await expect(enregistrer(page)).toBeEnabled();
+  await enregistrer(page).click(); // ajout à une association validée : confirmation d'abord
+  await expect(fenetre(page).locator('.avertissement-fort')).toBeVisible();
+  await page.waitForTimeout(500); // délai de sécurité de la confirmation (DELAI_CONFIRMATION_MS)
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  const corps = await page.evaluate(() => window.__appels.filter((a) => a.action === 'valider_rapprochement').map((a) => [a.article_fournisseur_id, a.coefficient]));
+  expect(corps).toEqual([['a4', 1], ['a7', 0.2]]);
 });
 
 // A43 (a) : « un groupe, c'est 2 éléments minimum » (Jérôme). Un rapprochement validé à UN SEUL article affiche une pastille grise « Seul », jamais « Groupe · 1 ».

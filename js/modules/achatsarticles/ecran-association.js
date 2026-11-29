@@ -12,7 +12,7 @@
 // La fenêtre est construite UNE fois ; `actualiser()` met à jour les textes, les états grisés et les libellés sans refaire les champs (le focus ne saute jamais).
 import { h, icone, dialogue } from '../../os/ui.js';
 import {
-  confirmationPrete, eurosPrix, executerEnSerie, memeNom, messageErreur, nomPropre, normaliserUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
+  confirmationPrete, eurosPrix, executerEnSerie, memeNom, messageErreur, nomPropre, normaliserUnite, parUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
   verifierNomReferenceGroupe, verifierNouvelleReference,
 } from './logique.js';
 import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
@@ -44,7 +44,6 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const uid = `assoc${compteur += 1}`;
   const photo = depart; // la fenêtre travaille sur CETTE photo (la liste derrière peut se relire)
   const ids = photo.map((x) => x.article.id);
-  let saisies = saisiesDepart(photo);
   let vus = photo;
   let refs = references;
   let idCree = null;
@@ -53,6 +52,10 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   let nomRefuse = null;
   const depuisCreation = uniteDeCreation(photo);
   let unite = depuisCreation.unite;
+  // A44 : unité de l'article interne à l'ouverture (celle de l'article interne, sinon celle d'un article interne existant du même nom, sinon le champ « Unité »),
+  // pour pré-remplir « Coef. » à 1 quand l'article du fournisseur a la même unité. Calculée UNE fois : le pré-remplissage ne suit pas les frappes.
+  const uniteOuverture = reference?.unite_reference ?? (reference ? '' : verifierNouvelleReference(nom, unite, refs)?.existante?.unite_reference) ?? unite;
+  let saisies = saisiesDepart(photo, uniteOuverture);
   let faits = [];
   let valides = []; // A45 : articles validés pendant cette ouverture, avec leur coefficient ({ id, coefficient }), pour que l'écran montre tout de suite l'état confirmé
   let dejaRapproches = false; // A45 : à l'ouverture, la liste relue montre ces articles déjà rapprochés ensemble (fenêtre ouverte depuis une liste périmée)
@@ -197,7 +200,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       l.prix.replaceChildren(...[
         ...(l.x.stats.dernierPrix === null
           ? [h('span', { class: 'aide' }, 'Pas encore de prix')]
-          : [h('span', { class: 'dg-prix-fourn' }, h('b', {}, eurosPrix(l.x.stats.dernierPrix)), ' HT'), l.x.article.unite?.trim() ? h('span', { class: 'aide' }, `par ${l.x.article.unite.trim()}`) : null]),
+          : [h('span', { class: 'dg-prix-fourn' }, h('b', {}, eurosPrix(l.x.stats.dernierPrix)), ' HT'), parUnite(l.x.article.unite) ? h('span', { class: 'aide' }, parUnite(l.x.article.unite)) : null]),
         fait ? null : l.etiquetteCoef,
       ].filter(Boolean));
       l.coef.disabled = enCours || !s.coche;
@@ -360,7 +363,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       if (changes.length > 0 && memeGroupe) {
         // La fenêtre montre l'association telle qu'elle est : son nom et les coefficients enregistrés (aucune erreur « Indique le coefficient » sur des lignes déjà faites).
         perime = true; dejaRapproches = true; vus = fraiches;
-        saisies = saisiesDepart(fraiches);
+        saisies = saisiesDepart(fraiches, uniteOuverture);
         for (const [id, l] of lignes) l.coef.value = saisies[id]?.coefficient ?? '';
         if (fraiches[0].reference?.nom) { nom = fraiches[0].reference.nom; champNom.value = nom; }
       }
