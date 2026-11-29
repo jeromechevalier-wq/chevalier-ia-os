@@ -49,7 +49,8 @@ declare v_four uuid := (select fournisseur_id from ids_a); v_f uuid := (select f
 begin
   v_n := (select count(*)::int from public.ibans_faux);
   perform pg_temp.doit_echouer(format('select public.declarer_iban_faux(%L, %L, null, %L, %L)', v_four, 'DE89370400440532013000', 'Raison', ''), 'qui_obligatoire');
-  perform pg_temp.doit_echouer(format('select public.declarer_iban_faux(%L, %L, null, %L, %L)', v_four, 'DE89370400440532013001', 'Raison', 'alice-marqa@exemple.test'), 'iban_invalide');
+  -- Depuis 024 (A31), une clé fausse se déclare fausse ; un format impossible reste refusé.
+  perform pg_temp.doit_echouer(format('select public.declarer_iban_faux(%L, %L, null, %L, %L)', v_four, 'DE8937040044', 'Raison', 'alice-marqa@exemple.test'), 'iban_invalide');
   perform pg_temp.doit_echouer(format('select public.declarer_iban_faux(%L, %L, null, %L, %L)', v_four, 'DE89370400440532013000', ' ab ', 'alice-marqa@exemple.test'), 'reponse_obligatoire');
   perform pg_temp.doit_echouer(format('select public.declarer_iban_faux(%L, %L, null, %L, %L)', v_four, 'DE89370400440532013000', repeat('x', 501), 'alice-marqa@exemple.test'), 'reponse_obligatoire');
   perform pg_temp.doit_echouer(format('select public.declarer_iban_faux(%L, %L, null, %L, %L)', gen_random_uuid(), 'DE89370400440532013000', 'Raison', 'alice-marqa@exemple.test'), 'fournisseur_introuvable');
