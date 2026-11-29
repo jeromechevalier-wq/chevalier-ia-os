@@ -3,16 +3,34 @@
  * Une association relie AU MOINS DEUX articles de fournisseurs qui sont « à peu près la même chose » ; elle porte un article interne (`articles_reference`).
  * Écritures : uniquement les actions n8n existantes (valider_rapprochement, dissocier_rapprochement, refuser_suggestion, renommer_reference, creer_article_reference).
  */
-import { coefficientFr, decimalesPrix, estNomDejaPris, eurosPrix, messageReferenceRenommee, normaliserUnite, nomPropre, pourcentFr, prixRamene, SEUIL_EGALITE_POURCENT, verifierCoefficient, LIMITES_REFERENCE } from './logique.js'
+import { coefficientFr, decimalesPrix, estNomDejaPris, eurosPrix, messageReferenceRenommee, normaliserUnite, nomPropre, parUnite, pourcentFr, prixRamene, SEUIL_EGALITE_POURCENT, verifierCoefficient, LIMITES_REFERENCE } from './logique.js'
 
-/** Vrai si l'article a déjà un lien (validé ou suggéré par l'IA) dans l'association ouverte. */
-export const estMembre = (x) => !!x.rapprochement
-/** Vrai si le lien est VALIDÉ (colonne `valide_le` de la base : jamais l'état affiché). */
-export const estLienValide = (x) => !!x.rapprochement?.valide_le
+/**
+ * Vrai si l'article a déjà un lien (validé ou suggéré par l'IA) dans l'association ouverte.
+ * A58 : `refId` = l'article interne de la fenêtre (null pour un nouveau groupe). Une suggestion qui vise UN AUTRE article interne
+ * n'est pas membre : l'article est libre ici (le rapprocher remplace la suggestion). Sans `refId` (undefined) : tout lien compte, comme avant.
+ */
+export const estMembre = (x, refId) => !!x.rapprochement && (refId === undefined || x.rapprochement.article_reference_id === refId)
+/** Vrai si le lien est VALIDÉ (colonne `valide_le` de la base : jamais l'état affiché), vers l'article interne `refId` quand il est donné. */
+export const estLienValide = (x, refId) => !!x.rapprochement?.valide_le && estMembre(x, refId)
 
-/** Départ : tout est coché ; un article lié garde son coefficient, un article libre est vide (on ne devine jamais un coefficient). */
-export const saisiesDepart = (xs) =>
-  Object.fromEntries(xs.map((x) => [x.article.id, { coche: true, coefficient: x.rapprochement ? coefficientFr(x.rapprochement.coefficient) : '' }]))
+/** A44 : unité ramenée à une forme comparable : sans « par » devant, sans espaces ni casse, avec la normalisation de la base (« par u » = « u », « Sacs » = « sac »). */
+export const uniteComparable = (t) => normaliserUnite(String(t ?? '').trim().replace(/^par(\s+|$)/i, ''))
+/** A44 : vrai si l'unité de l'article du fournisseur est la même que celle de l'article interne (une unité vide n'est jamais « la même »). */
+export const memeUnite = (a, b) => { const x = uniteComparable(a); return x !== '' && x === uniteComparable(b) }
+
+/**
+ * Départ : tout est coché. Coefficient pré-rempli (A44, demande de Jérôme du 29/11/2026), dans cet ordre :
+ * 1. article déjà rapproché : le coefficient enregistré sur son rapprochement ;
+ * 2. sinon, même unité que l'article interne (`uniteReference`) : 1 ;
+ * 3. sinon vide (le message rouge « Indique le coefficient » reste). Le champ reste modifiable.
+ */
+export const saisiesDepart = (xs, uniteReference = '', refId) =>
+  Object.fromEntries(xs.map((x) => [x.article.id, {
+    coche: true,
+    // A58 : le coefficient d'une suggestion vers un AUTRE article interne (autre unité possible) n'est pas repris.
+    coefficient: estMembre(x, refId) ? coefficientFr(x.rapprochement.coefficient) : memeUnite(x.article.unite, uniteReference) ? '1' : '',
+  }]))
 
 /** Nom proposé à la création : la désignation du premier article (rangée, 120 caractères au plus). */
 export const nomPropose = (xs) => nomPropre(xs[0]?.article.designation ?? '').slice(0, LIMITES_REFERENCE.nom).trim()
@@ -24,13 +42,13 @@ export function uniteDeCreation(xs) {
   return { unite: premiere, commune }
 }
 
-export const TEXTE_ASSOCIATION_DEFAITE = 'Il ne resterait qu’un article : l’association sera défaite, les articles redeviennent libres. Rien d’autre n’est enregistré.'
-/** Même cas, quand des articles qui sortent sont des suggestions de l'IA (elles passent « Refusé », elles ne redeviennent pas libres). */
-export const TEXTE_ASSOCIATION_DEFAITE_AVEC_SUGGESTIONS = 'Il ne resterait qu’un article : l’association sera défaite. Les articles validés redeviennent libres, les suggestions de l’IA sont refusées. Rien d’autre n’est enregistré.'
 export const TEXTE_SUGGESTIONS_REFUSEES = ' Les suggestions de l’IA décochées sont refusées.'
 export const messageDecoches = (reste) => `Les articles décochés sortent de l’association. Il reste ${reste} articles.`
 export const TEXTE_COCHE_DEUX = 'Coche au moins deux articles pour faire une association.'
-export const TEXTE_RIEN_A_ENREGISTRER = 'Rien à enregistrer.'
+/** A36 (29/11/2026) : fiche d'un article libre ouverte au clic sur sa ligne (lui seul dans la fenêtre) : comment le rapprocher. */
+export const TEXTE_ARTICLE_LIBRE_SEUL = 'Cet article n’est rapproché d’aucun autre. Pour le rapprocher, ferme cette fenêtre, coche sa case dans la liste avec celle d’un autre article, puis clique sur « Rapprocher ces 2 articles ».'
+/** A45 (29/11/2026) : phrase dite SOUS le bouton « Enregistrer » grisé quand il n'y a rien à écrire (association inchangée, ou articles déjà rapprochés entre-temps). */
+export const TEXTE_RIEN_A_ENREGISTRER = 'Ces articles sont déjà rapprochés : rien à enregistrer.'
 export const TEXTE_ACTION_EN_COURS = 'Un instant : l’action précédente se termine. Réessaie dans quelques secondes.'
 /** Confirmation d'un simple ajout à une association déjà validée (vocabulaire de la fenêtre : association, article interne). */
 export const TEXTE_AJOUT_A_ASSOCIATION_VALIDEE = 'Cette association est déjà validée : y ajouter des articles la modifie. Les prix de l’historique des articles ajoutés seront ramenés à l’unité de l’article interne.'
@@ -50,11 +68,11 @@ export const vocabulaireAssociation = (t) => (t === null ? null : t.replace(/art
  * Exception (décision prise seul) : une association qui n'a qu'UN article lié et aucune autre ligne reste renommable et corrigible avec une seule case cochée.
  * Sortie après une panne : si un seul article lié reste coché après des écritures déjà faites, « Enregistrer » le fait sortir.
  */
-export function etatAssociation(xs, saisies, dejaFaits = [], vus = []) {
+export function etatAssociation(xs, saisies, dejaFaits = [], vus = [], refId) {
   const frais = new Map(vus.map((v) => [v.article.id, v]))
   const vue = (x) => frais.get(x.article.id) ?? x
-  const membre = (x) => estMembre(vue(x)) || dejaFaits.includes(x.article.id)
-  const valide = (x) => estLienValide(vue(x)) || dejaFaits.includes(x.article.id)
+  const membre = (x) => estMembre(vue(x), refId) || dejaFaits.includes(x.article.id)
+  const valide = (x) => estLienValide(vue(x), refId) || dejaFaits.includes(x.article.id)
   const coche = (x) => saisies[x.article.id]?.coche ?? true
   const coches = xs.filter(coche)
   const membresCoches = coches.filter(membre)
@@ -71,20 +89,22 @@ export function etatAssociation(xs, saisies, dejaFaits = [], vus = []) {
     if (v.erreur !== undefined) { erreurs[id] = v.erreur; continue }
     const r = vue(x).rapprochement
     const change = !!r && Math.abs(Number(r.coefficient) - v.valeur) >= 1e-12
-    if (estLienValide(vue(x)) && change) coefficientsChanges.push(x)
+    if (estLienValide(vue(x), refId) && change) coefficientsChanges.push(x)
     if (dejaFaits.includes(id)) continue
     // Un lien validé qui ne change pas n'est pas renvoyé ; un article libre ou une suggestion cochée est écrit (validé par la personne).
-    if (!estLienValide(vue(x)) || change) aEnvoyer.push({ id, coefficient: v.valeur, designation: x.article.designation, suggestion: membre(x) && !valide(x) })
+    if (!estLienValide(vue(x), refId) || change) aEnvoyer.push({ id, coefficient: v.valeur, designation: x.article.designation, suggestion: membre(x) && !valide(x) })
   }
+  // Association défaite : AUCUN message sous la liste (A45, 29/11/2026) : le seul texte est celui de l'encadré de confirmation (texteConfirmationEnregistrement).
   let message = ''
-  if (decochees.length > 0 || defaite) {
+  if (decochees.length > 0 && !defaite) {
     const avecRefus = sortants.some((s) => s.action === 'refuser')
-    message = defaite ? (avecRefus ? TEXTE_ASSOCIATION_DEFAITE_AVEC_SUGGESTIONS : TEXTE_ASSOCIATION_DEFAITE) : messageDecoches(coches.length) + (avecRefus ? TEXTE_SUGGESTIONS_REFUSEES : '')
+    message = messageDecoches(coches.length) + (avecRefus ? TEXTE_SUGGESTIONS_REFUSEES : '')
   }
   const seul = xs.length === 1 && membre(xs[0])
   const assezDeCoches = coches.length >= 2 || (seul && coches.length === 1)
   // Pourquoi « Enregistrer » est grisé (texte court sous la liste) : pas assez d'articles cochés.
-  const aide = decochees.length === 0 && !defaite && !assezDeCoches ? TEXTE_COCHE_DEUX : ''
+  const libreSeul = xs.length === 1 && !membre(xs[0])
+  const aide = decochees.length === 0 && !defaite && !assezDeCoches ? (libreSeul ? TEXTE_ARTICLE_LIBRE_SEUL : TEXTE_COCHE_DEUX) : ''
   return {
     nbCoches: coches.length, decochees, defaite, sortants, aEnvoyer, erreurs, coefficientsChanges, message, aide,
     enregistrerPossible: defaite ? sortants.length > 0 : assezDeCoches && Object.keys(erreurs).length === 0,
@@ -96,8 +116,8 @@ export function etatAssociation(xs, saisies, dejaFaits = [], vus = []) {
  * Association défaite : renommage et validations sont SAUTÉS, seule la sortie de tous les articles liés a lieu.
  * Le choix dissocier / refuser suit l'état relu (`vus`) et `dejaFaits`, jamais la photo d'ouverture.
  */
-export function planEnregistrement(xs, saisies, dejaFaits, vus, renommage) {
-  const e = etatAssociation(xs, saisies, dejaFaits, vus)
+export function planEnregistrement(xs, saisies, dejaFaits, vus, renommage, refId) {
+  const e = etatAssociation(xs, saisies, dejaFaits, vus, refId)
   const valider = e.defaite ? [] : e.aEnvoyer
   const etapes = []
   if (renommage && !e.defaite) etapes.push('renommer')
@@ -107,9 +127,10 @@ export function planEnregistrement(xs, saisies, dejaFaits, vus, renommage) {
 }
 
 /**
- * Phrases de confirmation de « Enregistrer » quand des articles sortent : ce qui va se passer, court.
+ * Phrases de confirmation de « Enregistrer » quand des articles sortent : ce qui va se passer, court (l'écran ajoute « Tu confirmes ? »).
  * Les liens validés qui sortent « redeviennent libres », les suggestions de l'IA sont « refusées » (jamais « libres »).
  * `suggestionsValidees` : suggestions restées cochées, validées du même clic.
+ * Règle de Jérôme (A45, 29/11/2026) : aucun texte ne parle du bouton ni du bandeau « Annuler » (le bandeau de 8 secondes reste, on n'en parle pas).
  */
 export function texteConfirmationEnregistrement(sortants, defaite, suggestionsValidees = 0) {
   const refus = sortants.filter((s) => s.action === 'refuser').length
@@ -118,10 +139,12 @@ export function texteConfirmationEnregistrement(sortants, defaite, suggestionsVa
   const phraseRefus = (n) => (n > 1 ? `${n} suggestions de l’IA sont refusées` : '1 suggestion de l’IA est refusée')
   const phraseSorties = (n) => (n > 1 ? `${n} articles sortent de l’association` : '1 article sort de l’association')
   let t
-  if (defaite) t = `L’association sera défaite : ${[libres > 0 ? phraseLibres(libres) : '', refus > 0 ? phraseRefus(refus) : ''].filter(Boolean).join(', ')}.`
+  // A45 : « Le groupe sera défait : les 2 articles redeviennent libres. » (avec le vrai nombre).
+  if (defaite && refus === 0) t = `Le groupe sera défait : ${libres > 1 ? `les ${libres} articles redeviennent libres` : '1 article redevient libre'}.`
+  else if (defaite && libres === 0) t = `Le groupe sera défait : ${refus > 1 ? `les ${refus} suggestions de l’IA sont refusées` : '1 suggestion de l’IA est refusée'}.`
+  else if (defaite) t = `Le groupe sera défait : ${phraseLibres(libres)}, ${phraseRefus(refus)}.`
   else t = `${[libres > 0 ? phraseSorties(libres) : '', refus > 0 ? (refus > 1 ? `${refus} suggestions de l’IA décochées sont refusées` : '1 suggestion de l’IA décochée est refusée') : ''].filter(Boolean).join(' ; ')}.`.replace(/^./, (c) => c.toUpperCase())
   if (suggestionsValidees > 0) t += suggestionsValidees > 1 ? ` ${suggestionsValidees} suggestions cochées sont validées.` : ' 1 suggestion cochée est validée.'
-  if (sortants.length > 0) t += ' Le bandeau « Annuler » remet les articles sortis.'
   return t
 }
 
@@ -139,11 +162,18 @@ export async function renommerSiBesoin(renommer, id, nom, nomEnregistre) {
   try { await renommer(id, nomPropre(nom)) } catch (e) { if (estNomDejaPris(e)) return 'nom_pris'; throw e }
   return 'renomme'
 }
-/** Message final : le renommage réussi (même lors d'un premier essai interrompu) reste mentionné. */
-export function messageFinal(renomme, nom, nbEcrits) {
-  if (!renomme) return MESSAGE_ASSOCIATION_ENREGISTREE
-  return nbEcrits === 0 ? messageReferenceRenommee(nom) : `${messageReferenceRenommee(nom)} ${MESSAGE_ASSOCIATION_ENREGISTREE}`
+/** A45 (29/11/2026) : message après « Enregistrer » : « 2 articles rapprochés. » (le nombre d'articles de l'association). */
+export const messageArticlesRapproches = (n) => (n > 1 ? `${n} articles rapprochés.` : '1 article rapproché.')
+/** Message final : le renommage réussi (même lors d'un premier essai interrompu) reste mentionné. `nbArticles` : articles de l'association après l'enregistrement. */
+export function messageFinal(renomme, nom, nbEcrits, nbArticles = 0) {
+  const fait = nbArticles > 0 ? messageArticlesRapproches(nbArticles) : MESSAGE_ASSOCIATION_ENREGISTREE
+  if (!renomme) return fait
+  return nbEcrits === 0 ? messageReferenceRenommee(nom) : `${messageReferenceRenommee(nom)} ${fait}`
 }
+/** A45 : un article interne qui porte déjà ce nom. Sans aucun article relié, il sera réutilisé ; sinon on dit combien il en a. */
+export const texteReferenceExistante = (existante, nbArticles) => (nbArticles > 0
+  ? `« ${existante.nom} » existe déjà avec ${nbArticles > 1 ? `${nbArticles} articles` : '1 article'}.`
+  : `« ${existante.nom} » existe déjà, sans article : il sera réutilisé (unité : ${existante.unite_reference}).`)
 /** « Annuler » de la dissociation interrompu en route : ce qui est revenu, ce qui ne l'est pas. */
 export const messageAnnulationPartielle = (faits, total, raison) =>
   `${faits === 0 ? 'La dissociation n’a pas pu être annulée' : `${faits} article${faits > 1 ? 's sont revenus' : ' est revenu'} sur ${total}, les autres non`} (${raison.replace(/\s*\.$/, '')}). Regarde la liste à jour : un article peut être resté seul.`
@@ -221,5 +251,5 @@ export function comparerPrix(xs, saisies) {
 export function texteComparaison(c, unite) {
   if (c.egal) return TEXTE_MEME_PRIX
   const e = eurosPrix(c.ecart, c.decimales === 2 && c.ecart < 0.005 ? 4 : c.decimales)
-  return `Écart entre le moins cher et le plus cher : ${e} par ${unite.trim() || 'unité'}, soit ${pourcentFr(c.pourcent)}`
+  return `Écart entre le moins cher et le plus cher : ${e} ${parUnite(unite) || 'par unité'}, soit ${pourcentFr(c.pourcent)}`
 }

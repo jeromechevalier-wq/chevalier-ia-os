@@ -418,6 +418,9 @@ html[data-mode-test] .zone { box-shadow: inset 0 0 0 3px var(--attention); }
 .reglages-role { font-size: var(--fs-petit); padding: 2px var(--esp-3); border-radius: 999px; background: var(--survol); color: var(--texte2); }
 .reglages-module-ligne .aide { flex: 1 1 140px; margin: 0; }
 .badge-actif { background: var(--accent-a26); color: var(--texte); }
+.badge-dans-menu { background: color-mix(in srgb, var(--succes) 18%, transparent); color: var(--succes); } /* modules cachés (A51) : pastille affichée, non cliquable */
+.badge-cache { background: transparent; color: var(--texte2); border: 1px dashed var(--bordure-forte); }
+.reglages-module-etats { display: inline-flex; flex-wrap: wrap; gap: var(--esp-2); }
 /* Réglages > Déploiement (25/10/2026) : une ligne par étape, pastille de couleur ET texte d'état ; vert --succes, orange --attention, rouge --retard, gris --texte2. */
 .deploiement-tete { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-4); flex-wrap: wrap; }
 .deploiement-resume { display: inline-flex; align-items: center; gap: var(--esp-3); margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
