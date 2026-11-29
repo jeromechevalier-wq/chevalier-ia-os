@@ -36,6 +36,8 @@ export const MESSAGE_DEJA_ARCHIVEE = 'Cette facture est déjà archivée.';
 export const MESSAGE_PAS_ARCHIVEE = 'Cette facture n\'est pas archivée.';
 export const MESSAGE_INTROUVABLE = 'Facture introuvable.';
 export const MESSAGE_PERSONNE = 'Ce geste demande une personne.';
+// A17 (migration 020) : une clé métier sous cadenas (SIRET d'une agence déjà rempli, article du fournisseur, SIREN connu). La colonne (hint de la base) n'est jamais montrée.
+export const MESSAGE_CLE_FIGEE = 'Ce champ ne change plus après sa création.';
 // Les gestes IBAN (A15-1) : mots du lexique IBAN de docs/consignes-ui.md (IBAN vérifié, IBAN faux… ; jamais « confirmer », « révoquer »).
 export const MESSAGES_IBAN = Object.freeze({
   qui_obligatoire: [403, MESSAGE_PERSONNE],
@@ -104,6 +106,7 @@ export const DETAILS_REFUS = Object.freeze({
   archivage_deja_fait: [409, MESSAGE_DEJA_ARCHIVEE],
   facture_non_archivee: [409, MESSAGE_PAS_ARCHIVEE],
   facture_introuvable: [404, MESSAGE_INTROUVABLE], // une facture d'un autre espace est invisible (sécurité par ligne) : introuvable aussi
+  cle_metier_figee: [409, MESSAGE_CLE_FIGEE],
   ...Object.fromEntries(Object.entries(MESSAGES_IBAN).filter(([k]) => k !== 'facture_introuvable')),
 });
 

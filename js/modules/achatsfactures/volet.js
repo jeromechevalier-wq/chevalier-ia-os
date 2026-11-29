@@ -15,6 +15,8 @@ import { fenetreAction } from './fenetres.js';
 import { ibanValide, normaliserIban } from './controles.js';
 import { champsAgenceDepuis, verifierChampsAgence } from './agences.js';
 import { dateFr, nomFournisseur, SANS_FOURNISSEUR, DUREE_MESSAGE } from './logique.js';
+import { bulleCadenas } from '../achatscommun/cadenas.js';
+import { PHRASE_ARTICLE_FOURNISSEUR } from '../achatscommun/cles-metier.js';
 import { initiales, masquerIban, correspond, verifierChantierFiche, verifierChantierCreation, champsChantierModifies, motifChangementIban, MESSAGE_IBAN_RETIRE, LIBELLE_STATUT_CHANTIER, OBJET_DU_VOLET, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi } from './logique-appli.js';
 
 export const ONGLETS = Object.freeze([['fournisseurs', 'Fournisseurs', 'building-2'], ['chantiers', 'Chantiers', 'folder-kanban'], ['articles', 'Articles', 'tag']]);
@@ -167,7 +169,8 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     const boite = champRecherche({ placeholder: 'Rechercher…', libelleAria: `Rechercher dans ${TITRE[onglet]}`, valeur: recherche, surSaisie: (v) => { recherche = v; remplir(zone, lignes()); } });
     const zone = h('div', { class: 'af-liste-zone' });
     const outils = h('div', { class: 'af-volet-outils' }, boite.element,
-      PLUS[onglet] && plus(onglet).montrer ? h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: PLUS[onglet][0] }, onclick: () => ouvrirNouveau(null, onglet) }, icone('plus', { taille: 16 }), PLUS[onglet][1]) : sansPlus(onglet));
+      PLUS[onglet] && plus(onglet).montrer ? h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: PLUS[onglet][0] }, onclick: () => ouvrirNouveau(null, onglet) }, icone('plus', { taille: 16 }), PLUS[onglet][1]) : sansPlus(onglet),
+      onglet === 'articles' ? bulleCadenas(PHRASE_ARTICLE_FOURNISSEUR, 'Articles', 'articles') : null); // A17 : la bulle de la liste des articles (champs lus sur les factures, sous cadenas)
     function lignes() {
       if (e.etat === 'chargement' || e.etat === 'vide') return h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, 'Chargement…'));
       if (e.etat === 'erreur') return etatBloc('alert', { etat: 'erreur' }, h('p', { class: 'mon-espace-erreur' }, ERREUR[onglet]),
@@ -226,7 +229,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     if (onglet === 'articles') {
       remplir(corps, titreFiche(x.designation?.trim() || x.reference || 'Article sans nom', 'Fiche article', icone('tag', { taille: 18 })),
         creerFiche({ lignes: selonBase('articles', [
-          { cle: 'fournisseur', libelle: 'Fournisseur', valeur: x.fournisseur ?? '—' }, { cle: 'reference', champBase: 'reference', libelle: 'Référence', valeur: x.reference ?? '—' },
+          { cle: 'fournisseur', champBase: 'fournisseur_id', libelle: 'Fournisseur', valeur: x.fournisseur ?? '—' }, { cle: 'reference', champBase: 'reference', libelle: 'Référence', valeur: x.reference ?? '—' },
           { cle: 'designation', champBase: 'designation', libelle: 'Désignation', valeur: x.designation ?? '—' }, { cle: 'unite', champBase: 'unite', libelle: 'Unité', valeur: x.unite ?? '—' },
         ]), note: 'Un article se lit sur les factures : il ne se modifie pas ici.' }).element);
       return;
@@ -259,6 +262,18 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     remplir(corps, titreFiche(x.nom, 'Fiche chantier', icone('folder-kanban', { taille: 18 })), notePerimee('chantiers'), fiche.element);
   }
 
+  /**
+   * A17 : une ligne « SIRET » par agence (avec le nom de l'agence quand il y en a plusieurs) ; un SIRET rempli porte le cadenas et sa bulle (règle figée : il se remplit une
+   * fois). Ces lignes viennent de la table des agences : elles passent par la règle de CETTE table, pas par celle des entreprises.
+   */
+  function lignesSiret(agencesDuFournisseur) {
+    const plusieurs = agencesDuFournisseur.length > 1;
+    return lignesSelonModeEmploi(modeEmploi, 'etablissements_fournisseur', agencesDuFournisseur.map((a) => ({
+      cle: `siret-${a.id}`, champBase: 'siret', valeur: a.siret ?? '—',
+      libelle: plusieurs ? `SIRET (${[a.nom_agence, a.ville].filter(Boolean).join(' · ') || 'Agence'})` : 'SIRET',
+    })));
+  }
+
   function dessinerFournisseur() {
     teteFiche('fournisseurs');
     const e = etatFournisseurs();
@@ -273,7 +288,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     const fiche = creerFiche({
       lignes: selonBase('fournisseurs', [
         { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: fo.nom }, { cle: 'siren', champBase: 'siren', libelle: 'SIREN', valeur: fo.siren ?? '—' },
-        { cle: 'agences', libelle: 'Agence(s)', valeur: agences }, { cle: 'adresse', libelle: 'Adresse', valeur: villes }, { cle: 'email', libelle: 'E-mail', valeur: fo.email ?? '—' },
+        { cle: 'agences', libelle: 'Agence(s)', valeur: agences }, ...lignesSiret(fo.agences), { cle: 'adresse', libelle: 'Adresse', valeur: villes }, { cle: 'email', libelle: 'E-mail', valeur: fo.email ?? '—' },
         { cle: 'iban', libelle: 'IBAN', valeur: ibanTexte, classe: 'af-iban' }, { cle: 'iban-confirme', libelle: 'IBAN confirmé', valeur: confirmeTexte },
         { cle: 'nb', libelle: 'Nombre de factures', valeur: fo.nbFactures === null ? '—' : String(fo.nbFactures) }, { cle: 'derniere', libelle: 'Dernière facture', valeur: fo.derniere ? dateFr(fo.derniere) : '—' },
       ]),

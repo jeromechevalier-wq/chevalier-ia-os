@@ -3,6 +3,10 @@
 // les chiffres du tableau de bord des factures et le bilan de fin de pile. Rien n'est inventé : une donnée absente donne « — » ou null, jamais un nombre deviné.
 import { normaliserIban, sirenDe } from './controles.js';
 import { centimesSignes, dateFr } from './logique.js';
+import { CHAMPS_SOUS_CADENAS, champSousCadenas, cadenasFerme } from '../achatscommun/cles-metier.js';
+
+/** Les champs sous cadenas (A17), figés dans l'écran : la constante commune des Achats, redonnée ici pour le volet. */
+export { CHAMPS_SOUS_CADENAS };
 
 /** Vues de l'application (routes achatsfactures/<vue>) : la pile est l'accueil de l'appli. */
 export const VUES_APPLI = Object.freeze(['pile', 'tableau', 'reglages']);
@@ -324,17 +328,27 @@ export function plusSelonModeEmploi(mode, objet, defaut) {
  * Lignes d'une fiche (format de fiche.js) corrigées par le mode d'emploi. `lignes[i].champBase` : le nom de la colonne dans la base (absent : la ligne est un résumé de l'écran, non touché).
  * Un champ que la base dit non modifiable est fermé et reçoit sa phrase (`cadenas`) ; un champ modifiable selon la base mais que l'écran ne sait pas écrire reste fermé, sans phrase.
  * « tant_que_vide » : ouvert (sans cadenas) tant que la valeur est vide, fermé ensuite. « avant_decision » / « apres_decision » : fermés (aucune table du volet n'a de décision).
- * Sans mode d'emploi, ou sans ligne pour cette table : les lignes reviennent inchangées (même objet).
+ * Champs sous cadenas (A17, CHAMPS_SOUS_CADENAS) : l'écran est FIGÉ ; leur règle et leur phrase viennent de la constante, avec ou sans mode d'emploi (jamais un cadenas qui apparaît
+ * ou disparaît selon ce que la base répond ce jour-là). Le reste du mode d'emploi est lu en direct, comme avant.
+ * Sans mode d'emploi, ou sans ligne pour cette table, et sans champ sous cadenas fermé : les lignes reviennent inchangées (même objet).
  */
 export function lignesSelonModeEmploi(mode, objet, lignes) {
   const o = mode?.get(objet);
-  if (!o) return lignes;
-  return lignes.map((l) => {
-    const regle = l.champBase ? o.champs.get(l.champBase) : null;
+  let change = false;
+  const r = lignes.map((l) => {
+    const fige = l.champBase ? champSousCadenas(objet, l.champBase) : null;
+    if (fige) {
+      if (!cadenasFerme(fige, l.valeur)) return l;
+      change = true;
+      return { ...l, modifiable: false, cadenas: fige.phrase };
+    }
+    const regle = o && l.champBase ? o.champs.get(l.champBase) : null;
     if (!regle || regle.modifiable) return l;
     if (regle.etat === 'tant_que_vide' && (l.valeur === '—' || !String(l.valeur ?? '').trim())) return l;
+    change = true;
     return { ...l, modifiable: false, cadenas: regle.phrase };
   });
+  return change ? r : lignes;
 }
 
 /** Les clés d'une saisie que la base laisse modifier (une fiche ouverte avant l'arrivée du mode d'emploi ne doit jamais envoyer un champ cadenassé). */

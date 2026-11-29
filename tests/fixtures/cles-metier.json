@@ -1,0 +1,14 @@
+{
+  "fournisseurs": {
+    "siren": { "modifiable": "tant_que_vide", "phrase": "Le SIREN d'une entreprise se remplit une fois ; ensuite il ne change plus." }
+  },
+  "etablissements_fournisseur": {
+    "siret": { "modifiable": "tant_que_vide", "phrase": "Le SIRET d'une agence se remplit une fois ; ensuite il ne change plus." }
+  },
+  "articles_fournisseur": {
+    "fournisseur_id": { "modifiable": "non", "phrase": "La référence, la désignation et l'unité viennent des factures du fournisseur : elles ne se modifient pas." },
+    "reference": { "modifiable": "non", "phrase": "La référence, la désignation et l'unité viennent des factures du fournisseur : elles ne se modifient pas." },
+    "designation": { "modifiable": "non", "phrase": "La référence, la désignation et l'unité viennent des factures du fournisseur : elles ne se modifient pas." },
+    "unite": { "modifiable": "non", "phrase": "La référence, la désignation et l'unité viennent des factures du fournisseur : elles ne se modifient pas." }
+  }
+}
