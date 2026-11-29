@@ -13,7 +13,8 @@
 //  1. voies : liste fermée (VOIES_ACHATSBASE) ; voies d'assistant : e-mail parmi les comptes autorisés de la maison (estCompteAutorise injecté), FERMÉ par défaut,
 //     contrôlé avant de lire la configuration et avant d'ouvrir la base ;
 //  2. actions : liste fermée (ACTIONS_ACHATSBASE) ; ajouter une action = UNE ligne de DEFINITIONS + ses tests (A18 : fiches fournisseur et agence, articles de référence ;
-//     A1 du 29/11/2026 : accepter, refuser, rouvrir, relier, créer une agence, créer et modifier un chantier, les 4 gestes des articles, qui quittent n8n) ;
+//     A1 du 29/11/2026 : accepter, refuser, rouvrir, relier, créer une agence, créer et modifier un chantier, les 4 gestes des articles, qui quittent n8n ;
+//     A57 du 29/11/2026 : revenir en arrière juste après le refus d'une suggestion) ;
 //     une action « personne » (IBAN, décisions sur une facture, rapprochements) est refusée à n8n AVANT la base (décision de Jérôme du 29/11/2026 :
 //     n8n n'accepte ni ne refuse une facture) ;
 //  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères, nombre, date, alertes…) AVANT d'ouvrir la base ;
@@ -240,6 +241,13 @@ const DEFINITIONS = Object.freeze({
   dissocier_rapprochement: Object.freeze({
     fonction: 'dissocier_rapprochement', personne: true, cles: Object.freeze({ article_fournisseur_id: 'uuid' }), args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id }),
   }),
+  // A57 (030) : le retour en arrière juste après un refus recrée la suggestion lue juste avant par l'écran (même article interne, même coefficient,
+  // suggérée par l'IA). Un refus ne laisse plus de trace en cours : l'écran envoie ce qu'il a lu ; la base refait tous les contrôles.
+  annuler_refus_suggestion: Object.freeze({
+    fonction: 'annuler_refus_suggestion', personne: true, cleEtrangere: 'article_introuvable',
+    cles: Object.freeze({ article_fournisseur_id: 'uuid', article_reference_id: 'uuid', coefficient: 'coefficient' }),
+    args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id, p_article_reference_id: d.article_reference_id, p_coefficient: d.coefficient }),
+  }),
 });
 /** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null. La base refait le contrôle (champs permis, longueurs). */
 const champsPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 5
@@ -305,6 +313,12 @@ const DETAILS_PAR_ACTION = Object.freeze({
   relier_chantier: Object.freeze({ chantier_introuvable: [409, 'Ce chantier est introuvable.'] }),
   reprendre_suggestion: Object.freeze({
     reference_introuvable: [409, 'Cette suggestion refusée n’a pas été gardée (refus ancien) ou son article de référence n’existe plus : rapproche cet article toi-même.'],
+  }),
+  // A57 (030) : la liste a changé entre le refus et le retour en arrière. Aucune phrase ne parle d'un bouton.
+  annuler_refus_suggestion: Object.freeze({
+    deja_rapproche: [409, 'Cet article a déjà un nouveau rapprochement (fait entre-temps) : la suggestion n’est pas revenue. Recharge la liste.'],
+    reference_introuvable: [409, 'Cet article de référence n’existe plus : la suggestion n’est pas revenue. Rapproche cet article toi-même.'],
+    coefficient_invalide: [400, MESSAGE_DEMANDE_INVALIDE],
   }),
 });
 

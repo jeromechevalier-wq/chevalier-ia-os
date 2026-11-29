@@ -53,8 +53,8 @@ describe('1 : une seule liste plate, pastille de rapprochement, filtres en un cl
     expect(filtrerArticles(liste, c)).toHaveLength(10)
     // La recherche se combine avec le filtre.
     expect(filtrerArticles(liste, { ...appliquerFiltreRapide(CRITERES_ARTICLES_VIDES, 'a_rapprocher'), recherche: 'gravier' }).map((x) => x.article.id)).toEqual(['l3'])
-    // « Refusés » n'est que dans la fenêtre « Filtres » (mot « Rapprochés » à la place de « Validé »).
-    expect(libelleEtatFiltre('refusee')).toBe('Refusés')
+    // A57 : plus de filtre « Refusés » ; « Rapprochés » à la place de « Validé ».
+    expect(libelleEtatFiltre('refusee')).toBeUndefined()
     expect(libelleEtatFiltre('valide')).toBe('Rapprochés')
     expect(filtreRapideActif({ ...CRITERES_ARTICLES_VIDES, etats: ['valide', 'suggere'] })).toBeNull()
   })

@@ -53,6 +53,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   rouvrir: 'rouvrir_facture', relier_chantier: 'relier_chantier', creer_agence: 'creer_agence', creer_chantier: 'creer_chantier', modifier_chantier: 'modifier_chantier',
   valider_rapprochement: 'valider_rapprochement', refuser_suggestion: 'refuser_suggestion', reprendre_suggestion: 'reprendre_suggestion',
   dissocier_rapprochement: 'dissocier_rapprochement',
+  // PR A57 : revenir en arrière juste après le refus d'une suggestion (le refus ne laisse plus de trace : l'écran renvoie la suggestion qu'il a lue).
+  annuler_refus_suggestion: 'annuler_refus_suggestion',
 });
 /** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas) : la réponse à « Qui as-tu appelé, et à quel numéro ? » s'appelle `reponse` à la porte. */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
@@ -62,6 +64,13 @@ const CHAMPS_POUR_LA_PORTE = Object.freeze({
 });
 /** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
 export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence']);
+/**
+ * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
+ * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).
+ */
+const REPLIS_SUPABASE = Object.freeze({
+  annuler_refus_suggestion: (c) => ['reprendre_suggestion', { article_fournisseur_id: c.article_fournisseur_id }],
+});
 export const MESSAGE_PAS_CETTE_BASE = 'Pas encore possible avec cette base.';
 
 /** @param {{ lireConnexion: () => object, demanderTicket: (usage: string) => Promise<string>, fetchImpl?: Function, modeEmulateurs?: boolean, action?: (nom: string, corps: object) => Promise<object> }} dep */
@@ -141,6 +150,10 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
       return parLaPorte(ACTIONS_PAR_LA_PORTE[nom], renommer({ ...champs }));
     }
     if (ACTIONS_PORTE_SEULEMENT.includes(nom)) throw new ErreurAction(MESSAGE_PAS_CETTE_BASE, 'non_disponible');
+    if (Object.hasOwn(REPLIS_SUPABASE, nom)) {
+      const [ancien, corps] = REPLIS_SUPABASE[nom](champs ?? {});
+      return appelerWebhook('actions', { ...corps, action: ancien });
+    }
     return appelerWebhook('actions', { ...champs, action: nom });
   }
   /**

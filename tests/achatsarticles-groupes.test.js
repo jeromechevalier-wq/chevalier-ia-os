@@ -42,6 +42,7 @@ describe('vue groupée : quand elle s’affiche', () => {
     expect(vueGroupeeActive(CRITERES_ARTICLES_VIDES)).toBe(false)
     expect(vueGroupeeActive({ ...CRITERES_ARTICLES_VIDES, etats: ['suggere', 'valide'] })).toBe(false)
     expect(vueGroupeeActive({ ...CRITERES_ARTICLES_VIDES, etats: ['refusee'] })).toBe(false)
+    expect(vueGroupeeActive({ ...CRITERES_ARTICLES_VIDES, etats: ['refusee', 'suggere'] })).toBe(true) // A57 : un ancien filtre « Refusés » est ignoré
   })
 })
 
@@ -280,7 +281,7 @@ describe('refuser ou valider un groupe : plusieurs appels successifs, une seule 
     expect(journal).toEqual(['début a1', 'fin a1', 'début a2', 'fin a2', 'début a3', 'fin a3'])
     expect(r).toEqual({ faits: ['a1', 'a2', 'a3'], echecs: [], nonTentes: [] })
     expect(messageRefusGroupe(r)).toBeNull()
-    expect(texteRefusAnnulable(r.faits.length)).toBe('3 suggestions refusées.')
+    expect(texteRefusAnnulable(r.faits.length)).toBe('3 suggestions refusées : les articles sont libres.') // A57
     expect(texteRefusAnnulable(1)).toBe(TEXTE_REFUS_ANNULABLE)
   })
   it('G14 : « Annuler » rappelle la reprise pour CHAQUE ligne refusée, même si l’une échoue ; le message dit ce qui est revenu et ce qui reste', async () => {
@@ -289,7 +290,7 @@ describe('refuser ou valider un groupe : plusieurs appels successifs, une seule 
     expect(reprendre.mock.calls.map((c) => c[0])).toEqual(['a1', 'a2', 'a3'])
     expect(r.faits).toEqual(['a1', 'a3'])
     expect(r.echecs.map((e) => e.element)).toEqual(['a2'])
-    expect(messageAnnulationGroupe(r)).toBe('Le refus n’a pas été annulé en entier : 2 sur 3 suggestions sont revenues, 1 est encore refusée (Connexion impossible, réessaie).')
+    expect(messageAnnulationGroupe(r)).toBe('Le refus n’a pas été annulé en entier : 2 sur 3 suggestions sont revenues, 1 article reste libre (Connexion impossible, réessaie).') // A57
     const tout = await executerEnSerie(['a1', 'a2'], vi.fn(async () => {}), () => true)
     expect(messageAnnulationGroupe(tout)).toBeNull()
     expect(messageRefusAnnule(2)).toBe('Refus annulé : les 2 suggestions sont revenues.')
@@ -304,13 +305,13 @@ describe('refuser ou valider un groupe : plusieurs appels successifs, une seule 
     expect(r.faits).toEqual(['a1'])
     expect(r.nonTentes).toEqual(['a3'])
     expect(messageRefusGroupe(r)).toBe('Le groupe n’a pas été refusé en entier : 1 sur 3 suggestions est refusée. 2 restent à refuser (Connexion impossible, réessaie) : réessaie avec « Refuser le groupe ». '
-      + 'Tu retrouves les suggestions refusées avec le filtre « Refusée » et le bouton « Reprendre cette suggestion ».')
+      + 'Les articles dont la suggestion est refusée sont libres : tu les retrouves avec le filtre « À rapprocher ».') // A57
     const rien = await executerEnSerie(['a1', 'a2'], async () => { throw panne() }, erreurEtatChange)
     expect(messageRefusGroupe(rien)).toBe('Le groupe n’a pas été refusé en entier : aucune des 2 suggestions n’est refusée. 2 restent à refuser (Connexion impossible, réessaie) : réessaie avec « Refuser le groupe ».')
     // Mineur 3 : quand il ne reste qu'UNE ligne, elle n'est plus un groupe : son bouton s'appelle « Refuser ».
     const presque = await executerEnSerie(['a1', 'a2'], async (id) => { if (id === 'a2') throw panne() }, erreurEtatChange)
     expect(messageRefusGroupe(presque)).toBe('Le groupe n’a pas été refusé en entier : 1 sur 2 suggestions est refusée. 1 reste à refuser (Connexion impossible, réessaie) : réessaie avec « Refuser ». '
-      + 'Tu retrouves les suggestions refusées avec le filtre « Refusée » et le bouton « Reprendre cette suggestion ».')
+      + 'Les articles dont la suggestion est refusée sont libres : tu les retrouves avec le filtre « À rapprocher ».')
   })
   it('G16 : un article déjà refusé ou validé par quelqu’un d’autre pendant l’affichage est passé, les autres sont refusés', async () => {
     const refuser = vi.fn(async (id) => { if (id === 'a1') throw disparue() })
@@ -318,7 +319,8 @@ describe('refuser ou valider un groupe : plusieurs appels successifs, une seule 
     expect(refuser).toHaveBeenCalledTimes(3)
     expect(r.faits).toEqual(['a2', 'a3'])
     expect(messageRefusGroupe(r)).toBe('Le groupe n’a pas été refusé en entier : 2 sur 3 suggestions sont refusées. 1 avait changé entre-temps : pas touchée. '
-      + 'Tu retrouves les suggestions refusées avec le filtre « Refusée » et le bouton « Reprendre cette suggestion ».')
+      + 'Les articles dont la suggestion est refusée sont libres : tu les retrouves avec le filtre « À rapprocher ».')
+
     expect(erreurEtatChange(disparue())).toBe(true)
     expect(erreurEtatChange(panne())).toBe(false)
     expect(erreurEtatChange(new Error('x'))).toBe(false)

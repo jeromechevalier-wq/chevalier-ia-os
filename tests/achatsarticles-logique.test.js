@@ -7,7 +7,8 @@ import {
   CRITERES_ARTICLES_VIDES, etatArticle, filtrerArticles, fournisseursDe, lireNombre, messageErreur, MESSAGE_GENERIQUE, pastillesArticles, peutRefuser,
   grouperSuggestions, phraseApercu, phraseErreurSuggestions, phraseSuggestions, resultatClic, prixRamene, retirerPastille, statistiquesLignes, TEXTE_ERREUR_LECTURE, TEXTE_VIDE, trierArticles,
   verifierCoefficient, verifierNouvelleReference, normaliserUnite, parUnite, arrondirCoefficient,
-  corpsReprise, corpsDissociation, TEXTE_CONFIRMATION_DISSOCIATION, TEXTE_DISSOCIE_ANNULABLE, messageDissociationImpossible, messageAnnulationDissociationImpossible, lectureDeSecours, TEXTE_REFUSEES_INDISPONIBLES, CODES_A_RELIRE, DUREE_ANNULATION_MS, ETATS, libelleEtat, peutReprendre, texteAucunResultat, TEXTE_AUCUNE_REFUSEE, texteCompteur, TEXTE_REFUS_ANNULABLE, texteSuggestionRefusee,
+  corpsAnnulationRefus, corpsDissociation, TEXTE_CONFIRMATION_DISSOCIATION, TEXTE_DISSOCIE_ANNULABLE, messageDissociationImpossible, messageAnnulationDissociationImpossible, CODES_A_RELIRE, DUREE_ANNULATION_MS, ETATS, libelleEtat, texteAucunResultat, texteCompteur, TEXTE_REFUS_ANNULABLE,
+  LIBELLES_FILTRE, nombreFiltresArticles, vueAssociationsActive, criteresPropres, etatsConnus, texteRefusAnnulable, messageAnnulationGroupe, TEXTE_RETROUVER_REFUSEES,
 } from '../js/modules/achatsarticles/logique.js'
 import { ErreurAction as ErreurDecision, messageServeur } from '../js/os/actions-metier.js'
 import { euros } from '../js/modules/achatsarticles/formats.js'
@@ -300,68 +301,64 @@ describe('corrections après la relecture Fable', () => {
   })
 })
 
-describe('refus réversible (décision du 23/11/2026, migration 017)', () => {
+describe('A57 : refuser une suggestion rend l’article libre, plus d’état « Refusé » (décision de Jérôme du 29/11/2026, migration 030)', () => {
+  // L'ancienne forme d'un refus lu dans suggestions_refusees : l'écran ne la lit plus ; si elle arrivait encore (5e argument d'un ancien appel), elle est ignorée.
   const refusee = (af, ar, coefficient) =>
     ({ article_fournisseur_id: af, refuse_par: 'd@x.fr', refuse_le: '2026-11-24T10:00:00Z', article_reference_id: ar, coefficient })
   const articles = [art('a1', 'Ciment gris sac 35 kg', 'ALPHA'), art('a2', 'Vis boîte de 200', 'ALPHA', { unite: 'boîte' }), art('a3', 'Sable', 'BETA'),
     art('a4', 'Mortier', 'BETA'), art('a5', 'Chaux', 'BETA')]
-  // a1 refusé (suggestion gardée, référence mise de côté) ; a2 refusé avant 017 (rien de gardé) ; a3 refusé PUIS suggéré (la suggestion passe avant) ;
-  // a4 validé (et un refus resté par erreur : validé gagne) ; a5 à rapprocher.
+  // a1 et a2 : leur suggestion a été refusée (plus de rapprochement) ; a3 suggéré ; a4 validé ; a5 jamais suggéré.
   const liste = construireListe(articles, [rap('a3', 'r2', 1, false), rap('zz', 'r2', 1, true), rap('a4', 'r1', 1, true)], [REF_CIMENT, REF_VIS, REF_SABLE_INACTIVE], new Map(),
-    [refusee('a1', 'r3', 0.714286), refusee('a2', null, null), refusee('a3', 'r1', 2), refusee('a4', 'r1', 1)])
+    [refusee('a1', 'r3', 0.714286), refusee('a2', null, null)])
   const de = (id) => liste.find((x) => x.article.id === id)
 
-  it('12 : état « refusee » : libellé « Refusée » (sans « par toi » : un collègue a pu refuser), badge comme les factures refusées ; priorité validé > suggéré > refusée > à rapprocher', () => {
-    expect(libelleEtat('refusee')).toBe('Refusée')
-    expect(ETATS.find((e) => e.id === 'refusee')?.badge).toBe('badge-retard')
-    expect(ETATS.map((e) => e.id)).toEqual(['a_rapprocher', 'suggere', 'refusee', 'valide'])
-    expect(etatArticle(null, refusee('a', 'r1', 1))).toBe('refusee')
-    expect(etatArticle(rap('a', 'r1', 1, false), refusee('a', 'r1', 1))).toBe('suggere')
-    expect(etatArticle(rap('a', 'r1', 1, true), refusee('a', 'r1', 1))).toBe('valide')
-    expect(etatArticle(null, null)).toBe('a_rapprocher')
-    expect(liste.map((x) => x.etat)).toEqual(['refusee', 'refusee', 'suggere', 'valide', 'a_rapprocher'])
-  })
-  it('12 : la ligne refusée porte la suggestion refusée (référence, même inactive, et coefficient) ; texte de la colonne', () => {
-    expect(de('a1').refus?.coefficient).toBe(0.714286)
-    expect(de('a1').referenceRefusee?.nom).toBe('Sable 0/4')
+  it('A57-1 trois états seulement ; un article dont la suggestion a été refusée est « À rapprocher » (libre) ; priorité validé > suggéré > à rapprocher', () => {
+    expect(ETATS.map((e) => e.id)).toEqual(['a_rapprocher', 'suggere', 'valide'])
+    expect(libelleEtat('a_rapprocher')).toBe('À rapprocher')
+    expect(etatArticle(null)).toBe('a_rapprocher')
+    expect(etatArticle(rap('a', 'r1', 1, false))).toBe('suggere')
+    expect(etatArticle(rap('a', 'r1', 1, true))).toBe('valide')
+    expect(liste.map((x) => x.etat)).toEqual(['a_rapprocher', 'a_rapprocher', 'suggere', 'valide', 'a_rapprocher'])
+    // Plus rien du refus sur la ligne : ni « refus », ni « référence refusée ».
     expect(de('a1').reference).toBeNull()
-    expect(sansEspaces(texteSuggestionRefusee(de('a1')))).toBe('Refusé : Sable 0/4 · coefficient 0,714286 · t')
-    expect(texteSuggestionRefusee(de('a2'))).toMatch(/non gardée/)
-    // Un refus caché par une suggestion ou un validé n'est pas porté par la ligne.
-    expect(de('a3').refus).toBeNull()
-    expect(de('a4').refus).toBeNull()
-    // Coefficient lu en texte par PostgREST (numeric) : converti en nombre.
-    const l = construireListe([articles[0]], [], [REF_CIMENT], new Map(), [{ ...refusee('a1', 'r1', null), coefficient: '0.5' }])
-    expect(l[0].refus?.coefficient).toBe(0.5)
+    expect(de('a1')).not.toHaveProperty('refus')
+    expect(de('a1')).not.toHaveProperty('referenceRefusee')
+    // La recherche ne trouve plus l'article par le nom de la référence refusée.
+    expect(filtrerArticles(liste, { ...CRITERES_ARTICLES_VIDES, recherche: 'sable 0/4' }).map((x) => x.article.id)).toEqual([])
   })
-  it('12 : « Reprendre cette suggestion » seulement pour un refus dont la suggestion est gardée', () => {
-    expect(peutReprendre(de('a1'))).toBe(true)
-    expect(peutReprendre(de('a2'))).toBe(false) // refus d'avant 017
-    expect(peutReprendre(de('a3'))).toBe(false)
-    expect(peutReprendre(de('a5'))).toBe(false)
-    expect(corpsReprise('a1')).toEqual({ article_fournisseur_id: 'a1' })
+  it('A57-2 plus de filtre « Refusés », ni de compteur, ni de « Aucune suggestion refusée » ; un ancien filtre « Refusés » est ignoré sans erreur', () => {
+    expect(LIBELLES_FILTRE).toEqual({ a_rapprocher: 'À rapprocher', suggere: 'Suggestions IA à valider', valide: 'Rapprochés' })
+    const ancien = { ...CRITERES_ARTICLES_VIDES, etats: ['refusee'] }
+    // Un filtre fait seulement de « Refusés » revient à tout afficher ; mêlé à un autre état, seul l'autre compte.
+    expect(filtrerArticles(liste, ancien).map((x) => x.article.id)).toEqual(['a1', 'a2', 'a3', 'a4', 'a5'])
+    expect(filtrerArticles(liste, { ...ancien, etats: ['refusee', 'suggere'] }).map((x) => x.article.id)).toEqual(['a3'])
+    expect(pastillesArticles(ancien)).toEqual([])
+    expect(nombreFiltresArticles(ancien)).toBe(0)
+    expect(vueAssociationsActive({ ...ancien, etats: ['refusee', 'valide'] })).toBe(true)
+    expect(criteresPropres(ancien).etats).toEqual([])
+    expect(etatsConnus(undefined)).toEqual([])
+    expect(texteAucunResultat(ancien)).toBe('Aucun article ne correspond à ta recherche ou à tes filtres.')
+    expect(trierArticles(liste, { critere: 'etat', sens: 'asc' }).map((x) => x.etat)).toEqual(['valide', 'a_rapprocher', 'a_rapprocher', 'a_rapprocher', 'suggere'])
+    expect(texteCompteur(liste)).toBe('5 articles · 3 à rapprocher · 1 suggestion IA à valider · 1 rapproché')
+    expect(texteCompteur(liste)).not.toMatch(/refus/i)
   })
-  it('12 : filtre « Refusée », recherche dans la référence refusée, tri (refusées après les suggérées), compteur', () => {
-    expect(filtrerArticles(liste, { ...CRITERES_ARTICLES_VIDES, etats: ['refusee'] }).map((x) => x.article.id)).toEqual(['a1', 'a2'])
-    expect(filtrerArticles(liste, { ...CRITERES_ARTICLES_VIDES, recherche: 'sable 0/4' }).map((x) => x.article.id)).toEqual(['a1'])
-    expect(pastillesArticles({ ...CRITERES_ARTICLES_VIDES, etats: ['refusee'] })[0].libelle).toBe('Refusés')
-    expect(trierArticles(liste, { critere: 'etat', sens: 'asc' }).map((x) => x.etat)).toEqual(['valide', 'a_rapprocher', 'suggere', 'refusee', 'refusee'])
-    expect(texteCompteur(liste)).toBe('5 articles · 1 à rapprocher · 1 suggestion IA à valider · 1 rapproché · 2 refusés')
-    expect(texteCompteur(liste.filter((x) => x.article.id !== 'a2'))).toBe('4 articles · 1 à rapprocher · 1 suggestion IA à valider · 1 rapproché · 1 refusé')
-    expect(texteCompteur(liste.filter((x) => x.etat !== 'refusee'))).toBe('3 articles · 1 à rapprocher · 1 suggestion IA à valider · 1 rapproché')
-  })
-  it('12 : cas vide « Aucune suggestion refusée » (seulement quand on ne regarde que les refusées, sans recherche)', () => {
-    expect(TEXTE_AUCUNE_REFUSEE).toBe('Aucune suggestion refusée.')
-    expect(texteAucunResultat({ ...CRITERES_ARTICLES_VIDES, etats: ['refusee'] })).toBe(TEXTE_AUCUNE_REFUSEE)
-    expect(texteAucunResultat({ ...CRITERES_ARTICLES_VIDES, etats: ['refusee'], recherche: 'xyz' })).toMatch(/ne correspond/)
-    expect(texteAucunResultat({ ...CRITERES_ARTICLES_VIDES, etats: ['refusee', 'suggere'] })).toMatch(/ne correspond/)
-  })
-  it('12 : bandeau d’annulation de 8 secondes ; erreurs de reprise relues et dites en français', () => {
+  it('A57-3 la bulle après un refus : « Suggestion refusée : l’article est libre. », sans parler du bouton ; un groupe : une seule bulle', () => {
     expect(DUREE_ANNULATION_MS).toBe(8000)
-    expect(TEXTE_REFUS_ANNULABLE).toBe('Suggestion refusée.')
-    for (const c of ['refus_introuvable', 'deja_rapproche', 'reference_introuvable']) expect(CODES_A_RELIRE).toContain(c)
-    expect(messageErreur(new ErreurDecision(messageServeur(409, { code: 'deja_rapproche', erreur: 'Cet article a déjà un rapprochement : la suggestion refusée ne peut pas être reprise. Recharge la liste.' }), 'deja_rapproche')))
-      .toMatch(/déjà un rapprochement/)
+    expect(TEXTE_REFUS_ANNULABLE).toBe('Suggestion refusée : l’article est libre.')
+    expect(texteRefusAnnulable(1)).toBe(TEXTE_REFUS_ANNULABLE)
+    expect(texteRefusAnnulable(3)).toBe('3 suggestions refusées : les articles sont libres.')
+    for (const t of [TEXTE_REFUS_ANNULABLE, texteRefusAnnulable(3)]) expect(t).not.toMatch(/Annuler|bouton|Reprendre/i)
+  })
+  it('A57-4 retour en arrière : le corps renvoie la suggestion lue juste avant (article interne et coefficient en nombre), jamais d’identité ; erreurs relues', () => {
+    expect(corpsAnnulationRefus('a1', 'r3', 0.714286)).toEqual({ article_fournisseur_id: 'a1', article_reference_id: 'r3', coefficient: 0.714286 })
+    for (const c of ['deja_rapproche', 'reference_introuvable', 'article_introuvable']) expect(CODES_A_RELIRE).toContain(c)
+    expect(messageErreur(new ErreurDecision(messageServeur(409, { code: 'deja_rapproche', erreur: 'Cet article a déjà un nouveau rapprochement (fait entre-temps) : la suggestion n’est pas revenue. Recharge la liste.' }), 'deja_rapproche')))
+      .toMatch(/déjà un nouveau rapprochement/)
+    // Un retour en arrière en partie raté : ce qui est revenu, ce qui reste libre ; jamais « Refusée » ni « Reprendre ».
+    const r = { faits: [{ id: 'a1' }], echecs: [{ element: { id: 'a2' }, erreur: new Error('Panne.') }], nonTentes: [] }
+    expect(messageAnnulationGroupe(r)).toBe('Le refus n’a pas été annulé en entier : 1 sur 2 suggestions est revenue, 1 article reste libre (Panne).')
+    expect(messageAnnulationGroupe(r)).not.toMatch(/Refusée|Reprendre|Annuler/)
+    expect(TEXTE_RETROUVER_REFUSEES).not.toMatch(/Refusée|Reprendre/)
   })
   it('031 : dissociation : corps sans identité, erreurs relues, textes en français simple tutoyés', () => {
     expect(corpsDissociation('a1')).toEqual({ article_fournisseur_id: 'a1' })
@@ -370,12 +367,6 @@ describe('refus réversible (décision du 23/11/2026, migration 017)', () => {
     expect(TEXTE_DISSOCIE_ANNULABLE).toBe('Dissocié.')
     expect(messageDissociationImpossible(new Error('Panne.'))).toBe('La dissociation n’a pas pu être faite : Panne.')
     expect(messageAnnulationDissociationImpossible(null)).toMatch(/pas pu être annulée/)
-  })
-  it('12 : repli : si la lecture des refusées échoue (017 pas encore appliquée), liste vide marquée indisponible, sans erreur ; sinon lue telle quelle', async () => {
-    await expect(lectureDeSecours(async () => { throw new Error('column suggestions_refusees.coefficient does not exist') })).resolves.toEqual({ lignes: [], tronque: false, indisponible: true })
-    await expect(lectureDeSecours(async () => ({ lignes: [1, 2], tronque: false }))).resolves.toEqual({ lignes: [1, 2], tronque: false, indisponible: false })
-    expect(TEXTE_REFUSEES_INDISPONIBLES).toMatch(/À rapprocher/)
-    expect(TEXTE_REFUSEES_INDISPONIBLES).not.toMatch(/column|suggestions_refusees|017/)
   })
 })
 

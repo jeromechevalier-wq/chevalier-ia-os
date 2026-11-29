@@ -128,6 +128,8 @@ do $$
 declare r record;
 begin
   for r in select * from (values
+  -- A57 (030) : revenir en arrière juste après le refus d'une suggestion.
+  ('annuler_refus_suggestion(p_article_fournisseur_id uuid, p_article_reference_id uuid, p_coefficient numeric, p_qui text, p_qui_id uuid)'),
   ('archiver_facture(p_facture_id uuid, p_qui text, p_qui_id uuid)'),
   ('basculer_favori(p_genre text, p_cle text)'),
   ('basculer_favori_os(p_genre text, p_cle text)'),

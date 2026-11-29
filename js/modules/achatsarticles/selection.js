@@ -5,7 +5,7 @@
  * Les écritures restent faites par n8n (une action `valider_rapprochement` par article) : voir ecran-association.js.
  */
 import {
-  coefficientFr, ETATS, verifierCoefficient,
+  coefficientFr, ETATS, etatsConnus, verifierCoefficient,
 } from './logique.js'
 
 // ------------------------------------------------------------------ pastille de chaque ligne
@@ -29,7 +29,6 @@ export const BADGE_SEUL = 'badge-seul'
  * « Groupe « nom » · N » (rapproché, validé ; pas d'étincelle). Un groupe validé qui avait été proposé par l'IA a une infobulle « proposé par l'IA, validé par … ».
  */
 export function pastilleLigne(x, tailles) {
-  if (x.etat === 'refusee') return { texte: 'Refusé', badge: BADGE.refusee, etincelle: false }
   if (!estEnGroupe(x)) return { texte: 'À rapprocher', badge: BADGE.a_rapprocher, etincelle: false }
   const ref = x.reference
   const n = tailles.get(ref.id) ?? 1
@@ -47,7 +46,7 @@ export const dejaValidesDeReference = (liste, referenceId, idsFenetre) =>
 
 // ------------------------------------------------------------------ filtres en un clic
 
-/** Pas de bouton « Tous » : un clic sur le bouton allumé l'éteint (tout s'affiche). « Refusés » n'est que dans la fenêtre « Filtres ». `etincelle` : l'icône du bouton « Demander des suggestions à l'IA ». */
+/** Pas de bouton « Tous » : un clic sur le bouton allumé l'éteint (tout s'affiche). A57 : plus de « Refusés ». `etincelle` : l'icône du bouton « Demander des suggestions à l'IA ». */
 export const FILTRES_RAPIDES = [
   { id: 'a_rapprocher', libelle: 'À rapprocher', etats: ['a_rapprocher'], etincelle: false },
   { id: 'suggere', libelle: 'Suggestions IA à valider', etats: ['suggere'], etincelle: true },
@@ -58,10 +57,12 @@ export function comptesFiltres(liste) {
   const n = (e) => liste.filter((x) => x.etat === e).length
   return { a_rapprocher: n('a_rapprocher'), suggere: n('suggere'), valide: n('valide') }
 }
-/** Le filtre en un clic actif (celui dont les états sont exactement ceux des critères) ; null si les critères viennent de la fenêtre « Filtres » (plusieurs états, ou « Refusée »). */
+/** Le filtre en un clic actif (celui dont les états sont exactement ceux des critères) ; null si les critères viennent de la fenêtre « Filtres » (plusieurs états). Un état inconnu est ignoré (A57). */
 export function filtreRapideActif(c) {
-  return FILTRES_RAPIDES.find((f) => f.etats.length === c.etats.length && f.etats.every((e) => c.etats.includes(e)))?.id ?? null
+  const etats = etatsConnus(c.etats)
+  return FILTRES_RAPIDES.find((f) => f.etats.length === etats.length && f.etats.every((e) => etats.includes(e)))?.id ?? null
 }
+
 /** Un clic allume le filtre ; un second clic sur le même filtre l'éteint (tous les articles). */
 export function appliquerFiltreRapide(c, id) {
   const f = FILTRES_RAPIDES.find((x) => x.id === id)

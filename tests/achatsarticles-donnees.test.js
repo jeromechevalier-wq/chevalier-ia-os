@@ -63,7 +63,6 @@ const FAUSSES = () => ({
     { id: 'l5', article_fournisseur_id: 'a2', quantite: 0, montant_ht: 5, facture_id: 'fa1' }, // quantité nulle : ignorée
     { id: 'l6', article_fournisseur_id: 'a2', quantite: '4', montant_ht: '10', facture_id: 'fa1' },
   ],
-  suggestions_refusees: [],
   v_td_prix_lignes: [
     { ligne_id: 'l1', article_fournisseur_id: 'a1', nom_agence: null, ville: 'Manosque' },
     { ligne_id: 'l6', article_fournisseur_id: 'a2', nom_agence: 'Agence Nord', ville: 'Gap' },
@@ -80,7 +79,7 @@ describe('D1 lecture : jointures en JavaScript et filtres', () => {
     assert.equal(d.lignes[1].montant_ht, 10);
     assert.equal(d.lignes[0].factures.statut, 'acceptee');
     assert.equal(d.tronque, false);
-    assert.equal(d.refuseesIndisponibles, false);
+    assert.equal(d.refuseesIndisponibles, undefined); // A57 : plus de lecture des refus
     // Les colonnes sont nommées (aucune étoile) et les filtres partent à la base, pas dans le navigateur seulement.
     for (const u of f.appels) assert.doesNotMatch(u.searchParams.get('select'), /\*/);
     const lignes = f.appels.find((u) => u.pathname.endsWith('/lignes_facture'));
@@ -92,7 +91,7 @@ describe('D1 lecture : jointures en JavaScript et filtres', () => {
     const stats = statistiquesLignes(d.lignes);
     assert.equal(stats.get('a1').dernierPrix, 10);
     assert.equal(stats.get('a2').dernierPrix, 2.5);
-    const liste = construireListe(d.articles, d.rapprochements, d.references, stats, d.refusees);
+    const liste = construireListe(d.articles, d.rapprochements, d.references, stats);
     assert.equal(liste.find((x) => x.article.id === 'a1').etat, 'valide');
     assert.equal(liste.find((x) => x.article.id === 'a3').fournisseur, 'Fournisseur inconnu');
   });
@@ -118,14 +117,13 @@ describe('D2 plafond de lecture : dit à voix haute, jamais une liste coupée en
   });
 });
 
-describe('D3 lecture de secours des suggestions refusées', () => {
-  test('D3 si la table des refus répond une erreur, le reste charge et l’écran le dit', async () => {
-    const t = FAUSSES();
-    delete t.suggestions_refusees;
-    const { c } = clientDe(t);
+describe('D3 A57 : l’écran ne lit plus les suggestions refusées', () => {
+  test('A57-7 aucune lecture de suggestions_refusees (ni colonnes, ni appel) ; la lecture rend articles, références, rapprochements et lignes', async () => {
+    const { f, c } = clientDe(FAUSSES());
     const d = await lireDonnees(c);
-    assert.equal(d.refuseesIndisponibles, true);
-    assert.deepEqual(d.refusees, []);
+    assert.ok(!Object.hasOwn(COLONNES, 'suggestions_refusees'));
+    assert.ok(!f.appels.some((u) => u.pathname.endsWith('/suggestions_refusees')));
+    assert.deepEqual(Object.keys(d).sort(), ['articles', 'lignes', 'rapprochements', 'references', 'tronque']);
     assert.equal(d.articles.length, 3);
   });
   test('D3 une autre table en panne fait échouer toute la lecture (jamais un écran à moitié faux)', async () => {
@@ -166,7 +164,7 @@ describe('D5 export CSV', () => {
   test('D5 fichier lisible dans Excel : marque d’ordre, « ; », virgule décimale, formules protégées, une ligne par article', async () => {
     const { c } = clientDe(FAUSSES());
     const d = await lireDonnees(c);
-    const liste = construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), d.refusees);
+    const liste = construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes));
     const csv = articlesCsv(liste);
     assert.ok(csv.startsWith(BOM));
     const lignes = csv.slice(1).split('\r\n');
@@ -180,7 +178,7 @@ describe('D5 export CSV', () => {
   test('D5 nom du fichier avec la date de Paris ; l’export de Réglages relit tout et dit quand la liste est tronquée', async () => {
     assert.equal(nomFichier(new Date('2026-11-24T23:30:00Z')), 'articles-2026-11-25.csv');
     const envois = [];
-    const lu = { articles: [], references: [], rapprochements: [], lignes: [], refusees: [], tronque: false };
+    const lu = { articles: [], references: [], rapprochements: [], lignes: [], tronque: false };
     const avis = [];
     const prevenir = (m) => avis.push(m);
     assert.equal(await exporterTout({ lire: async () => lu, telecharger: (nom, contenu) => envois.push([nom, contenu]), maintenant: new Date('2026-11-24T10:00:00Z'), prevenir }), true);
@@ -206,14 +204,17 @@ describe('D6 écritures : seulement par les actions métier, un ticket neuf à c
     const m = await import('../js/modules/achatsarticles/logique.js');
     await actions.appelerActionMetier('valider_rapprochement', m.corpsValidation('a1', 'r1', 0.5));
     await actions.appelerActionMetier('refuser_suggestion', m.corpsRefus('a2'));
-    await actions.appelerActionMetier('reprendre_suggestion', m.corpsReprise('a2'));
+    // A57 : sans porte (maison de Jérôme, Supabase), le retour en arrière part en ancien geste reprendre_suggestion, article seul.
+    await actions.appelerActionMetier('annuler_refus_suggestion', m.corpsAnnulationRefus('a2', 'r1', 0.5));
     await actions.appelerActionMetier('dissocier_rapprochement', m.corpsDissociation('a1'));
     await actions.appelerActionMetier('renommer_reference', m.corpsRenommage('r1', '  Planche   27 '));
     await actions.appelerActionMetier('creer_article_reference', m.corpsCreationReference('Planche  28', ' u '));
     await actions.demanderSuggestions();
     assert.deepEqual(envoyes.map((e) => e.corps.action ?? 'suggestions'), ['valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'renommer_reference', 'creer_article_reference', 'suggestions']);
     assert.deepEqual(envoyes[0].corps, { article_fournisseur_id: 'a1', article_reference_id: 'r1', coefficient: 0.5, action: 'valider_rapprochement' });
+    assert.deepEqual(envoyes[2].corps, { article_fournisseur_id: 'a2', action: 'reprendre_suggestion' });
     assert.deepEqual(envoyes[4].corps, { article_reference_id: 'r1', nom: 'Planche 27', action: 'renommer_reference' });
+
     assert.deepEqual(envoyes[5].corps, { nom: 'Planche 28', unite_reference: 'u', action: 'creer_article_reference' });
     assert.equal(new Set(envoyes.map((e) => e.auth)).size, 7, 'un ticket neuf par appel');
     assert.deepEqual(tickets, ['actions', 'actions', 'actions', 'actions', 'actions', 'actions', 'suggestions']);

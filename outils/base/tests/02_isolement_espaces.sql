@@ -102,6 +102,9 @@ select pg_temp.doit_echouer(format('select public.basculer_favori_os(%L, %L)', '
 select pg_temp.doit_echouer(format('select public.dissocier_rapprochement(%L, %L)', (select article_id from ids_b), 'alice@exemple.test'), 'rapprochement_introuvable');
 select pg_temp.doit_echouer(format('select public.refuser_suggestion(%L, %L)', (select article_id from ids_b), 'alice@exemple.test'), 'suggestion_introuvable');
 select pg_temp.doit_echouer(format('select public.reprendre_suggestion(%L, %L)', (select article_id from ids_b), 'alice@exemple.test'), 'refus_introuvable');
+-- A57 (030) : le retour en arrière après un refus ne voit pas l'article ni la référence de B.
+select pg_temp.doit_echouer(format('select public.annuler_refus_suggestion(%L, %L, 1, %L)', (select article_id from ids_b), (select reference_id from ids_a), 'alice@exemple.test'), 'article_introuvable');
+select pg_temp.doit_echouer(format('select public.annuler_refus_suggestion(%L, %L, 1, %L)', (select article_id from ids_a), (select reference_id from ids_b), 'alice@exemple.test'), 'reference_introuvable');
 select pg_temp.doit_echouer(format('select public.renommer_reference(%L, %L, %L)', (select reference_id from ids_b), 'vol', 'alice@exemple.test'), 'reference_introuvable');
 -- Écrire avec l'espace de B dans la requête : la base remet l'espace de la requête (A) ; modifier une ligne de B ne touche rien.
 do $$

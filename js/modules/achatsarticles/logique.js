@@ -12,8 +12,7 @@ import { normaliser, dateFr, euros, nombreFr } from './formats.js'
 //  ArticleFournisseur : { id, fournisseur_id, reference, designation, unite, created_at?, fournisseurs?: { nom } | null }
 //  ArticleReference   : { id, nom, unite_reference, actif }
 //  Rapprochement      : { article_fournisseur_id, article_reference_id, coefficient, valide_le, valide_par?, suggere_par_ia }
-//  SuggestionRefusee  : suggestion de l'IA refusée par un humain, gardée pour pouvoir la reprendre : { article_fournisseur_id, refuse_par, refuse_le, article_reference_id, coefficient }
-//                       (`article_reference_id` et `coefficient` sont vides pour un refus écrit avant la migration 017 : il ne peut pas être repris).
+//  (A57, 29/11/2026 : plus de « SuggestionRefusee » lue. Refuser une suggestion rend l'article libre, « À rapprocher » ; la base ne garde plus de refus en cours.)
 //  LignePrix          : une ligne de facture avec sa facture (pour ne garder que les factures acceptées) : { id, article_fournisseur_id, quantite, montant_ht, factures: { statut, type_document, date_facture, created_at } | null }
 
 // ------------------------------------------------------------------ état
@@ -21,41 +20,33 @@ import { normaliser, dateFr, euros, nombreFr } from './formats.js'
 export const ETATS = [
   { id: 'a_rapprocher', libelle: 'À rapprocher', badge: '' },
   { id: 'suggere', libelle: 'Suggéré par l’IA', badge: 'badge-attention' },
-  // « Refusée » sans « par toi » : le refus a pu être fait par un collègue. Même couleur que les factures refusées (var(--retard)).
-  { id: 'refusee', libelle: 'Refusée', badge: 'badge-retard' },
   { id: 'valide', libelle: 'Validé', badge: 'badge-succes' },
 ]
 export const libelleEtat = (e) => ETATS.find((x) => x.id === e)?.libelle ?? e
 /** Vocabulaire des filtres de l'écran Articles (validé le 24/11/2026) : boutons, fenêtre « Filtres » et pastilles de filtre. */
-export const LIBELLES_FILTRE = { a_rapprocher: 'À rapprocher', suggere: 'Suggestions IA à valider', valide: 'Rapprochés', refusee: 'Refusés' }
+export const LIBELLES_FILTRE = { a_rapprocher: 'À rapprocher', suggere: 'Suggestions IA à valider', valide: 'Rapprochés' }
 export const libelleEtatFiltre = (e) => LIBELLES_FILTRE[e]
+/**
+ * A57 (29/11/2026) : seuls les états de ETATS comptent dans des critères. Un état inconnu (par exemple l'ancien « Refusés », s'il revenait d'un filtre
+ * enregistré ou d'une adresse) est ignoré sans erreur : un filtre fait seulement de lui revient à « tout afficher ».
+ */
+export const etatsConnus = (etats) => (Array.isArray(etats) ? etats : []).filter((e) => ETATS.some((x) => x.id === e))
+export const criteresPropres = (c) => ({ ...c, etats: etatsConnus(c.etats) })
 
-/** Priorité : validé (valide_le non nul, même s'il venait de l'IA) > suggéré (une ligne existe) > refusée (dans suggestions_refusees) > à rapprocher. */
-export function etatArticle(r, refus) {
+/**
+ * Priorité : validé (valide_le non nul, même s'il venait de l'IA) > suggéré (une ligne existe) > à rapprocher.
+ * A57 (décision de Jérôme du 29/11/2026) : plus d'état « Refusée » ; un article dont la suggestion a été refusée est libre, « À rapprocher ».
+ */
+export function etatArticle(r) {
   if (r) return r.valide_le ? 'valide' : 'suggere'
-  return refus ? 'refusee' : 'a_rapprocher'
+  return 'a_rapprocher'
 }
 /** On ne refuse qu'une suggestion, jamais un rapprochement validé. */
 export const peutRefuser = (e) => e === 'suggere'
-/** « Reprendre cette suggestion » : seulement un article refusé dont la suggestion a été gardée (refus écrit après la migration 017). */
-export const peutReprendre = (x) =>
-  x.etat === 'refusee' && !!x.refus && !!x.refus.article_reference_id && x.refus.coefficient !== null && x.refus.coefficient !== undefined
-/** Durée du bandeau « Suggestion refusée. [Annuler] » (décision du 23/11/2026). */
+/** Durée du bandeau « Suggestion refusée : l'article est libre. [Annuler] » (décision du 23/11/2026). */
 export const DUREE_ANNULATION_MS = 8000
-export const TEXTE_REFUS_ANNULABLE = 'Suggestion refusée.'
-export const TEXTE_AUCUNE_REFUSEE = 'Aucune suggestion refusée.'
-/** Repli : la lecture des refusées a échoué (par exemple migration 017 pas encore appliquée) ; l'écran charge quand même. */
-export const TEXTE_REFUSEES_INDISPONIBLES = 'Les suggestions refusées ne peuvent pas être affichées pour l’instant : ces articles apparaissent « À rapprocher ». Le reste de la liste est à jour.'
-/** Lecture « de secours » : en cas d'échec, une liste vide marquée indisponible au lieu d'une erreur qui bloquerait tout l'écran. */
-export async function lectureDeSecours(lire) {
-  try { return { ...(await lire()), indisponible: false } } catch { return { lignes: [], tronque: false, indisponible: true } }
-}
-/** Libellé de la colonne « Article de référence » pour un article refusé. */
-export function texteSuggestionRefusee(x) {
-  if (!x.refus) return '—'
-  if (!x.referenceRefusee || x.refus.coefficient === null || x.refus.coefficient === undefined) return 'Suggestion refusée non gardée (refus ancien) : rapproche-le toi-même.'
-  return `Refusé : ${x.referenceRefusee.nom} · coefficient ${coefficientFr(Number(x.refus.coefficient))} · ${x.referenceRefusee.unite_reference}`
-}
+/** A57 : la bulle après un refus. Elle dit ce qui est vrai (l'article est libre) et ne parle pas du bouton qui est à côté. */
+export const TEXTE_REFUS_ANNULABLE = 'Suggestion refusée : l’article est libre.'
 export const AVERTISSEMENT_CORRECTION = 'Ça change les prix de tout l’historique de cet article.'
 /** Avertissement à montrer avant de valider : seulement quand on corrige un rapprochement déjà validé. */
 export const avertissementAvantValidation = (e) => (e === 'valide' ? AVERTISSEMENT_CORRECTION : null)
@@ -210,8 +201,12 @@ export const corpsValidation = (articleFournisseurId, articleReferenceId, coeffi
   ({ article_fournisseur_id: articleFournisseurId, article_reference_id: articleReferenceId, coefficient })
 export const corpsCreationReference = (nom, unite) => ({ nom: nom.replace(/\s+/g, ' ').trim(), unite_reference: unite.trim() })
 export const corpsRefus = (articleFournisseurId) => ({ article_fournisseur_id: articleFournisseurId })
-/** Corps de `reprendre_suggestion` (et du bouton « Annuler ») : l'article seul ; la référence et le coefficient sont ceux gardés par la base. */
-export const corpsReprise = (articleFournisseurId) => ({ article_fournisseur_id: articleFournisseurId })
+/**
+ * A57 : corps de `annuler_refus_suggestion` (bouton « Annuler » juste après un refus) : la suggestion lue JUSTE AVANT le refus (même article interne,
+ * même coefficient en NOMBRE) ; la base ne garde plus de refus, c'est l'écran qui la renvoie. Jamais d'identité (elle vient de la connexion).
+ */
+export const corpsAnnulationRefus = (articleFournisseurId, articleReferenceId, coefficient) =>
+  ({ article_fournisseur_id: articleFournisseurId, article_reference_id: articleReferenceId, coefficient })
 /** Corps de `renommer_reference` (migration 033) : la référence et son nouveau nom (espaces rangés) ; jamais d'identité (elle vient de la connexion). */
 export const corpsRenommage = (articleReferenceId, nom) => ({ article_reference_id: articleReferenceId, nom: nomPropre(nom) })
 /** Nom rangé : espaces du début et de la fin retirés, espaces multiples réduits à un. */
@@ -236,41 +231,35 @@ export const corpsDissociation = (articleFournisseurId) => ({ article_fournisseu
 
 export const SANS_FOURNISSEUR = 'Fournisseur inconnu'
 
-export function construireListe(articles, rapprochements, references, stats,
-  refusees = []) {
+export function construireListe(articles, rapprochements, references, stats) {
   const parArticle = new Map(rapprochements.map((r) => [r.article_fournisseur_id, r]))
   // Un rapprochement relie AU MOINS DEUX articles (décision du 24/11/2026) : une suggestion non validée dont la référence n'a pas
   // d'autre article rapproché n'est pas une suggestion (ancienne « copie 1 pour 1 » de l'IA) : l'article redevient « À rapprocher ».
   // Un rapprochement VALIDÉ ne bouge jamais, même seul pour sa référence.
   const nbParReference = new Map()
   for (const r of rapprochements) nbParReference.set(r.article_reference_id, (nbParReference.get(r.article_reference_id) ?? 0) + 1)
-  const refusParArticle = new Map(refusees.map((s) => [s.article_fournisseur_id, s]))
   const parId = new Map(references.map((r) => [r.id, r]))
   return articles.map((a) => {
     const brut = parArticle.get(a.id) ?? null
     const r = brut && !brut.valide_le && (nbParReference.get(brut.article_reference_id) ?? 0) < 2 ? null : brut
-    const s = refusParArticle.get(a.id) ?? null
-    const etat = etatArticle(r, s)
-    // Le refus ne compte que si l'article n'a aucun rapprochement (un rapprochement validé le retire en base ; une suggestion passe avant).
-    const refus = etat === 'refusee' && s ? { ...s, coefficient: s.coefficient === null || s.coefficient === undefined ? null : Number(s.coefficient) } : null
+    const etat = etatArticle(r)
     return {
       article: a,
       fournisseur: a.fournisseurs?.nom?.trim() || SANS_FOURNISSEUR,
       etat,
       rapprochement: r ? { ...r, coefficient: Number(r.coefficient) } : null,
       reference: r ? parId.get(r.article_reference_id) ?? null : null,
-      refus,
-      referenceRefusee: refus?.article_reference_id ? parId.get(refus.article_reference_id) ?? null : null,
       stats: stats.get(a.id) ?? STATS_VIDES,
     }
   })
 }
 
 export const CRITERES_ARTICLES_VIDES = { recherche: '', etats: [], fournisseurs: [] }
-export const nombreFiltresArticles = (c) => c.etats.length + c.fournisseurs.length
+export const nombreFiltresArticles = (c) => etatsConnus(c.etats).length + c.fournisseurs.length
 
 /** Filtres combinés (« ou » dans un groupe, « et » entre groupes ; rien de coché = tout) et recherche sans accents ni casse, mot par mot. Un espace au début de la saisie force le premier mot à commencer un mot du texte, un espace à la fin force le dernier mot à finir un mot du texte (les deux = mot entier) ; la ponctuation sépare les mots. */
-export function filtrerArticles(liste, c) {
+export function filtrerArticles(liste, criteres) {
+  const c = criteresPropres(criteres)
   const mots = normaliser(c.recherche).split(/\s+/).filter(Boolean)
   const debut = /^\s/.test(c.recherche) && mots.length > 0
   const fin = /\s$/.test(c.recherche) && mots.length > 0
@@ -279,7 +268,7 @@ export function filtrerArticles(liste, c) {
     if (c.etats.length && !c.etats.includes(x.etat)) return false
     if (c.fournisseurs.length && !c.fournisseurs.includes(x.fournisseur)) return false
     if (!mots.length) return true
-    const texte = normaliser(`${x.fournisseur} ${x.article.designation} ${x.article.reference ?? ''} ${x.article.unite ?? ''} ${x.reference?.nom ?? ''} ${x.referenceRefusee?.nom ?? ''}`)
+    const texte = normaliser(`${x.fournisseur} ${x.article.designation} ${x.article.reference ?? ''} ${x.article.unite ?? ''} ${x.reference?.nom ?? ''}`)
     if (!bornes) return mots.every((m) => texte.includes(m))
     const mn = ` ${normaliserNom(texte)} `
     return mots.every((m, i) => {
@@ -294,7 +283,7 @@ export const fournisseursDe = (liste) =>
 
 export function pastillesArticles(c) {
   return [
-    ...c.etats.map((e) => ({ cle: 'etats', valeur: e, libelle: libelleEtatFiltre(e) })),
+    ...etatsConnus(c.etats).map((e) => ({ cle: 'etats', valeur: e, libelle: libelleEtatFiltre(e) })),
     ...c.fournisseurs.map((f) => ({ cle: 'fournisseurs', valeur: f, libelle: f })),
 ]
 }
@@ -310,9 +299,9 @@ export const CRITERES_TRI_ARTICLES = [
 ]
 /** Liste unique de tous les articles (décision du 24/11/2026) : plus de tri « État » dans le menu ; l'ordre de départ est alphabétique. Le critère 'etat' reste accepté par trierArticles (tests). */
 export const TRI_ARTICLES_DEFAUT = { critere: 'designation', sens: 'asc' }
-const RANG_ETAT = { valide: 0, a_rapprocher: 1, suggere: 2, refusee: 3 }
+const RANG_ETAT = { valide: 0, a_rapprocher: 1, suggere: 2 }
 
-/** Tri. Par défaut « Validé » (demande du 23/11/2026 : voir d'abord ce qui est déjà rapproché) puis « À rapprocher » puis « Suggéré » puis « Refusée » ; à égalité : fournisseur puis désignation. Un prix absent est toujours en dernier. */
+/** Tri. Par défaut « Validé » (demande du 23/11/2026 : voir d'abord ce qui est déjà rapproché) puis « À rapprocher » puis « Suggéré » ; à égalité : fournisseur puis désignation. Un prix absent est toujours en dernier. */
 export function trierArticles(liste, tri) {
   const s = tri.sens === 'asc' ? 1 : -1
   const texte = (a, b) => normaliser(a).localeCompare(normaliser(b), 'fr')
@@ -334,21 +323,20 @@ export function trierArticles(liste, tri) {
   })
 }
 
-/** Compteur sous le titre : « 233 articles · 71 à rapprocher · 122 suggestions IA à valider · 40 rapprochés » (+ « · 3 refusés ») : les nombres viennent de la liste et s'additionnent. */
+/** Compteur sous le titre : « 233 articles · 71 à rapprocher · 122 suggestions IA à valider · 40 rapprochés » : les nombres viennent de la liste et s'additionnent (A57 : plus de « refusés »). */
 export function texteCompteur(liste) {
   const n = liste.length
   const k = (e) => liste.filter((x) => x.etat === e).length
-  const reste = k('a_rapprocher'), suggeres = k('suggere'), rapproches = k('valide'), refuses = k('refusee')
-  return `${n} article${n > 1 ? 's' : ''} · ${reste} à rapprocher${suggeres > 0 ? ` · ${suggeres} suggestion${suggeres > 1 ? 's' : ''} IA à valider` : ''}${rapproches > 0 ? ` · ${rapproches} rapproché${rapproches > 1 ? 's' : ''}` : ''}${refuses > 0 ? ` · ${refuses} refusé${refuses > 1 ? 's' : ''}` : ''}`
+  const reste = k('a_rapprocher'), suggeres = k('suggere'), rapproches = k('valide')
+  return `${n} article${n > 1 ? 's' : ''} · ${reste} à rapprocher${suggeres > 0 ? ` · ${suggeres} suggestion${suggeres > 1 ? 's' : ''} IA à valider` : ''}${rapproches > 0 ? ` · ${rapproches} rapproché${rapproches > 1 ? 's' : ''}` : ''}`
 }
-/** Liste filtrée vide : « Aucune suggestion refusée » quand on ne regarde que les refusées (sans recherche), sinon la phrase habituelle. */
-export const texteAucunResultat = (c) =>
-  c.etats.length === 1 && c.etats[0] === 'refusee' && !c.recherche.trim() ? TEXTE_AUCUNE_REFUSEE : 'Aucun article ne correspond à ta recherche ou à tes filtres.'
+/** Liste filtrée vide : la phrase habituelle (A57 : plus de « Aucune suggestion refusée »). */
+export const texteAucunResultat = () => 'Aucun article ne correspond à ta recherche ou à tes filtres.'
 
 // ------------------------------------------------------------------ vue « une ligne par association » (filtre « Rapprochés » seul, 24/11/2026)
 
 /** La liste devient « une ligne par association » seulement si le filtre État vaut EXACTEMENT « Rapprochés » ; tout autre filtre garde une ligne par article. */
-export const vueAssociationsActive = (c) => c.etats.length === 1 && c.etats[0] === 'valide'
+export const vueAssociationsActive = (c) => { const e = etatsConnus(c.etats); return e.length === 1 && e[0] === 'valide' }
 
 /** Une association (un article interne) et tous les articles de fournisseurs qui y sont rapprochés (mêmes membres que la fenêtre « Association »). */
 
@@ -418,7 +406,7 @@ export const badgePastilleAssociation = (l) => (l.nb > 1 ? 'badge-succes' : 'bad
 // Écart à la base commune (le tableau devient des cartes sur ce filtre) : voir docs/ecart-vue-groupee-articles.md.
 
 /** La vue en cartes de groupe ne s'affiche que si le filtre État vaut SEULEMENT « Suggéré par l’IA ». */
-export const vueGroupeeActive = (c) => c.etats.length === 1 && c.etats[0] === 'suggere'
+export const vueGroupeeActive = (c) => { const e = etatsConnus(c.etats); return e.length === 1 && e[0] === 'suggere' } // A57 : un ancien « refusee » ne compte pas
 
 /** Un groupe : notre article de référence et les articles de fournisseurs (suggestions non validées) qui pointent vers lui. */
 
@@ -678,9 +666,10 @@ export const erreurEtatChange = (e) => {
 /** Raison d'une erreur, sans son point final (pour la mettre entre parenthèses). */
 const raisonCourte = (e) => messageErreur(e).replace(/\s*\.$/, '')
 const accord = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`
-/** Bandeau d'annulation : « Suggestion refusée. » pour une, « 3 suggestions refusées. » pour un groupe (UN seul bandeau). */
-export const texteRefusAnnulable = (n) => (n > 1 ? `${n} suggestions refusées.` : TEXTE_REFUS_ANNULABLE)
-export const TEXTE_RETROUVER_REFUSEES = 'Tu retrouves les suggestions refusées avec le filtre « Refusée » et le bouton « Reprendre cette suggestion ».'
+/** Bandeau d'annulation (A57) : « Suggestion refusée : l'article est libre. » pour une, « 3 suggestions refusées : les articles sont libres. » pour un groupe (UN seul bandeau). */
+export const texteRefusAnnulable = (n) => (n > 1 ? `${n} suggestions refusées : les articles sont libres.` : TEXTE_REFUS_ANNULABLE)
+/** A57 : un article dont la suggestion est refusée est libre (plus de filtre « Refusée » ni de bouton « Reprendre »). */
+export const TEXTE_RETROUVER_REFUSEES = 'Les articles dont la suggestion est refusée sont libres : tu les retrouves avec le filtre « À rapprocher ».'
 
 /** Message quand le refus d'un groupe ne va pas au bout : ce qui est fait, ce qui reste. null = tout est fait. */
 export function messageRefusGroupe(r) {
@@ -703,7 +692,8 @@ export function messageAnnulationGroupe(r) {
   const reste = total - r.faits.length
   const raison = raisonCourte(r.echecs[0].erreur)
   if (total === 1) return `Le refus n’a pas pu être annulé : ${messageErreur(r.echecs[0].erreur)}`
-  return `Le refus n’a pas été annulé en entier : ${r.faits.length} sur ${accord(total, 'suggestion')} ${r.faits.length > 1 ? 'sont revenues' : r.faits.length === 1 ? 'est revenue' : 'revenue'}, ${reste > 1 ? `${reste} sont encore refusées` : '1 est encore refusée'} (${raison}).`
+  return `Le refus n’a pas été annulé en entier : ${r.faits.length} sur ${accord(total, 'suggestion')} ${r.faits.length > 1 ? 'sont revenues' : r.faits.length === 1 ? 'est revenue' : 'revenue'}, ${reste > 1 ? `${reste} articles restent libres` : '1 article reste libre'} (${raison}).`
+
 }
 /** Dissocier un rapprochement validé (fenêtre « Corriger le rapprochement »). */
 export const TEXTE_CONFIRMATION_DISSOCIATION = 'Dissocier ces deux articles ? Les prix de l’historique de cet article ne seront plus ramenés à l’article de référence. Il redeviendra à rapprocher.'

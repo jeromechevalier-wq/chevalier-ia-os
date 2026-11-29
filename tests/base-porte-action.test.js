@@ -45,6 +45,7 @@ const FONCTIONS = [
   { nom: 'refuser_suggestion', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'reprendre_suggestion', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'dissocier_rapprochement', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+  { nom: 'annuler_refus_suggestion', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_article_reference_id', 'p_coefficient', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'numeric', 'text', 'uuid'] },
 ];
 const erreurPg = (detail, message = 'texte interne de pg : facture 1234 secrète') => Object.assign(new Error(message), { code: 'P0001', detail });
 
@@ -215,7 +216,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
     assert.deepEqual([...ACTIONS_ACHATSBASE], ['archiver_facture', 'desarchiver_facture', 'iban_exact', 'iban_faux', 'iban_change',
       'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
-      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1)');
+      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'annuler_refus_suggestion'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A57)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -567,6 +568,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     ['refuser_suggestion', { article_fournisseur_id: ARTICLE }, 'refuser_suggestion'],
     ['reprendre_suggestion', { article_fournisseur_id: ARTICLE }, 'reprendre_suggestion'],
     ['dissocier_rapprochement', { article_fournisseur_id: ARTICLE }, 'dissocier_rapprochement'],
+    ['annuler_refus_suggestion', { article_fournisseur_id: ARTICLE, article_reference_id: REFERENCE, coefficient: 0.5 }, 'annuler_refus_suggestion'], // A57
   ];
   const appelDe = (base, fonction) => base.journal.find((j) => j.sql.includes(`"${fonction}"`));
 
@@ -633,6 +635,15 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     assert.equal(traduireErreurAchats(erreurPg('chantier_introuvable'), 'relier_chantier').message, 'Ce chantier est introuvable.');
     assert.equal(traduireErreurAchats(erreurPg('chantier_introuvable'), 'accepter_facture').message, 'Ce chantier n’existe pas : choisis un autre chantier.');
     assert.equal(traduireErreurAchats(erreurPg('reference_introuvable'), 'reprendre_suggestion').statut, 409);
+    // A57 : retour en arrière après un refus : phrases propres, sans parler d'un bouton.
+    for (const code of ['deja_rapproche', 'reference_introuvable']) {
+      const e = traduireErreurAchats(erreurPg(code), 'annuler_refus_suggestion');
+      assert.deepEqual([e.statut, e.code], [409, code], code);
+      assert.match(e.message, /la suggestion n’est pas revenue/, code);
+      assert.doesNotMatch(e.message, /Annuler|Reprendre|bouton/, code);
+    }
+    assert.equal(traduireErreurAchats(erreurPg('coefficient_invalide'), 'annuler_refus_suggestion').statut, 400);
+
     assert.equal(traduireErreurAchats(erreurPg('reference_introuvable'), 'renommer_reference').message, MESSAGES_FICHES.reference_introuvable[1], 'A18 garde sa phrase');
     assert.equal(traduireErreurAchats(erreurPg('agence_introuvable'), 'modifier_agence').message, MESSAGES_FICHES.agence_introuvable[1], 'A18 garde sa phrase');
     for (const [code, [statut]] of Object.entries(MESSAGES_GESTES)) assert.ok([400, 409].includes(statut), code);
@@ -667,6 +678,9 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
       ['valider_rapprochement', { article_fournisseur_id: ARTICLE, article_reference_id: REFERENCE, coefficient: '1' }],
       ['valider_rapprochement', { article_fournisseur_id: ARTICLE, article_reference_id: REFERENCE, coefficient: 0 }],
       ['valider_rapprochement', { article_fournisseur_id: ARTICLE, article_reference_id: REFERENCE, coefficient: 1e7 }],
+      ['annuler_refus_suggestion', { article_fournisseur_id: ARTICLE, article_reference_id: REFERENCE, coefficient: 0 }], // A57
+      ['annuler_refus_suggestion', { article_fournisseur_id: ARTICLE, article_reference_id: REFERENCE }],
+      ['annuler_refus_suggestion', { article_fournisseur_id: ARTICLE, article_reference_id: 'pas-un-uuid', coefficient: 1 }],
       ['creer_agence', { nom_fournisseur: 'x'.repeat(201) }],
     ];
     for (const [action, corps] of mauvais) {
@@ -690,7 +704,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
   });
 
   test('A1-6 n8n par /action : les gestes d’une personne refusés 403 avant la base ; créer et modifier un chantier, créer une agence acceptés, signés n8n', async () => {
-    const personnes = ['accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement'];
+    const personnes = ['accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'annuler_refus_suggestion'];
     for (const [action, corps] of GESTES) {
       const p = monter({ base: baseA1() });
       const r = await appeler(p, 'POST', `/action/${action}`, { entetes: N8N, corps });
@@ -708,7 +722,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
   test('A1-10 aucune fonction des actions n’est permise à n8n en direct ; decider_facture et personne_id interdites à n8n par /rpc', async () => {
     for (const f of FONCTIONS_ACHATSBASE) assert.ok(!RPC_PERMISES_N8N.includes(f), f);
     assert.ok(FONCTIONS_ACHATSBASE.includes('decider_facture'));
-    for (const f of ['decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n']) {
+    for (const f of ['decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'annuler_refus_suggestion']) { // + A57
       assert.ok(RPC_INTERDITES_N8N.includes(f), f);
       const p = monter();
       const r = await appeler(p, 'POST', `/rest/v1/rpc/${f}`, { entetes: N8N, corps: {} });

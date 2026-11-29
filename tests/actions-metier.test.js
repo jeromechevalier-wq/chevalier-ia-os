@@ -191,7 +191,7 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     assert.deepEqual(Object.keys(ACTIONS_PAR_LA_PORTE), ['archiver', 'desarchiver', 'confirmer_iban', 'revoquer_iban', 'iban_faux', // + les gestes IBAN (PR A15-2, voir I16)
       'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference', // + PR A18 (voir V5)
       'rouvrir', 'relier_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier', // + PR A1 (voir A1-11)
-      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement']);
+      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'annuler_refus_suggestion']); // + A57
   });
 
   test('A6-6 base Supabase (maison de Jérôme) : archiver et désarchiver partent vers le webhook « actions » avec un ticket, exactement comme avant ; la porte n’est jamais appelée', async () => {
@@ -259,6 +259,20 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     assert.deepEqual(appels.map((c) => JSON.parse(c.init.body)), [...GESTES_A1.map(([nom, champs]) => ({ ...champs, action: nom })), corps]);
     assert.deepEqual(tickets, [...GESTES_A1.map(() => 'actions'), 'validation']);
     assert.ok(!appels.some((c) => c.url.startsWith(SUPA)), 'la porte n’est jamais appelée');
+  });
+
+  test('A57-5 retour en arrière après un refus : /action/annuler_refus_suggestion (Cloud SQL, corps tel quel) ; base Supabase : ancien geste reprendre_suggestion par le webhook, article seul', async () => {
+    const corps = { article_fournisseur_id: 'a1', article_reference_id: 'r1', coefficient: 0.5 };
+    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true } }) });
+    await a.appelerActionMetier('annuler_refus_suggestion', corps);
+    assert.deepEqual(appels.map((c) => c.url), [`${PORTE}/action/annuler_refus_suggestion`]);
+    assert.deepEqual(JSON.parse(appels[0].init.body), corps);
+    assert.deepEqual(tickets, []);
+    const s = monterPorte({ adresseBase: SUPA, repondre: () => ({ status: 200, corps: { ok: true } }) });
+    await s.a.appelerActionMetier('annuler_refus_suggestion', corps);
+    assert.deepEqual(s.appels.map((c) => c.url), [H('a')]);
+    assert.deepEqual(JSON.parse(s.appels[0].init.body), { article_fournisseur_id: 'a1', action: 'reprendre_suggestion' });
+    assert.deepEqual(s.tickets, ['actions']);
   });
 
   test('A6-4 écran : le message traduit de la porte arrive TEL QUEL (avec son code) ; un 5xx garde le message général ; { ok: true } exigé pour un succès', async () => {
