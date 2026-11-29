@@ -108,7 +108,7 @@ declare
   v_ag uuid := (select agence_id from ids_a); v_j date := (select j from jour);
   f1 uuid; f2 uuid; f3 uuid; f4 uuid; f5 uuid; f6 uuid; f7 uuid; f8 uuid; f9 uuid; f10 uuid;
   v_ref uuid; v_ref2 uuid; v_ref_c uuid; v_ref_off uuid; af1 uuid; af2 uuid; af3 uuid;
-  v_a uuid; v_c uuid; v_sans uuid; v_ouv uuid; v_txt uuid; v_nc uuid; v_lien uuid; v_lien2 uuid; v_lien_nc uuid; v_ancien uuid;
+  v_a uuid; v_c uuid; v_sans uuid; v_ouv uuid; v_txt uuid; v_nc uuid; v_lien uuid; v_lien2 uuid; v_lien_nc uuid; v_ancien uuid; v_tiers uuid;
   v_res record; v_n int;
 begin
   -- Les factures de A (voir le tableau du brief : L1 à L8).
@@ -183,11 +183,18 @@ begin
   perform pg_temp.egal((select ecart_fiche_pct from public.v_prix_achat_article_vente where article_vente_id = v_a), 0.00,
                        'DB3 : écart nul après la recopie du prix réel');
   -- DB3 : un rapprochement dissocié ne compte plus ; revalidé, il revient.
+  -- A43 b (029) : un groupe ne descend plus à 1 article. Mise en place adaptée : un 3e article validé SANS ligne de facture rejoint le groupe
+  -- (il ne change aucun prix), pour que la dissociation de af2 laisse 2 articles ; il ressort après le contrôle.
+  v_tiers := public.article_pour_ligne((select fournisseur_id from ids_a), 'REF-TIERS-PR5', 'Ciment tiers PR5 MARQA', 'sac', null, null, v_qui, null);
+  perform public.valider_rapprochement(v_tiers, v_ref, 1, v_qui);
+  perform pg_temp.egal((select nb_lignes from public.v_prix_achat_article_vente where article_vente_id = v_a), 4, 'DB3 : le 3e article sans ligne ne change rien');
   perform public.dissocier_rapprochement(af2, v_qui);
   perform pg_temp.egal((select count(*)::int from public.v_prix_achat_article_vente_lignes where facture_id = f2), 0, 'DB3 : L2 dissociée, absente');
   perform pg_temp.egal((select nb_lignes from public.v_prix_achat_article_vente where article_vente_id = v_a), 3, 'DB3 : 3 lignes après dissociation');
   perform public.valider_rapprochement(af2, v_ref, 0.5, v_qui);
   perform pg_temp.egal((select nb_lignes from public.v_prix_achat_article_vente where article_vente_id = v_a), 4, 'DB3 : L2 revenue');
+  perform public.dissocier_rapprochement(v_tiers, v_qui);
+  perform pg_temp.egal((select nb_lignes from public.v_prix_achat_article_vente where article_vente_id = v_a), 4, 'DB3 : le 3e article ressorti, rien ne change');
 
   -- DB4 : une 2e référence (60 € le sac, il y a 3 jours) : le dernier prix devient 2,40, toutes références confondues.
   v_ref2 := public.creer_article_reference('Ciment bis PR5 MARQA', 'sac', v_qui);

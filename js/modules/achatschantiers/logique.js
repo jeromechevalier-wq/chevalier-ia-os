@@ -105,14 +105,14 @@ const dateExiste = (v) => {
 
 /**
  * Contrôle de forme avant l'envoi (le serveur refait les mêmes). Phrase française, ou null si tout va bien.
- * `creation` : le code peut rester vide (la base l'attribue) ; en modification il ne peut pas être vide.
+ * `creation` : à la création, le code est facultatif (vide = la base l'attribue) et seule sa longueur est contrôlée ; en modification il n'est jamais contrôlé
+ * ni envoyé (A40 : il ne change jamais après la création).
  */
 export function verifierChantier(c, creation) {
   const nom = c.nom.trim();
   if (!nom) return 'Le nom du chantier est obligatoire.';
   if (nom.length > LIMITES_CHANTIER.nom) return `Le nom est trop long (${LIMITES_CHANTIER.nom} caractères au maximum).`;
-  if (!creation && !c.code.trim()) return 'Le code du chantier ne peut pas être vide.';
-  if (c.code.trim().length > LIMITES_CHANTIER.code) return `Le code est trop long (${LIMITES_CHANTIER.code} caractères au maximum).`;
+  if (creation && c.code.trim().length > LIMITES_CHANTIER.code) return `Le code est trop long (${LIMITES_CHANTIER.code} caractères au maximum).`;
   if (c.client.trim().length > LIMITES_CHANTIER.client) return `Le client est trop long (${LIMITES_CHANTIER.client} caractères au maximum).`;
   if (c.adresse.trim().length > LIMITES_CHANTIER.adresse) return `L’adresse est trop longue (${LIMITES_CHANTIER.adresse} caractères au maximum).`;
   if (Number.isNaN(lireBudget(c.budget_ht))) return 'Le budget doit être un nombre positif ou nul, avec au plus 2 décimales (par exemple 12 500,50).';
@@ -122,7 +122,7 @@ export function verifierChantier(c, creation) {
   return null;
 }
 
-/** Corps de `creer_chantier` : clés à plat (liste blanche du serveur), seulement les champs remplis. Jamais d'identité, jamais `date_fin_reelle`. */
+/** Corps de `creer_chantier` : clés à plat (liste blanche du serveur), seulement les champs remplis. Jamais d'identité, jamais `date_fin_reelle`. Le code est facultatif : vide = la base l'attribue (CH-0001…) ; ensuite il ne change jamais (A40). */
 export function corpsCreationChantier(c) {
   const corps = { nom: c.nom.trim(), statut: c.statut };
   if (c.code.trim()) corps.code = c.code.trim();
@@ -135,12 +135,11 @@ export function corpsCreationChantier(c) {
   return corps;
 }
 
-/** `champs` de `modifier_chantier` : SEULEMENT ce qui a changé par rapport au chantier d'origine. Budget vidé = 0 (le serveur refuse null) ; texte et dates vidés = null ; jamais `date_fin_reelle`. Objet vide = rien à envoyer. */
+/** `champs` de `modifier_chantier` : SEULEMENT ce qui a changé par rapport au chantier d'origine. Budget vidé = 0 (le serveur refuse null) ; texte et dates vidés = null ; jamais `date_fin_reelle`, jamais le code (A40). Objet vide = rien à envoyer. */
 export function champsModifies(origine, c) {
   const avant = champsDepuis(origine);
   const r = {};
   if (c.nom.trim() !== avant.nom.trim()) r.nom = c.nom.trim();
-  if (c.code.trim() !== avant.code.trim()) r.code = c.code.trim();
   if (c.client.trim() !== avant.client.trim()) r.client = c.client.trim() || null;
   if (c.adresse.trim() !== avant.adresse.trim()) r.adresse = c.adresse.trim() || null;
   const b = lireBudget(c.budget_ht) ?? 0;

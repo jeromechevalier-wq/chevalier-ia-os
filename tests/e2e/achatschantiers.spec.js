@@ -217,6 +217,56 @@ test('C4 modifier : les chiffres du budget (base) sont montrés, et seul le cham
   await expect(carte(page, 'c1')).toContainText('Villa Dupont (phase 2)');
 });
 
+// A40 (décision de Jérôme du 29/11/2026) : le code d'un chantier est donné par la base et ne se modifie jamais ; la case est grise, en lecture seule.
+const enGris = (loc) => loc.evaluate((e) => {
+  const s = getComputedStyle(e);
+  const nom = getComputedStyle(document.querySelector('[data-role="formulaire-chantier"] [data-champ="nom"]'));
+  return s.color !== nom.color && s.backgroundColor !== nom.backgroundColor;
+});
+// Décision prise seul (à confirmer par Jérôme) : à la création, le code reste saisissable et facultatif ; seule la modification après création est interdite.
+test('A40-3 création : la case Code est visible et saisissable (« Code (facultatif, ne pourra plus être changé) ») ; vide, aucun code n\'est envoyé', async ({ page }, info) => {
+  await ouvrir(page);
+  await page.locator('[data-action="nouveau-chantier"]').click();
+  const code = champ(page, 'code');
+  await expect(code).toBeVisible();
+  await expect(code).toBeEditable();
+  await expect(code).toHaveValue('');
+  await expect(page.locator('[data-role="formulaire-chantier"] label:has([data-champ="code"]) .etiquette')).toContainText('Code (facultatif, ne pourra plus être changé)');
+  await expect(page.locator('[data-role="chantier-code"]')).toHaveCount(0); // pas de case grise à la création
+  await champ(page, 'nom').fill('Maison Code');
+  await capturer(page, info, 'A40-3-creation-code');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier créé');
+  expect(await appelsActions(page)).toEqual([{ nom: 'Maison Code', statut: 'en_preparation', action: 'creer_chantier' }]);
+});
+
+test('A40-3 bis création : un code tapé à la création est envoyé à creer_chantier', async ({ page }) => {
+  await ouvrir(page);
+  await page.locator('[data-action="nouveau-chantier"]').click();
+  await champ(page, 'nom').fill('Maison Code Choisi');
+  await champ(page, 'code').fill(' MON-CODE ');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier créé');
+  expect(await appelsActions(page)).toEqual([{ nom: 'Maison Code Choisi', statut: 'en_preparation', code: 'MON-CODE', action: 'creer_chantier' }]);
+});
+
+test('A40-4 modification : le code s\'affiche en gris, en lecture seule, et n\'est jamais envoyé', async ({ page }, info) => {
+  await ouvrir(page);
+  await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  const code = champ(page, 'code');
+  await expect(code).toHaveValue('CH-0001');
+  await expect(code).not.toBeEditable();
+  expect(await enGris(code)).toBe(true);
+  await capturer(page, info, 'A40-4-modification-code');
+  // Même en forçant la valeur de la case (outil de développement), rien ne part : la case n'est reliée à aucune saisie.
+  await code.evaluate((e) => { e.value = 'CH-9999'; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  await champ(page, 'client').fill('Dupont et fils');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier modifié');
+  expect(await appelsActions(page)).toEqual([{ id: 'c1', champs: { client: 'Dupont et fils' }, action: 'modifier_chantier' }]);
+});
+
 test('C4 un chantier sans facture : message « chiffres » clair, et rien n\'est envoyé si rien n\'a changé', async ({ page }) => {
   await ouvrir(page);
   await carte(page, 'c3').locator('[data-action="menu-chantier"]').click();
