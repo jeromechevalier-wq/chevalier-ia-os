@@ -126,7 +126,7 @@ export async function ouvrirFicheArticle(options) {
 
   const prix = champTexte('prixAchat', 'Prix d’achat HT', { inputmode: 'decimal', placeholder: 'Exemple : 100,00' });
   const ligneVente = h('p', { class: 'devisbase-prix-vente', dataset: { role: 'prix-vente' } });
-  const marge = champTexte('marge', 'Marge', { inputmode: 'decimal', placeholder: 'Exemple : 20' }, F.AIDE_MARGE);
+  const marge = champTexte('marge', 'Marge', { inputmode: 'decimal', placeholder: 'Exemple : 20' }, F.aideMarge(D.reglagesMarge()));
   const code = champTexte('code', 'Code (facultatif)', { placeholder: 'Exemple : CAR-6060', maxlength: String(F.LIMITES.code) });
   const tva = menuTaux({ valeur: lu?.tauxTva ?? null, tauxDevis: null, id: 'fiche-tauxTva', libelle: 'TVA (facultatif)', libelleSansTaux: 'Taux du devis' });
   blocs.tauxTva = { input: tva.querySelector('select'), bloc: h('div', { class: 'bloc-champ', dataset: { bloc: 'tauxTva' } }, h('label', { class: 'etiquette', for: 'fiche-tauxTva' }, 'TVA (facultatif)'), tva, erreurDe('tauxTva')), focus: () => tva.focus() };
@@ -206,7 +206,7 @@ export async function ouvrirFicheArticle(options) {
     prix.bloc.hidden = !visibles.includes('prixAchat');
     marge.bloc.hidden = !visibles.includes('marge');
     ligneVente.hidden = texte || F.estCompose(type); // un ouvrage : le résumé du bloc Composants donne son prix
-    ligneVente.textContent = `Prix de vente HT : ${F.apercuPrixVente(prix.input.value, marge.input.value, type, lu)}`;
+    ligneVente.textContent = `Prix de vente HT : ${F.apercuPrixVente(prix.input.value, marge.input.value, type, lu, D.reglagesMarge())}`;
     // Nouvel ouvrage : l'aide ; article enregistré qui devient ouvrage : l'avertissement (sans retour, prix d'achat effacé ; relecture Fable).
     const avertissement = F.avertissementOuvrage(lu, type);
     aideComposants.textContent = avertissement || (F.estCompose(type) && !lu ? F.AIDE_COMPOSANTS_APRES : '');
