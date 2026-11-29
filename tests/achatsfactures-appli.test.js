@@ -415,17 +415,17 @@ describe('« + Chantier » dans le volet (PC1 à PC5)', () => {
   ];
   const complet = (c) => ({ ...c, statut: 'en_preparation', budget_ht: '', date_debut: '', date_fin_prevue: '' });
 
-  test('PC2 contrôle de création : jamais de code (A40 : la base l’attribue), le nom est obligatoire ; identique au module Chantiers (verifierChantier(c, true))', () => {
+  test('PC2 contrôle de création : le code peut rester vide (la base l’attribue), le nom est obligatoire ; identique au module Chantiers (verifierChantier(c, true))', () => {
     assert.equal(verifierChantierCreation({ nom: 'Villa', code: '', client: '', adresse: '' }), null);
     assert.match(verifierChantierCreation({ nom: ' ', code: '', client: '', adresse: '' }), /obligatoire/);
-    assert.equal(verifierChantierCreation({ nom: 'Villa', code: 'c'.repeat(41), client: '', adresse: '' }), null, 'A40 : le code n’est jamais contrôlé, il n’est jamais saisi');
+    assert.match(verifierChantierCreation({ nom: 'Villa', code: 'c'.repeat(41), client: '', adresse: '' }), /code est trop long/, 'A40 : le code se saisit à la création, sa longueur est contrôlée');
     for (const c of SAISIES) assert.equal(verifierChantierCreation(c), verifierChantierOrigine(complet(c), true), JSON.stringify(c).slice(0, 60));
   });
 
   test('PC2 corps de `creer_chantier` : statut « en préparation », seulement les champs remplis ; identique au module Chantiers', () => {
     assert.equal(STATUT_NOUVEAU_CHANTIER, 'en_preparation');
     assert.deepEqual(corpsCreationChantier({ nom: ' Villa ', code: '', client: '', adresse: '' }), { nom: 'Villa', statut: 'en_preparation' });
-    assert.deepEqual(corpsCreationChantier({ nom: 'Villa', code: 'CH-9', client: '', adresse: '' }), { nom: 'Villa', statut: 'en_preparation' }, 'A40 : jamais de code envoyé');
+    assert.deepEqual(corpsCreationChantier({ nom: 'Villa', code: ' CH-9 ', client: '', adresse: '' }), { nom: 'Villa', statut: 'en_preparation', code: 'CH-9' }, 'A40 : le code tapé à la création part');
     for (const c of SAISIES.slice(0, 2)) assert.deepEqual(corpsCreationChantier(c), corpsCreationOrigine(complet(c)));
   });
 

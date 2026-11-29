@@ -472,6 +472,13 @@ try {
     assert.equal(refus, null, 'sans code : la modification passe');
     assert.equal(admin(`select code || '|' || client from public.chantiers where id = '${a1.ch}'`), `${code}|Client A40`);
   });
+  await verifier('A40 bis création : /action/creer_chantier accepte un code choisi (facultatif) ; ensuite il ne change plus', async () => {
+    const c = await appel('POST', '/action/creer_chantier', NAV('lea'), { nom: 'Chantier A40 code choisi', code: 'A40-PORTE' });
+    assert.equal(c.statut, 200, JSON.stringify(c.json));
+    assert.equal(admin(`select code from public.chantiers where id = '${c.json.chantier_id}'`), 'A40-PORTE');
+    const m = await appel('POST', '/action/modifier_chantier', NAV('lea'), { id: c.json.chantier_id, champs: { code: 'A40-AUTRE' } });
+    assert.equal(m.statut, 409, JSON.stringify(m.json));
+  });
   await verifier('A1-4 articles : valider_rapprochement, dissocier (écran), suggestion de n8n refusée (assistant Claude) puis reprise (écran) ; valide_par et refuse_par = l’e-mail', async () => {
     const art = admin(`select id from public.articles_fournisseur where fournisseur_id = '${i6.four}' order by cree_le, id limit 1`);
     const v = await appel('POST', '/action/valider_rapprochement', NAV('lea'), { article_fournisseur_id: art, article_reference_id: refV5, coefficient: 2 });

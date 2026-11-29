@@ -1,6 +1,6 @@
 -- 27 : le code d'un chantier ne se modifie jamais (migration 025, A40, décision de Jérôme du 29/11/2026). Données INVENTÉES (espaces espace-a / espace-b,
 -- e-mails @exemple.test). Numéro 27 : le 26 est pris par une PR encore ouverte (IBAN malgré l'alerte).
--- A40-6 : à la création sans code, la base donne CH-0001, CH-0002… (par espace).
+-- A40-6 : à la création sans code, la base donne CH-0001, CH-0002… (par espace) ; avec un code choisi, il est gardé (A40-6 bis).
 -- A40-7 : modifier_chantier avec un autre code → refus cle_metier_figee ; avec le même code → permis ; sans code → le reste se modifie.
 -- A40-8 : une écriture directe (rôle porte, puis robot_reflets = n8n) qui change le code → refus ; archiver ne touche pas au code.
 -- A40-9 : une migration (app.utilisateur = 'migration') jouée par le compte propriétaire peut réécrire ; sous le rôle porte, non.
@@ -23,6 +23,16 @@ begin
   perform pg_temp.egal(
     substring((select code from public.chantiers where id = v2) from 4)::int - substring((select code from public.chantiers where id = v1) from 4)::int,
     1, 'A40-6 : le code suivant');
+end $$;
+
+-- A40-6 bis (décision prise seul, à confirmer par Jérôme) : à la création, un code choisi est accepté tel quel ; ensuite il ne change plus.
+do $$
+declare v3 uuid;
+begin
+  v3 := public.creer_chantier('Chantier A40 trois', 'A40-CHOISI', null, null, null, 'en_preparation', null, null, 'alice-a40@exemple.test');
+  perform pg_temp.egal((select code from public.chantiers where id = v3), 'A40-CHOISI', 'A40-6 bis : le code choisi à la création est gardé');
+  perform pg_temp.doit_echouer(format('select public.modifier_chantier(%L, %L, %L)', v3, '{"code":"A40-AUTRE"}', 'alice-a40@exemple.test'), 'cle_metier_figee');
+  perform pg_temp.egal((select code from public.chantiers where id = v3), 'A40-CHOISI', 'A40-6 bis : puis il ne change plus');
 end $$;
 
 -- ------------------------------------------------------------------ A40-7 : modifier_chantier

@@ -1337,18 +1337,18 @@ test('PC1 bis la base dit « chantiers.creer = false » : « + Chantier » est c
   await capturer(page, info, 'PC1-bis-sans-plus-chantier');
 });
 
-test('PC2 formulaire « Nouveau chantier » : nom, code (A40 : « Attribué automatiquement », jamais saisi), client, adresse ; le nom est obligatoire ; « Annuler » ramène à la liste sans rien écrire', async ({ page }, info) => {
+test('PC2 formulaire « Nouveau chantier » : nom, code (A40 : facultatif, « ne pourra plus être changé »), client, adresse ; le nom est obligatoire ; « Annuler » ramène à la liste sans rien écrire', async ({ page }, info) => {
   await ouvrirAppli(page);
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirVolet(page);
   await nouveauChantier(page);
   await expect(volet(page).locator('[data-role="volet-onglets"]')).toHaveCount(0); // « ← » et la croix seulement
-  await expect(fiche(page).locator('dt')).toHaveText(['Nom', 'Code', 'Client', 'Adresse']);
-  await expect(fiche(page).locator('input, textarea')).toHaveCount(3);
-  await expect(fiche(page).locator('[data-champ="code"]')).toHaveCount(0);
-  await expect(fiche(page).locator('[data-valeur="code"]')).toHaveText('Attribué automatiquement');
-  await expect(fiche(page).locator('[data-role="cadenas"]')).toHaveCount(1);
-  await expect(fiche(page).locator('[data-ligne="code"] [data-role="cadenas"]')).toHaveAttribute('aria-label', /ne change jamais/);
+  await expect(fiche(page).locator('dt')).toHaveText(['Nom', 'Code (facultatif, ne pourra plus être changé)', 'Client', 'Adresse']);
+  await expect(fiche(page).locator('input, textarea')).toHaveCount(4);
+  await expect(fiche(page).locator('[data-champ="code"]')).toBeVisible(); // A40 : le code se tape encore à la création (décision prise seul, à confirmer par Jérôme)
+  await expect(fiche(page).locator('[data-champ="code"]')).toBeEditable();
+  await expect(fiche(page).locator('[data-champ="code"]')).toHaveAttribute('placeholder', 'Facultatif');
+  await expect(fiche(page).locator('[data-role="cadenas"]')).toHaveCount(0);
   await capturer(page, info, 'PC2-formulaire-nouveau-chantier');
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
   await expect(fiche(page).locator('[data-erreur="fiche"]')).toHaveText('Le nom du chantier est obligatoire.');
@@ -1409,14 +1409,17 @@ test('PC4 refus de la base ou de n8n : le message clair sous le formulaire, la s
   await nouveauChantier(page);
   await fiche(page).locator('[data-champ="nom"]').fill('Maison fictive refusée');
   await fiche(page).locator('[data-champ="client"]').fill('Client fictif refusé');
+  await fiche(page).locator('[data-champ="code"]').fill('CH-1');
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
   await expect(fiche(page).locator('[data-erreur="fiche"]')).toHaveText('Ce chantier existe déjà : choisis un autre nom.');
   await expect(volet(page)).toHaveAttribute('data-vue', 'nouveau');
   await expect(fiche(page).locator('[data-champ="nom"]')).toHaveValue('Maison fictive refusée');
   await expect(fiche(page).locator('[data-champ="client"]')).toHaveValue('Client fictif refusé');
+  await expect(fiche(page).locator('[data-champ="code"]')).toHaveValue('CH-1');
   await expect(fiche(page).locator('[data-action="enregistrer-fiche"]')).toBeEnabled();
   await capturer(page, info, 'PC4-refus-formulaire-garde');
   await page.evaluate(() => { window.__faux.refusChantier = null; });
+  await fiche(page).locator('[data-champ="code"]').fill('');
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Maison fictive refusée');
 });

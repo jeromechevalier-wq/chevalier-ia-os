@@ -73,10 +73,13 @@ describe('formulaire', () => {
   });
   test('corpsCreationChantier : seulement les champs remplis, jamais date_fin_reelle', () => {
     expect(L.corpsCreationChantier(champs({ nom: ' A ' }))).toEqual({ nom: 'A', statut: 'en_preparation' });
-    expect(L.corpsCreationChantier(champs({ nom: 'A', budget_ht: '10,5', date_debut: '2026-01-02' }))).toEqual({ nom: 'A', statut: 'en_preparation', budget_ht: 10.5, date_debut: '2026-01-02' });
+    expect(L.corpsCreationChantier(champs({ nom: 'A', code: 'X', budget_ht: '10,5', date_debut: '2026-01-02' }))).toEqual({ nom: 'A', statut: 'en_preparation', code: 'X', budget_ht: 10.5, date_debut: '2026-01-02' });
   });
-  test('A40-1 corpsCreationChantier : jamais de code envoyé, même si un code traîne dans la saisie', () => {
-    expect(L.corpsCreationChantier(champs({ nom: 'A', code: 'CH-9999' }))).toEqual({ nom: 'A', statut: 'en_preparation' });
+  test('A40-1 création : le code reste facultatif et saisissable (vide = la base l’attribue) ; sa longueur est contrôlée à la création seulement', () => {
+    expect(L.corpsCreationChantier(champs({ nom: 'A', code: ' MON-CODE ' }))).toEqual({ nom: 'A', statut: 'en_preparation', code: 'MON-CODE' });
+    expect(L.corpsCreationChantier(champs({ nom: 'A', code: '   ' }))).toEqual({ nom: 'A', statut: 'en_preparation' });
+    expect(L.verifierChantier(champs({ nom: 'A', code: 'c'.repeat(41) }), true)).toMatch(/code est trop long/);
+    expect(L.verifierChantier(champs({ nom: 'A', code: 'c'.repeat(41) }), false)).toBeNull();
   });
   test('A40-2 champsModifies : un code changé n’est jamais envoyé (seuls les autres champs partent)', () => {
     const c = ch();

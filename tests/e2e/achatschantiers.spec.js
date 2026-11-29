@@ -223,20 +223,31 @@ const enGris = (loc) => loc.evaluate((e) => {
   const nom = getComputedStyle(document.querySelector('[data-role="formulaire-chantier"] [data-champ="nom"]'));
   return s.color !== nom.color && s.backgroundColor !== nom.backgroundColor;
 });
-test('A40-3 création : la case Code n\'est pas saisissable, affiche « Attribué automatiquement », et aucun code n\'est envoyé', async ({ page }, info) => {
+// Décision prise seul (à confirmer par Jérôme) : à la création, le code reste saisissable et facultatif ; seule la modification après création est interdite.
+test('A40-3 création : la case Code est visible et saisissable (« Code (facultatif, ne pourra plus être changé) ») ; vide, aucun code n\'est envoyé', async ({ page }, info) => {
   await ouvrir(page);
   await page.locator('[data-action="nouveau-chantier"]').click();
   const code = champ(page, 'code');
-  await expect(code).toHaveValue('Attribué automatiquement');
-  await expect(code).not.toBeEditable();
-  await expect(code).toHaveAttribute('aria-readonly', 'true');
-  expect(await enGris(code)).toBe(true);
-  await expect(page.locator('[data-role="chantier-code"] [data-role="cadenas"]')).toHaveAttribute('aria-label', /ne change jamais/);
+  await expect(code).toBeVisible();
+  await expect(code).toBeEditable();
+  await expect(code).toHaveValue('');
+  await expect(page.locator('[data-role="formulaire-chantier"] label:has([data-champ="code"]) .etiquette')).toContainText('Code (facultatif, ne pourra plus être changé)');
+  await expect(page.locator('[data-role="chantier-code"]')).toHaveCount(0); // pas de case grise à la création
   await champ(page, 'nom').fill('Maison Code');
   await capturer(page, info, 'A40-3-creation-code');
   await page.locator('[data-action="enregistrer-chantier"]').click();
   await expect(page.locator('.toast')).toContainText('Chantier créé');
   expect(await appelsActions(page)).toEqual([{ nom: 'Maison Code', statut: 'en_preparation', action: 'creer_chantier' }]);
+});
+
+test('A40-3 bis création : un code tapé à la création est envoyé à creer_chantier', async ({ page }) => {
+  await ouvrir(page);
+  await page.locator('[data-action="nouveau-chantier"]').click();
+  await champ(page, 'nom').fill('Maison Code Choisi');
+  await champ(page, 'code').fill(' MON-CODE ');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier créé');
+  expect(await appelsActions(page)).toEqual([{ nom: 'Maison Code Choisi', statut: 'en_preparation', code: 'MON-CODE', action: 'creer_chantier' }]);
 });
 
 test('A40-4 modification : le code s\'affiche en gris, en lecture seule, et n\'est jamais envoyé', async ({ page }, info) => {

@@ -105,12 +105,14 @@ const dateExiste = (v) => {
 
 /**
  * Contrôle de forme avant l'envoi (le serveur refait les mêmes). Phrase française, ou null si tout va bien.
- * `creation` : gardé pour les appelants (création et modification ont aujourd'hui les mêmes contrôles). Le code n'est jamais contrôlé ici : il n'est jamais saisi (A40).
+ * `creation` : à la création, le code est facultatif (vide = la base l'attribue) et seule sa longueur est contrôlée ; en modification il n'est jamais contrôlé
+ * ni envoyé (A40 : il ne change jamais après la création).
  */
 export function verifierChantier(c, creation) {
   const nom = c.nom.trim();
   if (!nom) return 'Le nom du chantier est obligatoire.';
   if (nom.length > LIMITES_CHANTIER.nom) return `Le nom est trop long (${LIMITES_CHANTIER.nom} caractères au maximum).`;
+  if (creation && c.code.trim().length > LIMITES_CHANTIER.code) return `Le code est trop long (${LIMITES_CHANTIER.code} caractères au maximum).`;
   if (c.client.trim().length > LIMITES_CHANTIER.client) return `Le client est trop long (${LIMITES_CHANTIER.client} caractères au maximum).`;
   if (c.adresse.trim().length > LIMITES_CHANTIER.adresse) return `L’adresse est trop longue (${LIMITES_CHANTIER.adresse} caractères au maximum).`;
   if (Number.isNaN(lireBudget(c.budget_ht))) return 'Le budget doit être un nombre positif ou nul, avec au plus 2 décimales (par exemple 12 500,50).';
@@ -120,9 +122,10 @@ export function verifierChantier(c, creation) {
   return null;
 }
 
-/** Corps de `creer_chantier` : clés à plat (liste blanche du serveur), seulement les champs remplis. Jamais d'identité, jamais `date_fin_reelle`, jamais de code (A40 : la base l'attribue). */
+/** Corps de `creer_chantier` : clés à plat (liste blanche du serveur), seulement les champs remplis. Jamais d'identité, jamais `date_fin_reelle`. Le code est facultatif : vide = la base l'attribue (CH-0001…) ; ensuite il ne change jamais (A40). */
 export function corpsCreationChantier(c) {
   const corps = { nom: c.nom.trim(), statut: c.statut };
+  if (c.code.trim()) corps.code = c.code.trim();
   if (c.client.trim()) corps.client = c.client.trim();
   if (c.adresse.trim()) corps.adresse = c.adresse.trim();
   const b = lireBudget(c.budget_ht);

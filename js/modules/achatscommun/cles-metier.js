@@ -9,6 +9,8 @@ export const PHRASE_SIRET = 'Le SIRET d\'une agence se remplit une fois ; ensui
 export const PHRASE_ARTICLE_FOURNISSEUR = 'La référence, la désignation et l\'unité viennent des factures du fournisseur : elles ne se modifient pas.';
 /** A40 (décision de Jérôme du 29/11/2026, migration 025) : le code d'un chantier (CH-0001…) est donné par la base et ne change jamais. */
 export const PHRASE_CODE_CHANTIER = 'Le code d\'un chantier est donné à sa création ; ensuite il ne change jamais.';
+/** A40 (décision prise seul, à confirmer par Jérôme) : à la création, le code reste saisissable (facultatif ; vide = la base le donne). Libellé commun aux deux écrans. */
+export const LIBELLE_CODE_CREATION = 'Code (facultatif, ne pourra plus être changé)';
 
 const fige = (modifiable, phrase) => Object.freeze({ modifiable, phrase });
 
