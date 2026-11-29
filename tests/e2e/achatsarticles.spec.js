@@ -47,9 +47,10 @@ const DONNEES = () => ({
 });
 
 /** Faux réseau + badge simulés dans la page (avant son chargement). `pannes` : tables qui répondent une erreur ; `pannesUneFois` : tables dont la PREMIÈRE lecture seulement échoue (base occupée) ;
- *  `refus` : actions refusées par le serveur ; `delaiIA` : durée du faux travail de l'IA. */
-async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pannesUneFois = [], refus = {}, delaiIA = 300 } = {}) {
-  await page.addInitScript(({ tables: t0, pannes: p0, pannesUneFois: u0, refus: r0, delaiIA: d0 }) => {
+ *  `refus` : actions refusées par le serveur ; `delaiIA` : durée du faux travail de l'IA ;
+ *  `retardEcriture` (A45) : le service répond « ok » tout de suite mais n'applique valider / refuser / reprendre / dissocier qu'après ce délai (ms) : la lecture rend d'abord l'état d'avant. */
+async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pannesUneFois = [], refus = {}, delaiIA = 300, retardEcriture = 0 } = {}) {
+  await page.addInitScript(({ tables: t0, pannes: p0, pannesUneFois: u0, refus: r0, delaiIA: d0, retard: rt }) => {
     const tables = JSON.parse(JSON.stringify(t0));
     const etat = { pannes: new Set(p0), pannesUneFois: new Set(u0), refus: r0, appels: [], lectures: [] };
     window.__base = { tables, etat };
@@ -89,6 +90,13 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
         tables.articles_reference.find((r) => r.id === c.article_reference_id).nom = c.nom; return { ok: true, article_reference_id: c.article_reference_id };
       },
     };
+    // A45 : écritures appliquées en retard (le service a répondu « ok » avant que la lecture voie le changement).
+    const DIFFERABLES = new Set(['valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement']);
+    const executer = (nom, c) => {
+      if (!rt || !DIFFERABLES.has(nom)) return actions[nom](c);
+      setTimeout(() => actions[nom](c), rt);
+      return { ok: true };
+    };
     const fetchImpl = async (url, init) => {
       const u = new URL(url);
       if (u.pathname.startsWith('/rest/v1/rpc/')) return u.pathname.endsWith('demander_ticket_n8n') ? rep(200, `ticket-${ticket += 1}`) : rep(200, []);
@@ -118,7 +126,7 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
         const c = nomAction === 'renommer_reference' ? { ...champs, article_reference_id: id } : { ...champs, ...(id === undefined ? {} : { id }) };
         etat.appels.push({ action: nomAction, ...c, voie: 'porte' });
         if (etat.refus[nomAction]) return rep(400, { code: 'refus_essai', message: etat.refus[nomAction] });
-        const r = actions[nomAction](c);
+        const r = executer(nomAction, c);
         return r.statut ? rep(r.statut, { code: r.corps.code, message: r.corps.erreur }) : rep(200, r);
       }
       // Webhooks (n8n) : le corps est l'action et ses champs.
@@ -132,11 +140,11 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
       }
       etat.appels.push(corps);
       if (etat.refus[corps.action]) return rep(409, { erreur: etat.refus[corps.action], code: 'refus_essai' });
-      const r = actions[corps.action](corps);
+      const r = executer(corps.action, corps);
       return r.statut ? rep(r.statut, r.corps) : rep(200, r);
     };
     window.__accesBase = { jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' }, fetchImpl };
-  }, { tables, pannes, pannesUneFois, refus, delaiIA });
+  }, { tables, pannes, pannesUneFois, refus, delaiIA, retard: retardEcriture });
 }
 async function ouvrirEcran(page, options = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE(options.adresseBase));
@@ -224,7 +232,7 @@ test('A1-11 E4 rapprocher deux articles libres (tout par la porte) : cases, barr
   await capturer(page, info, 'E4-fenetre');
   await enregistrer(page).click();
   await expect(fenetre(page)).toHaveCount(0);
-  await expect(page.locator('#toasts')).toContainText('Association enregistrée.');
+  await expect(page.locator('#toasts')).toContainText('2 articles rapprochés.');
   await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toContainText('Groupe « Vis inox 4x40 boîte » · 2');
   expect(await appels(page)).toEqual(['creer_article_reference', 'valider_rapprochement', 'valider_rapprochement']);
   const corps = await page.evaluate(() => window.__appels.filter((a) => a.action === 'valider_rapprochement').map((a) => [a.article_fournisseur_id, a.coefficient]));
@@ -257,9 +265,10 @@ test('E5 refuser une suggestion de groupe (décocher dans la fenêtre), puis « 
   await expect(fenetre(page).locator('li[data-article="a6"]')).toContainText('suggéré par l’IA');
   await capturer(page, info, 'E5-suggestion');
   await fenetre(page).locator('li[data-article="a6"] input[type=checkbox]').uncheck();
-  await expect(fenetre(page).locator('.fa-message')).toContainText('l’association sera défaite');
+  await expect(fenetre(page).locator('.fa-message')).toHaveText(''); // A45-3 : un seul texte, celui de l'encadré
   await enregistrer(page).click(); // première demande : confirmation (jamais d'écriture sans « Tu confirmes ? »)
-  await expect(fenetre(page).locator('.avertissement-fort')).toContainText('Tu confirmes ?');
+  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Le groupe sera défait : les 2 suggestions de l’IA sont refusées. Tu confirmes ?');
+  await expect(enregistrer(page)).toHaveText('Oui, défaire le groupe');
   await capturer(page, info, 'E5-confirmation');
   await page.waitForTimeout(500);
   await enregistrer(page).click();
@@ -306,8 +315,8 @@ test('E7 filtre « Rapprochés » seul : une ligne par association ; un clic ouv
   await expect(fenetre(page).locator('li[data-article]')).toHaveCount(2);
   await expect(fenetre(page).locator('li[data-article="a2"] .dg-lieu')).toContainText('Agence Nord'); // villes d'achat lues dans la vue des prix
   await expect(fenetre(page).locator('li[data-article="a1"]')).toContainText('validé');
-  await expect(enregistrer(page)).toBeDisabled(); // rien n'a changé : « Rien à enregistrer. »
-  await expect(fenetre(page).locator('.fa-message')).toHaveText('Rien à enregistrer.');
+  await expect(enregistrer(page)).toBeDisabled(); // rien n'a changé : la phrase est dite sous le bouton (A45-2)
+  await expect(fenetre(page).locator('[data-role="assoc-rien"]')).toHaveText('Ces articles sont déjà rapprochés : rien à enregistrer.');
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'E7-fenetre');
   await page.locator('[data-action="assoc-retour"]').click();
@@ -372,8 +381,8 @@ const DONNEES_A37 = () => {
 };
 async function defaireAvecConfirmation(page, decocher) {
   for (const id of decocher) await fenetre(page).locator(`li[data-article="${id}"] input[type=checkbox]`).uncheck();
-  await expect(fenetre(page).locator('.fa-message')).toContainText('l’association sera défaite');
   await enregistrer(page).click();
+  await expect(fenetre(page).locator('.avertissement-fort')).toContainText('Le groupe sera défait');
   await expect(fenetre(page).locator('.avertissement-fort')).toContainText('Tu confirmes ?');
   await page.waitForTimeout(500);
   await enregistrer(page).click();
@@ -420,6 +429,115 @@ test('A37-5 cas d’erreur : les villes restent illisibles après le second essa
   await page.locator('[data-filtre="valide"]').click();
   await page.locator('tr[data-association="r1"] .pastille-rapprochement').click();
   await expect(fenetre(page).getByText('Villes indisponibles')).toBeVisible();
-  await expect(fenetre(page).locator('.fa-message')).toHaveText('Rien à enregistrer.');
+  await expect(fenetre(page).locator('[data-role="assoc-rien"]')).toHaveText('Ces articles sont déjà rapprochés : rien à enregistrer.');
   expect(await page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_td_prix_lignes').length)).toBe(2);
+});
+
+// A45 (29/11/2026) : défauts vus en vrai sur l'écran Articles. Le service qui écrit répond « ok » avant que la lecture voie le changement (`retardEcriture`) :
+// l'écran doit montrer tout de suite l'état confirmé, puis relire jusqu'à le voir (comme l'écran Examiner, A30).
+const RETARD_MS = 2000;
+const basePrete = (page, fn) => expect.poll(() => page.evaluate(fn), { timeout: 8000 });
+
+test('A45-1 rapprocher 2 articles avec un service lent : liste et compteurs à jour tout de suite, cases décochées, barre fermée, « 2 articles rapprochés. »', async ({ page }, info) => {
+  await ouvrirEcran(page, { retardEcriture: RETARD_MS });
+  await page.locator('[data-filtre="a_rapprocher"]').click();
+  await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('vis');
+  await expect(page.locator('tr[data-article]')).toHaveCount(2);
+  await ligne(page, 'a3').locator('input[type=checkbox]').check();
+  await ligne(page, 'a4').locator('input[type=checkbox]').check();
+  await page.locator('[data-action="ouvrir-association"]').click();
+  const coefs = page.locator('[data-role="assoc-coef"]');
+  await coefs.nth(0).fill('1');
+  await coefs.nth(1).fill('0,5');
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  // Avant que la base n'ait appliqué l'écriture (2 s) : l'écran montre déjà l'état confirmé.
+  await expect(page.locator('#toasts')).toContainText('2 articles rapprochés.', { timeout: 1500 });
+  await expect(page.locator('[data-filtre="a_rapprocher"] .filtre-rapide-nombre')).toHaveText('0', { timeout: 1500 });
+  await expect(page.locator('.compteur-liste')).toContainText('4 rapprochés', { timeout: 1500 });
+  await expect(page.locator('tr[data-article]')).toHaveCount(0, { timeout: 1500 }); // filtre « À rapprocher » : les 2 lignes en sortent
+  await expect(page.locator('.barre-action-articles')).toBeHidden();
+  await capturer(page, info, 'A45-1-rapprochement');
+  // Puis la base rattrape : la liste reste juste (jamais l'ancien état), et sans filtre les 2 lignes sont dans le groupe, décochées.
+  await basePrete(page, () => window.__base.tables.rapprochements_articles.filter((r) => ['a3', 'a4'].includes(r.article_fournisseur_id)).length).toBe(2);
+  await page.waitForTimeout(1500);
+  await expect(page.locator('[data-filtre="a_rapprocher"] .filtre-rapide-nombre')).toHaveText('0');
+  await page.locator('[data-filtre="a_rapprocher"]').click();
+  await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toContainText('Groupe « Vis inox 4x40 boîte » · 2');
+  await expect(ligne(page, 'a3').locator('input[type=checkbox]')).not.toBeChecked();
+  await expect(ligne(page, 'a4').locator('input[type=checkbox]')).not.toBeChecked();
+  await expect(page.locator('.barre-action-articles')).toBeHidden();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A45-1-liste-rechargee');
+});
+
+test('A45-1 refuser puis reprendre une suggestion avec un service lent : « Refusé » puis « À valider » tout de suite', async ({ page }) => {
+  await ouvrirEcran(page, { retardEcriture: RETARD_MS });
+  await ligne(page, 'a5').locator('.pastille-rapprochement').click();
+  await fenetre(page).locator('li[data-article="a6"] input[type=checkbox]').uncheck();
+  await enregistrer(page).click();
+  await page.waitForTimeout(500);
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toHaveText('Refusé', { timeout: 1500 });
+  await expect(page.locator('[data-filtre="suggere"] .filtre-rapide-nombre')).toHaveText('0', { timeout: 1500 });
+  await basePrete(page, () => window.__base.tables.suggestions_refusees.filter((r) => ['a5', 'a6'].includes(r.article_fournisseur_id)).length).toBe(2);
+  await page.waitForTimeout(1500);
+  // Les deux suggestions reprises (une suggestion seule n'est pas un groupe : elle se montre « À rapprocher », règle du 24/11/2026).
+  await ligne(page, 'a5').locator('[data-action="reprendre"]').click();
+  await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toHaveText('À rapprocher', { timeout: 1500 });
+  await ligne(page, 'a6').locator('[data-action="reprendre"]').click();
+  await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toContainText('À valider', { timeout: 1500 });
+  await expect(ligne(page, 'a6').locator('.pastille-rapprochement')).toContainText('À valider', { timeout: 1500 });
+  await basePrete(page, () => window.__base.tables.rapprochements_articles.filter((r) => ['a5', 'a6'].includes(r.article_fournisseur_id)).length).toBe(2);
+  await page.waitForTimeout(1500);
+  await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toContainText('À valider');
+});
+
+test('A45-2 fenêtre rouverte depuis une liste périmée : « Ces articles sont déjà rapprochés : rien à enregistrer. » sous le bouton, et « existe déjà avec 2 articles »', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toHaveText('À rapprocher'); // la liste est lue
+  // Quelqu'un (ou un autre onglet) vient de rapprocher a3 et a4 : la liste de l'écran ne le sait pas encore.
+  await page.evaluate(() => {
+    const t = window.__base.tables;
+    t.articles_reference.push({ id: 'r-vis', nom: 'Vis inox 4x40 boîte', unite_reference: 'u', actif: true });
+    for (const a of ['a3', 'a4']) t.rapprochements_articles.push({ article_fournisseur_id: a, article_reference_id: 'r-vis', coefficient: 1, valide_le: '2026-11-29T10:00:00Z', valide_par: 'Essai', suggere_par_ia: false });
+  });
+  await ligne(page, 'a3').locator('input[type=checkbox]').check();
+  await ligne(page, 'a4').locator('input[type=checkbox]').check();
+  await page.locator('[data-action="ouvrir-association"]').click();
+  await expect(fenetre(page).locator('[data-role="assoc-rien"]')).toHaveText('Ces articles sont déjà rapprochés : rien à enregistrer.');
+  await expect(fenetre(page).locator('[data-role="assoc-rien"]')).toBeVisible();
+  await expect(enregistrer(page)).toBeDisabled();
+  await expect(fenetre(page).getByText('ont changé depuis')).toHaveCount(0);
+  await expect(fenetre(page)).toContainText('« Vis inox 4x40 boîte » existe déjà avec 2 articles.');
+  await expect(fenetre(page)).not.toContainText('sans article');
+  await expect(fenetre(page).locator('li[data-article="a3"]')).toContainText('validé');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A45-2-deja-rapproches');
+  expect(await appels(page)).toEqual([]);
+});
+
+test('A45-3 décocher jusqu’à 1 article : un seul texte (l’encadré), « Retour » et « Oui, défaire le groupe », aucune mention d’« Annuler »', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  await page.locator('[data-filtre="valide"]').click();
+  await page.locator('tr[data-association="r1"] .pastille-rapprochement').click();
+  await fenetre(page).locator('li[data-article="a2"] input[type=checkbox]').uncheck();
+  await expect(fenetre(page).locator('.fa-message')).toHaveText('');
+  await enregistrer(page).click();
+  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Le groupe sera défait : les 2 articles redeviennent libres. Tu confirmes ?');
+  await expect(fenetre(page).locator('.fa-message')).toHaveText('');
+  await expect(page.locator('[data-action="assoc-retour"]')).toHaveText('Retour');
+  await expect(enregistrer(page)).toHaveText('Oui, défaire le groupe');
+  const texte = await fenetre(page).innerText();
+  expect(texte).not.toMatch(/Annuler|bandeau/i);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A45-3-defaire');
+  await page.locator('[data-action="assoc-retour"]').click();
+  await expect(fenetre(page).locator('.avertissement-fort')).toBeHidden();
+  await enregistrer(page).click();
+  await page.waitForTimeout(500);
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await expect(page.locator('tr[data-association="r1"]')).toHaveCount(0);
 });
