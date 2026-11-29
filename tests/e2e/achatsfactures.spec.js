@@ -37,7 +37,7 @@ const NB_LIGNES = { a1: 3, a12: 1 };
  * Les appels reçus sont gardés dans window.__appels ; les données vivent dans window.__faux (les actions les modifient comme le ferait n8n).
  */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque }) => {
+  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches }) => {
     const faux = { factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus };
     window.__faux = faux;
     window.__appels = [];
@@ -59,7 +59,8 @@ async function poserFauxReseau(page, options = {}) {
         return tronque ? rep(lignes, 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${faux.factures.length + 5000}` }) : liste(lignes);
       }
       if (u.pathname === '/rest/v1/chantiers') return liste(faux.chantiers);
-      if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste([]);
+      if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste(agences ?? []);
+      if (u.pathname === '/rest/v1/fournisseurs') return liste(fiches ?? []); // aucune fiche : le filtre garde le nom lu sur chaque facture (A38)
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste([]);
       if (u.pathname === '/rest/v1/lignes_facture') {
         const ids = (u.searchParams.get('facture_id') ?? '').replace(/^in\.\(|\)$/g, '').split(',').map((x) => x.replace(/"/g, '')).filter(Boolean);
@@ -93,7 +94,7 @@ async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, ...options });
+  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, agences: [], fiches: null, ...options });
 }
 const appels = (page) => page.evaluate(() => window.__appels);
 const appelsActions = async (page) => (await appels(page)).filter((a) => a.chemin === '/actions').map((a) => a.corps);
@@ -173,6 +174,7 @@ test('F3 vue Liste : le tableau, le tri par en-tête, la recherche sans accents 
   // Filtre par fournisseur.
   await page.locator('[data-action="filtres"]').click();
   await expect(page.getByRole('dialog')).toBeVisible();
+  await page.locator('[data-filtre="fournisseurs"] [data-action="ouvrir-liste-a-cases"]').click(); // 10 fournisseurs : liste déroulante à cases (A38)
   await page.locator('[data-filtre="fournisseurs"]').getByRole('checkbox', { name: 'Loxbel Location' }).check();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Appliquer' })).toBeEnabled();
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
@@ -271,6 +273,7 @@ test('F6 favoris : l\'étoile de la fenêtre « Filtres » met un fournisseur en
   await ouvrir(page, { favoris: [{ genre: 'chantier', cle: 'c2' }] });
   await page.locator('[data-action="filtres"]').click();
   const fournisseurs = page.locator('[data-filtre="fournisseurs"]');
+  await fournisseurs.locator('[data-action="ouvrir-liste-a-cases"]').click(); // 10 fournisseurs : liste déroulante à cases (A38)
   const etoileFerro = fournisseurs.locator('.ligne-favori', { hasText: 'Ferronnerie du Verdon' }).locator('.bouton-etoile');
   await expect(etoileFerro).not.toHaveClass(/est-favori/);
   await etoileFerro.click();
@@ -387,4 +390,86 @@ test('F16 si la relecture après un archivage échoue, un avis dit que la liste 
   await page.getByRole('dialog').getByRole('button', { name: 'Archiver' }).click();
   await expect(page.locator('[data-role="factures-avis"]')).toContainText('n’a pas pu être relue');
   await expect(page.locator('[data-etat="erreur"]')).toHaveCount(0); // l'écran garde ce qui était affiché
+});
+
+// ---------------------------------------------------------------- A38 (29/11/2026) : fenêtre « Filtres » sans boîte qui défile ; fournisseur regroupé par fiche.
+/** Éléments de la fenêtre ouverte qui défilent eux-mêmes (hors la fenêtre et son corps) : il n'en faut aucun. */
+const boitesQuiDefilent = (page) => page.evaluate(() => {
+  const boite = document.querySelector('.dialogue-filtres');
+  return [...boite.querySelectorAll('*')].filter((el) => {
+    if (el.classList.contains('dialogue-corps')) return false;
+    const s = getComputedStyle(el);
+    return /(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 1;
+  }).map((el) => el.className || el.tagName);
+});
+
+test('A38-1 la fenêtre « Filtres » n\'a aucune boîte qui défile : chaque groupe s\'affiche en entier, liste du fournisseur ouverte comprise', async ({ page }, info) => {
+  await ouvrir(page);
+  await page.locator('[data-action="filtres"]').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await boitesQuiDefilent(page)).toEqual([]);
+  await page.locator('[data-filtre="fournisseurs"] [data-action="ouvrir-liste-a-cases"]').click();
+  await expect(page.locator('[data-filtre="fournisseurs"] .liste-a-cases-options .case')).toHaveCount(10); // 10 fournisseurs hors archives (plus de 8)
+  for (const c of await page.locator('[data-filtre="fournisseurs"] .liste-a-cases-options .case').all()) await expect(c).toBeVisible(); // toutes là, aucune cachée dans une boîte
+  expect(await boitesQuiDefilent(page)).toEqual([]);
+  await capturer(page, info, 'A38-1-filtres-sans-defilement');
+});
+
+test('A38-2 un groupe de 8 valeurs ou moins (Chantier : 3) : cases en ligne, côte à côte, sans liste déroulante', async ({ page }, info) => {
+  await ouvrir(page);
+  await page.locator('[data-action="filtres"]').click();
+  const chantiers = page.locator('[data-filtre="chantiers"]');
+  await expect(chantiers.locator('.liste-a-cases')).toHaveCount(0);
+  await expect(chantiers.locator('.cases input[type="checkbox"]')).toHaveCount(3);
+  if (!estTelephone(page)) {
+    const [a, b] = await chantiers.locator('.ligne-favori').evaluateAll((els) => els.slice(0, 2).map((e) => e.getBoundingClientRect().top));
+    expect(Math.abs(a - b)).toBeLessThan(4); // sur la même ligne
+  }
+  await capturer(page, info, 'A38-2-cases-en-ligne');
+});
+
+test('A38-3 un groupe de plus de 8 valeurs (Fournisseur : 10) : liste « Toutes ▾ », « Rechercher » en haut, plusieurs choix', async ({ page }, info) => {
+  await ouvrir(page);
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await page.locator('[data-action="filtres"]').click();
+  const groupe = page.locator('[data-filtre="fournisseurs"]');
+  const bouton = groupe.locator('[data-action="ouvrir-liste-a-cases"]');
+  await expect(bouton).toHaveText('Toutes');
+  await expect(groupe.locator('.liste-a-cases-panneau')).toBeHidden();
+  await bouton.click();
+  await expect(bouton).toHaveAttribute('aria-expanded', 'true');
+  const recherche = groupe.getByRole('searchbox', { name: 'Rechercher : Fournisseur' });
+  await expect(recherche).toBeFocused();
+  await recherche.fill('ferro');
+  await expect(groupe.locator('.liste-a-cases-options .case:visible')).toHaveCount(1);
+  await groupe.getByRole('checkbox', { name: 'Ferronnerie du Verdon' }).check();
+  await recherche.fill('');
+  await groupe.getByRole('checkbox', { name: 'Loxbel Location' }).check();
+  await expect(bouton).toHaveText('2 choisies');
+  await capturer(page, info, 'A38-3-liste-a-cases-ouverte');
+  await page.keyboard.press('Escape'); // referme la liste, pas la fenêtre
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(groupe.locator('.liste-a-cases-panneau')).toBeHidden();
+  await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
+  await expect(page.locator('tr[data-facture]')).toHaveCount(3); // 2 Ferronnerie + 1 Loxbel
+  await expect(page.locator('.pastille-filtre')).toHaveCount(2);
+});
+
+test('A38-4 deux orthographes d\'un même fournisseur (même SIREN, même fiche) : UNE ligne au nom de la fiche, qui montre les factures des deux orthographes', async ({ page }, info) => {
+  const factures = LIGNES_TABLE().map((l) => (l.id === 'a14' ? { ...l, fournisseur: 'POINT Q MATERIAUX SAS' } : l.id === 'h9' ? { ...l, fournisseur: 'Point-Q' } : l));
+  await ouvrir(page, { factures, fiches: [{ id: 'fo1', siren: '500000005', nom: 'Point Q Matériaux' }] });
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await page.locator('[data-action="filtres"]').click();
+  const groupe = page.locator('[data-filtre="fournisseurs"]');
+  await groupe.locator('[data-action="ouvrir-liste-a-cases"]').click();
+  await expect(groupe.getByRole('checkbox', { name: /point/i })).toHaveCount(1);
+  await expect(groupe.getByRole('checkbox', { name: 'Point Q Matériaux' })).toHaveCount(1);
+  await groupe.getByRole('checkbox', { name: 'Point Q Matériaux' }).check();
+  await capturer(page, info, 'A38-4-fournisseur-par-fiche');
+  await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
+  await expect(page.locator('tr[data-facture]')).toHaveCount(3);
+  for (const id of ['a1', 'a14', 'h9']) await expect(ligne(page, id)).toHaveCount(1);
+  await expect(ligne(page, 'a14')).toContainText('POINT Q MATERIAUX SAS'); // la facture garde le nom lu : rien n'est modifié
+  const ecritures = (await appels(page)).filter((a) => a.methode && a.methode !== 'GET' && !a.chemin.includes('/rpc/'));
+  expect(ecritures).toEqual([]);
 });

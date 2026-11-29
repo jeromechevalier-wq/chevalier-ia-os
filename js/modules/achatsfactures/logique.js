@@ -54,6 +54,8 @@ export const SANS_FOURNISSEUR = 'Fournisseur inconnu';
 export const SANS_CHANTIER = 'Chantier non affecté';
 
 export const nomFournisseur = (f) => f.fournisseur?.trim() || SANS_FOURNISSEUR;
+/** Nom du fournisseur dans le filtre « Fournisseur » (A38, 29/11/2026) : celui de sa FICHE fournisseur (deux orthographes d'un même fournisseur = une seule ligne) ; sans fiche, le nom lu sur la facture. */
+export const nomFiltreFournisseur = (f) => f.fiche_fournisseur?.nom?.trim() || nomFournisseur(f);
 export const nomChantier = (f) => f.chantiers?.nom?.trim() || SANS_CHANTIER;
 
 // ---------------------------------------------------------------- montants (en centimes : jamais d'addition de nombres à virgule)
@@ -89,14 +91,14 @@ export const criteresActifs = (c) => nombreFiltres(c) > 0 || normaliser(c.recher
 export function correspondRecherche(f, recherche) {
   const mots = normaliser(recherche).split(/\s+/).filter(Boolean);
   if (!mots.length) return true;
-  const texte = normaliser(`${f.fournisseur ?? ''} ${f.numero ?? ''} ${f.chantiers?.nom ?? ''}`);
+  const texte = normaliser(`${f.fournisseur ?? ''} ${f.fiche_fournisseur?.nom ?? ''} ${f.numero ?? ''} ${f.chantiers?.nom ?? ''}`);
   return mots.every((m) => texte.includes(m));
 }
 
 export function filtrer(factures, c) {
   return factures.filter((f) => {
     if (!correspondRecherche(f, c.recherche)) return false;
-    if (c.fournisseurs.length && !c.fournisseurs.includes(nomFournisseur(f))) return false;
+    if (c.fournisseurs.length && !c.fournisseurs.includes(nomFiltreFournisseur(f))) return false;
     if (c.chantiers.length && !c.chantiers.includes(nomChantier(f))) return false;
     if (c.du || c.au) {
       const d = f.date_facture; // AAAA-MM-JJ : la comparaison de textes suffit. Une facture sans date ne passe pas une période.
@@ -110,7 +112,7 @@ export function filtrer(factures, c) {
 export function valeursDeFiltre(factures) {
   const tri = (a, b) => normaliser(a).localeCompare(normaliser(b), 'fr');
   return {
-    fournisseurs: [...new Set(factures.map(nomFournisseur))].sort(tri),
+    fournisseurs: [...new Set(factures.map(nomFiltreFournisseur))].sort(tri),
     chantiers: [...new Set(factures.map(nomChantier))].sort(tri),
   };
 }

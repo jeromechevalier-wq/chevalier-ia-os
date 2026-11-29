@@ -12,6 +12,7 @@ import { texteAcces } from '../achatscommun/etat.js';
 import { creerDonnees } from './donnees.js';
 import { fenetreAjout } from './fenetres.js';
 import { MESSAGE_DEJA_CONNUE } from './upload.js';
+import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { creerMagasinFavoris, favorisDeListe, clesParNom, cleEntreprise, ordonnerAvecFavoris, GENRE_CHANTIER, GENRE_ENTREPRISE } from './favoris.js';
 import { facturesCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
 import { calculerPastilles, PASTILLE_INCONNUE } from './pastilles.js';
@@ -19,7 +20,7 @@ import { boutonEtoile, selecteurTri, boutonFiltres, etatVide, etatErreur, charge
 import {
   CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, SANS_CHANTIER, SANS_FOURNISSEUR, STATUTS, VUES,
   actionArchivage, archiverPuisRelire, annulerArchivage, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue,
-  nomChantier, nomFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, selonVue, texteCompteur, texteTete, texteTri, textesArchivage,
+  nomChantier, nomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, selonVue, texteCompteur, texteTete, texteTri, textesArchivage,
   totaux, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS,
   MESSAGE_ERREUR_PAR_DEFAUT,
 } from './logique.js';
@@ -55,22 +56,38 @@ export function dessinerEtatAcces(zone, etat, relancer) {
 async function fenetreFiltres(criteres, valeurs, listes, magasin) {
   let brouillon = { ...criteres, fournisseurs: [...criteres.fournisseurs], chantiers: [...criteres.chantiers] };
   const erreurFavori = h('p', { class: 'erreur favori-erreur', role: 'alert', hidden: true });
+  // Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre. 8 valeurs ou moins : cases en ligne ; plus de 8 : liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
+  // Dans les deux cas, les favoris d'abord (avec leur étoile), puis les autres ; un trait fin les sépare dans la liste déroulante.
   const groupe = (cle, titre, toutes, favori, genre) => {
-    const zone = h('div', { class: 'filtre-liste', dataset: { filtre: cle } });
-    const dessiner = () => {
-      const { favoris, autres } = ordonnerAvecFavoris(toutes, (v) => favori.peut(v) && favori.est(v));
-      const ligne = (v) => h('div', { class: 'ligne-favori', dataset: { valeur: v } },
-        h('label', { class: 'case' },
-          h('input', { type: 'checkbox', checked: brouillon[cle].includes(v), onchange: (e) => { brouillon = { ...brouillon, [cle]: e.target.checked ? [...brouillon[cle], v] : brouillon[cle].filter((x) => x !== v) }; } }), v),
-        favori.peut(v) ? boutonEtoile({ favori: favori.est(v), libelle: v, surBascule: () => favori.basculer(v) }) : null);
-      remplir(zone,
-        toutes.length === 0 ? h('span', { class: 'aide' }, 'Aucun pour l’instant.') : null,
-        favoris.map(ligne),
-        favoris.length > 0 && autres.length > 0 ? h('hr', { class: 'favori-sep', 'aria-hidden': 'true' }) : null,
-        autres.map(ligne));
-    };
-    dessiner();
-    return { element: h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { genre } }, h('legend', { class: 'etiquette' }, titre), zone), dessiner };
+    const ordre = () => ordonnerAvecFavoris(toutes, (v) => favori.peut(v) && favori.est(v));
+    const etoile = (v) => (favori.peut(v) ? boutonEtoile({ favori: favori.est(v), libelle: v, surBascule: () => favori.basculer(v) }) : null);
+    const changer = (valeurs) => { brouillon = { ...brouillon, [cle]: valeurs }; };
+    let dessiner = () => {};
+    let corps;
+    if (toutes.length === 0) {
+      corps = h('span', { class: 'aide' }, 'Aucun pour l’instant.');
+    } else if (enListeDeroulante(toutes.length)) {
+      const options = () => {
+        const { favoris, autres } = ordre();
+        const enOption = (v) => ({ valeur: v, libelle: v });
+        return [...favoris.map(enOption), ...(favoris.length && autres.length ? [{ separateur: true }] : []), ...autres.map(enOption)];
+      };
+      const liste = listeACases({ libelle: titre, cle, options: options(), choisis: brouillon[cle], surChange: changer,
+        ligne: (o, label) => h('div', { class: 'ligne-favori', dataset: { valeur: o.valeur } }, label, etoile(o.valeur)) });
+      corps = liste.element;
+      dessiner = () => liste.redessiner(options());
+    } else {
+      corps = h('div', { class: 'cases cases-favoris' });
+      dessiner = () => {
+        const { favoris, autres } = ordre();
+        remplir(corps, [...favoris, ...autres].map((v) => h('div', { class: 'ligne-favori', dataset: { valeur: v } },
+          h('label', { class: 'case' },
+            h('input', { type: 'checkbox', checked: brouillon[cle].includes(v), dataset: { cle, valeur: v }, onchange: (e) => changer(e.target.checked ? [...brouillon[cle], v] : brouillon[cle].filter((x) => x !== v)) }), v),
+          etoile(v))));
+      };
+      dessiner();
+    }
+    return { element: h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { genre, filtre: cle } }, h('legend', { class: 'etiquette' }, titre), corps), dessiner };
   };
   const fournisseurs = groupe('fournisseurs', 'Fournisseur', valeurs.fournisseurs, listes.fournisseur, GENRE_ENTREPRISE);
   const chantiers = groupe('chantiers', 'Chantier', valeurs.chantiers, listes.chantier, GENRE_CHANTIER);
@@ -303,7 +320,7 @@ export function rendreEcran(conteneur) {
     const dansLaVue = selonVue(toutes, vue === 'archives');
     const cles = {
       chantier: clesParNom(dansLaVue.map((f) => ({ nom: nomChantier(f), cle: f.chantier_id }))),
-      fournisseur: clesParNom(dansLaVue.map((f) => ({ nom: nomFournisseur(f), cle: cleEntreprise(f.etablissements_fournisseur?.siret, f.fournisseur_siren) }))),
+      fournisseur: clesParNom(dansLaVue.map((f) => ({ nom: nomFiltreFournisseur(f), cle: cleEntreprise(f.etablissements_fournisseur?.siret, f.fournisseur_siren) }))),
     };
     const listes = { chantier: favorisDeListe(GENRE_CHANTIER, cles.chantier, favoris), fournisseur: favorisDeListe(GENRE_ENTREPRISE, cles.fournisseur, favoris) };
     const r = await fenetreFiltres(criteres, valeursDeFiltre(dansLaVue), listes, favoris);
