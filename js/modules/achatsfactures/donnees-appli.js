@@ -10,6 +10,8 @@ import { COLONNES_AGENCES_EXAMINER, COLONNES_FOURNISSEURS, TABLE_FOURNISSEURS } 
 import { champsChantierModifies, corpsCreationChantier, preparerModeEmploi, OBJET_DU_VOLET, champsFournisseurModifies, champsAgenceModifies, corpsAjoutAgence, nomRange } from './logique-appli.js';
 import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
 import { creerGestesIban } from '../achatscommun/gestes-iban.js';
+import { lireIbansSaisis } from '../achatscommun/ibans-saisis.js';
+import { creerGestesFournisseur } from '../achatscommun/nouveau-fournisseur.js';
 
 export const COLONNES_CHANTIERS_VOLET = ['id', 'nom', 'code', 'client', 'statut', 'archive', 'adresse'];
 export const TABLE_ARTICLES = 'articles_fournisseur';
@@ -43,12 +45,13 @@ export function creerDonneesAppli({ client, actions }) {
     const c = valeur(client);
     const fo = await c.lire(TABLE_FOURNISSEURS, { colonnes: COLONNES_FOURNISSEURS, tri: ['id'] });
     if (fo.tronque) throw new Error(fo.message || 'Liste des fournisseurs incomplète.');
-    const [ag, ib, fa, fx, em] = await Promise.allSettled([
+    const [ag, ib, fa, fx, em, sa] = await Promise.allSettled([
       c.lire(TABLE_AGENCES, { colonnes: COLONNES_AGENCES_EXAMINER, tri: ['id'] }),
       factures.chargerIbansConfirmes(),
       factures.chargerFactures(),
       factures.chargerIbansFaux(),
       lireEmails(c),
+      lireIbansSaisis(c), // A48 (028) : [] chez Supabase et sans 028 ; null = illisible
     ]);
     const emails = em.status === 'fulfilled' ? em.value : null; // null : base sans 021, Supabase, ou lecture en échec (la fiche garde l'e-mail de la dernière facture)
     return {
@@ -58,6 +61,7 @@ export function creerDonneesAppli({ client, actions }) {
       ibans: ib.status === 'fulfilled' ? ib.value : null,
       factures: fa.status === 'fulfilled' && fa.value.complete ? fa.value.liste : null,
       faux: fx.status === 'fulfilled' ? fx.value : null, // [] chez Supabase (pas de table) ; null = illisible
+      saisis: sa.status === 'fulfilled' && Array.isArray(sa.value) ? sa.value : [],
     };
   }
 
@@ -122,6 +126,8 @@ export function creerDonneesAppli({ client, actions }) {
 
   /** Les gestes sur un IBAN (code commun des Achats) : une base Supabase garde ses webhooks, les autres passent par la porte. */
   const gestesIban = () => creerGestesIban({ actions: () => valeur(actions), supabase: estBaseSupabase(valeur(client)) });
+  /** A49 : « + Fournisseur » avant toute facture (creer_fournisseur, annuaire officiel) ; porte seulement (Supabase : bouton grisé). */
+  const gestesFournisseur = () => creerGestesFournisseur({ actions: () => valeur(actions), supabase: estBaseSupabase(valeur(client)) });
 
   /** Modifie les champs de texte d'un chantier (action `modifier_chantier`) : seulement ce qui a changé. Renvoie false si rien n'a changé (rien n'est envoyé). */
   async function enregistrerChantier(origine, champs) {
@@ -163,7 +169,7 @@ export function creerDonneesAppli({ client, actions }) {
   const renommerReference = (id, nom) => valeur(actions).appelerActionMetier('renommer_reference', { article_reference_id: id, nom: nomRange(nom) });
 
   return {
-    lireFournisseurs, lireChantiers, lireArticles, lireModeEmploi, creerFournisseur, creerChantier, gestesIban, enregistrerChantier, chargerFactures: factures.chargerFactures,
+    lireFournisseurs, lireChantiers, lireArticles, lireModeEmploi, creerFournisseur, creerChantier, gestesIban, gestesFournisseur, enregistrerChantier, chargerFactures: factures.chargerFactures,
     peutModifierFiches, enregistrerFournisseur, enregistrerAgence, ajouterAgence, lireReferences, creerReference, renommerReference,
   };
 }

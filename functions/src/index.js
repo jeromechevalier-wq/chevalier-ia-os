@@ -25,6 +25,7 @@ import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
+import { creerChercheurEntreprise } from './base/annuaire-entreprises.js';
 import { getAuth } from 'firebase-admin/auth';
 import { creerAppelSaisie, ligneDeJournalSaisie } from './tableaudebord-saisie.js';
 import { creerAppelDecider, ligneDeJournalDecision } from './automatisations/decider-appel.js';
@@ -182,6 +183,7 @@ const serviceAchatsPorte = creerServiceAchatsBase({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  chercherEntreprise: creerChercheurEntreprise(), // A49 : pré-remplissage de « + Fournisseur » (annuaire officiel ; muet = rien de pré-rempli)
   journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
 });
 export const basePorte = onRequest(

@@ -67,7 +67,7 @@ const lignesTable = ({ sansAValider = false, retouches = {} } = {}) => listeComp
 async function poserFauxReseau(page, options = {}) {
   await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent }) => {
     const maintenant = () => new Date().toISOString();
-    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [] };
+    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: [] };
     if (decideesCeMois) for (const f of faux.factures) {
       if (f.id === 'h1') Object.assign(f, { date_decision: maintenant(), created_at: new Date(Date.now() - 24 * 3600 * 1000).toISOString() });
       if (f.id === 'h2') Object.assign(f, { date_decision: maintenant(), archivee_le: null });
@@ -118,6 +118,7 @@ async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/rest/v1/courriels_recus') return liste([]);
       if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1 : []);
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste(faux.ibans);
+      if (u.pathname === '/rest/v1/ibans_saisis') return liste(faux.ibansSaisis); // A48 (028)
       if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
       // Mode d'emploi de la base (PR 2b) : absent par défaut (ancienne base : relation inconnue), 'refusee' (porte pas republiée : 403), ou { objets, champs }.
       if (u.pathname === '/rest/v1/mode_emploi_objets' || u.pathname === '/rest/v1/mode_emploi_champs') {
@@ -169,6 +170,31 @@ async function poserFauxReseau(page, options = {}) {
         const id = `r${faux.references.length + 1}`; faux.references.push({ id, nom: corps.nom, unite_reference: corps.unite_reference, actif: true }); return rep({ ok: true, article_reference_id: id });
       }
       if (u.pathname === '/action/renommer_reference') { Object.assign(faux.references.find((x) => x.id === corps.id), { nom: corps.nom }); return rep({ ok: true }); }
+      // A48 et A49 (028), comme les vraies fonctions : un IBAN saisi n'est jamais vérifié d'office ; « suspect » s'il est vérifié pour un autre fournisseur ;
+      // la case « Je viens de le vérifier avec lui au téléphone » trace une vérification ; un SIREN déjà connu est refusé avec l'identifiant de sa fiche.
+      const sirenDe = (id) => (faux.fournisseurs.find((x) => x.id === id) || {}).siren;
+      const etatSaisi = (iban, siren) => (faux.ibans.some((c) => c.iban === iban && !c.revoque_le && c.siren !== siren) ? 'suspect' : 'a_verifier');
+      if (u.pathname === '/action/saisir_iban') {
+        const siren = sirenDe(corps.fournisseur_id);
+        faux.ibansSaisis.unshift({ id: `s-${faux.ibansSaisis.length + 1}`, fournisseur_id: corps.fournisseur_id, siren, iban: corps.iban, origine: 'fiche', saisi_le: maintenant() });
+        return rep({ ok: true, existait: false, etat: etatSaisi(corps.iban, siren) });
+      }
+      if (u.pathname === '/action/chercher_entreprise') return rep({ ok: true, disponible: true, trouve: true, nom: 'MATERIAUX ESSAI', ville: 'VALMORAN', actif: true });
+      if (u.pathname === '/action/creer_fournisseur') {
+        const siren = corps.siren.slice(0, 9);
+        const existe = faux.fournisseurs.find((x) => x.siren === siren);
+        if (existe) return rep({ code: 'fournisseur_existe', message: 'Ce fournisseur existe déjà (même SIREN) : ouvre sa fiche.', details: existe.id, hint: null }, 409);
+        const id = `fo-cree-${faux.fournisseurs.length + 1}`;
+        faux.fournisseurs.push({ id, siren, nom: corps.nom, statut: 'a_verifier' });
+        faux.agences.push({ id: `ag-${id}`, fournisseur_id: id, siret: corps.siren.length === 14 ? corps.siren : null, nom_agence: corps.siren.length === 14 ? null : corps.ville ?? null, ville: corps.ville ?? null, actif: true, fusionne_dans: null });
+        let etat = null;
+        if (corps.iban) {
+          faux.ibansSaisis.unshift({ id: `s-${faux.ibansSaisis.length + 1}`, fournisseur_id: id, siren, iban: corps.iban, origine: 'creation', saisi_le: maintenant() });
+          etat = etatSaisi(corps.iban, siren);
+          if (corps.verifie_au_telephone && etat === 'a_verifier') { faux.ibans.unshift({ id: `ib-${faux.ibans.length + 1}`, fournisseur_id: id, siren, iban: corps.iban, facture_id: null, moyen_verification: 'vérifié par téléphone à la création', confirme_par: 'test@exemple.example', confirme_le: maintenant(), revoque_le: null, motif_revocation: null }); etat = 'verifie'; }
+        }
+        return rep({ ok: true, fournisseur_id: id, agence_id: `ag-${id}`, etat_iban: etat });
+      }
       // IBAN faux : sans `ibansFaux`, la table n'existe pas (019 pas installée) : la porte répond 404 avec le code relation_inconnue (seul cas, avec 403 lecture_refusee, lu comme « liste vide »).
       if (u.pathname === '/rest/v1/ibans_faux') return faux.ibansFaux ? liste(faux.ibansFaux) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       return rep({ message: 'inconnu' }, 404);
@@ -591,19 +617,22 @@ test('8 bandeau « Nouveau fournisseur détecté » sur une facture au fournisse
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Ferronnerie du Verdon');
   expect(await gestesPorte(page)).toEqual([{ nom_fournisseur: 'Ferronnerie du Verdon', siret: '50000002100005', siren: '500000021', nom_agence: 'Agence du Lac', ville: 'Valmoran', action: 'creer_agence' }]);
   await expect(bandeau).toHaveCount(0); // le fournisseur est connu : le bandeau disparaît
-  // « + Fournisseur » dans le volet : formulaire vide ; un nom manquant est refusé avec une phrase ; « Annuler » ramène à la liste.
+  // « + Fournisseur » dans le volet (A49 : derrière la porte, la fenêtre commune « Nouveau fournisseur ») : un numéro manquant est refusé avec une phrase ; on ferme sans rien créer.
   await volet(page).locator('[data-action="retour-liste-volet"]').click();
   await expect(volet(page).locator('[data-role="volet-liste"]')).toContainText('Ferronnerie du Verdon');
   const plus = volet(page).locator('[data-action="nouveau-fournisseur"]');
   await expect(plus).toHaveText('Fournisseur');
   await plus.click();
-  await expect(volet(page).locator('[data-role="prerempli"]')).toHaveCount(0);
-  await expect(fiche(page).locator('[data-champ="nom_fournisseur"]')).toHaveValue('');
-  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
-  await expect(fiche(page).locator('[data-erreur="fiche"]')).toHaveText('Indique le nom de l’entreprise.');
-  await fiche(page).locator('[data-action="annuler-fiche"]').click();
+  const nouveau = page.locator('[data-role="fenetre-fournisseur"]');
+  await expect(nouveau).toBeVisible();
+  await expect(nouveau.locator('[data-champ="nom-fournisseur"]')).toHaveValue('');
+  await page.locator('[data-action="creer-fournisseur"]').click();
+  await expect(nouveau.locator('[data-erreur="fenetre"]')).toHaveText('Indique le SIREN (9 chiffres) ou le SIRET (14 chiffres).');
+  await fenetre(page).getByRole('button', { name: 'Annuler' }).click();
+  await expect(nouveau).toHaveCount(0);
   await expect(volet(page)).toHaveAttribute('data-vue', 'liste');
   expect(await gestesPorte(page)).toHaveLength(1);
+  expect(await appelsVers(page, '/action/creer_fournisseur')).toEqual([]);
 });
 
 test('9 plein écran « concentration » : bouton, touches V = valider, R = refuser, P = passer, Échap = sortir ; plus aucune touche n\'agit après la sortie', async ({ page }, info) => {
@@ -2076,4 +2105,113 @@ test('A47-2 bas de la fiche fournisseur : plus la phrase « Le SIREN et l’IBAN
   await expect(fiche(page).locator('[data-ligne="siren"] [data-role="cadenas"], [data-ligne="iban"] [data-role="cadenas"]')).toHaveCount(2);
   await fiche(page).locator('.af-fiche-note').scrollIntoViewIfNeeded();
   await capturer(page, info, 'A47-2-bas-de-fiche');
+});
+
+// A48 et A49 (29/11/2026, migration 028) : créer un fournisseur avant sa première facture, puis saisir son IBAN à la main (RIB reçu à part). IBAN et SIREN d'essai inventés.
+const IBAN_SAISI = 'FR7619901000010000000000113';
+test('A48-A49 volet : « + Fournisseur » (annuaire, sans IBAN), puis « Saisir l’IBAN (RIB reçu à part) » : clé fausse refusée, « IBAN à vérifier » saisi à la main, vérifiable sans facture ; après « Oui, il a changé d’IBAN », le bouton revient ; un IBAN vérifié ailleurs arrive « IBAN suspect »', async ({ page }, info) => {
+  await ouvrirAppli(page);
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirVolet(page);
+  await volet(page).locator('[data-action="nouveau-fournisseur"]').click();
+  const nouveau = page.locator('[data-role="fenetre-fournisseur"]');
+  await nouveau.locator('[data-champ="numero-fournisseur"]').fill('123456782');
+  await expect(nouveau.locator('[data-champ="nom-fournisseur"]')).toHaveValue('MATERIAUX ESSAI');
+  await capturer(page, info, 'A49-volet-fenetre');
+  await page.locator('[data-action="creer-fournisseur"]').click();
+  await expect(nouveau).toHaveCount(0);
+  expect(await appelsVers(page, '/action/creer_fournisseur')).toEqual([{ siren: '123456782', nom: 'MATERIAUX ESSAI', verifie_au_telephone: false, ville: 'VALMORAN' }]);
+  await expect(volet(page)).toHaveAttribute('data-vue', 'fiche'); // la fiche du fournisseur créé s'ouvre
+  await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('MATERIAUX ESSAI');
+  await expect(fiche(page).locator('[data-role="agences"]')).toHaveText('VALMORAN'); // sans SIRET, la ville sert de nom à l'agence : écrite une seule fois
+  const saisir = fiche(page).locator('[data-action="saisir-iban"]');
+  await expect(saisir).toHaveText('Saisir l’IBAN (RIB reçu à part)');
+  await expect(saisir).toBeEnabled();
+  await capturer(page, info, 'A48-fiche-sans-iban');
+  // Clé fausse : refusée dans la fenêtre, rien n'est envoyé.
+  await saisir.click();
+  const f = fenetre(page);
+  await f.locator('[data-champ="iban-saisi"]').fill('FR76 1990 1000 0100 0000 0000 114');
+  await f.getByRole('button', { name: 'Enregistrer l’IBAN' }).click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Cet IBAN n\'est pas valide : vérifie-le chiffre par chiffre.');
+  expect(await appelsVers(page, '/action/saisir_iban')).toEqual([]);
+  await capturer(page, info, 'A48-cle-fausse');
+  await f.locator('[data-champ="iban-saisi"]').fill('FR76 1990 1000 0100 0000 0000 113');
+  await f.getByRole('button', { name: 'Enregistrer l’IBAN' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  const fo = (await appelsVers(page, '/action/saisir_iban'))[0].fournisseur_id;
+  expect(await appelsVers(page, '/action/saisir_iban')).toEqual([{ fournisseur_id: fo, iban: IBAN_SAISI }]);
+  await expect(fiche(page).locator('[data-role="iban-montre"]')).toBeVisible();
+  await expect(fiche(page).locator('.af-iban-montre [data-role="pastille-iban"]')).toHaveText('IBAN à vérifier'); // jamais vérifié d'office
+  await expect(fiche(page).locator('.af-iban-montre [data-role="iban-saisi"]')).toHaveText('saisi à la main');
+  await expect(fiche(page).locator('[data-action="saisir-iban"]')).toHaveCount(0);
+  await capturer(page, info, 'A48-iban-saisi');
+  // « J'ai vérifié / J'ai appelé » : « L'IBAN est exact » sans facture.
+  await fiche(page).locator(`[data-action="verifier-iban"][data-iban="${IBAN_SAISI}"]`).last().click();
+  await expect(fenetre(page).locator('[data-action="iban-exact"]')).toBeEnabled();
+  await fenetre(page).locator('[data-action="iban-exact"]').click();
+  await fenetre(page).locator('[data-champ="reponse-iban"]').fill('Appel au numéro de son site');
+  await fenetre(page).locator('[data-action="valider-iban-exact"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  expect(await appelsVers(page, '/action/iban_exact')).toEqual([{ fournisseur_id: fo, iban: IBAN_SAISI, reponse: 'Appel au numéro de son site' }]);
+  await expect(fiche(page).locator('.af-iban-montre [data-role="pastille-iban"]')).toHaveText('IBAN vérifié');
+  // « Oui, il a changé d'IBAN » : plus d'IBAN en cours, le bouton revient ; un IBAN déjà vérifié pour un autre fournisseur arrive « IBAN suspect ».
+  await fiche(page).locator('[data-action="iban-change"]').click();
+  await fenetre(page).getByRole('button', { name: 'Oui, il a changé d’IBAN' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await expect(fiche(page).locator('[data-action="saisir-iban"]')).toBeVisible();
+  await fiche(page).locator('[data-action="saisir-iban"]').click();
+  await fenetre(page).locator('[data-champ="iban-saisi"]').fill(IBAN_CONFIRME);
+  await fenetre(page).getByRole('button', { name: 'Enregistrer l’IBAN' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await expect(page.locator('#toasts')).toContainText('IBAN suspect');
+  await expect(fiche(page).locator(`[data-role="ibans-fournisseur"] li[data-iban="${IBAN_CONFIRME}"] [data-role="pastille-iban"]`)).toHaveText('IBAN suspect');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A48-apres-changement');
+  await expect(volet(page)).not.toContainText(/confirm|révoqu/i);
+});
+
+test('A49-3 volet : SIREN déjà connu refusé, « Ouvrir sa fiche » ouvre la fiche existante ; case cochée = « IBAN vérifié » dès la création', async ({ page }, info) => {
+  await ouvrirAppli(page);
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirVolet(page);
+  await volet(page).locator('[data-action="nouveau-fournisseur"]').click();
+  const nouveau = page.locator('[data-role="fenetre-fournisseur"]');
+  await nouveau.locator('[data-champ="numero-fournisseur"]').fill(SIREN_PP);
+  await nouveau.locator('[data-champ="nom-fournisseur"]').fill('Doublon Essai');
+  await page.locator('[data-action="creer-fournisseur"]').click();
+  await expect(nouveau.locator('[data-erreur="fenetre"]')).toContainText('Ce fournisseur existe déjà (même SIREN) : ouvre sa fiche.');
+  await capturer(page, info, 'A49-volet-doublon');
+  await nouveau.locator('[data-action="ouvrir-fiche-existante"]').click();
+  await expect(nouveau).toHaveCount(0);
+  await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Point Q Matériaux');
+  await volet(page).locator('[data-action="retour-liste-volet"]').click();
+  await volet(page).locator('[data-action="nouveau-fournisseur"]').click();
+  await nouveau.locator('[data-champ="numero-fournisseur"]').fill('123456782');
+  await expect(nouveau.locator('[data-champ="nom-fournisseur"]')).toHaveValue('MATERIAUX ESSAI');
+  await nouveau.locator('[data-champ="iban-fournisseur"]').fill(IBAN_SAISI);
+  await nouveau.locator('[data-champ="verifie-telephone"]').check();
+  await page.locator('[data-action="creer-fournisseur"]').click();
+  await expect(nouveau).toHaveCount(0);
+  expect((await appelsVers(page, '/action/creer_fournisseur')).at(-1)).toEqual({ siren: '123456782', nom: 'MATERIAUX ESSAI', verifie_au_telephone: true, ville: 'VALMORAN', iban: IBAN_SAISI });
+  await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('MATERIAUX ESSAI');
+  await expect(fiche(page).locator('.af-iban-montre [data-role="pastille-iban"]')).toHaveText('IBAN vérifié');
+  await expect(volet(page).locator('[data-role="historique-iban"] li')).toHaveCount(1); // la vérification faite à la création est tracée
+  await capturer(page, info, 'A49-volet-verifie');
+});
+
+test('A48-A49 maison de Jérôme (base Supabase) : « Saisir l’IBAN » grisé avec sa raison dessous ; « + Fournisseur » garde le formulaire d’avant ; rien ne part par la porte', async ({ page }, info) => {
+  await ouvrirAppli(page, { adresseBase: https('abcdefghijklmnop.supabase.co'), fournisseurs: [...FOURNISSEURS, { id: 'fo2', siren: '222222226', nom: 'Bois Essai', statut: 'actif' }] });
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirFicheFournisseur(page, 'Bois Essai');
+  await expect(fiche(page).locator('[data-action="saisir-iban"]')).toBeDisabled();
+  await expect(fiche(page).locator('[data-role="raison-saisir"]')).toHaveText('Pas encore possible avec cette base.');
+  await capturer(page, info, 'A48-supabase-grise');
+  await volet(page).locator('[data-action="retour-liste-volet"]').click();
+  await volet(page).locator('[data-action="nouveau-fournisseur"]').click();
+  await expect(volet(page)).toHaveAttribute('data-vue', 'nouveau'); // le formulaire d'avant (webhook de n8n)
+  await expect(page.locator('[data-role="fenetre-fournisseur"]')).toHaveCount(0);
+  const chemins = await page.evaluate(() => window.__appels.map((a) => a.chemin));
+  expect(chemins.filter((c) => c.startsWith('/action/'))).toEqual([]);
+  expect(chemins).not.toContain('/rest/v1/ibans_saisis');
 });

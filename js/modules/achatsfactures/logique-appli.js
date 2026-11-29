@@ -111,12 +111,12 @@ const rangIban = (e) => { const i = ORDRE_ETATS_IBAN.indexOf(e); return i < 0 ? 
  * `etatIban`, mots du lexique IBAN). [{ iban, etat, code, raison, vuLe, verifieLe, declareLe, factureId (sa facture non refusée la plus récente), verificationId }],
  * du plus à risque au moins risqué, puis du plus récent. `toutesVerifs` / `tousFaux` : TOUTES les lignes lues (« vérifié pour un autre fournisseur ») ; `toutesFactures` : idem.
  */
-export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutesVerifs, tousFaux, toutesFactures }) {
+export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutesVerifs, tousFaux, toutesFactures, mesSaisis = [] }) {
   const vus = new Map();
   const vu = (iban) => {
     const i = normaliserIban(iban);
     if (!i) return null;
-    if (!vus.has(i)) vus.set(i, { iban: i, vuLe: null, factureId: null, factureLe: null });
+    if (!vus.has(i)) vus.set(i, { iban: i, vuLe: null, factureId: null, factureLe: null, saisi: false });
     return vus.get(i);
   };
   for (const f of mesFactures ?? []) {
@@ -128,11 +128,13 @@ export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutes
   }
   for (const c of mesVerifs ?? []) { const x = vu(c.iban); if (x) x.vuLe = plusRecente(x.vuLe, c.confirme_le); }
   for (const d of mesFaux ?? []) { const x = vu(d.iban); if (x) x.vuLe = plusRecente(x.vuLe, d.declare_le); }
+  // A48 (028) : un IBAN saisi à la main (RIB reçu à part) ; son état se calcule comme celui d'un IBAN lu (jamais vérifié d'office). `saisi` : la fiche le dit.
+  for (const s of mesSaisis ?? []) { const x = vu(s.iban); if (x) { x.vuLe = plusRecente(x.vuLe, s.saisi_le); x.saisi = true; } }
   return [...vus.values()].map((x) => {
     const vuAilleurs = (toutesFactures ?? []).some((f) => f.fournisseur_siren && fo.siren && f.fournisseur_siren !== fo.siren && normaliserIban(f.iban_normalise) === x.iban);
     const e = etatIban({ iban: x.iban, siren: fo.siren, verifications: toutesVerifs, faux: tousFaux, vuAilleurs });
     return { iban: x.iban, etat: e.etat, code: e.code, raison: e.raison, vuLe: x.vuLe, verifieLe: e.verification?.confirme_le ?? null, declareLe: e.declaration?.declare_le ?? null,
-      factureId: x.factureId, verificationId: e.verification?.id ?? null, facturesLues: mesFactures != null };
+      factureId: x.factureId, verificationId: e.verification?.id ?? null, facturesLues: mesFactures != null, saisi: x.saisi };
   }).sort((a, b) => rangIban(a.etat) - rangIban(b.etat) || instantDe(b.vuLe) - instantDe(a.vuLe) || a.iban.localeCompare(b.iban));
 }
 
@@ -150,7 +152,7 @@ export function adresseLueDeLAgence(id, factures) {
   return avec[0] ? avec[0].extraction.fournisseur.adresse.trim().replace(/\s*\n\s*/g, ', ') : null;
 }
 
-export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = null, faux = [], factures = null, emailsLus = false }, maintenant = new Date()) {
+export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = null, faux = [], factures = null, emailsLus = false, saisis = [] }, maintenant = new Date()) {
   return fournisseurs.map((fo) => {
     // A46 (29/11/2026) : une adresse appartient à une agence. `adresseLue` : l'adresse du fournisseur lue sur la facture la plus récente reliée à CETTE agence
     // (seules les factures dont l'analyse est lue la portent, c'est-à-dire celles à valider) ; null s'il n'y en a pas (la fiche n'écrit alors rien).
@@ -161,7 +163,8 @@ export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = n
     const mesFactures = Array.isArray(factures) && fo.siren ? factures.filter((f) => f.fournisseur_siren === fo.siren) : (Array.isArray(factures) ? [] : null);
     const parDate = mesFactures ? [...mesFactures].sort((a, b) => String(b.date_facture ?? b.created_at ?? '').localeCompare(String(a.date_facture ?? a.created_at ?? ''))) : [];
     const ibansLus = mesIbans !== null && mesFaux !== null;
-    const liste = ibansLus ? ibansDuFournisseur({ siren: fo.siren ?? null }, { mesVerifs: mesIbans, mesFaux, mesFactures, toutesVerifs: ibans, tousFaux: faux, toutesFactures: factures }) : [];
+    const mesSaisis = (saisis ?? []).filter((x) => x.fournisseur_id === fo.id); // A48 : null (illisibles) = aucun
+    const liste = ibansLus ? ibansDuFournisseur({ siren: fo.siren ?? null }, { mesVerifs: mesIbans, mesFaux, mesFactures, toutesVerifs: ibans, tousFaux: faux, toutesFactures: factures, mesSaisis }) : [];
     const verifies = liste.filter((x) => x.etat === 'verifie').sort((a, b) => instantDe(b.verifieLe) - instantDe(a.verifieLe));
     const montre = verifies[0] ?? [...liste].sort((a, b) => instantDe(b.vuLe) - instantDe(a.vuLe))[0] ?? null;
     return {
