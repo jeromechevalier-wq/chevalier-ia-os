@@ -21,7 +21,10 @@ export const COLONNES_PILE = ['id', 'statut', 'archivee_le', 'created_at'];
 export const TABLE_CHANTIERS = 'chantiers';
 export const COLONNES_CHANTIERS = ['id', 'nom'];
 export const TABLE_AGENCES = 'etablissements_fournisseur';
-export const COLONNES_AGENCES = ['id', 'siret'];
+export const COLONNES_AGENCES = ['id', 'siret', 'fournisseur_id'];
+/** Fiches fournisseurs : seulement pour regrouper le filtre « Fournisseur » par fiche (A38, 29/11/2026). Affichage et filtrage seulement : rien n'est écrit. */
+export const TABLE_FICHES_FOURNISSEURS = 'fournisseurs';
+export const COLONNES_FICHES_FOURNISSEURS = ['id', 'siren', 'nom'];
 export const TABLE_LIGNES = 'lignes_facture';
 export const COLONNES_LIGNES = ['facture_id', 'position'];
 export const TABLE_IBANS = 'ibans_confirmes';
@@ -38,8 +41,21 @@ const valeur = (x) => (typeof x === 'function' ? x() : x);
 /** Ajoute les analyses (`extraction`) lues à part ; une facture sans analyse lue garde `extraction: null`. */
 export const fusionnerExtractions = (liste, extractions) => liste.map((f) => (f.id in extractions ? { ...f, extraction: extractions[f.id] } : f));
 
-/** Rattache le nom du chantier et le SIRET de l'agence aux factures (les jointures de l'appli d'origine), et normalise `archivee_le` / `extraction`. */
-export function rattacher(factures, chantiers, agences) {
+/**
+ * Fiche fournisseur d'une facture ({ id, nom }) ou null : d'abord par le SIREN (celui lu sur la facture, sinon celui du SIRET de son agence), sinon par l'agence reliée (agence → fiche).
+ * Même ordre que `fournisseurDeFacture` (logique-appli.js), sans le rattrapage par le nom : une facture sans fiche garde le nom lu sur la facture.
+ */
+export function ficheDeFacture(f, fiches, agences) {
+  if (!fiches.length) return null;
+  const agence = f.etablissement_id ? agences.find((a) => a.id === f.etablissement_id) : null;
+  const siretAgence = agence?.siret && /^\d{14}$/.test(agence.siret.trim()) ? agence.siret.trim().slice(0, 9) : null;
+  const siren = (f.fournisseur_siren && /^\d{9}$/.test(String(f.fournisseur_siren).trim()) ? String(f.fournisseur_siren).trim() : null) ?? siretAgence;
+  const fiche = (siren ? fiches.find((x) => x.siren === siren) : null) ?? (agence?.fournisseur_id ? fiches.find((x) => x.id === agence.fournisseur_id) : null);
+  return fiche && fiche.nom?.trim() ? { id: fiche.id, nom: fiche.nom.trim() } : null;
+}
+
+/** Rattache le nom du chantier, le SIRET de l'agence et la fiche fournisseur aux factures (les jointures de l'appli d'origine), et normalise `archivee_le` / `extraction`. */
+export function rattacher(factures, chantiers, agences, fiches = []) {
   const nomDe = new Map(chantiers.map((c) => [c.id, c.nom]));
   const siretDe = new Map(agences.map((a) => [a.id, a.siret ?? null]));
   return factures.map((f) => ({
@@ -48,6 +64,7 @@ export function rattacher(factures, chantiers, agences) {
     extraction: null,
     chantiers: f.chantier_id && nomDe.has(f.chantier_id) ? { nom: nomDe.get(f.chantier_id) } : null,
     etablissements_fournisseur: f.etablissement_id && siretDe.has(f.etablissement_id) ? { siret: siretDe.get(f.etablissement_id) } : null,
+    fiche_fournisseur: ficheDeFacture(f, fiches, agences),
   }));
 }
 
@@ -64,8 +81,11 @@ export function creerDonnees({ client, actions }) {
     const chantiers = await c.lire(TABLE_CHANTIERS, { colonnes: COLONNES_CHANTIERS, tri: ['id'] }); // une erreur ici est celle de la liste : on ne montre pas des factures sans leur chantier
     let agences = [];
     try { agences = (await c.lire(TABLE_AGENCES, { colonnes: COLONNES_AGENCES, tri: ['id'] })).lignes; } catch { agences = []; } // seulement pour l'étoile des fournisseurs : sans elle, la clé vient du SIREN de la facture
+    // Fiches fournisseurs : seulement pour regrouper le filtre « Fournisseur » (A38). Illisibles ou coupées : le filtre garde le nom lu sur chaque facture, comme avant.
+    let fiches = [];
+    try { const fo = await c.lire(TABLE_FICHES_FOURNISSEURS, { colonnes: COLONNES_FICHES_FOURNISSEURS, tri: ['id'] }); fiches = fo.tronque ? [] : fo.lignes; } catch { fiches = []; }
     const complete = !lue.tronque && lue.lignes.length < MAXIMUM_FACTURES;
-    const liste = rattacher(lue.lignes, chantiers.lignes, agences);
+    const liste = rattacher(lue.lignes, chantiers.lignes, agences, fiches);
     const message = [lue.message, chantiers.message].filter(Boolean).join(' ');
     // Analyses : seulement les factures à valider ; lecture incomplète ou en échec = liste sans analyses (jamais de contrôle sans l'analyse).
     try {

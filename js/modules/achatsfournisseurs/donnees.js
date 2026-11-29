@@ -12,14 +12,14 @@ export const TABLE_FOURNISSEURS = 'fournisseurs';
 
 export const COLONNES_A_VERIFIER = ['fournisseur_id', 'siren', 'nom', 'iban', 'nb_factures', 'derniere_facture_le', 'a_une_facture_acceptee', 'vu_seulement_sur_refusee', 'facture_a_confirmer', 'revoque_le', 'motif_revocation', 'confirme_pour_autre_siren', 'vu_chez_autre_siren'];
 export const COLONNES_CONFIRMATION = ['id', 'fournisseur_id', 'siren', 'iban', 'facture_id', 'moyen_verification', 'confirme_par', 'confirme_le', 'revoque_le', 'motif_revocation'];
-export const COLONNES_FOURNISSEUR = ['id', 'nom'];
+export const COLONNES_FOURNISSEUR = ['id', 'siren', 'nom']; // A35 : le SIREN sert aux fournisseurs qui n'ont encore aucun IBAN (ils sont aussi dans la liste)
 // PR A15-1 (migration 019) : le type du retrait d'une vérification et les IBAN déclarés faux, lus par LE lecteur commun des modules Achats
 // (js/modules/achatscommun/ibans-faux.js ; décision A20 du 28/11/2026 : grand socle commun).
 export { TABLE_IBANS_FAUX } from '../achatscommun/ibans-faux.js';
 
 /**
  * Lit la file « fournisseurs à vérifier » et les confirmations d'IBAN (avec le nom de leur fournisseur, lu à part : la couche d'accès ne lit pas de table liée).
- * Renvoie { file, confirmations, faux, message } (`faux` : IBAN déclarés faux, migration 019 ; [] si la table n'existe pas dans cette base ; sa lecture en panne fait échouer le tout) ; `message` n'est pas vide quand une lecture a atteint le plafond de pages (la liste est alors peut-être incomplète : l'écran le dit).
+ * Renvoie { file, confirmations, faux, fournisseurs, message } (`fournisseurs` : les fiches { id, siren, nom }, A35 : celles sans IBAN sont aussi montrées) (`faux` : IBAN déclarés faux, migration 019 ; [] si la table n'existe pas dans cette base ; sa lecture en panne fait échouer le tout) ; `message` n'est pas vide quand une lecture a atteint le plafond de pages (la liste est alors peut-être incomplète : l'écran le dit).
  * Lève l'erreur de la couche d'accès (« reconnexion », « connexion », « reseau », « refus »…) : jamais une liste coupée présentée comme complète.
  */
 export async function lireFournisseurs() {
@@ -40,6 +40,7 @@ export async function lireFournisseurs() {
     file: file.lignes,
     confirmations: confirmations.lignes.map((c) => ({ ...c, nom: nomDe.get(c.fournisseur_id) ?? null })),
     faux: faux.map((d) => ({ ...d, nom: nomDe.get(d.fournisseur_id) ?? null })),
+    fournisseurs: noms.lignes,
     message: [...new Set([file, confirmations, noms].map((r) => r.message).filter(Boolean))].join(' '),
   };
 }

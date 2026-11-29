@@ -1,5 +1,6 @@
 // Écran « Articles » (module Achats) : le dirigeant relie chaque article de ses fournisseurs à SON article interne, avec un coefficient. L'IA peut suggérer ; seul un humain valide.
-// Lecture seule par la couche d'accès à la base (donnees.js) ; toute écriture passe par les actions métier (actions.js). La liste est relue après chaque écriture.
+// Lecture seule par la couche d'accès à la base (donnees.js) ; toute écriture passe par les actions métier (actions.js). La liste est relue après chaque écriture :
+// A45 (29/11/2026) : l'écran montre TOUT DE SUITE ce que le serveur a confirmé, puis relit jusqu'à 3 fois tant que la lecture ne le montre pas (relecture.js, comme l'écran Examiner, A30).
 //
 // UNE SEULE LISTE de tous les articles : case à cocher à gauche, pastille de rapprochement à droite, filtres en un clic. Une barre d'action (en bas) apparaît dès qu'une case est cochée ;
 // son seul bouton dépend de la sélection (selection.js) : « Rapprocher ces N articles » ou « Ajouter au groupe « … » » (deux groupes cochés : pas de bouton, un texte d'aide).
@@ -19,13 +20,14 @@ import {
   texteCompteur, texteRefusAnnulable, textePastilleAssociation, textePrixAssociation, texteReferencesAssociation, texteSuggestionRefusee, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
 } from './logique.js';
 import { analyserSelection, appliquerFiltreRapide, comptesFiltres, estEnGroupe, filtreRapideActif, FILTRES_RAPIDES, pastilleLigne, taillesGroupes } from './selection.js';
-import { messageAnnulationPartielle, messageSortieInterrompue, TEXTE_ACTION_EN_COURS } from './association.js';
+import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
 import { euros } from './formats.js';
 import { lireDonnees, lireVilles, messageLecture } from './donnees.js';
 import { creerArticleReference, demanderSuggestions, dissocierRapprochement, refuserSuggestion, renommerReference, reprendreSuggestion, validerRapprochement } from './actions.js';
 import { ouvrirAssociation } from './ecran-association.js';
 import { ouvrirFiltres } from './filtres.js';
 import { exporterListe } from './export.js';
+import { ecritRepris, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
 
 export const TITRE = 'Articles';
 export const EXPLICATION = 'Relie chaque article de tes fournisseurs à ton article interne, avec un coefficient. Un rapprochement relie au moins deux articles (de préférence de fournisseurs différents) pour comparer leurs prix : une suggestion de l’IA est toujours un groupe, à vérifier puis à valider. Un article sans équivalent reste seul, avec son propre prix.';
@@ -258,7 +260,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
 
   /** Retire des articles des bandeaux « Annuler » (validés ou repris entre-temps). */
   function retirerDuBandeau(ids) {
-    for (const b of bandeaux) b.ids = b.ids.filter((i) => !ids.includes(i));
+    retirerDesBandeaux(bandeaux, ids);
   }
 
   /** Une erreur qui dit que la liste a changé (suggestion disparue, article supprimé…) : on relit, sans fermer le message. */
@@ -278,6 +280,28 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     }
     chargement = false;
     if (reconnexion) { donnees = null; carteEtat(zoneEtat, 'reconnexion', demarrer); }
+    maj();
+  }
+
+  /**
+   * A45 : relecture après une écriture RÉUSSIE. `ecrit` = { attendu, corriger } (relecture.js) : l'écran montre tout de suite l'état confirmé (compteurs, pastilles, barre),
+   * puis relit jusqu'à voir l'écriture ; si la lecture ne la montre toujours pas, il garde l'état confirmé (jamais l'ancien). Sans `ecrit` : relecture simple.
+   */
+  async function chargerApres(ecrit) {
+    if (!ecrit) { await charger(true); return; }
+    if (donnees && vivant) { donnees = ecrit.corriger(donnees); maj(); }
+    const mien = ++numeroLecture;
+    try {
+      const lues = await relireJusquaVoir(lire, ecrit, { encore: () => vivant && mien === numeroLecture });
+      if (!lues || mien !== numeroLecture || !vivant) return;
+      donnees = lues; erreur = null;
+    } catch (e) {
+      if (mien !== numeroLecture || !vivant) return;
+      // Relecture impossible : l'état confirmé reste affiché (la lecture suivante remettra tout à jour).
+      if (e?.code === 'reconnexion') { donnees = null; chargement = false; carteEtat(zoneEtat, 'reconnexion', demarrer); maj(); return; }
+      console.warn('Articles : relecture impossible après une écriture', e?.code ?? e?.message);
+    }
+    chargement = false;
     maj();
   }
 
@@ -335,7 +359,9 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
         items: dissocies.filter((s) => s.x.rapprochement).map((s) => ({ id: s.x.article.id, referenceId: s.x.rapprochement?.article_reference_id ?? '', coefficient: Number(s.x.rapprochement?.coefficient ?? 0) })) });
     }
     if (refuses.length > 0) bandeauRefus({ ids: refuses.map((s) => s.x.article.id), libelle: refuses[0].x.reference?.nom ?? refuses[0].x.article.designation });
-    void charger(true);
+    const sortis = r.faits.map((s) => ({ id: s.x.article.id, action: s.action, referenceId: s.x.rapprochement?.article_reference_id ?? null, coefficient: s.x.rapprochement ? Number(s.x.rapprochement.coefficient) : null }));
+    if (r.echecs.length === 0) selection = [];
+    void chargerApres(ecritsEnchaines(apres?.ecrit ?? null, sortis.length > 0 ? ecritSortis(sortis) : null));
     if (r.echecs.length > 0) {
       // Une sortie a échoué : la fenêtre RESTE OUVERTE (on dit ce qui est fait et ce qui n'a pas pu sortir), la personne réessaie ou ferme.
       return messageSortieInterrompue(r.faits.length, items.length, r.echecs[0].element.x.article.designation, messageErreur(r.echecs[0].erreur), apres?.dejaFait ?? '');
@@ -357,16 +383,18 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   /** « Annuler » du bandeau (jamais bloqué par un autre envoi) : remet chaque suggestion refusée (même référence, même coefficient), toutes essayées même si l'une échoue. */
   async function annulerRefus(a) {
     ecrireErreurAction('');
+    const refus = (donnees?.refusees ?? []).filter((s) => a.ids.includes(s.article_fournisseur_id)); // lus AVANT l'écriture : même article interne, même coefficient
     const r = await executerEnSerie(a.ids, (id) => reprendreSuggestion(id), () => true);
     if (!vivant) return;
     if (r.echecs.length === 0) toast(messageRefusAnnule(a.ids.length), { duree: 6000 });
     else {
       // Une ligne dont l'état a changé (déjà reprise ou rapprochée par quelqu'un) n'est pas réessayée ; les autres reviennent dans le bandeau (nouveau minuteur de 8 s).
       const aReessayer = r.echecs.filter((e) => !erreurEtatChange(e.erreur)).map((e) => e.element);
-      ecrireErreurAction(`${messageAnnulationGroupe(r)}${aReessayer.length > 0 ? ' Réessaie avec « Annuler », ou plus tard avec le filtre « Refusée » et le bouton « Reprendre cette suggestion ».' : ''}`);
+      // Règle de Jérôme (A45) : aucun message ne parle du bandeau « Annuler ».
+      ecrireErreurAction(`${messageAnnulationGroupe(r)}${aReessayer.length > 0 ? ' Réessaie plus tard avec le filtre « Refusée » et le bouton « Reprendre cette suggestion ».' : ''}`);
       if (aReessayer.length > 0) bandeauRefus({ ids: aReessayer, libelle: a.libelle });
     }
-    void charger(true);
+    void chargerApres(r.faits.length > 0 ? ecritRepris(refus.filter((s) => r.faits.includes(s.article_fournisseur_id))) : null);
   }
 
   /** « Reprendre cette suggestion » d'une ligne refusée (filtre « Refusée ») : même référence, même coefficient. */
@@ -374,6 +402,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     if (envoiEnCours || verrou) return;
     verrou = true;
     retirerDuBandeau([id]);
+    const refus = (donnees?.refusees ?? []).filter((s) => s.article_fournisseur_id === id); // lu AVANT l'écriture
     envoiEnCours = id; ecrireErreurAction(''); maj();
     try {
       await reprendreSuggestion(id);
@@ -388,7 +417,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     if (!vivant) return;
     envoiEnCours = null;
     toast('Suggestion reprise : elle repasse dans « Suggestions IA à valider », à vérifier avant de valider.', { duree: 6000 });
-    await charger(true);
+    await chargerApres(ecritRepris(refus));
   }
 
   /**
@@ -396,22 +425,25 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
    * la liste est relue juste avant, et si quelqu'un a rapproché un de ces articles entre-temps, rien n'est envoyé.
    */
   async function annulerDissociation(d) {
-    if (verrou) return;
+    // Tous ses articles ont été revalidés entre-temps (retirerDesBandeaux) : plus rien à remettre.
+    if (verrou || d.items.length === 0) return;
     verrou = true;
     ecrireErreurAction('');
+    let ecrit = null;
     try {
       let fraiches;
       // Relecture impossible : on n'envoie rien (on ne sait pas si un article a un nouveau rapprochement) et on le dit.
       try { fraiches = await relireLignes(d.items.map((i) => i.id)); } catch (e) { if (vivant) ecrireErreurAction(messageAnnulationDissociationImpossible(e)); return; }
       if (fraiches.some((x) => x.rapprochement)) { ecrireErreurAction(TEXTE_ANNULATION_DISSOCIATION_CHANGE); return; }
       const r = await executerEnSerie(d.items, (i) => validerRapprochement(i.id, i.referenceId, i.coefficient));
+      if (r.faits.length > 0) ecrit = ecritValides(r.faits.map((i) => ({ id: i.id, referenceId: i.referenceId, coefficient: i.coefficient })));
       if (vivant) { if (r.echecs.length === 0) toast(MESSAGE_DISSOCIATION_ANNULEE, { duree: 6000 }); else ecrireErreurAction(messageAnnulationPartielle(r.faits.length, d.items.length, messageErreur(r.echecs[0].erreur))); }
     } catch (e) {
       if (vivant) { ecrireErreurAction(messageAnnulationDissociationImpossible(e)); relireSiBesoin(e); }
     } finally {
       verrou = false;
     }
-    if (vivant) void charger(true);
+    if (vivant) void chargerApres(ecrit);
   }
 
   function ouvrirLaFenetre(reference, depart) {
@@ -419,6 +451,8 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     const tailles = taillesGroupes(liste());
     fenetre = ouvrirAssociation({
       depart, reference, occupees: [...tailles.keys()], references: donnees.references,
+      // A45 : nombre d'articles reliés à un article interne, lu dans la liste À JOUR (elle est relue à l'ouverture de la fenêtre).
+      nbArticlesDe: (refId) => taillesGroupes(liste()).get(refId) ?? 0,
       relire: relireLignes, lireVilles: (ids) => lireLesVilles(ids),
       renommer: async (refId, nom) => { await renommerReference(refId, nom); },
       creerReference: async (nom, unite) => (await creerArticleReference(nom, unite)).article_reference_id,
@@ -427,7 +461,13 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
       sortir,
       // Fermer relit la liste : des articles ont pu être écrits avant un envoi en échec.
       surFerme: () => { fenetre = null; void charger(true); },
-      surTermine: (message, ids) => { fenetre = null; retirerDuBandeau(ids); selection = []; toast(message, { duree: 6000 }); void charger(true); },
+      // A45 : cases décochées, message « N articles rapprochés. », état confirmé montré tout de suite, puis relecture jusqu'à le voir.
+      surTermine: (message, ids, ecrit) => {
+        fenetre = null; selection = [];
+        try { retirerDuBandeau(ids); } catch (e) { console.warn('Articles : bandeaux', e?.message); }
+        toast(message, { duree: 6000 });
+        void chargerApres(ecrit ?? null);
+      },
     });
   }
 

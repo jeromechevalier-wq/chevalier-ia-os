@@ -16,10 +16,10 @@ import { h, icone, iconeInfo, remplir, toast } from '../../os/ui.js';
 import { champRecherche } from '../crm/barre-liste.js';
 import { creerFiche } from './fiche.js';
 import { fenetreAction } from './fenetres.js';
-import { ibanValide, normaliserIban } from './controles.js';
 import { champsAgenceDepuis, verifierChampsAgence } from './agences.js';
 import { dateFr, nomFournisseur, SANS_FOURNISSEUR, DUREE_MESSAGE } from './logique.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
+import { fournirClients } from '../achatscommun/clients-chantiers.js';
 import { PHRASE_ARTICLE_FOURNISSEUR, PHRASE_SIRET } from '../achatscommun/cles-metier.js';
 import { fenetreIban, pastilleIban } from '../achatscommun/fenetre-iban.js';
 import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, RAISON_SUPABASE, aVerifier, avecBouton, cibleIban, messageApres } from '../achatscommun/gestes-iban.js';
@@ -33,7 +33,6 @@ const VIDE_SANS_PLUS = { fournisseurs: 'Aucun fournisseur pour l’instant. Ils 
 const PLUS = { fournisseurs: ['nouveau-fournisseur', 'Fournisseur'], chantiers: ['nouveau-chantier', 'Chantier'], articles: ['nouvel-article', 'Article'] };
 const VIDE = { fournisseurs: 'Aucun fournisseur pour l’instant. Ils naissent des factures lues, ou du bouton « + Fournisseur ».', chantiers: 'Aucun chantier pour l’instant. Ajoute le premier avec le bouton « + Chantier ».', articles: 'Aucun article des fournisseurs pour l’instant. Ils naissent des lignes des factures.', references: 'Aucun article de référence pour l’instant. Ajoute le premier avec le bouton « + Article ».' };
 const ERREUR = { fournisseurs: 'Impossible de lire les fournisseurs. Vérifie ta connexion, puis réessaie.', chantiers: 'Impossible de lire les chantiers. Vérifie ta connexion, puis réessaie.', articles: 'Impossible de lire les articles. Vérifie ta connexion, puis réessaie.', references: 'Impossible de lire les articles de référence. Vérifie ta connexion, puis réessaie.' };
-const NOTE_FOURNISSEUR = 'Le SIREN et l’IBAN ne se modifient pas ici (voir les cadenas). Le reste se modifie avec « Modifier ».';
 const MENTION_EMAIL_FACTURE = '(lu sur la dernière facture)';
 const PHRASE_UNITE = 'L’unité de référence se choisit à la création.';
 const NOTE_VERIFIE = 'Si le fournisseur t’annonce un nouvel IBAN, clique sur « Le fournisseur a changé d’IBAN » : l’IBAN vérifié deviendra un ancien IBAN.';
@@ -350,7 +349,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     }
     const lignesChantier = [
         { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: x.nom ?? '—', modifiable: true }, { cle: 'code', champBase: 'code', libelle: 'Code', valeur: x.code ?? '—', modifiable: true },
-        { cle: 'client', champBase: 'client', libelle: 'Client', valeur: x.client ?? '—', modifiable: true }, { cle: 'adresse', champBase: 'adresse', libelle: 'Adresse', valeur: x.adresse ?? '—', modifiable: true },
+        { cle: 'client', champBase: 'client', libelle: 'Client', valeur: x.client ?? '—', modifiable: true, suggestions: fournirClients(() => cache.chantiers.lignes ?? []) }, { cle: 'adresse', champBase: 'adresse', libelle: 'Adresse', valeur: x.adresse ?? '—', modifiable: true },
         { cle: 'statut', champBase: 'statut', libelle: 'Statut', valeur: LIBELLE_STATUT_CHANTIER[x.statut] ?? x.statut ?? '—' },
     ];
     const fiche = creerFiche({
@@ -423,8 +422,9 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     const agences = fo.agences.length ? h('span', { class: 'af-agences', dataset: { role: 'agences' } }, fo.agences.map((a, i) => h('span', { class: 'af-agence', dataset: { agence: a.id } },
       libelleAgence(a), peut ? h('button', { type: 'button', class: 'af-crayon', 'aria-label': `Modifier l’agence ${libelleAgence(a)}`, title: 'Modifier l’agence',
         dataset: { action: 'modifier-agence', agence: a.id }, onclick: () => { void fenetreAgence(fo, a); } }, icone('pencil', { taille: 14 })) : null,
-      i < fo.agences.length - 1 ? ' ; ' : null))) : '—';
-    const villes = [...new Set(fo.agences.map((a) => a.ville?.trim()).filter(Boolean))].join(', ') || '—';
+      i < fo.agences.length - 1 && !a.adresseLue ? ' ; ' : null,
+      // A46 : l'adresse appartient à l'agence ; elle s'écrit sous elle, seulement si elle a été lue sur une de ses factures.
+      a.adresseLue ? h('span', { class: 'af-adresse-agence aide', dataset: { role: 'adresse-agence' } }, a.adresseLue) : null))) : '—';
     // Tous les IBAN du fournisseur, chacun avec sa pastille, sa raison, sa date et, s'il est à vérifier, son bouton : dépliée par « + N autres ».
     const liste = h('ul', { class: 'af-liste-ibans', hidden: true, dataset: { role: 'ibans-fournisseur' } }, fo.ibans.map((x) => h('li', { dataset: { iban: x.iban, etat: x.etat } },
       h('span', { class: 'af-iban' }, masquerIban(x.iban)), pastilleIban(x.etat),
@@ -442,7 +442,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     const valeurEmail = fo.emailSaisi ?? (fo.emailFacture ? h('span', {}, fo.emailFacture, ' ', h('span', { class: 'aide', dataset: { role: 'email-facture' } }, MENTION_EMAIL_FACTURE)) : '—');
     const lignesFournisseur = [
       { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: fo.nom, modifiable: true }, { cle: 'siren', champBase: 'siren', libelle: 'SIREN', valeur: fo.siren ?? '—' },
-      { cle: 'agences', libelle: 'Agence(s)', valeur: agences }, ...lignesSiret(fo.agences), { cle: 'adresse', libelle: 'Adresse', valeur: villes },
+      { cle: 'agences', libelle: 'Agence(s)', valeur: agences }, ...lignesSiret(fo.agences), // A46 : plus de ligne « Adresse » (pas d'adresse de siège ; les villes sont dans « Agence(s) »)
       { cle: 'email', champBase: 'email', libelle: 'E-mail', valeur: valeurEmail, saisie: fo.emailSaisi ?? '', modifiable: true, placeholder: fo.emailFacture ?? 'compta@fournisseur.fr' },
     ];
     const fiche = creerFiche({
@@ -451,7 +451,8 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
         { cle: 'iban', libelle: 'IBAN', valeur: valeurIban(fo, liste), cadenas: PHRASE_IBAN },
         { cle: 'nb', libelle: 'Nombre de factures', valeur: fo.nbFactures === null ? '—' : String(fo.nbFactures) }, { cle: 'derniere', libelle: 'Dernière facture', valeur: fo.derniere ? dateFr(fo.derniere) : '—' },
       ]),
-      note: `${NOTE_FOURNISSEUR} ${aFaire ? NOTE_A_VERIFIER : fo.confirmation && fo.ibansLus ? NOTE_VERIFIE : ''}`.trim(),
+      // A47 : plus de phrase sur le SIREN et l'IBAN non modifiables (les cadenas le disent déjà).
+      note: aFaire ? NOTE_A_VERIFIER : fo.confirmation && fo.ibansLus ? NOTE_VERIFIE : '',
       actionsLecture: actions,
       modifierBloque: peut ? null : RAISON_SUPABASE,
       surEnregistrer: peut ? async (brute) => {
@@ -533,24 +534,16 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
 
   /**
    * « Le fournisseur a changé d'IBAN » : après une validation explicite, l'IBAN vérifié devient « Ancien IBAN » (porte `iban_change` ; webhook `revoquer_iban` chez Supabase).
-   * Rien d'autre n'est écrit : le nouvel IBAN sera lu sur la prochaine facture, puis vérifié. Si la personne écrit l'IBAN qu'on lui annonce, seule sa forme masquée va dans le motif.
+   * Rien d'autre n'est écrit : le nouvel IBAN sera lu sur la prochaine facture, puis vérifié. A47 (29/11/2026) : une fenêtre courte (titre, une phrase, « Retour » et
+   * « Oui, il a changé d'IBAN ») ; plus de champ « Nouvel IBAN annoncé » (aucun contrôle ne s'en servait) : le motif envoyé est celui d'un champ laissé vide.
    * La fenêtre reste ouverte si le serveur refuse (son message y est dit).
    */
   async function changerIban(fo) {
     const ancien = fo.confirmation.iban;
-    const champ = h('input', { type: 'text', class: 'champ af-iban', placeholder: 'FR76 …', 'aria-label': 'Nouvel IBAN annoncé (facultatif)', autocomplete: 'off', spellcheck: false, dataset: { champ: 'nouvel-iban' } });
     const r = await fenetreAction({
-      titre: `${LIBELLE_CHANGE} ?`, libelle: LIBELLE_CHANGE,
-      contenu: () => [
-        h('p', {}, `L’IBAN vérifié de ${fo.nom} (${masquerIban(ancien)}) deviendra un ancien IBAN : ses prochaines factures porteront une alerte orange. Le nouvel IBAN sera lu sur sa prochaine facture, puis sera à vérifier.`),
-        h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Nouvel IBAN annoncé (facultatif)'), champ),
-        h('p', { class: 'aide' }, 'Il sert seulement de trace : il n’est gardé que masqué (4 premiers et 4 derniers caractères), et il n’est pas vérifié.')],
-      executer: async () => {
-        const nouveau = normaliserIban(champ.value);
-        if (nouveau && !ibanValide(nouveau)) throw new Error('Cet IBAN n’est pas valide (format ou clé de contrôle) : vérifie les caractères, ou laisse le champ vide.');
-        if (nouveau && nouveau === normaliserIban(ancien)) throw new Error('C’est l’IBAN déjà vérifié : il n’y a pas de changement à noter.');
-        await donnees().gestesIban().change(fo.confirmation.id, motifChangementIban(nouveau));
-      },
+      titre: `Nouvel IBAN pour ${fo.nom} ?`, libelle: 'Oui, il a changé d’IBAN', libelleRetour: 'Retour',
+      contenu: () => [h('p', { dataset: { role: 'phrase-changement' } }, `L’IBAN actuel (${masquerIban(ancien)}) ne sera plus le bon. Le nouveau sera lu sur la prochaine facture, et tu le vérifieras à ce moment-là.`)],
+      executer: async () => { await donnees().gestesIban().change(fo.confirmation.id, motifChangementIban(null)); },
     });
     if (!r?.ok || !vivant) return;
     toast(MESSAGE_IBAN_RETIRE, { duree: DUREE_MESSAGE });
@@ -612,7 +605,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
       lignes: [
         { cle: 'nom', libelle: 'Nom', valeur: '', modifiable: true, placeholder: 'Nom du chantier' },
         { cle: 'code', libelle: 'Code', valeur: '', modifiable: true, placeholder: 'Facultatif' },
-        { cle: 'client', libelle: 'Client', valeur: '', modifiable: true, placeholder: 'Nom du client' },
+        { cle: 'client', libelle: 'Client', valeur: '', modifiable: true, placeholder: 'Nom du client', suggestions: fournirClients(() => cache.chantiers.lignes ?? []) },
         { cle: 'adresse', libelle: 'Adresse', valeur: '', modifiable: true, placeholder: 'Adresse du chantier' },
       ],
       note: 'Code laissé vide : il est attribué automatiquement. Le chantier est créé « En préparation » ; le statut, le budget et les dates se règlent dans l’écran Chantiers.',

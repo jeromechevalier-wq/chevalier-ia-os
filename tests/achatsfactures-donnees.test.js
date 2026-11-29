@@ -5,8 +5,9 @@ import { test, describe } from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, espion } from './_expect-achatsfactures.js';
 import { PREFIXE_SIRET_EXCEPTION } from '../js/modules/achatsfactures/controles.js';
+import { valeursDeFiltre, filtrer, CRITERES_VIDES } from '../js/modules/achatsfactures/logique.js';
 import {
-  creerDonnees, fusionnerExtractions, rattacher, COLONNES_FACTURES, COLONNES_ANALYSES, COLONNES_CHANTIERS, COLONNES_AGENCES, COLONNES_LIGNES, PAQUET_LIGNES, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, TABLE_IBANS,
+  creerDonnees, fusionnerExtractions, rattacher, COLONNES_FACTURES, COLONNES_ANALYSES, COLONNES_CHANTIERS, COLONNES_AGENCES, COLONNES_LIGNES, PAQUET_LIGNES, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, TABLE_IBANS, TABLE_FICHES_FOURNISSEURS, COLONNES_FICHES_FOURNISSEURS, ficheDeFacture,
 } from '../js/modules/achatsfactures/donnees.js';
 
 /** Faux client : `reponses` donne, par table (et « analyses » pour la 2e lecture des factures), ce que `lire` rend ; tout est noté dans `appels`. */
@@ -43,7 +44,7 @@ describe('lecture de la liste', () => {
     expect(r.liste[1].chantiers).toBeNull(); expect(r.liste[1].archivee_le).toBeNull(); expect(r.liste[1].extraction).toBeNull()
     expect(appels[0].table).toBe(TABLE_FACTURES); expect(appels[0].colonnes).toEqual(COLONNES_FACTURES); expect(appels[0].tri).toBeTruthy()
     expect(COLONNES_FACTURES).not.toContain('extraction'); expect(COLONNES_FACTURES).not.toContain('texte_brut')
-    expect(appels.map((a) => a.table)).toEqual([TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_FACTURES])
+    expect(appels.map((a) => a.table)).toEqual([TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_FICHES_FOURNISSEURS, TABLE_FACTURES])
     expect(appels.every((a) => Array.isArray(a.tri) && a.tri.length > 0)).toBe(true)
     expect(appels[1].colonnes).toEqual(COLONNES_CHANTIERS); expect(appels[2].colonnes).toEqual(COLONNES_AGENCES)
   })
@@ -218,5 +219,38 @@ describe('verrous du module', () => {
     expect(code['ecran.js']).toContain('achatsfactures/examiner/')
     expect(code['ecran.js']).toContain('ajouter-facture')
     expect(sansCommentaires(code['ecran.js'])).not.toContain('Examiner (bientôt disponible)')
+  })
+})
+
+// A38 (29/11/2026) : le filtre « Fournisseur » se regroupe par fiche fournisseur. Affichage et filtrage seulement : aucune écriture.
+describe('A38-4 filtre « Fournisseur » par fiche fournisseur', () => {
+  const FICHES = [{ id: 'fo1', siren: '500000005', nom: 'Béton X' }, { id: 'fo2', siren: '600000004', nom: 'Autre Fiche' }];
+  const AGENCES = [{ id: 'e1', siret: '50000000500008', fournisseur_id: 'fo1' }, { id: 'e9', siret: null, fournisseur_id: 'fo2' }];
+  test('A38-4 deux orthographes du même fournisseur (même SIREN, ou même fiche par l’agence) donnent UNE seule ligne, et cocher cette ligne montre les factures des deux orthographes', async () => {
+    const { client, appels } = fauxClient({
+      factures: ok([
+        fact({ id: 'f1', fournisseur: 'BÉTON X', fournisseur_siren: '500000005' }),
+        fact({ id: 'f2', fournisseur: 'Béton X SAS', fournisseur_siren: '500000005' }),
+        fact({ id: 'f3', fournisseur: 'Beton-X', fournisseur_siren: null, etablissement_id: 'e1' }),
+        fact({ id: 'f4', fournisseur: 'Sans Fiche SARL', fournisseur_siren: '999999999' }),
+      ]),
+      etablissements_fournisseur: ok(AGENCES),
+      fournisseurs: ok(FICHES),
+    });
+    const r = await creerDonnees({ client, actions: {} }).chargerFactures();
+    const lecture = appels.find((a) => a.table === TABLE_FICHES_FOURNISSEURS);
+    expect(lecture.colonnes).toEqual(COLONNES_FICHES_FOURNISSEURS); expect(lecture.tri).toBeTruthy()
+    expect(valeursDeFiltre(r.liste).fournisseurs).toEqual(['Béton X', 'Sans Fiche SARL'])
+    expect(filtrer(r.liste, { ...CRITERES_VIDES, fournisseurs: ['Béton X'] }).map((f) => f.id)).toEqual(['f1', 'f2', 'f3'])
+    // Rien n'est modifié : le nom lu sur chaque facture reste celui de la facture.
+    expect(r.liste.map((f) => f.fournisseur)).toEqual(['BÉTON X', 'Béton X SAS', 'Beton-X', 'Sans Fiche SARL'])
+  })
+  test('A38-4 une facture sans fiche garde le nom lu sur la facture ; fiches illisibles = comportement d’avant', async () => {
+    expect(ficheDeFacture(fact({ fournisseur_siren: '123456789' }), FICHES, AGENCES)).toBeNull()
+    expect(ficheDeFacture(fact({ etablissement_id: 'e9' }), FICHES, AGENCES)).toEqual({ id: 'fo2', nom: 'Autre Fiche' })
+    const { client } = fauxClient({ factures: ok([fact({ id: 'f1', fournisseur: 'BÉTON X', fournisseur_siren: '500000005' })]), fournisseurs: new Error('refus') });
+    const r = await creerDonnees({ client, actions: {} }).chargerFactures();
+    expect(r.liste[0].fiche_fournisseur).toBeNull()
+    expect(valeursDeFiltre(r.liste).fournisseurs).toEqual(['BÉTON X'])
   })
 })

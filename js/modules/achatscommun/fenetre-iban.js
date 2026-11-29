@@ -9,7 +9,7 @@ import { h, dialogue } from '../../os/ui.js';
 import { ETATS_IBAN, normaliserIban } from '../achatsfactures/controles.js';
 import {
   LIBELLE_FENETRE, LIBELLE_EXACT, LIBELLE_FAUX, QUESTION_EXACT, QUESTION_FAUX, REPONSE_MIN, REPONSE_MAX, reponseValide,
-  LIBELLE_ANNULER_AVERTISSEMENT, LIBELLE_CONFIRMER_AVERTISSEMENT,
+  LIBELLE_ANNULER_AVERTISSEMENT, LIBELLE_CONFIRMER_AVERTISSEMENT, phraseNouveauxSuspects,
 } from './gestes-iban.js';
 
 /** Feuille de style commune des Achats (pastilles et fenêtre IBAN), ajoutée au premier usage (index.html reste inchangé). */
@@ -102,8 +102,10 @@ export function fenetreIban({ cible, possibles, limites = {}, exact, faux }) {
     const retour = bouton('Retour', 'bouton-secondaire', { dataset: { action: 'retour-iban' }, onclick: () => { saisies[cle] = champ.value; dessinerChoix(); } });
     const maj = () => { saisies[cle] = champ.value; valider.disabled = occupe || !reponseValide(champ.value, max); retour.disabled = occupe; champ.disabled = occupe; };
     champ.addEventListener('input', maj);
+    const suspects = cle === 'exact' ? phraseNouveauxSuspects(cible.nouveauxSuspects) : null; // A52 : dit juste avant « L'IBAN est exact »
     etape.replaceChildren(h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, question), champ),
-      h('p', { class: 'aide' }, `Réponse obligatoire, de ${REPONSE_MIN} à ${max} caractères.`));
+      h('p', { class: 'aide' }, `Réponse obligatoire, de ${REPONSE_MIN} à ${max} caractères.`),
+      ...(suspects ? [h('p', { class: 'fenetre-iban-raison', dataset: { role: 'nouveaux-suspects' } }, `${suspects}.`)] : []));
     if (pied) pied.replaceChildren(retour, valider);
     maj();
     requestAnimationFrame(() => champ.focus());

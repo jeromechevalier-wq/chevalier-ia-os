@@ -76,6 +76,16 @@ describe('5, 6 et 8 fournisseurs du volet et fournisseur d\'une facture', () => 
       { id: 'b', fournisseur_siren: '500000005', date_facture: '2026-10-02', statut: 'acceptee', email_expediteur: 'compta@point-q.example', iban_normalise: IBAN_A },
     ],
   };
+  test('A46-1 l’adresse d’une agence est celle lue sur sa facture la plus récente (analyse lue) ; sinon null', () => {
+    const avec = { ...lu, factures: [...lu.factures,
+      { id: 'c', fournisseur_siren: '500000005', etablissement_id: 'ag1', date_facture: '2026-11-21', statut: 'a_valider', extraction: { fournisseur: { adresse: ' 3 rue des essais\n75000 Valmoran ' } } },
+      { id: 'd', fournisseur_siren: '500000005', etablissement_id: 'ag1', date_facture: '2026-09-01', statut: 'a_valider', extraction: { fournisseur: { adresse: 'Ancienne adresse' } } }] };
+    const [pq] = fournisseursDuVolet(avec, MAINTENANT);
+    assert.equal(pq.agences[0].adresseLue, '3 rue des essais, 75000 Valmoran');
+    const [sans] = fournisseursDuVolet(lu, MAINTENANT);
+    assert.equal(sans.agences[0].adresseLue, null);
+    assert.equal(fournisseursDuVolet({ ...lu, factures: null }, MAINTENANT)[0].agences[0].adresseLue, null);
+  });
   test('6 une fiche par fournisseur, triée par nom : agences (sans les fusionnées), IBAN confirmé, nombre de factures, dernière facture, e-mail', () => {
     const [pq, zf] = fournisseursDuVolet(lu, MAINTENANT);
     assert.equal(pq.nom, 'Point Q Matériaux');
