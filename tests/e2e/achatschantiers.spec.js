@@ -40,7 +40,18 @@ async function poserFauxReseau(page, options = {}) {
     const fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
       const corps = init.body ? JSON.parse(init.body) : null;
-      window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
+      if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
+      // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
+      // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
+      const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
+      if (geste && init.method === 'POST' && !init.interne) {
+        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser' }[geste[1]];
+        const ancien = decision ? ['/validation', { ...corps, decision }] : ['/actions', { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
+        const r = await fetchImpl(`${u.origin}${ancien[0]}`, { method: 'POST', body: JSON.stringify(ancien[1]), interne: true });
+        if (r.ok) return r;
+        const j = await r.json().catch(() => ({}));
+        return rep({ code: j.code ?? 'refus_essai', message: j.erreur ?? j.message ?? (j.code === 'deja_traitee' ? 'Cette facture a déjà été traitée.' : 'Refusé.') }, r.status);
+      }
       if (u.pathname === '/rest/v1/chantiers') {
         if (faux.lectureEnPanne) return rep({ message: 'panne' }, 500);
         if (faux.retardProchaineLecture) { // la PROCHAINE lecture garde l'état d'aujourd'hui et ne répond que quand le test la libère
@@ -82,7 +93,12 @@ async function poserFauxReseau(page, options = {}) {
   }, { chantiers: CHANTIERS, chiffres: CHIFFRES, favoris: [], lectureEnPanne: false, refus: '', ...options });
 }
 const appels = (page) => page.evaluate(() => window.__appels);
-const appelsActions = async (page) => (await appels(page)).filter((a) => a.chemin === '/actions').map((a) => a.corps);
+/** PR A1 : les gestes partis par la porte (POST /action/<nom>), remis sous la forme de l'ancien webhook (`decision` ou `action` ajouté) pour comparer aux corps d'avant. */
+const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(accepter|refuser)_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: a.chemin.includes('accepter') ? 'accepter' : 'refuser' })));
+const gestesPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.test(a.chemin))
+  .map((a) => ({ ...a.corps, action: a.chemin === '/action/rouvrir_facture' ? 'rouvrir' : a.chemin.slice('/action/'.length) })));
+/** PR A1 : les écritures des chantiers partent par la porte (/action/creer_chantier, /action/modifier_chantier), plus jamais par le webhook « actions ». */
+const appelsActions = async (page) => { const w = (await appels(page)).filter((a) => a.chemin === '/actions'); if (w.length) throw new Error('A1-11 : appel au webhook « actions »'); return gestesPorte(page); };
 async function ouvrir(page, options) {
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, options);
@@ -127,7 +143,7 @@ test('C2 vue Liste : le tableau, la recherche sans accents, le tri par budget et
   await capturer(page, info, 'C2-liste-filtree');
 });
 
-test('C3 « + Chantier » : le formulaire envoie les champs remplis à l\'action « creer_chantier », puis la liste est relue', async ({ page }, info) => {
+test('A1-11 C3 « + Chantier » : le formulaire envoie les champs remplis à l\'action « creer_chantier », puis la liste est relue', async ({ page }, info) => {
   await ouvrir(page);
   await page.locator('[data-action="nouveau-chantier"]').click();
   await expect(page.locator('[data-action="enregistrer-chantier"]')).toBeDisabled(); // nom vide

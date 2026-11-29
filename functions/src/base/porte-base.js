@@ -7,6 +7,9 @@
 //    (route POST /action/<nom>, PR A6 du 28/11/2026 : liste fermée du service des Achats, base/achats-base.js) ; jamais d'écriture directe (la route /action EST « l'action prévue ») ;
 //  - n8n : en-tête `X-Porte-Cle` comparé en temps constant à la clé du secret BASE_PORTE_N8N ; lit, écrit (POST/PATCH), appelle les fonctions
 //    (sauf celles de l'installation), dépose les PDF, et lance les mêmes actions que l'écran (POST /action/<nom>, qui = « n8n », par où = n8n).
+//    A1 (29/11/2026, règle de Jérôme du 28/11 « n8n = seulement le pont ») : quand la base porte la marque porte_n8n_fermee (posée par fermer_voie_n8n(),
+//    migration 023, lancée à la bascule), n8n n'appelle plus que RPC_PERMISES_N8N, n'écrit plus que TABLES_ECRITES_PAR_N8N et jamais une colonne de
+//    décision d'une facture (COLONNES_FACTURE_FERMEES_N8N). Sans la marque, l'ancienne voie marche comme avant (deux voies ouvertes jusqu'à la bascule).
 // Route /action (règle de Jérôme du 28/11/2026 « une porte par action, commune à l'écran, au MCP et à n8n ») : la porte reconnaît la voie comme pour le reste,
 // puis appelle le service des Achats (injecté : serviceAchats) avec la personne VÉRIFIÉE ; la règle métier est dans la base, le service ne fait que la traduire.
 // Pas de plafond par minute sur cette route (la voie du ticket en avait un) : décision prise seul, ligne dans .github/A-FAIRE.md.
@@ -79,7 +82,42 @@ export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 // restent ouvertes à n8n (ancienne voie de la maison d'essai, à fermer quand ses workflows seront passés sur /action).
 // A18 : les fiches fournisseur et agence ne s'écrivent que par la porte d'action (/action/<nom>), jamais par /rpc pour n8n. creer_article_reference et
 // renommer_reference restent ouvertes en /rpc (n8n les appelait déjà : ne rien casser).
-export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence']);
+// A1 (022, 023) : decider_facture et personne_id ne sont jamais pour n8n (une personne décide) ; fermer_voie_n8n et rouvrir_voie_n8n sont des fonctions d'installation.
+export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence',
+  'decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n']);
+/**
+ * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
+ * rouvrir_voie_n8n()) : la porte la voit dans le catalogue du rôle de n8n (cache de 5 minutes au plus). Avec la marque, n8n n'a plus que ces listes FERMÉES.
+ * Relevé des workflows qui restent à n8n, le 29/11/2026 (ajout et relecture d'une facture, rapprochement par l'IA, reflets du registre).
+ */
+export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
+export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'remplacer_lignes_facture', 'catalogue_a_rapprocher', 'references_pour_suggestion', 'suggerer_groupe_rapprochement']);
+export const TABLES_ECRITES_PAR_N8N = Object.freeze(['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
+/** Colonnes de décision d'une facture : jamais écrites par n8n une fois la voie fermée (POST : `statut` permis seulement s'il vaut a_valider, l'ajout l'envoie). */
+export const COLONNES_FACTURE_FERMEES_N8N = Object.freeze(['statut', 'decide_par', 'decide_par_id', 'date_decision', 'motif_refus', 'motif_acceptation',
+  'alertes_a_la_decision', 'acceptee_malgre_alerte', 'archivee_le', 'archivee_par', 'chantier_id', 'etablissement_id', 'fournisseur_id']);
+const REFUS_FONCTION = () => new ErreurPorte(403, 'fonction_refusee', 'Fonction refusée.');
+const REFUS_ECRITURE = () => new ErreurPorte(403, 'ecriture_refusee', 'Écriture directe refusée : passe par l\'action prévue.');
+/** Voie n8n fermée : la fonction appelée doit être dans RPC_PERMISES_N8N (lève sinon). Sans la marque dans le catalogue : rien n'est contrôlé de plus. */
+export function verifierFonctionN8nFermee(catalogue, nomFonction) {
+  if (!catalogue?.fonctions?.has?.(MARQUE_N8N_FERMEE)) return;
+  if (!RPC_PERMISES_N8N.includes(nomFonction)) throw REFUS_FONCTION();
+}
+/** Voie n8n fermée : table de la liste, et aucune colonne de décision d'une facture (lève sinon). Sans la marque : rien de plus. */
+export function verifierEcritureN8nFermee(catalogue, nomTable, methode, corps) {
+  if (!catalogue?.fonctions?.has?.(MARQUE_N8N_FERMEE)) return;
+  if (!TABLES_ECRITES_PAR_N8N.includes(nomTable)) throw REFUS_ECRITURE();
+  if (nomTable !== 'factures') return;
+  const lignes = Array.isArray(corps) ? corps : [corps];
+  for (const ligne of lignes) {
+    if (!ligne || typeof ligne !== 'object') continue; // forme refusée plus loin par sqlInsertion / sqlMiseAJour
+    for (const col of Object.keys(ligne)) {
+      if (!COLONNES_FACTURE_FERMEES_N8N.includes(col)) continue;
+      if (methode === 'POST' && col === 'statut' && ligne.statut === 'a_valider') continue;
+      throw REFUS_ECRITURE();
+    }
+  }
+}
 /** Dossiers de stockage connus (un seul : les PDF des factures). */
 export const DOSSIERS = Object.freeze(['factures']);
 export const TYPES_FICHIER = /^(application\/pdf|application\/octet-stream|image\/(png|jpeg|webp|gif|tiff|heic))$/;
@@ -405,6 +443,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
     const paires = pairesDe(req);
     const corps = req.body;
     const lignes = await dansTransaction(config, appelant, false, async (cx, cat) => {
+      if (appelant.voie === 'n8n') verifierEcritureN8nFermee(cat, route.nom, methode, corps); // A1 : voie fermée (marque), avant tout SQL
       const a = analyserRequete(paires, cat, route.nom);
       const selectDonne = paires.some(([k]) => k === 'select');
       const retour = prefer.retour === 'representation' || selectDonne ? a.colonnes : null;
@@ -448,6 +487,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
   async function appelerFonction(req, res, config, appelant, route) {
     const args = req.body === undefined || req.body === null || req.body === '' ? {} : req.body;
     const valeur = await dansTransaction(config, appelant, false, async (cx, cat) => {
+      if (appelant.voie === 'n8n') verifierFonctionN8nFermee(cat, route.nom); // A1 : voie fermée (marque), avant tout SQL
       const r = sqlRpc(route.nom, args, cat);
       return resultatRpc(r.forme, (await cx.interroger(r.sql, r.valeurs)).rows);
     });

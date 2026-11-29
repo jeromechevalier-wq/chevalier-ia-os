@@ -1,6 +1,6 @@
 // Données de la page « Examiner » du module Achats « Factures » (PR 8b). Les LECTURES passent seulement par le client de la base (js/os/supabase.js : tables nommées, colonnes nommées, tri obligatoire, plafond de pages) ;
-// les ÉCRITURES qui comptent (valider, refuser, créer une agence, archiver, rouvrir, relier, ajouter une facture) seulement par la couche des actions (js/os/actions-metier.js : ticket neuf à usage unique,
-// n8n garde les règles : rien n'est recopié ici). Le lien du PDF vient du client (`lienPdf` : adresse signée, jamais écrite en dur). Aucun appel réseau n'est écrit ici.
+// les ÉCRITURES qui comptent (valider, refuser, créer une agence, archiver, rouvrir, relier, ajouter une facture) seulement par la couche des actions (js/os/actions-metier.js : porte de la base,
+// une porte par action depuis la PR A1 du 29/11/2026, ou webhook avec un ticket neuf pour une base Supabase ; la base garde les règles : rien n'est recopié ici). Le lien du PDF vient du client (`lienPdf` : adresse signée, jamais écrite en dur). Aucun appel réseau n'est écrit ici.
 // Écart avec l'appli d'origine : elle lisait avec des jointures (`chantiers(nom)`, `fournisseurs(...)` dans les agences) ; le client ne lit qu'une table à la fois : les jointures sont refaites ici (même résultat).
 import { COLONNES_COURRIEL } from './courriel.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from './pastilles.js';
@@ -100,7 +100,7 @@ export function creerDonneesExaminer({ client, actions }) {
   /** Lien temporaire (10 minutes) vers le PDF, renvoyé par la couche d'accès (adresse signée par la base). Lève une erreur si le PDF est absent ou inaccessible. */
   const lienPdf = (chemin) => valeur(client).lienPdf(DOSSIER_PDF, chemin, SECONDES_LIEN_PDF);
 
-  // ---------------------------------------------------------------- écritures (n8n garde les règles ; le corps est fabriqué par la logique pure, jamais l'identité de la personne)
+  // ---------------------------------------------------------------- écritures (la base garde les règles ; le corps est fabriqué par la logique pure, jamais l'identité de la personne)
   /** Accepter ou refuser. Lève ErreurAction (message du serveur, `code`) si refus ; lève une Error claire si un choix ou le motif manque (rien n'est envoyé). */
   const decider = (factureId, decision, motif, alertes, choix) => valeur(actions).validerFacture(construireCorps(factureId, decision, motif, alertes, choix));
   const creerAgence = (champs) => valeur(actions).appelerActionMetier('creer_agence', corpsCreationAgence(champs));

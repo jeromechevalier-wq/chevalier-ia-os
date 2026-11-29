@@ -63,7 +63,18 @@ async function poserFauxReseau(page, options = {}) {
       const envoi = typeof FormData !== 'undefined' && init.body instanceof FormData ? init.body : null;
       const corps = envoi ? { champs: [...envoi.keys()], fichier: { nom: envoi.get('fichier')?.name, type: envoi.get('fichier')?.type, taille: envoi.get('fichier')?.size }, contentType: Object.keys(init.headers ?? {}).filter((k) => k.toLowerCase() === 'content-type') }
         : init.body ? JSON.parse(init.body) : null;
-      window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
+      if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
+      // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
+      // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
+      const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
+      if (geste && init.method === 'POST' && !init.interne) {
+        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser' }[geste[1]];
+        const ancien = decision ? ['/validation', { ...corps, decision }] : ['/actions', { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
+        const r = await fetchImpl(`${u.origin}${ancien[0]}`, { method: 'POST', body: JSON.stringify(ancien[1]), interne: true });
+        if (r.ok) return r;
+        const j = await r.json().catch(() => ({}));
+        return rep({ code: j.code ?? 'refus_essai', message: j.erreur ?? j.message ?? (j.code === 'deja_traitee' ? 'Cette facture a déjà été traitée.' : 'Refusé.') }, r.status);
+      }
       if (u.pathname === '/rest/v1/factures') {
         if (faux.lectureEnPanne) return rep({ message: 'panne' }, 500);
         const select = u.searchParams.get('select') ?? '';
@@ -109,6 +120,10 @@ async function poserFauxReseau(page, options = {}) {
     headers: { 'access-control-allow-origin': '*' }, body: options.pdfIllisible ? Buffer.from('ceci n’est pas un PDF') : pdfFictif() }));
 }
 const appelsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
+/** PR A1 : les gestes partis par la porte (POST /action/<nom>), remis sous la forme de l'ancien webhook (`decision` ou `action` ajouté) pour comparer aux corps d'avant. */
+const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(accepter|refuser)_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: a.chemin.includes('accepter') ? 'accepter' : 'refuser' })));
+const gestesPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.test(a.chemin))
+  .map((a) => ({ ...a.corps, action: a.chemin === '/action/rouvrir_facture' ? 'rouvrir' : a.chemin.slice('/action/'.length) })));
 
 async function ouvrirListe(page, options) {
   await ecrireDocument('base_parametres/connexion', FICHE());
@@ -166,7 +181,7 @@ test('E2 « Voir le courriel complet » (texte, jamais du HTML) et « Nos contr�
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('E3 accepter : l\'agence est proposée d\'après le SIRET, le corps envoyé n\'a ni identité ni champ en trop', async ({ page }, info) => {
+test('A1-11 E3 accepter (par la porte, zéro webhook) : l\'agence est proposée d\'après le SIRET, le corps envoyé n\'a ni identité ni champ en trop', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
   await versVerifications(page);
   await expect(bloc(page, 'decision').locator('[data-role="agence-suggeree"]')).toBeVisible();
@@ -174,13 +189,14 @@ test('E3 accepter : l\'agence est proposée d\'après le SIRET, le corps envoyé
   await capturer(page, info, 'E3-decision');
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
   await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
-  const corps = await appelsVers(page, '/validation');
+  const corps = await decisionsPorte(page);
   expect(corps).toHaveLength(1);
   expect(corps[0]).toEqual({ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' });
+  expect([...await appelsVers(page, '/validation'), ...await appelsVers(page, '/actions')], 'A1-11 : zéro webhook').toEqual([]);
   await expect(bloc(page, 'decision').locator('[data-role="decision-prise"]')).toContainText('Acceptée');
 });
 
-test('E4 refuser un doublon : motif proposé ; si le serveur refuse, la fenêtre reste ouverte avec son message', async ({ page }, info) => {
+test('A1-13 E4 refuser un doublon : motif proposé ; si le serveur refuse, la fenêtre reste ouverte avec son message', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a14', { refusValidation: 'Cette facture a déjà été traitée par une autre personne.' });
   await versVerifications(page);
   await bloc(page, 'decision').locator('[data-action="refuser-doublon"]').click();
@@ -195,7 +211,7 @@ test('E4 refuser un doublon : motif proposé ; si le serveur refuse, la fenêtre
   await fenetre.getByRole('button', { name: 'Refuser' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('[data-role="statut"]')).toHaveText('Refusée');
-  const corps = await appelsVers(page, '/validation');
+  const corps = await decisionsPorte(page);
   expect(corps.at(-1)).toMatchObject({ facture_id: 'a14', decision: 'refuser' });
   expect(Object.keys(corps.at(-1)).sort()).toEqual(['decision', 'facture_id', 'motif']);
 });
@@ -213,13 +229,13 @@ test('E5 accepter malgré une alerte : le bouton attend un motif d\'au moins 3 c
   await expect(decision.locator('[data-action="accepter"]')).toBeEnabled();
   await decision.locator('[data-action="accepter"]').click();
   await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
-  const corps = (await appelsVers(page, '/validation'))[0];
+  const corps = (await decisionsPorte(page))[0];
   expect(corps.etablissement_id).toBe('ag2');
   expect(corps.motif).toBe('Vérifié avec le fournisseur par téléphone');
   expect(corps.alertes.length).toBeGreaterThan(0);
 });
 
-test('E6 facture décidée : relier à un chantier, puis rouvrir avec un motif', async ({ page }, info) => {
+test('A1-11 E6 facture décidée (par la porte) : relier à un chantier, puis rouvrir avec un motif', async ({ page }, info) => {
   await ouvrirExaminer(page, 'h1');
   await versVerifications(page);
   const decision = bloc(page, 'decision');
@@ -235,14 +251,15 @@ test('E6 facture décidée : relier à un chantier, puis rouvrir avec un motif',
   await fenetre.getByRole('option', { name: /Villa Orvaline/ }).click();
   await fenetre.getByRole('button', { name: 'Relier', exact: true }).click();
   await expect(page.locator('.toast')).toContainText('Facture reliée au chantier');
-  expect((await appelsVers(page, '/actions')).at(-1)).toEqual({ facture_id: 'h1', chantier_id: 'c1', action: 'relier_chantier' });
+  expect((await gestesPorte(page)).at(-1)).toEqual({ facture_id: 'h1', chantier_id: 'c1', action: 'relier_chantier' });
   await expect(decision.locator('[data-action="relier"]')).toHaveCount(0);
   await decision.locator('[data-action="rouvrir"]').click();
   const motif = page.getByRole('dialog').locator('[data-champ="motif"]');
   await motif.fill('Erreur de saisie');
   await page.getByRole('dialog').getByRole('button', { name: 'Rouvrir' }).click();
   await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
-  expect((await appelsVers(page, '/actions')).at(-1)).toMatchObject({ facture_id: 'h1', action: 'rouvrir', motif: 'Erreur de saisie' });
+  expect((await gestesPorte(page)).at(-1)).toMatchObject({ facture_id: 'h1', action: 'rouvrir', motif: 'Erreur de saisie' });
+  expect([...await appelsVers(page, '/validation'), ...await appelsVers(page, '/actions')], 'A1-11 : zéro webhook').toEqual([]);
   await capturer(page, info, 'E6-rouverte');
 });
 
@@ -438,6 +455,6 @@ test('A6-9 Examiner : « Archiver » puis « Désarchiver » passent par la port
   await expect(decision.locator('[data-action="archiver"]')).toBeVisible();
   expect(await appelsVers(page, '/action/archiver_facture')).toEqual([{ facture_id: 'h1' }]);
   expect(await appelsVers(page, '/action/desarchiver_facture')).toEqual([{ facture_id: 'h1' }]);
-  expect((await appelsVers(page, '/actions')).filter((c) => /archiver/.test(c.action))).toEqual([]);
+  expect((await gestesPorte(page)).filter((c) => /archiver/.test(c.action))).toEqual([]);
   expect(await appelsVers(page, '/rest/v1/rpc/demander_ticket_n8n')).toEqual([]);
 });

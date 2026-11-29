@@ -81,8 +81,10 @@ async function poserFauxReseau(page) {
       if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep('ticket-essai');
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
       const f = corps ? faux.factures.find((x) => x.id === corps.facture_id) : null;
-      if (u.pathname === '/validation') {
-        if (corps.decision === 'accepter') Object.assign(f, { statut: 'acceptee', etablissement_id: corps.etablissement_id, date_decision: '2026-11-27T10:00:00Z', decide_par: 'test@exemple.example' });
+      // PR A1 (29/11/2026) : la décision passe par la porte (POST /action/accepter_facture ou refuser_facture) ; le webhook « validation » reste pour une base Supabase.
+      const decision = /^\/action\/(accepter|refuser)_facture$/.exec(u.pathname)?.[1] ?? (u.pathname === '/validation' ? corps.decision : null);
+      if (decision) {
+        if (decision === 'accepter') Object.assign(f, { statut: 'acceptee', etablissement_id: corps.etablissement_id, date_decision: '2026-11-27T10:00:00Z', decide_par: 'test@exemple.example' });
         else Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-27T10:00:00Z', decide_par: 'test@exemple.example' });
         return rep({ ok: true });
       }

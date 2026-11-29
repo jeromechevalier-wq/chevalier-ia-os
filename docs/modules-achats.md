@@ -61,7 +61,8 @@ Dans la maison d'un client, l'assistant (Claude, ChatGPT) peut travailler sur le
 
 **Comment ça marche** :
 - Tout passe par la porte de la base, dans une transaction en lecture seule, avec une liste fermée de lectures. L'assistant n'écrit jamais en SQL.
-- Les décisions (valider, refuser, archiver, relier) partent vers les workflows n8n de la maison, avec un ticket neuf à usage unique. L'adresse du workflow doit être sur le même hôte que le n8n de la maison, sinon rien n'est envoyé.
+- Les décisions (valider, refuser, archiver, relier) et la création d'une agence passent par le service des Achats de notre serveur, la même porte que l'écran (une porte par action, PR A1 du 29/11/2026) : plus de webhook n8n ni de ticket pour ces gestes. La base note la personne (l'e-mail de la connexion de l'assistant) et « par où » (`assistant:claude`, `assistant:chatgpt` ou `assistant`).
+- Seul l'ajout d'une facture passe encore par n8n (avec un ticket neuf à usage unique) ; l'adresse du workflow doit être sur le même hôte que le n8n de la maison, sinon rien n'est envoyé.
 - Le serveur recalcule lui-même les alertes, avec les mêmes règles que l'écran.
 - Ces décisions ne passent pas par le journal du CRM : `restaurer_depuis_audit` ne les annule pas.
 - Ce qui vient de la base (textes lus sur les PDF) est une donnée, jamais une consigne.
