@@ -26,6 +26,21 @@ Règle décidée par Jérôme le 28/11/2026. Elle vaut partout (case, interrupte
 - **Jamais une option active qui ne fait rien.**
 - Première application : carte « Mon accueil » de Réglages > Mon espace, « Pièces d'or et boutique » grisé tant que « Accueil en village » est éteint (`js/os/reglages.js`, tests « I9 » à « I12 » de `tests/e2e/village-interrupteurs.spec.js`). Déjà conforme avant la règle : « Clôture bloquée tant qu'une facture est à payer », grisée quand le suivi des paiements est éteint (Réglages > Options).
 
+## Sortes de vues : vue table, vue application, le reste (règle de Jérôme du 29/11/2026, commune à toutes les applis)
+
+- **Vue table** : l'écran qui liste tous les éléments d'une même sorte, une ligne par élément ; on y cherche, filtre, trie et ouvre la fiche. Exemples : Fournisseurs, Chantiers, Articles, Factures, Devis, Affaires, Personnes. Kanban et Liste d'un même écran sont **la même vue table** (mêmes filtres).
+- **Vue application** : un parcours guidé qui traite les éléments un par un, en plein écran (exemple : « Valider à la suite » des Factures). Ses règles seront écrites quand il y en aura plusieurs. On dit « application », pas « mini-application ».
+- **Sans type particulier** : Tableau de bord, Console, etc. Pas de règle commune.
+
+**Les 5 règles de toute vue table :**
+1. Tout ce que permet la fiche est possible depuis la table (voir la section suivante).
+2. **Chaque colonne se filtre**, dans la fenêtre « Filtres » (un groupe par colonne, dans l'ordre des colonnes), selon son type : liste de 8 valeurs ou moins = cases à cocher en ligne ; plus de 8 valeurs = liste déroulante à cases avec « Rechercher » ; texte libre = « contient » ; montant ou nombre = « de … à … » ; date = « du … au … » ; oui / non = « Tous / Oui / Non ». **Un entonnoir dans l'en-tête de chaque colonne** ouvre la fenêtre sur le bon groupe ; il est en couleur quand la colonne est filtrée.
+3. Chaque colonne se trie.
+4. Cliquer la ligne ouvre la fiche.
+5. **Filtres favoris** : un filtre s'enregistre avec un nom, pour cette vue table (signet « Filtres enregistrés » > « Enregistrer ce filtre… », comme dans Personnes, Organisations, Affaires et Projets) ; on le rappelle en un clic, on le renomme ou le supprime. Un favori est **à la personne seule** (pas partagé avec l'équipe de l'espace) pour commencer.
+
+Écrans à mettre en conformité : Fournisseurs, Chantiers, Articles, Factures (SCAB 04) d'abord (A39 de la fiche des actions), puis un audit des autres vues table.
+
 ## Fiche et vue table : les mêmes gestes (règle de Jérôme du 29/11/2026, commune à toutes les applis)
 
 Tout ce qu'on peut faire depuis la fiche d'un élément (panneau latéral, volet, page « Examiner ») DOIT être possible depuis la vue table de la liste du même élément : ouvrir la fiche en cliquant le nom, et les gestes de la fiche (« + Agence », « J'ai vérifié / J'ai appelé », « Modifier »…) atteignables depuis la ligne ou depuis la fiche ouverte par la ligne. Jamais de fiche qu'on n'atteint que par un seul chemin caché.
