@@ -17,8 +17,8 @@ import { sectionConnexionBase } from './base-reglages-ecran.js';
 import { compteReserve, pagesTechniquesCachees } from './acces-reserve.js';
 import { nomEspaceRacine, maisonNeutre, logoMaison, identiteMaisonModifiable } from './identite-maison.js';
 import { sectionMonEspaceMaison } from './mon-espace-maison.js';
-import { modulesEcranBrut } from './comptes-maison.js';
-import { lireModulesMaison } from './maison-modules.js';
+import { modulesEcranBrut, modulesMasquesEcranBrut } from './comptes-maison.js';
+import { lireModulesMaison, lireModulesMasques } from './maison-modules.js';
 import { defauts as defautsAccueil, apresClic } from './village-preferences-logique.js';
 import { reglagesDesModules, sectionsEspaceVisibles, interrupteursDuClient, interrupteursDeLaMaison, cibleReglages, moduleDeclare } from './registre.js';
 
@@ -164,7 +164,15 @@ function dansUneMaison(ctx) {
   return !ctx.chezClient && (maisonNeutre() || lireModulesMaison(modulesEcranBrut()).reglage);
 }
 
+/** Modules cachés (A51) : champ `modules_masques` de reglages_maison/ecran, lu à la racine seulement (jamais sur la plateforme des clients). */
+const modulesCaches = (ctx) => (ctx.chezClient ? lireModulesMasques(undefined) : lireModulesMasques(modulesMasquesEcranBrut()));
+
+/** Pastille affichée (non cliquable) d'une ligne allumée : « Dans le menu » (verte, œil) ou « Caché » (grise, pointillés, œil barré). Toujours un mot avec l'icône. */
+const pastilleMenu = (cache) => h('span', { class: `badge badge-menu${cache ? ' badge-cache' : ' badge-dans-menu'}`, dataset: { role: 'pastille-menu', etat: cache ? 'cache' : 'menu' } },
+  icone(cache ? 'eye-off' : 'eye', { taille: 14 }), cache ? 'Caché' : 'Dans le menu');
+
 function sectionModules(ctx) {
+  const caches = modulesCaches(ctx); // champ absent : aucune pastille (rien ne change à l'écran)
   // Maison d'un client (27/11/2026) : l'état vrai (reglages_maison/ecran.modules, déjà appliqué à `actifs`) ; le catalogue entier pour le seul titulaire
   // (compteReserve : comptes_jerome_seul, la même liste que pour la Console), les seuls modules allumés pour les autres comptes. Chez Jérôme et sur la plateforme : inchangé.
   const maison = dansUneMaison(ctx);
@@ -190,7 +198,9 @@ function sectionModules(ctx) {
           h('input', { type: 'checkbox', role: 'switch', checked: l.actif, disabled: true, dataset: { interrupteur: l.id }, 'aria-label': `${l.libelle} : ${etat.toLowerCase()}` }),
           h('strong', {}, l.libelle)),
         h('span', { class: 'aide', dataset: { role: 'modules-du-bloc' } }, groupe ? `${noms}${l.actif && !l.complet ? ' (une partie seulement est allumée)' : ''}` : ''),
-        h('span', { class: `badge${l.actif ? ' badge-actif' : ''}` }, etat));
+        caches.reglage && l.actif // les deux pastilles restent ensemble (téléphone)
+          ? h('span', { class: 'reglages-module-etats' }, h('span', { class: 'badge badge-actif' }, etat), pastilleMenu(l.modules.filter((id) => ctx.actifs.includes(id)).every((id) => caches.masques.includes(id))))
+          : h('span', { class: `badge${l.actif ? ' badge-actif' : ''}` }, etat));
     })))];
 }
 
@@ -270,7 +280,7 @@ export function monterReglages(conteneur, segs, ctx) {
   arreterCourant();
   const editeur = ctx.editeur !== false && compteEcrit(ctx.compte);
   const c = { ...ctx, editeur, nomEspace: ctx.chezClient ? ctx.nomEspace : nomEspaceRacine(ctx.nomEspace) }; // maison d'un client : son nom, jamais « Chevalier IA OS »
-  const items = reglagesDesModules(c.actifs);
+  const items = reglagesDesModules(c.actifs, { masques: modulesCaches(c).masques });
   // « Connexion à la base » : Jérôme seul, à la racine. Maison d'un client, compte non titulaire : ni Déploiement, ni Mes tests, ni Connexion à la base (« Modules actifs » reste visible : ses seuls modules allumés)
   // (une adresse cachée tapée à la main ramène à « Mon espace », comme toute section inconnue). Plateforme des clients (chezClient) : inchangé.
   const espaces = sectionsEspaceVisibles({ chezClient: !!c.chezClient, editeur, jerome: compteReserve(c.compte), techniques: !!c.chezClient || !pagesTechniquesCachees(c.compte) });

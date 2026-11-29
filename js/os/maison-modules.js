@@ -6,6 +6,8 @@
 //  - champ PRÉSENT : seuls les modules listés, pour TOUS les comptes de la maison (y compris les modules Achats), dépendances vérifiées par la même logique que
 //    la plateforme (`verifierActivation`) ; la Console s'y ajoute pour le titulaire SEUL (comptes_jerome_seul), jamais pour un autre compte, même si elle est listée ;
 //    un identifiant inconnu est ignoré (avertissement dans la console du navigateur) ; une valeur qui n'est pas une liste n'allume aucun module (prudence).
+// Modules CACHÉS (A51, 29/11/2026) : champ FACULTATIF `modules_masques` de reglages_maison/ecran. Un module caché reste monté et démarré, ses routes s'ouvrent par l'adresse,
+// mais il sort du menu et des Réglages des modules pour TOUS les comptes (titulaire compris) ; il n'est jamais l'accueil. Inconnu : ignoré ; champ absent : rien ne change.
 // Ce fichier ne fait que montrer ou cacher : les vraies barrières restent les règles Firestore, la porte de la base et les contrôles du serveur (Console : `consoleEtat`).
 import { moduleDeclare, verifierActivation } from './registre.js';
 
@@ -28,19 +30,33 @@ export function lireModulesMaison(brut) {
   return { reglage: true, demandes, avertissements };
 }
 
+/** Range la valeur brute de `modules_masques` : { reglage, masques, avertissements }. `reglage` faux = champ absent ; pas une liste = aucun module caché. */
+export function lireModulesMasques(brut) {
+  if (brut === undefined || brut === null) return { reglage: false, masques: [], avertissements: [] };
+  if (!Array.isArray(brut)) return { reglage: true, masques: [], avertissements: ['reglages_maison/ecran : le champ « modules_masques » doit être une liste d’identifiants de modules ; aucun module n’est caché.'] };
+  const masques = [];
+  const avertissements = [];
+  for (const v of brut) {
+    const id = typeof v === 'string' ? v.trim() : '';
+    if (!id || !moduleDeclare(id)) { avertissements.push(`reglages_maison/ecran : module caché inconnu ignoré : « ${String(v)} ».`); continue; }
+    if (!masques.includes(id)) masques.push(id);
+  }
+  return { reglage: true, masques, avertissements };
+}
+
 /**
  * Modules de la session dans une maison. `tous` = la liste des modules montables (js/os/modules.js, dans l'ordre de démarrage) ; `titulaire` = le compte est dans
  * comptes_jerome_seul ; `brut` = valeur du champ `modules` (modulesEcranBrut()). Rend { modules, accueil, avertissements } :
  * `accueil` = première route de la session (premier écran du PREMIER module de la liste du réglage qui est allumé ; 'console/vue' ou 'reglages' s'il n'y en a aucun),
- * ou null sans réglage (accueil d'avant : crm/accueil).
+ * ou null sans réglage (accueil d'avant : crm/accueil). `masques` = modules cachés (lireModulesMasques) : jamais l'accueil, on prend le premier module non caché.
  */
-export function modulesDeLaMaison(tous, { titulaire = false, brut } = {}) {
+export function modulesDeLaMaison(tous, { titulaire = false, brut, masques = [] } = {}) {
   const lu = lireModulesMaison(brut);
   // Sans réglage : un module `surReglage` (Devis 0.2.0) n'est jamais monté, même pour le titulaire (il n'existe que dans une maison qui le liste).
   if (!lu.reglage) return { modules: tous.filter((m) => (!m.seulJerome || titulaire) && !m.surReglage), accueil: null, avertissements: [] };
   const v = verifierActivation(lu.demandes, { maison: true });
   const modules = tous.filter((m) => (m.id === ID_CONSOLE ? titulaire === true : v.actifs.includes(m.id)));
-  const premier = lu.demandes.map(moduleDeclare).find((d) => d && v.actifs.includes(d.id) && d.ecrans.length);
-  const accueil = premier ? (premier.entreeMenu || premier.ecrans[0].route) : (modules.some((m) => m.id === ID_CONSOLE) ? 'console/vue' : 'reglages');
+  const premier = lu.demandes.map(moduleDeclare).find((d) => d && v.actifs.includes(d.id) && !masques.includes(d.id) && d.ecrans.length);
+  const accueil = premier ? (premier.entreeMenu || premier.ecrans[0].route) : (modules.some((m) => m.id === ID_CONSOLE) && !masques.includes(ID_CONSOLE) ? 'console/vue' : 'reglages');
   return { modules, accueil, avertissements: [...lu.avertissements, ...v.erreurs] };
 }

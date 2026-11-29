@@ -2,8 +2,8 @@
 import { demarrerPwa } from './os/pwa.js';
 import { appliquerTheme, afficherConnexion, monterCoquille, ESPACE_RACINE, espaceRacineAffiche, nommerOngletMaison } from './os/shell.js';
 import { surveillerCompte, connecter, deconnecter, preparerCrm, MESSAGE_REFUS } from './os/auth.js';
-import { MESSAGE_PUBLIC_ABSENT, MESSAGE_PANNE_REGLAGES, configurationNeutre, modulesEcranBrut, besoinsEcranBrut } from './os/comptes-maison.js';
-import { modulesDeLaMaison } from './os/maison-modules.js';
+import { MESSAGE_PUBLIC_ABSENT, MESSAGE_PANNE_REGLAGES, configurationNeutre, modulesEcranBrut, modulesMasquesEcranBrut, besoinsEcranBrut } from './os/comptes-maison.js';
+import { modulesDeLaMaison, lireModulesMasques } from './os/maison-modules.js';
 import { lireBesoinsMaison, ROUTE_VILLAGE, routeDuBesoin } from './os/maison-village.js';
 import { monterVillage } from './os/village-ecran.js';
 import { besoinsServis } from './os/village-damier.js';
@@ -117,8 +117,9 @@ let generationSession = 0;
 async function ouvrirSession(compte) {
   fermerSession();
   const generation = ++generationSession;
-  const choix = modulesDeLaMaison(MODULES_TOUS, { titulaire: peutVoirConsole(compte), brut: modulesEcranBrut() });
-  for (const a of choix.avertissements) console.warn(a);
+  const caches = lireModulesMasques(modulesMasquesEcranBrut()); // modules cachés (A51) : montés et démarrés, hors du menu ; jamais l'accueil
+  const choix = modulesDeLaMaison(MODULES_TOUS, { titulaire: peutVoirConsole(compte), brut: modulesEcranBrut(), masques: caches.masques });
+  for (const a of [...caches.avertissements, ...choix.avertissements]) console.warn(a);
   MODULES = choix.modules;
   const village = portail ? { besoins: [], avertissements: [] } : lireBesoinsMaison(besoinsEcranBrut());
   for (const a of village.avertissements) console.warn(a);
@@ -146,8 +147,9 @@ async function ouvrirSession(compte) {
   demarrerJournal(compte, ''); // le journal commun démarre avant le socle et les modules : tout ce qui écrit passe par lui
   demarrerSocle(compte, '', { noyau: true }); // socle commun, racine ; le module Affaires démarre par-dessus en complet (cinq écouteurs, aucun doublon)
   for (const api of apis.values()) api.demarrer({ compte, cheminBase: '' }); // '' = racine (CRM de Jérôme) ; chez un client : cheminBaseClient(client)
-  let modulesCoquille = MODULES;
-  let apisCoquille = apis;
+  // Modules cachés (A51) : retirés du menu, du « + » et de la recherche de la coque, sans être démontés ; leurs routes restent servies (afficherRoute lit MODULES).
+  let modulesCoquille = MODULES.filter((m) => !caches.masques.includes(m.id));
+  let apisCoquille = new Map([...apis].filter(([id]) => !caches.masques.includes(id)));
   let options = accueilMaison ? { accueil: accueilMaison } : {}; // logo et « Retour à l'accueil » : le premier écran du réglage (jamais crm/accueil d'un CRM éteint)
   if (portail) {
     const ids = modulesDuPortail(portail.id, MODULES.map((m) => m.id));
