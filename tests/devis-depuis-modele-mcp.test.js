@@ -1,6 +1,7 @@
 // Outil MCP creer_devis_depuis_modele (30/10/2026, cadrage-devis-fluide.md PR 15) : un NOUVEAU brouillon copié d'un devis existant, aux prix du catalogue d'aujourd'hui.
 // De bout en bout par le protocole MCP, sur des données fictives en mémoire. P1 copie fidèle ; P2 prix du jour ; P3 article désactivé ; P4 ligne libre ; P5 ajustements (numéros du modèle) ;
 // P6 tout ou rien ; P7 lecteur refusé ; P8 aucune fuite ; P9 modèle introuvable ; P10 modèle sans ligne ; P11 identifiants renouvelés ; P12 annulation refusée juste après ; P13 client ; P14 texte et sauts.
+import './_fiche-essai.js';
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
