@@ -37,7 +37,7 @@ Règle décidée par Jérôme le 28/11/2026. Elle vaut partout (case, interrupte
 2. **Chaque colonne se filtre**, dans la fenêtre « Filtres » (un groupe par colonne, dans l'ordre des colonnes), selon son type : liste de 8 valeurs ou moins = cases à cocher en ligne ; plus de 8 valeurs = liste déroulante à cases avec « Rechercher » ; texte libre = « contient » ; montant ou nombre = « de … à … » ; date = « du … au … » ; oui / non = « Tous / Oui / Non ». **Un entonnoir dans l'en-tête de chaque colonne** ouvre la fenêtre sur le bon groupe ; il est en couleur quand la colonne est filtrée.
 3. Chaque colonne se trie.
 4. Cliquer la ligne ouvre la fiche.
-5. **Filtres favoris** : un filtre s'enregistre avec un nom, pour cette vue table (signet « Filtres enregistrés » > « Enregistrer ce filtre… », comme dans Personnes, Organisations, Affaires et Projets) ; on le rappelle en un clic, on le renomme ou le supprime. Un favori est **à la personne seule** (pas partagé avec l'équipe de l'espace) pour commencer.
+5. **Filtres favoris** : un filtre s'enregistre avec un nom, pour cette vue table (signet « Filtres enregistrés » > « Enregistrer ce filtre… », comme dans Personnes, Organisations, Affaires et Projets) ; on le rappelle en un clic, on le renomme ou le supprime. Un favori est **à la personne seule** (pas partagé avec l'équipe de l'espace) pour commencer. La fenêtre « Filtres » a aussi, en bas, un bouton contour **« Enregistrer ce filtre »** à côté de « Tout effacer » et « Appliquer » (le signet seul, sans texte, ne se voyait pas : constat de Jérôme du 29/11 sur Affaires).
 
 Écrans à mettre en conformité : Fournisseurs, Chantiers, Articles, Factures (SCAB 04) d'abord (A39 de la fiche des actions), puis un audit des autres vues table.
 
