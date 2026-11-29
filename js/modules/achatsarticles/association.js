@@ -40,6 +40,8 @@ export function uniteDeCreation(xs) {
 export const TEXTE_SUGGESTIONS_REFUSEES = ' Les suggestions de l’IA décochées sont refusées.'
 export const messageDecoches = (reste) => `Les articles décochés sortent de l’association. Il reste ${reste} articles.`
 export const TEXTE_COCHE_DEUX = 'Coche au moins deux articles pour faire une association.'
+/** A36 (29/11/2026) : fiche d'un article libre ouverte au clic sur sa ligne (lui seul dans la fenêtre) : comment le rapprocher. */
+export const TEXTE_ARTICLE_LIBRE_SEUL = 'Cet article n’est rapproché d’aucun autre. Pour le rapprocher, ferme cette fenêtre, coche sa case dans la liste avec celle d’un autre article, puis clique sur « Rapprocher ces 2 articles ».'
 /** A45 (29/11/2026) : phrase dite SOUS le bouton « Enregistrer » grisé quand il n'y a rien à écrire (association inchangée, ou articles déjà rapprochés entre-temps). */
 export const TEXTE_RIEN_A_ENREGISTRER = 'Ces articles sont déjà rapprochés : rien à enregistrer.'
 export const TEXTE_ACTION_EN_COURS = 'Un instant : l’action précédente se termine. Réessaie dans quelques secondes.'
@@ -96,7 +98,8 @@ export function etatAssociation(xs, saisies, dejaFaits = [], vus = []) {
   const seul = xs.length === 1 && membre(xs[0])
   const assezDeCoches = coches.length >= 2 || (seul && coches.length === 1)
   // Pourquoi « Enregistrer » est grisé (texte court sous la liste) : pas assez d'articles cochés.
-  const aide = decochees.length === 0 && !defaite && !assezDeCoches ? TEXTE_COCHE_DEUX : ''
+  const libreSeul = xs.length === 1 && !membre(xs[0])
+  const aide = decochees.length === 0 && !defaite && !assezDeCoches ? (libreSeul ? TEXTE_ARTICLE_LIBRE_SEUL : TEXTE_COCHE_DEUX) : ''
   return {
     nbCoches: coches.length, decochees, defaite, sortants, aEnvoyer, erreurs, coefficientsChanges, message, aide,
     enregistrerPossible: defaite ? sortants.length > 0 : assezDeCoches && Object.keys(erreurs).length === 0,
