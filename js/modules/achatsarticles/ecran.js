@@ -25,7 +25,6 @@ import { euros } from './formats.js';
 import { lireDonnees, lireVilles, messageLecture } from './donnees.js';
 import { creerArticleReference, demanderSuggestions, dissocierRapprochement, refuserSuggestion, renommerReference, reprendreSuggestion, validerRapprochement } from './actions.js';
 import { ouvrirAssociation } from './ecran-association.js';
-import { ouvrirNouvelArticle } from './nouvel-article.js';
 import { ouvrirFiltres } from './filtres.js';
 import { exporterListe } from './export.js';
 import { ecritRepris, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
@@ -69,10 +68,9 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   // ---------------------------------------------------------------- éléments fixes
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const boutonExporter = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'exporter-articles' }, onclick: () => exporterListe(affiches()) }, icone('download', { taille: 16 }), 'Exporter');
-  // A36 (29/11/2026) : le bouton jaune de l'écran est « + Article » (règle des écrans de liste) ; « Demander des suggestions à l'IA » passe en contour (un seul jaune par écran).
-  const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => { void demander(); } }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
-  const boutonNouvelArticle = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'nouvel-article' }, onclick: () => nouvelArticle() }, icone('plus', { taille: 16 }), 'Article');
-  const entete = enteteListe({ titre: TITRE, compteur, actions: [boutonExporter, boutonSuggestions, boutonNouvelArticle] });
+  const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => { void demander(); } }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
+  // A36 (décision de Jérôme du 29/11/2026) : table reflet des factures des fournisseurs, pas de bouton « + » (on n'y crée rien à la main).
+  const entete = enteteListe({ titre: TITRE, compteur, actions: [boutonExporter, boutonSuggestions] });
   const blocSuggestions = h('p', { class: 'aide', role: 'status', hidden: true }, 'L’IA regarde tous les articles pas encore rapprochés pour trouver ceux qui sont le même produit : ça peut prendre jusqu’à quatre minutes. Rien n’est validé sans toi.');
   const blocIA = h('div', { class: 'bandeau-ia', role: 'status', hidden: true });
   const blocRefusees = h('p', { class: 'aide', role: 'status', hidden: true }, TEXTE_REFUSEES_INDISPONIBLES);
@@ -116,7 +114,6 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     const avecDonnees = prete && toute.length > 0;
     boutonExporter.disabled = !avecDonnees;
     boutonSuggestions.disabled = suggestionsEnCours || chargement || !!erreur || !donnees;
-    boutonNouvelArticle.disabled = chargement || !!erreur || !donnees;
     boutonSuggestions.setAttribute('aria-busy', suggestionsEnCours ? 'true' : 'false');
     remplir(boutonSuggestions, icone('sparkles', { taille: 16 }), suggestionsEnCours ? 'L’IA réfléchit…' : 'Demander des suggestions à l’IA');
     compteur.textContent = avecDonnees ? texteCompteur(toute) : '';
@@ -256,14 +253,6 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
       ouvrirLaFenetre(ref, liste().filter((y) => estEnGroupe(y) && y.reference?.id === ref.id));
     } else ouvrirLaFenetre(null, [x]);
     blocErreurAction.hidden = true;
-  }
-  /** « + Article » (A36) : crée un article interne par la porte `creer_article_reference`, la même que « Enregistrer » de la fenêtre Association. */
-  async function nouvelArticle() {
-    if (!donnees) return;
-    const cree = await ouvrirNouvelArticle({ references: donnees.references, creer: (nom, unite) => creerArticleReference(nom, unite) });
-    if (!cree || !vivant) return;
-    toast(`Article interne « ${cree.nom} » créé. Il sera repris quand tu rapprocheras des articles sous ce nom.`, { duree: 6000 });
-    void charger(true);
   }
   function ouvrirLigneAssociation(l, toute) {
     erreurAction = ''; blocErreurAction.hidden = true;

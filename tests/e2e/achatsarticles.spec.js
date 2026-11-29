@@ -615,7 +615,7 @@ test('A43a un rapprochement à un seul article affiche « Seul » (gris), un gro
   await capturer(page, info, 'A43a-rapproches');
 });
 
-test('A36-2 un article libre s’ouvre au clic (sa fiche : la fenêtre Association avec lui seul), la case ne l’ouvre pas, Entrée l’ouvre, « + Article » crée un article interne par la porte', async ({ page }, info) => {
+test('A36-2 un article libre s’ouvre au clic (sa fiche : la fenêtre Association avec lui seul), la case ne l’ouvre pas, Entrée l’ouvre, pas de bouton « + » (table reflet)', async ({ page }, info) => {
   await ouvrirEcran(page);
   // A36-2-1 : clic sur la ligne d'un article libre (a3, « À rapprocher ») : sa fiche s'ouvre, avec lui seul et la phrase qui dit comment le rapprocher.
   await ligne(page, 'a3').locator('td[data-libelle="Fournisseur"]').click();
@@ -640,23 +640,10 @@ test('A36-2 un article libre s’ouvre au clic (sa fiche : la fenêtre Associati
   await expect(fenetre(page).locator('li[data-article]')).toHaveCount(2);
   await page.locator('[data-action="assoc-retour"]').click();
   await expect(fenetre(page)).toHaveCount(0);
-  // A36-2-4 : « + Article » (jaune) : nom déjà pris refusé, puis création par la porte creer_article_reference.
-  const bouton = page.locator('[data-action="nouvel-article"]');
-  await expect(bouton).toHaveText('Article');
-  await expect(bouton).toHaveClass(/bouton-principal/);
-  await expect(page.locator('[data-action="demander-suggestions"]')).not.toHaveClass(/bouton-principal/);
-  await bouton.click();
-  const dlg = page.locator('.dialogue-nouvel-article');
-  await expect(dlg).toBeVisible();
-  await dlg.locator('[data-role="nouvel-article-nom"]').fill('planche sapin 27');
-  await expect(dlg).toContainText('« Planche sapin 27 » existe déjà');
-  await expect(dlg.locator('[data-action="nouvel-article-creer"]')).toBeDisabled();
-  await dlg.locator('[data-role="nouvel-article-nom"]').fill('Sable 0/4');
-  await dlg.locator('[data-role="nouvel-article-unite"]').fill('t');
-  await expect(dlg.locator('[data-action="nouvel-article-creer"]')).toBeEnabled();
-  await capturer(page, info, 'A36-2-nouvel-article');
-  await dlg.locator('[data-action="nouvel-article-creer"]').click();
-  await expect(dlg).toHaveCount(0);
-  await expect(page.locator('#toasts')).toContainText('Article interne « Sable 0/4 » créé.');
-  expect(await page.evaluate(() => window.__appels.map((a) => [a.action, a.voie ?? 'webhook', a.nom, a.unite_reference]))).toEqual([['creer_article_reference', 'porte', 'Sable 0/4', 't']]);
+  // A36-2-4 : table reflet des factures des fournisseurs : pas de bouton « + » (décision de Jérôme du 29/11) ; le bouton jaune reste « Demander des suggestions à l'IA ».
+  await expect(page.locator('.page-actions .bouton-principal')).toHaveCount(1);
+  await expect(page.locator('[data-action="demander-suggestions"]')).toHaveClass(/bouton-principal/);
+  await expect(page.locator('[data-action="nouvel-article"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^\+?\s*Article$/ })).toHaveCount(0);
+  expect(await appels(page)).toEqual([]);
 });
