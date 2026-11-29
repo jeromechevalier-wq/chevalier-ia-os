@@ -25,6 +25,7 @@ import { euros } from './formats.js';
 import { lireDonnees, lireVilles, messageLecture } from './donnees.js';
 import { creerArticleReference, demanderSuggestions, dissocierRapprochement, refuserSuggestion, renommerReference, reprendreSuggestion, validerRapprochement } from './actions.js';
 import { ouvrirAssociation } from './ecran-association.js';
+import { ouvrirNouvelArticle } from './nouvel-article.js';
 import { ouvrirFiltres } from './filtres.js';
 import { exporterListe } from './export.js';
 import { ecritRepris, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
@@ -68,8 +69,10 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   // ---------------------------------------------------------------- éléments fixes
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const boutonExporter = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'exporter-articles' }, onclick: () => exporterListe(affiches()) }, icone('download', { taille: 16 }), 'Exporter');
-  const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => { void demander(); } }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
-  const entete = enteteListe({ titre: TITRE, compteur, actions: [boutonExporter, boutonSuggestions] });
+  // A36 (29/11/2026) : le bouton jaune de l'écran est « + Article » (règle des écrans de liste) ; « Demander des suggestions à l'IA » passe en contour (un seul jaune par écran).
+  const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => { void demander(); } }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
+  const boutonNouvelArticle = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'nouvel-article' }, onclick: () => nouvelArticle() }, icone('plus', { taille: 16 }), 'Article');
+  const entete = enteteListe({ titre: TITRE, compteur, actions: [boutonExporter, boutonSuggestions, boutonNouvelArticle] });
   const blocSuggestions = h('p', { class: 'aide', role: 'status', hidden: true }, 'L’IA regarde tous les articles pas encore rapprochés pour trouver ceux qui sont le même produit : ça peut prendre jusqu’à quatre minutes. Rien n’est validé sans toi.');
   const blocIA = h('div', { class: 'bandeau-ia', role: 'status', hidden: true });
   const blocRefusees = h('p', { class: 'aide', role: 'status', hidden: true }, TEXTE_REFUSEES_INDISPONIBLES);
@@ -113,6 +116,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     const avecDonnees = prete && toute.length > 0;
     boutonExporter.disabled = !avecDonnees;
     boutonSuggestions.disabled = suggestionsEnCours || chargement || !!erreur || !donnees;
+    boutonNouvelArticle.disabled = chargement || !!erreur || !donnees;
     boutonSuggestions.setAttribute('aria-busy', suggestionsEnCours ? 'true' : 'false');
     remplir(boutonSuggestions, icone('sparkles', { taille: 16 }), suggestionsEnCours ? 'L’IA réfléchit…' : 'Demander des suggestions à l’IA');
     compteur.textContent = avecDonnees ? texteCompteur(toute) : '';
@@ -172,7 +176,8 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
         const id = x.article.id;
         const coche = selection.includes(id);
         const pastille = pastilleLigne(x, tailles);
-        return h('tr', { class: `ligne-liste ligne-statique${coche ? ' ligne-cochee' : ''}`, dataset: { article: id } },
+        return h('tr', { class: `ligne-liste ligne-statique${coche ? ' ligne-cochee' : ''}`, dataset: { article: id }, tabIndex: 0, 'aria-label': `Ouvrir : ${x.article.designation}, ${x.fournisseur}`,
+          onclick: surOuverture(() => ouvrir(x)), onkeydown: surOuverture(() => ouvrir(x)) },
           h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', checked: coche, 'aria-label': `Cocher : ${x.article.designation}, ${x.fournisseur}`, onchange: () => bascule(id) }))),
           h('td', { dataset: { libelle: 'Article du fournisseur' } },
             h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir : ${x.article.designation}`, onclick: () => ouvrir(x) }, h('span', { class: 'cellule-nom' }, x.article.designation)),
@@ -195,7 +200,8 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique tableau-associations' },
       h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), h('th', { scope: 'col' }, 'Article interne'), h('th', { scope: 'col' }, 'Fournisseurs'),
         h('th', { scope: 'col', class: 'col-montant' }, 'Prix HT'), h('th', { scope: 'col' }, 'Rapprochement'))),
-      h('tbody', {}, associations.map((l) => h('tr', { class: 'ligne-liste ligne-statique ligne-association', dataset: { association: l.referenceId } },
+      h('tbody', {}, associations.map((l) => h('tr', { class: 'ligne-liste ligne-statique ligne-association', dataset: { association: l.referenceId }, tabIndex: 0, 'aria-label': `Ouvrir l’association : ${l.nom}`,
+        onclick: surOuverture(() => ouvrirLigneAssociation(l, toute)), onkeydown: surOuverture(() => ouvrirLigneAssociation(l, toute)) },
         h('td', { class: 'cellule-coche', 'aria-hidden': 'true' }),
         h('td', { dataset: { libelle: 'Article interne' } },
           h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir l’association : ${l.nom}`, onclick: () => ouvrirLigneAssociation(l, toute) }, h('span', { class: 'cellule-nom' }, h('b', {}, l.nom))),
@@ -232,14 +238,32 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     }
     majBarreAction();
   }
-  /** Clic sur la ligne ou sur la pastille : un article déjà en association ouvre SON association (tous ses articles) ; un article libre se coche, pour le rapprocher d'un autre. */
+  /**
+   * Ouvre la fiche au clic sur la ligne (ou Entrée sur la ligne qui a le focus), même motif que Chantiers et Factures (A36, règle « fiche = vue table » du 29/11/2026).
+   * Un clic sur la case, un bouton (nom, pastille, « Reprendre ») ou un lien garde son action propre : la case coche, les boutons font leur geste.
+   */
+  function surOuverture(ouvrirFiche) {
+    return (e) => { if (e.type === 'click' ? !e.target.closest('a, button, input, label, .cellule-coche') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrirFiche(); };
+  }
+  /**
+   * Clic sur la ligne, le nom ou la pastille : un article déjà en association ouvre SON association (tous ses articles) ; un article libre (A36) ouvre sa fiche,
+   * la fenêtre « Association » avec lui seul (fournisseur, villes, référence, prix). Pour le rapprocher : sa case à cocher, puis « Rapprocher ces N articles ».
+   */
   function ouvrir(x) {
     erreurAction = '';
     if (estEnGroupe(x) && x.reference) {
       const ref = x.reference;
       ouvrirLaFenetre(ref, liste().filter((y) => estEnGroupe(y) && y.reference?.id === ref.id));
-    } else bascule(x.article.id);
+    } else ouvrirLaFenetre(null, [x]);
     blocErreurAction.hidden = true;
+  }
+  /** « + Article » (A36) : crée un article interne par la porte `creer_article_reference`, la même que « Enregistrer » de la fenêtre Association. */
+  async function nouvelArticle() {
+    if (!donnees) return;
+    const cree = await ouvrirNouvelArticle({ references: donnees.references, creer: (nom, unite) => creerArticleReference(nom, unite) });
+    if (!cree || !vivant) return;
+    toast(`Article interne « ${cree.nom} » créé. Il sera repris quand tu rapprocheras des articles sous ce nom.`, { duree: 6000 });
+    void charger(true);
   }
   function ouvrirLigneAssociation(l, toute) {
     erreurAction = ''; blocErreurAction.hidden = true;
