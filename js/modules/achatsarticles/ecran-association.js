@@ -12,7 +12,7 @@
 // La fenêtre est construite UNE fois ; `actualiser()` met à jour les textes, les états grisés et les libellés sans refaire les champs (le focus ne saute jamais).
 import { h, icone, dialogue } from '../../os/ui.js';
 import {
-  confirmationPrete, eurosPrix, executerEnSerie, memeNom, messageErreur, nomPropre, normaliserUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
+  confirmationPrete, eurosPrix, executerEnSerie, memeNom, messageErreur, nomPropre, normaliserUnite, parUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
   verifierNomReferenceGroupe, verifierNouvelleReference,
 } from './logique.js';
 import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
@@ -197,7 +197,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       l.prix.replaceChildren(...[
         ...(l.x.stats.dernierPrix === null
           ? [h('span', { class: 'aide' }, 'Pas encore de prix')]
-          : [h('span', { class: 'dg-prix-fourn' }, h('b', {}, eurosPrix(l.x.stats.dernierPrix)), ' HT'), l.x.article.unite?.trim() ? h('span', { class: 'aide' }, `par ${l.x.article.unite.trim()}`) : null]),
+          : [h('span', { class: 'dg-prix-fourn' }, h('b', {}, eurosPrix(l.x.stats.dernierPrix)), ' HT'), parUnite(l.x.article.unite) ? h('span', { class: 'aide' }, parUnite(l.x.article.unite)) : null]),
         fait ? null : l.etiquetteCoef,
       ].filter(Boolean));
       l.coef.disabled = enCours || !s.coche;

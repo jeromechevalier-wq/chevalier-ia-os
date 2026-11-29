@@ -263,6 +263,7 @@ test('E5 refuser une suggestion de groupe (décocher dans la fenêtre), puis « 
   await expect(fenetre(page)).toBeVisible();
   await expect(fenetre(page).locator('li[data-article]')).toHaveCount(2);
   await expect(fenetre(page).locator('li[data-article="a6"]')).toContainText('suggéré par l’IA');
+  await expect(fenetre(page)).not.toContainText('par par'); // PAR-1 : jamais « par par u » sous les prix
   await capturer(page, info, 'E5-suggestion');
   await fenetre(page).locator('li[data-article="a6"] input[type=checkbox]').uncheck();
   await expect(fenetre(page).locator('.fa-message')).toHaveText(''); // A45-3 : un seul texte, celui de l'encadré

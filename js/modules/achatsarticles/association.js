@@ -3,7 +3,7 @@
  * Une association relie AU MOINS DEUX articles de fournisseurs qui sont « à peu près la même chose » ; elle porte un article interne (`articles_reference`).
  * Écritures : uniquement les actions n8n existantes (valider_rapprochement, dissocier_rapprochement, refuser_suggestion, renommer_reference, creer_article_reference).
  */
-import { coefficientFr, decimalesPrix, estNomDejaPris, eurosPrix, messageReferenceRenommee, normaliserUnite, nomPropre, pourcentFr, prixRamene, SEUIL_EGALITE_POURCENT, verifierCoefficient, LIMITES_REFERENCE } from './logique.js'
+import { coefficientFr, decimalesPrix, estNomDejaPris, eurosPrix, messageReferenceRenommee, normaliserUnite, nomPropre, parUnite, pourcentFr, prixRamene, SEUIL_EGALITE_POURCENT, verifierCoefficient, LIMITES_REFERENCE } from './logique.js'
 
 /** Vrai si l'article a déjà un lien (validé ou suggéré par l'IA) dans l'association ouverte. */
 export const estMembre = (x) => !!x.rapprochement
@@ -230,5 +230,5 @@ export function comparerPrix(xs, saisies) {
 export function texteComparaison(c, unite) {
   if (c.egal) return TEXTE_MEME_PRIX
   const e = eurosPrix(c.ecart, c.decimales === 2 && c.ecart < 0.005 ? 4 : c.decimales)
-  return `Écart entre le moins cher et le plus cher : ${e} par ${unite.trim() || 'unité'}, soit ${pourcentFr(c.pourcent)}`
+  return `Écart entre le moins cher et le plus cher : ${e} ${parUnite(unite) || 'par unité'}, soit ${pourcentFr(c.pourcent)}`
 }
