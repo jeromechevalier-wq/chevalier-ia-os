@@ -242,7 +242,7 @@ describe('A68 relevé terminé, alerte d\'absence et bilan du script', () => {
   test('A68 1 la ligne « relevé terminé » est écrite à chaque passage, sans clé ni nombre, même si un bâtiment échoue', async () => {
     const m = monde();
     await m.relever();
-    assert.deepEqual(termines(m.journal), [{ severity: 'INFO', message: 'console releve termine' }]);
+    assert.deepEqual(termines(m.journal), [{ severity: 'INFO', message: 'console releve termine', releve: 'termine' }], 'champ fixe releve : la ligne reste en jsonPayload');
     // Bâtiments injoignables : le relevé va quand même au bout.
     m.immeuble.joignable = false; m.maison.joignable = false;
     await m.relever();
@@ -258,7 +258,7 @@ describe('A68 relevé terminé, alerte d\'absence et bilan du script', () => {
     const journal = [];
     const r = await releverBatiments({ dbOs: () => casse, dbApp: async () => batiment({ joignable: true }), ouvrirBase: () => null, horodatage: () => 1, delaiMs: 200, journal: (e) => journal.push(ligneDeJournalReleve(e)) });
     assert.equal(r.statut, 'erreur');
-    assert.deepEqual(JSON.parse(journal.at(-1)), { severity: 'INFO', message: MESSAGE_RELEVE_TERMINE });
+    assert.deepEqual(JSON.parse(journal.at(-1)), { severity: 'INFO', message: MESSAGE_RELEVE_TERMINE, releve: 'termine' });
     assert.ok(!journal.some((l) => /maison-a|refusée/.test(l)));
     // Sans immeuble relié (une maison) : pas de relevé, pas de ligne.
     const sans = [];
@@ -266,8 +266,35 @@ describe('A68 relevé terminé, alerte d\'absence et bilan du script', () => {
     assert.equal(termines(sans).length, 0);
   });
 
+  test('A68 1 registre illisible : pas de ligne « relevé terminé » ; registre vide mais lisible : la ligne est écrite', async () => {
+    const illisible = monde();
+    illisible.os.docs.set('reglages_maison/registre_console', { batiments: 'pas une liste' });
+    const base = illisible.os;
+    const collectionNormale = base.collection;
+    base.collection = (nom) => {
+      const c = collectionNormale(nom);
+      if (nom !== 'reglages_maison') return c;
+      return { ...c, doc: (id) => (id === 'registre_console' ? { ...c.doc(id), get: async () => { throw new Error('lecture refusée'); } } : c.doc(id)) };
+    };
+    await illisible.relever();
+    assert.equal(termines(illisible.journal).length, 0, 'registre qui lève : relevé incomplet, pas de « termine »');
+    assert.ok(illisible.journal.some((l) => /console releve ok/.test(l)), 'le CRM et l\'immeuble sont quand même relevés');
+    const vide = monde();
+    vide.os.docs.set('reglages_maison/registre_console', { batiments: [] });
+    await vide.relever();
+    assert.equal(termines(vide.journal).length, 1);
+    const absent = monde();
+    absent.os.docs.delete('reglages_maison/registre_console');
+    await absent.relever();
+    assert.equal(termines(absent.journal).length, 1, 'registre absent (pas encore créé) : lisible, ligne écrite');
+  });
+
   test('A68 2 le compteur filtre exactement la ligne « relevé terminé » ; l\'alerte d\'absence le lit, 3 heures, séries additionnées', () => {
-    assert.equal(filtreMetrique(), `jsonPayload.message="${JSON.parse(ligneDeJournalReleve({ statut: 'termine' })).message}"`);
+    const ligne = JSON.parse(ligneDeJournalReleve({ statut: 'termine' }));
+    assert.equal(filtreMetrique(), `(jsonPayload.message="${ligne.message}" OR textPayload="${ligne.message}")`);
+    assert.equal(ligne.releve, 'termine');
+    assert.match(filtreAbsence(), /^metric\.type="logging\.googleapis\.com\/user\/os_console_releve_termine" AND resource\.type="cloud_run_revision"$/);
+    assert.equal(politiqueAttendue(ALERTE_ABSENCE, 'c').alertStrategy.autoClose, undefined, 'pas de fermeture automatique : défaut de Google (7 jours)');
     assert.equal(TYPE_METRIQUE, `logging.googleapis.com/user/${metriqueAttendue().name}`);
     assert.equal(ALERTE_ABSENCE.nom, 'os - console - relevé absent depuis 3 h');
     const p = politiqueAttendue(ALERTE_ABSENCE, 'projects/projet-piege-4821/notificationChannels/1');
@@ -349,5 +376,37 @@ describe('A68 relevé terminé, alerte d\'absence et bilan du script', () => {
     }
     assert.ok(sorties.length > 10);
     assert.ok(!sorties.some((l) => /Piege\.Alerte|piege\.alerte|exemple\.test|projet-piege|918273645546372819|jeton-essai/i.test(l)), sorties.join(' | '));
+  });
+
+  test('A68 6 alertes en place mais aucun canal actif à l\'adresse lue (ou branchées sur un autre canal) : « autre canal, à corriger », jamais « tout est en place »', async () => {
+    const autre = `projects/${PROJET}/notificationChannels/111`;
+    const enPlaceAilleurs = { politiques: TOUTES_LES_ALERTES.map((x) => politiqueAttendue(x, autre)), metrique: metriqueAttendue() };
+    for (const canaux of [[], [canal]]) {
+      const r = await lancer(['--projet', PROJET, '--courriel', ADRESSE], api({ ...enPlaceAilleurs, canaux }));
+      assert.equal(r.resultat, 'rien');
+      assert.equal(r.ecritures.length, 0);
+      assert.equal(r.sorties.filter((l) => /mais pas sur le canal e-mail actif de cette adresse : à corriger à la main/.test(l)).length, 3, r.sorties.join(' | '));
+      assert.ok(r.sorties.includes('Alertes en place sur un autre canal : à corriger à la main dans la console (rien ne sera envoyé à cette adresse).'));
+      assert.ok(!r.sorties.includes('Rien à créer : tout est déjà en place.'));
+    }
+    // Canal à l'adresse désactivé : refus, rien d'écrit (inchangé).
+    await assert.rejects(lancer(['--projet', PROJET, '--courriel', ADRESSE], api({ ...enPlaceAilleurs, canaux: [{ ...canal, enabled: false }] })), /désactivé/);
+    // Ancienne forme du filtre d'absence (sans ressource) sur le bon canal : acceptée comme identique.
+    const ancienne = politiqueAttendue(ALERTE_ABSENCE, CANAL);
+    ancienne.conditions[0].conditionAbsent.filter = `metric.type="${TYPE_METRIQUE}"`;
+    const r = await lancer(['--projet', PROJET, '--courriel', ADRESSE], api({ canaux: [canal], politiques: [...ALERTES.map((x) => politiqueAttendue(x, CANAL)), ancienne], metrique: metriqueAttendue() }));
+    assert.ok(r.sorties.includes('Rien à créer : tout est déjà en place.'), r.sorties.join(' | '));
+  });
+
+  test('A68 7 alerte d\'absence refusée juste après la création du compteur : « relance le script dans une minute »', async () => {
+    const a = api({ canaux: [canal], politiques: ALERTES.map((x) => politiqueAttendue(x, CANAL)) });
+    const requete = async (q) => (q.methode === 'POST' && q.url.includes('alertPolicies') ? (a.appels.push(q), { statut: 400, json: { error: { message: `metric ${PROJET}` } } }) : a.requete(q));
+    await assert.rejects(principal(['--projet', PROJET, '--courriel', ADRESSE, '--oui'], { lireJeton: () => 'jeton-essai-xyz', requete, afficher: () => {} }),
+      (e) => /relance le script dans une minute/.test(e.message) && !/projet-piege/.test(e.message));
+    // Compteur déjà là : pas ce conseil.
+    const b = api({ canaux: [canal], politiques: ALERTES.map((x) => politiqueAttendue(x, CANAL)), metrique: metriqueAttendue() });
+    const requeteB = async (q) => (q.methode === 'POST' && q.url.includes('alertPolicies') ? { statut: 400, json: null } : b.requete(q));
+    await assert.rejects(principal(['--projet', PROJET, '--courriel', ADRESSE, '--oui'], { lireJeton: () => 'jeton-essai-xyz', requete: requeteB, afficher: () => {} }),
+      (e) => !/relance le script/.test(e.message));
   });
 });

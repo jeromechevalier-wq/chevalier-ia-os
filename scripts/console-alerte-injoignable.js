@@ -52,16 +52,18 @@ export const NOM_METRIQUE = 'os_console_releve_termine';
 export const TYPE_METRIQUE = `logging.googleapis.com/user/${NOM_METRIQUE}`;
 /** 3 heures sans ligne « relevé terminé » : le relevé tourne au quart de chaque heure, donc deux relevés manqués de suite au moins. */
 export const DUREE_ABSENCE = '10800s';
-/** Filtre du compteur : la ligne exacte écrite à la fin de chaque relevé (functions/src/console/releve.js). */
-export const filtreMetrique = () => `jsonPayload.message="${MESSAGE_RELEVE_TERMINE}"`;
+/** Filtre du compteur : la ligne exacte écrite à la fin de chaque relevé (functions/src/console/releve.js), rangée en jsonPayload ou, par prudence, en textPayload. */
+export const filtreMetrique = () => `(jsonPayload.message="${MESSAGE_RELEVE_TERMINE}" OR textPayload="${MESSAGE_RELEVE_TERMINE}")`;
 /** Corps du compteur attendu (API Logging v2 ; compteur par défaut : DELTA, INT64). */
 export const metriqueAttendue = () => ({
   name: NOM_METRIQUE,
   description: "Console : relevés horaires allés au bout (A68). Lu par l'alerte « os - console - relevé absent depuis 3 h ».",
   filter: filtreMetrique(),
 });
-/** Filtre de la condition d'absence (Monitoring) : le type du compteur seulement. */
-export const filtreAbsence = () => `metric.type="${TYPE_METRIQUE}"`;
+/** Filtre de la condition d'absence (Monitoring) : le type du compteur et la ressource des fonctions de 2e génération (Cloud Run). */
+export const filtreAbsence = () => `metric.type="${TYPE_METRIQUE}" AND resource.type="cloud_run_revision"`;
+/** Ancien filtre d'absence (sans ressource), encore accepté comme identique. */
+const FILTRE_ABSENCE_SANS_RESSOURCE = `metric.type="${TYPE_METRIQUE}"`;
 
 /** Filtre des journaux d'une alerte : la ligne exacte écrite par consoleReleve au changement d'état. */
 export const filtreAlerte = (transition) => `jsonPayload.message="${MESSAGES_ALERTE_RELEVE[transition]}"`;
@@ -86,8 +88,8 @@ export function politiqueAttendue(alerte, canal) {
           aggregations: [{ alignmentPeriod: '3600s', perSeriesAligner: 'ALIGN_SUM', crossSeriesReducer: 'REDUCE_SUM' }],
         },
       }],
-      // Pas de limite d'envoi ici : Monitoring ne l'accepte que sur les alertes de journaux.
-      alertStrategy: { autoClose: FERMETURE_AUTO },
+      // Pas de limite d'envoi ici (Monitoring ne l'accepte que sur les alertes de journaux) ; pas de fermeture automatique : le défaut de Google (7 jours) est gardé.
+      alertStrategy: {},
       combiner: 'OR',
       enabled: true,
       notificationChannels: canal ? [canal] : [],
@@ -150,9 +152,12 @@ export function planifier({ adresse, canaux, politiques, metrique = null }) {
       plan.politiques.push({ alerte, etat: 'a_creer' });
       continue;
     }
-    const conforme = existante.enabled === true && filtreDe(existante).length === 1 && filtreDe(existante)[0] === serrer(filtreAttendu(alerte))
-      && (Array.isArray(existante.notificationChannels) ? existante.notificationChannels : []).length > 0;
-    plan.politiques.push({ alerte, etat: conforme ? 'identique' : 'differente' });
+    const filtresAcceptes = [serrer(filtreAttendu(alerte)), ...(alerte.transition === ALERTE_ABSENCE.transition ? [serrer(FILTRE_ABSENCE_SANS_RESSOURCE)] : [])];
+    const bonFiltre = existante.enabled === true && filtreDe(existante).length === 1 && filtresAcceptes.includes(filtreDe(existante)[0]);
+    const canauxDe = Array.isArray(existante.notificationChannels) ? existante.notificationChannels : [];
+    // « identique » seulement si l'alerte écrit au canal actif de l'adresse lue ; sinon « autre canal » (aucun canal actif à l'adresse, ou pas branchée dessus).
+    const surLeBonCanal = Boolean(actif?.name) && canauxDe.includes(actif.name);
+    plan.politiques.push({ alerte, etat: !bonFiltre ? 'differente' : surLeBonCanal ? 'identique' : 'autre_canal' });
   }
   return plan;
 }
@@ -177,17 +182,20 @@ export function lignesBilan(plan, { mode, adresse }) {
   const reste = aEcrire(plan);
   const l = [oui ? 'Bilan (--oui) :' : "Bilan (essai à blanc : rien n'a été écrit) :"];
   const canalUtile = plan.canal.etat === 'en_place' || plan.politiques.some((p) => p.etat === 'a_creer');
-  const etatCanal = plan.canal.etat === 'en_place' ? 'déjà présent, réutilisé' : !canalUtile ? 'absent, pas utile (aucune alerte à créer)' : oui ? 'créé' : 'à créer';
+  const etatCanal = plan.canal.etat === 'en_place' ? 'déjà présent, réutilisé' : !canalUtile ? 'aucun canal actif à cette adresse (rien à créer pour lui ici)' : oui ? 'créé' : 'à créer';
   l.push(`- canal e-mail (${masquerAdresse(adresse)}) : ${etatCanal}`);
   const etat = (e, feminin) => {
     const deja = feminin ? 'déjà présente' : 'déjà présent';
     if (e === 'a_creer') return oui ? (feminin ? 'créée' : 'créé') : 'à créer';
     if (e === 'identique') return deja;
+    if (e === 'autre_canal') return `${deja}, mais pas sur le canal e-mail actif de cette adresse : à corriger à la main dans la console`;
     return `${deja}, ${feminin ? 'différente' : 'différent'} du modèle (désactivée, autre filtre ou sans canal) : à corriger à la main dans la console`;
   };
   l.push(`- compteur du journal « relevé terminé » : ${etat(plan.metrique.etat, false)}`);
   for (const p of plan.politiques) l.push(`- alerte « ${p.alerte.nom} » : ${etat(p.etat, true)}`);
-  if (!reste) l.push('Rien à créer : tout est déjà en place.');
+  const aCorriger = plan.metrique.etat === 'differente' || plan.politiques.some((p) => p.etat === 'differente' || p.etat === 'autre_canal');
+  if (plan.politiques.some((p) => p.etat === 'autre_canal')) l.push('Alertes en place sur un autre canal : à corriger à la main dans la console (rien ne sera envoyé à cette adresse).');
+  if (!reste) l.push(aCorriger ? 'Rien à créer, mais des éléments sont à corriger à la main (voir ci-dessus).' : 'Rien à créer : tout est déjà en place.');
   else if (oui) l.push('Tout ce qui manquait a été créé.');
   else l.push('Pour écrire : relancer la même commande avec --oui.');
   l.push(RAPPEL_DEPLOIEMENT);
@@ -242,9 +250,15 @@ export async function principal(args, {
     if (r.statut !== 200) throw echec('création du compteur du journal', r.statut);
     afficher('Fait : compteur du journal « relevé terminé » créé.');
   }
+  const compteurNeuf = plan.metrique.etat === 'a_creer';
   for (const p of aCreer) {
     const r = await requete({ methode: 'POST', url: `${MONITORING}/projects/${projet}/alertPolicies`, corps: politiqueAttendue(p.alerte, canal), jeton, projet });
-    if (r.statut !== 200) throw echec(`création de l'alerte « ${p.alerte.transition} »`, r.statut);
+    if (r.statut !== 200) {
+      const erreur = echec(`création de l'alerte « ${p.alerte.transition} »`, r.statut);
+      // Un compteur tout juste créé met un moment à être connu de Monitoring : l'alerte d'absence peut être refusée juste après.
+      if (compteurNeuf && p.alerte.transition === ALERTE_ABSENCE.transition) erreur.message += ' Le compteur vient d\'être créé : relance le script dans une minute.';
+      throw erreur;
+    }
     afficher(`Fait : alerte « ${p.alerte.nom} » créée.`);
   }
   bilan('oui');

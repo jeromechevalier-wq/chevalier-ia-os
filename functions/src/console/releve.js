@@ -13,7 +13,7 @@
 //  - joignable -> injoignable (le relevé précédent avait un contact réussi et un autre motif que « injoignable ») : une alerte, `alerte_injoignable` = vrai ;
 //  - injoignable deux heures de suite : rien (le motif était déjà « injoignable ») ; un bâtiment jamais joint (droit pas encore donné) : rien ;
 //  - retour (contact réussi, avec ou sans tampon) alors que `alerte_injoignable` est vrai : une alerte, `alerte_injoignable` = faux.
-// A68 (29/11/2026) : à la fin de chaque relevé qui a parcouru les bâtiments, une ligne « console releve termine » (sans clé ni nombre) ; une alerte d'absence
+// A68 (29/11/2026) : à la fin de chaque relevé qui a parcouru les bâtiments (registre lu), une ligne « console releve termine » (champ fixe releve: 'termine', sans clé ni nombre) ; une alerte d'absence
 // de Cloud Monitoring écrit à Jérôme quand il n'y en a plus depuis 3 heures. Pas de ligne « termine » sans immeuble relié (une maison) ni après une panne générale.
 // L'alerte ne fait jamais échouer le relevé : une panne (ou plus de `delaiMs`) donne une ligne de journal « alerte_echec » et le relevé continue (pas de nouvel essai à l'heure suivante).
 import { COLLECTION_VERSION, DOCUMENT_VERSION, modulesValides, memesModules } from '../coeur/tampon-version.js';
@@ -33,6 +33,8 @@ export function ligneDeJournalReleve({ statut, batiments, injoignables, nom }) {
   return JSON.stringify({
     severity: statut === 'erreur' || statut === 'alerte_echec' ? 'WARNING' : 'INFO', message: `console releve ${statut}`,
     ...(Number.isInteger(batiments) ? { batiments } : {}), ...(Number.isInteger(injoignables) ? { injoignables } : {}), ...(nom ? { nom } : {}),
+    // A68 (relecture Fable) : un champ fixe en plus du message, pour que Google range la ligne en jsonPayload (une ligne au seul `message` peut finir en textPayload).
+    ...(statut === 'termine' ? { releve: 'termine' } : {}),
   });
 }
 
@@ -139,7 +141,9 @@ export async function releverBatiments({ dbOs, dbApp, ouvrirBase, projetCourant 
     if (!app) { noter({ statut: 'sans_immeuble' }); return { statut: 'sans_immeuble', resultats: {} }; }
     const os = dbOs();
     let registre = validerRegistre(null);
-    try { registre = validerRegistre(await lireRegistreBrut(os), { projetCourant, projetImmeuble }); } catch { /* registre illisible : seulement le CRM et l'immeuble */ }
+    // A68 (relecture Fable) : registre illisible = relevé incomplet, donc pas de ligne « termine » (l'alerte d'absence finira par écrire). Registre vide mais lisible : normal.
+    let registreLu = true;
+    try { registre = validerRegistre(await lireRegistreBrut(os), { projetCourant, projetImmeuble }); } catch { registreLu = false; /* registre illisible : seulement le CRM et l'immeuble */ }
     const cibles = [['os', () => os], ['immeuble', () => app],
       ...registre.batiments.filter((b) => b.lecture_projet).map((b) => [b.cle, () => ouvrirBase(b.lecture_projet)])];
     const lectures = await Promise.all(cibles.map(async ([cle, ouvrir]) => [cle, await lireFicheVersion(ouvrir, delaiMs)]));
@@ -155,8 +159,9 @@ export async function releverBatiments({ dbOs, dbApp, ouvrirBase, projetCourant 
     // Même statut dans le journal et dans la valeur rendue : « erreur » dès qu'une écriture a échoué (relecture Fable de la PR 771).
     const statut = valeurs.includes('erreur') ? 'erreur' : 'ok';
     noter({ statut, batiments: valeurs.length, injoignables: valeurs.filter((v) => v === 'injoignable').length });
-    // A68 : « relevé terminé » (console/alerte-releve.js, MESSAGE_RELEVE_TERMINE), à chaque relevé allé au bout, même avec un bâtiment injoignable ou une écriture échouée.
-    noter({ statut: 'termine' });
+    // A68 : « relevé terminé » (console/alerte-releve.js, MESSAGE_RELEVE_TERMINE), à chaque relevé allé au bout, même avec un bâtiment injoignable ou une écriture échouée ;
+    // pas si le registre n'a pas pu être lu (les maisons n'ont pas été relevées).
+    if (registreLu) noter({ statut: 'termine' });
     return { statut, resultats };
   } catch (e) {
     noter({ statut: 'erreur', nom: String(e?.name ?? 'Error').slice(0, 40) });
