@@ -126,7 +126,9 @@ function filtrer(lignes, where, valeurs) {
  * Faux `pg` : tables en mémoire (`donnees`), journal de chaque requête, `panne(sql)` peut lever. Le ticket : `tickets` (compteur), ou `ticket(usage)`.
  * Toute écriture SQL (insert, update, delete) fait échouer le test (l'assistant n'écrit jamais en SQL).
  */
-export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = null } = {}) {
+export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = null, colonnesEnPlus = {} } = {}) {
+  // PR A18 : `colonnesEnPlus` ({ fournisseurs: ['email'] }) = une base où une migration récente (021) est installée ; sans lui, la colonne est absente du catalogue.
+  const relations = [...RELATIONS, ...Object.entries(colonnesEnPlus).flatMap(([t, cols]) => cols.map((c) => ({ relation: t, colonne: c, type: 'text' })))];
   const journal = [];
   let tickets = 0;
   const transactions = [];
@@ -134,7 +136,7 @@ export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = n
     async interroger(sql, valeurs = []) {
       journal.push({ sql, valeurs });
       if (panne) { const r = panne(sql, valeurs); if (r) return r; }
-      if (sql === SQL_CATALOGUE_RELATIONS) return { rows: RELATIONS };
+      if (sql === SQL_CATALOGUE_RELATIONS) return { rows: relations };
       if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: FONCTIONS };
       if (sql.startsWith('begin')) { transactions.push({ lectureSeule: sql === 'begin read only' }); return { rows: [] }; }
       if (/^(commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };

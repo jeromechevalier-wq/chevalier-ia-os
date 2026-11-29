@@ -12,7 +12,7 @@
 // Garde-fous (chacun verrouillé par un test : tests/base-porte-action.test.js, tests/mcp-achats-decision.test.js, et outils/base/tester-porte.mjs contre un vrai PostgreSQL) :
 //  1. voies : liste fermée (VOIES_ACHATSBASE) ; voies d'assistant : e-mail parmi les comptes autorisés de la maison (estCompteAutorise injecté), FERMÉ par défaut,
 //     contrôlé avant de lire la configuration et avant d'ouvrir la base ;
-//  2. actions : liste fermée (ACTIONS_ACHATSBASE) ; ajouter une action = UNE ligne de DEFINITIONS + ses tests (A17, A18 s'y ajouteront) ;
+//  2. actions : liste fermée (ACTIONS_ACHATSBASE) ; ajouter une action = UNE ligne de DEFINITIONS + ses tests (A18 : fiches fournisseur et agence, articles de référence) ;
 //     une action « personne » (les trois gestes IBAN de A15-1) est refusée à n8n AVANT la base : la base exige un e-mail (est_personne_valide) ;
 //  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères) AVANT d'ouvrir la base ;
 //  4. la RÈGLE reste dans la base (fonctions SQL de 005 : facture « à valider », déjà archivée, pas archivée, introuvable) : ce fichier n'en recopie aucune ;
@@ -21,7 +21,7 @@
 //  6. journal : action, statut, code, durée ; jamais d'e-mail, d'identifiant, de valeur ni de message de `pg`.
 // Ce fichier n'importe ni `pg` ni le connecteur Cloud SQL (seul base/cloudsql.js les charge). Absent chez les clients (pas de Cloud SQL), comme basePorte.
 import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_N8N } from './porte-base.js';
-import { ErreurPorte, sqlRpc } from './porte-requetes.js';
+import { ErreurPorte, sqlRpc, resultatRpc } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
@@ -57,6 +57,25 @@ export const MESSAGES_IBAN = Object.freeze({
   iban_confirme_fige: [409, 'Cet IBAN vérifié ne se modifie pas.'],
   type_revocation_inconnu: [400, MESSAGE_DEMANDE_INVALIDE],
 });
+// A18 (021) : modifier un fournisseur ou une agence, ajouter une agence, créer ou renommer un article de référence.
+export const MESSAGE_NOM_PRIS = 'Ce nom est déjà pris par un autre article de référence.';
+export const MESSAGE_SANS_SIREN_AGENCE = 'Ce fournisseur n\'a pas de SIREN connu : ajoute l\'agence sans SIRET.';
+export const MESSAGES_FICHES = Object.freeze({
+  champ_non_modifiable: [409, MESSAGE_CLE_FIGEE],
+  champs_invalides: [400, MESSAGE_DEMANDE_INVALIDE],
+  nom_obligatoire: [400, 'Le nom est obligatoire.'],
+  nom_trop_long: [400, 'Le nom est trop long (200 caractères au maximum).'],
+  texte_trop_long: [400, 'Un texte est trop long (200 caractères au maximum).'],
+  email_invalide: [400, 'Cette adresse e-mail n\'est pas valide.'],
+  agence_introuvable: [404, 'Agence introuvable.'],
+  agence_inactive: [409, 'Cette agence n\'est plus active.'],
+  agence_en_double: [409, 'Cette agence existe déjà.'],
+  agence_non_identifiable: [400, 'Sans SIRET, indique le nom de l\'agence.'],
+  siret_invalide: [400, 'Le SIRET doit avoir 14 chiffres.'],
+  siret_siren_different: [400, 'Le SIRET doit commencer par le SIREN du fournisseur.'],
+  nom_deja_pris: [409, MESSAGE_NOM_PRIS],
+  reference_introuvable: [404, 'Article de référence introuvable.'],
+});
 
 /** Voies acceptées (le rôle Postgres de chacune est dans ROLES de porte-base.js). */
 export const VOIES_ACHATSBASE = Object.freeze(['navigateur', 'n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt']);
@@ -90,12 +109,40 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ id: 'uuid', motif: 'texte' }),
     args: (d) => ({ p_id: d.id, p_motif: d.motif, p_type: 'iban_change' }),
   }),
+  // A18 (021) : modifier un fournisseur (nom, e-mail) et ses agences (nom, ville, SIRET encore vide), ajouter une agence à un fournisseur connu.
+  // `champs` : seulement ce qui a changé ; la base dit quels champs sont permis (champ_non_modifiable sinon).
+  modifier_fournisseur: Object.freeze({
+    fonction: 'modifier_fournisseur', cles: Object.freeze({ id: 'uuid', champs: 'champs' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
+  }),
+  modifier_agence: Object.freeze({
+    fonction: 'modifier_agence', cles: Object.freeze({ id: 'uuid', champs: 'champs' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
+  }),
+  ajouter_agence: Object.freeze({
+    fonction: 'ajouter_agence', rend: 'agence_id',
+    cles: Object.freeze({ fournisseur_id: 'uuid', siret: 'court?', nom_agence: 'court?', ville: 'court?' }),
+    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_siret: d.siret ?? null, p_nom_agence: d.nom_agence ?? null, p_ville: d.ville ?? null }),
+  }),
+  // A18 : les articles de référence quittent le chemin n8n pour une base Cloud SQL (fonctions de 005, inchangées). Même réponse que le webhook d'avant.
+  creer_article_reference: Object.freeze({
+    fonction: 'creer_article_reference', rend: 'article_reference_id', doublon: 'nom_deja_pris',
+    cles: Object.freeze({ nom: 'court', unite_reference: 'court' }), args: (d) => ({ p_nom: d.nom, p_unite_reference: d.unite_reference }),
+  }),
+  renommer_reference: Object.freeze({
+    fonction: 'renommer_reference', doublon: 'nom_deja_pris',
+    cles: Object.freeze({ id: 'uuid', nom: 'court' }), args: (d) => ({ p_id: d.id, p_nom: d.nom }),
+  }),
 });
+/** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null. La base refait le contrôle (champs permis, longueurs). */
+const champsPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 5
+  && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k) && (x === null || (typeof x === 'string' && x.length <= 300)));
 const valeurPermise = (sorte, v) => {
   if (sorte === 'uuid') return typeof v === 'string' && UUID.test(v);
   if (sorte === 'uuid?') return v === undefined || v === null || (typeof v === 'string' && UUID.test(v));
   if (sorte === 'iban') return typeof v === 'string' && v.trim().length >= 1 && v.length <= 64;
   if (sorte === 'texte') return typeof v === 'string' && v.trim().length >= 3 && v.trim().length <= 500;
+  if (sorte === 'court') return typeof v === 'string' && v.trim().length >= 1 && v.length <= 200;
+  if (sorte === 'court?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 200);
+  if (sorte === 'champs') return champsPermis(v);
   return false;
 };
 export const ACTIONS_ACHATSBASE = Object.freeze(Object.keys(DEFINITIONS));
@@ -108,6 +155,12 @@ export const DETAILS_REFUS = Object.freeze({
   facture_introuvable: [404, MESSAGE_INTROUVABLE], // une facture d'un autre espace est invisible (sécurité par ligne) : introuvable aussi
   cle_metier_figee: [409, MESSAGE_CLE_FIGEE],
   ...Object.fromEntries(Object.entries(MESSAGES_IBAN).filter(([k]) => k !== 'facture_introuvable')),
+  ...MESSAGES_FICHES,
+});
+/** Refus propres à une action (même code, autre phrase) : un fournisseur sans SIREN ne veut pas dire la même chose pour un IBAN et pour une agence. */
+const DETAILS_PAR_ACTION = Object.freeze({
+  ajouter_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
+  modifier_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -125,20 +178,27 @@ export function ligneDeJournalAchatsBase(entree) {
   return JSON.stringify(ligne);
 }
 
-/** Erreur de la base → ErreurPorte (statut, code, message écrit ICI). Jamais le texte de `pg`. */
-export function traduireErreurAchats(e) {
+/**
+ * Erreur de la base → ErreurPorte (statut, code, message écrit ICI). Jamais le texte de `pg`. `action` (facultatif) : une phrase propre à l'action
+ * (DETAILS_PAR_ACTION), et le doublon d'un index unique (23505, sans `detail`) traduit par le code `doublon` de l'action (ex. nom d'article de référence déjà pris).
+ */
+export function traduireErreurAchats(e, action = null) {
   if (e instanceof ErreurPorte) {
     if (e.code === 'fonction_inconnue') return new ErreurPorte(503, 'pas_installe', MESSAGE_REFUS_BASE); // fonction absente du catalogue (base pas à jour ou droits)
     return new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE);
   }
   if (e instanceof ErreurConnexionBase) return new ErreurPorte(503, 'base_injoignable', MESSAGE_SOUCI);
   const code = typeof e?.code === 'string' ? e.code : '';
+  const propres = action && Object.hasOwn(DETAILS_PAR_ACTION, action) ? DETAILS_PAR_ACTION[action] : {};
   if (code === 'P0001') {
     const detail = typeof e.detail === 'string' ? e.detail : '';
     if (detail === 'acces_base_refuse') return new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE, 'acces_base_refuse');
+    if (Object.hasOwn(propres, detail)) { const [statut, message] = propres[detail]; return new ErreurPorte(statut, detail, message); }
     if (Object.hasOwn(DETAILS_REFUS, detail)) { const [statut, message] = DETAILS_REFUS[detail]; return new ErreurPorte(statut, detail, message); }
     return new ErreurPorte(400, 'refus_base', MESSAGE_REFUS_BASE);
   }
+  const doublon = action && Object.hasOwn(DEFINITIONS, action) ? DEFINITIONS[action].doublon : null;
+  if (code === '23505' && doublon && Object.hasOwn(DETAILS_REFUS, doublon)) { const [statut, message] = DETAILS_REFUS[doublon]; return new ErreurPorte(statut, doublon, message); }
   if (code === '42501') return new ErreurPorte(403, 'acces_base', MESSAGE_ACCES_BASE);
   return new ErreurPorte(500, 'erreur_base', MESSAGE_SOUCI);
 }
@@ -197,16 +257,19 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     }
 
     // 4. UNE transaction : la base applique sa règle et écrit qui (app.utilisateur, p_qui) et par où (app.par_ou).
+    let rendu = null;
     try {
-      await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, false, async (cx, cat) => {
+      rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, false, async (cx, cat) => {
         const r = sqlRpc(def.fonction, { ...def.args(d), p_qui: qui }, cat);
-        await cx.interroger(r.sql, r.valeurs);
+        const res = await cx.interroger(r.sql, r.valeurs);
+        return def.rend ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });
     } catch (e) {
-      refuser(traduireErreurAchats(e));
+      refuser(traduireErreurAchats(e, action));
     }
     noter('ok');
-    return { ok: true };
+    // `rend` (A18) : l'identifiant créé, sous le même nom que la réponse du webhook d'avant (ex. article_reference_id) ; seulement s'il a la forme d'un uuid.
+    return def.rend && typeof rendu === 'string' && UUID.test(rendu) ? { ok: true, [def.rend]: rendu } : { ok: true };
   }
 
   return { executer, actions: ACTIONS_ACHATSBASE };

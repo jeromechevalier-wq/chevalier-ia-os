@@ -43,13 +43,18 @@ export const CODES_A_RECHARGER = new Set([
  *  PR A15-2 : les gestes IBAN (« L'IBAN est exact », « Le fournisseur a changé d'IBAN », « L'IBAN est faux ») passent eux aussi par la porte. */
 export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   archiver: 'archiver_facture', desarchiver: 'desarchiver_facture', confirmer_iban: 'iban_exact', revoquer_iban: 'iban_change', iban_faux: 'iban_faux',
+  // PR A18 : fiches fournisseur et agence, articles de référence (même nom à l'écran et à la porte).
+  modifier_fournisseur: 'modifier_fournisseur', modifier_agence: 'modifier_agence', ajouter_agence: 'ajouter_agence',
+  creer_article_reference: 'creer_article_reference', renommer_reference: 'renommer_reference',
 });
 /** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas) : la réponse à « Qui as-tu appelé, et à quel numéro ? » s'appelle `reponse` à la porte. */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
   confirmer_iban: ({ moyen_verification: reponse, ...reste }) => ({ ...reste, reponse }),
+  // PR A18 : la référence à renommer s'appelle `id` à la porte (le webhook de Supabase garde `article_reference_id`).
+  renommer_reference: ({ article_reference_id: id, ...reste }) => ({ ...reste, id }),
 });
 /** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
-export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux']);
+export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence']);
 export const MESSAGE_PAS_CETTE_BASE = 'Pas encore possible avec cette base.';
 
 /** @param {{ lireConnexion: () => object, demanderTicket: (usage: string) => Promise<string>, fetchImpl?: Function, modeEmulateurs?: boolean, action?: (nom: string, corps: object) => Promise<object> }} dep */

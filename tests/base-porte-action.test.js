@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { creerGestionnaireBasePorte, validerConfiguration, ConfigurationAbsente, RPC_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
 import { analyserRoute, SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
+  MESSAGE_NOM_PRIS, MESSAGE_SANS_SIREN_AGENCE, MESSAGES_FICHES,
   creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_A_VALIDER, MESSAGE_DEJA_ARCHIVEE, MESSAGE_PAS_ARCHIVEE, MESSAGE_INTROUVABLE,
   MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN, MESSAGE_CLE_FIGEE, traduireErreurAchats,
 } from '../functions/src/base/achats-base.js';
@@ -26,6 +27,11 @@ const FONCTIONS = [
   { nom: 'confirmer_iban', ensemble: true, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_moyen', 'p_qui', 'p_qui_id', 'iban_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 't', 't'], types: ['uuid', 'text', 'uuid', 'text', 'text', 'uuid'] },
   { nom: 'declarer_iban_faux', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_reponse', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid', 'text', 'text', 'uuid'] },
   { nom: 'revoquer_iban_type', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_motif', 'p_type', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'text', 'uuid'] },
+  { nom: 'modifier_fournisseur', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_champs', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'jsonb', 'text', 'uuid'] },
+  { nom: 'modifier_agence', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_champs', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'jsonb', 'text', 'uuid'] },
+  { nom: 'ajouter_agence', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_siret', 'p_nom_agence', 'p_ville', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'text', 'text', 'uuid'] },
+  { nom: 'creer_article_reference', ensemble: false, composite: false, vide: false, noms: ['p_nom', 'p_unite_reference', 'p_qui', 'p_qui_id'], modes: [], types: ['text', 'text', 'text', 'uuid'] },
+  { nom: 'renommer_reference', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_nom', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'uuid'] },
   { nom: 'demander_ticket_n8n', ensemble: false, composite: false, vide: false, noms: ['p_usage'], modes: [], types: ['text'] },
 ];
 const erreurPg = (detail, message = 'texte interne de pg : facture 1234 secrète') => Object.assign(new Error(message), { code: 'P0001', detail });
@@ -194,7 +200,8 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
     assert.deepEqual(analyserRoute('POST', '/action/archiver_facture'), { type: 'action', nom: 'archiver_facture' });
     assert.deepEqual(analyserRoute('POST', '/basePorte/action/desarchiver_facture'), { type: 'action', nom: 'desarchiver_facture' });
     for (const c of ['/action', '/action/', '/action/a-b', '/action/x/y', `/action/${'a'.repeat(61)}`]) assert.deepEqual(analyserRoute('POST', c), { type: 'inconnu' }, c);
-    assert.deepEqual([...ACTIONS_ACHATSBASE], ['archiver_facture', 'desarchiver_facture', 'iban_exact', 'iban_faux', 'iban_change'], 'liste fermée : ajouter une action = une ligne + ses tests');
+    assert.deepEqual([...ACTIONS_ACHATSBASE], ['archiver_facture', 'desarchiver_facture', 'iban_exact', 'iban_faux', 'iban_change',
+      'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -397,5 +404,124 @@ describe('A15-1 gestes IBAN par la porte (I6)', () => {
     assert.deepEqual([r.statut, r.json().code, r.json().message], [409, 'cle_metier_figee', MESSAGE_CLE_FIGEE]);
     assert.ok(!r.corps.includes('designation') && !r.corps.includes('pg'), r.corps);
     assert.ok(base.sqls().includes('rollback'));
+  });
+});
+
+// ─── PR A18 (021) : fiches fournisseur et agence, articles de référence, par la porte ───
+describe('V5 A18 : les 5 actions par la porte (écran, assistant, n8n)', () => {
+  const ID = '00000000-0000-4000-8000-0000000000a1';
+  const NOUVEL = '00000000-0000-4000-8000-0000000000b2';
+  const CAS = [
+    ['modifier_fournisseur', { id: ID, champs: { nom: 'Fournisseur Exemple', email: 'compta@exemple.test' } }, /^select public\."modifier_fournisseur"\("p_id" => \$1::uuid, "p_champs" => \$2::jsonb, "p_qui" => \$3::text\)$/],
+    ['modifier_agence', { id: ID, champs: { ville: 'Ville Exemple' } }, /^select public\."modifier_agence"\("p_id" => \$1::uuid, "p_champs" => \$2::jsonb, "p_qui" => \$3::text\)$/],
+    ['ajouter_agence', { fournisseur_id: ID, nom_agence: 'Agence Nord', ville: 'Ville Exemple' }, /^select public\."ajouter_agence"\("p_fournisseur_id" => \$1::uuid, "p_siret" => \$2::text, "p_nom_agence" => \$3::text, "p_ville" => \$4::text, "p_qui" => \$5::text\) as valeur$/],
+    ['creer_article_reference', { nom: 'Ciment', unite_reference: 'sac' }, /^select public\."creer_article_reference"\("p_nom" => \$1::text, "p_unite_reference" => \$2::text, "p_qui" => \$3::text\) as valeur$/],
+    ['renommer_reference', { id: ID, nom: 'Ciment gris' }, /^select public\."renommer_reference"\("p_id" => \$1::uuid, "p_nom" => \$2::text, "p_qui" => \$3::text\)$/],
+  ];
+  const rendus = { ajouter_agence: 'agence_id', creer_article_reference: 'article_reference_id' };
+  const baseQuiRend = () => fausseBase((sql) => (/ as valeur$/.test(sql) ? { rows: [{ valeur: NOUVEL }] } : { rows: [] }));
+
+  test('V5 écran : chaque action appelle SA fonction, qui = e-mail vérifié, par où = ecran, rôle porte ; une création rend son identifiant', async () => {
+    for (const [action, corps, sqlAttendu] of CAS) {
+      const p = monter({ base: baseQuiRend() });
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      assert.equal(r.statut, 200, `${action} ${r.corps}`);
+      assert.deepEqual(r.json(), rendus[action] ? { ok: true, [rendus[action]]: NOUVEL } : { ok: true }, action);
+      assert.equal(p.base.sqls()[1], 'set local role porte');
+      assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+      const appel = p.base.journal.find((j) => j.sql.includes(`"${action}"`));
+      assert.match(appel.sql, sqlAttendu, action);
+      assert.equal(appel.valeurs.at(-1), 'lea@exemple.fr', `${action} : p_qui = l’e-mail vérifié`);
+      if (action.startsWith('modifier_')) assert.equal(appel.valeurs[1], JSON.stringify(corps.champs), 'champs en jsonb');
+    }
+  });
+
+  test('V5 n8n : les 5 actions par /action (qui « n8n », rôle robot_reflets) ; /rpc refusé pour les 3 fonctions nouvelles, ouvert pour les deux anciennes (articles de référence)', async () => {
+    for (const [action, corps] of CAS) {
+      const p = monter({ base: baseQuiRend() });
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: N8N, corps });
+      assert.equal(r.statut, 200, `${action} ${r.corps}`);
+      assert.equal(p.base.sqls()[1], 'set local role robot_reflets');
+      assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['n8n', 'n8n']);
+    }
+    for (const f of ['modifier_fournisseur', 'modifier_agence', 'ajouter_agence']) {
+      assert.ok(RPC_INTERDITES_N8N.includes(f), f);
+      const p = monter();
+      const r = await appeler(p, 'POST', `/rest/v1/rpc/${f}`, { entetes: N8N, corps: { p_id: ID } });
+      assert.equal(r.statut, 403, f);
+    }
+    // Correction Fable 1 : les deux anciennes fonctions des articles de référence restent ouvertes à n8n par /rpc.
+    for (const f of ['creer_article_reference', 'renommer_reference', 'renommer_article_reference']) assert.ok(!RPC_INTERDITES_N8N.includes(f), f);
+    const p = monter({ base: baseQuiRend() });
+    const ancien = await appeler(p, 'POST', '/rest/v1/rpc/creer_article_reference', { entetes: N8N, corps: { p_nom: 'Ciment', p_unite_reference: 'sac', p_qui: 'n8n' } });
+    assert.equal(ancien.statut, 200, ancien.corps);
+  });
+
+  test('V5 assistant : mêmes actions, qui = e-mail de la connexion, par où = assistant:claude', async () => {
+    for (const [action, corps] of CAS) {
+      const base = baseQuiRend();
+      const service = creerServiceAchatsBase({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, estCompteAutorise: async (e) => e === 'lea@exemple.fr' });
+      const r = await service.executer({ voie: 'assistant_claude', email: 'Lea@Exemple.fr' }, { action, ...corps });
+      assert.equal(r.ok, true, action);
+      assert.deepEqual([base.reglages()[1], base.reglages()[4]], ['lea@exemple.fr', 'assistant:claude'], action);
+    }
+  });
+
+  test('V5 demande contrôlée avant la base : champs vides, tableau, clé mal formée, valeur trop longue ou non texte, nom vide, clé en trop (qui, p_qui)', async () => {
+    const mauvais = [
+      ['modifier_fournisseur', { id: ID, champs: {} }],
+      ['modifier_fournisseur', { id: ID, champs: [] }],
+      ['modifier_fournisseur', { id: ID, champs: { Nom: 'x' } }],
+      ['modifier_fournisseur', { id: ID, champs: { nom: 'x'.repeat(301) } }],
+      ['modifier_fournisseur', { id: ID, champs: { nom: 42 } }],
+      ['modifier_fournisseur', { id: ID, champs: { a: '1', b: '2', c: '3', d: '4', e: '5', f: '6' } }],
+      ['modifier_fournisseur', { id: 'x', champs: { nom: 'x' } }],
+      ['modifier_agence', { id: ID, champs: { ville: 'x' }, qui: 'pirate@exemple.test' }],
+      ['ajouter_agence', { fournisseur_id: ID, ville: 'x'.repeat(201) }],
+      ['ajouter_agence', { fournisseur_id: ID, nom_agence: 'Agence', p_qui: 'pirate' }],
+      ['creer_article_reference', { nom: '  ', unite_reference: 'sac' }],
+      ['creer_article_reference', { nom: 'Ciment' }],
+      ['renommer_reference', { article_reference_id: ID, nom: 'Ciment' }],
+    ];
+    for (const [action, corps] of mauvais) {
+      const p = monter();
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      assert.equal(r.statut, 400, `${action} ${JSON.stringify(corps)}`);
+      assert.equal(p.base.ouvertures.n, 0);
+    }
+  });
+
+  test('V5 refus de la base traduits (carte fermée) ; fournisseur sans SIREN : phrase propre aux agences ; doublon 23505 → « Ce nom est déjà pris… » ; jamais le texte de pg', async () => {
+    for (const [detail, [statut, message]] of Object.entries(MESSAGES_FICHES)) {
+      const base = fausseBase((sql) => { if (sql.includes('"modifier_agence"')) throw erreurPg(detail); return { rows: [] }; });
+      const p = monter({ base });
+      const r = await appeler(p, 'POST', '/action/modifier_agence', { entetes: NAV, corps: { id: ID, champs: { ville: 'x' } } });
+      assert.deepEqual([r.statut, r.json().code, r.json().message], [statut, detail, message], detail);
+      assert.ok(!r.corps.includes('1234'), detail);
+      assert.ok(base.sqls().includes('rollback'));
+    }
+    assert.equal(MESSAGE_NOM_PRIS, 'Ce nom est déjà pris par un autre article de référence.');
+    const sansSiren = (action) => traduireErreurAchats(erreurPg('fournisseur_sans_siren'), action);
+    assert.equal(sansSiren('ajouter_agence').message, MESSAGE_SANS_SIREN_AGENCE);
+    assert.equal(sansSiren('modifier_agence').message, MESSAGE_SANS_SIREN_AGENCE);
+    assert.equal(sansSiren('iban_exact').message, MESSAGES_IBAN.fournisseur_sans_siren[1], 'l’IBAN garde sa phrase');
+    const doublon = Object.assign(new Error('duplicate key value violates unique constraint "articles_reference_nom"'), { code: '23505' });
+    for (const action of ['creer_article_reference', 'renommer_reference']) {
+      const e = traduireErreurAchats(doublon, action);
+      assert.deepEqual([e.statut, e.code, e.message], [409, 'nom_deja_pris', MESSAGE_NOM_PRIS], action);
+    }
+    assert.equal(traduireErreurAchats(doublon, 'archiver_facture').statut, 500, 'pas de doublon déclaré : message général');
+    const base = fausseBase((sql) => { if (sql.includes('"creer_article_reference"')) throw doublon; return { rows: [] }; });
+    const p = monter({ base });
+    const r = await appeler(p, 'POST', '/action/creer_article_reference', { entetes: NAV, corps: { nom: 'Ciment', unite_reference: 'sac' } });
+    assert.deepEqual([r.statut, r.json().message], [409, MESSAGE_NOM_PRIS]);
+    assert.ok(!r.corps.includes('articles_reference_nom'));
+  });
+
+  test('V5 une création qui ne rend pas d’uuid ne rend pas d’identifiant (jamais une valeur inventée)', async () => {
+    const base = fausseBase((sql) => (/ as valeur$/.test(sql) ? { rows: [{ valeur: 'pas-un-uuid' }] } : { rows: [] }));
+    const p = monter({ base });
+    const r = await appeler(p, 'POST', '/action/creer_article_reference', { entetes: NAV, corps: { nom: 'Ciment', unite_reference: 'sac' } });
+    assert.deepEqual(r.json(), { ok: true });
   });
 });

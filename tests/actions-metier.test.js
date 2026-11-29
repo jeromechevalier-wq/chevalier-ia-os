@@ -188,7 +188,8 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     await a.appelerActionMetier('relier_chantier', { facture_id: 'f1', chantier_id: 'c1' });
     assert.equal(appels.at(-1).url, H('a'));
     assert.deepEqual(tickets, ['actions']);
-    assert.deepEqual(Object.keys(ACTIONS_PAR_LA_PORTE), ['archiver', 'desarchiver', 'confirmer_iban', 'revoquer_iban', 'iban_faux']); // + les gestes IBAN (PR A15-2, voir I16)
+    assert.deepEqual(Object.keys(ACTIONS_PAR_LA_PORTE), ['archiver', 'desarchiver', 'confirmer_iban', 'revoquer_iban', 'iban_faux', // + les gestes IBAN (PR A15-2, voir I16)
+      'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference']); // + PR A18 (voir V5)
   });
 
   test('A6-6 base Supabase (maison de Jérôme) : archiver et désarchiver partent vers le webhook « actions » avec un ticket, exactement comme avant ; la porte n’est jamais appelée', async () => {
@@ -269,5 +270,69 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     await assert.rejects(g.faux(CIBLE, 'Compte fermé selon le fournisseur'), (e) => e.message === RAISON_SUPABASE);
     await assert.rejects(a.appelerActionMetier('iban_faux', { fournisseur_id: 'fo1', iban: CIBLE.iban, reponse: 'abc' }), (e) => e instanceof ErreurAction && e.message === MESSAGE_PAS_CETTE_BASE);
     assert.equal(appels.length, 3, 'rien de plus n’est parti');
+  });
+});
+
+// ─── PR A18 : fiches fournisseur et agence, articles de référence ───
+describe('V5 A18 : les 5 actions par la porte (Cloud SQL) ; Supabase garde ses webhooks pour les articles de référence', () => {
+  const PORTE = ['https', '://base-essai.invalid'].join('');
+  const SUPA = ['https', '://abcdefghijklmnop.supabase.co'].join('');
+  const cx = (adresseBase) => () => ({ adresseBase, clePublique: 'cle', espace: 'essai', webhooks: { actions: H('a'), validation: H('v'), suggestions: H('s'), ajoutFacture: H('f') } });
+  function monter(adresseBase, repondre = () => ({ status: 200, corps: { ok: true } })) {
+    const appels = [];
+    const tickets = [];
+    const fetchImpl = async (url, init) => {
+      appels.push({ url, init });
+      const r = await repondre(url, init);
+      return { ok: r.status >= 200 && r.status < 300, status: r.status, headers: { get: () => null }, json: async () => r.corps };
+    };
+    const lireConnexion = cx(adresseBase);
+    const client = creerClient({ lireConnexion, obtenirBadge: async () => ({ jeton: 'badge-essai', claims: { role: 'authenticated', espace_base: 'essai' } }), fetchImpl });
+    const a = creerActions({ lireConnexion, demanderTicket: async (u) => { tickets.push(u); return 'ticket-essai'; }, action: (nom, corps) => client.action(nom, corps), fetchImpl });
+    return { a, appels, tickets };
+  }
+  const ID = '11111111-1111-4111-8111-111111111111';
+
+  test('V5 Cloud SQL : modifier_fournisseur, modifier_agence, ajouter_agence, creer_article_reference, renommer_reference partent vers /action/<nom>, avec le badge, sans ticket', async () => {
+    const { a, appels, tickets } = monter(PORTE, (url) => ({ status: 200, corps: url.endsWith('/creer_article_reference') ? { ok: true, article_reference_id: ID } : { ok: true } }));
+    await a.appelerActionMetier('modifier_fournisseur', { id: ID, champs: { nom: 'Fournisseur Exemple' } });
+    await a.appelerActionMetier('modifier_agence', { id: ID, champs: { ville: 'Ville Exemple' } });
+    await a.appelerActionMetier('ajouter_agence', { fournisseur_id: ID, nom_agence: 'Agence Nord', ville: 'Ville Exemple' });
+    const cree = await a.appelerActionMetier('creer_article_reference', { nom: 'Ciment', unite_reference: 'sac' });
+    await a.appelerActionMetier('renommer_reference', { article_reference_id: ID, nom: 'Ciment gris' });
+    assert.deepEqual(appels.map((c) => c.url), ['modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference'].map((n) => `${PORTE}/action/${n}`));
+    assert.deepEqual(appels.map((c) => JSON.parse(c.init.body)), [
+      { id: ID, champs: { nom: 'Fournisseur Exemple' } },
+      { id: ID, champs: { ville: 'Ville Exemple' } },
+      { fournisseur_id: ID, nom_agence: 'Agence Nord', ville: 'Ville Exemple' },
+      { nom: 'Ciment', unite_reference: 'sac' },
+      { nom: 'Ciment gris', id: ID }, // `article_reference_id` devient `id` pour la porte
+    ]);
+    assert.equal(cree.article_reference_id, ID, 'l’identifiant créé revient à l’écran');
+    assert.ok(appels.every((c) => c.init.headers.Authorization === 'Bearer badge-essai'));
+    assert.deepEqual(tickets, []);
+  });
+
+  test('V5 refus de la porte : le message traduit arrive tel quel, avec son code (nom déjà pris, clé figée, e-mail invalide)', async () => {
+    for (const [code, message] of [['nom_deja_pris', 'Ce nom est déjà pris par un autre article de référence.'], ['champ_non_modifiable', 'Ce champ ne change plus après sa création.'], ['email_invalide', 'Cette adresse e-mail n\'est pas valide.']]) {
+      const { a } = monter(PORTE, () => ({ status: 409, corps: { code, message, details: null, hint: null } }));
+      await assert.rejects(a.appelerActionMetier('renommer_reference', { article_reference_id: ID, nom: 'X' }), (e) => e instanceof ErreurAction && e.code === code && e.message === message, code);
+    }
+  });
+
+  test('V10 Supabase : creer_article_reference et renommer_reference gardent le webhook « actions » et leurs corps ; les 3 fiches ne partent jamais (Pas encore possible avec cette base.)', async () => {
+    const { a, appels, tickets } = monter(SUPA);
+    await a.appelerActionMetier('creer_article_reference', { nom: 'Ciment', unite_reference: 'sac' });
+    await a.appelerActionMetier('renommer_reference', { article_reference_id: ID, nom: 'Ciment gris' });
+    assert.deepEqual(appels.map((c) => c.url), [H('a'), H('a')]);
+    assert.deepEqual(appels.map((c) => JSON.parse(c.init.body)), [
+      { nom: 'Ciment', unite_reference: 'sac', action: 'creer_article_reference' },
+      { article_reference_id: ID, nom: 'Ciment gris', action: 'renommer_reference' },
+    ]);
+    assert.deepEqual(tickets, ['actions', 'actions']);
+    for (const nom of ['modifier_fournisseur', 'modifier_agence', 'ajouter_agence']) {
+      await assert.rejects(a.appelerActionMetier(nom, { id: ID, champs: { nom: 'x' } }), (e) => e instanceof ErreurAction && e.message === MESSAGE_PAS_CETTE_BASE && e.code === 'non_disponible', nom);
+    }
+    assert.equal(appels.length, 2, 'rien de plus n’est parti');
   });
 });

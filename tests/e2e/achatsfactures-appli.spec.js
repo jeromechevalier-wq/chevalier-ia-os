@@ -46,6 +46,7 @@ const IBAN_NOUVEAU = 'FR4810278000010002000000001';
 const AGENCES = [{ id: 'ag1', fournisseur_id: 'fo1', siret: SIRET_PP, nom_agence: 'Agence Nord', ville: 'Valmoran', actif: true, fusionne_dans: null }];
 const FOURNISSEURS = [{ id: 'fo1', siren: SIREN_PP, nom: 'Point Q Matériaux', statut: 'actif' }];
 const CHANTIERS = [{ id: 'c1', nom: 'Villa Orvaline', client: 'Client fictif', adresse: '1 rue des essais 75000 Valmoran', statut: 'en_cours', code: 'CH-1', archive: false }];
+const REFERENCES = [{ id: 'r1', nom: 'Ciment gris 35 kg', unite_reference: 'sac', actif: true }, { id: 'r2', nom: 'Sable fin', unite_reference: 't', actif: true }];
 const ARTICLES = [{ id: 'ar1', fournisseur_id: 'fo1', reference: 'REF-1', designation: 'Ciment fictif 35 kg', unite: 'sac' }];
 const LIGNES_A1 = [1, 2, 3].map((p) => ({ position: p, reference_fournisseur: `REF-${p}`, designation: `Article fictif ${p}`, quantite: p, unite: 'u', prix_unitaire_ht: 100, remise_pct: 0, montant_ht: 100 * p, taux_tva: 20 }));
 const IBANS = [{ id: 'ib1', fournisseur_id: 'fo1', siren: SIREN_PP, iban: IBAN_CONFIRME, facture_id: 'h9', moyen_verification: 'Appel au numéro connu', confirme_par: 'test@exemple.example', confirme_le: '2026-06-01T08:00:00Z', revoque_le: null, motif_revocation: null }];
@@ -64,9 +65,9 @@ const lignesTable = ({ sansAValider = false, retouches = {} } = {}) => listeComp
  * Pendant le test : `window.__faux.fournisseursEnPanne` / `chantiersEnPanne` (pannes), et `retenir` / `lacher` (une réponse retenue le temps de regarder l'écran qui attend).
  */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi }) => {
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent }) => {
     const maintenant = () => new Date().toISOString();
-    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, fournisseursEnPanne, chantiersEnPanne: false, attentes: [] };
+    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [] };
     if (decideesCeMois) for (const f of faux.factures) {
       if (f.id === 'h1') Object.assign(f, { date_decision: maintenant(), created_at: new Date(Date.now() - 24 * 3600 * 1000).toISOString() });
       if (f.id === 'h2') Object.assign(f, { date_decision: maintenant(), archivee_le: null });
@@ -95,7 +96,13 @@ async function poserFauxReseau(page, options = {}) {
       }
       if (u.pathname === '/rest/v1/chantiers') return faux.chantiersEnPanne ? rep({ message: 'panne' }, 500) : liste(filtre(faux.chantiers, u, ['id']));
       if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste(faux.agences);
-      if (u.pathname === '/rest/v1/fournisseurs') return faux.fournisseursEnPanne ? rep({ message: 'panne' }, 500) : liste(faux.fournisseurs);
+      if (u.pathname === '/rest/v1/fournisseurs') {
+        if (faux.fournisseursEnPanne) return rep({ message: 'panne' }, 500);
+        // PR A18 : `emailAbsent` : base sans la migration 021, la colonne email n'existe pas (la porte refuse la lecture de cette colonne).
+        if (emailAbsent && (u.searchParams.get('select') ?? '').split(',').includes('email')) return rep({ code: 'colonne_inconnue', message: 'Colonne inconnue.' }, 400);
+        return liste(faux.fournisseurs);
+      }
+      if (u.pathname === '/rest/v1/articles_reference') return liste(faux.references);
       if (u.pathname === '/rest/v1/articles_fournisseur') return liste(faux.articles);
       if (u.pathname === '/rest/v1/courriels_recus') return liste([]);
       if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1 : []);
@@ -132,17 +139,31 @@ async function poserFauxReseau(page, options = {}) {
           faux.agences.push({ id: 'ag-nouvelle', fournisseur_id: 'fo-nouveau', siret: corps.siret ?? null, nom_agence: corps.nom_agence ?? null, ville: corps.ville ?? null, actif: true, fusionne_dans: null });
           return rep({ ok: true, agence_id: 'ag-nouvelle' });
         }
+        // PR A18 : chez Supabase, les articles de référence passent par le webhook (comme l'écran Articles).
+        if (corps.action === 'creer_article_reference') { const id = `r${faux.references.length + 1}`; faux.references.push({ id, nom: corps.nom, unite_reference: corps.unite_reference, actif: true }); return rep({ ok: true, article_reference_id: id }); }
+        if (corps.action === 'renommer_reference') { Object.assign(faux.references.find((x) => x.id === corps.article_reference_id), { nom: corps.nom }); return rep({ ok: true }); }
       }
       // Les gestes IBAN par la porte de la base (comme les vraies actions de la migration 019).
       if (u.pathname === '/action/iban_change') { Object.assign(faux.ibans.find((x) => x.id === corps.id), { revoque_le: maintenant(), motif_revocation: corps.motif, motif_revocation_type: 'iban_change' }); return rep({ ok: true }); }
       if (u.pathname === '/action/iban_exact') { faux.ibans.unshift({ id: `ib-${faux.ibans.length + 1}`, fournisseur_id: corps.fournisseur_id, siren: (faux.fournisseurs.find((x) => x.id === corps.fournisseur_id) || {}).siren, iban: corps.iban, facture_id: corps.facture_id, moyen_verification: corps.reponse, confirme_par: 'test@exemple.example', confirme_le: maintenant(), revoque_le: null, motif_revocation: null }); return rep({ ok: true, existait: false }); }
       if (u.pathname === '/action/iban_faux') { (faux.ibansFaux = faux.ibansFaux || []).unshift({ id: `if-${Date.now()}`, fournisseur_id: corps.fournisseur_id, siren: (faux.fournisseurs.find((x) => x.id === corps.fournisseur_id) || {}).siren, iban: corps.iban, reponse: corps.reponse, declare_par: 'test@exemple.example', declare_le: maintenant() }); return rep({ ok: true }); }
+      // PR A18 (migration 021) : fiches fournisseur et agence, articles de référence, par la porte. `faux.refusPorte` : la base refuse (code et message de la porte).
+      if (u.pathname.startsWith('/action/') && faux.refusPorte) return rep({ ok: false, ...faux.refusPorte }, 400);
+      if (u.pathname === '/action/modifier_fournisseur') { Object.assign(faux.fournisseurs.find((x) => x.id === corps.id), corps.champs); return rep({ ok: true }); }
+      if (u.pathname === '/action/modifier_agence') { Object.assign(faux.agences.find((x) => x.id === corps.id), corps.champs); return rep({ ok: true }); }
+      if (u.pathname === '/action/ajouter_agence') { const id = `ag${faux.agences.length + 1}`; faux.agences.push({ id, fournisseur_id: corps.fournisseur_id, siret: corps.siret ?? null, nom_agence: corps.nom_agence ?? null, ville: corps.ville ?? null, actif: true, fusionne_dans: null }); return rep({ ok: true, agence_id: id }); }
+      if (u.pathname === '/action/creer_article_reference') { // comme la base : un nom déjà pris rend l'identifiant existant, sans erreur
+        const deja = faux.references.find((x) => x.nom.toLowerCase() === corps.nom.toLowerCase());
+        if (deja) return rep({ ok: true, article_reference_id: deja.id });
+        const id = `r${faux.references.length + 1}`; faux.references.push({ id, nom: corps.nom, unite_reference: corps.unite_reference, actif: true }); return rep({ ok: true, article_reference_id: id });
+      }
+      if (u.pathname === '/action/renommer_reference') { Object.assign(faux.references.find((x) => x.id === corps.id), { nom: corps.nom }); return rep({ ok: true }); }
       // IBAN faux : sans `ibansFaux`, la table n'existe pas (019 pas installée) : la porte répond 404 avec le code relation_inconnue (seul cas, avec 403 lecture_refusee, lu comme « liste vide »).
       if (u.pathname === '/rest/v1/ibans_faux') return faux.ibansFaux ? liste(faux.ibansFaux) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, ...options });
+  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 const appelsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
@@ -321,7 +342,8 @@ test('3 le grand bouton « Fournisseurs, Chantiers, Articles » ouvre le volet (
   await expect(onglets.nth(2)).toHaveAttribute('aria-pressed', 'true');
   // La recherche filtre la liste ; rien ne correspond : un message, pas une liste vide muette.
   await volet(page).getByRole('searchbox').fill('introuvable');
-  await expect(volet(page).locator('[data-etat="sans-resultat"]')).toBeVisible();
+  await expect(volet(page).locator('[data-etat="sans-resultat"]')).toHaveCount(2); // A18 : les deux parties de l'onglet Articles le disent chacune
+  await expect(volet(page).locator('[data-etat="sans-resultat"][data-liste="articles"]')).toBeVisible();
   await volet(page).locator('[data-action="fermer-volet"]').click();
   await expect(volet(page)).toBeHidden();
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -393,9 +415,10 @@ test('6 / I13 fiche fournisseur : en lecture seule, l\'IBAN masqué avec sa past
   await expect(fiche(page).locator('[data-ligne="iban"] [data-role="cadenas"]')).toHaveCount(1); // l'IBAN ne se tape pas ici (phrase vue par I13 cadenas)
   expect(await coupes(fiche(page).locator('[data-ligne="iban"] .af-iban'))).toEqual([]); // rien n'est coupé dans sa case (ordinateur et téléphone)
   expect(await coupes(volet(page).locator('[data-role="historique-iban"] .af-iban'))).toEqual([]);
-  // L'IBAN ne se saisit plus dans la fiche : aucun champ, pas de « Modifier » (rien n'est modifiable ici), un seul bouton.
+  // L'IBAN ne se saisit plus dans la fiche : aucun champ en lecture. Depuis A18 (migration 021), « Modifier » change le nom et l'e-mail (test V6), jamais l'IBAN.
   await expect(fiche(page).locator('input')).toHaveCount(0);
-  await expect(fiche(page).locator('[data-action="modifier-fiche"], [data-action="enregistrer-fiche"], [data-action="annuler-fiche"]')).toHaveCount(0);
+  await expect(fiche(page).locator('[data-action="modifier-fiche"]')).toHaveCount(1);
+  await expect(fiche(page).locator('[data-action="enregistrer-fiche"], [data-action="annuler-fiche"]')).toHaveCount(0);
   const signaler = fiche(page).locator('[data-action="iban-change"]');
   await expect(signaler).toHaveText('Le fournisseur a changé d’IBAN');
   await capturer(page, info, '6-fiche-lecture');
@@ -1167,7 +1190,8 @@ test('MD2 mode d\'emploi de la base : « + Fournisseur » retiré si la base ne 
   await capturer(page, info, 'MD2-liste-sans-plus');
   await volet(page).locator('[data-role="volet-onglets"] button').nth(2).click();
   await expect(volet(page).locator('[data-role="sans-plus"]')).toHaveCount(0); // une liste qui n'a jamais eu de « + » ne change pas
-  await expect(volet(page).locator('[data-action^="nouveau-"]')).toHaveCount(0); // jamais de « + Article », même si un jour la base l'autorisait
+  await expect(volet(page).locator('[data-action^="nouveau-"]')).toHaveCount(0); // ni « + Fournisseur » ni « + Chantier » sur l'onglet Articles
+  await expect(volet(page).locator('[data-action="nouvel-article"]')).toHaveText('Article'); // A18 : « + Article » (articles de référence), toujours montré, sans dépendre du mode d'emploi
   await volet(page).locator('[data-role="volet-onglets"] button').nth(1).click();
   await expect(volet(page).locator('[data-action="nouveau-chantier"]')).toHaveText('Chantier'); // la base autorise la création des chantiers : « + Chantier » (PC1)
   await expect(volet(page).locator('[data-role="sans-plus"]')).toHaveCount(0);
@@ -1268,7 +1292,7 @@ async function nouveauChantier(page) {
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Nouveau chantier');
 }
 
-test('PC1 le bouton « + » suit la liste active : « + Fournisseur », « + Chantier », jamais « + Article » (sans mode d\'emploi : affiché)', async ({ page }, info) => {
+test('PC1 / V8 le bouton « + » suit la liste active : « + Fournisseur », « + Chantier », « + Article » (A18 : articles de référence) ; sans mode d\'emploi : affiché', async ({ page }, info) => {
   await ouvrirAppli(page);
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirVolet(page);
@@ -1284,7 +1308,8 @@ test('PC1 le bouton « + » suit la liste active : « + Fournisseur », « + Cha
   await capturer(page, info, 'PC1-liste-chantiers-plus-chantier');
   await ongletVolet(page, 2).click();
   await expect(volet(page).locator('[data-role="volet-liste"]')).toContainText('Ciment fictif 35 kg');
-  await expect(plus).toHaveCount(0); // pas de « + Article »
+  await expect(plus).toHaveCount(0); // ni « + Fournisseur » ni « + Chantier »
+  await expect(volet(page).locator('[data-action="nouvel-article"]')).toHaveText('Article'); // A18 : « + Article » crée un article de référence
   await expect(volet(page).locator('[data-role="sans-plus"]')).toHaveCount(0);
   expect(await sansDefilementHorizontal(page)).toBe(true);
 });
@@ -1752,4 +1777,201 @@ test('I14 historique des IBAN de la fiche : « ancien IBAN depuis le » (changem
   await expect(histo.filter({ hasText: 'GB29' })).toContainText('vérification annulée le 01/07/2026');
   await expect(histo.filter({ hasText: 'FR78' })).toContainText('vérifié le 01/06/2026');
   await capturer(page, info, 'I14-historique-trois-cas');
+});
+
+// ─── PR A18 (migration 021) : fiche fournisseur modifiable (nom, e-mail), agences (crayon, « + Agence »), articles de référence (« + Article », renommer). ───
+// V6 fiche fournisseur ; V7 agences ; V8 onglet Articles ; V9 téléphone sans défilement horizontal ; V10 base Supabase et base sans 021 ; V11 onglet Chantiers inchangé.
+const SANS_SIREN = { id: 'fo2', siren: null, nom: 'Atelier sans numéro', statut: 'actif' };
+const appelsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin.startsWith('/action/') && !a.chemin.startsWith('/action/iban')).map((a) => ({ action: a.chemin.slice(8), corps: a.corps })));
+const rechercheVolet = (page) => volet(page).locator('[data-role="volet-corps"] input, .af-volet-outils input').first();
+
+test('V6 fiche fournisseur : « Modifier » le nom et l\'e-mail ; seul ce qui a changé part à la porte (modifier_fournisseur) ; e-mail invalide refusé avec une phrase ; l\'e-mail saisi remplace celui de la facture', async ({ page }, info) => {
+  await ouvrirAppli(page);
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirFicheFournisseur(page);
+  await expect(fiche(page).locator('[data-ligne="email"] dd')).toHaveText('—');
+  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await expect(fiche(page)).toHaveAttribute('data-mode', 'modification');
+  await expect(fiche(page).locator('[data-champ="nom"]')).toHaveValue('Point Q Matériaux');
+  await expect(fiche(page).locator('[data-champ="email"]')).toHaveValue('');
+  await expect(fiche(page).locator('[data-champ="iban"], [data-champ="siren"]')).toHaveCount(0); // l'IBAN et le SIREN ne se tapent jamais ici
+  // Cas d'erreur : une adresse invalide est refusée, rien n'est envoyé, la saisie reste.
+  await fiche(page).locator('[data-champ="email"]').fill('pas-une-adresse');
+  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
+  await expect(fiche(page).locator('[data-erreur="fiche"]')).toHaveText('Cette adresse e-mail n’est pas valide.');
+  expect(await appelsPorte(page)).toEqual([]);
+  await fiche(page).locator('[data-champ="email"]').fill('compta@exemple.test');
+  await capturer(page, info, 'V6-fiche-fournisseur-modification');
+  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
+  await expect(fiche(page)).toHaveAttribute('data-mode', 'lecture');
+  await expect(fiche(page).locator('[data-ligne="email"] dd')).toHaveText('compta@exemple.test');
+  expect(await appelsPorte(page)).toEqual([{ action: 'modifier_fournisseur', corps: { id: 'fo1', champs: { email: 'compta@exemple.test' } } }]); // le nom n'a pas changé : il ne part pas
+  // Puis le nom seul.
+  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await fiche(page).locator('[data-champ="nom"]').fill('Point Q Matériaux Sud');
+  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
+  await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Point Q Matériaux Sud');
+  expect((await appelsPorte(page))[1]).toEqual({ action: 'modifier_fournisseur', corps: { id: 'fo1', champs: { nom: 'Point Q Matériaux Sud' } } });
+  expect(await appelsVers(page, '/actions')).toHaveLength(0); // jamais par le webhook n8n
+  await capturer(page, info, 'V6-fiche-fournisseur-enregistree');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+});
+
+test('V7 agences : le crayon ouvre la fenêtre (SIRET rempli sous cadenas, non modifiable) ; « + Agence » contrôle le SIRET ; fournisseur sans SIREN : l\'agence s\'ajoute sans SIRET', async ({ page }, info) => {
+  await ouvrirAppli(page, { fournisseurs: [...FOURNISSEURS, SANS_SIREN] });
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirFicheFournisseur(page);
+  await fiche(page).locator('[data-action="modifier-agence"][data-agence="ag1"]').click();
+  const f = fenetre(page);
+  await expect(f.locator('[data-champ="nom-agence"]')).toHaveValue('Agence Nord');
+  await expect(f.locator('[data-champ="ville-agence"]')).toHaveValue('Valmoran');
+  await expect(f.locator('[data-champ="siret-agence"]')).toHaveCount(0); // SIRET rempli : il ne change plus
+  await expect(f.locator('[data-role="siret-fige"]')).toContainText(SIRET_PP);
+  await expect(f.locator('[data-role="siret-fige"] [data-role="cadenas"]')).toBeVisible();
+  await capturer(page, info, 'V7-fenetre-modifier-agence');
+  await f.locator('[data-champ="ville-agence"]').fill('Valmoran Est');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await expect(fiche(page).locator('[data-ligne="agences"] dd')).toHaveText('Agence Nord · Valmoran Est');
+  expect(await appelsPorte(page)).toEqual([{ action: 'modifier_agence', corps: { id: 'ag1', champs: { ville: 'Valmoran Est' } } }]);
+  // « + Agence » : SIRET mal formé refusé dans la fenêtre (rien n'est envoyé), puis ajout.
+  await fiche(page).locator('[data-action="ajouter-agence"]').click();
+  await f.locator('[data-champ="nom-agence"]').fill('Agence Sud');
+  await f.locator('[data-champ="siret-agence"]').fill('123');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Le SIRET doit avoir 14 chiffres.');
+  expect(await appelsPorte(page)).toHaveLength(1);
+  await f.locator('[data-champ="siret-agence"]').fill('500 000 005 00016');
+  await capturer(page, info, 'V7-fenetre-nouvelle-agence');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await expect(fiche(page).locator('[data-ligne="agences"] dd')).toContainText('Agence Sud');
+  expect((await appelsPorte(page))[1]).toEqual({ action: 'ajouter_agence', corps: { fournisseur_id: 'fo1', nom_agence: 'Agence Sud', siret: '50000000500016' } });
+  await capturer(page, info, 'V7-fiche-deux-agences');
+  // Fournisseur sans SIREN : pas de champ SIRET, la phrase le dit.
+  await volet(page).locator('[data-action="retour-liste-volet"]').click();
+  await volet(page).locator('[data-role="volet-liste"] button', { hasText: SANS_SIREN.nom }).click();
+  await fiche(page).locator('[data-action="ajouter-agence"]').click();
+  await expect(f.locator('[data-champ="siret-agence"]')).toHaveCount(0);
+  await expect(f.locator('[data-role="sans-siren"]')).toHaveText('Ce fournisseur n’a pas de SIREN connu : l’agence s’ajoute sans SIRET.');
+  await f.getByRole('button', { name: 'Annuler' }).click();
+  expect(await appelsPorte(page)).toHaveLength(2);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+});
+
+test('V8 onglet Articles : « Articles de référence » puis « Articles des fournisseurs » ; « + Article » (nom déjà pris : le message, rien n\'est créé) ; la fiche créée : unité sous cadenas, le nom se modifie', async ({ page }, info) => {
+  await ouvrirAppli(page);
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirVolet(page);
+  await ongletVolet(page, 2).click();
+  const refs = volet(page).locator('[data-role="partie-references"]');
+  await expect(refs.locator('h3')).toHaveText('Articles de référence');
+  await expect(refs.locator('[data-role="volet-liste-references"] button')).toHaveCount(2);
+  await expect(refs).toContainText('Ciment gris 35 kg');
+  await expect(volet(page).locator('[data-role="partie-articles"] h3')).toContainText('Articles des fournisseurs');
+  await expect(volet(page).locator('[data-role="partie-articles"] [data-role="volet-liste"]')).toContainText('Ciment fictif 35 kg');
+  await capturer(page, info, 'V8-onglet-articles-deux-parties');
+  // La recherche filtre les deux parties.
+  await rechercheVolet(page).fill('sable');
+  await expect(refs.locator('[data-role="volet-liste-references"] button')).toHaveCount(1);
+  await expect(volet(page).locator('[data-role="partie-articles"] [data-etat="sans-resultat"]')).toBeVisible();
+  await rechercheVolet(page).fill('');
+  // « + Article » : nom déjà pris (majuscules et espaces ne comptent pas).
+  await volet(page).locator('[data-action="nouvel-article"]').click();
+  const f = fenetre(page);
+  await f.locator('[data-champ="nom-reference"]').fill(' CIMENT  gris 35 KG ');
+  await f.locator('[data-champ="unite-reference"]').fill('sac');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Ce nom est déjà pris par un autre article de référence.');
+  expect(await appelsPorte(page)).toEqual([]);
+  await capturer(page, info, 'V8-nom-deja-pris');
+  await f.locator('[data-champ="nom-reference"]').fill('Gravier fin');
+  await f.locator('[data-champ="unite-reference"]').fill('t');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  expect(await appelsPorte(page)).toEqual([{ action: 'creer_article_reference', corps: { nom: 'Gravier fin', unite_reference: 't' } }]);
+  await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Gravier fin'); // la fiche du nouvel article s'ouvre
+  await expect(fiche(page).locator('[data-ligne="unite_reference"] .af-valeur')).toHaveText('t');
+  await expect(fiche(page).locator('[data-ligne="unite_reference"] [data-role="cadenas"]')).toHaveAttribute('aria-label', /L’unité de référence se choisit à la création\./);
+  // Renommer : un nom pris par un autre article est refusé ; ensuite le nouveau nom part à la porte (`id`).
+  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await expect(fiche(page).locator('[data-champ="unite_reference"]')).toHaveCount(0);
+  await fiche(page).locator('[data-champ="nom"]').fill('sable FIN');
+  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
+  await expect(fiche(page).locator('[data-erreur="fiche"]')).toHaveText('Ce nom est déjà pris par un autre article de référence.');
+  await fiche(page).locator('[data-champ="nom"]').fill('Gravier roulé');
+  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
+  await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Gravier roulé');
+  expect((await appelsPorte(page))[1]).toEqual({ action: 'renommer_reference', corps: { id: 'r3', nom: 'Gravier roulé' } });
+  expect(await appelsVers(page, '/actions')).toHaveLength(0);
+  await capturer(page, info, 'V8-fiche-article-reference');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+});
+
+test('V9 pas de défilement horizontal : fiche fournisseur en modification et onglet Articles (deux captures, ordinateur et téléphone)', async ({ page }, info) => {
+  await ouvrirAppli(page);
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirFicheFournisseur(page);
+  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await fiche(page).locator('[data-champ="email"]').fill('une-adresse-tres-longue-pour-voir@exemple.test');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  expect(await coupes(fiche(page).locator('dt'))).toEqual([]);
+  await capturer(page, info, 'V9-fiche-fournisseur-modification');
+  await fiche(page).locator('[data-action="annuler-fiche"]').click();
+  await volet(page).locator('[data-action="retour-liste-volet"]').click();
+  await ongletVolet(page, 2).click();
+  await expect(volet(page).locator('[data-role="volet-liste-references"]')).toContainText('Sable fin');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'V9-onglet-articles');
+});
+
+test('V10 base Supabase (maison de Jérôme) : « Modifier » grisé avec sa bulle, ni crayon ni « + Agence » ; les articles de référence passent par le webhook « actions » (corps inchangés)', async ({ page }, info) => {
+  await ouvrirAppli(page, { adresseBase: https('abcdefghijklmnop.supabase.co') });
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirFicheFournisseur(page);
+  const bloque = fiche(page).locator('[data-role="modifier-bloque"]');
+  await expect(bloque.locator('[data-action="modifier-fiche"]')).toBeDisabled();
+  await expect(bloque.locator('[data-role="info"]')).toHaveAttribute('aria-label', /Pas encore possible avec cette base\./);
+  await expect(fiche(page).locator('[data-action="modifier-agence"], [data-action="ajouter-agence"]')).toHaveCount(0);
+  await capturer(page, info, 'V10-supabase-modifier-grise');
+  await volet(page).locator('[data-action="retour-liste-volet"]').click();
+  await ongletVolet(page, 2).click();
+  await expect(volet(page).locator('[data-role="volet-liste-references"]')).toContainText('Sable fin');
+  await volet(page).locator('[data-action="nouvel-article"]').click();
+  await fenetre(page).locator('[data-champ="nom-reference"]').fill('Gravier fin');
+  await fenetre(page).locator('[data-champ="unite-reference"]').fill('t');
+  await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Gravier fin');
+  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await fiche(page).locator('[data-champ="nom"]').fill('Gravier roulé');
+  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
+  await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Gravier roulé');
+  expect(await appelsVers(page, '/actions')).toEqual([{ action: 'creer_article_reference', nom: 'Gravier fin', unite_reference: 't' }, { action: 'renommer_reference', article_reference_id: 'r3', nom: 'Gravier roulé' }]);
+  expect(await appelsPorte(page)).toEqual([]);
+  await capturer(page, info, 'V10-supabase-article-reference');
+});
+
+test('V10 base sans la migration 021 (colonne e-mail absente) : la liste et la fiche se lisent sans erreur ; « Modifier » grisé avec sa bulle', async ({ page }, info) => {
+  await ouvrirAppli(page, { emailAbsent: true });
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirFicheFournisseur(page);
+  await expect(fiche(page).locator('[data-ligne="nb"] dd')).toHaveText('3');
+  await expect(fiche(page).locator('[data-role="modifier-bloque"] [data-action="modifier-fiche"]')).toBeDisabled();
+  await expect(fiche(page).locator('[data-action="modifier-agence"], [data-action="ajouter-agence"]')).toHaveCount(0);
+  await expect(page.locator('[role="alert"]:visible, [data-etat="erreur"], .toast')).toHaveCount(0);
+  await capturer(page, info, 'V10-sans-021-modifier-grise');
+});
+
+test('V11 onglet Chantiers inchangé : même liste, même « + Chantier », même fiche (libellés), pas de partie « référence »', async ({ page }, info) => {
+  await ouvrirAppli(page);
+  await attendreFacture(page, 'FA-2026-0412');
+  await ouvrirVolet(page);
+  await ongletVolet(page, 1).click();
+  await expect(volet(page).locator('[data-role="volet-liste"]')).toContainText('Villa Orvaline');
+  await expect(volet(page).locator('[data-action="nouveau-chantier"]')).toHaveText('Chantier');
+  await expect(volet(page).locator('[data-action="nouvel-article"], [data-role^="partie-"]')).toHaveCount(0);
+  await volet(page).locator('[data-role="volet-liste"] button', { hasText: 'Villa Orvaline' }).click();
+  await expect(fiche(page).locator('dt')).toHaveText(['Nom', 'Code', 'Client', 'Adresse', 'Statut']);
+  expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/articles_reference').length)).toBe(0); // lue seulement pour l'onglet Articles
+  await capturer(page, info, 'V11-fiche-chantier');
 });
