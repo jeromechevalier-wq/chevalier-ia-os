@@ -44,7 +44,6 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const uid = `assoc${compteur += 1}`;
   const photo = depart; // la fenêtre travaille sur CETTE photo (la liste derrière peut se relire)
   const ids = photo.map((x) => x.article.id);
-  let saisies = saisiesDepart(photo);
   let vus = photo;
   let refs = references;
   let idCree = null;
@@ -53,6 +52,10 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   let nomRefuse = null;
   const depuisCreation = uniteDeCreation(photo);
   let unite = depuisCreation.unite;
+  // A44 : unité de l'article interne à l'ouverture (celle de l'article interne, sinon celle d'un article interne existant du même nom, sinon le champ « Unité »),
+  // pour pré-remplir « Coef. » à 1 quand l'article du fournisseur a la même unité. Calculée UNE fois : le pré-remplissage ne suit pas les frappes.
+  const uniteOuverture = reference?.unite_reference ?? (reference ? '' : verifierNouvelleReference(nom, unite, refs)?.existante?.unite_reference) ?? unite;
+  let saisies = saisiesDepart(photo, uniteOuverture);
   let faits = [];
   let valides = []; // A45 : articles validés pendant cette ouverture, avec leur coefficient ({ id, coefficient }), pour que l'écran montre tout de suite l'état confirmé
   let dejaRapproches = false; // A45 : à l'ouverture, la liste relue montre ces articles déjà rapprochés ensemble (fenêtre ouverte depuis une liste périmée)
@@ -360,7 +363,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       if (changes.length > 0 && memeGroupe) {
         // La fenêtre montre l'association telle qu'elle est : son nom et les coefficients enregistrés (aucune erreur « Indique le coefficient » sur des lignes déjà faites).
         perime = true; dejaRapproches = true; vus = fraiches;
-        saisies = saisiesDepart(fraiches);
+        saisies = saisiesDepart(fraiches, uniteOuverture);
         for (const [id, l] of lignes) l.coef.value = saisies[id]?.coefficient ?? '';
         if (fraiches[0].reference?.nom) { nom = fraiches[0].reference.nom; champNom.value = nom; }
       }

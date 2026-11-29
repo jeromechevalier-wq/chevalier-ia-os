@@ -10,9 +10,22 @@ export const estMembre = (x) => !!x.rapprochement
 /** Vrai si le lien est VALIDÉ (colonne `valide_le` de la base : jamais l'état affiché). */
 export const estLienValide = (x) => !!x.rapprochement?.valide_le
 
-/** Départ : tout est coché ; un article lié garde son coefficient, un article libre est vide (on ne devine jamais un coefficient). */
-export const saisiesDepart = (xs) =>
-  Object.fromEntries(xs.map((x) => [x.article.id, { coche: true, coefficient: x.rapprochement ? coefficientFr(x.rapprochement.coefficient) : '' }]))
+/** A44 : unité ramenée à une forme comparable : sans « par » devant, sans espaces ni casse, avec la normalisation de la base (« par u » = « u », « Sacs » = « sac »). */
+export const uniteComparable = (t) => normaliserUnite(String(t ?? '').trim().replace(/^par(\s+|$)/i, ''))
+/** A44 : vrai si l'unité de l'article du fournisseur est la même que celle de l'article interne (une unité vide n'est jamais « la même »). */
+export const memeUnite = (a, b) => { const x = uniteComparable(a); return x !== '' && x === uniteComparable(b) }
+
+/**
+ * Départ : tout est coché. Coefficient pré-rempli (A44, demande de Jérôme du 29/11/2026), dans cet ordre :
+ * 1. article déjà rapproché : le coefficient enregistré sur son rapprochement ;
+ * 2. sinon, même unité que l'article interne (`uniteReference`) : 1 ;
+ * 3. sinon vide (le message rouge « Indique le coefficient » reste). Le champ reste modifiable.
+ */
+export const saisiesDepart = (xs, uniteReference = '') =>
+  Object.fromEntries(xs.map((x) => [x.article.id, {
+    coche: true,
+    coefficient: x.rapprochement ? coefficientFr(x.rapprochement.coefficient) : memeUnite(x.article.unite, uniteReference) ? '1' : '',
+  }]))
 
 /** Nom proposé à la création : la désignation du premier article (rangée, 120 caractères au plus). */
 export const nomPropose = (xs) => nomPropre(xs[0]?.article.designation ?? '').slice(0, LIMITES_REFERENCE.nom).trim()
