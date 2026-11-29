@@ -92,7 +92,7 @@ describe('3 : la barre d’action : un seul bouton, dont le nom dépend de la s�
     expect(a.groupes[0].valide).toBe(true)
   })
   it('3c : deux groupes cochés (avec ou sans libres) = pas de bouton, un texte d’aide (la fusion est interdite : on dissocie puis on ajoute)', () => {
-    // A56 : s1 n'est qu'une suggestion de l'IA (groupe « Sable » non validé) : ce n'est plus un groupe ; deux groupes VALIDÉS restent interdits.
+    // A58 : s1 n'est qu'une suggestion de l'IA (groupe « Sable » non validé) : ce n'est plus un groupe ; deux groupes VALIDÉS restent interdits.
     for (const ids of [['c1', 'k1'], ['c1', 'k1', 'l1']]) {
       const a = analyserSelection(liste, ids)
       expect(a.type).toBe('impossible')
@@ -218,10 +218,10 @@ describe('A43a : un rapprochement à un seul article affiche « Seul »', () => 
   })
 })
 
-// A56 (règle de Jérôme du 29/11/2026) : « le code ne doit pas confondre un rapprochement suggéré d'un rapprochement validé ».
+// A58 (règle de Jérôme du 29/11/2026) : « le code ne doit pas confondre un rapprochement suggéré d'un rapprochement validé ».
 // Données : groupe VALIDÉ « Ciment » de 3 (c1, c2, c3) + 1 suggestion de l'IA pour ce groupe (x1) ; groupe SUGGÉRÉ « Sable » de 4 (s1 à s4) ;
 // un article refusé (z1) ; un rapprochement validé seul (m1) ; un article libre (l1).
-describe('A56 : une suggestion de l’IA n’est jamais comptée comme un rapprochement validé', () => {
+describe('A58 : une suggestion de l’IA n’est jamais comptée comme un rapprochement validé', () => {
   const arts = [art('c1', 'Ciment 25 kg'), art('c2', 'Ciment gris', 'BETA'), art('c3', 'Ciment prompt', 'GAMMA'), art('x1', 'Ciment blanc', 'DELTA'),
     art('s1', 'Sable 0/4'), art('s2', 'Sable lavé', 'BETA'), art('s3', 'Sable fin', 'GAMMA'), art('s4', 'Sable roulé', 'DELTA'),
     art('z1', 'Tube PVC 100'), art('m1', 'Murs en agglo'), art('l1', 'Tube PVC diamètre 100', 'BETA')].map((a) => ({ ...a, unite: 'sac' }))
@@ -233,7 +233,7 @@ describe('A56 : une suggestion de l’IA n’est jamais comptée comme un rappro
   const d = (id) => ls.find((x) => x.article.id === id)
   const t = taillesGroupes(ls), ts = taillesAvecSuggestions(ls)
 
-  it('A56-1 : un article « À valider · groupe de 4 » + un article refusé = 2 articles libres, le bandeau propose « Rapprocher ces 2 articles »', () => {
+  it('A58-1 : un article « À valider · groupe de 4 » + un article refusé = 2 articles libres, le bandeau propose « Rapprocher ces 2 articles »', () => {
     expect(pastilleLigne(d('s1'), t, ts).texte).toBe('À valider · groupe de 4')
     expect(pastilleLigne(d('z1'), t, ts).texte).toBe('Refusé')
     const a = analyserSelection(ls, ['z1', 's1'])
@@ -243,10 +243,10 @@ describe('A56 : une suggestion de l’IA n’est jamais comptée comme un rappro
     expect(a.type).toBe('rapprocher')
     expect(a.libelle).toBe('Rapprocher ces 2 articles')
   })
-  it('A56-1 : deux suggestions du même groupe suggéré sont deux articles libres (plus « déjà dans le même groupe »)', () => {
+  it('A58-1 : deux suggestions du même groupe suggéré sont deux articles libres (plus « déjà dans le même groupe »)', () => {
     expect(analyserSelection(ls, ['s1', 's2']).libelle).toBe('Rapprocher ces 2 articles')
   })
-  it('A56-2 : un article vraiment groupé (rapprochement validé) reste « déjà en groupe » ; la suggestion cochée avec lui est libre', () => {
+  it('A58-2 : un article vraiment groupé (rapprochement validé) reste « déjà en groupe » ; la suggestion cochée avec lui est libre', () => {
     const a = analyserSelection(ls, ['c1', 's1'])
     expect(a.phrase).toBe('2 articles cochés : 1 déjà en groupe, 1 libre')
     expect(a.libelle).toBe('Ajouter au groupe « Ciment »')
@@ -255,17 +255,17 @@ describe('A56 : une suggestion de l’IA n’est jamais comptée comme un rappro
     // Deux groupes VALIDÉS cochés : toujours interdit.
     expect(analyserSelection(ls, ['c1', 'm1', 'l1']).aide).toBe(TEXTE_DEUX_GROUPES)
   })
-  it('A56-3 : un « Seul » (rapprochement validé à un article) reste « Seul », même coché avec une suggestion', () => {
+  it('A58-3 : un « Seul » (rapprochement validé à un article) reste « Seul », même coché avec une suggestion', () => {
     expect(pastilleLigne(d('m1'), t, ts).texte).toBe('Seul')
     const a = analyserSelection(ls, ['m1', 's1'])
     expect(a.phrase).toBe('2 articles cochés : 1 rapproché seul, 1 libre')
     expect(a.libelle).toBe('Rapprocher de « Murs »')
   })
-  it('A56-4 : estEnGroupe ne voit que le validé ; aUnRapprochement (ouvrir la fenêtre de SA référence) voit aussi la suggestion', () => {
+  it('A58-4 : estEnGroupe ne voit que le validé ; aUnRapprochement (ouvrir la fenêtre de SA référence) voit aussi la suggestion', () => {
     expect(['c1', 'x1', 's1', 'm1', 'z1', 'l1'].map((id) => estEnGroupe(d(id)))).toEqual([true, false, false, true, false, false])
     expect(['c1', 'x1', 's1', 'm1', 'z1', 'l1'].map((id) => aUnRapprochement(d(id)))).toEqual([true, true, true, true, false, false])
   })
-  it('A56-5 : taille d’un groupe : groupe validé de 3 + 1 suggestion = « · 3 » (pastille de la ligne) ; la suggestion garde « À valider · groupe de 4 »', () => {
+  it('A58-5 : taille d’un groupe : groupe validé de 3 + 1 suggestion = « · 3 » (pastille de la ligne) ; la suggestion garde « À valider · groupe de 4 »', () => {
     expect(t.get('R-ciment')).toBe(3)
     expect(pastilleLigne(d('c1'), t, ts).texte).toBe('Groupe « Ciment » · 3')
     expect(pastilleLigne(d('x1'), t, ts).texte).toBe('À valider · groupe de 4')
@@ -273,11 +273,11 @@ describe('A56 : une suggestion de l’IA n’est jamais comptée comme un rappro
     // Un groupe seulement suggéré n'a aucun article validé.
     expect(t.has('R-sable')).toBe(false)
   })
-  it('A56-6 : les articles internes déjà pris (nom refusé à la création, « existe déjà avec N articles ») comptent toujours les suggestions', () => {
+  it('A58-6 : les articles internes déjà pris (nom refusé à la création, « existe déjà avec N articles ») comptent toujours les suggestions', () => {
     expect(ts.get('R-ciment')).toBe(4)
     expect(ts.get('R-sable')).toBe(4)
   })
-  it('A56-7 : vue « Rapprochés » (une ligne par association) : « Groupe · 3 », et le prix de la suggestion n’entre pas dans la fourchette', () => {
+  it('A58-7 : vue « Rapprochés » (une ligne par association) : « Groupe · 3 », et le prix de la suggestion n’entre pas dans la fourchette', () => {
     const l = lignesAssociations(ls, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'] }, TRI_ARTICLES_DEFAUT).find((x) => x.referenceId === 'R-ciment')
     expect(l.nb).toBe(3)
     expect(l.articles.map((x) => x.article.id)).toEqual(['c1', 'c2', 'c3'])
@@ -286,7 +286,7 @@ describe('A56 : une suggestion de l’IA n’est jamais comptée comme un rappro
     // Les compteurs et le filtre « Rapprochés » ne comptaient déjà que les validés (état de chaque article) : inchangés.
     expect(comptesFiltres(ls)).toEqual({ a_rapprocher: 1, suggere: 5, valide: 4 })
   })
-  it('A56-8 : fenêtre « Rapprocher ces 2 articles » (nouvel article interne) : la suggestion vers un AUTRE groupe est un article libre ici', () => {
+  it('A58-8 : fenêtre « Rapprocher ces 2 articles » (nouvel article interne) : la suggestion vers un AUTRE groupe est un article libre ici', () => {
     const xs = [d('s1'), d('z1')]
     // Coefficient de la suggestion (autre article interne, autre unité possible) non repris : même unité → 1.
     const s = saisiesDepart(xs, 'sac', null)
@@ -302,7 +302,7 @@ describe('A56 : une suggestion de l’IA n’est jamais comptée comme un rappro
     expect(planEnregistrement(xs, sans, [], [], false, null).sortir).toEqual([])
     expect(estMembre(d('s1'), null)).toBe(false)
   })
-  it('A56-8 : fenêtre du groupe suggéré lui-même : la suggestion reste un membre « suggéré par l’IA » (comportement inchangé)', () => {
+  it('A58-8 : fenêtre du groupe suggéré lui-même : la suggestion reste un membre « suggéré par l’IA » (comportement inchangé)', () => {
     expect(estMembre(d('s1'), 'R-sable')).toBe(true)
     expect(estLienValide(d('s1'), 'R-sable')).toBe(false)
     expect(saisiesDepart([d('s1')], 'sac', 'R-sable').s1.coefficient).toBe('0,5')

@@ -381,7 +381,7 @@ export function regrouperParAssociation(liste) {
  */
 export function lignesAssociations(liste, c, tri) {
   const retenues = new Set(filtrerArticles(liste, c).filter((x) => x.etat === 'valide' && x.reference).map((x) => (x.reference).id))
-  // A56 : une ligne de la vue « Rapprochés » ne compte que les articles VALIDÉS (une suggestion en attente ne change ni « Groupe · N » ni les prix).
+  // A58 : une ligne de la vue « Rapprochés » ne compte que les articles VALIDÉS (une suggestion en attente ne change ni « Groupe · N » ni les prix).
   const membres = liste.filter((x) => x.etat === 'valide' && x.reference && retenues.has(x.reference.id))
   const s = tri.sens === 'asc' ? 1 : -1
   const texte = (a, b) => normaliser(a).localeCompare(normaliser(b), 'fr')

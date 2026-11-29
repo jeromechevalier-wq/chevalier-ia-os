@@ -180,7 +180,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     messageExistante.hidden = !c.existante;
     messageExistante.textContent = c.existante ? texteReferenceExistante(c.existante, c.nbExistante) : '';
 
-    // A56 : « validé » / « suggéré par l'IA » seulement pour un lien vers l'article interne de CETTE fenêtre (déjà rapprochés à l'ouverture : celui de la liste relue).
+    // A58 : « validé » / « suggéré par l'IA » seulement pour un lien vers l'article interne de CETTE fenêtre (déjà rapprochés à l'ouverture : celui de la liste relue).
     const refBadges = dejaRapproches ? undefined : c.refId ?? null;
     for (const [id, l] of lignes) {
       const s = saisies[id] ?? { coche: true, coefficient: '' };

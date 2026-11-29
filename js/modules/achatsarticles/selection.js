@@ -11,7 +11,7 @@ import {
 // ------------------------------------------------------------------ pastille de chaque ligne
 
 /**
- * A56 (règle de Jérôme du 29/11/2026 : « le code ne doit pas confondre un rapprochement suggéré d'un rapprochement validé ») :
+ * A58 (règle de Jérôme du 29/11/2026 : « le code ne doit pas confondre un rapprochement suggéré d'un rapprochement validé ») :
  * un article est « en groupe » seulement si son rapprochement est VALIDÉ. Une suggestion de l'IA non validée le laisse libre
  * (on peut le rapprocher d'un autre article : la validation remplace la suggestion en base, même ligne mise à jour).
  */
@@ -24,7 +24,7 @@ const compterParReference = (liste, garder) => {
   for (const x of liste) if (garder(x)) { const id = (x.reference).id; m.set(id, (m.get(id) ?? 0) + 1) }
   return m
 }
-/** Taille de chaque groupe : les articles VALIDÉS qui pointent vers la même référence (A56 : une suggestion en attente ne grossit pas un groupe validé). */
+/** Taille de chaque groupe : les articles VALIDÉS qui pointent vers la même référence (A58 : une suggestion en attente ne grossit pas un groupe validé). */
 export const taillesGroupes = (liste) => compterParReference(liste, estEnGroupe)
 /** Articles validés ET suggérés par référence : le « groupe de N » d'une suggestion (le groupe qu'elle formerait si on la validait), et les articles internes déjà pris. */
 export const taillesAvecSuggestions = (liste) => compterParReference(liste, aUnRapprochement)
@@ -42,7 +42,7 @@ export function pastilleLigne(x, tailles, taillesSuggestions = tailles) {
   if (!aUnRapprochement(x)) return { texte: 'À rapprocher', badge: BADGE.a_rapprocher, etincelle: false }
   const ref = x.reference
   // A43 (a) : un groupe compte au moins 2 articles. Un rapprochement à un seul article dit « Seul » (pastille grise), jamais « Groupe · 1 ».
-  // A56 : une suggestion garde son « groupe de N » (validés + suggérés : le groupe qu'elle formerait) ; un groupe validé ne compte que ses articles validés.
+  // A58 : une suggestion garde son « groupe de N » (validés + suggérés : le groupe qu'elle formerait) ; un groupe validé ne compte que ses articles validés.
   if (x.etat !== 'valide') {
     const ns = taillesSuggestions.get(ref.id) ?? 1
     return { texte: ns > 1 ? `À valider · groupe de ${ns}` : 'À valider · seul', badge: BADGE.suggere, etincelle: true }

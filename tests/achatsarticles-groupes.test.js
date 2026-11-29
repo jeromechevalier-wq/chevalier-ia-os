@@ -426,7 +426,7 @@ describe('une ligne par association', () => {
     expect(l.nom).toBe('Barre HA 10')
     expect(l.fournisseurs).toEqual(['Aaa Matériaux', 'Chantier Plus', 'Verdon'])
     expect(l.references).toEqual(['M031', 'BAR'])
-    expect(l.nb).toBe(3) // A56 : 3 validés ; la suggestion g1 de la même référence n'est pas comptée (règle de Jérôme du 29/11/2026)
+    expect(l.nb).toBe(3) // A58 : 3 validés ; la suggestion g1 de la même référence n'est pas comptée (règle de Jérôme du 29/11/2026)
     expect(l.prixMin).toBeCloseTo(8.1); expect(l.prixMax).toBeCloseTo(8.74)
     expect(texteReferencesAssociation(l)).toBe('réf. M031 · BAR')
     expect(propre(textePrixAssociation(l))).toBe('8,10 € – 8,74 €')

@@ -7,7 +7,7 @@ import { coefficientFr, decimalesPrix, estNomDejaPris, eurosPrix, messageReferen
 
 /**
  * Vrai si l'article a déjà un lien (validé ou suggéré par l'IA) dans l'association ouverte.
- * A56 : `refId` = l'article interne de la fenêtre (null pour un nouveau groupe). Une suggestion qui vise UN AUTRE article interne
+ * A58 : `refId` = l'article interne de la fenêtre (null pour un nouveau groupe). Une suggestion qui vise UN AUTRE article interne
  * n'est pas membre : l'article est libre ici (le rapprocher remplace la suggestion). Sans `refId` (undefined) : tout lien compte, comme avant.
  */
 export const estMembre = (x, refId) => !!x.rapprochement && (refId === undefined || x.rapprochement.article_reference_id === refId)
@@ -28,7 +28,7 @@ export const memeUnite = (a, b) => { const x = uniteComparable(a); return x !== 
 export const saisiesDepart = (xs, uniteReference = '', refId) =>
   Object.fromEntries(xs.map((x) => [x.article.id, {
     coche: true,
-    // A56 : le coefficient d'une suggestion vers un AUTRE article interne (autre unité possible) n'est pas repris.
+    // A58 : le coefficient d'une suggestion vers un AUTRE article interne (autre unité possible) n'est pas repris.
     coefficient: estMembre(x, refId) ? coefficientFr(x.rapprochement.coefficient) : memeUnite(x.article.unite, uniteReference) ? '1' : '',
   }]))
 

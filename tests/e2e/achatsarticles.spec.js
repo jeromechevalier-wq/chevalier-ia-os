@@ -615,14 +615,14 @@ test('A43a un rapprochement à un seul article affiche « Seul » (gris), un gro
   await capturer(page, info, 'A43a-rapproches');
 });
 
-// A56 : une suggestion de l'IA n'est pas un rapprochement validé. Données : a3 est une suggestion de l'IA pour le groupe VALIDÉ « Planche sapin 27 » (a1, a2).
-const DONNEES_A56 = () => {
+// A58 : une suggestion de l'IA n'est pas un rapprochement validé. Données : a3 est une suggestion de l'IA pour le groupe VALIDÉ « Planche sapin 27 » (a1, a2).
+const DONNEES_A58 = () => {
   const t = DONNEES();
   t.rapprochements_articles.push({ article_fournisseur_id: 'a3', article_reference_id: 'r1', coefficient: 1, valide_le: null, valide_par: null, suggere_par_ia: true });
   return t;
 };
-test('A56 un article refusé + un article « À valider · groupe de 2 » : « 2 libres » et « Rapprocher ces 2 articles », la validation remplace la suggestion ; un groupe validé ne compte pas les suggestions', async ({ page }, info) => {
-  await ouvrirEcran(page, { tables: DONNEES_A56() });
+test('A58 un article refusé + un article « À valider · groupe de 2 » : « 2 libres » et « Rapprocher ces 2 articles », la validation remplace la suggestion ; un groupe validé ne compte pas les suggestions', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_A58() });
   // Un groupe validé de 2 + 1 suggestion de l'IA : la pastille du groupe reste « · 2 » ; la suggestion garde « À valider · groupe de 3 ».
   await expect(ligne(page, 'a1').locator('.pastille-rapprochement')).toContainText('Groupe « Planche sapin 27 » · 2');
   await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toContainText('À valider · groupe de 3');
@@ -634,7 +634,7 @@ test('A56 un article refusé + un article « À valider · groupe de 2 » : « 2
   await expect(page.locator('.baa-texte')).toHaveText('2 articles cochés : 2 libres');
   await expect(page.locator('[data-action="ouvrir-association"]')).toHaveText('Rapprocher ces 2 articles');
   expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'A56-bandeau');
+  await capturer(page, info, 'A58-bandeau');
   await page.locator('[data-action="ouvrir-association"]').click();
   await expect(fenetre(page)).toBeVisible();
   const coefs = page.locator('[data-role="assoc-coef"]');
