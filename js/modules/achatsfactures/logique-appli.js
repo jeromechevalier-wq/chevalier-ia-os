@@ -233,19 +233,16 @@ export function verifierChantierFiche(c) {
   const nom = (c.nom ?? '').trim();
   if (!nom) return 'Le nom du chantier est obligatoire.';
   if (nom.length > LIMITES_CHANTIER.nom) return `Le nom est trop long (${LIMITES_CHANTIER.nom} caractères au maximum).`;
-  if (!(c.code ?? '').trim()) return 'Le code du chantier ne peut pas être vide.';
-  if (c.code.trim().length > LIMITES_CHANTIER.code) return `Le code est trop long (${LIMITES_CHANTIER.code} caractères au maximum).`;
   if ((c.client ?? '').trim().length > LIMITES_CHANTIER.client) return `Le client est trop long (${LIMITES_CHANTIER.client} caractères au maximum).`;
   if ((c.adresse ?? '').trim().length > LIMITES_CHANTIER.adresse) return `L’adresse est trop longue (${LIMITES_CHANTIER.adresse} caractères au maximum).`;
   return null;
 }
 
-/** `champs` de l'action `modifier_chantier` : SEULEMENT ce qui a changé ; un texte vidé = null (nom et code ne se vident pas). Objet vide = rien à envoyer. */
+/** `champs` de l'action `modifier_chantier` : SEULEMENT ce qui a changé ; un texte vidé = null (le nom ne se vide pas) ; jamais le code (A40 : il ne change jamais). Objet vide = rien à envoyer. */
 export function champsChantierModifies(origine, c) {
   const r = {};
   const avant = (k) => String(origine[k] ?? '').trim();
   if (c.nom.trim() !== avant('nom')) r.nom = c.nom.trim();
-  if (c.code.trim() !== avant('code')) r.code = c.code.trim();
   if (c.client.trim() !== avant('client')) r.client = c.client.trim() || null;
   if (c.adresse.trim() !== avant('adresse')) r.adresse = c.adresse.trim() || null;
   return r;
@@ -342,25 +339,23 @@ export function referenceExistaitDeja(id, unite, avant = [], relues = null) {
 
 // ------------------------------------------------------------------ nouveau chantier (bouton « + Chantier » du volet, 28/11/2026)
 // Copie de achatschantiers/logique.js (`verifierChantier(c, true)` et `corpsCreationChantier`), à garder identique : un module Achats n'importe pas un autre module.
-// Le formulaire du volet n'a que nom, code, client et adresse : le statut est toujours « en préparation » (comme le module Chantiers) ; le budget et les dates se règlent dans l'écran Chantiers.
+// Le formulaire du volet n'a que nom, client et adresse (le code s'affiche « Attribué automatiquement », A40) : le statut est toujours « en préparation » (comme le module Chantiers) ; le budget et les dates se règlent dans l'écran Chantiers.
 // Verrou : tests/achatsfactures-appli.test.js compare ces deux fonctions à celles du module Chantiers sur les mêmes saisies.
 export const STATUT_NOUVEAU_CHANTIER = 'en_preparation';
 
-/** Contrôle de forme d'un nouveau chantier (le serveur refait les mêmes) : le code peut rester vide (la base l'attribue). Phrase française, ou null. */
+/** Contrôle de forme d'un nouveau chantier (le serveur refait les mêmes) : jamais de code (A40 : la base l'attribue). Phrase française, ou null. */
 export function verifierChantierCreation(c) {
   const nom = (c.nom ?? '').trim();
   if (!nom) return 'Le nom du chantier est obligatoire.';
   if (nom.length > LIMITES_CHANTIER.nom) return `Le nom est trop long (${LIMITES_CHANTIER.nom} caractères au maximum).`;
-  if ((c.code ?? '').trim().length > LIMITES_CHANTIER.code) return `Le code est trop long (${LIMITES_CHANTIER.code} caractères au maximum).`;
   if ((c.client ?? '').trim().length > LIMITES_CHANTIER.client) return `Le client est trop long (${LIMITES_CHANTIER.client} caractères au maximum).`;
   if ((c.adresse ?? '').trim().length > LIMITES_CHANTIER.adresse) return `L’adresse est trop longue (${LIMITES_CHANTIER.adresse} caractères au maximum).`;
   return null;
 }
 
-/** Corps de `creer_chantier` : clés à plat (liste blanche du serveur), seulement les champs remplis, statut « en préparation ». Jamais d'identité. */
+/** Corps de `creer_chantier` : clés à plat (liste blanche du serveur), seulement les champs remplis, statut « en préparation ». Jamais d'identité, jamais de code (A40). */
 export function corpsCreationChantier(c) {
   const corps = { nom: (c.nom ?? '').trim(), statut: STATUT_NOUVEAU_CHANTIER };
-  if ((c.code ?? '').trim()) corps.code = c.code.trim();
   if ((c.client ?? '').trim()) corps.client = c.client.trim();
   if ((c.adresse ?? '').trim()) corps.adresse = c.adresse.trim();
   return corps;

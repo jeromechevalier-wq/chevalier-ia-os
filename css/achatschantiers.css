@@ -5,6 +5,8 @@
 .formulaire-chantier .groupe-deux { display: grid; grid-template-columns: 1fr 1fr; gap: var(--esp-4); }
 .formulaire-chantier .aide, .formulaire-chantier .erreur { margin: 0; }
 .formulaire-chantier .obligatoire { color: var(--retard); }
+/* A40 : le code du chantier, donné par la base, ne se modifie jamais : case grise, texte gris, pas de curseur de saisie. */
+.formulaire-chantier .champ.champ-fige { background: var(--fond); color: var(--texte2); border-color: var(--bordure); border-style: dashed; cursor: default; }
 @media (max-width: 560px) { .formulaire-chantier .groupe-deux { grid-template-columns: 1fr; } }
 
 /* Tableau : montants à droite sur ordinateur, à gauche sur téléphone (le tableau devient une pile de cartes dans crm.css). */

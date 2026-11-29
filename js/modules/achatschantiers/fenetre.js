@@ -1,8 +1,11 @@
 // Fenêtre d'un chantier (création ou modification) du module Achats « Chantiers » (24/11/2026, PR 6) : le formulaire, et en modification les chiffres du budget
 // (budget, accepté, en attente, reste, part du budget) tels que la base les donne. Aucun appel réseau ici : `enregistrer(champs)` est donné par l'écran et LÈVE une erreur
 // (message du serveur, tel quel) si l'écriture est refusée : la fenêtre reste alors ouverte avec ce message.
-// Le code est attribué par la base s'il reste vide à la création ; la date de fin réelle est remplie par la base (« terminé ») et seulement affichée.
+// Le code (CH-0001…) est TOUJOURS attribué par la base et ne se modifie jamais (A40, décision de Jérôme du 29/11/2026 : « une clé vue par le client ») : la case est grise,
+// en lecture seule (« Attribué automatiquement » à la création), et le navigateur n'envoie jamais de code. La date de fin réelle est remplie par la base (« terminé ») et seulement affichée.
 import { h, dialogue } from '../../os/ui.js';
+import { bulleCadenas } from '../achatscommun/cadenas.js';
+import { PHRASE_CODE_CHANTIER } from '../achatscommun/cles-metier.js';
 import { CHAMPS_VIDES, STATUTS_CHANTIER, champsDepuis, verifierChantier, dateFr, lignesChiffres, largeurBarre, libelleNiveau, MESSAGE_ERREUR_PAR_DEFAUT } from './logique.js';
 
 /** Bloc des chiffres du budget (modification seulement). `chiffres` : la ligne de la vue de la base pour ce chantier, ou null ; `disponible` : la lecture des chiffres a réussi. */
@@ -48,6 +51,12 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
     h('span', { class: 'etiquette' }, etiquette, obligatoire ? h('span', { class: 'obligatoire' }, ' *') : null),
     h('input', { class: 'champ', type: 'text', autocomplete: 'off', value: c[cle], dataset: { champ: cle }, oninput: saisie(cle), ...attrs }));
 
+  // A40 : le code, en gris et en lecture seule, avec le cadenas commun des Achats et sa phrase ; jamais relié à la saisie (le navigateur n'envoie jamais de code).
+  const champCode = h('div', { class: 'bloc-champ', dataset: { role: 'chantier-code' } },
+    h('span', { class: 'etiquette' }, h('span', { id: 'chantier-code-etiquette' }, 'Code'), ' ', bulleCadenas(PHRASE_CODE_CHANTIER, 'Code', 'code')),
+    h('input', { class: 'champ champ-fige', type: 'text', readOnly: true, 'aria-readonly': 'true', 'aria-labelledby': 'chantier-code-etiquette',
+      value: creation ? 'Attribué automatiquement' : (chantier.code ?? ''), dataset: { champ: 'code', fige: 'oui' } }));
+
   const statut = h('select', { class: 'champ', dataset: { champ: 'statut' }, onchange: saisie('statut') },
     STATUTS_CHANTIER.map((s) => h('option', { value: s.id, selected: s.id === c.statut }, s.libelle)));
 
@@ -55,7 +64,7 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
     creation ? null : blocChiffres({ chiffres, disponible: chiffresDisponibles }),
     champ('nom', 'Nom du chantier', {}, true),
     h('div', { class: 'groupe-deux' },
-      champ('code', 'Code', creation ? { placeholder: 'Attribué automatiquement (CH-0001…)' } : {}),
+      champCode,
       h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Statut'), statut)),
     champ('client', 'Client'),
     champ('adresse', 'Adresse'),

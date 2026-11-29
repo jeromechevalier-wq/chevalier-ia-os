@@ -1,5 +1,5 @@
 // Code partagé des modules Achats (PR A17, 29/11/2026) : les champs sous cadenas, FIGÉS dans l'écran (décision de Jérôme du 28/11/2026 : « on lit la base une fois
-// au moment de coder, puis l'écran est figé : jamais de cadenas qui apparaît du jour au lendemain »). La base les refuse elle-même (migration 020, cle_metier_garde),
+// au moment de coder, puis l'écran est figé : jamais de cadenas qui apparaît du jour au lendemain »). La base les refuse elle-même (migrations 020 et 025, cle_metier_garde),
 // pour l'écran, l'assistant et n8n : cette liste ne sert qu'à l'AFFICHAGE (cadenas et bulle), y compris dans une maison dont la base n'a pas la migration.
 // Copie exacte de ce que dit la base : tests/fixtures/cles-metier.json, comparé à cette constante (tests/achats-cles-metier.test.js) ET à la base (outils/base/tests/22).
 // Aucun import, aucun réseau.
@@ -7,6 +7,8 @@
 export const PHRASE_SIREN = 'Le SIREN d\'une entreprise se remplit une fois ; ensuite il ne change plus.';
 export const PHRASE_SIRET = 'Le SIRET d\'une agence se remplit une fois ; ensuite il ne change plus.';
 export const PHRASE_ARTICLE_FOURNISSEUR = 'La référence, la désignation et l\'unité viennent des factures du fournisseur : elles ne se modifient pas.';
+/** A40 (décision de Jérôme du 29/11/2026, migration 025) : le code d'un chantier (CH-0001…) est donné par la base et ne change jamais. */
+export const PHRASE_CODE_CHANTIER = 'Le code d\'un chantier est donné à sa création ; ensuite il ne change jamais.';
 
 const fige = (modifiable, phrase) => Object.freeze({ modifiable, phrase });
 
@@ -23,6 +25,7 @@ export const CHAMPS_SOUS_CADENAS = Object.freeze({
     designation: fige('non', PHRASE_ARTICLE_FOURNISSEUR),
     unite: fige('non', PHRASE_ARTICLE_FOURNISSEUR),
   }),
+  chantiers: Object.freeze({ code: fige('non', PHRASE_CODE_CHANTIER) }),
 });
 
 /** La règle figée d'un champ (`objet` = la table de la base), ou null s'il n'est pas sous cadenas. */

@@ -20,7 +20,7 @@ import { ibanValide, normaliserIban } from './controles.js';
 import { champsAgenceDepuis, verifierChampsAgence } from './agences.js';
 import { dateFr, nomFournisseur, SANS_FOURNISSEUR, DUREE_MESSAGE } from './logique.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
-import { PHRASE_ARTICLE_FOURNISSEUR, PHRASE_SIRET } from '../achatscommun/cles-metier.js';
+import { PHRASE_ARTICLE_FOURNISSEUR, PHRASE_SIRET, PHRASE_CODE_CHANTIER } from '../achatscommun/cles-metier.js';
 import { fenetreIban, pastilleIban } from '../achatscommun/fenetre-iban.js';
 import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, RAISON_SUPABASE, aVerifier, avecBouton, cibleIban, messageApres } from '../achatscommun/gestes-iban.js';
 import { initiales, masquerIban, correspond, verifierChantierFiche, verifierChantierCreation, champsChantierModifies, motifChangementIban, texteHistoriqueIban, MESSAGE_IBAN_RETIRE, LIBELLE_STATUT_CHANTIER, OBJET_DU_VOLET, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi,
@@ -349,7 +349,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
       return;
     }
     const lignesChantier = [
-        { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: x.nom ?? '—', modifiable: true }, { cle: 'code', champBase: 'code', libelle: 'Code', valeur: x.code ?? '—', modifiable: true },
+        { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: x.nom ?? '—', modifiable: true }, { cle: 'code', champBase: 'code', libelle: 'Code', valeur: x.code ?? '—' }, // A40 : le code ne change jamais (cadenas de CHAMPS_SOUS_CADENAS)
         { cle: 'client', champBase: 'client', libelle: 'Client', valeur: x.client ?? '—', modifiable: true }, { cle: 'adresse', champBase: 'adresse', libelle: 'Adresse', valeur: x.adresse ?? '—', modifiable: true },
         { cle: 'statut', champBase: 'statut', libelle: 'Statut', valeur: LIBELLE_STATUT_CHANTIER[x.statut] ?? x.statut ?? '—' },
     ];
@@ -597,7 +597,8 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
   }
 
   /**
-   * « Nouveau chantier » (bouton « + Chantier », 28/11/2026) : nom (obligatoire), code (facultatif : vide = attribué par la base), client, adresse ; statut « en préparation ».
+   * « Nouveau chantier » (bouton « + Chantier », 28/11/2026) : nom (obligatoire), client, adresse ; le code s'affiche « Attribué automatiquement » (A40 : la base le donne,
+   * il n'est jamais saisi ni envoyé) ; statut « en préparation ».
    * Le mode d'emploi des champs ne s'applique pas ici (comme « Nouveau fournisseur »). Après la création : la liste est relue, puis la fiche du nouveau chantier s'ouvre
    * (retrouvé par `chantier_id` ; sans `chantier_id` dans la réponse, par son nom exact, comme « + Fournisseur ») ; s'il n'est pas dans la liste relue (relecture en échec), on revient
    * à la liste avec le message « Chantier créé ». Refus de la base ou de n8n : le message sous le formulaire, la saisie est gardée.
@@ -611,11 +612,11 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
       mode: 'creation', libelleEnregistrer: 'Enregistrer',
       lignes: [
         { cle: 'nom', libelle: 'Nom', valeur: '', modifiable: true, placeholder: 'Nom du chantier' },
-        { cle: 'code', libelle: 'Code', valeur: '', modifiable: true, placeholder: 'Facultatif' },
+        { cle: 'code', libelle: 'Code', valeur: 'Attribué automatiquement', classe: 'af-valeur-fige', cadenas: PHRASE_CODE_CHANTIER }, // A40 : jamais saisi, jamais envoyé
         { cle: 'client', libelle: 'Client', valeur: '', modifiable: true, placeholder: 'Nom du client' },
         { cle: 'adresse', libelle: 'Adresse', valeur: '', modifiable: true, placeholder: 'Adresse du chantier' },
       ],
-      note: 'Code laissé vide : il est attribué automatiquement. Le chantier est créé « En préparation » ; le statut, le budget et les dates se règlent dans l’écran Chantiers.',
+      note: 'Le chantier est créé « En préparation » ; le statut, le budget et les dates se règlent dans l’écran Chantiers.',
       surAnnuler: () => { vue = 'liste'; dessiner(); },
       surEnregistrer: async (v) => {
         const probleme = verifierChantierCreation(v);
