@@ -1,10 +1,10 @@
 // Module Articles : liste unique, filtres en un clic, analyse de la sélection, envoi des coefficients, convertis du dépôt d'origine SANS changer les cas ni les valeurs.
 import { describe, it } from 'node:test'
 import { expect } from './fixtures/achats/attendre.js'
-import { construireListe, CRITERES_ARTICLES_VIDES, filtrerArticles, libelleEtatFiltre, texteCompteur, } from '../js/modules/achatsarticles/logique.js'
+import { badgePastilleAssociation, construireListe, CRITERES_ARTICLES_VIDES, filtrerArticles, libelleEtatFiltre, lignesAssociations, texteCompteur, textePastilleAssociation, TRI_ARTICLES_DEFAUT } from '../js/modules/achatsarticles/logique.js'
 import {
   FILTRES_RAPIDES, analyserSelection, appliquerFiltreRapide, articlesChanges, comptesFiltres, dejaValidesDeReference, filtreRapideActif, lignesDeRegroupement, modifieUnGroupeValide, pastilleLigne, phraseSelection,
-  preparerEnvoi, saisiesDeDepart, taillesGroupes, TEXTE_COCHE_UN_AUTRE, TEXTE_DEUX_GROUPES,
+  preparerEnvoi, saisiesDeDepart, taillesGroupes, TEXTE_COCHE_UN_AUTRE, TEXTE_COCHE_UN_LIBRE_SEUL, TEXTE_DEUX_GROUPES, TEXTE_SEUL, BADGE_SEUL,
 } from '../js/modules/achatsarticles/selection.js'
 
 const art = (id, designation, f = 'ALPHA') => ({ id, fournisseur_id: `f-${f}`, reference: null, designation, unite: 'u', fournisseurs: { nom: f } })
@@ -166,5 +166,52 @@ describe('« Valider le groupe » montre aussi les articles déjà validés de l
     // Les articles de la fenêtre ne sont pas comptés deux fois ; une autre référence n'est pas mélangée.
     expect(dejaValidesDeReference(l2, 'R-beton', ['b1', 'b2'])).toEqual([])
     expect(dejaValidesDeReference(l2, 'autre', ['b2'])).toEqual([])
+  })
+})
+
+// A43 (a) : « un groupe, c'est 2 éléments minimum » (Jérôme). Un rapprochement à un seul article dit « Seul », jamais « Groupe · 1 ». Les données ne changent pas.
+describe('A43a : un rapprochement à un seul article affiche « Seul »', () => {
+  const arts = [...articles, art('m1', 'Murs en agglo 20 cm'), art('m2', 'Enduit', 'BETA')]
+  const rs = [...refs, ref('R-murs', 'Murs en agglo 20 cm, main-d’œuvre'), ref('R-enduit', 'Enduit')]
+  const ls = construireListe(arts, [...raps, rap('m1', 'R-murs', 1, true), rap('m2', 'R-enduit', 1, false)], rs, new Map())
+  const d = (id) => ls.find((x) => x.article.id === id)
+  const t = taillesGroupes(ls)
+
+  it('A43a-1 : un rapprochement validé à 1 article affiche une pastille grise « Seul », pas « Groupe · 1 » (liste, ligne d’association, barre d’action)', () => {
+    const p = pastilleLigne(d('m1'), t)
+    expect(p.texte).toBe(TEXTE_SEUL)
+    expect(p.texte).toBe('Seul')
+    expect(p.badge).toBe(BADGE_SEUL)
+    expect(p.etincelle).toBe(false)
+    expect(p.infobulle).not.toMatch(/groupe/i)
+    // Une suggestion seule n'est pas une suggestion (règle du 24/11) : « À rapprocher » ; et si elle passait quand même, jamais « groupe de 1 ».
+    expect(pastilleLigne(d('m2'), t).texte).toBe('À rapprocher')
+    expect(pastilleLigne({ ...d('c1'), etat: 'suggere' }, new Map()).texte).toBe('À valider · seul')
+    // Vue « une ligne par association » (filtre « Rapprochés ») : « Seul », en gris.
+    const lignes = lignesAssociations(ls, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'] }, TRI_ARTICLES_DEFAUT)
+    const murs = lignes.find((l) => l.referenceId === 'R-murs')
+    expect(textePastilleAssociation(murs)).toBe('Seul')
+    expect(badgePastilleAssociation(murs)).toBe('badge-seul')
+    // Barre d'action : un « Seul » coché n'est pas « déjà en groupe », et le bouton ne parle pas de groupe.
+    expect(analyserSelection(ls, ['m1', 'l1']).phrase).toBe('2 articles cochés : 1 rapproché seul, 1 libre')
+    expect(analyserSelection(ls, ['m1', 'l1']).libelle).toBe('Rapprocher de « Murs en agglo 20 cm, main-d’œuvre »')
+    expect(analyserSelection(ls, ['m1']).aide).toBe(TEXTE_COCHE_UN_LIBRE_SEUL)
+    for (const x of ls) expect(pastilleLigne(x, t).texte).not.toMatch(/· 1$|groupe de 1/)
+  })
+
+  it('A43a-2 : un groupe de 2 articles affiche toujours « Groupe « nom » · 2 » (vert) et « Groupe · 2 »', () => {
+    expect(pastilleLigne(d('c1'), t).texte).toBe('Groupe « Ciment » · 2')
+    expect(pastilleLigne(d('c1'), t).badge).toBe('badge-succes')
+    const ciment = lignesAssociations(ls, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'] }, TRI_ARTICLES_DEFAUT).find((l) => l.referenceId === 'R-ciment')
+    expect(textePastilleAssociation(ciment)).toBe('Groupe · 2')
+    expect(badgePastilleAssociation(ciment)).toBe('badge-succes')
+    expect(analyserSelection(ls, ['c1', 'l1']).phrase).toBe('2 articles cochés : 1 déjà en groupe, 1 libre')
+    expect(analyserSelection(ls, ['c1', 'l1']).libelle).toBe('Ajouter au groupe « Ciment »')
+  })
+
+  it('A43a-3 : le filtre « Rapprochés » et le compteur restent cohérents : un « Seul » validé y reste compté comme un article rapproché (comptage inchangé)', () => {
+    expect(comptesFiltres(ls).valide).toBe(comptesFiltres(liste).valide + 1)
+    expect(texteCompteur(ls)).toMatch(/· 5 rapprochés/)
+    expect(filtrerArticles(ls, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'] }).map((x) => x.article.id)).toContain('m1')
   })
 })

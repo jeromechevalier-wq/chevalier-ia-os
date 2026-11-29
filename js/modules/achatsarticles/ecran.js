@@ -17,7 +17,7 @@ import {
   CODES_A_RELIRE, construireListe, CRITERES_ARTICLES_VIDES, CRITERES_TRI_ARTICLES, DUREE_ANNULATION_MS, erreurEtatChange, executerEnSerie, filtrerArticles, fournisseursDe, lignesAssociations,
   messageAnnulationDissociationImpossible, messageAnnulationGroupe, messageErreur, messageRefusAnnule, nombreFiltresArticles, pastillesArticles, peutReprendre, resultatClic, retirerPastille,
   statistiquesLignes, texteAucunResultat, TEXTE_ANNULATION_DISSOCIATION_CHANGE, TEXTE_DISSOCIE_ANNULABLE, TEXTE_REFUSEES_INDISPONIBLES, TEXTE_TRONQUE, TEXTE_VIDE, MESSAGE_DISSOCIATION_ANNULEE,
-  texteCompteur, texteRefusAnnulable, textePastilleAssociation, textePrixAssociation, texteReferencesAssociation, texteSuggestionRefusee, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
+  texteCompteur, texteRefusAnnulable, badgePastilleAssociation, textePastilleAssociation, textePrixAssociation, texteReferencesAssociation, texteSuggestionRefusee, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
 } from './logique.js';
 import { analyserSelection, appliquerFiltreRapide, comptesFiltres, estEnGroupe, filtreRapideActif, FILTRES_RAPIDES, pastilleLigne, taillesGroupes } from './selection.js';
 import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
@@ -203,7 +203,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
         h('td', { dataset: { libelle: 'Fournisseurs' } }, l.fournisseurs.map((f) => h('span', { class: 'association-fournisseur' }, f))),
         h('td', { class: 'montant', dataset: { libelle: 'Prix HT' } }, textePrixAssociation(l)),
         h('td', { class: 'actions-article cellule-pastille', dataset: { libelle: 'Rapprochement' } },
-          h('button', { type: 'button', class: 'badge pastille-rapprochement badge-succes', 'aria-label': `${textePastilleAssociation(l)} : ouvrir l’association ${l.nom}`, onclick: () => ouvrirLigneAssociation(l, toute) }, textePastilleAssociation(l))))))));
+          h('button', { type: 'button', class: `badge pastille-rapprochement ${badgePastilleAssociation(l)}`, 'aria-label': `${textePastilleAssociation(l)} : ouvrir l’association ${l.nom}`, onclick: () => ouvrirLigneAssociation(l, toute) }, textePastilleAssociation(l))))))));
   }
 
   /** Barre d'action : seulement avec une case cochée ; un bouton (ou un texte d'aide), jamais de case grisée. */
