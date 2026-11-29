@@ -593,17 +593,19 @@ describe('gestes IBAN communs (achatscommun/gestes-iban.js)', () => {
   const suspectCle = () => cible({ iban: CLE_FAUSSE, etat: { etat: 'suspect', code: 'invalide', raison: 'Cet IBAN n’est pas valide : il a peut-être été mal lu' } });
   const suspectAilleurs = () => cible({ etat: { etat: 'suspect', code: 'verifie_ailleurs', raison: 'Cet IBAN est vérifié pour un autre fournisseur' } });
   test('A31-1 suspect par clé fausse : les deux boutons restent cliquables ; « L’IBAN est exact » porte l’avertissement de la clé de contrôle', () => {
-    assert.deepEqual(possibilites(suspectCle()), { exact: { ok: true, raison: null, avertissements: [AVERTISSEMENT_CLE] }, faux: { ok: true, raison: null } });
+    assert.deepEqual(possibilites(suspectCle()), { exact: { ok: true, raison: null, avertissements: [AVERTISSEMENT_CLE], alertes: ['cle_fausse'] }, faux: { ok: true, raison: null } });
     assert.equal(AVERTISSEMENT_CLE, 'La clé de contrôle de cet IBAN ne correspond pas : il a peut-être été mal lu. As-tu appelé le fournisseur pour en être sûr ?');
     // Chez Supabase (webhook sans drapeau) : « L'IBAN est exact » reste grisé, avec la raison.
     assert.deepEqual(possibilites(suspectCle(), { supabase: true }).exact, { ok: false, raison: RAISON_SUPABASE });
   });
   test('A31-1 suspect déjà vérifié ailleurs : les deux boutons restent cliquables ; « L’IBAN est exact » porte l’avertissement « déjà vérifié pour un autre fournisseur »', () => {
-    assert.deepEqual(possibilites(suspectAilleurs()), { exact: { ok: true, raison: null, avertissements: [AVERTISSEMENT_AILLEURS] }, faux: { ok: true, raison: null } });
+    assert.deepEqual(possibilites(suspectAilleurs()), { exact: { ok: true, raison: null, avertissements: [AVERTISSEMENT_AILLEURS], alertes: ['verifie_ailleurs'] }, faux: { ok: true, raison: null } });
     assert.equal(AVERTISSEMENT_AILLEURS, 'Cet IBAN est déjà vérifié pour un autre fournisseur : as-tu appelé le fournisseur pour en être sûr ?');
     // Les deux raisons à la fois : les deux avertissements.
     const deux = cible({ iban: CLE_FAUSSE, etat: { etat: 'suspect', code: 'verifie_ailleurs', raison: 'x' } });
     assert.deepEqual(possibilites(deux).exact.avertissements, [AVERTISSEMENT_AILLEURS, AVERTISSEMENT_CLE]);
+    assert.deepEqual(possibilites(deux).exact.alertes, ['verifie_ailleurs', 'cle_fausse']);
+    assert.deepEqual(corpsExact(deux, 'Standard', { malgreAlerte: true }).raisons_alerte, ['verifie_ailleurs', 'cle_fausse'], 'A31-2 : la liste des raisons montrées part avec le corps');
     // Les autres cas ne changent pas : facture manquante, IBAN faux, IBAN vérifié.
     assert.equal(possibilites(cible({ factureId: null, etat: suspectAilleurs().etat })).exact.raison, RAISON_SANS_FACTURE);
     assert.equal(possibilites(cible({ iban: CLE_FAUSSE, etat: { etat: 'faux', code: 'declare_faux', raison: 'x' } })).exact.raison, RAISON_DEJA_FAUX);
@@ -613,15 +615,17 @@ describe('gestes IBAN communs (achatscommun/gestes-iban.js)', () => {
     assert.throws(() => corpsExact(suspectCle(), 'M. Martin au 04 00 00 00 00'), new RegExp(MESSAGE_AVERTISSEMENT_NON_ACCEPTE.replace(/[«»()?]/g, '.')));
     assert.throws(() => corpsExact(suspectAilleurs(), 'M. Martin au 04 00 00 00 00', { malgreAlerte: false }));
     const c = corpsExact(suspectCle(), 'M. Martin au 04 00 00 00 00', { malgreAlerte: true });
-    assert.deepEqual(c, { fournisseur_id: 'fo1', iban: CLE_FAUSSE, facture_id: 'fa1', moyen_verification: 'IBAN suspect (Cet IBAN n’est pas valide : il a peut-être été mal lu) : M. Martin au 04 00 00 00 00', malgre_alerte: true });
+    assert.deepEqual(c, { fournisseur_id: 'fo1', iban: CLE_FAUSSE, facture_id: 'fa1', moyen_verification: 'IBAN suspect (Cet IBAN n’est pas valide : il a peut-être été mal lu) : M. Martin au 04 00 00 00 00', malgre_alerte: true, raisons_alerte: ['cle_fausse'] });
     assert.equal(corpsExact(suspectAilleurs(), 'Standard', { malgreAlerte: true }).malgre_alerte, true);
+    assert.deepEqual(corpsExact(suspectAilleurs(), 'Standard', { malgreAlerte: true }).raisons_alerte, ['verifie_ailleurs']);
     assert.equal('malgre_alerte' in corpsExact(cible(), 'Standard', { malgreAlerte: true }), false, 'un IBAN sans alerte : corps inchangé');
+    assert.equal('raisons_alerte' in corpsExact(cible(), 'Standard', { malgreAlerte: true }), false);
     const appels = [];
     const g = creerGestesIban({ actions: { appelerActionMetier: async (nom, corps) => { appels.push([nom, corps]); return { ok: true }; } } });
     await assert.rejects(() => g.exact(suspectAilleurs(), 'Standard'), /Confirmer/);
     assert.equal(appels.length, 0, 'A31-2 : rien n’est écrit sans « Confirmer »');
     await g.exact(suspectAilleurs(), 'Standard du fournisseur', { malgreAlerte: true });
-    assert.deepEqual(appels, [['confirmer_iban', { fournisseur_id: 'fo1', iban: 'FR7630006000011234567890189', facture_id: 'fa1', moyen_verification: 'IBAN suspect (Cet IBAN est vérifié pour un autre fournisseur) : Standard du fournisseur', malgre_alerte: true }]]);
+    assert.deepEqual(appels, [['confirmer_iban', { fournisseur_id: 'fo1', iban: 'FR7630006000011234567890189', facture_id: 'fa1', moyen_verification: 'IBAN suspect (Cet IBAN est vérifié pour un autre fournisseur) : Standard du fournisseur', malgre_alerte: true, raisons_alerte: ['verifie_ailleurs'] }]]);
     // Supabase : jamais de drapeau envoyé (bouton grisé, et le geste refuse).
     const s = creerGestesIban({ actions: { appelerActionMetier: async (nom, corps) => { appels.push([nom, corps]); return { ok: true }; } }, supabase: true });
     await assert.rejects(() => s.exact(suspectAilleurs(), 'Standard', { malgreAlerte: true }), new RegExp(RAISON_SUPABASE.replace('.', '\\.')));

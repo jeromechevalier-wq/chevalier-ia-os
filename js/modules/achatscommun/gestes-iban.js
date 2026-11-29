@@ -92,7 +92,7 @@ export function texteReponse(brut, quoi, max = REPONSE_MAX) {
 /**
  * Une « cible » : l'IBAN d'un fournisseur sur lequel porte la fenêtre.
  * { fournisseurId, nom, siren, iban, etat: { etat, code, raison } (etatIban), factureId (facture non refusée qui le porte, ou null), verificationId (vérification ACTIVE, ou null) }.
- * Rend { exact: { ok, raison, avertissements? }, faux: { ok, raison } } (avertissements : seulement s'il y en a) : jamais un bouton voué au refus de la base.
+ * Rend { exact: { ok, raison, avertissements?, alertes? }, faux: { ok, raison } } (avertissements : seulement s'il y en a) : jamais un bouton voué au refus de la base.
  * A31 : un IBAN suspect parce que sa clé est fausse, ou parce qu'il est déjà vérifié pour un autre fournisseur, garde ses deux boutons ; « L'IBAN est exact »
  * porte alors ses avertissements (la fenêtre les montre et attend « Confirmer » avant la question). Chez Supabase (corps du webhook inchangé, sans drapeau),
  * ces deux cas restent grisés. Un IBAN au format impossible (que la base ne peut pas garder) reste grisé.
@@ -102,9 +102,10 @@ export function possibilites(cible, { supabase = false } = {}) {
   const valide = ibanValide(cible?.iban);
   const possible = valide || formatIbanPossible(cible?.iban);
   const avertissements = [];
-  if (cible?.etat?.code === 'verifie_ailleurs') avertissements.push(AVERTISSEMENT_AILLEURS);
-  if (!valide && possible) avertissements.push(AVERTISSEMENT_CLE);
-  let exact = avertissements.length ? { ok: true, raison: null, avertissements } : { ok: true, raison: null };
+  const alertes = []; // les codes des avertissements montrés, dans le même ordre (envoyés à la porte : raisons_alerte)
+  if (cible?.etat?.code === 'verifie_ailleurs') { avertissements.push(AVERTISSEMENT_AILLEURS); alertes.push('verifie_ailleurs'); }
+  if (!valide && possible) { avertissements.push(AVERTISSEMENT_CLE); alertes.push('cle_fausse'); }
+  let exact = avertissements.length ? { ok: true, raison: null, avertissements, alertes } : { ok: true, raison: null };
   if (etat === 'faux') exact = { ok: false, raison: RAISON_DEJA_FAUX };
   else if (etat === 'verifie') exact = { ok: false, raison: RAISON_DEJA_VERIFIE };
   else if (!possible) exact = { ok: false, raison: RAISON_INVALIDE };
@@ -131,7 +132,8 @@ export const MESSAGE_AVERTISSEMENT_NON_ACCEPTE = 'Lis l’avertissement puis cho
 
 /**
  * Corps de « L'IBAN est exact » : celui du webhook `confirmer_iban` d'avant, inchangé (la porte le reçoit sous le nom iban_exact, `reponse` à la place de `moyen_verification`).
- * A31 : un IBAN avec avertissement exige `malgreAlerte` (l'avertissement accepté) ; le corps porte alors `malgre_alerte: true` (la porte seulement : jamais chez Supabase).
+ * A31 : un IBAN avec avertissement exige `malgreAlerte` (l'avertissement accepté) ; le corps porte alors `malgre_alerte: true` et `raisons_alerte`, la liste des
+ * avertissements montrés ('verifie_ailleurs', 'cle_fausse') : la base refuse une alerte que la personne n'a pas vue (la porte seulement : jamais chez Supabase).
  */
 export function corpsExact(cible, reponse, { malgreAlerte = false } = {}) {
   const p = possibilites(cible).exact;
@@ -141,7 +143,7 @@ export function corpsExact(cible, reponse, { malgreAlerte = false } = {}) {
   const prefixe = cible.etat?.etat === 'suspect' ? prefixeSuspect(cible.etat.raison) : '';
   const texte = texteReponse(reponse, QUESTION_EXACT, REPONSE_MAX - prefixe.length);
   const corps = { fournisseur_id: cible.fournisseurId, iban: normaliserIban(cible.iban), facture_id: cible.factureId, moyen_verification: prefixe + texte };
-  if (avecAvertissement) corps.malgre_alerte = true;
+  if (avecAvertissement) { corps.malgre_alerte = true; corps.raisons_alerte = [...p.alertes]; }
   return corps;
 }
 

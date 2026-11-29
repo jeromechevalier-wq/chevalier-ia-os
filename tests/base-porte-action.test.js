@@ -26,7 +26,7 @@ const FONCTIONS = [
   { nom: 'archiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'desarchiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'confirmer_iban', ensemble: true, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_moyen', 'p_qui', 'p_qui_id', 'iban_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 't', 't'], types: ['uuid', 'text', 'uuid', 'text', 'text', 'uuid'] },
-  { nom: 'confirmer_iban_alerte', ensemble: true, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_moyen', 'p_malgre_alerte', 'p_qui', 'p_qui_id', 'iban_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't'], types: ['uuid', 'text', 'uuid', 'text', 'boolean', 'text', 'uuid'] },
+  { nom: 'confirmer_iban_alerte', ensemble: true, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_moyen', 'p_raisons_vues', 'p_qui', 'p_qui_id', 'iban_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't'], types: ['uuid', 'text', 'uuid', 'text', 'text[]', 'text', 'uuid'] },
   { nom: 'declarer_iban_faux', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_reponse', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid', 'text', 'text', 'uuid'] },
   { nom: 'revoquer_iban_type', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_motif', 'p_type', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'text', 'uuid'] },
   { nom: 'modifier_fournisseur', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_champs', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'jsonb', 'text', 'uuid'] },
@@ -407,15 +407,19 @@ describe('A15-1 gestes IBAN par la porte (I6)', () => {
     assert.equal(DETAILS_REFUS.facture_introuvable[1], MESSAGE_INTROUVABLE);
   });
 
-  test('A31-3 « L’IBAN est exact » malgré l’avertissement : malgre_alerte true → confirmer_iban_alerte (p_malgre_alerte true) ; absent, null ou false → confirmer_iban de 005, inchangée', async () => {
+  test('A31-3 « L’IBAN est exact » malgré l’avertissement : malgre_alerte true → confirmer_iban_alerte (p_raisons_vues = raisons_alerte, les avertissements montrés) ; absent, null ou false → confirmer_iban de 005, inchangée', async () => {
     const corps = { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: 'M. Martin au 04 00 00 00 00' };
     const p = monter();
-    const r = await appeler(p, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true } });
+    const r = await appeler(p, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true, raisons_alerte: ['verifie_ailleurs', 'cle_fausse'] } });
     assert.equal(r.statut, 200, r.corps);
     assert.deepEqual(r.json(), { ok: true });
     const [appel] = p.base.appels();
-    assert.match(appel.sql, /^select \* from public\."confirmer_iban_alerte"\("p_fournisseur_id" => \$1::uuid, "p_iban" => \$2::text, "p_facture_id" => \$3::uuid, "p_moyen" => \$4::text, "p_malgre_alerte" => \$5::boolean, "p_qui" => \$6::text\)$/);
-    assert.deepEqual(appel.valeurs, [FOUR, IBAN, F, 'M. Martin au 04 00 00 00 00', true, 'lea@exemple.fr']);
+    assert.match(appel.sql, /^select \* from public\."confirmer_iban_alerte"\("p_fournisseur_id" => \$1::uuid, "p_iban" => \$2::text, "p_facture_id" => \$3::uuid, "p_moyen" => \$4::text, "p_raisons_vues" => \$5::text\[\], "p_qui" => \$6::text\)$/);
+    assert.deepEqual(appel.valeurs, [FOUR, IBAN, F, 'M. Martin au 04 00 00 00 00', ['verifie_ailleurs', 'cle_fausse'], 'lea@exemple.fr']);
+    // Le drapeau sans liste : une liste vide part (la base garde alors ses deux refus).
+    const s = monter();
+    await appeler(s, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true } });
+    assert.deepEqual(s.base.appels()[0].valeurs[4], []);
     assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
     // Sans le drapeau : l'ancienne fonction, avec ses deux refus (clé fausse, déjà vérifié ailleurs).
     for (const drapeau of [undefined, null, false]) {
@@ -423,13 +427,20 @@ describe('A15-1 gestes IBAN par la porte (I6)', () => {
       const r2 = await appeler(q, 'POST', '/action/iban_exact', { entetes: NAV, corps: drapeau === undefined ? corps : { ...corps, malgre_alerte: drapeau } });
       assert.equal(r2.statut, 200, String(drapeau));
       assert.match(q.base.appels()[0].sql, /public\."confirmer_iban"\(/, String(drapeau));
-      assert.ok(!q.base.sqls().some((x) => x.includes('confirmer_iban_alerte') || x.includes('p_malgre_alerte')), String(drapeau));
+      assert.ok(!q.base.sqls().some((x) => x.includes('confirmer_iban_alerte') || x.includes('p_raisons_vues')), String(drapeau));
     }
     // Un drapeau qui n'est pas un booléen : refusé avant la base.
     for (const v of ['oui', 1, 'true', {}, []]) {
       const q = monter();
       const r3 = await appeler(q, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: v } });
       assert.equal(r3.statut, 400, JSON.stringify(v));
+      assert.equal(q.base.ouvertures.n, 0);
+    }
+    // La liste des raisons : 1 ou 2 codes connus, distincts ; sinon refusée avant la base.
+    for (const v of [[], ['autre'], ['cle_fausse', 'cle_fausse'], 'cle_fausse', [1], ['cle_fausse', 'verifie_ailleurs', 'cle_fausse']]) {
+      const q = monter();
+      const r5 = await appeler(q, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true, raisons_alerte: v } });
+      assert.equal(r5.statut, 400, JSON.stringify(v));
       assert.equal(q.base.ouvertures.n, 0);
     }
     // Le drapeau n'existe que pour iban_exact : sur iban_faux, clé en trop.

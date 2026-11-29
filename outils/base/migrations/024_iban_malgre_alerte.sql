@@ -7,7 +7,8 @@
 --   - il est déjà vérifié pour un autre fournisseur (confirmer_iban refuse « iban_deja_confirme_ailleurs », et l'index unique
 --     ibans_confirmes_actif_unique n'admet qu'UNE vérification active par IBAN dans un espace).
 -- Après : l'écran montre un avertissement, la personne le confirme, puis répond à « Qui as-tu appelé, et à quel numéro ? ».
--- La porte appelle alors confirmer_iban_alerte(…, p_malgre_alerte => true, …). SANS ce drapeau, les deux refus restent.
+-- La porte appelle alors confirmer_iban_alerte(…, p_raisons_vues => la liste des avertissements MONTRÉS, …). Une raison réelle absente de
+-- cette liste (alerte jamais vue) garde son refus ; sans liste, les deux refus restent.
 --
 -- Ce que fait ce fichier :
 --   1. ibans_confirmes : deux colonnes, malgre_cle_fausse et malgre_verifie_ailleurs (faux par défaut : les lignes déjà là ne
@@ -16,8 +17,10 @@
 --      deux fournisseurs peuvent avoir le même IBAN vérifié, mais jamais deux fois le même IBAN actif pour un même fournisseur.
 --   2. Déclencheur ad_iban_malgre_alerte : une ligne « malgré l'alerte » ne s'écrit QUE par confirmer_iban_alerte (réglage local
 --      app.iban_malgre_alerte posé par la fonction) ; une insertion directe (n8n, robot, porte) est refusée ; les deux colonnes ne
---      changent jamais ensuite.
---   3. confirmer_iban_alerte(fournisseur, iban, facture, moyen, malgré l'alerte, qui, qui_id) : la règle de confirmer_iban de 005
+--      changent jamais ensuite. Et, puisque l'index unique n'empêche plus deux fournisseurs d'avoir le même IBAN : toute insertion d'un
+--      IBAN déjà vérifié (actif) pour un AUTRE SIREN du même espace est refusée (« iban_deja_confirme_ailleurs ») si malgre_verifie_ailleurs
+--      est faux, quel que soit l'appelant (n8n peut écrire dans cette table, 007).
+--   3. confirmer_iban_alerte(fournisseur, iban, facture, moyen, raisons vues, qui, qui_id) : la règle de confirmer_iban de 005
 --      (copiée ici, 005 n'est pas redéfinie : un rejeu de 005 ne casse rien), plus le drapeau. Chaque alerte passée est écrite sur la
 --      ligne ET au journal (« malgre_alerte » : cle_fausse, verifie_ailleurs). Restent refusés quoi qu'il arrive : personne absente,
 --      format d'IBAN impossible, réponse trop courte ou trop longue, facture ou fournisseur introuvable, fournisseur sans SIREN, facture
@@ -28,7 +31,10 @@
 --   5. Droits : confirmer_iban_alerte au rôle porte SEULEMENT (une personne vérifie ; jamais n8n : RPC_INTERDITES_N8N de porte-base.js).
 --      Le « revoke … from robot_reflets » est obligatoire : 007 redonne « exécuter » sur toutes les fonctions à chaque rejeu.
 --   6. Mode d'emploi : les deux colonnes nouvelles, cadenassées (phrase du lexique IBAN, comme 019).
--- L'ancienne fonction confirmer_iban (005) ne change pas : elle refuse toujours les deux cas (n8n, ancienne voie).
+--   7. confirmer_iban (005, voie de n8n) est redéfinie à l'identique, sauf un point : elle cherche d'abord la vérification active de CE
+--      fournisseur (SIREN), puis celle d'un autre. Avant, avec deux lignes actives pour un même IBAN (possible depuis 024), elle pouvait
+--      tomber sur celle de l'autre fournisseur et refuser à tort. Elle refuse toujours les deux cas (clé fausse, vérifié ailleurs).
+--      005 n'est pas modifiée (déjà installée).
 -- Aucune ligne existante n'est réécrite.
 --
 -- Application sur la vraie base : UNE fois, avec le compte propriétaire des tables (le même que 001-023), en une transaction
@@ -102,6 +108,12 @@ begin
        and coalesce(nullif(current_setting('app.iban_malgre_alerte', true), ''), '') <> 'oui' then
       raise exception 'Un IBAN suspect ne se vérifie qu''avec « L''IBAN est exact » et l''avertissement accepté' using errcode = 'P0001', detail = 'malgre_alerte_refuse';
     end if;
+    -- L'index unique est (espace, IBAN, SIREN) : un IBAN déjà vérifié pour un AUTRE fournisseur ne passe qu'avec malgre_verifie_ailleurs.
+    if not new.malgre_verifie_ailleurs and new.revoque_le is null
+       and exists (select 1 from public.ibans_confirmes c where c.espace_id = new.espace_id and c.iban = new.iban
+                     and c.siren is distinct from new.siren and c.revoque_le is null) then
+      raise exception 'Cet IBAN est déjà vérifié pour un autre fournisseur : appelle avant toute chose' using errcode = 'P0001', detail = 'iban_deja_confirme_ailleurs';
+    end if;
   elsif new.malgre_cle_fausse is distinct from old.malgre_cle_fausse or new.malgre_verifie_ailleurs is distinct from old.malgre_verifie_ailleurs then
     raise exception 'Un IBAN vérifié ne se modifie pas' using errcode = 'P0001', detail = 'iban_confirme_fige';
   end if;
@@ -116,16 +128,18 @@ do $$ begin
 end $$;
 
 -- ------------------------------------------------------------------ 3. « L'IBAN est exact », avec le drapeau « malgré l'alerte »
--- Refus (P0001, detail) : ceux de confirmer_iban (005) ; iban_invalide (format impossible, ou clé fausse SANS le drapeau) ;
--- iban_deja_confirme_ailleurs (SANS le drapeau) ; iban_declare_faux (déclencheur de 019, toujours).
-create or replace function public.confirmer_iban_alerte(p_fournisseur_id uuid, p_iban text, p_facture_id uuid, p_moyen text, p_malgre_alerte boolean,
+-- p_raisons_vues : les avertissements que l'écran a montrés et que la personne a acceptés ('cle_fausse', 'verifie_ailleurs').
+-- Refus (P0001, detail) : ceux de confirmer_iban (005) ; raison_alerte_inconnue (un autre code) ; iban_invalide (format impossible, ou clé
+-- fausse sans « cle_fausse » dans la liste) ; iban_deja_confirme_ailleurs (sans « verifie_ailleurs » dans la liste) ; iban_declare_faux
+-- (déclencheur de 019, toujours).
+create or replace function public.confirmer_iban_alerte(p_fournisseur_id uuid, p_iban text, p_facture_id uuid, p_moyen text, p_raisons_vues text[],
                                                         p_qui text, p_qui_id uuid default null)
 returns table(iban_id uuid, existait boolean) language plpgsql
 set search_path = public, pg_temp as $$
 declare
   v_iban text := upper(regexp_replace(coalesce(p_iban, ''), '[^A-Za-z0-9]', '', 'g'));
   v_moyen text := btrim(coalesce(p_moyen, ''));
-  v_malgre boolean := coalesce(p_malgre_alerte, false);
+  v_vues text[] := coalesce(p_raisons_vues, '{}'::text[]);
   v_cle_fausse boolean := false;
   v_ailleurs boolean := false;
   v_four public.fournisseurs%rowtype;
@@ -135,11 +149,14 @@ begin
   if char_length(btrim(coalesce(p_qui, ''))) = 0 then
     raise exception 'L''IBAN est exact : l''identité de la personne (qui) est obligatoire' using errcode = 'P0001', detail = 'qui_obligatoire';
   end if;
+  if exists (select 1 from unnest(v_vues) r where r is null or r not in ('cle_fausse', 'verifie_ailleurs')) then
+    raise exception 'Raison d''alerte inconnue' using errcode = 'P0001', detail = 'raison_alerte_inconnue';
+  end if;
   if v_iban !~ '^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$' then
     raise exception 'Cet IBAN n''est pas valide (il a peut-être été mal lu)' using errcode = 'P0001', detail = 'iban_invalide';
   end if;
   if not public.iban_valide(v_iban) then
-    if not v_malgre then
+    if not 'cle_fausse' = any(v_vues) then
       raise exception 'Cet IBAN n''est pas valide (il a peut-être été mal lu)' using errcode = 'P0001', detail = 'iban_invalide';
     end if;
     v_cle_fausse := true;
@@ -177,7 +194,7 @@ begin
     return;
   end if;
   if exists (select 1 from public.ibans_confirmes c where c.iban = v_iban and c.siren <> v_four.siren and c.revoque_le is null) then
-    if not v_malgre then
+    if not 'verifie_ailleurs' = any(v_vues) then
       raise exception 'Cet IBAN est déjà vérifié pour un autre fournisseur : appelle avant toute chose' using errcode = 'P0001', detail = 'iban_deja_confirme_ailleurs';
     end if;
     v_ailleurs := true;
@@ -192,6 +209,68 @@ begin
     || case when v_cle_fausse or v_ailleurs then jsonb_build_object('malgre_alerte',
          to_jsonb(array_remove(array[case when v_cle_fausse then 'cle_fausse' end, case when v_ailleurs then 'verifie_ailleurs' end], null)))
        else '{}'::jsonb end);
+  perform public.recalculer_statut_fournisseur(v_four.id, p_qui, p_qui_id);
+  return query select v_id, false;
+end $$;
+
+-- ------------------------------------------------------------------ 3 bis. confirmer_iban (005) : la ligne de CE fournisseur d'abord
+-- Copie de 005, un seul changement (marqué « 024 ») : avec deux vérifications actives du même IBAN, le bon fournisseur est trouvé.
+create or replace function public.confirmer_iban(p_fournisseur_id uuid, p_iban text, p_facture_id uuid, p_moyen text, p_qui text, p_qui_id uuid default null)
+returns table(iban_id uuid, existait boolean) language plpgsql
+set search_path = public, pg_temp as $$
+declare
+  v_iban text := upper(regexp_replace(coalesce(p_iban, ''), '[^A-Za-z0-9]', '', 'g'));
+  v_moyen text := btrim(coalesce(p_moyen, ''));
+  v_four public.fournisseurs%rowtype;
+  v_f public.factures%rowtype;
+  v_exist public.ibans_confirmes%rowtype;
+  v_id uuid;
+begin
+  if char_length(btrim(coalesce(p_qui, ''))) = 0 then
+    raise exception 'Confirmation : l''identité de la personne (qui) est obligatoire' using errcode = 'P0001', detail = 'qui_obligatoire';
+  end if;
+  if not public.iban_valide(v_iban) then
+    raise exception 'Cet IBAN n''est pas valide (il a peut-être été mal lu) : il ne peut pas être confirmé' using errcode = 'P0001', detail = 'iban_invalide';
+  end if;
+  if char_length(v_moyen) < 3 or char_length(v_moyen) > 500 then
+    raise exception 'Dis comment tu as vérifié cet IBAN (de 3 à 500 caractères)' using errcode = 'P0001', detail = 'moyen_verification_obligatoire';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('iban:' || public.espace_obligatoire() || ':' || v_iban, 0));
+  perform 1 from public.factures_identite where id = p_facture_id for share;
+  select * into v_f from public.factures f where f.id = p_facture_id;
+  if not found then
+    raise exception 'Facture introuvable' using errcode = 'P0001', detail = 'facture_introuvable';
+  end if;
+  select * into v_four from public.fournisseurs f where f.id = p_fournisseur_id for update;
+  if not found then
+    raise exception 'Fournisseur introuvable' using errcode = 'P0001', detail = 'fournisseur_introuvable';
+  end if;
+  if v_four.siren is null then
+    raise exception 'Ce fournisseur n''a pas de SIREN connu : son IBAN ne peut pas être confirmé' using errcode = 'P0001', detail = 'fournisseur_sans_siren';
+  end if;
+  if v_f.statut = 'refusee' then
+    raise exception 'Une facture refusée ne peut pas servir à confirmer un IBAN' using errcode = 'P0001', detail = 'facture_refusee';
+  end if;
+  if v_f.iban_normalise is distinct from v_iban then
+    raise exception 'L''IBAN de cette facture n''est pas celui que tu confirmes' using errcode = 'P0001', detail = 'facture_iban_different';
+  end if;
+  if v_f.fournisseur_siren is distinct from v_four.siren then
+    raise exception 'Cette facture n''est pas celle de ce fournisseur' using errcode = 'P0001', detail = 'facture_fournisseur_different';
+  end if;
+  -- 024 : d'abord la vérification de CE fournisseur, puis celle d'un autre (deux lignes actives possibles depuis 024).
+  select * into v_exist from public.ibans_confirmes c where c.iban = v_iban and c.siren = v_four.siren and c.revoque_le is null;
+  if found then
+    return query select v_exist.id, true;
+    return;
+  end if;
+  if exists (select 1 from public.ibans_confirmes c where c.iban = v_iban and c.siren <> v_four.siren and c.revoque_le is null) then
+    raise exception 'Cet IBAN est déjà confirmé pour un autre fournisseur : appelle avant toute chose' using errcode = 'P0001', detail = 'iban_deja_confirme_ailleurs';
+  end if;
+  insert into public.ibans_confirmes (fournisseur_id, siren, iban, facture_id, moyen_verification, confirme_par, confirme_par_id)
+  values (v_four.id, v_four.siren, v_iban, p_facture_id, v_moyen, btrim(p_qui), p_qui_id)
+  returning id into v_id;
+  perform public.journaliser_modification('ibans_confirmes', v_id, 'confirmer', p_qui, p_qui_id, null,
+    jsonb_build_object('fournisseur_id', v_four.id, 'siren', v_four.siren, 'iban', v_iban, 'facture_id', p_facture_id, 'moyen_verification', v_moyen));
   perform public.recalculer_statut_fournisseur(v_four.id, p_qui, p_qui_id);
   return query select v_id, false;
 end $$;
@@ -257,8 +336,8 @@ end $$;
 -- ------------------------------------------------------------------ 5. Droits
 do $$ begin
   -- La vérification « malgré l'alerte » : une personne seulement (rôle porte), jamais n8n.
-  revoke all on function public.confirmer_iban_alerte(uuid, text, uuid, text, boolean, text, uuid) from public, indicateurs, robot_reflets;
-  grant execute on function public.confirmer_iban_alerte(uuid, text, uuid, text, boolean, text, uuid) to porte;
+  revoke all on function public.confirmer_iban_alerte(uuid, text, uuid, text, text[], text, uuid) from public, indicateurs, robot_reflets;
+  grant execute on function public.confirmer_iban_alerte(uuid, text, uuid, text, text[], text, uuid) to porte;
   -- Le déclencheur s'exécute pour tous ceux qui écrivent dans ibans_confirmes (comme ceux de 019).
   revoke all on function public.ibans_confirmes_malgre_alerte() from public;
   grant execute on function public.ibans_confirmes_malgre_alerte() to porte, robot_reflets, indicateurs;

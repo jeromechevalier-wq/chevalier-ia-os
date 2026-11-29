@@ -278,12 +278,16 @@ try {
     const lignes = x.stdout.split('\n');
     a31 = { four: lignes.find((l) => l.startsWith('F:')).slice(2), facture: lignes.find((l) => l.startsWith('X:')).slice(2), iban: 'FR7630006000011234567890188' };
   });
-  await verifier('A31-3 écran : clé fausse sans le drapeau → 409 iban_invalide (rien n’est écrit) ; avec malgre_alerte → vérifié, malgre_cle_fausse, journal « cle_fausse », par_ou = ecran', async () => {
+  await verifier('A31-3 écran : clé fausse sans le drapeau → 409 iban_invalide (rien n’est écrit) ; mauvaise raison vue → 409 ; avec malgre_alerte et « cle_fausse » vue → vérifié, malgre_cle_fausse, journal « cle_fausse », par_ou = ecran', async () => {
     const corps = { fournisseur_id: a31.four, iban: a31.iban, facture_id: a31.facture, reponse: 'IBAN suspect (clé fausse) : M. Martin au 04 00 00 00 00' };
     const sans = await appel('POST', '/action/iban_exact', NAV('lea'), corps);
     assert.deepEqual([sans.statut, sans.json.code], [409, 'iban_invalide']);
     assert.equal(admin(`select count(*) from public.ibans_confirmes where iban = '${a31.iban}'`), '0');
-    const avec = await appel('POST', '/action/iban_exact', NAV('lea'), { ...corps, malgre_alerte: true });
+    // L'alerte montrée n'est pas la bonne (« vérifié ailleurs » au lieu de la clé fausse) : refus, rien n'est écrit.
+    const mauvaise = await appel('POST', '/action/iban_exact', NAV('lea'), { ...corps, malgre_alerte: true, raisons_alerte: ['verifie_ailleurs'] });
+    assert.deepEqual([mauvaise.statut, mauvaise.json.code], [409, 'iban_invalide']);
+    assert.equal(admin(`select count(*) from public.ibans_confirmes where iban = '${a31.iban}'`), '0');
+    const avec = await appel('POST', '/action/iban_exact', NAV('lea'), { ...corps, malgre_alerte: true, raisons_alerte: ['cle_fausse'] });
     assert.equal(avec.statut, 200, JSON.stringify(avec.json));
     assert.equal(admin(`select confirme_par || '|' || par_ou || '|' || malgre_cle_fausse || '|' || malgre_verifie_ailleurs from public.ibans_confirmes where iban = '${a31.iban}'`),
       'lea@exemple.fr|ecran|true|false');

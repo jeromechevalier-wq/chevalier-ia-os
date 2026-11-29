@@ -142,7 +142,7 @@ export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
  * 'texte' (3 à 500 caractères après les espaces du bord : la base refait le contrôle), 'texte?' (absent, null ou 'texte'), 'court' / 'court?' (200 caractères au plus),
  * 'adresse?' (300 au plus, comme n8n), 'nombre?' (nombre fini), 'date?' (AAAA-MM-JJ qui existe), 'coefficient' (nombre fini de 0,000001 à 1 000 000, jamais un texte),
  * 'alertes' (absentes, ou 20 objets { code, niveau orange | rouge, message } au plus), 'champs' (A18), 'champs_libres' (modifier_chantier),
- * 'booleen?' (absent, null, true ou false ; jamais un texte). `malgre` (A31) : la fonction appelée, et ses arguments en plus, quand la demande porte
+ * 'booleen?' (absent, null, true ou false ; jamais un texte), 'raisons?' (A31 : absent, null, ou 1 à 2 codes distincts parmi cle_fausse et verifie_ailleurs). `malgre` (A31) : la fonction appelée, et ses arguments en plus, quand la demande porte
  * `malgre_alerte: true`.
  * `personne: true` : refusée à n8n avant la base. `rend` : le nom de l'identifiant créé (une valeur), ou { nom rendu: [colonne, 'uuid' | 'booleen'] } (une ligne).
  * `doublon` : le code d'un doublon (index unique, 23505) ; `cleEtrangere` : celui d'une clé étrangère absente (23503) ; `refusSansCode` : celui d'un refus de la base
@@ -156,11 +156,12 @@ const DEFINITIONS = Object.freeze({
   // A31 (024) : `malgre_alerte: true` = la personne a accepté l'avertissement d'un IBAN suspect (clé fausse, ou déjà vérifié pour un autre
   // fournisseur) : la porte appelle alors confirmer_iban_alerte, qui écrit la raison sur la ligne et au journal. Sans le drapeau (absent,
   // null ou false) : confirmer_iban de 005, inchangée (ses deux refus restent). Toute autre valeur : demande invalide.
+  // `raisons_alerte` : les avertissements que l'écran a montrés ; la base refuse une raison réelle qui n'y est pas (alerte jamais vue).
   iban_exact: Object.freeze({
     fonction: 'confirmer_iban', personne: true,
-    cles: Object.freeze({ fournisseur_id: 'uuid', iban: 'iban', facture_id: 'uuid', reponse: 'texte', malgre_alerte: 'booleen?' }),
+    cles: Object.freeze({ fournisseur_id: 'uuid', iban: 'iban', facture_id: 'uuid', reponse: 'texte', malgre_alerte: 'booleen?', raisons_alerte: 'raisons?' }),
     args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_iban: d.iban, p_facture_id: d.facture_id, p_moyen: d.reponse }),
-    malgre: Object.freeze({ fonction: 'confirmer_iban_alerte', args: () => ({ p_malgre_alerte: true }) }),
+    malgre: Object.freeze({ fonction: 'confirmer_iban_alerte', args: (d) => ({ p_raisons_vues: d.raisons_alerte ?? [] }) }),
   }),
   // « L'IBAN est faux » : la réponse à « Pourquoi cet IBAN est-il faux ? » (019) ; facture facultative.
   iban_faux: Object.freeze({
@@ -281,6 +282,8 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'alertes') return alertesPermises(v);
   if (sorte === 'champs_libres') return champsLibres(v);
   if (sorte === 'booleen?') return v === undefined || v === null || typeof v === 'boolean';
+  if (sorte === 'raisons?') return v === undefined || v === null || (Array.isArray(v) && v.length >= 1 && v.length <= 2
+    && new Set(v).size === v.length && v.every((r) => r === 'cle_fausse' || r === 'verifie_ailleurs'));
   return false;
 };
 export const ACTIONS_ACHATSBASE = Object.freeze(Object.keys(DEFINITIONS));

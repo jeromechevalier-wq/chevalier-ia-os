@@ -392,7 +392,7 @@ test('A31-2 « Confirmer » sur l’avertissement de la clé fausse : la questio
   await expect(etatDe(page, 'f-aciers')).toHaveText('IBAN vérifié');
   const envois = (await requetes(page)).filter((r) => r.chemin.startsWith('/action/'));
   expect(envois.map((r) => r.chemin)).toEqual(['/action/iban_exact']);
-  expect(envois[0].corps).toEqual({ fournisseur_id: 'f-aciers', iban: IBAN_CLE_FAUSSE, facture_id: 'fa-1', reponse: 'IBAN suspect (Cet IBAN n’est pas valide : il a peut-être été mal lu) : M. Martin, comptable, au numéro de l’annuaire', malgre_alerte: true });
+  expect(envois[0].corps).toEqual({ fournisseur_id: 'f-aciers', iban: IBAN_CLE_FAUSSE, facture_id: 'fa-1', reponse: 'IBAN suspect (Cet IBAN n’est pas valide : il a peut-être été mal lu) : M. Martin, comptable, au numéro de l’annuaire', malgre_alerte: true, raisons_alerte: ['cle_fausse'] });
   expect(await horsPorte(page)).toEqual([]);
   await capturer(page, info, 'A31-cle-fausse-verifie');
 });
