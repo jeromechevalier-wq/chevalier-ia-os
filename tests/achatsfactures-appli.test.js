@@ -629,6 +629,14 @@ describe('V6 V7 V8 V10 A18 : logique et lectures des fiches modifiables', async 
     assert.equal(L.verifierNouvelleReference({ nom: 'Ciment gris 35 kg' }, refs, 'r1'), null);
     assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: 't' }, refs), null);
   });
+  test('V8 referenceExistaitDeja (relecture Fable PR 809) : identifiant déjà lu avant l’envoi, ou relu avec une autre unité = existait ; nouveau = non', () => {
+    const avant = [{ id: 'r1', nom: 'Ciment', unite_reference: 'sac' }];
+    assert.equal(L.referenceExistaitDeja('r1', 'sac', avant, null), true);
+    assert.equal(L.referenceExistaitDeja('r9', 't', avant, [...avant, { id: 'r9', nom: 'Gravier', unite_reference: 'kg' }]), true, 'créé ailleurs entre-temps avec une autre unité');
+    assert.equal(L.referenceExistaitDeja('r9', ' T ', avant, [...avant, { id: 'r9', nom: 'Gravier', unite_reference: 't' }]), false);
+    assert.equal(L.referenceExistaitDeja('r9', 't', avant, null), false, 'relecture impossible : on ne devine pas');
+    assert.equal(L.referenceExistaitDeja(null, 't', avant, null), false);
+  });
   function fauxClient({ supabase = false, emailAbsent = false } = {}) {
     const lectures = []; const appels = [];
     const tables = {

@@ -24,7 +24,7 @@ import { PHRASE_ARTICLE_FOURNISSEUR, PHRASE_SIRET } from '../achatscommun/cles-m
 import { fenetreIban, pastilleIban } from '../achatscommun/fenetre-iban.js';
 import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, RAISON_SUPABASE, aVerifier, avecBouton, cibleIban, messageApres } from '../achatscommun/gestes-iban.js';
 import { initiales, masquerIban, correspond, verifierChantierFiche, verifierChantierCreation, champsChantierModifies, motifChangementIban, texteHistoriqueIban, MESSAGE_IBAN_RETIRE, LIBELLE_STATUT_CHANTIER, OBJET_DU_VOLET, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi,
-  verifierFournisseurFiche, verifierAgence, verifierNouvelleReference, nomRange, nomCompare, MESSAGE_NOM_REFERENCE_PRIS, LIMITES_FICHES } from './logique-appli.js';
+  verifierFournisseurFiche, verifierAgence, verifierNouvelleReference, nomRange, nomCompare, MESSAGE_NOM_REFERENCE_PRIS, MESSAGE_REFERENCES_ILLISIBLES, referenceExistaitDeja, LIMITES_FICHES } from './logique-appli.js';
 
 export const ONGLETS = Object.freeze([['fournisseurs', 'Fournisseurs', 'building-2'], ['chantiers', 'Chantiers', 'folder-kanban'], ['articles', 'Articles', 'tag']]);
 const TITRE = Object.fromEntries(ONGLETS.map(([id, libelle]) => [id, libelle]));
@@ -300,6 +300,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
   async function nouvelArticle() {
     if (fenetreArticleOuverte) return;
     fenetreArticleOuverte = true;
+    let relues = null; // la liste relue juste après la création (null : illisible, elle sera relue normalement)
     try {
       const nom = h('input', { type: 'text', class: 'champ', maxLength: LIMITES_FICHES.reference, placeholder: 'Par exemple « Ciment gris 35 kg »', 'aria-label': 'Nom', autocomplete: 'off', dataset: { champ: 'nom-reference' } });
       const unite = h('input', { type: 'text', class: 'champ', maxLength: LIMITES_FICHES.unite, placeholder: 'sac, kg, m2 ou u', 'aria-label': 'Unité de référence', autocomplete: 'off', dataset: { champ: 'unite-reference' } });
@@ -310,18 +311,22 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
           h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Unité de référence'), unite),
           h('p', { class: 'aide' }, PHRASE_UNITE)],
         executer: async () => {
-          const avant = cache.references.etat === 'ok' ? cache.references.lignes : [];
+          // La liste doit être lue (relecture Fable PR 809, O2) : en chargement, en erreur ou périmée, elle est relue ici ; illisible, rien n'est créé.
+          let avant = cache.references.etat === 'ok' && !cache.references.perime ? cache.references.lignes : null;
+          if (!avant) { try { avant = await donnees().lireReferences(); } catch { throw new Error(MESSAGE_REFERENCES_ILLISIBLES); } }
           const probleme = verifierNouvelleReference({ nom: nom.value, unite: unite.value }, avant);
           if (probleme) throw new Error(probleme);
           const rep = await donnees().creerReference(nom.value, unite.value);
-          // La base rend l'article existant si le nom était déjà pris (liste pas encore lue, ou écrite ailleurs) : rien n'a été créé, on le dit.
-          if (rep?.article_reference_id && avant.some((l) => l.id === rep.article_reference_id)) throw new Error(MESSAGE_NOM_REFERENCE_PRIS);
+          // La base rend l'article existant si le nom était déjà pris (écrit ailleurs entre-temps) : rien n'a été créé, on le dit. Relu juste après pour comparer l'unité.
+          try { relues = await donnees().lireReferences(); } catch { relues = null; }
+          if (relues) { numeros.references += 1; cache.references = { etat: 'ok', lignes: relues, perime: false }; } // la liste est fraîche : pas de seconde lecture
+          if (referenceExistaitDeja(rep?.article_reference_id, unite.value, avant, relues)) throw new Error(MESSAGE_NOM_REFERENCE_PRIS);
           return rep;
         },
       });
-      if (!r?.ok || !vivant) return;
+      if (!r?.ok || !vivant) { if (vivant && relues && onglet === 'articles' && vue === 'liste') dessiner(); return; } // fenêtre fermée : la liste relue est montrée
       toast(`Article de référence ajouté : ${nomRange(nom.value)}`, { duree: DUREE_MESSAGE });
-      await charger('references', true);
+      if (relues) { if (onglet === 'articles' && !saisieEnCours()) dessiner(); } else await charger('references', true);
       if (!vivant || !ouvert || onglet !== 'articles') return;
       const id = r.resultat?.article_reference_id;
       const cree = cache.references.lignes.find((l) => (id ? l.id === id : nomCompare(l.nom) === nomCompare(nom.value)));

@@ -238,6 +238,13 @@ begin
   if char_length(btrim(coalesce(p_qui, ''))) = 0 then
     raise exception 'Agence : l''identité de la personne (qui) est obligatoire' using errcode = 'P0001', detail = 'qui_obligatoire';
   end if;
+  -- Verrou d'avis D'ABORD, puis la ligne du fournisseur : même ordre que creer_agence_et_fournisseur (005), pour ne jamais se bloquer l'un l'autre
+  -- (relecture Fable PR 809). Le SIREN lu avant le verrou ne change plus ensuite (cadenas 020 : il se remplit une fois ; relu sous verrou).
+  select * into v_four from public.fournisseurs f where f.id = p_fournisseur_id;
+  if not found then
+    raise exception 'Fournisseur introuvable' using errcode = 'P0001', detail = 'fournisseur_introuvable';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('fournisseur:' || public.espace_obligatoire() || ':' || coalesce(v_four.siren, 'id:' || v_four.id::text), 0));
   select * into v_four from public.fournisseurs f where f.id = p_fournisseur_id for update;
   if not found then
     raise exception 'Fournisseur introuvable' using errcode = 'P0001', detail = 'fournisseur_introuvable';
@@ -249,7 +256,6 @@ begin
   if v_siret is null and v_nom is null then
     raise exception 'Sans SIRET, le nom de l''agence est obligatoire' using errcode = 'P0001', detail = 'agence_non_identifiable';
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('fournisseur:' || public.espace_obligatoire() || ':' || coalesce(v_four.siren, 'id:' || v_four.id::text), 0));
   if public.agence_en_double(v_four.id, v_siret, v_nom, v_ville, null) then
     raise exception 'Cette agence existe déjà' using errcode = 'P0001', detail = 'agence_en_double';
   end if;
@@ -278,7 +284,8 @@ begin
   foreach f in array array['modifier_fournisseur(uuid, jsonb, text, uuid)', 'modifier_agence(uuid, jsonb, text, uuid)',
                            'ajouter_agence(uuid, text, text, text, text, uuid)', 'controler_siret_agence(text, text)',
                            'agence_en_double(uuid, text, text, text, uuid)'] loop
-    execute format('revoke all on function public.%s from public', f);
+    -- `indicateurs` aussi : 007 lui redonne « exécuter » sur toutes les fonctions à chaque rejeu ; ce revoke, joué après 007, tient (comme 008).
+    execute format('revoke all on function public.%s from public, indicateurs', f);
     execute format('grant execute on function public.%s to porte, robot_reflets', f);
   end loop;
 end $$;

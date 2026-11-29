@@ -102,7 +102,7 @@ async function poserFauxReseau(page, options = {}) {
         if (emailAbsent && (u.searchParams.get('select') ?? '').split(',').includes('email')) return rep({ code: 'colonne_inconnue', message: 'Colonne inconnue.' }, 400);
         return liste(faux.fournisseurs);
       }
-      if (u.pathname === '/rest/v1/articles_reference') return liste(faux.references);
+      if (u.pathname === '/rest/v1/articles_reference') return faux.referencesEnPanne ? rep({ message: 'panne' }, 500) : liste(faux.references); // `faux.referencesEnPanne` : liste illisible
       if (u.pathname === '/rest/v1/articles_fournisseur') return liste(faux.articles);
       if (u.pathname === '/rest/v1/courriels_recus') return liste([]);
       if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1 : []);
@@ -1974,4 +1974,41 @@ test('V11 onglet Chantiers inchangé : même liste, même « + Chantier », mêm
   await expect(fiche(page).locator('dt')).toHaveText(['Nom', 'Code', 'Client', 'Adresse', 'Statut']);
   expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/articles_reference').length)).toBe(0); // lue seulement pour l'onglet Articles
   await capturer(page, info, 'V11-fiche-chantier');
+});
+
+test('V8 bis « + Article » quand la liste n\'est pas lue (relecture Fable PR 809) : elle est relue avant l\'envoi ; illisible, rien n\'est créé ; nom pris ailleurs entre-temps : le message, jamais « ajouté »', async ({ page }, info) => {
+  await ouvrirAppli(page);
+  await attendreFacture(page, 'FA-2026-0412');
+  await page.evaluate(() => { window.__faux.referencesEnPanne = true; });
+  await ouvrirVolet(page);
+  await ongletVolet(page, 2).click();
+  await expect(volet(page).locator('[data-etat="erreur"][data-liste="references"]')).toBeVisible();
+  const f = fenetre(page);
+  // 1. La liste reste illisible : rien n'est créé, la phrase le dit.
+  await volet(page).locator('[data-action="nouvel-article"]').click();
+  await f.locator('[data-champ="nom-reference"]').fill('Ciment gris 35 kg');
+  await f.locator('[data-champ="unite-reference"]').fill('sac');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('La liste des articles de référence n’a pas pu être lue : rien n’a été créé. Réessaie dans un instant.');
+  expect(await appelsPorte(page)).toEqual([]);
+  // 2. La liste redevient lisible : relue avant l'envoi, le nom déjà pris est refusé (et rien n'est envoyé).
+  await page.evaluate(() => { window.__faux.referencesEnPanne = false; });
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Ce nom est déjà pris par un autre article de référence.');
+  expect(await appelsPorte(page)).toEqual([]);
+  await capturer(page, info, 'V8bis-liste-relue-nom-pris');
+  // 3. La liste est relue (« Réessayer »), puis un article du même nom est créé AILLEURS (unité différente) : la base rend l'existant ; relu, l'écran dit « déjà pris », pas « ajouté ».
+  await f.getByRole('button', { name: 'Annuler' }).click();
+  await volet(page).locator('[data-etat="erreur"][data-liste="references"] [data-action="reessayer"]').click();
+  await expect(volet(page).locator('[data-role="volet-liste-references"] button')).toHaveCount(2);
+  await page.evaluate(() => { window.__faux.references.push({ id: 'r-ailleurs', nom: 'Gravier fin', unite_reference: 'kg', actif: true }); });
+  await volet(page).locator('[data-action="nouvel-article"]').click();
+  await f.locator('[data-champ="nom-reference"]').fill('Gravier fin');
+  await f.locator('[data-champ="unite-reference"]').fill('t');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Ce nom est déjà pris par un autre article de référence.');
+  expect(await appelsPorte(page)).toEqual([{ action: 'creer_article_reference', corps: { nom: 'Gravier fin', unite_reference: 't' } }]);
+  await expect(page.locator('.toast', { hasText: 'Article de référence ajouté' })).toHaveCount(0);
+  await f.getByRole('button', { name: 'Annuler' }).click();
+  await expect(volet(page).locator('[data-role="volet-liste-references"]')).toContainText('Gravier fin'); // la liste relue est montrée
 });

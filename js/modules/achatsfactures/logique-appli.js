@@ -327,6 +327,18 @@ export function verifierNouvelleReference({ nom, unite }, references = [], sauf 
   return null;
 }
 export const MESSAGE_NOM_REFERENCE_PRIS = 'Ce nom est déjà pris par un autre article de référence.';
+/** La liste des articles de référence n'a pas pu être lue : « + Article » ne crée rien sans elle (le doublon ne se verrait pas). */
+export const MESSAGE_REFERENCES_ILLISIBLES = 'La liste des articles de référence n’a pas pu être lue : rien n’a été créé. Réessaie dans un instant.';
+/**
+ * Relecture Fable PR 809 (O2) : `creer_article_reference` (005) rend l'article EXISTANT quand le nom est déjà pris, sans erreur. Il existait déjà si son identifiant
+ * était dans la liste lue juste avant l'envoi, ou si l'article relu juste après n'a pas l'unité tapée (créé entre-temps ailleurs ; comme ecran-association.js).
+ */
+export function referenceExistaitDeja(id, unite, avant = [], relues = null) {
+  if (!id) return false;
+  if (avant.some((r) => r.id === id)) return true;
+  const x = Array.isArray(relues) ? relues.find((r) => r.id === id) : null;
+  return !!x && nomCompare(x.unite_reference) !== nomCompare(unite);
+}
 
 // ------------------------------------------------------------------ nouveau chantier (bouton « + Chantier » du volet, 28/11/2026)
 // Copie de achatschantiers/logique.js (`verifierChantier(c, true)` et `corpsCreationChantier`), à garder identique : un module Achats n'importe pas un autre module.

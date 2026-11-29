@@ -130,6 +130,8 @@ begin
   perform pg_temp.egal((select fournisseur_id from public.etablissements_fournisseur where id = v_id), v_homonyme, 'V3 : la bonne fiche, par l''identifiant');
   -- Un SIRET pour un fournisseur sans SIREN : refusé (Décision prise seul, PR A18).
   perform pg_temp.doit_echouer(format('select public.ajouter_agence(%L, %L, %L, null, %L)', v_sans, pg_temp.siren('7300007') || '00012', 'Nom', 'alice-marqa@exemple.test'), 'fournisseur_sans_siren');
+  -- Même règle en modification : l'agence (sans SIRET) d'un fournisseur sans SIREN ne reçoit pas de SIRET (relecture Fable PR 809, remarque 7).
+  perform pg_temp.doit_echouer(format('select public.modifier_agence(%L, %L, %L)', v_id, jsonb_build_object('siret', pg_temp.siren('7300007') || '00012'), 'alice-marqa@exemple.test'), 'fournisseur_sans_siren');
 end $$;
 
 -- ------------------------------------------------------------------ V4 : cloisonnement A/B
@@ -185,8 +187,11 @@ do $$
 declare f text; r text;
 begin
   foreach f in array array['public.modifier_fournisseur(uuid, jsonb, text, uuid)', 'public.modifier_agence(uuid, jsonb, text, uuid)',
-                           'public.ajouter_agence(uuid, text, text, text, text, uuid)'] loop
+                           'public.ajouter_agence(uuid, text, text, text, text, uuid)', 'public.controler_siret_agence(text, text)',
+                           'public.agence_en_double(uuid, text, text, text, uuid)'] loop
     if has_function_privilege('public', f, 'EXECUTE') then raise exception 'Droits : % ouverte à tous', f; end if;
+    -- `indicateurs` (lecture seule) : jamais, même après un rejeu de 007 qui lui redonne toutes les fonctions (relecture Fable PR 809, O1).
+    if has_function_privilege('indicateurs', f, 'EXECUTE') then raise exception 'Droits : % ouverte à indicateurs', f; end if;
     foreach r in array array['porte', 'robot_reflets'] loop
       if not has_function_privilege(r, f, 'EXECUTE') then raise exception 'Droits : % refusée à %', f, r; end if;
     end loop;
