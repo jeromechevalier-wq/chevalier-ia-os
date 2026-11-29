@@ -26,6 +26,12 @@ Règle décidée par Jérôme le 28/11/2026. Elle vaut partout (case, interrupte
 - **Jamais une option active qui ne fait rien.**
 - Première application : carte « Mon accueil » de Réglages > Mon espace, « Pièces d'or et boutique » grisé tant que « Accueil en village » est éteint (`js/os/reglages.js`, tests « I9 » à « I12 » de `tests/e2e/village-interrupteurs.spec.js`). Déjà conforme avant la règle : « Clôture bloquée tant qu'une facture est à payer », grisée quand le suivi des paiements est éteint (Réglages > Options).
 
+## Fiche et vue table : les mêmes gestes (règle de Jérôme du 29/11/2026, commune à toutes les applis)
+
+Tout ce qu'on peut faire depuis la fiche d'un élément (panneau latéral, volet, page « Examiner ») DOIT être possible depuis la vue table de la liste du même élément : ouvrir la fiche en cliquant le nom, et les gestes de la fiche (« + Agence », « J'ai vérifié / J'ai appelé », « Modifier »…) atteignables depuis la ligne ou depuis la fiche ouverte par la ligne. Jamais de fiche qu'on n'atteint que par un seul chemin caché.
+
+Constat qui a fait naître la règle : chez SCAB 04, la page Fournisseurs ne permettait pas d'ouvrir la fiche d'un fournisseur ni de créer une agence ; il fallait passer par Factures > « Valider à la suite » > « Fournisseurs, Chantiers, Articles » (A35 de la fiche des actions). Tout nouvel écran de liste respecte cette règle ; les écarts existants sont à lister et corriger (audit à faire).
+
 ## Même comportement partout
 - Affaire et projet fonctionnent pareil (même ordre des blocs, mêmes boutons, mêmes listes déroulantes). Livrable et activité (bloc « À faire ») aussi : clic sur le texte = modifier sur place ; clic sur la date = changer la date ; rond = terminer ; menu « … » = actions rares seulement. Peu de clics. *(2026-10-17)*
 - Une liste déroulante change l'étape ou la phase ; la bande en haut est un simple indicateur. *(2026-10-17)*
