@@ -26,6 +26,7 @@ const FONCTIONS = [
   { nom: 'archiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'desarchiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'confirmer_iban', ensemble: true, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_moyen', 'p_qui', 'p_qui_id', 'iban_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 't', 't'], types: ['uuid', 'text', 'uuid', 'text', 'text', 'uuid'] },
+  { nom: 'confirmer_iban_alerte', ensemble: true, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_moyen', 'p_malgre_alerte', 'p_qui', 'p_qui_id', 'iban_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't'], types: ['uuid', 'text', 'uuid', 'text', 'boolean', 'text', 'uuid'] },
   { nom: 'declarer_iban_faux', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_reponse', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid', 'text', 'text', 'uuid'] },
   { nom: 'revoquer_iban_type', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_motif', 'p_type', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'text', 'uuid'] },
   { nom: 'modifier_fournisseur', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_champs', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'jsonb', 'text', 'uuid'] },
@@ -66,7 +67,7 @@ function fausseBase(repondre = () => ({ rows: [] })) {
     };
   };
   const reglages = () => journal.find((j) => j.sql.startsWith("select set_config('app.espace_id'"))?.valeurs ?? null;
-  return { ouvrir, journal, ouvertures, sqls: () => journal.map((j) => j.sql), reglages, appels: () => journal.filter((j) => /"((des)?archiver_facture|confirmer_iban|declarer_iban_faux|revoquer_iban_type)"/.test(j.sql)) };
+  return { ouvrir, journal, ouvertures, sqls: () => journal.map((j) => j.sql), reglages, appels: () => journal.filter((j) => /"((des)?archiver_facture|confirmer_iban|confirmer_iban_alerte|declarer_iban_faux|revoquer_iban_type)"/.test(j.sql)) };
 }
 
 const JETONS = {
@@ -404,6 +405,54 @@ describe('A15-1 gestes IBAN par la porte (I6)', () => {
       'iban_confirme_fige', 'iban_declare_faux', 'reponse_obligatoire', 'type_revocation_inconnu']) assert.ok(Object.hasOwn(DETAILS_REFUS, d), d);
     // La facture introuvable garde le message de A6 (même mot partout).
     assert.equal(DETAILS_REFUS.facture_introuvable[1], MESSAGE_INTROUVABLE);
+  });
+
+  test('A31-3 « L’IBAN est exact » malgré l’avertissement : malgre_alerte true → confirmer_iban_alerte (p_malgre_alerte true) ; absent, null ou false → confirmer_iban de 005, inchangée', async () => {
+    const corps = { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: 'M. Martin au 04 00 00 00 00' };
+    const p = monter();
+    const r = await appeler(p, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true });
+    const [appel] = p.base.appels();
+    assert.match(appel.sql, /^select \* from public\."confirmer_iban_alerte"\("p_fournisseur_id" => \$1::uuid, "p_iban" => \$2::text, "p_facture_id" => \$3::uuid, "p_moyen" => \$4::text, "p_malgre_alerte" => \$5::boolean, "p_qui" => \$6::text\)$/);
+    assert.deepEqual(appel.valeurs, [FOUR, IBAN, F, 'M. Martin au 04 00 00 00 00', true, 'lea@exemple.fr']);
+    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+    // Sans le drapeau : l'ancienne fonction, avec ses deux refus (clé fausse, déjà vérifié ailleurs).
+    for (const drapeau of [undefined, null, false]) {
+      const q = monter();
+      const r2 = await appeler(q, 'POST', '/action/iban_exact', { entetes: NAV, corps: drapeau === undefined ? corps : { ...corps, malgre_alerte: drapeau } });
+      assert.equal(r2.statut, 200, String(drapeau));
+      assert.match(q.base.appels()[0].sql, /public\."confirmer_iban"\(/, String(drapeau));
+      assert.ok(!q.base.sqls().some((x) => x.includes('confirmer_iban_alerte') || x.includes('p_malgre_alerte')), String(drapeau));
+    }
+    // Un drapeau qui n'est pas un booléen : refusé avant la base.
+    for (const v of ['oui', 1, 'true', {}, []]) {
+      const q = monter();
+      const r3 = await appeler(q, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: v } });
+      assert.equal(r3.statut, 400, JSON.stringify(v));
+      assert.equal(q.base.ouvertures.n, 0);
+    }
+    // Le drapeau n'existe que pour iban_exact : sur iban_faux, clé en trop.
+    const q = monter();
+    const r4 = await appeler(q, 'POST', '/action/iban_faux', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: IBAN, reponse: 'Pas son compte', malgre_alerte: true } });
+    assert.equal(r4.statut, 400);
+  });
+
+  test('A31-3 n8n : « L’IBAN est exact » malgré l’avertissement refusé avant la base ; confirmer_iban_alerte interdite par /rpc ; refus malgre_alerte_refuse traduit', async () => {
+    const p = monter();
+    const r = await appeler(p, 'POST', '/action/iban_exact', { entetes: N8N, corps: { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: 'Appel', malgre_alerte: true } });
+    assert.deepEqual([r.statut, r.json().code], [403, 'personne_obligatoire']);
+    assert.equal(p.base.ouvertures.n, 0);
+    assert.ok(RPC_INTERDITES_N8N.includes('confirmer_iban_alerte'));
+    assert.ok(FONCTIONS_ACHATSBASE.includes('confirmer_iban_alerte') && FONCTIONS_ACHATSBASE.includes('confirmer_iban'));
+    const q = monter();
+    const r2 = await appeler(q, 'POST', '/rest/v1/rpc/confirmer_iban_alerte', { entetes: N8N, corps: { p_fournisseur_id: FOUR } });
+    assert.equal(r2.statut, 403);
+    const base = fausseBase((sql) => { if (sql.includes('confirmer_iban_alerte')) throw erreurPg('malgre_alerte_refuse'); return { rows: [] }; });
+    const b = monter({ base });
+    const r3 = await appeler(b, 'POST', '/action/iban_exact', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: 'Appel', malgre_alerte: true } });
+    assert.deepEqual([r3.statut, r3.json().code, r3.json().message], [409, 'malgre_alerte_refuse', 'Un IBAN suspect ne se vérifie qu’avec « L’IBAN est exact » et l’avertissement accepté.']);
+    assert.ok(!r3.corps.includes('pg'));
   });
 
   test('K8b (A17) la carte du service traduit cle_metier_figee : « Ce champ ne change plus après sa création. » (409), par une action et par la traduction seule ; jamais la colonne', async () => {
