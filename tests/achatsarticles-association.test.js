@@ -4,7 +4,7 @@ import { expect } from './fixtures/achats/attendre.js'
 import { TEXTE_NOM_DEJA_PRIS, construireListe, } from '../js/modules/achatsarticles/logique.js'
 import {
   estLienValide, etatAssociation, MESSAGE_ASSOCIATION_ENREGISTREE, messageAnnulationPartielle, messageFinal, messageSortieInterrompue, nomPropose, planEnregistrement, renommerSiBesoin, TEXTE_COCHE_DEUX, TEXTE_CORRECTION_PRIX_PLURIEL, vocabulaireAssociation, saisiesDepart, texteConfirmationEnregistrement,
-  TEXTE_ASSOCIATION_DEFAITE, TEXTE_ASSOCIATION_DEFAITE_AVEC_SUGGESTIONS, resumeDejaFait, retirerDesBandeaux, uniteDeCreation, villesParArticle,
+  resumeDejaFait, texteReferenceExistante, TEXTE_RIEN_A_ENREGISTRER, retirerDesBandeaux, uniteDeCreation, villesParArticle, memeUnite, uniteComparable,
 } from '../js/modules/achatsarticles/association.js'
 
 const art = (id, designation, f = 'ALPHA', unite = 'sac') => ({ id, fournisseur_id: `f-${f}`, reference: `R-${id}`, designation, unite, fournisseurs: { nom: f } })
@@ -71,8 +71,7 @@ describe('A3 : association de 3, décocher un article', () => {
     const base = { ...saisiesDepart(xs), l1: { coche: true, coefficient: '1' } }
     const e = etatAssociation(xs, decoche(base, 'v1'))
     expect(e.defaite).toBe(true)
-    expect(e.message).toBe(TEXTE_ASSOCIATION_DEFAITE)
-    expect(e.message).not.toMatch(/Il reste/)
+    expect(e.message).toBe('') // A45 : un seul texte, celui de l'encadré de confirmation
     expect(e.sortants.map((s) => s.x.article.id).sort()).toEqual(['v1', 'v2'])
   })
   it('A3 : association validée de 3 + 1 libre, décocher un validé : il reste 2 liés, un seul sort ; le libre compte dans « Il reste 3 articles »', () => {
@@ -85,12 +84,12 @@ describe('A3 : association de 3, décocher un article', () => {
 })
 
 describe('A4 : association de 2, décocher un article', () => {
-  it('A4 : l’association est défaite : les deux sortent (un seul bout ne reste jamais) ; le message le dit', () => {
+  it('A4 : l’association est défaite : les deux sortent (un seul bout ne reste jamais) ; seul l’encadré de confirmation le dit (A45-3)', () => {
     const xs = de('v1', 'v2')
     const e = etatAssociation(xs, decoche(saisiesDepart(xs), 'v1'))
     expect(e.defaite).toBe(true)
-    expect(e.message).toBe(TEXTE_ASSOCIATION_DEFAITE)
-    expect(e.message).toBe('Il ne resterait qu’un article : l’association sera défaite, les articles redeviennent libres. Rien d’autre n’est enregistré.')
+    expect(e.message).toBe('')
+    expect(texteConfirmationEnregistrement(e.sortants, e.defaite)).toBe('Le groupe sera défait : les 2 articles redeviennent libres.')
     expect(e.sortants.map((s) => s.x.article.id).sort()).toEqual(['v1', 'v2'])
     expect(e.sortants.every((s) => s.action === 'dissocier')).toBe(true)
   })
@@ -99,7 +98,7 @@ describe('A4 : association de 2, décocher un article', () => {
     const e = etatAssociation(xs, decoche(saisiesDepart(xs), 'v1', 'v2'))
     expect(e.defaite).toBe(true)
     expect(e.sortants).toHaveLength(2)
-    expect(texteConfirmationEnregistrement(e.sortants, e.defaite)).toBe('L’association sera défaite : 2 articles redeviennent libres. Le bandeau « Annuler » remet les articles sortis.')
+    expect(texteConfirmationEnregistrement(e.sortants, e.defaite)).toBe('Le groupe sera défait : les 2 articles redeviennent libres.')
   })
 })
 
@@ -256,6 +255,11 @@ describe('textes de la fenêtre : vocabulaire, confirmation, message final', () 
     expect(messageFinal(false, 'X', 2)).toBe('Association enregistrée.')
     expect(messageFinal(true, 'Sable fin', 0)).toBe('Renommé en « Sable fin ».')
     expect(messageFinal(true, 'Sable fin', 1)).toBe('Renommé en « Sable fin ». Association enregistrée.')
+    // A45-1 : avec le nombre d'articles de l'association : « 2 articles rapprochés. »
+    expect(messageFinal(false, 'X', 2, 2)).toBe('2 articles rapprochés.')
+    expect(messageFinal(false, 'X', 1, 3)).toBe('3 articles rapprochés.')
+    expect(messageFinal(true, 'Sable fin', 2, 2)).toBe('Renommé en « Sable fin ». 2 articles rapprochés.')
+    expect(messageFinal(false, 'X', 1, 1)).toBe('1 article rapproché.')
   })
 })
 
@@ -297,7 +301,7 @@ describe('P : plan d’écriture de « Enregistrer » (ordre unique : renommer, 
     const xs = de('s1', 's2', 's3')
     const p = planEnregistrement(xs, decoche(saisiesDepart(xs), 's2'), [], xs, false)
     expect(sorts(p)).toEqual([['s2', 'refuser']])
-    expect(texteConfirmationEnregistrement(p.sortir, p.defaite)).toBe('1 suggestion de l’IA décochée est refusée. Le bandeau « Annuler » remet les articles sortis.')
+    expect(texteConfirmationEnregistrement(p.sortir, p.defaite)).toBe('1 suggestion de l’IA décochée est refusée.')
   })
   it('P6 : suggestion cochée + validé décoché dans une association de 3 : valider d’abord, sortir en dernier', () => {
     // m2 est une suggestion (liée à Fer) : on la regroupe ici avec deux validés pour avoir 3 membres.
@@ -309,7 +313,7 @@ describe('P : plan d’écriture de « Enregistrer » (ordre unique : renommer, 
     expect(p.etapes).toEqual(['valider', 'sortir'])
     expect(ids(p.valider)).toEqual(['m2'])
     expect(sorts(p)).toEqual([['w1', 'dissocier']])
-    expect(texteConfirmationEnregistrement(p.sortir, p.defaite, p.valider.filter((v) => v.suggestion).length)).toBe('1 article sort de l’association. 1 suggestion cochée est validée. Le bandeau « Annuler » remet les articles sortis.')
+    expect(texteConfirmationEnregistrement(p.sortir, p.defaite, p.valider.filter((v) => v.suggestion).length)).toBe('1 article sort de l’association. 1 suggestion cochée est validée.')
   })
   it('P7 : après une panne, `dejaFaits` n’est jamais renvoyé et l’action suit l’état relu (suggestion déjà validée = dissociée)', () => {
     const xs = de('s1', 's2', 's3')
@@ -331,11 +335,11 @@ describe('P : plan d’écriture de « Enregistrer » (ordre unique : renommer, 
   it('P9 : textes de confirmation courts : plusieurs sorties, mélange refus et dissociation', () => {
     const xs = de('m1', 'm2')
     const e = etatAssociation(xs, decoche(saisiesDepart(xs), 'm2'))
-    expect(texteConfirmationEnregistrement(e.sortants, e.defaite)).toBe('L’association sera défaite : 1 article redevient libre, 1 suggestion de l’IA est refusée. Le bandeau « Annuler » remet les articles sortis.')
+    expect(texteConfirmationEnregistrement(e.sortants, e.defaite)).toBe('Le groupe sera défait : 1 article redevient libre, 1 suggestion de l’IA est refusée.')
     const w = de('w1', 'w2', 'w3', 'o1')
     const e2 = etatAssociation(w, decoche(saisiesDepart(w), 'w2', 'w3'))
     expect(e2.defaite).toBe(false)
-    expect(texteConfirmationEnregistrement(e2.sortants, e2.defaite)).toBe('2 articles sortent de l’association. Le bandeau « Annuler » remet les articles sortis.')
+    expect(texteConfirmationEnregistrement(e2.sortants, e2.defaite)).toBe('2 articles sortent de l’association.')
   })
 })
 
@@ -356,21 +360,20 @@ describe('R : corrections de la relecture (textes exécutés)', () => {
   it('R2 : défaite avec suggestions : validés « redeviennent libres », suggestions « sont refusées » (jamais libres), pluriels corrects', () => {
     const xs = de('m1', 'm2')
     const e = etatAssociation(xs, decoche(saisiesDepart(xs), 'm2'))
-    expect(e.message).toBe(TEXTE_ASSOCIATION_DEFAITE_AVEC_SUGGESTIONS)
-    expect(e.message).not.toMatch(/Il reste/)
+    expect(e.message).toBe('')
     const ys = de('s1', 's2')
     const e2 = etatAssociation(ys, decoche(saisiesDepart(ys), 's1'))
-    expect(texteConfirmationEnregistrement(e2.sortants, e2.defaite)).toMatch(/^L’association sera défaite : 2 suggestions de l’IA sont refusées\./)
+    expect(texteConfirmationEnregistrement(e2.sortants, e2.defaite)).toBe('Le groupe sera défait : les 2 suggestions de l’IA sont refusées.')
     expect(texteConfirmationEnregistrement(e2.sortants, e2.defaite)).not.toMatch(/libre/)
     const vs = de('v1', 'v2')
     const e3 = etatAssociation(vs, decoche(saisiesDepart(vs), 'v1'))
-    expect(e3.message).toBe(TEXTE_ASSOCIATION_DEFAITE)
-    expect(texteConfirmationEnregistrement(e3.sortants, e3.defaite)).toMatch(/^L’association sera défaite : 2 articles redeviennent libres\./)
+    expect(e3.message).toBe('')
+    expect(texteConfirmationEnregistrement(e3.sortants, e3.defaite)).toBe('Le groupe sera défait : les 2 articles redeviennent libres.')
   })
-  it('R5 : la confirmation dit les suggestions cochées validées du même clic (singulier et pluriel) et rappelle « Annuler »', () => {
+  it('R5 : la confirmation dit les suggestions cochées validées du même clic (singulier et pluriel), sans parler d’« Annuler » (A45-3)', () => {
     const xs = de('w1', 'w2', 'w3')
     const sortants = etatAssociation(xs, decoche(saisiesDepart(xs), 'w3')).sortants
-    expect(texteConfirmationEnregistrement(sortants, false, 1)).toBe('1 article sort de l’association. 1 suggestion cochée est validée. Le bandeau « Annuler » remet les articles sortis.')
+    expect(texteConfirmationEnregistrement(sortants, false, 1)).toBe('1 article sort de l’association. 1 suggestion cochée est validée.')
     expect(texteConfirmationEnregistrement(sortants, false, 3)).toContain('3 suggestions cochées sont validées.')
     // Le plan sait quelles lignes envoyées sont des suggestions (et aucune quand l'association est défaite).
     const ys = de('s1', 's2', 's3')
@@ -398,5 +401,71 @@ describe('A37 bandeaux « Annuler » : refus ET dissociation (le clic après une
     const dissociation = { libelle: 'Mur', items: [{ id: 'w1', referenceId: 'R-mur', coefficient: 1 }] }
     retirerDesBandeaux(new Set([dissociation, { libelle: 'autre' }]), [])
     expect(dissociation.items).toHaveLength(1)
+  })
+})
+
+describe('A45 : textes de la fenêtre Association (29/11/2026)', () => {
+  it('A45-2 rien à enregistrer : la phrase dite sous le bouton grisé', () => {
+    expect(TEXTE_RIEN_A_ENREGISTRER).toBe('Ces articles sont déjà rapprochés : rien à enregistrer.')
+  })
+  it('A45-2 article interne du même nom : « sans article : il sera réutilisé » SEULEMENT sans aucun article relié ; sinon « existe déjà avec N articles »', () => {
+    const r = { id: 'R-x', nom: 'Seuil alu', unite_reference: 'u' }
+    expect(texteReferenceExistante(r, 0)).toBe('« Seuil alu » existe déjà, sans article : il sera réutilisé (unité : u).')
+    expect(texteReferenceExistante(r, 1)).toBe('« Seuil alu » existe déjà avec 1 article.')
+    expect(texteReferenceExistante(r, 2)).toBe('« Seuil alu » existe déjà avec 2 articles.')
+  })
+  it('A45-3 défaire le groupe : un seul texte (l’encadré), avec le vrai nombre ; aucun message ne parle d’« Annuler »', () => {
+    const w = de('w1', 'w2', 'w3')
+    const e = etatAssociation(w, decoche(saisiesDepart(w), 'w1', 'w2'))
+    expect(e.defaite).toBe(true)
+    expect(e.message).toBe('')
+    expect(texteConfirmationEnregistrement(e.sortants, e.defaite)).toBe('Le groupe sera défait : les 3 articles redeviennent libres.')
+  })
+  it('A45-3 aucun texte de la fenêtre ni de association.js ne parle du bouton ou du bandeau « Annuler »', async () => {
+    const { readFileSync } = await import('node:fs')
+    const sansComm = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/[^\n]*/g, '$1')
+    for (const f of ['association.js', 'ecran-association.js']) {
+      const code = sansComm(readFileSync(new URL(`../js/modules/achatsarticles/${f}`, import.meta.url), 'utf8'))
+      // Le seul « Annuler » permis : le libellé du bouton de la fenêtre lui-même (jamais une phrase qui en parle, entre guillemets « »).
+      expect(code).not.toMatch(/« ?Annuler ?»/)
+    }
+    // Tous les textes de confirmation possibles, exécutés.
+    const cas = [[de('v1', 'v2'), ['v1']], [de('m1', 'm2'), ['m2']], [de('s1', 's2', 's3'), ['s2']], [de('w1', 'w2', 'w3'), ['w3']], [de('w1', 'w2', 'w3', 'o1'), ['w2', 'w3']]]
+    for (const [xs, decoches] of cas) {
+      const e = etatAssociation(xs, decoche(saisiesDepart(xs), ...decoches))
+      for (const t of [e.message, texteConfirmationEnregistrement(e.sortants, e.defaite), texteConfirmationEnregistrement(e.sortants, e.defaite, 2)]) expect(t).not.toMatch(/Annuler|bandeau/i)
+    }
+  })
+})
+
+describe('A44 : coefficient pré-rempli à l’ouverture de la fenêtre « Association »', () => {
+  it('A44-1 : un article déjà rapproché reprend le coefficient enregistré sur son rapprochement, même si l’unité est la même que celle de l’article interne', () => {
+    // s2 (unité « sac ») est rapproché avec le coefficient 2 : on garde 2, jamais 1.
+    expect(saisiesDepart(de('s2', 'v2'), 'sac')).toEqual({ s2: { coche: true, coefficient: '2' }, v2: { coche: true, coefficient: '0,5' } })
+  })
+  it('A44-2 : un article libre avec la même unité que l’article interne a « 1 » ; « par u » = « u » (sans « par », espaces ni casse)', () => {
+    expect(saisiesDepart(de('l1', 'l2'), 'u')).toEqual({ l1: { coche: true, coefficient: '1' }, l2: { coche: true, coefficient: '1' } })
+    expect(memeUnite('par u', 'u')).toBe(true)
+    expect(memeUnite('Par  U', ' u ')).toBe(true)
+    expect(memeUnite('par sac', 'Sacs')).toBe(true)
+    expect(memeUnite('PAR M2', 'm²')).toBe(true)
+    expect(uniteComparable('par u')).toBe('u')
+    const xs = [{ article: { id: 'p1', unite: 'par u' }, rapprochement: null }]
+    expect(saisiesDepart(xs, 'u')).toEqual({ p1: { coche: true, coefficient: '1' } })
+    // La valeur pré-remplie est bien celle envoyée au serveur si on n'y touche pas.
+    const e = etatAssociation(de('l1', 'l2'), saisiesDepart(de('l1', 'l2'), 'u'))
+    expect(e.erreurs).toEqual({})
+    expect(e.aEnvoyer.map((a) => [a.id, a.coefficient])).toEqual([['l1', 1], ['l2', 1]])
+    expect(e.enregistrerPossible).toBe(true)
+  })
+  it('A44-3 : unités différentes (ou inconnues) : le champ reste vide et le message rouge « Indique le coefficient » reste', () => {
+    expect(saisiesDepart(de('l1', 'l2'), 'kg')).toEqual({ l1: { coche: true, coefficient: '' }, l2: { coche: true, coefficient: '' } })
+    expect(saisiesDepart(de('l1'), '')).toEqual({ l1: { coche: true, coefficient: '' } })
+    expect(memeUnite('', '')).toBe(false)
+    expect(memeUnite('par', 'u')).toBe(false)
+    expect(memeUnite('u', 'kg')).toBe(false)
+    const e = etatAssociation(de('l1', 'l2'), saisiesDepart(de('l1', 'l2'), 'kg'))
+    expect(e.erreurs.l1).toBe('Indique le coefficient (par exemple 1 si c’est la même unité).')
+    expect(e.enregistrerPossible).toBe(false)
   })
 })

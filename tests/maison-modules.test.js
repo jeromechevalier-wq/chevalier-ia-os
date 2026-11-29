@@ -10,7 +10,7 @@ import { MODULES_DECLARES, verifierActivation, modulesActifsDuClient } from '../
 // Les modules montables, sans leur montage (js/os/modules.js importe le code des modules) : mêmes id et mêmes champs seulJerome et surReglage (Devis 0.2.0, 28/11/2026).
 const TOUS = MODULES_DECLARES.map((d) => ({ id: d.id, ...(d.seulJerome ? { seulJerome: true } : {}), ...(d.surReglage ? { surReglage: true } : {}) }));
 const ids = (r) => r.modules.map((m) => m.id);
-const ACHATS_SCAB = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
+const ACHATS_MAISON = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
 const ACHATS = ['achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats'];
 
 beforeEach(() => viderComptesMaison());
@@ -31,19 +31,19 @@ test('1 sans réglage (champ absent ou null) : comportement d’avant — tout p
 });
 
 test('2 réglage = 5 modules Achats, compte NON titulaire : exactement ces 5 modules, arrivée sur Factures, jamais la Console', () => {
-  const r = modulesDeLaMaison(TOUS, { titulaire: false, brut: ACHATS_SCAB });
+  const r = modulesDeLaMaison(TOUS, { titulaire: false, brut: ACHATS_MAISON });
   assert.deepEqual(ids(r), ACHATS); // ordre de démarrage (celui du menu)
   assert.equal(r.accueil, 'achatsfactures/liste'); // premier module de la liste du réglage
   assert.ok(!ids(r).includes('console') && !ids(r).includes('affaires'));
   assert.deepEqual(r.avertissements, []);
   // La Console listée dans le réglage ne s'ouvre pas pour autant à un autre compte.
-  const c = modulesDeLaMaison(TOUS, { titulaire: false, brut: [...ACHATS_SCAB, 'console'] });
+  const c = modulesDeLaMaison(TOUS, { titulaire: false, brut: [...ACHATS_MAISON, 'console'] });
   assert.ok(!ids(c).includes('console'));
   assert.match(c.avertissements.join(' '), /console/);
 });
 
 test('3 même réglage, compte titulaire : les 5 modules Achats ET la Console, arrivée sur Factures', () => {
-  const r = modulesDeLaMaison(TOUS, { titulaire: true, brut: ACHATS_SCAB });
+  const r = modulesDeLaMaison(TOUS, { titulaire: true, brut: ACHATS_MAISON });
   assert.deepEqual(ids(r), [...ACHATS, 'console']);
   assert.equal(r.accueil, 'achatsfactures/liste');
 });
@@ -89,7 +89,7 @@ test('7 lecture du document `ecran` : le champ est copié, oublié à la déconn
   viderComptesMaison();
   assert.equal(modulesEcranBrut(), undefined);
   const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
-  assert.match(main, /modulesDeLaMaison\(MODULES_TOUS, \{ titulaire: peutVoirConsole\(compte\), brut: modulesEcranBrut\(\) \}\)/);
+  assert.match(main, /modulesDeLaMaison\(MODULES_TOUS, \{ titulaire: peutVoirConsole\(compte\), brut: modulesEcranBrut\(\), masques: caches\.masques \}\)/); // modules cachés (A51, 29/11/2026)
   assert.match(main, /if \(!m && accueilMaison\)/);
   assert.match(main, /'Page introuvable'/);
 });

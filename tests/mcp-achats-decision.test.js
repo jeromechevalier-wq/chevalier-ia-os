@@ -218,7 +218,7 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     const cas = [
       ['deja_traitee', 'Cette facture a déjà été traitée.'],
       ['chantier_termine', 'Ce chantier est terminé : choisis un autre chantier.'],
-      ['facture_deja_reliee', 'Cette facture est déjà reliée à un chantier. Pour la changer, rouvre-la puis accepte-la de nouveau.'],
+      ['facture_deja_reliee', 'Cette facture est déjà reliée à un chantier. Pour la changer, utilise « Changer de chantier ».'],
       ['chantier_introuvable', 'Ce chantier est introuvable.'],
       ['liaison_facture_archivee', 'Cette facture est archivée : sors-la d’abord des archives pour la relier à un chantier.'],
     ];
@@ -354,7 +354,7 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     assert.equal(e.ouvertures.n, 0);
   });
 
-  // ———————————————— A : créer l'agence d'un fournisseur (essai réel SCAB 04 du 28/11/2026 : l'assistant était bloqué sans agence)
+  // ———————————————— A : créer l'agence d'un fournisseur (essai réel Maison Exemple du 28/11/2026 : l'assistant était bloqué sans agence)
   // PR A1 (29/11/2026) : par le service des Achats (action creer_agence, fonction creer_agence_et_fournisseur de la base), plus par n8n.
   const NOUVELLE = { nomFournisseur: 'Nouveau Fournisseur', siret: '111 111 118 00015', nomAgence: 'Agence Sud', ville: 'Forcalquier' };
   const COLS_MODE = { mode_emploi_objets: ['objet', 'creer', 'phrase_sans_creer'], mode_emploi_champs: ['objet', 'champ', 'categorie', 'modifiable', 'phrase_cadenas', 'archive_le'] };
