@@ -417,3 +417,41 @@ test('C15 relecture silencieuse : si la vue des chiffres échoue, les chiffres d
   await page.getByRole('menuitem', { name: 'Modifier' }).click();
   await expect(page.locator('[data-role="chantier-chiffres"]')).toHaveAttribute('data-etat', 'ok');
 });
+
+// A36 (règle « fiche = vue table » de Jérôme du 29/11/2026) : en vue Liste, cliquer une ligne ouvre la même fiche qu'une carte du Kanban ;
+// le menu « … » et l'étoile de la ligne ne l'ouvrent pas ; Entrée sur la ligne qui a le focus l'ouvre aussi ; un chantier archivé n'ouvre rien.
+test('A36-1 vue Liste : un clic sur la ligne ouvre la fiche du chantier, un clic sur son menu ne l\'ouvre pas, Entrée l\'ouvre au clavier', async ({ page }, info) => {
+  await ouvrir(page, { favoris: [] });
+  await page.getByRole('button', { name: 'Liste' }).click();
+  const ligne = page.locator('tr[data-chantier="c1"]');
+  await expect(ligne).toBeVisible();
+  await capturer(page, info, 'A36-1-liste');
+  // Le menu de la ligne : ses actions, jamais la fiche.
+  await ligne.locator('[data-action="menu-chantier"]').click();
+  await expect(page.getByRole('menuitem', { name: 'Modifier' })).toBeVisible();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem')).toHaveCount(0);
+  // L'étoile non plus.
+  await ligne.locator('[data-action="basculer-favori"]').click();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  // Un clic sur la ligne (le nom) : la même fiche que la carte du Kanban, avec ses chiffres.
+  await ligne.locator('.cellule-nom').click();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toBeVisible();
+  await expect(champ(page, 'nom')).toHaveValue('Villa Dupont');
+  await expect(page.locator('[data-role="chantier-chiffres"]')).toHaveAttribute('data-etat', 'ok');
+  await capturer(page, info, 'A36-1-fiche-depuis-liste');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  // Au clavier : Entrée sur la ligne qui a le focus.
+  await page.locator('tr[data-chantier="c3"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(champ(page, 'nom')).toHaveValue('Résidence Les Pins');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  // Archives : la ligne d'un chantier archivé n'ouvre rien (il ne se modifie pas).
+  await page.getByRole('button', { name: 'Archives' }).click();
+  await page.locator('tr[data-chantier="c4"] .cellule-nom').click();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  expect(await appelsActions(page)).toEqual([]);
+});
