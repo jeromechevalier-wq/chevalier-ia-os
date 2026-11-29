@@ -6,7 +6,7 @@
 -- p_qui RESTE dans la signature des fonctions (n8n l'envoie, l'OS lit les mêmes noms) : sa valeur est simplement ignorée.
 -- Colonnes concernées : journal_modifications.qui (par journaliser_modification), factures_decisions.decide_par, rapprochements valide_par,
 -- suggestions refusées refuse_par, ibans_confirmes confirme_par et revoque_par (et donc le libellé archivee_par du journal).
--- Pourquoi pas tout de suite : chez SCAB 04, n8n écrit les décisions avec app.utilisateur = « n8n » et le nom de la personne dans p_qui.
+-- Pourquoi pas tout de suite : chez Maison Exemple, n8n écrit les décisions avec app.utilisateur = « n8n » et le nom de la personne dans p_qui.
 -- Avec ce fichier, decide_par vaudrait « n8n », refusé (une décision = un e-mail, 009) : la validation des factures casserait.
 -- Il faut d'abord : (1) la porte qui pose comme app.utilisateur la personne du ticket quand n8n agit pour elle (le ticket est demandé par
 -- l'écran avec son identité vérifiée, consommé par n8n) ; (2) les workflows n8n adaptés ; (3) un essai en vrai.
