@@ -1,10 +1,11 @@
 // Module Articles : liste unique, filtres en un clic, analyse de la sélection, envoi des coefficients, convertis du dépôt d'origine SANS changer les cas ni les valeurs.
 import { describe, it } from 'node:test'
 import { expect } from './fixtures/achats/attendre.js'
-import { badgePastilleAssociation, construireListe, CRITERES_ARTICLES_VIDES, filtrerArticles, libelleEtatFiltre, lignesAssociations, texteCompteur, textePastilleAssociation, TRI_ARTICLES_DEFAUT } from '../js/modules/achatsarticles/logique.js'
+import { estLienValide, estMembre, etatAssociation, planEnregistrement, saisiesDepart } from '../js/modules/achatsarticles/association.js'
+import { badgePastilleAssociation, construireListe, CRITERES_ARTICLES_VIDES, STATS_VIDES, filtrerArticles, libelleEtatFiltre, lignesAssociations, texteCompteur, textePastilleAssociation, TRI_ARTICLES_DEFAUT } from '../js/modules/achatsarticles/logique.js'
 import {
   FILTRES_RAPIDES, analyserSelection, appliquerFiltreRapide, articlesChanges, comptesFiltres, dejaValidesDeReference, filtreRapideActif, lignesDeRegroupement, modifieUnGroupeValide, pastilleLigne, phraseSelection,
-  preparerEnvoi, saisiesDeDepart, taillesGroupes, TEXTE_COCHE_UN_AUTRE, TEXTE_COCHE_UN_LIBRE_SEUL, TEXTE_DEUX_GROUPES, TEXTE_SEUL, BADGE_SEUL,
+  preparerEnvoi, relectureApresEchec, saisiesDeDepart, taillesAvecSuggestions, taillesGroupes, estEnGroupe, aUnRapprochement, TEXTE_COCHE_UN_AUTRE, TEXTE_COCHE_UN_LIBRE_SEUL, TEXTE_DEUX_GROUPES, TEXTE_SEUL, BADGE_SEUL,
 } from '../js/modules/achatsarticles/selection.js'
 
 const art = (id, designation, f = 'ALPHA') => ({ id, fournisseur_id: `f-${f}`, reference: null, designation, unite: 'u', fournisseurs: { nom: f } })
@@ -24,18 +25,18 @@ describe('1 : une seule liste plate, pastille de rapprochement, filtres en un cl
   it('1 : tous les articles sont dans la liste (aucun regroupé en carte), la pastille dit À rapprocher / ✦ À valider · groupe de N / Groupe « nom » · N', () => {
     expect(liste).toHaveLength(10)
     expect(filtrerArticles(liste, CRITERES_ARTICLES_VIDES)).toHaveLength(10)
-    const t = taillesGroupes(liste)
+    const t = taillesGroupes(liste), ts = taillesAvecSuggestions(liste)
     expect(pastilleLigne(de('l1'), t).texte).toBe('À rapprocher')
-    expect(pastilleLigne(de('s1'), t).texte).toBe('À valider · groupe de 3')
+    expect(pastilleLigne(de('s1'), t, ts).texte).toBe('À valider · groupe de 3')
     expect(pastilleLigne(de('c1'), t).texte).toBe('Groupe « Ciment » · 2')
-    expect(pastilleLigne(de('s1'), t).etincelle).toBe(true)
+    expect(pastilleLigne(de('s1'), t, ts).etincelle).toBe(true)
     expect(pastilleLigne(de('c1'), t).etincelle).toBe(false)
     // Un groupe rapproché qui avait été proposé par l'IA : infobulle avec le nom de la personne.
     const ia = construireListe(articles, [{ ...rap('c1', 'R-ciment', 1, true), valide_par: 'Claire', suggere_par_ia: true }, rap('c2', 'R-ciment', 1, true)], refs, new Map())
     expect(pastilleLigne(ia[0], taillesGroupes(ia)).infobulle).toBe('proposé par l’IA, validé par Claire')
     expect(pastilleLigne(ia[1], taillesGroupes(ia)).infobulle).toBeUndefined()
     // Mêmes couleurs que les états existants.
-    expect(pastilleLigne(de('s1'), t).badge).toBe('badge-attention')
+    expect(pastilleLigne(de('s1'), t, ts).badge).toBe('badge-attention')
     expect(pastilleLigne(de('c1'), t).badge).toBe('badge-succes')
   })
   it('1 : filtres « À rapprocher | ✦ Suggestions IA à valider | Rapprochés » (pas de « Tous ») avec leur nombre, activables et désactivables en un clic', () => {
@@ -91,7 +92,8 @@ describe('3 : la barre d’action : un seul bouton, dont le nom dépend de la s�
     expect(a.groupes[0].valide).toBe(true)
   })
   it('3c : deux groupes cochés (avec ou sans libres) = pas de bouton, un texte d’aide (la fusion est interdite : on dissocie puis on ajoute)', () => {
-    for (const ids of [['c1', 'k1'], ['c1', 's1', 'l1']]) {
+    // A58 : s1 n'est qu'une suggestion de l'IA (groupe « Sable » non validé) : ce n'est plus un groupe ; deux groupes VALIDÉS restent interdits.
+    for (const ids of [['c1', 'k1'], ['c1', 'k1', 'l1']]) {
       const a = analyserSelection(liste, ids)
       expect(a.type).toBe('impossible')
       expect(a.libelle).toBe('')
@@ -161,7 +163,7 @@ describe('« Valider le groupe » montre aussi les articles déjà validés de l
   const arts = [art('b1', 'Béton cellulaire 60x25x20'), art('b2', 'Chausson béton cellulaire 60x25x20', 'BETA')]
   const l2 = construireListe(arts, [rap('b1', 'R-beton', 1, true), rap('b2', 'R-beton', 1, false)], [ref('R-beton', 'Béton cellulaire')], new Map())
   it('un groupe de 2 = 2 articles visibles : le suggéré à valider + le validé en lecture seule ; le « groupe de N » compte validés + suggérés', () => {
-    expect(pastilleLigne(l2[1], taillesGroupes(l2)).texte).toBe('À valider · groupe de 2')
+    expect(pastilleLigne(l2[1], taillesGroupes(l2), taillesAvecSuggestions(l2)).texte).toBe('À valider · groupe de 2')
     expect(dejaValidesDeReference(l2, 'R-beton', ['b2']).map((x) => x.article.id)).toEqual(['b1'])
     // Les articles de la fenêtre ne sont pas comptés deux fois ; une autre référence n'est pas mélangée.
     expect(dejaValidesDeReference(l2, 'R-beton', ['b1', 'b2'])).toEqual([])
@@ -196,7 +198,7 @@ describe('A43a : un rapprochement à un seul article affiche « Seul »', () => 
     expect(analyserSelection(ls, ['m1', 'l1']).phrase).toBe('2 articles cochés : 1 rapproché seul, 1 libre')
     expect(analyserSelection(ls, ['m1', 'l1']).libelle).toBe('Rapprocher de « Murs en agglo 20 cm, main-d’œuvre »')
     expect(analyserSelection(ls, ['m1']).aide).toBe(TEXTE_COCHE_UN_LIBRE_SEUL)
-    for (const x of ls) expect(pastilleLigne(x, t).texte).not.toMatch(/· 1$|groupe de 1/)
+    for (const x of ls) expect(pastilleLigne(x, t, taillesAvecSuggestions(ls)).texte).not.toMatch(/· 1$|groupe de 1/)
   })
 
   it('A43a-2 : un groupe de 2 articles affiche toujours « Groupe « nom » · 2 » (vert) et « Groupe · 2 »', () => {
@@ -213,5 +215,118 @@ describe('A43a : un rapprochement à un seul article affiche « Seul »', () => 
     expect(comptesFiltres(ls).valide).toBe(comptesFiltres(liste).valide + 1)
     expect(texteCompteur(ls)).toMatch(/· 5 rapprochés/)
     expect(filtrerArticles(ls, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'] }).map((x) => x.article.id)).toContain('m1')
+  })
+})
+
+// A58 (règle de Jérôme du 29/11/2026) : « le code ne doit pas confondre un rapprochement suggéré d'un rapprochement validé ».
+// Données : groupe VALIDÉ « Ciment » de 3 (c1, c2, c3) + 1 suggestion de l'IA pour ce groupe (x1) ; groupe SUGGÉRÉ « Sable » de 4 (s1 à s4) ;
+// un article dont la suggestion a été refusée (z1, libre depuis A57) ; un rapprochement validé seul (m1) ; un article libre (l1).
+describe('A58 : une suggestion de l’IA n’est jamais comptée comme un rapprochement validé', () => {
+  const arts = [art('c1', 'Ciment 25 kg'), art('c2', 'Ciment gris', 'BETA'), art('c3', 'Ciment prompt', 'GAMMA'), art('x1', 'Ciment blanc', 'DELTA'),
+    art('s1', 'Sable 0/4'), art('s2', 'Sable lavé', 'BETA'), art('s3', 'Sable fin', 'GAMMA'), art('s4', 'Sable roulé', 'DELTA'),
+    art('z1', 'Tube PVC 100'), art('m1', 'Murs en agglo'), art('l1', 'Tube PVC diamètre 100', 'BETA')].map((a) => ({ ...a, unite: 'sac' }))
+  const rs = [ref('R-ciment', 'Ciment'), ref('R-sable', 'Sable'), ref('R-murs', 'Murs'), ref('R-tube', 'Tube')]
+  const rp = [rap('c1', 'R-ciment', 1, true), rap('c2', 'R-ciment', 1, true), rap('c3', 'R-ciment', 2, true), rap('x1', 'R-ciment', 1, false),
+    rap('s1', 'R-sable', 0.5, false), rap('s2', 'R-sable', 1, false), rap('s3', 'R-sable', 1, false), rap('s4', 'R-sable', 1, false), rap('m1', 'R-murs', 1, true)]
+  const prix = new Map([['c1', { ...STATS_VIDES, dernierPrix: 10 }], ['x1', { ...STATS_VIDES, dernierPrix: 1 }]])
+  const ls = construireListe(arts, rp, rs, prix, [{ article_fournisseur_id: 'z1', refuse_par: 'Essai', refuse_le: '2026-11-20', article_reference_id: 'R-tube', coefficient: 1 }])
+  const d = (id) => ls.find((x) => x.article.id === id)
+  const t = taillesGroupes(ls), ts = taillesAvecSuggestions(ls)
+
+  it('A58-1 : un article « À valider · groupe de 4 » + un article refusé = 2 articles libres, le bandeau propose « Rapprocher ces 2 articles »', () => {
+    expect(pastilleLigne(d('s1'), t, ts).texte).toBe('À valider · groupe de 4')
+    expect(pastilleLigne(d('z1'), t, ts).texte).toBe('À rapprocher') // A57 : un ancien refus (5e argument, ignoré) laisse l'article libre
+    const a = analyserSelection(ls, ['z1', 's1'])
+    expect(a.libres.map((x) => x.article.id)).toEqual(['s1', 'z1'])
+    expect(a.enGroupe).toEqual([])
+    expect(a.phrase).toBe('2 articles cochés : 2 libres')
+    expect(a.type).toBe('rapprocher')
+    expect(a.libelle).toBe('Rapprocher ces 2 articles')
+  })
+  it('A58-1 : deux suggestions du même groupe suggéré sont deux articles libres (plus « déjà dans le même groupe »)', () => {
+    expect(analyserSelection(ls, ['s1', 's2']).libelle).toBe('Rapprocher ces 2 articles')
+  })
+  it('A58-2 : un article vraiment groupé (rapprochement validé) reste « déjà en groupe » ; la suggestion cochée avec lui est libre', () => {
+    const a = analyserSelection(ls, ['c1', 's1'])
+    expect(a.phrase).toBe('2 articles cochés : 1 déjà en groupe, 1 libre')
+    expect(a.libelle).toBe('Ajouter au groupe « Ciment »')
+    // Les membres du groupe sont les 3 articles VALIDÉS (la suggestion x1 pour ce groupe n'en fait pas partie).
+    expect(a.groupes[0].membres.map((m) => m.article.id)).toEqual(['c1', 'c2', 'c3'])
+    // Deux groupes VALIDÉS cochés : toujours interdit.
+    expect(analyserSelection(ls, ['c1', 'm1', 'l1']).aide).toBe(TEXTE_DEUX_GROUPES)
+  })
+  it('A58-3 : un « Seul » (rapprochement validé à un article) reste « Seul », même coché avec une suggestion', () => {
+    expect(pastilleLigne(d('m1'), t, ts).texte).toBe('Seul')
+    const a = analyserSelection(ls, ['m1', 's1'])
+    expect(a.phrase).toBe('2 articles cochés : 1 rapproché seul, 1 libre')
+    expect(a.libelle).toBe('Rapprocher de « Murs »')
+  })
+  it('A58-4 : estEnGroupe ne voit que le validé ; aUnRapprochement (ouvrir la fenêtre de SA référence) voit aussi la suggestion', () => {
+    expect(['c1', 'x1', 's1', 'm1', 'z1', 'l1'].map((id) => estEnGroupe(d(id)))).toEqual([true, false, false, true, false, false])
+    expect(['c1', 'x1', 's1', 'm1', 'z1', 'l1'].map((id) => aUnRapprochement(d(id)))).toEqual([true, true, true, true, false, false])
+  })
+  it('A58-5 : taille d’un groupe : groupe validé de 3 + 1 suggestion = « · 3 » (pastille de la ligne) ; la suggestion garde « À valider · groupe de 4 »', () => {
+    expect(t.get('R-ciment')).toBe(3)
+    expect(pastilleLigne(d('c1'), t, ts).texte).toBe('Groupe « Ciment » · 3')
+    expect(pastilleLigne(d('x1'), t, ts).texte).toBe('À valider · groupe de 4')
+    expect(pastilleLigne(d('x1'), t, ts).etincelle).toBe(true)
+    // Un groupe seulement suggéré n'a aucun article validé.
+    expect(t.has('R-sable')).toBe(false)
+  })
+  it('A58-6 : les articles internes déjà pris (nom refusé à la création, « existe déjà avec N articles ») comptent toujours les suggestions', () => {
+    expect(ts.get('R-ciment')).toBe(4)
+    expect(ts.get('R-sable')).toBe(4)
+  })
+  it('A58-7 : vue « Rapprochés » (une ligne par association) : « Groupe · 3 », et le prix de la suggestion n’entre pas dans la fourchette', () => {
+    const l = lignesAssociations(ls, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'] }, TRI_ARTICLES_DEFAUT).find((x) => x.referenceId === 'R-ciment')
+    expect(l.nb).toBe(3)
+    expect(l.articles.map((x) => x.article.id)).toEqual(['c1', 'c2', 'c3'])
+    expect(textePastilleAssociation(l)).toBe('Groupe · 3')
+    expect(l.prixMin).toBe(10)
+    // Les compteurs et le filtre « Rapprochés » ne comptaient déjà que les validés (état de chaque article) : inchangés.
+    expect(comptesFiltres(ls)).toEqual({ a_rapprocher: 1, suggere: 5, valide: 4 })
+  })
+  it('A58-8 : fenêtre « Rapprocher ces 2 articles » (nouvel article interne) : la suggestion vers un AUTRE groupe est un article libre ici', () => {
+    const xs = [d('s1'), d('z1')]
+    // Coefficient de la suggestion (autre article interne, autre unité possible) non repris : même unité → 1.
+    const s = saisiesDepart(xs, 'sac', null)
+    expect(s.s1.coefficient).toBe('1')
+    // Les deux cochés : les deux sont envoyés (la validation remplace la suggestion), aucun n'est une « suggestion validée ».
+    const e = etatAssociation(xs, s, [], [], null)
+    expect(e.aEnvoyer.map((l) => [l.id, l.suggestion])).toEqual([['s1', false], ['z1', false]])
+    // Décocher la suggestion : elle n'est simplement pas ajoutée (jamais refusée depuis cette fenêtre).
+    const sans = { ...s, s1: { coche: false, coefficient: '1' } }
+    expect(etatAssociation(xs, sans, [], [], null).sortants).toEqual([])
+    expect(etatAssociation(xs, sans, [], [], null).defaite).toBe(false)
+    expect(etatAssociation(xs, sans, [], [], null).enregistrerPossible).toBe(false)
+    expect(planEnregistrement(xs, sans, [], [], false, null).sortir).toEqual([])
+    expect(estMembre(d('s1'), null)).toBe(false)
+  })
+  it('A58-8 : fenêtre du groupe suggéré lui-même : la suggestion reste un membre « suggéré par l’IA » (comportement inchangé)', () => {
+    expect(estMembre(d('s1'), 'R-sable')).toBe(true)
+    expect(estLienValide(d('s1'), 'R-sable')).toBe(false)
+    expect(saisiesDepart([d('s1')], 'sac', 'R-sable').s1.coefficient).toBe('0,5')
+    const xs = [d('s1'), d('s2')]
+    expect(etatAssociation(xs, saisiesDepart(xs, 'sac', 'R-sable'), [], [], 'R-sable').aEnvoyer.map((l) => l.suggestion)).toEqual([true, true])
+    // Sans article interne donné : l'ancien comportement (tout lien compte).
+    expect(estMembre(d('s1'))).toBe(true)
+  })
+  it('A58-9 : après un enregistrement interrompu, un article validé ailleurs entre-temps rend la fenêtre périmée (il ne sera pas renvoyé) ; les articles déjà écrits par la fenêtre sont ignorés', () => {
+    const vus = [d('s1'), d('z1')]
+    // La fenêtre a écrit z1 (nouvel article interne R-neuf), puis l'envoi de s1 a échoué.
+    const ecritParLaFenetre = rap('z1', 'R-neuf', 1, true)
+    const relue = (autres) => construireListe(arts, [...rp.filter((r) => !['s1', 'z1'].includes(r.article_fournisseur_id)), ecritParLaFenetre, ...autres], [...rs, ref('R-neuf', 'Neuf')], new Map())
+      .filter((x) => ['s1', 'z1'].includes(x.article.id))
+    // Personne d'autre n'a rien changé : la fenêtre reste utilisable (s1 sera renvoyé au prochain clic).
+    const ok = relectureApresEchec(vus, relue([rap('s1', 'R-sable', 0.5, false)]), ['z1'])
+    expect(ok.perime).toBe(false)
+    expect(ok.message).toBeNull()
+    expect(ok.vus.map((x) => x.article.id)).toEqual(['s1', 'z1'])
+    // s1 a été validé ailleurs dans son groupe « Sable » : périmée, avec un message ; sans le contrôle, s1 aurait été renvoyé et serait sorti de « Sable ».
+    const ko = relectureApresEchec(vus, relue([rap('s1', 'R-sable', 0.5, true)]), ['z1'])
+    expect(ko.perime).toBe(true)
+    expect(ko.message).toBe('Un autre article a changé entre-temps (quelqu’un d’autre l’a modifié) : ferme la fenêtre, regarde la liste à jour, puis recommence.')
+    // Sans ignorer les articles déjà écrits, z1 serait compté à tort comme « changé ailleurs ».
+    expect(relectureApresEchec(vus, relue([rap('s1', 'R-sable', 0.5, false)]), []).perime).toBe(true)
   })
 })

@@ -428,11 +428,11 @@ describe('une ligne par association', () => {
     expect(l.nom).toBe('Barre HA 10')
     expect(l.fournisseurs).toEqual(['Aaa Matériaux', 'Chantier Plus', 'Verdon'])
     expect(l.references).toEqual(['M031', 'BAR'])
-    expect(l.nb).toBe(4) // 3 validés + 1 suggestion de la même référence : mêmes membres que la fenêtre Association
+    expect(l.nb).toBe(3) // A58 : 3 validés ; la suggestion g1 de la même référence n'est pas comptée (règle de Jérôme du 29/11/2026)
     expect(l.prixMin).toBeCloseTo(8.1); expect(l.prixMax).toBeCloseTo(8.74)
     expect(texteReferencesAssociation(l)).toBe('réf. M031 · BAR')
     expect(propre(textePrixAssociation(l))).toBe('8,10 € – 8,74 €')
-    expect(textePastilleAssociation(l)).toBe('Groupe · 4')
+    expect(textePastilleAssociation(l)).toBe('Groupe · 3')
   })
   it('coefficient différent de 1 : prix MULTIPLIÉ par le coefficient ; prix égaux = un seul montant', () => {
     const l = lignesAssociations(liste, valide, TRI_ARTICLES_DEFAUT).find((x) => x.referenceId === 'r-t2')
