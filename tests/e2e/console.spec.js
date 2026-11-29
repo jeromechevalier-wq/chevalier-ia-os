@@ -578,6 +578,12 @@ test('AR1 AR3 AR4 AR5 AR6 AR7 schéma : textes revus, projet Google sous chaque 
   await page.screenshot({ path: `${DOSSIER}AR-schema-${info.project.name}.png`, fullPage: true, animations: 'disabled' });
 });
 
+// Dessins vérifiés : en ordinateur, le large (fenêtre du projet) puis l'étroit (800 px avec le menu latéral) ; en téléphone (390 px), le CSS cache
+// le grand dessin : seul l'étroit est vérifié, à la largeur du téléphone (nuit du 29/11/2026 : le test cherchait le grand dessin en téléphone).
+const dessinsAVerifier = (info) => (info.project.name === 'telephone'
+  ? [[null, 'console-schema-etroit']]
+  : [[null, 'console-schema-large'], [800, 'console-schema-etroit']]);
+
 // Deuxième retouche (28/11/2026) : nuage Cloud SQL commun grisé au-dessus des deux premiers bâtiments (AR8), Firestore de l'immeuble (AR9),
 // 2e nuage Firestore de la maison client (AR10), sans chevauchement en ordinateur comme en téléphone (les deux dessins sont vérifiés).
 test('AR8 AR9 AR10 nuages : Cloud SQL commun à venir, Firestore de l\'immeuble, Firestore de la maison client, sans chevauchement', async ({ page }, info) => {
@@ -589,7 +595,7 @@ test('AR8 AR9 AR10 nuages : Cloud SQL commun à venir, Firestore de l\'immeuble,
   for (const t of ['Cloud SQL — à venir', 'les données à venir', 'les données', 'et les réglages', 'les réglages']) await expect(dessin).toContainText(t);
   await expect(dessin).not.toContainText('tiroir');
   // Le dessin visible : le large en ordinateur, puis l'étroit (800 px avec le menu latéral, comme A1 ; le format téléphone passe par la suite de nuit) (getBBox ne mesure qu'un dessin affiché).
-  for (const [largeur, classe] of [[null, 'console-schema-large'], [800, 'console-schema-etroit']]) {
+  for (const [largeur, classe] of dessinsAVerifier(info)) {
     if (largeur) await page.setViewportSize({ width: largeur, height: 900 });
     await expect(page.locator(`[data-bloc="architecture"] svg.${classe}`)).toBeVisible();
     const g = await page.locator(`[data-bloc="architecture"] svg.${classe}`).evaluate((svg) => {
@@ -608,7 +614,7 @@ test('AR8 AR9 AR10 nuages : Cloud SQL commun à venir, Firestore de l\'immeuble,
     expect(g.largeurCommun).toBeGreaterThan(300); // couvre les deux premiers bâtiments
     await schemaLisible(page);
     await bloc.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: `${DOSSIER}AR8-nuages-${largeur ? 'etroit' : 'large'}-${info.project.name}.png`, fullPage: true, animations: 'disabled' });
+    await page.screenshot({ path: `${DOSSIER}AR8-nuages-${classe === 'console-schema-etroit' ? 'etroit' : 'large'}-${info.project.name}.png`, fullPage: true, animations: 'disabled' });
   }
 });
 
@@ -623,7 +629,7 @@ for (const [cas, reponse] of [['fige', null], ['registre', BATIMENTS_PLEINS]]) {
     await attendreCalme(page);
     const bloc = page.locator('.page > [data-bloc="architecture"]');
     if (reponse) await expect(bloc.locator('svg[role="img"]:visible')).toContainText('Maison essai B');
-    for (const [largeur, classe] of [[null, 'console-schema-large'], [800, 'console-schema-etroit']]) {
+    for (const [largeur, classe] of dessinsAVerifier(info)) {
       if (largeur) await page.setViewportSize({ width: largeur, height: 900 });
       const svg = page.locator(`[data-bloc="architecture"] svg.${classe}`);
       await expect(svg).toBeVisible();
@@ -660,7 +666,7 @@ for (const [cas, reponse] of [['fige', null], ['registre', BATIMENTS_PLEINS]]) {
         };
       });
       // AR11 / AR12 : une hauteur par rangée de bâtiments pour les Cloud SQL, une pour les Firestore, celle-ci juste en dessous (86 plus bas).
-      if (!largeur) expect(g.rangees).toBe(1); // en large, figé comme registre (OS, App, A, B) : une seule ligne de 4 colonnes, tous les Cloud SQL à une hauteur, tous les Firestore à une autre
+      if (classe === 'console-schema-large') expect(g.rangees).toBe(1); // en large, figé comme registre (OS, App, A, B) : une seule ligne de 4 colonnes, tous les Cloud SQL à une hauteur, tous les Firestore à une autre
       expect(g.ySql).toHaveLength(g.rangees);
       expect(g.yFirestore).toHaveLength(g.rangees);
       g.yFirestore.forEach((y, i) => expect(y - g.ySql[i]).toBe(86));
@@ -680,7 +686,7 @@ for (const [cas, reponse] of [['fige', null], ['registre', BATIMENTS_PLEINS]]) {
       expect(g.chevauchements).toEqual([]);
       await schemaLisible(page);
       await bloc.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `${DOSSIER}AR11-rangees-${cas}-${largeur ? 'etroit' : 'large'}-${info.project.name}.png`, fullPage: true, animations: 'disabled' });
+      await page.screenshot({ path: `${DOSSIER}AR11-rangees-${cas}-${classe === 'console-schema-etroit' ? 'etroit' : 'large'}-${info.project.name}.png`, fullPage: true, animations: 'disabled' });
     }
   });
 }

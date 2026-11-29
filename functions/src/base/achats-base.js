@@ -63,6 +63,10 @@ export const MESSAGES_IBAN = Object.freeze({
 });
 // A18 (021) : modifier un fournisseur ou une agence, ajouter une agence, créer ou renommer un article de référence.
 export const MESSAGE_NOM_PRIS = 'Ce nom est déjà pris par un autre article de référence.';
+// A41 (29/11/2026) : la case « fournisseur d'essai » (champ `essai` de modifier_fournisseur, migration 027) : SEUL le compte de Jérôme, par l'écran, la coche ou la décoche.
+// Contrôle de l'IDENTITÉ de l'appelant, côté serveur, à CHAQUE appel (même règle que modifier_reglages_devis, CLAUDE.md du 09/11/2026) : un éditeur ou un lecteur d'un client,
+// le jeton n8n et tout assistant (même celui de Jérôme) sont refusés AVANT d'ouvrir la base. Liste injectée (`comptesEssai`, functions/src/index.js : COMPTES_BASE) ; vide = personne.
+export const MESSAGE_ESSAI_RESERVE = 'Seul l’administrateur peut marquer un fournisseur d’essai.';
 export const MESSAGE_SANS_SIREN_AGENCE = 'Ce fournisseur n\'a pas de SIREN connu : ajoute l\'agence sans SIRET.';
 export const MESSAGES_FICHES = Object.freeze({
   champ_non_modifiable: [409, MESSAGE_CLE_FIGEE],
@@ -79,6 +83,8 @@ export const MESSAGES_FICHES = Object.freeze({
   siret_siren_different: [400, 'Le SIRET doit commencer par le SIREN du fournisseur.'],
   nom_deja_pris: [409, MESSAGE_NOM_PRIS],
   reference_introuvable: [404, 'Article de référence introuvable.'],
+  // A41 (027) : la case « fournisseur d'essai » ne se change que par l'écran (garde de la base, en plus du contrôle de l'identité ici).
+  essai_reserve: [403, MESSAGE_ESSAI_RESERVE],
 });
 
 // A1 (29/11/2026) : les refus des gestes qui quittent n8n, avec LES PHRASES QUE n8n RENDAIT (relevées dans ses deux workflows le 29/11/2026 : l'écran ne change pas).
@@ -259,9 +265,12 @@ const DEFINITIONS = Object.freeze({
     args: (d) => ({ p_article_reference_id: d.article_reference_id, p_article_fournisseur_ids: d.article_fournisseur_ids }),
   }),
 });
-/** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null. La base refait le contrôle (champs permis, longueurs). */
+/** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null ; A41 : `essai` est un booléen (vrai ou faux, rien d'autre).
+ *  La base refait le contrôle (champs permis, longueurs). */
 const champsPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 5
-  && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k) && (x === null || (typeof x === 'string' && x.length <= 300)));
+  && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k) && (k === 'essai' ? typeof x === 'boolean' : (x === null || (typeof x === 'string' && x.length <= 300))));
+/** A41 : la demande touche-t-elle la case « fournisseur d'essai » ? */
+const toucheEssai = (action, d) => action === 'modifier_fournisseur' && objetSimple(d.champs) && Object.hasOwn(d.champs, 'essai');
 /** `champs` de modifier_chantier (A1) : un objet simple, 1 à 10 clés, valeurs texte (500 caractères au plus), nombre fini, booléen ou null. La base dit quels champs sont permis. */
 const champsLibres = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 10
   && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k)
@@ -404,7 +413,8 @@ function reponseDe(def, rendu) {
  * appelé APRÈS les contrôles de la demande et AVANT d'ouvrir la base : plafonds du jeton de l'assistant). `demande` = { action, ...clés de l'action }.
  * Succès : `{ ok: true }` (plus ce que rend une action qui crée). Refus : lève ErreurPorte (statut, code, message ; la porte la rend telle quelle, le MCP la traduit).
  */
-export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, maintenant = Date.now, journal = () => {} }) {
+export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, comptesEssai = [], maintenant = Date.now, journal = () => {} }) {
+  const titulairesEssai = Object.freeze((Array.isArray(comptesEssai) ? comptesEssai : []).filter((e) => typeof e === 'string' && e.includes('@')).map((e) => e.trim().toLowerCase()));
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   async function executer(appelant, demande) {
@@ -430,6 +440,8 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
       qui = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
       if (!qui || !qui.includes('@')) refuser(new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE));
     }
+    // A41 : la case « fournisseur d'essai » : voie de l'écran ET compte de Jérôme (liste fermée), sinon refus avant tout (ni plafond consommé, ni base ouverte).
+    if (toucheEssai(action, d) && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'essai_reserve', MESSAGE_ESSAI_RESERVE));
     // Voies d'assistant : compte autorisé de la maison exigé ICI aussi (fermé par défaut : sans estCompteAutorise, ou s'il lève, c'est non).
     if (estVoieAssistant(appelant.voie)) {
       let autorise = false;

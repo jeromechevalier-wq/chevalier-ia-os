@@ -54,7 +54,7 @@ function pdfFictif() {
   return Buffer.from(texte, 'latin1');
 }
 const lignesTable = () => listeComplete().map((f) => { const { chantiers, etablissements_fournisseur, ...r } = f;
-  return { ...r, chantier_id: null, etablissement_id: null, fichier_path: `espace-essai/${f.id}.pdf`, courriel_id: null, alertes_a_la_decision: null, motif_acceptation: null, archivee_par: null }; });
+  return { ...r, chantier_id: null, etablissement_id: null, fichier_path: `espace-essai/${f.id}.pdf`, courriel_id: null, email_message_id: null, alertes_a_la_decision: null, motif_acceptation: null, archivee_par: null }; });
 
 async function poserFauxReseau(page) {
   await page.addInitScript(({ factures, agences, fournisseurs, lignesA1 }) => {
