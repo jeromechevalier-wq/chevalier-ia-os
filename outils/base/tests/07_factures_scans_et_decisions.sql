@@ -4,7 +4,7 @@
 --   - une correction ne touche pas le scan ; une correction qui ferait un doublon est refusée (pas de fusion automatique) ;
 --   - décider fige la facture ; rouvrir ajoute une décision (rien n'est effacé).
 \ir aides.inc
--- Joué sous le rôle du robot (n8n) : il recopie les scans (reflets, 012) et, chez SCAB 04 aujourd'hui, écrit aussi les décisions au nom
+-- Joué sous le rôle du robot (n8n) : il recopie les scans (reflets, 012) et, chez Maison Exemple aujourd'hui, écrit aussi les décisions au nom
 -- de la personne. Le verrou « le robot ne décide pas » est préparé dans a-activer/002 (testé par tests/a-activer/02).
 set role robot_reflets;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');

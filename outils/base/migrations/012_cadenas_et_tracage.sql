@@ -11,7 +11,7 @@
 --    Vérifié le 27/11 dans le code de la porte : l'écran (rôle porte) ne lit que LECTURES_NAVIGATEUR et n'appelle que lister_favoris_os,
 --    basculer_favori_os et demander_ticket_n8n ; l'assistant (rôle porte) lit et demande un ticket ; toute écriture passe par n8n (rôle
 --    robot_reflets). Aucun des deux n'écrit un reflet par le rôle porte.
--- Restent dans a-activer/ (ils casseraient la validation des factures chez SCAB 04, où n8n écrit les décisions avec le nom dans p_qui) :
+-- Restent dans a-activer/ (ils casseraient la validation des factures chez Maison Exemple, où n8n écrit les décisions avec le nom dans p_qui) :
 --    002 (le robot n'écrit ni décision ni correction) et 003 (« qui » pris dans l'identité vérifiée, plus dans p_qui).
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;

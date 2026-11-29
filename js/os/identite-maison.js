@@ -1,6 +1,6 @@
 // Identité d'une « maison » de client (26/11/2026) : ce que la page montre AVANT et APRÈS la connexion, sans jamais parler de Jérôme ni de Charles.
 // Source : reglages_maison/public, lu avant la connexion (lisible par tous, aucun e-mail). Deux champs FACULTATIFS, non sensibles :
-//  - nom_espace : texte (ex. « Chevalier IA - SCAB 04 ») : titre de la page de connexion, de l'onglet, du menu et de Réglages > Mon espace ;
+//  - nom_espace : texte (ex. « Chevalier IA - Maison Exemple ») : titre de la page de connexion, de l'onglet, du menu et de Réglages > Mon espace ;
 //  - connexion_neutre : true : page de connexion neutre même sans nom (titre « Votre espace »).
 //  - logo (27/11/2026) : petite image en adresse « data: », montrée à gauche du nom (menu, barre du haut) et sur la page de connexion ; absent = logo Chevalier IA.
 // Après la connexion, reglages_maison/ecran.configuration_crm === 'neutre' rend aussi la maison neutre (comptes-maison.js).

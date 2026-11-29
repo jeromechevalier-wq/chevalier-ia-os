@@ -256,7 +256,7 @@ Décisions prises seul (27/11/2026) :
 
 ### Village éteint par défaut (28/11/2026)
 
-Décision de Jérôme : « par défaut pour les espaces existants on n'active pas le village ». Une personne qui n'a jamais réglé « Mon accueil » ouvre l'application sur le **menu classique** (CRM de Jérôme, maisons des clients comme SCAB 04 ; la plateforme des clients n'a pas de village). Elle allume « Accueil en village » dans Réglages > Mon espace. Une personne qui a déjà enregistré un réglage le garde. Le jeu par défaut ne change pas (allumé chez Jérôme, éteint chez un client) ; il est grisé tant que le village est éteint.
+Décision de Jérôme : « par défaut pour les espaces existants on n'active pas le village ». Une personne qui n'a jamais réglé « Mon accueil » ouvre l'application sur le **menu classique** (CRM de Jérôme, maisons des clients comme Maison Exemple ; la plateforme des clients n'a pas de village). Elle allume « Accueil en village » dans Réglages > Mon espace. Une personne qui a déjà enregistré un réglage le garde. Le jeu par défaut ne change pas (allumé chez Jérôme, éteint chez un client) ; il est grisé tant que le village est éteint.
 
 - Code : `defauts()` de `js/os/village-preferences-logique.js` rend `accueil: 'classique'` ; le logo, « Retour à l'accueil » et l'adresse vide suivent (`accueilMaison` de `js/main.js`). Rien côté serveur (aucune fonction ne lit ces défauts).
 - Le réglage mémorisé sur l'appareil (repli si la lecture tombe en panne) peut encore dire « village » s'il a été mémorisé avant le changement ; la première lecture réussie le remplace.
