@@ -1,5 +1,6 @@
 // Module Devis, type d'article « texte », familles et champs référence / marque. Logique pure : js/modules/devis/familles.js et articles.js.
 // Un test par critère (le nom commence par F1 à F8) ; l'écran (F9) est dans tests/e2e/devis-familles.spec.js.
+import './_fiche-essai.js';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import * as F from '../js/modules/devis/familles.js';
