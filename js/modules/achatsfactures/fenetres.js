@@ -2,6 +2,7 @@
 // Règle commune : une fenêtre qui écrit reste OUVERTE si le serveur refuse (le message du serveur est dit dans la fenêtre, la saisie est gardée) ; elle ne se ferme que si l'écriture a réussi.
 // Aucune écriture n'est faite ici : chaque fenêtre reçoit une fonction `executer` fournie par la page (qui passe par la couche des actions métier).
 import { h, dialogue, champIntelligent } from '../../os/ui.js';
+import { fenetreAction, MESSAGE_PAR_DEFAUT } from '../achatscommun/fenetre-action.js';
 import { naviguer, lien as lienRoute } from '../../os/router.js';
 import { preparerMessage, tailleLisible, typeLisible, lirePiecesJointes, champOuTiret } from './courriel.js';
 import { dateHeureFr } from './logique.js';
@@ -10,35 +11,8 @@ import { MOTIF_MIN, MOTIF_MAX, motifValide } from './decision.js';
 import { verifierChampsAgence } from './agences.js';
 import { verifierFichierPdf, envoyerFacture, suivreSelection, TAILLE_MAX_OCTETS, tailleLisibleMo } from './upload.js';
 
-export const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.';
-const messageDe = (e) => (e instanceof Error && e.message ? e.message : MESSAGE_PAR_DEFAUT);
-
-/**
- * Fenêtre dont le bouton principal écrit. `executer()` renvoie une promesse : si elle lève, la fenêtre RESTE ouverte avec le message ; sinon elle se ferme et la promesse de `fenetreAction` rend { ok: true, resultat }.
- * Fermer sans valider rend null. `pret()` (facultatif) dit si le bouton peut être cliqué ; `majBouton()` est à rappeler quand ce que `pret` lit change.
- */
-export function fenetreAction({ titre, classe = 'dialogue-formulaire', contenu, libelle, libelleRetour = 'Annuler', style = 'principal', executer, pret = null, apres = null, messageErreur = null }) {
-  const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'fenetre' } });
-  let bouton = null;
-  let resultat = null;
-  let occupe = false;
-  let fermerFenetre = () => {};
-  const majBouton = () => { if (bouton) bouton.disabled = occupe || (pret ? !pret() : false); };
-  // `m` : un texte, ou des éléments (message avec un lien) fabriqués par `messageErreur(e, fermer)`.
-  const dire = (m) => { erreur.replaceChildren(...(m == null || m === '' ? [] : [m].flat())); erreur.hidden = !m; };
-  const p = dialogue({
-    titre, classe, contenu: h('div', { class: 'pile' }, contenu(majBouton, dire), erreur),
-    peutFermer: () => !occupe,
-    boutons: [{ libelle: libelleRetour, valeur: null }, { libelle, valeur: 'ok', style, avantFermeture: async () => {
-      if (occupe) return false;
-      occupe = true; dire(null); majBouton();
-      try { resultat = await executer(); } catch (e) { occupe = false; dire(messageErreur?.(e, () => fermerFenetre()) ?? messageDe(e)); majBouton(); return false; }
-      return true;
-    } }],
-    auMontage: ({ boutons, fermer }) => { bouton = boutons[1]; fermerFenetre = () => fermer(null); majBouton(); apres?.({ majBouton, dire }); },
-  });
-  return p.then((v) => (v === 'ok' ? { ok: true, resultat } : null));
-}
+// A53 (29/11/2026) : `fenetreAction` (et son message par défaut) est DÉPLACÉE dans achatscommun/fenetre-action.js (la fiche fournisseur commune s'en sert) ; redonnée ici à l'identique.
+export { fenetreAction, MESSAGE_PAR_DEFAUT };
 
 // ------------------------------------------------------------------ courriel complet
 const ligneInfo = (libelle, valeur) => h('div', { class: 'ligne-info' }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-info' }, valeur));

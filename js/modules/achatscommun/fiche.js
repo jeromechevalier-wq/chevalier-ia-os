@@ -2,6 +2,7 @@
 // RÈGLE : en mode « Modifier », LA MISE EN PAGE NE BOUGE PAS. La colonne des libellés reste exactement à sa place ; chaque valeur modifiable devient un champ SUR PLACE,
 // dans la même case (même largeur, même hauteur de ligne : la valeur lue et le champ ont la même boîte, voir css/achatsfactures-appli.css, `.af-valeur` et `.af-champ-fiche`).
 // D'abord en lecture ; « Modifier » ; puis « Enregistrer » / « Annuler ». « Annuler » jette la saisie et rend les valeurs d'origine. Aucun appel réseau ici : `surEnregistrer` est donné.
+// A53 (29/11/2026) : DÉPLACÉE telle quelle de js/modules/achatsfactures/fiche.js vers achatscommun, pour servir aussi à la fiche fournisseur de l'écran Fournisseurs.
 import { h, icone, iconeInfo, remplir } from '../../os/ui.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 

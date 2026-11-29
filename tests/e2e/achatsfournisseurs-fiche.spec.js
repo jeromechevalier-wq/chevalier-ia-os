@@ -1,0 +1,196 @@
+// A53 (29/11/2026, règle « fiche = vue table ») : sur l'écran Fournisseurs, un clic sur le nom ouvre LA fiche commune des Achats (la même que dans le volet de
+// l'application Factures : js/modules/achatscommun/fiche-fournisseur.js). Un test par critère (le nom commence par son numéro), une capture par point,
+// en format ordinateur ET téléphone (`--project=telephone`).
+//  A53-1 un clic sur le nom ouvre la fiche (Modifier, crayon d'agence, « + Agence », « Le fournisseur a changé d'IBAN », adresse sous l'agence) ; « ← Fournisseurs » ramène à la liste ;
+//  A53-2 « Modifier » marche depuis cette page, et la liste se met à jour ;
+//  A53-3 « + Agence » et le crayon d'agence marchent depuis cette fiche ;
+//  A53-4 cas d'erreur : la fiche illisible le dit, avec « Réessayer ».
+// Le réseau est SIMULÉ par le crochet d'émulateurs (window.__accesBase) : aucun appel réseau réel, base « porte » (Cloud SQL). Données inventées.
+import { fileURLToPath } from 'node:url';
+import { test, expect, connecter, ecrireDocument, estTelephone } from './outils.js';
+import { IBAN, IBAN_NL, IBAN_BE } from '../fixtures/achats/fournisseurs.js';
+
+const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs/', import.meta.url));
+async function capturer(page, info, nom) {
+  await page.screenshot({ path: `${DOSSIER}A53-${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
+}
+const sansDefilementHorizontal = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
+const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
+const CONNEXION = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: { actions: https('hook.exemple.test', '/actions') } });
+const ROUTE = 'achatsfournisseurs/liste';
+
+/** Jeu inventé : deux fournisseurs. Quincaillerie Fictive a un IBAN vérifié, une agence (avec une adresse lue sur sa facture à valider) ; Aciers Exemple, un IBAN à vérifier. */
+function jeu() {
+  return {
+    file: [
+      { fournisseur_id: 'f-quinc', siren: '900000004', nom: 'Quincaillerie Fictive', iban: IBAN_BE, nb_factures: 1, derniere_facture_le: '2026-11-22T09:00:00Z', a_une_facture_acceptee: false, vu_seulement_sur_refusee: false, facture_a_confirmer: 'fa-4', revoque_le: null, motif_revocation: null, confirme_pour_autre_siren: false, vu_chez_autre_siren: false },
+      { fournisseur_id: 'f-aciers', siren: '900000001', nom: 'Aciers Exemple', iban: IBAN, nb_factures: 2, derniere_facture_le: '2026-11-20T09:00:00Z', a_une_facture_acceptee: false, vu_seulement_sur_refusee: false, facture_a_confirmer: 'fa-1', revoque_le: null, motif_revocation: null, confirme_pour_autre_siren: false, vu_chez_autre_siren: false },
+    ],
+    confirmations: [
+      { id: 'ic-1', fournisseur_id: 'f-quinc', siren: '900000004', iban: IBAN_NL, facture_id: 'fa-9', moyen_verification: 'Appel au numéro connu', confirme_par: 'a@b.fr', confirme_le: '2026-11-10T10:00:00Z', revoque_le: null, motif_revocation: null },
+    ],
+    fournisseurs: [
+      { id: 'f-quinc', siren: '900000004', nom: 'Quincaillerie Fictive', statut: 'actif' },
+      { id: 'f-aciers', siren: '900000001', nom: 'Aciers Exemple', statut: 'actif' },
+    ],
+    agences: [
+      { id: 'ag-1', fournisseur_id: 'f-quinc', siret: '90000000400011', nom_agence: 'Agence Nord', ville: 'Valmoran', actif: true, fusionne_dans: null },
+    ],
+    factures: [
+      { id: 'fa-4', fournisseur_siren: '900000004', iban_normalise: IBAN_BE, email_expediteur: 'factures@quincaillerie.exemple.test', statut: 'a_valider', date_facture: '2026-11-22', created_at: '2026-11-22T09:00:00Z', etablissement_id: 'ag-1',
+        extraction: { fournisseur: { nom: 'Quincaillerie Fictive', adresse: '12 rue Fictive\n04000 Valmoran' } } },
+      { id: 'fa-1', fournisseur_siren: '900000001', iban_normalise: IBAN, email_expediteur: null, statut: 'a_valider', date_facture: '2026-11-20', created_at: '2026-11-20T09:00:00Z', etablissement_id: null, extraction: null },
+    ],
+  };
+}
+
+/** Pose la connexion et le faux réseau AVANT l'ouverture de l'appli. `window.__mode.ficheEnPanne` : la lecture de la fiche (table des fournisseurs avec `statut`) échoue. */
+async function poserBase(page, donnees = jeu()) {
+  await ecrireDocument('base_parametres/connexion', CONNEXION());
+  await page.addInitScript((d) => {
+    const etat = JSON.parse(JSON.stringify(d));
+    window.__etat = etat;
+    window.__requetes = [];
+    window.__mode = {};
+    const rep = (statut, data, entetes = {}) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
+    const liste = (lignes) => rep(200, lignes, { 'Content-Range': lignes.length ? `0-${lignes.length - 1}/${lignes.length}` : '*/0' });
+    window.__accesBase = {
+      jeton: 'jeton-fictif',
+      claims: { role: 'authenticated', espace_base: 'espace-essai' },
+      fetchImpl: async (url, init = {}) => {
+        const u = new URL(url);
+        const corps = init.body ? JSON.parse(init.body) : null;
+        const select = u.searchParams.get('select') ?? '';
+        window.__requetes.push({ chemin: u.pathname, select, methode: init.method, corps });
+        if (u.pathname === '/rest/v1/fournisseurs_a_verifier') return liste(etat.file);
+        if (u.pathname === '/rest/v1/ibans_confirmes') return liste(etat.confirmations);
+        if (u.pathname === '/rest/v1/fournisseurs') {
+          if (window.__mode.ficheEnPanne && select.split(',').includes('statut')) return rep(500, { message: 'panne simulée' });
+          return liste(etat.fournisseurs);
+        }
+        if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste(etat.agences);
+        if (u.pathname === '/rest/v1/factures') {
+          if (select === 'id,extraction') return liste(etat.factures.filter((f) => f.statut === 'a_valider').map((f) => ({ id: f.id, extraction: f.extraction })));
+          return liste(etat.factures.map(({ extraction, ...f }) => f));
+        }
+        if (u.pathname === '/rest/v1/ibans_faux') return rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
+        if (u.pathname.startsWith('/rest/v1/mode_emploi_')) return rep(404, { code: '42P01', message: 'relation inconnue' });
+        if (u.pathname === '/action/modifier_fournisseur') { Object.assign(etat.fournisseurs.find((x) => x.id === corps.id), corps.champs); Object.assign(etat.file.find((x) => x.fournisseur_id === corps.id) ?? {}, corps.champs.nom ? { nom: corps.champs.nom } : {}); return rep(200, { ok: true }); }
+        if (u.pathname === '/action/modifier_agence') { Object.assign(etat.agences.find((x) => x.id === corps.id), corps.champs); return rep(200, { ok: true }); }
+        if (u.pathname === '/action/ajouter_agence') { const id = `ag-${etat.agences.length + 1}`; etat.agences.push({ id, fournisseur_id: corps.fournisseur_id, siret: corps.siret ?? null, nom_agence: corps.nom_agence ?? null, ville: corps.ville ?? null, actif: true, fusionne_dans: null }); return rep(200, { ok: true, agence_id: id }); }
+        return rep(404, { message: 'inconnu' });
+      },
+    };
+  }, donnees);
+}
+const ouvrir = async (page) => { await connecter(page, undefined, { route: ROUTE }); await expect(page.locator('tr.ligne-liste').first()).toBeVisible(); };
+const nom = (page, texte) => page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]', { hasText: texte });
+const vueFiche = (page) => page.locator('[data-role="fiche-fournisseur"]');
+const fiche = (page) => vueFiche(page).locator('[data-role="fiche"]');
+const fenetre = (page) => page.locator('.voile-dialogue .dialogue');
+const appelsPorte = (page) => page.evaluate(() => window.__requetes.filter((r) => r.chemin.startsWith('/action/')).map((r) => ({ action: r.chemin.slice(8), corps: r.corps })));
+
+test('A53-1 un clic sur le nom ouvre la fiche du fournisseur : la même que dans le volet (Modifier, crayon d’agence, « + Agence », « Le fournisseur a changé d’IBAN », adresse sous l’agence) ; « ← Fournisseurs » ramène à la liste', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  // Aucune lecture de la fiche tant qu'aucune fiche n'est ouverte : la liste reste aussi légère qu'avant.
+  expect((await page.evaluate(() => window.__requetes)).filter((r) => r.chemin === '/rest/v1/etablissements_fournisseur' || r.chemin === '/rest/v1/factures')).toEqual([]);
+  await nom(page, 'Quincaillerie Fictive').click();
+  await expect(vueFiche(page)).toBeVisible();
+  await expect(page.locator('table.tableau-fournisseurs')).toBeHidden(); // la fiche prend la place de la liste
+  await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Quincaillerie Fictive');
+  await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toBeFocused();
+  await expect(vueFiche(page).locator('.af-fiche-nom .aide')).toHaveText('Fiche fournisseur');
+  await expect(fiche(page).locator('[data-ligne="siren"] .af-valeur')).toHaveText('900000004');
+  await expect(fiche(page).locator('[data-role="agences"]')).toContainText('Agence Nord · Valmoran');
+  await expect(fiche(page).locator('[data-role="adresse-agence"]')).toHaveText('12 rue Fictive, 04000 Valmoran'); // A46 : l'adresse sous l'agence
+  await expect(fiche(page).locator('[data-ligne="email"] dd')).toContainText('factures@quincaillerie.exemple.test');
+  await expect(fiche(page).locator('[data-action="modifier-agence"][data-agence="ag-1"]')).toBeVisible();
+  await expect(fiche(page).locator('[data-action="ajouter-agence"]')).toHaveText('Agence');
+  await expect(fiche(page).locator('[data-action="iban-change"]')).toHaveText('Le fournisseur a changé d’IBAN');
+  await expect(fiche(page).locator('[data-action="modifier-fiche"]')).toBeEnabled();
+  await expect(fiche(page).locator('[data-role="iban-montre"]')).toHaveText('NL91 •••• 4300');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, '1-fiche-ouverte');
+  await vueFiche(page).locator('[data-action="retour-liste"]').click();
+  await expect(vueFiche(page)).toBeHidden();
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(2);
+  await expect(nom(page, 'Quincaillerie Fictive')).toBeFocused(); // le clavier revient sur le nom
+  if (!estTelephone(page)) await capturer(page, info, '1-retour-liste');
+});
+
+test('A53-2 « Modifier » marche depuis la page Fournisseurs : l’action de la porte part, la fiche montre le nouveau nom, et la liste se met à jour', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await nom(page, 'Quincaillerie Fictive').click();
+  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await expect(fiche(page)).toHaveAttribute('data-mode', 'modification');
+  await expect(fiche(page).locator('[data-champ="iban"], [data-champ="siren"]')).toHaveCount(0); // l'IBAN et le SIREN ne se tapent jamais ici
+  // Cas d'erreur : une adresse invalide est refusée, rien n'est envoyé, la saisie reste.
+  await fiche(page).locator('[data-champ="email"]').fill('pas-une-adresse');
+  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
+  await expect(fiche(page).locator('[data-erreur="fiche"]')).toHaveText('Cette adresse e-mail n’est pas valide.');
+  expect(await appelsPorte(page)).toEqual([]);
+  await fiche(page).locator('[data-champ="email"]').fill('');
+  await fiche(page).locator('[data-champ="nom"]').fill('Quincaillerie Fictive Sud');
+  await capturer(page, info, '2-fiche-modification');
+  await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
+  await expect(page.locator('.toast').filter({ hasText: 'Fournisseur enregistré' })).toBeVisible();
+  await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Quincaillerie Fictive Sud');
+  await expect(fiche(page)).toHaveAttribute('data-mode', 'lecture');
+  expect(await appelsPorte(page)).toEqual([{ action: 'modifier_fournisseur', corps: { id: 'f-quinc', champs: { nom: 'Quincaillerie Fictive Sud' } } }]);
+  await capturer(page, info, '2-fiche-enregistree');
+  await vueFiche(page).locator('[data-action="retour-liste"]').click();
+  await expect(nom(page, 'Quincaillerie Fictive Sud')).toBeVisible(); // la liste a été relue
+  await capturer(page, info, '2-liste-a-jour');
+});
+
+test('A53-3 « + Agence » et le crayon d’agence marchent depuis la fiche ouverte sur la page Fournisseurs', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await nom(page, 'Quincaillerie Fictive').click();
+  // Le crayon : la fenêtre commune, SIRET rempli sous cadenas.
+  await fiche(page).locator('[data-action="modifier-agence"][data-agence="ag-1"]').click();
+  const f = fenetre(page);
+  await expect(f.locator('[data-champ="nom-agence"]')).toHaveValue('Agence Nord');
+  await expect(f.locator('[data-champ="siret-agence"]')).toHaveCount(0);
+  await expect(f.locator('[data-role="siret-fige"]')).toContainText('90000000400011');
+  await f.locator('[data-champ="ville-agence"]').fill('Valmoran Est');
+  await capturer(page, info, '3-fenetre-modifier-agence');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await expect(page.locator('.toast').filter({ hasText: 'Agence enregistrée' })).toBeVisible();
+  await expect(fiche(page).locator('[data-role="agences"]')).toContainText('Agence Nord · Valmoran Est');
+  expect(await appelsPorte(page)).toEqual([{ action: 'modifier_agence', corps: { id: 'ag-1', champs: { ville: 'Valmoran Est' } } }]);
+  // « + Agence » : SIRET mal formé refusé dans la fenêtre (rien n'est envoyé), puis ajout.
+  await fiche(page).locator('[data-action="ajouter-agence"]').click();
+  await expect(f.locator('h2, .dialogue-titre').first()).toContainText('Nouvelle agence de Quincaillerie Fictive');
+  await f.locator('[data-champ="nom-agence"]').fill('Agence Sud');
+  await f.locator('[data-champ="siret-agence"]').fill('123');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Le SIRET doit avoir 14 chiffres.');
+  expect(await appelsPorte(page)).toHaveLength(1);
+  await f.locator('[data-champ="siret-agence"]').fill('900 000 004 00029');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await expect(page.locator('.toast').filter({ hasText: 'Agence ajoutée' })).toBeVisible();
+  await expect(fiche(page).locator('[data-role="agences"]')).toContainText('Agence Sud');
+  expect((await appelsPorte(page))[1]).toEqual({ action: 'ajouter_agence', corps: { fournisseur_id: 'f-quinc', nom_agence: 'Agence Sud', siret: '90000000400029' } });
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, '3-fiche-deux-agences');
+});
+
+test('A53-4 cas d’erreur : la fiche illisible le dit avec « Réessayer » (jamais « introuvable »), puis s’ouvre', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await page.evaluate(() => { window.__mode.ficheEnPanne = true; });
+  await nom(page, 'Aciers Exemple').click();
+  const erreur = vueFiche(page).locator('[data-etat="erreur"]');
+  await expect(erreur).toContainText('Impossible de lire les fournisseurs. Vérifie ta connexion, puis réessaie.');
+  await capturer(page, info, '4-fiche-erreur');
+  await page.evaluate(() => { window.__mode.ficheEnPanne = false; });
+  await erreur.getByRole('button', { name: 'Réessayer' }).click();
+  await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Aciers Exemple');
+  await expect(fiche(page).locator('[data-ligne="agences"] dd')).toHaveText('—');
+  await expect(fiche(page).locator('[data-action="verifier-iban"]').last()).toBeVisible(); // IBAN à vérifier : le bouton « J'ai vérifié / J'ai appelé » du bas de la fiche (celui de la liste dépliée est caché, comme dans le volet Factures)
+});

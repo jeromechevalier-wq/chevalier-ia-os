@@ -11,6 +11,16 @@
 /* « + N autres » : un bouton discret sous l'IBAN montré, qui déplie la liste des IBAN du fournisseur. */
 .bouton-autres-iban { display: block; margin-top: var(--esp-1); padding: 0; border: 0; background: none; color: var(--lien); font: inherit; font-size: var(--fs-petit); cursor: pointer; text-decoration: underline; }
 .bouton-verifier-iban { white-space: nowrap; }
+/* A53 : le nom du fournisseur est un bouton qui ouvre sa fiche (la fiche commune des Achats, mise en page dans css/achatsfactures-appli.css). */
+.tableau-fournisseurs .lien-fiche { padding: 0; border: 0; background: none; color: var(--texte); font: inherit; font-weight: var(--poids-moyen); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.tableau-fournisseurs .lien-fiche:hover { color: var(--lien); text-decoration: underline; }
+.tableau-fournisseurs .lien-fiche:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
+/* Fiche ouverte : elle prend la place de la liste (entête, cadre, barre et tableau sont cachés, leur état est gardé pour le retour). */
+.page-fournisseurs.fiche-ouverte > :not(.vue-fiche-fournisseur) { display: none !important; }
+.vue-fiche-fournisseur { display: flex; flex-direction: column; gap: var(--esp-6); width: 100%; max-width: 640px; }
+.vue-fiche-corps { display: flex; flex-direction: column; gap: var(--esp-7); min-width: 0; }
+.vue-fiche-fournisseur [data-role='fiche-titre']:focus { outline: none; }
+.vue-fiche-fournisseur [data-role='fiche-titre']:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 3px; border-radius: var(--rayon-petit); }
 /* Lignes non cliquables : la classe ligne-liste reste (cartes sur téléphone) mais sans curseur ni survol. */
 .tableau-fournisseurs tr.ligne-liste { cursor: default; }
 .tableau-fournisseurs tr.ligne-liste:hover { background: transparent; }
