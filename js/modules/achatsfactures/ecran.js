@@ -114,7 +114,7 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null)
     groupeIntervalle({ type: 'montant', cle: 'montant', libelle: 'Montant TTC', de: brouillon.montantDe, a: brouillon.montantA, cles: { de: 'montantDe', a: 'montantA' }, surChange: ({ de, a }) => { brouillon = { ...brouillon, montantDe: de, montantA: a }; } }),
     statuts,
     groupeIntervalle({ type: 'date', cle: 'decision', libelle: 'Décidée le', de: brouillon.decideeDu, a: brouillon.decideeAu, cles: { de: 'decideeDu', a: 'decideeAu' }, surChange: ({ de, a }) => { brouillon = { ...brouillon, decideeDu: de, decideeAu: a }; } }),
-    groupeOuiNon({ cle: 'controles', libelle: 'Contrôles : un point à vérifier', valeur: brouillon.controles, surChange: champ('controles') }));
+    groupeOuiNon({ cle: 'controles', libelle: 'Contrôles : un point signalé', valeur: brouillon.controles, surChange: champ('controles') }));
   const arreter = magasin.abonner(() => { fournisseurs.dessiner(); chantiers.dessiner(); const e = magasin.lireErreur(); erreurFavori.textContent = e?.message ?? ''; erreurFavori.hidden = !e; });
   const r = await dialogue({
     titre: 'Filtres', classe: 'dialogue-formulaire dialogue-filtres', contenu: corps,
@@ -250,9 +250,15 @@ export function rendreEcran(conteneur) {
 
   function rendreKanban(liste) {
     const groupes = regrouper(liste);
+    // Filtre Statut posé (A39) : une colonne dont le statut n'est pas coché est vide parce que le filtre la cache, pas parce qu'il n'y a aucune facture : la phrase grise le dit
+    // (même comportement que la Liste, où ces factures sont simplement absentes).
+    const cacheeParStatut = (id) => (criteres.statuts?.length ?? 0) > 0 && !criteres.statuts.includes(id);
+    const vide = (s) => (cacheeParStatut(s.id)
+      ? h('p', { class: 'colonne-vide', dataset: { role: 'cachee-par-statut' } }, 'Cachées par le filtre Statut.')
+      : h('p', { class: 'colonne-vide' }, `Aucune facture ${LIBELLE_STATUT[s.id].toLowerCase()}.`));
     return h('div', { class: 'kanban' }, STATUTS.map((s) => h('section', { class: 'colonne', dataset: { colonne: s.id }, 'aria-label': s.titre, style: { '--couleur': s.couleur } },
       h('header', { class: 'colonne-tete' }, h('h2', {}, s.titre), h('span', { class: 'colonne-totaux' }, texteTete(totaux(groupes[s.id])))),
-      h('div', { class: 'colonne-corps' }, groupes[s.id].length === 0 ? h('p', { class: 'colonne-vide' }, `Aucune facture ${LIBELLE_STATUT[s.id].toLowerCase()}.`) : groupes[s.id].map(carte)))));
+      h('div', { class: 'colonne-corps' }, groupes[s.id].length === 0 ? vide(s) : groupes[s.id].map(carte)))));
   }
 
   function rendreTableau(liste) {

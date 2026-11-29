@@ -111,7 +111,8 @@ export const jourParis = (iso) => {
   return Number.isNaN(d.getTime()) ? null : dateJourFichier(d);
 };
 
-/** Vrai quand la facture a au moins un point à vérifier d'après sa pastille des contrôles (rouge ou orange). */
+/** Vrai quand la facture a au moins un point à vérifier d'après sa pastille des contrôles (rouge ou orange). « Non » garde donc aussi les pastilles grises
+ * (contrôles non faits ou indisponibles) : son texte dit « aucun point signalé », jamais « rien à vérifier » (relecture Fable du 29/11/2026). */
 export const aUnPointAVerifier = (p) => p?.niveau === 'danger';
 
 /** Recherche : chaque mot saisi doit se trouver dans le fournisseur, le numéro ou le chantier (sans casse ni accents, sans exiger l'ordre). */
@@ -193,7 +194,7 @@ export function pastillesFiltres(c, formaterDate) {
     ...(plein(c.decideeDu) ? [{ cle: 'decideeDu', valeur: c.decideeDu, libelle: `Décidée depuis le ${formaterDate(c.decideeDu)}` }] : []),
     ...(plein(c.decideeAu) ? [{ cle: 'decideeAu', valeur: c.decideeAu, libelle: `Décidée jusqu’au ${formaterDate(c.decideeAu)}` }] : []),
     ...(c.controles === 'oui' ? [{ cle: 'controles', valeur: 'oui', libelle: 'Contrôles : un point à vérifier' }] : []),
-    ...(c.controles === 'non' ? [{ cle: 'controles', valeur: 'non', libelle: 'Contrôles : rien à vérifier' }] : []),
+    ...(c.controles === 'non' ? [{ cle: 'controles', valeur: 'non', libelle: 'Contrôles : aucun point signalé' }] : []),
   ];
 }
 export function retirerCritere(c, p) {

@@ -524,6 +524,15 @@ test('A39-3 « de … à … » (Montant TTC) : l\'entonnoir ouvre le groupe du 
   await enListe(page);
   await entonnoir(page, 'montant').click();
   await expect(fenetre(page).getByLabel('Montant TTC : de')).toBeFocused();
+  // A39-11 bornes inversées : un petit texte le dit, et disparaît quand c'est corrigé.
+  const inversees = fenetre(page).locator('[data-groupe="montant"] [data-role="bornes-inversees"]');
+  await expect(inversees).toBeHidden();
+  await fenetre(page).getByLabel('Montant TTC : de').fill('200');
+  await fenetre(page).getByLabel('Montant TTC : à').fill('100');
+  await expect(inversees).toBeVisible();
+  await expect(inversees).toHaveText('« De » doit être plus petit que « À »');
+  await fenetre(page).getByLabel('Montant TTC : à').fill('');
+  await expect(inversees).toBeHidden();
   await fenetre(page).getByLabel('Montant TTC : de').fill('121');
   await capturer(page, info, 'A39-3-montant-de-a');
   await appliquer(page);
@@ -572,6 +581,25 @@ test('A39-5 « Tous / Oui / Non » (Contrôles) : « Oui » garde les factures a
   await appliquer(page);
   await expect(page.locator('tr[data-facture]')).toHaveCount(14 - aVerifier);
   await expect(page.locator('tr[data-facture] .pastille-controles[data-niveau="danger"]')).toHaveCount(0);
+  await expect(page.locator('.pastille-filtre')).toContainText('Contrôles : aucun point signalé');
+  await expect(page.locator('.pastille-filtre')).not.toContainText('rien à vérifier');
+});
+
+test('A39-5 « Non » garde aussi les factures aux contrôles NON faits (pastille grise) : le texte dit « aucun point signalé », pas « rien à vérifier »', async ({ page }, info) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la lecture des analyses échoue exprès (erreur 500) : les pastilles des factures à valider sont grises' });
+  await ouvrir(page, { analysesEnPanne: true });
+  await enListe(page);
+  await expect(ligne(page, 'a14').locator('.pastille-controles')).toHaveAttribute('data-niveau', 'neutre');
+  await expect(ligne(page, 'a14').locator('.pastille-controles')).toHaveAttribute('title', /Contrôles non faits/);
+  await entonnoir(page, 'controles').click();
+  const groupe = fenetre(page).locator('[data-groupe="controles"]');
+  await expect(groupe.locator('legend')).toHaveText('Contrôles : un point signalé');
+  await groupe.getByRole('radio', { name: 'Non' }).check();
+  await appliquer(page);
+  await expect(ligne(page, 'a14')).toHaveCount(1); // contrôles non faits : gardée par « Non »
+  await expect(page.locator('.pastille-filtre')).toContainText('Contrôles : aucun point signalé');
+  await expect(page.locator('.pastille-filtre')).not.toContainText('rien à vérifier');
+  await capturer(page, info, 'A39-5-non-controles-non-faits');
 });
 
 test('A39-6 l\'entonnoir d\'une colonne à valeurs (Fournisseur, plus de 8) ouvre sa liste à cases ; le Statut (3 valeurs) en cases en ligne', async ({ page }, info) => {
@@ -626,6 +654,9 @@ test('A39-8 le Kanban et la Liste ont les mêmes filtres ; la ligne ouvre la fac
   await expect(colonne(page, 'refusee').locator('article')).toHaveCount(2);
   await expect(colonne(page, 'a_valider').locator('article')).toHaveCount(0);
   await expect(colonne(page, 'acceptee').locator('article')).toHaveCount(0);
+  // Les colonnes non cochées disent qu'elles sont cachées par le filtre (et non « Aucune facture … »).
+  for (const st of ['a_valider', 'acceptee']) await expect(colonne(page, st).locator('.colonne-vide')).toHaveText('Cachées par le filtre Statut.');
+  await expect(colonne(page, 'refusee').locator('[data-role="cachee-par-statut"]')).toHaveCount(0);
   await expect(page.locator('.pastille-filtre')).toContainText('Statut : Refusée');
   await page.locator('[data-action="filtres"]').click();
   await expect(fenetre(page).locator('[data-groupe="statut"]').getByRole('checkbox', { name: 'Refusée' })).toBeChecked();

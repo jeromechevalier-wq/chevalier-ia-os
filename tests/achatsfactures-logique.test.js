@@ -507,6 +507,10 @@ describe('A39 vue table : types de groupes de la colonne', () => {
     expect(ids({ controles: 'non' }, { pastilles })).toEqual(['b', 'd'])
     expect(ids({ controles: '' }, { pastilles })).toEqual(['a', 'b', 'c', 'd'])
     expect(ids({ controles: 'oui' })).toEqual([]) // pastilles inconnues : aucune facture n'a de point à vérifier
+    // « Non » garde aussi une pastille grise « contrôles non faits » : la pastille sous la barre dit « aucun point signalé », jamais « rien à vérifier ».
+    const grise = { ...pastilles, a: { niveau: 'neutre', rouge: false, texte: 'Contrôles non faits : à regarder à la main' } }
+    expect(ids({ controles: 'non' }, { pastilles: grise })).toEqual(['a', 'b', 'd'])
+    expect(pastillesFiltres({ ...CRITERES_VIDES, controles: 'non' }, jour).map((x) => x.libelle)).toEqual(['Contrôles : aucun point signalé'])
   })
   test('A39-5 valeurs (Statut) : plusieurs à la fois, « ou » dans le groupe, « et » entre les groupes', () => {
     expect(ids({ statuts: ['acceptee', 'refusee'] })).toEqual(['b', 'c', 'd'])

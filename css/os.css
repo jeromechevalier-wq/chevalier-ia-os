@@ -714,6 +714,7 @@ a.suggestion { color: inherit; text-decoration: none; }
 .filtre-borne { display: flex; align-items: center; gap: var(--esp-2); }
 .filtre-borne .champ { flex: 1; min-width: 0; }
 .filtre-unite { flex: none; color: var(--texte2); }
+.filtre-bornes-inversees { margin: 0; font-size: var(--fs-petit); }
 .entete-colonne { display: flex; align-items: center; gap: var(--esp-1); }
 .entete-colonne .tri { flex: 1 1 auto; width: auto; min-width: 0; }
 .entonnoir-colonne { flex: none; width: 28px; height: 28px; color: var(--texte2); opacity: .55; }

@@ -23,6 +23,24 @@ export function groupeContient({ cle, libelle, valeur = '', surChange = () => {}
   return cadre(cle, 'contient', libelle, h('div', { class: 'filtre-contient' }, champ));
 }
 
+/** Petit texte gris sous un groupe « de … à … » / « du … au … » dont les bornes sont inversées (relecture Fable du 29/11/2026). */
+export const TEXTE_BORNES_INVERSEES = Object.freeze({ montant: '« De » doit être plus petit que « À »', date: '« Du » doit être avant « Au »' });
+
+/** Nombre lu dans un champ de montant (« 100 », « 100,50 », « 1 000 ») ou null. */
+const nombreSaisi = (v) => {
+  if (typeof v !== 'string' || v.trim() === '') return null;
+  const n = Number(v.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Vrai quand les deux bornes sont remplies et que « de » est après « à » (dates AAAA-MM-JJ comparées comme textes ; montants comme nombres). */
+export function bornesInversees(type, de, a) {
+  if (type === 'date') return typeof de === 'string' && typeof a === 'string' && de !== '' && a !== '' && de > a;
+  const x = nombreSaisi(de);
+  const y = nombreSaisi(a);
+  return x !== null && y !== null && x > y;
+}
+
 /**
  * Groupe « de … à … » (`type: 'montant'`, en euros) ou « du … au … » (`type: 'date'`, AAAA-MM-JJ). Les deux bornes sont facultatives.
  * `surChange({ de, a })` à chaque changement ; `cles` : `data-cle` des deux champs (par défaut `<cle>De` et `<cle>A`).
@@ -35,7 +53,12 @@ export function groupeIntervalle({ type, cle, libelle, de = '', a = '', surChang
   const attributs = date ? { type: 'date' } : { type: 'number', step: '0.01', inputmode: 'decimal' };
   const champDe = h('input', { ...attributs, class: 'champ', value: de, 'aria-label': `${libelle} : ${date ? 'du' : 'de'}`, dataset: { cle: cleDe } });
   const champA = h('input', { ...attributs, class: 'champ', value: a, 'aria-label': `${libelle} : ${date ? 'au' : 'à'}`, dataset: { cle: cleA } });
-  const bornes = () => { if (!date) return; champA.min = valeurs.de || ''; champDe.max = valeurs.a || ''; };
+  const avertissement = h('p', { class: 'aide filtre-bornes-inversees', role: 'status', dataset: { role: 'bornes-inversees' }, hidden: true }, TEXTE_BORNES_INVERSEES[date ? 'date' : 'montant']);
+  const bornes = () => {
+    avertissement.hidden = !bornesInversees(type, valeurs.de, valeurs.a);
+    if (!date) return;
+    champA.min = valeurs.de || ''; champDe.max = valeurs.a || '';
+  };
   const changer = () => { valeurs = { de: champDe.value, a: champA.value }; bornes(); surChange({ ...valeurs }); };
   champDe.addEventListener('change', changer);
   champA.addEventListener('change', changer);
@@ -44,7 +67,8 @@ export function groupeIntervalle({ type, cle, libelle, de = '', a = '', surChang
   const unite = date ? null : h('span', { class: 'filtre-unite', 'aria-hidden': 'true' }, '€');
   return cadre(cle, type, libelle, h('div', { class: 'filtre-intervalle' },
     h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette-borne' }, date ? 'Du' : 'De'), h('span', { class: 'filtre-borne' }, champDe, unite)),
-    h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette-borne' }, date ? 'Au' : 'À'), h('span', { class: 'filtre-borne' }, champA, unite ? unite.cloneNode(true) : null))));
+    h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette-borne' }, date ? 'Au' : 'À'), h('span', { class: 'filtre-borne' }, champA, unite ? unite.cloneNode(true) : null))),
+    avertissement);
 }
 
 /** Groupe « Tous / Oui / Non » : `valeur` vaut '' (tous), 'oui' ou 'non'. `surChange(valeur)` au choix. */
