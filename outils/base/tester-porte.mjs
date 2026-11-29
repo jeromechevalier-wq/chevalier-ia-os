@@ -569,6 +569,37 @@ try {
     assert.equal(r.statut, 200, JSON.stringify(r.json));
     assert.equal(facture(a1.f2).split('|')[0], 'a_valider');
   });
+  // ———————————————— A48 et A49 (migration 028) : saisir un IBAN à la main, créer un fournisseur avant sa première facture (personnes seulement). IBAN d'essai inventés (banque 199xx).
+  await verifier('A48-R écran : saisir_iban → « à vérifier », journal (qui, par où) ; clé fausse 400 ; n8n 403 avant la base ; « L’IBAN est exact » sans facture → vérification sans facture', async () => {
+    const iban = 'FR7619903000030000000000390';
+    const r = await appel('POST', '/action/saisir_iban', NAV('lea'), { fournisseur_id: i6.four, iban });
+    assert.equal(r.statut, 200, JSON.stringify(r.json));
+    assert.equal(r.json.etat, 'a_verifier');
+    assert.equal(r.json.existait, false);
+    assert.equal(admin(`select qui || '|' || coalesce(par_ou, '') from public.journal_modifications where table_nom = 'ibans_saisis' and enregistrement_id = '${r.json.saisie_id}' and action = 'creation'`), 'lea@exemple.fr|ecran');
+    const cle = await appel('POST', '/action/saisir_iban', NAV('lea'), { fournisseur_id: i6.four, iban: 'FR7619903000030000000000391' });
+    assert.deepEqual([cle.statut, cle.json.code], [400, 'iban_invalide'], JSON.stringify(cle.json));
+    const robot = await appel('POST', '/action/saisir_iban', N, { fournisseur_id: i6.four, iban });
+    assert.deepEqual([robot.statut, robot.json.code], [403, 'personne_obligatoire']);
+    const exact = await appel('POST', '/action/iban_exact', NAV('lea'), { fournisseur_id: i6.four, iban, reponse: 'Appel au numéro de son site' });
+    assert.equal(exact.statut, 200, JSON.stringify(exact.json));
+    assert.equal(admin(`select (facture_id is null)::text || '|' || confirme_par || '|' || moyen_verification from public.ibans_confirmes where iban = '${iban}' and revoque_le is null`), 'true|lea@exemple.fr|Appel au numéro de son site');
+    await propre();
+  });
+  await verifier('A49-R écran : creer_fournisseur (case cochée) → IBAN vérifié, motif « vérifié par téléphone à la création » ; SIREN en double 409 avec l’identifiant ; n8n 403', async () => {
+    const iban = 'FR7619904000040000000000480';
+    const r = await appel('POST', '/action/creer_fournisseur', NAV('lea'), { siren: '123456782', nom: 'Fournisseur A49', ville: 'Ville A49', iban, verifie_au_telephone: true });
+    assert.equal(r.statut, 200, JSON.stringify(r.json));
+    assert.equal(r.json.etat_iban, 'verifie');
+    assert.match(r.json.fournisseur_id, /^[0-9a-f-]{36}$/);
+    assert.equal(admin(`select confirme_par || '|' || moyen_verification from public.ibans_confirmes where iban = '${iban}'`), 'lea@exemple.fr|vérifié par téléphone à la création');
+    assert.equal(admin(`select nom || '|' || siren from public.fournisseurs where id = '${r.json.fournisseur_id}'`), 'Fournisseur A49|123456782');
+    const double = await appel('POST', '/action/creer_fournisseur', NAV('lea'), { siren: '123 456 782', nom: 'Doublon A49' });
+    assert.deepEqual([double.statut, double.json.code, double.json.details], [409, 'fournisseur_existe', r.json.fournisseur_id], JSON.stringify(double.json));
+    const robot = await appel('POST', '/action/creer_fournisseur', N, { siren: '222222226', nom: 'Robot A49' });
+    assert.deepEqual([robot.statut, robot.json.code], [403, 'personne_obligatoire']);
+    await propre();
+  });
   // Dernière partie : la bascule. fermer_voie_n8n() par psql (compte propriétaire), puis un NOUVEAU gestionnaire (catalogue relu, sans attendre 5 minutes).
   await verifier('A1-8 après fermer_voie_n8n() : fonction hors liste 403, colonne de décision 403, table hors liste 403 ; ajout, relecture, lignes et n8n_executions passent ; /action de n8n encore permis', async () => {
     admin('select public.fermer_voie_n8n()');
