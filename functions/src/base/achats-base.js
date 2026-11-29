@@ -40,6 +40,9 @@ export const MESSAGE_INTROUVABLE = 'Facture introuvable.';
 export const MESSAGE_PERSONNE = 'Ce geste demande une personne.';
 // A17 (migration 020) : une clé métier sous cadenas (SIRET d'une agence déjà rempli, article du fournisseur, SIREN connu). La colonne (hint de la base) n'est jamais montrée.
 export const MESSAGE_CLE_FIGEE = 'Ce champ ne change plus après sa création.';
+// A40 (décision de Jérôme du 29/11/2026) : le code d'un chantier (CH-0001…) est donné par la base et ne change jamais. La porte refuse la clé `code` de
+// modifier_chantier AVANT la base (toutes les voies : écran, assistants, n8n) ; la base le refuse aussi (migration 025, cle_metier_figee, même phrase ici).
+export const MESSAGE_CODE_CHANTIER_FIGE = 'Le code d’un chantier ne change jamais : il est donné à sa création.';
 // Les gestes IBAN (A15-1) : mots du lexique IBAN de docs/consignes-ui.md (IBAN vérifié, IBAN faux… ; jamais « confirmer », « révoquer »).
 export const MESSAGES_IBAN = Object.freeze({
   qui_obligatoire: [403, MESSAGE_PERSONNE],
@@ -272,8 +275,10 @@ const DEFINITIONS = Object.freeze({
     args: (d) => ({ p_nom: d.nom, p_code: d.code ?? null, p_client: d.client ?? null, p_adresse: d.adresse ?? null, p_budget_ht: d.budget_ht ?? null, p_statut: d.statut ?? null,
       p_date_debut: d.date_debut ?? null, p_date_fin_prevue: d.date_fin_prevue ?? null }),
   }),
+  // A40 : `champsFiges` = les clés de `champs` refusées avant la base (le code ne change jamais).
   modifier_chantier: Object.freeze({
     fonction: 'modifier_chantier', cles: Object.freeze({ id: 'uuid', champs: 'champs_libres' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
+    champsFiges: Object.freeze(['code']),
   }),
   valider_rapprochement: Object.freeze({
     fonction: 'valider_rapprochement', personne: true, cleEtrangere: 'article_introuvable',
@@ -362,6 +367,8 @@ const DETAILS_PAR_ACTION = Object.freeze({
   refuser_facture: Object.freeze({ motif_obligatoire: MESSAGES_MOTIF.refuser_facture }),
   rouvrir_facture: Object.freeze({ motif_obligatoire: MESSAGES_MOTIF.rouvrir_facture }),
   relier_chantier: Object.freeze({ chantier_introuvable: [409, 'Ce chantier est introuvable.'] }),
+  // A40 : le seul champ cadenassé d'un chantier est son code (migration 025).
+  modifier_chantier: Object.freeze({ cle_metier_figee: [409, MESSAGE_CODE_CHANTIER_FIGE] }),
   // A48 et A49 : un IBAN tapé à la main n'a pas été « mal lu » ; un SIRET tapé a une clé de contrôle.
   saisir_iban: Object.freeze({ iban_invalide: [400, MESSAGE_IBAN_SAISI_INVALIDE], iban_declare_faux: [409, MESSAGE_IBAN_SAISI_FAUX] }),
   creer_fournisseur: Object.freeze({ iban_invalide: [400, MESSAGE_IBAN_SAISI_INVALIDE], siret_invalide: [400, 'Ce SIRET n\'est pas valide : vérifie-le chiffre par chiffre.'] }),
@@ -477,6 +484,8 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     const def = DEFINITIONS[action];
     if (!objetSimple(demande) || Object.keys(d).some((k) => k !== 'action' && !Object.hasOwn(def.cles, k))) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     if (Object.entries(def.cles).some(([k, sorte]) => !valeurPermise(sorte, d[k]))) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    // A40 : un champ qui ne change jamais (le code d'un chantier) est refusé ici, même s'il porte la valeur actuelle.
+    if (def.champsFiges && Object.keys(d.champs).some((k) => def.champsFiges.includes(k))) refuser(new ErreurPorte(409, 'chantier_code_fige', MESSAGE_CODE_CHANTIER_FIGE));
     // Les gestes d'une personne (IBAN, décisions, rapprochements) : jamais par n8n (la base exige un e-mail dans confirme_par, decide_par, valide_par…).
     if (def.personne && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));
 

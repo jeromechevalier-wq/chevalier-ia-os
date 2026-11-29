@@ -11,7 +11,7 @@ import {
   creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_A_VALIDER, MESSAGE_DEJA_ARCHIVEE, MESSAGE_PAS_ARCHIVEE, MESSAGE_INTROUVABLE,
   MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN, MESSAGE_CLE_FIGEE, traduireErreurAchats, MESSAGE_ESSAI_RESERVE,
   MESSAGE_FOURNISSEUR_EXISTE, MESSAGES_CREATION, reponseAnnuaire,
-  FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE,
+  FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
 } from '../functions/src/base/achats-base.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { lireReponseAnnuaire, creerChercheurEntreprise, ADRESSE_ANNUAIRE } from '../functions/src/base/annuaire-entreprises.js';
@@ -840,6 +840,23 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
         assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['n8n', 'n8n'], action);
       }
     }
+  });
+
+  test('A40-5 modifier_chantier : un `code` dans les champs est refusé AVANT la base (409, phrase claire), par l’écran comme par n8n ; un refus de la base (cle_metier_figee) dit la même phrase', async () => {
+    assert.equal(MESSAGE_CODE_CHANTIER_FIGE, 'Le code d’un chantier ne change jamais : il est donné à sa création.');
+    for (const [entetes, champs] of [[NAV, { code: 'CH-0099' }], [NAV, { nom: 'Maison Essai 2', code: 'CH-0001' }], [NAV, { code: null }], [N8N, { code: 'CH-0099' }]]) {
+      const p = monter({ base: baseA1() });
+      const r = await appeler(p, 'POST', '/action/modifier_chantier', { entetes, corps: { id: CHANTIER, champs } });
+      assert.deepEqual([r.statut, r.json().code, r.json().message], [409, 'chantier_code_fige', MESSAGE_CODE_CHANTIER_FIGE], JSON.stringify(champs));
+      assert.equal(p.base.ouvertures.n, 0, 'la base n’est pas ouverte');
+    }
+    // Sans code, la modification passe comme avant.
+    const ok = await appeler(monter({ base: baseA1() }), 'POST', '/action/modifier_chantier', { entetes: NAV, corps: { id: CHANTIER, champs: { nom: 'Maison Essai 2' } } });
+    assert.equal(ok.statut, 200, ok.corps);
+    // La base refuse aussi (migration 025, déclencheur ac_cle_metier) : même phrase pour ce geste ; les autres gestes gardent la phrase générale.
+    const e = traduireErreurAchats(erreurPg('cle_metier_figee'), 'modifier_chantier');
+    assert.deepEqual([e.statut, e.code, e.message], [409, 'cle_metier_figee', MESSAGE_CODE_CHANTIER_FIGE]);
+    assert.equal(traduireErreurAchats(erreurPg('cle_metier_figee'), 'modifier_agence').message, 'Ce champ ne change plus après sa création.');
   });
 
   test('A1-10 aucune fonction des actions n’est permise à n8n en direct ; decider_facture et personne_id interdites à n8n par /rpc', async () => {
