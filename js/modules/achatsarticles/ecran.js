@@ -19,7 +19,7 @@ import {
   statistiquesLignes, texteAucunResultat, TEXTE_ANNULATION_DISSOCIATION_CHANGE, TEXTE_DISSOCIE_ANNULABLE, TEXTE_REFUSEES_INDISPONIBLES, TEXTE_TRONQUE, TEXTE_VIDE, MESSAGE_DISSOCIATION_ANNULEE,
   texteCompteur, texteRefusAnnulable, badgePastilleAssociation, textePastilleAssociation, textePrixAssociation, texteReferencesAssociation, texteSuggestionRefusee, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
 } from './logique.js';
-import { analyserSelection, appliquerFiltreRapide, comptesFiltres, estEnGroupe, filtreRapideActif, FILTRES_RAPIDES, pastilleLigne, taillesGroupes } from './selection.js';
+import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFiltres, filtreRapideActif, FILTRES_RAPIDES, pastilleLigne, taillesAvecSuggestions, taillesGroupes } from './selection.js';
 import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
 import { euros } from './formats.js';
 import { lireDonnees, lireVilles, messageLecture } from './donnees.js';
@@ -165,14 +165,14 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   }
 
   function tableauArticles(lignes, toute) {
-    const tailles = taillesGroupes(toute);
+    const tailles = taillesGroupes(toute), taillesSuggestions = taillesAvecSuggestions(toute);
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique' },
       h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), h('th', { scope: 'col' }, 'Article du fournisseur'), h('th', { scope: 'col' }, 'Fournisseur'),
         h('th', { scope: 'col', class: 'col-montant' }, 'Dernier prix HT'), h('th', { scope: 'col' }, 'Rapprochement'))),
       h('tbody', {}, lignes.map((x) => {
         const id = x.article.id;
         const coche = selection.includes(id);
-        const pastille = pastilleLigne(x, tailles);
+        const pastille = pastilleLigne(x, tailles, taillesSuggestions);
         return h('tr', { class: `ligne-liste ligne-statique${coche ? ' ligne-cochee' : ''}`, dataset: { article: id }, tabIndex: 0, 'aria-label': `Ouvrir : ${x.article.designation}, ${x.fournisseur}`,
           onclick: surOuverture(() => ouvrir(x)), onkeydown: surOuverture(() => ouvrir(x)) },
           h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', checked: coche, 'aria-label': `Cocher : ${x.article.designation}, ${x.fournisseur}`, onchange: () => bascule(id) }))),
@@ -248,16 +248,16 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
    */
   function ouvrir(x) {
     erreurAction = '';
-    if (estEnGroupe(x) && x.reference) {
+    if (aUnRapprochement(x) && x.reference) {
       const ref = x.reference;
-      ouvrirLaFenetre(ref, liste().filter((y) => estEnGroupe(y) && y.reference?.id === ref.id));
+      ouvrirLaFenetre(ref, liste().filter((y) => aUnRapprochement(y) && y.reference?.id === ref.id));
     } else ouvrirLaFenetre(null, [x]);
     blocErreurAction.hidden = true;
   }
   function ouvrirLigneAssociation(l, toute) {
     erreurAction = ''; blocErreurAction.hidden = true;
     const ref = l.articles[0]?.reference;
-    if (ref) ouvrirLaFenetre(ref, toute.filter((y) => estEnGroupe(y) && y.reference?.id === ref.id));
+    if (ref) ouvrirLaFenetre(ref, toute.filter((y) => aUnRapprochement(y) && y.reference?.id === ref.id));
   }
   /** Les deux gestes de la barre : « Rapprocher ces N articles » (création) et « Ajouter au groupe » (l'association existante + les articles libres cochés). */
   function ouvrirDepuisBarre(analyse) {
@@ -461,11 +461,11 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
 
   function ouvrirLaFenetre(reference, depart) {
     fenetre?.fermer();
-    const tailles = taillesGroupes(liste());
+    const tailles = taillesAvecSuggestions(liste());
     fenetre = ouvrirAssociation({
       depart, reference, occupees: [...tailles.keys()], references: donnees.references,
       // A45 : nombre d'articles reliés à un article interne, lu dans la liste À JOUR (elle est relue à l'ouverture de la fenêtre).
-      nbArticlesDe: (refId) => taillesGroupes(liste()).get(refId) ?? 0,
+      nbArticlesDe: (refId) => taillesAvecSuggestions(liste()).get(refId) ?? 0,
       relire: relireLignes, lireVilles: (ids) => lireLesVilles(ids),
       renommer: async (refId, nom) => { await renommerReference(refId, nom); },
       creerReference: async (nom, unite) => (await creerArticleReference(nom, unite)).article_reference_id,

@@ -3,9 +3,14 @@
 // La fenêtre montre le fournisseur, l'IBAN en entier (groupes de 4) et sa raison s'il est suspect ; puis deux boutons, « L'IBAN est exact » et « L'IBAN est faux ».
 // Chacun pose d'abord SA question (réponse obligatoire, 3 à 500 caractères ; bouton grisé tant que la réponse est trop courte). Un refus de la base : son message
 // est dit dans la fenêtre, qui reste ouverte avec la saisie. Aucun e-mail n'est envoyé. Aucune écriture ici : les gestes sont donnés (gestes-iban.js).
+// A31 (29/11/2026) : sur un IBAN suspect (clé fausse, ou déjà vérifié pour un autre fournisseur), « L'IBAN est exact » montre d'abord l'avertissement de sa raison,
+// avec « Annuler » (retour aux deux boutons, rien n'est écrit) et « Confirmer » (la question, puis l'envoi avec l'avertissement accepté).
 import { h, dialogue } from '../../os/ui.js';
 import { ETATS_IBAN, normaliserIban } from '../achatsfactures/controles.js';
-import { LIBELLE_FENETRE, LIBELLE_EXACT, LIBELLE_FAUX, QUESTION_EXACT, QUESTION_FAUX, REPONSE_MIN, REPONSE_MAX, reponseValide, phraseNouveauxSuspects } from './gestes-iban.js';
+import {
+  LIBELLE_FENETRE, LIBELLE_EXACT, LIBELLE_FAUX, QUESTION_EXACT, QUESTION_FAUX, REPONSE_MIN, REPONSE_MAX, reponseValide,
+  LIBELLE_ANNULER_AVERTISSEMENT, LIBELLE_CONFIRMER_AVERTISSEMENT, phraseNouveauxSuspects,
+} from './gestes-iban.js';
 
 /** Feuille de style commune des Achats (pastilles et fenêtre IBAN), ajoutée au premier usage (index.html reste inchangé). */
 export function feuilleCommune() {
@@ -33,13 +38,15 @@ export const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un in
 /**
  * Ouvre la fenêtre. `cible` : { nom, siren, iban, etat: { etat, raison } } ; `possibles` : { exact: { ok, raison }, faux: { ok, raison } } ;
  * `limites` : { exact, faux } la vraie longueur au plus de chaque réponse (500 moins le début ajouté devant, gestes-iban.js reponseMax) ;
- * `exact(reponse)`, `faux(reponse)` : écrivent (promesse ; un refus lève le message à montrer).
+ * `exact(reponse, { malgreAlerte })`, `faux(reponse)` : écrivent (promesse ; un refus lève le message à montrer). `possibles.exact.avertissements` (A31) : phrases
+ * montrées avant la question ; `malgreAlerte` vaut vrai seulement après « Confirmer ».
  * Rend une promesse : { geste: 'exact' | 'faux', resultat } après un succès, null si on ferme sans rien écrire.
  */
 export function fenetreIban({ cible, possibles, limites = {}, exact, faux }) {
   feuilleCommune();
   let occupe = false;
   let choix = null; // null (les deux boutons) | 'exact' | 'faux'
+  let malgreAlerte = false; // A31 : l'avertissement de « L'IBAN est exact » a été accepté (« Confirmer »)
   let resultat = null;
   let pied = null;
   let fermer = () => {};
@@ -58,10 +65,11 @@ export function fenetreIban({ cible, possibles, limites = {}, exact, faux }) {
 
   /** Étape 1 : les deux boutons ; un bouton grisé dit pourquoi juste en dessous (lisible au toucher). */
   function dessinerChoix() {
-    choix = null; dire(null);
+    choix = null; malgreAlerte = false; dire(null);
     const option = (cle, libelle, style) => {
       const p = possibles[cle];
-      const b = bouton(libelle, style, { disabled: !p.ok, title: p.ok ? null : p.raison, dataset: { action: `iban-${cle}` }, onclick: () => dessinerQuestion(cle) });
+      const avertir = cle === 'exact' && (p.avertissements ?? []).length > 0;
+      const b = bouton(libelle, style, { disabled: !p.ok, title: p.ok ? null : p.raison, dataset: { action: `iban-${cle}` }, onclick: () => (avertir ? dessinerAvertissement(p.avertissements) : dessinerQuestion(cle)) });
       return h('div', { class: 'fenetre-iban-option' }, b, p.ok ? null : h('p', { class: 'aide', dataset: { role: `raison-${cle}` } }, p.raison));
     };
     etape.replaceChildren(h('div', { class: 'fenetre-iban-choix' }, option('exact', LIBELLE_EXACT, 'bouton-secondaire'), option('faux', LIBELLE_FAUX, 'bouton-secondaire')));
@@ -69,9 +77,22 @@ export function fenetreIban({ cible, possibles, limites = {}, exact, faux }) {
     requestAnimationFrame(() => etape.querySelector('button:not([disabled])')?.focus());
   }
 
+  /** Étape 1 bis (A31) : l'avertissement d'un IBAN suspect, avant « L'IBAN est exact ». « Annuler » : retour aux deux boutons ; « Confirmer » : la question. */
+  function dessinerAvertissement(phrases) {
+    choix = null; malgreAlerte = false; dire(null);
+    etape.replaceChildren(h('div', { class: 'fenetre-iban-avertissement', role: 'alert', dataset: { role: 'avertissement-iban' } },
+      ...phrases.map((t) => h('p', {}, t))));
+    if (pied) {
+      pied.replaceChildren(
+        bouton(LIBELLE_ANNULER_AVERTISSEMENT, 'bouton-secondaire', { dataset: { action: 'annuler-avertissement-iban' }, onclick: () => dessinerChoix() }),
+        bouton(LIBELLE_CONFIRMER_AVERTISSEMENT, 'bouton-principal', { dataset: { action: 'accepter-avertissement-iban' }, onclick: () => { dessinerQuestion('exact'); malgreAlerte = true; } }));
+    }
+    requestAnimationFrame(() => pied?.querySelector('[data-action="annuler-avertissement-iban"]')?.focus());
+  }
+
   /** Étape 2 : la question du bouton choisi, la réponse obligatoire, puis le bouton qui écrit (grisé tant que la réponse est trop courte). */
   function dessinerQuestion(cle) {
-    choix = cle; dire(null);
+    choix = cle; malgreAlerte = false; dire(null);
     const question = cle === 'exact' ? QUESTION_EXACT : QUESTION_FAUX;
     const libelle = cle === 'exact' ? LIBELLE_EXACT : LIBELLE_FAUX;
     const max = limites[cle] ?? REPONSE_MAX;
@@ -96,7 +117,7 @@ export function fenetreIban({ cible, possibles, limites = {}, exact, faux }) {
     occupe = true; dire(null); maj();
     valider.textContent = 'Envoi…';
     try {
-      resultat = await (cle === 'exact' ? exact : faux)(champ.value);
+      resultat = await (cle === 'exact' ? exact(champ.value, { malgreAlerte }) : faux(champ.value));
     } catch (e) {
       occupe = false;
       valider.textContent = cle === 'exact' ? LIBELLE_EXACT : LIBELLE_FAUX;

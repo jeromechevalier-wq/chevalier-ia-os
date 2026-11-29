@@ -14,6 +14,8 @@
 .fenetre-iban-option { display: flex; flex-direction: column; gap: var(--esp-2); flex: 1 1 180px; min-width: 0; }
 .fenetre-iban-option .bouton { width: 100%; justify-content: center; }
 .fenetre-iban textarea { width: 100%; box-sizing: border-box; }
+/* A31 : l'avertissement d'un IBAN suspect avant « L'IBAN est exact » (fond rouge pâle, texte normal : il se lit, il ne crie pas). */
+.fenetre-iban-avertissement { display: flex; flex-direction: column; gap: var(--esp-2); padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon-petit); background: var(--retard-fond); color: var(--texte); overflow-wrap: anywhere; }
 
 /* A49 : la fenêtre « Nouveau fournisseur » (bouton « + Fournisseur ») ; A48 : la mention « saisi à la main » d'un IBAN. */
 .fenetre-fournisseur p { margin: 0; }

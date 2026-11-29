@@ -30,7 +30,7 @@
 -- Aucune ligne d'un espace n'est réécrite.
 --
 -- Application sur la vraie base : UNE fois, avec le compte propriétaire des tables (le même que 001-023), en une transaction (psql -1,
--- lock_timeout=5s), APRÈS 019, 021 et 022. Verrous pris d'ABORD, journal en premier : journal_modifications en AccessExclusive ; à la
+-- lock_timeout=5s), APRÈS 019, 021, 022 et 024. Verrous pris d'ABORD, journal en premier : journal_modifications en AccessExclusive ; à la
 -- 1re application, ibans_confirmes en AccessExclusive le temps de rendre facture_id facultatif (instantané, sans réécriture), fournisseurs et
 -- etablissements_fournisseur en ShareRowExclusive (les lectures passent). Au rejeu : journal_modifications et ibans_saisis seulement.
 -- Tout rejeu des migrations va jusqu'à la DERNIÈRE (005 rejouée seule remet l'ancienne confirmer_iban, qui exige une facture).
@@ -43,6 +43,10 @@ do $$ begin
   end if;
   if to_regprocedure('public.personne_id(text)') is null then
     raise exception '028 demande la migration 022';
+  end if;
+  -- 028 redéfinit confirmer_iban : elle reprend le changement de 024 (la vérification de CE fournisseur d'abord) ; 024 doit donc être passée avant.
+  if to_regprocedure('public.confirmer_iban_alerte(uuid, text, uuid, text, text[], text, uuid)') is null then
+    raise exception '028 demande la migration 024';
   end if;
 end $$;
 
@@ -118,7 +122,7 @@ do $$ begin
 end $$;
 
 -- ------------------------------------------------------------------ 3. confirmer_iban : la facture devient facultative pour un IBAN saisi à la main
--- Même signature, même retour, mêmes refus que 005 ; seul ajout : sans facture, l'IBAN doit avoir été saisi à la main pour CE fournisseur
+-- Même signature, même retour, mêmes refus que 005 (avec le changement de 024 : la vérification de CE fournisseur d'abord) ; seul ajout : sans facture, l'IBAN doit avoir été saisi à la main pour CE fournisseur
 -- (sinon « facture_obligatoire »). Avec une facture : exactement le chemin de 005.
 create or replace function public.confirmer_iban(p_fournisseur_id uuid, p_iban text, p_facture_id uuid, p_moyen text, p_qui text, p_qui_id uuid default null)
 returns table(iban_id uuid, existait boolean) language plpgsql
@@ -173,12 +177,13 @@ begin
   elsif not exists (select 1 from public.ibans_saisis s where s.fournisseur_id = v_four.id and s.iban = v_iban) then
     raise exception 'Un IBAN lu sur une facture se vérifie avec sa facture' using errcode = 'P0001', detail = 'facture_obligatoire';
   end if;
-  select * into v_exist from public.ibans_confirmes c where c.iban = v_iban and c.revoque_le is null;
+  -- 024 : d'abord la vérification de CE fournisseur, puis celle d'un autre (deux lignes actives possibles depuis 024).
+  select * into v_exist from public.ibans_confirmes c where c.iban = v_iban and c.siren = v_four.siren and c.revoque_le is null;
   if found then
-    if v_exist.siren = v_four.siren then
-      return query select v_exist.id, true;
-      return;
-    end if;
+    return query select v_exist.id, true;
+    return;
+  end if;
+  if exists (select 1 from public.ibans_confirmes c where c.iban = v_iban and c.siren <> v_four.siren and c.revoque_le is null) then
     raise exception 'Cet IBAN est déjà confirmé pour un autre fournisseur : appelle avant toute chose' using errcode = 'P0001', detail = 'iban_deja_confirme_ailleurs';
   end if;
   insert into public.ibans_confirmes (fournisseur_id, siren, iban, facture_id, moyen_verification, confirme_par, confirme_par_id)
