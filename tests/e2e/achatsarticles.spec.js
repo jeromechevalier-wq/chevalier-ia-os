@@ -662,3 +662,36 @@ test('A58 un article refusé + un article « À valider · groupe de 2 » : « 2
   expect(lignesBase).toEqual([['a5', true, true, true], ['a7', true, true, false]]);
   expect(await page.evaluate(() => window.__base.tables.suggestions_refusees.some((s) => s.article_fournisseur_id === 'a7'))).toBe(false);
 });
+
+test('A36-2 un article libre s’ouvre au clic (sa fiche : la fenêtre Association avec lui seul), la case ne l’ouvre pas, Entrée l’ouvre, pas de bouton « + » (table reflet)', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  // A36-2-1 : clic sur la ligne d'un article libre (a3, « À rapprocher ») : sa fiche s'ouvre, avec lui seul et la phrase qui dit comment le rapprocher.
+  await ligne(page, 'a3').locator('td[data-libelle="Fournisseur"]').click();
+  await expect(fenetre(page)).toBeVisible();
+  await expect(fenetre(page).locator('li[data-article]')).toHaveCount(1);
+  await expect(fenetre(page).locator('li[data-article="a3"]')).toContainText('Vis inox 4x40 boîte');
+  await expect(fenetre(page)).toContainText('Cet article n’est rapproché d’aucun autre.');
+  await expect(enregistrer(page)).toBeDisabled();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A36-2-fiche-libre');
+  await page.locator('[data-action="assoc-retour"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  // A36-2-2 : la case à cocher garde son action : elle coche, sans ouvrir la fiche.
+  await ligne(page, 'a3').locator('input[type=checkbox]').check();
+  await expect(fenetre(page)).toHaveCount(0);
+  await expect(page.locator('.barre-action-articles')).toBeVisible();
+  await ligne(page, 'a3').locator('input[type=checkbox]').uncheck();
+  await expect(page.locator('.barre-action-articles')).toBeHidden();
+  // A36-2-3 : Entrée sur la ligne qui a le focus ouvre la fiche ; un article rapproché ouvre toujours son association (2 articles).
+  await ligne(page, 'a1').focus();
+  await page.keyboard.press('Enter');
+  await expect(fenetre(page).locator('li[data-article]')).toHaveCount(2);
+  await page.locator('[data-action="assoc-retour"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  // A36-2-4 : table reflet des factures des fournisseurs : pas de bouton « + » (décision de Jérôme du 29/11) ; le bouton jaune reste « Demander des suggestions à l'IA ».
+  await expect(page.locator('.page-actions .bouton-principal')).toHaveCount(1);
+  await expect(page.locator('[data-action="demander-suggestions"]')).toHaveClass(/bouton-principal/);
+  await expect(page.locator('[data-action="nouvel-article"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^\+?\s*Article$/ })).toHaveCount(0);
+  expect(await appels(page)).toEqual([]);
+});
