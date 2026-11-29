@@ -8,13 +8,17 @@ import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { ETAPES_DEPLOIEMENT_ACHATS } from '../achatscommun/deploiement.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
+// A53 (29/11/2026) : la fiche d'un fournisseur est LA fiche commune des Achats ; sa mise en page (classes af-…) est dans css/achatsfactures-appli.css, chargée ici aussi
+// (avec la marque de CE module : l'écran Factures garde son propre chargement).
 function ajouterFeuille() {
   if (document.querySelector('link[data-achatsfournisseurs]')) return;
-  const l = document.createElement('link');
-  l.rel = 'stylesheet';
-  l.href = new URL('../../../css/achatsfournisseurs.css', import.meta.url).href;
-  l.dataset.achatsfournisseurs = '1';
-  document.head.append(l);
+  for (const [nom, marque] of [['achatsfactures-appli', 'fiche'], ['achatsfournisseurs', '1']]) {
+    const l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = new URL(`../../../css/${nom}.css`, import.meta.url).href;
+    l.dataset.achatsfournisseurs = marque;
+    document.head.append(l);
+  }
 }
 
 /** Page Réglages > Déploiement : la ligne qui dit que les modules Achats n'existent pas chez les clients (une seule ligne pour les cinq modules, portée par celui-ci). */

@@ -1,4 +1,4 @@
--- 010 : met au nouveau format (009, listes fermées) les valeurs déjà écrites dans une base de TEST (SCAB 04, accord de Jérôme du 27/11/2026 :
+-- 010 : met au nouveau format (009, listes fermées) les valeurs déjà écrites dans une base de TEST (Maison Exemple, accord de Jérôme du 27/11/2026 :
 -- « C'est une base de test. Donc, si tu dois modifier des champs, tu es libre de les modifier. »).
 --
 -- L'e-mail de Jérôme ne s'écrit JAMAIS dans ce fichier (dépôt public) : il est donné au moment où l'on joue la migration,
@@ -21,7 +21,7 @@
 -- Et : type de motif des décisions et moyen de vérification des IBAN déduits du commentaire libre (qui reste tel quel).
 -- Restent à la main (signalés, jamais inventés) : action ou table du journal inconnues, source_nom hors liste, unité inconnue.
 --
--- Décision prise seul (accord de Jérôme pour SCAB 04) : le journal et les tables en ajout seul (décisions) sont réécrits UNE fois.
+-- Décision prise seul (accord de Jérôme pour Maison Exemple) : le journal et les tables en ajout seul (décisions) sont réécrits UNE fois.
 -- Pour cela, les déclencheurs de la table sont coupés le temps de la réécriture, et la sécurité par ligne forcée est levée (le compte
 -- d'administration doit voir toutes les lignes), puis tout est remis, dans la même transaction. Chaque ligne réécrite laisse une ligne
 -- au journal (action « mise_au_format », avant / après) : l'historique se rejoue toujours.

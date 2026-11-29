@@ -5,6 +5,7 @@
 import { clientBase, actionsBase, connexionPrete } from '../../os/acces-base.js';
 import { avecTypeRetrait, estBaseSupabase, lireIbansFaux } from '../achatscommun/ibans-faux.js';
 import { creerGestesIban } from '../achatscommun/gestes-iban.js';
+import { creerDonneesFiche, lecturesFiche } from '../achatscommun/fiche-fournisseur-donnees.js';
 import { lireEssais } from '../achatscommun/essai.js';
 
 export const VUE_A_VERIFIER = 'fournisseurs_a_verifier';
@@ -52,4 +53,14 @@ export async function lireFournisseurs() {
 export async function gestesIban() {
   await connexionPrete();
   return creerGestesIban({ actions: actionsBase(), supabase: estBaseSupabase(clientBase()) });
+}
+
+/**
+ * A53 (29/11/2026) : les données de LA fiche fournisseur commune des Achats (achatscommun/fiche-fournisseur-donnees.js), la même que dans le volet de l'application Factures.
+ * Ses lectures (fournisseurs, agences, vérifications d'IBAN, factures, IBAN faux, e-mails, mode d'emploi) ne partent qu'à l'ouverture d'une fiche ; ses écritures (Modifier,
+ * agences, gestes IBAN) passent par les actions métier existantes. Aucune porte nouvelle.
+ */
+export async function donneesFiche() {
+  await connexionPrete();
+  return creerDonneesFiche({ client: () => clientBase(), actions: () => actionsBase(), ...lecturesFiche(() => clientBase()) });
 }

@@ -4,7 +4,7 @@
 // « + Fournisseur » et « + Chantier » (28/11/2026) : le bouton suit la liste active. PR A18 : l'onglet Articles a deux parties, « Articles de référence » (bouton « + Article »,
 // fiche avec « Modifier » du nom ; l'unité de référence sous cadenas) et « Articles des fournisseurs » (lus sur les factures, lecture seule, bulle A17).
 // Fiche d'un fournisseur ou d'un chantier : d'abord en lecture, puis « Modifier », « Enregistrer » / « Annuler » (fiche.js : la mise en page ne bouge pas). Fiche d'un article du fournisseur : lecture seule.
-// PR A18 (migration 021) : fiche fournisseur, « Modifier » le nom et l'e-mail ; chaque agence a son crayon (fenêtre : nom, ville, SIRET s'il est vide) et « + Agence ». Base Supabase,
+// A53 (29/11/2026) : la fiche fournisseur vit dans achatscommun/fiche-fournisseur.js (la même sur l'écran Fournisseurs). PR A18 (migration 021) : fiche fournisseur, « Modifier » le nom et l'e-mail ; chaque agence a son crayon (fenêtre : nom, ville, SIRET s'il est vide) et « + Agence ». Base Supabase,
 // ou base sans 021 (e-mail illisible) : « Modifier » grisé avec la bulle « Pas encore possible avec cette base. », sans crayon ni « + Agence ».
 // LECTURES et ÉCRITURES : seulement par donnees-appli.js (client de la base ; actions métier existantes). Trois cas partout : chargement, cas vide, cas d'erreur avec « Réessayer ».
 // IBAN (PR A15-2, mots du lexique IBAN) : il ne se tape pas dans la fiche (cadenas). La fiche montre l'IBAN (masqué) avec sa pastille, « + N autres » pour les autres IBAN du fournisseur,
@@ -14,18 +14,18 @@
 // Échap ferme le volet (sauf si une fenêtre est ouverte : Échap ferme alors la fenêtre). Sur téléphone le volet est une fenêtre (role="dialog", aria-modal) et la page ne défile pas derrière.
 import { h, icone, iconeInfo, remplir, toast } from '../../os/ui.js';
 import { champRecherche } from '../crm/barre-liste.js';
-import { creerFiche } from './fiche.js';
-import { fenetreAction } from './fenetres.js';
+import { creerFiche } from '../achatscommun/fiche.js';
+import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { champsAgenceDepuis, verifierChampsAgence } from './agences.js';
 import { dateFr, nomFournisseur, SANS_FOURNISSEUR, DUREE_MESSAGE } from './logique.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
-import { etiquetteEssai, peutCocherEssai, LIBELLE_CASE_ESSAI, AIDE_ESSAI } from '../achatscommun/essai.js';
+import { etiquetteEssai } from '../achatscommun/essai.js';
 import { fournirClients } from '../achatscommun/clients-chantiers.js';
-import { PHRASE_ARTICLE_FOURNISSEUR, PHRASE_SIRET } from '../achatscommun/cles-metier.js';
-import { fenetreIban, pastilleIban } from '../achatscommun/fenetre-iban.js';
-import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, RAISON_SUPABASE, aVerifier, avecBouton, cibleIban, messageApres } from '../achatscommun/gestes-iban.js';
-import { initiales, masquerIban, correspond, verifierChantierFiche, verifierChantierCreation, champsChantierModifies, motifChangementIban, texteHistoriqueIban, MESSAGE_IBAN_RETIRE, LIBELLE_STATUT_CHANTIER, OBJET_DU_VOLET, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi,
-  verifierFournisseurFiche, verifierAgence, verifierNouvelleReference, nomRange, nomCompare, MESSAGE_NOM_REFERENCE_PRIS, MESSAGE_REFERENCES_ILLISIBLES, referenceExistaitDeja, LIMITES_FICHES } from './logique-appli.js';
+import { PHRASE_ARTICLE_FOURNISSEUR } from '../achatscommun/cles-metier.js';
+import { PHRASE_IBAN } from '../achatscommun/gestes-iban.js';
+import { creerFicheFournisseur, pastille, titreFiche } from '../achatscommun/fiche-fournisseur.js';
+import { initiales, correspond, verifierChantierFiche, verifierChantierCreation, champsChantierModifies, LIBELLE_STATUT_CHANTIER, OBJET_DU_VOLET, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi,
+  verifierNouvelleReference, nomRange, nomCompare, MESSAGE_NOM_REFERENCE_PRIS, MESSAGE_REFERENCES_ILLISIBLES, referenceExistaitDeja, LIMITES_FICHES } from './logique-appli.js';
 
 export const ONGLETS = Object.freeze([['fournisseurs', 'Fournisseurs', 'building-2'], ['chantiers', 'Chantiers', 'folder-kanban'], ['articles', 'Articles', 'tag']]);
 const TITRE = Object.fromEntries(ONGLETS.map(([id, libelle]) => [id, libelle]));
@@ -34,10 +34,7 @@ const VIDE_SANS_PLUS = { fournisseurs: 'Aucun fournisseur pour l’instant. Ils 
 const PLUS = { fournisseurs: ['nouveau-fournisseur', 'Fournisseur'], chantiers: ['nouveau-chantier', 'Chantier'], articles: ['nouvel-article', 'Article'] };
 const VIDE = { fournisseurs: 'Aucun fournisseur pour l’instant. Ils naissent des factures lues, ou du bouton « + Fournisseur ».', chantiers: 'Aucun chantier pour l’instant. Ajoute le premier avec le bouton « + Chantier ».', articles: 'Aucun article des fournisseurs pour l’instant. Ils naissent des lignes des factures.', references: 'Aucun article de référence pour l’instant. Ajoute le premier avec le bouton « + Article ».' };
 const ERREUR = { fournisseurs: 'Impossible de lire les fournisseurs. Vérifie ta connexion, puis réessaie.', chantiers: 'Impossible de lire les chantiers. Vérifie ta connexion, puis réessaie.', articles: 'Impossible de lire les articles. Vérifie ta connexion, puis réessaie.', references: 'Impossible de lire les articles de référence. Vérifie ta connexion, puis réessaie.' };
-const MENTION_EMAIL_FACTURE = '(lu sur la dernière facture)';
 const PHRASE_UNITE = 'L’unité de référence se choisit à la création.';
-const NOTE_VERIFIE = 'Si le fournisseur t’annonce un nouvel IBAN, clique sur « Le fournisseur a changé d’IBAN » : l’IBAN vérifié deviendra un ancien IBAN.';
-const NOTE_A_VERIFIER = 'Un IBAN à vérifier ou suspect se vérifie avec « J’ai vérifié / J’ai appelé ». Chaque facture reste contrôlée (IBAN nouveau ou changé = alerte).';
 const NOTE_PERIMEE = 'La liste n’a pas pu être relue : elle n’est peut-être pas à jour.';
 const TELEPHONE = '(max-width: 767px)';
 const CLASSE_PAGE_FIGEE = 'af-volet-ouvert'; // posée sur <html> : sur téléphone, la page ne défile pas derrière le volet (css/achatsfactures-appli.css)
@@ -74,7 +71,6 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
   const element = h('aside', { class: 'af-volet', hidden: true, tabIndex: -1, 'aria-label': 'Fournisseurs, Chantiers, Articles', dataset: { role: 'volet' } }, tete, corps);
   const voile = h('div', { class: 'af-voile', hidden: true, dataset: { role: 'voile-volet' }, onclick: () => fermer() });
   const croix = () => h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Fermer le volet', title: 'Fermer', dataset: { action: 'fermer-volet' }, onclick: () => fermer() }, icone('x', { taille: 18 }));
-  const pastille = (texte, couleur) => h('span', { class: 'af-av', 'aria-hidden': 'true', style: couleur ? { '--af-av': couleur } : null }, texte);
 
   // ------------------------------------------------------------ lecture des listes (chantiers, articles) ; les fournisseurs viennent de l'application
   /** L'onglet Articles lit ses deux listes (articles des fournisseurs, articles de référence) ; les autres onglets, la leur. */
@@ -259,7 +255,6 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
   /** Une liste gardée après une relecture en échec : un mot, et « Réessayer ». */
   const notePerimee = (quoi) => (quoi !== 'fournisseurs' && cache[quoi]?.perime ? h('p', { class: 'aide af-perime', role: 'status', dataset: { role: 'liste-perimee' } }, NOTE_PERIMEE, ' ',
     h('button', { type: 'button', class: 'af-lien-mini', dataset: { action: 'reessayer' }, onclick: () => { if (!saisieEnCours()) void charger(quoi, true); } }, 'Réessayer')) : null); // jamais par-dessus une saisie en cours (elle serait jetée)
-  const titreFiche = (nom, sous, marque) => h('div', { class: 'af-fiche-nom' }, pastille(marque), h('div', {}, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, nom), h('p', { class: 'aide' }, sous)));
   const roue = () => h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, 'Chargement…'));
   const introuvable = (type) => { teteFiche(type); remplir(corps, etatBloc('status', { etat: 'vide' }, h('p', {}, 'Cette fiche est introuvable : elle a peut-être été retirée.'))); };
   /** La fiche ne peut pas être montrée parce que la lecture a échoué (ce n'est PAS « introuvable ») : le message, et « Réessayer ». */
@@ -376,206 +371,14 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     remplir(corps, titreFiche(x.nom, 'Fiche chantier', icone('folder-kanban', { taille: 18 })), notePerimee('chantiers'), fiche.element);
   }
 
-  /**
-   * A17 : une ligne « SIRET » par agence (avec le nom de l'agence quand il y en a plusieurs) ; un SIRET rempli porte le cadenas et sa bulle (règle figée : il se remplit une
-   * fois). Ces lignes viennent de la table des agences : elles passent par la règle de CETTE table, pas par celle des entreprises.
-   */
-  function lignesSiret(agencesDuFournisseur) {
-    const plusieurs = agencesDuFournisseur.length > 1;
-    return lignesSelonModeEmploi(modeEmploi, 'etablissements_fournisseur', agencesDuFournisseur.map((a) => ({
-      cle: `siret-${a.id}`, champBase: 'siret', valeur: a.siret ?? '—',
-      libelle: plusieurs ? `SIRET (${[a.nom_agence, a.ville].filter(Boolean).join(' · ') || 'Agence'})` : 'SIRET',
-    })));
-  }
-
-  /** Ce qu'on sait de la date d'un IBAN : vérifié le…, sinon vu le… */
-  const dateIban = (x) => (x.etat === 'verifie' && x.verifieLe ? `vérifié le ${dateFr(x.verifieLe)}` : x.vuLe ? `vu le ${dateFr(x.vuLe)}` : '');
-
-  /** Le bouton « J'ai vérifié / J'ai appelé » pour UN IBAN de la fiche. */
-  const boutonVerifier = (fo, x, petit = false) => h('button', {
-    type: 'button', class: `bouton bouton-secondaire${petit ? ' bouton-petit' : ''}`, dataset: { action: 'verifier-iban', iban: x.iban },
-    'aria-label': `${LIBELLE_FENETRE} : IBAN ${masquerIban(x.iban)}`, onclick: () => { void verifierIban(fo, x); },
-  }, icone('phone', { taille: petit ? 14 : 16 }), LIBELLE_FENETRE);
-
-  /** La valeur de la ligne « IBAN » : l'IBAN montré (masqué), sa pastille, et « + N autres » qui déplie la liste des IBAN du fournisseur. */
-  function valeurIban(fo, liste) {
-    if (!fo.ibansLus) return 'Non lu';
-    if (!fo.montre) return '—';
-    const autres = fo.ibans.length - 1;
-    const bouton = autres > 0 ? h('button', {
-      type: 'button', class: 'af-autres-iban', 'aria-expanded': 'false', dataset: { action: 'autres-iban' },
-      onclick: (ev) => { const ouvert = liste.hidden; liste.hidden = !ouvert; ev.currentTarget.setAttribute('aria-expanded', String(ouvert)); },
-    }, `+ ${autres} ${autres > 1 ? 'autres' : 'autre'}`) : null;
-    const raison = fo.montre.etat !== 'verifie' && fo.montre.raison ? h('span', { class: `aide af-raison-iban${['suspect', 'faux'].includes(fo.montre.etat) ? ' erreur' : ''}`, dataset: { role: 'raison-iban' } }, fo.montre.raison) : null;
-    // Tout dans la même case (la liste dépliée comprise) : la fiche peut se redessiner sans rien perdre.
-    return h('span', { class: 'af-iban-bloc' }, h('span', { class: 'af-iban-montre' }, h('span', { class: 'af-iban', dataset: { role: 'iban-montre' } }, masquerIban(fo.montre.iban)),
-      pastilleIban(fo.montre.etat), bouton), raison, liste);
-  }
-
+  // A53 : la fiche d'un fournisseur (Modifier, agences, IBAN) est LA fiche commune des Achats, la même que sur l'écran Fournisseurs.
+  const ficheFournisseur = creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner: () => dessiner(), surEcriture: () => surEcriture(), vivant: () => vivant, lireModeEmploi: () => modeEmploi, racine: () => corps });
   function dessinerFournisseur() {
     teteFiche('fournisseurs');
     const e = etatFournisseurs();
     const fo = e.lignes.find((l) => l.id === cle);
     if (!fo) { if (e.etat === 'chargement' || e.etat === 'vide') remplir(corps, roue()); else if (e.etat === 'erreur') ficheIllisible('fournisseurs'); else introuvable('fournisseurs'); return; }
-    // PR A18 : la fiche se modifie si la base le permet (pas Supabase) et si l'e-mail saisi a pu être lu (021 installée) ; sinon « Modifier » est grisé avec sa bulle.
-    const peut = peutModifierFiches() && fo.emailsLus === true;
-    const libelleAgence = (a) => [a.nom_agence, a.ville].filter(Boolean).join(' · ') || (a.siret ? `SIRET ${a.siret}` : 'Agence');
-    const agences = fo.agences.length ? h('span', { class: 'af-agences', dataset: { role: 'agences' } }, fo.agences.map((a, i) => h('span', { class: 'af-agence', dataset: { agence: a.id } },
-      libelleAgence(a), peut ? h('button', { type: 'button', class: 'af-crayon', 'aria-label': `Modifier l’agence ${libelleAgence(a)}`, title: 'Modifier l’agence',
-        dataset: { action: 'modifier-agence', agence: a.id }, onclick: () => { void fenetreAgence(fo, a); } }, icone('pencil', { taille: 14 })) : null,
-      i < fo.agences.length - 1 && !a.adresseLue ? ' ; ' : null,
-      // A46 : l'adresse appartient à l'agence ; elle s'écrit sous elle, seulement si elle a été lue sur une de ses factures.
-      a.adresseLue ? h('span', { class: 'af-adresse-agence aide', dataset: { role: 'adresse-agence' } }, a.adresseLue) : null))) : '—';
-    // Tous les IBAN du fournisseur, chacun avec sa pastille, sa raison, sa date et, s'il est à vérifier, son bouton : dépliée par « + N autres ».
-    const liste = h('ul', { class: 'af-liste-ibans', hidden: true, dataset: { role: 'ibans-fournisseur' } }, fo.ibans.map((x) => h('li', { dataset: { iban: x.iban, etat: x.etat } },
-      h('span', { class: 'af-iban' }, masquerIban(x.iban)), pastilleIban(x.etat),
-      x.raison && x.etat !== 'verifie' ? h('span', { class: 'aide', dataset: { role: 'raison' } }, x.raison) : null,
-      h('span', { class: 'aide' }, dateIban(x)), avecBouton(x.etat) ? boutonVerifier(fo, x, true) : null)));
-    const aFaire = fo.ibansLus ? fo.ibans.find((x) => aVerifier(x.etat)) ?? null : null;
-    // Sans IBAN à vérifier, le bouton vise l'IBAN vérifié montré : on peut le déclarer faux (relecture Fable PR 808).
-    const viseBouton = aFaire ?? (fo.ibansLus && fo.montre?.etat === 'verifie' ? fo.montre : null);
-    const actions = [
-      viseBouton ? boutonVerifier(fo, viseBouton) : null,
-      peut ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'ajouter-agence' }, onclick: () => { void fenetreAgence(fo, null); } }, icone('plus', { taille: 16 }), 'Agence') : null,
-      fo.ibansLus && fo.confirmation ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'iban-change' }, onclick: () => { void changerIban(fo); } }, icone('triangle-alert', { taille: 16 }), LIBELLE_CHANGE) : null,
-    ].filter(Boolean);
-    // E-mail : celui saisi d'abord ; à défaut, celui lu sur la dernière facture, avec sa mention. Le champ ne reprend que l'e-mail saisi (vide = garder celui de la facture).
-    const valeurEmail = fo.emailSaisi ?? (fo.emailFacture ? h('span', {}, fo.emailFacture, ' ', h('span', { class: 'aide', dataset: { role: 'email-facture' } }, MENTION_EMAIL_FACTURE)) : '—');
-    const lignesFournisseur = [
-      { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: fo.nom, modifiable: true }, { cle: 'siren', champBase: 'siren', libelle: 'SIREN', valeur: fo.siren ?? '—' },
-      { cle: 'agences', libelle: 'Agence(s)', valeur: agences }, ...lignesSiret(fo.agences), // A46 : plus de ligne « Adresse » (pas d'adresse de siège ; les villes sont dans « Agence(s) »)
-      { cle: 'email', champBase: 'email', libelle: 'E-mail', valeur: valeurEmail, saisie: fo.emailSaisi ?? '', modifiable: true, placeholder: fo.emailFacture ?? 'compta@fournisseur.fr' },
-    ];
-    const fiche = creerFiche({
-      lignes: selonBase('fournisseurs', [
-        ...lignesFournisseur,
-        { cle: 'iban', libelle: 'IBAN', valeur: valeurIban(fo, liste), cadenas: PHRASE_IBAN },
-        { cle: 'nb', libelle: 'Nombre de factures', valeur: fo.nbFactures === null ? '—' : String(fo.nbFactures) }, { cle: 'derniere', libelle: 'Dernière facture', valeur: fo.derniere ? dateFr(fo.derniere) : '—' },
-      ]),
-      // A47 : plus de phrase sur le SIREN et l'IBAN non modifiables (les cadenas le disent déjà).
-      note: aFaire ? NOTE_A_VERIFIER : fo.confirmation && fo.ibansLus ? NOTE_VERIFIE : '',
-      actionsLecture: actions,
-      modifierBloque: peut ? null : RAISON_SUPABASE,
-      surEnregistrer: peut ? async (brute) => {
-        // Un champ cadenassé par le mode d'emploi n'est jamais envoyé ; seuls les champs saisis sont vérifiés.
-        const saisis = saisieSelonModeEmploi(modeEmploi, 'fournisseurs', lignesFournisseur, brute);
-        const probleme = verifierFournisseurFiche({ nom: saisis.nom ?? fo.nom, email: saisis.email ?? '' });
-        if (probleme) throw new Error(probleme);
-        const change = await donnees().enregistrerFournisseur(fo, saisis);
-        if (!vivant) return;
-        if (!change) { dessiner(); return; }
-        toast('Fournisseur enregistré', { duree: DUREE_MESSAGE });
-        await rechargerFournisseurs(); // en échec : la fiche dit « impossible de lire » avec « Réessayer »
-        if (vivant) { dessiner(); surEcriture(); }
-      } : null,
-    });
-    const alerte = fo.changement ? h('div', { class: 'af-alerte', role: 'status', dataset: { role: 'alerte-iban-fiche' } }, icone('triangle-alert', { taille: 16 }),
-      h('div', {}, h('b', {}, `L’IBAN a été changé le ${dateFr(fo.changement.date)}`), h('span', {}, 'Ses prochaines factures portent une alerte orange : appelle le fournisseur sur un numéro que tu connais déjà avant de payer.'))) : null;
-    const historique = fo.historique.length ? [h('p', { class: 'af-titre-sec' }, 'Historique des IBAN'),
-      h('ul', { class: 'af-histo', dataset: { role: 'historique-iban' } }, fo.historique.map((c) => h('li', {}, h('span', { class: 'af-iban' }, masquerIban(c.iban)),
-        h('span', { class: 'aide', dataset: { role: 'date-historique' } }, texteHistoriqueIban(c)))))] : null;
-    remplir(corps, titreFiche(fo.nom, 'Fiche fournisseur', initiales(fo.nom)), fo.essai ? h('p', { class: 'af-etiquettes' }, etiquetteEssai()) : null, alerte, fiche.element, caseEssai(fo), historique);
-  }
-
-  /** A41 : la case « Fournisseur d'essai », montrée au seul compte titulaire (le serveur et la base le vérifient aussi, à chaque appel). */
-  function caseEssai(fo) {
-    if (!fo.essaiLu || !peutCocherEssai() || !peutModifierFiches()) return null;
-    const boite = h('input', { type: 'checkbox', checked: fo.essai === true, dataset: { action: 'case-essai' }, onchange: () => { void cocherEssai(fo, boite); } });
-    return h('label', { class: 'af-case-essai', dataset: { role: 'case-essai' } }, boite, h('span', {}, LIBELLE_CASE_ESSAI), iconeInfo(AIDE_ESSAI, LIBELLE_CASE_ESSAI));
-  }
-  async function cocherEssai(fo, boite) {
-    const voulu = boite.checked;
-    boite.disabled = true;
-    let change;
-    try {
-      change = await donnees().enregistrerEssai(fo, voulu);
-    } catch (e) {
-      boite.checked = !voulu; boite.disabled = false;
-      toast(e?.message || 'La case n’a pas pu être enregistrée.', { type: 'erreur' });
-      return;
-    }
-    if (!vivant) return;
-    // Relecture Fable (PR 830) : le message seulement si la valeur a vraiment changé (enregistrerEssai renvoie false quand la case valait déjà cela).
-    if (change !== false && (fo.essai === true) !== voulu) toast(voulu ? 'Fournisseur marqué « essai »' : 'Fournisseur remis en fournisseur normal', { duree: DUREE_MESSAGE });
-    else boite.disabled = false;
-    await rechargerFournisseurs();
-    if (vivant) { dessiner(); surEcriture(); }
-  }
-
-  const peutModifierFiches = () => { try { return donnees().peutModifierFiches?.() === true; } catch { return false; } };
-
-  /**
-   * PR A18 : la fenêtre d'une agence. `a` null = « + Agence ». Nom de l'agence et ville ; le SIRET se saisit seulement s'il est vide (sinon il est montré avec son cadenas A17),
-   * jamais pour un fournisseur sans SIREN (la base le refuse : la fenêtre le dit). La fenêtre reste ouverte si le serveur refuse (son message y est dit).
-   */
-  let fenetreAgenceOuverte = false;
-  async function fenetreAgence(fo, a) {
-    if (fenetreAgenceOuverte) return;
-    fenetreAgenceOuverte = true;
-    try {
-      const nouvelle = !a;
-      const siretSaisissable = !!fo.siren && (nouvelle || !String(a.siret ?? '').trim());
-      const champ = (cle, libelle, valeur, placeholder, max) => h('input', { type: 'text', class: 'champ', value: valeur ?? '', placeholder, maxLength: max, 'aria-label': libelle, autocomplete: 'off', spellcheck: false, dataset: { champ: cle } });
-      const nom = champ('nom-agence', 'Nom de l’agence', a?.nom_agence, 'Par exemple « Agence Nord »', LIMITES_FICHES.agence);
-      const ville = champ('ville-agence', 'Ville', a?.ville, 'Ville de l’agence', LIMITES_FICHES.agence);
-      const siret = siretSaisissable ? champ('siret-agence', 'SIRET', '', `${fo.siren}…  (14 chiffres, facultatif)`, 20) : null;
-      const blocSiret = siret ? h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'SIRET'), siret)
-        : a?.siret ? h('div', { class: 'bloc-champ', dataset: { role: 'siret-fige' } }, h('span', { class: 'etiquette' }, 'SIRET'), h('span', { class: 'af-siret-fige' }, a.siret, bulleCadenas(PHRASE_SIRET, 'SIRET', `siret-${a.id}`)))
-          : h('p', { class: 'aide', dataset: { role: 'sans-siren' } }, 'Ce fournisseur n’a pas de SIREN connu : l’agence s’ajoute sans SIRET.');
-      const r = await fenetreAction({
-        titre: nouvelle ? `Nouvelle agence de ${fo.nom}` : `Modifier l’agence ${libelleAgenceCourt(a)}`, libelle: 'Enregistrer',
-        contenu: () => [h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Nom de l’agence'), nom), h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Ville'), ville), blocSiret],
-        executer: async () => {
-          const v = { nom_agence: nom.value, ville: ville.value, siret: siret ? siret.value : '' };
-          const probleme = verifierAgence(v, { sirenFournisseur: fo.siren, siretSaisissable: !!siret });
-          if (probleme) throw new Error(probleme);
-          if (nouvelle) return donnees().ajouterAgence(fo.id, v);
-          return { change: await donnees().enregistrerAgence(a, v) };
-        },
-      });
-      if (!r?.ok || !vivant) return;
-      if (!nouvelle && r.resultat?.change === false) return; // rien n'a changé : rien n'est envoyé
-      toast(nouvelle ? 'Agence ajoutée' : 'Agence enregistrée', { duree: DUREE_MESSAGE });
-      await rechargerFournisseurs();
-      if (vivant) { dessiner(); surEcriture(); }
-    } finally { fenetreAgenceOuverte = false; }
-  }
-  const libelleAgenceCourt = (a) => [a.nom_agence, a.ville].filter(Boolean).join(' · ') || 'sans nom';
-
-  let fenetreIbanOuverte = false;
-  /** « J'ai vérifié / J'ai appelé » : LA fenêtre commune (la même que l'écran Fournisseurs). Après un succès : message court, fiche relue. Un refus est dit dans la fenêtre. */
-  async function verifierIban(fo, x) {
-    if (fenetreIbanOuverte) return;
-    fenetreIbanOuverte = true;
-    try {
-      const g = donnees().gestesIban();
-      const cible = cibleIban(fo, x);
-      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), limites: { exact: g.reponseMax(cible, 'exact'), faux: g.reponseMax(cible, 'faux') }, exact: (reponse, options) => g.exact(cible, reponse, options), faux: (reponse) => g.faux(cible, reponse) });
-      if (!r || !vivant) return;
-      toast(messageApres(r), { duree: DUREE_MESSAGE });
-      await rechargerFournisseurs();
-      if (vivant) { dessiner(); surEcriture(); }
-    } finally { fenetreIbanOuverte = false; }
-  }
-
-  /**
-   * « Le fournisseur a changé d'IBAN » : après une validation explicite, l'IBAN vérifié devient « Ancien IBAN » (porte `iban_change` ; webhook `revoquer_iban` chez Supabase).
-   * Rien d'autre n'est écrit : le nouvel IBAN sera lu sur la prochaine facture, puis vérifié. A47 (29/11/2026) : une fenêtre courte (titre, une phrase, « Retour » et
-   * « Oui, il a changé d'IBAN ») ; plus de champ « Nouvel IBAN annoncé » (aucun contrôle ne s'en servait) : le motif envoyé est celui d'un champ laissé vide.
-   * La fenêtre reste ouverte si le serveur refuse (son message y est dit).
-   */
-  async function changerIban(fo) {
-    const ancien = fo.confirmation.iban;
-    const r = await fenetreAction({
-      titre: `Nouvel IBAN pour ${fo.nom} ?`, libelle: 'Oui, il a changé d’IBAN', libelleRetour: 'Retour',
-      contenu: () => [h('p', { dataset: { role: 'phrase-changement' } }, `L’IBAN actuel (${masquerIban(ancien)}) ne sera plus le bon. Le nouveau sera lu sur la prochaine facture, et tu le vérifieras à ce moment-là.`)],
-      executer: async () => { await donnees().gestesIban().change(fo.confirmation.id, motifChangementIban(null)); },
-    });
-    if (!r?.ok || !vivant) return;
-    toast(MESSAGE_IBAN_RETIRE, { duree: DUREE_MESSAGE });
-    for (const b of corps.querySelectorAll('[data-action="iban-change"]')) b.disabled = true; // c'est fait : pas de second geste pendant la relecture
-    await rechargerFournisseurs(); // en échec : la fiche dit « impossible de lire » avec « Réessayer », jamais « introuvable » ni l'ancien IBAN « vérifié »
-    if (vivant) { dessiner(); surEcriture(); }
+    remplir(corps, ...ficheFournisseur.elements(fo)); // A53 : la fiche elle-même vit dans achatscommun/fiche-fournisseur.js (la même sur l'écran Fournisseurs)
   }
 
   function dessinerNouveau() {
