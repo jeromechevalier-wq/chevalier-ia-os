@@ -1,6 +1,6 @@
 // Module Achats « Fournisseurs » : téléchargement du CSV (le fichier se fabrique dans csv.js) et section « Sauvegarde » des Réglages.
 import { h, icone, toast } from '../../os/ui.js';
-import { dateJourFichier, fusionner } from './logique.js';
+import { dateJourFichier, fournisseursDepuis, lignesIban } from './logique.js';
 import { fournisseursCsv, nomFichierFournisseurs, TEXTE_RIEN_A_EXPORTER } from './csv.js';
 import { lireFournisseurs } from './donnees.js';
 
@@ -24,9 +24,9 @@ export function exporterLignes(lignes) {
 /** Lit tous les fournisseurs et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message, nombre }. Lève l'erreur de lecture.
  *  Sert au bouton ci-dessous ET à la sauvegarde complète des achats (.zip) : même contenu, mêmes colonnes, jamais de coordonnées bancaires. */
 export async function fichierFournisseurs({ lire = lireFournisseurs } = {}) {
-  const { file, confirmations, message } = await lire();
-  const lignes = fusionner(file, confirmations);
-  return { nom: nomFichierFournisseurs(dateJourFichier()), contenu: fournisseursCsv(lignes), message: message || '', nombre: lignes.length };
+  const { file, confirmations, faux, message } = await lire();
+  const fournisseurs = fournisseursDepuis(lignesIban(file, confirmations, faux));
+  return { nom: nomFichierFournisseurs(dateJourFichier()), contenu: fournisseursCsv(fournisseurs), message: message || '', nombre: fournisseurs.length };
 }
 
 /** Réglages > Achats > Sauvegarde : lit tous les fournisseurs dans la base de l'espace puis télécharge le fichier. `lire` se remplace dans les tests. Renvoie true si le fichier est parti. */
@@ -47,7 +47,7 @@ export async function exporterFournisseurs({ lire = lireFournisseurs } = {}) {
 export function reglagesExportFournisseurs(page) {
   page.append(h('section', { class: 'carte-section', id: 'reglages-export-achatsfournisseurs' },
     h('h2', {}, icone('download', { taille: 18 }), 'Sauvegarde des fournisseurs'),
-    h('p', { class: 'aide' }, 'Télécharge la liste des fournisseurs dans un fichier pour Excel (nom, SIREN, état, nombre de factures, dernière facture). Les coordonnées bancaires n’y figurent jamais.'),
+    h('p', { class: 'aide' }, 'Télécharge la liste des fournisseurs dans un fichier pour Excel, une ligne par IBAN (nom, SIREN, état de l’IBAN, nombre de factures, dernière facture). Les coordonnées bancaires n’y figurent jamais.'),
     h('div', { class: 'ligne-boutons' },
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-achatsfournisseurs' }, onclick: () => exporterFournisseurs() }, icone('download', { taille: 16 }), 'Exporter mes données'))));
 }

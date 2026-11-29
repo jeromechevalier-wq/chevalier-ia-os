@@ -1,150 +1,170 @@
-// Module Achats « Fournisseurs » (PR 5) : règles pures, portées de l'appli d'achats avec les MÊMES cas et les mêmes valeurs (c'est le filet du portage).
-// B1 fusion des deux listes, B2 compteur, B3 tri, B4 recherche, B5 filtre par état, B6 export CSV, B7 menu « … » ; C = confirmations d'IBAN (file, corps des écritures, alertes) ; D = format de l'IBAN ; E = textes et dates.
+// Module Achats « Fournisseurs » (refonte PR A15-2) : règles pures. Une ligne par fournisseur, ses IBAN avec leur état (LA fonction commune `etatIban`, mots du lexique IBAN).
+// I10 une ligne par fournisseur (IBAN montré, « + N autres », état du plus à risque) ; I11 cadre des IBAN suspects ; I12 cible des gestes ; B2 compteur, B3 tri, B4 recherche,
+// B5 filtre par état ; I18 export (une ligne par IBAN, sans l'IBAN) ; D format de l'IBAN ; E dates.
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import {
-  actionsLigne, CRITERES_FOURNISSEURS_VIDES, corpsConfirmation, corpsRevocation, dateFr, dateJourFichier, detailsEtat, etatConfirmation, etatDeLigne, filtrerFournisseurs, fusionner, ibanLisible, ibanValide,
-  lireTriFournisseurs, normaliserIban, pastillesFournisseurs, phraseLigne, retirerCritereFournisseur, texteCompteur, texteObligatoire, trierFile, trierFournisseurs, TRI_FOURNISSEURS_DEFAUT, ETATS_FOURNISSEUR, LIBELLE_ETAT_FOURNISSEUR,
+  cibleDe, CRITERES_FOURNISSEURS_VIDES, dateFr, dateJourFichier, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects, ibanValide, lignesIban,
+  lireTriFournisseurs, normaliserIban, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, TRI_FOURNISSEURS_DEFAUT, ETATS_FOURNISSEUR, LIBELLE_ETAT_FOURNISSEUR,
 } from '../js/modules/achatsfournisseurs/logique.js';
 import { BOM, construireCsv, ENTETES_FOURNISSEURS, formaterCellule, fournisseursCsv, nomFichierFournisseurs, nombreCsv, protegerFormule, TEXTE_RIEN_A_EXPORTER } from '../js/modules/achatsfournisseurs/csv.js';
-import { IBAN, IBAN2, ligne, conf } from './fixtures/achats/fournisseurs.js';
+import { IBAN, IBAN2, IBAN3, ligne, conf } from './fixtures/achats/fournisseurs.js';
 
-describe('B1. fusion des deux listes en une ligne par couple', () => {
-  test('B1a. à vérifier seul', () => {
-    const [l] = fusionner([ligne()], []);
-    assert.equal(l.etat, 'a_verifier'); assert.equal(l.nbFactures, 2);
+const IBAN_FAUX_CLE = 'FR7630006000011234567890188'; // clé de contrôle fausse : « IBAN suspect (mal lu) »
+const depuis = (file, verifs = [], faux = []) => fournisseursDepuis(lignesIban(file, verifs, faux));
+
+describe('I10. une ligne par fournisseur', () => {
+  test('I10a. un IBAN vu sur des factures, jamais vérifié : « IBAN à vérifier », un seul IBAN, pas de « + N autres »', () => {
+    const [f] = depuis([ligne()]);
+    assert.equal(f.etat, 'a_verifier'); assert.equal(f.ibans.length, 1); assert.equal(f.autres, 0); assert.equal(texteAutres(f.autres), '');
+    assert.equal(f.montre.iban, IBAN); assert.equal(f.nbFactures, 2); assert.equal(f.aVerifier.length, 1); assert.equal(f.montre.factureId, 'f1');
   });
-  test('B1b. confirmé seul : pas de nombre de factures ni de dernière facture', () => {
-    const [l] = fusionner([], [conf()]);
-    assert.equal(l.etat, 'confirme'); assert.equal(l.nbFactures, null); assert.equal(l.derniere, null);
+  test('I10b. vérifié : « IBAN vérifié », rien à vérifier ; l’IBAN montré est le dernier vérifié', () => {
+    const [f] = depuis([ligne()], [conf()]);
+    assert.equal(f.etat, 'verifie'); assert.equal(f.aVerifier.length, 0); assert.equal(f.montre.iban, IBAN); assert.equal(f.montre.verificationId, 'c1');
+    assert.equal(LIBELLE_ETAT_FOURNISSEUR[f.etat], 'IBAN vérifié');
   });
-  test('B1c. couple dans les deux listes : la confirmation active gagne, une seule ligne', () => {
-    const r = fusionner([ligne()], [conf()]);
-    assert.equal(r.length, 1); assert.equal(r[0].etat, 'confirme'); assert.equal(r[0].source.type, 'confirme');
+  test('I10c. deux IBAN pour un fournisseur : UNE ligne, « + 1 autre », l’état est celui du plus à risque, l’IBAN montré reste le vérifié', () => {
+    const r = depuis([ligne(), ligne({ iban: IBAN2, derniere_facture_le: '2026-11-25T09:00:00Z', facture_a_confirmer: 'f2' })], [conf()]);
+    assert.equal(r.length, 1);
+    const [f] = r;
+    assert.equal(f.autres, 1); assert.equal(texteAutres(f.autres), '+ 1 autre'); assert.equal(texteAutres(3), '+ 3 autres');
+    assert.equal(f.montre.iban, IBAN);
+    assert.equal(f.etat, 'suspect'); // un autre IBAN alors qu'un IBAN est vérifié
+    assert.equal(f.raison, 'Ce n’est pas l’IBAN vérifié de ce fournisseur');
+    assert.deepEqual(f.ibans.map((x) => x.etat), ['suspect', 'verifie']);
+    assert.deepEqual(f.aVerifier.map((x) => x.iban), [IBAN2]);
+    assert.equal(f.nbFactures, 4); assert.equal(f.derniere, '2026-11-25T09:00:00Z');
   });
-  test('B1c2. une confirmation révoquée ne gagne pas : la ligne à vérifier reste', () => {
-    const r = fusionner([ligne()], [conf({ revoque_le: '2026-11-12T00:00:00Z' })]);
-    assert.equal(r.length, 1); assert.equal(r[0].source.type, 'a_verifier');
+  test('I10d. sans IBAN vérifié, l’IBAN montré est le plus récent vu', () => {
+    const [f] = depuis([ligne(), ligne({ iban: IBAN2, derniere_facture_le: '2026-11-25T09:00:00Z' })]);
+    assert.equal(f.montre.iban, IBAN2);
   });
-  test('B1d. révoqué : ligne à vérifier avec revoque_le', () => {
-    assert.equal(fusionner([ligne({ revoque_le: '2026-11-12T00:00:00Z', motif_revocation: 'RIB changé' })], [])[0].etat, 'revoque');
+  test('I10e. les états du lexique : faux (déclaré), ancien (le fournisseur a changé d’IBAN), suspect (mal lu, vu ailleurs, vérifié pour un autre)', () => {
+    const declare = { id: 'd1', fournisseur_id: 'fo', siren: '830825741', iban: IBAN, declare_le: '2026-11-20T10:00:00Z', reponse: 'Compte fermé' };
+    assert.equal(depuis([ligne()], [], [declare])[0].etat, 'faux');
+    const change = conf({ revoque_le: '2026-11-21T10:00:00Z', motif_revocation: 'Le fournisseur a changé d’IBAN : nouvelle banque' });
+    const [a] = depuis([ligne()], [change]);
+    assert.equal(a.etat, 'ancien'); assert.match(a.raison, /Le fournisseur a changé d’IBAN le 21\/11\/2026/);
+    assert.equal(depuis([ligne({ iban: IBAN_FAUX_CLE })])[0].etat, 'suspect');
+    assert.equal(depuis([ligne({ vu_chez_autre_siren: true })])[0].raison, 'Cet IBAN apparaît aussi sur la facture d’un autre fournisseur');
+    assert.equal(depuis([ligne()], [conf({ id: 'c9', fournisseur_id: 'autre', siren: '552100554' })]).find((f) => f.fournisseurId === 'fo').raison, 'Cet IBAN est vérifié pour un autre fournisseur');
   });
-  test('B1e. alerte : IBAN vu chez un autre fournisseur (ou ligne non confirmable)', () => {
-    assert.equal(fusionner([ligne({ vu_chez_autre_siren: true })], [])[0].etat, 'alerte');
-    assert.equal(etatDeLigne(ligne({ confirme_pour_autre_siren: true })), 'alerte');
+  test('I10f. ordre par défaut : le plus à risque d’abord, puis la dernière facture la plus récente', () => {
+    const r = depuis([
+      ligne({ fournisseur_id: 'a', siren: '100000001', nom: 'A' }),
+      ligne({ fournisseur_id: 'b', siren: '100000002', nom: 'B', iban: IBAN2, vu_chez_autre_siren: true }),
+      ligne({ fournisseur_id: 'c', siren: '100000003', nom: 'C', iban: IBAN3, derniere_facture_le: '2026-11-25T09:00:00Z' }),
+    ]);
+    assert.deepEqual(r.map((f) => f.nom), ['B', 'C', 'A']);
   });
-  test('B1f. aucune donnée : liste vide', () => { assert.deepEqual(fusionner([], []), []); });
-  test('B1g. la ligne garde l’objet source tel quel (jamais reconstruit)', () => {
-    const v = ligne({ vu_chez_autre_siren: true }); const c = conf({ fournisseur_id: 'autre', id: 'c9' });
-    const r = fusionner([v], [c]);
-    const a = r.find((x) => x.source.type === 'a_verifier'); const b = r.find((x) => x.source.type === 'confirme');
-    assert.equal(a.source.ligne, v);
-    assert.equal(b.source.confirmation, c);
+  test('I10g. aucune donnée : liste vide', () => { assert.deepEqual(depuis([]), []); });
+});
+
+describe('I11. cadre des IBAN suspects', () => {
+  test('I11a. un élément par IBAN suspect, avec sa raison ; rien quand il n’y en a pas', () => {
+    const r = depuis([ligne({ vu_chez_autre_siren: true }), ligne({ fournisseur_id: 'z', siren: '100000009', nom: 'Z', iban: IBAN_FAUX_CLE }), ligne({ fournisseur_id: 'y', siren: '100000008', nom: 'Y', iban: IBAN3 })]);
+    const s = ibansSuspects(r);
+    assert.equal(s.length, 2);
+    assert.ok(s.every((x) => x.ligne.etat === 'suspect' && x.ligne.raison));
+    assert.deepEqual(ibansSuspects(depuis([ligne()])), []);
   });
-  test('B1h. à vérifier d’abord, puis confirmés du plus récent au plus ancien', () => {
-    const r = fusionner([ligne({ iban: IBAN2 })], [conf({ id: 'vieille', confirme_le: '2026-01-01T00:00:00Z', fournisseur_id: 'x' }), conf({ id: 'recente', confirme_le: '2026-11-01T00:00:00Z', fournisseur_id: 'y' })]);
-    assert.deepEqual(r.map((l) => l.etat), ['a_verifier', 'confirme', 'confirme']);
-    assert.deepEqual(r.slice(1).map((l) => l.source.type === 'confirme' && l.source.confirmation.id), ['recente', 'vieille']);
-  });
-  test('B1i. le détail garde toute l’information d’avant (phrase, motif, raison, alerte, vérification)', () => {
-    const t = (l) => detailsEtat(l).map((d) => d.texte).join(' | ');
-    assert.match(t(fusionner([ligne({ revoque_le: '2026-11-12T00:00:00Z', motif_revocation: 'RIB changé' })], [])[0]), /révoquée le .*RIB changé/);
-    assert.match(t(fusionner([ligne({ confirme_pour_autre_siren: true })], [])[0]), /autre fournisseur/);
-    assert.match(detailsEtat(fusionner([ligne({ revoque_le: '2026-11-12T00:00:00Z', motif_revocation: 'RIB changé', facture_a_confirmer: null })], [])[0]).map((d) => d.texte).join('|'), /révoquée le .*\|motif : RIB changé\|Vu seulement/);
-    assert.equal(detailsEtat(fusionner([ligne({ vu_seulement_sur_refusee: true, facture_a_confirmer: null })], [])[0]).length, 1); // phrase répétée par la raison : une seule fois
-    assert.equal(detailsEtat(fusionner([ligne({ vu_chez_autre_siren: true })], [])[0]).some((d) => d.erreur), true);
-    assert.match(t(fusionner([], [conf()])[0]), /^Vérifié : Appel au numéro connu · le .* par a@b\.fr$/);
+});
+
+describe('I12. cible des gestes', () => {
+  test('I12a. la cible porte le fournisseur, l’IBAN, son état, la facture qui sert à le vérifier et la vérification active', () => {
+    const [f] = depuis([ligne(), ligne({ iban: IBAN2 })], [conf()]);
+    const suspect = f.ibans.find((x) => x.iban === IBAN2);
+    assert.deepEqual(cibleDe(f, suspect), { fournisseurId: 'fo', nom: 'Point P', siren: '830825741', iban: IBAN2, etat: { etat: 'suspect', code: 'autre_iban_verifie', raison: 'Ce n’est pas l’IBAN vérifié de ce fournisseur' }, factureId: 'f1', verificationId: null });
+    assert.equal(cibleDe(f, f.ibans.find((x) => x.iban === IBAN)).verificationId, 'c1');
   });
 });
 
 describe('B2. compteur et pluriels', () => {
-  const mix = (nbAV, nbC) => fusionner(
-    Array.from({ length: nbAV }, (_, i) => ligne({ fournisseur_id: `a${i}` })), Array.from({ length: nbC }, (_, i) => conf({ id: `c${i}`, fournisseur_id: `c${i}` })));
-  test('B2a. 0', () => { assert.equal(texteCompteur(mix(0, 0)), '0 IBAN · 0 à vérifier · 0 confirmé'); });
-  test('B2b. 1', () => { assert.equal(texteCompteur(mix(1, 1)), '2 IBAN · 1 à vérifier · 1 confirmé'); });
-  test('B2c. 2', () => { assert.equal(texteCompteur(mix(2, 2)), '4 IBAN · 2 à vérifier · 2 confirmés'); });
-  test('B2d. avec un filtre : « k sur N »', () => { assert.equal(texteCompteur(mix(2, 2), 1), '1 sur 4 IBAN · 2 à vérifier · 2 confirmés'); });
+  test('B2a. 0', () => { assert.equal(texteCompteur([]), '0 fournisseur · 0 IBAN suspect · 0 IBAN à vérifier'); });
+  test('B2b. 1 et 2', () => {
+    const r = depuis([ligne({ fournisseur_id: 'a', siren: '100000001' }), ligne({ fournisseur_id: 'b', siren: '100000002', iban: IBAN2, vu_chez_autre_siren: true }), ligne({ fournisseur_id: 'c', siren: '100000003', iban: IBAN3 })]);
+    assert.equal(texteCompteur(r), '3 fournisseurs · 1 IBAN suspect · 2 IBAN à vérifier');
+  });
+  test('B2c. avec un filtre : « k sur N »', () => {
+    const r = depuis([ligne({ fournisseur_id: 'a', siren: '100000001' }), ligne({ fournisseur_id: 'b', siren: '100000002', iban: IBAN2 })]);
+    assert.equal(texteCompteur(r, 1), '1 sur 2 fournisseurs · 0 IBAN suspect · 2 IBAN à vérifier');
+  });
 });
 
 describe('B3. tri', () => {
-  const lignes = fusionner(
-    [ligne({ fournisseur_id: 'b', nom: 'Bois Sud', nb_factures: 5, derniere_facture_le: '2026-10-01T00:00:00Z', iban: IBAN }), ligne({ fournisseur_id: 'a', nom: 'Électro', nb_factures: 1, derniere_facture_le: '2026-11-01T00:00:00Z', iban: IBAN2 }), ligne({ fournisseur_id: 'z', nom: null, nb_factures: 9, derniere_facture_le: null, iban: 'FR7611111222223333344444555' })],
-    [conf({ fournisseur_id: 'k', nom: 'Chaux' })]);
-  const noms = (t) => t.map((l) => l.nom);
-  test('B3a. défaut : à vérifier d’abord, confirmés ensuite', () => {
-    const attendu = noms(lignes); // ordre produit par la fusion = ordre de la file d’avant
-    assert.deepEqual(noms(trierFournisseurs(lignes, { critere: 'defaut', sens: 'asc' })), attendu);
-    assert.equal(attendu.at(-1), 'Chaux'); assert.deepEqual(attendu.slice(0, 2), ['Électro', 'Bois Sud']);
+  const lignes = depuis([
+    ligne({ fournisseur_id: 'a', siren: '100000001', nom: 'Électro', nb_factures: 5, derniere_facture_le: '2026-10-01T09:00:00Z' }),
+    ligne({ fournisseur_id: 'b', siren: '100000002', nom: 'béton', iban: IBAN2, nb_factures: 1, derniere_facture_le: '2026-11-20T09:00:00Z' }),
+  ], [conf({ id: 'c3', fournisseur_id: 'c', siren: '100000003', nom: 'Chaux', iban: IBAN3 })]);
+  const noms = (l) => l.map((x) => x.nom);
+  test('B3a. défaut : l’ordre de la liste (le plus à risque d’abord), inversable', () => {
+    assert.deepEqual(noms(trierFournisseurs(lignes, TRI_FOURNISSEURS_DEFAUT)), ['béton', 'Électro', 'Chaux']);
+    assert.deepEqual(noms(trierFournisseurs(lignes, { critere: 'defaut', sens: 'desc' })), ['Chaux', 'Électro', 'béton']);
   });
-  test('B3b. défaut inversé', () => { assert.deepEqual(noms(trierFournisseurs(lignes, { critere: 'defaut', sens: 'desc' })), [...noms(lignes)].reverse()); });
-  test('B3c. nom, sans accents, nom absent en dernier dans les deux sens', () => {
-    assert.deepEqual(noms(trierFournisseurs(lignes, { critere: 'nom', sens: 'asc' })), ['Bois Sud', 'Chaux', 'Électro', null]);
-    assert.deepEqual(noms(trierFournisseurs(lignes, { critere: 'nom', sens: 'desc' })), ['Électro', 'Chaux', 'Bois Sud', null]);
+  test('B3b. nom sans accents', () => { assert.deepEqual(noms(trierFournisseurs(lignes, { critere: 'nom', sens: 'asc' })), ['béton', 'Chaux', 'Électro']); });
+  test('B3c. nombre de factures : le fournisseur sans donnée reste en dernier dans les deux sens', () => {
+    assert.deepEqual(noms(trierFournisseurs(lignes, { critere: 'factures', sens: 'desc' })), ['Électro', 'béton', 'Chaux']);
+    assert.deepEqual(noms(trierFournisseurs(lignes, { critere: 'factures', sens: 'asc' })), ['béton', 'Électro', 'Chaux']);
   });
-  test('B3d. nombre de factures : la confirmée (sans donnée) reste en dernier dans les deux sens', () => {
-    assert.deepEqual(noms(trierFournisseurs(lignes, { critere: 'factures', sens: 'desc' })), [null, 'Bois Sud', 'Électro', 'Chaux']);
-    assert.deepEqual(noms(trierFournisseurs(lignes, { critere: 'factures', sens: 'asc' })), ['Électro', 'Bois Sud', null, 'Chaux']);
-  });
-  test('B3e. dernière facture : les lignes sans date en dernier dans les deux sens', () => {
-    assert.deepEqual(noms(trierFournisseurs(lignes, { critere: 'derniere', sens: 'desc' })), ['Électro', 'Bois Sud', null, 'Chaux']);
-    assert.deepEqual(noms(trierFournisseurs(lignes, { critere: 'derniere', sens: 'asc' })), ['Bois Sud', 'Électro', null, 'Chaux']);
-  });
-  test('B3f. ne modifie pas la liste reçue', () => { const avant = [...lignes]; trierFournisseurs(lignes, { critere: 'nom', sens: 'desc' }); assert.deepEqual(lignes, avant); });
-  test('B3g. le tri mémorisé « critère:sens » est relu ; tout ce qui est inconnu redonne le tri par défaut', () => {
+  test('B3d. ne modifie pas la liste reçue ; tri mémorisé relu, inconnu = défaut', () => {
+    const avant = [...lignes]; trierFournisseurs(lignes, { critere: 'nom', sens: 'desc' }); assert.deepEqual(lignes, avant);
     assert.deepEqual(lireTriFournisseurs('nom:desc'), { critere: 'nom', sens: 'desc' });
-    for (const t of ['', 'nom', 'nom:haut', 'inconnu:asc', undefined, null]) assert.deepEqual(lireTriFournisseurs(t), TRI_FOURNISSEURS_DEFAUT);
+    assert.deepEqual(lireTriFournisseurs('pirate:asc'), TRI_FOURNISSEURS_DEFAUT); assert.deepEqual(lireTriFournisseurs(null), TRI_FOURNISSEURS_DEFAUT);
   });
 });
 
 describe('B4. recherche', () => {
-  const lignes = fusionner([ligne({ nom: 'Électro Sud' })], [conf({ fournisseur_id: 'k', nom: 'Chaux & Fils', siren: '552100554', iban: IBAN2 })]);
+  const lignes = depuis([ligne({ nom: 'Électro Sud' })], [conf({ fournisseur_id: 'k', nom: 'Chaux & Fils', siren: '552100554', iban: IBAN2 })]);
   const trouve = (q) => filtrerFournisseurs(lignes, { ...CRITERES_FOURNISSEURS_VIDES, recherche: q }).map((l) => l.nom);
   test('B4a. nom sans casse ni accents', () => { assert.deepEqual(trouve('electro'), ['Électro Sud']); assert.deepEqual(trouve('SUD élec'), ['Électro Sud']); });
   test('B4b. SIREN', () => { assert.deepEqual(trouve('552100'), ['Chaux & Fils']); });
-  test('B4c. IBAN sans espaces', () => { assert.deepEqual(trouve(IBAN), ['Électro Sud']); });
-  test('B4d. IBAN avec espaces (groupes de 4)', () => { assert.deepEqual(trouve('FR76 3000 6000 0112'), ['Électro Sud']); assert.deepEqual(trouve('FR14 2004 1010'), ['Chaux & Fils']); });
-  test('B4e. rien de trouvé, et recherche vide = tout', () => { assert.deepEqual(trouve('zzzz'), []); assert.equal(trouve('  ').length, 2); });
+  test('B4c. un de ses IBAN, avec ou sans espaces', () => { assert.deepEqual(trouve(IBAN), ['Électro Sud']); assert.deepEqual(trouve('FR14 2004 1010'), ['Chaux & Fils']); });
+  test('B4d. rien de trouvé, et recherche vide = tout', () => { assert.deepEqual(trouve('zzzz'), []); assert.equal(trouve('  ').length, 2); });
 });
 
-describe('B5. filtre par état', () => {
-  const lignes = fusionner(
-    [ligne({ fournisseur_id: 'a' }), ligne({ fournisseur_id: 'b', vu_chez_autre_siren: true }), ligne({ fournisseur_id: 'c', revoque_le: '2026-11-12T00:00:00Z' })], [conf({ fournisseur_id: 'd' })]);
+describe('B5. filtre par état (celui de la pastille du fournisseur)', () => {
+  const lignes = depuis([
+    ligne({ fournisseur_id: 'a', siren: '100000001' }), ligne({ fournisseur_id: 'b', siren: '100000002', iban: IBAN2, vu_chez_autre_siren: true }),
+  ], [conf({ id: 'c4', fournisseur_id: 'd', siren: '100000004', iban: IBAN3 })]);
   const etats = (e) => filtrerFournisseurs(lignes, { recherche: '', etats: e }).map((l) => l.etat).sort();
-  test('B5a. chaque état seul', () => {
-    assert.deepEqual(etats(['a_verifier']), ['a_verifier']); assert.deepEqual(etats(['alerte']), ['alerte']);
-    assert.deepEqual(etats(['revoque']), ['revoque']); assert.deepEqual(etats(['confirme']), ['confirme']);
+  test('B5a. chaque état seul, cumul, aucun = tout', () => {
+    assert.deepEqual(etats(['a_verifier']), ['a_verifier']); assert.deepEqual(etats(['suspect']), ['suspect']); assert.deepEqual(etats(['verifie']), ['verifie']);
+    assert.deepEqual(etats(['suspect', 'verifie']), ['suspect', 'verifie']); assert.equal(etats([]).length, 3);
   });
-  test('B5b. cumul de deux états', () => { assert.deepEqual(etats(['alerte', 'revoque']), ['alerte', 'revoque']); });
-  test('B5c. aucun état coché = tout', () => { assert.equal(etats([]).length, 4); });
-  test('B5d. pastilles et retrait d’un état', () => {
-    const c = { recherche: 'x', etats: ['alerte', 'revoque'] };
-    assert.deepEqual(pastillesFournisseurs(c).map((p) => p.libelle), ['État : À vérifier : alerte', 'État : Confirmation révoquée']);
-    assert.deepEqual(retirerCritereFournisseur(c, { cle: 'etat', valeur: 'alerte', libelle: '' }), { recherche: 'x', etats: ['revoque'] });
+  test('B5b. pastilles et retrait d’un état (mots du lexique)', () => {
+    const c = { recherche: 'x', etats: ['suspect', 'faux'] };
+    assert.deepEqual(pastillesFournisseurs(c).map((p) => p.libelle), ['État : IBAN suspect', 'État : IBAN faux']);
+    assert.deepEqual(retirerCritereFournisseur(c, { cle: 'etat', valeur: 'suspect', libelle: '' }), { recherche: 'x', etats: ['faux'] });
   });
-  test('B5e. les quatre états ont chacun un libellé', () => {
-    assert.deepEqual([...ETATS_FOURNISSEUR], ['a_verifier', 'alerte', 'revoque', 'confirme']);
-    for (const e of ETATS_FOURNISSEUR) assert.ok(LIBELLE_ETAT_FOURNISSEUR[e]);
+  test('B5c. les cinq états ont le mot du lexique', () => {
+    assert.deepEqual([...ETATS_FOURNISSEUR], ['faux', 'suspect', 'a_verifier', 'ancien', 'verifie']);
+    assert.deepEqual(ETATS_FOURNISSEUR.map((e) => LIBELLE_ETAT_FOURNISSEUR[e]), ['IBAN faux', 'IBAN suspect', 'IBAN à vérifier', 'Ancien IBAN', 'IBAN vérifié']);
   });
 });
 
-describe('B6. export des fournisseurs', () => {
-  const lignes = fusionner([ligne({ nom: 'A;B "chez" lui\nligne', nb_factures: 3 }), ligne({ fournisseur_id: 'q', nom: '=CMD()', iban: IBAN2 })], [conf({ fournisseur_id: 'k', nom: 'Chaux' })]);
+describe('I18. export des fournisseurs : une ligne par IBAN, sans l’IBAN', () => {
+  const lignes = depuis([
+    ligne({ nom: 'A;B "chez" lui\nligne', nb_factures: 3 }), ligne({ iban: IBAN2, nb_factures: 1, derniere_facture_le: '2026-11-19T09:00:00Z' }),
+    ligne({ fournisseur_id: 'q', siren: '100000002', nom: '=CMD()', iban: IBAN3 }),
+  ], [conf({ id: 'c5', fournisseur_id: 'k', nom: 'Chaux', siren: '552100554', iban: 'FR7611111222223333344444555' }), conf()]);
   const csv = fournisseursCsv(lignes);
-  test('B6a. en-têtes et une ligne par fournisseur', () => {
-    assert.equal(csv.replace(BOM, '').split('\r\n')[0], ENTETES_FOURNISSEURS.join(';'));
+  const rangs = csv.replace(BOM, '').split('\r\n').filter(Boolean);
+  test('I18a. en-têtes inchangés ; une ligne par IBAN (le fournisseur à deux IBAN a deux lignes)', () => {
+    assert.equal(rangs[0], ENTETES_FOURNISSEURS.join(';'));
     assert.deepEqual([...ENTETES_FOURNISSEURS], ['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture']);
-    assert.equal(csv.replace(BOM, '').split('\r\n').filter(Boolean).length, 4); // en-têtes + 3 fournisseurs
+    assert.equal(rangs.length, 1 + 4);
   });
-  test('B6b. échappement des « ; », guillemets, retours à la ligne et formules', () => {
+  test('I18b. l’état en mots du lexique ; nombre de factures vide pour un IBAN connu seulement par sa vérification', () => {
+    assert.ok(csv.includes(';IBAN vérifié;3;18/11/2026')); assert.ok(csv.includes(';IBAN suspect;1;19/11/2026'));
+    assert.match(csv, /Chaux;552100554;IBAN vérifié;;\r\n/);
+  });
+  test('I18c. échappement des « ; », guillemets, retours à la ligne et formules ; aucun IBAN dans le fichier', () => {
     assert.ok(csv.includes('"A;B ""chez"" lui\nligne"')); assert.ok(csv.includes("'=CMD()"));
+    for (const i of [IBAN, IBAN2, IBAN3]) assert.ok(!csv.includes(i));
+    assert.doesNotMatch(csv, /FR\d\d|DE\d\d/);
   });
-  test('B6c. nombre de factures entier, vide pour une confirmée ; dernière facture en JJ/MM/AAAA', () => {
-    assert.ok(csv.includes(';3;18/11/2026')); assert.match(csv, /Chaux;830825741;Confirmé;;\r\n/);
-  });
-  test('B6d. aucun IBAN dans le fichier', () => {
-    assert.ok(!csv.includes(IBAN)); assert.ok(!csv.includes(IBAN2)); assert.doesNotMatch(csv, /FR\d\d/);
-  });
-  test('B6e. nom du fichier, et date du jour à Paris', () => {
+  test('I18d. nom du fichier, et date du jour à Paris', () => {
     assert.equal(nomFichierFournisseurs('2026-11-23'), 'fournisseurs-2026-11-23.csv');
     assert.equal(dateJourFichier(new Date('2026-11-22T23:30:00Z')), '2026-11-23'); // minuit passé à Paris
     assert.equal(dateJourFichier(new Date('2026-07-01T12:00:00Z')), '2026-07-01');
@@ -163,77 +183,6 @@ describe('B6. export des fournisseurs', () => {
   test('B6g. fichier : BOM, séparateur « ; », fin de ligne Windows ; liste vide = seulement les en-têtes', () => {
     assert.equal(construireCsv(['A', 'B'], [['x', 1.5]]), `${BOM}A;B\r\nx;1,50\r\n`);
     assert.equal(fournisseursCsv([]), `${BOM}${ENTETES_FOURNISSEURS.join(';')}\r\n`);
-  });
-});
-
-describe('B7. le menu « … » respecte etatConfirmation', () => {
-  const a = (o) => actionsLigne(fusionner([ligne(o)], [])[0]);
-  test('B7a. ligne normale : « Confirmer »', () => { assert.deepEqual(a({}), ['confirmer']); });
-  test('B7b. alerte confirmable : « Confirmer quand même »', () => { assert.deepEqual(a({ vu_chez_autre_siren: true }), ['confirmer_quand_meme']); });
-  test('B7c. révoquée : « Reconfirmer quand même »', () => { assert.deepEqual(a({ revoque_le: '2026-11-12T00:00:00Z' }), ['reconfirmer']); });
-  test('B7d. jamais « Confirmer » quand c’est interdit : IBAN confirmé ailleurs, refusée seulement, IBAN invalide', () => {
-    assert.deepEqual(a({ confirme_pour_autre_siren: true }), []); assert.deepEqual(a({ facture_a_confirmer: null, vu_seulement_sur_refusee: true }), []);
-    assert.deepEqual(a({ iban: 'FR7630006000011234567890188' }), []);
-  });
-  test('B7e. cohérent avec etatConfirmation pour toutes les combinaisons', () => {
-    for (const confirme_pour_autre_siren of [false, true]) for (const facture_a_confirmer of ['f', null]) for (const iban of [IBAN, 'FR76']) for (const revoque_le of [null, '2026-11-12T00:00:00Z']) for (const vu_chez_autre_siren of [false, true]) {
-      const l = ligne({ confirme_pour_autre_siren, facture_a_confirmer, iban, revoque_le, vu_chez_autre_siren });
-      assert.equal(actionsLigne(fusionner([l], [])[0]).length > 0, etatConfirmation(l).peutConfirmer);
-    }
-  });
-  test('B7f. une ligne confirmée : « Révoquer »', () => { assert.deepEqual(actionsLigne(fusionner([], [conf()])[0]), ['revoquer']); });
-});
-
-describe('C5. file « fournisseurs à vérifier »', () => {
-  test('C5a. une ligne normale se confirme ; sans facture non refusée, IBAN invalide ou confirmé ailleurs : pas de bouton', () => {
-    assert.deepEqual(etatConfirmation(ligne()), { peutConfirmer: true, direct: true });
-    assert.equal(etatConfirmation(ligne({ facture_a_confirmer: null, vu_seulement_sur_refusee: true })).peutConfirmer, false);
-    assert.equal(etatConfirmation(ligne({ iban: 'FR7630006000011234567890188' })).peutConfirmer, false);
-    assert.equal(etatConfirmation(ligne({ confirme_pour_autre_siren: true })).peutConfirmer, false);
-  });
-  test('C5b. les phrases distinguent révoquée, acceptée jamais confirmée et jamais confirmée', () => {
-    assert.match(phraseLigne(ligne({ revoque_le: '2026-11-20T00:00:00Z' })), /révoquée/);
-    assert.match(phraseLigne(ligne({ a_une_facture_acceptee: true })), /jamais confirmé/);
-    assert.equal(phraseLigne(ligne()), 'Jamais confirmé');
-  });
-  test('C5c. le tri met le confirmable d\'abord, puis le plus récent', () => {
-    const r = trierFile([ligne({ fournisseur_id: 'a', confirme_pour_autre_siren: true }), ligne({ fournisseur_id: 'b', derniere_facture_le: '2026-01-01T00:00:00Z' }), ligne({ fournisseur_id: 'c', derniere_facture_le: '2026-06-01T00:00:00Z' })]);
-    assert.deepEqual(r.map((l) => l.fournisseur_id), ['c', 'b', 'a']);
-  });
-});
-
-describe('C5. corps des écritures', () => {
-  test('C5d. confirmation : le moyen de vérification est obligatoire (3 à 500 caractères), corps limité aux 4 champs', () => {
-    assert.deepEqual(corpsConfirmation(ligne(), '  Appel au numéro connu '), { fournisseur_id: 'fo', iban: IBAN, facture_id: 'f1', moyen_verification: 'Appel au numéro connu' });
-    assert.throws(() => corpsConfirmation(ligne(), ' ab '), /au moins 3/);
-    assert.throws(() => corpsConfirmation(ligne(), 'x'.repeat(501)), /500/);
-    assert.throws(() => corpsConfirmation(ligne({ confirme_pour_autre_siren: true }), 'Appel'), /autre fournisseur/);
-  });
-  test('C5e. révocation : motif obligatoire', () => {
-    assert.deepEqual(corpsRevocation('i1', ' RIB changé '), { id: 'i1', motif: 'RIB changé' });
-    assert.throws(() => corpsRevocation('i1', ''));
-    assert.throws(() => corpsRevocation('', 'motif ok'));
-  });
-  test('C5f. un texte vide ou absent est refusé avec le nom du champ', () => {
-    assert.throws(() => texteObligatoire(undefined, 'Pourquoi ?'), /Pourquoi \? : écris au moins 3 caractères/);
-  });
-});
-
-describe('C5. IBAN révoqué ou vu chez un autre fournisseur', () => {
-  test('C5g. révoqué : pas de bouton direct, alerte avec date et motif', () => {
-    const e = etatConfirmation(ligne({ revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'RIB piraté' }));
-    assert.match(e.peutConfirmer && !e.direct && e.alerte, /révoquée le 20\/11\/2026 : RIB piraté/);
-  });
-  test('C5h. vu chez un autre SIREN : pas de bouton direct non plus', () => {
-    const e = etatConfirmation(ligne({ vu_chez_autre_siren: true }));
-    assert.equal(e.peutConfirmer && e.direct, false);
-  });
-  test('C5i. « confirmer quand même » garde la mention dans le moyen de vérification, texte toujours obligatoire', () => {
-    const rev = ligne({ revoque_le: '2026-11-20T10:00:00Z' });
-    assert.equal(corpsConfirmation(rev, 'Appel au gérant').moyen_verification, 'Reconfirmation après révocation : Appel au gérant');
-    assert.throws(() => corpsConfirmation(rev, ' '));
-    assert.match(corpsConfirmation(ligne({ vu_chez_autre_siren: true }), 'Appel').moyen_verification, /^Confirmation malgré l’alerte/);
-    assert.throws(() => corpsConfirmation(rev, 'x'.repeat(480)), /caractères au plus/);
   });
 });
 

@@ -1,5 +1,6 @@
 // Module Achats « Fournisseurs » : fabrication du fichier CSV (Excel français). LOGIQUE PURE (aucun réseau, aucun écran), testée par node.
 // Séparateur « ; », UTF-8 avec BOM, dates JJ/MM/AAAA. Le fichier ne contient que ce que la personne voit déjà : volontairement SANS coordonnées bancaires (aucun IBAN).
+// PR A15-2 : l'écran montre une ligne par fournisseur ; le fichier garde UNE LIGNE PAR IBAN (sans l'IBAN lui-même), avec son état en mots du lexique IBAN.
 import { dateFr, LIBELLE_ETAT_FOURNISSEUR } from './logique.js';
 
 export const BOM = '\uFEFF';
@@ -30,9 +31,10 @@ const date = (v) => (v ? dateFr(v) : '');
 
 export const ENTETES_FOURNISSEURS = Object.freeze(['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture']);
 
-/** Une ligne par fournisseur affiché ; volontairement SANS coordonnées bancaires (l'export n'en contient jamais). */
-export function fournisseursCsv(lignes) {
-  return construireCsv(ENTETES_FOURNISSEURS, lignes.map((l) => [l.nom, l.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere)]));
+/** Une ligne par IBAN des fournisseurs donnés (lignes de `fournisseursDepuis`) ; volontairement SANS coordonnées bancaires (l'export n'en contient jamais). */
+export function fournisseursCsv(fournisseurs) {
+  const lignes = fournisseurs.flatMap((f) => f.ibans.map((l) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere)]));
+  return construireCsv(ENTETES_FOURNISSEURS, lignes);
 }
 
 export const nomFichierFournisseurs = (jour) => `fournisseurs-${jour}.csv`;

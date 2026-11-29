@@ -1,12 +1,14 @@
-// Module Achats « Fournisseurs » (PR 5) : un test par critère (le nom commence par son numéro), en format ordinateur ET téléphone, avec une capture par point.
-//  F1 la liste (quatre états, compteur, IBAN en groupes de 4) ; F2 les lectures nomment leurs colonnes, sont triées, et n'envoient que le badge à la base ; F3 recherche, filtre par état, pastille, « Tout effacer » ;
-//  F4 tri mémorisé ; F5 confirmer un IBAN (ticket à usage unique, corps exact, texte obligatoire) ; F6 révoquer ; F7 cas d'erreur : le serveur refuse, la saisie reste ; F8 cas vide ;
-//  F9 cas d'erreur de lecture + « Réessayer » ; F10 export CSV sans IBAN ; F11 Réglages > Achats > Sauvegarde ; F12 pas de défilement horizontal ; F13 accès non réglé, aucune donnée affichée.
+// Module Achats « Fournisseurs » (refonte PR A15-2) : un test par critère (le nom commence par son numéro), en format ordinateur ET téléphone, avec une capture par point.
+//  I10 une ligne par fournisseur (IBAN montré en groupes de 4, pastille, « + N autres » qui déplie ses IBAN, compteur) ; I11 cadre rouge des IBAN suspects ;
+//  I12 « J'ai vérifié / J'ai appelé » : la porte (iban_exact, iban_faux), jamais un webhook ni un e-mail, réponse obligatoire, refus dit dans la fenêtre ;
+//  I15 téléphone sans défilement horizontal ; I17 cas vide et cas d'erreur ; F2 lectures ; F3 recherche et filtre ; F4 tri ; F10/F11 export ; F13 accès non réglé.
 // Le réseau est SIMULÉ par le crochet d'émulateurs (window.__accesBase, voir js/os/acces-base.js) : aucun appel réseau réel. Adresses construites dans le test (aucune adresse d'exemple dans l'appli).
+// La connexion est celle d'une base « porte » (Cloud SQL) : les gestes partent vers /action/<nom> de la base, avec le badge. La maison de Jérôme (Supabase) est testée par
+// tests/e2e/achatsfactures-appli.spec.js (I16, adresse .supabase.co inventée) et tests/actions-metier.test.js (I16).
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, allerA, attendreCalme, ecrireDocument, estTelephone, ouvrirSectionReglages } from './outils.js';
-import { jeuDemo } from '../fixtures/achats/fournisseurs.js';
+import { jeuDemo, IBAN, IBAN2 } from '../fixtures/achats/fournisseurs.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -17,12 +19,9 @@ const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemi
 const FICHE = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: { actions: https('hook.exemple.test', '/actions') } });
 const ROUTE = 'achatsfournisseurs/liste';
 const ligne = (page, cle) => page.locator(`tr.ligne-liste[data-cle="${cle}"]`);
-const CLE_ACIERS = 'f-aciers|FR7630006000011234567890189';
-const CLE_NEGOCE = 'f-negoce|FR1420041010050500013M02606';
-const CLE_BETON = 'f-beton|DE89370400440532013000';
-const CLE_QUINC = 'f-quinc|FR7611111222223333344444555';
+const etatDe = (page, cle) => ligne(page, cle).locator('.col-etat [data-role="pastille-iban"]');
 
-/** Pose la connexion (réglages enregistrés) et le faux réseau de la base AVANT l'ouverture de l'appli. `jeu` : { file, confirmations, fournisseurs }. */
+/** Pose la connexion (réglages enregistrés) et le faux réseau de la base AVANT l'ouverture de l'appli. `jeu` : { file, confirmations, fournisseurs, faux? } ; sans `faux`, la table des IBAN faux n'existe pas (404). */
 async function poserBase(page, jeu = jeuDemo(), claims = { role: 'authenticated', espace_base: 'espace-essai' }) {
   await ecrireDocument('base_parametres/connexion', FICHE());
   await page.addInitScript(([donnees, c]) => {
@@ -50,27 +49,31 @@ async function poserBase(page, jeu = jeuDemo(), claims = { role: 'authenticated'
           if (u.pathname.endsWith('/fournisseurs_a_verifier')) return pageDe(etat.file);
           if (u.pathname.endsWith('/ibans_confirmes')) return pageDe(etat.confirmations);
           if (u.pathname.endsWith('/fournisseurs')) return pageDe(etat.fournisseurs);
-          // IBAN faux (019 pas installée) : la porte répond 404 avec le code relation_inconnue (seul cas, avec 403 lecture_refusee, lu comme « liste vide »).
-          if (u.pathname === '/rest/v1/ibans_faux') return rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
+          // IBAN faux : sans `faux` dans le jeu, la table n'existe pas (la porte répond 404 relation_inconnue, lu comme « liste vide »).
+          if (u.pathname === '/rest/v1/ibans_faux') return etat.faux ? pageDe(etat.faux) : rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
           return rep(404, { message: 'inconnu' });
         }
-        // Webhook des actions métier.
-        if (window.__mode.action === 'refus') return rep(409, { ok: false, erreur: 'Cet IBAN est déjà confirmé pour un autre fournisseur.' });
-        if (corps.action === 'confirmer_iban') {
-          const i = etat.file.findIndex((l) => l.fournisseur_id === corps.fournisseur_id && l.iban === corps.iban);
-          if (i >= 0) {
-            const l = etat.file.splice(i, 1)[0];
-            etat.confirmations.unshift({ id: `ic-${compteur}`, fournisseur_id: l.fournisseur_id, siren: l.siren, iban: l.iban, facture_id: corps.facture_id, moyen_verification: corps.moyen_verification, confirme_par: 'a@b.fr', confirme_le: '2026-11-24T10:00:00Z', revoque_le: null, motif_revocation: null });
+        // Les gestes IBAN : la porte de la base (/action/<nom>), comme les vraies actions iban_exact, iban_faux, iban_change (migration 019).
+        if (u.hostname === 'base.exemple.test' && u.pathname.startsWith('/action/')) {
+          compteur += 1;
+          if (window.__mode.action === 'refus') return rep(409, { code: 'iban_deja_confirme_ailleurs', message: 'Cet IBAN est déjà vérifié pour un autre fournisseur : appelle avant toute chose.' });
+          const nom = u.pathname.slice('/action/'.length);
+          if (nom === 'iban_exact') {
+            const l = etat.file.find((x) => x.fournisseur_id === corps.fournisseur_id && x.iban === corps.iban) || {};
+            etat.confirmations.unshift({ id: `ic-${compteur}`, fournisseur_id: corps.fournisseur_id, siren: l.siren, iban: corps.iban, facture_id: corps.facture_id, moyen_verification: corps.reponse, confirme_par: 'a@b.fr', confirme_le: '2026-11-24T10:00:00Z', revoque_le: null, motif_revocation: null });
+            return rep(200, { ok: true, existait: false });
           }
-          return rep(200, { ok: true, existait: false });
-        }
-        if (corps.action === 'revoquer_iban') {
-          const i = etat.confirmations.findIndex((x) => x.id === corps.id);
-          if (i >= 0) {
-            const x = etat.confirmations.splice(i, 1)[0];
-            etat.file.push({ fournisseur_id: x.fournisseur_id, siren: x.siren, nom: (etat.fournisseurs.find((f) => f.id === x.fournisseur_id) || {}).nom || null, iban: x.iban, nb_factures: 1, derniere_facture_le: '2026-11-01T09:00:00Z', a_une_facture_acceptee: false, vu_seulement_sur_refusee: false, facture_a_confirmer: x.facture_id, revoque_le: '2026-11-24T11:00:00Z', motif_revocation: corps.motif, confirme_pour_autre_siren: false, vu_chez_autre_siren: false });
+          if (nom === 'iban_faux') {
+            const l = etat.file.find((x) => x.fournisseur_id === corps.fournisseur_id && x.iban === corps.iban) || {};
+            (etat.faux = etat.faux || []).unshift({ id: `if-${compteur}`, fournisseur_id: corps.fournisseur_id, siren: l.siren, iban: corps.iban, reponse: corps.reponse, declare_par: 'a@b.fr', declare_le: '2026-11-24T10:00:00Z' });
+            return rep(200, { ok: true });
           }
-          return rep(200, { ok: true });
+          if (nom === 'iban_change') {
+            const x = etat.confirmations.find((v) => v.id === corps.id);
+            if (x) Object.assign(x, { revoque_le: '2026-11-24T11:00:00Z', motif_revocation: corps.motif, motif_revocation_type: 'iban_change' });
+            return rep(200, { ok: true });
+          }
+          return rep(404, { code: 'action_inconnue', message: 'Action inconnue.' });
         }
         return rep(200, { ok: false });
       },
@@ -80,25 +83,165 @@ async function poserBase(page, jeu = jeuDemo(), claims = { role: 'authenticated'
 const ouvrir = async (page) => { await connecter(page, undefined, { route: ROUTE }); await expect(page.locator('tr.ligne-liste').first()).toBeVisible(); };
 const requetes = (page) => page.evaluate(() => window.__requetes);
 const compteur = (page) => page.locator('.compteur-liste');
+/** Aucun webhook, aucun ticket, aucun envoi d'e-mail : seulement la porte. */
+const horsPorte = async (page) => (await requetes(page)).filter((r) => r.hote === 'hook.exemple.test' || r.chemin.includes('demander_ticket') || /courriel|email|mail/i.test(r.chemin));
 
-test('F1 la liste montre un IBAN par ligne, avec son état en texte, le compteur et l\'IBAN en groupes de 4 (ordinateur et téléphone)', async ({ page }, info) => {
+test('I10 une ligne par fournisseur : l’IBAN montré en groupes de 4, l’état en mots du lexique, « + 1 autre » qui déplie ses IBAN, et le compteur', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   await expect(page.getByRole('heading', { name: 'Fournisseurs', level: 1 })).toBeVisible();
-  await expect(compteur(page)).toHaveText('4 IBAN · 3 à vérifier · 1 confirmé');
+  await expect(compteur(page)).toHaveText('4 fournisseurs · 2 IBAN suspects · 1 IBAN à vérifier');
   await expect(page.locator('tr.ligne-liste')).toHaveCount(4);
-  await expect(ligne(page, CLE_ACIERS).locator('[data-role="etat"]')).toHaveText('À vérifier');
-  await expect(ligne(page, CLE_NEGOCE).locator('[data-role="etat"]')).toHaveText('À vérifier : alerte');
-  await expect(ligne(page, CLE_BETON).locator('[data-role="etat"]')).toHaveText('Confirmation révoquée');
-  await expect(ligne(page, CLE_QUINC).locator('[data-role="etat"]')).toHaveText('Confirmé');
-  await expect(ligne(page, CLE_ACIERS)).toContainText('FR76 3000 6000 0112 3456 7890 189');
-  await expect(ligne(page, CLE_ACIERS)).toContainText('Aciers Exemple');
-  await expect(ligne(page, CLE_BETON)).toContainText('Confirmation révoquée le 01/11/2026 : RIB changé');
-  await expect(ligne(page, CLE_QUINC)).toContainText('Quincaillerie Fictive'); // le nom d'une confirmée vient de la table des fournisseurs
-  await capturer(page, info, 'F1-liste');
+  // Le plus à risque d'abord.
+  await expect(page.locator('tr.ligne-liste .cellule-nom')).toHaveText(['Quincaillerie Fictive', 'Négoce Démo', 'Aciers Exemple', 'Béton Démo']);
+  await expect(etatDe(page, 'f-aciers')).toHaveText('IBAN à vérifier');
+  await expect(etatDe(page, 'f-negoce')).toHaveText('IBAN suspect');
+  await expect(ligne(page, 'f-negoce').locator('[data-role="raison"]')).toHaveText('Cet IBAN apparaît aussi sur la facture d’un autre fournisseur');
+  await expect(etatDe(page, 'f-beton')).toHaveText('Ancien IBAN');
+  await expect(ligne(page, 'f-beton').locator('[data-role="raison"]')).toHaveText('Le fournisseur a changé d’IBAN le 01/11/2026');
+  await expect(etatDe(page, 'f-quinc')).toHaveText('IBAN suspect');
+  await expect(ligne(page, 'f-aciers').locator('[data-role="iban-montre"]')).toHaveText('FR76 3000 6000 0112 3456 7890 189');
+  // Quincaillerie : l'IBAN montré est le vérifié ; « + 1 autre » déplie ses deux IBAN, chacun avec sa pastille.
+  await expect(ligne(page, 'f-quinc').locator('[data-role="iban-montre"]')).toHaveText('NL91 ABNA 0417 1643 00');
+  const autres = ligne(page, 'f-quinc').locator('[data-action="autres-iban"]');
+  await expect(autres).toHaveText('+ 1 autre');
+  await expect(autres).toHaveAttribute('aria-expanded', 'false');
+  await expect(ligne(page, 'f-aciers').locator('[data-action="autres-iban"]')).toHaveCount(0);
+  await capturer(page, info, 'I10-liste');
+  await autres.click();
+  const liste = page.locator('[data-role="ibans-fournisseur"]');
+  await expect(liste.locator('li')).toHaveCount(2);
+  await expect(liste.locator('li[data-etat="suspect"]')).toContainText('BE68 5390 0754 7034');
+  await expect(liste.locator('li[data-etat="suspect"]')).toContainText('Ce n’est pas l’IBAN vérifié de ce fournisseur');
+  await expect(liste.locator('li[data-etat="verifie"] [data-role="pastille-iban"]')).toHaveText('IBAN vérifié');
+  await expect(liste.locator('li[data-etat="verifie"]')).toContainText('vérifié le 10/11/2026');
+  await expect(liste.locator('li[data-etat="verifie"] [data-action="verifier-iban"]')).toHaveCount(0);
+  await expect(ligne(page, 'f-quinc').locator('[data-action="autres-iban"]')).toHaveAttribute('aria-expanded', 'true');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'I10-autres-deplies');
+  // Le mot « Confirmer » et ses cousins n'apparaissent nulle part.
+  await expect(page.locator('.page-fournisseurs')).not.toContainText(/confirm|révoqu|retir/i);
 });
 
-test('F2 les lectures nomment leurs colonnes, sont triées, ne contiennent aucune étoile et n\'envoient que le badge à la base ; les fournisseurs portent leur nom', async ({ page }) => {
+test('I11 le cadre rouge « IBAN suspects » est en haut, un élément par IBAN suspect avec sa raison et son bouton ; il ne suit pas les filtres', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  const cadre = page.locator('[data-role="cadre-suspects"]');
+  await expect(cadre).toBeVisible();
+  await expect(cadre.getByRole('heading', { name: 'IBAN suspects' })).toBeVisible();
+  await expect(cadre.locator('li')).toHaveCount(2);
+  await expect(cadre.locator('li[data-cle="f-negoce"] [data-role="raison"]')).toHaveText('Cet IBAN apparaît aussi sur la facture d’un autre fournisseur');
+  await expect(cadre.locator('li[data-cle="f-quinc"]')).toContainText('BE68 5390 0754 7034');
+  await expect(cadre.locator('li[data-cle="f-quinc"] [data-role="raison"]')).toHaveText('Ce n’est pas l’IBAN vérifié de ce fournisseur');
+  await expect(cadre.locator('[data-action="verifier-iban"]')).toHaveCount(2);
+  // Le cadre vient avant la liste.
+  expect(await page.evaluate(() => { const c = document.querySelector('[data-role="cadre-suspects"]'); const t = document.querySelector('table'); return Boolean(c.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING); })).toBe(true);
+  await capturer(page, info, 'I11-cadre-suspects');
+  await page.getByRole('searchbox', { name: 'Rechercher un fournisseur' }).fill('Aciers');
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(1);
+  await expect(cadre.locator('li')).toHaveCount(2);
+});
+
+test('I11 sans IBAN suspect, pas de cadre rouge', async ({ page }) => {
+  const jeu = jeuDemo();
+  jeu.file = jeu.file.filter((l) => l.fournisseur_id === 'f-aciers');
+  await poserBase(page, jeu);
+  await ouvrir(page);
+  await expect(page.locator('[data-role="cadre-suspects"]')).toBeHidden();
+});
+
+test('I12 « J’ai vérifié / J’ai appelé » puis « L’IBAN est exact » : réponse obligatoire, la porte iban_exact avec le badge, sans webhook ni e-mail ; la ligne passe à « IBAN vérifié »', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await ligne(page, 'f-aciers').locator('[data-action="verifier-iban"]').click();
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre).toContainText('J’ai vérifié / J’ai appelé');
+  await expect(fenetre).toContainText('Aciers Exemple');
+  await expect(fenetre).toContainText('900000001');
+  await expect(fenetre.locator('[data-role="iban-complet"]')).toHaveText('FR76 3000 6000 0112 3456 7890 189');
+  await expect(fenetre.locator('[data-action="iban-exact"]')).toHaveText('L’IBAN est exact');
+  await expect(fenetre.locator('[data-action="iban-faux"]')).toHaveText('L’IBAN est faux');
+  await capturer(page, info, 'I12-fenetre-choix');
+  await fenetre.locator('[data-action="iban-exact"]').click();
+  await expect(fenetre).toContainText('Qui as-tu appelé, et à quel numéro ?');
+  const champ = fenetre.locator('[data-champ="reponse-iban"]');
+  const valider = fenetre.locator('[data-action="valider-iban-exact"]');
+  await champ.fill('ab');
+  await expect(valider).toBeDisabled();
+  await champ.fill('  Standard du fournisseur, numéro de l’annuaire ');
+  await expect(valider).toBeEnabled();
+  await capturer(page, info, 'I12-fenetre-question');
+  await valider.click();
+  await expect(page.locator('.toast')).toContainText('IBAN vérifié');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(etatDe(page, 'f-aciers')).toHaveText('IBAN vérifié');
+  await expect(compteur(page)).toHaveText('4 fournisseurs · 2 IBAN suspects · 0 IBAN à vérifier');
+  const envois = (await requetes(page)).filter((r) => r.chemin.startsWith('/action/'));
+  expect(envois).toHaveLength(1);
+  expect(envois[0].hote).toBe('base.exemple.test');
+  expect(envois[0].chemin).toBe('/action/iban_exact');
+  expect(envois[0].corps).toEqual({ fournisseur_id: 'f-aciers', iban: IBAN, facture_id: 'fa-1', reponse: 'Standard du fournisseur, numéro de l’annuaire' });
+  expect(envois[0].autorisation).toBe('Bearer jeton-fictif');
+  expect(await horsPorte(page)).toEqual([]);
+  await capturer(page, info, 'I12-verifie');
+});
+
+test('I12 « L’IBAN est faux » depuis le cadre rouge : la porte iban_faux, aucun e-mail ; l’IBAN passe à « IBAN faux »', async ({ page }, info) => {
+  await poserBase(page, { ...jeuDemo(), faux: [] });
+  await ouvrir(page);
+  await page.locator('[data-role="cadre-suspects"] li[data-cle="f-negoce"] [data-action="verifier-iban"]').click();
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre.locator('[data-role="raison-iban"]')).toHaveText('Cet IBAN apparaît aussi sur la facture d’un autre fournisseur');
+  await fenetre.locator('[data-action="iban-faux"]').click();
+  await expect(fenetre).toContainText('Pourquoi cet IBAN est-il faux ?');
+  await fenetre.locator('[data-champ="reponse-iban"]').fill('Le fournisseur ne connaît pas ce compte');
+  await capturer(page, info, 'I12-fenetre-faux');
+  await fenetre.locator('[data-action="valider-iban-faux"]').click();
+  await expect(page.locator('.toast')).toContainText('IBAN faux : c’est noté');
+  await expect(etatDe(page, 'f-negoce')).toHaveText('IBAN faux');
+  const envois = (await requetes(page)).filter((r) => r.chemin.startsWith('/action/'));
+  expect(envois.map((r) => r.chemin)).toEqual(['/action/iban_faux']);
+  expect(envois[0].corps).toEqual({ fournisseur_id: 'f-negoce', iban: IBAN2, reponse: 'Le fournisseur ne connaît pas ce compte', facture_id: 'fa-2' });
+  expect(await horsPorte(page)).toEqual([]);
+  await capturer(page, info, 'I12-faux');
+});
+
+test('I12 cas d’erreur : la base refuse ; son message est dit dans la fenêtre, la réponse reste, rien ne change', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await page.evaluate(() => { window.__mode.action = 'refus'; });
+  await ligne(page, 'f-aciers').locator('[data-action="verifier-iban"]').click();
+  const fenetre = page.getByRole('dialog');
+  await fenetre.locator('[data-action="iban-exact"]').click();
+  await fenetre.locator('[data-champ="reponse-iban"]').fill('Appel au numéro connu');
+  await fenetre.locator('[data-action="valider-iban-exact"]').click();
+  await expect(fenetre.locator('[data-erreur="fenetre"]')).toHaveText('Cet IBAN est déjà vérifié pour un autre fournisseur : appelle avant toute chose.');
+  await expect(fenetre.locator('[data-champ="reponse-iban"]')).toHaveValue('Appel au numéro connu');
+  await expect(fenetre.locator('[data-action="valider-iban-exact"]')).toBeEnabled();
+  await capturer(page, info, 'I12-refus');
+  await fenetre.locator('[data-action="retour-iban"]').click();
+  await page.getByRole('dialog').locator('[data-action="annuler-iban"]').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(etatDe(page, 'f-aciers')).toHaveText('IBAN à vérifier');
+});
+
+test('I15 pas de défilement horizontal : liste dépliée, cadre rouge et fenêtre ouverte (ordinateur et téléphone)', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await ligne(page, 'f-quinc').locator('[data-action="autres-iban"]').click();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await ligne(page, 'f-negoce').locator('[data-action="verifier-iban"]').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'I15-fenetre-ouverte');
+  if (estTelephone(page)) {
+    const boite = await page.getByRole('dialog').boundingBox();
+    expect(boite.width).toBeLessThanOrEqual(page.viewportSize().width + 1);
+  }
+});
+
+test('F2 les lectures nomment leurs colonnes, sont triées, ne contiennent aucune étoile et n\'envoient que le badge à la base', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
   const lectures = (await requetes(page)).filter((r) => r.chemin.startsWith('/rest/v1/') && !r.chemin.includes('/rpc/'));
@@ -114,36 +257,36 @@ test('F2 les lectures nomment leurs colonnes, sont triées, ne contiennent aucun
   for (const r of lectures) { expect(r.requete.select).not.toContain('*'); expect(r.methode).toBe('GET'); expect(r.autorisation).toBe('Bearer jeton-fictif'); }
 });
 
-test('F3 la recherche cherche dans le nom, le SIREN et l\'IBAN (avec ou sans espaces) ; le filtre par état pose une pastille ; « Tout effacer » rend tout', async ({ page }, info) => {
+test('F3 la recherche cherche dans le nom, le SIREN et les IBAN (avec ou sans espaces) ; le filtre par état pose une pastille ; « Tout effacer » rend tout', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   const recherche = page.getByRole('searchbox', { name: 'Rechercher un fournisseur' });
   await recherche.fill('negoce');
   await expect(page.locator('tr.ligne-liste')).toHaveCount(1);
-  await expect(compteur(page)).toHaveText('1 sur 4 IBAN · 3 à vérifier · 1 confirmé');
+  await expect(compteur(page)).toHaveText('1 sur 4 fournisseurs · 2 IBAN suspects · 1 IBAN à vérifier');
   await recherche.fill('FR76 3000 6000 0112');
   await expect(page.locator('tr.ligne-liste')).toHaveCount(1);
-  await expect(ligne(page, CLE_ACIERS)).toBeVisible();
+  await expect(ligne(page, 'f-aciers')).toBeVisible();
+  await recherche.fill('BE68 5390'); // l'autre IBAN de la Quincaillerie (pas celui montré)
+  await expect(ligne(page, 'f-quinc')).toBeVisible();
   await recherche.fill('900000003');
-  await expect(ligne(page, CLE_BETON)).toBeVisible();
-  // Rien ne correspond : cas « sans résultat » avec « Tout effacer ».
+  await expect(ligne(page, 'f-beton')).toBeVisible();
   await recherche.fill('zzzz');
   await expect(page.locator('[data-etat="sans-resultat"]')).toContainText('Aucun fournisseur ne correspond à ta recherche.');
   await capturer(page, info, 'F3-sans-resultat');
   await page.locator('[data-action="tout-effacer"]').click();
   await expect(page.locator('tr.ligne-liste')).toHaveCount(4);
   await expect(recherche).toHaveValue('');
-  // Filtre par état.
   await page.locator('[data-action="filtres"]').click();
   const fenetre = page.getByRole('dialog');
-  await fenetre.getByLabel('Confirmé', { exact: true }).check();
-  await fenetre.getByLabel('Confirmation révoquée').check();
+  await fenetre.getByLabel('IBAN suspect', { exact: true }).check();
+  await fenetre.getByLabel('Ancien IBAN', { exact: true }).check();
   await fenetre.getByRole('button', { name: 'Appliquer' }).click();
-  await expect(page.locator('tr.ligne-liste')).toHaveCount(2);
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(3);
   await expect(page.locator('.pastille-filtre')).toHaveCount(2);
   await expect(page.locator('[data-action="filtres"] .compteur-filtres')).toHaveText('2');
   await capturer(page, info, 'F3-filtre-etat');
-  await page.getByRole('button', { name: 'Retirer le filtre : État : Confirmé' }).click();
+  await page.getByRole('button', { name: 'Retirer le filtre : État : IBAN suspect' }).click();
   await expect(page.locator('tr.ligne-liste')).toHaveCount(1);
   await page.locator('[data-action="filtres"]').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Tout effacer' }).click();
@@ -165,135 +308,44 @@ test('F4 le tri « Nom » range les fournisseurs, la flèche inverse le sens, et
   expect(await noms()).toEqual(['Quincaillerie Fictive', 'Négoce Démo', 'Béton Démo', 'Aciers Exemple']);
 });
 
-test('F5 confirmer un IBAN : le texte est obligatoire, l\'action part avec un ticket neuf (jamais le badge) et le corps exact, la ligne passe à « Confirmé »', async ({ page }, info) => {
-  await poserBase(page);
-  await ouvrir(page);
-  await ligne(page, CLE_ACIERS).locator('[data-action="menu-fournisseur"]').click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Confirmer']);
-  await page.getByRole('menuitem', { name: 'Confirmer', exact: true }).click();
-  const formulaire = page.locator('[data-role="formulaire-iban"]');
-  await expect(formulaire).toContainText('Aciers Exemple · SIREN 900000001');
-  await expect(formulaire).toContainText('IBAN FR76 3000 6000 0112 3456 7890 189');
-  await capturer(page, info, 'F5-formulaire');
-  // Texte trop court : message français, rien n'est envoyé.
-  await formulaire.getByRole('textbox').fill('ab');
-  await formulaire.getByRole('button', { name: 'Confirmer cet IBAN' }).click();
-  await expect(formulaire.locator('[data-role="erreur-action"]')).toHaveText('Comment as-tu vérifié cet IBAN ? : écris au moins 3 caractères.');
-  expect((await requetes(page)).filter((r) => r.hote === 'hook.exemple.test')).toHaveLength(0);
-  await formulaire.getByRole('textbox').fill('  Appel au numéro connu ');
-  await formulaire.getByRole('button', { name: 'Confirmer cet IBAN' }).click();
-  await expect(page.locator('.toast')).toContainText('IBAN confirmé');
-  await expect(ligne(page, CLE_ACIERS).locator('[data-role="etat"]')).toHaveText('Confirmé');
-  await expect(ligne(page, CLE_ACIERS)).toContainText('Vérifié : Appel au numéro connu');
-  await expect(compteur(page)).toHaveText('4 IBAN · 2 à vérifier · 2 confirmés');
-  await expect(page.locator('[data-role="formulaire-iban"]')).toHaveCount(0);
-  const envoi = (await requetes(page)).filter((r) => r.hote === 'hook.exemple.test');
-  expect(envoi).toHaveLength(1);
-  expect(envoi[0].corps).toEqual({ action: 'confirmer_iban', fournisseur_id: 'f-aciers', iban: 'FR7630006000011234567890189', facture_id: 'fa-1', moyen_verification: 'Appel au numéro connu' });
-  expect(envoi[0].autorisation).toBe('Bearer ticket-1'); // un ticket à usage unique, jamais le badge de connexion
-  await capturer(page, info, 'F5-confirme');
-});
-
-test('F5 « Confirmer quand même » (alerte) et « Reconfirmer quand même » (révoqué) : l\'alerte est écrite et la mention part avec le texte', async ({ page }) => {
-  await poserBase(page);
-  await ouvrir(page);
-  await ligne(page, CLE_NEGOCE).locator('[data-action="menu-fournisseur"]').click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Confirmer quand même']);
-  await page.getByRole('menuitem').click();
-  const formulaire = page.locator('[data-role="formulaire-iban"]');
-  await expect(formulaire).toContainText('appelle avant de le confirmer');
-  await formulaire.getByRole('textbox').fill('Appel au gérant');
-  await formulaire.getByRole('button', { name: 'Confirmer quand même' }).click();
-  await expect(ligne(page, CLE_NEGOCE).locator('[data-role="etat"]')).toHaveText('Confirmé');
-  await ligne(page, CLE_BETON).locator('[data-action="menu-fournisseur"]').click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Reconfirmer quand même']);
-  await page.getByRole('menuitem').click();
-  await page.locator('[data-role="formulaire-iban"]').getByRole('textbox').fill('RIB papier reçu');
-  await page.locator('[data-role="formulaire-iban"]').getByRole('button', { name: 'Confirmer quand même' }).click();
-  await expect(ligne(page, CLE_BETON).locator('[data-role="etat"]')).toHaveText('Confirmé');
-  const envois = (await requetes(page)).filter((r) => r.hote === 'hook.exemple.test').map((r) => r.corps.moyen_verification);
-  expect(envois[0]).toBe('Confirmation malgré l’alerte (IBAN vu chez un autre fournisseur) : Appel au gérant');
-  expect(envois[1]).toBe('Reconfirmation après révocation : RIB papier reçu');
-});
-
-test('F6 révoquer une confirmation : le motif est obligatoire, la ligne repasse en « Confirmation révoquée » avec son motif', async ({ page }, info) => {
-  await poserBase(page);
-  await ouvrir(page);
-  await ligne(page, CLE_QUINC).locator('[data-action="menu-fournisseur"]').click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Révoquer']);
-  await page.getByRole('menuitem').click();
-  const formulaire = page.locator('[data-role="formulaire-iban"]');
-  await expect(formulaire).toContainText('Pourquoi révoquer cette confirmation ? (obligatoire)');
-  await formulaire.getByRole('button', { name: 'Révoquer' }).click();
-  await expect(formulaire.locator('[data-role="erreur-action"]')).toHaveText('Pourquoi révoquer cette confirmation ? : écris au moins 3 caractères.');
-  await capturer(page, info, 'F6-formulaire');
-  await formulaire.getByRole('textbox').fill('RIB changé');
-  await formulaire.getByRole('button', { name: 'Révoquer' }).click();
-  await expect(page.locator('.toast')).toContainText('Confirmation révoquée');
-  await expect(ligne(page, CLE_QUINC).locator('[data-role="etat"]')).toHaveText('Confirmation révoquée');
-  await expect(ligne(page, CLE_QUINC)).toContainText('motif : RIB changé');
-  const envoi = (await requetes(page)).filter((r) => r.hote === 'hook.exemple.test');
-  expect(envoi[0].corps).toEqual({ action: 'revoquer_iban', id: 'ic-1', motif: 'RIB changé' });
-});
-
-test('F7 cas d\'erreur : le serveur refuse la confirmation : son message s\'affiche sous le formulaire, la saisie reste et rien ne change', async ({ page }, info) => {
-  await poserBase(page);
-  await ouvrir(page);
-  await page.evaluate(() => { window.__mode.action = 'refus'; });
-  await ligne(page, CLE_ACIERS).locator('[data-action="menu-fournisseur"]').click();
-  await page.getByRole('menuitem').click();
-  const formulaire = page.locator('[data-role="formulaire-iban"]');
-  await formulaire.getByRole('textbox').fill('Appel au numéro connu');
-  await formulaire.getByRole('button', { name: 'Confirmer cet IBAN' }).click();
-  await expect(formulaire.locator('[data-role="erreur-action"]')).toHaveText('Cet IBAN est déjà confirmé pour un autre fournisseur.');
-  await expect(page.locator('[data-role="erreur-envoi"]')).toHaveText('Cet IBAN est déjà confirmé pour un autre fournisseur.');
-  await expect(formulaire.getByRole('textbox')).toHaveValue('Appel au numéro connu');
-  await expect(formulaire.getByRole('button', { name: 'Confirmer cet IBAN' })).toBeEnabled();
-  await expect(ligne(page, CLE_ACIERS).locator('[data-role="etat"]')).toHaveText('À vérifier');
-  await capturer(page, info, 'F7-refus');
-  await formulaire.getByRole('button', { name: 'Annuler' }).click();
-  await expect(page.locator('[data-role="formulaire-iban"]')).toHaveCount(0);
-});
-
-test('F8 cas vide : aucune ligne dans la base : la phrase qui explique d\'où viennent les fournisseurs, sans tableau ni barre', async ({ page }, info) => {
+test('I17 cas vide : aucune ligne dans la base : la phrase qui explique d\'où viennent les fournisseurs, sans tableau, sans barre ni cadre', async ({ page }, info) => {
   await poserBase(page, { file: [], confirmations: [], fournisseurs: [] });
   await connecter(page, undefined, { route: ROUTE });
   await expect(page.locator('[data-etat="vide"]')).toContainText('Aucun IBAN de fournisseur pour l’instant. Ils apparaissent quand une facture dont le fournisseur est identifié est lue.');
   await expect(page.locator('table')).toHaveCount(0);
   await expect(page.getByRole('searchbox')).toBeHidden();
+  await expect(page.locator('[data-role="cadre-suspects"]')).toBeHidden();
   expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'F8-vide');
+  await capturer(page, info, 'I17-vide');
 });
 
-test('F9 cas d\'erreur : une panne de la base à l\'ouverture donne un message clair, et « Réessayer » relit', async ({ page }, info) => {
+test('I17 cas d\'erreur : une panne de la base à l\'ouverture donne un message clair, et « Réessayer » relit', async ({ page }, info) => {
   test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la base simulée répond par une erreur serveur' });
   await poserBase(page);
   await page.addInitScript(() => { window.__mode = { lecture: 'panne' }; });
   await connecter(page, undefined, { route: ROUTE, attendreAccueil: true });
   await expect(page.locator('[data-etat="erreur"]')).toContainText('Impossible de charger les fournisseurs. Vérifie ta connexion, puis réessaie.');
   expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'F9-erreur');
+  await capturer(page, info, 'I17-erreur');
   await page.evaluate(() => { window.__mode.lecture = null; });
   await page.locator('[data-action="reessayer"]').click();
   await expect(page.locator('tr.ligne-liste')).toHaveCount(4);
 });
 
-test('F10 « Exporter » télécharge la liste affichée en CSV (séparateur « ; », accents) : jamais d\'IBAN dans le fichier', async ({ page }) => {
+test('I18 « Exporter » télécharge la liste affichée en CSV : une ligne par IBAN, l’état en mots du lexique, jamais d\'IBAN dans le fichier', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
-  await page.getByRole('searchbox', { name: 'Rechercher un fournisseur' }).fill('Démo');
-  await expect(page.locator('tr.ligne-liste')).toHaveCount(2);
+  await page.getByRole('searchbox', { name: 'Rechercher un fournisseur' }).fill('i');
   const [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-fournisseurs"]').click()]);
   expect(telechargement.suggestedFilename()).toMatch(/^fournisseurs-\d{4}-\d{2}-\d{2}\.csv$/);
   const contenu = await readFile(await telechargement.path(), 'utf8');
   expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture\r\n')).toBe(true);
-  expect(contenu).toContain('Négoce Démo;900000002;À vérifier : alerte;2;15/11/2026');
-  expect(contenu).toContain('Béton Démo;900000003;Confirmation révoquée;1;02/10/2026');
-  expect(contenu).not.toContain('Aciers Exemple');
-  expect(contenu).not.toMatch(/FR\d\d|DE\d\d/);
+  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN suspect;1;22/11/2026');
+  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN vérifié;;');
+  expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
 });
 
-test('F11 Réglages > Achats : la section « Sauvegarde des fournisseurs » télécharge la liste complète', async ({ page }, info) => {
+test('F11 Réglages > Achats : la section « Sauvegarde des fournisseurs » télécharge la liste complète (une ligne par IBAN)', async ({ page }, info) => {
   await poserBase(page);
   await connecter(page, undefined, { route: 'reglages' });
   await attendreCalme(page);
@@ -304,20 +356,8 @@ test('F11 Réglages > Achats : la section « Sauvegarde des fournisseurs » tél
   const [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-achatsfournisseurs"]').click()]);
   expect(telechargement.suggestedFilename()).toMatch(/^fournisseurs-\d{4}-\d{2}-\d{2}\.csv$/);
   const contenu = await readFile(await telechargement.path(), 'utf8');
-  expect(contenu.split('\r\n').filter(Boolean)).toHaveLength(5); // en-têtes + 4 fournisseurs
-  expect(contenu).toContain('Quincaillerie Fictive;900000004;Confirmé;;');
-});
-
-test('F12 pas de défilement horizontal, avec un formulaire ouvert (ordinateur et téléphone)', async ({ page }, info) => {
-  await poserBase(page);
-  await ouvrir(page);
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await ligne(page, CLE_BETON).locator('[data-action="menu-fournisseur"]').click();
-  await page.getByRole('menuitem').click();
-  await expect(page.locator('[data-role="formulaire-iban"]')).toBeVisible();
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'F12-formulaire-ouvert');
-  if (estTelephone(page)) await expect(ligne(page, CLE_ACIERS)).toBeVisible();
+  expect(contenu.split('\r\n').filter(Boolean)).toHaveLength(6); // en-têtes + 5 IBAN (4 fournisseurs, dont un à deux IBAN)
+  expect(contenu).toContain('Béton Démo;900000003;Ancien IBAN;1;02/10/2026');
 });
 
 test('F13 accès non réglé : aucun appel à la base, aucune donnée ; le menu mène à l\'écran', async ({ page }) => {
