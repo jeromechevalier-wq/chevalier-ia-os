@@ -283,6 +283,72 @@ try {
     assert.equal(admin('select coalesce(string_agg(table_nom, \',\'), \'\') from public.controle_cles_metier()'), 'chantiers', 'seule la liste « en attente »');
     await propre();
   });
+  // ———————————————— PR A18 (migration 021) : fiches fournisseur et agence, articles de référence ; les 5 actions par chaque voie (correction Fable 8)
+  const dernierJournal = (table, id) => admin(`select action || '|' || qui || '|' || coalesce(par_ou, '') from public.journal_modifications where table_nom = '${table}' and enregistrement_id = '${id}' order by id desc limit 1`);
+  await verifier('V5-1 écran : modifier_fournisseur (nom, e-mail) → la base écrit, le journal note l’e-mail et ecran ; e-mail invalide → 400 « Cette adresse e-mail n’est pas valide. »', async () => {
+    const r = await appel('POST', '/action/modifier_fournisseur', NAV('lea'), { id: i6.four, champs: { nom: 'Fournisseur V5', email: 'compta@fournisseur.exemple.test' } });
+    assert.deepEqual([r.statut, r.json], [200, { ok: true }], JSON.stringify(r.json));
+    assert.equal(admin(`select nom || '|' || email from public.fournisseurs where id = '${i6.four}'`), 'Fournisseur V5|compta@fournisseur.exemple.test');
+    assert.equal(dernierJournal('fournisseurs', i6.four), 'modification|lea@exemple.fr|ecran');
+    const mauvais = await appel('POST', '/action/modifier_fournisseur', NAV('lea'), { id: i6.four, champs: { email: 'pas-une-adresse' } });
+    assert.deepEqual([mauvais.statut, mauvais.json.code, mauvais.json.message], [400, 'email_invalide', 'Cette adresse e-mail n\'est pas valide.']);
+    const siren = await appel('POST', '/action/modifier_fournisseur', NAV('lea'), { id: i6.four, champs: { siren: '123456782' } });
+    assert.deepEqual([siren.statut, siren.json.code], [409, 'champ_non_modifiable']);
+  });
+  let agV5 = null;
+  await verifier('V5-2 n8n : ajouter_agence (sans SIRET) → { ok, agence_id }, qui = n8n, par_ou = n8n ; la même agence une 2e fois → 409 « Cette agence existe déjà. » ; /rpc refusé', async () => {
+    const r = await appel('POST', '/action/ajouter_agence', N, { fournisseur_id: i6.four, nom_agence: 'Agence V5', ville: 'Ville V5' });
+    assert.equal(r.statut, 200, JSON.stringify(r.json));
+    assert.match(r.json.agence_id, /^[0-9a-f-]{36}$/);
+    agV5 = r.json.agence_id;
+    assert.equal(dernierJournal('etablissements_fournisseur', agV5), 'creation|n8n|n8n');
+    const encore = await appel('POST', '/action/ajouter_agence', N, { fournisseur_id: i6.four, nom_agence: ' agence  v5 ', ville: 'Ville V5' });
+    assert.deepEqual([encore.statut, encore.json.code, encore.json.message], [409, 'agence_en_double', 'Cette agence existe déjà.']);
+    for (const f of ['modifier_fournisseur', 'modifier_agence', 'ajouter_agence']) assert.equal((await appel('POST', `/rest/v1/rpc/${f}`, N, { p_id: i6.four })).statut, 403, f);
+  });
+  await verifier('V5-3 assistant Claude : modifier_agence (ville, SIRET encore vide) → par_ou = assistant:claude ; SIRET rempli ensuite → 409 « Ce champ ne change plus après sa création. »', async () => {
+    const siren = admin(`select siren from public.fournisseurs where id = '${i6.four}'`);
+    assert.deepEqual(await achats.executer({ voie: 'assistant_claude', email: 'Lea@Exemple.fr' }, { action: 'modifier_agence', id: agV5, champs: { ville: 'Ville V5 bis', siret: `${siren}00099` } }), { ok: true });
+    assert.equal(admin(`select ville || '|' || siret from public.etablissements_fournisseur where id = '${agV5}'`), `Ville V5 bis|${siren}00099`);
+    assert.equal(dernierJournal('etablissements_fournisseur', agV5), 'modification|lea@exemple.fr|assistant:claude');
+    await assert.rejects(achats.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr' }, { action: 'modifier_agence', id: agV5, champs: { siret: `${siren}00098` } }),
+      (e) => e.statut === 409 && e.message === 'Ce champ ne change plus après sa création.');
+  });
+  let refV5 = null;
+  await verifier('V5-4 écran : creer_article_reference → { ok, article_reference_id } ; renommer_reference → nom changé, journal ecran ; nom déjà pris → 409 « Ce nom est déjà pris… »', async () => {
+    const r = await appel('POST', '/action/creer_article_reference', NAV('lea'), { nom: 'Sable V5', unite_reference: 'kg' });
+    assert.equal(r.statut, 200, JSON.stringify(r.json));
+    refV5 = r.json.article_reference_id;
+    assert.match(refV5, /^[0-9a-f-]{36}$/);
+    const ren = await appel('POST', '/action/renommer_reference', NAV('lea'), { id: refV5, nom: 'Sable fin V5' });
+    assert.deepEqual([ren.statut, ren.json], [200, { ok: true }]);
+    assert.equal(admin(`select nom || '|' || unite_reference from public.articles_reference where id = '${refV5}'`), 'Sable fin V5|kg');
+    assert.equal(dernierJournal('articles_reference', refV5), 'renommage|lea@exemple.fr|ecran');
+    const pris = await appel('POST', '/action/renommer_reference', NAV('lea'), { id: refV5, nom: 'Ciment de référence MARQI' });
+    assert.deepEqual([pris.statut, pris.json.code, pris.json.message], [409, 'nom_deja_pris', 'Ce nom est déjà pris par un autre article de référence.']);
+  });
+  await verifier('V5-5 n8n et assistant ChatGPT : les deux actions des articles de référence par /action ; l’unité de référence ne change plus (cadenas de la base, même pour n8n)', async () => {
+    const r = await appel('POST', '/action/renommer_reference', N, { id: refV5, nom: 'Sable V5 n8n' });
+    assert.equal(r.statut, 200, JSON.stringify(r.json));
+    assert.equal(dernierJournal('articles_reference', refV5), 'renommage|n8n|n8n');
+    const c = await achats.executer({ voie: 'assistant_chatgpt', email: 'lea@exemple.fr' }, { action: 'creer_article_reference', nom: 'Gravier V5', unite_reference: 't' });
+    assert.match(c.article_reference_id, /^[0-9a-f-]{36}$/);
+    assert.equal(admin(`select par_ou from public.articles_reference where id = '${c.article_reference_id}'`), 'assistant:chatgpt');
+    const u = await appel('PATCH', `/rest/v1/articles_reference?id=eq.${refV5}`, N, { unite_reference: 'sac' });
+    assert.deepEqual([u.statut, u.json?.details], [400, 'cle_metier_figee'], JSON.stringify(u.json));
+    assert.equal(admin(`select unite_reference from public.articles_reference where id = '${refV5}'`), 'kg');
+    await propre();
+  });
+  await verifier('V5-6 autre espace : le fournisseur, l’agence et l’article de A sont introuvables (404), rien ne change', async () => {
+    espace = 'esp-b';
+    const f = await appel('POST', '/action/modifier_fournisseur', NAV('lea'), { id: i6.four, champs: { nom: 'Vol' } });
+    const a = await appel('POST', '/action/modifier_agence', NAV('lea'), { id: agV5, champs: { ville: 'Vol' } });
+    const r = await appel('POST', '/action/renommer_reference', NAV('lea'), { id: refV5, nom: 'Vol' });
+    espace = 'esp-a';
+    assert.deepEqual([f.statut, f.json.code, a.statut, a.json.code, r.statut, r.json.code], [404, 'fournisseur_introuvable', 404, 'agence_introuvable', 404, 'reference_introuvable']);
+    assert.equal(admin(`select nom from public.fournisseurs where id = '${i6.four}'`), 'Fournisseur V5');
+    await propre();
+  });
   await verifier('A6-6 autre espace : la facture de A est introuvable (404), rien ne change ; connexion propre', async () => {
     espace = 'esp-b';
     const r = await appel('POST', '/action/archiver_facture', NAV('lea'), { facture_id: fRefusee });

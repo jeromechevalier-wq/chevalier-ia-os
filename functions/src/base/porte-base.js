@@ -77,7 +77,9 @@ export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */
 // A15-1 (019) : les deux fonctions IBAN nouvelles passent par /action (iban_faux, iban_change), jamais par /rpc ; confirmer_iban et revoquer_iban
 // restent ouvertes à n8n (ancienne voie de la maison d'essai, à fermer quand ses workflows seront passés sur /action).
-export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'revoquer_iban_type', 'declarer_iban_faux']);
+// A18 : les fiches fournisseur et agence ne s'écrivent que par la porte d'action (/action/<nom>), jamais par /rpc pour n8n. creer_article_reference et
+// renommer_reference restent ouvertes en /rpc (n8n les appelait déjà : ne rien casser).
+export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence']);
 /** Dossiers de stockage connus (un seul : les PDF des factures). */
 export const DOSSIERS = Object.freeze(['factures']);
 export const TYPES_FICHIER = /^(application\/pdf|application\/octet-stream|image\/(png|jpeg|webp|gif|tiff|heic))$/;
@@ -361,8 +363,9 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
   async function lancerAction(req, res, appelant, route) {
     const corps = req.body === undefined || req.body === null || req.body === '' ? {} : req.body;
     if (typeof corps !== 'object' || Array.isArray(corps) || Buffer.isBuffer(corps)) throw new ErreurPorte(400, 'demande_invalide', 'Demande invalide.');
-    await serviceAchats.executer({ voie: appelant.voie, email: appelant.utilisateur }, { ...corps, action: route.nom }); // le nom de la route gagne toujours
-    return envoyerJson(res, 200, { ok: true });
+    const r = await serviceAchats.executer({ voie: appelant.voie, email: appelant.utilisateur }, { ...corps, action: route.nom }); // le nom de la route gagne toujours
+    // A18 : une action qui crée rend son identifiant (ex. { ok: true, article_reference_id }) ; toujours `ok: true` en tête.
+    return envoyerJson(res, 200, r && typeof r === 'object' && !Array.isArray(r) ? { ...r, ok: true } : { ok: true });
   }
 
   function pairesDe(req) {

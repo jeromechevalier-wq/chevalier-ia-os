@@ -12,7 +12,7 @@ const DOSSIER = fileURLToPath(new URL('./captures/achatsarticles/', import.meta.
 async function capturer(page, info, nom) { await page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' }); }
 const sansDefilementHorizontal = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
 const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
-const FICHE = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: { actions: https('n8n.exemple.test', '/actions'), suggestions: https('n8n.exemple.test', '/suggestions') } });
+const FICHE = (adresseBase = https('base.exemple.test')) => ({ adresseBase, clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: { actions: https('n8n.exemple.test', '/actions'), suggestions: https('n8n.exemple.test', '/suggestions') } });
 const ROUTE = 'achatsarticles/liste';
 
 const T0 = '2026-03-01T10:00:00Z';
@@ -108,6 +108,17 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], refu
         const page = lignes.slice(debut, debut + taille);
         return rep(200, page, { 'Content-Range': `${page.length ? debut : '*'}-${debut + page.length - 1}/${lignes.length}` });
       }
+      // PR A18 : derrière une porte (base Cloud SQL), creer_article_reference et renommer_reference passent par POST /action/<nom> (la référence s'y appelle `id`) ;
+      // l'appel est noté avec la même forme que le webhook, plus `voie: 'porte'`. Un refus a la forme de la porte : { code, message }.
+      if (u.pathname.startsWith('/action/')) {
+        const nomAction = u.pathname.slice('/action/'.length);
+        const { id, ...champs } = init.body ? JSON.parse(init.body) : {};
+        const c = nomAction === 'renommer_reference' ? { ...champs, article_reference_id: id } : { ...champs, ...(id === undefined ? {} : { id }) };
+        etat.appels.push({ action: nomAction, ...c, voie: 'porte' });
+        if (etat.refus[nomAction]) return rep(400, { code: 'refus_essai', message: etat.refus[nomAction] });
+        const r = actions[nomAction](c);
+        return r.statut ? rep(r.statut, { code: r.corps.code, message: r.corps.erreur }) : rep(200, r);
+      }
       // Webhooks (n8n) : le corps est l'action et ses champs.
       const corps = JSON.parse(init.body);
       if (u.pathname.endsWith('/suggestions')) {
@@ -125,8 +136,8 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], refu
     window.__accesBase = { jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' }, fetchImpl };
   }, { tables, pannes, refus, delaiIA });
 }
-async function ouvrirEcran(page, options) {
-  await ecrireDocument('base_parametres/connexion', FICHE());
+async function ouvrirEcran(page, options = {}) {
+  await ecrireDocument('base_parametres/connexion', FICHE(options.adresseBase));
   await installerFausseBase(page, options);
   await connecter(page, undefined, { route: ROUTE });
   await expect(page.getByRole('heading', { name: 'Articles', level: 1 })).toBeVisible();
@@ -216,7 +227,24 @@ test('E4 rapprocher deux articles libres : cases, barre d\'action, nom proposé,
   expect(await appels(page)).toEqual(['creer_article_reference', 'valider_rapprochement', 'valider_rapprochement']);
   const corps = await page.evaluate(() => window.__appels.filter((a) => a.action === 'valider_rapprochement').map((a) => [a.article_fournisseur_id, a.coefficient]));
   expect(corps).toEqual([['a3', 1], ['a4', 0.5]]);
+  // PR A18 : derrière une porte, l'article interne est créé par la porte (POST /action/creer_article_reference), le reste ne change pas de chemin.
+  expect(await page.evaluate(() => window.__appels.map((a) => [a.action, a.voie ?? 'webhook']))).toEqual([['creer_article_reference', 'porte'], ['valider_rapprochement', 'webhook'], ['valider_rapprochement', 'webhook']]);
   await capturer(page, info, 'E4-apres');
+});
+
+test('V10 E4 base Supabase (maison de Jérôme, adresse .supabase.co inventée) : l\'article interne est créé par le webhook « actions », corps inchangé', async ({ page }) => {
+  await ouvrirEcran(page, { adresseBase: https('abcdefghijklmnop.supabase.co') });
+  await ligne(page, 'a3').locator('input[type=checkbox]').check();
+  await ligne(page, 'a4').locator('input[type=checkbox]').check();
+  await page.locator('[data-action="ouvrir-association"]').click();
+  const coefs = page.locator('[data-role="assoc-coef"]');
+  await coefs.nth(0).fill('1');
+  await coefs.nth(1).fill('1');
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  const premier = await page.evaluate(() => window.__appels[0]);
+  expect(premier).toMatchObject({ action: 'creer_article_reference', nom: 'Vis inox 4x40 boîte', unite_reference: 'u' });
+  expect(premier.voie).toBeUndefined(); // pas par la porte
 });
 
 test('E5 refuser une suggestion de groupe (décocher dans la fenêtre), puis « Annuler » dans les 8 secondes', async ({ page }, info) => {

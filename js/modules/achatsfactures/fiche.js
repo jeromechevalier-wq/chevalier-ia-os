@@ -2,7 +2,7 @@
 // RÈGLE : en mode « Modifier », LA MISE EN PAGE NE BOUGE PAS. La colonne des libellés reste exactement à sa place ; chaque valeur modifiable devient un champ SUR PLACE,
 // dans la même case (même largeur, même hauteur de ligne : la valeur lue et le champ ont la même boîte, voir css/achatsfactures-appli.css, `.af-valeur` et `.af-champ-fiche`).
 // D'abord en lecture ; « Modifier » ; puis « Enregistrer » / « Annuler ». « Annuler » jette la saisie et rend les valeurs d'origine. Aucun appel réseau ici : `surEnregistrer` est donné.
-import { h, icone, remplir } from '../../os/ui.js';
+import { h, icone, iconeInfo, remplir } from '../../os/ui.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 
 /** Le cadenas d'une ligne : le composant commun des Achats (bulle d'explication avec un cadenas à la place du « i »). */
@@ -16,10 +16,11 @@ const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.'
  * lève une erreur (message français) pour l'afficher sous la fiche. Après un succès, l'appelant redessine la fiche avec les nouvelles données.
  * `mode` : 'lecture' (défaut) ou 'creation' (tout de suite en saisie : « Annuler » appelle `surAnnuler`).
  * `actionsLecture` : boutons montrés en bas de la fiche en lecture, avant « Modifier » (par exemple « Le fournisseur a changé d'IBAN »).
+ * `modifierBloque` (PR A18) : une phrase ; « Modifier » est alors GRISÉ, suivi de la bulle qui dit pourquoi (ex. « Pas encore possible avec cette base. »). Rien ne s'ouvre.
  * Clavier : « Modifier » pose le focus dans le premier champ ; « Annuler » le rend au bouton « Modifier ».
  * Renvoie { element, modifier(), enModification() }.
  */
-export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [] }) {
+export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [], modifierBloque = null }) {
   const creation = mode === 'creation';
   let modification = creation;
   let occupe = false;
@@ -66,14 +67,19 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
         h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'annuler-fiche' }, onclick: annuler }, 'Annuler'),
         h('button', { type: 'button', class: 'bouton bouton-principal', disabled: occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => { void enregistrer(); } }, occupe ? 'Envoi…' : libelleEnregistrer));
     } else {
-      remplir(bas, actionsLecture, modifiables.length && surEnregistrer
+      const bloque = modifiables.length && modifierBloque
+        ? h('span', { class: 'af-modifier-bloque', dataset: { role: 'modifier-bloque' } },
+          h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'modifier-fiche' } }, icone('pencil', { taille: 16 }), 'Modifier'),
+          iconeInfo(modifierBloque, 'Modifier'))
+        : null;
+      remplir(bas, actionsLecture, bloque ?? (modifiables.length && surEnregistrer
         ? h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-fiche' }, onclick: modifier }, icone('pencil', { taille: 16 }), 'Modifier')
-        : null);
+        : null));
     }
   }
 
   function modifier() {
-    if (modification || !modifiables.length) return;
+    if (modification || !modifiables.length || modifierBloque) return;
     modification = true; montrerErreur(null); dessiner();
     champs.values().next().value?.focus();
   }

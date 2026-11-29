@@ -142,7 +142,7 @@ export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutes
  * `factures` null = factures illisibles (nombre et dernière facture : « — »).
  * L'IBAN montré (`montre`) est le dernier vérifié ; à défaut, le plus récent vu. `confirmation` : la vérification ACTIVE la plus récente (bandeau des factures, « Le fournisseur a changé d'IBAN »).
  */
-export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = null, faux = [], factures = null }, maintenant = new Date()) {
+export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = null, faux = [], factures = null, emailsLus = false }, maintenant = new Date()) {
   return fournisseurs.map((fo) => {
     const mesAgences = agences.filter((a) => a.fournisseur_id === fo.id && !a.fusionne_dans);
     const mesIbans = Array.isArray(ibans) ? ibans.filter((c) => c.fournisseur_id === fo.id || (fo.siren && c.siren === fo.siren)) : null;
@@ -165,7 +165,11 @@ export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = n
       historique: mesIbans ?? [],
       nbFactures: mesFactures ? mesFactures.length : null,
       derniere: parDate[0] ? (parDate[0].date_facture ?? jourParis(parDate[0].created_at)) : null,
-      email: parDate.find((f) => f.email_expediteur)?.email_expediteur ?? null,
+      // PR A18 : l'e-mail SAISI (colonne de 021) passe avant celui lu sur la dernière facture ; `emailsLus` faux = colonne absente ou illisible (la fiche ne se modifie pas).
+      emailSaisi: typeof fo.email === 'string' && fo.email.trim() ? fo.email.trim() : null,
+      emailFacture: parDate.find((f) => f.email_expediteur)?.email_expediteur ?? null,
+      email: (typeof fo.email === 'string' && fo.email.trim()) || parDate.find((f) => f.email_expediteur)?.email_expediteur || null,
+      emailsLus: emailsLus === true,
       changement: changementDansConfirmations(mesIbans, maintenant), // `mesIbans` sont déjà les siennes (par sa fiche ou par son SIREN) : un fournisseur sans SIREN garde son alerte
     };
   }).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
@@ -245,6 +249,95 @@ export function champsChantierModifies(origine, c) {
   if (c.client.trim() !== avant('client')) r.client = c.client.trim() || null;
   if (c.adresse.trim() !== avant('adresse')) r.adresse = c.adresse.trim() || null;
   return r;
+}
+
+// ------------------------------------------------------------------ fiches fournisseur et agence, articles de référence (PR A18, migration 021)
+export const LIMITES_FICHES = Object.freeze({ nom: 200, email: 254, agence: 200, reference: 200, unite: 40 });
+/** Espaces du bord retirés, espaces multiples réduits à un. */
+export const nomRange = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+/** Contrôle de forme de la fiche fournisseur (la base refait les mêmes, avec public.est_email). Phrase française, ou null. */
+export function verifierFournisseurFiche({ nom, email }) {
+  const n = nomRange(nom);
+  if (!n) return 'Le nom est obligatoire.';
+  if (n.length > LIMITES_FICHES.nom) return `Le nom est trop long (${LIMITES_FICHES.nom} caractères au maximum).`;
+  const e = String(email ?? '').trim();
+  if (e && (e.length > LIMITES_FICHES.email || !EMAIL.test(e))) return 'Cette adresse e-mail n’est pas valide.';
+  return null;
+}
+/** `champs` de `modifier_fournisseur` : SEULEMENT ce qui a changé ; l'e-mail compare la valeur SAISIE (pas celle de la facture) ; e-mail vidé = null. */
+export function champsFournisseurModifies(origine, saisie) {
+  const r = {};
+  if (saisie.nom !== undefined && nomRange(saisie.nom) !== nomRange(origine.nom)) r.nom = nomRange(saisie.nom);
+  if (saisie.email !== undefined) {
+    const e = String(saisie.email ?? '').trim();
+    if (e !== String(origine.emailSaisi ?? '').trim()) r.email = e || null;
+  }
+  return r;
+}
+/** Contrôle de forme d'une agence (fenêtre « Modifier l'agence » ou « + Agence ») : SIRET de 14 chiffres s'il est donné ; sans SIRET, le nom de l'agence est obligatoire. */
+export function verifierAgence({ nom_agence: nom, ville, siret }, { sirenFournisseur = null, siretSaisissable = true } = {}) {
+  const n = nomRange(nom);
+  const v = nomRange(ville);
+  const s = siretSaisissable ? String(siret ?? '').replace(/\s/g, '') : '';
+  if (n.length > LIMITES_FICHES.agence || v.length > LIMITES_FICHES.agence) return `Un texte est trop long (${LIMITES_FICHES.agence} caractères au maximum).`;
+  if (s) {
+    if (!/^\d{14}$/.test(s)) return 'Le SIRET doit avoir 14 chiffres.';
+    if (!sirenFournisseur) return 'Ce fournisseur n’a pas de SIREN connu : ajoute l’agence sans SIRET.';
+    if (s.slice(0, 9) !== sirenFournisseur) return 'Le SIRET doit commencer par le SIREN du fournisseur.';
+  }
+  if (!n && !s && siretSaisissable) return 'Sans SIRET, indique le nom de l’agence.';
+  return null;
+}
+/** `champs` de `modifier_agence` : seulement ce qui a changé ; un texte vidé = null ; le SIRET n'est envoyé que s'il était vide et qu'il est rempli. */
+export function champsAgenceModifies(origine, saisie) {
+  const r = {};
+  for (const k of ['nom_agence', 'ville']) {
+    if (saisie[k] === undefined) continue;
+    const v = nomRange(saisie[k]);
+    if (v !== nomRange(origine[k])) r[k] = v || null;
+  }
+  const siret = String(saisie.siret ?? '').replace(/\s/g, '');
+  if (!String(origine.siret ?? '').trim() && siret) r.siret = siret;
+  return r;
+}
+/** Corps de `ajouter_agence` : le fournisseur et les champs remplis seulement. */
+export function corpsAjoutAgence(fournisseurId, { nom_agence: nom, ville, siret }) {
+  const r = { fournisseur_id: fournisseurId };
+  const s = String(siret ?? '').replace(/\s/g, '');
+  if (s) r.siret = s;
+  if (nomRange(nom)) r.nom_agence = nomRange(nom);
+  if (nomRange(ville)) r.ville = nomRange(ville);
+  return r;
+}
+/** Nom comparé d'un article de référence (comme la base : sans accents, sans majuscules, espaces et ponctuation rangés). */
+export const nomCompare = (s) => sansAccents(s).replace(/[^a-z0-9]+/g, ' ').trim();
+/** Contrôle d'un nouvel article de référence (mêmes textes que l'écran Articles). `references` : la liste déjà lue (nom en double). Phrase, ou null. */
+export function verifierNouvelleReference({ nom, unite }, references = [], sauf = null) {
+  const n = nomRange(nom);
+  if (!n) return 'Écris un nom pour l’article de référence.';
+  if (!nomCompare(n)) return 'Le nom doit contenir au moins une lettre ou un chiffre.';
+  if (n.length > LIMITES_FICHES.reference) return `Le nom est trop long (${LIMITES_FICHES.reference} caractères au maximum).`;
+  if (unite !== undefined) {
+    const u = String(unite ?? '').trim();
+    if (!u) return 'Indique l’unité de référence (par exemple sac, kg, m2 ou u).';
+    if (u.length > LIMITES_FICHES.unite) return `L’unité est trop longue (${LIMITES_FICHES.unite} caractères au maximum).`;
+  }
+  if (references.some((r) => r.id !== sauf && nomCompare(r.nom) === nomCompare(n))) return MESSAGE_NOM_REFERENCE_PRIS;
+  return null;
+}
+export const MESSAGE_NOM_REFERENCE_PRIS = 'Ce nom est déjà pris par un autre article de référence.';
+/** La liste des articles de référence n'a pas pu être lue : « + Article » ne crée rien sans elle (le doublon ne se verrait pas). */
+export const MESSAGE_REFERENCES_ILLISIBLES = 'La liste des articles de référence n’a pas pu être lue : rien n’a été créé. Réessaie dans un instant.';
+/**
+ * Relecture Fable PR 809 (O2) : `creer_article_reference` (005) rend l'article EXISTANT quand le nom est déjà pris, sans erreur. Il existait déjà si son identifiant
+ * était dans la liste lue juste avant l'envoi, ou si l'article relu juste après n'a pas l'unité tapée (créé entre-temps ailleurs ; comme ecran-association.js).
+ */
+export function referenceExistaitDeja(id, unite, avant = [], relues = null) {
+  if (!id) return false;
+  if (avant.some((r) => r.id === id)) return true;
+  const x = Array.isArray(relues) ? relues.find((r) => r.id === id) : null;
+  return !!x && nomCompare(x.unite_reference) !== nomCompare(unite);
 }
 
 // ------------------------------------------------------------------ nouveau chantier (bouton « + Chantier » du volet, 28/11/2026)

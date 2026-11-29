@@ -448,3 +448,28 @@ describe('I9 Achats par l’assistant : états de l’IBAN (lexique IBAN)', () =
     }
   });
 });
+
+// PR A18 (migration 021) : l'e-mail saisi du fournisseur, lu SEULEMENT si la base a la colonne (correction Fable 2).
+describe('V10 A18 assistant : e-mail du fournisseur facultatif', () => {
+  test('V10 colonne email absente (base sans 021) : pas d’erreur, aucune colonne email demandée, aucun e-mail rendu', async () => {
+    const e = service();
+    const r = await e.s.listerAgences({ email: EMAIL });
+    assert.ok(r.agences.length > 0);
+    assert.ok(r.agences.every((a) => a.entreprise && !Object.hasOwn(a.entreprise, 'email')));
+    assert.ok(!e.base.sqls().some((s) => /from public\."fournisseurs"/.test(s) && s.includes('"email"')), 'jamais demandée');
+    const f = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.ok(!JSON.stringify(f).includes('compta@'));
+  });
+  test('V10 colonne email présente (021 installée) : l’e-mail rempli est rendu dans l’entreprise de l’agence ; vide → absent', async () => {
+    const donnees = donneesDeBase();
+    donnees.fournisseurs[0].email = 'compta@fournisseur.exemple.test';
+    const e = service({ base: fausseBase({ donnees, colonnesEnPlus: { fournisseurs: ['email'] } }) });
+    const r = await e.s.listerAgences({ email: EMAIL });
+    assert.ok(r.agences.length > 0);
+    assert.ok(r.agences.every((a) => a.entreprise.email === 'compta@fournisseur.exemple.test'));
+    assert.ok(e.base.sqls().some((s) => /from public\."fournisseurs"/.test(s) && s.includes('"email"')));
+    donnees.fournisseurs[0].email = null;
+    const r2 = await service({ base: fausseBase({ donnees, colonnesEnPlus: { fournisseurs: ['email'] } }) }).s.listerAgences({ email: EMAIL });
+    assert.ok(r2.agences.every((a) => !Object.hasOwn(a.entreprise, 'email')));
+  });
+});

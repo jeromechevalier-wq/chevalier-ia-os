@@ -219,3 +219,29 @@ describe('D6 écritures : seulement par les actions métier, un ticket neuf à c
     assert.deepEqual(tickets, ['actions', 'actions', 'actions', 'actions', 'actions', 'actions', 'suggestions']);
   });
 });
+
+describe('V5 A18 : derrière une porte (base Cloud SQL), créer et renommer un article de référence passent par la porte ; chez Supabase, par le webhook', () => {
+  const m = import('../js/modules/achatsarticles/logique.js');
+  test('V5 base non Supabase : creer_article_reference et renommer_reference par la porte (la référence s’y appelle `id`) ; les rapprochements restent au webhook', async () => {
+    const porte = []; const webhook = [];
+    const actions = creerActions({ lireConnexion: connexion, demanderTicket: async () => 'ticket', action: async (nom, corps) => { porte.push({ nom, corps }); return { ok: true, article_reference_id: 'r9' }; },
+      fetchImpl: async (url, init) => { webhook.push(JSON.parse(init.body).action); return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ ok: true }) }; } });
+    const L = await m;
+    await actions.appelerActionMetier('creer_article_reference', L.corpsCreationReference('Planche  28', ' u '));
+    await actions.appelerActionMetier('renommer_reference', L.corpsRenommage('r1', '  Planche   27 '));
+    await actions.appelerActionMetier('valider_rapprochement', L.corpsValidation('a1', 'r1', 1));
+    assert.deepEqual(porte, [{ nom: 'creer_article_reference', corps: { nom: 'Planche 28', unite_reference: 'u' } }, { nom: 'renommer_reference', corps: { id: 'r1', nom: 'Planche 27' } }]);
+    assert.deepEqual(webhook, ['valider_rapprochement']);
+  });
+  test('V10 base Supabase (adresse .supabase.co inventée) : les deux actions partent au webhook, corps inchangés', async () => {
+    const porte = []; const webhook = [];
+    const supa = () => ({ ...connexion(), adresseBase: ['https', '://abcdefghijklmnop.supabase.co'].join('') });
+    const actions = creerActions({ lireConnexion: supa, demanderTicket: async () => 'ticket', action: async (nom) => { porte.push(nom); return { ok: true }; },
+      fetchImpl: async (url, init) => { webhook.push(JSON.parse(init.body)); return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ ok: true, article_reference_id: 'r9' }) }; } });
+    const L = await m;
+    await actions.appelerActionMetier('creer_article_reference', L.corpsCreationReference('Planche 28', 'u'));
+    await actions.appelerActionMetier('renommer_reference', L.corpsRenommage('r1', 'Planche 27'));
+    assert.deepEqual(porte, []);
+    assert.deepEqual(webhook, [{ nom: 'Planche 28', unite_reference: 'u', action: 'creer_article_reference' }, { article_reference_id: 'r1', nom: 'Planche 27', action: 'renommer_reference' }]);
+  });
+});

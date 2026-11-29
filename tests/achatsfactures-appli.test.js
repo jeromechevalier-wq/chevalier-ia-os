@@ -413,11 +413,11 @@ describe('« + Chantier » dans le volet (PC1 à PC5)', () => {
     for (const c of SAISIES.slice(0, 2)) assert.deepEqual(corpsCreationChantier(c), corpsCreationOrigine(complet(c)));
   });
 
-  test('PC1 le « + » suit la liste active : « + Fournisseur », « + Chantier », jamais « + Article » ; vrai sans mode d’emploi ; la phrase de la base quand elle dit non', () => {
-    assert.match(volet, /const PLUS = \{ fournisseurs: \['nouveau-fournisseur', 'Fournisseur'\], chantiers: \['nouveau-chantier', 'Chantier'\] \};/);
+  test('PC1 / V8 le « + » suit la liste active : « + Fournisseur », « + Chantier », « + Article » (A18 : un article de référence, par une fenêtre) ; vrai sans mode d’emploi ; la phrase de la base quand elle dit non', () => {
+    assert.match(volet, /const PLUS = \{ fournisseurs: \['nouveau-fournisseur', 'Fournisseur'\], chantiers: \['nouveau-chantier', 'Chantier'\], articles: \['nouvel-article', 'Article'\] \};/);
     assert.match(volet, /plusSelonModeEmploi\(modeEmploi, OBJET_DU_VOLET\[quoi\], !!PLUS\[quoi\]\)/);
     assert.match(volet, /const sansPlus = \(quoi\) => \{ if \(!PLUS\[quoi\]\) return null;/);
-    assert.match(volet, /onclick: \(\) => ouvrirNouveau\(null, onglet\)/);
+    assert.match(volet, /onclick: \(\) => \(onglet === 'articles' \? void nouvelArticle\(\) : ouvrirNouveau\(null, onglet\)\)/);
     assert.doesNotMatch(volet, /appelerActionMetier/, 'aucune écriture directe dans le volet : tout passe par donnees-appli.js');
     const mode = preparerModeEmploi([{ objet: 'chantiers', creer: false, phrase_sans_creer: 'Phrase fictive.' }], []);
     assert.deepEqual(plusSelonModeEmploi(mode, 'chantiers', true), { montrer: false, phrase: 'Phrase fictive.' });
@@ -583,5 +583,111 @@ describe('gestes IBAN communs (achatscommun/gestes-iban.js)', () => {
     assert.equal(messageApres({ geste: 'exact', resultat: { ok: true } }), 'IBAN vérifié');
     assert.equal(messageApres({ geste: 'exact', resultat: { ok: true, existait: true } }), 'Cet IBAN était déjà vérifié');
     assert.equal(messageApres({ geste: 'faux' }), 'IBAN faux : c’est noté');
+  });
+});
+
+// ─── PR A18 (migration 021) : fiche fournisseur (nom, e-mail), agences, articles de référence ───
+describe('V6 V7 V8 V10 A18 : logique et lectures des fiches modifiables', async () => {
+  const L = await import('../js/modules/achatsfactures/logique-appli.js');
+  test('V6 champsFournisseurModifies : seulement ce qui a changé ; l’e-mail compare la valeur SAISIE ; vidé = null ; contrôle du nom et de l’e-mail', () => {
+    const fo = { id: 'fo1', nom: 'Point Q Matériaux', emailSaisi: null, emailFacture: 'factures@pointq.exemple.test' };
+    assert.deepEqual(L.champsFournisseurModifies(fo, { nom: ' Point  Q Matériaux ', email: '' }), {}, 'rien n’a changé (espaces rangés, e-mail de la facture non recopié)');
+    assert.deepEqual(L.champsFournisseurModifies(fo, { nom: 'Point Q', email: 'compta@exemple.test' }), { nom: 'Point Q', email: 'compta@exemple.test' });
+    assert.deepEqual(L.champsFournisseurModifies({ ...fo, emailSaisi: 'compta@exemple.test' }, { email: '' }), { email: null });
+    assert.deepEqual(L.champsFournisseurModifies(fo, { email: 'compta@exemple.test' }), { email: 'compta@exemple.test' }, 'un champ cadenassé (absent de la saisie) n’est jamais envoyé');
+    assert.equal(L.verifierFournisseurFiche({ nom: '  ', email: '' }), 'Le nom est obligatoire.');
+    assert.equal(L.verifierFournisseurFiche({ nom: 'x'.repeat(201), email: '' }), 'Le nom est trop long (200 caractères au maximum).');
+    assert.equal(L.verifierFournisseurFiche({ nom: 'Point Q', email: 'pas-une-adresse' }), 'Cette adresse e-mail n’est pas valide.');
+    assert.equal(L.verifierFournisseurFiche({ nom: 'Point Q', email: 'compta@exemple.test' }), null);
+  });
+  test('V6 fournisseursDuVolet : e-mail saisi d’abord, sinon celui de la dernière facture ; emailsLus transmis', () => {
+    const base = { fournisseurs: [{ id: 'fo1', siren: '500000005', nom: 'Point Q' }], agences: [], ibans: [], faux: [], factures: [{ id: 'f1', fournisseur_siren: '500000005', date_facture: '2026-11-01', email_expediteur: 'factures@pointq.exemple.test' }] };
+    const [sans] = fournisseursDuVolet(base, MAINTENANT);
+    assert.deepEqual([sans.emailSaisi, sans.emailFacture, sans.email, sans.emailsLus], [null, 'factures@pointq.exemple.test', 'factures@pointq.exemple.test', false]);
+    const [avec] = fournisseursDuVolet({ ...base, emailsLus: true, fournisseurs: [{ ...base.fournisseurs[0], email: ' compta@exemple.test ' }] }, MAINTENANT);
+    assert.deepEqual([avec.emailSaisi, avec.email, avec.emailsLus], ['compta@exemple.test', 'compta@exemple.test', true]);
+  });
+  test('V7 agences : contrôle (SIRET de 14 chiffres, du SIREN du fournisseur, refusé sans SIREN ; sans SIRET, le nom) ; seulement ce qui a changé ; le SIRET rempli ne part jamais', () => {
+    const opt = { sirenFournisseur: '500000005' };
+    assert.equal(L.verifierAgence({ nom_agence: '', ville: 'Valmoran', siret: '' }, opt), 'Sans SIRET, indique le nom de l’agence.');
+    assert.equal(L.verifierAgence({ nom_agence: 'Agence', ville: '', siret: '123' }, opt), 'Le SIRET doit avoir 14 chiffres.');
+    assert.equal(L.verifierAgence({ nom_agence: 'Agence', ville: '', siret: '50000002100005' }, opt), 'Le SIRET doit commencer par le SIREN du fournisseur.');
+    assert.equal(L.verifierAgence({ nom_agence: 'Agence', ville: '', siret: '50000000500016' }, { sirenFournisseur: null }), 'Ce fournisseur n’a pas de SIREN connu : ajoute l’agence sans SIRET.');
+    assert.equal(L.verifierAgence({ nom_agence: '', ville: 'Valmoran', siret: '500 000 005 00016' }, opt), null);
+    assert.equal(L.verifierAgence({ nom_agence: '', ville: 'Valmoran', siret: '' }, { ...opt, siretSaisissable: false }), null, 'SIRET déjà rempli : l’agence reste identifiable');
+    const a = { id: 'ag1', siret: '50000000500008', nom_agence: 'Agence Nord', ville: 'Valmoran' };
+    assert.deepEqual(L.champsAgenceModifies(a, { nom_agence: 'Agence Nord', ville: ' Valmoran ', siret: '' }), {});
+    assert.deepEqual(L.champsAgenceModifies(a, { nom_agence: 'Agence Nord-Est', ville: '', siret: '50000000500099' }), { nom_agence: 'Agence Nord-Est', ville: null }, 'le SIRET rempli ne part jamais');
+    assert.deepEqual(L.champsAgenceModifies({ ...a, siret: null }, { nom_agence: 'Agence Nord', ville: 'Valmoran', siret: '500 000 005 00016' }), { siret: '50000000500016' });
+    assert.deepEqual(L.corpsAjoutAgence('fo1', { nom_agence: ' Agence  Sud ', ville: '', siret: '' }), { fournisseur_id: 'fo1', nom_agence: 'Agence Sud' });
+  });
+  test('V8 articles de référence : mêmes textes que l’écran Articles ; nom déjà pris (sans accents ni majuscules) ; sa propre fiche ne compte pas', () => {
+    const refs = [{ id: 'r1', nom: 'Ciment gris 35 kg' }, { id: 'r2', nom: 'Sable' }];
+    assert.equal(L.verifierNouvelleReference({ nom: ' ', unite: 'sac' }, refs), 'Écris un nom pour l’article de référence.');
+    assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: ' ' }, refs), 'Indique l’unité de référence (par exemple sac, kg, m2 ou u).');
+    assert.equal(L.verifierNouvelleReference({ nom: 'CIMENT  gris 35 KG', unite: 'sac' }, refs), 'Ce nom est déjà pris par un autre article de référence.');
+    assert.equal(L.verifierNouvelleReference({ nom: 'Ciment gris 35 kg' }, refs, 'r1'), null);
+    assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: 't' }, refs), null);
+  });
+  test('V8 referenceExistaitDeja (relecture Fable PR 809) : identifiant déjà lu avant l’envoi, ou relu avec une autre unité = existait ; nouveau = non', () => {
+    const avant = [{ id: 'r1', nom: 'Ciment', unite_reference: 'sac' }];
+    assert.equal(L.referenceExistaitDeja('r1', 'sac', avant, null), true);
+    assert.equal(L.referenceExistaitDeja('r9', 't', avant, [...avant, { id: 'r9', nom: 'Gravier', unite_reference: 'kg' }]), true, 'créé ailleurs entre-temps avec une autre unité');
+    assert.equal(L.referenceExistaitDeja('r9', ' T ', avant, [...avant, { id: 'r9', nom: 'Gravier', unite_reference: 't' }]), false);
+    assert.equal(L.referenceExistaitDeja('r9', 't', avant, null), false, 'relecture impossible : on ne devine pas');
+    assert.equal(L.referenceExistaitDeja(null, 't', avant, null), false);
+  });
+  function fauxClient({ supabase = false, emailAbsent = false } = {}) {
+    const lectures = []; const appels = [];
+    const tables = {
+      fournisseurs: [{ id: 'fo1', siren: '500000005', nom: 'Point Q', statut: 'actif', email: 'compta@exemple.test' }],
+      articles_reference: [{ id: 'r1', nom: 'Ciment', unite_reference: 'sac', actif: true }],
+    };
+    const client = {
+      estSupabase: () => supabase,
+      lire: async (table, options) => {
+        lectures.push({ table, colonnes: options.colonnes });
+        if (emailAbsent && options.colonnes.includes('email')) throw Object.assign(new Error('Colonne inconnue'), { statut: 400 });
+        return { lignes: (tables[table] ?? []).map((l) => Object.fromEntries(options.colonnes.map((c) => [c, l[c] ?? null]))), tronque: false };
+      },
+    };
+    const actions = { appelerActionMetier: async (action, champs) => { appels.push({ action, champs }); return { ok: true, article_reference_id: 'r9', agence_id: 'ag9' }; } };
+    return { d: creerDonneesAppli({ client, actions }), lectures, appels };
+  }
+  test('V10 e-mail lu à part : colonne absente (base sans 021) → la liste se lit quand même, emailsLus faux ; Supabase : jamais demandé', async () => {
+    const ok = fauxClient();
+    const lu = await ok.d.lireFournisseurs();
+    assert.equal(lu.emailsLus, true);
+    assert.equal(lu.fournisseurs[0].email, 'compta@exemple.test');
+    const absent = fauxClient({ emailAbsent: true });
+    const lu2 = await absent.d.lireFournisseurs();
+    assert.equal(lu2.fournisseurs.length, 1, 'pas d’erreur');
+    assert.equal(lu2.emailsLus, false);
+    assert.ok(!Object.hasOwn(lu2.fournisseurs[0], 'email'));
+    const supa = fauxClient({ supabase: true });
+    const lu3 = await supa.d.lireFournisseurs();
+    assert.equal(lu3.emailsLus, false);
+    assert.ok(!supa.lectures.some((l) => l.colonnes.includes('email')), 'Supabase : colonne jamais demandée');
+    assert.equal(supa.d.peutModifierFiches(), false);
+    assert.equal(ok.d.peutModifierFiches(), true);
+  });
+  test('V6 V7 V8 écritures : seulement ce qui a changé, actions de la porte ; articles de référence : corps identiques à ceux de l’écran Articles', async () => {
+    const { d, appels } = fauxClient();
+    const fo = { id: 'fo1', nom: 'Point Q', emailSaisi: null };
+    assert.equal(await d.enregistrerFournisseur(fo, { nom: 'Point Q', email: '' }), false);
+    assert.equal(await d.enregistrerFournisseur(fo, { nom: 'Point Q', email: 'compta@exemple.test' }), true);
+    assert.equal(await d.enregistrerAgence({ id: 'ag1', siret: '50000000500008', nom_agence: 'Nord', ville: 'Valmoran' }, { nom_agence: 'Nord', ville: 'Valmoran', siret: '' }), false);
+    await d.enregistrerAgence({ id: 'ag1', siret: null, nom_agence: 'Nord', ville: 'Valmoran' }, { nom_agence: 'Nord', ville: 'Valmoran', siret: '50000000500016' });
+    await d.ajouterAgence('fo1', { nom_agence: 'Sud', ville: 'Valmoran', siret: '' });
+    await d.creerReference(' Gravier  fin ', ' t ');
+    await d.renommerReference('r1', ' Ciment  gris ');
+    assert.deepEqual(appels, [
+      { action: 'modifier_fournisseur', champs: { id: 'fo1', champs: { email: 'compta@exemple.test' } } },
+      { action: 'modifier_agence', champs: { id: 'ag1', champs: { siret: '50000000500016' } } },
+      { action: 'ajouter_agence', champs: { fournisseur_id: 'fo1', nom_agence: 'Sud', ville: 'Valmoran' } },
+      { action: 'creer_article_reference', champs: { nom: 'Gravier fin', unite_reference: 't' } },
+      { action: 'renommer_reference', champs: { article_reference_id: 'r1', nom: 'Ciment gris' } },
+    ]);
+    assert.deepEqual(await d.lireReferences(), [{ id: 'r1', nom: 'Ciment', unite_reference: 'sac', actif: true }]);
   });
 });

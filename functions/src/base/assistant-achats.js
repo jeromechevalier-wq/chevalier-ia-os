@@ -59,6 +59,8 @@ export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'mo
 export const COLONNES_CHANTIERS = ['id', 'nom', 'client', 'adresse', 'statut', 'code', 'archive'];
 export const COLONNES_AGENCES = ['id', 'fournisseur_id', 'siret', 'nom_agence', 'ville', 'actif', 'fusionne_dans'];
 export const COLONNES_FOURNISSEURS = ['id', 'siren', 'nom', 'statut'];
+/** PR A18 (migration 021) : l'e-mail saisi du fournisseur. Demandé SEULEMENT si la base a la colonne (catalogue) : une base sans 021 répond comme avant, sans erreur. */
+export const COLONNES_FOURNISSEURS_FACULTATIVES = Object.freeze(['email']);
 export const COLONNES_LIGNE = ['position', 'reference_fournisseur', 'designation', 'quantite', 'unite', 'prix_unitaire_ht', 'remise_pct', 'montant_ht', 'taux_tva'];
 /** Mode d'emploi de la base (migration 013, PR 2b du 27/11/2026) : le même que celui de l'écran ; la base fait foi. */
 export const COLONNES_MODE_OBJETS = ['objet', 'creer', 'phrase_sans_creer'];
@@ -82,7 +84,7 @@ export class ErreurAchats extends Error {
 
 /** Lecteur d'UNE transaction : seulement les tables de LECTURES_ASSISTANT, colonnes nommées, tri obligatoire (les requêtes sont fabriquées par porte-requetes.js, jamais à la main). */
 export function lecteurAssistant(cx, catalogue) {
-  return async function lire(table, { colonnes, filtres = [], tri, limite = LIMITE_MAX, decalage = 0, compter = false }) {
+  const lire = async function lire(table, { colonnes, filtres = [], tri, limite = LIMITE_MAX, decalage = 0, compter = false }) {
     if (!LECTURES_ASSISTANT.includes(table)) throw new ErreurAchats('Lecture refusée pour cette table.', 'lecture_refusee');
     if (!Array.isArray(colonnes) || !colonnes.length) throw new ErreurAchats('Colonnes obligatoires.', 'colonnes');
     if (!Array.isArray(tri) || !tri.length) throw new ErreurAchats('Tri obligatoire.', 'tri');
@@ -97,7 +99,12 @@ export function lecteurAssistant(cx, catalogue) {
     }
     return { lignes, total };
   };
+  /** Vrai si la base a cette colonne (catalogue de la transaction) : pour une colonne ajoutée par une migration récente (A18 : fournisseurs.email). */
+  lire.aColonne = (table, colonne) => catalogue?.relations?.get(table)?.has(colonne) === true;
+  return lire;
 }
+/** Colonnes lues des fournisseurs : les colonnes de toujours, plus les facultatives que la base connaît. */
+const colonnesFournisseurs = (lire) => [...COLONNES_FOURNISSEURS, ...COLONNES_FOURNISSEURS_FACULTATIVES.filter((c) => typeof lire.aColonne === 'function' && lire.aColonne('fournisseurs', c))];
 
 /** Texte cherché dans un filtre « ilike » : les jokers et la barre oblique inverse tapés par l'assistant restent littéraux. */
 const motifContient = (texte) => `ilike.*${String(texte).replace(/[\\*%_]/g, (c) => `\\${c}`)}*`;
@@ -234,7 +241,7 @@ export function creerAssistantAchats({
     const a = (await lire('etablissements_fournisseur', { colonnes: COLONNES_AGENCES, filtres: [['id', `eq.${id}`]], tri: ['id'], limite: 1 })).lignes[0];
     if (!a) return null;
     const fo = a.fournisseur_id && UUID.test(String(a.fournisseur_id))
-      ? (await lire('fournisseurs', { colonnes: COLONNES_FOURNISSEURS, filtres: [['id', `eq.${a.fournisseur_id}`]], tri: ['id'], limite: 1 })).lignes[0] ?? null
+      ? (await lire('fournisseurs', { colonnes: colonnesFournisseurs(lire), filtres: [['id', `eq.${a.fournisseur_id}`]], tri: ['id'], limite: 1 })).lignes[0] ?? null
       : null;
     return { ...a, fournisseur: fo };
   }
@@ -242,7 +249,10 @@ export function creerAssistantAchats({
   const chantierRendu = (c) => (c ? { id: c.id, nom: c.nom ?? null, client: c.client ?? null, adresse: c.adresse ?? null, statut: c.statut ?? null, code: c.code ?? null, archive: c.archive === true, accepteLesFactures: chantierAcceptable(c) } : null);
   const agenceRendue = (a) => (a ? {
     id: a.id, siret: a.siret ?? null, nomAgence: a.nom_agence ?? null, ville: a.ville ?? null, actif: a.actif === true, fusionneDans: a.fusionne_dans ?? null,
-    entreprise: a.fournisseur ? { id: a.fournisseur.id, nom: a.fournisseur.nom ?? null, siren: a.fournisseur.siren ?? null, statut: a.fournisseur.statut ?? null } : null,
+    entreprise: a.fournisseur ? {
+      id: a.fournisseur.id, nom: a.fournisseur.nom ?? null, siren: a.fournisseur.siren ?? null, statut: a.fournisseur.statut ?? null,
+      ...(typeof a.fournisseur.email === 'string' && a.fournisseur.email ? { email: a.fournisseur.email } : {}), // A18 : seulement s'il est rempli
+    } : null,
   } : null);
 
   /** Lien complet (10 minutes) vers le PDF, signé comme `signerLien` de la porte, servi par la porte (route `lien`). Jamais journalisé. */
@@ -349,7 +359,7 @@ export function creerAssistantAchats({
   }
 
   async function lireToutesLesAgences(lire) {
-    const [ag, fo] = [await lire('etablissements_fournisseur', { colonnes: COLONNES_AGENCES, tri: ['id'] }), await lire('fournisseurs', { colonnes: COLONNES_FOURNISSEURS, tri: ['id'] })];
+    const [ag, fo] = [await lire('etablissements_fournisseur', { colonnes: COLONNES_AGENCES, tri: ['id'] }), await lire('fournisseurs', { colonnes: colonnesFournisseurs(lire), tri: ['id'] })];
     const parId = new Map(fo.lignes.map((x) => [x.id, x]));
     return { agences: ag.lignes.map((a) => ({ ...a, fournisseur: parId.get(a.fournisseur_id) ?? null })), tronque: ag.lignes.length >= LIMITE_MAX || fo.lignes.length >= LIMITE_MAX };
   }
