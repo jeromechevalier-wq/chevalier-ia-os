@@ -1,0 +1,109 @@
+// Filtres par colonne d'une « vue table » (règles de Jérôme du 29/11/2026, A39) : chaque colonne se filtre selon son type, dans la fenêtre « Filtres »,
+// un groupe par colonne, dans l'ordre des colonnes. Ce fichier donne les types de groupes qui n'existaient pas encore et l'entonnoir des en-têtes :
+//  - « contient » (texte) : un champ ; la colonne garde les lignes dont le texte contient ce qui est tapé ;
+//  - « montant » : « de … à … » (deux champs en euros) ;
+//  - « date » : « du … au … » (deux champs de date) ;
+//  - « oui/non » : Tous / Oui / Non.
+// Les valeurs (8 ou moins : cases en ligne ; plus de 8 : js/os/liste-a-cases.js) restent dans chaque fenêtre. Chaque groupe porte `data-groupe` (sa clé) et `data-type`.
+// Utilisé par la fenêtre commune (js/modules/crm/filtres.js) et par les fenêtres propres aux modules Achats (qui n'importent pas le CRM). Aucun appel réseau ici.
+import { h, icone } from './ui.js';
+
+/** Types de groupes ajoutés le 29/11/2026 (A39). */
+export const TYPES_GROUPES_COLONNE = Object.freeze(['contient', 'montant', 'date', 'ouinon']);
+
+let numero = 0;
+
+const cadre = (cle, type, libelle, ...enfants) => h('fieldset', { class: `groupe-cases groupe-colonne groupe-${type}`, dataset: { groupe: cle, type } },
+  h('legend', { class: 'etiquette' }, libelle), ...enfants);
+
+/** Groupe « contient » : un champ texte. `surChange(texte)` à chaque frappe. */
+export function groupeContient({ cle, libelle, valeur = '', surChange = () => {}, cleChamp = cle }) {
+  const champ = h('input', { type: 'text', class: 'champ', value: valeur, placeholder: 'Contient…', autocomplete: 'off', 'aria-label': `${libelle} : contient`, dataset: { cle: cleChamp },
+    oninput: (e) => surChange(e.target.value) });
+  return cadre(cle, 'contient', libelle, h('div', { class: 'filtre-contient' }, champ));
+}
+
+/** Petit texte gris sous un groupe « de … à … » / « du … au … » dont les bornes sont inversées (relecture Fable du 29/11/2026). */
+export const TEXTE_BORNES_INVERSEES = Object.freeze({ montant: '« De » doit être plus petit que « À »', date: '« Du » doit être avant « Au »' });
+
+/** Nombre lu dans un champ de montant (« 100 », « 100,50 », « 1 000 ») ou null. */
+const nombreSaisi = (v) => {
+  if (typeof v !== 'string' || v.trim() === '') return null;
+  const n = Number(v.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Vrai quand les deux bornes sont remplies et que « de » est après « à » (dates AAAA-MM-JJ comparées comme textes ; montants comme nombres). */
+export function bornesInversees(type, de, a) {
+  if (type === 'date') return typeof de === 'string' && typeof a === 'string' && de !== '' && a !== '' && de > a;
+  const x = nombreSaisi(de);
+  const y = nombreSaisi(a);
+  return x !== null && y !== null && x > y;
+}
+
+/**
+ * Groupe « de … à … » (`type: 'montant'`, en euros) ou « du … au … » (`type: 'date'`, AAAA-MM-JJ). Les deux bornes sont facultatives.
+ * `surChange({ de, a })` à chaque changement ; `cles` : `data-cle` des deux champs (par défaut `<cle>De` et `<cle>A`).
+ */
+export function groupeIntervalle({ type, cle, libelle, de = '', a = '', surChange = () => {}, cles = null }) {
+  const date = type === 'date';
+  const cleDe = cles?.de ?? `${cle}De`;
+  const cleA = cles?.a ?? `${cle}A`;
+  let valeurs = { de, a };
+  const attributs = date ? { type: 'date' } : { type: 'number', step: '0.01', inputmode: 'decimal' };
+  const champDe = h('input', { ...attributs, class: 'champ', value: de, 'aria-label': `${libelle} : ${date ? 'du' : 'de'}`, dataset: { cle: cleDe } });
+  const champA = h('input', { ...attributs, class: 'champ', value: a, 'aria-label': `${libelle} : ${date ? 'au' : 'à'}`, dataset: { cle: cleA } });
+  const avertissement = h('p', { class: 'aide filtre-bornes-inversees', role: 'status', dataset: { role: 'bornes-inversees' }, hidden: true }, TEXTE_BORNES_INVERSEES[date ? 'date' : 'montant']);
+  const bornes = () => {
+    avertissement.hidden = !bornesInversees(type, valeurs.de, valeurs.a);
+    if (!date) return;
+    champA.min = valeurs.de || ''; champDe.max = valeurs.a || '';
+  };
+  const changer = () => { valeurs = { de: champDe.value, a: champA.value }; bornes(); surChange({ ...valeurs }); };
+  champDe.addEventListener('change', changer);
+  champA.addEventListener('change', changer);
+  if (!date) { champDe.addEventListener('input', changer); champA.addEventListener('input', changer); }
+  bornes();
+  const unite = date ? null : h('span', { class: 'filtre-unite', 'aria-hidden': 'true' }, '€');
+  return cadre(cle, type, libelle, h('div', { class: 'filtre-intervalle' },
+    h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette-borne' }, date ? 'Du' : 'De'), h('span', { class: 'filtre-borne' }, champDe, unite)),
+    h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette-borne' }, date ? 'Au' : 'À'), h('span', { class: 'filtre-borne' }, champA, unite ? unite.cloneNode(true) : null))),
+    avertissement);
+}
+
+/** Groupe « Tous / Oui / Non » : `valeur` vaut '' (tous), 'oui' ou 'non'. `surChange(valeur)` au choix. */
+export function groupeOuiNon({ cle, libelle, valeur = '', surChange = () => {}, cleChamp = cle }) {
+  const nom = `ouinon-${++numero}`;
+  const choix = [['', 'Tous'], ['oui', 'Oui'], ['non', 'Non']];
+  return cadre(cle, 'ouinon', libelle, h('div', { class: 'cases filtre-ouinon', role: 'radiogroup', 'aria-label': libelle },
+    choix.map(([v, texte]) => h('label', { class: 'case' },
+      h('input', { type: 'radio', name: nom, value: v, checked: (valeur || '') === v, dataset: { cle: cleChamp, valeur: v || 'tous' }, onchange: (e) => { if (e.target.checked) surChange(v); } }),
+      texte))));
+}
+
+/**
+ * Amène en vue le groupe `groupe` (sa `data-groupe`) dans le corps de la fenêtre : une liste déroulante à cases s'ouvre ; un groupe « contient », « de … à … »,
+ * « du … au … » ou « oui/non » reçoit le focus sur son premier champ. Les autres groupes sont seulement amenés en vue (comportement d'avant, inchangé).
+ */
+export function amenerGroupe(corps, groupe) {
+  const cible = [...corps.querySelectorAll('[data-groupe]')].find((el) => el.dataset.groupe === groupe);
+  if (!cible) return;
+  cible.scrollIntoView({ block: 'nearest' });
+  const bouton = cible.querySelector('.liste-a-cases-bouton');
+  if (bouton && bouton.getAttribute('aria-expanded') !== 'true') bouton.click();
+  if (TYPES_GROUPES_COLONNE.includes(cible.dataset.type)) (cible.querySelector('input:checked') ?? cible.querySelector('input'))?.focus();
+}
+
+/**
+ * Entonnoir d'un en-tête de colonne : ouvre la fenêtre « Filtres » sur le groupe de la colonne (`auClic(colonne)`). En couleur quand la colonne est filtrée.
+ * C'est un bouton à part du bouton de tri (cliquer l'entonnoir ne trie pas).
+ */
+export function entonnoirColonne({ colonne, libelle, filtree = false, auClic }) {
+  const texte = filtree ? `Filtrer la colonne ${libelle} (filtre posé)` : `Filtrer la colonne ${libelle}`;
+  return h('button', {
+    type: 'button', class: `bouton-icone entonnoir-colonne${filtree ? ' est-filtree' : ''}`, dataset: { action: 'filtrer-colonne', colonne, filtree: filtree ? 'oui' : 'non' },
+    'aria-label': texte, title: texte,
+    onclick: (e) => { e.stopPropagation(); auClic(colonne); },
+    onkeydown: (e) => e.stopPropagation(),
+  }, icone('funnel', { taille: 14 }));
+}
