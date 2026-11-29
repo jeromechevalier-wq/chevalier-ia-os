@@ -23,10 +23,17 @@ export const ACTIONS_APPELEES = Object.freeze([
   'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens',
 ]);
 
+// Réglages de marge de l'espace (A50-E1) tels que le service les rend avec lister_articles et lire_article ({ marge, modeMarge }) : la fiche s'en sert pour l'aperçu
+// du prix pendant la saisie. Le serveur reste la seule source (il lit devis_parametres/reglages) ; avant la première lecture : null (aperçu à 20 % en majoration).
+let derniersReglagesMarge = null;
+export const reglagesMarge = () => derniersReglagesMarge;
+
 /** Un appel à devisBase : seules les actions d'ACTIONS_APPELEES partent. Rend les données de la réponse. */
 export async function appeler(demande) {
   if (!ACTIONS_APPELEES.includes(demande?.action)) throw new Error('Action refusée par l\'écran.');
-  return (await httpsCallable(getFunctions(app, 'europe-west9'), 'devisBase')(demande)).data;
+  const data = (await httpsCallable(getFunctions(app, 'europe-west9'), 'devisBase')(demande)).data;
+  if (data?.reglagesMarge && typeof data.reglagesMarge === 'object') derniersReglagesMarge = data.reglagesMarge;
+  return data;
 }
 
 /** Tout le catalogue : { familles, articles, incomplet } (logique.js, chargerCatalogue). */
