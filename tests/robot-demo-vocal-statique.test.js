@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { contientNomClientEssaiEnDebutDeMot } from './_nom-client-essai.js';
 
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
@@ -111,7 +112,7 @@ test('R14 aucun nom réel : ni adresse e-mail, ni service Cloud Run, ni hôte n8
     assert.ok(!/run\.app/i.test(t), `${f} : service Cloud Run`);
     assert.ok(!/\bn8n\.[a-z0-9-]+\.[a-z]{2,}/i.test(t), `${f} : hôte n8n`);
     assert.ok(!/chevalier-ia-[a-z0-9]/i.test(t), `${f} : projet Google`);
-    if (f !== 'tests/robot-demo-vocal-statique.test.js') assert.ok(!/\bscab|\bmca[-\s]?etanch|audrey|charras|ingrid/i.test(t), `${f} : nom de client`); // ce fichier contient la liste elle-même
+    if (f !== 'tests/robot-demo-vocal-statique.test.js') assert.ok(!contientNomClientEssaiEnDebutDeMot(t) && !/\bmca[-\s]?etanch|audrey|charras|ingrid/i.test(t), `${f} : nom de client`); // ce fichier contient la liste elle-même
   }
   // Code, workflow et doc : aucun domaine réel (seulement des domaines réservés aux essais).
   for (const f of [...code, WORKFLOW, 'docs/robots.md']) {
