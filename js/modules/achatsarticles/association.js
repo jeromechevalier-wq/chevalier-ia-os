@@ -24,13 +24,11 @@ export function uniteDeCreation(xs) {
   return { unite: premiere, commune }
 }
 
-export const TEXTE_ASSOCIATION_DEFAITE = 'Il ne resterait qu’un article : l’association sera défaite, les articles redeviennent libres. Rien d’autre n’est enregistré.'
-/** Même cas, quand des articles qui sortent sont des suggestions de l'IA (elles passent « Refusé », elles ne redeviennent pas libres). */
-export const TEXTE_ASSOCIATION_DEFAITE_AVEC_SUGGESTIONS = 'Il ne resterait qu’un article : l’association sera défaite. Les articles validés redeviennent libres, les suggestions de l’IA sont refusées. Rien d’autre n’est enregistré.'
 export const TEXTE_SUGGESTIONS_REFUSEES = ' Les suggestions de l’IA décochées sont refusées.'
 export const messageDecoches = (reste) => `Les articles décochés sortent de l’association. Il reste ${reste} articles.`
 export const TEXTE_COCHE_DEUX = 'Coche au moins deux articles pour faire une association.'
-export const TEXTE_RIEN_A_ENREGISTRER = 'Rien à enregistrer.'
+/** A45 (29/11/2026) : phrase dite SOUS le bouton « Enregistrer » grisé quand il n'y a rien à écrire (association inchangée, ou articles déjà rapprochés entre-temps). */
+export const TEXTE_RIEN_A_ENREGISTRER = 'Ces articles sont déjà rapprochés : rien à enregistrer.'
 export const TEXTE_ACTION_EN_COURS = 'Un instant : l’action précédente se termine. Réessaie dans quelques secondes.'
 /** Confirmation d'un simple ajout à une association déjà validée (vocabulaire de la fenêtre : association, article interne). */
 export const TEXTE_AJOUT_A_ASSOCIATION_VALIDEE = 'Cette association est déjà validée : y ajouter des articles la modifie. Les prix de l’historique des articles ajoutés seront ramenés à l’unité de l’article interne.'
@@ -76,10 +74,11 @@ export function etatAssociation(xs, saisies, dejaFaits = [], vus = []) {
     // Un lien validé qui ne change pas n'est pas renvoyé ; un article libre ou une suggestion cochée est écrit (validé par la personne).
     if (!estLienValide(vue(x)) || change) aEnvoyer.push({ id, coefficient: v.valeur, designation: x.article.designation, suggestion: membre(x) && !valide(x) })
   }
+  // Association défaite : AUCUN message sous la liste (A45, 29/11/2026) : le seul texte est celui de l'encadré de confirmation (texteConfirmationEnregistrement).
   let message = ''
-  if (decochees.length > 0 || defaite) {
+  if (decochees.length > 0 && !defaite) {
     const avecRefus = sortants.some((s) => s.action === 'refuser')
-    message = defaite ? (avecRefus ? TEXTE_ASSOCIATION_DEFAITE_AVEC_SUGGESTIONS : TEXTE_ASSOCIATION_DEFAITE) : messageDecoches(coches.length) + (avecRefus ? TEXTE_SUGGESTIONS_REFUSEES : '')
+    message = messageDecoches(coches.length) + (avecRefus ? TEXTE_SUGGESTIONS_REFUSEES : '')
   }
   const seul = xs.length === 1 && membre(xs[0])
   const assezDeCoches = coches.length >= 2 || (seul && coches.length === 1)
@@ -107,9 +106,10 @@ export function planEnregistrement(xs, saisies, dejaFaits, vus, renommage) {
 }
 
 /**
- * Phrases de confirmation de « Enregistrer » quand des articles sortent : ce qui va se passer, court.
+ * Phrases de confirmation de « Enregistrer » quand des articles sortent : ce qui va se passer, court (l'écran ajoute « Tu confirmes ? »).
  * Les liens validés qui sortent « redeviennent libres », les suggestions de l'IA sont « refusées » (jamais « libres »).
  * `suggestionsValidees` : suggestions restées cochées, validées du même clic.
+ * Règle de Jérôme (A45, 29/11/2026) : aucun texte ne parle du bouton ni du bandeau « Annuler » (le bandeau de 8 secondes reste, on n'en parle pas).
  */
 export function texteConfirmationEnregistrement(sortants, defaite, suggestionsValidees = 0) {
   const refus = sortants.filter((s) => s.action === 'refuser').length
@@ -118,10 +118,12 @@ export function texteConfirmationEnregistrement(sortants, defaite, suggestionsVa
   const phraseRefus = (n) => (n > 1 ? `${n} suggestions de l’IA sont refusées` : '1 suggestion de l’IA est refusée')
   const phraseSorties = (n) => (n > 1 ? `${n} articles sortent de l’association` : '1 article sort de l’association')
   let t
-  if (defaite) t = `L’association sera défaite : ${[libres > 0 ? phraseLibres(libres) : '', refus > 0 ? phraseRefus(refus) : ''].filter(Boolean).join(', ')}.`
+  // A45 : « Le groupe sera défait : les 2 articles redeviennent libres. » (avec le vrai nombre).
+  if (defaite && refus === 0) t = `Le groupe sera défait : ${libres > 1 ? `les ${libres} articles redeviennent libres` : '1 article redevient libre'}.`
+  else if (defaite && libres === 0) t = `Le groupe sera défait : ${refus > 1 ? `les ${refus} suggestions de l’IA sont refusées` : '1 suggestion de l’IA est refusée'}.`
+  else if (defaite) t = `Le groupe sera défait : ${phraseLibres(libres)}, ${phraseRefus(refus)}.`
   else t = `${[libres > 0 ? phraseSorties(libres) : '', refus > 0 ? (refus > 1 ? `${refus} suggestions de l’IA décochées sont refusées` : '1 suggestion de l’IA décochée est refusée') : ''].filter(Boolean).join(' ; ')}.`.replace(/^./, (c) => c.toUpperCase())
   if (suggestionsValidees > 0) t += suggestionsValidees > 1 ? ` ${suggestionsValidees} suggestions cochées sont validées.` : ' 1 suggestion cochée est validée.'
-  if (sortants.length > 0) t += ' Le bandeau « Annuler » remet les articles sortis.'
   return t
 }
 
@@ -139,11 +141,18 @@ export async function renommerSiBesoin(renommer, id, nom, nomEnregistre) {
   try { await renommer(id, nomPropre(nom)) } catch (e) { if (estNomDejaPris(e)) return 'nom_pris'; throw e }
   return 'renomme'
 }
-/** Message final : le renommage réussi (même lors d'un premier essai interrompu) reste mentionné. */
-export function messageFinal(renomme, nom, nbEcrits) {
-  if (!renomme) return MESSAGE_ASSOCIATION_ENREGISTREE
-  return nbEcrits === 0 ? messageReferenceRenommee(nom) : `${messageReferenceRenommee(nom)} ${MESSAGE_ASSOCIATION_ENREGISTREE}`
+/** A45 (29/11/2026) : message après « Enregistrer » : « 2 articles rapprochés. » (le nombre d'articles de l'association). */
+export const messageArticlesRapproches = (n) => (n > 1 ? `${n} articles rapprochés.` : '1 article rapproché.')
+/** Message final : le renommage réussi (même lors d'un premier essai interrompu) reste mentionné. `nbArticles` : articles de l'association après l'enregistrement. */
+export function messageFinal(renomme, nom, nbEcrits, nbArticles = 0) {
+  const fait = nbArticles > 0 ? messageArticlesRapproches(nbArticles) : MESSAGE_ASSOCIATION_ENREGISTREE
+  if (!renomme) return fait
+  return nbEcrits === 0 ? messageReferenceRenommee(nom) : `${messageReferenceRenommee(nom)} ${fait}`
 }
+/** A45 : un article interne qui porte déjà ce nom. Sans aucun article relié, il sera réutilisé ; sinon on dit combien il en a. */
+export const texteReferenceExistante = (existante, nbArticles) => (nbArticles > 0
+  ? `« ${existante.nom} » existe déjà avec ${nbArticles > 1 ? `${nbArticles} articles` : '1 article'}.`
+  : `« ${existante.nom} » existe déjà, sans article : il sera réutilisé (unité : ${existante.unite_reference}).`)
 /** « Annuler » de la dissociation interrompu en route : ce qui est revenu, ce qui ne l'est pas. */
 export const messageAnnulationPartielle = (faits, total, raison) =>
   `${faits === 0 ? 'La dissociation n’a pas pu être annulée' : `${faits} article${faits > 1 ? 's sont revenus' : ' est revenu'} sur ${total}, les autres non`} (${raison.replace(/\s*\.$/, '')}). Regarde la liste à jour : un article peut être resté seul.`

@@ -2,7 +2,8 @@
 // (budget, accepté, en attente, reste, part du budget) tels que la base les donne. Aucun appel réseau ici : `enregistrer(champs)` est donné par l'écran et LÈVE une erreur
 // (message du serveur, tel quel) si l'écriture est refusée : la fenêtre reste alors ouverte avec ce message.
 // Le code est attribué par la base s'il reste vide à la création ; la date de fin réelle est remplie par la base (« terminé ») et seulement affichée.
-import { h, dialogue } from '../../os/ui.js';
+import { h, dialogue, champIntelligent } from '../../os/ui.js';
+import { fournirClients } from '../achatscommun/clients-chantiers.js';
 import { CHAMPS_VIDES, STATUTS_CHANTIER, champsDepuis, verifierChantier, dateFr, lignesChiffres, largeurBarre, libelleNiveau, MESSAGE_ERREUR_PAR_DEFAUT } from './logique.js';
 
 /** Bloc des chiffres du budget (modification seulement). `chiffres` : la ligne de la vue de la base pour ce chantier, ou null ; `disponible` : la lecture des chiffres a réussi. */
@@ -21,15 +22,25 @@ export function blocChiffres({ chiffres, disponible }) {
 
 /**
  * Ouvre la fenêtre. `chantier` : null = création. Renvoie une promesse : true si le chantier a été enregistré, sinon false (fermée).
- * @param {{ chantier: object | null, chiffres?: object | null, chiffresDisponibles?: boolean, enregistrer: (champs: object) => Promise<void> }} p
+ * `chantiers` (A42) : les chantiers déjà chargés par l'écran ; leurs clients sont proposés dans le champ « Client » dès 3 lettres (aucune lecture en plus).
+ * @param {{ chantier: object | null, chiffres?: object | null, chiffresDisponibles?: boolean, chantiers?: object[], enregistrer: (champs: object) => Promise<void> }} p
  */
-export async function fenetreChantier({ chantier, chiffres = null, chiffresDisponibles = false, enregistrer }) {
+export async function fenetreChantier({ chantier, chiffres = null, chiffresDisponibles = false, chantiers = [], enregistrer }) {
   const creation = chantier === null;
   const c = { ...(creation ? CHAMPS_VIDES : champsDepuis(chantier)) };
   let enCours = false;
   const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { role: 'chantier-erreur' } });
   const probleme = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'chantier-probleme' } });
   let bouton = null;
+
+  // A42 : le client est un champ qui propose les clients déjà écrits sur les autres chantiers (dès 3 lettres) ; un nouveau nom se tape librement.
+  const champClient = () => {
+    const ci = champIntelligent({ etiquette: 'Client', libre: true, texteInitial: c.client, fournir: fournirClients(chantiers),
+      surSaisie: (t) => { c.client = t; erreur.hidden = true; maj(); },
+      surChoix: (el) => { c.client = el ? el.libelle : ci.entree.value; erreur.hidden = true; maj(); } });
+    ci.entree.dataset.champ = 'client';
+    return h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Client'), ci.element);
+  };
 
   const maj = () => {
     const p = verifierChantier(c, creation);
@@ -57,7 +68,7 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
     h('div', { class: 'groupe-deux' },
       champ('code', 'Code', creation ? { placeholder: 'Attribué automatiquement (CH-0001…)' } : {}),
       h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Statut'), statut)),
-    champ('client', 'Client'),
+    champClient(),
     champ('adresse', 'Adresse'),
     champ('budget_ht', 'Budget HT (€)', { inputMode: 'decimal', placeholder: 'Facultatif' }),
     h('div', { class: 'groupe-deux' },

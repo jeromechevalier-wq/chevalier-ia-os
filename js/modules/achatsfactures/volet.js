@@ -19,6 +19,7 @@ import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { champsAgenceDepuis, verifierChampsAgence } from './agences.js';
 import { dateFr, nomFournisseur, SANS_FOURNISSEUR, DUREE_MESSAGE } from './logique.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
+import { fournirClients } from '../achatscommun/clients-chantiers.js';
 import { PHRASE_ARTICLE_FOURNISSEUR } from '../achatscommun/cles-metier.js';
 import { PHRASE_IBAN } from '../achatscommun/gestes-iban.js';
 import { creerFicheFournisseur, pastille, titreFiche } from '../achatscommun/fiche-fournisseur.js';
@@ -343,7 +344,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     }
     const lignesChantier = [
         { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: x.nom ?? '—', modifiable: true }, { cle: 'code', champBase: 'code', libelle: 'Code', valeur: x.code ?? '—', modifiable: true },
-        { cle: 'client', champBase: 'client', libelle: 'Client', valeur: x.client ?? '—', modifiable: true }, { cle: 'adresse', champBase: 'adresse', libelle: 'Adresse', valeur: x.adresse ?? '—', modifiable: true },
+        { cle: 'client', champBase: 'client', libelle: 'Client', valeur: x.client ?? '—', modifiable: true, suggestions: fournirClients(() => cache.chantiers.lignes ?? []) }, { cle: 'adresse', champBase: 'adresse', libelle: 'Adresse', valeur: x.adresse ?? '—', modifiable: true },
         { cle: 'statut', champBase: 'statut', libelle: 'Statut', valeur: LIBELLE_STATUT_CHANTIER[x.statut] ?? x.statut ?? '—' },
     ];
     const fiche = creerFiche({
@@ -432,7 +433,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
       lignes: [
         { cle: 'nom', libelle: 'Nom', valeur: '', modifiable: true, placeholder: 'Nom du chantier' },
         { cle: 'code', libelle: 'Code', valeur: '', modifiable: true, placeholder: 'Facultatif' },
-        { cle: 'client', libelle: 'Client', valeur: '', modifiable: true, placeholder: 'Nom du client' },
+        { cle: 'client', libelle: 'Client', valeur: '', modifiable: true, placeholder: 'Nom du client', suggestions: fournirClients(() => cache.chantiers.lignes ?? []) },
         { cle: 'adresse', libelle: 'Adresse', valeur: '', modifiable: true, placeholder: 'Adresse du chantier' },
       ],
       note: 'Code laissé vide : il est attribué automatiquement. Le chantier est créé « En préparation » ; le statut, le budget et les dates se règlent dans l’écran Chantiers.',
