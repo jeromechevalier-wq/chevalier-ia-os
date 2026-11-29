@@ -29,6 +29,37 @@ const MESSAGE_INTROUVABLE = 'Cette facture est introuvable : elle a peut-être �
 const ICONE_ETAT = { ok: 'circle-check', alerte: 'triangle-alert', anomalie: 'circle-x', indisponible: 'info' };
 const TEXTE_ETAT = { ok: 'Tout va bien', alerte: 'À vérifier', anomalie: 'Anomalie', indisponible: 'Non vérifié' };
 const messageDe = (e) => (e instanceof Error && e.message ? e.message : MESSAGE_PAR_DEFAUT);
+/** A30 (29/11/2026) : après une écriture RÉUSSIE, la relecture peut encore rendre la facture d'avant (le service qui écrit a répondu « ok » avant que la lecture voie le changement).
+ *  On relit alors encore, après ces délais (ms) ; si rien n'a changé, la page garde ce que le serveur a confirmé (jamais l'ancien état). */
+export const DELAIS_RELECTURE_MS = [300, 700, 1500];
+const attendre = (ms) => new Promise((r) => { setTimeout(r, ms); });
+// Ce que chaque geste réussi change dans la facture (A30) : `attendu` = la lecture le montre déjà ; `corriger` = l'appliquer à la facture lue. Jamais l'identité : `decide_par` reste celui lu.
+/** Relier à un chantier. */
+export const ecritReliee = (chantier) => ({
+  attendu: (f) => f.chantier_id === chantier.id,
+  corriger: (f) => ({ ...f, chantier_id: chantier.id, chantiers: chantier.nom ? { nom: chantier.nom } : f.chantiers ?? null }),
+});
+/** Rouvrir : la facture redevient « à valider » (la base remet aussi agence et chantier à vide). */
+export const ECRIT_ROUVERTE = Object.freeze({
+  attendu: (f) => f.statut === 'a_valider',
+  corriger: (f) => ({ ...f, statut: 'a_valider', date_decision: null, decide_par: null, chantier_id: null, chantiers: null, etablissement_id: null, motif_refus: null, acceptee_malgre_alerte: false, motif_acceptation: null }),
+});
+/** Accepter (page seule, hors de la pile). */
+export const ecritAcceptee = ({ etablissementId, chantier, malgreAlerte, motif }) => ({
+  attendu: (f) => f.statut === 'acceptee',
+  corriger: (f) => ({ ...f, statut: 'acceptee', etablissement_id: etablissementId, chantier_id: chantier?.id ?? null, chantiers: chantier?.nom ? { nom: chantier.nom } : null,
+    acceptee_malgre_alerte: malgreAlerte, motif_acceptation: malgreAlerte ? motif : null }),
+});
+/** Refuser (page seule, hors de la pile). */
+export const ecritRefusee = (motif) => ({
+  attendu: (f) => f.statut === 'refusee',
+  corriger: (f) => ({ ...f, statut: 'refusee', motif_refus: motif ?? f.motif_refus ?? null }),
+});
+/** Archiver ou désarchiver. */
+export const ecritArchivage = (archivee) => ({
+  attendu: (f) => !!f.archivee_le === archivee,
+  corriger: (f) => ({ ...f, archivee_le: archivee ? (f.archivee_le ?? new Date().toISOString()) : null }),
+});
 const nombre = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('fr-FR', { maximumFractionDigits: 3 }) : '—');
 
 /**
@@ -92,13 +123,24 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (etat === 'connecte') await charger(false); else rendre();
   }
 
-  /** Lit la facture (obligatoire), puis le reste (facultatif : un échec rend le contrôle concerné « non vérifié », jamais vert). `silencieux` : relecture après une écriture. */
-  async function charger(silencieux) {
+  /** Lit la facture (obligatoire), puis le reste (facultatif : un échec rend le contrôle concerné « non vérifié », jamais vert). `silencieux` : relecture après une écriture.
+   *  `ecrit` (A30) = { attendu(f), corriger(f) } après une écriture réussie : tant que la facture lue ne montre pas le changement (`attendu`), on la relit (DELAIS_RELECTURE_MS),
+   *  puis on lui applique ce que le serveur a confirmé (`corriger`). */
+  async function charger(silencieux, ecrit = null) {
     const n = ++numeroLecture;
     if (!silencieux) { lecture = 'chargement'; rendre(); }
     const dn = donnees();
     let f;
-    try { f = await dn.lireFacture(factureId); } catch (e) {
+    try {
+      f = await dn.lireFacture(factureId);
+      for (const ms of ecrit ? DELAIS_RELECTURE_MS : []) {
+        if (!f || ecrit.attendu(f)) break;
+        await attendre(ms);
+        if (!vivant || n !== numeroLecture) return;
+        f = await dn.lireFacture(factureId);
+      }
+      if (f && ecrit && !ecrit.attendu(f)) f = ecrit.corriger(f);
+    } catch (e) {
       if (!vivant || n !== numeroLecture) return;
       if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; rendre(); return; }
       console.warn('Facture : lecture impossible', e?.code ?? e?.message);
@@ -302,24 +344,26 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   // ------------------------------------------------------------ actions (écritures par la couche des actions ; la page est relue après)
   /** Acceptation ou refus réussi : dans la pile, on passe à la facture suivante (aucune relecture) ; sinon la page est relue. */
-  async function decisionFaite(message, decision) {
-    if (!surDecision) { await apresEcriture(message); return; }
+  async function decisionFaite(message, decision, ecrit) {
+    if (!surDecision) { await apresEcriture(message, ecrit); return; }
     erreurDecision = '';
     if (!vivant) { poserOccupe(false); return; }
     poserOccupe(true); majDecision(); // la pile remplace cette page par la facture suivante : les boutons restent éteints d'ici là (jamais deux décisions sur la même facture)
     surDecision({ decision, facture: d.f, message });
   }
 
-  async function apresEcriture(message) {
+  /** Écriture réussie. `ecrit` (A30) = { attendu, corriger } : la page montre TOUT DE SUITE ce que le serveur a confirmé, puis relit la facture (voir `charger`). */
+  async function apresEcriture(message, ecrit = null) {
     poserOccupe(false); erreurDecision = '';
-    await charger(true);
+    if (ecrit && d && vivant) { d = { ...d, f: ecrit.corriger(d.f) }; rendre(); }
+    await charger(true, ecrit);
     if (vivant && message) toast(message, { duree: DUREE_MESSAGE });
   }
 
   /** Fin d'une écriture faite dans une fenêtre : si le serveur dit que la facture a changé (`perime`), le message reste affiché hors de la fenêtre et la page est relue. */
-  async function finEcriture(r, message) {
+  async function finEcriture(r, message, ecrit) {
     if (r.resultat?.perime) { poserOccupe(false); await charger(true); return; }
-    await apresEcriture(message);
+    await apresEcriture(message, ecrit);
   }
 
   /** Refus du serveur : son message est dit tel quel ; selon le code, on relit la page (la facture a changé) ou les listes (un chantier ou une agence a changé). */
@@ -338,8 +382,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     poserOccupe(true); erreurDecision = ''; majDecision();
     try { await actionsBase().validerFacture(corps); } catch (e) { await refusServeur(e); return; }
     annoncer('facture-validee', { id: d.f.id }); // or du village (27/11/2026) : APRÈS la réussite, jamais attendu ; le serveur revérifie dans la base
+    const chantier = choixChantier ? { id: choixChantier.id, nom: d.chantiers?.find((c) => c.id === choixChantier.id)?.nom ?? null } : null;
+    const ecrit = ecritAcceptee({ etablissementId: choixAgence.id, chantier, malgreAlerte: alertes.length > 0, motif: alertes.length ? motifAccept.trim() : null });
     motifAccept = ''; choixChantier = null; choixAgence = null; agenceDevinee = false;
-    await decisionFaite('Facture acceptée', 'acceptee');
+    await decisionFaite('Facture acceptée', 'acceptee', ecrit);
   }
 
   async function refuser(motifInitial) {
@@ -349,13 +395,13 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       executer: async (motif) => {
         poserOccupe(true); // la pile désactive « Passer » pendant l'écriture
         try { await donnees().decider(d.f.id, 'refuser', motif, [], null); } catch (e) { if (e?.code === 'deja_traitee') { erreurDecision = messageDe(e); return { perime: true }; } throw e; } finally { poserOccupe(false); }
-        return { perime: false };
+        return { perime: false, motif };
       },
     });
     if (!vivant || !r?.ok) return;
     if (r.resultat?.perime && surPerimee) { quitterPerimee(erreurDecision); return; }
     if (r.resultat?.perime) { await finEcriture(r, ''); return; }
-    await decisionFaite('Facture refusée', 'refusee');
+    await decisionFaite('Facture refusée', 'refusee', ecritRefusee(r.resultat?.motif ?? null));
   }
 
   async function rouvrir() {
@@ -368,7 +414,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       },
     });
     if (!vivant || !r?.ok) return;
-    await finEcriture(r, MESSAGE_ROUVERTE);
+    await finEcriture(r, MESSAGE_ROUVERTE, ECRIT_ROUVERTE);
   }
 
   async function relier() {
@@ -377,11 +423,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       fournir: fournirChantiers, phraseFerme: (id) => phraseChantierFerme(d.chantiers?.find((c) => c.id === id) ?? {}),
       executer: async (chantierId) => {
         try { await donnees().relier(d.f.id, chantierId); } catch (e) { if (CODES_LIAISON_PERIMEE.has(e?.code)) { erreurDecision = messageDe(e); return { perime: true }; } if (CODES_A_RECHARGER.has(e?.code)) void charger(true); throw e; }
-        return { perime: false };
+        return { perime: false, chantierId };
       },
     });
     if (!vivant || !r?.ok) return;
-    await finEcriture(r, MESSAGE_RELIEE);
+    const id = r.resultat?.chantierId;
+    await finEcriture(r, MESSAGE_RELIEE, id ? ecritReliee({ id, nom: d?.chantiers?.find((c) => c.id === id)?.nom ?? null }) : null);
   }
 
   async function archiver(action) {
@@ -391,7 +438,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     poserOccupe(true); erreurDecision = ''; majDecision();
     try { await (action === 'archiver' ? donnees().archiver(d.f.id) : donnees().desarchiver(d.f.id)); } catch (e) { await refusServeur(e); return; }
     if (action === 'archiver' && surPerimee) { poserOccupe(false); if (vivant) { toast(t.fait, { duree: DUREE_MESSAGE }); surPerimee(); } return; }
-    await apresEcriture(action === 'archiver' ? t.fait : t.desarchive);
+    await apresEcriture(action === 'archiver' ? t.fait : t.desarchive, ecritArchivage(action === 'archiver'));
   }
 
   // ------------------------------------------------------------ dessin de la page
