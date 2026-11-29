@@ -548,17 +548,64 @@ try {
     assert.equal(encore.statut, 409, JSON.stringify(encore.json));
     a1.art = art;
   });
+  // ———————————————— PR A43 b (migration 029) : défaire un groupe en un geste ; un groupe ne descend plus à 1 article (sur la VRAIE base, pas une fausse)
+  const a43b = {};
+  await verifier('A43b-0 préparation : un groupe de 2 articles validés par la porte (écran)', async () => {
+    const x = psql('plan', ['-t', '-A', '-F', '|', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', "select pg_temp.entrer('esp-a', 'lea@exemple.fr')",
+      '-c', `select string_agg(public.article_pour_ligne('${i6.four}', 'REF-A43B-' || n, 'Sable A43b ' || n, 'kg', null, null, 'lea@exemple.fr', null)::text, ',' order by n) from generate_series(1, 2) n`]);
+    if (x.status) throw new Error(x.stderr);
+    a43b.arts = x.stdout.trim().split('\n').at(-1).split(',');
+    assert.equal(a43b.arts.length, 2);
+    const ref = await appel('POST', '/action/creer_article_reference', NAV('lea'), { nom: 'Sable du groupe A43b', unite_reference: 'kg' });
+    assert.equal(ref.statut, 200, JSON.stringify(ref.json));
+    a43b.ref = ref.json.article_reference_id;
+    for (const art of a43b.arts) {
+      const v = await appel('POST', '/action/valider_rapprochement', NAV('lea'), { article_fournisseur_id: art, article_reference_id: a43b.ref, coefficient: 1 });
+      assert.deepEqual([v.statut, v.json], [200, { ok: true }], JSON.stringify(v.json));
+    }
+    assert.equal(admin(`select count(*) from public.rapprochements_articles where article_reference_id = '${a43b.ref}' and valide_le is not null`), '2');
+  });
+  await verifier('A43b-2 écran : /action/dissocier_rapprochement sur un groupe de 2 → 409 groupe_un_seul_article (phrase de la porte), rien ne change, rien au journal', async () => {
+    const r = await appel('POST', '/action/dissocier_rapprochement', NAV('lea'), { article_fournisseur_id: a43b.arts[0] });
+    assert.deepEqual([r.statut, r.json.code, r.json.message], [409, 'groupe_un_seul_article', ab.MESSAGES_GESTES.groupe_un_seul_article[1]], JSON.stringify(r.json));
+    assert.ok(!/Dissociation|raise|exception|Annuler/.test(r.json.message), r.json.message);
+    assert.equal(admin(`select count(*) from public.rapprochements_articles where article_reference_id = '${a43b.ref}' and valide_le is not null`), '2', 'les 2 restent rattachés');
+    assert.equal(admin(`select count(*) from public.journal_modifications where table_nom = 'rapprochements_articles' and action = 'dissociation' and enregistrement_id in ('${a43b.arts.join("', '")}')`), '0');
+    await propre();
+  });
+  await verifier('A43b-5 écran : /action/defaire_groupe avec un article en moins, ou un article en plus, que les validés → 409 groupe_a_relire, rien ne bouge', async () => {
+    const autre = admin(`select id from public.articles_fournisseur where fournisseur_id = '${i6.four}' and id not in ('${a43b.arts.join("', '")}') order by cree_le, id limit 1`);
+    for (const ids of [[a43b.arts[0]], [...a43b.arts, autre]]) {
+      const r = await appel('POST', '/action/defaire_groupe', NAV('lea'), { article_reference_id: a43b.ref, article_fournisseur_ids: ids });
+      assert.deepEqual([r.statut, r.json.code, r.json.message], [409, 'groupe_a_relire', ab.MESSAGES_GESTES.groupe_a_relire[1]], JSON.stringify(r.json));
+    }
+    assert.equal(admin(`select count(*) from public.rapprochements_articles where article_reference_id = '${a43b.ref}' and valide_le is not null`), '2', 'les 2 restent rattachés');
+    assert.equal(admin(`select count(*) from public.journal_modifications where table_nom = 'rapprochements_articles' and action = 'dissociation' and enregistrement_id in ('${a43b.arts.join("', '")}')`), '0');
+    await propre();
+  });
+  await verifier('A43b-1 écran : /action/defaire_groupe défait VRAIMENT le groupe de 2 en un appel : les 2 articles libres, 2 lignes « dissociation » signées lea et ecran, référence désactivée', async () => {
+    const r = await appel('POST', '/action/defaire_groupe', NAV('lea'), { article_reference_id: a43b.ref, article_fournisseur_ids: [...a43b.arts].reverse() });
+    assert.deepEqual([r.statut, r.json], [200, { ok: true }], JSON.stringify(r.json));
+    assert.equal(admin(`select count(*) from public.rapprochements_articles where article_fournisseur_id in ('${a43b.arts.join("', '")}')`), '0', 'les 2 articles sont libres');
+    for (const art of a43b.arts) assert.equal(dernierJournal('rapprochements_articles', art), 'dissociation|lea@exemple.fr|ecran', art);
+    assert.equal(admin(`select actif::text from public.articles_reference where id = '${a43b.ref}'`), 'false');
+    // Rien à défaire une 2e fois : refus traduit (la liste a changé).
+    const encore = await appel('POST', '/action/defaire_groupe', NAV('lea'), { article_reference_id: a43b.ref, article_fournisseur_ids: a43b.arts });
+    assert.deepEqual([encore.statut, encore.json.code], [409, 'rapprochement_introuvable'], JSON.stringify(encore.json));
+    await propre();
+  });
   await verifier('A1-6 n8n : les gestes d’une personne refusés par /action (403 personne_obligatoire), rien n’est écrit ; decider_facture refusée par /rpc', async () => {
     for (const [action, corps] of [['accepter_facture', { facture_id: a1.f2, etablissement_id: a1.ag }], ['refuser_facture', { facture_id: a1.f2, motif: 'Refus par n8n' }],
       ['rouvrir_facture', { facture_id: a1.f1, motif: 'Rouvrir par n8n' }], ['relier_chantier', { facture_id: a1.f1, chantier_id: idA }],
       ['valider_rapprochement', { article_fournisseur_id: a1.art, article_reference_id: refV5, coefficient: 1 }], ['refuser_suggestion', { article_fournisseur_id: a1.art }],
-      ['reprendre_suggestion', { article_fournisseur_id: a1.art }], ['dissocier_rapprochement', { article_fournisseur_id: a1.art }]]) {
+      ['reprendre_suggestion', { article_fournisseur_id: a1.art }], ['dissocier_rapprochement', { article_fournisseur_id: a1.art }],
+      ['defaire_groupe', { article_reference_id: refV5, article_fournisseur_ids: [a1.art] }]]) {
       const r = await appel('POST', `/action/${action}`, N, corps);
       assert.deepEqual([r.statut, r.json.code], [403, 'personne_obligatoire'], action);
     }
     assert.equal(facture(a1.f2).split('|')[0], 'a_valider');
     assert.equal(facture(a1.f1).split('|')[0], 'acceptee');
-    for (const f of ['decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n']) assert.equal((await appel('POST', `/rest/v1/rpc/${f}`, N, {})).statut, 403, f);
+    for (const f of ['decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'defaire_groupe']) assert.equal((await appel('POST', `/rest/v1/rpc/${f}`, N, {})).statut, 403, f);
     await propre();
   });
   await verifier('A1-7 voie n8n encore ouverte (023 installée, pas de bascule) : l’ancien PATCH de décision et l’ancien /rpc/rouvrir_facture marchent encore', async () => {
