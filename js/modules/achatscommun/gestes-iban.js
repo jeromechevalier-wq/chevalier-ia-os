@@ -41,10 +41,23 @@ export const RAISON_SUPABASE = 'Pas encore possible avec cette base.';
 export const MESSAGE_VERIFIE = 'IBAN vérifié';
 export const MESSAGE_DEJA_VERIFIE = 'Cet IBAN était déjà vérifié';
 export const MESSAGE_FAUX = 'IBAN faux : c’est noté';
-/** La cible de la fenêtre et des gestes : le fournisseur (`fournisseurId` ou `id`, nom, SIREN) et UNE ligne d'IBAN (iban, etat, code, raison, factureId, verificationId). */
+/**
+ * A52 : combien d'AUTRES IBAN de ce fournisseur deviendront suspects si cet IBAN devient vérifié. Règle `autre_iban_verifie` de etatIban (controles.js) :
+ * dès qu'un IBAN du SIREN est vérifié, ses IBAN encore « à vérifier » passent « suspect » (les autres états ne bougent pas : faux, ancien, vérifié, déjà suspect).
+ * `lignes` : les IBAN déjà chargés du fournisseur (même SIREN ; une ligne sans `siren` est celle du fournisseur). Sans SIREN, la règle ne joue pas : 0.
+ */
+export function nombreNouveauxSuspects(siren, iban, lignes) {
+  if (!siren) return 0;
+  const moi = normaliserIban(iban);
+  return new Set((lignes ?? []).filter((x) => x && x.etat === 'a_verifier' && (x.siren ?? siren) === siren && normaliserIban(x.iban) !== moi).map((x) => normaliserIban(x.iban))).size;
+}
+/** La phrase dite avant « L'IBAN est exact » (null quand aucun autre IBAN ne change). */
+export const phraseNouveauxSuspects = (n) => (n > 1 ? `Ses ${n} autres IBAN deviendront suspects` : n === 1 ? 'Son autre IBAN deviendra suspect' : null);
+/** La cible de la fenêtre et des gestes : le fournisseur (`fournisseurId` ou `id`, nom, SIREN, ses `ibans` déjà chargés) et UNE ligne d'IBAN (iban, etat, code, raison, factureId, verificationId). */
 export const cibleIban = (fo, l) => ({
   fournisseurId: fo.fournisseurId ?? fo.id, nom: fo.nom, siren: fo.siren ?? null, iban: l.iban, etat: { etat: l.etat, code: l.code, raison: l.raison },
   factureId: l.factureId ?? null, verificationId: l.verificationId ?? null, facturesLues: l.facturesLues !== false,
+  nouveauxSuspects: nombreNouveauxSuspects(fo.siren ?? null, l.iban, fo.ibans),
 });
 /** Le message court après la fenêtre « J'ai vérifié / J'ai appelé » (`r` : ce qu'elle rend après un succès). */
 export const messageApres = (r) => (r?.geste === 'exact' ? (r.resultat?.existait ? MESSAGE_DEJA_VERIFIE : MESSAGE_VERIFIE) : MESSAGE_FAUX);
