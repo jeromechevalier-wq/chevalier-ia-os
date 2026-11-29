@@ -256,7 +256,7 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
     montrerErreurAction(null);
     let message = '';
     const ok = await fenetreChantier({
-      chantier: c, chiffres: c ? chiffres?.get(c.id) ?? null : null, chiffresDisponibles: chiffres !== null,
+      chantier: c, chiffres: c ? chiffres?.get(c.id) ?? null : null, chiffresDisponibles: chiffres !== null, chantiers,
       enregistrer: async (champs) => {
         const d = donnees();
         try {

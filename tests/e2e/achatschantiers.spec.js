@@ -157,6 +157,49 @@ test('A1-11 C3 « + Chantier » : le formulaire envoie les champs remplis à l\'
   expect(await appelsActions(page)).toEqual([{ nom: 'Maison Bernard', statut: 'en_preparation', client: 'Bernard', budget_ht: 12500.5, action: 'creer_chantier' }]);
 });
 
+// A42 (29/11/2026) : le champ « Client » propose, dès 3 lettres, les clients déjà écrits sur les autres chantiers (CONTIENT, accents et majuscules ignorés, sans doublons) ;
+// un nouveau nom se tape librement. Les noms de clients sont inventés.
+const CHANTIERS_A42 = [
+  ...CHANTIERS,
+  { ...CHANTIERS[1], id: 'c5', nom: 'Logements du Parc', code: 'CH-0005', client: 'Provence Habitat' },
+  { ...CHANTIERS[1], id: 'c6', nom: 'Bureaux du Port', code: 'CH-0006', client: 'Société PROVENÇALE' },
+  { ...CHANTIERS[1], id: 'c7', nom: 'Logements du Lac', code: 'CH-0007', client: 'provence habitat' },
+];
+const suggestionsClient = (page) => page.locator('[data-role="formulaire-chantier"] .suggestions:not([hidden]) [role="option"]');
+
+test('A42-1 A42-2 « + Chantier » : sous 3 lettres aucune suggestion ; « pro » propose les deux clients existants une seule fois ; le choix est enregistré', async ({ page }, info) => {
+  await ouvrir(page, { chantiers: CHANTIERS_A42 });
+  await page.locator('[data-action="nouveau-chantier"]').click();
+  await champ(page, 'nom').fill('Maison fictive');
+  await champ(page, 'client').pressSequentially('pr');
+  await expect(suggestionsClient(page)).toHaveCount(0);
+  await champ(page, 'client').pressSequentially('o');
+  await expect(suggestionsClient(page)).toHaveText(['Provence Habitat', 'Société PROVENÇALE']);
+  await capturer(page, info, 'A42-suggestions-client');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await suggestionsClient(page).filter({ hasText: 'Société PROVENÇALE' }).click();
+  await expect(champ(page, 'client')).toHaveValue('Société PROVENÇALE');
+  await expect(suggestionsClient(page)).toHaveCount(0);
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier créé');
+  expect(await appelsActions(page)).toEqual([{ nom: 'Maison fictive', statut: 'en_preparation', client: 'Société PROVENÇALE', action: 'creer_chantier' }]);
+});
+
+test('A42-3 « Modifier » : un nouveau nom de client tapé est enregistré tel quel, même quand des suggestions se sont affichées', async ({ page }, info) => {
+  await ouvrir(page, { chantiers: CHANTIERS_A42 });
+  await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await expect(champ(page, 'client')).toHaveValue('Dupont');
+  await champ(page, 'client').fill('Provence');
+  await expect(suggestionsClient(page)).toHaveText(['Provence Habitat']); // « provencale » ne contient pas « provence »
+  await champ(page, 'client').pressSequentially(' Rénovation fictive');
+  await expect(suggestionsClient(page)).toHaveCount(0); // aucun client existant ne contient ce texte
+  await capturer(page, info, 'A42-nouveau-client');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier modifié');
+  expect(await appelsActions(page)).toEqual([{ id: 'c1', champs: { client: 'Provence Rénovation fictive' }, action: 'modifier_chantier' }]);
+});
+
 test('C4 modifier : les chiffres du budget (base) sont montrés, et seul le champ changé est envoyé', async ({ page }, info) => {
   await ouvrir(page);
   await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();

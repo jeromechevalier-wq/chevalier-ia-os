@@ -722,9 +722,10 @@ function rangOu(liste, valeur) {
 /**
  * Éléments du menu de la page Réglages, un par bloc de module actif (CRM, Veille, Automatisations, Accès MCP…) :
  * [{ id, libelle, icone, modules, resume, sections: [{ id, libelle, module }], ouvrir }]. `resume` = texte montré quand le bloc n'a aucune section ; `ouvrir` = route de son premier écran.
+ * `masques` (A51, 29/11/2026) : modules cachés (reglages_maison/ecran.modules_masques) : leur bloc sort de la liste, comme du menu.
  */
-export function reglagesDesModules(actifs) {
-  return blocsDuMenu(actifs).map((bloc) => {
+export function reglagesDesModules(actifs, { masques = [] } = {}) {
+  return blocsDuMenu(actifs.filter((id) => !masques.includes(id))).map((bloc) => {
     const groupe = GROUPES_MENU.find((g) => g.id === bloc.id);
     const sections = bloc.modules.flatMap((idModule) => (moduleDeclare(idModule).reglages?.sections ?? []).map((s) => ({ ...s, module: idModule })));
     if (groupe?.ordreReglages) sections.sort((a, b) => rangOu(groupe.ordreReglages, a.id) - rangOu(groupe.ordreReglages, b.id));

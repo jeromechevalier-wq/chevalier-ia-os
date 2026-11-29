@@ -19,6 +19,7 @@ import { fenetreAction } from './fenetres.js';
 import { champsAgenceDepuis, verifierChampsAgence } from './agences.js';
 import { dateFr, nomFournisseur, SANS_FOURNISSEUR, DUREE_MESSAGE } from './logique.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
+import { fournirClients } from '../achatscommun/clients-chantiers.js';
 import { PHRASE_ARTICLE_FOURNISSEUR, PHRASE_SIRET, PHRASE_CODE_CHANTIER } from '../achatscommun/cles-metier.js';
 import { fenetreIban, pastilleIban } from '../achatscommun/fenetre-iban.js';
 import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, RAISON_SUPABASE, aVerifier, avecBouton, cibleIban, messageApres } from '../achatscommun/gestes-iban.js';
@@ -348,7 +349,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     }
     const lignesChantier = [
         { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: x.nom ?? '—', modifiable: true }, { cle: 'code', champBase: 'code', libelle: 'Code', valeur: x.code ?? '—' }, // A40 : le code ne change jamais (cadenas de CHAMPS_SOUS_CADENAS)
-        { cle: 'client', champBase: 'client', libelle: 'Client', valeur: x.client ?? '—', modifiable: true }, { cle: 'adresse', champBase: 'adresse', libelle: 'Adresse', valeur: x.adresse ?? '—', modifiable: true },
+        { cle: 'client', champBase: 'client', libelle: 'Client', valeur: x.client ?? '—', modifiable: true, suggestions: fournirClients(() => cache.chantiers.lignes ?? []) }, { cle: 'adresse', champBase: 'adresse', libelle: 'Adresse', valeur: x.adresse ?? '—', modifiable: true },
         { cle: 'statut', champBase: 'statut', libelle: 'Statut', valeur: LIBELLE_STATUT_CHANTIER[x.statut] ?? x.statut ?? '—' },
     ];
     const fiche = creerFiche({
@@ -605,7 +606,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
       lignes: [
         { cle: 'nom', libelle: 'Nom', valeur: '', modifiable: true, placeholder: 'Nom du chantier' },
         { cle: 'code', libelle: 'Code', valeur: 'Attribué automatiquement', classe: 'af-valeur-fige', cadenas: PHRASE_CODE_CHANTIER }, // A40 : jamais saisi, jamais envoyé
-        { cle: 'client', libelle: 'Client', valeur: '', modifiable: true, placeholder: 'Nom du client' },
+        { cle: 'client', libelle: 'Client', valeur: '', modifiable: true, placeholder: 'Nom du client', suggestions: fournirClients(() => cache.chantiers.lignes ?? []) },
         { cle: 'adresse', libelle: 'Adresse', valeur: '', modifiable: true, placeholder: 'Adresse du chantier' },
       ],
       note: 'Le chantier est créé « En préparation » ; le statut, le budget et les dates se règlent dans l’écran Chantiers.',
