@@ -46,11 +46,12 @@ const DONNEES = () => ({
   v_td_prix_lignes: [{ ligne_id: 'l1', article_fournisseur_id: 'a1', nom_agence: null, ville: 'Manosque' }, { ligne_id: 'l2', article_fournisseur_id: 'a2', nom_agence: 'Agence Nord', ville: 'Gap' }],
 });
 
-/** Faux réseau + badge simulés dans la page (avant son chargement). `pannes` : tables qui répondent une erreur ; `refus` : actions refusées par le serveur ; `delaiIA` : durée du faux travail de l'IA. */
-async function installerFausseBase(page, { tables = DONNEES(), pannes = [], refus = {}, delaiIA = 300 } = {}) {
-  await page.addInitScript(({ tables: t0, pannes: p0, refus: r0, delaiIA: d0 }) => {
+/** Faux réseau + badge simulés dans la page (avant son chargement). `pannes` : tables qui répondent une erreur ; `pannesUneFois` : tables dont la PREMIÈRE lecture seulement échoue (base occupée) ;
+ *  `refus` : actions refusées par le serveur ; `delaiIA` : durée du faux travail de l'IA. */
+async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pannesUneFois = [], refus = {}, delaiIA = 300 } = {}) {
+  await page.addInitScript(({ tables: t0, pannes: p0, pannesUneFois: u0, refus: r0, delaiIA: d0 }) => {
     const tables = JSON.parse(JSON.stringify(t0));
-    const etat = { pannes: new Set(p0), refus: r0, appels: [], lectures: [] };
+    const etat = { pannes: new Set(p0), pannesUneFois: new Set(u0), refus: r0, appels: [], lectures: [] };
     window.__base = { tables, etat };
     window.__appels = etat.appels;
     window.__corrigerPannes = () => etat.pannes.clear();
@@ -95,6 +96,7 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], refu
         const nom = u.pathname.replace('/rest/v1/', '');
         etat.lectures.push(nom);
         if (etat.pannes.has(nom)) return rep(500, { message: 'panne' });
+        if (etat.pannesUneFois.delete(nom)) return rep(503, { message: 'base occupée' });
         if (!tables[nom]) return rep(404, { message: 'introuvable' });
         let lignes = tables[nom];
         for (const [cle, val] of u.searchParams) {
@@ -134,7 +136,7 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], refu
       return r.statut ? rep(r.statut, r.corps) : rep(200, r);
     };
     window.__accesBase = { jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' }, fetchImpl };
-  }, { tables, pannes, refus, delaiIA });
+  }, { tables, pannes, pannesUneFois, refus, delaiIA });
 }
 async function ouvrirEcran(page, options = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE(options.adresseBase));
@@ -358,4 +360,66 @@ test('E10 une écriture refusée par le serveur : le message du serveur est dit,
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'E10-refus');
   if (estTelephone(page)) await expect(fenetre(page)).toBeInViewport();
+});
+
+// A37 (29/11/2026) : après la dissociation d'un groupe, le clic « Enregistrer » suivant plantait (« Cannot read properties of undefined (reading 'filter') ») :
+// le bandeau « Annuler » de la dissociation (items) était lu comme un bandeau de refus (ids). Même écran derrière la porte (Cloud SQL) et derrière Supabase (webhook).
+const DONNEES_A37 = () => {
+  const d = DONNEES();
+  const valide = (a, r) => ({ article_fournisseur_id: a, article_reference_id: r, coefficient: 1, valide_le: T0, valide_par: 'Essai', suggere_par_ia: false });
+  d.rapprochements_articles = [valide('a1', 'r1'), valide('a2', 'r1'), valide('a3', 'r1'), valide('a5', 'r2'), valide('a6', 'r2')];
+  return d;
+};
+async function defaireAvecConfirmation(page, decocher) {
+  for (const id of decocher) await fenetre(page).locator(`li[data-article="${id}"] input[type=checkbox]`).uncheck();
+  await expect(fenetre(page).locator('.fa-message')).toContainText('l’association sera défaite');
+  await enregistrer(page).click();
+  await expect(fenetre(page).locator('.avertissement-fort')).toContainText('Tu confirmes ?');
+  await page.waitForTimeout(500);
+  await enregistrer(page).click();
+}
+for (const [nom, adresseBase, voie] of [['porte (base Cloud SQL)', undefined, 'porte'], ['base Supabase (webhook)', https('abcdefghijklmnop.supabase.co'), 'webhook']]) {
+  test(`A37-3 ${nom} : défaire un groupe de 3, puis défaire un groupe de 2 validé : aucune erreur, les 5 articles redeviennent libres`, async ({ page }, info) => {
+    await ouvrirEcran(page, { tables: DONNEES_A37(), adresseBase });
+    await page.locator('[data-filtre="valide"]').click();
+    await page.locator('tr[data-association="r1"] .pastille-rapprochement').click();
+    await expect(fenetre(page).locator('li[data-article]')).toHaveCount(3);
+    await defaireAvecConfirmation(page, ['a2', 'a3']);
+    await expect(fenetre(page)).toHaveCount(0);
+    await expect(page.locator('#toasts')).toContainText('Dissocié.');
+    await expect(page.locator('tr[data-association="r1"]')).toHaveCount(0);
+    // Le second groupe : un des deux articles décoché, puis « Enregistrer » (c'est ce clic qui plantait).
+    await page.locator('tr[data-association="r2"] .pastille-rapprochement').click();
+    await expect(fenetre(page).locator('li[data-article]')).toHaveCount(2);
+    await expect(fenetre(page).locator('li[data-article="a5"]')).toContainText('validé');
+    await defaireAvecConfirmation(page, ['a6']);
+    await expect(fenetre(page)).toHaveCount(0);
+    await expect(page.locator('.erreur[role="alert"]:not([hidden])')).toHaveCount(0);
+    await expect(page.locator('tr[data-association]')).toHaveCount(0);
+    const faits = await page.evaluate(() => window.__appels.map((a) => [a.action, a.voie ?? 'webhook']));
+    expect(faits).toEqual(['a1', 'a2', 'a3', 'a5', 'a6'].map(() => ['dissocier_rapprochement', voie]));
+    expect(await page.evaluate(() => window.__base.tables.rapprochements_articles.length)).toBe(0);
+    await capturer(page, info, `A37-degroupage-${voie}`);
+  });
+}
+
+test('A37-4 base occupée à l’ouverture : la lecture des villes est réessayée une fois, la fenêtre montre les villes (pas « Villes indisponibles » pour un raté passager)', async ({ page }, info) => {
+  await ouvrirEcran(page, { pannesUneFois: ['v_td_prix_lignes'] });
+  await page.locator('[data-filtre="valide"]').click();
+  await page.locator('tr[data-association="r1"] .pastille-rapprochement').click();
+  await expect(fenetre(page).locator('li[data-article="a2"] .dg-lieu')).toContainText('Agence Nord');
+  await expect(fenetre(page).getByText('Villes indisponibles')).toBeHidden();
+  await expect(fenetre(page).getByText('n’a pas pu être relue')).toBeHidden();
+  await expect(enregistrer(page)).toHaveText('Enregistrer');
+  expect(await page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_td_prix_lignes').length)).toBe(2);
+  await capturer(page, info, 'A37-villes');
+});
+
+test('A37-5 cas d’erreur : les villes restent illisibles après le second essai : « Villes indisponibles » est dit, la fenêtre marche quand même', async ({ page }) => {
+  await ouvrirEcran(page, { pannes: ['v_td_prix_lignes'] });
+  await page.locator('[data-filtre="valide"]').click();
+  await page.locator('tr[data-association="r1"] .pastille-rapprochement').click();
+  await expect(fenetre(page).getByText('Villes indisponibles')).toBeVisible();
+  await expect(fenetre(page).locator('.fa-message')).toHaveText('Rien à enregistrer.');
+  expect(await page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_td_prix_lignes').length)).toBe(2);
 });

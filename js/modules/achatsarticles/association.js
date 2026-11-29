@@ -156,6 +156,18 @@ export function messageSortieInterrompue(faits, total, designationEnEchec, raiso
 }
 
 export const MESSAGE_ASSOCIATION_ENREGISTREE = 'Association enregistrée.'
+
+/**
+ * Retire des articles des bandeaux « Annuler » encore en mémoire (articles validés ou repris entre-temps). Deux sortes de bandeaux (défaut A37 du 29/11/2026) :
+ * refus `{ ids: [id…] }` et dissociation `{ items: [{ id, referenceId, coefficient }…] }`. Avant, seul `ids` était lu : après une dissociation, le clic suivant
+ * plantait (« Cannot read properties of undefined (reading 'filter') ») alors que les articles étaient déjà sortis.
+ */
+export function retirerDesBandeaux(bandeaux, ids) {
+  for (const b of bandeaux) {
+    if (Array.isArray(b.ids)) b.ids = b.ids.filter((i) => !ids.includes(i))
+    if (Array.isArray(b.items)) b.items = b.items.filter((i) => !ids.includes(i.id))
+  }
+}
 export const TEXTE_PRIX_VILLES_INDISPONIBLES = 'Villes indisponibles'
 
 // ------------------------------------------------------------------ villes d'achat
