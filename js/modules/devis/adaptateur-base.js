@@ -173,14 +173,9 @@ export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {} })
     if (Object.keys(erreurs).length) return { erreurs, id: null };
     if (valeurs.prixVenteForce !== null) return { erreurs: { prixVenteForce: MESSAGE_PORTE_PRIX_FORCE }, id: null };
     if (valeurs.familleId) await poserDepartSiBesoin();
-    const article = versChampsBase(valeurs);
-    if (valeurs.type === 'ouvrage') delete article.prixAchat;
-    for (const k of ['reference', 'marque', 'code']) if (!article[k]) delete article[k];
-    if (article.tauxTva === null) delete article.tauxTva;
-    if (article.marge === null) delete article.marge;
-    if (!article.familleId) delete article.familleId;
-    if (!article.type) delete article.type;
-    if (article.prixAchat === null) delete article.prixAchat;
+    // Création : seulement les champs remplis (un ouvrage n'a jamais de prix d'achat).
+    const article = Object.fromEntries(Object.entries(versChampsBase(valeurs))
+      .filter(([k, v]) => v !== null && v !== '' && !(k === 'prixAchat' && valeurs.type === 'ouvrage')));
     const r = await appel({ action: 'creer_article', article });
     if (r?.ok !== true) return { erreurs: erreursDe(r), id: null };
     const id = r.article?.id;
