@@ -316,7 +316,7 @@ try {
     assert.ok(r3.statut === 200 || r3.statut === 204, JSON.stringify(r3.json));
     assert.equal(admin(`select nom_agence || '|' || siret from public.etablissements_fournisseur where id = '${ag}'`), `Agence renommée K8|${siret}`);
     assert.deepEqual(ab.DETAILS_REFUS.cle_metier_figee, [409, 'Ce champ ne change plus après sa création.']);
-    assert.equal(admin('select coalesce(string_agg(table_nom, \',\'), \'\') from public.controle_cles_metier()'), 'chantiers', 'seule la liste « en attente »');
+    assert.equal(admin('select coalesce(string_agg(table_nom, \',\'), \'\') from public.controle_cles_metier()'), '', 'rien en attente (A40 : le code des chantiers est cadenassé par 025)');
     await propre();
   });
   // ———————————————— PR A18 (migration 021) : fiches fournisseur et agence, articles de référence ; les 5 actions par chaque voie (correction Fable 8)
@@ -527,6 +527,28 @@ try {
     assert.equal(admin(`select par_ou from public.chantiers where id = '${c.json.chantier_id}'`), 'ecran');
     assert.deepEqual(await achats.executer({ voie: 'assistant', email: 'lea@exemple.fr' }, { action: 'modifier_chantier', id: c.json.chantier_id, champs: { client: 'Client A1 assistant' } }), { ok: true });
     assert.equal(admin(`select client || '|' || par_ou from public.chantiers where id = '${c.json.chantier_id}'`), 'Client A1 assistant|assistant');
+  });
+  await verifier('A40 le code d’un chantier ne change jamais : /action/modifier_chantier avec un code → 409 avant la base (écran, n8n) ; écriture directe de n8n → 400 cle_metier_figee ; le reste se modifie', async () => {
+    const code = admin(`select code from public.chantiers where id = '${a1.ch}'`);
+    assert.match(code, /^CH-[0-9]{4,}$/, 'code donné par la base à la création');
+    for (const qui of [NAV('lea'), N]) {
+      const m = await appel('POST', '/action/modifier_chantier', qui, { id: a1.ch, champs: { code: 'CH-9999', client: 'Client A40' } });
+      assert.deepEqual([m.statut, m.json?.code, m.json?.message], [409, 'chantier_code_fige', ab.MESSAGE_CODE_CHANTIER_FIGE], JSON.stringify(m.json));
+    }
+    const p = await appel('PATCH', `/rest/v1/chantiers?id=eq.${a1.ch}`, N, { code: 'CH-9998' });
+    assert.deepEqual([p.statut, p.json?.details], [400, 'cle_metier_figee'], JSON.stringify(p.json));
+    // Sans code (voie de l'assistant) : la modification passe ; le code reste celui donné par la base.
+    let refus = null;
+    try { await achats.executer({ voie: 'assistant', email: 'lea@exemple.fr' }, { action: 'modifier_chantier', id: a1.ch, champs: { client: 'Client A40' } }); } catch (e) { refus = e; }
+    assert.equal(refus, null, 'sans code : la modification passe');
+    assert.equal(admin(`select code || '|' || client from public.chantiers where id = '${a1.ch}'`), `${code}|Client A40`);
+  });
+  await verifier('A40 bis création : /action/creer_chantier accepte un code choisi (facultatif) ; ensuite il ne change plus', async () => {
+    const c = await appel('POST', '/action/creer_chantier', NAV('lea'), { nom: 'Chantier A40 code choisi', code: 'A40-PORTE' });
+    assert.equal(c.statut, 200, JSON.stringify(c.json));
+    assert.equal(admin(`select code from public.chantiers where id = '${c.json.chantier_id}'`), 'A40-PORTE');
+    const m = await appel('POST', '/action/modifier_chantier', NAV('lea'), { id: c.json.chantier_id, champs: { code: 'A40-AUTRE' } });
+    assert.equal(m.statut, 409, JSON.stringify(m.json));
   });
   await verifier('A1-4 articles : valider_rapprochement, dissocier (écran), suggestion de n8n refusée (assistant Claude) puis reprise (écran) ; valide_par et refuse_par = l’e-mail', async () => {
     const art = admin(`select id from public.articles_fournisseur where fournisseur_id = '${i6.four}' order by cree_le, id limit 1`);
