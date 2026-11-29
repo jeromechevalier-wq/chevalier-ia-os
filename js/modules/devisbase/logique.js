@@ -250,7 +250,7 @@ export const jourFichier = (maintenant = new Date()) => new Intl.DateTimeFormat(
 export const nomFichierArticles = (maintenant) => `catalogue-articles-${jourFichier(maintenant)}.csv`;
 export const nomFichierFamilles = (maintenant) => `catalogue-familles-${jourFichier(maintenant)}.csv`;
 
-export const ENTETES_ARTICLES = Object.freeze(['Libellé', 'Code', 'Famille', 'Sous-famille', 'Unité', 'Type', 'Prix d’achat HT', 'Marge (%)', 'Prix de vente HT', 'TVA (%)', 'Référence', 'Marque', 'Adresse de la page produit', 'Actif', 'Créé le', 'Modifié le']);
+export const ENTETES_ARTICLES = Object.freeze(['Libellé', 'Code', 'Famille', 'Sous-famille', 'Unité', 'Type', 'Prix d’achat HT', 'Marge', 'Prix de vente HT', 'TVA (%)', 'Référence', 'Marque', 'Adresse de la page produit', 'Actif', 'Créé le', 'Modifié le']);
 export const ENTETES_FAMILLES = Object.freeze(['Nom', 'Famille parente', 'Type', 'Actif']);
 
 /** Famille et sous-famille d'un article (noms), pour deux colonnes. */

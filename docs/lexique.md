@@ -86,10 +86,15 @@ Ils sont détaillés dans « Mots à vérifier » plus bas.
 | **Composants de l'ouvrage** | fiche d'un ouvrage (Devis 0.2.0) | — | à valider par Jérôme | PR 794 |
 | **Prix incomplet** | badge d'un ouvrage | — | à valider par Jérôme | PR 794 |
 | **photo du devis** | ce qui fait foi après la finalisation (documentation, pas encore d'écran) | — | à valider par Jérôme | PR 796 |
-| **Marge (%)** | fiche article (la liste dit « Marge ») | — | à valider par Jérôme | `docs/reprise-prochaine-session.md` (M1 à M9) |
-| **Article désactivé** | message après une désactivation | — | à valider par Jérôme | idem |
-| **Article réactivé** | message après une réactivation | — | à valider par Jérôme | idem, PR 797 |
-| **Désactiver cet article ?** | titre de la fenêtre de confirmation | — | à valider par Jérôme | idem |
+| **Marge** | Devis 0.2.0 : fiche article, colonne de la liste et en-tête du fichier exporté (M1) | « Marge (%) » | validé par Jérôme le 29/11 | mots M1 à M9 |
+| **Article désactivé** ; **« X » désactivée** (famille, avec son nom) | message après une désactivation (M2) | — | validé par Jérôme le 29/11 | idem |
+| **Article réactivé** | message après une réactivation (M4) | — | validé par Jérôme le 29/11 | idem, PR 797 |
+| **Recharger reprend les valeurs enregistrées et efface ta saisie.** | aide près de « Recharger la fiche » (M3) | « « Recharger la fiche » remet les valeurs enregistrées : ta saisie en cours sera perdue. » | validé par Jérôme le 29/11 | idem |
+| **Choisis une famille** | texte gris du champ Famille (M5) | « Choisis une famille (facultatif) » | validé par Jérôme le 29/11 | idem |
+| **Taux du devis** | premier choix du menu TVA de la fiche article, Devis 0.2.0 (M6) ; l'ancien module Devis garde « Sinon, le taux du devis » | « Sinon, le taux du devis » | validé par Jérôme le 29/11 | idem |
+| **Aucune famille de ce nom. Pour en créer une : Réglages > Familles d'articles.** | champ Famille sans résultat (M7) | « … Les familles se gèrent dans Réglages > Familles d'articles. » | validé par Jérôme le 29/11 | idem |
+| **Exemple : https://www.fournisseur.fr/produit** | texte gris du champ adresse de la page produit (M8) | « Copie l'adresse de la page (elle commence par http) » | validé par Jérôme le 29/11 | idem |
+| **Désactiver « nom de l'article » ?** | titre de la fenêtre de confirmation, avec le vrai nom (M9) | « Désactiver cet article ? » | à valider par Jérôme (texte encore modifiable) | idem |
 | Messages IBAN après un geste, dates, compteur, bulle du cadenas | écrans IBAN | — | à valider par Jérôme | PR 808 (« Mots proposés ») |
 | **Articles de référence** · **Articles des fournisseurs** | onglet Articles du volet Achats | — | à valider par Jérôme | PR 809 |
 | **+ Agence** | fiche fournisseur du volet | — | à valider par Jérôme | PR 809 |
@@ -111,14 +116,14 @@ Pour chaque mot : le mot actuel, des propositions numérotées et l'écran où i
 | V7 | « Composants de l'ouvrage » | 1. garder « Composants de l'ouvrage » | Devis 0.2.0, fiche d'un ouvrage | capture à faire |
 | V8 | « Prix incomplet » | 1. garder « Prix incomplet » | Devis 0.2.0, liste du Catalogue et fiche d'un ouvrage | capture à faire |
 | V9 | « photo du devis » | 1. garder « photo du devis » | pas encore d'écran (documentation de la migration 017) | capture à faire (quand l'écran existera) |
-| V10 | « Marge (%) » (fiche) et « Marge » (liste) | 1. « Marge (%) » partout · 2. « Marge » partout | Devis 0.2.0, fiche article et liste du Catalogue | capture à faire |
-| V11 | « Article désactivé » | 1. garder « Article désactivé » · 2. « « X » désactivé » (avec le nom de l'article) | Devis 0.2.0, message après « Désactiver » | capture à faire |
-| V12 | « « Recharger la fiche » remet les valeurs enregistrées : ta saisie en cours sera perdue. » | 1. garder cette aide | Devis 0.2.0, fiche article en conflit | capture à faire |
-| V13 | « Article réactivé » | 1. garder « Article réactivé » | Devis 0.2.0, message après « Réactiver » | capture à faire |
-| V14 | « Désactiver cet article ? » | 1. garder ce titre | Devis 0.2.0, fenêtre de confirmation | capture à faire |
-| V15 | textes gris : « Choisis une famille (facultatif) » ; « Copie l'adresse de la page (elle commence par http) » | 1. garder ces textes | Devis 0.2.0, fiche article (champs Famille et adresse) | capture à faire |
-| V16 | « Sinon, le taux du devis » (premier choix de TVA) | 1. garder ce choix | Devis 0.2.0, fiche article, champ TVA | capture à faire |
-| V17 | « Aucune famille de ce nom. Les familles se gèrent dans Réglages > Familles d'articles. » | 1. garder ce message | Devis 0.2.0, champ Famille sans résultat | capture à faire |
+| V10 | « Marge (%) » (fiche) et « Marge » (liste) | 1. « Marge (%) » partout · 2. « Marge » partout | Devis 0.2.0, fiche article et liste du Catalogue | validé par Jérôme le 29/11 : « Marge » partout (export compris) |
+| V11 | « Article désactivé » | 1. garder « Article désactivé » · 2. « « X » désactivé » (avec le nom de l'article) | Devis 0.2.0, message après « Désactiver » | validé par Jérôme le 29/11 : garder (« Article désactivé » ; « « X » désactivée » pour une famille) |
+| V12 | « « Recharger la fiche » remet les valeurs enregistrées : ta saisie en cours sera perdue. » | 1. garder cette aide | Devis 0.2.0, fiche article en conflit | validé par Jérôme le 29/11 : « Recharger reprend les valeurs enregistrées et efface ta saisie. » |
+| V13 | « Article réactivé » | 1. garder « Article réactivé » | Devis 0.2.0, message après « Réactiver » | validé par Jérôme le 29/11 : garder « Article réactivé » |
+| V14 | « Désactiver cet article ? » | 1. garder ce titre | Devis 0.2.0, fenêtre de confirmation | à valider par Jérôme : texte changé le 29/11 en « Désactiver « nom de l'article » ? » (le vrai nom), encore modifiable |
+| V15 | textes gris : « Choisis une famille (facultatif) » ; « Copie l'adresse de la page (elle commence par http) » | 1. garder ces textes | Devis 0.2.0, fiche article (champs Famille et adresse) | validé par Jérôme le 29/11 : « Choisis une famille » ; « Exemple : https://www.fournisseur.fr/produit » |
+| V16 | « Sinon, le taux du devis » (premier choix de TVA) | 1. garder ce choix | Devis 0.2.0, fiche article, champ TVA | validé par Jérôme le 29/11 : « Taux du devis » |
+| V17 | « Aucune famille de ce nom. Les familles se gèrent dans Réglages > Familles d'articles. » | 1. garder ce message | Devis 0.2.0, champ Famille sans résultat | validé par Jérôme le 29/11 : « Aucune famille de ce nom. Pour en créer une : Réglages > Familles d'articles. » |
 | V18 | messages après un geste IBAN : « IBAN vérifié », « Cet IBAN était déjà vérifié », « IBAN faux : c'est noté » | 1. garder ces messages | Achats, fenêtre « J'ai vérifié / J'ai appelé » | capture à faire |
 | V19 | « Ancien IBAN noté : le nouveau sera à vérifier à sa prochaine facture » | 1. garder ce message | Achats, fiche fournisseur après « Le fournisseur a changé d'IBAN » | capture à faire |
 | V20 | « + 1 autre » / « + N autres » | 1. garder ces mots | Achats, écran Fournisseurs et fiche du volet | capture à faire |

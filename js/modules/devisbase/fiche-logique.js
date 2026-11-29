@@ -17,7 +17,7 @@ export { MESSAGE_DESACTIVER } from '../devis/articles.js';
 
 export const MESSAGE_UNITES = 'Les unités ne se chargent pas.';
 export const MESSAGE_ARTICLE_DISPARU = 'Cet article n’existe plus.';
-export const MESSAGE_CONFLIT_AIDE = '« Recharger la fiche » remet les valeurs enregistrées : ta saisie en cours sera perdue.';
+export const MESSAGE_CONFLIT_AIDE = 'Recharger reprend les valeurs enregistrées et efface ta saisie.';
 export const MESSAGE_ECHEC_DESACTIVER = 'L’article n’a pas pu être désactivé.';
 export const AIDE_MARGE = 'Vide : 20 %';
 /** Conflit du bloc Composants : le texte du serveur (MESSAGES_CONFLIT.articles_vente.conflit de devis-base.js ; un test vérifie l'égalité), montré si la réponse n'en porte pas. */

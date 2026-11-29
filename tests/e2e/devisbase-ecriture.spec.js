@@ -146,7 +146,18 @@ test('E1 un seul bouton plein « + Article » ; il ouvre « Ajouter un article �
   await expect(enregistrer(page)).toBeDisabled();
   await expect(enregistrer(page)).not.toHaveClass(/bouton-principal/);
   await expect(fiche(page).locator('.bouton-principal')).toHaveCount(0);
+  // Mots M1, M5, M6, M8 choisis par Jérôme le 29/11.
+  await expect(fiche(page).locator('label[for="fiche-marge"]')).toHaveText('Marge');
+  await expect(fiche(page).locator('#fiche-familleId')).toHaveAttribute('placeholder', 'Choisis une famille');
+  await expect(fiche(page).locator('#fiche-tauxTva option').first()).toHaveText('Taux du devis');
+  await expect(champ(page, 'urlSource')).toHaveAttribute('placeholder', 'Exemple : https://www.fournisseur.fr/produit');
   await capturer(page, info, 'E1-fenetre-vide');
+  // Mot M7 : une recherche de famille sans résultat.
+  await fiche(page).locator('#fiche-familleId').click();
+  await fiche(page).locator('#fiche-familleId').fill('zzz');
+  await expect(fiche(page).locator('.suggestion-vide')).toHaveText('Aucune famille de ce nom. Pour en créer une : Réglages > Familles d’articles.');
+  await capturer(page, info, 'E1-famille-introuvable');
+  await fiche(page).locator('#fiche-familleId').fill('');
   await champ(page, 'libelle').fill('P');
   await expect(enregistrer(page)).toBeEnabled();
   await expect(enregistrer(page)).toHaveClass(/bouton-principal/);
@@ -263,7 +274,7 @@ test('E5 code en double : le message du serveur sous « Code »', async ({ page 
 
 // ---------------------------------------------------------------- E6 : famille de type texte ou ouvrage
 
-// PR 3c-2 : « Les ouvrages arrivent plus tard. » a disparu ; une famille de type ouvrage cache Prix d'achat HT et Marge (%) et montre l'aide sous Unité (O1).
+// PR 3c-2 : « Les ouvrages arrivent plus tard. » a disparu ; une famille de type ouvrage cache Prix d'achat HT et Marge et montre l'aide sous Unité (O1).
 test('E6 famille « Textes » : Unité et Prix d\'achat cachés, envoi sans unité ni prix ; famille de type ouvrage : Prix d\'achat et Marge cachés, aide sous Unité, Enregistrer actif', async ({ page }, info) => {
   const { appels } = await simulerServeur(page);
   await poserBadge(page);
@@ -362,7 +373,7 @@ test('E8 modifié entre-temps : message et « Recharger la fiche » ; le clic re
   await expect(recharger).toBeVisible();
   await expect(recharger).toHaveText('Recharger la fiche');
   await expect(recharger).not.toHaveClass(/bouton-principal/);
-  await expect(fiche(page).locator('[data-zone="conflit"]')).toContainText('ta saisie en cours sera perdue');
+  await expect(fiche(page).locator('[data-zone="conflit"]')).toHaveText(/Recharger reprend les valeurs enregistrées et efface ta saisie\./);
   await capturer(page, info, 'E8-conflit');
   await recharger.click();
   await expect(champ(page, 'prixAchat')).toHaveValue('105,00');
@@ -399,6 +410,7 @@ test('E9 Désactiver : phrase de 0.1.0, l\'article passe dans Archives ; « Annu
   const attendu = etat.articles[0].modifieLe;
   await desactiver.click();
   const confirmation = page.getByRole('dialog').last();
+  await expect(confirmation.getByRole('heading')).toHaveText('Désactiver « Prise double » ?'); // M9 (29/11)
   await expect(confirmation).toContainText('Un article ne se supprime jamais : il se désactive. Les devis déjà faits ne changent pas, et tu pourras le réactiver quand tu veux.');
   await capturer(page, info, 'E9-confirmation');
   await confirmation.getByRole('button', { name: 'Désactiver' }).click();
