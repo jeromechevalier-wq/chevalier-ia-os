@@ -4,7 +4,7 @@ import { expect } from './fixtures/achats/attendre.js'
 import { TEXTE_NOM_DEJA_PRIS, construireListe, } from '../js/modules/achatsarticles/logique.js'
 import {
   estLienValide, etatAssociation, MESSAGE_ASSOCIATION_ENREGISTREE, messageAnnulationPartielle, messageFinal, messageSortieInterrompue, nomPropose, planEnregistrement, renommerSiBesoin, TEXTE_COCHE_DEUX, TEXTE_CORRECTION_PRIX_PLURIEL, vocabulaireAssociation, saisiesDepart, texteConfirmationEnregistrement,
-  TEXTE_ASSOCIATION_DEFAITE, TEXTE_ASSOCIATION_DEFAITE_AVEC_SUGGESTIONS, resumeDejaFait, uniteDeCreation, villesParArticle,
+  TEXTE_ASSOCIATION_DEFAITE, TEXTE_ASSOCIATION_DEFAITE_AVEC_SUGGESTIONS, resumeDejaFait, retirerDesBandeaux, uniteDeCreation, villesParArticle,
 } from '../js/modules/achatsarticles/association.js'
 
 const art = (id, designation, f = 'ALPHA', unite = 'sac') => ({ id, fournisseur_id: `f-${f}`, reference: `R-${id}`, designation, unite, fournisseurs: { nom: f } })
@@ -383,5 +383,20 @@ describe('R : corrections de la relecture (textes exécutés)', () => {
     const e = etatAssociation(xs, { ...saisiesDepart(xs), w1: { coche: true, coefficient: '' } })
     expect(e.erreurs.w1).toMatch(/Indique le coefficient/)
     expect(e.enregistrerPossible).toBe(false)
+  })
+})
+
+describe('A37 bandeaux « Annuler » : refus ET dissociation (le clic après une dissociation ne plante plus)', () => {
+  it('A37-1 un bandeau de dissociation (items) et un bandeau de refus (ids) : les articles revalidés sortent des deux, sans erreur', () => {
+    const dissociation = { libelle: 'Mur', items: [{ id: 'w1', referenceId: 'R-mur', coefficient: 1 }, { id: 'w2', referenceId: 'R-mur', coefficient: 1 }] }
+    const refus = { libelle: 'Sable', ids: ['s1', 's2'] }
+    retirerDesBandeaux(new Set([dissociation, refus]), ['w1', 's2']) // avant A37 : TypeError « reading 'filter' » (le bandeau de dissociation n'a pas d'ids)
+    expect(dissociation.items.map((i) => i.id)).toEqual(['w2'])
+    expect(refus.ids).toEqual(['s1'])
+  })
+  it('A37-2 aucun article à retirer : les bandeaux restent tels quels ; un bandeau d’une autre forme est ignoré', () => {
+    const dissociation = { libelle: 'Mur', items: [{ id: 'w1', referenceId: 'R-mur', coefficient: 1 }] }
+    retirerDesBandeaux(new Set([dissociation, { libelle: 'autre' }]), [])
+    expect(dissociation.items).toHaveLength(1)
   })
 })

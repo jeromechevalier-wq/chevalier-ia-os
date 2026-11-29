@@ -23,6 +23,8 @@ import {
 } from './association.js';
 
 let compteur = 0;
+/** Attente avant le second essai d'une lecture de l'ouverture (relecture de la liste, villes d'achat). */
+export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
 
 /**
  * @param {object} o
@@ -317,17 +319,31 @@ export function ouvrirAssociation({ depart, reference, occupees, references, rel
     },
   }).then(() => { const encore = actif; actif = false; if (encore) surFerme?.(); });
 
+  // Lectures de l'ouverture (défaut A37 du 29/11/2026) : l'une APRÈS l'autre (jamais toutes les lectures en même temps vers la base), et chacune réessayée UNE fois
+  // après un court délai avant de dire « Villes indisponibles » ou « La liste n'a pas pu être relue ». Un échec reste dit : on ne le cache pas.
+  const unNouvelEssai = async (lire) => {
+    try { return await lire(); } catch (e) {
+      if (!actif) throw e;
+      await new Promise((ok) => { setTimeout(ok, ATTENTE_NOUVEL_ESSAI_MS); });
+      if (!actif) throw e;
+      return lire();
+    }
+  };
   void (async () => {
     try {
-      const fraiches = await relire(ids);
+      const fraiches = await unNouvelEssai(() => relire(ids));
       if (!actif) return;
       const changes = articlesChanges(photo, fraiches);
       if (changes.length > 0) { perime = true; erreur = messageArticlesChanges(changes.length); }
       relecture = 'faite';
-    } catch { if (actif) relecture = 'echec'; }
+    } catch (e) { console.warn('Association : relecture impossible à l’ouverture', e?.code ?? e?.message); if (actif) relecture = 'echec'; }
     if (actif) actualiser();
+    if (!actif) return;
+    try { const v = await unNouvelEssai(() => lireVilles(ids)); if (actif) { villes = v; actualiser(); } } catch (e) {
+      console.warn('Association : villes illisibles', e?.code ?? e?.message);
+      if (actif) { villes = 'erreur'; actualiser(); }
+    }
   })();
-  Promise.resolve().then(() => lireVilles(ids)).then((v) => { if (actif) { villes = v; actualiser(); } }).catch(() => { if (actif) { villes = 'erreur'; actualiser(); } });
 
   return { fermer: () => { if (actif) { actif = false; fermerFenetre(true); } } };
 }

@@ -19,7 +19,7 @@ import {
   texteCompteur, texteRefusAnnulable, textePastilleAssociation, textePrixAssociation, texteReferencesAssociation, texteSuggestionRefusee, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
 } from './logique.js';
 import { analyserSelection, appliquerFiltreRapide, comptesFiltres, estEnGroupe, filtreRapideActif, FILTRES_RAPIDES, pastilleLigne, taillesGroupes } from './selection.js';
-import { messageAnnulationPartielle, messageSortieInterrompue, TEXTE_ACTION_EN_COURS } from './association.js';
+import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
 import { euros } from './formats.js';
 import { lireDonnees, lireVilles, messageLecture } from './donnees.js';
 import { creerArticleReference, demanderSuggestions, dissocierRapprochement, refuserSuggestion, renommerReference, reprendreSuggestion, validerRapprochement } from './actions.js';
@@ -258,7 +258,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
 
   /** Retire des articles des bandeaux « Annuler » (validés ou repris entre-temps). */
   function retirerDuBandeau(ids) {
-    for (const b of bandeaux) b.ids = b.ids.filter((i) => !ids.includes(i));
+    retirerDesBandeaux(bandeaux, ids);
   }
 
   /** Une erreur qui dit que la liste a changé (suggestion disparue, article supprimé…) : on relit, sans fermer le message. */
@@ -396,7 +396,8 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
    * la liste est relue juste avant, et si quelqu'un a rapproché un de ces articles entre-temps, rien n'est envoyé.
    */
   async function annulerDissociation(d) {
-    if (verrou) return;
+    // Tous ses articles ont été revalidés entre-temps (retirerDesBandeaux) : plus rien à remettre.
+    if (verrou || d.items.length === 0) return;
     verrou = true;
     ecrireErreurAction('');
     try {
