@@ -129,7 +129,7 @@ begin
   return new;
 end $$;
 revoke all on function public.essai_garde() from public;
-grant execute on function public.essai_garde() to porte, robot_reflets, indicateurs;
+grant execute on function public.essai_garde() to porte, robot_reflets;
 do $$ begin
   if not exists (select 1 from pg_trigger where tgrelid = 'public.fournisseurs'::regclass and tgname = 'ac_essai_garde') then
     create trigger ac_essai_garde before insert or update of essai on public.fournisseurs for each row execute function public.essai_garde();

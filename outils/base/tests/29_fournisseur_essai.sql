@@ -62,7 +62,7 @@ begin
   perform pg_temp.doit_echouer(format('update public.fournisseurs set essai = true where id = %L', v_four), 'essai_reserve');
   perform pg_temp.egal((select essai from public.fournisseurs where id = v_four), false, 'A41-6b : update direct refusé');
   perform pg_temp.robot('n8n');
-  perform pg_temp.doit_echouer(format('update public.fournisseurs set essai = true where id = %L', v_four), null); -- verrou, ou pas de droit d'écriture du tout
+  perform pg_temp.doit_echouer(format('update public.fournisseurs set essai = true where id = %L', v_four), 'essai_reserve'); -- le verrou (relecture Fable de la PR 830 : le code précis, pas « n'importe quelle erreur »)
   perform pg_temp.redevenir('porte', 'jerome@exemple.test');
 end $$;
 reset role;

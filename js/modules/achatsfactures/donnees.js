@@ -15,7 +15,7 @@ export const TABLE_FACTURES = 'factures';
 /** Colonnes légères de la liste : pas le texte brut du PDF ni l'analyse (`extraction`, lourde : lue à part, seulement pour les factures « à valider »). */
 export const COLONNES_FACTURES = ['id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par', 'created_at',
   'extraction_erreur', 'acceptee_malgre_alerte', 'type_document', 'fournisseur_siren', 'numero_normalise', 'iban_normalise', 'email_expediteur', 'lignes_etat', 'lignes_somme_ht', 'archivee_le',
-  'chantier_id', 'etablissement_id', 'courriel_id']; // A41 : courriel_id dit si la facture est déposée à la main (adresse d'envoi « sans objet »)
+  'chantier_id', 'etablissement_id', 'courriel_id', 'email_message_id']; // A41 : courriel_id et email_message_id disent si la facture est déposée à la main (adresse d'envoi « sans objet »)
 export const COLONNES_ANALYSES = ['id', 'extraction'];
 /** Colonnes de la pile « Valider à la suite » (pile.js) : juste de quoi ordonner les factures à valider. */
 export const COLONNES_PILE = ['id', 'statut', 'archivee_le', 'created_at'];

@@ -2,7 +2,7 @@
 // « Jérôme veut avoir plus de factures vertes que d'oranges et de rouges sur la maison d'essai. »
 // Données INVENTÉES (dépôt public) : l'identité de l'espace, les SIRET et les IBAN sont fictifs (clés justes), jamais ceux d'une vraie entreprise.
 // A41-1 : une facture d'essai complète atteint 85 avec 9 contrôles verts (ou « sans objet »).
-// A41-2 : l'étiquette ESSAI (logique : qui est d'essai ; l'affichage est vu par le test e2e tests/e2e/achatsfactures-essai.spec.js).
+// A41-2 : l'étiquette ESSAI (logique : qui est d'essai ; l'affichage est vu par le test e2e « A41-2 » de tests/e2e/achatsfactures-appli.spec.js).
 // A41-4 : « Adresse d'envoi » sans objet pour une facture déposée à la main, sans bloquer le vert ni le score.
 // A41-5 : « Destinataire » vérifié avec l'identité de l'espace (lue dans les réglages de la maison).
 import { test, describe, afterEach } from 'node:test';
@@ -24,7 +24,7 @@ function listeEssai({ aLaMain = false } = {}) {
   return listeComplete().map((f) => {
     if (f.fournisseur_siren !== SIREN_A12) return f;
     const g = { ...f, extraction: { ...f.extraction, annuaire: PAS_TROUVE } };
-    if (f.id === 'a12' && aLaMain) Object.assign(g, { courriel_id: null, email_expediteur: null });
+    if (f.id === 'a12' && aLaMain) Object.assign(g, { courriel_id: null, email_message_id: null, email_expediteur: null });
     return g;
   });
 }
@@ -58,6 +58,15 @@ describe('A41-1 une facture d’essai complète atteint 85 avec 9 contrôles ver
     expect(c.essai).toBe(undefined);
     expect(c.etat === 'ok').toBe(false);
   });
+  test('A41-1 annuaire indisponible ou non interrogé : le SIRET d’un fournisseur d’essai reste « non fait » (jamais vert sans réponse de l’annuaire)', () => {
+    const x = (annuaire) => ({ fournisseur: { nom: 'Ferronnerie du Verdon', siret: '50000002100005' }, annuaire });
+    for (const a of [{ interroge: true, disponible: false, trouve: null, actif: null, denomination: null }, { interroge: false, disponible: true, trouve: null }, null, undefined]) {
+      const c = controleSiret(x(a), true);
+      expect(c.etat).toBe('indisponible');
+      expect(c.essai).toBe(undefined);
+    }
+    expect(controleSiret(x(PAS_TROUVE), true).etat).toBe('ok');
+  });
   test('A41-1 un SIRET faux (clé de Luhn) reste une anomalie, même pour un fournisseur d’essai', () => {
     expect(controleSiret({ fournisseur: { nom: 'X', siret: '50000002100006' }, annuaire: PAS_TROUVE }, true).etat).toBe('anomalie');
   });
@@ -90,7 +99,7 @@ describe('A41-2 qui porte l’étiquette ESSAI', () => {
 
 describe('A41-4 adresse d’envoi « sans objet » pour une facture déposée à la main', () => {
   test('A41-4 déposée à la main (aucun e-mail) : « Sans objet », avec sa phrase', () => {
-    const c = controleAdresseEnvoi({ id: 'z', fournisseur_siren: SIREN_A12, courriel_id: null, email_expediteur: null, extraction: {} }, []);
+    const c = controleAdresseEnvoi({ id: 'z', fournisseur_siren: SIREN_A12, courriel_id: null, email_message_id: null, email_expediteur: null, extraction: {} }, []);
     expect(c.etat).toBe('sans_objet');
     expect(c.phrase).toBe(PHRASE_ADRESSE_SANS_OBJET);
   });
@@ -98,7 +107,13 @@ describe('A41-4 adresse d’envoi « sans objet » pour une facture déposée à
     const c = controleAdresseEnvoi({ id: 'z', fournisseur_siren: SIREN_A12, courriel_id: 'c1', email_expediteur: 'x@fournisseur.example', extraction: {} }, []);
     expect(c.etat === 'sans_objet').toBe(false);
     // courriel_id non lu (ancienne liste) : comme avant, jamais « sans objet ».
-    expect(controleAdresseEnvoi({ id: 'z', fournisseur_siren: SIREN_A12, email_expediteur: null, extraction: {} }, []).etat === 'sans_objet').toBe(false);
+    expect(controleAdresseEnvoi({ id: 'z', fournisseur_siren: SIREN_A12, email_message_id: null, email_expediteur: null, extraction: {} }, []).etat === 'sans_objet').toBe(false);
+  });
+  test('A41-4 venue par e-mail mais sans courriel relié (email_message_id rempli) : jamais « sans objet » ; email_message_id non lu : non plus', () => {
+    const base = { id: 'z', fournisseur_siren: SIREN_A12, courriel_id: null, email_expediteur: null, extraction: {} };
+    expect(controleAdresseEnvoi({ ...base, email_message_id: '<abc@fournisseur.example>' }, []).etat === 'sans_objet').toBe(false);
+    expect(controleAdresseEnvoi(base, []).etat === 'sans_objet').toBe(false);
+    expect(controleAdresseEnvoi({ ...base, email_message_id: '  ' }, []).etat).toBe('sans_objet');
   });
   test('A41-4 « sans objet » ne bloque ni le score ni la pastille verte, et la synthèse ne le compte pas', () => {
     const c = controlesA12(listeEssai({ aLaMain: true }), { fournisseurEssai: true });

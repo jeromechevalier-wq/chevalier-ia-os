@@ -74,7 +74,8 @@ export function controleTotaux(x, avoir = false) {
 /** A41 (29/11/2026) : phrase du contrôle SIRET pour un fournisseur d'essai (case de la fiche fournisseur, migration 027 ; seul le titulaire la coche). */
 export const PHRASE_SIRET_ESSAI = 'Fournisseur d’essai : annuaire non consulté.';
 /** `essai` (A41) : le fournisseur de la facture est un fournisseur d'essai (fictif, scripts/facture-essai.js). Son SIRET (au bon format) n'est pas cherché dans l'annuaire :
- *  vert, avec PHRASE_SIRET_ESSAI. Garde-fou : jamais pour une entreprise que l'annuaire a TROUVÉE (une vraie entreprise cochée par erreur garde le contrôle normal). */
+ *  vert, avec PHRASE_SIRET_ESSAI, seulement quand l'annuaire a répondu « inconnu » (trouve === false). Garde-fou : jamais pour une entreprise que l'annuaire a TROUVÉE
+ *  (une vraie entreprise cochée par erreur garde le contrôle normal), ni quand l'annuaire était en panne ou non interrogé (« non fait »). */
 export function controleSiret(x, essai = false) {
   const base = { id: 'siret', titre: 'SIRET du fournisseur' };
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Analyse non disponible pour cette facture.' };
@@ -88,7 +89,8 @@ export function controleSiret(x, essai = false) {
   }
   if (!siretValide(siret)) return { ...base, etat: 'anomalie', phrase: `Le SIRET ${siret} n’est pas valide (numéro impossible).` };
   const a = x.annuaire;
-  if (essai === true && a?.trouve !== true) return { ...base, etat: 'ok', essai: true, phrase: PHRASE_SIRET_ESSAI };
+  // Relecture Fable (PR 830) : vert « essai » seulement si l'annuaire a répondu « inconnu » ; annuaire en panne ou non interrogé = « non fait », comme pour les autres.
+  if (essai === true && a?.interroge && a.disponible !== false && a.trouve === false) return { ...base, etat: 'ok', essai: true, phrase: PHRASE_SIRET_ESSAI };
   if (!a || !a.interroge || a.disponible === false) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Ce contrôle n’a pas été fait (l’annuaire officiel était indisponible).' };
   if (a.trouve === false) return { ...base, etat: 'anomalie', phrase: `Le SIRET ${siret} n’existe pas dans l’annuaire officiel des entreprises.` };
   if (a.actif === false) return { ...base, etat: 'anomalie', phrase: `Cette entreprise est fermée (${a.denomination ?? siret}) dans l’annuaire officiel.` };
@@ -373,8 +375,10 @@ const adresseMail = (v) => (v ?? '').trim().toLowerCase() || null;
 
 /** A41 : phrase d'un contrôle « sans objet » (facture déposée à la main par « + Facture » : il n'y a pas d'e-mail d'envoi à comparer). */
 export const PHRASE_ADRESSE_SANS_OBJET = 'Sans objet : facture déposée à la main, sans e-mail d’envoi.';
-/** Une facture déposée à la main : aucun courriel relié (courriel_id LU et vide) et aucune adresse d'envoi. `courriel_id` non lu (undefined) : on ne sait pas, donc non. */
-export const estDeposeeALaMain = (f) => f?.courriel_id === null && !adresseMail(f?.email_expediteur);
+/** Une facture déposée à la main : aucun courriel relié (courriel_id LU et vide), aucun identifiant de message (email_message_id LU et vide) et aucune adresse d'envoi.
+ *  Une colonne non lue (undefined) : on ne sait pas, donc non (relecture Fable de la PR 830 : une vraie facture venue par e-mail ne passe jamais « sans objet »). */
+const luEtVide = (v) => v !== undefined && !String(v ?? '').trim();
+export const estDeposeeALaMain = (f) => f?.courriel_id === null && luEtVide(f?.email_message_id) && !adresseMail(f?.email_expediteur);
 
 /** Signal faible (jamais une preuve). Référence : adresses d'envoi des factures ACCEPTÉES du même SIREN.
  *  A41 : une facture déposée à la main est « sans objet » (état `sans_objet` : ni vert, ni orange, ni rouge, ni « non fait » ; il ne compte pas dans le score). */

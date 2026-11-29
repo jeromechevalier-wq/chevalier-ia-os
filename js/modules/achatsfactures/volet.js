@@ -486,15 +486,18 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
   async function cocherEssai(fo, boite) {
     const voulu = boite.checked;
     boite.disabled = true;
+    let change;
     try {
-      await donnees().enregistrerEssai(fo, voulu);
+      change = await donnees().enregistrerEssai(fo, voulu);
     } catch (e) {
       boite.checked = !voulu; boite.disabled = false;
       toast(e?.message || 'La case n’a pas pu être enregistrée.', { type: 'erreur' });
       return;
     }
     if (!vivant) return;
-    toast(voulu ? 'Fournisseur marqué « essai »' : 'Fournisseur remis en fournisseur normal', { duree: DUREE_MESSAGE });
+    // Relecture Fable (PR 830) : le message seulement si la valeur a vraiment changé (enregistrerEssai renvoie false quand la case valait déjà cela).
+    if (change !== false && (fo.essai === true) !== voulu) toast(voulu ? 'Fournisseur marqué « essai »' : 'Fournisseur remis en fournisseur normal', { duree: DUREE_MESSAGE });
+    else boite.disabled = false;
     await rechargerFournisseurs();
     if (vivant) { dessiner(); surEcriture(); }
   }
