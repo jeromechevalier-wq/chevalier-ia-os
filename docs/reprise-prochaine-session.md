@@ -1,5 +1,70 @@
 # À faire au début de la prochaine session
 
+## Rapport du matin du 29/11/2026 (« GO NUIT » du 28/11 : Devis 0.2.0, Console, Achats de la maison d'essai)
+
+### ⏳ À toi (Jérôme)
+
+1. **7b (chantiers → projets)** : à faire avec toi, pas la nuit. Il faut d'abord mettre à jour les workflows n8n de la maison d'essai (injoignables par Claude cette nuit). Entre la fusion de la 7b et l'installation de sa migration, la maison d'essai ne marche plus : tout enchaîner dans la même séance, en prévenant avant. Ta confirmation directe est aussi attendue pour écrire dans `CLAUDE.md` les décisions A19 (noms génériques), A20 (grand socle commun) et A22 (kanban).
+2. **Secrets de la PR 799** (robot de la démo du devis vocal, en brouillon) : `SMTP_ROBOT`, `RECAP_DESTINATAIRE`, `OS_DEMO_VOCAL_COMPTE`, `OS_DEMO_VOCAL_PROJET` (et `OS_DEMO_VOCAL_LIENS`, facultatif), les variables `ROBOT_WIF_FOURNISSEUR` et `OS_DEMO_VOCAL_PAGE`, le secret Google `OS_DEMO_VOCAL_N8N_WEBHOOK`, le compte de service et la fédération. Claude peut les créer par commande depuis le Mac avec ton oui. À faire avant le premier passage du 01/12 ; d'ici là, la tâche du Mac reste active.
+3. **Secrets de la PR 806** (clé n8n au nom de l'espace) : créer les secrets `OS_` et `IMMEUBLE_` (et un par maison) avec la commande de `docs/porte-cles.md` §7 bis, ou dire oui pour que Claude les crée ; écrire le champ `espace` avec `scripts/maison-espace.js` ; puis fusionner et déployer l'immeuble.
+4. **PR 804 (A9, verrou `console_active`)** : aucun outil MCP n'écrit ce réglage. Il faut une commande (une seule fois, sur le Mac) qui écrit `console_active: true` dans la fiche des réglages de TON CRM, et rien d'autre. Elle doit passer AVANT la fusion de la PR, sinon ta Console disparaît. Ton oui pour la commande, puis la fusion.
+5. **n8n de la maison d'essai, workflow « actions métier »** : désactiver (sans supprimer) les branches « archiver » et « desarchiver », après avoir vérifié qu'aucune exécution récente ne les utilise. L'écran et l'assistant passent maintenant par la porte `/action/archiver_facture`. L'ancien appel reste ouvert ; une PR à part le fermera.
+6. **Les 2 questions de A4 (robots hors du Mac)** : (1) le robot GitHub fait un contrôle réduit, sans navigateur (Fable a écarté l'essai « en vrai », trop proche d'un contournement de l'anti-robot) : est-ce suffisant, ou faut-il aller plus loin ? (2) l'IA de l'audit mensuel payée par ton abonnement (un geste : `claude setup-token`) : d'accord ? Choix pris par défaut, à confirmer en même temps : préfixe `OS_` des secrets de la démo, plus de suivi dans le Drive (les e-mails font foi), deux e-mails le 1er du mois.
+7. **Mots à vérifier** (M1 à M9, Devis 0.2.0) : « Marge » ou « Marge (%) », « Article désactivé » ou « « X » désactivée », aide de « Recharger la fiche », « Article réactivé », textes gris des champs Famille et adresse, premier choix de TVA, recherche de famille sans résultat, titre « Désactiver cet article ? ». Captures et propositions dans les notes de la session de nuit. Aussi les mots proposés dans les PR 792, 793, 794, 795 et 796 (listes dans leurs descriptions).
+8. **Questions de la PR 808 (écrans IBAN)** : (1) un fournisseur à deux IBAN montre l'IBAN vérifié à côté de la pastille rouge de l'autre : montrer l'IBAN à risque, ou écrire « 1 autre IBAN suspect » ? (2) un « Ancien IBAN » n'a aucun bouton pour être vérifié de nouveau : en ajouter un ? (3) export : deux lignes d'un même fournisseur ne se distinguent pas : ajouter l'IBAN masqué ?
+9. **Questions de la PR 809 (fiches modifiables)** : (1) un fournisseur sans SIREN reste coincé (ni SIREN, ni SIRET d'agence possibles à l'écran) : voulu pour l'instant, ou un geste « renseigner le SIREN » plus tard ? (2) renommer un fournisseur sans SIREN fera créer une deuxième fiche à la prochaine facture qui porte l'ancien nom : prévenir dans la fenêtre, ou interdire ce renommage ? (3) le crayon à côté de chaque agence (fenêtre nom, ville, SIRET s'il est vide) et le bouton « + Agence » : te conviennent-ils ?
+10. **Essayer à l'écran « L'IBAN est faux » sur un IBAN déjà vérifié** dans la maison d'essai (pas encore essayé en vrai). Attention : un IBAN déclaré faux le reste pour toujours. Essayer aussi « L'IBAN est exact » sur un fournisseur.
+11. **Archiver puis désarchiver une facture à l'écran** dans la maison d'essai (porte de la PR 800, pas encore essayée sur une vraie facture). Les anciens archivages signés « n8n » restent tels quels.
+12. **Registre privé de la Console (PR 798)** : depuis la fusion, plus aucune création de client n'est possible tant que la nouvelle forme du registre n'est pas écrite (5 étapes hors dépôt, sur tes données : avec ton accord).
+13. **Script de l'alerte « écriture refusée » (PR 805)** : ton accord pour le lancer sur la maison d'essai (d'abord l'essai à blanc, puis `--oui` seulement s'il dit « canal déjà en place » et « politique : à renommer »).
+14. **Migration 020 (clés métier)** : avant de réactiver n8n, relire les workflows de la maison d'essai (aucun ne doit modifier un SIRET ni un article du fournisseur). 28 articles du fournisseur ont une référence vide et 4 une unité vide : ils restent figés vides.
+15. **Questions de la PR 807** : (1) un article du fournisseur mal lu (désignation, unité) ne se corrige plus du tout, comme déjà un SIREN mal lu : d'accord ? (2) un SIRET mal lu = désactiver l'agence et en créer une bonne : d'accord ? (3) l'écran Achats change chez toi aussi (cadenas, ligne SIRET par agence).
+16. **Question de la PR 803** : un IBAN « à vérifier » mais identique à celui des factures déjà acceptées reste vert sur la facture alors que la pastille Fournisseurs est orange : est-ce bon ? Et les couleurs IBAN de la PR 784 : un IBAN retiré pour fraude redevient orange dès qu'un autre IBAN du fournisseur est confirmé ensuite (choix de nuit) : à trancher.
+17. **Devis 0.2.0** : un coup d'œil à l'écran Catalogue de vente de la maison d'essai (pas encore regardé en vrai) ; décisions à confirmer : outils d'écriture des familles retirés (9 outils MCP au lieu de 12, PR 792) ; l'assistant pose et retire les liens de prix, et peut recopier le prix réel dans la fiche si la personne le demande (PR 795).
+18. **Point de sécurité sur le Mac, hors dépôt** (vu par Fable) : à regarder ensemble, détail dans le rapport de la session.
+19. **Tests au format téléphone** : AR8 et AR11 sont rouges sur `main` (avant la PR 801) : « Tests de nuit » sera rouge ; une petite PR à part.
+20. **Village** (A11) : veux-tu l'éteindre ? Réglages > Mon espace (rien d'urgent).
+
+### Sujets de la nuit
+
+| Sujet | PR | État |
+|---|---|---|
+| Devis 0.2.0, PR 5-1 : migration 016 (lien article ↔ prix d'achat réels) | 789 | fusionnée seule ; 016 installée à la maison d'essai |
+| Devis 0.2.0, PR 3b-1 : familles d'articles | 790 | fusionnée seule |
+| Devis 0.2.0, PR 3b-2 : fiche article | 791 | fusionnée seule |
+| Devis 0.2.0, PR 4 : outils MCP du catalogue de vente | 792 | fusionnée seule |
+| Devis 0.2.0, PR 5-2 : prix d'achat réels et alerte de hausse | 793 | fusionnée seule |
+| Devis 0.2.0, PR 3c-2 : ouvrages et composants (enregistrement à chaque geste, validé par Jérôme) | 794 | fusionnée seule |
+| Devis 0.2.0, PR 5-3 : outils MCP des liens de prix | 795 | fusionnée seule |
+| Devis 0.2.0, PR 6 : migration 017 des devis | 796 | fusionnée seule ; 017 installée à la maison d'essai |
+| Devis 0.2.0, PR 7a : noms génériques, article composé (migration 018) | 797 | fusionnée seule ; 018 installée à la maison d'essai |
+| Devis 0.2.0, PR 7b : chantiers → projets | — | sautée : workflows n8n de la maison d'essai injoignables, à faire avec Jérôme |
+| Console : liste unique des espaces (registre) | 798 | fusionnée seule |
+| Robot de la démo du devis vocal sur GitHub (A4-A) | 799 | à fusionner par Jérôme (brouillon, secrets manquants) |
+| Achats : archivage par la porte, e-mail de la personne et par où (A6) | 800 | fusionnée seule |
+| Console : version de chaque module (A8) | 801 | fusionnée seule |
+| Console : onglet Conformité | 802 | fusionnée seule |
+| Achats A15-1 : IBAN faux, base et porte (migration 019) | 803 | fusionnée seule ; 019 installée à la maison d'essai |
+| Console : verrou `console_active` (A9) | 804 | à fusionner par Jérôme (après la commande du réglage) |
+| Alerte « écriture refusée », partie A : script | 805 | fusionnée seule (script pas encore lancé) |
+| Clé n8n au nom de l'espace | 806 | à fusionner par Jérôme (après les secrets) |
+| Achats A17 : clés métier sous cadenas (migration 020) | 807 | fusionnée seule ; 020 installée à la maison d'essai |
+| Achats A15-2 : écrans IBAN | 808 | fusionnée seule |
+| Achats A18 : volet Fournisseurs / Articles, fiches modifiables (migration 021) | 809 | fusionnée seule ; 021 : installation lancée à 4 h 35, voir le rapport de la session |
+| Robot mensuel de conformité, audit mensuel du code (A4-B), alerte partie B | — | sautés : attendent la PR 799 et ses secrets (liste d'arrêt) |
+| Fin de nuit : version 2.61.0, rapport du matin, wiki | cette PR | docs et version (relecture Fable non requise) |
+
+**Migrations installées à la maison d'essai** : 016 à 020 (chacune avec sauvegarde avant, essai en rollback et contrôles de Fable) ; 021 : installation lancée à 4 h 35, voir le rapport de la session. La maison d'essai a été remise en ligne après chaque fusion qui la concernait.
+
+**Non vérifié avec le vrai système** :
+- Les workflows n8n de la maison d'essai : injoignables par le MCP de Claude toute la nuit ; les valeurs qu'ils envoient n'ont pas été relues, et n8n n'a pas été arrêté pendant les migrations.
+- À l'écran, dans la maison d'essai : le Catalogue de vente, l'archivage d'une vraie facture par la porte, « L'IBAN est faux » sur un IBAN vérifié, les écrans IBAN et les fiches modifiables (PR 808 et 809 : seulement le faux réseau des tests).
+- Les droits réels du compte du serveur MCP dans la base (PR 792 : lecture de la porte, signal de rafraîchissement, `pg_trgm`, `par_ou` de la première vraie écriture).
+- La fédération d'identité Google et les secrets du robot de la PR 799 (ils n'existent pas encore).
+- Les scripts de test des migrations ne tournent pas sur GitHub : la coche « Tests » ne couvre pas les migrations.
+- `npm run test:module devis` seul échoue sur 5 tests de `devis-mcp.test.js` (ordre des fichiers sur un émulateur vide), aussi sur `main` : à mettre dans `.github/A-FAIRE.md`.
+- À corriger dans une prochaine PR de docs : `outils/base/REGLES.md` et `.github/A-FAIRE.md` disent encore que 014 et 015 ne sont pas installées (elles le sont).
+
 ## Nuit du 28/11/2026
 
 | Sujet | PR | État |

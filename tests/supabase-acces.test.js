@@ -94,6 +94,12 @@ describe('badge, reconnexion et erreurs', () => {
       await assert.rejects(c.lire('t', { colonnes: ['i'] }), (e) => e.code === 'reconnexion' && e.statut === statut);
     }
   });
+  test('A15-1 401 et 403 : message et code inchangés ; le code de la porte (corps) est gardé dans codeServeur, jamais un texte libre', async () => {
+    for (const [corps, attendu] of [[{ code: 'lecture_refusee', message: 'x' }, 'lecture_refusee'], [{ code: 'acces_refuse' }, 'acces_refuse'], [{ message: 'jwt' }, null], [{ code: 'Pas Un Code !' }, null], [null, null]]) {
+      const { c } = client(() => ({ status: 403, corps }));
+      await assert.rejects(c.lire('t', { colonnes: ['i'] }), (e) => e.code === 'reconnexion' && e.message === MESSAGE_RECONNEXION && e.statut === 403 && e.codeServeur === attendu);
+    }
+  });
   test('erreur 500 et réseau coupé : messages en français', async () => {
     await assert.rejects(client(() => ({ status: 500, corps: {} })).c.lire('t', { colonnes: ['i'] }), /souci/);
     const c = creerClient({ lireConnexion: connexion, obtenirBadge: badgeBon, fetchImpl: async () => { throw new Error('coupé'); } });

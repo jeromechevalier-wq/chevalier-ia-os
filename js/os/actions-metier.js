@@ -1,7 +1,10 @@
 // Actions métier : LE SEUL fichier de js/ qui appelle n8n (verrou : tests/supabase-acces.test.js).
 // Chaque appel utilise un TICKET NEUF à usage unique (60 s) demandé à la base, envoyé en « Authorization: Bearer <ticket> » : jamais le badge Firebase, jamais un ticket réutilisé.
-// Tout vient de l'extérieur : lireConnexion() (adresses des webhooks), demanderTicket(usage), fetchImpl (faux réseau des tests).
-import { adresseHttps } from './supabase.js';
+// Tout vient de l'extérieur : lireConnexion() (adresses des webhooks), demanderTicket(usage), fetchImpl (faux réseau des tests), action(nom, corps) (porte de la base).
+// PR A6 (28/11/2026, « une porte par action ») : derrière une base Cloud SQL (pas Supabase), archiver et désarchiver passent par la PORTE (client.action :
+// route /action, sans ticket ni webhook ; la personne et le « par où » sont posés par le serveur). Base Supabase (la maison de Jérôme) : webhook, comme avant.
+import { adresseHttps, ErreurBase } from './supabase.js';
+import { estConnexionSupabase } from './base-reglages.js';
 
 /** Erreur renvoyée par le serveur ; `code` vaut par exemple « doublon_deja_acceptee » ou « chantier_termine ». */
 export class ErreurAction extends Error {
@@ -36,8 +39,26 @@ export const CODES_A_RECHARGER = new Set([
   'agence_obligatoire', 'agence_introuvable', 'agence_inactive',
 ]);
 
-/** @param {{ lireConnexion: () => object, demanderTicket: (usage: string) => Promise<string>, fetchImpl?: Function, modeEmulateurs?: boolean }} dep */
-export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmulateurs = false }) {
+/** Actions métier qui passent par la porte (route /action) quand la base n'est pas Supabase : nom de l'écran → nom de l'action de la porte. Table FERMÉE.
+ *  PR A15-2 : les gestes IBAN (« L'IBAN est exact », « Le fournisseur a changé d'IBAN », « L'IBAN est faux ») passent eux aussi par la porte. */
+export const ACTIONS_PAR_LA_PORTE = Object.freeze({
+  archiver: 'archiver_facture', desarchiver: 'desarchiver_facture', confirmer_iban: 'iban_exact', revoquer_iban: 'iban_change', iban_faux: 'iban_faux',
+  // PR A18 : fiches fournisseur et agence, articles de référence (même nom à l'écran et à la porte).
+  modifier_fournisseur: 'modifier_fournisseur', modifier_agence: 'modifier_agence', ajouter_agence: 'ajouter_agence',
+  creer_article_reference: 'creer_article_reference', renommer_reference: 'renommer_reference',
+});
+/** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas) : la réponse à « Qui as-tu appelé, et à quel numéro ? » s'appelle `reponse` à la porte. */
+const CHAMPS_POUR_LA_PORTE = Object.freeze({
+  confirmer_iban: ({ moyen_verification: reponse, ...reste }) => ({ ...reste, reponse }),
+  // PR A18 : la référence à renommer s'appelle `id` à la porte (le webhook de Supabase garde `article_reference_id`).
+  renommer_reference: ({ article_reference_id: id, ...reste }) => ({ ...reste, id }),
+});
+/** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
+export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence']);
+export const MESSAGE_PAS_CETTE_BASE = 'Pas encore possible avec cette base.';
+
+/** @param {{ lireConnexion: () => object, demanderTicket: (usage: string) => Promise<string>, fetchImpl?: Function, modeEmulateurs?: boolean, action?: (nom: string, corps: object) => Promise<object> }} dep */
+export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmulateurs = false, action = null }) {
   if (typeof lireConnexion !== 'function' || typeof demanderTicket !== 'function') throw new Error('creerActions : lireConnexion et demanderTicket sont obligatoires.');
   const reseau = fetchImpl || (modeEmulateurs ? null : (...a) => globalThis.fetch(...a));
 
@@ -88,8 +109,33 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
     return corps;
   }
 
-  /** Webhook « actions métier » : `action` + ses champs (archiver, créer un chantier, rapprocher un article…). */
-  const appelerActionMetier = (action, champs = {}) => appelerWebhook('actions', { ...champs, action });
+  /** Action par la porte : un refus de la base devient ErreurAction (message de la porte, son code) ; un succès exige `{ ok: true }`. */
+  async function parLaPorte(nom, champs) {
+    let corps;
+    try { corps = await action(nom, champs); } catch (e) {
+      if (e instanceof ErreurAction) throw e;
+      if (e instanceof ErreurBase && e.code === 'reponse') throw new ErreurAction(MESSAGE_REPONSE_INATTENDUE, 'reponse_inattendue');
+      // Le code de la porte seulement pour un refus : un « Reconnecte-toi » garde le code `reconnexion` (son code de porte, lu depuis A15-1, reste à part).
+      if (e instanceof ErreurBase) throw new ErreurAction(e.message, (e.code === 'refus' && e.codeServeur) || e.code);
+      throw new ErreurAction(e && e.message ? e.message : 'Connexion impossible, réessaie.', (e && e.code) || 'reseau');
+    }
+    if (!corps || corps.ok !== true) throw new ErreurAction(MESSAGE_REPONSE_INATTENDUE, 'reponse_inattendue');
+    return corps;
+  }
+
+  /**
+   * Action métier : `nom` + ses champs (archiver, créer un chantier, rapprocher un article…). Les actions de ACTIONS_PAR_LA_PORTE passent par la porte quand la base n'est
+   * pas Supabase (et que l'action de la porte est fournie) ; tout le reste, et tout chez Jérôme (Supabase), part vers le webhook « actions » exactement comme avant
+   * (sauf une action qui n'existe que par la porte : refusée, rien n'est envoyé).
+   */
+  async function appelerActionMetier(nom, champs = {}) {
+    if (typeof action === 'function' && Object.hasOwn(ACTIONS_PAR_LA_PORTE, nom) && !estConnexionSupabase(lireConnexion())) {
+      const renommer = Object.hasOwn(CHAMPS_POUR_LA_PORTE, nom) ? CHAMPS_POUR_LA_PORTE[nom] : (c) => c;
+      return parLaPorte(ACTIONS_PAR_LA_PORTE[nom], renommer({ ...champs }));
+    }
+    if (ACTIONS_PORTE_SEULEMENT.includes(nom)) throw new ErreurAction(MESSAGE_PAS_CETTE_BASE, 'non_disponible');
+    return appelerWebhook('actions', { ...champs, action: nom });
+  }
   /** Décision sur une facture : le corps est fabriqué par le module (jamais l'identité de la personne : elle vient du ticket). */
   const validerFacture = (corps) => appelerWebhook('validation', corps);
   const demanderSuggestions = () => appelerWebhook('suggestions', {});

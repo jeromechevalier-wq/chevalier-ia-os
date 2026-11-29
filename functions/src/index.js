@@ -24,6 +24,7 @@ import { creerAppelAccorderAcces, ligneDeJournalBase } from './base/acces-appel.
 import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN8n, creerStockageGcs, ligneDeJournalPorte } from './base/porte-base.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
+import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
 import { getAuth } from 'firebase-admin/auth';
 import { creerAppelSaisie, ligneDeJournalSaisie } from './tableaudebord-saisie.js';
 import { creerAppelDecider, ligneDeJournalDecision } from './automatisations/decider-appel.js';
@@ -60,7 +61,8 @@ import { copieInterne, administrateur, Refus } from './automatisations/appels.js
 import { creerLecteurN8n } from '../partage/automatisations/n8n.js';
 import { creerAppelDeploiement, ligneDeJournalDeploiement } from './deploiement-appel.js';
 import { VERSION_SERVEUR } from './version.js';
-import { creerAppelConsole, creerAppelConsoleVersions, creerAppelConsoleBatiments, ligneDeJournalConsole } from './console/appel.js';
+import { creerAppelConsole, creerAppelConsoleVersions, creerAppelConsoleBatiments, creerAppelConsoleConformite, ligneDeJournalConsole } from './console/appel.js';
+import { lireConformite, creerPorteRobotConformite, actionsRobotConformite, ligneDeJournalRobot } from './console/conformite.js';
 import { lireVersionsBatiments } from './console/versions.js';
 import { lireBatimentsConsole } from './console/batiments.js';
 import { releverBatiments, ligneDeJournalReleve } from './console/releve.js';
@@ -173,6 +175,15 @@ export const baseAccorderAcces = onCall(
 // « Client Cloud SQL », « Accesseur de secrets » sur BASE_PORTE et BASE_PORTE_N8N, « Administrateur des objets Storage » sur la réserve des factures, et le droit de lire les comptes
 // Firebase (révocation du jeton). Absente de la plateforme (RESERVEES_JEROME, .github/A-FAIRE.md). Le seul fichier qui charge le connecteur et `pg` : base/cloudsql.js.
 const lecteurSecretsPorte = creerLecteurSecrets();
+// Route /action de la porte (PR A6, 28/11/2026, « une porte par action ») : archiver et désarchiver une facture d'achat, pour l'écran (jeton vérifié) ET pour n8n (clé),
+// par le service des Achats (base/achats-base.js) : qui = l'e-mail vérifié (ou « n8n »), par où = la voie. Même connecteur et même configuration que la porte.
+const ouvreurPorte = creerOuvreurCloudSql();
+const serviceAchatsPorte = creerServiceAchatsBase({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
+});
 export const basePorte = onRequest(
   {
     region: 'europe-west9',
@@ -188,14 +199,16 @@ export const basePorte = onRequest(
     lireCleN8n: creerLecteurCleN8n({ lireSecret: lecteurSecretsPorte }),
     verifierJeton: (jeton) => { if (!getApps().length) initializeApp(); return getAuth().verifyIdToken(jeton, true); },
     estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
-    ouvrirConnexion: creerOuvreurCloudSql(),
+    ouvrirConnexion: ouvreurPorte,
     stockage: creerStockageGcs(),
+    serviceAchats: serviceAchatsPorte,
     journal: (e) => process.stdout.write(`${ligneDeJournalPorte(e)}\n`),
   }),
 );
 
 // Service des achats d'une maison pour l'assistant (outils MCP *_facture_achat, et dépôt d'une facture par lien d'envoi) : il ouvre lui-même la base (rôle `porte`, voie interne,
-// même configuration que la porte ci-dessus) et passe par n8n pour toute écriture (ticket neuf, webhooks de base_parametres/connexion sur l'hôte de n8n_url). Inerte sans base
+// même configuration que la porte ci-dessus) et passe par n8n pour les autres écritures (ticket neuf, webhooks de base_parametres/connexion sur l'hôte de n8n_url) ; archiver
+// passe par le service des Achats (base/achats-base.js, le même que la route /action de la porte), dans ce processus, avec la voie de l'assistant (PR A6). Inerte sans base
 // (« pas branchée »). Droits du compte `mcp-serveur` À DONNER dans la maison qui a la base : « Client Cloud SQL » et « Accesseur de secrets » sur le secret de configuration de la porte.
 // Le compte du dépôt (`depotdocument`) a déjà ces droits (même compte que la porte). Aucune valeur n'est écrite dans les journaux (action, statut, code seulement).
 const assistantAchats = creerAssistantAchats({
@@ -554,6 +567,39 @@ export const consoleBatiments = onCall(
     lireBatiments: async () => lireBatimentsConsole({ dbOs, dbApp, projetCourant: projetOuNull(), projetImmeuble: await projetImmeubleOuNull() }),
     journal: (e) => process.stdout.write(`${ligneDeJournalConsole(e)}\n`),
   })(requete),
+);
+
+// `consoleConformite` (28/11/2026) : Console > Conformité, le dernier passage du robot mensuel (console/conformite.js), noms résolus à la lecture.
+// Jérôme seul, même contrôle d'identité que `consoleEtat`. Lecture seule. Absente de l'immeuble (RESERVEES_JEROME). Compte des automatisations (seul lecteur de l'immeuble).
+export const consoleConformite = onCall(
+  { region: 'europe-west9', maxInstances: 2, memory: '256MiB', timeoutSeconds: 30, serviceAccount: COMPTE_AUTOMATISATIONS },
+  (requete) => creerAppelConsoleConformite({
+    lireConformite: async () => lireConformite({ db: dbOs(), dbApp, projetCourant: projetOuNull(), projetImmeuble: await projetImmeubleOuNull() }),
+    journal: (e) => process.stdout.write(`${ligneDeJournalConsole(e)}\n`),
+  })(requete),
+);
+
+// `consoleConformiteRobot` (28/11/2026) : LA seule porte de la Console réservée au robot du mois (exception écrite à « Jérôme seul » et à « lecture seule »,
+// docs/console.md section 13). Invocation publique côté Google, comme `porte` : un `invoker` nommant un compte casserait le déploiement dans les maisons, et un droit
+// donné à la main serait effacé à chaque déploiement. Le contrôle est DANS LE CODE (console/conformite.js) : jeton d'identité Google du compte `robot-conformite`
+// (en-tête X-Robot-Jeton, audience = adresse de cette fonction, e-mail vérifié), AVANT toute lecture ; puis inerte hors du CRM (projet lié vide = 404).
+// Déployée aussi dans les maisons (même dossier) : elle n'y fait rien. Absente de l'immeuble (RESERVEES_JEROME). Aucun secret lu.
+let verificateurJeton = null; // google-auth-library chargée seulement au premier appel (rien au chargement du module)
+const verifierJetonRobot = async (jeton, audience) => {
+  if (!verificateurJeton) { const { OAuth2Client } = await import('google-auth-library'); verificateurJeton = new OAuth2Client(); }
+  const ticket = await verificateurJeton.verifyIdToken({ idToken: jeton, audience });
+  return ticket.getPayload();
+};
+export const consoleConformiteRobot = onRequest(
+  { region: 'europe-west9', maxInstances: 2, memory: '256MiB', timeoutSeconds: 60, invoker: 'public', cors: false, serviceAccount: COMPTE_AUTOMATISATIONS },
+  (req, res) => creerPorteRobotConformite({
+    verifierJeton: verifierJetonRobot,
+    audience: () => adresseFonction('consoleConformiteRobot'),
+    compteRobot: () => compteDeService('robot-conformite'),
+    dbOs,
+    ...actionsRobotConformite({ db: dbOs, dbApp, ouvrirBase: ouvrirBaseMaison, projetCourant: projetOuNull, horodatage: () => FieldValue.serverTimestamp() }),
+    journal: (e) => process.stdout.write(`${ligneDeJournalRobot(e)}\n`),
+  })(req, res),
 );
 
 // `consoleReleve` (28/11/2026, Console phase 2, PR 2) : toutes les heures (au quart, après les tampons de l'heure pile), copie dans la base de Jérôme la version tamponnée

@@ -9,7 +9,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { initializeApp, deleteApp } from '../functions/node_modules/firebase-admin/lib/esm/app/index.js';
 import { getFirestore, Timestamp } from '../functions/node_modules/firebase-admin/lib/esm/firestore/index.js';
-import { tamponnerVersion, versionApplication, ligneDeJournalTampon } from '../functions/src/coeur/tampon-version.js';
+import { tamponnerVersion, versionApplication, ligneDeJournalTampon, modulesValides, memesModules, changementsModules, modulesDuCode } from '../functions/src/coeur/tampon-version.js';
 import { STRUCTURE_DONNEES } from '../functions/src/coeur/structure-donnees.js';
 import { lireVersionsBatiments, lireBatiment, etatsBatiment, MOTIFS, NB_HISTORIQUE } from '../functions/src/console/versions.js';
 import { creerAppelConsoleVersions, COMPTES_CONSOLE as LIRE_COMPTES } from '../functions/src/console/appel.js';
@@ -172,7 +172,7 @@ describe('V2 à V4, V8 tampon et lecture sur Firestore (émulateur)', { skip: em
   test('V2 premier tampon : la fiche reçoit version, version_depuis, structure_code, vu_le (jamais structure_base) et une ligne d\'historique', async () => {
     assert.equal(await tampon(dbOs, '2.59.0'), 'change');
     const f = await fiche(dbOs);
-    assert.deepEqual(Object.keys(f).sort(), ['structure_code', 'version', 'version_depuis', 'vu_le']);
+    assert.deepEqual(Object.keys(f).sort(), ['modules', 'structure_code', 'version', 'version_depuis', 'vu_le']);
     assert.equal(f.version, '2.59.0');
     assert.equal(f.structure_code, STRUCTURE_DONNEES);
     assert.equal(f.version_depuis.toMillis(), T0);
@@ -215,11 +215,11 @@ describe('V2 à V4, V8 tampon et lecture sur Firestore (émulateur)', { skip: em
     const r = await lireVersionsBatiments({ dbOs: () => dbOs, dbApp: async () => dbApp, reference: '2.51.0', maintenant: T0 + 11 * HEURE });
     assert.equal(r.version_reference, '2.51.0');
     const [os, immeuble] = r.batiments;
-    assert.deepEqual(Object.keys(os).sort(), ['cle', 'depuis', 'etat_structure', 'etat_version', 'historique', 'motif', 'structure_base', 'structure_code', 'version', 'vu_le']);
+    assert.deepEqual(Object.keys(os).sort(), ['cle', 'depuis', 'etat_structure', 'etat_version', 'etats_modules', 'historique', 'modules', 'motif', 'structure_base', 'structure_code', 'version', 'vu_le']);
     assert.deepEqual([os.cle, os.version, os.etat_version, os.etat_structure, os.motif], ['os', '2.51.0', 'a_jour', 'inconnu', null]);
     assert.equal(os.depuis, new Date(T0 + 11 * HEURE).toISOString());
     assert.equal(os.historique.length, NB_HISTORIQUE);
-    assert.deepEqual(os.historique[0], { version: '2.51.0', de_version: '2.50.0', structure_code: 1, de_structure: 1, le: new Date(T0 + 11 * HEURE).toISOString() }, 'le plus récent en premier');
+    assert.deepEqual(os.historique[0], { version: '2.51.0', de_version: '2.50.0', structure_code: 1, de_structure: 1, le: new Date(T0 + 11 * HEURE).toISOString(), changements_modules: [] }, 'le plus récent en premier');
     assert.deepEqual([immeuble.cle, immeuble.version, immeuble.etat_version], ['immeuble', '2.50.0', 'en_retard']);
     assert.ok(!/demo-console|chevalier-ia-/.test(JSON.stringify(r)), 'jamais de nom de projet');
     await dbApp.recursiveDelete(dbApp.collection('reglages_maison'));
@@ -227,5 +227,99 @@ describe('V2 à V4, V8 tampon et lecture sur Firestore (émulateur)', { skip: em
     assert.deepEqual([vide.version, vide.etat_version, vide.motif, vide.historique], [null, 'inconnu', MOTIFS.sans_tampon, []]);
   });
 
+  test('MV2 le tampon écrit `modules` ; une seule version de module qui change ajoute une ligne { modules, de_modules } ; sans changement, seulement vu_le', async () => {
+    assert.equal(await tamponner(dbOs, { version: '2.60.0', modules: { devis: '0.1.0', achatsfactures: '1.0.0' } }), 'change');
+    assert.deepEqual((await fiche(dbOs)).modules, { devis: '0.1.0', achatsfactures: '1.0.0' });
+    let h = await historique(dbOs);
+    assert.deepEqual([h[0].modules, h[0].de_modules], [{ devis: '0.1.0', achatsfactures: '1.0.0' }, null], 'premier tampon : de_modules null');
+    t = T0 + HEURE;
+    // Même contenu, ordre des clés différent : comparaison champ à champ, rien ne change.
+    assert.equal(await tamponner(dbOs, { version: '2.60.0', modules: { achatsfactures: '1.0.0', devis: '0.1.0' } }), 'vu');
+    assert.equal((await fiche(dbOs)).vu_le.toMillis(), T0 + HEURE);
+    assert.equal((await historique(dbOs)).length, 1);
+    t = T0 + 2 * HEURE;
+    assert.equal(await tamponner(dbOs, { version: '2.60.0', modules: { devis: '0.1.1', achatsfactures: '1.0.0' } }), 'change');
+    h = await historique(dbOs);
+    assert.equal(h.length, 2);
+    assert.deepEqual([h[1].version, h[1].de_version, h[1].modules.devis, h[1].de_modules.devis], ['2.60.0', '2.60.0', '0.1.1', '0.1.0']);
+    assert.equal((await fiche(dbOs)).version_depuis.toMillis(), T0, 'même version de l\'appli : « depuis » ne bouge pas');
+  });
+
+  test('MV2 un module retiré du registre disparaît de la fiche (objet remplacé, jamais fusionné) et la ligne d\'historique le dit ; structure_base gardé', async () => {
+    await tamponner(dbOs, { version: '2.60.0', modules: { devis: '0.1.0', ancien: '1.0.0' } });
+    await dbOs.doc('reglages_maison/version').update({ structure_base: 1 });
+    t = T0 + HEURE;
+    assert.equal(await tamponner(dbOs, { version: '2.60.0', modules: { devis: '0.1.0' } }), 'change');
+    const f = await fiche(dbOs);
+    assert.deepEqual(f.modules, { devis: '0.1.0' }, 'le module retiré n\'est plus dans la fiche');
+    assert.equal(f.structure_base, 1);
+    const h = await historique(dbOs);
+    assert.deepEqual([h[1].modules, h[1].de_modules], [{ devis: '0.1.0' }, { devis: '0.1.0', ancien: '1.0.0' }]);
+    const lu = await lireBatiment('os', dbOs, '2.60.0', { maintenant: T0 + HEURE, modulesReference: { devis: '0.1.0' } });
+    assert.deepEqual(lu.historique[0].changements_modules, [{ id: 'ancien', de: '1.0.0', a: null }]);
+  });
+
+  test('MV13 fiche existante sans `modules` (bâtiment à l\'ancien code) : le premier tampon écrit `modules` en une seule ligne, version_depuis inchangée, puis « vu »', async () => {
+    await dbOs.doc('reglages_maison/version').set({ version: '2.60.0', structure_code: STRUCTURE_DONNEES, version_depuis: Timestamp.fromMillis(T0), vu_le: Timestamp.fromMillis(T0), structure_base: 1 });
+    t = T0 + HEURE;
+    assert.equal(await tamponner(dbOs, { version: '2.60.0', modules: { devis: '0.1.0' } }), 'change');
+    const f = await fiche(dbOs);
+    assert.deepEqual([f.modules, f.version_depuis.toMillis(), f.vu_le.toMillis(), f.structure_base], [{ devis: '0.1.0' }, T0, T0 + HEURE, 1]);
+    const h = await historique(dbOs);
+    assert.deepEqual(h.map((l) => [l.version, l.de_version, l.modules, l.de_modules]), [['2.60.0', '2.60.0', { devis: '0.1.0' }, null]], 'une seule écriture d\'historique');
+    t = T0 + 2 * HEURE;
+    assert.equal(await tamponner(dbOs, { version: '2.60.0', modules: { devis: '0.1.0' } }), 'vu', 'pas de boucle : le tampon suivant ne change rien');
+    assert.equal((await historique(dbOs)).length, 1);
+  });
+
+  test('MV3 une entrée de module hors forme est ignorée et la version de l\'appli est quand même tamponnée', async () => {
+    const mods = { devis: '0.1.0', 'Majuscule': '1.0.0', 'tiret-x': '1.0.0', achatsfactures: 'v1', rdv: 12, veille: '1.0.0' };
+    assert.equal(await tamponner(dbOs, { version: '2.61.0', modules: mods }), 'change');
+    const f = await fiche(dbOs);
+    assert.equal(f.version, '2.61.0');
+    assert.deepEqual(f.modules, { devis: '0.1.0', veille: '1.0.0' });
+    await dbOs.recursiveDelete(dbOs.collection('reglages_maison'));
+    assert.equal(await tamponner(dbOs, { version: '2.61.0', modules: 'pas un objet' }), 'change', 'modules illisibles : la version est quand même tamponnée');
+    assert.equal((await fiche(dbOs)).version, '2.61.0');
+  });
+
+  test('MV4 lireBatiment rend modules et etats_modules (à jour, en retard, inconnu ; module inconnu du serveur ignoré) ; historique en liste de changements', async () => {
+    await tamponner(dbApp, { version: '2.60.0', modules: { devis: '0.1.0', devisbase: '0.1.0', ancien: '1.0.0' } });
+    t = T0 + HEURE;
+    await tamponner(dbApp, { version: '2.60.0', modules: { devis: '0.1.0', devisbase: '0.2.0', ancien: '1.0.0' } });
+    const reference = { devis: '0.1.0', devisbase: '0.3.0', achatsfactures: '1.0.0' };
+    const r = await lireVersionsBatiments({ dbOs: () => dbOs, dbApp: async () => dbApp, reference: '2.60.0', maintenant: T0 + HEURE, modulesReference: reference });
+    assert.deepEqual(r.modules_reference, reference);
+    const [os, immeuble] = r.batiments;
+    assert.deepEqual(immeuble.modules, { devis: '0.1.0', devisbase: '0.2.0', ancien: '1.0.0' });
+    assert.deepEqual(immeuble.etats_modules, { devis: 'a_jour', devisbase: 'en_retard', achatsfactures: 'inconnu' }, '« ancien » (inconnu du serveur) est ignoré');
+    assert.deepEqual(immeuble.historique[0].changements_modules, [{ id: 'devisbase', de: '0.1.0', a: '0.2.0' }]);
+    assert.equal(immeuble.historique[1].changements_modules.length, 3, 'premier tampon : chaque module apparaît (de null)');
+    assert.ok(!('modules' in immeuble.historique[0]) && !('de_modules' in immeuble.historique[0]), 'jamais l\'objet entier dans l\'historique');
+    assert.deepEqual([os.modules, os.etats_modules], [null, { devis: 'inconnu', devisbase: 'inconnu', achatsfactures: 'inconnu' }], 'bâtiment sans tampon : modules null, tout inconnu');
+    assert.ok(!/demo-console|chevalier-ia-/.test(JSON.stringify(r)), 'jamais de nom de projet');
+  });
+
   async function tampon(db, version) { return tamponner(db, { version }); }
+});
+
+describe('MV3 garde des versions de modules (sans base)', () => {
+  test('MV3 modulesValides : identifiants ^[a-z0-9]{1,40}$, versions X.Y.Z, 40 entrées au plus ; autre chose qu\'un objet : {}', () => {
+    assert.deepEqual(modulesValides({ devis: '0.1.0', 'A': '1.0.0', b: '1.0', c: 1, ['x'.repeat(41)]: '1.0.0' }), { devis: '0.1.0' });
+    assert.deepEqual(modulesValides(null), {});
+    assert.deepEqual(modulesValides(['1.0.0']), {});
+    assert.equal(Object.keys(modulesValides(Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`m${i}`, '1.0.0'])))).length, 40);
+    assert.equal(memesModules({ a: '1.0.0', b: '2.0.0' }, { b: '2.0.0', a: '1.0.0' }), true);
+    assert.equal(memesModules({ a: '1.0.0' }, { a: '1.0.0', b: '2.0.0' }), false);
+    assert.equal(memesModules(undefined, {}), false);
+    assert.deepEqual(changementsModules({ a: '1.0.0', b: '1.0.0' }, { a: '1.1.0', c: '1.0.0' }), [{ id: 'a', de: '1.0.0', a: '1.1.0' }, { id: 'c', de: null, a: '1.0.0' }, { id: 'b', de: '1.0.0', a: null }]);
+  });
+  test('MV3 le tampon lit les versions du registre copié (functions/partage/registre.js), même chemin dans l\'immeuble', (t) => {
+    if (!existsSync(`${racine}functions/partage/registre.js`)) { t.skip('copie absente : lancer `npm run preparer`'); return; }
+    const code = modulesDuCode();
+    assert.equal(code.devis, '0.1.0');
+    assert.equal(code.devisbase, '0.2.0');
+    assert.match(lire('functions/src/coeur/tampon-version.js'), /import \{ versionsDesModules \} from '\.\.\/\.\.\/partage\/registre\.js';/);
+    assert.match(lire('scripts/preparer-fonctions.js'), /'devis-vocabulaire\.js', 'registre\.js',/, 'registre.js copié aussi dans functions-plateforme/serveur/partage');
+  });
 });

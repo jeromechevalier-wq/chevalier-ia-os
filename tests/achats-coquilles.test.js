@@ -154,7 +154,11 @@ describe('A5 verrous du code', () => {
           if (!cible.startsWith('.')) continue;
           const resolu = join('/', dossier, cible).slice(1);
           // Exception écrite (règle du 05/11/2026, docs/consignes-ui.md) : tout écran de liste utilise js/modules/crm/barre-liste.js (il n'importe que js/os/ui.js : aucune donnée du CRM).
-          if (resolu.startsWith('js/modules/')) assert.ok(resolu.startsWith(`${dossier}/`) || resolu.startsWith('js/modules/achatscommun/') || resolu === 'js/modules/crm/barre-liste.js', `${f} importe ${cible}`);
+          // Exception écrite (décision A20 de Jérôme, 28/11/2026, « grand socle commun » ; PR A15-2) : les états de l'IBAN sont UNE fonction pure commune à tous les écrans et au MCP,
+          // `etatIban` de js/modules/achatsfactures/controles.js (copié vers le serveur par preparer-fonctions.js) : ce fichier seul peut être importé par les autres Achats.
+          // Il importe lui-même js/modules/achatsfactures/logique.js (dateFr) : l'exception laisse donc entrer DEUX fichiers de logique pure. À terme : les fonctions IBAN pures
+          // iront dans achatscommun (.github/A-FAIRE.md, PR à part car elle touche preparer-fonctions.js).
+          if (resolu.startsWith('js/modules/')) assert.ok(resolu.startsWith(`${dossier}/`) || resolu.startsWith('js/modules/achatscommun/') || resolu === 'js/modules/crm/barre-liste.js' || resolu === 'js/modules/achatsfactures/controles.js', `${f} importe ${cible}`);
         }
         // Le Tableau de bord 2 a un onglet « Pilotage » (le mot est le sien) : pour lui, on exclut par NOM l'import du module Pilotage, pas le mot.
         if (dossier === 'js/modules/tableauachats') assert.doesNotMatch(lire(f), /modules\/pilotage|from '[^']*\/pilotage\//, f);

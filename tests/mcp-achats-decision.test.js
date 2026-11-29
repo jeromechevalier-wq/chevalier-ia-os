@@ -1,5 +1,5 @@
-// Achats par l'assistant, étape C (26/11/2026) : valider, refuser, archiver une facture d'achat et la relier à un chantier, toujours par les webhooks n8n
-// avec un ticket NEUF par appel. Faux `pg` en mémoire et faux réseau (tests/_achats-essai.js) ; adresses en exemple.test.
+// Achats par l'assistant, étape C (26/11/2026) : valider, refuser, archiver une facture d'achat et la relier à un chantier, par les webhooks n8n
+// avec un ticket NEUF par appel ; archiver passe, depuis la PR A6 (28/11/2026), par le service des Achats (la même porte que l'écran et n8n), sans webhook. Faux `pg` en mémoire et faux réseau (tests/_achats-essai.js) ; adresses en exemple.test.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
@@ -118,7 +118,7 @@ describe('Achats par l’assistant : décisions (par n8n)', () => {
     const journal = [];
     const e = service({ journal });
     const r1 = await e.s.refuserFacture({ email: EMAIL, factureId: F1, motif: MOTIF });
-    const r2 = await e.s.archiverFacture({ email: EMAIL, factureId: F2 });
+    const r2 = await e.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT });
     assert.deepEqual(ticketsEnvoyes(e.reseau), ['Bearer ticket-1', 'Bearer ticket-2'], 'deux appels, deux tickets différents');
     assert.deepEqual(usagesDemandes(e.base), ['validation', 'actions'], 'le bon usage');
     for (const a of e.reseau.appels) {
@@ -143,10 +143,10 @@ describe('Achats par l’assistant : décisions (par n8n)', () => {
     assert.equal(e.reseau.appels.length, 0);
     const refus = fausseBase({ panne: (sql) => { if (sql.includes('"demander_ticket_n8n"')) throw Object.assign(new Error('non'), { code: 'P0001', detail: 'acces_base_refuse' }); } });
     const e2 = service({ base: refus });
-    await assert.rejects(e2.s.archiverFacture({ email: EMAIL, factureId: F2 }), { message: MESSAGE_ACCES_REFUSE });
+    await assert.rejects(e2.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT }), { message: MESSAGE_ACCES_REFUSE });
     assert.equal(e2.reseau.appels.length, 0);
     const vide = service({ base: fausseBase({ ticket: () => null }) });
-    await assert.rejects(vide.s.archiverFacture({ email: EMAIL, factureId: F2 }), { code: 'ticket' });
+    await assert.rejects(vide.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT }), { code: 'ticket' });
     assert.equal(vide.reseau.appels.length, 0);
   });
 
@@ -163,10 +163,10 @@ describe('Achats par l’assistant : décisions (par n8n)', () => {
   test('C8 réponse inattendue', async () => {
     for (const r of [reponse(200, {}), reponse(200, { ok: 'oui' }), reponse(200, undefined), reponse(204, undefined)]) {
       const e = service({ reseau: fauxReseau(() => r) });
-      await assert.rejects(e.s.archiverFacture({ email: EMAIL, factureId: F2 }), { message: MESSAGE_REPONSE_INATTENDUE });
+      await assert.rejects(e.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT }), { message: MESSAGE_REPONSE_INATTENDUE });
     }
     const coupe = service({ reseau: fauxReseau(() => { throw new TypeError('fetch failed'); }) });
-    await assert.rejects(coupe.s.archiverFacture({ email: EMAIL, factureId: F2 }), { message: MESSAGE_RESEAU });
+    await assert.rejects(coupe.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT }), { message: MESSAGE_RESEAU });
   });
 
   test('C9 adresse du service contrôlée', async () => {
@@ -183,7 +183,7 @@ describe('Achats par l’assistant : décisions (par n8n)', () => {
     for (const [i, c] of cas.entries()) {
       const e = service(c);
       await assert.rejects(e.s.refuserFacture({ email: EMAIL, factureId: F1, motif: MOTIF }), { message: MESSAGE_ADRESSE }, `cas ${i}`);
-      await assert.rejects(e.s.archiverFacture({ email: EMAIL, factureId: F2 }), { message: MESSAGE_ADRESSE }, `cas ${i}`);
+      await assert.rejects(e.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT }), { message: MESSAGE_ADRESSE }, `cas ${i}`);
       await assert.rejects(e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF }), { message: MESSAGE_ADRESSE }, `cas ${i}`);
       assert.equal(e.base.tickets(), 0, `cas ${i} : zéro ticket`);
       assert.equal(e.reseau.appels.length, 0, `cas ${i} : zéro appel`);
@@ -213,7 +213,7 @@ describe('Achats par l’assistant : décisions (par n8n)', () => {
     ];
     for (const [statut, corps, message] of cas) {
       const e = service({ reseau: fauxReseau(() => reponse(statut, corps)) });
-      const err = await e.s.archiverFacture({ email: EMAIL, factureId: F2 }).catch((x) => x);
+      const err = await e.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT }).catch((x) => x);
       assert.equal(err.message, message);
       assert.ok(erreurLisible(err));
     }
@@ -223,18 +223,18 @@ describe('Achats par l’assistant : décisions (par n8n)', () => {
     const e = service();
     await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE, chantierId: CH_OUVERT, motif: MOTIF });
     await e.s.refuserFacture({ email: EMAIL, factureId: F1, motif: MOTIF });
-    await e.s.archiverFacture({ email: EMAIL, factureId: F2 });
     await e.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT });
+    await e.s.archiverFacture({ email: EMAIL, factureId: F2 }); // PR A6 : par la base, aucun appel à n8n
     await e.s.creerAgence({ email: EMAIL, nomFournisseur: 'Nouveau Fournisseur', siret: '11111111800015', ville: 'Forcalquier' }); // A1 : création d'agence, même contrôle
-    assert.equal(e.reseau.appels.length, 5);
+    assert.equal(e.reseau.appels.length, 4);
     for (const a of e.reseau.appels) {
       const texte = a.init.body;
       for (const interdit of [EMAIL, 'lea', 'espace-essai', 'espace_id', 'utilisateur', 'decide_par', 'email']) assert.ok(!texte.includes(interdit), `${interdit} dans ${texte}`);
     }
-    assert.deepEqual(corpsEnvoye(e.reseau.appels[2]), { facture_id: F2, action: 'archiver' });
-    assert.deepEqual(corpsEnvoye(e.reseau.appels[3]), { facture_id: F2, chantier_id: CH_OUVERT, action: 'relier_chantier' });
-    assert.equal(e.reseau.appels[3].url, WEBHOOKS.actions);
-    assert.deepEqual(corpsEnvoye(e.reseau.appels[4]), { nom_fournisseur: 'Nouveau Fournisseur', siret: '11111111800015', ville: 'Forcalquier', action: 'creer_agence' });
+    assert.ok(!e.reseau.appels.some((a) => /archiver/.test(a.init.body)), 'archiver ne part plus vers n8n');
+    assert.deepEqual(corpsEnvoye(e.reseau.appels[2]), { facture_id: F2, chantier_id: CH_OUVERT, action: 'relier_chantier' });
+    assert.equal(e.reseau.appels[2].url, WEBHOOKS.actions);
+    assert.deepEqual(corpsEnvoye(e.reseau.appels[3]), { nom_fournisseur: 'Nouveau Fournisseur', siret: '11111111800015', ville: 'Forcalquier', action: 'creer_agence' });
   });
 
   test('C13 relier : règles de l’écran', async () => {
@@ -255,7 +255,7 @@ describe('Achats par l’assistant : décisions (par n8n)', () => {
     assert.equal(e.base.tickets(), 0);
     const r = await e.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT });
     assert.deepEqual(r, { ok: true, factureId: F2, statut: 'acceptee', chantier: { id: CH_OUVERT, nom: 'Maison Dupont' } });
-    // archiver : une facture « à valider » ne s'archive pas (règle de l'écran), une archivée non plus
+    // archiver : une facture « à valider » ne s'archive pas, une archivée non plus (règle de la BASE depuis la PR A6 ; mêmes codes qu'avant pour l'assistant)
     await assert.rejects(e.s.archiverFacture({ email: EMAIL, factureId: F1 }), { code: 'facture_a_valider' });
     await assert.rejects(e.s.archiverFacture({ email: EMAIL, factureId: F3 }), { code: 'deja_archivee' });
     assert.equal(e.reseau.appels.length, 1);
@@ -289,6 +289,53 @@ describe('Achats par l’assistant : décisions (par n8n)', () => {
       assert.match(outil.description, /restaurer_depuis_audit ne l'annule pas/, outil.nom);
       assert.equal(outil.stricte, true);
     }
+  });
+
+  // ———————————————— PR A6 (28/11/2026) : archiver passe par le service des Achats (une porte par action), plus par n8n
+  /** Réglages de la transaction qui a appelé la fonction d'archivage : [espace, utilisateur, …, par où]. */
+  const reglagesArchivage = (base) => {
+    const i = base.journal.findIndex((j) => /"(des)?archiver_facture"/.test(j.sql));
+    return base.journal.slice(0, i).reverse().find((j) => j.sql.startsWith("select set_config('app.espace_id'")).valeurs;
+  };
+
+  test('A6-2 archiver par l’assistant : la personne = l’e-mail de la connexion, par où = assistant:claude, assistant:chatgpt ou assistant (acteur du jeton vérifié)', async () => {
+    for (const [acteur, parOu] of [['claude-ai-lea', 'assistant:claude'], ['chatgpt-lea', 'assistant:chatgpt'], ['cia_essai', 'assistant'], [undefined, 'assistant']]) {
+      const e = service();
+      const r = await archiver_facture_achat.executer(contexte(e.s, { factureId: F2 }, { acteur }));
+      assert.deepEqual(r, { ok: true, factureId: F2, statut: 'acceptee', archivee: true }, String(acteur));
+      const v = reglagesArchivage(e.base);
+      assert.deepEqual([v[1], v[4]], [EMAIL, parOu], String(acteur));
+      const appel = e.base.journal.find((j) => j.sql.includes('"archiver_facture"'));
+      assert.deepEqual(appel.valeurs, [F2, EMAIL], 'p_qui = l’e-mail vérifié, jamais un argument');
+      assert.equal(e.base.donnees.factures.find((f) => f.id === F2).archivee_par, EMAIL);
+    }
+  });
+
+  test('A6-8 archiver : aucun webhook ni ticket (même sans adresse réglée) ; reserver() avant l’écriture ; « à valider » et « déjà archivée » rendent les messages d’avant ; introuvable', async () => {
+    const ordre = [];
+    const e = service({ connexion: null, n8n: '', base: fausseBase({ panne: (sql) => { if (/"archiver_facture"/.test(sql)) ordre.push('base'); } }) });
+    await archiver_facture_achat.executer(contexte(e.s, { factureId: F2 }, { reserverEcriture: async () => { ordre.push('plafond'); } }));
+    assert.deepEqual(ordre, ['plafond', 'base']);
+    assert.equal(e.reseau.appels.length, 0);
+    assert.equal(e.base.tickets(), 0);
+    const e2 = service();
+    const aValider = await e2.s.archiverFacture({ email: EMAIL, factureId: F1 }).catch((x) => x);
+    assert.equal(aValider.message, 'Une facture « à valider » ne s\'archive pas : accepte-la ou refuse-la d\'abord.');
+    assert.equal(aValider.code, 'facture_a_valider');
+    assert.ok(erreurLisible(aValider));
+    const deja = await e2.s.archiverFacture({ email: EMAIL, factureId: F3 }).catch((x) => x);
+    assert.equal(deja.message, 'Cette facture est déjà archivée.');
+    assert.equal(deja.code, 'deja_archivee');
+    await assert.rejects(e2.s.archiverFacture({ email: EMAIL, factureId: id(999) }), { code: 'introuvable', message: 'Facture introuvable.' });
+    await assert.rejects(e2.s.archiverFacture({ email: EMAIL, factureId: 'pas-un-uuid' }), { code: 'introuvable' });
+    assert.equal(e2.reseau.appels.length, 0);
+    assert.ok(!/n8n/.test(archiver_facture_achat.description), 'la description ne parle plus de n8n');
+  });
+
+  test('A6-8b archiver : compte non autorisé → refus AVANT d’ouvrir la base (contrôle de l’assistant, puis du service, fermé par défaut)', async () => {
+    const e = service({ comptes: [] });
+    await assert.rejects(archiver_facture_achat.executer(contexte(e.s, { factureId: F2 }, { acteur: 'claude-ai-lea' })), { message: MESSAGE_ACCES_REFUSE });
+    assert.equal(e.ouvertures.n, 0);
   });
 
   // ———————————————— A : créer l'agence d'un fournisseur (essai réel SCAB 04 du 28/11/2026 : l'assistant était bloqué sans agence)

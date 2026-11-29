@@ -9,7 +9,7 @@ import {
   modulesActifsDuClient, moduleAccessible, premiereRoute, ecransActifs, outilsMcpActifs,
   ANCIENS_IDENTIFIANTS, ANCIENS_PREFIXES, identifiantActuel, routeModernisee,
   GROUPES_MENU, INTERRUPTEURS, modulesDeNom, groupeDuModule, blocsDuMenu, reglagesDesModules, ongletsDuModule,
-  SECTIONS_ESPACE, sectionsEspaceVisibles, interrupteursDuClient, cibleReglages, badgeDuModule, routeArriveeMenu,
+  SECTIONS_ESPACE, sectionsEspaceVisibles, interrupteursDuClient, cibleReglages, badgeDuModule, routeArriveeMenu, versionsDesModules,
 } from '../js/os/registre.js';
 import { badgeDe, definirBadge, reinitialiserBadges, surBadge, texteBadge, phraseBadge, nombreValide } from '../js/os/badges.js';
 import { MODULES } from '../js/os/modules.js';
@@ -260,6 +260,7 @@ describe('registre : le menu de Jérôme (modules, routes, écrans ; Archives et
     { id: 'console', libelle: 'Console', icone: 'shield-check', prefixe: 'console', seulJerome: true, entrees: [
       { chemin: 'console/vue', libelle: 'Vue d\'ensemble', icone: 'layout-dashboard' },
       { chemin: 'console/filet', libelle: 'Filet de sécurité', icone: 'shield-check' },
+      { chemin: 'console/conformite', libelle: 'Conformité', icone: 'circle-check' }, // ajout voulu (28/11/2026) : tableau du robot mensuel
     ] },
   ];
   test('MODULES (menu, routes, libellés, icônes, ordre) est identique à celui d\'avant', () => {
@@ -623,5 +624,19 @@ describe('pastille « à valider » du menu (22/10/2026) : déclarée par le mod
       const code = lire(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/ .*$/gm, ''); // le code, sans les commentaires
       assert.doesNotMatch(code, /automatisations|a-valider|à valider/i, `${f} ne doit pas connaître Automatisations`);
     }
+  });
+});
+
+describe('versions des modules (Console, 28/11/2026)', () => {
+  test('MV1 chaque module déclaré a une version X.Y.Z ; le socle et les groupes du menu n\'en ont pas ; versionsDesModules couvre exactement MODULES_DECLARES', () => {
+    for (const m of MODULES_DECLARES) assert.match(m.version ?? '', /^\d+\.\d+\.\d+$/, `${m.id} : version X.Y.Z attendue`);
+    assert.equal(SOCLE.version, undefined, 'le socle n\'est pas un module : pas de version');
+    for (const g of GROUPES_MENU) assert.equal(g.version, undefined, `le groupe ${g.id} n'est pas un module : pas de version`);
+    const v = versionsDesModules();
+    // Tous les modules déclarés (modules `seulJerome` compris, donc plus que IDS_MODULES), dans l'ordre du registre.
+    assert.deepEqual(Object.keys(v), MODULES_DECLARES.map((m) => m.id));
+    for (const m of MODULES_DECLARES) assert.equal(v[m.id], m.version);
+    assert.equal(v.devis, '0.1.0');
+    assert.equal(v.devisbase, '0.2.0');
   });
 });

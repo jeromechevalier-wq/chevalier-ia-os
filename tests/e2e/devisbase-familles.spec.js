@@ -14,6 +14,8 @@ import { readFileSync } from 'node:fs';
 const SOURCE_FAMILLES = readFileSync(new URL('../../js/modules/devis/familles.js', import.meta.url), 'utf8').replace(/^export /gm, '');
 // eslint-disable-next-line no-new-func
 const { FAMILLES_PAR_DEFAUT, typeDeFamille, erreursFamille, ERREUR_DERNIERE_FAMILLE } = new Function(`${SOURCE_FAMILLES}\nreturn { FAMILLES_PAR_DEFAUT, typeDeFamille, erreursFamille, ERREUR_DERNIERE_FAMILLE };`)();
+// PR 7a : le faux service parle en CODES de type, comme le vrai (types-base.js : versBase) ; les familles de départ de 0.1.0 donnent les anciens types.
+const VERS_BASE = { fourniture: 'type01', main_oeuvre: 'type02', ouvrage: 'compose', sous_traitance: 'type03', materiel: 'type04', divers: 'type05', texte: 'texte' };
 
 const DOSSIER = fileURLToPath(new URL('./captures/devisbase/', import.meta.url));
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
@@ -43,7 +45,7 @@ async function simulerServeur(page, { depart = false, articles = [], forcer = nu
   const date = () => new Date(Date.UTC(2026, 10, 28, 10, 0, 0, horloge++)).toISOString();
   const etat = { familles: [], articles };
   const poser = () => {
-    const premiers = FAMILLES_PAR_DEFAUT.filter((f) => !f.parentId).map((f) => ({ id: `u-${f.id}`, nom: f.nom, parentId: null, type: typeDeFamille(FAMILLES_PAR_DEFAUT, f.id), cleDepart: f.id, actif: true, modifieLe: date() }));
+    const premiers = FAMILLES_PAR_DEFAUT.filter((f) => !f.parentId).map((f) => ({ id: `u-${f.id}`, nom: f.nom, parentId: null, type: VERS_BASE[typeDeFamille(FAMILLES_PAR_DEFAUT, f.id)], cleDepart: f.id, actif: true, modifieLe: date() }));
     const sous = FAMILLES_PAR_DEFAUT.filter((f) => f.parentId).map((f) => ({ id: `u-${f.id}`, nom: f.nom, parentId: `u-${f.parentId}`, type: null, cleDepart: f.id, actif: true, modifieLe: date() }));
     etat.familles = [...premiers, ...sous];
   };
@@ -155,7 +157,7 @@ test('E11 refus « déjà posées » (second appel simultané) : message au-dess
     forcer: (c, etat) => {
       if (c.action !== 'poser_familles_depart') return null;
       // L'autre appel est passé entre-temps : les familles existent, le service répond « déjà posées » (ou « seulement quand… »).
-      etat.familles = [{ id: 'u-famille-1', nom: 'Fournitures', parentId: null, type: 'fourniture', cleDepart: 'famille-1', actif: true, modifieLe: '2026-11-28T10:00:00.000Z' }];
+      etat.familles = [{ id: 'u-famille-1', nom: 'Fournitures', parentId: null, type: 'type01', cleDepart: 'famille-1', actif: true, modifieLe: '2026-11-28T10:00:00.000Z' }];
       return ok({ ok: false, erreurs: { general: MESSAGE_DEPART_DEJA } });
     },
   });
@@ -200,10 +202,10 @@ test('E12 « + Famille » (nom et type) et « + Sous-famille » (parent, sans ty
   await expect(formHaut.locator('[data-action="enregistrer-famille"]')).toBeDisabled();
   await formHaut.locator('[data-champ="nouvelle-famille"]').fill('Location');
   await expect(formHaut.locator('[data-action="enregistrer-famille"]')).toHaveClass(/bouton-principal/);
-  await formHaut.locator('[data-champ="type-famille"]').selectOption('materiel');
+  await formHaut.locator('[data-champ="type-famille"]').selectOption('type04');
   await formHaut.locator('[data-action="enregistrer-famille"]').click();
   await expect(page.locator('.toast').filter({ hasText: 'Famille « Location » ajoutée' })).toBeVisible();
-  expect(appels.find((a) => a.action === 'creer_famille')).toEqual({ action: 'creer_famille', nom: 'Location', type: 'materiel' });
+  expect(appels.find((a) => a.action === 'creer_famille')).toEqual({ action: 'creer_famille', nom: 'Location', type: 'type04' });
   await expect.poll(() => section.locator('.ligne-reglage[data-niveau="1"] input').evaluateAll((els) => els.map((e) => e.value))).toContain('Location');
   await expect(section.locator('[data-formulaire="__haut__"]')).toHaveCount(0); // le formulaire se referme après l'ajout
   // + Sous-famille sous Fournitures (Entrée enregistre) : parentId, jamais de type.
@@ -309,7 +311,7 @@ test('E12 refus « général » : dernière famille de premier niveau active, pu
 });
 
 test('E12 après une écriture, le chemin de famille de la liste des articles est à jour', async ({ page }) => {
-  const articles = [{ id: 'a1', libelle: 'Prise double', unite: 'u', prixAchat: '100.00', code: '', tauxTva: '20.00', type: 'fourniture', prixVenteForce: null, marge: '20.00',
+  const articles = [{ id: 'a1', libelle: 'Prise double', unite: 'u', prixAchat: '100.00', code: '', tauxTva: '20.00', type: 'type01', prixVenteForce: null, marge: '20.00',
     reference: '', marque: '', familleId: 'u-famille-1-8', urlSource: null, actif: true, creeLe: '2026-11-01T09:00:00Z', modifieLe: '2026-11-01T09:00:00Z', prixVente: 120, margeAppliquee: 20 }];
   const { appels } = await simulerServeur(page, { depart: true, articles });
   await poserBadge(page);

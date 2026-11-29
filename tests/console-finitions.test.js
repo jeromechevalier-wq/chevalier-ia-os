@@ -67,7 +67,7 @@ describe('F2 script du registre : refus d\'écrire si la validation a retiré un
     const ecrits = []; const affiche = [];
     const resultat = await principal([...ARGS, ...extra], {
       lireFichier: () => JSON.stringify(contenu), lireJeton: () => 'jeton-essai',
-      lireLie: async () => lie, ecrire: async ({ fiche }) => { ecrits.push(fiche); }, afficher: (t) => affiche.push(t),
+      lireLie: async () => lie, lireEnLigne: async () => ({ brut: null, updateTime: null }), ecrire: async ({ fiche }) => { ecrits.push(fiche); }, afficher: (t) => affiche.push(t),
     });
     return { resultat, ecrits, affiche };
   };
@@ -97,7 +97,7 @@ describe('F2 script du registre : refus d\'écrire si la validation a retiré un
     let touche = 0;
     const r = await principal(ARGS, {
       lireFichier: () => JSON.stringify({ batiments: [] }), lireJeton: () => { touche += 1; return 'x'; },
-      lireLie: async () => { touche += 1; return 'x'; }, ecrire: async () => { touche += 1; }, afficher: () => {},
+      lireLie: async () => { touche += 1; return 'x'; }, lireEnLigne: async () => { touche += 1; return { brut: null, updateTime: null }; }, ecrire: async () => { touche += 1; }, afficher: () => {},
     });
     assert.equal(r, 'essai');
     assert.equal(touche, 0);
@@ -116,7 +116,7 @@ describe('F3 script du registre : refus si le projet visé n\'a pas de projet li
     const ecrits = []; const affiche = [];
     const p = principal(ARGS, {
       lireFichier: () => JSON.stringify({ batiments: [MAISON] }), lireJeton: () => 'jeton-essai',
-      lireLie: async () => lie, ecrire: async ({ fiche }) => { ecrits.push(fiche); }, afficher: (t) => affiche.push(t),
+      lireLie: async () => lie, lireEnLigne: async () => ({ brut: null, updateTime: null }), ecrire: async ({ fiche }) => { ecrits.push(fiche); }, afficher: (t) => affiche.push(t),
     });
     return { p, ecrits, affiche };
   };
@@ -208,7 +208,8 @@ describe('F6 export : seulement ce que l\'écran montre', () => {
       dernier_essai: '2026-11-28T10:15:00.000Z', motif: 'inconnu', lecture_projet: 'projet-essai-1', autre: 'x',
       historique: [{ version: '2.59.0', de_version: '2.58.0', structure_code: 1, de_structure: 1, le: '2026-11-28T09:15:00.000Z', lecture_projet: 'projet-essai-1' }],
     });
-    assert.deepEqual(Object.keys(r), ['version', 'version_depuis', 'structure_code', 'dernier_contact_ok', 'dernier_essai', 'motif', 'historique']);
+    assert.deepEqual(Object.keys(r), ['version', 'version_depuis', 'structure_code', 'dernier_contact_ok', 'dernier_essai', 'motif', 'modules', 'historique']);
+    assert.equal(r.modules, null, 'versions des modules (28/11/2026) : null tant que le relevé n\'en a pas');
     assert.equal(r.motif, null, 'motif inconnu : non exporté');
     assert.deepEqual(Object.keys(r.historique[0]), ['version', 'de_version', 'structure_code', 'de_structure', 'le']);
     assert.ok(!JSON.stringify(r).includes('projet-essai'));

@@ -7,18 +7,18 @@ import * as L from '../js/modules/devisbase/logique.js';
 import * as F from '../js/modules/devisbase/fiche-logique.js';
 
 const FAMILLES = [
-  { id: 'f1', nom: 'Fournitures', type: 'fourniture', actif: true },
+  { id: 'f1', nom: 'Fournitures', type: 'type01', actif: true },
   { id: 'f1a', nom: 'Électricité', parentId: 'f1', actif: true },
   { id: 'f1b', nom: 'Plomberie', parentId: 'f1', actif: false },
-  { id: 'f3', nom: 'Ouvrages', type: 'ouvrage', actif: true },
+  { id: 'f3', nom: 'Ouvrages', type: 'compose', actif: true },
   { id: 'f6', nom: 'Textes', type: 'texte', actif: true },
   { id: 'f6a', nom: 'Mentions', parentId: 'f6', actif: true },
-  { id: 'f7', nom: 'Divers', type: 'divers', actif: false },
+  { id: 'f7', nom: 'Divers', type: 'type05', actif: false },
   { id: 'f7a', nom: 'Petits frais', parentId: 'f7', actif: true },
   { id: 'f8', nom: 'Sans type', type: null, actif: true },
 ].map(L.preparerFamille);
 const lu = (x = {}) => L.preparerArticle({
-  id: 'a1', libelle: 'Prise double', unite: 'u', prixAchat: '100.00', marge: '20.00', tauxTva: '20.00', type: 'fourniture', code: '', reference: null, marque: null,
+  id: 'a1', libelle: 'Prise double', unite: 'u', prixAchat: '100.00', marge: '20.00', tauxTva: '20.00', type: 'type01', code: '', reference: null, marque: null,
   familleId: 'f1a', urlSource: null, actif: true, modifieLe: '2026-11-28T10:00:00.000Z', prixVente: 120, margeAppliquee: 20, ...x,
 });
 /** Saisie telle que la fiche la montre pour un article lu (valeurs posées dans les champs). */
@@ -29,7 +29,7 @@ const saisieDe = (a) => ({
 
 describe('E2 création : forme exacte de l\'envoi', () => {
   test('E2 toutes les clés de la fiche, vides en \'\', jamais type, prixVenteForce, composants, actif, id ni espace', () => {
-    const a = F.articleACreer({ libelle: 'Prise double', familleId: 'f1a', unite: 'u', prixAchat: '100', marge: '20' }, 'fourniture');
+    const a = F.articleACreer({ libelle: 'Prise double', familleId: 'f1a', unite: 'u', prixAchat: '100', marge: '20' }, 'type01');
     assert.deepEqual(a, { libelle: 'Prise double', familleId: 'f1a', unite: 'u', prixAchat: '100', marge: '20', code: '', tauxTva: '', reference: '', marque: '', urlSource: '' });
     for (const k of ['type', 'prixVenteForce', 'composants', 'actif', 'id', 'espace']) assert.ok(!(k in a), k);
   });
@@ -43,25 +43,25 @@ describe('E2 création : forme exacte de l\'envoi', () => {
 describe('E7 modification : seulement les champs changés', () => {
   test('E7 rien de changé = patch vide ; 100 lu et « 100,00 » tapé = pas changé ; null et vide = pas changé', () => {
     const a = lu();
-    assert.deepEqual(F.patchArticle(saisieDe(a), a, 'fourniture'), {});
-    assert.deepEqual(F.patchArticle({ ...saisieDe(a), prixAchat: '100', marge: '20,0', reference: '  ', code: '' }, a, 'fourniture'), {});
+    assert.deepEqual(F.patchArticle(saisieDe(a), a, 'type01'), {});
+    assert.deepEqual(F.patchArticle({ ...saisieDe(a), prixAchat: '100', marge: '20,0', reference: '  ', code: '' }, a, 'type01'), {});
   });
   test('E7 prix seul changé → { prixAchat: \'110\' } (le texte tapé, lu par le serveur)', () => {
     const a = lu();
-    assert.deepEqual(F.patchArticle({ ...saisieDe(a), prixAchat: '110' }, a, 'fourniture'), { prixAchat: '110' });
+    assert.deepEqual(F.patchArticle({ ...saisieDe(a), prixAchat: '110' }, a, 'type01'), { prixAchat: '110' });
   });
   test('E7 textes comparés après nettoyage des espaces ; une valeur illisible part (le serveur dira pourquoi) ; vider la marge part', () => {
     const a = lu();
-    assert.deepEqual(F.patchArticle({ ...saisieDe(a), libelle: '  Prise   double ' }, a, 'fourniture'), {});
-    assert.deepEqual(F.patchArticle({ ...saisieDe(a), prixAchat: 'abc' }, a, 'fourniture'), { prixAchat: 'abc' });
-    assert.deepEqual(F.patchArticle({ ...saisieDe(a), marge: '' }, a, 'fourniture'), { marge: '' });
-    assert.deepEqual(F.patchArticle({ ...saisieDe(a), familleId: 'f1' }, a, 'fourniture'), { familleId: 'f1' });
+    assert.deepEqual(F.patchArticle({ ...saisieDe(a), libelle: '  Prise   double ' }, a, 'type01'), {});
+    assert.deepEqual(F.patchArticle({ ...saisieDe(a), prixAchat: 'abc' }, a, 'type01'), { prixAchat: 'abc' });
+    assert.deepEqual(F.patchArticle({ ...saisieDe(a), marge: '' }, a, 'type01'), { marge: '' });
+    assert.deepEqual(F.patchArticle({ ...saisieDe(a), familleId: 'f1' }, a, 'type01'), { familleId: 'f1' });
   });
   test('E7 un champ caché ne part jamais ; jamais de clé type', () => {
     const a = lu({ type: 'texte', unite: null, prixAchat: null, familleId: 'f6a' });
     const p = F.patchArticle({ ...saisieDe(a), unite: 'u', prixAchat: '999', libelle: 'Autre' }, a, 'texte');
     assert.deepEqual(p, { libelle: 'Autre' });
-    assert.ok(!('type' in F.patchArticle({ ...saisieDe(lu()), libelle: 'X' }, lu(), 'fourniture')));
+    assert.ok(!('type' in F.patchArticle({ ...saisieDe(lu()), libelle: 'X' }, lu(), 'type01')));
   });
   test('E7 article sans unité (ancien texte) rangé dans une famille non texte : le menu montre « u », donc unite part', () => {
     const a = lu({ type: 'texte', unite: null, familleId: '' });
@@ -73,14 +73,14 @@ describe('E7 modification : seulement les champs changés', () => {
 
 describe('E6 type déduit de la famille', () => {
   test('E6 type de la famille de premier niveau ; sous-famille = celui de son parent ; sans type ni famille = type lu', () => {
-    assert.equal(F.typeFamille(FAMILLES, 'f1a'), 'fourniture');
+    assert.equal(F.typeFamille(FAMILLES, 'f1a'), 'type01');
     assert.equal(F.typeFamille(FAMILLES, 'f6a'), 'texte');
     assert.equal(F.typeFamille(FAMILLES, 'f8'), null);
     assert.equal(F.typeFamille(FAMILLES, ''), null);
-    assert.equal(F.typeEffectif(FAMILLES, 'f3', ''), 'ouvrage');
+    assert.equal(F.typeEffectif(FAMILLES, 'f3', ''), 'compose');
     assert.equal(F.typeEffectif(FAMILLES, 'f8', 'texte'), 'texte'); // famille non classée : le type lu de l'article
     assert.equal(F.typeEffectif(FAMILLES, '', 'texte'), 'texte');
-    assert.equal(F.typeEffectif(FAMILLES, 'f1a', 'texte'), 'fourniture');
+    assert.equal(F.typeEffectif(FAMILLES, 'f1a', 'texte'), 'type01');
     assert.ok(F.sansPrixNiUnite('texte'));
     assert.deepEqual(F.champsVisibles('texte'), ['libelle', 'familleId', 'marge', 'code', 'tauxTva', 'reference', 'marque', 'urlSource']);
   });
@@ -103,25 +103,25 @@ describe('E3 unités : la liste du serveur, telle quelle', () => {
 
 describe('E2 aperçu du prix de vente', () => {
   test('E2 100 € à 20 % → 120,00 € ; marge vide = 20 % ; vide ou illisible → « — » ; texte ou ouvrage → « — »', () => {
-    assert.match(F.apercuPrixVente('100', '20', 'fourniture'), /^120,00\s€$/);
-    assert.match(F.apercuPrixVente('100', '', 'fourniture'), /^120,00\s€$/);
+    assert.match(F.apercuPrixVente('100', '20', 'type01'), /^120,00\s€$/);
+    assert.match(F.apercuPrixVente('100', '', 'type01'), /^120,00\s€$/);
     assert.match(F.apercuPrixVente('100,00', '50', null), /^150,00\s€$/);
-    assert.equal(F.apercuPrixVente('', '20', 'fourniture'), '—');
-    assert.equal(F.apercuPrixVente('abc', '20', 'fourniture'), '—');
-    assert.equal(F.apercuPrixVente('100', 'x', 'fourniture'), '—');
+    assert.equal(F.apercuPrixVente('', '20', 'type01'), '—');
+    assert.equal(F.apercuPrixVente('abc', '20', 'type01'), '—');
+    assert.equal(F.apercuPrixVente('100', 'x', 'type01'), '—');
     assert.equal(F.apercuPrixVente('100', '20', 'texte'), '—');
-    assert.equal(F.apercuPrixVente('100', '20', 'ouvrage'), '—');
+    assert.equal(F.apercuPrixVente('100', '20', 'compose'), '—');
   });
   test('E2 prix forcé (relecture Fable de la PR 791) : le prix du serveur suivi de « (prix fixé) », même si la saisie du prix change', () => {
     const a = lu({ prixVenteForce: 150, prixVente: 150 });
-    assert.match(F.apercuPrixVente('100,00', '20', 'fourniture', a), /^150,00\s€ \(prix fixé\)$/);
-    assert.match(F.apercuPrixVente('200', '50', 'fourniture', a), /^150,00\s€ \(prix fixé\)$/);
+    assert.match(F.apercuPrixVente('100,00', '20', 'type01', a), /^150,00\s€ \(prix fixé\)$/);
+    assert.match(F.apercuPrixVente('200', '50', 'type01', a), /^150,00\s€ \(prix fixé\)$/);
   });
   test('E2 modification : prix d\'achat et marge inchangés → le prix rendu par le serveur ; changés → l\'aperçu suit la saisie', () => {
     const a = lu({ prixVente: 121 }); // valeur du serveur volontairement différente du calcul : elle est reprise telle quelle
-    assert.match(F.apercuPrixVente('100,00', '20', 'fourniture', a), /^121,00\s€$/);
-    assert.match(F.apercuPrixVente('110', '20', 'fourniture', a), /^132,00\s€$/);
-    assert.match(F.apercuPrixVente('100', '30', 'fourniture', a), /^130,00\s€$/);
+    assert.match(F.apercuPrixVente('100,00', '20', 'type01', a), /^121,00\s€$/);
+    assert.match(F.apercuPrixVente('110', '20', 'type01', a), /^132,00\s€$/);
+    assert.match(F.apercuPrixVente('100', '30', 'type01', a), /^130,00\s€$/);
   });
 });
 

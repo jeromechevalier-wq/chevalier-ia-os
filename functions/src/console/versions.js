@@ -2,7 +2,8 @@
 // Chaque bâtiment se tamponne lui-même toutes les heures (coeur/tampon-version.js) dans reglages_maison/version ; ici on LIT seulement, jamais d'écriture.
 // Bâtiments lus en PR 1 : le CRM de Jérôme (« os ») et l'immeuble des clients (« immeuble »). Les maisons des clients viendront ensuite.
 // Une lecture qui échoue donne « inconnu » avec un motif lisible pour CE bâtiment, jamais une erreur pour tout l'écran. Jamais de nom de projet dans la réponse.
-import { COLLECTION_VERSION, DOCUMENT_VERSION, SOUS_COLLECTION_HISTORIQUE } from '../coeur/tampon-version.js';
+// Versions des modules (28/11/2026) : `modules` tamponnés par le bâtiment, et `etats_modules` comparés aux versions du code du serveur qui répond (`modules_reference`).
+import { COLLECTION_VERSION, DOCUMENT_VERSION, SOUS_COLLECTION_HISTORIQUE, modulesValides, modulesDuCode, changementsModules } from '../coeur/tampon-version.js';
 
 export const NB_HISTORIQUE = 10;
 export const MOTIFS = Object.freeze({
@@ -53,26 +54,40 @@ export function etatsBatiment({ version, structure_code, structure_base, vu_le }
   return { etat_version: 'en_retard', etat_structure, motif: null };
 }
 
-const vide = (cle, motif) => ({
+/**
+ * États des modules d'un bâtiment : { <id>: 'a_jour' | 'en_retard' | 'inconnu' } pour chaque module du code du serveur qui répond (`reference`).
+ * Module absent du bâtiment (ou bâtiment sans `modules`) : 'inconnu' ; module du bâtiment inconnu du serveur : ignoré.
+ */
+export function etatsModules(modules, reference) {
+  const ref = modulesValides(reference);
+  const lus = modules && typeof modules === 'object' ? modules : {};
+  return Object.fromEntries(Object.keys(ref).map((id) => [id, typeof lus[id] !== 'string' ? 'inconnu' : lus[id] === ref[id] ? 'a_jour' : 'en_retard']));
+}
+
+const vide = (cle, motif, modulesReference = null) => ({
   cle, version: null, depuis: null, vu_le: null, structure_code: null, structure_base: null, etat_version: 'inconnu', etat_structure: 'inconnu', motif, historique: [],
+  modules: null, etats_modules: etatsModules(null, modulesReference),
 });
 
 /**
  * Lit un bâtiment. `db` : base Firestore (SDK d'administration) ou null (« immeuble non relié »).
- * `options` : { maintenant, demarrage, courant } (voir etatsBatiment).
+ * `options` : { maintenant, demarrage, courant } (voir etatsBatiment) et `modulesReference` (versions des modules du code qui répond ; défaut : modulesDuCode()).
+ * `modules` : versions tamponnées (null si le bâtiment n'en a pas encore) ; historique : les changements de modules en liste [{ id, de, a }], jamais l'objet entier.
  */
 export async function lireBatiment(cle, db, reference, options = {}) {
-  if (!db) return vide(cle, MOTIFS.non_relie);
+  const { modulesReference = modulesDuCode(), ...optionsEtats } = options;
+  if (!db) return vide(cle, MOTIFS.non_relie, modulesReference);
   try {
     const fiche = db.collection(COLLECTION_VERSION).doc(DOCUMENT_VERSION);
     const [instantane, lignes] = await Promise.all([
       fiche.get(),
       fiche.collection(SOUS_COLLECTION_HISTORIQUE).orderBy('le', 'desc').limit(NB_HISTORIQUE).get(),
     ]);
-    if (!instantane.exists) return vide(cle, MOTIFS.sans_tampon);
+    if (!instantane.exists) return vide(cle, MOTIFS.sans_tampon, modulesReference);
     const d = instantane.data() ?? {};
     const champs = { version: texte(d.version), structure_code: entier(d.structure_code), structure_base: entier(d.structure_base), vu_le: iso(d.vu_le) };
-    const etats = etatsBatiment(champs, reference, options);
+    const etats = etatsBatiment(champs, reference, optionsEtats);
+    const modules = d.modules && typeof d.modules === 'object' && !Array.isArray(d.modules) ? modulesValides(d.modules) : null;
     return {
       cle,
       ...champs,
@@ -80,27 +95,33 @@ export async function lireBatiment(cle, db, reference, options = {}) {
       etat_version: etats.etat_version,
       etat_structure: etats.etat_structure,
       motif: champs.version ? etats.motif : MOTIFS.sans_tampon,
+      modules,
+      etats_modules: etatsModules(modules, modulesReference),
       historique: lignes.docs.map((l) => {
         const h = l.data() ?? {};
-        return { version: texte(h.version), de_version: texte(h.de_version), structure_code: entier(h.structure_code), de_structure: entier(h.de_structure), le: iso(h.le) };
+        return {
+          version: texte(h.version), de_version: texte(h.de_version), structure_code: entier(h.structure_code), de_structure: entier(h.de_structure), le: iso(h.le),
+          changements_modules: h.modules && typeof h.modules === 'object' ? changementsModules(h.de_modules, h.modules) : [],
+        };
       }),
     };
   } catch {
-    return vide(cle, MOTIFS.illisible);
+    return vide(cle, MOTIFS.illisible, modulesReference);
   }
 }
 
 /**
  * Lit tous les bâtiments. `dbOs` : () => base du CRM ; `dbApp` : async () => base de l'immeuble ou null ; `reference` : version de version.json (ou null).
  * `maintenant` : heure de la lecture ; `demarrage` : heure de démarrage de l'instance qui répond (le CRM est le bâtiment courant).
- * Rend { version_reference, batiments: [os, immeuble] }.
+ * `modulesReference` : versions des modules du code qui répond (défaut : modulesDuCode()).
+ * Rend { version_reference, modules_reference, batiments: [os, immeuble] }.
  */
-export async function lireVersionsBatiments({ dbOs, dbApp, reference, maintenant = Date.now(), demarrage = null }) {
+export async function lireVersionsBatiments({ dbOs, dbApp, reference, maintenant = Date.now(), demarrage = null, modulesReference = modulesDuCode() }) {
   const base = async (f) => { try { return await f(); } catch { return undefined; } };
   const [os, app] = await Promise.all([base(dbOs), base(dbApp)]);
   const batiments = await Promise.all([
-    os === undefined ? vide('os', MOTIFS.illisible) : lireBatiment('os', os, reference, { maintenant, demarrage, courant: true }),
-    app === undefined ? vide('immeuble', MOTIFS.illisible) : lireBatiment('immeuble', app, reference, { maintenant }),
+    os === undefined ? vide('os', MOTIFS.illisible, modulesReference) : lireBatiment('os', os, reference, { maintenant, demarrage, courant: true, modulesReference }),
+    app === undefined ? vide('immeuble', MOTIFS.illisible, modulesReference) : lireBatiment('immeuble', app, reference, { maintenant, modulesReference }),
   ]);
-  return { version_reference: reference ?? null, batiments };
+  return { version_reference: reference ?? null, modules_reference: modulesReference ? modulesValides(modulesReference) : null, batiments };
 }

@@ -414,6 +414,21 @@ describe('Chantier 0 : les comptes viennent de la fiche reglages_maison/maison',
       await assertFails(getDocs(collection(db, 'reglages_maison', 'registre_console', 'releves', 'os', 'historique')));
     }
   });
+  test('K8 tableau de conformité (28/11/2026) : conformite/x, son historique et conformite_passages/x ne se lisent ni ne s\'écrivent depuis un navigateur, même par Jérôme (firestore.rules inchangé)', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'reglages_maison', 'registre_console', 'conformite', 'x'), { cle: 'x' });
+      await setDoc(doc(ctx.firestore(), 'reglages_maison', 'registre_console', 'conformite_passages', 'x'), { le: 'x' });
+    });
+    for (const db of [contexte(JEROME), contexte(COMPTES[1]), env.unauthenticatedContext().firestore()]) {
+      for (const chemin of [['conformite', 'x'], ['conformite', 'x', 'historique', 'y'], ['conformite_passages', 'x']]) {
+        await assertFails(getDoc(doc(db, 'reglages_maison', 'registre_console', ...chemin)));
+        await assertFails(setDoc(doc(db, 'reglages_maison', 'registre_console', ...chemin), { statut: 'ok' }));
+        await assertFails(updateDoc(doc(db, 'reglages_maison', 'registre_console', ...chemin), { statut: 'ok' }));
+        await assertFails(deleteDoc(doc(db, 'reglages_maison', 'registre_console', ...chemin)));
+      }
+      for (const liste of [['conformite'], ['conformite', 'x', 'historique'], ['conformite_passages']]) await assertFails(getDocs(collection(db, 'reglages_maison', 'registre_console', ...liste)));
+    }
+  });
   // Mon espace d'une maison de client (27/11/2026) : seule écriture permise dans reglages_maison, le nom et le logo de `public`.
   // Élargi le 27/11/2026 (accord de Jérôme) : tout compte de la maison (comptes_autorises), plus seulement le titulaire ; chaque changement porte sa ligne de journal (même lot).
   const LOGO_OK = 'data:image/png;base64,iVBORw0KGgo=';

@@ -59,9 +59,9 @@ export const activerArticle = (id, actif, attendu) => appeler({ action: 'activer
 
 export const lireOuvrage = (id) => appeler({ action: 'lire_ouvrage', id });
 /** `composantId` = l'id de l'ARTICLE composant ; `quantite` telle que tapée (« 2,5 » compris). */
-export const ajouterComposant = (ouvrageId, composantId, quantite, attendu) => appeler({ action: 'ajouter_composant', ouvrageId, composantId, quantite, attendu });
-export const modifierComposant = (ouvrageId, composantId, quantite, attendu) => appeler({ action: 'modifier_composant', ouvrageId, composantId, quantite, attendu });
-export const retirerComposant = (ouvrageId, composantId, attendu) => appeler({ action: 'retirer_composant', ouvrageId, composantId, attendu });
+export const ajouterComposant = (articleComposeId, composantId, quantite, attendu) => appeler({ action: 'ajouter_composant', articleComposeId, composantId, quantite, attendu });
+export const modifierComposant = (articleComposeId, composantId, quantite, attendu) => appeler({ action: 'modifier_composant', articleComposeId, composantId, quantite, attendu });
+export const retirerComposant = (articleComposeId, composantId, attendu) => appeler({ action: 'retirer_composant', articleComposeId, composantId, attendu });
 
 // ———————————————————— prix d'achat réels (bloc « Prix d'achat réels » de la fiche, PR 5-2). Le service calcule tout (prix, écart, alerte) : l'écran affiche.
 

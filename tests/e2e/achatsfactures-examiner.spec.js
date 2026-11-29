@@ -86,10 +86,17 @@ async function poserFauxReseau(page, options = {}) {
         else Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' });
         return rep({ ok: true });
       }
+      // Porte de la base (PR A6) : archiver et désarchiver partent vers POST /action/<nom>, sans ticket ni webhook.
+      const porte = /^\/action\/((?:des)?archiver_facture)$/.exec(u.pathname);
+      if (porte && init.method === 'POST') {
+        const fa = faux.factures.find((x) => x.id === corps.facture_id);
+        if (!fa) return rep({ code: 'facture_introuvable', message: 'Facture introuvable.' }, 404);
+        fa.archivee_le = porte[1] === 'archiver_facture' ? '2026-11-25T09:00:00Z' : null;
+        return rep({ ok: true });
+      }
       if (u.pathname === '/actions') {
         if (corps.action === 'rouvrir') { Object.assign(f, { statut: 'a_valider', date_decision: null, decide_par: null }); return rep({ ok: true }); }
         if (corps.action === 'relier_chantier') { f.chantier_id = corps.chantier_id; return rep({ ok: true }); }
-        if (corps.action === 'archiver') { f.archivee_le = '2026-11-25T09:00:00Z'; return rep({ ok: true }); }
         if (corps.action === 'creer_agence') { faux.agences.push({ id: 'ag-neuve', fournisseur_id: 'fo1', siret: corps.siret ?? null, nom_agence: corps.nom_agence ?? null, ville: corps.ville ?? null, actif: true, fusionne_dans: null }); return rep({ ok: true, agence_id: 'ag-neuve', fournisseur_id: 'fo1', existait: false }); }
       }
       if (u.pathname === '/ajout') return reponseAjout ? rep(reponseAjout.corps, reponseAjout.statut) : rep({ ok: true, facture_id: 'nouvelle', lecture: 'reussie', lignes_ecrites: true });
@@ -415,4 +422,22 @@ test('T2 facture acceptée (essai réel du 28/11/2026) : « Nos contrôles » ne
   expect(await controles.locator('[data-controle]').evaluateAll((l) => l.map((e) => e.dataset.etat ?? ''))).toEqual(etatsAvant);
   await controles.scrollIntoViewIfNeeded();
   await capturer(page, info, 'T2-acceptee-sans-avant-accepter');
+});
+
+test('A6-9 Examiner : « Archiver » puis « Désarchiver » passent par la porte (POST /action/…), sans ticket ni webhook ; mêmes messages qu\'avant', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'h1');
+  const decision = bloc(page, 'decision');
+  await versVerifications(page);
+  await decision.locator('[data-action="archiver"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: /Archiver/ }).click();
+  await expect(page.locator('.toast')).toContainText('Facture archivée');
+  await expect(decision.locator('[data-action="desarchiver"]')).toBeVisible();
+  await capturer(page, info, 'A6-9-examiner-archivee');
+  await decision.locator('[data-action="desarchiver"]').click();
+  await expect(page.locator('.toast').last()).toContainText('Facture désarchivée');
+  await expect(decision.locator('[data-action="archiver"]')).toBeVisible();
+  expect(await appelsVers(page, '/action/archiver_facture')).toEqual([{ facture_id: 'h1' }]);
+  expect(await appelsVers(page, '/action/desarchiver_facture')).toEqual([{ facture_id: 'h1' }]);
+  expect((await appelsVers(page, '/actions')).filter((c) => /archiver/.test(c.action))).toEqual([]);
+  expect(await appelsVers(page, '/rest/v1/rpc/demander_ticket_n8n')).toEqual([]);
 });

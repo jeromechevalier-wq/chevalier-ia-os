@@ -1,15 +1,26 @@
 // Données de « l'application Factures » (27/11/2026) : ce que lisent le volet « Fournisseurs, Chantiers, Articles » et le tableau de bord des factures.
 // LECTURES : seulement par le client de la base (tables nommées, colonnes nommées, tri obligatoire) ; aucune table nouvelle : ce sont celles que lisent déjà les écrans Achats.
-// ÉCRITURES : seulement par la couche des actions métier, avec des actions qui EXISTENT déjà (`creer_agence`, `creer_chantier`, `revoquer_iban`, `modifier_chantier`) : n8n garde les règles.
+// ÉCRITURES : seulement par la couche des actions métier (`creer_agence`, `creer_chantier`, `modifier_chantier` ; PR A18 : `modifier_fournisseur`, `modifier_agence`, `ajouter_agence`,
+// `creer_article_reference`, `renommer_reference`, par la porte derrière une base Cloud SQL) ; les gestes sur un IBAN passent par le code commun des Achats
+// (achatscommun/gestes-iban.js : « L'IBAN est exact », « L'IBAN est faux », « Le fournisseur a changé d'IBAN », PR A15-2), le même que l'écran Fournisseurs.
 // Le fichier ne connaît pas la coque : `client` et `actions` lui sont donnés. Aucun appel réseau n'est écrit ici. Un module Achats n'importe pas un autre module : les lectures sont refaites ici.
 import { creerDonnees, TABLE_AGENCES, TABLE_CHANTIERS } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
 import { COLONNES_AGENCES_EXAMINER, COLONNES_FOURNISSEURS, TABLE_FOURNISSEURS } from './donnees-examiner.js';
-import { champsChantierModifies, corpsCreationChantier, preparerModeEmploi, OBJET_DU_VOLET } from './logique-appli.js';
+import { champsChantierModifies, corpsCreationChantier, preparerModeEmploi, OBJET_DU_VOLET, champsFournisseurModifies, champsAgenceModifies, corpsAjoutAgence, nomRange } from './logique-appli.js';
+import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
+import { creerGestesIban } from '../achatscommun/gestes-iban.js';
 
 export const COLONNES_CHANTIERS_VOLET = ['id', 'nom', 'code', 'client', 'statut', 'archive', 'adresse'];
 export const TABLE_ARTICLES = 'articles_fournisseur';
 export const COLONNES_ARTICLES = ['id', 'fournisseur_id', 'reference', 'designation', 'unite'];
+/** PR A18 : les articles de référence (mêmes colonnes que le module Articles). */
+export const TABLE_REFERENCES = 'articles_reference';
+export const COLONNES_REFERENCES = ['id', 'nom', 'unite_reference', 'actif'];
+/** PR A18 (migration 021) : l'e-mail saisi d'un fournisseur, lu À PART (colonne absente avant 021, et chez Supabase) : un échec ne casse jamais la liste. */
+export const COLONNES_EMAILS = ['id', 'email'];
+export const LIMITE_NOM_REFERENCE = 200;
+export const LIMITE_UNITE_REFERENCE = 40;
 /** Mode d'emploi de la base (migration 013) : lu par la porte comme les autres tables (liste LECTURES_NAVIGATEUR). */
 export const TABLE_MODE_OBJETS = 'mode_emploi_objets';
 export const TABLE_MODE_CHAMPS = 'mode_emploi_champs';
@@ -25,24 +36,39 @@ export function creerDonneesAppli({ client, actions }) {
   const factures = creerDonnees({ client, actions });
 
   /**
-   * Tout ce qu'il faut pour les fournisseurs : la table des fournisseurs (obligatoire : une erreur est levée), puis leurs agences, les confirmations d'IBAN et les factures
-   * (facultatifs : un échec donne null, et la fiche dit « non lu » au lieu d'inventer). Une lecture coupée par le plafond est traitée comme un échec.
+   * Tout ce qu'il faut pour les fournisseurs : la table des fournisseurs (obligatoire : une erreur est levée), puis leurs agences, les vérifications d'IBAN, les IBAN déclarés
+   * faux et les factures (facultatifs : un échec donne null, et la fiche dit « non lu » au lieu d'inventer). Une lecture coupée par le plafond est traitée comme un échec.
    */
   async function lireFournisseurs() {
     const c = valeur(client);
     const fo = await c.lire(TABLE_FOURNISSEURS, { colonnes: COLONNES_FOURNISSEURS, tri: ['id'] });
     if (fo.tronque) throw new Error(fo.message || 'Liste des fournisseurs incomplète.');
-    const [ag, ib, fa] = await Promise.allSettled([
+    const [ag, ib, fa, fx, em] = await Promise.allSettled([
       c.lire(TABLE_AGENCES, { colonnes: COLONNES_AGENCES_EXAMINER, tri: ['id'] }),
       factures.chargerIbansConfirmes(),
       factures.chargerFactures(),
+      factures.chargerIbansFaux(),
+      lireEmails(c),
     ]);
+    const emails = em.status === 'fulfilled' ? em.value : null; // null : base sans 021, Supabase, ou lecture en échec (la fiche garde l'e-mail de la dernière facture)
     return {
-      fournisseurs: fo.lignes,
+      fournisseurs: emails ? fo.lignes.map((x) => ({ ...x, email: emails.get(x.id) ?? null })) : fo.lignes,
+      emailsLus: emails !== null,
       agences: ag.status === 'fulfilled' && !ag.value.tronque ? ag.value.lignes : [],
       ibans: ib.status === 'fulfilled' ? ib.value : null,
       factures: fa.status === 'fulfilled' && fa.value.complete ? fa.value.liste : null,
+      faux: fx.status === 'fulfilled' ? fx.value : null, // [] chez Supabase (pas de table) ; null = illisible
     };
+  }
+
+  /** Les e-mails saisis (Map id → e-mail), ou null : jamais demandés à une base Supabase (pas de colonne) ; colonne inconnue (021 pas installée), refus ou lecture coupée → null. */
+  async function lireEmails(c) {
+    if (estBaseSupabase(c)) return null;
+    try {
+      const r = await c.lire(TABLE_FOURNISSEURS, { colonnes: COLONNES_EMAILS, tri: ['id'] });
+      if (r.tronque) return null;
+      return new Map(r.lignes.filter((x) => typeof x.email === 'string' && x.email.trim()).map((x) => [x.id, x.email.trim()]));
+    } catch { return null; }
   }
 
   /**
@@ -94,13 +120,8 @@ export function creerDonneesAppli({ client, actions }) {
   /** Crée un chantier (action `creer_chantier`, la même que le module Chantiers) ; le code vide est attribué par la base. Réponse `{ ok, chantier_id }`. */
   const creerChantier = (champs) => valeur(actions).appelerActionMetier('creer_chantier', corpsCreationChantier(champs));
 
-  /** Révoque la confirmation d'un IBAN (action `revoquer_iban`) : c'est ainsi qu'un IBAN « changé » est noté, avec son motif ; l'ancienne confirmation reste dans l'historique. */
-  async function revoquerIban(id, motif) {
-    const m = String(motif ?? '').trim();
-    if (!id) throw new Error('Confirmation introuvable.');
-    if (m.length < MOTIF_MIN || m.length > MOTIF_MAX) throw new Error(`Le motif doit faire de ${MOTIF_MIN} à ${MOTIF_MAX} caractères.`);
-    return valeur(actions).appelerActionMetier('revoquer_iban', { id, motif: m });
-  }
+  /** Les gestes sur un IBAN (code commun des Achats) : une base Supabase garde ses webhooks, les autres passent par la porte. */
+  const gestesIban = () => creerGestesIban({ actions: () => valeur(actions), supabase: estBaseSupabase(valeur(client)) });
 
   /** Modifie les champs de texte d'un chantier (action `modifier_chantier`) : seulement ce qui a changé. Renvoie false si rien n'a changé (rien n'est envoyé). */
   async function enregistrerChantier(origine, champs) {
@@ -110,5 +131,39 @@ export function creerDonneesAppli({ client, actions }) {
     return true;
   }
 
-  return { lireFournisseurs, lireChantiers, lireArticles, lireModeEmploi, creerFournisseur, creerChantier, revoquerIban, enregistrerChantier, chargerFactures: factures.chargerFactures };
+  // ———————————— PR A18 : fiches fournisseur et agence, articles de référence
+  /** La fiche fournisseur se modifie-t-elle avec cette base ? Non chez Supabase (pas de fonction ni de colonne) : « Modifier » est grisé avec sa bulle. */
+  const peutModifierFiches = () => !estBaseSupabase(valeur(client));
+
+  /** `modifier_fournisseur` : seulement ce qui a changé (nom, e-mail ; e-mail vidé = null). Renvoie false si rien n'a changé (rien n'est envoyé). */
+  async function enregistrerFournisseur(origine, saisie) {
+    const champs = champsFournisseurModifies(origine, saisie);
+    if (Object.keys(champs).length === 0) return false;
+    await valeur(actions).appelerActionMetier('modifier_fournisseur', { id: origine.id, champs });
+    return true;
+  }
+  /** `modifier_agence` : seulement ce qui a changé (nom de l'agence, ville ; SIRET seulement s'il était vide). Renvoie false si rien n'a changé. */
+  async function enregistrerAgence(origine, saisie) {
+    const champs = champsAgenceModifies(origine, saisie);
+    if (Object.keys(champs).length === 0) return false;
+    await valeur(actions).appelerActionMetier('modifier_agence', { id: origine.id, champs });
+    return true;
+  }
+  /** `ajouter_agence` : une agence de plus pour un fournisseur connu. Réponse `{ ok, agence_id }`. */
+  const ajouterAgence = (fournisseurId, saisie) => valeur(actions).appelerActionMetier('ajouter_agence', corpsAjoutAgence(fournisseurId, saisie));
+
+  /** Articles de référence, par nom. Lecture coupée par le plafond : erreur (jamais une liste tronquée présentée comme complète). */
+  async function lireReferences() {
+    const r = await valeur(client).lire(TABLE_REFERENCES, { colonnes: COLONNES_REFERENCES, tri: ['nom', 'id'] });
+    if (r.tronque) throw new Error(r.message || 'Liste des articles de référence incomplète.');
+    return r.lignes;
+  }
+  /** Les mêmes actions que le module Articles (corps identiques) : webhook chez Supabase, porte ailleurs. Réponse `{ ok, article_reference_id }`. */
+  const creerReference = (nom, unite) => valeur(actions).appelerActionMetier('creer_article_reference', { nom: nomRange(nom), unite_reference: String(unite ?? '').trim() });
+  const renommerReference = (id, nom) => valeur(actions).appelerActionMetier('renommer_reference', { article_reference_id: id, nom: nomRange(nom) });
+
+  return {
+    lireFournisseurs, lireChantiers, lireArticles, lireModeEmploi, creerFournisseur, creerChantier, gestesIban, enregistrerChantier, chargerFactures: factures.chargerFactures,
+    peutModifierFiches, enregistrerFournisseur, enregistrerAgence, ajouterAgence, lireReferences, creerReference, renommerReference,
+  };
 }

@@ -3,17 +3,10 @@
 // dans la même case (même largeur, même hauteur de ligne : la valeur lue et le champ ont la même boîte, voir css/achatsfactures-appli.css, `.af-valeur` et `.af-champ-fiche`).
 // D'abord en lecture ; « Modifier » ; puis « Enregistrer » / « Annuler ». « Annuler » jette la saisie et rend les valeurs d'origine. Aucun appel réseau ici : `surEnregistrer` est donné.
 import { h, icone, iconeInfo, remplir } from '../../os/ui.js';
+import { bulleCadenas } from '../achatscommun/cadenas.js';
 
-/** La bulle d'explication commune (iconeInfo), avec un cadenas à la place du « i ». */
-function cadenasDe(l) {
-  const b = iconeInfo(l.cadenas, l.libelle);
-  if (!b) return null;
-  b.querySelector('svg')?.replaceWith(icone('lock', { taille: 14 }));
-  b.classList.add('af-cadenas');
-  b.dataset.role = 'cadenas';
-  b.dataset.cadenas = l.cle;
-  return b;
-}
+/** Le cadenas d'une ligne : le composant commun des Achats (bulle d'explication avec un cadenas à la place du « i »). */
+const cadenasDe = (l) => bulleCadenas(l.cadenas, l.libelle, l.cle);
 
 const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.';
 
@@ -22,11 +15,12 @@ const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.'
  * `surEnregistrer(valeurs)` : reçoit { cle: texte } des lignes modifiables ; renvoie false pour rester en modification sans message (l'utilisateur a renoncé),
  * lève une erreur (message français) pour l'afficher sous la fiche. Après un succès, l'appelant redessine la fiche avec les nouvelles données.
  * `mode` : 'lecture' (défaut) ou 'creation' (tout de suite en saisie : « Annuler » appelle `surAnnuler`).
- * `actionsLecture` : boutons montrés en bas de la fiche en lecture, avant « Modifier » (par exemple « Signaler un changement d'IBAN »).
+ * `actionsLecture` : boutons montrés en bas de la fiche en lecture, avant « Modifier » (par exemple « Le fournisseur a changé d'IBAN »).
+ * `modifierBloque` (PR A18) : une phrase ; « Modifier » est alors GRISÉ, suivi de la bulle qui dit pourquoi (ex. « Pas encore possible avec cette base. »). Rien ne s'ouvre.
  * Clavier : « Modifier » pose le focus dans le premier champ ; « Annuler » le rend au bouton « Modifier ».
  * Renvoie { element, modifier(), enModification() }.
  */
-export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [] }) {
+export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [], modifierBloque = null }) {
   const creation = mode === 'creation';
   let modification = creation;
   let occupe = false;
@@ -64,7 +58,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
       } else {
         case_ = h('span', { class: `af-valeur${l.classe ? ` ${l.classe}` : ''}`, dataset: { valeur: l.cle } }, l.valeur); // texte entier, jamais coupé : pas d'infobulle
       }
-      // Champ cadenassé par le mode d'emploi de la base (PR 2b) : un cadenas après la valeur ; sa phrase s'affiche comme toute explication (iconeInfo : survol, focus, toucher).
+      // Champ cadenassé par le mode d'emploi de la base (PR 2b) : un cadenas après la valeur ; sa phrase s'affiche comme toute explication (composant commun bulleCadenas : survol, focus, toucher).
       const cadenas = l.cadenas ? cadenasDe(l) : null;
       return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle), h('dd', { class: cadenas ? 'af-avec-cadenas' : null }, case_, cadenas));
     }));
@@ -73,14 +67,19 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
         h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'annuler-fiche' }, onclick: annuler }, 'Annuler'),
         h('button', { type: 'button', class: 'bouton bouton-principal', disabled: occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => { void enregistrer(); } }, occupe ? 'Envoi…' : libelleEnregistrer));
     } else {
-      remplir(bas, actionsLecture, modifiables.length && surEnregistrer
+      const bloque = modifiables.length && modifierBloque
+        ? h('span', { class: 'af-modifier-bloque', dataset: { role: 'modifier-bloque' } },
+          h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'modifier-fiche' } }, icone('pencil', { taille: 16 }), 'Modifier'),
+          iconeInfo(modifierBloque, 'Modifier'))
+        : null;
+      remplir(bas, actionsLecture, bloque ?? (modifiables.length && surEnregistrer
         ? h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-fiche' }, onclick: modifier }, icone('pencil', { taille: 16 }), 'Modifier')
-        : null);
+        : null));
     }
   }
 
   function modifier() {
-    if (modification || !modifiables.length) return;
+    if (modification || !modifiables.length || modifierBloque) return;
     modification = true; montrerErreur(null); dessiner();
     champs.values().next().value?.focus();
   }

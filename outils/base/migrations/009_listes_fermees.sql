@@ -1,3 +1,4 @@
+-- Noms rendus génériques le 28/11/2026 (PR 7a) : la base d'essai installée avant passe par 018 (liste_tables_journal_fixes garde l'ancien nom).
 -- 009 : pas de texte libre pour qui / par où / source / statut / type / action / motif / unité (règle 25, décision de Jérôme du 27/11/2026).
 -- Ces colonnes contiennent un e-mail ou une valeur d'une LISTE FERMÉE contrôlée par la base. Le texte libre reste permis seulement pour
 -- les notes, les commentaires et ce qui est LU sur une facture (un motif = un type en liste fermée + un commentaire libre à côté).
@@ -88,9 +89,12 @@ language sql immutable parallel safe as $$
 $$;
 
 -- Les tables qu'un journal peut citer : les tables du registre, et les noms gardés pour l'OS (vues recollées).
+-- « ouvrages_composants » (PR 7a, 28/11/2026) : l'ancien nom de articles_vente_composants (renommée par 018) ; le journal est en ajout
+-- seul, ses anciennes lignes gardent ce nom et doivent rester acceptées. Seule exception écrite au critère A1 (aucun ancien nom en base).
 create or replace function public.liste_tables_journal_fixes() returns text[]
 language sql immutable parallel safe as $$
-  select array['factures', 'lignes_facture', 'journal_decisions', 'rapprochements_articles', 'suggestions_refusees']::text[]
+  select array['factures', 'lignes_facture', 'journal_decisions', 'rapprochements_articles', 'suggestions_refusees',
+               'ouvrages_composants']::text[]
 $$;
 
 -- ------------------------------------------------------------------ 2. Outil de pose (migrations seulement)

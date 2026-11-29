@@ -1,0 +1,148 @@
+// Code partagé des modules Achats (PR A15-2, 29/11/2026) : LES gestes IBAN de l'écran, communs à l'écran Fournisseurs et à la fiche fournisseur du volet Factures
+// (décision A20 du 28/11/2026 : grand socle commun). Mots du lexique IBAN de docs/consignes-ui.md : on garde le mot IBAN, on n'invente pas de mots.
+// Règles pures (aucun réseau, aucun écran) : ce qui est permis, les textes, les corps envoyés. L'envoi passe par les actions métier (js/os/actions-metier.js) :
+//  - base de la porte (Cloud SQL) : « L'IBAN est exact » → iban_exact, « L'IBAN est faux » → iban_faux, « Le fournisseur a changé d'IBAN » → iban_change (route /action) ;
+//  - base Supabase (la maison de Jérôme) : les webhooks d'avant, corps INCHANGÉS (son n8n refuse tout champ en plus) ; « L'IBAN est faux » retire la vérification active avec le
+//    motif « IBAN faux : … » (sa base n'a pas la table des IBAN faux) ; un IBAN jamais vérifié ne peut pas y être déclaré faux (bouton grisé).
+// « L'IBAN est faux » n'envoie AUCUN e-mail (décision du 28/11/2026).
+import { ibanValide, normaliserIban } from '../achatsfactures/controles.js';
+
+/** La phrase du cadenas de l'IBAN : la même que la base (migration 019, clé iban_lexique du mode d'emploi). */
+export const PHRASE_IBAN = 'L\'IBAN ne se tape pas ici : il est lu sur les factures, puis vérifié avec « J\'ai vérifié / J\'ai appelé » (L\'IBAN est exact, L\'IBAN est faux, Le fournisseur a changé d\'IBAN).';
+
+export const LIBELLE_FENETRE = 'J’ai vérifié / J’ai appelé';
+export const LIBELLE_EXACT = 'L’IBAN est exact';
+export const LIBELLE_FAUX = 'L’IBAN est faux';
+export const LIBELLE_CHANGE = 'Le fournisseur a changé d’IBAN';
+export const QUESTION_EXACT = 'Qui as-tu appelé, et à quel numéro ?';
+export const QUESTION_FAUX = 'Pourquoi cet IBAN est-il faux ?';
+
+export const REPONSE_MIN = 3;
+export const REPONSE_MAX = 500;
+
+/** Début du motif écrit avec le retrait d'une vérification : c'est lui qui dit, chez Supabase (sans colonne de type), « ancien IBAN » ou « IBAN faux » (controles.js, typeRetrait). */
+export const PREFIXE_CHANGEMENT = 'Le fournisseur a changé d’IBAN : ';
+export const PREFIXE_FAUX = 'IBAN faux : ';
+/** Longueur au plus de la raison recopiée devant une réponse (relecture Fable PR 808) : il reste toujours au moins 300 caractères pour répondre. */
+export const RAISON_PREFIXE_MAX = 120;
+const raisonCourte = (raison) => { const t = String(raison ?? '').trim() || 'raison non dite'; return t.length > RAISON_PREFIXE_MAX ? `${t.slice(0, RAISON_PREFIXE_MAX - 1).trimEnd()}…` : t; };
+/** Une réponse donnée pour un IBAN suspect garde la raison de l'alerte devant (coupée à 120 caractères) : le journal dit pourquoi l'IBAN a été vérifié malgré tout. */
+export const prefixeSuspect = (raison) => `IBAN suspect (${raisonCourte(raison)}) : `;
+
+// Raisons d'un bouton grisé : les mêmes phrases que la porte (functions/src/base/achats-base.js, MESSAGES_IBAN) quand elle a la même raison.
+export const RAISON_DEJA_FAUX = 'Cet IBAN a été déclaré faux : il ne peut pas être vérifié.';
+export const RAISON_INVALIDE = 'Cet IBAN n\'est pas valide (il a peut-être été mal lu).';
+export const RAISON_AILLEURS = 'Cet IBAN est déjà vérifié pour un autre fournisseur : appelle avant toute chose.';
+export const RAISON_SANS_FACTURE = 'Une facture refusée ne sert pas à vérifier un IBAN.';
+export const RAISON_FACTURES_NON_LUES = 'Les factures de ce fournisseur n’ont pas pu être lues : rouvre la fiche pour réessayer.';
+export const RAISON_DEJA_VERIFIE = 'Cet IBAN est déjà vérifié.';
+export const RAISON_SUPABASE = 'Pas encore possible avec cette base.';
+// Messages courts après un geste (mots du lexique IBAN), les mêmes sur l'écran Fournisseurs et dans la fiche du volet.
+export const MESSAGE_VERIFIE = 'IBAN vérifié';
+export const MESSAGE_DEJA_VERIFIE = 'Cet IBAN était déjà vérifié';
+export const MESSAGE_FAUX = 'IBAN faux : c’est noté';
+/** La cible de la fenêtre et des gestes : le fournisseur (`fournisseurId` ou `id`, nom, SIREN) et UNE ligne d'IBAN (iban, etat, code, raison, factureId, verificationId). */
+export const cibleIban = (fo, l) => ({
+  fournisseurId: fo.fournisseurId ?? fo.id, nom: fo.nom, siren: fo.siren ?? null, iban: l.iban, etat: { etat: l.etat, code: l.code, raison: l.raison },
+  factureId: l.factureId ?? null, verificationId: l.verificationId ?? null, facturesLues: l.facturesLues !== false,
+});
+/** Le message court après la fenêtre « J'ai vérifié / J'ai appelé » (`r` : ce qu'elle rend après un succès). */
+export const messageApres = (r) => (r?.geste === 'exact' ? (r.resultat?.existait ? MESSAGE_DEJA_VERIFIE : MESSAGE_VERIFIE) : MESSAGE_FAUX);
+
+/** États « à vérifier » : ceux qui demandent un appel (compteur, bouton de la fiche). */
+export const ETATS_A_VERIFIER = Object.freeze(['suspect', 'a_verifier']);
+export const aVerifier = (etat) => ETATS_A_VERIFIER.includes(etat);
+/** États pour lesquels le bouton « J'ai vérifié / J'ai appelé » est montré : un IBAN vérifié aussi, pour pouvoir le déclarer faux (relecture Fable PR 808). */
+export const ETATS_AVEC_BOUTON = Object.freeze(['suspect', 'a_verifier', 'verifie']);
+export const avecBouton = (etat) => ETATS_AVEC_BOUTON.includes(etat);
+
+/** Réponse obligatoire : de 3 à `max` caractères après les espaces du bord. */
+export const reponseValide = (brut, max = REPONSE_MAX) => { const t = String(brut ?? '').trim(); return t.length >= REPONSE_MIN && t.length <= max; };
+
+/** Le texte nettoyé, ou le message français (rien n'est envoyé). `quoi` : la question posée. */
+export function texteReponse(brut, quoi, max = REPONSE_MAX) {
+  const t = String(brut ?? '').trim();
+  if (t.length < REPONSE_MIN) throw new Error(`${quoi} : écris au moins ${REPONSE_MIN} caractères.`);
+  if (t.length > max) throw new Error(`${quoi} : ${max} caractères au plus.`);
+  return t;
+}
+
+/**
+ * Une « cible » : l'IBAN d'un fournisseur sur lequel porte la fenêtre.
+ * { fournisseurId, nom, siren, iban, etat: { etat, code, raison } (etatIban), factureId (facture non refusée qui le porte, ou null), verificationId (vérification ACTIVE, ou null) }.
+ * Rend { exact: { ok, raison }, faux: { ok, raison } } : jamais un bouton voué au refus de la base.
+ */
+export function possibilites(cible, { supabase = false } = {}) {
+  const etat = cible?.etat?.etat;
+  const valide = ibanValide(cible?.iban);
+  let exact = { ok: true, raison: null };
+  if (etat === 'faux') exact = { ok: false, raison: RAISON_DEJA_FAUX };
+  else if (etat === 'verifie') exact = { ok: false, raison: RAISON_DEJA_VERIFIE };
+  else if (!valide) exact = { ok: false, raison: RAISON_INVALIDE };
+  else if (cible?.etat?.code === 'verifie_ailleurs') exact = { ok: false, raison: RAISON_AILLEURS };
+  else if (!cible?.factureId) exact = { ok: false, raison: cible?.facturesLues === false ? RAISON_FACTURES_NON_LUES : RAISON_SANS_FACTURE };
+  let faux = { ok: true, raison: null };
+  if (etat === 'faux') faux = { ok: false, raison: RAISON_DEJA_FAUX };
+  else if (!valide) faux = { ok: false, raison: RAISON_INVALIDE };
+  else if (supabase && !cible?.verificationId) faux = { ok: false, raison: RAISON_SUPABASE };
+  return { exact, faux };
+}
+
+/**
+ * La vraie limite de la réponse dans la fenêtre (le champ et son aide) : 500 caractères moins le début ajouté devant
+ * (« IBAN suspect (raison) : » pour « L'IBAN est exact » d'un IBAN suspect ; « IBAN faux : » chez Supabase).
+ */
+export function reponseMax(cible, geste, { supabase = false } = {}) {
+  if (geste === 'exact') return REPONSE_MAX - (cible?.etat?.etat === 'suspect' ? prefixeSuspect(cible.etat.raison).length : 0);
+  return REPONSE_MAX - (supabase ? PREFIXE_FAUX.length : 0);
+}
+
+/** Corps de « L'IBAN est exact » : celui du webhook `confirmer_iban` d'avant, inchangé (la porte le reçoit sous le nom iban_exact, `reponse` à la place de `moyen_verification`). */
+export function corpsExact(cible, reponse) {
+  const p = possibilites(cible).exact;
+  if (!p.ok) throw new Error(p.raison);
+  const prefixe = cible.etat?.etat === 'suspect' ? prefixeSuspect(cible.etat.raison) : '';
+  const texte = texteReponse(reponse, QUESTION_EXACT, REPONSE_MAX - prefixe.length);
+  return { fournisseur_id: cible.fournisseurId, iban: normaliserIban(cible.iban), facture_id: cible.factureId, moyen_verification: prefixe + texte };
+}
+
+/** Corps de « L'IBAN est faux » pour la porte (action iban_faux) : la facture est facultative. */
+export function corpsFaux(cible, reponse) {
+  const p = possibilites(cible).faux;
+  if (!p.ok) throw new Error(p.raison);
+  const corps = { fournisseur_id: cible.fournisseurId, iban: normaliserIban(cible.iban), reponse: texteReponse(reponse, QUESTION_FAUX) };
+  if (cible.factureId) corps.facture_id = cible.factureId;
+  return corps;
+}
+
+/** Motif d'un retrait : le début qui dit pourquoi, puis le texte (500 caractères au total au plus). */
+export function motifAvec(prefixe, texte, quoi) {
+  return prefixe + texteReponse(texte, quoi, REPONSE_MAX - prefixe.length);
+}
+
+/**
+ * Les trois gestes, branchés sur les actions métier. `actions` : { appelerActionMetier } (js/os/actions-metier.js) ; `supabase` : la base est-elle Supabase ?
+ * Chaque geste lève le message français d'un refus (la fenêtre le montre et garde la saisie).
+ */
+export function creerGestesIban({ actions, supabase = false }) {
+  const appeler = (nom, corps) => (typeof actions === 'function' ? actions() : actions).appelerActionMetier(nom, corps);
+  return {
+    supabase,
+    possibilites: (cible) => possibilites(cible, { supabase }),
+    reponseMax: (cible, geste) => reponseMax(cible, geste, { supabase }),
+    /** « L'IBAN est exact » : réponse à « Qui as-tu appelé, et à quel numéro ? ». */
+    async exact(cible, reponse) { return appeler('confirmer_iban', corpsExact(cible, reponse)); },
+    /** « L'IBAN est faux » : réponse à « Pourquoi cet IBAN est-il faux ? ». Aucun e-mail. */
+    async faux(cible, reponse) {
+      if (!supabase) return appeler('iban_faux', corpsFaux(cible, reponse));
+      const p = possibilites(cible, { supabase }).faux;
+      if (!p.ok) return Promise.reject(new Error(p.raison));
+      return appeler('revoquer_iban', { id: cible.verificationId, motif: motifAvec(PREFIXE_FAUX, reponse, QUESTION_FAUX) });
+    },
+    /** « Le fournisseur a changé d'IBAN » : retire la vérification active `verificationId` ; `motif` dit ce que le fournisseur a annoncé. */
+    async change(verificationId, motif) {
+      if (!verificationId) return Promise.reject(new Error('Cet IBAN vérifié est introuvable.'));
+      return appeler('revoquer_iban', { id: verificationId, motif: motifAvec(PREFIXE_CHANGEMENT, motif, LIBELLE_CHANGE) });
+    },
+  };
+}

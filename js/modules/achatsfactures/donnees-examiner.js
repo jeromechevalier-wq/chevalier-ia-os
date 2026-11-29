@@ -4,7 +4,7 @@
 // Écart avec l'appli d'origine : elle lisait avec des jointures (`chantiers(nom)`, `fournisseurs(...)` dans les agences) ; le client ne lit qu'une table à la fois : les jointures sont refaites ici (même résultat).
 import { COLONNES_COURRIEL } from './courriel.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from './pastilles.js';
-import { COLONNES_IBANS, TABLE_IBANS, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
+import { colonnesIbans, lireIbansFaux, TABLE_IBANS, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
 import { corpsLiaison, corpsRouverture, construireCorps } from './decision.js';
 
@@ -88,10 +88,14 @@ export function creerDonneesExaminer({ client, actions }) {
 
   /** Confirmations d'IBAN (actives et révoquées). Lève une erreur si la lecture échoue ou est incomplète : les contrôles d'IBAN ne passent alors jamais au vert. */
   async function listerIbansConfirmes() {
-    const r = await valeur(client).lire(TABLE_IBANS, { colonnes: COLONNES_IBANS, tri: [{ col: 'confirme_le', asc: false }, 'id'] });
+    const c = valeur(client);
+    const r = await c.lire(TABLE_IBANS, { colonnes: colonnesIbans(c), tri: [{ col: 'confirme_le', asc: false }, 'id'] });
     if (r.tronque) throw new Error(r.message);
     return r.lignes;
   }
+
+  /** IBAN déclarés faux (019) : [] si la table n'existe pas dans cette base (Supabase, 019 pas installée) ; null si la lecture échoue (jamais de vert sur les IBAN). */
+  const listerIbansFaux = () => lireIbansFaux(valeur(client));
 
   /** Lien temporaire (10 minutes) vers le PDF, renvoyé par la couche d'accès (adresse signée par la base). Lève une erreur si le PDF est absent ou inaccessible. */
   const lienPdf = (chemin) => valeur(client).lienPdf(DOSSIER_PDF, chemin, SECONDES_LIEN_PDF);
@@ -105,5 +109,5 @@ export function creerDonneesExaminer({ client, actions }) {
   const rouvrir = (id, motif) => valeur(actions).appelerActionMetier('rouvrir', corpsRouverture(id, motif));
   const relier = (id, chantierId) => valeur(actions).appelerActionMetier('relier_chantier', corpsLiaison(id, chantierId));
 
-  return { lireFacture, lireCourriel, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, lienPdf, decider, creerAgence, archiver, desarchiver, rouvrir, relier };
+  return { lireFacture, lireCourriel, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, lienPdf, decider, creerAgence, archiver, desarchiver, rouvrir, relier };
 }

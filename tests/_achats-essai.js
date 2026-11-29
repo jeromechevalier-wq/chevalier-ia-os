@@ -43,7 +43,27 @@ export const RELATIONS = Object.entries(TABLES_COLONNES).flatMap(([t, cols]) => 
 const FONCTIONS = [
   { nom: 'demander_ticket_n8n', ensemble: false, composite: false, vide: false, noms: ['p_usage'], modes: [], types: ['text'] },
   { nom: 'rouvrir_facture', ensemble: false, composite: false, vide: false, noms: ['p_id'], modes: [], types: ['uuid'] },
+  // PR A6 : archiver passe par le service des Achats, qui appelle ces fonctions de la base (005) ; le faux pg en joue la règle (archiverDansLaFausseBase).
+  { nom: 'archiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+  { nom: 'desarchiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
 ];
+const refusBase = (detail) => Object.assign(new Error(`refus de la base (${detail})`), { code: 'P0001', detail });
+/** Règle de archiver_facture / desarchiver_facture (005), jouée en mémoire : mêmes refus (P0001 + detail) que la vraie base. */
+function archiverDansLaFausseBase(donnees, fonction, factureId, qui) {
+  const f = (donnees.factures ?? []).find((x) => x.id === factureId);
+  if (!f) throw refusBase('facture_introuvable');
+  if (fonction === 'archiver_facture') {
+    if (f.statut === 'a_valider') throw refusBase('archivage_facture_non_decidee');
+    if (f.archivee_le) throw refusBase('archivage_deja_fait');
+    f.archivee_le = '2026-11-28T20:00:00Z';
+    f.archivee_par = qui;
+  } else {
+    if (!f.archivee_le) throw refusBase('facture_non_archivee');
+    f.archivee_le = null;
+    f.archivee_par = null;
+  }
+  return { rows: [] };
+}
 
 /** Extraction « propre » : totaux justes, SIRET présent ; les contrôles de l'écran n'y voient rien d'anormal (ou peu). */
 const extraction = { total_ht: 100, total_tva: 20, total_ttc: 120, fournisseur: { nom: 'Matériaux Essai', siret: '12345678900011' }, iban: 'FR7612345678901234567890123' };
@@ -66,6 +86,7 @@ export function donneesDeBase() {
     fournisseurs: [{ id: FO1, siren: '123456789', nom: 'Matériaux Essai', statut: 'actif' }],
     lignes_facture: [{ id: id(401), facture_id: F1, position: 1, designation: 'Ciment', quantite: 1, unite: 'u', prix_unitaire_ht: 100, montant_ht: 100, taux_tva: 20 }],
     ibans_confirmes: [],
+    ibans_faux: [], // lue seulement si le catalogue la connaît (migration 019 installée) ; absente du catalogue par défaut
     favoris_os: [],
   };
 }
@@ -105,7 +126,9 @@ function filtrer(lignes, where, valeurs) {
  * Faux `pg` : tables en mémoire (`donnees`), journal de chaque requête, `panne(sql)` peut lever. Le ticket : `tickets` (compteur), ou `ticket(usage)`.
  * Toute écriture SQL (insert, update, delete) fait échouer le test (l'assistant n'écrit jamais en SQL).
  */
-export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = null } = {}) {
+export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = null, colonnesEnPlus = {} } = {}) {
+  // PR A18 : `colonnesEnPlus` ({ fournisseurs: ['email'] }) = une base où une migration récente (021) est installée ; sans lui, la colonne est absente du catalogue.
+  const relations = [...RELATIONS, ...Object.entries(colonnesEnPlus).flatMap(([t, cols]) => cols.map((c) => ({ relation: t, colonne: c, type: 'text' })))];
   const journal = [];
   let tickets = 0;
   const transactions = [];
@@ -113,12 +136,14 @@ export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = n
     async interroger(sql, valeurs = []) {
       journal.push({ sql, valeurs });
       if (panne) { const r = panne(sql, valeurs); if (r) return r; }
-      if (sql === SQL_CATALOGUE_RELATIONS) return { rows: RELATIONS };
+      if (sql === SQL_CATALOGUE_RELATIONS) return { rows: relations };
       if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: FONCTIONS };
       if (sql.startsWith('begin')) { transactions.push({ lectureSeule: sql === 'begin read only' }); return { rows: [] }; }
       if (/^(commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
       if (sql.includes('"demander_ticket_n8n"')) { tickets += 1; return { rows: [{ valeur: ticket ? ticket(valeurs[0]) : `ticket-${tickets}` }] }; }
       if (/^(insert|update|delete)/i.test(sql)) throw new Error(`écriture SQL interdite à l'assistant : ${sql.slice(0, 60)}`);
+      const archive = sql.match(/^select public\."((?:des)?archiver_facture)"\(/);
+      if (archive) return archiverDansLaFausseBase(donnees, archive[1], valeurs[0], valeurs[1]);
       let x = sql.match(/^select count\(\*\) as total from public\."(\w+)"(?: where (.*))?$/s);
       if (x) return { rows: [{ total: filtrer(donnees[x[1]] ?? [], x[2], valeurs).length }] };
       x = sql.match(/^select (.+?) from public\."(\w+)"(?: where (.*?))?(?: order by .*?)? limit \$(\d+) offset \$(\d+)$/s);

@@ -9,9 +9,9 @@ import { suivreSignal } from '../js/modules/devisbase/signal.js';
 const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/ \/\/ .*$/gm, '');
 const FAMILLES = [
-  { id: 'f1', nom: 'Fournitures', type: 'fourniture', actif: true },
+  { id: 'f1', nom: 'Fournitures', type: 'type01', actif: true },
   { id: 'f1a', nom: 'Électricité', parentId: 'f1', type: null, actif: true },
-  { id: 'f2', nom: 'Main d’œuvre', type: 'main_oeuvre', actif: true },
+  { id: 'f2', nom: 'Main d’œuvre', type: 'type02', actif: true },
 ];
 // PR 3b-1 : le prix de vente et la marge appliquée viennent du SERVICE (règle « une porte par action ») ; ce petit simulateur joue le service pour les données d'essai
 // (le vrai calcul est verrouillé par S19 de tests/devisbase-service.test.js) : prix forcé, sinon achat × (1 + marge), marge vide = 20 ; texte ou sans prix d'achat = null.
@@ -25,7 +25,7 @@ function simulerService(b) {
   return { prixVente: Math.round(achat * (100 + marge)) / 100, margeAppliquee: marge };
 }
 const brut = (x) => {
-  const b = { id: x.id, libelle: x.libelle ?? 'Article', unite: 'u', prixAchat: '100.00', marge: null, tauxTva: '20.00', type: 'fourniture', code: '', reference: '', marque: '', familleId: '', actif: true, ...x };
+  const b = { id: x.id, libelle: x.libelle ?? 'Article', unite: 'u', prixAchat: '100.00', marge: null, tauxTva: '20.00', type: 'type01', code: '', reference: '', marque: '', familleId: '', actif: true, ...x };
   return { ...simulerService(b), ...b };
 };
 
@@ -45,7 +45,7 @@ describe('C5 mise en forme', () => {
     const a = L.preparerArticle(brut({ id: 'a1', prixAchat: '100.00', marge: null, prixVente: 999, margeAppliquee: 35 }));
     assert.equal(a.prixVente, 999);
     assert.equal(L.texteMarge(a), '35 % (défaut)');
-    const b = L.preparerArticle({ id: 'b', libelle: 'Sans réponse de prix', prixAchat: '100.00', type: 'fourniture' });
+    const b = L.preparerArticle({ id: 'b', libelle: 'Sans réponse de prix', prixAchat: '100.00', type: 'type01' });
     assert.equal(b.prixVente, null);
     assert.equal(L.euros(b.prixVente), '—');
     assert.equal(L.texteMarge(b), '—');
@@ -281,9 +281,9 @@ describe('C11 actions appelées (verrou « lecture seule » de 3a remplacé en P
       }
     }
     // ouvrages.js (aperçu du prix de vente, même fichier que le serveur) n'est importé que par la fiche ; la liste et l'export gardent le prix rendu par le service.
-    for (const f of ['logique.js', 'ecran.js', 'export.js', 'composition-ouvrage.js']) assert.doesNotMatch(lire(`js/modules/devisbase/${f}`), /devis\/ouvrages\.js/, f);
+    for (const f of ['logique.js', 'ecran.js', 'export.js', 'composition-compose.js']) assert.doesNotMatch(lire(`js/modules/devisbase/${f}`), /devis\/ouvrages\.js/, f);
     // PR 3c-2 : le bloc Composants n'importe rien de Devis 0.1.0 (lireNombre passe par fiche-logique.js).
-    assert.doesNotMatch(lire('js/modules/devisbase/composition-ouvrage.js'), /from '\.\.\/devis\//);
+    assert.doesNotMatch(lire('js/modules/devisbase/composition-compose.js'), /from '\.\.\/devis\//);
     assert.doesNotMatch(lire('js/modules/devis/familles.js'), /^import /m);
     assert.deepEqual([...lire('js/modules/devis/ouvrages.js').matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]), ['./logique.js']);
     assert.deepEqual([...lire('js/modules/devis/menu-taux.js').matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]), ['../../os/ui.js', './articles.js']);
@@ -291,7 +291,7 @@ describe('C11 actions appelées (verrou « lecture seule » de 3a remplacé en P
     assert.deepEqual([...new Set([...lire('js/modules/devis/articles.js').matchAll(/from '([^']+)'/g)].map((m) => m[1]))].sort(), ['../crm/logique.js', './familles.js', './logique.js', './ouvrages.js']);
   });
   test('C11 seul donnees.js parle au réseau (Firestore, fonctions) ; signal.js reste pur', () => {
-    for (const f of ['logique.js', 'signal.js', 'ecran.js', 'export.js', 'index.js', 'reglages-familles.js', 'fiche-article.js', 'fiche-logique.js', 'composition-ouvrage.js', 'prix-reels.js']) assert.doesNotMatch(lire(`js/modules/devisbase/${f}`), /firebase-firestore|firebase-functions|httpsCallable|onSnapshot/, f);
+    for (const f of ['logique.js', 'signal.js', 'ecran.js', 'export.js', 'index.js', 'reglages-familles.js', 'fiche-article.js', 'fiche-logique.js', 'composition-compose.js', 'prix-reels.js']) assert.doesNotMatch(lire(`js/modules/devisbase/${f}`), /firebase-firestore|firebase-functions|httpsCallable|onSnapshot/, f);
     assert.doesNotMatch(lire('js/modules/devisbase/signal.js'), /^import /m);
   });
 });
@@ -315,7 +315,7 @@ describe('C12 export', () => {
     assert.equal(L.celluleCsv('@x'), '\'@x');
   });
   test('C12 CSV des familles : nom, famille parente, type, actif', () => {
-    const csv = L.famillesCsv([...familles, L.preparerFamille({ id: 'z', nom: 'Vieille', actif: false, type: 'divers' })]);
+    const csv = L.famillesCsv([...familles, L.preparerFamille({ id: 'z', nom: 'Vieille', actif: false, type: 'type05' })]);
     const lignes = csv.slice(1).split('\r\n');
     assert.deepEqual(lignes.slice(0, 5), ['Nom;Famille parente;Type;Actif', 'Fournitures;;Fourniture;Oui', 'Électricité;Fournitures;;Oui', 'Main d’œuvre;;Main d’œuvre;Oui', 'Vieille;;Divers;Non']);
   });
@@ -340,11 +340,11 @@ describe('E12 familles (Réglages) : règles pures de l\'écran', () => {
     assert.equal(L.messagesRefus({ nom: 42 }), 'La base a refusé la demande.');
   });
   test('E12 groupes : premier niveau dans l\'ordre reçu, sous-familles dessous ; type en petit ; 7 types + « Aucun (non classé) »', () => {
-    const f = [{ id: 'p2', nom: 'Main d’œuvre', type: 'main_oeuvre' }, { id: 's1', nom: 'Électricité', parentId: 'p1' }, { id: 'p1', nom: 'Fournitures', type: 'fourniture' }, { id: 'x', nom: 'Orpheline', parentId: 'inconnu' }].map(L.preparerFamille);
+    const f = [{ id: 'p2', nom: 'Main d’œuvre', type: 'type02' }, { id: 's1', nom: 'Électricité', parentId: 'p1' }, { id: 'p1', nom: 'Fournitures', type: 'type01' }, { id: 'x', nom: 'Orpheline', parentId: 'inconnu' }].map(L.preparerFamille);
     assert.deepEqual(L.groupesFamilles(f).map((g) => [g.famille.id, g.enfants.map((e) => e.id)]), [['p2', []], ['p1', ['s1']], ['x', []]]);
-    assert.equal(L.texteTypeFamille('fourniture'), 'type Fourniture');
+    assert.equal(L.texteTypeFamille('type01'), 'type Fourniture');
     assert.equal(L.texteTypeFamille(''), 'non classé');
-    assert.deepEqual(L.OPTIONS_TYPE_FAMILLE.map((o) => o.valeur), ['fourniture', 'main_oeuvre', 'ouvrage', 'sous_traitance', 'materiel', 'texte', 'divers', '']);
+    assert.deepEqual(L.OPTIONS_TYPE_FAMILLE.map((o) => o.valeur), ['type01', 'type02', 'compose', 'type03', 'type04', 'texte', 'type05', '']);
     assert.equal(L.OPTIONS_TYPE_FAMILLE.at(-1).libelle, 'Aucun (non classé)');
     assert.equal(L.preparerFamille({ id: 'a', nom: 'A', modifieLe: '2026-11-28T10:00:00.000Z' }).modifieLe, '2026-11-28T10:00:00.000Z');
   });

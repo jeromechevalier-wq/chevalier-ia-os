@@ -18,20 +18,26 @@ async function simulerServeur(page, { refuser = false } = {}) {
   });
 }
 // Versions des bâtiments (phase 2, 28/11/2026) : réponse simulée de `consoleVersions`. Par défaut (beforeEach) le cas plein ; un test peut la remplacer (la dernière route posée gagne).
+// Versions des modules (28/11/2026) : celles du code du serveur qui répond (modules_reference) et, par bâtiment, celles tamponnées (modules) avec leur état.
+const MODULES_CODE = { affaires: '1.0.0', devis: '0.1.0', devisbase: '0.2.0', achatsfactures: '1.0.0' };
 const VERSIONS_PLEINES = {
   version_reference: '2.59.0',
+  modules_reference: MODULES_CODE,
   batiments: [
     { cle: 'os', version: '2.59.0', depuis: '2026-11-28T09:00:00.000Z', vu_le: '2026-11-28T10:00:00.000Z', structure_code: 1, structure_base: null, etat_version: 'a_jour', etat_structure: 'inconnu', motif: null,
+      modules: { affaires: '1.0.0', devis: '0.1.0', devisbase: '0.2.0', achatsfactures: '1.0.0' }, etats_modules: { affaires: 'a_jour', devis: 'a_jour', devisbase: 'a_jour', achatsfactures: 'a_jour' },
       historique: [{ version: '2.59.0', de_version: '2.58.0', le: '2026-11-28T09:00:00.000Z' }, { version: '2.58.0', de_version: null, le: '2026-11-20T09:00:00.000Z' }] },
     { cle: 'immeuble', version: '2.58.0', depuis: '2026-11-20T09:00:00.000Z', vu_le: '2026-11-28T10:00:00.000Z', structure_code: 1, structure_base: null, etat_version: 'en_retard', etat_structure: 'inconnu', motif: null,
+      modules: { affaires: '1.0.0', devis: '0.1.0', devisbase: '0.1.0' }, etats_modules: { affaires: 'a_jour', devis: 'a_jour', devisbase: 'en_retard', achatsfactures: 'inconnu' },
       historique: [{ version: '2.58.0', de_version: null, le: '2026-11-20T09:00:00.000Z' }] },
   ],
 };
 const VERSIONS_VIDES = {
   version_reference: '2.59.0',
+  modules_reference: MODULES_CODE,
   batiments: [
-    { cle: 'os', version: null, depuis: null, vu_le: null, structure_code: null, structure_base: null, etat_version: 'inconnu', etat_structure: 'inconnu', motif: 'pas encore de tampon', historique: [] },
-    { cle: 'immeuble', version: null, depuis: null, vu_le: null, structure_code: null, structure_base: null, etat_version: 'inconnu', etat_structure: 'inconnu', motif: 'immeuble non relié', historique: [] },
+    { cle: 'os', version: null, depuis: null, vu_le: null, structure_code: null, structure_base: null, etat_version: 'inconnu', etat_structure: 'inconnu', motif: 'pas encore de tampon', historique: [], modules: null, etats_modules: {} },
+    { cle: 'immeuble', version: null, depuis: null, vu_le: null, structure_code: null, structure_base: null, etat_version: 'inconnu', etat_structure: 'inconnu', motif: 'immeuble non relié', historique: [], modules: null, etats_modules: {} },
   ],
 };
 async function simulerVersions(page, { reponse = VERSIONS_PLEINES, enPanne = false } = {}) {
@@ -172,7 +178,8 @@ test('C9 le bouton « Exporter mes données » (Réglages > Console) télécharg
   const [dl] = await Promise.all([page.waitForEvent('download'), bouton.click()]);
   expect(dl.suggestedFilename()).toMatch(/^chevalier-ia-console-\d{4}-\d{2}-\d{2}\.json$/);
   const json = JSON.parse(await readFile(await dl.path(), 'utf8'));
-  expect(Object.keys(json.collections)).toEqual(['console_filet', 'console_versions', 'console_registre', 'console_releves']); // R10 : registre et relevés (ici vides)
+  expect(Object.keys(json.collections)).toEqual(['console_filet', 'console_versions', 'versions_modules', 'console_registre', 'console_releves', 'console_conformite']); // R10 : registre et relevés (ici vides) ; MV10 : versions des modules ; K12 : conformité (ici vide)
+  expect(json.collections.versions_modules.find((l) => l.module === 'Devis 0.2.0')).toEqual({ module: 'Devis 0.2.0', version_code: '0.2.0', os: '0.2.0', immeuble: '0.1.0' }); // MV10
   expect(json.collections.console_registre.map((b) => b.cle)).toEqual(['os', 'immeuble']);
   expect(json.collections.console_versions.map((b) => [b.cle, b.version])).toEqual([['os', '2.59.0'], ['immeuble', '2.58.0']]); // V14 : les versions des bâtiments
   expect(json.collections.console_filet.map((f) => f.id)).toEqual(['budget']);
@@ -205,7 +212,7 @@ test('F7 export plein (réponse pleine simulée) : seulement ce que l\'écran mo
   const releves = json.collections.console_releves;
   expect(releves.map((r) => r.cle)).toEqual(['os', 'immeuble', 'maison-a']);
   for (const r of releves) {
-    expect(Object.keys(r)).toEqual(['cle', 'version', 'version_depuis', 'structure_code', 'dernier_contact_ok', 'dernier_essai', 'motif', 'historique']);
+    expect(Object.keys(r)).toEqual(['cle', 'version', 'version_depuis', 'structure_code', 'dernier_contact_ok', 'dernier_essai', 'motif', 'modules', 'historique']);
     for (const l of r.historique) expect(Object.keys(l)).toEqual(['version', 'de_version', 'structure_code', 'de_structure', 'le']);
   }
   expect(releves[0].version).toBe('2.59.0');
@@ -315,6 +322,87 @@ test('V12 cas d\'erreur : message lisible, « Réessayer » relit les versions ;
   await bloc.locator('[data-action="reessayer-versions"]').click();
   await expect(bloc.locator('[data-batiment]')).toHaveCount(2);
   await expect(bloc.locator('[data-erreur="versions"]')).toHaveCount(0);
+});
+
+test('MV6 MV7 bloc « Versions des modules » : une ligne (ou une carte) par module, version du code, version et pastille par bâtiment, sans défilement horizontal', async ({ page }, info) => {
+  await simulerServeur(page);
+  await connecter(page, undefined, { route: 'console/vue' });
+  await attendreCalme(page);
+  const bloc = page.locator('.page > [data-bloc="versions-modules"]');
+  await expect(bloc.locator('h2')).toHaveText('Versions des modules');
+  expect(await page.evaluate(() => document.querySelector('.page > [data-bloc="versions"]')?.nextElementSibling?.dataset.bloc)).toBe('versions-modules'); // sous le bloc « Versions »
+  const telephone = info.project.name === 'telephone';
+  const lignes = telephone ? bloc.locator('.console-module-carte') : bloc.locator('.console-modules-tableau tbody tr');
+  await expect(lignes).toHaveCount(4);
+  await expect(telephone ? bloc.locator('.console-modules-tableau') : bloc.locator('.console-modules-cartes')).toBeHidden();
+  if (!telephone) {
+    await expect(bloc.locator('.console-modules-tableau thead th')).toHaveText(['Module', 'Version', 'Chevalier IA OS', 'Chevalier IA App']);
+    const devisbase = bloc.locator('tr[data-module="devisbase"]');
+    await expect(devisbase.locator('th')).toHaveText('Devis 0.2.0');
+    await expect(devisbase.locator('td').nth(0)).toHaveText('0.2.0');
+    await expect(devisbase.locator('td[data-batiment="os"]')).toHaveText('0.2.0 à jour');
+    await expect(devisbase.locator('td[data-batiment="immeuble"]')).toHaveText('0.1.0 en retard');
+    await expect(bloc.locator('tr[data-module="achatsfactures"] td[data-batiment="immeuble"]')).toHaveText('inconnue');
+  } else {
+    const carte = bloc.locator('.console-module-carte[data-module="devisbase"]');
+    await expect(carte.locator('h3')).toHaveText('Devis 0.2.0');
+    await expect(carte).toContainText('Version : 0.2.0');
+    await expect(carte.locator('[data-batiment="os"]')).toHaveText('Chevalier IA OS : 0.2.0 à jour');
+    await expect(carte.locator('[data-batiment="immeuble"]')).toHaveText('Chevalier IA App : 0.1.0 en retard');
+  }
+  await expect(bloc.locator('[data-vide]')).toHaveCount(0);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await bloc.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'MV6-versions-modules');
+});
+
+test('MV8 cas vide : aucun bâtiment n\'a encore tamponné ses modules : « inconnue » partout et la phrase du prochain tampon', async ({ page }, info) => {
+  await simulerServeur(page);
+  await simulerVersions(page, { reponse: VERSIONS_VIDES });
+  await connecter(page, undefined, { route: 'console/vue' });
+  await attendreCalme(page);
+  const bloc = page.locator('[data-bloc="versions-modules"]');
+  await expect(bloc.locator('[data-vide]')).toHaveText('Les versions des bâtiments apparaîtront au prochain tampon (moins d\'une heure après le déploiement).');
+  const telephone = info.project.name === 'telephone';
+  const cellules = bloc.locator(telephone ? '.console-module-carte [data-batiment]' : 'td[data-batiment]');
+  await expect(cellules).toHaveCount(8);
+  for (const t of await cellules.allTextContents()) expect(t).toMatch(/inconnue$/);
+  await expect(bloc.locator(telephone ? '.console-module-carte' : 'tbody tr').first()).toContainText('1.0.0'); // la version du code s'affiche quand même
+  await bloc.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'MV8-versions-modules-vide');
+});
+
+test('MV6 cas d\'erreur : le bloc « Versions des modules » se cache, le message et « Réessayer » du bloc « Versions » suffisent', async ({ page }) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'le faux serveur des versions répond en erreur (500) exprès' });
+  await simulerServeur(page);
+  await simulerVersions(page, { enPanne: true });
+  await connecter(page, undefined, { route: 'console/vue' });
+  await attendreCalme(page);
+  await expect(page.locator('[data-bloc="versions"] [data-erreur="versions"]')).toBeVisible();
+  await expect(page.locator('[data-bloc="versions-modules"]')).toBeHidden();
+  await simulerVersions(page);
+  await page.locator('[data-action="reessayer-versions"]').click();
+  await expect(page.locator('[data-bloc="versions-modules"]')).toBeVisible();
+});
+
+test('MV9 détail d\'une maison : ligne « Versions des modules » (nom et version recopiés par le relevé) ; « — » sans relevé', async ({ page }, info) => {
+  await simulerServeur(page);
+  const reponse = structuredClone(BATIMENTS_PLEINS);
+  reponse.releves['maison-a'] = { ...reponse.releves.os, modules: { devis: '0.1.0', achatsfactures: '1.0.0' } };
+  await simulerBatiments(page, { reponse });
+  await connecter(page, undefined, { route: 'console/vue' });
+  await attendreCalme(page);
+  const bloc = page.locator('[data-bloc="batiments"]');
+  const detail = bloc.locator('.console-detail');
+  await bloc.getByRole('button', { name: 'Maison essai A' }).click();
+  await expect(detail.locator('[data-champ="versions-modules"] h4')).toHaveText('Versions des modules');
+  await expect(detail.locator('[data-champ="versions-modules"] p')).toHaveText('Devis 0.1.0, Factures 1.0.0');
+  await detail.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'MV9-detail-maison-modules');
+  await bloc.getByRole('button', { name: 'Maison essai B' }).click();
+  await expect(detail.locator('[data-champ="versions-modules"] p')).toHaveText('—');
+  await bloc.getByRole('button', { name: 'Chevalier IA OS' }).click();
+  await expect(detail.locator('[data-champ="versions-modules"]')).toHaveCount(0); // le CRM et l'immeuble : le bloc « Versions des modules » suffit
 });
 
 // Textes du dessin visible lisibles (12 px rendus au moins) et page sans défilement horizontal.

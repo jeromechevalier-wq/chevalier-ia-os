@@ -23,6 +23,7 @@ const RELATIONS = [
   ...['id:uuid', 'numero:text', 'statut:text', 'email_message_id:text', 'donnees:jsonb', 'espace_id:text'].map((c) => ({ relation: 'factures', colonne: c.split(':')[0], type: c.split(':')[1] })),
   { relation: 'chantiers', colonne: 'id', type: 'uuid' }, { relation: 'chantiers', colonne: 'nom', type: 'text' },
   { relation: 'favoris_os', colonne: 'utilisateur', type: 'text' }, { relation: 'favoris_os', colonne: 'cle', type: 'text' },
+  { relation: 'etablissements_fournisseur', colonne: 'id', type: 'uuid' }, { relation: 'etablissements_fournisseur', colonne: 'siret', type: 'text' },
 ];
 const FONCTIONS = [
   { nom: 'lister_favoris_os', ensemble: true, composite: false, vide: false, noms: [], modes: [], types: [] },
@@ -366,6 +367,13 @@ describe('3 ce que chaque voie peut faire', () => {
     const r = await appeler(porte({ base }), 'POST', '/rest/v1/rpc/rouvrir_facture', { entetes: N8N, corps: { p_id: 'u1' } });
     assert.equal(r.statut, 400);
     assert.deepEqual(r.json(), { code: 'P0001', message: 'Facture déjà décidée', details: 'facture_deja_decidee', hint: null });
+  });
+  test('K8a (A17) n8n change le SIRET d’une agence par PATCH : la base refuse (P0001 cle_metier_figee) → 400 avec details « cle_metier_figee », jamais la colonne (hint)', async () => {
+    const base = fausseBase(() => { throw Object.assign(new Error('Ce champ ne change plus après sa création.'), { code: 'P0001', detail: 'cle_metier_figee', hint: 'etablissements_fournisseur.siret' }); });
+    const r = await appeler(porte({ base }), 'PATCH', '/rest/v1/etablissements_fournisseur?id=eq.u1', { entetes: N8N, corps: { siret: '50000000500008' } });
+    assert.equal(r.statut, 400);
+    assert.deepEqual(r.json(), { code: 'P0001', message: 'Ce champ ne change plus après sa création.', details: 'cle_metier_figee', hint: null });
+    assert.ok(base.sqls().includes('rollback'));
   });
 });
 

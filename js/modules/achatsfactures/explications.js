@@ -35,13 +35,13 @@ export const EXPLICATIONS = {
     quoi: 'Vérifie que l’IBAN (les coordonnées bancaires) lu sur la facture est bien écrit : pays connu, bonne longueur et clé de contrôle correcte.',
     cas: 'Un IBAN avec un chiffre faux, par erreur de frappe ou parce qu’il est inventé, est repéré avant le virement.',
     limite: 'Un IBAN bien écrit ne prouve pas à qui appartient le compte : n’importe qui peut avoir un IBAN valide. L’outil ne vérifie pas le titulaire du compte.',
-    faire: 'IBAN invalide : compare avec le PDF, l’outil a peut-être mal lu ; si c’est bien écrit ainsi, demande l’IBAN au fournisseur. IBAN étranger : normal pour certains fournisseurs ; si tu ne l’attendais pas, fais-le confirmer par le fournisseur.',
+    faire: 'IBAN invalide : compare avec le PDF, l’outil a peut-être mal lu ; si c’est bien écrit ainsi, demande l’IBAN au fournisseur. IBAN étranger : normal pour certains fournisseurs ; si tu ne l’attendais pas, appelle le fournisseur pour le vérifier.',
   },
   'iban-historique': {
-    quoi: 'Compare l’IBAN de la facture avec ceux des factures déjà acceptées pour le même fournisseur (même SIREN). Seules les factures acceptées servent de référence. Compare aussi avec l’IBAN confirmé à la main : un IBAN différent est rouge ; l’ancien IBAN, quand un nouveau a été confirmé depuis, est orange.',
+    quoi: 'Compare l’IBAN de la facture avec ceux des factures déjà acceptées pour le même fournisseur (même SIREN). Seules les factures acceptées servent de référence. Regarde aussi l’état de l’IBAN : IBAN vérifié (vert), IBAN à vérifier (orange), ancien IBAN quand le fournisseur a changé d’IBAN (orange), IBAN suspect ou IBAN faux (rouge).',
     cas: 'Quelqu’un se fait passer pour un fournisseur habituel et envoie une facture avec d’autres coordonnées bancaires : l’IBAN n’est plus celui des factures précédentes.',
     limite: 'Un fournisseur peut changer de banque pour de bonnes raisons. Un IBAN identique ne prouve pas non plus que la facture est vraie. Pour un premier IBAN, il n’y a rien à comparer.',
-    faire: 'Appelle le fournisseur sur un numéro que tu connais déjà (pas celui de la facture ni de l’e-mail) pour faire confirmer l’IBAN avant d’accepter.',
+    faire: 'Appelle le fournisseur sur un numéro que tu connais déjà (pas celui de la facture ni de l’e-mail) pour vérifier l’IBAN avant d’accepter.',
   },
   'iban-partage': {
     quoi: 'Cherche si le même IBAN apparaît sur des factures d’un autre fournisseur (un autre SIREN). Facture acceptée : rouge. Facture à valider : orange. Facture refusée : ignorée si ce fournisseur est le titulaire connu du compte (il a déjà une facture acceptée avec cet IBAN), sinon orange : un refus ne doit pas effacer la mémoire d’un IBAN frauduleux ni accuser le vrai titulaire.',

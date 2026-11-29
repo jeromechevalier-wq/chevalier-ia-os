@@ -5,7 +5,7 @@
 // Le serveur (devisBase) est la seule porte : il valide, déduit le type de la famille et range ; l'écran montre ses messages tels quels (textContent).
 // Le champ Famille et le menu d'unités sont réécrits ici (ceux de 0.1.0 lisent son état Firestore ou proposent « Autre… ») : à déplacer dans un dossier
 // commun quand Devis 0.1.0 sera retiré. Unités : la liste rendue par lister_unites, jamais « Autre… ».
-// Ouvrage (PR 3c-2) : Prix d'achat HT et Marge (%) cachés (le prix vient des composants) et bloc « Composants de l'ouvrage » (composition-ouvrage.js),
+// Ouvrage (PR 3c-2) : Prix d'achat HT et Marge (%) cachés (le prix vient des composants) et bloc « Composants de l'ouvrage » (composition-compose.js),
 // dont chaque geste s'enregistre tout de suite et partage l'« attendu » de la fiche. Décision prise seul : après la création d'un ouvrage (ou d'un article
 // qui devient ouvrage), la fiche se ferme et se rouvre aussitôt sur lui, focus sur la recherche (le titre et les boutons d'un `dialogue` sont fixés à l'ouverture).
 import { h, icone, toast, dialogue, confirmer, champIntelligent } from '../../os/ui.js';
@@ -14,11 +14,12 @@ import { menuTaux } from '../devis/menu-taux.js';
 import * as D from './donnees.js';
 import { classerErreurAppel, preparerArticle, messagesRefus } from './logique.js';
 import * as F from './fiche-logique.js';
-import { blocComposition } from './composition-ouvrage.js';
+import { blocComposition } from './composition-compose.js';
+import { TYPE_COMPOSE } from './types-base.js';
 import { blocPrixReels } from './prix-reels.js';
 
 /** Le bloc « Prix d'achat réels » (PR 5-2) se montre selon le type ENREGISTRÉ de l'article : ni ligne de texte, ni ouvrage. */
-const avecPrixReels = (type) => type !== 'texte' && type !== 'ouvrage';
+const avecPrixReels = (type) => type !== 'texte' && type !== TYPE_COMPOSE;
 
 /** Chargeur des unités, une fois par ouverture de l'écran (un échec se retente à la fiche suivante). Rend `() => Promise<{ unites } | { erreur }>`. */
 export function chargeurUnites() {
@@ -46,7 +47,7 @@ async function lireFrais(id) {
   try {
     const r = await D.lireArticle(id);
     if (r?.ok !== true || !r.article || typeof r.article !== 'object') return { refus: r ?? {} };
-    if (r.article.type !== 'ouvrage') return { article: preparerArticle(r.article) };
+    if (r.article.type !== TYPE_COMPOSE) return { article: preparerArticle(r.article) };
     const o = await D.lireOuvrage(id);
     if (o?.ok === true && o.article && typeof o.article === 'object') return { article: preparerArticle(o.article), composition: { composants: o.composants, calcul: o.calcul } };
     return { refus: o ?? {} };
@@ -147,8 +148,8 @@ export async function ouvrirFicheArticle(options) {
   const zoneConflit = h('div', { class: 'devisbase-conflit', hidden: true, dataset: { zone: 'conflit' } }, h('p', { class: 'aide' }, F.MESSAGE_CONFLIT_AIDE), boutonRecharger);
 
   // Bloc « Composants de l'ouvrage » : seulement pour un ouvrage déjà enregistré (lu par lire_ouvrage).
-  const composition = lu?.type === 'ouvrage' ? blocComposition({
-    ouvrageId: id, depart: compositionLue ?? {}, obtenirArticles,
+  const composition = lu?.type === TYPE_COMPOSE ? blocComposition({
+    articleComposeId: id, depart: compositionLue ?? {}, obtenirArticles,
     lireAttendu: () => attendu, poserAttendu: (v) => { attendu = v; },
     surCode: (c) => { if (c === 'conflit') { zoneConflit.hidden = false; montrerBas(); } if (c === 'introuvable') { introuvable = true; maj(); } },
     surEcrit: () => recharger(),
@@ -204,11 +205,11 @@ export async function ouvrirFicheArticle(options) {
     blocs.unite.bloc.hidden = !visibles.includes('unite');
     prix.bloc.hidden = !visibles.includes('prixAchat');
     marge.bloc.hidden = !visibles.includes('marge');
-    ligneVente.hidden = texte || F.estOuvrage(type); // un ouvrage : le résumé du bloc Composants donne son prix
+    ligneVente.hidden = texte || F.estCompose(type); // un ouvrage : le résumé du bloc Composants donne son prix
     ligneVente.textContent = `Prix de vente HT : ${F.apercuPrixVente(prix.input.value, marge.input.value, type, lu)}`;
     // Nouvel ouvrage : l'aide ; article enregistré qui devient ouvrage : l'avertissement (sans retour, prix d'achat effacé ; relecture Fable).
     const avertissement = F.avertissementOuvrage(lu, type);
-    aideComposants.textContent = avertissement || (F.estOuvrage(type) && !lu ? F.AIDE_COMPOSANTS_APRES : '');
+    aideComposants.textContent = avertissement || (F.estCompose(type) && !lu ? F.AIDE_COMPOSANTS_APRES : '');
     aideComposants.classList.toggle('devisbase-avertissement', Boolean(avertissement));
     aideComposants.dataset.genre = avertissement ? 'avertissement' : 'aide';
     aideComposants.hidden = !aideComposants.textContent;
@@ -292,7 +293,7 @@ export async function ouvrirFicheArticle(options) {
         toast(lu ? 'Article enregistré' : 'Article ajouté');
         recharger();
         // Nouvel ouvrage (ou article devenu ouvrage) : la fiche se rouvre sur lui, pour ajouter ses composants.
-        if (r.article?.type === 'ouvrage' && lu?.type !== 'ouvrage' && typeof r.article.id === 'string') rouvrirSur = r.article.id;
+        if (r.article?.type === TYPE_COMPOSE && lu?.type !== TYPE_COMPOSE && typeof r.article.id === 'string') rouvrirSur = r.article.id;
         return true;
       }
       montrerRefus(r);

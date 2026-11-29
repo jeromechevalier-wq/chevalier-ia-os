@@ -27,21 +27,27 @@ test('F2 aucune adresse web, aucun nom de personne ou de client, aucun secret da
   }
 });
 
-test('F2 les lectures nomment leurs colonnes (jamais d\'étoile) et ne visent que la vue et les deux tables prévues', () => {
+test('F2 les lectures nomment leurs colonnes (jamais d\'étoile) et ne visent que la vue et les deux tables prévues ; les IBAN faux par LE lecteur commun des Achats (A15-1)', () => {
   const src = lire(`${DOSSIER}/donnees.js`);
   assert.doesNotMatch(src, /'\*'|"\*"|select\s*=\s*\*/);
   const tables = [...src.matchAll(/\.lire\(\s*([A-Z_]+)/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(tables)].sort(), ['TABLE_CONFIRMATIONS', 'TABLE_FOURNISSEURS', 'VUE_A_VERIFIER']);
+  assert.match(src, /import \{ avecTypeRetrait, estBaseSupabase, lireIbansFaux \} from '\.\.\/achatscommun\/ibans-faux\.js';/);
+  assert.doesNotMatch(src, /async function lireIbansFaux/, 'pas de copie du lecteur des IBAN faux');
   assert.match(src, /VUE_A_VERIFIER\s*=\s*'fournisseurs_a_verifier'/);
   assert.match(src, /TABLE_CONFIRMATIONS\s*=\s*'ibans_confirmes'/);
   assert.match(src, /TABLE_FOURNISSEURS\s*=\s*'fournisseurs'/);
 });
 
-test('F5 les écritures sont deux actions métier seulement, jamais une écriture directe dans une table', () => {
+test('F5 / I12 les écritures sont les gestes IBAN communs des Achats (achatscommun/gestes-iban.js), jamais une écriture directe dans une table', () => {
   const src = lire(`${DOSSIER}/donnees.js`);
-  const actions = [...src.matchAll(/appelerActionMetier\(\s*'([a-z_]+)'/g)].map((m) => m[1]);
-  assert.deepEqual(actions.sort(), ['confirmer_iban', 'revoquer_iban']);
+  assert.deepEqual([...src.matchAll(/appelerActionMetier\(\s*'([a-z_]+)'/g)], [], 'aucune action écrite à la main dans le module');
+  assert.match(src, /import \{ creerGestesIban \} from '\.\.\/achatscommun\/gestes-iban\.js';/);
   assert.doesNotMatch(src, /\.(ecrire|inserer|modifier|supprimer|upsert|insert|update|delete)\(/);
+  const commun = lire('js/modules/achatscommun/gestes-iban.js');
+  const actions = [...commun.matchAll(/appeler\(\s*'([a-z_]+)'/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(actions)].sort(), ['confirmer_iban', 'iban_faux', 'revoquer_iban']);
+  for (const f of TOUT) assert.doesNotMatch(lire(f), /appelerActionMetier\(\s*'(confirmer_iban|revoquer_iban|iban_faux)'/, `${f} écrit un geste IBAN à la main`);
 });
 
 test('F1 l\'écran utilise la barre commune des écrans de liste et la carte d\'accès commune', () => {
@@ -60,6 +66,7 @@ test('F10 le module exporte « reglages » et déclare sa section de sauvegarde 
 
 test('F10 le fichier d\'export ne contient aucune colonne d\'IBAN', () => {
   const src = lire(`${DOSSIER}/csv.js`);
-  const bloc = src.slice(src.indexOf('ENTETES_FOURNISSEURS'), src.indexOf('ENTETES_FOURNISSEURS') + 300);
+  const bloc = src.slice(src.indexOf('ENTETES_FOURNISSEURS = '), src.indexOf(']);', src.indexOf('ENTETES_FOURNISSEURS = ')));
+  assert.ok(bloc.includes('Fournisseur'));
   assert.doesNotMatch(bloc, /IBAN/i);
 });

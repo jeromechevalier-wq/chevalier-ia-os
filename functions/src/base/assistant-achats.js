@@ -5,7 +5,9 @@
 //  1. compte : l'e-mail de la connexion doit être dans comptes_autorises de reglages_maison/maison, revérifié À CHAQUE appel, AVANT d'ouvrir la base (pas d'e-mail = refus) ;
 //  2. lectures : seulement LECTURES_ASSISTANT, colonnes nommées, tri obligatoire, transaction en lecture seule, aucune requête libre ;
 //  3. fonctions de la base : demander_ticket_n8n seulement (RPC_ASSISTANT) ;
-//  4. aucune écriture SQL : toute écriture part vers un webhook n8n avec un ticket NEUF à usage unique, demandé juste avant, jamais rendu ni journalisé ;
+//  4. aucune écriture SQL ICI : les écritures partent vers un webhook n8n avec un ticket NEUF à usage unique, demandé juste avant, jamais rendu ni journalisé ;
+//     SAUF archiver (PR A6, 28/11/2026, « une porte par action ») : le service des Achats (base/achats-base.js, le même que la route /action de la porte pour l'écran
+//     et pour n8n), appelé dans ce processus avec la voie de l'assistant ; la règle est dans la base (fonction archiver_facture), plus recopiée ici ;
 //  5. adresse du webhook : base_parametres/connexion, en https, hôte EXACTEMENT celui de n8n_url de reglages_maison/maison (sinon rien n'est envoyé), `redirect: 'error'` ;
 //  6. réponse de n8n : un 200 sans `ok: true` n'est jamais un succès ; un 401 : UN seul nouvel essai avec un ticket neuf ;
 //  7. journal : ni e-mail, ni ticket, ni adresse, ni contenu de facture, ni message de `pg` ;
@@ -19,7 +21,9 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, normaliserIban, synthese } from '../../partage/achats-controles.js';
 import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX, PHRASE_LIAISON_ARCHIVEE } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence } from '../../partage/achats-agences.js';
-import { normaliser, actionArchivage } from '../../partage/achats-logique.js';
+import { normaliser } from '../../partage/achats-logique.js';
+import { creerServiceAchatsBase, VOIES_ASSISTANT } from './achats-base.js';
+import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from '../../partage/achats-pastilles.js';
 import { verifierContenu, TAILLE_MAX_OCTETS, TAILLE_MIN_OCTETS, DELAI_MS, MESSAGE_INCERTAIN, MESSAGES as MESSAGES_UPLOAD, erreurDoublon, issueAjout, MESSAGE_DEJA_CONNUE } from '../../partage/achats-upload.js';
 
@@ -55,13 +59,22 @@ export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'mo
 export const COLONNES_CHANTIERS = ['id', 'nom', 'client', 'adresse', 'statut', 'code', 'archive'];
 export const COLONNES_AGENCES = ['id', 'fournisseur_id', 'siret', 'nom_agence', 'ville', 'actif', 'fusionne_dans'];
 export const COLONNES_FOURNISSEURS = ['id', 'siren', 'nom', 'statut'];
+/** PR A18 (migration 021) : l'e-mail saisi du fournisseur. Demandé SEULEMENT si la base a la colonne (catalogue) : une base sans 021 répond comme avant, sans erreur. */
+export const COLONNES_FOURNISSEURS_FACULTATIVES = Object.freeze(['email']);
 export const COLONNES_LIGNE = ['position', 'reference_fournisseur', 'designation', 'quantite', 'unite', 'prix_unitaire_ht', 'remise_pct', 'montant_ht', 'taux_tva'];
 /** Mode d'emploi de la base (migration 013, PR 2b du 27/11/2026) : le même que celui de l'écran ; la base fait foi. */
 export const COLONNES_MODE_OBJETS = ['objet', 'creer', 'phrase_sans_creer'];
 export const COLONNES_MODE_CHAMPS = ['objet', 'champ', 'categorie', 'modifiable', 'phrase_cadenas', 'archive_le'];
-export const COLONNES_IBANS = ['id', 'fournisseur_id', 'siren', 'iban', 'facture_id', 'moyen_verification', 'confirme_par', 'confirme_le', 'revoque_le', 'motif_revocation'];
+export const COLONNES_IBANS = ['id', 'fournisseur_id', 'siren', 'iban', 'facture_id', 'moyen_verification', 'confirme_par', 'confirme_le', 'revoque_le', 'motif_revocation', 'motif_revocation_type'];
+/** IBAN déclarés faux (migration 019, PR A15-1) : table absente tant que 019 n'est pas installée → liste vide, jamais une erreur. */
+export const COLONNES_IBANS_FAUX = ['id', 'fournisseur_id', 'siren', 'iban', 'reponse', 'declare_par', 'declare_le'];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Refus du service des Achats (codes de la base) → codes que l'outil archiver_facture_achat rendait déjà avant la PR A6 (inchangés pour l'assistant). */
+export const CODES_ARCHIVAGE = Object.freeze({
+  archivage_facture_non_decidee: 'facture_a_valider', archivage_deja_fait: 'deja_archivee', facture_introuvable: 'introuvable',
+  porte_non_branchee: 'pas_branchee', base_injoignable: 'base', erreur_base: 'base',
+});
 const CODE_SIMPLE = /^[a-z][a-z0-9_]{1,59}$/;
 
 /** Erreur lisible par l'assistant (le gestionnaire MCP rend son message tel quel : nom « Erreur… »). `code` : pour le journal et les tests ; `statut` : réponse de n8n. */
@@ -71,7 +84,7 @@ export class ErreurAchats extends Error {
 
 /** Lecteur d'UNE transaction : seulement les tables de LECTURES_ASSISTANT, colonnes nommées, tri obligatoire (les requêtes sont fabriquées par porte-requetes.js, jamais à la main). */
 export function lecteurAssistant(cx, catalogue) {
-  return async function lire(table, { colonnes, filtres = [], tri, limite = LIMITE_MAX, decalage = 0, compter = false }) {
+  const lire = async function lire(table, { colonnes, filtres = [], tri, limite = LIMITE_MAX, decalage = 0, compter = false }) {
     if (!LECTURES_ASSISTANT.includes(table)) throw new ErreurAchats('Lecture refusée pour cette table.', 'lecture_refusee');
     if (!Array.isArray(colonnes) || !colonnes.length) throw new ErreurAchats('Colonnes obligatoires.', 'colonnes');
     if (!Array.isArray(tri) || !tri.length) throw new ErreurAchats('Tri obligatoire.', 'tri');
@@ -86,7 +99,12 @@ export function lecteurAssistant(cx, catalogue) {
     }
     return { lignes, total };
   };
+  /** Vrai si la base a cette colonne (catalogue de la transaction) : pour une colonne ajoutée par une migration récente (A18 : fournisseurs.email). */
+  lire.aColonne = (table, colonne) => catalogue?.relations?.get(table)?.has(colonne) === true;
+  return lire;
 }
+/** Colonnes lues des fournisseurs : les colonnes de toujours, plus les facultatives que la base connaît. */
+const colonnesFournisseurs = (lire) => [...COLONNES_FOURNISSEURS, ...COLONNES_FOURNISSEURS_FACULTATIVES.filter((c) => typeof lire.aColonne === 'function' && lire.aColonne('fournisseurs', c))];
 
 /** Texte cherché dans un filtre « ilike » : les jokers et la barre oblique inverse tapés par l'assistant restent littéraux. */
 const motifContient = (texte) => `ilike.*${String(texte).replace(/[\\*%_]/g, (c) => `\\${c}`)}*`;
@@ -133,6 +151,8 @@ export function creerAssistantAchats({
   delaiDecisionMs = DELAI_DECISION_MS, delaiAjoutMs = DELAI_MS,
 }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
+  /** Service des Achats (PR A6) : mêmes injections que l'assistant ; il revérifie le compte autorisé (fermé par défaut) avant d'ouvrir la base. */
+  const achatsBase = creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
 
   /** Droits d'un compte autorisé : aujourd'hui tout (lire et écrire) ; demain, un rôle par compte se branche ici. */
   const droitsDe = () => ({ lire: true, ecrire: true });
@@ -174,7 +194,7 @@ export function creerAssistantAchats({
 
   // ———————————————————— lectures
 
-  /** Données des contrôles d'une facture, lues comme l'écran Examiner : même fournisseur (500 au plus), même IBAN ailleurs (50 au plus), IBAN confirmés ; null = incomplet (contrôle jamais vert). */
+  /** Données des contrôles d'une facture, lues comme l'écran Examiner : même fournisseur (500 au plus), même IBAN ailleurs (50 au plus), vérifications d'IBAN, IBAN déclarés faux ; null = incomplet (contrôle jamais vert). */
   async function lireContexteControles(lire, f) {
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const iban = f.iban_normalise ?? normaliserIban(f.extraction?.iban);
@@ -191,7 +211,17 @@ export function creerAssistantAchats({
     const ib = await lire('ibans_confirmes', { colonnes: COLONNES_IBANS, tri: ['confirme_le.desc', 'id'] });
     const ibans = ib.lignes.length >= LIMITE_MAX ? null : ib.lignes;
     const lignes = (await lire('lignes_facture', { colonnes: COLONNES_LIGNE, filtres: [['facture_id', `eq.${f.id}`]], tri: ['position'] })).lignes;
-    return { meme, ailleurs, ibans, lignes };
+    // Lu en dernier : une table absente est refusée AVANT toute requête (catalogue de la base), la transaction reste saine.
+    let faux = [];
+    try {
+      const r = await lire('ibans_faux', { colonnes: COLONNES_IBANS_FAUX, tri: ['declare_le.desc', 'id'] });
+      faux = r.lignes.length >= LIMITE_MAX ? null : r.lignes;
+    } catch (e) {
+      // Liste vide SEULEMENT si la table n'existe pas dans cette base (019 pas installée) ; toute autre panne fait échouer la lecture (jamais de vert).
+      if (!(e instanceof ErreurPorte && e.code === 'relation_inconnue')) throw e;
+      faux = [];
+    }
+    return { meme, ailleurs, ibans, lignes, faux };
   }
 
   async function lireUneFacture(lire, factureId, colonnes = COLONNES_FACTURE) {
@@ -211,7 +241,7 @@ export function creerAssistantAchats({
     const a = (await lire('etablissements_fournisseur', { colonnes: COLONNES_AGENCES, filtres: [['id', `eq.${id}`]], tri: ['id'], limite: 1 })).lignes[0];
     if (!a) return null;
     const fo = a.fournisseur_id && UUID.test(String(a.fournisseur_id))
-      ? (await lire('fournisseurs', { colonnes: COLONNES_FOURNISSEURS, filtres: [['id', `eq.${a.fournisseur_id}`]], tri: ['id'], limite: 1 })).lignes[0] ?? null
+      ? (await lire('fournisseurs', { colonnes: colonnesFournisseurs(lire), filtres: [['id', `eq.${a.fournisseur_id}`]], tri: ['id'], limite: 1 })).lignes[0] ?? null
       : null;
     return { ...a, fournisseur: fo };
   }
@@ -219,7 +249,10 @@ export function creerAssistantAchats({
   const chantierRendu = (c) => (c ? { id: c.id, nom: c.nom ?? null, client: c.client ?? null, adresse: c.adresse ?? null, statut: c.statut ?? null, code: c.code ?? null, archive: c.archive === true, accepteLesFactures: chantierAcceptable(c) } : null);
   const agenceRendue = (a) => (a ? {
     id: a.id, siret: a.siret ?? null, nomAgence: a.nom_agence ?? null, ville: a.ville ?? null, actif: a.actif === true, fusionneDans: a.fusionne_dans ?? null,
-    entreprise: a.fournisseur ? { id: a.fournisseur.id, nom: a.fournisseur.nom ?? null, siren: a.fournisseur.siren ?? null, statut: a.fournisseur.statut ?? null } : null,
+    entreprise: a.fournisseur ? {
+      id: a.fournisseur.id, nom: a.fournisseur.nom ?? null, siren: a.fournisseur.siren ?? null, statut: a.fournisseur.statut ?? null,
+      ...(typeof a.fournisseur.email === 'string' && a.fournisseur.email ? { email: a.fournisseur.email } : {}), // A18 : seulement s'il est rempli
+    } : null,
   } : null);
 
   /** Lien complet (10 minutes) vers le PDF, signé comme `signerLien` de la porte, servi par la porte (route `lien`). Jamais journalisé. */
@@ -274,7 +307,7 @@ export function creerAssistantAchats({
         ctx: await lireContexteControles(lire, facture),
       };
     });
-    const controles = controlerFacture(f, ctx.meme, ctx.ailleurs, ctx.lignes, ctx.ibans, null);
+    const controles = controlerFacture(f, ctx.meme, ctx.ailleurs, ctx.lignes, ctx.ibans, null, ctx.faux);
     const pdf = f.fichier_path ? await lienPdf(config, f.fichier_path) : { pdf: 'absent' };
     return {
       facture: { ...versCamel(f), archivee: !!f.archivee_le },
@@ -326,7 +359,7 @@ export function creerAssistantAchats({
   }
 
   async function lireToutesLesAgences(lire) {
-    const [ag, fo] = [await lire('etablissements_fournisseur', { colonnes: COLONNES_AGENCES, tri: ['id'] }), await lire('fournisseurs', { colonnes: COLONNES_FOURNISSEURS, tri: ['id'] })];
+    const [ag, fo] = [await lire('etablissements_fournisseur', { colonnes: COLONNES_AGENCES, tri: ['id'] }), await lire('fournisseurs', { colonnes: colonnesFournisseurs(lire), tri: ['id'] })];
     const parId = new Map(fo.lignes.map((x) => [x.id, x]));
     return { agences: ag.lignes.map((a) => ({ ...a, fournisseur: parId.get(a.fournisseur_id) ?? null })), tronque: ag.lignes.length >= LIMITE_MAX || fo.lignes.length >= LIMITE_MAX };
   }
@@ -435,7 +468,7 @@ export function creerAssistantAchats({
     if (chantierId && !chantier) throw new ErreurAchats('Chantier introuvable.', 'chantier_introuvable');
     if (chantier && !chantierAcceptable(chantier)) throw new ErreurAchats(phraseChantierFerme(chantier), 'chantier_ferme');
     // Alertes RECALCULÉES par le serveur, exactement comme l'écran (examiner.js : controlesDe + alertesDeDecision).
-    const controles = controlerFacture(f, ctx.meme, ctx.ailleurs, ctx.lignes, ctx.ibans, null);
+    const controles = controlerFacture(f, ctx.meme, ctx.ailleurs, ctx.lignes, ctx.ibans, null, ctx.faux);
     const nom = alerteNomFournisseur(f.fournisseur, agence.fournisseur?.nom);
     const alertes = nom ? [...alertesAffichees(controles), nom] : alertesAffichees(controles);
     if (alertes.length && !motifValide(motif ?? '')) {
@@ -459,16 +492,21 @@ export function creerAssistantAchats({
     return { ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? r.statut ?? 'refusee' };
   }
 
-  async function archiverFacture({ email, factureId, reserver = async () => {} }) {
+  /**
+   * Archiver (PR A6) : plus de ticket ni de webhook. Le contrôle du compte reste ICI (garde-fou 1), puis le service des Achats écrit dans la base avec la voie
+   * de l'assistant (qui = l'e-mail de la connexion, par où = assistant:claude, assistant:chatgpt ou assistant). La règle (« à valider », déjà archivée, introuvable)
+   * est celle de la base ; ses refus gardent les codes d'avant pour l'assistant (CODES_ARCHIVAGE).
+   */
+  async function archiverFacture({ email, factureId, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
-    const url = await adresseService('actions');
-    const f = await transaction(e, true, 'archiver', (lire) => lireUneFacture(lire, factureId, ['id', 'statut', 'archivee_le']));
-    const action = actionArchivage(f);
-    if (action === null) throw new ErreurAchats('Une facture « à valider » ne s\'archive pas : accepte-la ou refuse-la d\'abord.', 'facture_a_valider');
-    if (action === 'desarchiver') throw new ErreurAchats('Cette facture est déjà archivée.', 'deja_archivee');
-    await reserver();
-    await appelerWebhook(e, url, 'actions', { facture_id: f.id, action: 'archiver' }, 'archiver');
-    return { ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? f.statut, archivee: true };
+    if (!UUID.test(String(factureId))) throw new ErreurAchats(MESSAGE_INTROUVABLE, 'introuvable');
+    try {
+      await achatsBase.executer({ voie: VOIES_ASSISTANT.includes(voie) ? voie : 'assistant', email: e, avantEcriture: reserver }, { action: 'archiver_facture', facture_id: factureId });
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, CODES_ARCHIVAGE[err.code] ?? err.code);
+      throw err; // plafond du jeton (ErreurLimite) : tel quel
+    }
+    return { ok: true, factureId, statut: await relireStatut(e, factureId), archivee: true };
   }
 
   async function relierChantier({ email, factureId, chantierId, reserver = async () => {} }) {

@@ -117,6 +117,33 @@ describe('IBAN confirmés, favoris et actions', () => {
     expect(await creerDonnees({ client: fauxClient({ ibans_confirmes: ok([], { tronque: true }) }).client, actions: {} }).chargerIbansConfirmes()).toBeNull()
     expect(await creerDonnees({ client: fauxClient({ ibans_confirmes: new Error('x') }).client, actions: {} }).chargerIbansConfirmes()).toBeNull()
   })
+  test('A15-1 IBAN faux et type du retrait : base de la porte = demandés ; liste vide SEULEMENT pour 404 relation_inconnue (019 absente) ou 403 lecture_refusee (porte plus ancienne) ; tout autre échec ou lecture incomplète = null ; Supabase = rien demandé', async () => {
+    const lignes = [{ id: 'z1', iban: 'FR76', siren: '500000021', reponse: 'Pas son compte' }]
+    const porte = fauxClient({ ibans_faux: ok(lignes) })
+    const d = creerDonnees({ client: porte.client, actions: {} })
+    expect(await d.chargerIbansFaux()).toEqual(lignes)
+    await d.chargerIbansConfirmes()
+    expect(porte.appels.find((a) => a.table === 'ibans_faux').colonnes).toEqual(['id', 'fournisseur_id', 'siren', 'iban', 'reponse', 'declare_par', 'declare_le'])
+    expect(porte.appels.find((a) => a.table === TABLE_IBANS).colonnes.includes('motif_revocation_type')).toBe(true)
+    const statut = (n, codeServeur = null) => Object.assign(new Error('lecture'), { statut: n, codeServeur })
+    const lu = async (err) => creerDonnees({ client: fauxClient({ ibans_faux: err }).client, actions: {} }).chargerIbansFaux()
+    expect(await lu(statut(404, 'relation_inconnue'))).toEqual([])
+    expect(await lu(statut(403, 'lecture_refusee'))).toEqual([])
+    // Correction Fable (PR 803) : une panne d'accès n'est jamais prise pour « la table n'existe pas » (un IBAN faux repasserait au vert).
+    expect(await lu(statut(403, 'acces_refuse'))).toBeNull()
+    expect(await lu(statut(403))).toBeNull()
+    expect(await lu(statut(404, 'colonne_inconnue'))).toBeNull()
+    expect(await lu(statut(404))).toBeNull()
+    expect(await lu(statut(500))).toBeNull()
+    expect(await creerDonnees({ client: fauxClient({ ibans_faux: ok([], { tronque: true }) }).client, actions: {} }).chargerIbansFaux()).toBeNull()
+    const supa = fauxClient({ ibans_faux: ok(lignes) })
+    supa.client.estSupabase = () => true
+    const ds = creerDonnees({ client: supa.client, actions: {} })
+    expect(await ds.chargerIbansFaux()).toEqual([])
+    await ds.chargerIbansConfirmes()
+    expect(supa.appels.some((a) => a.table === 'ibans_faux')).toBe(false)
+    expect(supa.appels.find((a) => a.table === TABLE_IBANS).colonnes.includes('motif_revocation_type')).toBe(false)
+  })
   test('favoris : lister_favoris_os (chantier et entreprise seulement) et basculer_favori_os (genre et clé tels quels, renvoie l’état après)', async () => {
     const { client, rpc } = fauxClient({
       'rpc:lister_favoris_os': [{ genre: 'entreprise', cle: '500000021' }, { genre: 'chantier', cle: 'abc' }, { genre: 'agence', cle: '5000000210001' }, { genre: 'autre', cle: 'x' }, { genre: 'entreprise', cle: 5 }],

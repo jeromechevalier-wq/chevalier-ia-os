@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
-  DUREES, COURBE_ENTREE, VUES_APPLI, JOURS_ALERTE_IBAN, initiales, masquerIban, ibanLisible, sirenFacture, jourParis, changementIbanRecent, changementDansConfirmations, fournisseursDuVolet, fournisseurDeFacture, etatFournisseurFacture, motifChangementIban, MESSAGE_IBAN_RETIRE,
+  DUREES, COURBE_ENTREE, VUES_APPLI, JOURS_ALERTE_IBAN, initiales, masquerIban, ibanLisible, sirenFacture, jourParis, changementIbanRecent, changementDansConfirmations, fournisseursDuVolet, fournisseurDeFacture, etatFournisseurFacture, motifChangementIban, texteHistoriqueIban, MESSAGE_IBAN_RETIRE,
   verifierChantierFiche, verifierChantierCreation, corpsCreationChantier, STATUT_NOUVEAU_CHANTIER, champsChantierModifies, semaineIso, chiffresTableau, libelleMois, delaiLisible, bilanDuJour, texteBilan, correspond,
   preparerModeEmploi, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi, OBJET_DU_VOLET, titreAlerteIban, TITRE_ALERTE_IBAN,
 } from '../js/modules/achatsfactures/logique-appli.js';
 import { creerDonneesAppli } from '../js/modules/achatsfactures/donnees-appli.js';
+import { possibilites, corpsExact, corpsFaux, messageApres, reponseMax, creerGestesIban, avecBouton, RAISON_DEJA_VERIFIE, RAISON_FACTURES_NON_LUES, PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, RAISON_SANS_FACTURE, RAISON_DEJA_FAUX, RAISON_INVALIDE, RAISON_AILLEURS, RAISON_SUPABASE } from '../js/modules/achatscommun/gestes-iban.js';
 // Le TEST (pas l'écran) lit le module Chantiers : il vérifie que la copie de logique-appli.js reste identique à l'original.
 import { verifierChantier as verifierChantierOrigine, corpsCreationChantier as corpsCreationOrigine } from '../js/modules/achatschantiers/logique.js';
 
@@ -56,12 +57,12 @@ describe('7 IBAN changé récemment (confirmations d\'IBAN existantes, aucune ta
   });
   test('C3 changement d\'IBAN signalé : le motif ne contient jamais l\'IBAN entier, seulement sa forme masquée ; sans IBAN annoncé, rien de plus', () => {
     const motif = motifChangementIban('FR48 1027 8000 0100 0200 0000 001');
-    assert.equal(motif, 'Changement d’IBAN signalé depuis la fiche du fournisseur. Nouvel IBAN annoncé : FR48 •••• 0001.');
+    assert.equal(motif, 'signalé depuis la fiche du fournisseur. Nouvel IBAN annoncé : FR48 •••• 0001.'); // précédé de « Le fournisseur a changé d’IBAN : » (gestes-iban.js)
     assert.doesNotMatch(motif.replace(/\s/g, ''), /FR4810278000010002000000001/);
     assert.doesNotMatch(motif, /1027|8000|0200/);
-    assert.equal(motifChangementIban(''), 'Changement d’IBAN signalé depuis la fiche du fournisseur.');
-    assert.equal(motifChangementIban(null), 'Changement d’IBAN signalé depuis la fiche du fournisseur.');
-    assert.equal(MESSAGE_IBAN_RETIRE, 'Ancien IBAN retiré : le nouveau sera confirmé à la prochaine facture');
+    assert.equal(motifChangementIban(''), 'signalé depuis la fiche du fournisseur.');
+    assert.equal(motifChangementIban(null), 'signalé depuis la fiche du fournisseur.');
+    assert.equal(MESSAGE_IBAN_RETIRE, 'Ancien IBAN noté : le nouveau sera à vérifier à sa prochaine facture');
   });
 });
 
@@ -197,7 +198,7 @@ describe('lectures et actions du volet (faux client : aucune table nouvelle, seu
     const tables = {
       fournisseurs: [{ id: 'fo1', siren: '500000005', nom: 'Point Q Matériaux', statut: 'actif' }],
       etablissements_fournisseur: [{ id: 'ag1', fournisseur_id: 'fo1', siret: '50000000500008', nom_agence: 'Agence Nord', ville: 'Valmoran', actif: true, fusionne_dans: null }],
-      ibans_confirmes: [], factures: [], chantiers: [{ id: 'c2', nom: 'Zed', archive: false }, { id: 'c1', nom: 'Alpha', archive: true }],
+      ibans_confirmes: [], ibans_faux: [], factures: [], chantiers: [{ id: 'c2', nom: 'Zed', archive: false }, { id: 'c1', nom: 'Alpha', archive: true }],
       articles_fournisseur: [{ id: 'ar1', fournisseur_id: 'fo1', reference: 'R-1', designation: 'Ciment', unite: 'sac' }],
     };
     const client = { lire: async (table, options) => { lectures.push({ table, options }); if (panne.includes(table)) throw new Error('panne'); return { lignes: tables[table] ?? [], tronque: false, message: '' }; } };
@@ -211,10 +212,12 @@ describe('lectures et actions du volet (faux client : aucune table nouvelle, seu
     assert.equal(lu.agences.length, 1);
     assert.deepEqual(lu.ibans, []);
     for (const l of lectures) { assert.ok(Array.isArray(l.options.colonnes) && l.options.colonnes.length > 0 && !l.options.colonnes.includes('*'), l.table); assert.ok(l.options.tri?.length, l.table); }
-    assert.deepEqual([...new Set(lectures.map((l) => l.table))].sort(), ['chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs', 'ibans_confirmes']);
-    const panne = await faux({ panne: ['ibans_confirmes', 'factures'] }).d.lireFournisseurs();
+    assert.deepEqual([...new Set(lectures.map((l) => l.table))].sort(), ['chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs', 'ibans_confirmes', 'ibans_faux']);
+    assert.deepEqual(lu.faux, []);
+    const panne = await faux({ panne: ['ibans_confirmes', 'factures', 'ibans_faux'] }).d.lireFournisseurs();
     assert.equal(panne.ibans, null);
     assert.equal(panne.factures, null);
+    assert.equal(panne.faux, null); // IBAN faux illisibles : la fiche dit « Non lu » (jamais un IBAN vert sur une lecture incomplète)
     await assert.rejects(() => faux({ panne: ['fournisseurs'] }).d.lireFournisseurs());
   });
   test('3 chantiers non archivés seulement ; articles avec le nom de leur fournisseur', async () => {
@@ -222,20 +225,20 @@ describe('lectures et actions du volet (faux client : aucune table nouvelle, seu
     assert.deepEqual((await d.lireChantiers()).map((c) => c.id), ['c2']);
     assert.deepEqual(await d.lireArticles(), [{ id: 'ar1', fournisseur_id: 'fo1', reference: 'R-1', designation: 'Ciment', unite: 'sac', fournisseur: 'Point Q Matériaux' }]);
   });
-  test('6, 7, 8 et PC2 écritures : `creer_agence`, `creer_chantier` (statut « en préparation », code vide non envoyé), `revoquer_iban` (motif obligatoire), `modifier_chantier` (rien d\'envoyé si rien n\'a changé) ; jamais d\'identité dans le corps', async () => {
+  test('6, 7, 8 et PC2 écritures : `creer_agence`, `creer_chantier` (statut « en préparation », code vide non envoyé), « Le fournisseur a changé d’IBAN » (gestes communs, motif obligatoire), `modifier_chantier` (rien d\'envoyé si rien n\'a changé) ; jamais d\'identité dans le corps', async () => {
     const { d, appels } = faux();
     await d.creerFournisseur({ nom_fournisseur: ' Zinc et Fer ', siret: '500 000 021 00005', siren: '', nom_agence: 'Agence Sud', ville: 'Valmoran' });
     await d.creerChantier({ nom: ' Villa Fictive ', code: '', client: ' Client Fictif ', adresse: '' });
-    await d.revoquerIban('c1', ' IBAN remplacé depuis la fiche ');
-    await assert.rejects(() => d.revoquerIban('c1', 'x'), /3 à 500/);
-    await assert.rejects(() => d.revoquerIban('', 'motif correct'), /introuvable/);
+    await d.gestesIban().change('c1', ' IBAN remplacé depuis la fiche ');
+    await assert.rejects(() => d.gestesIban().change('c1', 'x'), /au moins 3 caractères/);
+    await assert.rejects(() => d.gestesIban().change('', 'motif correct'), /introuvable/);
     const origine = { id: 'c1', nom: 'Villa', code: 'CH-1', client: null, adresse: null };
     assert.equal(await d.enregistrerChantier(origine, { nom: 'Villa', code: 'CH-1', client: '', adresse: '' }), false);
     assert.equal(await d.enregistrerChantier(origine, { nom: 'Villa 2', code: 'CH-1', client: '', adresse: '' }), true);
     assert.deepEqual(appels, [
       { action: 'creer_agence', champs: { nom_fournisseur: 'Zinc et Fer', siret: '50000002100005', nom_agence: 'Agence Sud', ville: 'Valmoran' } },
       { action: 'creer_chantier', champs: { nom: 'Villa Fictive', statut: 'en_preparation', client: 'Client Fictif' } },
-      { action: 'revoquer_iban', champs: { id: 'c1', motif: 'IBAN remplacé depuis la fiche' } },
+      { action: 'revoquer_iban', champs: { id: 'c1', motif: 'Le fournisseur a changé d’IBAN : IBAN remplacé depuis la fiche' } }, // la couche des actions l'envoie à la porte `iban_change` (Cloud SQL)
       { action: 'modifier_chantier', champs: { id: 'c1', champs: { nom: 'Villa 2' } } },
     ]);
     assert.doesNotMatch(JSON.stringify(appels), /email|uid|utilisateur/);
@@ -410,11 +413,11 @@ describe('« + Chantier » dans le volet (PC1 à PC5)', () => {
     for (const c of SAISIES.slice(0, 2)) assert.deepEqual(corpsCreationChantier(c), corpsCreationOrigine(complet(c)));
   });
 
-  test('PC1 le « + » suit la liste active : « + Fournisseur », « + Chantier », jamais « + Article » ; vrai sans mode d’emploi ; la phrase de la base quand elle dit non', () => {
-    assert.match(volet, /const PLUS = \{ fournisseurs: \['nouveau-fournisseur', 'Fournisseur'\], chantiers: \['nouveau-chantier', 'Chantier'\] \};/);
+  test('PC1 / V8 le « + » suit la liste active : « + Fournisseur », « + Chantier », « + Article » (A18 : un article de référence, par une fenêtre) ; vrai sans mode d’emploi ; la phrase de la base quand elle dit non', () => {
+    assert.match(volet, /const PLUS = \{ fournisseurs: \['nouveau-fournisseur', 'Fournisseur'\], chantiers: \['nouveau-chantier', 'Chantier'\], articles: \['nouvel-article', 'Article'\] \};/);
     assert.match(volet, /plusSelonModeEmploi\(modeEmploi, OBJET_DU_VOLET\[quoi\], !!PLUS\[quoi\]\)/);
     assert.match(volet, /const sansPlus = \(quoi\) => \{ if \(!PLUS\[quoi\]\) return null;/);
-    assert.match(volet, /onclick: \(\) => ouvrirNouveau\(null, onglet\)/);
+    assert.match(volet, /onclick: \(\) => \(onglet === 'articles' \? void nouvelArticle\(\) : ouvrirNouveau\(null, onglet\)\)/);
     assert.doesNotMatch(volet, /appelerActionMetier/, 'aucune écriture directe dans le volet : tout passe par donnees-appli.js');
     const mode = preparerModeEmploi([{ objet: 'chantiers', creer: false, phrase_sans_creer: 'Phrase fictive.' }], []);
     assert.deepEqual(plusSelonModeEmploi(mode, 'chantiers', true), { montrer: false, phrase: 'Phrase fictive.' });
@@ -441,7 +444,7 @@ describe('« + Chantier » dans le volet (PC1 à PC5)', () => {
 describe('T1 alerte « IBAN changé récemment » cohérente avec le contrôle de la facture (essai réel du 28/11/2026)', () => {
   const fo = { confirmation: { iban: IBAN_B, confirme_le: '2026-11-25T09:00:00Z', revoque_le: null }, changement: { date: '2026-11-25T09:00:00Z', motif: '' } };
   test('T1 la facture porte l’IBAN confirmé à la main : le titre le dit et garde « Vérifie avant de payer »', () => {
-    const attendu = 'IBAN changé récemment : cette facture porte l’IBAN confirmé à la main le 25/11/2026. Vérifie avant de payer.';
+    const attendu = 'IBAN changé récemment : cette facture porte l’IBAN vérifié à la main le 25/11/2026. Vérifie avant de payer.';
     assert.equal(titreAlerteIban({ iban_normalise: IBAN_B }, fo), attendu);
     assert.equal(titreAlerteIban({ iban_normalise: null, extraction: { iban: 'fr14 2004 1010 0505 0001 3m02 606' } }, fo), attendu);
   });
@@ -452,12 +455,239 @@ describe('T1 alerte « IBAN changé récemment » cohérente avec le contrôle d
     assert.ok(volet.changement, 'la révocation récente de B donne bien l’alerte');
     const titre = titreAlerteIban({ iban_normalise: IBAN_A }, volet);
     assert.doesNotMatch(titre, /nouvel/i);
-    assert.equal(titre, 'IBAN changé récemment : cette facture porte l’IBAN confirmé à la main le 10/01/2026. Vérifie avant de payer.');
+    assert.equal(titre, 'IBAN changé récemment : cette facture porte l’IBAN vérifié à la main le 10/01/2026. Vérifie avant de payer.');
   });
   test('T1 autre IBAN, aucun IBAN lu ou aucune confirmation active : le titre d’alerte habituel', () => {
     assert.equal(titreAlerteIban({ iban_normalise: IBAN_A }, fo), TITRE_ALERTE_IBAN);
     assert.equal(titreAlerteIban({ iban_normalise: null }, fo), TITRE_ALERTE_IBAN);
     assert.equal(titreAlerteIban({ iban_normalise: IBAN_B }, { ...fo, confirmation: null }), TITRE_ALERTE_IBAN);
     assert.equal(TITRE_ALERTE_IBAN, 'IBAN changé récemment : vérifie avant de payer');
+  });
+});
+
+// PR A15-2 : la fiche fournisseur du volet (I13, I14) et le code commun des gestes IBAN (achatscommun/gestes-iban.js).
+describe('I13 / I14 fiche fournisseur du volet : ses IBAN avec leur état', () => {
+  const A = 'FR7630006000011234567890189';
+  const B = 'FR1420041010050500013M02606';
+  const fournisseurs = [{ id: 'fo1', siren: '500000005', nom: 'Fournisseur Exemple', statut: 'actif' }];
+  const factures = [
+    { id: 'fa1', fournisseur_siren: '500000005', iban_normalise: A, statut: 'acceptee', date_facture: '2026-11-01' },
+    { id: 'fa2', fournisseur_siren: '500000005', iban_normalise: B, statut: 'a_valider', date_facture: '2026-11-20' },
+    { id: 'fa3', fournisseur_siren: '500000005', iban_normalise: B, statut: 'refusee', date_facture: '2026-11-25' },
+  ];
+  const verif = { id: 'v1', fournisseur_id: 'fo1', siren: '500000005', iban: A, facture_id: 'fa1', confirme_le: '2026-11-02T10:00:00Z', revoque_le: null, motif_revocation: null };
+  test('I13a. l’IBAN montré est le dernier vérifié ; l’autre IBAN est suspect, avec sa facture NON refusée la plus récente ; « + 1 autre »', () => {
+    const [fo] = fournisseursDuVolet({ fournisseurs, ibans: [verif], faux: [], factures });
+    assert.equal(fo.ibansLus, true);
+    assert.equal(fo.montre.iban, A); assert.equal(fo.montre.etat, 'verifie'); assert.equal(fo.montre.verificationId, 'v1');
+    assert.equal(fo.ibans.length, 2);
+    const b = fo.ibans.find((x) => x.iban === B);
+    assert.equal(b.etat, 'suspect'); assert.equal(b.factureId, 'fa2'); assert.equal(b.raison, 'Ce n’est pas l’IBAN vérifié de ce fournisseur');
+    assert.deepEqual(fo.ibans.map((x) => x.etat), ['suspect', 'verifie']); // le plus à risque d'abord
+  });
+  test('I13b. sans vérification : l’IBAN montré est le plus récent vu, « IBAN à vérifier »', () => {
+    const [fo] = fournisseursDuVolet({ fournisseurs, ibans: [], faux: [], factures: factures.slice(0, 1) });
+    assert.equal(fo.montre.iban, A); assert.equal(fo.montre.etat, 'a_verifier'); assert.equal(fo.montre.factureId, 'fa1');
+  });
+  test('I13c. IBAN déclaré faux : « IBAN faux » ; vérifications OU IBAN faux illisibles : « Non lu » (jamais un IBAN vert sur une lecture incomplète)', () => {
+    const declare = { id: 'd1', fournisseur_id: 'fo1', siren: '500000005', iban: B, declare_le: '2026-11-21T10:00:00Z', reponse: 'Compte fermé' };
+    const [fo] = fournisseursDuVolet({ fournisseurs, ibans: [verif], faux: [declare], factures });
+    assert.equal(fo.ibans.find((x) => x.iban === B).etat, 'faux');
+    for (const lu of [{ ibans: null, faux: [] }, { ibans: [verif], faux: null }]) {
+      const [x] = fournisseursDuVolet({ fournisseurs, factures, ...lu });
+      assert.equal(x.ibansLus, false); assert.equal(x.montre, null); assert.deepEqual(x.ibans, []);
+    }
+  });
+  test('I14a. après « Le fournisseur a changé d’IBAN » : l’IBAN devient « Ancien IBAN », plus aucune vérification active', () => {
+    const retire = { ...verif, revoque_le: '2026-11-22T10:00:00Z', motif_revocation: 'Le fournisseur a changé d’IBAN : signalé depuis la fiche du fournisseur.' };
+    const [fo] = fournisseursDuVolet({ fournisseurs, ibans: [retire], faux: [], factures: factures.slice(0, 1) });
+    assert.equal(fo.confirmation, null);
+    assert.equal(fo.montre.etat, 'ancien'); assert.match(fo.montre.raison, /^Le fournisseur a changé d’IBAN le 22\/11\/2026/);
+  });
+  test('I14b. historique de la fiche (relecture Fable PR 808) : le texte suit l’état donné par etatIban (ancien IBAN, IBAN faux, vérification annulée)', () => {
+    const retire = (o) => ({ ...verif, revoque_le: '2026-11-22T10:00:00Z', ...o });
+    assert.equal(texteHistoriqueIban(verif), 'vérifié le 02/11/2026');
+    // Supabase (pas de colonne de type) : le début du motif.
+    assert.equal(texteHistoriqueIban(retire({ motif_revocation: 'Le fournisseur a changé d’IBAN : signalé.' })), 'ancien IBAN depuis le 22/11/2026');
+    assert.equal(texteHistoriqueIban(retire({ motif_revocation: 'IBAN faux : compte fermé' })), 'IBAN faux depuis le 22/11/2026');
+    assert.equal(texteHistoriqueIban(retire({ motif_revocation: 'Erreur de saisie' })), 'vérification annulée le 22/11/2026');
+    // Base de la porte (019) : la colonne de type.
+    assert.equal(texteHistoriqueIban(retire({ motif_revocation_type: 'iban_change' })), 'ancien IBAN depuis le 22/11/2026');
+    assert.equal(texteHistoriqueIban(retire({ motif_revocation_type: 'faux' })), 'IBAN faux depuis le 22/11/2026');
+    assert.equal(texteHistoriqueIban(retire({ motif_revocation_type: '' })), 'vérification annulée le 22/11/2026');
+  });
+  test('I14d. un IBAN déclaré faux n’est pas un « IBAN changé » : pas d’alerte orange (Supabase : motif « IBAN faux : » ; porte : type faux)', () => {
+    const retire = (o) => ({ ...verif, revoque_le: new Date(MAINTENANT.getTime() - 24 * 3600 * 1000).toISOString(), ...o });
+    assert.equal(changementDansConfirmations([retire({ motif_revocation: 'IBAN faux : compte fermé' })], MAINTENANT), null);
+    assert.equal(changementDansConfirmations([retire({ motif_revocation_type: 'faux' })], MAINTENANT), null);
+    assert.notEqual(changementDansConfirmations([retire({ motif_revocation: 'Le fournisseur a changé d’IBAN : signalé.' })], MAINTENANT), null);
+  });
+  test('I14c. factures illisibles : « L’IBAN est exact » grisé avec un message juste (pas « facture refusée »)', () => {
+    const [fo] = fournisseursDuVolet({ fournisseurs, ibans: [verif], faux: [], factures: null });
+    const x = fo.ibans.find((l) => l.iban === A);
+    assert.equal(x.facturesLues, false);
+    const cible = { fournisseurId: 'fo1', iban: A, etat: { etat: 'a_verifier' }, factureId: null, facturesLues: false };
+    assert.equal(possibilites(cible).exact.raison, RAISON_FACTURES_NON_LUES);
+    assert.equal(possibilites({ ...cible, facturesLues: true }).exact.raison, RAISON_SANS_FACTURE);
+  });
+});
+
+describe('gestes IBAN communs (achatscommun/gestes-iban.js)', () => {
+  const cible = (o = {}) => ({ fournisseurId: 'fo1', nom: 'Fournisseur Exemple', siren: '500000005', iban: 'FR7630006000011234567890189', etat: { etat: 'a_verifier', code: 'a_verifier', raison: null }, factureId: 'fa1', verificationId: null, ...o });
+  test('G1 possibilités : jamais un bouton voué au refus de la base, avec la raison', () => {
+    assert.deepEqual(possibilites(cible()), { exact: { ok: true, raison: null }, faux: { ok: true, raison: null } });
+    assert.equal(possibilites(cible({ factureId: null })).exact.raison, RAISON_SANS_FACTURE);
+    assert.equal(possibilites(cible({ etat: { etat: 'faux', code: 'declare_faux', raison: 'x' } })).faux.raison, RAISON_DEJA_FAUX);
+    assert.equal(possibilites(cible({ iban: 'FR7630006000011234567890188' })).exact.raison, RAISON_INVALIDE);
+    assert.equal(possibilites(cible({ etat: { etat: 'suspect', code: 'verifie_ailleurs', raison: 'x' } })).exact.raison, RAISON_AILLEURS);
+    assert.equal(possibilites(cible(), { supabase: true }).faux.raison, RAISON_SUPABASE);
+    assert.equal(possibilites(cible({ verificationId: 'v1' }), { supabase: true }).faux.ok, true);
+  });
+  test('G1b IBAN vérifié (relecture Fable PR 808) : le bouton est montré ; « L’IBAN est exact » grisé (« Cet IBAN est déjà vérifié. »), « L’IBAN est faux » actif, chez la porte comme chez Supabase', () => {
+    assert.equal(avecBouton('verifie'), true); assert.equal(avecBouton('suspect'), true); assert.equal(avecBouton('a_verifier'), true);
+    assert.equal(avecBouton('faux'), false); assert.equal(avecBouton('ancien'), false);
+    const v = cible({ etat: { etat: 'verifie', code: 'verifie', raison: null }, verificationId: 'v1' });
+    assert.deepEqual(possibilites(v), { exact: { ok: false, raison: RAISON_DEJA_VERIFIE }, faux: { ok: true, raison: null } });
+    assert.deepEqual(possibilites(v, { supabase: true }), { exact: { ok: false, raison: 'Cet IBAN est déjà vérifié.' }, faux: { ok: true, raison: null } });
+  });
+  test('G2b raison de 500 caractères (relecture Fable PR 808) : coupée à 120 dans le début ; une réponse de 200 caractères part ; total ≤ 500 ; la fenêtre reçoit la vraie limite', async () => {
+    const longue = cible({ etat: { etat: 'suspect', code: 'verification_annulee', raison: 'r'.repeat(500) } });
+    const max = reponseMax(longue, 'exact');
+    assert.ok(max >= 300, `il reste ${max} caractères`);
+    const c = corpsExact(longue, 'x'.repeat(200));
+    assert.ok(c.moyen_verification.length <= 500);
+    assert.match(c.moyen_verification, /^IBAN suspect \(r{119}…\) : x{200}$/);
+    assert.equal(corpsExact(longue, 'x'.repeat(max)).moyen_verification.length, 500);
+    assert.throws(() => corpsExact(longue, 'x'.repeat(max + 1)), new RegExp(`${max} caractères au plus`));
+    assert.equal(reponseMax(cible(), 'exact'), 500);
+    assert.equal(reponseMax(cible(), 'faux'), 500);
+    assert.equal(reponseMax(cible(), 'faux', { supabase: true }), 500 - 'IBAN faux : '.length);
+    // Chez Supabase, « L'IBAN est faux » d'un IBAN vérifié : revoquer_iban avec le motif « IBAN faux : … ».
+    const appels = [];
+    const g = creerGestesIban({ actions: { appelerActionMetier: async (nom, corps) => { appels.push([nom, corps]); return { ok: true }; } }, supabase: true });
+    await g.faux(cible({ etat: { etat: 'verifie', code: 'verifie', raison: null }, verificationId: 'v1' }), 'Compte fermé, dit le fournisseur');
+    assert.deepEqual(appels, [['revoquer_iban', { id: 'v1', motif: 'IBAN faux : Compte fermé, dit le fournisseur' }]]);
+  });
+  test('G2 corps : la réponse est obligatoire (3 à 500 caractères) ; un IBAN suspect garde sa raison devant la réponse', () => {
+    assert.deepEqual(corpsExact(cible(), '  Standard, numéro connu  '), { fournisseur_id: 'fo1', iban: 'FR7630006000011234567890189', facture_id: 'fa1', moyen_verification: 'Standard, numéro connu' });
+    assert.throws(() => corpsExact(cible(), 'ab'), /Qui as-tu appelé, et à quel numéro \? : écris au moins 3 caractères/);
+    assert.throws(() => corpsFaux(cible(), 'x'.repeat(501)), /500 caractères au plus/);
+    const s = corpsExact(cible({ etat: { etat: 'suspect', code: 'vu_ailleurs', raison: 'Cet IBAN apparaît aussi sur la facture d’un autre fournisseur' } }), 'Comptable du fournisseur');
+    assert.equal(s.moyen_verification, 'IBAN suspect (Cet IBAN apparaît aussi sur la facture d’un autre fournisseur) : Comptable du fournisseur');
+    assert.deepEqual(corpsFaux(cible({ factureId: null }), 'Le fournisseur dit que ce n’est pas son compte'), { fournisseur_id: 'fo1', iban: 'FR7630006000011234567890189', reponse: 'Le fournisseur dit que ce n’est pas son compte' });
+  });
+  test('G3 les mots du lexique', () => {
+    assert.equal(PHRASE_IBAN, 'L\'IBAN ne se tape pas ici : il est lu sur les factures, puis vérifié avec « J\'ai vérifié / J\'ai appelé » (L\'IBAN est exact, L\'IBAN est faux, Le fournisseur a changé d\'IBAN).');
+    assert.equal(LIBELLE_FENETRE, 'J’ai vérifié / J’ai appelé');
+    assert.equal(LIBELLE_CHANGE, 'Le fournisseur a changé d’IBAN');
+    assert.equal(messageApres({ geste: 'exact', resultat: { ok: true } }), 'IBAN vérifié');
+    assert.equal(messageApres({ geste: 'exact', resultat: { ok: true, existait: true } }), 'Cet IBAN était déjà vérifié');
+    assert.equal(messageApres({ geste: 'faux' }), 'IBAN faux : c’est noté');
+  });
+});
+
+// ─── PR A18 (migration 021) : fiche fournisseur (nom, e-mail), agences, articles de référence ───
+describe('V6 V7 V8 V10 A18 : logique et lectures des fiches modifiables', async () => {
+  const L = await import('../js/modules/achatsfactures/logique-appli.js');
+  test('V6 champsFournisseurModifies : seulement ce qui a changé ; l’e-mail compare la valeur SAISIE ; vidé = null ; contrôle du nom et de l’e-mail', () => {
+    const fo = { id: 'fo1', nom: 'Point Q Matériaux', emailSaisi: null, emailFacture: 'factures@pointq.exemple.test' };
+    assert.deepEqual(L.champsFournisseurModifies(fo, { nom: ' Point  Q Matériaux ', email: '' }), {}, 'rien n’a changé (espaces rangés, e-mail de la facture non recopié)');
+    assert.deepEqual(L.champsFournisseurModifies(fo, { nom: 'Point Q', email: 'compta@exemple.test' }), { nom: 'Point Q', email: 'compta@exemple.test' });
+    assert.deepEqual(L.champsFournisseurModifies({ ...fo, emailSaisi: 'compta@exemple.test' }, { email: '' }), { email: null });
+    assert.deepEqual(L.champsFournisseurModifies(fo, { email: 'compta@exemple.test' }), { email: 'compta@exemple.test' }, 'un champ cadenassé (absent de la saisie) n’est jamais envoyé');
+    assert.equal(L.verifierFournisseurFiche({ nom: '  ', email: '' }), 'Le nom est obligatoire.');
+    assert.equal(L.verifierFournisseurFiche({ nom: 'x'.repeat(201), email: '' }), 'Le nom est trop long (200 caractères au maximum).');
+    assert.equal(L.verifierFournisseurFiche({ nom: 'Point Q', email: 'pas-une-adresse' }), 'Cette adresse e-mail n’est pas valide.');
+    assert.equal(L.verifierFournisseurFiche({ nom: 'Point Q', email: 'compta@exemple.test' }), null);
+  });
+  test('V6 fournisseursDuVolet : e-mail saisi d’abord, sinon celui de la dernière facture ; emailsLus transmis', () => {
+    const base = { fournisseurs: [{ id: 'fo1', siren: '500000005', nom: 'Point Q' }], agences: [], ibans: [], faux: [], factures: [{ id: 'f1', fournisseur_siren: '500000005', date_facture: '2026-11-01', email_expediteur: 'factures@pointq.exemple.test' }] };
+    const [sans] = fournisseursDuVolet(base, MAINTENANT);
+    assert.deepEqual([sans.emailSaisi, sans.emailFacture, sans.email, sans.emailsLus], [null, 'factures@pointq.exemple.test', 'factures@pointq.exemple.test', false]);
+    const [avec] = fournisseursDuVolet({ ...base, emailsLus: true, fournisseurs: [{ ...base.fournisseurs[0], email: ' compta@exemple.test ' }] }, MAINTENANT);
+    assert.deepEqual([avec.emailSaisi, avec.email, avec.emailsLus], ['compta@exemple.test', 'compta@exemple.test', true]);
+  });
+  test('V7 agences : contrôle (SIRET de 14 chiffres, du SIREN du fournisseur, refusé sans SIREN ; sans SIRET, le nom) ; seulement ce qui a changé ; le SIRET rempli ne part jamais', () => {
+    const opt = { sirenFournisseur: '500000005' };
+    assert.equal(L.verifierAgence({ nom_agence: '', ville: 'Valmoran', siret: '' }, opt), 'Sans SIRET, indique le nom de l’agence.');
+    assert.equal(L.verifierAgence({ nom_agence: 'Agence', ville: '', siret: '123' }, opt), 'Le SIRET doit avoir 14 chiffres.');
+    assert.equal(L.verifierAgence({ nom_agence: 'Agence', ville: '', siret: '50000002100005' }, opt), 'Le SIRET doit commencer par le SIREN du fournisseur.');
+    assert.equal(L.verifierAgence({ nom_agence: 'Agence', ville: '', siret: '50000000500016' }, { sirenFournisseur: null }), 'Ce fournisseur n’a pas de SIREN connu : ajoute l’agence sans SIRET.');
+    assert.equal(L.verifierAgence({ nom_agence: '', ville: 'Valmoran', siret: '500 000 005 00016' }, opt), null);
+    assert.equal(L.verifierAgence({ nom_agence: '', ville: 'Valmoran', siret: '' }, { ...opt, siretSaisissable: false }), null, 'SIRET déjà rempli : l’agence reste identifiable');
+    const a = { id: 'ag1', siret: '50000000500008', nom_agence: 'Agence Nord', ville: 'Valmoran' };
+    assert.deepEqual(L.champsAgenceModifies(a, { nom_agence: 'Agence Nord', ville: ' Valmoran ', siret: '' }), {});
+    assert.deepEqual(L.champsAgenceModifies(a, { nom_agence: 'Agence Nord-Est', ville: '', siret: '50000000500099' }), { nom_agence: 'Agence Nord-Est', ville: null }, 'le SIRET rempli ne part jamais');
+    assert.deepEqual(L.champsAgenceModifies({ ...a, siret: null }, { nom_agence: 'Agence Nord', ville: 'Valmoran', siret: '500 000 005 00016' }), { siret: '50000000500016' });
+    assert.deepEqual(L.corpsAjoutAgence('fo1', { nom_agence: ' Agence  Sud ', ville: '', siret: '' }), { fournisseur_id: 'fo1', nom_agence: 'Agence Sud' });
+  });
+  test('V8 articles de référence : mêmes textes que l’écran Articles ; nom déjà pris (sans accents ni majuscules) ; sa propre fiche ne compte pas', () => {
+    const refs = [{ id: 'r1', nom: 'Ciment gris 35 kg' }, { id: 'r2', nom: 'Sable' }];
+    assert.equal(L.verifierNouvelleReference({ nom: ' ', unite: 'sac' }, refs), 'Écris un nom pour l’article de référence.');
+    assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: ' ' }, refs), 'Indique l’unité de référence (par exemple sac, kg, m2 ou u).');
+    assert.equal(L.verifierNouvelleReference({ nom: 'CIMENT  gris 35 KG', unite: 'sac' }, refs), 'Ce nom est déjà pris par un autre article de référence.');
+    assert.equal(L.verifierNouvelleReference({ nom: 'Ciment gris 35 kg' }, refs, 'r1'), null);
+    assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: 't' }, refs), null);
+  });
+  test('V8 referenceExistaitDeja (relecture Fable PR 809) : identifiant déjà lu avant l’envoi, ou relu avec une autre unité = existait ; nouveau = non', () => {
+    const avant = [{ id: 'r1', nom: 'Ciment', unite_reference: 'sac' }];
+    assert.equal(L.referenceExistaitDeja('r1', 'sac', avant, null), true);
+    assert.equal(L.referenceExistaitDeja('r9', 't', avant, [...avant, { id: 'r9', nom: 'Gravier', unite_reference: 'kg' }]), true, 'créé ailleurs entre-temps avec une autre unité');
+    assert.equal(L.referenceExistaitDeja('r9', ' T ', avant, [...avant, { id: 'r9', nom: 'Gravier', unite_reference: 't' }]), false);
+    assert.equal(L.referenceExistaitDeja('r9', 't', avant, null), false, 'relecture impossible : on ne devine pas');
+    assert.equal(L.referenceExistaitDeja(null, 't', avant, null), false);
+  });
+  function fauxClient({ supabase = false, emailAbsent = false } = {}) {
+    const lectures = []; const appels = [];
+    const tables = {
+      fournisseurs: [{ id: 'fo1', siren: '500000005', nom: 'Point Q', statut: 'actif', email: 'compta@exemple.test' }],
+      articles_reference: [{ id: 'r1', nom: 'Ciment', unite_reference: 'sac', actif: true }],
+    };
+    const client = {
+      estSupabase: () => supabase,
+      lire: async (table, options) => {
+        lectures.push({ table, colonnes: options.colonnes });
+        if (emailAbsent && options.colonnes.includes('email')) throw Object.assign(new Error('Colonne inconnue'), { statut: 400 });
+        return { lignes: (tables[table] ?? []).map((l) => Object.fromEntries(options.colonnes.map((c) => [c, l[c] ?? null]))), tronque: false };
+      },
+    };
+    const actions = { appelerActionMetier: async (action, champs) => { appels.push({ action, champs }); return { ok: true, article_reference_id: 'r9', agence_id: 'ag9' }; } };
+    return { d: creerDonneesAppli({ client, actions }), lectures, appels };
+  }
+  test('V10 e-mail lu à part : colonne absente (base sans 021) → la liste se lit quand même, emailsLus faux ; Supabase : jamais demandé', async () => {
+    const ok = fauxClient();
+    const lu = await ok.d.lireFournisseurs();
+    assert.equal(lu.emailsLus, true);
+    assert.equal(lu.fournisseurs[0].email, 'compta@exemple.test');
+    const absent = fauxClient({ emailAbsent: true });
+    const lu2 = await absent.d.lireFournisseurs();
+    assert.equal(lu2.fournisseurs.length, 1, 'pas d’erreur');
+    assert.equal(lu2.emailsLus, false);
+    assert.ok(!Object.hasOwn(lu2.fournisseurs[0], 'email'));
+    const supa = fauxClient({ supabase: true });
+    const lu3 = await supa.d.lireFournisseurs();
+    assert.equal(lu3.emailsLus, false);
+    assert.ok(!supa.lectures.some((l) => l.colonnes.includes('email')), 'Supabase : colonne jamais demandée');
+    assert.equal(supa.d.peutModifierFiches(), false);
+    assert.equal(ok.d.peutModifierFiches(), true);
+  });
+  test('V6 V7 V8 écritures : seulement ce qui a changé, actions de la porte ; articles de référence : corps identiques à ceux de l’écran Articles', async () => {
+    const { d, appels } = fauxClient();
+    const fo = { id: 'fo1', nom: 'Point Q', emailSaisi: null };
+    assert.equal(await d.enregistrerFournisseur(fo, { nom: 'Point Q', email: '' }), false);
+    assert.equal(await d.enregistrerFournisseur(fo, { nom: 'Point Q', email: 'compta@exemple.test' }), true);
+    assert.equal(await d.enregistrerAgence({ id: 'ag1', siret: '50000000500008', nom_agence: 'Nord', ville: 'Valmoran' }, { nom_agence: 'Nord', ville: 'Valmoran', siret: '' }), false);
+    await d.enregistrerAgence({ id: 'ag1', siret: null, nom_agence: 'Nord', ville: 'Valmoran' }, { nom_agence: 'Nord', ville: 'Valmoran', siret: '50000000500016' });
+    await d.ajouterAgence('fo1', { nom_agence: 'Sud', ville: 'Valmoran', siret: '' });
+    await d.creerReference(' Gravier  fin ', ' t ');
+    await d.renommerReference('r1', ' Ciment  gris ');
+    assert.deepEqual(appels, [
+      { action: 'modifier_fournisseur', champs: { id: 'fo1', champs: { email: 'compta@exemple.test' } } },
+      { action: 'modifier_agence', champs: { id: 'ag1', champs: { siret: '50000000500016' } } },
+      { action: 'ajouter_agence', champs: { fournisseur_id: 'fo1', nom_agence: 'Sud', ville: 'Valmoran' } },
+      { action: 'creer_article_reference', champs: { nom: 'Gravier fin', unite_reference: 't' } },
+      { action: 'renommer_reference', champs: { article_reference_id: 'r1', nom: 'Ciment gris' } },
+    ]);
+    assert.deepEqual(await d.lireReferences(), [{ id: 'r1', nom: 'Ciment', unite_reference: 'sac', actif: true }]);
   });
 });
