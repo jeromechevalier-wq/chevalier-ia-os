@@ -92,7 +92,7 @@ test('2 chaque changement du nom ou du logo écrit une ligne dans le journal (qu
   // Le titulaire ouvre le Journal : l'opération de l'autre compte, avec l'ancien et le nouveau nom.
   await deconnecterTout(page);
   await ouvrir(page, JEROME, 'journal');
-  const operation = page.locator('.tableau-journal tbody tr').filter({ hasText: 'nom ou logo de l’espace' });
+  const operation = page.locator('.tableau-journal tbody tr').filter({ hasText: 'identité de l’espace' });
   await expect(operation).toHaveCount(1);
   await expect(operation).toContainText('Charles');
   await capturer(page, info, '2-journal-liste');

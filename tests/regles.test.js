@@ -383,7 +383,7 @@ describe('Chantier 0 : les comptes viennent de la fiche reglages_maison/maison',
   test('RM-R3 la fiche « maison » ne se lit ni ne s\'écrit depuis un navigateur, même par Jérôme ; aucun document reglages_maison ne s\'écrit ; la liste est refusée', async () => {
     const jerome = contexte(JEROME);
     await assertFails(getDoc(doc(jerome, 'reglages_maison', 'maison')));
-    for (const id of ['maison', 'ecran', 'public', 'autre']) {
+    for (const id of ['maison', 'ecran', 'public', 'autre', 'identite']) { // identite (A7) : seulement sous sa forme et avec sa ligne de journal
       await assertFails(setDoc(doc(jerome, 'reglages_maison', id), { comptes_autorises: [JEROME, 'intrus@exemple.test'] }));
       await assertFails(deleteDoc(doc(jerome, 'reglages_maison', id)));
     }
@@ -583,6 +583,155 @@ describe('Chantier 0 : les comptes viennent de la fiche reglages_maison/maison',
     await assertFails(updateDoc(doc(contexte(JEROME), 'reglages_maison', 'maison'), { nom_espace: 'Nom' }));
     await assertFails(deleteDoc(doc(contexte(JEROME), 'reglages_maison', 'public')));
     await assertFails(setDoc(doc(contexte(JEROME), 'reglages_maison', 'nouveau'), { nom_espace: 'Nom' }));
+  });
+  // ---------------------------------------------------------------- A7 (30/11/2026) : identité légale de l'espace, document privé reglages_maison/identite
+  // Six textes (raison sociale, SIREN, adresse sur deux lignes, code postal, ville) + ligne_journal ; lu et écrit par les comptes de la maison seulement (décision de Jérôme du 30/11),
+  // chez Jérôme comme dans la maison d'un client ; chaque écriture porte sa ligne de journal et sa copie « avant / après » (six champs) dans le MÊME lot.
+  // Chaque refus change UNE seule chose par rapport à une écriture juste, et chaque bloc de refus finit par l'écriture juste, acceptée. Adresses et valeurs inventées.
+  const TITULAIRE = 'titulaire@exemple.test';
+  const INTRUS = 'intrus@exemple.test';
+  const CHAMPS_A7 = ['raison_sociale', 'siren', 'adresse_ligne1', 'adresse_ligne2', 'code_postal', 'ville'];
+  const VIDE_A7 = Object.fromEntries(CHAMPS_A7.map((c) => [c, '']));
+  const PLEIN_A7 = { raison_sociale: 'Menuiserie Exemple', siren: '123456782', adresse_ligne1: '1 rue de l’Exemple', adresse_ligne2: '', code_postal: '04000', ville: 'Ville Exemple' };
+  const ficheA7 = () => ecrireFiche({ ...FICHE_ESSAI, comptes_autorises: [TITULAIRE, AUTRE], comptes_jerome_seul: [TITULAIRE] });
+  const lireIdentite = async () => { let d; await env.withSecurityRulesDisabled(async (ctx) => { d = (await getDoc(doc(ctx.firestore(), 'reglages_maison', 'identite'))).data(); }); return d; };
+  /** Les six champs tels quels (absent = '') : la copie « après » suit la valeur écrite, même fausse (sinon c'est la copie qui ferait refuser, pas la borne). */
+  const six = (d) => Object.fromEntries(CHAMPS_A7.map((c) => [c, d && c in d ? d[c] : '']));
+  /** Écriture de l'identité comme l'écran la fait : le document, sa ligne crm_audit et sa copie crm_audit_avant dans le MÊME lot, justes par défaut.
+   *  `ligne` / `copie` remplacent des champs (undefined = retiré) ; `sansLigne`, `sansCopie` ; `id` : identifiant imposé ; `mode` 'set' (défaut) ou 'update' ;
+   *  `fiche` : autre document de reglages_maison ; `brut` : document écrit tel quel ; `db` : autre contexte (visiteur, e-mail non vérifié). */
+  const ident = async (email, valeurs, { ligne = {}, copie = {}, sansLigne = false, sansCopie = false, id, mode = 'set', fiche = 'identite', brut, db } = {}) => {
+    const base = db ?? contexte(email);
+    const idLigne = id ?? `ligneEssai${String(++numeroLigne).padStart(6, '0')}`;
+    const avant = six(await lireIdentite());
+    const lot = writeBatch(base);
+    const ref = doc(base, 'reglages_maison', fiche);
+    const donnees = brut ?? { ...valeurs, ligne_journal: idLigne };
+    if (mode === 'set') lot.set(ref, donnees); else lot.update(ref, donnees);
+    if (!sansLigne) {
+      lot.set(doc(base, 'crm_audit', idLigne), sansIndefinis({
+        operationId: idLigne, ordre: 1, acteur: email, jeton: 'ecran', via: 'ecran', outil: 'mon_espace_maison', collection: 'reglages_maison', docId: 'identite',
+        action: 'modifier', statut: 'succes', champsModifies: Object.keys(valeurs), parametresRecus: [], date: serverTimestamp(), ...ligne,
+      }));
+    }
+    if (!sansCopie) {
+      lot.set(doc(base, 'crm_audit_avant', idLigne), sansIndefinis({
+        operationId: idLigne, collection: 'reglages_maison', docId: 'identite', avant, apres: six({ ...avant, ...valeurs }), expireAt: Timestamp.now(), ...copie,
+      }));
+    }
+    return lot.commit();
+  };
+  test('A7-1 un compte de la maison (titulaire ou non) crée puis modifie l\'identité légale, la vide, la relit ; chez Jérôme (public sans nom) comme dans la maison d\'un client', async () => {
+    for (const fichePublic of [{ mode_crm: true }, { mode_crm: true, nom_espace: 'Espace exemple' }]) { // chez Jérôme, puis maison d'un client
+      await env.clearFirestore();
+      await ficheA7();
+      await poserPublic(fichePublic);
+      const absent = await assertSucceeds(getDoc(doc(contexte(AUTRE), 'reglages_maison', 'identite')));
+      assert.equal(absent.exists(), false, 'document absent : lisible (absent, pas refusé)');
+      await assertSucceeds(ident(AUTRE, PLEIN_A7), 'création par un compte qui n\'est pas titulaire');
+      const lu = await assertSucceeds(getDoc(doc(contexte(TITULAIRE), 'reglages_maison', 'identite')));
+      assert.deepEqual(six(lu.data()), PLEIN_A7);
+      await assertSucceeds(ident(TITULAIRE, { ...PLEIN_A7, ville: 'Autre Ville' }), 'modification par le titulaire');
+      await assertSucceeds(ident(AUTRE, VIDE_A7), 'tout vider (six textes vides)');
+      assert.deepEqual(six(await lireIdentite()), VIDE_A7);
+      await assertSucceeds(ident(AUTRE, PLEIN_A7), 'remplir après avoir vidé');
+      assert.deepEqual(await lirePublic(), fichePublic, '« public » ne bouge pas');
+    }
+  });
+  test('A7-2 forme refusée : champ en trop ou manquant, valeur non texte, SIREN ou code postal mal formés, textes trop longs, création partielle, suppression, liste ; rien dans public, ecran, maison, autre ; les bornes exactes passent', async () => {
+    await ficheA7();
+    await poserPublic({ mode_crm: true });
+    await assertFails(ident(AUTRE, { siren: '123456782' }, { brut: { siren: '123456782', ligne_journal: 'ligneEssaiPart001' }, id: 'ligneEssaiPart001' }), 'création partielle : refusé');
+    await assertFails(ident(AUTRE, { ...PLEIN_A7, autre: 'x' }, { copie: { apres: PLEIN_A7 } }), 'création avec un champ en trop : refusé');
+    await assertSucceeds(ident(AUTRE, PLEIN_A7), 'la même création, juste : acceptée');
+    const mauvais = [
+      ['champ en trop', { ...PLEIN_A7, autre: 'x' }], ['valeur non texte', { ...PLEIN_A7, ville: 42 }], ['valeur nulle', { ...PLEIN_A7, siren: null }],
+      ['SIREN de 8 chiffres', { ...PLEIN_A7, siren: '12345678' }], ['SIREN de 10 chiffres', { ...PLEIN_A7, siren: '1234567820' }], ['SIREN avec une lettre', { ...PLEIN_A7, siren: '12345678A' }],
+      ['SIREN avec des espaces', { ...PLEIN_A7, siren: '123 456 782' }], ['code postal de 4 chiffres', { ...PLEIN_A7, code_postal: '0400' }], ['code postal de 6 chiffres', { ...PLEIN_A7, code_postal: '040000' }],
+      ['raison sociale de 121 caractères', { ...PLEIN_A7, raison_sociale: 'x'.repeat(121) }], ['adresse de 121 caractères', { ...PLEIN_A7, adresse_ligne1: 'x'.repeat(121) }],
+      ['complément de 121 caractères', { ...PLEIN_A7, adresse_ligne2: 'x'.repeat(121) }], ['ville de 81 caractères', { ...PLEIN_A7, ville: 'x'.repeat(81) }],
+    ];
+    for (const [nom, v] of mauvais) await assertFails(ident(TITULAIRE, v, { copie: { apres: six(v) } }), `${nom} : refusé`);
+    const manquant = { ...PLEIN_A7 }; delete manquant.ville;
+    await assertFails(ident(TITULAIRE, manquant), 'set qui retire un champ : refusé');
+    await assertSucceeds(ident(TITULAIRE, { ...PLEIN_A7, raison_sociale: 'x'.repeat(120), adresse_ligne1: 'é'.repeat(120), adresse_ligne2: 'y'.repeat(120), ville: 'é'.repeat(80) }), 'bornes exactes (120 et 80) : acceptées');
+    await assertSucceeds(ident(TITULAIRE, { ...PLEIN_A7, siren: '', code_postal: '' }), 'SIREN et code postal vides : acceptés');
+    await assertFails(deleteDoc(doc(contexte(TITULAIRE), 'reglages_maison', 'identite')), 'suppression : refusé');
+    await assertFails(getDocs(collection(contexte(TITULAIRE), 'reglages_maison')), 'liste : refusé');
+    // Nulle part ailleurs : `public` (chez Jérôme puis maison d'un client), `ecran`, `maison`, `autre`.
+    await assertFails(ident(TITULAIRE, { siren: '123456782' }, { fiche: 'public', mode: 'update', ligne: { docId: 'public' } }), 'SIREN dans public chez Jérôme : refusé');
+    await poserPublic({ mode_crm: true, nom_espace: 'Espace exemple' });
+    await assertFails(ident(TITULAIRE, { siren: '123456782' }, { fiche: 'public', mode: 'update', ligne: { docId: 'public' } }), 'SIREN dans public d\'une maison : refusé');
+    await assertFails(ident(TITULAIRE, { adresse_ligne1: '1 rue de l’Exemple' }, { fiche: 'public', mode: 'update', ligne: { docId: 'public' } }), 'adresse dans public : refusé');
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'reglages_maison', 'ecran'), { personnes: [] }));
+    await assertFails(ident(TITULAIRE, { siren: '123456782' }, { fiche: 'ecran', mode: 'update' }), 'SIREN dans ecran : refusé');
+    for (const fiche of ['ecran', 'maison', 'autre']) await assertFails(ident(TITULAIRE, PLEIN_A7, { fiche }), `forme de l'identité écrite dans ${fiche} : refusé`);
+    await assertSucceeds(ident(TITULAIRE, PLEIN_A7), 'l\'écriture juste de identite passe toujours');
+  });
+  test('A7-3 compte hors de la fiche, e-mail non vérifié, visiteur : ni lecture ni écriture ; un compte retiré de la fiche perd les deux', async () => {
+    await ficheA7();
+    await poserPublic({ mode_crm: true });
+    await assertSucceeds(ident(AUTRE, PLEIN_A7), 'un compte de la fiche écrit');
+    await assertSucceeds(getDoc(doc(contexte(AUTRE), 'reglages_maison', 'identite')), 'et lit');
+    await assertFails(getDoc(doc(contexte(INTRUS), 'reglages_maison', 'identite')), 'compte hors de la fiche : lecture refusée');
+    await assertFails(ident(INTRUS, { ...PLEIN_A7, ville: 'Intrus' }), 'compte hors de la fiche : écriture refusée (ligne à son nom)');
+    await assertFails(getDoc(doc(contexte(AUTRE, false), 'reglages_maison', 'identite')), 'e-mail non vérifié : lecture refusée');
+    await assertFails(ident(AUTRE, { ...PLEIN_A7, ville: 'Non vérifié' }, { db: contexte(AUTRE, false) }), 'e-mail non vérifié : écriture refusée');
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'reglages_maison', 'identite')), 'visiteur : lecture refusée');
+    await assertFails(ident('', { ...PLEIN_A7, ville: 'Visiteur' }, { db: env.unauthenticatedContext().firestore() }), 'visiteur : écriture refusée');
+    await assertSucceeds(ident(AUTRE, { ...PLEIN_A7, ville: 'Toujours' }), 'le compte de la fiche écrit toujours');
+    await ecrireFiche({ ...FICHE_ESSAI, comptes_autorises: [TITULAIRE], comptes_jerome_seul: [TITULAIRE] });
+    await assertFails(getDoc(doc(contexte(AUTRE), 'reglages_maison', 'identite')), 'compte retiré : lecture refusée');
+    await assertFails(ident(AUTRE, { ...PLEIN_A7, ville: 'Retiré' }), 'compte retiré : écriture refusée');
+    await assertSucceeds(ident(TITULAIRE, { ...PLEIN_A7, ville: 'Titulaire' }), 'le compte resté dans la fiche écrit toujours');
+  });
+  test('A7-4 journal obligatoire : sans ligne ou sans copie, ligne fausse (auteur, fiche, outil, action, statut, date, canal, identifiant), copie fausse, « avant » inventé ou périmé : refusé ; public et sa ligne restent séparés', async () => {
+    await ficheA7();
+    await poserPublic({ mode_crm: true });
+    // À la création (document absent).
+    await assertFails(ident(AUTRE, PLEIN_A7, { sansLigne: true }), 'création sans ligne : refusé');
+    await assertFails(ident(AUTRE, PLEIN_A7, { sansCopie: true }), 'création sans copie : refusé');
+    await assertFails(setDoc(doc(contexte(AUTRE), 'reglages_maison', 'identite'), { ...PLEIN_A7, ligne_journal: 'ligneEssaiSeule01' }), 'document seul : refusé');
+    await assertFails(ident(AUTRE, PLEIN_A7, { copie: { avant: { ...VIDE_A7, ville: 'Inventée' } } }), 'création : « avant » qui invente une ancienne valeur : refusé');
+    await assertSucceeds(ident(AUTRE, PLEIN_A7), 'création juste : acceptée');
+    // Ligne fausse.
+    const lignesFausses = [
+      ['ligne au nom d\'un autre', { acteur: TITULAIRE }], ['ligne docId public', { docId: 'public' }], ['autre outil', { outil: 'creer_personne' }], ['autre action', { action: 'creer' }],
+      ['autre statut', { statut: 'echec' }], ['sans date', { date: undefined }], ['date fausse', { date: Timestamp.fromMillis(Date.UTC(2020, 0, 1)) }], ['autre canal', { via: 'mcp' }],
+      ['autre collection', { collection: 'crm_personnes' }], ['autre opération', { operationId: 'autreOperation01' }],
+    ];
+    for (const [nom, ligne] of lignesFausses) await assertFails(ident(AUTRE, { ...PLEIN_A7, ville: 'Ligne fausse' }, { ligne }), `${nom} : refusé`);
+    await assertFails(ident(AUTRE, { ...PLEIN_A7, ville: 'Identifiant court' }, { id: 'court' }), 'identifiant mal formé : refusé');
+    await assertFails(ident(AUTRE, { ...PLEIN_A7, ville: 'Sans ligne' }, { sansLigne: true }), 'modification sans ligne : refusé');
+    await assertFails(ident(AUTRE, { ...PLEIN_A7, ville: 'Sans copie' }, { sansCopie: true }), 'modification sans copie : refusé');
+    // Copie fausse.
+    const courant = six(await lireIdentite());
+    const sansVille = (o) => { const c = { ...o }; delete c.ville; return c; };
+    const apres = { ...PLEIN_A7, ville: 'Copie fausse' };
+    const copiesFausses = [
+      ['avant : un champ différent', { avant: { ...courant, ville: 'Faux' } }], ['avant : champ manquant', { avant: sansVille(courant) }], ['avant : champ en trop', { avant: { ...courant, mode_crm: true } }],
+      ['avant : ligne_journal recopié', { avant: { ...courant, ligne_journal: (await lireIdentite()).ligne_journal } }], ['avant : pas une carte', { avant: 'x' }],
+      ['après : un champ différent', { apres: { ...apres, ville: 'Faux' } }], ['après : champ manquant', { apres: sansVille(apres) }], ['après : champ en trop', { apres: { ...apres, x: '' } }],
+      ['docId public', { docId: 'public' }], ['d\'une autre opération', { operationId: 'autreOperation01' }], ['d\'une autre collection', { collection: 'crm_personnes' }],
+    ];
+    for (const [nom, copie] of copiesFausses) await assertFails(ident(AUTRE, apres, { copie }), `copie ${nom} : refusé`);
+    await assertFails(ident(AUTRE, apres, { id: 'ligneAvecJournal01', copie: { apres: { ...apres, ligne_journal: 'ligneAvecJournal01' } } }), 'copie après : ligne_journal recopié : refusé');
+    // « avant » périmé : un autre compte a enregistré entre-temps (l'écran avait lu l'ancien document).
+    const luParLEcran = six(await lireIdentite());
+    await assertSucceeds(ident(TITULAIRE, { ...PLEIN_A7, ville: 'Entre-temps' }), 'l\'autre compte enregistre');
+    await assertFails(ident(AUTRE, apres, { copie: { avant: luParLEcran } }), '« avant » périmé : refusé');
+    // Ligne déjà écrite, réutilisée sans nouvelle ligne.
+    await assertSucceeds(ident(AUTRE, { ...PLEIN_A7, ville: 'Identifiant imposé' }, { id: 'ligneReutilisee01' }));
+    await assertFails(updateDoc(doc(contexte(AUTRE), 'reglages_maison', 'identite'), { ville: 'Deux', ligne_journal: 'ligneReutilisee01' }), 'ligne réutilisée : refusé');
+    const lue = await assertSucceeds(getDoc(doc(contexte(TITULAIRE), 'crm_audit', 'ligneReutilisee01')));
+    assert.equal(lue.data().acteur, AUTRE);
+    assert.equal(lue.data().docId, 'identite');
+    // « public » d'une maison : sa ligne doit dire docId public, jamais identite ; et l'identité n'accepte pas une ligne et une copie de la forme de « public ».
+    await poserPublic({ mode_crm: true, nom_espace: 'Espace exemple' });
+    await assertFails(pub(AUTRE, { nom_espace: 'Nouveau' }, { ligne: { docId: 'identite' } }), 'public + ligne docId identite : refusé');
+    await assertSucceeds(pub(AUTRE, { nom_espace: 'Nouveau' }), 'public + sa ligne juste : accepté (règle existante intacte)');
+    await assertFails(ident(AUTRE, PLEIN_A7, { ligne: { docId: 'public' }, copie: { docId: 'public', avant: { nom_espace: 'Nouveau' }, apres: { nom_espace: 'Nouveau' } } }), 'identite avec la ligne et la copie de public : refusé');
+    await assertSucceeds(ident(AUTRE, { ...PLEIN_A7, ville: 'Fin' }), 'l\'écriture juste passe toujours');
   });
   test('RM-R4 « public » se lit par tous (même sans connexion) ; « ecran » seulement par les comptes de la fiche ; « autre » par personne', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
