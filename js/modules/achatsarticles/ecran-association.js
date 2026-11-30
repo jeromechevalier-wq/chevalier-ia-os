@@ -310,7 +310,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       // (c) EN DERNIER, la sortie des articles décochés (la fenêtre se ferme, les bandeaux « Annuler » prennent le relais).
       if (plan.sortir.length > 0) {
         faits = tousFaits;
-        const echec = await sortir(plan.sortir, { message, ids: tousFaits, dejaFait: resumeDejaFait(renomme, nbEcrits, nom), ecrit: plan.defaite ? null : ecritConfirme() });
+        const echec = await sortir(plan.sortir, { message, ids: tousFaits, dejaFait: resumeDejaFait(renomme, nbEcrits, nom), ecrit: plan.defaite ? null : ecritConfirme(), defaite: plan.defaite });
         if (echec !== null && actif) {
           confirmer = false; erreur = echec;
           // Certains articles sont sortis : on repart de l'état relu.

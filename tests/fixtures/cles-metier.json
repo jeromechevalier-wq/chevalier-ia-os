@@ -10,5 +10,8 @@
     "reference": { "modifiable": "non", "phrase": "La référence, la désignation et l'unité viennent des factures du fournisseur : elles ne se modifient pas." },
     "designation": { "modifiable": "non", "phrase": "La référence, la désignation et l'unité viennent des factures du fournisseur : elles ne se modifient pas." },
     "unite": { "modifiable": "non", "phrase": "La référence, la désignation et l'unité viennent des factures du fournisseur : elles ne se modifient pas." }
+  },
+  "chantiers": {
+    "code": { "modifiable": "non", "phrase": "Le code d'un chantier est donné à sa création ; ensuite il ne change jamais." }
   }
 }
