@@ -334,6 +334,8 @@ create temp table avant_rejeu as select (select count(*) from public.rapprocheme
 \ir ../migrations/038_suggestion_verrou_reference.sql
 -- 040 : tout rejeu va jusqu'à la DERNIÈRE migration qui redéfinit ces fonctions (040 les recopie de 038 avec le refus mémorisé).
 \ir ../migrations/040_refus_memorise.sql
+-- 042 : idem (042 recopie suggerer_groupe_rapprochement de 040 avec le balai).
+\ir ../migrations/042_balai_suggestions_seules.sql
 do $$
 declare f text;
 begin
@@ -349,11 +351,13 @@ select public.fermer_voie_n8n();
 set role porte;
 select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
 do $$ begin
+  -- 042 : R1 (où a1 était resté seule suggestion) a été désactivée par le balai d'un groupe plus haut : n8n suggère ici vers une référence neuve.
+  insert into g40 values ('RZ', public.creer_article_reference('Référence RZ MARQA', 'kg', 'alice-marqa@exemple.test'));
   perform pg_temp.robot('n8n');
-  perform public.suggerer_rapprochement(pg_temp.id('z1'), pg_temp.id('R1'), 1, 'n8n');
+  perform public.suggerer_rapprochement(pg_temp.id('z1'), pg_temp.id('RZ'), 1, 'n8n');
   perform pg_temp.doit_echouer(format('select public.suggerer_rapprochement(%L, %L, 1, %L)', pg_temp.id('z2'), pg_temp.id('ROFF2'), 'n8n'), 'reference_inactive');
   perform pg_temp.redevenir('porte', 'alice-marqa@exemple.test');
-  perform pg_temp.egal(pg_temp.ref_de('z1'), pg_temp.id('R1'), 'A81-6 : voie n8n fermée : n8n suggère encore');
+  perform pg_temp.egal(pg_temp.ref_de('z1'), pg_temp.id('RZ'), 'A81-6 : voie n8n fermée : n8n suggère encore');
   perform pg_temp.egal(pg_temp.ref_de('z2'), null::uuid, 'A81-6 : voie n8n fermée : référence désactivée toujours refusée');
   -- Un groupe de 2 reprend ROFF2 (désactivée), voie fermée : réactivée, journal signé par l'identité vérifiée, deux suggestions écrites et comptées.
   perform pg_temp.robot('n8n');
