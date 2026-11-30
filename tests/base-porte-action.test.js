@@ -11,7 +11,7 @@ import {
   MESSAGE_AILLEURS_SANS_FACTURE, RAISONS_ALERTE, actionDuRefus,
   creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_A_VALIDER, MESSAGE_DEJA_ARCHIVEE, MESSAGE_PAS_ARCHIVEE, MESSAGE_INTROUVABLE,
   MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN, MESSAGE_CLE_FIGEE, traduireErreurAchats, MESSAGE_ESSAI_RESERVE,
-  MESSAGE_FOURNISSEUR_EXISTE, MESSAGES_CREATION, reponseAnnuaire,
+  MESSAGE_FOURNISSEUR_EXISTE, MESSAGES_CREATION, reponseAnnuaire, MESSAGE_PERIODE_INCONNUE, MESSAGE_REGLAGE_PAR_ECRAN,
   FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_IBAN_FAUX_AILLEURS, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
 } from '../functions/src/base/achats-base.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
@@ -58,6 +58,7 @@ const FONCTIONS = [
   { nom: 'marquer_sans_equivalent', ensemble: false, composite: false, vide: false, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   // 043 (idée 13) : décider d'une hausse (rend l'identifiant de la décision).
   { nom: 'decider_hausse', ensemble: false, composite: false, vide: false, noms: ['p_article_fournisseur_id', 'p_decision', 'p_date_prix_vu', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'date', 'numeric', 'text', 'uuid'] },
+  { nom: 'regler_periode_achats', ensemble: false, composite: false, vide: false, noms: ['p_mois', 'p_qui', 'p_qui_id'], modes: [], types: ['integer', 'text', 'uuid'] }, // 044
   // A43 b (029) : défaire tout un groupe.
   { nom: 'defaire_groupe', ensemble: false, composite: false, vide: true, noms: ['p_article_reference_id', 'p_article_fournisseur_ids', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid[]', 'text', 'uuid'] },
   // A48 et A49 (028).
@@ -239,7 +240,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion',
-      'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5)');
+      'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'regler_periode_achats'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 044 : PE-P1 à PE-P5)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -1414,18 +1415,87 @@ describe('043 (idée 13) : décider d’une hausse par la porte (écran, assista
     const e1 = traduireErreurAchats(erreurPg('prix_change'), 'decider_hausse');
     assert.deepEqual([e1.statut, e1.code, e1.message], [409, 'prix_change', 'Le prix a changé depuis l’affichage : relis-le.']);
     const e2 = traduireErreurAchats(erreurPg('pas_en_hausse'), 'decider_hausse');
-    assert.deepEqual([e2.statut, e2.code, e2.message], [409, 'pas_en_hausse', 'Ce prix n’est plus en hausse sur 12 mois : recharge la page.']);
+    assert.deepEqual([e2.statut, e2.code, e2.message], [409, 'pas_en_hausse', 'Ce prix n’est plus en hausse sur la période : recharge la page.']);
     assert.equal(traduireErreurAchats(erreurPg('article_introuvable'), 'decider_hausse').statut, 404);
     assert.equal(traduireErreurAchats(erreurPg('decision_inconnue'), 'decider_hausse').statut, 400);
     assert.equal(traduireErreurAchats(erreurPg('qui_obligatoire'), 'decider_hausse').statut, 403);
     for (const code of ['prix_change', 'pas_en_hausse', 'article_introuvable']) assert.doesNotMatch(traduireErreurAchats(erreurPg(code), 'decider_hausse').message, /secrète|pg/);
   });
 
-  test('H-P5 les lectures : v_hausses_etat et v_decisions_hausses à l’écran ; v_hausses_etat et articles_fournisseur pour l’assistant ; v_hausses_a_traiter attend la PR du menu', () => {
-    for (const v of ['v_hausses_etat', 'v_decisions_hausses']) assert.ok(LECTURES_NAVIGATEUR.includes(v), v);
+  test('H-P5 les lectures : v_hausses_etat et v_decisions_hausses à l’écran ; v_hausses_etat et articles_fournisseur pour l’assistant ; 044 : v_hausses_a_traiter ouverte à l’écran (compteur du menu), pas à l’assistant', () => {
+    for (const v of ['v_hausses_etat', 'v_decisions_hausses', 'v_hausses_a_traiter']) assert.ok(LECTURES_NAVIGATEUR.includes(v), v);
     for (const v of ['v_hausses_etat', 'articles_fournisseur']) assert.ok(LECTURES_ASSISTANT.includes(v), v);
-    assert.ok(!LECTURES_NAVIGATEUR.includes('v_hausses_a_traiter'));
+    assert.ok(!LECTURES_ASSISTANT.includes('v_hausses_a_traiter'));
     assert.ok(!LECTURES_ASSISTANT.includes('decisions_hausses') && !LECTURES_NAVIGATEUR.includes('decisions_hausses'), 'la table elle-même : jamais lue en direct');
     assert.ok(FONCTIONS_ACHATSBASE.includes('decider_hausse'));
+  });
+});
+
+describe('044 (plan C8) : la période des Achats, réglée par l’écran seulement (jamais n8n ni un assistant)', () => {
+  const base = () => fausseBase((sql) => (/"regler_periode_achats"/.test(sql) ? { rows: [{ valeur: 12 }] } : { rows: [] }));
+  const appelDe = (b) => b.journal.find((j) => j.sql.includes('"regler_periode_achats"'));
+
+  test('PE-P1 l’écran règle 12 ou 24 : regler_periode_achats(mois, qui = e-mail vérifié), par où = ecran, rôle porte ; rend { ok: true }', async () => {
+    for (const mois of [12, 24]) {
+      const p = monter({ base: base() });
+      const r = await appeler(p, 'POST', '/action/regler_periode_achats', { entetes: NAV, corps: { periode_mois: mois } });
+      assert.equal(r.statut, 200, r.corps);
+      assert.deepEqual(r.json(), { ok: true });
+      assert.equal(p.base.sqls()[1], 'set local role porte');
+      assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+      const a = appelDe(p.base);
+      assert.match(a.sql, /"p_mois" => \$1::integer/);
+      assert.deepEqual(a.valeurs, [mois, 'lea@exemple.fr']);
+    }
+  });
+
+  test('PE-P2 mal formé : refusé 400 AVANT la base (6, 36, texte « 12 », 12.5, null, absent, clé en trop comme qui)', async () => {
+    for (const corps of [{ periode_mois: 6 }, { periode_mois: 36 }, { periode_mois: '12' }, { periode_mois: 12.5 }, { periode_mois: null }, {}, { periode_mois: 12, qui: 'pirate@exemple.test' }]) {
+      const p = monter();
+      const r = await appeler(p, 'POST', '/action/regler_periode_achats', { entetes: NAV, corps });
+      assert.equal(r.statut, 400, JSON.stringify(corps));
+      assert.equal(p.base.ouvertures.n, 0, JSON.stringify(corps));
+    }
+  });
+
+  test('PE-P3 n8n : refusé 403 (reglage_par_ecran) avant la base, par /action comme par /rpc ; un compte hors de la maison : refusé', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', '/action/regler_periode_achats', { entetes: N8N, corps: { periode_mois: 12 } });
+    assert.deepEqual([r.statut, r.json().code], [403, 'reglage_par_ecran']);
+    assert.equal(p.base.ouvertures.n, 0);
+    assert.ok(RPC_INTERDITES_N8N.includes('regler_periode_achats'));
+    const q = monter();
+    assert.equal((await appeler(q, 'POST', '/rest/v1/rpc/regler_periode_achats', { entetes: N8N, corps: { p_mois: 12 } })).statut, 403);
+    assert.equal(q.base.ouvertures.n, 0);
+    const autre = monter({ comptes: [] });
+    assert.equal((await appeler(autre, 'POST', '/action/regler_periode_achats', { entetes: NAV, corps: { periode_mois: 12 } })).statut, 403);
+    assert.equal(autre.base.ouvertures.n, 0);
+    const nav = monter();
+    assert.equal((await appeler(nav, 'POST', '/rest/v1/rpc/regler_periode_achats', { entetes: NAV, corps: { p_mois: 12 } })).statut, 403, 'l’écran passe par /action, jamais par /rpc');
+  });
+
+  test('PE-P4 un assistant (Claude, ChatGPT, autre), même avec un compte autorisé de la maison : refusé avant la base, plafond non consommé (l’assistant lit la période, ne la règle pas)', async () => {
+    for (const voie of ['assistant', 'assistant_claude', 'assistant_chatgpt']) {
+      const b = base();
+      let plafond = 0;
+      const s = creerServiceAchatsBase({ lireConfiguration: async () => CONFIG, ouvrirConnexion: b.ouvrir, estCompteAutorise: async () => true, comptesEssai: ['jerome@exemple.fr'] });
+      await assert.rejects(s.executer({ voie, email: 'jerome@exemple.fr', avantEcriture: async () => { plafond += 1; } }, { action: 'regler_periode_achats', periode_mois: 12 }),
+        { statut: 403, code: 'reglage_par_ecran', message: MESSAGE_REGLAGE_PAR_ECRAN }, voie);
+      assert.deepEqual([b.ouvertures.n, plafond], [0, 0], voie);
+    }
+  });
+
+  test('PE-P5 les refus de la base ont des phrases claires ; les lectures ouvertes (écran : cartes, réglage, à traiter ; assistant : cartes, réglage)', () => {
+    const e1 = traduireErreurAchats(erreurPg('periode_inconnue'), 'regler_periode_achats');
+    assert.deepEqual([e1.statut, e1.code, e1.message], [400, 'periode_inconnue', MESSAGE_PERIODE_INCONNUE]);
+    for (const code of ['reglage_par_ecran', 'reglage_par_fonction']) {
+      const e = traduireErreurAchats(erreurPg(code), 'regler_periode_achats');
+      assert.deepEqual([e.statut, e.code, e.message], [403, code, MESSAGE_REGLAGE_PAR_ECRAN]);
+    }
+    assert.equal(traduireErreurAchats(erreurPg('qui_obligatoire'), 'regler_periode_achats').statut, 403);
+    for (const v of ['v_hausses_a_traiter', 'v_hausses_cartes', 'v_reglages_achats']) assert.ok(LECTURES_NAVIGATEUR.includes(v), v);
+    for (const v of ['v_hausses_cartes', 'v_reglages_achats']) assert.ok(LECTURES_ASSISTANT.includes(v), v);
+    assert.ok(!LECTURES_NAVIGATEUR.includes('reglages_achats') && !LECTURES_ASSISTANT.includes('reglages_achats'), 'la table elle-même : jamais lue en direct');
+    assert.ok(FONCTIONS_ACHATSBASE.includes('regler_periode_achats'));
   });
 });

@@ -806,6 +806,45 @@ try {
     assert.equal(admin('select count(*) from public.decisions_hausses'), avant, 'rien n’est écrit');
     await propre();
   });
+  // ———————————————— 044 (plan C8) : la période des Achats (écran seulement), les cartes et le réglage se lisent par la porte
+  await verifier('PE-R1 écran : v_reglages_achats (24 sans réglage), v_hausses_cartes et v_hausses_a_traiter se lisent par la porte ; la table reglages_achats jamais en direct', async () => {
+    const g = await appel('GET', '/rest/v1/v_reglages_achats?select=periode_mois&order=periode_mois', NAV('lea'));
+    assert.deepEqual([g.statut, g.json], [200, [{ periode_mois: 24 }]], JSON.stringify(g.json));
+    const c = await appel('GET', '/rest/v1/v_hausses_cartes?select=article_fournisseur_id,periode_mois,quantite_periode,surcout_an&order=article_fournisseur_id', NAV('lea'));
+    assert.equal(c.statut, 200, JSON.stringify(c.json));
+    assert.ok(Array.isArray(c.json) && c.json.every((l) => l.periode_mois === 24), JSON.stringify(c.json.slice(0, 3)));
+    const t = await appel('GET', '/rest/v1/v_hausses_a_traiter?select=article_fournisseur_id&order=article_fournisseur_id', NAV('lea'));
+    assert.equal(t.statut, 200, JSON.stringify(t.json));
+    assert.notEqual((await appel('GET', '/rest/v1/reglages_achats?select=id&order=id', NAV('lea'))).statut, 200);
+    await propre();
+  });
+  await verifier('PE-R2 écran : /action/regler_periode_achats 12 → la base écrit (qui, par où = ecran, journal « creation »), la vue dit 12 ; 24 → journal « modification » ; 36 → 400, rien ne change', async () => {
+    const r = await appel('POST', '/action/regler_periode_achats', NAV('lea'), { periode_mois: 12 });
+    assert.deepEqual([r.statut, r.json], [200, { ok: true }], JSON.stringify(r.json));
+    const id = admin(`select id from public.reglages_achats where espace_id = '${espace}'`);
+    assert.equal(admin(`select periode_mois || '|' || modifie_par || '|' || par_ou from public.reglages_achats where id = '${id}'`), '12|lea@exemple.fr|ecran');
+    assert.equal(dernierJournal('reglages_achats', id), 'creation|lea@exemple.fr|ecran');
+    const g = await appel('GET', '/rest/v1/v_reglages_achats?select=periode_mois&order=periode_mois', NAV('lea'));
+    assert.deepEqual(g.json, [{ periode_mois: 12 }]);
+    const r2 = await appel('POST', '/action/regler_periode_achats', NAV('lea'), { periode_mois: 24 });
+    assert.equal(r2.statut, 200, JSON.stringify(r2.json));
+    assert.equal(dernierJournal('reglages_achats', id), 'modification|lea@exemple.fr|ecran');
+    const mauvais = await appel('POST', '/action/regler_periode_achats', NAV('lea'), { periode_mois: 36 });
+    assert.deepEqual([mauvais.statut, mauvais.json.code], [400, 'demande_invalide'], JSON.stringify(mauvais.json));
+    assert.equal(admin(`select periode_mois from public.reglages_achats where id = '${id}'`), '24');
+    await propre();
+  });
+  await verifier('PE-R3 n8n : /action/regler_periode_achats 403 reglage_par_ecran avant la base, /rpc 403 ; assistants (service appelé directement) : 403, rien ne change', async () => {
+    const avant = admin('select count(*) || \'|\' || coalesce(max(periode_mois)::text, \'\') from public.reglages_achats');
+    const n = await appel('POST', '/action/regler_periode_achats', N, { periode_mois: 12 });
+    assert.deepEqual([n.statut, n.json.code], [403, 'reglage_par_ecran'], JSON.stringify(n.json));
+    assert.equal((await appel('POST', '/rest/v1/rpc/regler_periode_achats', N, { p_mois: 12, p_qui: 'n8n' })).statut, 403);
+    for (const voie of ['assistant_claude', 'assistant_chatgpt', 'assistant']) {
+      await assert.rejects(achats.executer({ voie, email: 'lea@exemple.fr' }, { action: 'regler_periode_achats', periode_mois: 12 }), { statut: 403, code: 'reglage_par_ecran' }, voie);
+    }
+    assert.equal(admin('select count(*) || \'|\' || coalesce(max(periode_mois)::text, \'\') from public.reglages_achats'), avant, 'rien ne change');
+    await propre();
+  });
   await verifier('A1-6 n8n : les gestes d’une personne refusés par /action (403 personne_obligatoire), rien n’est écrit ; decider_facture refusée par /rpc', async () => {
     for (const [action, corps] of [['accepter_facture', { facture_id: a1.f2, etablissement_id: a1.ag }], ['refuser_facture', { facture_id: a1.f2, motif: 'Refus par n8n' }],
       ['rouvrir_facture', { facture_id: a1.f1, motif: 'Rouvrir par n8n' }], ['relier_chantier', { facture_id: a1.f1, chantier_id: idA }],

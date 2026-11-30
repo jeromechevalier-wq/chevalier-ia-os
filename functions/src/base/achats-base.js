@@ -42,6 +42,9 @@ export const MESSAGE_DEJA_ARCHIVEE = 'Cette facture est déjà archivée.';
 export const MESSAGE_PAS_ARCHIVEE = 'Cette facture n\'est pas archivée.';
 export const MESSAGE_INTROUVABLE = 'Facture introuvable.';
 export const MESSAGE_PERSONNE = 'Ce geste demande une personne.';
+/** 044 : la période des Achats. */
+export const MESSAGE_PERIODE_INCONNUE = 'Période inconnue : 12 ou 24 mois.';
+export const MESSAGE_REGLAGE_PAR_ECRAN = 'La période des achats se règle seulement depuis l’écran Réglages des Achats.';
 // A17 (migration 020) : une clé métier sous cadenas (SIRET d'une agence déjà rempli, article du fournisseur, SIREN connu). La colonne (hint de la base) n'est jamais montrée.
 export const MESSAGE_CLE_FIGEE = 'Ce champ ne change plus après sa création.';
 // A40 (décision de Jérôme du 29/11/2026) : le code d'un chantier (CH-0001…) est donné par la base et ne change jamais. La porte refuse la clé `code` de
@@ -383,7 +386,15 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ article_fournisseur_id: 'uuid', decision: 'decision_hausse', date_prix_dernier: 'date', prix_dernier: 'prix' }),
     args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id, p_decision: d.decision, p_date_prix_vu: d.date_prix_dernier, p_prix_vu: d.prix_dernier }),
   }),
+  // 044 (plan C8) : la période des Achats (12 ou 24 mois), réglée depuis l'écran Réglages par un compte de la maison. `ecranSeulement` : toute autre voie
+  // (n8n, assistants) est refusée AVANT la base ; la base refait le contrôle (app.par_ou = 'ecran'). Rien de rendu : l'écran relit v_reglages_achats.
+  regler_periode_achats: Object.freeze({
+    fonction: 'regler_periode_achats', personne: true, ecranSeulement: true,
+    cles: Object.freeze({ periode_mois: 'periode' }), args: (d) => ({ p_mois: d.periode_mois }),
+  }),
 });
+/** 044 : les périodes possibles des Achats, en mois (liste fermée de la base, liste_periodes_mois()). */
+export const PERIODES_ACHATS = Object.freeze([12, 24]);
 /** 043 : les décisions possibles sur une hausse (liste fermée de la base, liste_decisions_hausse()). */
 export const DECISIONS_HAUSSE = Object.freeze(['acceptee', 'a_negocier', 'changer_fournisseur']);
 /** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null ; A41 : `essai` est un booléen (vrai ou faux, rien d'autre).
@@ -424,6 +435,8 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'date') return dateExiste(v);
   if (sorte === 'prix') return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1_000_000_000;
   if (sorte === 'decision_hausse') return typeof v === 'string' && DECISIONS_HAUSSE.includes(v);
+  // 044 : une période des Achats (un nombre entier de la liste fermée, jamais un texte).
+  if (sorte === 'periode') return Number.isInteger(v) && PERIODES_ACHATS.includes(v);
   if (sorte === 'coefficient') return typeof v === 'number' && Number.isFinite(v) && v >= 0.000001 && v <= 1_000_000;
   if (sorte === 'alertes') return alertesPermises(v);
   if (sorte === 'champs_libres') return champsLibres(v);
@@ -496,10 +509,16 @@ const DETAILS_PAR_ACTION = Object.freeze({
   }),
   // 043 (idée 13) : décider d'une hausse. Le prix a bougé entre l'affichage et le clic : la personne relit avant de décider.
   decider_hausse: Object.freeze({
-    pas_en_hausse: [409, 'Ce prix n’est plus en hausse sur 12 mois : recharge la page.'],
+    pas_en_hausse: [409, 'Ce prix n’est plus en hausse sur la période : recharge la page.'],
     prix_change: [409, 'Le prix a changé depuis l’affichage : relis-le.'],
     article_introuvable: [404, 'Cet article n’existe pas (ou plus) : recharge la page.'],
     decision_inconnue: [400, 'Décision inconnue : Acceptée, À négocier ou Changer de fournisseur.'],
+  }),
+  // 044 : la période des Achats.
+  regler_periode_achats: Object.freeze({
+    periode_inconnue: [400, MESSAGE_PERIODE_INCONNUE],
+    reglage_par_ecran: [403, MESSAGE_REGLAGE_PAR_ECRAN],
+    reglage_par_fonction: [403, MESSAGE_REGLAGE_PAR_ECRAN],
   }),
 });
 
@@ -617,6 +636,8 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     // A40 : un champ qui ne change jamais (le code d'un chantier) est refusé ici, même s'il porte la valeur actuelle.
     if (def.champsFiges && Object.keys(d.champs).some((k) => def.champsFiges.includes(k))) refuser(new ErreurPorte(409, 'chantier_code_fige', MESSAGE_CODE_CHANTIER_FIGE));
     // Les gestes d'une personne (IBAN, décisions, rapprochements) : jamais par n8n (la base exige un e-mail dans confirme_par, decide_par, valide_par…).
+    // 044 : un réglage de l'écran (la période des Achats) : jamais par n8n ni par un assistant, avant la base.
+    if (def.ecranSeulement && appelant.voie !== 'navigateur') refuser(new ErreurPorte(403, 'reglage_par_ecran', MESSAGE_REGLAGE_PAR_ECRAN));
     if (def.personne && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));
     // A66 : une clé facultative pour la forme ('uuid?') mais obligatoire pour l'action : refus avec son propre code, avant la base.
     if (def.obligatoires) {

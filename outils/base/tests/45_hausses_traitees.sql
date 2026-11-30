@@ -23,6 +23,8 @@
 --        après l'autre (verrou consultatif) : une seule en cours, l'autre archivée, jamais d'erreur d'unicité.
 -- H-2 bis : « la fenêtre de 12 mois a glissé au-delà du prix décidé » (date_premier > date_vue) : une vieille décision posée à la main, puis annulée.
 \ir aides.inc
+-- La fenêtre de 12 mois de ce test : la période des Achats (044, 24 mois sans réglage) est réglée à 12 dans les trois espaces.
+select pg_temp.regler_periode(e, 12) from unnest(array['espace-a', 'espace-b', 'espace-c']) e;
 set lock_timeout = '20s';
 set statement_timeout = '120s';
 
@@ -446,6 +448,20 @@ begin
   raise notice 'H-12 : decider_hausse en % ms', v_ms;
   if v_ms >= 1000 then raise exception 'H-12 : decider_hausse trop lente (% ms, attendu < 1000)', v_ms; end if;
 end $$;
+-- 044 : les mêmes lectures sur 24 mois (la période par défaut), et les cartes (v_hausses_cartes).
+select pg_temp.regler_periode('espace-c', 24);
+do $$
+declare v_ms numeric;
+begin
+  perform pg_temp.egal(public.periode_mois(), 24, 'H-12 : période de 24 mois');
+  v_ms := pg_temp.duree('select * from public.v_hausses_a_traiter');
+  raise notice 'H-12 : v_hausses_a_traiter sur 24 mois en % ms', v_ms;
+  if v_ms >= 500 then raise exception 'H-12 : v_hausses_a_traiter sur 24 mois trop lente (% ms, attendu < 500)', v_ms; end if;
+  v_ms := pg_temp.duree('select * from public.v_hausses_cartes');
+  raise notice 'H-12 : v_hausses_cartes sur 24 mois en % ms', v_ms;
+  if v_ms >= 500 then raise exception 'H-12 : v_hausses_cartes sur 24 mois trop lente (% ms, attendu < 500)', v_ms; end if;
+end $$;
+select pg_temp.regler_periode('espace-c', 12);
 reset role;
 
 -- ------------------------------------------------------------------ H-13 : rejeu, retour arrière, rejeu
@@ -455,6 +471,8 @@ create temp table avant_rejeu as
          md5(pg_get_functiondef('public.decider_hausse(uuid, text, date, numeric, text, uuid)'::regprocedure)) as f;
 \ir ../migrations/043_hausses_traitees.sql
 \ir ../migrations/043_hausses_traitees.sql
+-- 043 rejouée seule remet 12 mois en dur : tout rejeu va jusqu'à la dernière migration (044).
+\ir ../migrations/044_periode_achats.sql
 select pg_temp.droits_h45();
 do $$ begin
   perform pg_temp.egal((select (select count(*) from public.decisions_hausses) = n from avant_rejeu), true, 'H-13 : 043 rejouée n''écrit rien');
@@ -464,6 +482,7 @@ do $$ begin
 end $$;
 -- pg_temp.etat rend le type de la vue : retirée avant le retour arrière (sinon « drop view » refuse).
 drop function pg_temp.etat(text);
+\ir ../scripts/044-revenir.sql
 \ir ../scripts/043-revenir.sql
 do $$ begin
   perform pg_temp.egal(to_regclass('public.v_hausses_etat') is null and to_regclass('public.v_hausses_a_traiter') is null and to_regclass('public.v_decisions_hausses') is null,
@@ -477,6 +496,7 @@ do $$ begin
 end $$;
 \ir ../scripts/043-revenir.sql
 \ir ../migrations/043_hausses_traitees.sql
+\ir ../migrations/044_periode_achats.sql
 select pg_temp.droits_h45();
 do $$ begin
   perform pg_temp.egal((select md5(pg_get_viewdef('public.v_hausses_etat'::regclass) || pg_get_viewdef('public.v_hausses_a_traiter'::regclass) || pg_get_viewdef('public.v_decisions_hausses'::regclass))

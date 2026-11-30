@@ -114,12 +114,20 @@ export function lecteurAssistant(cx, catalogue) {
  * la vue (036 pas installée : réponse d'avant, sans le champ `test`). Lu en DERNIER dans la transaction : une vue absente est vue dans le catalogue, avant toute requête.
  */
 export const VUE_FACTURES_TEST = 'v_factures_test';
-/** 043 (idée 13) : la vue des hausses de prix (12 mois), ses colonnes lues par l'assistant, ses filtres. Sans la vue (043 pas installée) : un message. */
+/** 043 (idée 13) : la vue des hausses de prix (sur la période de l'espace depuis 044, 24 mois par défaut), ses colonnes lues par l'assistant, ses filtres.
+ *  Sans la vue (043 pas installée) : un message. */
 export const VUE_HAUSSES = 'v_hausses_etat';
 export const COLONNES_HAUSSES = Object.freeze(['article_fournisseur_id', 'date_premier', 'date_dernier', 'prix_premier', 'prix_dernier', 'variation_pct', 'article_reference_id',
   'coefficient', 'a_traiter', 'decision', 'decide_par', 'decide_le', 'prix_decision', 'date_prix_decision']);
 export const FILTRES_HAUSSES = Object.freeze(['a_traiter', 'sans_decision', 'acceptee', 'a_negocier', 'changer_fournisseur', 'toutes']);
 export const MESSAGE_HAUSSES_ABSENTES = 'Les décisions sur les hausses ne sont pas encore installées dans la base de cette maison.';
+/** 044 (plan C8) : la période des Achats de l'espace (une ligne) ; sans la vue (044 pas posée), la fenêtre de la base est encore de 12 mois. */
+export const VUE_REGLAGES_ACHATS = 'v_reglages_achats';
+export const PERIODE_SANS_REGLAGE = 12;
+/** 044 : les chiffres des cartes calculés par la base : volumes de la période, moins cher du groupe, écart et surcoût sur un an. Sans la vue : rien en plus. */
+export const VUE_HAUSSES_CARTES = 'v_hausses_cartes';
+export const COLONNES_HAUSSES_CARTES = Object.freeze(['article_fournisseur_id', 'quantite_periode', 'montant_periode', 'nb_achats_periode', 'fournisseur_moins_cher',
+  'prix_moins_cher', 'date_moins_cher', 'ecart_moins_cher_pct', 'surcout_an']);
 async function lireTests(lire, ids) {
   const propres = [...new Set(ids.filter((id) => UUID.test(String(id ?? ''))))];
   if (!propres.length || typeof lire.aColonne !== 'function' || !lire.aColonne(VUE_FACTURES_TEST, 'facture_id')) return new Set();
@@ -686,7 +694,7 @@ export function creerAssistantAchats({
   }
 
   /**
-   * 043 (idée 13) : les hausses de prix sur 12 mois (v_hausses_etat), pour que l'assistant MONTRE le prix, la variation et le fournisseur avant de décider avec la
+   * 043 (idée 13) : les hausses de prix sur la période de l'espace (v_hausses_etat ; 044 : 12 ou 24 mois, lue dans v_reglages_achats, 24 par défaut), pour que l'assistant MONTRE le prix, la variation et le fournisseur avant de décider avec la
    * personne. `filtre` : a_traiter (défaut : en hausse, sans décision ou à revoir), sans_decision, acceptee, a_negocier, changer_fournisseur (décision en cours,
    * déjà traitée), toutes (tout ce qui est en hausse). Colonnes nommées, tri obligatoire. Sans la migration 043 : liste vide et un message (jamais d'erreur).
    */
@@ -707,18 +715,36 @@ export function creerAssistantAchats({
       const fournisseurs = idsFo.length ? (await lire('fournisseurs', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${idsFo.join(',')})`]], tri: ['id'] })).lignes : [];
       const parId = new Map(articles.map((a) => [a.id, a])), nomFo = new Map(fournisseurs.map((f) => [f.id, f.nom]));
       const nombre = (v) => (v === null || v === undefined ? null : Number(v));
+      // 044 : la période de l'espace (12 sans la vue : la base est encore en 043) et les chiffres des cartes (absents sans la vue).
+      let periodeMois = PERIODE_SANS_REGLAGE;
+      if (lire.aColonne(VUE_REGLAGES_ACHATS, 'periode_mois')) {
+        const p = Number((await lire(VUE_REGLAGES_ACHATS, { colonnes: ['periode_mois'], tri: ['periode_mois'], limite: 1 })).lignes[0]?.periode_mois);
+        if (Number.isInteger(p) && p > 0) periodeMois = p;
+      }
+      const avecCartes = ids.length > 0 && lire.aColonne(VUE_HAUSSES_CARTES, 'surcout_an');
+      const cartes = avecCartes
+        ? new Map((await lire(VUE_HAUSSES_CARTES, { colonnes: COLONNES_HAUSSES_CARTES, filtres: [['article_fournisseur_id', `in.(${ids.join(',')})`]], tri: ['article_fournisseur_id'] })).lignes
+          .map((c) => [c.article_fournisseur_id, c]))
+        : new Map();
       const hausses = r.lignes.map((h) => {
         const a = parId.get(h.article_fournisseur_id) ?? {};
+        const c = cartes.get(h.article_fournisseur_id);
+        const chiffresCarte = c ? {
+          quantitePeriode: nombre(c.quantite_periode), montantPeriode: nombre(c.montant_periode), nbAchatsPeriode: nombre(c.nb_achats_periode),
+          fournisseurMoinsCher: c.fournisseur_moins_cher ?? null, prixMoinsCher: nombre(c.prix_moins_cher), dateMoinsCher: c.date_moins_cher ?? null,
+          ecartMoinsCherPct: nombre(c.ecart_moins_cher_pct), surcoutAn: nombre(c.surcout_an),
+        } : {};
         return {
           articleFournisseurId: h.article_fournisseur_id, fournisseur: nomFo.get(a.fournisseur_id) ?? null, designation: a.designation ?? null, reference: a.reference ?? null,
           unite: a.unite ?? null, rapproche: h.article_reference_id !== null, coefficient: nombre(h.coefficient),
           datePremier: h.date_premier, prixPremier: nombre(h.prix_premier), dateDernier: h.date_dernier, prixDernier: nombre(h.prix_dernier), variationPct: nombre(h.variation_pct),
           aTraiter: h.a_traiter === true, decision: h.decision ?? null, decidePar: h.decide_par ?? null, decideLe: h.decide_le ?? null,
           prixDecision: nombre(h.prix_decision), datePrixDecision: h.date_prix_decision ?? null,
+          ...chiffresCarte,
         };
       });
       const total = r.total ?? hausses.length;
-      return { hausses, total, incomplet: total > hausses.length, message: `${total} article(s) en hausse sur 12 mois pour ce filtre.`, avertissement: AVERTISSEMENT };
+      return { hausses, total, incomplet: total > hausses.length, periodeMois, message: `${total} article(s) en hausse sur ${periodeMois} mois pour ce filtre.`, avertissement: AVERTISSEMENT };
     });
   }
 

@@ -108,6 +108,21 @@ begin
   return query select v_four, v_ag, v_ch, v_f, v_f2, v_art, v_ref, v_c;
 end $$;
 
+-- regler_periode(espace, mois) : règle la période des Achats (044) d'un espace par la vraie fonction (voie de l'écran), sans changer le rôle ni les
+-- réglages de la session (espace, utilisateur, par où sont remis comme avant). Les tests écrits avec la fenêtre de 12 mois l'appellent pour leurs espaces.
+create or replace function pg_temp.regler_periode(p_espace text, p_mois integer) returns void language plpgsql as $$
+declare v_espace text := current_setting('app.espace_id', true); v_qui text := current_setting('app.utilisateur', true);
+  v_par_ou text := current_setting('app.par_ou', true);
+begin
+  perform set_config('app.espace_id', p_espace, false);
+  perform set_config('app.utilisateur', 'reglage@exemple.test', false);
+  perform set_config('app.par_ou', 'ecran', false);
+  perform public.regler_periode_achats(p_mois, 'reglage@exemple.test');
+  perform set_config('app.espace_id', coalesce(v_espace, ''), false);
+  perform set_config('app.utilisateur', coalesce(v_qui, ''), false);
+  perform set_config('app.par_ou', coalesce(v_par_ou, ''), false);
+end $$;
+
 -- La base retire le droit d'exécuter par défaut (007) : on le redonne aux aides des tests, et à elles seules.
 do $$ declare f record; begin
   for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = pg_my_temp_schema() loop
