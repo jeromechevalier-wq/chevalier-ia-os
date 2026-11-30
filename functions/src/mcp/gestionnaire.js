@@ -19,7 +19,7 @@ import { VERSION_SERVEUR } from '../version.js';
 import { originesAutorisees, urlMetadonneesRessource } from '../oauth/config.js';
 import { estSuperAdminEmail } from '../securite/super-admins.js';
 import { adresseSite } from '../securite/maison.js';
-import { lireModulesEcran } from '../coeur/config.js';
+import { lireReglageDevisEcran } from '../coeur/config.js';
 import { outilsDeLaMaison } from './outils-maison.js';
 
 // Les clients MCP (Hermes, Claude Code) n'envoient pas d'en-tête Origin. Un navigateur, si : on n'accepte que l'appli (origines calculées à partir du projet).
@@ -78,7 +78,8 @@ function messageEcriture(e) {
  *   (mcp/outils-maison.js) ; `achats` : le service qui parle à la base de la maison (base/assistant-achats.js, ou fonction qui le rend : il est défini après le serveur dans index.js),
  *   lu par `contexte.achats()` ; sans lui, les outils Achats répondent « pas branché ».
  * `outilsDevisBase` (Devis 0.2.0, PR 4 du 28/11/2026) : catalogue À PART des outils du catalogue de vente (OUTILS_DEVISBASE de mcp/outils/), proposé seulement dans une maison dont
- *   reglages_maison/ecran liste `devisbase` ; `devisBase` : le service de la base (service base/devis-base, le même que l'écran, ou fonction qui le rend : il est défini après
+ *   reglages_maison/ecran liste `devisbase`, ou le module devis avec la source des données du Devis sur SQL : les outils `*_vente` remplacent alors les 8 outils
+ *   du catalogue Firestore (une seule lecture de la fiche pour les modules et la source) ; `devisBase` : le service de la base (service base/devis-base, le même que l'écran, ou fonction qui le rend : il est défini après
  *   le serveur dans index.js), lu par `contexte.devisBase()` ; sans lui, ces outils répondent « pas branché ».
  * Tri par module (26/11/2026) : sans champ `modules` dans reglages_maison/ecran, `outils` est proposé tel quel (comportement d'avant) ; avec le champ, seulement les outils des modules listés.
  * Fiche illisible sans valeur connue : 503 (jamais « tous les outils » par défaut dans une maison qu'on n'a pas pu lire).
@@ -126,7 +127,7 @@ export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = n
     // 401 : même réponse pour tout refus ; l'en-tête dit à claude.ai où se connecter (RFC 9728).
     if (!jeton) { infos.code = 'jeton'; return refuser(res, 401, 'non_autorise', { 'WWW-Authenticate': oauth ? `Bearer resource_metadata="${urlMetadonneesRessource()}"` : 'Bearer' }); }
     // Outils de CETTE maison (modules de reglages_maison/ecran, cache de 60 s) : lus après l'authentification, jamais pour un appel refusé.
-    const reglage = await lireModulesEcran(donnees);
+    const reglage = await lireReglageDevisEcran(donnees);
     if (reglage.etat === 'indisponible') { infos.code = 'modules_illisibles'; return refuser(res, 503, 'indisponible'); }
     const outilsMaison = outilsDeLaMaison({ outils, outilsAchats, outilsDevisBase, reglage });
     Object.assign(infos, { jeton: jeton.jeton, acteur: jeton.acteur, profil: jeton.profil }, descriptionAppel(req.body, outilsMaison));
