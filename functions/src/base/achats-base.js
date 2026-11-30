@@ -16,7 +16,7 @@
 //     A1 du 29/11/2026 : accepter, refuser, rouvrir, relier, créer une agence, créer et modifier un chantier, les 4 gestes des articles, qui quittent n8n ;
 //     A32 du 29/11/2026 : changer le chantier d'une facture déjà reliée, sans la rouvrir, porte seulement : n8n ne le fait pas ;
 //     A43 b du 29/11/2026 : défaire tout un groupe d'articles en un geste ;
-//     A57 du 29/11/2026 : revenir en arrière juste après le refus d'une suggestion) ;
+//     A57 du 29/11/2026 : revenir en arrière juste après le refus d'une suggestion ; 040 du 30/11/2026 : « Oublier ce refus ») ;
 //     une action « personne » (IBAN, décisions sur une facture, rapprochements) est refusée à n8n AVANT la base (décision de Jérôme du 29/11/2026 :
 //     n8n n'accepte ni ne refuse une facture) ;
 //  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères, nombre, date, alertes…) AVANT d'ouvrir la base ;
@@ -342,11 +342,19 @@ const DEFINITIONS = Object.freeze({
     args: (d) => ({ p_article_reference_id: d.article_reference_id, p_article_fournisseur_ids: d.article_fournisseur_ids }),
   }),
   // A57 (030) : le retour en arrière juste après un refus recrée la suggestion lue juste avant par l'écran (même article interne, même coefficient,
-  // suggérée par l'IA). Un refus ne laisse plus de trace en cours : l'écran envoie ce qu'il a lu ; la base refait tous les contrôles.
+  // suggérée par l'IA). L'écran envoie ce qu'il a lu ; la base refait tous les contrôles. 040 : un refus retient la PAIRE refusée ; l'annulation
+  // archive aussi ce refus.
   annuler_refus_suggestion: Object.freeze({
     fonction: 'annuler_refus_suggestion', personne: true, cleEtrangere: 'article_introuvable',
     cles: Object.freeze({ article_fournisseur_id: 'uuid', article_reference_id: 'uuid', coefficient: 'coefficient' }),
     args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id, p_article_reference_id: d.article_reference_id, p_coefficient: d.coefficient }),
+  }),
+  // 040 : « Oublier ce refus » : la base archive le refus en cours de la paire (article, article de référence) ; l'IA pourra la reproposer.
+  // Une personne seulement ; refus_introuvable a déjà sa phrase générale (MESSAGES_GESTES).
+  oublier_refus_suggestion: Object.freeze({
+    fonction: 'oublier_refus_suggestion', personne: true,
+    cles: Object.freeze({ article_fournisseur_id: 'uuid', article_reference_id: 'uuid' }),
+    args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id, p_article_reference_id: d.article_reference_id }),
   }),
   // A64 (036) : marquer ou démarquer une facture de TEST (elle ne compte dans aucun chiffre). Une personne seulement (écran ou assistant), jamais n8n ; une seule fonction.
   marquer_test_facture: Object.freeze({ fonction: 'marquer_test_facture', personne: true, cles: Object.freeze({ facture_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_test: true }) }),

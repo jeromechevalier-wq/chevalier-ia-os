@@ -3,7 +3,8 @@
 // l'écran montre tout de suite ce que le serveur a confirmé (`corriger`), relit jusqu'à 3 fois (DELAIS_RELECTURE_MS) tant que la lecture ne le montre pas (`attendu`),
 // puis garde l'état confirmé (jamais l'ancien). Logique pure, sans écran ni réseau, pour être testée.
 //
-// Forme des données : celle de donnees.js > lireDonnees ({ articles, references, rapprochements, lignes, tronque } ; A57 : plus de refus lus).
+// Forme des données : celle de donnees.js > lireDonnees ({ articles, references, rapprochements, lignes, refus, tronque } ; 040 : les refus en cours de nouveau lus,
+// par paire, pour la pastille « Refusé par … »).
 
 /** Délais (ms) avant chaque nouvelle relecture quand la lecture ne montre pas encore l'écriture confirmée. */
 export const DELAIS_RELECTURE_MS = [300, 700, 1500];
@@ -11,6 +12,8 @@ export const DELAIS_RELECTURE_MS = [300, 700, 1500];
 const sansArticles = (liste, ids) => (liste ?? []).filter((r) => !ids.includes(r.article_fournisseur_id));
 const memeCoef = (a, b) => Math.abs(Number(a) - Number(b)) < 1e-12;
 const nomCompare = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+/** 040 : les refus en cours sans ces paires (la base archive le refus d'une paire validée, oubliée ou dont le refus est annulé). */
+const sansPaires = (refus, paires) => (refus ?? []).filter((r) => !paires.some((p) => p.id === r.article_fournisseur_id && p.referenceId === r.article_reference_id));
 
 /**
  * Articles validés (« Enregistrer » de la fenêtre Association, « Annuler » d'une dissociation).
@@ -36,7 +39,8 @@ export function ecritValides(valides, reference = null) {
         return { article_fournisseur_id: v.id, article_reference_id: v.referenceId, coefficient: v.coefficient,
           valide_le: garde ? a.valide_le : new Date().toISOString(), valide_par: garde ? a.valide_par ?? null : null, suggere_par_ia: a?.suggere_par_ia ?? false };
       });
-      return { ...d, references, rapprochements: [...sansArticles(d.rapprochements, ids), ...nouveaux] };
+      // 040 : valider une paire refusée efface ce refus (déclencheur de la base) : la pastille « Refusé par … » part tout de suite.
+      return { ...d, references, rapprochements: [...sansArticles(d.rapprochements, ids), ...nouveaux], refus: sansPaires(d.refus, valides) };
     },
   };
 }
@@ -59,7 +63,8 @@ export function ecritSansEquivalent(id, referenceId, designation, unite) {
 }
 
 /**
- * Articles sortis d'une association : un lien validé dissocié, une suggestion de l'IA refusée : dans les deux cas l'article redevient libre (A57 : plus d'état « Refusé »).
+ * Articles sortis d'une association : un lien validé dissocié, une suggestion de l'IA refusée : dans les deux cas l'article redevient libre (A57 : plus d'état « Refusé ») ;
+ * 040 : un refus est retenu par la base, la relecture le montre (pastille « Refusé par … »).
  * @param {{ id: string, action: 'dissocier' | 'refuser', referenceId?: string | null, coefficient?: number | null }[]} sortis
  */
 export function ecritSortis(sortis) {
@@ -83,7 +88,18 @@ export function ecritRepris(refus) {
       ...d,
       rapprochements: [...sansArticles(d.rapprochements, avecReference.map((s) => s.article_fournisseur_id)),
         ...avecReference.map((s) => ({ article_fournisseur_id: s.article_fournisseur_id, article_reference_id: s.article_reference_id, coefficient: Number(s.coefficient ?? 1), valide_le: null, valide_par: null, suggere_par_ia: true }))],
+      // 040 : l'annulation archive aussi le refus de la paire.
+      refus: sansPaires(d.refus, avecReference.map((s) => ({ id: s.article_fournisseur_id, referenceId: s.article_reference_id }))),
     }),
+  };
+}
+
+/** 040 : « Oublier ce refus » réussi : la paire n'a plus de refus en cours. */
+export function ecritRefusOublie(id, referenceId) {
+  const paire = [{ id, referenceId }];
+  return {
+    attendu: (d) => !(d.refus ?? []).some((r) => r.article_fournisseur_id === id && r.article_reference_id === referenceId),
+    corriger: (d) => ({ ...d, refus: sansPaires(d.refus, paire) }),
   };
 }
 

@@ -14,6 +14,7 @@
 -- A81-5b : la même course avec suggerer_groupe_rapprochement (un membre libre, l'autre suggestion de la référence archivée par la validation) :
 --          le groupe attend, recompte sous le verrou : { ecrits: 0, raison: groupe_trop_petit } ; rien écrit, pas de réactivation.
 -- A81-5c : un membre du groupe est validé pendant que le groupe attend : relu sous le verrou (aucun_membre_libre), « ecrits » = vraiment écrits.
+-- 040 : suggerer_groupe_rapprochement rend en plus la clé ignores_refuses (paires refusées sautées) ; les réponses attendues ci-dessous l'ont.
 -- A81-6 : 038 rejouée : rien n'est écrit, droits inchangés (porte, robot_reflets, indicateurs ; jamais public) ; n8n suggère encore après
 --         fermer_voie_n8n() (023).
 \ir aides.inc
@@ -260,7 +261,7 @@ end $$;
 commit;
 do $$ begin
   if not (select possible from deux) then return; end if;
-  perform pg_temp.egal((select r from essai_dblink.dblink_get_result('c2', false) as t(r text)), '{"ecrits": 0, "raison": "groupe_trop_petit"}',
+  perform pg_temp.egal((select r from essai_dblink.dblink_get_result('c2', false) as t(r text)), '{"ecrits": 0, "raison": "groupe_trop_petit", "ignores_refuses": 0}',
                        'A81-5b : après l''attente, le groupe est trop petit (recompté sous le verrou)');
   perform essai_dblink.dblink_get_result('c2', false);
 end $$;
@@ -297,7 +298,7 @@ end $$;
 commit;
 do $$ begin
   if not (select possible from deux) then return; end if;
-  perform pg_temp.egal((select r from essai_dblink.dblink_get_result('c2', false) as t(r text)), '{"ecrits": 0, "raison": "aucun_membre_libre"}',
+  perform pg_temp.egal((select r from essai_dblink.dblink_get_result('c2', false) as t(r text)), '{"ecrits": 0, "raison": "aucun_membre_libre", "ignores_refuses": 0}',
                        'A81-5c : x1 pris pendant l''attente : aucun membre libre (relu sous le verrou)');
   perform essai_dblink.dblink_get_result('c2', false);
 end $$;
@@ -313,7 +314,7 @@ end $$;
 commit;
 do $$ begin
   if not (select possible from deux) then return; end if;
-  perform pg_temp.egal((select r from essai_dblink.dblink_get_result('c2', false) as t(r text)), '{"ecrits": 1, "raison": null}',
+  perform pg_temp.egal((select r from essai_dblink.dblink_get_result('c2', false) as t(r text)), '{"ecrits": 1, "raison": null, "ignores_refuses": 0}',
                        'A81-5c : y1 pris pendant l''attente : ecrits = 1 (seul y2 est écrit)');
   perform essai_dblink.dblink_get_result('c2', false);
   perform essai_dblink.dblink_disconnect('c2');
@@ -331,6 +332,8 @@ end $$;
 reset role;
 create temp table avant_rejeu as select (select count(*) from public.rapprochements_articles_tous) as n, (select count(*) from public.journal_modifications) as j;
 \ir ../migrations/038_suggestion_verrou_reference.sql
+-- 040 : tout rejeu va jusqu'à la DERNIÈRE migration qui redéfinit ces fonctions (040 les recopie de 038 avec le refus mémorisé).
+\ir ../migrations/040_refus_memorise.sql
 do $$
 declare f text;
 begin
@@ -356,7 +359,7 @@ do $$ begin
   perform pg_temp.robot('n8n');
   perform pg_temp.egal(public.suggerer_groupe_rapprochement('Référence ROFF2 MARQA', 'kg',
     jsonb_build_array(jsonb_build_object('article_fournisseur_id', pg_temp.id('z3'), 'coefficient', 1),
-                      jsonb_build_object('article_fournisseur_id', pg_temp.id('z4'), 'coefficient', 1)), 'n8n')::text, '{"ecrits": 2, "raison": null}',
+                      jsonb_build_object('article_fournisseur_id', pg_temp.id('z4'), 'coefficient', 1)), 'n8n')::text, '{"ecrits": 2, "raison": null, "ignores_refuses": 0}',
                        'A81-6 : voie n8n fermée : un groupe reprend une référence désactivée');
   perform pg_temp.redevenir('porte', 'alice-marqa@exemple.test');
   perform pg_temp.egal((select actif from public.articles_reference where id = pg_temp.id('ROFF2')), true, 'A81-6 : ROFF2 réactivée');

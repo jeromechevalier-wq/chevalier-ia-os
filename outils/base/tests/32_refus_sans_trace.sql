@@ -1,15 +1,16 @@
 -- 32 : refuser une suggestion de l'IA rend l'article libre ; retour en arrière juste après (migration 030, PR A57 du 29/11/2026). Données INVENTÉES
 -- (espaces espace-a / espace-b, e-mails @exemple.test, SIREN de test).
--- A57-1 : un refus ne crée plus de refus en cours (ni dans suggestions_refusees, ni dans suggestions_refusees_tous) ; la suggestion est archivée, pas effacée.
--- A57-2 : l'article refusé revient dans catalogue_a_rapprocher et dans le lot de l'IA (lot_articles_a_suggerer) ; l'IA peut le reproposer (suggerer_groupe_rapprochement).
+-- A57-1 (renversé par 040) : un refus retient la PAIRE refusée (une ligne en cours par paire) ; la suggestion est archivée, pas effacée.
+-- A57-2 : l'article refusé revient dans catalogue_a_rapprocher et dans le lot de l'IA (lot_articles_a_suggerer) ; (renversé par 040) l'IA ne peut
+--         plus reproposer la MÊME paire (suggerer_groupe_rapprochement la saute et la compte dans ignores_refuses).
 -- A57-3 : le journal est écrit (« refus de suggestion » avec la suggestion d'avant ; « reprise de suggestion » au retour en arrière).
 -- A57-4 : annuler_refus_suggestion recrée la suggestion lue juste avant : même article interne, même coefficient, suggérée par l'IA, jamais validée ;
---         la référence désactivée par le refus est réactivée.
+--         la référence désactivée par le refus est réactivée ; (040) le refus de la paire est archivé.
 -- A57-5 : contrôles : qui, espace (article ou référence d'un autre espace = introuvable), article déjà rapproché, coefficient, espace absent.
 -- A57-6 : droits : porte seulement (ni robot_reflets, donc ni n8n, ni indicateurs, ni public), même après le 2e passage des migrations.
 -- A57-8 : annuler_refus_suggestion refuse (refus_introuvable) une référence ou un coefficient autres que ceux du dernier refus de l'article (journal).
--- A57-7 : le script de nettoyage outils/base/scripts/030-liberer-refus.sql (joué ici sur une base jetable) archive les refus d'AVANT 030 de l'espace donné,
---         écrit une ligne de journal par refus, ne touche pas aux autres espaces, n'efface rien ; un 2e passage ne trouve plus rien.
+-- A57-7 (renversé par 040) : le script outils/base/scripts/030-liberer-refus.sql est PÉRIMÉ : après 040 il refuse de tourner (il effacerait la
+--         mémoire voulue des refus) ; rien n'est archivé, dans aucun espace. Les refus d'avant 030 ne cachent plus l'article (040 : la paire seulement).
 \ir aides.inc
 
 create or replace function pg_temp.code_erreur(p_sql text) returns text language plpgsql as $$
@@ -47,8 +48,9 @@ begin
   -- A57-1 : refuser les deux suggestions du groupe.
   perform public.refuser_suggestion(v_a1, 'alice@exemple.test');
   perform public.refuser_suggestion(v_a2, 'alice@exemple.test');
-  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees where article_fournisseur_id in (v_a1, v_a2)), 0, 'A57-1 aucun refus en cours');
-  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees_tous where article_fournisseur_id in (v_a1, v_a2)), 0, 'A57-1 aucun refus écrit, même archivé');
+  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees where article_fournisseur_id in (v_a1, v_a2) and article_reference_id = v_ref), 2,
+    'A57-1 (renversé par 040) : un refus en cours par paire');
+  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees_tous where article_fournisseur_id in (v_a1, v_a2)), 2, 'A57-1 (renversé par 040) : deux refus écrits');
   perform pg_temp.egal((select count(*)::int from public.rapprochements_articles where article_fournisseur_id in (v_a1, v_a2)), 0, 'A57-1 plus de rapprochement en cours');
   perform pg_temp.egal((select count(*)::int from public.rapprochements_articles_tous where article_fournisseur_id in (v_a1, v_a2) and archive_le is not null), 2,
     'A57-1 suggestions archivées, pas effacées');
@@ -80,7 +82,10 @@ begin
   perform pg_temp.egal(v_j.qui, 'alice@exemple.test', 'A57-3 retour en arrière signé');
   perform pg_temp.egal((v_j.apres ->> 'annulation_du_refus')::boolean, true, 'A57-3 retour en arrière au journal');
   perform pg_temp.egal((select count(*)::int from public.catalogue_a_rapprocher(400) c where c.id in (v_a1, v_a2)), 0, 'A57-4 plus au catalogue (suggérés)');
-  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees_tous where article_fournisseur_id in (v_a1, v_a2)), 0, 'A57-4 toujours aucun refus écrit');
+  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees where article_fournisseur_id in (v_a1, v_a2)), 0,
+    'A57-4 (renversé par 040) : plus aucun refus en cours (l''annulation les archive)');
+  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees_tous where article_fournisseur_id in (v_a1, v_a2) and archive_le is not null), 2,
+    'A57-4 (renversé par 040) : les refus sont archivés, pas effacés');
 
   -- A57-5 : déjà rapproché (la suggestion est revenue) → deja_rapproche ; rien ne change.
   perform pg_temp.doit_echouer(format('select public.annuler_refus_suggestion(%L, %L, 25, %L)', v_a1, v_ref, 'alice@exemple.test'), 'deja_rapproche');
@@ -103,9 +108,10 @@ begin
   perform pg_temp.doit_echouer(format('select public.annuler_refus_suggestion(%L, %L, 25, %L)', v_a3, v_ref, 'alice@exemple.test'), 'refus_introuvable');
   perform pg_temp.egal((select count(*)::int from public.rapprochements_articles where article_fournisseur_id = v_a3), 0, 'A57-8 article jamais refusé : rien d''écrit');
   perform pg_temp.egal((select count(*)::int from public.rapprochements_articles where article_fournisseur_id = v_a1), 0, 'A57-5 aucun refus de contrôle n''a écrit');
-  -- A57-2 bis : l'IA peut reproposer l'article refusé (avec son jumeau a2, encore suggéré : le groupe compte 2).
+  -- A57-2 bis (renversé par 040) : l'IA ne repropose PAS la paire refusée (a1 vers la même référence) : rien n'est écrit, le membre est compté.
   v_res := public.suggerer_groupe_rapprochement('Sable A57', 'kg', jsonb_build_array(jsonb_build_object('article_fournisseur_id', v_a1, 'coefficient', 25)), 'n8n');
-  perform pg_temp.egal((v_res ->> 'ecrits')::int, 1, 'A57-2 l''IA repropose l''article refusé');
+  perform pg_temp.egal(v_res, jsonb_build_object('ecrits', 0, 'raison', 'aucun_membre_libre', 'ignores_refuses', 1), 'A57-2 (renversé par 040) : la paire refusée est sautée');
+  perform pg_temp.egal((select count(*)::int from public.rapprochements_articles where article_fournisseur_id = v_a1), 0, 'A57-2 (renversé par 040) : a1 reste libre');
 end $$;
 
 -- Sans espace : refusé avant tout.
@@ -143,36 +149,31 @@ begin
   insert into a32 values ('x', v_x), ('y', v_y);
   insert into public.suggestions_refusees_tous (article_fournisseur_id, refuse_par, article_reference_id, coefficient)
   values (v_x, 'alice@exemple.test', (select id from a32 where nom = 'ref'), 1), (v_y, 'alice@exemple.test', null, null);
-  perform pg_temp.egal((select count(*)::int from public.catalogue_a_rapprocher(400) c where c.id in (v_x, v_y)), 0, 'A57-7 avant le script : exclus du catalogue');
+  perform pg_temp.egal((select count(*)::int from public.catalogue_a_rapprocher(400) c where c.id in (v_x, v_y)), 2,
+    'A57-7 (renversé par 040) : un refus d''avant 030 ne cache plus l''article du catalogue');
 end $$;
 select pg_temp.entrer('espace-b', 'bob@exemple.test');
 insert into public.suggestions_refusees_tous (article_fournisseur_id, refuse_par, article_reference_id, coefficient)
 values ((select article_id from ids_b), 'bob@exemple.test', null, null);
 reset role;
 
--- Le script, joué comme sur la vraie base (compte de la séance, une variable « espace »), pour l'espace A seulement.
+-- Le script, joué comme sur la vraie base (compte de la séance, une variable « espace »), pour l'espace A : (renversé par 040) il REFUSE de tourner.
+-- Son erreur est attendue : on la laisse passer le temps du script, puis on lit le dernier message d'erreur de psql.
 \set espace espace-a
+\set ON_ERROR_STOP 0
 \ir ../scripts/030-liberer-refus.sql
+\set ON_ERROR_STOP 1
+select pg_temp.egal(strpos(:'LAST_ERROR_MESSAGE', 'PÉRIMÉ depuis 040') > 0, true, 'A57-7 (renversé par 040) : le script refuse de tourner après 040');
 
 set role porte;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 do $$
 declare v_x uuid := (select id from a32 where nom = 'x'); v_y uuid := (select id from a32 where nom = 'y');
 begin
-  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees where article_fournisseur_id in (v_x, v_y)), 0, 'A57-7 plus aucun refus en cours dans A');
-  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees_tous where article_fournisseur_id in (v_x, v_y) and archive_le is not null), 2, 'A57-7 archivés, pas effacés');
-  perform pg_temp.egal((select count(*)::int from public.catalogue_a_rapprocher(400) c where c.id in (v_x, v_y)), 2, 'A57-7 de retour au catalogue');
+  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees where article_fournisseur_id in (v_x, v_y)), 2, 'A57-7 (renversé par 040) : rien n''est archivé dans A');
   perform pg_temp.egal((select count(*)::int from public.journal_modifications where table_nom = 'suggestions_refusees' and enregistrement_id in (v_x, v_y)
-                         and action = 'update' and qui = 'migration' and apres ->> 'raison' like 'A57%'), 2, 'A57-7 une ligne de journal par refus');
+                         and action = 'update' and qui = 'migration'), 0, 'A57-7 (renversé par 040) : rien au journal');
 end $$;
 select pg_temp.entrer('espace-b', 'bob@exemple.test');
 select pg_temp.egal((select count(*)::int from public.suggestions_refusees where article_fournisseur_id = (select article_id from ids_b)), 1, 'A57-7 espace B pas touché');
-reset role;
-
--- Rejouable : un 2e passage ne trouve plus rien (aucune nouvelle ligne de journal).
-\ir ../scripts/030-liberer-refus.sql
-set role porte;
-select pg_temp.entrer('espace-a', 'alice@exemple.test');
-select pg_temp.egal((select count(*)::int from public.journal_modifications where table_nom = 'suggestions_refusees' and action = 'update' and qui = 'migration'
-                     and enregistrement_id in (select id from a32 where nom in ('x', 'y'))), 2, 'A57-7 2e passage : rien de plus');
 reset role;

@@ -15,7 +15,7 @@ import { h, icone, remplir, vider, toast } from '../../os/ui.js';
 import { entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { lien } from '../../os/router.js';
-import { verifierAcces } from '../../os/acces-base.js';
+import { obtenirBadge, verifierAcces } from '../../os/acces-base.js';
 import { barreListe, enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import {
@@ -23,17 +23,17 @@ import {
   messageAnnulationDissociationImpossible, messageAnnulationGroupe, messageErreur, messageRefusAnnule, nombreFiltresArticles, pastillesArticles, resultatClic, retirerPastille,
   statistiquesLignes, texteAucunResultat, TEXTE_ANNULATION_DISSOCIATION_CHANGE, TEXTE_DISSOCIE_ANNULABLE, TEXTE_TRONQUE, TEXTE_VIDE, MESSAGE_DISSOCIATION_ANNULEE,
   texteCompteur, texteRefusAnnulable, textePrixAssociation, texteReferencesAssociation, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
-  texteAchete, texteAcheteAssociation, TRI_ARTICLES_ACHETE,
+  texteAchete, texteAcheteAssociation, TRI_ARTICLES_ACHETE, refusParArticle,
 } from './logique.js';
 import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFiltres, filtreRapideActif, FILTRES_RAPIDES, pastillesLigne, pastillesReference, taillesAvecSuggestions, taillesGroupes } from './selection.js';
 import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
 import { euros } from './formats.js';
 import { lireDonnees, lireVilles, messageLecture } from './donnees.js';
-import { annulerRefusSuggestion, creerArticleReference, defaireGroupe, demanderSuggestions, dissocierRapprochement, marquerSansEquivalent, refuserSuggestion, renommerReference, validerRapprochement } from './actions.js';
+import { annulerRefusSuggestion, oublierRefus, creerArticleReference, defaireGroupe, demanderSuggestions, dissocierRapprochement, marquerSansEquivalent, refuserSuggestion, renommerReference, validerRapprochement } from './actions.js';
 import { ouvrirAssociation } from './ecran-association.js';
 import { ouvrirFiltres } from './filtres.js';
 import { exporterListe } from './export.js';
-import { ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
+import { ecritRefusOublie, ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
 
 export const TITRE = 'Articles';
 export const EXPLICATION = 'Relie chaque article de tes fournisseurs à ton article interne, avec un coefficient. Un rapprochement relie au moins deux articles (de préférence de fournisseurs différents) pour comparer leurs prix : une suggestion de l’IA est toujours un groupe, à vérifier puis à valider. Un article qui n’a pas d’équivalent chez un autre fournisseur se marque « Sans équivalent » : il garde son propre prix.';
@@ -68,8 +68,12 @@ function pastillesDeLigne(pastilles, { etat = null, nom, ouvrirFiche }) {
     h('button', { type: 'button', class: `badge pastille-rapprochement ${premiere.badge}`, title: premiere.infobulle ?? premiere.texte, dataset: { pastille: etat ?? premiere.sorte },
       'aria-label': `${premiere.etincelle ? 'Suggestion IA ' : ''}${premiere.texte}${premiere.infobulle ? ` (${premiere.infobulle})` : ''} : ouvrir ${nom}`, onclick: ouvrirFiche },
     premiere.etincelle ? icone('sparkles', { taille: 12 }) : null, h('span', { class: 'pastille-texte' }, premiere.texte)),
-    autres.map((p) => h('button', { type: 'button', class: `badge ${p.badge} pastille-suggestions`, title: p.infobulle ?? null, dataset: { suggestions: p.texte.replace(/\D/g, '') },
-      'aria-label': `Suggestion IA : ${p.texte} à valider, ouvrir ${nom}`, onclick: ouvrirFiche }, icone('sparkles', { taille: 12 }), p.texte)));
+    autres.map((p) => (p.sorte === 'refus'
+      // 040 : « Refusé par … » (gris discret) : son propre rendu ; un clic ouvre la fiche de l'article, comme la 1re pastille.
+      ? h('button', { type: 'button', class: `badge ${p.badge} pastille-refus`, title: p.infobulle ?? null, dataset: { refus: p.texte },
+        'aria-label': `${p.texte}${p.infobulle ? ` (${p.infobulle.replace(/\n/g, ' ; ')})` : ''} : ouvrir ${nom}`, onclick: ouvrirFiche }, p.texte)
+      : h('button', { type: 'button', class: `badge ${p.badge} pastille-suggestions`, title: p.infobulle ?? null, dataset: { suggestions: p.texte.replace(/\D/g, '') },
+        'aria-label': `Suggestion IA : ${p.texte} à valider, ouvrir ${nom}`, onclick: ouvrirFiche }, icone('sparkles', { taille: 12 }), p.texte))));
 }
 
 /** Carte d'état de l'accès (même rendu que celui des autres écrans Achats) quand la base n'est pas prête. `relancer(forcer)` relit l'accès. */
@@ -145,6 +149,11 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   // ---------------------------------------------------------------- calculs
   const listeDe = (d) => construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), d.poids ?? null);
   const liste = () => (donnees ? listeDe(donnees) : []);
+  // 040 : l'adresse de la personne connectée (« Refusé par toi ») ; vide tant qu'elle n'est pas lue (la pastille dit alors le prénom).
+  let moi = '';
+  // 040 : les refus en cours de la lecture, pour la pastille « Refusé par … » et la fenêtre Association. Les noms des membres de l'espace ne sont pas lus
+  // ici (module à un seul compte, sans identifiant d'espace) : le prénom vient de l'adresse (prenomDe, repli b).
+  const contexteRefus = () => ({ parArticle: refusParArticle(donnees?.refus), moi, membres: null, references: donnees?.references ?? [] });
   const affiches = () => trierArticles(filtrerArticles(liste(), criteres), tri);
 
   // ---------------------------------------------------------------- affichage
@@ -223,12 +232,13 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
 
   function tableauArticles(lignes, toute) {
     const tailles = taillesGroupes(toute), taillesSuggestions = taillesAvecSuggestions(toute);
+    const refus = contexteRefus();
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique' },
       h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), entetes(COLONNES_ARTICLES, false))),
       h('tbody', {}, lignes.map((x) => {
         const id = x.article.id;
         const coche = selection.includes(id);
-        const pastilles = pastillesLigne(x, tailles, taillesSuggestions);
+        const pastilles = pastillesLigne(x, tailles, taillesSuggestions, refus);
         return h('tr', { class: `ligne-liste ligne-statique${coche ? ' ligne-cochee' : ''}`, dataset: { article: id }, tabIndex: 0, 'aria-label': `Ouvrir : ${x.article.designation}, ${x.fournisseur}`,
           onclick: surOuverture(() => ouvrir(x)), onkeydown: surOuverture(() => ouvrir(x)) },
           h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', checked: coche, 'aria-label': `Cocher : ${x.article.designation}, ${x.fournisseur}`, onchange: () => bascule(id) }))),
@@ -593,6 +603,12 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
       relireReferences: async () => { const d = await lire(); if (vivant) { donnees = d; maj(); } return d.references; },
       valider: async (id, refId, k) => { try { await validerRapprochement(id, refId, k); } catch (e) { relireSiBesoin(e); throw e; } },
       sortir,
+      // 040 : les refus en cours (lignes « Refusé par … » et bouton « Oublier ce refus », qui agit tout de suite). Pas de bouton sur la base Supabase.
+      refus: contexteRefus(),
+      oublierRefus: donnees.baseSupabase === true ? null : async (af, refId) => {
+        await oublierRefus(af, refId);
+        if (vivant) void chargerApres(ecritRefusOublie(af, refId));
+      },
       // Fermer relit la liste : des articles ont pu être écrits avant un envoi en échec.
       surFerme: () => { fenetre = null; void charger(true); },
       // A45 : cases décochées, message « N articles rapprochés. », état confirmé montré tout de suite, puis relecture jusqu'à le voir.
@@ -607,6 +623,8 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
 
   // ---------------------------------------------------------------- démarrage : l'accès à la base d'abord, puis la lecture
   async function demarrer(forcer = false) {
+    // 040 : qui est connecté (« Refusé par toi »). Sans badge lisible : rien (la pastille dit le prénom tiré de l'adresse).
+    void obtenirBadge().then((b) => { moi = String(b?.claims?.email ?? ''); if (vivant && donnees) maj(); }).catch(() => {});
     remplir(zoneEtat, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT)));
     let etat = 'illisible';
     try { etat = (await verifierAcces(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }

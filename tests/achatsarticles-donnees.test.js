@@ -117,19 +117,30 @@ describe('D2 plafond de lecture : dit à voix haute, jamais une liste coupée en
   });
 });
 
-describe('D3 A57 : l’écran ne lit plus les suggestions refusées', () => {
-  test('A57-7 aucune lecture de suggestions_refusees (ni colonnes, ni appel) ; la lecture rend articles, références, rapprochements et lignes', async () => {
+describe('D3 040 : l’écran lit les refus en cours par la vue v_refus_rapprochements (lecture de secours)', () => {
+  test('R13 (remplace A57-7) jamais la table suggestions_refusees ; la vue des refus est lue ; vue absente (Supabase, 040 pas installée) → refus vide, le reste charge', async () => {
     const { f, c } = clientDe(FAUSSES());
     const d = await lireDonnees(c);
     assert.ok(!Object.hasOwn(COLONNES, 'suggestions_refusees'));
     assert.ok(!f.appels.some((u) => u.pathname.endsWith('/suggestions_refusees')));
-    // A75 : + baseSupabase, poids, poidsIndisponible (lecture de secours du « Poids € »).
-    assert.deepEqual(Object.keys(d).sort(), ['articles', 'baseSupabase', 'lignes', 'poids', 'poidsIndisponible', 'rapprochements', 'references', 'refusGarde', 'tronque']);
-    assert.equal(d.refusGarde, false, 'A57 : base de la porte, le refus ne reste pas');
+    assert.ok(f.appels.some((u) => u.pathname.endsWith('/v_refus_rapprochements')), 'la vue des refus est demandée');
+    // A75 : + baseSupabase, poids, poidsIndisponible ; 040 : + refus.
+    assert.deepEqual(Object.keys(d).sort(), ['articles', 'baseSupabase', 'lignes', 'poids', 'poidsIndisponible', 'rapprochements', 'references', 'refus', 'refusGarde', 'tronque']);
+    assert.deepEqual(d.refus, [], 'vue absente : aucune pastille, aucun bouton, sans erreur');
+    assert.equal(d.refusGarde, false, 'A57 : base de la porte, le refus ne reste pas en rapprochement');
     assert.equal(refusGardeParLaBase({ estSupabase: () => true }), true, 'A57 : base Supabase de Jérôme, le refus reste en base');
     assert.equal(refusGardeParLaBase({ estSupabase: () => { throw new Error('x'); } }), false);
     assert.equal(refusGardeParLaBase(null), false);
     assert.equal(d.articles.length, 3);
+  });
+  test('R13 vue présente : les refus en cours sont rendus tels quels (colonnes nommées, jamais d’étoile)', async () => {
+    const t = FAUSSES();
+    t.v_refus_rapprochements = [{ article_fournisseur_id: 'a2', article_reference_id: 'r1', refuse_par: 'lea@exemple.invalid', refuse_le: '2026-11-30T10:00:00Z', par_ou: 'ecran' }];
+    const { f, c } = clientDe(t);
+    const d = await lireDonnees(c);
+    assert.deepEqual(d.refus.map((r) => [r.article_fournisseur_id, r.article_reference_id, r.par_ou]), [['a2', 'r1', 'ecran']]);
+    const u = f.appels.find((x) => x.pathname.endsWith('/v_refus_rapprochements'));
+    assert.equal(u.searchParams.get('select'), COLONNES.v_refus_rapprochements.join(','));
   });
   test('D3 une autre table en panne fait échouer toute la lecture (jamais un écran à moitié faux)', async () => {
     const t = FAUSSES();
