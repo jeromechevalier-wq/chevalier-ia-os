@@ -42,7 +42,7 @@ import { creerVillageOr } from './coeur/village-or.js';
 import { creerVerificateurAchat } from './base/village-achats.js';
 import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
-import { lireModulesEcran } from './coeur/config.js';
+import { lireModulesEcran, lireSourceDevisEcran } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { creerAppelDevisPdf, creerAppelDevisPdfLien, ligneDeJournalDevisPdf } from './devis/pdf-appel.js';
 import { creerDeclencheurPdf } from './devis/pdf-declencheur.js';
@@ -281,7 +281,7 @@ export const villageOr = onCall(OPTIONS_DEVIS, (requete) => {
 
 // `devisBase` (Devis 0.2.0, 28/11/2026) : l'écran du catalogue de vente (articles et familles) lit et écrit la base Cloud SQL de la maison par CETTE fonction,
 // à part des Achats (service base/devis-base.js : rôle porte, par_ou = ecran, listes fermées, aucune suppression), jamais par n8n. Contrôle côté serveur à chaque appel,
-// avant d'ouvrir la base : compte autorisé, module « devisbase » allumé (reglages_maison/ecran), configuration de la base (secret de la porte lu à l'exécution,
+// avant d'ouvrir la base : compte autorisé, module « devisbase » allumé ou module devis en mode SQL (reglages_maison/ecran, 30/11/2026), configuration de la base (secret de la porte lu à l'exécution,
 // jamais defineSecret), mentions role/espace_base du jeton. Inerte tant que « devisbase » n'est pas déclaré dans le registre des modules (PR 3a) : elle refuse tout appel.
 // Après chaque écriture réussie : signal devisbase_signaux/<espace> (compteur, objet, heure ; aucune donnée), un signal en échec ne fait pas échouer l'écriture.
 // Même compte `porte-serveur` que villageOr : dans une maison qui a la base, il a déjà « Client Cloud SQL » et l'accès au secret de la porte. Absente de la plateforme (RESERVEES_JEROME).
@@ -303,6 +303,7 @@ export const devisBase = onCall(OPTIONS_DEVIS, (requete) => {
   return creerAppelDevisBase({
     service: serviceDevisBase,
     lireReglage: () => lireModulesEcran(donnees), // même lecture et même cache de 60 s que le serveur MCP
+    lireSource: () => lireSourceDevisEcran(donnees), // source des données du Devis : même fiche, même cache
     journal: (e) => process.stdout.write(`${ligneDeJournalDevisBase(e)}\n`),
   })(requete);
 });

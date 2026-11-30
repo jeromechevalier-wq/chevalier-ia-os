@@ -339,4 +339,26 @@ describe('Nom et logo d’une maison (Réglages > Mon espace, 27/11/2026) : jama
     collections.crm_audit.find((l) => l.id === 'ligneEssai000001').collection = 'autre';
     await assert.rejects(() => restaurerOperation({ donnees, ctx: ctx(), operationId: 'ligneEssai000001', apercu: false, forcer: true }), (e) => e.code === 'restauration_refusee');
   });
+
+  test('SD16 le journal ne sert pas de porte dérobée : une opération qui vise reglages_maison/ecran avec la source des données du Devis est refusée, même avec forcer et en super admin ; la fiche ne bouge pas', async () => {
+    const ecranAvant = { id: 'ecran', personnes: [{ email: 'compte2@exemple.test', nom: 'Compte 2', portrait: '' }], modules: ['devis'] };
+    // Dans les deux sens : poser le champ (avant sans, après avec), puis le retirer (avant avec, après sans).
+    for (const [avant, apres] of [[{ modules: ['devis'] }, { modules: ['devis'], source_devis: 'sql' }], [{ modules: ['devis'], source_devis: 'sql' }, { modules: ['devis'] }]]) {
+      const { collections, donnees } = nouveau();
+      collections.reglages_maison = [structuredClone(ecranAvant)];
+      // Ligne et copie fabriquées comme pourrait le faire un navigateur, avec un outil quelconque.
+      collections.crm_audit = [...(collections.crm_audit || []), {
+        id: 'ligneEssai000002', operationId: 'ligneEssai000002', ordre: 1, acteur: 'compte2@exemple.test', jeton: 'ecran', via: 'ecran', outil: 'outil_quelconque',
+        collection: 'reglages_maison', docId: 'ecran', action: 'modifier', statut: 'succes', champsModifies: ['source_devis'], parametresRecus: [], date: MAINTENANT,
+      }];
+      collections.crm_audit_avant = [...(collections.crm_audit_avant || []), {
+        id: 'ligneEssai000002', operationId: 'ligneEssai000002', collection: 'reglages_maison', docId: 'ecran', avant, apres, expireAt: MAINTENANT,
+      }];
+      for (const options of [{ apercu: true }, { apercu: false }, { apercu: false, forcer: true }, { apercu: false, forcer: true, superAdmin: true }]) {
+        await assert.rejects(() => restaurerOperation({ donnees, ctx: ctx(), operationId: 'ligneEssai000002', ...options }),
+          (e) => e.code === 'restauration_refusee', JSON.stringify(options));
+      }
+      assert.deepEqual(collections.reglages_maison, [ecranAvant], 'reglages_maison/ecran inchangé');
+    }
+  });
 });
