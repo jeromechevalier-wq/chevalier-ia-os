@@ -1,3 +1,4 @@
+// Portail devis DÉBRANCHÉ le 30/11/2026 (un seul type d'affichage) : ces tests le joignent par le crochet window.__portailDevis (émulateurs seulement) ; le débranchement : tests/e2e/portail-devis-debranche.spec.js.
 // Portail devis seul, étape 1 : adresse #/portail-devis (chez Jérôme) et #/espace/<client>/portail-devis (chez un client), « À traiter » dans la liste des devis.
 // Le nom d'un test commence par le numéro du critère (5 à 10 et 13 à 18 ici ; 1 à 4, 11 et 12 : tests/portail-devis.test.js). Captures dans tests/e2e/captures/portail-devis/.
 import { readFile } from 'node:fs/promises';
@@ -14,6 +15,7 @@ const ilYA = (jours) => new Date(Date.now() - jours * 86400000 - 3600000);
 
 // Dans ce bac à sable, le script de Google est inaccessible : on le remplace par un fichier vide.
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => { window.__portailDevis = true; }); // portail débranché le 30/11/2026 : crochet de test (émulateurs seulement), le code gardé reste testé
   await page.route('https://apis.google.com/js/api.js', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '' }));
 });
 
@@ -107,7 +109,7 @@ test.describe('chez Jérôme', () => {
     await expect(page).toHaveURL(/#\/devis\/liste$/);
     await expect(page.locator('.page-liste-devis')).toBeVisible();
     await ouvrirMenu(page);
-    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(22); // menu complet : 22 entrées (dont Réseaux sociaux, Rendez-vous, Pilotage, les neuf entrées du menu Achats par métiers et la Console de Jérôme)
+    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(24); // menu complet : 24 entrées (dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, les neuf entrées du menu Achats par métiers et la Console de Jérôme)
   });
 
   test('9 un module hors portail : « Page introuvable » avec « Retour à l\'accueil » et « Ouvrir dans l\'espace complet » ; les Réglages s\'ouvrent dans le portail', async ({ page }, info) => {
@@ -124,7 +126,7 @@ test.describe('chez Jérôme', () => {
     await page.locator('[data-action="ouvrir-espace-complet"]').click();
     await expect(page).toHaveURL(/#\/crm\/affaires$/); // hors portail : page rechargée, menu complet
     await ouvrirMenu(page);
-    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(22); // page rechargée, menu complet (22 entrées, dont Réseaux sociaux, Rendez-vous, Pilotage, les neuf entrées du menu Achats par métiers et la Console de Jérôme)
+    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(24); // page rechargée, menu complet (24 entrées, dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, les neuf entrées du menu Achats par métiers et la Console de Jérôme)
     await page.evaluate(() => { location.hash = '#/portail-devis/reglages'; });
     await expect(page.getByRole('heading', { name: 'Réglages', level: 1 })).toBeVisible();
     await expect(page).toHaveURL(/#\/portail-devis\/reglages$/);

@@ -18,12 +18,12 @@ describe('menu du portail', () => {
     const bloc = blocsDuMenu(['devis'], { visibles: PORTAIL.menu, supplements: PORTAIL.supplements }).find((b) => b.id === 'devis');
     assert.deepEqual(chemins(bloc), [...PORTAIL.menu]);
     assert.deepEqual(bloc.sections.flat().map((e) => e.libelle), ['Devis', 'Clients', 'Catalogue', 'Relances', 'Statistiques']);
-    // Le menu normal ne change pas : ni Statistiques, ni Clients, et « Personnes » garde son mot.
+    // Menu normal (portail débranché le 30/11/2026) : Relances et Statistiques y sont, après « Devis » ; jamais « Clients », et « Personnes » garde son mot.
     const complet = blocsDuMenu(['affaires', 'projets', 'devis']);
-    assert.ok(!complet.flatMap((b) => b.sections.flat()).some((e) => /Clients|Statistiques|Relances/.test(e.libelle)));
+    assert.ok(!complet.flatMap((b) => b.sections.flat()).some((e) => /Clients/.test(e.libelle)));
     assert.ok(complet.flatMap((b) => b.entrees).some((e) => e.chemin === 'crm/personnes' && e.libelle === 'Personnes'));
     const sansSupplement = blocsDuMenu(['devis']).find((b) => b.id === 'devis');
-    assert.deepEqual(chemins(sansSupplement), ['devis/liste']);
+    assert.deepEqual(chemins(sansSupplement), ['devis/liste', 'devis/relances', 'devis/statistiques']);
   });
   test('M3 ecranSocleDeRoute : personnes et organisations, avec ou sans fiche ; un identifiant tapé à la main est refusé', () => {
     assert.deepEqual(ecranSocleDeRoute(['crm', 'personnes']), { vue: 'personnes', id: null });
@@ -125,5 +125,14 @@ describe('statistiquesDevis', () => {
     const ht = (v) => ({ ht: v });
     const s = stat([devis('a', 'accepte', { accepteLe: new Date('2026-10-05T10:00:00Z'), totaux: ht(33.33) }), devis('b', 'accepte', { accepteLe: { seconds: Date.parse('2026-10-06T10:00:00Z') / 1000 }, totaux: ht(33.33) }), devis('c', 'accepte', { accepteLe: '2026-10-07', totaux: ht(33.34) })]);
     assert.equal(s.caSigneHt, 100);
+  });
+});
+
+describe('D menu habituel, portail débranché (30/11/2026)', () => {
+  test('D1 Relances et Statistiques au menu habituel portent `secondaire` (cachées menu replié) ; jamais dans le menu du portail', () => {
+    const habituel = blocsDuMenu(['devis']).find((b) => b.id === 'devis').sections.flat();
+    assert.deepEqual(habituel.map((e) => [e.chemin, Boolean(e.secondaire)]), [['devis/liste', false], ['devis/relances', true], ['devis/statistiques', true]]);
+    const portail = blocsDuMenu(['devis'], { visibles: PORTAIL.menu, supplements: PORTAIL.supplements }).find((b) => b.id === 'devis').sections.flat();
+    assert.ok(portail.every((e) => !e.secondaire));
   });
 });

@@ -16,7 +16,8 @@ import { routeCourante, routeDepuisHash, segments, surChangementRoute, naviguer,
 import { estRouteEspace } from './os/marque.js';
 import { blocIntrouvablePortail } from './os/portail-introuvable.js';
 import { actionsDuPortail } from './os/portail-actions.js';
-import { PORTAILS, portailDeRoute, modulesDuPortail, cleEntreeDe, ecranSocleDeRoute } from './os/portail.js';
+import { portailDevisBranche } from './os/portail-branche.js';
+import { PORTAILS, portailDeRoute, routeSansPortail, modulesDuPortail, cleEntreeDe, ecranSocleDeRoute } from './os/portail.js';
 import { MODULES as MODULES_TOUS } from './os/modules.js';
 import { peutVoirConsole } from './modules/console/acces.js';
 import { pagesTechniquesCachees } from './os/acces-reserve.js';
@@ -36,7 +37,13 @@ const racine = document.getElementById('app');
 let session = null; // { compte, coquille, apis: Map(id → api), vue: { cle, quitter } }
 let arretRoute = null;
 let arretLiens = null;
-const portail = portailDeRoute(routeDepuisHash(location.hash)); // portail devis seul chez Jérôme : null pour le CRM complet
+// Portail devis DÉBRANCHÉ le 30/11/2026 (js/os/portail.js, PORTAIL_DEVIS_ACTIF) : une adresse du portail, chez Jérôme comme chez un client, est réécrite AVANT tout démarrage
+// vers le même écran de l'espace habituel (#/portail-devis -> #/devis/liste ; #/espace/<client>/portail-devis/devis/relances -> #/espace/<client>/devis/relances), sans rechargement.
+if (!portailDevisBranche()) {
+  const sansPortail = routeSansPortail(routeDepuisHash(location.hash));
+  if (sansPortail !== null) history.replaceState(history.state, '', `#/${sansPortail}`);
+}
+const portail = portailDevisBranche() ? portailDeRoute(routeDepuisHash(location.hash)) : null; // portail devis seul chez Jérôme : null pour le CRM complet (toujours null, portail débranché)
 const accueilPortail = portail ? PORTAILS[portail.id].accueil : null;
 
 // Deux entrées : la page d'un client de la plateforme (#/espace/<client>, js/os/espace.js) ou le CRM de Jérôme (tout le reste, inchangé).

@@ -1,3 +1,4 @@
+// Portail devis DÉBRANCHÉ le 30/11/2026 (un seul type d'affichage) : ces tests le joignent par le crochet window.__portailDevis (émulateurs seulement) ; le débranchement : tests/e2e/portail-devis-debranche.spec.js.
 // « Exporter mes données » et « Espace complet » dans le MENU DU COMPTE du portail Devis seul (règle du 27/10/2026 : chaque module a son bouton d'export ; déplacés du menu latéral le 10/11/2026).
 // Menu du compte = clic sur le nom en bas du menu (au-dessus de « Se déconnecter ») ; même fonction que Réglages > Devis (exporterDevis).
 // Un test par critère (le nom commence par son numéro). Captures : tests/e2e/captures/raccourci-export/.
@@ -23,6 +24,7 @@ const exporter = (page) => depuisCompte(page, 'Exporter mes données');
 const ouvrirMenu = async (page) => { if (estTelephone(page) && !(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); };
 
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => { window.__portailDevis = true; }); // portail débranché le 30/11/2026 : crochet de test (émulateurs seulement), le code gardé reste testé
   await page.route('https://apis.google.com/js/api.js', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '' }));
 });
 
@@ -101,7 +103,7 @@ test('4 chez Jérôme : « Espace complet » du menu du compte mène à l\'espac
   await depuisCompte(page, 'Espace complet');
   await expect(page).toHaveURL(/#\/devis\/liste$/);
   await expect(page.locator('.page-liste-devis')).toBeVisible();
-  await expect.poll(() => page.locator('.menu .menu-entree').count()).toBe(22); // menu complet (22 entrées, dont Réseaux sociaux, Rendez-vous, Pilotage, les neuf entrées du menu Achats par métiers et la Console de Jérôme) : la page a bien rechargé
+  await expect.poll(() => page.locator('.menu .menu-entree').count()).toBe(24); // menu complet (24 entrées, dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, les neuf entrées du menu Achats par métiers et la Console de Jérôme) : la page a bien rechargé
   await attendreCalme(page);
   await ouvrirMenuUtilisateur(page); // hors portail : plus aucune des deux entrées
   await expect(page.locator('.menu-pop').getByRole('menuitem', { name: /Exporter mes données|Espace complet/ })).toHaveCount(0);
@@ -165,21 +167,14 @@ test.describe('chez un client (règles de la plateforme)', () => {
     await ouvrirMenuUtilisateur(page);
     await expect(page.locator('.menu-pop').getByRole('menuitem', { name: /Exporter mes données/ })).toHaveCount(0);
   });
-  test('7 espace d\'un client avec Devis (éditeur ET lecteur) : « Portail devis » juste après « Réglages » mène au portail DU CLIENT', async ({ page }, info) => {
+  test('7 (portail débranché le 30/11/2026) espace d\'un client avec Devis (éditeur ET lecteur) : plus d\'entrée « Portail devis » ; « Réglages » reste en tête', async ({ page }, info) => {
     for (const compte of [ALICE, LECTEUR]) {
       await ouvrirClient(page, CLIENT, 'devis/liste', compte);
       await ouvrirMenuUtilisateur(page);
       const noms = (await page.locator('.menu-pop').getByRole('menuitem').allTextContents()).map((t) => t.trim());
-      expect(noms.slice(0, 2), compte).toEqual(['Réglages', 'Portail devis']);
-      if (compte === ALICE) await capturer(page, info, '7-client-portail');
-      await entree(page, 'Portail devis').click();
-      await expect(page).toHaveURL(/#\/espace\/devisseul\/portail-devis(\/devis\/liste)?$/);
-      await expect(page.locator('.page-liste-devis')).toBeVisible();
-      await expect.poll(() => page.locator('.menu .menu-entree').count()).toBe(5); // le portail a rechargé la page
-      await attendreCalme(page);
-      await ouvrirMenuUtilisateur(page); // dans le portail lui-même : pas de « Portail devis »
-      await expect(entree(page, 'Portail devis')).toHaveCount(0);
-      await expect(entree(page, 'Espace complet')).toBeVisible();
+      expect(noms[0], compte).toBe('Réglages');
+      expect(noms, compte).not.toContain('Portail devis');
+      if (compte === ALICE) await capturer(page, info, '7-client-sans-portail');
       await page.keyboard.press('Escape');
     }
   });
@@ -203,14 +198,11 @@ test('10 verrou : les icônes de « Espace complet » (layout-dashboard), de l\'
   for (const nom of ['layout-dashboard', 'download', 'file-text']) expect(src, nom).toMatch(new RegExp(`['"]?${nom}['"]?\\s*:`));
 });
 
-test('6 espace complet de Jérôme : « Portail devis » juste après « Réglages » mène à #/portail-devis ; téléphone : présente dans le menu du compte (9)', async ({ page }, info) => {
+test('6 (portail débranché le 30/11/2026) espace complet de Jérôme : plus d\'entrée « Portail devis » (ordinateur et téléphone, 9) ; « Réglages » reste en tête', async ({ page }, info) => {
   await connecter(page, JEROME);
   await ouvrirMenuUtilisateur(page);
   const noms = (await page.locator('.menu-pop').getByRole('menuitem').allTextContents()).map((t) => t.trim());
-  expect(noms.slice(0, 2)).toEqual(['Réglages', 'Portail devis']);
-  await expect(entree(page, 'Portail devis').locator('svg :is(path, rect, circle, line, polyline)').first()).toBeAttached();
-  await capturer(page, info, '6-espace-complet'); // ordinateur ; en projet téléphone, c'est la capture du critère 9
-  await entree(page, 'Portail devis').click();
-  await expect(page).toHaveURL(/#\/portail-devis(\/devis\/liste)?$/);
-  await expect(page.locator('.page-liste-devis')).toBeVisible();
+  expect(noms[0]).toBe('Réglages');
+  expect(noms).not.toContain('Portail devis');
+  await capturer(page, info, '6-espace-complet-sans-portail');
 });

@@ -14,6 +14,7 @@ import { demarrerJournal, arreterJournal } from './journal-donnees.js';
 import { definirChezClient, definirLogoEspace } from './contexte.js';
 import { appliquerIdentite } from './identite.js';
 import { normaliserMarque, routeDansEspace } from './marque.js';
+import { portailDevisBranche } from './portail-branche.js';
 import { PORTAILS, portailDeRoute, modulesDuPortail, cleEntreeDe, ecranSocleDeRoute } from './portail.js';
 import { actionsDuPortail } from './portail-actions.js';
 import { blocIntrouvablePortail } from './portail-introuvable.js';
@@ -31,7 +32,7 @@ export async function ouvrirEspaceModules(racine, { client, marque, compte, acti
   const base = cheminBaseClient(client);
   // Portail devis seul (js/os/portail.js) : #/espace/<client>/portail-devis. Mêmes modules montés et démarrés, mais menu, « + » et recherche réduits.
   const entree = cleEntreeDe(routeDepuisHash(location.hash));
-  const portail = portailDeRoute(routeDansEspace(routeDepuisHash(location.hash))?.reste);
+  const portail = portailDevisBranche() ? portailDeRoute(routeDansEspace(routeDepuisHash(location.hash))?.reste) : null; // débranché le 30/11/2026 (js/os/portail.js) : main.js a déjà réécrit l'adresse
   const idsPortail = portail ? modulesDuPortail(portail.id, actifs) : null; // [] = Devis non acheté : coque au menu vide + « Page introuvable »
   const modulesCoquille = idsPortail ? modules.filter((m) => idsPortail.includes(m.id)) : modules;
   const apisCoquille = idsPortail ? new Map([...apis].filter(([id]) => idsPortail.includes(id))) : apis;
@@ -84,7 +85,10 @@ export async function ouvrirEspaceModules(racine, { client, marque, compte, acti
       coquille.activer('journal');
       return;
     }
-    const socle = idsPortail?.length ? ecranSocleDeRoute(segs) : null; // Clients : le socle est toujours servi dans le portail, avec ou sans Affaires
+    // Clients : le socle est toujours servi dans le portail, avec ou sans Affaires. Portail débranché le 30/11/2026 : chez un client qui a Devis sans Affaires,
+    // les fiches Personnes et Organisations (liens des devis, anciennes adresses du portail) s'ouvrent aussi dans l'espace habituel, jamais « Page introuvable ».
+    const socleHorsPortail = !idsPortail && actifs.includes('devis') && !moduleAccessible('crm', actifs);
+    const socle = idsPortail?.length || socleHorsPortail ? ecranSocleDeRoute(segs) : null;
     if (socle) {
       if (vue?.cle !== 'socle') { vue?.quitter?.(); vider(coquille.contenu); vue = { cle: 'socle', quitter: null }; }
       import('./portail-socle.js').then((mod) => {

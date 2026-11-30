@@ -242,7 +242,7 @@ export function rendreListeDevis(conteneur) {
         h('span', { class: `pastille-activite ${couleur}`, role: 'img', 'aria-label': Li.LIBELLES_PASTILLE_DEVIS[couleur], title: Li.LIBELLES_PASTILLE_DEVIS[couleur] }))), () => ouvrirDevis(d));
   }
 
-  // En portail devis seul, « Catalogue » est déjà une entrée du menu : pas de bouton en double (hors portail, il garde son rôle). « Vocabulaire » garde son accès.
+  // (Portail devis débranché le 30/11/2026, js/os/portail.js : enModePortail reste faux.) En portail devis seul, « Catalogue » est déjà une entrée du menu : pas de bouton en double (hors portail, il garde son rôle). « Vocabulaire » garde son accès.
   const enModePortail = cleEntreeDe(routeDepuisHash(location.hash)).endsWith('portail-devis');
   const memorisee = lirePreference('vue.devis');
   if (memorisee === 'liste' || memorisee === 'tableau') vue = memorisee;

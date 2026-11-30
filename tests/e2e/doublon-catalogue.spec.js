@@ -1,3 +1,4 @@
+// Portail devis DÉBRANCHÉ le 30/11/2026 (un seul type d'affichage) : ces tests le joignent par le crochet window.__portailDevis (émulateurs seulement) ; le débranchement : tests/e2e/portail-devis-debranche.spec.js.
 // Portail devis seul : le bouton « Catalogue » de la page Devis doublait l'entrée « Catalogue » du menu. Captures dans tests/e2e/captures/doublon-catalogue/.
 // Critères : 1 en portail, plus de bouton « Catalogue » sur la page Devis, le menu garde « Catalogue » et il ouvre le catalogue ;
 // 2 hors portail le bouton est inchangé ; 3 « Vocabulaire » reste accessible comme avant (en portail et hors portail).
@@ -9,6 +10,7 @@ const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-
 
 // Dans ce bac à sable, le script de Google est inaccessible : on le remplace par un fichier vide.
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => { window.__portailDevis = true; }); // portail débranché le 30/11/2026 : crochet de test (émulateurs seulement), le code gardé reste testé
   await page.route('https://apis.google.com/js/api.js', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '' }));
 });
 async function ouvrir(page, route) {

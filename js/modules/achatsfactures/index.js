@@ -3,10 +3,11 @@
 // Routes : achatsfactures/liste, achatsfactures/examiner/<id>, et « l'application Factures » (appli.js, 27/11/2026) : achatsfactures/pile (son accueil : une facture à valider après l'autre),
 // achatsfactures/tableau (tableau de bord des factures) et achatsfactures/reglages (réglages des factures). Les données vivent dans la base de l'espace (pas dans Firebase) : `demarrer` n'écoute rien.
 import { naviguer } from '../../os/router.js';
+import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran } from './ecran.js';
 import { rendreExaminer } from './examiner.js';
 import { rendreAppli } from './appli.js';
-import { VUES_APPLI } from './logique-appli.js';
+import { VUES_APPLI, PILE_FACTURES_ACTIVE } from './logique-appli.js';
 import { reglagesExportFactures, fichierFactures } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { retenirCompteEssai } from '../achatscommun/essai.js';
@@ -47,9 +48,15 @@ export function arreter() {
   quitter();
 }
 
+// Crochet de test (émulateurs seulement, comme window.__accesBase) : `window.__pileFactures = true` rouvre la route de la pile pour que ses tests (code gardé) tournent encore.
+// Il ne remet jamais le bouton « Valider à la suite ». Hors émulateurs, il est ignoré.
+const pileOuverte = () => PILE_FACTURES_ACTIVE || (MODE_EMULATEURS && window.__pileFactures === true);
+
 export function afficher(conteneur, segs) {
   const examiner = segs[0] === 'examiner' && !!segs[1];
   const appli = VUES_APPLI.includes(segs[0]) && segs.length === 1;
+  // « Valider à la suite » débranchée le 30/11/2026 (logique-appli.js, PILE_FACTURES_ACTIVE) : l'adresse de la pile (signet, village, lien de l'appli) ouvre la liste des factures.
+  if (segs[0] === 'pile' && !pileOuverte()) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   if (segs[0] !== 'liste' && !examiner && !appli) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   quitter();
   ajouterFeuille();

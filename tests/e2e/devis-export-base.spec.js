@@ -124,6 +124,7 @@ test('6-3 mode SQL, menu du compte « Exporter mes données » (portail Devis) :
   await semerCopieFirestore();
   await semerFiche(FICHE_SQL);
   await poserBadge(page);
+  await page.addInitScript(() => { window.__portailDevis = true; }); // portail débranché le 30/11/2026 : crochet de test (émulateurs seulement), le code gardé reste testé
   await connecter(page, JEROME, { attendreAccueil: false, route: 'portail-devis' });
   await expect(page.locator('.page-liste-devis')).toBeVisible();
   await attendreCalme(page);

@@ -61,7 +61,7 @@ function cellule(colonne, p) {
   }
 }
 
-export function rendrePersonnes(conteneur, { clients = false } = {}) { // clients : portail devis seul (titre « Clients »)
+export function rendrePersonnes(conteneur, { clients = false } = {}) { // clients : portail devis seul (titre « Clients ») ; débranché le 30/11/2026 avec le portail (js/os/portail.js), option gardée
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const zoneTableau = h('div', { class: 'zone-tableau' });
   const filtres = barreFiltres({

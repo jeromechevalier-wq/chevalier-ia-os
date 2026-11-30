@@ -96,3 +96,25 @@ describe('icônes du portail', () => {
     }
   });
 });
+
+// Portail devis DÉBRANCHÉ le 30/11/2026 (un seul type d'affichage, décision de Jérôme) : le code reste, l'interrupteur est éteint et les adresses du portail mènent à l'espace habituel.
+describe('D portail devis débranché (30/11/2026)', () => {
+  test('D1 un seul interrupteur, éteint ; main.js et espace-modules.js le lisent (avec le crochet de test des émulateurs), le menu du compte (shell.js) aussi', async () => {
+    const { PORTAIL_DEVIS_ACTIF } = await import('../js/os/portail.js');
+    assert.equal(PORTAIL_DEVIS_ACTIF, false);
+    for (const f of ['../js/main.js', '../js/os/espace-modules.js']) assert.match(readFileSync(new URL(f, import.meta.url), 'utf8'), /portailDevisBranche\(\)/, f);
+    assert.match(readFileSync(new URL('../js/os/shell.js', import.meta.url), 'utf8'), /PORTAIL_DEVIS_ACTIF && !retour/); // l'entrée du menu du compte : l'interrupteur seul, jamais le crochet de test
+    // Le crochet de test n'agit qu'en mode émulateurs (comme window.__accesBase).
+    assert.match(readFileSync(new URL('../js/os/portail-branche.js', import.meta.url), 'utf8'), /PORTAIL_DEVIS_ACTIF \|\| \(MODE_EMULATEURS && window\.__portailDevis === true\)/);
+    assert.match(readFileSync(new URL('../js/os/portail.js', import.meta.url), 'utf8'), /Débranché|DÉBRANCHÉ/);
+  });
+  test('D2 routeSansPortail : la même route sans le segment du portail (son accueil si rien ne suit), chez Jérôme et chez un client ; null sinon', async () => {
+    const { routeSansPortail } = await import('../js/os/portail.js');
+    assert.equal(routeSansPortail('portail-devis'), 'devis/liste');
+    assert.equal(routeSansPortail('portail-devis/devis/relances'), 'devis/relances');
+    assert.equal(routeSansPortail('portail-devis/crm/personnes/p1'), 'crm/personnes/p1');
+    assert.equal(routeSansPortail('espace/clientdemo/portail-devis'), 'espace/clientdemo/devis/liste');
+    assert.equal(routeSansPortail('espace/clientdemo/portail-devis/devis/statistiques'), 'espace/clientdemo/devis/statistiques');
+    for (const r of ['devis/liste', 'crm/accueil', '', undefined, 'espace/clientdemo', 'espace/clientdemo/devis/liste', 'espace/portail-devis', 'PORTAIL-DEVIS', 'portail_devis', 'constructor']) assert.equal(routeSansPortail(r), null, String(r));
+  });
+});

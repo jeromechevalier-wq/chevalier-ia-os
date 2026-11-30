@@ -1,4 +1,6 @@
 // Module Achats « Factures » : vue « Valider à la suite » (route achatsfactures/pile, 26/11/2026). Un test par critère (le nom commence par son numéro).
+// DÉBRANCHÉE le 30/11/2026 à la demande de Jérôme (un seul type d'affichage) : le code est gardé ; ses tests P1 à P10 la joignent par le crochet de test window.__pileFactures
+// (émulateurs seulement, ouvrirPile). P6 et les tests D vérifient le débranchement : plus de bouton dans la liste, l'adresse de la pile ouvre la liste.
 // Aucun réseau réel : même faux réseau que la page Examiner (crochet de test `window.__accesBase`, émulateurs seulement) et un PDF fictif fabriqué ici. Fausses données : tests/_donnees-achatsfactures.js.
 //  P1 une facture à la fois, la plus ancienne d'abord, avec la page Examiner complète ; « Passer » la remet en fin de pile sans rien écrire ;
 //  P2 après une acceptation réussie, la suivante s'affiche toute seule (même adresse, compteur à jour) ; P3 refus du serveur : on reste sur la même facture avec le message ;
@@ -125,6 +127,7 @@ const gestesPorte = (page) => page.evaluate(() => window.__appels.filter((a) => 
 async function ouvrirPile(page, options) {
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, options);
+  await page.addInitScript(() => { window.__pileFactures = true; }); // pile débranchée le 30/11/2026 : crochet de test (émulateurs seulement), le code gardé reste testé
   await connecter(page, undefined, { route: 'achatsfactures/pile' });
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
 }
@@ -254,22 +257,23 @@ test('P5 cas vide : aucune facture à valider à l\'ouverture, même message de 
   await capturer(page, info, 'P5-cas-vide');
 });
 
-test('P6 « Valider à la suite » depuis la liste ouvre la pile ; le menu mène toujours à la liste', async ({ page }, info) => {
+const erreursPage = (page) => { const e = []; page.on('pageerror', (x) => e.push(String(x))); return e; };
+async function ouvrirListe(page, route = 'achatsfactures/liste') {
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page);
-  await connecter(page, undefined, { route: 'achatsfactures/liste' });
+  await connecter(page, undefined, { route });
   await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
-  const bouton = page.locator('.page-actions [data-action="valider-a-la-suite"]');
-  await expect(bouton).toHaveText(/Valider à la suite/);
-  await expect(page.locator('.page-actions [data-action="ajouter-facture"]')).toBeVisible(); // les boutons existants restent
+}
+
+test('P6 (pile débranchée) la liste des factures n\'a plus « Valider à la suite » ; « Exporter » et « + Facture » restent ; aucun lien vers la pile', async ({ page }, info) => {
+  await ouvrirListe(page);
+  await expect(page.locator('[data-action="valider-a-la-suite"]')).toHaveCount(0);
+  await expect(page.getByText('Valider à la suite')).toHaveCount(0);
+  await expect(page.locator('.page-actions [data-action="ajouter-facture"]')).toBeVisible();
   await expect(page.locator('.page-actions [data-action="exporter-factures"]')).toBeVisible();
-  await expect(page.locator('a[href$="#/achatsfactures/liste"]').first()).toBeAttached(); // l'entrée du menu
-  await expect(page.locator('nav a[href$="#/achatsfactures/pile"], .menu a[href$="#/achatsfactures/pile"]')).toHaveCount(0);
-  await capturer(page, info, 'P6-bouton-liste');
-  await bouton.click();
-  await expect(page).toHaveURL(/achatsfactures\/pile$/);
-  await attendreFacture(page, 'FA-2026-0412');
+  await expect(page.locator('a[href$="#/achatsfactures/pile"]')).toHaveCount(0);
+  await capturer(page, info, 'P6-liste-sans-bouton');
 });
 
 test('P7 au téléphone : une facture à la fois, onglets Facture / Vérifications, enchaînement sans défilement horizontal', async ({ page }, info) => {
@@ -361,4 +365,42 @@ test('P10 focus clavier : sur le titre de la facture suivante après chaque déc
   await expect(page.locator('[data-role="pile-finie"]')).toBeVisible();
   await expect(page.locator('[data-role="pile-finie"] [data-action="vers-liste"]')).toBeFocused();
   await capturer(page, info, 'P10-focus-fin');
+});
+
+// ------------------------------------------------------------ pile débranchée (30/11/2026) : sans le crochet de test, comme chez Jérôme
+test('D1 (pile débranchée le 30/11/2026) l\'adresse achatsfactures/pile ouvre la liste des factures : pas de pile, aucune erreur', async ({ page }, info) => {
+  const erreurs = erreursPage(page);
+  await ouvrirListe(page, 'achatsfactures/pile');
+  await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
+  await expect(page.locator('[data-role="pile"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="appli-factures"]')).toHaveCount(0);
+  await expect(page.locator('.menu')).toBeAttached(); // le menu habituel est là (l'appli le cachait)
+  expect(erreurs).toEqual([]);
+  await capturer(page, info, 'D1-adresse-pile-vers-liste');
+});
+
+test('D2 (pile débranchée) une facture à valider se décide une à une depuis la liste : la page Examiner a « Accepter » et « Refuser »', async ({ page }) => {
+  await ouvrirListe(page);
+  await page.goto(page.url().replace(/achatsfactures\/liste$/, 'achatsfactures/examiner/a1'));
+  await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  await versVerifications(page);
+  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
+  await expect(bloc(page, 'decision').locator('[data-action="refuser"]')).toBeEnabled();
+  await expect(page.locator('[data-action="passer"]')).toHaveCount(0); // « Passer » n'existait que dans la pile
+});
+
+test('D3 (pile débranchée) l\'entrée « Factures à contrôler » du menu compte les factures à valider et mène à la liste filtrée, jamais à la pile', async ({ page }) => {
+  await ouvrirListe(page);
+  const entreeMenu = page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste/a-examiner"]');
+  await expect(entreeMenu).toHaveAttribute('data-compteur', '3');
+  await expect(entreeMenu).toHaveAttribute('href', /#\/achatsfactures\/liste\/a-examiner$/);
+});
+
+test('D4 (pile débranchée) au téléphone : la liste sans « Valider à la suite », sans défilement horizontal', async ({ page }, info) => {
+  test.skip(!estTelephone(page), 'critère propre au téléphone (lancer avec --project=telephone)');
+  await ouvrirListe(page);
+  await expect(page.locator('[data-action="valider-a-la-suite"]')).toHaveCount(0);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'D4-telephone-liste-sans-bouton');
 });
