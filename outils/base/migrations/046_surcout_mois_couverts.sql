@@ -8,13 +8,14 @@
 --
 -- La correction : surcout_an = quantité de la période × écart × 12 ÷ mois_couverts, avec
 --   mois_couverts = la période (12 ou 24) si l'espace a un achat PLUS ANCIEN que le début de la période ;
---                   sinon le nombre de mois entre le PLUS ANCIEN ACHAT DE L'ESPACE (forcément dans la période) et aujourd'hui (1 au moins, la période au plus).
+--                   sinon le nombre de mois entre le PLUS ANCIEN ACHAT DE L'ESPACE (forcément dans la période) et aujourd'hui (3 au moins, la période au plus).
 --   Un achat : une ligne de v_td_prix_lignes avec un article (les mêmes lignes que celles des cartes : facture acceptée, pas de test, pas datée dans le
 --   futur). Les achats d'avant la période comptent pour savoir si la période est couverte : un espace qui a 30 mois d'historique couvre toute la
 --   période de 24 mois, même si aucun achat ne tombe le premier jour de la fenêtre.
 --   Les mois se comptent avec age() : mois entiers + jours ÷ 30 (6 mois pile → 6 ; 6 mois et 15 jours → 6,5).
+--   3 mois AU MOINS (décision prise seul la nuit du 30/11/2026) : un espace tout neuf (10 jours d'achats) n'est pas multiplié par 36 ; au plus × 4.
 --   Vitesse : « existe-t-il un achat avant la période ? » s'arrête au premier trouvé, et le plus ancien achat de la période se lit dans les lignes déjà
---   lues (l) ; un min() sur toute l'histoire de v_td_prix_lignes prenait 1,3 s au lieu de 45 ms (jeu à volume du test 45).
+--   lues (l) ; la CTE couverture est « materialized » (un seul calcul par lecture, quel que soit le nombre de cartes) ; un min() sur toute l'histoire de v_td_prix_lignes prenait 1,3 s au lieu de 45 ms (jeu à volume du test 45).
 -- Exemples (à partir de 100 €) : 50 unités sur 6 mois, 110 € contre 100 € → 50 × 10 × 12 ÷ 6 = 1 000 € par an, en 12 mois comme en 24 mois.
 --   Avec 30 mois d'historique et la période de 24 mois : 50 × 10 × 12 ÷ 24 = 250 € (comme 044). Période de 12 mois avec 12 mois ou plus
 --   d'historique : comme 044.
@@ -69,13 +70,14 @@ with l as materialized (
    order by t.groupe_id, t.prix_dernier, t.fournisseur collate %1$s, t.article_fournisseur_id
 ), periode as (
   select public.periode_mois() as mois
-), couverture as (
-  -- 046 : les mois vraiment couverts par les achats de l'espace, entre 1 et la période (mois entiers + jours ÷ 30).
+), couverture as materialized (
+  -- 046 : les mois vraiment couverts par les achats de l'espace, entre 3 et la période (mois entiers + jours ÷ 30). « materialized » : calculé UNE
+  -- fois par lecture (sinon PostgreSQL recopie la CTE dans la requête et refait le « exists » pour CHAQUE carte avec surcoût).
   select case when exists (select 1 from public.v_td_prix_lignes x
                             where x.article_fournisseur_id is not null
                               and x.date_prix < (((now() at time zone 'Europe/Paris')::date - make_interval(months => p.mois))::date))
               then p.mois::numeric
-              else least(p.mois::numeric, greatest(1::numeric, coalesce(
+              else least(p.mois::numeric, greatest(3::numeric, coalesce(
                      (select extract(year from a.age) * 12 + extract(month from a.age) + extract(day from a.age) / 30.0
                         from (select age((now() at time zone 'Europe/Paris')::date, min(l.date_prix)) as age from l) a), p.mois::numeric)))
          end as mois_couverts

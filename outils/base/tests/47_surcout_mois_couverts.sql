@@ -1,25 +1,42 @@
 -- 47 : le surcoût « sur un an » ramené à un an selon les mois VRAIMENT couverts par les achats de l'espace (migration 046, 30/11/2026).
--- Données INVENTÉES (espaces espace-a … espace-d ; e-mails @exemple.test). Factures datées PAR RAPPORT AU JOUR (table « jour »). Exemples à partir de 100 €.
--- Dans chaque espace : A (fournisseur ALPHA, groupe G) acheté 25 à 100 € puis 25 à 110 € (dernier, il y a 30 jours) ; B (BETA, groupe G) 10 à 100 €.
--- A est plus cher que B de 10 € : surcoût = 50 × 10 × 12 ÷ mois couverts.
--- SC-0 : MÊMES colonnes (noms, ordre, types) que la vue de 044, mêmes droits, security_invoker ; seule v_hausses_cartes diffère de 044.
--- SC-1 : espace-a, achats sur 6 mois : 24 mois → 50 × 10 × 12 ÷ 6 = 1 000 € (044 donnait 250 €) ; 12 mois → le même chiffre (le bug de l'espace pilote :
---        passer de 12 à 24 mois ne divise plus le total par deux).
+-- Données INVENTÉES (espaces espace-a … espace-e ; e-mails @exemple.test). Factures datées PAR RAPPORT AU JOUR (table « jour ») et choisies pour que
+-- les chiffres attendus soient EXACTS quel que soit le jour du mois. Exemples à partir de 100 €.
+-- Dans chaque espace : A (fournisseur ALPHA, groupe G) acheté 25 à 100 € (premier achat) puis 25 à 110 € (dernier) ; B (BETA, groupe G) 10 à 100 €.
+-- A est plus cher que B de 10 € : surcoût = 50 × 10 × 12 ÷ mois couverts. Mois couverts : entre 3 et la période.
+-- SC-0 : MÊMES colonnes (noms, ordre, types) que la vue de 044, mêmes droits, security_invoker.
+-- SC-1 : espace-a, achats sur 6 mois : 24 mois → 50 × 10 × 12 ÷ 6 = 1 000 € (044 donnait 250 €) ; 12 mois → le même chiffre (le bug de l'espace
+--        pilote : passer de 12 à 24 mois ne divise plus le total par deux). Plusieurs cartes avec surcoût (A, M1 … M4).
 -- SC-2 : espace-b, achats sur 30 mois : 24 mois → ÷ 24 = 250 € ; 12 mois → ÷ 12 = 500 € (comme 044).
--- SC-3 : espace-c, achats sur 6 mois et demi : ÷ 6,5 (mois entiers + jours ÷ 30) ; espace-d, achats sur 10 jours : 1 mois au moins (÷ 1).
--- SC-4 : les autres cartes (moins cher, sans groupe) gardent un surcoût vide.
+-- SC-3 : espace-c, fraction de mois (jours ÷ 30) ; espace-d, achats sur 10 jours : 3 mois au moins (÷ 3) ; espace-e, un achat LE PREMIER JOUR de la
+--        fenêtre de 24 mois : il compte (÷ 24) ; en 12 mois il est plus ancien que la fenêtre (÷ 12).
+-- SC-4 : ne comptent PAS : une facture refusée, une facture de test, une ligne à 0 € (toutes trois d'il y a 30 mois : si l'une comptait, espace-a
+--        serait divisé par 24) ; une facture datée dans le futur (ni quantité ni prix). Pas de surcoût pour le moins cher ni pour un article sans groupe.
+--        (Une ligne SANS article n'existe pas dans une facture acceptée : l'acceptation rattache chaque ligne ou refuse ; v_td_prix_lignes l'écarte aussi.)
+-- SC-7 : vitesse : le calcul des mois couverts est fait UNE fois par lecture (CTE « materialized ») : dans le plan, aucun SubPlan ni InitPlan n'est
+--        exécuté plus d'une fois, même avec plusieurs cartes à surcoût et aucun achat avant la fenêtre.
 -- SC-5 : 046 rejouée ne change rien.
--- SC-6 : retours arrière dans l'ordre : 044-revenir REFUSE tant que 046 est là ; 046-revenir remet le texte de 044 (mêmes colonnes et droits, les autres
---        vues et fonctions intactes ; espace-b sur 12 et 24 mois : cartes identiques à 046 ; espace-a sur 24 mois : 250 € de nouveau) ; 044-revenir passe ;
---        046-revenir refuse sans 044 ; puis 044 et 046 rejouées : tout revient (même texte qu'au départ).
+-- SC-6 : retours arrière dans l'ordre : 044-revenir et 043-revenir REFUSENT tant que 046 est là ; 046-revenir remet le texte de 044 (mêmes colonnes et
+--        droits, les autres vues et fonctions intactes ; espace-b sur 12 et 24 mois : cartes identiques à 046 ; espace-a sur 24 mois : 250 € de nouveau) ;
+--        044-revenir passe ; 046-revenir refuse sans 044 ; puis 044 et 046 rejouées : tout revient (même texte qu'au départ).
 \ir aides.inc
 set lock_timeout = '20s';
 set statement_timeout = '120s';
 
 select set_config('app.par_ou', 'ecran', false);
-create temp table jour as select (now() at time zone 'Europe/Paris')::date as j;
+create temp table jour as select (now() at time zone 'Europe/Paris')::date as j, extract(day from (now() at time zone 'Europe/Paris')::date)::int as dj;
+-- Les dates du jeu, et les mois couverts attendus, calculés SANS age() :
+--   d6   : dans le mois d'il y a 6 mois, le jour min(jour, 28) → 6 mois + (jour − min(jour, 28)) jours ;
+--   d6_1 : le 1er du mois d'il y a 6 mois                  → 6 mois + (jour − 1) jours ;
+--   debut24 : le premier jour de la fenêtre de 24 mois (même calcul que la vue).
+create temp table dates as
+  select make_date(extract(year from j - interval '6 months')::int, extract(month from j - interval '6 months')::int, least(dj, 28)) as d6,
+         6 + (dj - least(dj, 28)) / 30.0 as m6,
+         make_date(extract(year from j - interval '6 months')::int, extract(month from j - interval '6 months')::int, 1) as d6_1,
+         6 + (dj - 1) / 30.0 as m6_1,
+         (j - make_interval(months => 24))::date as debut24
+    from jour;
 create temp table p47 (nom text primary key, id uuid);
-grant select on jour to public;
+grant select on jour, dates to public;
 grant select, insert, update on p47 to public;
 
 -- ------------------------------------------------------------------ L'état de départ (046 installée), pour SC-0, SC-5 et SC-6
@@ -61,20 +78,18 @@ begin
   end loop;
   raise exception 'pas de SIRET';
 end $$;
-create or replace function pg_temp.id(p text) returns uuid language sql as $$ select id from p47 where nom = p $$;
--- Les mois couverts attendus, recalculés ici : mois entiers + jours ÷ 30, entre 1 et la période.
-create or replace function pg_temp.mois(p_premier date, p_periode integer) returns numeric language sql as $$
-  select least(p_periode::numeric, greatest(1::numeric, extract(year from a) * 12 + extract(month from a) + extract(day from a) / 30.0))
-    from (select age((select j from jour), p_premier) as a) x
+create or replace function pg_temp.accepter(p_f uuid, p_ag uuid, p_ch uuid, p_qui text) returns void language sql as $$
+  update public.factures set statut = 'acceptee', etablissement_id = p_ag, chantier_id = p_ch, decide_par = p_qui, decide_par_id = gen_random_uuid() where id = p_f
 $$;
+create or replace function pg_temp.id(p text) returns uuid language sql as $$ select id from p47 where nom = p $$;
 create or replace function pg_temp.surcout(p_espace text, p text) returns numeric language sql as $$
   select surcout_an from public.v_hausses_cartes where article_fournisseur_id = pg_temp.id(p_espace || '/' || p)
 $$;
 create or replace function pg_temp.total(p_espace text) returns numeric language sql as $$
   select sum(surcout_an) from public.v_hausses_cartes where article_fournisseur_id in (select id from p47 where nom like p_espace || '/%')
 $$;
--- Le jeu d'un espace : A le 1er jour donné (25 à 100 €) puis il y a 30 jours (25 à 110 €) ; B il y a p_jours_b jours (10 à 100 €) ; N (sans groupe) avec
--- le premier achat ; V (sans groupe), acheté seul à p_vieux (rien si p_vieux est vide).
+-- Le jeu d'un espace : A le jour p_premier (25 à 100 €) puis il y a p_jours_a2 jours (25 à 110 €) ; B il y a p_jours_b jours (10 à 100 €) ; N (sans
+-- groupe) avec chaque achat de A ; V (sans groupe), acheté seul le jour p_vieux (rien si p_vieux est vide).
 create or replace function pg_temp.jeu(p_espace text, p_qui text, p_siren text, p_premier date, p_jours_a2 integer, p_jours_b integer, p_vieux date)
 returns void language plpgsql as $$
 declare
@@ -86,21 +101,23 @@ begin
   select x.agence_id, x.entreprise_id into v_ag_a, v_fa from public.creer_agence_et_fournisseur(pg_temp.siret(v_sa), null, v_a, 'Agence A', 'Ville', p_qui) x;
   select x.agence_id, x.entreprise_id into v_ag_b, v_fb from public.creer_agence_et_fournisseur(pg_temp.siret(v_sb), null, v_b, 'Agence B', 'Ville', p_qui) x;
   v_ch := public.creer_chantier('Chantier ' || p_espace, null, 'Client ' || p_espace, 'Adresse', 1000, 'en_cours', null, null, p_qui);
+  insert into p47 values (p_espace || '/AG_A', v_ag_a), (p_espace || '/CH', v_ch), (p_espace || '/FA', v_fa);
   f := pg_temp.facture(v_a, v_sa, 'A-1', p_premier, jsonb_build_array(pg_temp.ligne('REF-A', 'Produit A', 25, 2500), pg_temp.ligne('REF-N', 'Produit N', 1, 100)));
-  update public.factures set statut = 'acceptee', etablissement_id = v_ag_a, chantier_id = v_ch, decide_par = p_qui, decide_par_id = gen_random_uuid() where id = f;
+  perform pg_temp.accepter(f, v_ag_a, v_ch, p_qui);
   f := pg_temp.facture(v_a, v_sa, 'A-2', v_j - p_jours_a2, jsonb_build_array(pg_temp.ligne('REF-A', 'Produit A', 25, 2750), pg_temp.ligne('REF-N', 'Produit N', 1, 130)));
-  update public.factures set statut = 'acceptee', etablissement_id = v_ag_a, chantier_id = v_ch, decide_par = p_qui, decide_par_id = gen_random_uuid() where id = f;
+  perform pg_temp.accepter(f, v_ag_a, v_ch, p_qui);
   f := pg_temp.facture(v_b, v_sb, 'B-1', v_j - p_jours_b, jsonb_build_array(pg_temp.ligne('REF-B', 'Produit B', 10, 1000)));
-  update public.factures set statut = 'acceptee', etablissement_id = v_ag_b, chantier_id = v_ch, decide_par = p_qui, decide_par_id = gen_random_uuid() where id = f;
+  perform pg_temp.accepter(f, v_ag_b, v_ch, p_qui);
   if p_vieux is not null then
     f := pg_temp.facture(v_a, v_sa, 'A-VIEUX', p_vieux, jsonb_build_array(pg_temp.ligne('REF-V', 'Produit V', 1, 100)));
-    update public.factures set statut = 'acceptee', etablissement_id = v_ag_a, chantier_id = v_ch, decide_par = p_qui, decide_par_id = gen_random_uuid() where id = f;
+    perform pg_temp.accepter(f, v_ag_a, v_ch, p_qui);
   end if;
   foreach r in array array['A', 'N', 'V'] loop
     insert into p47 select p_espace || '/' || r, a.id from public.articles_fournisseur a where a.fournisseur_id = v_fa and a.reference = 'REF-' || r;
   end loop;
   insert into p47 select p_espace || '/B', a.id from public.articles_fournisseur a where a.fournisseur_id = v_fb and a.reference = 'REF-B';
   v_g := public.creer_article_reference('Groupe G ' || p_espace, 'sac', p_qui);
+  insert into p47 values (p_espace || '/G', v_g);
   perform public.valider_rapprochement(pg_temp.id(p_espace || '/A'), v_g, 1, p_qui);
   perform public.valider_rapprochement(pg_temp.id(p_espace || '/B'), v_g, 1, p_qui);
 end $$;
@@ -128,38 +145,87 @@ end $$;
 -- ------------------------------------------------------------------ Les jeux (par la porte)
 set role porte;
 do $$
-declare v_j date := (select j from jour);
+declare v_j date := (select j from jour); d dates; v_qui text := 'alice-marqa@exemple.test'; v_sa text := pg_temp.siren('7470011'); f uuid; i int;
+  v_ag uuid; v_ch uuid;
 begin
-  -- espace-a : premier achat il y a 6 mois pile (aucun achat de plus de 12 mois, comme l'espace pilote).
-  perform pg_temp.jeu('espace-a', 'alice-marqa@exemple.test', '747001', (v_j - interval '6 months')::date, 30, 60, null);
+  select * into d from dates;
+  -- espace-a : premier achat il y a 6 mois (aucun achat de plus de 12 mois qui compte, comme l'espace pilote).
+  perform pg_temp.jeu('espace-a', v_qui, '747001', d.d6, 30, 60, null);
+  v_ag := pg_temp.id('espace-a/AG_A'); v_ch := pg_temp.id('espace-a/CH');
+  -- SC-1 : plusieurs cartes à surcoût : M1 … M4 (ALPHA, groupe G), 1 à 120 € chacun il y a 30 jours.
+  f := pg_temp.facture('Fournisseur ALPHA espace-a', v_sa, 'A-M', v_j - 30, jsonb_build_array(pg_temp.ligne('REF-M1', 'Produit M1', 1, 120),
+         pg_temp.ligne('REF-M2', 'Produit M2', 1, 120), pg_temp.ligne('REF-M3', 'Produit M3', 1, 120), pg_temp.ligne('REF-M4', 'Produit M4', 1, 120)));
+  perform pg_temp.accepter(f, v_ag, v_ch, v_qui);
+  for i in 1..4 loop
+    insert into p47 select 'espace-a/M' || i, a.id from public.articles_fournisseur a where a.fournisseur_id = pg_temp.id('espace-a/FA') and a.reference = 'REF-M' || i;
+    perform public.valider_rapprochement(pg_temp.id('espace-a/M' || i), pg_temp.id('espace-a/G'), 1, v_qui);
+  end loop;
+  -- SC-4 : ce qui ne doit PAS compter, il y a 30 mois : une facture refusée, une facture de test (acceptée puis marquée), une ligne à 0 €.
+  f := pg_temp.facture('Fournisseur ALPHA espace-a', v_sa, 'A-REFUS', (v_j - interval '30 months')::date, jsonb_build_array(pg_temp.ligne('REF-R', 'Produit R', 1, 100)));
+  insert into p47 values ('espace-a/F_REFUS', f);
+  update public.factures set statut = 'refusee', motif_refus = 'Refus 047', decide_par = v_qui, decide_par_id = gen_random_uuid() where id = f;
+  f := pg_temp.facture('Fournisseur ALPHA espace-a', v_sa, 'A-TEST', (v_j - interval '30 months')::date, jsonb_build_array(pg_temp.ligne('REF-T', 'Produit T', 1, 100)));
+  insert into p47 values ('espace-a/F_TEST', f);
+  perform pg_temp.accepter(f, v_ag, v_ch, v_qui);
+  perform public.marquer_test_facture(f, true, v_qui);
+  f := pg_temp.facture('Fournisseur ALPHA espace-a', v_sa, 'A-ZERO', (v_j - interval '30 months')::date, jsonb_build_array(pg_temp.ligne('REF-Z', 'Produit Z', 1, 0)));
+  insert into p47 values ('espace-a/F_ZERO', f);
+  perform pg_temp.accepter(f, v_ag, v_ch, v_qui);
+  -- SC-4 : une facture datée dans 10 jours : A, 25 à 90 € (si elle comptait, A aurait 75 unités et un dernier prix de 90 €).
+  f := pg_temp.facture('Fournisseur ALPHA espace-a', v_sa, 'A-FUTUR', v_j + 10, jsonb_build_array(pg_temp.ligne('REF-A', 'Produit A', 25, 2250)));
+  insert into p47 values ('espace-a/F_FUTUR', f);
+  perform pg_temp.accepter(f, v_ag, v_ch, v_qui);
   -- espace-b : A sur 200 jours, mais un achat (V) d'il y a 30 mois : l'espace couvre toute la période.
   perform pg_temp.jeu('espace-b', 'bob-marqb@exemple.test', '747002', v_j - 200, 30, 60, (v_j - interval '30 months')::date);
-  -- espace-c : premier achat il y a 6 mois et 15 jours.
-  perform pg_temp.jeu('espace-c', 'carl-marqc@exemple.test', '747003', (v_j - interval '6 months 15 days')::date, 30, 60, null);
+  -- espace-c : premier achat le 1er du mois d'il y a 6 mois (6 mois + (jour − 1) jours).
+  perform pg_temp.jeu('espace-c', 'carl-marqc@exemple.test', '747003', d.d6_1, 30, 60, null);
   -- espace-d : tout sur 10 jours.
   perform pg_temp.jeu('espace-d', 'dina-marqd@exemple.test', '747004', v_j - 10, 5, 8, null);
+  -- espace-e : V acheté LE PREMIER JOUR de la fenêtre de 24 mois ; A comme espace-b.
+  perform pg_temp.jeu('espace-e', 'emma-marqe@exemple.test', '747005', v_j - 200, 30, 60, d.debut24);
 end $$;
 
--- ------------------------------------------------------------------ SC-1 : espace-a, 6 mois de données
+-- ------------------------------------------------------------------ SC-1 et SC-4 : espace-a, 6 mois de données
 select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
 do $$
-declare v_m numeric := pg_temp.mois(((select j from jour) - interval '6 months')::date, 24);
+declare v_m numeric := (select m6 from dates); i int;
 begin
-  -- 6 mois pile (age = « 6 mons ») ; un jour de fin de mois (29 à 31), le mois d'avant peut être plus court : 6 mois et quelques jours.
-  if extract(day from (select j from jour)) <= 28 then perform pg_temp.egal(v_m, 6::numeric, 'SC-1 : 6 mois couverts'); end if;
-  perform pg_temp.egal(v_m >= 6 and v_m < 6.2, true, 'SC-1 : environ 6 mois couverts');
+  -- SC-4 : les trois factures d'il y a 30 mois sont bien là, et écartées.
+  perform pg_temp.egal((select statut from public.factures where id = pg_temp.id('espace-a/F_REFUS')), 'refusee', 'SC-4 : la facture refusée');
+  perform pg_temp.egal((select count(*)::int from public.v_factures_test where facture_id = pg_temp.id('espace-a/F_TEST')), 1, 'SC-4 : la facture de test');
+  perform pg_temp.egal((select statut from public.factures where id = pg_temp.id('espace-a/F_ZERO')), 'acceptee', 'SC-4 : la facture à 0 € acceptée');
+  perform pg_temp.egal((select statut from public.factures where id = pg_temp.id('espace-a/F_FUTUR')), 'acceptee', 'SC-4 : la facture du futur acceptée');
+  perform pg_temp.egal((select count(*)::int from public.v_td_prix_lignes where facture_id in (pg_temp.id('espace-a/F_REFUS'), pg_temp.id('espace-a/F_TEST'),
+                         pg_temp.id('espace-a/F_ZERO'), pg_temp.id('espace-a/F_FUTUR'))), 0, 'SC-4 : aucune de leurs lignes dans les prix');
   perform pg_temp.egal(public.periode_mois(), 24, 'SC-1 : 24 mois sans réglage');
-  perform pg_temp.egal((select quantite_periode from public.v_hausses_cartes where article_fournisseur_id = pg_temp.id('espace-a/A')), 50::numeric, 'SC-1 : A, 50 unités');
+  perform pg_temp.egal((select round(quantite_periode, 2) || '/' || round(prix_dernier, 2) from public.v_hausses_cartes where article_fournisseur_id = pg_temp.id('espace-a/A')),
+                       '50.00/110.00', 'SC-4 : A, 50 unités, dernier prix 110 € (la facture du futur ne compte pas)');
+  -- SC-1 : ÷ 6 mois (exact : 6 + (jour − min(jour, 28)) ÷ 30 ; 6 pile du 1er au 28).
   perform pg_temp.egal(pg_temp.surcout('espace-a', 'A'), round(50 * 10 * 12 / v_m, 2), 'SC-1 : A, 24 mois : 50 × 10 × 12 ÷ 6 (≈ 1 000 €, et non 250 €)');
-  perform pg_temp.egal(pg_temp.total('espace-a'), round(50 * 10 * 12 / v_m, 2), 'SC-1 : total sur 24 mois');
+  if (select dj from jour) <= 28 then perform pg_temp.egal(pg_temp.surcout('espace-a', 'A'), 1000.00, 'SC-1 : A, 1 000 € pile'); end if;
+  for i in 1..4 loop
+    perform pg_temp.egal(pg_temp.surcout('espace-a', 'M' || i), round(1 * 20 * 12 / v_m, 2), 'SC-1 : M' || i || ', 1 × 20 × 12 ÷ 6');
+  end loop;
+  perform pg_temp.egal((select count(surcout_an)::int from public.v_hausses_cartes), 5, 'SC-1 : cinq cartes à surcoût');
   perform public.regler_periode_achats(12, 'alice-marqa@exemple.test');
   perform pg_temp.egal((select min(periode_mois) from public.v_hausses_cartes), 12, 'SC-1 : les cartes disent 12');
   perform pg_temp.egal(pg_temp.surcout('espace-a', 'A'), round(50 * 10 * 12 / v_m, 2), 'SC-1 : A, 12 mois : le même chiffre');
-  perform pg_temp.egal(pg_temp.total('espace-a'), round(50 * 10 * 12 / v_m, 2), 'SC-1 : passer de 12 à 24 mois ne change pas le total');
+  perform pg_temp.egal(pg_temp.total('espace-a'), round(50 * 10 * 12 / v_m, 2) + 4 * round(1 * 20 * 12 / v_m, 2), 'SC-1 : total en 12 mois');
   perform public.regler_periode_achats(24, 'alice-marqa@exemple.test');
-  -- SC-4 : B (le moins cher), N et V (sans groupe) : pas de surcoût.
-  perform pg_temp.egal((select count(*)::int from public.v_hausses_cartes where surcout_an is not null), 1, 'SC-4 : espace-a, un seul surcoût (A)');
+  perform pg_temp.egal(pg_temp.total('espace-a'), round(50 * 10 * 12 / v_m, 2) + 4 * round(1 * 20 * 12 / v_m, 2), 'SC-1 : passer de 12 à 24 mois ne change pas le total');
+  -- SC-4 : B (le moins cher), N (sans groupe) : pas de surcoût.
   perform pg_temp.egal(pg_temp.surcout('espace-a', 'B') is null and pg_temp.surcout('espace-a', 'N') is null, true, 'SC-4 : B et N sans surcoût');
+end $$;
+
+-- ------------------------------------------------------------------ SC-7 : un seul calcul des mois couverts par lecture (espace-a : 5 cartes à surcoût,
+-- aucun achat qui compte avant la fenêtre : le « exists » parcourt tout sans rien trouver, le cas le plus cher)
+do $$
+declare v_plan jsonb; v_max numeric;
+begin
+  execute 'explain (analyze, format json) select * from public.v_hausses_cartes' into v_plan;
+  perform pg_temp.egal(v_plan::text ~ '"Subplan Name": "CTE couverture"', true, 'SC-7 : la CTE couverture est calculée à part (materialized)');
+  select max(x::numeric) into v_max from jsonb_path_query(v_plan, 'lax $.** ? (exists (@."Subplan Name"))."Actual Loops"') x;
+  perform pg_temp.egal(v_max <= 1, true, 'SC-7 : aucun SubPlan ni InitPlan exécuté plus d''une fois (trouvé ' || v_max || ')');
 end $$;
 
 -- ------------------------------------------------------------------ SC-2 : espace-b, 30 mois d'historique
@@ -175,20 +241,26 @@ do $$ begin
   perform public.regler_periode_achats(24, 'bob-marqb@exemple.test');
 end $$;
 
--- ------------------------------------------------------------------ SC-3 : 6 mois et demi ; moins d'un mois
+-- ------------------------------------------------------------------ SC-3 : fraction de mois ; moins de 3 mois ; premier jour de la fenêtre
 select pg_temp.entrer('espace-c', 'carl-marqc@exemple.test');
 do $$
-declare v_m numeric := pg_temp.mois(((select j from jour) - interval '6 months 15 days')::date, 24);
+declare v_m numeric := (select m6_1 from dates);
 begin
-  perform pg_temp.egal(v_m > 6.3 and v_m < 6.7, true, 'SC-3 : environ 6 mois et demi');
-  perform pg_temp.egal(pg_temp.surcout('espace-c', 'A'), round(50 * 10 * 12 / v_m, 2), 'SC-3 : espace-c, ÷ 6,5 environ');
-  if extract(day from (select j from jour)) between 16 and 28 then
-    perform pg_temp.egal(pg_temp.surcout('espace-c', 'A'), 923.08, 'SC-3 : espace-c, 6 000 ÷ 6,5 = 923,08 €');
-  end if;
+  perform pg_temp.egal(pg_temp.surcout('espace-c', 'A'), round(50 * 10 * 12 / v_m, 2), 'SC-3 : espace-c, ÷ (6 + (jour − 1) ÷ 30)');
+  if (select dj from jour) = 16 then perform pg_temp.egal(pg_temp.surcout('espace-c', 'A'), 923.08, 'SC-3 : le 16 : 6 000 ÷ 6,5 = 923,08 €'); end if;
 end $$;
 select pg_temp.entrer('espace-d', 'dina-marqd@exemple.test');
 do $$ begin
-  perform pg_temp.egal(pg_temp.surcout('espace-d', 'A'), 6000.00, 'SC-3 : espace-d, 10 jours : 1 mois au moins (50 × 10 × 12 ÷ 1)');
+  perform pg_temp.egal(pg_temp.surcout('espace-d', 'A'), 2000.00, 'SC-3 : espace-d, 10 jours : 3 mois au moins (50 × 10 × 12 ÷ 3)');
+end $$;
+select pg_temp.entrer('espace-e', 'emma-marqe@exemple.test');
+do $$ begin
+  perform pg_temp.egal((select quantite_periode from public.v_hausses_cartes where article_fournisseur_id = pg_temp.id('espace-e/V')), 1::numeric,
+                       'SC-3 : espace-e, l''achat du premier jour est dans la fenêtre');
+  perform pg_temp.egal(pg_temp.surcout('espace-e', 'A'), 250.00, 'SC-3 : espace-e, 24 mois couverts : ÷ 24');
+  perform public.regler_periode_achats(12, 'emma-marqe@exemple.test');
+  perform pg_temp.egal(pg_temp.surcout('espace-e', 'A'), 500.00, 'SC-3 : espace-e, 12 mois : V est plus ancien que la fenêtre, ÷ 12');
+  perform public.regler_periode_achats(24, 'emma-marqe@exemple.test');
 end $$;
 -- Sans espace : aucune carte.
 select pg_temp.entrer('', 'alice-marqa@exemple.test');
@@ -229,10 +301,20 @@ select (:'LAST_ERROR_MESSAGE' like '044-revenir : la migration 046 est installé
 \else
 do $$ begin raise exception 'SC-6 : 044-revenir.sql aurait dû refuser (046 installée)'; end $$;
 \endif
+-- 043-revenir REFUSE aussi tant que 046 est installée.
+\set ON_ERROR_STOP 0
+\ir ../scripts/043-revenir.sql
+\set ON_ERROR_STOP 1
+select (:'LAST_ERROR_MESSAGE' like '043-revenir : la migration 046 est installée%') as revenir43_refuse \gset
+\if :revenir43_refuse
+\else
+do $$ begin raise exception 'SC-6 : 043-revenir.sql aurait dû refuser (046 installée)'; end $$;
+\endif
 do $$ begin
   perform pg_temp.egal(pg_get_viewdef('public.v_hausses_cartes'::regclass), (select cartes from def_depart), 'SC-6 : 044-revenir refusé, la vue de 046 reste');
-  perform pg_temp.egal(to_regprocedure('public.regler_periode_achats(integer, text, uuid)') is not null and to_regclass('public.v_reglages_achats') is not null, true,
-                       'SC-6 : 044-revenir refusé, rien de 044 retiré');
+  perform pg_temp.egal(to_regprocedure('public.regler_periode_achats(integer, text, uuid)') is not null and to_regclass('public.v_reglages_achats') is not null
+                       and to_regclass('public.v_hausses_etat') is not null and to_regprocedure('public.decider_hausse(uuid, text, date, numeric, text, uuid)') is not null, true,
+                       'SC-6 : 044-revenir et 043-revenir refusés, rien de 044 ni de 043 retiré');
 end $$;
 -- 046-revenir remet le texte de 044 : mêmes colonnes et droits ; seule cette vue change.
 \ir ../scripts/046-revenir.sql
