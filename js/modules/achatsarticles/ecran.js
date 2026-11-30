@@ -52,9 +52,11 @@ const COLONNES_ARTICLES = [
 ];
 const COLONNES_ASSOCIATIONS = [
   { id: 'article', libelle: 'Article interne', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseurs', tri: 'fournisseur' },
-  { id: 'prix', libelle: 'Prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', libelle: 'Acheté (12 mois)', tri: 'achete', classe: 'col-montant' },
+  { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', libelle: 'Acheté (12 mois)', tri: 'achete', classe: 'col-montant' },
   { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
 ];
+/** L1 : largeurs FIXES des colonnes, les mêmes dans les trois vues et sans filtre (css/achatsarticles.css, `col[data-largeur]`) : changer de filtre ne fait plus bouger les colonnes. */
+const largeursColonnes = () => h('colgroup', {}, ['coche', ...COLONNES_ARTICLES.map((c) => c.id)].map((id) => h('col', { dataset: { largeur: id } })));
 
 /** A75 : petite pastille « A », « B » ou « C » du « Poids € » (nom accessible « Poids € : A ») ; rien si le poids est indisponible. */
 function pastillePoids(classe) {
@@ -223,7 +225,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
 
   function tableauArticles(lignes, toute) {
     const tailles = taillesGroupes(toute), taillesSuggestions = taillesAvecSuggestions(toute);
-    return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique' },
+    return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique' }, largeursColonnes(),
       h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), entetes(COLONNES_ARTICLES, false))),
       h('tbody', {}, lignes.map((x) => {
         const id = x.article.id;
@@ -245,7 +247,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   }
 
   function tableauAssociations(associations, toute) {
-    return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique tableau-associations' },
+    return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique tableau-associations' }, largeursColonnes(),
       h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), entetes(COLONNES_ASSOCIATIONS, true))),
       h('tbody', {}, associations.map((l) => h('tr', { class: 'ligne-liste ligne-statique ligne-association', dataset: { association: l.referenceId }, tabIndex: 0, 'aria-label': `Ouvrir l’association : ${l.nom}`,
         onclick: surOuverture(() => ouvrirLigneAssociation(l, toute)), onkeydown: surOuverture(() => ouvrirLigneAssociation(l, toute)) },
@@ -254,7 +256,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
           h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir l’association : ${l.nom}`, onclick: () => ouvrirLigneAssociation(l, toute) }, h('span', { class: 'cellule-nom' }, h('b', {}, l.nom))),
           l.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(l)) : null),
         h('td', { dataset: { libelle: 'Fournisseurs' } }, l.fournisseurs.map((f) => h('span', { class: 'association-fournisseur' }, f))),
-        h('td', { class: 'montant', dataset: { libelle: 'Prix HT' } }, textePrixAssociation(l)),
+        h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT' } }, textePrixAssociation(l)),
         h('td', { class: 'montant cellule-achete', dataset: { libelle: 'Acheté (12 mois)' } }, pastillePoids(l.classe ?? null), h('span', { class: 'texte-achete' }, texteAcheteAssociation(l))),
         // A75 : même règle que les lignes d'articles (pastillesReference) : « Groupe · N » ou « Sans équivalent », puis « ✨ N suggestions » s'il en reste.
         h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },

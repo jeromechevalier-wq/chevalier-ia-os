@@ -2,7 +2,7 @@
 // Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre ; 8 valeurs ou moins = cases en ligne ; plus de 8 = liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : un groupe par colonne du tableau affiché, dans l'ordre des colonnes (types communs de js/os/filtres-colonnes.js).
 //  - une ligne par article : Article du fournisseur (contient), Fournisseur (valeurs), Dernier prix HT (de … à …), Acheté (12 mois) (de … à …, A75), Rapprochement (valeurs : les cases d'état d'avant) ;
-//  - onglet « Rapprochés » : Article interne (contient), Fournisseurs (valeurs), Prix HT (de … à …), Acheté (12 mois), Rapprochement (Groupe / Sans équivalent), puis les cases d'état d'avant (gardées).
+//  - onglet « Rapprochés » : Article interne (contient), Fournisseurs (valeurs), Dernier prix HT (de … à …), Acheté (12 mois), Rapprochement (Groupe / Sans équivalent), puis les cases d'état d'avant (gardées).
 // Les classes « Poids € » (A75) ne sont pas ici : leur liste est dans la barre (« Appliquer » les garde telles quelles, « Tout effacer » les décoche).
 // Une suggestion de l'IA garde son étincelle dans les cases : elle ne ressemble jamais à un rapprochement validé.
 import { h, icone, dialogue } from '../../os/ui.js';
@@ -34,7 +34,7 @@ export function ouvrirFiltres({ criteres, fournisseurs, parAssociation = false, 
     groupeContient({ cle: 'article', libelle: parAssociation ? 'Article interne' : 'Article du fournisseur', valeur: brouillon.article, surChange: (v) => { brouillon = { ...brouillon, article: v }; } }),
     h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { filtre: 'fournisseurs', groupe: 'fournisseur', type: 'valeurs' } },
       h('legend', { class: 'etiquette' }, parAssociation ? 'Fournisseurs' : 'Fournisseur'), groupeFournisseurs()),
-    groupeIntervalle({ type: 'montant', cle: 'prix', libelle: parAssociation ? 'Prix HT' : 'Dernier prix HT', de: brouillon.prixDe, a: brouillon.prixA, cles: { de: 'prixDe', a: 'prixA' },
+    groupeIntervalle({ type: 'montant', cle: 'prix', libelle: 'Dernier prix HT', de: brouillon.prixDe, a: brouillon.prixA, cles: { de: 'prixDe', a: 'prixA' },
       surChange: ({ de, a }) => { brouillon = { ...brouillon, prixDe: de, prixA: a }; } }),
     groupeIntervalle({ type: 'montant', cle: 'achete', libelle: 'Acheté (12 mois)', de: brouillon.acheteDe, a: brouillon.acheteA, cles: { de: 'acheteDe', a: 'acheteA' },
       surChange: ({ de, a }) => { brouillon = { ...brouillon, acheteDe: de, acheteA: a }; } }),
