@@ -19,9 +19,11 @@
 --          d'être défait ou validé ailleurs ; n8n reprendra l'article au tour suivant (catalogue_a_rapprocher), avec la liste à jour.
 --      Sinon, la suggestion est écrite comme avant (même ligne de journal « suggestion »).
 --   2. suggerer_groupe_rapprochement (005, recopiée, ajouts marqués « 038 ») : un groupe d'au moins 2 articles pouvait reprendre une référence
---      désactivée du même nom (le déclencheur de 009 la réactivait) ; il le peut toujours : il verrouille la référence, recompte sous le verrou
---      (groupe_trop_petit si une validation vient d'archiver la suggestion comptée), puis réactive lui-même la référence, avec la MÊME ligne de
---      journal que le déclencheur (« reactivation (nouveau rapprochement) », « base »), avant d'appeler suggerer_rapprochement.
+--      désactivée du même nom (le déclencheur de 009 la réactivait) ; il le peut toujours : il verrouille la référence, relit sous le verrou les
+--      membres encore libres (aucun_membre_libre) et recompte (groupe_trop_petit si une validation vient d'archiver la suggestion comptée), puis
+--      réactive lui-même la référence, avec la MÊME ligne de journal que le déclencheur (« reactivation (nouveau rapprochement) », « base »),
+--      avant d'appeler suggerer_rapprochement. Les membres sont écrits dans l'ordre de leurs identifiants (deux groupes simultanés qui se
+--      chevauchent ne se bloquent plus l'un l'autre, défaut hérité de 005) ; « ecrits » compte les suggestions vraiment écrites.
 --   3. Droits : EXACTEMENT ceux d'avant (007 : porte, robot_reflets, indicateurs ; jamais public), redits APRÈS 007 pour que le rejeu tienne.
 -- Aucune table ni colonne nouvelle, aucune valeur nouvelle dans les listes fermées (le mode d'emploi, 013, n'a rien à apprendre). Aucune ligne
 -- d'un espace n'est réécrite par ce fichier.
@@ -60,7 +62,7 @@ begin
     return;   -- déjà rapproché ou suggéré : rien à écrire (comme avant 038)
   end if;
   if not v_actif then
-    raise exception 'Suggestion : cet article de référence est désactivé (son groupe vient d''être défait ou validé ailleurs)'
+    raise exception 'Suggestion : cet article de référence est désactivé ; on ne lui propose plus d''article'
       using errcode = 'P0001', detail = 'reference_inactive';
   end if;
   insert into public.rapprochements_articles_tous (article_fournisseur_id, article_reference_id, coefficient, suggere_par_ia)
@@ -81,7 +83,7 @@ declare
   v_ref uuid; v_unite text; v_existants integer := 0;
   v_libres uuid[] := '{}'; v_coefs numeric[] := '{}';
   v_m jsonb; v_id uuid; v_k numeric; v_vus uuid[] := '{}'; i integer;
-  v_actif boolean;   -- 038
+  v_actif boolean; v_ecrits integer := 0;   -- 038
 begin
   if char_length(btrim(coalesce(p_qui, ''))) = 0 then
     raise exception 'Suggestion de groupe : l''identité de la personne ou du service (qui) est obligatoire' using errcode = 'P0001', detail = 'qui_obligatoire';
@@ -130,15 +132,25 @@ begin
     return jsonb_build_object('ecrits', 0, 'raison', 'groupe_trop_petit');
   end if;
   v_ref := public.creer_article_reference(p_nom, p_unite_reference, p_qui, p_qui_id);
-  -- 038 : le verrou de la référence AVANT les rapprochements (ordre de 029, 030, 031), puis on recompte sous ce verrou : une validation (031)
-  -- ou un défaire (029) qui vient de finir a pu archiver la suggestion comptée plus haut. Groupe devenu trop petit : rien n'est écrit.
+  -- 038 : le verrou de la référence AVANT les rapprochements (ordre de 029, 030, 031). Tout ce qui suit est relu sous ce verrou : une validation
+  -- (031) ou un défaire (029) qui vient de finir a pu archiver la suggestion comptée plus haut, ou un membre a pu être rapproché entre-temps.
   select a.actif into v_actif from public.articles_reference a where a.id = v_ref for update;
+  -- 038 : les membres encore libres, relus sous le verrou, rangés par identifiant (deux groupes qui se chevauchent écrivent dans le même ordre :
+  -- plus d'étreinte fatale entre deux appels simultanés).
+  select coalesce(array_agg(m.id order by m.id), '{}'), coalesce(array_agg(m.k order by m.id), '{}') into v_libres, v_coefs
+    from unnest(v_libres, v_coefs) as m(id, k)
+   where not exists (select 1 from public.rapprochements_articles r where r.article_fournisseur_id = m.id)
+     and not exists (select 1 from public.suggestions_refusees s where s.article_fournisseur_id = m.id);
+  if coalesce(array_length(v_libres, 1), 0) = 0 then
+    return jsonb_build_object('ecrits', 0, 'raison', 'aucun_membre_libre');
+  end if;
   select count(*)::integer into v_existants from public.rapprochements_articles r where r.article_reference_id = v_ref;
   if array_length(v_libres, 1) + v_existants < 2 then
     return jsonb_build_object('ecrits', 0, 'raison', 'groupe_trop_petit');
   end if;
   -- 038 : un groupe d'au moins 2 articles peut reprendre une référence désactivée du même nom (comme avant 038). suggerer_rapprochement refuse
-  -- désormais une référence désactivée : on la réactive ici, avec la MÊME ligne de journal que le déclencheur de 009 écrivait jusque-là.
+  -- désormais une référence désactivée : on la réactive ici (seulement maintenant, quand au moins un membre libre va être écrit), avec la MÊME
+  -- ligne de journal que le déclencheur de 009 écrivait jusque-là (le premier article écrit).
   if v_actif is not null and not v_actif then
     update public.articles_reference set actif = true where id = v_ref;
     perform public.journaliser_modification('articles_reference', v_ref, 'reactivation (nouveau rapprochement)', 'base', null,
@@ -146,8 +158,13 @@ begin
   end if;
   for i in 1 .. array_length(v_libres, 1) loop
     perform public.suggerer_rapprochement(v_libres[i], v_ref, v_coefs[i], p_qui, p_qui_id);
+    -- 038 : « ecrits » compte les suggestions VRAIMENT écrites (l'article était libre sous le verrou ; il l'est encore s'il a perdu une course).
+    if exists (select 1 from public.rapprochements_articles r
+                where r.article_fournisseur_id = v_libres[i] and r.article_reference_id = v_ref and r.valide_le is null) then
+      v_ecrits := v_ecrits + 1;
+    end if;
   end loop;
-  return jsonb_build_object('ecrits', array_length(v_libres, 1), 'raison', null);
+  return jsonb_build_object('ecrits', v_ecrits, 'raison', null);
 end $$;
 
 -- ------------------------------------------------------------------ 3. Droits : comme 007 (porte, robot_reflets, indicateurs), jamais public
