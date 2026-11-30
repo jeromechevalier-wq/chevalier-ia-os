@@ -7,6 +7,15 @@
 --   \ir scripts/039-revenir.sql
 --   commit;
 -- Après un retour arrière, la prochaine installation se refait par migrations/039_vues_prix_rapides.sql (procédure en tête de scripts/039-avant.sql).
+-- Depuis 045 : refuse de tourner tant que 045 est installée (sa jointure latérale des rapprochements, « rapprochements_articles r0 », est dans la vue) ;
+-- jouer d'abord scripts/045-revenir.sql. Sinon un retour arrière de 039 remettrait la jointure lente de 006 sans le dire.
+-- Le refus arrête ce fichier (« \quit » : seul ce fichier s'arrête), même si l'appelant a mis ON_ERROR_STOP à 0.
+
+select (pg_get_viewdef('public.v_td_prix_lignes'::regclass) ~* 'rapprochements_articles r0') as revenir_039_bloque \gset
+\if :revenir_039_bloque
+do $$ begin raise exception '039-revenir : la migration 045 est installée : joue d''abord scripts/045-revenir.sql (rien n''a été fait).'; end $$;
+\quit
+\endif
 
 create or replace view public.v_td_prix_evolution WITH (security_invoker='true') AS
  WITH l AS (
