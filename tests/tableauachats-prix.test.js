@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import { expect } from './_expect-tableauachats.js'
 import { FILTRES_PAR_ONGLET, appliquerChangement, memoireParDefaut, reinitialiser } from '../js/modules/tableauachats/filtrage.js'
 import { chiffresCourbe } from '../js/modules/achatscommun/courbe-prix.js'
-import { chiffresCarte, FILTRES_ETAT, SEUIL_ECART_FORT, classeLigne, comparerDerniersPrix, comptesEtats, etatArticle } from '../js/modules/tableauachats/prix.js'
+import { chiffresCarte, FILTRES_ETAT, SEUIL_ECART_FORT, classeArticle, classeLigne, comparerDerniersPrix, comptesEtats, etatArticle } from '../js/modules/tableauachats/prix.js'
 import { ORDRE_PRIX_LIGNES, SEUIL_VARIATION, enBase100, enHausse, fenetre12Mois, filtrerGroupes, groupesPrix, lettreArticle, seriesGroupe, trierGroupes, variationNulle } from '../js/modules/tableauachats/prix.js'
 import { achatsDe, agenceDe, chantierDe, correspond, evolutionArticles, filtrerArticles, filtrerLignesPrix, memeReference, pontDe, seriePrix, trierArticles,                                                  } from '../js/modules/tableauachats/prix.js'
 import * as O from '../js/modules/tableauachats/options.js'
@@ -309,6 +309,9 @@ describe('A87 Prix et hausses : pastilles d’Articles, badge, colonnes Moins ch
   it('1 « Poids € » : la ligne prend la classe la plus lourde de ses articles ; rien de coché = tout ; « Hausses seulement » reste combinable', () => {
     const classes = new Map([['neg', 'B'], ['bp', 'A'], ['libre', 'C']])
     expect(classeLigne(fer, classes)).toBe('A'); expect(classeLigne(vis, classes)).toBe('C'); expect(classeLigne(vis, null)).toBe(null)
+    // Un article absent de la vue est C (comme Articles, POIDS_VIDE) ; poids pas lu = null.
+    expect(classeArticle(new Map(), 'libre')).toBe('C'); expect(classeArticle(null, 'libre')).toBe(null)
+    expect(filtrerGroupes(g, { poids: ['C'], classes: new Map([['bp', 'A']]) }).map((x) => x.cle)).toEqual(['art:libre'])
     expect(filtrerGroupes(g, { poids: ['A'], classes }).map((x) => x.cle)).toEqual(['ref:r1'])
     expect(filtrerGroupes(g, { poids: [], classes }).length).toBe(2)
     expect(filtrerGroupes(g, { poids: ['C'], classes, haussesSeulement: true }).length).toBe(0)
@@ -331,8 +334,16 @@ describe('A87 Prix et hausses : pastilles d’Articles, badge, colonnes Moins ch
   it('3 unités : dans un groupe, comparaison en unité de l’article interne ; un article sans coefficient n’entre pas ; unités différentes sans coefficient = pas de comparaison', () => {
     const a = (id, prix, o = {}) => ({ article_fournisseur_id: id, fournisseur: `F-${id}`, prix_dernier: prix, unite: 'u', prix_dernier_reference: null, unite_reference: 'kg', ...o })
     expect(comparerDerniersPrix([a('x', 10, { prix_dernier_reference: 2 }), a('y', 3, { prix_dernier_reference: 2.5 }), a('z', 1)]).ecart_pct).toBe(25)
-    expect(comparerDerniersPrix([a('x', 10, { unite: 'sac' }), a('y', 12, { unite: 'palette' })])).toEqual({ prix_min: null, prix_max: null, ecart_pct: null, moins_cher: null, plus_cher: null })
+    expect(comparerDerniersPrix([a('x', 10, { unite: 'sac' }), a('y', 12, { unite: 'palette' })])).toEqual({ prix_min: null, prix_max: null, ecart_pct: null, moins_cher: null, plus_cher: null, raison_vide: 'unites' })
     expect(comparerDerniersPrix([a('x', 10), a('y', 12)]).ecart_pct).toBe(20)
+    // Relecture Fable 5 et 7 : seuls les prix > 0 comptent ; la raison d'une case vide est dite.
+    expect(comparerDerniersPrix([a('x', 10, { prix_dernier_reference: 0 }), a('y', 12, { prix_dernier_reference: 3 })]).raison_vide).toBe('coefficient')
+    expect(comparerDerniersPrix([a('x', 10, { prix_dernier_reference: 2 }), a('z', 1)]).raison_vide).toBe('coefficient')
+    expect(comparerDerniersPrix([a('x', 10)], true).raison_vide).toBe('seul')
+    expect(comparerDerniersPrix([a('x', 10, { unite: 'sac' }), a('y', 12, { unite: 'palette' })]).raison_vide).toBe('unites')
+    expect(comparerDerniersPrix([a('x', 0), a('y', -1)]).raison_vide).toBe('sans_prix')
+    // Relecture Fable 6 : deux prix égaux donnent un écart de 0 (l'écran écrit « = 0 % », comme Var.).
+    expect(comparerDerniersPrix([a('x', 10), a('y', 10)]).ecart_pct).toBe(0)
     expect(SEUIL_ECART_FORT).toBe(10)
   })
 })

@@ -96,7 +96,8 @@ export function jeuTableauAchats(jour) {
     fournFacture('ff-8', 'AV-1', 12, beton, 'e-nord', c1, -300, 1, 'avoir'),
   ];
   // A87 : état des rapprochements (le rond chez Aciers validé ; le rond chez Négoce suggéré par l'IA, pas encore validé ; les autres libres) et « Poids € » de chaque article.
-  const rapprochements_articles = [{ article_fournisseur_id: A.rond, valide_le: `${jour(-30)}T09:00:00Z` }, { article_fournisseur_id: A.rondN, valide_le: null }];
+  // Règle d'Articles (relecture Fable B1) : une suggestion non validée compte seulement si sa référence a au moins deux lignes (ici le rond validé + le rond du Négoce).
+  const rapprochements_articles = [{ article_fournisseur_id: A.rond, article_reference_id: 'ref-rond', valide_le: `${jour(-30)}T09:00:00Z` }, { article_fournisseur_id: A.rondN, article_reference_id: 'ref-rond', valide_le: null }];
   const v_td_articles_poids = [
     { article_fournisseur_id: A.beton, poids: 'A' }, { article_fournisseur_id: A.rond, poids: 'A' }, { article_fournisseur_id: A.rondN, poids: 'B' },
     { article_fournisseur_id: A.treillis, poids: 'C' }, { article_fournisseur_id: A.vis, poids: 'C' },

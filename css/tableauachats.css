@@ -75,13 +75,10 @@
 .page-tableauachats .ta-badge-auto { background: color-mix(in srgb, var(--attention) 34%, var(--panneau)); color: var(--texte); border: 1px dashed var(--attention); }
 .page-tableauachats .ta-badge-signal { background: var(--survol); color: var(--texte); border: 1px solid var(--bordure); }
 /* D16 (30/11/2026) : le tableau des groupes à gauche, la liste des articles et la courbe à droite ; sur téléphone, l'un sous l'autre. */
-.page-tableauachats .ta-prix-corps { display: grid; grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.6fr); gap: var(--esp-7); align-items: start; min-width: 0; }
-/* A87 : sans ligne choisie, le tableau (six colonnes) prend toute la largeur, la phrase « Clique sur une ligne… » passe dessous. */
-.page-tableauachats .ta-prix-corps.ta-prix-sans-detail { grid-template-columns: minmax(0, 1fr); }
-/* A87 : quand le détail est ouvert à côté (largeur inchangée depuis D16, pour les cartes et la courbe), le tableau est plus serré et défile de côté dans sa zone. */
-.page-tableauachats .ta-prix-corps:not(.ta-prix-sans-detail) .ta-prix-tableau th, .page-tableauachats .ta-prix-corps:not(.ta-prix-sans-detail) .ta-prix-tableau td { padding-inline: var(--esp-3); }
-.page-tableauachats .ta-prix-corps:not(.ta-prix-sans-detail) .ta-prix-designation { min-width: 150px; }
-.page-tableauachats .ta-prix-corps:not(.ta-prix-sans-detail) .ta-prix-fournisseur { max-width: 120px; }
+.page-tableauachats .ta-prix-corps { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--esp-7); align-items: start; min-width: 0; }
+/* A87 (relecture Fable 10) : le tableau (six colonnes) prend toute la largeur, comme le dessin ; le détail d'une ligne (cartes et courbe) s'ouvre dessous, pleine largeur. */
+.page-tableauachats .ta-prix-avis { grid-column: 1 / -1; }
+.page-tableauachats .ta-prix-avis:empty { display: none; }
 .page-tableauachats .ta-prix-table { min-width: 0; }
 .page-tableauachats .ta-prix-detail { display: grid; scroll-margin-top: var(--esp-9); min-width: 0; }
 .page-tableauachats .ta-prix-choisir { margin: 0; padding: var(--esp-6); border: 1px dashed var(--bordure); border-radius: var(--rayon); }
@@ -110,13 +107,9 @@
 .page-tableauachats .ta-prix-case { display: inline-flex; align-items: center; gap: var(--esp-3); font-size: var(--fs-menu); cursor: pointer; white-space: nowrap; }
 .page-tableauachats .ta-prix-case input { width: 18px; height: 18px; accent-color: var(--accent-trait); }
 .page-tableauachats .ta-lignes-total { margin: 0; }
-/* A87 : pastilles de « Prix et hausses » (les mêmes que l'écran Articles ; sa feuille n'est pas chargée ici) : sur leur propre rangée, sous la recherche. */
+/* A87 : pastilles de « Prix et hausses » sur leur propre rangée, sous la recherche (le style des pastilles est commun : css/os.css, « .filtre-rapide »). */
 .page-tableauachats .ta-prix-pastilles { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
-.page-tableauachats .filtre-rapide { display: inline-flex; align-items: center; gap: var(--esp-2); padding: var(--esp-3) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); background: transparent; color: var(--texte2); font: inherit; font-size: var(--fs-menu); cursor: pointer; }
-.page-tableauachats .filtre-rapide:hover { color: var(--texte); background: var(--survol); }
-.page-tableauachats .filtre-rapide[aria-pressed='true'] { background: var(--accent-a26); color: var(--texte); border-color: var(--accent-trait); }
-.page-tableauachats .filtre-rapide[aria-disabled='true'] { opacity: .5; cursor: not-allowed; }
-.page-tableauachats .filtre-rapide-nombre { font-variant-numeric: tabular-nums; color: var(--texte2); }
+.page-tableauachats .filtre-rapide { font-size: var(--fs-menu); }
 .page-tableauachats .ta-prix-bloc { display: inline-flex; flex-direction: column; align-items: flex-end; min-width: 0; }
 .page-tableauachats .ta-prix-fournisseur { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-tableauachats .ta-badge-peu { margin-top: var(--esp-2); }
@@ -152,6 +145,8 @@
 
 @media (max-width: 1100px) { .page-tableauachats .ta-quart { grid-column: span 6; } }
 @media (max-width: 767px) {
+  /* A87 : au téléphone, les quatre chiffres d'une carte du détail passent sur deux colonnes (les dates « le 03/02/2026 » ne se chevauchent plus). */
+  .page-tableauachats .ta-prix-carte .cg-chiffres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .page-tableauachats .ta-grille { grid-template-columns: minmax(0, 1fr); }
   .page-tableauachats .ta-quart { grid-column: span 1; }
   .page-tableauachats .ta-tiers, .page-tableauachats .ta-moitie, .page-tableauachats .ta-pleine { grid-column: 1 / -1; }
@@ -163,7 +158,6 @@
   .page-tableauachats .ta-fb-item { position: static; }
   .page-tableauachats .ta-fb-menu { left: 0; right: 0; max-width: none; top: 100%; margin-top: var(--esp-3); }
   .page-tableauachats .ta-prix-recherche { flex-basis: 100%; max-width: none; }
-  .page-tableauachats .filtre-rapide { flex: 1 1 auto; justify-content: center; min-height: var(--h-ctrl); }
   .page-tableauachats .ta-prix-fournisseur { max-width: none; white-space: normal; text-align: right; }
   .page-tableauachats .ta-bascule .ta-fb-bouton { flex: 1 1 auto; justify-content: center; }
   /* Les tableaux deviennent une liste de cartes : jamais de défilement horizontal de la page. Les en-têtes restent des boutons de tri. */

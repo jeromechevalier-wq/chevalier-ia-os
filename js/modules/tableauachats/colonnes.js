@@ -11,8 +11,8 @@ export const VUE_FOURN_AGENCES = 'v_td_fournisseurs_agences';
 export const VUE_FOURN_FACTURES = 'v_td_fournisseurs_factures';
 // A87 (30/11/2026) : les pastilles de « Prix et hausses » (mêmes que l'écran Articles). « Poids € » : la vue de la base (migration 035), lue à part, jamais bloquante.
 export const VUE_POIDS = 'v_td_articles_poids';
-// A87 : l'état de rapprochement de chaque article (validé, suggestion de l'IA à valider), comme l'écran Articles. Seule source des suggestions de l'IA (les vues v_td_prix_*
-// ne connaissent que les rapprochements validés et les ponts) ; table déjà ouverte au navigateur par la porte (LECTURES_NAVIGATEUR), deux colonnes seulement.
+// A87 : l'état de rapprochement de chaque article (validé, suggestion de l'IA à valider), avec la règle de l'écran Articles (etatsRapprochements). Seule source des
+// suggestions de l'IA (les vues v_td_prix_* ne connaissent que les rapprochements validés et les ponts) ; table déjà ouverte au navigateur par la porte (LECTURES_NAVIGATEUR), trois colonnes.
 export const TABLE_RAPPROCHEMENTS = 'rapprochements_articles';
 
 // Colonnes lues (jamais d'étoile) : ni adresse e-mail, ni IBAN, ni chemin de fichier. `archivee_le` ne sert qu'au filtre ci-dessous.
@@ -24,7 +24,7 @@ export const COLONNES_PRIX_PONTS = ['article_source_id', 'article_cible_id', 'fo
 export const COLONNES_FOURN_FICHES = ['fournisseur_id', 'fournisseur', 'siren', 'nb_agences'];
 export const COLONNES_FOURN_AGENCES = ['etablissement_id', 'fournisseur_id', 'nom_agence', 'ville', 'siret'];
 export const COLONNES_POIDS = ['article_fournisseur_id', 'poids'];
-export const COLONNES_RAPPROCHEMENTS = ['article_fournisseur_id', 'valide_le'];
+export const COLONNES_RAPPROCHEMENTS = ['article_fournisseur_id', 'article_reference_id', 'valide_le'];
 export const COLONNES_FOURN_FACTURES = ['facture_id', 'numero', 'date_ref', 'fournisseur_id', 'fournisseur', 'siren', 'etablissement_id', 'chantier', 'type_document', 'montant_ht', 'nb_lignes'];
 
 /**
@@ -61,8 +61,19 @@ export const enFactureTableau = (x) => ({
   sans_chantier: x.sans_chantier === true, date_future: x.date_future === true, chantier: x.chantier ?? '',
 });
 
-/** A87 : état de rapprochement d'un article d'après sa ligne de rapprochements_articles (même règle que l'écran Articles : validé > suggéré > à rapprocher). */
-export const enEtatRapprochement = (x) => ({ article_fournisseur_id: String(x.article_fournisseur_id), etat: x.valide_le ? 'valide' : 'suggere' });
+/** A87 : une ligne de rapprochements_articles lue (validé si valide_le). */
+export const enEtatRapprochement = (x) => ({ article_fournisseur_id: String(x.article_fournisseur_id), article_reference_id: texte(x.article_reference_id), etat: x.valide_le ? 'valide' : 'suggere' });
+/**
+ * A87 (relecture Fable B1) : Map article → 'valide' | 'suggere', avec la règle de l'écran Articles (achatsarticles/logique.js, construireListe) : un rapprochement relie
+ * AU MOINS DEUX articles ; une suggestion non validée dont la référence a moins de 2 lignes de rapprochement n'est pas une suggestion : l'article redevient
+ * « À rapprocher » (absent de la Map). Un rapprochement validé reste, même seul pour sa référence.
+ */
+export function etatsRapprochements(lignes) {
+  const r = lignes.map(enEtatRapprochement);
+  const nb = new Map();
+  for (const x of r) nb.set(x.article_reference_id, (nb.get(x.article_reference_id) ?? 0) + 1);
+  return new Map(r.filter((x) => x.etat === 'valide' || (nb.get(x.article_reference_id) ?? 0) >= 2).map((x) => [x.article_fournisseur_id, x.etat]));
+}
 /** A87 : classe « Poids € » d'un article (A, B ou C ; une valeur inconnue devient C, comme l'écran Articles). */
 export const enPoids = (x) => ({ article_fournisseur_id: String(x.article_fournisseur_id), classe: ['A', 'B', 'C'].includes(x.poids) ? x.poids : 'C' });
 /**

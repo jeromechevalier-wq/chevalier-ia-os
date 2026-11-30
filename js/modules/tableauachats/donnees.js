@@ -4,7 +4,7 @@
 // les lignes d'achat (Prix et hausses, Lignes et articles, et les articles d'un fournisseur) et les fournisseurs et agences.
 import { clientBase, connexionPrete } from '../../os/acces-base.js';
 import { nombre } from './formats.js';
-import { VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, factureVisible, enLignePrix, enAttributs, enPont, enFactureTableau, enEtatRapprochement, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
+import { VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, factureVisible, enLignePrix, enAttributs, enPont, enFactureTableau, etatsRapprochements, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
 import { ORDRE_PRIX_LIGNES } from './prix.js';
 import { enAgence, enFacture, enFiche } from './fournisseurs.js';
 
@@ -22,9 +22,10 @@ export async function lireDonnees() {
 }
 
 /**
- * Lignes d'achat (les plus récentes d'abord), fiches des articles et ponts automatiques. Renvoie { lignes, attributs, ponts, etats, tronque, message }.
- * A87 : `etats` = Map article → 'valide' | 'suggere' (un article absent est « à rapprocher »), ou null si cette lecture-là a échoué : les pastilles
- * « À rapprocher », « Suggestions IA à valider » et « Rapprochés » sont alors grisées avec leur raison, le reste de l'onglet s'affiche.
+ * Lignes d'achat (les plus récentes d'abord), fiches des articles et ponts automatiques. Renvoie { lignes, attributs, ponts, etats, etatsTronques, tronque, message }.
+ * A87 : `etats` = Map article → 'valide' | 'suggere' (règle de l'écran Articles, etatsRapprochements ; un article absent est « à rapprocher »), ou null si cette
+ * lecture-là a échoué : les pastilles « À rapprocher », « Suggestions IA à valider » et « Rapprochés » sont alors grisées avec leur raison, le reste s'affiche.
+ * `tronque` et `message` ne parlent que des lignes d'achat (et fiches, ponts) ; `etatsTronques` dit à part que la table des rapprochements a atteint le plafond.
  */
 export async function lirePrix() {
   await connexionPrete();
@@ -35,9 +36,9 @@ export async function lirePrix() {
     base.lire(VUE_PRIX_PONTS, { colonnes: COLONNES_PRIX_PONTS, tri: ['article_source_id', 'article_cible_id'] }),
     base.lire(TABLE_RAPPROCHEMENTS, { colonnes: COLONNES_RAPPROCHEMENTS, tri: ['article_fournisseur_id'] }).catch((e) => { console.warn('Tableau de bord : états des rapprochements illisibles', e?.code ?? e?.message); return null; }),
   ]);
-  const etats = r ? new Map(r.lignes.map(enEtatRapprochement).map((x) => [x.article_fournisseur_id, x.etat])) : null;
-  const lues = r ? [l, a, p, r] : [l, a, p];
-  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), etats, tronque: lues.some((x) => x.tronque), message: messages(...lues) };
+  const etats = r ? etatsRapprochements(r.lignes) : null;
+  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), etats, etatsTronques: Boolean(r?.tronque),
+    tronque: l.tronque || a.tronque || p.tronque, message: messages(l, a, p) };
 }
 
 /**

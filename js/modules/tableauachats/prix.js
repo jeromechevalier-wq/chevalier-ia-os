@@ -91,22 +91,27 @@ export const SEUIL_ECART_FORT = 10
  * A87 : colonnes « Moins cher », « Plus cher » et « Écart » d'une ligne, sur le DERNIER prix de chaque article. Dans un groupe, les prix sont comparés en unité de
  * l'article interne (prix_dernier_reference) ; un article sans coefficient n'entre pas dans la comparaison. Sans aucun prix en unité de référence, ou pour un article
  * sans groupe, le dernier prix en unité du fournisseur, seulement si tous les articles comparés ont la même unité. Écart = (plus cher − moins cher) ÷ moins cher.
- * Un seul prix comparable : « Moins cher » le montre, « Plus cher » et « Écart » restent vides (rien à comparer).
+ * Un seul prix comparable : « Moins cher » le montre, « Plus cher » et « Écart » restent vides. Seuls les prix strictement positifs comptent (relecture Fable 5).
+ * `raison_vide` dit pourquoi « Plus cher » / « Écart » sont vides : 'seul' (un seul article), 'coefficient' (d'autres articles du groupe n'ont pas de coefficient),
+ * 'unites' (unités différentes, aucun coefficient), 'sans_prix' ; null quand tout est rempli.
  */
 export function comparerDerniersPrix(articles, sansGroupe = false) {
   const vide = { prix_min: null, prix_max: null, ecart_pct: null, moins_cher: null, plus_cher: null }
-  let points = sansGroupe ? [] : articles.filter((a) => a.prix_dernier_reference !== null && a.prix_dernier_reference !== undefined && Number.isFinite(a.prix_dernier_reference))
+  const positif = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0
+  let points = sansGroupe ? [] : articles.filter((a) => positif(a.prix_dernier_reference))
     .map((a) => ({ prix: a.prix_dernier_reference, unite: a.unite_reference || '', fournisseur: a.fournisseur, article_fournisseur_id: a.article_fournisseur_id }))
-  if (points.length === 0) {
-    const avecPrix = articles.filter((a) => a.prix_dernier !== null && a.prix_dernier !== undefined && Number.isFinite(a.prix_dernier))
+  const parReference = points.length > 0
+  if (!parReference) {
+    const avecPrix = articles.filter((a) => positif(a.prix_dernier))
     const unites = new Set(avecPrix.map((a) => normaliser(a.unite ?? '')))
-    if (avecPrix.length === 0 || unites.size > 1) return vide
+    if (avecPrix.length === 0) return { ...vide, raison_vide: 'sans_prix' }
+    if (unites.size > 1) return { ...vide, raison_vide: 'unites' }
     points = avecPrix.map((a) => ({ prix: a.prix_dernier, unite: a.unite || '', fournisseur: a.fournisseur, article_fournisseur_id: a.article_fournisseur_id }))
   }
   const tries = [...points].sort((x, y) => x.prix - y.prix || x.fournisseur.localeCompare(y.fournisseur, 'fr'))
   const min = tries[0], max = tries[tries.length - 1]
-  if (tries.length === 1) return { ...vide, prix_min: min.prix, moins_cher: min }
-  return { prix_min: min.prix, prix_max: max.prix, ecart_pct: min.prix > 0 ? arrondi2(((max.prix - min.prix) / min.prix) * 100) : null, moins_cher: min, plus_cher: max }
+  if (tries.length === 1) return { ...vide, prix_min: min.prix, moins_cher: min, raison_vide: parReference && articles.length > 1 ? 'coefficient' : 'seul' }
+  return { prix_min: min.prix, prix_max: max.prix, ecart_pct: arrondi2(((max.prix - min.prix) / min.prix) * 100), moins_cher: min, plus_cher: max, raison_vide: null }
 }
 
 // ------------------------------------------------------------------ A87 : pastilles de filtre (les mêmes que l'écran Articles)
@@ -127,9 +132,11 @@ export function comptesEtats(groupes, etats) {
   return { a_rapprocher: n('a_rapprocher'), suggere: n('suggere'), valide: n('valide') }
 }
 const ORDRE_CLASSES = ['A', 'B', 'C']
-/** Classe « Poids € » d'une ligne : la plus lourde de ses articles (un groupe avec un article A est A) ; null si aucun article n'a de classe. */
+/** Classe « Poids € » d'un article : celle de la vue ; un article absent de la vue est C (comme Articles, POIDS_VIDE) ; null si le poids n'est pas lu. */
+export const classeArticle = (classes, id) => (classes instanceof Map ? classes.get(id) ?? 'C' : null)
+/** Classe « Poids € » d'une ligne : la plus lourde de ses articles (un groupe avec un article A est A) ; null si le poids n'est pas lu. */
 export function classeLigne(g, classes) {
-  const c = g.articles.map((a) => classes?.get(a.article_fournisseur_id)).filter(Boolean)
+  const c = g.articles.map((a) => classeArticle(classes, a.article_fournisseur_id)).filter(Boolean)
   return ORDRE_CLASSES.find((x) => c.includes(x)) ?? null
 }
 
@@ -219,7 +226,7 @@ export function filtrerArticles(articles, f) {
     if (f.haussesSeulement && !enHausse(a)) return false
     if (f.cacherPeuDeDonnees && a.peu_de_donnees) return false
     if (f.etat && etatArticle(f.etats, a.article_fournisseur_id) !== f.etat) return false
-    if (f.poids?.length && !f.poids.includes(f.classes?.get(a.article_fournisseur_id) ?? null)) return false
+    if (f.poids?.length && !f.poids.includes(classeArticle(f.classes, a.article_fournisseur_id))) return false
     return correspond(a, f.recherche ?? '')
   })
 }
