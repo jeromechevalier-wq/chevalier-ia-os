@@ -12,7 +12,7 @@ import {
   creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_A_VALIDER, MESSAGE_DEJA_ARCHIVEE, MESSAGE_PAS_ARCHIVEE, MESSAGE_INTROUVABLE,
   MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN, MESSAGE_CLE_FIGEE, traduireErreurAchats, MESSAGE_ESSAI_RESERVE,
   MESSAGE_FOURNISSEUR_EXISTE, MESSAGES_CREATION, reponseAnnuaire,
-  FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
+  FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_IBAN_FAUX_AILLEURS, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
 } from '../functions/src/base/achats-base.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { lireReponseAnnuaire, creerChercheurEntreprise, ADRESSE_ANNUAIRE } from '../functions/src/base/annuaire-entreprises.js';
@@ -826,6 +826,21 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     // Motif obligatoire malgré une alerte : la base le dit (phrase de l'écran pour ce geste).
     const e = traduireErreurAchats(erreurPg('motif_obligatoire'), 'accepter_facture');
     assert.deepEqual([e.statut, e.code, e.message], [409, 'motif_obligatoire', MESSAGES_MOTIF.accepter_facture[1]]);
+  });
+
+  test('A80-6 refus iban_faux_ailleurs_non_confirme (041) → 409, code gardé, phrase en français (sans le texte de la base) ; seulement pour accepter_facture', async () => {
+    const e = traduireErreurAchats(erreurPg('iban_faux_ailleurs_non_confirme'), 'accepter_facture');
+    assert.deepEqual([e.statut, e.code, e.message], [409, 'iban_faux_ailleurs_non_confirme', MESSAGE_IBAN_FAUX_AILLEURS]);
+    assert.equal(MESSAGE_IBAN_FAUX_AILLEURS, 'Cet IBAN a été déclaré faux pour un autre fournisseur : relis la facture, lis son avertissement et réponds-y avant d’accepter.');
+    assert.doesNotMatch(e.message, /secrète|pg/);
+    // Le parcours complet par la porte : la base refuse, la réponse HTTP porte ce code et cette phrase.
+    const p = monter({ base: fausseBase((sql) => { if (/"decider_facture"/.test(sql)) throw erreurPg('iban_faux_ailleurs_non_confirme'); return { rows: [] }; }) });
+    const r = await appeler(p, 'POST', '/action/accepter_facture', { entetes: NAV, corps: { facture_id: F, etablissement_id: AGENCE, chantier_id: null, alertes: [ALERTE], motif: 'Appel fait.' } });
+    assert.equal(r.statut, 409, r.corps);
+    const corps = typeof r.corps === 'string' ? JSON.parse(r.corps) : r.corps;
+    assert.deepEqual([corps.code, corps.message], ['iban_faux_ailleurs_non_confirme', MESSAGE_IBAN_FAUX_AILLEURS]);
+    // Une autre action ne connaît pas ce code : message général (carte fermée).
+    assert.equal(traduireErreurAchats(erreurPg('iban_faux_ailleurs_non_confirme'), 'refuser_facture').code, 'refus_base');
   });
 
   test('A1-2 refuser par l’écran : motif de 3 à 500 caractères exigé avant la base ; qui = e-mail', async () => {

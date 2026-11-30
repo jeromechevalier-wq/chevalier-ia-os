@@ -183,6 +183,8 @@ export const MESSAGES_GESTES = Object.freeze({
   alertes_invalides: [400, 'Les alertes envoyées ne sont pas valides : recharge la page puis réessaie.'],
   decision_inconnue: [400, 'Décision inconnue : accepter ou refuser.'],
 });
+/** A80 (041) : refus d'une acceptation sans l'avertissement « IBAN déclaré faux ailleurs » (la facture est rechargée par l'écran). */
+export const MESSAGE_IBAN_FAUX_AILLEURS = 'Cet IBAN a été déclaré faux pour un autre fournisseur : relis la facture, lis son avertissement et réponds-y avant d’accepter.';
 /** Le motif obligatoire : même code, une phrase par geste (rouvrir : celle de n8n ; refuser et accepter malgré une alerte : celles de l'écran, proposées). */
 export const MESSAGES_MOTIF = Object.freeze({
   rouvrir_facture: Object.freeze([409, 'Explique pourquoi tu rouvres la facture (de 3 à 500 caractères).']),
@@ -282,7 +284,8 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ id: 'uuid', nom: 'court' }), args: (d) => ({ p_id: d.id, p_nom: d.nom }),
   }),
   // A1 (022) : accepter ou refuser une facture (une personne seulement ; la règle reste dans le déclencheur de la vue factures). Les alertes sont celles que
-  // l'écran déclare (comme avec n8n) ou que l'assistant recalcule ; la base vérifie leur forme.
+  // l'écran déclare (comme avec n8n) ou que l'assistant recalcule ; la base vérifie leur forme. A80 (041) : la base vérifie aussi, elle-même, qu'un IBAN déclaré
+  // faux pour un autre fournisseur est accompagné de l'alerte « iban-partage » rouge (sinon refus « iban_faux_ailleurs_non_confirme »).
   accepter_facture: Object.freeze({
     fonction: 'decider_facture', personne: true, doublon: 'doublon_deja_acceptee',
     cles: Object.freeze({ facture_id: 'uuid', etablissement_id: 'uuid', chantier_id: 'uuid?', motif: 'texte?', alertes: 'alertes' }),
@@ -458,6 +461,8 @@ const DETAILS_PAR_ACTION = Object.freeze({
     agence_introuvable: [409, 'Cette agence n’existe pas : choisis-en une autre.'],
     agence_inactive: [409, 'Cette agence n’est plus active : choisis une autre agence.'],
     motif_obligatoire: MESSAGES_MOTIF.accepter_facture,
+    // A80 (041) : l'écran relit la facture sur ce refus (examiner.js) et montre l'avertissement ; l'assistant relit et recalcule.
+    iban_faux_ailleurs_non_confirme: [409, MESSAGE_IBAN_FAUX_AILLEURS],
   }),
   refuser_facture: Object.freeze({ motif_obligatoire: MESSAGES_MOTIF.refuser_facture }),
   rouvrir_facture: Object.freeze({ motif_obligatoire: MESSAGES_MOTIF.rouvrir_facture }),

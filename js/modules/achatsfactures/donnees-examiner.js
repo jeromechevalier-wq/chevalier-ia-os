@@ -96,8 +96,9 @@ export function creerDonneesExaminer({ client, actions }) {
     return r.lignes;
   }
 
-  /** IBAN déclarés faux (019) : [] si la table n'existe pas dans cette base (Supabase, 019 pas installée) ; null si la lecture échoue (jamais de vert sur les IBAN). */
-  const listerIbansFaux = () => lireIbansFaux(valeur(client));
+  /** IBAN déclarés faux (019) : [] si la table n'existe pas dans cette base (Supabase, 019 pas installée) ; null si la lecture échoue (jamais de vert sur les IBAN).
+   *  A80 : `iban` donné = seulement les déclarations de cet IBAN (la règle 041 et les contrôles de la facture n'ont besoin que de celles-là). */
+  const listerIbansFaux = (iban = null) => lireIbansFaux(valeur(client), iban);
 
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (aucun connu : contrôle SIRET normal). */
   const listerEssais = () => lireEssais(valeur(client));

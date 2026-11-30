@@ -476,6 +476,31 @@ try {
     assert.equal(facture(a1.f3), 'acceptee|lea@exemple.fr||true');
     assert.equal(parOuDecision(a1.f3), 'assistant:claude');
   });
+  await verifier('A80-8 (041) IBAN déclaré faux chez un autre fournisseur : écran sans l’alerte → 409 iban_faux_ailleurs_non_confirme (rien ne change) ; avec « iban-partage » rouge et un motif → acceptée, par_ou = ecran ; assistant Claude : même refus, puis acceptée, par_ou = assistant:claude', async () => {
+    // Deux factures SANS SIREN lu, payables sur l'IBAN déclaré faux en I6-3 (pour le fournisseur de I6) : la règle 041 joue.
+    const r0 = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, ['A80-E', 'A80-C'].map((numero) => ({ fournisseur: 'Fournisseur A80', numero, date_facture: '2026-11-30', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction: { numero, iban: i6.iban } })));
+    assert.equal(r0.statut, 201, JSON.stringify(r0.json));
+    const [fe, fc] = r0.json.map((l) => l.id);
+    assert.equal(admin(`select coalesce(fournisseur_siren, 'aucun') || '|' || iban_normalise from public.factures where id = '${fe}'`), `aucun|${i6.iban}`);
+    const alertes = [{ code: 'iban-partage', niveau: 'rouge', message: 'IBAN partagé : Cet IBAN a été déclaré faux pour un fournisseur.' }];
+    const sans = await appel('POST', '/action/accepter_facture', NAV('lea'), { facture_id: fe, etablissement_id: a1.ag });
+    assert.deepEqual([sans.statut, sans.json.code, sans.json.message], [409, 'iban_faux_ailleurs_non_confirme', ab.MESSAGE_IBAN_FAUX_AILLEURS], JSON.stringify(sans.json));
+    assert.ok(!/decider_facture|raise|exception|P0001/i.test(JSON.stringify(sans.json)), 'jamais le texte de pg');
+    const orange = await appel('POST', '/action/accepter_facture', NAV('lea'), { facture_id: fe, etablissement_id: a1.ag, alertes: [{ ...alertes[0], niveau: 'orange' }], motif: 'Vérifié avec le fournisseur par téléphone' });
+    assert.deepEqual([orange.statut, orange.json.code], [409, 'iban_faux_ailleurs_non_confirme'], JSON.stringify(orange.json));
+    assert.equal(facture(fe).split('|')[0], 'a_valider');
+    const ok = await appel('POST', '/action/accepter_facture', NAV('lea'), { facture_id: fe, etablissement_id: a1.ag, alertes, motif: 'Appelé le gérant au numéro de son site' });
+    assert.deepEqual([ok.statut, ok.json], [200, { ok: true }], JSON.stringify(ok.json));
+    assert.equal(facture(fe), 'acceptee|lea@exemple.fr||true');
+    assert.equal(parOuDecision(fe), 'ecran');
+    assert.equal(admin(`select acceptee_malgre_alerte::text || '|' || motif_acceptation || '|' || (alertes_a_la_decision -> 0 ->> 'code') || '|' || (alertes_a_la_decision -> 0 ->> 'niveau') from public.factures where id = '${fe}'`),
+      'true|Appelé le gérant au numéro de son site|iban-partage|rouge');
+    const qui = { voie: 'assistant_claude', email: 'lea@exemple.fr' };
+    await assert.rejects(achats.executer(qui, { action: 'accepter_facture', facture_id: fc, etablissement_id: a1.ag, alertes: [] }), (e) => e.statut === 409 && e.code === 'iban_faux_ailleurs_non_confirme');
+    assert.equal(facture(fc).split('|')[0], 'a_valider');
+    assert.deepEqual(await achats.executer(qui, { action: 'accepter_facture', facture_id: fc, etablissement_id: a1.ag, alertes, motif: 'La personne a appelé le gérant' }), { ok: true });
+    assert.equal(parOuDecision(fc), 'assistant:claude');
+  });
   await verifier('A1-4 écran : relier_chantier → chantier écrit ; une 2e fois → refus traduit (jamais le texte de pg)', async () => {
     const r = await appel('POST', '/action/relier_chantier', NAV('lea'), { facture_id: a1.f3, chantier_id: idA });
     assert.deepEqual([r.statut, r.json], [200, { ok: true }], JSON.stringify(r.json));

@@ -39,8 +39,8 @@ const NB_LIGNES = { a1: 3, a12: 1 };
  * Les appels reçus sont gardés dans window.__appels ; les données vivent dans window.__faux (les actions les modifient comme le ferait n8n).
  */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches, testsFactures, refusTest }) => {
-    const faux = { factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus, tests: testsFactures ? structuredClone(testsFactures) : null, refusTest };
+  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches, testsFactures, refusTest, ibansFaux }) => {
+    const faux = { factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus, tests: testsFactures ? structuredClone(testsFactures) : null, refusTest, ibansFaux };
     window.__faux = faux;
     window.__appels = [];
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
@@ -106,11 +106,12 @@ async function poserFauxReseau(page, options = {}) {
         if (corps.action === 'desarchiver') { f.archivee_le = null; return rep({ ok: true }); }
       }
       // IBAN faux (019 pas installée) : la porte répond 404 avec le code relation_inconnue (seul cas, avec 403 lecture_refusee, lu comme « liste vide »).
+      if (u.pathname === '/rest/v1/ibans_faux' && faux.ibansFaux) return liste(faux.ibansFaux); // A80 : déclarations posées par le test
       if (u.pathname === '/rest/v1/ibans_faux') return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, agences: [], fiches: null, testsFactures: null, refusTest: '', ...options });
+  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, agences: [], fiches: null, testsFactures: null, refusTest: '', ibansFaux: null, ...options });
 }
 const appels = (page) => page.evaluate(() => window.__appels);
 const appelsActions = async (page) => (await appels(page)).filter((a) => a.chemin === '/actions').map((a) => a.corps);
@@ -877,4 +878,25 @@ test('A64-14 Factures d’achat : l’étiquette [TEST] a le fond et la bordure 
   });
   expect(c.badge).toEqual(c.bandeau);
   await capturer(page, info, 'A64-14-orange-factures-achat');
+});
+
+// A80 (migration 041) : une facture à valider dont l'IBAN a été déclaré faux pour un AUTRE fournisseur : pastille rouge sur la carte (orange sans la déclaration).
+// L'infobulle ne cite que les 2 premières phrases (« (et N autres) ») : la preuve est la couleur, comparée à la même facture sans déclaration.
+const IBAN_A80 = 'FR7630004000031234567890143'; // IBAN français inventé, clé juste, utilisé par aucune autre facture
+const DECLARATION_A80 = { id: 'if1', fournisseur_id: 'fo-autre', siren: '500000021', iban: IBAN_A80, reponse: 'Pas son compte', declare_par: 'test@exemple.example', declare_le: '2026-11-28T10:00:00Z' };
+const facturesA80 = () => LIGNES_TABLE().map((f) => (f.id === 'a2' ? { ...f, iban_normalise: IBAN_A80, extraction: { ...f.extraction, iban: IBAN_A80 } } : f));
+test('A80-10 pile : IBAN déclaré faux chez un autre fournisseur → pastille rouge « Anomalie » (la même facture sans déclaration reste orange)', async ({ page }, info) => {
+  await ouvrir(page, { factures: facturesA80(), ibansFaux: [DECLARATION_A80] });
+  const pastille = carte(page, 'a2').locator('.pastille-controles');
+  await expect(pastille).toHaveAttribute('data-niveau', 'danger');
+  await expect(pastille).toHaveClass(/pastille-danger-rouge/);
+  await expect(pastille).toHaveAttribute('title', /^Anomalie : /);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A80-10-pastille-rouge');
+});
+test('A80-10 pile, témoin : la même facture, déclaration faite pour un AUTRE IBAN → pastille orange « À vérifier », pas rouge', async ({ page }) => {
+  await ouvrir(page, { factures: facturesA80(), ibansFaux: [{ ...DECLARATION_A80, iban: 'FR7630006000011234567890189' }] });
+  const pastille = carte(page, 'a2').locator('.pastille-controles');
+  await expect(pastille).toHaveAttribute('title', /^À vérifier : /);
+  await expect(pastille).not.toHaveClass(/pastille-danger-rouge/);
 });

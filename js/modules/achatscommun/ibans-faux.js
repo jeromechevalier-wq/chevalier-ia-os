@@ -21,11 +21,12 @@ export function tableIbansFauxAbsente(e) {
  * IBAN déclarés faux. Supabase : [] sans rien demander. Table absente (voir `tableIbansFauxAbsente`) : [].
  * Toute autre erreur (accès refusé, 403 sans code, réseau, 404 d'une autre sorte…) ou lecture incomplète : null.
  * null = les contrôles d'IBAN ne passent jamais au vert (un IBAN faux ne doit jamais redevenir vert à cause d'une panne).
+ * `iban` (A80, page Examiner) : seulement les déclarations de CET IBAN (normalisé), jamais coupées par le plafond de lecture de toute la table.
  */
-export async function lireIbansFaux(c) {
+export async function lireIbansFaux(c, iban = null) {
   if (estBaseSupabase(c)) return [];
   try {
-    const r = await c.lire(TABLE_IBANS_FAUX, { colonnes: COLONNES_IBANS_FAUX, tri: [{ col: 'declare_le', asc: false }, 'id'] });
+    const r = await c.lire(TABLE_IBANS_FAUX, { colonnes: COLONNES_IBANS_FAUX, ...(iban ? { filtres: [['iban', 'eq', iban]] } : {}), tri: [{ col: 'declare_le', asc: false }, 'id'] });
     return r.tronque ? null : r.lignes;
   } catch (e) {
     return tableIbansFauxAbsente(e) ? [] : null;

@@ -336,7 +336,7 @@ function phrasePremierIban(ibansConfirmes, siren) {
 // ---------- 7. IBAN partagé ----------
 /** `ailleurs` : factures d'un AUTRE SIREN portant le même IBAN (lues par l'écran, tous statuts). `memeFournisseur` : factures du même SIREN (sert à savoir si je suis le « titulaire connu » de cet IBAN :
  *  une facture ACCEPTÉE de mon SIREN porte déjà cet IBAN).
- *  IBAN vérifié ou déclaré faux pour un autre SIREN → rouge. Même IBAN chez un autre SIREN : facture acceptée → rouge (titulaire connu ou non) ; facture à valider → orange ;
+ *  IBAN déclaré faux pour un autre SIREN (A80 : la règle de la base, ibanFauxAilleurs, même sans SIRET lu) ou vérifié pour un autre SIREN → rouge. Même IBAN chez un autre SIREN : facture acceptée → rouge (titulaire connu ou non) ; facture à valider → orange ;
  *  seulement des factures refusées → vert si je suis le titulaire connu, sinon ORANGE (un refus ne doit pas effacer la mémoire d'un IBAN frauduleux, ni accuser le vrai titulaire). */
 export function controleIbanPartage(f, ailleurs, memeFournisseur = [], ibansConfirmes, ibansFaux = []) {
   const r = indisponibleSiVerrou(partage(f, ailleurs, memeFournisseur, ibansConfirmes, ibansFaux), ibansConfirmes, ibansFaux);
@@ -345,14 +345,42 @@ export function controleIbanPartage(f, ailleurs, memeFournisseur = [], ibansConf
   if (r.etat === 'ok' && iban && siren && confirmationsDe(ibansConfirmes, iban).some((c) => c.revoque_le && c.siren !== siren)) return { ...r, etat: 'alerte', phrase: 'Cet IBAN a été vérifié pour un autre fournisseur, puis ne l’est plus : appelle avant d’accepter.' };
   return r;
 }
+// ---------- A80 (migration 041) : IBAN déclaré faux chez un autre fournisseur ----------
+/** Repère posé sur le contrôle « IBAN partagé » quand la règle de la base (041) exigera l'avertissement : l'écran ouvre alors la fenêtre « IBAN déclaré faux ailleurs ». */
+export const CONFIRMATION_IBAN_FAUX_AILLEURS = 'iban_faux_ailleurs';
+/** Le code de contrôle que la base (041, decider_facture) exige au niveau rouge dans les alertes d'une acceptation. */
+export const CODE_IBAN_PARTAGE = 'iban-partage';
+/**
+ * La règle de la base, avec EXACTEMENT ses entrées (relecture Fable du plan A80, B1) : l'IBAN de la facture lu dans `iban_normalise` (jamais l'extraction),
+ * le SIREN lu dans `fournisseur_siren` (jamais l'extraction ; vide = n'importe quel SIREN). Rend la déclaration la plus récente qui déclenche la règle, ou null.
+ * Même condition que public.iban_faux_ailleurs (041) : x.iban = iban et (siren vide ou x.siren <> siren). `ibansFaux` null (illisible) : null (la base, elle, voit ;
+ * la porte refuse alors « iban_faux_ailleurs_non_confirme » et l'écran recharge la facture).
+ */
+export function ibanFauxAilleurs(f, ibansFaux) {
+  const iban = normaliserIban(f?.iban_normalise);
+  if (!iban) return null;
+  const siren = f.fournisseur_siren || null;
+  return plusRecent((ibansFaux ?? []).filter((d) => normaliserIban(d.iban) === iban && (!siren || d.siren !== siren)), 'declare_le');
+}
+function phraseFauxAilleurs(f, declaration) {
+  const le = declaration.declare_le ? ` le ${dateFr(declaration.declare_le)}` : '';
+  if (f.fournisseur_siren) return `Cet IBAN a été déclaré faux pour un autre fournisseur${le} : appelle avant d’accepter.`;
+  if (sirenDe(f.extraction)) return `Cet IBAN a été déclaré faux pour un fournisseur${le}, et le SIRET de cette facture n’est pas encore rattaché à un fournisseur : appelle avant d’accepter.`;
+  return `Cet IBAN a été déclaré faux pour un fournisseur${le}, et le SIRET de cette facture n’a pas été lu : appelle avant d’accepter.`;
+}
+
 function partage(f, ailleurs, memeFournisseur, ibansConfirmes, ibansFaux) {
-  const base = { id: 'iban-partage', titre: 'IBAN partagé' };
+  const base = { id: CODE_IBAN_PARTAGE, titre: 'IBAN partagé' };
   const iban = ibanFacture(f);
   if (!iban) return { ...base, etat: 'indisponible', phrase: aucunIban };
+  // A80 (041) : avant tout le reste (même sans SIRET lu) ; cette phrase passe avant « vérifié pour un autre fournisseur » quand les deux s'appliquent.
+  const declaration = ibanFauxAilleurs(f, ibansFaux);
+  if (declaration) return { ...base, etat: 'anomalie', confirmation: CONFIRMATION_IBAN_FAUX_AILLEURS, phrase: phraseFauxAilleurs(f, declaration) };
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   if (!siren) return { ...base, etat: 'indisponible', phrase: 'SIRET du fournisseur non lu : impossible de savoir si cet IBAN appartient à un autre fournisseur.' };
   // Cet IBAN est vérifié (vérification active) pour un AUTRE SIREN : anomalie, quoi qu'il arrive aux factures.
   if (confirmationsDe(ibansConfirmes, iban).some((c) => !c.revoque_le && c.siren !== siren)) return { ...base, etat: 'anomalie', phrase: 'Cet IBAN est vérifié pour un autre fournisseur : appelle avant d’accepter.' };
+  // Filet d'avant A80 (IBAN lu seulement dans l'extraction, SIREN lu seulement dans l'extraction) : rouge aussi, sans le repère (la base ne l'exige pas).
   if ((ibansFaux ?? []).some((d) => normaliserIban(d.iban) === iban && d.siren !== siren)) return { ...base, etat: 'anomalie', phrase: 'Cet IBAN a été déclaré faux pour un autre fournisseur : appelle avant d’accepter.' };
   if (ailleurs === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Vérification indisponible : la recherche de cet IBAN chez d’autres fournisseurs a échoué ou est incomplète. Réessaie avant d’accepter.' };
   const autres = ailleurs.filter((a) => a.id !== f.id && a.fournisseur_siren && a.fournisseur_siren !== siren && normaliserIban(a.iban_normalise) === iban);
