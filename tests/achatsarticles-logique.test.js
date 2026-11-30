@@ -221,10 +221,10 @@ describe('critère 7 : refuser une suggestion, corriger un validé', () => {
     expect(avertissementAvantValidation('a_rapprocher')).toBeNull()
   })
   it('7 : résultat « tout est passé » : groupes, articles, articles sans jumeau qui restent à rapprocher', () => {
-    expect(phraseSuggestions({ suggestions: 95, groupes: 30, ignorees: 0, articles_envoyes: 166 })).toBe('L’IA a proposé 30 groupes (95 articles). 71 articles n’ont pas de jumeau et restent à rapprocher. Vérifie-les avant de valider.')
-    expect(phraseSuggestions({ suggestions: 2, groupes: 1, articles_envoyes: 3 })).toBe('L’IA a proposé 1 groupe (2 articles). 1 article n’a pas de jumeau et reste à rapprocher. Vérifie-les avant de valider.')
+    expect(phraseSuggestions({ suggestions: 95, groupes: 30, ignorees: 0, articles_envoyes: 166 })).toBe('L’IA a proposé 30 groupes (95 articles). 71 articles n’ont trouvé aucun équivalent et restent à rapprocher. Vérifie-les avant de valider.')
+    expect(phraseSuggestions({ suggestions: 2, groupes: 1, articles_envoyes: 3 })).toBe('L’IA a proposé 1 groupe (2 articles). 1 article n’a trouvé aucun équivalent et reste à rapprocher. Vérifie-les avant de valider.')
     expect(phraseSuggestions({ suggestions: 2, groupes: 1, articles_envoyes: 2 })).toBe('L’IA a proposé 1 groupe (2 articles). Vérifie-les avant de valider.')
-    expect(phraseSuggestions({ suggestions: 0, groupes: 0, articles_envoyes: 40 })).toBe('L’IA n’a trouvé aucun groupe : aucun des 40 articles à rapprocher n’a de jumeau.')
+    expect(phraseSuggestions({ suggestions: 0, groupes: 0, articles_envoyes: 40 })).toBe('L’IA n’a trouvé aucun groupe : aucun des 40 articles à rapprocher n’a trouvé d’équivalent.')
     expect(phraseSuggestions({ suggestions: 0, groupes: 0, ignorees: 0 })).toBe('Aucun nouveau groupe d’articles à rapprocher.')
   })
   it('20 : l’IA s’est arrêtée avant la fin : groupes gardés, reste approximatif, « Clique encore pour continuer »', () => {
@@ -241,7 +241,7 @@ describe('critère 7 : refuser une suggestion, corriger un validé', () => {
     expect(phraseSuggestions({ suggestions: 0, groupes: 0, ignorees: 0, articles_envoyes: 1 })).toBe('Il ne reste qu’un article à rapprocher : pas de groupe possible.')
   })
   it('25 : « sans jumeau » seulement si rien n’a été écarté ; « au moins » quand le catalogue est plein (400)', () => {
-    expect(phraseSuggestions({ suggestions: 4, groupes: 2, ignorees: 3, articles_envoyes: 20 })).toBe('L’IA a proposé 2 groupes (4 articles). 16 articles restent à rapprocher (certains n’ont pas de jumeau, d’autres ont été écartés). Vérifie-les avant de valider.')
+    expect(phraseSuggestions({ suggestions: 4, groupes: 2, ignorees: 3, articles_envoyes: 20 })).toBe('L’IA a proposé 2 groupes (4 articles). 16 articles restent à rapprocher (certains n’ont trouvé aucun équivalent, d’autres ont été écartés). Vérifie-les avant de valider.')
     expect(phraseSuggestions({ suggestions: 0, groupes: 0, ignorees: 0, lignes_ignorees: 2, articles_envoyes: 20 })).toBe('L’IA n’a proposé aucun groupe utilisable : une partie de sa réponse était hors format ou refusée. Les 20 articles restent à rapprocher.')
     expect(phraseSuggestions({ suggestions: 4, groupes: 2, partiel: true, reste: 300, articles_envoyes: 400 })).toMatch(/il reste au moins 300 articles/)
   })
@@ -370,9 +370,9 @@ describe('A57 : refuser une suggestion rend l’article libre, plus d’état «
   it('031 : dissociation : corps sans identité, erreurs relues, textes en français simple tutoyés', () => {
     expect(corpsDissociation('a1')).toEqual({ article_fournisseur_id: 'a1' })
     for (const c of ['rapprochement_introuvable', 'rapprochement_non_valide']) expect(CODES_A_RELIRE).toContain(c)
-    expect(TEXTE_CONFIRMATION_DISSOCIATION).toBe('Dissocier ces deux articles ? Les prix de l’historique de cet article ne seront plus ramenés à l’article de référence. Il redeviendra à rapprocher.')
-    expect(TEXTE_DISSOCIE_ANNULABLE).toBe('Dissocié.')
-    expect(messageDissociationImpossible(new Error('Panne.'))).toBe('La dissociation n’a pas pu être faite : Panne.')
+    expect(TEXTE_CONFIRMATION_DISSOCIATION).toBe('Sortir cet article du groupe ? Les prix de l’historique de cet article ne seront plus ramenés à l’article interne. Il redeviendra à rapprocher.')
+    expect(TEXTE_DISSOCIE_ANNULABLE).toBe('Sorti du groupe.')
+    expect(messageDissociationImpossible(new Error('Panne.'))).toBe('La sortie du groupe n’a pas pu être faite : Panne.')
     expect(messageAnnulationDissociationImpossible(null)).toMatch(/pas pu être annulée/)
   })
   it('A43b-4 : défaire le groupe : un seul appel pour les liens validés d’une même référence quand le groupe est défait ; sinon la série d’avant', () => {

@@ -256,7 +256,7 @@ describe('I1 : ne pas écraser le travail d’un collègue (liste relue avant l�
     expect(coef).toEqual([{ id: 'a3', designation: 'Fer HA10', raison: 'coefficient', coefficientAvant: 1, coefficientApres: 0.5 }])
     expect(messageLignesModifiees(coef, 'valider')).toBe('« Fer HA10 » a été modifiée par quelqu’un d’autre (son coefficient est passé de 1 à 0,5) : relis-la avant de valider. Rien n’a été validé.')
     expect(messageLignesModifiees([...disparue, ...ailleurs.map((m) => ({ ...m, id: 'a2' }))], 'refuser'))
-      .toBe('« Fer HA 10 barre 12 m » a été modifiée par quelqu’un d’autre (elle n’est plus dans la liste) ; « Fer HA 10 barre 12 m » a été modifiée par quelqu’un d’autre (elle pointe vers un autre article de référence) : relis-les avant de refuser. Rien n’a été refusé.')
+      .toBe('« Fer HA 10 barre 12 m » a été modifiée par quelqu’un d’autre (elle n’est plus dans la liste) ; « Fer HA 10 barre 12 m » a été modifiée par quelqu’un d’autre (elle pointe vers un autre article interne) : relis-les avant de refuser. Rien n’a été refusé.')
   })
   it('I1 : seules les lignes à envoyer sont contrôlées (une ligne sortie du groupe peut avoir changé sans bloquer) ; une ligne jamais vue n’est pas envoyée', () => {
     const vues = signaturesGroupe(groupe().lignes)
@@ -373,8 +373,8 @@ describe('groupes déjà validés', () => {
 
 describe('nom de l’article de référence du groupe (renommage, 24/11/2026)', () => {
   it('N1 : nom vide, sans lettre ni chiffre ou trop long : message en français ; un vrai nom passe', () => {
-    expect(verifierNomReferenceGroupe('')).toBe('Écris un nom pour l’article de référence.')
-    expect(verifierNomReferenceGroupe('   ')).toBe('Écris un nom pour l’article de référence.')
+    expect(verifierNomReferenceGroupe('')).toBe('Écris un nom pour l’article interne.')
+    expect(verifierNomReferenceGroupe('   ')).toBe('Écris un nom pour l’article interne.')
     expect(verifierNomReferenceGroupe('-- ??')).toBe('Le nom doit contenir au moins une lettre ou un chiffre.')
     expect(verifierNomReferenceGroupe('a'.repeat(121))).toMatch(/trop long/)
     expect(verifierNomReferenceGroupe('Câble U1000 R2V 3G2,5 couronne 100 m')).toBeNull()

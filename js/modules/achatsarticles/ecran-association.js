@@ -121,7 +121,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const majSaisie = (id, morceau) => { erreur = null; info = null; confirmer = false; saisies = { ...saisies, [id]: { ...(saisies[id] ?? { coche: true, coefficient: '' }), ...morceau } }; actualiser(); };
   for (const x of photo) {
     const id = x.article.id;
-    const coche = h('input', { type: 'checkbox', checked: true, 'aria-label': `Garder dans l’association : ${qui(x)}`, dataset: { role: 'assoc-coche' }, onchange: (e) => majSaisie(id, { coche: e.target.checked }) });
+    const coche = h('input', { type: 'checkbox', checked: true, 'aria-label': `Garder dans le groupe : ${qui(x)}`, dataset: { role: 'assoc-coche' }, onchange: (e) => majSaisie(id, { coche: e.target.checked }) });
     const coef = h('input', { class: 'champ champ-court', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `Coefficient de : ${qui(x)}`, value: saisies[id].coefficient, dataset: { role: 'assoc-coef' }, oninput: (e) => majSaisie(id, { coefficient: e.target.value }) });
     const etiquetteCoef = h('label', { class: 'dg-champ' }, h('span', { class: 'etiquette' }, 'Coef.'), coef);
     const lieu = h('span', { class: 'aide dg-lieu' });

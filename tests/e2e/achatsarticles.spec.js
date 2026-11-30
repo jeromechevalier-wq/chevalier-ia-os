@@ -490,7 +490,7 @@ for (const [nom, adresseBase, voie] of [['porte (base Cloud SQL)', undefined, 'p
     await expect(fenetre(page).locator('li[data-article]')).toHaveCount(3);
     await defaireAvecConfirmation(page, ['a2', 'a3']);
     await expect(fenetre(page)).toHaveCount(0);
-    await expect(page.locator('#toasts')).toContainText('Dissocié.');
+    await expect(page.locator('#toasts')).toContainText('Sorti du groupe.');
     await expect(page.locator('tr[data-association="r1"]')).toHaveCount(0);
     // Le second groupe : un des deux articles décoché, puis « Enregistrer » (c'est ce clic qui plantait).
     await page.locator('tr[data-association="r2"] .pastille-rapprochement').click();
@@ -523,7 +523,7 @@ test('A43b-1 défaire un groupe de 2 : « Oui, défaire le groupe » envoie UN s
   await page.waitForTimeout(500);
   await enregistrer(page).click();
   await expect(fenetre(page)).toHaveCount(0);
-  await expect(page.locator('#toasts')).toContainText('Dissocié.');
+  await expect(page.locator('#toasts')).toContainText('Sorti du groupe.');
   const faits = await page.evaluate(() => window.__appels.map((a) => ({ ...a })));
   expect(faits).toEqual([{ action: 'defaire_groupe', article_reference_id: 'r1', article_fournisseur_ids: ['a1', 'a2'], voie: 'porte' }]);
   expect(await page.evaluate(() => window.__base.tables.rapprochements_articles.filter((r) => r.article_reference_id === 'r1').length)).toBe(0);
@@ -1556,7 +1556,7 @@ test('A75-7.1 groupe de 3 + 1 suggestion, 2 validés décochés : l’encadré c
   await caseFenetre(page, 'w1').uncheck();
   await caseFenetre(page, 'w2').uncheck();
   await enregistrer(page).click();
-  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Après « Enregistrer » : groupe de 2. 2 articles sortent de l’association. 1 suggestion cochée est validée. Tu confirmes ?');
+  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Après « Enregistrer » : groupe de 2. 2 articles sortent du groupe. 1 suggestion cochée est validée. Tu confirmes ?');
   await capturer(page, info, 'A75-7.1-confirmation');
   await page.waitForTimeout(500);
   await enregistrer(page).click();
@@ -1572,7 +1572,7 @@ test('A75-7.2 même groupe, 1 validé + la suggestion décochés : « Après « 
   await caseFenetre(page, 'w1').uncheck();
   await caseFenetre(page, 'w4').uncheck();
   await enregistrer(page).click();
-  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Après « Enregistrer » : groupe de 2. 1 article sort de l’association ; 1 suggestion de l’IA décochée est refusée. Tu confirmes ?');
+  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Après « Enregistrer » : groupe de 2. 1 article sort du groupe ; 1 suggestion de l’IA décochée est refusée. Tu confirmes ?');
   await capturer(page, info, 'A75-7.2-confirmation');
   await page.waitForTimeout(500);
   await enregistrer(page).click();
