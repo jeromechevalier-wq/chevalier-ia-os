@@ -250,7 +250,7 @@ describe('A50-adaptateur : familles (Réglages > Familles d\'articles de 0.1)', 
 describe('A50-adaptateur : réglage de l\'espace et branchement', () => {
   test('A50-adaptateur 21 donnees.js : sans le drapeau, les écouteurs Firestore du catalogue d\'avant ; l\'adaptateur ne se charge qu\'à la demande ; chaque écriture du catalogue passe par lui en mode base', () => {
     const code = sansCommentaires(lire('js/modules/devis/donnees.js'));
-    assert.match(code, /if \(sourceCatalogue\(\) === SOURCE_BASE\) demarrerCatalogueBase\(\); else demarrerCatalogueFirestore\(\);/);
+    assert.match(code, /if \(sourceCatalogue\(\) === SOURCE_BASE\) \{ declarerExportBase\(\); demarrerCatalogueBase\(\); \} else demarrerCatalogueFirestore\(\);/); // limite 6 : sources d'export déclarées en mode base seulement
     assert.doesNotMatch(code, /^import .*adaptateur-base/m);
     assert.match(code, /import\('\.\/adaptateur-base\.js'\)/);
     for (const nom of ['creerArticle', 'majArticle', 'majArticles', 'activerArticle', 'creerFamille', 'renommerFamille', 'activerFamille']) {

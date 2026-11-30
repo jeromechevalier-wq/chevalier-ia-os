@@ -53,7 +53,7 @@ function messageDeLecture(e) {
 /**
  * `appeler(demande)` : rend les données de la réponse ; `etat` : la copie en mémoire de donnees.js ; `notifier()` : prévient les écrans ;
  * `estActif()` : faux après l'arrêt du module (génération de donnees.js) : une lecture encore en route n'écrit alors plus rien dans `etat`.
- * Rend { charger, creerArticle, majArticle, majArticles, activerArticle, creerFamille, renommerFamille, activerFamille, idBaseFamille }.
+ * Rend { charger, lirePourExport, creerArticle, majArticle, majArticles, activerArticle, creerFamille, renommerFamille, activerFamille, idBaseFamille }.
  */
 export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {}, estActif = () => true }) {
   /** id écran → { uuid, modifieLe } ; uuid → id écran (les familles de départ gardent leur id de 0.1, « famille-3 », par cle_depart). */
@@ -70,19 +70,21 @@ export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {}, e
   const appel = async (demande) => {
     try { return await appeler(demande); } catch (e) { throw erreurLisible(e); }
   };
-  const idEcranFamille = (uuid) => (uuid ? ecranDeUuid.get(uuid) ?? uuid : '');
+  /** uuid d'une famille → id écran, d'après la table `ecran` (celle de l'adaptateur par défaut ; l'export passe la sienne). */
+  const idEcranFamille = (uuid, ecran = ecranDeUuid) => (uuid ? ecran.get(uuid) ?? uuid : '');
   /** id écran d'une famille → uuid de la base (vide → vide ; inconnu → tel quel, le serveur le refusera). */
   const idBaseFamille = (id) => (id ? famillesBase.get(id)?.uuid ?? id : id);
 
-  function familleEcran(f) {
+  function familleEcran(f, ecran = ecranDeUuid) {
     const id = f.cleDepart || f.id;
-    return { id, nom: f.nom, actif: f.actif !== false, ...(f.parentId ? { parentId: idEcranFamille(f.parentId) } : {}) };
+    return { id, nom: f.nom, actif: f.actif !== false, ...(f.parentId ? { parentId: idEcranFamille(f.parentId, ecran) } : {}) };
   }
 
-  function articleEcran(brut) {
+  /** Article de la base → forme de 0.1 ; `tables` : { ecran (uuid → id écran des familles), articles (id → { composants }) } (celles de l'adaptateur par défaut). */
+  function articleEcran(brut, tables = { ecran: ecranDeUuid, articles: articlesBase }) {
     const a = preparerArticle(brut);
     const type = depuisBase(a.type);
-    const composants = articlesBase.get(a.id)?.composants;
+    const composants = tables.articles.get(a.id)?.composants;
     return {
       id: a.id, code: a.code, libelle: a.libelle, unite: uniteEcran(a.unite), prixAchat: a.prixAchat, tauxTva: a.tauxTva,
       ...(type ? { type } : {}),
@@ -91,7 +93,7 @@ export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {}, e
       ...(a.marge !== null ? { marge: a.marge } : {}),
       ...(a.reference ? { reference: a.reference } : {}),
       ...(a.marque ? { marque: a.marque } : {}),
-      ...(a.familleId ? { familleId: idEcranFamille(a.familleId) } : {}),
+      ...(a.familleId ? { familleId: idEcranFamille(a.familleId, tables.ecran) } : {}),
       actif: a.actif, creeLe: a.creeLe, modifieLe: a.modifieLe,
     };
   }
@@ -110,36 +112,63 @@ export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {}, e
     return lectureEnCours;
   }
 
+  /**
+   * Lecture complète du catalogue, PURE : ne touche ni `etat` ni les tables de l'adaptateur. Tout ou rien : un ouvrage illisible met toute la lecture en échec.
+   * Rend { familles, articles (forme de 0.1, composants des ouvrages compris), incomplet, aucuneFamille, famillesLues, ecranLu, nouveaux (tables internes) }.
+   */
+  async function lireCatalogue() {
+    const { familles, articles, incomplet } = await chargerCatalogue(appel);
+    const famillesLues = new Map();
+    const ecranLu = new Map();
+    for (const f of familles) {
+      const id = f.cleDepart || f.id;
+      famillesLues.set(id, { uuid: f.id, modifieLe: f.modifieLe });
+      ecranLu.set(f.id, id);
+    }
+    // Composition des ouvrages : lister_articles ne rend que le résumé ; lire_ouvrage donne les composants (un appel par ouvrage : porte manquante notée dans la PR).
+    const nouveaux = new Map();
+    for (const brut of articles) nouveaux.set(brut.id, { modifieLe: brut.modifieLe, composants: null });
+    for (const brut of articles.filter((x) => x.type === 'compose')) {
+      const r = await appel({ action: 'lire_ouvrage', id: brut.id });
+      // Jamais un ouvrage montré sans ses composants (« Enregistrer » dans la fenêtre Composition les renverrait une deuxième fois).
+      if (r?.ok !== true || !Array.isArray(r.composants)) throw new ErreurReponse();
+      nouveaux.get(brut.id).composants = [...r.composants].sort((x, y) => (Number(x.ordre) || 0) - (Number(y.ordre) || 0)).map((c) => ({ articleId: c.composantId, quantite: Number(c.quantite) }));
+      if (r.article?.modifieLe) nouveaux.get(brut.id).modifieLe = r.article.modifieLe;
+    }
+    const aucuneFamille = familles.length === 0;
+    return {
+      familles: aucuneFamille ? F.famillesDe(null) : familles.map((f) => familleEcran(f, ecranLu)),
+      articles: articles.map((brut) => articleEcran(brut, { ecran: ecranLu, articles: nouveaux })),
+      incomplet: incomplet === true, aucuneFamille, famillesLues, ecranLu, nouveaux,
+    };
+  }
+
+  /**
+   * Limite 6 : lecture FRAÎCHE pour les sauvegardes (jamais la copie en mémoire, qui peut avoir du retard), sans toucher `etat` ni les tables de l'adaptateur.
+   * Rend { articles, familles, incomplet, aucuneFamille } (forme de 0.1, désactivés compris). Toute erreur remonte avec un message lisible (aucun fichier).
+   */
+  async function lirePourExport() {
+    try {
+      const { articles, familles, incomplet, aucuneFamille } = await lireCatalogue();
+      return { articles, familles, incomplet, aucuneFamille };
+    } catch (e) {
+      throw Object.assign(new Error(messageDeLecture(e) || MESSAGE_LECTURE), { code: e?.code, exportLisible: true });
+    }
+  }
+
   /** Une lecture complète. Après l'arrêt du module (`estActif()` faux), elle n'écrit plus rien dans `etat` et ne prévient personne. */
   async function lireUneFois() {
     try {
-      const { familles, articles, incomplet } = await chargerCatalogue(appel);
-      const famillesLues = new Map();
-      const ecranLu = new Map();
-      for (const f of familles) {
-        const id = f.cleDepart || f.id;
-        famillesLues.set(id, { uuid: f.id, modifieLe: f.modifieLe });
-        ecranLu.set(f.id, id);
-      }
-      // Composition des ouvrages : lister_articles ne rend que le résumé ; lire_ouvrage donne les composants (un appel par ouvrage : porte manquante notée dans la PR).
-      const nouveaux = new Map();
-      for (const brut of articles) nouveaux.set(brut.id, { modifieLe: brut.modifieLe, composants: null });
-      for (const brut of articles.filter((x) => x.type === 'compose')) {
-        const r = await appel({ action: 'lire_ouvrage', id: brut.id });
-        // Jamais un ouvrage montré sans ses composants (« Enregistrer » dans la fenêtre Composition les renverrait une deuxième fois).
-        if (r?.ok !== true || !Array.isArray(r.composants)) throw new ErreurReponse();
-        nouveaux.get(brut.id).composants = [...r.composants].sort((x, y) => (Number(x.ordre) || 0) - (Number(y.ordre) || 0)).map((c) => ({ articleId: c.composantId, quantite: Number(c.quantite) }));
-        if (r.article?.modifieLe) nouveaux.get(brut.id).modifieLe = r.article.modifieLe;
-      }
+      const lu = await lireCatalogue();
       if (!estActif()) return;
       // Les tables internes ne changent qu'ici, après toutes les lectures (sinon, après un échec, elles ne correspondraient plus à la liste affichée).
-      famillesBase = famillesLues;
-      ecranDeUuid = ecranLu;
-      departAPoser = familles.length === 0;
-      articlesBase = nouveaux;
-      etat.familles = departAPoser ? F.famillesDe(null) : familles.map(familleEcran);
-      etat.articles = articles.map(articleEcran);
-      etat.catalogueIncomplet = incomplet === true;
+      famillesBase = lu.famillesLues;
+      ecranDeUuid = lu.ecranLu;
+      departAPoser = lu.aucuneFamille;
+      articlesBase = lu.nouveaux;
+      etat.familles = lu.familles;
+      etat.articles = lu.articles;
+      etat.catalogueIncomplet = lu.incomplet;
       if (etat.catalogueIncomplet) console.warn('Devis (base) : le catalogue dépasse 5 000 articles, la liste est incomplète');
       etat.pret = true;
       etat.erreurLecture = false;
@@ -329,5 +358,5 @@ export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {}, e
     return r?.ok === true ? { erreur: null, famille: etat.familles.find((f) => f.id === id) ?? null } : { erreur: premiereErreur(erreursDe(r)), famille: null };
   }
 
-  return { charger, creerArticle, majArticle, majArticles, activerArticle, creerFamille, renommerFamille, activerFamille, idBaseFamille, gestesComposition };
+  return { charger, lirePourExport, creerArticle, majArticle, majArticles, activerArticle, creerFamille, renommerFamille, activerFamille, idBaseFamille, gestesComposition };
 }
