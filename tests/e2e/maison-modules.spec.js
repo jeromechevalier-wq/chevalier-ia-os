@@ -10,7 +10,7 @@ const DOSSIER = fileURLToPath(new URL('./captures/maison-modules/', import.meta.
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
 const HOTE = new URL(FIRESTORE).host;
 const ACHATS_MAISON = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
-const TITRES_ACHATS = ['Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Articles à grouper', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord']; // ordre du bloc « Achats » du menu
+const TITRES_ACHATS = ['Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Articles à grouper', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats']; // ordre du bloc « Achats » du menu
 const semerModules = (modules) => semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules } });
 
 const blocs = (page) => page.locator('.menu .menu-groupe').evaluateAll((els) => els.map((e) => e.dataset.bloc));

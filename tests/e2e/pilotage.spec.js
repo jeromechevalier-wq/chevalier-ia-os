@@ -132,7 +132,7 @@ test('P6 téléphone : les cartes sont en une colonne et la page ne défile pas 
   await capturer(page, info, 'P6-grille');
 });
 
-// Depuis le menu Achats rangé par métiers (30/11/2026), le menu de Jérôme a deux « Tableau de bord » (Pilotage et Achats) : on vise l'entrée par son adresse.
+// Depuis le menu Achats rangé par métiers (30/11/2026), le menu de Jérôme a « Tableau de bord » (Pilotage) et « Tableau de bord des achats » : on vise l'entrée par son adresse.
 async function allerAuPilotage(page) {
   await ouvrirMenuTelephone(page);
   await page.locator('.menu .menu-entree[data-chemin="pilotage/pilotage"]').click();

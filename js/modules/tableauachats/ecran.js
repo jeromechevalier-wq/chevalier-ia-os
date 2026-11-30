@@ -18,7 +18,7 @@ import { rendrePrix } from './onglet-prix.js';
 import { rendreLignes } from './onglet-lignes.js';
 import { rendreFournisseurs } from './onglet-fournisseurs.js';
 
-export const TITRE = 'Tableau de bord'; // même mot que l'entrée du menu Achats (rubrique Pilotage, js/os/registre.js), 30/11/2026
+export const TITRE = 'Tableau de bord des achats'; // même mot que l'entrée du menu Achats (rubrique Pilotage, js/os/registre.js), choix de Jérôme du 30/11/2026
 // 30/11/2026 (Jérôme) : texte de l'icône ⓘ du titre, court (20 mots au plus).
 export const EXPLICATION = 'Tes chiffres d’achats et de chantiers, tirés de tes factures. Ici, tu regardes seulement : rien n’est modifié.';
 export const AIDE = 'Les tableaux de bord de tes achats et de tes chantiers, lus dans la base.';

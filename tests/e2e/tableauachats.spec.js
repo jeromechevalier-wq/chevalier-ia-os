@@ -61,7 +61,7 @@ async function poserBase(page, modes = {}) {
 }
 const ouvrir = async (page) => {
   await connecter(page, undefined, { route: ROUTE });
-  await expect(page.getByRole('heading', { name: 'Tableau de bord', level: 1, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tableau de bord des achats', level: 1, exact: true })).toBeVisible();
   await expect(panneau(page, 'dirigeant')).toBeVisible();
 };
 const aller = async (page, cle) => { await onglet(page, cle).click(); await expect(onglet(page, cle)).toHaveAttribute('aria-pressed', 'true'); };
@@ -390,7 +390,7 @@ test('T9 cas d\'erreur : la lecture échoue : message clair et « Réessayer » 
   await poserBase(page, { panne: true });
   await connecter(page, undefined, { route: ROUTE });
   await expect(page.locator('[data-etat="erreur"]')).toContainText('Les chiffres n’ont pas pu être lus. Réessaie dans un instant.');
-  await expect(page.getByRole('heading', { name: 'Tableau de bord', level: 1, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tableau de bord des achats', level: 1, exact: true })).toBeVisible();
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'T9-erreur');
   await page.evaluate(() => { window.__mode = { pannePrix: true }; });
@@ -432,7 +432,7 @@ test('T11 Réglages > Achats > Sauvegarde : « Exporter mes données » téléch
 
 test('T12 accès non réglé : le titre et l\'état s\'affichent, aucun onglet, aucune donnée, aucune lecture', async ({ page }, info) => {
   await connecter(page, undefined, { route: ROUTE });
-  await expect(page.getByRole('heading', { name: 'Tableau de bord', level: 1, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tableau de bord des achats', level: 1, exact: true })).toBeVisible();
   await expect(page.locator('[data-role="achats-etat"]')).toHaveAttribute('data-etat', 'non-regle');
   await expect(page.locator('.ta-onglets')).toHaveCount(0);
   expect(await sansDefilementHorizontal(page)).toBe(true);

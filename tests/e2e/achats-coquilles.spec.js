@@ -20,9 +20,9 @@ const MODULES = [
   { id: 'achatschantiers', route: 'achatschantiers/liste', menu: 'Chantiers', titre: 'Chantiers' },
   { id: 'achatsarticles', route: 'achatsarticles/liste', menu: 'Tous les articles', titre: 'Articles' },
   { id: 'achatsfactures', route: 'achatsfactures/liste', menu: 'Toutes les factures', titre: 'Factures' },
-  { id: 'tableauachats', route: 'tableauachats/tableau', menu: 'Tableau de bord', titre: 'Tableau de bord' },
+  { id: 'tableauachats', route: 'tableauachats/tableau', menu: 'Tableau de bord des achats', titre: 'Tableau de bord des achats' },
 ];
-const MENU_ACHATS = ['Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Articles à grouper', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord'];
+const MENU_ACHATS = ['Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Articles à grouper', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats'];
 // Plus aucune coquille : chaque module Achats a son écran et son propre fichier de tests ; ce fichier ne garde que ce que les modules ont en commun (menu, accès, Réglages).
 const etat = (page) => page.locator('[data-role="achats-etat"]');
 
@@ -40,7 +40,7 @@ test('A1 le menu de Jérôme a UN bloc « Achats » avec ses entrées par métie
   await expect(page.locator('.menu .menu-groupe[data-bloc^="achats"], .menu .menu-groupe[data-bloc="tableauachats"]')).toHaveCount(1); // pas un bloc par module
   await capturer(page, info, 'A1-menu');
   for (const m of MODULES) {
-    // Le menu de Jérôme a deux « Tableau de bord » (Pilotage et Achats) : on clique l'entrée par son adresse après avoir vérifié son libellé.
+    // On clique l'entrée par son adresse après avoir vérifié son libellé (« Tableau de bord » du Pilotage et « Tableau de bord des achats » se ressemblent).
     await ouvrirMenuTelephone(page);
     const lienMenu = page.locator(`.menu .menu-entree[data-chemin="${m.route}"]`);
     await expect(lienMenu).toHaveText(m.menu);

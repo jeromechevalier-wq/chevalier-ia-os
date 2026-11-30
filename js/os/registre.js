@@ -532,7 +532,7 @@ export const GROUPES_MENU = geler([
         { module: 'achatsfactures', chemin: 'achatsfactures/liste', libelle: 'Toutes les factures', icone: 'file-text', prefixe: 'achatsfactures' },
       ] },
       { titre: 'Pilotage', entrees: [
-        { module: 'tableauachats', chemin: 'tableauachats/tableau', libelle: 'Tableau de bord', icone: 'chart-column', prefixe: 'tableauachats' },
+        { module: 'tableauachats', chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats' },
       ] },
     ],
     ordreReglages: [],

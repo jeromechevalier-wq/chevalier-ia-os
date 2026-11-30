@@ -83,11 +83,11 @@ test('4 « Articles à grouper » : nombre gris des suggestions de l’IA à val
   assert.equal(articlesFiltrePose(appliquerFiltreRapide(c, 'suggere')), false, 'un second clic l’éteint');
 });
 
-test('5 Pilotage : « Tableau de bord » (plus « Tableau de bord 2 ») ; Références : Fournisseurs, Chantiers, Tous les articles, Toutes les factures (sans filtre)', () => {
+test('5 Pilotage : « Tableau de bord des achats » (plus « Tableau de bord 2 ») ; Références : Fournisseurs, Chantiers, Tous les articles, Toutes les factures (sans filtre)', () => {
   const b = blocsDuMenu(ACHATS)[0];
   assert.deepEqual(b.titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
   assert.deepEqual(b.sections[2].map((e) => [e.libelle, e.chemin]), [['Fournisseurs', 'achatsfournisseurs/liste'], ['Chantiers', 'achatschantiers/liste'], ['Tous les articles', 'achatsarticles/liste'], ['Toutes les factures', 'achatsfactures/liste']]);
-  assert.deepEqual(b.sections[3].map((e) => [e.libelle, e.chemin]), [['Tableau de bord', 'tableauachats/tableau']]);
+  assert.deepEqual(b.sections[3].map((e) => [e.libelle, e.chemin]), [['Tableau de bord des achats', 'tableauachats/tableau']]);
   assert.ok(!toutes().some((e) => /Tableau de bord 2/.test(e.libelle)));
   // L'ancien tableau de bord (celui des factures, achatsfactures/tableau) n'est pas au menu (son code reste) ; aucune entrée du menu Achats n'y mène.
   assert.ok(!toutes().some((e) => e.chemin === 'achatsfactures/tableau'));
