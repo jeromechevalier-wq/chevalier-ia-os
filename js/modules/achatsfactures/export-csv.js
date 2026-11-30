@@ -29,7 +29,7 @@ export function construireCsv(entetes, lignes) {
 
 const date = (v) => (v ? dateFr(v) : '');
 
-export const ENTETES_FACTURES = ['Numéro', 'Fournisseur', 'SIREN', 'Date de la facture', 'HT', 'TVA', 'TTC', 'Type', 'Statut', 'Décideur', 'Date de décision', 'Motif de refus', 'Chantier'];
+export const ENTETES_FACTURES = ['Numéro', 'Fournisseur', 'SIREN', 'Date de la facture', 'HT', 'TVA', 'TTC', 'Type', 'Statut', 'Décideur', 'Date de décision', 'Motif de refus', 'Chantier', 'Test'];
 
 /** Un avoir sort en négatif (montantSigne), comme à l'écran. */
 export function facturesCsv(factures) {
@@ -37,6 +37,7 @@ export function facturesCsv(factures) {
     f.numero, f.fournisseur, f.fournisseur_siren, date(f.date_facture),
     montantSigne(f.montant_ht, f), montantSigne(f.montant_tva, f), montantSigne(f.montant_ttc, f),
     estAvoir(f) ? 'Avoir' : 'Facture', LIBELLE_STATUT[f.statut] ?? f.statut, f.decide_par, date(f.date_decision), f.motif_refus, f.chantiers?.nom,
+    f.test === true ? 'Oui' : '', // A64 : colonne « Test » en dernier (« Oui » pour une facture de test, vide sinon)
   ]));
 }
 

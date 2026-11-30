@@ -196,6 +196,7 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'defaire_groupe', // + PR A43 b (voir A43b-3)
       'saisir_iban', 'creer_fournisseur', 'chercher_entreprise', // + A48 et A49 (voir A49-1)
       'annuler_refus_suggestion', // + A57
+      'marquer_test_facture', 'demarquer_test_facture', // + A64 (voir A64-9)
       'marquer_sans_equivalent']); // + A75
   });
 
@@ -329,6 +330,21 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     assert.deepEqual(s.appels.map((c) => c.url), [H('a')]);
     assert.deepEqual(JSON.parse(s.appels[0].init.body), { article_fournisseur_id: 'a1', action: 'reprendre_suggestion' });
     assert.deepEqual(s.tickets, ['actions']);
+  });
+
+  test('A64-9 facture de test : /action/marquer_test_facture et /action/demarquer_test_facture (Cloud SQL, corps { facture_id }) ; base Supabase : refusé sans rien envoyer', async () => {
+    for (const action of ['marquer_test_facture', 'demarquer_test_facture']) {
+      const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true } }) });
+      await a.appelerActionMetier(action, { facture_id: 'f1' });
+      assert.deepEqual(appels.map((c) => c.url), [`${PORTE}/action/${action}`]);
+      assert.deepEqual(JSON.parse(appels[0].init.body), { facture_id: 'f1' });
+      assert.deepEqual(tickets, []);
+      assert.ok(ACTIONS_PORTE_SEULEMENT.includes(action), action);
+      const s = monterPorte({ adresseBase: SUPA, repondre: () => { throw new Error('ne doit pas partir'); } });
+      await assert.rejects(s.a.appelerActionMetier(action, { facture_id: 'f1' }),
+        (e) => e instanceof ErreurAction && e.message === MESSAGE_PAS_CETTE_BASE && e.code === 'non_disponible');
+      assert.deepEqual([s.appels.length, s.tickets.length], [0, 0], 'A64 : le n8n d’une base Supabase ne reçoit rien');
+    }
   });
 
   test('A75-4.2 « Sans équivalent » : /action/marquer_sans_equivalent (Cloud SQL, corps tel quel, réponse rendue) ; base Supabase : non_disponible, aucun appel', async () => {
