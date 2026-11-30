@@ -1,6 +1,6 @@
 // Écran Projets : Kanban par phase, liste, archives, fenêtre « Ajouter un projet », filtres et menus d'actions.
 // Aucune règle métier ici : les règles sont dans logique.js (plans), exécutés par donnees.js.
-import { h, icone, remplir, dialogue, demanderTexte, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { h, icone, remplir, dialogue, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { celebrerCloture } from '../../os/celebrations.js';
 import * as CRM from '../crm/donnees.js';
@@ -11,6 +11,7 @@ import {
 } from '../crm/composants.js';
 import * as T from '../crm/tri.js';
 import { enteteListe, basculeVues, barreListe } from '../crm/barre-liste.js';
+import { choixFiltreEnregistre } from '../crm/filtres-enregistres.js';
 import * as D from './donnees.js';
 import * as P from './logique.js';
 import { proposerSorties } from './factures.js';
@@ -265,8 +266,8 @@ export async function ouvrirCreationProjetDepuisAffaire(affaire) {
 
 // ---------------------------------------------------------------- filtres
 
-async function ouvrirFenetreFiltres() {
-  const c = P.criteresProjetsComplets(criteres);
+async function ouvrirFenetreFiltres(depart = criteres, enregistrer = null) {
+  const c = P.criteresProjetsComplets(depart);
   const options = (liste) => liste.map((o) => ({ valeur: o.id, libelle: o.libelle }));
   return fenetreFiltres({
     controles: [
@@ -277,6 +278,7 @@ async function ouvrirFenetreFiltres() {
     ],
     criteres: c,
     effacer: () => P.criteresProjetsComplets({ recherche: c.recherche }),
+    enregistrer,
   });
 }
 
@@ -368,31 +370,25 @@ export function rendreProjets(conteneur, { archives: surArchives = false } = {})
   }
 
   const boutonFiltres_ = boutonFiltresCommun({ auClic: async () => {
-    const r = await ouvrirFenetreFiltres();
+    const r = await ouvrirFenetreFiltres(criteres, { ...choix.optionEnregistrer(), estActif: avecFiltre });
     if (r) majCriteres(r);
   } });
   const boutonFiltres = boutonFiltres_.element;
-  async function enregistrerFiltre() {
-    const nom = await demanderTexte('Enregistrer ce filtre', { libelle: 'Nom du filtre' });
-    if (!nom) return;
-    const r = P.nouveauFiltreProjets(nom, criteres, CRM.etat.filtres, L.idAleatoire().slice(0, 4));
-    if (r.erreurs.nom) { toast(r.erreurs.nom, { type: 'erreur' }); return; }
-    await CRM.enregistrerFiltres([...CRM.etat.filtres, r.filtre]);
-    toast('Filtre enregistré');
-  }
-  const boutonEnregistres = h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'filtres-enregistres', 'aria-label': 'Filtres enregistrés',
-    onclick: (e) => ouvrirMenu(e.currentTarget, [
-      ...P.filtresEnregistresProjets(CRM.etat.filtres).map((f) => ({ libelle: f.nom, icone: 'bookmark', action: () => majCriteres(f.criteres) })),
-      { libelle: 'Enregistrer ce filtre…', icone: 'bookmark-plus', desactive: !P.criteresProjetsActifs(criteres), action: enregistrerFiltre },
-    ]) }, icone('bookmark', { taille: 16 }));
+  // Liste « Filtre : <nom> ▾ » (composant commun, 29/11/2026) : remplace le signet sans texte, à côté du menu de tri.
+  const avecFiltre = (c) => P.filtresProjetsActifs(c) > 0;
+  const choix = choixFiltreEnregistre({
+    liste: 'projets', lireCriteres: () => criteres, appliquer: (c) => majCriteres(c), completer: (c) => P.criteresProjetsComplets(c), actifs: (c) => P.criteresProjetsActifs(c),
+    ouvrirFenetre: (c, enr) => ouvrirFenetreFiltres(c, { ...enr, estActif: avecFiltre }),
+  });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
   const choixTri = selecteurTri({ options: T.optionsMenu('projets', tri.critere), valeur: tri.critere, sens: tri.sens, surChangement: (nouveau) => changerTri(nouveau) });
   const barre = barreListe({ recherche: { placeholder: 'Rechercher un projet', valeur: criteres.recherche, surSaisie: (v) => majCriteres({ ...criteres, recherche: v }) },
-    elements: { filtres: boutonFiltres, signet: boutonEnregistres, vues: zoneBascule, pastilles: zonePastilles }, tri: choixTri.element });
+    elements: { filtres: boutonFiltres, vues: zoneBascule, pastilles: zonePastilles, choixFiltre: choix.element }, tri: choixTri.element });
 
   function majFiltres() {
     const actifs = pastillesFiltres();
     boutonFiltres_.majCompte(actifs.length);
+    choix.maj();
     remplir(zonePastilles,
       actifs.map((a) => h('span', { class: 'pastille-filtre' }, a.libelle,
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${a.libelle}`, onclick: () => majCriteres(a.retirer()) }, icone('x', { taille: 12 })))),

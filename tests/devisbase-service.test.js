@@ -169,10 +169,11 @@ const ecritures = (base) => base.sqls().filter((s) => /^(insert|update|delete)/.
 // ———————————————————— appel (fonction devisBase)
 
 const requete = (token, data) => ({ auth: token ? { uid: 'u1', token } : undefined, data });
-function appelDe({ base = fausseBase(), allume = () => true, comptes = [EMAIL], lireReglage = async () => ({ etat: 'present', brut: ['devisbase'] }), config } = {}) {
+function appelDe({ base = fausseBase(), allume = () => true, comptes = [EMAIL], lireReglage = async () => ({ etat: 'present', brut: ['devisbase'] }), lireSource, config } = {}) {
   const sv = service({ base, config });
   const journal = [];
-  const appel = creerAppelDevisBase({ service: sv.s, lireReglage, comptes, allume, journal: (e) => journal.push(e) });
+  // `lireSource` (source des données du Devis, 30/11/2026) : transmise seulement si donnée, sinon la valeur par défaut de creerAppelDevisBase (absent = Firebase).
+  const appel = creerAppelDevisBase({ service: sv.s, lireReglage, ...(lireSource ? { lireSource } : {}), comptes, allume, journal: (e) => journal.push(e) });
   return { appel, base, journal, sv };
 }
 const codeHttps = (code) => (e) => { assert.equal(e.code, code, e.message); return true; };
@@ -226,6 +227,119 @@ describe('S1 accès (contrôlé côté serveur à chaque appel, avant d\'ouvrir 
     const r2 = await a.appel(requete(MENTIONS, { action: 'lister_familles' }));
     assert.equal(r2.ok, true);
     assert.equal(r2.familles.length, 5);
+  });
+});
+
+// Source des données du Devis (30/11/2026) : la porte accepte aussi le module « devis » quand l'espace est en mode SQL (devisSurSql). Fermé par défaut.
+describe('SD porte devisBase : module devis en mode SQL', () => {
+  const CLIENT = 'client@exemple.fr';
+  const REGLAGE_DEVIS = async () => ({ etat: 'present', brut: ['devis'] });
+  const SOURCE_SQL = async () => ({ etat: 'present', brut: 'sql' });
+  /** Base qui compte ses ouvertures, et lecteur de source qui compte ses appels. */
+  function compteurs(source = SOURCE_SQL) {
+    const base = fausseBase();
+    const etat = { ouvertures: 0, sources: 0 };
+    const compte = { ...base, ouvrir: async (...x) => { etat.ouvertures += 1; return base.ouvrir(...x); } };
+    const lireSource = async () => { etat.sources += 1; return source(); };
+    return { base: compte, etat, lireSource, brute: base };
+  }
+  const eteint = (e) => { assert.equal(e.code, 'permission-denied'); assert.equal(e.message, MESSAGE_ETEINT); return true; };
+
+  test('SD6 titulaire, mentions justes, réglage [devis] + source sql → l\'appel atteint le service', async () => {
+    const c = compteurs();
+    const a = appelDe({ base: c.base, allume: devisBaseAllume, lireReglage: REGLAGE_DEVIS, lireSource: c.lireSource });
+    const r = await a.appel(requete(MENTIONS, { action: 'lister_familles' }));
+    assert.equal(r.ok, true);
+    assert.equal(c.etat.sources, 1);
+    assert.equal(c.etat.ouvertures, 1);
+  });
+
+  test('SD7 autre compte de la maison (un client), mêmes mentions, même réglage → accepté de la même façon', async () => {
+    const c = compteurs();
+    const a = appelDe({ base: c.base, allume: devisBaseAllume, comptes: [EMAIL, CLIENT], lireReglage: REGLAGE_DEVIS, lireSource: c.lireSource });
+    const r = await a.appel(requete({ ...MENTIONS, email: CLIENT }, { action: 'lister_familles' }));
+    assert.equal(r.ok, true);
+    assert.equal(r.familles.length, 5);
+  });
+
+  test('SD8 mode SQL : compte hors liste, e-mail non vérifié, pas de connexion → refus, base jamais ouverte, source jamais lue', async () => {
+    const cas = [
+      [{ ...MENTIONS, email: 'intrus@exemple.fr' }, 'permission-denied'],
+      [{ ...MENTIONS, email_verified: false }, 'permission-denied'],
+      [null, 'unauthenticated'],
+    ];
+    for (const [jeton, code] of cas) {
+      const c = compteurs();
+      const a = appelDe({ base: c.base, allume: devisBaseAllume, lireReglage: REGLAGE_DEVIS, lireSource: c.lireSource });
+      await assert.rejects(a.appel(requete(jeton, { action: 'lister_familles' })), codeHttps(code));
+      assert.equal(c.etat.ouvertures, 0);
+      assert.equal(c.etat.sources, 0);
+    }
+  });
+
+  test('SD9 mode SQL : jeton sans les mentions (role absent ou faux, espace_base d\'un autre espace, cas d\'un jeton de bot) → permission-denied, base jamais ouverte', async () => {
+    for (const t of [{ email: EMAIL, email_verified: true }, { ...MENTIONS, role: undefined }, { ...MENTIONS, role: 'anon' }, { ...MENTIONS, espace_base: 'autre-espace' }]) {
+      const c = compteurs();
+      const a = appelDe({ base: c.base, allume: devisBaseAllume, lireReglage: REGLAGE_DEVIS, lireSource: c.lireSource });
+      await assert.rejects(a.appel(requete(t, { action: 'lister_familles' })), codeHttps('permission-denied'));
+      assert.equal(c.etat.ouvertures, 0);
+    }
+  });
+
+  test('SD10 mode SQL, assistant : le service reçoit toujours la voie navigateur ; une clé voie dans la demande est refusée et rien n\'est écrit', async () => {
+    const c = compteurs();
+    const sv = service({ base: c.base });
+    const voies = [];
+    const espion = { executer: (appelant, demande) => { voies.push(appelant.voie); return sv.s.executer(appelant, demande); } };
+    const appel = creerAppelDevisBase({ service: espion, lireReglage: REGLAGE_DEVIS, lireSource: c.lireSource, comptes: [EMAIL], allume: devisBaseAllume });
+    for (const voie of ['assistant', 'n8n']) {
+      const r = await appel(requete(MENTIONS, { action: 'creer_article', voie, article: { libelle: 'Essai', prixAchat: 100 } }));
+      assert.equal(r.ok, false);
+      assert.deepEqual(r.erreurs, { voie: 'Champ non modifiable.' });
+    }
+    assert.deepEqual(voies, ['navigateur', 'navigateur']);
+    assert.equal(ecritures(c.brute).length, 0);
+  });
+
+  test('SD11 mode Firebase (source absente, firebase, SQL, indisponible, en panne) → refus MESSAGE_ETEINT, journal module_eteint, base jamais ouverte', async () => {
+    const sources = [
+      async () => ({ etat: 'absent' }), async () => ({ etat: 'present', brut: 'firebase' }), async () => ({ etat: 'present', brut: 'SQL' }),
+      async () => ({ etat: 'indisponible' }), async () => { throw new Error('fiche illisible'); },
+    ];
+    for (const source of sources) {
+      const base = fausseBase();
+      let ouvertures = 0;
+      const compte = { ...base, ouvrir: async (...x) => { ouvertures += 1; return base.ouvrir(...x); } };
+      const a = appelDe({ base: compte, allume: devisBaseAllume, lireReglage: REGLAGE_DEVIS, lireSource: source });
+      await assert.rejects(a.appel(requete(MENTIONS, { action: 'lister_familles' })), eteint);
+      assert.deepEqual(a.journal.map(({ statut, code }) => ({ statut, code })), [{ statut: 'refus', code: 'module_eteint' }]);
+      assert.equal(ouvertures, 0);
+    }
+  });
+
+  test('SD12 réglage absent (CRM de Jérôme), indisponible ou en panne, avec une source sql → refus MESSAGE_ETEINT, source jamais lue', async () => {
+    for (const lireReglage of [async () => ({ etat: 'absent' }), async () => ({ etat: 'indisponible' }), async () => { throw new Error('fiche illisible'); }]) {
+      const c = compteurs();
+      const a = appelDe({ base: c.base, allume: devisBaseAllume, lireReglage, lireSource: c.lireSource });
+      await assert.rejects(a.appel(requete(MENTIONS, { action: 'lister_familles' })), eteint);
+      assert.equal(c.etat.sources, 0);
+      assert.equal(c.etat.ouvertures, 0);
+    }
+  });
+
+  test('SD13 non-régression : devisbase allumé sans lireSource → accepté comme avant ; avec lireSource fournie, elle n\'est jamais appelée', async () => {
+    const sans = appelDe({ allume: () => true });
+    assert.equal((await sans.appel(requete(MENTIONS, { action: 'lister_familles' }))).ok, true);
+    const c = compteurs();
+    const avec = appelDe({ base: c.base, allume: () => true, lireSource: c.lireSource });
+    assert.equal((await avec.appel(requete(MENTIONS, { action: 'lister_familles' }))).ok, true);
+    assert.equal(c.etat.sources, 0);
+    // Avec le vrai test du module et le réglage [devisbase] (allumé seulement si le registre le déclare, S1.4) : la source n'est lue que s'il ne suffit pas.
+    const c2 = compteurs();
+    const vrai = appelDe({ base: c2.base, allume: devisBaseAllume, lireReglage: async () => ({ etat: 'present', brut: ['devisbase'] }), lireSource: c2.lireSource });
+    assert.equal(devisBaseAllume({ etat: 'present', brut: ['devisbase'] }), true, 'devisbase est déclaré dans le registre');
+    assert.equal((await vrai.appel(requete(MENTIONS, { action: 'lister_familles' }))).ok, true);
+    assert.equal(c2.etat.sources, 0);
   });
 });
 

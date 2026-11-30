@@ -3,7 +3,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { lireModulesMaison, modulesDeLaMaison } from '../js/os/maison-modules.js';
+import { lireModulesMaison, modulesDeLaMaison, devisSurSql, SOURCE_DEVIS_SQL, SOURCE_DEVIS_FIREBASE } from '../js/os/maison-modules.js';
 import { remplirComptesMaison, viderComptesMaison, modulesEcranBrut } from '../js/os/comptes-maison.js';
 import { MODULES_DECLARES, verifierActivation, modulesActifsDuClient } from '../js/os/registre.js';
 
@@ -92,4 +92,29 @@ test('7 lecture du document `ecran` : le champ est copié, oublié à la déconn
   assert.match(main, /modulesDeLaMaison\(MODULES_TOUS, \{ titulaire: peutVoirConsole\(compte\), brut: modulesEcranBrut\(\), masques: caches\.masques \}\)/); // modules cachés (A51, 29/11/2026)
   assert.match(main, /if \(!m && accueilMaison\)/);
   assert.match(main, /'Page introuvable'/);
+});
+
+// Source des données du Devis (30/11/2026) : champ facultatif `source_devis` de reglages_maison/ecran, fermé par défaut (devisSurSql).
+test('SD1 devisSurSql : vrai seulement pour la valeur exacte « sql » avec devis actif ; toute autre source, ou aucun argument : faux', () => {
+  assert.equal(SOURCE_DEVIS_SQL, 'sql');
+  assert.equal(SOURCE_DEVIS_FIREBASE, 'firebase');
+  assert.equal(devisSurSql({ modules: ['devis'], source: 'sql' }), true);
+  for (const source of [undefined, null, 'firebase', 'SQL', ' sql', 'sql ', true, 1, {}, []]) {
+    assert.equal(devisSurSql({ modules: ['devis'], source }), false, `source ${JSON.stringify(source)}`);
+  }
+  assert.equal(devisSurSql({ modules: ['devis'] }), false);
+  assert.equal(devisSurSql({}), false);
+  assert.equal(devisSurSql(), false);
+});
+
+test('SD2 devisSurSql : faux même avec « sql » sans champ modules (CRM de Jérôme), pas une liste, liste vide, sans devis ou avec devisbase seul', () => {
+  for (const modules of [undefined, null, 'devis', { devis: true }, 42, [], ['achatsfactures'], ['devisbase'], ['inconnu']]) {
+    assert.equal(devisSurSql({ modules, source: 'sql' }), false, `modules ${JSON.stringify(modules)}`);
+  }
+});
+
+test('SD3 devisSurSql : devis et devisbase listés ensemble (dans les deux ordres) + « sql » : vrai, c’est devis qui reste actif (règle incompatibles)', () => {
+  assert.ok(verifierActivation(['devis', 'devisbase'], { maison: true }).actifs.includes('devis'));
+  assert.equal(devisSurSql({ modules: ['devis', 'devisbase'], source: 'sql' }), true);
+  assert.equal(devisSurSql({ modules: ['devisbase', 'devis'], source: 'sql' }), true);
 });

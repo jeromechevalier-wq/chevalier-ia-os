@@ -1,11 +1,13 @@
 // Barre de recherche et de filtres des listes (personnes, organisations, affaires) : champ de recherche,
 // fenêtre de filtres combinables, pastilles supprimables, filtres enregistrés.
-import { h, icone, remplir, dialogue, demanderTexte, ouvrirMenu, toast, champIntelligent } from '../../os/ui.js';
+import { h, icone, remplir, dialogue, champIntelligent } from '../../os/ui.js';
 import { champRecherche as champDeRecherche } from './barre-liste.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe } from '../../os/filtres-colonnes.js';
 import * as D from './donnees.js';
 import * as L from './logique.js';
+import { choixFiltreEnregistre } from './filtres-enregistres.js';
+import { RAISON_SANS_CRITERE } from './filtres-enregistres-logique.js';
 
 function unique(valeurs) {
   return [...new Set(valeurs.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
@@ -69,7 +71,7 @@ function controles(liste) {
  * groupe : clé d'un groupe sur lequel ouvrir la fenêtre (il est amené en vue et, s'il est une liste déroulante à cases, déjà ouvert) ; facultatif.
  * Renvoie les nouveaux critères, ou null si on ferme sans choisir.
  */
-export async function fenetreFiltres({ controles: ctls, criteres, effacer, groupe = null }) {
+export async function fenetreFiltres({ controles: ctls, criteres, effacer, enregistrer = null, groupe = null }) {
   const c = { ...criteres };
   for (const ctl of ctls) if (ctl.type === 'cases') c[ctl.cle] = [...(c[ctl.cle] || [])];
   const corps = h('div', { class: 'pile filtres-corps' });
@@ -132,25 +134,54 @@ export async function fenetreFiltres({ controles: ctls, criteres, effacer, group
       corps.append(groupeOuiNon({ cle: ctl.cle, libelle: ctl.libelle, valeur: c[ctl.cle] ?? '', surChange: (v) => { c[ctl.cle] = v; } }));
     }
   }
-  const r = await dialogue({
+  const fenetre = dialogue({
     titre: 'Filtres',
     classe: `dialogue-formulaire dialogue-filtres${ctls.some((ctl) => ctl.arbre && ctl.options?.length) ? ' dialogue-filtres-defile' : ''}`,
     contenu: corps,
     boutons: [
       { libelle: 'Tout effacer', valeur: 'effacer' },
+      ...boutonsEnregistrer(enregistrer, () => (avecOrganisations ? { ...c, organisations: organisationsChoisies } : c)),
       { libelle: 'Appliquer', valeur: 'appliquer', style: 'principal' },
     ],
     auMontage: groupe ? () => amenerGroupe(corps, groupe) : undefined,
   });
+  brancherEnregistrer(enregistrer, corps, () => (avecOrganisations ? { ...c, organisations: organisationsChoisies } : c));
+  const r = await fenetre;
   if (r === 'effacer') return effacer();
-  if (r === 'appliquer') return avecOrganisations ? { ...c, organisations: organisationsChoisies } : c;
+  if (r === 'appliquer' || r === 'enregistrer') return avecOrganisations ? { ...c, organisations: organisationsChoisies } : c;
   return null;
 }
 
-function ouvrirFenetreFiltres(liste, criteres) {
+/**
+ * Bouton « Enregistrer ce filtre » (ou « Mettre à jour ce filtre ») de la fenêtre « Filtres », en contour, entre « Tout effacer » et « Appliquer »
+ * (règle 5 des vues table, 29/11/2026). `enregistrer` = { libelle, action(criteres) -> true si c'est fait, estActif(criteres) } ; absent = pas de bouton.
+ * Il enregistre puis applique les critères ; si l'enregistrement est abandonné (nom vide, refus), la fenêtre reste ouverte.
+ */
+function boutonsEnregistrer(enregistrer, courant) {
+  if (!enregistrer) return [];
+  return [{ libelle: enregistrer.libelle, valeur: 'enregistrer', avantFermeture: async () => ((await enregistrer.action(courant())) ? undefined : false) }];
+}
+
+/** Grise le bouton d'enregistrement tant qu'aucun critère n'est choisi, avec sa raison en infobulle ; suit chaque changement dans la fenêtre. */
+function brancherEnregistrer(enregistrer, corps, courant) {
+  if (!enregistrer) return;
+  const bouton = corps.closest('.dialogue')?.querySelector('.dialogue-pied [data-valeur="enregistrer"]');
+  if (!bouton) return;
+  const estActif = enregistrer.estActif || (() => true);
+  const maj = () => {
+    const actif = !!estActif(courant());
+    bouton.disabled = !actif;
+    if (actif) { bouton.removeAttribute('title'); bouton.removeAttribute('aria-description'); } else { bouton.title = RAISON_SANS_CRITERE; bouton.setAttribute('aria-description', RAISON_SANS_CRITERE); }
+  };
+  const plusTard = () => setTimeout(maj, 0); // après les gestionnaires des cases et du choix d'organisations
+  for (const ev of ['change', 'input', 'click']) corps.addEventListener(ev, plusTard);
+  maj();
+}
+
+function ouvrirFenetreFiltres(liste, criteres, enregistrer = null) {
   const c = L.criteresComplets(liste, criteres);
   if (liste !== 'affaires') c.villes = [...new Set((c.villes || []).map(L.cleVille))]; // les cases Ville portent la clé normalisée (une ancienne valeur « Manosque » coche la case « manosque »)
-  return fenetreFiltres({ controles: controles(liste), criteres: c, effacer: () => ({ ...L.criteresComplets(liste, { recherche: c.recherche }) }) });
+  return fenetreFiltres({ controles: controles(liste), criteres: c, effacer: () => ({ ...L.criteresComplets(liste, { recherche: c.recherche }) }), enregistrer });
 }
 
 /**
@@ -176,39 +207,30 @@ export function barreFiltres({ liste, lireCriteres, ecrireCriteres, contexte = (
     surSaisie: (v) => ecrireCriteres({ ...L.criteresComplets(liste, lireCriteres()), recherche: v }) });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
   const boutonFiltres_ = boutonFiltres({ auClic: async () => {
-    const r = await ouvrirFenetreFiltres(liste, lireCriteres());
+    const r = await ouvrirFenetreFiltres(liste, lireCriteres(), { ...choix.optionEnregistrer(), estActif: (x) => L.criteresActifs(liste, { ...x, recherche: '' }) });
     if (r) ecrireCriteres(r);
   } });
   const boutonF = boutonFiltres_.element;
-  const boutonEnregistres = h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'filtres-enregistres', 'aria-label': 'Filtres enregistrés',
-    onclick: (e) => {
-      const saved = D.etat.filtres.filter((f) => (f.liste || 'affaires') === liste);
-      ouvrirMenu(e.currentTarget, [
-        ...saved.map((f) => ({ libelle: f.nom, icone: 'bookmark', action: () => ecrireCriteres(L.criteresComplets(liste, f.criteres)) })),
-        { libelle: 'Enregistrer ce filtre…', icone: 'bookmark-plus', desactive: !L.criteresActifs(liste, lireCriteres()), action: enregistrer },
-      ]);
-    } }, icone('bookmark', { taille: 16 }));
-  async function enregistrer() {
-    const nom = await demanderTexte('Enregistrer ce filtre', { libelle: 'Nom du filtre' });
-    if (!nom) return;
-    const id = `${L.normaliser(nom).replace(/[^a-z0-9]+/g, '_')}_${L.idAleatoire().slice(0, 4)}`;
-    await D.enregistrerFiltres([...D.etat.filtres, { id, nom, liste, criteres: L.criteresComplets(liste, lireCriteres()), ordre: D.etat.filtres.length + 1 }]);
-    toast('Filtre enregistré');
-  }
+  // Liste « Filtre : <nom> ▾ » (remplace le signet sans texte, 29/11/2026) : l'écran la place à côté de « Trier par » (`choixFiltre`).
+  const choix = choixFiltreEnregistre({
+    liste, lireCriteres, appliquer: (c) => ecrireCriteres(c), completer: (c) => L.criteresComplets(liste, c), actifs: (c) => L.criteresActifs(liste, c),
+    ouvrirFenetre: (c, enr) => ouvrirFenetreFiltres(liste, c, { ...enr, estActif: (x) => L.criteresActifs(liste, { ...x, recherche: '' }) }),
+  });
   function rafraichir() {
     const c = lireCriteres();
     if (champRecherche.value !== (c.recherche || '') && document.activeElement !== champRecherche) champRecherche.value = c.recherche || '';
     const actifs = L.pastillesFiltres(liste, c, { ...contexte(), villes: liste === 'affaires' ? [] : L.regrouperVilles(liste === 'organisations' ? D.etat.organisations.map((o) => o.ville) : D.etat.personnes.map((p) => p.ville)) }).filter((p) => p.cle !== 'recherche');
     boutonFiltres_.majCompte(actifs.length);
+    choix.maj();
     remplir(zonePastilles,
       actifs.map((p) => h('span', { class: 'pastille-filtre' }, p.libelle,
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => ecrireCriteres(L.retirerCritere(liste, c, p.cle, p.valeur)) }, icone('x', { taille: 12 })))),
       actifs.length > 1 || (actifs.length && c.recherche) ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => ecrireCriteres(L.criteresComplets(liste, {})) }, 'Tout effacer') : null);
   }
   const element = h('div', { class: 'barre-filtres' },
-    h('div', { class: 'barre-filtres-ligne' }, boiteRecherche, boutonF, boutonEnregistres, vues),
+    h('div', { class: 'barre-filtres-ligne' }, boiteRecherche, boutonF, vues),
     zonePastilles);
   rafraichir();
-  return { element, rafraichir };
+  return { element, rafraichir, choixFiltre: choix.element };
 }
 

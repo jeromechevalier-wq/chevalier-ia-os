@@ -187,6 +187,16 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 .barre-affaires { display: flex; gap: var(--esp-4); align-items: flex-start; flex-wrap: wrap; }
 .champ-tri { width: auto; min-width: 200px; }
 .selecteur-tri { display: inline-flex; align-items: center; gap: var(--esp-2); }
+/* Liste « Filtre : <nom> ▾ » des filtres enregistrés, collée à « Trier par » (règle 5 des vues table, 29/11/2026) ; un nom long est coupé avec « … » (le nom entier est dans l'infobulle). */
+.barre-choix { display: flex; gap: var(--esp-2); align-items: center; flex-wrap: nowrap; min-width: 0; }
+.choix-filtre { max-width: 220px; min-width: 0; }
+.choix-filtre-texte { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.choix-filtre-ligne { display: flex; align-items: center; gap: var(--esp-1); }
+.choix-filtre-ligne > .menu-pop-entree { flex: 1 1 auto; min-width: 0; }
+.choix-filtre-ligne.actif > .menu-pop-entree { font-weight: var(--poids-moyen); }
+.choix-filtre-plus { flex: 0 0 auto; }
+/* Grand écran : la barre reste sur une ligne ; s'il manque un peu de place, le champ de recherche rétrécit (jusqu'à son minimum) au lieu d'envoyer « Filtre » et « Trier par » à la ligne. */
+@media (min-width: 1280px) { .barre-affaires:has(> .barre-choix) { flex-wrap: nowrap; } .barre-affaires > .barre-choix { flex: 0 0 auto; } }
 .zone-bascule { display: contents; } /* la zone qui se redessine ne compte pas dans la mise en page : les boutons de vue sont de vrais éléments de la ligne */
 .bascule-vues { display: inline-flex; border: 1px solid var(--bordure-forte); border-radius: var(--rayon); overflow: hidden; }
 .bascule-vue { display: inline-flex; align-items: center; gap: var(--esp-2); padding: var(--esp-3) var(--esp-5); border: 0; background: transparent; color: var(--texte2); cursor: pointer; font-weight: var(--poids-moyen); font-size: var(--fs-texte); }
@@ -456,6 +466,9 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
   .champ-tri { width: 100%; }
   .selecteur-tri { display: flex; width: 100%; }
   .selecteur-tri .champ-tri { flex: 1 1 auto; }
+  .barre-choix { flex-direction: column; align-items: stretch; }
+  .choix-filtre { max-width: none; width: 100%; min-height: 44px; }
+  .choix-filtre-texte { flex: 1 1 auto; text-align: left; }
   .page-actions { width: 100%; }
   .page-actions .bouton { flex: 1 1 auto; justify-content: center; }
   .page-tete > div:first-child { min-width: 0; }
