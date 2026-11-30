@@ -19,6 +19,7 @@ import * as U from './usage.js';
 import { avecModeTest } from '../../os/mode-test.js';
 import { heriterTest } from '../crm/logique.js';
 import { sourceCatalogue, SOURCE_BASE } from './source-donnees.js';
+import { declarerSourceExport } from '../../os/sources-export.js';
 
 export const etat = {
   articles: [], familles: F.famillesDe(null), reglages: A.reglagesDevis(null), pret: false, reglagesPrets: false, erreurLecture: false,
@@ -156,11 +157,18 @@ function declarerJournalBase() {
     },
   }));
 }
+// Limite 6 : en mode base, les sauvegardes JSON prennent le catalogue dans la base (export-base.js, chargé à la demande). Déclaré DÈS le démarrage, avant la fin
+// de la lecture : un export lancé pendant le démarrage attend `catalogueBase` ; un démarrage raté fait échouer l'export (jamais le catalogue Firestore périmé).
+let retraitsExport = [];
+function declarerExportBase() {
+  const source = (nom) => async (docs, options) => (await import('./export-base.js')).sourcesExportCatalogueBase(() => catalogueBase)[nom](docs, options);
+  retraitsExport = ['devis_articles', 'devis_parametres'].map((nom) => declarerSourceExport(nom, source(nom)));
+}
 
 export function demarrer(base = '') {
   // Le socle commun (personnes, organisations, journal) est démarré par la coque avant tout module, sur le chemin de l'espace ; Devis écrit par son journal (CRM.executer). On refuse de démarrer sans lui ou sur un autre chemin, plutôt que d'écrire à deux endroits.
   if (!CRM.ecoutesDemarrees().length || base !== CRM.cheminDeBase()) throw new Error('Le module Devis doit démarrer après le socle commun, sur le même chemin de base');
-  if (sourceCatalogue() === SOURCE_BASE) demarrerCatalogueBase(); else demarrerCatalogueFirestore();
+  if (sourceCatalogue() === SOURCE_BASE) { declarerExportBase(); demarrerCatalogueBase(); } else demarrerCatalogueFirestore();
   demarrerDevisEtReglages();
 }
 
@@ -232,6 +240,8 @@ export function arreter() {
   desabonnements.forEach((f) => f());
   desabonnements = [];
   generationBase += 1;
+  retraitsExport.forEach((f) => f());
+  retraitsExport = [];
   arretSignalBase?.();
   arretSignalBase = null;
   catalogueBase = null;
@@ -358,7 +368,7 @@ export const renommerFamille = async (id, nom) => (viaBase() ? (await viaBase())
 export const activerFamille = async (id, actif) => (viaBase() ? (await viaBase()).activerFamille(id, actif) : ecrireFamilles(F.planDesactiverFamille(id, etat.familles, actif)));
 
 /** Les données du module pour l'export : { devis_articles, devis_parametres, devis_devis, devis_vocabulaire, devis_usage_articles } (toutes versions, tous statuts, archivés compris) plus les fiches du socle commun (`SOCLE.collections` : personnes, organisations, historique), qui n'ont pas d'écran ni de bouton à elles. Jamais le compteur de numéros (réservé au serveur) ni le journal d'audit. */
-export const lireToutPourExport = () => CRM.collectionsParNoms(['devis_articles', 'devis_parametres', 'devis_devis', 'devis_vocabulaire', 'devis_usage_articles', ...SOCLE.collections]);
+export const lireToutPourExport = ({ avertissements } = {}) => CRM.collectionsParNoms(['devis_articles', 'devis_parametres', 'devis_devis', 'devis_vocabulaire', 'devis_usage_articles', ...SOCLE.collections], { avertissements });
 
 /** Enregistre les réglages du module (document complet). `saisie` : les champs saisis ; renvoie `{ erreurs, reglages }`. */
 export async function enregistrerReglages(saisie) {

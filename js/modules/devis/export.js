@@ -4,18 +4,26 @@ import { h, icone, toast } from '../../os/ui.js';
 import { telecharger } from '../crm/composants.js';
 import * as L from '../crm/logique.js';
 import * as D from './donnees.js';
+import { aDesSourcesExport, messageApresExport, messageEchecExport } from '../../os/sources-export.js';
 
-/** Télécharge les données du module Devis. `lire` se remplace dans les tests. Renvoie true si le fichier est parti. */
+/**
+ * Télécharge les données du module Devis. `lire` se remplace dans les tests. Renvoie true si le fichier est parti.
+ * Mode base (limite 6) : le catalogue et ses familles viennent de la base SQL (source d'export déclarée par donnees.js) ; une base illisible = aucun fichier,
+ * « Export impossible » suivi de la raison ; un catalogue de plus de 5 000 articles part quand même, avec un message rouge qui dit qu'il est incomplet.
+ */
 export async function exporterDevis({ lire = D.lireToutPourExport } = {}) {
   try {
-    const collections = await lire();
+    if (aDesSourcesExport()) toast('Préparation de la sauvegarde…');
+    const avertissements = [];
+    const collections = await lire({ avertissements });
     const maintenant = new Date();
     telecharger(L.nomFichierExport(maintenant, 'devis'), L.exportJson(collections, maintenant), 'application/json;charset=utf-8');
-    toast('Sauvegarde téléchargée');
+    const m = messageApresExport(avertissements);
+    toast(m.texte, { type: m.type });
     return true;
   } catch (e) {
     console.warn(e);
-    toast('Export impossible', { type: 'erreur' });
+    toast(messageEchecExport(e), { type: 'erreur' });
     return false;
   }
 }

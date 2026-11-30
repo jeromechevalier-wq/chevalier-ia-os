@@ -19,6 +19,7 @@ import { nomEspaceRacine } from '../../os/identite-maison.js';
 import * as L from './logique.js';
 import { avecModeTest } from '../../os/mode-test.js';
 import { executer, lireJournal, lireCopieJournal } from '../../os/journal-donnees.js';
+import { appliquerSourceExport } from '../../os/sources-export.js';
 
 // Les collections des modules Projets, Devis, Veille et Réseaux sociaux sont dans la sauvegarde complète (l'export JSON), même si elles ne sont pas des collections du CRM.
 export const COLLECTIONS_CRM = [
@@ -594,15 +595,20 @@ export async function noterExportContacts() {
   await majParametre('reglages', { dernierExportContacts: serverTimestamp() });
 }
 
-/** Lit toutes les collections du CRM (sauvegarde complète) : { nom: [documents avec id] }. */
-export async function toutesLesCollections() { return collectionsParNoms(COLLECTIONS_CRM); }
+/** Lit toutes les collections du CRM (sauvegarde complète) : { nom: [documents avec id] }. `avertissements` : voir collectionsParNoms. */
+export async function toutesLesCollections({ avertissements } = {}) { return collectionsParNoms(COLLECTIONS_CRM, { avertissements }); }
 
-/** Lit les collections nommées (chemin de l'espace compris) : { nom: [documents avec id] }. Sert aux exports par module. */
-export async function collectionsParNoms(noms) {
+/**
+ * Lit les collections nommées (chemin de l'espace compris) : { nom: [documents avec id] }. Sert aux exports par module.
+ * Une collection rangée ailleurs que dans Firestore (source déclarée par son module, os/sources-export.js : le catalogue de Devis en mode base) est remplacée
+ * par ce que rend sa source ; une source en échec fait échouer l'export. `avertissements` (tableau) reçoit les messages d'un fichier incomplet.
+ */
+export async function collectionsParNoms(noms, { avertissements = [] } = {}) {
   const sortie = {};
+  const partage = new Map(); // une lecture de la base par fichier, même pour deux collections d'une même source
   for (const nom of noms) {
     const snap = await getDocs(collection(db, chemin(nom)));
-    sortie[nom] = snap.docs.map((d) => ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id }));
+    sortie[nom] = await appliquerSourceExport(nom, snap.docs.map((d) => ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id })), avertissements, partage);
   }
   return sortie;
 }
