@@ -122,13 +122,17 @@ function demarrerCatalogueBase() {
   const generation = ++generationBase;
   catalogueBase = (async () => {
     const [DB, S, AB] = await Promise.all([import('../devisbase/donnees.js'), import('../devisbase/signal.js'), import('./adaptateur-base.js')]);
-    const adaptateur = AB.creerAdaptateurCatalogue({ appeler: DB.appeler, etat, notifier: () => { if (generation === generationBase) notifier(); } });
+    const actif = () => generation === generationBase; // faux après arreter() : plus aucune écriture dans `etat` (lecture encore en route comprise)
+    const adaptateur = AB.creerAdaptateurCatalogue({ appeler: DB.appeler, etat, notifier: () => { if (actif()) notifier(); }, estActif: actif });
     await adaptateur.charger();
     const espace = await DB.espaceDuBadge();
     if (espace && generation === generationBase) arretSignalBase = S.suivreSignal({ ecouter: (surChangement, surErreur) => DB.ecouterSignal(espace, surChangement, surErreur), recharger: () => adaptateur.charger() });
     return adaptateur;
   })();
-  catalogueBase.catch((e) => { console.warn('Devis (base) : démarrage impossible', e?.code); etat.erreurLecture = true; etat.pret = true; notifier(); });
+  catalogueBase.catch((e) => {
+    if (generation !== generationBase) return; // module arrêté (ou redémarré) entre-temps : rien n'est écrit, personne n'est prévenu
+    console.warn('Devis (base) : démarrage impossible', e?.code); etat.erreurLecture = true; etat.pret = true; notifier();
+  });
 }
 const viaBase = () => catalogueBase; // null : Firestore, comme avant
 
