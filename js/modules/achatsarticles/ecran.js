@@ -13,7 +13,7 @@
 // par son en-tête (re-clic = sens inverse). Pas de bouton « + » (table reflet, A36) : rien n'est ajouté.
 import { h, icone, remplir, vider, toast } from '../../os/ui.js';
 import { entonnoirColonne } from '../../os/filtres-colonnes.js';
-import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
+import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { barreListe, enteteListe } from '../crm/barre-liste.js';
@@ -28,7 +28,8 @@ import {
 import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFiltres, filtreRapideActif, FILTRES_RAPIDES, pastillesLigne, pastillesReference, taillesAvecSuggestions, taillesGroupes } from './selection.js';
 import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
 import { euros } from './formats.js';
-import { lireDonnees, lireVilles, messageLecture } from './donnees.js';
+import { lireDonnees, lirePoids, lireVilles, messageLecture } from './donnees.js';
+import { TEXTE_CHARGEMENT_ARTICLES } from './logique.js';
 import { annulerRefusSuggestion, creerArticleReference, defaireGroupe, demanderSuggestions, dissocierRapprochement, marquerSansEquivalent, refuserSuggestion, renommerReference, validerRapprochement } from './actions.js';
 import { ouvrirAssociation } from './ecran-association.js';
 import { ouvrirFiltres } from './filtres.js';
@@ -85,8 +86,14 @@ function carteEtat(zone, etat, relancer) {
 }
 
 /** Monte l'écran dans `conteneur`. Rend la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). */
-export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lireVilles } = {}) {
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles } = {}) {
   let vivant = true;
+  // Toutes les lectures de l'écran (premier chargement, relectures après une action, fenêtre « Association ») SANS la vue lente du « Poids € » :
+  // elle est lue à part (chargerPoids), une fois, et ses chiffres sont gardés (le poids ne change que quand des factures sont acceptées).
+  const lire = () => lireTout(undefined, { avecPoids: false });
+  /** « Poids € » : null (pas encore lu) | 'calcul' | 'ok' | 'absent' (la vue n'existe pas pour cette base) | 'erreur' (panne passagère, « Réessayer »). */
+  let poidsEtat = null;
+  let poidsLu = { poids: null, tronque: false };
   // ---------------------------------------------------------------- état
   let donnees = null;
   let chargement = true;
@@ -103,6 +110,8 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   const bandeaux = new Set();
   /** A75 : le filtre et le tri de départ du « Poids € » ne se posent qu'UNE fois, au premier chargement réussi (jamais aux relectures ni après un choix de la personne). */
   let departPose = false;
+  /** Filtres et tri au moment où la liste s'est affichée la première fois : le départ « Poids € » ne se pose que si la personne n'y a pas touché depuis. */
+  let avantPoids = null;
 
   // ---------------------------------------------------------------- éléments fixes
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
@@ -143,7 +152,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   conteneur.append(page);
 
   // ---------------------------------------------------------------- calculs
-  const listeDe = (d) => construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), d.poids ?? null);
+  const listeDe = (d) => construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), poidsEtat === 'ok' ? poidsLu.poids : null);
   const liste = () => (donnees ? listeDe(donnees) : []);
   const affiches = () => trierArticles(filtrerArticles(liste(), criteres), tri);
 
@@ -161,10 +170,10 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     blocSuggestions.hidden = !suggestionsEnCours;
     blocIA.hidden = resultatIA === null;
     blocErreurAction.hidden = !erreurAction; blocErreurAction.textContent = erreurAction;
-    blocTronque.hidden = !donnees?.tronque;
+    blocTronque.hidden = !(donnees?.tronque || (poidsEtat === 'ok' && poidsLu.tronque));
 
     // Chargement, erreur ou liste vide : un message à la place du contenu.
-    if (chargement) remplir(zoneEtat, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT)));
+    if (chargement) remplir(zoneEtat, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT_ARTICLES)));
     else if (erreur) remplir(zoneEtat, h('div', { class: 'carte-section', role: 'alert', dataset: { etat: 'erreur' } }, h('p', { class: 'erreur' }, erreur),
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
     else if (prete && toute.length === 0) remplir(zoneEtat, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, TEXTE_VIDE)));
@@ -182,8 +191,10 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
       onclick: () => { criteres = appliquerFiltreRapide(criteres, f.id); maj(); } },
     f.etincelle ? icone('sparkles', { taille: 14 }) : null, f.libelle, h('span', { class: 'filtre-rapide-nombre' }, String(comptes[f.id])))));
     // A75 : « Poids € » : nombres sur toute la liste ; grisée avec sa raison quand la base ne le calcule pas (base Supabase, migration 035 pas installée).
-    const poidsIndisponible = donnees.poidsIndisponible !== false;
-    poids.maj({ choisis: criteres.poids ?? [], comptes: comptesPoids(toute.map((x) => x.poids?.classe)), desactive: poidsIndisponible, raison: TEXTE_POIDS_INDISPONIBLE });
+    // Pendant le calcul (la liste est déjà là) : « Poids € : calcul… », grisé, sans phrase dessous ; panne passagère : sa phrase et « Réessayer ».
+    poids.maj({ choisis: criteres.poids ?? [], comptes: comptesPoids(toute.map((x) => x.poids?.classe)), enCours: poidsEtat === null || poidsEtat === 'calcul',
+      desactive: poidsEtat === 'absent' || poidsEtat === 'erreur', raison: poidsEtat === 'erreur' ? TEXTE_POIDS_ERREUR : TEXTE_POIDS_INDISPONIBLE,
+      reessayer: poidsEtat === 'erreur' ? () => { void chargerPoids(); } : null });
     const parAssociation = vueAssociationsActive(criteres);
     const pastilles = pastillesArticles(criteres, parAssociation).filter((p) => actif === null || p.cle !== 'etats');
     remplir(zonePastilles, pastilles.map((p) => h('span', { class: 'pastille-filtre', dataset: { pastille: `${p.cle}-${p.valeur}` } }, p.libelle,
@@ -345,8 +356,14 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   async function charger(silencieux = false) {
     const mien = ++numeroLecture;
     if (!silencieux) { chargement = true; maj(); }
+    // « Poids € » : lu EN MÊME TEMPS mais à part (la liste n'attend pas la vue lente), au premier chargement ou après une panne ; jamais aux relectures.
+    if (!silencieux && (poidsEtat === null || poidsEtat === 'erreur')) void chargerPoids();
     let reconnexion = false;
-    try { const lues = await lire(); if (mien !== numeroLecture || !vivant) return; donnees = lues; erreur = null; poserDepart(); } catch (e) {
+    try {
+      const lues = await lire(); if (mien !== numeroLecture || !vivant) return; donnees = lues; erreur = null;
+      if (!avantPoids) avantPoids = { criteres, tri };
+      poserDepart();
+    } catch (e) {
       if (mien !== numeroLecture || !vivant) return;
       if (e?.code === 'reconnexion') reconnexion = true;
       else if (!silencieux) erreur = messageLecture(e);
@@ -359,14 +376,31 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   /**
    * A75 (décision de Jérôme du 30/11) : au PREMIER chargement réussi seulement, « Poids € : A » coché et tri « Acheté » du plus grand au plus petit,
    * si le poids se lit et qu'il y a des articles A ; sinon l'écran d'avant, à l'identique (rien de coché, tri par désignation).
+   * La liste s'affiche avant le poids : le départ se pose quand LES DEUX sont là, et seulement si la personne n'a touché ni aux filtres, ni à la
+   * recherche, ni au tri entre-temps (sinon son choix reste, rien ne saute).
    */
   function poserDepart() {
-    if (departPose || !donnees) return;
+    if (departPose || !donnees || poidsEtat !== 'ok' || !avantPoids) return;
     departPose = true;
-    if (donnees.poidsIndisponible !== false) return;
+    if (criteres !== avantPoids.criteres || tri !== avantPoids.tri) return;
     const depart = poidsDeDepart(comptesPoids(liste().map((x) => x.poids?.classe)));
     criteres = { ...criteres, poids: depart };
     tri = TRI_ARTICLES_ACHETE;
+  }
+
+  let numeroPoids = 0;
+  /** Lit le « Poids € » (vue lente) et le range ; l'écran se met à jour quand il arrive. Ne lève jamais d'erreur (lirePoids rend son état). */
+  async function chargerPoids() {
+    const mien = ++numeroPoids;
+    poidsEtat = 'calcul'; maj();
+    let r;
+    try { r = await lireLePoids(); } catch { r = null; }
+    if (!vivant || mien !== numeroPoids) return;
+    const etat = ['ok', 'absent', 'erreur'].includes(r?.etat) ? r.etat : 'erreur';
+    poidsLu = { poids: etat === 'ok' ? r.poids : null, tronque: !!r?.tronque };
+    poidsEtat = etat;
+    poserDepart();
+    maj();
   }
 
   /**
