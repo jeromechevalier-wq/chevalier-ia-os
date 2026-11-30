@@ -72,17 +72,28 @@ export function chiffresArticle(a, { dernierDeSecours = null, details = false } 
  * La zone de la courbe : titre « Prix sur 24 mois, base 100 » (la période de l'espace), puis la courbe et sa note, ou l'un des états « Chargement des prix… », « Prix
  * indisponibles pour l'instant » (avec « Réessayer ») et « Aucun achat sur les 24 derniers mois ». `surReessayer` : relance la lecture (absent = pas de bouton).
  * `info` (plan C8, dessin validé point 3) : texte de l'icône ⓘ à côté du titre (les longues explications de « Prix et hausses ») ; absent = pas d'icône.
+ * `noteDansInfo` (C9) : la phrase « 100 % = … » va dans l'icône ⓘ (avant `info`) au lieu d'être écrite sous la courbe.
  * Rend { racine, chargement(), erreur(), dessiner(series, masques), liberer() } ; `series` : celles de seriesGroupe (prix.js), dans l'ordre des lettres.
  */
-export function zoneCourbe({ surReessayer = null, hauteur = 280, charger, info = '' } = {}) {
+export function zoneCourbe({ surReessayer = null, hauteur = 280, charger, info = '', noteDansInfo = false } = {}) {
   feuilleCommune();
   const registre = [];
   const corps = h('div', { class: 'cg-courbe-corps', 'aria-live': 'polite' });
-  const titre = h('span', { class: 'cg-titre-ligne' }, h('span', { class: 'etiquette cg-titre-section', dataset: { role: 'titre-courbe' } }, titreCourbe()), info ? iconeInfo(info, 'courbe des prix', { roleTexte: 'info-courbe' }) : null);
+  // C9 (dessin validé par Jérôme le 30/11/2026, point 4) : `noteDansInfo` : la phrase « 100 % = A (…), le moins cher des premiers prix : … » passe dans l'icône ⓘ
+  // du titre (fenêtre « Groupe » des Articles) au lieu d'être écrite sous la courbe ; l'icône n'apparaît que quand une courbe est dessinée (sinon `info` seul, ou rien).
+  const placeInfo = h('span', { class: 'cg-info' });
+  const poserInfo = (note = '') => {
+    if (!noteDansInfo) return;
+    const texte = [note, info].filter(Boolean).join(' ');
+    remplir(placeInfo, texte ? iconeInfo(texte, 'courbe des prix', { roleTexte: note ? 'note-100' : 'info-courbe' }) : null);
+  };
+  const titre = h('span', { class: 'cg-titre-ligne' }, h('span', { class: 'etiquette cg-titre-section', dataset: { role: 'titre-courbe' } }, titreCourbe()),
+    noteDansInfo ? placeInfo : info ? iconeInfo(info, 'courbe des prix', { roleTexte: 'info-courbe' }) : null);
+  poserInfo();
   const racine = h('div', { class: 'cg-courbe', dataset: { role: 'courbe-groupe' } }, titre, corps);
   let derniere = null;
   const liberer = () => { for (const g of registre.splice(0)) g.dispose(); };
-  const etat = (nom, ...contenu) => { liberer(); derniere = null; corps.dataset.etat = nom; remplir(corps, ...contenu); };
+  const etat = (nom, ...contenu) => { liberer(); derniere = null; corps.dataset.etat = nom; poserInfo(); remplir(corps, ...contenu); };
   return {
     racine,
     liberer,
@@ -107,9 +118,10 @@ export function zoneCourbe({ surReessayer = null, hauteur = 280, charger, info =
       const option = courbeGroupeOption(b.series, couleursTheme(), couleursDesLettres(b.series), fenetre);
       const o = b.origine;
       corps.dataset.etat = 'courbe';
+      const note = `100 % = ${o.lettre} (${o.fournisseur}), le moins cher des premiers prix : ${formater(b.base, 'prix')}${o.unite ? `/${o.unite}` : ''} en ${formater(o.date, 'mois_court')}.`;
+      poserInfo(note);
       remplir(corps, graphique(registre, option, hauteur, titre, charger ? { charger } : {}),
-        h('p', { class: 'aide cg-note', dataset: { role: 'note-100' } },
-          `100 % = ${o.lettre} (${o.fournisseur}), le moins cher des premiers prix : ${formater(b.base, 'prix')}${o.unite ? `/${o.unite}` : ''} en ${formater(o.date, 'mois_court')}.`));
+        noteDansInfo ? null : h('p', { class: 'aide cg-note', dataset: { role: 'note-100' } }, note));
       corps.dataset.base = String(Math.round(b.base * 10000) / 10000);
       corps.dataset.courbes = b.series.map((s) => s.lettre).join(',');
       derniere = cle;

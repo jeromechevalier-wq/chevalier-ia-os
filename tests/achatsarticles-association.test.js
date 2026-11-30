@@ -6,7 +6,11 @@ import {
   estLienValide, etatAssociation, MESSAGE_ASSOCIATION_ENREGISTREE, messageAnnulationPartielle, messageFinal, messageSortieInterrompue, nomPropose, planEnregistrement, renommerSiBesoin, TEXTE_COCHE_DEUX, TEXTE_CORRECTION_PRIX_PLURIEL, vocabulaireAssociation, saisiesDepart, texteConfirmationEnregistrement,
   resumeDejaFait, texteReferenceExistante, TEXTE_RIEN_A_ENREGISTRER, retirerDesBandeaux, uniteDeCreation, villesParArticle, memeUnite, uniteComparable,
   effetsDesCases, texteResultatEnregistrement, TEXTE_ARTICLE_LIBRE_SEUL, estSansEquivalentDefait, TEXTE_SANS_EQUIVALENT_DEFAIT, BOUTON_SANS_EQUIVALENT_DEFAIT,
+  comparerPrix, bandeEcartForte, surcoutDuGroupe, texteSurcoutGroupe, phraseEnregistrement,
 } from '../js/modules/achatsarticles/association.js'
+import * as ecarts from '../js/modules/achatscommun/ecarts.js'
+import * as prixTableau from '../js/modules/tableauachats/prix.js'
+import * as haussesTableau from '../js/modules/tableauachats/hausses-logique.js'
 
 const art = (id, designation, f = 'ALPHA', unite = 'sac') => ({ id, fournisseur_id: `f-${f}`, reference: `R-${id}`, designation, unite, fournisseurs: { nom: f } })
 const ref = (id, nom) => ({ id, nom, unite_reference: 'sac', actif: true })
@@ -551,5 +555,58 @@ describe('A75 : fenêtre « Association » : effet des cases, résultat en tête
     expect(TEXTE_SANS_EQUIVALENT_DEFAIT).toBe('Cet article ne sera plus « Sans équivalent » : il redevient à rapprocher.')
     expect(BOUTON_SANS_EQUIVALENT_DEFAIT).toBe('Oui, le remettre à rapprocher')
     expect([...effetsDesCases(e).values()].map((x) => x.texte)).toEqual(['redevient à rapprocher'])
+  })
+})
+
+describe('C9 fenêtre « Groupe » (dessin validé par Jérôme le 30/11/2026)', () => {
+  const xs = de('w1', 'w2', 'w3')
+  const s = saisiesDepart(xs, 'sac', 'R-mur')
+  const nets = (a, b, c) => new Map([['w1', a], ['w2', b], ['w3', c]])
+  it('C9-1 la bande est rouge à partir du MÊME seuil que Prix et hausses (5 %, achatscommun/ecarts.js), verte en dessous, verte pour des prix égaux', () => {
+    expect(prixTableau.SEUIL_ECART_FORT).toBe(ecarts.SEUIL_ECART_FORT)
+    expect(prixTableau.ecartFort).toBe(ecarts.ecartFort)
+    expect(bandeEcartForte(comparerPrix(xs, s, nets(100, 105, 101)))).toBe(true) // 5,0 %
+    expect(bandeEcartForte(comparerPrix(xs, s, nets(100, 104.9, 101)))).toBe(false) // 4,9 %
+    expect(bandeEcartForte(comparerPrix(xs, s, nets(100, 100, 100)))).toBe(false)
+    expect(bandeEcartForte(null)).toBe(false)
+  })
+  it('C9-2 surcoût : la ligne de la base du PLUS CHER, si son moins cher est celui de la bande et si tout le groupe est validé, coché, coefficients enregistrés ; arrondi comme Prix et hausses', () => {
+    expect(haussesTableau.arrondiSurcout).toBe(ecarts.arrondiSurcout)
+    const c = comparerPrix(xs, s, nets(100, 110, 101))
+    expect([c.idMin, c.idMax]).toEqual(['w1', 'w2'])
+    const cartes = new Map([['w2', { article_fournisseur_id: 'w2', article_reference_id: 'R-mur', article_moins_cher_id: 'w1', surcout_an: 987.3 }]])
+    const e = etatAssociation(xs, s, [], [], 'R-mur')
+    const args = { comparaison: c, cartes, etat: e, xs, saisies: s, refId: 'R-mur' }
+    expect(surcoutDuGroupe(args)).toBe(990)
+    expect(texteSurcoutGroupe(15).replace(/[\s\u202f]+/g, ' ')).toBe('Surcoût sur un an au même volume : ≈ 15 €')
+    // Aucun calcul dans le navigateur : sans la ligne de la base, rien.
+    expect(surcoutDuGroupe({ ...args, cartes: new Map() })).toBe(null)
+    expect(surcoutDuGroupe({ ...args, cartes: null })).toBe(null)
+    // Le moins cher de la base n'est pas celui de la bande (par ex. un article sans achat sur la période) : rien.
+    expect(surcoutDuGroupe({ ...args, cartes: new Map([['w2', { ...cartes.get('w2'), article_moins_cher_id: 'w3' }]]) })).toBe(null)
+    // Un article décoché (il sortirait) ou un coefficient changé : la base ne compare plus la même chose : rien.
+    const sd = decoche(s, 'w3')
+    expect(surcoutDuGroupe({ ...args, saisies: sd, etat: etatAssociation(xs, sd, [], [], 'R-mur') })).toBe(null)
+    const sk = { ...s, w3: { ...s.w3, coefficient: '2' } }
+    expect(surcoutDuGroupe({ ...args, saisies: sk, etat: etatAssociation(xs, sk, [], [], 'R-mur') })).toBe(null)
+    // Une suggestion de l'IA dans la fenêtre (groupe pas encore validé : la base ne le connaît pas) : rien.
+    const ys = de('m1', 'm2'); const sy = saisiesDepart(ys, 'sac', 'R-fer')
+    const cy = comparerPrix(ys, sy, new Map([['m1', 100], ['m2', 120]]))
+    expect(surcoutDuGroupe({ comparaison: cy, cartes: new Map([['m2', { article_reference_id: 'R-fer', article_moins_cher_id: 'm1', surcout_an: 50 }]]), etat: etatAssociation(ys, sy, [], [], 'R-fer'), xs: ys, saisies: sy, refId: 'R-fer' })).toBe(null)
+    // Un montant qui s'arrondit à 0 € : rien.
+    expect(surcoutDuGroupe({ ...args, cartes: new Map([['w2', { ...cartes.get('w2'), surcout_an: 0.4 }]]) })).toBe(null)
+  })
+  it('C9-3 une seule phrase dit ce que fera « Enregistrer » : suggestions validées, articles qui redeviennent à rapprocher et suggestions refusées (avec leur lettre)', () => {
+    const lettre = (id) => ({ a: 'A', b: 'B', c: 'C', d: 'D' })[id] ?? ''
+    expect(phraseEnregistrement(new Map(), lettre)).toBe('')
+    expect(phraseEnregistrement(new Map([['a', { sorte: 'validee' }], ['b', { sorte: 'validee' }]]), lettre)).toBe('En enregistrant : 2 suggestions de l’IA seront validées.')
+    expect(phraseEnregistrement(new Map([['a', { sorte: 'validee' }]]), lettre)).toBe('En enregistrant : 1 suggestion de l’IA sera validée.')
+    expect(phraseEnregistrement(new Map([['c', { sorte: 'libre' }], ['b', { sorte: 'libre' }], ['d', { sorte: 'refusee' }], ['a', { sorte: 'validee' }]]), lettre))
+      .toBe('En enregistrant : 1 suggestion de l’IA sera validée, 2 articles redeviendront à rapprocher (B, C) et 1 suggestion de l’IA sera refusée (D).')
+    // Un article déjà « Enregistré » n'est plus compté.
+    expect(phraseEnregistrement(new Map([['a', { sorte: 'validee' }], ['b', { sorte: 'validee' }]]), lettre, ['a'])).toBe('En enregistrant : 1 suggestion de l’IA sera validée.')
+    // Mêmes cas que les anciennes petites lignes (effetsDesCases) : groupe de 3 validés + 1 suggestion.
+    const ws = de('w1', 'w2', 'w3')
+    expect(phraseEnregistrement(effetsDesCases(etatAssociation(ws, decoche(saisiesDepart(ws, 'sac', 'R-mur'), 'w1'), [], [], 'R-mur')), () => 'A')).toBe('En enregistrant : 1 article redeviendra à rapprocher (A).')
   })
 })

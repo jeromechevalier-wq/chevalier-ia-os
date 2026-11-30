@@ -4,6 +4,7 @@
 import { formater } from './formats.js';
 import { filtresParDefaut, dateJourFichier } from './filtrage.js';
 import { moisAvant, periodeAchats } from '../achatscommun/periode.js';
+import { arrondiSurcout } from '../achatscommun/ecarts.js';
 
 /** Les deux décisions proposées, dans l'ordre des boutons. « ⇄ Changer de fournisseur » est RETIRÉ à la demande de Jérôme (30/11/2026 : on gère des achats, pas des
  * commandes) : plus jamais proposé ; la base garde la valeur (aucune migration) et une ancienne décision de ce type se lit toujours (LIBELLES_DECISION, pastille, export). */
@@ -141,12 +142,8 @@ export function chiffresDeLaBase(etat, carteBase, unite = '') {
   };
 }
 
-/** Surcoût arrondi pour la phrase : à l'euro sous 100 €, à la dizaine sous 1 000 €, à la centaine au-delà. */
-export function arrondiSurcout(n) {
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  const pas = n >= 1000 ? 100 : n >= 100 ? 10 : 1;
-  return Math.round(n / pas) * pas;
-}
+// Surcoût arrondi pour la phrase : C9, dans le code commun des Achats (achatscommun/ecarts.js), le même que la ligne du surcoût de la fenêtre « Groupe ».
+export { arrondiSurcout } from '../achatscommun/ecarts.js';
 
 /**
  * Plan C8 (dessin validé, point 5) : la phrase sous la carte d'un article en hausse quand un article de son groupe est moins cher sur le dernier prix :
