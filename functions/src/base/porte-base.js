@@ -60,12 +60,12 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
 /**
  * Tables et vues que le NAVIGATEUR peut lire (relecture Fable du 26/11/2026 : sans cette liste, il lisait tout ce que le rôle `porte` voit, par exemple
  * les favoris ou les tickets d'un autre compte). Relevé exact des lectures des écrans (grep de `.lire(` dans les dossiers js/modules/achats… et js/modules/tableauachats/,
- * origin/main du 26/11/2026). Jamais : tickets_n8n, tickets_n8n_demandes, journal_modifications, favoris, favoris_os (verrouillé par un test).
+ * origin/main du 26/11/2026 ; A57 du 29/11/2026 : suggestions_refusees retirée, plus aucun écran ne la lit). Jamais : tickets_n8n, tickets_n8n_demandes, journal_modifications, favoris, favoris_os (verrouillé par un test).
  * Un nouvel écran qui lit une autre table l'ajoute ici, dans la même PR. La voie n8n n'a pas de liste (rôle robot_reflets).
  */
 export const LECTURES_NAVIGATEUR = Object.freeze([
   'articles_fournisseur', 'articles_reference', 'chantiers', 'courriels_recus', 'etablissements_fournisseur', 'factures', 'fournisseurs',
-  'fournisseurs_a_verifier', 'ibans_confirmes', 'ibans_faux', 'ibans_saisis', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'rapprochements_articles', 'suggestions_refusees',
+  'fournisseurs_a_verifier', 'ibans_confirmes', 'ibans_faux', 'ibans_saisis', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'rapprochements_articles',
   'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches',
   'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts',
   'v_ibans_saisis_etat', // A71 (033) : l'état d'un IBAN saisi à la main, calculé par la base (« suspect » et sa raison)
@@ -85,11 +85,13 @@ export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 // renommer_reference restent ouvertes en /rpc (n8n les appelait déjà : ne rien casser).
 // A1 (022, 023) : decider_facture et personne_id ne sont jamais pour n8n (une personne décide) ; fermer_voie_n8n et rouvrir_voie_n8n sont des fonctions d'installation.
 // A31 (024) : confirmer_iban_alerte (« L'IBAN est exact » malgré l'avertissement d'un IBAN suspect) : une personne seulement, par /action.
+// A57 (030) : annuler_refus_suggestion (le retour en arrière juste après un refus) est un geste d'une personne, jamais pour n8n.
 export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence',
   'decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'confirmer_iban_alerte',
   // A48 et A49 (028) : saisir un IBAN à la main et créer un fournisseur : des gestes d'une personne, jamais par /rpc pour n8n.
   'saisir_iban', 'creer_fournisseur', 'enregistrer_iban_saisi', 'defaire_groupe',
-  'changer_chantier_facture']); // A32 (026) : changer de chantier, jamais par n8n
+  'changer_chantier_facture', // A32 (026) : changer de chantier, jamais par n8n
+  'annuler_refus_suggestion']); // A57 (030) : revenir en arrière après un refus, geste d'une personne
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
  * rouvrir_voie_n8n()) : la porte la voit dans le catalogue du rôle de n8n (cache de 5 minutes au plus). Avec la marque, n8n n'a plus que ces listes FERMÉES.

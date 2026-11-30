@@ -1,5 +1,5 @@
 -- 08 : les fonctions du module Articles appelées par l'OS (C4) marchent sous leur nom d'aujourd'hui, et « enlever » = archiver.
--- creer_article_reference, valider_rapprochement, dissocier_rapprochement, refuser_suggestion, reprendre_suggestion, renommer_reference,
+-- creer_article_reference, valider_rapprochement, dissocier_rapprochement, refuser_suggestion, annuler_refus_suggestion (030), renommer_reference,
 -- plus suggerer_rapprochement, suggerer_groupe_rapprochement, lot_articles_a_suggerer, catalogue_a_rapprocher.
 \ir aides.inc
 set role porte;
@@ -18,18 +18,20 @@ begin
   perform pg_temp.egal((select count(*)::int from public.lot_articles_a_suggerer(40) l where l.id in (v_a1, v_a2, v_a3)), 3, 'lot à suggérer');
   perform pg_temp.egal((select tentatives from public.suggestions_tentees where article_fournisseur_id = v_a1), 1, 'tentative comptée');
 
-  -- L'IA suggère un groupe ; une personne refuse une suggestion puis la reprend, valide, renomme, dissocie.
+  -- L'IA suggère un groupe ; une personne refuse une suggestion puis revient en arrière, valide, renomme, dissocie.
+  -- A57 (030) : un refus ne laisse plus de trace en cours (l'article est libre) ; le retour en arrière juste après est annuler_refus_suggestion.
   v_res := public.suggerer_groupe_rapprochement('Plâtre', 'kg', jsonb_build_array(
     jsonb_build_object('article_fournisseur_id', v_a1, 'coefficient', 25), jsonb_build_object('article_fournisseur_id', v_a2, 'coefficient', 40)), 'n8n');
   perform pg_temp.egal((v_res ->> 'ecrits')::int, 2, 'groupe suggéré');
   select r.article_reference_id into v_ref from public.rapprochements_articles r where r.article_fournisseur_id = v_a1;
   perform public.refuser_suggestion(v_a1, 'alice@exemple.test');
-  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees where article_fournisseur_id = v_a1), 1, 'refus noté');
+  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees where article_fournisseur_id = v_a1), 0, 'A57 : aucun refus en cours');
   perform pg_temp.egal((select count(*)::int from public.rapprochements_articles_tous where article_fournisseur_id = v_a1 and archive_le is not null), 1, 'suggestion archivée, pas effacée');
-  perform pg_temp.egal((select count(*)::int from public.catalogue_a_rapprocher(400) c where c.id = v_a1), 0, 'un article refusé ne revient pas au catalogue');
-  perform public.reprendre_suggestion(v_a1, 'alice@exemple.test');
-  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees where article_fournisseur_id = v_a1), 0, 'refus levé');
-  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees_tous where article_fournisseur_id = v_a1), 1, 'refus gardé (archivé)');
+  perform pg_temp.egal((select count(*)::int from public.catalogue_a_rapprocher(400) c where c.id = v_a1), 1, 'A57 : un article refusé revient au catalogue (libre)');
+  perform public.annuler_refus_suggestion(v_a1, v_ref, 25, 'alice@exemple.test');
+  perform pg_temp.egal((select suggere_par_ia and valide_le is null from public.rapprochements_articles where article_fournisseur_id = v_a1), true, 'suggestion revenue');
+  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees_tous where article_fournisseur_id = v_a1), 0, 'A57 : aucun refus écrit');
+
   perform public.valider_rapprochement(v_a1, v_ref, 25, 'alice@exemple.test');
   perform pg_temp.egal((select suggere_par_ia from public.rapprochements_articles where article_fournisseur_id = v_a1), true, 'on garde la trace de l''IA');
   perform pg_temp.doit_echouer(format('select public.refuser_suggestion(%L, %L)', v_a1, 'alice@exemple.test'), 'rapprochement_deja_valide');
