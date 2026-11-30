@@ -2,23 +2,43 @@
 // puis, au clic sur une ligne, à droite, la liste des articles du groupe et la courbe de leurs prix en base 100 (le même composant que la fenêtre « Groupe » des Articles,
 // js/modules/achatscommun/courbe-groupe.js), et en dessous le détail des achats. D16 (30/11/2026) : plus de courbe par agence.
 // Lecture seule. Les chiffres viennent de prix.js (recalculés sur la sélection) ; cet écran n'écrit rien et ne propose aucune modification des rapprochements : ses cases masquent seulement une courbe.
-import { h, remplir } from '../../os/ui.js';
+// A87 (dessin validé par Jérôme le 30/11/2026) : les mêmes pastilles que l'écran Articles (« À rapprocher », « ✦ Suggestions IA à valider », « Rapprochés », « Poids € : A ▾ »),
+// « Hausses seulement » devient une pastille, « Cacher peu de données » devient un badge « Peu de données » sur la ligne, et trois colonnes Moins cher / Plus cher / Écart
+// (sur le dernier prix de chaque article du groupe).
+import { h, icone, remplir } from '../../os/ui.js';
+import { comboPoids, comptesPoids, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { carte, pagination, PAR_PAGE, alerte, filtresBarre } from './composants.js';
 import { nbFiltresActifs, valeursDistinctes } from './filtrage.js';
 import { formater } from './formats.js';
 import { triSuivant } from './tri.js';
-import { TRI_DEFAUT, TRI_GROUPES_DEFAUT, chiffresCarte, filtrerArticles, trierArticles, achatsDe, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerGroupes, filtrerLignesPrix, groupesPrix, lettreArticle, pontDe, seriesGroupe, trierGroupes, variationNulle } from './prix.js';
+import { FILTRES_ETAT, SEUIL_ECART_FORT, classeLigne, comptesEtats, TRI_DEFAUT, TRI_GROUPES_DEFAUT, chiffresCarte, filtrerArticles, trierArticles, achatsDe, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerGroupes, filtrerLignesPrix, groupesPrix, lettreArticle, pontDe, seriesGroupe, trierGroupes, variationNulle } from './prix.js';
 import { fichierArticles } from './csv.js';
 import { fenetre12Mois } from '../achatscommun/courbe-prix.js';
 import { TEXTE_DECOCHER_CACHE, chiffresArticle, ligneReference, teteArticle, zoneCourbe } from '../achatscommun/courbe-groupe.js';
 
 const COLONNES = [
-  { cle: 'nom', titre: 'Article interne' }, { cle: 'depense', titre: 'Dépense', droite: true }, { cle: 'variation_pct', titre: 'Var.', droite: true },
+  { cle: 'nom', titre: 'Article interne' }, { cle: 'depense', titre: 'Dépense', droite: true },
+  { cle: 'prix_min', titre: 'Moins cher', droite: true }, { cle: 'prix_max', titre: 'Plus cher', droite: true }, { cle: 'ecart_pct', titre: 'Écart', droite: true },
+  { cle: 'variation_pct', titre: 'Var.', droite: true },
 ];
+/** A87 : raison des pastilles d'état grisées quand la table des rapprochements n'a pas pu être lue (le reste de l'onglet s'affiche). */
+export const TEXTE_ETATS_INDISPONIBLES = 'État des rapprochements indisponible pour l’instant : clique sur « Actualiser ».';
+export const TEXTE_PEU_DE_DONNEES = 'Moins de 3 achats par article sur la sélection : la variation est peu fiable.';
 export const AVERTISSEMENT_TRONQUE = 'Toutes les lignes d’achat n’ont pas pu être lues (les plus anciennes manquent) : les chiffres peuvent être incomplets.';
 export const prixUnite = (v, unite) => (v === null ? '' : `${formater(v, 'prix')}${unite ? ` / ${unite}` : ''}`);
 export const TEXTE_CHOISIR_LIGNE = 'Clique sur une ligne pour voir la courbe des prix de ses articles.';
-const nbArticles = (g) => (g.sansGroupe ? `sans groupe${g.articles[0]?.fournisseur ? ` · ${g.articles[0].fournisseur}` : ''}` : `${g.articles.length} ${g.articles.length === 1 ? 'article' : 'articles'}`);
+const nbArticles = (g) => (g.sansGroupe ? `sans groupe${g.articles[0]?.fournisseur ? ` · ${g.articles[0].fournisseur}` : ''}`
+  : `${g.articles.length} ${g.articles.length === 1 ? 'article' : 'articles'} · ${g.nb_fournisseurs} ${g.nb_fournisseurs === 1 ? 'fournisseur' : 'fournisseurs'}`);
+/** A87 : un prix des colonnes « Moins cher » / « Plus cher » (dernier prix, avec son unité) et, dessous, le fournisseur ; vide = « — ». */
+function cellulePrix(point, titreVide) {
+  if (!point) return h('span', { class: 'ta-neutre', title: titreVide }, '—');
+  return h('span', { class: 'ta-prix-bloc' }, h('span', {}, prixUnite(point.prix, point.unite)), h('small', { class: 'ta-prix-date ta-prix-fournisseur', title: point.fournisseur }, point.fournisseur));
+}
+/** A87 : écart entre le plus cher et le moins cher ; en rouge à partir de SEUIL_ECART_FORT %. */
+function celluleEcart(g) {
+  if (g.ecart_pct === null) return h('span', { class: 'ta-neutre', title: g.prix_min === null ? 'Prix non comparables (unités différentes ou pas de prix).' : 'Un seul prix : rien à comparer.' }, '—');
+  return h('span', { class: g.ecart_pct >= SEUIL_ECART_FORT ? 'ta-mauvais' : 'ta-neutre' }, `+${formater(g.ecart_pct, 'pourcent1')}`);
+}
 
 /** Variation du prix : une hausse est en rouge (elle coûte), une baisse en vert ; « — » si elle n'est pas calculable (une seule date d'achat). */
 function variation(pct) {
@@ -90,8 +110,11 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer }) {
 
 /** L'onglet. `etat` : mémoire de l'onglet (recherche, tri, page, groupe ouvert, courbes masquées) gardée d'un redessin à l'autre. */
 export function rendrePrix(ctx, donnees, filtres) {
-  const etat = ctx.etatOnglet('prix', () => ({ recherche: '', locaux: {}, hausses: false, cacherPeu: false, tri: TRI_GROUPES_DEFAUT, page: 0, choisi: null, masques: {} }));
+  const etat = ctx.etatOnglet('prix', () => ({ recherche: '', locaux: {}, hausses: false, filtreEtat: null, poids: [], tri: TRI_GROUPES_DEFAUT, page: 0, choisi: null, masques: {} }));
   if (!etat.masques) etat.masques = {};
+  if (!etat.poids) etat.poids = [];
+  const lirePoidsCourant = () => (ctx.poids ? ctx.poids() : { etat: 'absent', classes: null });
+  const etats = donnees.etats ?? null;
   if (etat.tri && !COLONNES.some((c) => c.cle === etat.tri.cle)) etat.tri = TRI_GROUPES_DEFAUT;
   const lignes = filtrerLignesPrix(donnees.lignes, filtres);
   const tous = evolutionArticles(lignes, donnees.attributs);
@@ -112,14 +135,46 @@ export function rendrePrix(ctx, donnees, filtres) {
   const zoneTable = h('div', { class: 'ta-prix-table' });
   const zoneDetail = h('div', { class: 'ta-prix-detail' });
   const zoneDessous = h('div', { class: 'ta-prix-dessous-zone' });
+  // A87 : sans ligne choisie, le tableau (six colonnes) prend toute la largeur ; avec une ligne choisie, le détail s'ouvre à droite (comme avant).
+  const corps = h('div', { class: 'ta-prix-corps' }, zoneTable, zoneDetail);
   const champRecherche = h('input', { class: 'ta-fb-recherche ta-prix-recherche', type: 'search', placeholder: 'Recherche : article, référence, fournisseur', 'aria-label': 'Recherche dans les articles', value: etat.recherche, dataset: { role: 'recherche' },
     oninput: (e) => { etat.recherche = e.target.value; etat.page = 0; dessiner(false); } });
   const fournisseursChoisis = () => (etat.locaux.fournisseur && etat.locaux.fournisseur.type === 'liste' ? etat.locaux.fournisseur.choix : []);
   const baseFiltree = () => { const f = fournisseursChoisis(); return f.length ? evolutionArticles(filtrerLignesPrix(lignes, {}, { fournisseurs: f }), donnees.attributs) : tous; };
-  const filtresLocaux = () => ({ recherche: etat.recherche, haussesSeulement: etat.hausses, cacherPeuDeDonnees: etat.cacherPeu });
+  const filtresLocaux = () => {
+    const p = lirePoidsCourant();
+    return { recherche: etat.recherche, haussesSeulement: etat.hausses, etat: etats ? etat.filtreEtat : null, etats,
+      poids: p.etat === 'ok' ? etat.poids : [], classes: p.classes };
+  };
   const calculer = () => trierGroupes(filtrerGroupes(groupesPrix(baseFiltree()), filtresLocaux()), etat.tri);
-  const toutEffacer = () => { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; etat.hausses = false; etat.cacherPeu = false; dessiner(); };
+  const toutEffacer = () => { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; etat.hausses = false; etat.filtreEtat = null; etat.poids = []; dessiner(); };
   const boutonTout = h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'tout-afficher' }, onclick: toutEffacer }, 'Tout afficher');
+  // A87 : la rangée des pastilles (sous la recherche, comme le dessin) : trois filtres d'état, « Poids € », « Hausses seulement ».
+  const comptes = comptesEtats(tousGroupes, etats);
+  const zonePastilles = h('div', { class: 'ta-prix-pastilles filtres-rapides', role: 'group', 'aria-label': 'Filtrer les lignes', dataset: { role: 'pastilles-prix' } });
+  const poids = comboPoids({ choisis: etat.poids, surChange: (classes) => { etat.poids = classes; etat.page = 0; dessiner(false); } });
+  const majPoids = () => {
+    const p = lirePoidsCourant();
+    // Les nombres du panneau disent « N articles » (comme Articles) : ils comptent les articles de la sélection, pas les lignes.
+    poids.maj({ choisis: etat.poids, comptes: comptesPoids(p.classes ? tous.map((a) => p.classes.get(a.article_fournisseur_id)) : []), enCours: p.etat === null || p.etat === 'calcul',
+      desactive: p.etat === 'absent' || p.etat === 'erreur', raison: p.etat === 'erreur' ? TEXTE_POIDS_ERREUR : TEXTE_POIDS_INDISPONIBLE,
+      reessayer: p.etat === 'erreur' && ctx.relirePoids ? () => ctx.relirePoids() : null });
+  };
+  // Les boutons sont créés UNE fois (le focus reste sur la pastille cliquée) ; dessinerPastilles ne change que leur état.
+  const boutonsEtat = FILTRES_ETAT.map((f) => h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: f.id },
+    'aria-disabled': etats ? 'false' : 'true', title: etats ? null : TEXTE_ETATS_INDISPONIBLES,
+    onclick: () => { if (!etats) return; etat.filtreEtat = etat.filtreEtat === f.id ? null : f.id; etat.page = 0; dessiner(false); } },
+  f.etincelle ? icone('sparkles', { taille: 14 }) : null, f.libelle, h('span', { class: 'filtre-rapide-nombre' }, etats ? String(comptes[f.id]) : '—')));
+  const boutonHausses = h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: 'hausses', role: 'hausses' },
+    onclick: () => { etat.hausses = !etat.hausses; etat.page = 0; dessiner(false); } },
+  h('span', { 'aria-hidden': 'true', class: 'ta-mauvais' }, '▲'), 'Hausses seulement', h('span', { class: 'filtre-rapide-nombre' }, String(nbHausses)));
+  remplir(zonePastilles, ...boutonsEtat, poids.element, boutonHausses, boutonTout);
+  function dessinerPastilles() {
+    FILTRES_ETAT.forEach((f, i) => boutonsEtat[i].setAttribute('aria-pressed', String(etats !== null && etat.filtreEtat === f.id)));
+    boutonHausses.setAttribute('aria-pressed', String(etat.hausses));
+    majPoids();
+  }
+  if (ctx.ecouterPoids) ctx.ecouterPoids(() => { if (racine.isConnected) dessiner(false); });
   function dessiner(refaireOutils = true) {
     const groupes = calculer();
     // Fable 6 : l'export garde ce qu'il exportait avant (un article par ligne, mêmes filtres, plus grosse dépense d'abord).
@@ -127,15 +182,14 @@ export function rendrePrix(ctx, donnees, filtres) {
     const pages = Math.max(1, Math.ceil(groupes.length / PAR_PAGE));
     etat.page = Math.min(etat.page, pages - 1);
     if (etat.choisi && !groupes.some((g) => g.cle === etat.choisi)) etat.choisi = null; // le détail se ferme si son groupe n'est plus dans la liste
-    const filtreLocal = etat.recherche.trim() !== '' || fournisseursChoisis().length > 0 || etat.hausses || etat.cacherPeu;
+    const filtreLocal = etat.recherche.trim() !== '' || fournisseursChoisis().length > 0 || etat.hausses || Boolean(etat.filtreEtat) || etat.poids.length > 0;
     if (refaireOutils) {
       const defs = [{ id: 'fournisseur', libelle: 'Fournisseur', type: 'liste', options: valeursDistinctes(lignes.filter((l) => l.article_fournisseur_id).map((l) => l.fournisseur)) }];
       remplir(zoneOutils, champRecherche,
         filtresBarre({ defs, valeurs: etat.locaux, modifie: false, surReinit: () => {}, surChangement: (v) => { etat.locaux = v; etat.page = 0; dessiner(); }, sansRepli: true, etiquette: 'Filtre fournisseur' }),
-        h('label', { class: 'ta-prix-case' }, h('input', { type: 'checkbox', checked: etat.hausses, dataset: { role: 'hausses' }, onchange: (e) => { etat.hausses = e.target.checked; etat.page = 0; dessiner(); } }), ' Hausses seulement'),
-        h('label', { class: 'ta-prix-case' }, h('input', { type: 'checkbox', checked: etat.cacherPeu, dataset: { role: 'cacher-peu' }, onchange: (e) => { etat.cacherPeu = e.target.checked; etat.page = 0; dessiner(); } }), ' Cacher « peu de données »'),
-        boutonTout);
+        zonePastilles);
     }
+    dessinerPastilles();
     boutonTout.style.display = filtreLocal ? '' : 'none';
     remplir(zoneTable, groupes.length === 0 ? h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, 'Aucun article avec ces filtres.') : h('div', {},
       h('div', { class: 'ta-defile' }, h('table', { class: 'ta-tableau ta-prix-tableau', dataset: { role: 'articles' } },
@@ -144,14 +198,19 @@ export function rendrePrix(ctx, donnees, filtres) {
         h('tbody', {}, groupes.slice(etat.page * PAR_PAGE, (etat.page + 1) * PAR_PAGE).map((g) => {
           const ouvert = g.cle === etat.choisi;
           return h('tr', { class: `ta-ligne-cliquable${ouvert ? ' ta-ligne-choisie' : ''}`, dataset: { groupe: g.cle }, onclick: () => { etat.choisi = ouvert ? null : g.cle; dessiner(false); if (etat.choisi) zoneDetail.scrollIntoView?.({ block: 'nearest' }); } },
-            h('td', { class: 'ta-prix-designation', dataset: { libelle: 'Article interne' } }, h('button', { type: 'button', class: 'ta-lien-ligne', 'aria-expanded': String(ouvert), title: ouvert ? 'Fermer le détail' : 'Voir la courbe et le détail des achats' }, g.nom), h('small', { class: 'ta-prix-date' }, nbArticles(g))),
+            h('td', { class: 'ta-prix-designation', dataset: { libelle: 'Article interne' } }, h('button', { type: 'button', class: 'ta-lien-ligne', 'aria-expanded': String(ouvert), title: ouvert ? 'Fermer le détail' : 'Voir la courbe et le détail des achats' }, g.nom), h('small', { class: 'ta-prix-date' }, nbArticles(g)),
+              g.peu_de_donnees ? h('span', { class: 'ta-badge ta-badge-signal ta-badge-peu', title: TEXTE_PEU_DE_DONNEES, dataset: { role: 'badge-peu' } }, 'Peu de données') : null),
             h('td', { class: 'ta-droite', dataset: { libelle: 'Dépense' } }, formater(g.depense, 'euros0')),
+            h('td', { class: 'ta-droite ta-prix-cellule', dataset: { libelle: 'Moins cher', role: 'moins-cher' } }, cellulePrix(g.moins_cher, 'Pas de prix comparable (unités différentes).')),
+            h('td', { class: 'ta-droite ta-prix-cellule', dataset: { libelle: 'Plus cher', role: 'plus-cher' } }, cellulePrix(g.plus_cher, g.moins_cher ? 'Un seul prix : rien à comparer.' : 'Pas de prix comparable (unités différentes).')),
+            h('td', { class: 'ta-droite', dataset: { libelle: 'Écart', role: 'ecart' } }, celluleEcart(g)),
             h('td', { class: 'ta-droite', dataset: { libelle: 'Var.' } }, variation(g.variation_pct)));
         })))),
       h('div', { class: 'ta-pied-tableau' }, h('span', {}, `${groupes.length} ${groupes.length === 1 ? 'ligne' : 'lignes'}${sansArticle > 0 ? ` · ${sansArticle} ${sansArticle === 1 ? 'ligne de facture sans article n’est pas comptée' : 'lignes de facture sans article ne sont pas comptées'}` : ''}`), pagination(etat.page, pages, (n) => { etat.page = n; dessiner(false); }))));
     // Le détail : les graphiques de l'ancien détail sont libérés avant d'en dessiner un nouveau.
     ctx.libererGraphiques();
     const groupe = etat.choisi ? groupes.find((g) => g.cle === etat.choisi) ?? null : null;
+    corps.classList.toggle('ta-prix-sans-detail', !groupe);
     if (!groupe) { remplir(zoneDetail, h('p', { class: 'ta-sous ta-prix-choisir', role: 'status' }, TEXTE_CHOISIR_LIGNE)); remplir(zoneDessous); return; }
     const masques = etat.masques[groupe.cle] ?? [];
     const d = detail(ctx, groupe, donnees, lignes, masques, {
@@ -164,7 +223,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   }
   remplir(racine, incomplet, carte({ titre: 'Prix et hausses', aide: 'Une ligne par article interne (les articles rapprochés ensemble) ; un article sans groupe garde sa ligne. Factures acceptées seulement, hors avoirs. Premier et dernier prix net de la période choisie ; la variation les compare (pour un groupe : moyenne des variations de ses articles, pondérée par leur dépense). Clique sur une ligne pour voir la courbe de ses articles et le détail des achats. Dans le détail, les prix des cartes et la courbe portent sur les 12 derniers mois de la sélection.', large: 'pleine' },
     h('p', { class: 'ta-phrase', dataset: { role: 'resume' } }, `${tousGroupes.length} ${tousGroupes.length === 1 ? 'ligne' : 'lignes'} sur la sélection (articles internes et articles sans groupe), dont ${nbHausses} en hausse.`), zoneOutils,
-    h('div', { class: 'ta-prix-corps' }, zoneTable, zoneDetail), zoneDessous));
+    corps, zoneDessous));
   dessiner();
   return racine;
 }

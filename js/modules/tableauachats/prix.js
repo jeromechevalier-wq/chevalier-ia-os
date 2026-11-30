@@ -72,7 +72,9 @@ export function groupesPrix(articles) {
     const avecVar = tries.filter((a) => a.variation_pct !== null)
     const poids = avecVar.reduce((t, a) => t + a.depense, 0)
     const sansGroupe = cle.startsWith('art:')
+    const comparaison = comparerDerniersPrix(tries, sansGroupe)
     return {
+      ...comparaison, nb_fournisseurs: new Set(tries.map((a) => normaliser(a.fournisseur))).size,
       cle, sansGroupe, nom: sansGroupe ? tries[0].designation || 'Article sans désignation' : tries[0].libelle_reference || 'Article interne sans nom',
       articles: tries, depense: tries.reduce((t, a) => t + a.depense, 0), nb_achats: tries.reduce((t, a) => t + a.nb_achats, 0),
       variation_pct: avecVar.length === 0 ? null : arrondi2(poids > 0 ? avecVar.reduce((t, a) => t + a.variation_pct * a.depense, 0) / poids : avecVar.reduce((t, a) => t + a.variation_pct, 0) / avecVar.length),
@@ -82,16 +84,71 @@ export function groupesPrix(articles) {
   return trierGroupes(groupes, TRI_GROUPES_DEFAUT)
 }
 export const TRI_GROUPES_DEFAUT = { cle: 'depense', sens: 'desc' }
+
+/** A87 : au-delà de cet écart entre le moins cher et le plus cher (en %), la colonne « Écart » est en rouge (décision prise seul, à confirmer par Jérôme). */
+export const SEUIL_ECART_FORT = 10
+/**
+ * A87 : colonnes « Moins cher », « Plus cher » et « Écart » d'une ligne, sur le DERNIER prix de chaque article. Dans un groupe, les prix sont comparés en unité de
+ * l'article interne (prix_dernier_reference) ; un article sans coefficient n'entre pas dans la comparaison. Sans aucun prix en unité de référence, ou pour un article
+ * sans groupe, le dernier prix en unité du fournisseur, seulement si tous les articles comparés ont la même unité. Écart = (plus cher − moins cher) ÷ moins cher.
+ * Un seul prix comparable : « Moins cher » le montre, « Plus cher » et « Écart » restent vides (rien à comparer).
+ */
+export function comparerDerniersPrix(articles, sansGroupe = false) {
+  const vide = { prix_min: null, prix_max: null, ecart_pct: null, moins_cher: null, plus_cher: null }
+  let points = sansGroupe ? [] : articles.filter((a) => a.prix_dernier_reference !== null && a.prix_dernier_reference !== undefined && Number.isFinite(a.prix_dernier_reference))
+    .map((a) => ({ prix: a.prix_dernier_reference, unite: a.unite_reference || '', fournisseur: a.fournisseur, article_fournisseur_id: a.article_fournisseur_id }))
+  if (points.length === 0) {
+    const avecPrix = articles.filter((a) => a.prix_dernier !== null && a.prix_dernier !== undefined && Number.isFinite(a.prix_dernier))
+    const unites = new Set(avecPrix.map((a) => normaliser(a.unite ?? '')))
+    if (avecPrix.length === 0 || unites.size > 1) return vide
+    points = avecPrix.map((a) => ({ prix: a.prix_dernier, unite: a.unite || '', fournisseur: a.fournisseur, article_fournisseur_id: a.article_fournisseur_id }))
+  }
+  const tries = [...points].sort((x, y) => x.prix - y.prix || x.fournisseur.localeCompare(y.fournisseur, 'fr'))
+  const min = tries[0], max = tries[tries.length - 1]
+  if (tries.length === 1) return { ...vide, prix_min: min.prix, moins_cher: min }
+  return { prix_min: min.prix, prix_max: max.prix, ecart_pct: min.prix > 0 ? arrondi2(((max.prix - min.prix) / min.prix) * 100) : null, moins_cher: min, plus_cher: max }
+}
+
+// ------------------------------------------------------------------ A87 : pastilles de filtre (les mêmes que l'écran Articles)
+
+/** Les trois filtres en un clic, dans l'ordre et avec les mots de l'écran Articles (vocabulaire validé le 24/11/2026). Un clic allume, un second éteint. */
+export const FILTRES_ETAT = [
+  { id: 'a_rapprocher', libelle: 'À rapprocher', etincelle: false },
+  { id: 'suggere', libelle: 'Suggestions IA à valider', etincelle: true },
+  { id: 'valide', libelle: 'Rapprochés', etincelle: false },
+]
+/** État de rapprochement d'un article : 'valide' | 'suggere' d'après la table des rapprochements, sinon 'a_rapprocher'. `etats` : Map lue par lirePrix. */
+export const etatArticle = (etats, id) => etats?.get(id) ?? 'a_rapprocher'
+/** Une ligne (groupe) passe le filtre d'état si au moins un de ses articles est dans cet état (un groupe peut avoir des articles validés ET une suggestion à valider). */
+export const ligneDansEtat = (g, etat, etats) => g.articles.some((a) => etatArticle(etats, a.article_fournisseur_id) === etat)
+/** Nombre de lignes de chaque filtre d'état (sur toutes les lignes de la sélection : la recherche et les autres filtres ne changent pas ces nombres, comme Articles). */
+export function comptesEtats(groupes, etats) {
+  const n = (e) => groupes.filter((g) => ligneDansEtat(g, e, etats)).length
+  return { a_rapprocher: n('a_rapprocher'), suggere: n('suggere'), valide: n('valide') }
+}
+const ORDRE_CLASSES = ['A', 'B', 'C']
+/** Classe « Poids € » d'une ligne : la plus lourde de ses articles (un groupe avec un article A est A) ; null si aucun article n'a de classe. */
+export function classeLigne(g, classes) {
+  const c = g.articles.map((a) => classes?.get(a.article_fournisseur_id)).filter(Boolean)
+  return ORDRE_CLASSES.find((x) => c.includes(x)) ?? null
+}
+
 /** Tri des groupes (valeurs vides à la fin) ; à égalité, la plus grosse dépense puis le nom. */
 export function trierGroupes(groupes, tri = TRI_GROUPES_DEFAUT) {
   const stable = [...groupes].sort((a, b) => b.depense - a.depense || a.nom.localeCompare(b.nom, 'fr') || a.cle.localeCompare(b.cle))
   return trier(stable, tri)
 }
-/** Filtres du tableau des groupes : recherche (un groupe reste s'il porte le mot ou si l'un de ses articles le porte), « hausses seulement » (variation du groupe), « cacher peu de données » (tous ses articles ont moins de 3 achats). */
+/**
+ * Filtres du tableau des groupes : recherche (un groupe reste s'il porte le mot ou si l'un de ses articles le porte), « hausses seulement » (variation du groupe),
+ * « cacher peu de données » (tous ses articles ont moins de 3 achats ; plus proposé à l'écran depuis A87, gardé pour les appelants), A87 : `etat` (filtre en un clic,
+ * avec `etats` lus) et `poids` (classes cochées, avec `classes` lues ; rien de coché = tout).
+ */
 export function filtrerGroupes(groupes, f) {
   return groupes.filter((g) => {
     if (f.haussesSeulement && !enHausse(g)) return false
     if (f.cacherPeuDeDonnees && g.peu_de_donnees) return false
+    if (f.etat && !ligneDansEtat(g, f.etat, f.etats)) return false
+    if (f.poids?.length && !f.poids.includes(classeLigne(g, f.classes))) return false
     const r = f.recherche ?? ''
     return correspond({ designation: g.nom, reference_fournisseur: '', fournisseur: '' }, r) || g.articles.some((a) => correspond(a, r))
   })
@@ -156,11 +213,13 @@ export const SEUIL_VARIATION = 0.05
 export const variationNulle = (pct) => Math.abs(pct) < SEUIL_VARIATION
 export const enHausse = (a) => a.variation_pct !== null && a.variation_pct >= SEUIL_VARIATION
 
-/** Filtres propres au tableau : recherche, « hausses seulement » (variation calculable, d'au moins 0,05 %), « cacher peu de données » (moins de 3 achats). */
+/** Filtres propres au tableau : recherche, « hausses seulement » (variation calculable, d'au moins 0,05 %), « cacher peu de données » (moins de 3 achats), A87 : état et « Poids € » de l'article. */
 export function filtrerArticles(articles, f) {
   return articles.filter((a) => {
     if (f.haussesSeulement && !enHausse(a)) return false
     if (f.cacherPeuDeDonnees && a.peu_de_donnees) return false
+    if (f.etat && etatArticle(f.etats, a.article_fournisseur_id) !== f.etat) return false
+    if (f.poids?.length && !f.poids.includes(f.classes?.get(a.article_fournisseur_id) ?? null)) return false
     return correspond(a, f.recherche ?? '')
   })
 }

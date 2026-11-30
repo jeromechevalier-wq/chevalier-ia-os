@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import { expect } from './_expect-tableauachats.js'
 import { FILTRES_PAR_ONGLET, appliquerChangement, memoireParDefaut, reinitialiser } from '../js/modules/tableauachats/filtrage.js'
 import { chiffresCourbe } from '../js/modules/achatscommun/courbe-prix.js'
-import { chiffresCarte } from '../js/modules/tableauachats/prix.js'
+import { chiffresCarte, FILTRES_ETAT, SEUIL_ECART_FORT, classeLigne, comparerDerniersPrix, comptesEtats, etatArticle } from '../js/modules/tableauachats/prix.js'
 import { ORDRE_PRIX_LIGNES, SEUIL_VARIATION, enBase100, enHausse, fenetre12Mois, filtrerGroupes, groupesPrix, lettreArticle, seriesGroupe, trierGroupes, variationNulle } from '../js/modules/tableauachats/prix.js'
 import { achatsDe, agenceDe, chantierDe, correspond, evolutionArticles, filtrerArticles, filtrerLignesPrix, memeReference, pontDe, seriePrix, trierArticles,                                                  } from '../js/modules/tableauachats/prix.js'
 import * as O from '../js/modules/tableauachats/options.js'
@@ -282,3 +282,57 @@ describe('Courbe des prix d’un groupe (D16)', () => {
   })
 })
 
+
+describe('A87 Prix et hausses : pastilles d’Articles, badge, colonnes Moins cher / Plus cher / Écart', () => {
+  // Deux articles du même article interne (un validé, un suggéré par l'IA), un article libre, un article sans groupe vendu à l'unité.
+  const r = { rapproche: true, article_reference_id: 'r1', libelle_reference: 'Fer à béton HA10 barre 6 m', unite_reference: 'barre', coefficient: 1, origine_rapprochement: 'valide' }
+  const lignes = [
+    L({ article_fournisseur_id: 'neg', fournisseur: 'Négoce Verdon', date_prix: '2026-01-01', montant_ht: 4.35, ...r }), L({ article_fournisseur_id: 'neg', fournisseur: 'Négoce Verdon', date_prix: '2026-03-01', montant_ht: 4.35, ...r }),
+    L({ article_fournisseur_id: 'bp', fournisseur: 'Béton Provence', date_prix: '2026-01-01', montant_ht: 4.10, ...r }), L({ article_fournisseur_id: 'bp', fournisseur: 'Béton Provence', date_prix: '2026-02-01', montant_ht: 4.50, ...r }), L({ article_fournisseur_id: 'bp', fournisseur: 'Béton Provence', date_prix: '2026-03-01', montant_ht: 5.05, ...r }),
+    L({ article_fournisseur_id: 'libre', designation: 'Vis inox', unite: 'boîte', date_prix: '2026-01-01', montant_ht: 8 }),
+  ]
+  const g = groupesPrix(evolutionArticles(lignes, []))
+  const fer = g.find((x) => x.cle === 'ref:r1'), vis = g.find((x) => x.cle === 'art:libre')
+  const etats = new Map([['neg', 'valide'], ['bp', 'suggere']])
+  it('1 pastilles d’état : mêmes mots et même ordre qu’Articles ; une ligne passe si l’un de ses articles est dans cet état ; nombres sur toutes les lignes', () => {
+    expect(FILTRES_ETAT.map((f) => f.libelle)).toEqual(['À rapprocher', 'Suggestions IA à valider', 'Rapprochés'])
+    expect(FILTRES_ETAT.map((f) => f.etincelle)).toEqual([false, true, false])
+    expect(etatArticle(etats, 'neg')).toBe('valide'); expect(etatArticle(etats, 'libre')).toBe('a_rapprocher'); expect(etatArticle(null, 'neg')).toBe('a_rapprocher')
+    expect(comptesEtats(g, etats)).toEqual({ a_rapprocher: 1, suggere: 1, valide: 1 })
+    expect(filtrerGroupes(g, { etat: 'valide', etats }).map((x) => x.cle)).toEqual(['ref:r1'])
+    expect(filtrerGroupes(g, { etat: 'suggere', etats }).map((x) => x.cle)).toEqual(['ref:r1'])
+    expect(filtrerGroupes(g, { etat: 'a_rapprocher', etats }).map((x) => x.cle)).toEqual(['art:libre'])
+    // L'export (un article par ligne) applique le même état, article par article.
+    const tous = evolutionArticles(lignes, [])
+    expect(filtrerArticles(tous, { etat: 'suggere', etats }).map((a) => a.article_fournisseur_id)).toEqual(['bp'])
+  })
+  it('1 « Poids € » : la ligne prend la classe la plus lourde de ses articles ; rien de coché = tout ; « Hausses seulement » reste combinable', () => {
+    const classes = new Map([['neg', 'B'], ['bp', 'A'], ['libre', 'C']])
+    expect(classeLigne(fer, classes)).toBe('A'); expect(classeLigne(vis, classes)).toBe('C'); expect(classeLigne(vis, null)).toBe(null)
+    expect(filtrerGroupes(g, { poids: ['A'], classes }).map((x) => x.cle)).toEqual(['ref:r1'])
+    expect(filtrerGroupes(g, { poids: [], classes }).length).toBe(2)
+    expect(filtrerGroupes(g, { poids: ['C'], classes, haussesSeulement: true }).length).toBe(0)
+    expect(filtrerGroupes(g, { poids: ['A'], classes, haussesSeulement: true, etat: 'valide', etats }).map((x) => x.cle)).toEqual(['ref:r1'])
+  })
+  it('2 badge : « peu de données » quand tous les articles de la ligne ont moins de 3 achats (la ligne reste affichée)', () => {
+    expect(vis.peu_de_donnees).toBe(true)
+    expect(fer.peu_de_donnees).toBe(false) // Béton Provence a 3 achats
+    expect(filtrerGroupes(g, {}).length).toBe(2)
+  })
+  it('3 colonnes : moins cher et plus cher sur le DERNIER prix de chaque article, écart = (plus cher − moins cher) ÷ moins cher, nombre de fournisseurs', () => {
+    expect(fer.moins_cher.prix).toBeCloseTo(4.35); expect(fer.moins_cher.fournisseur).toBe('Négoce Verdon'); expect(fer.moins_cher.unite).toBe('barre')
+    expect(fer.plus_cher.prix).toBeCloseTo(5.05); expect(fer.plus_cher.fournisseur).toBe('Béton Provence')
+    expect(fer.ecart_pct).toBe(16.09) // (5,05 − 4,35) ÷ 4,35 = 16,1 %, comme le dessin
+    expect(fer.nb_fournisseurs).toBe(2)
+    // Un article seul : « Moins cher » montre son dernier prix, rien à comparer.
+    expect(vis.moins_cher.prix).toBe(8); expect(vis.plus_cher).toBe(null); expect(vis.ecart_pct).toBe(null)
+    expect(trierGroupes(g, { cle: 'ecart_pct', sens: 'desc' }).map((x) => x.cle)).toEqual(['ref:r1', 'art:libre']) // vide en dernier
+  })
+  it('3 unités : dans un groupe, comparaison en unité de l’article interne ; un article sans coefficient n’entre pas ; unités différentes sans coefficient = pas de comparaison', () => {
+    const a = (id, prix, o = {}) => ({ article_fournisseur_id: id, fournisseur: `F-${id}`, prix_dernier: prix, unite: 'u', prix_dernier_reference: null, unite_reference: 'kg', ...o })
+    expect(comparerDerniersPrix([a('x', 10, { prix_dernier_reference: 2 }), a('y', 3, { prix_dernier_reference: 2.5 }), a('z', 1)]).ecart_pct).toBe(25)
+    expect(comparerDerniersPrix([a('x', 10, { unite: 'sac' }), a('y', 12, { unite: 'palette' })])).toEqual({ prix_min: null, prix_max: null, ecart_pct: null, moins_cher: null, plus_cher: null })
+    expect(comparerDerniersPrix([a('x', 10), a('y', 12)]).ecart_pct).toBe(20)
+    expect(SEUIL_ECART_FORT).toBe(10)
+  })
+})

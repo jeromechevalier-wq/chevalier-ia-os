@@ -9,6 +9,11 @@ export const VUE_PRIX_PONTS = 'v_td_prix_ponts';
 export const VUE_FOURN_FICHES = 'v_td_fournisseurs_fiches';
 export const VUE_FOURN_AGENCES = 'v_td_fournisseurs_agences';
 export const VUE_FOURN_FACTURES = 'v_td_fournisseurs_factures';
+// A87 (30/11/2026) : les pastilles de « Prix et hausses » (mêmes que l'écran Articles). « Poids € » : la vue de la base (migration 035), lue à part, jamais bloquante.
+export const VUE_POIDS = 'v_td_articles_poids';
+// A87 : l'état de rapprochement de chaque article (validé, suggestion de l'IA à valider), comme l'écran Articles. Seule source des suggestions de l'IA (les vues v_td_prix_*
+// ne connaissent que les rapprochements validés et les ponts) ; table déjà ouverte au navigateur par la porte (LECTURES_NAVIGATEUR), deux colonnes seulement.
+export const TABLE_RAPPROCHEMENTS = 'rapprochements_articles';
 
 // Colonnes lues (jamais d'étoile) : ni adresse e-mail, ni IBAN, ni chemin de fichier. `archivee_le` ne sert qu'au filtre ci-dessous.
 export const COLONNES_FACTURES = ['facture_id', 'fournisseur', 'numero', 'chantier_id', 'chantier', 'sans_chantier', 'client', 'type_document', 'statut', 'statut_fr', 'montant_ht', 'date_ref', 'mois', 'created_at', 'date_decision', 'nb_alertes', 'acceptee_malgre_alerte', 'jours_attente', 'date_future', 'fournisseur_affiche', 'siret_agence', 'archivee_le'];
@@ -18,6 +23,8 @@ export const COLONNES_PRIX_ARTICLES = ['article_fournisseur_id', 'fournisseur', 
 export const COLONNES_PRIX_PONTS = ['article_source_id', 'article_cible_id', 'fournisseur', 'designation', 'reference_cible', 'motif', 'origine', 'cible_rapprochee', 'source_rapprochee', 'applique', 'libelle_reference'];
 export const COLONNES_FOURN_FICHES = ['fournisseur_id', 'fournisseur', 'siren', 'nb_agences'];
 export const COLONNES_FOURN_AGENCES = ['etablissement_id', 'fournisseur_id', 'nom_agence', 'ville', 'siret'];
+export const COLONNES_POIDS = ['article_fournisseur_id', 'poids'];
+export const COLONNES_RAPPROCHEMENTS = ['article_fournisseur_id', 'valide_le'];
 export const COLONNES_FOURN_FACTURES = ['facture_id', 'numero', 'date_ref', 'fournisseur_id', 'fournisseur', 'siren', 'etablissement_id', 'chantier', 'type_document', 'montant_ht', 'nb_lignes'];
 
 /**
@@ -53,6 +60,20 @@ export const enFactureTableau = (x) => ({
   acceptee_malgre_alerte: x.acceptee_malgre_alerte === null || x.acceptee_malgre_alerte === undefined ? null : x.acceptee_malgre_alerte === true,
   sans_chantier: x.sans_chantier === true, date_future: x.date_future === true, chantier: x.chantier ?? '',
 });
+
+/** A87 : état de rapprochement d'un article d'après sa ligne de rapprochements_articles (même règle que l'écran Articles : validé > suggéré > à rapprocher). */
+export const enEtatRapprochement = (x) => ({ article_fournisseur_id: String(x.article_fournisseur_id), etat: x.valide_le ? 'valide' : 'suggere' });
+/** A87 : classe « Poids € » d'un article (A, B ou C ; une valeur inconnue devient C, comme l'écran Articles). */
+export const enPoids = (x) => ({ article_fournisseur_id: String(x.article_fournisseur_id), classe: ['A', 'B', 'C'].includes(x.poids) ? x.poids : 'C' });
+/**
+ * A87 : la lecture du « Poids € » a échoué parce que la vue N'EXISTE PAS (ou n'est pas ouverte) pour cette base (404, relation inconnue, porte plus ancienne),
+ * et non par une panne passagère (délai dépassé, base occupée, réseau) : même règle que l'écran Articles.
+ */
+export function poidsAbsentDeLaBase(e) {
+  if (!e || typeof e !== 'object') return false;
+  if (e.statut === 404) return true;
+  return e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee';
+}
 
 /** Message commun des lectures qui ont atteint le plafond de pages (jamais une liste coupée présentée comme complète). */
 export const messages = (...reponses) => [...new Set(reponses.map((r) => r.message).filter(Boolean))].join(' ');

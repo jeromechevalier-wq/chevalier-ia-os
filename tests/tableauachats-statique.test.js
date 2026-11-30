@@ -42,7 +42,7 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
       assert.doesNotMatch(code, /acces-base|clientBase/, `${f} ne lit pas la base`);
     }
     const d = sansComm(lire(`${DOSSIER}/donnees.js`));
-    assert.deepEqual([...d.matchAll(/base\.(\w+)\(/g)].map((m) => m[1]), ['lire', 'lire', 'lire', 'lire', 'lire', 'lire', 'lire', 'lire']);
+    assert.deepEqual([...d.matchAll(/base\.(\w+)\(/g)].map((m) => m[1]), ['lire', 'lire', 'lire', 'lire', 'lire', 'lire', 'lire', 'lire', 'lire', 'lire']);
     assert.deepEqual([...d.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]).sort(), ['../../os/acces-base.js', './colonnes.js', './formats.js', './fournisseurs.js', './prix.js']);
   });
   test('S1 aucune importation d\'un autre module : ni Pilotage, ni un autre module Achats ; seulement achatscommun, la barre commune des listes et la coque', () => {
@@ -61,10 +61,13 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
 describe('S2 les lectures : vues et colonnes nommées, tri stable, plafond dit à l\'écran', () => {
   const COLS = Object.entries(C).filter(([k]) => k.startsWith('COLONNES_'));
   const VUES = Object.entries(C).filter(([k]) => k.startsWith('VUE_'));
-  test('S2 huit vues, toutes en v_td_*, huit listes de colonnes valides (aucune étoile, aucun doublon)', () => {
-    assert.equal(VUES.length, 8);
-    assert.equal(COLS.length, 8);
+  test('S2 neuf vues, toutes en v_td_*, plus UNE table (A87 : rapprochements_articles, deux colonnes, déjà ouverte au navigateur par la porte), dix listes de colonnes valides (aucune étoile, aucun doublon)', () => {
+    assert.equal(VUES.length, 9);
+    assert.equal(COLS.length, 10);
     for (const [k, v] of VUES) assert.match(v, /^v_td_[a-z_]+$/, k);
+    const TABLES = Object.entries(C).filter(([k]) => k.startsWith('TABLE_'));
+    assert.deepEqual(TABLES, [['TABLE_RAPPROCHEMENTS', 'rapprochements_articles']]);
+    assert.deepEqual(C.COLONNES_RAPPROCHEMENTS, ['article_fournisseur_id', 'valide_le']);
     for (const [k, cols] of COLS) {
       assert.ok(cols.length > 0, k);
       assert.equal(new Set(cols).size, cols.length, `${k} : doublon`);
@@ -81,7 +84,7 @@ describe('S2 les lectures : vues et colonnes nommées, tri stable, plafond dit �
   });
   test('S2 les tris sont donnés (la base le demande pour paginer sans doublon) ; les lignes d\'achat : plus récentes d\'abord', () => {
     const d = lire(`${DOSSIER}/donnees.js`);
-    assert.equal([...d.matchAll(/tri: /g)].length, 8);
+    assert.equal([...d.matchAll(/tri: /g)].length, 10);
     assert.deepEqual(ORDRE_PRIX_LIGNES, [{ col: 'date_prix', asc: false }, { col: 'ligne_id', asc: true }]);
     assert.doesNotMatch(d, /filtres: \[/, 'aucun filtre « ou » : la couche d\'accès n\'en a pas, le tri des refusées archivées se fait ici');
   });
@@ -92,6 +95,16 @@ describe('S2 les lectures : vues et colonnes nommées, tri stable, plafond dit �
     assert.equal(C.factureVisible({ statut: 'a_valider', archivee_le: null }), true);
     assert.equal(C.factureVisible({ statut: 'acceptee', archivee_le: null }), true);
     assert.equal(C.factureVisible({ statut: 'refusee' }), true, 'colonne absente = non archivée');
+  });
+  test('S2 (A87) état d’un rapprochement : validé si valide_le, sinon suggéré ; « Poids € » : A, B ou C (inconnu = C) ; vue absente ≠ panne passagère', () => {
+    assert.deepEqual(C.enEtatRapprochement({ article_fournisseur_id: 'a', valide_le: '2026-11-30T10:00:00Z' }), { article_fournisseur_id: 'a', etat: 'valide' });
+    assert.deepEqual(C.enEtatRapprochement({ article_fournisseur_id: 'a', valide_le: null }), { article_fournisseur_id: 'a', etat: 'suggere' });
+    assert.deepEqual(C.enPoids({ article_fournisseur_id: 'a', poids: 'B' }), { article_fournisseur_id: 'a', classe: 'B' });
+    assert.equal(C.enPoids({ article_fournisseur_id: 'a', poids: 'Z' }).classe, 'C');
+    assert.equal(C.poidsAbsentDeLaBase({ statut: 404 }), true);
+    assert.equal(C.poidsAbsentDeLaBase({ codeServeur: 'lecture_refusee' }), true);
+    assert.equal(C.poidsAbsentDeLaBase({ statut: 500 }), false);
+    assert.equal(C.poidsAbsentDeLaBase(null), false);
   });
   test('S2 les messages de plafond de plusieurs lectures se réunissent sans doublon ni vide', () => {
     assert.equal(C.messages({ message: '' }, { message: 'A' }, { message: 'A' }, { message: 'B' }), 'A B');
