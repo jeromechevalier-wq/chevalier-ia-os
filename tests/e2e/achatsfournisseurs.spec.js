@@ -775,3 +775,100 @@ test('A49-7 changer de SIREN vide le nom et la ville pré-remplis pour l’ancie
   await expect(f.locator('[data-champ="ville-fournisseur"]')).toHaveValue('AUTREVILLE');
   await expect(f.locator('[data-champ="nom-fournisseur"]')).toHaveValue('Mon Nom Essai');
 });
+
+// ---------------------------------------------------------------- A39 partie 2 (30/11/2026) : l'écran Fournisseurs en « vue table », comme Factures (PR 829) :
+// une ligne par fournisseur ; chaque colonne se filtre selon son type dans « Filtres » (un groupe par colonne, dans l'ordre) ; l'entonnoir de l'en-tête ouvre son groupe
+// et devient coloré quand la colonne est filtrée ; chaque colonne se trie (second clic : sens inverse) ; la ligne ouvre la fiche du fournisseur (A53, inchangé).
+const entonnoir = (page, col) => page.locator(`[data-action="filtrer-colonne"][data-colonne="${col}"]`);
+const fenetreA39 = (page) => page.getByRole('dialog');
+const appliquer = (page) => fenetreA39(page).getByRole('button', { name: 'Appliquer' }).click();
+const lignesA39 = (page) => page.locator('tr.ligne-liste');
+
+test('A39-2-1 une ligne par fournisseur, une colonne par information, en-têtes visibles et cliquables (téléphone compris)', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await expect(lignesA39(page)).toHaveCount(4);
+  const colonnes = await page.locator('thead th[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne));
+  expect(colonnes).toEqual(['fournisseur', 'iban', 'etat', 'factures']);
+  for (const col of colonnes) await expect(page.locator(`[data-tri="${col === 'fournisseur' ? 'nom' : col}"]`)).toBeVisible();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A39-2-1-une-ligne-par-fournisseur');
+});
+
+test('A39-2-2 « Filtres » : un groupe par colonne, dans l\'ordre, chacun du bon type ; l\'entonnoir ouvre son groupe et devient coloré', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await page.locator('[data-action="filtres"]').click();
+  const groupes = await fenetreA39(page).locator('[data-groupe]').evaluateAll((els) => els.map((e) => `${e.dataset.groupe}:${e.dataset.type}`));
+  expect(groupes).toEqual(['fournisseur:valeurs', 'iban:contient', 'etat:valeurs', 'factures:montant']);
+  await expect(fenetreA39(page).locator('[data-groupe="fournisseur"] .liste-a-cases')).toHaveCount(0); // 4 fournisseurs : cases en ligne
+  await expect(fenetreA39(page).locator('[data-groupe="fournisseur"] input[type="checkbox"]')).toHaveCount(4);
+  await expect(fenetreA39(page).locator('[data-groupe="factures"] .filtre-unite')).toHaveCount(0); // un nombre de factures, pas des euros
+  await capturer(page, info, 'A39-2-2-filtres-par-colonne');
+  await page.keyboard.press('Escape');
+  await expect(fenetreA39(page)).toHaveCount(0);
+  // Fournisseur : valeurs.
+  await entonnoir(page, 'fournisseur').click();
+  await fenetreA39(page).locator('[data-groupe="fournisseur"]').getByRole('checkbox', { name: 'Négoce Démo' }).check();
+  await appliquer(page);
+  await expect(lignesA39(page)).toHaveCount(1);
+  await expect(entonnoir(page, 'fournisseur')).toHaveAttribute('data-filtree', 'oui');
+  await expect(entonnoir(page, 'fournisseur')).toHaveClass(/est-filtree/);
+  const fond = (col) => entonnoir(page, col).evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(await fond('fournisseur')).not.toBe(await fond('iban'));
+  await expect(page.locator('.pastille-filtre')).toContainText('Fournisseur : Négoce Démo');
+  await capturer(page, info, 'A39-2-2-entonnoir-colore');
+  await page.getByRole('button', { name: 'Retirer le filtre : Fournisseur : Négoce Démo' }).click();
+  await expect(lignesA39(page)).toHaveCount(4);
+  // IBAN : contient (tous ses IBAN, avec ou sans espaces).
+  await entonnoir(page, 'iban').click();
+  await expect(fenetreA39(page).getByLabel('IBAN : contient')).toBeFocused();
+  await fenetreA39(page).getByLabel('IBAN : contient').fill('nl91 abna');
+  await appliquer(page);
+  await expect(lignesA39(page)).toHaveCount(1);
+  await expect(ligne(page, 'f-quinc')).toBeVisible();
+  await page.locator('.pastille-filtre .pastille-retrait').first().click();
+  // Factures : de … à ….
+  await entonnoir(page, 'factures').click();
+  await expect(fenetreA39(page).getByLabel('Factures : de')).toBeFocused();
+  await fenetreA39(page).getByLabel('Factures : de').fill('2');
+  await appliquer(page);
+  await expect(lignesA39(page)).toHaveCount(2); // Aciers (4) et Négoce (2)
+  await expect(page.locator('.pastille-filtre')).toContainText('Au moins 2 factures');
+  await expect(entonnoir(page, 'factures')).toHaveAttribute('data-filtree', 'oui');
+  await expect(entonnoir(page, 'etat')).toHaveAttribute('data-filtree', 'non');
+});
+
+test('A39-2-3 chaque colonne se trie par son en-tête ; un second clic inverse ; cliquer l\'entonnoir ne trie pas', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  const noms = () => page.locator('tr.ligne-liste .cellule-nom').allTextContents();
+  for (const [col, tri] of [['iban', 'iban'], ['etat', 'etat'], ['factures', 'factures'], ['fournisseur', 'nom']]) {
+    await page.locator(`[data-tri="${tri}"]`).click();
+    await expect(page.locator(`th[data-colonne="${col}"]`)).not.toHaveAttribute('aria-sort', 'none');
+    await expect(page.locator('th[aria-sort="ascending"], th[aria-sort="descending"]')).toHaveCount(1);
+  }
+  await expect(page.locator('th[data-colonne="fournisseur"]')).toHaveAttribute('aria-sort', 'ascending');
+  expect(await noms()).toEqual(['Aciers Exemple', 'Béton Démo', 'Négoce Démo', 'Quincaillerie Fictive']);
+  await page.locator('[data-tri="nom"]').click();
+  await expect(page.locator('th[data-colonne="fournisseur"]')).toHaveAttribute('aria-sort', 'descending');
+  expect(await noms()).toEqual(['Quincaillerie Fictive', 'Négoce Démo', 'Béton Démo', 'Aciers Exemple']);
+  await entonnoir(page, 'iban').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('th[data-colonne="fournisseur"]')).toHaveAttribute('aria-sort', 'descending');
+  await expect(page.locator('th[data-colonne="iban"]')).toHaveAttribute('aria-sort', 'none');
+  await capturer(page, info, 'A39-2-3-tri-colonne');
+});
+
+test('A39-2-4 la ligne ouvre toujours la fiche du fournisseur, filtre posé', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await entonnoir(page, 'etat').click();
+  await fenetreA39(page).getByLabel('IBAN suspect', { exact: true }).check();
+  await appliquer(page);
+  await expect(lignesA39(page)).toHaveCount(2);
+  await ligne(page, 'f-negoce').locator('[data-action="ouvrir-fiche"]').click();
+  await expect(page.locator('[data-role="fiche-fournisseur"]')).toBeVisible();
+  await expect(page.locator('[data-role="fiche-titre"]')).toHaveText('Négoce Démo');
+  await capturer(page, info, 'A39-2-4-ligne-ouvre-fiche');
+});

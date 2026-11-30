@@ -6,7 +6,7 @@ import { test, describe } from 'node:test';
 import {
   cibleDe, CRITERES_FOURNISSEURS_VIDES, dateFr, dateJourFichier, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects, ibanValide, lignesIban,
   lireTriFournisseurs, normaliserIban, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, TRI_FOURNISSEURS_DEFAUT, ETATS_FOURNISSEUR, LIBELLE_ETAT_FOURNISSEUR,
-  texteResumeSuspects,
+  texteResumeSuspects, valeursFournisseurs, TEXTE_SANS_NOM, nombreFiltresFournisseurs, colonneFiltreeFournisseur, triApresClicColonneFournisseur, CRITERES_TRI_FOURNISSEURS,
 } from '../js/modules/achatsfournisseurs/logique.js';
 import { BOM, construireCsv, ENTETES_FOURNISSEURS, formaterCellule, fournisseursCsv, nomFichierFournisseurs, nombreCsv, protegerFormule, TEXTE_RIEN_A_EXPORTER } from '../js/modules/achatsfournisseurs/csv.js';
 import { IBAN, IBAN2, IBAN3, IBAN_NL, IBAN_BE, ligne, conf } from './fixtures/achats/fournisseurs.js';
@@ -187,6 +187,43 @@ describe('B5. filtre par état (celui de la pastille du fournisseur)', () => {
   test('B5c. les cinq états ont le mot du lexique', () => {
     assert.deepEqual([...ETATS_FOURNISSEUR], ['faux', 'suspect', 'a_verifier', 'ancien', 'verifie']);
     assert.deepEqual(ETATS_FOURNISSEUR.map((e) => LIBELLE_ETAT_FOURNISSEUR[e]), ['IBAN faux', 'IBAN suspect', 'IBAN à vérifier', 'Ancien IBAN', 'IBAN vérifié']);
+  });
+});
+
+describe('A39-2 vue table (29/11/2026) : un filtre par colonne, tri par l’en-tête', () => {
+  const lignes = fournisseursDepuis(lignesIban([
+    ligne({ fournisseur_id: 'a', siren: '100000001', nom: 'Électro Sud', nb_factures: 5 }),
+    ligne({ fournisseur_id: 'b', siren: '100000002', nom: 'Chaux', iban: IBAN2, nb_factures: 1, vu_chez_autre_siren: true }),
+  ], []), [{ id: 'z', siren: '100000009', nom: null }]);
+  const noms = (c) => filtrerFournisseurs(lignes, { ...CRITERES_FOURNISSEURS_VIDES, ...c }).map((l) => l.nom ?? '(sans nom)');
+  test('A39-2-2a Fournisseur (valeurs) : un fournisseur sans nom a un libellé ; IBAN (contient, avec ou sans espaces) ; Factures (de … à …, bornes comprises)', () => {
+    assert.deepEqual(valeursFournisseurs(lignes), ['Chaux', 'Électro Sud', TEXTE_SANS_NOM]);
+    assert.deepEqual(noms({ fournisseurs: ['Chaux'] }), ['Chaux']);
+    assert.deepEqual(noms({ fournisseurs: [TEXTE_SANS_NOM] }), ['(sans nom)']);
+    assert.deepEqual(noms({ iban: IBAN2.slice(0, 4) + ' ' + IBAN2.slice(4, 8).toLowerCase() }), ['Chaux']);
+    assert.deepEqual(noms({ facturesDe: '1', facturesA: '1' }), ['Chaux']); // sans IBAN ni facture : ne passe pas
+    assert.deepEqual(noms({ facturesDe: '2' }), ['Électro Sud']);
+    assert.deepEqual(noms({ etats: ['suspect'] }), ['Chaux']); // le filtre d'avant, inchangé
+  });
+  test('A39-2-2b compte, pastilles (ordre des colonnes), retrait, entonnoir en couleur', () => {
+    const c = { ...CRITERES_FOURNISSEURS_VIDES, fournisseurs: ['Chaux'], iban: 'FR14', etats: ['suspect'], facturesDe: '2', facturesA: '' };
+    assert.equal(nombreFiltresFournisseurs(c), 4);
+    assert.deepEqual(pastillesFournisseurs(c).map((p) => p.libelle), ['Fournisseur : Chaux', 'IBAN contient « FR14 »', 'État : IBAN suspect', 'Au moins 2 factures']);
+    assert.deepEqual(pastillesFournisseurs(c).reduce((x, p) => retirerCritereFournisseur(x, p), c), { ...CRITERES_FOURNISSEURS_VIDES });
+    for (const col of ['fournisseur', 'iban', 'etat', 'factures']) assert.equal(colonneFiltreeFournisseur(c, col), true);
+    for (const col of ['fournisseur', 'iban', 'etat', 'factures']) assert.equal(colonneFiltreeFournisseur(CRITERES_FOURNISSEURS_VIDES, col), false);
+    assert.equal(nombreFiltresFournisseurs({ recherche: '', etats: [] }), 0); // ancienne forme des critères : rien ne casse
+  });
+  test('A39-2-3 chaque colonne se trie (IBAN, État : hors du menu) ; un second clic inverse le sens', () => {
+    assert.deepEqual(triApresClicColonneFournisseur({ critere: 'defaut', sens: 'asc' }, 'nom'), { critere: 'nom', sens: 'asc' });
+    assert.deepEqual(triApresClicColonneFournisseur({ critere: 'nom', sens: 'asc' }, 'nom'), { critere: 'nom', sens: 'desc' });
+    assert.deepEqual(triApresClicColonneFournisseur({ critere: 'nom', sens: 'asc' }, 'factures'), { critere: 'factures', sens: 'desc' });
+    for (const id of ['iban', 'etat']) assert.equal(CRITERES_TRI_FOURNISSEURS.find((c) => c.id === id).menu, false);
+    const n = (t) => trierFournisseurs(lignes, t).map((l) => l.nom ?? '(sans nom)');
+    assert.deepEqual(n({ critere: 'etat', sens: 'asc' }), ['Chaux', 'Électro Sud', '(sans nom)']); // le plus à risque d'abord ; sans IBAN en dernier
+    assert.deepEqual(n({ critere: 'etat', sens: 'desc' }), ['Électro Sud', 'Chaux', '(sans nom)']);
+    assert.equal(n({ critere: 'iban', sens: 'asc' }).at(-1), '(sans nom)');
+    assert.deepEqual(lireTriFournisseurs('etat:desc'), { critere: 'etat', sens: 'desc' });
   });
 });
 

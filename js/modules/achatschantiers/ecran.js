@@ -3,7 +3,11 @@
 // le statut se change dans « Modifier ». Un chantier ne se supprime pas : il s'archive.
 // LECTURES : seulement par le client de la base ; ÉCRITURES (créer, modifier, archiver) : seulement par les actions métier (n8n garde les règles) ; la liste est relue après chaque écriture.
 // Les trois cas de chaque écran : chargement, cas vide (aucun chantier), cas d'erreur (lecture impossible, accès à renouveler, connexion non réglée), tous avec leur bouton.
+// Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne se filtre selon son type dans la fenêtre « Filtres » (un groupe par colonne, dans l'ordre des
+// colonnes ; types communs de js/os/filtres-colonnes.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand la colonne est
+// filtrée) ; chaque colonne se trie ; la ligne ouvre la fenêtre du chantier. Le Kanban, la Liste et les Archives ont les mêmes filtres.
 import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
@@ -16,7 +20,7 @@ import { fenetreChantier } from './fenetre.js';
 import { boutonEtoile, selecteurTri, boutonFiltres, etatVide, etatErreur, chargement, telechargerTexte } from './composants.js';
 import {
   CRITERES_CHANTIERS_VIDES, CRITERES_TRI_CHANTIERS, STATUTS_CHANTIER, LIBELLE_ACTION_CHANTIER, COULEUR_STATUT_CHANTIER,
-  actionArchivageChantier, actionsChantier, annulerArchivage, estArchive, archiverPuisRelire, chantiersDeVue, criteresChantiersActifs, dateFr, dateJourFichier, euros, filtrerChantiers,
+  actionArchivageChantier, actionsChantier, annulerArchivage, estArchive, archiverPuisRelire, chantiersDeVue, colonneFiltreeChantier, criteresChantiersActifs, dateFr, dateJourFichier, euros, filtrerChantiers, triApresClicColonneChantier,
   libelleChantier, libelleStatutChantier, lireTriChantiers, lireVueChantiers, nombreFiltresChantiers, pastillesChantiers, regrouperParStatut, retirerCritereChantier,
   textePourcentage, texteCompteurChantiers, texteTeteColonne, textesArchivage, totalBudget, trierChantiers, chantierSeul, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_REMIS,
 } from './logique.js';
@@ -41,22 +45,47 @@ function dessinerEtatAcces(zone, etat, relancer) {
     etat === 'illisible' ? bouton('Réessayer', false) : null));
 }
 
-/** Fenêtre « Filtres » : statut (plusieurs possibles) et client (texte libre). Renvoie les nouveaux critères, ou null si on ferme sans choisir. La recherche garde son propre champ. */
-async function fenetreFiltres(criteres) {
-  const statuts = new Set(criteres.statuts);
-  let client = criteres.client;
+/** Colonnes du tableau, dans l'ordre : `id` = critère de tri et groupe de la fenêtre « Filtres ». */
+const COLONNES = [
+  { id: 'code', libelle: 'Code' }, { id: 'nom', libelle: 'Chantier' }, { id: 'statut', libelle: 'Statut' },
+  { id: 'budget', libelle: 'Budget HT', classe: 'col-montant' }, { id: 'part', libelle: 'Part du budget', classe: 'col-montant' },
+  { id: 'debut', libelle: 'Début' }, { id: 'fin', libelle: 'Fin prévue' },
+];
+
+/**
+ * Fenêtre « Filtres » (vue table, A39) : un groupe par colonne, dans l'ordre des colonnes du tableau. Code et Chantier : contient (et, sous Chantier, Client : contient, le
+ * filtre d'avant) ; Statut : valeurs (4, cases en ligne) ; Budget HT et Part du budget : de … à … ; Début et Fin prévue : du … au …. La recherche garde son propre champ.
+ * `groupe` : colonne sur laquelle ouvrir la fenêtre (clic sur l'entonnoir de son en-tête). `chiffresDisponibles` : faux quand la vue des chiffres n'a pas pu être lue.
+ * Renvoie les nouveaux critères, ou null si on ferme sans choisir.
+ */
+async function fenetreFiltres(criteres, { groupe = null, chiffresDisponibles = true } = {}) {
+  let brouillon = { ...CRITERES_CHANTIERS_VIDES, ...criteres, statuts: [...(criteres.statuts ?? [])] };
+  const champ = (cle) => (v) => { brouillon = { ...brouillon, [cle]: v }; };
+  const bornes = (de, a) => ({ de: x, a: y }) => { brouillon = { ...brouillon, [de]: x, [a]: y }; };
+  const statuts = h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'statut', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Statut'),
+    h('div', { class: 'cases' }, STATUTS_CHANTIER.map((s) => h('label', { class: 'case' },
+      h('input', { type: 'checkbox', checked: brouillon.statuts.includes(s.id), dataset: { cle: 'statuts', valeur: s.id },
+        onchange: (e) => { brouillon = { ...brouillon, statuts: e.target.checked ? [...brouillon.statuts, s.id] : brouillon.statuts.filter((x) => x !== s.id) }; } }), s.libelle))));
+  // Part du budget : un pourcentage (le groupe commun « de … à … » écrit « € » : on le remplace par « % »).
+  const part = groupeIntervalle({ type: 'montant', cle: 'part', libelle: 'Part du budget', de: brouillon.partDe, a: brouillon.partA, cles: { de: 'partDe', a: 'partA' }, surChange: bornes('partDe', 'partA') });
+  for (const u of part.querySelectorAll('.filtre-unite')) u.textContent = '%';
+  if (!chiffresDisponibles) part.append(h('p', { class: 'aide', dataset: { role: 'chiffres-indisponibles' } }, 'Les chiffres du budget ne sont pas disponibles pour l’instant : ce filtre ne garde aucun chantier.'));
   const corps = h('div', { class: 'pile filtres-corps' },
-    h('fieldset', { class: 'groupe-cases' }, h('legend', { class: 'etiquette' }, 'Statut'),
-      h('div', { class: 'cases' }, STATUTS_CHANTIER.map((s) => h('label', { class: 'case' },
-        h('input', { type: 'checkbox', checked: statuts.has(s.id), dataset: { cle: 'statuts', valeur: s.id }, onchange: (e) => { if (e.target.checked) statuts.add(s.id); else statuts.delete(s.id); } }), s.libelle)))),
-    h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Client'),
-      h('input', { class: 'champ', type: 'search', autocomplete: 'off', placeholder: 'Une partie du nom du client', value: client, dataset: { cle: 'client' }, oninput: (e) => { client = e.target.value; } })));
+    groupeContient({ cle: 'code', libelle: 'Code', valeur: brouillon.code, surChange: champ('code') }),
+    groupeContient({ cle: 'nom', libelle: 'Chantier', valeur: brouillon.nom, surChange: champ('nom') }),
+    groupeContient({ cle: 'client', libelle: 'Client', valeur: brouillon.client, surChange: champ('client') }),
+    statuts,
+    groupeIntervalle({ type: 'montant', cle: 'budget', libelle: 'Budget HT', de: brouillon.budgetDe, a: brouillon.budgetA, cles: { de: 'budgetDe', a: 'budgetA' }, surChange: bornes('budgetDe', 'budgetA') }),
+    part,
+    groupeIntervalle({ type: 'date', cle: 'debut', libelle: 'Début', de: brouillon.debutDu, a: brouillon.debutAu, cles: { de: 'debutDu', a: 'debutAu' }, surChange: bornes('debutDu', 'debutAu') }),
+    groupeIntervalle({ type: 'date', cle: 'fin', libelle: 'Fin prévue', de: brouillon.finDu, a: brouillon.finAu, cles: { de: 'finDu', a: 'finAu' }, surChange: bornes('finDu', 'finAu') }));
   const r = await dialogue({
     titre: 'Filtres', classe: 'dialogue-formulaire dialogue-filtres', contenu: corps,
     boutons: [{ libelle: 'Tout effacer', valeur: 'effacer' }, { libelle: 'Appliquer', valeur: 'appliquer', style: 'principal' }],
+    auMontage: groupe ? () => amenerGroupe(corps, groupe) : undefined,
   });
   if (r === 'effacer') return { ...CRITERES_CHANTIERS_VIDES, recherche: criteres.recherche };
-  if (r === 'appliquer') return { ...criteres, statuts: STATUTS_CHANTIER.map((s) => s.id).filter((id) => statuts.has(id)), client };
+  if (r === 'appliquer') return { ...brouillon, statuts: STATUTS_CHANTIER.map((s) => s.id).filter((id) => brouillon.statuts.includes(id)) };
   return null;
 }
 
@@ -87,8 +116,14 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
   const zone = h('div', { class: 'zone-affaires', dataset: { role: 'chantiers-zone' } });
   const bascule = h('div', { class: 'zone-bascule' });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
-  const filtres = boutonFiltres({ auClic: async () => { const r = await fenetreFiltres(criteres); if (r) { criteres = r; rendre(); } } });
-  const choixTri = selecteurTri({ options: CRITERES_TRI_CHANTIERS, valeur: tri.critere, sens: tri.sens, surChangement: (t) => { tri = { critere: t.critere, sens: t.sens }; ecrirePreference('tri.achatschantiers', `${tri.critere}:${tri.sens}`); rendre(); } });
+  const filtres = boutonFiltres({ auClic: () => { void ouvrirFiltres(null); } });
+  /** Ouvre « Filtres » (sur le groupe d'une colonne quand on vient de son entonnoir). */
+  async function ouvrirFiltres(groupe) {
+    const r = await fenetreFiltres(criteres, { groupe: typeof groupe === 'string' ? groupe : null, chiffresDisponibles: chiffres !== null });
+    if (r && vivant) { criteres = r; rendre(); }
+  }
+  const choixTri = selecteurTri({ options: CRITERES_TRI_CHANTIERS, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri(t) });
+  function changerTri(t) { tri = { critere: t.critere, sens: t.sens }; ecrirePreference('tri.achatschantiers', `${tri.critere}:${tri.sens}`); rendre(); }
   const boutonNouveau = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'nouveau-chantier' }, onclick: () => ouvrirFenetre(null) }, icone('plus', { taille: 16 }), 'Chantier');
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-chantiers' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   const barre = barreListe({
@@ -151,6 +186,8 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
     }, icone('ellipsis', { taille: 16 }));
   }
   const pourcentage = (c) => { const l = chiffres?.get(c.id); return l && l.budget_renseigne ? textePourcentage(l.pct_budget_consomme) : null; };
+  /** Part du budget consommée (nombre), pour le filtre et le tri de sa colonne ; null quand elle n'est pas affichée (« — »). */
+  const part = (c) => { const l = chiffres?.get(c.id); return l && l.budget_renseigne && typeof l.pct_budget_consomme === 'number' && Number.isFinite(l.pct_budget_consomme) ? l.pct_budget_consomme : null; };
 
   /** Ouvre la fiche (la fenêtre « Modifier ») au clic, ou avec Entrée sur l'élément qui a le focus ; même chemin pour la carte du Kanban et la ligne de la Liste.
    *  Un clic sur un bouton ou un lien de l'élément (étoile, menu « … ») ne l'ouvre pas. */
@@ -171,15 +208,26 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
 
   function rendreKanban(liste) {
     const groupes = regrouperParStatut(liste);
+    // Filtre Statut posé (A39) : une colonne dont le statut n'est pas coché reste affichée, vide, et la phrase grise dit pourquoi (jamais une colonne qui disparaît).
+    const cacheeParStatut = (id) => (criteres.statuts?.length ?? 0) > 0 && !criteres.statuts.includes(id);
+    const vide = (s) => (cacheeParStatut(s.id)
+      ? h('p', { class: 'colonne-vide', dataset: { role: 'cachee-par-statut' } }, 'Cachées par le filtre Statut.')
+      : h('p', { class: 'colonne-vide' }, 'Aucun chantier'));
     return h('div', { class: 'kanban tableau-chantiers-colonnes' }, STATUTS_CHANTIER.map((s) => h('section', { class: 'colonne', dataset: { colonne: s.id }, 'aria-label': s.libelle, style: { '--couleur': COULEUR_STATUT_CHANTIER[s.id] } },
       h('header', { class: 'colonne-tete' }, h('h2', {}, s.libelle), h('span', { class: 'colonne-totaux' }, texteTeteColonne(groupes[s.id].length, totalBudget(groupes[s.id])))),
-      h('div', { class: 'colonne-corps' }, groupes[s.id].length === 0 ? h('p', { class: 'colonne-vide' }, 'Aucun chantier') : groupes[s.id].map(carte)))));
+      h('div', { class: 'colonne-corps' }, groupes[s.id].length === 0 ? vide(s) : groupes[s.id].map(carte)))));
   }
 
   function rendreTableau(liste) {
     // A36 (règle « fiche = vue table » du 29/11/2026) : la ligne ouvre la même fiche que la carte du Kanban. Un chantier archivé ne se modifie pas (son menu
     // ne propose que « Désarchiver ») : sa ligne n'ouvre rien.
     const ouvrable = (c) => (estArchive(c) ? {} : { tabIndex: 0, 'aria-label': `Modifier le chantier : ${libelleChantier(c)}`, onclick: surOuverture(c), onkeydown: surOuverture(c) });
+    // A39 : chaque en-tête porte le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe de la colonne.
+    const entetes = COLONNES.map((c) => h('th', { scope: 'col', class: c.classe ?? '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.id ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
+      h('div', { class: 'entete-colonne' },
+        h('button', { type: 'button', class: 'tri', dataset: { tri: c.id }, onclick: () => changerTri(triApresClicColonneChantier(tri, c.id)) },
+          c.libelle, tri.critere === c.id ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
+        entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeChantier(criteres, c.id), auClic: (colonne) => { void ouvrirFiltres(colonne); } }))));
     const lignes = liste.map((c) => h('tr', { class: 'ligne-liste', dataset: { chantier: c.id }, ...ouvrable(c) },
       h('td', { class: 'col-code', dataset: { libelle: 'Code' } }, c.code ?? '—'),
       h('td', { dataset: { libelle: 'Chantier' } }, h('span', { class: 'cellule-nom' }, libelleChantier(c)), c.client ? h('span', { class: 'aide' }, ` · ${c.client}`) : null),
@@ -190,7 +238,7 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
       h('td', { dataset: { libelle: 'Fin prévue' } }, dateFr(c.date_fin_prevue ?? null), c.date_fin_reelle ? h('span', { class: 'aide' }, ` · réelle ${dateFr(c.date_fin_reelle)}`) : null),
       h('td', { class: 'col-actions' }, etoile(c), boutonMenu(c))));
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-chantiers' },
-      h('thead', {}, h('tr', {}, ['Code', 'Chantier', 'Statut', 'Budget HT', 'Part du budget', 'Début', 'Fin prévue'].map((t, i) => h('th', { scope: 'col', class: i === 3 || i === 4 ? 'col-montant' : '' }, t)), h('th', { scope: 'col', class: 'col-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),
+      h('thead', {}, h('tr', {}, entetes, h('th', { scope: 'col', class: 'col-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),
       h('tbody', {}, lignes)));
   }
 
@@ -214,7 +262,7 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
     const archives = vue === 'archives';
     const unSeul = seul !== null ? chantierSeul(chantiers, seul) : null;
     const dansLaVue = unSeul ?? chantiersDeVue(chantiers, vue);
-    const affiches = trierChantiers(filtrerChantiers(dansLaVue, criteres), tri);
+    const affiches = trierChantiers(filtrerChantiers(dansLaVue, criteres, { part }), tri, { part });
     dernier = { archives, affiches };
     filtres.majCompte(nombreFiltresChantiers(criteres));
     choixTri.maj(tri.critere, tri.sens);

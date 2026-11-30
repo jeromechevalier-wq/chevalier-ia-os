@@ -20,8 +20,15 @@
 .tableau-chantiers tr.ligne-liste:not([tabindex]) { cursor: default; }
 .tableau-chantiers tr.ligne-liste:not([tabindex]):hover { background: transparent; }
 .tableau-chantiers tr.ligne-liste:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* A39 (vue table) : chaque en-tête porte sa flèche de tri et son entonnoir ; les montants restent alignés à droite. */
+.tableau-chantiers th.col-montant .tri { justify-content: flex-end; }
+.tableau-chantiers th[aria-sort='ascending'] .tri, .tableau-chantiers th[aria-sort='descending'] .tri { color: var(--texte); }
 @media (max-width: 767px) {
-  .tableau-chantiers thead { display: none; } /* le tri passe par la barre */
+  /* A39 : sur téléphone les en-têtes restent visibles et cliquables (pastilles d'une rangée défilante, comme Factures) : trier et filtrer par colonne.
+     Le texte caché de l'en-tête « Actions » (sr-only, position absolue) reste dans la rangée, sinon il élargit la page. */
+  .tableau-chantiers thead th { position: relative; }
+  .tableau-chantiers th.col-actions { width: auto; }
+  .tableau-chantiers th.col-montant .tri { justify-content: flex-start; }
   .tableau-chantiers td.montant { text-align: left; padding-right: 0; }
   .tableau-chantiers td.col-actions { width: auto; }
 }

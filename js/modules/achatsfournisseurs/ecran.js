@@ -13,7 +13,12 @@
 // d'agence, « + Agence », « Le fournisseur a changé d'IBAN », adresses sous les agences) : achatscommun/fiche-fournisseur.js. Elle remplace la liste ; « ← Fournisseurs » y ramène.
 // Ses lectures ne partent qu'à l'ouverture d'une fiche ; après une écriture, la fiche ET la liste sont relues.
 // Cinq états à l'écran : chargement, accès à régler (non réglé, badge à renouveler, réglages illisibles), erreur de lecture (« Réessayer »), liste vide, liste sans résultat (« Tout effacer »).
+// Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne se filtre selon son type dans la fenêtre « Filtres » (un groupe par colonne, dans l'ordre des
+// colonnes ; types communs de js/os/filtres-colonnes.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand la colonne est
+// filtrée) ; chaque colonne se trie par son en-tête ; la ligne ouvre la fiche du fournisseur (inchangé).
 import { h, icone, remplir, vider, toast, dialogue, iconeInfo, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
+import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { enteteListe, barreListe } from '../crm/barre-liste.js';
@@ -25,7 +30,7 @@ import { LIBELLE_PLUS, messageCree } from '../achatscommun/nouveau-fournisseur.j
 import { creerFicheFournisseur } from '../achatscommun/fiche-fournisseur.js';
 import { fournisseursDuVolet } from '../achatscommun/fiche-fournisseur-logique.js';
 import {
-  CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, cibleDe, criteresFournisseursActifs, ETATS_FOURNISSEUR, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects, texteResumeSuspects,
+  CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, cibleDe, colonneFiltreeFournisseur, criteresFournisseursActifs, triApresClicColonneFournisseur, valeursFournisseurs, ETATS_FOURNISSEUR, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects, texteResumeSuspects,
   lignesIban, lireTriFournisseurs, LIBELLE_ETAT_FOURNISSEUR, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr,
 } from './logique.js';
 import { lireFournisseurs, gestesIban, gestesFournisseur, donneesFiche } from './donnees.js';
@@ -63,7 +68,7 @@ function carteAcces(etat, relancer) {
     etat === 'illisible' ? bouton('Réessayer') : null);
 }
 
-/** Sélecteur « Trier par » (même rendu que celui des autres listes : menu + flèche de sens). `surChangement({ critere, sens })`. */
+/** Sélecteur « Trier par » (même rendu que celui des autres listes : menu + flèche de sens). `surChangement({ critere, sens })`. Renvoie { element, maj(critere, sens) }. */
 function selecteurTri({ options, valeur, sens, surChangement }) {
   let etat = { critere: valeur, sens };
   const menu = h('select', { class: 'champ champ-tri', 'aria-label': 'Trier par', onchange: (e) => {
@@ -75,7 +80,8 @@ function selecteurTri({ options, valeur, sens, surChangement }) {
   const fleche = h('button', { type: 'button', class: 'bouton-icone bouton-tri-sens', 'data-action': 'inverser-tri',
     onclick: () => { etat = { critere: etat.critere, sens: etat.sens === 'asc' ? 'desc' : 'asc' }; maj(); surChangement({ ...etat }); } });
   function maj() {
-    remplir(menu, options.map((o) => h('option', { value: o.id, selected: o.id === etat.critere }, `Trier par : ${o.libelle}`)));
+    // A39 : les critères « de colonne seulement » (menu: false) ne sont proposés que s'ils sont le critère courant (clic sur l'en-tête de leur colonne).
+    remplir(menu, options.filter((o) => o.menu !== false || o.id === etat.critere).map((o) => h('option', { value: o.id, selected: o.id === etat.critere }, `Trier par : ${o.libelle}`)));
     menu.value = etat.critere;
     const texte = etat.sens === 'asc' ? 'croissant' : 'décroissant';
     fleche.setAttribute('aria-label', `Sens du tri : ${texte}. Inverser le sens`);
@@ -84,22 +90,50 @@ function selecteurTri({ options, valeur, sens, surChangement }) {
     remplir(fleche, icone(etat.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 16 }));
   }
   maj();
-  return h('div', { class: 'selecteur-tri' }, menu, fleche);
+  return {
+    element: h('div', { class: 'selecteur-tri' }, menu, fleche),
+    maj: (critere, sensActuel) => { etat = { critere, sens: sensActuel }; maj(); },
+  };
 }
 
-/** Fenêtre « Filtres » : par état (plusieurs possibles). La recherche garde son propre champ. Renvoie les nouveaux critères, ou null si on ferme sans choisir. */
-async function fenetreFiltres(criteres) {
-  let etats = [...criteres.etats];
-  const corps = h('div', { class: 'pile filtres-corps' }, h('fieldset', { class: 'groupe-cases' }, h('legend', { class: 'etiquette' }, 'État'),
-    h('div', { class: 'cases' }, ETATS_FOURNISSEUR.map((e) => h('label', { class: 'case' },
-      h('input', { type: 'checkbox', checked: etats.includes(e), dataset: { cle: 'etats', valeur: e }, onchange: (ev) => { etats = ev.target.checked ? [...etats, e] : etats.filter((v) => v !== e); } }),
-      LIBELLE_ETAT_FOURNISSEUR[e])))));
+/** Colonnes du tableau, dans l'ordre : `id` = groupe de la fenêtre « Filtres », `tri` = critère de tri de l'en-tête. */
+const COLONNES = [
+  { id: 'fournisseur', libelle: 'Fournisseur', tri: 'nom' }, { id: 'iban', libelle: 'IBAN', tri: 'iban' },
+  { id: 'etat', libelle: 'État', tri: 'etat' }, { id: 'factures', libelle: 'Factures', tri: 'factures' },
+];
+
+/**
+ * Fenêtre « Filtres » (vue table, A39) : un groupe par colonne, dans l'ordre des colonnes. Fournisseur : valeurs (8 ou moins : cases en ligne ; plus : liste à cases
+ * avec « Rechercher ») ; IBAN : contient ; État : valeurs (le filtre d'avant, inchangé) ; Factures : nombre de … à …. La recherche garde son propre champ.
+ * `groupe` : colonne sur laquelle ouvrir la fenêtre (clic sur l'entonnoir de son en-tête). Renvoie les nouveaux critères, ou null si on ferme sans choisir.
+ */
+async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {}) {
+  let brouillon = { ...CRITERES_FOURNISSEURS_VIDES, ...criteres, fournisseurs: [...(criteres.fournisseurs ?? [])], etats: [...(criteres.etats ?? [])] };
+  const cocher = (cle, v, oui) => { brouillon = { ...brouillon, [cle]: oui ? [...brouillon[cle], v] : brouillon[cle].filter((x) => x !== v) }; };
+  const caseValeur = (cle, v, libelle) => h('label', { class: 'case' },
+    h('input', { type: 'checkbox', checked: brouillon[cle].includes(v), dataset: { cle, valeur: v }, onchange: (ev) => cocher(cle, v, ev.target.checked) }), libelle);
+  const corpsFournisseurs = fournisseurs.length === 0 ? h('span', { class: 'aide' }, 'Aucun pour l’instant.')
+    : !enListeDeroulante(fournisseurs.length) ? h('div', { class: 'cases' }, fournisseurs.map((v) => caseValeur('fournisseurs', v, v)))
+      : listeACases({ libelle: 'Fournisseur', options: fournisseurs.map((v) => ({ valeur: v, libelle: v })), choisis: brouillon.fournisseurs,
+        surChange: (valeurs) => { brouillon = { ...brouillon, fournisseurs: [...valeurs] }; } }).element;
+  // Factures : un nombre (le groupe commun « de … à … » écrit « € » : on retire l'unité).
+  const factures = groupeIntervalle({ type: 'montant', cle: 'factures', libelle: 'Factures', de: brouillon.facturesDe, a: brouillon.facturesA, cles: { de: 'facturesDe', a: 'facturesA' },
+    surChange: ({ de, a }) => { brouillon = { ...brouillon, facturesDe: de, facturesA: a }; } });
+  for (const u of factures.querySelectorAll('.filtre-unite')) u.remove();
+  for (const c of factures.querySelectorAll('input')) c.step = '1';
+  const corps = h('div', { class: 'pile filtres-corps' },
+    h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'fournisseur', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Fournisseur'), corpsFournisseurs),
+    groupeContient({ cle: 'iban', libelle: 'IBAN', valeur: brouillon.iban, surChange: (v) => { brouillon = { ...brouillon, iban: v }; } }),
+    h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'etat', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'État'),
+      h('div', { class: 'cases' }, ETATS_FOURNISSEUR.map((e) => caseValeur('etats', e, LIBELLE_ETAT_FOURNISSEUR[e])))),
+    factures);
   const r = await dialogue({
     titre: 'Filtres', classe: 'dialogue-formulaire dialogue-filtres', contenu: corps,
     boutons: [{ libelle: 'Tout effacer', valeur: 'effacer' }, { libelle: 'Appliquer', valeur: 'appliquer', style: 'principal' }],
+    auMontage: groupe ? () => amenerGroupe(corps, groupe) : undefined,
   });
   if (r === 'effacer') return { ...CRITERES_FOURNISSEURS_VIDES, recherche: criteres.recherche };
-  if (r === 'appliquer') return { ...criteres, etats };
+  if (r === 'appliquer') return { ...brouillon, etats: ETATS_FOURNISSEUR.filter((e) => brouillon.etats.includes(e)) };
   return null;
 }
 
@@ -174,7 +208,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     remplir(zonePastilles,
       pastillesFournisseurs(criteres).map((p) => h('span', { class: 'pastille-filtre' }, p.libelle,
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => { criteres = retirerCritereFournisseur(criteres, p); dessinerZone(); } }, icone('x', { taille: 12 })))),
-      nombreFiltresFournisseurs(criteres) > 1 ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { criteres = { ...criteres, etats: [] }; dessinerZone(); } }, 'Tout effacer') : null);
+      nombreFiltresFournisseurs(criteres) > 1 ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { criteres = { ...CRITERES_FOURNISSEURS_VIDES, recherche: criteres.recherche }; dessinerZone(); } }, 'Tout effacer') : null);
   }
 
   /** « J'ai vérifié / J'ai appelé » : LA fenêtre commune. Après un succès : message court, liste relue. Un refus est dit dans la fenêtre (qui reste ouverte). */
@@ -310,7 +344,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       return;
     }
     remplir(zone, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-fournisseurs' },
-      h('thead', {}, h('tr', {}, ['Fournisseur', 'IBAN', 'État', 'Factures'].map((t) => h('th', { scope: 'col' }, t)), h('th', { scope: 'col', class: 'col-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),
+      h('thead', {}, h('tr', {}, entetes(), h('th', { scope: 'col', class: 'col-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),
       h('tbody', {}, visibles.flatMap(ligneTableau)))));
   }
 
@@ -320,16 +354,13 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres), tri);
       if (exporterLignes(visibles)) toast('Liste téléchargée');
     } }, icone('download', { taille: 16 }), 'Exporter');
-    boutonFiltres = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: async () => {
-      const c = await fenetreFiltres(criteres);
-      if (c) { criteres = c; dessinerZone(); }
-    } });
+    boutonFiltres = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: () => { void ouvrirFiltres(null); } });
     zonePastilles = h('div', { class: 'pastilles-actives' });
     avis = h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-lecture' }, hidden: !message }, message || '');
-    const choixTri = selecteurTri({ options: CRITERES_TRI_FOURNISSEURS, valeur: tri.critere, sens: tri.sens, surChangement: (t) => { tri = t; ecrirePreference(PREFERENCE_TRI, `${t.critere}:${t.sens}`); dessinerZone(); } });
+    choixTri = selecteurTri({ options: CRITERES_TRI_FOURNISSEURS, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri(t) });
     const b = barreListe({
       recherche: { placeholder: 'Rechercher un fournisseur', libelleAria: 'Rechercher un fournisseur', valeur: criteres.recherche, surSaisie: (v) => { criteres = { ...criteres, recherche: v }; dessinerZone(); } },
-      elements: { filtres: boutonFiltres, pastilles: zonePastilles }, tri: choixTri,
+      elements: { filtres: boutonFiltres, pastilles: zonePastilles }, tri: choixTri.element,
     });
     barre = b.element; champRecherche = b.champ;
     cadre = h('section', { class: 'carte-section cadre-suspects', 'aria-label': TITRE_SUSPECTS, dataset: { role: 'cadre-suspects' }, hidden: true });
@@ -339,6 +370,25 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     remplir(page, entete(compteur, [boutonExport, blocPlus()]), avis, cadre, barre, zone, vueFiche);
     dessinerZone();
   }
+
+  // ---- A39 (vue table) : tri par l'en-tête, entonnoir par colonne, fenêtre « Filtres » ouverte sur le groupe d'une colonne.
+  let choixTri = null;
+  function changerTri(t) {
+    tri = { critere: t.critere, sens: t.sens };
+    ecrirePreference(PREFERENCE_TRI, `${tri.critere}:${tri.sens}`);
+    choixTri?.maj(tri.critere, tri.sens);
+    dessinerZone();
+  }
+  async function ouvrirFiltres(groupe) {
+    const c = await fenetreFiltres(criteres, { groupe: typeof groupe === 'string' ? groupe : null, fournisseurs: valeursFournisseurs(toutes) });
+    if (c && vivant) { criteres = c; dessinerZone(); }
+  }
+  /** Chaque en-tête : le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe de la colonne. */
+  const entetes = () => COLONNES.map((c) => h('th', { scope: 'col', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.tri ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
+    h('div', { class: 'entete-colonne' },
+      h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => changerTri(triApresClicColonneFournisseur(tri, c.tri)) },
+        c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
+      entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeFournisseur(criteres, c.id), auClic: (colonne) => { void ouvrirFiltres(colonne); } }))));
 
   // ---- A53 : la fiche d'un fournisseur, ouverte par un clic sur son nom. C'est LA fiche commune des Achats (achatscommun/fiche-fournisseur.js), branchée ici sur
   // ses propres lectures (achatscommun/fiche-fournisseur-donnees.js, par ./donnees.js). Trois cas : chargement, erreur (« Réessayer »), fiche introuvable.

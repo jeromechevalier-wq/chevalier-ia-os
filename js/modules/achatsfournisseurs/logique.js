@@ -157,11 +157,43 @@ export const cibleDe = (f, l) => cibleIban(f, l);
 
 // ------------------------------------------------------------------ filtres, recherche
 
-export const CRITERES_FOURNISSEURS_VIDES = Object.freeze({ recherche: '', etats: [] });
-export const nombreFiltresFournisseurs = (c) => c.etats.length;
+// Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau se filtre selon son type, dans la fenêtre « Filtres », un groupe par colonne,
+// dans l'ordre des colonnes : Fournisseur (valeurs), IBAN (contient), État (valeurs : le filtre d'avant, gardé tel quel), Factures (nombre, de … à …).
+export const CRITERES_FOURNISSEURS_VIDES = Object.freeze({ recherche: '', fournisseurs: [], iban: '', etats: [], facturesDe: '', facturesA: '' });
+
+const plein = (v) => typeof v === 'string' && v.trim() !== '';
+
+/** Nombre entier saisi dans un filtre « de … à … » (« 3 », « 1 000 ») ou null s'il ne se lit pas. */
+export function nombreSaisi(texte) {
+  if (!plein(texte)) return null;
+  const n = Number(String(texte).replace(/[\s  ]/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Nom du fournisseur tel que le filtre « Fournisseur » le propose (un fournisseur sans nom a un libellé, jamais une case vide). */
+export const TEXTE_SANS_NOM = 'Fournisseur sans nom';
+export const nomFiltreFournisseur = (f) => f.nom?.trim() || TEXTE_SANS_NOM;
+
+/** Valeurs proposées dans le groupe « Fournisseur » : celles qui existent vraiment, triées sans accents. */
+export const valeursFournisseurs = (fournisseurs) => [...new Set(fournisseurs.map(nomFiltreFournisseur))].sort((a, b) => normaliser(a).localeCompare(normaliser(b), 'fr'));
+
+/** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ). Un critère absent (ancienne forme) compte pour rien. */
+export const nombreFiltresFournisseurs = (c) => (c.fournisseurs?.length ?? 0) + (plein(c.iban) ? 1 : 0) + (c.etats?.length ?? 0)
+  + [c.facturesDe, c.facturesA].filter((v) => nombreSaisi(v) !== null).length;
 export const criteresFournisseursActifs = (c) => nombreFiltresFournisseurs(c) > 0 || normaliser(c.recherche) !== '';
 
 const sansEspaces = (t) => String(t ?? '').replace(/\s+/g, '').toLowerCase();
+
+/** Colonne du tableau → vrai quand un filtre est posé sur elle (l'entonnoir de l'en-tête est alors en couleur). */
+export function colonneFiltreeFournisseur(c, colonne) {
+  switch (colonne) {
+    case 'fournisseur': return (c.fournisseurs?.length ?? 0) > 0;
+    case 'iban': return plein(c.iban);
+    case 'etat': return (c.etats?.length ?? 0) > 0;
+    case 'factures': return nombreSaisi(c.facturesDe) !== null || nombreSaisi(c.facturesA) !== null;
+    default: return false;
+  }
+}
 
 /** Recherche : nom, SIREN ou un de ses IBAN, avec ou sans espaces. Chaque mot saisi doit se trouver quelque part (sans casse ni accents), ou toute la saisie dans un IBAN. */
 export function correspondRechercheFournisseur(f, recherche) {
@@ -173,17 +205,42 @@ export function correspondRechercheFournisseur(f, recherche) {
   return q.split(/\s+/).filter(Boolean).every((m) => texte.includes(m));
 }
 
-/** Filtre par état : l'état du fournisseur (celui de sa pastille). */
+/**
+ * Un filtre par colonne, puis la recherche. Fournisseur : son nom (plusieurs possibles) ; IBAN : un de ses IBAN contient le texte (avec ou sans espaces ; un fournisseur
+ * sans IBAN ne passe pas) ; État : l'état du fournisseur (celui de sa pastille) ; Factures : son nombre de factures, bornes comprises (inconnu : ne passe pas).
+ */
 export function filtrerFournisseurs(fournisseurs, c) {
-  return fournisseurs.filter((f) => (c.etats.length === 0 || c.etats.includes(f.etat)) && correspondRechercheFournisseur(f, c.recherche));
+  const iban = sansEspaces(c.iban);
+  const de = nombreSaisi(c.facturesDe);
+  const a = nombreSaisi(c.facturesA);
+  return fournisseurs.filter((f) => {
+    if ((c.fournisseurs?.length ?? 0) > 0 && !c.fournisseurs.includes(nomFiltreFournisseur(f))) return false;
+    if (iban && !f.ibans.some((x) => sansEspaces(x.iban).includes(iban))) return false;
+    if ((c.etats?.length ?? 0) > 0 && !c.etats.includes(f.etat)) return false;
+    if (de !== null || a !== null) {
+      if (f.nbFactures === null || f.nbFactures === undefined) return false;
+      if ((de !== null && f.nbFactures < de) || (a !== null && f.nbFactures > a)) return false;
+    }
+    return correspondRechercheFournisseur(f, c.recherche);
+  });
 }
 
-/** Pastilles des filtres actifs : [{ cle: 'etat', valeur, libelle }]. */
+/** Pastilles des filtres actifs, dans l'ordre des colonnes : [{ cle, valeur, libelle }]. */
 export function pastillesFournisseurs(c) {
-  return c.etats.map((e) => ({ cle: 'etat', valeur: e, libelle: `État : ${LIBELLE_ETAT_FOURNISSEUR[e]}` }));
+  return [
+    ...(c.fournisseurs ?? []).map((v) => ({ cle: 'fournisseur', valeur: v, libelle: `Fournisseur : ${v}` })),
+    ...(plein(c.iban) ? [{ cle: 'iban', valeur: c.iban, libelle: `IBAN contient « ${c.iban.trim()} »` }] : []),
+    ...(c.etats ?? []).map((e) => ({ cle: 'etat', valeur: e, libelle: `État : ${LIBELLE_ETAT_FOURNISSEUR[e]}` })),
+    ...(nombreSaisi(c.facturesDe) !== null ? [{ cle: 'facturesDe', valeur: c.facturesDe, libelle: `Au moins ${nombreSaisi(c.facturesDe)} facture${nombreSaisi(c.facturesDe) > 1 ? 's' : ''}` }] : []),
+    ...(nombreSaisi(c.facturesA) !== null ? [{ cle: 'facturesA', valeur: c.facturesA, libelle: `Au plus ${nombreSaisi(c.facturesA)} facture${nombreSaisi(c.facturesA) > 1 ? 's' : ''}` }] : []),
+  ];
 }
 export function retirerCritereFournisseur(c, p) {
-  return { ...c, etats: c.etats.filter((e) => e !== p.valeur) };
+  switch (p.cle) {
+    case 'fournisseur': return { ...c, fournisseurs: (c.fournisseurs ?? []).filter((v) => v !== p.valeur) };
+    case 'iban': case 'facturesDe': case 'facturesA': return { ...c, [p.cle]: '' };
+    default: return { ...c, etats: (c.etats ?? []).filter((e) => e !== p.valeur) };
+  }
 }
 
 // ------------------------------------------------------------------ tri
@@ -193,7 +250,16 @@ export const CRITERES_TRI_FOURNISSEURS = Object.freeze([
   { id: 'nom', libelle: 'Nom', sens: 'asc' },
   { id: 'factures', libelle: 'Nombre de factures', sens: 'desc' },
   { id: 'derniere', libelle: 'Dernière facture', sens: 'desc' },
+  // A39 : critères de colonne seulement (absents du menu « Trier par », sauf quand ils sont le critère courant). État : le plus à risque d'abord.
+  { id: 'iban', libelle: 'IBAN', sens: 'asc', menu: false },
+  { id: 'etat', libelle: 'État', sens: 'asc', menu: false },
 ]);
+
+/** Clic sur l'en-tête d'une colonne : le même critère inverse le sens ; un autre critère prend son sens de départ. */
+export function triApresClicColonneFournisseur(tri, critere) {
+  if (tri.critere === critere) return { critere, sens: tri.sens === 'asc' ? 'desc' : 'asc' };
+  return { critere, sens: CRITERES_TRI_FOURNISSEURS.find((c) => c.id === critere)?.sens ?? 'asc' };
+}
 export const TRI_FOURNISSEURS_DEFAUT = Object.freeze({ critere: 'defaut', sens: 'asc' });
 
 /** Relit le tri mémorisé « critere:sens » ; tout ce qui est inconnu redonne le tri par défaut. */
@@ -210,10 +276,12 @@ export function trierFournisseurs(lignes, tri) {
       case 'nom': return l.nom?.trim() ? normaliser(l.nom) : null;
       case 'factures': return l.nbFactures;
       case 'derniere': return l.derniere;
+      case 'iban': return l.montre?.iban ?? null;
+      case 'etat': return l.etat ? rangEtat(l.etat) : null; // sans IBAN : en dernier
       default: return null;
     }
   };
-  if (!['nom', 'factures', 'derniere'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
+  if (!['nom', 'factures', 'derniere', 'iban', 'etat'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
   return lignes
     .map((l, i) => ({ l, i, k: cle(l) }))
     .sort((a, b) => {

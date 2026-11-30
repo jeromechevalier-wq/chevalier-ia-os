@@ -28,7 +28,8 @@ export function selecteurTri({ options, valeur, sens, surChangement }) {
     onclick: () => { etat = { critere: etat.critere, sens: etat.sens === 'asc' ? 'desc' : 'asc' }; maj(etat.critere, etat.sens); surChangement({ ...etat }); } });
   function maj(critere, sensActuel) {
     etat = { critere, sens: sensActuel };
-    remplir(menu, options.map((o) => h('option', { value: o.id, selected: o.id === critere }, `Trier par : ${o.libelle}`)));
+    // A39 : les critères « de colonne seulement » (menu: false) ne sont proposés que s'ils sont le critère courant (clic sur l'en-tête de leur colonne).
+    remplir(menu, options.filter((o) => o.menu !== false || o.id === critere).map((o) => h('option', { value: o.id, selected: o.id === critere }, `Trier par : ${o.libelle}`)));
     menu.value = critere;
     const texte = sensActuel === 'asc' ? 'croissant' : 'décroissant';
     fleche.setAttribute('aria-label', `Sens du tri : ${texte}. Inverser le sens`);

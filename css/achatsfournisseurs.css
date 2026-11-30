@@ -47,8 +47,13 @@
 .cadre-suspects-texte { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; overflow-wrap: anywhere; }
 .cadre-suspects-texte p { margin: 0; }
 .cadre-suspects-raison { color: var(--retard); font-size: var(--fs-petit); }
+/* A39 (vue table) : chaque en-tête porte sa flèche de tri et son entonnoir. */
+.tableau-fournisseurs th[aria-sort='ascending'] .tri, .tableau-fournisseurs th[aria-sort='descending'] .tri { color: var(--texte); }
 @media (max-width: 767px) {
-  .tableau-fournisseurs thead { display: none; } /* les en-têtes ne trient pas ici : le tri passe par la barre, pas de pastilles trompeuses */
+  /* A39 : sur téléphone les en-têtes restent visibles et cliquables (pastilles d'une rangée défilante, comme Factures) : ils trient et filtrent par colonne.
+     Le texte caché de l'en-tête « Actions » (sr-only, position absolue) reste dans la rangée, sinon il élargit la page. */
+  .tableau-fournisseurs thead th { position: relative; }
+  .tableau-fournisseurs th.col-actions { width: auto; }
   .tableau-fournisseurs .col-iban { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
   .page-fournisseurs .iban-complet { white-space: normal; overflow-wrap: anywhere; }
   .tableau-fournisseurs tr.ligne-ibans, .tableau-fournisseurs tr.ligne-ibans > td { display: block; }

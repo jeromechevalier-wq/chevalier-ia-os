@@ -8,13 +8,17 @@
 // Filtre « Rapprochés » seul : une ligne par association (article interne) au lieu d'une ligne par article de fournisseur.
 //
 // L'écran est construit une fois ; `maj()` met à jour ce qui change (compteur, filtres, tableau, barre d'action) sans toucher au champ de recherche (le focus ne saute jamais).
+// Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau affiché (une ligne par article, ou l'onglet « Rapprochés ») se filtre selon son type
+// dans « Filtres » (filtres.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand elle est filtrée) ; chaque colonne se trie
+// par son en-tête (re-clic = sens inverse). Pas de bouton « + » (table reflet, A36) : rien n'est ajouté.
 import { h, icone, remplir, vider, toast } from '../../os/ui.js';
+import { entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { barreListe, enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import {
-  CODES_A_RELIRE, construireListe, CRITERES_ARTICLES_VIDES, CRITERES_TRI_ARTICLES, DUREE_ANNULATION_MS, erreurEtatChange, estDefaireGroupeIndisponible, executerEnSerie, planDefaireGroupe, filtrerArticles, fournisseursDe, lignesAssociations,
+  CODES_A_RELIRE, colonneFiltreeArticle, construireListe, CRITERES_ARTICLES_VIDES, triApresClicColonneArticle, CRITERES_TRI_ARTICLES, DUREE_ANNULATION_MS, erreurEtatChange, estDefaireGroupeIndisponible, executerEnSerie, planDefaireGroupe, filtrerArticles, fournisseursDe, lignesAssociations,
   messageAnnulationDissociationImpossible, messageAnnulationGroupe, messageErreur, messageRefusAnnule, nombreFiltresArticles, pastillesArticles, peutReprendre, resultatClic, retirerPastille,
   statistiquesLignes, texteAucunResultat, TEXTE_ANNULATION_DISSOCIATION_CHANGE, TEXTE_DISSOCIE_ANNULABLE, TEXTE_REFUSEES_INDISPONIBLES, TEXTE_TRONQUE, TEXTE_VIDE, MESSAGE_DISSOCIATION_ANNULEE,
   texteCompteur, texteRefusAnnulable, badgePastilleAssociation, textePastilleAssociation, textePrixAssociation, texteReferencesAssociation, texteSuggestionRefusee, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
@@ -33,6 +37,16 @@ export const TITRE = 'Articles';
 export const EXPLICATION = 'Relie chaque article de tes fournisseurs à ton article interne, avec un coefficient. Un rapprochement relie au moins deux articles (de préférence de fournisseurs différents) pour comparer leurs prix : une suggestion de l’IA est toujours un groupe, à vérifier puis à valider. Un article sans équivalent reste seul, avec son propre prix.';
 
 const ICONES_ETAT = { connecte: 'circle-check', 'non-regle': 'link', reconnexion: 'triangle-alert', illisible: 'triangle-alert' };
+
+/** A39 : colonnes de chaque tableau (après la case à cocher), dans l'ordre : `id` = groupe de la fenêtre « Filtres », `tri` = critère de tri de l'en-tête. */
+const COLONNES_ARTICLES = [
+  { id: 'article', libelle: 'Article du fournisseur', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseur', tri: 'fournisseur' },
+  { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
+];
+const COLONNES_ASSOCIATIONS = [
+  { id: 'article', libelle: 'Article interne', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseurs', tri: 'fournisseur' },
+  { id: 'prix', libelle: 'Prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
+];
 
 /** Carte d'état de l'accès (même rendu que celui des autres écrans Achats) quand la base n'est pas prête. `relancer(forcer)` relit l'accès. */
 function carteEtat(zone, etat, relancer) {
@@ -86,8 +100,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   const groupeRapides = h('div', { class: 'filtres-rapides', role: 'group', 'aria-label': 'Filtrer les articles' });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
   const selecteurTri = h('select', { class: 'champ champ-tri', 'aria-label': 'Trier par', dataset: { role: 'tri' },
-    onchange: (e) => { const c = CRITERES_TRI_ARTICLES.find((x) => x.id === e.target.value); if (c) { tri = { critere: c.id, sens: c.sens }; maj(); } } },
-  CRITERES_TRI_ARTICLES.map((o) => h('option', { value: o.id }, `Trier par : ${o.libelle}`)));
+    onchange: (e) => { const c = CRITERES_TRI_ARTICLES.find((x) => x.id === e.target.value); if (c) { tri = { critere: c.id, sens: c.sens }; maj(); } } });
   const boutonSens = h('button', { type: 'button', class: 'bouton-icone bouton-tri-sens', dataset: { action: 'sens-tri' }, onclick: () => { tri = { critere: tri.critere, sens: tri.sens === 'asc' ? 'desc' : 'asc' }; maj(); } });
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher un article', libelleAria: 'Rechercher un article', surSaisie: (v) => { criteres = { ...criteres, recherche: v }; maj(); } },
@@ -141,10 +154,13 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     remplir(groupeRapides, FILTRES_RAPIDES.map((f) => h('button', { type: 'button', class: 'filtre-rapide', 'aria-pressed': String(actif === f.id), dataset: { filtre: f.id },
       onclick: () => { criteres = appliquerFiltreRapide(criteres, f.id); maj(); } },
     f.etincelle ? icone('sparkles', { taille: 14 }) : null, f.libelle, h('span', { class: 'filtre-rapide-nombre' }, String(comptes[f.id])))));
-    const pastilles = pastillesArticles(criteres).filter((p) => actif === null || p.cle !== 'etats');
+    const parAssociation = vueAssociationsActive(criteres);
+    const pastilles = pastillesArticles(criteres, parAssociation).filter((p) => actif === null || p.cle !== 'etats');
     remplir(zonePastilles, pastilles.map((p) => h('span', { class: 'pastille-filtre', dataset: { pastille: `${p.cle}-${p.valeur}` } }, p.libelle,
       h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => { criteres = retirerPastille(criteres, p); maj(); } }, icone('x', { taille: 12 })))),
-    pastilles.length > 1 ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { criteres = { ...criteres, etats: [], fournisseurs: [] }; maj(); } }, 'Tout effacer') : null);
+    pastilles.length > 1 ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { criteres = { ...CRITERES_ARTICLES_VIDES, recherche: criteres.recherche }; maj(); } }, 'Tout effacer') : null);
+    // A39 : les critères « de colonne seulement » (menu: false) ne sont proposés que s'ils sont le critère courant (clic sur l'en-tête de leur colonne).
+    remplir(selecteurTri, CRITERES_TRI_ARTICLES.filter((o) => o.menu !== false || o.id === tri.critere).map((o) => h('option', { value: o.id }, `Trier par : ${o.libelle}`)));
     selecteurTri.value = tri.critere;
     const croissant = tri.sens === 'asc';
     boutonSens.title = `Sens du tri : ${croissant ? 'croissant' : 'décroissant'}`;
@@ -153,7 +169,6 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
 
     // Tableau : une ligne par association (filtre « Rapprochés » seul) ou une ligne par article.
     const lignes = affiches();
-    const parAssociation = vueAssociationsActive(criteres);
     const associations = parAssociation ? lignesAssociations(toute, criteres, tri) : [];
     const nb = parAssociation ? associations.length : lignes.length;
     zoneVide.hidden = nb > 0;
@@ -164,11 +179,22 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     majBarreAction();
   }
 
+  /**
+   * A39 : en-têtes d'un tableau. Chaque en-tête porte le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe
+   * de la colonne (en couleur quand la colonne est filtrée). Cliquer l'entonnoir ne trie pas.
+   */
+  function entetes(colonnes, parAssociation) {
+    return colonnes.map((c) => h('th', { scope: 'col', class: c.classe ?? '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.tri ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
+      h('div', { class: 'entete-colonne' },
+        h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => { tri = triApresClicColonneArticle(tri, c.tri); maj(); } },
+          c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
+        entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeArticle(criteres, c.id, parAssociation), auClic: (colonne) => { void ouvrirLesFiltres(colonne); } }))));
+  }
+
   function tableauArticles(lignes, toute) {
     const tailles = taillesGroupes(toute), taillesSuggestions = taillesAvecSuggestions(toute);
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique' },
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), h('th', { scope: 'col' }, 'Article du fournisseur'), h('th', { scope: 'col' }, 'Fournisseur'),
-        h('th', { scope: 'col', class: 'col-montant' }, 'Dernier prix HT'), h('th', { scope: 'col' }, 'Rapprochement'))),
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), entetes(COLONNES_ARTICLES, false))),
       h('tbody', {}, lignes.map((x) => {
         const id = x.article.id;
         const coche = selection.includes(id);
@@ -195,8 +221,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
 
   function tableauAssociations(associations, toute) {
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique tableau-associations' },
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), h('th', { scope: 'col' }, 'Article interne'), h('th', { scope: 'col' }, 'Fournisseurs'),
-        h('th', { scope: 'col', class: 'col-montant' }, 'Prix HT'), h('th', { scope: 'col' }, 'Rapprochement'))),
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), entetes(COLONNES_ASSOCIATIONS, true))),
       h('tbody', {}, associations.map((l) => h('tr', { class: 'ligne-liste ligne-statique ligne-association', dataset: { association: l.referenceId }, tabIndex: 0, 'aria-label': `Ouvrir l’association : ${l.nom}`,
         onclick: surOuverture(() => ouvrirLigneAssociation(l, toute)), onkeydown: surOuverture(() => ouvrirLigneAssociation(l, toute)) },
         h('td', { class: 'cellule-coche', 'aria-hidden': 'true' }),
@@ -266,8 +291,8 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     else if (analyse.type === 'rapprocher') ouvrirLaFenetre(null, analyse.libres);
   }
 
-  async function ouvrirLesFiltres() {
-    const nouveaux = await ouvrirFiltres({ criteres, fournisseurs: fournisseursDe(liste()) });
+  async function ouvrirLesFiltres(groupe = null) {
+    const nouveaux = await ouvrirFiltres({ criteres, fournisseurs: fournisseursDe(liste()), parAssociation: vueAssociationsActive(criteres), groupe: typeof groupe === 'string' ? groupe : null });
     if (nouveaux && vivant) { criteres = nouveaux; maj(); }
   }
 

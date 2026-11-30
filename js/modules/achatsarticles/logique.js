@@ -286,8 +286,45 @@ export function construireListe(articles, rapprochements, references, stats,
   })
 }
 
-export const CRITERES_ARTICLES_VIDES = { recherche: '', etats: [], fournisseurs: [] }
-export const nombreFiltresArticles = (c) => c.etats.length + c.fournisseurs.length
+// Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau affiché se filtre selon son type, dans la fenêtre « Filtres », un groupe par colonne.
+//  - une ligne par article : Article du fournisseur (contient), Fournisseur (valeurs), Dernier prix HT (de … à …), Rapprochement (valeurs : l'État d'avant, gardé tel quel) ;
+//  - « Rapprochés » (une ligne par article interne) : Article interne (contient), Fournisseurs (valeurs), Prix HT (de … à …, sur les prix ramenés), Rapprochement (Groupe / Seul).
+// « article » et « prix » servent aux deux tableaux (le filtre suit quand on change d'onglet) ; « tailles » (Groupe / Seul) ne sert qu'au tableau « Rapprochés ».
+export const CRITERES_ARTICLES_VIDES = { recherche: '', etats: [], fournisseurs: [], article: '', prixDe: '', prixA: '', tailles: [] }
+const plein = (v) => typeof v === 'string' && v.trim() !== ''
+/** Montant saisi dans un filtre « de … à … » (« 100 », « 100,50 », « 1 000 ») ou null s'il ne se lit pas. */
+export function montantSaisi(texte) {
+  if (!plein(texte)) return null
+  const n = Number(String(texte).replace(/[\s  ]/g, '').replace(',', '.'))
+  return Number.isFinite(n) ? n : null
+}
+/** Valeurs du filtre « Rapprochement » du tableau « Rapprochés » : un groupe (2 articles ou plus) ou un article seul. */
+export const TAILLES_ASSOCIATION = [{ id: 'groupe', libelle: 'Groupe' }, { id: 'seul', libelle: 'Seul' }]
+/** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ). Un critère absent (ancienne forme) compte pour rien. */
+export const nombreFiltresArticles = (c) => (c.etats?.length ?? 0) + (c.fournisseurs?.length ?? 0) + (plein(c.article) ? 1 : 0)
+  + [c.prixDe, c.prixA].filter((v) => montantSaisi(v) !== null).length + (c.tailles?.length ?? 0)
+/** Vrai quand `prix` est dans les bornes saisies (comprises) ; un prix absent ne passe pas une borne posée. */
+function prixDansBornes(prix, c) {
+  const de = montantSaisi(c.prixDe), a = montantSaisi(c.prixA)
+  if (de === null && a === null) return true
+  if (prix === null || prix === undefined || !Number.isFinite(prix)) return false
+  return (de === null || prix >= de) && (a === null || prix <= a)
+}
+/** Colonne du tableau affiché → vrai quand un filtre est posé sur elle (l'entonnoir de l'en-tête est alors en couleur). `parAssociation` : tableau « Rapprochés ». */
+export function colonneFiltreeArticle(c, colonne, parAssociation = false) {
+  switch (colonne) {
+    case 'article': return plein(c.article)
+    case 'fournisseur': return (c.fournisseurs?.length ?? 0) > 0
+    case 'prix': return montantSaisi(c.prixDe) !== null || montantSaisi(c.prixA) !== null
+    case 'rapprochement': return parAssociation ? (c.tailles?.length ?? 0) > 0 : (c.etats?.length ?? 0) > 0
+    default: return false
+  }
+}
+/** Clic sur l'en-tête d'une colonne : le même critère inverse le sens ; un autre critère prend son sens de départ. */
+export function triApresClicColonneArticle(tri, critere) {
+  if (tri.critere === critere) return { critere, sens: tri.sens === 'asc' ? 'desc' : 'asc' }
+  return { critere, sens: CRITERES_TRI_ARTICLES.find((c) => c.id === critere)?.sens ?? 'asc' }
+}
 
 /** Filtres combinés (« ou » dans un groupe, « et » entre groupes ; rien de coché = tout) et recherche sans accents ni casse, mot par mot. Un espace au début de la saisie force le premier mot à commencer un mot du texte, un espace à la fin force le dernier mot à finir un mot du texte (les deux = mot entier) ; la ponctuation sépare les mots. */
 export function filtrerArticles(liste, c) {
@@ -295,9 +332,13 @@ export function filtrerArticles(liste, c) {
   const debut = /^\s/.test(c.recherche) && mots.length > 0
   const fin = /\s$/.test(c.recherche) && mots.length > 0
   const bornes = debut || fin
+  const article = normaliser(c.article)
   return liste.filter((x) => {
-    if (c.etats.length && !c.etats.includes(x.etat)) return false
-    if (c.fournisseurs.length && !c.fournisseurs.includes(x.fournisseur)) return false
+    if (c.etats?.length && !c.etats.includes(x.etat)) return false
+    if (c.fournisseurs?.length && !c.fournisseurs.includes(x.fournisseur)) return false
+    // A39 : colonne « Article du fournisseur » (désignation, référence, unité) et colonne « Dernier prix HT ».
+    if (article && !normaliser(`${x.article.designation} ${x.article.reference ?? ''} ${x.article.unite ?? ''}`).includes(article)) return false
+    if (!prixDansBornes(x.stats.dernierPrix, c)) return false
     if (!mots.length) return true
     const texte = normaliser(`${x.fournisseur} ${x.article.designation} ${x.article.reference ?? ''} ${x.article.unite ?? ''} ${x.reference?.nom ?? ''} ${x.referenceRefusee?.nom ?? ''}`)
     if (!bornes) return mots.every((m) => texte.includes(m))
@@ -312,14 +353,25 @@ export function filtrerArticles(liste, c) {
 export const fournisseursDe = (liste) =>
   [...new Set(liste.map((x) => x.fournisseur))].sort((a, b) => normaliser(a).localeCompare(normaliser(b), 'fr'))
 
-export function pastillesArticles(c) {
+/** Pastilles des filtres actifs. `parAssociation` : tableau « Rapprochés » (la pastille « Groupe / Seul » n'existe que là, comme sa colonne). */
+export function pastillesArticles(c, parAssociation = false) {
+  const prix = (v) => eurosPrix(montantSaisi(v))
   return [
-    ...c.etats.map((e) => ({ cle: 'etats', valeur: e, libelle: libelleEtatFiltre(e) })),
-    ...c.fournisseurs.map((f) => ({ cle: 'fournisseurs', valeur: f, libelle: f })),
-]
+    ...(c.etats ?? []).map((e) => ({ cle: 'etats', valeur: e, libelle: libelleEtatFiltre(e) })),
+    ...(c.fournisseurs ?? []).map((f) => ({ cle: 'fournisseurs', valeur: f, libelle: f })),
+    ...(plein(c.article) ? [{ cle: 'article', valeur: c.article, libelle: `Article contient « ${c.article.trim()} »` }] : []),
+    ...(montantSaisi(c.prixDe) !== null ? [{ cle: 'prixDe', valeur: c.prixDe, libelle: `Prix à partir de ${prix(c.prixDe)}` }] : []),
+    ...(montantSaisi(c.prixA) !== null ? [{ cle: 'prixA', valeur: c.prixA, libelle: `Prix jusqu’à ${prix(c.prixA)}` }] : []),
+    ...(parAssociation ? (c.tailles ?? []).map((t) => ({ cle: 'tailles', valeur: t, libelle: `Rapprochement : ${TAILLES_ASSOCIATION.find((x) => x.id === t)?.libelle ?? t}` })) : []),
+  ]
 }
 export function retirerPastille(c, p) {
-  return p.cle === 'etats' ? { ...c, etats: c.etats.filter((e) => e !== p.valeur) } : { ...c, fournisseurs: c.fournisseurs.filter((f) => f !== p.valeur) }
+  switch (p.cle) {
+    case 'etats': return { ...c, etats: c.etats.filter((e) => e !== p.valeur) }
+    case 'tailles': return { ...c, tailles: (c.tailles ?? []).filter((t) => t !== p.valeur) }
+    case 'article': case 'prixDe': case 'prixA': return { ...c, [p.cle]: '' }
+    default: return { ...c, fournisseurs: c.fournisseurs.filter((f) => f !== p.valeur) }
+  }
 }
 
 export const CRITERES_TRI_ARTICLES = [
@@ -327,6 +379,8 @@ export const CRITERES_TRI_ARTICLES = [
   { id: 'designation', libelle: 'Désignation', sens: 'asc' },
   { id: 'lignes', libelle: 'Nombre de lignes', sens: 'desc' },
   { id: 'prix', libelle: 'Dernier prix', sens: 'desc' },
+  // A39 : critère de colonne seulement (« Rapprochement »), absent du menu « Trier par » sauf quand il est le critère courant.
+  { id: 'etat', libelle: 'Rapprochement', sens: 'asc', menu: false },
 ]
 /** Liste unique de tous les articles (décision du 24/11/2026) : plus de tri « État » dans le menu ; l'ordre de départ est alphabétique. Le critère 'etat' reste accepté par trierArticles (tests). */
 export const TRI_ARTICLES_DEFAUT = { critere: 'designation', sens: 'asc' }
@@ -400,15 +454,26 @@ export function regrouperParAssociation(liste) {
  * (`filtrerArticles`, qui garde seulement les articles « Rapprochés ») ; la ligne montre ensuite TOUS ses articles. Triée par le même menu que la liste.
  */
 export function lignesAssociations(liste, c, tri) {
-  const retenues = new Set(filtrerArticles(liste, c).filter((x) => x.etat === 'valide' && x.reference).map((x) => (x.reference).id))
+  // A39 : « article » et « prix » portent ici sur les colonnes de CE tableau (nom de l'article interne, prix ramenés) : ils sont appliqués après le regroupement.
+  const retenues = new Set(filtrerArticles(liste, { ...c, article: '', prixDe: '', prixA: '' }).filter((x) => x.etat === 'valide' && x.reference).map((x) => (x.reference).id))
   // A58 : une ligne de la vue « Rapprochés » ne compte que les articles VALIDÉS (une suggestion en attente ne change ni « Groupe · N » ni les prix).
   const membres = liste.filter((x) => x.etat === 'valide' && x.reference && retenues.has(x.reference.id))
   const s = tri.sens === 'asc' ? 1 : -1
   const texte = (a, b) => normaliser(a).localeCompare(normaliser(b), 'fr')
   const departage = (a, b) => texte(a.nom, b.nom) || a.referenceId.localeCompare(b.referenceId)
   const lignes = (l) => l.articles.reduce((n, x) => n + x.stats.nbLignes, 0)
-  return regrouperParAssociation(membres).sort((a, b) => {
+  const article = normaliser(c.article)
+  const tailles = c.tailles ?? []
+  const garder = (l) => {
+    if (article && !normaliser(`${l.nom} ${l.references.join(' ')}`).includes(article)) return false
+    if ((montantSaisi(c.prixDe) !== null || montantSaisi(c.prixA) !== null)
+      && !l.articles.some((x) => prixDansBornes(prixRamene(x.stats.dernierPrix, x.rapprochement?.coefficient ?? null), c))) return false
+    if (tailles.length && !tailles.includes(l.nb > 1 ? 'groupe' : 'seul')) return false
+    return true
+  }
+  return regrouperParAssociation(membres).filter(garder).sort((a, b) => {
     switch (tri.critere) {
+      case 'etat': return s * (a.nb - b.nb) || departage(a, b)
       case 'fournisseur': return s * texte(a.fournisseurs[0] ?? '', b.fournisseurs[0] ?? '') || departage(a, b)
       case 'lignes': return s * (lignes(a) - lignes(b)) || departage(a, b)
       case 'prix': {
