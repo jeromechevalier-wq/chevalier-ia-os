@@ -1,6 +1,6 @@
 // Page « Examiner » d'une facture (module Achats « Factures », PR 8b) : le PDF à gauche, les champs, les lignes, « Nos contrôles », le score de confiance, le message de l'expéditeur et la décision à droite.
 // Sur téléphone : une page à la fois (deux onglets, « Facture » et « Vérifications »), jamais de défilement horizontal.
-// LECTURES : seulement par le client de la base (donnees-examiner.js) ; ÉCRITURES (accepter, refuser, créer une agence, archiver, rouvrir, relier) : seulement par la couche des actions métier ; n8n garde les règles.
+// LECTURES : seulement par le client de la base (donnees-examiner.js) ; ÉCRITURES (accepter, refuser, créer une agence, archiver, rouvrir, relier, changer de chantier) : seulement par la couche des actions métier ; n8n garde les règles.
 // Une lecture porte un numéro : la réponse d'une lecture plus récente (ou d'un écran quitté) est ignorée. La page est relue après chaque écriture. Trois cas partout : chargement, cas vide (facture introuvable), cas d'erreur avec « Réessayer ».
 import { h, icone, remplir, confirmer, toast, lirePreference, ecrirePreference, champIntelligent } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
@@ -17,10 +17,11 @@ import { identiteEspace } from '../achatscommun/identite-espace.js';
 import { scoreConfiance } from './score.js';
 import { preparerMessage, courrielAffichable, champOuTiret } from './courriel.js';
 import { alerteNomFournisseur, offreRouverture, offreLiaison, construireCorps, motifValide, MOTIF_MIN, MESSAGE_ROUVERTE, MESSAGE_RELIEE, CODES_LIAISON_PERIMEE,
-  LIBELLE_AUCUN_CHANTIER, AIDE_SANS_CHANTIER, PHRASE_ARCHIVEE, PHRASE_LIAISON_ARCHIVEE, TEXTE_CONFIRMATION } from './decision.js';
-import { filtrerOptions, optionsChantiers, optionsAgences, preselectionAgence, champsAgenceDepuis, decouperSurligne, libelleAgence, phraseChantierFerme, LETTRES_FILTRE } from './agences.js';
+  LIBELLE_AUCUN_CHANTIER, AIDE_SANS_CHANTIER, PHRASE_ARCHIVEE, PHRASE_LIAISON_ARCHIVEE, TEXTE_CONFIRMATION,
+  offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
+import { filtrerOptions, optionsChantiers, optionsAgences, preselectionAgence, champsAgenceDepuis, decouperSurligne, libelleAgence, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
 import { AVERTISSEMENT_COURT, INFO_COMPTE, BIENTOT } from './explications.js';
-import { fenetreCourriel, fenetreControles, fenetreMotif, fenetreAgence, fenetreLiaison, MESSAGE_PAR_DEFAUT } from './fenetres.js';
+import { fenetreCourriel, fenetreControles, fenetreMotif, fenetreAgence, fenetreLiaison, fenetreChangementChantier, MESSAGE_PAR_DEFAUT } from './fenetres.js';
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, DUREE_MESSAGE } from './logique.js';
@@ -328,6 +329,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   function blocDejaDecidee(f) {
     const rouvr = offreRouverture(f);
     const lia = offreLiaison(f);
+    const chg = offreChangementChantier(f, { supabase: donnees().estSupabase() });
     const arch = actionArchivage(f);
     return [
       h('h2', {}, 'Décision'),
@@ -340,10 +342,13 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       h('div', { class: 'actions-decision' },
         rouvr === 'bouton' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'rouvrir' }, onclick: rouvrir }, icone('refresh-cw', { taille: 16 }), 'Rouvrir la facture') : null,
         lia === 'bouton' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'relier' }, onclick: relier }, icone('link', { taille: 16 }), 'Relier à un chantier') : null,
+        chg !== 'aucune' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe || chg === 'grise', title: chg === 'grise' ? RAISON_CHANGEMENT_SUPABASE : null,
+          dataset: { action: 'changer-chantier' }, onclick: changerChantier }, icone('arrow-right-left', { taille: 16 }), 'Changer de chantier') : null,
         arch ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: arch }, onclick: () => archiver(arch) },
           icone(arch === 'archiver' ? 'archive' : 'archive-restore', { taille: 16 }), arch === 'archiver' ? 'Archiver' : 'Désarchiver') : null),
       rouvr === 'archivee' ? h('p', { class: 'aide' }, PHRASE_ARCHIVEE) : null,
       lia === 'archivee' ? h('p', { class: 'aide' }, PHRASE_LIAISON_ARCHIVEE) : null,
+      chg === 'grise' ? h('p', { class: 'aide', dataset: { role: 'raison-changement' } }, icone('info', { taille: 14 }), ' ', RAISON_CHANGEMENT_SUPABASE) : null,
     ];
   }
 
@@ -434,6 +439,32 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!vivant || !r?.ok) return;
     const id = r.resultat?.chantierId;
     await finEcriture(r, MESSAGE_RELIEE, id ? ecritReliee({ id, nom: d?.chantiers?.find((c) => c.id === id)?.nom ?? null }) : null);
+  }
+
+  /** A32 : le nom affiché d'un chantier (liste des chantiers, sinon le nom lu sur la facture). */
+  const nomChantier = (id) => { const c = d?.chantiers?.find((x) => x.id === id); return c ? libelleChantier(c) : (id === d?.f?.chantier_id ? d?.f?.chantiers?.nom : null) ?? 'Chantier inconnu'; };
+
+  /** A32 : changer le chantier d'une facture déjà reliée. Le même choix de chantier que pour relier, puis une confirmation (ancien, nouveau) ; la décision ne change pas. */
+  async function changerChantier() {
+    if (occupe || !d) return;
+    const ancienId = d.f.chantier_id;
+    const choix = await fenetreLiaison({
+      titre: 'Changer de chantier', libelle: 'Continuer', consigne: 'Choisis le nouveau chantier de cette facture.', fournir: fournirChantiers,
+      phraseFerme: (id) => (id === ancienId ? PHRASE_MEME_CHANTIER : phraseChantierFerme(d.chantiers?.find((c) => c.id === id) ?? {})),
+      executer: async (chantierId) => chantierId,
+    });
+    if (!vivant || !choix?.ok || !d) return;
+    const nouveauId = choix.resultat;
+    const r = await fenetreChangementChantier({
+      ancien: nomChantier(ancienId), nouveau: nomChantier(nouveauId),
+      executer: async () => {
+        try { await donnees().changerChantier(d.f.id, ancienId, nouveauId); } catch (e) { if (CODES_CHANGEMENT_PERIME.has(e?.code)) { erreurDecision = messageDe(e); return { perime: true }; } if (CODES_A_RECHARGER.has(e?.code)) void charger(true); throw e; }
+        return { perime: false };
+      },
+    });
+    if (!vivant || !r?.ok) return;
+    const c = d?.chantiers?.find((x) => x.id === nouveauId);
+    await finEcriture(r, MESSAGE_CHANTIER_CHANGE, ecritReliee({ id: nouveauId, nom: c?.nom ?? null }));
   }
 
   async function archiver(action) {

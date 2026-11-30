@@ -53,6 +53,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   rouvrir: 'rouvrir_facture', relier_chantier: 'relier_chantier', creer_agence: 'creer_agence', creer_chantier: 'creer_chantier', modifier_chantier: 'modifier_chantier',
   valider_rapprochement: 'valider_rapprochement', refuser_suggestion: 'refuser_suggestion', reprendre_suggestion: 'reprendre_suggestion',
   dissocier_rapprochement: 'dissocier_rapprochement',
+  // A32 (29/11/2026) : changer le chantier d'une facture déjà reliée (porte seulement, voir ACTIONS_PORTE_SEULEMENT).
+  changer_chantier: 'changer_chantier',
   // PR A43 b : défaire tout un groupe d'articles en un seul appel (n'existe que par la porte).
   defaire_groupe: 'defaire_groupe',
   // A48 et A49 (028) : saisir un IBAN à la main, créer un fournisseur avant sa première facture, le nom et la ville dans l'annuaire officiel.
@@ -65,7 +67,7 @@ const CHAMPS_POUR_LA_PORTE = Object.freeze({
   renommer_reference: ({ article_reference_id: id, ...reste }) => ({ ...reste, id }),
 });
 /** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
-export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'defaire_groupe', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise']);
+export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise']);
 export const MESSAGE_PAS_CETTE_BASE = 'Pas encore possible avec cette base.';
 
 /** @param {{ lireConnexion: () => object, demanderTicket: (usage: string) => Promise<string>, fetchImpl?: Function, modeEmulateurs?: boolean, action?: (nom: string, corps: object) => Promise<object> }} dep */

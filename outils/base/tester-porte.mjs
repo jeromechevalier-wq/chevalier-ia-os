@@ -484,6 +484,27 @@ try {
     assert.equal(encore.statut, 409, JSON.stringify(encore.json));
     assert.ok(!/Liaison|raise|exception/.test(encore.json.message ?? ''), encore.json.message);
   });
+  await verifier('A32 écran : changer_chantier → nouveau chantier, la décision ne bouge pas, journal (ancien, nouveau, qui, ecran) ; même chantier → 409 ; n8n → 403', async () => {
+    const c = await appel('POST', '/action/creer_chantier', NAV('lea'), { nom: 'Chantier A32' });
+    assert.equal(c.statut, 200, JSON.stringify(c.json));
+    const ch2 = c.json.chantier_id;
+    const avant = facture(a1.f3);
+    const decisions = admin(`select count(*) from public.factures_decisions where facture_id = '${a1.f3}'`);
+    const r = await appel('POST', '/action/changer_chantier', NAV('lea'), { facture_id: a1.f3, chantier_id: ch2 });
+    assert.deepEqual([r.statut, r.json], [200, { ok: true }], JSON.stringify(r.json));
+    assert.equal(facture(a1.f3), avant.replace(`|${idA}|`, `|${ch2}|`), 'seul le chantier change');
+    assert.equal(admin(`select count(*) from public.factures_decisions where facture_id = '${a1.f3}'`), decisions, 'aucune décision ajoutée');
+    assert.equal(admin(`select (avant ->> 'chantier_id') || '|' || (apres ->> 'chantier_id') || '|' || qui || '|' || coalesce(par_ou, '') from public.journal_modifications
+      where table_nom = 'factures' and enregistrement_id = '${a1.f3}' and action = 'relier_chantier' order by id desc limit 1`), `${idA}|${ch2}|lea@exemple.fr|ecran`);
+    const meme = await appel('POST', '/action/changer_chantier', NAV('lea'), { facture_id: a1.f3, chantier_id: ch2 });
+    assert.deepEqual([meme.statut, meme.json.code, meme.json.message], [409, 'meme_chantier', ab.MESSAGES_GESTES.meme_chantier[1]]);
+    const robot = await appel('POST', '/action/changer_chantier', N, { facture_id: a1.f3, chantier_id: idA });
+    assert.deepEqual([robot.statut, robot.json.code], [403, 'personne_obligatoire']);
+    assert.equal((await appel('POST', '/rest/v1/rpc/changer_chantier_facture', N, {})).statut, 403);
+    // Retour au chantier de départ (les essais suivants l'attendent), par l'assistant : par_ou = assistant.
+    assert.deepEqual(await achats.executer({ voie: 'assistant', email: 'lea@exemple.fr' }, { action: 'changer_chantier', facture_id: a1.f3, chantier_id: idA }), { ok: true });
+    assert.equal(facture(a1.f3), avant);
+  });
   await verifier('A1-4 / A1-6 n8n : creer_agence → { ok, agence_id, fournisseur_id, existait: false }, journal « n8n » ; creer_chantier et modifier_chantier signés n8n', async () => {
     const r = await appel('POST', '/action/creer_agence', N, { nom_fournisseur: 'Fournisseur A1 n8n', nom_agence: 'Agence A1', ville: 'Ville A1' });
     assert.equal(r.statut, 200, JSON.stringify(r.json));
