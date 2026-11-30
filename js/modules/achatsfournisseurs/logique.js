@@ -3,6 +3,7 @@
 // « IBAN vérifié » ne veut JAMAIS dire « fournisseur sûr » : une vérification dit seulement qu'une personne a vérifié cet IBAN pour ce fournisseur.
 import { ETATS_IBAN, etatIban, ibanValide, normaliserIban } from '../achatsfactures/controles.js';
 import { aVerifier, cibleIban } from '../achatscommun/gestes-iban.js';
+import { etatAvecBase, etatBaseConnu } from '../achatscommun/ibans-saisis.js';
 
 export { ibanValide, normaliserIban };
 
@@ -58,7 +59,7 @@ export function lignesIban(file, verifications, faux = [], saisis = []) {
   const couples = new Map();
   const ajouter = (fournisseurId, siren, nom, iban) => {
     const k = cleCouple(fournisseurId, iban);
-    if (!couples.has(k)) couples.set(k, { cle: k, fournisseurId, siren, nom: nom ?? null, iban: normaliserIban(iban) ?? iban, nbFactures: null, derniere: null, vuLe: null, factureId: null, vuAilleurs: false, saisi: false });
+    if (!couples.has(k)) couples.set(k, { cle: k, fournisseurId, siren, nom: nom ?? null, iban: normaliserIban(iban) ?? iban, nbFactures: null, derniere: null, vuLe: null, factureId: null, vuAilleurs: false, saisi: false, saisies: [] });
     const c = couples.get(k);
     if (!c.nom && nom) c.nom = nom;
     return c;
@@ -84,6 +85,7 @@ export function lignesIban(file, verifications, faux = [], saisis = []) {
     const c = ajouter(x.fournisseur_id, x.siren, x.nom, x.iban);
     c.vuLe = plusRecente(c.vuLe, x.saisi_le);
     c.saisi = true;
+    c.saisies.push(x);
   }
   // Relecture Fable PR 831 : un IBAN seulement saisi (aucune facture de ce fournisseur ne le porte) est « vu ailleurs » s'il est lu sur une facture
   // d'un AUTRE SIREN (les autres lignes de la file), comme un IBAN lu : il devient « suspect ».
@@ -94,10 +96,12 @@ export function lignesIban(file, verifications, faux = [], saisis = []) {
     sirensParIban.get(i).add(l.siren);
   }
   for (const c of couples.values()) {
-    if (c.saisi && c.nbFactures === null && [...(sirensParIban.get(c.iban) ?? [])].some((s) => s && s !== c.siren)) c.vuAilleurs = true;
+    // A71 (033) : si la base a écrit l'état de cet IBAN saisi (vue v_ibans_saisis_etat), on ne le recalcule pas : on prend le sien (etatAvecBase).
+    if (c.saisi && c.nbFactures === null && !etatBaseConnu(c.saisies) && [...(sirensParIban.get(c.iban) ?? [])].some((s) => s && s !== c.siren)) c.vuAilleurs = true;
   }
-  return [...couples.values()].map(({ vuAilleurs, ...c }) => {
-    const e = etatIban({ iban: c.iban, siren: c.siren, verifications, faux, vuAilleurs });
+  return [...couples.values()].map(({ vuAilleurs, saisies, ...c }) => {
+    const calcule = etatIban({ iban: c.iban, siren: c.siren, verifications, faux, vuAilleurs });
+    const e = c.saisi && etatBaseConnu(saisies) ? etatAvecBase(calcule, saisies) : calcule;
     return { ...c, etat: e.etat, code: e.code, raison: e.raison, verifieLe: e.verification?.confirme_le ?? null, verificationId: e.verification?.id ?? null };
   });
 }
