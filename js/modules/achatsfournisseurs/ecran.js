@@ -12,9 +12,12 @@
 // A53 (29/11/2026, règle « fiche = vue table ») : un clic sur le nom d'un fournisseur ouvre SA fiche, LA MÊME que dans le volet de l'application Factures (« Modifier », crayon
 // d'agence, « + Agence », « Le fournisseur a changé d'IBAN », adresses sous les agences) : achatscommun/fiche-fournisseur.js. Elle remplace la liste ; « ← Fournisseurs » y ramène.
 // Ses lectures ne partent qu'à l'ouverture d'une fiche ; après une écriture, la fiche ET la liste sont relues.
+// A67 (29/11/2026) : la fiche a sa propre adresse, #/achatsfournisseurs/liste/<identifiant> (comme crm/personnes/<id>, même routeur js/os/router.js). Ouvrir la fiche
+// change l'adresse ; le bouton « retour » du navigateur (ou du téléphone) la referme et revient à la liste, ses filtres gardés (l'écran n'est pas redessiné : index.js
+// appelle `montrerFiche`) ; recharger l'adresse rouvre la fiche ; une adresse de fiche inconnue revient à la liste avec un petit message.
 // Cinq états à l'écran : chargement, accès à régler (non réglé, badge à renouveler, réglages illisibles), erreur de lecture (« Réessayer »), liste vide, liste sans résultat (« Tout effacer »).
 import { h, icone, remplir, vider, toast, dialogue, iconeInfo, lirePreference, ecrirePreference } from '../../os/ui.js';
-import { lien } from '../../os/router.js';
+import { lien, naviguer, routePrecedente } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { enteteListe, barreListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
@@ -30,6 +33,7 @@ import {
 } from './logique.js';
 import { lireFournisseurs, gestesIban, gestesFournisseur, donneesFiche } from './donnees.js';
 import { estEssai, etiquetteEssai } from '../achatscommun/essai.js';
+import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { exporterLignes } from './export.js';
 import { TEXTE_RIEN_A_EXPORTER } from './csv.js';
 
@@ -48,6 +52,12 @@ export const PREFERENCE_TRI = 'tri.achatsfournisseurs';
 /** A53 : textes de la fiche ouverte depuis la liste (les mêmes que dans le volet de l'application Factures). */
 export const TEXTE_FICHE_ILLISIBLE = 'Impossible de lire les fournisseurs. Vérifie ta connexion, puis réessaie.';
 export const TEXTE_FICHE_INTROUVABLE = 'Cette fiche est introuvable : elle a peut-être été retirée.';
+/** A67 : l'adresse de la liste et celle d'une fiche ; le message quand l'adresse d'une fiche ne correspond à aucun fournisseur. */
+export const ROUTE_LISTE = 'achatsfournisseurs/liste';
+export const routeFiche = (id) => `${ROUTE_LISTE}/${encodeURIComponent(String(id))}`;
+export const TEXTE_ADRESSE_INCONNUE = 'Ce fournisseur est introuvable : retour à la liste.';
+/** A67 : change l'adresse (fiche `id`, ou la liste si `id` est null) ; l'écran suit l'adresse (index.js → montrerFiche). */
+const allerParAdresse = (id, options) => naviguer(id == null ? ROUTE_LISTE : routeFiche(id), options);
 const NB_COLONNES = 5;
 
 /** Carte d'état d'accès : mêmes attributs que l'écran d'état commun (data-role « achats-etat », bouton « Revérifier » ou « Réessayer »). */
@@ -107,7 +117,7 @@ async function fenetreFiltres(criteres) {
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
  * `lire`, `gestes` (promesse des gestes IBAN : { possibilites, exact, faux }), `verifier`, `fiche` (promesse des données de la fiche, A53) se remplacent dans les tests.
  */
-export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = gestesIban, gestesCreation = gestesFournisseur, verifier = verifierAcces, fiche = donneesFiche } = {}) {
+export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = gestesIban, gestesCreation = gestesFournisseur, verifier = verifierAcces, fiche = donneesFiche, ficheInitiale = null, aller = allerParAdresse } = {}) {
   const page = h('div', { class: 'page page-liste page-fournisseurs', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
@@ -245,11 +255,11 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     // (« + N autres », « J'ai vérifié / J'ai appelé », le nom) garde son propre geste. Le bouton du nom reste le chemin au clavier (la ligne n'a pas de tabindex).
     const rangs = [h('tr', {
       class: 'ligne-liste ligne-ouvrable', dataset: { cle: f.cle, etat: f.etat ?? 'sans-iban' },
-      onclick: (e) => { if (f.fournisseurId && !e.target.closest('a, button, input, select, textarea, label')) void ouvrirFiche(f.fournisseurId); },
+      onclick: (e) => { if (f.fournisseurId && !e.target.closest('a, button, input, select, textarea, label')) aller(f.fournisseurId); },
     },
       h('td', { dataset: { libelle: 'Fournisseur' } }, h('button', {
         type: 'button', class: 'cellule-nom lien-fiche', dataset: { action: 'ouvrir-fiche', fournisseur: f.fournisseurId }, title: 'Ouvrir la fiche',
-        'aria-label': `Ouvrir la fiche de ${f.nom ?? 'ce fournisseur'}`, onclick: () => { void ouvrirFiche(f.fournisseurId); },
+        'aria-label': `Ouvrir la fiche de ${f.nom ?? 'ce fournisseur'}`, onclick: () => { if (f.fournisseurId) aller(f.fournisseurId); },
       }, f.nom ?? '—'), estEssai(essais, { siren: f.siren }) ? [' ', etiquetteEssai()] : null, h('span', { class: 'aide' }, ` · SIREN ${f.siren ?? '—'}`)),
       h('td', { class: 'col-iban', dataset: { libelle: 'IBAN' } }, f.montre
         ? [h('span', { class: 'iban-complet', dataset: { role: 'iban-montre' } }, ibanLisible(f.montre.iban)), f.montre.saisi ? h('span', { class: 'mention-saisi', dataset: { role: 'iban-saisi' } }, ` ${MENTION_SAISI}`) : null, autres]
@@ -338,12 +348,14 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     vueFiche = h('section', { class: 'vue-fiche-fournisseur', 'aria-label': 'Fiche du fournisseur', hidden: true, dataset: { role: 'fiche-fournisseur' } });
     remplir(page, entete(compteur, [boutonExport, blocPlus()]), avis, cadre, barre, zone, vueFiche);
     dessinerZone();
+    if (ficheVoulue !== null) void ouvrirFiche(ficheVoulue); // A67 : l'adresse demande une fiche (rechargement, lien) : elle s'ouvre dès que la liste est là
   }
 
   // ---- A53 : la fiche d'un fournisseur, ouverte par un clic sur son nom. C'est LA fiche commune des Achats (achatscommun/fiche-fournisseur.js), branchée ici sur
   // ses propres lectures (achatscommun/fiche-fournisseur-donnees.js, par ./donnees.js). Trois cas : chargement, erreur (« Réessayer »), fiche introuvable.
   let vueFiche = null; let corpsFiche = null;
-  let ficheCle = null; // identifiant du fournisseur dont la fiche est ouverte (null : la liste est montrée)
+  let ficheCle = null; // identifiant du fournisseur dont la fiche est ouverte (null : la liste est montrée), toujours en texte (il vient aussi de l'adresse)
+  let ficheVoulue = ficheInitiale == null ? null : String(ficheInitiale); // A67 : la fiche que demande l'adresse (null : la liste)
   let donneesDeLaFiche = null; // créées à la première ouverture
   let etatFiche = { etat: 'vide', lignes: [] }; // etat : vide | chargement | ok | erreur
   let lectureFiche = null; // la lecture en cours (une seule à la fois)
@@ -394,7 +406,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     if (!vivant || ficheCle === null || !corpsFiche) return;
     const actif = document.activeElement;
     const dedans = !actif || actif === document.body || vueFiche.contains(actif);
-    const fo = etatFiche.lignes.find((l) => l.id === ficheCle);
+    const fo = etatFiche.lignes.find((l) => String(l.id) === ficheCle);
     if (fo) remplir(corpsFiche, ...ficheFournisseur.elements(fo));
     else if (etatFiche.etat === 'chargement' || etatFiche.etat === 'vide') remplir(corpsFiche, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT)));
     else if (etatFiche.etat === 'erreur') {
@@ -404,12 +416,13 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     if (dedans && !document.querySelector('.voile-dialogue')) corpsFiche.querySelector('[data-role="fiche-titre"]')?.focus({ preventScroll: true });
   }
 
-  /** Ouvre la fiche du fournisseur `id` à la place de la liste. */
-  async function ouvrirFiche(id) {
-    if (!vueFiche) return;
+  /** Ouvre la fiche du fournisseur `id` à la place de la liste (appelée quand l'adresse change, A67). */
+  async function ouvrirFiche(cle) {
+    if (!vueFiche) return; // la liste n'est pas encore lue : dessinerPage() l'ouvrira
+    const id = String(cle);
     ficheCle = id;
     corpsFiche = h('div', { class: 'vue-fiche-corps' });
-    const retour = h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'retour-liste' }, onclick: () => fermerFiche() }, icone('chevron-left', { taille: 16 }), TITRE);
+    const retour = h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'retour-liste' }, onclick: () => revenirListe() }, icone('chevron-left', { taille: 16 }), TITRE);
     remplir(vueFiche, h('div', { class: 'vue-fiche-tete' }, retour), corpsFiche);
     page.classList.add('fiche-ouverte');
     vueFiche.hidden = false;
@@ -418,8 +431,30 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     dessinerFiche();
     await p;
     if (!vivant || ficheCle !== id) return;
+    // A67 : l'adresse d'une fiche inconnue (lien ancien, faute de frappe) revient à la liste avec un petit message ; une lecture en échec garde « Réessayer ».
+    if (etatFiche.etat === 'ok' && !etatFiche.lignes.some((l) => String(l.id) === id)) {
+      toast(TEXTE_ADRESSE_INCONNUE, { duree: DUREE_MESSAGE });
+      ficheVoulue = null;
+      fermerFiche({ sansFocus: true });
+      aller(null, { remplacer: true });
+      return;
+    }
     dessinerFiche();
     void lireModeEmploiFiche();
+  }
+
+  /** A67 : l'écran suit l'adresse. `id` null : la liste (la fiche se referme, filtres et recherche gardés) ; sinon la fiche de ce fournisseur. */
+  function montrerFiche(id) {
+    ficheVoulue = id == null || id === '' ? null : String(id);
+    if (ficheVoulue === null) { if (ficheCle !== null) fermerFiche(); return; }
+    if (ficheCle === ficheVoulue) return;
+    void ouvrirFiche(ficheVoulue);
+  }
+
+  /** « ← Fournisseurs » : comme le bouton « retour » du navigateur quand on vient de la liste ; sinon (adresse ouverte ou rechargée) l'adresse de la liste. */
+  function revenirListe() {
+    if (routePrecedente() === ROUTE_LISTE) history.back();
+    else aller(null);
   }
 
   /** Revient à la liste ; le focus retourne sur le nom du fournisseur dont la fiche était ouverte. */
@@ -434,5 +469,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   }
 
   demarrer(false);
-  return () => { vivant = false; };
+  const arreter = () => { vivant = false; };
+  arreter.page = page; // A67 : index.js sait si l'écran est encore monté…
+  arreter.montrerFiche = montrerFiche; // …et lui passe l'adresse sans le redessiner
+  return arreter;
 }
