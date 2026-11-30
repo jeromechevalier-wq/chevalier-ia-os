@@ -22,8 +22,9 @@
 -- Aucune table ni colonne nouvelle, aucune valeur nouvelle dans les listes fermées (009 : « archiver » y est déjà), rien au registre ni au mode d'emploi.
 -- La migration elle-même n'écrit aucune ligne d'un espace ; c'est le premier appel de l'IA qui balaie (voir REGLES.md : compter avant d'installer).
 -- Droits nécessaires au rôle de n8n (robot_reflets), vérifiés par le test 44 : UPDATE sur rapprochements_articles_tous et articles_reference, INSERT au
--- journal (007, jamais retirés par fermer_voie_n8n de 023). Coût : un parcours de l'index rapprochements_reference_idx (002) des rapprochements en cours
--- de l'espace, regroupés par référence ; les références sont prises par leur clé.
+-- journal (007, jamais retirés par fermer_voie_n8n de 023). Coût : À CHAQUE appel, un parcours de TOUS les rapprochements en
+-- cours de l'espace (index rapprochements_reference_idx de 002, regroupés par référence) : linéaire en leur nombre. Sans souci à la taille de
+-- l'espace pilote ; si un espace grossit beaucoup, prévoir un index partiel sur les suggestions en cours (valide_le is null) ou un balai plus rare.
 -- Application sur la vraie base : avec le compte propriétaire des tables, en une transaction, APRÈS 040. Rejouable (create or replace).
 -- Retour arrière : scripts/042-revenir.sql. Tout rejeu des migrations va jusqu'à la DERNIÈRE.
 

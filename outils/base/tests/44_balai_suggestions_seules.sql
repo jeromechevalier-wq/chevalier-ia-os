@@ -9,6 +9,7 @@
 -- B4 : droits : le rôle de n8n (robot_reflets) balaie encore après fermer_voie_n8n() (023) ; la porte aussi.
 -- B5 : (dblink) course C1 : un membre du groupe est validé ailleurs pendant que le groupe l'écrit : le groupe n'a gardé qu'un membre, le balai
 --      l'archive dans la même transaction : réponse { ecrits: 0, raison: groupe_trop_petit } ; la référence du groupe reste désactivée.
+-- B7 : une sortie anticipée sans erreur (aucun_membre_libre, groupe_trop_petit) balaie aussi.
 -- B6 : 042 rejouée ne change rien (lignes, fonction, droits ; jamais public) ; scripts/042-revenir.sql remet le texte de 040 mot pour mot sans écrire
 --      de ligne, se rejoue ; 042 rejouée ensuite redonne la même fonction. (Le rejeu complet 001 → 042, deux fois, est fait par tester.js.)
 \ir aides.inc
@@ -246,6 +247,37 @@ do $$ begin
   perform pg_temp.egal(pg_temp.ref_de('m2'), pg_temp.id('RY'), 'B5 : m2 reste validé sur RY (« Seul », jamais balayé)');
   perform pg_temp.egal(pg_temp.nb_balai('m1'), 1, 'B5 : journal de balai pour m1');
   perform pg_temp.egal((select actif from public.articles_reference where nom = 'Référence RG1 MARQA'), false, 'B5 : la référence du groupe est désactivée');
+end $$;
+reset role;
+
+-- ------------------------------------------------------------------ B7 : le balai passe aussi sur les sorties anticipées (sans erreur)
+-- Un appel qui répond aucun_membre_libre, puis un appel qui répond groupe_trop_petit, archivent quand même une suggestion restée seule.
+set role porte;
+select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
+do $$
+declare v_four uuid := (select fournisseur_id from ids_a); v_qui text := 'alice-marqa@exemple.test'; v_nom text;
+begin
+  foreach v_nom in array array['RE1', 'RE2'] loop
+    insert into g44 values (v_nom, public.creer_article_reference('Référence ' || v_nom || ' MARQA', 'kg', v_qui));
+  end loop;
+  foreach v_nom in array array['e1', 'e2', 'x1'] loop
+    insert into g44 values (v_nom, public.article_pour_ligne(v_four, 'REF-44-' || v_nom, 'Article ' || v_nom, 'kg', null, null, v_qui, null));
+  end loop;
+  perform pg_temp.robot('n8n');
+  perform public.suggerer_rapprochement(pg_temp.id('e1'), pg_temp.id('RE1'), 1, 'n8n');
+  -- Membres déjà rapprochés (v1 validé, ss1 suggéré) : aucun membre libre.
+  perform pg_temp.egal(pg_temp.groupe('Référence X MARQA', 'v1', 'ss1'), '{"ecrits": 0, "raison": "aucun_membre_libre", "ignores_refuses": 0}'::jsonb,
+                       'B7 : réponse aucun_membre_libre inchangée');
+  perform pg_temp.egal(pg_temp.ref_de('e1'), null::uuid, 'B7 : sortie aucun_membre_libre : e1 resté seul est balayé');
+  perform public.suggerer_rapprochement(pg_temp.id('e2'), pg_temp.id('RE2'), 1, 'n8n');
+  -- Un seul membre libre (x1), l'autre déjà validé : groupe trop petit.
+  perform pg_temp.egal(pg_temp.groupe('Référence X2 MARQA', 'x1', 'v1'), '{"ecrits": 0, "raison": "groupe_trop_petit", "ignores_refuses": 0}'::jsonb,
+                       'B7 : réponse groupe_trop_petit inchangée');
+  perform pg_temp.egal(pg_temp.ref_de('e2'), null::uuid, 'B7 : sortie groupe_trop_petit : e2 resté seul est balayé');
+  perform pg_temp.egal(pg_temp.ref_de('x1'), null::uuid, 'B7 : x1 n''a reçu aucune suggestion');
+  perform pg_temp.redevenir('porte', v_qui);
+  perform pg_temp.egal(pg_temp.nb_balai('e1') + pg_temp.nb_balai('e2'), 2, 'B7 : une ligne de balai chacun');
+  perform pg_temp.egal(pg_temp.actif('RE1') or pg_temp.actif('RE2'), false, 'B7 : RE1 et RE2 désactivées');
 end $$;
 reset role;
 
