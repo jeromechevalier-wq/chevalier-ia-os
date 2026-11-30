@@ -179,7 +179,7 @@ test('T5 Prix et hausses : une ligne par groupe (article interne), la variation 
   await aller(page, 'prix');
   const lignes = panneau(page, 'prix').locator('[data-role="articles"] tbody tr');
   await expect(lignes).toHaveCount(4); // le groupe « Rond à béton 10 mm » (2 articles) + 3 articles sans groupe
-  await expect(panneau(page, 'prix').locator('[data-role="resume"]')).toContainText('5 articles achetés sur la sélection, dont 2 en hausse');
+  await expect(panneau(page, 'prix').locator('[data-role="resume"]')).toContainText('4 lignes sur la sélection (articles internes et articles sans groupe), dont 2 en hausse');
   const rond = panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]');
   await expect(rond).toContainText('Rond à béton 10 mm');
   await expect(rond).toContainText('2 articles');
@@ -256,6 +256,38 @@ test('13 Prix et hausses : cliquer un groupe affiche à droite ses articles (pas
   await expect(detail.locator('[data-role="note-100"]')).toContainText('100 % = B (Négoce Imaginaire)');
   await expect(page.locator('[data-role="masquer-courbe"]')).toHaveCount(2); // rien d'autre ne change (lecture seule)
   await capturer(page, info, '13-stats-une-courbe-masquee');
+});
+
+// Relecture Fable de la PR 871 : rien de perdu dans « Prix et hausses ». Le nom commence par le numéro du point de la relecture (F1, F2…).
+test('F1 F2 F3 F7 F12 Prix et hausses : la carte garde la désignation, les dates des prix et le nombre d’achats ; un article sans groupe montre son fournisseur ; les hausses se comptent sur les lignes ; l’aide parle des 12 mois', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await aller(page, 'prix');
+  await expect(panneau(page, 'prix').locator('[data-role="resume"]')).toHaveText('4 lignes sur la sélection (articles internes et articles sans groupe), dont 2 en hausse.');
+  await expect(panneau(page, 'prix').locator('tr[data-groupe="art:art-beton"] .ta-prix-date')).toHaveText(/^sans groupe · \S/);
+  await expect(panneau(page, 'prix').locator('.bulle-info').first()).toContainText('Dans le détail, les prix des cartes et la courbe portent sur les 12 derniers mois de la sélection.');
+  await panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]').click();
+  const carteA = panneau(page, 'prix').locator('[data-role="detail-groupe"] .ta-prix-carte').nth(0);
+  await expect(carteA).toContainText('Réf. RB10 · « Rond à béton HA10 »');
+  await expect(carteA.locator('[data-role="date-premier"]')).toHaveText(/^le \d{1,2}\/\d{2}\/\d{4}$/);
+  await expect(carteA.locator('[data-role="date-dernier"]')).toHaveText(/^le \d{1,2}\/\d{2}\/\d{4}$/);
+  await expect(carteA.locator('[data-role="achats"]')).toHaveText('3 achats');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+});
+
+test('F6 Prix et hausses : « Exporter » donne un article par ligne, comme avant (mêmes filtres)', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await aller(page, 'prix');
+  let [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter"]').click()]);
+  let texte = await readFile(await telechargement.path(), 'utf8');
+  expect(texte.startsWith('\ufeffFournisseur;Référence;Désignation;Dépense HT;Premier prix;Dernier prix;Variation %;Achats')).toBe(true);
+  expect(texte.trim().split('\r\n')).toHaveLength(6); // 5 articles (les deux articles du groupe « Rond à béton 10 mm » ont chacun leur ligne)
+  expect(texte).toContain('Rond béton 10 (barre 12 m)');
+  await panneau(page, 'prix').locator('[data-role="hausses"]').check();
+  [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter"]').click()]);
+  texte = await readFile(await telechargement.path(), 'utf8');
+  expect(texte.trim().split('\r\n')).toHaveLength(3); // « hausses seulement » : les 2 articles en hausse (le rond chez Aciers, le treillis)
 });
 
 test('14 Prix et hausses : plus de courbe par agence (un article acheté dans deux agences = une seule courbe) ; le détail des achats garde date, agence, quantité, prix, chantier et facture', async ({ page }, info) => {

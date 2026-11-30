@@ -49,16 +49,20 @@ const texteVariation = (pct) => (pct === null || pct === undefined ? '—' : var
  * `a` : { depense, prix_premier, prix_dernier, variation_pct, unite } ; null = chiffres pas encore lus (« … »). `dernierDeSecours` : { prix, unite } montré dans
  * « Dernier » quand la courbe n'a pas de point (aucun achat sur 12 mois, ou prix illisibles).
  */
-export function chiffresArticle(a, { dernierDeSecours = null } = {}) {
+export function chiffresArticle(a, { dernierDeSecours = null, details = false } = {}) {
   // L'unité est un morceau à part : sur une carte étroite (téléphone), « /kg » passe à la ligne au lieu de toucher la colonne voisine.
   const prixU = (x, unite) => (x === null || x === undefined ? '—' : [h('span', { class: 'cg-montant' }, formater(x, 'prix')), unite ? h('wbr') : null, unite ? h('span', { class: 'cg-unite' }, `/${unite}`) : null]);
-  const cellule = (titre, valeur, role) => h('span', { class: 'cg-chiffre', dataset: { role } }, titre, h('b', {}, ...[valeur].flat()));
+  // `details` (Statistiques) : sous chaque prix, sa date (« le 03/02/2026 ») ; sous la dépense, le nombre d'achats.
+  const petit = (texte, role) => (details && texte ? h('small', { class: 'cg-detail', dataset: { role } }, texte) : null);
+  const cellule = (titre, valeur, role, sous = null) => h('span', { class: 'cg-chiffre', dataset: { role } }, titre, h('b', {}, ...[valeur].flat()), sous);
   const secours = dernierDeSecours && dernierDeSecours.prix !== null && dernierDeSecours.prix !== undefined ? dernierDeSecours : null;
   if (!a) return h('div', { class: 'cg-chiffres', dataset: { role: 'chiffres' } }, cellule('Dépense', '…', 'depense'), cellule('Premier', '…', 'premier'), cellule('Dernier', secours ? prixU(secours.prix, secours.unite) : '…', 'dernier'), cellule('Variation', '…', 'variation'));
   const dernier = a.prix_dernier ?? null;
   return h('div', { class: 'cg-chiffres', dataset: { role: 'chiffres' } },
-    cellule('Dépense', a.depense === null || a.depense === undefined ? '—' : formater(a.depense, 'euros0'), 'depense'), cellule('Premier', prixU(a.prix_premier, a.unite), 'premier'),
-    cellule('Dernier', dernier !== null ? prixU(dernier, a.unite) : secours ? prixU(secours.prix, secours.unite) : '—', 'dernier'), cellule('Variation', texteVariation(a.variation_pct), 'variation'));
+    cellule('Dépense', a.depense === null || a.depense === undefined ? '—' : formater(a.depense, 'euros0'), 'depense', petit(a.nb_achats ? `${a.nb_achats} ${a.nb_achats === 1 ? 'achat' : 'achats'}` : '', 'achats')),
+    cellule('Premier', prixU(a.prix_premier, a.unite), 'premier', petit(a.date_premier ? `le ${formater(a.date_premier, 'date')}` : '', 'date-premier')),
+    cellule('Dernier', dernier !== null ? prixU(dernier, a.unite) : secours ? prixU(secours.prix, secours.unite) : '—', 'dernier', petit(dernier !== null && a.date_dernier ? `le ${formater(a.date_dernier, 'date')}` : '', 'date-dernier')),
+    cellule('Variation', texteVariation(a.variation_pct), 'variation'));
 }
 
 /**

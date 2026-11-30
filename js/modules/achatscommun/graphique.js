@@ -11,7 +11,7 @@ const chargerEcharts = () => import('../../../assets/vendor/echarts/echarts.esm.
 export function graphique(registre, option, hauteur, titre, { charger = chargerEcharts } = {}) {
   const racine = h('div', { class: 'ta-graphique', style: { height: `${hauteur}px` }, role: 'img', 'aria-label': titre, dataset: { role: 'graphique' } });
   let vivant = true;
-  const entree = { dispose() { vivant = false; try { entree.instance?.dispose(); } catch { /* déjà libéré */ } entree.obs?.disconnect(); } };
+  const entree = { dispose() { vivant = false; racine.dataset.libere = '1'; try { entree.instance?.dispose(); } catch { /* déjà libéré */ } entree.obs?.disconnect(); } };
   registre.push(entree);
   const erreur = () => { if (vivant) racine.replaceWith(h('p', { class: 'ta-tuile-vide', role: 'status' }, 'Cette tuile n’a pas pu être dessinée.')); };
   charger().then((echarts) => {

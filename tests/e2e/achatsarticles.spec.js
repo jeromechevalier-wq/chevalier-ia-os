@@ -1841,3 +1841,52 @@ test('11 cas vide : « Aucun achat sur les 12 derniers mois »', async ({ page }
   await capturer(page, info, 'D16-11-vide');
 });
 
+
+// Relecture Fable de la PR 871 (fenêtre « Groupe ») : le nom commence par le numéro du point de la relecture (F8, F9…).
+test('F8 les prix arrivent pendant une saisie : les articles se rangent sans faire sauter le focus', async ({ page }) => {
+  const t = DONNEES_COURBE();
+  t.v_td_prix_lignes.push(PL('p10', 'a8', 20, 100, 1250, { ref: 'r1' })); // a8 devient la plus grosse dépense : il passe en tête
+  await ouvrirEcran(page, { tables: t, retardsLecture: { v_td_prix_lignes: 'tenue' } });
+  await ouvrirGroupe(page);
+  await expect(courbeFenetre(page)).toContainText('Chargement des prix…');
+  const coefB = carteFenetre(page, 'a2').locator('[data-role="assoc-coef"]');
+  await coefB.focus();
+  await page.evaluate(() => window.__liberer('v_td_prix_lignes'));
+  await courbePrete(page);
+  expect(await fenetre(page).locator('.dg-lignes > li').evaluateAll((l) => l.map((x) => x.dataset.article))).toEqual(['a8', 'a1', 'a2']);
+  await expect(coefB).toBeFocused();
+});
+
+test('F9 fermer la fenêtre libère la courbe', async ({ page }) => {
+  await ouvrirEcran(page, { tables: DONNEES_COURBE() });
+  await ouvrirGroupe(page);
+  await courbePrete(page);
+  const g = await fenetre(page).locator('[data-role="graphique"]').elementHandle();
+  await page.locator('[data-action="assoc-retour"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  expect(await g.evaluate((el) => el.dataset.libere)).toBe('1');
+});
+
+test('F10 unités mélangées : sans coefficient ni prix en unité de l’article interne, la courbe de l’article est masquée et la carte le dit', async ({ page }, info) => {
+  const t = DONNEES_COURBE();
+  t.v_td_prix_lignes = t.v_td_prix_lignes.map((l) => (l.article_fournisseur_id === 'a2' ? { ...l, prix_unite_reference: null, unite_reference: null } : l));
+  await ouvrirEcran(page, { tables: t });
+  await ouvrirGroupe(page);
+  await courbePrete(page);
+  await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,B,C'); // coefficient 1 tapé : la courbe est là
+  await expect(carteFenetre(page, 'a2').locator('[data-role="courbe-masquee"]')).toBeHidden();
+  await carteFenetre(page, 'a2').locator('[data-role="assoc-coef"]').fill('');
+  await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,C');
+  await expect(carteFenetre(page, 'a2').locator('[data-role="courbe-masquee"]')).toHaveText('Courbe masquée : coefficient manquant');
+  await carteFenetre(page, 'a2').locator('[data-role="assoc-coef"]').fill('1');
+  await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,B,C');
+});
+
+test('F11 le titre suit le nom tapé dans la fenêtre', async ({ page }) => {
+  await ouvrirEcran(page, { tables: DONNEES_COURBE() });
+  await ouvrirGroupe(page);
+  const titre = fenetre(page).locator('h2').first();
+  await expect(titre).toHaveText('Groupe : Planche sapin 27');
+  await fenetre(page).locator('[data-role="assoc-nom"]').fill('Planche sapin 27 brute');
+  await expect(titre).toHaveText('Groupe : Planche sapin 27 brute');
+});

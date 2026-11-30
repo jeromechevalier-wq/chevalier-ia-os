@@ -2,6 +2,7 @@ import { describe, it } from 'node:test'
 import { expect } from './_expect-tableauachats.js'
 import { FILTRES_PAR_ONGLET, appliquerChangement, memoireParDefaut, reinitialiser } from '../js/modules/tableauachats/filtrage.js'
 import { chiffresCourbe } from '../js/modules/achatscommun/courbe-prix.js'
+import { chiffresCarte } from '../js/modules/tableauachats/prix.js'
 import { ORDRE_PRIX_LIGNES, SEUIL_VARIATION, enBase100, enHausse, fenetre12Mois, filtrerGroupes, groupesPrix, lettreArticle, seriesGroupe, trierGroupes, variationNulle } from '../js/modules/tableauachats/prix.js'
 import { achatsDe, agenceDe, chantierDe, correspond, evolutionArticles, filtrerArticles, filtrerLignesPrix, memeReference, pontDe, seriePrix, trierArticles,                                                  } from '../js/modules/tableauachats/prix.js'
 import * as O from '../js/modules/tableauachats/options.js'
@@ -226,6 +227,34 @@ describe('Courbe des prix d’un groupe (D16)', () => {
     const ck = chiffresCourbe(k, FEN)
     expect([ck.prix_premier, ck.prix_dernier, ck.unite]).toEqual([2.5, 3, 'kg'])
     expect(chiffresCourbe({ points: [] }, FEN)).toBe(null)
+  })
+  it('F3 carte : dates du premier et du dernier prix et nombre d’achats, pris sur la courbe (12 derniers mois)', () => {
+    const lignes = [L({ article_fournisseur_id: 'a', date_prix: '2026-02-03', montant_ht: 100 }), L({ article_fournisseur_id: 'a', date_prix: '2026-05-01', montant_ht: 110 }), L({ article_fournisseur_id: 'a', date_prix: '2024-05-01', montant_ht: 90 })]
+    const [a] = evolutionArticles(lignes, [])
+    const [s] = seriesGroupe(lignes, [art('a', 'X', { unite: 'u' })])
+    const c = chiffresCarte(a, s, lignes, FEN)
+    expect([c.date_premier, c.date_dernier, c.nb_achats, c.prix_premier, c.prix_dernier]).toEqual(['2026-02-03', '2026-05-01', 2, 100, 110])
+  })
+  it('F4 carte : période choisie hors des 12 derniers mois (pas de point de courbe) : les chiffres de la ligne, avec son unité', () => {
+    const lignes = [L({ article_fournisseur_id: 'a', date_prix: '2024-02-03', montant_ht: 100 }), L({ article_fournisseur_id: 'a', date_prix: '2024-05-01', montant_ht: 120 })]
+    const [a] = evolutionArticles(lignes, [])
+    const [s] = seriesGroupe(lignes, [art('a', 'X', { unite: 'u' })])
+    const c = chiffresCarte(a, s, lignes, FEN)
+    expect([c.prix_premier, c.prix_dernier, c.variation_pct, c.unite, c.date_premier, c.nb_achats]).toEqual([a.prix_premier, a.prix_dernier, 20, a.unite, '2024-02-03', 2])
+  })
+  it('F5 tri : les trois colonnes visibles se trient (Article interne, Dépense, Var.), dans les deux sens', () => {
+    const gs = [{ cle: 'x', nom: 'Béton', depense: 300, variation_pct: -9 }, { cle: 'y', nom: 'Acier', depense: 100, variation_pct: 13 }, { cle: 'z', nom: 'Vis', depense: 200, variation_pct: null }]
+    expect(trierGroupes(gs, { cle: 'nom', sens: 'asc' }).map((g) => g.nom)).toEqual(['Acier', 'Béton', 'Vis'])
+    expect(trierGroupes(gs, { cle: 'nom', sens: 'desc' }).map((g) => g.nom)).toEqual(['Vis', 'Béton', 'Acier'])
+    expect(trierGroupes(gs, { cle: 'depense', sens: 'asc' }).map((g) => g.cle)).toEqual(['y', 'z', 'x'])
+    expect(trierGroupes(gs, { cle: 'variation_pct', sens: 'desc' }).map((g) => g.cle).slice(0, 2)).toEqual(['y', 'x'])
+  })
+  it('F7 résumé : les hausses se comptent sur les lignes affichées (les groupes), pas sur les articles', () => {
+    const r = { rapproche: true, article_reference_id: 'r1', libelle_reference: 'Rond' }
+    const tous = [{ article_fournisseur_id: 'a', designation: 'a', fournisseur: 'F', depense: 100, variation_pct: 20, nb_achats: 3, ...r }, { article_fournisseur_id: 'b', designation: 'b', fournisseur: 'F', depense: 100, variation_pct: 10, nb_achats: 3, ...r }, { article_fournisseur_id: 'c', designation: 'c', fournisseur: 'F', depense: 50, variation_pct: -5, nb_achats: 3 }]
+    const g = groupesPrix(tous)
+    expect(g.length).toBe(2)
+    expect(g.filter(enHausse).length).toBe(1)
   })
   it('12 groupe : une ligne par article interne ; un article sans groupe garde sa ligne ; dépense = somme, variation = moyenne pondérée par la dépense ; recherche, filtres et tri sur les groupes', () => {
     const r = { rapproche: true, article_reference_id: 'r1', libelle_reference: 'Carrelage 60x60 gris', origine_rapprochement: 'valide' }

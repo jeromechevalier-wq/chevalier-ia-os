@@ -4,9 +4,20 @@
 // « peu de données » sous 3 achats. La vue v_td_prix_evolution ne donne que les attributs de l'article (référence, désignation, rapprochement).
 import { normaliser, dateJourFichier } from './filtrage.js';
 import { trier } from './tri.js';
-import { chiffresPrix } from '../achatscommun/courbe-prix.js';
+import { chiffresCourbe, chiffresPrix } from '../achatscommun/courbe-prix.js';
 // D16 (30/11/2026) : la série des prix, la fenêtre de 12 mois et la base 100 d'un groupe sont dans le code commun des Achats (achatscommun/courbe-prix.js).
 export { chiffresPrix, enBase100, fenetre12Mois, lettreArticle, seriePrix, seriesGroupe } from '../achatscommun/courbe-prix.js';
+
+/**
+ * Chiffres de la carte d'un article dans le détail d'un groupe (D16 + relecture Fable) : premier et dernier prix, leurs dates, variation et nombre d'achats pris sur la
+ * courbe (12 derniers mois de la sélection, unité de référence) ; dépense de la ligne. Sans point dans ces 12 mois (période choisie plus ancienne) : les chiffres de la ligne.
+ */
+export function chiffresCarte(a, serie, achats, fenetre) {
+  const c = chiffresCourbe(serie, fenetre)
+  if (!c) return { depense: a.depense, prix_premier: a.prix_premier, prix_dernier: a.prix_dernier, variation_pct: a.variation_pct, unite: a.unite, date_premier: a.date_premier, date_dernier: a.date_dernier, nb_achats: a.nb_achats }
+  const n = achats.filter((l) => l.article_fournisseur_id === a.article_fournisseur_id && l.date_prix >= fenetre.du && l.date_prix <= fenetre.au).length
+  return { depense: a.depense, ...c, nb_achats: n }
+}
 
 /** Une ligne de facture retenue (v_td_prix_lignes). Les nombres sont déjà passés par `nombre()` à la lecture. */
 
