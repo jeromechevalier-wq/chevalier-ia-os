@@ -188,7 +188,7 @@ export const UNITES_PROPOSEES = ['u', 'sac', 'kg', 't', 'm', 'ml', 'm2', 'm3', '
 export function verifierNouvelleReference(nom, unite, references) {
   const n = nom.replace(/\s+/g, ' ').trim()
   const u = unite.trim()
-  if (!n || normaliserNom(n) === '') return { erreur: 'Le nom de l’article de référence est obligatoire.' }
+  if (!n || normaliserNom(n) === '') return { erreur: 'Le nom de l’article interne est obligatoire.' }
   if (n.length > LIMITES_REFERENCE.nom) return { erreur: `Le nom est trop long (${LIMITES_REFERENCE.nom} caractères au maximum).` }
   const existante = references.find((r) => normaliserNom(r.nom) === normaliserNom(n))
   if (existante) return { existante }
@@ -222,7 +222,7 @@ export const memeNom = (a, b) => nomPropre(a).toLowerCase() === nomPropre(b).toL
 /** Contrôle du champ « Nom de l'article de référence » de la fenêtre du groupe : message en français simple, ou null si le nom est utilisable. */
 export function verifierNomReferenceGroupe(nom) {
   const n = nomPropre(nom)
-  if (!n) return 'Écris un nom pour l’article de référence.'
+  if (!n) return 'Écris un nom pour l’article interne.'
   if (normaliserNom(n) === '') return 'Le nom doit contenir au moins une lettre ou un chiffre.'
   if (n.length > LIMITES_REFERENCE.nom) return `Le nom est trop long (${LIMITES_REFERENCE.nom} caractères au maximum).`
   return null
@@ -689,7 +689,7 @@ export function texteCompteurGroupes(v) {
   const tete = `${n} suggestion${n > 1 ? 's' : ''} affichée${n > 1 ? 's' : ''}`
   return v.groupes.length === 0 ? `${tete}.` : `${tete}, dont ${dans} dans ${v.groupes.length} groupe${v.groupes.length > 1 ? 's' : ''}.`
 }
-export const TEXTE_AIDE_GROUPES = 'Une suggestion de l’IA est toujours un groupe d’au moins deux articles qui sont le même produit : tu compares leurs prix, puis tu valides ou tu refuses le groupe en une fois. Un article sans jumeau n’est pas suggéré.'
+export const TEXTE_AIDE_GROUPES = 'Une suggestion de l’IA est toujours un groupe d’au moins deux articles qui sont le même produit : tu compares leurs prix, puis tu valides ou tu refuses le groupe en une fois. Un article qui resterait seul dans son groupe n’est pas suggéré.'
 /** Titre de la liste qui suit les cartes : suggestions dont les autres articles sont déjà validés (ou masqués par la recherche ou un filtre). */
 export const TITRE_SUGGESTIONS_SANS_CARTE = 'Suggestions qui rejoignent un groupe déjà validé'
 
@@ -782,7 +782,7 @@ const RAISON_MODIFICATION = (m) => {
   switch (m.raison) {
     case 'disparue': return 'elle n’est plus dans la liste'
     case 'plus_suggestion': return 'elle n’est plus une suggestion de l’IA'
-    case 'reference': return 'elle pointe vers un autre article de référence'
+    case 'reference': return 'elle pointe vers un autre article interne'
     case 'coefficient': return `son coefficient est passé de ${m.coefficientAvant === null || m.coefficientAvant === undefined ? '—' : coefficientFr(m.coefficientAvant)} à ${m.coefficientApres === null || m.coefficientApres === undefined ? '—' : coefficientFr(m.coefficientApres)}`
   }
 }
@@ -854,12 +854,12 @@ export function messageAnnulationGroupe(r) {
 
 }
 /** Dissocier un rapprochement validé (fenêtre « Corriger le rapprochement »). */
-export const TEXTE_CONFIRMATION_DISSOCIATION = 'Dissocier ces deux articles ? Les prix de l’historique de cet article ne seront plus ramenés à l’article de référence. Il redeviendra à rapprocher.'
-export const TEXTE_DISSOCIE_ANNULABLE = 'Dissocié.'
-export const MESSAGE_DISSOCIATION_ANNULEE = 'Dissociation annulée : le rapprochement est revenu.'
-export const messageDissociationImpossible = (e) => `La dissociation n’a pas pu être faite : ${messageErreur(e)}`
-export const messageAnnulationDissociationImpossible = (e) => `La dissociation n’a pas pu être annulée : ${messageErreur(e)}`
-export const TEXTE_ANNULATION_DISSOCIATION_CHANGE = 'La dissociation n’a pas été annulée : cet article a déjà un nouveau rapprochement (fait entre-temps). Vérifie-le dans la liste.'
+export const TEXTE_CONFIRMATION_DISSOCIATION = 'Sortir cet article du groupe ? Les prix de l’historique de cet article ne seront plus ramenés à l’article interne. Il redeviendra à rapprocher.'
+export const TEXTE_DISSOCIE_ANNULABLE = 'Sorti du groupe.'
+export const MESSAGE_DISSOCIATION_ANNULEE = 'Sortie du groupe annulée : le rapprochement est revenu.'
+export const messageDissociationImpossible = (e) => `La sortie du groupe n’a pas pu être faite : ${messageErreur(e)}`
+export const messageAnnulationDissociationImpossible = (e) => `La sortie du groupe n’a pas pu être annulée : ${messageErreur(e)}`
+export const TEXTE_ANNULATION_DISSOCIATION_CHANGE = 'La sortie du groupe n’a pas été annulée : cet article a déjà un nouveau rapprochement (fait entre-temps). Vérifie-le dans la liste.'
 export const messageRefusAnnule = (n) => (n > 1 ? `Refus annulé : les ${n} suggestions sont revenues.` : 'Refus annulé : la suggestion est revenue.')
 /** Message quand la validation d'un groupe s'arrête en route (les lignes déjà validées le restent). null = tout est validé. */
 export function messageValidationGroupe(r, designationEnEchec) {
@@ -915,7 +915,7 @@ export const TEXTE_ERREUR_LECTURE = 'Impossible de charger les articles. Vérifi
 export const TEXTE_CHARGEMENT_ARTICLES = 'Chargement des articles…'
 export const TEXTE_TRONQUE = 'La liste est trop longue pour être lue en entier : seule une partie s’affiche. Préviens le support.'
 export const MESSAGE_GENERIQUE = 'Une erreur est survenue, réessaie dans un instant.'
-export const TEXTE_RELECTURE_REFERENCES = 'L’article de référence est enregistré, mais la liste n’a pas pu être relue. Vérifie ta connexion, puis réessaie.'
+export const TEXTE_RELECTURE_REFERENCES = 'L’article interne est enregistré, mais la liste n’a pas pu être relue. Vérifie ta connexion, puis réessaie.'
 
 /** Message d'une erreur attrapée à l'écran : celui de l'erreur (déjà traduit par js/os/actions-metier.js : texte du serveur en 4xx, phrase générique en 5xx), sinon la phrase générique. */
 export const messageErreur = (e) => (e instanceof Error && e.message.trim() ? e.message : MESSAGE_GENERIQUE)
@@ -941,10 +941,10 @@ export function phraseSuggestions(r) {
     return `L’IA s’est arrêtée avant la fin (limite atteinte). ${g} groupe${g > 1 ? 's ont' : ' a'} été proposé${g > 1 ? 's' : ''}${reste > 0 ? `; il reste ${plafond ? 'au moins' : 'environ'} ${reste} article${reste > 1 ? 's' : ''} à traiter` : ''}. Clique encore pour continuer.`
   }
   if (n === 0 && envoyes === 1) return 'Il ne reste qu’un article à rapprocher : pas de groupe possible.'
-  if (n === 0) return envoyes > 0 ? (net ? `L’IA n’a trouvé aucun groupe : aucun des ${envoyes} articles à rapprocher n’a de jumeau.` : `L’IA n’a proposé aucun groupe utilisable : une partie de sa réponse était hors format ou refusée. Les ${envoyes} articles restent à rapprocher.`) : 'Aucun nouveau groupe d’articles à rapprocher.'
+  if (n === 0) return envoyes > 0 ? (net ? `L’IA n’a trouvé aucun groupe : aucun des ${envoyes} articles à rapprocher n’a trouvé d’équivalent.` : `L’IA n’a proposé aucun groupe utilisable : une partie de sa réponse était hors format ou refusée. Les ${envoyes} articles restent à rapprocher.`) : 'Aucun nouveau groupe d’articles à rapprocher.'
   if (g === 0) return `${n} suggestion${n > 1 ? 's' : ''} IA à valider ajoutée${n > 1 ? 's' : ''}.`
   const seuls = Math.max(envoyes - n, 0)
-  return `L’IA a proposé ${g} groupe${g > 1 ? 's' : ''} (${n} articles).${seuls > 0 ? (net ? ` ${seuls} article${seuls > 1 ? 's n’ont' : ' n’a'} pas de jumeau et ${pl(seuls, 'reste', 'restent')} à rapprocher.` : ` ${seuls} article${seuls > 1 ? 's restent' : ' reste'} à rapprocher (certains n’ont pas de jumeau, d’autres ont été écartés).`) : ''} Vérifie-les avant de valider.`
+  return `L’IA a proposé ${g} groupe${g > 1 ? 's' : ''} (${n} articles).${seuls > 0 ? (net ? ` ${seuls} article${seuls > 1 ? 's n’ont' : ' n’a'} trouvé aucun équivalent et ${pl(seuls, 'reste', 'restent')} à rapprocher.` : ` ${seuls} article${seuls > 1 ? 's restent' : ' reste'} à rapprocher (certains n’ont trouvé aucun équivalent, d’autres ont été écartés).`) : ''} Vérifie-les avant de valider.`
 }
 
 /** Ce qui s'affiche à la FIN de chaque clic (jamais rien) : le texte et s'il s'agit d'une erreur. `erreur` = ce qui a été levé, `reponse` = la réponse du workflow. */
