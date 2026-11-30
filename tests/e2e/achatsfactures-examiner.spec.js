@@ -45,8 +45,8 @@ const lignesTable = () => listeComplete().map((f) => { const { chantiers, etabli
 
 /** Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets et webhooks. `options` : { lectureEnPanne, refusValidation, pdfIllisible, listesEnPanne }. */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, fauxApresClic }) => {
-    const faux = { factures: structuredClone(factures), chantiers, agences, fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, fauxApresClic };
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, fauxApresClic, ibansFauxEnPanne }) => {
+    const faux = { factures: structuredClone(factures), chantiers, agences, fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, fauxApresClic, ibansFauxEnPanne };
     // A30 : `retardEcriture` (ms) = le service répond « ok » tout de suite, mais la base ne montre le changement qu'après ce délai (une relecture immédiate voit l'ancienne facture).
     const ecrire = (changer) => { if (faux.retardEcriture) setTimeout(changer, faux.retardEcriture); else changer(); };
     window.__faux = faux;
@@ -114,6 +114,7 @@ async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/rest/v1/courriels_recus') return liste(filtre([courriel], u, ['id']));
       if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1 : []);
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste([]);
+      if (u.pathname === '/rest/v1/ibans_faux' && faux.ibansFauxEnPanne) return rep({ message: 'panne' }, 500); // A80 N3 : lecture en panne
       if (u.pathname === '/rest/v1/ibans_faux' && faux.ibansFaux) return liste(filtre(faux.ibansFaux, u, ['iban']));
       if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
       if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep('ticket-essai');
@@ -144,7 +145,7 @@ async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, retardEcriture: 0, refusChangement: null, marquageTest: null, ibansFaux: null, fauxApresClic: null, ...options });
+  }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, retardEcriture: 0, refusChangement: null, marquageTest: null, ibansFaux: null, fauxApresClic: null, ibansFauxEnPanne: false, ...options });
   // Le PDF fictif (ou un contenu illisible) est servi comme le ferait le stockage signé ; l'en-tête CORS laisse le lecteur le lire.
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf',
     headers: { 'access-control-allow-origin': '*' }, body: options.pdfIllisible ? Buffer.from('ceci n’est pas un PDF') : pdfFictif() }));
@@ -825,8 +826,16 @@ test('A80-9 IBAN faux chez un autre fournisseur : contrôle rouge daté, fenêtr
   await expect(fenetre).toContainText('As-tu appelé le fournisseur sur un numéro que tu connais déjà ?');
   await expect(fenetre.getByRole('button', { name: 'Annuler' })).toBeVisible();
   await expect(fenetre.getByRole('button', { name: 'Oui, j’ai vérifié : accepter' })).toBeVisible();
-  expect(await sansDefilementHorizontal(page)).toBe(true);
+  // Relecture Fable N2 : le focus est sur « Annuler » ; Entrée juste après l'ouverture n'accepte pas.
+  await expect(fenetre.getByRole('button', { name: 'Annuler' })).toBeFocused();
   await capturer(page, info, 'A80-9-fenetre');
+  await page.keyboard.press('Enter');
+  await expect(fenetre).toHaveCount(0);
+  expect(await decisionsAccepter(page)).toEqual([]);
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  await accepter.click();
+  await expect(fenetre).toBeVisible();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
   // « Annuler » : rien n'est envoyé, la facture reste à valider, le motif est gardé.
   await fenetre.getByRole('button', { name: 'Annuler' }).click();
   await expect(fenetre).toHaveCount(0);
@@ -866,4 +875,15 @@ test('A80-9 cas d’erreur : déclaration faite entre l’affichage et le clic �
   await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
   await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveAttribute('placeholder', 'Qui as-tu appelé, et à quel numéro ?');
   await capturer(page, info, 'A80-9-refus-relu');
+});
+
+test('A80-9 cas d’erreur N3 : liste des IBAN faux illisible et refus de la base → le message dit de recharger la page, rien n’est accepté', async ({ page }) => {
+  await ouvrirExaminer(page, 'a2', { factures: facturesAvecIban('a2', IBAN_X), ibansFaux: [DECLARATION_X], ibansFauxEnPanne: true });
+  await versVerifications(page);
+  const decision = bloc(page, 'decision');
+  await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur par téléphone');
+  await decision.locator('[data-action="accepter"]').click();
+  await expect(decision.locator('[data-erreur="decision"]')).toContainText('recharge la page pour lire l’avertissement');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  expect(await decisionsAccepter(page)).toHaveLength(1);
 });

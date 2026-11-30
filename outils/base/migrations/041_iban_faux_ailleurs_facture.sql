@@ -14,7 +14,10 @@
 --      après le contrôle « deja_traitee », pour « accepter » seulement : si iban_faux_ailleurs(...) est vrai, p_alertes doit contenir un élément
 --      { code = 'iban-partage', niveau = 'rouge' } ; sinon refus P0001, detail « iban_faux_ailleurs_non_confirme ». Le motif est déjà exigé dès qu'il y a une
 --      alerte (022). « Refuser » ne change pas. L'écran envoie cet élément (alertesAffichees de controles.js) après la fenêtre de confirmation ; l'assistant
---      le recalcule côté serveur (functions/src/base/assistant-achats.js). n8n ne peut pas accepter (rôle porte seulement, RPC_INTERDITES_N8N).
+--      le recalcule côté serveur (functions/src/base/assistant-achats.js). n8n ne peut pas contourner la règle PAR CETTE FONCTION (rôle porte seulement,
+--      RPC_INTERDITES_N8N). LIMITE CONNUE (relecture Fable N1) : tant que public.fermer_voie_n8n() (023) n'a pas été jouée sur un espace, robot_reflets
+--      garde « update » sur la vue factures (007) et peut encore y écrire statut = 'acceptee' (déclencheur de 004) SANS passer par decider_facture,
+--      donc sans ce contrôle. Correction prévue plus tard : le même contrôle dans le déclencheur de la vue (ou fermer la voie n8n partout).
 --   3. Trace : la ligne factures_decisions (ajout seul) garde déjà alertes_a_la_decision, motif_acceptation, decide_par et par_ou (posé par la base, 012).
 --      Aucune action nouvelle au journal (la liste des actions est fermée, 009).
 --   4. Droits : iban_faux_ailleurs au rôle porte SEULEMENT ; decider_facture : le bloc de droits de 022 recopié (porte seulement). Le « revoke … from public,

@@ -34,6 +34,8 @@ const TEXTE_ETAT = { ok: 'Tout va bien', alerte: 'À vérifier', anomalie: 'Anom
 const messageDe = (e) => (e instanceof Error && e.message ? e.message : MESSAGE_PAR_DEFAUT);
 /** A80 (041) : la base a vu un IBAN déclaré faux ailleurs que l'écran ne montrait pas (déclaré entre-temps, ou liste illisible) : la facture est relue. */
 const CODE_IBAN_FAUX_AILLEURS = 'iban_faux_ailleurs_non_confirme';
+// A80 (relecture Fable N3) : la base refuse, mais la liste des IBAN déclarés faux n'a pas pu être lue : l'avertissement ne peut pas s'afficher, on le dit.
+export const PHRASE_RECHARGER_IBAN_FAUX = 'Les IBAN déclarés faux n’ont pas pu être lus : recharge la page pour lire l’avertissement.';
 /** A80 : l'indication du motif quand l'IBAN est déclaré faux ailleurs (question du lexique IBAN). */
 export const INDICATION_MOTIF_IBAN_FAUX = 'Qui as-tu appelé, et à quel numéro ?';
 /** A30 (29/11/2026) : après une écriture RÉUSSIE, la relecture peut encore rendre la facture d'avant (le service qui écrit a répondu « ok » avant que la lecture voie le changement).
@@ -389,7 +391,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (e?.code === 'deja_traitee' && surPerimee) { quitterPerimee(messageDe(e)); return; }
     poserOccupe(false);
     erreurDecision = messageDe(e);
-    if (e?.code === 'deja_traitee' || e?.code === CODE_IBAN_FAUX_AILLEURS || CODES_A_RECHARGER.has(e?.code) || CODES_LIAISON_PERIMEE.has(e?.code)) await charger(true); else majDecision();
+    if (e?.code === CODE_IBAN_FAUX_AILLEURS) {
+      await charger(true);
+      if (vivant && d && d.faux == null) { erreurDecision = `${messageDe(e)} ${PHRASE_RECHARGER_IBAN_FAUX}`; majDecision(); }
+      return;
+    }
+    if (e?.code === 'deja_traitee' || CODES_A_RECHARGER.has(e?.code) || CODES_LIAISON_PERIMEE.has(e?.code)) await charger(true); else majDecision();
   }
 
   async function accepter(controles) {

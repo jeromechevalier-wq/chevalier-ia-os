@@ -79,6 +79,8 @@ export async function fenetreIbanFauxAilleurs() {
     titre: `⚠ ${TITRE_IBAN_FAUX_AILLEURS}`, classe: 'dialogue-iban-faux-ailleurs',
     contenu: h('div', { class: 'pile', dataset: { role: 'iban-faux-ailleurs' } }, h('p', {}, TEXTE_IBAN_FAUX_AILLEURS), h('p', { class: 'question-iban-faux' }, QUESTION_IBAN_FAUX_AILLEURS)),
     boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: LIBELLE_OUI_IBAN_FAUX_AILLEURS, valeur: true, style: 'principal' }],
+    // Relecture Fable N2 : le focus va sur « Annuler » (dialogue() prend sinon le dernier bouton) : Entrée juste après l'ouverture n'accepte jamais.
+    auMontage: ({ boutons }) => boutons[0]?.setAttribute('autofocus', ''),
   });
   return r === true;
 }
