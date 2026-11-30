@@ -8,7 +8,7 @@ import {
   PREFIXE_SIRET_EXCEPTION,
   controleAdresseEnvoi, controleIban, controleIbanHistorique, controleIbanPartage, ibanValide, normaliserIban, synthese, CONTROLES_BIENTOT, controleDestinataire as controleDestinataireBrut,
   controleDoublon, numeroNormalise, sirenDe, controleSiret, controleTotaux, controleLignes, controlerFacture as controlerFactureBrut, luhnValide, siretValide, nomsCoherents, alertesAffichees, phraseApresDecision, controlesApresDecision,
-  etatIban, ETATS_IBAN,
+  etatIban, ETATS_IBAN, ibanFauxAilleurs, CONFIRMATION_IBAN_FAUX_AILLEURS, CODE_IBAN_PARTAGE,
 } from '../js/modules/achatsfactures/controles.js';
 
 const IDENT = { nom: 'ENTREPRISE TEST', noms: ['ENTREPRISE TEST', 'Entreprise Test Construction'], siren: '987654324', siret: '98765432400019', adresseMots: ['rue des tests'] };
@@ -742,5 +742,88 @@ describe('T2 facture décidée : plus de « avant d’accepter »', () => {
     expect(apres.some((c) => c.phrase.includes('avant d’accepter'))).toBe(false)
     expect(apres.map((c) => c.etat)).toEqual(avant.map((c) => c.etat))
     expect(synthese(apres, true)).not.toMatch(/avant d’accepter/)
+  })
+})
+
+// A80 (migration 041, décision de Jérôme du 30/11/2026, proposition A) : un IBAN déclaré faux chez un autre fournisseur. L'écran montre « IBAN partagé » en ROUGE avec la date,
+// même sans SIRET lu, et pose le repère qui ouvre la fenêtre de confirmation ; la règle JS a EXACTEMENT les entrées de la base (relecture Fable B1).
+describe('A80 IBAN déclaré faux chez un autre fournisseur', () => {
+  const S = '123456782'
+  const AUTRE = '222222226'
+  const decl = (o = {}) => ({ id: 'z', fournisseur_id: 'fo', siren: AUTRE, iban: IBAN_FR, declare_le: '2026-11-28T10:00:00Z', reponse: 'Pas son compte', declare_par: 'a@exemple.test', ...o })
+  const sansSiret = extr({ iban: IBAN_FR, fournisseur: { ...vide, nom: 'Inconnu', siret: null, siren: null } })
+  const fac = (o = {}) => ({ id: 'me', fournisseur_siren: S, iban_normalise: IBAN_FR, extraction: extr({ iban: IBAN_FR }), ...o })
+  const partage = (f, faux) => controleIbanPartage(f, [], [], [], faux)
+
+  test('A80-1 IBAN faux chez un autre SIREN : rouge avec la date et le repère de confirmation ; l’alerte part en « iban-partage » rouge', () => {
+    const c = partage(fac(), [decl({ declare_le: '2026-11-20T10:00:00Z' }), decl({ id: 'y' })])
+    expect(c).toMatchObject({ id: 'iban-partage', etat: 'anomalie', confirmation: CONFIRMATION_IBAN_FAUX_AILLEURS,
+      phrase: 'Cet IBAN a été déclaré faux pour un autre fournisseur le 28/11/2026 : appelle avant d’accepter.' })
+    const a = alertesAffichees([c])
+    expect(a).toEqual([{ code: 'iban-partage', niveau: 'rouge', message: 'IBAN partagé : Cet IBAN a été déclaré faux pour un autre fournisseur le 28/11/2026 : appelle avant d’accepter.' }])
+    // Dans la liste complète des contrôles aussi (la page et l'assistant appellent controlerFacture).
+    const tous = controlerFactureBrut({ ...fac(), lignes_etat: 'non_lues' }, [], [], [], [], IDENT, [decl()])
+    expect(tous.find((x) => x.id === 'iban-partage').confirmation).toBe(CONFIRMATION_IBAN_FAUX_AILLEURS)
+    expect(alertesAffichees(tous).find((x) => x.code === 'iban-partage').niveau).toBe('rouge')
+    // Sans date connue : la phrase reste juste, sans « le … ».
+    expect(partage(fac(), [decl({ declare_le: null })]).phrase).toBe('Cet IBAN a été déclaré faux pour un autre fournisseur : appelle avant d’accepter.')
+  })
+  test('A80-2 sans SIRET + IBAN faux : rouge (avant : gris « SIRET non lu ») ; cas B1 (SIREN seulement dans la lecture) : rouge aussi', () => {
+    const c = partage(fac({ fournisseur_siren: null, extraction: sansSiret }), [decl({ siren: S })])
+    expect(c).toMatchObject({ etat: 'anomalie', confirmation: CONFIRMATION_IBAN_FAUX_AILLEURS,
+      phrase: 'Cet IBAN a été déclaré faux pour un fournisseur le 28/11/2026, et le SIRET de cette facture n’a pas été lu : appelle avant d’accepter.' })
+    // Témoin : sans déclaration, le gris d'avant reste.
+    expect(partage(fac({ fournisseur_siren: null, extraction: sansSiret }), []).etat).toBe('indisponible')
+    // B1 : identité sans SIREN, SIREN S lu dans l'extraction, IBAN faux pour S SEULEMENT : la base (041) exige l'alerte, donc rouge avec le repère.
+    const b1 = partage(fac({ fournisseur_siren: null }), [decl({ siren: S })])
+    expect(b1).toMatchObject({ etat: 'anomalie', confirmation: CONFIRMATION_IBAN_FAUX_AILLEURS })
+    expect(b1.phrase).toBe('Cet IBAN a été déclaré faux pour un fournisseur le 28/11/2026, et le SIRET de cette facture n’est pas encore rattaché à un fournisseur : appelle avant d’accepter.')
+  })
+  test('A80-2 la règle JS = la règle SQL de 041 (mêmes entrées : iban_normalise et fournisseur_siren seulement)', () => {
+    // [nom, facture, déclarations, la base exige l'alerte ?] : mêmes cas que tests/43 (A80-1, A80-4, A80-4 B1, A80-5, A80-6).
+    const cas = [
+      ['A80-1 autre SIREN', fac(), [decl()], true],
+      ['A80-4 sans SIREN, faux pour n’importe qui', fac({ fournisseur_siren: null, extraction: sansSiret }), [decl()], true],
+      ['A80-4 B1 SIREN seulement dans la lecture', fac({ fournisseur_siren: null }), [decl({ siren: S })], true],
+      ['A80-5 même SIREN seulement', fac(), [decl({ siren: S })], false],
+      ['A80-6 aucune déclaration visible (autre espace)', fac(), [], false],
+      ['IBAN différent', fac(), [decl({ iban: 'DE89370400440532013000' })], false],
+      ['IBAN seulement dans la lecture (iban_normalise vide) : la base ne voit rien', fac({ iban_normalise: null }), [decl()], false],
+      ['IBAN écrit avec espaces dans la déclaration', fac(), [decl({ iban: 'fr76 3000 6000 0112 3456 7890 189' })], true],
+    ]
+    for (const [nom, f, faux, exige] of cas) {
+      expect([nom, !!ibanFauxAilleurs(f, faux)]).toEqual([nom, exige])
+      const c = partage(f, faux)
+      expect([nom, c.confirmation === CONFIRMATION_IBAN_FAUX_AILLEURS]).toEqual([nom, exige])
+      if (exige) expect([nom, c.etat]).toEqual([nom, 'anomalie'])
+    }
+    // Même SIREN : la règle 041 ne joue pas, mais l'historique dit « IBAN faux » en rouge (comportement d'avant).
+    expect(controleIbanHistorique(fac(), [], [], [decl({ siren: S })]).etat).toBe('anomalie')
+  })
+  test('A80-3 liste des IBAN faux illisible (null) : jamais vert, pas de repère (la porte refuse et l’écran relit la facture)', () => {
+    expect(ibanFauxAilleurs(fac(), null)).toBe(null)
+    const c = partage(fac(), null)
+    expect(c.etat).not.toBe('ok')
+    expect(c.confirmation).toBe(undefined)
+    expect(partage(fac({ fournisseur_siren: null, extraction: sansSiret }), null).etat).not.toBe('ok')
+  })
+  test('A80-4 après décision : plus de « appelle avant d’accepter », l’état rouge et le repère restent ; lecture en échec : la phrase change, le rouge reste', () => {
+    const f = { ...fac(), statut: 'acceptee', lignes_etat: 'non_lues' }
+    const apres = controlesApresDecision(controlerFactureBrut(f, [], [], [], [], IDENT, [decl()])).find((x) => x.id === 'iban-partage')
+    expect(apres).toMatchObject({ etat: 'anomalie', phrase: 'Cet IBAN a été déclaré faux pour un autre fournisseur le 28/11/2026.' })
+    expect(phraseApresDecision('Cet IBAN a été déclaré faux pour un fournisseur le 28/11/2026, et le SIRET de cette facture n’a pas été lu : appelle avant d’accepter.'))
+      .toBe('Cet IBAN a été déclaré faux pour un fournisseur le 28/11/2026, et le SIRET de cette facture n’a pas été lu.')
+    const illisible = controlerFactureBrut({ ...fac(), extraction_erreur: 'echec', lignes_etat: 'non_lues' }, [], [], [], [], IDENT, [decl()]).find((x) => x.id === 'iban-partage')
+    expect(illisible).toMatchObject({ etat: 'anomalie', confirmation: CONFIRMATION_IBAN_FAUX_AILLEURS })
+  })
+  test('A80-5 le code « iban-partage » de controles.js est celui que lit la migration 041 (au niveau rouge), avec la même condition', () => {
+    const sql = readFileSync(new URL('../outils/base/migrations/041_iban_faux_ailleurs_facture.sql', import.meta.url), 'utf8')
+    expect(CODE_IBAN_PARTAGE).toBe('iban-partage')
+    expect(sql.includes(`x ->> 'code' = '${CODE_IBAN_PARTAGE}' and x ->> 'niveau' = 'rouge'`)).toBe(true)
+    expect(sql.includes('x.iban = p_iban and (p_siren is null or x.siren <> p_siren)')).toBe(true)
+    expect(sql.includes('select f.statut, f.iban_normalise, f.fournisseur_siren into v_statut, v_iban, v_siren')).toBe(true)
+    expect(sql.includes("detail = 'iban_faux_ailleurs_non_confirme'")).toBe(true)
+    // L'anomalie part au niveau rouge (alertesAffichees), jamais orange.
+    expect(alertesAffichees([partage(fac(), [decl()])])[0].niveau).toBe('rouge')
   })
 })

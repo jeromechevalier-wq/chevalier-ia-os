@@ -101,6 +101,11 @@
 .actions-decision { display: flex; flex-wrap: wrap; gap: var(--esp-3); margin-top: var(--esp-3); }
 .alertes-decision ul { margin: var(--esp-2) 0; padding-left: var(--esp-6); }
 .alertes-decision textarea, .dialogue-formulaire textarea.champ { width: 100%; box-sizing: border-box; }
+/* A80 : fenêtre rouge « IBAN déclaré faux ailleurs » (proposition A du dessin du 30/11/2026). */
+.dialogue.dialogue-iban-faux-ailleurs { border-color: var(--retard); }
+.dialogue-iban-faux-ailleurs .dialogue-tete h2 { color: var(--retard); }
+.dialogue-iban-faux-ailleurs .dialogue-corps p { margin: 0; }
+.dialogue-iban-faux-ailleurs .question-iban-faux { font-weight: var(--poids-moyen); }
 
 /* Lecteur de PDF (pdf-lecteur.js) : la feuille défile dans sa zone, jamais la page. */
 .pdf-zone { display: flex; flex-direction: column; height: 100%; min-width: 0; }
