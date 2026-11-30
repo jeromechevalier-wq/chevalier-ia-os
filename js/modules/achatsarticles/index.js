@@ -26,8 +26,9 @@ export const actionsRapides = []; // rien à créer depuis l'écran : les articl
  * propre section d'export, repliée sous « Sauvegardes séparées ».
  */
 export function reglages(page, ctx) {
-  reglagesPeriodeAchats(page);
-  reglagesExportArticles(zoneSauvegardesAchats(page, { module: 'achatsarticles', table: 'Articles', fabriquer: () => fichierArticles({ lire: () => lireDonnees() }) }, ctx), { lire: () => lireDonnees() });
+  const zone = zoneSauvegardesAchats(page, { module: 'achatsarticles', table: 'Articles', fabriquer: () => fichierArticles({ lire: () => lireDonnees() }) }, ctx);
+  reglagesPeriodeAchats(page); // après la carte de sauvegarde, qui reste en haut
+  reglagesExportArticles(zone, { lire: () => lireDonnees() });
 }
 
 let montee = null;

@@ -97,7 +97,9 @@ describe('A2 menu : un seul bloc « Achats »', () => {
     assert.equal(item.libelle, 'Achats');
     // PR 5 : Fournisseurs a sa section « Sauvegarde » ; les autres modules ajoutent la leur dans leur PR (règle du 27/10/2026) : on ne fige donc pas la liste entière.
     // Plan C8 (044) : en plus des sauvegardes, « Période de comparaison des prix » (section d'Articles, réglage commun aux Achats).
-    assert.ok(item.sections.every((x) => /^reglages-export-/.test(x.id) || x.id === 'reglages-periode-achatsarticles'), 'des sections de sauvegarde et la période');
+    assert.ok(item.sections.every((x) => /^reglages-export-/.test(x.id) || x.id === 'reglages-periode-achatsarticles' || x.id === 'reglages-sauvegarde-achats'), 'des sections de sauvegarde et la période');
+    // La carte commune est déclarée avant la période : Réglages range les sections dans cet ordre, la carte reste en haut (Z1).
+    assert.ok(item.sections.findIndex((x) => x.id === 'reglages-sauvegarde-achats') < item.sections.findIndex((x) => x.id === 'reglages-periode-achatsarticles'));
     assert.ok(item.sections.some((x) => x.id === 'reglages-periode-achatsarticles'));
     assert.ok(item.sections.some((x) => x.id === 'reglages-export-achatsfournisseurs'));
     assert.ok(item.sections.some((x) => x.id === 'reglages-export-achatsfactures')); // PR 8a

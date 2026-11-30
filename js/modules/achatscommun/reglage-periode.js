@@ -6,6 +6,7 @@ import { h, icone, toast } from '../../os/ui.js';
 import { PERIODES_ACHATS } from './periode.js';
 import { feuilleCommune } from './fenetre-iban.js';
 import { lirePeriodeAchats, recompterHaussesATraiter, reglerPeriodeAchats } from './periode-base.js';
+import { ID_CARTE as ID_CARTE_SAUVEGARDE } from './sauvegarde.js';
 
 export const ID_SECTION_PERIODE = 'reglages-periode-achatsarticles';
 export const TITRE_PERIODE = 'Période de comparaison des prix';
@@ -26,7 +27,9 @@ export function reglagesPeriodeAchats(page, { lire = lirePeriodeAchats, regler =
     h('div', { class: 'reglage-periode-ligne' }, choix), // le titre de la section suffit (le dessin écrit « Période de comparaison des prix : » une seule fois) ; la liste garde son aria-label
     h('p', { class: 'aide', dataset: { role: 'periode-aide' } }, TEXTE_RECALCUL),
     raison);
-  page.append(sec);
+  // La carte « Sauvegarde complète des achats » reste la première de Réglages > Achats (spec de Jérôme) : la période vient juste après.
+  const sauvegarde = [...page.children].find((el) => el.id === ID_CARTE_SAUVEGARDE);
+  if (sauvegarde) sauvegarde.after(sec); else page.append(sec);
   let actuelle = null;
   (async () => {
     const r = await lire();

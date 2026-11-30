@@ -379,7 +379,7 @@ export const MODULES_DECLARES = geler([
     prefixe: 'achatsarticles',
     seulJerome: true,
     // Plan C8 (044) : la période de comparaison des prix de l'espace (12 ou 24 mois) se règle ici : Articles est vu par les comptes de l'espace, le Tableau de bord des achats non.
-    reglages: { sections: [{ id: 'reglages-periode-achatsarticles', libelle: 'Période de comparaison des prix' }, { id: 'reglages-export-achatsarticles', libelle: 'Sauvegarde des articles' }], resume: 'Les articles se lisent dans la base de l’espace. La connexion se règle dans Réglages > Connexion à la base.' },
+    reglages: { sections: [{ id: 'reglages-sauvegarde-achats', libelle: 'Sauvegarde complète des achats' }, { id: 'reglages-periode-achatsarticles', libelle: 'Période de comparaison des prix' }, { id: 'reglages-export-achatsarticles', libelle: 'Sauvegarde des articles' }], resume: 'Les articles se lisent dans la base de l’espace. La connexion se règle dans Réglages > Connexion à la base.' },
     entreeMenu: 'achatsarticles/liste',
     ecrans: [
       { route: 'achatsarticles/liste', libelle: 'Articles', icone: 'tag' },

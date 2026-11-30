@@ -76,9 +76,10 @@ describe('V4 déclaration, réglages et export', () => {
     assert.equal(m.seulJerome, true);
     assert.deepEqual(m.collections, []);
     assert.deepEqual(m.dependances, []);
-    assert.deepEqual(m.reglages.sections, [{ id: 'reglages-periode-achatsarticles', libelle: 'Période de comparaison des prix' }, { id: 'reglages-export-achatsarticles', libelle: 'Sauvegarde des articles' }]);
+    // La carte commune « Sauvegarde complète des achats » est déclarée avant la période : Réglages range les sections dans cet ordre et la carte reste en haut (Z1).
+    assert.deepEqual(m.reglages.sections, [{ id: 'reglages-sauvegarde-achats', libelle: 'Sauvegarde complète des achats' }, { id: 'reglages-periode-achatsarticles', libelle: 'Période de comparaison des prix' }, { id: 'reglages-export-achatsarticles', libelle: 'Sauvegarde des articles' }]);
     const [achats] = reglagesDesModules(['achatsarticles']);
-    assert.deepEqual(achats.sections.map((s) => s.id), ['reglages-periode-achatsarticles', 'reglages-export-achatsarticles']);
+    assert.deepEqual(achats.sections.map((s) => s.id), ['reglages-sauvegarde-achats', 'reglages-periode-achatsarticles', 'reglages-export-achatsarticles']);
   });
   test('V4 l’index du module respecte le contrat et appelle l’export des réglages', () => {
     const i = lire(`${DOSSIER}/index.js`);
