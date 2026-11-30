@@ -550,7 +550,7 @@ try {
     const m = await appel('POST', '/action/modifier_chantier', NAV('lea'), { id: c.json.chantier_id, champs: { code: 'A40-AUTRE' } });
     assert.equal(m.statut, 409, JSON.stringify(m.json));
   });
-  await verifier('A1-4 articles : valider_rapprochement, dissocier (écran), suggestion de n8n refusée (assistant Claude) puis reprise (écran) ; valide_par et refuse_par = l’e-mail', async () => {
+  await verifier('A1-4 A57 articles : valider_rapprochement, dissocier (écran), suggestion de n8n refusée (assistant Claude) : l’article est libre, aucun refus écrit ; puis retour en arrière (écran) ; valide_par = l’e-mail', async () => {
     const art = admin(`select id from public.articles_fournisseur where fournisseur_id = '${i6.four}' order by cree_le, id limit 1`);
     const v = await appel('POST', '/action/valider_rapprochement', NAV('lea'), { article_fournisseur_id: art, article_reference_id: refV5, coefficient: 2 });
     assert.deepEqual([v.statut, v.json], [200, { ok: true }], JSON.stringify(v.json));
@@ -561,12 +561,31 @@ try {
     const s = await appel('POST', '/rest/v1/rpc/suggerer_rapprochement', N, { p_article_fournisseur_id: art, p_article_reference_id: refV5, p_coefficient: 1, p_qui: 'n8n' });
     assert.equal(s.statut, 200, JSON.stringify(s.json));
     assert.deepEqual(await achats.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr' }, { action: 'refuser_suggestion', article_fournisseur_id: art }), { ok: true });
-    assert.equal(admin(`select refuse_par from public.suggestions_refusees where article_fournisseur_id = '${art}'`), 'lea@exemple.fr');
-    const p = await appel('POST', '/action/reprendre_suggestion', NAV('lea'), { article_fournisseur_id: art });
+    // A57 (030) : aucun refus écrit, plus de rapprochement : l'article est libre.
+    assert.equal(admin(`select count(*) from public.suggestions_refusees_tous where article_fournisseur_id = '${art}'`), '0');
+    assert.equal(admin(`select count(*) from public.rapprochements_articles where article_fournisseur_id = '${art}'`), '0');
+    // A57 : refuser puis revenir en arrière (« Annuler » de la bulle) : la suggestion lue avant revient, suggérée par l'IA, même coefficient ; journal par l'écran.
+    const p = await appel('POST', '/action/annuler_refus_suggestion', NAV('lea'), { article_fournisseur_id: art, article_reference_id: refV5, coefficient: 1 });
     assert.deepEqual([p.statut, p.json], [200, { ok: true }], JSON.stringify(p.json));
-    assert.equal(admin(`select suggere_par_ia::text || '|' || (valide_le is null)::text from public.rapprochements_articles where article_fournisseur_id = '${art}'`), 'true|true');
-    const encore = await appel('POST', '/action/reprendre_suggestion', NAV('lea'), { article_fournisseur_id: art });
-    assert.equal(encore.statut, 409, JSON.stringify(encore.json));
+    assert.equal(admin(`select article_reference_id || '|' || coefficient::text || '|' || suggere_par_ia::text || '|' || (valide_le is null)::text from public.rapprochements_articles where article_fournisseur_id = '${art}'`), `${refV5}|1|true|true`);
+    assert.equal(admin(`select count(*) from public.journal_modifications where action = 'reprise de suggestion' and qui = 'lea@exemple.fr' and apres ->> 'annulation_du_refus' = 'true' and enregistrement_id = '${art}'`), '1');
+    // Deux fois de suite : la suggestion est déjà revenue → 409 deja_rapproche (phrase de la porte, sans parler d'un bouton).
+    const encore = await appel('POST', '/action/annuler_refus_suggestion', NAV('lea'), { article_fournisseur_id: art, article_reference_id: refV5, coefficient: 1 });
+    assert.deepEqual([encore.statut, encore.json.code], [409, 'deja_rapproche'], JSON.stringify(encore.json));
+    assert.match(encore.json.message, /la suggestion n’est pas revenue/);
+    // Valeurs mal formées : refusées avant la base.
+    const mauvais = await appel('POST', '/action/annuler_refus_suggestion', NAV('lea'), { article_fournisseur_id: art, article_reference_id: refV5, coefficient: 0 });
+    assert.equal(mauvais.statut, 400, JSON.stringify(mauvais.json));
+    // L'ancienne reprise reste à la porte (maison de Jérôme, assistants) : sans refus en cours, elle répond 409 sans rien écrire.
+    const ancienne = await appel('POST', '/action/reprendre_suggestion', NAV('lea'), { article_fournisseur_id: art });
+    assert.equal(ancienne.statut, 409, JSON.stringify(ancienne.json));
+    // Relecture Fable : un autre coefficient que celui du dernier refus (journal) → 409 refus_introuvable, rien n'est écrit ; le bon revient ensuite.
+    assert.deepEqual(await achats.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr' }, { action: 'refuser_suggestion', article_fournisseur_id: art }), { ok: true });
+    const autre = await appel('POST', '/action/annuler_refus_suggestion', NAV('lea'), { article_fournisseur_id: art, article_reference_id: refV5, coefficient: 3 });
+    assert.deepEqual([autre.statut, autre.json.code], [409, 'refus_introuvable'], JSON.stringify(autre.json));
+    assert.equal(admin(`select count(*) from public.rapprochements_articles where article_fournisseur_id = '${art}'`), '0');
+    const bon = await appel('POST', '/action/annuler_refus_suggestion', NAV('lea'), { article_fournisseur_id: art, article_reference_id: refV5, coefficient: 1 });
+    assert.deepEqual([bon.statut, bon.json], [200, { ok: true }], JSON.stringify(bon.json));
     a1.art = art;
   });
   // ———————————————— PR A43 b (migration 029) : défaire un groupe en un geste ; un groupe ne descend plus à 1 article (sur la VRAIE base, pas une fausse)
@@ -629,13 +648,14 @@ try {
       ['rouvrir_facture', { facture_id: a1.f1, motif: 'Rouvrir par n8n' }], ['relier_chantier', { facture_id: a1.f1, chantier_id: idA }],
       ['valider_rapprochement', { article_fournisseur_id: a1.art, article_reference_id: refV5, coefficient: 1 }], ['refuser_suggestion', { article_fournisseur_id: a1.art }],
       ['reprendre_suggestion', { article_fournisseur_id: a1.art }], ['dissocier_rapprochement', { article_fournisseur_id: a1.art }],
+      ['annuler_refus_suggestion', { article_fournisseur_id: a1.art, article_reference_id: refV5, coefficient: 1 }], // + A57
       ['defaire_groupe', { article_reference_id: refV5, article_fournisseur_ids: [a1.art] }]]) {
       const r = await appel('POST', `/action/${action}`, N, corps);
       assert.deepEqual([r.statut, r.json.code], [403, 'personne_obligatoire'], action);
     }
     assert.equal(facture(a1.f2).split('|')[0], 'a_valider');
     assert.equal(facture(a1.f1).split('|')[0], 'acceptee');
-    for (const f of ['decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'defaire_groupe']) assert.equal((await appel('POST', `/rest/v1/rpc/${f}`, N, {})).statut, 403, f);
+    for (const f of ['decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'defaire_groupe', 'annuler_refus_suggestion']) assert.equal((await appel('POST', `/rest/v1/rpc/${f}`, N, {})).statut, 403, f);
     await propre();
   });
   await verifier('A1-7 voie n8n encore ouverte (023 installée, pas de bascule) : l’ancien PATCH de décision et l’ancien /rpc/rouvrir_facture marchent encore', async () => {

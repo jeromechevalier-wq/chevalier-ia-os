@@ -2,7 +2,7 @@
 // webhook avec un ticket neuf pour une base Supabase). Seules les suggestions de l'IA passent encore par n8n.
 // Jamais d'écriture directe dans la base depuis le navigateur. Les corps des appels sont fabriqués par logique.js (testés).
 import { actionsBase, connexionPrete } from '../../os/acces-base.js';
-import { corpsCreationReference, corpsDefaireGroupe, corpsDissociation, corpsRefus, corpsRenommage, corpsReprise, corpsValidation } from './logique.js';
+import { corpsAnnulationRefus, corpsCreationReference, corpsDefaireGroupe, corpsDissociation, corpsRefus, corpsRenommage, corpsValidation } from './logique.js';
 
 async function appeler(action, champs) {
   await connexionPrete();
@@ -12,8 +12,13 @@ async function appeler(action, champs) {
 export const creerArticleReference = (nom, unite) => appeler('creer_article_reference', corpsCreationReference(nom, unite));
 export const validerRapprochement = (articleFournisseurId, articleReferenceId, coefficient) => appeler('valider_rapprochement', corpsValidation(articleFournisseurId, articleReferenceId, coefficient));
 export const refuserSuggestion = (articleFournisseurId) => appeler('refuser_suggestion', corpsRefus(articleFournisseurId));
-/** Remet une suggestion refusée (même référence, même coefficient). Sert aussi au bouton « Annuler » du bandeau de 8 secondes. */
-export const reprendreSuggestion = (articleFournisseurId) => appeler('reprendre_suggestion', corpsReprise(articleFournisseurId));
+/**
+ * A57 : « Annuler » juste après un refus (bandeau de 8 secondes). La base ne garde plus de refus : l'écran renvoie la suggestion qu'il avait lue
+ * (même article interne, même coefficient) et elle revient, suggérée par l'IA. Plus de « Reprendre » (plus d'état « Refusé »).
+ */
+export const annulerRefusSuggestion = (articleFournisseurId, articleReferenceId, coefficient) =>
+  appeler('annuler_refus_suggestion', corpsAnnulationRefus(articleFournisseurId, articleReferenceId, coefficient));
+
 /** Dissocie un rapprochement VALIDÉ : l'article redevient « à rapprocher ». */
 export const dissocierRapprochement = (articleFournisseurId) => appeler('dissocier_rapprochement', corpsDissociation(articleFournisseurId));
 /** A43 b : défait TOUT un groupe (tous les articles validés de la référence) en UN appel. Base Supabase : refus « non_disponible » (l'écran fait alors la série d'avant). */

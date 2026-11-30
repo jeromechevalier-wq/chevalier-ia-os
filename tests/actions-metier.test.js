@@ -194,7 +194,8 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement',
       'changer_chantier', // + A32
       'defaire_groupe', // + PR A43 b (voir A43b-3)
-      'saisir_iban', 'creer_fournisseur', 'chercher_entreprise']); // + A48 et A49 (voir A49-1)
+      'saisir_iban', 'creer_fournisseur', 'chercher_entreprise', // + A48 et A49 (voir A49-1)
+      'annuler_refus_suggestion']); // + A57
   });
 
   test('A32-2 changer de chantier : /action/changer_chantier derrière une base Cloud SQL (même corps, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {
@@ -306,6 +307,20 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     assert.deepEqual(appels.map((c) => JSON.parse(c.init.body)), [...GESTES_A1.map(([nom, champs]) => ({ ...champs, action: nom })), corps]);
     assert.deepEqual(tickets, [...GESTES_A1.map(() => 'actions'), 'validation']);
     assert.ok(!appels.some((c) => c.url.startsWith(SUPA)), 'la porte n’est jamais appelée');
+  });
+
+  test('A57-5 retour en arrière après un refus : /action/annuler_refus_suggestion (Cloud SQL, corps tel quel) ; base Supabase : ancien geste reprendre_suggestion par le webhook, article seul', async () => {
+    const corps = { article_fournisseur_id: 'a1', article_reference_id: 'r1', coefficient: 0.5 };
+    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true } }) });
+    await a.appelerActionMetier('annuler_refus_suggestion', corps);
+    assert.deepEqual(appels.map((c) => c.url), [`${PORTE}/action/annuler_refus_suggestion`]);
+    assert.deepEqual(JSON.parse(appels[0].init.body), corps);
+    assert.deepEqual(tickets, []);
+    const s = monterPorte({ adresseBase: SUPA, repondre: () => ({ status: 200, corps: { ok: true } }) });
+    await s.a.appelerActionMetier('annuler_refus_suggestion', corps);
+    assert.deepEqual(s.appels.map((c) => c.url), [H('a')]);
+    assert.deepEqual(JSON.parse(s.appels[0].init.body), { article_fournisseur_id: 'a1', action: 'reprendre_suggestion' });
+    assert.deepEqual(s.tickets, ['actions']);
   });
 
   test('A6-4 écran : le message traduit de la porte arrive TEL QUEL (avec son code) ; un 5xx garde le message général ; { ok: true } exigé pour un succès', async () => {
