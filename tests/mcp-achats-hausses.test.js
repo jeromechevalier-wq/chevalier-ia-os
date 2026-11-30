@@ -5,7 +5,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { lister_hausses_achat, decider_hausse_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS } from '../functions/src/mcp/outils/achats.js';
-import { COLONNES_HAUSSES, MESSAGE_HAUSSES_ABSENTES } from '../functions/src/base/assistant-achats.js';
+import { COLONNES_HAUSSES, MESSAGE_HAUSSES_ABSENTES, COLONNES_HAUSSES_CARTES } from '../functions/src/base/assistant-achats.js';
 import { service, fausseBase, donneesDeBase, EMAIL, id, FO1 } from './_achats-essai.js';
 
 const A1 = id(601), A2 = id(602), A3 = id(603), DEC = id(701);
@@ -35,6 +35,34 @@ describe('043 : les hausses de prix par l’assistant', () => {
     const toutes = await lister_hausses_achat.executer(contexte(s, { filtre: 'toutes' }));
     assert.deepEqual(toutes.hausses.map((x) => x.articleFournisseurId).sort(), [A1, A2].sort(), 'jamais un article qui n’est pas en hausse');
     assert.ok(!base.tablesLues().includes('decisions_hausses'), 'la table des décisions n’est jamais lue en direct');
+  });
+
+  test('H-M5 044 : la période lue dans v_reglages_achats (message et periodeMois) ; le surcoût et les volumes de v_hausses_cartes ; sans ces vues : 12 mois, rien en plus', async () => {
+    // Sans 044 : la base calcule encore sur 12 mois.
+    const { s: s0, base: b0 } = service({ base: avecHausses([ligne(A1, {})]) });
+    const r0 = await lister_hausses_achat.executer(contexte(s0, {}));
+    assert.equal(r0.periodeMois, 12);
+    assert.equal(r0.message, '1 article(s) en hausse sur 12 mois pour ce filtre.');
+    assert.equal(Object.hasOwn(r0.hausses[0], 'surcoutAn'), false);
+    assert.ok(!b0.tablesLues().includes('v_hausses_cartes') && !b0.tablesLues().includes('v_reglages_achats'));
+    // Avec 044 : 24 mois ; A1 plus cher que le moins cher de son groupe (100 € contre 110 €, 50 unités sur 24 mois : 250 € par an).
+    const d = donneesDeBase();
+    d.v_hausses_etat = [ligne(A1, {})];
+    d.articles_fournisseur = [{ id: A1, designation: 'Rail 3 m', reference: 'R3', unite: 'u', fournisseur_id: FO1 }];
+    d.v_reglages_achats = [{ periode_mois: 24 }];
+    d.v_hausses_cartes = [{ article_fournisseur_id: A1, quantite_periode: 50, montant_periode: 5250, nb_achats_periode: 2, fournisseur_moins_cher: 'Fournisseur B',
+      prix_moins_cher: 100, date_moins_cher: '2026-10-01', ecart_moins_cher_pct: 10, surcout_an: 250 }];
+    const base = fausseBase({ donnees: d, colonnesEnPlus: { v_hausses_etat: [...COLONNES_HAUSSES, 'en_hausse'], articles_fournisseur: ['id', 'designation', 'reference', 'unite', 'fournisseur_id'],
+      v_reglages_achats: ['periode_mois'], v_hausses_cartes: [...COLONNES_HAUSSES_CARTES] } });
+    const { s } = service({ base });
+    const r = await lister_hausses_achat.executer(contexte(s, {}));
+    assert.equal(r.periodeMois, 24);
+    assert.equal(r.message, '1 article(s) en hausse sur 24 mois pour ce filtre.');
+    const h = r.hausses[0];
+    assert.deepEqual([h.quantitePeriode, h.montantPeriode, h.nbAchatsPeriode, h.fournisseurMoinsCher, h.prixMoinsCher, h.dateMoinsCher, h.ecartMoinsCherPct, h.surcoutAn],
+      [50, 5250, 2, 'Fournisseur B', 100, '2026-10-01', 10, 250]);
+    assert.match(lister_hausses_achat.description, /24 mois par défaut/);
+    assert.doesNotMatch(lister_hausses_achat.description, /sur 12 mois/);
   });
 
   test('H-M2 lister sans la vue (043 pas installée) : aucune ligne, une phrase, aucune erreur', async () => {

@@ -14,6 +14,8 @@
 --         puis 039 rejouée.
 -- Durée : une vingtaine de secondes (le jeu du 039-2 et les vues de référence, lentes exprès).
 \ir aides.inc
+-- La fenêtre de 12 mois de ce test : la période des Achats (044, 24 mois sans réglage) est réglée à 12 dans les trois espaces.
+select pg_temp.regler_periode(e, 12) from unnest(array['espace-a', 'espace-b', 'espace-c']) e;
 -- Jamais de blocage sans fin.
 set lock_timeout = '20s';
 set statement_timeout = '120s';

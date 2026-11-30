@@ -9,6 +9,8 @@
 --           article interne inactif de même nom → repris et réactivé ; nom pris par un article interne libre d'une AUTRE unité → suffixe ;
 --           dissocier ensuite → libre, référence désactivée, un 2e marquer reprend la même référence ; droits (porte seulement).
 \ir aides.inc
+-- La fenêtre de 12 mois de ce test : la période des Achats (044, 24 mois sans réglage) est réglée à 12 dans les trois espaces.
+select pg_temp.regler_periode(e, 12) from unnest(array['espace-a', 'espace-b', 'espace-c']) e;
 -- Jamais de blocage sans fin (des verrous sont pris par la fonction).
 set lock_timeout = '20s';
 set statement_timeout = '60s';

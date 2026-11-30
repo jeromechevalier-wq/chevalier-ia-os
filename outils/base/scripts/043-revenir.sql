@@ -14,6 +14,7 @@
 --   commit;
 -- Rejouable. Après un retour arrière, la prochaine installation se refait par migrations/043_hausses_traitees.sql.
 
+drop view if exists public.v_hausses_cartes;     -- 044 (elle lit v_hausses_etat) : si 044-revenir n'a pas été joué avant
 drop view if exists public.v_hausses_a_traiter;
 drop view if exists public.v_decisions_hausses;
 drop view if exists public.v_hausses_etat;
