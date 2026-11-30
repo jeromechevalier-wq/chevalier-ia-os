@@ -5,6 +5,7 @@
 //    { personnes: [{ email, nom, portrait }], comptes_jerome_seul: [e-mails], configuration_crm?: 'neutre' }.
 //    modules (27/11/2026, facultatif) : liste d'identifiants de modules allumés dans cette maison (js/os/maison-modules.js) ; ABSENT = comportement d'avant.
 //    modules_masques (29/11/2026, facultatif) : modules allumés mais cachés du menu et des Réglages, pour tous les comptes (js/os/maison-modules.js) ; jamais écrit par le navigateur.
+//    source_devis (30/11/2026, facultatif) : où vivent les données du Devis ('sql' = base de l'espace, tout le reste = Firebase ; règle devisSurSql de js/os/maison-modules.js) ; jamais écrit par le navigateur.
 //    besoins (26/11/2026, facultatif) : 1 à 12 besoins du client (27/11/2026 : champs facultatifs `id` et `depart`), dessinés en village à l'accueil (js/os/maison-village.js) ; ABSENT = accueil d'avant.
 //    identite_destinataire (29/11/2026, PR A41, facultatif) : { nom, siret?, siren?, noms?, adresse_mots? } de l'entreprise qui REÇOIT les factures d'achat de cette maison
 //    (contrôle « Destinataire » des Achats : js/modules/achatscommun/identite-espace.js la range et la vérifie). Écrit par le SDK d'administration seulement, JAMAIS dans le dépôt.
@@ -24,6 +25,7 @@ let besoinsBrut; // valeur brute du champ `besoins` de `ecran` (undefined = cham
 let modulesBrut; // valeur brute du champ `modules` de `ecran` (undefined = champ absent) : rangée et vérifiée par js/os/maison-modules.js
 let identiteBrut; // valeur brute du champ `identite_destinataire` de `ecran` (undefined = champ absent) : rangée et vérifiée par js/modules/achatscommun/identite-espace.js
 let masquesBrut; // valeur brute du champ `modules_masques` de `ecran` (undefined = champ absent)
+let sourceDevisBrut; // valeur brute du champ `source_devis` de `ecran` (undefined = champ absent ou null) : jugée par devisSurSql (js/os/maison-modules.js)
 
 /** Range en mémoire le document `ecran` (données lues dans Firestore). Les entrées mal formées sont ignorées. */
 export function remplirComptesMaison(ecran) {
@@ -37,6 +39,7 @@ export function remplirComptesMaison(ecran) {
   masquesBrut = Array.isArray(ecran?.modules_masques) ? [...ecran.modules_masques] : ecran?.modules_masques ?? undefined;
   besoinsBrut = Array.isArray(ecran?.besoins) ? ecran.besoins.map(copieFiche) : ecran?.besoins ?? undefined;
   identiteBrut = copieFiche(ecran?.identite_destinataire ?? undefined);
+  sourceDevisBrut = copieFiche(ecran?.source_devis ?? undefined);
 }
 
 const copieFiche = (b) => (b && typeof b === 'object' && !Array.isArray(b) ? { ...b } : b);
@@ -50,6 +53,7 @@ export function viderComptesMaison() {
   masquesBrut = undefined;
   besoinsBrut = undefined;
   identiteBrut = undefined;
+  sourceDevisBrut = undefined;
 }
 
 /** Valeur brute du champ `besoins` de `ecran` (copie ; undefined = champ absent ou null). Lue par js/os/maison-village.js. */
@@ -63,6 +67,9 @@ export const modulesEcranBrut = () => (Array.isArray(modulesBrut) ? [...modulesB
 
 /** Valeur brute du champ `modules_masques` de `ecran` (copie d'une liste ; undefined = champ absent ou null). Lue par js/os/maison-modules.js. */
 export const modulesMasquesEcranBrut = () => (Array.isArray(masquesBrut) ? [...masquesBrut] : masquesBrut);
+
+/** Valeur brute du champ `source_devis` de `ecran` (undefined = champ absent ou null). Jugée par devisSurSql (js/os/maison-modules.js). */
+export const sourceDevisEcranBrut = () => copieFiche(sourceDevisBrut);
 
 /** Vrai si `ecran` demande la configuration neutre (configuration_crm: 'neutre'). Champ absent ou autre valeur : faux (configuration de Jérôme, inchangée). */
 export const configurationNeutre = () => configurationCrm === 'neutre';

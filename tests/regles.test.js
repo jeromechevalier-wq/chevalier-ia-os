@@ -414,6 +414,26 @@ describe('Chantier 0 : les comptes viennent de la fiche reglages_maison/maison',
       await assertFails(getDocs(collection(db, 'reglages_maison', 'registre_console', 'releves', 'os', 'historique')));
     }
   });
+  test('SD14 source des données du Devis (30/11/2026) : aucun compte, même Jérôme, ne crée, ne remplace ni ne modifie reglages_maison/ecran avec source_devis', async () => {
+    const lireEcranAdmin = async () => { let d; await env.withSecurityRulesDisabled(async (ctx) => { d = (await getDoc(doc(ctx.firestore(), 'reglages_maison', 'ecran'))).data(); }); return d; };
+    // Fiche `ecran` absente : la créer est refusé.
+    for (const email of COMPTES) {
+      await assertFails(setDoc(doc(contexte(email), 'reglages_maison', 'ecran'), { source_devis: 'sql' }));
+      await assertFails(setDoc(doc(contexte(email), 'reglages_maison', 'ecran'), { source_devis: 'sql' }, { merge: true }));
+    }
+    assert.equal(await lireEcranAdmin(), undefined, 'aucune fiche créée');
+    // Fiche `ecran` présente (comptes de la maison, module devis, sans le champ) : la remplacer ou la modifier est refusé.
+    const ecran = { personnes: COMPTES.map((email) => ({ email, nom: email, portrait: '' })), comptes_jerome_seul: [COMPTES[0]], modules: ['devis'] };
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'reglages_maison', 'ecran'), ecran));
+    for (const email of COMPTES) {
+      const db = contexte(email);
+      await assertFails(setDoc(doc(db, 'reglages_maison', 'ecran'), { ...ecran, source_devis: 'sql' }));
+      await assertFails(setDoc(doc(db, 'reglages_maison', 'ecran'), { source_devis: 'sql' }, { merge: true }));
+      await assertFails(updateDoc(doc(db, 'reglages_maison', 'ecran'), { source_devis: 'sql' }));
+      await assertFails(updateDoc(doc(db, 'reglages_maison', 'ecran'), { source_devis: 'firebase' }));
+    }
+    assert.deepEqual(await lireEcranAdmin(), ecran, 'la fiche ecran ne bouge pas');
+  });
   test('K8 tableau de conformité (28/11/2026) : conformite/x, son historique et conformite_passages/x ne se lisent ni ne s\'écrivent depuis un navigateur, même par Jérôme (firestore.rules inchangé)', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), 'reglages_maison', 'registre_console', 'conformite', 'x'), { cle: 'x' });

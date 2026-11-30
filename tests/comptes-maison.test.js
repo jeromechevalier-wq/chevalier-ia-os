@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   lirePublic, lireEcran, remplirComptesMaison, viderComptesMaison, personneMaison, personnesMaison, estCompteTitulaire, crmOuvert, definirModeCrm,
-  MESSAGE_PUBLIC_ABSENT, MESSAGE_ECRAN_ABSENT,
+  MESSAGE_PUBLIC_ABSENT, MESSAGE_ECRAN_ABSENT, sourceDevisEcranBrut,
 } from '../js/os/comptes-maison.js';
 import { peutVoirConsole } from '../js/modules/console/acces.js';
 import { compteReserve } from '../js/os/acces-reserve.js';
@@ -130,6 +130,21 @@ describe('CM3 listes en mémoire : fonctions synchrones de l\'écran (vide = per
     assert.equal(personneMaison(ROBOT).nom, ROBOT);
     remplirComptesMaison(undefined);
     assert.deepEqual(personnesMaison(), []);
+  });
+  test('SD4 source des données du Devis : undefined avant lecture, valeur lue après, undefined si absente ou null, oubliée à la déconnexion', () => {
+    viderComptesMaison();
+    assert.equal(sourceDevisEcranBrut(), undefined);
+    remplirComptesMaison({ ...ECRAN_INVENTE, source_devis: 'sql' });
+    assert.equal(sourceDevisEcranBrut(), 'sql');
+    remplirComptesMaison({ ...ECRAN_INVENTE, source_devis: 'firebase' });
+    assert.equal(sourceDevisEcranBrut(), 'firebase');
+    remplirComptesMaison({ ...ECRAN_INVENTE });
+    assert.equal(sourceDevisEcranBrut(), undefined);
+    remplirComptesMaison({ ...ECRAN_INVENTE, source_devis: null });
+    assert.equal(sourceDevisEcranBrut(), undefined);
+    remplirComptesMaison({ ...ECRAN_INVENTE, source_devis: 'sql' });
+    viderComptesMaison();
+    assert.equal(sourceDevisEcranBrut(), undefined);
   });
 });
 

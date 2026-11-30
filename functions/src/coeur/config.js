@@ -81,12 +81,24 @@ export async function choixConfiguration(donnees, { racine, membres = null } = {
 // trois cas distincts, `absent` (pas de fiche, ou fiche sans le champ : comportement d'avant, tous les outils), `present` (le champ existe, quelle que soit sa valeur)
 // et `indisponible` (lecture en échec SANS valeur connue : l'appelant refuse, il ne devine jamais). Sur une erreur de lecture, la dernière valeur connue sert, même expirée.
 // Jamais lu avec une base (plateforme des clients) : `absent`.
+// Source des données du Devis (30/11/2026) : `lireSourceDevisEcran` lit de la même façon le champ facultatif `source_devis` (même fiche, MÊME cache : une seule lecture
+// sert aux deux fonctions). Il rend la valeur brute sans la juger : c'est devisSurSql (js/os/maison-modules.js) qui décide ('sql' exact, `devis` actif). Lecture seule :
+// ce champ ne s'écrit que par l'administrateur, à la main ; aucun code du serveur ne l'écrit. Copié vers la plateforme des clients (coeur/), où il rend toujours `absent`.
 /** Rend `{ etat: 'absent' | 'present' | 'indisponible', brut }` (brut : la valeur du champ quand il est présent). */
 export async function lireModulesEcran(donnees, { maintenant = Date.now } = {}) {
   if (!donnees || donnees.base) return { etat: 'absent', brut: undefined };
   const { fiche, connue } = await lireFicheEcran(donnees, maintenant);
   if (!connue) return { etat: 'indisponible', brut: undefined };
   const brut = fiche && typeof fiche === 'object' ? fiche.modules : undefined;
+  return brut === undefined || brut === null ? { etat: 'absent', brut: undefined } : { etat: 'present', brut };
+}
+
+/** Rend `{ etat: 'absent' | 'present' | 'indisponible', brut }` pour le champ `source_devis` (brut : la valeur du champ quand il est présent, non jugée). */
+export async function lireSourceDevisEcran(donnees, { maintenant = Date.now } = {}) {
+  if (!donnees || donnees.base) return { etat: 'absent', brut: undefined };
+  const { fiche, connue } = await lireFicheEcran(donnees, maintenant);
+  if (!connue) return { etat: 'indisponible', brut: undefined };
+  const brut = fiche && typeof fiche === 'object' ? fiche.source_devis : undefined;
   return brut === undefined || brut === null ? { etat: 'absent', brut: undefined } : { etat: 'present', brut };
 }
 
