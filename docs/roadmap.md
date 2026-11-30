@@ -4,6 +4,11 @@ Tenue à jour à chaque discussion sur l'évolution de l'appli. Dernière mise �
 
 Légende : **décidé** = validé par Jérôme ; **piste** = à trancher avant le cahier des charges.
 
+## Achats dans l'espace pilote (30/11/2026) : **en ligne**
+En ligne dans l'espace pilote le 30/11/2026 : menu Achats rangé par métier (« Tableau de bord des achats ») ; filtres de « Prix et hausses » ; anti-fraude : un IBAN déclaré faux chez un autre fournisseur demande une confirmation avant d'accepter la facture (migration 041) ; balai des suggestions de l'IA restées seules sur leur article (042) ; décisions sur les « hausses traitées » (043 ; écart en rouge à partir de 5 %) ; vocabulaire de l'écran Articles (« groupe », « Sortir du groupe »). Marques d'installation des migrations : `outils/base/REGLES.md`.
+- **Décidé (A73, Jérôme, 30/11/2026)** : « Je développe pour le client, ensuite je rapatrie » : même code partout, seul l'interrupteur du module change ; un module développé pour un client se voit aussi chez Jérôme, avec ses données, au comportement identique (règle dans `CLAUDE.md`).
+- **Piste (A74)** : étude à faire, les Achats chez Jérôme sur une base SQL comme celle de l'espace pilote.
+
 ## Mon espace : identité légale de l'espace (30/11/2026, A7) : **PR écrite**
 Nom officiel, SIREN et adresse de l'espace dans Réglages > Mon espace (carte « Identité légale », dans toute maison, Jérôme compris), document privé `reglages_maison/identite`, chaque changement noté dans le journal (décisions de Jérôme du 30/11 : J1 à J4). Suite : brancher le contrôle « Destinataire » des Achats dessus (J5, PR à part) ; plateforme des clients plus tard (`.github/A-FAIRE.md`).
 
