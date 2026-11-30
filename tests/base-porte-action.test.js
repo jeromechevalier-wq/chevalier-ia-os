@@ -1063,6 +1063,11 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     assert.match(e.message, /défais tout le groupe/);
     assert.match(e.message, /« Oui, défaire le groupe »/);
     assert.doesNotMatch(e.message, /Annuler/i);
+    // A81 : la même phrase convient au refus de valider_rapprochement (031, A60 : sortir un article d’un groupe validé de 2 vers un autre groupe).
+    const v = traduireErreurAchats(erreurPg('groupe_un_seul_article'), 'valider_rapprochement');
+    assert.deepEqual([v.statut, v.code, v.message], [409, 'groupe_un_seul_article', e.message]);
+    assert.match(e.message, /au moins deux articles/);
+    assert.doesNotMatch(e.message, /dans ce groupe\./);
   });
 
   test('A1-14 journal : action, statut, code, durée ; ni e-mail, ni identifiant, ni motif, ni texte de pg', async () => {

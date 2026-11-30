@@ -567,6 +567,13 @@ try {
     const d = await appel('POST', '/action/dissocier_rapprochement', NAV('lea'), { article_fournisseur_id: art });
     assert.deepEqual([d.statut, d.json], [200, { ok: true }], JSON.stringify(d.json));
     assert.equal(admin(`select count(*) from public.rapprochements_articles where article_fournisseur_id = '${art}'`), '0');
+    // A81 (038) : la dissociation a désactivé refV5 (plus aucun rapprochement) ; une suggestion de n8n vers une référence désactivée est refusée,
+    // rien n'est écrit. Puis la référence est remise active à la main (comme si un autre article l'avait reprise) pour la suite du parcours.
+    assert.equal(admin(`select actif::text from public.articles_reference where id = '${refV5}'`), 'false');
+    const inactive = await appel('POST', '/rest/v1/rpc/suggerer_rapprochement', N, { p_article_fournisseur_id: art, p_article_reference_id: refV5, p_coefficient: 1, p_qui: 'n8n' });
+    assert.deepEqual([inactive.statut, inactive.json.details], [400, 'reference_inactive'], JSON.stringify(inactive.json));
+    assert.equal(admin(`select count(*) from public.rapprochements_articles where article_fournisseur_id = '${art}'`), '0');
+    admin(`select set_config('app.utilisateur', 'migration', false), set_config('app.espace_id', (select espace_id from public.articles_reference where id = '${refV5}'), false); update public.articles_reference set actif = true where id = '${refV5}'`);
     const s = await appel('POST', '/rest/v1/rpc/suggerer_rapprochement', N, { p_article_fournisseur_id: art, p_article_reference_id: refV5, p_coefficient: 1, p_qui: 'n8n' });
     assert.equal(s.statut, 200, JSON.stringify(s.json));
     assert.deepEqual(await achats.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr' }, { action: 'refuser_suggestion', article_fournisseur_id: art }), { ok: true });

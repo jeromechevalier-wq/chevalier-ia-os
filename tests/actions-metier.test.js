@@ -228,7 +228,7 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     await assert.rejects(supa.appelerActionMetier('defaire_groupe', { article_reference_id: 'r1', article_fournisseur_ids: ['a1', 'a2'] }), (e) => e instanceof ErreurAction && e.code === 'non_disponible');
     assert.deepEqual([rien.length, aucun.length], [0, 0]);
     // Le refus d'une dissociation qui laisserait 1 article : la phrase de la porte, telle quelle, avec son code.
-    const message = 'Il ne resterait qu’un seul article dans ce groupe. Pour le sortir, défais tout le groupe : décoche les articles, puis « Oui, défaire le groupe ».';
+    const message = 'Un groupe garde toujours au moins deux articles : celui-ci ne peut pas en sortir seul. Pour le sortir, défais tout le groupe d’abord (décoche tous ses articles, puis « Oui, défaire le groupe »), puis rapproche ses articles comme tu veux.';
     const { a: refus } = monterPorte({ repondre: () => ({ status: 409, corps: { code: 'groupe_un_seul_article', message } }) });
     await assert.rejects(refus.appelerActionMetier('dissocier_rapprochement', { article_fournisseur_id: 'a1' }), (e) => e instanceof ErreurAction && e.code === 'groupe_un_seul_article' && e.message === message);
   });

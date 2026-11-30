@@ -163,7 +163,7 @@ export const MESSAGES_GESTES = Object.freeze({
   rapprochement_non_valide: [409, 'Ce rapprochement n’est pas encore validé : il n’y a rien à dissocier. Tu peux refuser la suggestion à la place.'],
   // A43 b (029) : un groupe ne reste jamais avec un seul article.
   groupe_a_relire: [409, 'Le groupe a changé depuis l’ouverture de la fenêtre. Rouvre-le pour voir ses articles à jour.'],
-  groupe_un_seul_article: [409, 'Il ne resterait qu’un seul article dans ce groupe. Pour le sortir, défais tout le groupe : décoche les articles, puis « Oui, défaire le groupe ».'],
+  groupe_un_seul_article: [409, 'Un groupe garde toujours au moins deux articles : celui-ci ne peut pas en sortir seul. Pour le sortir, défais tout le groupe d’abord (décoche tous ses articles, puis « Oui, défaire le groupe »), puis rapproche ses articles comme tu veux.'],
   // Proposées (n8n n'en avait pas : mots à valider par Jérôme, docs/lexique.md).
   unite_differente: [409, 'Cet article de référence existe déjà avec une autre unité.'],
   alertes_invalides: [400, 'Les alertes envoyées ne sont pas valides : recharge la page puis réessaie.'],
