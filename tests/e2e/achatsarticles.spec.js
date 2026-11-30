@@ -2062,7 +2062,7 @@ test('F11 le titre suit le nom tapé dans la fenêtre', async ({ page }) => {
 
 // Plan C8 (migration 044, dessin validé par Jérôme le 30/11/2026) : la période de comparaison des prix de l'espace (v_reglages_achats) dans l'écran Articles et sa fenêtre Groupe,
 // et le réglage Réglages > Achats > « Période de comparaison des prix ». Le nom de chaque test commence par le numéro du point du plan (C8-1, C8-9, C8-11, C8-12).
-const DONNEES_24 = () => { const t = DONNEES_COURBE(); t.v_reglages_achats = [{ periode_mois: 24 }]; return t; };
+const DONNEES_24 = () => { const t = DONNEES_COURBE(); t.v_reglages_achats = [{ periode_mois: 24 }]; t.v_hausses_a_traiter = [{ article_fournisseur_id: 'a1' }]; return t; };
 const optionsCourbe = (page) => page.evaluate(async () => {
   const e = await import('/assets/vendor/echarts/echarts.esm.min.js');
   const o = e.getInstanceByDom(document.querySelector('.dialogue-association [data-role="graphique"]')).getOption();
@@ -2110,8 +2110,12 @@ test('C8-12 Réglages > Achats : « Période de comparaison des prix » 24 mois 
   await expect(section.locator('[data-role="periode-aide"]')).toHaveText('Changer la période recalcule le Poids € et les hausses à traiter.');
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'C8-12-reglage-24');
+  const comptes = () => page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_hausses_a_traiter').length);
+  const avant = await comptes();
   await choix.selectOption('12');
   await expect(page.locator('#toasts')).toContainText('Période enregistrée : 12 mois.');
+  // Relecture Fable (mineur 4) : le nombre « Hausses de prix » du menu est recompté après le changement.
+  await expect.poll(comptes).toBe(avant + 1);
   expect(await page.evaluate(() => window.__appels.filter((a) => a.action === 'regler_periode_achats'))).toEqual([{ action: 'regler_periode_achats', periode_mois: 12, voie: 'porte' }]);
   await expect(choix).toHaveValue('12');
   await capturer(page, info, 'C8-12-reglage-12');
@@ -2142,4 +2146,14 @@ test('C8-12 base encore en 043 : la liste est grisée sur 12 mois avec sa raison
   await expect(section.locator('[data-role="periode-achats"]')).toHaveValue('12');
   expect(await appels(page)).toEqual([]);
   await capturer(page, info, 'C8-12-base-043');
+});
+
+test('C8-12 cas d\'erreur : la lecture de la période échoue (panne passagère) : « Lecture impossible, réessaie », pas « Pas encore possible avec cette base »', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_24(), pannes: ['v_reglages_achats'] });
+  await page.evaluate(() => { location.hash = '#/reglages'; });
+  await ouvrirSectionReglages(page, 'Achats');
+  const section = page.locator('#reglages-periode-achatsarticles');
+  await expect(section.locator('[data-role="periode-raison"]')).toHaveText('Lecture impossible, réessaie dans un instant.');
+  await expect(section.locator('[data-role="periode-achats"]')).toBeDisabled();
+  await capturer(page, info, 'C8-12-lecture-impossible');
 });

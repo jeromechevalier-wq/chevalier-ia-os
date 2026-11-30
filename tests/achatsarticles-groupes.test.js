@@ -128,14 +128,14 @@ describe('comparaison des prix ramenés (calculés, jamais inventés)', () => {
     // Poussière de calcul (96 × 0,02 = 1,9200000000000002) : c'est le même prix que 1,92, jamais « + 0,00 € ».
     expect(comparerPrix([96 * 0.02, 1.92]).tousEgaux).toBe(true)
   })
-  it('I2 : petits prix : la comparaison et l’écart en % se font sur les prix NON arrondis ; jusqu’à 4 décimales sous 1 €', () => {
+  it('I2 : petits prix : la comparaison et l’écart en % se font sur les prix NON arrondis ; prix affichés à 2 décimales (décision de Jérôme du 30/11/2026), sauf sous le demi-centime', () => {
     // 0,0925 et 0,0949 : au centime ce serait « 0,09 € » des deux côtés et « même prix ». L'écart réel est de 2,6 %.
     const a = comparerPrix([0.0925, 0.0949])
     expect(a.tousEgaux).toBe(false)
     expect(a.lignes.map((l) => l.moinsCher)).toEqual([true, false])
-    expect(a.decimales).toBe(4)
+    expect(a.decimales).toBe(2)
     expect(propre(texteEcart(a.lignes[1], a.decimales))).toBe('+ 0,0024 € (+ 2,6 %)')
-    expect(propre(texteMorceaux(phraseComparaison(['A', 'B'], a, 'm')))).toBe('Le moins cher : A, à 0,0925 € par m. Écart avec le plus cher : 0,0024 € (2,6 %).')
+    expect(propre(texteMorceaux(phraseComparaison(['A', 'B'], a, 'm')))).toBe('Le moins cher : A, à 0,09 € par m. Écart avec le plus cher : 0,0024 € (2,6 %).')
     // 0,0149 et 0,0151 : au centime ce serait 0,01 et 0,02, soit « + 100 % ». L'écart réel est de 1,3 %.
     const b = comparerPrix([0.0149, 0.0151])
     expect(b.lignes[1].ecartPourcent).toBeCloseTo(1.342, 2)
@@ -145,8 +145,8 @@ describe('comparaison des prix ramenés (calculés, jamais inventés)', () => {
     expect(c.lignes.map((l) => l.moinsCher)).toEqual([true, false])
     expect(c.lignes[1].ecartPourcent).toBeCloseTo(100, 6)
     expect(propre(texteMorceaux(phraseComparaison(['A', 'B'], c, 'u')))).toBe('Le moins cher : A, à 0,002 € par u. Écart avec le plus cher : 0,002 € (100,0 %).')
-    // Affichage : 2 décimales à partir de 1 €, jusqu'à 4 en dessous, toujours au moins 2.
-    expect([eurosPrix(10.21), eurosPrix(0.5), eurosPrix(0.0925), eurosPrix(1.9200000000000002)].map(propre)).toEqual(['10,21 €', '0,50 €', '0,0925 €', '1,92 €'])
+    // Affichage (décision de Jérôme du 30/11/2026) : 2 décimales ; seul un prix non nul sous le demi-centime garde jusqu'à 4 décimales (jamais « 0,00 € »).
+    expect([eurosPrix(10.21), eurosPrix(0.5), eurosPrix(0.0925), eurosPrix(1.9200000000000002), eurosPrix(0.002)].map(propre)).toEqual(['10,21 €', '0,50 €', '0,09 €', '1,92 €', '0,002 €'])
     // Au-dessus de 1 €, un petit écart réel ne s'écrit jamais « + 0,00 € ».
     const d = comparerPrix([1, 1.004])
     expect(propre(texteEcart(d.lignes[1], d.decimales))).toBe('+ 0,004 € (+ 0,4 %)')

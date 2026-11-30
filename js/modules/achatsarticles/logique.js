@@ -592,8 +592,9 @@ export function grouperSuggestions(liste, etat = 'suggere') {
 /** Arrondi au centime (affichage seulement : aucune comparaison ne se fait sur un prix arrondi). */
 export const arrondirCentime = (n) => Math.round(n * 100) / 100
 export const pourcentFr = (n) => `${new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n)} %`
-/** Décimales d'affichage d'un prix : 2 à partir de 1 €, jusqu'à 4 en dessous (0,0925 € le mètre ne doit pas devenir « 0,09 € »). */
-export const decimalesPrix = (n) => (n !== null && Number.isFinite(n) && Math.abs(n) < 1 ? 4 : 2)
+/** Décimales d'affichage d'un prix : 2 (décision de Jérôme du 30/11/2026, mêmes prix dans tous les écrans Achats ; avant : jusqu'à 4 sous 1 €).
+ * Seuls un prix non nul sous le demi-centime (il s'écrirait « 0,00 € ») et un écart dans ce cas (eurosEcart) gardent 4 décimales. */
+export const decimalesPrix = (n) => (n !== null && Number.isFinite(n) && n !== 0 && Math.abs(n) < 0.005 ? 4 : 2)
 /** Prix en euros avec au plus `decimales` décimales (toujours au moins 2). On n'arrondit QU'ICI, à l'affichage. */
 export const eurosPrix = (n, decimales = decimalesPrix(n)) =>
   n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: decimales })

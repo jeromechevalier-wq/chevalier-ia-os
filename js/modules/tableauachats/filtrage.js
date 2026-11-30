@@ -79,11 +79,12 @@ export const FILTRES_PAR_ONGLET = { dirigeant: [], pilotage: ['periode', 'chanti
 export const STATUT_A_VALIDER = 'À valider';
 
 /**
- * Valeurs par défaut : Période = 12 mois glissants (mois en cours compris), tout le reste à « Tous ». Plan C8 (044) : pour « Prix et hausses » (`onglet` = 'prix'),
- * le raccourci de la période de l'espace (« 24 mois glissants » à 24 mois) ; les autres onglets gardent 12 mois glissants (décision prise seule, dite dans la PR).
+ * Valeurs par défaut : Période = le raccourci de la période de l'espace (plan C8, 044 : « 24 mois glissants » à 24 mois, « 12 mois glissants » à 12 ou sans
+ * réglage), mois en cours compris, tout le reste à « Tous ». Décision de Jérôme (30/11/2026) : la MÊME valeur dans tous les onglets du Tableau de bord, pour que
+ * « Réinitialiser » (qui recopie la Période aux autres onglets) ne mette jamais un onglet à côté de son défaut. `onglet` est gardé pour les appelants.
  */
 export function filtresParDefaut(t = aujourdhui(), onglet = null, mois = periodeAchats()) {
-  const id = onglet === 'prix' && mois === 24 ? '24m' : '12m';
+  const id = mois === 24 ? '24m' : '12m';
   const r = RACCOURCIS.find((x) => x.id === id), [du, au] = r.plage(t);
   return { periode: { type: 'periode', libelle: r.libelle, du, au } };
 }

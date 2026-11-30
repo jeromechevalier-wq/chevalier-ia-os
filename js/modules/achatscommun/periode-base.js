@@ -7,21 +7,44 @@ import { PERIODE_SANS_REGLAGE, periodeValide, poserPeriodeAchats } from './perio
 import { nombre } from './formats-prix.js';
 
 export const VUE_REGLAGES_ACHATS = 'v_reglages_achats';
+/** Compteur « Hausses de prix » du menu (clé partagée avec le Tableau de bord, qui la réexporte) et la vue qu'il compte (044). */
+export const CLE_COMPTEUR_HAUSSES_A_TRAITER = 'achats.hausses-a-traiter';
+export const VUE_HAUSSES_A_TRAITER = 'v_hausses_a_traiter';
+
+/** Vue absente de la base (base encore en 043, Supabase) : 404, relation inconnue ou lecture refusée. Une autre erreur est une panne (relecture Fable, mineur 5). */
+export const vueAbsente = (e) => Boolean(e && typeof e === 'object' && (e.statut === 404 || e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee'));
 
 /**
- * Lit la période de l'espace et la retient pour la session (periodeAchats()). Rend { mois, lue } : `lue` = faux si la vue manque ou la lecture a échoué (12 mois).
- * `c` : client de la base (les tests le remplacent).
+ * Lit la période de l'espace et la retient pour la session (periodeAchats()). Rend { mois, lue, panne } : `lue` = faux si la vue manque ou la lecture a échoué
+ * (12 mois) ; `panne` = vrai seulement pour un échec passager (la vue existe peut-être : « réessaie »), faux pour une vue absente. `c` : client (tests).
  */
 export async function lirePeriodeAchats(c = null) {
+  let panne = false;
   try {
     if (!c) { const a = await acces(); await a.connexionPrete(); c = a.clientBase(); }
     const r = await c.lire(VUE_REGLAGES_ACHATS, { colonnes: ['periode_mois'], tri: ['periode_mois'], pagesMax: 1 });
     const m = nombre(r.lignes?.[0]?.periode_mois);
-    if (periodeValide(m)) return { mois: poserPeriodeAchats(m), lue: true };
+    if (periodeValide(m)) return { mois: poserPeriodeAchats(m), lue: true, panne: false };
   } catch (e) {
+    panne = !vueAbsente(e);
     console.warn('Achats : période des prix illisible (12 mois)', e?.code ?? e?.message);
   }
-  return { mois: poserPeriodeAchats(PERIODE_SANS_REGLAGE), lue: false };
+  return { mois: poserPeriodeAchats(PERIODE_SANS_REGLAGE), lue: false, panne };
+}
+
+/**
+ * Relecture Fable (mineur 4) : après un changement de période, la base recalcule les hausses à traiter ; le nombre du menu est recompté et annoncé.
+ * Une lecture en échec rend le compteur inconnu (le menu n'affiche rien, jamais un faux nombre). `c` et `annoncer` se remplacent dans les tests.
+ */
+export async function recompterHaussesATraiter({ c = null, annoncer = null } = {}) {
+  const dire = annoncer ?? (await import('../../os/badges.js')).annoncerCompteur;
+  try {
+    if (!c) { const a = await acces(); await a.connexionPrete(); c = a.clientBase(); }
+    dire(CLE_COMPTEUR_HAUSSES_A_TRAITER, await c.compter(VUE_HAUSSES_A_TRAITER, 'article_fournisseur_id'));
+  } catch (e) {
+    console.warn('Hausses à traiter : compteur non relu', e?.code ?? e?.message);
+    dire(CLE_COMPTEUR_HAUSSES_A_TRAITER, null);
+  }
 }
 
 /** Règle la période (12 ou 24) par la porte, puis la retient. Lève l'erreur de la porte (message lisible). */

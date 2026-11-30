@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import { test, describe, afterEach } from 'node:test';
 import { PERIODE_SANS_REGLAGE, libelleAchete, moisAvant, periodeAchats, poserPeriodeAchats } from '../js/modules/achatscommun/periode.js';
-import { lirePeriodeAchats } from '../js/modules/achatscommun/periode-base.js';
+import { lirePeriodeAchats, recompterHaussesATraiter } from '../js/modules/achatscommun/periode-base.js';
 import { fenetrePeriode, fenetre12Mois } from '../js/modules/achatscommun/courbe-prix.js';
-import { RACCOURCIS, filtresParDefaut, memoireParDefaut, ecarteDuDefaut } from '../js/modules/tableauachats/filtrage.js';
+import { RACCOURCIS, filtresParDefaut, memoireParDefaut, ecarteDuDefaut, reinitialiser, appliquerChangement } from '../js/modules/tableauachats/filtrage.js';
 import { aTraiter, arrondiSurcout, chiffresDeLaBase, filtresBloquent, phraseSurcout } from '../js/modules/tableauachats/hausses-logique.js';
 import { enCarteHausse, COLONNES_CARTES_HAUSSES } from '../js/modules/tableauachats/colonnes.js';
 import { EXPLICATIONS_POIDS } from '../js/os/poids-euros.js';
@@ -30,11 +30,22 @@ describe('C8-1 la période et la fenêtre de la courbe', () => {
   });
   test('C8-1 lecture de la période : la ligne de v_reglages_achats ; vue absente, vide ou en panne : 12 (base encore en 043), jamais d\'erreur', async () => {
     const client = (rep) => ({ lire: async (t, o) => { assert.equal(t, 'v_reglages_achats'); assert.deepEqual(o.colonnes, ['periode_mois']); return rep(); } });
-    assert.deepEqual(await lirePeriodeAchats(client(() => ({ lignes: [{ periode_mois: 24 }] }))), { mois: 24, lue: true });
+    assert.deepEqual(await lirePeriodeAchats(client(() => ({ lignes: [{ periode_mois: 24 }] }))), { mois: 24, lue: true, panne: false });
     assert.equal(periodeAchats(), 24);
-    assert.deepEqual(await lirePeriodeAchats(client(() => ({ lignes: [] }))), { mois: 12, lue: false });
-    assert.deepEqual(await lirePeriodeAchats(client(() => { const e = new Error('introuvable'); e.statut = 404; throw e; })), { mois: 12, lue: false });
-    assert.deepEqual(await lirePeriodeAchats(client(() => ({ lignes: [{ periode_mois: 6 }] }))), { mois: 12, lue: false });
+    assert.deepEqual(await lirePeriodeAchats(client(() => ({ lignes: [] }))), { mois: 12, lue: false, panne: false });
+    assert.deepEqual(await lirePeriodeAchats(client(() => { const e = new Error('introuvable'); e.statut = 404; throw e; })), { mois: 12, lue: false, panne: false });
+    assert.deepEqual(await lirePeriodeAchats(client(() => ({ lignes: [{ periode_mois: 6 }] }))), { mois: 12, lue: false, panne: false });
+    // Relecture Fable (mineur 5) : une panne passagère (500, réseau) n'est pas une vue absente : « Lecture impossible, réessaie ».
+    assert.deepEqual(await lirePeriodeAchats(client(() => { const e = new Error('panne'); e.statut = 500; throw e; })), { mois: 12, lue: false, panne: true });
+  });
+});
+
+describe('C8-12 après un changement de période, le nombre du menu est recompté (relecture Fable, mineur 4)', () => {
+  test('C8-12 compte v_hausses_a_traiter et l\'annonce ; une lecture en échec rend le compteur inconnu (jamais un faux nombre)', async () => {
+    const dits = [];
+    await recompterHaussesATraiter({ c: { compter: async (t, col) => { assert.deepEqual([t, col], ['v_hausses_a_traiter', 'article_fournisseur_id']); return 7; } }, annoncer: (k, n) => dits.push([k, n]) });
+    await recompterHaussesATraiter({ c: { compter: async () => { throw new Error('panne'); } }, annoncer: (k, n) => dits.push([k, n]) });
+    assert.deepEqual(dits, [['achats.hausses-a-traiter', 7], ['achats.hausses-a-traiter', null]]);
   });
 });
 
@@ -42,10 +53,13 @@ describe('C8-2 les cartes lues dans la base', () => {
   const etat = { article_fournisseur_id: 'a1', date_premier: '2025-01-10', prix_premier: 4.1, date_dernier: '2026-11-20', prix_dernier: 5.05, variation_pct: 23.17, en_hausse: true, a_traiter: true };
   const carteBase = enCarteHausse({ article_fournisseur_id: 'a1', periode_mois: 24, prix_dernier: '5.05', date_dernier: '2026-11-20', montant_periode: '6824', nb_achats_periode: 12 });
   test('C8-2 Dépense et achats de v_hausses_cartes, Premier, Dernier, dates et Variation de v_hausses_etat ; une vue sans l\'article : null (calcul d\'avant)', () => {
+    poserPeriodeAchats(24);
     assert.deepEqual(chiffresDeLaBase(etat, carteBase, 'barre'), { depense: 6824, nb_achats: 12, prix_premier: 4.1, prix_dernier: 5.05, date_premier: '2025-01-10', date_dernier: '2026-11-20', variation_pct: 23.17, unite: 'barre' });
     assert.equal(chiffresDeLaBase(null, carteBase), null);
     assert.equal(chiffresDeLaBase(etat, null), null);
     assert.equal(chiffresDeLaBase({ ...etat, prix_dernier: null }, carteBase), null);
+    poserPeriodeAchats(12);
+    assert.equal(chiffresDeLaBase(etat, carteBase, 'barre'), null, 'carte sur 24 mois, écran sur 12 : le calcul d\'avant');
   });
   test('C8-2 les colonnes lues de v_hausses_cartes sont toutes converties (rien n\'est lu sans être nommé)', () => {
     assert.deepEqual(Object.keys(enCarteHausse(Object.fromEntries(COLONNES_CARTES_HAUSSES.map((c) => [c, null])))).sort(), [...COLONNES_CARTES_HAUSSES].sort());
@@ -83,22 +97,44 @@ describe('C8-5 la phrase du surcoût', () => {
 });
 
 describe('C8-10 le filtre Période', () => {
-  test('C8-10 « 24 mois glissants » (23 mois avant + le mois en cours) ; défaut de « Prix et hausses » à 24 mois, les autres onglets gardent 12 mois glissants', () => {
+  test('C8-10 « 24 mois glissants » (23 mois avant + le mois en cours) ; à 24 mois, c\'est le défaut de TOUS les onglets (décision de Jérôme du 30/11/2026)', () => {
     const r = RACCOURCIS.find((x) => x.id === '24m');
     assert.equal(r.libelle, '24 mois glissants');
     assert.deepEqual(r.plage('2026-11-30'), ['2024-12-01', '2026-11-30']);
     assert.ok(RACCOURCIS.some((x) => x.id === '12m'), '« 12 mois glissants » reste');
     assert.equal(filtresParDefaut('2026-11-30', 'prix', 24).periode.libelle, '24 mois glissants');
     assert.equal(filtresParDefaut('2026-11-30', 'prix', 12).periode.libelle, '12 mois glissants');
-    assert.equal(filtresParDefaut('2026-11-30', 'pilotage', 24).periode.libelle, '12 mois glissants');
+    assert.equal(filtresParDefaut('2026-11-30', 'pilotage', 24).periode.libelle, '24 mois glissants');
+    assert.equal(filtresParDefaut('2026-11-30', 'pilotage', 12).periode.libelle, '12 mois glissants');
     poserPeriodeAchats(24);
     const m = memoireParDefaut('2026-11-30');
     assert.equal(m.prix.periode.libelle, '24 mois glissants');
-    assert.equal(m.lignes.periode.libelle, '12 mois glissants');
+    for (const o of ['pilotage', 'liste', 'lignes', 'fournisseurs']) assert.equal(m[o].periode.libelle, '24 mois glissants', o);
     assert.equal(ecarteDuDefaut(m.prix, 'prix', '2026-11-30'), false);
     assert.equal(filtresBloquent(m.prix, '2026-11-30'), false, 'le défaut de l\'onglet laisse décider');
     assert.equal(filtresBloquent({ periode: filtresParDefaut('2026-11-30', 'prix', 12).periode }, '2026-11-30'), true, '12 mois glissants à 24 mois : on ne décide pas');
   });
+});
+
+describe('C8-10 Réinitialiser ne met jamais un autre onglet à côté de son défaut (relecture Fable, bloquant 1)', () => {
+  const T = '2026-11-30';
+  for (const mois of [24, 12]) {
+    test(`C8-10 à ${mois} mois : Réinitialiser sur Pilotage laisse Prix sur le défaut de la période (filtresBloquent faux), et l'inverse`, () => {
+      poserPeriodeAchats(mois);
+      const autre = { type: 'periode', libelle: 'Mois précédent', du: '2026-10-01', au: '2026-10-31' };
+      let m = appliquerChangement(memoireParDefaut(T), 'prix', { periode: autre });
+      assert.equal(m.pilotage.periode.libelle, 'Mois précédent', 'la Période est commune');
+      assert.equal(filtresBloquent(m.prix, T), true);
+      m = reinitialiser(m, 'pilotage', T);
+      assert.equal(m.prix.periode.libelle, `${mois} mois glissants`);
+      assert.equal(ecarteDuDefaut(m.prix, 'prix', T), false);
+      assert.equal(filtresBloquent(m.prix, T), false);
+      m = appliquerChangement(m, 'pilotage', { periode: autre });
+      m = reinitialiser(m, 'prix', T);
+      assert.equal(m.pilotage.periode.libelle, `${mois} mois glissants`);
+      assert.equal(ecarteDuDefaut(m.pilotage, 'pilotage', T), false);
+    });
+  }
 });
 
 describe('C8-11 les textes suivent la période', () => {

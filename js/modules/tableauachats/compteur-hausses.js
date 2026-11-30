@@ -4,7 +4,7 @@
 // Remplace (décision de Jérôme du 30/11/2026, plan C8) le compteur d'avant : « nouvelles hausses depuis ta dernière visite », calculé dans le navigateur sur toutes les lignes
 // d'achat, avec une mémoire de la visite par appareil (localStorage) et une lecture partagée avec l'écran : tout cela disparaît.
 // Clé renommée (achats.hausses-nouvelles → achats.hausses-a-traiter) : elle ne vit qu'en mémoire de la session, rien n'est rangé sous l'ancien nom.
-export const CLE_COMPTEUR_HAUSSES = 'achats.hausses-a-traiter';
+export { CLE_COMPTEUR_HAUSSES_A_TRAITER as CLE_COMPTEUR_HAUSSES } from '../achatscommun/periode-base.js'; // 'achats.hausses-a-traiter'
 /** Adresse du raccourci du menu (tableauachats/tableau/hausses) : onglet « Prix et hausses », pastille « À traiter » allumée. */
 export const FILTRE_HAUSSES = 'hausses';
 export const ROUTE_TABLEAU = 'tableauachats/tableau';

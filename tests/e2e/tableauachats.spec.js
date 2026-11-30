@@ -852,7 +852,7 @@ const optionsCourbePrix = (page) => page.evaluate(async () => {
   return o.series.filter((x) => x.name !== '100 %').map((x) => ({ nom: x.name, tailles: x.data.map((d) => d.symbolSize), ronds: x.data.every((d) => d.symbol === 'circle') }));
 });
 
-test('C8-10 période de 24 mois : le filtre Période de « Prix et hausses » part sur « 24 mois glissants » ; les autres onglets gardent « 12 mois glissants »', async ({ page }, info) => {
+test('C8-10 période de 24 mois : le filtre Période part sur « 24 mois glissants » dans TOUS les onglets (Prix et hausses, Pilotage, Liste…)', async ({ page }, info) => {
   await poserBase(page, { c8: C8() });
   await ouvrir(page);
   await aller(page, 'prix');
@@ -863,7 +863,11 @@ test('C8-10 période de 24 mois : le filtre Période de « Prix et hausses » pa
   await capturer(page, info, 'C8-10-filtre-24-mois');
   await page.keyboard.press('Escape');
   await aller(page, 'pilotage');
-  await expect(filtre(page, 'periode')).toContainText('12 mois glissants');
+  await expect(filtre(page, 'periode')).toContainText('24 mois glissants'); // décision de Jérôme (30/11/2026) : le même défaut dans tous les onglets
+  await expect(page.locator('[data-action="reinitialiser"], .ta-fb-reinit')).toHaveCount(0); // au défaut : pas de « Réinitialiser »
+  await aller(page, 'liste');
+  await expect(filtre(page, 'periode')).toContainText('24 mois glissants');
+  await capturer(page, info, 'C8-10-liste-24-mois');
 });
 
 test('C8-1 C8-9 la courbe porte sur 24 mois (l\'achat d\'il y a 500 jours y est), son titre le dit ; un rond sur chaque achat, le premier plus gros', async ({ page }, info) => {
@@ -897,7 +901,7 @@ test('C8-5 la phrase du surcoût sous la carte en hausse : écart, deux prix (da
   const phrase = carteDe(page, 'art-rond').locator('[data-role="surcout"]');
   await expect(phrase).toBeVisible();
   const texte = (await phrase.textContent()).replace(/[\s  ]+/g, ' ');
-  expect(texte).toBe(`Aujourd’hui 5 % plus cher que B (3,72 € contre 3,534 € le ${dateFr(jour(-45))}). Surcoût sur un an au même volume : ≈ 85 €`);
+  expect(texte).toBe(`Aujourd’hui 5 % plus cher que B (3,72 € contre 3,53 € le ${dateFr(jour(-45))}). Surcoût sur un an au même volume : ≈ 85 €`);
   await expect(carteDe(page, 'art-rond-negoce').locator('[data-role="surcout"]')).toHaveCount(0);
   await carteDe(page, 'art-rond').scrollIntoViewIfNeeded();
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -923,6 +927,15 @@ test('C8-4 « À traiter 1 » juste après « Hausses seulement » : un clic ne 
   await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(1);
   await expect(panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]')).toBeVisible();
   await capturer(page, info, 'C8-4-a-traiter');
+});
+
+test('C8-4 base en 043 (v_hausses_a_traiter absente) : pas de pastille « À traiter » du tout, les autres pastilles restent', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await allerPrixTout(page);
+  const zone = panneau(page, 'prix').locator('[data-role="pastilles-prix"]');
+  await expect(zone.locator('[data-role="a-traiter"]')).toHaveCount(0);
+  await expect(zone.locator('.filtre-rapide')).toHaveText(['À rapprocher3', 'Suggestions IA à valider1', 'Rapprochés1', '▲Hausses seulement2', '☎À négocier1']);
 });
 
 test('C8-6 le ⓘ à côté du titre de la courbe donne les deux phrases (décocher ; base 100 sur la période) ; elles ne sont plus écrites sous la courbe', async ({ page }, info) => {
@@ -994,4 +1007,16 @@ test('C8-14 « ⇄ Changer de fournisseur » retiré à la demande de Jérôme (
   // Lecture d'une ancienne décision « Changer de fournisseur » (le treillis) : sa pastille la nomme, rien ne casse.
   await panneau(page, 'prix').locator('tr[data-groupe="art:art-treillis"]').click();
   await expect(panneau(page, 'prix').locator('[data-role="hausse-pastille"][data-decision="changer_fournisseur"]')).toContainText('⇄ Changer de fournisseur · par Bruno');
+});
+
+test('C8-15 les prix des écrans Achats s\'écrivent avec 2 décimales (décision de Jérôme du 30/11/2026) : « 3,53 € », jamais « 3,534 € »', async ({ page }, info) => {
+  await poserBase(page, { c8: C8() });
+  await ouvrir(page);
+  await ouvrirRond(page);
+  const ligneRond = panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]');
+  await expect(ligneRond).toContainText(/3,53\s€\s\/\skg/);
+  await expect(panneau(page, 'prix')).not.toContainText('3,534');
+  await expect(carteDe(page, 'art-rond-negoce').locator('[data-role="dernier"]')).toContainText(/3,53\s€/);
+  await ligneRond.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'C8-15-prix-2-decimales');
 });

@@ -3,7 +3,7 @@
 // La règle (« en hausse », « à traiter ») est celle de la base (v_hausses_etat, migration 043) : ce fichier ne la recalcule pas, il dit quoi montrer.
 import { formater } from './formats.js';
 import { filtresParDefaut, dateJourFichier } from './filtrage.js';
-import { moisAvant } from '../achatscommun/periode.js';
+import { moisAvant, periodeAchats } from '../achatscommun/periode.js';
 
 /** Les deux décisions proposées, dans l'ordre des boutons. « ⇄ Changer de fournisseur » est RETIRÉ à la demande de Jérôme (30/11/2026 : on gère des achats, pas des
  * commandes) : plus jamais proposé ; la base garde la valeur (aucune migration) et une ancienne décision de ce type se lit toujours (LIBELLES_DECISION, pastille, export). */
@@ -133,6 +133,8 @@ export function aTraiter(ids, hausses) {
  */
 export function chiffresDeLaBase(etat, carteBase, unite = '') {
   if (!etat || !carteBase || !etat.date_dernier || !Number.isFinite(etat.prix_dernier)) return null;
+  // Relecture Fable (mineur 2) : la carte de la base doit porter sur la période que l'écran affiche (sinon le calcul d'avant, jamais deux fenêtres mélangées).
+  if (Number(carteBase.periode_mois) !== periodeAchats()) return null;
   return {
     depense: carteBase.montant_periode, nb_achats: carteBase.nb_achats_periode, prix_premier: etat.prix_premier, prix_dernier: etat.prix_dernier,
     date_premier: etat.date_premier, date_dernier: etat.date_dernier, variation_pct: etat.variation_pct, unite: unite ?? '',
