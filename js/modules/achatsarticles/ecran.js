@@ -11,7 +11,7 @@
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau affiché (une ligne par article, ou l'onglet « Rapprochés ») se filtre selon son type
 // dans « Filtres » (filtres.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand elle est filtrée) ; chaque colonne se trie
 // par son en-tête (re-clic = sens inverse). Pas de bouton « + » (table reflet, A36) : rien n'est ajouté.
-import { h, icone, remplir, vider, toast } from '../../os/ui.js';
+import { h, icone, remplir, vider, toast, iconeInfo } from '../../os/ui.js';
 import { entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { lien } from '../../os/router.js';
@@ -36,7 +36,8 @@ import { exporterListe } from './export.js';
 import { ecritRefusOublie, ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
 
 export const TITRE = 'Articles';
-export const EXPLICATION = 'Relie chaque article de tes fournisseurs à ton article interne, avec un coefficient. Un rapprochement relie au moins deux articles (de préférence de fournisseurs différents) pour comparer leurs prix : une suggestion de l’IA est toujours un groupe, à vérifier puis à valider. Un article qui n’a pas d’équivalent chez un autre fournisseur se marque « Sans équivalent » : il garde son propre prix.';
+// 30/11/2026 (Jérôme) : l'explication n'est plus un paragraphe sous le titre, mais une icône ⓘ juste après le titre (texte court, 20 mots au plus).
+export const EXPLICATION = 'Relie les articles de tes fournisseurs qui sont le même produit, pour comparer leurs prix. L’IA propose, tu valides.';
 /** A75 : texte du bandeau d'annulation (8 s) après « Sans équivalent ». */
 export const TEXTE_SANS_EQUIVALENT_ANNULABLE = 'Marqué sans équivalent.';
 /** A75 : « Annuler » de « Marqué sans équivalent. » a échoué (le message du serveur suit). */
@@ -113,7 +114,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   const boutonExporter = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'exporter-articles' }, onclick: () => exporterListe(affiches()) }, icone('download', { taille: 16 }), 'Exporter');
   const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => { void demander(); } }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
   // A36 (décision de Jérôme du 29/11/2026) : table reflet des factures des fournisseurs, pas de bouton « + » (on n'y crée rien à la main).
-  const entete = enteteListe({ titre: TITRE, compteur, actions: [boutonExporter, boutonSuggestions] });
+  const entete = enteteListe({ titre: h('div', { class: 'titre-avec-aide' }, h('h1', {}, TITRE), iconeInfo(EXPLICATION, 'articles')), compteur, actions: [boutonExporter, boutonSuggestions] });
   const blocSuggestions = h('p', { class: 'aide', role: 'status', hidden: true }, 'L’IA regarde tous les articles pas encore rapprochés pour trouver ceux qui sont le même produit : ça peut prendre jusqu’à quatre minutes. Rien n’est validé sans toi.');
   const blocIA = h('div', { class: 'bandeau-ia', role: 'status', hidden: true });
   const blocErreurAction = h('p', { class: 'erreur', role: 'alert', hidden: true });
@@ -141,7 +142,6 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   const zoneContenu = h('div', { dataset: { role: 'zone-contenu' }, hidden: true }, barre.element, zoneVide, zoneTableau, barreAction);
 
   page.append(entete,
-    h('p', { class: 'aide page-explication' }, EXPLICATION),
     blocSuggestions, blocIA, blocErreurAction, blocTronque, zoneEtat, zoneContenu);
   vider(conteneur);
   conteneur.append(page);

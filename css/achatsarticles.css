@@ -1,5 +1,5 @@
 /* Module Achats « Articles » : styles propres à l'écran, faits seulement avec les jetons de tokens.css (aucune couleur ni taille de texte en dur). */
-.page-explication { margin: 0 0 var(--esp-4); max-width: 80ch; }
+.page-rapprochements .titre-avec-aide { display: flex; align-items: center; gap: var(--esp-2); }
 .page-rapprochements .page-actions { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
 
 /* Pastilles de couleur des états (« Validé » vert, « Suggéré par l'IA » orange, « Refusée » rouge, « À rapprocher » neutre). */
@@ -101,7 +101,7 @@
 .poids-classe[data-poids='B'] { color: var(--texte); }
 .poids-classe[data-poids='C'] { color: var(--texte2); }
 /* Les filtres en un clic et la liste « Poids € » sont côte à côte dans la barre (ils passent à la ligne s'il manque de la place). */
-.vues-et-poids { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--esp-3); min-width: 0; }
+.vues-et-poids { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); min-width: 0; }
 /* A75 (point 6) : effet de la case sur la ligne de la fenêtre « Association » : texte seul, discret. */
 .dg-effet { margin-left: var(--esp-3); font-size: var(--fs-menu); font-style: italic; font-weight: var(--poids-normal); color: var(--texte2); }
 .baa-raison { flex-basis: 100%; }

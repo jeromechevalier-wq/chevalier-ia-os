@@ -445,7 +445,7 @@ export function rendreBordereau(conteneur) {
     boutonPlus.setAttribute('aria-pressed', String(champsRares));
     filtres.majCompte((desactivesSeulement ? 1 : 0) + famillesFiltrees.length);
     avis.hidden = !D.etat.erreurLecture;
-    avis.textContent = D.etat.erreurLecture ? ERREUR_LECTURE : '';
+    avis.textContent = D.etat.erreurLecture ? (D.etat.messageLecture || ERREUR_LECTURE) : '';
     const statut = desactivesSeulement ? 'desactives' : 'actifs';
     // Un ouvrage porte son calcul ; plusieurs familles cochées = l'une ou l'autre, et une famille de premier niveau inclut ses sous-familles.
     const avecCalcul = A.avecCalculOuvrage(D.etat.articles, D.etat.articles, D.etat.reglages);

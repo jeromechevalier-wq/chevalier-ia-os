@@ -97,3 +97,16 @@ Voir aussi : `docs/nouveau-client.md` (créer un client, membres) et `docs/autom
 - Tant que les devis eux-mêmes ne sont pas dans la base, il ne se pose **que sur un espace sans devis** (seul le catalogue passe en SQL).
 - **Une bascule se fait espace fermé aux utilisateurs** : le serveur garde l'ancienne valeur 60 secondes (ou plus longtemps si la fiche est illisible à ce moment-là : il sert alors la dernière valeur connue), et l'écran la garde jusqu'à la reconnexion.
 - **L'assistant (ChatGPT, Claude) suit le même réglage** (PR 2, 30/11/2026) : en mode SQL il reçoit les outils du catalogue de la base (`*_vente`) à la place des 8 outils du catalogue Firebase ; les outils des devis restent, mais **une ligne de devis se copie d'un article du catalogue Firebase : en mode SQL, l'assistant ne peut donc pas ajouter de ligne à un devis tant que les devis ne sont pas dans la base** ; un robot à jeton fixe n'a aucun outil du catalogue en mode SQL. Le serveur lit les modules et la source dans une seule lecture de la fiche.
+- **L'écran suit le même réglage** (PR 3, 30/11/2026) : en mode SQL, le Catalogue, la fenêtre Composition et Réglages > Familles d'articles lisent et écrivent la base par la porte `devisBase` ; les devis, le vocabulaire, les réglages et la sauvegarde restent dans Firebase. Le réglage est lu à la connexion : après un changement, il faut se reconnecter. Limites connues en mode SQL (elles ne touchent que l'espace pilote, après son passage) :
+  1. Prix de vente forcé d'un ouvrage : lu et affiché, pas modifiable (message ; PR 5).
+  2. Ordre des composants : pas modifiable, les nouveaux s'ajoutent à la fin (message, critère 11 ; PR 6).
+  3. Un ouvrage ne redevient pas un article simple (PR 7).
+  4. Chargement : un appel par ouvrage, refait après chaque écriture et à chaque signal ; lent sur un gros catalogue (PR 8).
+  5. Écritures en plusieurs appels (ouvrage puis composants, « Changer le prix partout ? ») : une panne au milieu laisse une partie écrite, le message le dit (PR 6 et 9).
+  6. **« Sauvegarde » et « Exporter mes données » du Devis exportent encore le catalogue de Firebase (vide dans un espace en mode SQL), sans le dire** (PR 10).
+  7. « Autre… » du menu Unité : une unité hors de la liste de la base est refusée par le serveur avec son message (PR 18).
+  8. Colonne et tri « Utilisation » : « — » (PR 17).
+  9. **Le Journal (historique des modifications) ne montre plus les modifications du catalogue**, et on ne peut plus les y restaurer : en mode SQL elles sont notées dans le journal de la base, qu'aucun écran ne montre encore.
+  10. Au-delà de 5 000 articles la liste est incomplète sans que l'écran le dise (un avertissement dans la console seulement).
+  11. Les devis, le vocabulaire et les réglages restent dans Firebase : un devis créé dans un espace en mode SQL copie des articles de la base dans un devis Firebase (état mixte, voulu tant que la PR 17 n'est pas faite) ; les mots appris pointent vers des identifiants de la base.
+  12. Les messages précis de l'écran archivé (« Revérifier » mon accès, « Réessayer ») deviennent une ligne d'avis sans bouton : il faut recharger la page.

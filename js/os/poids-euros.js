@@ -2,7 +2,7 @@
 // A = les lignes qui font les premiers 80 % du montant, B = les 15 % suivants, C = les 5 % restants et les lignes à 0 €. Le calcul vit dans la base
 // (fonction `classe_poids` et vues `v_td_…_poids`) ; ce fichier ne fait que l'afficher et filtrer. Réutilisable par toute table (Articles d'abord).
 // Fonctions pures (testées dans tests/poids-euros.test.js) et le composant de la barre « Poids € : A ▾ ».
-import { h, icone } from './ui.js';
+import { h, icone, iconeInfo, remplir } from './ui.js';
 
 /** Les trois classes, de la plus lourde à la plus légère. */
 export const CLASSES_POIDS = Object.freeze(['A', 'B', 'C']);
@@ -42,8 +42,8 @@ let numero = 0;
 
 /**
  * Liste « Poids € » de la barre : un bouton « Poids € : A ▾ » qui ouvre un petit panneau avec trois cases (A, B, C : nombre + explication grise),
- * puis « Tout cocher » et « Revenir à A ». Chaque case agit tout de suite (pas d'« Appliquer ») ; Échap ou un clic dehors referme.
- * `desactive` : liste grisée (aria-disabled) avec `raison` dessous ; le bouton ne s'ouvre pas.
+ * et rien d'autre (30/11/2026, Jérôme : plus de « Tout cocher » ni de « Revenir à A »). Chaque case agit tout de suite (pas d'« Appliquer ») ; Échap ou un clic dehors referme.
+ * `desactive` : liste grisée (aria-disabled) avec `raison` dans une icône ⓘ juste à côté (30/11/2026 : plus de ligne dessous, qui décalait la barre) ; le bouton ne s'ouvre pas.
  * Renvoie { element, maj({ choisis, comptes, desactive, raison }) } : `maj` ne recrée rien (le focus reste où il est).
  */
 export function comboPoids({ choisis = [], comptes = { A: 0, B: 0, C: 0 }, surChange = () => {}, desactive = false, raison = TEXTE_POIDS_INDISPONIBLE } = {}) {
@@ -57,11 +57,9 @@ export function comboPoids({ choisis = [], comptes = { A: 0, B: 0, C: 0 }, surCh
   const lignes = CLASSES_POIDS.map((c) => h('label', { class: 'case poids-euros-case', dataset: { classe: c } }, cases[c],
     h('span', { class: 'poids-euros-libelle' }, h('span', {}, h('b', {}, c), ' · ', nombres[c]), h('span', { class: 'poids-euros-explication' }, EXPLICATIONS_POIDS[c]))));
   const panneau = h('div', { class: 'poids-euros-panneau', id, role: 'group', 'aria-label': 'Poids € : classes affichées', hidden: true },
-    lignes,
-    h('div', { class: 'poids-euros-actions' },
-      h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'poids-tout' }, onclick: () => changer([...CLASSES_POIDS]) }, 'Tout cocher'),
-      h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'poids-a' }, onclick: () => changer(['A']) }, 'Revenir à A')));
-  const raisonEl = h('span', { class: 'aide poids-euros-raison', hidden: true });
+    lignes);
+  const raisonEl = h('span', { class: 'poids-euros-raison', hidden: true });
+  let raisonMontree = null;
   const element = h('div', { class: 'poids-euros', dataset: { role: 'poids-euros' } }, bouton, panneau, raisonEl);
 
   function surClicExterieur(e) { if (!element.contains(e.target)) fermer(); }
@@ -95,7 +93,9 @@ export function comboPoids({ choisis = [], comptes = { A: 0, B: 0, C: 0 }, surCh
     bouton.setAttribute('aria-disabled', etat.desactive ? 'true' : 'false');
     bouton.classList.toggle('desactive', etat.desactive);
     bouton.setAttribute('aria-label', etat.desactive ? `${texteComboPoids([])} : ${etat.raison}` : `${texteComboPoids(etat.choisis)} : ouvrir la liste`);
-    raisonEl.hidden = !etat.desactive; raisonEl.textContent = etat.desactive ? etat.raison : '';
+    raisonEl.hidden = !etat.desactive;
+    const raison = etat.desactive ? etat.raison : null;
+    if (raison !== raisonMontree) { raisonMontree = raison; remplir(raisonEl, raison ? iconeInfo(raison, 'Poids €') : null); } // recréée seulement si le texte change (le focus reste)
     if (etat.desactive && !panneau.hidden) fermer();
   }
   function maj(n = {}) {
