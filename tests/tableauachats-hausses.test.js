@@ -140,6 +140,10 @@ describe('H-6 l\'export « Décisions sur les hausses »', () => {
     assert.equal(f.lignes[0][0], '01/12/2026');
     assert.equal(f.lignes[0][4], 'À négocier');
     assert.equal(f.lignes[1][12], '01/12/2026', 'date de remplacement au jour de Paris');
+    assert.equal(f.lignes[0][10], 'Alice', 'la personne par son prénom, jamais son e-mail');
+    assert.equal(f.lignes[0][13], '', 'pas remplacée : vide');
+    assert.equal(f.lignes[1][13], 'Alice');
+    assert.doesNotMatch(csvDe(f), /@/, 'aucune adresse e-mail dans le fichier');
     const vide = fichierDecisionsHausses([]);
     assert.equal(vide.lignes.length, 0);
     assert.match(csvDe(vide), /^﻿Décidé le;Fournisseur;/);

@@ -612,6 +612,7 @@ test('H-5 Prix et hausses : un refus de la porte s\'affiche et rend les boutons 
   expect(toutes).toHaveLength(3);
   expect(toutes.join('\n')).toContain('À négocier');
   expect(toutes.join('\n')).toContain('Acceptée');
+  expect(toutes.join('\n')).not.toContain('@'); // jamais d'adresse e-mail : la personne s'écrit par son prénom
   await page.evaluate(() => { window.__mode.sansHausses = true; });
   expect(await exporter()).toHaveLength(1); // vue absente (043 pas installée) : en-têtes seuls, jamais d'erreur
   await capturer(page, info, 'H-5-export-decisions');

@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { moduleDeclare, reglagesDesModules } from '../js/os/registre.js';
 import * as C from '../js/modules/tableauachats/colonnes.js';
-import { BOM, construireCsv, csvDe, echapper, fichierArticles, fichierChantiers, fichierFactures, fichierFournisseurs, fichierLignesAchat, formaterCellule, nomFichier, nombreCsv, protegerFormule } from '../js/modules/tableauachats/csv.js';
+import { BOM, construireCsv, csvDe, echapper, fichierArticles, fichierChantiers, fichierDecisionsHausses, fichierFactures, fichierFournisseurs, fichierLignesAchat, formaterCellule, nomFichier, nombreCsv, protegerFormule } from '../js/modules/tableauachats/csv.js';
 import { ORDRE_PRIX_LIGNES } from '../js/modules/tableauachats/prix.js';
 
 const RACINE = new URL('..', import.meta.url).pathname;
@@ -145,6 +145,14 @@ describe('S3 export : un fichier par tableau, jamais de donnée bancaire', () =>
       assert.match(nomFichier(fi.nom, '2026-11-25'), /^tableau-achats-[a-z-]+-2026-11-25\.csv$/);
     }
     assert.equal(csvDe(fichiers[0]), `${BOM}Date;Fournisseur;Numéro;Chantier;Statut;Montant HT;Alertes\r\n03/11/2026;Aciers Essai SAS;F-1;Maison Essai;Acceptée;120,50;2,00\r\n`);
+  });
+  test('S3 le fichier des décisions sur les hausses : aucune adresse e-mail (les personnes par leur prénom), aucune donnée bancaire', () => {
+    const fi = fichierDecisionsHausses([{ decide_le: '2026-11-30T10:00:00Z', fournisseur: 'Aciers Essai SAS', reference_fournisseur: 'R1', designation: 'Rail', decision: 'acceptee',
+      prix_decision: 20, date_prix_decision: '2026-11-20', decide_par: 'alice.martin@exemple.test', par_ou: 'ecran', archive_le: '2026-11-30T11:00:00Z', archive_par: 'bob@exemple.test' }]);
+    assert.equal(fi.lignes.length, 1);
+    assert.equal(fi.lignes[0].length, fi.entetes.length);
+    assert.doesNotMatch(csvDe(fi), /iban|@|\bbic\b|rib/i, fi.nom);
+    assert.match(nomFichier(fi.nom, '2026-11-25'), /^tableau-achats-[a-z-]+-2026-11-25\.csv$/);
   });
 });
 

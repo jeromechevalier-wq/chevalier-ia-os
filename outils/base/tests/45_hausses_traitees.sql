@@ -21,7 +21,7 @@
 --        lignes, retire l'écriture à la porte ; rejouable ; 043 rejouée ensuite remet tout.
 -- H-14 : deux connexions pour de vrai (dblink, si le compte des tests peut l'installer) : deux décisions simultanées du même article passent l'une
 --        après l'autre (verrou consultatif) : une seule en cours, l'autre archivée, jamais d'erreur d'unicité.
--- Le cas « la fenêtre de 12 mois a glissé au-delà du prix décidé » (date_premier > date_prix_decision) n'est pas essayé : il demanderait de changer
+-- Le cas « la fenêtre de 12 mois a glissé au-delà du prix décidé » (date_premier > date_vue) n'est pas essayé : il demanderait de changer
 -- l'heure de la base ; la règle est lue dans la définition de la vue (H-1).
 \ir aides.inc
 set lock_timeout = '20s';
@@ -151,7 +151,7 @@ grant execute on function pg_temp.droits_h45() to public;
 select pg_temp.droits_h45();
 do $$ begin
   -- La règle « la fenêtre a glissé » est dans la vue (cas non essayé, voir l'en-tête).
-  perform pg_temp.egal(pg_get_viewdef('public.v_hausses_etat'::regclass) ~ 'date_premier > d\.date_prix_decision', true, 'H-1 : règle de la fenêtre glissée');
+  perform pg_temp.egal(pg_get_viewdef('public.v_hausses_etat'::regclass) ~ 'date_premier > d\.date_vue', true, 'H-1 : règle de la fenêtre glissée');
   perform pg_temp.egal((select count(*)::int from pg_trigger where tgrelid = 'public.decisions_hausses'::regclass and tgname = 'ab_decisions_hausses_garde'), 1,
                        'H-1 : la garde une seule fois');
 end $$;
@@ -231,7 +231,7 @@ begin
   select * into d from public.decisions_hausses where id = v_id;
   perform pg_temp.egal(d.decision, 'a_negocier', 'H-3 : décision');
   perform pg_temp.egal(round(d.prix_decision, 4), 26.0000, 'H-3 : prix lu dans la base');
-  perform pg_temp.egal(d.date_prix_decision, v_j - 50, 'H-3 : date lue dans la base');
+  perform pg_temp.egal(d.date_vue, v_j - 50, 'H-3 : date lue dans la base');
   perform pg_temp.egal(d.article_reference_id, pg_temp.id('REFX'), 'H-3 : référence lue dans la base');
   perform pg_temp.egal(d.coefficient_decision, 2::numeric, 'H-3 : coefficient lu dans la base');
   perform pg_temp.egal(d.decide_par, 'alice-marqa@exemple.test', 'H-3 : qui');
@@ -336,7 +336,7 @@ end $$;
 do $$
 declare v_j date := (select j from jour);
 begin
-  perform pg_temp.doit_echouer(format('insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_prix_decision, decide_par) values (%L, %L, 1, %L, %L)',
+  perform pg_temp.doit_echouer(format('insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, decide_par) values (%L, %L, 1, %L, %L)',
                                       pg_temp.id('V'), 'acceptee', v_j - 30, 'alice-marqa@exemple.test'), 'decision_par_bouton');
   perform pg_temp.doit_echouer(format('update public.decisions_hausses set archive_le = now() where id = %L', pg_temp.id('D3')), 'decision_figee');
   perform pg_temp.doit_echouer(format('update public.decisions_hausses set archive_le = null where id = %L', pg_temp.id('D1')), null);
@@ -374,7 +374,7 @@ select pg_temp.entrer('espace-a', 'n8n');
 set role robot_reflets;
 do $$ begin
   perform pg_temp.doit_echouer(format('select public.decider_hausse(%L, %L, %L, 25, %L)', pg_temp.id('X'), 'acceptee', (select j from jour) - 5, 'n8n'), null);
-  perform pg_temp.doit_echouer(format('insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_prix_decision, decide_par) values (%L, %L, 1, %L, %L)',
+  perform pg_temp.doit_echouer(format('insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, decide_par) values (%L, %L, 1, %L, %L)',
                                       pg_temp.id('V'), 'acceptee', (select j from jour) - 30, 'alice-marqa@exemple.test'), null);
   perform pg_temp.egal((select count(*) > 0 from public.v_hausses_etat), true, 'H-11 : n8n lit les hausses');
 end $$;
@@ -494,7 +494,7 @@ begin
   end loop;
   return false;
 end $$;
-set role porte;
+-- dblink se pilote hors du rôle porte (comme le test 34) : la porte décide, puis on rend le rôle pour parler à la connexion 2.
 select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
 begin;
 do $$
@@ -502,7 +502,9 @@ declare v_j date := (select j from jour);
 begin
   if not (select possible from deux) then return; end if;
   -- V : en hausse (10 € → 20 €), pas encore décidé. La connexion 1 décide et garde sa transaction ouverte.
+  set role porte;
   perform public.decider_hausse(pg_temp.id('V'), 'acceptee', v_j - 30, 20, 'alice-marqa@exemple.test');
+  reset role;
   perform essai_dblink_45.dblink_send_query('c2', format('select public.decider_hausse(%L, %L, %L, 20, %L)', pg_temp.id('V'), 'a_negocier', v_j - 30, 'bob-marqa@exemple.test'));
   perform pg_temp.egal(pg_temp.c2_attend_verrou(), true, 'H-14 : la 2e décision du même article ATTEND la 1re');
 end $$;

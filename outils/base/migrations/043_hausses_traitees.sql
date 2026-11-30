@@ -65,7 +65,7 @@ create table if not exists public.decisions_hausses (
   article_fournisseur_id uuid not null,
   decision text not null,
   prix_decision numeric not null check (prix_decision > 0),
-  date_prix_decision date not null,
+  date_vue date not null, -- jour du prix vu à la décision (pas « date_prix_… » : la règle 10 lit « prix » comme un montant)
   article_reference_id uuid,
   coefficient_decision numeric check (coefficient_decision is null or coefficient_decision > 0),
   decide_par text not null,
@@ -74,6 +74,8 @@ create table if not exists public.decisions_hausses (
   remplace_id uuid
 );
 select public.poser_socle('decisions_hausses');
+-- « par où » (012) tout de suite : la vue v_hausses_etat le lit (colonne par_ou).
+select public.poser_par_ou('decisions_hausses');
 -- Clés étrangères APRÈS poser_socle (unicité (espace_id, id) : même espace garanti), ajoutées SEULEMENT si elles manquent.
 do $$ begin
   if not exists (select 1 from pg_constraint where conrelid = 'public.decisions_hausses'::regclass and conname = 'decisions_hausses_article_fk') then
@@ -159,14 +161,14 @@ with l as materialized (
 select c.article_fournisseur_id, c.nb_dates, c.date_premier, c.date_dernier, c.prix_premier, c.prix_dernier, c.variation_pct,
        c.article_reference_id, c.coefficient,
        coalesce(c.nb_dates >= 2 and c.variation_pct >= 0.05, false) as en_hausse,
-       d.id as decision_id, d.decision, d.prix_decision, d.date_prix_decision, d.article_reference_id as reference_decision, d.coefficient_decision,
+       d.id as decision_id, d.decision, d.prix_decision, d.date_vue as date_prix_decision, d.article_reference_id as reference_decision, d.coefficient_decision,
        d.decide_par, d.decide_le, d.par_ou as decide_par_ou,
        coalesce(c.nb_dates >= 2 and c.variation_pct >= 0.05, false)
          and (d.id is null
               or round(c.prix_dernier, 6) > round(d.prix_decision, 6)
               or c.article_reference_id is distinct from d.article_reference_id
               or c.coefficient is distinct from d.coefficient_decision
-              or c.date_premier > d.date_prix_decision) as a_traiter
+              or c.date_premier > d.date_vue) as a_traiter
   from chiffres c
   left join public.decisions_hausses d on d.article_fournisseur_id = c.article_fournisseur_id and d.archive_le is null;
 
@@ -187,7 +189,7 @@ select e.article_fournisseur_id, coalesce(nullif(btrim(fo.nom), ''), 'Fournisseu
 -- ------------------------------------------------------------------ 5. L'historique des décisions (archives comprises), pour l'export
 create or replace view public.v_decisions_hausses with (security_invoker = true) as
 select d.id, d.article_fournisseur_id, coalesce(nullif(btrim(fo.nom), ''), 'Fournisseur sans nom') as fournisseur, af.reference as reference_fournisseur,
-       af.designation, d.decision, d.prix_decision, d.date_prix_decision, d.article_reference_id, ar.nom as libelle_reference, ar.unite_reference,
+       af.designation, d.decision, d.prix_decision, d.date_vue as date_prix_decision, d.article_reference_id, ar.nom as libelle_reference, ar.unite_reference,
        d.coefficient_decision, d.decide_par, d.decide_le, d.par_ou, d.remplace_id, d.archive_le, d.archive_par
   from public.decisions_hausses d
   join public.articles_fournisseur af on af.id = d.article_fournisseur_id
@@ -240,7 +242,7 @@ begin
       jsonb_build_object('raison', 'nouvelle décision'));
   end if;
   perform set_config('app.hausse_par_fonction', 'oui', true);
-  insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_prix_decision, article_reference_id, coefficient_decision,
+  insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, article_reference_id, coefficient_decision,
                                         decide_par, decide_par_id, remplace_id)
   values (p_article_fournisseur_id, p_decision, v_e.prix_dernier, v_e.date_dernier, v_e.article_reference_id, v_e.coefficient,
           btrim(p_qui), p_qui_id, case when v_trouve then v_d.id end)
@@ -253,18 +255,18 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 7. Registre et listes (comme 019 : PAS de poser_listes_fermees())
-insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication) values
+insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication, raison_sans_cle_metier) values
   ('decisions_hausses', 'source', null, null, false,
-   'Ce qu''une personne a décidé d''une hausse de prix (acceptée, à négocier, changer de fournisseur), pour le prix vu. Une décision ne se modifie pas : une nouvelle l''archive.')
+   'Ce qu''une personne a décidé d''une hausse de prix (acceptée, à négocier, changer de fournisseur), pour le prix vu. Une décision ne se modifie pas : une nouvelle l''archive.',
+   'Une décision ne se modifie pas : une nouvelle archive l''ancienne (une seule active par article, index unique).')
 on conflict (nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
-  a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication;
+  a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication, raison_sans_cle_metier = excluded.raison_sans_cle_metier;
 
 select public.poser_listes_socle('decisions_hausses');
 select public.poser_contrainte_liste('decisions_hausses', 'decisions_hausses_decision_liste', 'decision = any (public.liste_decisions_hausse())');
 -- La personne qui décide : un e-mail, jamais un robot seul (règle 14).
 select public.poser_contrainte_liste('decisions_hausses', 'decisions_hausses_decide_par_liste', 'public.est_personne_valide(decide_par)');
 select public.poser_liste_tables_journal();
-select public.poser_par_ou('decisions_hausses');
 select public.poser_id_fige('decisions_hausses');
 
 -- ------------------------------------------------------------------ 8. Droits (redits ici, APRÈS 007), AVANT le mode d'emploi
@@ -306,7 +308,7 @@ $$;
 -- Chaque champ : « non » (une décision ne se modifie pas ; l'archivage se fait seulement par une nouvelle décision).
 select pg_temp.cas_043('decisions_hausses', c, case when c in ('prix_decision') then 'comptable' else 'saisi' end, 'non',
          'Une décision sur une hausse ne se modifie pas : on en prend une nouvelle avec les boutons de la carte (Tableau de bord > Prix et hausses).')
-  from unnest(array['article_fournisseur_id', 'decision', 'prix_decision', 'date_prix_decision', 'article_reference_id', 'coefficient_decision',
+  from unnest(array['article_fournisseur_id', 'decision', 'prix_decision', 'date_vue', 'article_reference_id', 'coefficient_decision',
                     'remplace_id', 'archive_le']) c;
 
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

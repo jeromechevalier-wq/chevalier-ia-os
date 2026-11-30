@@ -2,7 +2,7 @@
 // Séparateur « ; », UTF-8 avec BOM, dates JJ/MM/AAAA, virgule décimale. Chaque fichier ne contient que ce que la personne voit déjà : aucun IBAN, aucune adresse e-mail.
 import { formater } from './formats.js';
 import { nomFournisseur } from './filtrage.js';
-import { jourParis } from './hausses-logique.js';
+import { jourParis, prenomDe } from './hausses-logique.js';
 
 export const BOM = '﻿';
 export const SEPARATEUR = ';';
@@ -62,12 +62,14 @@ export const fichierFournisseurs = (lignes) => ({
 export const LIBELLES_DECISION_CSV = Object.freeze({ acceptee: 'Acceptée', a_negocier: 'À négocier', changer_fournisseur: 'Changer de fournisseur' });
 /** Jour de Paris (un horodatage UTC de 23 h 30 le 30/11 est le 01/12 à Paris). */
 const quand = (v) => { const j = jourParis(v); return j ? formater(j, 'date') : ''; };
+/** Décisions des hausses. Comme les 6 fichiers des onglets : AUCUNE adresse e-mail dans le fichier ; une personne s'écrit par son prénom (prenomDe). */
+const prenomOuVide = (email) => (String(email ?? '').trim() ? prenomDe(email) : '');
 export const fichierDecisionsHausses = (decisions) => ({
   nom: 'decisions-hausses',
   entetes: ['Décidé le', 'Fournisseur', 'Référence', 'Désignation', 'Décision', 'Prix décidé', 'Date du prix', 'Article interne', 'Unité', 'Coefficient', 'Par', 'Par où', 'Remplacée le', 'Remplacée par'],
   lignes: decisions.map((d) => [quand(d.decide_le), d.fournisseur ?? '', d.reference_fournisseur ?? '', d.designation ?? '', LIBELLES_DECISION_CSV[d.decision] ?? d.decision ?? '',
-    num(d.prix_decision), date(d.date_prix_decision), d.libelle_reference ?? '', d.unite_reference ?? '', num(d.coefficient_decision), d.decide_par ?? '', d.par_ou ?? '',
-    quand(d.archive_le), d.archive_par ?? '']),
+    num(d.prix_decision), date(d.date_prix_decision), d.libelle_reference ?? '', d.unite_reference ?? '', num(d.coefficient_decision), prenomOuVide(d.decide_par), d.par_ou ?? '',
+    quand(d.archive_le), prenomOuVide(d.archive_par)]),
 });
 
 export const nomFichier = (nom, jour) => `tableau-achats-${nom}-${jour}.csv`;
