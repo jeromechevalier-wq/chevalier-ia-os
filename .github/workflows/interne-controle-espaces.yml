@@ -2,9 +2,10 @@
 # bases Cloud SQL (sauvegardes) et alerte des refus de chaque maison, résultat rangé dans Console > Conformité, e-mail à Jérôme depuis la boîte de Charles.
 # Mode d'emploi : docs/robots.md ; règles de la porte : docs/console.md section 14.
 #
-# Identité Google SANS CLÉ : fédération « interne-github » (fournisseur « interne-github-oidc », projet du CRM), limitée à ce dépôt, à main et à CE fichier ;
-# compte de service `interne-controle-espaces` : lecture Cloud SQL, lecture Monitoring et consommation de services dans les maisons, rien d'autre.
+# Identité Google SANS CLÉ (fédération limitée à ce dépôt, à main et à CE fichier ; détail dans la fiche privée), compte en lecture seule.
 # Dépôt PUBLIC, journal PUBLIC : le robot n'y écrit que des ✓/✗, des comptes et des codes ; chaque valeur lue (projets, espaces) est masquée.
+# Les trois réglages INTERNE_* sont des VARIABLES, donc lisibles dans le journal : le compte, la fédération et l'adresse de la porte du CRM
+# (identifiant et numéro du projet du CRM, déjà publics dans le dépôt). Rien d'une maison n'y figure.
 # Aucun artefact, aucun cache, rien dans le résumé du passage. Ne JAMAIS activer le journal de mise au point (ACTIONS_STEP_DEBUG) sur ce workflow.
 name: interne - conformité - contrôle mensuel des espaces
 

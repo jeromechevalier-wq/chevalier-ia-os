@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { ErreurRobot, codeDe, creerJournal, installerFilet } from '../commun/journal.js';
 import { FICHIER_SECRETS } from '../commun/secrets-tri.js';
 import { envoyerCourriel } from '../commun/courriel.js';
-import { lirePlan, valeursAMasquer, elementN8n, elementBase, elementAlerte, jugerSauvegardes, construireDepot, verdict } from './regles.js';
+import { lirePlan, problemesDuPlan, valeursAMasquer, elementN8n, elementBase, elementAlerte, jugerSauvegardes, construireDepot, verdict } from './regles.js';
 import { construireCourriel } from './rapport.js';
 
 export const SQLADMIN = 'https://sqladmin.googleapis.com/v1';
@@ -97,11 +97,13 @@ export async function executer({ env = {}, fetch, journal, secrets = {}, charger
   journal.etape('Liste des espaces reçue de la Console', planOk, 0);
   journal.compte('espaces', plan.espaces.length);
   journal.compte('espaces ignorés (forme)', plan.ignores);
+  const problemesPlan = planOk ? problemesDuPlan(plan) : [];
+  journal.compte('problèmes de la liste des espaces', problemesPlan.length);
 
   const resultats = [];
   for (const espace of plan.espaces) {
     let lu = { instance: null, bases: null, sauvegardes: null, instanceLue: false, politiques: null, politiquesLues: false };
-    if (espace.genre === 'maison') lu = await lireMaison({ fetch, espace, jetonAcces });
+    if (espace.genre === 'maison' && !espace.base_invalide) lu = await lireMaison({ fetch, espace, jetonAcces });
     resultats.push({
       espace,
       n8n: elementN8n(espace),
@@ -126,11 +128,11 @@ export async function executer({ env = {}, fetch, journal, secrets = {}, charger
     journal.etape('Résultat rangé dans la Console', depotOk, 0);
   }
 
-  const v = verdict({ planOk, depotOk, resultats });
+  const v = verdict({ planOk, depotOk, resultats, problemesPlan });
   journal.resultat(v === 'OK');
   const lienPassage = env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID
     ? `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}` : null;
-  const courriel = construireCourriel({ date, verdict: v, planOk, depotOk, codePlan, codeDepot, motifsPlan: plan.motifs, resultats, lienPassage, declencheur });
+  const courriel = construireCourriel({ date, verdict: v, planOk, depotOk, codePlan, codeDepot, motifsPlan: plan.motifs, problemesPlan, resultats, lienPassage, declencheur });
   let envoye = false;
   try {
     const nodemailer = await chargerNodemailer();

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  lirePlan, valeursAMasquer, elementN8n, elementBase, elementAlerte, jugerSauvegardes, construireDepot, verdict, VERSION_ROBOT,
+  lirePlan, problemesDuPlan, valeursAMasquer, elementN8n, elementBase, elementAlerte, jugerSauvegardes, construireDepot, verdict, VERSION_ROBOT,
 } from '../scripts/robots/conformite/regles.js';
 import { construireCourriel, OBJET_OK, OBJET_PROBLEME } from '../scripts/robots/conformite/rapport.js';
 import { executer } from '../scripts/robots/conformite/robot.js';
@@ -75,9 +75,16 @@ describe('A63-3 sauvegardes de la base', () => {
     assert.ok(r.points.some((p) => /il y a 77 h/.test(p)));
   });
   test('A63-3 aucune sauvegarde réussie ; instance illisible ; pas de base', () => {
-    assert.ok(jugerSauvegardes({ espace: maison(), instance: inst, bases: null, sauvegardes: [], maintenant: MAINTENANT }).points.includes('aucune sauvegarde réussie trouvée'));
+    assert.deepEqual(jugerSauvegardes({ espace: maison(), instance: inst, bases: [{ name: 'carnet' }], sauvegardes: [], maintenant: MAINTENANT }).points, ['aucune sauvegarde réussie trouvée']);
     assert.equal(jugerSauvegardes({ espace: maison(), lue: false }).etat, 'injoignable');
     assert.equal(jugerSauvegardes({ espace: lirePlan(PLAN).espaces[0] }).etat, 'sans_base');
+  });
+  test('A63-3 N1 liste des bases ou des sauvegardes illisible (null) : un point dit, jamais un silence', () => {
+    const r = jugerSauvegardes({ espace: maison(), instance: inst, bases: null, sauvegardes: [{ status: 'SUCCESSFUL', endTime: '2026-12-02T01:10:00Z' }], maintenant: MAINTENANT });
+    assert.equal(r.etat, 'defaut');
+    assert.deepEqual(r.points, ['liste des bases illisible']);
+    const s2 = jugerSauvegardes({ espace: maison(), instance: inst, bases: [{ name: 'carnet' }], sauvegardes: null, maintenant: MAINTENANT });
+    assert.deepEqual(s2.points, ['liste des sauvegardes illisible']);
   });
 });
 
@@ -101,20 +108,28 @@ describe('A63-4 alerte des refus (modèle partagé scripts/maison/alerte-refus-m
 });
 
 describe('A63-5 dépôt accepté par la porte (même validateur que le serveur)', () => {
+  // Registre brut (forme de la fiche privée) qui donne les mêmes clés que PLAN : le dépôt est validé contre le VRAI clesDuPlan du serveur.
+  const REGISTRE = { espaces: [
+    { id: 'atelier-dupont', genre: 'maison', nom: 'Atelier Dupont', etat: 'en_service', lecture_projet: PROJET, base: { instance: `${PROJET}:europe-west9:base`, nom: 'carnet' } },
+    { id: 'menuiserie', genre: 'appartement', nom: 'Menuiserie', etat: 'en_service', cree_le: '2026-11-29' },
+  ] };
   test('A63-5 construireDepot passe validerDepot avec les clés du plan', () => {
     const espaces = lirePlan(PLAN).espaces;
+    const clesConnues = clesDuPlan(REGISTRE);
+    assert.deepEqual(clesConnues, espaces.map((e) => e.cle), 'le registre d\'essai donne exactement les clés du plan');
     const resultats = espaces.map((espace) => ({
       espace, n8n: elementN8n(espace), base: elementBase(espace), sauvegardes: { etat: 'ok', points: [] },
       alerte: elementAlerte(espace, { politiques: espace.genre === 'maison' ? [] : null }),
     }));
     const depot = construireDepot({ resultats, le: MAINTENANT.toISOString(), declencheur: 'mensuel' });
     assert.equal(depot.passage.version_robot, VERSION_ROBOT);
-    const { depot: valide, motifs } = validerDepot(depot, { clesConnues: espaces.map((e) => e.cle), maintenant: MAINTENANT });
+    const { depot: valide, motifs } = validerDepot(depot, { clesConnues, maintenant: MAINTENANT });
     assert.deepEqual(motifs, []);
     assert.equal(valide.espaces.length, 4);
     assert.equal(valide.espaces[0].alerte.statut, 'non_verifie');
     assert.equal(valide.espaces[2].base.statut, 'non_verifie');
-    assert.equal(typeof clesDuPlan, 'function');
+    // Une clé hors du vrai plan est refusée (preuve que la validation porte).
+    assert.equal(validerDepot({ ...depot, espaces: [{ ...depot.espaces[0], cle: 'inconnu' }] }, { clesConnues, maintenant: MAINTENANT }).depot, null);
   });
   test('A63-5 verdict : PROBLÈME si plan, dépôt, alerte ou sauvegarde en défaut', () => {
     const ok = [{ alerte: { statut: 'ok' }, sauvegardes: { etat: 'ok' } }];
@@ -122,6 +137,33 @@ describe('A63-5 dépôt accepté par la porte (même validateur que le serveur)'
     assert.equal(verdict({ planOk: false, depotOk: true, resultats: ok }), 'PROBLÈME');
     assert.equal(verdict({ planOk: true, depotOk: false, resultats: ok }), 'PROBLÈME');
     assert.equal(verdict({ planOk: true, depotOk: true, resultats: [{ alerte: null, sauvegardes: { etat: 'defaut' } }] }), 'PROBLÈME');
+    assert.equal(verdict({ planOk: true, depotOk: true, resultats: ok, problemesPlan: ['x'] }), 'PROBLÈME');
+    assert.equal(verdict({ planOk: true, depotOk: true, resultats: [{ alerte: { statut: 'a_verifier' }, sauvegardes: { etat: 'ok' } }] }), 'OK', 'N7 : « À vérifier » garde OK (voulu)');
+  });
+});
+
+describe('A63-8 plan dégradé : jamais un passage vert (relecture Fable B1, N2)', () => {
+  test('A63-8 notes de la Console (registre illisible) : problème', () => {
+    const p = lirePlan({ espaces: PLAN.espaces.slice(0, 2), motifs: ['registre illisible pour l\'instant'] });
+    assert.equal(problemesDuPlan(p).length, 1);
+  });
+  test('A63-8 corps vide {} : CRM absent, problème', () => {
+    assert.deepEqual(problemesDuPlan(lirePlan({})), ['ligne du CRM absente de la liste']);
+  });
+  test('A63-8 espaces rejetés par le robot : problème', () => {
+    const p = lirePlan({ espaces: [PLAN.espaces[0], { cle: 'X Y', genre: 'maison' }], motifs: [] });
+    assert.deepEqual(problemesDuPlan(p), ['1 espace(s) rejeté(s) par le robot (forme invalide)']);
+  });
+  test('A63-8 liste SANS maison (CRM + immeuble seulement) : pas un problème', () => {
+    assert.deepEqual(problemesDuPlan(lirePlan({ espaces: PLAN.espaces.slice(0, 2), motifs: [] })), []);
+  });
+  test('A63-8 N2 base mal formée : jamais « Pas de base », injoignable et sauvegardes en défaut', () => {
+    const e = lirePlan({ espaces: [PLAN.espaces[0], { ...PLAN.espaces[2], base: { instance: 'pas-une-instance', nom: 'carnet' } }], motifs: [] }).espaces[1];
+    assert.equal(e.base_invalide, true);
+    assert.equal(elementBase(e).statut, 'injoignable');
+    assert.equal(elementAlerte(e, { politiques: [] }).statut, 'injoignable');
+    assert.equal(jugerSauvegardes({ espace: e }).etat, 'defaut');
+    assert.equal(problemesDuPlan(lirePlan({ espaces: [PLAN.espaces[0], { ...PLAN.espaces[2], base: 'x' }], motifs: [] })).length, 1);
   });
 });
 
@@ -195,6 +237,29 @@ describe('A63-6 passage complet (faux réseau)', () => {
     assert.equal(reseau.appels.length, 1);
     assert.equal(courrier.envois[0].subject, OBJET_PROBLEME);
     assert.match(courrier.envois[0].text, /E_PLAN_403/);
+  });
+  test('A63-6 B1 plans dégradés (registre illisible, {}, tous rejetés) : PROBLÈME, sortie 1, e-mail PROBLÈME', async () => {
+    const smtp = JSON.stringify({ hote: 'smtp.exemple.test', port: 465, utilisateur: 'robot', mot_de_passe: 'x', de: 'robot@exemple.test' });
+    for (const corps of [{ espaces: PLAN.espaces.slice(0, 2), motifs: ['registre illisible pour l\'instant'] }, {}, { espaces: [{ cle: 'X Y', genre: 'maison' }], motifs: [] }]) {
+      const courrier = fauxCourrier();
+      const fetch = async (adresse, options) => {
+        const c = JSON.parse(options.body);
+        return { ok: true, status: 200, json: async () => (c.action === 'plan' ? corps : { ok: true }) };
+      };
+      const r = await executer({ env: ENV, fetch, journal: fauxJournal(), secrets: { ...SECRETS, SMTP_ROBOT: smtp }, chargerNodemailer: courrier.charger, maintenant: () => MAINTENANT });
+      assert.equal(r.verdict, 'PROBLÈME', JSON.stringify(corps));
+      assert.equal(r.code, 1);
+      assert.equal(courrier.envois[0].subject, OBJET_PROBLEME);
+    }
+  });
+  test('A63-6 N1 la liste des bases refusée (403) : PROBLÈME, point dit dans l\'e-mail', async () => {
+    const reseau = fauxReseau();
+    const fetch = async (adresse, options) => (adresse.includes('/databases') ? { ok: false, status: 403, json: async () => null } : reseau.fetch(adresse, options));
+    const courrier = fauxCourrier();
+    const smtp = JSON.stringify({ hote: 'smtp.exemple.test', port: 465, utilisateur: 'robot', mot_de_passe: 'x', de: 'robot@exemple.test' });
+    const r = await executer({ env: ENV, fetch, journal: fauxJournal(), secrets: { ...SECRETS, SMTP_ROBOT: smtp }, chargerNodemailer: courrier.charger, maintenant: () => MAINTENANT });
+    assert.equal(r.verdict, 'PROBLÈME');
+    assert.match(courrier.envois[0].text, /liste des bases illisible/);
   });
   test('A63-6 alerte absente : PROBLÈME dans l\'e-mail ; sans boîte d\'envoi : rien, sortie 1', async () => {
     const courrier = fauxCourrier();

@@ -44,16 +44,32 @@ export function lirePlan(brut) {
     const modules = (Array.isArray(e.modules) ? e.modules : []).filter((m) => typeof m === 'string' && MODULE.test(m)).slice(0, 40);
     const lecture = typeof e.lecture_projet === 'string' && PROJET.test(e.lecture_projet) ? e.lecture_projet : null;
     let base = null;
-    if (estObjet(e.base) && typeof e.base.instance === 'string' && typeof e.base.nom === 'string') {
-      const m = MOTIF_INSTANCE.exec(e.base.instance);
-      if (m && /^[a-z_][a-z0-9_]{0,62}$/.test(e.base.nom)) base = { projet: m[1], instance: m[3], nom: e.base.nom };
+    let base_invalide = false;
+    if (e.base !== undefined && e.base !== null) {
+      // Relecture Fable N2 : une base présente mais mal formée est un problème (jamais « Pas de base »).
+      const m = estObjet(e.base) && typeof e.base.instance === 'string' ? MOTIF_INSTANCE.exec(e.base.instance) : null;
+      if (m && typeof e.base.nom === 'string' && /^[a-z_][a-z0-9_]{0,62}$/.test(e.base.nom)) base = { projet: m[1], instance: m[3], nom: e.base.nom };
+      else base_invalide = true;
     }
     espaces.push({
-      cle: e.cle, id: texteBorne(e.id, 40) ?? e.cle, genre: e.genre, modules, lecture_projet: lecture, base,
+      cle: e.cle, id: texteBorne(e.id, 40) ?? e.cle, genre: e.genre, modules, lecture_projet: lecture, base, base_invalide,
       n8n_url: texteBorne(e.n8n_url), n8n_partage: e.genre === 'immeuble' && e.n8n_partage === true,
     });
   }
   return { espaces, motifs, ignores };
+}
+
+/**
+ * Problèmes du plan lui-même (relecture Fable B1) : un plan dégradé ne doit JAMAIS donner un passage vert. Notes de la Console (registre ou maison
+ * illisible…), espaces rejetés par lirePlan, ou ligne du CRM (`os`) absente. Une liste SANS maison n'est pas un problème. Rend une liste de textes.
+ */
+export function problemesDuPlan(plan) {
+  const p = [];
+  if (plan.motifs.length) p.push(`la Console signale ${plan.motifs.length} note(s) : liste des espaces incomplète`);
+  if (plan.ignores) p.push(`${plan.ignores} espace(s) rejeté(s) par le robot (forme invalide)`);
+  if (!plan.espaces.some((e) => e.cle === 'os')) p.push('ligne du CRM absente de la liste');
+  for (const e of plan.espaces) if (e.base_invalide) p.push(`${e.genre === 'os' ? 'CRM' : e.id} : base du registre mal formée`);
+  return p;
 }
 
 /** Les valeurs du plan à masquer dans le journal public (identifiants, projets, instances, adresses n8n). `os` et `immeuble` restent lisibles. */
@@ -75,6 +91,7 @@ export function elementN8n(espace) {
 
 /** « La base refuse-t-elle l'écriture ? » : jamais essayé (lecture seule). Sans base : « Pas de base » ; instance illisible : « Injoignable ». */
 export function elementBase(espace, { instanceLue = true } = {}) {
+  if (espace.base_invalide) return { statut: 'injoignable', defauts: [] };
   if (espace.genre !== 'maison' || !espace.base) return { statut: 'sans_base', defauts: [] };
   return { statut: instanceLue ? 'non_verifie' : 'injoignable', defauts: [] };
 }
@@ -84,6 +101,7 @@ export function elementBase(espace, { instanceLue = true } = {}) {
  * `sauvegardes` : items de backupRuns ; `bases` : items de databases (noms). Rend { etat: 'ok' | 'defaut' | 'sans_base' | 'injoignable', points: [texte], derniere }.
  */
 export function jugerSauvegardes({ espace, instance, sauvegardes, bases, lue = true, maintenant = new Date() }) {
+  if (espace.base_invalide) return { etat: 'defaut', points: ['base du registre mal formée : rien n\'a pu être lu'], derniere: null };
   if (espace.genre !== 'maison' || !espace.base) return { etat: 'sans_base', points: [], derniere: null };
   if (!lue || !estObjet(instance)) return { etat: 'injoignable', points: ['instance Cloud SQL illisible pour le robot'], derniere: null };
   const points = [];
@@ -91,13 +109,15 @@ export function jugerSauvegardes({ espace, instance, sauvegardes, bases, lue = t
   const conf = instance.settings?.backupConfiguration ?? {};
   if (conf.enabled !== true) points.push('sauvegardes automatiques désactivées');
   if (conf.pointInTimeRecoveryEnabled !== true) points.push('restauration à la minute désactivée');
-  if (Array.isArray(bases) && !bases.some((b) => b?.name === espace.base.nom)) points.push('base absente de l\'instance');
+  // Relecture Fable N1 : une liste illisible (null) est un point, jamais un silence.
+  if (!Array.isArray(bases)) points.push('liste des bases illisible');
+  else if (!bases.some((b) => b?.name === espace.base.nom)) points.push('base absente de l\'instance');
+  if (!Array.isArray(sauvegardes)) points.push('liste des sauvegardes illisible');
   const reussies = (Array.isArray(sauvegardes) ? sauvegardes : [])
     .filter((s) => s?.status === 'SUCCESSFUL' && !Number.isNaN(new Date(s.endTime).getTime()))
     .map((s) => new Date(s.endTime).getTime());
   const derniere = reussies.length ? new Date(Math.max(...reussies)) : null;
-  if (!derniere) points.push('aucune sauvegarde réussie trouvée');
-  else {
+  if (!derniere) { if (Array.isArray(sauvegardes)) points.push('aucune sauvegarde réussie trouvée'); } else {
     const heures = (maintenant.getTime() - derniere.getTime()) / 3_600_000;
     if (heures > SAUVEGARDE_MAX_HEURES) points.push(`dernière sauvegarde réussie il y a ${Math.floor(heures)} h (plus de ${SAUVEGARDE_MAX_HEURES} h)`);
   }
@@ -111,6 +131,7 @@ export function jugerSauvegardes({ espace, instance, sauvegardes, bases, lue = t
  */
 export function elementAlerte(espace, { politiques, lue = true } = {}) {
   if (espace.genre !== 'maison') return null;
+  if (espace.base_invalide) return { statut: 'injoignable', defauts: [] };
   if (!espace.base) return { statut: 'sans_base', defauts: [] };
   if (!lue || !espace.lecture_projet || !Array.isArray(politiques)) return { statut: 'injoignable', defauts: [] };
   const attendue = politiqueAttendue({ projet: espace.lecture_projet, espace: espace.id, canal: null });
@@ -142,9 +163,12 @@ export function construireDepot({ resultats, le, declencheur }) {
   };
 }
 
-/** Verdict du passage : PROBLÈME si le plan ou le dépôt a échoué, ou si un espace a un défaut (alerte) ou un point de sauvegarde. */
-export function verdict({ planOk, depotOk, resultats }) {
-  if (!planOk || !depotOk) return 'PROBLÈME';
+/**
+ * Verdict du passage : PROBLÈME si le plan ou le dépôt a échoué, si le plan est dégradé (problemesDuPlan), ou si un espace a une alerte en défaut
+ * ou illisible, ou un point de sauvegarde. Une alerte « À vérifier » (ancien nom) laisse le verdict à OK : voulu (relecture Fable N7), elle est dite dans l'e-mail.
+ */
+export function verdict({ planOk, depotOk, resultats, problemesPlan = [] }) {
+  if (!planOk || !depotOk || problemesPlan.length) return 'PROBLÈME';
   const probleme = resultats.some((r) => r.alerte?.statut === 'defaut' || r.alerte?.statut === 'injoignable'
     || r.sauvegardes.etat === 'defaut' || r.sauvegardes.etat === 'injoignable');
   return probleme ? 'PROBLÈME' : 'OK';

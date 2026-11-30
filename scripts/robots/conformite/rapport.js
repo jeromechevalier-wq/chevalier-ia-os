@@ -40,6 +40,7 @@ export function construireCourriel(r) {
   if (!r.planOk) lignes.push(`✗ Liste des espaces non reçue de la Console (${r.codePlan ?? 'erreur'}). Rien d'autre n'a pu être vérifié.`);
   else lignes.push(`✓ Liste des espaces reçue : ${r.resultats.length} espace(s).`);
   if (r.planOk) lignes.push(r.depotOk ? '✓ Résultat rangé dans Console > Conformité.' : `✗ Résultat NON rangé dans la Console (${r.codeDepot ?? 'erreur'}).`);
+  for (const m of r.problemesPlan ?? []) lignes.push(`✗ ${m}`);
   for (const m of r.motifsPlan ?? []) lignes.push(`  · note de la Console : ${m}`);
   lignes.push('');
   for (const x of r.resultats) {
@@ -51,6 +52,7 @@ export function construireCourriel(r) {
       for (const d of (x[nom]?.defauts ?? [])) lignes.push(`      · ${d.element} : ${d.detail}`);
     }
     const s = x.sauvegardes;
+    if (x.alerte?.statut === 'a_verifier') lignes.push('    (alerte « À vérifier » : à corriger, sans changer le verdict)');
     lignes.push(`    Sauvegardes de la base : ${LIBELLE_SAUVEGARDES[s.etat] ?? s.etat}${s.derniere ? ` (dernière réussie : ${dateParis(new Date(s.derniere))})` : ''}`);
     for (const p of s.points) lignes.push(`      · ${p}`);
   }
@@ -79,6 +81,7 @@ export function construireCourriel(r) {
   const etat = [
     r.planOk ? `✓ Liste des espaces reçue : ${r.resultats.length} espace(s).` : `✗ Liste des espaces non reçue de la Console (${echapper(r.codePlan ?? 'erreur')}).`,
     r.planOk ? (r.depotOk ? '✓ Résultat rangé dans Console &gt; Conformité.' : `✗ Résultat NON rangé dans la Console (${echapper(r.codeDepot ?? 'erreur')}).`) : '',
+    ...(r.problemesPlan ?? []).map((m) => `✗ ${echapper(m)}`),
   ].filter(Boolean).map((l) => `<p style="margin:4px 0">${l}</p>`).join('');
   const notes = (r.motifsPlan ?? []).map((m) => `<li>${echapper(m)}</li>`).join('');
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222">
