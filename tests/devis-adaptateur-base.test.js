@@ -1,12 +1,15 @@
 // A50 (29/11/2026, première tranche) : l'adaptateur qui fait parler les écrans du Catalogue de Devis 0.1 à la base SQL par les portes de devisBase
-// (js/modules/devis/adaptateur-base.js) et le drapeau qui le choisit (js/modules/devis/source-donnees.js). Fausse porte, sans réseau ni navigateur.
-// Données fictives, prix à partir de 100 €. Chaque nom de test commence par « A50-adaptateur ».
+// (js/modules/devis/adaptateur-base.js) et le réglage de l'espace qui le choisit (js/modules/devis/source-donnees.js). Fausse porte, sans réseau ni navigateur.
+// Données fictives, prix à partir de 100 €. Tests de la PR 847 : « A50-adaptateur » ; « Devis, un seul module » PR 3 (30/11/2026) : « SC » + numéro du critère.
+// Le test « A50-adaptateur 20 » (drapeau du stockage du navigateur) est REMPLACÉ par SC1 : le drapeau disparaît (décision de Jérôme, R1 : aucun bouton, aucun drapeau).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { creerAdaptateurCatalogue, MESSAGE_PORTE_PRIX_FORCE, MESSAGE_PORTE_ORDRE } from '../js/modules/devis/adaptateur-base.js';
-import { sourceCatalogue, CLE_SOURCE_CATALOGUE } from '../js/modules/devis/source-donnees.js';
-import { reglagesDevis } from '../js/modules/devis/articles.js';
+import { readFileSync, readdirSync } from 'node:fs';
+import { creerAdaptateurCatalogue, MESSAGE_PORTE_PRIX_FORCE, MESSAGE_PORTE_ORDRE, UNITES_BASE_VERS_ECRAN } from '../js/modules/devis/adaptateur-base.js';
+import { sourceCatalogue } from '../js/modules/devis/source-donnees.js';
+import { reglagesDevis, UNITES_PROPOSEES } from '../js/modules/devis/articles.js';
+import { remplirComptesMaison, viderComptesMaison } from '../js/os/comptes-maison.js';
+import { MESSAGE_ETEINT, MESSAGE_NON_BRANCHE, MESSAGE_ACCES, MESSAGE_SOUCI, MESSAGE_SESSION } from '../js/modules/devisbase/logique.js';
 import { FAMILLES_PAR_DEFAUT } from '../js/modules/devis/familles.js';
 
 const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
@@ -244,15 +247,7 @@ describe('A50-adaptateur : familles (Réglages > Familles d\'articles de 0.1)', 
   });
 });
 
-describe('A50-adaptateur : drapeau et branchement', () => {
-  test('A50-adaptateur 20 drapeau désactivé par défaut : « base » seulement si le stockage le dit exactement', () => {
-    const stock = (v) => ({ getItem: (k) => (k === CLE_SOURCE_CATALOGUE ? v : null) });
-    assert.equal(sourceCatalogue(stock(null)), 'firestore');
-    assert.equal(sourceCatalogue(stock('Base')), 'firestore');
-    assert.equal(sourceCatalogue(stock('base')), 'base');
-    assert.equal(sourceCatalogue({ getItem: () => { throw new Error('refusé'); } }), 'firestore');
-    assert.equal(sourceCatalogue(undefined), 'firestore');
-  });
+describe('A50-adaptateur : réglage de l\'espace et branchement', () => {
   test('A50-adaptateur 21 donnees.js : sans le drapeau, les écouteurs Firestore du catalogue d\'avant ; l\'adaptateur ne se charge qu\'à la demande ; chaque écriture du catalogue passe par lui en mode base', () => {
     const code = sansCommentaires(lire('js/modules/devis/donnees.js'));
     assert.match(code, /if \(sourceCatalogue\(\) === SOURCE_BASE\) demarrerCatalogueBase\(\); else demarrerCatalogueFirestore\(\);/);
@@ -271,5 +266,193 @@ describe('A50-adaptateur : drapeau et branchement', () => {
     assert.ok(citees.length >= 10);
     for (const c of citees) assert.ok(permises.includes(c), c);
     assert.doesNotMatch(sansCommentaires(a), /suppr|delete/i);
+  });
+});
+
+// ———————————————————————————————————————— « Devis, un seul module » PR 3 (30/11/2026) : critères SC1 à SC6
+
+/** Fiche « mode SQL » : le champ de la source des données du Devis, dans la fiche `ecran` d'une maison. */
+const FICHE_SQL = Object.freeze({ personnes: [], modules: ['devis'], source_devis: 'sql' });
+
+describe('SC : source des données du Catalogue (réglage de l\'espace, plus de drapeau)', () => {
+  test('SC1 sourceCatalogue suit le réglage de l\'espace (devisSurSql), fermé par défaut, ne lève jamais (remplace « A50-adaptateur 20 »)', () => {
+    // Valeurs données (essais).
+    assert.equal(sourceCatalogue({ modules: ['devis'], source: 'sql' }), 'base');
+    assert.equal(sourceCatalogue({ modules: ['devis', 'devisbase'], source: 'sql' }), 'base');
+    for (const modules of [undefined, null, 'devis', {}, [], ['devisbase'], ['affaires']]) {
+      assert.equal(sourceCatalogue({ modules, source: 'sql' }), 'firestore', JSON.stringify(modules));
+    }
+    assert.equal(sourceCatalogue({ source: 'sql' }), 'firestore', 'modules absent');
+    for (const source of [undefined, null, 'firebase', 'SQL', ' sql', true, 1]) {
+      assert.equal(sourceCatalogue({ modules: ['devis'], source }), 'firestore', String(source));
+    }
+    assert.equal(sourceCatalogue({ modules: ['devis'] }), 'firestore', 'source absente');
+    // Sans argument : la mémoire de la fiche, avec les VRAIES fonctions de js/os/comptes-maison.js.
+    viderComptesMaison();
+    assert.equal(sourceCatalogue(), 'firestore');
+    remplirComptesMaison(FICHE_SQL);
+    assert.equal(sourceCatalogue(), 'base');
+    remplirComptesMaison({ personnes: [], source_devis: 'sql' }); // le CRM de Jérôme : pas de champ modules
+    assert.equal(sourceCatalogue(), 'firestore');
+    viderComptesMaison();
+    assert.equal(sourceCatalogue(), 'firestore');
+    // Pièges : un accesseur qui lève, une liste piégée → 'firestore', sans exception.
+    const piege = { get modules() { throw new Error('piège'); }, source: 'sql' };
+    assert.doesNotThrow(() => sourceCatalogue(piege));
+    assert.equal(sourceCatalogue(piege), 'firestore');
+    const liste = new Proxy(['devis'], { get() { throw new Error('piège'); } });
+    assert.doesNotThrow(() => sourceCatalogue({ modules: liste, source: 'sql' }));
+    assert.equal(sourceCatalogue({ modules: liste, source: 'sql' }), 'firestore');
+    assert.equal(sourceCatalogue(null), 'firestore');
+    // Avec un objet donné, la mémoire de la fiche n'est jamais lue (pas de mélange champ par champ).
+    remplirComptesMaison(FICHE_SQL);
+    try {
+      assert.equal(sourceCatalogue(), 'base');
+      assert.equal(sourceCatalogue({}), 'firestore');
+      assert.equal(sourceCatalogue({ source: 'sql' }), 'firestore');
+      assert.equal(sourceCatalogue({ modules: ['devis'] }), 'firestore');
+    } finally {
+      viderComptesMaison();
+    }
+  });
+
+  /** Tous les fichiers .js de js/ (sous-dossiers compris). */
+  function fichiersJs(dossier = 'js') {
+    const sortie = [];
+    for (const e of readdirSync(new URL(`../${dossier}`, import.meta.url), { withFileTypes: true })) {
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+      const chemin = `${dossier}/${e.name}`;
+      if (e.isDirectory()) sortie.push(...fichiersJs(chemin));
+      else if (/\.(js|mjs|cjs)$/.test(e.name)) sortie.push(chemin);
+    }
+    return sortie;
+  }
+  const STOCKAGE_NAVIGATEUR = [/localStorage/, /sessionStorage/, /indexedDB/, /location\./, /document\.cookie/, /URLSearchParams/];
+  /** Les moyens du navigateur trouvés dans un texte (commentaires retirés) : stockage, adresse, cookie. */
+  const stockageDans = (texte) => STOCKAGE_NAVIGATEUR.filter((m) => m.test(sansCommentaires(texte))).map(String);
+  /** Texte de js/modules/devis/source-donnees.js dans la PR 847 (drapeau du stockage local), recopié pour la contre-épreuve. */
+  const SOURCE_PR_847 = "export const CLE_SOURCE_CATALOGUE = 'devis.sourceCatalogue';\nexport const SOURCE_FIRESTORE = 'firestore';\nexport const SOURCE_BASE = 'base';\n"
+    + "export function sourceCatalogue(stockage = globalThis.localStorage) {\n"
+    + "  try { return stockage?.getItem?.(CLE_SOURCE_CATALOGUE) === SOURCE_BASE ? SOURCE_BASE : SOURCE_FIRESTORE; } catch { return SOURCE_FIRESTORE; }\n}\n";
+
+  test('SC2 verrou : plus aucun drapeau dans le navigateur ; un seul point de choix ; adaptateur jamais importé d\'office', () => {
+    const tous = fichiersJs();
+    assert.ok(tous.length >= 100, `parcours de js/ trop court : ${tous.length} fichiers`);
+    for (const f of tous) {
+      const t = lire(f);
+      assert.ok(!t.includes('devis.sourceCatalogue'), `${f} : ancien drapeau devis.sourceCatalogue`);
+      assert.ok(!t.includes('CLE_SOURCE_CATALOGUE'), `${f} : ancienne constante CLE_SOURCE_CATALOGUE`);
+    }
+    for (const f of ['js/modules/devis/source-donnees.js', 'js/modules/devis/adaptateur-base.js', 'js/modules/devis/donnees.js']) {
+      assert.deepEqual(stockageDans(lire(f)), [], f);
+    }
+    const source = sansCommentaires(lire('js/modules/devis/source-donnees.js'));
+    const imports = [...source.matchAll(/^import [^;]*? from '([^']+)';/gm)].map((m) => m[1]);
+    assert.deepEqual(imports.sort(), ['../../os/comptes-maison.js', '../../os/maison-modules.js']);
+    assert.doesNotMatch(source, /import\(/, 'aucun import à la demande dans source-donnees.js');
+    const donnees = sansCommentaires(lire('js/modules/devis/donnees.js'));
+    const horsImports = donnees.replace(/^import [^;]*;$/gm, '');
+    assert.equal(horsImports.split('sourceCatalogue(').length - 1, 1, 'un seul point de choix dans donnees.js');
+    assert.doesNotMatch(donnees, /^import [^;]*adaptateur-base/m);
+    assert.doesNotMatch(donnees, /^import [^;]*\.\.\/devisbase\//m);
+    // Contre-épreuve : la même recherche signale bien le stockage du drapeau de la PR 847.
+    assert.deepEqual(stockageDans(SOURCE_PR_847), ['/localStorage/']);
+    assert.ok(SOURCE_PR_847.includes('devis.sourceCatalogue') && SOURCE_PR_847.includes('CLE_SOURCE_CATALOGUE'));
+  });
+});
+
+describe('SC : corrections de l\'adaptateur (PR 3)', () => {
+  test('SC3 ouvrage illisible : toute la lecture est en échec, la liste d\'avant reste (jamais un ouvrage sans ses composants)', async () => {
+    for (const reponse of [{ ok: false, erreurs: { general: 'Article introuvable.' } }, { ok: true }]) {
+      const { porte, etat, ad } = await monter();
+      const avant = structuredClone(etat.articles);
+      const famillesAvant = structuredClone(etat.familles);
+      assert.deepEqual(avant.find((a) => a.code === 'OPP').composants.length, 2);
+      porte.etatPorte.familles.push({ id: U(7), nom: 'Nouvelle', parentId: U(1), type: null, cleDepart: null, actif: true, modifieLe: D(7) });
+      porte.refuser('lire_ouvrage', reponse);
+      await assert.doesNotReject(ad.charger());
+      assert.equal(etat.erreurLecture, true, JSON.stringify(reponse));
+      assert.deepEqual(etat.articles, avant);
+      assert.deepEqual(etat.familles, famillesAvant, 'familles d\'avant gardées (tout ou rien)');
+      assert.equal(etat.articles.find((a) => a.code === 'OPP').composants.length, 2);
+      // Tables internes gardées aussi : une écriture suivante vise toujours la famille d'avant par son uuid.
+      porte.appels.length = 0;
+      await ad.majArticle(U(12), { familleId: 'famille-1-8' });
+      assert.equal(ecritures(porte.appels)[0].patch.familleId, U(2));
+    }
+    // Premier chargement, même panne : liste vide, erreurLecture vrai, pret vrai.
+    const porte = faussePorte();
+    porte.refuser('lire_ouvrage', { ok: false, erreurs: { general: 'Article introuvable.' } });
+    const etat = { articles: [], familles: [], reglages: reglagesDevis(null), pret: false };
+    const ad = creerAdaptateurCatalogue({ appeler: porte.appeler, etat });
+    await assert.doesNotReject(ad.charger());
+    assert.deepEqual(etat.articles, []);
+    assert.equal(etat.erreurLecture, true);
+    assert.equal(etat.pret, true);
+  });
+
+  test('SC4 unités : la forme de la base revient sous la forme de 0.1 ; une unité part telle que tapée ; pas de fausse modification', async () => {
+    const art = (n, unite) => ({ id: U(n), libelle: `Article ${unite}`, code: `C${n}`, unite, prixAchat: '100', type: 'type01', familleId: U(1), actif: true, modifieLe: D(n) });
+    const { porte, etat, ad } = await monter({ articles: [art(30, 'm2'), art(31, 'm3'), art(32, 'l'), art(33, 'ens'), art(34, 'u'), art(35, 'sac')], composants: {} });
+    assert.deepEqual([30, 31, 32, 33, 34, 35].map((n) => etat.articles.find((a) => a.id === U(n)).unite), ['m²', 'm³', 'L', 'ensemble', 'u', 'sac']);
+    assert.ok(Object.isFrozen(UNITES_BASE_VERS_ECRAN));
+    for (const v of Object.values(UNITES_BASE_VERS_ECRAN)) assert.ok(UNITES_PROPOSEES.includes(v), v);
+    const c = await ad.creerArticle({ libelle: 'Carrelage', unite: 'm²', prixAchat: '100' });
+    assert.deepEqual(c.erreurs, {});
+    assert.equal(ecritures(porte.appels)[0].action, 'creer_article');
+    assert.equal(ecritures(porte.appels)[0].article.unite, 'm²');
+    porte.appels.length = 0;
+    const m = await ad.majArticle(U(30), { libelle: 'Article carré' });
+    assert.deepEqual(m.erreurs, {});
+    const [d] = ecritures(porte.appels);
+    assert.equal(d.action, 'modifier_article');
+    assert.deepEqual(d.patch, { libelle: 'Article carré' });
+    assert.ok(!('unite' in d.patch));
+  });
+
+  test('SC5 message de lecture : liste fermée ; « Devis 0.2.0 » n\'apparaît jamais ; vide après une lecture réussie', async () => {
+    const cas = [
+      [{ code: 'functions/permission-denied', message: MESSAGE_ETEINT }, MESSAGE_NON_BRANCHE],
+      [{ code: 'functions/permission-denied', message: 'autre' }, MESSAGE_ACCES],
+      [{ code: 'functions/unavailable' }, MESSAGE_SOUCI],
+      [{ code: 'functions/unauthenticated' }, MESSAGE_SESSION],
+    ];
+    for (const [erreur, attendu] of cas) {
+      const porte = faussePorte();
+      let enPanne = true;
+      const etat = { articles: [], familles: [], reglages: reglagesDevis(null), pret: false };
+      const ad = creerAdaptateurCatalogue({ appeler: async (d) => { if (enPanne) throw Object.assign(new Error(erreur.message ?? 'technique'), erreur); return porte.appeler(d); }, etat });
+      await ad.charger();
+      assert.equal(etat.erreurLecture, true);
+      assert.equal(etat.messageLecture, attendu, erreur.code);
+      assert.ok(!etat.messageLecture.includes('0.2.0'));
+      enPanne = false;
+      await ad.charger();
+      assert.equal(etat.messageLecture, '');
+      assert.equal(etat.erreurLecture, false);
+    }
+  });
+
+  test('SC6 gros catalogue : au-delà de 5 000 articles, catalogueIncomplet vrai et la liste reste utilisable', async () => {
+    const tous = Array.from({ length: 5200 }, (_, i) => ({ id: U(10000 + i), libelle: `Article ${i}`, code: '', unite: 'u', prixAchat: '100', type: 'type01', familleId: U(1), actif: true, modifieLe: D(1) }));
+    const porte = faussePorte({ articles: tous, composants: {} });
+    const etat = { articles: [], familles: [], reglages: reglagesDevis(null), pret: false };
+    const avertissements = [];
+    const warn = console.warn;
+    console.warn = (...a) => avertissements.push(a);
+    try {
+      await creerAdaptateurCatalogue({ appeler: porte.appeler, etat }).charger();
+    } finally {
+      console.warn = warn;
+    }
+    const pages = porte.appels.filter((a) => a.action === 'lister_articles');
+    assert.ok(pages.every((a) => a.limite === 500));
+    assert.equal(etat.catalogueIncomplet, true);
+    assert.equal(etat.articles.length, 5000);
+    assert.equal(etat.erreurLecture, false);
+    assert.equal(avertissements.length, 1);
+    assert.ok(!JSON.stringify(avertissements).includes('Article '), 'avertissement sans donnée');
+    const normal = await monter();
+    assert.equal(normal.etat.catalogueIncomplet, false);
   });
 });

@@ -8,11 +8,16 @@
 //  - Traductions : type 0.1 <-> code de la base (types-base.js) ; famille de départ « famille-3 » <-> uuid de la base (colonne cle_depart) ; `modifieLe` gardé
 //    en mémoire et renvoyé comme « attendu » (garde « modifié entre-temps » du serveur).
 //  - Portes manquantes (rien n'est écrit, un message le dit) : prix de vente forcé d'un ouvrage, ordre des composants, compteur d'utilisation.
-// Choisi par le drapeau de source-donnees.js (désactivé par défaut) : sans lui, rien ne change.
+//  - Unités : la base range une forme normalisée (m2, m3, l, ens) ; l'écran reçoit la forme de 0.1 (m², m³, L, ensemble) ; une unité part telle que tapée (le serveur normalise).
+//  - Lecture tout ou rien : un ouvrage illisible met toute la lecture en échec (jamais un ouvrage montré sans ses composants) ; message de lecture pris dans une liste fermée.
+// Choisi par le réglage de l'espace (source-donnees.js, fermé par défaut) : sans lui, ce fichier n'est jamais chargé et rien ne change.
 import * as A from './articles.js';
 import * as F from './familles.js';
 import { versBase, depuisBase } from '../devisbase/types-base.js';
-import { chargerCatalogue, preparerArticle, classerErreurAppel } from '../devisbase/logique.js';
+import {
+  chargerCatalogue, preparerArticle, classerErreurAppel, ErreurReponse,
+  MESSAGE_ETEINT, MESSAGE_SESSION, MESSAGE_ACCES, MESSAGE_SOUCI, MESSAGE_NON_BRANCHE, MESSAGE_PAS_BRANCHEE, MESSAGE_PAS_INSTALLE, MESSAGE_LECTURE,
+} from '../devisbase/logique.js';
 
 export const MESSAGE_PORTE_PRIX_FORCE = 'Le prix de vente forcé ne peut pas encore être enregistré dans la base : rien n’a été changé. Laisse le champ vide pour l’instant.';
 export const MESSAGE_PORTE_ORDRE = 'L’ordre des composants ne peut pas encore être changé dans la base : rien n’a été changé. Ajoute les nouveaux composants à la fin.';
@@ -27,6 +32,19 @@ function erreurLisible(e) {
 /** Réponse refusée du service ({ ok: false, erreurs }) → erreurs par champ (au moins `general`). */
 const erreursDe = (r) => (r?.erreurs && typeof r.erreurs === 'object' && Object.keys(r.erreurs).length ? r.erreurs : { general: 'La base a refusé l’enregistrement : recharge la page, puis réessaie.' });
 const premiereErreur = (erreurs) => Object.values(erreurs)[0];
+
+/** Unités de la base → forme du menu de 0.1 (lecture seulement) ; toute autre unité est rendue telle quelle. */
+export const UNITES_BASE_VERS_ECRAN = Object.freeze({ m2: 'm²', m3: 'm³', l: 'L', ens: 'ensemble' });
+const uniteEcran = (u) => (Object.hasOwn(UNITES_BASE_VERS_ECRAN, u) ? UNITES_BASE_VERS_ECRAN[u] : u);
+
+/** Messages de lecture que l'écran peut montrer tels quels (liste fermée : jamais un texte technique). */
+const MESSAGES_LECTURE_MONTRES = Object.freeze([MESSAGE_SESSION, MESSAGE_ACCES, MESSAGE_SOUCI, MESSAGE_NON_BRANCHE, MESSAGE_PAS_BRANCHEE, MESSAGE_PAS_INSTALLE, MESSAGE_LECTURE]);
+/** Erreur de lecture → message de l'avis (« Devis 0.2.0 n'est pas allumé » devient « pas encore branché » ; tout autre texte : '' = l'avis de 0.1). */
+function messageDeLecture(e) {
+  const message = typeof e?.message === 'string' ? e.message : '';
+  if (message === MESSAGE_ETEINT) return MESSAGE_NON_BRANCHE;
+  return MESSAGES_LECTURE_MONTRES.includes(message) ? message : '';
+}
 
 /**
  * `appeler(demande)` : rend les données de la réponse ; `etat` : la copie en mémoire de donnees.js ; `notifier()` : prévient les écrans.
@@ -58,7 +76,7 @@ export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {} })
     const type = depuisBase(a.type);
     const composants = articlesBase.get(a.id)?.composants;
     return {
-      id: a.id, code: a.code, libelle: a.libelle, unite: a.unite, prixAchat: a.prixAchat, tauxTva: a.tauxTva,
+      id: a.id, code: a.code, libelle: a.libelle, unite: uniteEcran(a.unite), prixAchat: a.prixAchat, tauxTva: a.tauxTva,
       ...(type ? { type } : {}),
       ...(type === 'ouvrage' ? { composants: composants ?? [] } : {}),
       ...(a.prixVenteForce !== null ? { prixVenteForce: a.prixVenteForce } : {}),
@@ -70,36 +88,46 @@ export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {} })
     };
   }
 
-  /** Relit tout le catalogue (familles, articles, composition des ouvrages) et remplit la copie en mémoire, puis prévient les écrans. */
+  /**
+   * Relit tout le catalogue (familles, articles, composition des ouvrages) et remplit la copie en mémoire, puis prévient les écrans.
+   * Tout ou rien : un ouvrage illisible met toute la lecture en échec ; la liste et les tables d'avant restent alors telles quelles.
+   */
   async function charger() {
     try {
-      const { familles, articles } = await chargerCatalogue(appel);
-      famillesBase = new Map();
-      ecranDeUuid = new Map();
+      const { familles, articles, incomplet } = await chargerCatalogue(appel);
+      const famillesLues = new Map();
+      const ecranLu = new Map();
       for (const f of familles) {
         const id = f.cleDepart || f.id;
-        famillesBase.set(id, { uuid: f.id, modifieLe: f.modifieLe });
-        ecranDeUuid.set(f.id, id);
+        famillesLues.set(id, { uuid: f.id, modifieLe: f.modifieLe });
+        ecranLu.set(f.id, id);
       }
-      departAPoser = familles.length === 0;
       // Composition des ouvrages : lister_articles ne rend que le résumé ; lire_ouvrage donne les composants (un appel par ouvrage : porte manquante notée dans la PR).
       const nouveaux = new Map();
       for (const brut of articles) nouveaux.set(brut.id, { modifieLe: brut.modifieLe, composants: null });
       for (const brut of articles.filter((x) => x.type === 'compose')) {
         const r = await appel({ action: 'lire_ouvrage', id: brut.id });
-        if (r?.ok === true && Array.isArray(r.composants)) {
-          nouveaux.get(brut.id).composants = [...r.composants].sort((x, y) => (Number(x.ordre) || 0) - (Number(y.ordre) || 0)).map((c) => ({ articleId: c.composantId, quantite: Number(c.quantite) }));
-          if (r.article?.modifieLe) nouveaux.get(brut.id).modifieLe = r.article.modifieLe;
-        }
+        // Jamais un ouvrage montré sans ses composants (« Enregistrer » dans la fenêtre Composition les renverrait une deuxième fois).
+        if (r?.ok !== true || !Array.isArray(r.composants)) throw new ErreurReponse();
+        nouveaux.get(brut.id).composants = [...r.composants].sort((x, y) => (Number(x.ordre) || 0) - (Number(y.ordre) || 0)).map((c) => ({ articleId: c.composantId, quantite: Number(c.quantite) }));
+        if (r.article?.modifieLe) nouveaux.get(brut.id).modifieLe = r.article.modifieLe;
       }
+      // Les tables internes ne changent qu'ici, après toutes les lectures (sinon, après un échec, elles ne correspondraient plus à la liste affichée).
+      famillesBase = famillesLues;
+      ecranDeUuid = ecranLu;
+      departAPoser = familles.length === 0;
       articlesBase = nouveaux;
       etat.familles = departAPoser ? F.famillesDe(null) : familles.map(familleEcran);
       etat.articles = articles.map(articleEcran);
+      etat.catalogueIncomplet = incomplet === true;
+      if (etat.catalogueIncomplet) console.warn('Devis (base) : le catalogue dépasse 5 000 articles, la liste est incomplète');
       etat.pret = true;
       etat.erreurLecture = false;
+      etat.messageLecture = '';
     } catch (e) {
       console.warn('Devis (base) : le catalogue ne se charge pas', e?.code);
       etat.erreurLecture = true;
+      etat.messageLecture = messageDeLecture(e);
       etat.pret = true;
     }
     // Porte manquante : aucun compteur d'utilisation dans la base. La colonne « Utilisation » montre un tiret (même affichage qu'un compteur illisible en 0.1).

@@ -20,6 +20,7 @@ import { sourceCatalogue, SOURCE_BASE } from './source-donnees.js';
 
 export const etat = {
   articles: [], familles: F.famillesDe(null), reglages: A.reglagesDevis(null), pret: false, reglagesPrets: false, erreurLecture: false,
+  messageLecture: '', // message précis d'une lecture du catalogue en panne (mode base seulement) ; vide = l'avis de 0.1
   devis: [], devisPrets: false, erreurLectureDevis: false,
   vocabulaire: [], vocabulairePret: false, erreurLectureVocabulaire: false,
   usages: new Map(), usagesPrets: false, erreurLectureUsages: false, // compteur d'usage des articles (C4) : lu seulement, écrit par le serveur
@@ -35,7 +36,7 @@ let arretVocabulaire = null;
 let arretUsages = null;
 let signatureUsages = '';
 const abonnes = new Set();
-// A50 : catalogue lu et écrit par la base SQL (adaptateur-base.js) quand le drapeau de source-donnees.js le demande ; sinon null et rien ne change.
+// A50 : catalogue lu et écrit par la base SQL (adaptateur-base.js) quand le réglage de l'espace le demande (source-donnees.js) ; sinon null et rien ne change.
 let catalogueBase = null; // promesse de l'adaptateur (posée au démarrage, avant tout geste : aucune écriture ne part vers Firestore en mode base)
 let arretSignalBase = null;
 let generationBase = 0;
@@ -116,7 +117,7 @@ export function relancerVocabulaire() {
 /** Vrai quand seul le socle tourne (pas d'Affaires) : seul point d'entrée du socle dans le module. */
 export const surSocleSeul = () => CRM.estNoyau();
 
-/** A50 : charge le catalogue par l'adaptateur (imports à la demande : sans le drapeau, aucun de ces fichiers n'est chargé), puis suit le signal de la base. */
+/** A50 : charge le catalogue par l'adaptateur (imports à la demande : sans le réglage de l'espace, aucun de ces fichiers n'est chargé), puis suit le signal de la base. */
 function demarrerCatalogueBase() {
   const generation = ++generationBase;
   catalogueBase = (async () => {
@@ -228,6 +229,7 @@ export function arreter() {
   etat.pret = false;
   etat.reglagesPrets = false;
   etat.erreurLecture = false;
+  etat.messageLecture = '';
   etat.devis = [];
   etat.devisPrets = false;
   etat.erreurLectureDevis = false;

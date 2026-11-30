@@ -456,11 +456,19 @@ describe('SM outils de l\'assistant selon la source des données du Devis', () =
   test('SM6 mode SQL : tools/call direct de chacun des 8 → outil introuvable, service jamais appelé, aucune collection ne bouge ; mode Firebase : creer_article réussit', async () => {
     const sv = fauxService();
     const s = await demarrer({ modules: ['devis'], source: 'sql', devisBase: sv });
+    // « Devis, un seul module » PR 3 (SC19, suite de la relecture Fable de la PR 859) : l'attente est durcie, rien n'est retiré.
+    // (a) Avant les appels, tools/list du même serveur ne contient aucun des 8.
+    const presents = noms(await s.lister());
+    for (const n of HUIT) assert.ok(!presents.includes(n), `${n} encore dans tools/list`);
     const avant = horsCompteurs(s.collections);
     for (const n of HUIT) {
       const r = await s.appeler(n, ARGS_HUIT[n]);
       assert.equal(r.isError, true, `${n} devait être refusé`);
       assert.match(r.texte, /not found|introuvable|inconnu/i, n);
+      // (b) Le refus est celui d'un outil absent (message de @modelcontextprotocol/sdk 1.32.0, dist/esm/server/mcp.js : « Tool <nom> not found »),
+      // jamais le refus d'un outil qui existerait encore (« Article introuvable. »).
+      assert.match(r.texte, new RegExp(`Tool ${n} not found`), n);
+      assert.ok(!/introuvable/i.test(r.texte), `${n} : ${r.texte}`);
     }
     assert.equal(sv.appels.length, 0);
     assert.equal(horsCompteurs(s.collections), avant);
@@ -526,7 +534,7 @@ describe('SM outils de l\'assistant selon la source des données du Devis', () =
     assert.equal(lectures.length, 1);
   });
 
-  test('SM10 limite connue (choix par défaut, en attente de la réponse de Jérôme, 30/11/2026 : les outils des devis restent en mode SQL) : une ligne d\'article SQL → « Article introuvable », rien de créé ; sans ligne, le brouillon se crée', async () => {
+  test('SM10 limite connue (décision de Jérôme du 30/11/2026 : les outils des devis restent en mode SQL) : une ligne d\'article SQL → « Article introuvable », rien de créé ; sans ligne, le brouillon se crée', async () => {
     const s = await demarrer({ modules: ['devis'], source: 'sql', devisBase: fauxService() });
     const avant = JSON.stringify(s.collections.devis_devis ?? null);
     const r = await s.appeler('creer_devis_brouillon', { affaireId: 'a1', destinataires: ['client@exemple.test'], lignes: [{ articleId: UUID_SQL, quantite: 1 }] });

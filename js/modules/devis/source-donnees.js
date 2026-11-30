@@ -1,13 +1,27 @@
-// A50 (29/11/2026) : d'où le module Devis lit et écrit son CATALOGUE (articles, familles, composition des ouvrages).
+// D'où le module Devis lit et écrit son CATALOGUE (articles, familles, composition des ouvrages). A50 (29/11/2026), puis « Devis, un seul module » PR 3 (30/11/2026).
 //  - 'firestore' (par défaut, rien ne change) : les écouteurs de donnees.js, comme avant ;
-//  - 'base' : l'adaptateur adaptateur-base.js, qui passe par les portes du serveur (fonction devisBase) et la base SQL de l'espace.
-// Drapeau DÉSACTIVÉ par défaut, posé seulement à la main dans un navigateur d'essai (clé ci-dessous dans le stockage local), en attendant la décision de Jérôme
-// (voir la PR A50). Les devis, le vocabulaire, les réglages et la sauvegarde restent dans Firestore dans tous les cas (première tranche). Logique PURE.
-export const CLE_SOURCE_CATALOGUE = 'devis.sourceCatalogue';
+//  - 'base' : l'adaptateur adaptateur-base.js, qui passe par la porte du serveur (fonction devisBase) et la base SQL de l'espace.
+// Choisi par le RÉGLAGE DE L'ESPACE (la source des données du Devis, dans la fiche de la maison lue à la connexion par js/os/comptes-maison.js), jamais par le
+// navigateur (aucun stockage local, aucune adresse, aucun bouton : décision de Jérôme du 30/11/2026). Fermé par défaut : même règle que le serveur (devisSurSql de
+// js/os/maison-modules.js). Lu une fois, au démarrage du module (donnees.js). Les devis, le vocabulaire, les réglages et la sauvegarde restent dans Firestore.
+// Logique PURE (aucun Firebase) : se teste seule.
+import { devisSurSql } from '../../os/maison-modules.js';
+import { modulesEcranBrut, sourceDevisEcranBrut } from '../../os/comptes-maison.js';
+
 export const SOURCE_FIRESTORE = 'firestore';
 export const SOURCE_BASE = 'base';
 
-/** 'base' seulement si le stockage le dit exactement ; tout le reste (absent, illisible, autre valeur) : 'firestore'. */
-export function sourceCatalogue(stockage = globalThis.localStorage) {
-  try { return stockage?.getItem?.(CLE_SOURCE_CATALOGUE) === SOURCE_BASE ? SOURCE_BASE : SOURCE_FIRESTORE; } catch { return SOURCE_FIRESTORE; }
+/**
+ * 'base' si et seulement si devisSurSql({ modules, source }) ; tout le reste (champ absent, autre valeur, erreur) : 'firestore'. Ne lève jamais.
+ * Sans argument : les valeurs lues à la connexion (fiche de la maison). Avec un objet (essais) : `valeurs.modules` et `valeurs.source` tels quels, même absents,
+ * sans jamais lire la mémoire de la fiche.
+ */
+export function sourceCatalogue(valeurs) {
+  try {
+    const modules = valeurs === undefined ? modulesEcranBrut() : valeurs.modules;
+    const source = valeurs === undefined ? sourceDevisEcranBrut() : valeurs.source;
+    return devisSurSql({ modules, source }) ? SOURCE_BASE : SOURCE_FIRESTORE;
+  } catch {
+    return SOURCE_FIRESTORE;
+  }
 }
