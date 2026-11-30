@@ -184,10 +184,9 @@ test('3 C8-3 « Hausses de prix » : le nombre seul des hausses à traiter (comp
   await poserBase(page, { aTraiter: [{ article_fournisseur_id: 'h1' }, { article_fournisseur_id: 'h3' }] });
   await ouvrir(page);
   const c = compteur(page, 'tableauachats/tableau/hausses');
-  await expect(c).toHaveText(/^2/);
-  await expect(c).not.toContainText('nouvelles'); // le nombre seul (plus « N nouvelles »)
+  await expect(c.locator('[aria-hidden="true"]')).toHaveText('2'); // le nombre seul (plus « N nouvelles »)
   await expect(c.locator('.menu-compteur-mot')).toHaveCount(0);
-  await expect(c).toContainText('2 hausses à traiter'); // le texte pour les lecteurs d'écran
+  await expect(c.locator('.sr-only')).toHaveText('2 hausses à traiter'); // la phrase entière pour les lecteurs d'écran
   await expect(c).toHaveClass(/menu-compteur-jaune/);
   const lectures = await page.evaluate(() => window.__requetes.map((r) => r.chemin));
   expect(lectures).toContain('/rest/v1/v_hausses_a_traiter');
