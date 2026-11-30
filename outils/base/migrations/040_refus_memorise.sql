@@ -17,7 +17,7 @@
 -- Ce que fait ce fichier :
 --   1. Index unique suggestions_refusees_un_en_cours : MÊME NOM, sur (espace_id, article_fournisseur_id, article_reference_id) where archive_le is null
 --      (modèle 024 : refait seulement si la définition n'est pas déjà la nouvelle ; garder le nom empêche un rejeu de 002 de remettre l'ancien).
---   2. refuser_suggestion (recopiée de 030, ajout « 040 ») : écrit la paire refusée (on conflict sur le nouvel index).
+--   2. refuser_suggestion (recopiée de 030, ajout « 040 ») : écrit la paire refusée (un refus en cours de la même paire est archivé, une ligne neuve est écrite).
 --   3. suggerer_rapprochement (recopiée de 038, ajout « 040 ») : une paire refusée → return, sans rien écrire et sans erreur.
 --   4. suggerer_groupe_rapprochement (recopiée de 038, ajouts « 040 ») : test de PAIRE au lieu d'un test d'article ; les membres écartés parce que
 --      leur paire est refusée sont comptés (clé ignores_refuses, AJOUTÉE à toutes les sorties ; ecrits et raison gardent leurs valeurs et codes).
@@ -91,10 +91,12 @@ begin
   update public.rapprochements_articles_tous set archive_le = now() where article_fournisseur_id = p_article_fournisseur_id and archive_le is null;
   perform public.journaliser_modification('rapprochements_articles', p_article_fournisseur_id, 'refus de suggestion', p_qui, p_qui_id, to_jsonb(v_r), null);
   -- 040 : la PAIRE refusée est retenue (qui : remplacé par l'identité vérifiée quand la voie n8n est fermée, 023 ; par où : posé par le socle, 012).
+  -- Un refus déjà en cours pour la même paire (données d'avant, cas rare) est ARCHIVÉ et une ligne neuve est écrite : jamais un ancien « qui » avec une
+  -- nouvelle date (le déclencheur de 023 ne vérifie « qui » qu'à l'insertion). Sous le verrou de la référence : deux refus de la paire passent l'un après l'autre.
+  update public.suggestions_refusees_tous set archive_le = now()
+   where article_fournisseur_id = p_article_fournisseur_id and article_reference_id = v_r.article_reference_id and archive_le is null;
   insert into public.suggestions_refusees_tous (article_fournisseur_id, refuse_par, article_reference_id, coefficient)
-  values (p_article_fournisseur_id, btrim(p_qui), v_r.article_reference_id, v_r.coefficient)
-  on conflict (espace_id, article_fournisseur_id, article_reference_id) where archive_le is null do update
-    set refuse_par = excluded.refuse_par, refuse_le = now(), coefficient = excluded.coefficient;
+  values (p_article_fournisseur_id, btrim(p_qui), v_r.article_reference_id, v_r.coefficient);
   perform public.desactiver_reference_orpheline(v_r.article_reference_id, p_qui, p_qui_id);
 end $$;
 

@@ -14,6 +14,11 @@
 -- R9 : 040 rejouée ne change rien (index, droits, fonctions, lignes) ; un rejeu complet 001 → 040 avec deux refus en cours pour un même article ne casse
 --      pas (l'index de 002 n'est pas remis) ; course (dblink, deux connexions) : un refus et une suggestion simultanés de la même paire → jamais de
 --      suggestion vivante sur une paire refusée.
+-- R1 ter : un 2e refus de la même paire archive l'ancien refus et écrit une ligne neuve (nouveau « qui », nouvelle date).
+-- R9 bis (M3) : course (dblink) : un groupe attend le verrou de sa référence pendant qu'un membre y est suggéré puis refusé ; relu sous le verrou, ce
+--      membre est écarté (ignores_refuses = 1) et le groupe trop petit n'écrit rien, la référence reste désactivée.
+-- R16 : scripts/040-revenir.sql remet le texte d'avant 040 de chaque fonction, retire oublier_refus_suggestion et la vue, garde l'index de la paire ;
+--      040 rejouée ensuite redonne les mêmes fonctions.
 \ir aides.inc
 set lock_timeout = '20s';
 set statement_timeout = '60s';
@@ -327,7 +332,14 @@ reset role;
 \ir ../migrations/034_ancien_chantier_attendu.sql
 \ir ../migrations/035_poids_et_sans_equivalent.sql
 \ir ../migrations/036_facture_test.sql
+\ir ../migrations/037_iban_facture_refusee.sql
 \ir ../migrations/038_suggestion_verrou_reference.sql
+\ir ../migrations/039_vues_prix_rapides.sql
+-- R16 : le texte des fonctions d'avant 040 (remis par le rejeu de 005, 030 et 038), pour le retour arrière plus bas.
+create temp table defs_avant_040 as
+select p.proname::text as nom, md5(pg_get_functiondef(p.oid)) as empreinte from pg_proc p
+ where p.pronamespace = 'public'::regnamespace and p.proname in ('refuser_suggestion', 'suggerer_rapprochement', 'suggerer_groupe_rapprochement', 'catalogue_a_rapprocher', 'lot_articles_a_suggerer',
+                            'retirer_suggestion_refusee', 'annuler_refus_suggestion', 'reprendre_suggestion');
 \ir ../migrations/040_refus_memorise.sql
 do $$ begin
   perform pg_temp.egal(pg_get_indexdef('public.suggestions_refusees_un_en_cours'::regclass), (select idx from avant_rejeu), 'R9 : rejeu complet : index sur la paire');
@@ -407,3 +419,135 @@ do $$ begin
   perform pg_temp.egal(pg_temp.refus_en_cours('g1', 'R8'), 1, 'R9 : course : le refus est retenu');
 end $$;
 reset role;
+
+-- ------------------------------------------------------------------ R1 ter : un 2e refus de la MÊME paire (suggestion d'avant, cas rare)
+-- Une suggestion vivante sur une paire déjà refusée ne peut venir que de données d'avant (écrite ici à la main, compte propriétaire). La refuser
+-- ARCHIVE l'ancien refus et écrit une ligne neuve : le nouveau « qui » avec la nouvelle date, jamais l'ancien nom avec une nouvelle date.
+set role porte;
+select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
+do $$
+declare v_four uuid := (select fournisseur_id from ids_a); v_qui text := 'alice-marqa@exemple.test';
+begin
+  insert into g42 values ('RK', public.creer_article_reference('Référence RK MARQA', 'kg', v_qui));
+  insert into g42 values ('k1', public.article_pour_ligne(v_four, 'REF-42-k1', 'Article k1', 'kg', null, null, v_qui, null));
+  insert into g42 values ('k2', public.article_pour_ligne(v_four, 'REF-42-k2', 'Article k2', 'kg', null, null, v_qui, null));
+  perform pg_temp.robot('n8n');
+  perform public.suggerer_rapprochement(pg_temp.id('k1'), pg_temp.id('RK'), 1, 'n8n');
+  perform public.suggerer_rapprochement(pg_temp.id('k2'), pg_temp.id('RK'), 1, 'n8n');
+  perform pg_temp.redevenir('porte', 'alice-marqa@exemple.test');
+  perform public.refuser_suggestion(pg_temp.id('k1'), 'alice-marqa@exemple.test');
+end $$;
+reset role;
+update public.suggestions_refusees_tous set refuse_le = now() - interval '3 days'
+ where article_fournisseur_id = pg_temp.id('k1') and archive_le is null;
+insert into public.rapprochements_articles_tous (article_fournisseur_id, article_reference_id, coefficient, suggere_par_ia)
+values (pg_temp.id('k1'), pg_temp.id('RK'), 1, true);
+set role porte;
+select pg_temp.entrer('espace-a', 'bob-marqa@exemple.test');
+do $$ begin
+  perform public.refuser_suggestion(pg_temp.id('k1'), 'bob-marqa@exemple.test');
+  perform pg_temp.egal(pg_temp.refus_en_cours('k1', 'RK'), 1, 'R1 ter : un seul refus en cours pour la paire');
+  perform pg_temp.egal((select refuse_par from public.suggestions_refusees where article_fournisseur_id = pg_temp.id('k1')), 'bob-marqa@exemple.test',
+                       'R1 ter : le refus en cours porte le nouveau « qui »');
+  perform pg_temp.egal((select refuse_le > now() - interval '1 hour' from public.suggestions_refusees where article_fournisseur_id = pg_temp.id('k1')), true,
+                       'R1 ter : avec la nouvelle date');
+end $$;
+reset role;
+do $$ begin
+  perform pg_temp.egal((select count(*)::int from public.suggestions_refusees_tous where article_fournisseur_id = pg_temp.id('k1') and archive_le is not null
+                          and refuse_par = 'alice-marqa@exemple.test'), 1, 'R1 ter : l''ancien refus est archivé (rien d''effacé)');
+end $$;
+
+-- ------------------------------------------------------------------ R9 bis (M3) : un membre refusé PENDANT que le groupe attend le verrou
+-- La connexion 1 tient le verrou de RM3 (active, sans membre) ; la 2e (n8n) lance le groupe « RM3 » avec m3 et m3b, tous deux libres : elle ATTEND.
+-- Pendant ce temps, la 1re suggère m3 vers RM3 (n8n) puis le refuse (une personne) : RM3 est désactivée (plus de membre). Relu sous le verrou, m3 est
+-- écarté : un seul membre libre, groupe trop petit, rien n'est écrit, RM3 reste désactivée.
+set role porte;
+select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
+do $$
+declare v_four uuid := (select fournisseur_id from ids_a); v_qui text := 'alice-marqa@exemple.test';
+begin
+  insert into g42 values ('RM3', public.creer_article_reference('Référence RM3 MARQA', 'kg', v_qui));
+  insert into g42 values ('m3', public.article_pour_ligne(v_four, 'REF-42-m3', 'Article m3', 'kg', null, null, v_qui, null));
+  insert into g42 values ('m3b', public.article_pour_ligne(v_four, 'REF-42-m3b', 'Article m3b', 'kg', null, null, v_qui, null));
+  perform pg_temp.egal((select actif from public.articles_reference where id = pg_temp.id('RM3')), true, 'R9 bis : RM3 active au départ');
+end $$;
+reset role;
+do $$ begin
+  if (select possible from deux) then
+    perform essai_dblink.dblink_connect('c2', format('host=%s port=%s dbname=%s user=%s',
+      split_part(current_setting('unix_socket_directories'), ',', 1), current_setting('port'), current_database(), current_user));
+    perform essai_dblink.dblink_exec('c2', 'set app.espace_id = ''espace-a''');
+    perform essai_dblink.dblink_exec('c2', 'set app.utilisateur = ''n8n''');
+    perform essai_dblink.dblink_exec('c2', 'set role robot_reflets');
+    perform essai_dblink.dblink_exec('c2', 'set lock_timeout = ''15s''');
+    perform essai_dblink.dblink_exec('c2', 'set statement_timeout = ''30s''');
+    update deux set pid_c2 = (select pid from essai_dblink.dblink('c2', 'select pg_backend_pid()') as t(pid int));
+  end if;
+end $$;
+begin;
+do $$ begin
+  if not (select possible from deux) then return; end if;
+  perform 1 from public.articles_reference a where a.id = pg_temp.id('RM3') for update;   -- compte propriétaire : le verrou de la ligne, rien d'autre
+  perform essai_dblink.dblink_send_query('c2', format('select public.suggerer_groupe_rapprochement(%L, %L, %L::jsonb, %L)::text', 'Référence RM3 MARQA', 'kg',
+    jsonb_build_array(jsonb_build_object('article_fournisseur_id', pg_temp.id('m3'), 'coefficient', 1),
+                      jsonb_build_object('article_fournisseur_id', pg_temp.id('m3b'), 'coefficient', 1)), 'n8n'));
+  perform pg_temp.egal(pg_temp.c2_attend_verrou(), true, 'R9 bis : le groupe ATTEND le verrou de RM3');
+  perform pg_temp.robot('n8n');
+  perform public.suggerer_rapprochement(pg_temp.id('m3'), pg_temp.id('RM3'), 1, 'n8n');
+  perform pg_temp.redevenir('porte', 'alice-marqa@exemple.test');
+  perform public.refuser_suggestion(pg_temp.id('m3'), 'alice-marqa@exemple.test');
+  reset role;
+end $$;
+commit;
+create temp table resultat_m3 (r jsonb);
+do $$ begin
+  if not (select possible from deux) then return; end if;
+  insert into resultat_m3 select r::jsonb from essai_dblink.dblink_get_result('c2', false) as t(r text);
+  perform pg_temp.egal(coalesce(essai_dblink.dblink_error_message('c2'), 'OK'), 'OK', 'R9 bis : le groupe se termine sans erreur');
+  perform essai_dblink.dblink_get_result('c2', false);
+  perform essai_dblink.dblink_disconnect('c2');
+  perform pg_temp.egal((select r from resultat_m3), '{"ecrits": 0, "raison": "groupe_trop_petit", "ignores_refuses": 1}'::jsonb,
+                       'R9 bis : m3 refusé pendant l''attente est écarté sous le verrou (groupe trop petit, ignores_refuses 1)');
+end $$;
+set role porte;
+select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
+do $$ begin
+  if not (select possible from deux) then return; end if;
+  perform pg_temp.egal(pg_temp.ref_de('m3b'), null::uuid, 'R9 bis : m3b n''a reçu aucune suggestion');
+  perform pg_temp.egal(pg_temp.ref_de('m3'), null::uuid, 'R9 bis : m3 reste libre');
+  perform pg_temp.egal(pg_temp.refus_en_cours('m3', 'RM3'), 1, 'R9 bis : le refus de m3 est retenu');
+  perform pg_temp.egal((select actif from public.articles_reference where id = pg_temp.id('RM3')), false, 'R9 bis : RM3 reste désactivée');
+end $$;
+reset role;
+
+-- ------------------------------------------------------------------ R16 : retour arrière (scripts/040-revenir.sql), puis 040 rejouée
+reset role;
+create temp table idx_avant_revenir as select pg_get_indexdef('public.suggestions_refusees_un_en_cours'::regclass) as idx,
+  (select count(*) from public.suggestions_refusees_tous) as n, (select count(*) from public.journal_modifications) as j;
+\ir ../scripts/040-revenir.sql
+do $$ begin
+  perform pg_temp.egal((select string_agg(p.proname || '=' || md5(pg_get_functiondef(p.oid)), ',' order by p.proname) from pg_proc p
+                         where p.pronamespace = 'public'::regnamespace and p.proname in ('refuser_suggestion', 'suggerer_rapprochement', 'suggerer_groupe_rapprochement', 'catalogue_a_rapprocher', 'lot_articles_a_suggerer',
+                            'retirer_suggestion_refusee', 'annuler_refus_suggestion', 'reprendre_suggestion')),
+                       (select string_agg(nom || '=' || empreinte, ',' order by nom) from defs_avant_040), 'R16 : chaque fonction retrouve son texte d''avant 040');
+  perform pg_temp.egal((select count(*)::int from defs_avant_040), 8, 'R16 : les 8 fonctions comparées');
+  perform pg_temp.egal(to_regprocedure('public.oublier_refus_suggestion(uuid, uuid, text, uuid)') is null, true, 'R16 : oublier_refus_suggestion retirée');
+  perform pg_temp.egal(to_regclass('public.v_refus_rapprochements') is null, true, 'R16 : vue v_refus_rapprochements retirée');
+  perform pg_temp.egal(pg_get_indexdef('public.suggestions_refusees_un_en_cours'::regclass), (select idx from idx_avant_revenir), 'R16 : index de la paire gardé');
+  perform pg_temp.egal((select (select count(*) from public.suggestions_refusees_tous) = n and (select count(*) from public.journal_modifications) = j
+                          from idx_avant_revenir), true, 'R16 : aucune ligne écrite ni effacée');
+end $$;
+\ir ../scripts/040-revenir.sql
+do $$ begin
+  perform pg_temp.egal(to_regprocedure('public.oublier_refus_suggestion(uuid, uuid, text, uuid)') is null, true, 'R16 : 040-revenir.sql rejouable');
+end $$;
+\ir ../migrations/040_refus_memorise.sql
+do $$ begin
+  perform pg_temp.egal((select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace
+          and p.proname in ('refuser_suggestion', 'suggerer_rapprochement', 'suggerer_groupe_rapprochement', 'catalogue_a_rapprocher', 'lot_articles_a_suggerer',
+                            'retirer_suggestion_refusee', 'annuler_refus_suggestion', 'reprendre_suggestion', 'oublier_refus_suggestion')),
+                       (select fonctions from avant_rejeu), 'R16 : 040 rejouée après le retour arrière : mêmes fonctions');
+  perform pg_temp.egal(to_regclass('public.v_refus_rapprochements') is not null, true, 'R16 : 040 rejouée : la vue revient');
+end $$;
+select pg_temp.droits_oubli();
