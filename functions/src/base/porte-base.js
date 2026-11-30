@@ -111,7 +111,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'marquer_test_facture', // A64 (036) : marquer une facture de test, geste d'une personne
   'marquer_sans_equivalent', // A75 (035) : « Sans équivalent », geste d'une personne
   'oublier_refus_suggestion', // 040 : « Oublier ce refus », geste d'une personne
-  'decider_hausse', // 043 : décider d'une hausse de prix (Acceptée, À négocier, Changer de fournisseur), geste d'une personne
+  'decider_hausse', // 043 : décider d'une hausse de prix (Acceptée ou À négocier), geste d'une personne
   'regler_periode_achats']); // 044 : la période des Achats, réglée depuis l'écran seulement (la base refait le contrôle : app.par_ou = 'ecran')
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par

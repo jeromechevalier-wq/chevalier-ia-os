@@ -119,7 +119,8 @@ export const VUE_FACTURES_TEST = 'v_factures_test';
 export const VUE_HAUSSES = 'v_hausses_etat';
 export const COLONNES_HAUSSES = Object.freeze(['article_fournisseur_id', 'date_premier', 'date_dernier', 'prix_premier', 'prix_dernier', 'variation_pct', 'article_reference_id',
   'coefficient', 'a_traiter', 'decision', 'decide_par', 'decide_le', 'prix_decision', 'date_prix_decision']);
-export const FILTRES_HAUSSES = Object.freeze(['a_traiter', 'sans_decision', 'acceptee', 'a_negocier', 'changer_fournisseur', 'toutes']);
+// « changer_fournisseur » n'est plus proposé (retiré à la demande de Jérôme le 30/11/2026) : une ancienne décision de ce type reste visible avec « toutes ».
+export const FILTRES_HAUSSES = Object.freeze(['a_traiter', 'sans_decision', 'acceptee', 'a_negocier', 'toutes']);
 export const MESSAGE_HAUSSES_ABSENTES = 'Les décisions sur les hausses ne sont pas encore installées dans la base de cette maison.';
 /** 044 (plan C8) : la période des Achats de l'espace (une ligne) ; sans la vue (044 pas posée), la fenêtre de la base est encore de 12 mois. */
 export const VUE_REGLAGES_ACHATS = 'v_reglages_achats';
@@ -695,13 +696,13 @@ export function creerAssistantAchats({
 
   /**
    * 043 (idée 13) : les hausses de prix sur la période de l'espace (v_hausses_etat ; 044 : 12 ou 24 mois, lue dans v_reglages_achats, 24 par défaut), pour que l'assistant MONTRE le prix, la variation et le fournisseur avant de décider avec la
-   * personne. `filtre` : a_traiter (défaut : en hausse, sans décision ou à revoir), sans_decision, acceptee, a_negocier, changer_fournisseur (décision en cours,
+   * personne. `filtre` : a_traiter (défaut : en hausse, sans décision ou à revoir), sans_decision, acceptee, a_negocier (décision en cours,
    * déjà traitée), toutes (tout ce qui est en hausse). Colonnes nommées, tri obligatoire. Sans la migration 043 : liste vide et un message (jamais d'erreur).
    */
   async function listerHausses({ email, filtre = 'a_traiter', limite = LIMITE_LISTE_DEFAUT }) {
     const e = await controler(email, 'lire');
     const n = Number.isInteger(limite) ? Math.min(Math.max(limite, 1), LIMITE_LISTE_MAX) : LIMITE_LISTE_DEFAUT;
-    if (!FILTRES_HAUSSES.includes(filtre)) throw new ErreurAchats('Filtre inconnu : a_traiter, sans_decision, acceptee, a_negocier, changer_fournisseur ou toutes.', 'filtre_inconnu');
+    if (!FILTRES_HAUSSES.includes(filtre)) throw new ErreurAchats('Filtre inconnu : a_traiter, sans_decision, acceptee, a_negocier ou toutes.', 'filtre_inconnu');
     return transaction(e, true, 'lister_hausses', async (lire) => {
       if (!lire.aColonne(VUE_HAUSSES, 'a_traiter')) return { hausses: [], total: 0, incomplet: false, message: MESSAGE_HAUSSES_ABSENTES };
       const filtres = [['en_hausse', 'is.true']];

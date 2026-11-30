@@ -1,7 +1,7 @@
 // Module Achats « Tableau de bord 2 » : onglet « Prix et hausses » : le tableau des articles achetés, une ligne par GROUPE (article interne ; un article sans groupe garde sa ligne),
 // puis, au clic sur une ligne, à droite, la liste des articles du groupe et la courbe de leurs prix en base 100 (le même composant que la fenêtre « Groupe » des Articles,
 // js/modules/achatscommun/courbe-groupe.js), et en dessous le détail des achats. D16 (30/11/2026) : plus de courbe par agence.
-// Lecture seule, sauf la zone de décision des cartes en hausse (043, idée 13 : Acceptée, À négocier, Changer de fournisseur), écrite par hausses.js, le seul fichier qui écrit. Les chiffres viennent de prix.js (recalculés sur la sélection) ; cet écran ne propose aucune modification des rapprochements : ses cases masquent seulement une courbe.
+// Lecture seule, sauf la zone de décision des cartes en hausse (043, idée 13 : Acceptée, À négocier), écrite par hausses.js, le seul fichier qui écrit. Les chiffres viennent de prix.js (recalculés sur la sélection) ; cet écran ne propose aucune modification des rapprochements : ses cases masquent seulement une courbe.
 // A87 (dessin validé par Jérôme le 30/11/2026) : les mêmes pastilles que l'écran Articles (« À rapprocher », « ✦ Suggestions IA à valider », « Rapprochés », « Poids € : A ▾ »),
 // « Hausses seulement » devient une pastille, « Cacher peu de données » devient un badge « Peu de données » sur la ligne, et trois colonnes Moins cher / Plus cher / Écart
 // (sur le dernier prix de chaque article du groupe).

@@ -17,7 +17,7 @@
 //     A32 du 29/11/2026 : changer le chantier d'une facture déjà reliée, sans la rouvrir, porte seulement : n8n ne le fait pas ;
 //     A43 b du 29/11/2026 : défaire tout un groupe d'articles en un geste ;
 //     A57 du 29/11/2026 : revenir en arrière juste après le refus d'une suggestion ; 040 du 30/11/2026 : « Oublier ce refus » ;
-//     043 du 30/11/2026 (idée 13) : décider d'une hausse de prix, Acceptée, À négocier ou Changer de fournisseur) ;
+//     043 du 30/11/2026 (idée 13) : décider d'une hausse de prix, Acceptée ou À négocier ; « Changer de fournisseur » retiré le 30/11/2026) ;
 //     une action « personne » (IBAN, décisions sur une facture, rapprochements) est refusée à n8n AVANT la base (décision de Jérôme du 29/11/2026 :
 //     n8n n'accepte ni ne refuse une facture) ;
 //  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères, nombre, date, alertes…) AVANT d'ouvrir la base ;
@@ -396,7 +396,9 @@ const DEFINITIONS = Object.freeze({
 /** 044 : les périodes possibles des Achats, en mois (liste fermée de la base, liste_periodes_mois()). */
 export const PERIODES_ACHATS = Object.freeze([12, 24]);
 /** 043 : les décisions possibles sur une hausse (liste fermée de la base, liste_decisions_hausse()). */
-export const DECISIONS_HAUSSE = Object.freeze(['acceptee', 'a_negocier', 'changer_fournisseur']);
+// « changer_fournisseur » retiré à la demande de Jérôme (30/11/2026 : on gère des achats, pas des commandes) : la porte ne l'accepte plus en écriture ;
+// la base garde la valeur (aucune migration), une ancienne décision de ce type se lit toujours.
+export const DECISIONS_HAUSSE = Object.freeze(['acceptee', 'a_negocier']);
 /** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null ; A41 : `essai` est un booléen (vrai ou faux, rien d'autre).
  *  La base refait le contrôle (champs permis, longueurs). */
 const champsPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 5
@@ -512,7 +514,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
     pas_en_hausse: [409, 'Ce prix n’est plus en hausse sur la période : recharge la page.'],
     prix_change: [409, 'Le prix a changé depuis l’affichage : relis-le.'],
     article_introuvable: [404, 'Cet article n’existe pas (ou plus) : recharge la page.'],
-    decision_inconnue: [400, 'Décision inconnue : Acceptée, À négocier ou Changer de fournisseur.'],
+    decision_inconnue: [400, 'Décision inconnue : Acceptée ou À négocier.'],
   }),
   // 044 : la période des Achats.
   regler_periode_achats: Object.freeze({

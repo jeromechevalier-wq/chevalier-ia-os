@@ -2,7 +2,7 @@
 // l'export « Décisions sur les hausses » (csv.js, export.js) et sa tolérance à une base sans la vue. L'écran est vu dans tests/e2e/tableauachats.spec.js (H-1 à H-5).
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
-import { BOUTONS_DECISION, CLASSES_PASTILLE, TEXTE_RETIRE_FILTRES, aNegocier, apresDecision, corpsDecision, etatZone, filtresBloquent, jjmm, jourParis, memePrix, parQui, phraseRetour, prenomDe, prixEnvoye, textePastille } from '../js/modules/tableauachats/hausses-logique.js';
+import { BOUTONS_DECISION, CLASSES_PASTILLE, LIBELLES_DECISION, TEXTE_RETIRE_FILTRES, aNegocier, apresDecision, corpsDecision, etatZone, filtresBloquent, jjmm, jourParis, memePrix, parQui, phraseRetour, prenomDe, prixEnvoye, textePastille } from '../js/modules/tableauachats/hausses-logique.js';
 import { filtresParDefaut } from '../js/modules/tableauachats/filtrage.js';
 import { fichierDecisionsHausses } from '../js/modules/tableauachats/csv.js';
 import { csvDe } from '../js/modules/tableauachats/csv.js';
@@ -17,8 +17,9 @@ const carte = (x = {}) => ({ date_premier: '2026-01-10', prix_premier: 20, date_
 const DEFAUT = filtresParDefaut();
 
 describe('H-1 boutons et pastilles', () => {
-  test('H-1 trois boutons dans l\'ordre du dessin, une couleur par décision', () => {
-    assert.deepEqual(BOUTONS_DECISION.map((b) => b.libelle), ['✓ Acceptée', '☎ À négocier', '⇄ Changer de fournisseur']);
+  test('H-1 C8-14 deux boutons (« Changer de fournisseur » retiré à la demande de Jérôme le 30/11/2026), une couleur par décision ; l\'ancienne décision se lit toujours', () => {
+    assert.deepEqual(BOUTONS_DECISION.map((b) => b.libelle), ['✓ Acceptée', '☎ À négocier']);
+    assert.equal(LIBELLES_DECISION.changer_fournisseur, '⇄ Changer de fournisseur');
     assert.deepEqual(CLASSES_PASTILLE, { acceptee: 'ta-hausse-acceptee', a_negocier: 'ta-hausse-negocier', changer_fournisseur: 'ta-hausse-changer' });
   });
   test('H-1 pas de ligne dans la base ou pas en hausse : rien (ni boutons ni pastille)', () => {

@@ -1,17 +1,18 @@
 // Module Achats « Tableau de bord 2 », onglet « Prix et hausses » (043, idée 13, proposition A validée par Jérôme le 30/11/2026) : LOGIQUE PURE de la zone de décision
-// d'une carte (Acceptée, À négocier, Changer de fournisseur). Aucun réseau, aucun écran : testée par node. L'écriture est dans hausses.js (seul fichier qui écrit).
+// d'une carte (Acceptée, À négocier ; « Changer de fournisseur » retiré à la demande de Jérôme le 30/11/2026 : on gère des achats, pas des commandes). Aucun réseau, aucun écran : testée par node. L'écriture est dans hausses.js (seul fichier qui écrit).
 // La règle (« en hausse », « à traiter ») est celle de la base (v_hausses_etat, migration 043) : ce fichier ne la recalcule pas, il dit quoi montrer.
 import { formater } from './formats.js';
 import { filtresParDefaut, dateJourFichier } from './filtrage.js';
 import { moisAvant } from '../achatscommun/periode.js';
 
-/** Les trois décisions, dans l'ordre des boutons, avec leurs libellés (ceux du dessin validé). */
+/** Les deux décisions proposées, dans l'ordre des boutons. « ⇄ Changer de fournisseur » est RETIRÉ à la demande de Jérôme (30/11/2026 : on gère des achats, pas des
+ * commandes) : plus jamais proposé ; la base garde la valeur (aucune migration) et une ancienne décision de ce type se lit toujours (LIBELLES_DECISION, pastille, export). */
 export const BOUTONS_DECISION = Object.freeze([
   Object.freeze({ decision: 'acceptee', libelle: '✓ Acceptée' }),
   Object.freeze({ decision: 'a_negocier', libelle: '☎ À négocier' }),
-  Object.freeze({ decision: 'changer_fournisseur', libelle: '⇄ Changer de fournisseur' }),
 ]);
-export const LIBELLES_DECISION = Object.freeze(Object.fromEntries(BOUTONS_DECISION.map((b) => [b.decision, b.libelle])));
+/** Libellés de lecture : les décisions proposées ET l'ancienne « changer_fournisseur » (jamais un trou si la base en a une). */
+export const LIBELLES_DECISION = Object.freeze({ ...Object.fromEntries(BOUTONS_DECISION.map((b) => [b.decision, b.libelle])), changer_fournisseur: '⇄ Changer de fournisseur' });
 /** Une couleur par décision (jetons du thème dans css/tableauachats.css) : Acceptée vert (--succes), À négocier orange (--attention), Changer rouge (--retard). */
 export const CLASSES_PASTILLE = Object.freeze({ acceptee: 'ta-hausse-acceptee', a_negocier: 'ta-hausse-negocier', changer_fournisseur: 'ta-hausse-changer' });
 export const TEXTE_RETIRE_FILTRES = 'Retire les filtres pour décider';

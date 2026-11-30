@@ -677,15 +677,15 @@ const zoneHausse = (page, id) => carteArticle(page, id).locator('[data-role="hau
 const ouvrirGroupe = async (page, cle) => { await panneau(page, 'prix').locator(`tr[data-groupe="${cle}"]`).click(); await expect(panneau(page, 'prix').locator('[data-role="detail-groupe"]')).toBeVisible(); };
 const jjmm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 
-test('H-1 Prix et hausses : un article en hausse sans décision a trois boutons ; une décision d\'une autre personne est une pastille « par Bruno » ; en baisse : rien ; la pastille « À négocier » filtre', async ({ page }, info) => {
+test('H-1 Prix et hausses : un article en hausse sans décision a deux boutons (C8-14) ; une décision d\'une autre personne est une pastille « par Bruno » ; en baisse : rien ; la pastille « À négocier » filtre', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   await allerPrixTout(page); // A87 : « Poids € » part sur A ; le treillis (C) n'est visible qu'avec « Tout afficher »
   await ouvrirGroupe(page, 'ref:ref-rond');
-  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['✓ Acceptée', '☎ À négocier', '⇄ Changer de fournisseur']);
+  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['✓ Acceptée', '☎ À négocier']); // C8-14 : « Changer de fournisseur » retiré à la demande de Jérôme
   await expect(zoneHausse(page, 'art-rond-negoce')).toHaveCount(0); // en baisse, sans ligne dans la vue : ni boutons ni pastille
   expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'H-1-trois-boutons');
+  await capturer(page, info, 'H-1-deux-boutons');
   await ouvrirGroupe(page, 'art:art-treillis');
   const pastille = zoneHausse(page, 'art-treillis').locator('[data-role="hausse-pastille"]');
   await expect(pastille).toHaveText(`☎ À négocier · par Bruno le ${jjmm(jour(-2))}`);
@@ -722,19 +722,14 @@ test('H-2 Prix et hausses : un clic décide par la porte (ce que la personne a v
   await capturer(page, info, 'H-2-pastille-acceptee');
   await zone.locator('[data-action="hausse-changer"]').click();
   await expect(zone.locator('[data-decision="acceptee"]')).toHaveAttribute('aria-pressed', 'true');
-  await zone.locator('[data-decision="changer_fournisseur"]').click();
-  await expect(pastille).toHaveText(`⇄ Changer de fournisseur · par toi le ${jjmm(jour(0))}`);
-  await expect(pastille).toHaveClass(/ta-hausse-changer/);
-  await capturer(page, info, 'H-2-pastille-changer');
-  await zone.locator('[data-action="hausse-changer"]').click();
   await zone.locator('[data-decision="a_negocier"]').click();
   await expect(pastille).toHaveClass(/ta-hausse-negocier/);
   await expect(page.locator('[data-role="a-negocier"]')).toHaveText('☎À négocier2'); // le compteur suit sans relire la base
   await capturer(page, info, 'H-2-pastille-negocier');
-  expect((await page.evaluate(() => window.__actions)).map((a) => a.corps.decision)).toEqual(['acceptee', 'changer_fournisseur', 'a_negocier']);
+  expect((await page.evaluate(() => window.__actions)).map((a) => a.corps.decision)).toEqual(['acceptee', 'a_negocier']);
 });
 
-test('H-3 Prix et hausses : le prix a remonté depuis la décision : la phrase au-dessus des trois boutons', async ({ page }, info) => {
+test('H-3 Prix et hausses : le prix a remonté depuis la décision : la phrase au-dessus des boutons', async ({ page }, info) => {
   const { v_hausses_etat: lignes } = jeuTableauAchats(jour);
   const rond = { ...lignes[0], decision_id: 'dec-vieille', decision: 'acceptee', prix_decision: 3.41, date_prix_decision: jour(-150), reference_decision: 'ref-rond', coefficient_decision: 0.62, decide_par: 'alice.martin@exemple.test', decide_le: `${jour(-140)}T09:00:00Z`, a_traiter: true };
   await poserBase(page, { hausses: [rond, ...lignes.slice(1)] });
@@ -743,7 +738,7 @@ test('H-3 Prix et hausses : le prix a remonté depuis la décision : la phrase a
   await ouvrirGroupe(page, 'ref:ref-rond');
   const zone = zoneHausse(page, 'art-rond');
   await expect(zone.locator('[data-role="hausse-phrase"]')).toHaveText(new RegExp(`^Le prix a remonté depuis la décision du ${jjmm(jour(-140))} \\(3,41\\s€ → 3,72\\s€ / kg\\)$`));
-  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveCount(3);
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveCount(2);
   await capturer(page, info, 'H-3-prix-a-remonte');
 });
 
@@ -773,7 +768,7 @@ test('H-6 Prix et hausses : un achat entre le début de la Période « 12 mois g
   const carteRond = carteArticle(page, 'art-rond');
   const jjmmaaaa = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
   await expect(carteRond.locator('[data-role="date-premier"]')).toHaveText(`le ${jjmmaaaa(jour(-365))}`); // le premier prix de la carte = celui de la base
-  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveCount(3);
+  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveCount(2);
   // Le détail des achats suit toujours la Période : l'achat de la bande n'y est pas.
   await expect(panneau(page, 'prix').locator('[data-role="achats-article"] tbody tr').filter({ hasText: jjmmaaaa(jour(-365)) })).toHaveCount(0);
   await capturer(page, info, 'H-6-fenetre-de-la-base');
@@ -982,4 +977,21 @@ test('C8-13 ouvert depuis le menu « Hausses de prix » : « À traiter » allum
   await pastille(page, 'a-traiter').click();
   await expect(pastille(page, 'a-traiter')).toHaveAttribute('aria-pressed', 'false');
   await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');
+});
+
+test('C8-14 « ⇄ Changer de fournisseur » retiré à la demande de Jérôme (on gère des achats, pas des commandes) : deux boutons seulement ; une ancienne décision de ce type se lit toujours', async ({ page }, info) => {
+  const { v_hausses_etat: lignes } = jeuTableauAchats(jour);
+  const treillis = { ...lignes[1], decision_id: 'dec-ancienne-changer', decision: 'changer_fournisseur', decide_par: 'bruno.essai@exemple.test', decide_le: `${jour(-2)}T09:00:00Z` };
+  await poserBase(page, { c8: C8(), hausses: [lignes[0], treillis, ...lignes.slice(2)] });
+  await ouvrir(page);
+  await ouvrirRond(page);
+  const zone = carteDe(page, 'art-rond');
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['✓ Acceptée', '☎ À négocier']);
+  await expect(zone.locator('[data-decision="changer_fournisseur"]')).toHaveCount(0);
+  await expect(panneau(page, 'prix')).not.toContainText('Changer de fournisseur');
+  await zone.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'C8-14-deux-boutons');
+  // Lecture d'une ancienne décision « Changer de fournisseur » (le treillis) : sa pastille la nomme, rien ne casse.
+  await panneau(page, 'prix').locator('tr[data-groupe="art:art-treillis"]').click();
+  await expect(panneau(page, 'prix').locator('[data-role="hausse-pastille"][data-decision="changer_fournisseur"]')).toContainText('⇄ Changer de fournisseur · par Bruno');
 });

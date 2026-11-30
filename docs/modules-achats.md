@@ -100,7 +100,7 @@ Pour essayer le dépôt de factures (« + Facture », n8n, lecture par l'IA) san
 
 ## Hausses de prix traitées (idée 13, 30/11/2026, migration 043)
 
-Dans Tableau de bord > « Prix et hausses », la carte d'un article en hausse a trois boutons : **✓ Acceptée**, **☎ À négocier**, **⇄ Changer de fournisseur**.
+Dans Tableau de bord > « Prix et hausses », la carte d'un article en hausse a deux boutons : **✓ Acceptée** et **☎ À négocier** (« ⇄ Changer de fournisseur » est retiré à la demande de Jérôme le 30/11/2026 : on gère des achats, pas des commandes ; une ancienne décision de ce type reste lisible). Le menu « Hausses de prix » montre le nombre de hausses à traiter (Poids € A, sans décision), compté par la base ; la période de comparaison (12 ou 24 mois) se règle dans Réglages > Achats.
 
 - **Qui décide ce qui est « en hausse »** : la base (vue `v_hausses_etat`), jamais l'écran. Un article est en hausse quand il a au moins 2 dates d'achat sur les 12 derniers mois et que son dernier prix dépasse le premier de 0,05 % ou plus (le seuil de la base : une hausse de quelques centimes suffit) (prix en unité de l'article interne quand l'article est rapproché). Un article qui n'est pas en hausse n'a ni boutons ni pastille.
 - **Après un clic** : une pastille de couleur remplace les boutons (vert, orange ou rouge), avec « par toi » ou « par <prénom> » et la date ; « changer » rouvre les boutons. La décision passe par la porte (`POST /action/decider_hausse`), avec la date et le prix du dernier achat que la personne a vus : si le prix a bougé entre-temps, la porte refuse (« Le prix a changé depuis l'affichage : relis-le. »).
