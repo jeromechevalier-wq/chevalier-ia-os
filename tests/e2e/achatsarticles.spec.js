@@ -1531,13 +1531,13 @@ test('A75-6.1 fenêtre « Association » : l’effet de chaque case est dit avan
   await expect(phraseEnregistrer(page)).toHaveText('En enregistrant : 1 suggestion de l’IA sera validée.');
   for (const id of ['w1', 'w2', 'w3']) await expect(effet(page, id)).not.toHaveAttribute('data-effet');
   await expect(fenetre(page).locator('.dg-effet')).toHaveCount(0); // C9 : plus de petite ligne sous chaque carte
-  const lettre = async (id) => (await fenetre(page).locator(`li[data-article="${id}"] [data-role="lettre"]`).textContent()).trim();
   await caseFenetre(page, 'w1').uncheck();
   await expect(effet(page, 'w1')).toHaveAttribute('data-effet', 'libre');
   await caseFenetre(page, 'w4').uncheck();
   await expect(effet(page, 'w4')).toHaveAttribute('data-effet', 'refusee');
   await expect(effet(page, 'w2')).not.toHaveAttribute('data-effet');
-  await expect(phraseEnregistrer(page)).toHaveText(`En enregistrant : 1 article redeviendra à rapprocher (${await lettre('w1')}) et 1 suggestion de l’IA sera refusée (${await lettre('w4')}).`);
+  // Les lettres suivent l'ordre des cartes (qui peut changer quand les prix arrivent) : on vérifie la forme, pas une lettre lue une fois.
+  await expect(phraseEnregistrer(page)).toHaveText(/^En enregistrant : 1 article redeviendra à rapprocher \([A-D]\) et 1 suggestion de l’IA sera refusée \([A-D]\)\.$/);
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'A75-6.1-effets');
   await caseFenetre(page, 'w1').check();
@@ -2002,10 +2002,12 @@ test('11 chargement des prix sans bloquer la fenêtre : « Chargement des prix�
 // C9 (dessin validé par Jérôme le 30/11/2026) : la fenêtre « Groupe » : bande de l'écart rouge à partir de 5 % (même seuil que Prix et hausses), surcoût sur un an
 // lu dans la base (v_hausses_cartes), une seule phrase au-dessus des boutons, la phrase « 100 % = … » dans l'icône ⓘ du titre de la courbe, coefficient gardé.
 // Groupe r1 de DONNEES_COURBE : dernier prix a1 11 €, a2 10 € (le moins cher), a8 12,50 € (le plus cher) → écart 2,50 € soit 25,0 %.
+// Surcoût du groupe (relecture Fable) : somme de la base a1 120 € + a8 14,6 € = 134,6 € → « ≈ 130 € » (arrondi de Prix et hausses : à la dizaine de 100 à 1 000 €).
+// periode_mois 12 : la période des données d'essai (sans v_reglages_achats, 12 mois).
 const CARTES_BASE = () => [
-  { article_fournisseur_id: 'a1', periode_mois: 24, article_reference_id: 'r1', article_moins_cher_id: 'a2', surcout_an: 120 },
-  { article_fournisseur_id: 'a2', periode_mois: 24, article_reference_id: 'r1', article_moins_cher_id: null, surcout_an: null },
-  { article_fournisseur_id: 'a8', periode_mois: 24, article_reference_id: 'r1', article_moins_cher_id: 'a2', surcout_an: 14.6 },
+  { article_fournisseur_id: 'a1', periode_mois: 12, article_reference_id: 'r1', article_moins_cher_id: 'a2', surcout_an: 120 },
+  { article_fournisseur_id: 'a2', periode_mois: 12, article_reference_id: 'r1', article_moins_cher_id: null, surcout_an: null },
+  { article_fournisseur_id: 'a8', periode_mois: 12, article_reference_id: 'r1', article_moins_cher_id: 'a2', surcout_an: 14.6 },
 ];
 const bande = (page) => fenetre(page).locator('.bandeau-comparaison');
 const ligneSurcout = (page) => fenetre(page).locator('[data-role="surcout-groupe"]');
@@ -2029,11 +2031,11 @@ test('C9-1 bande de l’écart en rouge à partir de 5 % (le seuil de Prix et ha
   await capturer(page, info, 'C9-1-bande-verte');
 });
 
-test('C9-2 surcoût sur un an au même volume lu dans la base (le plus cher contre le moins cher), caché dès que la fenêtre ne compare plus la même chose que la base, ou sans la vue', async ({ page }, info) => {
+test('C9-2 surcoût sur un an au même volume du groupe lu dans la base (somme des articles plus chers que le moins cher), caché dès que la fenêtre ne compare plus la même chose que la base, ou sans la vue', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: { ...DONNEES_COURBE(), v_hausses_cartes: CARTES_BASE() } });
   await ouvrirGroupe(page);
   await courbePrete(page);
-  await expect(ligneSurcout(page)).toHaveText('Surcoût sur un an au même volume : ≈ 15 €'); // 14,6 € de la base, arrondi à l'euro (comme Prix et hausses)
+  await expect(ligneSurcout(page)).toHaveText('Surcoût sur un an au même volume : ≈ 130 €'); // 120 + 14,6 de la base, arrondi comme Prix et hausses
   await expect(bande(page)).toContainText('Écart entre le moins cher et le plus cher : 2,50 € par u, soit 25,0 %');
   await montrer(page, bande(page));
   await capturer(page, info, 'C9-2-surcout');
@@ -2048,26 +2050,53 @@ test('C9-2 surcoût sur un an au même volume lu dans la base (le plus cher cont
   expect(await appels(page)).toEqual([]);
 });
 
+const lectures = (page) => page.evaluate(() => window.__base.etat.lectures);
 test('C9-2 sans la vue du surcoût (base plus ancienne) : la bande seule, rien d’autre ne change', async ({ page }) => {
   await ouvrirEcran(page, { tables: DONNEES_COURBE() });
   await ouvrirGroupe(page);
   await courbePrete(page);
+  await expect.poll(async () => (await lectures(page)).includes('v_hausses_cartes')).toBe(true); // la lecture a eu lieu (et a échoué)
   await expect(bande(page)).toContainText('Écart entre le moins cher et le plus cher');
   await expect(ligneSurcout(page)).toBeHidden();
 });
 
-test('C9-3 une seule phrase au-dessus des boutons (« En enregistrant : 2 suggestions de l’IA seront validées. »), plus de petite ligne sous chaque carte', async ({ page }, info) => {
-  await ouvrirEcran(page);
+test('C9-2 article seul ou groupe de suggestions de l’IA : la vue du surcoût n’est pas lue (la base ne connaît pas ce groupe)', async ({ page }) => {
+  await ouvrirEcran(page, { tables: { ...DONNEES_COURBE(), v_hausses_cartes: CARTES_BASE() } });
+  await ligne(page, 'a3').getByRole('button', { name: 'Ouvrir : Vis inox 4x40 boîte' }).click();
+  await courbePrete(page);
+  await page.waitForTimeout(500);
+  expect(await lectures(page)).not.toContain('v_hausses_cartes');
+  await page.locator('[data-action="assoc-retour"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await ligne(page, 'a5').locator('.pastille-rapprochement').click();
+  await expect(fenetre(page).locator('.cg-courbe-corps')).not.toHaveAttribute('data-etat', 'chargement');
+  await page.waitForTimeout(500);
+  expect(await lectures(page)).not.toContain('v_hausses_cartes');
+});
+
+test('C9-3 une seule phrase au-dessus des boutons (« En enregistrant : 2 suggestions de l’IA seront validées. »), plus de petite ligne sous chaque carte ; toujours juste au-dessus des boutons, même dans une longue fenêtre sur téléphone', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_COURBE() });
   await ligne(page, 'a5').locator('.pastille-rapprochement').click();
   await expect(fenetre(page)).toBeVisible();
   await expect(fenetre(page).locator('li[data-article]')).toHaveCount(2);
+  await expect(fenetre(page).locator('.cg-courbe-corps')).not.toHaveAttribute('data-etat', 'chargement');
   await expect(phraseEnregistrer(page)).toHaveText('En enregistrant : 2 suggestions de l’IA seront validées.');
   await expect(fenetre(page).locator('.dg-effet')).toHaveCount(0);
   await expect(fenetre(page).getByText('sera validé', { exact: true })).toHaveCount(0);
-  // La phrase est au-dessus des boutons.
-  const p = await phraseEnregistrer(page).boundingBox(), b = await enregistrer(page).boundingBox();
-  expect(p.y + p.height).toBeLessThanOrEqual(b.y + 1);
-  await montrer(page, enregistrer(page));
+  // La phrase est dans le pied, au-dessus des boutons.
+  const auDessus = async () => { const p = await phraseEnregistrer(page).boundingBox(), b = await enregistrer(page).boundingBox(); return !!p && !!b && p.y + p.height <= b.y + 1; };
+  await expect.poll(auDessus).toBe(true);
+  await page.locator('[data-action="assoc-retour"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  // Longue fenêtre (3 cartes et la courbe) : la phrase reste juste au-dessus des boutons, visible avec eux.
+  await ouvrirGroupe(page);
+  await courbePrete(page);
+  await carteFenetre(page, 'a8').locator('[data-role="assoc-coche"]').uncheck();
+  await expect(phraseEnregistrer(page)).toHaveText(/^En enregistrant : 1 article redeviendra à rapprocher \([A-C]\)\.$/);
+  await expect.poll(auDessus).toBe(true);
+  await expect(phraseEnregistrer(page)).toBeInViewport();
+  await expect(enregistrer(page)).toBeInViewport();
+  await page.waitForTimeout(700);
   await capturer(page, info, 'C9-3-phrase-enregistrer');
 });
 

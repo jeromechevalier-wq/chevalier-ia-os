@@ -567,10 +567,12 @@ describe('C9 fenêtre « Groupe » (dessin validé par Jérôme le 30/11/2026)',
     expect(prixTableau.ecartFort).toBe(ecarts.ecartFort)
     expect(bandeEcartForte(comparerPrix(xs, s, nets(100, 105, 101)))).toBe(true) // 5,0 %
     expect(bandeEcartForte(comparerPrix(xs, s, nets(100, 104.9, 101)))).toBe(false) // 4,9 %
+    expect(bandeEcartForte(comparerPrix(xs, s, nets(100, 104.96, 101)))).toBe(true) // 4,96 % affiché « 5,0 % » : rouge (le seuil se juge sur le chiffre affiché)
+    expect(bandeEcartForte(comparerPrix(xs, s, nets(100, 104.94, 101)))).toBe(false) // affiché « 4,9 % »
     expect(bandeEcartForte(comparerPrix(xs, s, nets(100, 100, 100)))).toBe(false)
     expect(bandeEcartForte(null)).toBe(false)
   })
-  it('C9-2 surcoût : la ligne de la base du PLUS CHER, si son moins cher est celui de la bande et si tout le groupe est validé, coché, coefficients enregistrés ; arrondi comme Prix et hausses', () => {
+  it('C9-2 surcoût du GROUPE : la somme des surcoûts de la base des articles plus chers que le moins cher de la bande, si la base compare les mêmes prix (groupe validé, coché, coefficients enregistrés, même période) ; arrondi comme Prix et hausses', () => {
     expect(haussesTableau.arrondiSurcout).toBe(ecarts.arrondiSurcout)
     const c = comparerPrix(xs, s, nets(100, 110, 101))
     expect([c.idMin, c.idMax]).toEqual(['w1', 'w2'])
@@ -578,6 +580,14 @@ describe('C9 fenêtre « Groupe » (dessin validé par Jérôme le 30/11/2026)',
     const e = etatAssociation(xs, s, [], [], 'R-mur')
     const args = { comparaison: c, cartes, etat: e, xs, saisies: s, refId: 'R-mur' }
     expect(surcoutDuGroupe(args)).toBe(990)
+    // Somme du groupe (relecture Fable) : w2 987,3 + w3 20 = 1 007,3 → ≈ 1 000 € ; une ligne dont le moins cher n'est pas celui de la bande n'entre pas dans la somme.
+    const deux = new Map([...cartes, ['w3', { article_fournisseur_id: 'w3', article_reference_id: 'R-mur', article_moins_cher_id: 'w1', surcout_an: 20 }]])
+    expect(surcoutDuGroupe({ ...args, cartes: deux })).toBe(1000)
+    expect(surcoutDuGroupe({ ...args, cartes: new Map([...cartes, ['w3', { article_reference_id: 'R-mur', article_moins_cher_id: 'w9', surcout_an: 20 }]]) })).toBe(990)
+    // Période de la base différente de celle de l'écran : rien.
+    const p12 = new Map([['w2', { ...cartes.get('w2'), periode_mois: 12 }]])
+    expect(surcoutDuGroupe({ ...args, cartes: p12, periode: 12 })).toBe(990)
+    expect(surcoutDuGroupe({ ...args, cartes: p12, periode: 24 })).toBe(null)
     expect(texteSurcoutGroupe(15).replace(/[\s\u202f]+/g, ' ')).toBe('Surcoût sur un an au même volume : ≈ 15 €')
     // Aucun calcul dans le navigateur : sans la ligne de la base, rien.
     expect(surcoutDuGroupe({ ...args, cartes: new Map() })).toBe(null)

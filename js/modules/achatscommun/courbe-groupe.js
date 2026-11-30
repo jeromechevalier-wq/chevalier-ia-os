@@ -81,14 +81,21 @@ export function zoneCourbe({ surReessayer = null, hauteur = 280, charger, info =
   const corps = h('div', { class: 'cg-courbe-corps', 'aria-live': 'polite' });
   // C9 (dessin validé par Jérôme le 30/11/2026, point 4) : `noteDansInfo` : la phrase « 100 % = A (…), le moins cher des premiers prix : … » passe dans l'icône ⓘ
   // du titre (fenêtre « Groupe » des Articles) au lieu d'être écrite sous la courbe ; l'icône n'apparaît que quand une courbe est dessinée (sinon `info` seul, ou rien).
-  const placeInfo = h('span', { class: 'cg-info' });
+  // Relecture Fable : l'icône n'est refaite que si son texte change (sinon une bulle ouverte reste ouverte ; une bulle ouverte remplacée est d'abord fermée : aucune écoute laissée au document), et la place est cachée vide.
+  const placeInfo = noteDansInfo ? h('span', { class: 'cg-info', hidden: true }) : null;
+  let texteInfo = null;
   const poserInfo = (note = '') => {
     if (!noteDansInfo) return;
     const texte = [note, info].filter(Boolean).join(' ');
+    if (texte === texteInfo) return;
+    const ancien = placeInfo.querySelector('.bouton-info');
+    if (ancien?.classList.contains('ouvert')) ancien.dispatchEvent(new Event('blur')); // ferme l'ancienne bulle (retire son écoute du document)
+    texteInfo = texte;
+    placeInfo.hidden = !texte;
     remplir(placeInfo, texte ? iconeInfo(texte, 'courbe des prix', { roleTexte: note ? 'note-100' : 'info-courbe' }) : null);
   };
   const titre = h('span', { class: 'cg-titre-ligne' }, h('span', { class: 'etiquette cg-titre-section', dataset: { role: 'titre-courbe' } }, titreCourbe()),
-    noteDansInfo ? placeInfo : info ? iconeInfo(info, 'courbe des prix', { roleTexte: 'info-courbe' }) : null);
+    placeInfo ?? (info ? iconeInfo(info, 'courbe des prix', { roleTexte: 'info-courbe' }) : null));
   poserInfo();
   const racine = h('div', { class: 'cg-courbe', dataset: { role: 'courbe-groupe' } }, titre, corps);
   let derniere = null;

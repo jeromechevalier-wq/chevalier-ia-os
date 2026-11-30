@@ -298,24 +298,29 @@ export function comparerPrix(xs, saisies, derniersNets = null) {
  * C9 (dessin validé par Jérôme le 30/11/2026, point 1) : la bande de l'écart est rouge à partir du MÊME seuil que la colonne « Écart » de Prix et hausses
  * (SEUIL_ECART_FORT, achatscommun/ecarts.js : 5 %), sinon verte comme avant. Des prix égaux restent verts.
  */
-export const bandeEcartForte = (c) => !!c && !c.egal && ecartFort(c.pourcent)
+// Relecture Fable : le seuil se juge sur le pourcentage AFFICHÉ (arrondi à 0,1 %, pourcentFr) : « 5,0 % » est toujours rouge, même pour 4,96 %.
+export const bandeEcartForte = (c) => !!c && !c.egal && ecartFort(Math.round(c.pourcent * 10) / 10)
 
 /**
  * C9 (point 2) : le surcoût sur un an au même volume, CALCULÉ PAR LA BASE (v_hausses_cartes.surcout_an = quantité de la période × (dernier prix − dernier prix
- * du moins cher du groupe) × 12 ÷ période). L'écran ne fait que CHOISIR la ligne et l'arrondir : celle de l'article le plus cher de la bande, et seulement si la
- * base compare EXACTEMENT les mêmes prix que la bande :
+ * du moins cher du groupe) × 12 ÷ période, pour CHAQUE article plus cher que le moins cher). Relecture Fable (décision prise seul, GO NUIT du 30/11) : la ligne dit
+ * le surcoût du GROUPE = la SOMME des `surcout_an` de la base des articles de la fenêtre dont le moins cher est celui de la bande (aucun calcul de prix dans le
+ * navigateur : une somme de chiffres de la base), puis l'arrondi de Prix et hausses. Seulement si la base compare EXACTEMENT les mêmes prix que la bande :
  *  - tous les articles de la fenêtre sont des liens VALIDÉS vers l'article interne de la fenêtre, cochés, avec leur coefficient enregistré (rien à envoyer, personne
  *    ne sort) : la base ne connaît le groupe que par les rapprochements validés et leurs coefficients (une suggestion de l'IA ou un coefficient tapé n'y est pas encore) ;
- *  - le moins cher de la base pour l'article le plus cher est le moins cher de la bande.
+ *  - le moins cher de la base pour l'article le plus cher est le moins cher de la bande ;
+ *  - la base calcule sur la même période que l'écran (`periode` : 12 ou 24 mois ; absent = pas de contrôle).
  * Sinon (ou sans ligne de la base, ou un montant qui s'arrondit à 0 €) : null, la ligne n'est pas montrée. `cartes` : Map id d'article → ligne de v_hausses_cartes.
  */
-export function surcoutDuGroupe({ comparaison, cartes, etat, xs, saisies, refId }) {
+export function surcoutDuGroupe({ comparaison, cartes, etat, xs, saisies, refId, periode }) {
   if (!comparaison || comparaison.egal || !cartes || !refId || !etat) return null
   if (etat.aEnvoyer.length > 0 || etat.sortants.length > 0 || etat.coefficientsChanges.length > 0) return null
   if (!xs.every((x) => (saisies[x.article.id]?.coche ?? true) && estLienValide(x, refId))) return null
   const c = cartes.get(comparaison.idMax)
   if (!c || c.article_moins_cher_id !== comparaison.idMin || c.article_reference_id !== refId) return null
-  const montant = arrondiSurcout(c.surcout_an)
+  if (periode !== undefined && c.periode_mois !== periode) return null
+  const plusChers = xs.map((x) => cartes.get(x.article.id)).filter((k) => k && k.article_moins_cher_id === comparaison.idMin && k.article_reference_id === refId && Number.isFinite(k.surcout_an))
+  const montant = arrondiSurcout(plusChers.reduce((t, k) => t + k.surcout_an, 0))
   return montant > 0 ? montant : null
 }
 /** Même texte et même format que la phrase du surcoût de Prix et hausses (phraseSurcout de tableauachats/hausses-logique.js). */

@@ -30,6 +30,7 @@ import { ecritValides } from './relecture.js';
 import { villesParArticle } from './association.js';
 import { chiffresCourbe, chiffresPrix, fenetrePeriode, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';
 import { chiffresArticle, teteArticle, varCouleur, zoneCourbe } from '../achatscommun/courbe-groupe.js';
+import { periodeAchats } from '../achatscommun/periode.js';
 
 let compteur = 0;
 export const TEXTE_COURBE_SANS_COEF = 'Courbe masquée : coefficient manquant';
@@ -109,7 +110,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const ligneSurcout = h('span', { class: 'bandeau-ligne', dataset: { role: 'surcout-groupe' }, hidden: true });
   const blocComparaison = h('p', { class: 'bandeau-comparaison', role: 'status', hidden: true }, ligneEcart, ligneSurcout);
   // C9 (point 3) : UNE phrase au-dessus des boutons dit ce que fera « Enregistrer » (à la place des petites lignes « sera validé » de chaque carte).
-  const blocEnregistrement = h('p', { class: 'aide dg-phrase-enregistrer', role: 'status', hidden: true, dataset: { role: 'phrase-enregistrer' } });
+  // Relecture Fable : dans le pied de la fenêtre (comme blocRien), sur sa propre ligne : toujours juste au-dessus des boutons, aussi sur téléphone (pied fixe).
+  const blocEnregistrement = h('p', { class: 'aide dg-phrase-enregistrer', role: 'status', hidden: true, dataset: { role: 'phrase-enregistrer' }, style: { flexBasis: '100%', margin: '0' } });
   const blocVilles = h('p', { class: 'aide', role: 'status', hidden: true }, TEXTE_PRIX_VILLES_INDISPONIBLES);
   const blocMessage = h('p', { class: 'aide fa-message', 'aria-live': 'polite' });
   const blocConfirmation = h('p', { class: 'avertissement avertissement-fort', role: 'alert', hidden: true });
@@ -196,7 +198,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const formulaire = h('form', { class: 'fenetre-association formulaire-rapprochement', onsubmit: (e) => e.preventDefault(),
     // Entrée n'envoie JAMAIS rien : pas de bouton d'envoi dans le formulaire, et l'envoi implicite est neutralisé. Seuls les boutons agissent.
     onkeydown: (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); } },
-  champs, blocComparaison, blocVilles, blocMessage, blocConfirmation, blocRelecture, blocInfo, blocErreur, blocEnregistrement);
+  champs, blocComparaison, blocVilles, blocMessage, blocConfirmation, blocRelecture, blocInfo, blocErreur);
 
   // ---------------------------------------------------------------- calculs (reprennent ceux du code d'origine)
   function calculer() {
@@ -237,7 +239,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     // A75 (point 7) : l'encadré commence par le résultat final (« Après « Enregistrer » : groupe de N. »), puis le détail d'avant, inchangé.
     const texteConfirmation = [sortie ? texteResultatEnregistrement(etat) : '', sortie ? texteConfirmationEnregistrement(etat.sortants, etat.defaite, etat.defaite ? 0 : etat.aEnvoyer.filter((a) => a.suggestion).length) : '', texteValidation].filter(Boolean).join(' ');
     // C9 (point 2) : le surcoût de la base, seulement s'il compare exactement les mêmes prix que la bande (surcoutDuGroupe).
-    const surcout = surcoutDuGroupe({ comparaison, cartes: cartesBase, etat, xs: vus, saisies, refId: refId ?? null });
+    const surcout = surcoutDuGroupe({ comparaison, cartes: cartesBase, etat, xs: vus, saisies, refId: refId ?? null, periode: periodeAchats() });
     return { refId, etat, comparaison, surcout, series, sansCoef, erreurNom, nomPris, verifNouvelle, existante, nbExistante, existantePrise, problemeCreation, uniteRef, uniteEditable, sortie, confirmationRequise, enConfirmation, pret, rienAEcrire, peutEnregistrer, texteConfirmation };
   }
 
@@ -310,8 +312,9 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     ligneEcart.textContent = comparaison ? texteComparaison(comparaison, c.uniteRef) : '';
     ligneSurcout.hidden = c.surcout === null;
     ligneSurcout.textContent = c.surcout === null ? '' : texteSurcoutGroupe(c.surcout);
-    // C9 (point 3) : la phrase de « Enregistrer » (lettres des cartes) ; cachée pendant la confirmation (un seul texte à la fois, A45) et pendant l'envoi.
-    const phrase = c.enConfirmation || enCours ? '' : phraseEnregistrement(effets, (id) => lignes.get(id)?.tete.querySelector('.cg-lettre')?.textContent ?? '', faits);
+    // C9 (point 3) : la phrase de « Enregistrer » (lettres des cartes) ; cachée pendant l'envoi, et pendant la confirmation d'une SORTIE (l'encadré dit déjà tout, A45) ;
+    // gardée pendant une confirmation sans sortie (coefficient corrigé, ajout à un groupe validé), où l'encadré ne parle pas des suggestions validées.
+    const phrase = (c.enConfirmation && c.sortie) || enCours ? '' : phraseEnregistrement(effets, (id) => lignes.get(id)?.tete.querySelector('.cg-lettre')?.textContent ?? '', faits);
     blocEnregistrement.hidden = !phrase;
     blocEnregistrement.textContent = phrase;
     blocVilles.hidden = villes !== 'erreur';
@@ -430,7 +433,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   }
 
   // ---------------------------------------------------------------- ouverture
-  const pied = [boutonRetour, boutonEnregistrer, blocRien];
+  const pied = [blocEnregistrement, boutonRetour, boutonEnregistrer, blocRien];
   dialogue({
     titre: titreDeLaFenetre(),
     contenu: formulaire,
@@ -483,7 +486,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   /** C9 (point 2) : lit le surcoût calculé par la base (v_hausses_cartes) APRÈS les prix (A37 : une lecture à la fois). Lecture de secours : en échec (vue absente,
    *  panne), pas de ligne du surcoût et rien d'autre ne change (la bande reste). */
   async function lireLesSurcouts() {
-    if (!actif || !lireSurcouts) return;
+    // Relecture Fable : lu seulement pour un groupe déjà validé d'au moins 2 articles (sinon la base ne connaît pas le groupe : lecture inutile).
+    if (!actif || !lireSurcouts || !reference || photo.length < 2 || !photo.every((x) => estLienValide(x, reference.id))) return;
     try { const m = await lireSurcouts(ids); if (actif) { cartesBase = m instanceof Map ? m : null; actualiser(); } } catch (e) {
       console.warn('Groupe : surcoût de la base indisponible', e?.code ?? e?.message);
     }
