@@ -117,6 +117,21 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 .association-fournisseur { display: block; overflow-wrap: anywhere; }
 .ligne-association .cellule-nom { overflow-wrap: anywhere; }
 
+/* L1 (ordinateur) : largeurs FIXES, les mêmes dans les trois vues (« À rapprocher », « Suggestions IA à valider », « Rapprochés ») et sans filtre : la colonne des cases
+   garde sa place partout ; « Article » prend le reste ; un texte long passe à la ligne dans sa colonne au lieu de pousser ses voisines. */
+@media (min-width: 768px) {
+  .page-rapprochements .tableau-liste-unique { table-layout: fixed; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='coche'] { inline-size: calc(44px + 2 * var(--esp-5)); }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='fournisseur'] { inline-size: 17%; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='prix'] { inline-size: 13%; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='achete'] { inline-size: 14%; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 24%; }
+  .page-rapprochements .tableau-liste-unique th, .page-rapprochements .tableau-liste-unique th .tri { white-space: normal; }
+  .page-rapprochements .tableau-liste-unique th.col-montant .tri { text-align: right; }
+  .page-rapprochements .tableau-liste-unique td { overflow-wrap: anywhere; }
+  .page-rapprochements .tableau-liste-unique .montant, .page-rapprochements .tableau-liste-unique .cellule-achete { white-space: normal; }
+}
+
 /* Téléphone : une seule colonne, boutons au doigt (44 px), aucune largeur fixe, rien ne dépasse de l'écran. */
 @media (max-width: 767px) {
   .page-rapprochements .page-actions, .page-rapprochements .page-actions .bouton { width: 100%; }

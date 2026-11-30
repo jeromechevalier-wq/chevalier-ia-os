@@ -13,7 +13,7 @@
 // par son en-tête (re-clic = sens inverse). Pas de bouton « + » (table reflet, A36) : rien n'est ajouté.
 import { h, icone, remplir, vider, toast, iconeInfo } from '../../os/ui.js';
 import { entonnoirColonne } from '../../os/filtres-colonnes.js';
-import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
+import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { lien } from '../../os/router.js';
 import { obtenirBadge, verifierAcces } from '../../os/acces-base.js';
 import { barreListe, enteteListe } from '../crm/barre-liste.js';
@@ -28,7 +28,8 @@ import {
 import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFiltres, filtreRapideActif, FILTRES_RAPIDES, pastillesLigne, pastillesReference, taillesAvecSuggestions, taillesGroupes } from './selection.js';
 import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
 import { euros } from './formats.js';
-import { lireDonnees, lireVilles, messageLecture } from './donnees.js';
+import { lireDonnees, lirePoids, lireVilles, messageLecture } from './donnees.js';
+import { TEXTE_CHARGEMENT_ARTICLES } from './logique.js';
 import { annulerRefusSuggestion, oublierRefus, creerArticleReference, defaireGroupe, demanderSuggestions, dissocierRapprochement, marquerSansEquivalent, refuserSuggestion, renommerReference, validerRapprochement } from './actions.js';
 import { ouvrirAssociation } from './ecran-association.js';
 import { ouvrirFiltres } from './filtres.js';
@@ -53,9 +54,11 @@ const COLONNES_ARTICLES = [
 ];
 const COLONNES_ASSOCIATIONS = [
   { id: 'article', libelle: 'Article interne', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseurs', tri: 'fournisseur' },
-  { id: 'prix', libelle: 'Prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', libelle: 'Acheté (12 mois)', tri: 'achete', classe: 'col-montant' },
+  { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', libelle: 'Acheté (12 mois)', tri: 'achete', classe: 'col-montant' },
   { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
 ];
+/** L1 : largeurs FIXES des colonnes, les mêmes dans les trois vues et sans filtre (css/achatsarticles.css, `col[data-largeur]`) : changer de filtre ne fait plus bouger les colonnes. */
+const largeursColonnes = () => h('colgroup', {}, ['coche', ...COLONNES_ARTICLES.map((c) => c.id)].map((id) => h('col', { dataset: { largeur: id } })));
 
 /** A75 : petite pastille « A », « B » ou « C » du « Poids € » (nom accessible « Poids € : A ») ; rien si le poids est indisponible. */
 function pastillePoids(classe) {
@@ -90,8 +93,14 @@ function carteEtat(zone, etat, relancer) {
 }
 
 /** Monte l'écran dans `conteneur`. Rend la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). */
-export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lireVilles } = {}) {
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles } = {}) {
   let vivant = true;
+  // Toutes les lectures de l'écran (premier chargement, relectures après une action, fenêtre « Association ») SANS la vue lente du « Poids € » :
+  // elle est lue à part (chargerPoids), une fois, et ses chiffres sont gardés (le poids ne change que quand des factures sont acceptées).
+  const lire = () => lireTout(undefined, { avecPoids: false });
+  /** « Poids € » : null (pas encore lu) | 'calcul' | 'ok' | 'absent' (la vue n'existe pas pour cette base) | 'erreur' (panne passagère, « Réessayer »). */
+  let poidsEtat = null;
+  let poidsLu = { poids: null, tronque: false };
   // ---------------------------------------------------------------- état
   let donnees = null;
   let chargement = true;
@@ -108,6 +117,9 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   const bandeaux = new Set();
   /** A75 : le filtre et le tri de départ du « Poids € » ne se posent qu'UNE fois, au premier chargement réussi (jamais aux relectures ni après un choix de la personne). */
   let departPose = false;
+  /** Vrai dès que la personne touche à la recherche, aux filtres (en un clic, fenêtre, pastilles, « Tout effacer », « Tout afficher », Poids €) ou au tri :
+   *  le départ « Poids € » ne se pose plus (un booléen, pas une comparaison d'objets : « Tout afficher » remet le même objet vide). */
+  let utilisateurAChange = false;
 
   // ---------------------------------------------------------------- éléments fixes
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
@@ -129,13 +141,13 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   const groupeRapides = h('div', { class: 'filtres-rapides', role: 'group', 'aria-label': 'Filtrer les articles' });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
   // A75 : liste « Poids € » (classes A / B / C), créée UNE fois, à côté des filtres en un clic ; `maj()` la met à jour.
-  const poids = comboPoids({ choisis: [], surChange: (classes) => { criteres = { ...criteres, poids: classes }; maj(); } });
+  const poids = comboPoids({ choisis: [], surChange: (classes) => { utilisateurAChange = true; criteres = { ...criteres, poids: classes }; maj(); } });
   const vuesEtPoids = h('div', { class: 'vues-et-poids' }, groupeRapides, poids.element);
   const selecteurTri = h('select', { class: 'champ champ-tri', 'aria-label': 'Trier par', dataset: { role: 'tri' },
-    onchange: (e) => { const c = CRITERES_TRI_ARTICLES.find((x) => x.id === e.target.value); if (c) { tri = { critere: c.id, sens: c.sens }; maj(); } } });
-  const boutonSens = h('button', { type: 'button', class: 'bouton-icone bouton-tri-sens', dataset: { action: 'sens-tri' }, onclick: () => { tri = { critere: tri.critere, sens: tri.sens === 'asc' ? 'desc' : 'asc' }; maj(); } });
+    onchange: (e) => { const c = CRITERES_TRI_ARTICLES.find((x) => x.id === e.target.value); if (c) { utilisateurAChange = true; tri = { critere: c.id, sens: c.sens }; maj(); } } });
+  const boutonSens = h('button', { type: 'button', class: 'bouton-icone bouton-tri-sens', dataset: { action: 'sens-tri' }, onclick: () => { utilisateurAChange = true; tri = { critere: tri.critere, sens: tri.sens === 'asc' ? 'desc' : 'asc' }; maj(); } });
   const barre = barreListe({
-    recherche: { placeholder: 'Rechercher un article', libelleAria: 'Rechercher un article', surSaisie: (v) => { criteres = { ...criteres, recherche: v }; maj(); } },
+    recherche: { placeholder: 'Rechercher un article', libelleAria: 'Rechercher un article', surSaisie: (v) => { utilisateurAChange = true; criteres = { ...criteres, recherche: v }; maj(); } },
     elements: { filtres: boutonFiltres, vues: vuesEtPoids, pastilles: zonePastilles },
     tri: h('div', { class: 'selecteur-tri' }, selecteurTri, boutonSens),
   });
@@ -147,7 +159,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   conteneur.append(page);
 
   // ---------------------------------------------------------------- calculs
-  const listeDe = (d) => construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), d.poids ?? null);
+  const listeDe = (d) => construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), poidsEtat === 'ok' ? poidsLu.poids : null);
   const liste = () => (donnees ? listeDe(donnees) : []);
   // 040 : l'adresse de la personne connectée (« Refusé par toi ») ; vide tant qu'elle n'est pas lue (la pastille dit alors le prénom).
   let moi = '';
@@ -170,10 +182,10 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     blocSuggestions.hidden = !suggestionsEnCours;
     blocIA.hidden = resultatIA === null;
     blocErreurAction.hidden = !erreurAction; blocErreurAction.textContent = erreurAction;
-    blocTronque.hidden = !donnees?.tronque;
+    blocTronque.hidden = !(donnees?.tronque || (poidsEtat === 'ok' && poidsLu.tronque));
 
     // Chargement, erreur ou liste vide : un message à la place du contenu.
-    if (chargement) remplir(zoneEtat, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT)));
+    if (chargement) remplir(zoneEtat, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT_ARTICLES)));
     else if (erreur) remplir(zoneEtat, h('div', { class: 'carte-section', role: 'alert', dataset: { etat: 'erreur' } }, h('p', { class: 'erreur' }, erreur),
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
     else if (prete && toute.length === 0) remplir(zoneEtat, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, TEXTE_VIDE)));
@@ -188,16 +200,18 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     const comptes = comptesFiltres(toute);
     const actif = filtreRapideActif(criteres);
     remplir(groupeRapides, FILTRES_RAPIDES.map((f) => h('button', { type: 'button', class: 'filtre-rapide', 'aria-pressed': String(actif === f.id), dataset: { filtre: f.id },
-      onclick: () => { criteres = appliquerFiltreRapide(criteres, f.id); maj(); } },
+      onclick: () => { utilisateurAChange = true; criteres = appliquerFiltreRapide(criteres, f.id); maj(); } },
     f.etincelle ? icone('sparkles', { taille: 14 }) : null, f.libelle, h('span', { class: 'filtre-rapide-nombre' }, String(comptes[f.id])))));
     // A75 : « Poids € » : nombres sur toute la liste ; grisée avec sa raison quand la base ne le calcule pas (base Supabase, migration 035 pas installée).
-    const poidsIndisponible = donnees.poidsIndisponible !== false;
-    poids.maj({ choisis: criteres.poids ?? [], comptes: comptesPoids(toute.map((x) => x.poids?.classe)), desactive: poidsIndisponible, raison: TEXTE_POIDS_INDISPONIBLE });
+    // Pendant le calcul (la liste est déjà là) : « Poids € : calcul… », grisé, sans phrase dessous ; panne passagère : sa phrase et « Réessayer ».
+    poids.maj({ choisis: criteres.poids ?? [], comptes: comptesPoids(toute.map((x) => x.poids?.classe)), enCours: poidsEtat === null || poidsEtat === 'calcul',
+      desactive: poidsEtat === 'absent' || poidsEtat === 'erreur', raison: poidsEtat === 'erreur' ? TEXTE_POIDS_ERREUR : TEXTE_POIDS_INDISPONIBLE,
+      reessayer: poidsEtat === 'erreur' ? () => { void chargerPoids(); } : null });
     const parAssociation = vueAssociationsActive(criteres);
     const pastilles = pastillesArticles(criteres, parAssociation).filter((p) => actif === null || p.cle !== 'etats');
     remplir(zonePastilles, pastilles.map((p) => h('span', { class: 'pastille-filtre', dataset: { pastille: `${p.cle}-${p.valeur}` } }, p.libelle,
-      h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => { criteres = retirerPastille(criteres, p); maj(); } }, icone('x', { taille: 12 })))),
-    pastilles.length > 1 ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { criteres = { ...CRITERES_ARTICLES_VIDES, recherche: criteres.recherche }; maj(); } }, 'Tout effacer') : null);
+      h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => { utilisateurAChange = true; criteres = retirerPastille(criteres, p); maj(); } }, icone('x', { taille: 12 })))),
+    pastilles.length > 1 ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { utilisateurAChange = true; criteres = { ...CRITERES_ARTICLES_VIDES, recherche: criteres.recherche }; maj(); } }, 'Tout effacer') : null);
     // A39 : les critères « de colonne seulement » (menu: false) ne sont proposés que s'ils sont le critère courant (clic sur l'en-tête de leur colonne).
     remplir(selecteurTri, CRITERES_TRI_ARTICLES.filter((o) => o.menu !== false || o.id === tri.critere).map((o) => h('option', { value: o.id }, `Trier par : ${o.libelle}`)));
     selecteurTri.value = tri.critere;
@@ -211,7 +225,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     const associations = parAssociation ? lignesAssociations(toute, criteres, tri) : [];
     const nb = parAssociation ? associations.length : lignes.length;
     zoneVide.hidden = nb > 0;
-    if (nb === 0) remplir(zoneVide, h('p', {}, texteAucunResultat(criteres)), h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-afficher' }, onclick: () => { criteres = CRITERES_ARTICLES_VIDES; maj(); } }, 'Tout afficher'));
+    if (nb === 0) remplir(zoneVide, h('p', {}, texteAucunResultat(criteres)), h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-afficher' }, onclick: () => { utilisateurAChange = true; criteres = CRITERES_ARTICLES_VIDES; maj(); } }, 'Tout afficher'));
     if (nb === 0) vider(zoneTableau);
     else if (parAssociation) remplir(zoneTableau, tableauAssociations(associations, toute));
     else remplir(zoneTableau, tableauArticles(lignes, toute));
@@ -225,7 +239,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   function entetes(colonnes, parAssociation) {
     return colonnes.map((c) => h('th', { scope: 'col', class: c.classe ?? '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.tri ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
       h('div', { class: 'entete-colonne' },
-        h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => { tri = triApresClicColonneArticle(tri, c.tri); maj(); } },
+        h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => { utilisateurAChange = true; tri = triApresClicColonneArticle(tri, c.tri); maj(); } },
           c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
         entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeArticle(criteres, c.id, parAssociation), auClic: (colonne) => { void ouvrirLesFiltres(colonne); } }))));
   }
@@ -233,7 +247,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   function tableauArticles(lignes, toute) {
     const tailles = taillesGroupes(toute), taillesSuggestions = taillesAvecSuggestions(toute);
     const refus = contexteRefus();
-    return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique' },
+    return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique' }, largeursColonnes(),
       h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), entetes(COLONNES_ARTICLES, false))),
       h('tbody', {}, lignes.map((x) => {
         const id = x.article.id;
@@ -255,7 +269,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   }
 
   function tableauAssociations(associations, toute) {
-    return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique tableau-associations' },
+    return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique tableau-associations' }, largeursColonnes(),
       h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), entetes(COLONNES_ASSOCIATIONS, true))),
       h('tbody', {}, associations.map((l) => h('tr', { class: 'ligne-liste ligne-statique ligne-association', dataset: { association: l.referenceId }, tabIndex: 0, 'aria-label': `Ouvrir l’association : ${l.nom}`,
         onclick: surOuverture(() => ouvrirLigneAssociation(l, toute)), onkeydown: surOuverture(() => ouvrirLigneAssociation(l, toute)) },
@@ -264,7 +278,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
           h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir l’association : ${l.nom}`, onclick: () => ouvrirLigneAssociation(l, toute) }, h('span', { class: 'cellule-nom' }, h('b', {}, l.nom))),
           l.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(l)) : null),
         h('td', { dataset: { libelle: 'Fournisseurs' } }, l.fournisseurs.map((f) => h('span', { class: 'association-fournisseur' }, f))),
-        h('td', { class: 'montant', dataset: { libelle: 'Prix HT' } }, textePrixAssociation(l)),
+        h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT' } }, textePrixAssociation(l)),
         h('td', { class: 'montant cellule-achete', dataset: { libelle: 'Acheté (12 mois)' } }, pastillePoids(l.classe ?? null), h('span', { class: 'texte-achete' }, texteAcheteAssociation(l))),
         // A75 : même règle que les lignes d'articles (pastillesReference) : « Groupe · N » ou « Sans équivalent », puis « ✨ N suggestions » s'il en reste.
         h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
@@ -338,7 +352,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
 
   async function ouvrirLesFiltres(groupe = null) {
     const nouveaux = await ouvrirFiltres({ criteres, fournisseurs: fournisseursDe(liste()), parAssociation: vueAssociationsActive(criteres), groupe: typeof groupe === 'string' ? groupe : null });
-    if (nouveaux && vivant) { criteres = nouveaux; maj(); }
+    if (nouveaux && vivant) { utilisateurAChange = true; criteres = nouveaux; maj(); }
   }
 
   /** Retire des articles des bandeaux « Annuler » (validés ou rapprochés entre-temps). */
@@ -355,8 +369,13 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   async function charger(silencieux = false) {
     const mien = ++numeroLecture;
     if (!silencieux) { chargement = true; maj(); }
+    // « Poids € » : lu EN MÊME TEMPS mais à part (la liste n'attend pas la vue lente), au premier chargement ou après une panne ; jamais aux relectures.
+    if (!silencieux && (poidsEtat === null || poidsEtat === 'erreur')) void chargerPoids();
     let reconnexion = false;
-    try { const lues = await lire(); if (mien !== numeroLecture || !vivant) return; donnees = lues; erreur = null; poserDepart(); } catch (e) {
+    try {
+      const lues = await lire(); if (mien !== numeroLecture || !vivant) return; donnees = lues; erreur = null;
+      poserDepart();
+    } catch (e) {
       if (mien !== numeroLecture || !vivant) return;
       if (e?.code === 'reconnexion') reconnexion = true;
       else if (!silencieux) erreur = messageLecture(e);
@@ -369,14 +388,31 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   /**
    * A75 (décision de Jérôme du 30/11) : au PREMIER chargement réussi seulement, « Poids € : A » coché et tri « Acheté » du plus grand au plus petit,
    * si le poids se lit et qu'il y a des articles A ; sinon l'écran d'avant, à l'identique (rien de coché, tri par désignation).
+   * La liste s'affiche avant le poids : le départ se pose quand LES DEUX sont là, et seulement si la personne n'a touché ni aux filtres, ni à la
+   * recherche, ni au tri entre-temps, et qu'aucune case n'est cochée (sinon son choix reste, rien ne saute, la ligne cochée ne disparaît pas).
    */
   function poserDepart() {
-    if (departPose || !donnees) return;
+    if (departPose || !donnees || poidsEtat !== 'ok') return;
     departPose = true;
-    if (donnees.poidsIndisponible !== false) return;
+    if (utilisateurAChange || selection.length > 0) return;
     const depart = poidsDeDepart(comptesPoids(liste().map((x) => x.poids?.classe)));
     criteres = { ...criteres, poids: depart };
     tri = TRI_ARTICLES_ACHETE;
+  }
+
+  let numeroPoids = 0;
+  /** Lit le « Poids € » (vue lente) et le range ; l'écran se met à jour quand il arrive. Ne lève jamais d'erreur (lirePoids rend son état). */
+  async function chargerPoids() {
+    const mien = ++numeroPoids;
+    poidsEtat = 'calcul'; maj();
+    let r;
+    try { r = await lireLePoids(); } catch { r = null; }
+    if (!vivant || mien !== numeroPoids) return;
+    const etat = ['ok', 'absent', 'erreur'].includes(r?.etat) ? r.etat : 'erreur';
+    poidsLu = { poids: etat === 'ok' ? r.poids : null, tronque: !!r?.tronque };
+    poidsEtat = etat;
+    poserDepart();
+    maj();
   }
 
   /**

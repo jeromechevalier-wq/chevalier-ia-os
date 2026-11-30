@@ -22,6 +22,10 @@ import {
 export const MESSAGE_PORTE_PRIX_FORCE = 'Le prix de vente forcé ne peut pas encore être enregistré dans la base : rien n’a été changé. Laisse le champ vide pour l’instant.';
 export const MESSAGE_PORTE_ORDRE = 'L’ordre des composants ne peut pas encore être changé dans la base : rien n’a été changé. Ajoute les nouveaux composants à la fin.';
 export const MESSAGE_ECRITURE_PARTIELLE = 'Une partie seulement a été enregistrée : vérifie la composition, puis réessaie.';
+/** Création d'un ouvrage dont un composant est refusé : l'article EXISTE dans la base ; on ne le recrée jamais, on le complète depuis la liste. */
+export const MESSAGE_OUVRAGE_CREE_INCOMPLET = 'L’article a bien été créé, mais sa composition n’est pas complète : ouvre-le depuis la liste (« Composition ») pour la compléter.';
+/** Quitter le type « ouvrage » efface le prix de vente forcé : la base ne sait pas encore l'effacer (porte manquante), on refuse avant toute écriture. */
+export const MESSAGE_PORTE_PRIX_FORCE_TYPE = 'Cet article a un prix de vente forcé, que la base ne sait pas encore effacer : il ne peut pas encore changer de type. Rien n’a été changé.';
 
 /** Erreur réseau ou refus de la fonction → Error au message lisible (jamais le texte technique). */
 function erreurLisible(e) {
@@ -47,15 +51,19 @@ function messageDeLecture(e) {
 }
 
 /**
- * `appeler(demande)` : rend les données de la réponse ; `etat` : la copie en mémoire de donnees.js ; `notifier()` : prévient les écrans.
+ * `appeler(demande)` : rend les données de la réponse ; `etat` : la copie en mémoire de donnees.js ; `notifier()` : prévient les écrans ;
+ * `estActif()` : faux après l'arrêt du module (génération de donnees.js) : une lecture encore en route n'écrit alors plus rien dans `etat`.
  * Rend { charger, creerArticle, majArticle, majArticles, activerArticle, creerFamille, renommerFamille, activerFamille, idBaseFamille }.
  */
-export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {} }) {
+export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {}, estActif = () => true }) {
   /** id écran → { uuid, modifieLe } ; uuid → id écran (les familles de départ gardent leur id de 0.1, « famille-3 », par cle_depart). */
   let famillesBase = new Map();
   let ecranDeUuid = new Map();
   /** id d'article → { modifieLe, composants: [{ articleId, quantite }] dans l'ordre de la base }. */
   let articlesBase = new Map();
+  /** Relectures sérialisées : une seule à la fois ; une demande pendant qu'elle tourne en fait refaire UNE après (jamais deux lectures qui se croisent). */
+  let lectureEnCours = null;
+  let relire = false;
   /** Vrai quand la base n'a encore aucune famille : on montre les sept familles de départ de 0.1 et on les pose au premier geste qui en a besoin. */
   let departAPoser = false;
 
@@ -92,7 +100,18 @@ export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {} })
    * Relit tout le catalogue (familles, articles, composition des ouvrages) et remplit la copie en mémoire, puis prévient les écrans.
    * Tout ou rien : un ouvrage illisible met toute la lecture en échec ; la liste et les tables d'avant restent alors telles quelles.
    */
-  async function charger() {
+  function charger() {
+    if (lectureEnCours) { relire = true; return lectureEnCours; }
+    lectureEnCours = (async () => {
+      try {
+        do { relire = false; await lireUneFois(); } while (relire && estActif());
+      } finally { lectureEnCours = null; }
+    })();
+    return lectureEnCours;
+  }
+
+  /** Une lecture complète. Après l'arrêt du module (`estActif()` faux), elle n'écrit plus rien dans `etat` et ne prévient personne. */
+  async function lireUneFois() {
     try {
       const { familles, articles, incomplet } = await chargerCatalogue(appel);
       const famillesLues = new Map();
@@ -112,6 +131,7 @@ export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {} })
         nouveaux.get(brut.id).composants = [...r.composants].sort((x, y) => (Number(x.ordre) || 0) - (Number(y.ordre) || 0)).map((c) => ({ articleId: c.composantId, quantite: Number(c.quantite) }));
         if (r.article?.modifieLe) nouveaux.get(brut.id).modifieLe = r.article.modifieLe;
       }
+      if (!estActif()) return;
       // Les tables internes ne changent qu'ici, après toutes les lectures (sinon, après un échec, elles ne correspondraient plus à la liste affichée).
       famillesBase = famillesLues;
       ecranDeUuid = ecranLu;
@@ -125,6 +145,7 @@ export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {} })
       etat.erreurLecture = false;
       etat.messageLecture = '';
     } catch (e) {
+      if (!estActif()) return;
       console.warn('Devis (base) : le catalogue ne se charge pas', e?.code);
       etat.erreurLecture = true;
       etat.messageLecture = messageDeLecture(e);
@@ -179,14 +200,14 @@ export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {} })
     return { gestes };
   }
 
-  /** Joue les gestes de composition un par un (chaque réponse donne le nouvel « attendu »). Rend {} ou { erreurs } (le premier refus arrête). */
+  /** Joue les gestes de composition un par un (chaque réponse donne le nouvel « attendu »). Rend {} ou { erreurs, refus } (le premier refus arrête ; `refus` = son texte seul). */
   async function composer(ouvrageId, gestes, attendu) {
     let date = attendu;
     for (const [i, g] of gestes.entries()) {
       const r = await appel({ action: g.action, articleComposeId: ouvrageId, composantId: g.composantId, ...(g.action === 'retirer_composant' ? {} : { quantite: String(g.quantite) }), attendu: date });
       if (r?.ok !== true) {
         const erreurs = erreursDe(r);
-        return { erreurs: { composants: i > 0 ? `${premiereErreur(erreurs)} ${MESSAGE_ECRITURE_PARTIELLE}` : premiereErreur(erreurs) } };
+        return { erreurs: { composants: i > 0 ? `${premiereErreur(erreurs)} ${MESSAGE_ECRITURE_PARTIELLE}` : premiereErreur(erreurs) }, refus: premiereErreur(erreurs) };
       }
       date = r.article?.modifieLe ?? date;
     }
@@ -210,7 +231,8 @@ export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {} })
     let resultat = { erreurs: {}, id };
     if (valeurs.type === 'ouvrage' && valeurs.composants?.length) {
       const c = await composer(id, valeurs.composants.map((x) => ({ action: 'ajouter_composant', composantId: x.articleId, quantite: x.quantite })), r.article?.modifieLe);
-      if (c.erreurs) resultat = { erreurs: c.erreurs, id };
+      // L'article existe déjà : l'écran ne doit jamais le recréer (un `id` avec des erreurs = « créé, à compléter depuis la liste »), et on le dit toujours.
+      if (c.erreurs) resultat = { erreurs: { composants: `${c.refus} ${MESSAGE_OUVRAGE_CREE_INCOMPLET}` }, id };
     }
     await charger();
     return resultat;
@@ -224,7 +246,12 @@ export function creerAdaptateurCatalogue({ appeler, etat, notifier = () => {} })
     if (!Object.keys(net).length) return { erreurs: {}, patch: {} };
     const courant = etat.articles.find((a) => a.id === id);
     // Prix de vente forcé : aucune porte ne l'écrit (porte manquante). Le garder tel quel ne bloque pas ; le changer est refusé avant toute écriture.
-    if ('prixVenteForce' in net && (net.prixVenteForce ?? null) !== (courant?.prixVenteForce ?? null)) return { erreurs: { prixVenteForce: MESSAGE_PORTE_PRIX_FORCE }, patch: {} };
+    if ('prixVenteForce' in net && (net.prixVenteForce ?? null) !== (courant?.prixVenteForce ?? null)) {
+      // Prix effacé parce que l'article quitte le type « ouvrage » (planMajArticle) : ce n'est pas le champ du prix que l'utilisateur a touché.
+      const quitteOuvrage = !('prixVenteForce' in (patch ?? {})) && net.prixVenteForce === null && courant?.type === 'ouvrage';
+      if (quitteOuvrage) return { erreurs: { ['familleId' in (patch ?? {}) ? 'familleId' : 'type']: MESSAGE_PORTE_PRIX_FORCE_TYPE }, patch: {} };
+      return { erreurs: { prixVenteForce: MESSAGE_PORTE_PRIX_FORCE }, patch: {} };
+    }
     let gestes = [];
     if (Array.isArray(net.composants)) {
       const g = gestesComposition(articlesBase.get(id)?.composants ?? courant?.composants ?? [], net.composants);

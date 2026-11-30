@@ -424,6 +424,38 @@ test('SC14 cas vide : porte sans article ni famille → le « catalogue vide » 
   await verifierRienDansFirestore(appels);
 });
 
+// ---------------------------------------------------------------- Corrections après la relecture de la PR 866 (le nom commence par le numéro du point)
+
+const MESSAGE_OUVRAGE_CREE_INCOMPLET = 'L’article a bien été créé, mais sa composition n’est pas complète : ouvre-le depuis la liste (« Composition ») pour la compléter.';
+
+test('1 « Ajouter un article » d\'un ouvrage dont un composant est refusé : la fenêtre se ferme (jamais un second ouvrage), le message dit de le compléter depuis la liste', async ({ page }, info) => {
+  const { appels, ecritures } = await simulerPorte(page, {
+    forcer: (c) => (c.action === 'ajouter_composant' && c.composantId === 'a2' ? ok({ ok: false, code: 'conflit', erreurs: { general: MESSAGE_CONFLIT } }) : null),
+  });
+  await ouvrirCatalogue(page);
+  await ouvrirAjout(page);
+  await dialogue(page).getByRole('textbox', { name: 'Libellé' }).fill('Pose de câbles');
+  await choisirFamille(page, 'Ouvrages', 'Ouvrages');
+  const recherche = dialogue(page).getByRole('searchbox', { name: 'Ajouter un composant' });
+  for (const [mot, id] of [['Prise', 'a1'], ['Câble', 'a2']]) {
+    await recherche.fill(mot);
+    await dialogue(page).locator(`.resultat-composant[data-article-id="${id}"]`).click();
+  }
+  await expect(dialogue(page).locator('.composant')).toHaveCount(2);
+  await dialogue(page).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const toast = page.locator('.toast').filter({ hasText: MESSAGE_OUVRAGE_CREE_INCOMPLET });
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText(MESSAGE_CONFLIT);
+  await expect(page.locator('.toast').filter({ hasText: 'Article ajouté' })).toHaveCount(0);
+  expect(ecritures().map((e) => [e.action, e.composantId ?? null])).toEqual([['creer_article', null], ['ajouter_composant', 'a1'], ['ajouter_composant', 'a2']]);
+  // L'ouvrage est dans la liste, avec le seul composant écrit.
+  const cree = page.locator('.ligne-article', { hasText: 'Pose de câbles' });
+  await expect(cree).toHaveCount(1);
+  await capturer(page, info, '1-ouvrage-cree-incomplet');
+  await verifierRienDansFirestore(appels);
+});
+
 /** Requêtes d'écriture du navigateur vers Firestore qui parlent de `devis_articles` (canal d'écriture ou commit). */
 function compterEcrituresFirestore(page) {
   const vues = [];

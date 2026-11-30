@@ -38,20 +38,34 @@ export function refusGardeParLaBase(client) {
 const nombreOuNul = (v) => (v === null || v === undefined ? null : Number(v));
 
 /**
- * A75 : lecture de secours du « Poids € ». Rend une Map (article → { achete, nbFactures, classe }) ou null si la vue ne se lit pas
- * (base Supabase, migration 035 pas installée) : le reste de l'écran charge quand même. `tronque` : la liste du poids a été coupée.
+ * La lecture du « Poids € » a échoué parce que la vue N'EXISTE PAS (ou n'est pas ouverte) pour cette base, et non par une panne passagère :
+ * relation inconnue (404 : base Supabase, ou migration 035 pas installée derrière la porte, code `relation_inconnue`) ou porte plus ancienne
+ * qui ne l'ouvre pas encore (403 `lecture_refusee`). Tout le reste (délai dépassé de la base, base occupée, réseau, 5xx) est une panne passagère.
  */
-async function lirePoids(client) {
+export function poidsAbsentDeLaBase(e) {
+  if (!e || typeof e !== 'object') return false;
+  if (e.statut === 404) return true;
+  return e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee';
+}
+
+/**
+ * A75 : lecture du « Poids € » (vue v_td_articles_poids, lente : plusieurs secondes sur une grosse base). Ne lève JAMAIS d'erreur :
+ * rend { poids, tronque, etat } avec `etat` = 'ok' (poids = Map article → { achete, nbFactures, classe }), 'absent' (la vue n'existe pas
+ * pour cette base : « Pas encore possible avec cette base. ») ou 'erreur' (panne passagère : « Poids € indisponible pour l'instant », on réessaie).
+ * L'écran la lit À PART de la liste (la liste s'affiche sans l'attendre), et une seule fois : le poids ne change que quand des factures sont acceptées.
+ */
+export async function lirePoids(client) {
   try {
+    if (!client) client = await clientParDefaut();
     const r = await client.lire('v_td_articles_poids', { colonnes: COLONNES.v_td_articles_poids, tri: ['article_fournisseur_id'] });
     const poids = new Map();
     for (const l of r.lignes ?? []) {
       poids.set(l.article_fournisseur_id, { achete: nombreOuNul(l.achete_ht_12_mois) ?? 0, nbFactures: nombreOuNul(l.nb_factures_12_mois) ?? 0, classe: ['A', 'B', 'C'].includes(l.poids) ? l.poids : 'C' });
     }
-    return { poids, tronque: !!r.tronque };
+    return { poids, tronque: !!r.tronque, etat: 'ok' };
   } catch (e) {
-    console.warn('Articles : « Poids € » indisponible', e?.code ?? e?.message);
-    return { poids: null, tronque: false };
+    console.warn('Articles : « Poids € » indisponible', e?.code ?? e?.message, e?.statut ?? '');
+    return { poids: null, tronque: false, etat: poidsAbsentDeLaBase(e) ? 'absent' : 'erreur' };
   }
 }
 
@@ -87,9 +101,10 @@ async function lireTable(client, table, tri, filtres = []) {
 /**
  * Tout ce que l'écran affiche. Les lignes : seulement celles des factures acceptées, de type « facture », de quantité > 0
  * (le reste du tri est fait par la logique, comme dans les tableaux de bord). `client` se remplace dans les tests.
+ * `avecPoids: false` : la vue lente du « Poids € » n'est PAS lue (l'écran la lit à part, une fois, avec lirePoids) : poids null, poidsEtat 'non-lu'.
  * @returns {Promise<{ articles: object[], references: object[], rapprochements: object[], lignes: object[], tronque: boolean }>}
  */
-export async function lireDonnees(client) {
+export async function lireDonnees(client, { avecPoids = true } = {}) {
   if (!client) client = await clientParDefaut();
   const [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus] = await Promise.all([
     lireTable(client, 'articles_fournisseur', ['id']),
@@ -99,7 +114,7 @@ export async function lireDonnees(client) {
     lireTable(client, 'rapprochements_articles', ['article_fournisseur_id']),
     lireTable(client, 'lignes_facture', ['id'], [['quantite', 'gt', 0]]),
     lireTable(client, 'factures', ['id'], [['statut', 'eq', 'acceptee'], ['type_document', 'eq', 'facture']]),
-    lirePoids(client),
+    avecPoids ? lirePoids(client) : { poids: null, tronque: false, etat: 'non-lu' },
     lireRefus(client),
   ]);
   const nomFournisseur = new Map(fournisseurs.lignes.map((f) => [f.id, f.nom]));
@@ -118,6 +133,8 @@ export async function lireDonnees(client) {
     // A75 : Map article → { achete, nbFactures, classe }, ou null quand la vue ne se lit pas (« Poids € » grisé avec sa raison).
     poids: lecturePoids.poids,
     poidsIndisponible: lecturePoids.poids === null,
+    // 'ok' | 'absent' (la vue n'existe pas pour cette base) | 'erreur' (panne passagère) | 'non-lu' (avecPoids: false).
+    poidsEtat: lecturePoids.etat,
     // A75 : base Supabase (« Sans équivalent » et « Poids € » grisés avec leur raison).
     baseSupabase: refusGardeParLaBase(client),
     // A57 (décision de Jérôme du 30/11) : vrai sur la base Supabase de la maison de Jérôme, où n8n garde encore le refus d'une suggestion en base
