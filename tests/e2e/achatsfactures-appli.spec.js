@@ -563,7 +563,7 @@ test('7 / I14 « Le fournisseur a changé d’IBAN » dans la fiche : la porte i
   await expect(page.locator('.toast').filter({ hasText: 'Ancien IBAN noté : le nouveau sera à vérifier à sa prochaine facture' })).toBeVisible();
   // La fiche montre l'ancien IBAN comme « Ancien IBAN », ne prétend pas connaître le nouveau, et n'offre plus « Le fournisseur a changé d'IBAN » ; l'historique garde la trace.
   await expect(fiche(page).locator('[data-ligne="iban"] .af-iban-montre [data-role="pastille-iban"]')).not.toHaveText('IBAN vérifié');
-  await expect(fiche(page).locator('[data-role="ibans-fournisseur"] li[data-iban="FR7830004000010000012345678"] [data-role="pastille-iban"]')).toHaveText('Ancien IBAN');
+  await expect(fiche(page).locator('[data-role="ibans-fournisseur"] li[data-iban="FR7830004000010000012345678"], .af-iban-montre[data-iban="FR7830004000010000012345678"]').locator('[data-role="pastille-iban"]')).toHaveText('Ancien IBAN');
   await expect(volet(page)).not.toContainText('FR48');
   await expect(fiche(page).locator('[data-action="iban-change"]')).toHaveCount(0);
   await expect(volet(page).locator('[data-role="historique-iban"]')).toContainText('ancien IBAN depuis le');
@@ -1720,30 +1720,47 @@ test('I13 fiche fournisseur : l’IBAN montré est le vérifié ; « + 1 autre �
   await cadenas.focus();
   await expect(cadenas.locator('[role="tooltip"]')).toBeVisible();
   await expect(fiche(page).locator('[data-ligne="siren"] [data-role="cadenas"]')).toHaveAttribute('aria-label', /Le SIREN d.une entreprise se remplit une fois/);
-  // « + 1 autre » : les deux IBAN, chacun masqué, avec sa pastille ; l'autre IBAN est suspect, avec sa raison et son bouton.
+  // B-10 (A78 b) : repliée, la ligne est celle d'avant (pas de date) ; « + 1 autre » déplie l'AUTRE IBAN seulement (masqué, pastille, raison), et la date de l'IBAN montré
+  // s'écrit sur la ligne de résumé : l'IBAN montré n'apparaît qu'une fois dans la fiche.
+  const date = iban.locator('[data-role="date-iban-montre"]');
+  await expect(date).toBeHidden();
+  await capturer(page, info, 'B-10-iban-replie');
   await autres.click();
   await expect(autres).toHaveAttribute('aria-expanded', 'true');
   const liste = iban.locator('[data-role="ibans-fournisseur"]');
-  await expect(liste.locator('li')).toHaveCount(2);
+  await expect(liste.locator('li')).toHaveCount(1);
   const nouveau = liste.locator(`li[data-iban="${IBAN_NOUVEAU}"]`);
   await expect(nouveau).toContainText('FR48 •••• 0001');
   await expect(nouveau.locator('[data-role="pastille-iban"]')).toHaveText('IBAN suspect');
   await expect(nouveau.locator('[data-role="raison"]')).toHaveText('Ce n’est pas l’IBAN vérifié de ce fournisseur');
-  await expect(nouveau.locator('[data-action="verifier-iban"]')).toBeVisible();
-  await expect(liste.locator(`li[data-iban="${IBAN_CONFIRME}"]`)).toContainText('vérifié le 01/06/2026');
+  await expect(nouveau.locator('[data-action="verifier-iban"]')).toHaveCount(0); // A78 (a) : plus de bouton dans les lignes
+  await expect(liste.locator(`li[data-iban="${IBAN_CONFIRME}"]`)).toHaveCount(0);
+  await expect(date).toBeVisible();
+  await expect(date).toHaveText('vérifié le 01/06/2026');
+  await expect(iban.locator('.af-iban-montre')).toHaveAttribute('data-iban', IBAN_CONFIRME);
+  await expect(iban.locator('.af-iban-montre')).toHaveAttribute('data-etat', 'verifie');
+  await expect(iban.getByText('FR78 •••• 5678')).toHaveCount(1); // l'IBAN montré une seule fois
   await expect(volet(page)).not.toContainText(IBAN_NOUVEAU); // jamais l'IBAN entier dans la fiche
   await expect(volet(page)).not.toContainText(/confirm|révoqu|retir/i);
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'I13-fiche-autres-iban');
-  // Le bouton en bas de la fiche vise aussi l'IBAN à vérifier (deux boutons : celui de la liste dépliée et celui du bas).
-  await expect(fiche(page).locator(`[data-action="verifier-iban"][data-iban="${IBAN_NOUVEAU}"]`)).toHaveCount(2);
+  await capturer(page, info, 'B-10-iban-deplie');
+  // A78 (a) : UN seul bouton « J'ai vérifié / J'ai appelé », en bas, pour l'IBAN à vérifier ; réponse 1 de Jérôme : « L'IBAN est faux » de l'IBAN vérifié dans le détail.
+  await expect(fiche(page).locator('[data-action="verifier-iban"]')).toHaveCount(1);
+  await expect(fiche(page).locator(`[data-action="verifier-iban"][data-iban="${IBAN_NOUVEAU}"]`)).toBeVisible();
+  await expect(iban.locator(`[data-action="iban-faux-fiche"][data-iban="${IBAN_CONFIRME}"]`)).toBeVisible();
+  // Replier cache la liste, la date et le bouton du détail.
+  await autres.click();
+  await expect(liste).toBeHidden();
+  await expect(date).toBeHidden();
+  await expect(iban.locator('[data-action="iban-faux-fiche"]')).toBeHidden();
 });
 
 test('I13 « J’ai vérifié / J’ai appelé » depuis la fiche : la fenêtre commune montre l’IBAN entier ; « L’IBAN est exact » part par la porte iban_exact (jamais un webhook) ; la fiche est relue', async ({ page }, info) => {
   await ouvrirAppli(page, AVEC_NOUVEL_IBAN);
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
-  await fiche(page).locator(`[data-action="verifier-iban"][data-iban="${IBAN_NOUVEAU}"]`).last().click(); // le bouton du bas de la fiche (celui de la liste dépliée est caché)
+  await fiche(page).locator(`[data-action="verifier-iban"][data-iban="${IBAN_NOUVEAU}"]`).click(); // A78 (a) : le seul bouton, en bas de la fiche
   const f = fenetre(page);
   await expect(f).toContainText('J’ai vérifié / J’ai appelé');
   await expect(f.locator('[data-role="iban-complet"]')).toHaveText('FR48 1027 8000 0100 0200 0000 001');
@@ -1756,7 +1773,9 @@ test('I13 « J’ai vérifié / J’ai appelé » depuis la fiche : la fenêtre 
   await expect(fenetre(page)).toHaveCount(0);
   expect(await appelsVers(page, '/action/iban_exact')).toEqual([{ fournisseur_id: 'fo1', iban: IBAN_NOUVEAU, facture_id: 'a1', reponse: 'IBAN suspect (Ce n’est pas l’IBAN vérifié de ce fournisseur) : Comptable du fournisseur, numéro du site officiel' }]);
   expect(await gestesPorte(page)).toEqual([]);
-  await expect(fiche(page).locator(`[data-role="ibans-fournisseur"] li[data-iban="${IBAN_NOUVEAU}"] [data-role="pastille-iban"]`)).toHaveText('IBAN vérifié');
+  // Vérifié, il devient l'IBAN montré (ligne de résumé : A78 b).
+  await expect(fiche(page).locator('[data-ligne="iban"] .af-iban-montre')).toHaveAttribute('data-iban', IBAN_NOUVEAU);
+  await expect(fiche(page).locator('[data-ligne="iban"] .af-iban-montre [data-role="pastille-iban"]')).toHaveText('IBAN vérifié');
   expect((await focusDans(page)).role).toBe('fiche-titre');
 });
 
@@ -1764,7 +1783,7 @@ test('I16 maison de Jérôme (base Supabase) : « L’IBAN est exact » et « Le
   await ouvrirAppli(page, { ...AVEC_NOUVEL_IBAN, adresseBase: https('abcdefghijklmnop.supabase.co') });
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
-  await fiche(page).locator(`[data-action="verifier-iban"][data-iban="${IBAN_NOUVEAU}"]`).last().click(); // le bouton du bas de la fiche (celui de la liste dépliée est caché)
+  await fiche(page).locator(`[data-action="verifier-iban"][data-iban="${IBAN_NOUVEAU}"]`).click(); // A78 (a) : le seul bouton, en bas de la fiche
   const f = fenetre(page);
   await expect(f.locator('[data-action="iban-faux"]')).toBeDisabled();
   await expect(f.locator('[data-role="raison-faux"]')).toHaveText('Pas encore possible avec cette base.');
@@ -1788,13 +1807,19 @@ test('I16 maison de Jérôme (base Supabase) : « L’IBAN est exact » et « Le
 });
 
 // Relecture Fable PR 808 : un IBAN VÉRIFIÉ peut être déclaré faux depuis la fiche (porte et Supabase) ; l'historique suit l'état donné par etatIban.
-test('I13 « L’IBAN est faux » sur l’IBAN vérifié montré de la fiche : « L’IBAN est exact » grisé (« Cet IBAN est déjà vérifié. ») ; la porte iban_faux ; la pastille passe à « IBAN faux »', async ({ page }, info) => {
+// A78 (réponse 1 de Jérôme du 30/11/2026) : gardé, UNE fois, par le bouton « L'IBAN est faux » du détail de la ligne IBAN (plus de « J'ai vérifié / J'ai appelé »
+// quand tout est vérifié : A-9) ; la fenêtre s'ouvre sur la question, « Retour » montre les deux boutons (« L'IBAN est exact » grisé).
+test('I13 « L’IBAN est faux » sur l’IBAN vérifié montré de la fiche : bouton du détail, aucun « J’ai vérifié / J’ai appelé » ; « L’IBAN est exact » grisé (« Cet IBAN est déjà vérifié. ») ; la porte iban_faux ; la pastille passe à « IBAN faux »', async ({ page }, info) => {
   await ouvrirAppli(page, { ibansFaux: [] });
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
   await expect(fiche(page).locator('[data-ligne="iban"] .af-iban-montre [data-role="pastille-iban"]')).toHaveText('IBAN vérifié');
-  await fiche(page).locator(`[data-action="verifier-iban"][data-iban="${IBAN_CONFIRME}"]:visible`).click();
+  await expect(fiche(page).locator('[data-action="verifier-iban"]')).toHaveCount(0);
+  await expect(fiche(page).locator('[data-action="iban-faux-fiche"]')).toHaveCount(1);
+  await fiche(page).locator(`[data-action="iban-faux-fiche"][data-iban="${IBAN_CONFIRME}"]`).click();
   const f = fenetre(page);
+  await expect(f.locator('[data-champ="reponse-iban"]')).toBeVisible();
+  await f.locator('[data-action="retour-iban"]').click();
   await expect(f.locator('[data-action="iban-exact"]')).toBeDisabled();
   await expect(f.locator('[data-role="raison-exact"]')).toHaveText('Cet IBAN est déjà vérifié.');
   await expect(f.locator('[data-action="iban-faux"]')).toBeEnabled();
@@ -1815,10 +1840,8 @@ test('I16 maison de Jérôme (Supabase) : « L’IBAN est faux » sur un IBAN v�
   await ouvrirAppli(page, { adresseBase: https('abcdefghijklmnop.supabase.co') });
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
-  await fiche(page).locator(`[data-action="verifier-iban"][data-iban="${IBAN_CONFIRME}"]:visible`).click();
+  await fiche(page).locator(`[data-action="iban-faux-fiche"][data-iban="${IBAN_CONFIRME}"]`).click(); // A78 : le bouton du détail ; la fenêtre s'ouvre sur la question
   const f = fenetre(page);
-  await expect(f.locator('[data-action="iban-faux"]')).toBeEnabled();
-  await f.locator('[data-action="iban-faux"]').click();
   await f.locator('[data-champ="reponse-iban"]').fill('Compte fermé, dit le fournisseur');
   await f.locator('[data-action="valider-iban-faux"]').click();
   await expect(fenetre(page)).toHaveCount(0);
@@ -2194,7 +2217,7 @@ test('A48-A49 volet : « + Fournisseur » (annuaire, sans IBAN), puis « Saisir 
   await fenetre(page).getByRole('button', { name: 'Enregistrer l’IBAN' }).click();
   await expect(fenetre(page)).toHaveCount(0);
   await expect(page.locator('#toasts')).toContainText('IBAN suspect');
-  await expect(fiche(page).locator(`[data-role="ibans-fournisseur"] li[data-iban="${IBAN_CONFIRME}"] [data-role="pastille-iban"]`)).toHaveText('IBAN suspect');
+  await expect(fiche(page).locator(`[data-role="ibans-fournisseur"] li[data-iban="${IBAN_CONFIRME}"], .af-iban-montre[data-iban="${IBAN_CONFIRME}"]`).locator('[data-role="pastille-iban"]')).toHaveText('IBAN suspect');
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'A48-apres-changement');
   await expect(volet(page)).not.toContainText(/confirm|révoqu/i);
@@ -2313,13 +2336,17 @@ const OPTIONS_A71 = {
   ],
   etatsSaisis: [{ id: 's71-vu', etat: 'suspect', code: 'vu_ailleurs' }, { id: 's71-faux', etat: 'suspect', code: 'faux_ailleurs' }, { id: 's71-ail', etat: 'suspect', code: 'verifie_ailleurs' }],
 };
-const ibanDeFiche = (page, iban) => fiche(page).locator(`[data-role="ibans-fournisseur"] li[data-iban="${iban}"]`);
-// Le bouton « J'ai vérifié / J'ai appelé » d'un IBAN de la liste : déplier « + N autres » d'abord (le bouton du bas ne sert que l'IBAN montré).
+// A78 (b) : l'IBAN montré est sur la ligne de résumé (`.af-iban-montre`), les AUTRES dans la liste dépliée.
+const ibanDeFiche = (page, iban) => fiche(page).locator(`[data-role="ibans-fournisseur"] li[data-iban="${iban}"], .af-iban-montre[data-iban="${iban}"]`);
+// A78 (a) : un seul bouton « J'ai vérifié / J'ai appelé », en bas, pour l'IBAN le plus à risque : on vérifie qu'il vise bien `iban`, puis on clique.
 async function verifierIbanDeListe(page, iban) {
-  const autres = fiche(page).locator('[data-action="autres-iban"]');
-  if ((await autres.getAttribute('aria-expanded')) !== 'true') await autres.click();
-  await ibanDeFiche(page, iban).locator('[data-action="verifier-iban"]').click();
+  const bouton = fiche(page).locator('[data-action="verifier-iban"]');
+  await expect(bouton).toHaveCount(1);
+  await expect(bouton).toHaveAttribute('data-iban', iban);
+  await bouton.click();
 }
+// A78 : le même jeu, mais l'IBAN « déclaré faux ailleurs » est le plus récent (donc le plus à risque, visé par le bouton du bas).
+const OPTIONS_A71_FAUX_DABORD = { ...OPTIONS_A71, ibansSaisis: OPTIONS_A71.ibansSaisis.map((x) => (x.id === 's71-faux' ? { ...x, saisi_le: '2026-11-29T08:30:00Z' } : x)) };
 
 test('A71-2 volet : les IBAN saisis « suspects » pour la base sont montrés « IBAN suspect » avec leur raison (lue dans la base, aucune facture d’un autre fournisseur lue)', async ({ page }, info) => {
   await ouvrirAppli(page, OPTIONS_A71);
@@ -2333,7 +2360,7 @@ test('A71-2 volet : les IBAN saisis « suspects » pour la base sont montrés «
 });
 
 test('A71-1 volet : déclaré faux pour un autre fournisseur, sans facture : l’avertissement d’abord, puis la porte iban_exact avec malgre_alerte et raisons_alerte ["faux_ailleurs"]', async ({ page }, info) => {
-  await ouvrirAppli(page, OPTIONS_A71);
+  await ouvrirAppli(page, OPTIONS_A71_FAUX_DABORD);
   await ouvrirFicheFournisseur(page, 'Négoce Essai A71');
   await verifierIbanDeListe(page, IBAN_A71_FAUX);
   const f = fenetre(page);
@@ -2350,7 +2377,7 @@ test('A71-1 volet : déclaré faux pour un autre fournisseur, sans facture : l�
     reponse: 'IBAN suspect (Cet IBAN a été déclaré faux pour un autre fournisseur) : M. Martin, au numéro de l’annuaire', malgre_alerte: true, raisons_alerte: ['faux_ailleurs'] }]);
 });
 
-test('A71-3 volet : déjà vérifié pour un autre fournisseur, sans facture : « L’IBAN est exact » grisé avec la phrase en français ; un refus de la porte est dit en français, jamais son code', async ({ page }, info) => {
+test('A71-3 volet : déjà vérifié pour un autre fournisseur, sans facture : « L’IBAN est exact » grisé avec la phrase en français', async ({ page }, info) => {
   await ouvrirAppli(page, OPTIONS_A71);
   await ouvrirFicheFournisseur(page, 'Négoce Essai A71');
   await verifierIbanDeListe(page, IBAN_A71_AILLEURS);
@@ -2360,8 +2387,12 @@ test('A71-3 volet : déjà vérifié pour un autre fournisseur, sans facture : �
   await expect(f).not.toContainText(/iban_deja_confirme_ailleurs|Annuler »/);
   await capturer(page, info, 'A71-3-volet-ailleurs-sans-facture');
   expect(await appelsVers(page, '/action/iban_exact')).toEqual([]);
-  // Un autre IBAN (déclaré faux ailleurs) refusé par la porte : la fenêtre dit sa phrase, jamais le code.
-  await f.locator('[data-action="annuler-iban"]').click();
+});
+
+test('A71-3 bis volet : un refus de la porte sur « L’IBAN est exact » est dit en français dans la fenêtre, jamais son code', async ({ page }) => {
+  // Un autre IBAN (déclaré faux ailleurs, le plus à risque ici) refusé par la porte : la fenêtre dit sa phrase, jamais le code.
+  await ouvrirAppli(page, OPTIONS_A71_FAUX_DABORD);
+  await ouvrirFicheFournisseur(page, 'Négoce Essai A71');
   await page.evaluate(() => { window.__faux.refusIbanExact = { code: 'iban_deja_confirme_ailleurs', message: 'Cet IBAN est déjà vérifié pour un autre fournisseur, et aucune facture de ce fournisseur ne le porte : il ne peut pas être vérifié ici. Appelle le fournisseur sur un numéro que tu connais déjà ; l’IBAN se vérifiera depuis une facture de ce fournisseur qui le porte.' }; });
   await verifierIbanDeListe(page, IBAN_A71_FAUX);
   await fenetre(page).locator('[data-action="iban-exact"]').click();
@@ -2370,4 +2401,95 @@ test('A71-3 volet : déjà vérifié pour un autre fournisseur, sans facture : �
   await fenetre(page).locator('[data-action="valider-iban-exact"]').click();
   await expect(fenetre(page).locator('[data-erreur="fenetre"]')).toContainText('aucune facture de ce fournisseur ne le porte');
   await expect(fenetre(page).locator('[data-erreur="fenetre"]')).not.toContainText('iban_deja_confirme_ailleurs');
+});
+
+// ---- A78 (037) : un IBAN vu SEULEMENT sur une facture refusée de ce fournisseur (données inventées). « L'IBAN est exact » est possible avec l'avertissement A78,
+// la porte reçoit raisons_alerte ["facture_refusee"] SANS facture_id (la base choisit la facture refusée). Décision de Jérôme du 30/11 : déjà vérifié pour un autre
+// fournisseur → cliquable avec une SECONDE confirmation qui nomme les deux fournisseurs.
+const IBAN_A78 = 'FR4219907000070000000000780';
+const SIREN_A78 = '111111118';
+const AVERTISSEMENT_A78 = 'Cet IBAN vient seulement d’une facture refusée. Tu l’as vérifié par téléphone auprès du fournisseur ?';
+function optionsA78({ verifieAilleurs = false } = {}) {
+  const lignes = lignesTable();
+  const modele = lignes.find((f) => f.id === 'h2');
+  const refusee = { ...modele, id: 'r78', fournisseur: 'Négoce Essai A78', fournisseur_siren: SIREN_A78, numero: 'NE-78', numero_normalise: 'NE78', iban_normalise: IBAN_A78,
+    extraction: { ...modele.extraction, iban: IBAN_A78, numero: 'NE-78' }, archivee_le: null, motif_refus: 'Montant à revoir.' };
+  return {
+    factures: [...lignes, refusee],
+    fournisseurs: [...FOURNISSEURS, { id: 'fo78', siren: SIREN_A78, nom: 'Négoce Essai A78', statut: 'a_verifier' }],
+    ibans: verifieAilleurs ? [...IBANS, { id: 'ib78', fournisseur_id: 'fo1', siren: SIREN_PP, iban: IBAN_A78, facture_id: null, moyen_verification: 'Appel au numéro connu', confirme_par: 'test@exemple.example', confirme_le: '2026-11-20T08:00:00Z', revoque_le: null, motif_revocation: null }] : IBANS,
+  };
+}
+
+test('A78-7 volet : IBAN vu seulement sur une facture refusée : le bouton du bas, « L’IBAN est exact » possible avec l’avertissement A78 ; Annuler n’envoie rien ; Confirmer → la porte iban_exact avec raisons_alerte ["facture_refusee"], sans facture', async ({ page }, info) => {
+  await ouvrirAppli(page, optionsA78());
+  await ouvrirFicheFournisseur(page, 'Négoce Essai A78');
+  const bouton = fiche(page).locator('[data-action="verifier-iban"]');
+  await expect(bouton).toHaveCount(1);
+  await expect(bouton).toHaveAttribute('data-iban', IBAN_A78);
+  await bouton.click();
+  const f = fenetre(page);
+  await expect(f.locator('[data-action="iban-exact"]')).toBeEnabled();
+  await f.locator('[data-action="iban-exact"]').click();
+  await expect(f.locator('[data-role="avertissement-iban"]')).toContainText(AVERTISSEMENT_A78);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A78-7-avertissement-facture-refusee');
+  // « Annuler » : retour aux deux boutons, rien n'est envoyé.
+  await f.locator('[data-action="annuler-avertissement-iban"]').click();
+  await expect(f.locator('[data-action="iban-exact"]')).toBeVisible();
+  expect(await appelsVers(page, '/action/iban_exact')).toEqual([]);
+  // « Confirmer » : la question, puis l'envoi par la porte, sans facture_id.
+  await f.locator('[data-action="iban-exact"]').click();
+  await f.locator('[data-action="accepter-avertissement-iban"]').click();
+  await f.locator('[data-champ="reponse-iban"]').fill('M. Martin, au numéro de l’annuaire');
+  await f.locator('[data-action="valider-iban-exact"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  const envois = await appelsVers(page, '/action/iban_exact');
+  expect(envois).toHaveLength(1);
+  expect(envois[0]).toMatchObject({ fournisseur_id: 'fo78', iban: IBAN_A78, malgre_alerte: true, raisons_alerte: ['facture_refusee'] });
+  expect(envois[0].reponse).toContain('M. Martin, au numéro de l’annuaire');
+  expect('facture_id' in envois[0]).toBe(false);
+  await expect(fiche(page).locator('.af-iban-montre [data-role="pastille-iban"]')).toHaveText('IBAN vérifié');
+  await capturer(page, info, 'A78-7-iban-verifie');
+});
+
+test('A78-7 volet, cas d’erreur : un refus de la porte est dit en français dans la fenêtre, qui reste ouverte avec la saisie', async ({ page }, info) => {
+  await ouvrirAppli(page, optionsA78());
+  await ouvrirFicheFournisseur(page, 'Négoce Essai A78');
+  await page.evaluate(() => { window.__faux.refusIbanExact = { code: 'facture_obligatoire', message: 'Cet IBAN se vérifie depuis une facture de ce fournisseur qui le porte.' }; });
+  await fiche(page).locator('[data-action="verifier-iban"]').click();
+  const f = fenetre(page);
+  await f.locator('[data-action="iban-exact"]').click();
+  await f.locator('[data-action="accepter-avertissement-iban"]').click();
+  await f.locator('[data-champ="reponse-iban"]').fill('M. Martin, au numéro de l’annuaire');
+  await f.locator('[data-action="valider-iban-exact"]').click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Cet IBAN se vérifie depuis une facture de ce fournisseur qui le porte.');
+  await expect(f.locator('[data-champ="reponse-iban"]')).toHaveValue('M. Martin, au numéro de l’annuaire');
+  await expect(f).not.toContainText('facture_obligatoire');
+  await capturer(page, info, 'A78-7-refus-porte');
+});
+
+test('A78-7 volet, décision de Jérôme du 30/11 : déjà vérifié pour un autre fournisseur ET vu seulement sur une facture refusée : une seconde confirmation qui nomme les deux fournisseurs, puis raisons_alerte ["verifie_ailleurs","facture_refusee"]', async ({ page }, info) => {
+  await ouvrirAppli(page, optionsA78({ verifieAilleurs: true }));
+  await ouvrirFicheFournisseur(page, 'Négoce Essai A78');
+  await fiche(page).locator('[data-action="verifier-iban"]').click();
+  const f = fenetre(page);
+  await expect(f.locator('[data-action="iban-exact"]')).toBeEnabled();
+  await f.locator('[data-action="iban-exact"]').click();
+  await expect(f.locator('[data-role="avertissement-iban"]')).toContainText(AVERTISSEMENT_A78);
+  await f.locator('[data-action="accepter-avertissement-iban"]').click();
+  // La seconde confirmation, seule, avec les mêmes boutons ; rien n'est encore envoyé.
+  await expect(f.locator('[data-role="avertissement-fort-iban"]')).toHaveText('Cet IBAN est déjà vérifié pour Point Q Matériaux. Tu as vérifié par téléphone que Négoce Essai A78 utilise bien ce compte ?');
+  await expect(f.locator('[data-champ="reponse-iban"]')).toHaveCount(0);
+  expect(await appelsVers(page, '/action/iban_exact')).toEqual([]);
+  await capturer(page, info, 'A78-7-seconde-confirmation');
+  await f.locator('[data-action="accepter-avertissement-iban"]').click();
+  await f.locator('[data-champ="reponse-iban"]').fill('M. Martin, au numéro de l’annuaire');
+  await f.locator('[data-action="valider-iban-exact"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  const envois = await appelsVers(page, '/action/iban_exact');
+  expect(envois).toHaveLength(1);
+  expect(envois[0]).toMatchObject({ fournisseur_id: 'fo78', iban: IBAN_A78, malgre_alerte: true });
+  expect([...envois[0].raisons_alerte].sort()).toEqual(['facture_refusee', 'verifie_ailleurs']);
+  expect('facture_id' in envois[0]).toBe(false);
 });

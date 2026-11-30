@@ -825,6 +825,28 @@ try {
     assert.equal(admin(`select count(*) from public.ibans_confirmes where iban = '${iban}' and fournisseur_id = '${i6.four}'`), '0');
     await propre();
   });
+  // ———————————————— A78 (migration 037) : IBAN vu seulement sur une facture REFUSÉE de ce fournisseur. SIREN et IBAN d'essai inventés (banque 19907).
+  await verifier('A78-4 écran : IBAN vu seulement sur une facture refusée → sans l’avertissement 409 facture_obligatoire, n8n 403, puis 200 avec raisons_alerte ["facture_refusee"] (la base note la facture refusée, journal)', async () => {
+    const iban = 'FR4219907000070000000000780';
+    const four = await appel('POST', '/action/creer_fournisseur', NAV('lea'), { siren: '555780006', nom: 'Fournisseur A78-4' });
+    assert.equal(four.statut, 200, JSON.stringify(four.json));
+    const fac = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, { fournisseur: 'Fournisseur A78-4', numero: 'A78-4', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction: { numero: 'A78-4', fournisseur: { siren: '555780006' }, iban } });
+    assert.equal(fac.statut, 201, JSON.stringify(fac.json));
+    const idFacture = fac.json[0].id;
+    const refus = await appel('POST', '/action/refuser_facture', NAV('lea'), { facture_id: idFacture, motif: 'Facture refusée pour l’essai A78-4' });
+    assert.equal(refus.statut, 200, JSON.stringify(refus.json));
+    const corps = { fournisseur_id: four.json.fournisseur_id, iban, reponse: 'M. Martin au 04 00 00 00 78' };
+    const sans = await appel('POST', '/action/iban_exact', NAV('lea'), corps);
+    assert.deepEqual([sans.statut, sans.json.code], [409, 'facture_obligatoire'], JSON.stringify(sans.json));
+    const robot = await appel('POST', '/action/iban_exact', N, { ...corps, malgre_alerte: true, raisons_alerte: ['facture_refusee'] });
+    assert.deepEqual([robot.statut, robot.json.code], [403, 'personne_obligatoire'], JSON.stringify(robot.json));
+    assert.equal(admin(`select count(*) from public.ibans_confirmes where iban = '${iban}'`), '0', 'rien de vérifié avant');
+    const ok = await appel('POST', '/action/iban_exact', NAV('lea'), { ...corps, malgre_alerte: true, raisons_alerte: ['facture_refusee'] });
+    assert.equal(ok.statut, 200, JSON.stringify(ok.json)); // la porte rend { ok: true } ; la ligne est relue ci-dessous
+    assert.equal(admin(`select c.facture_id::text || '|' || c.confirme_par || '|' || (j.apres -> 'malgre_alerte')::text from public.ibans_confirmes c join public.journal_modifications j on j.enregistrement_id = c.id and j.table_nom = 'ibans_confirmes' and j.action = 'confirmer' where c.iban = '${iban}' and c.revoque_le is null`),
+      `${idFacture}|lea@exemple.fr|["facture_refusee"]`);
+    await propre();
+  });
   // Dernière partie : la bascule. fermer_voie_n8n() par psql (compte propriétaire), puis un NOUVEAU gestionnaire (catalogue relu, sans attendre 5 minutes).
   await verifier('A1-8 après fermer_voie_n8n() : fonction hors liste 403, colonne de décision 403, table hors liste 403 ; ajout, relecture, lignes et n8n_executions passent ; /action de n8n encore permis', async () => {
     admin('select public.fermer_voie_n8n()');
