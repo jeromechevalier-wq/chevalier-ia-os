@@ -24,7 +24,7 @@ export const SOUS_COLLECTION_PASSAGES = 'conformite_passages';
 /** Statuts acceptés : les MÊMES clés que STATUTS_CONFORMITE (js/modules/console/conformite-statuts.js), vérifié par un test croisé (K5). */
 export const STATUTS_DEPOT = Object.freeze({
   n8n: Object.freeze(['ok', 'defaut', 'a_verifier', 'injoignable', 'sans_cle', 'partage']),
-  base: Object.freeze(['ok', 'defaut', 'sans_base', 'injoignable']),
+  base: Object.freeze(['ok', 'defaut', 'sans_base', 'injoignable', 'non_verifie']), // non_verifie (A63) : le robot en lecture seule ne peut pas essayer d'écrire
   alerte: Object.freeze(['ok', 'defaut', 'a_verifier', 'sans_base', 'injoignable', 'non_verifie']),
 });
 export const DECLENCHEURS = Object.freeze(['mensuel', 'manuel']);

@@ -118,6 +118,8 @@ test('R14 aucun nom réel : ni adresse e-mail, ni service Cloud Run, ni hôte n8
   for (const f of [...code, WORKFLOW, 'docs/robots.md']) {
     const t = lire(f);
     for (const m of t.matchAll(/\b([a-z0-9-]+\.)+(fr|com|net|org|io|eu|dev|app|cloud)\b/gi)) {
+      // Seule exception (A63, 30/11/2026) : les adresses publiques des API de Google lues par le robot de conformité (rien de propre à Jérôme).
+      if (f === 'scripts/robots/conformite/robot.js' && /^(sqladmin|monitoring)\.googleapis\.com$/i.test(m[0])) continue;
       assert.fail(`${f} : domaine réel « ${m[0]} »`);
     }
   }

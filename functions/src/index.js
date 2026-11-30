@@ -588,7 +588,7 @@ export const consoleConformite = onCall(
 
 // `consoleConformiteRobot` (28/11/2026) : LA seule porte de la Console réservée au robot du mois (exception écrite à « Jérôme seul » et à « lecture seule »,
 // docs/console.md section 13). Invocation publique côté Google, comme `porte` : un `invoker` nommant un compte casserait le déploiement dans les maisons, et un droit
-// donné à la main serait effacé à chaque déploiement. Le contrôle est DANS LE CODE (console/conformite.js) : jeton d'identité Google du compte `robot-conformite`
+// donné à la main serait effacé à chaque déploiement. Le contrôle est DANS LE CODE (console/conformite.js) : jeton d'identité Google du compte `interne-controle-espaces` (A63, 30/11/2026 ; prévu sous le nom `robot-conformite`)
 // (en-tête X-Robot-Jeton, audience = adresse de cette fonction, e-mail vérifié), AVANT toute lecture ; puis inerte hors du CRM (projet lié vide = 404).
 // Déployée aussi dans les maisons (même dossier) : elle n'y fait rien. Absente de l'immeuble (RESERVEES_JEROME). Aucun secret lu.
 let verificateurJeton = null; // google-auth-library chargée seulement au premier appel (rien au chargement du module)
@@ -602,7 +602,7 @@ export const consoleConformiteRobot = onRequest(
   (req, res) => creerPorteRobotConformite({
     verifierJeton: verifierJetonRobot,
     audience: () => adresseFonction('consoleConformiteRobot'),
-    compteRobot: () => compteDeService('robot-conformite'),
+    compteRobot: () => compteDeService('interne-controle-espaces'),
     dbOs,
     ...actionsRobotConformite({ db: dbOs, dbApp, ouvrirBase: ouvrirBaseMaison, projetCourant: projetOuNull, horodatage: () => FieldValue.serverTimestamp() }),
     journal: (e) => process.stdout.write(`${ligneDeJournalRobot(e)}\n`),

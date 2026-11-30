@@ -455,10 +455,12 @@ describe('5 aucune portée ni appel d’envoi Gmail dans le code du serveur ni d
     const trouves = [];
     for (const dossier of DOSSIERS) for (const f of fichiers(dossier)) if (ENVOI_GMAIL.test(readFileSync(join(racine, f), 'utf8'))) trouves.push(f);
     // Seule exception (28/11/2026, brief A4) : les robots GitHub envoient leur e-mail récapitulatif à Jérôme depuis la boîte de Charles, par SMTP.
-    // Un seul fichier envoie (commun/courriel.js), un seul le charge (demo-vocal/robot.js), plus le paquet des robots ; rien côté devis ni serveur.
-    const ROBOTS = ['scripts/robots/commun/courriel.js', 'scripts/robots/demo-vocal/robot.js', 'scripts/robots/package-lock.json', 'scripts/robots/package.json'];
+    // Un seul fichier envoie (commun/courriel.js), un robot par fichier le charge (demo-vocal/robot.js ; conformite/robot.js, A63 du 30/11/2026), plus le paquet
+    // des robots ; rien côté devis ni serveur.
+    const ROBOTS = ['scripts/robots/commun/courriel.js', 'scripts/robots/demo-vocal/robot.js', 'scripts/robots/conformite/robot.js', 'scripts/robots/package-lock.json', 'scripts/robots/package.json'];
     assert.deepEqual(trouves.filter((f) => !ROBOTS.includes(f)), [], `à vérifier : ${trouves.join(', ')}`);
-    assert.ok(!/gmail|googleapis/i.test(ROBOTS.slice(0, 2).map((f) => readFileSync(join(racine, f), 'utf8')).join('\n')), 'les robots n\'utilisent pas l\'API Gmail');
+    assert.ok(!/gmail/i.test(ROBOTS.slice(0, 3).map((f) => readFileSync(join(racine, f), 'utf8')).join('\n')), 'les robots n\'utilisent pas l\'API Gmail');
+    assert.ok(!/googleapis/i.test(ROBOTS.slice(0, 2).map((f) => readFileSync(join(racine, f), 'utf8')).join('\n')));
     // Conditions de l'exception : un seul destinataire (Jérôme), aucune copie, expéditeur = boîte de Charles (réglage SMTP), signé Charles.
     const courriel = readFileSync(join(racine, 'scripts/robots/commun/courriel.js'), 'utf8');
     const appels = [...courriel.matchAll(/sendMail\(\{([\s\S]*?)\}\);/g)];
@@ -466,10 +468,12 @@ describe('5 aucune portée ni appel d’envoi Gmail dans le code du serveur ni d
     const cles = [...appels[0][1].matchAll(/^\s*(\w+)\s*[:,]/gm)].map((m) => m[1]);
     assert.deepEqual(cles, ['from', 'to', 'subject', 'text', 'html', 'attachments']);
     for (const f of fichiers('scripts/robots')) assert.ok(!/\b(cc|bcc|replyTo|reply_to)\s*:/i.test(readFileSync(join(racine, f), 'utf8')), `${f} : copie ou réponse à`);
-    const robot = readFileSync(join(racine, 'scripts/robots/demo-vocal/robot.js'), 'utf8');
-    assert.equal((robot.match(/envoyerCourriel\(/g) || []).length, 1, 'un seul envoi');
-    assert.match(robot, /envoyerCourriel\(\{[^}]*\ba: secrets\.RECAP_DESTINATAIRE\b/);
-    assert.match(readFileSync(join(racine, 'scripts/robots/demo-vocal/rapport.js'), 'utf8'), /Charles, assistant personnel de Jérôme Chevalier/);
+    for (const dossier of ['demo-vocal', 'conformite']) {
+      const robot = readFileSync(join(racine, `scripts/robots/${dossier}/robot.js`), 'utf8');
+      assert.equal((robot.match(/envoyerCourriel\(/g) || []).length, 1, `${dossier} : un seul envoi`);
+      assert.match(robot, /envoyerCourriel\(\{[^}]*\ba: secrets\.RECAP_DESTINATAIRE\b/);
+      assert.match(readFileSync(join(racine, `scripts/robots/${dossier}/rapport.js`), 'utf8'), /Charles, assistant personnel de Jérôme Chevalier/);
+    }
   });
 
   test('5 le seul POST vers n8n part de coeur/n8n-sortie.js et le corps est fixe : action, espace, devisId, demandeId (aucun contenu d’e-mail)', async () => {
