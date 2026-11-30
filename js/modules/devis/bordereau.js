@@ -338,6 +338,7 @@ export async function ouvrirCreationArticle() {
   const champs = { libelle, familleId: famille, type: famille, unite, prixAchat: prix, code, tauxTva: tva, reference, marque };
 
   let identifiant = null;
+  let avertissement = ''; // article créé mais incomplet (mode SQL : un composant refusé) : la fenêtre se ferme et le message reste affiché
   let enCours = false; // deux Entrée rapides ne créent pas deux articles
   async function tenter() {
     if (enCours) return false;
@@ -357,6 +358,13 @@ export async function ouvrirCreationArticle() {
         ...(ouvrage ? editeur.valeurs() : {}),
       });
       const cles = Object.keys(r.erreurs);
+      // Un identifiant AVEC des erreurs : l'article existe déjà (mode SQL, composant refusé après la création). La fenêtre ne doit jamais le recréer :
+      // elle se ferme, et le message dit de le compléter depuis la liste. (En mode Firebase, une erreur rend toujours id: null : rien ne change.)
+      if (cles.length && r.id) {
+        identifiant = r.id;
+        avertissement = Object.values(r.erreurs).join(' ');
+        return true;
+      }
       if (cles.length) {
         for (const cle of cles) {
           const c = champs[cle];
@@ -393,6 +401,7 @@ export async function ouvrirCreationArticle() {
       });
     },
   });
+  if (r && identifiant && avertissement) { toast(avertissement, { type: 'erreur', duree: 12000 }); return identifiant; }
   if (r && identifiant) { toast('Article ajouté'); return identifiant; }
   return null;
 }

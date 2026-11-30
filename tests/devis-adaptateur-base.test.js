@@ -5,7 +5,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { creerAdaptateurCatalogue, MESSAGE_PORTE_PRIX_FORCE, MESSAGE_PORTE_ORDRE, UNITES_BASE_VERS_ECRAN } from '../js/modules/devis/adaptateur-base.js';
+import { creerAdaptateurCatalogue, MESSAGE_PORTE_PRIX_FORCE, MESSAGE_PORTE_ORDRE, UNITES_BASE_VERS_ECRAN, MESSAGE_OUVRAGE_CREE_INCOMPLET, MESSAGE_PORTE_PRIX_FORCE_TYPE, MESSAGE_ECRITURE_PARTIELLE } from '../js/modules/devis/adaptateur-base.js';
 import { sourceCatalogue } from '../js/modules/devis/source-donnees.js';
 import { reglagesDevis, UNITES_PROPOSEES } from '../js/modules/devis/articles.js';
 import { remplirComptesMaison, viderComptesMaison } from '../js/os/comptes-maison.js';
@@ -454,5 +454,126 @@ describe('SC : corrections de l\'adaptateur (PR 3)', () => {
     assert.ok(!JSON.stringify(avertissements).includes('Article '), 'avertissement sans donnée');
     const normal = await monter();
     assert.equal(normal.etat.catalogueIncomplet, false);
+  });
+});
+
+// Corrections après la relecture de la PR 866 (30/11/2026) : un test par point, son nom commence par le numéro du point.
+describe('Corrections du mode SQL après relecture (PR 866)', () => {
+  /** Porte qu'on peut retenir : chaque lecture de familles attend qu'on la libère (pour croiser les lectures). */
+  function porteRetenue(porte) {
+    const enAttente = [];
+    let enVol = 0;
+    let maxEnVol = 0;
+    const appeler = async (demande) => {
+      if (demande.action === 'lister_familles') {
+        enVol += 1; maxEnVol = Math.max(maxEnVol, enVol);
+        await new Promise((ok) => enAttente.push(ok));
+        try { return await porte.appeler(demande); } finally { enVol -= 1; }
+      }
+      return porte.appeler(demande);
+    };
+    const liberer = async () => { while (!enAttente.length) await new Promise((r) => setTimeout(r, 0)); enAttente.shift()(); };
+    return { appeler, liberer, maxEnVol: () => maxEnVol, enAttente };
+  }
+  const lectures = (appels) => appels.filter((a) => a.action === 'lister_familles').length;
+
+  test('1 ouvrage créé mais composant refusé : l\'id est rendu avec le message « créé, à compléter depuis la liste » (même au premier composant) ; la fenêtre ne recrée jamais l\'article', async () => {
+    const { porte, ad, etat } = await monter();
+    porte.refuser('ajouter_composant', { ok: false, erreurs: { general: 'Cet article a été modifié entre-temps : recharge-le.' } });
+    const r = await ad.creerArticle({ libelle: 'Pose câble', unite: 'u', familleId: 'famille-3', composants: [{ articleId: U(11), quantite: 2 }, { articleId: U(12), quantite: 1 }] });
+    assert.ok(r.id, 'l\'article existe : son id est rendu');
+    assert.equal(r.erreurs.composants, `Cet article a été modifié entre-temps : recharge-le. ${MESSAGE_OUVRAGE_CREE_INCOMPLET}`);
+    assert.ok(!r.erreurs.composants.includes(MESSAGE_ECRITURE_PARTIELLE));
+    assert.deepEqual(ecritures(porte.appels).map((x) => x.action), ['creer_article', 'ajouter_composant']);
+    assert.ok(etat.articles.some((a) => a.id === r.id), 'l\'article créé est dans la liste relue');
+    // Deuxième composant refusé : même message (le premier est écrit).
+    const deux = await monter();
+    let n = 0;
+    const appeler = deux.porte.appeler;
+    const ad2 = creerAdaptateurCatalogue({ appeler: async (d) => (d.action === 'ajouter_composant' && ++n === 2 ? { ok: false, erreurs: { composants: 'Refus du serveur.' } } : appeler(d)), etat: deux.etat });
+    await ad2.charger();
+    const r2 = await ad2.creerArticle({ libelle: 'Pose gaine', unite: 'u', familleId: 'famille-3', composants: [{ articleId: U(11), quantite: 2 }, { articleId: U(12), quantite: 1 }] });
+    assert.ok(r2.id);
+    assert.equal(r2.erreurs.composants, `Refus du serveur. ${MESSAGE_OUVRAGE_CREE_INCOMPLET}`);
+    // La fenêtre « Ajouter un article » : un id avec des erreurs = article déjà créé → fermeture et message, jamais un second creer_article.
+    const b = sansCommentaires(lire('js/modules/devis/bordereau.js'));
+    assert.match(b, /if \(cles\.length && r\.id\) \{\s*identifiant = r\.id;\s*avertissement = Object\.values\(r\.erreurs\)\.join\(' '\);\s*return true;\s*\}/);
+    assert.match(b, /if \(r && identifiant && avertissement\) \{ toast\(avertissement, \{ type: 'erreur'/);
+  });
+
+  test('2 après l\'arrêt du module : une lecture encore en route n\'écrit plus rien dans etat ni ne prévient ; le démarrage en échec non plus', async () => {
+    const porte = faussePorte();
+    const retenue = porteRetenue(porte);
+    const etat = { articles: [{ id: 'vide-apres-arret' }], familles: [], reglages: reglagesDevis(null), pret: false };
+    let actif = true;
+    let notifications = 0;
+    const ad = creerAdaptateurCatalogue({ appeler: retenue.appeler, etat, notifier: () => { notifications += 1; }, estActif: () => actif });
+    const lecture = ad.charger();
+    actif = false; // arreter() pendant la lecture
+    await retenue.liberer();
+    await lecture;
+    assert.deepEqual(etat.articles, [{ id: 'vide-apres-arret' }]);
+    assert.equal(etat.pret, false);
+    assert.equal(etat.usages, undefined);
+    assert.equal(notifications, 0);
+    // Lecture en échec après l'arrêt : pas d'erreurLecture posée.
+    const etat2 = { articles: [], familles: [], reglages: reglagesDevis(null), pret: false };
+    let actif2 = true;
+    const ad2 = creerAdaptateurCatalogue({ appeler: async () => { actif2 = false; throw Object.assign(new Error('x'), { code: 'functions/unavailable' }); }, etat: etat2, estActif: () => actif2 });
+    await ad2.charger();
+    assert.equal(etat2.erreurLecture, undefined);
+    assert.equal(etat2.pret, false);
+    // donnees.js : la génération est passée à l'adaptateur, et le .catch du démarrage la vérifie avant d'écrire.
+    const d = sansCommentaires(lire('js/modules/devis/donnees.js'));
+    assert.match(d, /const actif = \(\) => generation === generationBase;/);
+    assert.match(d, /estActif: actif/);
+    assert.match(d, /catalogueBase\.catch\(\(e\) => \{\s*if \(generation !== generationBase\) return;/);
+  });
+
+  test('3 relectures sérialisées : jamais deux lectures en même temps ; des demandes pendant une lecture en font refaire UNE seule après, et chacune attend la relecture', async () => {
+    const porte = faussePorte();
+    const retenue = porteRetenue(porte);
+    const etat = { articles: [], familles: [], reglages: reglagesDevis(null), pret: false };
+    const ad = creerAdaptateurCatalogue({ appeler: retenue.appeler, etat });
+    const p1 = ad.charger();
+    const p2 = ad.charger();
+    const p3 = ad.charger();
+    assert.equal(p2, p1); assert.equal(p3, p1);
+    // Une écriture arrive pendant la première lecture : la seconde lecture la voit.
+    porte.etatPorte.articles.push({ id: U(30), libelle: 'Arrivé pendant la lecture', code: '', unite: 'u', prixAchat: '100', type: 'type01', familleId: U(1), actif: true, modifieLe: D(30) });
+    await retenue.liberer();
+    await retenue.liberer();
+    await p1;
+    assert.equal(lectures(porte.appels), 2, 'une lecture, puis UNE seule relecture pour les deux demandes');
+    assert.equal(retenue.maxEnVol(), 1, 'jamais deux lectures qui se croisent');
+    assert.ok(etat.articles.some((a) => a.id === U(30)));
+    // Ensuite, une nouvelle demande relance une lecture normale.
+    const p4 = ad.charger();
+    assert.notEqual(p4, p1);
+    await retenue.liberer();
+    await p4;
+    assert.equal(lectures(porte.appels), 3);
+  });
+
+  test('4 ouvrage à prix forcé qui quitte le type « ouvrage » : le bon message (pas « Laisse le champ vide »), sous le champ touché, rien n\'est écrit', async () => {
+    const { porte, ad } = await monter();
+    porte.etatPorte.articles.find((a) => a.id === U(20)).prixVenteForce = '100';
+    await ad.charger();
+    porte.appels.length = 0;
+    const m = await ad.majArticle(U(20), { familleId: 'famille-1', prixAchat: '100' });
+    assert.deepEqual(m.erreurs, { familleId: MESSAGE_PORTE_PRIX_FORCE_TYPE });
+    assert.ok(!MESSAGE_PORTE_PRIX_FORCE_TYPE.includes('Laisse le champ vide'));
+    const t = await ad.majArticle(U(20), { familleId: 'famille-1-8', type: 'fourniture', prixAchat: '100' });
+    assert.deepEqual(t.erreurs, { familleId: MESSAGE_PORTE_PRIX_FORCE_TYPE }, 'une sous-famille de Fournitures, type donné aussi : même message');
+    // Changer le prix forcé lui-même garde le message d'avant.
+    const f = await ad.majArticle(U(20), { prixVenteForce: '120' });
+    assert.deepEqual(f.erreurs, { prixVenteForce: MESSAGE_PORTE_PRIX_FORCE });
+    assert.deepEqual(ecritures(porte.appels), []);
+  });
+
+  test('5 doc des limites du mode SQL : prix forcé pas posable à la création ; « Essayer une phrase » du Vocabulaire classe sans le compteur d\'utilisation', () => {
+    const doc = lire('docs/activer-desactiver-modules.md');
+    assert.match(doc, /1\. Prix de vente forcé d'un ouvrage : lu et affiché, ni modifiable ni posable à la création/);
+    assert.match(doc, /8\. Colonne et tri « Utilisation » : « — » ; écran Vocabulaire, « Essayer une phrase » classe les articles sans le compteur d'utilisation/);
   });
 });
