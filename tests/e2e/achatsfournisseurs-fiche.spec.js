@@ -325,3 +325,95 @@ test('A67-4 cas d’erreur : une adresse de fiche inconnue revient à la liste a
   await expect.poll(() => adresse(page)).toBe(`#/${ROUTE}`);
   await capturer67(page, info, '4-adresse-inconnue');
 });
+
+// ---- A78 (a) : UN SEUL bouton « J'ai vérifié / J'ai appelé » dans la fiche, en bas, pour l'IBAN le plus à risque ; aucun bouton si tous les IBAN sont vérifiés
+// ou s'il n'y a pas d'IBAN. Réponse 1 de Jérôme du 30/11 : « L'IBAN est faux » d'un IBAN vérifié reste dans la fiche, une seule fois (sous la ligne IBAN).
+test('A-9 (A78) fiche : un seul bouton « J’ai vérifié / J’ai appelé », pour l’IBAN le plus à risque ; « L’IBAN est faux » de l’IBAN vérifié dans le détail', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await nom(page, 'Quincaillerie Fictive').click();
+  const boutons = fiche(page).locator('[data-action="verifier-iban"]');
+  await expect(boutons).toHaveCount(1);
+  await expect(boutons).toHaveAttribute('data-iban', IBAN_BE); // l'IBAN de la facture à valider, pas l'IBAN vérifié montré
+  await expect(fiche(page).locator('.af-iban-montre')).toHaveAttribute('data-iban', IBAN_NL);
+  await expect(fiche(page).locator('[data-role="iban-faux-fiche"]')).toBeHidden(); // replié : la ligne d'avant
+  await fiche(page).locator('[data-action="autres-iban"]').click();
+  await expect(fiche(page).locator('[data-role="iban-faux-fiche"] [data-action="iban-faux-fiche"]')).toBeVisible();
+  await expect(fiche(page).locator('[data-action="iban-faux-fiche"]')).toHaveCount(1);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A-9-un-seul-bouton');
+});
+
+test('A-9 (A78) fiche : tous les IBAN vérifiés → aucun bouton « J’ai vérifié / J’ai appelé » ; « L’IBAN est faux » directement sous la ligne et il ouvre la question', async ({ page }, info) => {
+  const j = jeu();
+  j.factures = j.factures.map((f) => (f.id === 'fa-4' ? { ...f, iban_normalise: null } : f));
+  j.file = j.file.map((l) => (l.fournisseur_id === 'f-quinc' ? { ...l, iban: IBAN_NL } : l));
+  await poserBase(page, j);
+  await ouvrir(page);
+  await nom(page, 'Quincaillerie Fictive').click();
+  await expect(fiche(page).locator('.af-iban-montre')).toHaveAttribute('data-etat', 'verifie');
+  await expect(fiche(page).locator('[data-action="verifier-iban"]')).toHaveCount(0);
+  const faux = fiche(page).locator('[data-action="iban-faux-fiche"]');
+  await expect(faux).toBeVisible();
+  await capturer(page, info, 'A-9-tous-verifies');
+  await faux.click();
+  await expect(fenetre(page)).toContainText('Pourquoi cet IBAN est-il faux ?');
+  await fenetre(page).locator('[data-action="retour-iban"]').click();
+  await expect(fenetre(page).locator('[data-action="iban-exact"]')).toBeDisabled();
+  expect(await appelsPorte(page)).toEqual([]);
+});
+
+test('A-9 (A78) fiche, cas vide : sans IBAN, ni bouton « J’ai vérifié / J’ai appelé » ni « L’IBAN est faux »', async ({ page }, info) => {
+  const j = jeu();
+  j.factures = j.factures.map((f) => (f.id === 'fa-1' ? { ...f, iban_normalise: null } : f));
+  j.file = j.file.map((l) => (l.fournisseur_id === 'f-aciers' ? { ...l, iban: null } : l));
+  await poserBase(page, j);
+  await ouvrir(page);
+  await nom(page, 'Aciers Exemple').click();
+  await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Aciers Exemple');
+  await expect(fiche(page).locator('[data-action="verifier-iban"]')).toHaveCount(0);
+  await expect(fiche(page).locator('[data-action="iban-faux-fiche"]')).toHaveCount(0);
+  await capturer(page, info, 'A-9-sans-iban');
+});
+
+// ---- Relecture Fable PR 865. B1 : le bouton du bas ne vise jamais un IBAN sans geste possible (IBAN illisible) s'il existe un IBAN vérifiable.
+// N1 (« ne jamais perdre une fonctionnalité ») : chaque IBAN vérifié garde son « L'IBAN est faux », une fois par IBAN.
+test('A-9 B1 (relecture Fable PR 865) fiche : IBAN illisible + IBAN à vérifier : le seul bouton vise l’IBAN à vérifier, et « L’IBAN est exact » y est possible', async ({ page }, info) => {
+  const j = jeu();
+  j.factures.push({ id: 'fa-5', fournisseur_siren: '900000001', iban_normalise: 'FR761234', email_expediteur: null, statut: 'a_valider', date_facture: '2026-11-23', created_at: '2026-11-23T09:00:00Z', etablissement_id: null, extraction: null });
+  await poserBase(page, j);
+  await ouvrir(page);
+  await nom(page, 'Aciers Exemple').click();
+  await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Aciers Exemple');
+  await expect(fiche(page).locator('[data-iban="FR761234"]').first()).toBeAttached(); // l'IBAN illisible est bien dans la fiche
+  const bouton = fiche(page).locator('[data-action="verifier-iban"]');
+  await expect(bouton).toHaveCount(1);
+  await expect(bouton).toHaveAttribute('data-iban', IBAN);
+  await capturer(page, info, 'A-9-B1-illisible-et-a-verifier');
+  await bouton.click();
+  await expect(fenetre(page).locator('[data-role="iban-complet"]')).toHaveText('FR76 3000 6000 0112 3456 7890 189');
+  await expect(fenetre(page).locator('[data-action="iban-exact"]')).toBeEnabled();
+});
+
+test('A-9 N1 (relecture Fable PR 865) fiche : deux IBAN vérifiés : chacun garde « L’IBAN est faux » (une fois par IBAN), qui ouvre sa question', async ({ page }, info) => {
+  const j = jeu();
+  j.confirmations.push({ id: 'ic-3', fournisseur_id: 'f-quinc', siren: '900000004', iban: IBAN_BE, facture_id: 'fa-4', moyen_verification: 'Appel au numéro connu', confirme_par: 'a@b.fr', confirme_le: '2026-11-15T10:00:00Z', revoque_le: null, motif_revocation: null });
+  await poserBase(page, j);
+  await ouvrir(page);
+  await nom(page, 'Quincaillerie Fictive').click();
+  await expect(fiche(page).locator('.af-iban-montre')).toHaveAttribute('data-etat', 'verifie');
+  const montre = await fiche(page).locator('.af-iban-montre').getAttribute('data-iban');
+  const autre = montre === IBAN_BE ? IBAN_NL : IBAN_BE;
+  await fiche(page).locator('[data-action="autres-iban"]').click();
+  const ligneAutre = fiche(page).locator(`[data-role="ibans-fournisseur"] li[data-iban="${autre}"]`);
+  await expect(ligneAutre).toHaveAttribute('data-etat', 'verifie');
+  await expect(fiche(page).locator('[data-action="iban-faux-fiche"]')).toHaveCount(2);
+  await expect(fiche(page).locator(`[data-action="iban-faux-fiche"][data-iban="${montre}"]`)).toHaveCount(1);
+  await expect(ligneAutre.locator('[data-action="iban-faux-fiche"]')).toHaveCount(1);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A-9-N1-deux-ibans-verifies');
+  await ligneAutre.locator('[data-action="iban-faux-fiche"]').click();
+  await expect(fenetre(page)).toContainText('Pourquoi cet IBAN est-il faux ?');
+  await expect(fenetre(page).locator('[data-role="iban-complet"]')).toHaveText(autre.replace(/(.{4})/g, '$1 ').trim());
+  expect(await appelsPorte(page)).toEqual([]);
+});

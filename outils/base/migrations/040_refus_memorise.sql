@@ -1,6 +1,6 @@
 -- 040 : un refus de suggestion est MÉMORISÉ, l'IA ne repropose plus la même paire (Achats, Articles, décision de Jérôme du 30/11/2026).
 -- PLAN : pas encore appliquée. À installer APRÈS 038.
--- Numéro 040 : 037 (A78) et 039 (vue rapide du « Poids € ») sont réservés par d'autres chantiers.
+-- Numéro 040 : 037 (A78) et 039 (vues rapides des prix et du « Poids € ») viennent d’autres chantiers.
 --
 -- La décision RENVERSE A57 du 29/11/2026 (030 : « un refus ne laisse aucune trace »). Les mots de Jérôme : « l'IA proposera toujours le même choix ».
 --   - Quand une personne refuse une suggestion de l'IA, la base retient la PAIRE refusée (article du fournisseur, article de référence), avec qui

@@ -917,6 +917,32 @@ test('A71-3 IBAN saisi déjà vérifié pour un autre fournisseur, sans facture 
   expect((await requetes(page)).filter((r) => r.chemin.startsWith('/action/'))).toEqual([]);
 });
 
+// ---- A78 (037) : un IBAN vu SEULEMENT sur une facture refusée (vue `fournisseurs_a_verifier` : vu_seulement_sur_refusee, aucune facture à confirmer). Données inventées.
+test('A78-8 tableau : IBAN vu seulement sur une facture refusée : « L’IBAN est exact » possible avec l’avertissement A78, puis la porte iban_exact avec raisons_alerte ["facture_refusee"], sans facture', async ({ page }, info) => {
+  const jeu = jeuDemo();
+  jeu.file = jeu.file.map((l) => (l.fournisseur_id === 'f-aciers' ? { ...l, vu_seulement_sur_refusee: true, facture_a_confirmer: null } : l));
+  await poserBase(page, jeu);
+  await ouvrir(page);
+  await ligne(page, 'f-aciers').locator('[data-action="verifier-iban"]').click();
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre.locator('[data-action="iban-exact"]')).toBeEnabled();
+  await fenetre.locator('[data-action="iban-exact"]').click();
+  await expect(fenetre.locator('[data-role="avertissement-iban"]')).toContainText('Cet IBAN vient seulement d’une facture refusée. Tu l’as vérifié par téléphone auprès du fournisseur ?');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A78-8-tableau-facture-refusee');
+  expect((await requetes(page)).filter((r) => r.chemin.startsWith('/action/'))).toEqual([]);
+  await fenetre.locator('[data-action="accepter-avertissement-iban"]').click();
+  await fenetre.locator('[data-champ="reponse-iban"]').fill('M. Martin, comptable, au numéro de l’annuaire');
+  await fenetre.locator('[data-action="valider-iban-exact"]').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const envois = (await requetes(page)).filter((r) => r.chemin.startsWith('/action/'));
+  expect(envois.map((r) => r.chemin)).toEqual(['/action/iban_exact']);
+  expect(envois[0].corps).toMatchObject({ fournisseur_id: 'f-aciers', iban: IBAN, malgre_alerte: true, raisons_alerte: ['facture_refusee'] });
+  expect(envois[0].corps.reponse).toContain('M. Martin, comptable, au numéro de l’annuaire');
+  expect('facture_id' in envois[0].corps).toBe(false);
+  expect(await horsPorte(page)).toEqual([]);
+});
+
 // 30/11/2026 (Jérôme) : plus de paragraphe d'explication sous le titre, une icône ⓘ juste après le titre ; texte court (20 mots au plus), au survol, au focus clavier et au toucher.
 test('I30-2 Fournisseurs : l’icône ⓘ après le titre porte un texte court, lisible au focus et au toucher', async ({ page }, info) => {
   await poserBase(page);

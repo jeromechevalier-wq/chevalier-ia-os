@@ -2,7 +2,7 @@
 // calculé par LA fonction commune `etatIban` (js/modules/achatsfactures/controles.js), avec les mots du lexique IBAN de docs/consignes-ui.md.
 // « IBAN vérifié » ne veut JAMAIS dire « fournisseur sûr » : une vérification dit seulement qu'une personne a vérifié cet IBAN pour ce fournisseur.
 import { ETATS_IBAN, etatIban, ibanValide, normaliserIban } from '../achatsfactures/controles.js';
-import { aVerifier, cibleIban } from '../achatscommun/gestes-iban.js';
+import { aVerifier, cibleIban, nomVerifieAilleurs } from '../achatscommun/gestes-iban.js';
 import { etatAvecBase, etatBaseConnu } from '../achatscommun/ibans-saisis.js';
 
 export { ibanValide, normaliserIban };
@@ -54,12 +54,14 @@ const cleCouple = (fournisseurId, iban) => `${fournisseurId}|${normaliserIban(ib
  * Ligne : { cle, fournisseurId, nom, siren, iban, etat, code, raison, nbFactures (null si l'IBAN n'est connu que par une vérification ou une déclaration),
  *           derniere (dernière facture), vuLe (le plus récent : facture, vérification ou déclaration), verifieLe (vérification active), factureId, verificationId }.
  * `verifications` : TOUTES les vérifications lues (celles des autres fournisseurs servent à dire « vérifié pour un autre fournisseur »). `faux` : les IBAN déclarés faux.
+ * A78 (037) : `surRefusee` (la vue dit `vu_seulement_sur_refusee` et aucune facture à vérifier n'existe pour ce couple), `fauxAilleurs` (en plus, déclaré faux pour un
+ * AUTRE SIREN) et `nomAilleurs` (le nom du fournisseur pour qui il est déjà vérifié, ou null) : la fenêtre en tire ses avertissements.
  */
 export function lignesIban(file, verifications, faux = [], saisis = []) {
   const couples = new Map();
   const ajouter = (fournisseurId, siren, nom, iban) => {
     const k = cleCouple(fournisseurId, iban);
-    if (!couples.has(k)) couples.set(k, { cle: k, fournisseurId, siren, nom: nom ?? null, iban: normaliserIban(iban) ?? iban, nbFactures: null, derniere: null, vuLe: null, factureId: null, vuAilleurs: false, saisi: false, saisies: [] });
+    if (!couples.has(k)) couples.set(k, { cle: k, fournisseurId, siren, nom: nom ?? null, iban: normaliserIban(iban) ?? iban, nbFactures: null, derniere: null, vuLe: null, factureId: null, vuAilleurs: false, saisi: false, saisies: [], refusee: false });
     const c = couples.get(k);
     if (!c.nom && nom) c.nom = nom;
     return c;
@@ -71,6 +73,7 @@ export function lignesIban(file, verifications, faux = [], saisis = []) {
     c.vuLe = plusRecente(c.vuLe, l.derniere_facture_le);
     if (!c.factureId && l.facture_a_confirmer) c.factureId = l.facture_a_confirmer;
     if (l.vu_chez_autre_siren) c.vuAilleurs = true;
+    if (l.vu_seulement_sur_refusee === true) c.refusee = true; // A78
   }
   for (const v of verifications ?? []) {
     const c = ajouter(v.fournisseur_id, v.siren, v.nom, v.iban);
@@ -99,10 +102,13 @@ export function lignesIban(file, verifications, faux = [], saisis = []) {
     // A71 (033) : si la base a écrit l'état de cet IBAN saisi (vue v_ibans_saisis_etat), on ne le recalcule pas : on prend le sien (etatAvecBase).
     if (c.saisi && c.nbFactures === null && !etatBaseConnu(c.saisies) && [...(sirensParIban.get(c.iban) ?? [])].some((s) => s && s !== c.siren)) c.vuAilleurs = true;
   }
-  return [...couples.values()].map(({ vuAilleurs, saisies, ...c }) => {
+  return [...couples.values()].map(({ vuAilleurs, saisies, refusee, ...c }) => {
     const calcule = etatIban({ iban: c.iban, siren: c.siren, verifications, faux, vuAilleurs });
     const e = c.saisi && etatBaseConnu(saisies) ? etatAvecBase(calcule, saisies) : calcule;
-    return { ...c, etat: e.etat, code: e.code, raison: e.raison, verifieLe: e.verification?.confirme_le ?? null, verificationId: e.verification?.id ?? null };
+    const surRefusee = refusee && !c.factureId; // A78
+    return { ...c, etat: e.etat, code: e.code, raison: e.raison, verifieLe: e.verification?.confirme_le ?? null, verificationId: e.verification?.id ?? null,
+      surRefusee, fauxAilleurs: surRefusee && (faux ?? []).some((d) => normaliserIban(d.iban) === c.iban && d.siren !== c.siren),
+      nomAilleurs: e.code === 'verifie_ailleurs' ? nomVerifieAilleurs(c.iban, c.siren, verifications) : null };
   });
 }
 

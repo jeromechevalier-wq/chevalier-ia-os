@@ -69,14 +69,19 @@ export const MESSAGES_IBAN = Object.freeze({
   facture_obligatoire: [409, 'Cet IBAN a été lu sur une facture : il se vérifie depuis cette facture.'],
   // Relecture Fable PR 831 : sans facture, seule une personne (rôle porte) vérifie un IBAN ; jamais n8n.
   sans_facture_personne_seulement: [403, 'Un IBAN sans facture ne se vérifie que par une personne.'],
+  // A78 (037) : un avertissement que la base ne connaît pas encore (la porte et l'écran sont en ligne, la migration pas encore installée) : dit en français.
+  raison_alerte_inconnue: [409, 'Ce geste n’est pas encore possible avec cette base : réessaie plus tard.'],
 });
 /**
  * A71 (033) : « L'IBAN est exact » SANS facture sur un IBAN déjà vérifié pour un autre fournisseur : la base refuse (iban_deja_confirme_ailleurs), même
  * avec l'avertissement accepté. La phrase dit POURQUOI (aucune facture de ce fournisseur ne porte cet IBAN), la même que l'écran (gestes-iban.js, RAISON_AILLEURS_SANS_FACTURE).
  */
 export const MESSAGE_AILLEURS_SANS_FACTURE = 'Cet IBAN est déjà vérifié pour un autre fournisseur, et aucune facture de ce fournisseur ne le porte : il ne peut pas être vérifié ici. Appelle le fournisseur sur un numéro que tu connais déjà ; l’IBAN se vérifiera depuis une facture de ce fournisseur qui le porte.';
-/** A71 (033) : les avertissements qu'une personne peut accepter avant « L'IBAN est exact » (raisons_alerte ; la base les contrôle aussi). */
-export const RAISONS_ALERTE = Object.freeze(['cle_fausse', 'verifie_ailleurs', 'faux_ailleurs']);
+/**
+ * A71 (033) : les avertissements qu'une personne peut accepter avant « L'IBAN est exact » (raisons_alerte ; la base les contrôle aussi).
+ * A78 (037) : « facture_refusee » : l'IBAN n'est vu que sur une facture refusée de ce fournisseur ; la base cherche elle-même cette facture (aucun facture_id envoyé).
+ */
+export const RAISONS_ALERTE = Object.freeze(['cle_fausse', 'verifie_ailleurs', 'faux_ailleurs', 'facture_refusee']);
 /** A48 et A49 (028) : saisir un IBAN à la main, créer un fournisseur avant sa première facture. Mots proposés (à valider par Jérôme). */
 export const MESSAGE_FOURNISSEUR_EXISTE = 'Ce fournisseur existe déjà (même SIREN) : ouvre sa fiche.';
 export const MESSAGES_CREATION = Object.freeze({
@@ -195,7 +200,7 @@ export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
  * 'texte' (3 à 500 caractères après les espaces du bord : la base refait le contrôle), 'texte?' (absent, null ou 'texte'), 'court' / 'court?' (200 caractères au plus),
  * 'adresse?' (300 au plus, comme n8n), 'nombre?' (nombre fini), 'date?' (AAAA-MM-JJ qui existe), 'coefficient' (nombre fini de 0,000001 à 1 000 000, jamais un texte),
  * 'alertes' (absentes, ou 20 objets { code, niveau orange | rouge, message } au plus), 'uuids' (A43 b : 1 à 200 uuid sans doublon), 'champs' (A18), 'champs_libres' (modifier_chantier),
- * 'booleen?' (absent, null, true ou false ; jamais un texte), 'raisons?' (A31 : absent, null, ou 1 à 3 codes distincts parmi RAISONS_ALERTE : cle_fausse, verifie_ailleurs et, depuis A71, faux_ailleurs). `malgre` (A31) : la fonction appelée, et ses arguments en plus, quand la demande porte
+ * 'booleen?' (absent, null, true ou false ; jamais un texte), 'raisons?' (A31 : absent, null, ou 1 à 4 codes distincts parmi RAISONS_ALERTE : cle_fausse, verifie_ailleurs, depuis A71 faux_ailleurs et, depuis A78, facture_refusee). `malgre` (A31) : la fonction appelée, et ses arguments en plus, quand la demande porte
  * `malgre_alerte: true`.
  * `obligatoires` (A66) : { clé: code } : une clé 'uuid?' pour la forme mais exigée par l'action, refusée avant la base avec ce code si elle est absente ou null.
  * `personne: true` : refusée à n8n avant la base. `rend` : le nom de l'identifiant créé (une valeur), ou { nom rendu: [colonne, 'uuid' | 'booleen'] } (une ligne).
@@ -216,6 +221,8 @@ const DEFINITIONS = Object.freeze({
     // A48 (028) : la facture devient facultative, SEULEMENT pour un IBAN saisi à la main (la base refuse sinon : facture_obligatoire).
     // A31 (024) : « malgré l'alerte » passe par confirmer_iban_alerte. A71 (033) : sans facture aussi, pour un IBAN saisi déclaré faux pour un autre
     // fournisseur (raison « faux_ailleurs ») ; « déjà vérifié pour un autre fournisseur » sans facture reste refusé.
+    // A78 (037) : sans facture aussi, pour un IBAN vu seulement sur une facture refusée de ce fournisseur (raison « facture_refusee ») : la base trouve et note
+    // cette facture ; là, « déjà vérifié pour un autre fournisseur » passe avec « verifie_ailleurs » accepté (décision de Jérôme du 30/11/2026).
     cles: Object.freeze({ fournisseur_id: 'uuid', iban: 'iban', facture_id: 'uuid?', reponse: 'texte', malgre_alerte: 'booleen?', raisons_alerte: 'raisons?' }),
     args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_iban: d.iban, p_facture_id: d.facture_id ?? null, p_moyen: d.reponse }),
     malgre: Object.freeze({ fonction: 'confirmer_iban_alerte', args: (d) => ({ p_raisons_vues: d.raisons_alerte ?? [] }) }),

@@ -147,3 +147,53 @@ describe('A71 la fiche commune lit l’état d’un IBAN saisi écrit par la bas
     assert.equal(fiche([saisie()], autre).montre.etat, 'suspect', 'sans 033 : le calcul d’avant');
   });
 });
+
+// A78 (30/11/2026) : les boutons IBAN de la fiche, une seule fois chacun. (a) « J'ai vérifié / J'ai appelé » en bas, seulement s'il y a un IBAN à vérifier ou suspect
+// (le plus à risque) ; réponse 1 de Jérôme : « L'IBAN est faux » sur l'IBAN vérifié montré, dans le détail ; (b) le détail ne répète pas l'IBAN montré.
+describe('A-9 / B-10 (A78) : les règles des boutons et du détail de la ligne IBAN', () => {
+  const x = (iban, etat) => ({ iban, etat });
+  const fo = (ibans, montre = ibans[0] ?? null, ibansLus = true) => ({ ibansLus, ibans, montre });
+  test('A-9 un IBAN à vérifier ou suspect : le bouton vise le plus à risque (le premier de fo.ibans) ; tous vérifiés, faux ou anciens, aucun IBAN, non lus : pas de bouton', () => {
+    const s = x('S', 'suspect'); const a = x('A', 'a_verifier'); const v = x('V', 'verifie');
+    assert.equal(commun.ibanDuBouton(fo([s, a, v], v)), s);
+    assert.equal(commun.ibanDuBouton(fo([a, v], v)), a);
+    assert.equal(commun.ibanDuBouton(fo([v, x('F', 'faux'), x('O', 'ancien')], v)), null);
+    assert.equal(commun.ibanDuBouton(fo([], null)), null);
+    assert.equal(commun.ibanDuBouton(fo([a], a, false)), null);
+  });
+  test('A-9 « L’IBAN est faux » (réponse 1 de Jérôme) : l’IBAN montré quand il est vérifié, sinon rien ; jamais sur une lecture incomplète', () => {
+    const v = x('V', 'verifie');
+    assert.equal(commun.ibanFauxDeLaFiche(fo([x('A', 'a_verifier'), v], v)), v);
+    assert.equal(commun.ibanFauxDeLaFiche(fo([v], v)), v);
+    assert.equal(commun.ibanFauxDeLaFiche(fo([x('A', 'a_verifier')])), null);
+    assert.equal(commun.ibanFauxDeLaFiche(fo([v], v, false)), null);
+  });
+  test('B-10 le détail déplié ne contient que les AUTRES IBAN (N lignes pour « + N autres »)', () => {
+    const v = x('V', 'verifie'); const a = x('A', 'a_verifier'); const o = x('O', 'ancien');
+    assert.deepEqual(commun.autresIbans(fo([a, o, v], v)), [a, o]);
+    assert.deepEqual(commun.autresIbans(fo([v], v)), []);
+    assert.deepEqual(commun.autresIbans(fo([], null)), []);
+  });
+});
+
+// Relecture Fable PR 865 (B1) : le bouton du bas vise le premier IBAN « à risque » sur lequel un geste est possible (jamais une impasse qui cache un IBAN vérifiable).
+describe('A-9 B1 (relecture Fable PR 865) : le bouton du bas ne vise jamais un IBAN sans geste possible s’il en existe un autre', async () => {
+  const g = await import('../js/modules/achatscommun/gestes-iban.js');
+  const VALIDE = 'FR7630006000011234567890189';
+  const AUTRE = 'NL91ABNA0417164300';
+  const ligne = (o) => ({ code: null, raison: null, factureId: null, verificationId: null, saisi: false, surRefusee: false, ...o });
+  const fiche = (ibans) => ({ id: 'fo', nom: 'Fournisseur fictif', siren: '900000001', ibansLus: true, ibans, montre: ibans[ibans.length - 1] });
+  test('A-9 B1 IBAN illisible (suspect, rangé d’abord) + IBAN à vérifier sur une facture : le bouton vise l’IBAN à vérifier', () => {
+    const illisible = ligne({ iban: 'XX00', etat: 'suspect', code: 'invalide', raison: 'Cet IBAN n’est pas lisible' });
+    const aVerifier = ligne({ iban: VALIDE, etat: 'a_verifier', factureId: 'f1' });
+    assert.equal(commun.ibanDuBouton(fiche([illisible, aVerifier])), aVerifier);
+    assert.equal(commun.ibanDuBouton(fiche([illisible])), illisible, 'seul IBAN à risque, aucun geste possible : la fenêtre dit pourquoi');
+  });
+  test('A-9 B1 Supabase : un IBAN vu seulement sur une facture refusée (plus récent) ne cache pas l’IBAN à vérifier d’une facture ; ailleurs (porte), il reste visé', () => {
+    const refusee = ligne({ iban: AUTRE, etat: 'a_verifier', surRefusee: true });
+    const legit = ligne({ iban: VALIDE, etat: 'a_verifier', factureId: 'f1' });
+    const supabase = (cible) => g.possibilites(cible, { supabase: true });
+    assert.equal(commun.ibanDuBouton(fiche([refusee, legit]), supabase), legit);
+    assert.equal(commun.ibanDuBouton(fiche([refusee, legit])), refusee, 'derrière la porte, l’IBAN de la facture refusée se vérifie (A78)');
+  });
+});
