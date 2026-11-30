@@ -11,7 +11,7 @@ import {
 import * as T from './tri.js';
 import { surChangementPastilles } from './pastilles-externes.js';
 import { barreFiltres } from './filtres.js';
-import { enteteListe, basculeVues } from './barre-liste.js';
+import { enteteListe, basculeVues, groupeChoixEtTri } from './barre-liste.js';
 import { dialogueActivite } from './activites.js';
 
 // État conservé pendant la session.
@@ -337,7 +337,7 @@ export function rendreAffaires(conteneur) {
 
   const entete = enteteListe({ titre: 'Affaires', compteur, actions: [
     h('button', { type: 'button', class: 'bouton bouton-principal', 'data-action': 'nouvelle-affaire', onclick: () => ouvrirCreationAffaire() }, icone('plus', { taille: 16 }), 'Affaire')] });
-  conteneur.append(h('div', { class: 'page page-affaires' }, entete, h('div', { class: 'barre-affaires' }, filtres.element, choixTri.element), zone));
+  conteneur.append(h('div', { class: 'page page-affaires' }, entete, h('div', { class: 'barre-affaires' }, filtres.element, groupeChoixEtTri(filtres.choixFiltre, choixTri.element)), zone));
 
   const planifie = planifier(() => { if (enDeplacement) return; rendre(); filtres.rafraichir(); });
   rafraichir = () => planifie();

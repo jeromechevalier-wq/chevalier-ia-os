@@ -396,7 +396,7 @@ test('C29 filtres enregistrés : enregistrer, effacer puis réappliquer, renomme
   await expect(page.locator('.carte-projet')).toHaveCount(3);
   // rien à enregistrer tant qu'aucun filtre n'est posé
   await page.locator('[data-action="filtres-enregistres"]').click();
-  await expect(page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer ce filtre…' })).toBeDisabled();
+  await expect(page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer le filtre actuel…' })).toBeDisabled();
   await page.keyboard.press('Escape');
   // poser deux filtres puis les enregistrer
   await page.locator('[data-action="filtres"]').click();
@@ -405,18 +405,18 @@ test('C29 filtres enregistrés : enregistrer, effacer puis réappliquer, renomme
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('.carte-projet')).toHaveCount(1);
   await page.locator('[data-action="filtres-enregistres"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer ce filtre…' }).click();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer le filtre actuel…' }).click();
   await dialogue(page).getByRole('button', { name: 'Enregistrer' }).click();
   await expect(dialogue(page)).toHaveCount(0);
   expect((await lireDocument('crm_parametres/filtres')).items.filter((f) => f.liste === 'projets')).toHaveLength(0);
   await page.locator('[data-action="filtres-enregistres"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer ce filtre…' }).click();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer le filtre actuel…' }).click();
   await dialogue(page).getByLabel('Nom du filtre').fill('Revues terminées');
   await dialogue(page).getByRole('button', { name: 'Enregistrer' }).click();
   await expect.poll(async () => ((await lireDocument('crm_parametres/filtres'))?.items ?? []).some((f) => f.nom === 'Revues terminées' && f.liste === 'projets')).toBe(true);
   // un nom déjà pris est refusé
   await page.locator('[data-action="filtres-enregistres"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer ce filtre…' }).click();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer le filtre actuel…' }).click();
   await dialogue(page).getByLabel('Nom du filtre').fill('revues terminées');
   await dialogue(page).getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page.locator('.toast', { hasText: 'Un filtre porte déjà ce nom.' })).toBeVisible();
@@ -431,7 +431,7 @@ test('C29 filtres enregistrés : enregistrer, effacer puis réappliquer, renomme
   await expect(page.locator('.pastille-filtre')).toHaveCount(2);
   // les filtres du CRM ne sont pas proposés ici, et celui-ci n'est pas proposé dans les Affaires
   await page.locator('[data-action="filtres-enregistres"]').click();
-  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Revues terminées', 'Enregistrer ce filtre…']);
+  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Aucun filtre', 'Revues terminées', 'Enregistrer le filtre actuel…']);
   await page.keyboard.press('Escape');
   await allerA(page, 'Affaires');
   await page.locator('[data-action="filtres-enregistres"]').click();

@@ -644,7 +644,7 @@ test('C17 filtres : combiner deux filtres, enregistrer, appliquer, renommer et s
   await expect(page.locator('.pastille-filtre')).toHaveCount(2);
   // Enregistrer
   await page.locator('[data-action="filtres-enregistres"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer ce filtre…' }).click();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer le filtre actuel…' }).click();
   await dialogue(page).getByLabel('Nom du filtre').fill('Prospects de Manosque');
   await dialogue(page).getByRole('button', { name: 'Enregistrer' }).click();
   await expect.poll(async () => ((await lireDocument('crm_parametres/filtres'))?.items ?? []).some((f) => f.nom === 'Prospects de Manosque' && f.liste === 'personnes')).toBe(true);

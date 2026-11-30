@@ -132,7 +132,7 @@ test('4 « Seulement les tests » sur le Kanban des affaires : seules les cartes
   await expect(compteur(page)).toHaveText('1');
 });
 
-test('5 Projets : « Seulement les tests » filtre, pose la pastille, « Enregistrer ce filtre… » devient possible et le filtre enregistré le restaure après « Tout effacer »', async ({ page }, info) => {
+test('5 Projets : « Seulement les tests » filtre, pose la pastille, « Enregistrer le filtre actuel… » devient possible et le filtre enregistré le restaure après « Tout effacer »', async ({ page }, info) => {
   await jeu();
   await connecter(page);
   await allerA(page, 'Projets');
@@ -141,8 +141,8 @@ test('5 Projets : « Seulement les tests » filtre, pose la pastille, « Enregis
   await expect(page.locator('.carte-projet')).toHaveCount(1);
   await expect(page.locator('.pastille-filtre')).toContainText('Seulement les tests');
   await page.locator('[data-action="filtres-enregistres"]').click();
-  await expect(page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer ce filtre…' })).toBeEnabled();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer ce filtre…' }).click();
+  await expect(page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer le filtre actuel…' })).toBeEnabled();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer le filtre actuel…' }).click();
   await dialogue(page).getByLabel('Nom du filtre').fill('Mes essais');
   await dialogue(page).getByRole('button', { name: 'Enregistrer' }).click();
   await expect.poll(async () => ((await lireDocument('crm_parametres/filtres'))?.items ?? []).some((f) => f.nom === 'Mes essais' && f.liste === 'projets')).toBe(true);

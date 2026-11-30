@@ -4,6 +4,7 @@ import * as D from './donnees.js';
 import * as PD from '../projets/donnees.js';
 import { sectionsConfiguration } from './reglages-config.js';
 import * as L from './logique.js';
+import * as F from './filtres-enregistres-logique.js';
 import { exporterToutesLesDonnees } from './export.js';
 import { googleDisponible } from '../../os/google-picker.js';
 import { retirerAvecAnnulation } from '../../os/retrait.js';
@@ -59,7 +60,7 @@ export function rendreReglagesCrm(page, ctx = {}) {
     await D.enregistrerListes({ sources: [...D.etat.sources, v] });
   }));
 
-  const sFiltres = section('reglages-filtres', 'Filtres enregistrés', 'bookmark', 'Crée un filtre depuis une liste (Personnes, Affaires, Projets) avec le bouton « Filtres enregistrés ».');
+  const sFiltres = section('reglages-filtres', 'Filtres enregistrés', 'bookmark', 'Tes filtres à toi (ils ne sont pas partagés avec l’équipe). Crée un filtre depuis une liste (Personnes, Organisations, Affaires, Projets) avec la liste « Filtre » ou le bouton « Enregistrer ce filtre » de la fenêtre Filtres.');
   const listeFiltres = h('div', { class: 'liste-reglages' });
   sFiltres.append(listeFiltres);
 
@@ -216,12 +217,14 @@ export function rendreReglagesCrm(page, ctx = {}) {
         h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'renommer-filtre' }, onclick: async () => {
           const nom = await demanderTexte('Renommer le filtre', { libelle: 'Nom du filtre', valeur: f.nom });
           if (!nom) return;
-          await D.enregistrerFiltres(D.etat.filtres.map((x) => (x.id === f.id ? { ...x, nom } : x)));
+          const erreur = F.erreurNom(nom, F.filtresVisibles(D.etat.filtres, F.listeDuFiltre(f), D.compteCourant()?.email), f.id);
+          if (erreur) { toast(erreur, { type: 'erreur' }); return; }
+          await D.enregistrerFiltres(F.renommerFiltre(D.etat.filtres, f.id, nom));
           toast('Filtre renommé');
         } }, icone('pencil', { taille: 14 }), 'Renommer'),
         h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'supprimer-filtre' }, onclick: () => {
           const avant = D.etat.filtres;
-          return retirerAvecAnnulation({ titre: 'Supprimer le filtre', message: `Supprimer le filtre "${f.nom}" ?`, libelleOk: 'Supprimer', danger: true,
+          return retirerAvecAnnulation({ titre: 'Supprimer le filtre', message: F.messageSuppression(f.nom), libelleOk: 'Supprimer le filtre', danger: true,
             faire: () => D.enregistrerFiltres(avant.filter((x) => x.id !== f.id)), defaire: () => D.enregistrerFiltres(avant), messageFait: 'Filtre supprimé' });
         } }, icone('trash-2', { taille: 14 }), 'Supprimer')));
   }
@@ -237,8 +240,9 @@ export function rendreReglagesCrm(page, ctx = {}) {
     remplir(listeSecteurs, ...D.etat.secteurs.map((v, i, l) => ligneValeur('secteurs', v, i, l)));
     remplir(listeSources, ...D.etat.sources.map((v, i, l) => ligneValeur('sources', v, i, l)));
     remplir(listeEtiquettes, ...D.etat.etiquettes.map((e, i, l) => ligneEtiquette(e, i, l)));
-    remplir(listeFiltres, ...D.etat.filtres.map(ligneFiltre));
-    if (!D.etat.filtres.length) listeFiltres.append(h('p', { class: 'vide-discret' }, 'Aucun filtre enregistré.'));
+    const mesFiltres = D.etat.filtres.filter((f) => F.estAMoi(f, D.compteCourant()?.email)); // un filtre est à la personne seule (29/11/2026) ; un ancien filtre sans propriétaire reste visible
+    remplir(listeFiltres, ...mesFiltres.map(ligneFiltre));
+    if (!mesFiltres.length) listeFiltres.append(h('p', { class: 'vide-discret' }, 'Aucun filtre enregistré.'));
     if (document.activeElement !== champTaille) { champTaille.value = String(valeurTaille()).replace('.', ','); majAideTaille(); }
     if (document.activeElement !== debut) debut.value = D.etat.reglages.debutActivite || '';
     const dc = L.versDate(D.etat.reglages.dernierExportContacts);
