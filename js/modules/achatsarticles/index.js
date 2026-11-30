@@ -3,9 +3,10 @@
 // Réglages > Achats > « Sauvegarde » : export de tous les articles (règle du 27/10/2026). Aucun autre module n'est importé (seuls le code commun des Achats et la barre de liste commune).
 import { naviguer } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
-import { lireDonnees } from './donnees.js';
+import { lireDonnees, compterSuggestions } from './donnees.js';
 import { reglagesExportArticles, fichierArticles } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
+import { CLE_COMPTEUR_ARTICLES, MOTS_COMPTEUR_ARTICLES } from './compteur-menu.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -37,9 +38,20 @@ export function afficher(conteneur, segs) {
   if (segs[0] !== 'liste') { naviguer('achatsarticles/liste', { remplacer: true }); return quitter; }
   ajouterFeuille();
   quitter();
-  montee = rendreEcran(conteneur);
+  montee = rendreEcran(conteneur, { filtre: segs[1] ?? null }); // A21 : liste/suggestions = filtre « Suggestions IA à valider » allumé
   conteneur.scrollTop = 0;
   return quitter;
+}
+
+/** Compteur du menu par métiers (A21) : suggestions de l'IA à valider, ou null (lecture incomplète). Une erreur de lecture est levée (la coque n'affiche rien). */
+export async function lireCompteurMenu(cle) {
+  if (cle !== CLE_COMPTEUR_ARTICLES) return null;
+  return compterSuggestions();
+}
+
+/** Mots du compteur du menu (A21) : « IA » devant le nombre. */
+export function motsCompteurMenu(cle) {
+  return cle === CLE_COMPTEUR_ARTICLES ? MOTS_COMPTEUR_ARTICLES : null;
 }
 
 /** Pas de recherche globale pour ce module. */

@@ -1,0 +1,29 @@
+// Menu « Achats » rangé par métiers (A21, 30/11/2026) : le compteur de l'entrée « Factures à contrôler » et le filtre que son adresse allume.
+// Le nombre = factures « à valider » non archivées : la MÊME lecture que la bulle de l'accueil village (donnees.js, compterFacturesAValider) ; lecture incomplète = null (rien n'est montré).
+// L'adresse achatsfactures/liste/a-examiner ouvre la liste avec le filtre « Statut : À valider » déjà posé (retirable par sa pastille).
+export const CLE_COMPTEUR_FACTURES = 'achats.factures-a-examiner';
+export const FILTRE_A_EXAMINER = 'a-examiner';
+export const ROUTE_LISTE = 'achatsfactures/liste';
+
+/** Critères de départ pour le filtre de l'adresse (`a-examiner`) ; tout autre segment n'allume rien. */
+export const criteresDuFiltre = (filtre, vides) => (filtre === FILTRE_A_EXAMINER ? { ...vides, statuts: ['a_valider'] } : { ...vides });
+
+/** Le filtre de l'adresse est-il encore exactement en place (Statut = À valider seul) ? Sinon l'adresse redevient celle de la liste sans filtre. */
+export const filtreEncorePose = (criteres) => Array.isArray(criteres?.statuts) && criteres.statuts.length === 1 && criteres.statuts[0] === 'a_valider';
+
+/** Nombre de factures à examiner dans une liste lue en entier (statut « à valider », non archivées) ; null si la liste est incomplète. */
+export const nombreAExaminer = (factures, complete) => (complete ? factures.filter((f) => f.statut === 'a_valider' && !f.archivee_le).length : null);
+
+/** Une lecture réussie du nombre reste partagée pendant 5 s : le menu et la bulle de l'accueil village, ouverts ensemble, ne lisent la base qu'une fois. */
+export const GARDE_LECTURE_PARTAGEE = 5000;
+let lectureEnCours = null;
+let lectureFinie = 0;
+/** Lecture partagée du nombre de factures à examiner : la même promesse pour les appels simultanés ou rapprochés (5 s) ; une erreur n'est jamais gardée. */
+export function lireAExaminerPartage(lire, maintenant = Date.now) {
+  if (lectureEnCours && (lectureFinie === 0 || maintenant() - lectureFinie < GARDE_LECTURE_PARTAGEE)) return lectureEnCours;
+  const p = Promise.resolve().then(lire);
+  lectureEnCours = p;
+  lectureFinie = 0;
+  p.then(() => { if (lectureEnCours === p) lectureFinie = maintenant(); }, () => { if (lectureEnCours === p) lectureEnCours = null; });
+  return p;
+}

@@ -260,6 +260,33 @@ a.menu-marque-nom:focus-visible { outline-offset: -2px; } /* contour commun (:fo
 .coquille[data-menu='replie'] .menu-badge { position: absolute; top: 3px; left: calc(var(--esp-5) + 10px); margin: 0; min-width: 16px; height: 16px; padding: 0 3px; font-size: var(--fs-micro); box-shadow: 0 0 0 2px var(--panneau); }
 @media (max-width: 767px) { .coquille[data-menu='replie'] .menu-badge { position: static; margin-left: auto; min-width: 20px; height: 20px; padding: 0 var(--esp-2); font-size: var(--fs-petit); box-shadow: none; } }
 .onglet-badge { font-variant-numeric: tabular-nums; }
+/* Menu « Achats » rangé par métiers (A21, dessin validé le 30/11/2026) : titres de rubrique en petites capitales grises, sans ligne entre les rubriques ;
+   compteur à droite de la ligne : jaune (couleur d'accent : décision du dessin, exception à la pastille rouge « à valider »), gris, ou coche verte à 0 ;
+   « bientôt » : entrée grisée, non cliquable. Téléphone : un titre long passe sur deux lignes. */
+.menu-section-titree + .menu-section-titree { border-top: 0; margin-top: var(--esp-2); padding-top: 0; }
+.menu-titre-rubrique { padding: var(--esp-4) var(--esp-5) var(--esp-1); font-size: var(--fs-micro); font-weight: var(--poids-moyen); letter-spacing: .1em; text-transform: uppercase; color: var(--texte2); white-space: normal; }
+.menu-compteur { margin-left: auto; flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--esp-3); border-radius: 999px; background: var(--survol); color: var(--texte2); font-size: var(--fs-petit); font-weight: var(--poids-moyen); line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.menu-compteur[hidden] { display: none; }
+.menu-compteur-jaune { background: var(--accent); color: var(--sur-accent); }
+.menu-compteur.menu-compteur-ok { background: none; color: var(--succes); font-size: var(--fs-texte); padding: 0 var(--esp-2); }
+.menu-entree-bientot { cursor: default; color: var(--texte2); opacity: .7; }
+/* Titres longs du dessin : dans le menu élargi (et sur téléphone), une entrée titrée passe sur deux lignes au lieu d'être coupée par « … ». */
+.coquille:not([data-menu='replie']) .menu-section-titree .menu-entree { height: auto; min-height: var(--h-menu-ligne); white-space: normal; padding-top: var(--esp-2); padding-bottom: var(--esp-2); }
+.coquille:not([data-menu='replie']) .menu-section-titree .menu-texte, .menu-section-titree .menu-entree-bientot .menu-texte { white-space: normal; text-overflow: clip; }
+.menu-entree-bientot:hover { background: transparent; color: var(--texte2); }
+.coquille[data-menu='replie'] .menu-titre-rubrique, .coquille[data-menu='replie'] .menu-bientot { display: none; }
+.coquille[data-menu='replie'] .menu-compteur:not(.menu-bientot) { position: absolute; top: 3px; left: calc(var(--esp-5) + 10px); margin: 0; min-width: 16px; height: 16px; padding: 0 3px; font-size: var(--fs-micro); box-shadow: 0 0 0 2px var(--panneau); }
+.coquille[data-menu='replie'] .menu-compteur-ok { background: var(--panneau); }
+.coquille[data-menu='replie'] .menu-compteur-mot { display: none; } /* replié : le nombre seul sur l'icône (« IA » et « nouvelles » restent dans le menu élargi) */
+@media (max-width: 767px) {
+  .coquille[data-menu='replie'] .menu-compteur-mot { display: inline; }
+  .coquille[data-menu='replie'] .menu-compteur:not(.menu-bientot) { position: static; margin-left: auto; min-width: 20px; height: 20px; padding: 0 var(--esp-3); font-size: var(--fs-petit); box-shadow: none; }
+  .coquille .menu .menu-titre-rubrique { display: block !important; }
+  .coquille .menu .menu-bientot { display: inline-grid !important; }
+  .coquille[data-menu='replie'] .menu-section-titree + .menu-section-titree { border-top: 0; padding-top: 0; }
+  .menu-section-titree .menu-entree { height: auto; min-height: var(--h-menu-ligne); white-space: normal; padding-top: var(--esp-2); padding-bottom: var(--esp-2); }
+  .menu-section-titree .menu-texte { white-space: normal; text-overflow: clip; }
+}
 .menu-texte { overflow: hidden; text-overflow: ellipsis; transition: opacity var(--transition); }
 .coquille[data-menu='replie'] .menu .menu-texte { opacity: 0; pointer-events: none; }
 .menu-bas { padding: var(--esp-4); border-top: 1px solid var(--bordure); display: flex; flex-direction: column; gap: 2px; flex: none; }
@@ -299,6 +326,17 @@ html[data-mode-test] .zone { box-shadow: inset 0 0 0 3px var(--attention); }
 .coquille[data-menu='replie'] .menu-nav { padding-top: var(--esp-3); padding-bottom: var(--esp-3); }
 .coquille[data-menu='replie'] .menu-entree { height: var(--h-menu-ligne); }
 .coquille[data-menu='replie'] .menu-groupe + .menu-groupe, .coquille[data-menu='replie'] .menu-section + .menu-section { margin-top: var(--esp-2); padding-top: var(--esp-2); }
+/* Menu « Achats » par métiers (30/11/2026) : quatre entrées de plus. Replié sur ordinateur, pour tenir encore dans 900 px : les rubriques Achats se suivent
+   sans ligne (leurs titres sont cachés), « BL et factures à rapprocher » (non cliquable, « bientôt ») n'est montré que menu élargi, et sur un écran de moins
+   de 1100 px de haut les lignes et les espaces du menu replié sont un peu resserrés (32 px, le minimum des entrées sur ordinateur). */
+@media (min-width: 768px) {
+  .coquille[data-menu='replie'] .menu-section-titree + .menu-section-titree { border-top: 0; margin-top: 0; padding-top: 0; }
+  .coquille[data-menu='replie'] .menu-entree-bientot { display: none; }
+}
+@media (min-width: 768px) and (max-height: 1100px) {
+  .coquille[data-menu='replie'] .menu-entree { height: var(--h-menu-ligne-serre); }
+  .coquille[data-menu='replie'] .menu-groupe + .menu-groupe, .coquille[data-menu='replie'] .menu-section + .menu-section:not(.menu-section-titree + .menu-section-titree) { margin-top: var(--esp-1); padding-top: var(--esp-1); }
+}
 /* Menu replié : la marque (logo) et le bouton « Élargir le menu » sont l'un sous l'autre, le bouton reste visible et cliquable dans la bande de 64 px. */
 .coquille[data-menu='replie'] .menu-marque { flex-direction: column; justify-content: center; height: 64px; padding: 0; gap: 2px; }
 .coquille[data-menu='replie'] .menu-repli { width: 28px; height: 28px; }

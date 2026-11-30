@@ -6,14 +6,16 @@
 import { clientBase, actionsBase, connexionPrete } from './acces-base.js';
 import { creerDonnees } from '../modules/achatsfactures/donnees.js';
 import { avecDelai } from './maison-village.js';
+import { lireAExaminerPartage } from '../modules/achatsfactures/compteur-menu.js';
 
 export const DELAI_COMPTEUR = 20000;
 
 const LECTURES = {
-  factures_a_valider: async () => {
+  // Même lecture que le compteur « Factures à contrôler » du menu Achats (30/11/2026) : partagée, une seule requête quand les deux s'affichent ensemble.
+  factures_a_valider: () => lireAExaminerPartage(async () => {
     await connexionPrete();
     return creerDonnees({ client: clientBase, actions: actionsBase }).compterFacturesAValider();
-  },
+  }),
 };
 
 /** Nombre (entier >= 0) du compteur `id`, ou null (inconnu, erreur, lecture incomplète ou trop lente). */

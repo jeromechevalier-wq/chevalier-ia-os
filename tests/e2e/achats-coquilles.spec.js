@@ -5,7 +5,7 @@
 // Captures dans tests/e2e/captures/achats-coquilles/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
 // Adresses : construites dans le test (aucune adresse d'exemple n'est écrite dans le code de l'appli).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, allerA, attendreCalme, ecrireDocument, estTelephone, ouvrirSectionReglages, CHARLES } from './outils.js';
+import { test, expect, connecter, attendreCalme, ecrireDocument, estTelephone, ouvrirSectionReglages, ouvrirMenuTelephone, CHARLES } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achats-coquilles/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -14,13 +14,15 @@ async function capturer(page, info, nom) {
 const sansDefilementHorizontal = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
 const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
 const FICHE = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: {} });
+// Menu rangé par métiers (A21, 30/11/2026) : les entrées « Références » et « Pilotage » ouvrent chaque écran sans filtre ; le titre de l'écran (h1) ne change pas.
 const MODULES = [
-  { id: 'achatsfournisseurs', route: 'achatsfournisseurs/liste', titre: 'Fournisseurs' },
-  { id: 'achatschantiers', route: 'achatschantiers/liste', titre: 'Chantiers' },
-  { id: 'achatsarticles', route: 'achatsarticles/liste', titre: 'Articles' },
-  { id: 'achatsfactures', route: 'achatsfactures/liste', titre: 'Factures' },
-  { id: 'tableauachats', route: 'tableauachats/tableau', titre: 'Tableau de bord 2' },
+  { id: 'achatsfournisseurs', route: 'achatsfournisseurs/liste', menu: 'Fournisseurs', titre: 'Fournisseurs' },
+  { id: 'achatschantiers', route: 'achatschantiers/liste', menu: 'Chantiers', titre: 'Chantiers' },
+  { id: 'achatsarticles', route: 'achatsarticles/liste', menu: 'Tous les articles', titre: 'Articles' },
+  { id: 'achatsfactures', route: 'achatsfactures/liste', menu: 'Toutes les factures', titre: 'Factures' },
+  { id: 'tableauachats', route: 'tableauachats/tableau', menu: 'Tableau de bord', titre: 'Tableau de bord 2' },
 ];
+const MENU_ACHATS = ['Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Articles à grouper', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord'];
 // Plus aucune coquille : chaque module Achats a son écran et son propre fichier de tests ; ce fichier ne garde que ce que les modules ont en commun (menu, accès, Réglages).
 const etat = (page) => page.locator('[data-role="achats-etat"]');
 
@@ -29,16 +31,20 @@ async function simulerBadge(page, claims = { role: 'authenticated', espace_base:
   await page.addInitScript((c) => { window.__accesBase = { jeton: 'jeton-fictif', claims: c }; }, claims);
 }
 
-test('A1 le menu de Jérôme a UN bloc « Achats » avec cinq entrées, dans l\'ordre ; chacune ouvre son écran (ordinateur et téléphone)', async ({ page }, info) => {
+test('A1 le menu de Jérôme a UN bloc « Achats » avec ses entrées par métiers, dans l\'ordre ; chacune ouvre son écran (ordinateur et téléphone)', async ({ page }, info) => {
   await connecter(page);
   if (estTelephone(page)) await page.getByRole('button', { name: 'Ouvrir le menu' }).click();
   const bloc = page.locator('.menu .menu-groupe[data-bloc="achats"]');
   await expect(bloc).toHaveCount(1);
-  await expect(bloc.locator('.menu-entree')).toHaveText(MODULES.map((m) => m.titre));
+  await expect(bloc.locator('.menu-entree')).toHaveText(MENU_ACHATS);
   await expect(page.locator('.menu .menu-groupe[data-bloc^="achats"], .menu .menu-groupe[data-bloc="tableauachats"]')).toHaveCount(1); // pas un bloc par module
   await capturer(page, info, 'A1-menu');
   for (const m of MODULES) {
-    await allerA(page, m.titre);
+    // Le menu de Jérôme a deux « Tableau de bord » (Pilotage et Achats) : on clique l'entrée par son adresse après avoir vérifié son libellé.
+    await ouvrirMenuTelephone(page);
+    const lienMenu = page.locator(`.menu .menu-entree[data-chemin="${m.route}"]`);
+    await expect(lienMenu).toHaveText(m.menu);
+    await lienMenu.click();
     await expect(page).toHaveURL(new RegExp(`#/${m.route}$`));
     await expect(page.getByRole('heading', { name: m.titre, level: 1 })).toBeVisible();
     await expect(page.locator(`.menu .menu-entree[data-chemin="${m.route}"]`)).toHaveAttribute('aria-current', 'page');

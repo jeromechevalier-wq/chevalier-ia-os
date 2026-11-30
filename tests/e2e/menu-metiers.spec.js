@@ -1,0 +1,223 @@
+// Menu « Achats » rangé par métiers (A21, dessin validé par Jérôme le 30/11/2026 : « proposition d'avant », améliorations 1 à 5) : un test par point (le nom commence par son numéro),
+// sur ordinateur et téléphone. Aucun appel réseau réel : la base est un faux réseau posé par le crochet d'émulateurs `window.__accesBase` (js/os/acces-base.js). Données fictives.
+//  1 « Factures à contrôler » + nombre jaune → liste avec « Statut : À valider » ; 2 « BL et factures à rapprocher » grisé « bientôt », non cliquable ;
+//  3 « Hausses de prix » + nouvelles hausses depuis la dernière visite → Prix et hausses, « Hausses seulement » coché ; la visite passe le compteur à ✓ ;
+//  4 « Articles à grouper » + nombre gris → Articles, « Suggestions IA à valider » allumé ; 5 rubriques, Références et « Tableau de bord » ;
+//  10 nombre 0 = coche verte, lecture en échec = rien (jamais un faux 0).
+// Captures dans tests/e2e/captures/menu-metiers/ (non commitées), nommées avec le projet : ordinateur ou telephone.
+import { fileURLToPath } from 'node:url';
+import { test, expect, connecter, ecrireDocument, estTelephone, attendreCalme } from './outils.js';
+import { listeComplete } from '../_donnees-achatsfactures.js';
+
+const DOSSIER = fileURLToPath(new URL('./captures/menu-metiers/', import.meta.url));
+async function capturer(page, info, nom) {
+  // le bloc Achats est en bas du menu de Jérôme : on le fait défiler dans la vue pour que la capture le montre
+  const bloc = page.locator('.menu .menu-groupe[data-bloc="achats"]');
+  if (await bloc.isVisible().catch(() => false)) await bloc.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
+}
+const https = (hote) => `${['https', ''].join(':')}//${hote}`;
+const FICHE = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: {} });
+const ilYA = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+
+const FACTURES = () => listeComplete().map((f) => { const { chantiers, etablissements_fournisseur, ...r } = f; return { ...r, chantier_id: null, etablissement_id: null }; });
+const NB_A_EXAMINER = () => FACTURES().filter((f) => f.statut === 'a_valider' && !f.archivee_le).length;
+const ARTICLES = ['a1', 'a2', 'a3', 'a4'].map((id) => ({ id, fournisseur_id: 'fo1', reference_fournisseur: `R-${id}`, designation: `Article fictif ${id}`, unite: 'U', actif: true }));
+const RAPPROCHEMENTS = [
+  { article_fournisseur_id: 'a1', article_reference_id: 'r1', coefficient: 1, valide_le: null, valide_par: null, suggere_par_ia: true },
+  { article_fournisseur_id: 'a2', article_reference_id: 'r1', coefficient: 1, valide_le: null, valide_par: null, suggere_par_ia: true },
+  { article_fournisseur_id: 'a3', article_reference_id: 'r2', coefficient: 1, valide_le: '2026-11-01T10:00:00Z', valide_par: 'essai', suggere_par_ia: false },
+];
+const ligne = (id, art, date, prix) => ({ ligne_id: id, facture_id: `fp-${id}`, numero: `N-${id}`, date_prix: date, fournisseur: 'Fournisseur fictif', etablissement_id: null, nom_agence: null, ville: null,
+  chantier_id: null, chantier: null, article_fournisseur_id: art, reference_fournisseur: `R-${art}`, designation: `Article fictif ${art}`, unite: 'U', unite_normalisee: 'u', quantite: 1, montant_ht: prix,
+  prix_net: prix, article_reference_id: null, libelle_reference: null, unite_reference: null, coefficient: null, prix_unite_reference: null, rapproche: false, origine_rapprochement: null });
+// Deux hausses (h1, h3) et une baisse (h2), dans les 12 derniers mois.
+const LIGNES_PRIX = () => [ligne('1', 'h1', ilYA(60), 100), ligne('2', 'h1', ilYA(10), 110), ligne('3', 'h2', ilYA(60), 100), ligne('4', 'h2', ilYA(10), 90), ligne('5', 'h3', ilYA(59), 100), ligne('6', 'h3', ilYA(9), 130)];
+
+/** Faux réseau : chaque table répond ses lignes, filtrées comme le ferait la base (eq, is, in, gt). `options` : { factures, panne }. */
+async function poserBase(page, options = {}) {
+  await ecrireDocument('base_parametres/connexion', FICHE());
+  await page.addInitScript((d) => {
+    window.__requetes = [];
+    const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
+    const tables = { factures: d.factures, articles_fournisseur: d.articles, rapprochements_articles: d.rapprochements, v_td_prix_lignes: d.lignesPrix, fournisseurs: [{ id: 'fo1', nom: 'Fournisseur fictif', siren: null }] };
+    const garde = (l, cle, v) => {
+      const [op, ...reste] = v.split('.'); const val = reste.join('.');
+      if (op === 'eq') return String(l[cle]) === val;
+      if (op === 'is') return val === 'null' ? l[cle] === null || l[cle] === undefined : String(l[cle]) === val;
+      if (op === 'gt') return Number(l[cle]) > Number(val);
+      if (op === 'in') return val.replace(/^\(|\)$/g, '').split(',').map((x) => x.replace(/"/g, '')).includes(String(l[cle]));
+      return true;
+    };
+    window.__accesBase = {
+      jeton: 'jeton-fictif',
+      claims: { role: 'authenticated', espace_base: 'espace-essai' },
+      fetchImpl: async (url) => {
+        const u = new URL(url);
+        window.__requetes.push({ chemin: u.pathname, select: u.searchParams.get('select') });
+        if (!u.pathname.startsWith('/rest/v1/')) return rep({ message: 'inconnu' }, 404);
+        if (d.panne) return rep({ message: 'panne simulée' }, 500);
+        const nom = u.pathname.replace('/rest/v1/', '');
+        if (nom.startsWith('rpc/')) return rep([]);
+        let lignes = tables[nom] ?? [];
+        for (const [cle, v] of u.searchParams) if (!['select', 'order', 'offset', 'limit'].includes(cle)) lignes = lignes.filter((l) => garde(l, cle, v));
+        const choisies = (u.searchParams.get('select') ?? '').split(',');
+        if (nom === 'factures' && choisies.includes('extraction')) lignes = lignes.map((l) => ({ id: l.id, extraction: l.extraction }));
+        else lignes = lignes.map((l) => { const { extraction, ...r } = l; return r; });
+        const debut = Number(u.searchParams.get('offset') || 0);
+        const part = lignes.slice(debut);
+        return rep(part, 200, { 'Content-Range': part.length ? `${debut}-${debut + part.length - 1}/${lignes.length}` : `*/${lignes.length}` });
+      },
+    };
+  }, { factures: FACTURES(), articles: ARTICLES, rapprochements: RAPPROCHEMENTS, lignesPrix: LIGNES_PRIX(), panne: false, ...options });
+}
+
+const menu = (page) => page.locator('.menu .menu-groupe[data-bloc="achats"]');
+const entree = (page, chemin) => page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`);
+const compteur = (page, chemin) => entree(page, chemin).locator('[data-role="compteur-menu"]');
+async function ouvrirMenu(page, { elargir = true } = {}) {
+  if (estTelephone(page)) { if (!(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); return; }
+  // Ordinateur : menu élargi (titres et mots visibles, comme le dessin) ; le menu replié est vérifié à part (test 5).
+  if (elargir && (await page.locator('.coquille[data-menu="replie"]').count())) await page.getByRole('button', { name: 'Élargir le menu' }).click();
+}
+async function ouvrir(page, route = 'achatsfournisseurs/liste', options = {}) {
+  await connecter(page, undefined, { route });
+  await ouvrirMenu(page, options);
+  await expect(menu(page)).toBeVisible();
+}
+
+test('5 le bloc « Achats » a quatre rubriques titrées, dans l\'ordre du dessin, Références sans filtre et « Tableau de bord » (plus « 2 ») ; même menu sur téléphone', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page, undefined, { elargir: false });
+  if (!estTelephone(page)) {
+    // Menu replié (ordinateur 1440 x 900) : tout tient dans la hauteur, sans défilement ; le nombre seul sur l'icône ; « BL » (non cliquable) n'y est pas.
+    await expect(compteur(page, 'achatsarticles/liste/suggestions')).toBeVisible();
+    await expect(compteur(page, 'achatsarticles/liste/suggestions').locator('.menu-compteur-mot')).toBeHidden(); // « IA » n'est montré que menu élargi
+    const bas = await page.evaluate(() => document.querySelector('.menu-compte').getBoundingClientRect().bottom);
+    expect(bas).toBeLessThanOrEqual(900);
+    await expect(page.locator('.menu [data-role="entree-bientot"]')).toBeHidden();
+    await capturer(page, info, '5-menu-replie');
+    await ouvrirMenu(page);
+  }
+  await expect(menu(page).locator('.menu-titre-rubrique')).toHaveText(['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
+  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['Factures à contrôler', 'BL et factures à rapprocher', 'Hausses de prix', 'Articles à grouper',
+    'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord']);
+  await expect(menu(page)).not.toContainText('Tableau de bord 2');
+  await expect(entree(page, 'achatsarticles/liste')).toHaveAttribute('href', /#\/achatsarticles\/liste$/);
+  await expect(entree(page, 'achatsfactures/liste')).toHaveAttribute('href', /#\/achatsfactures\/liste$/);
+  await expect(compteur(page, 'achatsfactures/liste/a-examiner')).toBeVisible(); // les nombres arrivent après le premier affichage
+  await expect(compteur(page, 'tableauachats/tableau/hausses')).toBeVisible();
+  await expect(compteur(page, 'achatsarticles/liste/suggestions')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+  await capturer(page, info, '5-menu');
+  await entree(page, 'tableauachats/tableau').click();
+  await expect(page).toHaveURL(/#\/tableauachats\/tableau$/);
+  await ouvrirMenu(page);
+  await expect(entree(page, 'tableauachats/tableau')).toHaveAttribute('aria-current', 'page');
+});
+
+test('1 « Factures à contrôler » : nombre jaune des factures à examiner ; le clic ouvre la liste avec « Statut : À valider » ; la pastille l\'éteint et l\'adresse suit ; retour arrière', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  const c = compteur(page, 'achatsfactures/liste/a-examiner');
+  await expect(c).toHaveText(new RegExp(`^${NB_A_EXAMINER()}`));
+  await expect(c).toHaveClass(/menu-compteur-jaune/);
+  await capturer(page, info, '1-nombre-factures');
+  await entree(page, 'achatsfactures/liste/a-examiner').click();
+  await expect(page).toHaveURL(/#\/achatsfactures\/liste\/a-examiner$/);
+  await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
+  const pastille = page.locator('.pastille-filtre', { hasText: 'Statut : À valider' });
+  await expect(pastille).toBeVisible();
+  await expect(page.locator('[data-colonne="acceptee"] article')).toHaveCount(0);
+  await ouvrirMenu(page);
+  await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
+  await expect(entree(page, 'achatsfactures/liste')).not.toHaveAttribute('aria-current', 'page'); // une seule entrée allumée : la plus précise
+  await capturer(page, info, '1-factures-filtre');
+  if (estTelephone(page)) await page.keyboard.press('Escape');
+  await pastille.getByRole('button', { name: /Retirer le filtre/ }).click();
+  await expect(pastille).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste$/); // pas d'entrée d'historique en plus
+});
+
+test('1 une adresse avec filtre collée dans un autre onglet ouvre le même état', async ({ page }) => {
+  await poserBase(page);
+  await connecter(page, undefined, { route: 'achatsfactures/liste/a-examiner' });
+  await expect(page.locator('.pastille-filtre', { hasText: 'Statut : À valider' })).toBeVisible();
+});
+
+test('2 « BL et factures à rapprocher » : grisé, « bientôt », sans adresse (ce n\'est pas un lien)', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  const bl = menu(page).locator('[data-role="entree-bientot"]');
+  await expect(bl).toHaveCount(1);
+  await expect(bl).toContainText('BL et factures à rapprocher');
+  await expect(bl.locator('.menu-bientot')).toHaveText('bientôt');
+  await expect(bl).toHaveAttribute('aria-disabled', 'true');
+  expect(await bl.evaluate((e) => e.tagName)).toBe('SPAN');
+  await expect(bl.locator('a')).toHaveCount(0);
+  await capturer(page, info, '2-bl-bientot');
+});
+
+test('3 « Hausses de prix » : nouvelles hausses depuis la dernière visite ; le clic ouvre Prix et hausses avec « Hausses seulement » ; la visite passe le compteur à ✓, même après rechargement', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  const c = compteur(page, 'tableauachats/tableau/hausses');
+  await expect(c).toHaveText(/^2 nouvelles/); // jamais visité : les deux hausses sont nouvelles (mots du dessin : « 3 nouvelles »)
+  await expect(c).toHaveClass(/menu-compteur-jaune/);
+  await capturer(page, info, '3-nombre-hausses');
+  await entree(page, 'tableauachats/tableau/hausses').click();
+  await expect(page).toHaveURL(/#\/tableauachats\/tableau\/hausses$/);
+  await expect(page.locator('.ta-onglets [data-onglet="prix"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-role="hausses"]')).toBeChecked();
+  await expect(page.locator('[data-role="articles"] tbody tr')).toHaveCount(2);
+  await ouvrirMenu(page);
+  await expect(c).toHaveText(/^✓/);
+  await expect(c).toHaveClass(/menu-compteur-ok/);
+  await capturer(page, info, '3-prix-hausses-filtre');
+  if (estTelephone(page)) await page.keyboard.press('Escape');
+  await page.locator('[data-role="hausses"]').uncheck();
+  await expect(page).toHaveURL(/#\/tableauachats\/tableau$/);
+  await page.reload();
+  await expect(page.locator('.coquille')).toBeVisible();
+  await ouvrirMenu(page);
+  await expect(compteur(page, 'tableauachats/tableau/hausses')).toHaveText(/^✓/); // la date de visite est retenue
+});
+
+test('4 « Articles à grouper » : nombre gris des suggestions de l\'IA ; le clic ouvre Articles avec « Suggestions IA à valider » allumé', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  const c = compteur(page, 'achatsarticles/liste/suggestions');
+  await expect(c).toHaveText(/^IA 2/); // mots du dessin : « IA 94 »
+  await expect(c).toHaveClass(/menu-compteur-gris/);
+  await capturer(page, info, '4-nombre-articles');
+  await entree(page, 'achatsarticles/liste/suggestions').click();
+  await expect(page).toHaveURL(/#\/achatsarticles\/liste\/suggestions$/);
+  await expect(page.locator('[data-filtre="suggere"]')).toHaveAttribute('aria-pressed', 'true');
+  await attendreCalme(page);
+  await capturer(page, info, '4-articles-filtre');
+  await page.locator('[data-filtre="suggere"]').click();
+  await expect(page.locator('[data-filtre="suggere"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page).toHaveURL(/#\/achatsarticles\/liste$/);
+});
+
+test('10 nombre 0 = coche verte (jamais « 0 ») ; lecture en échec = rien du tout (ni 0, ni ✓)', async ({ page }, info) => {
+  await poserBase(page, { factures: FACTURES().map((f) => ({ ...f, statut: f.statut === 'a_valider' ? 'acceptee' : f.statut })) });
+  await ouvrir(page);
+  const c = compteur(page, 'achatsfactures/liste/a-examiner');
+  await expect(c).toHaveText(/^✓/);
+  await expect(c).toHaveClass(/menu-compteur-ok/);
+  await expect(c).toContainText('rien à faire');
+  await capturer(page, info, '10-coche-verte');
+});
+
+test('10 lecture en échec : aucun compteur n\'est montré', async ({ page }, info) => {
+  await poserBase(page, { panne: true });
+  await ouvrir(page);
+  await expect.poll(() => page.evaluate(() => window.__requetes.length)).toBeGreaterThan(0);
+  await attendreCalme(page);
+  await expect(menu(page).locator('[data-role="compteur-menu"]:visible')).toHaveCount(0);
+  await expect(menu(page).locator('[data-role="compteur-menu"]')).toHaveCount(3);
+  await capturer(page, info, '10-erreur-rien');
+});

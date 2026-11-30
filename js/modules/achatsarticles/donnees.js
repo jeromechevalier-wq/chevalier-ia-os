@@ -5,6 +5,7 @@
 // sont lus séparément et reliés ici, en JavaScript. Le résultat a la même forme que celui du code d'origine (voir la tête de logique.js).
 import { TEXTE_ERREUR_LECTURE } from './logique.js';
 import { villesParArticle } from './association.js';
+import { nombreSuggestions } from './compteur-menu.js';
 
 /** Tables et colonnes lues (noms de la base). */
 export const COLONNES = Object.freeze({
@@ -170,4 +171,18 @@ export async function lirePrixArticles(ids, client) {
     ligne_id: String(x.ligne_id), article_fournisseur_id: t(x.article_fournisseur_id), date_prix: String(x.date_prix ?? ''), fournisseur: t(x.fournisseur), nom_agence: t(x.nom_agence), ville: t(x.ville),
     unite: t(x.unite), quantite: n(x.quantite) ?? 0, montant_ht: n(x.montant_ht) ?? 0, unite_reference: t(x.unite_reference), prix_unite_reference: n(x.prix_unite_reference),
   }));
+}
+
+/**
+ * Compteur du menu par métiers (A21, 30/11/2026) : nombre de suggestions de l'IA à valider, lu sur les seules tables qui décident de l'état (articles, rapprochements),
+ * colonnes réduites. Renvoie null si une lecture est incomplète (rien n'est montré) ; une erreur de lecture est levée.
+ */
+export async function compterSuggestions(client) {
+  if (!client) client = await clientParDefaut();
+  const [a, r] = await Promise.all([
+    client.lire('articles_fournisseur', { colonnes: ['id'], tri: ['id'] }),
+    client.lire('rapprochements_articles', { colonnes: ['article_fournisseur_id', 'article_reference_id', 'valide_le'], tri: ['article_fournisseur_id'] }),
+  ]);
+  if (a.tronque || r.tronque) return null;
+  return nombreSuggestions(a.lignes, r.lignes);
 }

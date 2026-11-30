@@ -5,6 +5,8 @@ import { naviguer } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
 import { reglagesExportTableauAchats, fichierSauvegarde } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
+import { lirePrix } from './donnees.js';
+import { CLE_COMPTEUR_HAUSSES, FILTRE_HAUSSES, compteurHausses } from './hausses-nouvelles.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -36,7 +38,7 @@ function quitter() {
   montee = null;
 }
 
-export function afficher(conteneur, segs) {
+export function afficher(conteneur, segs, { compte = null } = {}) {
   if (segs[0] !== 'tableau') {
     naviguer('tableauachats/tableau', { remplacer: true });
     return quitter;
@@ -44,9 +46,16 @@ export function afficher(conteneur, segs) {
   quitter();
   vider(conteneur);
   ajouterFeuille();
-  montee = rendreEcran(conteneur);
+  // A21 : tableau/hausses = onglet « Prix et hausses » avec « Hausses seulement » coché ; le compte sert à retenir la date de visite (compteur du menu).
+  montee = rendreEcran(conteneur, { hausses: segs[1] === FILTRE_HAUSSES, uid: compte?.uid ?? null });
   conteneur.scrollTop = 0;
   return quitter;
+}
+
+/** Compteur du menu par métiers (A21) : nouvelles hausses depuis la dernière visite de ce compte, ou null (lecture incomplète). Une erreur de lecture est levée. */
+export async function lireCompteurMenu(cle, { compte = null } = {}) {
+  if (cle !== CLE_COMPTEUR_HAUSSES) return null;
+  return compteurHausses(await lirePrix(), compte?.uid ?? null);
 }
 
 /** Pas de recherche globale pour ce module. */

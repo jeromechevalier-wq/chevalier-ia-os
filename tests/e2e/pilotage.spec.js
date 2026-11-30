@@ -2,7 +2,7 @@
 // Un test par critère (le nom commence par son numéro). Captures dans tests/e2e/captures/pilotage/ (une par état, nommée avec le projet : ordinateur ou telephone).
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, allerA, attendreCalme, ouvrirSectionReglages } from './outils.js';
+import { test, expect, connecter, allerA, attendreCalme, ouvrirSectionReglages, ouvrirMenuTelephone } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/pilotage/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -132,6 +132,12 @@ test('P6 téléphone : les cartes sont en une colonne et la page ne défile pas 
   await capturer(page, info, 'P6-grille');
 });
 
+// Depuis le menu Achats rangé par métiers (30/11/2026), le menu de Jérôme a deux « Tableau de bord » (Pilotage et Achats) : on vise l'entrée par son adresse.
+async function allerAuPilotage(page) {
+  await ouvrirMenuTelephone(page);
+  await page.locator('.menu .menu-entree[data-chemin="pilotage/pilotage"]').click();
+}
+
 test('P7 l\'Accueil ne télécharge pas ECharts ; l\'ouverture de l\'écran Pilotage le télécharge une seule fois', async ({ page }) => {
   await simulerServeur(page, () => ok(REPONSE));
   const vus = [];
@@ -139,13 +145,13 @@ test('P7 l\'Accueil ne télécharge pas ECharts ; l\'ouverture de l\'écran Pilo
   await connecter(page); // arrive sur l'Accueil
   await attendreCalme(page);
   expect(vus).toEqual([]);
-  await allerA(page, 'Tableau de bord');
+  await allerAuPilotage(page);
   await expect.poll(() => pixelsDessines(page, 'v_exemple_a'), { timeout: 10_000 }).toBeGreaterThan(500);
   expect(vus).toHaveLength(1);
   expect(vus[0]).toMatch(/\/assets\/vendor\/echarts\/echarts\.esm\.min\.js$/);
   await allerA(page, 'Accueil');
   await attendreCalme(page);
-  await allerA(page, 'Tableau de bord'); // on revient sur l'écran : le fichier est déjà en mémoire, pas de nouveau téléchargement
+  await allerAuPilotage(page); // on revient sur l'écran : le fichier est déjà en mémoire, pas de nouveau téléchargement
   await expect.poll(() => pixelsDessines(page, 'v_exemple_a'), { timeout: 10_000 }).toBeGreaterThan(500);
   await attendreCalme(page);
   expect(vus).toHaveLength(1);

@@ -2,7 +2,7 @@
 import { h, icone, vider, remplir, lirePreference, ecrirePreference, estTelephone, champIntelligent, ouvrirMenu } from './ui.js';
 import { MODULES } from './modules.js';
 import { blocsDuMenu, routeArriveeMenu } from './registre.js';
-import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge } from './badges.js';
+import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, compteurValide, annoncerCompteur, surCompteur, texteCompteur, avecDelai, DELAI_COMPTEUR_MENU } from './badges.js';
 import { naviguer, lien } from './router.js';
 import { modulesDuPortail } from './portail.js';
 import { modeTestAllume, definirModeTest, surModeTest } from './mode-test.js';
@@ -161,17 +161,35 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
 
   const entrees = [];
   const entreesBadge = []; // [{ a, entree, pastille, lu }] : les entrées dont le module déclare une pastille (registre.js, champ `badge`) ; la coque ne connaît aucun module en particulier
+  const entreesCompteur = []; // [{ a, entree, compteur }] : entrées du menu par métiers qui portent un compteur (A21, registre.js `rubriques`)
   const nav = h('nav', { class: 'menu-nav', 'aria-label': 'Navigation' });
   // Un bloc du menu par module ou groupe de modules (le CRM réunit affaires et projets : registre.js, blocsDuMenu), lui-même coupé en sections ;
   // une fine ligne sépare deux sections (CSS), jamais de titre. Un module sans entrée de menu (Connecter mon ChatGPT) n'a pas de bloc.
   for (const m of blocsDuMenu(idsModules, { visibles: entreesPortail ?? [], supplements })) {
     if (!m.sections.length) continue;
     const groupe = h('div', { class: 'menu-groupe', dataset: { bloc: m.id } });
-    for (const liste of m.sections) {
-      const section = h('div', { class: 'menu-section' });
+    m.sections.forEach((liste, i) => {
+      // Menu rangé par métiers (A21, registre.js `rubriques`) : une rubrique a un titre (petites capitales grises) ; les autres sections gardent leur fine ligne, sans titre.
+      const titre = m.titres?.[i] ?? null;
+      const section = h('div', { class: `menu-section${titre ? ' menu-section-titree' : ''}`, ...(titre ? { role: 'group', 'aria-label': titre, dataset: { rubrique: titre } } : {}) },
+        titre ? h('div', { class: 'menu-titre-rubrique menu-texte', 'aria-hidden': 'true' }, titre) : null);
       for (const e of liste) {
+        if (e.bientot) {
+          // « Bientôt » : visible dès aujourd'hui, grisé, sans adresse (rien à ouvrir) ; ce n'est pas un lien, il ne prend pas le focus du clavier.
+          const s = h('span', { class: 'menu-entree menu-entree-bientot', 'aria-disabled': 'true', dataset: { infobulle: `${e.libelle} (bientôt)`, role: 'entree-bientot' } },
+            icone(e.icone), h('span', { class: 'menu-texte' }, e.libelle), ' ', h('span', { class: 'menu-compteur menu-compteur-gris menu-bientot' }, 'bientôt')); // l'espace (invisible dans la ligne flexible) sépare les deux mots pour la lecture
+          section.append(s);
+          continue;
+        }
         const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { infobulle: e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}) } },
           icone(e.icone), h('span', { class: 'menu-texte' }, e.libelle));
+        if (e.compteur) {
+          // Compteur (A21) : jaune ou gris, la coche verte à 0, RIEN tant que le nombre n'est pas connu (lecture en cours ou en échec : jamais un faux 0 ni un faux ✓).
+          const c = h('span', { class: `menu-compteur menu-compteur-${e.compteur.couleur === 'jaune' ? 'jaune' : 'gris'}`, hidden: true, dataset: { role: 'compteur-menu', cle: e.compteur.cle } },
+            h('span', { 'aria-hidden': 'true', class: 'menu-compteur-nombre' }), h('span', { class: 'sr-only' }));
+          a.append(c);
+          entreesCompteur.push({ a, entree: e, compteur: c });
+        }
         if (e.badge) {
           // Pastille ronde rouge : le nombre est vu à l'œil (aria-hidden), la phrase « n à valider » est lue par les lecteurs d'écran (texte masqué).
           const pastille = h('span', { class: 'menu-badge', hidden: true, dataset: { role: 'badge-menu' } }, h('span', { 'aria-hidden': 'true', class: 'menu-badge-nombre' }), h('span', { class: 'sr-only' }));
@@ -182,9 +200,43 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
         section.append(a);
       }
       groupe.append(section);
-    }
+    });
     nav.append(groupe);
   }
+  /** Compteur d'une entrée (A21) : rien tant qu'il est inconnu, la coche verte à 0, le nombre sinon ; la phrase complète est lue par les lecteurs d'écran. */
+  function majCompteurEntree({ a, entree, compteur }) {
+    const cfg = { ...entree.compteur, ...(apis.get(entree.module)?.motsCompteurMenu?.(entree.compteur.cle) ?? {}) }; // mots donnés par le module (« IA »)
+    const n = compteurDe(cfg.cle);
+    compteur.hidden = n === null;
+    compteur.classList.toggle('menu-compteur-ok', n === 0);
+    // Le nombre seul dans son morceau, les mots du dessin (« IA », « nouvelles ») à part : le menu replié ne montre que le nombre sur l'icône.
+    const { avant = '', apres = '', apresUn = apres } = cfg;
+    const mots = n === null || n === 0 ? ['', ''] : [avant, n === 1 ? apresUn : apres];
+    compteur.firstChild.replaceChildren(
+      ...(mots[0] ? [h('span', { class: 'menu-compteur-mot' }, `${mots[0]} `)] : []),
+      texteCompteur(n),
+      ...(mots[1] ? [h('span', { class: 'menu-compteur-mot' }, ` ${mots[1]}`)] : []));
+    compteur.lastChild.textContent = n === null ? '' : n === 0 ? 'rien à faire' : `${n} ${cfg.texte ?? ''}`.trim();
+    a.dataset.compteur = n === null ? '' : String(n);
+  }
+  entreesCompteur.forEach(majCompteurEntree);
+  const arretAffichageCompteurs = surCompteur((cle) => entreesCompteur.filter((x) => x.entree.compteur.cle === cle).forEach(majCompteurEntree));
+  // Lecture des compteurs APRÈS le premier affichage du menu (jamais bloquant), une seule fois par menu monté ; chaque lecture est limitée à 10 s
+  // (au-delà, ou en cas d'erreur : rien n'est montré). Les écrans annoncent ensuite le nombre quand ils relisent leurs données (badges.js, annoncerCompteur).
+  let compteursVivants = true;
+  const minuteurCompteurs = setTimeout(() => {
+    const vus = new Set();
+    for (const { entree } of entreesCompteur) {
+      const { cle } = entree.compteur;
+      if (vus.has(cle)) continue;
+      vus.add(cle);
+      const lire = apis.get(entree.module)?.lireCompteurMenu;
+      if (typeof lire !== 'function') continue;
+      avecDelai(() => lire(cle, { compte }), DELAI_COMPTEUR_MENU)
+        .then((n) => { if (compteursVivants && compteurValide(n) !== null) annoncerCompteur(cle, n); })
+        .catch((e) => console.warn('compteur du menu illisible', cle, e?.code ?? e?.message));
+    }
+  }, 0);
   /** Met à jour la pastille et le lien d'une entrée : le lien arrive sur l'écran du badge quand il y a quelque chose à traiter, sinon sur l'entrée habituelle. */
   function majBadgeEntree({ a, entree, pastille }) {
     const n = badgeDe(entree.module);
@@ -441,12 +493,16 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     coquille.classList.toggle('outils-defilent', route === 'devis/editeur' || route.startsWith('devis/editeur/') || route.startsWith('devis/voir/'));
     if (!avecOutils) coquille.classList.remove('recherche-ouverte');
     // Une entrée dont le chemin est exactement la route l'emporte : le préfixe d'un module (« devis ») n'allume pas « Devis » sur devis/relances quand « Relances » est au menu.
-    const exacte = entrees.some((a) => route === a.dataset.chemin || route.startsWith(`${a.dataset.chemin}/`));
+    const direct = (a) => route === a.dataset.chemin || route.startsWith(`${a.dataset.chemin}/`);
+    const exacte = entrees.some(direct);
+    // Deux entrées imbriquées (menu par métiers, A21 : « Toutes les factures » = achatsfactures/liste, « Factures à contrôler » = achatsfactures/liste/a-examiner) :
+    // seule la plus précise s'allume.
+    const plusLongue = Math.max(0, ...entrees.filter(direct).map((a) => a.dataset.chemin.length));
     for (const a of entrees) {
       // Les pages d'un module qui n'ont pas (ou plus) d'entrée de menu allument l'entrée de leur écran principal : archives et modèles -> Projets.
       const chemin = ROUTES_SOUS_ENTREE.find(([prefixe]) => route === prefixe || route.startsWith(`${prefixe}/`))?.[1];
       // Entrée d'un module à onglets (data-prefixe) : allumée sur tous les écrans du module, quel que soit l'onglet.
-      const actif = route === a.dataset.chemin || route.startsWith(`${a.dataset.chemin}/`) || (!exacte && chemin === a.dataset.chemin)
+      const actif = (direct(a) && a.dataset.chemin.length === plusLongue) || (!exacte && chemin === a.dataset.chemin)
         || Boolean(!exacte && a.dataset.prefixe && route.startsWith(`${a.dataset.prefixe}/`));
       a.classList.toggle('actif', actif);
       if (actif) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -458,5 +514,5 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     remplirMarque();
     remplirMarqueHaut();
   }
-  return { contenu, activer, majClient, arreter: () => { arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
+  return { contenu, activer, majClient, arreter: () => { arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
 }

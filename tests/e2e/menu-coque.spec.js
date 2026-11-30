@@ -27,7 +27,7 @@ test('1 menu principal sans titres de groupes : blocs séparés par une fine lig
   await connecter(page, JEROME);
   await deplier(page);
   await expect(page.locator('.menu .menu-groupe-titre')).toHaveCount(0);
-  await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Devis', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance', 'Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord 2', 'Console']);
+  await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Devis', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance', 'Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Articles à grouper', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord', 'Console']);
   // Le menu aligne des modules : une entrée par module, jamais ses écrans (ils sont des onglets dans la page du module).
   for (const ecran of ['Contenus', 'Sources', 'Historique', 'À valider', 'Général', 'Technique']) await expect(page.locator('.menu').getByRole('link', { name: ecran, exact: true })).toHaveCount(0);
   for (const absent of ['Journal des modifications', 'Réglages', 'Connecter mon ChatGPT', 'Assistant']) await expect(page.locator('.menu').getByRole('link', { name: absent })).toHaveCount(0);
@@ -36,11 +36,14 @@ test('1 menu principal sans titres de groupes : blocs séparés par une fine lig
   await expect(page.locator('.menu .menu-groupe[data-bloc="crm"] .menu-section').nth(1).locator('.menu-entree')).toHaveText(['Personnes', 'Organisations']);
   const lignes = await page.evaluate(() => [...document.querySelectorAll('.menu .menu-section')].map((s) => {
     const groupe = s.parentElement;
+    // Menu Achats par métiers (dessin validé le 30/11/2026) : les rubriques titrées qui se suivent ne sont pas séparées par une ligne (le titre sépare).
+    if (s.classList.contains('menu-section-titree') && s.previousElementSibling?.classList.contains('menu-section-titree')) return `rubrique ${getComputedStyle(s).borderTopWidth}`;
     const propre = s.previousElementSibling ? getComputedStyle(s).borderTopWidth : (groupe.previousElementSibling ? getComputedStyle(groupe).borderTopWidth : null);
     return propre;
   }));
   expect(lignes[0], 'pas de ligne au-dessus de la première section').toBeNull();
-  expect(lignes.slice(1).every((l) => l === '1px'), `une fine ligne entre chaque bloc : ${lignes}`).toBe(true);
+  expect(lignes.slice(1).every((l) => l === '1px' || l === 'rubrique 0px'), `une fine ligne entre chaque bloc : ${lignes}`).toBe(true);
+  expect(lignes.filter((l) => l === 'rubrique 0px')).toHaveLength(3);
   await capture(page, '1-menu-deplie');
 });
 

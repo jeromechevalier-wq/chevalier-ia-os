@@ -14,7 +14,9 @@
 import { h, icone, remplir, vider, toast, iconeInfo } from '../../os/ui.js';
 import { entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
-import { lien } from '../../os/router.js';
+import { lien, remplacerAdresse } from '../../os/router.js';
+import { annoncerCompteur } from '../../os/badges.js';
+import { CLE_COMPTEUR_ARTICLES, FILTRE_SUGGESTIONS, ROUTE_LISTE, filtreEncorePose } from './compteur-menu.js';
 import { obtenirBadge, verifierAcces } from '../../os/acces-base.js';
 import { barreListe, enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
@@ -93,7 +95,8 @@ function carteEtat(zone, etat, relancer) {
 }
 
 /** Monte l'écran dans `conteneur`. Rend la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). */
-export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, chargerEcharts } = {}) {
+/** `filtre` (A21) : dernier segment de l'adresse (`suggestions` = filtre « Suggestions IA à valider » déjà allumé, ouvert depuis « Articles à grouper » du menu). */
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, chargerEcharts, filtre = null } = {}) {
   let vivant = true;
   // Toutes les lectures de l'écran (premier chargement, relectures après une action, fenêtre « Association ») SANS la vue lente du « Poids € » :
   // elle est lue à part (chargerPoids), une fois, et ses chiffres sont gardés (le poids ne change que quand des factures sont acceptées).
@@ -105,7 +108,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   let donnees = null;
   let chargement = true;
   let erreur = null;
-  let criteres = CRITERES_ARTICLES_VIDES;
+  let criteres = filtre === FILTRE_SUGGESTIONS ? appliquerFiltreRapide(CRITERES_ARTICLES_VIDES, 'suggere') : CRITERES_ARTICLES_VIDES;
+  let filtreAdresse = filtreEncorePose(criteres); // filtre venu de l'adresse : éteint, l'adresse redevient celle de la liste sans filtre
   let tri = TRI_ARTICLES_DEFAUT;
   let selection = [];
   let verrou = false; // garde-fou immédiat (double clic avant que l'écran ne se mette à jour)
@@ -119,7 +123,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   let departPose = false;
   /** Vrai dès que la personne touche à la recherche, aux filtres (en un clic, fenêtre, pastilles, « Tout effacer », « Tout afficher », Poids €) ou au tri :
    *  le départ « Poids € » ne se pose plus (un booléen, pas une comparaison d'objets : « Tout afficher » remet le même objet vide). */
-  let utilisateurAChange = false;
+  let utilisateurAChange = filtreAdresse; // A21 : un filtre venu de l'adresse est un choix ; le départ « Poids € » ne le remplace pas
 
   // ---------------------------------------------------------------- éléments fixes
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
@@ -173,6 +177,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (!vivant) return;
     const toute = liste();
     const prete = !chargement && !erreur && !!donnees;
+    if (prete && !donnees.tronque) annoncerCompteur(CLE_COMPTEUR_ARTICLES, comptesFiltres(toute).suggere); // le compteur du menu suit la liste lue (A21)
+    if (filtreAdresse && !filtreEncorePose(criteres)) { filtreAdresse = false; remplacerAdresse(ROUTE_LISTE); }
     const avecDonnees = prete && toute.length > 0;
     boutonExporter.disabled = !avecDonnees;
     boutonSuggestions.disabled = suggestionsEnCours || chargement || !!erreur || !donnees;

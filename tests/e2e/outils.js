@@ -280,7 +280,7 @@ export async function attendreCalme(page, calmeMs = 400, maxMs = 8000) {
 }
 
 /** Ouvre le menu sur téléphone si nécessaire (il peut déjà l'être). */
-async function ouvrirMenuTelephone(page) {
+export async function ouvrirMenuTelephone(page) {
   if (estTelephone(page) && !(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click();
 }
 

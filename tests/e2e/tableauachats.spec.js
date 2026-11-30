@@ -104,19 +104,26 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_*, colonnes nommée
   for (const cle of ['pilotage', 'liste', 'prix', 'lignes', 'fournisseurs']) { await aller(page, cle); await attendreCalme(page); }
   const r = await requetes(page);
   expect(r.length).toBeGreaterThan(5);
-  const vues = new Set(r.map((x) => x.chemin.replace('/rest/v1/', '')));
+  // Le menu Achats rangé par métiers (30/11/2026) lit ses nombres une fois après son premier affichage : factures à examiner, suggestions d'articles
+  // (tables des modules Factures et Articles) et hausses de prix (la même lecture v_td_prix_lignes que l'onglet Prix). Elles restent des lectures nommées.
+  const TABLES_MENU = ['factures', 'articles_fournisseur', 'rapprochements_articles'];
+  const ecran = r.filter((x) => !TABLES_MENU.includes(x.chemin.replace('/rest/v1/', '')));
+  const vues = new Set(ecran.map((x) => x.chemin.replace('/rest/v1/', '')));
   expect([...vues].sort()).toEqual(['v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
   for (const x of r) {
     expect(x.methode).toBe('GET');
     expect(x.hote).toBe('base.exemple.test');
     expect(x.requete.select).toMatch(/^[a-z_]+(,[a-z_]+)*$/);
     expect(x.requete.select).not.toContain('*');
+  }
+  for (const x of ecran) {
     expect(x.requete.order).toBeTruthy();
     expect(x.requete.or).toBeUndefined();
     expect(x.autorisation).toBe('Bearer jeton-fictif');
   }
-  // Chaque vue n'est lue qu'une fois à l'ouverture de son onglet (les lignes d'achat sont partagées par Prix, Lignes et Fournisseurs).
-  expect(r.filter((x) => x.chemin.endsWith('/v_td_prix_lignes')).length).toBe(1);
+  // Chaque vue n'est lue qu'une fois à l'ouverture de son onglet (les lignes d'achat sont partagées par Prix, Lignes et Fournisseurs) ;
+  // la seconde lecture des lignes est celle du nombre « Hausses de prix » du menu, une seule fois aussi.
+  expect(r.filter((x) => x.chemin.endsWith('/v_td_prix_lignes')).length).toBe(2);
 });
 
 test('T3 filtres : Période et Chantier sont communs à Pilotage, Liste, Prix, Lignes et Fournisseurs ; Statut et Fournisseur sont propres à la Liste ; Dirigeant n\'en a pas', async ({ page }, info) => {
