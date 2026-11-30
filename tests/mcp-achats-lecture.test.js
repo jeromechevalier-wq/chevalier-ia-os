@@ -91,7 +91,7 @@ describe('Achats par l’assistant : lectures', () => {
   test('B5 liste blanche des lectures de l’assistant', async () => {
     // PR 2b (27/11/2026) : + le mode d'emploi de la base (mode_emploi_champs, mode_emploi_objets), lu aussi par l'écran.
     // PR A15-1 (migration 019) : + les IBAN déclarés faux (ibans_faux), lus par les contrôles d'une facture.
-    assert.deepEqual([...LECTURES_ASSISTANT].sort(), ['chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs', 'ibans_confirmes', 'ibans_faux', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets']);
+    assert.deepEqual([...LECTURES_ASSISTANT].sort(), ['chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs', 'ibans_confirmes', 'ibans_faux', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'v_factures_test']); // + A64
     for (const t of LECTURES_ASSISTANT) assert.ok(LECTURES_NAVIGATEUR.includes(t), `${t} est aussi lisible à l'écran`);
     for (const t of ['tickets_n8n', 'favoris', 'favoris_os', 'journal_modifications', 'courriels_recus']) assert.ok(!LECTURES_ASSISTANT.includes(t), t);
     assert.deepEqual([...RPC_ASSISTANT], ['demander_ticket_n8n']);

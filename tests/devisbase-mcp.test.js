@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { creerGestionnaire } from '../functions/src/mcp/gestionnaire.js';
-import { outilsDeLaMaison } from '../functions/src/mcp/outils-maison.js';
+import { outilsDeLaMaison, OUTILS_CATALOGUE_FIREBASE } from '../functions/src/mcp/outils-maison.js';
 import { OUTILS, annotationsDe } from '../functions/src/mcp/outils/index.js';
 import { OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
 import { OUTILS_DEVISBASE, voieDeLAssistant, MESSAGE_DEVISBASE_PAS_BRANCHE } from '../functions/src/mcp/outils/devis-base.js';
@@ -18,7 +18,8 @@ import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/s
 import { empreinte, creerMagasin } from '../functions/src/securite/jetons.js';
 import { creerLimiteur } from '../functions/src/securite/limites.js';
 import { creerAccesMemoire } from '../functions/src/coeur/donnees.js';
-import { viderCacheConfigurationMaison } from '../functions/src/coeur/config.js';
+import { viderCacheConfigurationMaison, lireReglageDevisEcran, DUREE_CACHE_ECRAN_MS } from '../functions/src/coeur/config.js';
+import { MODULES_DECLARES, SOCLE } from '../js/os/registre.js';
 import { collections as base, MAINTENANT } from './_donnees-essai.js';
 import { contientNomClientEssai } from './_nom-client-essai.js';
 
@@ -64,14 +65,15 @@ afterEach(async () => { while (arrets.length) await arrets.pop()(); });
 beforeEach(() => viderCacheConfigurationMaison());
 
 /**
- * Serveur MCP complet. `modules` : reglages_maison/ecran.modules (absent si non donné) ; `devisBase` : le service (ou null) ;
+ * Serveur MCP complet. `modules` : reglages_maison/ecran.modules (absent si non donné) ; `source` : la source des données du Devis posée à côté (PR 2, absente si non donnée) ;
+ * `envelopper` : pannes ou compteurs injectés autour de l'accès aux données ; `devisBase` : le service (ou null) ;
  * jetons : JETON (fixe, sans e-mail, profil `profil`) et OAUTH_LEA (connexion OAuth simulée : acteur chatgpt-lea, e-mail vérifié, `limites`).
  */
-async function demarrer({ modules, devisBase = null, profil = 'complet', acteurOauth = 'chatgpt-lea', limites } = {}) {
+async function demarrer({ modules, source, envelopper = (d) => d, devisBase = null, profil = 'complet', acteurOauth = 'chatgpt-lea', limites } = {}) {
   viderCacheConfigurationMaison();
   const collections = structuredClone(base);
-  if (modules) collections.reglages_maison = [{ id: 'ecran', modules }];
-  const donnees = creerAccesMemoire(collections);
+  if (modules) collections.reglages_maison = [{ id: 'ecran', modules, ...(source !== undefined ? { [['source', 'devis'].join('_')]: source } : {}) }];
+  const donnees = envelopper(creerAccesMemoire(collections));
   const magasin = creerMagasin({ lire: async () => JSON.stringify([{ jeton: 'essai-devisbase', acteur: 'essai-devisbase', profil, empreinte: empreinte(JETON), actif: true }]), dureeCacheMs: 0 });
   const oauth = {
     traiter: async () => false,
@@ -110,7 +112,7 @@ async function demarrer({ modules, devisBase = null, profil = 'complet', acteurO
     const texte = corps.result.content?.[0]?.text ?? '';
     return { isError: !!corps.result.isError, texte, structuredContent: corps.result.structuredContent };
   };
-  return { lister, appeler };
+  return { lister, appeler, rpc, collections, donnees };
 }
 const noms = (outils) => outils.map((t) => t.name);
 
@@ -358,6 +360,201 @@ describe('M9.3 appel direct tools/call refusé côté serveur, service jamais ap
       }
       assert.equal(sv.appels.length, 0, JSON.stringify(modules));
     }
+  });
+});
+
+// Source des données du Devis (30/11/2026, PR 2 « Devis, un seul module ») : dans une maison dont le module devis est en mode SQL (devisSurSql), l'assistant reçoit
+// les 15 outils `*_vente` à la place des 8 outils du catalogue Firestore. Source absente ou autre valeur : rien ne change.
+const HUIT = ['lister_articles', 'chercher_article', 'rechercher_article_par_phrase', 'creer_article', 'modifier_article', 'desactiver_article', 'enregistrer_reponse_vocabulaire', 'recalculer_usage_articles'];
+// Les 19 autres outils du module devis (les devis eux-mêmes) : un nouvel outil du Devis fait échouer SM4 tant qu'on n'a pas dit de quel côté il va.
+const DIX_NEUF = ['lire_reglages_devis', 'modifier_reglages_devis', 'lister_devis', 'lire_devis', 'obtenir_pdf_officiel_devis', 'creer_devis_brouillon', 'modifier_devis_brouillon',
+  'modifier_lignes_devis', 'annuler_derniere_modification_devis', 'creer_devis_depuis_modele', 'finaliser_devis', 'nouvelle_version_devis', 'archiver_devis', 'enregistrer_envoi_devis',
+  'preparer_email', 'modifier_destinataires_devis', 'recalculer_montants_affaires', 'changer_statut_devis', 'supprimer_devis'];
+const VALEURS_NON_SQL = [undefined, null, 'firebase', 'SQL', ' sql', true, 1, {}];
+const maisonDe = (reglage) => outilsDeLaMaison({ outils: OUTILS, outilsAchats: OUTILS_ACHATS, outilsDevisBase: OUTILS_DEVISBASE, reglage });
+const nomsDe = (reglage) => maisonDe(reglage).map((o) => o.nom);
+const sans8 = (liste) => liste.filter((n) => !HUIT.includes(n));
+const UUID_SQL = '00000000-0000-4000-8000-0000000000aa';
+/** Arguments valables des 8 outils (formes prises des tests du Devis qui réussissent en mode Firebase). */
+const ARGS_HUIT = {
+  lister_articles: {}, chercher_article: { texte: 'prise' }, rechercher_article_par_phrase: { phrase: '3 prises doubles' },
+  creer_article: { libelle: 'Prise double', prixAchat: 100 }, modifier_article: { id: 'article-essai', libelle: 'Prise double' }, desactiver_article: { id: 'article-essai' },
+  enregistrer_reponse_vocabulaire: { phrase: 'prise', reponse: 'Prise double' }, recalculer_usage_articles: {},
+};
+const horsCompteurs = (collections) => JSON.stringify(Object.fromEntries(Object.entries(collections).filter(([k]) => !k.startsWith('mcp_'))));
+
+describe('SM outils de l\'assistant selon la source des données du Devis', () => {
+  test('SM1 outilsDeLaMaison, mode SQL : le mode Firebase privé des 8, suivi des 15 ; avec les Achats : Achats avant les 15', () => {
+    const firebase = nomsDe({ etat: 'present', brut: ['devis'] });
+    for (const n of HUIT) assert.ok(firebase.includes(n), `le mode Firebase contient ${n}`);
+    assert.deepEqual(nomsDe({ etat: 'present', brut: ['devis'], source: 'sql' }), [...sans8(firebase), ...NOMS]);
+    const firebaseAchats = nomsDe({ etat: 'present', brut: ['devis', ...MODULES_ACHATS] });
+    for (const n of HUIT) assert.ok(firebaseAchats.includes(n), n);
+    const sqlAchats = nomsDe({ etat: 'present', brut: ['devis', ...MODULES_ACHATS], source: 'sql' });
+    assert.deepEqual(sqlAchats, [...sans8(firebaseAchats), ...NOMS]);
+    assert.ok(sqlAchats.indexOf(OUTILS_ACHATS[0].nom) < sqlAchats.indexOf(NOMS[0]), 'Achats avant les 15');
+  });
+
+  test('SM2 outilsDeLaMaison, [devis] avec une source qui n\'est pas « sql » : même liste et mêmes objets que sans source, aucun _vente', () => {
+    const reference = maisonDe({ etat: 'present', brut: ['devis'] });
+    for (const source of VALEURS_NON_SQL) {
+      const liste = maisonDe({ etat: 'present', brut: ['devis'], source });
+      assert.equal(liste.length, reference.length, JSON.stringify(source));
+      assert.ok(liste.every((o, i) => o === reference[i]), `mêmes objets : ${JSON.stringify(source)}`);
+      for (const o of liste) assert.ok(!/_vente(_|$)/.test(o.nom), o.nom);
+    }
+  });
+
+  test('SM3 outilsDeLaMaison : absent ou indisponible → OUTILS (même objet) ; modules sans devis → rien retiré ; devisbase + sql comme sans source ; devis + devisbase + sql → les 15 une fois', () => {
+    for (const etat of ['absent', 'indisponible']) assert.equal(maisonDe({ etat, source: 'sql' }), OUTILS, etat);
+    for (const brut of ['devis', 42, {}, [], ['affaires']]) {
+      const sans = nomsDe({ etat: 'present', brut });
+      const avec = nomsDe({ etat: 'present', brut, source: 'sql' });
+      assert.deepEqual(avec, sans, JSON.stringify(brut));
+      for (const n of avec) assert.ok(!/_vente(_|$)/.test(n), n);
+    }
+    assert.deepEqual(nomsDe({ etat: 'present', brut: ['devisbase'], source: 'sql' }), nomsDe({ etat: 'present', brut: ['devisbase'] }));
+    const lesDeux = nomsDe({ etat: 'present', brut: ['devis', 'devisbase'], source: 'sql' });
+    for (const n of NOMS) assert.equal(lesDeux.filter((x) => x === n).length, 1, n);
+    for (const n of HUIT) assert.ok(!lesDeux.includes(n), n);
+  });
+
+  test('SM4 verrou de la liste : OUTILS_CATALOGUE_FIREBASE gelée = les 8 ; outilsMcp de devis = les 8 + les 19 ; aucun des 8 dans le socle ni dans un autre module', () => {
+    assert.ok(Object.isFrozen(OUTILS_CATALOGUE_FIREBASE));
+    assert.deepEqual([...OUTILS_CATALOGUE_FIREBASE], HUIT);
+    const devis = MODULES_DECLARES.find((m) => m.id === 'devis');
+    const catalogue = OUTILS.map((o) => o.nom);
+    for (const n of HUIT) {
+      assert.ok(catalogue.includes(n), `${n} dans OUTILS`);
+      assert.ok(devis.outilsMcp.includes(n), `${n} dans outilsMcp de devis`);
+      assert.ok(!SOCLE.outilsMcp.includes(n), `${n} dans le socle`);
+      for (const m of MODULES_DECLARES) if (m.id !== 'devis') assert.ok(!(m.outilsMcp ?? []).includes(n), `${n} dans ${m.id}`);
+    }
+    assert.equal(DIX_NEUF.length, 19);
+    assert.deepEqual([...devis.outilsMcp].sort(), [...HUIT, ...DIX_NEUF].sort(), 'un nouvel outil du Devis : dire s\'il lit le catalogue (les 8) ou non (les 19)');
+  });
+
+  test('SM5 serveur complet, OAuth complet : mode Firebase (les 8, aucun _vente) puis mode SQL (Firebase privé des 8 + les 15) ; lecture : les 9 de LECTURE ; qui_suis_je = tools/list', async () => {
+    const firebase = noms(await (await demarrer({ modules: ['devis'], devisBase: fauxService() })).lister());
+    for (const n of HUIT) assert.ok(firebase.includes(n), n);
+    for (const n of firebase) assert.ok(!/_vente(_|$)/.test(n), n);
+    assert.ok(!firebase.includes('modifier_reglages_devis'), 'réservé aux super admins');
+    const s = await demarrer({ modules: ['devis'], source: 'sql', devisBase: fauxService() });
+    const sql = noms(await s.lister());
+    assert.deepEqual(sql, [...sans8(firebase), ...NOMS]);
+    assert.ok(!sql.includes('modifier_reglages_devis'));
+    const qui = await s.appeler('qui_suis_je', {});
+    assert.deepEqual((qui.structuredContent ?? JSON.parse(qui.texte)).outils, sql);
+    const l = await demarrer({ modules: ['devis'], source: 'sql', devisBase: fauxService(), profil: 'lecture' });
+    const lecture = noms(await l.lister());
+    assert.deepEqual(lecture.filter((n) => NOMS.includes(n)), LECTURE);
+    for (const n of HUIT) assert.ok(!lecture.includes(n), n);
+    const quiLecture = await l.appeler('qui_suis_je', {});
+    assert.deepEqual((quiLecture.structuredContent ?? JSON.parse(quiLecture.texte)).outils, lecture);
+  });
+
+  test('SM6 mode SQL : tools/call direct de chacun des 8 → outil introuvable, service jamais appelé, aucune collection ne bouge ; mode Firebase : creer_article réussit', async () => {
+    const sv = fauxService();
+    const s = await demarrer({ modules: ['devis'], source: 'sql', devisBase: sv });
+    const avant = horsCompteurs(s.collections);
+    for (const n of HUIT) {
+      const r = await s.appeler(n, ARGS_HUIT[n]);
+      assert.equal(r.isError, true, `${n} devait être refusé`);
+      assert.match(r.texte, /not found|introuvable|inconnu/i, n);
+    }
+    assert.equal(sv.appels.length, 0);
+    assert.equal(horsCompteurs(s.collections), avant);
+    // Contre-épreuve : en mode Firebase, le même creer_article réussit et ajoute un document.
+    const f = await demarrer({ modules: ['devis'], devisBase: fauxService() });
+    const n0 = (f.collections.devis_articles ?? []).length;
+    const r = await f.appeler('creer_article', ARGS_HUIT.creer_article);
+    assert.equal(r.isError, false, r.texte);
+    assert.equal(f.collections.devis_articles.length, n0 + 1);
+  });
+
+  test('SM7 mode SQL, OAuth : creer_article_vente atteint le service (voie assistant_chatgpt, e-mail, action creer_article) ; devis_articles ne reçoit rien', async () => {
+    const sv = fauxService();
+    const s = await demarrer({ modules: ['devis'], source: 'sql', devisBase: sv });
+    const avant = JSON.stringify(s.collections.devis_articles ?? null);
+    const r = await s.appeler('creer_article_vente', { article: { libelle: 'Prise double', prixAchat: 100 } });
+    assert.equal(r.isError, false, r.texte);
+    assert.equal(sv.appels.length, 1);
+    assert.deepEqual(sv.appels[0].appelant, { voie: 'assistant_chatgpt', email: EMAIL });
+    assert.equal(sv.appels[0].demande.action, 'creer_article');
+    assert.equal(JSON.stringify(s.collections.devis_articles ?? null), avant);
+  });
+
+  test('SM8 mode SQL, jeton fixe cia_… (sans e-mail) : lister_familles_vente et creer_article_vente → « Accès à la base refusé. », base jamais ouverte ; OAuth autorisé : une ouverture', async () => {
+    const pg = fauxPg();
+    const vrai = creerDevisBase({ lireConfiguration: async () => CONFIG, ouvrirConnexion: pg.ouvrirConnexion, estCompteAutorise: async (e) => e === EMAIL });
+    const s = await demarrer({ modules: ['devis'], source: 'sql', devisBase: vrai });
+    for (const [nom, args] of [['lister_familles_vente', {}], ['creer_article_vente', { article: { libelle: 'Prise double', prixAchat: 100 } }]]) {
+      const r = await s.appeler(nom, args, JETON);
+      assert.equal(r.isError, true, nom);
+      assert.match(r.texte, new RegExp(MESSAGE_ACCES_REFUSE.replace('.', '\\.')), nom);
+    }
+    assert.equal(pg.etat.ouvertures, 0);
+    const ok = await s.appeler('lister_familles_vente', {});
+    assert.equal(ok.isError, false, ok.texte);
+    assert.equal(pg.etat.ouvertures, 1);
+  });
+
+  test('SM9 fiche illisible : 503 à froid ; dernière fiche connue à chaud (liste du mode SQL) ; à froid une seule lecture de la fiche, puis aucune', async () => {
+    let panne = true;
+    const envelopper = (d) => ({ ...d, async document(nom, id) { if (nom === 'reglages_maison' && panne) throw new Error('panne simulée'); return d.document(nom, id); } });
+    const s = await demarrer({ modules: ['devis'], source: 'sql', devisBase: fauxService(), envelopper });
+    const froid = await s.rpc({ method: 'tools/list' }, OAUTH_LEA);
+    assert.equal(froid.status, 503);
+    assert.equal(await froid.text(), '{"error":"indisponible"}');
+    // À chaud : une lecture réussie, puis la panne (cache expiré) : la dernière fiche connue sert.
+    panne = false;
+    let t = 1_000;
+    viderCacheConfigurationMaison();
+    assert.deepEqual(await lireReglageDevisEcran(s.donnees, { maintenant: () => t }), { etat: 'present', brut: ['devis'], source: 'sql' });
+    panne = true;
+    t += DUREE_CACHE_ECRAN_MS + 1;
+    assert.deepEqual(await lireReglageDevisEcran(s.donnees, { maintenant: () => t }), { etat: 'present', brut: ['devis'], source: 'sql' });
+    const firebase = nomsDe({ etat: 'present', brut: ['devis'] }).filter((n) => n !== 'modifier_reglages_devis');
+    assert.deepEqual(noms(await s.lister()), [...sans8(firebase), ...NOMS]);
+    // Serveur à part : à froid, exactement une lecture de reglages_maison/ecran ; juste après, aucune.
+    const lectures = [];
+    const compter = (d) => ({ ...d, async document(nom, id) { if (nom === 'reglages_maison' && id === 'ecran') lectures.push(id); return d.document(nom, id); } });
+    const c = await demarrer({ modules: ['devis'], source: 'sql', devisBase: fauxService(), envelopper: compter });
+    await c.lister();
+    assert.equal(lectures.length, 1);
+    await c.lister();
+    assert.equal(lectures.length, 1);
+  });
+
+  test('SM10 limite connue (choix par défaut, en attente de la réponse de Jérôme, 30/11/2026 : les outils des devis restent en mode SQL) : une ligne d\'article SQL → « Article introuvable », rien de créé ; sans ligne, le brouillon se crée', async () => {
+    const s = await demarrer({ modules: ['devis'], source: 'sql', devisBase: fauxService() });
+    const avant = JSON.stringify(s.collections.devis_devis ?? null);
+    const r = await s.appeler('creer_devis_brouillon', { affaireId: 'a1', destinataires: ['client@exemple.test'], lignes: [{ articleId: UUID_SQL, quantite: 1 }] });
+    assert.equal(r.isError, true, r.texte);
+    assert.match(r.texte, /Article introuvable/);
+    assert.equal(JSON.stringify(s.collections.devis_devis ?? null), avant);
+    const liste = await s.appeler('lister_devis', {});
+    assert.equal(liste.isError, false, liste.texte);
+    const n0 = (s.collections.devis_devis ?? []).length;
+    const sansLigne = await s.appeler('creer_devis_brouillon', { affaireId: 'a1', destinataires: ['client@exemple.test'] });
+    assert.equal(sansLigne.isError, false, sansLigne.texte);
+    assert.equal(s.collections.devis_devis.length, n0 + 1);
+  });
+
+  test('SM16 plateforme des clients : la copie de outils-maison.js rend la même liste ; la copie de config.js a lireReglageDevisEcran ; une base → absent, zéro lecture', async () => {
+    const copie = await import(new URL('../functions-plateforme/serveur/src/mcp/outils-maison.js', import.meta.url).href);
+    const de = (reglage) => copie.outilsDeLaMaison({ outils: OUTILS, outilsAchats: OUTILS_ACHATS, outilsDevisBase: OUTILS_DEVISBASE, reglage });
+    assert.deepEqual(de({ etat: 'present', brut: ['devis'], source: 'sql' }).map((o) => o.nom), nomsDe({ etat: 'present', brut: ['devis'], source: 'sql' }));
+    assert.deepEqual(de({ etat: 'present', brut: ['devis', ...MODULES_ACHATS], source: 'sql' }).map((o) => o.nom), nomsDe({ etat: 'present', brut: ['devis', ...MODULES_ACHATS], source: 'sql' }));
+    assert.equal(de(undefined), OUTILS);
+    const texte = readFileSync(new URL('../functions-plateforme/serveur/src/coeur/config.js', import.meta.url), 'utf8');
+    assert.ok(texte.includes('export async function lireReglageDevisEcran'));
+    assert.ok(!texte.includes('lireSourceDevisEcran'));
+    let lectures = 0;
+    const donnees = { base: 'clients/essai', async document() { lectures += 1; return { modules: ['devis'], [['source', 'devis'].join('_')]: 'sql' }; } };
+    viderCacheConfigurationMaison();
+    assert.deepEqual(await lireReglageDevisEcran(donnees), { etat: 'absent', brut: undefined, source: undefined });
+    assert.equal(lectures, 0);
   });
 });
 

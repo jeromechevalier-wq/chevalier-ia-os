@@ -284,9 +284,9 @@ describe('5 : fichier', () => {
   })
   test('5 : une facture sort avec ses colonnes, sans IBAN', () => {
     const csv = facturesCsv([f()])
-    expect(csv.split('\r\n')[1]).toBe('F-1;Point Q;123456789;05/11/2026;100,00;20,00;120,00;Facture;Acceptée;a@b.fr;06/11/2026;;Villa')
+    expect(csv.split('\r\n')[1]).toBe('F-1;Point Q;123456789;05/11/2026;100,00;20,00;120,00;Facture;Acceptée;a@b.fr;06/11/2026;;Villa;')
     expect(csv).not.toMatch(/FR76|iban|IBAN|alerte|agence/i)
-    expect(ENTETES_FACTURES).toEqual(['Numéro', 'Fournisseur', 'SIREN', 'Date de la facture', 'HT', 'TVA', 'TTC', 'Type', 'Statut', 'Décideur', 'Date de décision', 'Motif de refus', 'Chantier'])
+    expect(ENTETES_FACTURES).toEqual(['Numéro', 'Fournisseur', 'SIREN', 'Date de la facture', 'HT', 'TVA', 'TTC', 'Type', 'Statut', 'Décideur', 'Date de décision', 'Motif de refus', 'Chantier', 'Test'])
   })
   test('5 : un avoir sort en négatif, comme à l’écran', () => {
     const l = facturesCsv([f({ type_document: 'avoir' })]).split('\r\n')[1]
@@ -299,7 +299,7 @@ describe('5 : fichier', () => {
   })
   test('5 : données manquantes = cellules vides', () => {
     const l = facturesCsv([f({ numero: null, fournisseur: null, date_facture: null, montant_ht: null, montant_tva: null, montant_ttc: null, date_decision: null, decide_par: null, chantiers: null, fournisseur_siren: null, statut: 'a_valider' })]).split('\r\n')[1]
-    expect(l).toBe(';;;;;;;Facture;À valider;;;;')
+    expect(l).toBe(';;;;;;;Facture;À valider;;;;;')
   })
   test('5 : noms de fichier et date du jour à Paris', () => {
     expect(nomFichierExport('2026-11-23')).toBe('factures-2026-11-23.csv')

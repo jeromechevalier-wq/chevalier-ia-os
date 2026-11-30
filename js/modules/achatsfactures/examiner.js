@@ -12,7 +12,7 @@ import { creerDonneesExaminer } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
 import { chargement as chargementListe, etatErreur, etatVide, barreScore } from './composants.js';
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
-import { etiquetteEssai } from '../achatscommun/essai.js';
+import { etiquetteTest } from '../achatscommun/essai.js';
 import { identiteEspace } from '../achatscommun/identite-espace.js';
 import { scoreConfiance } from './score.js';
 import { preparerMessage, courrielAffichable, champOuTiret } from './courriel.js';
@@ -154,15 +154,16 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!f) { d = null; lecture = 'introuvable'; rendre(); return; }
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const iban = f.iban_normalise ?? normaliserIban(f.extraction?.iban);
-    const [li, co, me, ai, ib, ch, ag, fx, es] = await Promise.allSettled([
+    const [li, co, me, ai, ib, ch, ag, fx, es, te] = await Promise.allSettled([
       dn.listerLignes(f.id), dn.lireCourriel(f.courriel_id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : Promise.resolve([]),
       siren && iban ? dn.listerMemeIbanAilleurs(iban, siren, f.id) : Promise.resolve([]),
       dn.listerIbansConfirmes(), dn.listerChantiers(), dn.listerAgences(), typeof dn.listerIbansFaux === 'function' ? dn.listerIbansFaux() : Promise.resolve([]),
-      typeof dn.listerEssais === 'function' ? dn.listerEssais() : Promise.resolve(null)]);
+      typeof dn.listerEssais === 'function' ? dn.listerEssais() : Promise.resolve(null),
+      typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(f.id) : Promise.resolve(null)]);
     if (!vivant || n !== numeroLecture) return;
     const val = (r) => (r.status === 'fulfilled' ? r.value : null);
-    d = { f, lignes: val(li), courriel: val(co), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected' };
+    d = { f, lignes: val(li), courriel: val(co), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected' };
     lecture = 'ok'; peutEtreAncienne = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
     if (choixAgence && d.agences && !d.agences.some((a) => a.id === choixAgence.id)) choixAgence = null;
@@ -178,6 +179,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // ------------------------------------------------------------ morceaux de page
   // A41 : l'identité de l'espace (réglages de la maison) pour « Destinataire » ; la case « fournisseur d'essai » pour « SIRET ».
   const essaiDe = (f) => factureDeFournisseurEssai(f, d?.essais ?? null);
+  // A64 : l'étiquette [TEST] de la facture : lue dans v_factures_test (036) ; sans la vue, son fournisseur de test (affichage seulement).
+  const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
   const controlesDe = () => controlerFacture(d.f, d.meme, d.ailleurs, d.lignes, d.ibans, identiteEspace(), d.faux, { fournisseurEssai: essaiDe(d.f) });
   const ligneChamp = (libelle, valeur, cle) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, valeur));
 
@@ -185,7 +188,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const x = f.extraction?.fournisseur ?? null;
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'champs' } }, h('h2', {}, 'La facture'),
       h('div', { class: 'champs-lus' },
-        ligneChamp('Fournisseur', essaiDe(f) ? [nomFournisseur(f), ' ', etiquetteEssai()] : nomFournisseur(f), 'fournisseur'), ligneChamp('Numéro', champOuTiret(f.numero), 'numero'),
+        ligneChamp('Fournisseur', estFactureTest(f) ? [nomFournisseur(f), ' ', etiquetteTest()] : nomFournisseur(f), 'fournisseur'), ligneChamp('Numéro', champOuTiret(f.numero), 'numero'),
         ligneChamp('Date', dateFr(f.date_facture), 'date'), ligneChamp('Total HT', eurosFacture(f.montant_ht, f), 'ht'),
         ligneChamp('TVA', eurosFacture(f.montant_tva, f), 'tva'), ligneChamp('Total TTC', eurosFacture(f.montant_ttc, f), 'ttc'),
         ligneChamp('SIRET lu', champOuTiret(x?.siret), 'siret'), ligneChamp('Envoyée par', champOuTiret(f.email_expediteur), 'expediteur'),

@@ -1,5 +1,17 @@
 // Logique PURE de l'écran « Factures » du module Achats (25/11/2026, PR 8a) : formats, recherche, filtres, tri, regroupement par statut, compteurs, totaux, pastilles de carte,
 // vues, archivage (textes). Aucun import, aucun réseau, aucun écran : tout est testé dans tests/achatsfactures-logique.test.js.
+
+// ---------------------------------------------------------------- factures de test (A64, 30/11/2026)
+// Mêmes mots et même règle que le filtre « Tests » des fiches du mode test (js/modules/crm/logique.js) : recopiés, car un module Achats n'importe aucun autre module
+// (verrou A5) ; tests/achatsfactures-test.test.js vérifie qu'ils restent identiques.
+export const estTest = (f) => f?.test === true;
+export const OPTIONS_FILTRE_TESTS = Object.freeze([
+  { valeur: 'inclure', libelle: 'Tout' },
+  { valeur: 'exclure', libelle: 'Sans les tests' },
+  { valeur: 'seulement', libelle: 'Seulement les tests' },
+]);
+export const testsCorrespond = (mode, f) => (mode === 'exclure' ? !estTest(f) : mode === 'seulement' ? estTest(f) : true);
+export const libelleFiltreTests = (mode) => OPTIONS_FILTRE_TESTS.find((o) => o.valeur === mode)?.libelle ?? '';
 // Recopiée de la logique de l'appli d'origine (liste-factures, factures, archivage, types) : les règles et les messages ne changent pas.
 
 // ---------------------------------------------------------------- formats
@@ -73,6 +85,19 @@ export function totaux(factures) {
 /** Centimes → « 1 541,40 € » (même format que `euros`). */
 export const eurosDeCentimes = (c) => (c / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 
+/**
+ * A64 (règle de la PR 541 pour les têtes de colonnes) : les factures de test ne comptent pas dans la 1re ligne ; elles ont leur propre 2e ligne, seulement s'il y en a.
+ * Renvoie { principal: totaux sans les tests, tests: totaux des tests ou null }.
+ */
+export function totauxAvecTests(factures) {
+  const tests = factures.filter(estTest);
+  return { principal: totaux(factures.filter((f) => !estTest(f))), tests: tests.length ? totaux(tests) : null };
+}
+/** 2e ligne d'une tête de colonne : { nombre: « 2 factures », montant: « 100,00 € » ou null à 0 € } ; l'écran met l'étiquette [TEST] entre les deux. */
+export function texteTeteTests(t) {
+  return { nombre: `${t.nombre} facture${t.nombre > 1 ? 's' : ''}`, montant: t.centimes ? eurosDeCentimes(t.centimes) : null };
+}
+
 /** Sous le nom d'une colonne : « 3 factures · 1 541,40 € » (le montant est omis à 0 €). */
 export function texteTete(t) {
   const nb = `${t.nombre} facture${t.nombre > 1 ? 's' : ''}`;
@@ -87,14 +112,18 @@ export function texteTete(t) {
 export const CRITERES_VIDES = Object.freeze({
   recherche: '', fournisseurs: [], chantiers: [], du: '', au: '',
   numero: '', montantDe: '', montantA: '', statuts: [], decideeDu: '', decideeAu: '', controles: '',
+  tests: '', // A64 : filtre « Tests » (vide ou « inclure » = Tout ; « exclure » = Sans les tests ; « seulement » = Seulement les tests)
 });
+/** A64 : le filtre « Tests » est-il posé ? (« Tout » ne compte pas.) */
+export const filtreTestsPose = (c) => c?.tests === 'exclure' || c?.tests === 'seulement';
 
 const plein = (v) => typeof v === 'string' && v.trim() !== '';
 
 /** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ, elle ne compte pas). Un critère absent (ancienne forme) compte pour rien. */
 export const nombreFiltres = (c) => (c.fournisseurs?.length ?? 0) + (c.chantiers?.length ?? 0) + (c.statuts?.length ?? 0)
   + [c.du, c.au, c.numero, c.decideeDu, c.decideeAu, c.controles].filter(plein).length
-  + [c.montantDe, c.montantA].filter((v) => centimesSaisis(v) !== null).length;
+  + [c.montantDe, c.montantA].filter((v) => centimesSaisis(v) !== null).length
+  + (filtreTestsPose(c) ? 1 : 0);
 export const criteresActifs = (c) => nombreFiltres(c) > 0 || normaliser(c.recherche) !== '';
 
 /** Montant saisi dans le filtre (« 100 », « 100,50 », « 1 000 ») → centimes, ou null s'il ne se lit pas. */
@@ -150,6 +179,7 @@ export function filtrer(factures, c, contexte = {}) {
       const point = aUnPointAVerifier(contexte.pastilles?.[f.id]);
       if (point !== (c.controles === 'oui')) return false;
     }
+    if (filtreTestsPose(c) && !testsCorrespond(c.tests, f)) return false;
     return true;
   });
 }
@@ -195,6 +225,7 @@ export function pastillesFiltres(c, formaterDate) {
     ...(plein(c.decideeAu) ? [{ cle: 'decideeAu', valeur: c.decideeAu, libelle: `Décidée jusqu’au ${formaterDate(c.decideeAu)}` }] : []),
     ...(c.controles === 'oui' ? [{ cle: 'controles', valeur: 'oui', libelle: 'Contrôles : un point à vérifier' }] : []),
     ...(c.controles === 'non' ? [{ cle: 'controles', valeur: 'non', libelle: 'Contrôles : aucun point signalé' }] : []),
+    ...(filtreTestsPose(c) ? [{ cle: 'tests', valeur: c.tests, libelle: `Tests : ${libelleFiltreTests(c.tests)}` }] : []),
   ];
 }
 export function retirerCritere(c, p) {
@@ -202,7 +233,7 @@ export function retirerCritere(c, p) {
     case 'fournisseur': return { ...c, fournisseurs: c.fournisseurs.filter((v) => v !== p.valeur) };
     case 'chantier': return { ...c, chantiers: c.chantiers.filter((v) => v !== p.valeur) };
     case 'statut': return { ...c, statuts: (c.statuts ?? []).filter((v) => v !== p.valeur) };
-    case 'du': case 'au': case 'numero': case 'montantDe': case 'montantA': case 'decideeDu': case 'decideeAu': case 'controles': return { ...c, [p.cle]: '' };
+    case 'du': case 'au': case 'numero': case 'montantDe': case 'montantA': case 'decideeDu': case 'decideeAu': case 'controles': case 'tests': return { ...c, [p.cle]: '' };
     default: return c;
   }
 }
