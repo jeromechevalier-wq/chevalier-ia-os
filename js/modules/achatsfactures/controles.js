@@ -72,7 +72,7 @@ export function controleTotaux(x, avoir = false) {
 
 // ---------- 2. SIRET du fournisseur ----------
 /** A41 (29/11/2026) : phrase du contrôle SIRET pour un fournisseur d'essai (case de la fiche fournisseur, migration 027 ; seul le titulaire la coche). */
-export const PHRASE_SIRET_ESSAI = 'Fournisseur d’essai : annuaire non consulté.';
+export const PHRASE_SIRET_ESSAI = 'Fournisseur de test : annuaire non consulté.';
 /** `essai` (A41) : le fournisseur de la facture est un fournisseur d'essai (fictif, scripts/facture-essai.js). Son SIRET (au bon format) n'est pas cherché dans l'annuaire :
  *  vert, avec PHRASE_SIRET_ESSAI, seulement quand l'annuaire a répondu « inconnu » (trouve === false). Garde-fou : jamais pour une entreprise que l'annuaire a TROUVÉE
  *  (une vraie entreprise cochée par erreur garde le contrôle normal), ni quand l'annuaire était en panne ou non interrogé (« non fait »). */

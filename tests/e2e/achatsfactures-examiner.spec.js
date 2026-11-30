@@ -45,7 +45,7 @@ const lignesTable = () => listeComplete().map((f) => { const { chantiers, etabli
 
 /** Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets et webhooks. `options` : { lectureEnPanne, refusValidation, pdfIllisible, listesEnPanne }. */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, retardEcriture, refusChangement }) => {
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, retardEcriture, refusChangement, marquageTest }) => {
     const faux = { factures: structuredClone(factures), chantiers, agences, fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement };
     // A30 : `retardEcriture` (ms) = le service répond « ok » tout de suite, mais la base ne montre le changement qu'après ce délai (une relecture immédiate voit l'ancienne facture).
     const ecrire = (changer) => { if (faux.retardEcriture) setTimeout(changer, faux.retardEcriture); else changer(); };
@@ -127,11 +127,13 @@ async function poserFauxReseau(page, options = {}) {
         if (corps.action === 'relier_chantier') { ecrire(() => { f.chantier_id = corps.chantier_id; }); return rep({ ok: true }); }
         if (corps.action === 'creer_agence') { faux.agences.push({ id: 'ag-neuve', fournisseur_id: 'fo1', siret: corps.siret ?? null, nom_agence: corps.nom_agence ?? null, ville: corps.ville ?? null, actif: true, fusionne_dans: null }); return rep({ ok: true, agence_id: 'ag-neuve', fournisseur_id: 'fo1', existait: false }); }
       }
+      // A64 : marquer une facture de test (porte, 036). `marquageTest` : 'ok' (la base sait le faire) ; absent = action inconnue (base sans 036).
+      if (u.pathname === '/action/marquer_test_facture' && init.method === 'POST') return marquageTest === 'ok' ? rep({ ok: true }) : rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
       if (u.pathname === '/ajout') return reponseAjout ? rep(reponseAjout.corps, reponseAjout.statut) : rep({ ok: true, facture_id: 'nouvelle', lecture: 'reussie', lignes_ecrites: true });
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, retardEcriture: 0, refusChangement: null, ...options });
+  }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, retardEcriture: 0, refusChangement: null, marquageTest: null, ...options });
   // Le PDF fictif (ou un contenu illisible) est servi comme le ferait le stockage signé ; l'en-tête CORS laisse le lecteur le lire.
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf',
     headers: { 'access-control-allow-origin': '*' }, body: options.pdfIllisible ? Buffer.from('ceci n’est pas un PDF') : pdfFictif() }));
@@ -735,4 +737,49 @@ test('A66-1 « Ancien chantier » périmé : quelqu’un a déplacé la facture 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(ligneChantier(decision)).toContainText('Villa Orvaline');
   expect((await appelsVers(page, '/action/changer_chantier')).at(-1)).toEqual({ facture_id: 'h1', ancien_chantier_id: 'c3', chantier_id: 'c1' });
+});
+
+// ---------------------------------------------------------------- A64 (30/11/2026) : « + Facture » avec le Mode test allumé
+// Mode test allumé (interrupteur du navigateur, js/os/mode-test.js) : une facture NOUVELLE est marquée « test » par la porte avant la relecture de la liste ;
+// une facture déjà connue ne l'est jamais ; une base qui ne sait pas le faire (sans 036) le dit, sans erreur.
+const CLE_MODE_TEST = 'chevalier-os.modeTest';
+const allumerModeTest = (page) => page.addInitScript((c) => { try { localStorage.setItem(c, '1'); } catch { /* rien */ } }, CLE_MODE_TEST);
+
+test('A64-7 Mode test + « + Facture » : la nouvelle facture est marquée test (porte marquer_test_facture), message « Facture de test ajoutée »', async ({ page }, info) => {
+  await allumerModeTest(page);
+  await ouvrirListe(page, { marquageTest: 'ok' });
+  await envoyerPdf(page);
+  await expect(page.locator('.toast').filter({ hasText: 'Facture de test ajoutée : elle est dans « À valider »' })).toBeVisible();
+  expect(await appelsVers(page, '/action/marquer_test_facture')).toEqual([{ facture_id: 'nouvelle' }]);
+  await capturer(page, info, 'A64-7-ajout-test');
+});
+
+test('A64-7 Mode test + lecture automatique ratée : « Facture de test ajoutée : la lecture automatique est à compléter » (l’information n’est pas perdue)', async ({ page }) => {
+  await allumerModeTest(page);
+  await ouvrirListe(page, { marquageTest: 'ok', reponseAjout: { statut: 200, corps: { ok: true, facture_id: 'nouvelle', lecture: 'a_completer', lignes_ecrites: false } } });
+  await envoyerPdf(page);
+  await expect(page.locator('.toast').filter({ hasText: 'Facture de test ajoutée : la lecture automatique est à compléter' })).toBeVisible();
+  expect(await appelsVers(page, '/action/marquer_test_facture')).toEqual([{ facture_id: 'nouvelle' }]);
+});
+
+test('A64-7 Mode test + facture déjà connue : jamais marquée (succès « déjà connue » comme avant)', async ({ page }) => {
+  await allumerModeTest(page);
+  await ouvrirListe(page, { marquageTest: 'ok', factures: avecAValider(), reponseAjout: { statut: 200, corps: { ok: true, facture_id: ID_A_VALIDER, lecture: 'ok', lignes_ecrites: true, deja_connue: true } } });
+  await envoyerPdf(page);
+  await expect(page.locator('.toast').filter({ hasText: 'Facture déjà connue' })).toBeVisible();
+  expect(await appelsVers(page, '/action/marquer_test_facture')).toEqual([]);
+});
+
+test('A64-7 Mode test + base qui ne sait pas marquer : « Facture ajoutée, mais pas marquée test » ; Mode test éteint : aucun marquage', async ({ page }, info) => {
+  await allumerModeTest(page);
+  await ouvrirListe(page);
+  await envoyerPdf(page);
+  await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée, mais pas marquée test : cette base ne sait pas encore le faire.' })).toBeVisible();
+  await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée, mais pas marquée test' })).not.toHaveClass(/erreur/);
+  await capturer(page, info, 'A64-7-ajout-pas-marquee');
+  await page.evaluate((c) => localStorage.setItem(c, '0'), CLE_MODE_TEST);
+  const avant = (await appelsVers(page, '/action/marquer_test_facture')).length;
+  await envoyerPdf(page);
+  await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée : elle est dans « À valider »' })).toBeVisible();
+  expect((await appelsVers(page, '/action/marquer_test_facture')).length).toBe(avant);
 });

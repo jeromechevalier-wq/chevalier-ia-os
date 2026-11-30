@@ -2293,26 +2293,32 @@ test('A49-6 volet : « Fournisseur sans SIREN (étranger, particulier) » ouvre 
   expect(await appelsVers(page, '/action/creer_fournisseur')).toEqual([]);
 });
 
-// PR A41 (29/11/2026) : le fournisseur d'essai. L'étiquette ESSAI se voit sur la facture (pile) et dans le volet (liste et fiche) ; la case se montre au compte de Jérôme
+// PR A41 (29/11/2026) : le fournisseur de test (« d'essai » avant A64). L'étiquette se voit sur la facture (pile) et dans le volet (liste et fiche) ; la case se montre au compte de Jérôme
 // (titulaire des parcours) et passe par la porte `modifier_fournisseur` (le serveur et la base la réservent aussi à Jérôme : tests/base-porte-action.test.js, outils/base).
-test('A41-2 fournisseur d’essai : étiquette ESSAI sur la facture et dans le volet, case cochée dans la fiche ; la décocher passe par la porte et retire l’étiquette', async ({ page }, info) => {
+// A64 (30/11/2026) : un seul mot, « test » : l'étiquette [TEST] orange (la même que les fiches du mode test), la case « Fournisseur de test » ; ses factures sont des factures de test.
+// Ici la base n'a pas la vue v_factures_test : l'écran retombe sur le fournisseur de test (affichage seulement) ; la règle de la base est vérifiée par outils/base/tests/38.
+test('A41-2 A64-2 fournisseur de test : étiquette [TEST] sur la facture (Examiner) et dans le volet, case cochée dans la fiche ; la décocher passe par la porte et retire l’étiquette', async ({ page }, info) => {
   await ouvrirAppli(page, { fournisseurs: [{ ...FOURNISSEURS[0], essai: true }] });
   await attendreFacture(page, 'FA-2026-0412');
-  const essaiFacture = page.locator('[data-champ="fournisseur"] [data-role="essai"]');
+  const essaiFacture = page.locator('[data-champ="fournisseur"] [data-badge="test"]');
   await expect(essaiFacture).toHaveCount(1);
-  await expect(essaiFacture).toHaveText('ESSAI');
+  await expect(essaiFacture).toHaveText('[TEST]');
+  await expect(page.locator('main')).not.toContainText('ESSAI');
+  await capturer(page, info, 'A64-2-examiner-facture-de-test');
   await ouvrirFicheFournisseur(page);
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Point Q Matériaux');
-  await expect(volet(page).locator('[data-role="essai"]')).toHaveCount(1); // l'étiquette sous le titre de la fiche
+  await expect(volet(page).locator('[data-badge="test"]')).toHaveCount(1); // l'étiquette sous le titre de la fiche
   const caseEssai = volet(page).locator('[data-role="case-essai"] input[type="checkbox"]');
   await expect(caseEssai).toBeChecked();
-  await expect(volet(page).locator('[data-role="case-essai"]')).toContainText('Fournisseur d’essai');
+  await expect(volet(page).locator('[data-role="case-essai"]')).toContainText('Fournisseur de test');
+  await expect(volet(page)).not.toContainText(/\bessais?\b|ESSAI|d’essai/);
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'a41-fournisseur-essai');
   await caseEssai.uncheck();
   await expect.poll(() => appelsVers(page, '/action/modifier_fournisseur')).toEqual([{ id: 'fo1', champs: { essai: false } }]);
-  await expect(volet(page).locator('[data-role="essai"]')).toHaveCount(0);
+  await expect(volet(page).locator('[data-badge="test"]')).toHaveCount(0);
   await expect(volet(page).locator('[data-role="case-essai"] input[type="checkbox"]')).not.toBeChecked();
+  await capturer(page, info, 'A64-2-fournisseur-decoche');
 });
 
 // A71 (29/11/2026, migration 033) : dans le volet (fiche commune), un fournisseur créé avant sa première facture et trois IBAN saisis à la main.

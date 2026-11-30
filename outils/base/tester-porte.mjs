@@ -514,6 +514,32 @@ try {
     assert.deepEqual(await achats.executer({ voie: 'assistant', email: 'lea@exemple.fr' }, { action: 'changer_chantier', facture_id: a1.f3, ancien_chantier_id: ch2, chantier_id: idA }), { ok: true });
     assert.equal(facture(a1.f3), avant);
   });
+  await verifier('A64-9 facture de test (036) : écran marque (journal ecran), 2e fois sans effet, vue v_factures_test lisible ; n8n → 403 ; assistant démarque (par_ou assistant:claude) ; fournisseur de test → par_fournisseur, démarquer → 409 test_par_fournisseur', async () => {
+    const vue = async () => (await appel('GET', `/rest/v1/v_factures_test?select=marquee,par_fournisseur&facture_id=eq.${a1.f3}`, NAV('lea'))).json;
+    const avant = facture(a1.f3);
+    assert.deepEqual(await vue(), []);
+    const r = await appel('POST', '/action/marquer_test_facture', NAV('lea'), { facture_id: a1.f3 });
+    assert.deepEqual([r.statut, r.json], [200, { ok: true }], JSON.stringify(r.json));
+    assert.deepEqual(await vue(), [{ marquee: true, par_fournisseur: false }]);
+    assert.equal(dernierJournal('factures', a1.f3), 'modification|lea@exemple.fr|ecran');
+    assert.equal(facture(a1.f3), avant, 'la décision et le chantier ne bougent pas');
+    const lignesJournal = admin(`select count(*) from public.journal_modifications where enregistrement_id = '${a1.f3}'`);
+    assert.equal((await appel('POST', '/action/marquer_test_facture', NAV('lea'), { facture_id: a1.f3 })).statut, 200);
+    assert.equal(admin(`select count(*) from public.journal_modifications where enregistrement_id = '${a1.f3}'`), lignesJournal, 'déjà marquée : rien au journal');
+    const robot = await appel('POST', '/action/demarquer_test_facture', N, { facture_id: a1.f3 });
+    assert.deepEqual([robot.statut, robot.json.code], [403, 'personne_obligatoire']);
+    assert.equal((await appel('POST', '/rest/v1/rpc/marquer_test_facture', N, {})).statut, 403);
+    assert.deepEqual(await achats.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr' }, { action: 'demarquer_test_facture', facture_id: a1.f3 }), { ok: true });
+    assert.deepEqual(await vue(), []);
+    assert.equal(dernierJournal('factures', a1.f3), 'modification|lea@exemple.fr|assistant:claude');
+    // Q2 : un fournisseur coché « test » rend toutes ses factures de test ; on ne peut pas en démarquer une.
+    assert.equal((await appel('POST', '/action/modifier_fournisseur', NAV('jerome'), { id: i6.four, champs: { essai: true } })).statut, 200);
+    assert.deepEqual(await vue(), [{ marquee: false, par_fournisseur: true }]);
+    const refus = await appel('POST', '/action/demarquer_test_facture', NAV('lea'), { facture_id: a1.f3 });
+    assert.deepEqual([refus.statut, refus.json.code, refus.json.message], [409, 'test_par_fournisseur', ab.MESSAGES_TEST.test_par_fournisseur[1]]);
+    assert.equal((await appel('POST', '/action/modifier_fournisseur', NAV('jerome'), { id: i6.four, champs: { essai: false } })).statut, 200);
+    assert.deepEqual(await vue(), [], 'décoché : la facture redevient vraie');
+  });
   await verifier('A1-4 / A1-6 n8n : creer_agence → { ok, agence_id, fournisseur_id, existait: false }, journal « n8n » ; creer_chantier et modifier_chantier signés n8n', async () => {
     const r = await appel('POST', '/action/creer_agence', N, { nom_fournisseur: 'Fournisseur A1 n8n', nom_agence: 'Agence A1', ville: 'Ville A1' });
     assert.equal(r.statut, 200, JSON.stringify(r.json));

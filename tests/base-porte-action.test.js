@@ -58,6 +58,8 @@ const FONCTIONS = [
   { nom: 'defaire_groupe', ensemble: false, composite: false, vide: true, noms: ['p_article_reference_id', 'p_article_fournisseur_ids', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid[]', 'text', 'uuid'] },
   // A48 et A49 (028).
   { nom: 'saisir_iban', ensemble: true, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_qui', 'p_qui_id', 'saisie_id', 'existait', 'etat'], modes: ['i', 'i', 'i', 'i', 't', 't', 't'], types: ['uuid', 'text', 'text', 'uuid'] },
+  // A64 (036) : marquer ou démarquer une facture de test.
+  { nom: 'marquer_test_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_test', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'boolean', 'text', 'uuid'] },
   { nom: 'creer_fournisseur', ensemble: true, composite: false, vide: false, noms: ['p_siren_ou_siret', 'p_nom', 'p_ville', 'p_email', 'p_iban', 'p_verifie_au_telephone', 'p_qui', 'p_qui_id', 'fournisseur_id', 'agence_id', 'saisie_id', 'etat_iban'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'text', 'boolean', 'text', 'uuid'] },
 ];
 const erreurPg = (detail, message = 'texte interne de pg : facture 1234 secrète') => Object.assign(new Error(message), { code: 'P0001', detail });
@@ -232,7 +234,8 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
     assert.deepEqual([...ACTIONS_ACHATSBASE], ['archiver_facture', 'desarchiver_facture', 'iban_exact', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise', 'iban_faux', 'iban_change',
       'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
-      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'marquer_sans_equivalent'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; A75)');
+      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion',
+      'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; A75 ; A64)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -1047,6 +1050,50 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     assert.ok(!/annuler/i.test(r.json().message), 'le message ne parle d’aucun bouton « Annuler »');
     assert.ok(base.sqls().includes('rollback'));
     assert.deepEqual(appelDe(base, 'changer_chantier_facture').valeurs, [F, ANCIEN, CHANTIER, 'lea@exemple.fr'], 'l’ancien chantier lu est transmis à la base');
+  });
+
+  test('A64-9 marquer et démarquer une facture de test par l’écran : marquer_test_facture(facture, vrai | faux, qui = e-mail vérifié), par où = ecran, rôle porte', async () => {
+    for (const [action, test] of [['marquer_test_facture', true], ['demarquer_test_facture', false]]) {
+      const p = monter();
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps: { facture_id: F } });
+      assert.equal(r.statut, 200, `${action} ${r.corps}`);
+      assert.deepEqual(r.json(), { ok: true });
+      assert.equal(p.base.sqls()[1], 'set local role porte');
+      assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran'], action);
+      const a = appelDe(p.base, 'marquer_test_facture');
+      assert.match(a.sql, /^select public\."marquer_test_facture"\("p_facture_id" => \$1::uuid, "p_test" => \$2::boolean, "p_qui" => \$3::text\)$/, action);
+      assert.deepEqual(a.valeurs, [F, test, 'lea@exemple.fr'], action);
+    }
+  });
+
+  test('A64-9 facture de test : n8n refusé AVANT la base (personne_obligatoire) ; demande mal formée refusée ; refus de la base traduits (fournisseur de test 409, écriture réservée 403, introuvable 404)', async () => {
+    for (const action of ['marquer_test_facture', 'demarquer_test_facture']) {
+      const n = monter();
+      const rn = await appeler(n, 'POST', `/action/${action}`, { entetes: N8N, corps: { facture_id: F } });
+      assert.deepEqual([rn.statut, rn.json().code], [403, 'personne_obligatoire'], action);
+      assert.equal(n.base.ouvertures.n, 0, `${action} : la base n’est pas ouverte`);
+      for (const corps of [{}, { facture_id: 'x' }, { facture_id: F, test: false }, { facture_id: F, qui: 'pirate@exemple.test' }]) {
+        const p = monter();
+        const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+        assert.equal(r.statut, 400, `${action} ${JSON.stringify(corps)}`);
+        assert.equal(p.base.ouvertures.n, 0);
+      }
+    }
+    assert.ok(RPC_INTERDITES_N8N.includes('marquer_test_facture'), 'A64 : jamais par n8n en direct');
+    const cas = [
+      ['test_par_fournisseur', 409, 'Cette facture est celle d\'un fournisseur de test : elle reste une facture de test.'],
+      ['test_reserve', 403, 'Une facture se marque « test » seulement par son menu.'],
+      ['facture_introuvable', 404, MESSAGE_INTROUVABLE],
+    ];
+    for (const [detail, statut, message] of cas) {
+      const base = fausseBase((sql) => { if (sql.includes('"marquer_test_facture"')) throw erreurPg(detail); return { rows: [] }; });
+      const p = monter({ base });
+      const r = await appeler(p, 'POST', '/action/demarquer_test_facture', { entetes: NAV, corps: { facture_id: F } });
+      assert.deepEqual([r.statut, r.json().code, r.json().message], [statut, detail, message], detail);
+      assert.ok(!r.corps.includes('secrète'), 'jamais le texte de pg');
+      assert.ok(!/annuler|bouton/i.test(r.json().message), 'le message ne parle d’aucun bouton');
+      assert.ok(base.sqls().includes('rollback'), detail);
+    }
   });
 
   test('A43b-1 défaire le groupe par la porte : UN appel defaire_groupe(référence, articles vus, qui vérifié) ; refus traduits ; n8n refusé avant la base', async () => {

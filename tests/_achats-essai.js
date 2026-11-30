@@ -51,7 +51,22 @@ const FONCTIONS = [
   { nom: 'decider_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_decision', 'p_etablissement_id', 'p_chantier_id', 'p_motif', 'p_alertes', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid', 'uuid', 'text', 'jsonb', 'text', 'uuid'] },
   { nom: 'relier_facture_chantier', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_chantier_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'text', 'uuid'] },
   { nom: 'creer_agence_et_fournisseur', ensemble: true, composite: false, vide: false, noms: ['p_siret', 'p_siren', 'p_nom_fournisseur', 'p_nom_agence', 'p_ville', 'p_qui', 'p_qui_id', 'agence_id', 'entreprise_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'text', 'text', 'uuid'] },
+  // A64 (036) : marquer ou démarquer une facture de test (une seule fonction) ; le faux pg en joue la règle (testDansLaFausseBase).
+  { nom: 'marquer_test_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_test', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'boolean', 'text', 'uuid'] },
 ];
+/** A64 : la vue des factures de test (036), à mettre dans `colonnesEnPlus` pour une base où 036 est installée (sinon absente du catalogue). */
+export const COLONNES_VUE_TEST = Object.freeze({ v_factures_test: ['facture_id', 'marquee', 'par_fournisseur'] });
+/** A64 : règle de marquer_test_facture (036), jouée en mémoire : la vue `v_factures_test` des données ; mêmes refus que la vraie base. */
+function testDansLaFausseBase(donnees, [factureId, test]) {
+  if (!(donnees.factures ?? []).some((x) => x.id === factureId)) throw refusBase('facture_introuvable');
+  const vue = (donnees.v_factures_test ??= []);
+  const ligne = vue.find((l) => l.facture_id === factureId);
+  if (!test && ligne?.par_fournisseur) throw refusBase('test_par_fournisseur');
+  if (test && !ligne) vue.push({ facture_id: factureId, marquee: true, par_fournisseur: false });
+  else if (ligne) ligne.marquee = test;
+  donnees.v_factures_test = vue.filter((l) => l.marquee || l.par_fournisseur);
+  return { rows: [] };
+}
 export const AG_CREEE = id(250);
 export const FO_CREE = id(350);
 const refusBase = (detail) => Object.assign(new Error(`refus de la base (${detail})`), { code: 'P0001', detail });
@@ -186,6 +201,7 @@ export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = n
       if (/^(insert|update|delete)/i.test(sql)) throw new Error(`écriture SQL interdite à l'assistant : ${sql.slice(0, 60)}`);
       const archive = sql.match(/^select public\."((?:des)?archiver_facture)"\(/);
       if (archive) return archiverDansLaFausseBase(donnees, archive[1], valeurs[0], valeurs[1]);
+      if (/^select public\."marquer_test_facture"\(/.test(sql)) return testDansLaFausseBase(donnees, valeurs);
       const geste = sql.match(/^select (?:\* from )?public\."(decider_facture|relier_facture_chantier|creer_agence_et_fournisseur)"\(/);
       if (geste) return gesteDansLaFausseBase(donnees, geste[1], valeurs);
       let x = sql.match(/^select count\(\*\) as total from public\."(\w+)"(?: where (.*))?$/s);
