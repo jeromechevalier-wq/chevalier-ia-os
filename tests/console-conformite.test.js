@@ -24,7 +24,7 @@ const JEROME = (await LIRE_COMPTES())[0];
 
 // ---------------------------------------------------------------- outils
 const AUD = 'https://europe-west9-projet-essai-os.cloudfunctions.net/consoleConformiteRobot';
-const ROBOT = 'robot-conformite@projet-essai-os.iam.gserviceaccount.com';
+const ROBOT = 'interne-controle-espaces@projet-essai-os.iam.gserviceaccount.com';
 const JETONS = {
   robot: { aud: AUD, email: ROBOT, email_verified: true },
   autre_compte: { aud: AUD, email: 'autre-robot@projet-essai-os.iam.gserviceaccount.com', email_verified: true },
@@ -108,11 +108,11 @@ describe('K2 consoleConformiteRobot : seul le jeton du robot passe (même répon
     assert.equal(res.statusCode, 200);
     assert.deepEqual(res.corps, { espaces: [{ cle: 'os' }], motifs: [] });
   });
-  test('K2 le vrai vérificateur (index.js) : google-auth-library, audience = adresse de la fonction, compte robot-conformite, en-tête X-Robot-Jeton', () => {
+  test('K2 le vrai vérificateur (index.js) : google-auth-library, audience = adresse de la fonction, compte interne-controle-espaces, en-tête X-Robot-Jeton', () => {
     const s = lire('functions/src/index.js');
     assert.match(s, /verifyIdToken\(\{ idToken: jeton, audience \}\)/);
     assert.match(s, /audience: \(\) => adresseFonction\('consoleConformiteRobot'\)/);
-    assert.match(s, /compteRobot: \(\) => compteDeService\('robot-conformite'\)/);
+    assert.match(s, /compteRobot: \(\) => compteDeService\('interne-controle-espaces'\)/);
     assert.match(lire('functions/src/console/conformite.js'), /req\.get\('X-Robot-Jeton'\)/);
     assert.doesNotMatch(lire('functions/src/console/conformite.js').replace(/\/\/.*$/gm, ''), /^import .*(firebase-admin|google-auth-library)/m);
   });

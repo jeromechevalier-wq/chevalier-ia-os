@@ -1,0 +1,81 @@
+# Robot mensuel de contrôle des espaces (A63, 30/11/2026) : LECTURE SEULE. Le 2 de chaque mois : liste des espaces lue par la porte de la Console,
+# bases Cloud SQL (sauvegardes) et alerte des refus de chaque maison, résultat rangé dans Console > Conformité, e-mail à Jérôme depuis la boîte de Charles.
+# Mode d'emploi : docs/robots.md ; règles de la porte : docs/console.md section 14.
+#
+# Identité Google SANS CLÉ : fédération « interne-github » (fournisseur « interne-github-oidc », projet du CRM), limitée à ce dépôt, à main et à CE fichier ;
+# compte de service `interne-controle-espaces` : lecture Cloud SQL, lecture Monitoring et consommation de services dans les maisons, rien d'autre.
+# Dépôt PUBLIC, journal PUBLIC : le robot n'y écrit que des ✓/✗, des comptes et des codes ; chaque valeur lue (projets, espaces) est masquée.
+# Aucun artefact, aucun cache, rien dans le résumé du passage. Ne JAMAIS activer le journal de mise au point (ACTIONS_STEP_DEBUG) sur ce workflow.
+name: interne - conformité - contrôle mensuel des espaces
+
+on:
+  schedule:
+    # 6 h UTC le 2 du mois = 7 h à Paris l'hiver, 8 h l'été (après les sauvegardes de la nuit). GitHub peut retarder un cron.
+    - cron: '0 6 2 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: interne-controle-espaces
+  cancel-in-progress: false
+
+jobs:
+  controler:
+    name: Contrôler les espaces
+    # Jamais depuis une autre branche (Google refuse de toute façon : la fédération exige main et ce fichier).
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # Avant tout npm ci : masque chaque sous-valeur des secrets, puis les range dans $RUNNER_TEMP (droits 600). Aucune dépendance.
+      - name: Trier les secrets
+        env:
+          SMTP_ROBOT: ${{ secrets.SMTP_ROBOT }}
+          RECAP_DESTINATAIRE: ${{ secrets.RECAP_DESTINATAIRE }}
+        run: node scripts/robots/commun/secrets-tri.js SMTP_ROBOT RECAP_DESTINATAIRE
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Installer les dépendances du robot
+        run: npm ci --ignore-scripts --prefix scripts/robots
+
+      # Jeton d'accès (lecture Cloud SQL et Monitoring des maisons). Aucun fichier d'identité, rien dans l'environnement des étapes suivantes.
+      - name: Identité Google (accès)
+        id: acces
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
+        with:
+          workload_identity_provider: ${{ vars.INTERNE_WIF_FOURNISSEUR }}
+          service_account: ${{ vars.INTERNE_CONTROLE_ESPACES_COMPTE }}
+          token_format: access_token
+          create_credentials_file: false
+          export_environment_variables: false
+
+      # Jeton d'identité pour la porte de la Console (audience = son adresse, e-mail inclus : la porte vérifie l'e-mail du compte).
+      - name: Identité Google (porte de la Console)
+        id: porte
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
+        with:
+          workload_identity_provider: ${{ vars.INTERNE_WIF_FOURNISSEUR }}
+          service_account: ${{ vars.INTERNE_CONTROLE_ESPACES_COMPTE }}
+          token_format: id_token
+          id_token_audience: ${{ vars.INTERNE_CONTROLE_ESPACES_PORTE }}
+          id_token_include_email: true
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Contrôler les espaces
+        env:
+          INTERNE_CONTROLE_ESPACES_PORTE: ${{ vars.INTERNE_CONTROLE_ESPACES_PORTE }}
+          ROBOT_JETON_ACCES: ${{ steps.acces.outputs.access_token }}
+          ROBOT_JETON_ID: ${{ steps.porte.outputs.id_token }}
+          ROBOT_DECLENCHEUR: ${{ github.event_name == 'schedule' && 'mensuel' || 'manuel' }}
+        run: node scripts/robots/conformite/robot.js
