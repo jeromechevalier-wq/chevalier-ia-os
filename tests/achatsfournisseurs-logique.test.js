@@ -11,7 +11,7 @@ import {
 import { BOM, construireCsv, ENTETES_FOURNISSEURS, formaterCellule, fournisseursCsv, nomFichierFournisseurs, nombreCsv, protegerFormule, TEXTE_RIEN_A_EXPORTER } from '../js/modules/achatsfournisseurs/csv.js';
 import { IBAN, IBAN2, IBAN3, IBAN_NL, IBAN_BE, ligne, conf } from './fixtures/achats/fournisseurs.js';
 import { possibilites, corpsExact, corpsSaisie, creerGestesIban, messageSaisie, MESSAGE_IBAN_SAISI_INVALIDE, RAISON_SUPABASE, nombreNouveauxSuspects, phraseNouveauxSuspects,
-  AVERTISSEMENT_FAUX_AILLEURS, RAISON_AILLEURS_SANS_FACTURE } from '../js/modules/achatscommun/gestes-iban.js';
+  AVERTISSEMENT_FAUX_AILLEURS, RAISON_AILLEURS_SANS_FACTURE, AVERTISSEMENT_FACTURE_REFUSEE, confirmationAilleurs } from '../js/modules/achatscommun/gestes-iban.js';
 import { verifierNouveauFournisseur, corpsNouveauFournisseur, messageCree, texteAnnuaire, creerGestesFournisseur, numeroValide, MESSAGES_NOUVEAU } from '../js/modules/achatscommun/nouveau-fournisseur.js';
 import { lireIbansSaisis, TABLE_IBANS_SAISIS, VUE_ETAT_IBANS_SAISIS, etatAvecBase } from '../js/modules/achatscommun/ibans-saisis.js';
 
@@ -80,8 +80,43 @@ describe('I12. cible des gestes', () => {
   test('I12a. la cible porte le fournisseur, l’IBAN, son état, la facture qui sert à le vérifier et la vérification active', () => {
     const [f] = depuis([ligne(), ligne({ iban: IBAN2 })], [conf()]);
     const suspect = f.ibans.find((x) => x.iban === IBAN2);
-    assert.deepEqual(cibleDe(f, suspect), { fournisseurId: 'fo', nom: 'Point P', siren: '830825741', iban: IBAN2, etat: { etat: 'suspect', code: 'autre_iban_verifie', raison: 'Ce n’est pas l’IBAN vérifié de ce fournisseur' }, factureId: 'f1', verificationId: null, facturesLues: true, saisi: false, nouveauxSuspects: 0 });
+    assert.deepEqual(cibleDe(f, suspect), { fournisseurId: 'fo', nom: 'Point P', siren: '830825741', iban: IBAN2, etat: { etat: 'suspect', code: 'autre_iban_verifie', raison: 'Ce n’est pas l’IBAN vérifié de ce fournisseur' }, factureId: 'f1', verificationId: null, facturesLues: true, saisi: false, surRefusee: false, fauxAilleurs: false, nomAilleurs: null, nouveauxSuspects: 0 });
     assert.equal(cibleDe(f, f.ibans.find((x) => x.iban === IBAN)).verificationId, 'c1');
+  });
+});
+
+// A78 (037) : le tableau pose `surRefusee` d'après la vue (vu_seulement_sur_refusee, aucune facture à vérifier), `fauxAilleurs` et `nomAilleurs`.
+describe('A78-6. tableau : IBAN vu seulement sur une facture refusée', () => {
+  const refusee = (o = {}) => ligne({ vu_seulement_sur_refusee: true, facture_a_confirmer: null, ...o });
+  test('A78-6 la ligne de la vue « seulement sur refusée » sans facture à vérifier : surRefusee vrai, « L’IBAN est exact » cliquable avec l’avertissement de Jérôme', () => {
+    const [f] = depuis([refusee()]);
+    const l = f.ibans[0];
+    assert.deepEqual([l.surRefusee, l.fauxAilleurs, l.nomAilleurs, l.factureId], [true, false, null, null]);
+    const cible = cibleDe(f, l);
+    assert.deepEqual(possibilites(cible).exact, { ok: true, raison: null, avertissements: [AVERTISSEMENT_FACTURE_REFUSEE], alertes: ['facture_refusee'] });
+    const corps = corpsExact(cible, 'M. Martin au 04 00 00 00 00', { malgreAlerte: true });
+    assert.equal('facture_id' in corps, false);
+    assert.deepEqual([corps.malgre_alerte, corps.raisons_alerte], [true, ['facture_refusee']]);
+  });
+  test('A78-6 pas « seulement sur refusée » (une facture non refusée existe) ou facture à vérifier présente : surRefusee faux', () => {
+    assert.equal(depuis([ligne()])[0].ibans[0].surRefusee, false);
+    assert.equal(depuis([ligne({ vu_seulement_sur_refusee: true, facture_a_confirmer: 'f9' })])[0].ibans[0].surRefusee, false);
+  });
+  test('A78-6 déclaré faux pour un AUTRE SIREN : fauxAilleurs vrai (avertissement « faux_ailleurs » en plus) ; déclaré faux pour CE SIREN : IBAN faux, rien de plus', () => {
+    const f = depuis([refusee()], [], [{ iban: IBAN, siren: '111111118', fournisseur_id: 'autre', declare_le: '2026-11-01T10:00:00Z', reponse: 'Pas son compte' }]).find((x) => x.fournisseurId === 'fo');
+    assert.equal(f.ibans[0].fauxAilleurs, true);
+    assert.deepEqual(possibilites(cibleDe(f, f.ibans[0])).exact.alertes, ['faux_ailleurs', 'facture_refusee']);
+    const [g] = depuis([refusee()], [], [{ iban: IBAN, siren: '830825741', fournisseur_id: 'fo', declare_le: '2026-11-01T10:00:00Z', reponse: 'Faux' }]);
+    assert.deepEqual([g.ibans[0].etat, g.ibans[0].fauxAilleurs], ['faux', false]);
+  });
+  test('A78-6 déjà vérifié pour un autre fournisseur (décision de Jérôme du 30/11) : nomAilleurs = son nom, seconde confirmation avec les deux noms', () => {
+    const f = depuis([refusee()], [conf({ id: 'c9', fournisseur_id: 'autre', nom: 'Négoce Témoin', siren: '111111118' })]).find((x) => x.fournisseurId === 'fo');
+    const l = f.ibans[0];
+    assert.equal(l.nomAilleurs, 'Négoce Témoin');
+    const p = possibilites(cibleDe(f, l)).exact;
+    assert.deepEqual(p, { ok: true, raison: null, avertissements: [AVERTISSEMENT_FACTURE_REFUSEE], alertes: ['verifie_ailleurs', 'facture_refusee'],
+      confirmationForte: confirmationAilleurs('Négoce Témoin', 'Point P') });
+    assert.equal(p.confirmationForte, 'Cet IBAN est déjà vérifié pour Négoce Témoin. Tu as vérifié par téléphone que Point P utilise bien ce compte ?');
   });
 });
 

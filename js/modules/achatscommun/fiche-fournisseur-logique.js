@@ -5,6 +5,7 @@ import { etatIban, normaliserIban } from '../achatsfactures/controles.js';
 import { dateFr } from './dates.js';
 import { champSousCadenas, cadenasFerme } from './cles-metier.js';
 import { etatAvecBase, etatBaseConnu } from './ibans-saisis.js';
+import { aVerifier, nomVerifieAilleurs } from './gestes-iban.js';
 
 const FUSEAU = 'Europe/Paris';
 const JOUR_MS = 24 * 3600 * 1000;
@@ -76,13 +77,16 @@ const rangIban = (e) => { const i = ORDRE_ETATS_IBAN.indexOf(e); return i < 0 ? 
  * Les IBAN d'UN fournisseur (PR A15-2) : ceux de ses factures, de ses vérifications et de ses déclarations « IBAN faux », chacun avec son état (LA fonction commune
  * `etatIban`, mots du lexique IBAN). [{ iban, etat, code, raison, vuLe, verifieLe, declareLe, factureId (sa facture non refusée la plus récente), verificationId }],
  * du plus à risque au moins risqué, puis du plus récent. `toutesVerifs` / `tousFaux` : TOUTES les lignes lues (« vérifié pour un autre fournisseur ») ; `toutesFactures` : idem.
+ * A78 (037) : `surRefusee` vrai quand aucune facture non refusée ne porte l'IBAN mais qu'au moins une facture REFUSÉE de ce fournisseur le porte (il devient
+ * vérifiable avec l'avertissement « facture refusée ») ; `fauxAilleurs` : en plus, il est déclaré faux pour un AUTRE SIREN (la base exige alors cet avertissement) ;
+ * `nomAilleurs` : le nom du fournisseur pour qui il est déjà vérifié (seconde confirmation), d'après `nomsFournisseurs` ({ id, siren, nom } de la table), ou null.
  */
-export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutesVerifs, tousFaux, toutesFactures, mesSaisis = [] }) {
+export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutesVerifs, tousFaux, toutesFactures, mesSaisis = [], nomsFournisseurs = [] }) {
   const vus = new Map();
   const vu = (iban) => {
     const i = normaliserIban(iban);
     if (!i) return null;
-    if (!vus.has(i)) vus.set(i, { iban: i, vuLe: null, factureId: null, factureLe: null, saisi: false, saisies: [] });
+    if (!vus.has(i)) vus.set(i, { iban: i, vuLe: null, factureId: null, factureLe: null, saisi: false, saisies: [], surRefusee: false });
     return vus.get(i);
   };
   for (const f of mesFactures ?? []) {
@@ -90,8 +94,12 @@ export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutes
     if (!x) continue;
     const quand = f.date_facture ?? f.created_at ?? null;
     x.vuLe = plusRecente(x.vuLe, quand);
+    if (f.statut === 'refusee') x.surRefusee = true; // A78 : retenu seulement si aucune facture non refusée ne le porte (ci-dessous)
     if (f.statut !== 'refusee' && f.id && instantDe(quand) >= instantDe(x.factureLe)) { x.factureId = f.id; x.factureLe = quand; }
   }
+  const parId = new Map((nomsFournisseurs ?? []).map((n) => [n.id, n.nom]));
+  const parSiren = new Map((nomsFournisseurs ?? []).filter((n) => n.siren).map((n) => [n.siren, n.nom]));
+  const nomDe = (c) => c?.nom ?? parId.get(c?.fournisseur_id) ?? parSiren.get(c?.siren) ?? null;
   for (const c of mesVerifs ?? []) { const x = vu(c.iban); if (x) x.vuLe = plusRecente(x.vuLe, c.confirme_le); }
   for (const d of mesFaux ?? []) { const x = vu(d.iban); if (x) x.vuLe = plusRecente(x.vuLe, d.declare_le); }
   // A48 (028) : un IBAN saisi à la main (RIB reçu à part) ; son état se calcule comme celui d'un IBAN lu (jamais vérifié d'office). `saisi` : la fiche le dit.
@@ -103,8 +111,12 @@ export function ibansDuFournisseur(fo, { mesVerifs, mesFaux, mesFactures, toutes
     const vuAilleurs = !parLaBase && (toutesFactures ?? []).some((f) => f.fournisseur_siren && fo.siren && f.fournisseur_siren !== fo.siren && normaliserIban(f.iban_normalise) === x.iban);
     const calcule = etatIban({ iban: x.iban, siren: fo.siren, verifications: toutesVerifs, faux: tousFaux, vuAilleurs });
     const e = parLaBase ? etatAvecBase(calcule, x.saisies) : calcule;
+    const surRefusee = x.surRefusee && x.factureId === null; // A78
     return { iban: x.iban, etat: e.etat, code: e.code, raison: e.raison, vuLe: x.vuLe, verifieLe: e.verification?.confirme_le ?? null, declareLe: e.declaration?.declare_le ?? null,
-      factureId: x.factureId, verificationId: e.verification?.id ?? null, facturesLues: mesFactures != null, saisi: x.saisi };
+      factureId: x.factureId, verificationId: e.verification?.id ?? null, facturesLues: mesFactures != null, saisi: x.saisi,
+      surRefusee,
+      fauxAilleurs: surRefusee && (tousFaux ?? []).some((d) => normaliserIban(d.iban) === x.iban && d.siren !== fo.siren),
+      nomAilleurs: e.code === 'verifie_ailleurs' ? nomVerifieAilleurs(x.iban, fo.siren, toutesVerifs, nomDe) : null };
   }).sort((a, b) => rangIban(a.etat) - rangIban(b.etat) || instantDe(b.vuLe) - instantDe(a.vuLe) || a.iban.localeCompare(b.iban));
 }
 
@@ -134,7 +146,7 @@ export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = n
     const parDate = mesFactures ? [...mesFactures].sort((a, b) => String(b.date_facture ?? b.created_at ?? '').localeCompare(String(a.date_facture ?? a.created_at ?? ''))) : [];
     const ibansLus = mesIbans !== null && mesFaux !== null;
     const mesSaisis = (saisis ?? []).filter((x) => x.fournisseur_id === fo.id); // A48 : null (illisibles) = aucun
-    const liste = ibansLus ? ibansDuFournisseur({ siren: fo.siren ?? null }, { mesVerifs: mesIbans, mesFaux, mesFactures, toutesVerifs: ibans, tousFaux: faux, toutesFactures: factures, mesSaisis }) : [];
+    const liste = ibansLus ? ibansDuFournisseur({ siren: fo.siren ?? null }, { mesVerifs: mesIbans, mesFaux, mesFactures, toutesVerifs: ibans, tousFaux: faux, toutesFactures: factures, mesSaisis, nomsFournisseurs: fournisseurs }) : [];
     const verifies = liste.filter((x) => x.etat === 'verifie').sort((a, b) => instantDe(b.verifieLe) - instantDe(a.verifieLe));
     const montre = verifies[0] ?? [...liste].sort((a, b) => instantDe(b.vuLe) - instantDe(a.vuLe))[0] ?? null;
     return {
@@ -289,3 +301,23 @@ export function saisieSelonModeEmploi(mode, objet, lignes, saisie) {
   const ouvertes = new Set(lignesSelonModeEmploi(mode, objet, lignes).filter((l) => l.modifiable).map((l) => l.cle));
   return Object.fromEntries(Object.entries(saisie).filter(([k]) => ouvertes.has(k)));
 }
+
+// ------------------------------------------------------------------ A78 (30/11/2026) : les boutons IBAN de la fiche, une seule fois chacun
+/**
+ * (a) L'IBAN que vise LE bouton « J'ai vérifié / J'ai appelé » de la fiche (rangée du bas) : le premier IBAN « à vérifier » ou « suspect » de `fo.ibans`
+ * (déjà rangés du plus à risque au moins risqué), ou null : tous « vérifié », « faux » ou « ancien », aucun IBAN, ou IBAN non lus → pas de bouton.
+ */
+export function ibanDuBouton(fo) {
+  if (!fo?.ibansLus) return null;
+  return (fo.ibans ?? []).find((x) => aVerifier(x.etat)) ?? null;
+}
+/**
+ * Réponse 1 de Jérôme (30/11/2026) : « L'IBAN est faux » sur un IBAN DÉJÀ VÉRIFIÉ reste possible depuis la fiche, une seule fois, dans le détail de la ligne IBAN :
+ * l'IBAN montré quand il est vérifié, sinon null.
+ */
+export function ibanFauxDeLaFiche(fo) {
+  if (!fo?.ibansLus || fo.montre?.etat !== 'verifie') return null;
+  return fo.montre;
+}
+/** (b) Les IBAN du détail déplié : tous SAUF l'IBAN montré (il est déjà sur la ligne de résumé, avec sa date) ; N lignes pour « + N autres ». */
+export const autresIbans = (fo) => (fo?.ibans ?? []).filter((x) => x !== fo.montre && x.iban !== fo.montre?.iban);

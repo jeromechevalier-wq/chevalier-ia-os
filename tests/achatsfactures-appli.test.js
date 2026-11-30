@@ -14,6 +14,8 @@ import { possibilites, corpsExact, corpsFaux, messageApres, reponseMax, creerGes
 // Le TEST (pas l'écran) lit le module Chantiers : il vérifie que la copie de logique-appli.js reste identique à l'original.
 import { verifierChantier as verifierChantierOrigine, corpsCreationChantier as corpsCreationOrigine } from '../js/modules/achatschantiers/logique.js';
 import { PHRASE_CODE_CHANTIER } from '../js/modules/achatscommun/cles-metier.js';
+import { AVERTISSEMENT_FACTURE_REFUSEE, AVERTISSEMENT_FAUX_AILLEURS, confirmationAilleurs, nomVerifieAilleurs } from '../js/modules/achatscommun/gestes-iban.js';
+import { ibansDuFournisseur } from '../js/modules/achatscommun/fiche-fournisseur-logique.js';
 
 const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const MAINTENANT = new Date('2026-11-27T10:00:00Z');
@@ -772,5 +774,66 @@ describe('A48 volet : un IBAN saisi à la main (028)', () => {
     assert.equal(sans.montre, null);
     const [illisibles] = fournisseursDuVolet({ ...lu, saisis: null });
     assert.equal(illisibles.montre, null, 'IBAN saisis illisibles : rien d’inventé');
+  });
+});
+
+// A78 (037, 30/11/2026) : « L'IBAN est exact » sur un IBAN vu seulement sur une facture refusée de ce fournisseur. Règles pures (gestes-iban.js) et fiche (ibansDuFournisseur).
+describe('A78-6 IBAN vu seulement sur une facture refusée : règles pures', () => {
+  const A = 'FR7630006000011234567890189';
+  const cible = (o = {}) => ({ fournisseurId: 'fo1', nom: 'Fournisseur Exemple', siren: '500000005', iban: A, etat: { etat: 'a_verifier', code: 'a_verifier', raison: null },
+    factureId: null, verificationId: null, facturesLues: true, saisi: false, surRefusee: true, fauxAilleurs: false, nomAilleurs: null, ...o });
+  test('A78-6 le texte de Jérôme, mot pour mot ; « exact » cliquable avec cet avertissement, code facture_refusee', () => {
+    assert.equal(AVERTISSEMENT_FACTURE_REFUSEE, 'Cet IBAN vient seulement d’une facture refusée. Tu l’as vérifié par téléphone auprès du fournisseur ?');
+    assert.deepEqual(possibilites(cible()).exact, { ok: true, raison: null, avertissements: [AVERTISSEMENT_FACTURE_REFUSEE], alertes: ['facture_refusee'] });
+    assert.deepEqual(possibilites(cible()).faux, { ok: true, raison: null });
+  });
+  test('A78-6 corps : sans clé facture_id, malgre_alerte vrai, raisons_alerte [facture_refusee] ; sans l’avertissement accepté : refusé avant l’envoi', () => {
+    const corps = corpsExact(cible(), 'M. Martin au 04 00 00 00 00', { malgreAlerte: true });
+    assert.equal('facture_id' in corps, false);
+    assert.deepEqual(corps, { fournisseur_id: 'fo1', iban: A, moyen_verification: 'M. Martin au 04 00 00 00 00', malgre_alerte: true, raisons_alerte: ['facture_refusee'] });
+    assert.throws(() => corpsExact(cible(), 'M. Martin au 04 00 00 00 00'), { message: MESSAGE_AVERTISSEMENT_NON_ACCEPTE });
+  });
+  test('A78-6 Supabase : rien ne change (grisé, même phrase qu’avant)', () => {
+    assert.deepEqual(possibilites(cible(), { supabase: true }).exact, { ok: false, raison: RAISON_SANS_FACTURE });
+  });
+  test('A78-6 déjà vérifié pour un autre fournisseur (décision de Jérôme du 30/11) : cliquable, seconde confirmation avec les deux noms, codes verifie_ailleurs + facture_refusee', () => {
+    const c = cible({ etat: { etat: 'suspect', code: 'verifie_ailleurs', raison: 'Cet IBAN est vérifié pour un autre fournisseur' }, nomAilleurs: 'Négoce Témoin' });
+    const p = possibilites(c).exact;
+    assert.deepEqual(p, { ok: true, raison: null, avertissements: [AVERTISSEMENT_FACTURE_REFUSEE], alertes: ['verifie_ailleurs', 'facture_refusee'],
+      confirmationForte: 'Cet IBAN est déjà vérifié pour Négoce Témoin. Tu as vérifié par téléphone que Fournisseur Exemple utilise bien ce compte ?' });
+    assert.ok(!/confirm/i.test(p.confirmationForte));
+    assert.equal(confirmationAilleurs(null, null), 'Cet IBAN est déjà vérifié pour un autre fournisseur. Tu as vérifié par téléphone que ce fournisseur utilise bien ce compte ?');
+    assert.deepEqual(corpsExact(c, 'IBAN suspect : Mme Durand', { malgreAlerte: true }).raisons_alerte, ['verifie_ailleurs', 'facture_refusee']);
+    // Avec une facture utilisable : comme avant (A31), l'avertissement d'avant, pas de seconde confirmation.
+    assert.deepEqual(possibilites({ ...c, factureId: 'fa1' }).exact, { ok: true, raison: null, avertissements: [AVERTISSEMENT_AILLEURS], alertes: ['verifie_ailleurs'] });
+  });
+  test('A78-6 déclaré faux pour un autre SIREN : les deux avertissements ; clé fausse : cle_fausse puis facture_refusee', () => {
+    assert.deepEqual(possibilites(cible({ fauxAilleurs: true })).exact.alertes, ['faux_ailleurs', 'facture_refusee']);
+    assert.deepEqual(possibilites(cible({ fauxAilleurs: true })).exact.avertissements, [AVERTISSEMENT_FAUX_AILLEURS, AVERTISSEMENT_FACTURE_REFUSEE]);
+    const cle = possibilites(cible({ iban: 'FR7630006000011234567890188', etat: { etat: 'suspect', code: 'invalide', raison: 'x' } })).exact;
+    assert.deepEqual([cle.ok, cle.alertes, cle.avertissements], [true, ['cle_fausse', 'facture_refusee'], [AVERTISSEMENT_CLE, AVERTISSEMENT_FACTURE_REFUSEE]]);
+  });
+  test('A78-6 surRefusee avec une facture utilisable, IBAN saisi, ou factures illisibles : rien ne change (pas d’avertissement A78) ; sans surRefusee : grisé comme avant', () => {
+    assert.deepEqual(possibilites(cible({ factureId: 'fa1' })).exact, { ok: true, raison: null });
+    assert.deepEqual(possibilites(cible({ saisi: true })).exact, { ok: true, raison: null });
+    assert.deepEqual(possibilites(cible({ facturesLues: false })).exact, { ok: false, raison: RAISON_FACTURES_NON_LUES });
+    assert.deepEqual(possibilites(cible({ surRefusee: false })).exact, { ok: false, raison: RAISON_SANS_FACTURE });
+    assert.deepEqual(possibilites(cible({ fauxAilleurs: true, surRefusee: false, factureId: 'fa1' })).exact, { ok: true, raison: null }, 'fauxAilleurs ne joue que sur le chemin A78');
+  });
+  test('A78-6 fiche : ibansDuFournisseur pose surRefusee (vrai : seulement des factures refusées ; faux : une refusée + une non refusée ; faux : aucune facture), fauxAilleurs et nomAilleurs', () => {
+    const fo = { siren: '500000005' };
+    const fa = (o) => ({ fournisseur_siren: '500000005', iban_normalise: A, date_facture: '2026-11-20', ...o });
+    const lire = (factures, o = {}) => ibansDuFournisseur(fo, { mesVerifs: [], mesFaux: [], mesFactures: factures, toutesVerifs: [], tousFaux: [], toutesFactures: factures, ...o })[0];
+    assert.deepEqual(Object.fromEntries(['surRefusee', 'fauxAilleurs', 'nomAilleurs', 'factureId'].map((k) => [k, lire([fa({ id: 'r1', statut: 'refusee' })])[k]])),
+      { surRefusee: true, fauxAilleurs: false, nomAilleurs: null, factureId: null });
+    assert.equal(lire([fa({ id: 'r1', statut: 'refusee' }), fa({ id: 'v1', statut: 'a_valider' })]).surRefusee, false);
+    assert.equal(ibansDuFournisseur(fo, { mesVerifs: [], mesFaux: [], mesFactures: [], toutesVerifs: [], tousFaux: [], toutesFactures: [], mesSaisis: [{ iban: A, saisi_le: '2026-11-20' }] })[0].surRefusee, false);
+    const fauxAutre = { iban: A, siren: '600000006', fournisseur_id: 'autre', declare_le: '2026-11-01T10:00:00Z' };
+    assert.equal(lire([fa({ id: 'r1', statut: 'refusee' })], { tousFaux: [fauxAutre] }).fauxAilleurs, true);
+    assert.equal(lire([fa({ id: 'r1', statut: 'refusee' })], { tousFaux: [{ ...fauxAutre, siren: '500000005' }] }).fauxAilleurs, false, 'déclaré faux ici : IBAN faux, pas « faux ailleurs »');
+    const verifAutre = { id: 'v9', fournisseur_id: 'autre', siren: '600000006', iban: A, confirme_le: '2026-11-02T10:00:00Z', revoque_le: null };
+    const l = lire([fa({ id: 'r1', statut: 'refusee' })], { toutesVerifs: [verifAutre], nomsFournisseurs: [{ id: 'autre', siren: '600000006', nom: 'Négoce Témoin' }] });
+    assert.deepEqual([l.code, l.nomAilleurs], ['verifie_ailleurs', 'Négoce Témoin']);
+    assert.equal(nomVerifieAilleurs(A, '500000005', [verifAutre, { ...verifAutre, id: 'v8', revoque_le: '2026-11-03T10:00:00Z', nom: 'Ancien' }], () => 'Négoce Témoin'), 'Négoce Témoin');
   });
 });

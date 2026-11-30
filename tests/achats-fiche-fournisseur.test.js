@@ -147,3 +147,31 @@ describe('A71 la fiche commune lit l’état d’un IBAN saisi écrit par la bas
     assert.equal(fiche([saisie()], autre).montre.etat, 'suspect', 'sans 033 : le calcul d’avant');
   });
 });
+
+// A78 (30/11/2026) : les boutons IBAN de la fiche, une seule fois chacun. (a) « J'ai vérifié / J'ai appelé » en bas, seulement s'il y a un IBAN à vérifier ou suspect
+// (le plus à risque) ; réponse 1 de Jérôme : « L'IBAN est faux » sur l'IBAN vérifié montré, dans le détail ; (b) le détail ne répète pas l'IBAN montré.
+describe('A-9 / B-10 (A78) : les règles des boutons et du détail de la ligne IBAN', () => {
+  const x = (iban, etat) => ({ iban, etat });
+  const fo = (ibans, montre = ibans[0] ?? null, ibansLus = true) => ({ ibansLus, ibans, montre });
+  test('A-9 un IBAN à vérifier ou suspect : le bouton vise le plus à risque (le premier de fo.ibans) ; tous vérifiés, faux ou anciens, aucun IBAN, non lus : pas de bouton', () => {
+    const s = x('S', 'suspect'); const a = x('A', 'a_verifier'); const v = x('V', 'verifie');
+    assert.equal(commun.ibanDuBouton(fo([s, a, v], v)), s);
+    assert.equal(commun.ibanDuBouton(fo([a, v], v)), a);
+    assert.equal(commun.ibanDuBouton(fo([v, x('F', 'faux'), x('O', 'ancien')], v)), null);
+    assert.equal(commun.ibanDuBouton(fo([], null)), null);
+    assert.equal(commun.ibanDuBouton(fo([a], a, false)), null);
+  });
+  test('A-9 « L’IBAN est faux » (réponse 1 de Jérôme) : l’IBAN montré quand il est vérifié, sinon rien ; jamais sur une lecture incomplète', () => {
+    const v = x('V', 'verifie');
+    assert.equal(commun.ibanFauxDeLaFiche(fo([x('A', 'a_verifier'), v], v)), v);
+    assert.equal(commun.ibanFauxDeLaFiche(fo([v], v)), v);
+    assert.equal(commun.ibanFauxDeLaFiche(fo([x('A', 'a_verifier')])), null);
+    assert.equal(commun.ibanFauxDeLaFiche(fo([v], v, false)), null);
+  });
+  test('B-10 le détail déplié ne contient que les AUTRES IBAN (N lignes pour « + N autres »)', () => {
+    const v = x('V', 'verifie'); const a = x('A', 'a_verifier'); const o = x('O', 'ancien');
+    assert.deepEqual(commun.autresIbans(fo([a, o, v], v)), [a, o]);
+    assert.deepEqual(commun.autresIbans(fo([v], v)), []);
+    assert.deepEqual(commun.autresIbans(fo([], null)), []);
+  });
+});

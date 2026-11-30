@@ -482,7 +482,7 @@ describe('A15-1 gestes IBAN par la porte (I6)', () => {
     assert.ok(!r3.corps.includes('pg'));
   });
 
-  test('A71-1 « L’IBAN est exact » SANS facture malgré l’avertissement « faux_ailleurs » : confirmer_iban_alerte avec p_facture_id vide ; la liste admet faux_ailleurs (3 codes au plus, distincts)', async () => {
+  test('A71-1 « L’IBAN est exact » SANS facture malgré l’avertissement « faux_ailleurs » : confirmer_iban_alerte avec p_facture_id vide ; la liste admet faux_ailleurs (codes distincts de RAISONS_ALERTE)', async () => {
     const corps = { fournisseur_id: FOUR, iban: IBAN, reponse: 'M. Martin au 04 00 00 00 00' };
     const p = monter();
     const r = await appeler(p, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true, raisons_alerte: ['faux_ailleurs'] } });
@@ -490,7 +490,6 @@ describe('A15-1 gestes IBAN par la porte (I6)', () => {
     const [appel] = p.base.appels();
     assert.match(appel.sql, /public\."confirmer_iban_alerte"\(/);
     assert.deepEqual(appel.valeurs, [FOUR, IBAN, null, 'M. Martin au 04 00 00 00 00', ['faux_ailleurs'], 'lea@exemple.fr']);
-    assert.deepEqual(RAISONS_ALERTE, ['cle_fausse', 'verifie_ailleurs', 'faux_ailleurs']);
     const q = monter();
     assert.equal((await appeler(q, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true, raisons_alerte: ['cle_fausse', 'verifie_ailleurs', 'faux_ailleurs'] } })).statut, 200);
     for (const v of [['faux_ailleurs', 'faux_ailleurs'], ['vu_ailleurs'], ['cle_fausse', 'verifie_ailleurs', 'faux_ailleurs', 'cle_fausse']]) {
@@ -501,6 +500,32 @@ describe('A15-1 gestes IBAN par la porte (I6)', () => {
     // n8n : toujours refusé avant la base.
     const n = monter();
     assert.deepEqual([(await appeler(n, 'POST', '/action/iban_exact', { entetes: N8N, corps: { ...corps, malgre_alerte: true, raisons_alerte: ['faux_ailleurs'] } })).statut, n.base.ouvertures.n], [403, 0]);
+  });
+
+  test('A78-5 « L’IBAN est exact » sur un IBAN vu seulement sur une facture refusée : RAISONS_ALERTE a « facture_refusee » ; confirmer_iban_alerte sans facture ; 4 codes distincts ; doublon, 5 valeurs ou code inconnu : 400 avant la base ; base sans 037 : phrase française', async () => {
+    assert.deepEqual(RAISONS_ALERTE, ['cle_fausse', 'verifie_ailleurs', 'faux_ailleurs', 'facture_refusee']);
+    const corps = { fournisseur_id: FOUR, iban: IBAN, reponse: 'M. Martin au 04 00 00 00 00' };
+    const p = monter();
+    const r = await appeler(p, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true, raisons_alerte: ['facture_refusee'] } });
+    assert.equal(r.statut, 200, r.corps);
+    const [appel] = p.base.appels();
+    assert.match(appel.sql, /public\."confirmer_iban_alerte"\(/);
+    assert.deepEqual(appel.valeurs, [FOUR, IBAN, null, 'M. Martin au 04 00 00 00 00', ['facture_refusee'], 'lea@exemple.fr']);
+    const q = monter();
+    assert.equal((await appeler(q, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true, raisons_alerte: ['verifie_ailleurs', 'faux_ailleurs', 'cle_fausse', 'facture_refusee'] } })).statut, 200);
+    for (const v of [['facture_refusee', 'facture_refusee'], ['cle_fausse', 'verifie_ailleurs', 'faux_ailleurs', 'facture_refusee', 'cle_fausse'], ['facture_refusees'], ['vu_seulement_sur_refusee']]) {
+      const s = monter();
+      assert.equal((await appeler(s, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true, raisons_alerte: v } })).statut, 400, JSON.stringify(v));
+      assert.equal(s.base.ouvertures.n, 0);
+    }
+    // n8n : toujours refusé avant la base.
+    const n = monter();
+    assert.deepEqual([(await appeler(n, 'POST', '/action/iban_exact', { entetes: N8N, corps: { ...corps, malgre_alerte: true, raisons_alerte: ['facture_refusee'] } })).statut, n.base.ouvertures.n], [403, 0]);
+    // La porte est en ligne avant la migration 037 : l'ancienne fonction refuse le code (raison_alerte_inconnue) ; la phrase est en français, sans code.
+    const vieille = monter({ base: fausseBase((sql) => { if (sql.includes('confirmer_iban_alerte')) throw erreurPg('raison_alerte_inconnue'); return { rows: [] }; }) });
+    const r2 = await appeler(vieille, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true, raisons_alerte: ['facture_refusee'] } });
+    assert.deepEqual([r2.statut, r2.json().code, r2.json().message], [409, 'raison_alerte_inconnue', 'Ce geste n’est pas encore possible avec cette base : réessaie plus tard.']);
+    assert.ok(!/confirm|raison_alerte|facture_refusee/i.test(r2.json().message));
   });
 
   test('A71-3 refus « déjà vérifié pour un autre fournisseur » SANS facture : la phrase dit pourquoi (aucune facture de ce fournisseur ne le porte) ; avec une facture, la phrase d’avant', async () => {
