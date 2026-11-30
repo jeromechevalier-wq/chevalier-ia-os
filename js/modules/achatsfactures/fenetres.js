@@ -67,6 +67,22 @@ export function fenetreMotif({ titre, consigne, libelle, style = 'principal', te
   });
 }
 
+// ------------------------------------------------------------------ A80 : IBAN déclaré faux ailleurs (proposition A du dessin validé le 30/11/2026)
+export const TITRE_IBAN_FAUX_AILLEURS = 'IBAN déclaré faux ailleurs';
+export const TEXTE_IBAN_FAUX_AILLEURS = 'Cet IBAN a été déclaré faux pour un autre fournisseur. Si tu paies dessus, l’argent peut partir chez un fraudeur.';
+export const QUESTION_IBAN_FAUX_AILLEURS = 'As-tu appelé le fournisseur sur un numéro que tu connais déjà ?';
+export const LIBELLE_OUI_IBAN_FAUX_AILLEURS = 'Oui, j’ai vérifié : accepter';
+/** Fenêtre rouge ouverte au clic sur « Accepter malgré les alertes » quand l'IBAN de la facture a été déclaré faux pour un autre fournisseur (règle de la base, 041).
+ *  Rend true (« Oui, j'ai vérifié : accepter ») ou false (« Annuler », la croix, Échap : rien n'est envoyé). Aucune écriture ici. */
+export async function fenetreIbanFauxAilleurs() {
+  const r = await dialogue({
+    titre: `⚠ ${TITRE_IBAN_FAUX_AILLEURS}`, classe: 'dialogue-iban-faux-ailleurs',
+    contenu: h('div', { class: 'pile', dataset: { role: 'iban-faux-ailleurs' } }, h('p', {}, TEXTE_IBAN_FAUX_AILLEURS), h('p', { class: 'question-iban-faux' }, QUESTION_IBAN_FAUX_AILLEURS)),
+    boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: LIBELLE_OUI_IBAN_FAUX_AILLEURS, valeur: true, style: 'principal' }],
+  });
+  return r === true;
+}
+
 // ------------------------------------------------------------------ créer l'agence
 const CHAMPS_AGENCE = [
   ['nom_fournisseur', 'Nom de l’entreprise', 'text'], ['siret', 'SIRET de l’agence (14 chiffres)', 'text'], ['siren', 'SIREN de l’entreprise (9 chiffres)', 'text'],

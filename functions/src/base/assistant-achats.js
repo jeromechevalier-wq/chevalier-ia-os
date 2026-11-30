@@ -20,7 +20,7 @@
 import { creerAccesBase, jetonLien, ConfigurationAbsente, LECTURES_ASSISTANT, RPC_ASSISTANT, DUREE_LIEN_MAX_S, DOSSIERS } from './porte-base.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, normaliserIban, synthese } from '../../partage/achats-controles.js';
+import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, normaliserIban, synthese, CONFIRMATION_IBAN_FAUX_AILLEURS } from '../../partage/achats-controles.js';
 import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX, PHRASE_LIAISON_ARCHIVEE } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence } from '../../partage/achats-agences.js';
 import { normaliser } from '../../partage/achats-logique.js';
@@ -231,7 +231,8 @@ export function creerAssistantAchats({
     // Lu en dernier : une table absente est refusée AVANT toute requête (catalogue de la base), la transaction reste saine.
     let faux = [];
     try {
-      const r = await lire('ibans_faux', { colonnes: COLONNES_IBANS_FAUX, tri: ['declare_le.desc', 'id'] });
+      // A80 (relecture Fable B2) : seulement les déclarations de CET IBAN (jamais coupées par le plafond de LIMITE_MAX lignes de toute la table).
+      const r = await lire('ibans_faux', { colonnes: COLONNES_IBANS_FAUX, ...(iban ? { filtres: [['iban', `eq.${iban}`]] } : {}), tri: ['declare_le.desc', 'id'] });
       faux = r.lignes.length >= LIMITE_MAX ? null : r.lignes;
     } catch (e) {
       // Liste vide SEULEMENT si la table n'existe pas dans cette base (019 pas installée) ; toute autre panne fait échouer la lecture (jamais de vert).
@@ -494,7 +495,11 @@ export function creerAssistantAchats({
     const nom = alerteNomFournisseur(f.fournisseur, agence.fournisseur?.nom);
     const alertes = nom ? [...alertesAffichees(controles), nom] : alertesAffichees(controles);
     if (alertes.length && !motifValide(motif ?? '')) {
-      throw new ErreurAchats(`${alertes.length} point${alertes.length > 1 ? 's' : ''} d'attention sur cette facture : ${listeAlertes(alertes)} Montre-les à la personne. Pour accepter quand même, rappelle l'outil avec un motif (de ${MOTIF_MIN} à ${MOTIF_MAX} caractères) qui explique pourquoi.`, 'motif_obligatoire', { alertes });
+      // A80 (041) : un IBAN déclaré faux pour un autre fournisseur : la personne doit voir CET avertissement et dire qu'elle a appelé le fournisseur.
+      const fauxAilleurs = controles.some((c) => c.confirmation === CONFIRMATION_IBAN_FAUX_AILLEURS)
+        ? ' Attention : cet IBAN a été déclaré faux pour un autre fournisseur ; si la personne paie dessus, l\'argent peut partir chez un fraudeur. Montre cet avertissement à la personne et attends son accord : elle doit avoir appelé le fournisseur sur un numéro qu\'elle connaît déjà (le motif dit qui elle a appelé, et à quel numéro).'
+        : '';
+      throw new ErreurAchats(`${alertes.length} point${alertes.length > 1 ? 's' : ''} d'attention sur cette facture : ${listeAlertes(alertes)} Montre-les à la personne.${fauxAilleurs} Pour accepter quand même, rappelle l'outil avec un motif (de ${MOTIF_MIN} à ${MOTIF_MAX} caractères) qui explique pourquoi.`, 'motif_obligatoire', { alertes });
     }
     const { decision, ...corps } = construireCorps(f.id, 'accepter', motif ?? '', alertes, { etablissement_id: agence.id, chantier_id: chantier ? chantier.id : null });
     await geste(e, voie, reserver, { action: `${decision}_facture`, ...corps }, 'valider');
