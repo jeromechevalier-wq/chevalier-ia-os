@@ -48,7 +48,7 @@ service cloud.firestore {
 
     // La fiche elle-même : `maison` n'est lisible ni modifiable par AUCUN navigateur (Jérôme compris) ; `ecran` (noms et portraits des personnes, pour l'écran) est lisible
     // par les comptes autorisés ; `public` (aucun e-mail : { mode_crm } et l'identité d'une maison de client) est lisible avant la connexion. Aucune écriture depuis un navigateur,
-    // sauf l'exception ci-dessous (nom et logo de `public`). Exclue du joker plus bas.
+    // sauf deux exceptions ci-dessous : le nom et le logo de `public`, et l'identité légale `identite` (30/11/2026). Exclue du joker plus bas.
     // Exception (27/11/2026, « Mon espace » d'une maison de client) : un compte de la maison (compteAutorise : e-mail Google vérifié, listé dans comptes_autorises de la fiche ;
     // élargi au-delà du seul titulaire le 27/11/2026, accord de Jérôme) peut MODIFIER dans `public` les deux seuls champs nom_espace (texte de 1 à 80
     // caractères, jamais des espaces seuls) et logo (petite image en adresse « data: » PNG, JPEG ou SVG, 140 000 caractères au plus, soit environ 100 Ko), et seulement dans la maison d'un client
@@ -59,10 +59,10 @@ service cloud.firestore {
     // La ligne est datée de l'heure de la requête (visible dans le Journal, trié par date), au nom de l'outil mon_espace_maison, action « modifier », statut « succes ».
     // Sa copie crm_audit_avant (même identifiant, même lot) est exigée aussi : ancien nom (celui du document avant) et nouveau nom (celui du document après) ;
     // pour le logo seulement « ancien logo » / « pas de logo » et « logo changé » / « logo retiré » : jamais l'image (js/os/identite-maison.js, planIdentiteMaison).
-    function identiteLigneValide(l, id) {
+    function identiteLigneValide(l, id, fiche) {
       return l.acteur == request.auth.token.email && l.via == 'ecran' && l.operationId == id
         && l.outil == 'mon_espace_maison' && l.action == 'modifier' && l.statut == 'succes'
-        && l.collection == 'reglages_maison' && l.docId == 'public'
+        && l.collection == 'reglages_maison' && l.docId == fiche
         && l.date == request.time;
     }
     function identiteCopieValide(c, id, apres) {
@@ -81,7 +81,7 @@ service cloud.firestore {
       let copie = /databases/$(database)/documents/crm_audit_avant/$(id);
       return id is string && id.matches('^[A-Za-z0-9]{10,40}$')
         && !exists(ligne)
-        && identiteLigneValide(getAfter(ligne).data, id)
+        && identiteLigneValide(getAfter(ligne).data, id, 'public')
         && identiteCopieValide(getAfter(copie).data, id, apres);
     }
     function identiteMaisonValide() {
@@ -97,10 +97,50 @@ service cloud.firestore {
             && apres.logo.matches('^data:image/(png|jpeg|svg[+]xml);base64,[A-Za-z0-9+/]+=*$')))
         && identiteMaisonJournalisee(apres);
     }
+    // Identité légale de l'espace (30/11/2026, A7, décision de Jérôme du 30/11) : document PRIVÉ `identite` (jamais dans `public`, lu sans compte). Lu par les comptes de la maison
+    // seulement (compteAutorise) ; créé ou modifié par tout compte de la maison (compteAutorise), chez Jérôme comme dans la maison d'un client (même code partout).
+    // Forme exigée APRÈS l'écriture, toujours entière : six textes raison_sociale (120 caractères au plus), siren ('' ou 9 chiffres), adresse_ligne1 et adresse_ligne2
+    // (120 au plus), code_postal ('' ou 5 chiffres), ville (80 au plus), plus ligne_journal ; rien d'autre. La clé de contrôle du SIREN (Luhn) est vérifiée par l'écran
+    // seulement (js/os/identite-legale.js), pas ici. Ni suppression ni liste. Journal obligatoire, même mécanisme que le nom : ligne NOUVELLE au nom du compte,
+    // docId 'identite', et sa copie « avant / après » portant exactement les six champs d'avant (six '' si le document n'existait pas) et les six champs d'après.
+    function identiteLegaleCopieValide(c, id, apres) {
+      let champs = ['raison_sociale', 'siren', 'adresse_ligne1', 'adresse_ligne2', 'code_postal', 'ville'];
+      let avant = resource == null
+        ? { 'raison_sociale': '', 'siren': '', 'adresse_ligne1': '', 'adresse_ligne2': '', 'code_postal': '', 'ville': '' }
+        : resource.data;
+      return c.operationId == id && c.collection == 'reglages_maison' && c.docId == 'identite'
+        && c.avant is map && c.apres is map
+        && c.avant.keys().hasOnly(champs) && c.avant.keys().hasAll(champs)
+        && c.apres.keys().hasOnly(champs) && c.apres.keys().hasAll(champs)
+        && c.avant.diff(avant).affectedKeys().hasOnly(['ligne_journal'])
+        && c.apres.diff(apres).affectedKeys().hasOnly(['ligne_journal']);
+    }
+    function identiteLegaleJournalisee(apres) {
+      let id = apres.get('ligne_journal', '');
+      let ligne = /databases/$(database)/documents/crm_audit/$(id);
+      let copie = /databases/$(database)/documents/crm_audit_avant/$(id);
+      return id is string && id.matches('^[A-Za-z0-9]{10,40}$')
+        && !exists(ligne)
+        && identiteLigneValide(getAfter(ligne).data, id, 'identite')
+        && identiteLegaleCopieValide(getAfter(copie).data, id, apres);
+    }
+    function identiteLegaleValide() {
+      let apres = request.resource.data;
+      let cles = ['raison_sociale', 'siren', 'adresse_ligne1', 'adresse_ligne2', 'code_postal', 'ville', 'ligne_journal'];
+      return apres.keys().hasOnly(cles) && apres.keys().hasAll(cles)
+        && apres.raison_sociale is string && apres.raison_sociale.size() <= 120
+        && apres.siren is string && apres.siren.matches('^([0-9]{9})?$')
+        && apres.adresse_ligne1 is string && apres.adresse_ligne1.size() <= 120
+        && apres.adresse_ligne2 is string && apres.adresse_ligne2.size() <= 120
+        && apres.code_postal is string && apres.code_postal.matches('^([0-9]{5})?$')
+        && apres.ville is string && apres.ville.size() <= 80
+        && identiteLegaleJournalisee(apres);
+    }
     match /reglages_maison/{id} {
-      allow get: if id == 'public' || (id == 'ecran' && compteAutorise());
+      allow get: if id == 'public' || ((id == 'ecran' || id == 'identite') && compteAutorise());
       allow update: if id == 'public' && compteAutorise() && identiteMaisonValide();
-      allow list, create, delete: if false;
+      allow create, update: if id == 'identite' && compteAutorise() && identiteLegaleValide();
+      allow list, delete: if false;
     }
 
     // Journal d'audit : lisible depuis l'appli. L'appli peut y AJOUTER les lignes de ses propres actions (canal « ecran », à son

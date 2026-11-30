@@ -340,6 +340,26 @@ describe('Nom et logo d’une maison (Réglages > Mon espace, 27/11/2026) : jama
     await assert.rejects(() => restaurerOperation({ donnees, ctx: ctx(), operationId: 'ligneEssai000001', apercu: false, forcer: true }), (e) => e.code === 'restauration_refusee');
   });
 
+  test('A7-12 restaurer_depuis_audit refuse une opération sur reglages_maison/identite (identité légale, 30/11/2026 : SIREN, adresse), en aperçu, en réel, avec forcer et en super admin ; le document ne bouge pas', async () => {
+    const { collections, donnees } = nouveau();
+    const six = (v) => ({ raison_sociale: v, siren: '', adresse_ligne1: '', adresse_ligne2: '', code_postal: '', ville: '' });
+    const identiteAvant = { id: 'identite', ...six('Menuiserie Exemple'), siren: '123456782', ligne_journal: 'ligneEssai000002' };
+    collections.reglages_maison = [structuredClone(identiteAvant)];
+    collections.crm_audit = [...(collections.crm_audit || []), {
+      id: 'ligneEssai000002', operationId: 'ligneEssai000002', ordre: 1, acteur: 'compte2@exemple.test', jeton: 'ecran', via: 'ecran', outil: 'mon_espace_maison',
+      collection: 'reglages_maison', docId: 'identite', action: 'modifier', statut: 'succes', champsModifies: ['raison_sociale', 'siren'], parametresRecus: [], date: MAINTENANT,
+    }];
+    collections.crm_audit_avant = [...(collections.crm_audit_avant || []), {
+      id: 'ligneEssai000002', operationId: 'ligneEssai000002', collection: 'reglages_maison', docId: 'identite',
+      avant: six(''), apres: { ...six('Menuiserie Exemple'), siren: '123456782' }, expireAt: MAINTENANT,
+    }];
+    for (const options of [{ apercu: true }, { apercu: false }, { apercu: false, forcer: true }, { apercu: false, forcer: true, superAdmin: true }]) {
+      await assert.rejects(() => restaurerOperation({ donnees, ctx: ctx(), operationId: 'ligneEssai000002', ...options }),
+        (e) => e.code === 'restauration_refusee' && /SIREN ou adresse/.test(e.message) && /À refaire depuis Réglages > Mon espace/.test(e.message), JSON.stringify(options));
+    }
+    assert.deepEqual(collections.reglages_maison, [identiteAvant], 'reglages_maison/identite inchangé');
+  });
+
   test('SD16 le journal ne sert pas de porte dérobée : une opération qui vise reglages_maison/ecran avec la source des données du Devis est refusée, même avec forcer et en super admin ; la fiche ne bouge pas', async () => {
     const ecranAvant = { id: 'ecran', personnes: [{ email: 'compte2@exemple.test', nom: 'Compte 2', portrait: '' }], modules: ['devis'] };
     // Dans les deux sens : poser le champ (avant sans, après avec), puis le retirer (avant avec, après sans).

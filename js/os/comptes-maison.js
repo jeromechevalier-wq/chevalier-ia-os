@@ -12,6 +12,8 @@
 //    ABSENT = destinataire « non vérifié » (comme avant).
 //    configuration_crm (26/11/2026) : 'neutre' = la maison d'un client (étapes, phases, réglages et membres neutres, comme un espace de la plateforme) ;
 //    champ ABSENT ou toute autre valeur = la configuration de Jérôme (sa maison n'a pas ce champ : rien ne change chez lui).
+//  - reglages_maison/identite (30/11/2026, A7) : identité légale PRIVÉE de l'espace (raison_sociale, siren, adresse_ligne1, adresse_ligne2, code_postal, ville, ligne_journal),
+//    lue et écrite par les comptes de la maison depuis Réglages > Mon espace, avec sa ligne de journal (js/os/identite-legale*.js). Pas lue ici ; identite_destinataire ci-dessus inchangé.
 // Ce fichier n'importe rien (pas de Firebase) : il se teste seul. Il ne fait que montrer ou cacher : les vraies barrières sont les règles et le serveur.
 // Les listes sont gardées en mémoire (remplies à la connexion) pour que les fonctions de l'écran restent synchrones ; vide = personne (jamais d'ouverture par défaut).
 
