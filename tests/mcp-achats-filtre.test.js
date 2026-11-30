@@ -14,7 +14,7 @@ import { OUTILS_ACHATS, MESSAGE_ACHATS_PAS_BRANCHES } from '../functions/src/mcp
 import { empreinte, creerMagasin } from '../functions/src/securite/jetons.js';
 import { creerLimiteur } from '../functions/src/securite/limites.js';
 import { creerAccesMemoire } from '../functions/src/coeur/donnees.js';
-import { viderCacheConfigurationMaison, lireModulesEcran, lireSourceDevisEcran, DUREE_CACHE_ECRAN_MS } from '../functions/src/coeur/config.js';
+import { viderCacheConfigurationMaison, lireModulesEcran, lireReglageDevisEcran, DUREE_CACHE_ECRAN_MS } from '../functions/src/coeur/config.js';
 import { creerRouteurOauth } from '../functions/src/oauth/routeur.js';
 import { brancherFicheEssai, FICHE_ESSAI } from './_reglages-maison-essai.js';
 import { collections as base, MAINTENANT } from './_donnees-essai.js';
@@ -219,7 +219,8 @@ describe('Comptes du client admis par la connexion Google (aucun code de connexi
   });
 });
 
-// Source des données du Devis (30/11/2026) : lireSourceDevisEcran lit le champ facultatif `source_devis` avec la MÊME fiche et le MÊME cache que lireModulesEcran.
+// Source des données du Devis (30/11/2026) : lireReglageDevisEcran (PR 2) rend les modules ET le champ facultatif `source_devis` lus dans la MÊME fiche, une seule lecture,
+// avec le MÊME cache que lireModulesEcran (devenue son enveloppe à deux clés).
 describe('SD5 lecture serveur de la source des données du Devis', () => {
   /** Accès en mémoire qui compte les lectures de reglages_maison et peut tomber en panne. */
   function acces(ecran, { base } = {}) {
@@ -236,31 +237,74 @@ describe('SD5 lecture serveur de la source des données du Devis', () => {
     return { donnees, etat };
   }
 
-  test('SD5 present (valeur brute), absent (pas de fiche, champ absent ou null), indisponible (panne sans valeur connue), une seule lecture avec lireModulesEcran, zéro avec une base', async () => {
+  test('SD5 present (valeur brute), absent (pas de fiche, champ absent ou null, source sans modules), indisponible (panne sans valeur connue), une seule lecture avec lireModulesEcran, zéro avec une base', async () => {
     const t = () => 1_000;
     for (const brut of ['sql', 'firebase', 'SQL', 42]) {
       viderCacheConfigurationMaison();
-      assert.deepEqual(await lireSourceDevisEcran(acces({ modules: ['devis'], source_devis: brut }).donnees, { maintenant: t }), { etat: 'present', brut });
+      assert.deepEqual(await lireReglageDevisEcran(acces({ modules: ['devis'], source_devis: brut }).donnees, { maintenant: t }), { etat: 'present', brut: ['devis'], source: brut });
     }
-    for (const ecran of [undefined, { modules: ['devis'] }, { modules: ['devis'], source_devis: null }]) {
+    for (const ecran of [{ modules: ['devis'] }, { modules: ['devis'], source_devis: null }]) {
       viderCacheConfigurationMaison();
-      assert.deepEqual(await lireSourceDevisEcran(acces(ecran).donnees, { maintenant: t }), { etat: 'absent', brut: undefined }, JSON.stringify(ecran));
+      assert.deepEqual(await lireReglageDevisEcran(acces(ecran).donnees, { maintenant: t }), { etat: 'present', brut: ['devis'], source: undefined }, JSON.stringify(ecran));
     }
+    viderCacheConfigurationMaison();
+    assert.deepEqual(await lireReglageDevisEcran(acces(undefined).donnees, { maintenant: t }), { etat: 'absent', brut: undefined, source: undefined });
+    // Plus strict qu'en PR 1 : la fiche porte la source SANS le champ `modules` → la source n'est pas rendue.
+    viderCacheConfigurationMaison();
+    assert.deepEqual(await lireReglageDevisEcran(acces({ source_devis: 'sql' }).donnees, { maintenant: t }), { etat: 'absent', brut: undefined, source: undefined });
     viderCacheConfigurationMaison();
     const enPanne = acces({ modules: ['devis'], source_devis: 'sql' });
     enPanne.etat.panne = true;
-    assert.deepEqual(await lireSourceDevisEcran(enPanne.donnees, { maintenant: t }), { etat: 'indisponible', brut: undefined });
-    // Même minute : lireModulesEcran puis lireSourceDevisEcran = UNE seule lecture de la fiche.
+    assert.deepEqual(await lireReglageDevisEcran(enPanne.donnees, { maintenant: t }), { etat: 'indisponible', brut: undefined, source: undefined });
+    // Même minute : lireModulesEcran puis lireReglageDevisEcran = UNE seule lecture de la fiche ; lireModulesEcran garde sa forme à DEUX clés.
     viderCacheConfigurationMaison();
     const une = acces({ modules: ['devis'], source_devis: 'sql' });
     assert.deepEqual(await lireModulesEcran(une.donnees, { maintenant: t }), { etat: 'present', brut: ['devis'] });
-    assert.deepEqual(await lireSourceDevisEcran(une.donnees, { maintenant: () => 1_000 + DUREE_CACHE_ECRAN_MS - 1 }), { etat: 'present', brut: 'sql' });
+    assert.deepEqual(await lireReglageDevisEcran(une.donnees, { maintenant: () => 1_000 + DUREE_CACHE_ECRAN_MS - 1 }), { etat: 'present', brut: ['devis'], source: 'sql' });
     assert.equal(une.etat.lectures, 1);
     // Plateforme des clients (une base) : absent, aucune lecture.
     viderCacheConfigurationMaison();
     const plateforme = acces({ modules: ['devis'], source_devis: 'sql' }, { base: 'espace-essai' });
-    assert.deepEqual(await lireSourceDevisEcran(plateforme.donnees, { maintenant: t }), { etat: 'absent', brut: undefined });
-    assert.deepEqual(await lireSourceDevisEcran(null), { etat: 'absent', brut: undefined });
+    assert.deepEqual(await lireReglageDevisEcran(plateforme.donnees, { maintenant: t }), { etat: 'absent', brut: undefined, source: undefined });
+    assert.deepEqual(await lireReglageDevisEcran(null), { etat: 'absent', brut: undefined, source: undefined });
     assert.equal(plateforme.etat.lectures, 0);
+  });
+
+  test('SM12 lireReglageDevisEcran rend toujours les deux valeurs de la MÊME fiche (cache frais, fiche changée, panne après expiration) ; à froid = une lecture', async () => {
+    const A = { modules: ['devis'], source_devis: 'sql' };
+    const B = { modules: ['affaires'] };
+    const etat = { fiche: A, lectures: 0, panne: false };
+    const donnees = {
+      async document(nom, id) {
+        assert.equal(nom, 'reglages_maison');
+        assert.equal(id, 'ecran');
+        etat.lectures += 1;
+        if (etat.panne) throw new Error('panne simulée');
+        return structuredClone(etat.fiche);
+      },
+    };
+    let t = 1_000;
+    const lire = () => lireReglageDevisEcran(donnees, { maintenant: () => t });
+    const ficheA = { etat: 'present', brut: ['devis'], source: 'sql' };
+    const ficheB = { etat: 'present', brut: ['affaires'], source: undefined };
+    viderCacheConfigurationMaison();
+    assert.deepEqual(await lire(), ficheA);
+    assert.equal(etat.lectures, 1, 'à froid : une lecture');
+    // La fiche devient B : avant la fin du cache, A entière.
+    etat.fiche = B;
+    t = 1_000 + DUREE_CACHE_ECRAN_MS - 1;
+    assert.deepEqual(await lire(), ficheA);
+    assert.equal(etat.lectures, 1);
+    // Après la fin du cache : B entière (source undefined).
+    t = 1_000 + DUREE_CACHE_ECRAN_MS + 1;
+    assert.deepEqual(await lire(), ficheB);
+    assert.equal(etat.lectures, 2);
+    // Retour à A, relue ; puis panne après expiration : A entière (dernière fiche connue), jamais un mélange.
+    etat.fiche = A;
+    t += DUREE_CACHE_ECRAN_MS + 1;
+    assert.deepEqual(await lire(), ficheA);
+    etat.panne = true;
+    t += DUREE_CACHE_ECRAN_MS + 1;
+    assert.deepEqual(await lire(), ficheA);
   });
 });

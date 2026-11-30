@@ -42,7 +42,7 @@ import { creerVillageOr } from './coeur/village-or.js';
 import { creerVerificateurAchat } from './base/village-achats.js';
 import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
-import { lireModulesEcran, lireSourceDevisEcran } from './coeur/config.js';
+import { lireReglageDevisEcran } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { creerAppelDevisPdf, creerAppelDevisPdfLien, ligneDeJournalDevisPdf } from './devis/pdf-appel.js';
 import { creerDeclencheurPdf } from './devis/pdf-declencheur.js';
@@ -302,8 +302,7 @@ export const devisBase = onCall(OPTIONS_DEVIS, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelDevisBase({
     service: serviceDevisBase,
-    lireReglage: () => lireModulesEcran(donnees), // même lecture et même cache de 60 s que le serveur MCP
-    lireSource: () => lireSourceDevisEcran(donnees), // source des données du Devis : même fiche, même cache
+    lireReglage: () => lireReglageDevisEcran(donnees), // modules et source des données du Devis, une seule lecture, même cache de 60 s que le serveur MCP
     journal: (e) => process.stdout.write(`${ligneDeJournalDevisBase(e)}\n`),
   })(requete);
 });

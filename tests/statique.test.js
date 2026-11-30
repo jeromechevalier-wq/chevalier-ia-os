@@ -737,10 +737,11 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
   const citent = (liste) => liste.filter((f) => lire(f).includes(CHAMP)).sort();
   const ECRITURES_SERVEUR = ['.set(', '.update(', '.add(', '.delete(', '.create('];
   const ECRITURES_NAVIGATEUR = ['setDoc', 'updateDoc', 'addDoc', 'writeBatch', 'runTransaction'];
+  const EXTENSIONS_SERVEUR = (n) => /\.(js|mjs|cjs)$/.test(n); // PR 2 : .mjs et .cjs compris
 
   test('SD15 le champ n\'apparaît que dans les fichiers qui le lisent, et aucun d\'eux n\'écrit', () => {
     // (a) serveur : seulement coeur/config.js, sans aucune écriture.
-    const serveur = fichiers('functions/src', (n) => n.endsWith('.js'));
+    const serveur = fichiers('functions/src', EXTENSIONS_SERVEUR);
     assert.ok(serveur.some((f) => f.startsWith('functions/src/mcp/')) && serveur.some((f) => f.startsWith('functions/src/console/')), 'mcp/ et console/ sont parcourus');
     assert.deepEqual(citent(serveur), ['functions/src/coeur/config.js']);
     const config = lire('functions/src/coeur/config.js');
@@ -756,5 +757,87 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
     for (const dossier of ['functions-plateforme/src', 'scripts', 'scripts/porte', 'outils', '.github/workflows']) {
       assert.deepEqual(citent(fichiers(dossier)), [], `${dossier} ne doit pas citer le champ`);
     }
+  });
+
+  // PR 2 (30/11/2026, suite de la relecture Fable de la PR 856) : SD15 ne cherche que le NOM du champ ; un code qui écrirait toute la fiche `ecran` sans le nommer
+  // passerait à côté. Verrou durci : « aucun écrivain de la fiche ».
+  const DOSSIERS_ECRIVAINS = ['functions/src', 'functions-plateforme/src', 'scripts', 'outils'];
+  const EXTENSIONS = (n) => /\.(js|mjs|cjs)$/.test(n);
+  const ECRITURES_FICHE = ['.set(', '.update(', '.add(', '.create(', '.delete(', 'runTransaction', '.batch(', 'writeBatch', 'bulkWriter', 'ecrire(', 'ecrireLot(', 'executerEcritures(', 'majDoc(', 'creerSiAbsent('];
+  const EXCEPTION_CONSOLE = 'functions/src/console/conformite.js';
+  /** Retire les commentaires de bloc et les lignes de commentaire ; un commentaire en fin d'une ligne de code reste (plus strict, voulu). */
+  const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
+  const echapper = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  /** Identifiants déclarés par `const X = 'reglages_maison'` dans les textes donnés. */
+  const identifiantsCollection = (textes) => {
+    const ids = new Set();
+    for (const t of textes) for (const m of t.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*['"]reglages_maison['"]/g)) ids.add(m[1]);
+    return [...ids].sort();
+  };
+  /** Le code nomme-t-il la collection (texte ou identifiant) ? */
+  const nommeLaCollection = (code, ids) => code.includes('reglages_maison') || ids.some((id) => new RegExp(`\\b${echapper(id)}\\b`).test(code));
+  /** Le code nomme-t-il la fiche `ecran` de cette collection ? */
+  const nommeLaFiche = (code, ids) => nommeLaCollection(code, ids) && (/\becran\b/.test(code) || code.includes('DOCUMENT_ECRAN'));
+  /** Tous les `.doc('ecran')` / `.doc("ecran")` / `.doc(DOCUMENT_ECRAN)` sont-ils suivis de `.get()` ? Rend ceux qui ne le sont pas. */
+  const docsEcranSansGet = (code) => [...code.matchAll(/\.doc\(\s*(?:['"]ecran['"]|DOCUMENT_ECRAN)\s*\)(?!\s*\.get\(\))/g)].map((m) => m[0]);
+  /** Fonction de détection : un code qui nomme la fiche ET l'écrit (opération d'écriture, `.doc(ecran)` sans `.get()`, ou chemin `reglages_maison/ecran`). */
+  const ecrivainDeLaFiche = (texte, ids) => {
+    const code = sansCommentaires(texte);
+    if (!nommeLaFiche(code, ids)) return false;
+    return ECRITURES_FICHE.some((e) => code.includes(e)) || docsEcranSansGet(code).length > 0 || code.includes('reglages_maison/ecran');
+  };
+  const parcoursEcrivains = () => {
+    const parDossier = Object.fromEntries(DOSSIERS_ECRIVAINS.map((d) => [d, fichiers(d, EXTENSIONS)]));
+    const tous = Object.values(parDossier).flat();
+    const codes = Object.fromEntries(tous.map((f) => [f, sansCommentaires(lire(f))]));
+    const ids = identifiantsCollection(Object.values(codes));
+    return { parDossier, tous, codes, ids };
+  };
+
+  test('SM14 verrou durci : aucun écrivain de la fiche ecran (seuls config.js, en lecture, et l\'exception nommée de la Console la nomment)', () => {
+    const { parDossier, tous, codes, ids } = parcoursEcrivains();
+    // (e) le parcours n'est pas vide
+    for (const [d, liste] of Object.entries(parDossier)) assert.ok(liste.length > 0, `aucun fichier trouvé dans ${d}`);
+    assert.ok(ids.includes('COLLECTION_REGLAGES_MAISON'), `identifiants trouvés : ${ids.join(', ')}`);
+    assert.ok(ids.length >= 4, `identifiants trouvés : ${ids.join(', ')}`);
+    const restaurer = codes['functions/src/coeur/restaurer.js'];
+    assert.ok(restaurer !== undefined && nommeLaCollection(restaurer, ids) && !nommeLaFiche(restaurer, ids), 'restaurer.js nomme la collection, pas la fiche');
+    // (a) la liste exacte des fichiers qui nomment la fiche
+    const nomment = tous.filter((f) => nommeLaFiche(codes[f], ids)).sort();
+    assert.deepEqual(nomment, ['functions/src/coeur/config.js', EXCEPTION_CONSOLE],
+      'un nouveau fichier nomme la fiche ecran : vérifier qu\'il ne l\'écrit pas, puis l\'ajouter ici');
+    // (b) config.js n'écrit rien
+    const config = codes['functions/src/coeur/config.js'];
+    for (const e of ECRITURES_FICHE) assert.ok(!config.includes(e), `functions/src/coeur/config.js contient une écriture : ${e}`);
+    // (c) la seule exception : la Console lit la fiche une fois, par .get()
+    const conformite = codes[EXCEPTION_CONSOLE];
+    assert.equal(conformite.split(".doc('ecran')").length - 1, 1, `${EXCEPTION_CONSOLE} : une seule fois .doc('ecran')`);
+    assert.match(conformite, /\.doc\('ecran'\)\s*\.get\(\)/);
+    // (d) partout : .doc(ecran) suivi de .get(), jamais le chemin reglages_maison/ecran dans du code
+    for (const f of tous) {
+      assert.deepEqual(docsEcranSansGet(codes[f]), [], `${f} : .doc(ecran) sans .get()`);
+      assert.ok(!codes[f].includes('reglages_maison/ecran'), `${f} : chemin reglages_maison/ecran dans du code`);
+    }
+    // Et la fonction de détection ne signale que l'exception nommée (son écrivain de lot sert au relevé de la Console).
+    assert.deepEqual(tous.filter((f) => ecrivainDeLaFiche(lire(f), ids)).filter((f) => f !== EXCEPTION_CONSOLE), []);
+  });
+
+  test('SM15 le verrou n\'est pas aveugle (textes fabriqués) ; plus de lireSourceDevisEcran ni de lireSource dans la porte ; SD15 couvre .mjs et .cjs', () => {
+    const ids = ['COLLECTION_REGLAGES_MAISON'];
+    // Signalés
+    assert.equal(ecrivainDeLaFiche("await db.collection('reglages_maison').doc('ecran').set({});", ids), true);
+    assert.equal(ecrivainDeLaFiche("import { COLLECTION_REGLAGES_MAISON, DOCUMENT_ECRAN } from './config.js';\nawait db.collection(COLLECTION_REGLAGES_MAISON).doc(DOCUMENT_ECRAN).update({ x: 1 });", ids), true);
+    assert.equal(ecrivainDeLaFiche("const lot = writeBatch(db);\nlot.set(db.doc('reglages_maison/ecran'), {});", ids), true);
+    // Pas signalés
+    assert.equal(ecrivainDeLaFiche("const fiche = await db.collection('reglages_maison').doc('ecran').get();", ids), false);
+    assert.equal(ecrivainDeLaFiche("await db.doc('reglages_maison/version').set({ v: 1 });", ids), false);
+    // Les commentaires ne comptent pas, sauf en fin d'une ligne de code.
+    assert.equal(ecrivainDeLaFiche("// db.collection('reglages_maison').doc('ecran').set({})\nconst x = 1;", ids), false);
+    assert.equal(ecrivainDeLaFiche("x.set(1); // reglages_maison ecran", ids), true);
+    // Plus aucun lireSourceDevisEcran dans le serveur ; plus de lireSource dans la porte et son branchement (coeur/reseauxsociaux.js a SA propre lireSource : hors périmètre).
+    for (const f of fichiers('functions/src', EXTENSIONS)) assert.ok(!lire(f).includes('lireSourceDevisEcran'), `${f} cite encore lireSourceDevisEcran`);
+    for (const f of ['functions/src/devisbase-appel.js', 'functions/src/index.js']) assert.ok(!/\blireSource\b/.test(lire(f)), `${f} cite encore lireSource`);
+    // SD15 parcourt bien .mjs et .cjs (filtre retouché).
+    assert.ok(EXTENSIONS_SERVEUR('a.mjs') && EXTENSIONS_SERVEUR('a.cjs') && EXTENSIONS_SERVEUR('a.js') && !EXTENSIONS_SERVEUR('a.json'));
   });
 });

@@ -346,3 +346,29 @@ describe('RG12 la sortie de « Mon entreprise » est une liste connue (aucune cl
     for (const k of Object.keys(lu.reglages.entreprise)) assert.ok(permises.includes(k), `clé inattendue en sortie : ${k}`);
   });
 });
+
+// Source des données du Devis (30/11/2026, PR 2 « Devis, un seul module ») : modifier_reglages_devis ne peut pas écrire la source (ni les modules) d'un espace.
+// Le schéma `reglagesDevisSaisie` est fermé ; l'enveloppe de l'outil retire une clé inconnue posée à côté de `reglages` sans l'écrire.
+describe('SM11 modifier_reglages_devis n\'écrit jamais la source des données du Devis', () => {
+  const CHAMP = ['source', 'devis'].join('_');
+  const etat = (s) => JSON.stringify({ parametres: s.collections.devis_parametres, maison: s.collections.reglages_maison });
+  test('SM11 source_devis, sourceDevis, source, modules dans `reglages` → refus du schéma, rien d\'écrit ; une clé source_devis à côté de `reglages` est ignorée', async () => {
+    for (const reglages of [{ [CHAMP]: 'sql' }, { sourceDevis: 'sql' }, { source: 'sql' }, { modules: ['devis'] }]) {
+      const s = await demarrer();
+      const maisonAvant = s.collections.reglages_maison === undefined;
+      const avant = etat(s);
+      refuse(await s.appeler('code', OUTIL, { reglages }), /unrecognized|inconnu|invalid|cl[ée]/i);
+      assert.equal(etat(s), avant, JSON.stringify(reglages));
+      if (maisonAvant) assert.equal(s.collections.reglages_maison, undefined, 'reglages_maison n\'existe toujours pas');
+    }
+    const s = await demarrer();
+    const maisonAvant = JSON.stringify(s.collections.reglages_maison);
+    ok(await s.appeler('code', OUTIL, { reglages: { marge: 30 }, [CHAMP]: 'sql' }));
+    assert.equal(s.doc('devis_parametres', 'reglages').marge, 30);
+    // Constaté le 30/11/2026 : le journal d'audit ne garde pas la clé retirée ; aucune collection ne contient le nom du champ.
+    assert.ok(!JSON.stringify(s.collections).includes(CHAMP), 'aucune collection (journal compris) ne contient la source');
+    assert.ok(!JSON.stringify(s.collections.devis_parametres).includes(CHAMP), 'devis_parametres ne contient pas la source');
+    assert.equal(JSON.stringify(s.collections.reglages_maison), maisonAvant, 'reglages_maison inchangé');
+    assert.ok(!JSON.stringify(s.collections.reglages_maison ?? null).includes(CHAMP), 'reglages_maison ne contient pas la source');
+  });
+});
