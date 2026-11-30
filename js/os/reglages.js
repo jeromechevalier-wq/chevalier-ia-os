@@ -17,6 +17,8 @@ import { sectionConnexionBase } from './base-reglages-ecran.js';
 import { compteReserve, pagesTechniquesCachees } from './acces-reserve.js';
 import { nomEspaceRacine, maisonNeutre, logoMaison, identiteMaisonModifiable } from './identite-maison.js';
 import { sectionMonEspaceMaison } from './mon-espace-maison.js';
+import { identiteLegaleVisible } from './identite-legale.js';
+import { carteIdentiteLegale } from './identite-legale-ecran.js';
 import { modulesEcranBrut, modulesMasquesEcranBrut } from './comptes-maison.js';
 import { lireModulesMaison, lireModulesMasques } from './maison-modules.js';
 import { defauts as defautsAccueil, apresClic } from './village-preferences-logique.js';
@@ -205,7 +207,13 @@ function sectionModules(ctx) {
 }
 
 // « Mon accueil » (27/11/2026) : une carte de plus, après l'apparence, dans les trois cas de « Mon espace » (null dans le portail devis).
-const SECTIONS_ESPACE_RENDU = { espace: (ctx, etat) => [...sectionEspace(ctx, etat), carteMonAccueil(ctx)].filter(Boolean), membres: sectionMembres, modules: sectionModules, deploiement: (ctx, etat) => [sectionDeploiement(ctx, etat)], tests: (ctx, etat) => [sectionMesTests(ctx, etat)], base: (ctx, etat) => [sectionConnexionBase(ctx, etat)] };
+// « Identité légale » (30/11/2026, A7, décision de Jérôme du 30/11) : juste après la première carte de « Mon espace » (nom + logo, ou « Identité de l'espace » en lecture seule),
+// avant « Apparence », dans toute maison (Jérôme compris) ; jamais sur la plateforme des clients ni dans le portail devis (identiteLegaleVisible, js/os/identite-legale.js).
+function cartesEspace(ctx, etat) {
+  const [premiere, ...suite] = sectionEspace(ctx, etat);
+  return [premiere, identiteLegaleVisible(ctx) ? carteIdentiteLegale(ctx, etat) : null, ...suite, carteMonAccueil(ctx)].filter(Boolean);
+}
+const SECTIONS_ESPACE_RENDU = { espace: cartesEspace, membres: sectionMembres, modules: sectionModules, deploiement: (ctx, etat) => [sectionDeploiement(ctx, etat)], tests: (ctx, etat) => [sectionMesTests(ctx, etat)], base: (ctx, etat) => [sectionConnexionBase(ctx, etat)] };
 
 // ---------------------------------------------------------------- réglages d'un module (ou d'un groupe de modules)
 

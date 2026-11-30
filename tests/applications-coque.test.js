@@ -128,7 +128,9 @@ test('4 les règles et l’écran portent les mêmes bornes ; le logo n’est po
   const regles = lire('firestore.rules');
   assert.match(regles, /allow update: if id == 'public' && compteAutorise\(\) && identiteMaisonValide\(\);/, 'tout compte de la maison (27/11/2026), plus seulement le titulaire');
   assert.match(lire('js/os/reglages.js'), /if \(identiteMaisonModifiable\(ctx\)\) return \[sectionMonEspaceMaison\(ctx, etat\), apparence\];/, 'le formulaire : tout compte qui peut écrire');
-  assert.match(regles, /allow list, create, delete: if false;/);
+  assert.match(regles, /allow create, update: if id == 'identite' && compteAutorise\(\) && identiteLegaleValide\(\);/, 'seule création permise : l’identité légale (30/11/2026, A7)');
+  assert.match(regles, /allow list, delete: if false;/);
+  assert.doesNotMatch(regles, /allow create(, update)?: if id == 'public'/, '« public » ne se crée jamais');
   assert.match(regles, /affectedKeys\(\)\.hasOnly\(\['nom_espace', 'logo', 'ligne_journal'\]\)/);
   assert.match(regles, /&& identiteMaisonJournalisee\(apres\);/, 'journal obligatoire');
   assert.match(regles, new RegExp(`apres\\.logo\\.size\\(\\) <= ${LOGO_LONGUEUR_MAX}`));
