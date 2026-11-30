@@ -5,7 +5,7 @@ import { TEXTE_NOM_DEJA_PRIS, construireListe, } from '../js/modules/achatsartic
 import {
   estLienValide, etatAssociation, MESSAGE_ASSOCIATION_ENREGISTREE, messageAnnulationPartielle, messageFinal, messageSortieInterrompue, nomPropose, planEnregistrement, renommerSiBesoin, TEXTE_COCHE_DEUX, TEXTE_CORRECTION_PRIX_PLURIEL, vocabulaireAssociation, saisiesDepart, texteConfirmationEnregistrement,
   resumeDejaFait, texteReferenceExistante, TEXTE_RIEN_A_ENREGISTRER, retirerDesBandeaux, uniteDeCreation, villesParArticle, memeUnite, uniteComparable,
-  effetsDesCases, texteResultatEnregistrement, TEXTE_ARTICLE_LIBRE_SEUL,
+  effetsDesCases, texteResultatEnregistrement, TEXTE_ARTICLE_LIBRE_SEUL, estSansEquivalentDefait, TEXTE_SANS_EQUIVALENT_DEFAIT, BOUTON_SANS_EQUIVALENT_DEFAIT,
 } from '../js/modules/achatsarticles/association.js'
 
 const art = (id, designation, f = 'ALPHA', unite = 'sac') => ({ id, fournisseur_id: `f-${f}`, reference: `R-${id}`, designation, unite, fournisseurs: { nom: f } })
@@ -90,7 +90,7 @@ describe('A4 : association de 2, décocher un article', () => {
     const e = etatAssociation(xs, decoche(saisiesDepart(xs), 'v1'))
     expect(e.defaite).toBe(true)
     expect(e.message).toBe('')
-    expect(texteConfirmationEnregistrement(e.sortants, e.defaite)).toBe('Le groupe sera défait : les 2 articles redeviennent libres.')
+    expect(texteConfirmationEnregistrement(e.sortants, e.defaite)).toBe('Le groupe sera défait : 2 articles redeviennent à rapprocher.')
     expect(e.sortants.map((s) => s.x.article.id).sort()).toEqual(['v1', 'v2'])
     expect(e.sortants.every((s) => s.action === 'dissocier')).toBe(true)
   })
@@ -99,7 +99,7 @@ describe('A4 : association de 2, décocher un article', () => {
     const e = etatAssociation(xs, decoche(saisiesDepart(xs), 'v1', 'v2'))
     expect(e.defaite).toBe(true)
     expect(e.sortants).toHaveLength(2)
-    expect(texteConfirmationEnregistrement(e.sortants, e.defaite)).toBe('Le groupe sera défait : les 2 articles redeviennent libres.')
+    expect(texteConfirmationEnregistrement(e.sortants, e.defaite)).toBe('Le groupe sera défait : 2 articles redeviennent à rapprocher.')
   })
 })
 
@@ -336,7 +336,7 @@ describe('P : plan d’écriture de « Enregistrer » (ordre unique : renommer, 
   it('P9 : textes de confirmation courts : plusieurs sorties, mélange refus et dissociation', () => {
     const xs = de('m1', 'm2')
     const e = etatAssociation(xs, decoche(saisiesDepart(xs), 'm2'))
-    expect(texteConfirmationEnregistrement(e.sortants, e.defaite)).toBe('Le groupe sera défait : 1 article redevient libre, 1 suggestion de l’IA est refusée.')
+    expect(texteConfirmationEnregistrement(e.sortants, e.defaite)).toBe('Le groupe sera défait : 1 article redevient à rapprocher, 1 suggestion de l’IA est refusée.')
     const w = de('w1', 'w2', 'w3', 'o1')
     const e2 = etatAssociation(w, decoche(saisiesDepart(w), 'w2', 'w3'))
     expect(e2.defaite).toBe(false)
@@ -369,7 +369,7 @@ describe('R : corrections de la relecture (textes exécutés)', () => {
     const vs = de('v1', 'v2')
     const e3 = etatAssociation(vs, decoche(saisiesDepart(vs), 'v1'))
     expect(e3.message).toBe('')
-    expect(texteConfirmationEnregistrement(e3.sortants, e3.defaite)).toBe('Le groupe sera défait : les 2 articles redeviennent libres.')
+    expect(texteConfirmationEnregistrement(e3.sortants, e3.defaite)).toBe('Le groupe sera défait : 2 articles redeviennent à rapprocher.')
   })
   it('R5 : la confirmation dit les suggestions cochées validées du même clic (singulier et pluriel), sans parler d’« Annuler » (A45-3)', () => {
     const xs = de('w1', 'w2', 'w3')
@@ -420,7 +420,7 @@ describe('A45 : textes de la fenêtre Association (29/11/2026)', () => {
     const e = etatAssociation(w, decoche(saisiesDepart(w), 'w1', 'w2'))
     expect(e.defaite).toBe(true)
     expect(e.message).toBe('')
-    expect(texteConfirmationEnregistrement(e.sortants, e.defaite)).toBe('Le groupe sera défait : les 3 articles redeviennent libres.')
+    expect(texteConfirmationEnregistrement(e.sortants, e.defaite)).toBe('Le groupe sera défait : 3 articles redeviennent à rapprocher.')
   })
   it('A45-3 aucun texte de la fenêtre ni de association.js ne parle du bouton ou du bandeau « Annuler »', async () => {
     const { readFileSync } = await import('node:fs')
@@ -475,20 +475,20 @@ describe('A44 : coefficient pré-rempli à l’ouverture de la fenêtre « Assoc
 // A75 (points 6 et 7, oui de Jérôme du 30/11) : l'effet de chaque case dit sur la ligne avant « Enregistrer », et l'encadré commence par le résultat final.
 // Données : « Mur » = 3 validés (w1, w2, w3) + 1 suggestion (w4) ; « Dalle » = 2 validés (d1, d2) + 1 suggestion (d3).
 describe('A75 : fenêtre « Association » : effet des cases, résultat en tête de la confirmation', () => {
-  const arts = [art('w1', 'Mur 1'), art('w2', 'Mur 2', 'BETA'), art('w3', 'Mur 3', 'GAMMA'), art('w4', 'Mur 4', 'DELTA'), art('d1', 'Dalle 1'), art('d2', 'Dalle 2', 'BETA'), art('d3', 'Dalle 3', 'GAMMA'), art('l9', 'Libre', 'BETA')]
-  const rs = [ref('R-mur', 'Mur'), ref('R-dalle', 'Dalle')]
+  const arts = [art('w1', 'Mur 1'), art('w2', 'Mur 2', 'BETA'), art('w3', 'Mur 3', 'GAMMA'), art('w4', 'Mur 4', 'DELTA'), art('d1', 'Dalle 1'), art('d2', 'Dalle 2', 'BETA'), art('d3', 'Dalle 3', 'GAMMA'), art('l9', 'Libre', 'BETA'), art('s1', 'Seul')]
+  const rs = [ref('R-mur', 'Mur'), ref('R-dalle', 'Dalle'), ref('R-seul', 'Seul')]
   const rp = [rap('w1', 'R-mur', 1, true), rap('w2', 'R-mur', 1, true), rap('w3', 'R-mur', 1, true), rap('w4', 'R-mur', 1, false),
-    rap('d1', 'R-dalle', 1, true), rap('d2', 'R-dalle', 1, true), rap('d3', 'R-dalle', 1, false)]
+    rap('d1', 'R-dalle', 1, true), rap('d2', 'R-dalle', 1, true), rap('d3', 'R-dalle', 1, false), rap('s1', 'R-seul', 1, true)]
   const ls = construireListe(arts, rp, rs, new Map())
   const d = (...ids) => ids.map((id) => ls.find((x) => x.article.id === id))
   const effets = (e) => Object.fromEntries([...effetsDesCases(e)].map(([id, v]) => [id, v.texte]))
   const mur = d('w1', 'w2', 'w3', 'w4')
   const dalle = d('d1', 'd2', 'd3')
 
-  it('A75-6.1 groupe de 3 validés + 1 suggestion : validé décoché « va redevenir libre », suggestion décochée « sera refusée », suggestion cochée « sera validé », validés inchangés sans étiquette ; recocher retire l’étiquette', () => {
+  it('A75-6.1 groupe de 3 validés + 1 suggestion : validé décoché « redevient à rapprocher », suggestion décochée « sera refusée », suggestion cochée « sera validé », validés inchangés sans étiquette ; recocher retire l’étiquette', () => {
     const s = saisiesDepart(mur, 'sac', 'R-mur')
     expect(effets(etatAssociation(mur, s, [], [], 'R-mur'))).toEqual({ w4: 'sera validé' })
-    expect(effets(etatAssociation(mur, decoche(s, 'w1'), [], [], 'R-mur'))).toEqual({ w1: 'va redevenir libre', w4: 'sera validé' })
+    expect(effets(etatAssociation(mur, decoche(s, 'w1'), [], [], 'R-mur'))).toEqual({ w1: 'redevient à rapprocher', w4: 'sera validé' })
     expect(effets(etatAssociation(mur, decoche(s, 'w4'), [], [], 'R-mur'))).toEqual({ w4: 'sera refusée' })
     expect([...effetsDesCases(etatAssociation(mur, decoche(s, 'w1', 'w4'), [], [], 'R-mur')).values()].map((v) => v.sorte).sort()).toEqual(['libre', 'refusee'])
     // Recocher : retour à l'état de départ.
@@ -496,12 +496,12 @@ describe('A75 : fenêtre « Association » : effet des cases, résultat en tête
     // Article déjà « Enregistré » (dejaFaits) : pas d'étiquette de validation.
     expect(effets(etatAssociation(mur, s, ['w4'], [], 'R-mur'))).toEqual({})
   })
-  it('A75-6.2 association défaite (2 validés + 1 suggestion, un validé décoché) : les 2 validés « va redevenir libre », la suggestion « sera refusée », aucune « sera validé »', () => {
+  it('A75-6.2 association défaite (2 validés + 1 suggestion, un validé décoché) : les 2 validés « redevient à rapprocher », la suggestion « sera refusée », aucune « sera validé »', () => {
     const e = etatAssociation(dalle, decoche(saisiesDepart(dalle, 'sac', 'R-dalle'), 'd1'), [], [], 'R-dalle')
     expect(e.defaite).toBe(false) // d2 et d3 restent cochés : la suggestion compte comme membre
     const e2 = etatAssociation(dalle, decoche(saisiesDepart(dalle, 'sac', 'R-dalle'), 'd1', 'd3'), [], [], 'R-dalle')
     expect(e2.defaite).toBe(true)
-    expect(effets(e2)).toEqual({ d1: 'va redevenir libre', d2: 'va redevenir libre', d3: 'sera refusée' })
+    expect(effets(e2)).toEqual({ d1: 'redevient à rapprocher', d2: 'redevient à rapprocher', d3: 'sera refusée' })
     expect(Object.values(effets(e2))).not.toContain('sera validé')
   })
   it('A75-6 cas vide : fiche d’un article libre seul, ou association sans changement : aucune étiquette ; un article libre ajouté n’a pas d’étiquette', () => {
@@ -512,7 +512,8 @@ describe('A75 : fenêtre « Association » : effet des cases, résultat en tête
     const ajout = d('w1', 'w2', 'w3', 'l9')
     const s = { ...saisiesDepart(ajout, 'sac', 'R-mur'), l9: { coche: true, coefficient: '1' } }
     expect(effetsDesCases(etatAssociation(ajout, s, [], [], 'R-mur')).size).toBe(0)
-    expect(TEXTE_ARTICLE_LIBRE_SEUL).toMatch(/S’il n’a pas d’équivalent, coche sa case puis clique sur « Sans équivalent »\.$/)
+    expect(TEXTE_ARTICLE_LIBRE_SEUL).toBe('Seul pour l’instant : coche-le avec un autre article dans la liste, ou marque-le « Sans équivalent ».') // 30/11/2026 : texte court
+    expect(TEXTE_ARTICLE_LIBRE_SEUL.split(/\s+/).filter((m) => /[\p{L}\d]/u.test(m)).length <= 20).toBe(true)
   })
   it('A75-7.1 groupe de 3 + 1 suggestion, 2 validés décochés : pas défaite ; « Après « Enregistrer » : groupe de 2. » puis le détail ; plan : valider PUIS sortir', () => {
     const s = decoche(saisiesDepart(mur, 'sac', 'R-mur'), 'w1', 'w2')
@@ -532,11 +533,23 @@ describe('A75 : fenêtre « Association » : effet des cases, résultat en tête
     expect(texte).toBe('Après « Enregistrer » : groupe de 2. 1 article sort de l’association ; 1 suggestion de l’IA décochée est refusée.')
     expect(planEnregistrement(mur, s, [], [], false, 'R-mur').etapes).toEqual(['sortir'])
   })
-  it('A75-7.3 association défaite (groupe de 2, un décoché) : « Après « Enregistrer » : l’association est défaite. Le groupe sera défait : les 2 articles redeviennent libres. »', () => {
+  it('A75-7.3 association défaite (groupe de 2, un décoché) : une seule phrase, « Le groupe sera défait : 2 articles redeviennent à rapprocher. » (30/11 : plus de « l’association est défaite » qui se répétait)', () => {
     const xs = d('d1', 'd2')
     const e = etatAssociation(xs, decoche(saisiesDepart(xs, 'sac', 'R-dalle'), 'd1'), [], [], 'R-dalle')
     expect(e.defaite).toBe(true)
-    expect([texteResultatEnregistrement(e), texteConfirmationEnregistrement(e.sortants, e.defaite, 0)].join(' '))
-      .toBe('Après « Enregistrer » : l’association est défaite. Le groupe sera défait : les 2 articles redeviennent libres.')
+    expect(estSansEquivalentDefait(e.sortants, e.defaite)).toBe(false)
+    expect([texteResultatEnregistrement(e), texteConfirmationEnregistrement(e.sortants, e.defaite, 0)].filter(Boolean).join(' '))
+      .toBe('Le groupe sera défait : 2 articles redeviennent à rapprocher.')
+  })
+  it('S30-1 « Sans équivalent » (un seul article validé) décoché : « Cet article ne sera plus « Sans équivalent » : il redevient à rapprocher. », bouton « Oui, le remettre à rapprocher »', () => {
+    const xs = d('s1') // « Sans équivalent » : seul article validé de R-seul
+    const e = etatAssociation(xs, decoche(saisiesDepart(xs, 'sac', 'R-seul'), 's1'), [], [], 'R-seul')
+    expect(e.defaite).toBe(true)
+    expect(estSansEquivalentDefait(e.sortants, e.defaite)).toBe(true)
+    expect([texteResultatEnregistrement(e), texteConfirmationEnregistrement(e.sortants, e.defaite, 0)].filter(Boolean).join(' '))
+      .toBe('Cet article ne sera plus « Sans équivalent » : il redevient à rapprocher.')
+    expect(TEXTE_SANS_EQUIVALENT_DEFAIT).toBe('Cet article ne sera plus « Sans équivalent » : il redevient à rapprocher.')
+    expect(BOUTON_SANS_EQUIVALENT_DEFAIT).toBe('Oui, le remettre à rapprocher')
+    expect([...effetsDesCases(e).values()].map((x) => x.texte)).toEqual(['redevient à rapprocher'])
   })
 })

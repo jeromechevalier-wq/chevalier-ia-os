@@ -331,7 +331,7 @@ test('E5 refuser une suggestion de groupe (décocher dans la fenêtre), puis « 
   await fenetre(page).locator('li[data-article="a6"] input[type=checkbox]').uncheck();
   await expect(fenetre(page).locator('.fa-message')).toHaveText(''); // A45-3 : un seul texte, celui de l'encadré
   await enregistrer(page).click(); // première demande : confirmation (jamais d'écriture sans « Tu confirmes ? »)
-  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Après « Enregistrer » : l’association est défaite. Le groupe sera défait : les 2 suggestions de l’IA sont refusées. Tu confirmes ?'); // A75 : le résultat d'abord
+  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Le groupe sera défait : les 2 suggestions de l’IA sont refusées. Tu confirmes ?'); // A75 : le résultat d'abord
   await expect(enregistrer(page)).toHaveText('Oui, défaire le groupe');
   await capturer(page, info, 'E5-confirmation');
   await page.waitForTimeout(500);
@@ -629,7 +629,7 @@ test('A45-3 décocher jusqu’à 1 article : un seul texte (l’encadré), « Re
   await fenetre(page).locator('li[data-article="a2"] input[type=checkbox]').uncheck();
   await expect(fenetre(page).locator('.fa-message')).toHaveText('');
   await enregistrer(page).click();
-  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Après « Enregistrer » : l’association est défaite. Le groupe sera défait : les 2 articles redeviennent libres. Tu confirmes ?'); // A75 : le résultat d'abord
+  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Le groupe sera défait : 2 articles redeviennent à rapprocher. Tu confirmes ?'); // A75 : le résultat d'abord
   await expect(fenetre(page).locator('.fa-message')).toHaveText('');
   await expect(page.locator('[data-action="assoc-retour"]')).toHaveText('Retour');
   await expect(enregistrer(page)).toHaveText('Oui, défaire le groupe');
@@ -864,7 +864,7 @@ test('A36-2 un article libre s’ouvre au clic (sa fiche : la fenêtre Associati
   await expect(fenetre(page)).toBeVisible();
   await expect(fenetre(page).locator('li[data-article]')).toHaveCount(1);
   await expect(fenetre(page).locator('li[data-article="a3"]')).toContainText('Vis inox 4x40 boîte');
-  await expect(fenetre(page)).toContainText('Cet article n’est rapproché d’aucun autre.');
+  await expect(fenetre(page)).toContainText('Seul pour l’instant : coche-le avec un autre article dans la liste, ou marque-le « Sans équivalent ».');
   await expect(enregistrer(page)).toBeDisabled();
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'A36-2-fiche-libre');
@@ -1030,6 +1030,8 @@ const ordreLignes = (page) => lignesArticles(page).evaluateAll((els) => els.map(
 const comboPoids = (page) => page.locator('[data-role="poids-euros"]');
 const textePoids = (page) => comboPoids(page).locator('.poids-euros-texte');
 const panneauPoids = (page) => comboPoids(page).locator('.poids-euros-panneau');
+// 30/11/2026 : plus de bouton « Tout cocher » : on coche B et C à la main (A est coché au départ).
+const cocherToutPoids = async (page) => { for (const c of ['A', 'B', 'C']) await panneauPoids(page).locator(`input[data-classe="${c}"]`).check(); };
 const centreY = (b) => b.y + b.height / 2;
 const boite = async (loc) => { const b = await loc.boundingBox(); expect(b).not.toBeNull(); return b; };
 
@@ -1048,7 +1050,7 @@ test('A75-1.2 A75-1.4 à l’ouverture « Poids € : A » : seuls les articles 
   await capturer(page, info, 'A75-1.2-poids-a-au-depart');
   // 1.4 : toutes les classes, un article sans achat : « 0,00 € » sans « fact. », pastille C.
   await comboPoids(page).locator('[data-action="ouvrir-poids"]').click();
-  await panneauPoids(page).locator('[data-action="poids-tout"]').click();
+  await cocherToutPoids(page);
   await page.keyboard.press('Escape');
   await expect(lignesArticles(page)).toHaveCount(7);
   await expect(ligne(page, 'a2').locator('.poids-classe')).toHaveAttribute('data-poids', 'B');
@@ -1057,7 +1059,7 @@ test('A75-1.2 A75-1.4 à l’ouverture « Poids € : A » : seuls les articles 
   await capturer(page, info, 'A75-1.4-colonne-achete');
 });
 
-test('A75-1.3 la liste « Poids € » : A, B, C cochables avec leur nombre ; cocher B ajoute les B ; tout décocher = tous ; « Tout cocher » ; « Revenir à A » ; Échap referme', async ({ page }, info) => {
+test('A75-1.3 la liste « Poids € » : A, B, C cochables avec leur nombre ; cocher B ajoute les B ; tout décocher = tous ; cocher A, B et C à la main = tous ; Échap referme', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_POIDS() });
   const bouton = comboPoids(page).locator('[data-action="ouvrir-poids"]');
   await bouton.click();
@@ -1077,9 +1079,10 @@ test('A75-1.3 la liste « Poids € » : A, B, C cochables avec leur nombre ; co
   await panneauPoids(page).locator('input[data-classe="B"]').uncheck();
   await expect(lignesArticles(page)).toHaveCount(7);
   await expect(textePoids(page)).toHaveText('Poids € : tous');
-  await panneauPoids(page).locator('[data-action="poids-a"]').click();
+  await panneauPoids(page).locator('input[data-classe="A"]').check();
   await expect(lignesArticles(page)).toHaveCount(3);
-  await panneauPoids(page).locator('[data-action="poids-tout"]').click();
+  await expect(textePoids(page)).toHaveText('Poids € : A');
+  await cocherToutPoids(page);
   await expect(lignesArticles(page)).toHaveCount(7);
   await expect(textePoids(page)).toHaveText('Poids € : tous');
   await page.keyboard.press('Escape');
@@ -1090,7 +1093,7 @@ test('A75-1.3 la liste « Poids € » : A, B, C cochables avec leur nombre ; co
 test('A75-1.5 l’en-tête « Acheté (12 mois) » trie (second clic = sens inverse) ; son entonnoir ouvre « de … à … », devient coloré, la pastille de filtre se retire', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_POIDS() });
   await comboPoids(page).locator('[data-action="ouvrir-poids"]').click();
-  await panneauPoids(page).locator('[data-action="poids-tout"]').click();
+  await cocherToutPoids(page);
   await page.keyboard.press('Escape');
   await page.locator('[data-tri="achete"]').click();
   await expect(page.locator('th[data-colonne="achete"]')).toHaveAttribute('aria-sort', 'ascending');
@@ -1350,7 +1353,7 @@ test('A75-6.1 fenêtre « Association » : l’effet de chaque case est dit sur 
   await expect(effet(page, 'w4')).toHaveAttribute('data-effet', 'validee');
   for (const id of ['w1', 'w2', 'w3']) await expect(effet(page, id)).toBeHidden();
   await caseFenetre(page, 'w1').uncheck();
-  await expect(effet(page, 'w1')).toHaveText('va redevenir libre');
+  await expect(effet(page, 'w1')).toHaveText('redevient à rapprocher');
   await caseFenetre(page, 'w4').uncheck();
   await expect(effet(page, 'w4')).toHaveText('sera refusée');
   await expect(effet(page, 'w2')).toBeHidden();
@@ -1362,14 +1365,14 @@ test('A75-6.1 fenêtre « Association » : l’effet de chaque case est dit sur 
   await expect(effet(page, 'w4')).toHaveText('sera validé');
 });
 
-test('A75-6.2 association défaite (2 validés + 1 suggestion : un validé et la suggestion décochés) : les 2 validés « va redevenir libre », la suggestion « sera refusée », aucun « sera validé »', async ({ page }, info) => {
+test('A75-6.2 association défaite (2 validés + 1 suggestion : un validé et la suggestion décochés) : les 2 validés « redevient à rapprocher », la suggestion « sera refusée », aucun « sera validé »', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_FENETRE() });
   await ligne(page, 'd1').locator('.pastille-rapprochement').click();
   await expect(fenetre(page).locator('li[data-article]')).toHaveCount(3);
   await caseFenetre(page, 'd1').uncheck();
   await caseFenetre(page, 'd3').uncheck();
-  await expect(effet(page, 'd1')).toHaveText('va redevenir libre');
-  await expect(effet(page, 'd2')).toHaveText('va redevenir libre');
+  await expect(effet(page, 'd1')).toHaveText('redevient à rapprocher');
+  await expect(effet(page, 'd2')).toHaveText('redevient à rapprocher');
   await expect(effet(page, 'd3')).toHaveText('sera refusée');
   await expect(fenetre(page).getByText('sera validé')).toHaveCount(0);
   await capturer(page, info, 'A75-6.2-defaite');
@@ -1412,7 +1415,94 @@ test('A75-7.3 association défaite (groupe de 2, un décoché) : « Après « En
   await ligne(page, 'a1').locator('.pastille-rapprochement').click();
   await caseFenetre(page, 'a2').uncheck();
   await enregistrer(page).click();
-  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Après « Enregistrer » : l’association est défaite. Le groupe sera défait : les 2 articles redeviennent libres. Tu confirmes ?');
+  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Le groupe sera défait : 2 articles redeviennent à rapprocher. Tu confirmes ?');
   await expect(fenetre(page).locator('.avertissement-fort')).not.toContainText('Annuler');
   await capturer(page, info, 'A75-7.3-confirmation');
+});
+
+// 30/11/2026 (Jérôme) : plus de paragraphe d'explication sous le titre, une icône ⓘ juste après le titre ; texte court (20 mots au plus), au survol, au focus clavier et au toucher.
+test('I30-1 Articles : une icône ⓘ après le titre au lieu du paragraphe, texte court lisible au focus et au toucher', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  await expect(page.locator('.page-explication')).toHaveCount(0);
+  await expect(page.getByText('Relie chaque article de tes fournisseurs')).toHaveCount(0);
+  const tete = page.locator('.page-tete .titre-avec-aide');
+  const icone = tete.locator('[data-role="info"]');
+  await expect(icone).toBeVisible();
+  const bulle = icone.locator('.bulle-info');
+  await expect(bulle).toBeHidden();
+  await expect(bulle).toHaveText('Relie les articles de tes fournisseurs qui sont le même produit, pour comparer leurs prix. L’IA propose, tu valides.');
+  expect('Relie les articles de tes fournisseurs qui sont le même produit, pour comparer leurs prix. L’IA propose, tu valides.'.split(/\s+/).filter((m) => /[\p{L}\d]/u.test(m)).length).toBeLessThanOrEqual(20);
+  await icone.focus(); // clavier
+  await expect(bulle).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(bulle).toBeHidden();
+  await icone.click(); // souris ou doigt
+  await expect(bulle).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+  await capturer(page, info, 'I30-1-info-titre');
+});
+
+// 30/11/2026 (Jérôme) : le panneau « Poids € » n'a plus que les trois cases A, B, C avec leur explication ; ni « Tout cocher » ni « Revenir à A ».
+test('I30-4 Poids € : le panneau n’a que les trois cases A, B, C (A cochée au départ), sans « Tout cocher » ni « Revenir à A »', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_POIDS() });
+  await comboPoids(page).locator('[data-action="ouvrir-poids"]').click();
+  await expect(panneauPoids(page)).toBeVisible();
+  await expect(panneauPoids(page).locator('input[type="checkbox"]')).toHaveCount(3);
+  await expect(panneauPoids(page).locator('input[data-classe="A"]')).toBeChecked();
+  await expect(panneauPoids(page).locator('input[data-classe="B"]')).not.toBeChecked();
+  await expect(panneauPoids(page).locator('.poids-euros-explication')).toHaveCount(3);
+  await expect(panneauPoids(page).locator('button')).toHaveCount(0);
+  await expect(panneauPoids(page).getByText('Tout cocher')).toHaveCount(0);
+  await expect(panneauPoids(page).getByText('Revenir à A')).toHaveCount(0);
+  await capturer(page, info, 'I30-4-poids-sans-boutons');
+});
+
+// 30/11/2026 (Jérôme : « alignement cassé », surtout en ouvrant la fenêtre Association) : la barre reste sur une ligne, tout centré (la raison du « Poids € » grisé
+// est dans une icône ⓘ à côté du bouton, plus une ligne dessous), et rien ne bouge avant, pendant et après la fenêtre.
+test('B30-1 barre des Articles : recherche, « Filtres », filtres en un clic et « Poids € » alignés ; rien ne bouge quand la fenêtre Association s’ouvre puis se ferme', async ({ page }, info) => {
+  await ouvrirEcran(page); // vue du poids absente : « Poids € » grisé avec sa raison
+  const elements = {
+    recherche: page.getByRole('searchbox', { name: 'Rechercher un article' }),
+    filtres: page.locator('[data-action="ouvrir-filtres"]'),
+    rapide: page.locator('[data-filtre="a_rapprocher"]'),
+    poids: comboPoids(page).locator('[data-action="ouvrir-poids"]'),
+  };
+  // Un élément peut être redessiné entre deux lectures (relecture de la liste après la fenêtre) : on attend qu'il soit là avant de le mesurer.
+  const positions = async () => { const r = {}; for (const [k, l] of Object.entries(elements)) { await expect(l).toBeVisible(); r[k] = await boite(l); } return r; };
+  await expect(comboPoids(page).locator('.poids-euros-raison [data-role="info"]')).toHaveAttribute('aria-label', /Pas encore possible avec cette base\./);
+  const avant = await positions();
+  if (info.project.name !== 'telephone') {
+    const centres = Object.values(avant).map(centreY);
+    expect(Math.max(...centres) - Math.min(...centres)).toBeLessThanOrEqual(2);
+  }
+  await capturer(page, info, 'B30-1-barre-avant');
+  const memes = (a, b) => { for (const k of Object.keys(a)) { expect(Math.abs(a[k].x - b[k].x), `${k} x`).toBeLessThanOrEqual(1); expect(Math.abs(a[k].y - b[k].y), `${k} y`).toBeLessThanOrEqual(1); } };
+  await ligne(page, 'a1').locator('.pastille-rapprochement').click();
+  await expect(fenetre(page)).toBeVisible();
+  if (info.project.name !== 'telephone') memes(avant, await positions()); // téléphone : la fenêtre prend tout l'écran, la barre n'est plus affichée dessous
+  await capturer(page, info, 'B30-1-barre-fenetre-ouverte');
+  await page.locator('[data-action="assoc-retour"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  // Téléphone : le focus revient sur la ligne ouverte, la page a défilé jusqu'à elle ; on remonte en haut pour comparer la barre.
+  if (info.project.name === 'telephone') await page.evaluate(() => { for (const el of [document.scrollingElement, ...document.querySelectorAll('*')]) if (el && el.scrollTop) el.scrollTop = 0; });
+  memes(avant, await positions());
+  await capturer(page, info, 'B30-1-barre-apres');
+});
+
+// 30/11/2026 (Jérôme : « il était en Sans équivalent, on me propose de défaire le groupe, c'est bizarre ») : textes seulement, le comportement ne change pas.
+test('S30-1 « Sans équivalent » décoché : « redevient à rapprocher » sur la ligne, « Cet article ne sera plus « Sans équivalent » : il redevient à rapprocher. » et « Oui, le remettre à rapprocher »', async ({ page }, info) => {
+  const tables = DONNEES();
+  tables.articles_reference.push({ id: 'r3', nom: 'Vis inox 4x40', unite_reference: 'u', actif: true });
+  tables.rapprochements_articles.push({ article_fournisseur_id: 'a3', article_reference_id: 'r3', coefficient: 1, valide_le: T0, valide_par: 'Essai', suggere_par_ia: false });
+  await ouvrirEcran(page, { tables });
+  await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toContainText('Sans équivalent');
+  await ligne(page, 'a3').locator('.pastille-rapprochement').click();
+  await expect(fenetre(page)).toBeVisible();
+  await caseFenetre(page, 'a3').uncheck();
+  await expect(effet(page, 'a3')).toHaveText('redevient à rapprocher');
+  await enregistrer(page).click();
+  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Cet article ne sera plus « Sans équivalent » : il redevient à rapprocher. Tu confirmes ?');
+  await expect(enregistrer(page)).toHaveText('Oui, le remettre à rapprocher');
+  await expect(fenetre(page)).not.toContainText('Le groupe sera défait');
+  await capturer(page, info, 'S30-1-sans-equivalent-confirmation');
 });

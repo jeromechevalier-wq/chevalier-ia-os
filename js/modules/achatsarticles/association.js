@@ -46,7 +46,8 @@ export const TEXTE_SUGGESTIONS_REFUSEES = ' Les suggestions de l’IA décochée
 export const messageDecoches = (reste) => `Les articles décochés sortent de l’association. Il reste ${reste} articles.`
 export const TEXTE_COCHE_DEUX = 'Coche au moins deux articles pour faire une association.'
 /** A36 (29/11/2026) : fiche d'un article libre ouverte au clic sur sa ligne (lui seul dans la fenêtre) : comment le rapprocher. */
-export const TEXTE_ARTICLE_LIBRE_SEUL = 'Cet article n’est rapproché d’aucun autre. Pour le rapprocher, ferme cette fenêtre, coche sa case dans la liste avec celle d’un autre article, puis clique sur « Rapprocher ces 2 articles ». S’il n’a pas d’équivalent, coche sa case puis clique sur « Sans équivalent ».'
+// 30/11/2026 (Jérôme) : texte court (20 mots au plus).
+export const TEXTE_ARTICLE_LIBRE_SEUL = 'Seul pour l’instant : coche-le avec un autre article dans la liste, ou marque-le « Sans équivalent ».'
 /** A45 (29/11/2026) : phrase dite SOUS le bouton « Enregistrer » grisé quand il n'y a rien à écrire (association inchangée, ou articles déjà rapprochés entre-temps). */
 export const TEXTE_RIEN_A_ENREGISTRER = 'Ces articles sont déjà rapprochés : rien à enregistrer.'
 export const TEXTE_ACTION_EN_COURS = 'Un instant : l’action précédente se termine. Réessaie dans quelques secondes.'
@@ -126,6 +127,12 @@ export function planEnregistrement(xs, saisies, dejaFaits, vus, renommage, refId
   return { etapes, defaite: e.defaite, valider, sortir: e.sortants }
 }
 
+/** 30/11/2026 (Jérôme) : texte et bouton quand on décoche l'article seul d'une association « Sans équivalent ». */
+export const TEXTE_SANS_EQUIVALENT_DEFAIT = 'Cet article ne sera plus « Sans équivalent » : il redevient à rapprocher.'
+export const BOUTON_SANS_EQUIVALENT_DEFAIT = 'Oui, le remettre à rapprocher'
+/** Vrai quand l'association défaite était un « Sans équivalent » : un seul article sortant, un lien validé (pas une suggestion de l'IA) — même règle que la pastille (un seul article validé). */
+export const estSansEquivalentDefait = (sortants, defaite) => !!defaite && (sortants ?? []).length === 1 && sortants[0].action === 'dissocier'
+
 /**
  * Phrases de confirmation de « Enregistrer » quand des articles sortent : ce qui va se passer, court (l'écran ajoute « Tu confirmes ? »).
  * Les liens validés qui sortent « redeviennent libres », les suggestions de l'IA sont « refusées » (jamais « libres »).
@@ -135,12 +142,14 @@ export function planEnregistrement(xs, saisies, dejaFaits, vus, renommage, refId
 export function texteConfirmationEnregistrement(sortants, defaite, suggestionsValidees = 0) {
   const refus = sortants.filter((s) => s.action === 'refuser').length
   const libres = sortants.length - refus
-  const phraseLibres = (n) => (n > 1 ? `${n} articles redeviennent libres` : '1 article redevient libre')
+  const phraseLibres = (n) => (n > 1 ? `${n} articles redeviennent à rapprocher` : '1 article redevient à rapprocher')
   const phraseRefus = (n) => (n > 1 ? `${n} suggestions de l’IA sont refusées` : '1 suggestion de l’IA est refusée')
   const phraseSorties = (n) => (n > 1 ? `${n} articles sortent de l’association` : '1 article sort de l’association')
   let t
-  // A45 : « Le groupe sera défait : les 2 articles redeviennent libres. » (avec le vrai nombre).
-  if (defaite && refus === 0) t = `Le groupe sera défait : ${libres > 1 ? `les ${libres} articles redeviennent libres` : '1 article redevient libre'}.`
+  // 30/11/2026 (Jérôme) : un article « Sans équivalent » (association d'UN seul article validé, sans suggestion) n'est pas « un groupe » : on dit ce qu'il devient.
+  if (estSansEquivalentDefait(sortants, defaite)) t = TEXTE_SANS_EQUIVALENT_DEFAIT
+  // A45 : « Le groupe sera défait : 2 articles redeviennent à rapprocher. » (avec le vrai nombre ; 30/11/2026 : « à rapprocher » au lieu de « libres »).
+  else if (defaite && refus === 0) t = `Le groupe sera défait : ${phraseLibres(libres)}.`
   else if (defaite && libres === 0) t = `Le groupe sera défait : ${refus > 1 ? `les ${refus} suggestions de l’IA sont refusées` : '1 suggestion de l’IA est refusée'}.`
   else if (defaite) t = `Le groupe sera défait : ${phraseLibres(libres)}, ${phraseRefus(refus)}.`
   else t = `${[libres > 0 ? phraseSorties(libres) : '', refus > 0 ? (refus > 1 ? `${refus} suggestions de l’IA décochées sont refusées` : '1 suggestion de l’IA décochée est refusée') : ''].filter(Boolean).join(' ; ')}.`.replace(/^./, (c) => c.toUpperCase())
@@ -151,18 +160,19 @@ export function texteConfirmationEnregistrement(sortants, defaite, suggestionsVa
 /**
  * A75 (point 7, oui de Jérôme du 30/11) : la PREMIÈRE phrase de l'encadré de confirmation dit où on arrive, avant le détail (texteConfirmationEnregistrement, inchangé) :
  * « Après « Enregistrer » : groupe de N. » (N = articles cochés : ceux qui restent liés, les suggestions validées et les articles libres ajoutés du même clic),
- * ou « Après « Enregistrer » : l’association est défaite. ». Règle A45 : aucun mot sur « Annuler ».
+ * ou rien quand l'association est défaite (30/11/2026 : la phrase « Le groupe sera défait : … » suffit). Règle A45 : aucun mot sur « Annuler ».
  */
 export function texteResultatEnregistrement(etat) {
-  if (etat.defaite) return 'Après « Enregistrer » : l’association est défaite.'
+  // 30/11/2026 (Jérôme) : association défaite : plus de « l’association est défaite. » devant « Le groupe sera défait : … » (ça se répétait) ; la phrase de confirmation suffit.
+  if (etat.defaite) return ''
   return `Après « Enregistrer » : groupe de ${etat.nbCoches}.`
 }
 
 /** A75 (point 6) : étiquettes d'effet, lues dans le résultat de etatAssociation (aucune règle nouvelle). */
-export const EFFETS_CASES = Object.freeze({ libre: 'va redevenir libre', refusee: 'sera refusée', validee: 'sera validé' })
+export const EFFETS_CASES = Object.freeze({ libre: 'redevient à rapprocher', refusee: 'sera refusée', validee: 'sera validé' })
 /**
  * A75 (point 6, oui de Jérôme du 30/11) : l'effet de chaque case, dit sur sa ligne AVANT « Enregistrer ». Map(id d'article → { sorte, texte }) :
- *  - sortant `dissocier` (lien validé décoché, ou tout lien validé d'une association défaite) → « va redevenir libre » ;
+ *  - sortant `dissocier` (lien validé décoché, ou tout lien validé d'une association défaite) → « redevient à rapprocher » (30/11/2026, au lieu de « va redevenir libre ») ;
  *  - sortant `refuser` (suggestion de l'IA décochée, ou toute suggestion d'une association défaite) → « sera refusée » ;
  *  - suggestion de l'IA restée cochée (dans `aEnvoyer`, association non défaite) → « sera validé » ;
  *  - sinon rien (lien validé inchangé, article déjà « Enregistré », article libre coché ou décoché).
