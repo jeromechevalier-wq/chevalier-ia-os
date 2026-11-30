@@ -10,7 +10,9 @@
 // A64 (30/11/2026, décision du titulaire) : les factures de TEST (vue v_factures_test, migration 036) : étiquette [TEST] orange, menu « Marquer comme test » / « Ce n'est plus un test »,
 // filtre « Tests », 2e ligne des têtes de colonnes ; « + Facture » en mode test marque la nouvelle facture. Sans la vue (036 pas installée, Supabase) : ni menu ni filtre.
 import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
-import { lien, naviguer } from '../../os/router.js';
+import { lien, naviguer, remplacerAdresse } from '../../os/router.js';
+import { annoncerCompteur } from '../../os/badges.js';
+import { CLE_COMPTEUR_FACTURES, ROUTE_LISTE, criteresDuFiltre, filtreEncorePose, nombreAExaminer } from './compteur-menu.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { enteteListe, barreListe, basculeVues } from '../crm/barre-liste.js';
 import { texteAcces } from '../achatscommun/etat.js';
@@ -146,7 +148,8 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
 }
 
 /** Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée). */
-export function rendreEcran(conteneur) {
+/** `filtre` (A21) : dernier segment de l'adresse (`a-examiner` = « Statut : À valider » déjà posé, ouvert depuis « Factures à contrôler » du menu). */
+export function rendreEcran(conteneur, { filtre = null } = {}) {
   let vivant = true;
   let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
   let toutes = [];
@@ -161,7 +164,8 @@ export function rendreEcran(conteneur) {
   let numeroLecture = 0; // chaque lecture prend un numéro ; une lecture plus récente rend la précédente caduque (sa réponse tardive est ignorée)
   let peutEtreAncienne = false; // une relecture silencieuse (après archivage) a échoué : la liste affichée peut ne pas être à jour
   let occupe = false;
-  let criteres = { ...CRITERES_VIDES };
+  let criteres = criteresDuFiltre(filtre, CRITERES_VIDES);
+  let filtreAdresse = filtreEncorePose(criteres); // le filtre vient de l'adresse : quand il est éteint, l'adresse redevient celle de la liste sans filtre
   let vue = lireVue(lirePreference('vue.achatsfactures', ''));
   let tri = lireTri(lirePreference('tri.achatsfactures', ''));
   const donnees = () => creerDonnees({ client: clientBase(), actions: actionsBase() });
@@ -230,6 +234,8 @@ export function rendreEcran(conteneur) {
     pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, ib.status === 'fulfilled' ? ib.value : null, identiteEspace(), fx.status === 'fulfilled' ? fx.value : null, essais);
     favorisDispo = fa.status === 'fulfilled';
     if (favorisDispo) favoris.charger(fa.value);
+    const aExaminer = nombreAExaminer(toutes, complete);
+    if (aExaminer !== null) annoncerCompteur(CLE_COMPTEUR_FACTURES, aExaminer); // le compteur du menu suit la liste lue (A21), sans nouvelle lecture
     rendre();
   }
 
@@ -338,6 +344,7 @@ export function rendreEcran(conteneur) {
     if (!vivant) return;
     boutonAjout.disabled = etatAcces !== 'connecte';
     remplir(bascule, basculeVues({ vues: VUES, courante: vue, surChangement: changerVue }));
+    if (filtreAdresse && !filtreEncorePose(criteres)) { filtreAdresse = false; remplacerAdresse(ROUTE_LISTE); } // filtre de l'adresse éteint (pastille, « Tout effacer », fenêtre « Filtres »)
     const pret = etatAcces === 'connecte' && lecture === 'ok';
     barre.element.hidden = !(pret && toutes.length > 0);
     alerteListe.hidden = !(pret && !complete);

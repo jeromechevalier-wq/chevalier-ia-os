@@ -61,8 +61,10 @@ async function poserBase(page, mode = 'ok') {
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     const fetchImpl = async (url) => {
       const u = new URL(url);
-      window.__lectures.push(`${u.pathname}${u.search}`);
+      // Seules les lectures des factures sont gardées : le menu Achats (30/11/2026) lit aussi ses autres nombres (articles, prix), hors sujet ici ;
+      // le nombre de factures à examiner est partagé entre le menu et la bulle (une seule requête).
       if (u.pathname !== '/rest/v1/factures') return rep({ message: 'inconnu' }, 404);
+      window.__lectures.push(`${u.pathname}${u.search}`);
       if (m === 'panne') return rep({ message: 'panne' }, 500);
       if (m === 'lente') await new Promise((r) => { setTimeout(r, 5000); });
       // seules les factures « à valider » non archivées sont comptées : la lecture doit porter les deux filtres

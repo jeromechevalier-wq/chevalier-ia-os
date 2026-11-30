@@ -188,6 +188,19 @@ test('A1-11 P2 après « Accepter » (par la porte), la facture suivante s\'affi
   await capturer(page, info, 'P2-suivante-automatique');
 });
 
+test('A21-3 après une décision dans la pile, le nombre « Factures à contrôler » du menu suit (3 puis 2 puis 1)', async ({ page }) => {
+  await ouvrirPile(page);
+  await attendreFacture(page, 'FA-2026-0412');
+  const entreeMenu = page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste/a-examiner"]');
+  await expect(entreeMenu).toHaveAttribute('data-compteur', '3');
+  await versVerifications(page);
+  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
+  await attendreFacture(page, 'FA-2026-0300');
+  await expect(entreeMenu).toHaveAttribute('data-compteur', '2');
+  await refuser(page);
+  await expect(entreeMenu).toHaveAttribute('data-compteur', '1');
+});
+
 test('A1-13 P3 si le serveur refuse la décision, on reste sur la même facture avec le message, sans avancer', async ({ page }, info) => {
   await ouvrirPile(page, { refusValidation: 'Cette facture a déjà été traitée par une autre personne.' });
   await attendreFacture(page, 'FA-2026-0412');

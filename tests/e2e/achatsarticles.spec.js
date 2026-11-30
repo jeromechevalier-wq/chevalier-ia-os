@@ -550,14 +550,18 @@ test('A43b-2 cas d’erreur : la base refuse « défaire le groupe » : la fenê
 });
 
 test('A37-4 base occupée à l’ouverture : la lecture des villes est réessayée une fois, la fenêtre montre les villes (pas « Villes indisponibles » pour un raté passager)', async ({ page }, info) => {
-  await ouvrirEcran(page, { pannesUneFois: ['v_td_prix_lignes'] });
+  await ouvrirEcran(page);
+  // Le menu Achats (30/11/2026) lit une fois les lignes de prix pour son nombre « Hausses de prix » : la panne passagère est posée APRÈS, pour viser la fenêtre.
+  await expect.poll(() => page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_td_prix_lignes').length)).toBe(1);
+  await page.evaluate(() => window.__base.etat.pannesUneFois.add('v_td_prix_lignes'));
   await page.locator('[data-filtre="valide"]').click();
   await page.locator('tr[data-association="r1"] .pastille-rapprochement').click();
   await expect(fenetre(page).locator('li[data-article="a2"] .dg-lieu')).toContainText('Agence Nord');
   await expect(fenetre(page).getByText('Villes indisponibles')).toBeHidden();
   await expect(fenetre(page).getByText('n’a pas pu être relue')).toBeHidden();
   await expect(enregistrer(page)).toHaveText('Enregistrer');
-  expect(await page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_td_prix_lignes').length)).toBe(2);
+  // 2 lectures par la fenêtre (premier essai + second) ; la 3e est celle du nombre « Hausses de prix » du menu Achats, une seule fois après son affichage (30/11/2026).
+  expect(await page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_td_prix_lignes').length)).toBe(3);
   await capturer(page, info, 'A37-villes');
 });
 
@@ -567,7 +571,8 @@ test('A37-5 cas d’erreur : les villes restent illisibles après le second essa
   await page.locator('tr[data-association="r1"] .pastille-rapprochement').click();
   await expect(fenetre(page).getByText('Villes indisponibles')).toBeVisible();
   await expect(fenetre(page).locator('[data-role="assoc-rien"]')).toHaveText('Ces articles sont déjà rapprochés : rien à enregistrer.');
-  expect(await page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_td_prix_lignes').length)).toBe(2);
+  // 2 lectures par la fenêtre (premier essai + second) ; la 3e est celle du nombre « Hausses de prix » du menu Achats, une seule fois après son affichage (30/11/2026).
+  expect(await page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_td_prix_lignes').length)).toBe(3);
 });
 
 // A45 (29/11/2026) : défauts vus en vrai sur l'écran Articles. Le service qui écrit répond « ok » avant que la lecture voie le changement (`retardEcriture`) :

@@ -143,6 +143,9 @@ async function simulerBase(page, { claims = { role: 'authenticated', espace_base
   }, claims);
 }
 
+// Les nombres du menu (Achats) lisent aussi la base par la même couche d'accès, à leur rythme : on ne compte ici que les appels du bouton « Tester » (`rpc/lister_favoris_os`), que le menu ne fait jamais.
+const appelsDuTest = (page) => page.evaluate(() => window.__appelsBase.filter((a) => a.url.includes('/rpc/lister_favoris_os')));
+
 test('E5 « Tester la connexion » : la vraie couche d\'accès appelle la base avec le badge ; un refus de la base dit « Reconnecte-toi » ; des champs faux sont refusés avant tout appel', async ({ page }, info) => {
   await ecrireDocument('base_parametres/connexion', FICHE());
   await simulerBase(page);
@@ -152,7 +155,7 @@ test('E5 « Tester la connexion » : la vraie couche d\'accès appelle la base a
   await page.locator('[data-action="tester"]').click();
   await expect(resultat).toHaveText('Ça marche : la base répond et ton accès est bon.');
   await expect(resultat).toHaveAttribute('data-etat', 'ok');
-  const appels = await page.evaluate(() => window.__appelsBase);
+  const appels = await appelsDuTest(page);
   expect(appels).toHaveLength(1);
   expect(appels[0].url).toBe(https('base.exemple.test', '/rest/v1/rpc/lister_favoris_os'));
   expect(appels[0].autorisation).toBe('Bearer jeton-fictif');
@@ -163,10 +166,10 @@ test('E5 « Tester la connexion » : la vraie couche d\'accès appelle la base a
   await expect(resultat).toHaveAttribute('data-etat', 'erreur');
   await capturer(page, info, 'E5-test-erreur');
   await page.locator('[data-champ="adresseBase"]').fill('http://base.exemple.test');
-  const avant = (await page.evaluate(() => window.__appelsBase)).length;
+  const avant = (await appelsDuTest(page)).length;
   await page.locator('[data-action="tester"]').click();
   await expect(resultat).toContainText('Corrige d’abord');
-  expect(await page.evaluate(() => window.__appelsBase.length)).toBe(avant);
+  expect((await appelsDuTest(page)).length).toBe(avant);
 });
 
 test('E5 le test essaie les valeurs SAISIES (pas celles déjà enregistrées) : le nouvel hôte demande confirmation, puis l\'appel part vers lui ; rien n\'est enregistré', async ({ page }) => {
@@ -180,7 +183,9 @@ test('E5 le test essaie les valeurs SAISIES (pas celles déjà enregistrées) : 
   await expect(page.getByRole('dialog')).toContainText('autre-base.exemple.test');
   await page.getByRole('dialog').getByRole('button', { name: 'Continuer' }).click();
   await expect(page.locator('[data-role="base-test"]')).toHaveAttribute('data-etat', 'ok');
-  expect((await page.evaluate(() => window.__appelsBase))[0].url).toBe(https('autre-base.exemple.test', '/rest/v1/rpc/lister_favoris_os'));
+  const appels = await appelsDuTest(page);
+  expect(appels).toHaveLength(1);
+  expect(appels[0].url).toBe(https('autre-base.exemple.test', '/rest/v1/rpc/lister_favoris_os'));
   const d = await lireDocument('base_parametres/connexion');
   expect(d.adresseBase).toBe(https('base.exemple.test'));
   expect(d.espace).toBe('espace-essai');
@@ -202,7 +207,7 @@ test('E5 le badge simulé sans la mention d\'accès donne « Reconnecte-toi », 
   await attendreCalme(page);
   await page.locator('[data-action="tester"]').click();
   await expect(page.locator('[data-role="base-test"]')).toContainText('Reconnecte-toi');
-  expect(await page.evaluate(() => window.__appelsBase.length)).toBe(0);
+  expect(await appelsDuTest(page)).toEqual([]);
 });
 
 test('E6 « Donner l\'accès à un compte » : le serveur reçoit l\'e-mail et l\'espace, la réponse dit « dans l\'heure au plus » ; « Retirer » demande confirmation', async ({ page }, info) => {

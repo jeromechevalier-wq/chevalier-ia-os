@@ -106,6 +106,8 @@ async function poserFauxReseau(page, options = {}) {
         if (faux.lectureEnPanne) return rep({ message: 'panne' }, 500);
         const select = u.searchParams.get('select') ?? '';
         if (select === 'id,extraction') return liste(faux.factures.filter((f) => f.statut === 'a_valider').map((f) => ({ id: f.id, extraction: f.extraction })));
+        // A21 : nombre « Factures à contrôler » du menu (identifiants des factures à valider non archivées)
+        if (select === 'id' && u.searchParams.get('statut') === 'eq.a_valider') return liste(faux.factures.filter((f) => f.statut === 'a_valider' && !f.archivee_le).map((f) => ({ id: f.id })));
         return liste(filtre(faux.factures, u, ['id', 'fournisseur_siren', 'iban_normalise']).map(({ extraction, ...r }) => (select.includes('extraction') ? { extraction, ...r } : r)));
       }
       if (u.pathname === '/rest/v1/chantiers') return faux.listesEnPanne ? rep({ message: 'panne' }, 500) : liste(filtre(faux.chantiers, u, ['id']));
@@ -225,6 +227,18 @@ test('A1-11 E3 accepter (par la porte, zéro webhook) : l\'agence est proposée 
   expect(corps[0]).toEqual({ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' });
   expect([...await appelsVers(page, '/validation'), ...await appelsVers(page, '/actions')], 'A1-11 : zéro webhook').toEqual([]);
   await expect(bloc(page, 'decision').locator('[data-role="decision-prise"]')).toContainText('Acceptée');
+});
+
+test('A21-3 après une décision dans l\'Examiner, le nombre jaune « Factures à contrôler » du menu baisse tout de suite', async ({ page }) => {
+  await ouvrirExaminer(page, 'a1');
+  const entreeMenu = page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste/a-examiner"]');
+  await expect(entreeMenu).not.toHaveAttribute('data-compteur', '');
+  const avant = Number(await entreeMenu.getAttribute('data-compteur'));
+  expect(avant).toBeGreaterThan(0);
+  await versVerifications(page);
+  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(entreeMenu).toHaveAttribute('data-compteur', String(avant - 1));
 });
 
 test('A1-13 E4 refuser un doublon : motif proposé ; si le serveur refuse, la fenêtre reste ouverte avec son message', async ({ page }, info) => {

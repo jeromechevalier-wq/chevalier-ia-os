@@ -10,7 +10,7 @@ const DOSSIER = fileURLToPath(new URL('./captures/maison-modules/', import.meta.
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
 const HOTE = new URL(FIRESTORE).host;
 const ACHATS_MAISON = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
-const TITRES_ACHATS = ['Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord 2']; // ordre du bloc « Achats » du menu
+const TITRES_ACHATS = ['Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Articles à grouper', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats']; // ordre du bloc « Achats » du menu
 const semerModules = (modules) => semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules } });
 
 const blocs = (page) => page.locator('.menu .menu-groupe').evaluateAll((els) => els.map((e) => e.dataset.bloc));
@@ -82,7 +82,7 @@ test('4 un identifiant inconnu est ignoré (avertissement dans la console), les 
   await ouvrir(page, CHARLES);
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await ouvrirMenu(page);
-  await expect(page.locator('.menu .menu-groupe a.menu-entree[data-chemin]')).toHaveText(['Factures']);
+  await expect(page.locator('.menu .menu-groupe a.menu-entree[data-chemin]')).toHaveText(['Factures à contrôler', 'Toutes les factures']); // menu Achats par métiers : les deux entrées du module Factures
   await attendreCalme(page);
   expect(avertissements.some((t) => t.includes('module inconnu ignoré : « module-inconnu »'))).toBe(true);
   await capturer(page, info, '4-identifiant-inconnu');

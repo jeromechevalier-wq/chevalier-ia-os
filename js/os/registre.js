@@ -507,6 +507,34 @@ export const GROUPES_MENU = geler([
     modules: ['achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats'],
     ordreMenu: ['achatsfournisseurs/liste', 'achatschantiers/liste', 'achatsarticles/liste', 'achatsfactures/liste', 'tableauachats/tableau'],
     sectionsMenu: [['achatsfournisseurs/liste', 'achatschantiers/liste', 'achatsarticles/liste', 'achatsfactures/liste', 'tableauachats/tableau']],
+    // Menu rangé par métiers (A21, dessin validé par Jérôme le 30/11/2026, « proposition d'avant » avec les améliorations 1 à 5) : quand un groupe a des `rubriques`,
+    // le menu montre CES entrées (sous un titre de rubrique) à la place d'une entrée par module. Aucune vue nouvelle : chaque raccourci ouvre un écran existant,
+    // avec un filtre allumé par l'adresse (dernier segment : `a-examiner`, `hausses`, `suggestions`) ; les routes et signets d'avant marchent toujours.
+    //  module   : l'entrée n'existe que si ce module est actif (une rubrique sans entrée disparaît avec son titre) ;
+    //  chemin   : route ouverte ; absent avec `bientot` (entrée grisée, non cliquable, mention « bientôt ») ;
+    //  prefixe  : l'entrée reste allumée sur tous les écrans du module (une seule par module : l'entrée « de référence ») ;
+    //  compteur : { cle, couleur: 'jaune' | 'gris', texte, avant?, apres?, apresUn? } : nombre lu par l'API du module (`lireCompteurMenu(cle)`) ; 0 = coche verte ; inconnu = rien ;
+    //             avant / apres : les mots du dessin autour du nombre (« 3 nouvelles »), cachés dans le menu replié ; un module peut aussi les donner
+    //             lui-même par son API (`motsCompteurMenu(cle)`, ex. « IA 94 » des Articles : le mot « IA » reste hors du registre, verrou R3 de mcp-module.test.js).
+    rubriques: [
+      { titre: 'Contrôler ce qu’on paie', entrees: [
+        { module: 'achatsfactures', chemin: 'achatsfactures/liste/a-examiner', libelle: 'Factures à contrôler', icone: 'file-text', compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'à examiner' } },
+        { module: 'achatsfactures', libelle: 'BL et factures à rapprocher', icone: 'arrow-right-left', bientot: true },
+      ] },
+      { titre: 'Surveiller les prix', entrees: [
+        { module: 'tableauachats', chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix', icone: 'arrow-up', compteur: { cle: 'achats.hausses-nouvelles', couleur: 'jaune', apres: 'nouvelles', apresUn: 'nouvelle', texte: 'nouvelles hausses depuis ta dernière visite' } },
+        { module: 'achatsarticles', chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à grouper', icone: 'tag', compteur: { cle: 'achats.articles-suggestions', couleur: 'gris' } },
+      ] },
+      { titre: 'Références', entrees: [
+        { module: 'achatsfournisseurs', chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', icone: 'building-2', prefixe: 'achatsfournisseurs' },
+        { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers' },
+        { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Tous les articles', icone: 'tag', prefixe: 'achatsarticles' },
+        { module: 'achatsfactures', chemin: 'achatsfactures/liste', libelle: 'Toutes les factures', icone: 'file-text', prefixe: 'achatsfactures' },
+      ] },
+      { titre: 'Pilotage', entrees: [
+        { module: 'tableauachats', chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats' },
+      ] },
+    ],
     ordreReglages: [],
   },
 ]);
@@ -710,6 +738,13 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [] } = {}) {
     const listes = groupe?.sectionsMenu ? [...groupe.sectionsMenu.map((routes) => visibles.filter((e) => routes.includes(e.chemin))),
       visibles.filter((e) => !groupe.sectionsMenu.some((routes) => routes.includes(e.chemin)))] : [visibles];
     bloc.sections = listes.filter((l) => l.length);
+    bloc.titres = bloc.sections.map(() => null);
+    // Menu rangé par métiers (A21) : les rubriques remplacent les sections ; `titres` (même ordre que `sections`) porte le titre de chaque rubrique.
+    if (groupe?.rubriques) {
+      const rubriques = groupe.rubriques.map((r) => ({ titre: r.titre, entrees: r.entrees.filter((e) => bloc.modules.includes(e.module)).map((e) => ({ ...e })) })).filter((r) => r.entrees.length);
+      bloc.sections = rubriques.map((r) => r.entrees);
+      bloc.titres = rubriques.map((r) => r.titre);
+    }
   }
   return blocs;
 }

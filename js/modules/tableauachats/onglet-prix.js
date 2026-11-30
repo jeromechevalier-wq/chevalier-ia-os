@@ -133,7 +133,7 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
 /** L'onglet. `etat` : mémoire de l'onglet (recherche, tri, page, groupe ouvert, courbes masquées) gardée d'un redessin à l'autre. */
 export function rendrePrix(ctx, donnees, filtres) {
   // `poids` : null tant que le choix de départ n'est pas posé (A si des articles sont A, comme Articles et le dessin) ; [] = tous.
-  const etat = ctx.etatOnglet('prix', () => ({ recherche: '', locaux: {}, hausses: false, negocier: false, filtreEtat: null, poids: null, tri: TRI_GROUPES_DEFAUT, page: 0, choisi: null, masques: {} }));
+  const etat = ctx.etatOnglet('prix', () => ({ recherche: '', locaux: {}, hausses: ctx.haussesAuDepart === true, negocier: false, filtreEtat: null, poids: null, tri: TRI_GROUPES_DEFAUT, page: 0, choisi: null, masques: {} })); // A21 : « Hausses seulement » allumé au départ si ouvert depuis « Hausses de prix » du menu
   if (!etat.masques) etat.masques = {};
   const lirePoidsCourant = () => (ctx.poids ? ctx.poids() : { etat: 'absent', classes: null });
   const etats = donnees.etats ?? null;
@@ -172,7 +172,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   const negocies = () => aNegocier(donnees.hausses);
   const garderNegocies = (liste, cle) => { if (!etat.negocier) return liste; const n = negocies(); return liste.filter((x) => cle(x).some((id) => n.has(id))); };
   const calculer = () => trierGroupes(garderNegocies(filtrerGroupes(groupesPrix(baseFiltree()), filtresLocaux()), (g) => g.articles.map((a) => a.article_fournisseur_id)), etat.tri);
-  const toutEffacer = () => { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; etat.hausses = false; etat.negocier = false; etat.filtreEtat = null; etat.poids = []; dessiner(); };
+  const toutEffacer = () => { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; etat.hausses = false; etat.negocier = false; etat.filtreEtat = null; etat.poids = []; ctx.surHausses?.(false); dessiner(); };
   const boutonTout = h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'tout-afficher' }, onclick: toutEffacer }, 'Tout afficher');
   // A87 : la rangée des pastilles (sous la recherche, comme le dessin) : trois filtres d'état, « Poids € », « Hausses seulement ».
   const comptes = comptesEtats(tousGroupes, etats);
@@ -192,7 +192,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     onclick: () => { if (!etats) return; etat.filtreEtat = etat.filtreEtat === f.id ? null : f.id; etat.page = 0; dessiner(false); } },
   f.etincelle ? icone('sparkles', { taille: 14 }) : null, f.libelle, h('span', { class: 'filtre-rapide-nombre' }, etats ? String(comptes[f.id]) : '—')));
   const boutonHausses = h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: 'hausses', role: 'hausses' },
-    onclick: () => { etat.hausses = !etat.hausses; etat.page = 0; dessiner(false); } },
+    onclick: () => { etat.hausses = !etat.hausses; etat.page = 0; ctx.surHausses?.(etat.hausses); dessiner(false); } },
   h('span', { 'aria-hidden': 'true', class: 'ta-mauvais' }, '▲'), 'Hausses seulement', h('span', { class: 'filtre-rapide-nombre' }, String(nbHausses)));
   // 043 : « ☎ À négocier (N) » dans la rangée d'A87, juste après « Hausses seulement », même style que les autres pastilles ; montrée dès qu'un article est « À négocier ».
   const nombreNegocier = h('span', { class: 'filtre-rapide-nombre' }, '0');

@@ -61,7 +61,7 @@ describe('A1 déclaration : cinq modules réservés à un seul compte, jamais ch
 });
 
 describe('A2 menu : un seul bloc « Achats »', () => {
-  test('A2 le groupe « achats » réunit les cinq modules, dans l\'ordre voulu ; un seul bloc de menu, une seule section', () => {
+  test('A2 le groupe « achats » réunit les cinq modules, dans l\'ordre voulu ; un seul bloc de menu, rangé par métiers (A21 : quatre rubriques titrées)', () => {
     const g = GROUPES_MENU.find((x) => x.id === 'achats');
     assert.equal(g.libelleMenu, 'Achats');
     assert.deepEqual(g.modules, ACHATS);
@@ -69,14 +69,26 @@ describe('A2 menu : un seul bloc « Achats »', () => {
     assert.equal(blocs.length, 1);
     assert.equal(blocs[0].id, 'achats');
     assert.equal(blocs[0].libelle, 'Achats');
-    assert.deepEqual(blocs[0].sections.map((s) => s.map((e) => e.libelle)), [LIBELLES]);
-    assert.deepEqual(blocs[0].entrees.map((e) => e.chemin), ACHATS.map((id) => ROUTES[id]));
+    assert.deepEqual(blocs[0].titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
+    assert.deepEqual(blocs[0].sections.map((s) => s.map((e) => e.libelle)), [
+      ['Factures à contrôler', 'BL et factures à rapprocher'], ['Hausses de prix', 'Articles à grouper'],
+      ['Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures'], ['Tableau de bord des achats'],
+    ]);
+    assert.deepEqual(blocs[0].entrees.map((e) => e.chemin), ACHATS.map((id) => ROUTES[id])); // les écrans des modules restent déclarés (routes servies)
   });
-  test('A2 chaque module reste vendable seul : un seul module actif donne un bloc « Achats » à une seule entrée', () => {
+  test('A2 chaque module reste vendable seul : un seul module actif ne donne que ses entrées du menu par métiers (ses rubriques, sans les autres)', () => {
+    const attendu = {
+      achatsfournisseurs: [['achatsfournisseurs/liste']],
+      achatschantiers: [['achatschantiers/liste']],
+      achatsarticles: [['achatsarticles/liste/suggestions'], ['achatsarticles/liste']],
+      achatsfactures: [['achatsfactures/liste/a-examiner', undefined], ['achatsfactures/liste']],
+      tableauachats: [['tableauachats/tableau/hausses'], ['tableauachats/tableau']],
+    };
     for (const id of ACHATS) {
       const blocs = blocsDuMenu([id]);
       assert.equal(blocs.length, 1, id);
-      assert.deepEqual(blocs[0].sections.flat().map((e) => e.chemin), [ROUTES[id]], id);
+      assert.deepEqual(blocs[0].sections.map((s) => s.map((e) => e.chemin)), attendu[id], id);
+      assert.equal(blocs[0].titres.length, blocs[0].sections.length, id);
     }
   });
   test('A2 Réglages : un élément « Achats » (sections de sauvegarde seulement), qui ouvre le premier écran', () => {

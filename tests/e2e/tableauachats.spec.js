@@ -80,7 +80,7 @@ async function poserBase(page, modes = {}) {
 }
 const ouvrir = async (page) => {
   await connecter(page, undefined, { route: ROUTE });
-  await expect(page.getByRole('heading', { name: 'Tableau de bord 2', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tableau de bord des achats', level: 1, exact: true })).toBeVisible();
   await expect(panneau(page, 'dirigeant')).toBeVisible();
 };
 const aller = async (page, cle) => { await onglet(page, cle).click(); await expect(onglet(page, cle)).toHaveAttribute('aria-pressed', 'true'); };
@@ -123,7 +123,12 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
   for (const cle of ['pilotage', 'liste', 'prix', 'lignes', 'fournisseurs']) { await aller(page, cle); await attendreCalme(page); }
   const r = await requetes(page);
   expect(r.length).toBeGreaterThan(5);
-  const vues = new Set(r.map((x) => x.chemin.replace('/rest/v1/', '')));
+  // Le menu Achats rangé par métiers (30/11/2026) lit ses nombres une fois après son premier affichage : factures à examiner, suggestions d'articles
+  // (tables des modules Factures et Articles) et hausses de prix (lecture des prix reprise ensuite par l'écran). Elles restent des lectures nommées.
+  // `rapprochements_articles` est lu aussi par l'écran (A87) : il reste dans la liste attendue.
+  const TABLES_MENU = ['factures', 'articles_fournisseur'];
+  const ecran = r.filter((x) => !TABLES_MENU.includes(x.chemin.replace('/rest/v1/', '')));
+  const vues = new Set(ecran.map((x) => x.chemin.replace('/rest/v1/', '')));
   // 043 : l'onglet Prix lit aussi l'état des hausses (v_hausses_etat), calculé par la base ; ouvrir les onglets n'écrit toujours rien.
   expect([...vues].sort()).toEqual(['rapprochements_articles', 'v_hausses_etat', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
   for (const x of r) {
@@ -131,11 +136,14 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
     expect(x.hote).toBe('base.exemple.test');
     expect(x.requete.select).toMatch(/^[a-z_]+(,[a-z_]+)*$/);
     expect(x.requete.select).not.toContain('*');
+  }
+  for (const x of ecran) {
     expect(x.requete.order).toBeTruthy();
     expect(x.requete.or).toBeUndefined();
     expect(x.autorisation).toBe('Bearer jeton-fictif');
   }
-  // Chaque vue n'est lue qu'une fois à l'ouverture de son onglet (les lignes d'achat sont partagées par Prix, Lignes et Fournisseurs).
+  // Chaque vue n'est lue qu'une fois (les lignes d'achat sont partagées par Prix, Lignes et Fournisseurs, et avec le nombre « Hausses de prix » du menu :
+  // l'écran reprend la lecture faite par le menu à son affichage).
   expect(r.filter((x) => x.chemin.endsWith('/v_td_prix_lignes')).length).toBe(1);
 });
 
@@ -566,7 +574,7 @@ test('T9 cas d\'erreur : la lecture échoue : message clair et « Réessayer » 
   await poserBase(page, { panne: true });
   await connecter(page, undefined, { route: ROUTE });
   await expect(page.locator('[data-etat="erreur"]')).toContainText('Les chiffres n’ont pas pu être lus. Réessaie dans un instant.');
-  await expect(page.getByRole('heading', { name: 'Tableau de bord 2', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tableau de bord des achats', level: 1, exact: true })).toBeVisible();
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'T9-erreur');
   await page.evaluate(() => { window.__mode = { pannePrix: true }; });
@@ -609,7 +617,7 @@ test('T11 Réglages > Achats > Sauvegarde : « Exporter mes données » téléch
 
 test('T12 accès non réglé : le titre et l\'état s\'affichent, aucun onglet, aucune donnée, aucune lecture', async ({ page }, info) => {
   await connecter(page, undefined, { route: ROUTE });
-  await expect(page.getByRole('heading', { name: 'Tableau de bord 2', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tableau de bord des achats', level: 1, exact: true })).toBeVisible();
   await expect(page.locator('[data-role="achats-etat"]')).toHaveAttribute('data-etat', 'non-regle');
   await expect(page.locator('.ta-onglets')).toHaveCount(0);
   expect(await sansDefilementHorizontal(page)).toBe(true);

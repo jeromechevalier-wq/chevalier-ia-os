@@ -58,6 +58,28 @@ export function naviguer(chemin, { remplacer = false } = {}) {
   }
 }
 
+/**
+ * Change l'adresse SANS réafficher l'écran (A21, 30/11/2026) : un écran ouvert avec un filtre venu de l'adresse (#/achatsfactures/liste/a-examiner) dont la personne
+ * éteint le filtre remet l'adresse sans filtre, pour qu'un rechargement ou un signet redonne ce qu'elle voit. Aucune entrée d'historique en plus (le retour arrière
+ * ramène à la page d'avant), aucun événement « hashchange » (l'écran n'est pas relu).
+ */
+export function remplacerAdresse(chemin) {
+  const cible = lien(chemin);
+  if (location.hash === cible) return;
+  history.replaceState(history.state, '', `${location.pathname}${location.search}${cible}`);
+  derniereAdresse = cible;
+  routeDeSuivi = routeCourante();
+  // L'écran n'est pas relu, mais le menu allume l'entrée de la nouvelle adresse (sinon « Factures à contrôler » resterait allumé et « Toutes les factures » ne ferait rien).
+  for (const rappel of [...abonnesRemplacement]) { try { rappel(routeDeSuivi); } catch (e) { console.warn('adresse remplacée : abonné en erreur', e?.message); } }
+}
+
+const abonnesRemplacement = new Set();
+/** `rappel(route)` est appelé quand `remplacerAdresse` a changé l'adresse sans réafficher l'écran (la coque y rallume la bonne entrée du menu). Renvoie la fonction qui retire l'écouteur. */
+export function surAdresseRemplacee(rappel) {
+  abonnesRemplacement.add(rappel);
+  return () => abonnesRemplacement.delete(rappel);
+}
+
 // Route d'où l'on vient (sans le préfixe du client), pour qu'un écran puisse proposer « Retour » : '' tant qu'on n'a pas changé de page (ouverture directe, rechargement).
 // Une redirection (naviguer avec `remplacer`) ne compte pas : la page qu'elle remplace n'a jamais été « vue ».
 let remplacement = false;

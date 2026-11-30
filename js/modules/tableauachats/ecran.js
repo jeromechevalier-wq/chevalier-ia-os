@@ -2,7 +2,9 @@
 // LECTURE SEULE : rien n'est écrit, aucun lien vers une autre fiche. Chaque onglet garde ses propres filtres (Période et Chantier sont communs) tant que l'écran reste ouvert.
 // États à l'écran : accès à régler, chargement, erreur de lecture (« Réessayer »), onglet vide ; le plafond de pages de la lecture est toujours dit à l'écran.
 import { h, icone, remplir, vider, toast, iconeInfo } from '../../os/ui.js';
-import { lien } from '../../os/router.js';
+import { lien, remplacerAdresse } from '../../os/router.js';
+import { annoncerCompteur } from '../../os/badges.js';
+import { CLE_COMPTEUR_HAUSSES, ROUTE_TABLEAU, haussesActuelles, noterVisite, lirePrixPourEcran } from './hausses-nouvelles.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
@@ -17,7 +19,7 @@ import { chargerMoi } from './hausses.js';
 import { rendreLignes } from './onglet-lignes.js';
 import { rendreFournisseurs } from './onglet-fournisseurs.js';
 
-export const TITRE = 'Tableau de bord 2';
+export const TITRE = 'Tableau de bord des achats'; // même mot que l'entrée du menu Achats (rubrique Pilotage, js/os/registre.js), choix de Jérôme du 30/11/2026
 // 30/11/2026 (Jérôme) : texte de l'icône ⓘ du titre, court (20 mots au plus).
 export const EXPLICATION = 'Tes chiffres d’achats et de chantiers, tirés de tes factures. Ici, tu regardes seulement : rien n’est modifié.';
 export const AIDE = 'Les tableaux de bord de tes achats et de tes chantiers, lus dans la base.';
@@ -48,12 +50,15 @@ const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-sect
 /**
  * Monte l'écran dans `conteneur` et rend la fonction d'arrêt. `lire*`, `verifier` et `chargerEcharts` se remplacent dans les tests.
  */
-export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts } = {}) {
+/** `hausses` (A21) : ouvert depuis « Hausses de prix » du menu (adresse tableau/hausses) : onglet « Prix et hausses », « Hausses seulement » coché. `uid` : compte (date de visite). */
+export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = () => lirePrixPourEcran(lirePrix), lireLePoids = lirePoids, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, uid = null } = {}) {
   const page = h('div', { class: 'page page-liste page-tableauachats', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
   let vivant = true;
-  let onglet = 'dirigeant';
+  let onglet = hausses ? 'prix' : 'dirigeant';
+  let filtreAdresse = hausses; // filtre venu de l'adresse : quand « Hausses seulement » est décoché ou l'onglet quitté, l'adresse redevient celle du tableau de bord
+  let donneesVisitees = null; // données de prix déjà comptées comme une visite de l'onglet (une visite par lecture)
   let memoire = memoireParDefaut(); // une mémoire de filtres par onglet ; Période et Chantier restent communs
   let donnees = null, erreur = null, enCours = false; // factures et chantiers
   let prix = { donnees: null, erreur: null, chargement: false };
@@ -76,10 +81,24 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     etatOnglet(nom, init) { if (!etats[nom]) etats[nom] = init(); return etats[nom]; },
     libererGraphiques() { for (const g of graphiques.splice(0)) g.dispose(); },
     relirePrix: () => chargerLesPrix(),
+    haussesAuDepart: hausses, // A21 : l'onglet « Prix et hausses » démarre avec « Hausses seulement » coché
+    surHausses(v) { if (!v) quitterFiltreAdresse(); }, // la case « Hausses seulement » vient de changer
     poids: () => poids,
     relirePoids: () => chargerLePoids(),
     ecouterPoids(f) { surPoids = f; },
   };
+  function quitterFiltreAdresse() {
+    if (!filtreAdresse) return;
+    filtreAdresse = false;
+    remplacerAdresse(ROUTE_TABLEAU);
+  }
+  /** Visite de l'onglet « Prix et hausses » (A21) : retient les hausses vues ; le compteur du menu « Hausses de prix » passe à la coche verte. */
+  function noterVisitePrix() {
+    if (onglet !== 'prix' || !prix.donnees || prix.donnees === donneesVisitees || prix.donnees.tronque) return;
+    donneesVisitees = prix.donnees;
+    noterVisite(uid, haussesActuelles(prix.donnees));
+    annoncerCompteur(CLE_COMPTEUR_HAUSSES, 0);
+  }
 
   // ---- cadre (titre, onglets, boutons) : construit une fois, mis à jour sur place
   const boutonsOnglets = ONGLETS.map((t) => h('button', { type: 'button', class: 'ta-bouton', dataset: { onglet: t.cle }, 'aria-pressed': 'false', onclick: () => choisir(t.cle) }, t.libelle));
@@ -199,6 +218,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
   function choisir(cle, force = false) {
     if (cle === onglet && !force) return;
     onglet = cle;
+    if (cle !== 'prix') quitterFiltreAdresse();
     // Lectures à part, à la première ouverture seulement, chacune avec sa propre erreur : une panne des vues de prix ne touche pas les autres onglets.
     if ((cle === 'prix' || cle === 'lignes' || cle === 'fournisseurs') && !prixDemande) { prixDemande = true; chargerLesPrix(); }
     if (cle === 'prix') { poidsVoulu = true; if (!poidsDemande && prix.donnees) chargerLePoids(); }
@@ -269,6 +289,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
   function majContenu() {
     ctx.libererGraphiques();
     remplir(zoneContenu, contenu());
+    noterVisitePrix();
   }
 
   // Thème clair ou sombre : les couleurs des graphiques sont relues dans les variables CSS à chaque dessin ; on redessine quand le thème change.
