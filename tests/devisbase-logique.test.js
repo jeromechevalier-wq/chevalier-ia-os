@@ -242,7 +242,7 @@ describe('C11 actions appelées (verrou « lecture seule » de 3a remplacé en P
     'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens', 'lire_journal_catalogue']; // PR 5-2 ; limite 9 : le journal (lecture)
   const TOUTES = ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart',
     'lire_ouvrage', 'ajouter_composant', 'modifier_composant', 'retirer_composant',
-    'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens'];
+    'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens', 'lire_journal_catalogue'];
   test('E14 donnees.js n\'appelle que ACTIONS_APPELEES (liste figée, contrôlée avant l\'appel) ; aucune action de suppression', () => {
     const d = lire('js/modules/devisbase/donnees.js');
     const bloc = /export const ACTIONS_APPELEES = Object\.freeze\(\[([\s\S]*?)\]\);/.exec(d);

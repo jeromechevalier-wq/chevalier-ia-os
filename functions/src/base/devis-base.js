@@ -97,7 +97,7 @@ export const VOIES_ASSISTANT = Object.freeze(['assistant', 'assistant_claude', '
 export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
 /** Tables lues et écrites (insertion et modification seulement). */
 /** PR 5-2 : + les articles internes des Achats (LUS seulement), le lien (lu et écrit) et les deux vues du prix réel (migration 016, lues seulement). PR 3c-2 : + la composition des ouvrages (015). */
-/** Limite 9 du mode SQL (30/11/2026) : + le journal de la base (journal_modifications), LU seulement (le rôle `porte` n'a que `select` dessus ; il est en ajout seul, écrit par les déclencheurs). */
+/** Limite 9 du mode SQL (30/11/2026) : + le journal de la base (journal_modifications), LU seulement par ce service (jamais dans ECRITURES_DEVISBASE). Le rôle `porte` a aussi insert/update sur la table (les déclencheurs écrivent sous son nom), mais le déclencheur « ajout seul » refuse toute modification. */
 export const LECTURES_DEVISBASE = Object.freeze(['articles_vente', 'familles_articles', 'articles_vente_composants', 'articles_reference', 'articles_vente_references', 'v_prix_achat_article_vente', 'v_prix_achat_article_vente_lignes', 'journal_modifications']);
 export const ECRITURES_DEVISBASE = Object.freeze(['articles_vente', 'familles_articles', 'articles_vente_composants', 'articles_vente_references']);
 /** Les seules fonctions de la base appelées (014). */
@@ -914,6 +914,26 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     return { ligne, code: 'code' in s ? tout.code : courant.code };
   }
 
+  /**
+   * Contrôles d'une modification d'article, SANS écrire (validation de 0.1.0, unités, gardes de l'assistant, liens actifs) : { p } ou { refus }.
+   * Partagés par modifier_article et par l'aperçu de restaurer_article (limite 9 : un aperçu ne dit jamais « OK » pour une écriture qui sera refusée).
+   */
+  async function controlerModificationArticle(lire, ecr, courant, patch, ctx) {
+    const familles = await lireFamilles(lire);
+    const p = await preparerArticle(ecr, familles, patch, courant, lire);
+    if (p.erreurs) return { refus: refus(p.erreurs) };
+    // Fable (PR 3c-2) : un assistant ne transforme pas un article en ouvrage (sans retour, prix d'achat effacé) ; il peut modifier un ouvrage existant.
+    if (estVoieAssistant(ctx.voie) && p.ligne.type === TYPE_COMPOSE && courant.type !== TYPE_COMPOSE) {
+      return { refus: refus({ ['familleId' in patch ? 'familleId' : 'type']: MESSAGE_COMPOSE_ECRAN }) };
+    }
+    // PR 5-2 : un article qui a des liens actifs ne devient ni texte ni ouvrage (refus, rien n'est écrit). Aucune lecture de plus quand le type ne change pas.
+    if ('type' in p.ligne && SANS_PRIX_REEL.includes(p.ligne.type) && p.ligne.type !== courant.type) {
+      const lie = (await lire('articles_vente_references', { colonnes: ['id'], filtres: [['article_vente_id', `eq.${courant.id}`], ['actif', 'is.true']], tri: ['id'], limite: 1 })).lignes.length > 0;
+      if (lie) return { refus: refus({ ['familleId' in patch ? 'familleId' : 'type']: MESSAGE_ARTICLE_LIE }) };
+    }
+    return { p };
+  }
+
   /** Mise à jour d'une ligne avec la garde « modifié entre-temps » ; 0 ligne : relue → conflit ou introuvable. */
   async function modifierAvecGarde(lire, ecr, table, id, attendu, corps, colonnes, cle) {
     const ligne = await ecr.modifier(table, id, attendu, corps, [...colonnes]);
@@ -1003,20 +1023,10 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     async modifier_article(lire, ecr, d, ctx) {
       const courant = await lireArticle(lire, d.id);
       if (!courant) return refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
-      const familles = await lireFamilles(lire);
-      const p = await preparerArticle(ecr, familles, d.patch, courant, lire);
-      if (p.erreurs) return refus(p.erreurs);
-      // Fable (PR 3c-2) : un assistant ne transforme pas un article en ouvrage (sans retour, prix d'achat effacé) ; il peut modifier un ouvrage existant.
-      if (estVoieAssistant(ctx.voie) && p.ligne.type === TYPE_COMPOSE && courant.type !== TYPE_COMPOSE) {
-        return refus({ ['familleId' in d.patch ? 'familleId' : 'type']: MESSAGE_COMPOSE_ECRAN });
-      }
-      // PR 5-2 : un article qui a des liens actifs ne devient ni texte ni ouvrage (refus, rien n'est écrit). Aucune lecture de plus quand le type ne change pas.
-      if ('type' in p.ligne && SANS_PRIX_REEL.includes(p.ligne.type) && p.ligne.type !== courant.type) {
-        const lie = (await lire('articles_vente_references', { colonnes: ['id'], filtres: [['article_vente_id', `eq.${d.id}`], ['actif', 'is.true']], tri: ['id'], limite: 1 })).lignes.length > 0;
-        if (lie) return refus({ ['familleId' in d.patch ? 'familleId' : 'type']: MESSAGE_ARTICLE_LIE });
-      }
-      ctx.code = p.code;
-      return modifierAvecGarde(lire, ecr, 'articles_vente', d.id, d.attendu, p.ligne, COLONNES_ARTICLE, 'article');
+      const c = await controlerModificationArticle(lire, ecr, courant, d.patch, ctx);
+      if (c.refus) return c.refus;
+      ctx.code = c.p.code;
+      return modifierAvecGarde(lire, ecr, 'articles_vente', d.id, d.attendu, c.p.ligne, COLONNES_ARTICLE, 'article');
     },
     async activer_article(lire, ecr, d, ctx) {
       const courant = await lireArticle(lire, d.id);
@@ -1212,7 +1222,13 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       suivant = isoMs(page.at(-1).quand);
       const borne = borneAttendu(suivant);
       if (!suivant || !borne) throw new ErreurDevisBase('base', MESSAGE_SOUCI);
-      const derniere = (await lire('journal_modifications', { colonnes: [...COLONNES_JOURNAL], filtres: [...base, ['quand', `gte.${suivant}`], ['quand', `lt.${borne}`]], tri, limite: LIMITE_MAX })).lignes;
+      // Relue par lots de LIMITE_MAX (boucle par décalage, comme lireParLots) : une transaction en masse (migration) peut écrire plus de 1 000 lignes dans la même milliseconde.
+      const derniere = [];
+      for (let decalage = 0; ; decalage += LIMITE_MAX) {
+        const r = await lire('journal_modifications', { colonnes: [...COLONNES_JOURNAL], filtres: [...base, ['quand', `gte.${suivant}`], ['quand', `lt.${borne}`]], tri, limite: LIMITE_MAX, decalage });
+        derniere.push(...r.lignes);
+        if (r.lignes.length < LIMITE_MAX) break;
+      }
       lignes = [...page.filter((l) => isoMs(l.quand) !== suivant), ...derniere];
     }
     return { ok: true, lignes: lignes.map(ligneJournalRendue).filter(Boolean), fini: suivant === null, avant: suivant };
@@ -1244,7 +1260,16 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     for (const [cle, col] of Object.entries(CHAMPS_ARTICLE_ECRIVABLES)) if (actuel[col] !== avant[col]) patch[cle] = avant[col];
     const actif = actuel.actif !== avant.actif ? { actif: avant.actif } : {};
     const resume = { journalId: String(l.id), articleId: courant.id, patch, ...actif, forcer: change };
-    if (d.apercu !== false) return { ok: true, apercu: true, ...resume };
+    if (d.apercu !== false) {
+      // L'aperçu passe les MÊMES contrôles que l'écriture (lecture seule) : il ne dit jamais « OK » pour une restauration qui sera refusée.
+      if (Object.keys(patch).length) {
+        const e = controlerSaisieArticle(patch);
+        if (Object.keys(e).length) return refus(e);
+        const c = await controlerModificationArticle(lire, ecr, courant, patch, ctx);
+        if (c.refus) return c.refus;
+      }
+      return { ok: true, apercu: true, ...resume };
+    }
     let attendu = isoMs(courant.modifie_le);
     let rendu = null;
     if (Object.keys(patch).length) {

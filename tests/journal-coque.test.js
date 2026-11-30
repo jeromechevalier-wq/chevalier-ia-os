@@ -233,6 +233,11 @@ describe('journal : fusion des sources (limite 9)', () => {
     assert.deepEqual(firestore.appels, [{ curseur: null, taille: 2 }, { curseur: 2, taille: 2 }]);
     assert.deepEqual(lecteur.avis(), []);
   });
+  test('9-5 lignes() rend les lignes triées du plus récent au plus ancien, sources mêlées (sans dépendre du tri de l\'écran)', async () => {
+    const lecteur = creerLecteurJournal({ lireFirestore: fausseSource([fb(1, 59), fb(2, 40)]).lire, autres: [{ nom: 'base', ...fausseSource([sq(1, 50), sq(2, 30)]) }], taille: 5 });
+    await lecteur.charger(true);
+    assert.deepEqual(lecteur.lignes().map((l) => l.id), ['fb-1', 'base-1', 'fb-2', 'base-2']);
+  });
   test('9-12 déclaration : une source se déclare et se retire ; oublierFiltresJournal oublie aussi les sources (déconnexion) ; la coque ne cite aucun module', () => {
     const retirer = declarerSourceJournal('essai', { lire: async () => ({ lignes: [], fini: true }) });
     assert.deepEqual(sourcesJournal().map((s) => s.nom), ['essai']);
@@ -241,6 +246,12 @@ describe('journal : fusion des sources (limite 9)', () => {
     assert.throws(() => declarerSourceJournal('', {}), /mal déclarée/);
     const ecran = lire('js/os/journal.js');
     assert.match(ecran, /export function oublierFiltresJournal\(\) \{ criteres = \{ \.\.\.CRITERES_VIDES \}; oublierSourcesJournal\(\); \}/);
+    // Fable (PR 874) : à la déconnexion, les sources sont oubliées tout de suite (appel direct, pas dans un import() asynchrone).
+    for (const f of ['js/main.js', 'js/os/espace.js']) {
+      const t = lire(f);
+      assert.match(t, /^import \{ oublierSourcesJournal \} from '\.\/(os\/)?sources-journal\.js';$/m, f);
+      assert.match(t, /^\s+oublierSourcesJournal\(\); /m, f);
+    }
     assert.match(ecran, /if \(ligne\.copie\) \{ remplir\(corps, tableauDifferences\(ligne\.copie\)\); return; \}/, 'une ligne qui porte sa copie ne lit pas Firestore');
     for (const f of ['js/os/sources-journal.js', 'js/os/journal.js']) assert.ok(!/devis|articles_vente|devisBase/.test(sansCommentaires(lire(f))), `${f} : aucun nom de module`);
   });

@@ -745,6 +745,19 @@ end $d$;`;
     } finally { espace = 'espace-a'; }
   });
 
+  await verifier('9-11 frontière réelle : plus de 1000 lignes de journal dans la même milliseconde (une seule transaction) sont toutes rendues dans la même page', async () => {
+    // Fable (PR 874) : la relecture de la dernière milliseconde se fait par lots de 1000 jusqu'au bout.
+    admin("begin; set local app.utilisateur = 'lea@exemple.fr'; set local app.espace_id = 'espace-a'; insert into public.articles_vente (libelle, unite, espace_id) select 'Lot journal ' || g, 'u', 'espace-a' from generate_series(1, 1005) g; commit;");
+    const p = ok(await ex({ action: 'lire_journal_catalogue', limite: 1 }));
+    assert.equal(p.lignes.length, 1005, 'les 1005 lignes de la transaction dans la première page');
+    assert.equal(new Set(p.lignes.map((x) => x.id)).size, 1005);
+    assert.ok(p.lignes.every((x) => x.quand === p.lignes[0].quand && x.action === 'insert'));
+    assert.equal(p.avant, p.lignes[0].quand);
+    const suite = ok(await ex({ action: 'lire_journal_catalogue', limite: 200, avant: p.avant }));
+    assert.ok(suite.lignes.every((x) => x.quand < p.avant), 'rien de cette milliseconde n\'est relu');
+    admin("begin; set local app.utilisateur = 'lea@exemple.fr'; set local app.espace_id = 'espace-a'; update public.articles_vente set actif = false where libelle like 'Lot journal %' and espace_id = 'espace-a'; commit;"); // hors des vérifications suivantes (articles inactifs)
+  });
+
   // ———————————————— PR 4 : recherche approchée (pg_trgm), phrase → article, voies d'assistant. M13.8 (drop extension) est la DERNIÈRE vérification du fichier.
   const prises = {};
   await verifier('M13.0 catalogue d\'essai : Prise double (sous-famille), Prise simple (code PD16), Interrupteur double (divers, sans famille), Câble 3G2,5, Prise double ancienne désactivée ; Prise double dans espace-b', async () => {

@@ -75,7 +75,7 @@ export function creerLecteurJournal({ lireFirestore, autres = sourcesJournal(), 
     /** Lignes à montrer (toutes sources), dans l'ordre des dates, sans celles qu'une ligne pas encore chargée pourrait précéder. */
     lignes() {
       const b = borne();
-      return etats.flatMap((s) => s.lignes).filter((l) => b === null || msLigne(l) >= b);
+      return etats.flatMap((s) => s.lignes).filter((l) => b === null || msLigne(l) >= b).sort((x, y) => msLigne(y) - msLigne(x));
     },
     fini: () => !actives().length,
     /** Avis des sources en panne (textes déclarés). */

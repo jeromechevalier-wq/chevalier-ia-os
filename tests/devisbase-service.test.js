@@ -2424,6 +2424,41 @@ describe('L9 journal du catalogue et restauration d\'une fiche (limite 9)', () =
     assert.equal(p2.fini, true);
     assert.equal(p2.avant, null);
   });
+  test('9-11 frontière : plus de 1000 lignes dans la même milliseconde (relue par lots de 1000, rien n\'est coupé)', async () => {
+    // Fable (PR 874) : une seule relecture limitée à 1000 lignes aurait tronqué en silence une milliseconde plus grosse.
+    const meme = Array.from({ length: 2003 }, (_, k) => ligneJ(3000 - k, { quand: Q2 }));
+    const base = fausseBase({ lignesJournal: [ligneJ(5000, { quand: Q1 }), ...meme, ligneJ(1, { quand: Q3 })] });
+    const { executer } = service({ base });
+    const p1 = await executer({ action: 'lire_journal_catalogue', limite: 2 });
+    assert.equal(p1.lignes.length, 1 + 2003);
+    assert.deepEqual(new Set(p1.lignes.slice(1).map((l) => l.id)), new Set(meme.map((l) => l.id)));
+    assert.equal(p1.avant, Q2);
+    assert.equal(base.sqls().filter((x) => x.startsWith('select ') && x.includes('from public."journal_modifications"')).length, 1 + 3, 'la milliseconde Q2 est relue en 3 lots (1000, 1000, 3)');
+    const p2 = await executer({ action: 'lire_journal_catalogue', limite: 2, avant: p1.avant });
+    assert.deepEqual(p2.lignes.map((l) => l.id), ['1']);
+    assert.equal(p2.fini, true);
+  });
+  test('9-7 aperçu : mêmes contrôles que l\'écriture (lecture seule) ; un aperçu ne dit jamais OK pour une restauration qui sera refusée', async () => {
+    // Assistant : l'article ne repasse pas en ouvrage, même en aperçu.
+    const b1 = fausseBase({
+      articles: [articleDe(A1, { type: 'type01', famille_id: F1 })],
+      lignesJournal: [ligneJ(9, { avant: copieArticle({ type: 'compose', famille_id: FO }), apres: copieArticle({ type: 'type01', famille_id: F1 }) })],
+    });
+    const r1 = await service({ base: b1 }).executer({ action: 'restaurer_article', journalId: '9' }, { voie: 'assistant_claude', email: EMAIL });
+    assert.deepEqual(r1, { ok: false, erreurs: { familleId: MESSAGE_COMPOSE_ECRAN } });
+    assert.equal(ecritures(b1).length, 0);
+    // Écran : un article lié à des articles internes ne redevient pas texte, même en aperçu.
+    const b2 = fausseBase({
+      articles: [articleDe(A1, { type: 'type01', famille_id: F1 })],
+      liens: [{ id: uuid(40), article_vente_id: A1, article_reference_id: uuid(41), quantite_vente_par_reference: 1, actif: true, modifie_le: T0, espace_id: ESPACE, par_ou: 'ecran' }],
+      lignesJournal: [ligneJ(10, { avant: copieArticle({ type: 'texte', famille_id: F2 }), apres: copieArticle({ type: 'type01', famille_id: F1 }) })],
+    });
+    const r2 = await service({ base: b2 }).executer({ action: 'restaurer_article', journalId: '10' });
+    assert.deepEqual(r2, { ok: false, erreurs: { familleId: MESSAGE_ARTICLE_LIE } });
+    assert.equal(ecritures(b2).length, 0);
+    // Même chose avec apercu: false : la réponse est identique.
+    assert.deepEqual(await service({ base: b2 }).executer({ action: 'restaurer_article', journalId: '10', apercu: false }), r2);
+  });
   test('9-10 voie n8n (ou inconnue) : lire_journal_catalogue et restaurer_article refusés par la porte, base jamais ouverte', async () => {
     for (const voie of ['n8n', 'navigateur_faux', undefined]) {
       const { executer, base } = scenarioPrix();
