@@ -55,7 +55,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'verifier-iban', iban: x.iban },
     'aria-label': `${LIBELLE_FENETRE} : IBAN ${masquerIban(x.iban)}`, onclick: () => { void verifierIban(fo, x); },
   }, icone('phone', { taille: 16 }), LIBELLE_FENETRE);
-  /** Réponse 1 de Jérôme (30/11/2026) : « L'IBAN est faux » sur l'IBAN vérifié montré, une seule fois, dans le détail de la ligne IBAN ; la fenêtre s'ouvre sur sa question. */
+  /** Réponse 1 de Jérôme (30/11/2026) : « L'IBAN est faux » sur chaque IBAN vérifié, une seule fois par IBAN, dans le détail de la ligne IBAN ; la fenêtre s'ouvre sur sa question. */
   const boutonFaux = (fo, x) => h('button', {
     type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'iban-faux-fiche', iban: x.iban },
     'aria-label': `${LIBELLE_FAUX} : IBAN ${masquerIban(x.iban)}`, onclick: () => { void verifierIban(fo, x, 'faux'); },
@@ -106,8 +106,9 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const liste = h('ul', { class: 'af-liste-ibans', hidden: true, dataset: { role: 'ibans-fournisseur' } }, autresIbans(fo).map((x) => h('li', { dataset: { iban: x.iban, etat: x.etat } },
       h('span', { class: 'af-iban' }, masquerIban(x.iban)), pastilleIban(x.etat),
       x.raison && x.etat !== 'verifie' ? h('span', { class: 'aide', dataset: { role: 'raison' } }, x.raison) : null,
-      h('span', { class: 'aide' }, dateIban(x)), mentionSaisi(x))));
-    const aFaire = ibanDuBouton(fo);
+      h('span', { class: 'aide' }, dateIban(x)), mentionSaisi(x),
+      x.etat === 'verifie' ? boutonFaux(fo, x) : null))); // relecture Fable PR 865 (N1) : chaque IBAN vérifié garde « L'IBAN est faux »
+    const aFaire = ibanDuBouton(fo, donnees().gestesIban().possibilites); // B1 : un IBAN où un geste est possible (règles de la fenêtre, drapeau Supabase)
     const actions = [
       aFaire ? boutonVerifier(fo, aFaire) : null,
       peut ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'ajouter-agence' }, onclick: () => { void fenetreAgence(fo, null); } }, icone('plus', { taille: 16 }), 'Agence') : null,

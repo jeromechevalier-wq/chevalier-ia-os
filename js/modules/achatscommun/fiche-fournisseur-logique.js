@@ -5,7 +5,7 @@ import { etatIban, normaliserIban } from '../achatsfactures/controles.js';
 import { dateFr } from './dates.js';
 import { champSousCadenas, cadenasFerme } from './cles-metier.js';
 import { etatAvecBase, etatBaseConnu } from './ibans-saisis.js';
-import { aVerifier, nomVerifieAilleurs } from './gestes-iban.js';
+import { aVerifier, nomVerifieAilleurs, possibilites, cibleIban } from './gestes-iban.js';
 
 const FUSEAU = 'Europe/Paris';
 const JOUR_MS = 24 * 3600 * 1000;
@@ -306,16 +306,21 @@ export function saisieSelonModeEmploi(mode, objet, lignes, saisie) {
 /**
  * (a) L'IBAN que vise LE bouton « J'ai vérifié / J'ai appelé » de la fiche (rangée du bas) : le premier IBAN « à vérifier » ou « suspect » de `fo.ibans`
  * (déjà rangés du plus à risque au moins risqué), ou null : tous « vérifié », « faux » ou « ancien », aucun IBAN, ou IBAN non lus → pas de bouton.
+ * Relecture Fable PR 865 (B1) : le premier IBAN « à risque » sur lequel AU MOINS UN geste est possible (`possibles(cible)`, les règles de la fenêtre, avec le drapeau
+ * Supabase : passer `gestes.possibilites`) ; un IBAN illisible, ou vu seulement sur une facture refusée chez Supabase, ne cache plus un IBAN vérifiable.
+ * À défaut (aucun geste possible nulle part), le premier IBAN « à risque » : la fenêtre dit pourquoi.
  */
-export function ibanDuBouton(fo) {
+export function ibanDuBouton(fo, possibles = (cible) => possibilites(cible)) {
   if (!fo?.ibansLus) return null;
-  return (fo.ibans ?? []).find((x) => aVerifier(x.etat)) ?? null;
+  const risques = (fo.ibans ?? []).filter((x) => aVerifier(x.etat));
+  const utile = risques.find((x) => { const p = possibles(cibleIban(fo, x)); return p?.exact?.ok === true || p?.faux?.ok === true; });
+  return utile ?? risques[0] ?? null;
 }
 /**
  * Réponse 1 de Jérôme (30/11/2026) : « L'IBAN est faux » sur un IBAN DÉJÀ VÉRIFIÉ reste possible depuis la fiche, une seule fois, dans le détail de la ligne IBAN :
  * l'IBAN montré quand il est vérifié, sinon null.
  */
-export function ibanFauxDeLaFiche(fo) {
+export function ibanFauxDeLaFiche(fo) { // l'IBAN montré ; les autres IBAN vérifiés ont le leur sur leur ligne du détail (relecture Fable PR 865, N1)
   if (!fo?.ibansLus || fo.montre?.etat !== 'verifie') return null;
   return fo.montre;
 }
