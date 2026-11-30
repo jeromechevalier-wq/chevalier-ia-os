@@ -6,7 +6,7 @@ import { rendreEcran } from './ecran.js';
 import { reglagesExportTableauAchats, fichierSauvegarde } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { lirePrix } from './donnees.js';
-import { CLE_COMPTEUR_HAUSSES, FILTRE_HAUSSES, compteurHausses } from './hausses-nouvelles.js';
+import { CLE_COMPTEUR_HAUSSES, FILTRE_HAUSSES, compteurHausses, lirePrixPourMenu } from './hausses-nouvelles.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -55,7 +55,7 @@ export function afficher(conteneur, segs, { compte = null } = {}) {
 /** Compteur du menu par métiers (A21) : nouvelles hausses depuis la dernière visite de ce compte, ou null (lecture incomplète). Une erreur de lecture est levée. */
 export async function lireCompteurMenu(cle, { compte = null } = {}) {
   if (cle !== CLE_COMPTEUR_HAUSSES) return null;
-  return compteurHausses(await lirePrix(), compte?.uid ?? null);
+  return compteurHausses(await lirePrixPourMenu(lirePrix), compte?.uid ?? null); // lecture reprise par l'écran s'il s'ouvre dans la minute
 }
 
 /** Pas de recherche globale pour ce module. */

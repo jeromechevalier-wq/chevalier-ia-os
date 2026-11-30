@@ -4,7 +4,7 @@
 import { h, icone, remplir, vider, toast, iconeInfo } from '../../os/ui.js';
 import { lien, remplacerAdresse } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
-import { CLE_COMPTEUR_HAUSSES, ROUTE_TABLEAU, haussesActuelles, noterVisite } from './hausses-nouvelles.js';
+import { CLE_COMPTEUR_HAUSSES, ROUTE_TABLEAU, haussesActuelles, noterVisite, lirePrixPourEcran } from './hausses-nouvelles.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
@@ -18,7 +18,7 @@ import { rendrePrix } from './onglet-prix.js';
 import { rendreLignes } from './onglet-lignes.js';
 import { rendreFournisseurs } from './onglet-fournisseurs.js';
 
-export const TITRE = 'Tableau de bord 2';
+export const TITRE = 'Tableau de bord'; // même mot que l'entrée du menu Achats (rubrique Pilotage, js/os/registre.js), 30/11/2026
 // 30/11/2026 (Jérôme) : texte de l'icône ⓘ du titre, court (20 mots au plus).
 export const EXPLICATION = 'Tes chiffres d’achats et de chantiers, tirés de tes factures. Ici, tu regardes seulement : rien n’est modifié.';
 export const AIDE = 'Les tableaux de bord de tes achats et de tes chantiers, lus dans la base.';
@@ -50,7 +50,7 @@ const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-sect
  * Monte l'écran dans `conteneur` et rend la fonction d'arrêt. `lire*`, `verifier` et `chargerEcharts` se remplacent dans les tests.
  */
 /** `hausses` (A21) : ouvert depuis « Hausses de prix » du menu (adresse tableau/hausses) : onglet « Prix et hausses », « Hausses seulement » coché. `uid` : compte (date de visite). */
-export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, uid = null } = {}) {
+export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = () => lirePrixPourEcran(lirePrix), lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, uid = null } = {}) {
   const page = h('div', { class: 'page page-liste page-tableauachats', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);

@@ -142,3 +142,29 @@ test('1 le nombre « Factures à contrôler » et la bulle du village partagent 
   assert.equal(await lireAExaminerPartage(lire, horloge), 12);
   assert.equal(appels, 4);
 });
+
+test('3 la lecture des prix faite par le menu est reprise UNE fois par l\'écran dans la minute ; ensuite, ou si elle a échoué, l\'écran relit', async () => {
+  const { lirePrixPourMenu, lirePrixPourEcran, GARDE_PRIX_MENU } = await import('../js/modules/tableauachats/hausses-nouvelles.js');
+  let t = 0; const horloge = () => t; let lectures = 0;
+  const lire = async () => { lectures += 1; return { lignes: [], n: lectures }; };
+  await lirePrixPourMenu(lire, horloge);
+  assert.equal((await lirePrixPourEcran(lire, horloge)).n, 1); // reprise
+  assert.equal((await lirePrixPourEcran(lire, horloge)).n, 2); // une seule fois
+  await lirePrixPourMenu(lire, horloge);
+  t += GARDE_PRIX_MENU;
+  assert.equal((await lirePrixPourEcran(lire, horloge)).n, 4); // trop ancienne : relue
+  await assert.rejects(lirePrixPourMenu(async () => { throw new Error('panne'); }, horloge));
+  assert.equal((await lirePrixPourEcran(lire, horloge)).n, 5); // la panne du menu n'est jamais donnée à l'écran
+});
+
+test('3 après une décision, le nombre « Factures à contrôler » est relu (lecture neuve) et annoncé ; une lecture en échec n\'annonce rien', async () => {
+  const { relireApresDecision, lireAExaminerPartage, CLE_COMPTEUR_FACTURES } = await import('../js/modules/achatsfactures/compteur-menu.js');
+  const annonces = [];
+  const annoncer = (cle, n) => annonces.push([cle, n]);
+  await lireAExaminerPartage(async () => 5); // lecture gardée 5 s
+  await relireApresDecision(async () => 4, annoncer);
+  assert.deepEqual(annonces, [[CLE_COMPTEUR_FACTURES, 4]]);
+  await relireApresDecision(async () => { throw new Error('panne'); }, annoncer);
+  await relireApresDecision(async () => null, annoncer);
+  assert.equal(annonces.length, 1);
+});

@@ -75,6 +75,11 @@ async function poserBase(page, options = {}) {
 const menu = (page) => page.locator('.menu .menu-groupe[data-bloc="achats"]');
 const entree = (page, chemin) => page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`);
 const compteur = (page, chemin) => entree(page, chemin).locator('[data-role="compteur-menu"]');
+/** Après qu'un écran a éteint le filtre de son adresse : l'entrée sans filtre est allumée, le raccourci ne l'est plus (relecture Fable de la PR 875). */
+async function allumee(page, sansFiltre, raccourci) {
+  await expect(entree(page, sansFiltre)).toHaveAttribute('aria-current', 'page');
+  await expect(entree(page, raccourci)).not.toHaveAttribute('aria-current', 'page');
+}
 async function ouvrirMenu(page, { elargir = true } = {}) {
   if (estTelephone(page)) { if (!(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); return; }
   // Ordinateur : menu élargi (titres et mots visibles, comme le dessin) ; le menu replié est vérifié à part (test 5).
@@ -137,8 +142,20 @@ test('1 « Factures à contrôler » : nombre jaune des factures à examiner ; l
   await pastille.getByRole('button', { name: /Retirer le filtre/ }).click();
   await expect(pastille).toHaveCount(0);
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
+  await allumee(page, 'achatsfactures/liste', 'achatsfactures/liste/a-examiner');
+  // le raccourci rallume le filtre (le menu n'est pas resté sur l'ancienne adresse)
+  await ouvrirMenu(page);
+  await entree(page, 'achatsfactures/liste/a-examiner').click();
+  await expect(page).toHaveURL(/#\/achatsfactures\/liste\/a-examiner$/);
+  await expect(pastille).toBeVisible();
+  if (estTelephone(page)) await page.keyboard.press('Escape');
+  await pastille.getByRole('button', { name: /Retirer le filtre/ }).click();
+  await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
+  // Retour arrière : une entrée d'historique par clic du menu, jamais une de plus pour la pastille (l'entrée remplacée garde l'adresse sans filtre).
   await page.goBack();
-  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste$/); // pas d'entrée d'historique en plus
+  await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste$/);
 });
 
 test('1 une adresse avec filtre collée dans un autre onglet ouvre le même état', async ({ page }) => {
@@ -179,6 +196,7 @@ test('3 « Hausses de prix » : nouvelles hausses depuis la dernière visite ; l
   if (estTelephone(page)) await page.keyboard.press('Escape');
   await page.locator('[data-role="hausses"]').uncheck();
   await expect(page).toHaveURL(/#\/tableauachats\/tableau$/);
+  await allumee(page, 'tableauachats/tableau', 'tableauachats/tableau/hausses');
   await page.reload();
   await expect(page.locator('.coquille')).toBeVisible();
   await ouvrirMenu(page);
@@ -200,6 +218,7 @@ test('4 « Articles à grouper » : nombre gris des suggestions de l\'IA ; le cl
   await page.locator('[data-filtre="suggere"]').click();
   await expect(page.locator('[data-filtre="suggere"]')).toHaveAttribute('aria-pressed', 'false');
   await expect(page).toHaveURL(/#\/achatsarticles\/liste$/);
+  await allumee(page, 'achatsarticles/liste', 'achatsarticles/liste/suggestions');
 });
 
 test('10 nombre 0 = coche verte (jamais « 0 ») ; lecture en échec = rien du tout (ni 0, ni ✓)', async ({ page }, info) => {

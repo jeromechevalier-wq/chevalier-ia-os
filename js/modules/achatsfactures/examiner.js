@@ -7,6 +7,9 @@ import { lien } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
 import { annoncer } from '../../os/bonnes-nouvelles.js';
+import { annoncerCompteur } from '../../os/badges.js';
+import { relireApresDecision } from './compteur-menu.js';
+import { creerDonnees } from './donnees.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
@@ -357,8 +360,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   // ------------------------------------------------------------ actions (écritures par la couche des actions ; la page est relue après)
   /** Acceptation ou refus réussi : dans la pile, on passe à la facture suivante (aucune relecture) ; sinon la page est relue. */
+  /** A21 : le nombre « Factures à contrôler » du menu suit chaque écriture réussie de la page (jamais attendu, jamais bloquant). */
+  const majCompteurMenu = () => { void relireApresDecision(() => creerDonnees({ client: clientBase, actions: actionsBase }).compterFacturesAValider(), annoncerCompteur); };
+
   async function decisionFaite(message, decision, ecrit) {
     if (!surDecision) { await apresEcriture(message, ecrit); return; }
+    majCompteurMenu(); // dans la pile (la page est remplacée par la suivante, apresEcriture n'est pas appelé)
     erreurDecision = '';
     if (!vivant) { poserOccupe(false); return; }
     poserOccupe(true); majDecision(); // la pile remplace cette page par la facture suivante : les boutons restent éteints d'ici là (jamais deux décisions sur la même facture)
@@ -367,6 +374,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   /** Écriture réussie. `ecrit` (A30) = { attendu, corriger } : la page montre TOUT DE SUITE ce que le serveur a confirmé, puis relit la facture (voir `charger`). */
   async function apresEcriture(message, ecrit = null) {
+    majCompteurMenu();
     poserOccupe(false); erreurDecision = '';
     if (ecrit && d && vivant) { d = { ...d, f: ecrit.corriger(d.f) }; rendre(); }
     await charger(true, ecrit);

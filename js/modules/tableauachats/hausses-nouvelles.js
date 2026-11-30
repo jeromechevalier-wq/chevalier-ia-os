@@ -42,3 +42,23 @@ export function compteurHausses(donnees, uid, jour) {
   if (!donnees || donnees.tronque) return null;
   return nombreNouvelles(haussesActuelles(donnees, jour), lireVisite(uid));
 }
+
+/**
+ * Lecture des prix partagée entre le compteur « Hausses de prix » du menu Achats (A21) et l'écran (onglets Prix, Lignes, Fournisseurs) : le menu lit une fois à son
+ * affichage ; si l'écran demande les prix dans la minute qui suit, il reprend CETTE lecture au lieu d'en refaire une (une seule fois : ensuite il relit normalement).
+ * Si la lecture du menu échoue, l'écran relit lui-même. Les vues sont lues en entier, comme avant (le compteur suit les mêmes règles que l'onglet).
+ */
+export const GARDE_PRIX_MENU = 60000;
+let lectureDuMenu = null;
+export function lirePrixPourMenu(lire, maintenant = Date.now) {
+  const promesse = Promise.resolve().then(lire);
+  lectureDuMenu = { promesse, le: maintenant(), lire };
+  promesse.catch(() => { if (lectureDuMenu?.promesse === promesse) lectureDuMenu = null; });
+  return promesse;
+}
+export function lirePrixPourEcran(lire, maintenant = Date.now) {
+  const l = lectureDuMenu;
+  lectureDuMenu = null;
+  if (l && maintenant() - l.le < GARDE_PRIX_MENU) return l.promesse.catch(() => lire());
+  return lire();
+}

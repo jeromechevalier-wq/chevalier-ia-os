@@ -20,7 +20,7 @@ const MODULES = [
   { id: 'achatschantiers', route: 'achatschantiers/liste', menu: 'Chantiers', titre: 'Chantiers' },
   { id: 'achatsarticles', route: 'achatsarticles/liste', menu: 'Tous les articles', titre: 'Articles' },
   { id: 'achatsfactures', route: 'achatsfactures/liste', menu: 'Toutes les factures', titre: 'Factures' },
-  { id: 'tableauachats', route: 'tableauachats/tableau', menu: 'Tableau de bord', titre: 'Tableau de bord 2' },
+  { id: 'tableauachats', route: 'tableauachats/tableau', menu: 'Tableau de bord', titre: 'Tableau de bord' },
 ];
 const MENU_ACHATS = ['Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Articles à grouper', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord'];
 // Plus aucune coquille : chaque module Achats a son écran et son propre fichier de tests ; ce fichier ne garde que ce que les modules ont en commun (menu, accès, Réglages).

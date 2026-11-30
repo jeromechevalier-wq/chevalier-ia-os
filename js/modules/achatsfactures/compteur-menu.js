@@ -27,3 +27,13 @@ export function lireAExaminerPartage(lire, maintenant = Date.now) {
   p.then(() => { if (lectureEnCours === p) lectureFinie = maintenant(); }, () => { if (lectureEnCours === p) lectureEnCours = null; });
   return p;
 }
+
+/**
+ * Après une décision (accepter, refuser, rouvrir, archiver… depuis Examiner ou la pile) : le nombre jaune « Factures à contrôler » du menu est relu tout de suite
+ * (lecture neuve, la lecture partagée est oubliée) puis annoncé. Une lecture en échec ne change rien (jamais un faux nombre). `annoncer` = annoncerCompteur de la coque.
+ */
+export function relireApresDecision(lire, annoncer) {
+  lectureEnCours = null;
+  lectureFinie = 0;
+  return lireAExaminerPartage(lire).then((n) => { if (Number.isInteger(n) && n >= 0) annoncer(CLE_COMPTEUR_FACTURES, n); }, () => {});
+}
