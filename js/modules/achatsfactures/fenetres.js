@@ -70,7 +70,7 @@ export function fenetreMotif({ titre, consigne, libelle, style = 'principal', te
 // ------------------------------------------------------------------ A80 : IBAN déclaré faux ailleurs (proposition A du dessin validé le 30/11/2026)
 export const TITRE_IBAN_FAUX_AILLEURS = 'IBAN déclaré faux ailleurs';
 export const TEXTE_IBAN_FAUX_AILLEURS = 'Cet IBAN a été déclaré faux pour un autre fournisseur. Si tu paies dessus, l’argent peut partir chez un fraudeur.';
-export const QUESTION_IBAN_FAUX_AILLEURS = 'As-tu appelé le fournisseur sur un numéro que tu connais déjà ?';
+export const QUESTION_IBAN_FAUX_AILLEURS = 'As-tu appelé le fournisseur sur un numéro que tu connais déjà\u00a0?'; // espace insécable : le « ? » ne passe jamais seul à la ligne
 export const LIBELLE_OUI_IBAN_FAUX_AILLEURS = 'Oui, j’ai vérifié : accepter';
 /** Fenêtre rouge ouverte au clic sur « Accepter malgré les alertes » quand l'IBAN de la facture a été déclaré faux pour un autre fournisseur (règle de la base, 041).
  *  Rend true (« Oui, j'ai vérifié : accepter ») ou false (« Annuler », la croix, Échap : rien n'est envoyé). Aucune écriture ici. */

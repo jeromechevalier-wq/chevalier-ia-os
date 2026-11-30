@@ -823,7 +823,7 @@ test('A80-9 IBAN faux chez un autre fournisseur : contrôle rouge daté, fenêtr
   const fenetre = page.getByRole('dialog', { name: /IBAN déclaré faux ailleurs/ });
   await expect(fenetre).toBeVisible();
   await expect(fenetre).toContainText('Cet IBAN a été déclaré faux pour un autre fournisseur. Si tu paies dessus, l’argent peut partir chez un fraudeur.');
-  await expect(fenetre).toContainText('As-tu appelé le fournisseur sur un numéro que tu connais déjà ?');
+  await expect(fenetre).toContainText('As-tu appelé le fournisseur sur un numéro que tu connais déjà\u00a0?');
   await expect(fenetre.getByRole('button', { name: 'Annuler' })).toBeVisible();
   await expect(fenetre.getByRole('button', { name: 'Oui, j’ai vérifié : accepter' })).toBeVisible();
   // Relecture Fable N2 : le focus est sur « Annuler » ; Entrée juste après l'ouverture n'accepte pas.
