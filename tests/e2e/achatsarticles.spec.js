@@ -1750,9 +1750,14 @@ test('1 2 3 4 5 6 groupe de 3 : « Groupe : <article interne> », une couleur et
   expect(await fenetre(page).locator('.dg-lignes > li').evaluateAll((l) => l.map((x) => `${x.dataset.article}:${x.querySelector('[data-role="lettre"]').textContent}`))).toEqual(['a1:A', 'a2:B', 'a8:C']);
   await expect(carteFenetre(page, 'a1')).toContainText('Réf. PL27 · « Planche sapin 27 mm »');
   await expect(carteFenetre(page, 'a1').locator('[data-role="depense"]')).toContainText('315 €');
-  await expect(carteFenetre(page, 'a1').locator('[data-role="premier"]')).toContainText('10,00');
-  await expect(carteFenetre(page, 'a1').locator('[data-role="dernier"]')).toContainText('11,00');
+  await expect(carteFenetre(page, 'a1').locator('[data-role="premier"]')).toContainText('10,00 €/u');
+  await expect(carteFenetre(page, 'a1').locator('[data-role="dernier"]')).toContainText('11,00 €/u');
   await expect(carteFenetre(page, 'a1').locator('[data-role="variation"]')).toContainText('+10');
+  await expect(carteFenetre(page, 'a2').locator('[data-role="dernier"]')).toContainText('10,00 €/u');
+  // « Le moins cher » et la bande « Écart » suivent la case « Dernier » : B (10 €) est le moins cher, A et C plus chers (C : 12,50 €).
+  await expect(carteFenetre(page, 'a2')).toContainText('Le moins cher');
+  await expect(carteFenetre(page, 'a1')).not.toContainText('Le moins cher');
+  await expect(fenetre(page)).toContainText('Écart entre le moins cher et le plus cher : 2,50 € par u, soit 25,0 %');
   await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,B,C');
   await expect(courbeFenetre(page).locator('[data-role="note-100"]')).toContainText('100 % = B (Fer et Fils), le moins cher des premiers prix : 9,00');
   await expect(courbeFenetre(page)).toContainText('Prix sur 12 mois, base 100');

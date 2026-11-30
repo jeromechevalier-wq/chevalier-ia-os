@@ -9,6 +9,7 @@ import { formater } from './formats.js';
 import { triSuivant } from './tri.js';
 import { TRI_GROUPES_DEFAUT, achatsDe, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerGroupes, filtrerLignesPrix, groupesPrix, lettreArticle, pontDe, seriesGroupe, trierGroupes, variationNulle } from './prix.js';
 import { fichierArticles } from './csv.js';
+import { chiffresCourbe, fenetre12Mois } from '../achatscommun/courbe-prix.js';
 import { TEXTE_DECOCHER_CACHE, chiffresArticle, ligneReference, teteArticle, zoneCourbe } from '../achatscommun/courbe-groupe.js';
 
 const COLONNES = [
@@ -47,6 +48,8 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer }) {
   const achats = g.articles.flatMap((a) => achatsDe(lignes, a.article_fournisseur_id)).sort((x, y) => y.date_prix.localeCompare(x.date_prix) || x.ligne_id.localeCompare(y.ligne_id));
   const lettreDe = new Map(g.articles.map((a, i) => [a.article_fournisseur_id, lettreArticle(i)]));
   const series = seriesGroupe(achats, g.articles);
+  // Premier, Dernier et Variation des cartes = ceux de la courbe (même prix en unité de référence, même fenêtre de 12 mois).
+  const fenetre = fenetre12Mois();
   const courbe = zoneCourbe({ charger: ctx.chargerEcharts });
   ctx.graphiques.push({ dispose: () => courbe.liberer() });
   const rapproche = g.articles.some((a) => a.rapproche);
@@ -59,7 +62,7 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer }) {
     const carteLi = h('li', { class: `ta-prix-carte${cache ? ' cg-cache' : ''}`, dataset: { article: a.article_fournisseur_id } },
       h('label', { class: 'ta-prix-carte-tete' }, teteArticle({ coche, index: i, lettre: lettreArticle(i), fournisseur: a.fournisseur })),
       ligneReference(a.reference_fournisseur, null),
-      chiffresArticle(a), signaux(a));
+      chiffresArticle({ depense: a.depense, ...(chiffresCourbe(series[i], fenetre) ?? { prix_premier: null, prix_dernier: null, variation_pct: null }) }), signaux(a));
     return carteLi;
   });
   const masquesActuels = () => g.articles.filter((a, i) => !cartes[i].querySelector('input').checked).map((a) => a.article_fournisseur_id);

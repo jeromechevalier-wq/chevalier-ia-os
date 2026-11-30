@@ -17,7 +17,7 @@
 // La fenêtre est construite UNE fois ; `actualiser()` met à jour les textes, les états grisés et les libellés sans refaire les champs (le focus ne saute jamais).
 import { h, icone, dialogue } from '../../os/ui.js';
 import {
-  confirmationPrete, executerEnSerie, memeNom, messageErreur, nomPropre, normaliserUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
+  confirmationPrete, executerEnSerie, prixRamene, verifierCoefficient, memeNom, messageErreur, nomPropre, normaliserUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
   verifierNomReferenceGroupe, verifierNouvelleReference,
 } from './logique.js';
 import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, relectureApresEchec, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
@@ -28,11 +28,11 @@ import {
 } from './association.js';
 import { ecritValides } from './relecture.js';
 import { villesParArticle } from './association.js';
-import { chiffresPrix, fenetre12Mois, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';
+import { chiffresCourbe, chiffresPrix, fenetre12Mois, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';
 import { chiffresArticle, teteArticle, varCouleur, zoneCourbe } from '../achatscommun/courbe-groupe.js';
 
 let compteur = 0;
-const SANS_CHIFFRES = Object.freeze({ depense: null, prix_premier: null, prix_dernier: null, variation_pct: null });
+const SANS_COURBE = Object.freeze({ prix_premier: null, prix_dernier: null, variation_pct: null, unite: '' });
 /** Attente avant le second essai d'une lecture de l'ouverture (relecture de la liste, villes d'achat). */
 export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
 
@@ -156,7 +156,10 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   function calculer() {
     const refId = reference?.id ?? idCree;
     const etat = etatAssociation(photo, saisies, faits, vus, refId ?? null);
-    const comparaison = villes === 'erreur' ? null : comparerPrix(photo, saisies);
+    // Le badge « Le moins cher » et la bande « Écart » comparent le MÊME dernier prix que la carte (dernier jour d'achat sur 12 mois, ramené par le coefficient tapé) ;
+    // sans achat sur 12 mois (ou avant la lecture des prix), le dernier prix connu de la liste, comme avant.
+    const derniersNets = prix && prix !== 'erreur' ? new Map([...prix.chiffres].map(([id, ch]) => [id, ch.prix_dernier])) : null;
+    const comparaison = villes === 'erreur' ? null : comparerPrix(photo, saisies, derniersNets);
     const erreurNom = vocabulaireAssociation(verifierNomReferenceGroupe(nom));
     const nomPris = nomRefuse !== null && memeNom(nomRefuse, nom);
     // Création : nom déjà porté par un article interne qui a des articles = refusé ; porté par un article interne sans article = réutilisé (son unité fait foi).
@@ -167,6 +170,11 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const problemeCreation = vocabulaireAssociation(verifNouvelle?.erreur ?? (existantePrise ? TEXTE_NOM_DEJA_PRIS : null));
     const uniteRef = reference?.unite_reference ?? existante?.unite_reference ?? (idCree ? refs.find((r) => r.id === idCree)?.unite_reference : undefined) ?? unite.trim();
     const uniteEditable = !reference && !idCree && !existante && !depuisCreation.commune;
+    // D16 : courbes et chiffres des cartes au prix ramené par le coefficient TAPÉ (prix net × coefficient, la formule de la base et de « prixRamene »), en unité de l'article interne.
+    const series = prix && prix !== 'erreur' ? seriesGroupe(prix.lignes, prix.ordre.map((id) => {
+      const x = lignes.get(id).x;
+      return { article_fournisseur_id: id, fournisseur: x.fournisseur, unite: x.article.unite, unite_reference: uniteRef, coefficient: coefficientTape(id) };
+    })) : null;
     const ajoutAGroupeValide = photo.some((x) => estLienValide(x, refId ?? null)) && photo.some((x) => !estMembre(x, refId ?? null) && saisies[x.article.id]?.coche);
     const sortie = etat.sortants.length > 0;
     const confirmationRequise = sortie || (!etat.defaite && (etat.coefficientsChanges.length > 0 || ajoutAGroupeValide));
@@ -180,7 +188,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const texteValidation = etat.defaite ? '' : etat.coefficientsChanges.length > 1 ? TEXTE_CORRECTION_PRIX_PLURIEL : etat.coefficientsChanges.length === 1 ? TEXTE_CORRECTION_PRIX : ajoutAGroupeValide ? TEXTE_AJOUT_A_ASSOCIATION_VALIDEE : '';
     // A75 (point 7) : l'encadré commence par le résultat final (« Après « Enregistrer » : groupe de N. »), puis le détail d'avant, inchangé.
     const texteConfirmation = [sortie ? texteResultatEnregistrement(etat) : '', sortie ? texteConfirmationEnregistrement(etat.sortants, etat.defaite, etat.defaite ? 0 : etat.aEnvoyer.filter((a) => a.suggestion).length) : '', texteValidation].filter(Boolean).join(' ');
-    return { refId, etat, comparaison, erreurNom, nomPris, verifNouvelle, existante, nbExistante, existantePrise, problemeCreation, uniteRef, uniteEditable, sortie, confirmationRequise, enConfirmation, pret, rienAEcrire, peutEnregistrer, texteConfirmation };
+    return { refId, etat, comparaison, series, erreurNom, nomPris, verifNouvelle, existante, nbExistante, existantePrise, problemeCreation, uniteRef, uniteEditable, sortie, confirmationRequise, enConfirmation, pret, rienAEcrire, peutEnregistrer, texteConfirmation };
   }
 
   // ---------------------------------------------------------------- affichage
@@ -226,10 +234,14 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       l.effet.textContent = ef ? ef.texte : '';
       if (ef) l.effet.dataset.effet = ef.sorte; else delete l.effet.dataset.effet;
       // D16 : les chiffres sur 12 mois (« … » pendant la lecture) ; le dernier prix connu de la liste sert tant que les prix ne sont pas lus, ou s'ils sont illisibles.
-      const secours = l.x.stats.dernierPrix;
-      const ch = prix && prix !== 'erreur' ? prix.chiffres.get(id) ?? null : null;
-      // Pendant la lecture : « … » ; lus (ou illisibles) mais sans achat sur 12 mois : « — ».
-      if (lirePrix) l.chiffres.replaceChildren(chiffresArticle(prix === null ? null : ch ?? SANS_CHIFFRES, { dernierDeSecours: secours }));
+      // Secours : le dernier prix de la liste, ramené par le coefficient tapé comme la courbe (sinon le prix net, dans l'unité de l'article).
+      const k = coefficientTape(id);
+      const secours = k === null ? { prix: l.x.stats.dernierPrix, unite: l.x.article.unite ?? '' } : { prix: prixRamene(l.x.stats.dernierPrix, k), unite: c.uniteRef ?? '' };
+      const net = prix && prix !== 'erreur' ? prix.chiffres.get(id) ?? null : null;
+      const serie = c.series?.find((x) => x.id === id) ?? null;
+      const cartes = prix === null ? null : { depense: net?.depense ?? null, ...(chiffresCourbe(serie, fenetre12Mois()) ?? SANS_COURBE) };
+      // Pendant la lecture : « … » ; lus (ou illisibles) mais sans achat sur 12 mois : « — » (le dernier prix de secours dans « Dernier »).
+      if (lirePrix) l.chiffres.replaceChildren(chiffresArticle(cartes, { dernierDeSecours: secours }));
       l.blocCoef.replaceChildren(...[fait ? null : l.etiquetteCoef].filter(Boolean));
       l.blocCoef.hidden = fait;
       l.coef.disabled = enCours || !s.coche;
@@ -240,7 +252,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     }
 
     // D16 : la courbe suit les cases (décocher retire la courbe et recalcule le 100, sans rien enregistrer).
-    if (prix && prix !== 'erreur') courbe.dessiner(prix.series, photo.filter((x) => !(saisies[x.article.id] ?? { coche: true }).coche).map((x) => x.article.id));
+    if (c.series) courbe.dessiner(c.series, photo.filter((x) => !(saisies[x.article.id] ?? { coche: true }).coche).map((x) => x.article.id));
     blocComparaison.hidden = !comparaison;
     blocComparaison.textContent = comparaison ? texteComparaison(comparaison, c.uniteRef) : '';
     blocVilles.hidden = villes !== 'erreur';
@@ -407,8 +419,12 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const dedans = l.filter((x) => x.date_prix >= f.du && x.date_prix <= f.au);
     const chiffres = new Map(photo.map((x) => [x.article.id, chiffresPrix(dedans.filter((y) => y.article_fournisseur_id === x.article.id))]).filter(([, c]) => c !== null));
     const ordre = photo.map((x, i) => ({ id: x.article.id, i, d: chiffres.get(x.article.id)?.depense ?? -1 })).sort((a, b) => b.d - a.d || a.i - b.i).map((x) => x.id);
-    const series = seriesGroupe(l, ordre.map((id) => { const x = lignes.get(id).x; return { article_fournisseur_id: id, fournisseur: x.fournisseur, unite: x.article.unite }; }));
-    return { lignes: l, chiffres, ordre, series };
+    return { lignes: l, chiffres, ordre };
+  }
+  /** Coefficient tapé d'un article (null s'il est vide ou invalide). */
+  function coefficientTape(id) {
+    const v = saisies[id] ? verifierCoefficient(saisies[id].coefficient).valeur : undefined;
+    return v === undefined || v === null || !(v > 0) ? null : v;
   }
   function majLettre(x, rang) {
     const lettre = x.tete.querySelector('.cg-lettre'); if (lettre) lettre.textContent = lettreArticle(rang);

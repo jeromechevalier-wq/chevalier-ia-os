@@ -44,14 +44,21 @@ export const ligneReference = (reference, designation) => h('span', { class: 'cg
 /** Même seuil que « Prix et hausses » (tableauachats/prix.js, SEUIL_VARIATION) : sous 0,05 %, « = 0 % ». */
 const variationNulle = (pct) => Math.abs(pct) < 0.05;
 const texteVariation = (pct) => (pct === null || pct === undefined ? '—' : variationNulle(pct) ? '= 0 %' : `${pct > 0 ? '+' : '−'}${formater(Math.abs(pct), 'pourcent1')}`);
-/** Les quatre chiffres d'un article (les mêmes que la colonne de « Prix et hausses ») : Dépense, Premier, Dernier, Variation. `a` null = chiffres pas encore lus (« … »). */
+/**
+ * Les quatre chiffres d'un article : Dépense (sur les lignes), Premier, Dernier et Variation (ceux de SA COURBE : même prix, même unité, « 3,10 €/kg »).
+ * `a` : { depense, prix_premier, prix_dernier, variation_pct, unite } ; null = chiffres pas encore lus (« … »). `dernierDeSecours` : { prix, unite } montré dans
+ * « Dernier » quand la courbe n'a pas de point (aucun achat sur 12 mois, ou prix illisibles).
+ */
 export function chiffresArticle(a, { dernierDeSecours = null } = {}) {
-  const v = (x, f) => (x === null || x === undefined ? '—' : formater(x, f));
-  const cellule = (titre, valeur, role) => h('span', { class: 'cg-chiffre', dataset: { role } }, titre, h('b', {}, valeur));
-  if (!a) return h('div', { class: 'cg-chiffres', dataset: { role: 'chiffres' } }, cellule('Dépense', '…', 'depense'), cellule('Premier', '…', 'premier'), cellule('Dernier', dernierDeSecours === null ? '…' : formater(dernierDeSecours, 'prix'), 'dernier'), cellule('Variation', '…', 'variation'));
+  // L'unité est un morceau à part : sur une carte étroite (téléphone), « /kg » passe à la ligne au lieu de toucher la colonne voisine.
+  const prixU = (x, unite) => (x === null || x === undefined ? '—' : [h('span', { class: 'cg-montant' }, formater(x, 'prix')), unite ? h('wbr') : null, unite ? h('span', { class: 'cg-unite' }, `/${unite}`) : null]);
+  const cellule = (titre, valeur, role) => h('span', { class: 'cg-chiffre', dataset: { role } }, titre, h('b', {}, ...[valeur].flat()));
+  const secours = dernierDeSecours && dernierDeSecours.prix !== null && dernierDeSecours.prix !== undefined ? dernierDeSecours : null;
+  if (!a) return h('div', { class: 'cg-chiffres', dataset: { role: 'chiffres' } }, cellule('Dépense', '…', 'depense'), cellule('Premier', '…', 'premier'), cellule('Dernier', secours ? prixU(secours.prix, secours.unite) : '…', 'dernier'), cellule('Variation', '…', 'variation'));
+  const dernier = a.prix_dernier ?? null;
   return h('div', { class: 'cg-chiffres', dataset: { role: 'chiffres' } },
-    cellule('Dépense', v(a.depense, 'euros0'), 'depense'), cellule('Premier', v(a.prix_premier, 'prix'), 'premier'),
-    cellule('Dernier', v(a.prix_dernier ?? dernierDeSecours, 'prix'), 'dernier'), cellule('Variation', texteVariation(a.variation_pct), 'variation'));
+    cellule('Dépense', a.depense === null || a.depense === undefined ? '—' : formater(a.depense, 'euros0'), 'depense'), cellule('Premier', prixU(a.prix_premier, a.unite), 'premier'),
+    cellule('Dernier', dernier !== null ? prixU(dernier, a.unite) : secours ? prixU(secours.prix, secours.unite) : '—', 'dernier'), cellule('Variation', texteVariation(a.variation_pct), 'variation'));
 }
 
 /**
@@ -76,7 +83,7 @@ export function zoneCourbe({ surReessayer = null, hauteur = 280, charger } = {})
     /** Dessine (ou redessine si les cases ont changé) ; `masques` : identifiants des articles décochés. */
     dessiner(series, masques = []) {
       const fenetre = fenetre12Mois();
-      const cle = JSON.stringify([series.map((s) => [s.id, s.points.length]), [...masques].sort(), fenetre.au]);
+      const cle = JSON.stringify([series.map((s) => [s.id, s.unite, s.points.map((p) => [p.date, p.prix])]), [...masques].sort(), fenetre.au]);
       if (cle === derniere && corps.dataset.etat !== 'chargement' && corps.dataset.etat !== 'erreur') return;
       const indexees = series.map((s, i) => ({ ...s, index: i }));
       const b = enBase100(indexees, fenetre, masques);

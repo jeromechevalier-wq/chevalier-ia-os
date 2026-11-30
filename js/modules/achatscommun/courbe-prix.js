@@ -54,13 +54,30 @@ const prixCourbe = (l) => (l.prix_unite_reference !== null && l.prix_unite_refer
  */
 export function seriesGroupe(lignes, articles) {
   return articles.map((a, i) => {
-    const siennes = lignes.filter((l) => l.article_fournisseur_id === a.article_fournisseur_id && l.quantite > 0 && prixCourbe(l) !== null)
-    const enReference = siennes.length > 0 && siennes.every((l) => l.prix_unite_reference > 0)
-    const unite = enReference ? texte(siennes[0].unite_reference, a.unite_reference) : texte(a.unite, siennes[0]?.unite)
+    // Coefficient donné par l'écran (fenêtre des Articles : celui qui est tapé) : prix net × coefficient, comme la base (prix_unite_reference) et comme `prixRamene`.
+    const coef = Number.isFinite(a.coefficient) && a.coefficient > 0 ? a.coefficient : null
+    const prixDe = coef === null ? prixCourbe : (l) => (l.quantite > 0 ? (l.montant_ht / l.quantite) * coef : null)
+    const siennes = lignes.filter((l) => l.article_fournisseur_id === a.article_fournisseur_id && l.quantite > 0 && prixDe(l) !== null)
+    const enReference = coef !== null || (siennes.length > 0 && siennes.every((l) => l.prix_unite_reference > 0))
+    const unite = enReference ? texte(coef !== null ? a.unite_reference : null, siennes[0]?.unite_reference, a.unite_reference) : texte(a.unite, siennes[0]?.unite)
     // Montant « en prix de courbe » : seriePrix divise la somme des montants par la somme des quantités, ce qui donne la moyenne des prix pondérée par les quantités.
-    const points = seriePrix(siennes.map((l) => ({ ...l, montant_ht: prixCourbe(l) * l.quantite })))
+    const points = seriePrix(siennes.map((l) => ({ ...l, montant_ht: prixDe(l) * l.quantite })))
     return { id: a.article_fournisseur_id, lettre: lettreArticle(i), fournisseur: a.fournisseur ?? '', unite, points }
   })
+}
+
+/**
+ * Premier prix, dernier prix et variation d'UNE courbe dans la fenêtre (12 mois) : les chiffres des cartes viennent de la courbe, pour que la carte, la courbe
+ * et sa note parlent du même prix et de la même unité (prix en unité de référence quand l'article est rapproché). `null` si aucun point dans la fenêtre.
+ */
+export function chiffresCourbe(serie, fenetre) {
+  const pts = (serie?.points ?? []).filter((p) => p.date >= fenetre.du && p.date <= fenetre.au)
+  if (pts.length === 0) return null
+  const p0 = pts[0], p1 = pts[pts.length - 1]
+  return {
+    prix_premier: p0.prix, prix_dernier: p1.prix, date_premier: p0.date, date_dernier: p1.date, unite: serie.unite ?? '',
+    variation_pct: pts.length >= 2 && p0.prix !== 0 ? arrondi2((100 * (p1.prix - p0.prix)) / p0.prix) : null,
+  }
 }
 
 /**

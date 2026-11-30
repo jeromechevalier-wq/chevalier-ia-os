@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import { expect } from './_expect-tableauachats.js'
 import { FILTRES_PAR_ONGLET, appliquerChangement, memoireParDefaut, reinitialiser } from '../js/modules/tableauachats/filtrage.js'
+import { chiffresCourbe } from '../js/modules/achatscommun/courbe-prix.js'
 import { ORDRE_PRIX_LIGNES, SEUIL_VARIATION, enBase100, enHausse, fenetre12Mois, filtrerGroupes, groupesPrix, lettreArticle, seriesGroupe, trierGroupes, variationNulle } from '../js/modules/tableauachats/prix.js'
 import { achatsDe, agenceDe, chantierDe, correspond, evolutionArticles, filtrerArticles, filtrerLignesPrix, memeReference, pontDe, seriePrix, trierArticles,                                                  } from '../js/modules/tableauachats/prix.js'
 import * as O from '../js/modules/tableauachats/options.js'
@@ -209,6 +210,22 @@ describe('Courbe des prix d’un groupe (D16)', () => {
     const [g] = groupesPrix(tous)
     expect(g.articles[0]).toBe(tous[0])
     expect([g.articles[0].depense, g.articles[0].prix_premier, g.articles[0].prix_dernier, g.articles[0].variation_pct]).toEqual([210, 100, 110, 10])
+  })
+  it('5 groupe (unités) : Premier, Dernier et Variation des cartes viennent de la courbe : même prix en unité de référence et même unité que la note du 100 ; coefficient tapé = prix net × coefficient', () => {
+    const lignes = [
+      L({ article_fournisseur_id: 'a', date_prix: '2026-02-03', quantite: 100, montant_ht: 500, prix_unite_reference: 3.1, unite_reference: 'kg' }),
+      L({ article_fournisseur_id: 'a', date_prix: '2026-11-10', quantite: 100, montant_ht: 600, prix_unite_reference: 3.72, unite_reference: 'kg' }),
+      L({ article_fournisseur_id: 'a', date_prix: '2024-01-01', quantite: 1, montant_ht: 1, prix_unite_reference: 0.62, unite_reference: 'kg' }),
+    ]
+    const [a] = seriesGroupe(lignes, [art('a', 'Aciers', { unite: 'barre' })])
+    const ch = chiffresCourbe(a, FEN)
+    expect([ch.prix_premier, ch.prix_dernier, ch.unite, ch.date_premier, ch.variation_pct]).toEqual([3.1, 3.72, 'kg', '2026-02-03', 20])
+    expect(enBase100([a], FEN).origine.date).toBe(ch.date_premier) // la note du 100 et la carte parlent du même jour
+    // Coefficient tapé dans la fenêtre des Articles : il remplace celui de la base, l'unité est celle de l'article interne.
+    const [k] = seriesGroupe(lignes, [art('a', 'Aciers', { unite: 'barre', unite_reference: 'kg', coefficient: 0.5 })])
+    const ck = chiffresCourbe(k, FEN)
+    expect([ck.prix_premier, ck.prix_dernier, ck.unite]).toEqual([2.5, 3, 'kg'])
+    expect(chiffresCourbe({ points: [] }, FEN)).toBe(null)
   })
   it('12 groupe : une ligne par article interne ; un article sans groupe garde sa ligne ; dépense = somme, variation = moyenne pondérée par la dépense ; recherche, filtres et tri sur les groupes', () => {
     const r = { rapproche: true, article_reference_id: 'r1', libelle_reference: 'Carrelage 60x60 gris', origine_rapprochement: 'valide' }

@@ -236,6 +236,10 @@ test('13 Prix et hausses : cliquer un groupe affiche à droite ses articles (pas
   await expect(detail.locator('.ta-prix-carte').nth(0)).toContainText('Aciers Essai SAS');
   await expect(detail.locator('.ta-prix-carte').nth(0)).toContainText('Réf. RB10');
   await expect(detail.locator('.ta-prix-carte').nth(0).locator('[data-role="chiffres"]')).toContainText('Dépense1 650 €');
+  // Premier, Dernier et Variation = ceux de la courbe, en unité de référence (5 € la barre × 0,62 = 3,10 €/kg), comme la note du 100.
+  await expect(detail.locator('.ta-prix-carte').nth(0).locator('[data-role="premier"]')).toContainText('3,10 €/kg');
+  await expect(detail.locator('.ta-prix-carte').nth(0).locator('[data-role="dernier"]')).toContainText('3,72 €/kg');
+  await expect(detail.locator('.ta-prix-carte').nth(0).locator('[data-role="variation"]')).toContainText('+20');
   await expect(detail.locator('.ta-prix-carte').nth(1)).toContainText('Négoce Imaginaire');
   await expect(detail).toContainText('Ici, décocher cache seulement la courbe.');
   await graphiquesPrets(page);
