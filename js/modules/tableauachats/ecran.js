@@ -13,6 +13,7 @@ import { exporterFichier } from './export.js';
 import { TEXTE_RIEN_A_EXPORTER } from './csv.js';
 import { rendreDirigeant, rendrePilotage, rendreListe } from './onglets-factures.js';
 import { rendrePrix } from './onglet-prix.js';
+import { chargerMoi } from './hausses.js';
 import { rendreLignes } from './onglet-lignes.js';
 import { rendreFournisseurs } from './onglet-fournisseurs.js';
 
@@ -163,7 +164,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     prix = { ...prix, erreur: null, chargement: true };
     majBarre(); if (onglet === 'prix' || onglet === 'lignes' || onglet === 'fournisseurs') majContenu();
     try {
-      const d = await lireLesPrix(); if (!vivant || n !== numeroPrix) return; prix = { donnees: d, erreur: null, chargement: false };
+      const [d] = await Promise.all([lireLesPrix(), chargerMoi()]); if (!vivant || n !== numeroPrix) return; prix = { donnees: d, erreur: null, chargement: false };
       if (poidsVoulu && !poidsDemande) chargerLePoids(); // A87 : le « Poids € » (vue lente) ne part qu'une fois les prix lus
     } catch (e) {
       if (!vivant || n !== numeroPrix) return;

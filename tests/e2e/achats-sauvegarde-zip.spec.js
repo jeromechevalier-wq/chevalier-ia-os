@@ -110,11 +110,12 @@ test('Z1 une carte en haut, UN bouton : le .zip daté contient une table par mod
   await capturer(page, info, 'Z1-carte');
   const [zip] = await Promise.all([page.waitForEvent('download'), bouton(page).click()]);
   expect(zip.suggestedFilename()).toMatch(/^sauvegarde-achats-\d{4}-\d{2}-\d{2}\.zip$/);
-  await expect(page.locator('.toast').filter({ hasText: 'Sauvegarde téléchargée : 5 tables' })).toBeVisible();
+  // 043 (idée 13) : + les décisions sur les hausses (Tableau de bord 2) ; ici la base n'a pas la vue : le fichier n'a que ses en-têtes, la sauvegarde ne casse pas.
+  await expect(page.locator('.toast').filter({ hasText: 'Sauvegarde téléchargée : 6 tables' })).toBeVisible();
   const fichiers = await lireZip(zip);
   const noms = Object.keys(fichiers);
-  expect(noms).toHaveLength(5);
-  for (const prefixe of ['fournisseurs', 'chantiers', 'articles', 'factures', 'tableau-achats-factures']) expect(noms.some((n) => nomDate(prefixe).test(n))).toBe(true);
+  expect(noms).toHaveLength(6);
+  for (const prefixe of ['fournisseurs', 'chantiers', 'articles', 'factures', 'tableau-achats-factures', 'tableau-achats-decisions-hausses']) expect(noms.some((n) => nomDate(prefixe).test(n))).toBe(true);
   const tout = Object.values(fichiers).join('\n');
   for (const iban of [IBAN, IBAN2, IBAN3, IBAN_FACTURE]) expect(tout).not.toContain(iban); // jamais de coordonnées bancaires
   expect(tout).toContain('Hangar archivé'); // comme le bouton du module : archivés compris
@@ -122,7 +123,7 @@ test('Z1 une carte en haut, UN bouton : le .zip daté contient une table par mod
 
   // Même contenu que chaque bouton séparé.
   await ouvrirSeparees(page);
-  for (const action of ['exporter-achatsfournisseurs', 'exporter-chantiers-tous', 'exporter-achatsarticles', 'exporter-factures-toutes', 'exporter-tableauachats']) {
+  for (const action of ['exporter-achatsfournisseurs', 'exporter-chantiers-tous', 'exporter-achatsarticles', 'exporter-factures-toutes', 'exporter-tableauachats', 'exporter-decisions-hausses']) {
     const [seul] = await Promise.all([page.waitForEvent('download'), page.locator(`[data-action="${action}"]`).click()]);
     const nom = seul.suggestedFilename();
     expect(Object.keys(fichiers), action).toContain(nom);

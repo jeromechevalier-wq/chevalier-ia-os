@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import { expect } from './_expect-tableauachats.js'
 import { FILTRES_PAR_ONGLET, appliquerChangement, memoireParDefaut, reinitialiser } from '../js/modules/tableauachats/filtrage.js'
 import { chiffresCourbe } from '../js/modules/achatscommun/courbe-prix.js'
-import { chiffresCarte, FILTRES_ETAT, SEUIL_ECART_FORT, classeArticle, classeLigne, comparerDerniersPrix, comptesEtats, etatArticle } from '../js/modules/tableauachats/prix.js'
+import { chiffresCarte, FILTRES_ETAT, SEUIL_ECART_FORT, ecartFort, classeArticle, classeLigne, comparerDerniersPrix, comptesEtats, etatArticle } from '../js/modules/tableauachats/prix.js'
 import { ORDRE_PRIX_LIGNES, SEUIL_VARIATION, enBase100, enHausse, fenetre12Mois, filtrerGroupes, groupesPrix, lettreArticle, seriesGroupe, trierGroupes, variationNulle } from '../js/modules/tableauachats/prix.js'
 import { achatsDe, agenceDe, chantierDe, correspond, evolutionArticles, filtrerArticles, filtrerLignesPrix, memeReference, pontDe, seriePrix, trierArticles,                                                  } from '../js/modules/tableauachats/prix.js'
 import * as O from '../js/modules/tableauachats/options.js'
@@ -344,6 +344,11 @@ describe('A87 Prix et hausses : pastilles d’Articles, badge, colonnes Moins ch
     expect(comparerDerniersPrix([a('x', 0), a('y', -1)]).raison_vide).toBe('sans_prix')
     // Relecture Fable 6 : deux prix égaux donnent un écart de 0 (l'écran écrit « = 0 % », comme Var.).
     expect(comparerDerniersPrix([a('x', 10), a('y', 10)]).ecart_pct).toBe(0)
-    expect(SEUIL_ECART_FORT).toBe(10)
+    // Seuil du rouge : 5 % (décision de Jérôme du 30/11) : 4,9 % pas en rouge, 5 % en rouge.
+    expect(SEUIL_ECART_FORT).toBe(5)
+    expect(ecartFort(4.9)).toBe(false)
+    expect(ecartFort(5)).toBe(true)
+    expect(ecartFort(12)).toBe(true)
+    expect(ecartFort(null)).toBe(false)
   })
 })

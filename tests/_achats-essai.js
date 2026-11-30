@@ -53,6 +53,8 @@ const FONCTIONS = [
   { nom: 'creer_agence_et_fournisseur', ensemble: true, composite: false, vide: false, noms: ['p_siret', 'p_siren', 'p_nom_fournisseur', 'p_nom_agence', 'p_ville', 'p_qui', 'p_qui_id', 'agence_id', 'entreprise_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'text', 'text', 'uuid'] },
   // A64 (036) : marquer ou démarquer une facture de test (une seule fonction) ; le faux pg en joue la règle (testDansLaFausseBase).
   { nom: 'marquer_test_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_test', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'boolean', 'text', 'uuid'] },
+  // 043 (idée 13) : décider d'une hausse (rend l'identifiant de la décision) ; le faux pg ne la joue pas : un test la sert par `panne`.
+  { nom: 'decider_hausse', ensemble: false, composite: false, vide: false, noms: ['p_article_fournisseur_id', 'p_decision', 'p_date_prix_vu', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'date', 'numeric', 'text', 'uuid'] },
 ];
 /** A64 : la vue des factures de test (036), à mettre dans `colonnesEnPlus` pour une base où 036 est installée (sinon absente du catalogue). */
 export const COLONNES_VUE_TEST = Object.freeze({ v_factures_test: ['facture_id', 'marquee', 'par_fournisseur'] });
@@ -170,6 +172,7 @@ function filtrer(lignes, where, valeurs) {
     let x;
     let f;
     if ((x = t.match(/^"(\w+)" is (not )?null$/))) f = (l) => ((l[x[1]] ?? null) === null) !== !!x[2];
+    else if ((x = t.match(/^"(\w+)" is (true|false)$/))) f = (l) => l[x[1]] === (x[2] === 'true'); // 043 : filtres « is.true » et « is.false »
     else if ((x = t.match(/^"(\w+)" = any\(\$(\d+)\)$/))) f = (l) => valeurs[x[2] - 1].includes(String(l[x[1]]));
     else if ((x = t.match(/^"(\w+)"::text ilike \$(\d+)$/))) { const re = regexLike(valeurs[x[2] - 1]); f = (l) => re.test(String(l[x[1]] ?? '')); }
     else if ((x = t.match(/^"(\w+)" (=|<>) \$(\d+)$/))) f = (l) => (String(l[x[1]]) === String(valeurs[x[3] - 1])) === (x[2] === '=');

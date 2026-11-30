@@ -73,6 +73,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_factures_test', // A64 (036) : les factures de test (marquées, ou d'un fournisseur de test)
   'v_td_articles_poids', // A75 (035) : « Poids € » des articles (achats sur 12 mois, classe A / B / C), calculé par la base
   'v_refus_rapprochements', // 040 : les paires refusées en cours (qui, quand, par où), pour la pastille « Refusé par … » (pas pour l'assistant)
+  // 043 (idée 13) : les hausses traitées. État de chaque article (prix, en hausse, décision en cours, à traiter) pour la zone de décision des cartes de
+  // « Prix et hausses » ; l'historique des décisions (export du module). v_hausses_a_traiter (compteur du menu) sera ouverte par la PR du menu, qui la lit.
+  'v_hausses_etat', 'v_decisions_hausses',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -80,8 +83,10 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
  */
 // Mode d'emploi de la base (migration 013, PR 2b du 27/11/2026) : structure commune sans espace, lecture seule pour `porte` ; l'écran ET l'assistant le lisent (la base fait foi).
 // A64 (036) : v_factures_test, le champ `test` des factures rendues.
+// 043 (idée 13) : v_hausses_etat, et articles_fournisseur (désignation, référence, unité, fournisseur de l'article), pour l'outil
+// lister_hausses_achat (montrer le prix, la variation et le fournisseur avant de décider).
 export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etablissements_fournisseur', 'fournisseurs', 'lignes_facture', 'ibans_confirmes', 'ibans_faux', 'mode_emploi_objets', 'mode_emploi_champs',
-  'v_factures_test']);
+  'v_factures_test', 'v_hausses_etat', 'articles_fournisseur']);
 /** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
 export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */
@@ -100,7 +105,8 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'annuler_refus_suggestion', // A57 (030) : revenir en arrière après un refus, geste d'une personne
   'marquer_test_facture', // A64 (036) : marquer une facture de test, geste d'une personne
   'marquer_sans_equivalent', // A75 (035) : « Sans équivalent », geste d'une personne
-  'oublier_refus_suggestion']); // 040 : « Oublier ce refus », geste d'une personne
+  'oublier_refus_suggestion', // 040 : « Oublier ce refus », geste d'une personne
+  'decider_hausse']); // 043 : décider d'une hausse de prix (Acceptée, À négocier, Changer de fournisseur), geste d'une personne
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
  * rouvrir_voie_n8n()) : la porte la voit dans le catalogue du rôle de n8n (cache de 5 minutes au plus). Avec la marque, n8n n'a plus que ces listes FERMÉES.

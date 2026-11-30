@@ -784,6 +784,28 @@ try {
     assert.equal((await appel('POST', '/rest/v1/rpc/marquer_sans_equivalent', N, { p_article_fournisseur_id: a1.art, p_qui: 'n8n' })).statut, 403);
     await propre();
   });
+  // ———————————————— 043 (idée 13) : décider d'une hausse (une personne seulement), lire l'état des hausses et l'historique par la porte
+  await verifier('H-P6 écran : v_hausses_etat et v_decisions_hausses se lisent par la porte (colonnes nommées) ; la table decisions_hausses jamais en direct', async () => {
+    const e = await appel('GET', '/rest/v1/v_hausses_etat?select=article_fournisseur_id,en_hausse,a_traiter,decision,prix_dernier,date_dernier&order=article_fournisseur_id', NAV('lea'));
+    assert.equal(e.statut, 200, JSON.stringify(e.json));
+    assert.ok(Array.isArray(e.json));
+    const d = await appel('GET', '/rest/v1/v_decisions_hausses?select=id,decision,decide_par,archive_le&order=id', NAV('lea'));
+    assert.equal(d.statut, 200, JSON.stringify(d.json));
+    assert.notEqual((await appel('GET', '/rest/v1/decisions_hausses?select=id&order=id', NAV('lea'))).statut, 200);
+    await propre();
+  });
+  await verifier('H-P7 écran : décider sur un article qui n’est pas en hausse → 409 pas_en_hausse, rien n’est écrit ; clé en trop 400 ; n8n 403 par /action et /rpc', async () => {
+    const avant = admin('select count(*) from public.decisions_hausses');
+    const r = await appel('POST', '/action/decider_hausse', NAV('lea'), { article_fournisseur_id: a1.art, decision: 'acceptee', date_prix_dernier: '2026-11-20', prix_dernier: 1 });
+    assert.deepEqual([r.statut, r.json.code], [409, 'pas_en_hausse'], JSON.stringify(r.json));
+    const trop = await appel('POST', '/action/decider_hausse', NAV('lea'), { article_fournisseur_id: a1.art, decision: 'acceptee', date_prix_dernier: '2026-11-20', prix_dernier: 1, p_qui: 'pirate@exemple.fr' });
+    assert.deepEqual([trop.statut, trop.json.code], [400, 'demande_invalide'], JSON.stringify(trop.json));
+    const n = await appel('POST', '/action/decider_hausse', N, { article_fournisseur_id: a1.art, decision: 'acceptee', date_prix_dernier: '2026-11-20', prix_dernier: 1 });
+    assert.deepEqual([n.statut, n.json.code], [403, 'personne_obligatoire'], JSON.stringify(n.json));
+    assert.equal((await appel('POST', '/rest/v1/rpc/decider_hausse', N, { p_article_fournisseur_id: a1.art, p_decision: 'acceptee', p_qui: 'n8n' })).statut, 403);
+    assert.equal(admin('select count(*) from public.decisions_hausses'), avant, 'rien n’est écrit');
+    await propre();
+  });
   await verifier('A1-6 n8n : les gestes d’une personne refusés par /action (403 personne_obligatoire), rien n’est écrit ; decider_facture refusée par /rpc', async () => {
     for (const [action, corps] of [['accepter_facture', { facture_id: a1.f2, etablissement_id: a1.ag }], ['refuser_facture', { facture_id: a1.f2, motif: 'Refus par n8n' }],
       ['rouvrir_facture', { facture_id: a1.f1, motif: 'Rouvrir par n8n' }], ['relier_chantier', { facture_id: a1.f1, chantier_id: idA }],
@@ -792,7 +814,8 @@ try {
       ['annuler_refus_suggestion', { article_fournisseur_id: a1.art, article_reference_id: refV5, coefficient: 1 }], // + A57
       ['defaire_groupe', { article_reference_id: refV5, article_fournisseur_ids: [a1.art] }],
       ['marquer_sans_equivalent', { article_fournisseur_id: a1.art }], // + A75
-      ['oublier_refus_suggestion', { article_fournisseur_id: a1.art, article_reference_id: refV5 }]]) { // + 040
+      ['oublier_refus_suggestion', { article_fournisseur_id: a1.art, article_reference_id: refV5 }], // + 040
+      ['decider_hausse', { article_fournisseur_id: a1.art, decision: 'acceptee', date_prix_dernier: '2026-11-20', prix_dernier: 1 }]]) { // + 043
       const r = await appel('POST', `/action/${action}`, N, corps);
       assert.deepEqual([r.statut, r.json.code], [403, 'personne_obligatoire'], action);
     }
