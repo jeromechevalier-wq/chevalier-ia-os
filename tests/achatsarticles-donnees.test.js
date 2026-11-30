@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { creerClient, PAGES_MAX, TAILLE_PAGE } from '../js/os/supabase.js';
 import { creerActions } from '../js/os/actions-metier.js';
-import { lireDonnees, lireVilles, messageLecture, refusGardeParLaBase, COLONNES } from '../js/modules/achatsarticles/donnees.js';
+import { lireDonnees, lirePoids, lireVilles, messageLecture, poidsAbsentDeLaBase, refusGardeParLaBase, COLONNES } from '../js/modules/achatsarticles/donnees.js';
 import { construireListe, statistiquesLignes, TEXTE_ERREUR_LECTURE, TEXTE_TRONQUE } from '../js/modules/achatsarticles/logique.js';
 import { articlesCsv, ENTETES, BOM, protegerFormule, nomFichier, exporterTout, construireCsv } from '../js/modules/achatsarticles/export.js';
 
@@ -124,7 +124,7 @@ describe('D3 A57 : l’écran ne lit plus les suggestions refusées', () => {
     assert.ok(!Object.hasOwn(COLONNES, 'suggestions_refusees'));
     assert.ok(!f.appels.some((u) => u.pathname.endsWith('/suggestions_refusees')));
     // A75 : + baseSupabase, poids, poidsIndisponible (lecture de secours du « Poids € »).
-    assert.deepEqual(Object.keys(d).sort(), ['articles', 'baseSupabase', 'lignes', 'poids', 'poidsIndisponible', 'rapprochements', 'references', 'refusGarde', 'tronque']);
+    assert.deepEqual(Object.keys(d).sort(), ['articles', 'baseSupabase', 'lignes', 'poids', 'poidsEtat', 'poidsIndisponible', 'rapprochements', 'references', 'refusGarde', 'tronque']);
     assert.equal(d.refusGarde, false, 'A57 : base de la porte, le refus ne reste pas');
     assert.equal(refusGardeParLaBase({ estSupabase: () => true }), true, 'A57 : base Supabase de Jérôme, le refus reste en base');
     assert.equal(refusGardeParLaBase({ estSupabase: () => { throw new Error('x'); } }), false);
@@ -169,6 +169,63 @@ describe('D3b A75 : « Poids € » lu en secours', () => {
     assert.deepEqual(d.poids.get('a2'), { achete: 0, nbFactures: 0, classe: 'C' });
     const u = f.appels.find((x) => x.pathname.endsWith('/v_td_articles_poids'));
     assert.equal(u.searchParams.get('select'), COLONNES.v_td_articles_poids.join(','));
+  });
+});
+
+describe('P2 P3 liste plus rapide : le « Poids € » lu à part, ses pannes distinguées', () => {
+  /** Client dont la vue du poids répond `reponse` (statut + corps, comme la porte ou la base) ou lève une erreur réseau (`reponse` = null). */
+  const clientPoids = (reponse) => {
+    const f = fauxReseau(FAUSSES());
+    const g = async (url, init) => {
+      if (new URL(url).pathname.endsWith('/v_td_articles_poids')) {
+        if (!reponse) throw new TypeError('Failed to fetch');
+        return { ok: false, status: reponse.status, headers: { get: () => null }, json: async () => reponse.corps };
+      }
+      return f(url, init);
+    };
+    return creerClient({ lireConnexion: connexion, obtenirBadge: badgeBon, fetchImpl: g });
+  };
+  test('P2 lireDonnees(avecPoids: false) : la vue du poids n’est pas lue (poidsEtat « non-lu »), le reste est identique', async () => {
+    const { f, c } = clientDe({ ...FAUSSES(), v_td_articles_poids: [] });
+    const d = await lireDonnees(c, { avecPoids: false });
+    assert.ok(!f.appels.some((u) => u.pathname.endsWith('/v_td_articles_poids')));
+    assert.equal(d.poidsEtat, 'non-lu');
+    assert.equal(d.poids, null);
+    assert.equal(d.articles.length, 3);
+  });
+  test('P3 lirePoids : vue lue = « ok » ; jamais d’exception', async () => {
+    const t = FAUSSES();
+    t.v_td_articles_poids = [{ article_fournisseur_id: 'a1', achete_ht_12_mois: '10', nb_factures_12_mois: 1, poids: 'A' }];
+    const { c } = clientDe(t);
+    const r = await lirePoids(c);
+    assert.equal(r.etat, 'ok');
+    assert.deepEqual(r.poids.get('a1'), { achete: 10, nbFactures: 1, classe: 'A' });
+  });
+  const cas = [
+    ['vue absente sur une base Supabase (404 PGRST205)', { status: 404, corps: { code: 'PGRST205', message: 'Could not find the table' } }, 'absent'],
+    ['ancienne base Supabase (404 42P01)', { status: 404, corps: { code: '42P01', message: 'relation does not exist' } }, 'absent'],
+    ['porte, migration 035 pas installée (404 relation_inconnue)', { status: 404, corps: { code: 'relation_inconnue', message: 'Table ou vue inconnue.' } }, 'absent'],
+    ['porte plus ancienne qui n’ouvre pas encore la vue (403 lecture_refusee)', { status: 403, corps: { code: 'lecture_refusee', message: 'Lecture refusée pour cette table.' } }, 'absent'],
+    ['délai de la base dépassé derrière la porte (500 erreur_base)', { status: 500, corps: { code: 'erreur_base', message: 'La base a un souci, réessaie dans un instant.' } }, 'erreur'],
+    ['délai dépassé sur Supabase (500 57014)', { status: 500, corps: { code: '57014', message: 'canceling statement due to statement timeout' } }, 'erreur'],
+    ['base injoignable (503)', { status: 503, corps: { code: 'base_injoignable' } }, 'erreur'],
+    ['passerelle trop lente (504)', { status: 504, corps: null }, 'erreur'],
+    ['réseau coupé', null, 'erreur'],
+  ];
+  for (const [nom, reponse, attendu] of cas) {
+    test(`P3 ${nom} : « ${attendu} »`, async () => {
+      const r = await lirePoids(clientPoids(reponse));
+      assert.equal(r.etat, attendu);
+      assert.equal(r.poids, null);
+    });
+  }
+  test('P3 poidsAbsentDeLaBase : seulement relation inconnue ou vue pas ouverte', () => {
+    assert.equal(poidsAbsentDeLaBase(null), false);
+    assert.equal(poidsAbsentDeLaBase(new Error('x')), false);
+    assert.equal(poidsAbsentDeLaBase({ statut: 404 }), true);
+    assert.equal(poidsAbsentDeLaBase({ statut: 403, codeServeur: 'lecture_refusee' }), true);
+    assert.equal(poidsAbsentDeLaBase({ statut: 403, codeServeur: 'acces_refuse' }), false);
+    assert.equal(poidsAbsentDeLaBase({ statut: 500, codeServeur: 'erreur_base' }), false);
   });
 });
 

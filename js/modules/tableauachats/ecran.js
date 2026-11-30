@@ -17,6 +17,8 @@ import { rendreLignes } from './onglet-lignes.js';
 import { rendreFournisseurs } from './onglet-fournisseurs.js';
 
 export const TITRE = 'Tableau de bord 2';
+// 30/11/2026 (Jérôme) : texte de l'icône ⓘ du titre, court (20 mots au plus).
+export const EXPLICATION = 'Tes chiffres d’achats et de chantiers, tirés de tes factures. Ici, tu regardes seulement : rien n’est modifié.';
 export const AIDE = 'Les tableaux de bord de tes achats et de tes chantiers, lus dans la base.';
 export const ONGLETS = [
   { cle: 'dirigeant', libelle: 'Dirigeant' }, { cle: 'pilotage', libelle: 'Pilotage' }, { cle: 'liste', libelle: 'Liste des factures' },
@@ -82,7 +84,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
   const zoneFiltres = h('div', { class: 'ta-zone-filtres' });
   const zoneContenu = h('div', { class: 'ta-zone-contenu' });
   zone.append(zoneFiltres, zoneContenu);
-  const entete = enteteListe({ titre: h('div', { class: 'titre-avec-aide' }, h('h1', {}, TITRE), iconeInfo('Lecture seule : ce tableau de bord ne modifie rien. Les chiffres viennent des factures et des chantiers de la base de l’espace. Chaque onglet garde ses filtres tant que tu restes sur cet écran.', 'tableau de bord')), actions: [boutonExport] });
+  const entete = enteteListe({ titre: h('div', { class: 'titre-avec-aide' }, h('h1', {}, TITRE), iconeInfo(EXPLICATION, 'tableau de bord')), actions: [boutonExport] });
   const corps = h('div', { class: 'ta-corps' });
   page.append(entete, corps);
 

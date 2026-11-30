@@ -942,3 +942,26 @@ test('A78-8 tableau : IBAN vu seulement sur une facture refusée : « L’IBAN e
   expect('facture_id' in envois[0].corps).toBe(false);
   expect(await horsPorte(page)).toEqual([]);
 });
+
+// 30/11/2026 (Jérôme) : plus de paragraphe d'explication sous le titre, une icône ⓘ juste après le titre ; texte court (20 mots au plus), au survol, au focus clavier et au toucher.
+test('I30-2 Fournisseurs : l’icône ⓘ après le titre porte un texte court, lisible au focus et au toucher', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await expect(page.locator('.page-explication')).toHaveCount(0);
+  await expect(page.getByText('veut dire : une personne a vérifié')).toHaveCount(0);
+  const tete = page.locator('.page-tete .titre-avec-aide');
+  const icone = tete.locator('[data-role="info"]');
+  await expect(icone).toBeVisible();
+  const bulle = icone.locator('.bulle-info');
+  await expect(bulle).toBeHidden();
+  await expect(bulle).toHaveText('« IBAN vérifié » : quelqu’un a contrôlé cet IBAN (par téléphone, RIB papier). Un nouvel IBAN reste « à vérifier ».');
+  expect('« IBAN vérifié » : quelqu’un a contrôlé cet IBAN (par téléphone, RIB papier). Un nouvel IBAN reste « à vérifier ».'.split(/\s+/).filter((m) => /[\p{L}\d]/u.test(m)).length).toBeLessThanOrEqual(20);
+  await icone.focus(); // clavier
+  await expect(bulle).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(bulle).toBeHidden();
+  await icone.click(); // souris ou doigt
+  await expect(bulle).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+  await capturer(page, info, 'I30-2-info-titre');
+});

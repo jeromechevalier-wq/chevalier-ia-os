@@ -2,7 +2,7 @@
 // A = les lignes qui font les premiers 80 % du montant, B = les 15 % suivants, C = les 5 % restants et les lignes à 0 €. Le calcul vit dans la base
 // (fonction `classe_poids` et vues `v_td_…_poids`) ; ce fichier ne fait que l'afficher et filtrer. Réutilisable par toute table (Articles d'abord).
 // Fonctions pures (testées dans tests/poids-euros.test.js) et le composant de la barre « Poids € : A ▾ ».
-import { h, icone } from './ui.js';
+import { h, icone, iconeInfo, remplir } from './ui.js';
 
 /** Les trois classes, de la plus lourde à la plus légère. */
 export const CLASSES_POIDS = Object.freeze(['A', 'B', 'C']);
@@ -16,6 +16,10 @@ export const EXPLICATIONS_POIDS = Object.freeze({
 
 /** Raison affichée sous la liste grisée quand la base ne sait pas encore calculer le poids (règle du 28/11 : option sans effet = grisée avec sa raison). */
 export const TEXTE_POIDS_INDISPONIBLE = 'Pas encore possible avec cette base.';
+/** Raison quand la vue existe mais que sa lecture a échoué (délai dépassé, base occupée, réseau) : on peut réessayer. */
+export const TEXTE_POIDS_ERREUR = 'Poids € indisponible pour l’instant';
+/** Texte du bouton pendant que la base calcule le poids (la liste est déjà affichée). */
+export const TEXTE_POIDS_CALCUL = 'Poids € : calcul…';
 
 /** Nombre de lignes de chaque classe : `classes` = liste de 'A' | 'B' | 'C' (une valeur inconnue ou absente est ignorée). */
 export function comptesPoids(classes) {
@@ -42,12 +46,14 @@ let numero = 0;
 
 /**
  * Liste « Poids € » de la barre : un bouton « Poids € : A ▾ » qui ouvre un petit panneau avec trois cases (A, B, C : nombre + explication grise),
- * puis « Tout cocher » et « Revenir à A ». Chaque case agit tout de suite (pas d'« Appliquer ») ; Échap ou un clic dehors referme.
- * `desactive` : liste grisée (aria-disabled) avec `raison` dessous ; le bouton ne s'ouvre pas.
- * Renvoie { element, maj({ choisis, comptes, desactive, raison }) } : `maj` ne recrée rien (le focus reste où il est).
+ * et rien d'autre (30/11/2026, Jérôme : plus de « Tout cocher » ni de « Revenir à A »). Chaque case agit tout de suite (pas d'« Appliquer ») ; Échap ou un clic dehors referme.
+ * `desactive` : liste grisée (aria-disabled) avec `raison` dans une icône ⓘ juste à côté (30/11/2026 : plus de ligne dessous, qui décalait la barre) ; le bouton ne s'ouvre pas.
+ * `reessayer` (fonction) : un petit bouton « Réessayer » juste après l'icône ⓘ, sur la même ligne.
+ * `enCours` : la base calcule encore le poids : le bouton dit « Poids € : calcul… », grisé, sans icône ⓘ (rien ne bouge quand le poids arrive).
+ * Renvoie { element, maj({ choisis, comptes, desactive, raison, enCours, reessayer }) } : `maj` ne recrée rien (le focus reste où il est).
  */
-export function comboPoids({ choisis = [], comptes = { A: 0, B: 0, C: 0 }, surChange = () => {}, desactive = false, raison = TEXTE_POIDS_INDISPONIBLE } = {}) {
-  let etat = { choisis: [...choisis], comptes: { ...comptes }, desactive, raison };
+export function comboPoids({ choisis = [], comptes = { A: 0, B: 0, C: 0 }, surChange = () => {}, desactive = false, raison = TEXTE_POIDS_INDISPONIBLE, enCours = false, reessayer = null } = {}) {
+  let etat = { choisis: [...choisis], comptes: { ...comptes }, desactive, raison, enCours, reessayer };
   const id = `poids-euros-${++numero}`;
   const texte = h('span', { class: 'poids-euros-texte' });
   const bouton = h('button', { type: 'button', class: 'bouton bouton-secondaire poids-euros-bouton', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': id,
@@ -57,17 +63,18 @@ export function comboPoids({ choisis = [], comptes = { A: 0, B: 0, C: 0 }, surCh
   const lignes = CLASSES_POIDS.map((c) => h('label', { class: 'case poids-euros-case', dataset: { classe: c } }, cases[c],
     h('span', { class: 'poids-euros-libelle' }, h('span', {}, h('b', {}, c), ' · ', nombres[c]), h('span', { class: 'poids-euros-explication' }, EXPLICATIONS_POIDS[c]))));
   const panneau = h('div', { class: 'poids-euros-panneau', id, role: 'group', 'aria-label': 'Poids € : classes affichées', hidden: true },
-    lignes,
-    h('div', { class: 'poids-euros-actions' },
-      h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'poids-tout' }, onclick: () => changer([...CLASSES_POIDS]) }, 'Tout cocher'),
-      h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'poids-a' }, onclick: () => changer(['A']) }, 'Revenir à A')));
-  const raisonEl = h('span', { class: 'aide poids-euros-raison', hidden: true });
+    lignes);
+  const boutonReessayer = h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit poids-euros-reessayer', dataset: { action: 'poids-reessayer' },
+    onclick: () => { if (typeof etat.reessayer === 'function') etat.reessayer(); } }, 'Réessayer');
+  const raisonEl = h('span', { class: 'poids-euros-raison', hidden: true });
+  /** Ce qui est montré à côté du bouton (raison + « Réessayer » ou non) : recréé seulement s'il change (le focus reste). */
+  let raisonMontree = null;
   const element = h('div', { class: 'poids-euros', dataset: { role: 'poids-euros' } }, bouton, panneau, raisonEl);
 
   function surClicExterieur(e) { if (!element.contains(e.target)) fermer(); }
   function surTouche(e) { if (e.key === 'Escape') { e.stopPropagation(); fermer(); bouton.focus(); } }
   function ouvrir() {
-    if (etat.desactive) return;
+    if (etat.desactive || etat.enCours) return;
     panneau.classList.remove('poids-euros-a-droite');
     panneau.hidden = false; bouton.setAttribute('aria-expanded', 'true');
     // Trop près du bord droit de la fenêtre : le panneau s'ouvre vers la gauche (aligné sur le bord droit du bouton).
@@ -89,14 +96,23 @@ export function comboPoids({ choisis = [], comptes = { A: 0, B: 0, C: 0 }, surCh
   }
   function choisir(c, coche) { changer(coche ? [...etat.choisis, c] : etat.choisis.filter((x) => x !== c)); }
   function dessiner() {
-    texte.textContent = texteComboPoids(etat.choisis);
-    element.classList.toggle('poids-euros-actif', etat.choisis.length > 0 && etat.choisis.length < CLASSES_POIDS.length);
+    const enCours = !!etat.enCours;
+    const grise = etat.desactive || enCours;
+    texte.textContent = enCours ? TEXTE_POIDS_CALCUL : texteComboPoids(etat.choisis);
+    element.classList.toggle('poids-euros-actif', !grise && etat.choisis.length > 0 && etat.choisis.length < CLASSES_POIDS.length);
+    element.classList.toggle('poids-euros-calcul', enCours);
     for (const c of CLASSES_POIDS) { cases[c].checked = etat.choisis.includes(c); nombres[c].textContent = texteNombre(etat.comptes[c] ?? 0); }
-    bouton.setAttribute('aria-disabled', etat.desactive ? 'true' : 'false');
-    bouton.classList.toggle('desactive', etat.desactive);
-    bouton.setAttribute('aria-label', etat.desactive ? `${texteComboPoids([])} : ${etat.raison}` : `${texteComboPoids(etat.choisis)} : ouvrir la liste`);
-    raisonEl.hidden = !etat.desactive; raisonEl.textContent = etat.desactive ? etat.raison : '';
-    if (etat.desactive && !panneau.hidden) fermer();
+    bouton.setAttribute('aria-disabled', grise ? 'true' : 'false');
+    bouton.setAttribute('aria-busy', enCours ? 'true' : 'false');
+    bouton.classList.toggle('desactive', grise);
+    bouton.setAttribute('aria-label', enCours ? TEXTE_POIDS_CALCUL : etat.desactive ? `${texteComboPoids([])} : ${etat.raison}` : `${texteComboPoids(etat.choisis)} : ouvrir la liste`);
+    // Raison dans l'icône ⓘ (pas pendant le calcul), « Réessayer » à côté seulement s'il sert ; recréés seulement si l'un des deux change.
+    const avecRaison = etat.desactive && !enCours;
+    const avecReessayer = avecRaison && typeof etat.reessayer === 'function';
+    raisonEl.hidden = !avecRaison;
+    const cle = avecRaison ? `${etat.raison}|${avecReessayer ? 'reessayer' : ''}` : null;
+    if (cle !== raisonMontree) { raisonMontree = cle; remplir(raisonEl, avecRaison ? iconeInfo(etat.raison, 'Poids €') : null, avecReessayer ? boutonReessayer : null); }
+    if (grise && !panneau.hidden) fermer();
   }
   function maj(n = {}) {
     etat = { ...etat, ...n, choisis: n.choisis ? [...n.choisis] : etat.choisis, comptes: n.comptes ? { ...n.comptes } : etat.comptes };

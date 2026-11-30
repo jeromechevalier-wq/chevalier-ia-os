@@ -19,7 +19,7 @@ const MODULES_DIAGNOSTIC = Object.freeze(['affaires', 'projets']);
 
 // Les 8 outils du module devis qui lisent ou écrivent le catalogue d'articles de Firestore (coeur/lecture.js, coeur/metier.js, coeur/usage-articles.js).
 // En mode SQL, ils sont remplacés par les outils `*_vente` (catalogue de la base). Les autres outils du Devis (les devis eux-mêmes) restent proposés en mode SQL :
-// choix par défaut, en attente de la réponse de Jérôme, 30/11/2026 (une ligne de devis se copie encore d'un article de Firestore : l'assistant ne peut pas
+// décision de Jérôme du 30/11/2026 (une ligne de devis se copie encore d'un article de Firestore : l'assistant ne peut pas
 // ajouter de ligne tant que les devis ne sont pas dans la base).
 export const OUTILS_CATALOGUE_FIREBASE = Object.freeze([
   'lister_articles', 'chercher_article', 'rechercher_article_par_phrase', 'creer_article', 'modifier_article', 'desactiver_article',
