@@ -15,10 +15,11 @@ import { fenetreAction } from './fenetre-action.js';
 import { bulleCadenas } from './cadenas.js';
 import { PHRASE_SIRET } from './cles-metier.js';
 import { fenetreIban, pastilleIban, feuilleCommune } from './fenetre-iban.js';
-import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_CHANGE, RAISON_SUPABASE, aVerifier, avecBouton, cibleIban, messageApres, LIBELLE_SAISIR, MENTION_SAISI, messageSaisie } from './gestes-iban.js';
+import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_FAUX, LIBELLE_CHANGE, RAISON_SUPABASE, cibleIban, messageApres, LIBELLE_SAISIR, MENTION_SAISI, messageSaisie } from './gestes-iban.js';
 import { dateFr, DUREE_MESSAGE } from './dates.js';
 import { etiquetteTest, peutCocherEssai, LIBELLE_CASE_ESSAI, AIDE_ESSAI } from './essai.js';
-import { initiales, masquerIban, motifChangementIban, texteHistoriqueIban, MESSAGE_IBAN_RETIRE, lignesSelonModeEmploi, saisieSelonModeEmploi, verifierFournisseurFiche, verifierAgence, LIMITES_FICHES } from './fiche-fournisseur-logique.js';
+import { initiales, masquerIban, motifChangementIban, texteHistoriqueIban, MESSAGE_IBAN_RETIRE, lignesSelonModeEmploi, saisieSelonModeEmploi, verifierFournisseurFiche, verifierAgence, LIMITES_FICHES,
+  ibanDuBouton, ibanFauxDeLaFiche, autresIbans } from './fiche-fournisseur-logique.js';
 
 const MENTION_EMAIL_FACTURE = '(lu sur la dernière facture)';
 const NOTE_VERIFIE = 'Si le fournisseur t’annonce un nouvel IBAN, clique sur « Le fournisseur a changé d’IBAN » : l’IBAN vérifié deviendra un ancien IBAN.';
@@ -49,25 +50,44 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
   /** A48 : la mention d'un IBAN saisi à la main (RIB reçu à part, ou donné à la création). */
   const mentionSaisi = (x) => (x?.saisi ? h('span', { class: 'mention-saisi', dataset: { role: 'iban-saisi' } }, MENTION_SAISI) : null);
 
-  /** Le bouton « J'ai vérifié / J'ai appelé » pour UN IBAN de la fiche. */
-  const boutonVerifier = (fo, x, petit = false) => h('button', {
-    type: 'button', class: `bouton bouton-secondaire${petit ? ' bouton-petit' : ''}`, dataset: { action: 'verifier-iban', iban: x.iban },
+  /** Le bouton « J'ai vérifié / J'ai appelé » de la fiche : UN seul, dans la rangée du bas (A78 (a) : il vise `ibanDuBouton(fo)`, le plus à risque). */
+  const boutonVerifier = (fo, x) => h('button', {
+    type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'verifier-iban', iban: x.iban },
     'aria-label': `${LIBELLE_FENETRE} : IBAN ${masquerIban(x.iban)}`, onclick: () => { void verifierIban(fo, x); },
-  }, icone('phone', { taille: petit ? 14 : 16 }), LIBELLE_FENETRE);
+  }, icone('phone', { taille: 16 }), LIBELLE_FENETRE);
+  /** Réponse 1 de Jérôme (30/11/2026) : « L'IBAN est faux » sur chaque IBAN vérifié, une seule fois par IBAN, dans le détail de la ligne IBAN ; la fenêtre s'ouvre sur sa question. */
+  const boutonFaux = (fo, x) => h('button', {
+    type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'iban-faux-fiche', iban: x.iban },
+    'aria-label': `${LIBELLE_FAUX} : IBAN ${masquerIban(x.iban)}`, onclick: () => { void verifierIban(fo, x, 'faux'); },
+  }, LIBELLE_FAUX);
 
-  /** La valeur de la ligne « IBAN » : l'IBAN montré (masqué), sa pastille, et « + N autres » qui déplie la liste des IBAN du fournisseur. */
+  /**
+   * La valeur de la ligne « IBAN » : l'IBAN montré (masqué), sa pastille, et « + N autres » qui déplie le détail. A78 (b) : le détail ne liste que les AUTRES IBAN ;
+   * la date de l'IBAN montré s'écrit sur la ligne de résumé, seulement quand le détail est déplié (repliée, la ligne reste celle d'avant). Le bouton « L'IBAN est faux »
+   * d'un IBAN vérifié montré est dans le détail ; avec un seul IBAN (pas de « + N autres », rien à déplier), il est sous la ligne.
+   */
   function valeurIban(fo, liste) {
     if (!fo.ibansLus) return 'Non lu';
     if (!fo.montre) return '—';
     const autres = fo.ibans.length - 1;
+    const date = autres > 0 && dateIban(fo.montre) ? h('span', { class: 'aide', hidden: true, dataset: { role: 'date-iban-montre' } }, dateIban(fo.montre)) : null;
+    const viseFaux = ibanFauxDeLaFiche(fo);
+    const faux = viseFaux ? h('div', { class: 'af-iban-faux', hidden: autres > 0, dataset: { role: 'iban-faux-fiche' } }, boutonFaux(fo, viseFaux)) : null;
     const bouton = autres > 0 ? h('button', {
       type: 'button', class: 'af-autres-iban', 'aria-expanded': 'false', dataset: { action: 'autres-iban' },
-      onclick: (ev) => { const ouvert = liste.hidden; liste.hidden = !ouvert; ev.currentTarget.setAttribute('aria-expanded', String(ouvert)); },
+      onclick: (ev) => {
+        const ouvert = liste.hidden;
+        liste.hidden = !ouvert;
+        if (date) date.hidden = !ouvert;
+        if (faux) faux.hidden = !ouvert;
+        ev.currentTarget.setAttribute('aria-expanded', String(ouvert));
+      },
     }, `+ ${autres} ${autres > 1 ? 'autres' : 'autre'}`) : null;
     const raison = fo.montre.etat !== 'verifie' && fo.montre.raison ? h('span', { class: `aide af-raison-iban${['suspect', 'faux'].includes(fo.montre.etat) ? ' erreur' : ''}`, dataset: { role: 'raison-iban' } }, fo.montre.raison) : null;
-    // Tout dans la même case (la liste dépliée comprise) : la fiche peut se redessiner sans rien perdre.
-    return h('span', { class: 'af-iban-bloc' }, h('span', { class: 'af-iban-montre' }, h('span', { class: 'af-iban', dataset: { role: 'iban-montre' } }, masquerIban(fo.montre.iban)),
-      pastilleIban(fo.montre.etat), mentionSaisi(fo.montre), bouton), raison, liste);
+    // Tout dans la même case (le détail compris) : la fiche peut se redessiner sans rien perdre.
+    return h('span', { class: 'af-iban-bloc' }, h('span', { class: 'af-iban-montre', dataset: { iban: fo.montre.iban, etat: fo.montre.etat } },
+      h('span', { class: 'af-iban', dataset: { role: 'iban-montre' } }, masquerIban(fo.montre.iban)),
+      pastilleIban(fo.montre.etat), mentionSaisi(fo.montre), date, bouton), raison, faux, liste);
   }
 
   /** Les éléments de la fiche d'un fournisseur `fo` (une ligne de `fournisseursDuVolet`) : titre, alerte « IBAN changé », fiche à deux colonnes, historique des IBAN. */
@@ -81,16 +101,16 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       i < fo.agences.length - 1 && !a.adresseLue ? ' ; ' : null,
       // A46 : l'adresse appartient à l'agence ; elle s'écrit sous elle, seulement si elle a été lue sur une de ses factures.
       a.adresseLue ? h('span', { class: 'af-adresse-agence aide', dataset: { role: 'adresse-agence' } }, a.adresseLue) : null))) : '—';
-    // Tous les IBAN du fournisseur, chacun avec sa pastille, sa raison, sa date et, s'il est à vérifier, son bouton : dépliée par « + N autres ».
-    const liste = h('ul', { class: 'af-liste-ibans', hidden: true, dataset: { role: 'ibans-fournisseur' } }, fo.ibans.map((x) => h('li', { dataset: { iban: x.iban, etat: x.etat } },
+    // A78 (b) : les AUTRES IBAN du fournisseur (l'IBAN montré est sur la ligne de résumé), chacun avec sa pastille, sa raison, sa date : dépliée par « + N autres ».
+    // A78 (a) : plus de bouton dans ces lignes ; un seul « J'ai vérifié / J'ai appelé », en bas, pour l'IBAN le plus à risque.
+    const liste = h('ul', { class: 'af-liste-ibans', hidden: true, dataset: { role: 'ibans-fournisseur' } }, autresIbans(fo).map((x) => h('li', { dataset: { iban: x.iban, etat: x.etat } },
       h('span', { class: 'af-iban' }, masquerIban(x.iban)), pastilleIban(x.etat),
       x.raison && x.etat !== 'verifie' ? h('span', { class: 'aide', dataset: { role: 'raison' } }, x.raison) : null,
-      h('span', { class: 'aide' }, dateIban(x)), mentionSaisi(x), avecBouton(x.etat) ? boutonVerifier(fo, x, true) : null)));
-    const aFaire = fo.ibansLus ? fo.ibans.find((x) => aVerifier(x.etat)) ?? null : null;
-    // Sans IBAN à vérifier, le bouton vise l'IBAN vérifié montré : on peut le déclarer faux (relecture Fable PR 808).
-    const viseBouton = aFaire ?? (fo.ibansLus && fo.montre?.etat === 'verifie' ? fo.montre : null);
+      h('span', { class: 'aide' }, dateIban(x)), mentionSaisi(x),
+      x.etat === 'verifie' ? boutonFaux(fo, x) : null))); // relecture Fable PR 865 (N1) : chaque IBAN vérifié garde « L'IBAN est faux »
+    const aFaire = ibanDuBouton(fo, donnees().gestesIban().possibilites); // B1 : un IBAN où un geste est possible (règles de la fenêtre, drapeau Supabase)
     const actions = [
-      viseBouton ? boutonVerifier(fo, viseBouton) : null,
+      aFaire ? boutonVerifier(fo, aFaire) : null,
       peut ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'ajouter-agence' }, onclick: () => { void fenetreAgence(fo, null); } }, icone('plus', { taille: 16 }), 'Agence') : null,
       fo.ibansLus && fo.confirmation ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'iban-change' }, onclick: () => { void changerIban(fo); } }, icone('triangle-alert', { taille: 16 }), LIBELLE_CHANGE) : null,
       // A48 : sans IBAN en cours (aucun, ou seulement d'anciens ou de faux, par exemple juste après « Oui, il a changé d'IBAN ») ; grisé chez Supabase, raison dessous.
@@ -232,14 +252,17 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
   }
 
   let fenetreIbanOuverte = false;
-  /** « J'ai vérifié / J'ai appelé » : LA fenêtre commune (la même que l'écran Fournisseurs). Après un succès : message court, fiche relue. Un refus est dit dans la fenêtre. */
-  async function verifierIban(fo, x) {
+  /**
+   * « J'ai vérifié / J'ai appelé » : LA fenêtre commune (la même que l'écran Fournisseurs). Après un succès : message court, fiche relue. Un refus est dit dans la fenêtre.
+   * `depart` 'faux' : la fenêtre s'ouvre sur la question de « L'IBAN est faux » (bouton du détail).
+   */
+  async function verifierIban(fo, x, depart = null) {
     if (fenetreIbanOuverte) return;
     fenetreIbanOuverte = true;
     try {
       const g = donnees().gestesIban();
       const cible = cibleIban(fo, x);
-      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), limites: { exact: g.reponseMax(cible, 'exact'), faux: g.reponseMax(cible, 'faux') }, exact: (reponse, options) => g.exact(cible, reponse, options), faux: (reponse) => g.faux(cible, reponse) });
+      const r = await fenetreIban({ cible, possibles: g.possibilites(cible), limites: { exact: g.reponseMax(cible, 'exact'), faux: g.reponseMax(cible, 'faux') }, exact: (reponse, options) => g.exact(cible, reponse, options), faux: (reponse) => g.faux(cible, reponse), depart });
       if (!r || !vivant()) return;
       toast(messageApres(r), { duree: DUREE_MESSAGE });
       await rechargerFournisseurs();
