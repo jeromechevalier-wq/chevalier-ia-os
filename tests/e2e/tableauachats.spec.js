@@ -7,7 +7,7 @@
 // Captures dans tests/e2e/captures/tableauachats/ (non commitées), une par point, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, attendreCalme, jour, ouvrirSectionReglages } from './outils.js';
+import { test, expect, connecter, ecrireDocument, attendreCalme, jour, ouvrirSectionReglages, estTelephone } from './outils.js';
 import { jeuTableauAchats } from '../fixtures/achats/tableauachats.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/tableauachats/', import.meta.url));
@@ -173,36 +173,99 @@ test('T4 Liste des factures : le rappel « à valider » dit les factures caché
   expect(await sansDefilementHorizontal(page)).toBe(true);
 });
 
-test('T5 Prix et hausses : un article par fournisseur, la variation en rouge ou en vert, la courbe en base 100 et le détail des achats au clic, « hausses seulement », le pont automatique', async ({ page }, info) => {
+test('T5 Prix et hausses : une ligne par groupe (article interne), la variation en rouge ou en vert, au clic la liste des articles et leur courbe en base 100, le détail des achats, « hausses seulement », le pont automatique', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   await aller(page, 'prix');
   const lignes = panneau(page, 'prix').locator('[data-role="articles"] tbody tr');
-  await expect(lignes).toHaveCount(5);
+  await expect(lignes).toHaveCount(4); // le groupe « Rond à béton 10 mm » (2 articles) + 3 articles sans groupe
   await expect(panneau(page, 'prix').locator('[data-role="resume"]')).toContainText('5 articles achetés sur la sélection, dont 2 en hausse');
-  const rond = panneau(page, 'prix').locator('tr[data-article="art-rond"]');
-  await expect(rond).toContainText('▲ +20');
-  await expect(rond).toContainText('Rapprochement validé');
-  await expect(panneau(page, 'prix').locator('tr[data-article="art-vis"]')).toContainText('Peu de données');
+  const rond = panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]');
+  await expect(rond).toContainText('Rond à béton 10 mm');
+  await expect(rond).toContainText('2 articles');
+  await expect(rond).toContainText('▲ +13,5'); // +20 % (1 650 €) et −5 % (585 €), pondérées par la dépense
+  await expect(panneau(page, 'prix').locator('tr[data-groupe="art:art-vis"]')).toContainText('sans groupe');
   await capturer(page, info, 'T5-prix-tableau');
   await rond.click();
-  const detail = panneau(page, 'prix').locator('[data-role="detail-article"]');
+  const detail = panneau(page, 'prix').locator('[data-role="detail-groupe"]');
   await expect(detail).toBeVisible();
   await graphiquesPrets(page);
-  await expect(detail.locator('[data-role="achats-article"] tbody tr')).toHaveCount(3);
-  await expect(detail.locator('[data-role="autres-fournisseurs"] tbody tr')).toHaveCount(1); // le même article de référence chez le négoce
+  await expect(detail.locator('.ta-prix-carte')).toHaveCount(2);
+  await expect(detail.locator('.ta-prix-carte').first()).toContainText('Rapprochement validé');
+  await expect(panneau(page, 'prix').locator('[data-role="achats-article"] tbody tr')).toHaveCount(5);
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'T5-prix-detail-sombre');
   await clair(page);
+  await rond.click(); await rond.click(); // redessine la courbe aux couleurs du thème clair
   await graphiquesPrets(page);
   await capturer(page, info, 'T5-prix-detail-clair');
   await sombre(page);
-  await panneau(page, 'prix').locator('tr[data-article="art-treillis"]').click();
+  await panneau(page, 'prix').locator('tr[data-groupe="art:art-vis"]').click();
+  await expect(panneau(page, 'prix').locator('[data-role="detail-groupe"] .ta-prix-carte')).toContainText('Peu de données');
+  await panneau(page, 'prix').locator('tr[data-groupe="art:art-treillis"]').click();
   await expect(panneau(page, 'prix').locator('.ta-prix-pont')).toContainText('Rapprochement automatique');
   await page.locator('[data-role="hausses"]').check();
   await expect(lignes).toHaveCount(2);
   await page.getByRole('button', { name: 'Tout afficher' }).click();
-  await expect(lignes).toHaveCount(5);
+  await expect(lignes).toHaveCount(4);
+});
+
+// D16 (30/11/2026) : courbe des prix d'un groupe dans Statistiques > Prix et hausses (le même composant que la fenêtre « Groupe » des Articles). Le nom commence par le numéro du point du brief.
+test('12 Prix et hausses : une ligne par groupe (article interne) avec « N articles » ; un article sans groupe garde sa ligne ; colonnes Article interne, Dépense, Var.', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await aller(page, 'prix');
+  const tableau = panneau(page, 'prix').locator('[data-role="articles"]');
+  await expect(tableau.locator('thead th')).toHaveText(['Article interne', 'Dépense ▼', 'Var.']);
+  await expect(tableau.locator('tbody tr').first()).toHaveAttribute('data-groupe', 'art:art-beton'); // la plus grosse dépense en haut (3 300 €)
+  await expect(tableau.locator('tbody tr').nth(1)).toHaveAttribute('data-groupe', 'ref:ref-rond');
+  await expect(tableau.locator('tbody tr').nth(1)).toContainText('2 235 €'); // 1 650 € + 585 €
+  await expect(panneau(page, 'prix').locator('.ta-prix-choisir')).toHaveText('Clique sur une ligne pour voir la courbe des prix de ses articles.');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, '12-stats-une-ligne-par-groupe');
+});
+
+test('13 Prix et hausses : cliquer un groupe affiche à droite ses articles (pastille, lettre, fournisseur, réf., chiffres) et leur courbe en base 100 ; la case masque seulement la courbe', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await aller(page, 'prix');
+  await panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]').click();
+  const detail = panneau(page, 'prix').locator('[data-role="detail-groupe"]');
+  await expect(detail.locator('.ta-prix-panneau-titre')).toHaveText('Rond à béton 10 mm · 2 articles');
+  await expect(detail.locator('[data-role="lettre"]')).toHaveText(['A', 'B']);
+  await expect(detail.locator('.ta-prix-carte').nth(0)).toContainText('Aciers Essai SAS');
+  await expect(detail.locator('.ta-prix-carte').nth(0)).toContainText('Réf. RB10');
+  await expect(detail.locator('.ta-prix-carte').nth(0).locator('[data-role="chiffres"]')).toContainText('Dépense1 650 €');
+  await expect(detail.locator('.ta-prix-carte').nth(1)).toContainText('Négoce Imaginaire');
+  await expect(detail).toContainText('Ici, décocher cache seulement la courbe.');
+  await graphiquesPrets(page);
+  const corps = detail.locator('.cg-courbe-corps');
+  await expect(corps).toHaveAttribute('data-courbes', 'A,B');
+  await expect(detail.locator('[data-role="note-100"]')).toContainText('100 % = A (Aciers Essai SAS), le moins cher des premiers prix : 3,10');
+  if (!estTelephone(page)) {
+    const t = await panneau(page, 'prix').locator('[data-role="articles"]').boundingBox(), d = await detail.boundingBox();
+    expect(d.x).toBeGreaterThan(t.x + t.width - 2); // la courbe et la liste sont à droite du tableau
+  }
+  await capturer(page, info, '13-stats-groupe-choisi');
+  await detail.locator('[data-role="masquer-courbe"]').first().uncheck();
+  await expect(corps).toHaveAttribute('data-courbes', 'B');
+  await expect(detail.locator('[data-role="note-100"]')).toContainText('100 % = B (Négoce Imaginaire)');
+  await expect(page.locator('[data-role="masquer-courbe"]')).toHaveCount(2); // rien d'autre ne change (lecture seule)
+  await capturer(page, info, '13-stats-une-courbe-masquee');
+});
+
+test('14 Prix et hausses : plus de courbe par agence (un article acheté dans deux agences = une seule courbe) ; le détail des achats garde date, agence, quantité, prix, chantier et facture', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await aller(page, 'prix');
+  await panneau(page, 'prix').locator('tr[data-groupe="art:art-beton"]').click();
+  await graphiquesPrets(page);
+  await expect(panneau(page, 'prix').locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A');
+  const achats = panneau(page, 'prix').locator('[data-role="achats-article"]');
+  await expect(achats.locator('thead th')).toHaveText(['Art.', 'Date', 'Agence', 'Quantité', 'Prix net', 'Chantier', 'Facture']);
+  await expect(achats.locator('tbody tr')).toHaveCount(3);
+  await expect(achats).toContainText('Agence Nord (Ville-A)'); await expect(achats).toContainText('Agence Sud (Ville-B)');
+  await capturer(page, info, '14-stats-une-courbe-sans-agences');
 });
 
 test('T6 Lignes et articles : six présentations (par article de référence d\'abord), le total de la sélection, la recherche, le graphique et le tableau de chaque présentation', async ({ page }, info) => {
@@ -298,7 +361,7 @@ test('T9 cas d\'erreur : la lecture échoue : message clair et « Réessayer » 
   await page.evaluate(() => { window.__mode = {}; });
   await aller(page, 'prix');
   await page.locator('[data-etat="erreur"] [data-action="reessayer"]').click();
-  await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(5);
+  await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(4);
 });
 
 test('T10 plafond de pages : quand la lecture atteint son plafond, l\'écran le dit (jamais une liste coupée présentée comme complète)', async ({ page }, info) => {

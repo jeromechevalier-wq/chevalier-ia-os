@@ -134,3 +134,21 @@ export async function lireVilles(ids, client) {
   const r = await client.lire('v_td_prix_lignes', { colonnes: COLONNES.v_td_prix_lignes, filtres: [['article_fournisseur_id', 'in', ids]], tri: ['ligne_id'] });
   return villesParArticle(r.lignes);
 }
+
+/**
+ * D16 (30/11/2026) : lignes d'achat de quelques articles, lues dans la vue `v_td_prix_lignes` (la même que Statistiques > Prix et hausses),
+ * pour la courbe des prix de la fenêtre « Groupe ». Lecture seule, les plus récentes d'abord. Lève une erreur si la lecture échoue : la fenêtre dit « Prix indisponibles pour l'instant ».
+ */
+/** Colonnes lues pour la courbe (D16) : celles de « Prix et hausses » utiles à la courbe et aux chiffres, plus l'agence et la ville (villes d'achat). */
+export const COLONNES_PRIX_ARTICLES = Object.freeze(['ligne_id', 'article_fournisseur_id', 'date_prix', 'fournisseur', 'nom_agence', 'ville', 'unite', 'quantite', 'montant_ht', 'unite_reference', 'prix_unite_reference']);
+export async function lirePrixArticles(ids, client) {
+  if (!ids || ids.length === 0) return [];
+  if (!client) client = await clientParDefaut();
+  const r = await client.lire('v_td_prix_lignes', { colonnes: COLONNES_PRIX_ARTICLES, filtres: [['article_fournisseur_id', 'in', ids]], tri: [{ col: 'date_prix', asc: false }, { col: 'ligne_id', asc: true }] });
+  const n = (v) => { if (v === null || v === undefined || v === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
+  const t = (v) => (v === null || v === undefined ? null : String(v));
+  return r.lignes.map((x) => ({
+    ligne_id: String(x.ligne_id), article_fournisseur_id: t(x.article_fournisseur_id), date_prix: String(x.date_prix ?? ''), fournisseur: t(x.fournisseur), nom_agence: t(x.nom_agence), ville: t(x.ville),
+    unite: t(x.unite), quantite: n(x.quantite) ?? 0, montant_ht: n(x.montant_ht) ?? 0, unite_reference: t(x.unite_reference), prix_unite_reference: n(x.prix_unite_reference),
+  }));
+}

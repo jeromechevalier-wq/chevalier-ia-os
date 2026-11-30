@@ -1,0 +1,102 @@
+// Code partagé des modules Achats (D16, 30/11/2026) : LA courbe des prix d'un groupe d'articles en base 100 et LES morceaux de la carte d'un article (pastille de couleur,
+// lettre, chiffres), les mêmes dans la fenêtre « Groupe » des Articles et dans Statistiques > Prix et hausses. Aucune lecture ni écriture ici : les lignes d'achat sont données.
+// Règles (courbe-prix.js) : une courbe par ARTICLE fournisseur, lettre A, B, C… dans l'ordre de la liste (dépense décroissante), 100 % = le moins cher des premiers prix
+// des articles cochés sur les 12 derniers mois ; décocher un article retire sa courbe et recalcule le 100 tout de suite.
+import { h, remplir } from '../../os/ui.js';
+import { graphique } from './graphique.js';
+import { formater } from './formats-prix.js';
+import { courbeGroupeOption, enBase100, fenetre12Mois } from './courbe-prix.js';
+import { feuilleCommune } from './fenetre-iban.js';
+
+/** Couleurs des lettres (variables de css/tokens.css, thème clair et sombre) : A orange, B vert, C violet, puis corail, gris lilas et la couleur des liens. */
+export const VARIABLES_COULEURS = ['--attention', '--vert', '--violet-clair', '--corail', '--gris-lilas', '--lien'];
+export const varCouleur = (i) => `var(${VARIABLES_COULEURS[i % VARIABLES_COULEURS.length]})`;
+export const TEXTE_CHARGEMENT_PRIX = 'Chargement des prix…';
+export const TEXTE_PRIX_INDISPONIBLES = 'Prix indisponibles pour l’instant';
+export const TEXTE_AUCUN_ACHAT_12_MOIS = 'Aucun achat sur les 12 derniers mois';
+export const TEXTE_TOUT_DECOCHE = 'Coche un article pour voir sa courbe.';
+export const TEXTE_DECOCHER_CACHE = 'Ici, décocher cache seulement la courbe.';
+
+/** Couleur d'une lettre lue dans le thème (le canvas ne lit pas le CSS). */
+function couleursDesLettres(series) {
+  const s = typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement) : null;
+  const lire = (nom) => (s ? (s.getPropertyValue(nom) || '').trim() : '') || '#b0aeb3';
+  return Object.fromEntries(series.map((x) => [x.lettre, lire(VARIABLES_COULEURS[x.index % VARIABLES_COULEURS.length])]));
+}
+function couleursTheme() {
+  const s = getComputedStyle(document.documentElement);
+  const v = (n, d) => (s.getPropertyValue(n) || '').trim() || d;
+  return { panneau: v('--panneau', '#29292c'), texte: v('--texte', '#ececee'), texte2: v('--texte2', '#b0aeb3'), bordure: v('--bordure', '#ffffff1a'), serie: v('--attention', '#f2b46b'), neutre: v('--texte2', '#b0aeb3') };
+}
+
+/** Tête de la carte d'un article : case (donnée par l'écran), pastille de couleur, lettre, fournisseur, puis ce que l'écran ajoute (villes, badges). */
+export function teteArticle({ coche, index, lettre, fournisseur, apres = [] }) {
+  feuilleCommune();
+  return h('div', { class: 'cg-tete' }, coche,
+    h('span', { class: 'cg-pastille', style: { background: varCouleur(index) }, 'aria-hidden': 'true' }),
+    h('span', { class: 'cg-lettre', dataset: { role: 'lettre' } }, lettre),
+    h('span', { class: 'cg-fournisseur' }, fournisseur, ...apres));
+}
+
+/** « Réf. CAR60 · « désignation » » (la désignation est omise quand `designation` est vide). */
+export const ligneReference = (reference, designation) => h('span', { class: 'cg-ref' }, [reference ? `Réf. ${reference}` : 'Sans référence', designation ? `« ${designation} »` : null].filter(Boolean).join(' · '));
+
+/** Même seuil que « Prix et hausses » (tableauachats/prix.js, SEUIL_VARIATION) : sous 0,05 %, « = 0 % ». */
+const variationNulle = (pct) => Math.abs(pct) < 0.05;
+const texteVariation = (pct) => (pct === null || pct === undefined ? '—' : variationNulle(pct) ? '= 0 %' : `${pct > 0 ? '+' : '−'}${formater(Math.abs(pct), 'pourcent1')}`);
+/** Les quatre chiffres d'un article (les mêmes que la colonne de « Prix et hausses ») : Dépense, Premier, Dernier, Variation. `a` null = chiffres pas encore lus (« … »). */
+export function chiffresArticle(a, { dernierDeSecours = null } = {}) {
+  const v = (x, f) => (x === null || x === undefined ? '—' : formater(x, f));
+  const cellule = (titre, valeur, role) => h('span', { class: 'cg-chiffre', dataset: { role } }, titre, h('b', {}, valeur));
+  if (!a) return h('div', { class: 'cg-chiffres', dataset: { role: 'chiffres' } }, cellule('Dépense', '…', 'depense'), cellule('Premier', '…', 'premier'), cellule('Dernier', dernierDeSecours === null ? '…' : formater(dernierDeSecours, 'prix'), 'dernier'), cellule('Variation', '…', 'variation'));
+  return h('div', { class: 'cg-chiffres', dataset: { role: 'chiffres' } },
+    cellule('Dépense', v(a.depense, 'euros0'), 'depense'), cellule('Premier', v(a.prix_premier, 'prix'), 'premier'),
+    cellule('Dernier', v(a.prix_dernier ?? dernierDeSecours, 'prix'), 'dernier'), cellule('Variation', texteVariation(a.variation_pct), 'variation'));
+}
+
+/**
+ * La zone de la courbe : titre « Prix sur 12 mois, base 100 », puis la courbe et sa note, ou l'un des états « Chargement des prix… », « Prix indisponibles pour l'instant »
+ * (avec « Réessayer ») et « Aucun achat sur les 12 derniers mois ». `surReessayer` : relance la lecture (absent = pas de bouton).
+ * Rend { racine, chargement(), erreur(), dessiner(series, masques), liberer() } ; `series` : celles de seriesGroupe (prix.js), dans l'ordre des lettres.
+ */
+export function zoneCourbe({ surReessayer = null, hauteur = 280, charger } = {}) {
+  feuilleCommune();
+  const registre = [];
+  const corps = h('div', { class: 'cg-courbe-corps', 'aria-live': 'polite' });
+  const racine = h('div', { class: 'cg-courbe', dataset: { role: 'courbe-groupe' } }, h('span', { class: 'etiquette cg-titre-section' }, 'Prix sur 12 mois, base 100'), corps);
+  let derniere = null;
+  const liberer = () => { for (const g of registre.splice(0)) g.dispose(); };
+  const etat = (nom, ...contenu) => { liberer(); derniere = null; corps.dataset.etat = nom; remplir(corps, ...contenu); };
+  return {
+    racine,
+    liberer,
+    chargement: () => etat('chargement', h('p', { class: 'aide cg-etat', role: 'status' }, h('span', { class: 'rond-chargement' }), TEXTE_CHARGEMENT_PRIX)),
+    erreur: () => etat('erreur', h('p', { class: 'erreur cg-etat', role: 'alert' }, TEXTE_PRIX_INDISPONIBLES),
+      surReessayer ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-prix' }, onclick: () => surReessayer() }, 'Réessayer') : null),
+    /** Dessine (ou redessine si les cases ont changé) ; `masques` : identifiants des articles décochés. */
+    dessiner(series, masques = []) {
+      const fenetre = fenetre12Mois();
+      const cle = JSON.stringify([series.map((s) => [s.id, s.points.length]), [...masques].sort(), fenetre.au]);
+      if (cle === derniere && corps.dataset.etat !== 'chargement' && corps.dataset.etat !== 'erreur') return;
+      const indexees = series.map((s, i) => ({ ...s, index: i }));
+      const b = enBase100(indexees, fenetre, masques);
+      if (b.base === null) {
+        const toutDecoche = series.length > 0 && series.every((s) => masques.includes(s.id)) && enBase100(indexees, fenetre).base !== null;
+        etat('vide', h('p', { class: 'aide cg-etat', role: 'status', dataset: { role: 'courbe-vide' } }, toutDecoche ? TEXTE_TOUT_DECOCHE : TEXTE_AUCUN_ACHAT_12_MOIS));
+        derniere = cle;
+        return;
+      }
+      liberer();
+      const titre = `Prix sur 12 mois en base 100 : ${b.series.map((s) => `${s.lettre}, ${s.fournisseur}`).join(' ; ')}`;
+      const option = courbeGroupeOption(b.series, couleursTheme(), couleursDesLettres(b.series), fenetre);
+      const o = b.origine;
+      corps.dataset.etat = 'courbe';
+      remplir(corps, graphique(registre, option, hauteur, titre, charger ? { charger } : {}),
+        h('p', { class: 'aide cg-note', dataset: { role: 'note-100' } },
+          `100 % = ${o.lettre} (${o.fournisseur}), le moins cher des premiers prix : ${formater(b.base, 'prix')}${o.unite ? `/${o.unite}` : ''} en ${formater(o.date, 'mois_court')}.`));
+      corps.dataset.base = String(Math.round(b.base * 10000) / 10000);
+      corps.dataset.courbes = b.series.map((s) => s.lettre).join(',');
+      derniere = cle;
+    },
+  };
+}

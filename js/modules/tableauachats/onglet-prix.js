@@ -1,21 +1,23 @@
-// Module Achats « Tableau de bord 2 » : onglet « Prix et hausses » : le tableau des articles achetés (un par fournisseur), puis, au clic sur une ligne, la courbe de son prix net et le détail de ses achats.
-// Lecture seule. Les chiffres viennent de prix.js (recalculés sur la sélection) ; cet écran n'écrit rien et ne propose aucune modification des rapprochements.
+// Module Achats « Tableau de bord 2 » : onglet « Prix et hausses » : le tableau des articles achetés, une ligne par GROUPE (article interne ; un article sans groupe garde sa ligne),
+// puis, au clic sur une ligne, à droite, la liste des articles du groupe et la courbe de leurs prix en base 100 (le même composant que la fenêtre « Groupe » des Articles,
+// js/modules/achatscommun/courbe-groupe.js), et en dessous le détail des achats. D16 (30/11/2026) : plus de courbe par agence.
+// Lecture seule. Les chiffres viennent de prix.js (recalculés sur la sélection) ; cet écran n'écrit rien et ne propose aucune modification des rapprochements : ses cases masquent seulement une courbe.
 import { h, remplir } from '../../os/ui.js';
-import { carte, graphique, pagination, PAR_PAGE, alerte, filtresBarre } from './composants.js';
+import { carte, pagination, PAR_PAGE, alerte, filtresBarre } from './composants.js';
 import { nbFiltresActifs, valeursDistinctes } from './filtrage.js';
 import { formater } from './formats.js';
 import { triSuivant } from './tri.js';
-import * as O from './options.js';
-import { TRI_DEFAUT, achatsDe, enBase100, fenetre12Mois, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerArticles, filtrerLignesPrix, memeReference, pontDe, seriesDuGraphique, trierArticles, variationNulle } from './prix.js';
+import { TRI_GROUPES_DEFAUT, achatsDe, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerGroupes, filtrerLignesPrix, groupesPrix, lettreArticle, pontDe, seriesGroupe, trierGroupes, variationNulle } from './prix.js';
 import { fichierArticles } from './csv.js';
+import { TEXTE_DECOCHER_CACHE, chiffresArticle, ligneReference, teteArticle, zoneCourbe } from '../achatscommun/courbe-groupe.js';
 
 const COLONNES = [
-  { cle: 'fournisseur', titre: 'Fournisseur' }, { cle: 'reference_fournisseur', titre: 'Référence' }, { cle: 'designation', titre: 'Désignation' },
-  { cle: 'depense', titre: 'Dépense', droite: true }, { cle: 'prix_premier', titre: 'Premier prix', droite: true }, { cle: 'prix_dernier', titre: 'Dernier prix', droite: true },
-  { cle: 'variation_pct', titre: 'Variation', droite: true }, { cle: 'nb_achats', titre: 'Achats', droite: true },
+  { cle: 'nom', titre: 'Article interne' }, { cle: 'depense', titre: 'Dépense', droite: true }, { cle: 'variation_pct', titre: 'Var.', droite: true },
 ];
 export const AVERTISSEMENT_TRONQUE = 'Toutes les lignes d’achat n’ont pas pu être lues (les plus anciennes manquent) : les chiffres peuvent être incomplets.';
 export const prixUnite = (v, unite) => (v === null ? '' : `${formater(v, 'prix')}${unite ? ` / ${unite}` : ''}`);
+export const TEXTE_CHOISIR_LIGNE = 'Clique sur une ligne pour voir la courbe des prix de ses articles.';
+const nbArticles = (g) => (g.sansGroupe ? 'sans groupe' : `${g.articles.length} ${g.articles.length === 1 ? 'article' : 'articles'}`);
 
 /** Variation du prix : une hausse est en rouge (elle coûte), une baisse en vert ; « — » si elle n'est pas calculable (une seule date d'achat). */
 function variation(pct) {
@@ -37,45 +39,57 @@ function signaux(a) {
     a.peu_de_donnees ? h('span', { class: 'ta-badge ta-badge-signal', title: 'Moins de 3 achats sur la sélection : la variation est peu fiable.' }, 'Peu de données') : null);
 }
 
-/** Détail d'un article : rapprochement, courbe du prix net, achats, et les autres fournisseurs du même article de référence. */
-function detail(ctx, a, donnees, lignes, tous, { surFermer, surChoisir }) {
-  const achats = achatsDe(lignes, a.article_fournisseur_id);
-  const fenetre = fenetre12Mois();
-  const base100 = enBase100(seriesDuGraphique(achats, a.agences_differentes), fenetre);
-  const option = O.prixOption(base100.series, ctx.couleurs(), a.unite, fenetre);
-  const pont0 = pontDe(donnees.ponts, a.article_fournisseur_id), pont = pont0 && !pont0.source_rapprochee ? pont0 : null;
-  const autres = memeReference(tous, a);
-  const titre = a.designation || 'Article sans désignation';
-  return carte({ titre, large: 'pleine', role: 'detail-article' },
-    h('p', { class: 'ta-sous' }, [a.fournisseur, a.reference_fournisseur ? `réf. ${a.reference_fournisseur}` : 'sans référence', a.unite ? `à l’unité « ${a.unite} »` : null].filter(Boolean).join(' · ')),
-    signaux(a),
-    a.rapproche ? h('p', { class: 'ta-phrase' }, 'Article de référence : ', h('strong', {}, a.libelle_reference ?? 'sans nom'), '.', a.prix_dernier_reference !== null ? [' Dernier prix : ', h('strong', {}, prixUnite(a.prix_dernier_reference, a.unite_reference)), '.'] : null) : null,
-    pont ? h('p', { class: 'ta-prix-pont', role: 'note' }, h('strong', {}, 'Rapprochement automatique'), pont.applique ? '' : ' proposé (pas encore utilisé dans les prix)', ` : ${pont.motif ?? 'article relié à un article du même fournisseur'}${pont.reference_cible ? ` (réf. ${pont.reference_cible})` : ''}. À confirmer dans l’écran des articles.`) : null,
-    base100.base === null
-      ? h('p', { class: 'ta-phrase' }, 'Aucun achat sur les 12 derniers mois : pas de courbe. Le détail des achats est juste en dessous.')
-      : graphique(ctx.graphiques, option, 260, `Évolution du prix net en base 100 : ${titre}`, { charger: ctx.chargerEcharts }),
-    h('p', { class: 'ta-note ta-note-plat' }, 'Courbe en base 100 sur les 12 derniers mois : le premier prix de la période (le moins cher s’il y en a plusieurs ce jour-là', base100.base !== null ? [', soit ', h('strong', {}, prixUnite(base100.base, a.unite))] : null, ') vaut 100 %, pour toutes les agences. Passe la souris sur un point pour voir le vrai prix. Prix net = montant de la ligne divisé par la quantité. Plusieurs achats le même jour : prix moyen, pondéré par les quantités.'),
+/**
+ * Détail d'un groupe : à droite du tableau, le titre, la liste de ses articles (case qui masque la courbe, pastille, lettre, fournisseur, référence, chiffres) et la courbe ;
+ * en dessous, les rapprochements automatiques proposés et le détail des achats (avec la lettre de l'article).
+ */
+function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer }) {
+  const achats = g.articles.flatMap((a) => achatsDe(lignes, a.article_fournisseur_id)).sort((x, y) => y.date_prix.localeCompare(x.date_prix) || x.ligne_id.localeCompare(y.ligne_id));
+  const lettreDe = new Map(g.articles.map((a, i) => [a.article_fournisseur_id, lettreArticle(i)]));
+  const series = seriesGroupe(achats, g.articles);
+  const courbe = zoneCourbe({ charger: ctx.chargerEcharts });
+  ctx.graphiques.push({ dispose: () => courbe.liberer() });
+  const rapproche = g.articles.some((a) => a.rapproche);
+  const ponts = g.articles.map((a) => pontDe(donnees.ponts, a.article_fournisseur_id)).filter((p) => p && !p.source_rapprochee);
+  const titre = `${g.nom} · ${g.articles.length} ${g.articles.length === 1 ? 'article' : 'articles'}`;
+  const cartes = g.articles.map((a, i) => {
+    const cache = masques.includes(a.article_fournisseur_id);
+    const coche = h('input', { type: 'checkbox', checked: !cache, 'aria-label': `Montrer la courbe de ${lettreArticle(i)} : ${a.fournisseur}`, dataset: { role: 'masquer-courbe' },
+      onchange: (e) => { carteLi.classList.toggle('cg-cache', !e.target.checked); surMasquer(a.article_fournisseur_id, !e.target.checked); courbe.dessiner(series, masquesActuels()); } });
+    const carteLi = h('li', { class: `ta-prix-carte${cache ? ' cg-cache' : ''}`, dataset: { article: a.article_fournisseur_id } },
+      h('label', { class: 'ta-prix-carte-tete' }, teteArticle({ coche, index: i, lettre: lettreArticle(i), fournisseur: a.fournisseur })),
+      ligneReference(a.reference_fournisseur, null),
+      chiffresArticle(a), signaux(a));
+    return carteLi;
+  });
+  const masquesActuels = () => g.articles.filter((a, i) => !cartes[i].querySelector('input').checked).map((a) => a.article_fournisseur_id);
+  const panneau = h('section', { class: 'ta-prix-panneau', dataset: { role: 'detail-groupe', groupe: g.cle } },
+    h('h3', { class: 'ta-prix-panneau-titre' }, titre),
+    h('div', { class: 'ta-prix-panneau-corps' },
+      h('div', { class: 'ta-prix-panneau-liste' }, h('ul', { class: 'ta-prix-cartes', 'aria-label': `Articles de ${g.nom}` }, cartes), h('p', { class: 'ta-sous' }, TEXTE_DECOCHER_CACHE)),
+      courbe.racine));
+  const dessous = h('div', { class: 'ta-prix-dessous', dataset: { role: 'detail-achats' } },
+    ...ponts.map((pont) => h('p', { class: 'ta-prix-pont', role: 'note' }, h('strong', {}, 'Rapprochement automatique'), pont.applique ? '' : ' proposé (pas encore utilisé dans les prix)', ` : ${pont.designation ? `« ${pont.designation} » : ` : ''}${pont.motif ?? 'article relié à un article du même fournisseur'}${pont.reference_cible ? ` (réf. ${pont.reference_cible})` : ''}. À confirmer dans l’écran des articles.`)),
+    h('p', { class: 'ta-note ta-note-plat' }, 'Courbe en base 100 sur les 12 derniers mois : le moins cher des premiers prix des articles cochés vaut 100 %. Passe la souris sur un point pour voir le vrai prix. Prix d’un jour = montant de la ligne divisé par la quantité, en unité de l’article interne quand l’article est rapproché ; plusieurs achats le même jour : prix moyen, pondéré par les quantités.'),
     h('div', { class: 'ta-defile' }, h('table', { class: 'ta-tableau', dataset: { role: 'achats-article' } },
       h('caption', { class: 'ta-legende' }, `Détail des achats (${achats.length})`),
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col' }, 'Agence'), h('th', { scope: 'col', class: 'ta-droite' }, 'Quantité'), h('th', { scope: 'col', class: 'ta-droite' }, 'Prix net'), a.rapproche ? h('th', { scope: 'col', class: 'ta-droite' }, 'Prix en unité de référence') : null, h('th', { scope: 'col' }, 'Chantier'), h('th', { scope: 'col' }, 'Facture'))),
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Art.'), h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col' }, 'Agence'), h('th', { scope: 'col', class: 'ta-droite' }, 'Quantité'), h('th', { scope: 'col', class: 'ta-droite' }, 'Prix net'), rapproche ? h('th', { scope: 'col', class: 'ta-droite' }, 'Prix en unité de référence') : null, h('th', { scope: 'col' }, 'Chantier'), h('th', { scope: 'col' }, 'Facture'))),
       h('tbody', {}, achats.map((l) => h('tr', {},
+        h('td', { dataset: { libelle: 'Article' } }, h('span', { class: 'cg-lettre' }, lettreDe.get(l.article_fournisseur_id) ?? '')),
         h('td', { dataset: { libelle: 'Date' } }, formater(l.date_prix, 'date')), h('td', { dataset: { libelle: 'Agence' } }, agenceDe(l)),
         h('td', { class: 'ta-droite', dataset: { libelle: 'Quantité' } }, `${formater(l.quantite, 'decimal2')}${l.unite ? ` ${l.unite}` : ''}`),
         h('td', { class: 'ta-droite', dataset: { libelle: 'Prix net' } }, formater(l.montant_ht / l.quantite, 'prix')),
-        a.rapproche ? h('td', { class: 'ta-droite', dataset: { libelle: 'Prix en unité de référence' } }, prixUnite(l.prix_unite_reference, l.unite_reference)) : null,
+        rapproche ? h('td', { class: 'ta-droite', dataset: { libelle: 'Prix en unité de référence' } }, prixUnite(l.prix_unite_reference, l.unite_reference)) : null,
         h('td', { dataset: { libelle: 'Chantier' } }, chantierDe(l)), h('td', { dataset: { libelle: 'Facture' } }, l.numero || 'Sans numéro')))))),
-    a.rapproche ? (autres.length === 0 ? h('p', { class: 'ta-sous' }, 'Aucun autre fournisseur n’a cet article de référence sur cette sélection.') : h('div', { class: 'ta-defile' }, h('table', { class: 'ta-tableau', dataset: { role: 'autres-fournisseurs' } },
-      h('caption', { class: 'ta-legende' }, `Le même article chez les autres fournisseurs (${a.libelle_reference ?? 'article de référence'})`),
-      h('thead', {}, h('tr', {}, ['Fournisseur', 'Désignation'].map((t) => h('th', { scope: 'col' }, t)), h('th', { scope: 'col', class: 'ta-droite' }, 'Dernier prix en unité de référence'), h('th', { scope: 'col' }, 'Dernier achat'), h('th', { scope: 'col', class: 'ta-droite' }, 'Variation'), h('th', { scope: 'col' }, 'Rapprochement'))),
-      h('tbody', {}, autres.map((x) => h('tr', { class: 'ta-ligne-cliquable', onclick: () => surChoisir(x.article_fournisseur_id) },
-        h('td', {}, x.fournisseur), h('td', {}, h('button', { type: 'button', class: 'ta-lien-ligne' }, x.designation || 'Article sans désignation')),
-        h('td', { class: 'ta-droite' }, prixUnite(x.prix_dernier_reference, x.unite_reference)), h('td', {}, formater(x.date_dernier, 'date')), h('td', { class: 'ta-droite' }, variation(x.variation_pct)), h('td', {}, badgeRapprochement(x.origine_rapprochement)))))))) : null,
     h('p', { class: 'ta-rappel' }, h('button', { type: 'button', class: 'ta-fb-bouton', onclick: surFermer }, 'Fermer le détail')));
+  return { panneau, dessous, dessiner: () => courbe.dessiner(series, masques) };
 }
 
-/** L'onglet. `etat` : mémoire de l'onglet (recherche, tri, page, article ouvert) gardée d'un redessin à l'autre. */
+/** L'onglet. `etat` : mémoire de l'onglet (recherche, tri, page, groupe ouvert, courbes masquées) gardée d'un redessin à l'autre. */
 export function rendrePrix(ctx, donnees, filtres) {
-  const etat = ctx.etatOnglet('prix', () => ({ recherche: '', locaux: {}, hausses: false, cacherPeu: false, tri: TRI_DEFAUT, page: 0, choisi: null }));
+  const etat = ctx.etatOnglet('prix', () => ({ recherche: '', locaux: {}, hausses: false, cacherPeu: false, tri: TRI_GROUPES_DEFAUT, page: 0, choisi: null, masques: {} }));
+  if (!etat.masques) etat.masques = {};
+  if (etat.tri && !COLONNES.some((c) => c.cle === etat.tri.cle)) etat.tri = TRI_GROUPES_DEFAUT;
   const lignes = filtrerLignesPrix(donnees.lignes, filtres);
   const tous = evolutionArticles(lignes, donnees.attributs);
   const sansArticle = lignes.filter((l) => !l.article_fournisseur_id).length;
@@ -91,24 +105,25 @@ export function rendrePrix(ctx, donnees, filtres) {
   }
   const nbHausses = tous.filter(enHausse).length;
   const zoneOutils = h('div', { class: 'ta-prix-outils' });
-  const zoneTable = h('div', {});
+  const zoneTable = h('div', { class: 'ta-prix-table' });
   const zoneDetail = h('div', { class: 'ta-prix-detail' });
-  const champRecherche = h('input', { class: 'ta-fb-recherche ta-prix-recherche', type: 'search', placeholder: 'Recherche : désignation, référence, fournisseur', 'aria-label': 'Recherche dans les articles', value: etat.recherche, dataset: { role: 'recherche' },
+  const zoneDessous = h('div', { class: 'ta-prix-dessous-zone' });
+  const champRecherche = h('input', { class: 'ta-fb-recherche ta-prix-recherche', type: 'search', placeholder: 'Recherche : article, référence, fournisseur', 'aria-label': 'Recherche dans les articles', value: etat.recherche, dataset: { role: 'recherche' },
     oninput: (e) => { etat.recherche = e.target.value; etat.page = 0; dessiner(false); } });
   const fournisseursChoisis = () => (etat.locaux.fournisseur && etat.locaux.fournisseur.type === 'liste' ? etat.locaux.fournisseur.choix : []);
   const calculer = () => {
     const f = fournisseursChoisis();
     const base = f.length ? evolutionArticles(filtrerLignesPrix(lignes, {}, { fournisseurs: f }), donnees.attributs) : tous;
-    return trierArticles(filtrerArticles(base, { recherche: etat.recherche, haussesSeulement: etat.hausses, cacherPeuDeDonnees: etat.cacherPeu }), etat.tri);
+    return trierGroupes(filtrerGroupes(groupesPrix(base), { recherche: etat.recherche, haussesSeulement: etat.hausses, cacherPeuDeDonnees: etat.cacherPeu }), etat.tri);
   };
   const toutEffacer = () => { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; etat.hausses = false; etat.cacherPeu = false; dessiner(); };
   const boutonTout = h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'tout-afficher' }, onclick: toutEffacer }, 'Tout afficher');
   function dessiner(refaireOutils = true) {
-    const articles = calculer();
-    ctx.exporter(fichierArticles(articles));
-    const pages = Math.max(1, Math.ceil(articles.length / PAR_PAGE));
+    const groupes = calculer();
+    ctx.exporter(fichierArticles(groupes.flatMap((g) => g.articles)));
+    const pages = Math.max(1, Math.ceil(groupes.length / PAR_PAGE));
     etat.page = Math.min(etat.page, pages - 1);
-    if (etat.choisi && !articles.some((a) => a.article_fournisseur_id === etat.choisi)) etat.choisi = null; // le détail se ferme si son article n'est plus dans la liste
+    if (etat.choisi && !groupes.some((g) => g.cle === etat.choisi)) etat.choisi = null; // le détail se ferme si son groupe n'est plus dans la liste
     const filtreLocal = etat.recherche.trim() !== '' || fournisseursChoisis().length > 0 || etat.hausses || etat.cacherPeu;
     if (refaireOutils) {
       const defs = [{ id: 'fournisseur', libelle: 'Fournisseur', type: 'liste', options: valeursDistinctes(lignes.filter((l) => l.article_fournisseur_id).map((l) => l.fournisseur)) }];
@@ -119,30 +134,34 @@ export function rendrePrix(ctx, donnees, filtres) {
         boutonTout);
     }
     boutonTout.style.display = filtreLocal ? '' : 'none';
-    remplir(zoneTable, articles.length === 0 ? h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, 'Aucun article avec ces filtres.') : h('div', {},
+    remplir(zoneTable, groupes.length === 0 ? h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, 'Aucun article avec ces filtres.') : h('div', {},
       h('div', { class: 'ta-defile' }, h('table', { class: 'ta-tableau ta-prix-tableau', dataset: { role: 'articles' } },
         h('thead', {}, h('tr', {}, COLONNES.map((col) => h('th', { scope: 'col', class: col.droite ? 'ta-droite' : '', 'aria-sort': etat.tri.cle === col.cle ? (etat.tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
-          h('button', { type: 'button', onclick: () => { etat.page = 0; etat.tri = triSuivant(etat.tri, col); dessiner(false); } }, `${col.titre}${etat.tri.cle === col.cle ? (etat.tri.sens === 'asc' ? ' ▲' : ' ▼') : ''}`))), h('th', { scope: 'col' }, 'Signaux'))),
-        h('tbody', {}, articles.slice(etat.page * PAR_PAGE, (etat.page + 1) * PAR_PAGE).map((a) => {
-          const ouvert = a.article_fournisseur_id === etat.choisi;
-          return h('tr', { class: `ta-ligne-cliquable${ouvert ? ' ta-ligne-choisie' : ''}`, dataset: { article: a.article_fournisseur_id }, onclick: () => { etat.choisi = ouvert ? null : a.article_fournisseur_id; dessiner(false); if (etat.choisi) zoneDetail.scrollIntoView?.({ block: 'nearest' }); } },
-            h('td', { dataset: { libelle: 'Fournisseur' } }, a.fournisseur), h('td', { dataset: { libelle: 'Référence' } }, a.reference_fournisseur),
-            h('td', { class: 'ta-prix-designation', dataset: { libelle: 'Désignation' } }, h('button', { type: 'button', class: 'ta-lien-ligne', 'aria-expanded': String(ouvert), title: ouvert ? 'Fermer le détail' : 'Voir la courbe et le détail des achats' }, a.designation || 'Article sans désignation')),
-            h('td', { class: 'ta-droite', dataset: { libelle: 'Dépense' } }, formater(a.depense, 'euros0')),
-            h('td', { class: 'ta-droite', dataset: { libelle: 'Premier prix' } }, prixUnite(a.prix_premier, a.unite), h('small', { class: 'ta-prix-date' }, `le ${formater(a.date_premier, 'date')}`)),
-            h('td', { class: 'ta-droite', dataset: { libelle: 'Dernier prix' } }, prixUnite(a.prix_dernier, a.unite), h('small', { class: 'ta-prix-date' }, `le ${formater(a.date_dernier, 'date')}`)),
-            h('td', { class: 'ta-droite', dataset: { libelle: 'Variation' } }, variation(a.variation_pct)), h('td', { class: 'ta-droite', dataset: { libelle: 'Achats' } }, formater(a.nb_achats, 'entier')),
-            h('td', { dataset: { libelle: 'Signaux' } }, signaux(a)));
+          h('button', { type: 'button', onclick: () => { etat.page = 0; etat.tri = triSuivant(etat.tri, col); dessiner(false); } }, `${col.titre}${etat.tri.cle === col.cle ? (etat.tri.sens === 'asc' ? ' ▲' : ' ▼') : ''}`))))),
+        h('tbody', {}, groupes.slice(etat.page * PAR_PAGE, (etat.page + 1) * PAR_PAGE).map((g) => {
+          const ouvert = g.cle === etat.choisi;
+          return h('tr', { class: `ta-ligne-cliquable${ouvert ? ' ta-ligne-choisie' : ''}`, dataset: { groupe: g.cle }, onclick: () => { etat.choisi = ouvert ? null : g.cle; dessiner(false); if (etat.choisi) zoneDetail.scrollIntoView?.({ block: 'nearest' }); } },
+            h('td', { class: 'ta-prix-designation', dataset: { libelle: 'Article interne' } }, h('button', { type: 'button', class: 'ta-lien-ligne', 'aria-expanded': String(ouvert), title: ouvert ? 'Fermer le détail' : 'Voir la courbe et le détail des achats' }, g.nom), h('small', { class: 'ta-prix-date' }, nbArticles(g))),
+            h('td', { class: 'ta-droite', dataset: { libelle: 'Dépense' } }, formater(g.depense, 'euros0')),
+            h('td', { class: 'ta-droite', dataset: { libelle: 'Var.' } }, variation(g.variation_pct)));
         })))),
-      h('div', { class: 'ta-pied-tableau' }, h('span', {}, `${articles.length} ${articles.length === 1 ? 'article' : 'articles'}${sansArticle > 0 ? ` · ${sansArticle} ${sansArticle === 1 ? 'ligne de facture sans article n’est pas comptée' : 'lignes de facture sans article ne sont pas comptées'}` : ''}`), pagination(etat.page, pages, (n) => { etat.page = n; dessiner(false); }))));
+      h('div', { class: 'ta-pied-tableau' }, h('span', {}, `${groupes.length} ${groupes.length === 1 ? 'ligne' : 'lignes'}${sansArticle > 0 ? ` · ${sansArticle} ${sansArticle === 1 ? 'ligne de facture sans article n’est pas comptée' : 'lignes de facture sans article ne sont pas comptées'}` : ''}`), pagination(etat.page, pages, (n) => { etat.page = n; dessiner(false); }))));
     // Le détail : les graphiques de l'ancien détail sont libérés avant d'en dessiner un nouveau.
     ctx.libererGraphiques();
-    const article = etat.choisi ? tous.find((a) => a.article_fournisseur_id === etat.choisi) ?? null : null;
-    remplir(zoneDetail, );
-    if (article) zoneDetail.append(detail(ctx, article, donnees, lignes, tous, { surFermer: () => { etat.choisi = null; dessiner(false); }, surChoisir: (id) => { if (!articles.some((a) => a.article_fournisseur_id === id)) { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; etat.hausses = false; etat.cacherPeu = false; } etat.choisi = id; dessiner(); } }));
+    const groupe = etat.choisi ? groupes.find((g) => g.cle === etat.choisi) ?? null : null;
+    if (!groupe) { remplir(zoneDetail, h('p', { class: 'ta-sous ta-prix-choisir', role: 'status' }, TEXTE_CHOISIR_LIGNE)); remplir(zoneDessous); return; }
+    const masques = etat.masques[groupe.cle] ?? [];
+    const d = detail(ctx, groupe, donnees, lignes, masques, {
+      surFermer: () => { etat.choisi = null; dessiner(false); },
+      surMasquer: (id, cache) => { const m = new Set(etat.masques[groupe.cle] ?? []); if (cache) m.add(id); else m.delete(id); etat.masques[groupe.cle] = [...m]; },
+    });
+    remplir(zoneDetail, d.panneau);
+    remplir(zoneDessous, d.dessous);
+    d.dessiner();
   }
-  remplir(racine, incomplet, carte({ titre: 'Prix et hausses', aide: 'Un article par fournisseur. Factures acceptées seulement, hors avoirs. Premier et dernier prix net de la période choisie ; la variation les compare. Clique sur une ligne pour voir la courbe et le détail des achats.', large: 'pleine' },
-    h('p', { class: 'ta-phrase', dataset: { role: 'resume' } }, `${tous.length} ${tous.length === 1 ? 'article acheté' : 'articles achetés'} sur la sélection, dont ${nbHausses} en hausse.`), zoneOutils, zoneTable), zoneDetail);
+  remplir(racine, incomplet, carte({ titre: 'Prix et hausses', aide: 'Une ligne par article interne (les articles rapprochés ensemble) ; un article sans groupe garde sa ligne. Factures acceptées seulement, hors avoirs. Premier et dernier prix net de la période choisie ; la variation les compare (pour un groupe : moyenne des variations de ses articles, pondérée par leur dépense). Clique sur une ligne pour voir la courbe de ses articles et le détail des achats.', large: 'pleine' },
+    h('p', { class: 'ta-phrase', dataset: { role: 'resume' } }, `${tous.length} ${tous.length === 1 ? 'article acheté' : 'articles achetés'} sur la sélection, dont ${nbHausses} en hausse.`), zoneOutils,
+    h('div', { class: 'ta-prix-corps' }, zoneTable, zoneDetail), zoneDessous));
   dessiner();
   return racine;
 }

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { creerClient, PAGES_MAX, TAILLE_PAGE } from '../js/os/supabase.js';
 import { creerActions } from '../js/os/actions-metier.js';
-import { lireDonnees, lirePoids, lireVilles, messageLecture, poidsAbsentDeLaBase, refusGardeParLaBase, COLONNES } from '../js/modules/achatsarticles/donnees.js';
+import { lireDonnees, lirePoids, lirePrixArticles, lireVilles, messageLecture, poidsAbsentDeLaBase, refusGardeParLaBase, COLONNES, COLONNES_PRIX_ARTICLES } from '../js/modules/achatsarticles/donnees.js';
 import { construireListe, statistiquesLignes, TEXTE_ERREUR_LECTURE, TEXTE_TRONQUE } from '../js/modules/achatsarticles/logique.js';
 import { articlesCsv, ENTETES, BOM, protegerFormule, nomFichier, exporterTout, construireCsv } from '../js/modules/achatsarticles/export.js';
 
@@ -244,6 +244,26 @@ describe('D4 villes d’achat', () => {
     delete t.v_td_prix_lignes;
     const { c } = clientDe(t);
     await assert.rejects(() => lireVilles(['a1'], c));
+  });
+});
+
+describe('11 lignes d’achat de la fenêtre « Groupe » (D16)', () => {
+  test('11 lues UNE fois dans la vue des prix, filtrées sur les articles de la fenêtre, colonnes nommées, les plus récentes d’abord, nombres convertis ; aucun appel sans article', async () => {
+    const t = FAUSSES();
+    t.v_td_prix_lignes = [{ ligne_id: 'l1', article_fournisseur_id: 'a1', date_prix: '2026-06-01', fournisseur: 'Bois du Sud', nom_agence: null, ville: 'Manosque', unite: 'u', quantite: '2', montant_ht: '20.5', unite_reference: 'u', prix_unite_reference: '10.25' }];
+    const { f, c } = clientDe(t);
+    assert.deepEqual(await lirePrixArticles([], c), []);
+    assert.equal(f.appels.length, 0);
+    const l = await lirePrixArticles(['a1'], c);
+    assert.deepEqual(l, [{ ligne_id: 'l1', article_fournisseur_id: 'a1', date_prix: '2026-06-01', fournisseur: 'Bois du Sud', nom_agence: null, ville: 'Manosque', unite: 'u', quantite: 2, montant_ht: 20.5, unite_reference: 'u', prix_unite_reference: 10.25 }]);
+    assert.equal(f.appels[0].searchParams.get('article_fournisseur_id'), 'in.("a1")');
+    assert.equal(f.appels[0].searchParams.get('select'), COLONNES_PRIX_ARTICLES.join(','));
+    assert.equal(f.appels[0].searchParams.get('order'), 'date_prix.desc,ligne_id.asc');
+  });
+  test('11 vue absente : la lecture lève une erreur (la fenêtre dit « Prix indisponibles pour l’instant »)', async () => {
+    const t = FAUSSES();
+    delete t.v_td_prix_lignes;
+    await assert.rejects(() => lirePrixArticles(['a1'], clientDe(t).c));
   });
 });
 

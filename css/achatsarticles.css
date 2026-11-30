@@ -32,7 +32,7 @@
 .bandeau-ia span { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
 
 /* ---- Fenêtre « Association » (vérifier, créer ou modifier une association) */
-.dialogue-association { width: min(680px, 100%); overflow: auto; }
+.dialogue-association { width: min(1080px, 100%); overflow: auto; }
 .fenetre-association { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
 .fenetre-association .aide, .fenetre-association .erreur { margin: 0; }
 .fenetre-association [hidden] { display: none; }
@@ -43,10 +43,15 @@
 .dg-champ-nom { display: flex; flex-direction: column; gap: var(--esp-2); }
 .dg-nom .champ { inline-size: 100%; }
 .dg-nom p { margin: 0; }
-.dg-lignes { list-style: none; margin: 0; padding: 0; border: 1px solid var(--bordure); border-radius: var(--rayon); }
-.dg-ligne { display: grid; grid-template-columns: 44px minmax(0, 1fr); padding: var(--esp-4) var(--esp-6) var(--esp-5) 0; border-bottom: 1px solid var(--bordure); }
-.dg-ligne:last-child { border-bottom: 0; }
-.dg-coche { display: grid; place-items: start center; padding-top: var(--esp-5); min-height: 44px; cursor: pointer; }
+/* D16 (30/11/2026) : la fenêtre « Groupe » : les articles à gauche, la courbe à droite (sur téléphone, la courbe sous la liste) ; une carte par article. */
+.dg-deux { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--esp-6) var(--esp-8); align-items: start; min-width: 0; }
+.dg-gauche, .dg-droite { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
+.dg-lignes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
+.dg-ligne { display: block; padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); }
+.dg-coche { display: inline-grid; place-items: center; min-height: 32px; cursor: pointer; }
+.dg-ligne .cg-ref { padding-left: calc(1.4em + var(--esp-3)); }
+.dg-chiffres:empty { display: none; }
+.dg-ligne > .dg-corps > .dg-effet:not([hidden]) { display: block; margin-left: 0; font-style: normal; }
 .dg-coche input { inline-size: 1.4em; block-size: 1.4em; accent-color: var(--accent); margin: 0; }
 .dg-corps { min-width: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
 .dg-haut { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--esp-3) var(--esp-6); }
@@ -54,12 +59,14 @@
 .dg-fournisseur { font-weight: var(--poids-moyen); font-size: var(--fs-section); overflow-wrap: anywhere; }
 .dg-refe { font-size: var(--fs-menu); }
 .dg-facture { color: var(--texte2); font-size: var(--fs-menu); overflow-wrap: anywhere; }
-.dg-prix { flex: 0 1 auto; display: flex; flex-direction: column; align-items: flex-end; gap: var(--esp-1); text-align: right; font-variant-numeric: tabular-nums; }
+.dg-prix { display: flex; flex-direction: column; align-items: flex-end; gap: var(--esp-1); text-align: right; font-variant-numeric: tabular-nums; }
+.dg-prix[hidden] { display: none; }
 .dg-prix-fourn { font-size: var(--fs-texte); }
 .dg-prix-fourn b { font-weight: var(--poids-moyen); }
 .dg-etat { margin-left: var(--esp-3); }
 .dg-champ { display: inline-flex; align-items: center; gap: var(--esp-3); }
-.dg-ligne.sortie .dg-haut { opacity: .5; }
+.dg-ligne.sortie { background: var(--fond); }
+.dg-ligne.sortie .cg-tete, .dg-ligne.sortie .cg-ref, .dg-ligne.sortie .dg-chiffres { opacity: .5; }
 /* Comparaison des prix : liseré vert discret sur la ligne la moins chère, bandeau de synthèse sous la liste. */
 .dg-ligne.moins-cher { box-shadow: inset 3px 0 0 var(--succes); }
 .bandeau-comparaison { margin: 0; padding: var(--esp-4); border-radius: var(--rayon); background: color-mix(in srgb, var(--succes) 14%, transparent); color: var(--succes); font-weight: var(--poids-moyen); overflow-wrap: anywhere; }
@@ -142,10 +149,11 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .actions-article .bouton { min-height: 44px; flex: 1 1 auto; }
   .formulaire-rapprochement .groupe-deux { grid-template-columns: 1fr; }
   .formulaire-rapprochement .champ { width: 100%; max-width: 100%; }
-  .dg-prix { flex-basis: 100%; align-items: flex-start; text-align: left; }
+  .dg-deux { grid-template-columns: minmax(0, 1fr); }
+  .dg-coche { min-height: 44px; min-width: 44px; margin: calc(-1 * var(--esp-4)) 0 calc(-1 * var(--esp-4)) calc(-1 * var(--esp-4)); }
   .dg-champ .champ { min-height: 44px; }
   .dg-champ .champ-court { inline-size: 6.5em; max-width: 100%; }
-  .dg-ligne { padding-right: var(--esp-4); }
+  .dg-ligne { padding: var(--esp-4); }
   .filtre-rapide { flex: 1 1 auto; justify-content: center; min-height: 44px; }
   .tableau-liste-unique tr.ligne-liste { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; }
   .tableau-liste-unique .cellule-coche { grid-row: 1 / span 5; inline-size: auto; padding: 0; }

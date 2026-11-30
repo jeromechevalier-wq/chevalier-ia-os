@@ -168,10 +168,12 @@ describe('S4 déclaration, Réglages > Sauvegarde et textes de l\'écran', () =>
     assert.match(e, /Les fournisseurs n’ont pas pu être lus\./);
   });
   test('S4 les graphiques : ECharts du dépôt chargé à la demande, thème lu dans les variables CSS, aucun réseau', () => {
-    const c = lire(`${DOSSIER}/composants.js`);
-    assert.match(c, /import\('\.\.\/\.\.\/\.\.\/assets\/vendor\/echarts\/echarts\.esm\.min\.js'\)/);
+    // D16 (30/11/2026) : le graphique est dans le code commun des Achats (achatscommun/graphique.js), réexporté par composants.js.
+    const c = lire(`${DOSSIER}/composants.js`), g = lire('js/modules/achatscommun/graphique.js');
+    assert.match(c, /export \{ graphique \} from '\.\.\/achatscommun\/graphique\.js'/);
+    assert.match(g, /import\('\.\.\/\.\.\/\.\.\/assets\/vendor\/echarts\/echarts\.esm\.min\.js'\)/);
     assert.match(c, /getComputedStyle/);
-    assert.doesNotMatch(c, /cdn|unpkg|jsdelivr|cloudflare/i);
+    assert.doesNotMatch(c + g, /cdn|unpkg|jsdelivr|cloudflare/i);
     const e = lire(`${DOSSIER}/ecran.js`);
     assert.match(e, /attributeFilter: \['data-theme'\]/, 'le thème clair ou sombre redessine les graphiques');
   });

@@ -6,7 +6,6 @@ import { trier, triSuivant } from './tri.js';
 import { RACCOURCIS, aujourdhui, libellePlage } from './filtrage.js';
 
 // ------------------------------------------------------------------ graphiques
-const chargerEcharts = () => import('../../../assets/vendor/echarts/echarts.esm.min.js');
 const variable = (s, nom, secours) => (s.getPropertyValue(nom) || '').trim() || secours;
 
 /** Lit les couleurs du thème dans les variables CSS (le canvas ne lit pas le CSS) : relues à chaque dessin. */
@@ -20,29 +19,8 @@ export function lireCouleurs(racine = document.documentElement) {
   };
 }
 
-/**
- * Un graphique ECharts (chargé à la demande). `option` est une donnée passée à `setOption` ; aucune chaîne n'est jamais exécutée.
- * `registre` : liste où l'instance s'inscrit, pour que l'écran la libère avant de se redessiner. `charger` se remplace dans les tests.
- */
-export function graphique(registre, option, hauteur, titre, { charger = chargerEcharts } = {}) {
-  const racine = h('div', { class: 'ta-graphique', style: { height: `${hauteur}px` }, role: 'img', 'aria-label': titre, dataset: { role: 'graphique' } });
-  let vivant = true;
-  const entree = { dispose() { vivant = false; try { entree.instance?.dispose(); } catch { /* déjà libéré */ } entree.obs?.disconnect(); } };
-  registre.push(entree);
-  const erreur = () => { if (vivant) racine.replaceWith(h('p', { class: 'ta-tuile-vide', role: 'status' }, 'Cette tuile n’a pas pu être dessinée.')); };
-  charger().then((echarts) => {
-    if (!vivant || !racine.isConnected) return;
-    try {
-      const ch = echarts.init(racine, undefined, { renderer: 'canvas' });
-      entree.instance = ch;
-      ch.setOption(option, true);
-      racine.dataset.pret = '1';
-      entree.obs = new ResizeObserver(() => { try { ch.resize(); } catch { /* écran quitté */ } });
-      entree.obs.observe(racine);
-    } catch (e) { console.warn('Graphique impossible', e?.message); erreur(); }
-  }).catch((e) => { console.warn('ECharts ne se charge pas', e?.message); erreur(); });
-  return racine;
-}
+/** Un graphique ECharts : D16 (30/11/2026), le code est dans achatscommun/graphique.js (partagé avec la fenêtre « Groupe » des Articles). */
+export { graphique } from '../achatscommun/graphique.js';
 
 // ------------------------------------------------------------------ cartes et chiffres
 /** Carte d'une tuile : titre, « i » d'aide (texte simple), contenu. `large` : quart | tiers | moitie | pleine. */

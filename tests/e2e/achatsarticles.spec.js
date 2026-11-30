@@ -7,7 +7,7 @@
 // Captures dans tests/e2e/captures/achatsarticles/ (non commitées), une par point de recette, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, ouvrirSectionReglages, estTelephone } from './outils.js';
+import { test, expect, connecter, ecrireDocument, ouvrirSectionReglages, estTelephone, jour } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsarticles/', import.meta.url));
 async function capturer(page, info, nom) { await page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' }); }
@@ -1715,3 +1715,124 @@ test('S30-1 « Sans équivalent » décoché : « redevient à rapprocher » sur
   await expect(fenetre(page)).not.toContainText('Le groupe sera défait');
   await capturer(page, info, 'S30-1-sans-equivalent-confirmation');
 });
+
+// D16 (30/11/2026) : fenêtre « Groupe » : articles à gauche, courbe des prix en base 100 à droite (sur téléphone, dessous). Le nom de chaque test commence par le numéro du point du brief.
+// Groupe r1 « Planche sapin 27 » de TROIS articles (deux chez Bois du Sud) ; prix sur 12 mois (jours relatifs à aujourd'hui) :
+//  a1 (Bois du Sud, PL27) : 10 → 10,50 → 11 €, dépense 315 € ; a2 (Fer et Fils) : commence il y a 9 mois, 9 € → 10 €, dépense 95 € ; a8 (Bois du Sud, PL27R) : 12 → 12,50 €, dépense 49 €.
+//  Ordre par dépense : A = a1, B = a2, C = a8 ; 100 % = B (9 €, le moins cher des premiers prix) ; a2 décoché : 100 % = A (10 €).
+const PL = (id, article, d, quantite, montant, extra = {}) => ({ ligne_id: id, facture_id: `fa-${id}`, numero: `F-${id}`, date_prix: jour(-d), fournisseur: extra.fournisseur ?? 'Bois du Sud', etablissement_id: null, nom_agence: null, ville: extra.ville ?? null,
+  chantier_id: null, chantier: null, article_fournisseur_id: article, reference_fournisseur: null, designation: 'x', unite: 'u', unite_normalisee: 'u', quantite, montant_ht: montant, prix_net: montant / quantite,
+  article_reference_id: extra.ref ?? null, libelle_reference: null, unite_reference: extra.ref ? 'u' : null, coefficient: extra.ref ? 1 : null, prix_unite_reference: extra.ref ? montant / quantite : null, rapproche: !!extra.ref, origine_rapprochement: extra.ref ? 'valide' : null });
+function DONNEES_COURBE() {
+  const t = DONNEES();
+  t.articles_fournisseur.push({ id: 'a8', fournisseur_id: 'f1', reference: 'PL27R', designation: 'Planche sapin 27 rabotée', unite: 'u', created_at: T0 });
+  t.rapprochements_articles.push({ article_fournisseur_id: 'a8', article_reference_id: 'r1', coefficient: 1, valide_le: T0, valide_par: 'Essai', suggere_par_ia: false });
+  t.v_td_prix_lignes = [
+    PL('p1', 'a1', 330, 10, 100, { ref: 'r1', ville: 'Manosque' }), PL('p2', 'a1', 200, 10, 105, { ref: 'r1' }), PL('p3', 'a1', 30, 10, 110, { ref: 'r1' }),
+    PL('p4', 'a2', 270, 5, 45, { ref: 'r1', fournisseur: 'Fer et Fils' }), PL('p5', 'a2', 60, 5, 50, { ref: 'r1', fournisseur: 'Fer et Fils' }),
+    PL('p6', 'a8', 300, 2, 24, { ref: 'r1' }), PL('p7', 'a8', 100, 2, 25, { ref: 'r1' }),
+    PL('p8', 'a3', 50, 1, 30),
+    PL('p9', 'a1', 500, 10, 50, { ref: 'r1' }), // hors des 12 mois : ignoré par la courbe et les chiffres
+  ];
+  return t;
+}
+const ouvrirGroupe = async (page) => { await page.locator('[data-filtre="valide"]').click(); await page.locator('tr[data-association="r1"] .pastille-rapprochement').click(); await expect(fenetre(page)).toBeVisible(); };
+const courbeFenetre = (page) => fenetre(page).locator('[data-role="courbe-groupe"]');
+const carteFenetre = (page, id) => fenetre(page).locator(`li[data-article="${id}"]`);
+const courbePrete = (page) => expect(fenetre(page).locator('[data-role="graphique"][data-pret="1"]')).toHaveCount(1);
+
+test('1 2 3 4 5 6 groupe de 3 : « Groupe : <article interne> », une couleur et une lettre par article (ordre de la dépense, deux articles du même fournisseur = deux lettres), les chiffres, la courbe en base 100 et sa note', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_COURBE() });
+  await ouvrirGroupe(page);
+  await expect(fenetre(page).locator('.dialogue-titre, h2').first()).toHaveText('Groupe : Planche sapin 27');
+  await courbePrete(page);
+  await expect(fenetre(page).locator('.dg-lignes > li')).toHaveCount(3);
+  expect(await fenetre(page).locator('.dg-lignes > li').evaluateAll((l) => l.map((x) => `${x.dataset.article}:${x.querySelector('[data-role="lettre"]').textContent}`))).toEqual(['a1:A', 'a2:B', 'a8:C']);
+  await expect(carteFenetre(page, 'a1')).toContainText('Réf. PL27 · « Planche sapin 27 mm »');
+  await expect(carteFenetre(page, 'a1').locator('[data-role="depense"]')).toContainText('315 €');
+  await expect(carteFenetre(page, 'a1').locator('[data-role="premier"]')).toContainText('10,00');
+  await expect(carteFenetre(page, 'a1').locator('[data-role="dernier"]')).toContainText('11,00');
+  await expect(carteFenetre(page, 'a1').locator('[data-role="variation"]')).toContainText('+10');
+  await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,B,C');
+  await expect(courbeFenetre(page).locator('[data-role="note-100"]')).toContainText('100 % = B (Fer et Fils), le moins cher des premiers prix : 9,00');
+  await expect(courbeFenetre(page)).toContainText('Prix sur 12 mois, base 100');
+  await page.waitForTimeout(700); // laisse finir l'animation de la courbe (300 ms) : les points de départ sont dessinés après la ligne
+  await capturer(page, info, 'D16-1-groupe-3-articles');
+});
+
+test('7 8 fenêtre coupée en deux sur ordinateur (articles à gauche, courbe à droite), courbe sous la liste sur téléphone ; rien ne disparaît (nom, unité, coefficients, Annuler, Enregistrer)', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_COURBE() });
+  await ouvrirGroupe(page);
+  await courbePrete(page);
+  const liste = await fenetre(page).locator('.dg-lignes').boundingBox(), courbe = await courbeFenetre(page).boundingBox();
+  if (estTelephone(page)) expect(courbe.y).toBeGreaterThanOrEqual(liste.y + liste.height - 2);
+  else { expect(courbe.x).toBeGreaterThanOrEqual(liste.x + liste.width - 2); expect(courbe.y).toBeLessThan(liste.y + liste.height); }
+  await expect(fenetre(page).locator('[data-role="assoc-nom"]')).toHaveValue('Planche sapin 27');
+  await expect(fenetre(page)).toContainText('Unité : u.');
+  await expect(fenetre(page).locator('[data-role="assoc-coef"]')).toHaveCount(3);
+  await expect(page.locator('[data-action="assoc-retour"]')).toHaveText('Annuler');
+  await expect(enregistrer(page)).toHaveText('Enregistrer');
+  await expect(carteFenetre(page, 'a1').locator('.dg-lieu')).toContainText('Manosque'); // les villes viennent de la même lecture
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await page.waitForTimeout(700); // laisse finir l'animation de la courbe (300 ms) : les points de départ sont dessinés après la ligne
+  await capturer(page, info, 'D16-7-mise-en-page');
+});
+
+test('9 décocher un article : sa courbe disparaît tout de suite et le 100 est recalculé sur les autres, sans rien enregistrer ; la phrase de la case reste', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_COURBE() });
+  await ouvrirGroupe(page);
+  await courbePrete(page);
+  await carteFenetre(page, 'a2').locator('[data-role="assoc-coche"]').uncheck();
+  await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,C');
+  await expect(courbeFenetre(page).locator('[data-role="note-100"]')).toContainText('100 % = A (Bois du Sud), le moins cher des premiers prix : 10,00');
+  await expect(carteFenetre(page, 'a2').locator('.dg-effet')).toBeVisible();
+  expect(await appels(page)).toEqual([]);
+  await page.waitForTimeout(700); // laisse finir l'animation de la courbe (300 ms) : les points de départ sont dessinés après la ligne
+  await capturer(page, info, 'D16-9-un-decoche');
+  await carteFenetre(page, 'a2').locator('[data-role="assoc-coche"]').check();
+  await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,B,C');
+});
+
+test('10 article seul : « Article : <désignation> », une seule courbe, la même fenêtre', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_COURBE() });
+  await ligne(page, 'a3').getByRole('button', { name: 'Ouvrir : Vis inox 4x40 boîte' }).click();
+  await expect(fenetre(page)).toBeVisible();
+  await expect(fenetre(page).locator('.dialogue-titre, h2').first()).toHaveText('Article : Vis inox 4x40 boîte');
+  await courbePrete(page);
+  await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A');
+  await expect(fenetre(page).locator('[data-role="lettre"]')).toHaveText(['A']);
+  await page.waitForTimeout(700); // laisse finir l'animation de la courbe (300 ms) : les points de départ sont dessinés après la ligne
+  await capturer(page, info, 'D16-10-article-seul');
+});
+
+test('11 chargement des prix sans bloquer la fenêtre : « Chargement des prix… », puis la courbe', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_COURBE(), retardsLecture: { v_td_prix_lignes: 'tenue' } });
+  await ouvrirGroupe(page);
+  await expect(courbeFenetre(page)).toContainText('Chargement des prix…');
+  await expect(fenetre(page).locator('[data-role="assoc-nom"]')).toBeEditable(); // la fenêtre n'est pas bloquée
+  await capturer(page, info, 'D16-11-chargement');
+  await page.evaluate(() => window.__liberer('v_td_prix_lignes'));
+  await courbePrete(page);
+});
+
+test('11 cas d’erreur : « Prix indisponibles pour l’instant » et « Réessayer », qui relit et dessine la courbe', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_COURBE(), pannes: ['v_td_prix_lignes'] });
+  await ouvrirGroupe(page);
+  await expect(courbeFenetre(page)).toContainText('Prix indisponibles pour l’instant');
+  await expect(fenetre(page).getByText('Villes indisponibles')).toBeVisible();
+  await expect(enregistrer(page)).toHaveText('Enregistrer'); // la fenêtre marche quand même
+  await capturer(page, info, 'D16-11-erreur');
+  await page.evaluate(() => window.__corrigerPannes());
+  await courbeFenetre(page).getByRole('button', { name: 'Réessayer' }).click();
+  await courbePrete(page);
+  await expect(fenetre(page).getByText('Villes indisponibles')).toBeHidden();
+});
+
+test('11 cas vide : « Aucun achat sur les 12 derniers mois »', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_COURBE() });
+  await ligne(page, 'a7').getByRole('button', { name: 'Ouvrir : Pointe tête plate' }).click();
+  await expect(courbeFenetre(page)).toContainText('Aucun achat sur les 12 derniers mois');
+  await expect(fenetre(page).locator('li[data-article="a7"] [data-role="depense"]')).toContainText('—');
+  await capturer(page, info, 'D16-11-vide');
+});
+

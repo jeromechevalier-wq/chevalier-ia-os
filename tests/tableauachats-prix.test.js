@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test'
 import { expect } from './_expect-tableauachats.js'
 import { FILTRES_PAR_ONGLET, appliquerChangement, memoireParDefaut, reinitialiser } from '../js/modules/tableauachats/filtrage.js'
-import { ORDRE_PRIX_LIGNES, SEUIL_VARIATION, enBase100, enHausse, fenetre12Mois, seriesDuGraphique, variationNulle } from '../js/modules/tableauachats/prix.js'
-import { achatsDe, agenceDe, chantierDe, correspond, evolutionArticles, filtrerArticles, filtrerLignesPrix, memeReference, pontDe, seriePrix, seriesParAgence, trierArticles,                                                  } from '../js/modules/tableauachats/prix.js'
+import { ORDRE_PRIX_LIGNES, SEUIL_VARIATION, enBase100, enHausse, fenetre12Mois, filtrerGroupes, groupesPrix, lettreArticle, seriesGroupe, trierGroupes, variationNulle } from '../js/modules/tableauachats/prix.js'
+import { achatsDe, agenceDe, chantierDe, correspond, evolutionArticles, filtrerArticles, filtrerLignesPrix, memeReference, pontDe, seriePrix, trierArticles,                                                  } from '../js/modules/tableauachats/prix.js'
 import * as O from '../js/modules/tableauachats/options.js'
 import { formater } from '../js/modules/tableauachats/formats.js'
 
@@ -104,28 +104,6 @@ describe('Prix et hausses : calculs', () => {
     const lignes = [L({ date_prix: '2026-01-01' }), L({ date_prix: '2026-03-01' }), L({ article_fournisseur_id: 'autre', date_prix: '2026-04-01' })]
     expect(achatsDe(lignes, 'a1').map((l) => l.date_prix)).toEqual(['2026-03-01', '2026-01-01'])
   })
-  it('12 : une série par agence, et un graphique en lignes aligné sur toutes les dates (vide là où l’agence n’a pas acheté)', () => {
-    const s = seriesParAgence([L({ date_prix: '2026-01-01', montant_ht: 100 }), L({ date_prix: '2026-02-01', montant_ht: 110 }), L({ date_prix: '2026-02-01', montant_ht: 90, etablissement_id: 'e2', nom_agence: 'Agence Sud', ville: null })])
-    expect(s.map((x) => x.nom)).toEqual(['Agence Nord (Ville A)', 'Agence Sud'])
-    const fen = { du: '2025-12-31', au: '2026-12-31' }
-    const b = enBase100(s, fen)
-    const o = O.prixOption(b.series, COULEURS, 'kg', fen)                                                                                                              
-    expect(o.xAxis.type).toBe('time')
-    expect(o.series.map((x) => x.type)).toEqual(['line', 'line'])
-    expect(o.series[0].data.map((d) => Math.round(d.value[1]))).toEqual([100, 110]); expect(o.series[1].data.map((d) => d.prix)).toEqual([90])
-  })
-  it('12c : base 100 : le 100 est le prix le moins cher du premier jour de la fenêtre, le même pour toutes les agences ; les achats hors fenêtre sont ignorés', () => {
-    const s = seriesParAgence([
-      L({ date_prix: '2024-01-01', montant_ht: 50 }),
-      L({ date_prix: '2026-01-10', montant_ht: 110 }), L({ date_prix: '2026-06-10', montant_ht: 121 }),
-      L({ date_prix: '2026-01-10', montant_ht: 100, etablissement_id: 'e2', nom_agence: 'Agence Sud', ville: null }),
-    ])
-    const r = enBase100(s, { du: '2025-11-24', au: '2026-11-24' })
-    expect(r.base).toBe(100)
-    const nord = r.series.find((x) => x.nom === 'Agence Nord (Ville A)') , sud = r.series.find((x) => x.nom === 'Agence Sud') 
-    expect(nord.points.map((p) => Math.round(p.indice))).toEqual([110, 121]); expect(sud.points.map((p) => p.indice)).toEqual([100])
-    expect(enBase100(s, { du: '2030-01-01', au: '2030-12-31' })).toEqual({ base: null, series: [] })
-  })
   it('12d : la fenêtre par défaut couvre les 12 derniers mois', () => {
     expect(fenetre12Mois(new Date(2026, 10, 24))).toEqual({ du: '2025-11-24', au: '2026-11-24' })
   })
@@ -148,16 +126,6 @@ describe('Prix et hausses : calculs', () => {
     expect(filtrerArticles(a, { haussesSeulement: true }).map((x) => x.article_fournisseur_id)).toEqual(['vraie'])
     expect(a.filter(enHausse).length).toBe(1)
   })
-  it('16 : graphique : une courbe par agence seulement si l’article a des agences différentes (une facture sans agence ne fait pas une deuxième courbe)', () => {
-    const uneAgence = [L({ date_prix: '2026-01-01' }), L({ date_prix: '2026-02-01', etablissement_id: null, nom_agence: null, ville: null })]
-    const [a] = evolutionArticles(uneAgence, [])
-    expect(a.agences_differentes).toBe(false)
-    expect(seriesDuGraphique(uneAgence, a.agences_differentes).map((x) => x.nom)).toEqual(['Prix net'])
-    expect(seriesDuGraphique(uneAgence, a.agences_differentes)[0].points.length).toBe(2)
-    const deux = [L({ date_prix: '2026-01-01' }), L({ date_prix: '2026-02-01', etablissement_id: 'e2', nom_agence: 'Agence Sud', ville: null })]
-    const [b] = evolutionArticles(deux, [])
-    expect(seriesDuGraphique(deux, b.agences_differentes).map((x) => x.nom).sort()).toEqual(['Agence Nord (Ville A)', 'Agence Sud'])
-  })
   it('13 : l’onglet « prix » a les filtres Période et Chantier, partagés avec les autres onglets', () => {
     expect(FILTRES_PAR_ONGLET.prix).toEqual(['periode', 'chantier'])
     const m = memoireParDefaut('2026-11-23')
@@ -167,3 +135,104 @@ describe('Prix et hausses : calculs', () => {
     expect(reinitialiser(m2, 'prix', '2026-11-23').prix).toEqual(m.prix)
   })
 })
+
+// D16 (30/11/2026) : courbe des prix d'un groupe (fenêtre « Groupe » des Articles et Statistiques > Prix et hausses). Le nom de chaque test commence par le numéro du point du brief.
+describe('Courbe des prix d’un groupe (D16)', () => {
+  const FEN = { du: '2025-12-01', au: '2026-11-30' }
+  const art = (id, fournisseur, o = {}) => ({ article_fournisseur_id: id, fournisseur, ...o })
+  it('1 groupe : prix d’un jour = moyenne pondérée par les quantités (seriePrix) du prix en unité de référence ; sans rapprochement, le prix net', () => {
+    const lignes = [
+      L({ article_fournisseur_id: 'c', date_prix: '2026-02-01', quantite: 1, montant_ht: 36, prix_unite_reference: 25, unite_reference: 'm²' }),
+      L({ article_fournisseur_id: 'c', date_prix: '2026-02-01', quantite: 3, montant_ht: 108, prix_unite_reference: 29, unite_reference: 'm²' }),
+      L({ article_fournisseur_id: 'libre', date_prix: '2026-02-01', quantite: 2, montant_ht: 30 }),
+    ]
+    const [c, libre] = seriesGroupe(lignes, [art('c', 'Point P'), art('libre', 'Autre', { unite: 'u' })])
+    expect(c.points.map((p) => p.prix)).toEqual([28]) // (25×1 + 29×3) / 4
+    expect(c.unite).toBe('m²')
+    expect(libre.points.map((p) => p.prix)).toEqual([15]); expect(libre.unite).toBe('u')
+  })
+  it('2 groupe : une courbe par ARTICLE fournisseur (deux articles du même fournisseur = deux courbes), lettres A, B, C dans l’ordre de la liste', () => {
+    const lignes = [L({ article_fournisseur_id: 'a', date_prix: '2026-01-01' }), L({ article_fournisseur_id: 'b', date_prix: '2026-01-01' }), L({ article_fournisseur_id: 'c', date_prix: '2026-01-01', fournisseur: 'Point P' })]
+    const s = seriesGroupe(lignes, [art('a', 'BRICOMAN SA'), art('b', 'BRICOMAN SA'), art('c', 'Point P')])
+    expect(s.map((x) => [x.id, x.lettre, x.fournisseur])).toEqual([['a', 'A', 'BRICOMAN SA'], ['b', 'B', 'BRICOMAN SA'], ['c', 'C', 'Point P']])
+    expect([lettreArticle(0), lettreArticle(25), lettreArticle(26), lettreArticle(27)]).toEqual(['A', 'Z', 'AA', 'AB'])
+  })
+  it('3 groupe : 100 % = le moins cher des PREMIERS prix de chaque article dans les 12 mois, même si cet article commence plus tard ; chaque courbe part de son premier achat ; hors fenêtre ignoré', () => {
+    const series = [
+      { id: 'a', lettre: 'A', fournisseur: 'F1', unite: 'm²', points: [{ date: '2024-06-01', prix: 5 }, { date: '2025-12-10', prix: 20 }, { date: '2026-10-01', prix: 22 }] },
+      { id: 'b', lettre: 'B', fournisseur: 'F2', unite: 'm²', points: [{ date: '2026-03-01', prix: 19.4 }, { date: '2026-09-01', prix: 21 }] }, // commence 9 mois plus tard, mais moins cher
+    ]
+    const r = enBase100(series, FEN)
+    expect(r.base).toBe(19.4)
+    expect(r.origine).toEqual({ id: 'b', lettre: 'B', fournisseur: 'F2', unite: 'm²', date: '2026-03-01' })
+    expect(r.series.find((x) => x.id === 'a').points.map((p) => p.date)).toEqual(['2025-12-10', '2026-10-01']) // l'achat de 2024 est hors fenêtre
+    expect(r.series.find((x) => x.id === 'b').points[0].indice).toBe(100)
+    expect(Math.round(r.series.find((x) => x.id === 'a').points[0].indice * 10) / 10).toBe(103.1)
+    expect(enBase100(series, { du: '2030-01-01', au: '2030-12-31' })).toEqual({ base: null, origine: null, series: [] })
+  })
+  it('9 groupe : article décoché : sa courbe disparaît et le 100 est recalculé sur les articles restants', () => {
+    const series = [
+      { id: 'a', lettre: 'A', fournisseur: 'F1', unite: 'm²', points: [{ date: '2026-01-01', prix: 20 }, { date: '2026-06-01', prix: 24 }] },
+      { id: 'b', lettre: 'B', fournisseur: 'F2', unite: 'm²', points: [{ date: '2026-02-01', prix: 16 }] },
+    ]
+    expect(enBase100(series, FEN).base).toBe(16)
+    const r = enBase100(series, FEN, ['b'])
+    expect(r.base).toBe(20); expect(r.series.map((x) => x.lettre)).toEqual(['A'])
+    expect(r.series[0].points.map((p) => p.indice)).toEqual([100, 120])
+    expect(enBase100(series, FEN, ['a', 'b']).base).toBeNull()
+  })
+  it('3 groupe (courbe) : ligne pleine à 100 %, lettre au bout de chaque courbe, un point sur le premier achat, axe au moins de 90 à 110 %, infobulle avec lettre, fournisseur, date, indice et vrai prix', () => {
+    const b = enBase100([{ id: 'a', lettre: 'A', fournisseur: 'BRICOMAN SA', unite: 'm²', points: [{ date: '2026-01-01', prix: 19.4 }, { date: '2026-06-01', prix: 20.9 }] }], FEN)
+    const o = O.courbeGroupeOption(b.series, COULEURS, { A: '#f80' }, FEN)
+    expect(o.legend).toBeUndefined()
+    expect(o.series[0].name).toBe('100 %'); expect(o.series[0].data.map((d) => d[1])).toEqual([100, 100]); expect(o.series[0].lineStyle.type).toBeUndefined()
+    const a = o.series[1]
+    expect(a.endLabel.formatter).toBe('A'); expect(a.lineStyle.color).toBe('#f80')
+    expect(a.data.map((d) => d.symbolSize)).toEqual([8, 4]); expect(a.data[1].itemStyle).toEqual({ opacity: 0 })
+    expect(o.yAxis.min).toBe(90); expect(o.yAxis.max).toBe(110)
+    const bulle = o.tooltip.formatter({ data: a.data[1] })
+    expect(bulle).toContain('<strong>A</strong> · BRICOMAN SA'); expect(bulle).toContain('20,90'); expect(bulle).toContain('/ m²'); expect(bulle).toContain('107,7 %')
+    expect(o.tooltip.formatter({ data: { ...a.data[1], fournisseur: '<b>x</b>' } })).toContain('&lt;b&gt;x&lt;/b&gt;')
+  })
+  it('4 groupe : les articles d’un groupe sont rangés par dépense sur la période, du plus gros au plus petit', () => {
+    const lignes = [
+      L({ article_fournisseur_id: 'petit', fournisseur: 'Point P', montant_ht: 100, rapproche: true, article_reference_id: 'r1', libelle_reference: 'Carrelage 60x60 gris' }),
+      L({ article_fournisseur_id: 'gros', fournisseur: 'BRICOMAN SA', montant_ht: 900, rapproche: true, article_reference_id: 'r1', libelle_reference: 'Carrelage 60x60 gris' }),
+      L({ article_fournisseur_id: 'moyen', fournisseur: 'BRICOMAN SA', montant_ht: 300, rapproche: true, article_reference_id: 'r1', libelle_reference: 'Carrelage 60x60 gris' }),
+    ]
+    const [g] = groupesPrix(evolutionArticles(lignes, []))
+    expect(g.articles.map((a) => a.article_fournisseur_id)).toEqual(['gros', 'moyen', 'petit'])
+  })
+  it('5 groupe : sous chaque article, les chiffres de la colonne « Prix et hausses » (dépense, premier prix, dernier prix, variation)', () => {
+    const lignes = [L({ date_prix: '2026-01-01', montant_ht: 100 }), L({ date_prix: '2026-05-01', montant_ht: 110 })]
+    const tous = evolutionArticles(lignes, [])
+    const [g] = groupesPrix(tous)
+    expect(g.articles[0]).toBe(tous[0])
+    expect([g.articles[0].depense, g.articles[0].prix_premier, g.articles[0].prix_dernier, g.articles[0].variation_pct]).toEqual([210, 100, 110, 10])
+  })
+  it('12 groupe : une ligne par article interne ; un article sans groupe garde sa ligne ; dépense = somme, variation = moyenne pondérée par la dépense ; recherche, filtres et tri sur les groupes', () => {
+    const r = { rapproche: true, article_reference_id: 'r1', libelle_reference: 'Carrelage 60x60 gris', origine_rapprochement: 'valide' }
+    const lignes = [
+      L({ article_fournisseur_id: 'a', fournisseur: 'BRICOMAN SA', date_prix: '2026-01-01', montant_ht: 100, ...r }), L({ article_fournisseur_id: 'a', fournisseur: 'BRICOMAN SA', date_prix: '2026-03-01', montant_ht: 110, ...r }),
+      L({ article_fournisseur_id: 'b', fournisseur: 'Point P', reference_fournisseur: 'PP-6060G', date_prix: '2026-01-01', montant_ht: 50, ...r }), L({ article_fournisseur_id: 'b', fournisseur: 'Point P', reference_fournisseur: 'PP-6060G', date_prix: '2026-03-01', montant_ht: 45, ...r }),
+      L({ article_fournisseur_id: 'seul', designation: 'Acier HA 10 mm barre', date_prix: '2026-01-01', montant_ht: 700 }),
+    ]
+    const g = groupesPrix(evolutionArticles(lignes, []))
+    expect(g.map((x) => [x.cle, x.nom, x.sansGroupe, x.articles.length])).toEqual([['art:seul', 'Acier HA 10 mm barre', true, 1], ['ref:r1', 'Carrelage 60x60 gris', false, 2]])
+    const carrelage = g[1]
+    expect(carrelage.depense).toBe(305)
+    expect(carrelage.variation_pct).toBe(Math.round(((10 * 210 + -10 * 95) / 305) * 100) / 100)
+    expect(filtrerGroupes(g, { recherche: 'pp-6060' }).map((x) => x.cle)).toEqual(['ref:r1']) // la référence d'un de ses articles
+    expect(filtrerGroupes(g, { recherche: 'carrelage gris' }).map((x) => x.cle)).toEqual(['ref:r1'])
+    expect(filtrerGroupes(g, { haussesSeulement: true }).map((x) => x.cle)).toEqual(['ref:r1'])
+    expect(filtrerGroupes(g, { cacherPeuDeDonnees: true }).map((x) => x.cle)).toEqual([]) // moins de 3 achats par article partout
+    expect(trierGroupes(g, { cle: 'nom', sens: 'asc' }).map((x) => x.cle)).toEqual(['art:seul', 'ref:r1'])
+    expect(trierGroupes(g, { cle: 'variation_pct', sens: 'desc' }).map((x) => x.cle)).toEqual(['ref:r1', 'art:seul'])
+  })
+  it('14 groupe : plus de courbe par agence : un article acheté dans deux agences fait UNE seule courbe', () => {
+    const lignes = [L({ date_prix: '2026-01-01' }), L({ date_prix: '2026-02-01', etablissement_id: 'e2', nom_agence: 'Agence Sud', ville: null, montant_ht: 90 })]
+    const s = seriesGroupe(lignes, [art('a1', 'Aciers du Sud')])
+    expect(s.length).toBe(1); expect(s[0].points.map((p) => p.prix)).toEqual([100, 90])
+  })
+})
+
