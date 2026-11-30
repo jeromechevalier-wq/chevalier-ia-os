@@ -123,7 +123,8 @@ describe('D3 A57 : l’écran ne lit plus les suggestions refusées', () => {
     const d = await lireDonnees(c);
     assert.ok(!Object.hasOwn(COLONNES, 'suggestions_refusees'));
     assert.ok(!f.appels.some((u) => u.pathname.endsWith('/suggestions_refusees')));
-    assert.deepEqual(Object.keys(d).sort(), ['articles', 'lignes', 'rapprochements', 'references', 'refusGarde', 'tronque']);
+    // A75 : + baseSupabase, poids, poidsIndisponible (lecture de secours du « Poids € »).
+    assert.deepEqual(Object.keys(d).sort(), ['articles', 'baseSupabase', 'lignes', 'poids', 'poidsIndisponible', 'rapprochements', 'references', 'refusGarde', 'tronque']);
     assert.equal(d.refusGarde, false, 'A57 : base de la porte, le refus ne reste pas');
     assert.equal(refusGardeParLaBase({ estSupabase: () => true }), true, 'A57 : base Supabase de Jérôme, le refus reste en base');
     assert.equal(refusGardeParLaBase({ estSupabase: () => { throw new Error('x'); } }), false);
@@ -143,6 +144,31 @@ describe('D3 A57 : l’écran ne lit plus les suggestions refusées', () => {
     assert.equal(erreur?.code, 'reconnexion');
     assert.match(messageLecture(erreur), /Reconnecte-toi/);
     assert.equal(messageLecture(new Error('autre')), TEXTE_ERREUR_LECTURE);
+  });
+});
+
+describe('D3b A75 : « Poids € » lu en secours', () => {
+  test('A75-1.7 vue absente (base Supabase, 035 pas installée) : poids null, poidsIndisponible vrai, le reste charge', async () => {
+    const { c } = clientDe(FAUSSES());
+    const d = await lireDonnees(c);
+    assert.equal(d.poids, null);
+    assert.equal(d.poidsIndisponible, true);
+    assert.equal(d.articles.length, 3);
+    assert.equal(d.baseSupabase, false);
+  });
+  test('A75-1.4 vue présente : Map article → { achete, nbFactures, classe }, nombres convertis, classe inconnue = C', async () => {
+    const t = FAUSSES();
+    t.v_td_articles_poids = [
+      { article_fournisseur_id: 'a1', achete_ht_12_mois: '1234.56', nb_factures_12_mois: 3, poids: 'A' },
+      { article_fournisseur_id: 'a2', achete_ht_12_mois: '0', nb_factures_12_mois: 0, poids: 'x' },
+    ];
+    const { f, c } = clientDe(t);
+    const d = await lireDonnees(c);
+    assert.equal(d.poidsIndisponible, false);
+    assert.deepEqual(d.poids.get('a1'), { achete: 1234.56, nbFactures: 3, classe: 'A' });
+    assert.deepEqual(d.poids.get('a2'), { achete: 0, nbFactures: 0, classe: 'C' });
+    const u = f.appels.find((x) => x.pathname.endsWith('/v_td_articles_poids'));
+    assert.equal(u.searchParams.get('select'), COLONNES.v_td_articles_poids.join(','));
   });
 });
 

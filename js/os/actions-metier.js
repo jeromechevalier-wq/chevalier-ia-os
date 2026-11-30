@@ -63,6 +63,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   annuler_refus_suggestion: 'annuler_refus_suggestion',
   // A64 (036) : marquer ou démarquer une facture de test (porte seulement : la base Supabase ne le sait pas).
   marquer_test_facture: 'marquer_test_facture', demarquer_test_facture: 'demarquer_test_facture',
+  // PR A75 : « Sans équivalent » (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
+  marquer_sans_equivalent: 'marquer_sans_equivalent',
 });
 /** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas) : la réponse à « Qui as-tu appelé, et à quel numéro ? » s'appelle `reponse` à la porte. */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
@@ -72,7 +74,7 @@ const CHAMPS_POUR_LA_PORTE = Object.freeze({
 });
 /** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
 export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise',
-  'marquer_test_facture', 'demarquer_test_facture']);
+  'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
  * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).

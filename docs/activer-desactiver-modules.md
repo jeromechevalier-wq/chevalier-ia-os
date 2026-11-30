@@ -87,3 +87,12 @@ Voir aussi : `docs/nouveau-client.md` (créer un client, membres) et `docs/autom
 
 ## Le module « mcp » (accès d'un assistant : Claude, ChatGPT)
 `activer-module <client> mcp --ecrire` allume le lien `https://chevalier-ia-app.web.app/mcp/<client>` et la page « Connecter ton IA » ; `desactiver-module <client> mcp --ecrire` les éteint (le lien ne répond plus à l'appel suivant). Il ne dépend d'aucun autre module, mais n'a d'outils à proposer que ceux des modules actifs (`affaires`, `projets`, `devis`, `automatisations` ; un espace Devis seul reçoit aussi les 9 outils du socle (dont `marquer_test` / `demarquer_test` depuis le 06/11/2026)). Tout est expliqué dans `docs/mcp-clients.md`.
+
+## Où vivent les données du Devis (maison d'un client, 30/11/2026)
+**Attention : ce réglage n'est PAS sur la plateforme des clients.** Il vit dans la fiche `reglages_maison/ecran` d'une **maison** (un projet Google à part, qui fait tourner le même code que le CRM de Jérôme). Il n'existe pas sur la plateforme.
+
+- Le champ facultatif `source_devis` dit où vivent les données du module Devis : `'sql'` = la base Cloud SQL de l'espace (par la porte `devisBase`) ; **toute autre valeur, ou le champ absent = Firebase** (comme aujourd'hui).
+- **Fermé par défaut** : le mode SQL ne vaut que si le champ `modules` existe, que `devis` y est actif ET que la valeur est exactement `'sql'` (règle `devisSurSql` de `js/os/maison-modules.js`, la même pour l'écran et le serveur). Le CRM de Jérôme (sans champ `modules`) reste toujours en Firebase.
+- **Il ne s'écrit que par l'administrateur**, à la main, avec le SDK d'administration et l'accord écrit de Jérôme : **jamais par un écran, un bouton, un assistant (MCP), la Console, n8n ni un script du dépôt** (décision de Jérôme du 30/11/2026, verrouillée par les tests SD14 à SD16).
+- Tant que les devis eux-mêmes ne sont pas dans la base, il ne se pose **que sur un espace sans devis** (seul le catalogue passe en SQL).
+- **Une bascule se fait espace fermé aux utilisateurs** : le serveur garde l'ancienne valeur 60 secondes (ou plus longtemps si la fiche est illisible à ce moment-là : il sert alors la dernière valeur connue), et l'écran la garde jusqu'à la reconnexion.

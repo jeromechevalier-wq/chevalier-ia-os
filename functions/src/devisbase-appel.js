@@ -1,7 +1,9 @@
 // Fonction appelable `devisBase` (Devis 0.2.0, 28/11/2026) : l'écran du catalogue de vente lit et écrit les articles et les familles dans la base Cloud SQL
 // de la maison par CETTE fonction (service base/devis-base.js), jamais directement. Contrôle de l'appelant CÔTÉ SERVEUR, à chaque appel, AVANT d'ouvrir la base :
 //  1. compte Google vérifié, parmi les comptes autorisés de la maison (exigerCompteAutorise, comme les devis et villageOr) ;
-//  2. module « devisbase » allumé dans cet espace (champ `modules` de reglages_maison/ecran, même règle que le serveur MCP) ; absent, illisible ou non listé : refus ;
+//  2. module « devisbase » allumé dans cet espace (champ `modules` de reglages_maison/ecran, même règle que le serveur MCP), OU (30/11/2026) module « devis » actif avec
+//     la source des données du Devis réglée sur SQL (devisSurSql, même règle que l'écran ; source lue seulement si `modules` est présent et que devisbase ne suffit pas) ;
+//     absent, illisible, non listé ou source Firebase : refus ;
 //  3. puis le service : configuration de la base (secret), mentions du jeton (role, espace_base), droits du compte.
 // La voie est TOUJOURS « navigateur » (rôle porte, par_ou = ecran) : elle n'est jamais lue dans la demande.
 // Limite connue : onCall ne contrôle pas la révocation du jeton (la porte le fait avec verifyIdToken(jeton, true)) ; même niveau que les fonctions des devis.
@@ -10,6 +12,7 @@ import { HttpsError } from 'firebase-functions/v2/https';
 import { exigerCompteAutorise } from './devis-appel.js';
 import { modulesActifsMaison } from './mcp/outils-maison.js';
 import { ErreurDevisBase } from './base/devis-base.js';
+import { devisSurSql } from '../partage/maison-modules.js';
 
 export const MODULE_DEVISBASE = 'devisbase';
 export const MESSAGE_ETEINT = 'Devis 0.2.0 n\'est pas allumé dans cet espace.';
@@ -48,9 +51,10 @@ export function enErreurAppelDevisBase(e) {
 
 /**
  * `service` : { executer(appelant, demande) } (base/devis-base.js) ; `lireReglage` : async → { etat, brut } (lireModulesEcran) ;
+ * `lireSource` : async → { etat, brut } (la source des données du Devis, lireSourceDevisEcran ; par défaut `absent` = Firebase) ;
  * `allume` : test du module (remplacé par les tests) ; `comptes` : comptes autorisés (par défaut, ceux de la maison).
  */
-export function creerAppelDevisBase({ service, lireReglage, comptes, allume = devisBaseAllume, journal = () => {}, maintenant = Date.now }) {
+export function creerAppelDevisBase({ service, lireReglage, lireSource = async () => ({ etat: 'absent' }), comptes, allume = devisBaseAllume, journal = () => {}, maintenant = Date.now }) {
   return async function appel(requete) {
     const debut = maintenant();
     const demande = requete?.data && typeof requete.data === 'object' && !Array.isArray(requete.data) ? requete.data : {};
@@ -62,7 +66,14 @@ export function creerAppelDevisBase({ service, lireReglage, comptes, allume = de
     } catch (e) { noter('refus', 'compte'); throw e; }
     let reglage;
     try { reglage = await lireReglage(); } catch { reglage = { etat: 'indisponible' }; }
-    if (!allume(reglage)) { noter('refus', 'module_eteint'); throw new HttpsError('permission-denied', MESSAGE_ETEINT); }
+    let ouvert = allume(reglage);
+    if (!ouvert && reglage?.etat === 'present') {
+      // Module « devis » en mode SQL : la source n'est lue que si `modules` est présent et que « devisbase » ne suffit pas. Fermé par défaut.
+      let source;
+      try { source = await lireSource(); } catch { source = { etat: 'indisponible' }; }
+      ouvert = source?.etat === 'present' && devisSurSql({ modules: reglage.brut, source: source.brut });
+    }
+    if (!ouvert) { noter('refus', 'module_eteint'); throw new HttpsError('permission-denied', MESSAGE_ETEINT); }
     try {
       // La voie est écrite ici, jamais lue dans la demande ; les mentions sont celles du jeton vérifié par onCall.
       return await service.executer({ voie: 'navigateur', email: jeton.email, mentions: jeton }, demande);

@@ -1,0 +1,107 @@
+// « Poids € » (A75, décision de Jérôme du 30/11/2026) : la classe A / B / C de chaque ligne d'une table selon ce qu'elle pèse en euros (Pareto).
+// A = les lignes qui font les premiers 80 % du montant, B = les 15 % suivants, C = les 5 % restants et les lignes à 0 €. Le calcul vit dans la base
+// (fonction `classe_poids` et vues `v_td_…_poids`) ; ce fichier ne fait que l'afficher et filtrer. Réutilisable par toute table (Articles d'abord).
+// Fonctions pures (testées dans tests/poids-euros.test.js) et le composant de la barre « Poids € : A ▾ ».
+import { h, icone } from './ui.js';
+
+/** Les trois classes, de la plus lourde à la plus légère. */
+export const CLASSES_POIDS = Object.freeze(['A', 'B', 'C']);
+
+/** Phrase grise d'explication de chaque classe (sous sa case). */
+export const EXPLICATIONS_POIDS = Object.freeze({
+  A: 'A : les articles qui font les premiers 80 % de tes achats en euros sur 12 mois',
+  B: 'B : les 15 % suivants',
+  C: 'C : les 5 % restants et les articles sans achat',
+});
+
+/** Raison affichée sous la liste grisée quand la base ne sait pas encore calculer le poids (règle du 28/11 : option sans effet = grisée avec sa raison). */
+export const TEXTE_POIDS_INDISPONIBLE = 'Pas encore possible avec cette base.';
+
+/** Nombre de lignes de chaque classe : `classes` = liste de 'A' | 'B' | 'C' (une valeur inconnue ou absente est ignorée). */
+export function comptesPoids(classes) {
+  const n = { A: 0, B: 0, C: 0 };
+  for (const c of classes ?? []) if (Object.hasOwn(n, c)) n[c] += 1;
+  return n;
+}
+
+/** La ligne de classe `classe` passe-t-elle le choix ? Rien de coché = tout passe. */
+export const passePoids = (classe, choisis) => !(choisis?.length) || choisis.includes(classe);
+
+/** Texte du bouton fermé : « Poids € : tous », « Poids € : A », « Poids € : A, B » (toujours dans l'ordre A, B, C). */
+export function texteComboPoids(choisis) {
+  const c = CLASSES_POIDS.filter((x) => (choisis ?? []).includes(x));
+  return `Poids € : ${c.length === 0 || c.length === CLASSES_POIDS.length ? 'tous' : c.join(', ')}`;
+}
+
+/** Choix de départ (premier chargement) : A seulement s'il y a des articles A ; sinon rien de coché (tous les articles). */
+export const poidsDeDepart = (comptes) => ((comptes?.A ?? 0) > 0 ? ['A'] : []);
+
+const texteNombre = (n) => `${n} article${n > 1 ? 's' : ''}`;
+
+let numero = 0;
+
+/**
+ * Liste « Poids € » de la barre : un bouton « Poids € : A ▾ » qui ouvre un petit panneau avec trois cases (A, B, C : nombre + explication grise),
+ * puis « Tout cocher » et « Revenir à A ». Chaque case agit tout de suite (pas d'« Appliquer ») ; Échap ou un clic dehors referme.
+ * `desactive` : liste grisée (aria-disabled) avec `raison` dessous ; le bouton ne s'ouvre pas.
+ * Renvoie { element, maj({ choisis, comptes, desactive, raison }) } : `maj` ne recrée rien (le focus reste où il est).
+ */
+export function comboPoids({ choisis = [], comptes = { A: 0, B: 0, C: 0 }, surChange = () => {}, desactive = false, raison = TEXTE_POIDS_INDISPONIBLE } = {}) {
+  let etat = { choisis: [...choisis], comptes: { ...comptes }, desactive, raison };
+  const id = `poids-euros-${++numero}`;
+  const texte = h('span', { class: 'poids-euros-texte' });
+  const bouton = h('button', { type: 'button', class: 'bouton bouton-secondaire poids-euros-bouton', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': id,
+    dataset: { action: 'ouvrir-poids' }, onclick: () => basculer() }, icone('chart-column', { taille: 16 }), texte, icone('chevron-down', { taille: 16 }));
+  const cases = Object.fromEntries(CLASSES_POIDS.map((c) => [c, h('input', { type: 'checkbox', dataset: { classe: c }, onchange: (e) => choisir(c, e.target.checked) })]));
+  const nombres = Object.fromEntries(CLASSES_POIDS.map((c) => [c, h('span', { class: 'poids-euros-nombre' })]));
+  const lignes = CLASSES_POIDS.map((c) => h('label', { class: 'case poids-euros-case', dataset: { classe: c } }, cases[c],
+    h('span', { class: 'poids-euros-libelle' }, h('span', {}, h('b', {}, c), ' · ', nombres[c]), h('span', { class: 'poids-euros-explication' }, EXPLICATIONS_POIDS[c]))));
+  const panneau = h('div', { class: 'poids-euros-panneau', id, role: 'group', 'aria-label': 'Poids € : classes affichées', hidden: true },
+    lignes,
+    h('div', { class: 'poids-euros-actions' },
+      h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'poids-tout' }, onclick: () => changer([...CLASSES_POIDS]) }, 'Tout cocher'),
+      h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'poids-a' }, onclick: () => changer(['A']) }, 'Revenir à A')));
+  const raisonEl = h('span', { class: 'aide poids-euros-raison', hidden: true });
+  const element = h('div', { class: 'poids-euros', dataset: { role: 'poids-euros' } }, bouton, panneau, raisonEl);
+
+  function surClicExterieur(e) { if (!element.contains(e.target)) fermer(); }
+  function surTouche(e) { if (e.key === 'Escape') { e.stopPropagation(); fermer(); bouton.focus(); } }
+  function ouvrir() {
+    if (etat.desactive) return;
+    panneau.classList.remove('poids-euros-a-droite');
+    panneau.hidden = false; bouton.setAttribute('aria-expanded', 'true');
+    // Trop près du bord droit de la fenêtre : le panneau s'ouvre vers la gauche (aligné sur le bord droit du bouton).
+    if (panneau.getBoundingClientRect().right > document.documentElement.clientWidth) panneau.classList.add('poids-euros-a-droite');
+    document.addEventListener('pointerdown', surClicExterieur, true);
+    element.addEventListener('keydown', surTouche);
+    cases.A.focus();
+  }
+  function fermer() {
+    panneau.hidden = true; bouton.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', surClicExterieur, true);
+    element.removeEventListener('keydown', surTouche);
+  }
+  function basculer() { if (panneau.hidden) ouvrir(); else fermer(); }
+  function changer(nouveaux) {
+    etat = { ...etat, choisis: CLASSES_POIDS.filter((c) => nouveaux.includes(c)) };
+    dessiner();
+    surChange([...etat.choisis]);
+  }
+  function choisir(c, coche) { changer(coche ? [...etat.choisis, c] : etat.choisis.filter((x) => x !== c)); }
+  function dessiner() {
+    texte.textContent = texteComboPoids(etat.choisis);
+    element.classList.toggle('poids-euros-actif', etat.choisis.length > 0 && etat.choisis.length < CLASSES_POIDS.length);
+    for (const c of CLASSES_POIDS) { cases[c].checked = etat.choisis.includes(c); nombres[c].textContent = texteNombre(etat.comptes[c] ?? 0); }
+    bouton.setAttribute('aria-disabled', etat.desactive ? 'true' : 'false');
+    bouton.classList.toggle('desactive', etat.desactive);
+    bouton.setAttribute('aria-label', etat.desactive ? `${texteComboPoids([])} : ${etat.raison}` : `${texteComboPoids(etat.choisis)} : ouvrir la liste`);
+    raisonEl.hidden = !etat.desactive; raisonEl.textContent = etat.desactive ? etat.raison : '';
+    if (etat.desactive && !panneau.hidden) fermer();
+  }
+  function maj(n = {}) {
+    etat = { ...etat, ...n, choisis: n.choisis ? [...n.choisis] : etat.choisis, comptes: n.comptes ? { ...n.comptes } : etat.comptes };
+    dessiner();
+  }
+  dessiner();
+  return { element, maj };
+}

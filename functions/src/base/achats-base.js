@@ -351,6 +351,12 @@ const DEFINITIONS = Object.freeze({
   // A64 (036) : marquer ou démarquer une facture de TEST (elle ne compte dans aucun chiffre). Une personne seulement (écran ou assistant), jamais n8n ; une seule fonction.
   marquer_test_facture: Object.freeze({ fonction: 'marquer_test_facture', personne: true, cles: Object.freeze({ facture_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_test: true }) }),
   demarquer_test_facture: Object.freeze({ fonction: 'marquer_test_facture', personne: true, cles: Object.freeze({ facture_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_test: false }) }),
+  // A75 (035) : « Sans équivalent » : un article libre devient un rapprochement validé à lui seul (la base crée ou reprend son article interne, coefficient 1).
+  // Une personne seulement ; la base rend l'identifiant de l'article interne.
+  marquer_sans_equivalent: Object.freeze({
+    fonction: 'marquer_sans_equivalent', personne: true, rend: 'article_reference_id',
+    cles: Object.freeze({ article_fournisseur_id: 'uuid' }), args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id }),
+  }),
 });
 /** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null ; A41 : `essai` est un booléen (vrai ou faux, rien d'autre).
  *  La base refait le contrôle (champs permis, longueurs). */
@@ -449,6 +455,10 @@ const DETAILS_PAR_ACTION = Object.freeze({
     coefficient_invalide: [400, MESSAGE_DEMANDE_INVALIDE],
     // Relecture Fable : la suggestion demandée n'est pas celle du dernier refus de cet article (journal).
     refus_introuvable: [409, 'Cette suggestion n’est pas celle qui a été refusée : la suggestion n’est pas revenue. Recharge la liste.'],
+  }),
+  // A75 (035) : l'article n'est plus libre (validé, ou suggestion de l'IA en attente) : la liste a changé entre-temps.
+  marquer_sans_equivalent: Object.freeze({
+    deja_rapproche: [409, 'Cet article a déjà un rapprochement ou une suggestion (la liste a changé entre-temps) : recharge la liste.'],
   }),
 });
 

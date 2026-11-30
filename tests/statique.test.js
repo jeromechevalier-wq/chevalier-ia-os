@@ -714,3 +714,47 @@ describe('C Largeur du menu : bornes identiques dans index.html et shell.js', ()
     assert.ok(index.includes("'chevalier-os.menu-largeur'") && shell.includes("'menu-largeur'"), 'même clé');
   });
 });
+
+// Source des données du Devis (30/11/2026, décision R1 de Jérôme) : AUCUN chemin d'écriture du champ, ni écran, ni assistant, ni Console, ni n8n, ni script.
+// Il ne s'écrit qu'à la main, par l'administrateur (SDK d'administration). Ce verrou échoue si le nom du champ apparaît ailleurs que dans les trois fichiers qui le LISENT.
+describe('SD15 verrou : aucun chemin d\'écriture de la source des données du Devis', () => {
+  const CHAMP = ['source', 'devis'].join('_'); // écrit en deux morceaux : ce fichier de test n'est pas parcouru, mais on reste prudent
+  /** Fichiers d'un dossier, sous-dossiers compris, sans node_modules ni dossiers cachés. Échoue si le dossier est introuvable. */
+  const fichiers = (dossier, filtre = () => true) => {
+    assert.ok(existsSync(join(RACINE, dossier)) && statSync(join(RACINE, dossier)).isDirectory(), `dossier introuvable : ${dossier}`);
+    const liste = [];
+    const parcourir = (rel) => {
+      for (const nom of readdirSync(join(RACINE, rel))) {
+        if (nom === 'node_modules' || nom.startsWith('.')) continue;
+        const enfant = join(rel, nom);
+        if (statSync(join(RACINE, enfant)).isDirectory()) parcourir(enfant);
+        else if (filtre(nom)) liste.push(enfant.split(sep).join('/'));
+      }
+    };
+    parcourir(dossier);
+    return liste;
+  };
+  const citent = (liste) => liste.filter((f) => lire(f).includes(CHAMP)).sort();
+  const ECRITURES_SERVEUR = ['.set(', '.update(', '.add(', '.delete(', '.create('];
+  const ECRITURES_NAVIGATEUR = ['setDoc', 'updateDoc', 'addDoc', 'writeBatch', 'runTransaction'];
+
+  test('SD15 le champ n\'apparaît que dans les fichiers qui le lisent, et aucun d\'eux n\'écrit', () => {
+    // (a) serveur : seulement coeur/config.js, sans aucune écriture.
+    const serveur = fichiers('functions/src', (n) => n.endsWith('.js'));
+    assert.ok(serveur.some((f) => f.startsWith('functions/src/mcp/')) && serveur.some((f) => f.startsWith('functions/src/console/')), 'mcp/ et console/ sont parcourus');
+    assert.deepEqual(citent(serveur), ['functions/src/coeur/config.js']);
+    const config = lire('functions/src/coeur/config.js');
+    for (const e of ECRITURES_SERVEUR) assert.ok(!config.includes(e), `functions/src/coeur/config.js contient une écriture : ${e}`);
+    // (b) écran : seulement js/os/comptes-maison.js et js/os/maison-modules.js, sans écriture ni import de Firebase.
+    assert.deepEqual(citent(fichiers('js')), ['js/os/comptes-maison.js', 'js/os/maison-modules.js']);
+    for (const f of ['js/os/comptes-maison.js', 'js/os/maison-modules.js']) {
+      const texte = lire(f);
+      for (const e of ECRITURES_NAVIGATEUR) assert.ok(!texte.includes(e), `${f} contient une écriture : ${e}`);
+      assert.ok(!/(from\s*|import\s*\(\s*)['"][^'"]*firebase/i.test(texte), `${f} importe Firebase`);
+    }
+    // (c) nulle part ailleurs : plateforme des clients, scripts (dont la porte de n8n), outils, workflows GitHub.
+    for (const dossier of ['functions-plateforme/src', 'scripts', 'scripts/porte', 'outils', '.github/workflows']) {
+      assert.deepEqual(citent(fichiers(dossier)), [], `${dossier} ne doit pas citer le champ`);
+    }
+  });
+});

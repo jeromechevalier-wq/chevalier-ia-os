@@ -8,12 +8,34 @@
 //    un identifiant inconnu est ignoré (avertissement dans la console du navigateur) ; une valeur qui n'est pas une liste n'allume aucun module (prudence).
 // Modules CACHÉS (A51, 29/11/2026) : champ FACULTATIF `modules_masques` de reglages_maison/ecran. Un module caché reste monté et démarré, ses routes s'ouvrent par l'adresse,
 // mais il sort du menu et des Réglages des modules pour TOUS les comptes (titulaire compris) ; il n'est jamais l'accueil. Inconnu : ignoré ; champ absent : rien ne change.
+// Source des données du Devis (30/11/2026) : champ FACULTATIF `source_devis` de reglages_maison/ecran. Fermé par défaut : SQL seulement si le champ `modules`
+// existe, que `devis` y est actif ET que la valeur est exactement 'sql' (devisSurSql) ; tout le reste = Firebase. Ce champ n'est jamais écrit par un navigateur
+// ni par un outil (assistant, Console, n8n, script) : seul l'administrateur le pose, à la main, par le SDK d'administration.
 // Ce fichier ne fait que montrer ou cacher : les vraies barrières restent les règles Firestore, la porte de la base et les contrôles du serveur (Console : `consoleEtat`).
 import { MODULES_DECLARES, moduleDeclare, verifierActivation } from './registre.js';
 
 const ID_CONSOLE = 'console';
 // Même valeur que ROUTE_DEFAUT (js/os/router.js), recopiée : ce fichier est aussi copié côté serveur (functions/partage), sans router.js. Un test vérifie l'égalité.
 export const ROUTE_DEFAUT_MAISON = 'crm/accueil';
+
+export const SOURCE_DEVIS_SQL = 'sql';
+export const SOURCE_DEVIS_FIREBASE = 'firebase';
+
+/**
+ * Vrai si les données du Devis vivent dans la base SQL de l'espace. Fermé par défaut : vrai SEULEMENT si (a) le champ `modules` existe, (b) `devis` y est actif
+ * (verifierActivation, règle de la maison) et (c) `source` vaut exactement 'sql'. Tout le reste (champ absent, autre texte, autre type, erreur) : faux = Firebase.
+ * Ne lève jamais. Même règle pour l'écran et le serveur (fichier copié dans functions/partage).
+ */
+export function devisSurSql({ modules, source } = {}) {
+  try {
+    if (source !== SOURCE_DEVIS_SQL) return false;
+    const lu = lireModulesMaison(modules);
+    if (!lu.reglage) return false;
+    return verifierActivation(lu.demandes, { maison: true }).actifs.includes('devis');
+  } catch {
+    return false;
+  }
+}
 
 /** Range la valeur brute du champ : { reglage, demandes, avertissements }. `reglage` faux = champ absent (comportement d'avant). */
 export function lireModulesMaison(brut) {

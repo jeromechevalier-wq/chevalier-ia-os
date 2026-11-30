@@ -196,7 +196,8 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'defaire_groupe', // + PR A43 b (voir A43b-3)
       'saisir_iban', 'creer_fournisseur', 'chercher_entreprise', // + A48 et A49 (voir A49-1)
       'annuler_refus_suggestion', // + A57
-      'marquer_test_facture', 'demarquer_test_facture']); // + A64 (voir A64-9)
+      'marquer_test_facture', 'demarquer_test_facture', // + A64 (voir A64-9)
+      'marquer_sans_equivalent']); // + A75
   });
 
   test('A32-2 changer de chantier : /action/changer_chantier derrière une base Cloud SQL (même corps, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {
@@ -344,6 +345,21 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
         (e) => e instanceof ErreurAction && e.message === MESSAGE_PAS_CETTE_BASE && e.code === 'non_disponible');
       assert.deepEqual([s.appels.length, s.tickets.length], [0, 0], 'A64 : le n8n d’une base Supabase ne reçoit rien');
     }
+  });
+
+  test('A75-4.2 « Sans équivalent » : /action/marquer_sans_equivalent (Cloud SQL, corps tel quel, réponse rendue) ; base Supabase : non_disponible, aucun appel', async () => {
+    const REF = '00000000-0000-4000-8000-0000000000a7';
+    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true, article_reference_id: REF } }) });
+    const r = await a.appelerActionMetier('marquer_sans_equivalent', { article_fournisseur_id: 'a1' });
+    assert.deepEqual(appels.map((c) => c.url), [`${PORTE}/action/marquer_sans_equivalent`]);
+    assert.deepEqual(JSON.parse(appels[0].init.body), { article_fournisseur_id: 'a1' });
+    assert.equal(r.article_reference_id, REF);
+    assert.deepEqual(tickets, []);
+    const s = monterPorte({ adresseBase: SUPA, repondre: () => ({ status: 200, corps: { ok: true } }) });
+    await assert.rejects(s.a.appelerActionMetier('marquer_sans_equivalent', { article_fournisseur_id: 'a1' }),
+      (e) => e instanceof ErreurAction && e.code === 'non_disponible' && e.message === 'Pas encore possible avec cette base.');
+    assert.equal(s.appels.length, 0);
+    assert.deepEqual(s.tickets, []);
   });
 
   test('A6-4 écran : le message traduit de la porte arrive TEL QUEL (avec son code) ; un 5xx garde le message général ; { ok: true } exigé pour un succès', async () => {
