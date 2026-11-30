@@ -17,7 +17,10 @@
 -- PE-9 : v_hausses_a_traiter et decider_hausse : les cas du test 45 repassent (réglé à 12) ; ici, une décision à 24 mois.
 -- PE-10 : 044 rejouée ne change rien ; scripts/044-revenir.sql remet 12 mois en dur, retire les vues et fonctions, garde la table et ses lignes ;
 --         puis 043-revenir (dans cet ordre), 043 et 044 de nouveau : tout revient.
+-- Depuis la migration 046 (30/11/2026) : ce test prouve 044 SEULE (surcoût divisé par la période). La base de départ porte 046 : elle est retirée
+-- ici (scripts/046-revenir.sql) ; le surcoût de 046 (mois vraiment couverts) est prouvé par le test 47.
 \ir aides.inc
+\ir ../scripts/046-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '120s';
 
