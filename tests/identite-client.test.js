@@ -159,6 +159,7 @@ describe('inventaire des textes d\'identité de Jérôme dans le code de l\'inte
     'js/modules/crm/affaires.js': 'célébration « Bravo Jérôme ! » (coupée chez un client)',
     'js/modules/crm/accueil.js': 'texte de Charles remplacé chez un client',
     'js/os/journal.js': 'texte neutre chez un client',
+    'js/modules/devis/journal-base.js': 'limite 9 (30/11/2026) : phrase d\'aide du Journal en mode SQL ; « ChatGPT » chez un client, « Claude Code » chez Jérôme (le Journal passe textesClient())',
     'js/modules/crm/lanceurs.js': 'Claude Code / GitHub : derrière l’option « Dépôt de code et dossier » (allumée par défaut chez un client, réglable)',
     'js/modules/crm/reglages.js': 'écran Réglages du CRM : inaccessible chez un client',
     'js/modules/crm/dossier-parent.js': 'zone « Dossier Drive parent » des options : l’aide cite le nom « Chevalier IA - … » du dossier créé tout seul (voulu, comme google-drive.js)',
