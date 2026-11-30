@@ -763,7 +763,9 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
   // passerait à côté. Verrou durci : « aucun écrivain de la fiche ».
   const DOSSIERS_ECRIVAINS = ['functions/src', 'functions-plateforme/src', 'scripts', 'outils'];
   const EXTENSIONS = (n) => /\.(js|mjs|cjs)$/.test(n);
-  const ECRITURES_FICHE = ['.set(', '.update(', '.add(', '.create(', '.delete(', 'runTransaction', '.batch(', 'writeBatch', 'bulkWriter', 'ecrire(', 'ecrireLot(', 'executerEcritures(', 'majDoc(', 'creerSiAbsent('];
+  // PR 3 (30/11/2026, suite de la relecture Fable de la PR 859, SC18) : + les méthodes d'écriture de functions/src/coeur/donnees.js (appliquer, mettreAJour, transaction).
+  const ECRITURES_FICHE = ['.set(', '.update(', '.add(', '.create(', '.delete(', 'runTransaction', '.batch(', 'writeBatch', 'bulkWriter', 'ecrire(', 'ecrireLot(', 'executerEcritures(', 'majDoc(', 'creerSiAbsent(',
+    'appliquer(', 'mettreAJour(', 'transaction('];
   const EXCEPTION_CONSOLE = 'functions/src/console/conformite.js';
   /** Retire les commentaires de bloc et les lignes de commentaire ; un commentaire en fin d'une ligne de code reste (plus strict, voulu). */
   const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
@@ -822,15 +824,34 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
     assert.deepEqual(tous.filter((f) => ecrivainDeLaFiche(lire(f), ids)).filter((f) => f !== EXCEPTION_CONSOLE), []);
   });
 
+  test('SC18 verrou « aucun écrivain de la fiche » : les méthodes d\'écriture de coeur/donnees.js en font partie (appliquer, mettreAJour, transaction), sans rien retirer', () => {
+    for (const e of ['appliquer(', 'mettreAJour(', 'transaction(']) assert.ok(ECRITURES_FICHE.includes(e), e);
+    // Ce sont bien les méthodes d'écriture de functions/src/coeur/donnees.js (sinon le verrou viserait des noms qui n'existent pas).
+    const donnees = lire('functions/src/coeur/donnees.js');
+    for (const m of ['appliquer', 'mettreAJour', 'transaction']) assert.match(donnees, new RegExp(`\\b(async\\s+)?${m}\\s*\\(`), m);
+    // Les écritures d'avant restent toutes.
+    for (const e of ['.set(', '.update(', '.add(', '.create(', '.delete(', 'runTransaction', '.batch(', 'writeBatch', 'bulkWriter', 'ecrire(', 'ecrireLot(', 'executerEcritures(', 'majDoc(', 'creerSiAbsent(']) assert.ok(ECRITURES_FICHE.includes(e), e);
+    // Les deux fichiers qui nomment la fiche n'en contiennent aucune (SM14 reste vert sans autre retouche).
+    for (const f of ['functions/src/coeur/config.js', EXCEPTION_CONSOLE]) {
+      const code = sansCommentaires(lire(f));
+      for (const e of ['appliquer(', 'mettreAJour(', 'transaction(']) assert.ok(!code.includes(e), `${f} contient ${e}`);
+    }
+  });
+
   test('SM15 le verrou n\'est pas aveugle (textes fabriqués) ; plus de lireSourceDevisEcran ni de lireSource dans la porte ; SD15 couvre .mjs et .cjs', () => {
     const ids = ['COLLECTION_REGLAGES_MAISON'];
     // Signalés
     assert.equal(ecrivainDeLaFiche("await db.collection('reglages_maison').doc('ecran').set({});", ids), true);
     assert.equal(ecrivainDeLaFiche("import { COLLECTION_REGLAGES_MAISON, DOCUMENT_ECRAN } from './config.js';\nawait db.collection(COLLECTION_REGLAGES_MAISON).doc(DOCUMENT_ECRAN).update({ x: 1 });", ids), true);
     assert.equal(ecrivainDeLaFiche("const lot = writeBatch(db);\nlot.set(db.doc('reglages_maison/ecran'), {});", ids), true);
+    // PR 3 (SC18) : les méthodes d'écriture de functions/src/coeur/donnees.js.
+    assert.equal(ecrivainDeLaFiche("await donnees.appliquer([{ collection: COLLECTION_REGLAGES_MAISON, id: DOCUMENT_ECRAN, type: 'modifier', patch: {} }]);", ids), true);
+    assert.equal(ecrivainDeLaFiche('await donnees.mettreAJour(COLLECTION_REGLAGES_MAISON, DOCUMENT_ECRAN, (f) => f);', ids), true);
+    assert.equal(ecrivainDeLaFiche('await donnees.transaction(async (tx) => { tx.lire(COLLECTION_REGLAGES_MAISON, DOCUMENT_ECRAN); });', ids), true);
     // Pas signalés
     assert.equal(ecrivainDeLaFiche("const fiche = await db.collection('reglages_maison').doc('ecran').get();", ids), false);
     assert.equal(ecrivainDeLaFiche("await db.doc('reglages_maison/version').set({ v: 1 });", ids), false);
+    assert.equal(ecrivainDeLaFiche('const fiche = await donnees.document(COLLECTION_REGLAGES_MAISON, DOCUMENT_ECRAN);', ids), false); // la lecture de config.js
     // Les commentaires ne comptent pas, sauf en fin d'une ligne de code.
     assert.equal(ecrivainDeLaFiche("// db.collection('reglages_maison').doc('ecran').set({})\nconst x = 1;", ids), false);
     assert.equal(ecrivainDeLaFiche("x.set(1); // reglages_maison ecran", ids), true);
