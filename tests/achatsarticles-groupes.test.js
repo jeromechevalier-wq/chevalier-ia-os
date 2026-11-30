@@ -441,10 +441,10 @@ describe('une ligne par association', () => {
     expect(l.references).toEqual([])
     expect(texteReferencesAssociation(l)).toBe('')
   })
-  it('aucun prix : « — » ; association d’un seul article : « Seul » (jamais « Groupe · 1 ») et un fournisseur', () => {
+  it('aucun prix : « — » ; association d’un seul article : « Sans équivalent » (A75, avant « Seul » ; jamais « Groupe · 1 ») et un fournisseur', () => {
     expect(textePrixAssociation({ prixMin: null, prixMax: null })).toBe('—')
     const l = lignesAssociations(liste, valide, TRI_ARTICLES_DEFAUT).find((x) => x.referenceId === 'r-solo')
-    expect(l.nb).toBe(1); expect(l.fournisseurs).toEqual(['Verdon']); expect(textePastilleAssociation(l)).toBe('Seul') // A43 (a) : jamais « Groupe · 1 »
+    expect(l.nb).toBe(1); expect(l.fournisseurs).toEqual(['Verdon']); expect(textePastilleAssociation(l)).toBe('Sans équivalent') // A43 (a) : jamais « Groupe · 1 »
   })
   it('la recherche sur un seul membre affiche l’association entière ; le filtre fournisseur aussi', () => {
     const l = lignesAssociations(liste, { ...valide, recherche: 'HA10' }, TRI_ARTICLES_DEFAUT)

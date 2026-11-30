@@ -1,5 +1,5 @@
 // Statuts du tableau de conformité (Console > Conformité, 28/11/2026) : UNE seule table des libellés et des couleurs, commune à l'écran
-// (js/modules/console/logique.js, export) et à l'e-mail du robot mensuel (scripts/conformite/rapport.js). Ce fichier n'importe RIEN : le script du robot l'importe tel quel.
+// (js/modules/console/logique.js, export) et à l'e-mail du robot mensuel (scripts/robots/conformite/rapport.js). Ce fichier n'importe RIEN : le script du robot l'importe tel quel.
 // Les clés de chaque élément sont EXACTEMENT les statuts acceptés par le serveur (validerDepot, functions/src/console/conformite.js : functions/ ne peut pas importer js/) :
 // un test croisé le vérifie (tests/console-conformite.test.js, K5). « {N} » = nombre de défauts de l'élément ; « {s} » = « s » si N > 1.
 // Priorité (règle du robot) : un élément qui a au moins un défaut est « defaut », même s'il a aussi des points « à vérifier ».
@@ -23,6 +23,8 @@ export const STATUTS_CONFORMITE = Object.freeze({
     defaut: Object.freeze({ libelle: 'Écriture possible : {N}', couleur: 'rouge' }),
     sans_base: Object.freeze({ libelle: 'Pas de base', couleur: 'gris' }),
     injoignable: Object.freeze({ libelle: 'Injoignable', couleur: 'gris' }),
+    // A63 (30/11/2026) : le robot mensuel est en lecture seule, il n'essaie jamais d'écrire dans une base : il dépose « non vérifié », jamais un vert.
+    non_verifie: Object.freeze({ libelle: 'Non vérifié', couleur: 'gris' }),
   }),
   alerte: Object.freeze({
     ok: Object.freeze({ libelle: 'En place', couleur: 'vert' }),

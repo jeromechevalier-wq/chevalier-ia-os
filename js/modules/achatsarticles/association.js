@@ -46,7 +46,7 @@ export const TEXTE_SUGGESTIONS_REFUSEES = ' Les suggestions de l’IA décochée
 export const messageDecoches = (reste) => `Les articles décochés sortent de l’association. Il reste ${reste} articles.`
 export const TEXTE_COCHE_DEUX = 'Coche au moins deux articles pour faire une association.'
 /** A36 (29/11/2026) : fiche d'un article libre ouverte au clic sur sa ligne (lui seul dans la fenêtre) : comment le rapprocher. */
-export const TEXTE_ARTICLE_LIBRE_SEUL = 'Cet article n’est rapproché d’aucun autre. Pour le rapprocher, ferme cette fenêtre, coche sa case dans la liste avec celle d’un autre article, puis clique sur « Rapprocher ces 2 articles ».'
+export const TEXTE_ARTICLE_LIBRE_SEUL = 'Cet article n’est rapproché d’aucun autre. Pour le rapprocher, ferme cette fenêtre, coche sa case dans la liste avec celle d’un autre article, puis clique sur « Rapprocher ces 2 articles ». S’il n’a pas d’équivalent, coche sa case puis clique sur « Sans équivalent ».'
 /** A45 (29/11/2026) : phrase dite SOUS le bouton « Enregistrer » grisé quand il n'y a rien à écrire (association inchangée, ou articles déjà rapprochés entre-temps). */
 export const TEXTE_RIEN_A_ENREGISTRER = 'Ces articles sont déjà rapprochés : rien à enregistrer.'
 export const TEXTE_ACTION_EN_COURS = 'Un instant : l’action précédente se termine. Réessaie dans quelques secondes.'
@@ -146,6 +146,37 @@ export function texteConfirmationEnregistrement(sortants, defaite, suggestionsVa
   else t = `${[libres > 0 ? phraseSorties(libres) : '', refus > 0 ? (refus > 1 ? `${refus} suggestions de l’IA décochées sont refusées` : '1 suggestion de l’IA décochée est refusée') : ''].filter(Boolean).join(' ; ')}.`.replace(/^./, (c) => c.toUpperCase())
   if (suggestionsValidees > 0) t += suggestionsValidees > 1 ? ` ${suggestionsValidees} suggestions cochées sont validées.` : ' 1 suggestion cochée est validée.'
   return t
+}
+
+/**
+ * A75 (point 7, oui de Jérôme du 30/11) : la PREMIÈRE phrase de l'encadré de confirmation dit où on arrive, avant le détail (texteConfirmationEnregistrement, inchangé) :
+ * « Après « Enregistrer » : groupe de N. » (N = articles cochés : ceux qui restent liés, les suggestions validées et les articles libres ajoutés du même clic),
+ * ou « Après « Enregistrer » : l’association est défaite. ». Règle A45 : aucun mot sur « Annuler ».
+ */
+export function texteResultatEnregistrement(etat) {
+  if (etat.defaite) return 'Après « Enregistrer » : l’association est défaite.'
+  return `Après « Enregistrer » : groupe de ${etat.nbCoches}.`
+}
+
+/** A75 (point 6) : étiquettes d'effet, lues dans le résultat de etatAssociation (aucune règle nouvelle). */
+export const EFFETS_CASES = Object.freeze({ libre: 'va redevenir libre', refusee: 'sera refusée', validee: 'sera validé' })
+/**
+ * A75 (point 6, oui de Jérôme du 30/11) : l'effet de chaque case, dit sur sa ligne AVANT « Enregistrer ». Map(id d'article → { sorte, texte }) :
+ *  - sortant `dissocier` (lien validé décoché, ou tout lien validé d'une association défaite) → « va redevenir libre » ;
+ *  - sortant `refuser` (suggestion de l'IA décochée, ou toute suggestion d'une association défaite) → « sera refusée » ;
+ *  - suggestion de l'IA restée cochée (dans `aEnvoyer`, association non défaite) → « sera validé » ;
+ *  - sinon rien (lien validé inchangé, article déjà « Enregistré », article libre coché ou décoché).
+ */
+export function effetsDesCases(etat) {
+  const effets = new Map()
+  for (const s of etat.sortants ?? []) {
+    const sorte = s.action === 'dissocier' ? 'libre' : 'refusee'
+    effets.set(s.x.article.id, { sorte, texte: EFFETS_CASES[sorte] })
+  }
+  if (!etat.defaite) {
+    for (const a of etat.aEnvoyer ?? []) if (a.suggestion === true && !effets.has(a.id)) effets.set(a.id, { sorte: 'validee', texte: EFFETS_CASES.validee })
+  }
+  return effets
 }
 
 /** Ce qui a déjà été écrit pendant « Enregistrer » (renommage, validations) : dit quand la sortie échoue ensuite, pour ne jamais prétendre que rien n'a été fait. */

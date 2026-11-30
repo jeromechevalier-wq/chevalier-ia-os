@@ -30,29 +30,53 @@ export const taillesGroupes = (liste) => compterParReference(liste, estEnGroupe)
 export const taillesAvecSuggestions = (liste) => compterParReference(liste, aUnRapprochement)
 
 const BADGE = Object.fromEntries(ETATS.map((e) => [e.id, e.badge]))
-/** Pastille d'un rapprochement à UN SEUL article (A43 a) : grise (la couleur de base de `.badge`), jamais présentée comme un groupe. */
-export const TEXTE_SEUL = 'Seul'
+/** Pastille d'un rapprochement validé à UN SEUL article (A43 a) : grise (la couleur de base de `.badge`), jamais présentée comme un groupe. A75 : « Seul » devient « Sans équivalent ». */
+export const TEXTE_SEUL = 'Sans équivalent'
 export const BADGE_SEUL = 'badge-seul'
+/** A75 : texte de la 2e pastille d'une ligne validée : « 1 suggestion », « N suggestions ». */
+export const texteSuggestions = (n) => `${n} suggestion${n > 1 ? 's' : ''}`
+
+/**
+ * A75 (décision de Jérôme du 30/11 : « on doit afficher pareil dans TOUS les filtres ») : la MÊME règle pour toutes les lignes de tous les onglets.
+ * Rend une LISTE de pastilles { sorte, texte, badge, etincelle, infobulle } :
+ *  - ligne qui est elle-même une suggestion (`estSuggestion`) : UNE pastille « À valider · groupe de N » (N = validés + suggérés), inchangée ;
+ *  - ligne validée (article validé, ou ligne « Rapprochés ») : d'abord l'état validé, inchangé depuis A58 (« Groupe « nom » · N » ou « Groupe · N », N = validés SEULEMENT ;
+ *    sinon « Sans équivalent », gris), puis, seulement s'il reste des suggestions en attente sur cet article interne, « ✨ N suggestions » (orange).
+ * Une suggestion n'est jamais comptée comme validée (A58) : ni dans « Groupe · N », ni dans les prix, ni dans les filtres.
+ */
+export function pastillesReference({ nom, nbValides, nbSuggeres = 0, estSuggestion = false, avecNom = true, validation = null }) {
+  if (estSuggestion) {
+    const ns = nbValides + nbSuggeres
+    return [{ sorte: 'a_valider', texte: ns > 1 ? `À valider · groupe de ${ns}` : 'À valider', badge: BADGE.suggere, etincelle: true, infobulle: undefined }]
+  }
+  const par = validation?.valide_par?.trim()
+  const premiere = nbValides >= 2
+    ? { sorte: 'groupe', texte: avecNom ? `Groupe « ${nom} » · ${nbValides}` : `Groupe · ${nbValides}`, badge: BADGE.valide, etincelle: false,
+      infobulle: validation?.suggere_par_ia ? `proposé par l’IA, validé par ${par || 'une personne'}` : undefined }
+    : { sorte: 'sans_equivalent', texte: TEXTE_SEUL, badge: BADGE_SEUL, etincelle: false, infobulle: `sans équivalent pour l’instant (article interne « ${nom} »)` }
+  if (!(nbSuggeres > 0)) return [premiere]
+  return [premiere, { sorte: 'suggestions', texte: texteSuggestions(nbSuggeres), badge: BADGE.suggere, etincelle: true,
+    infobulle: `${nbSuggeres} suggestion${nbSuggeres > 1 ? 's' : ''} de l’IA à valider pour « ${nom} »` }]
+}
+
+/**
+ * Pastilles d'une ligne d'article (liste complète, « À rapprocher », « Suggestions IA ») : « À rapprocher » pour un article libre, sinon `pastillesReference`.
+ * `tailles` : validés par référence ; `taillesSuggestions` : validés + suggérés par référence (taillesAvecSuggestions).
+ */
+export function pastillesLigne(x, tailles, taillesSuggestions = tailles) {
+  if (!aUnRapprochement(x)) return [{ sorte: 'a_rapprocher', texte: 'À rapprocher', badge: BADGE.a_rapprocher, etincelle: false, infobulle: undefined }]
+  const ref = x.reference
+  const nbValides = tailles.get(ref.id) ?? 0
+  const nbSuggeres = Math.max(0, (taillesSuggestions.get(ref.id) ?? 0) - nbValides)
+  // Suggestion : « groupe de N », N = validés + suggérés de sa référence (le groupe qu'elle formerait), compté comme avant A75.
+  if (x.etat !== 'valide') return pastillesReference({ nom: ref.nom, nbValides: taillesSuggestions.get(ref.id) ?? 1, nbSuggeres: 0, estSuggestion: true })
+  return pastillesReference({ nom: ref.nom, nbValides: Math.max(1, nbValides), nbSuggeres, avecNom: true, validation: x.rapprochement })
+}
 /**
  * Vocabulaire validé (24/11/2026) : « À rapprocher » (article libre, sans couleur forte), « ✦ À valider · groupe de N » (suggestion de l'IA),
- * « Groupe « nom » · N » (rapproché, validé ; pas d'étincelle). Un groupe validé qui avait été proposé par l'IA a une infobulle « proposé par l'IA, validé par … ».
+ * « Groupe « nom » · N » (rapproché, validé ; pas d'étincelle), « Sans équivalent » (validé seul, A75). La 1re pastille de `pastillesLigne` (les appelants d'avant lisent `.texte`).
  */
-export function pastilleLigne(x, tailles, taillesSuggestions = tailles) {
-  if (!aUnRapprochement(x)) return { texte: 'À rapprocher', badge: BADGE.a_rapprocher, etincelle: false }
-
-  const ref = x.reference
-  // A43 (a) : un groupe compte au moins 2 articles. Un rapprochement à un seul article dit « Seul » (pastille grise), jamais « Groupe · 1 ».
-  // A58 : une suggestion garde son « groupe de N » (validés + suggérés : le groupe qu'elle formerait) ; un groupe validé ne compte que ses articles validés.
-  if (x.etat !== 'valide') {
-    const ns = taillesSuggestions.get(ref.id) ?? 1
-    return { texte: ns > 1 ? `À valider · groupe de ${ns}` : 'À valider · seul', badge: BADGE.suggere, etincelle: true }
-  }
-  const n = tailles.get(ref.id) ?? 1
-  const r = x.rapprochement
-  const par = r?.valide_par?.trim()
-  if (n <= 1) return { texte: TEXTE_SEUL, badge: BADGE_SEUL, etincelle: false, infobulle: `rapproché de « ${ref.nom} », sans autre article` }
-  return { texte: `Groupe « ${ref.nom} » · ${n}`, badge: BADGE.valide, etincelle: false, infobulle: r?.suggere_par_ia ? `proposé par l’IA, validé par ${par || 'une personne'}` : undefined }
-}
+export const pastilleLigne = (x, tailles, taillesSuggestions = tailles) => pastillesLigne(x, tailles, taillesSuggestions)[0]
 
 /** Les articles DÉJÀ VALIDÉS d'une référence, hors ceux de la fenêtre « Valider le groupe » : montrés en lecture seule au-dessus des lignes à valider. */
 export const dejaValidesDeReference = (liste, referenceId, idsFenetre) =>
@@ -91,13 +115,17 @@ export const TEXTE_MEME_GROUPE = 'Ces articles sont déjà dans le même groupe 
 export const TEXTE_DEUX_GROUPES = 'Tu as coché plusieurs groupes. Pour les réunir : ouvre l’un des groupes, décoche ses articles et clique sur « Enregistrer », puis coche-les avec l’autre groupe et clique sur « Ajouter au groupe ».'
 export const TEXTE_COCHE_UN_LIBRE = 'Coche au moins un article libre pour l’ajouter à ce groupe.'
 export const TEXTE_COCHE_UN_LIBRE_SEUL = 'Coche au moins un article libre pour le rapprocher de cet article.'
+/** A75 : UN article libre coché (aucun rapprochement, ni validé ni suggéré) : le bouton « Sans équivalent » et ce texte. */
+export const LIBELLE_SANS_EQUIVALENT = 'Sans équivalent'
+export const TEXTE_AIDE_SANS_EQUIVALENT = 'Coche un autre article pour le rapprocher, ou marque celui-ci sans équivalent.'
 
 const pluriel = (n, mot, motPluriel = `${mot}s`) => `${n} ${n > 1 ? motPluriel : mot}`
 export function phraseSelection(nbLibres, nbEnGroupe, nbSeuls = 0) {
   const n = nbLibres + nbEnGroupe + nbSeuls
   const parts = []
   if (nbEnGroupe > 0) parts.push(`${nbEnGroupe} déjà en groupe`)
-  if (nbSeuls > 0) parts.push(`${nbSeuls} rapproché${nbSeuls > 1 ? 's' : ''} seul${nbSeuls > 1 ? 's' : ''}`)
+  // A75 : « 1 rapproché seul » devient « 1 sans équivalent » (pluriel identique).
+  if (nbSeuls > 0) parts.push(`${nbSeuls} sans équivalent`)
   if (nbLibres > 0) parts.push(`${pluriel(nbLibres, 'libre')}`)
   return `${n} article${n > 1 ? 's' : ''} coché${n > 1 ? 's' : ''} : ${parts.join(', ')}`
 }
@@ -126,7 +154,7 @@ export function analyserSelection(liste, ids) {
     const membres = parRef.get(reference.id) ?? []
     return { reference, membres, coches: membres.filter((m) => idsCoches.has(m.article.id)).length, valide: membres.some((m) => m.etat === 'valide') }
   })
-  // A43 (a) : un article rapproché seul (sa référence n'a qu'un article) n'est pas dit « en groupe ».
+  // A43 (a) : un article rapproché seul (sa référence n'a qu'un article validé : « Sans équivalent ») n'est pas dit « en groupe ».
   const seuls = enGroupe.filter((x) => (parRef.get((x.reference).id) ?? []).length <= 1).length
   const base = { coches, libres, enGroupe, groupes, phrase: phraseSelection(libres.length, enGroupe.length - seuls, seuls) }
   const nul = { libelle: '', aide: '' }
@@ -138,6 +166,9 @@ export function analyserSelection(liste, ids) {
     return { ...base, type: 'impossible', libelle: '', aide: coches.length >= 2 ? TEXTE_MEME_GROUPE : seul ? TEXTE_COCHE_UN_LIBRE_SEUL : TEXTE_COCHE_UN_LIBRE }
   }
   if (libres.length >= 2) return { ...base, type: 'rapprocher', libelle: `Rapprocher ces ${libres.length} articles`, aide: '' }
+  // A75 : EXACTEMENT un article coché et il n'a aucun rapprochement (ni validé ni suggéré : `libres` contient aussi les suggestions, A58) → « Sans équivalent ».
+  // Une suggestion cochée seule garde le texte d'avant, sans bouton (décision du 30/11 : on valide ou on refuse d'abord la suggestion).
+  if (coches.length === 1 && coches[0].etat === 'a_rapprocher') return { ...base, type: 'sans_equivalent', libelle: LIBELLE_SANS_EQUIVALENT, aide: TEXTE_AIDE_SANS_EQUIVALENT }
   return { ...base, type: 'impossible', libelle: '', aide: TEXTE_COCHE_UN_AUTRE }
 }
 
