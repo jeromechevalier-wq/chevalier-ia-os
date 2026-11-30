@@ -740,6 +740,14 @@ a.suggestion { color: inherit; text-decoration: none; }
 .liste-a-cases-panneau[hidden] { display: none; }
 .liste-a-cases-options { display: flex; flex-direction: column; gap: var(--esp-2); }
 .liste-a-cases-options > [hidden] { display: none; }
+/* Filtres en un clic (pastilles « À rapprocher », « Suggestions IA à valider », « Rapprochés »…) : écran Articles et Statistiques > Prix et hausses (A87). */
+.filtres-rapides { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
+.filtre-rapide { display: inline-flex; align-items: center; gap: var(--esp-2); padding: var(--esp-3) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); background: transparent; color: var(--texte2); font: inherit; cursor: pointer; }
+.filtre-rapide:hover { color: var(--texte); background: var(--survol); }
+.filtre-rapide[aria-pressed='true'] { background: var(--accent-a26); color: var(--texte); border-color: var(--accent-trait); }
+.filtre-rapide[aria-disabled='true'] { opacity: .5; cursor: not-allowed; }
+.filtre-rapide-nombre { font-variant-numeric: tabular-nums; color: var(--texte2); }
+@media (max-width: 767px) { .filtre-rapide { flex: 1 1 auto; justify-content: center; min-height: 44px; } }
 /* « Poids € » (A75, js/os/poids-euros.js) : « Poids € : A ▾ » dans la barre d'une liste ; un petit panneau flottant avec les cases A, B, C (nombre + explication grise),
    et rien d'autre (30/11/2026). 44 px au doigt ; grisé (aria-disabled) avec sa raison dans une icône ⓘ à côté (jamais une ligne dessous : la barre resterait décalée). */
 .poids-euros { position: relative; display: inline-flex; align-items: center; gap: var(--esp-2); min-width: 0; }

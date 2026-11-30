@@ -187,14 +187,14 @@ test('3 « Hausses de prix » : nouvelles hausses depuis la dernière visite ; l
   await entree(page, 'tableauachats/tableau/hausses').click();
   await expect(page).toHaveURL(/#\/tableauachats\/tableau\/hausses$/);
   await expect(page.locator('.ta-onglets [data-onglet="prix"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('[data-role="hausses"]')).toBeChecked();
+  await expect(page.locator('[data-role="hausses"]')).toHaveAttribute('aria-pressed', 'true'); // pastille « Hausses seulement » (A87)
   await expect(page.locator('[data-role="articles"] tbody tr')).toHaveCount(2);
   await ouvrirMenu(page);
   await expect(c).toHaveText(/^✓/);
   await expect(c).toHaveClass(/menu-compteur-ok/);
   await capturer(page, info, '3-prix-hausses-filtre');
   if (estTelephone(page)) await page.keyboard.press('Escape');
-  await page.locator('[data-role="hausses"]').uncheck();
+  await page.locator('[data-role="hausses"]').click();
   await expect(page).toHaveURL(/#\/tableauachats\/tableau$/);
   await allumee(page, 'tableauachats/tableau', 'tableauachats/tableau/hausses');
   await page.reload();

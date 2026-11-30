@@ -74,14 +74,10 @@
 .bandeau-comparaison { margin: 0; padding: var(--esp-4); border-radius: var(--rayon); background: color-mix(in srgb, var(--succes) 14%, transparent); color: var(--succes); font-weight: var(--poids-moyen); overflow-wrap: anywhere; }
 
 /* ---- Liste unique des articles : cases à cocher, pastille, filtres en un clic, barre d'action */
-.filtres-rapides { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
 /* La recherche, les trois filtres et « Filtres » tiennent sur une ligne quand la place le permet, sinon ils passent à la ligne (jamais de défilement de côté). */
 .page-rapprochements .barre-affaires .barre-filtres-ligne { flex-wrap: wrap; }
 .page-rapprochements .barre-affaires > .barre-filtres { flex: 1 1 auto; }
-.filtre-rapide { display: inline-flex; align-items: center; gap: var(--esp-2); padding: var(--esp-3) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); background: transparent; color: var(--texte2); font: inherit; cursor: pointer; }
-.filtre-rapide:hover { color: var(--texte); background: var(--survol); }
-.filtre-rapide[aria-pressed='true'] { background: var(--accent-a26); color: var(--texte); border-color: var(--accent-trait); }
-.filtre-rapide-nombre { font-variant-numeric: tabular-nums; color: var(--texte2); }
+/* Les pastilles « filtres en un clic » (.filtres-rapides, .filtre-rapide) sont dans css/os.css (communes avec Statistiques > Prix et hausses, A87). */
 .col-coche, .cellule-coche { inline-size: 3em; }
 .coche-article { display: grid; place-items: center; min-height: 44px; min-inline-size: 44px; cursor: pointer; }
 .coche-article input { inline-size: 1.4em; block-size: 1.4em; accent-color: var(--accent); margin: 0; cursor: pointer; }
@@ -161,7 +157,6 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .dg-champ .champ { min-height: 44px; }
   .dg-champ .champ-court { inline-size: 6.5em; max-width: 100%; }
   .dg-ligne { padding: var(--esp-4); }
-  .filtre-rapide { flex: 1 1 auto; justify-content: center; min-height: 44px; }
   .tableau-liste-unique tr.ligne-liste { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; }
   .tableau-liste-unique .cellule-coche { grid-row: 1 / span 5; inline-size: auto; padding: 0; }
   .tableau-liste-unique td:not(.cellule-coche) { grid-column: 2; min-width: 0; text-align: left; }
