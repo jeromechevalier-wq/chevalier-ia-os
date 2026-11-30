@@ -50,6 +50,11 @@ test('3 « Hausses de prix » : nouvelles hausses depuis la dernière visite (pa
   const e = entree('Hausses de prix');
   assert.equal(e.chemin, 'tableauachats/tableau/hausses');
   assert.equal(e.compteur.couleur, 'jaune');
+  // Le nombre seul dans le badge (« 53 », Jérôme, 30/11/2026) : pas de mot après le nombre, la phrase entière reste pour les lecteurs d'écran.
+  assert.equal(e.compteur.apres, undefined);
+  assert.equal(e.compteur.apresUn, undefined);
+  assert.equal(texteCompteur(53, e.compteur), '53');
+  assert.equal(e.compteur.texte, 'nouvelles hausses depuis ta dernière visite');
   const jour = '2026-11-30';
   const l = (id, art, date, prix) => ({ ligne_id: id, facture_id: `f-${id}`, date_prix: date, fournisseur: 'Fournisseur fictif', article_fournisseur_id: art, quantite: 1, montant_ht: prix, designation: art });
   const donnees = { lignes: [l('1', 'a1', '2026-09-01', 100), l('2', 'a1', '2026-11-01', 110), l('3', 'a2', '2026-09-01', 100), l('4', 'a2', '2026-11-01', 90), l('5', 'a3', '2026-09-02', 100), l('6', 'a3', '2026-11-02', 120)], attributs: [] };
@@ -105,7 +110,7 @@ test('10 compteur : 0 = coche verte, inconnu (lecture en cours ou en échec) = r
   assert.equal(texteCompteur(0), '✓');
   assert.equal(texteCompteur(null), '');
   assert.equal(texteCompteur(53), '53');
-  // Mots du dessin validé : « 3 nouvelles » (Hausses de prix) et « IA 94 » (Articles à grouper) ; la coche reste seule à 0.
+  // Mots autour du nombre (mécanisme gardé, « IA 94 » d'Articles à grouper s'en sert ; « Hausses de prix » montre le nombre seul depuis le 30/11/2026) ; la coche reste seule à 0.
   const hausses = { apres: 'nouvelles', apresUn: 'nouvelle' };
   assert.equal(texteCompteur(3, hausses), '3 nouvelles');
   assert.equal(texteCompteur(1, hausses), '1 nouvelle');

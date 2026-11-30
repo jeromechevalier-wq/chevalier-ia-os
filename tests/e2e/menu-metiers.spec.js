@@ -181,7 +181,9 @@ test('3 « Hausses de prix » : nouvelles hausses depuis la dernière visite ; l
   await poserBase(page);
   await ouvrir(page);
   const c = compteur(page, 'tableauachats/tableau/hausses');
-  await expect(c).toHaveText(/^2 nouvelles/); // jamais visité : les deux hausses sont nouvelles (mots du dessin : « 3 nouvelles »)
+  await expect(c.locator('[aria-hidden="true"]')).toHaveText('2'); // jamais visité : les deux hausses sont nouvelles ; le nombre seul, sans « nouvelles » (Jérôme, 30/11/2026)
+  await expect(c.locator('.menu-compteur-mot')).toHaveCount(0);
+  await expect(c.locator('.sr-only')).toHaveText('2 nouvelles hausses depuis ta dernière visite'); // la phrase entière pour les lecteurs d'écran
   await expect(c).toHaveClass(/menu-compteur-jaune/);
   await capturer(page, info, '3-nombre-hausses');
   await entree(page, 'tableauachats/tableau/hausses').click();

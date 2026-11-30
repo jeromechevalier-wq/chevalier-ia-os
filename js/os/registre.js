@@ -522,7 +522,7 @@ export const GROUPES_MENU = geler([
         { module: 'achatsfactures', libelle: 'BL et factures à rapprocher', icone: 'arrow-right-left', bientot: true },
       ] },
       { titre: 'Surveiller les prix', entrees: [
-        { module: 'tableauachats', chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix', icone: 'arrow-up', compteur: { cle: 'achats.hausses-nouvelles', couleur: 'jaune', apres: 'nouvelles', apresUn: 'nouvelle', texte: 'nouvelles hausses depuis ta dernière visite' } },
+        { module: 'tableauachats', chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix', icone: 'arrow-up', compteur: { cle: 'achats.hausses-nouvelles', couleur: 'jaune', texte: 'nouvelles hausses depuis ta dernière visite' } }, // le nombre seul (« 53 ») : avec « nouvelles », le libellé passait sur 2 lignes et le menu sautait (Jérôme, 30/11/2026) ; la phrase entière reste pour les lecteurs d'écran
         { module: 'achatsarticles', chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à grouper', icone: 'tag', compteur: { cle: 'achats.articles-suggestions', couleur: 'gris' } },
       ] },
       { titre: 'Références', entrees: [
