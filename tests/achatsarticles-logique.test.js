@@ -7,7 +7,7 @@ import {
   CRITERES_ARTICLES_VIDES, etatArticle, filtrerArticles, fournisseursDe, lireNombre, messageErreur, MESSAGE_GENERIQUE, pastillesArticles, peutRefuser,
   grouperSuggestions, phraseApercu, phraseErreurSuggestions, phraseSuggestions, resultatClic, prixRamene, retirerPastille, statistiquesLignes, TEXTE_ERREUR_LECTURE, TEXTE_VIDE, trierArticles,
   verifierCoefficient, verifierNouvelleReference, normaliserUnite, parUnite, arrondirCoefficient,
-  corpsAnnulationRefus, corpsDissociation, TEXTE_CONFIRMATION_DISSOCIATION, TEXTE_DISSOCIE_ANNULABLE, messageDissociationImpossible, messageAnnulationDissociationImpossible, CODES_A_RELIRE, DUREE_ANNULATION_MS, ETATS, libelleEtat, texteAucunResultat, texteCompteur, TEXTE_REFUS_ANNULABLE,
+  corpsAnnulationRefus, corpsDissociation, corpsDefaireGroupe, planDefaireGroupe, estDefaireGroupeIndisponible, TEXTE_CONFIRMATION_DISSOCIATION, TEXTE_DISSOCIE_ANNULABLE, messageDissociationImpossible, messageAnnulationDissociationImpossible, CODES_A_RELIRE, DUREE_ANNULATION_MS, ETATS, libelleEtat, texteAucunResultat, texteCompteur, TEXTE_REFUS_ANNULABLE,
   LIBELLES_FILTRE, nombreFiltresArticles, vueAssociationsActive, criteresPropres, etatsConnus, texteRefusAnnulable, messageAnnulationGroupe, TEXTE_RETROUVER_REFUSEES,
 } from '../js/modules/achatsarticles/logique.js'
 import { ErreurAction as ErreurDecision, messageServeur } from '../js/os/actions-metier.js'
@@ -348,6 +348,10 @@ describe('A57 : refuser une suggestion rend l’article libre, plus d’état «
     expect(texteRefusAnnulable(1)).toBe(TEXTE_REFUS_ANNULABLE)
     expect(texteRefusAnnulable(3)).toBe('3 suggestions refusées : les articles sont libres.')
     for (const t of [TEXTE_REFUS_ANNULABLE, texteRefusAnnulable(3)]) expect(t).not.toMatch(/Annuler|bouton|Reprendre/i)
+    // A57 (décision de Jérôme du 30/11) : base Supabase de Jérôme, le refus reste en base : la bulle ne dit pas que l'article est libre.
+    expect(texteRefusAnnulable(1, true)).toBe('Suggestion refusée.')
+    expect(texteRefusAnnulable(3, true)).toBe('3 suggestions refusées.')
+    for (const t of [texteRefusAnnulable(1, true), texteRefusAnnulable(3, true)]) expect(t).not.toMatch(/libre|Annuler|bouton/i)
   })
   it('A57-4 retour en arrière : le corps renvoie la suggestion lue juste avant (article interne et coefficient en nombre), jamais d’identité ; erreurs relues', () => {
     expect(corpsAnnulationRefus('a1', 'r3', 0.714286)).toEqual({ article_fournisseur_id: 'a1', article_reference_id: 'r3', coefficient: 0.714286 })
@@ -367,6 +371,27 @@ describe('A57 : refuser une suggestion rend l’article libre, plus d’état «
     expect(TEXTE_DISSOCIE_ANNULABLE).toBe('Dissocié.')
     expect(messageDissociationImpossible(new Error('Panne.'))).toBe('La dissociation n’a pas pu être faite : Panne.')
     expect(messageAnnulationDissociationImpossible(null)).toMatch(/pas pu être annulée/)
+  })
+  it('A43b-4 : défaire le groupe : un seul appel pour les liens validés d’une même référence quand le groupe est défait ; sinon la série d’avant', () => {
+    expect(corpsDefaireGroupe('r1', ['a1', 'a3'])).toEqual({ article_reference_id: 'r1', article_fournisseur_ids: ['a1', 'a3'] })
+    expect(CODES_A_RELIRE).toContain('groupe_un_seul_article')
+    expect(CODES_A_RELIRE).toContain('groupe_a_relire')
+    const s = (id, action, ref = 'r1') => ({ x: { article: { id }, rapprochement: { article_reference_id: ref } }, action })
+    const tous = [s('a1', 'dissocier'), s('a2', 'refuser'), s('a3', 'dissocier')]
+    const p = planDefaireGroupe(tous, true)
+    expect(p.referenceId).toBe('r1')
+    expect(p.dissocies.map((x) => x.x.article.id)).toEqual(['a1', 'a3'])
+    expect(p.reste.map((x) => x.x.article.id)).toEqual(['a2'])
+    expect(planDefaireGroupe(tous, false)).toBeNull()                                         // groupe de 3 ou plus qui perd un article : la série
+    expect(planDefaireGroupe([s('a1', 'dissocier'), s('a2', 'refuser')], true)).toBeNull()      // un seul lien validé : dissocier suffit
+    expect(planDefaireGroupe([s('a1', 'dissocier'), s('a2', 'dissocier', 'r2')], true)).toBeNull() // deux références : jamais un seul appel
+    // Relecture Fable : une ligne sans rapprochement relu prend la référence de la fenêtre (jamais null, sinon la série d'avant et « défais tout le groupe » en boucle).
+    const sansRap = (id, action, ref) => ({ x: { article: { id }, rapprochement: null, reference: { id: ref } }, action })
+    expect(planDefaireGroupe([s('a1', 'dissocier'), sansRap('a2', 'dissocier', 'r1')], true).referenceId).toBe('r1')
+    expect(planDefaireGroupe([sansRap('a1', 'dissocier', 'r1'), sansRap('a2', 'dissocier', 'r1')], true).dissocies).toHaveLength(2)
+    expect(planDefaireGroupe([{ x: { article: { id: 'a1' } }, action: 'dissocier' }, { x: { article: { id: 'a2' } }, action: 'dissocier' }], true)).toBeNull()
+    expect(estDefaireGroupeIndisponible({ code: 'non_disponible' })).toBe(true)
+    expect(estDefaireGroupeIndisponible(new Error('x'))).toBe(false)
   })
 })
 

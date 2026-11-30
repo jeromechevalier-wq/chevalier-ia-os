@@ -25,6 +25,11 @@ async function clientParDefaut() {
   return clientBase();
 }
 
+/** A57 : la base garde-t-elle encore les refus (base Supabase) ? Faux si le client ne sait pas le dire. */
+export function refusGardeParLaBase(client) {
+  try { return typeof client?.estSupabase === 'function' && client.estSupabase() === true; } catch { return false; }
+}
+
 const nombreOuNul = (v) => (v === null || v === undefined ? null : Number(v));
 
 /** Message de l'écran pour une lecture qui a échoué : « Reconnecte-toi » tel quel, sinon la phrase habituelle (le détail reste dans la console). */
@@ -69,6 +74,9 @@ export async function lireDonnees(client) {
       .filter((l) => l.article_fournisseur_id && factureParId.has(l.facture_id))
       .map((l) => ({ id: l.id, article_fournisseur_id: l.article_fournisseur_id, quantite: nombreOuNul(l.quantite), montant_ht: nombreOuNul(l.montant_ht), factures: factureParId.get(l.facture_id) })),
     tronque: [articles, fournisseurs, references, rapprochements, lignes, factures].some((r) => r.tronque),
+    // A57 (décision de Jérôme du 30/11) : vrai sur la base Supabase de la maison de Jérôme, où n8n garde encore le refus d'une suggestion en base
+    // (l'IA ne repropose pas l'article) : l'écran ne dit alors pas « l'article est libre ». Faux partout ailleurs.
+    refusGarde: refusGardeParLaBase(client),
 
   };
 }

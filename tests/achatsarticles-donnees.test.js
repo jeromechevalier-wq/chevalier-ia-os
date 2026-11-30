@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { creerClient, PAGES_MAX, TAILLE_PAGE } from '../js/os/supabase.js';
 import { creerActions } from '../js/os/actions-metier.js';
-import { lireDonnees, lireVilles, messageLecture, COLONNES } from '../js/modules/achatsarticles/donnees.js';
+import { lireDonnees, lireVilles, messageLecture, refusGardeParLaBase, COLONNES } from '../js/modules/achatsarticles/donnees.js';
 import { construireListe, statistiquesLignes, TEXTE_ERREUR_LECTURE, TEXTE_TRONQUE } from '../js/modules/achatsarticles/logique.js';
 import { articlesCsv, ENTETES, BOM, protegerFormule, nomFichier, exporterTout, construireCsv } from '../js/modules/achatsarticles/export.js';
 
@@ -123,7 +123,11 @@ describe('D3 A57 : l’écran ne lit plus les suggestions refusées', () => {
     const d = await lireDonnees(c);
     assert.ok(!Object.hasOwn(COLONNES, 'suggestions_refusees'));
     assert.ok(!f.appels.some((u) => u.pathname.endsWith('/suggestions_refusees')));
-    assert.deepEqual(Object.keys(d).sort(), ['articles', 'lignes', 'rapprochements', 'references', 'tronque']);
+    assert.deepEqual(Object.keys(d).sort(), ['articles', 'lignes', 'rapprochements', 'references', 'refusGarde', 'tronque']);
+    assert.equal(d.refusGarde, false, 'A57 : base de la porte, le refus ne reste pas');
+    assert.equal(refusGardeParLaBase({ estSupabase: () => true }), true, 'A57 : base Supabase de Jérôme, le refus reste en base');
+    assert.equal(refusGardeParLaBase({ estSupabase: () => { throw new Error('x'); } }), false);
+    assert.equal(refusGardeParLaBase(null), false);
     assert.equal(d.articles.length, 3);
   });
   test('D3 une autre table en panne fait échouer toute la lecture (jamais un écran à moitié faux)', async () => {

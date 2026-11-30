@@ -65,7 +65,7 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
  */
 export const LECTURES_NAVIGATEUR = Object.freeze([
   'articles_fournisseur', 'articles_reference', 'chantiers', 'courriels_recus', 'etablissements_fournisseur', 'factures', 'fournisseurs',
-  'fournisseurs_a_verifier', 'ibans_confirmes', 'ibans_faux', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'rapprochements_articles',
+  'fournisseurs_a_verifier', 'ibans_confirmes', 'ibans_faux', 'ibans_saisis', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'rapprochements_articles',
   'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches',
   'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts',
 ]);
@@ -86,7 +86,11 @@ export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 // A31 (024) : confirmer_iban_alerte (« L'IBAN est exact » malgré l'avertissement d'un IBAN suspect) : une personne seulement, par /action.
 // A57 (030) : annuler_refus_suggestion (le retour en arrière juste après un refus) est un geste d'une personne, jamais pour n8n.
 export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence',
-  'decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'confirmer_iban_alerte', 'annuler_refus_suggestion']);
+  'decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'confirmer_iban_alerte',
+  // A48 et A49 (028) : saisir un IBAN à la main et créer un fournisseur : des gestes d'une personne, jamais par /rpc pour n8n.
+  'saisir_iban', 'creer_fournisseur', 'enregistrer_iban_saisi', 'defaire_groupe',
+  'changer_chantier_facture', // A32 (026) : changer de chantier, jamais par n8n
+  'annuler_refus_suggestion']); // A57 (030) : revenir en arrière après un refus, geste d'une personne
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
  * rouvrir_voie_n8n()) : la porte la voit dans le catalogue du rôle de n8n (cache de 5 minutes au plus). Avec la marque, n8n n'a plus que ces listes FERMÉES.

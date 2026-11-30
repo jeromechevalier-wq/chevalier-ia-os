@@ -9,12 +9,14 @@
 --      orpheline, comme avant ; elle n'INSÈRE PLUS de ligne dans suggestions_refusees_tous. Sans refus en cours, les « not exists suggestions_refusees »
 --      de catalogue_a_rapprocher, lot_articles_a_suggerer et suggerer_groupe_rapprochement (005) n'ont plus d'effet : on les laisse tels quels.
 --      Mêmes droits qu'avant (create or replace les garde ; 023 la range toujours dans les gestes d'une personne).
+--      Elle prend le verrou de la référence AVANT celui du rapprochement (même ordre que 029 et 031 : pas d'interblocage).
 --   2. annuler_refus_suggestion(p_article_fournisseur_id, p_article_reference_id, p_coefficient, p_qui, p_qui_id) : le retour en arrière JUSTE APRÈS un
 --      refus (bouton « Annuler » de l'écran). Il recrée la suggestion lue juste avant par l'écran : même article, même article interne, même coefficient,
 --      marquée « suggérée par l'IA » (suggere_par_ia = vrai, jamais validée). Sur le modèle de reprendre_suggestion (005), sans relire de refus.
 --      Contrôles : « qui » obligatoire (qui_obligatoire) ; l'espace (sécurité par ligne : un article ou une référence d'un autre espace est invisible,
 --      donc introuvable) ; l'article existe (article_introuvable) et il est libre (deja_rapproche) ; l'article interne existe (reference_introuvable) ;
---      le coefficient est un nombre de 0,000001 à 1 000 000 (coefficient_invalide). Une référence désactivée par le refus est réactivée (journal
+--      le coefficient est un nombre de 0,000001 à 1 000 000 (coefficient_invalide) ; la référence et le coefficient sont ceux de la dernière ligne
+--      « refus de suggestion » du journal de cet article (refus_introuvable sinon : on ne remet que ce qui a été refusé). Une référence désactivée par le refus est réactivée (journal
 --      « reactivation (suggestion reprise) »). Journal « reprise de suggestion » (valeur DÉJÀ dans la liste fermée de 009 : rien à ajouter).
 --   3. Droits : annuler_refus_suggestion au rôle porte SEULEMENT (l'écran et l'assistant : une personne agit, par l'action /action/annuler_refus_suggestion
 --      de la porte). Jamais robot_reflets ni indicateurs : n8n ne l'appelle pas (même modèle que defaire_groupe en 029 et decider_facture en 022).
@@ -39,14 +41,23 @@ end $$;
 create or replace function public.refuser_suggestion(p_article_fournisseur_id uuid, p_qui text, p_qui_id uuid default null)
 returns void language plpgsql
 set search_path = public, pg_temp as $$
-declare v_r public.rapprochements_articles%rowtype;
+declare v_r public.rapprochements_articles%rowtype; v_ref uuid;
 begin
   if char_length(btrim(coalesce(p_qui, ''))) = 0 then
     raise exception 'Refus de suggestion : l''identité de la personne (qui) est obligatoire' using errcode = 'P0001', detail = 'qui_obligatoire';
   end if;
+  -- Ordre des verrous (relecture Fable de la PR 849) : la LIGNE DE LA RÉFÉRENCE d'abord, puis le rapprochement, comme defaire_groupe et
+  -- dissocier_rapprochement (029) et valider_rapprochement (031). Sinon un refus et un « défaire le groupe » simultanés sur la même référence
+  -- prendraient les deux verrous dans l'ordre inverse l'un de l'autre (interblocage). La référence est lue d'abord sans verrou, puis tout est relu sous verrou.
+  select r.article_reference_id into v_ref from public.rapprochements_articles r where r.article_fournisseur_id = p_article_fournisseur_id;
+  if not found then
+    raise exception 'Refus de suggestion : aucune suggestion pour cet article' using errcode = 'P0001', detail = 'suggestion_introuvable';
+  end if;
+  perform 1 from public.articles_reference a where a.id = v_ref for update;
   perform 1 from public.rapprochements_articles_tous r where r.article_fournisseur_id = p_article_fournisseur_id and r.archive_le is null for update;
   select r.* into v_r from public.rapprochements_articles r where r.article_fournisseur_id = p_article_fournisseur_id;
-  if not found then
+  -- Relu sous verrou : disparu ou passé sur une autre référence entre-temps, ce que la personne a vu n'est plus vrai.
+  if not found or v_r.article_reference_id is distinct from v_ref then
     raise exception 'Refus de suggestion : aucune suggestion pour cet article' using errcode = 'P0001', detail = 'suggestion_introuvable';
   end if;
   if v_r.valide_le is not null then
@@ -63,7 +74,7 @@ create or replace function public.annuler_refus_suggestion(p_article_fournisseur
   p_qui text, p_qui_id uuid default null)
 returns void language plpgsql
 set search_path = public, pg_temp as $$
-declare v_actif boolean; v_n integer := 0;
+declare v_actif boolean; v_n integer := 0; v_dernier jsonb;
 begin
   if char_length(btrim(coalesce(p_qui, ''))) = 0 then
     raise exception 'Annulation du refus : l''identité de la personne (qui) est obligatoire' using errcode = 'P0001', detail = 'qui_obligatoire';
@@ -84,6 +95,16 @@ begin
   perform 1 from public.rapprochements_articles_tous r where r.article_fournisseur_id = p_article_fournisseur_id and r.archive_le is null for update;
   if exists (select 1 from public.rapprochements_articles r where r.article_fournisseur_id = p_article_fournisseur_id) then
     raise exception 'Annulation du refus : cet article a déjà un rapprochement' using errcode = 'P0001', detail = 'deja_rapproche';
+  end if;
+  -- Relecture Fable : on ne remet QUE la suggestion qui a été refusée. La dernière ligne « refus de suggestion » du journal de cet article
+  -- (la suggestion d'avant, en « avant ») doit avoir la même référence et le même coefficient ; sinon refus_introuvable, rien n'est écrit.
+  select j.avant into v_dernier from public.journal_modifications j
+   where j.table_nom = 'rapprochements_articles' and j.enregistrement_id = p_article_fournisseur_id and j.action = 'refus de suggestion'
+   order by j.quand desc, j.id desc limit 1;
+  if v_dernier is null
+     or (v_dernier ->> 'article_reference_id') is distinct from p_article_reference_id::text
+     or (v_dernier ->> 'coefficient')::numeric is distinct from p_coefficient then
+    raise exception 'Annulation du refus : cette suggestion n''est pas celle du dernier refus de cet article' using errcode = 'P0001', detail = 'refus_introuvable';
   end if;
   if not v_actif then
     update public.articles_reference set actif = true where id = p_article_reference_id;

@@ -11,6 +11,8 @@ import { champsChantierModifies, corpsCreationChantier, OBJET_DU_VOLET, nomRange
 // A53 (29/11/2026) : la lecture des fournisseurs, le mode d'emploi, les gestes IBAN et les écritures de la fiche fournisseur sont DÉPLACÉS dans achatscommun (la même fiche sur
 // l'écran Fournisseurs) ; ce fichier s'en sert sans rien changer (mêmes tables, mêmes colonnes, mêmes actions).
 import { creerDonneesFiche, COLONNES_EMAILS, TABLE_MODE_OBJETS, TABLE_MODE_CHAMPS, COLONNES_MODE_OBJETS, COLONNES_MODE_CHAMPS } from '../achatscommun/fiche-fournisseur-donnees.js';
+import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
+import { creerGestesFournisseur } from '../achatscommun/nouveau-fournisseur.js';
 
 export const COLONNES_CHANTIERS_VOLET = ['id', 'nom', 'code', 'client', 'statut', 'archive', 'adresse'];
 export const TABLE_ARTICLES = 'articles_fournisseur';
@@ -62,6 +64,9 @@ export function creerDonneesAppli({ client, actions }) {
   /** Crée un chantier (action `creer_chantier`, la même que le module Chantiers) ; le code vide est attribué par la base. Réponse `{ ok, chantier_id }`. */
   const creerChantier = (champs) => valeur(actions).appelerActionMetier('creer_chantier', corpsCreationChantier(champs));
 
+  /** A49 : « + Fournisseur » avant toute facture (creer_fournisseur, annuaire officiel) ; porte seulement (Supabase : bouton grisé). */
+  const gestesFournisseur = () => creerGestesFournisseur({ actions: () => valeur(actions), supabase: estBaseSupabase(valeur(client)) });
+
   /** Modifie les champs de texte d'un chantier (action `modifier_chantier`) : seulement ce qui a changé. Renvoie false si rien n'a changé (rien n'est envoyé). */
   async function enregistrerChantier(origine, champs) {
     const modifies = champsChantierModifies(origine, champs);
@@ -82,7 +87,7 @@ export function creerDonneesAppli({ client, actions }) {
   const renommerReference = (id, nom) => valeur(actions).appelerActionMetier('renommer_reference', { article_reference_id: id, nom: nomRange(nom) });
 
   return {
-    lireFournisseurs, lireChantiers, lireArticles, lireModeEmploi, creerFournisseur, creerChantier, gestesIban, enregistrerChantier, chargerFactures: factures.chargerFactures,
+    lireFournisseurs, lireChantiers, lireArticles, lireModeEmploi, creerFournisseur, creerChantier, gestesIban, gestesFournisseur, enregistrerChantier, chargerFactures: factures.chargerFactures,
     peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence, lireReferences, creerReference, renommerReference,
   };
 }

@@ -7,6 +7,7 @@
 --         la référence désactivée par le refus est réactivée.
 -- A57-5 : contrôles : qui, espace (article ou référence d'un autre espace = introuvable), article déjà rapproché, coefficient, espace absent.
 -- A57-6 : droits : porte seulement (ni robot_reflets, donc ni n8n, ni indicateurs, ni public), même après le 2e passage des migrations.
+-- A57-8 : annuler_refus_suggestion refuse (refus_introuvable) une référence ou un coefficient autres que ceux du dernier refus de l'article (journal).
 -- A57-7 : le script de nettoyage outils/base/scripts/030-liberer-refus.sql (joué ici sur une base jetable) archive les refus d'AVANT 030 de l'espace donné,
 --         écrit une ligne de journal par refus, ne touche pas aux autres espaces, n'efface rien ; un 2e passage ne trouve plus rien.
 \ir aides.inc
@@ -32,7 +33,7 @@ select pg_temp.entrer('espace-a', 'alice@exemple.test');
 do $$
 declare
   v_four uuid := (select fournisseur_id from ids_a);
-  v_a1 uuid; v_a2 uuid; v_ref uuid; v_res jsonb; v_j record;
+  v_a1 uuid; v_a2 uuid; v_a3 uuid; v_ref uuid; v_res jsonb; v_j record;
 begin
   insert into public.articles_fournisseur (fournisseur_id, reference, designation, unite) values (v_four, 'S1', 'Sable A57 25 kg', 'sac') returning id into v_a1;
   insert into public.articles_fournisseur (fournisseur_id, reference, designation, unite) values (v_four, 'S2', 'Sable A57 35 kg', 'sac') returning id into v_a2;
@@ -94,6 +95,13 @@ begin
   -- L'espace B : son article et sa référence sont invisibles depuis A (sécurité par ligne).
   perform pg_temp.doit_echouer(format('select public.annuler_refus_suggestion(%L, %L, 1, %L)', (select article_id from ids_b), v_ref, 'alice@exemple.test'), 'article_introuvable');
   perform pg_temp.doit_echouer(format('select public.annuler_refus_suggestion(%L, %L, 1, %L)', v_a1, (select reference_id from ids_b), 'alice@exemple.test'), 'reference_introuvable');
+  -- A57-8 (relecture Fable) : on ne remet que la suggestion du DERNIER refus de cet article (journal) : autre coefficient, autre article interne
+  -- du même espace, ou article jamais refusé → refus_introuvable ; rien n'est écrit.
+  perform pg_temp.doit_echouer(format('select public.annuler_refus_suggestion(%L, %L, 30, %L)', v_a1, v_ref, 'alice@exemple.test'), 'refus_introuvable');
+  perform pg_temp.doit_echouer(format('select public.annuler_refus_suggestion(%L, %L, 25, %L)', v_a1, (select reference_id from ids_a), 'alice@exemple.test'), 'refus_introuvable');
+  insert into public.articles_fournisseur (fournisseur_id, reference, designation, unite) values (v_four, 'S3', 'Sable A57 jamais refusé', 'sac') returning id into v_a3;
+  perform pg_temp.doit_echouer(format('select public.annuler_refus_suggestion(%L, %L, 25, %L)', v_a3, v_ref, 'alice@exemple.test'), 'refus_introuvable');
+  perform pg_temp.egal((select count(*)::int from public.rapprochements_articles where article_fournisseur_id = v_a3), 0, 'A57-8 article jamais refusé : rien d''écrit');
   perform pg_temp.egal((select count(*)::int from public.rapprochements_articles where article_fournisseur_id = v_a1), 0, 'A57-5 aucun refus de contrôle n''a écrit');
   -- A57-2 bis : l'IA peut reproposer l'article refusé (avec son jumeau a2, encore suggéré : le groupe compte 2).
   v_res := public.suggerer_groupe_rapprochement('Sable A57', 'kg', jsonb_build_array(jsonb_build_object('article_fournisseur_id', v_a1, 'coefficient', 25)), 'n8n');

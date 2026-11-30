@@ -130,20 +130,20 @@ select pg_temp.doit_echouer(format('update public.etablissements_fournisseur set
 reset role;
 
 -- ------------------------------------------------------------------ K5 et K6 : le registre et le contrôle
--- Liste « en attente » : à vider après la 7b (chantiers → projets) : clé « code ».
+-- Liste « en attente » : vide depuis A40 (migration 025, 29/11/2026 : le code des chantiers est cadenassé, voir le test 27).
 do $$
-declare v_attente text[] := array['chantiers']; v text;
+declare v_attente text[] := array[]::text[]; v text;
 begin
   select string_agg(c.table_nom || ' (' || c.probleme || ')', ', ') into v from public.controle_cles_metier() c where not (c.table_nom = any (v_attente));
   if v is not null then raise exception 'K5 : tables sans clé métier verrouillée ni raison : %', v; end if;
-  perform pg_temp.egal((select string_agg(table_nom, ',' order by table_nom) from public.controle_cles_metier()), 'chantiers', 'K5 : seule la liste « en attente »');
+  perform pg_temp.egal((select count(*) from public.controle_cles_metier()), 0::bigint, 'K5 : rien en attente');
   -- K6 : chaque table du registre a sa clé OU sa raison (jamais les deux), sauf la liste « en attente ».
   select string_agg(nom_table, ', ') into v from public.registre_tables
    where not (nom_table = any (v_attente)) and (cle_metier is null) = (raison_sans_cle_metier is null);
   if v is not null then raise exception 'K6 : registre sans clé ou sans raison (ou les deux) : %', v; end if;
   -- Les clés déclarées.
   perform pg_temp.egal((select string_agg(nom_table || ':' || array_to_string(cle_metier, '+'), ',' order by nom_table) from public.registre_tables where cle_metier is not null),
-                       'articles_fournisseur:fournisseur_id+reference+designation+unite,etablissements_fournisseur:siret,fournisseurs:siren', 'K5 : clés déclarées');
+                       'articles_fournisseur:fournisseur_id+reference+designation+unite,chantiers:code,etablissements_fournisseur:siret,fournisseurs:siren', 'K5 : clés déclarées');
   -- La base refuse une clé ET une raison, ou une raison trop courte.
   perform pg_temp.doit_echouer('update public.registre_tables set raison_sans_cle_metier = ''Une raison assez longue'' where nom_table = ''fournisseurs''', null);
   perform pg_temp.doit_echouer('update public.registre_tables set raison_sans_cle_metier = ''court'' where nom_table = ''chantiers''', null);
@@ -155,7 +155,7 @@ drop trigger ac_cle_metier on public.etablissements_fournisseur;
 update public.registre_tables set raison_sans_cle_metier = null where nom_table = 'journal_modifications';
 do $$ begin
   perform pg_temp.egal((select string_agg(table_nom || ':' || probleme, ',' order by table_nom) from public.controle_cles_metier()),
-                       'chantiers:ni clé métier ni raison écrite,etablissements_fournisseur:clé métier sans cadenas : siret,journal_modifications:ni clé métier ni raison écrite',
+                       'etablissements_fournisseur:clé métier sans cadenas : siret,journal_modifications:ni clé métier ni raison écrite',
                        'K5 : le contrôle voit les manques');
 end $$;
 rollback;
@@ -171,12 +171,12 @@ rollback;
 set role indicateurs;
 select pg_temp.entrer('espace-b', 'alice-marqb@exemple.test');
 do $$ begin
-  perform pg_temp.egal((select string_agg(table_nom, ',') from public.controle_cles_metier()), 'chantiers', 'K6 : indicateurs, espace B');
+  perform pg_temp.egal((select count(*) from public.controle_cles_metier()), 0::bigint, 'K6 : indicateurs, espace B');
 end $$;
 reset role;
 set role robot_reflets;
 do $$ begin
-  perform pg_temp.egal((select string_agg(table_nom, ',') from public.controle_cles_metier()), 'chantiers', 'K6 : robot_reflets');
+  perform pg_temp.egal((select count(*) from public.controle_cles_metier()), 0::bigint, 'K6 : robot_reflets');
 end $$;
 reset role;
 do $$ begin
@@ -198,6 +198,9 @@ declare v_attendu jsonb := '{
     "reference": { "modifiable": "non", "phrase": "La référence, la désignation et l''unité viennent des factures du fournisseur : elles ne se modifient pas." },
     "designation": { "modifiable": "non", "phrase": "La référence, la désignation et l''unité viennent des factures du fournisseur : elles ne se modifient pas." },
     "unite": { "modifiable": "non", "phrase": "La référence, la désignation et l''unité viennent des factures du fournisseur : elles ne se modifient pas." }
+  },
+  "chantiers": {
+    "code": { "modifiable": "non", "phrase": "Le code d''un chantier est donné à sa création ; ensuite il ne change jamais." }
   }
 }'::jsonb;
   v_trouve jsonb;
@@ -207,7 +210,8 @@ begin
       from public.mode_emploi_champs m
      where m.archive_le is null
        and ((m.objet = 'fournisseurs' and m.champ = 'siren') or (m.objet = 'etablissements_fournisseur' and m.champ = 'siret')
-            or (m.objet = 'articles_fournisseur' and m.champ in ('fournisseur_id', 'reference', 'designation', 'unite')))
+            or (m.objet = 'articles_fournisseur' and m.champ in ('fournisseur_id', 'reference', 'designation', 'unite'))
+            or (m.objet = 'chantiers' and m.champ = 'code'))
      group by m.objet) x;
   perform pg_temp.egal(v_trouve, v_attendu, 'K9 : le mode d''emploi des champs sous cadenas');
   -- Et chaque clé déclarée au registre est bien dite cadenassée par le mode d'emploi (jamais « oui »).
@@ -231,5 +235,5 @@ do $$ begin
                        (select registre from avant_020), 'K7 : même registre');
   perform pg_temp.egal((select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from public.mode_emploi_champs where archive_le is null),
                        (select mode from avant_020), 'K7 : même mode d''emploi');
-  perform pg_temp.egal((select count(*)::int from pg_trigger where tgname = 'ac_cle_metier'), 3, 'K7 : trois cadenas');
+  perform pg_temp.egal((select count(*)::int from pg_trigger where tgname = 'ac_cle_metier'), 4, 'K7 : quatre cadenas (trois de 020, le code des chantiers de 025)');
 end $$;

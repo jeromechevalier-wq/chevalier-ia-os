@@ -133,3 +133,6 @@ Déplacées de `CLAUDE.md` le 15/11/2026, à la demande de Jérôme : ce fichier
 - **`gh workflow run` et GraphQL sont refusés en session** : lancer un workflow avec l'outil GitHub MCP, lire avec `gh api` REST.
 - **Après un déploiement `mcp` chez un client, envoyer un message de test à son bot** (le profil réel du jeton ne se lit pas toujours depuis la session).
 - **Ne jamais lire les données d'exécution des nœuds HTTP de n8n** : les en-têtes contiennent le secret.
+
+## Leçons de la nuit du 29 au 30/11/2026
+- **30/11/2026 : un test SQL à 2 connexions (`dblink`) pose TOUJOURS `lock_timeout` ET `statement_timeout`, sur les deux connexions.** Sinon un verrou qu'il tient lui-même le bloque pour toujours, et la boucle d'attente commune fige tous les tests du Mac. Cas réel : le test 34 de la base (PR 853) tenait le verrou d'un IBAN en attendant une 2e connexion qui voulait le même verrou ; tous les tests du Mac ont attendu 30 minutes derrière lui (débloqué en annulant la requête, puis corrigé avec les deux délais).
