@@ -12,6 +12,16 @@
 -- 039-7 : isolement entre espaces ; sans espace posé, rien.
 -- 039-8 : scripts d'installation (039-avant, 039-apres, 039-revenir) joués ici : aucun écart ; un écart est bien refusé ; retour aux vues de 006 ;
 --         puis 039 rejouée.
+-- Depuis la migration 045 (30/11/2026, plan « lenteur à grosse base », L1) : la base de départ porte 045 (v_td_prix_lignes lit les rapprochements
+-- validés par l'index) ; les preuves 039-1, 039-2, 039-6 et 039-7 portent donc AUSSI sur 045 (même résultat que 006, colonnes, droits, isolement).
+-- En plus, la vue de 039 est recopiée mot pour mot (pg_temp.prix_lignes_039) :
+-- 045-1 : même résultat que 039 sur le jeu de cas (espace-a, avec un rapprochement SUGGÉRÉ, non validé) et sur peupler (espace-b).
+-- 045-2 : même résultat que 039 à volume (espace-c).
+-- 045-3 : forme du plan (rapprochements lus par l'index rapprochements_un_en_cours, jamais en entier, plus de « Join Filter » en « lignes ×
+--         rapprochements »). Pas de chronomètre (relecture Fable M2).
+-- 045-5 : 045 rejouée après 039 : seule v_td_prix_lignes change, security_invoker redit.
+-- 045-8 : retours arrière dans l'ordre : 039-revenir REFUSE tant que 045 est là ; 045-revenir remet 039 ; 045-revenir refuse sans 039 ;
+--         039-revenir remet 006 ; puis 039 et 045 rejouées (même texte qu'au départ).
 -- Durée : une vingtaine de secondes (le jeu du 039-2 et les vues de référence, lentes exprès).
 \ir aides.inc
 -- La fenêtre de 12 mois de ce test : la période des Achats (044, 24 mois sans réglage) est réglée à 12 dans les trois espaces.
@@ -22,6 +32,8 @@ set statement_timeout = '120s';
 
 select set_config('app.par_ou', 'ecran', false);
 create temp table jour as select (now() at time zone 'Europe/Paris')::date as j;
+-- 045-8 : le texte de v_td_prix_lignes installé par les migrations (celui de 045), pour vérifier l'état final après les retours arrière.
+create temp table def_depart as select pg_get_viewdef('public.v_td_prix_lignes'::regclass) as lignes;
 grant select on jour to public;
 
 -- ------------------------------------------------------------------ Les vues de RÉFÉRENCE (le texte d'avant 039, mot pour mot)
@@ -188,6 +200,59 @@ select r.article_fournisseur_id,
        end as poids
   from rangs r;
 grant select on ancien_prix_lignes, ancien_prix_evolution, ancien_poids to public;
+-- 045 : la RÉFÉRENCE « 039 » (texte de v_td_prix_lignes de 039_vues_prix_rapides.sql, mot pour mot ; seul le nom change), pour prouver que 045 rend
+-- exactement les mêmes lignes que 039 (en plus de 006, déjà comparée par trois_memes).
+create temp view prix_lignes_039 with (security_invoker = true) as
+ WITH ponts AS MATERIALIZED (
+         SELECT p0.article_source_id, p0.article_reference_id, p0.coefficient
+           FROM public.v_td_prix_ponts p0
+          WHERE p0.applique
+        )
+ SELECT l.id AS ligne_id,
+    l.facture_id,
+    vf.numero,
+    vf.date_ref AS date_prix,
+    vf.fournisseur_affiche AS fournisseur,
+    COALESCE(fo.siren, f.fournisseur_siren) AS siren,
+    e.id AS etablissement_id,
+    e.nom_agence,
+    e.ville,
+    vf.chantier_id,
+    vf.chantier,
+    l.article_fournisseur_id,
+    l.reference_fournisseur,
+    l.designation,
+    l.designation_normalisee,
+    l.unite,
+    l.unite_normalisee,
+    l.quantite,
+    l.montant_ht,
+    (l.montant_ht / NULLIF(l.quantite, (0)::numeric)) AS prix_net,
+    l.remise_pct,
+    COALESCE(rv.article_reference_id, p.article_reference_id) AS article_reference_id,
+    ar.nom AS libelle_reference,
+    ar.unite_reference,
+    COALESCE(rv.coefficient, p.coefficient) AS coefficient,
+    ((l.montant_ht / NULLIF(l.quantite, (0)::numeric)) * COALESCE(rv.coefficient, p.coefficient)) AS prix_unite_reference,
+    (COALESCE(rv.article_reference_id, p.article_reference_id) IS NOT NULL) AS rapproche,
+        CASE
+            WHEN (rv.article_fournisseur_id IS NOT NULL) THEN 'valide'::text
+            WHEN (p.article_source_id IS NOT NULL) THEN 'automatique'::text
+            ELSE NULL::text
+        END AS origine_rapprochement
+   FROM public.v_td_factures vf
+     CROSS JOIN LATERAL ( SELECT i.fournisseur_siren, i.etablissement_id, i.fournisseur_id
+            FROM public.factures_identite i WHERE i.id = vf.facture_id OFFSET 0) f
+     CROSS JOIN LATERAL ( SELECT l0.id, l0.facture_id, l0.article_fournisseur_id, l0.reference_fournisseur, l0.designation, l0.designation_normalisee, l0.unite, l0.unite_normalisee, l0.quantite, l0.montant_ht, l0.remise_pct FROM public.lignes_facture l0
+            WHERE l0.facture_id = vf.facture_id AND l0.quantite > 0 AND l0.montant_ht > 0 OFFSET 0) l
+     LEFT JOIN public.etablissements_fournisseur e0 ON e0.id = f.etablissement_id
+     LEFT JOIN public.etablissements_fournisseur e ON e.id = COALESCE(e0.fusionne_dans, e0.id)
+     LEFT JOIN public.fournisseurs fo ON fo.id = COALESCE(e0.fournisseur_id, f.fournisseur_id)
+     LEFT JOIN public.rapprochements_articles rv ON rv.article_fournisseur_id = l.article_fournisseur_id AND rv.valide_le IS NOT NULL
+     LEFT JOIN ponts p ON p.article_source_id = l.article_fournisseur_id AND rv.article_fournisseur_id IS NULL
+     LEFT JOIN public.articles_reference ar ON ar.id = COALESCE(rv.article_reference_id, p.article_reference_id)
+  WHERE vf.statut = 'acceptee' AND vf.type_document = 'facture' AND NOT vf.date_future;
+grant select on prix_lignes_039 to public;
 
 -- ------------------------------------------------------------------ Les aides
 -- facture(fournisseur, siren, numéro, date, lignes jsonb, type) : écrite par le robot (la facture, puis ses lignes) ; la décision vient ensuite.
@@ -432,6 +497,25 @@ do $$ begin perform pg_temp.trois_memes('039-1 : espace-a'); end $$;
 select pg_temp.entrer('espace-b', 'bob-marqb@exemple.test');
 do $$ begin perform pg_temp.trois_memes('039-1 : espace-b'); end $$;
 
+-- ------------------------------------------------------------------ 045-1 : même résultat que la vue de 039 (jeu de cas), rapprochement SUGGÉRÉ compris
+-- Y reçoit une suggestion (rapprochement en cours, valide_le vide) : ni la jointure de 039 ni celle de 045 ne la prennent pour un rapprochement validé.
+select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
+do $$
+declare v_qui text := 'alice-marqa@exemple.test';
+begin
+  perform public.suggerer_rapprochement(pg_temp.id('Y'), public.creer_article_reference('Produit Y de référence MARQA', 'sac', v_qui), 1, v_qui);
+  perform pg_temp.egal((select count(*)::int from public.rapprochements_articles where article_fournisseur_id = pg_temp.id('Y') and valide_le is null), 1,
+                       '045-1 départ : Y a un rapprochement suggéré, non validé');
+  perform pg_temp.egal((select string_agg(distinct coalesce(origine_rapprochement, 'aucune') || '/' || rapproche, ',') from public.v_td_prix_lignes
+                         where article_fournisseur_id = pg_temp.id('Y')), 'aucune/false', '045-1 : la suggestion de Y ne compte pas comme validée');
+  perform pg_temp.egal((select string_agg(distinct origine_rapprochement || '/' || coefficient, ',') from public.v_td_prix_lignes
+                         where article_fournisseur_id = pg_temp.id('V')), 'valide/2.5', '045-1 : V, rapprochement validé de coefficient 2,5');
+  perform pg_temp.memes('public.v_td_prix_lignes', 'pg_temp.prix_lignes_039', '045-1 : espace-a, face à 039');
+  perform pg_temp.trois_memes('045-1 : espace-a, face à 006');
+end $$;
+select pg_temp.entrer('espace-b', 'bob-marqb@exemple.test');
+do $$ begin perform pg_temp.memes('public.v_td_prix_lignes', 'pg_temp.prix_lignes_039', '045-1 : espace-b, face à 039'); end $$;
+
 -- ------------------------------------------------------------------ 039-7 : isolement
 select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
 create temp table vu_a as
@@ -514,6 +598,8 @@ do $$ begin
   perform pg_temp.egal((select count(*) > 0 from public.v_td_prix_lignes where origine_rapprochement = 'automatique'), true, '039-2 départ : des ponts');
   perform pg_temp.trois_memes('039-2 : espace-c, à volume');
 end $$;
+-- 045-2 : même résultat que la vue de 039, à volume (un tiers des articles rapprochés et validés).
+do $$ begin perform pg_temp.memes('public.v_td_prix_lignes', 'pg_temp.prix_lignes_039', '045-2 : espace-c, à volume, face à 039'); end $$;
 
 -- ------------------------------------------------------------------ 039-3 : forme du plan (jeu du 039-2, après analyze, rôle porte)
 -- a : plus de lecture complète des lignes de facture répétée ; b : les lignes de chaque facture lues par l'index ; c : plus de « Rows Removed by Join
@@ -544,6 +630,37 @@ begin
                            '039-3 : v_td_prix_evolution, plus de CTE relue en boucle');
     end if;
   end loop;
+end $$;
+
+-- ------------------------------------------------------------------ 045-3 : forme du plan de 045 (jeu du 039-2, après analyze, rôle porte)
+-- Hors du calcul des « ponts » (CTE ponts, qui lit aussi les rapprochements, une seule fois), chaque lecture de rapprochements_articles_tous est la
+-- recherche du rapprochement D'UNE ligne : a : sa condition porte sur l'article de la ligne (article_fournisseur_id = …, par l'index
+-- rapprochements_un_en_cours quand la table est grosse, par un filtre quand elle est petite) ; b : elle rend au plus une ligne par tour (au plus un
+-- rapprochement en cours par article). La vue de 039, elle, relisait TOUS les rapprochements à chaque ligne puis les écartait par un « Join Filter »
+-- (« lignes × rapprochements » : 950 millions de comparaisons à 45 000 factures). Pas de chronomètre ici (relecture Fable M2 : un test au chronomètre
+-- est instable sur GitHub) : la vitesse est mesurée à part, sur une base jetable de 45 000 factures (chiffres dans la PR).
+create or replace function pg_temp.noeuds_hors_ponts(p_plan json) returns setof json language sql as $$
+  with recursive n(x) as (select p_plan -> 0 -> 'Plan'
+                          union all
+                          select c from n cross join lateral json_array_elements(n.x -> 'Plans') c where c ->> 'Subplan Name' is distinct from 'CTE ponts')
+  select x from n
+$$;
+grant execute on function pg_temp.noeuds_hors_ponts(json) to public;
+do $$
+declare v json;
+begin
+  v := pg_temp.plan('public.v_td_prix_lignes');
+  perform pg_temp.egal((select count(*) > 0 from pg_temp.noeuds_hors_ponts(v) x where x ->> 'Relation Name' = 'rapprochements_articles_tous'), true,
+                       '045-3 départ : le plan lit bien les rapprochements (sinon la preuve passerait à vide)');
+  perform pg_temp.egal((select string_agg(x ->> 'Node Type' || ' ' || coalesce(x ->> 'Index Cond', x ->> 'Filter', '(aucune condition)'), ' | ')
+                          from pg_temp.noeuds_hors_ponts(v) x
+                         where x ->> 'Relation Name' = 'rapprochements_articles_tous'
+                           and coalesce(x ->> 'Index Cond', '') || ' ' || coalesce(x ->> 'Filter', '') !~ 'article_fournisseur_id = '), null::text,
+                       '045-3 a : une lecture des rapprochements qui ne cherche pas l''article de la ligne');
+  perform pg_temp.egal((select string_agg(x ->> 'Node Type' || ' rows=' || (x ->> 'Actual Rows') || ' loops=' || (x ->> 'Actual Loops'), ' | ')
+                          from pg_temp.noeuds_hors_ponts(v) x
+                         where x ->> 'Relation Name' = 'rapprochements_articles_tous' and (x ->> 'Actual Rows')::numeric > 1), null::text,
+                       '045-3 b : une lecture des rapprochements rend plus d''une ligne par tour');
 end $$;
 
 -- ------------------------------------------------------------------ 039-4 : vitesse (même jeu ; 2e exécution)
@@ -592,6 +709,28 @@ begin
   perform pg_temp.egal((select string_agg(polname, ', ') from pg_policy where xmin::text::bigint > v_x), null::text, '039-5 : aucune règle de sécurité par ligne touchée');
   perform pg_temp.egal((select count(*) from public.journal_modifications), (select nb_journal from repere), '039-5 : aucune donnée écrite (journal inchangé)');
 end $$;
+-- 045-5 : tout rejeu va jusqu'à la DERNIÈRE : 045 rejouée après 039. Seule v_td_prix_lignes est réécrite ; rien d'autre (catalogue relu, journal).
+create temp table repere_045 as select pg_current_xact_id()::text::bigint as xid, (select count(*) from public.journal_modifications) as nb_journal;
+\ir ../migrations/045_prix_lignes_rapprochements_rapides.sql
+do $$
+declare v_x bigint := (select xid from repere_045); v_vue oid := 'public.v_td_prix_lignes'::regclass;
+begin
+  perform pg_temp.egal(current_setting('app.utilisateur'), '', '045-5 : app.utilisateur remis à vide en sortant');
+  perform pg_temp.egal((select string_agg(ev_class::regclass::text, ', ') from pg_rewrite where xmin::text::bigint > v_x), 'v_td_prix_lignes',
+                       '045-5 : seule v_td_prix_lignes est réécrite');
+  perform pg_temp.egal(pg_get_viewdef('public.v_td_prix_lignes'::regclass) ~* 'rapprochements_articles r0', true, '045-5 : la jointure latérale de 045 est en place');
+  perform pg_temp.egal((select string_agg(oid::regclass::text, ', ') from pg_class where xmin::text::bigint > v_x and oid <> v_vue), null::text,
+                       '045-5 : aucune autre table, vue ou index touché');
+  perform pg_temp.egal((select string_agg(attrelid::regclass::text || '.' || attname, ', ') from pg_attribute where xmin::text::bigint > v_x and attrelid <> v_vue),
+                       null::text, '045-5 : aucune colonne touchée');
+  perform pg_temp.egal((select string_agg(oid::regprocedure::text, ', ') from pg_proc where xmin::text::bigint > v_x), null::text, '045-5 : aucune fonction touchée');
+  perform pg_temp.egal((select string_agg(tgname, ', ') from pg_trigger where xmin::text::bigint > v_x), null::text, '045-5 : aucun déclencheur touché');
+  perform pg_temp.egal((select string_agg(indexrelid::regclass::text, ', ') from pg_index where xmin::text::bigint > v_x), null::text, '045-5 : aucun index touché');
+  perform pg_temp.egal((select string_agg(conname, ', ') from pg_constraint where xmin::text::bigint > v_x), null::text, '045-5 : aucune contrainte touchée');
+  perform pg_temp.egal((select string_agg(polname, ', ') from pg_policy where xmin::text::bigint > v_x), null::text, '045-5 : aucune règle de sécurité par ligne touchée');
+  perform pg_temp.egal((select count(*) from public.journal_modifications), (select nb_journal from repere_045), '045-5 : aucune donnée écrite (journal inchangé)');
+  perform pg_temp.egal((select count(*)::int from pg_class where oid = v_vue and 'security_invoker=true' = any (reloptions)), 1, '045-5 : security_invoker redit');
+end $$;
 -- 039-8 : après la migration rejouée, aucun écart dans chaque espace.
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../scripts/039-apres.sql
@@ -610,8 +749,35 @@ select (:'LAST_ERROR_MESSAGE' like '039 : résultat différent, espace espace-a 
 \else
 do $$ begin raise exception '039-8 : un écart aurait dû être refusé par 039-apres.sql'; end $$;
 \endif
--- 039-8 : retour arrière : les vues de 006 reviennent (même texte que la référence, mêmes lignes).
-create temp table def_039 as select pg_get_viewdef('public.v_td_prix_lignes'::regclass) as lignes, pg_get_viewdef('public.v_td_prix_evolution'::regclass) as evolution;
+-- 039-8 et 045-8 : retours arrière, dans l'ordre 045-revenir puis 039-revenir (relecture Fable B1).
+create temp table def_045 as select pg_get_viewdef('public.v_td_prix_lignes'::regclass) as lignes, pg_get_viewdef('public.v_td_prix_evolution'::regclass) as evolution;
+-- 045-8 : 039-revenir REFUSE tant que 045 est installée (sinon la jointure lente reviendrait sans le dire) ; rien n'est changé.
+\set ON_ERROR_STOP 0
+\ir ../scripts/039-revenir.sql
+\set ON_ERROR_STOP 1
+select (:'LAST_ERROR_MESSAGE' like '039-revenir : la migration 045 est installée%') as revenir_refuse \gset
+\if :revenir_refuse
+\else
+do $$ begin raise exception '045-8 : 039-revenir.sql aurait dû refuser (045 installée)'; end $$;
+\endif
+do $$ begin
+  perform pg_temp.egal(pg_get_viewdef('public.v_td_prix_lignes'::regclass), (select lignes from def_045), '045-8 : 039-revenir refusé, v_td_prix_lignes inchangée');
+  perform pg_temp.egal(pg_get_viewdef('public.v_td_prix_evolution'::regclass), (select evolution from def_045), '045-8 : 039-revenir refusé, v_td_prix_evolution inchangée');
+end $$;
+-- 045-8 : 045-revenir remet le texte de 039 (même texte que la référence « 039 », mêmes lignes) ; v_td_prix_evolution n'est pas touchée.
+\ir ../scripts/045-revenir.sql
+do $$ begin
+  perform pg_temp.egal(pg_get_viewdef('public.v_td_prix_lignes'::regclass), pg_get_viewdef('pg_temp.prix_lignes_039'::regclass),
+                       '045-8 : 045-revenir.sql remet le texte de 039 (v_td_prix_lignes)');
+  perform pg_temp.egal(pg_get_viewdef('public.v_td_prix_evolution'::regclass), (select evolution from def_045), '045-8 : 045-revenir.sql ne touche pas v_td_prix_evolution');
+  perform pg_temp.egal((select count(*)::int from pg_class where oid = 'public.v_td_prix_lignes'::regclass and 'security_invoker=true' = any (reloptions)), 1,
+                       '045-8 : après 045-revenir, security_invoker');
+end $$;
+set role porte;
+select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
+do $$ begin perform pg_temp.trois_memes('045-8 : après 045-revenir.sql, espace-a'); end $$;
+reset role;
+-- 039-8 : retour arrière de 039 (045 retirée) : les vues de 006 reviennent (même texte que la référence, mêmes lignes).
 \ir ../scripts/039-revenir.sql
 do $$ begin
   perform pg_temp.egal(pg_get_viewdef('public.v_td_prix_lignes'::regclass), pg_get_viewdef('pg_temp.ancien_prix_lignes'::regclass),
@@ -619,19 +785,40 @@ do $$ begin
   perform pg_temp.egal(position('jours j1' in pg_get_viewdef('public.v_td_prix_evolution'::regclass)) > 0, true,
                        '039-8 : 039-revenir.sql remet le texte de 006 (v_td_prix_evolution)');
 end $$;
+-- 045-8 : 045-revenir refuse quand 039 n'est pas installée (il remettrait 039 sans le dire) ; rien n'est changé.
+\set ON_ERROR_STOP 0
+\ir ../scripts/045-revenir.sql
+\set ON_ERROR_STOP 1
+select (:'LAST_ERROR_MESSAGE' like '045-revenir : la migration 039 n''est pas installée%') as revenir45_refuse \gset
+\if :revenir45_refuse
+\else
+do $$ begin raise exception '045-8 : 045-revenir.sql aurait dû refuser (039 absente)'; end $$;
+\endif
+do $$ begin
+  perform pg_temp.egal(pg_get_viewdef('public.v_td_prix_lignes'::regclass), pg_get_viewdef('pg_temp.ancien_prix_lignes'::regclass),
+                       '045-8 : 045-revenir refusé, le texte de 006 reste');
+end $$;
 set role porte;
 select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
 do $$ begin perform pg_temp.trois_memes('039-8 : après 039-revenir.sql, espace-a'); end $$;
 select pg_temp.entrer('espace-b', 'bob-marqb@exemple.test');
 do $$ begin perform pg_temp.trois_memes('039-8 : après 039-revenir.sql, espace-b'); end $$;
--- 039-8 : 039 rejouée pour finir dans l'état voulu (même texte qu'avant le retour arrière).
+-- 039-8 et 045-8 : 039 puis 045 rejouées (tout rejeu va jusqu'à la DERNIÈRE) pour finir dans l'état voulu (même texte qu'avant les retours arrière).
 reset role;
 \ir ../migrations/039_vues_prix_rapides.sql
 do $$ begin
-  perform pg_temp.egal(pg_get_viewdef('public.v_td_prix_lignes'::regclass), (select lignes from def_039), '039-8 : 039 rejouée (v_td_prix_lignes)');
-  perform pg_temp.egal(pg_get_viewdef('public.v_td_prix_evolution'::regclass), (select evolution from def_039), '039-8 : 039 rejouée (v_td_prix_evolution)');
+  perform pg_temp.egal(pg_get_viewdef('public.v_td_prix_lignes'::regclass), pg_get_viewdef('pg_temp.prix_lignes_039'::regclass), '039-8 : 039 rejouée (v_td_prix_lignes)');
+  perform pg_temp.egal(pg_get_viewdef('public.v_td_prix_evolution'::regclass), (select evolution from def_045), '039-8 : 039 rejouée (v_td_prix_evolution)');
+end $$;
+\ir ../migrations/045_prix_lignes_rapprochements_rapides.sql
+do $$ begin
+  perform pg_temp.egal(pg_get_viewdef('public.v_td_prix_lignes'::regclass), (select lignes from def_045), '045-8 : 045 rejouée (v_td_prix_lignes)');
+  perform pg_temp.egal(pg_get_viewdef('public.v_td_prix_lignes'::regclass), (select lignes from def_depart), '045-8 : 045 rejouée, même texte qu''au départ');
 end $$;
 set role porte;
 select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
-do $$ begin perform pg_temp.trois_memes('039-8 : 039 rejouée, espace-a'); end $$;
+do $$ begin
+  perform pg_temp.trois_memes('045-8 : 039 puis 045 rejouées, espace-a');
+  perform pg_temp.memes('public.v_td_prix_lignes', 'pg_temp.prix_lignes_039', '045-8 : 039 puis 045 rejouées, espace-a, face à 039');
+end $$;
 reset role;
