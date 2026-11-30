@@ -4,6 +4,9 @@ Tenue à jour à chaque discussion sur l'évolution de l'appli. Dernière mise �
 
 Légende : **décidé** = validé par Jérôme ; **piste** = à trancher avant le cahier des charges.
 
+## Mon espace : identité légale de l'espace (30/11/2026, A7) : **PR écrite**
+Nom officiel, SIREN et adresse de l'espace dans Réglages > Mon espace (carte « Identité légale », dans toute maison, Jérôme compris), document privé `reglages_maison/identite`, chaque changement noté dans le journal (décisions de Jérôme du 30/11 : J1 à J4). Suite : brancher le contrôle « Destinataire » des Achats dessus (J5, PR à part) ; plateforme des clients plus tard (`.github/A-FAIRE.md`).
+
 ## Console : versions des bâtiments (28/11/2026) : **PR 1 écrite**
 Chaque bâtiment (CRM de Jérôme, immeuble des clients) note sa version toutes les heures dans `reglages_maison/version` (fonction planifiée `tamponVersion`), et la Console l'affiche (bloc « Versions » de la Vue d'ensemble, fonction `consoleVersions`, Jérôme seul). Reste : les maisons des clients (PR 2), le verrou `console_active`, le script de migration qui écrira `structure_base`. Détail : `docs/console.md` (phase 2).
 

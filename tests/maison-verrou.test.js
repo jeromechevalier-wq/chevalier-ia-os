@@ -141,12 +141,14 @@ describe('Chantier 0 : rien de propre à une maison dans le code du serveur et d
     if (existsSync(join(RACINE, 'functions/partage'))) assert.ok(!existsSync(join(RACINE, 'functions/partage/administrateur.js')), 'ancienne copie retirée par preparer-fonctions.js');
   });
 
-  test('MV5 la fiche reglages_maison est fermée au navigateur dans les deux jeux de règles (maison : seuls le nom et le logo de « public » ; plateforme : tout refusé par défaut)', () => {
+  test('MV5 la fiche reglages_maison est fermée au navigateur dans les deux jeux de règles (maison : seuls le nom et le logo de « public » et l\'identité légale « identite » ; plateforme : tout refusé par défaut)', () => {
     const r = readFileSync(join(RACINE, 'firestore.rules'), 'utf8');
-    // Une seule écriture permise depuis un navigateur (27/11/2026, Mon espace d'une maison de client) : MODIFIER le nom et le logo de `public`, par un compte de la maison
+    // Deux écritures permises depuis un navigateur : MODIFIER le nom et le logo de `public` (27/11/2026, Mon espace d'une maison de client), par un compte de la maison
     // (compteAutorise ; plus seulement le titulaire depuis le 27/11/2026, accord de Jérôme), contrôlée par identiteMaisonValide (deux champs seulement + la ligne de journal
-    // obligatoire, jamais chez Jérôme). `maison` et `ecran` ne s'écrivent jamais ; ni création, ni suppression, ni liste.
-    assert.match(r, /match \/reglages_maison\/\{id\} \{\s+allow get: if id == 'public' \|\| \(id == 'ecran' && compteAutorise\(\)\);\s+allow update: if id == 'public' && compteAutorise\(\) && identiteMaisonValide\(\);\s+allow list, create, delete: if false;\s+\}/);
+    // obligatoire, jamais chez Jérôme) ; CRÉER ou MODIFIER l'identité légale `identite` (30/11/2026, A7, décision de Jérôme du 30/11), par un compte de la maison, contrôlée par
+    // identiteLegaleValide (six textes + la ligne de journal obligatoire). `identite` se lit par les comptes de la maison seulement (jamais avant la connexion).
+    // `maison` et `ecran` ne s'écrivent jamais ; aucune création d'un autre document ; ni suppression, ni liste.
+    assert.match(r, /match \/reglages_maison\/\{id\} \{\s+allow get: if id == 'public' \|\| \(\(id == 'ecran' \|\| id == 'identite'\) && compteAutorise\(\)\);\s+allow update: if id == 'public' && compteAutorise\(\) && identiteMaisonValide\(\);\s+allow create, update: if id == 'identite' && compteAutorise\(\) && identiteLegaleValide\(\);\s+allow list, delete: if false;\s+\}/);
     assert.match(r, /return apres\.diff\(avant\)\.affectedKeys\(\)\.hasOnly\(\['nom_espace', 'logo', 'ligne_journal'\]\)\s+&& \(avant\.get\('nom_espace', ''\) != '' \|\| avant\.get\('connexion_neutre', false\) == true\)/);
     assert.match(r, /\s+&& identiteMaisonJournalisee\(apres\);\s+\}/, 'journal obligatoire, contrôlé en dernier');
     assert.equal((r.match(/reglages_maison\/\{id\}/g) || []).length, 1, 'un seul bloc pour reglages_maison');

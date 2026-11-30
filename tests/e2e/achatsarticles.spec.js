@@ -179,13 +179,13 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
         if (nomAction === 'dissocier_rapprochement') {
           const r = tables.rapprochements_articles.find((l) => l.article_fournisseur_id === c.article_fournisseur_id && l.valide_le);
           const autres = r ? tables.rapprochements_articles.filter((l) => l.article_reference_id === r.article_reference_id && l.valide_le && l.article_fournisseur_id !== r.article_fournisseur_id).length : 0;
-          if (autres === 1) return rep(409, { code: 'groupe_un_seul_article', message: 'Il ne resterait qu’un seul article dans ce groupe. Pour le sortir, défais tout le groupe : décoche les articles, puis « Oui, défaire le groupe ».' });
+          if (autres === 1) return rep(409, { code: 'groupe_un_seul_article', message: 'Un groupe garde toujours au moins deux articles : celui-ci ne peut pas en sortir seul. Pour le sortir, défais tout le groupe d’abord (décoche tous ses articles, puis « Oui, défaire le groupe »), puis rapproche ses articles comme tu veux.' });
         }
         // A60 (031, voie porte) : valider vers une AUTRE référence un article d'un groupe validé de 2 est refusé de la même façon.
         if (nomAction === 'valider_rapprochement') {
           const r = tables.rapprochements_articles.find((l) => l.article_fournisseur_id === c.article_fournisseur_id && l.valide_le && l.article_reference_id !== c.article_reference_id);
           const autres = r ? tables.rapprochements_articles.filter((l) => l.article_reference_id === r.article_reference_id && l.valide_le && l.article_fournisseur_id !== r.article_fournisseur_id).length : 0;
-          if (autres === 1) return rep(409, { code: 'groupe_un_seul_article', message: 'Il ne resterait qu’un seul article dans ce groupe. Pour le sortir, défais tout le groupe : décoche les articles, puis « Oui, défaire le groupe ».' });
+          if (autres === 1) return rep(409, { code: 'groupe_un_seul_article', message: 'Un groupe garde toujours au moins deux articles : celui-ci ne peut pas en sortir seul. Pour le sortir, défais tout le groupe d’abord (décoche tous ses articles, puis « Oui, défaire le groupe »), puis rapproche ses articles comme tu veux.' });
         }
         const r = executer(nomAction, { ...c, __porte: true });
         return r.statut ? rep(r.statut, { code: r.corps.code, message: r.corps.erreur }) : rep(200, r);
