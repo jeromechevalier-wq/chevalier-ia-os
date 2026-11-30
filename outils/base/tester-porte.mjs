@@ -594,6 +594,15 @@ try {
     assert.equal(admin(`select count(*) from public.journal_modifications where table_nom = 'rapprochements_articles' and action = 'dissociation' and enregistrement_id in ('${a43b.arts.join("', '")}')`), '0');
     await propre();
   });
+  await verifier('A60 écran (031) : /action/valider_rapprochement qui sort un article d’un groupe validé de 2 vers une autre référence → 409 groupe_un_seul_article, rien ne bouge', async () => {
+    const avant = admin(`select count(*) from public.journal_modifications where table_nom = 'rapprochements_articles' and enregistrement_id in ('${a43b.arts.join("', '")}')`);
+    const r = await appel('POST', '/action/valider_rapprochement', NAV('lea'), { article_fournisseur_id: a43b.arts[0], article_reference_id: refV5, coefficient: 1 });
+    assert.deepEqual([r.statut, r.json.code, r.json.message], [409, 'groupe_un_seul_article', ab.MESSAGES_GESTES.groupe_un_seul_article[1]], JSON.stringify(r.json));
+    assert.ok(!/Validation|raise|exception/.test(r.json.message), r.json.message);
+    assert.equal(admin(`select count(*) from public.rapprochements_articles where article_reference_id = '${a43b.ref}' and valide_le is not null`), '2', 'les 2 restent rattachés');
+    assert.equal(admin(`select count(*) from public.journal_modifications where table_nom = 'rapprochements_articles' and enregistrement_id in ('${a43b.arts.join("', '")}')`), avant, 'rien au journal');
+    await propre();
+  });
   await verifier('A43b-5 écran : /action/defaire_groupe avec un article en moins, ou un article en plus, que les validés → 409 groupe_a_relire, rien ne bouge', async () => {
     const autre = admin(`select id from public.articles_fournisseur where fournisseur_id = '${i6.four}' and id not in ('${a43b.arts.join("', '")}') order by cree_le, id limit 1`);
     for (const ids of [[a43b.arts[0]], [...a43b.arts, autre]]) {
