@@ -1,5 +1,5 @@
 // Module Achats « Fournisseurs » (24/11/2026) : réservé à un seul compte (`seulJerome`, js/os/registre.js). Les fournisseurs et leurs IBAN sont LUS dans la base de l'espace ;
-// confirmer ou révoquer un IBAN passe par les actions métier (ticket à usage unique). Route : achatsfournisseurs/liste. Aucune donnée dans Firebase.
+// confirmer ou révoquer un IBAN passe par les actions métier (ticket à usage unique). Routes : achatsfournisseurs/liste, et achatsfournisseurs/liste/<identifiant> pour la fiche d'un fournisseur (A67). Aucune donnée dans Firebase.
 import { vider } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
@@ -46,15 +46,22 @@ function quitter() {
   montee = null;
 }
 
+// A67 : #/achatsfournisseurs/liste/<identifiant> ouvre la fiche d'un fournisseur. Quand seule la fiche change (ouverte, refermée par « retour »), l'écran déjà monté
+// n'est pas redessiné : il reçoit l'adresse (montrerFiche) et garde sa recherche, ses filtres et son tri.
 export function afficher(conteneur, segs) {
-  if (segs[0] !== 'liste') {
+  if (segs[0] !== 'liste' || segs.length > 2) {
     naviguer('achatsfournisseurs/liste', { remplacer: true });
+    return quitter;
+  }
+  const fiche = segs[1] || null;
+  if (montee?.montrerFiche && montee.page && conteneur.firstChild === montee.page) {
+    montee.montrerFiche(fiche);
     return quitter;
   }
   quitter();
   vider(conteneur);
   ajouterFeuille();
-  montee = rendreEcran(conteneur);
+  montee = rendreEcran(conteneur, { ficheInitiale: fiche });
   conteneur.scrollTop = 0;
   return quitter;
 }
