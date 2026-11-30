@@ -12,7 +12,7 @@ import {
   creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_A_VALIDER, MESSAGE_DEJA_ARCHIVEE, MESSAGE_PAS_ARCHIVEE, MESSAGE_INTROUVABLE,
   MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN, MESSAGE_CLE_FIGEE, traduireErreurAchats, MESSAGE_ESSAI_RESERVE,
   MESSAGE_FOURNISSEUR_EXISTE, MESSAGES_CREATION, reponseAnnuaire,
-  FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
+  FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_IBAN_FAUX_AILLEURS, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
 } from '../functions/src/base/achats-base.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { lireReponseAnnuaire, creerChercheurEntreprise, ADRESSE_ANNUAIRE } from '../functions/src/base/annuaire-entreprises.js';
@@ -56,6 +56,8 @@ const FONCTIONS = [
   { nom: 'oublier_refus_suggestion', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_article_reference_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'text', 'uuid'] },
   // A75 (035) : « Sans équivalent » (rend l'identifiant de l'article interne).
   { nom: 'marquer_sans_equivalent', ensemble: false, composite: false, vide: false, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+  // 043 (idée 13) : décider d'une hausse (rend l'identifiant de la décision).
+  { nom: 'decider_hausse', ensemble: false, composite: false, vide: false, noms: ['p_article_fournisseur_id', 'p_decision', 'p_date_prix_vu', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'date', 'numeric', 'text', 'uuid'] },
   // A43 b (029) : défaire tout un groupe.
   { nom: 'defaire_groupe', ensemble: false, composite: false, vide: true, noms: ['p_article_reference_id', 'p_article_fournisseur_ids', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid[]', 'text', 'uuid'] },
   // A48 et A49 (028).
@@ -237,7 +239,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion',
-      'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64)');
+      'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -826,6 +828,21 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     assert.deepEqual([e.statut, e.code, e.message], [409, 'motif_obligatoire', MESSAGES_MOTIF.accepter_facture[1]]);
   });
 
+  test('A80-6 refus iban_faux_ailleurs_non_confirme (041) → 409, code gardé, phrase en français (sans le texte de la base) ; seulement pour accepter_facture', async () => {
+    const e = traduireErreurAchats(erreurPg('iban_faux_ailleurs_non_confirme'), 'accepter_facture');
+    assert.deepEqual([e.statut, e.code, e.message], [409, 'iban_faux_ailleurs_non_confirme', MESSAGE_IBAN_FAUX_AILLEURS]);
+    assert.equal(MESSAGE_IBAN_FAUX_AILLEURS, 'Cet IBAN a été déclaré faux pour un autre fournisseur : relis la facture, lis son avertissement et réponds-y avant d’accepter.');
+    assert.doesNotMatch(e.message, /secrète|pg/);
+    // Le parcours complet par la porte : la base refuse, la réponse HTTP porte ce code et cette phrase.
+    const p = monter({ base: fausseBase((sql) => { if (/"decider_facture"/.test(sql)) throw erreurPg('iban_faux_ailleurs_non_confirme'); return { rows: [] }; }) });
+    const r = await appeler(p, 'POST', '/action/accepter_facture', { entetes: NAV, corps: { facture_id: F, etablissement_id: AGENCE, chantier_id: null, alertes: [ALERTE], motif: 'Appel fait.' } });
+    assert.equal(r.statut, 409, r.corps);
+    const corps = typeof r.corps === 'string' ? JSON.parse(r.corps) : r.corps;
+    assert.deepEqual([corps.code, corps.message], ['iban_faux_ailleurs_non_confirme', MESSAGE_IBAN_FAUX_AILLEURS]);
+    // Une autre action ne connaît pas ce code : message général (carte fermée).
+    assert.equal(traduireErreurAchats(erreurPg('iban_faux_ailleurs_non_confirme'), 'refuser_facture').code, 'refus_base');
+  });
+
   test('A1-2 refuser par l’écran : motif de 3 à 500 caractères exigé avant la base ; qui = e-mail', async () => {
     const p = monter();
     const r = await appeler(p, 'POST', '/action/refuser_facture', { entetes: NAV, corps: { facture_id: F, motif: 'Doublon.' } });
@@ -1342,5 +1359,73 @@ describe('A48 A49 saisir un IBAN à la main, créer un fournisseur avant sa prem
     assert.deepEqual(await erreur('123456782'), { disponible: false });
     const lent = creerChercheurEntreprise({ delaiMs: 20, fetchImpl: (url, o) => new Promise((_, rejeter) => o.signal.addEventListener('abort', () => rejeter(new Error('arrêt')))) });
     assert.deepEqual(await lent('123456782'), { disponible: false });
+  });
+});
+
+describe('043 (idée 13) : décider d’une hausse par la porte (écran, assistant ; jamais n8n)', () => {
+  const ARTICLE = '00000000-0000-4000-8000-0000000000d1';
+  const DECISION = '00000000-0000-4000-8000-0000000000f1';
+  const base = () => fausseBase((sql) => (/ as valeur$/.test(sql) ? { rows: [{ valeur: DECISION }] } : { rows: [] }));
+  const BON = { article_fournisseur_id: ARTICLE, decision: 'a_negocier', date_prix_dernier: '2026-11-20', prix_dernier: 26.5 };
+  const appelDe = (b) => b.journal.find((j) => j.sql.includes('"decider_hausse"'));
+
+  test('H-P1 l’écran décide : decider_hausse(article, décision, date et prix VUS, qui = e-mail vérifié), par où = ecran, rôle porte ; rend decision_id', async () => {
+    for (const decision of ['acceptee', 'a_negocier', 'changer_fournisseur']) {
+      const p = monter({ base: base() });
+      const r = await appeler(p, 'POST', '/action/decider_hausse', { entetes: NAV, corps: { ...BON, decision } });
+      assert.equal(r.statut, 200, r.corps);
+      assert.deepEqual(r.json(), { ok: true, decision_id: DECISION });
+      assert.equal(p.base.sqls()[1], 'set local role porte');
+      assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+      const a = appelDe(p.base);
+      assert.match(a.sql, /"p_date_prix_vu" => \$3::date/);
+      assert.match(a.sql, /"p_prix_vu" => \$4::numeric/);
+      assert.deepEqual(a.valeurs, [ARTICLE, decision, '2026-11-20', 26.5, 'lea@exemple.fr']);
+    }
+  });
+
+  test('H-P2 mal formé : refusé 400 AVANT la base (décision hors liste, date ou prix illisibles, prix nul ou négatif, clé en trop comme qui)', async () => {
+    const mauvais = [
+      { ...BON, decision: 'refusee' }, { ...BON, decision: 'Acceptee' }, { ...BON, date_prix_dernier: '2026-02-31' }, { ...BON, date_prix_dernier: '20/11/2026' },
+      { ...BON, prix_dernier: 0 }, { ...BON, prix_dernier: -1 }, { ...BON, prix_dernier: '26.5' }, { ...BON, prix_dernier: Number.NaN }, { ...BON, prix_dernier: 1e10 },
+      { ...BON, article_fournisseur_id: 'pas-un-uuid' }, { ...BON, qui: 'pirate@exemple.test' }, { ...BON, prix_decision: 1 },
+      (({ prix_dernier, ...x }) => x)(BON), (({ date_prix_dernier, ...x }) => x)(BON),
+    ];
+    for (const corps of mauvais) {
+      const p = monter();
+      const r = await appeler(p, 'POST', '/action/decider_hausse', { entetes: NAV, corps });
+      assert.equal(r.statut, 400, JSON.stringify(corps));
+      assert.equal(p.base.ouvertures.n, 0, JSON.stringify(corps));
+    }
+  });
+
+  test('H-P3 n8n : refusé 403 (personne_obligatoire) avant la base, par /action comme par /rpc', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', '/action/decider_hausse', { entetes: N8N, corps: BON });
+    assert.deepEqual([r.statut, r.json().code], [403, 'personne_obligatoire']);
+    assert.equal(p.base.ouvertures.n, 0);
+    assert.ok(RPC_INTERDITES_N8N.includes('decider_hausse'));
+    const q = monter();
+    assert.equal((await appeler(q, 'POST', '/rest/v1/rpc/decider_hausse', { entetes: N8N, corps: {} })).statut, 403);
+    assert.equal(q.base.ouvertures.n, 0);
+  });
+
+  test('H-P4 les refus de la base ont des phrases claires (prix changé, plus en hausse, article introuvable), jamais le texte interne', () => {
+    const e1 = traduireErreurAchats(erreurPg('prix_change'), 'decider_hausse');
+    assert.deepEqual([e1.statut, e1.code, e1.message], [409, 'prix_change', 'Le prix a changé depuis l’affichage : relis-le.']);
+    const e2 = traduireErreurAchats(erreurPg('pas_en_hausse'), 'decider_hausse');
+    assert.deepEqual([e2.statut, e2.code, e2.message], [409, 'pas_en_hausse', 'Ce prix n’est plus en hausse sur 12 mois : recharge la page.']);
+    assert.equal(traduireErreurAchats(erreurPg('article_introuvable'), 'decider_hausse').statut, 404);
+    assert.equal(traduireErreurAchats(erreurPg('decision_inconnue'), 'decider_hausse').statut, 400);
+    assert.equal(traduireErreurAchats(erreurPg('qui_obligatoire'), 'decider_hausse').statut, 403);
+    for (const code of ['prix_change', 'pas_en_hausse', 'article_introuvable']) assert.doesNotMatch(traduireErreurAchats(erreurPg(code), 'decider_hausse').message, /secrète|pg/);
+  });
+
+  test('H-P5 les lectures : v_hausses_etat et v_decisions_hausses à l’écran ; v_hausses_etat et articles_fournisseur pour l’assistant ; v_hausses_a_traiter attend la PR du menu', () => {
+    for (const v of ['v_hausses_etat', 'v_decisions_hausses']) assert.ok(LECTURES_NAVIGATEUR.includes(v), v);
+    for (const v of ['v_hausses_etat', 'articles_fournisseur']) assert.ok(LECTURES_ASSISTANT.includes(v), v);
+    assert.ok(!LECTURES_NAVIGATEUR.includes('v_hausses_a_traiter'));
+    assert.ok(!LECTURES_ASSISTANT.includes('decisions_hausses') && !LECTURES_NAVIGATEUR.includes('decisions_hausses'), 'la table elle-même : jamais lue en direct');
+    assert.ok(FONCTIONS_ACHATSBASE.includes('decider_hausse'));
   });
 });

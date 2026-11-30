@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { moduleDeclare, reglagesDesModules } from '../js/os/registre.js';
 import * as C from '../js/modules/tableauachats/colonnes.js';
-import { BOM, construireCsv, csvDe, echapper, fichierArticles, fichierChantiers, fichierFactures, fichierFournisseurs, fichierLignesAchat, formaterCellule, nomFichier, nombreCsv, protegerFormule } from '../js/modules/tableauachats/csv.js';
+import { BOM, construireCsv, csvDe, echapper, fichierArticles, fichierChantiers, fichierDecisionsHausses, fichierFactures, fichierFournisseurs, fichierLignesAchat, formaterCellule, nomFichier, nombreCsv, protegerFormule } from '../js/modules/tableauachats/csv.js';
 import { ORDRE_PRIX_LIGNES, FILTRES_ETAT } from '../js/modules/tableauachats/prix.js';
 import { FILTRES_RAPIDES } from '../js/modules/achatsarticles/selection.js';
 
@@ -25,11 +25,18 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
     assert.deepEqual([...ecran.matchAll(/\{ cle: '(\w+)', libelle: '([^']+)' \}/g)].map((m) => m[1]), ['dirigeant', 'pilotage', 'liste', 'prix', 'lignes', 'fournisseurs']);
     assert.doesNotMatch(sansComm(ecran), /pareto/i, 'l\'onglet Pareto 80/20 n\'existe plus dans l\'appli d\'origine');
   });
-  test('S1 aucun appel réseau, aucune écriture (ni action métier, ni appel de fonction de la base), aucune adresse https écrite', () => {
+  test('S1 aucun appel réseau, aucune écriture (ni action métier, ni appel de fonction de la base), aucune adresse https écrite ; 043 : seul hausses.js écrit', () => {
     for (const f of FICHIERS) {
       const t = lire(f);
       assert.doesNotMatch(t, /\bfetch\s*\(|XMLHttpRequest|sendBeacon|\bWebSocket\b|\bEventSource\b/, f);
       const code = sansComm(t);
+      if (f.endsWith('/hausses.js')) {
+        // 043 (idée 13) : la seule écriture du module, une décision sur une hausse, par la porte et rien d'autre.
+        assert.deepEqual([...code.matchAll(/appelerActionMetier\('(\w+)'/g)].map((m) => m[1]), ['decider_hausse'], f);
+        assert.doesNotMatch(code, /clientBase|\.appeler\s*\(|\.lienPdf\s*\(|\.demanderTicket\s*\(|method:\s*'|firebase|firestore|localStorage|sessionStorage|https?:\/\//i, f);
+        assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes|Claude Code/, f);
+        continue;
+      }
       assert.doesNotMatch(code, /actionsBase|\.appeler\s*\(|\.lienPdf\s*\(|\.demanderTicket\s*\(|method:\s*'(POST|PATCH|PUT|DELETE)'|firebase|firestore|localStorage|sessionStorage/i, f);
       assert.doesNotMatch(code, /https?:\/\//, f);
       assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes|Claude Code/, f);
@@ -40,10 +47,11 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
       const code = sansComm(lire(f));
       if (f.endsWith('/donnees.js')) continue;
       if (f.endsWith('/ecran.js')) { assert.doesNotMatch(code, /clientBase/, f); continue; } // l'écran ne fait que vérifier l'accès (verifierAcces), comme les autres écrans Achats
+      if (f.endsWith('/hausses.js')) { assert.doesNotMatch(code, /clientBase/, f); continue; } // 043 : écrit par actionsBase (vérifié plus haut), ne lit jamais
       assert.doesNotMatch(code, /acces-base|clientBase/, `${f} ne lit pas la base`);
     }
     const d = sansComm(lire(`${DOSSIER}/donnees.js`));
-    assert.deepEqual([...d.matchAll(/base\.(\w+)\(/g)].map((m) => m[1]), ['lire', 'lire', 'lire', 'lire', 'lire', 'lire', 'lire', 'lire', 'lire', 'lire']);
+    assert.deepEqual([...d.matchAll(/base\.(\w+)\(/g)].map((m) => m[1]), Array(12).fill('lire'), '10 lectures (A87 comprise) + 043 : état des hausses et historique des décisions');
     assert.deepEqual([...d.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]).sort(), ['../../os/acces-base.js', './colonnes.js', './formats.js', './fournisseurs.js', './prix.js']);
   });
   test('S1 aucune importation d\'un autre module : ni Pilotage, ni un autre module Achats ; seulement achatscommun, la barre commune des listes et la coque', () => {
@@ -62,10 +70,10 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
 describe('S2 les lectures : vues et colonnes nommées, tri stable, plafond dit à l\'écran', () => {
   const COLS = Object.entries(C).filter(([k]) => k.startsWith('COLONNES_'));
   const VUES = Object.entries(C).filter(([k]) => k.startsWith('VUE_'));
-  test('S2 neuf vues, toutes en v_td_*, plus UNE table (A87 : rapprochements_articles, trois colonnes, déjà ouverte au navigateur par la porte), dix listes de colonnes valides (aucune étoile, aucun doublon)', () => {
-    assert.equal(VUES.length, 9);
-    assert.equal(COLS.length, 10);
-    for (const [k, v] of VUES) assert.match(v, /^v_td_[a-z_]+$/, k);
+  test('S2 onze vues (neuf en v_td_*, 043 : v_hausses_etat et v_decisions_hausses), plus UNE table (A87 : rapprochements_articles, trois colonnes, déjà ouverte au navigateur par la porte), douze listes de colonnes valides (aucune étoile, aucun doublon)', () => {
+    assert.equal(VUES.length, 11);
+    assert.equal(COLS.length, 12);
+    for (const [k, v] of VUES) assert.match(v, /^(v_td_[a-z_]+|v_hausses_etat|v_decisions_hausses)$/, k);
     const TABLES = Object.entries(C).filter(([k]) => k.startsWith('TABLE_'));
     assert.deepEqual(TABLES, [['TABLE_RAPPROCHEMENTS', 'rapprochements_articles']]);
     assert.deepEqual(C.COLONNES_RAPPROCHEMENTS, ['article_fournisseur_id', 'article_reference_id', 'valide_le']);
@@ -85,7 +93,7 @@ describe('S2 les lectures : vues et colonnes nommées, tri stable, plafond dit �
   });
   test('S2 les tris sont donnés (la base le demande pour paginer sans doublon) ; les lignes d\'achat : plus récentes d\'abord', () => {
     const d = lire(`${DOSSIER}/donnees.js`);
-    assert.equal([...d.matchAll(/tri: /g)].length, 10);
+    assert.equal([...d.matchAll(/tri: /g)].length, 12); // 10 (A87 comprise) + 043 : état des hausses et historique des décisions
     assert.deepEqual(ORDRE_PRIX_LIGNES, [{ col: 'date_prix', asc: false }, { col: 'ligne_id', asc: true }]);
     assert.doesNotMatch(d, /filtres: \[/, 'aucun filtre « ou » : la couche d\'accès n\'en a pas, le tri des refusées archivées se fait ici');
   });
@@ -159,6 +167,14 @@ describe('S3 export : un fichier par tableau, jamais de donnée bancaire', () =>
       assert.match(nomFichier(fi.nom, '2026-11-25'), /^tableau-achats-[a-z-]+-2026-11-25\.csv$/);
     }
     assert.equal(csvDe(fichiers[0]), `${BOM}Date;Fournisseur;Numéro;Chantier;Statut;Montant HT;Alertes\r\n03/11/2026;Aciers Essai SAS;F-1;Maison Essai;Acceptée;120,50;2,00\r\n`);
+  });
+  test('S3 le fichier des décisions sur les hausses : aucune adresse e-mail (les personnes par leur prénom), aucune donnée bancaire', () => {
+    const fi = fichierDecisionsHausses([{ decide_le: '2026-11-30T10:00:00Z', fournisseur: 'Aciers Essai SAS', reference_fournisseur: 'R1', designation: 'Rail', decision: 'acceptee',
+      prix_decision: 20, date_prix_decision: '2026-11-20', decide_par: 'alice.martin@exemple.test', par_ou: 'ecran', archive_le: '2026-11-30T11:00:00Z', archive_par: 'bob@exemple.test' }]);
+    assert.equal(fi.lignes.length, 1);
+    assert.equal(fi.lignes[0].length, fi.entetes.length);
+    assert.doesNotMatch(csvDe(fi), /iban|@|\bbic\b|rib/i, fi.nom);
+    assert.match(nomFichier(fi.nom, '2026-11-25'), /^tableau-achats-[a-z-]+-2026-11-25\.csv$/);
   });
 });
 

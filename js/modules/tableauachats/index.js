@@ -1,9 +1,9 @@
 // Module Achats « Tableau de bord 2 » (25/11/2026) : réservé à un seul compte (`seulJerome`, js/os/registre.js). Six onglets de graphiques et de tableaux LUS dans la base de l'espace (lecture seule, rien n'est écrit).
-// Route : tableauachats/tableau. Aucune donnée dans Firebase. Réglages : une section « Sauvegarde » (export des factures lues).
+// Route : tableauachats/tableau. Aucune donnée dans Firebase. Réglages : une section « Sauvegarde » (export des factures lues ; 043 : et des décisions sur les hausses).
 import { vider } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
-import { reglagesExportTableauAchats, fichierSauvegarde } from './export.js';
+import { reglagesExportTableauAchats, fichierSauvegarde, fichierSauvegardeDecisions } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { lirePrix } from './donnees.js';
 import { CLE_COMPTEUR_HAUSSES, FILTRE_HAUSSES, compteurHausses, lirePrixPourMenu } from './hausses-nouvelles.js';
@@ -22,7 +22,10 @@ export const actionsRapides = []; // rien à créer depuis l'écran
 
 /** Réglages du module : une seule section, « Sauvegarde » (export des factures lues). */
 export function reglages(page, ctx) {
-  reglagesExportTableauAchats(zoneSauvegardesAchats(page, { module: 'tableauachats', table: 'Tableau de bord', fabriquer: () => fichierSauvegarde() }, ctx));
+  const zone = zoneSauvegardesAchats(page, { module: 'tableauachats', table: 'Tableau de bord', fabriquer: () => fichierSauvegarde() }, ctx);
+  // 043 (idée 13) : 2e table du module dans la sauvegarde complète, les décisions sur les hausses (jamais en échec : sans la vue, en-têtes seuls et un message).
+  zoneSauvegardesAchats(page, { module: 'tableauachats', table: 'Décisions sur les hausses', fabriquer: () => fichierSauvegardeDecisions() }, ctx);
+  reglagesExportTableauAchats(zone);
 }
 
 let montee = null;

@@ -45,8 +45,8 @@ const lignesTable = () => listeComplete().map((f) => { const { chantiers, etabli
 
 /** Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets et webhooks. `options` : { lectureEnPanne, refusValidation, pdfIllisible, listesEnPanne }. */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, retardEcriture, refusChangement, marquageTest }) => {
-    const faux = { factures: structuredClone(factures), chantiers, agences, fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement };
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, courriel, lignesA1, lectureEnPanne, refusValidation, listesEnPanne, reponseAjout, retardEcriture, refusChangement, marquageTest, ibansFaux, fauxApresClic, ibansFauxEnPanne }) => {
+    const faux = { factures: structuredClone(factures), chantiers, agences, fournisseurs, refusValidation, lectureEnPanne, listesEnPanne, retardEcriture, refusChangement, ibansFaux, fauxApresClic, ibansFauxEnPanne };
     // A30 : `retardEcriture` (ms) = le service répond « ok » tout de suite, mais la base ne montre le changement qu'après ce délai (une relecture immédiate voit l'ancienne facture).
     const ecrire = (changer) => { if (faux.retardEcriture) setTimeout(changer, faux.retardEcriture); else changer(); };
     window.__faux = faux;
@@ -68,6 +68,16 @@ async function poserFauxReseau(page, options = {}) {
       if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps, auth: init.headers?.Authorization ?? null });
       // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
       // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
+      // A80 (041) : la règle de la base. `fauxApresClic` = une déclaration « faux » faite par quelqu'un d'autre entre l'affichage et le clic : elle arrive au 1er
+      // « accepter », puis la base refuse toute acceptation sans l'alerte « iban-partage » rouge (iban_faux_ailleurs_non_confirme).
+      if (u.pathname === '/action/accepter_facture' && init.method === 'POST' && !init.interne && faux.ibansFaux) {
+        if (faux.fauxApresClic) { faux.ibansFaux.push(faux.fauxApresClic); faux.fauxApresClic = null; }
+        const fc = faux.factures.find((x) => x.id === corps.facture_id);
+        const exige = fc && fc.iban_normalise && faux.ibansFaux.some((d) => d.iban === fc.iban_normalise && (!fc.fournisseur_siren || d.siren !== fc.fournisseur_siren));
+        if (exige && !(corps.alertes ?? []).some((a) => a.code === 'iban-partage' && a.niveau === 'rouge')) {
+          return rep({ code: 'iban_faux_ailleurs_non_confirme', message: 'Cet IBAN a été déclaré faux pour un autre fournisseur : relis la facture, lis son avertissement et réponds-y avant d’accepter.' }, 409);
+        }
+      }
       const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
       if (geste && init.method === 'POST' && !init.interne) {
         const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser' }[geste[1]];
@@ -106,6 +116,8 @@ async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/rest/v1/courriels_recus') return liste(filtre([courriel], u, ['id']));
       if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1 : []);
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste([]);
+      if (u.pathname === '/rest/v1/ibans_faux' && faux.ibansFauxEnPanne) return rep({ message: 'panne' }, 500); // A80 N3 : lecture en panne
+      if (u.pathname === '/rest/v1/ibans_faux' && faux.ibansFaux) return liste(filtre(faux.ibansFaux, u, ['iban']));
       if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
       if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep('ticket-essai');
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: `/object/sign/factures/fichier.pdf?token=essai` });
@@ -135,7 +147,7 @@ async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, retardEcriture: 0, refusChangement: null, marquageTest: null, ...options });
+  }, { factures: lignesTable(), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, courriel: COURRIEL, lignesA1: LIGNES_A1, lectureEnPanne: false, refusValidation: '', listesEnPanne: false, reponseAjout: null, retardEcriture: 0, refusChangement: null, marquageTest: null, ibansFaux: null, fauxApresClic: null, ibansFauxEnPanne: false, ...options });
   // Le PDF fictif (ou un contenu illisible) est servi comme le ferait le stockage signé ; l'en-tête CORS laisse le lecteur le lire.
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf',
     headers: { 'access-control-allow-origin': '*' }, body: options.pdfIllisible ? Buffer.from('ceci n’est pas un PDF') : pdfFictif() }));
@@ -796,4 +808,96 @@ test('A64-7 Mode test + base qui ne sait pas marquer : « Facture ajoutée, mais
   await envoyerPdf(page);
   await expect(page.locator('.toast').filter({ hasText: 'Facture ajoutée : elle est dans « À valider »' })).toBeVisible();
   expect((await appelsVers(page, '/action/marquer_test_facture')).length).toBe(avant);
+});
+
+// ------------------------------------------------------------------ A80 (migration 041) : IBAN déclaré faux chez un autre fournisseur (proposition A du dessin du 30/11/2026)
+// a2 (Loxbel Location, agence proposée d'après son SIRET) reçoit un IBAN français inventé (clé juste, utilisé par aucune autre facture) ; cet IBAN a été déclaré faux pour un AUTRE fournisseur (SIREN inventé).
+const IBAN_X = 'FR7630004000031234567890143';
+const DECLARATION_X = { id: 'if1', fournisseur_id: 'fo-autre', siren: '500000021', iban: IBAN_X, reponse: 'Pas son compte', declare_par: 'test@exemple.example', declare_le: '2026-11-28T10:00:00Z' };
+const facturesAvecIban = (id, iban) => lignesTable().map((f) => (f.id === id ? { ...f, iban_normalise: iban, extraction: { ...f.extraction, iban } } : f));
+const decisionsAccepter = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/accepter_facture').map((a) => a.corps));
+
+test('A80-9 IBAN faux chez un autre fournisseur : contrôle rouge daté, fenêtre rouge, « Annuler » n’envoie rien, « Oui, j’ai vérifié » + motif envoie « iban-partage » rouge', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'a2', { factures: facturesAvecIban('a2', IBAN_X), ibansFaux: [DECLARATION_X] });
+  await versVerifications(page);
+  const ctrl = page.locator('[data-controle="iban-partage"]');
+  await expect(ctrl).toHaveAttribute('data-etat', 'anomalie');
+  await expect(ctrl).toContainText('Cet IBAN a été déclaré faux pour un autre fournisseur le 28/11/2026 : appelle avant d’accepter.');
+  const decision = bloc(page, 'decision');
+  const motif = decision.locator('[data-champ="motif-acceptation"]');
+  await expect(motif).toHaveAttribute('placeholder', 'Qui as-tu appelé, et à quel numéro ?');
+  await expect(decision.locator('[data-role="alertes-decision"]')).toContainText('déclaré faux pour un autre fournisseur le 28/11/2026');
+  await expect(decision.getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Loxbel Location/);
+  await capturer(page, info, 'A80-9-indication-motif');
+  await motif.fill('Appelé le gérant au numéro de son site');
+  const accepter = decision.locator('[data-action="accepter"]');
+  await expect(accepter).toHaveText('Accepter malgré les alertes');
+  await capturer(page, info, 'A80-9-alerte-et-motif');
+  await accepter.click();
+  const fenetre = page.getByRole('dialog', { name: /IBAN déclaré faux ailleurs/ });
+  await expect(fenetre).toBeVisible();
+  await expect(fenetre).toContainText('Cet IBAN a été déclaré faux pour un autre fournisseur. Si tu paies dessus, l’argent peut partir chez un fraudeur.');
+  await expect(fenetre).toContainText('As-tu appelé le fournisseur sur un numéro que tu connais déjà\u00a0?');
+  await expect(fenetre.getByRole('button', { name: 'Annuler' })).toBeVisible();
+  await expect(fenetre.getByRole('button', { name: 'Oui, j’ai vérifié : accepter' })).toBeVisible();
+  // Relecture Fable N2 : le focus est sur « Annuler » ; Entrée juste après l'ouverture n'accepte pas.
+  await expect(fenetre.getByRole('button', { name: 'Annuler' })).toBeFocused();
+  await capturer(page, info, 'A80-9-fenetre');
+  await page.keyboard.press('Enter');
+  await expect(fenetre).toHaveCount(0);
+  expect(await decisionsAccepter(page)).toEqual([]);
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  await accepter.click();
+  await expect(fenetre).toBeVisible();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  // « Annuler » : rien n'est envoyé, la facture reste à valider, le motif est gardé.
+  await fenetre.getByRole('button', { name: 'Annuler' }).click();
+  await expect(fenetre).toHaveCount(0);
+  expect(await decisionsAccepter(page)).toEqual([]);
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  await expect(motif).toHaveValue('Appelé le gérant au numéro de son site');
+  // « Oui, j'ai vérifié : accepter » : l'acceptation part avec l'alerte rouge et le motif.
+  await accepter.click();
+  await page.getByRole('dialog', { name: /IBAN déclaré faux ailleurs/ }).getByRole('button', { name: 'Oui, j’ai vérifié : accepter' }).click();
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  const [corps] = await decisionsAccepter(page);
+  expect(corps.motif).toBe('Appelé le gérant au numéro de son site');
+  expect(corps.alertes).toContainEqual({ code: 'iban-partage', niveau: 'rouge', message: 'IBAN partagé : Cet IBAN a été déclaré faux pour un autre fournisseur le 28/11/2026 : appelle avant d’accepter.' });
+  await capturer(page, info, 'A80-9-acceptee');
+});
+
+test('A80-9 facture sans déclaration : pas de fenêtre, l’indication du motif reste « Pourquoi acceptes-tu malgré les alertes ? »', async ({ page }) => {
+  await ouvrirExaminer(page, 'a2', { factures: facturesAvecIban('a2', IBAN_X), ibansFaux: [{ ...DECLARATION_X, iban: 'FR7630006000011234567890189' }] });
+  await versVerifications(page);
+  const decision = bloc(page, 'decision');
+  await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveAttribute('placeholder', 'Pourquoi acceptes-tu malgré les alertes ?');
+  await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur par téléphone');
+  await decision.locator('[data-action="accepter"]').click();
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.getByRole('dialog', { name: /IBAN déclaré faux ailleurs/ })).toHaveCount(0);
+});
+
+test('A80-9 cas d’erreur : déclaration faite entre l’affichage et le clic → la porte refuse, la facture est relue, l’avertissement rouge apparaît, rien n’est accepté', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'a2', { factures: facturesAvecIban('a2', IBAN_X), ibansFaux: [], fauxApresClic: DECLARATION_X });
+  await versVerifications(page);
+  const decision = bloc(page, 'decision');
+  await expect(page.locator('[data-controle="iban-partage"]')).not.toHaveAttribute('data-etat', 'anomalie');
+  await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur par téléphone');
+  await decision.locator('[data-action="accepter"]').click();
+  await expect(decision.locator('[data-erreur="decision"]')).toContainText('Cet IBAN a été déclaré faux pour un autre fournisseur');
+  await expect(page.locator('[data-controle="iban-partage"]')).toHaveAttribute('data-etat', 'anomalie');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveAttribute('placeholder', 'Qui as-tu appelé, et à quel numéro ?');
+  await capturer(page, info, 'A80-9-refus-relu');
+});
+
+test('A80-9 cas d’erreur N3 : liste des IBAN faux illisible et refus de la base → le message dit de recharger la page, rien n’est accepté', async ({ page }) => {
+  await ouvrirExaminer(page, 'a2', { factures: facturesAvecIban('a2', IBAN_X), ibansFaux: [DECLARATION_X], ibansFauxEnPanne: true });
+  await versVerifications(page);
+  const decision = bloc(page, 'decision');
+  await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur par téléphone');
+  await decision.locator('[data-action="accepter"]').click();
+  await expect(decision.locator('[data-erreur="decision"]')).toContainText('recharge la page pour lire l’avertissement');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  expect(await decisionsAccepter(page)).toHaveLength(1);
 });

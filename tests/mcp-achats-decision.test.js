@@ -510,3 +510,59 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     assert.ok(!lister_agences_achat.description.includes('se crée à l\'écran'));
   });
 });
+
+// A80 (migration 041) : un IBAN déclaré faux chez un autre fournisseur. L'assistant recalcule l'alerte « iban-partage » rouge (le même controles.js que l'écran),
+// la LISTE sans motif avec une consigne claire, et l'envoie avec le motif ; la liste des IBAN faux est lue pour CET IBAN seulement (relecture Fable B2).
+describe('A80 Achats par l’assistant : IBAN déclaré faux chez un autre fournisseur', () => {
+  const IBAN = 'FR7630006000011234567890189';
+  const COLS_FAUX = ['id', 'fournisseur_id', 'siren', 'iban', 'reponse', 'declare_par', 'declare_le'];
+  const catalogueAvecFaux = [...RELATIONS, ...COLS_FAUX.map((c) => ({ relation: 'ibans_faux', colonne: c, type: c === 'id' || c.endsWith('_id') ? 'uuid' : 'text' }))];
+  const base = (sirenFacture = '123456789') => {
+    const d = donneesDeBase();
+    d.factures[0] = { ...d.factures[0], iban_normalise: IBAN, fournisseur_siren: sirenFacture };
+    d.ibans_faux = [
+      { id: id(601), fournisseur_id: id(302), siren: '222222226', iban: IBAN, reponse: 'Pas son compte', declare_par: EMAIL, declare_le: '2026-11-28T10:00:00Z' },
+      { id: id(602), fournisseur_id: id(303), siren: '333333334', iban: 'DE89370400440532013000', reponse: 'Autre', declare_par: EMAIL, declare_le: '2026-11-27T10:00:00Z' },
+    ];
+    return fausseBase({ donnees: d, panne: (sql) => (sql === SQL_CATALOGUE_RELATIONS ? { rows: catalogueAvecFaux } : null) });
+  };
+
+  test('A80-7 sans motif : l’alerte « iban-partage » rouge est LISTÉE, avec la consigne de la montrer et d’attendre l’accord ; avec motif : elle part vers la base', async () => {
+    const b = base();
+    const e = service({ base: b });
+    const err = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
+    assert.equal(err.code, 'motif_obligatoire');
+    const alerte = err.alertes.find((a) => a.code === 'iban-partage');
+    assert.deepEqual(alerte, { code: 'iban-partage', niveau: 'rouge', message: 'IBAN partagé : Cet IBAN a été déclaré faux pour un autre fournisseur le 28/11/2026 : appelle avant d’accepter.' });
+    assert.ok(err.message.includes(alerte.message), 'le refus liste l’alerte');
+    assert.match(err.message, /Montre cet avertissement à la personne et attends son accord/);
+    assert.match(err.message, /l'argent peut partir chez un fraudeur/);
+    assert.equal(gestes(b).length, 0, 'rien n’est écrit');
+    // La liste des IBAN faux est lue pour CET IBAN seulement (jamais coupée par le plafond de toute la table).
+    const lecture = b.journal.find((j) => /from public\."ibans_faux"/.test(j.sql));
+    assert.match(lecture.sql, /"iban" = \$\d+/);
+    assert.ok(lecture.valeurs.includes(IBAN));
+    // Avec un motif : acceptée, l'alerte rouge part vers la base (la règle 041 la vérifie).
+    const v = service({ base: base() });
+    const r = await v.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE, motif: 'Appelé le gérant au numéro de son site' });
+    assert.equal(r.ok, true);
+    const envoyees = JSON.parse(gestes(v.base)[0].valeurs[5]);
+    assert.ok(envoyees.some((a) => a.code === 'iban-partage' && a.niveau === 'rouge'), 'iban-partage rouge envoyée');
+  });
+
+  test('A80-7 facture sans SIREN : la même alerte rouge (avant : rien) ; sans déclaration : pas de consigne en plus', async () => {
+    const err = await service({ base: base(null) }).s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
+    assert.equal(err.alertes.find((a) => a.code === 'iban-partage')?.niveau, 'rouge');
+    const d = donneesDeBase();
+    const sans = await service({ base: fausseBase({ donnees: d }) }).s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
+    assert.equal(sans.code, 'motif_obligatoire');
+    assert.doesNotMatch(sans.message, /attends son accord/);
+  });
+
+  test('A80-7 la base refuse quand même (déclaration faite entre la lecture et l’écriture) : le code et la phrase de la porte arrivent à l’assistant', async () => {
+    const e = service({ base: fausseBase({ donnees: donneesDeBase(), panne: (sql) => { if (/"decider_facture"/.test(sql)) throw Object.assign(new Error('pg'), { code: 'P0001', detail: 'iban_faux_ailleurs_non_confirme' }); return null; } }) });
+    const err = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF }).catch((x) => x);
+    assert.equal(err.code, 'iban_faux_ailleurs_non_confirme');
+    assert.match(err.message, /^Cet IBAN a été déclaré faux pour un autre fournisseur/);
+  });
+});

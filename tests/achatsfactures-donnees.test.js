@@ -6,6 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { expect, espion } from './_expect-achatsfactures.js';
 import { PREFIXE_SIRET_EXCEPTION } from '../js/modules/achatsfactures/controles.js';
 import { valeursDeFiltre, filtrer, CRITERES_VIDES } from '../js/modules/achatsfactures/logique.js';
+import { lireIbansFaux } from '../js/modules/achatscommun/ibans-faux.js';
 import {
   creerDonnees, fusionnerExtractions, rattacher, COLONNES_FACTURES, COLONNES_ANALYSES, COLONNES_CHANTIERS, COLONNES_AGENCES, COLONNES_LIGNES, PAQUET_LIGNES, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, TABLE_IBANS, TABLE_FICHES_FOURNISSEURS, COLONNES_FICHES_FOURNISSEURS, ficheDeFacture,
 } from '../js/modules/achatsfactures/donnees.js';
@@ -144,6 +145,17 @@ describe('IBAN confirmés, favoris et actions', () => {
     await ds.chargerIbansConfirmes()
     expect(supa.appels.some((a) => a.table === 'ibans_faux')).toBe(false)
     expect(supa.appels.find((a) => a.table === TABLE_IBANS).colonnes.includes('motif_revocation_type')).toBe(false)
+  })
+  test('A80 lireIbansFaux(client, iban) : la page Examiner ne lit que les déclarations de CET IBAN (filtre iban = …) ; sans IBAN : toute la table, comme avant', async () => {
+    const lignes = [{ id: 'z1', iban: 'FR7630006000011234567890189', siren: '500000021', reponse: 'Pas son compte' }]
+    const porte = fauxClient({ ibans_faux: ok(lignes) })
+    expect(await lireIbansFaux(porte.client, 'FR7630006000011234567890189')).toEqual(lignes)
+    expect(porte.appels[0].filtres).toEqual([['iban', 'eq', 'FR7630006000011234567890189']])
+    await lireIbansFaux(porte.client)
+    expect(porte.appels[1].filtres).toBe(undefined)
+    // Mêmes replis qu'avant : lecture coupée = null (jamais vert), table absente = [].
+    expect(await lireIbansFaux(fauxClient({ ibans_faux: ok([], { tronque: true }) }).client, 'FR76')).toBeNull()
+    expect(await lireIbansFaux(fauxClient({ ibans_faux: Object.assign(new Error('x'), { statut: 404, codeServeur: 'relation_inconnue' }) }).client, 'FR76')).toEqual([])
   })
   test('favoris : lister_favoris_os (chantier et entreprise seulement) et basculer_favori_os (genre et clé tels quels, renvoie l’état après)', async () => {
     const { client, rpc } = fauxClient({

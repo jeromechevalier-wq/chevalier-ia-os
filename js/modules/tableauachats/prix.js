@@ -85,8 +85,10 @@ export function groupesPrix(articles) {
 }
 export const TRI_GROUPES_DEFAUT = { cle: 'depense', sens: 'desc' }
 
-/** A87 : au-delà de cet écart entre le moins cher et le plus cher (en %), la colonne « Écart » est en rouge (décision prise seul, à confirmer par Jérôme). */
-export const SEUIL_ECART_FORT = 10
+/** A87 : à partir de cet écart entre le moins cher et le plus cher (en %), la colonne « Écart » est en rouge. 5 % : décision de Jérôme du 30/11 ; plus tard réglable par article interne (idée 19). */
+export const SEUIL_ECART_FORT = 5
+/** Vrai si l'écart (en %) doit être en rouge : SEUIL_ECART_FORT ou plus. */
+export const ecartFort = (pct) => Number.isFinite(pct) && pct >= SEUIL_ECART_FORT
 /**
  * A87 : colonnes « Moins cher », « Plus cher » et « Écart » d'une ligne, sur le DERNIER prix de chaque article. Dans un groupe, les prix sont comparés en unité de
  * l'article interne (prix_dernier_reference) ; un article sans coefficient n'entre pas dans la comparaison. Sans aucun prix en unité de référence, ou pour un article

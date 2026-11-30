@@ -14,7 +14,7 @@ import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
 import { chargement as chargementListe, etatErreur, etatVide, barreScore } from './composants.js';
-import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
+import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai, CONFIRMATION_IBAN_FAUX_AILLEURS } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { identiteEspace } from '../achatscommun/identite-espace.js';
 import { scoreConfiance } from './score.js';
@@ -24,7 +24,7 @@ import { alerteNomFournisseur, offreRouverture, offreLiaison, construireCorps, m
   offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
 import { filtrerOptions, optionsChantiers, optionsAgences, preselectionAgence, champsAgenceDepuis, decouperSurligne, libelleAgence, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
 import { AVERTISSEMENT_COURT, INFO_COMPTE, BIENTOT } from './explications.js';
-import { fenetreCourriel, fenetreControles, fenetreMotif, fenetreAgence, fenetreLiaison, fenetreChangementChantier, MESSAGE_PAR_DEFAUT } from './fenetres.js';
+import { fenetreCourriel, fenetreControles, fenetreMotif, fenetreAgence, fenetreLiaison, fenetreChangementChantier, fenetreIbanFauxAilleurs, MESSAGE_PAR_DEFAUT } from './fenetres.js';
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, DUREE_MESSAGE } from './logique.js';
@@ -35,6 +35,12 @@ const MESSAGE_INTROUVABLE = 'Cette facture est introuvable : elle a peut-être �
 const ICONE_ETAT = { ok: 'circle-check', alerte: 'triangle-alert', anomalie: 'circle-x', indisponible: 'info', sans_objet: 'minus' };
 const TEXTE_ETAT = { ok: 'Tout va bien', alerte: 'À vérifier', anomalie: 'Anomalie', indisponible: 'Non vérifié', sans_objet: 'Sans objet' };
 const messageDe = (e) => (e instanceof Error && e.message ? e.message : MESSAGE_PAR_DEFAUT);
+/** A80 (041) : la base a vu un IBAN déclaré faux ailleurs que l'écran ne montrait pas (déclaré entre-temps, ou liste illisible) : la facture est relue. */
+const CODE_IBAN_FAUX_AILLEURS = 'iban_faux_ailleurs_non_confirme';
+// A80 (relecture Fable N3) : la base refuse, mais la liste des IBAN déclarés faux n'a pas pu être lue : l'avertissement ne peut pas s'afficher, on le dit.
+export const PHRASE_RECHARGER_IBAN_FAUX = 'Les IBAN déclarés faux n’ont pas pu être lus : recharge la page pour lire l’avertissement.';
+/** A80 : l'indication du motif quand l'IBAN est déclaré faux ailleurs (question du lexique IBAN). */
+export const INDICATION_MOTIF_IBAN_FAUX = 'Qui as-tu appelé, et à quel numéro ?';
 /** A30 (29/11/2026) : après une écriture RÉUSSIE, la relecture peut encore rendre la facture d'avant (le service qui écrit a répondu « ok » avant que la lecture voie le changement).
  *  On relit alors encore, après ces délais (ms) ; si rien n'a changé, la page garde ce que le serveur a confirmé (jamais l'ancien état). */
 export const DELAIS_RELECTURE_MS = [300, 700, 1500];
@@ -161,7 +167,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       dn.listerLignes(f.id), dn.lireCourriel(f.courriel_id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : Promise.resolve([]),
       siren && iban ? dn.listerMemeIbanAilleurs(iban, siren, f.id) : Promise.resolve([]),
-      dn.listerIbansConfirmes(), dn.listerChantiers(), dn.listerAgences(), typeof dn.listerIbansFaux === 'function' ? dn.listerIbansFaux() : Promise.resolve([]),
+      dn.listerIbansConfirmes(), dn.listerChantiers(), dn.listerAgences(), typeof dn.listerIbansFaux === 'function' ? dn.listerIbansFaux(iban) : Promise.resolve([]),
       typeof dn.listerEssais === 'function' ? dn.listerEssais() : Promise.resolve(null),
       typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(f.id) : Promise.resolve(null)]);
     if (!vivant || n !== numeroLecture) return;
@@ -312,6 +318,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const champCh = champChantier(true);
     const aide = !choixAgence ? 'Choisis l’agence du fournisseur pour pouvoir accepter.' : chantierFerme ?? (choixChantier ? null : AIDE_SANS_CHANTIER);
     const doublon = controles.find((c) => c.id === 'doublon' && (c.etat === 'anomalie' || c.etat === 'alerte'));
+    const fauxAilleurs = controles.some((c) => c.confirmation === CONFIRMATION_IBAN_FAUX_AILLEURS); // A80
     remplir(zoneDecision,
       h('h2', {}, 'Ta décision'),
       listesPretes ? null : h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'listes-illisibles' } }, 'Les chantiers ou les agences n’ont pas pu être lus : tu peux refuser la facture, mais pas l’accepter pour l’instant.',
@@ -323,7 +330,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       alertes.length ? h('div', { class: 'alertes-decision', dataset: { role: 'alertes-decision' } },
         h('p', { class: 'erreur' }, `${alertes.length} point${alertes.length > 1 ? 's' : ''} d’attention : pour accepter quand même, explique pourquoi (au moins ${MOTIF_MIN} caractères).`),
         h('ul', {}, alertes.map((a) => h('li', {}, a.message))),
-        h('textarea', { class: 'champ', rows: 3, maxlength: 500, 'aria-label': 'Pourquoi acceptes-tu malgré les alertes ?', placeholder: 'Pourquoi acceptes-tu malgré les alertes ?', value: motifAccept, dataset: { champ: 'motif-acceptation' },
+        h('textarea', { class: 'champ', rows: 3, maxlength: 500, 'aria-label': 'Pourquoi acceptes-tu malgré les alertes ?', placeholder: fauxAilleurs ? INDICATION_MOTIF_IBAN_FAUX : 'Pourquoi acceptes-tu malgré les alertes ?', value: motifAccept, dataset: { champ: 'motif-acceptation' },
           oninput: (e) => { motifAccept = e.target.value; const b = zoneDecision.querySelector('[data-action="accepter"]'); if (b) b.disabled = !(listesPretes && !!choixAgence && !chantierFerme && motifValide(motifAccept) && !occupe); } })) : null,
       erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, erreurDecision) : null,
       h('div', { class: 'actions-decision' },
@@ -392,11 +399,23 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (e?.code === 'deja_traitee' && surPerimee) { quitterPerimee(messageDe(e)); return; }
     poserOccupe(false);
     erreurDecision = messageDe(e);
+    if (e?.code === CODE_IBAN_FAUX_AILLEURS) {
+      await charger(true);
+      if (vivant && d && d.faux == null) { erreurDecision = `${messageDe(e)} ${PHRASE_RECHARGER_IBAN_FAUX}`; majDecision(); }
+      return;
+    }
     if (e?.code === 'deja_traitee' || CODES_A_RECHARGER.has(e?.code) || CODES_LIAISON_PERIMEE.has(e?.code)) await charger(true); else majDecision();
   }
 
   async function accepter(controles) {
     if (occupe || !choixAgence) return;
+    // A80 (041) : IBAN déclaré faux pour un autre fournisseur : la fenêtre rouge d'abord ; « Annuler » n'envoie rien.
+    if (controles.some((c) => c.confirmation === CONFIRMATION_IBAN_FAUX_AILLEURS)) {
+      poserOccupe(true); // pendant la fenêtre : « Passer » de la pile et un 2e clic sont éteints
+      let oui = false;
+      try { oui = await fenetreIbanFauxAilleurs(); } finally { poserOccupe(false); }
+      if (!vivant || !oui) return;
+    }
     const alertes = alertesDeDecision(controles);
     let corps;
     try { corps = construireCorps(d.f.id, 'accepter', motifAccept, alertes, { etablissement_id: choixAgence.id, chantier_id: choixChantier?.id ?? null }); } catch (e) { erreurDecision = messageDe(e); majDecision(); return; }
