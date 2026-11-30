@@ -951,6 +951,8 @@ test('R15 rapprocher soi-même un article avec l’article interne refusé (case
   await expect(page.locator('[data-action="ouvrir-association"]')).toHaveText('Ajouter au groupe « Planche sapin 27 »');
   await page.locator('[data-action="ouvrir-association"]').click();
   await expect(fenetre(page)).toBeVisible();
+  // La fenêtre a fini de relire ses articles et leurs villes (a1 : Manosque) avant qu'on tape : comme une personne, jamais au milieu de la relecture.
+  await expect(fenetre(page).locator('li[data-article="a1"] .dg-lieu')).toContainText('Manosque');
   // a7 n'a pas la même unité (kg) que l'article interne (u) : le coefficient est à écrire.
   await fenetre(page).locator('li[data-article="a7"] [data-role="assoc-coef"]').fill('1');
   await expect(enregistrer(page)).toBeEnabled();
