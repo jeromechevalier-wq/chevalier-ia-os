@@ -6,7 +6,7 @@ import { COLONNES_COURRIEL } from './courriel.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from './pastilles.js';
 import { colonnesIbans, lireIbansFaux, TABLE_IBANS, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
-import { lireEssais } from '../achatscommun/essai.js';
+import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier } from './decision.js';
 import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
 
@@ -101,6 +101,8 @@ export function creerDonneesExaminer({ client, actions }) {
 
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (aucun connu : contrôle SIRET normal). */
   const listerEssais = () => lireEssais(valeur(client));
+  /** A64 : la facture est-elle une facture de test ? Map (vide si non) lue dans v_factures_test, ou null (036 pas installée, Supabase, échec : on ne sait pas). */
+  const lireTestFacture = (id) => lireFacturesTest(valeur(client), id);
 
   /** Lien temporaire (10 minutes) vers le PDF, renvoyé par la couche d'accès (adresse signée par la base). Lève une erreur si le PDF est absent ou inaccessible. */
   const lienPdf = (chemin) => valeur(client).lienPdf(DOSSIER_PDF, chemin, SECONDES_LIEN_PDF);
@@ -117,6 +119,6 @@ export function creerDonneesExaminer({ client, actions }) {
   const changerChantier = (id, ancienId, nouveauId) => valeur(actions).appelerActionMetier('changer_chantier', corpsChangementChantier(id, ancienId, nouveauId));
   const estSupabase = () => estBaseSupabase(valeur(client));
 
-  return { lireFacture, lireCourriel, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, listerEssais, lienPdf, decider, creerAgence, archiver, desarchiver, rouvrir, relier,
+  return { lireFacture, lireCourriel, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, archiver, desarchiver, rouvrir, relier,
     changerChantier, estSupabase };
 }

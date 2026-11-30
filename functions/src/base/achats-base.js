@@ -92,7 +92,8 @@ export const MESSAGE_NOM_PRIS = 'Ce nom est déjà pris par un autre article de 
 // A41 (29/11/2026) : la case « fournisseur d'essai » (champ `essai` de modifier_fournisseur, migration 027) : SEUL le compte de Jérôme, par l'écran, la coche ou la décoche.
 // Contrôle de l'IDENTITÉ de l'appelant, côté serveur, à CHAQUE appel (même règle que modifier_reglages_devis, CLAUDE.md du 09/11/2026) : un éditeur ou un lecteur d'un client,
 // le jeton n8n et tout assistant (même celui de Jérôme) sont refusés AVANT d'ouvrir la base. Liste injectée (`comptesEssai`, functions/src/index.js : COMPTES_BASE) ; vide = personne.
-export const MESSAGE_ESSAI_RESERVE = 'Seul l’administrateur peut marquer un fournisseur d’essai.';
+// A64 (30/11/2026) : un seul mot, « test » (la case s'appelle « Fournisseur de test » à l'écran ; le champ technique reste `essai`).
+export const MESSAGE_ESSAI_RESERVE = 'Seul l’administrateur peut marquer un fournisseur de test.';
 export const MESSAGE_SANS_SIREN_AGENCE = 'Ce fournisseur n\'a pas de SIREN connu : ajoute l\'agence sans SIRET.';
 export const MESSAGES_FICHES = Object.freeze({
   champ_non_modifiable: [409, MESSAGE_CLE_FIGEE],
@@ -122,6 +123,13 @@ export const MESSAGE_AGENCE_NON_CREEE = 'Cette agence n’a pas pu être créée
 /** A66 (034) : le chantier d'une facture a changé depuis la lecture de l'appelant (jamais de mention d'un bouton : l'assistant le lit aussi). */
 export const MESSAGE_CHANTIER_A_CHANGE = 'Le chantier de cette facture a changé entre-temps : relis la facture avant de la déplacer.';
 export const MESSAGE_ANCIEN_CHANTIER_OBLIGATOIRE = 'Indique le chantier actuel de la facture, lu juste avant de la déplacer.';
+/** A64 (036) : la facture d'un fournisseur de test reste une facture de test (aucune mention d'un bouton : l'assistant le lit aussi). */
+export const MESSAGE_TEST_PAR_FOURNISSEUR = 'Cette facture est celle d\'un fournisseur de test : elle reste une facture de test.';
+export const MESSAGE_TEST_RESERVE = 'Une facture se marque « test » seulement par son menu.';
+export const MESSAGES_TEST = Object.freeze({
+  test_par_fournisseur: [409, MESSAGE_TEST_PAR_FOURNISSEUR],
+  test_reserve: [403, MESSAGE_TEST_RESERVE],
+});
 export const MESSAGES_GESTES = Object.freeze({
   deja_traitee: [409, MESSAGE_DEJA_TRAITEE],
   doublon_deja_acceptee: [409, MESSAGE_DOUBLON_ACCEPTEE],
@@ -340,6 +348,9 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ article_fournisseur_id: 'uuid', article_reference_id: 'uuid', coefficient: 'coefficient' }),
     args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id, p_article_reference_id: d.article_reference_id, p_coefficient: d.coefficient }),
   }),
+  // A64 (036) : marquer ou démarquer une facture de TEST (elle ne compte dans aucun chiffre). Une personne seulement (écran ou assistant), jamais n8n ; une seule fonction.
+  marquer_test_facture: Object.freeze({ fonction: 'marquer_test_facture', personne: true, cles: Object.freeze({ facture_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_test: true }) }),
+  demarquer_test_facture: Object.freeze({ fonction: 'marquer_test_facture', personne: true, cles: Object.freeze({ facture_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_test: false }) }),
 });
 /** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null ; A41 : `essai` est un booléen (vrai ou faux, rien d'autre).
  *  La base refait le contrôle (champs permis, longueurs). */
@@ -401,6 +412,7 @@ export const DETAILS_REFUS = Object.freeze({
   ...MESSAGES_FICHES,
   ...MESSAGES_GESTES,
   ...MESSAGES_CREATION,
+  ...MESSAGES_TEST, // A64 (036)
 });
 /** Refus propres à une action (même code, autre phrase) : un fournisseur sans SIREN ne veut pas dire la même chose pour un IBAN et pour une agence. */
 const DETAILS_PAR_ACTION = Object.freeze({

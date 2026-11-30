@@ -10,7 +10,7 @@ import { expect } from './_expect-achatsfactures.js';
 import { calculerPastilles, niveauPastille } from '../js/modules/achatsfactures/pastilles.js';
 import { controlerFacture, controleSiret, controleAdresseEnvoi, controleDestinataire, factureDeFournisseurEssai, synthese, PHRASE_SIRET_ESSAI, PHRASE_ADRESSE_SANS_OBJET } from '../js/modules/achatsfactures/controles.js';
 import { scoreConfiance } from '../js/modules/achatsfactures/score.js';
-import { lireEssais, estEssai, LIBELLE_ESSAI, COLONNES_ESSAI } from '../js/modules/achatscommun/essai.js';
+import { lireEssais, estEssai, LIBELLE_CASE_ESSAI, COLONNES_ESSAI } from '../js/modules/achatscommun/essai.js';
 import { rangerIdentite, identiteEspace } from '../js/modules/achatscommun/identite-espace.js';
 import { remplirComptesMaison, viderComptesMaison } from '../js/os/comptes-maison.js';
 import { IDENT, listeComplete, nombreLignes } from './_donnees-achatsfactures.js';
@@ -72,9 +72,9 @@ describe('A41-1 une facture d’essai complète atteint 85 avec 9 contrôles ver
   });
 });
 
-describe('A41-2 qui porte l’étiquette ESSAI', () => {
+describe('A41-2 qui porte l’étiquette [TEST] (A64)', () => {
   test('A41-2 estEssai et factureDeFournisseurEssai : par l’identifiant ou le SIREN ; rien sans liste', () => {
-    expect(LIBELLE_ESSAI).toBe('ESSAI');
+    expect(LIBELLE_CASE_ESSAI).toBe('Fournisseur de test'); // A64 : un seul mot à l'écran, « test »
     expect(estEssai(ESSAIS, { id: 'four-essai' })).toBe(true);
     expect(estEssai(ESSAIS, { siren: SIREN_A12 })).toBe(true);
     expect(estEssai(ESSAIS, { siren: '500000005' })).toBe(false);

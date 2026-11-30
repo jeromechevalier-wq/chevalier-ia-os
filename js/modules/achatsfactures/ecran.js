@@ -7,6 +7,8 @@
 // Vue table (A39, règles validées le 29/11/2026) : une fiche = une table ; chaque colonne se filtre selon son type dans la fenêtre « Filtres » (un groupe par colonne,
 // dans l'ordre des colonnes ; types communs de js/os/filtres-colonnes.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand
 // la colonne est filtrée) ; chaque colonne se trie ; la ligne ouvre la facture. Le Kanban et la Liste ont les mêmes filtres.
+// A64 (30/11/2026, décision du titulaire) : les factures de TEST (vue v_factures_test, migration 036) : étiquette [TEST] orange, menu « Marquer comme test » / « Ce n'est plus un test »,
+// filtre « Tests », 2e ligne des têtes de colonnes ; « + Facture » en mode test marque la nouvelle facture. Sans la vue (036 pas installée, Supabase) : ni menu ni filtre.
 import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
@@ -20,15 +22,15 @@ import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe, entonnoir
 import { creerMagasinFavoris, favorisDeListe, clesParNom, cleEntreprise, ordonnerAvecFavoris, GENRE_CHANTIER, GENRE_ENTREPRISE } from './favoris.js';
 import { facturesCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
 import { calculerPastilles, PASTILLE_INCONNUE } from './pastilles.js';
-import { factureDeFournisseurEssai } from './controles.js';
-import { etiquetteEssai } from '../achatscommun/essai.js';
+import { etiquetteTest } from '../achatscommun/essai.js';
+import { modeTestAllume } from '../../os/mode-test.js';
 import { identiteEspace } from '../achatscommun/identite-espace.js';
 import { boutonEtoile, selecteurTri, boutonFiltres, etatVide, etatErreur, chargement, telechargerTexte, pastilleControles, etiquetteAvoir } from './composants.js';
 import {
   CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, SANS_CHANTIER, SANS_FOURNISSEUR, STATUTS, VUES,
   actionArchivage, archiverPuisRelire, annulerArchivage, colonneFiltree, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue,
   nomChantier, nomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, selonVue, texteCompteur, texteTete, texteTri, textesArchivage,
-  totaux, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS,
+  totauxAvecTests, texteTeteTests, OPTIONS_FILTRE_TESTS, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS,
   MESSAGE_ERREUR_PAR_DEFAUT,
 } from './logique.js';
 
@@ -36,6 +38,12 @@ export const TITRE = 'Factures';
 export const AIDE = 'Les factures de l’espace, lues dans la base.';
 const MESSAGE_LECTURE = 'Impossible de charger les factures. Vérifie ta connexion, puis réessaie.';
 const MESSAGE_VIDE = 'Aucune facture pour l’instant. Elles arrivent par e-mail.';
+// A64 : les factures de test (mots validés le 30/11/2026).
+export const PHRASE_TEST_PAR_FOURNISSEUR = 'Facture d’un fournisseur de test : décoche « Fournisseur de test » sur sa fiche.';
+export const TEXTE_CONFIRMER_TEST = 'Cette facture ne comptera plus dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
+export const TEXTE_CONFIRMER_PLUS_TEST = 'Cette facture comptera de nouveau dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
+export const MESSAGE_AJOUT_TEST = 'Facture de test ajoutée : elle est dans « À valider »';
+export const MESSAGE_AJOUT_TEST_IMPOSSIBLE = 'Facture ajoutée, mais pas marquée test : cette base ne sait pas encore le faire.';
 const ICONES_ETAT = { 'non-regle': 'link', reconnexion: 'triangle-alert', illisible: 'triangle-alert' };
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const CLASSE_TON = { attention: 'badge-attention', retard: 'badge-retard', neutre: '' };
@@ -63,7 +71,7 @@ export function dessinerEtatAcces(zone, etat, relancer) {
  * `groupe` : colonne sur laquelle ouvrir la fenêtre (clic sur l'entonnoir de son en-tête). La recherche garde son propre champ.
  * Renvoie les nouveaux critères, ou null si on ferme sans choisir. Les étoiles se mettent à jour pendant que la fenêtre est ouverte (le magasin des favoris prévient).
  */
-async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null) {
+async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null, testsLus = false) {
   let brouillon = { ...CRITERES_VIDES, ...criteres, fournisseurs: [...criteres.fournisseurs], chantiers: [...criteres.chantiers], statuts: [...(criteres.statuts ?? [])] };
   const erreurFavori = h('p', { class: 'erreur favori-erreur', role: 'alert', hidden: true });
   // Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre. 8 valeurs ou moins : cases en ligne ; plus de 8 : liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
@@ -117,7 +125,11 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null)
     groupeIntervalle({ type: 'montant', cle: 'montant', libelle: 'Montant TTC', de: brouillon.montantDe, a: brouillon.montantA, cles: { de: 'montantDe', a: 'montantA' }, surChange: ({ de, a }) => { brouillon = { ...brouillon, montantDe: de, montantA: a }; } }),
     statuts,
     groupeIntervalle({ type: 'date', cle: 'decision', libelle: 'Décidée le', de: brouillon.decideeDu, a: brouillon.decideeAu, cles: { de: 'decideeDu', a: 'decideeAu' }, surChange: ({ de, a }) => { brouillon = { ...brouillon, decideeDu: de, decideeAu: a }; } }),
-    groupeOuiNon({ cle: 'controles', libelle: 'Contrôles : un point signalé', valeur: brouillon.controles, surChange: champ('controles') }));
+    groupeOuiNon({ cle: 'controles', libelle: 'Contrôles : un point signalé', valeur: brouillon.controles, surChange: champ('controles') }),
+    // A64 : dernier groupe, « Tests » (mêmes mots que les fiches du mode test) ; absent quand la base ne connaît pas les factures de test.
+    testsLus ? h('label', { class: 'bloc-champ', dataset: { groupe: 'tests', filtre: 'tests' } }, h('span', { class: 'etiquette' }, 'Tests'),
+      h('select', { class: 'champ', dataset: { cle: 'tests' }, onchange: (e) => { brouillon = { ...brouillon, tests: e.target.value === 'inclure' ? '' : e.target.value }; } },
+        OPTIONS_FILTRE_TESTS.map((o) => h('option', { value: o.valeur, selected: (brouillon.tests || 'inclure') === o.valeur }, o.libelle)))) : null);
   const arreter = magasin.abonner(() => { fournisseurs.dessiner(); chantiers.dessiner(); const e = magasin.lireErreur(); erreurFavori.textContent = e?.message ?? ''; erreurFavori.hidden = !e; });
   const r = await dialogue({
     titre: 'Filtres', classe: 'dialogue-formulaire dialogue-filtres', contenu: corps,
@@ -139,7 +151,8 @@ export function rendreEcran(conteneur) {
   let complete = true;
   let analysesLues = true;
   let pastilles = {}; // identifiant de facture -> pastille de contrôles
-  let essais = null; // A41 : fournisseurs d'essai ({ ids, sirens }) ou null
+  let essais = null; // A41 : fournisseurs de test ({ ids, sirens }) ou null (contrôle SIRET)
+  let testsLus = false; // A64 : la vue des factures de test (036) a été lue : menu « Marquer comme test » et filtre « Tests »
   let favorisDispo = false;
   let lecture = 'chargement'; // chargement | ok | erreur
   let messageLecture = '';
@@ -207,9 +220,11 @@ export function rendreEcran(conteneur) {
       typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null)]);
     if (!vivant || numero !== numeroLecture) return;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
+    testsLus = lue.testsLus === true;
+    if (!testsLus && criteres.tests) criteres = { ...criteres, tests: '' }; // filtre impossible sans la vue : jamais de liste vidée par un filtre invisible
     lecture = 'ok'; peutEtreAncienne = false;
     essais = es.status === 'fulfilled' ? es.value : null;
-    // A41 : l'identité de l'espace (réglages de la maison) pour le contrôle « Destinataire » ; les fournisseurs d'essai pour le contrôle SIRET.
+    // A41 : l'identité de l'espace (réglages de la maison) pour le contrôle « Destinataire » ; les fournisseurs de test pour le contrôle SIRET.
     pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, ib.status === 'fulfilled' ? ib.value : null, identiteEspace(), fx.status === 'fulfilled' ? fx.value : null, essais);
     favorisDispo = fa.status === 'fulfilled';
     if (favorisDispo) favoris.charger(fa.value);
@@ -229,6 +244,7 @@ export function rendreEcran(conteneur) {
         e.stopPropagation();
         ouvrirMenu(e.currentTarget, [
           { libelle: 'Examiner', icone: 'file-text', action: () => ouvrirExaminer(f) },
+          ...entreesTest(f),
           ...(archivage ? [{ libelle: archivage === 'archiver' ? 'Archiver' : 'Désarchiver', icone: archivage === 'archiver' ? 'archive' : 'archive-restore', action: () => archiver(f) }] : []),
         ]);
       },
@@ -236,9 +252,21 @@ export function rendreEcran(conteneur) {
     }, icone('ellipsis', { taille: 16 }));
   }
 
+  /**
+   * A64 : entrées « Marquer comme test » / « Ce n'est plus un test » du menu « … » (avant « Archiver »), seulement quand la vue des factures de test est lue.
+   * Facture d'un fournisseur de test : « Ce n'est plus un test » grisé (jamais caché), avec la raison en infobulle et en ligne grise dessous.
+   */
+  function entreesTest(f) {
+    if (!testsLus) return [];
+    if (f.test && f.testParFournisseur) {
+      return [{ libelle: 'Ce n’est plus un test', icone: 'tag', desactive: true, titreInfo: PHRASE_TEST_PAR_FOURNISSEUR, action: () => {} }, { texte: PHRASE_TEST_PAR_FOURNISSEUR }];
+    }
+    return [{ libelle: f.test ? 'Ce n’est plus un test' : 'Marquer comme test', icone: 'tag', action: () => basculerTest(f) }];
+  }
+
   const pastilleDe = (f) => pastilleControles(pastilles[f.id] ?? PASTILLE_INCONNUE);
-  /** A41 : l'étiquette ESSAI d'une facture d'un fournisseur d'essai (rien sinon). */
-  const essaiDe = (f) => (factureDeFournisseurEssai(f, essais) ? etiquetteEssai() : null);
+  /** A64 : l'étiquette [TEST] d'une facture de test (marquée, ou d'un fournisseur de test) ; rien sinon. */
+  const essaiDe = (f) => (f.test === true ? etiquetteTest() : null);
 
   function carte(f) {
     const nom = f.fournisseur?.trim() || null;
@@ -265,8 +293,15 @@ export function rendreEcran(conteneur) {
     const vide = (s) => (cacheeParStatut(s.id)
       ? h('p', { class: 'colonne-vide', dataset: { role: 'cachee-par-statut' } }, 'Cachées par le filtre Statut.')
       : h('p', { class: 'colonne-vide' }, `Aucune facture ${LIBELLE_STATUT[s.id].toLowerCase()}.`));
+    // A64 (règle de la PR 541) : 1re ligne sans les tests ; 2e ligne « 2 factures [TEST] · 100,00 € » seulement s'il y en a.
+    const tete = (s) => {
+      const t = totauxAvecTests(groupes[s.id]);
+      const lt = t.tests ? texteTeteTests(t.tests) : null;
+      return h('header', { class: 'colonne-tete' }, h('h2', {}, s.titre), h('span', { class: 'colonne-totaux' }, texteTete(t.principal)),
+        lt ? h('span', { class: 'colonne-totaux-tests', dataset: { role: 'totaux-tests' } }, `${lt.nombre} `, etiquetteTest(), lt.montant ? ` · ${lt.montant}` : '') : null);
+    };
     return h('div', { class: 'kanban' }, STATUTS.map((s) => h('section', { class: 'colonne', dataset: { colonne: s.id }, 'aria-label': s.titre, style: { '--couleur': s.couleur } },
-      h('header', { class: 'colonne-tete' }, h('h2', {}, s.titre), h('span', { class: 'colonne-totaux' }, texteTete(totaux(groupes[s.id])))),
+      tete(s),
       h('div', { class: 'colonne-corps' }, groupes[s.id].length === 0 ? vide(s) : groupes[s.id].map(carte)))));
   }
 
@@ -360,7 +395,7 @@ export function rendreEcran(conteneur) {
       fournisseur: clesParNom(dansLaVue.map((f) => ({ nom: nomFiltreFournisseur(f), cle: cleEntreprise(f.etablissements_fournisseur?.siret, f.fournisseur_siren) }))),
     };
     const listes = { chantier: favorisDeListe(GENRE_CHANTIER, cles.chantier, favoris), fournisseur: favorisDeListe(GENRE_ENTREPRISE, cles.fournisseur, favoris) };
-    const r = await fenetreFiltres(criteres, valeursDeFiltre(dansLaVue), listes, favoris, typeof groupe === 'string' ? groupe : null);
+    const r = await fenetreFiltres(criteres, valeursDeFiltre(dansLaVue), listes, favoris, typeof groupe === 'string' ? groupe : null, testsLus);
     if (r && vivant) { criteres = r; rendre(); }
   }
 
@@ -398,14 +433,41 @@ export function rendreEcran(conteneur) {
     } } });
   }
 
+  /**
+   * A64 : marquer ou démarquer une facture de test, par la porte. Facture acceptée : une fenêtre de confirmation d'abord (elle sort ou rentre dans les chiffres).
+   * Refus ou panne : le message dit à l'endroit habituel des erreurs, la liste est relue.
+   */
+  async function basculerTest(f) {
+    if (occupe) return;
+    const voulu = f.test !== true;
+    montrerErreurAction(null);
+    if (f.statut === 'acceptee') {
+      const ok = await confirmer(voulu ? 'Marquer comme test ?' : 'Ce n’est plus un test ?', voulu ? TEXTE_CONFIRMER_TEST : TEXTE_CONFIRMER_PLUS_TEST,
+        { libelleOk: voulu ? 'Marquer comme test' : 'Ce n’est plus un test' });
+      if (!ok || !vivant) return;
+    }
+    occupe = true; rendre();
+    try { await donnees().marquerTest(f.id, voulu); } catch (e) {
+      montrerErreurAction(e instanceof Error && e.message ? e.message : MESSAGE_ERREUR_PAR_DEFAUT); occupe = false; await charger(true); return;
+    }
+    occupe = false; await charger(true);
+    if (vivant) { toast(voulu ? 'Facture marquée « test »' : 'Ce n’est plus une facture de test', { duree: DUREE_MESSAGE }); refocaliser(f.id, 'menu-facture'); }
+  }
+
   /** « + Facture » : fenêtre d'envoi d'un PDF ; la facture arrive « À valider » après lecture. Le message du serveur reste dans la fenêtre si l'envoi échoue. */
   async function ajouterFacture() {
     if (occupe) return;
     const r = await fenetreAjout({ actions: actionsBase(), lireFiche: (id) => donnees().lireFicheAjoutee(id) });
     if (!vivant || !r?.ok) return;
+    // A64 : mode test allumé + facture NOUVELLE (jamais une facture déjà connue) : elle est marquée « test » avant la relecture de la liste.
+    let test = null; // null : pas en mode test ; true : marquée ; false : pas marquée (base qui ne sait pas le faire, refus)
+    if (!r.resultat.dejaConnue && modeTestAllume() && r.resultat.factureId) {
+      try { await donnees().marquerTest(r.resultat.factureId, true); test = true; } catch (e) { console.warn('Facture de test : marquage impossible', e?.code ?? e?.message); test = false; }
+    }
     // Nouveau scan d'une facture « à valider » déjà connue : succès distinct (lecture mise à jour) ; la liste est rechargée dans les deux cas.
     const message = r.resultat.dejaConnue ? MESSAGE_DEJA_CONNUE
-      : r.resultat.lectureReussie ? 'Facture ajoutée : elle est dans « À valider »' : 'Facture ajoutée : la lecture automatique est à compléter';
+      : test === true ? MESSAGE_AJOUT_TEST : test === false ? MESSAGE_AJOUT_TEST_IMPOSSIBLE
+        : r.resultat.lectureReussie ? 'Facture ajoutée : elle est dans « À valider »' : 'Facture ajoutée : la lecture automatique est à compléter';
     toast(message, { duree: DUREE_MESSAGE });
     await charger(true);
   }
