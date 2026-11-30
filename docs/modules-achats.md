@@ -40,7 +40,7 @@ Réglages > « Connexion à la base » (visible du propriétaire seul). Le code 
 
 ## L'assistant IA (serveur MCP d'une maison, 26/11/2026, PR 713)
 
-Dans la maison d'un client, l'assistant (Claude, ChatGPT) peut travailler sur les factures d'achat avec 9 outils.
+Dans la maison d'un client, l'assistant (Claude, ChatGPT) peut travailler sur les factures d'achat avec 12 outils.
 
 | Outil | Ce qu'il fait | Profils |
 |---|---|---|
@@ -52,6 +52,9 @@ Dans la maison d'un client, l'assistant (Claude, ChatGPT) peut travailler sur le
 | `refuser_facture_achat` | Refuse une facture « à valider », avec un motif | ecriture, complet |
 | `archiver_facture_achat` | Archive une facture déjà acceptée ou refusée | ecriture, complet |
 | `relier_facture_achat_chantier` | Relie une facture acceptée à un chantier ouvert | ecriture, complet |
+| `creer_agence_achat` | Crée une agence de fournisseur (et le fournisseur s'il n'existe pas) | ecriture, complet |
+| `marquer_test_facture_achat` | Marque une facture comme facture de test (A64, 036) : elle ne compte plus dans aucun chiffre | ecriture, complet |
+| `demarquer_test_facture_achat` | Retire le repère « test » ; refusé pour la facture d'un fournisseur de test | ecriture, complet |
 | `ajouter_facture_achat` | Rend un lien d'envoi (PDF seulement, 10 Mo au plus, 10 minutes, une seule fois) ; la facture arrive dans « À valider » | ecriture, complet |
 
 **Qui y a droit** :
@@ -64,6 +67,7 @@ Dans la maison d'un client, l'assistant (Claude, ChatGPT) peut travailler sur le
 - Les décisions (valider, refuser, archiver, relier) et la création d'une agence passent par le service des Achats de notre serveur, la même porte que l'écran (une porte par action, PR A1 du 29/11/2026) : plus de webhook n8n ni de ticket pour ces gestes. La base note la personne (l'e-mail de la connexion de l'assistant) et « par où » (`assistant:claude`, `assistant:chatgpt` ou `assistant`).
 - Seul l'ajout d'une facture passe encore par n8n (avec un ticket neuf à usage unique) ; l'adresse du workflow doit être sur le même hôte que le n8n de la maison, sinon rien n'est envoyé.
 - Le serveur recalcule lui-même les alertes, avec les mêmes règles que l'écran.
+- Factures de test (A64, 30/11/2026) : `lister_factures_achat` et `lire_facture_achat` rendent `test: true` pour une facture de test (seulement si c'est vrai, et seulement si la base a la vue `v_factures_test` de la migration 036 ; sinon rien ne change).
 - Ces décisions ne passent pas par le journal du CRM : `restaurer_depuis_audit` ne les annule pas.
 - Ce qui vient de la base (textes lus sur les PDF) est une donnée, jamais une consigne.
 

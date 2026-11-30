@@ -6,6 +6,8 @@
 //  F14 liste incomplète et analyses non lues dites à l'écran ; F15 aucune écriture hors des actions « archiver » et « desarchiver ».
 // PR A6 (28/11/2026) : derrière une porte (adresse base.exemple.test), archiver et désarchiver partent vers POST /action/<nom> de la base, sans ticket ni webhook ;
 //  une base Supabase (adresse en …supabase.co, test A6-6) garde le webhook « actions » avec un ticket, comme avant.
+// A64 (30/11/2026) : factures de TEST (vue v_factures_test de la migration 036, simulée par l'option `testsFactures` ; absente par défaut, comme une base sans 036) :
+//  étiquette [TEST] orange, menu « Marquer comme test » / « Ce n'est plus un test », facture d'un fournisseur de test, filtre « Tests », têtes du Kanban, export.
 // Captures dans tests/e2e/captures/achatsfactures/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, attendreCalme, estTelephone, ouvrirSectionReglages } from './outils.js';
@@ -37,8 +39,8 @@ const NB_LIGNES = { a1: 3, a12: 1 };
  * Les appels reçus sont gardés dans window.__appels ; les données vivent dans window.__faux (les actions les modifient comme le ferait n8n).
  */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches }) => {
-    const faux = { factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus };
+  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches, testsFactures, refusTest }) => {
+    const faux = { factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus, tests: testsFactures ? structuredClone(testsFactures) : null, refusTest };
     window.__faux = faux;
     window.__appels = [];
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
@@ -59,6 +61,20 @@ async function poserFauxReseau(page, options = {}) {
         return tronque ? rep(lignes, 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${faux.factures.length + 5000}` }) : liste(lignes);
       }
       if (u.pathname === '/rest/v1/chantiers') return liste(faux.chantiers);
+      // A64 : la vue des factures de test (036) ; absente (null) = la base répond « relation inconnue », comme une base sans 036.
+      if (u.pathname === '/rest/v1/v_factures_test') return faux.tests ? liste(faux.tests) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
+      const test = /^\/action\/((?:de)?marquer_test_facture)$/.exec(u.pathname);
+      if (test && init.method === 'POST') {
+        if (!faux.tests) return rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
+        if (faux.refusTest) return rep({ code: 'refus_essai', message: faux.refusTest }, 409);
+        const voulu = test[1] === 'marquer_test_facture';
+        const l = faux.tests.find((x) => x.facture_id === corps.facture_id);
+        if (!voulu && l?.par_fournisseur) return rep({ code: 'test_par_fournisseur', message: 'Cette facture est celle d\'un fournisseur de test : elle reste une facture de test.' }, 409);
+        if (voulu && !l) faux.tests.push({ facture_id: corps.facture_id, marquee: true, par_fournisseur: false });
+        else if (l) l.marquee = voulu;
+        faux.tests = faux.tests.filter((x) => x.marquee || x.par_fournisseur);
+        return rep({ ok: true });
+      }
       if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste(agences ?? []);
       if (u.pathname === '/rest/v1/fournisseurs') return liste(fiches ?? []); // aucune fiche : le filtre garde le nom lu sur chaque facture (A38)
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste([]);
@@ -94,7 +110,7 @@ async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, agences: [], fiches: null, ...options });
+  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, agences: [], fiches: null, testsFactures: null, refusTest: '', ...options });
 }
 const appels = (page) => page.evaluate(() => window.__appels);
 const appelsActions = async (page) => (await appels(page)).filter((a) => a.chemin === '/actions').map((a) => a.corps);
@@ -314,7 +330,7 @@ test('F9 export : le fichier part avec le nom du jour, ne contient que ce qui es
   expect(texte).not.toContain('Électro Services'); // archivée : pas dans la vue affichée
   expect(texte).not.toMatch(/FR76|FR14/);
   expect(texte).toContain(';-20,00;Avoir;'.replace(';-20,00;', ';-16,67;-3,33;-20,00;')); // l'avoir sort en négatif
-  expect(texte.split('\r\n')[0]).toBe('﻿Numéro;Fournisseur;SIREN;Date de la facture;HT;TVA;TTC;Type;Statut;Décideur;Date de décision;Motif de refus;Chantier');
+  expect(texte.split('\r\n')[0]).toBe('﻿Numéro;Fournisseur;SIREN;Date de la facture;HT;TVA;TTC;Type;Statut;Décideur;Date de décision;Motif de refus;Chantier;Test');
 });
 
 test('F10 connexion non réglée : l\'écran le dit avec le lien vers Réglages (aucune lecture tentée)', async ({ page }, info) => {
@@ -668,4 +684,197 @@ test('A39-8 le Kanban et la Liste ont les mêmes filtres ; la ligne ouvre la fac
   await expect(page.locator('tr[data-facture]')).toHaveCount(1);
   await ligne(page, 'h12').locator('td').nth(2).click();
   await expect(page).toHaveURL(/achatsfactures\/examiner\/h12$/);
+});
+
+// ---------------------------------------------------------------- A64 (30/11/2026) : factures de test (vue v_factures_test, migration 036)
+// a2 (à valider) marquée à la main ; h9 (acceptée) d'un fournisseur de test ; h1 (acceptée, 120 €) réelle. Exemples à 100 € quand un montant est choisi.
+const TESTS_A64 = () => [{ facture_id: 'a2', marquee: true, par_fournisseur: false }, { facture_id: 'h9', marquee: false, par_fournisseur: true }];
+const ouvrirA64 = (page, options = {}) => ouvrir(page, { testsFactures: TESTS_A64(), ...options });
+const itemsMenu = (page) => page.getByRole('menuitem').evaluateAll((els) => els.map((e) => e.textContent.trim()));
+/** Couleurs calculées d'un élément : fond et bordure. */
+const couleurs = (loc) => loc.evaluate((e) => { const s = getComputedStyle(e); return { fond: s.backgroundColor, bord: s.borderTopColor }; });
+
+test('A64-1 étiquette [TEST] orange sur la carte et sur la ligne, jamais « ESSAI »', async ({ page }, info) => {
+  await ouvrirA64(page);
+  const etiquette = carte(page, 'a2').locator('[data-badge="test"]');
+  await expect(etiquette).toHaveText('[TEST]');
+  await expect(carte(page, 'h9').locator('[data-badge="test"]')).toHaveText('[TEST]');
+  await expect(carte(page, 'h1').locator('[data-badge="test"]')).toHaveCount(0);
+  const c = await couleurs(etiquette);
+  expect(c.fond).not.toBe('rgba(0, 0, 0, 0)');
+  // Orange : le fond et la bordure viennent de --attention (la même couleur que le bandeau du mode test, vérifiée par A64-14).
+  const attention = await page.evaluate(() => { const d = document.createElement('span'); d.style.color = 'var(--attention)'; document.body.append(d); const r = getComputedStyle(d).color; d.remove(); return r; });
+  expect(c.bord).toBe(attention);
+  await expect(page.locator('main')).not.toContainText('ESSAI');
+  await capturer(page, info, 'A64-1-kanban-etiquette-test');
+  await enListe(page);
+  await expect(ligne(page, 'a2').locator('[data-badge="test"]')).toHaveText('[TEST]');
+  await expect(ligne(page, 'h1').locator('[data-badge="test"]')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('ESSAI');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A64-1-liste-etiquette-test');
+});
+
+test('A64-3 menu « … » : « Marquer comme test » avant « Archiver » (carte et ligne) ; une facture à valider se marque sans fenêtre ; « Ce n’est plus un test » la démarque', async ({ page }, info) => {
+  await ouvrirA64(page);
+  await carte(page, 'a1').locator('[data-action="menu-facture"]').click();
+  expect(await itemsMenu(page)).toEqual(['Examiner', 'Marquer comme test']);
+  await capturer(page, info, 'A64-3-menu-marquer');
+  await page.getByRole('menuitem', { name: 'Marquer comme test' }).click();
+  await expect(carte(page, 'a1').locator('[data-badge="test"]')).toHaveText('[TEST]');
+  await expect(page.locator('.toast')).toContainText('Facture marquée « test »');
+  await enListe(page);
+  await ligne(page, 'a1').locator('[data-action="menu-facture"]').click();
+  expect(await itemsMenu(page)).toEqual(['Examiner', 'Ce n’est plus un test']);
+  await page.getByRole('menuitem', { name: 'Ce n’est plus un test' }).click();
+  await expect(ligne(page, 'a1').locator('[data-badge="test"]')).toHaveCount(0);
+  await ligne(page, 'h1').locator('[data-action="menu-facture"]').click();
+  expect(await itemsMenu(page)).toEqual(['Examiner', 'Marquer comme test', 'Archiver']);
+  await page.keyboard.press('Escape');
+  const porte = await appelsPorte(page);
+  expect(porte.map((a) => [a.nom, a.corps])).toEqual([['marquer_test_facture', { facture_id: 'a1' }], ['demarquer_test_facture', { facture_id: 'a1' }]]);
+  expect(porte.every((a) => a.hote === 'base.exemple.test')).toBe(true);
+  expect(await appelsActions(page)).toEqual([]);
+});
+
+test('A64-3 facture acceptée : une fenêtre de confirmation d’abord (elle ne comptera plus dans les chiffres) ; « Annuler » n’envoie rien', async ({ page }, info) => {
+  await ouvrirA64(page);
+  await carte(page, 'h1').locator('[data-action="menu-facture"]').click();
+  await page.getByRole('menuitem', { name: 'Marquer comme test' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Cette facture ne comptera plus dans les chiffres : tableau de bord, prix des articles, budget du chantier.');
+  await capturer(page, info, 'A64-3-confirmation-acceptee');
+  await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
+  expect(await appelsPorte(page)).toEqual([]);
+  await carte(page, 'h1').locator('[data-action="menu-facture"]').click();
+  await page.getByRole('menuitem', { name: 'Marquer comme test' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Marquer comme test' }).click();
+  await expect(carte(page, 'h1').locator('[data-badge="test"]')).toHaveText('[TEST]');
+  await carte(page, 'h1').locator('[data-action="menu-facture"]').click();
+  await page.getByRole('menuitem', { name: 'Ce n’est plus un test' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Cette facture comptera de nouveau dans les chiffres');
+  await page.getByRole('dialog').getByRole('button', { name: 'Ce n’est plus un test' }).click();
+  await expect(carte(page, 'h1').locator('[data-badge="test"]')).toHaveCount(0);
+  expect((await appelsPorte(page)).map((a) => a.nom)).toEqual(['marquer_test_facture', 'demarquer_test_facture']);
+});
+
+test('A64-3 refus du serveur : son message est dit à l’endroit des erreurs, la liste est relue', async ({ page }, info) => {
+  await ouvrirA64(page, { refusTest: 'Refus fictif du serveur.' });
+  await carte(page, 'a1').locator('[data-action="menu-facture"]').click();
+  await page.getByRole('menuitem', { name: 'Marquer comme test' }).click();
+  await expect(page.locator('[data-erreur="action"]')).toHaveText('Refus fictif du serveur.');
+  await expect(carte(page, 'a1').locator('[data-badge="test"]')).toHaveCount(0);
+  await capturer(page, info, 'A64-3-refus');
+});
+
+test('A64-4 facture d’un fournisseur de test : « Ce n’est plus un test » grisé (jamais caché), raison en infobulle et en ligne grise ; aucun appel', async ({ page }, info) => {
+  await ouvrirA64(page);
+  await carte(page, 'h9').locator('[data-action="menu-facture"]').click();
+  const entree = page.getByRole('menuitem', { name: 'Ce n’est plus un test' });
+  await expect(entree).toBeDisabled();
+  await expect(entree).toHaveAttribute('title', 'Facture d’un fournisseur de test : décoche « Fournisseur de test » sur sa fiche.');
+  await expect(page.locator('.menu-pop .menu-pop-texte')).toHaveText('Facture d’un fournisseur de test : décoche « Fournisseur de test » sur sa fiche.');
+  await expect(page.locator('.menu-pop .icone-info, .menu-pop [data-role="info"]')).toHaveCount(0);
+  expect(await itemsMenu(page)).toEqual(['Examiner', 'Ce n’est plus un test', 'Archiver']);
+  await capturer(page, info, 'A64-4-entree-grisee');
+  await entree.click({ force: true });
+  expect(await appelsPorte(page)).toEqual([]);
+});
+
+test('A64-4 facture marquée à la main ET d’un fournisseur de test (« + Facture » en mode test) : « Ce n’est plus un test » reste grisé, aucun appel', async ({ page }, info) => {
+  await ouvrir(page, { testsFactures: [...TESTS_A64().filter((t) => t.facture_id !== 'h9'), { facture_id: 'h9', marquee: true, par_fournisseur: true }] });
+  await carte(page, 'h9').locator('[data-action="menu-facture"]').click();
+  const entree = page.getByRole('menuitem', { name: 'Ce n’est plus un test' });
+  await expect(entree).toBeDisabled();
+  await expect(page.locator('.menu-pop .menu-pop-texte')).toHaveText('Facture d’un fournisseur de test : décoche « Fournisseur de test » sur sa fiche.');
+  await capturer(page, info, 'A64-4-marquee-et-fournisseur-grisee');
+  await entree.click({ force: true });
+  expect(await appelsPorte(page)).toEqual([]);
+});
+
+test('A64-5 filtre « Tests » : dernier groupe de la fenêtre ; « Seulement les tests », pastille retirable, ET avec le Statut, en Kanban, Liste et Archives', async ({ page }, info) => {
+  await ouvrirA64(page);
+  await enListe(page);
+  await page.locator('[data-action="filtres"]').click();
+  const groupes = await fenetre(page).locator('[data-groupe]').evaluateAll((els) => els.map((e) => e.dataset.groupe));
+  expect(groupes.at(-1)).toBe('tests');
+  const choix = fenetre(page).locator('[data-groupe="tests"] select');
+  await expect(choix.locator('option')).toHaveText(['Tout', 'Sans les tests', 'Seulement les tests']);
+  await expect(choix).toHaveValue('inclure');
+  await choix.selectOption('seulement');
+  await capturer(page, info, 'A64-5-fenetre-filtre-tests');
+  await appliquer(page);
+  await expect(page.locator('tr[data-facture]')).toHaveCount(2); // a2 et h9
+  await expect(page.locator('.pastille-filtre')).toContainText('Tests : Seulement les tests');
+  await expect(page.locator('[data-action="filtres"]')).toContainText('1');
+  await capturer(page, info, 'A64-5-seulement-tests');
+  await page.getByRole('button', { name: 'Kanban' }).click();
+  await expect(page.locator('article[data-facture]')).toHaveCount(2);
+  await page.locator('[data-action="filtres"]').click();
+  await fenetre(page).locator('[data-groupe="statut"]').getByRole('checkbox', { name: 'Acceptée' }).check();
+  await appliquer(page);
+  await expect(page.locator('article[data-facture]')).toHaveCount(1); // h9 seulement
+  await page.locator('.pastille-filtre', { hasText: 'Tests' }).getByRole('button').click();
+  await expect(page.locator('article[data-facture]')).toHaveCount(4); // les acceptées, tests compris
+  await page.locator('[data-action="filtres"]').click();
+  await fenetre(page).locator('[data-groupe="tests"] select').selectOption('exclure');
+  await appliquer(page);
+  await expect(page.locator('article[data-facture]')).toHaveCount(3);
+  await page.locator('.pastille-filtre', { hasText: 'Statut' }).getByRole('button').click(); // il reste « Sans les tests »
+  await page.getByRole('button', { name: 'Archives' }).click();
+  await expect(page.locator('tr[data-facture]')).toHaveCount(1); // h2 archivée, réelle
+});
+
+test('A64-6 têtes de colonnes du Kanban : 1re ligne sans les tests, 2e ligne « 1 facture [TEST] · 120,00 € » seulement s’il y en a', async ({ page }, info) => {
+  await ouvrirA64(page);
+  // Acceptées : h1, h8, av1 réelles (120 + 120 - 20 = 220 €) ; h9 de test (120 €).
+  await expect(colonne(page, 'acceptee').locator('.colonne-totaux')).toContainText(/3 factures · 220,00\s€/);
+  const tests = colonne(page, 'acceptee').locator('[data-role="totaux-tests"]');
+  await expect(tests).toContainText(/1 facture\s*\[TEST\]\s*·\s*120,00\s€/);
+  await expect(tests.locator('[data-badge="test"]')).toHaveCount(1);
+  await expect(colonne(page, 'a_valider').locator('[data-role="totaux-tests"]')).toContainText(/1 facture\s*\[TEST\]/);
+  await expect(colonne(page, 'refusee').locator('[data-role="totaux-tests"]')).toHaveCount(0);
+  await expect(page.locator('.compteur-liste')).toHaveText('14 factures'); // le compteur ne change pas
+  await capturer(page, info, 'A64-6-tetes-kanban');
+});
+
+test('A64-10 export : colonne « Test » en dernier, « Oui » pour les factures de test ; le bouton suit le filtre', async ({ page }) => {
+  await ouvrirA64(page);
+  const lireExport = async () => {
+    const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-factures"]').click()]);
+    return (await import('node:fs/promises')).readFile(await fichier.path(), 'utf8');
+  };
+  const tout = (await lireExport()).split('\r\n');
+  expect(tout[0].endsWith(';Chantier;Test')).toBe(true);
+  expect(tout.filter((l) => l.endsWith(';Oui'))).toHaveLength(2);
+  await page.locator('[data-action="filtres"]').click();
+  await fenetre(page).locator('[data-groupe="tests"] select').selectOption('exclure');
+  await appliquer(page);
+  const sans = (await lireExport()).split('\r\n');
+  expect(sans.filter((l) => l.endsWith(';Oui'))).toHaveLength(0);
+  expect(sans.length).toBe(tout.length - 2);
+});
+
+test('A64-12 base sans la vue des factures de test (036 pas installée) : ni menu, ni filtre « Tests », aucune erreur', async ({ page }, info) => {
+  await ouvrir(page);
+  await expect(page.locator('[data-erreur="action"]')).toBeHidden();
+  await expect(page.locator('[data-etat="erreur"]')).toHaveCount(0);
+  await carte(page, 'h1').locator('[data-action="menu-facture"]').click();
+  expect(await itemsMenu(page)).toEqual(['Examiner', 'Archiver']);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-action="filtres"]').click();
+  await expect(fenetre(page).locator('[data-groupe="tests"]')).toHaveCount(0);
+  await capturer(page, info, 'A64-12-sans-vue');
+});
+
+test('A64-14 Factures d’achat : l’étiquette [TEST] a le fond et la bordure du bandeau du mode test (mode test allumé)', async ({ page }, info) => {
+  await page.addInitScript((c) => { try { localStorage.setItem(c, '1'); } catch { /* rien */ } }, 'chevalier-os.modeTest');
+  await ouvrirA64(page);
+  await expect(page.locator('[data-role="bandeau-test"]')).toBeVisible();
+  const c = await page.evaluate(() => {
+    const b = document.querySelector('main [data-badge="test"]');
+    const d = document.querySelector('[data-role="bandeau-test"]');
+    return { badge: { fond: getComputedStyle(b).backgroundColor, bord: getComputedStyle(b).borderTopColor }, bandeau: { fond: getComputedStyle(d).backgroundColor, bord: getComputedStyle(d).borderBottomColor } };
+  });
+  expect(c.badge).toEqual(c.bandeau);
+  await capturer(page, info, 'A64-14-orange-factures-achat');
 });

@@ -9,7 +9,8 @@
 import { favorisDeReponse } from './favoris.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { avecTypeRetrait, lireIbansFaux } from '../achatscommun/ibans-faux.js';
-import { lireEssais } from '../achatscommun/essai.js';
+import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
+import { factureDeFournisseurEssai } from './controles.js';
 
 export const TABLE_FACTURES = 'factures';
 /** Colonnes légères de la liste : pas le texte brut du PDF ni l'analyse (`extraction`, lourde : lue à part, seulement pour les factures « à valider »). */
@@ -55,6 +56,23 @@ export function ficheDeFacture(f, fiches, agences) {
   return fiche && fiche.nom?.trim() ? { id: fiche.id, nom: fiche.nom.trim() } : null;
 }
 
+/**
+ * A64 (30/11/2026) : pose `test: true` sur les factures de test (et `testParFournisseur: true` dès que leur fournisseur est de test, marquées ou non : le menu ne peut
+ * alors pas les démarquer). `tests` : Map lue dans v_factures_test (036), ou null (vue absente, Supabase, lecture en échec) : on retombe alors sur les fournisseurs
+ * de test (`essais`, affichage seulement). Fonction pure : une facture sans repère reste telle quelle.
+ */
+export function marquerTests(liste, tests, essais = null) {
+  return liste.map((f) => {
+    if (tests) {
+      const t = tests.get(f.id);
+      if (!t) return f;
+      // Fournisseur de test : jamais démarquable par le menu, même marquée aussi à la main (la base refuserait : test_par_fournisseur).
+      return t.parFournisseur ? { ...f, test: true, testParFournisseur: true } : { ...f, test: true };
+    }
+    return factureDeFournisseurEssai(f, essais) ? { ...f, test: true, testParFournisseur: true } : f;
+  });
+}
+
 /** Rattache le nom du chantier, le SIRET de l'agence et la fiche fournisseur aux factures (les jointures de l'appli d'origine), et normalise `archivee_le` / `extraction`. */
 export function rattacher(factures, chantiers, agences, fiches = []) {
   const nomDe = new Map(chantiers.map((c) => [c.id, c.nom]));
@@ -75,6 +93,8 @@ export function creerDonnees({ client, actions }) {
    * Toutes les factures (archivées comprises : l'écran sépare les vues), avec le nom du chantier et le SIRET de l'agence, puis les analyses des factures « à valider ».
    * Renvoie { liste, complete, analysesLues, message }. `complete` = false si le plafond de lecture est atteint (la liste est dite incomplète à l'écran) ;
    * `analysesLues` = false si la 2e lecture (analyses) échoue : la liste reste utilisable, les pastilles des factures à valider restent grises.
+   * A64 : `testsLus` = true si la vue des factures de test (036) a été lue : le menu « Marquer comme test » et le filtre « Tests » n'existent qu'alors.
+   * Une lecture des tests en échec ne casse jamais la liste.
    */
   async function chargerFactures() {
     const c = valeur(client);
@@ -88,15 +108,18 @@ export function creerDonnees({ client, actions }) {
     const complete = !lue.tronque && lue.lignes.length < MAXIMUM_FACTURES;
     const liste = rattacher(lue.lignes, chantiers.lignes, agences, fiches);
     const message = [lue.message, chantiers.message].filter(Boolean).join(' ');
+    const tests = await lireFacturesTest(c);
+    const essais = tests ? null : await lireEssais(c);
+    const testsLus = tests !== null;
     // Analyses : seulement les factures à valider ; lecture incomplète ou en échec = liste sans analyses (jamais de contrôle sans l'analyse).
     try {
       const a = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_ANALYSES, filtres: [['statut', 'eq', 'a_valider']], tri: ['id'] });
       if (a.tronque) throw new Error('Lecture des analyses incomplète');
       const par = {};
       for (const l of a.lignes) par[l.id] = l.extraction;
-      return { liste: fusionnerExtractions(liste, par), complete, analysesLues: true, message };
+      return { liste: marquerTests(fusionnerExtractions(liste, par), tests, essais), complete, analysesLues: true, testsLus, message };
     } catch {
-      return { liste, complete, analysesLues: false, message };
+      return { liste: marquerTests(liste, tests, essais), complete, analysesLues: false, testsLus, message };
     }
   }
 
@@ -161,6 +184,8 @@ export function creerDonnees({ client, actions }) {
 
   const archiver = (id) => valeur(actions).appelerActionMetier('archiver', { facture_id: id });
   const desarchiver = (id) => valeur(actions).appelerActionMetier('desarchiver', { facture_id: id });
+  /** A64 : marquer (`test` vrai) ou démarquer une facture de test, par la porte (actions-metier : marquer_test_facture / demarquer_test_facture). */
+  const marquerTest = (id, test) => valeur(actions).appelerActionMetier(test ? 'marquer_test_facture' : 'demarquer_test_facture', { facture_id: id });
 
   /**
    * Pile « Valider à la suite » : les factures « à valider » non archivées, de la plus ancienne à la plus récente (date d'arrivée).
@@ -171,5 +196,5 @@ export function creerDonnees({ client, actions }) {
     return { ids: r.lignes.filter((f) => f.statut === 'a_valider' && !f.archivee_le).map((f) => f.id), complete: !r.tronque };
   }
 
-  return { listerAValider, chargerFactures, chargerNombreLignes, chargerIbansConfirmes, chargerIbansFaux, chargerEssais, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver };
+  return { listerAValider, chargerFactures, chargerNombreLignes, chargerIbansConfirmes, chargerIbansFaux, chargerEssais, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver, marquerTest };
 }

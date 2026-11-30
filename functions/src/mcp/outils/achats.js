@@ -19,6 +19,10 @@ const NON_ANNULABLE = 'Cette décision est écrite dans la base des achats de la
 /** Archiver (PR A6) : par la porte des achats de la maison, comme les autres gestes depuis la PR A1. */
 const NON_ANNULABLE_ARCHIVE = 'L\'archivage est écrit dans la base des achats de la maison (avec ton e-mail et « par où »), pas dans le journal du CRM : restaurer_depuis_audit ne l\'annule pas.';
 
+/** A64 (036) : la facture de TEST, mots communs aux outils qui la lisent et la marquent. */
+const TEST_LU = 'test : vrai (seulement s\'il est vrai, sinon absent) pour une facture de TEST (marquée, ou d\'un fournisseur de test) : elle ne compte dans aucun chiffre.';
+const TEST_MARQUE = 'Une facture de test ne compte dans aucun chiffre (tableau de bord, prix des articles, budget du chantier). Marque seulement si la personne parle d\'un test ; ne devine jamais. Tous les statuts. Le marquage est écrit dans la base des achats de la maison (avec ton e-mail et « par où »), pas dans le journal du CRM : restaurer_depuis_audit ne l\'annule pas.';
+
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'Identifiant attendu : un uuid (donné par lister_factures_achat, lister_chantiers_achat ou lister_agences_achat).');
 
 /** Le service des achats, ou une erreur lisible s'il n'est pas branché. */
@@ -37,7 +41,7 @@ export const lister_factures_achat = {
   nom: 'lister_factures_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Liste les factures d'ACHAT de la maison (factures des fournisseurs), les plus récentes d'abord. Filtres : statut (a_valider, acceptee, refusee), archivees (faux par défaut : seulement les non archivées), fournisseur (texte contenu dans le nom), chantierId. limite : 50 par défaut, 100 au plus ; page : 1, 2… Réponse : factures (id, fournisseur, numéro, date, montants HT et TTC, statut, chantier, lecture « ok » ou « a_completer », dateDecision, decidePar, archiveeLe, archiveePar), total exact, incomplet (vrai s'il reste des pages : jamais une liste coupée en silence) et un message. decidePar / archiveePar : e-mail de la personne qui a décidé ou archivé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
+  description: `Liste les factures d'ACHAT de la maison (factures des fournisseurs), les plus récentes d'abord. Filtres : statut (a_valider, acceptee, refusee), archivees (faux par défaut : seulement les non archivées), fournisseur (texte contenu dans le nom), chantierId. limite : 50 par défaut, 100 au plus ; page : 1, 2… Réponse : factures (id, fournisseur, numéro, date, montants HT et TTC, statut, chantier, lecture « ok » ou « a_completer », dateDecision, decidePar, archiveeLe, archiveePar ; ${TEST_LU}), total exact, incomplet (vrai s'il reste des pages : jamais une liste coupée en silence) et un message. decidePar / archiveePar : e-mail de la personne qui a décidé ou archivé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
   schema: {
     statut: z.enum(['a_valider', 'acceptee', 'refusee']).optional().describe('Statut des factures : a_valider, acceptee ou refusee.'),
     archivees: z.boolean().optional().describe('Vrai : seulement les factures archivées. Faux (défaut) : seulement les non archivées.'),
@@ -53,7 +57,7 @@ export const lire_facture_achat = {
   nom: 'lire_facture_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Lit UNE facture d'achat : ses champs, son chantier, son agence (avec l'entreprise), ses lignes, les vérifications automatiques (les mêmes que l'écran) et les alertes à montrer avant d'accepter. Rend aussi un lien vers le PDF (lienPdf, valable 10 minutes : à donner à la personne, jamais à recopier ailleurs) ou pdf: 'absent'. decidePar / archiveePar : e-mail de la personne qui a décidé ou archivé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
+  description: `Lit UNE facture d'achat : ses champs, son chantier, son agence (avec l'entreprise), ses lignes, les vérifications automatiques (les mêmes que l'écran) et les alertes à montrer avant d'accepter. Rend aussi un lien vers le PDF (lienPdf, valable 10 minutes : à donner à la personne, jamais à recopier ailleurs) ou pdf: 'absent'. facture.${TEST_LU} decidePar / archiveePar : e-mail de la personne qui a décidé ou archivé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
   schema: { factureId: uuid.describe('Identifiant de la facture (voir lister_factures_achat).') },
   executer: (contexte) => service(contexte).lireFacture({ email: contexte.email, factureId: contexte.args.factureId }),
 };
@@ -121,6 +125,24 @@ export const archiver_facture_achat = {
   executer: (contexte) => service(contexte).archiverFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId, reserver: reserver(contexte) }),
 };
 
+export const marquer_test_facture_achat = {
+  nom: 'marquer_test_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Marque une facture d'achat comme facture de TEST. ${TEST_MARQUE}`,
+  schema: { factureId: uuid.describe('Identifiant de la facture.') },
+  executer: (contexte) => service(contexte).marquerTestFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId, reserver: reserver(contexte) }),
+};
+
+export const demarquer_test_facture_achat = {
+  nom: 'demarquer_test_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Retire le repère « test » d'une facture d'achat : elle compte de nouveau dans les chiffres. La facture d'un fournisseur de test reste une facture de test (refus). ${TEST_MARQUE}`,
+  schema: { factureId: uuid.describe('Identifiant de la facture.') },
+  executer: (contexte) => service(contexte).demarquerTestFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId, reserver: reserver(contexte) }),
+};
+
 export const relier_facture_achat_chantier = {
   nom: 'relier_facture_achat_chantier',
   profils: [...PROFILS_ECRITURE_ACHATS],
@@ -173,4 +195,5 @@ export const ajouter_facture_achat = {
   },
 };
 
-export const OUTILS_ACHATS = [lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat];
+export const OUTILS_ACHATS = [lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
+  marquer_test_facture_achat, demarquer_test_facture_achat]; // A64 (036) : les factures de test

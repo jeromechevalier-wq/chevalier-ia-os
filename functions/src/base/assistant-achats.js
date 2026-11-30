@@ -109,6 +109,17 @@ export function lecteurAssistant(cx, catalogue) {
   lire.aColonne = (table, colonne) => catalogue?.relations?.get(table)?.has(colonne) === true;
   return lire;
 }
+/**
+ * A64 (036) : les factures de TEST parmi `ids` (marquées, ou d'un fournisseur de test), lues dans la vue v_factures_test ; un Set vide si la base n'a pas
+ * la vue (036 pas installée : réponse d'avant, sans le champ `test`). Lu en DERNIER dans la transaction : une vue absente est vue dans le catalogue, avant toute requête.
+ */
+export const VUE_FACTURES_TEST = 'v_factures_test';
+async function lireTests(lire, ids) {
+  const propres = [...new Set(ids.filter((id) => UUID.test(String(id ?? ''))))];
+  if (!propres.length || typeof lire.aColonne !== 'function' || !lire.aColonne(VUE_FACTURES_TEST, 'facture_id')) return new Set();
+  const r = await lire(VUE_FACTURES_TEST, { colonnes: ['facture_id'], filtres: [['facture_id', `in.(${propres.join(',')})`]], tri: ['facture_id'] });
+  return new Set(r.lignes.map((l) => l.facture_id));
+}
 /** Colonnes lues des fournisseurs : les colonnes de toujours, plus les facultatives que la base connaît. */
 const colonnesFournisseurs = (lire) => [...COLONNES_FOURNISSEURS, ...COLONNES_FOURNISSEURS_FACULTATIVES.filter((c) => typeof lire.aColonne === 'function' && lire.aColonne('fournisseurs', c))];
 
@@ -282,11 +293,11 @@ export function creerAssistantAchats({
     if (statut) filtres.push(['statut', `eq.${statut}`]);
     if (fournisseur) filtres.push(['fournisseur', motifContient(fournisseur)]);
     if (chantierId) filtres.push(['chantier_id', `eq.${chantierId}`]);
-    const { lignes, total, chantiers } = await transaction(e, true, 'lister_factures', async (lire) => {
+    const { lignes, total, chantiers, tests } = await transaction(e, true, 'lister_factures', async (lire) => {
       const r = await lire('factures', { colonnes: COLONNES_LISTE, filtres, tri: ['date_facture.desc.nullslast', 'created_at.desc', 'id'], limite: n, decalage, compter: true });
       const ids = [...new Set(r.lignes.map((f) => f.chantier_id).filter((id) => UUID.test(String(id ?? ''))))];
       const ch = ids.length ? (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${ids.join(',')})`]], tri: ['id'] })).lignes : [];
-      return { lignes: r.lignes, total: r.total, chantiers: new Map(ch.map((c) => [c.id, c])) };
+      return { lignes: r.lignes, total: r.total, chantiers: new Map(ch.map((c) => [c.id, c])), tests: await lireTests(lire, r.lignes.map((f) => f.id)) };
     });
     const factures = lignes.map((f) => ({
       id: f.id, fournisseur: f.fournisseur ?? null, numero: f.numero ?? null, dateFacture: f.date_facture ?? null, montantHt: f.montant_ht ?? null, montantTtc: f.montant_ttc ?? null,
@@ -294,6 +305,7 @@ export function creerAssistantAchats({
       chantier: f.chantier_id ? { id: f.chantier_id, nom: chantiers.get(f.chantier_id)?.nom ?? null } : null,
       lecture: f.extraction_erreur ? 'a_completer' : 'ok', creeLe: f.created_at ?? null,
       dateDecision: f.date_decision ?? null, decidePar: f.decide_par ?? null, archiveeLe: f.archivee_le ?? null, archiveePar: f.archivee_par ?? null,
+      ...(tests.has(f.id) ? { test: true } : {}), // A64 : seulement quand c'est vrai (une facture de test ne compte dans aucun chiffre)
     }));
     const incomplet = decalage + factures.length < total;
     const message = total === 0 ? 'Aucune facture ne correspond à ces critères.'
@@ -304,19 +316,20 @@ export function creerAssistantAchats({
 
   async function lireFacture({ email, factureId }) {
     const e = await controler(email, 'lire');
-    const { f, chantier, agence, ctx, config } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
+    const { f, chantier, agence, ctx, config, test } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
       const facture = await lireUneFacture(lire, factureId);
       return {
         f: facture, config: cfg,
         chantier: facture.chantier_id ? await lireUnChantier(lire, facture.chantier_id) : null,
         agence: facture.etablissement_id ? await lireUneAgence(lire, facture.etablissement_id) : null,
         ctx: await lireContexteControles(lire, facture),
+        test: (await lireTests(lire, [facture.id])).has(facture.id),
       };
     });
     const controles = controlerFacture(f, ctx.meme, ctx.ailleurs, ctx.lignes, ctx.ibans, null, ctx.faux);
     const pdf = f.fichier_path ? await lienPdf(config, f.fichier_path) : { pdf: 'absent' };
     return {
-      facture: { ...versCamel(f), archivee: !!f.archivee_le },
+      facture: { ...versCamel(f), archivee: !!f.archivee_le, ...(test ? { test: true } : {}) },
       lecture: problemeLecture(f) ? 'a_completer' : 'ok',
       chantier: chantierRendu(chantier),
       agence: agenceRendue(agence),
@@ -515,6 +528,26 @@ export function creerAssistantAchats({
     return { ok: true, factureId, statut: await relireStatut(e, factureId), archivee: true };
   }
 
+  /**
+   * A64 (036) : marquer ou démarquer une facture de TEST, par le service des Achats (la même porte que l'écran, voie de l'assistant). Une facture de test ne compte dans
+   * aucun chiffre. La règle est dans la base (tous les statuts ; une facture d'un fournisseur de test reste de test : test_par_fournisseur).
+   */
+  async function marquerTest({ email, factureId, test, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    if (!UUID.test(String(factureId))) throw new ErreurAchats(MESSAGE_INTROUVABLE, 'introuvable');
+    try {
+      await achatsBase.executer({ voie: VOIES_ASSISTANT.includes(voie) ? voie : 'assistant', email: e, avantEcriture: reserver },
+        { action: test ? 'marquer_test_facture' : 'demarquer_test_facture', facture_id: factureId });
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, CODES_GESTES[err.code] ?? err.code);
+      throw err; // plafond du jeton (ErreurLimite) : tel quel
+    }
+    return { ok: true, factureId, test: test === true,
+      message: test ? 'Facture marquée « test » : elle ne compte plus dans aucun chiffre.' : 'Ce n\'est plus une facture de test : elle compte de nouveau dans les chiffres.' };
+  }
+  const marquerTestFacture = (a) => marquerTest({ ...a, test: true });
+  const demarquerTestFacture = (a) => marquerTest({ ...a, test: false });
+
   async function relierChantier({ email, factureId, chantierId, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     const { f, chantier } = await transaction(e, true, 'relier', async (lire) => ({
@@ -641,5 +674,5 @@ export function creerAssistantAchats({
     return fin(200, { ok: true, factureId: corps.facture_id, lecture, message: MESSAGE_AJOUTEE }, false, 'ok');
   }
 
-  return { droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, relierChantier, creerAgence, verifierAjout, deposerFacture };
+  return { droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture };
 }
