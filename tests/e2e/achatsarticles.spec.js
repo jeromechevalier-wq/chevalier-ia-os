@@ -74,6 +74,11 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
       if (tables.v_refus_rapprochements) tables.v_refus_rapprochements = tables.v_refus_rapprochements.filter((l) => !(l.article_fournisseur_id === article && l.article_reference_id === reference));
     };
     const actions = {
+      // 044 (plan C8) : la période de comparaison des prix ; la vue v_reglages_achats rend la nouvelle valeur (12 ou 24, comme le contrôle de la base).
+      regler_periode_achats: (c) => {
+        if (![12, 24].includes(c.periode_mois)) return { statut: 400, corps: { erreur: 'La période doit être 12 ou 24 mois.', code: 'periode_invalide' } };
+        tables.v_reglages_achats = [{ periode_mois: c.periode_mois }]; return { ok: true };
+      },
       creer_article_reference: (c) => {
         const deja = tables.articles_reference.find((r) => r.nom.toLowerCase() === c.nom.toLowerCase());
         if (deja) return { ok: true, article_reference_id: deja.id };
@@ -551,8 +556,7 @@ test('A43b-2 cas d’erreur : la base refuse « défaire le groupe » : la fenê
 
 test('A37-4 base occupée à l’ouverture : la lecture des villes est réessayée une fois, la fenêtre montre les villes (pas « Villes indisponibles » pour un raté passager)', async ({ page }, info) => {
   await ouvrirEcran(page);
-  // Le menu Achats (30/11/2026) lit une fois les lignes de prix pour son nombre « Hausses de prix » : la panne passagère est posée APRÈS, pour viser la fenêtre.
-  await expect.poll(() => page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_td_prix_lignes').length)).toBe(1);
+  // Plan C8 (044) : le nombre « Hausses de prix » du menu Achats se compte dans la base (v_hausses_a_traiter) : il ne lit plus les lignes de prix. La panne vise la fenêtre.
   await page.evaluate(() => window.__base.etat.pannesUneFois.add('v_td_prix_lignes'));
   await page.locator('[data-filtre="valide"]').click();
   await page.locator('tr[data-association="r1"] .pastille-rapprochement').click();
@@ -560,8 +564,8 @@ test('A37-4 base occupée à l’ouverture : la lecture des villes est réessay�
   await expect(fenetre(page).getByText('Villes indisponibles')).toBeHidden();
   await expect(fenetre(page).getByText('n’a pas pu être relue')).toBeHidden();
   await expect(enregistrer(page)).toHaveText('Enregistrer');
-  // 2 lectures par la fenêtre (premier essai + second) ; la 3e est celle du nombre « Hausses de prix » du menu Achats, une seule fois après son affichage (30/11/2026).
-  expect(await page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_td_prix_lignes').length)).toBe(3);
+  // 2 lectures par la fenêtre (premier essai + second) ; le menu Achats ne lit plus les lignes de prix (plan C8 : il compte v_hausses_a_traiter).
+  expect(await page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_td_prix_lignes').length)).toBe(2);
   await capturer(page, info, 'A37-villes');
 });
 
@@ -571,8 +575,8 @@ test('A37-5 cas d’erreur : les villes restent illisibles après le second essa
   await page.locator('tr[data-association="r1"] .pastille-rapprochement').click();
   await expect(fenetre(page).getByText('Villes indisponibles')).toBeVisible();
   await expect(fenetre(page).locator('[data-role="assoc-rien"]')).toHaveText('Ces articles sont déjà rapprochés : rien à enregistrer.');
-  // 2 lectures par la fenêtre (premier essai + second) ; la 3e est celle du nombre « Hausses de prix » du menu Achats, une seule fois après son affichage (30/11/2026).
-  expect(await page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_td_prix_lignes').length)).toBe(3);
+  // 2 lectures par la fenêtre (premier essai + second) ; le menu Achats ne lit plus les lignes de prix (plan C8 : il compte v_hausses_a_traiter).
+  expect(await page.evaluate(() => window.__base.etat.lectures.filter((t) => t === 'v_td_prix_lignes').length)).toBe(2);
 });
 
 // A45 (29/11/2026) : défauts vus en vrai sur l'écran Articles. Le service qui écrit répond « ok » avant que la lecture voie le changement (`retardEcriture`) :
@@ -2054,4 +2058,88 @@ test('F11 le titre suit le nom tapé dans la fenêtre', async ({ page }) => {
   await expect(titre).toHaveText('Groupe : Planche sapin 27');
   await fenetre(page).locator('[data-role="assoc-nom"]').fill('Planche sapin 27 brute');
   await expect(titre).toHaveText('Groupe : Planche sapin 27 brute');
+});
+
+// Plan C8 (migration 044, dessin validé par Jérôme le 30/11/2026) : la période de comparaison des prix de l'espace (v_reglages_achats) dans l'écran Articles et sa fenêtre Groupe,
+// et le réglage Réglages > Achats > « Période de comparaison des prix ». Le nom de chaque test commence par le numéro du point du plan (C8-1, C8-9, C8-11, C8-12).
+const DONNEES_24 = () => { const t = DONNEES_COURBE(); t.v_reglages_achats = [{ periode_mois: 24 }]; return t; };
+const optionsCourbe = (page) => page.evaluate(async () => {
+  const e = await import('/assets/vendor/echarts/echarts.esm.min.js');
+  const o = e.getInstanceByDom(document.querySelector('.dialogue-association [data-role="graphique"]')).getOption();
+  return o.series.filter((s) => s.name !== '100 %').map((s) => ({ nom: s.name, points: s.data.length, tailles: s.data.map((d) => d.symbolSize), montres: s.showSymbol !== false && s.data.every((d) => d.symbol === 'circle') }));
+});
+
+test('C8-11 période de 24 mois : « Acheté (24 mois) » en tête de colonne, dans le tri et dans les filtres ; base encore en 043 : « Acheté (12 mois) »', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_24() });
+  await expect(page.locator('thead th[data-colonne="achete"]')).toContainText('Acheté (24 mois)');
+  await expect(page.locator('td[data-libelle="Acheté (24 mois)"]').first()).toBeVisible();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'C8-11-achete-24-mois');
+});
+
+test('C8-11 cas vide : sans la vue de la période (base en 043), l\'écran garde « Acheté (12 mois) »', async ({ page }) => {
+  await ouvrirEcran(page);
+  await expect(page.locator('thead th[data-colonne="achete"]')).toContainText('Acheté (12 mois)');
+});
+
+test('C8-1 C8-9 fenêtre Groupe : la courbe porte sur 24 mois (un achat d\'il y a 16 mois compte), son titre le dit ; un rond sur chaque achat (le premier plus gros)', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_24() });
+  await ouvrirGroupe(page);
+  await courbePrete(page);
+  await expect(courbeFenetre(page)).toContainText('Prix sur 24 mois, base 100');
+  await expect(courbeFenetre(page)).not.toContainText('12 mois');
+  const series = await optionsCourbe(page);
+  const a = series.find((s) => s.points === 4); // A (a1) : 3 achats + celui d'il y a 500 jours, dans les 24 mois
+  expect(a).toBeTruthy();
+  for (const s of series) { expect(s.montres).toBe(true); expect(s.tailles[0]).toBe(8); for (const t of s.tailles.slice(1)) expect(t).toBe(6); }
+  await page.waitForTimeout(700);
+  await capturer(page, info, 'C8-9-groupe-ronds-24-mois');
+});
+
+test('C8-12 Réglages > Achats : « Période de comparaison des prix » 24 mois / 12 mois et la phrase du recalcul ; passer à 12 appelle la porte, le message le confirme, l\'écran Articles suit', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_24() });
+  await page.evaluate(() => { location.hash = '#/reglages'; });
+  await ouvrirSectionReglages(page, 'Achats');
+  const section = page.locator('#reglages-periode-achatsarticles');
+  await expect(section).toBeVisible();
+  await expect(section.locator('h2')).toHaveText('Période de comparaison des prix');
+  const choix = section.locator('[data-role="periode-achats"]');
+  await expect(choix).toBeEnabled();
+  await expect(choix).toHaveValue('24');
+  expect(await choix.locator('option').allTextContents()).toEqual(['24 mois', '12 mois']);
+  await expect(section.locator('[data-role="periode-aide"]')).toHaveText('Changer la période recalcule le Poids € et les hausses à traiter.');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'C8-12-reglage-24');
+  await choix.selectOption('12');
+  await expect(page.locator('#toasts')).toContainText('Période enregistrée : 12 mois.');
+  expect(await page.evaluate(() => window.__appels.filter((a) => a.action === 'regler_periode_achats'))).toEqual([{ action: 'regler_periode_achats', periode_mois: 12, voie: 'porte' }]);
+  await expect(choix).toHaveValue('12');
+  await capturer(page, info, 'C8-12-reglage-12');
+  await page.evaluate(() => { location.hash = '#/achatsarticles/liste'; });
+  await expect(page.locator('thead th[data-colonne="achete"]')).toContainText('Acheté (12 mois)');
+});
+
+test('C8-12 cas d\'erreur : la porte refuse (compte non autorisé) : le message de la base est dit, la liste revient à 24 mois', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_24(), refus: { regler_periode_achats: 'Ce compte ne peut pas changer la période.' } });
+  await page.evaluate(() => { location.hash = '#/reglages'; });
+  await ouvrirSectionReglages(page, 'Achats');
+  const choix = page.locator('#reglages-periode-achatsarticles [data-role="periode-achats"]');
+  await expect(choix).toHaveValue('24');
+  await choix.selectOption('12');
+  await expect(page.locator('#toasts')).toContainText('Ce compte ne peut pas changer la période.');
+  await expect(choix).toHaveValue('24');
+  await expect(choix).toBeEnabled();
+  await capturer(page, info, 'C8-12-refus');
+});
+
+test('C8-12 base encore en 043 : la liste est grisée sur 12 mois avec sa raison, rien n\'est envoyé', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  await page.evaluate(() => { location.hash = '#/reglages'; });
+  await ouvrirSectionReglages(page, 'Achats');
+  const section = page.locator('#reglages-periode-achatsarticles');
+  await expect(section.locator('[data-role="periode-raison"]')).toHaveText('Pas encore possible avec cette base.');
+  await expect(section.locator('[data-role="periode-achats"]')).toBeDisabled();
+  await expect(section.locator('[data-role="periode-achats"]')).toHaveValue('12');
+  expect(await appels(page)).toEqual([]);
+  await capturer(page, info, 'C8-12-base-043');
 });

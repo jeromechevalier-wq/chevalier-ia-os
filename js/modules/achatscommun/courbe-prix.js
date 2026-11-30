@@ -1,6 +1,7 @@
 // Code partagé des modules Achats (D16, 30/11/2026) : calculs PURS de la courbe des prix d'un groupe d'articles en base 100, les mêmes pour la fenêtre « Groupe »
 // des Articles et pour Statistiques > Prix et hausses (tableauachats/prix.js et options.js les réexportent). Aucune base, aucun écran.
 import { formater } from './formats-prix.js'
+import { moisAvant, periodeAchats } from './periode.js'
 
 const arrondi2 = (n) => Math.round(n * 100) / 100
 const texte = (...v) => { for (const x of v) if (x && x.trim() !== '') return x.trim(); return '' }
@@ -19,12 +20,16 @@ export function seriePrix(lignes) {
   }
   return [...g.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, e]) => ({ date, prix: e.m / e.q, quantite: e.q, montant_ht: e.m, nb_lignes: e.n }))
 }
-/** Fenêtre par défaut du graphique : les 12 derniers mois, du même jour il y a un an jusqu'à aujourd'hui (jour de Paris, dates AAAA-MM-JJ ; le 29 février devient le 28). */
-export function fenetre12Mois(aujourdhui = new Date()) {
+/**
+ * Fenêtre du graphique et des cartes (plan C8) : la période de l'espace (12 ou 24 mois, periode.js), du même jour il y a N mois jusqu'à aujourd'hui (jour de Paris,
+ * dates AAAA-MM-JJ), avec la règle de Postgres `date - make_interval(months => N)` (29 février → 28) : la MÊME fenêtre que la base (v_hausses_etat, 044).
+ */
+export function fenetrePeriode(mois = periodeAchats(), aujourdhui = new Date()) {
   const au = jourParis(aujourdhui)
-  const du = `${Number(au.slice(0, 4)) - 1}${au.slice(4)}`
-  return { du: du.endsWith('-02-29') ? `${du.slice(0, 8)}28` : du, au }
+  return { du: moisAvant(au, mois), au }
 }
+/** Les 12 derniers mois (gardé pour les appels d'avant 044). */
+export const fenetre12Mois = (aujourdhui = new Date()) => fenetrePeriode(12, aujourdhui)
 
 /**
  * Chiffres d'un article sur un ensemble de lignes (les mêmes que la colonne de « Prix et hausses ») : dépense, premier et dernier prix net (par jour, seriePrix),
@@ -67,7 +72,7 @@ export function seriesGroupe(lignes, articles) {
 }
 
 /**
- * Premier prix, dernier prix et variation d'UNE courbe dans la fenêtre (12 mois) : les chiffres des cartes viennent de la courbe, pour que la carte, la courbe
+ * Premier prix, dernier prix et variation d'UNE courbe dans la fenêtre (la période de l'espace) : les chiffres des cartes viennent de la courbe, pour que la carte, la courbe
  * et sa note parlent du même prix et de la même unité (prix en unité de référence quand l'article est rapproché). `null` si aucun point dans la fenêtre.
  */
 export function chiffresCourbe(serie, fenetre) {
@@ -82,7 +87,7 @@ export function chiffresCourbe(serie, fenetre) {
 
 /**
  * Base 100 d'un groupe (règle de Jérôme du 30/11/2026, la même pour la fenêtre des Articles et pour Statistiques) : on ne garde que les points de la fenêtre [du ; au]
- * (12 derniers mois) et les courbes non masquées (cases décochées) ; 100 % = le MOINS CHER des PREMIERS prix de chaque courbe dans la fenêtre, même si cet article
+ * (la période de l'espace) et les courbes non masquées (cases décochées) ; 100 % = le MOINS CHER des PREMIERS prix de chaque courbe dans la fenêtre, même si cet article
  * commence plus tard que les autres. Chaque courbe part de son premier achat. Rend { base, origine (la courbe qui donne le 100, avec la date de son premier prix), series }
  * ; base = null (et aucune courbe) s'il n'y a aucun achat dans la fenêtre.
  */
@@ -101,7 +106,7 @@ export function enBase100(series, fenetre, masques = []) {
 
 /**
  * Courbe des prix d'un groupe en base 100 (D16, 30/11/2026), la même dans la fenêtre des Articles et dans Statistiques : une courbe par article, de la couleur de sa lettre,
- * la lettre écrite au bout de la courbe, un point sur le premier achat, une ligne pleine à 100 %. Axe du temps fixe (la fenêtre, 12 mois) ; axe vertical en %, au moins
+ * la lettre écrite au bout de la courbe, un point sur le premier achat, une ligne pleine à 100 %. Axe du temps fixe (la fenêtre : la période de l'espace) ; axe vertical en %, au moins
  * de 90 à 110 pour que de petites variations restent petites. Infobulle : lettre, fournisseur, date, indice et vrai prix en euros. `series` : celles d'enBase100 ; `couleurs` : une par lettre.
  */
 export function courbeGroupeOption(series, c, couleurs, fenetre) {
@@ -120,7 +125,7 @@ export function courbeGroupeOption(series, c, couleurs, fenetre) {
     yAxis: { ...axeValeur(c, (v) => `${v} %`), min: bas, max: haut, interval: haut - bas <= 50 ? 5 : 10 },
     series: [ligne100, ...series.map((s) => { const couleur = couleurs[s.lettre] ?? c.serie
       return { type: 'line', name: s.lettre, z: 3, showAllSymbol: true, lineStyle: { color: couleur, width: 2 }, itemStyle: { color: couleur },
-        // Un point marque le premier achat de chaque courbe ; les autres points ne se voient qu'au survol.
-        data: s.points.map((p, i) => ({ value: [temps(p.date), p.indice], date: p.date, prix: p.prix, lettre: s.lettre, fournisseur: s.fournisseur, unite: s.unite, symbol: 'circle', symbolSize: i === 0 ? 8 : 4, itemStyle: i === 0 ? undefined : { opacity: 0 } })),
+        // Plan C8 (dessin validé, point 6) : un rond à CHAQUE achat (6), un peu plus gros sur le premier achat de la courbe (8).
+        data: s.points.map((p, i) => ({ value: [temps(p.date), p.indice], date: p.date, prix: p.prix, lettre: s.lettre, fournisseur: s.fournisseur, unite: s.unite, symbol: 'circle', symbolSize: i === 0 ? 8 : 6 })),
         endLabel: { show: true, formatter: s.lettre, color: couleur, fontWeight: 500, distance: 6 } } })] }
 }

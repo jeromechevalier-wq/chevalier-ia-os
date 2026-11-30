@@ -6,6 +6,7 @@
 //   donc coefficient = nombre d'unités DU FOURNISSEUR contenues dans UNE unité de référence.
 //   Exemple : référence « sac de 25 kg », fournisseur « sac de 35 kg » : coefficient = 25/35 ≈ 0,714 (et NON 1,4). À 100 € le sac de 35 kg : 71,43 €.
 import { normaliser, dateFr, euros, nombreFr } from './formats.js'
+import { libelleAchete } from '../achatscommun/periode.js'
 
 // ------------------------------------------------------------------ données lues (lecture seule)
 // Formes des lignes lues dans la base (les types du code d'origine, gardés ici en commentaire) :
@@ -287,7 +288,7 @@ export function construireListe(articles, rapprochements, references, stats, poi
     }
   })
 }
-/** A75 : poids d'un article absent de la vue (aucun achat sur 12 mois). */
+/** A75 : poids d'un article absent de la vue (aucun achat sur la période). */
 export const POIDS_VIDE = Object.freeze({ achete: 0, nbFactures: 0, classe: 'C' })
 /** A75 : montant acheté d'une ligne pour le tri (un poids absent ou indisponible compte pour 0 : jamais de NaN). */
 const acheteDe = (x) => (Number.isFinite(x?.poids?.achete) ? x.poids.achete : 0)
@@ -408,8 +409,8 @@ export const CRITERES_TRI_ARTICLES = [
   { id: 'designation', libelle: 'Désignation', sens: 'asc' },
   { id: 'lignes', libelle: 'Nombre de lignes', sens: 'desc' },
   { id: 'prix', libelle: 'Dernier prix', sens: 'desc' },
-  // A75 : montant acheté sur 12 mois (« Poids € ») ; tri de départ quand le poids se lit.
-  { id: 'achete', libelle: 'Acheté (12 mois)', sens: 'desc' },
+  // A75 : montant acheté sur la période de l'espace (« Poids € », plan C8 : 12 ou 24 mois) ; tri de départ quand le poids se lit.
+  { id: 'achete', get libelle() { return libelleAchete() }, sens: 'desc' },
   // A39 : critère de colonne seulement (« Rapprochement »), absent du menu « Trier par » sauf quand il est le critère courant.
   { id: 'etat', libelle: 'Rapprochement', sens: 'asc', menu: false },
 ]

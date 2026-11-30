@@ -80,7 +80,7 @@ describe('H-3 de nouveau à traiter : la phrase au-dessus des boutons', () => {
   test('H-3 rapprochement changé, puis décision d\'une autre période', () => {
     assert.match(phraseRetour(decidee({ a_traiter: true, coefficient: 3 })), /rapprochement de l’article a changé/);
     assert.match(phraseRetour(decidee({ a_traiter: true, article_reference_id: 'r2' })), /rapprochement de l’article a changé/);
-    assert.match(phraseRetour(decidee({ a_traiter: true })), /sorti des 12 derniers mois/);
+    assert.match(phraseRetour(decidee({ a_traiter: true })), /sorti de la période/); // plan C8 : la période de l'espace (12 ou 24 mois), plus « 12 derniers mois » en dur
     assert.equal(phraseRetour(decidee()), null);
     assert.equal(phraseRetour(base()), null);
   });

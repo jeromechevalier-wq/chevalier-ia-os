@@ -1,5 +1,7 @@
 // Module Achats « Tableau de bord 2 » : filtrage des factures par la rangée de filtres (Période, Chantier, Statut, Fournisseur). Fonctions pures.
 // Valeur d'un filtre : { type: 'liste', choix: string[] } ou { type: 'periode', libelle, du, au } (AAAA-MM-JJ, bornes comprises). Filtres = { [id]: valeur }.
+import { periodeAchats } from '../achatscommun/periode.js';
+
 const FUSEAU = 'Europe/Paris';
 const partiesParis = (quand) => new Intl.DateTimeFormat('fr-FR', { timeZone: FUSEAU, day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(quand).reduce((a, x) => { a[x.type] = x.value; return a; }, {});
 
@@ -25,6 +27,8 @@ export const RACCOURCIS = [
   { id: 'mois', libelle: 'Mois précédent', plage: (t) => [debutMois(t, -1), finMois(t, -1)] },
   { id: '3m', libelle: '3 derniers mois', plage: (t) => [debutMois(t, -3), finMois(t, -1)] },
   { id: '12m', libelle: '12 mois glissants', plage: (t) => [debutMois(t, -11), finMois(t, 0)] }, // les 11 mois d'avant ET le mois en cours : même fenêtre que les séries mensuelles
+  // Plan C8 (044) : les 23 mois d'avant ET le mois en cours ; défaut de « Prix et hausses » quand la période de l'espace est de 24 mois.
+  { id: '24m', libelle: '24 mois glissants', plage: (t) => [debutMois(t, -23), finMois(t, 0)] },
   { id: 'ce-mois', libelle: 'Ce mois', plage: (t) => [debutMois(t), finMois(t)] },
   { id: 'annee', libelle: 'Cette année', plage: (t) => [`${t.slice(0, 4)}-01-01`, `${t.slice(0, 4)}-12-31`] },
 ];
@@ -74,23 +78,24 @@ export const nbFiltresActifs = (f) => Object.values(f).filter(Boolean).length;
 export const FILTRES_PAR_ONGLET = { dirigeant: [], pilotage: ['periode', 'chantier'], liste: ['periode', 'chantier', 'statut', 'fournisseur'], prix: ['periode', 'chantier'], lignes: ['periode', 'chantier'], fournisseurs: ['periode', 'chantier'] };
 export const STATUT_A_VALIDER = 'À valider';
 
-/** Valeurs par défaut : Période = 12 mois glissants (mois en cours compris), tout le reste à « Tous ». */
-export function filtresParDefaut(t = aujourdhui()) {
-  const r = RACCOURCIS.find((x) => x.id === '12m'), [du, au] = r.plage(t);
+/**
+ * Valeurs par défaut : Période = 12 mois glissants (mois en cours compris), tout le reste à « Tous ». Plan C8 (044) : pour « Prix et hausses » (`onglet` = 'prix'),
+ * le raccourci de la période de l'espace (« 24 mois glissants » à 24 mois) ; les autres onglets gardent 12 mois glissants (décision prise seule, dite dans la PR).
+ */
+export function filtresParDefaut(t = aujourdhui(), onglet = null, mois = periodeAchats()) {
+  const id = onglet === 'prix' && mois === 24 ? '24m' : '12m';
+  const r = RACCOURCIS.find((x) => x.id === id), [du, au] = r.plage(t);
   return { periode: { type: 'periode', libelle: r.libelle, du, au } };
 }
 /** Ne garde que les filtres qui concernent l'onglet. */
 export const restreindre = (f, onglet) => Object.fromEntries(FILTRES_PAR_ONGLET[onglet].filter((id) => f[id]).map((id) => [id, f[id]]));
 const memeValeur = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** Vrai si, pour cet onglet, un filtre s'écarte de sa valeur par défaut (affiche « Réinitialiser »). */
-export const ecarteDuDefaut = (f, onglet, t = aujourdhui()) => { const d = filtresParDefaut(t); return FILTRES_PAR_ONGLET[onglet].some((id) => !memeValeur(f[id], d[id])); };
+export const ecarteDuDefaut = (f, onglet, t = aujourdhui()) => { const d = filtresParDefaut(t, onglet); return FILTRES_PAR_ONGLET[onglet].some((id) => !memeValeur(f[id], d[id])); };
 
 // ------------------------------------------------------------------ mémoire des filtres : une par onglet
 export const ONGLETS_ORDRE = ['dirigeant', 'pilotage', 'liste', 'prix', 'lignes', 'fournisseurs'];
-export const memoireParDefaut = (t = aujourdhui()) => {
-  const d = filtresParDefaut(t);
-  return Object.fromEntries(ONGLETS_ORDRE.map((o) => [o, restreindre(d, o)]));
-};
+export const memoireParDefaut = (t = aujourdhui()) => Object.fromEntries(ONGLETS_ORDRE.map((o) => [o, restreindre(filtresParDefaut(t, o), o)]));
 /** Changement fait dans la barre de filtres de l'onglet : SEULS les filtres qui ont changé sont recopiés dans les onglets qui ont le même filtre. */
 export function appliquerChangement(m, onglet, v) {
   const n = { ...m };
@@ -107,7 +112,7 @@ export function appliquerChangement(m, onglet, v) {
 }
 /** « Réinitialiser » : remet à leur valeur par défaut les seuls filtres de l'onglet. */
 export function reinitialiser(m, onglet, t = aujourdhui()) {
-  const d = filtresParDefaut(t), v = {};
+  const d = filtresParDefaut(t, onglet), v = {};
   for (const id of FILTRES_PAR_ONGLET[onglet]) if (d[id]) v[id] = d[id];
   return appliquerChangement(m, onglet, v);
 }

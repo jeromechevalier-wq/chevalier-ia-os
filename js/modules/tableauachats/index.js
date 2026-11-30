@@ -5,8 +5,8 @@ import { naviguer } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
 import { reglagesExportTableauAchats, fichierSauvegarde, fichierSauvegardeDecisions } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
-import { lirePrix } from './donnees.js';
-import { CLE_COMPTEUR_HAUSSES, FILTRE_HAUSSES, compteurHausses, lirePrixPourMenu } from './hausses-nouvelles.js';
+import { compterHaussesATraiter } from './donnees.js';
+import { CLE_COMPTEUR_HAUSSES, FILTRE_HAUSSES } from './compteur-hausses.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -41,7 +41,7 @@ function quitter() {
   montee = null;
 }
 
-export function afficher(conteneur, segs, { compte = null } = {}) {
+export function afficher(conteneur, segs) {
   if (segs[0] !== 'tableau') {
     naviguer('tableauachats/tableau', { remplacer: true });
     return quitter;
@@ -49,16 +49,16 @@ export function afficher(conteneur, segs, { compte = null } = {}) {
   quitter();
   vider(conteneur);
   ajouterFeuille();
-  // A21 : tableau/hausses = onglet « Prix et hausses » avec « Hausses seulement » coché ; le compte sert à retenir la date de visite (compteur du menu).
-  montee = rendreEcran(conteneur, { hausses: segs[1] === FILTRE_HAUSSES, uid: compte?.uid ?? null });
+  // A21 et plan C8 : tableau/hausses = onglet « Prix et hausses » avec la pastille « À traiter » allumée.
+  montee = rendreEcran(conteneur, { hausses: segs[1] === FILTRE_HAUSSES });
   conteneur.scrollTop = 0;
   return quitter;
 }
 
-/** Compteur du menu par métiers (A21) : nouvelles hausses depuis la dernière visite de ce compte, ou null (lecture incomplète). Une erreur de lecture est levée. */
-export async function lireCompteurMenu(cle, { compte = null } = {}) {
+/** Compteur du menu par métiers (A21, plan C8) : nombre de hausses à traiter, compté par la base. Une erreur de lecture est levée (la coque n'affiche rien). */
+export async function lireCompteurMenu(cle) {
   if (cle !== CLE_COMPTEUR_HAUSSES) return null;
-  return compteurHausses(await lirePrixPourMenu(lirePrix), compte?.uid ?? null); // lecture reprise par l'écran s'il s'ouvre dans la minute
+  return compterHaussesATraiter();
 }
 
 /** Pas de recherche globale pour ce module. */

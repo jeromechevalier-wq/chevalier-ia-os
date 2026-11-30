@@ -11,7 +11,7 @@
 //
 // D16 (30/11/2026) : la fenêtre s'appelle « Groupe : <article interne> » (« Article : <désignation> » pour un article seul) ; sur ordinateur, les articles à gauche et la courbe
 // de leurs prix en base 100 à droite (sur téléphone, la courbe sous la liste), le même composant que Statistiques > Prix et hausses (achatscommun/courbe-groupe.js).
-// Chaque article a sa couleur et sa lettre (ordre : dépense sur 12 mois, du plus gros au plus petit) et ses chiffres (dépense, premier, dernier prix, variation).
+// Chaque article a sa couleur et sa lettre (ordre : dépense sur la période de l'espace, 12 ou 24 mois, du plus gros au plus petit) et ses chiffres (dépense, premier, dernier prix, variation).
 // Décocher un article retire tout de suite sa courbe et recalcule le 100 (rien n'est enregistré pour autant). Les prix se lisent à l'ouverture, avec les villes (une seule lecture).
 //
 // La fenêtre est construite UNE fois ; `actualiser()` met à jour les textes, les états grisés et les libellés sans refaire les champs (le focus ne saute jamais).
@@ -28,7 +28,7 @@ import {
 } from './association.js';
 import { ecritValides } from './relecture.js';
 import { villesParArticle } from './association.js';
-import { chiffresCourbe, chiffresPrix, fenetre12Mois, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';
+import { chiffresCourbe, chiffresPrix, fenetrePeriode, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';
 import { chiffresArticle, teteArticle, varCouleur, zoneCourbe } from '../achatscommun/courbe-groupe.js';
 
 let compteur = 0;
@@ -83,7 +83,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   let perime = false;
   let relecture = 'en_cours'; // 'en_cours' | 'faite' | 'echec'
   let villes = null; // null (en cours) | 'erreur' | { id: [villes] }
-  let prix = null; // D16 : null (en cours) | 'erreur' | { lignes, chiffres: Map(id -> chiffres sur 12 mois), ordre: [ids] }
+  let prix = null; // D16 : null (en cours) | 'erreur' | { lignes, chiffres: Map(id -> chiffres sur la période), ordre: [ids] }
   let envoi = false;
   let actif = true;
   let depuis = 0;
@@ -197,8 +197,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   function calculer() {
     const refId = reference?.id ?? idCree;
     const etat = etatAssociation(photo, saisies, faits, vus, refId ?? null);
-    // Le badge « Le moins cher » et la bande « Écart » comparent le MÊME dernier prix que la carte (dernier jour d'achat sur 12 mois, ramené par le coefficient tapé) ;
-    // sans achat sur 12 mois (ou avant la lecture des prix), le dernier prix connu de la liste, comme avant.
+    // Le badge « Le moins cher » et la bande « Écart » comparent le MÊME dernier prix que la carte (dernier jour d'achat sur la période, ramené par le coefficient tapé) ;
+    // sans achat sur la période (ou avant la lecture des prix), le dernier prix connu de la liste, comme avant.
     const derniersNets = prix && prix !== 'erreur' ? new Map([...prix.chiffres].map(([id, ch]) => [id, ch.prix_dernier])) : null;
     const comparaison = villes === 'erreur' ? null : comparerPrix(photo, saisies, derniersNets);
     const erreurNom = vocabulaireAssociation(verifierNomReferenceGroupe(nom));
@@ -276,14 +276,14 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       l.effet.hidden = !ef;
       l.effet.textContent = ef ? ef.texte : '';
       if (ef) l.effet.dataset.effet = ef.sorte; else delete l.effet.dataset.effet;
-      // D16 : les chiffres sur 12 mois (« … » pendant la lecture) ; le dernier prix connu de la liste sert tant que les prix ne sont pas lus, ou s'ils sont illisibles.
+      // D16 : les chiffres sur la période (« … » pendant la lecture) ; le dernier prix connu de la liste sert tant que les prix ne sont pas lus, ou s'ils sont illisibles.
       // Secours : le dernier prix de la liste, ramené par le coefficient tapé comme la courbe (sinon le prix net, dans l'unité de l'article).
       const k = coefficientTape(id);
       const secours = k === null ? { prix: l.x.stats.dernierPrix, unite: l.x.article.unite ?? '' } : { prix: prixRamene(l.x.stats.dernierPrix, k), unite: c.uniteRef ?? '' };
       const net = prix && prix !== 'erreur' ? prix.chiffres.get(id) ?? null : null;
       const serie = c.series?.find((x) => x.id === id) ?? null;
-      const cartes = prix === null ? null : { depense: net?.depense ?? null, ...(chiffresCourbe(serie, fenetre12Mois()) ?? SANS_COURBE) };
-      // Pendant la lecture : « … » ; lus (ou illisibles) mais sans achat sur 12 mois : « — » (le dernier prix de secours dans « Dernier »).
+      const cartes = prix === null ? null : { depense: net?.depense ?? null, ...(chiffresCourbe(serie, fenetrePeriode()) ?? SANS_COURBE) };
+      // Pendant la lecture : « … » ; lus (ou illisibles) mais sans achat sur la période : « — » (le dernier prix de secours dans « Dernier »).
       if (lirePrix) l.chiffres.replaceChildren(chiffresArticle(cartes, { dernierDeSecours: secours }));
       // Fable 8 : le champ du coefficient n'est retiré et remis que s'il doit changer (le remettre à chaque redessin lui faisait perdre le focus).
       if ((l.blocCoef.firstChild === l.etiquetteCoef) === fait) l.blocCoef.replaceChildren(...[fait ? null : l.etiquetteCoef].filter(Boolean));
@@ -443,7 +443,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       return lire();
     }
   };
-  /** D16 : lit les lignes d'achat de ces articles (UNE lecture : les villes en sont tirées), puis range les articles par dépense sur 12 mois et dessine la courbe.
+  /** D16 : lit les lignes d'achat de ces articles (UNE lecture : les villes en sont tirées), puis range les articles par dépense sur la période et dessine la courbe.
    *  `ouverture` : la lecture de l'ouverture est réessayée une fois (A37) ; « Réessayer » relit directement. */
   async function lireLesPrix(ouverture = false) {
     if (!actif) return;
@@ -468,9 +468,9 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     }
     actualiser();
   }
-  /** Chiffres de chaque article sur les 12 derniers mois (ceux de « Prix et hausses »), ordre des articles (dépense décroissante ; à égalité, l'ordre d'ouverture) et courbes. */
+  /** Chiffres de chaque article sur la période de l'espace (plan C8 : 12 ou 24 mois ; ceux de « Prix et hausses »), ordre des articles (dépense décroissante ; à égalité, l'ordre d'ouverture) et courbes. */
   function rangerPrix(l) {
-    const f = fenetre12Mois();
+    const f = fenetrePeriode();
     const dedans = l.filter((x) => x.date_prix >= f.du && x.date_prix <= f.au);
     const chiffres = new Map(photo.map((x) => [x.article.id, chiffresPrix(dedans.filter((y) => y.article_fournisseur_id === x.article.id))]).filter(([, c]) => c !== null));
     const ordre = photo.map((x, i) => ({ id: x.article.id, i, d: chiffres.get(x.article.id)?.depense ?? -1 })).sort((a, b) => b.d - a.d || a.i - b.i).map((x) => x.id);

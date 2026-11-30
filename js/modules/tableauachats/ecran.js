@@ -4,11 +4,12 @@
 import { h, icone, remplir, vider, toast, iconeInfo } from '../../os/ui.js';
 import { lien, remplacerAdresse } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
-import { CLE_COMPTEUR_HAUSSES, ROUTE_TABLEAU, haussesActuelles, noterVisite, lirePrixPourEcran } from './hausses-nouvelles.js';
+import { CLE_COMPTEUR_HAUSSES, ROUTE_TABLEAU } from './compteur-hausses.js';
+import { lirePeriodeAchats } from '../achatscommun/periode-base.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
-import { lireDonnees, lirePrix, lirePoids, lireFournisseurs } from './donnees.js';
+import { lireDonnees, lirePrix, lirePoids, lireFournisseurs, compterHaussesATraiter } from './donnees.js';
 import { lireCouleurs, filtresBarre, alerte } from './composants.js';
 import { FILTRES_PAR_ONGLET, STATUT_A_VALIDER, actionNAValider, actionToutesPeriodes, actionVoirADecider, appliquerChangement, ecarteDuDefaut, filtrerChantiers, filtrerFactures, memoireParDefaut, nomFournisseur, rappelAValider, reinitialiser, texteHorsPeriode, valeursDistinctes } from './filtrage.js';
 import { exporterFichier } from './export.js';
@@ -50,15 +51,17 @@ const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-sect
 /**
  * Monte l'écran dans `conteneur` et rend la fonction d'arrêt. `lire*`, `verifier` et `chargerEcharts` se remplacent dans les tests.
  */
-/** `hausses` (A21) : ouvert depuis « Hausses de prix » du menu (adresse tableau/hausses) : onglet « Prix et hausses », « Hausses seulement » coché. `uid` : compte (date de visite). */
-export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = () => lirePrixPourEcran(lirePrix), lireLePoids = lirePoids, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, uid = null } = {}) {
+/**
+ * `hausses` (A21, plan C8) : ouvert depuis « Hausses de prix » du menu (adresse tableau/hausses) : onglet « Prix et hausses », pastille « À traiter » allumée.
+ * `lireLaPeriode` (plan C8) : la période de l'espace (12 ou 24 mois), lue une fois avant le premier affichage ; 12 sans la vue.
+ */
+export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter } = {}) {
   const page = h('div', { class: 'page page-liste page-tableauachats', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
   let vivant = true;
   let onglet = hausses ? 'prix' : 'dirigeant';
-  let filtreAdresse = hausses; // filtre venu de l'adresse : quand « Hausses seulement » est décoché ou l'onglet quitté, l'adresse redevient celle du tableau de bord
-  let donneesVisitees = null; // données de prix déjà comptées comme une visite de l'onglet (une visite par lecture)
+  let filtreAdresse = hausses; // filtre venu de l'adresse : quand « À traiter » est éteinte ou l'onglet quitté, l'adresse redevient celle du tableau de bord
   let memoire = memoireParDefaut(); // une mémoire de filtres par onglet ; Période et Chantier restent communs
   let donnees = null, erreur = null, enCours = false; // factures et chantiers
   let prix = { donnees: null, erreur: null, chargement: false };
@@ -81,8 +84,10 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = () =>
     etatOnglet(nom, init) { if (!etats[nom]) etats[nom] = init(); return etats[nom]; },
     libererGraphiques() { for (const g of graphiques.splice(0)) g.dispose(); },
     relirePrix: () => chargerLesPrix(),
-    haussesAuDepart: hausses, // A21 : l'onglet « Prix et hausses » démarre avec « Hausses seulement » coché
-    surHausses(v) { if (!v) quitterFiltreAdresse(); }, // la case « Hausses seulement » vient de changer
+    aTraiterAuDepart: hausses, // plan C8 : l'onglet « Prix et hausses » démarre avec la pastille « À traiter » allumée
+    surATraiter(v) { if (!v) quitterFiltreAdresse(); }, // la pastille « À traiter » vient de changer
+    // Plan C8 : après une décision sur une hausse, le compteur du menu est recompté par la base (une erreur : le compteur garde son nombre).
+    recompterMenu() { compterATraiter().then((n) => { if (vivant) annoncerCompteur(CLE_COMPTEUR_HAUSSES, n); }).catch((e) => console.warn('Hausses à traiter : compteur non relu', e?.code ?? e?.message)); },
     poids: () => poids,
     relirePoids: () => chargerLePoids(),
     ecouterPoids(f) { surPoids = f; },
@@ -91,13 +96,6 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = () =>
     if (!filtreAdresse) return;
     filtreAdresse = false;
     remplacerAdresse(ROUTE_TABLEAU);
-  }
-  /** Visite de l'onglet « Prix et hausses » (A21) : retient les hausses vues ; le compteur du menu « Hausses de prix » passe à la coche verte. */
-  function noterVisitePrix() {
-    if (onglet !== 'prix' || !prix.donnees || prix.donnees === donneesVisitees || prix.donnees.tronque) return;
-    donneesVisitees = prix.donnees;
-    noterVisite(uid, haussesActuelles(prix.donnees));
-    annoncerCompteur(CLE_COMPTEUR_HAUSSES, 0);
   }
 
   // ---- cadre (titre, onglets, boutons) : construit une fois, mis à jour sur place
@@ -161,6 +159,10 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = () =>
     try { etat = (await verifier(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
     if (etat !== 'connecte') { remplir(corps, h('p', { class: 'aide' }, AIDE), carteAcces(etat, (f) => demarrer(f))); return; }
+    // Plan C8 : la période de l'espace AVANT le premier affichage (le filtre Période de « Prix et hausses » et la courbe en dépendent). Ne lève jamais (12 sans la vue).
+    await lireLaPeriode();
+    if (!vivant) return;
+    memoire = memoireParDefaut();
     remplir(corps, barre, zone);
     majExport();
     choisir(onglet, true);
@@ -184,6 +186,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = () =>
     majBarre(); if (onglet === 'prix' || onglet === 'lignes' || onglet === 'fournisseurs') majContenu();
     try {
       const [d] = await Promise.all([lireLesPrix(), chargerMoi()]); if (!vivant || n !== numeroPrix) return; prix = { donnees: d, erreur: null, chargement: false };
+      if (d?.aTraiter) annoncerCompteur(CLE_COMPTEUR_HAUSSES, d.aTraiter.size); // plan C8 : le menu dit le même nombre que la pastille « À traiter » (même vue)
       if (poidsVoulu && !poidsDemande) chargerLePoids(); // A87 : le « Poids € » (vue lente) ne part qu'une fois les prix lus
     } catch (e) {
       if (!vivant || n !== numeroPrix) return;
@@ -289,7 +292,6 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = () =>
   function majContenu() {
     ctx.libererGraphiques();
     remplir(zoneContenu, contenu());
-    noterVisitePrix();
   }
 
   // Thème clair ou sombre : les couleurs des graphiques sont relues dans les variables CSS à chaque dessin ; on redessine quand le thème change.

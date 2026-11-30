@@ -71,14 +71,14 @@ describe('V3 imports : seuls le module, le code commun des Achats, la coque et l
 });
 
 describe('V4 déclaration, réglages et export', () => {
-  test('V4 le module est réservé à un seul compte, sans donnée Firebase ni dépendance ; une seule section de réglages : « Sauvegarde des articles »', () => {
+  test('V4 le module est réservé à un seul compte, sans donnée Firebase ni dépendance ; deux sections de réglages : « Période de comparaison des prix » (plan C8) et « Sauvegarde des articles »', () => {
     const m = MODULES_DECLARES.find((x) => x.id === 'achatsarticles');
     assert.equal(m.seulJerome, true);
     assert.deepEqual(m.collections, []);
     assert.deepEqual(m.dependances, []);
-    assert.deepEqual(m.reglages.sections, [{ id: 'reglages-export-achatsarticles', libelle: 'Sauvegarde des articles' }]);
+    assert.deepEqual(m.reglages.sections, [{ id: 'reglages-periode-achatsarticles', libelle: 'Période de comparaison des prix' }, { id: 'reglages-export-achatsarticles', libelle: 'Sauvegarde des articles' }]);
     const [achats] = reglagesDesModules(['achatsarticles']);
-    assert.deepEqual(achats.sections.map((s) => s.id), ['reglages-export-achatsarticles']);
+    assert.deepEqual(achats.sections.map((s) => s.id), ['reglages-periode-achatsarticles', 'reglages-export-achatsarticles']);
   });
   test('V4 l’index du module respecte le contrat et appelle l’export des réglages', () => {
     const i = lire(`${DOSSIER}/index.js`);

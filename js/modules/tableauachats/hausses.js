@@ -46,7 +46,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
       return;
     }
     const boutons = BOUTONS_DECISION.map((b) => h('button', {
-      type: 'button', class: `ta-fb-bouton ta-hausse-bouton${e.actuelle === b.decision ? ' ta-hausse-actuelle' : ''}`, dataset: { action: 'decider-hausse', decision: b.decision },
+      type: 'button', class: `ta-fb-bouton ta-hausse-bouton${b.decision === 'a_negocier' ? ' ta-hausse-bouton-negocier' : ''}${e.actuelle === b.decision ? ' ta-hausse-actuelle' : ''}`, dataset: { action: 'decider-hausse', decision: b.decision },
       'aria-pressed': String(e.actuelle === b.decision),
       onclick: async () => {
         for (const x of boutons) x.disabled = true;

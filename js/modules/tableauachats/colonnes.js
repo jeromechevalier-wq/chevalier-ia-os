@@ -12,6 +12,10 @@ export const VUE_FOURN_FACTURES = 'v_td_fournisseurs_factures';
 // 043 (idée 13) : l'état des hausses calculé par la base (prix, en hausse, décision en cours, à traiter), pour la zone de décision des cartes de « Prix et hausses ».
 export const VUE_HAUSSES = 'v_hausses_etat';
 export const VUE_DECISIONS_HAUSSES = 'v_decisions_hausses';
+// 044 (plan C8) : les hausses à traiter (Poids € A, sans décision à jour : compteur du menu et pastille « À traiter ») et, par article, les volumes de la période,
+// le moins cher de son groupe et le surcoût sur un an (phrase sous la carte), calculés par la base.
+export const VUE_A_TRAITER = 'v_hausses_a_traiter';
+export const VUE_CARTES_HAUSSES = 'v_hausses_cartes';
 // A87 (30/11/2026) : les pastilles de « Prix et hausses » (mêmes que l'écran Articles). « Poids € » : la vue de la base (migration 035), lue à part, jamais bloquante.
 export const VUE_POIDS = 'v_td_articles_poids';
 // A87 : l'état de rapprochement de chaque article (validé, suggestion de l'IA à valider), avec la règle de l'écran Articles (etatsRapprochements). Seule source des
@@ -32,6 +36,10 @@ export const COLONNES_FOURN_FACTURES = ['facture_id', 'numero', 'date_ref', 'fou
 // 043 : decide_par est une adresse e-mail (seule exception de cet écran) : elle ne sert qu'à écrire « par toi » ou « par <prénom> », jamais affichée en entier.
 export const COLONNES_HAUSSES = ['article_fournisseur_id', 'nb_dates', 'date_premier', 'date_dernier', 'prix_premier', 'prix_dernier', 'variation_pct', 'article_reference_id', 'coefficient',
   'en_hausse', 'a_traiter', 'decision_id', 'decision', 'prix_decision', 'date_prix_decision', 'reference_decision', 'coefficient_decision', 'decide_par', 'decide_le'];
+// 044 : une colonne suffit pour le compteur du menu et la pastille « À traiter ».
+export const COLONNES_A_TRAITER = ['article_fournisseur_id'];
+export const COLONNES_CARTES_HAUSSES = ['article_fournisseur_id', 'periode_mois', 'prix_dernier', 'date_dernier', 'montant_periode', 'nb_achats_periode', 'article_moins_cher_id',
+  'fournisseur_moins_cher', 'prix_moins_cher', 'date_moins_cher', 'ecart_moins_cher_pct', 'surcout_an'];
 // L'export « Décisions sur les hausses » (tout l'historique, archives comprises).
 export const COLONNES_DECISIONS_HAUSSES = ['id', 'article_fournisseur_id', 'fournisseur', 'reference_fournisseur', 'designation', 'decision', 'prix_decision', 'date_prix_decision',
   'libelle_reference', 'unite_reference', 'coefficient_decision', 'decide_par', 'decide_le', 'par_ou', 'remplace_id', 'archive_le', 'archive_par'];
@@ -69,6 +77,13 @@ export const enEtatHausse = (x) => ({
   coefficient: nombre(x.coefficient), en_hausse: x.en_hausse === true, a_traiter: x.a_traiter === true, decision_id: texte(x.decision_id), decision: texte(x.decision),
   prix_decision: nombre(x.prix_decision), date_prix_decision: texte(x.date_prix_decision), reference_decision: texte(x.reference_decision),
   coefficient_decision: nombre(x.coefficient_decision), decide_par: texte(x.decide_par), decide_le: texte(x.decide_le),
+});
+/** 044 : une ligne de v_hausses_cartes, en données sûres. */
+export const enCarteHausse = (x) => ({
+  article_fournisseur_id: String(x.article_fournisseur_id), periode_mois: nombre(x.periode_mois), prix_dernier: nombre(x.prix_dernier), date_dernier: texte(x.date_dernier),
+  montant_periode: nombre(x.montant_periode) ?? 0, nb_achats_periode: nombre(x.nb_achats_periode) ?? 0, article_moins_cher_id: texte(x.article_moins_cher_id),
+  fournisseur_moins_cher: texte(x.fournisseur_moins_cher), prix_moins_cher: nombre(x.prix_moins_cher), date_moins_cher: texte(x.date_moins_cher),
+  ecart_moins_cher_pct: nombre(x.ecart_moins_cher_pct), surcout_an: nombre(x.surcout_an),
 });
 export const enPont = (x) => ({
   article_source_id: String(x.article_source_id), article_cible_id: String(x.article_cible_id), fournisseur: texte(x.fournisseur), designation: texte(x.designation), reference_cible: texte(x.reference_cible),
