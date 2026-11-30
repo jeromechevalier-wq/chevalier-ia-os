@@ -112,7 +112,10 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const etats = h('span', { class: 'dg-etats' });
     // A75 (point 6) : l'effet de la case, dit sur la ligne avant « Enregistrer » (« redevient à rapprocher », « sera refusée », « sera validé »).
     const effet = h('span', { class: 'dg-effet', hidden: true });
-    const prix = h('div', { class: 'dg-prix' });
+    // Le prix (texte) est dans son propre conteneur, et le champ « Coef. » n'est jamais déplacé tant qu'il est à sa place : le redessin (relecture,
+    // villes) ne lui fait plus perdre le focus ni la frappe en cours (un coefficient tapé juste à l'ouverture était parfois perdu).
+    const prixTexte = h('span', { class: 'dg-prix-texte' });
+    const prix = h('div', { class: 'dg-prix' }, prixTexte, etiquetteCoef);
     const err = h('span', { class: 'erreur', role: 'alert', hidden: true });
     // 040 : les refus en cours d'un article NON MEMBRE (article libre) : une ligne par refus, et « Oublier ce refus ».
     const blocRefus = h('div', { class: 'dg-refus', hidden: true });
@@ -127,7 +130,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
           prix),
         blocRefus,
         err));
-    lignes.set(id, { x, li, coche, coef, etiquetteCoef, lieu, etats, effet, prix, err });
+    lignes.set(id, { x, li, coche, coef, etiquetteCoef, lieu, etats, effet, prix, prixTexte, err });
     if (!x.rapprochement) rendreRefus(id, blocRefus);
   }
 
@@ -245,12 +248,12 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       l.effet.hidden = !ef;
       l.effet.textContent = ef ? ef.texte : '';
       if (ef) l.effet.dataset.effet = ef.sorte; else delete l.effet.dataset.effet;
-      l.prix.replaceChildren(...[
-        ...(l.x.stats.dernierPrix === null
-          ? [h('span', { class: 'aide' }, 'Pas encore de prix')]
-          : [h('span', { class: 'dg-prix-fourn' }, h('b', {}, eurosPrix(l.x.stats.dernierPrix)), ' HT'), parUnite(l.x.article.unite) ? h('span', { class: 'aide' }, parUnite(l.x.article.unite)) : null]),
-        fait ? null : l.etiquetteCoef,
-      ].filter(Boolean));
+      l.prixTexte.replaceChildren(...(l.x.stats.dernierPrix === null
+        ? [h('span', { class: 'aide' }, 'Pas encore de prix')]
+        : [h('span', { class: 'dg-prix-fourn' }, h('b', {}, eurosPrix(l.x.stats.dernierPrix)), ' HT'), parUnite(l.x.article.unite) ? h('span', { class: 'aide' }, parUnite(l.x.article.unite)) : null].filter(Boolean)));
+      // Une ligne déjà écrite (« Enregistré ») n'a plus de « Coef. » ; sinon le champ reste où il est (jamais retiré puis remis : la frappe continue).
+      if (fait) l.etiquetteCoef.remove();
+      else if (l.etiquetteCoef.parentNode !== l.prix) l.prix.append(l.etiquetteCoef);
       l.coef.disabled = enCours || !s.coche;
       l.coef.classList.toggle('invalide', !!(err && s.coefficient.trim()));
       if (err && s.coefficient.trim()) l.coef.setAttribute('aria-invalid', 'true'); else l.coef.removeAttribute('aria-invalid');

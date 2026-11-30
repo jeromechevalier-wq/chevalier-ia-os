@@ -56,6 +56,8 @@
 .dg-facture { color: var(--texte2); font-size: var(--fs-menu); overflow-wrap: anywhere; }
 .dg-prix { flex: 0 1 auto; display: flex; flex-direction: column; align-items: flex-end; gap: var(--esp-1); text-align: right; font-variant-numeric: tabular-nums; }
 .dg-prix-fourn { font-size: var(--fs-texte); }
+/* Le texte du prix est dans son conteneur (le champ « Coef. » n'est jamais déplacé au redessin) ; « contents » garde la mise en colonne de .dg-prix. */
+.dg-prix-texte { display: contents; }
 .dg-prix-fourn b { font-weight: var(--poids-moyen); }
 .dg-etat { margin-left: var(--esp-3); }
 .dg-champ { display: inline-flex; align-items: center; gap: var(--esp-3); }
