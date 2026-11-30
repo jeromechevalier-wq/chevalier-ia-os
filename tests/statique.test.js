@@ -189,6 +189,8 @@ describe('D2 Aucune ressource externe hors Google', () => {
         if (url === 'https://publish.buffer.com' && f === 'js/modules/reseauxsociaux/logique.js') continue;
         // Module Rendez-vous (15/11/2026) : lien d'aide « Inbound Rules » du tableau de bord ClickSend (nouvel onglet, rel noopener), jamais chargé ni appelé.
         if (lienAideClickSendAutorise(url, f)) continue;
+        // Devis 0.2.0 (mot M8 choisi par Jérôme le 29/11/2026) : texte gris d'exemple du champ adresse de la page produit, jamais chargé.
+        if (url === 'https://www.fournisseur.fr/produit' && f === 'js/modules/devisbase/fiche-article.js') continue;
         assert.match(url, autorise, `${f} : ${url}`);
       }
       assert.doesNotMatch(t, /fonts\.googleapis\.com|cdn\.jsdelivr|unpkg\.com|cdnjs/, f);

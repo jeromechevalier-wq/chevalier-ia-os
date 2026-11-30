@@ -5,6 +5,8 @@
 .formulaire-chantier .groupe-deux { display: grid; grid-template-columns: 1fr 1fr; gap: var(--esp-4); }
 .formulaire-chantier .aide, .formulaire-chantier .erreur { margin: 0; }
 .formulaire-chantier .obligatoire { color: var(--retard); }
+/* A40 : le code du chantier, donné par la base, ne se modifie jamais : case grise, texte gris, pas de curseur de saisie. */
+.formulaire-chantier .champ.champ-fige { background: var(--fond); color: var(--texte2); border-color: var(--bordure); border-style: dashed; cursor: default; }
 @media (max-width: 560px) { .formulaire-chantier .groupe-deux { grid-template-columns: 1fr; } }
 
 /* Tableau : montants à droite sur ordinateur, à gauche sur téléphone (le tableau devient une pile de cartes dans crm.css). */
@@ -14,8 +16,10 @@
 .tableau-chantiers .col-montant, .tableau-chantiers td.montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-right: var(--esp-6); }
 .tableau-chantiers td.col-actions, .tableau-chantiers th.col-actions { width: 88px; text-align: right; white-space: nowrap; }
 .tableau-chantiers .cellule-nom { font-weight: var(--poids-moyen); }
-.tableau-chantiers tr.ligne-liste { cursor: default; }
-.tableau-chantiers tr.ligne-liste:hover { background: transparent; }
+/* A36 : la ligne d'un chantier ouvre sa fiche (main et survol de crm.css) ; la ligne d'un chantier archivé n'ouvre rien (pas de tabindex). */
+.tableau-chantiers tr.ligne-liste:not([tabindex]) { cursor: default; }
+.tableau-chantiers tr.ligne-liste:not([tabindex]):hover { background: transparent; }
+.tableau-chantiers tr.ligne-liste:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (max-width: 767px) {
   .tableau-chantiers thead { display: none; } /* le tri passe par la barre */
   .tableau-chantiers td.montant { text-align: left; padding-right: 0; }

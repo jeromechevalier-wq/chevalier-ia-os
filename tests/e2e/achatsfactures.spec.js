@@ -37,7 +37,7 @@ const NB_LIGNES = { a1: 3, a12: 1 };
  * Les appels reçus sont gardés dans window.__appels ; les données vivent dans window.__faux (les actions les modifient comme le ferait n8n).
  */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque }) => {
+  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches }) => {
     const faux = { factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus };
     window.__faux = faux;
     window.__appels = [];
@@ -59,7 +59,8 @@ async function poserFauxReseau(page, options = {}) {
         return tronque ? rep(lignes, 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${faux.factures.length + 5000}` }) : liste(lignes);
       }
       if (u.pathname === '/rest/v1/chantiers') return liste(faux.chantiers);
-      if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste([]);
+      if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste(agences ?? []);
+      if (u.pathname === '/rest/v1/fournisseurs') return liste(fiches ?? []); // aucune fiche : le filtre garde le nom lu sur chaque facture (A38)
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste([]);
       if (u.pathname === '/rest/v1/lignes_facture') {
         const ids = (u.searchParams.get('facture_id') ?? '').replace(/^in\.\(|\)$/g, '').split(',').map((x) => x.replace(/"/g, '')).filter(Boolean);
@@ -93,7 +94,7 @@ async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, ...options });
+  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, agences: [], fiches: null, ...options });
 }
 const appels = (page) => page.evaluate(() => window.__appels);
 const appelsActions = async (page) => (await appels(page)).filter((a) => a.chemin === '/actions').map((a) => a.corps);
@@ -173,6 +174,7 @@ test('F3 vue Liste : le tableau, le tri par en-tête, la recherche sans accents 
   // Filtre par fournisseur.
   await page.locator('[data-action="filtres"]').click();
   await expect(page.getByRole('dialog')).toBeVisible();
+  await page.locator('[data-filtre="fournisseurs"] [data-action="ouvrir-liste-a-cases"]').click(); // 10 fournisseurs : liste déroulante à cases (A38)
   await page.locator('[data-filtre="fournisseurs"]').getByRole('checkbox', { name: 'Loxbel Location' }).check();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Appliquer' })).toBeEnabled();
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
@@ -271,6 +273,7 @@ test('F6 favoris : l\'étoile de la fenêtre « Filtres » met un fournisseur en
   await ouvrir(page, { favoris: [{ genre: 'chantier', cle: 'c2' }] });
   await page.locator('[data-action="filtres"]').click();
   const fournisseurs = page.locator('[data-filtre="fournisseurs"]');
+  await fournisseurs.locator('[data-action="ouvrir-liste-a-cases"]').click(); // 10 fournisseurs : liste déroulante à cases (A38)
   const etoileFerro = fournisseurs.locator('.ligne-favori', { hasText: 'Ferronnerie du Verdon' }).locator('.bouton-etoile');
   await expect(etoileFerro).not.toHaveClass(/est-favori/);
   await etoileFerro.click();
@@ -387,4 +390,282 @@ test('F16 si la relecture après un archivage échoue, un avis dit que la liste 
   await page.getByRole('dialog').getByRole('button', { name: 'Archiver' }).click();
   await expect(page.locator('[data-role="factures-avis"]')).toContainText('n’a pas pu être relue');
   await expect(page.locator('[data-etat="erreur"]')).toHaveCount(0); // l'écran garde ce qui était affiché
+});
+
+// ---------------------------------------------------------------- A38 (29/11/2026) : fenêtre « Filtres » sans boîte qui défile ; fournisseur regroupé par fiche.
+/** Éléments de la fenêtre ouverte qui défilent eux-mêmes (hors la fenêtre et son corps) : il n'en faut aucun. */
+const boitesQuiDefilent = (page) => page.evaluate(() => {
+  const boite = document.querySelector('.dialogue-filtres');
+  return [...boite.querySelectorAll('*')].filter((el) => {
+    if (el.classList.contains('dialogue-corps')) return false;
+    const s = getComputedStyle(el);
+    return /(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 1;
+  }).map((el) => el.className || el.tagName);
+});
+
+test('A38-1 la fenêtre « Filtres » n\'a aucune boîte qui défile : chaque groupe s\'affiche en entier, liste du fournisseur ouverte comprise', async ({ page }, info) => {
+  await ouvrir(page);
+  await page.locator('[data-action="filtres"]').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await boitesQuiDefilent(page)).toEqual([]);
+  await page.locator('[data-filtre="fournisseurs"] [data-action="ouvrir-liste-a-cases"]').click();
+  await expect(page.locator('[data-filtre="fournisseurs"] .liste-a-cases-options .case')).toHaveCount(10); // 10 fournisseurs hors archives (plus de 8)
+  for (const c of await page.locator('[data-filtre="fournisseurs"] .liste-a-cases-options .case').all()) await expect(c).toBeVisible(); // toutes là, aucune cachée dans une boîte
+  expect(await boitesQuiDefilent(page)).toEqual([]);
+  await capturer(page, info, 'A38-1-filtres-sans-defilement');
+});
+
+test('A38-2 un groupe de 8 valeurs ou moins (Chantier : 3) : cases en ligne, côte à côte, sans liste déroulante', async ({ page }, info) => {
+  await ouvrir(page);
+  await page.locator('[data-action="filtres"]').click();
+  const chantiers = page.locator('[data-filtre="chantiers"]');
+  await expect(chantiers.locator('.liste-a-cases')).toHaveCount(0);
+  await expect(chantiers.locator('.cases input[type="checkbox"]')).toHaveCount(3);
+  if (!estTelephone(page)) {
+    const [a, b] = await chantiers.locator('.ligne-favori').evaluateAll((els) => els.slice(0, 2).map((e) => e.getBoundingClientRect().top));
+    expect(Math.abs(a - b)).toBeLessThan(4); // sur la même ligne
+  }
+  await capturer(page, info, 'A38-2-cases-en-ligne');
+});
+
+test('A38-3 un groupe de plus de 8 valeurs (Fournisseur : 10) : liste « Toutes ▾ », « Rechercher » en haut, plusieurs choix', async ({ page }, info) => {
+  await ouvrir(page);
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await page.locator('[data-action="filtres"]').click();
+  const groupe = page.locator('[data-filtre="fournisseurs"]');
+  const bouton = groupe.locator('[data-action="ouvrir-liste-a-cases"]');
+  await expect(bouton).toHaveText('Toutes');
+  await expect(groupe.locator('.liste-a-cases-panneau')).toBeHidden();
+  await bouton.click();
+  await expect(bouton).toHaveAttribute('aria-expanded', 'true');
+  const recherche = groupe.getByRole('searchbox', { name: 'Rechercher : Fournisseur' });
+  await expect(recherche).toBeFocused();
+  await recherche.fill('ferro');
+  await expect(groupe.locator('.liste-a-cases-options .case:visible')).toHaveCount(1);
+  await groupe.getByRole('checkbox', { name: 'Ferronnerie du Verdon' }).check();
+  await recherche.fill('');
+  await groupe.getByRole('checkbox', { name: 'Loxbel Location' }).check();
+  await expect(bouton).toHaveText('2 choisies');
+  await capturer(page, info, 'A38-3-liste-a-cases-ouverte');
+  await page.keyboard.press('Escape'); // referme la liste, pas la fenêtre
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(groupe.locator('.liste-a-cases-panneau')).toBeHidden();
+  await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
+  await expect(page.locator('tr[data-facture]')).toHaveCount(3); // 2 Ferronnerie + 1 Loxbel
+  await expect(page.locator('.pastille-filtre')).toHaveCount(2);
+});
+
+test('A38-4 deux orthographes d\'un même fournisseur (même SIREN, même fiche) : UNE ligne au nom de la fiche, qui montre les factures des deux orthographes', async ({ page }, info) => {
+  const factures = LIGNES_TABLE().map((l) => (l.id === 'a14' ? { ...l, fournisseur: 'POINT Q MATERIAUX SAS' } : l.id === 'h9' ? { ...l, fournisseur: 'Point-Q' } : l));
+  await ouvrir(page, { factures, fiches: [{ id: 'fo1', siren: '500000005', nom: 'Point Q Matériaux' }] });
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await page.locator('[data-action="filtres"]').click();
+  const groupe = page.locator('[data-filtre="fournisseurs"]');
+  await groupe.locator('[data-action="ouvrir-liste-a-cases"]').click();
+  await expect(groupe.getByRole('checkbox', { name: /point/i })).toHaveCount(1);
+  await expect(groupe.getByRole('checkbox', { name: 'Point Q Matériaux' })).toHaveCount(1);
+  await groupe.getByRole('checkbox', { name: 'Point Q Matériaux' }).check();
+  await capturer(page, info, 'A38-4-fournisseur-par-fiche');
+  await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
+  await expect(page.locator('tr[data-facture]')).toHaveCount(3);
+  for (const id of ['a1', 'a14', 'h9']) await expect(ligne(page, id)).toHaveCount(1);
+  await expect(ligne(page, 'a14')).toContainText('POINT Q MATERIAUX SAS'); // la facture garde le nom lu : rien n'est modifié
+  const ecritures = (await appels(page)).filter((a) => a.methode && a.methode !== 'GET' && !a.chemin.includes('/rpc/'));
+  expect(ecritures).toEqual([]);
+});
+
+// ---------------------------------------------------------------- A39 (29/11/2026) : l'écran Factures en « vue table » (règles de Jérôme) :
+// chaque colonne se filtre selon son type dans « Filtres » (un groupe par colonne, dans l'ordre des colonnes), l'entonnoir de l'en-tête ouvre le bon groupe
+// et devient coloré quand la colonne est filtrée, chaque colonne se trie, la ligne ouvre la facture ; le Kanban et la Liste ont les mêmes filtres.
+const entonnoir = (page, col) => page.locator(`[data-action="filtrer-colonne"][data-colonne="${col}"]`);
+const fenetre = (page) => page.getByRole('dialog');
+const appliquer = (page) => fenetre(page).getByRole('button', { name: 'Appliquer' }).click();
+async function enListe(page) {
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await expect(page.locator('tr[data-facture]')).toHaveCount(14);
+}
+
+test('A39-1 la fenêtre « Filtres » a un groupe par colonne, dans l\'ordre des colonnes, chacun du bon type', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  await page.locator('[data-action="filtres"]').click();
+  const groupes = await fenetre(page).locator('[data-groupe]').evaluateAll((els) => els.map((e) => `${e.dataset.groupe}:${e.dataset.type}`));
+  expect(groupes).toEqual(['fournisseur:valeurs', 'numero:contient', 'date:date', 'chantier:valeurs', 'montant:montant', 'statut:valeurs', 'decision:date', 'controles:ouinon']);
+  const colonnes = await page.locator('thead th[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne));
+  expect(colonnes).toEqual(['fournisseur', 'numero', 'date', 'chantier', 'montant', 'statut', 'decision', 'controles']);
+  await expect(fenetre(page).locator('[data-groupe="statut"] .cases input[type="checkbox"]')).toHaveCount(3); // 3 valeurs : cases en ligne
+  await expect(fenetre(page).locator('[data-groupe="controles"]').getByRole('radio')).toHaveCount(3); // Tous / Oui / Non
+  expect(await boitesQuiDefilent(page)).toEqual([]);
+  await capturer(page, info, 'A39-1-filtres-par-colonne');
+});
+
+test('A39-2 « contient » : l\'entonnoir du N° ouvre la fenêtre sur ce champ ; le filtre garde les numéros qui contiennent le texte, et l\'entonnoir devient coloré', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  await expect(entonnoir(page, 'numero')).toHaveAttribute('data-filtree', 'non');
+  await entonnoir(page, 'numero').click();
+  await expect(fenetre(page)).toBeVisible();
+  await expect(fenetre(page).getByLabel('N° : contient')).toBeFocused();
+  await fenetre(page).getByLabel('N° : contient').fill('fa-2026');
+  await appliquer(page);
+  await expect(page.locator('tr[data-facture]')).toHaveCount(3); // a1, a14, h9
+  await expect(page.locator('.pastille-filtre')).toContainText('N° contient « fa-2026 »');
+  await expect(entonnoir(page, 'numero')).toHaveAttribute('data-filtree', 'oui');
+  await expect(entonnoir(page, 'numero')).toHaveClass(/est-filtree/);
+  await expect(entonnoir(page, 'fournisseur')).toHaveAttribute('data-filtree', 'non');
+  // En couleur : son fond n'est plus transparent, contrairement à un entonnoir de colonne non filtrée.
+  const fond = (col) => entonnoir(page, col).evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(await fond('numero')).not.toBe(await fond('fournisseur'));
+  await capturer(page, info, 'A39-2-contient-entonnoir-colore');
+});
+
+test('A39-3 « de … à … » (Montant TTC) : l\'entonnoir ouvre le groupe du montant ; « à partir de 121 € » garde les deux factures au-dessus', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  await entonnoir(page, 'montant').click();
+  await expect(fenetre(page).getByLabel('Montant TTC : de')).toBeFocused();
+  // A39-11 bornes inversées : un petit texte le dit, et disparaît quand c'est corrigé.
+  const inversees = fenetre(page).locator('[data-groupe="montant"] [data-role="bornes-inversees"]');
+  await expect(inversees).toBeHidden();
+  await fenetre(page).getByLabel('Montant TTC : de').fill('200');
+  await fenetre(page).getByLabel('Montant TTC : à').fill('100');
+  await expect(inversees).toBeVisible();
+  await expect(inversees).toHaveText('« De » doit être plus petit que « À »');
+  await fenetre(page).getByLabel('Montant TTC : à').fill('');
+  await expect(inversees).toBeHidden();
+  await fenetre(page).getByLabel('Montant TTC : de').fill('121');
+  await capturer(page, info, 'A39-3-montant-de-a');
+  await appliquer(page);
+  await expect(page.locator('tr[data-facture]')).toHaveCount(2); // 1 541,40 € et 125,50 €
+  for (const id of ['a1', 'a3']) await expect(ligne(page, id)).toHaveCount(1);
+  await expect(entonnoir(page, 'montant')).toHaveAttribute('data-filtree', 'oui');
+  await expect(page.locator('.pastille-filtre')).toContainText(/Montant à partir de 121,00\s€/);
+});
+
+test('A39-4 « du … au … » (Date et Décidée le) : bornes comprises', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  await entonnoir(page, 'decision').click();
+  await expect(fenetre(page).getByLabel('Décidée le : du')).toBeFocused();
+  await fenetre(page).getByLabel('Décidée le : du').fill('2026-11-01');
+  await fenetre(page).getByLabel('Décidée le : au').fill('2026-11-30');
+  await capturer(page, info, 'A39-4-date-du-au');
+  await appliquer(page);
+  await expect(page.locator('tr[data-facture]')).toHaveCount(4); // h1, av1 (12/11), h11, h12 (02/11) ; h8 et h9 sont d'octobre
+  await expect(entonnoir(page, 'decision')).toHaveAttribute('data-filtree', 'oui');
+  await expect(entonnoir(page, 'date')).toHaveAttribute('data-filtree', 'non');
+  await entonnoir(page, 'date').click();
+  await fenetre(page).getByLabel('Date : du').fill('2026-11-21');
+  await appliquer(page);
+  await expect(page.locator('tr[data-facture]')).toHaveCount(1); // l'avoir du 21/11, décidé le 12/11
+  await expect(ligne(page, 'av1')).toHaveCount(1);
+  await expect(page.locator('.pastille-filtre')).toHaveCount(3);
+});
+
+test('A39-5 « Tous / Oui / Non » (Contrôles) : « Oui » garde les factures avec un point à vérifier, « Non » les autres', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  const aVerifier = await page.locator('tr[data-facture] .pastille-controles[data-niveau="danger"]').count();
+  expect(aVerifier).toBeGreaterThan(0);
+  await entonnoir(page, 'controles').click();
+  const groupe = fenetre(page).locator('[data-groupe="controles"]');
+  await expect(groupe.getByRole('radio', { name: 'Tous' })).toBeChecked();
+  await groupe.getByRole('radio', { name: 'Oui' }).check();
+  await capturer(page, info, 'A39-5-oui-non');
+  await appliquer(page);
+  await expect(page.locator('tr[data-facture]')).toHaveCount(aVerifier);
+  await expect(page.locator('tr[data-facture] .pastille-controles:not([data-niveau="danger"])')).toHaveCount(0);
+  await expect(page.locator('.pastille-filtre')).toContainText('Contrôles : un point à vérifier');
+  await entonnoir(page, 'controles').click();
+  await fenetre(page).locator('[data-groupe="controles"]').getByRole('radio', { name: 'Non' }).check();
+  await appliquer(page);
+  await expect(page.locator('tr[data-facture]')).toHaveCount(14 - aVerifier);
+  await expect(page.locator('tr[data-facture] .pastille-controles[data-niveau="danger"]')).toHaveCount(0);
+  await expect(page.locator('.pastille-filtre')).toContainText('Contrôles : aucun point signalé');
+  await expect(page.locator('.pastille-filtre')).not.toContainText('rien à vérifier');
+});
+
+test('A39-5 « Non » garde aussi les factures aux contrôles NON faits (pastille grise) : le texte dit « aucun point signalé », pas « rien à vérifier »', async ({ page }, info) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la lecture des analyses échoue exprès (erreur 500) : les pastilles des factures à valider sont grises' });
+  await ouvrir(page, { analysesEnPanne: true });
+  await enListe(page);
+  await expect(ligne(page, 'a14').locator('.pastille-controles')).toHaveAttribute('data-niveau', 'neutre');
+  await expect(ligne(page, 'a14').locator('.pastille-controles')).toHaveAttribute('title', /Contrôles non faits/);
+  await entonnoir(page, 'controles').click();
+  const groupe = fenetre(page).locator('[data-groupe="controles"]');
+  await expect(groupe.locator('legend')).toHaveText('Contrôles : un point signalé');
+  await groupe.getByRole('radio', { name: 'Non' }).check();
+  await appliquer(page);
+  await expect(ligne(page, 'a14')).toHaveCount(1); // contrôles non faits : gardée par « Non »
+  await expect(page.locator('.pastille-filtre')).toContainText('Contrôles : aucun point signalé');
+  await expect(page.locator('.pastille-filtre')).not.toContainText('rien à vérifier');
+  await capturer(page, info, 'A39-5-non-controles-non-faits');
+});
+
+test('A39-6 l\'entonnoir d\'une colonne à valeurs (Fournisseur, plus de 8) ouvre sa liste à cases ; le Statut (3 valeurs) en cases en ligne', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  await entonnoir(page, 'fournisseur').click();
+  const fournisseurs = fenetre(page).locator('[data-groupe="fournisseur"]');
+  await expect(fournisseurs.locator('[data-action="ouvrir-liste-a-cases"]')).toHaveAttribute('aria-expanded', 'true');
+  await fournisseurs.getByRole('checkbox', { name: 'Loxbel Location' }).check();
+  await appliquer(page);
+  await expect(page.locator('tr[data-facture]')).toHaveCount(1);
+  await expect(entonnoir(page, 'fournisseur')).toHaveAttribute('data-filtree', 'oui');
+  await entonnoir(page, 'statut').click();
+  const statut = fenetre(page).locator('[data-groupe="statut"]');
+  await expect(statut.locator('.liste-a-cases')).toHaveCount(0);
+  await expect(fenetre(page).locator('[data-groupe="fournisseur"] [data-action="ouvrir-liste-a-cases"]')).toHaveText('Loxbel Location'); // le filtre posé est gardé (liste fermée)
+  await expect(statut.locator('.cases input[type="checkbox"]')).toHaveCount(3);
+  await capturer(page, info, 'A39-6-entonnoir-statut');
+  await page.keyboard.press('Escape');
+});
+
+test('A39-7 chaque colonne se trie par son en-tête ; cliquer l\'entonnoir ne trie pas', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  for (const col of ['fournisseur', 'numero', 'date', 'chantier', 'montant', 'statut', 'decision', 'controles']) {
+    await page.locator(`[data-tri="${col}"]`).click();
+    await expect(page.locator(`th[data-colonne="${col}"]`)).not.toHaveAttribute('aria-sort', 'none');
+    await expect(page.locator('th[aria-sort="ascending"], th[aria-sort="descending"]')).toHaveCount(1);
+  }
+  // Contrôles, du plus grave au moins grave : l'anomalie rouge d'abord.
+  await expect(page.locator('th[data-colonne="controles"]')).toHaveAttribute('aria-sort', 'ascending');
+  await expect(page.locator('tr[data-facture]').first().locator('.pastille-controles')).toHaveClass(/pastille-danger-rouge/);
+  await page.locator('[data-tri="statut"]').click();
+  await expect(page.locator('tr[data-facture]').first().locator('td').nth(5)).toContainText('À valider');
+  await page.locator('[data-tri="statut"]').click();
+  await expect(page.locator('tr[data-facture]').first().locator('td').nth(5)).toContainText('Refusée');
+  await entonnoir(page, 'numero').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('th[data-colonne="statut"]')).toHaveAttribute('aria-sort', 'descending');
+  await expect(page.locator('th[data-colonne="numero"]')).toHaveAttribute('aria-sort', 'none');
+  await capturer(page, info, 'A39-7-tri-colonne');
+});
+
+test('A39-8 le Kanban et la Liste ont les mêmes filtres ; la ligne ouvre la facture', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  await entonnoir(page, 'statut').click();
+  await fenetre(page).locator('[data-groupe="statut"]').getByRole('checkbox', { name: 'Refusée' }).check();
+  await appliquer(page);
+  await expect(page.locator('tr[data-facture]')).toHaveCount(2); // h11, h12 (h2 est archivée)
+  await page.getByRole('button', { name: 'Kanban' }).click();
+  await expect(colonne(page, 'refusee').locator('article')).toHaveCount(2);
+  await expect(colonne(page, 'a_valider').locator('article')).toHaveCount(0);
+  await expect(colonne(page, 'acceptee').locator('article')).toHaveCount(0);
+  // Les colonnes non cochées disent qu'elles sont cachées par le filtre (et non « Aucune facture … »).
+  for (const st of ['a_valider', 'acceptee']) await expect(colonne(page, st).locator('.colonne-vide')).toHaveText('Cachées par le filtre Statut.');
+  await expect(colonne(page, 'refusee').locator('[data-role="cachee-par-statut"]')).toHaveCount(0);
+  await expect(page.locator('.pastille-filtre')).toContainText('Statut : Refusée');
+  await page.locator('[data-action="filtres"]').click();
+  await expect(fenetre(page).locator('[data-groupe="statut"]').getByRole('checkbox', { name: 'Refusée' })).toBeChecked();
+  await fenetre(page).getByLabel('N° : contient').fill('piege-2');
+  await appliquer(page);
+  await expect(colonne(page, 'refusee').locator('article')).toHaveCount(1);
+  await capturer(page, info, 'A39-8-kanban-memes-filtres');
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await expect(page.locator('tr[data-facture]')).toHaveCount(1);
+  await ligne(page, 'h12').locator('td').nth(2).click();
+  await expect(page).toHaveURL(/achatsfactures\/examiner\/h12$/);
 });

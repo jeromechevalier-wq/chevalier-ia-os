@@ -9,6 +9,9 @@
 .tableau-articles th { padding: var(--esp-4) var(--esp-5); font: var(--poids-moyen) var(--fs-micro)/1.3 var(--police-texte); letter-spacing: .12em; text-transform: uppercase; color: var(--texte2); white-space: nowrap; }
 .tableau-articles td { vertical-align: middle; }
 .tableau-articles .montant, .tableau-articles .col-montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A36 : la ligne entière ouvre la fiche (clic ou Entrée), comme Chantiers et Factures ; devis.css met « cursor: default » sur .tableau-articles. */
+.tableau-liste-unique tr.ligne-liste { cursor: pointer; }
+.tableau-liste-unique tr.ligne-liste:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .actions-article { display: flex; gap: var(--esp-2); justify-content: flex-end; flex-wrap: wrap; }
 .formulaire-rapprochement { display: flex; flex-direction: column; gap: var(--esp-4); }
 .formulaire-rapprochement .aide, .formulaire-rapprochement .erreur, .formulaire-rapprochement .avertissement { margin: 0; }
@@ -16,7 +19,6 @@
 .champs-figes { display: contents; border: 0; padding: 0; margin: 0; min-width: 0; }   /* fieldset disabled : fige tous les champs pendant la confirmation, sans changer la mise en page */
 .avertissement { display: flex; align-items: flex-start; gap: var(--esp-2); margin: 0; }
 .avertissement-fort { border: 1px solid var(--attention); border-radius: var(--rayon); padding: var(--esp-4); }
-.filtre-liste { display: flex; flex-direction: column; gap: var(--esp-1); }
 .bouton-tri-sens { flex: none; }
 .etat-vide p { margin: 0 0 var(--esp-4); }
 

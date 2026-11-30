@@ -2,7 +2,8 @@
 // RÈGLE : en mode « Modifier », LA MISE EN PAGE NE BOUGE PAS. La colonne des libellés reste exactement à sa place ; chaque valeur modifiable devient un champ SUR PLACE,
 // dans la même case (même largeur, même hauteur de ligne : la valeur lue et le champ ont la même boîte, voir css/achatsfactures-appli.css, `.af-valeur` et `.af-champ-fiche`).
 // D'abord en lecture ; « Modifier » ; puis « Enregistrer » / « Annuler ». « Annuler » jette la saisie et rend les valeurs d'origine. Aucun appel réseau ici : `surEnregistrer` est donné.
-import { h, icone, iconeInfo, remplir } from '../../os/ui.js';
+// A53 (29/11/2026) : DÉPLACÉE telle quelle de js/modules/achatsfactures/fiche.js vers achatscommun, pour servir aussi à la fiche fournisseur de l'écran Fournisseurs.
+import { h, icone, iconeInfo, remplir, champIntelligent } from '../../os/ui.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 
 /** Le cadenas d'une ligne : le composant commun des Achats (bulle d'explication avec un cadenas à la place du « i »). */
@@ -11,7 +12,8 @@ const cadenasDe = (l) => bulleCadenas(l.cadenas, l.libelle, l.cle);
 const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.';
 
 /**
- * `lignes` : [{ cle, libelle, valeur (texte montré), saisie? (texte du champ ; défaut : valeur), modifiable?, placeholder?, classe?, cadenas? (phrase du mode d'emploi de la base) }].
+ * `lignes` : [{ cle, libelle, valeur (texte montré), saisie? (texte du champ ; défaut : valeur), modifiable?, placeholder?, classe?, cadenas? (phrase du mode d'emploi de la base),
+ *   suggestions? (A42 : `fournir` du champ intelligent commun ; le champ propose alors des valeurs existantes, la saisie libre reste possible) }].
  * `surEnregistrer(valeurs)` : reçoit { cle: texte } des lignes modifiables ; renvoie false pour rester en modification sans message (l'utilisateur a renoncé),
  * lève une erreur (message français) pour l'afficher sous la fiche. Après un succès, l'appelant redessine la fiche avec les nouvelles données.
  * `mode` : 'lecture' (défaut) ou 'creation' (tout de suite en saisie : « Annuler » appelle `surAnnuler`).
@@ -50,6 +52,14 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
       if (modification && l.modifiable) {
         const hauteur = longues.get(l.cle) ?? 0;
         const long = hauteur > 0;
+        if (l.suggestions && !long) { // A42 : champ qui propose des valeurs existantes (champ intelligent commun, texte libre) ; même boîte que les autres champs de la fiche
+          const ci = champIntelligent({ etiquette: l.libelle, placeholder: l.placeholder ?? '', libre: true, texteInitial: l.saisie ?? (l.valeur === '—' ? '' : l.valeur), fournir: l.suggestions });
+          ci.entree.className = `af-champ-fiche champ-intelligent-saisie${l.classe ? ` ${l.classe}` : ''}`;
+          ci.entree.dataset.champ = l.cle;
+          ci.entree.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); void enregistrer(); } }); // Entrée sur une suggestion la choisit ; sinon elle enregistre
+          champs.set(l.cle, ci.entree);
+          return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle), h('dd', { class: l.cadenas ? 'af-avec-cadenas' : null }, ci.element, l.cadenas ? cadenasDe(l) : null));
+        }
         const champ = h(long ? 'textarea' : 'input', { type: long ? null : 'text', class: `af-champ-fiche${long ? ' af-champ-long' : ''}${l.classe ? ` ${l.classe}` : ''}`, value: l.saisie ?? (l.valeur === '—' ? '' : l.valeur), placeholder: l.placeholder ?? '', 'aria-label': l.libelle, autocomplete: 'off', spellcheck: false, dataset: { champ: l.cle },
           style: long ? { height: `${hauteur}px` } : null,
           onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void enregistrer(); } } }); // Entrée enregistre, même dans le champ sur plusieurs lignes (il ne garde aucun retour à la ligne)

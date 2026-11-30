@@ -133,6 +133,9 @@
    (même largeur, même hauteur, même bordure, même marge intérieure) : seuls le trait et le fond du champ apparaissent. La colonne des libellés a une largeur fixe. */
 .af-fiche { display: flex; flex-direction: column; gap: var(--esp-6); }
 .af-fiche-dl { margin: 0; border: 1px solid var(--bordure); border-radius: var(--rayon-carte); overflow: hidden; }
+/* A42 : la liste des suggestions (champ « Client » d'un chantier) dépasse de la fiche : elle n'est pas coupée par le cadre. */
+.af-fiche-dl:has(.suggestions:not([hidden])) { overflow: visible; }
+.af-fiche-ligne .champ-intelligent { width: 100%; }
 .af-fiche-ligne { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: center; column-gap: var(--esp-4); min-height: calc(var(--h-ctrl) + 12px); padding: 6px var(--esp-5); box-sizing: border-box; }
 .af-fiche-ligne + .af-fiche-ligne { border-top: 1px solid var(--bordure); }
 .af-fiche-ligne dt { color: var(--texte2); font-size: var(--fs-menu); overflow-wrap: anywhere; }
@@ -141,6 +144,8 @@
 .af-fiche-ligne dd.af-avec-cadenas { display: flex; align-items: center; gap: var(--esp-2); }
 .af-avec-cadenas > .af-valeur { flex: 1 1 auto; min-width: 0; }
 .af-cadenas { flex: none; }
+/* A40 : le code d'un nouveau chantier (« Attribué automatiquement ») : en gris, jamais saisi. */
+.af-valeur.af-valeur-fige { color: var(--texte2); }
 .af-sans-plus { flex: none; display: inline-flex; align-items: center; gap: var(--esp-2); white-space: nowrap; }
 .af-valeur, .af-champ-fiche { display: block; box-sizing: border-box; width: 100%; height: var(--h-ctrl); margin: 0; padding: 0 var(--esp-4); border: 1px solid transparent; border-radius: var(--rayon); background: transparent; color: var(--texte);
   font: inherit; font-size: var(--fs-texte); font-weight: var(--poids-moyen); line-height: calc(var(--h-ctrl) - 2px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -268,3 +273,5 @@
 .af-partie { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
 .af-partie > .af-titre-sec { display: flex; align-items: center; gap: var(--esp-2); margin: 0; }
 .af-siret-fige { display: inline-flex; align-items: center; gap: var(--esp-2); overflow-wrap: anywhere; }
+/* A46 : l'adresse d'une agence (lue sur une de ses factures), sous son nom ; rien quand elle n'est pas connue. */
+.af-adresse-agence { display: block; margin: 2px 0 var(--esp-2); font-size: var(--fs-petit); font-weight: var(--poids-normal); overflow-wrap: anywhere; }

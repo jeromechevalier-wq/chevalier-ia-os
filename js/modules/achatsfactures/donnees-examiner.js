@@ -1,16 +1,18 @@
 // Données de la page « Examiner » du module Achats « Factures » (PR 8b). Les LECTURES passent seulement par le client de la base (js/os/supabase.js : tables nommées, colonnes nommées, tri obligatoire, plafond de pages) ;
-// les ÉCRITURES qui comptent (valider, refuser, créer une agence, archiver, rouvrir, relier, ajouter une facture) seulement par la couche des actions (js/os/actions-metier.js : ticket neuf à usage unique,
-// n8n garde les règles : rien n'est recopié ici). Le lien du PDF vient du client (`lienPdf` : adresse signée, jamais écrite en dur). Aucun appel réseau n'est écrit ici.
+// les ÉCRITURES qui comptent (valider, refuser, créer une agence, archiver, rouvrir, relier, ajouter une facture) seulement par la couche des actions (js/os/actions-metier.js : porte de la base,
+// une porte par action depuis la PR A1 du 29/11/2026, ou webhook avec un ticket neuf pour une base Supabase ; la base garde les règles : rien n'est recopié ici). Le lien du PDF vient du client (`lienPdf` : adresse signée, jamais écrite en dur). Aucun appel réseau n'est écrit ici.
 // Écart avec l'appli d'origine : elle lisait avec des jointures (`chantiers(nom)`, `fournisseurs(...)` dans les agences) ; le client ne lit qu'une table à la fois : les jointures sont refaites ici (même résultat).
 import { COLONNES_COURRIEL } from './courriel.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from './pastilles.js';
 import { colonnesIbans, lireIbansFaux, TABLE_IBANS, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
-import { corpsLiaison, corpsRouverture, construireCorps } from './decision.js';
+import { lireEssais } from '../achatscommun/essai.js';
+import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier } from './decision.js';
+import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
 
 export const COLONNES_FACTURE_EXAMINER = ['id', 'chantier_id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par',
   'fichier_path', 'email_expediteur', 'created_at', 'extraction', 'extraction_erreur', 'alertes_a_la_decision', 'acceptee_malgre_alerte', 'motif_acceptation', 'fournisseur_siren', 'numero_normalise',
-  'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht', 'archivee_le', 'archivee_par', 'courriel_id'];
+  'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht', 'archivee_le', 'archivee_par', 'courriel_id', 'email_message_id'];
 export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'montant_ttc', 'date_facture', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'email_expediteur', 'etablissement_id', 'date_decision'];
 export const COLONNES_CHANTIERS_EXAMINER = ['id', 'nom', 'client', 'adresse', 'statut', 'code', 'archive'];
 export const COLONNES_AGENCES_EXAMINER = ['id', 'fournisseur_id', 'siret', 'nom_agence', 'ville', 'actif', 'fusionne_dans'];
@@ -97,10 +99,13 @@ export function creerDonneesExaminer({ client, actions }) {
   /** IBAN déclarés faux (019) : [] si la table n'existe pas dans cette base (Supabase, 019 pas installée) ; null si la lecture échoue (jamais de vert sur les IBAN). */
   const listerIbansFaux = () => lireIbansFaux(valeur(client));
 
+  /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (aucun connu : contrôle SIRET normal). */
+  const listerEssais = () => lireEssais(valeur(client));
+
   /** Lien temporaire (10 minutes) vers le PDF, renvoyé par la couche d'accès (adresse signée par la base). Lève une erreur si le PDF est absent ou inaccessible. */
   const lienPdf = (chemin) => valeur(client).lienPdf(DOSSIER_PDF, chemin, SECONDES_LIEN_PDF);
 
-  // ---------------------------------------------------------------- écritures (n8n garde les règles ; le corps est fabriqué par la logique pure, jamais l'identité de la personne)
+  // ---------------------------------------------------------------- écritures (la base garde les règles ; le corps est fabriqué par la logique pure, jamais l'identité de la personne)
   /** Accepter ou refuser. Lève ErreurAction (message du serveur, `code`) si refus ; lève une Error claire si un choix ou le motif manque (rien n'est envoyé). */
   const decider = (factureId, decision, motif, alertes, choix) => valeur(actions).validerFacture(construireCorps(factureId, decision, motif, alertes, choix));
   const creerAgence = (champs) => valeur(actions).appelerActionMetier('creer_agence', corpsCreationAgence(champs));
@@ -108,6 +113,10 @@ export function creerDonneesExaminer({ client, actions }) {
   const desarchiver = (id) => valeur(actions).appelerActionMetier('desarchiver', { facture_id: id });
   const rouvrir = (id, motif) => valeur(actions).appelerActionMetier('rouvrir', corpsRouverture(id, motif));
   const relier = (id, chantierId) => valeur(actions).appelerActionMetier('relier_chantier', corpsLiaison(id, chantierId));
+  // A32 : changer le chantier d'une facture déjà reliée (porte seulement : une base Supabase ne l'a pas, l'écran grise le bouton).
+  const changerChantier = (id, ancienId, nouveauId) => valeur(actions).appelerActionMetier('changer_chantier', corpsChangementChantier(id, ancienId, nouveauId));
+  const estSupabase = () => estBaseSupabase(valeur(client));
 
-  return { lireFacture, lireCourriel, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, lienPdf, decider, creerAgence, archiver, desarchiver, rouvrir, relier };
+  return { lireFacture, lireCourriel, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, listerEssais, lienPdf, decider, creerAgence, archiver, desarchiver, rouvrir, relier,
+    changerChantier, estSupabase };
 }

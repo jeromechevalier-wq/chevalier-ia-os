@@ -1,5 +1,5 @@
 // Logique pure de la décision (PR 8b, portée de l'appli BTP : lib/decision.ts, liaison-chantier.ts, rouverture.ts), sans appel réseau : corps envoyés au serveur, motif, comparaison des noms.
-// Le serveur (n8n) refait les mêmes contrôles de forme ; il enregistre ce que l'écran déclare, il ne recalcule pas les vérifications. Les alertes affichées viennent de controles.js (`alertesAffichees`).
+// Le serveur (la base, par la porte depuis la PR A1 ; n8n pour une base Supabase) refait les mêmes contrôles de forme ; il enregistre ce que l'écran déclare, il ne recalcule pas les vérifications. Les alertes affichées viennent de controles.js (`alertesAffichees`).
 import { nomsCoherents, ALERTES_MAX, TEXTE_MAX } from './controles.js';
 
 export const MOTIF_MIN = 3;
@@ -68,6 +68,27 @@ export function corpsLiaison(factureId, chantierId) {
 
 /** Refus du serveur qui disent que la FACTURE a changé depuis l'ouverture de l'écran : la fenêtre se ferme, le message s'affiche hors de la fenêtre et la facture est relue. */
 export const CODES_LIAISON_PERIMEE = new Set(['facture_deja_reliee', 'liaison_facture_archivee', 'liaison_facture_non_acceptee', 'facture_introuvable']);
+
+// ------------------------------------------------------------------ A32 (29/11/2026) : changer le chantier d'une facture déjà reliée, sans la rouvrir
+export const MESSAGE_CHANTIER_CHANGE = 'Chantier de la facture changé';
+/** Base Supabase (chemin n8n) : le geste n'y existe pas ; le bouton est grisé avec cette raison (le comportement de n8n ne change pas). */
+export const RAISON_CHANGEMENT_SUPABASE = 'Pas encore possible avec cette base : pour changer de chantier, rouvre la facture puis accepte-la avec le bon chantier.';
+export const PHRASE_MEME_CHANTIER = 'C’est déjà le chantier de cette facture : choisis-en un autre.';
+/** Refus qui disent que la facture a changé depuis l'ouverture de l'écran (la fenêtre se ferme, le message s'affiche hors de la fenêtre, la facture est relue). */
+export const CODES_CHANGEMENT_PERIME = new Set(['facture_sans_chantier', 'liaison_facture_archivee', 'liaison_facture_non_acceptee', 'facture_introuvable']);
+
+/** Ce que l'écran propose pour changer de chantier : 'aucune' (pas acceptée, sans chantier ou archivée), 'bouton', ou 'grise' (base Supabase : bouton grisé avec sa raison). */
+export function offreChangementChantier(f, { supabase = false } = {}) {
+  if (f.statut !== 'acceptee' || !f.chantier_id || f.archivee_le) return 'aucune';
+  return supabase ? 'grise' : 'bouton';
+}
+
+/** Corps de l'action `changer_chantier` (sans l'action). Aucune identité. Le nouveau chantier doit être choisi et différent de l'ancien. */
+export function corpsChangementChantier(factureId, ancienId, nouveauId) {
+  if (!nouveauId) throw new Error('Choisis le nouveau chantier de la facture.');
+  if (nouveauId === ancienId) throw new Error(PHRASE_MEME_CHANTIER);
+  return { facture_id: factureId, chantier_id: nouveauId };
+}
 
 // ------------------------------------------------------------------ rouvrir une facture décidée
 export const PHRASE_ARCHIVEE = 'Sors-la des archives pour la rouvrir.';

@@ -306,7 +306,7 @@ describe('C12 export', () => {
     const csv = L.articlesCsv(arts, familles);
     assert.ok(csv.startsWith('﻿'));
     const lignes = csv.slice(1).split('\r\n');
-    assert.equal(lignes[0], 'Libellé;Code;Famille;Sous-famille;Unité;Type;Prix d’achat HT;Marge (%);Prix de vente HT;TVA (%);Référence;Marque;Adresse de la page produit;Actif;Créé le;Modifié le');
+    assert.equal(lignes[0], 'Libellé;Code;Famille;Sous-famille;Unité;Type;Prix d’achat HT;Marge;Prix de vente HT;TVA (%);Référence;Marque;Adresse de la page produit;Actif;Créé le;Modifié le');
     assert.equal(lignes[1], 'Prise double;PR-1;Fournitures;Électricité;u;Fourniture;100,00;;120,00;20,00;R1;M1;https://exemple.fr/p;Oui;28/11/2026;28/11/2026');
     assert.match(lignes[2], /^'=SOMME\(A1\);;Main d’œuvre;;u;Fourniture;100,00;;120,00;20,00;;;;Non;;$/);
     assert.doesNotMatch(csv, /id-secret|f1a|espace_id|cree_par/);

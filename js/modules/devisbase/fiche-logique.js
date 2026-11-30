@@ -17,9 +17,14 @@ export { MESSAGE_DESACTIVER } from '../devis/articles.js';
 
 export const MESSAGE_UNITES = 'Les unités ne se chargent pas.';
 export const MESSAGE_ARTICLE_DISPARU = 'Cet article n’existe plus.';
-export const MESSAGE_CONFLIT_AIDE = '« Recharger la fiche » remet les valeurs enregistrées : ta saisie en cours sera perdue.';
+export const MESSAGE_CONFLIT_AIDE = 'Recharger reprend les valeurs enregistrées et efface ta saisie.';
 export const MESSAGE_ECHEC_DESACTIVER = 'L’article n’a pas pu être désactivé.';
 export const AIDE_MARGE = 'Vide : 20 %';
+/** Aide sous le champ Marge (A50-E1) : la marge par défaut des réglages de l'espace (« Vide : 25 % »), « calcul comptable » quand c'est le mode réglé. Sans réglages : AIDE_MARGE. */
+export function aideMarge(reglages) {
+  const m = typeof reglages?.marge === 'number' && Number.isFinite(reglages.marge) ? reglages.marge : 20;
+  return `Vide : ${pourcent(m)}${reglages?.modeMarge === 'marge_vente' ? ' (calcul comptable)' : ''}`;
+}
 /** Conflit du bloc Composants : le texte du serveur (MESSAGES_CONFLIT.articles_vente.conflit de devis-base.js ; un test vérifie l'égalité), montré si la réponse n'en porte pas. */
 export const MESSAGE_CONFLIT_ARTICLE = 'Cet article a été modifié entre-temps : recharge-le.';
 
@@ -149,11 +154,11 @@ export function patchArticle(saisie, lu, type) {
 // ---------------------------------------------------------------- aperçu du prix de vente
 
 /**
- * « 120,00 € » pendant la saisie (marge vide = défaut de Devis, 20 %) ; « — » si le prix d'achat est vide ou illisible, ou pour un texte ou un ouvrage.
+ * « 120,00 € » pendant la saisie (marge vide = marge par défaut des réglages de l'espace, sinon 20 % ; mode de calcul des réglages, sinon majoration : A50-E1) ; « — » si le prix d'achat est vide ou illisible, ou pour un texte ou un ouvrage.
  * En modification (`lu` = article lu) : prix forcé → le prix rendu par le serveur suivi de « (prix fixé) », qui ne suit pas la saisie ;
  * prix d'achat et marge inchangés → le prix rendu par le serveur (jamais un recalcul qui pourrait le contredire). Relecture Fable de la PR 791.
  */
-export function apercuPrixVente(prixAchat, marge, type, lu = null) {
+export function apercuPrixVente(prixAchat, marge, type, lu = null, reglages = null) {
   if (type === 'texte' || type === TYPE_COMPOSE) return '—';
   if (lu) {
     const force = nombreOuNull(lu.prixVenteForce);
@@ -165,7 +170,7 @@ export function apercuPrixVente(prixAchat, marge, type, lu = null) {
   if (achat === null || achat < 0) return '—';
   const m = net(marge) ? lireNombre(net(marge)) : null;
   if (net(marge) && m === null) return '—';
-  const p = prixVenteArticle({ prixAchat: achat, ...(m === null ? {} : { marge: m }) }, null);
+  const p = prixVenteArticle({ prixAchat: achat, ...(m === null ? {} : { marge: m }) }, reglages);
   return typeof p === 'number' && Number.isFinite(p) ? euros(p) : '—';
 }
 

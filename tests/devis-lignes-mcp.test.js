@@ -1,6 +1,7 @@
 // Outil MCP modifier_lignes_devis (30/10/2026) : plusieurs opérations sur les lignes et sections d'un brouillon, par numéro, tout ou rien, un seul operationId.
 // De bout en bout par le protocole MCP, sur des données fictives en mémoire. M2 quantité par numéro ; M3 numéros lus avant l'appel ; M4 tout ou rien ; M5 attendu ; M6 changement important ;
 // M7 devis finalisé et lecteur ; M8 un seul operationId ; S sous-sections ; A ajouter ; R réponse sans prix d'achat ni marge ; V cas vides.
+import './_fiche-essai.js';
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';

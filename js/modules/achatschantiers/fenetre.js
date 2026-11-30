@@ -1,8 +1,13 @@
 // Fenêtre d'un chantier (création ou modification) du module Achats « Chantiers » (24/11/2026, PR 6) : le formulaire, et en modification les chiffres du budget
 // (budget, accepté, en attente, reste, part du budget) tels que la base les donne. Aucun appel réseau ici : `enregistrer(champs)` est donné par l'écran et LÈVE une erreur
 // (message du serveur, tel quel) si l'écriture est refusée : la fenêtre reste alors ouverte avec ce message.
-// Le code est attribué par la base s'il reste vide à la création ; la date de fin réelle est remplie par la base (« terminé ») et seulement affichée.
-import { h, dialogue } from '../../os/ui.js';
+// Le code (CH-0001…) ne se modifie jamais après la création (A40, décision de Jérôme du 29/11/2026 : « une clé vue par le client ») : en modification la case est grise,
+// en lecture seule, et le navigateur n'envoie jamais de code. À la création, il reste saisissable et facultatif (vide = la base l'attribue) : décision prise seul,
+// à confirmer par Jérôme (on ne perd pas une fonctionnalité sans son oui). La date de fin réelle est remplie par la base (« terminé ») et seulement affichée.
+import { h, dialogue, champIntelligent } from '../../os/ui.js';
+import { fournirClients } from '../achatscommun/clients-chantiers.js';
+import { bulleCadenas } from '../achatscommun/cadenas.js';
+import { PHRASE_CODE_CHANTIER, LIBELLE_CODE_CREATION } from '../achatscommun/cles-metier.js';
 import { CHAMPS_VIDES, STATUTS_CHANTIER, champsDepuis, verifierChantier, dateFr, lignesChiffres, largeurBarre, libelleNiveau, MESSAGE_ERREUR_PAR_DEFAUT } from './logique.js';
 
 /** Bloc des chiffres du budget (modification seulement). `chiffres` : la ligne de la vue de la base pour ce chantier, ou null ; `disponible` : la lecture des chiffres a réussi. */
@@ -21,15 +26,25 @@ export function blocChiffres({ chiffres, disponible }) {
 
 /**
  * Ouvre la fenêtre. `chantier` : null = création. Renvoie une promesse : true si le chantier a été enregistré, sinon false (fermée).
- * @param {{ chantier: object | null, chiffres?: object | null, chiffresDisponibles?: boolean, enregistrer: (champs: object) => Promise<void> }} p
+ * `chantiers` (A42) : les chantiers déjà chargés par l'écran ; leurs clients sont proposés dans le champ « Client » dès 3 lettres (aucune lecture en plus).
+ * @param {{ chantier: object | null, chiffres?: object | null, chiffresDisponibles?: boolean, chantiers?: object[], enregistrer: (champs: object) => Promise<void> }} p
  */
-export async function fenetreChantier({ chantier, chiffres = null, chiffresDisponibles = false, enregistrer }) {
+export async function fenetreChantier({ chantier, chiffres = null, chiffresDisponibles = false, chantiers = [], enregistrer }) {
   const creation = chantier === null;
   const c = { ...(creation ? CHAMPS_VIDES : champsDepuis(chantier)) };
   let enCours = false;
   const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { role: 'chantier-erreur' } });
   const probleme = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'chantier-probleme' } });
   let bouton = null;
+
+  // A42 : le client est un champ qui propose les clients déjà écrits sur les autres chantiers (dès 3 lettres) ; un nouveau nom se tape librement.
+  const champClient = () => {
+    const ci = champIntelligent({ etiquette: 'Client', libre: true, texteInitial: c.client, fournir: fournirClients(chantiers),
+      surSaisie: (t) => { c.client = t; erreur.hidden = true; maj(); },
+      surChoix: (el) => { c.client = el ? el.libelle : ci.entree.value; erreur.hidden = true; maj(); } });
+    ci.entree.dataset.champ = 'client';
+    return h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Client'), ci.element);
+  };
 
   const maj = () => {
     const p = verifierChantier(c, creation);
@@ -48,6 +63,13 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
     h('span', { class: 'etiquette' }, etiquette, obligatoire ? h('span', { class: 'obligatoire' }, ' *') : null),
     h('input', { class: 'champ', type: 'text', autocomplete: 'off', value: c[cle], dataset: { champ: cle }, oninput: saisie(cle), ...attrs }));
 
+  // A40 : à la création, le code se tape (facultatif ; vide = attribué par la base). En modification : en gris et en lecture seule, avec le cadenas commun des Achats
+  // et sa phrase ; jamais relié à la saisie (le navigateur n'envoie jamais de code).
+  const champCode = creation ? champ('code', LIBELLE_CODE_CREATION, { placeholder: 'Attribué automatiquement (CH-0001…)' }) : h('div', { class: 'bloc-champ', dataset: { role: 'chantier-code' } },
+    h('span', { class: 'etiquette' }, h('span', { id: 'chantier-code-etiquette' }, 'Code'), ' ', bulleCadenas(PHRASE_CODE_CHANTIER, 'Code', 'code')),
+    h('input', { class: 'champ champ-fige', type: 'text', readOnly: true, 'aria-readonly': 'true', 'aria-labelledby': 'chantier-code-etiquette',
+      value: chantier.code ?? '', dataset: { champ: 'code', fige: 'oui' } }));
+
   const statut = h('select', { class: 'champ', dataset: { champ: 'statut' }, onchange: saisie('statut') },
     STATUTS_CHANTIER.map((s) => h('option', { value: s.id, selected: s.id === c.statut }, s.libelle)));
 
@@ -55,9 +77,9 @@ export async function fenetreChantier({ chantier, chiffres = null, chiffresDispo
     creation ? null : blocChiffres({ chiffres, disponible: chiffresDisponibles }),
     champ('nom', 'Nom du chantier', {}, true),
     h('div', { class: 'groupe-deux' },
-      champ('code', 'Code', creation ? { placeholder: 'Attribué automatiquement (CH-0001…)' } : {}),
+      champCode,
       h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Statut'), statut)),
-    champ('client', 'Client'),
+    champClient(),
     champ('adresse', 'Adresse'),
     champ('budget_ht', 'Budget HT (€)', { inputMode: 'decimal', placeholder: 'Facultatif' }),
     h('div', { class: 'groupe-deux' },

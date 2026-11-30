@@ -1,14 +1,18 @@
 // Module Achats « Fournisseurs » (refonte PR A15-2) : règles pures. Une ligne par fournisseur, ses IBAN avec leur état (LA fonction commune `etatIban`, mots du lexique IBAN).
 // I10 une ligne par fournisseur (IBAN montré, « + N autres », état du plus à risque) ; I11 cadre des IBAN suspects ; I12 cible des gestes ; B2 compteur, B3 tri, B4 recherche,
-// B5 filtre par état ; I18 export (une ligne par IBAN, sans l'IBAN) ; D format de l'IBAN ; E dates.
+// B5 filtre par état ; I18 export (une ligne par IBAN, sans l'IBAN) ; D format de l'IBAN ; E dates ; A34 ligne de résumé du cadre replié ; A35 fournisseurs sans IBAN.
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import {
   cibleDe, CRITERES_FOURNISSEURS_VIDES, dateFr, dateJourFichier, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects, ibanValide, lignesIban,
   lireTriFournisseurs, normaliserIban, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, TRI_FOURNISSEURS_DEFAUT, ETATS_FOURNISSEUR, LIBELLE_ETAT_FOURNISSEUR,
+  texteResumeSuspects,
 } from '../js/modules/achatsfournisseurs/logique.js';
 import { BOM, construireCsv, ENTETES_FOURNISSEURS, formaterCellule, fournisseursCsv, nomFichierFournisseurs, nombreCsv, protegerFormule, TEXTE_RIEN_A_EXPORTER } from '../js/modules/achatsfournisseurs/csv.js';
-import { IBAN, IBAN2, IBAN3, ligne, conf } from './fixtures/achats/fournisseurs.js';
+import { IBAN, IBAN2, IBAN3, IBAN_NL, IBAN_BE, ligne, conf } from './fixtures/achats/fournisseurs.js';
+import { possibilites, corpsExact, corpsSaisie, creerGestesIban, messageSaisie, MESSAGE_IBAN_SAISI_INVALIDE, RAISON_SUPABASE, nombreNouveauxSuspects, phraseNouveauxSuspects } from '../js/modules/achatscommun/gestes-iban.js';
+import { verifierNouveauFournisseur, corpsNouveauFournisseur, messageCree, texteAnnuaire, creerGestesFournisseur, numeroValide, MESSAGES_NOUVEAU } from '../js/modules/achatscommun/nouveau-fournisseur.js';
+import { lireIbansSaisis, TABLE_IBANS_SAISIS } from '../js/modules/achatscommun/ibans-saisis.js';
 
 const IBAN_FAUX_CLE = 'FR7630006000011234567890188'; // clé de contrôle fausse : « IBAN suspect (mal lu) »
 const depuis = (file, verifs = [], faux = []) => fournisseursDepuis(lignesIban(file, verifs, faux));
@@ -75,8 +79,46 @@ describe('I12. cible des gestes', () => {
   test('I12a. la cible porte le fournisseur, l’IBAN, son état, la facture qui sert à le vérifier et la vérification active', () => {
     const [f] = depuis([ligne(), ligne({ iban: IBAN2 })], [conf()]);
     const suspect = f.ibans.find((x) => x.iban === IBAN2);
-    assert.deepEqual(cibleDe(f, suspect), { fournisseurId: 'fo', nom: 'Point P', siren: '830825741', iban: IBAN2, etat: { etat: 'suspect', code: 'autre_iban_verifie', raison: 'Ce n’est pas l’IBAN vérifié de ce fournisseur' }, factureId: 'f1', verificationId: null, facturesLues: true });
+    assert.deepEqual(cibleDe(f, suspect), { fournisseurId: 'fo', nom: 'Point P', siren: '830825741', iban: IBAN2, etat: { etat: 'suspect', code: 'autre_iban_verifie', raison: 'Ce n’est pas l’IBAN vérifié de ce fournisseur' }, factureId: 'f1', verificationId: null, facturesLues: true, saisi: false, nouveauxSuspects: 0 });
     assert.equal(cibleDe(f, f.ibans.find((x) => x.iban === IBAN)).verificationId, 'c1');
+  });
+});
+
+// A52 : la fenêtre prévient avant « L'IBAN est exact » que les autres IBAN du fournisseur encore « à vérifier » deviendront suspects (règle autre_iban_verifie).
+describe('A52. autres IBAN qui deviendront suspects', () => {
+  // Ce que la règle fait vraiment : les IBAN « à vérifier » qui passent « suspect » une fois `iban` vérifié.
+  const vraimentDevenus = (file, iban) => {
+    const [avant] = depuis(file); const [apres] = depuis(file, [conf({ iban })]);
+    return apres.ibans.filter((x) => x.iban !== iban && x.etat === 'suspect' && avant.ibans.find((y) => y.iban === x.iban).etat === 'a_verifier').length;
+  };
+  test('A52-1 deux autres IBAN à vérifier : « Ses 2 autres IBAN deviendront suspects » (un IBAN déjà suspect ne compte pas)', () => {
+    const file = [ligne(), ligne({ iban: IBAN2, facture_a_confirmer: 'f2' }), ligne({ iban: IBAN3, facture_a_confirmer: 'f3' }), ligne({ iban: IBAN_NL, facture_a_confirmer: 'f4', vu_chez_autre_siren: true })];
+    const [f] = depuis(file);
+    const cible = cibleDe(f, f.ibans.find((x) => x.iban === IBAN));
+    assert.equal(cible.nouveauxSuspects, 2);
+    assert.equal(cible.nouveauxSuspects, vraimentDevenus(file, IBAN));
+    assert.equal(phraseNouveauxSuspects(cible.nouveauxSuspects), 'Ses 2 autres IBAN deviendront suspects');
+  });
+  test('A52-2 un seul autre IBAN à vérifier : « Son autre IBAN deviendra suspect »', () => {
+    const file = [ligne(), ligne({ iban: IBAN_BE, facture_a_confirmer: 'f2' })];
+    const [f] = depuis(file);
+    const cible = cibleDe(f, f.ibans.find((x) => x.iban === IBAN));
+    assert.equal(cible.nouveauxSuspects, 1);
+    assert.equal(cible.nouveauxSuspects, vraimentDevenus(file, IBAN));
+    assert.equal(phraseNouveauxSuspects(1), 'Son autre IBAN deviendra suspect');
+  });
+  test('A52-3 aucun autre IBAN à vérifier : aucune phrase (un seul IBAN, l’autre déjà vérifié, ou fournisseur sans SIREN)', () => {
+    const [seul] = depuis([ligne()]);
+    assert.equal(cibleDe(seul, seul.ibans[0]).nouveauxSuspects, 0);
+    const [f] = depuis([ligne(), ligne({ iban: IBAN2 })], [conf()]);
+    assert.equal(cibleDe(f, f.ibans.find((x) => x.iban === IBAN2)).nouveauxSuspects, 0);
+    assert.equal(nombreNouveauxSuspects(null, IBAN, [{ iban: IBAN2, etat: 'a_verifier' }]), 0);
+    assert.equal(phraseNouveauxSuspects(0), null);
+  });
+  test('A52-4 fiche du volet (lignes sans SIREN, celles du fournisseur) : même compte, un IBAN compté une seule fois', () => {
+    const lignes = [{ iban: IBAN, etat: 'a_verifier' }, { iban: IBAN2, etat: 'a_verifier' }, { iban: IBAN2, etat: 'a_verifier' }, { iban: IBAN3, etat: 'faux' }, { iban: IBAN_NL, etat: 'ancien' }];
+    assert.equal(nombreNouveauxSuspects('830825741', IBAN, lignes), 1);
+    assert.equal(nombreNouveauxSuspects('830825741', IBAN, [{ iban: IBAN2, etat: 'a_verifier', siren: '999999999' }]), 0);
   });
 });
 
@@ -209,5 +251,147 @@ describe('E. dates', () => {
     assert.equal(dateFr('2026-11-05'), '05/11/2026');
     assert.equal(dateFr('2026-11-22T23:30:00Z'), '23/11/2026');
     assert.equal(dateFr(null), '—');
+  });
+});
+
+describe('A34. cadre « IBAN suspects » replié : la ligne de résumé', () => {
+  test('A34-1. « N IBAN suspects : voir » replié, « : masquer » déplié, avec le bon pluriel', () => {
+    assert.equal(texteResumeSuspects(5, false), '5 IBAN suspects : voir');
+    assert.equal(texteResumeSuspects(1, false), '1 IBAN suspect : voir');
+    assert.equal(texteResumeSuspects(2, true), '2 IBAN suspects : masquer');
+  });
+});
+
+describe('A35. les fournisseurs sans IBAN sont aussi dans la liste', () => {
+  const fiches = [{ id: 'fo', siren: '830825741', nom: 'Point P' }, { id: 'fo-sans', siren: '900000009', nom: 'Bois Sans Iban' }];
+  test('A35-3a. une fiche sans aucun IBAN donne une ligne : état vide, aucun IBAN, rangée après les autres', () => {
+    const r = fournisseursDepuis(lignesIban([ligne()], []), fiches);
+    assert.deepEqual(r.map((f) => f.cle), ['fo', 'fo-sans']);
+    const sans = r[1];
+    assert.equal(sans.etat, null); assert.deepEqual(sans.ibans, []); assert.equal(sans.montre, null); assert.equal(sans.autres, 0);
+    assert.deepEqual(sans.aVerifier, []); assert.equal(sans.nbFactures, null); assert.equal(sans.nom, 'Bois Sans Iban'); assert.equal(sans.siren, '900000009');
+    assert.equal(ibansSuspects(r).length, 0);
+  });
+  test('A35-3b. un fournisseur qui a des IBAN n’est jamais en double ; sans fiches, rien ne change', () => {
+    assert.equal(fournisseursDepuis(lignesIban([ligne()], []), [fiches[0]]).length, 1);
+    assert.equal(fournisseursDepuis(lignesIban([ligne()], [])).length, 1);
+    assert.equal(fournisseursDepuis([], fiches).length, 2);
+  });
+  test('A35-3c. compteur, recherche, filtre, tri et export comptent le fournisseur sans IBAN', () => {
+    const r = fournisseursDepuis(lignesIban([ligne()], []), fiches);
+    assert.equal(texteCompteur(r), '2 fournisseurs · 0 IBAN suspect · 1 IBAN à vérifier');
+    assert.deepEqual(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, recherche: 'bois' }).map((f) => f.cle), ['fo-sans']);
+    assert.deepEqual(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, recherche: '900000009' }).map((f) => f.cle), ['fo-sans']);
+    assert.deepEqual(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, etats: ['a_verifier'] }).map((f) => f.cle), ['fo']); // pas d'état : hors d'un filtre par état
+    assert.deepEqual(trierFournisseurs(r, { critere: 'nom', sens: 'asc' }).map((f) => f.cle), ['fo-sans', 'fo']);
+    assert.deepEqual(trierFournisseurs(r, { critere: 'factures', sens: 'desc' }).map((f) => f.cle), ['fo', 'fo-sans']); // nombre inconnu : en dernier
+    const lignesCsv = fournisseursCsv(r).split('\r\n').filter(Boolean);
+    assert.equal(lignesCsv.length, 3);
+    assert.equal(lignesCsv[2], 'Bois Sans Iban;900000009;;;');
+  });
+});
+
+// A48 et A49 (29/11/2026, migration 028) : IBAN saisi à la main (RIB reçu à part) et « + Fournisseur » avant toute facture. IBAN et SIREN d'essai inventés (banque 199xx).
+describe('A48 A49 IBAN saisi à la main, nouveau fournisseur', () => {
+  const SAISI = 'FR7619901000010000000000113';
+  const SAISI2 = 'FR7619902000020000000000203';
+  const fiche = { id: 'fo9', siren: '123456782', nom: 'Matériaux Essai' };
+  const saisie = (o = {}) => ({ id: 's1', fournisseur_id: 'fo9', siren: '123456782', iban: SAISI, origine: 'fiche', saisi_le: '2026-11-29T08:00:00Z', ...o });
+
+  test('A48-1 un IBAN saisi sans facture : sa ligne « IBAN à vérifier », marquée saisie à la main, sur la fiche sans IBAN', () => {
+    const [f] = fournisseursDepuis(lignesIban([], [], [], [saisie()]), [fiche]);
+    assert.equal(f.fournisseurId, 'fo9');
+    assert.equal(f.etat, 'a_verifier');
+    assert.equal(f.montre.iban, SAISI);
+    assert.equal(f.montre.saisi, true);
+    assert.equal(f.montre.factureId, null);
+    assert.equal(f.aVerifier.length, 1);
+  });
+  test('A48-3 déjà vérifié pour un autre fournisseur : « IBAN suspect » ; vérifié pour lui : « IBAN vérifié »', () => {
+    const ailleurs = conf({ id: 'c9', fournisseur_id: 'autre', siren: '999999999', iban: SAISI });
+    const [f] = fournisseursDepuis(lignesIban([], [ailleurs], [], [saisie()]), [fiche]).filter((x) => x.fournisseurId === 'fo9');
+    assert.equal(f.etat, 'suspect');
+    assert.equal(f.ibans.find((x) => x.iban === SAISI).code, 'verifie_ailleurs');
+    const lui = conf({ id: 'c8', fournisseur_id: 'fo9', siren: '123456782', iban: SAISI, facture_id: null });
+    const [g] = fournisseursDepuis(lignesIban([], [lui], [], [saisie()]), [fiche]);
+    assert.equal(g.etat, 'verifie');
+  });
+  test('A48-5 un IBAN seulement saisi, lu sur la facture d’un AUTRE fournisseur (autre SIREN) : « IBAN suspect » (vu ailleurs) ; lu chez lui seulement : rien ne change', () => {
+    const chezAutre = ligne({ fournisseur_id: 'autre', siren: '999999999', nom: 'Autre Essai', iban: SAISI });
+    const [f] = fournisseursDepuis(lignesIban([chezAutre], [], [], [saisie()]), [fiche]).filter((x) => x.fournisseurId === 'fo9');
+    assert.equal(f.etat, 'suspect');
+    const [g] = fournisseursDepuis(lignesIban([], [], [], [saisie()]), [fiche]);
+    assert.equal(g.etat, 'a_verifier');
+    const autreIban = ligne({ fournisseur_id: 'autre', siren: '999999999', nom: 'Autre Essai', iban: SAISI2 });
+    const [h] = fournisseursDepuis(lignesIban([autreIban], [], [], [saisie()]), [fiche]).filter((x) => x.fournisseurId === 'fo9');
+    assert.equal(h.etat, 'a_verifier');
+  });
+  test('A48-3 « L’IBAN est exact » permis sans facture pour un IBAN saisi (corps sans facture_id) ; toujours refusé pour un IBAN lu sans facture', () => {
+    const [f] = fournisseursDepuis(lignesIban([], [], [], [saisie()]), [fiche]);
+    const cible = cibleDe(f, f.montre);
+    assert.equal(cible.saisi, true);
+    assert.equal(possibilites(cible).exact.ok, true);
+    assert.deepEqual(corpsExact(cible, 'Appel au numéro de son site'), { fournisseur_id: 'fo9', iban: SAISI, moyen_verification: 'Appel au numéro de son site' });
+    assert.equal(possibilites({ ...cible, saisi: false }).exact.ok, false);
+  });
+  test('A48-2 saisie : IBAN vide ou clé fausse refusés avant tout envoi ; espaces et minuscules nettoyés ; chez Supabase, refusé sans rien envoyer', async () => {
+    assert.throws(() => corpsSaisie('fo9', ''), /Indique l’IBAN/);
+    assert.throws(() => corpsSaisie('fo9', 'FR7619901000010000000000114'), { message: MESSAGE_IBAN_SAISI_INVALIDE });
+    assert.deepEqual(corpsSaisie('fo9', 'fr76 1990 1000 0100 0000 0000 113'), { fournisseur_id: 'fo9', iban: SAISI });
+    const envois = [];
+    const actions = { appelerActionMetier: async (nom, corps) => { envois.push([nom, corps]); return { ok: true, etat: 'a_verifier' }; } };
+    assert.equal((await creerGestesIban({ actions }).saisir('fo9', SAISI)).etat, 'a_verifier');
+    assert.deepEqual(envois, [['saisir_iban', { fournisseur_id: 'fo9', iban: SAISI }]]);
+    await assert.rejects(creerGestesIban({ actions, supabase: true }).saisir('fo9', SAISI), { message: RAISON_SUPABASE });
+    assert.equal(envois.length, 1);
+    assert.equal(messageSaisie('a_verifier'), 'IBAN saisi : IBAN à vérifier');
+    assert.match(messageSaisie('suspect'), /IBAN suspect/);
+  });
+  test('A48-1 lecteur des IBAN saisis : Supabase et table absente → [] ; panne → null ; lecture coupée → null', async () => {
+    assert.equal(TABLE_IBANS_SAISIS, 'ibans_saisis');
+    assert.deepEqual(await lireIbansSaisis({ estSupabase: () => true, lire: () => { throw new Error('jamais'); } }), []);
+    assert.deepEqual(await lireIbansSaisis({ lire: async () => { throw Object.assign(new Error('x'), { statut: 404, codeServeur: 'relation_inconnue' }); } }), []);
+    assert.equal(await lireIbansSaisis({ lire: async () => { throw Object.assign(new Error('x'), { statut: 500 }); } }), null);
+    assert.equal(await lireIbansSaisis({ lire: async () => ({ lignes: [saisie()], tronque: true }) }), null);
+    assert.deepEqual(await lireIbansSaisis({ lire: async () => ({ lignes: [saisie()], tronque: false }) }), [saisie()]);
+  });
+  test('A49-2 saisie de « + Fournisseur » : SIREN ou SIRET obligatoire et clé contrôlée, nom obligatoire, e-mail et IBAN contrôlés, case sans IBAN refusée', () => {
+    const bon = { numero: '123 456 782', nom: ' Matériaux Essai ', ville: 'Valmoran', email: '', iban: '', verifie: false };
+    assert.equal(verifierNouveauFournisseur(bon), null);
+    assert.equal(verifierNouveauFournisseur({ ...bon, numero: '' }), MESSAGES_NOUVEAU.numero);
+    assert.equal(verifierNouveauFournisseur({ ...bon, numero: '12345' }), MESSAGES_NOUVEAU.longueur);
+    assert.equal(verifierNouveauFournisseur({ ...bon, numero: '123456789' }), MESSAGES_NOUVEAU.siren);
+    assert.equal(verifierNouveauFournisseur({ ...bon, numero: '12345678200011' }), MESSAGES_NOUVEAU.siret);
+    assert.equal(verifierNouveauFournisseur({ ...bon, nom: '  ' }), MESSAGES_NOUVEAU.nom);
+    assert.equal(verifierNouveauFournisseur({ ...bon, email: 'pas-un-email' }), MESSAGES_NOUVEAU.email);
+    assert.equal(verifierNouveauFournisseur({ ...bon, iban: 'FR7619901000010000000000114' }), MESSAGES_NOUVEAU.iban);
+    assert.equal(verifierNouveauFournisseur({ ...bon, verifie: true }), MESSAGES_NOUVEAU.case);
+    assert.ok(numeroValide('356000000') && numeroValide('35600000000048'), 'La Poste');
+  });
+  test('A49-3 corps de creer_fournisseur : chiffres seuls, facultatifs vides absents, case vraie ou fausse ; message avec l’état de l’IBAN', () => {
+    assert.deepEqual(corpsNouveauFournisseur({ numero: '123 456 782', nom: ' Matériaux Essai ', ville: '', email: '', iban: '', verifie: false }),
+      { siren: '123456782', nom: 'Matériaux Essai', verifie_au_telephone: false });
+    assert.deepEqual(corpsNouveauFournisseur({ numero: '123456782', nom: 'X', ville: ' Valmoran ', email: 'compta@exemple.test', iban: 'fr76 1990 2000 0200 0000 0000 203', verifie: true }),
+      { siren: '123456782', nom: 'X', verifie_au_telephone: true, ville: 'Valmoran', email: 'compta@exemple.test', iban: SAISI2 });
+    assert.throws(() => corpsNouveauFournisseur({ numero: '', nom: 'X' }), { message: MESSAGES_NOUVEAU.numero });
+    assert.equal(messageCree('X', 'verifie'), 'Fournisseur ajouté : X · IBAN vérifié');
+    assert.equal(messageCree('X', 'a_verifier'), 'Fournisseur ajouté : X · IBAN à vérifier');
+    assert.equal(messageCree('X', null), 'Fournisseur ajouté : X');
+  });
+  test('A49-2 annuaire : jamais bloquant (panne, numéro invalide, Supabase → « ne répond pas ») ; trouvé : pré-remplissage ; établissement fermé signalé', async () => {
+    const appels = [];
+    const g = creerGestesFournisseur({ actions: { appelerActionMetier: async (nom, corps) => { appels.push([nom, corps]); if (corps.numero === '123456782') return { ok: true, disponible: true, trouve: true, nom: 'MATERIAUX ESSAI', ville: 'VALMORAN', actif: false }; throw new Error('panne'); } } });
+    const r = await g.chercher('123 456 782');
+    assert.equal(r.nom, 'MATERIAUX ESSAI');
+    assert.match(texteAnnuaire(r), /pré-remplis/);
+    assert.match(texteAnnuaire(r), /fermé/);
+    assert.deepEqual(await g.chercher('12345678200029'), { disponible: false }); // SIRET de clé fausse : aucun appel
+    assert.deepEqual(appels, [['chercher_entreprise', { numero: '123456782' }]]);
+    assert.deepEqual(await creerGestesFournisseur({ actions: { appelerActionMetier: async () => { throw new Error('panne'); } } }).chercher('123456782'), { disponible: false });
+    assert.match(texteAnnuaire({ disponible: false }), /ne répond pas/);
+    assert.match(texteAnnuaire({ disponible: true, trouve: false }), /pas dans l’annuaire/);
+    const supa = creerGestesFournisseur({ supabase: true, actions: { appelerActionMetier: async () => { throw new Error('jamais'); } } });
+    assert.deepEqual(await supa.chercher('123456782'), { disponible: false });
+    await assert.rejects(supa.creer({ numero: '123456782', nom: 'X' }), /Pas encore possible/);
   });
 });

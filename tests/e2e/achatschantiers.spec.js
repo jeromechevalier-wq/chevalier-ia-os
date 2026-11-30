@@ -40,7 +40,18 @@ async function poserFauxReseau(page, options = {}) {
     const fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
       const corps = init.body ? JSON.parse(init.body) : null;
-      window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
+      if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
+      // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
+      // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
+      const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
+      if (geste && init.method === 'POST' && !init.interne) {
+        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser' }[geste[1]];
+        const ancien = decision ? ['/validation', { ...corps, decision }] : ['/actions', { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
+        const r = await fetchImpl(`${u.origin}${ancien[0]}`, { method: 'POST', body: JSON.stringify(ancien[1]), interne: true });
+        if (r.ok) return r;
+        const j = await r.json().catch(() => ({}));
+        return rep({ code: j.code ?? 'refus_essai', message: j.erreur ?? j.message ?? (j.code === 'deja_traitee' ? 'Cette facture a déjà été traitée.' : 'Refusé.') }, r.status);
+      }
       if (u.pathname === '/rest/v1/chantiers') {
         if (faux.lectureEnPanne) return rep({ message: 'panne' }, 500);
         if (faux.retardProchaineLecture) { // la PROCHAINE lecture garde l'état d'aujourd'hui et ne répond que quand le test la libère
@@ -82,7 +93,12 @@ async function poserFauxReseau(page, options = {}) {
   }, { chantiers: CHANTIERS, chiffres: CHIFFRES, favoris: [], lectureEnPanne: false, refus: '', ...options });
 }
 const appels = (page) => page.evaluate(() => window.__appels);
-const appelsActions = async (page) => (await appels(page)).filter((a) => a.chemin === '/actions').map((a) => a.corps);
+/** PR A1 : les gestes partis par la porte (POST /action/<nom>), remis sous la forme de l'ancien webhook (`decision` ou `action` ajouté) pour comparer aux corps d'avant. */
+const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(accepter|refuser)_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: a.chemin.includes('accepter') ? 'accepter' : 'refuser' })));
+const gestesPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.test(a.chemin))
+  .map((a) => ({ ...a.corps, action: a.chemin === '/action/rouvrir_facture' ? 'rouvrir' : a.chemin.slice('/action/'.length) })));
+/** PR A1 : les écritures des chantiers partent par la porte (/action/creer_chantier, /action/modifier_chantier), plus jamais par le webhook « actions ». */
+const appelsActions = async (page) => { const w = (await appels(page)).filter((a) => a.chemin === '/actions'); if (w.length) throw new Error('A1-11 : appel au webhook « actions »'); return gestesPorte(page); };
 async function ouvrir(page, options) {
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, options);
@@ -127,7 +143,7 @@ test('C2 vue Liste : le tableau, la recherche sans accents, le tri par budget et
   await capturer(page, info, 'C2-liste-filtree');
 });
 
-test('C3 « + Chantier » : le formulaire envoie les champs remplis à l\'action « creer_chantier », puis la liste est relue', async ({ page }, info) => {
+test('A1-11 C3 « + Chantier » : le formulaire envoie les champs remplis à l\'action « creer_chantier », puis la liste est relue', async ({ page }, info) => {
   await ouvrir(page);
   await page.locator('[data-action="nouveau-chantier"]').click();
   await expect(page.locator('[data-action="enregistrer-chantier"]')).toBeDisabled(); // nom vide
@@ -139,6 +155,49 @@ test('C3 « + Chantier » : le formulaire envoie les champs remplis à l\'action
   await expect(page.locator('.toast')).toContainText('Chantier créé');
   await expect(page.locator('article[data-chantier="c5"]')).toContainText('Maison Bernard');
   expect(await appelsActions(page)).toEqual([{ nom: 'Maison Bernard', statut: 'en_preparation', client: 'Bernard', budget_ht: 12500.5, action: 'creer_chantier' }]);
+});
+
+// A42 (29/11/2026) : le champ « Client » propose, dès 3 lettres, les clients déjà écrits sur les autres chantiers (CONTIENT, accents et majuscules ignorés, sans doublons) ;
+// un nouveau nom se tape librement. Les noms de clients sont inventés.
+const CHANTIERS_A42 = [
+  ...CHANTIERS,
+  { ...CHANTIERS[1], id: 'c5', nom: 'Logements du Parc', code: 'CH-0005', client: 'Provence Habitat' },
+  { ...CHANTIERS[1], id: 'c6', nom: 'Bureaux du Port', code: 'CH-0006', client: 'Société PROVENÇALE' },
+  { ...CHANTIERS[1], id: 'c7', nom: 'Logements du Lac', code: 'CH-0007', client: 'provence habitat' },
+];
+const suggestionsClient = (page) => page.locator('[data-role="formulaire-chantier"] .suggestions:not([hidden]) [role="option"]');
+
+test('A42-1 A42-2 « + Chantier » : sous 3 lettres aucune suggestion ; « pro » propose les deux clients existants une seule fois ; le choix est enregistré', async ({ page }, info) => {
+  await ouvrir(page, { chantiers: CHANTIERS_A42 });
+  await page.locator('[data-action="nouveau-chantier"]').click();
+  await champ(page, 'nom').fill('Maison fictive');
+  await champ(page, 'client').pressSequentially('pr');
+  await expect(suggestionsClient(page)).toHaveCount(0);
+  await champ(page, 'client').pressSequentially('o');
+  await expect(suggestionsClient(page)).toHaveText(['Provence Habitat', 'Société PROVENÇALE']);
+  await capturer(page, info, 'A42-suggestions-client');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await suggestionsClient(page).filter({ hasText: 'Société PROVENÇALE' }).click();
+  await expect(champ(page, 'client')).toHaveValue('Société PROVENÇALE');
+  await expect(suggestionsClient(page)).toHaveCount(0);
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier créé');
+  expect(await appelsActions(page)).toEqual([{ nom: 'Maison fictive', statut: 'en_preparation', client: 'Société PROVENÇALE', action: 'creer_chantier' }]);
+});
+
+test('A42-3 « Modifier » : un nouveau nom de client tapé est enregistré tel quel, même quand des suggestions se sont affichées', async ({ page }, info) => {
+  await ouvrir(page, { chantiers: CHANTIERS_A42 });
+  await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await expect(champ(page, 'client')).toHaveValue('Dupont');
+  await champ(page, 'client').fill('Provence');
+  await expect(suggestionsClient(page)).toHaveText(['Provence Habitat']); // « provencale » ne contient pas « provence »
+  await champ(page, 'client').pressSequentially(' Rénovation fictive');
+  await expect(suggestionsClient(page)).toHaveCount(0); // aucun client existant ne contient ce texte
+  await capturer(page, info, 'A42-nouveau-client');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier modifié');
+  expect(await appelsActions(page)).toEqual([{ id: 'c1', champs: { client: 'Provence Rénovation fictive' }, action: 'modifier_chantier' }]);
 });
 
 test('C4 modifier : les chiffres du budget (base) sont montrés, et seul le champ changé est envoyé', async ({ page }, info) => {
@@ -156,6 +215,56 @@ test('C4 modifier : les chiffres du budget (base) sont montrés, et seul le cham
   await expect(page.locator('.toast')).toContainText('Chantier modifié');
   expect(await appelsActions(page)).toEqual([{ id: 'c1', champs: { nom: 'Villa Dupont (phase 2)' }, action: 'modifier_chantier' }]);
   await expect(carte(page, 'c1')).toContainText('Villa Dupont (phase 2)');
+});
+
+// A40 (décision de Jérôme du 29/11/2026) : le code d'un chantier est donné par la base et ne se modifie jamais ; la case est grise, en lecture seule.
+const enGris = (loc) => loc.evaluate((e) => {
+  const s = getComputedStyle(e);
+  const nom = getComputedStyle(document.querySelector('[data-role="formulaire-chantier"] [data-champ="nom"]'));
+  return s.color !== nom.color && s.backgroundColor !== nom.backgroundColor;
+});
+// Décision prise seul (à confirmer par Jérôme) : à la création, le code reste saisissable et facultatif ; seule la modification après création est interdite.
+test('A40-3 création : la case Code est visible et saisissable (« Code (facultatif, ne pourra plus être changé) ») ; vide, aucun code n\'est envoyé', async ({ page }, info) => {
+  await ouvrir(page);
+  await page.locator('[data-action="nouveau-chantier"]').click();
+  const code = champ(page, 'code');
+  await expect(code).toBeVisible();
+  await expect(code).toBeEditable();
+  await expect(code).toHaveValue('');
+  await expect(page.locator('[data-role="formulaire-chantier"] label:has([data-champ="code"]) .etiquette')).toContainText('Code (facultatif, ne pourra plus être changé)');
+  await expect(page.locator('[data-role="chantier-code"]')).toHaveCount(0); // pas de case grise à la création
+  await champ(page, 'nom').fill('Maison Code');
+  await capturer(page, info, 'A40-3-creation-code');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier créé');
+  expect(await appelsActions(page)).toEqual([{ nom: 'Maison Code', statut: 'en_preparation', action: 'creer_chantier' }]);
+});
+
+test('A40-3 bis création : un code tapé à la création est envoyé à creer_chantier', async ({ page }) => {
+  await ouvrir(page);
+  await page.locator('[data-action="nouveau-chantier"]').click();
+  await champ(page, 'nom').fill('Maison Code Choisi');
+  await champ(page, 'code').fill(' MON-CODE ');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier créé');
+  expect(await appelsActions(page)).toEqual([{ nom: 'Maison Code Choisi', statut: 'en_preparation', code: 'MON-CODE', action: 'creer_chantier' }]);
+});
+
+test('A40-4 modification : le code s\'affiche en gris, en lecture seule, et n\'est jamais envoyé', async ({ page }, info) => {
+  await ouvrir(page);
+  await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  const code = champ(page, 'code');
+  await expect(code).toHaveValue('CH-0001');
+  await expect(code).not.toBeEditable();
+  expect(await enGris(code)).toBe(true);
+  await capturer(page, info, 'A40-4-modification-code');
+  // Même en forçant la valeur de la case (outil de développement), rien ne part : la case n'est reliée à aucune saisie.
+  await code.evaluate((e) => { e.value = 'CH-9999'; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  await champ(page, 'client').fill('Dupont et fils');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier modifié');
+  expect(await appelsActions(page)).toEqual([{ id: 'c1', champs: { client: 'Dupont et fils' }, action: 'modifier_chantier' }]);
 });
 
 test('C4 un chantier sans facture : message « chiffres » clair, et rien n\'est envoyé si rien n\'a changé', async ({ page }) => {
@@ -318,4 +427,42 @@ test('C15 relecture silencieuse : si la vue des chiffres échoue, les chiffres d
   await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
   await page.getByRole('menuitem', { name: 'Modifier' }).click();
   await expect(page.locator('[data-role="chantier-chiffres"]')).toHaveAttribute('data-etat', 'ok');
+});
+
+// A36 (règle « fiche = vue table » de Jérôme du 29/11/2026) : en vue Liste, cliquer une ligne ouvre la même fiche qu'une carte du Kanban ;
+// le menu « … » et l'étoile de la ligne ne l'ouvrent pas ; Entrée sur la ligne qui a le focus l'ouvre aussi ; un chantier archivé n'ouvre rien.
+test('A36-1 vue Liste : un clic sur la ligne ouvre la fiche du chantier, un clic sur son menu ne l\'ouvre pas, Entrée l\'ouvre au clavier', async ({ page }, info) => {
+  await ouvrir(page, { favoris: [] });
+  await page.getByRole('button', { name: 'Liste' }).click();
+  const ligne = page.locator('tr[data-chantier="c1"]');
+  await expect(ligne).toBeVisible();
+  await capturer(page, info, 'A36-1-liste');
+  // Le menu de la ligne : ses actions, jamais la fiche.
+  await ligne.locator('[data-action="menu-chantier"]').click();
+  await expect(page.getByRole('menuitem', { name: 'Modifier' })).toBeVisible();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem')).toHaveCount(0);
+  // L'étoile non plus.
+  await ligne.locator('[data-action="basculer-favori"]').click();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  // Un clic sur la ligne (le nom) : la même fiche que la carte du Kanban, avec ses chiffres.
+  await ligne.locator('.cellule-nom').click();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toBeVisible();
+  await expect(champ(page, 'nom')).toHaveValue('Villa Dupont');
+  await expect(page.locator('[data-role="chantier-chiffres"]')).toHaveAttribute('data-etat', 'ok');
+  await capturer(page, info, 'A36-1-fiche-depuis-liste');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  // Au clavier : Entrée sur la ligne qui a le focus.
+  await page.locator('tr[data-chantier="c3"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(champ(page, 'nom')).toHaveValue('Résidence Les Pins');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  // Archives : la ligne d'un chantier archivé n'ouvre rien (il ne se modifie pas).
+  await page.getByRole('button', { name: 'Archives' }).click();
+  await page.locator('tr[data-chantier="c4"] .cellule-nom').click();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  expect(await appelsActions(page)).toEqual([]);
 });

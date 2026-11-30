@@ -1,4 +1,4 @@
-/* Module Achats « Fournisseurs » (refonte PR A15-2) : une ligne par fournisseur, cadre rouge des IBAN suspects en haut. Aucune couleur ni taille écrite en dur : variables de tokens.css
+/* Module Achats « Fournisseurs » (refonte PR A15-2) : une ligne par fournisseur, cadre des IBAN suspects en haut (replié, A34). Aucune couleur ni taille écrite en dur : variables de tokens.css
    (thème clair et sombre). Les pastilles d'état de l'IBAN et la fenêtre « J'ai vérifié / J'ai appelé » sont communes aux Achats : css/achatscommun.css. */
 .page-fournisseurs .titre-avec-aide { display: flex; align-items: center; gap: var(--esp-2); }
 .tableau-fournisseurs .cellule-nom { display: inline; min-width: 0; font-weight: var(--poids-moyen); }
@@ -11,17 +11,37 @@
 /* « + N autres » : un bouton discret sous l'IBAN montré, qui déplie la liste des IBAN du fournisseur. */
 .bouton-autres-iban { display: block; margin-top: var(--esp-1); padding: 0; border: 0; background: none; color: var(--lien); font: inherit; font-size: var(--fs-petit); cursor: pointer; text-decoration: underline; }
 .bouton-verifier-iban { white-space: nowrap; }
-/* Lignes non cliquables : la classe ligne-liste reste (cartes sur téléphone) mais sans curseur ni survol. */
-.tableau-fournisseurs tr.ligne-liste { cursor: default; }
-.tableau-fournisseurs tr.ligne-liste:hover { background: transparent; }
+/* A53 : le nom du fournisseur est un bouton qui ouvre sa fiche (la fiche commune des Achats, mise en page dans css/achatsfactures-appli.css). */
+.tableau-fournisseurs .lien-fiche { padding: 0; border: 0; background: none; color: var(--texte); font: inherit; font-weight: var(--poids-moyen); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.tableau-fournisseurs .lien-fiche:hover { color: var(--lien); text-decoration: underline; }
+.tableau-fournisseurs .lien-fiche:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
+/* Fiche ouverte : elle prend la place de la liste (entête, cadre, barre et tableau sont cachés, leur état est gardé pour le retour). */
+.page-fournisseurs.fiche-ouverte > :not(.vue-fiche-fournisseur) { display: none !important; }
+.vue-fiche-fournisseur { display: flex; flex-direction: column; gap: var(--esp-6); width: 100%; max-width: 640px; }
+.vue-fiche-corps { display: flex; flex-direction: column; gap: var(--esp-7); min-width: 0; }
+.vue-fiche-fournisseur [data-role='fiche-titre']:focus { outline: none; }
+.vue-fiche-fournisseur [data-role='fiche-titre']:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 3px; border-radius: var(--rayon-petit); }
+/* PR 840 (fiche = vue table) : la ligne d'un fournisseur ouvre sa fiche (main et survol de crm.css) ; les autres lignes (liste dépliée des IBAN) restent sans curseur ni survol. */
+.tableau-fournisseurs tr.ligne-liste:not(.ligne-ouvrable) { cursor: default; }
+.tableau-fournisseurs tr.ligne-liste:not(.ligne-ouvrable):hover { background: transparent; }
+.tableau-fournisseurs tr.ligne-ouvrable { cursor: pointer; }
 .tableau-fournisseurs tr.ligne-ibans > td { padding: var(--esp-3) var(--esp-5); background: var(--survol); }
 .liste-ibans { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
 .liste-ibans li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-5); }
 .liste-ibans-etat { display: inline-flex; flex-direction: column; align-items: flex-start; }
-/* Cadre rouge « IBAN suspects » : en haut, chacun avec sa raison et son bouton. */
-.cadre-suspects { border: 2px solid var(--retard); background: var(--retard-fond); display: flex; flex-direction: column; gap: var(--esp-4); }
+/* Cadre « IBAN suspects » (A34, 29/11/2026 : écran plus calme) : replié par défaut sur une ligne de résumé ; fond léger et bordure fine, tirés de la couleur « retard »
+   du thème (comme l'alerte orange de l'application Factures). La raison de chaque IBAN suspect reste rouge (lexique IBAN : suspect = rouge). */
+.cadre-suspects { border: 1px solid color-mix(in srgb, var(--retard) 28%, transparent); background: color-mix(in srgb, var(--retard) 6%, transparent); display: flex; flex-direction: column; gap: var(--esp-4); padding-block: var(--esp-3); }
 .cadre-suspects[hidden] { display: none; }
-.cadre-suspects-titre { display: flex; align-items: center; gap: var(--esp-3); margin: 0; color: var(--retard); font-size: var(--fs-section); }
+.cadre-suspects-titre { margin: 0; font-size: var(--fs-texte); font-weight: var(--poids-moyen); }
+.cadre-suspects-resume { display: flex; align-items: center; gap: var(--esp-3); width: 100%; min-height: 36px; padding: 0; border: 0; background: none; color: var(--texte); font: inherit; text-align: left; cursor: pointer; }
+.page-fournisseurs .cadre-suspects.carte-section > h2 .cadre-suspects-resume > .icone { flex: none; color: var(--retard); } /* plus fort que « .carte-section > h2 .icone » (jaune ; bleu en thème clair) */
+.cadre-suspects-texte-resume { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.cadre-suspects-chevron { flex: none; display: inline-flex; }
+.page-fournisseurs .cadre-suspects.carte-section > h2 .cadre-suspects-chevron .icone { color: var(--texte2); }
+.cadre-suspects-resume:hover .cadre-suspects-texte-resume { text-decoration: underline; }
+.cadre-suspects-resume:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
+.cadre-suspects-liste[hidden] { display: none; }
 .cadre-suspects-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-4); }
 .cadre-suspects-liste li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--esp-3) var(--esp-6); }
 .cadre-suspects-texte { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; overflow-wrap: anywhere; }
@@ -35,4 +55,5 @@
   /* Le bouton « J'ai vérifié / J'ai appelé » est trop large pour le coin de la carte : il prend toute la largeur, en bas. */
   .tableau-fournisseurs td.col-actions { position: static; grid-column: 1 / -1; text-align: left; }
   .tableau-fournisseurs td.col-actions .bouton, .cadre-suspects-liste .bouton { width: 100%; justify-content: center; }
+  .cadre-suspects-resume { min-height: 44px; } /* zone de toucher de 44 px sur téléphone */
 }

@@ -2,6 +2,8 @@
 // fenêtre de filtres combinables, pastilles supprimables, filtres enregistrés.
 import { h, icone, remplir, dialogue, demanderTexte, ouvrirMenu, toast, champIntelligent } from '../../os/ui.js';
 import { champRecherche as champDeRecherche } from './barre-liste.js';
+import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
+import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe } from '../../os/filtres-colonnes.js';
 import * as D from './donnees.js';
 import * as L from './logique.js';
 
@@ -55,13 +57,19 @@ function controles(liste) {
 
 /**
  * Fenêtre « Filtres » COMMUNE (Personnes, Organisations, Affaires, Projets, historique des fiches) : cases à cocher par groupe, « Tout effacer », « Appliquer ».
- * controles : [{ cle, libelle, type: 'cases' (options [{ valeur, libelle }]) | 'oui' | 'choix' | 'organisations' }] ;
+ * controles : [{ cle, libelle, type: 'cases' (options [{ valeur, libelle }]) | 'oui' | 'choix' | 'organisations' | 'contient' | 'montant' | 'date' | 'ouinon' }] ;
+ * Types ajoutés le 29/11/2026 (A39, « vue table », js/os/filtres-colonnes.js) : 'contient' (critère = texte), 'montant' et 'date' (critère = { de, a }, bornes facultatives),
+ * 'ouinon' (critère = '' pour Tous, 'oui' ou 'non'). Aucune liste du CRM ne s'en sert encore : les groupes existants ne changent pas.
  * Un groupe 'cases' peut être un arbre (`arbre: true`) : chaque option porte alors `niveau` (0 = ligne principale, 1 = retrait) et peut porter `note` (petite mention grise sous le libellé) et `parent` (valeur de sa ligne principale : quand celle-ci est cochée, la sous-ligne s'affiche cochée et grisée, non modifiable) ;
  * la liste défile dans la fenêtre, l'en-tête « Filtres » et les boutons restent visibles. Les autres groupes ne changent pas.
+ * Règle du 29/11/2026 (A38) : aucune boîte qui défile DANS la fenêtre (chaque groupe s'affiche en entier, seule la fenêtre défile). Un groupe 'cases' de 8 valeurs ou moins : cases en ligne ;
+ * de plus de 8 (hors arbre) : liste déroulante à cases « Toutes ▾ » avec « Rechercher » (js/os/liste-a-cases.js). Chaque groupe porte `data-groupe` = sa clé.
+ * Un nouveau type de groupe s'ajoute par une branche de plus sur `ctl.type`.
  * criteres : les critères complets (chaque clé 'cases' est un tableau de valeurs cochées) ; effacer() : critères après « Tout effacer ».
+ * groupe : clé d'un groupe sur lequel ouvrir la fenêtre (il est amené en vue et, s'il est une liste déroulante à cases, déjà ouvert) ; facultatif.
  * Renvoie les nouveaux critères, ou null si on ferme sans choisir.
  */
-export async function fenetreFiltres({ controles: ctls, criteres, effacer }) {
+export async function fenetreFiltres({ controles: ctls, criteres, effacer, groupe = null }) {
   const c = { ...criteres };
   for (const ctl of ctls) if (ctl.type === 'cases') c[ctl.cle] = [...(c[ctl.cle] || [])];
   const corps = h('div', { class: 'pile filtres-corps' });
@@ -71,6 +79,12 @@ export async function fenetreFiltres({ controles: ctls, criteres, effacer }) {
   for (const ctl of ctls) {
     if (ctl.type === 'cases') {
       if (!ctl.options.length) continue;
+      if (!ctl.arbre && enListeDeroulante(ctl.options.length)) {
+        const liste = listeACases({ libelle: ctl.libelle, cle: ctl.cle, options: ctl.options.map((o) => ({ valeur: o.valeur, libelle: o.libelle })), choisis: c[ctl.cle],
+          surChange: (valeurs) => { c[ctl.cle] = valeurs; } });
+        corps.append(h('fieldset', { class: 'groupe-cases', dataset: { groupe: ctl.cle } }, h('legend', { class: 'etiquette' }, ctl.libelle), liste.element));
+        continue;
+      }
       // Arbre : une ligne de premier niveau cochée prend toutes ses sous-lignes (affichées cochées et grisées, non modifiables) ; on ne garde alors que la ligne parente dans les critères.
       if (ctl.arbre) {
         const parents = new Set(ctl.options.filter((o) => !o.parent).map((o) => o.valeur));
@@ -81,7 +95,7 @@ export async function fenetreFiltres({ controles: ctls, criteres, effacer }) {
       }
       const cases = [];
       const majSousLignes = () => { for (const { o, entree } of cases) if (o.parent) { const prise = c[ctl.cle].includes(o.parent); entree.disabled = prise; entree.checked = prise || c[ctl.cle].includes(o.valeur); if (prise) entree.setAttribute('aria-disabled', 'true'); else entree.removeAttribute('aria-disabled'); entree.closest('label').classList.toggle('case-grisee', prise); } };
-      corps.append(h('fieldset', { class: 'groupe-cases' }, h('legend', { class: 'etiquette' }, ctl.libelle),
+      corps.append(h('fieldset', { class: 'groupe-cases', dataset: { groupe: ctl.cle } }, h('legend', { class: 'etiquette' }, ctl.libelle),
         h('div', { class: ctl.arbre ? 'cases cases-arbre' : 'cases' }, ctl.options.map((o) => {
           const entree = h('input', { type: 'checkbox', checked: c[ctl.cle].includes(o.valeur), dataset: { cle: ctl.cle, valeur: o.valeur },
             onchange: (e) => {
@@ -109,6 +123,13 @@ export async function fenetreFiltres({ controles: ctls, criteres, effacer }) {
         surChoix: (liste2) => { organisationsChoisies = liste2.map((x) => x.id); },
       });
       corps.append(h('div', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, ctl.libelle), selecteurOrgs.element));
+    } else if (ctl.type === 'contient') {
+      corps.append(groupeContient({ cle: ctl.cle, libelle: ctl.libelle, valeur: c[ctl.cle] ?? '', surChange: (v) => { c[ctl.cle] = v; } }));
+    } else if (ctl.type === 'montant' || ctl.type === 'date') {
+      const v = c[ctl.cle] ?? {};
+      corps.append(groupeIntervalle({ type: ctl.type, cle: ctl.cle, libelle: ctl.libelle, de: v.de ?? '', a: v.a ?? '', surChange: (x) => { c[ctl.cle] = x; } }));
+    } else if (ctl.type === 'ouinon') {
+      corps.append(groupeOuiNon({ cle: ctl.cle, libelle: ctl.libelle, valeur: c[ctl.cle] ?? '', surChange: (v) => { c[ctl.cle] = v; } }));
     }
   }
   const r = await dialogue({
@@ -119,6 +140,7 @@ export async function fenetreFiltres({ controles: ctls, criteres, effacer }) {
       { libelle: 'Tout effacer', valeur: 'effacer' },
       { libelle: 'Appliquer', valeur: 'appliquer', style: 'principal' },
     ],
+    auMontage: groupe ? () => amenerGroupe(corps, groupe) : undefined,
   });
   if (r === 'effacer') return effacer();
   if (r === 'appliquer') return avecOrganisations ? { ...c, organisations: organisationsChoisies } : c;

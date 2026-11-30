@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { construire as construireWiki, verifier, generer, markdownVersHtml } from '../scripts/wiki/construire.js';
 import { RACINE, ELEMENTS_PUBLIES, construire as construirePaquet, listerFichiers } from '../scripts/hebergement.js';
+import { contientNomClientEssai } from './_nom-client-essai.js';
 
 const DOCS = join(RACINE, 'docs');
 const WIKI = join(RACINE, 'wiki');
@@ -73,7 +74,7 @@ describe('Wiki local', () => {
     assert.match(svg, /role="img"/);
     assert.match(svg, /<title[ >]/);
     assert.match(svg, /<desc[ >]/);
-    assert.ok(!/scab/i.test(svg), 'aucun nom de client dans le dessin (dépôt public)');
+    assert.ok(!contientNomClientEssai(svg), 'aucun nom de client dans le dessin (dépôt public)');
   });
 
   test('W2 le premier lien après <main de index.html mène à portes-et-droits-mcp.html', () => {

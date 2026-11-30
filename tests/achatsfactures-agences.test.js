@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test'
 import { expect } from './_expect-achatsfactures.js'
 import { IDENT } from './_donnees-achatsfactures.js'
-import { agenceEffective, champsAgenceDepuis, chantierAcceptable, corpsCreationAgence, filtrerOptions, optionsAgences, optionsChantiers, phraseChantierFerme, preselectionAgence, verifierChampsAgence, villeDeAdresse, villeChantier, libelleChantier, decouperSurligne } from '../js/modules/achatsfactures/agences.js'
+import { agenceEffective, champsAgenceDepuis, chantierAcceptable, corpsCreationAgence, filtrerOptions, optionsAgences, optionsChantiers, phraseChantierFerme, preselectionAgence, verifierChampsAgence, villeDeAdresse, villeChantier, libelleChantier, decouperSurligne, libelleAgence } from '../js/modules/achatsfactures/agences.js'
 
 // Numéros fictifs : le SIREN et le SIRET de IDENT sont valides ; les autres en sont déduits (jamais écrits en toutes lettres : un test du dépôt interdit les numéros de 9 ou 14 chiffres).
 const SIREN = IDENT.siren
@@ -264,4 +264,10 @@ describe('4e. présélection avec un SIREN seul', () => {
     const x = { fournisseur: { nom: 'X', siret: null, siren: SIREN, adresse: null } }
     expect(preselectionAgence(x, [ag('a1', { fournisseur: { ...F, siren: SIREN } })])).toBe('a1')
   })
+})
+
+test('A49-5 une agence créée sans SIRET porte sa ville pour nom : la ville ne s’écrit qu’une fois', () => {
+  expect(libelleAgence({ fournisseur: { nom: 'Matériaux Essai' }, nom_agence: 'Valmoran', ville: 'VALMORAN' })).toBe('Matériaux Essai · Valmoran')
+  expect(libelleAgence({ fournisseur: { nom: 'Matériaux Essai' }, nom_agence: 'Agence Nord', ville: 'Valmoran' })).toBe('Matériaux Essai · Agence Nord · Valmoran')
+  expect(libelleAgence({ fournisseur: { nom: 'Matériaux Essai' }, nom_agence: null, ville: 'Valmoran' })).toBe('Matériaux Essai · Valmoran')
 })

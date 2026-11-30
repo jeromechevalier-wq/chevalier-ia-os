@@ -12,10 +12,14 @@
 // Garde-fous (chacun verrouillé par un test : tests/base-porte-action.test.js, tests/mcp-achats-decision.test.js, et outils/base/tester-porte.mjs contre un vrai PostgreSQL) :
 //  1. voies : liste fermée (VOIES_ACHATSBASE) ; voies d'assistant : e-mail parmi les comptes autorisés de la maison (estCompteAutorise injecté), FERMÉ par défaut,
 //     contrôlé avant de lire la configuration et avant d'ouvrir la base ;
-//  2. actions : liste fermée (ACTIONS_ACHATSBASE) ; ajouter une action = UNE ligne de DEFINITIONS + ses tests (A18 : fiches fournisseur et agence, articles de référence) ;
-//     une action « personne » (les trois gestes IBAN de A15-1) est refusée à n8n AVANT la base : la base exige un e-mail (est_personne_valide) ;
-//  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères) AVANT d'ouvrir la base ;
-//  4. la RÈGLE reste dans la base (fonctions SQL de 005 : facture « à valider », déjà archivée, pas archivée, introuvable) : ce fichier n'en recopie aucune ;
+//  2. actions : liste fermée (ACTIONS_ACHATSBASE) ; ajouter une action = UNE ligne de DEFINITIONS + ses tests (A18 : fiches fournisseur et agence, articles de référence ;
+//     A1 du 29/11/2026 : accepter, refuser, rouvrir, relier, créer une agence, créer et modifier un chantier, les 4 gestes des articles, qui quittent n8n ;
+//     A32 du 29/11/2026 : changer le chantier d'une facture déjà reliée, sans la rouvrir, porte seulement : n8n ne le fait pas ;
+//     A43 b du 29/11/2026 : défaire tout un groupe d'articles en un geste) ;
+//     une action « personne » (IBAN, décisions sur une facture, rapprochements) est refusée à n8n AVANT la base (décision de Jérôme du 29/11/2026 :
+//     n8n n'accepte ni ne refuse une facture) ;
+//  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères, nombre, date, alertes…) AVANT d'ouvrir la base ;
+//  4. la RÈGLE reste dans la base (fonctions SQL de 005, 019, 021, 022, 026 : facture « à valider », déjà archivée, agence, chantier, doublon…) : ce fichier n'en recopie aucune ;
 //     le SQL est fabriqué par porte-requetes.js (sqlRpc : nom contrôlé par le catalogue, valeurs en paramètres) ;
 //  5. erreurs traduites par le code `detail` de la base (carte fermée DETAILS_REFUS), jamais le texte de `pg` ;
 //  6. journal : action, statut, code, durée ; jamais d'e-mail, d'identifiant, de valeur ni de message de `pg`.
@@ -38,6 +42,9 @@ export const MESSAGE_INTROUVABLE = 'Facture introuvable.';
 export const MESSAGE_PERSONNE = 'Ce geste demande une personne.';
 // A17 (migration 020) : une clé métier sous cadenas (SIRET d'une agence déjà rempli, article du fournisseur, SIREN connu). La colonne (hint de la base) n'est jamais montrée.
 export const MESSAGE_CLE_FIGEE = 'Ce champ ne change plus après sa création.';
+// A40 (décision de Jérôme du 29/11/2026) : le code d'un chantier (CH-0001…) est donné par la base et ne change jamais. La porte refuse la clé `code` de
+// modifier_chantier AVANT la base (toutes les voies : écran, assistants, n8n) ; la base le refuse aussi (migration 025, cle_metier_figee, même phrase ici).
+export const MESSAGE_CODE_CHANTIER_FIGE = 'Le code d’un chantier ne change jamais : il est donné à sa création.';
 // Les gestes IBAN (A15-1) : mots du lexique IBAN de docs/consignes-ui.md (IBAN vérifié, IBAN faux… ; jamais « confirmer », « révoquer »).
 export const MESSAGES_IBAN = Object.freeze({
   qui_obligatoire: [403, MESSAGE_PERSONNE],
@@ -55,10 +62,29 @@ export const MESSAGES_IBAN = Object.freeze({
   iban_confirme_introuvable: [404, 'Cet IBAN vérifié est introuvable.'],
   iban_deja_revoque: [409, 'Cet IBAN n\'est déjà plus vérifié.'],
   iban_confirme_fige: [409, 'Cet IBAN vérifié ne se modifie pas.'],
+  malgre_alerte_refuse: [409, 'Un IBAN suspect ne se vérifie qu’avec « L’IBAN est exact » et l’avertissement accepté.'],
   type_revocation_inconnu: [400, MESSAGE_DEMANDE_INVALIDE],
+  // A48 (028) : « L'IBAN est exact » sans facture, seulement pour un IBAN saisi à la main.
+  facture_obligatoire: [409, 'Cet IBAN a été lu sur une facture : il se vérifie depuis cette facture.'],
+  // Relecture Fable PR 831 : sans facture, seule une personne (rôle porte) vérifie un IBAN ; jamais n8n.
+  sans_facture_personne_seulement: [403, 'Un IBAN sans facture ne se vérifie que par une personne.'],
 });
+/** A48 et A49 (028) : saisir un IBAN à la main, créer un fournisseur avant sa première facture. Mots proposés (à valider par Jérôme). */
+export const MESSAGE_FOURNISSEUR_EXISTE = 'Ce fournisseur existe déjà (même SIREN) : ouvre sa fiche.';
+export const MESSAGES_CREATION = Object.freeze({
+  siren_obligatoire: [400, 'Indique le SIREN (9 chiffres) ou le SIRET (14 chiffres).'],
+  siren_invalide: [400, 'Ce SIREN n\'est pas valide : vérifie-le chiffre par chiffre.'],
+  verification_sans_iban: [400, 'Sans IBAN, il n\'y a rien à vérifier : décoche la case ou indique l\'IBAN.'],
+  fournisseur_existe: [409, MESSAGE_FOURNISSEUR_EXISTE],
+});
+const MESSAGE_IBAN_SAISI_INVALIDE = 'Cet IBAN n\'est pas valide : vérifie-le chiffre par chiffre.';
+const MESSAGE_IBAN_SAISI_FAUX = 'Cet IBAN a été déclaré faux pour ce fournisseur : il ne peut pas être saisi.';
 // A18 (021) : modifier un fournisseur ou une agence, ajouter une agence, créer ou renommer un article de référence.
 export const MESSAGE_NOM_PRIS = 'Ce nom est déjà pris par un autre article de référence.';
+// A41 (29/11/2026) : la case « fournisseur d'essai » (champ `essai` de modifier_fournisseur, migration 027) : SEUL le compte de Jérôme, par l'écran, la coche ou la décoche.
+// Contrôle de l'IDENTITÉ de l'appelant, côté serveur, à CHAQUE appel (même règle que modifier_reglages_devis, CLAUDE.md du 09/11/2026) : un éditeur ou un lecteur d'un client,
+// le jeton n8n et tout assistant (même celui de Jérôme) sont refusés AVANT d'ouvrir la base. Liste injectée (`comptesEssai`, functions/src/index.js : COMPTES_BASE) ; vide = personne.
+export const MESSAGE_ESSAI_RESERVE = 'Seul l’administrateur peut marquer un fournisseur d’essai.';
 export const MESSAGE_SANS_SIREN_AGENCE = 'Ce fournisseur n\'a pas de SIREN connu : ajoute l\'agence sans SIRET.';
 export const MESSAGES_FICHES = Object.freeze({
   champ_non_modifiable: [409, MESSAGE_CLE_FIGEE],
@@ -75,6 +101,65 @@ export const MESSAGES_FICHES = Object.freeze({
   siret_siren_different: [400, 'Le SIRET doit commencer par le SIREN du fournisseur.'],
   nom_deja_pris: [409, MESSAGE_NOM_PRIS],
   reference_introuvable: [404, 'Article de référence introuvable.'],
+  // A41 (027) : la case « fournisseur d'essai » ne se change que par l'écran (garde de la base, en plus du contrôle de l'identité ici).
+  essai_reserve: [403, MESSAGE_ESSAI_RESERVE],
+});
+
+// A1 (29/11/2026) : les refus des gestes qui quittent n8n, avec LES PHRASES QUE n8n RENDAIT (relevées dans ses deux workflows le 29/11/2026 : l'écran ne change pas).
+// 409 pour un refus de la règle (comme n8n), 400 pour une demande mal formée. Les phrases que n8n n'avait pas sont « proposées » (mots à valider par Jérôme).
+export const MESSAGE_DEJA_TRAITEE = 'Cette facture a déjà été traitée.';
+export const MESSAGE_DOUBLON_ACCEPTEE = 'Une facture de ce fournisseur avec ce numéro est déjà acceptée.';
+export const MESSAGE_ARTICLE_INTROUVABLE = 'Cet article ou cet article de référence n’existe pas (ou plus) : recharge la liste puis réessaie.';
+export const MESSAGE_AGENCE_NON_CREEE = 'Cette agence n’a pas pu être créée : vérifie le SIRET et le SIREN.';
+export const MESSAGES_GESTES = Object.freeze({
+  deja_traitee: [409, MESSAGE_DEJA_TRAITEE],
+  doublon_deja_acceptee: [409, MESSAGE_DOUBLON_ACCEPTEE],
+  article_introuvable: [409, MESSAGE_ARTICLE_INTROUVABLE],
+  agence_non_creee: [409, MESSAGE_AGENCE_NON_CREEE],
+  agence_obligatoire: [409, 'Choisis l’agence du fournisseur avant d’accepter la facture.'],
+  chantier_obligatoire: [409, 'Choisis un chantier.'],
+  chantier_introuvable: [409, 'Ce chantier n’existe pas : choisis un autre chantier.'],
+  chantier_termine: [409, 'Ce chantier est terminé : choisis un autre chantier.'],
+  chantier_suspendu: [409, 'Ce chantier est suspendu : choisis un autre chantier ou réactive-le d’abord.'],
+  chantier_archive: [409, 'Ce chantier est archivé : choisis un autre chantier.'],
+  decideur_manquant: [409, 'Ton identité n’a pas pu être vérifiée : reconnecte-toi puis réessaie.'],
+  rattachement_impossible: [409, 'Les lignes de la facture n’ont pas pu être rattachées aux articles du fournisseur. Réessaie ; si cela continue, préviens l’assistance.'],
+  facture_decidee_figee: [409, 'Cette facture a déjà été acceptée ou refusée : rouvre-la d’abord pour la modifier.'],
+  facture_non_decidee: [409, 'Cette facture n’est pas encore décidée : il n’y a rien à rouvrir.'],
+  rouverture_facture_archivee: [409, 'Cette facture est archivée : sors-la d’abord des archives pour la rouvrir.'],
+  liaison_facture_non_acceptee: [409, 'Seule une facture acceptée se relie à un chantier après coup.'],
+  liaison_facture_archivee: [409, 'Cette facture est archivée : sors-la d’abord des archives pour la relier à un chantier.'],
+  facture_deja_reliee: [409, 'Cette facture est déjà reliée à un chantier. Pour la changer, utilise « Changer de chantier ».'],
+  // A32 (026) : changer le chantier d'une facture déjà reliée.
+  facture_sans_chantier: [409, 'Cette facture n’a pas encore de chantier : relie-la d’abord à un chantier.'],
+  meme_chantier: [409, 'C’est déjà le chantier de cette facture : choisis-en un autre.'],
+  chantier_nom_obligatoire: [409, 'Le nom du chantier est obligatoire.'],
+  chantier_code_obligatoire: [409, 'Le code du chantier ne peut pas être vide.'],
+  chantier_code_deja_pris: [409, 'Ce code de chantier est déjà utilisé : choisis-en un autre.'],
+  chantier_statut_invalide: [409, 'Ce statut de chantier n’existe pas.'],
+  chantier_budget_invalide: [409, 'Le budget du chantier doit être un nombre positif ou nul.'],
+  chantier_champ_inconnu: [409, 'Une information du chantier n’est pas reconnue.'],
+  chantier_champs_invalides: [409, 'Les informations du chantier sont invalides.'],
+  chantier_date_fin_incoherente: [409, 'La date de fin réelle ne se met que sur un chantier terminé.'],
+  suggestion_introuvable: [409, 'Cette suggestion n’existe plus (la liste a changé entre-temps) : recharge la liste.'],
+  rapprochement_deja_valide: [409, 'Ce rapprochement est déjà validé : il ne se refuse pas. Corrige-le si besoin.'],
+  refus_introuvable: [409, 'Cette suggestion refusée n’existe plus (la liste a changé entre-temps) : recharge la liste.'],
+  deja_rapproche: [409, 'Cet article a déjà un rapprochement : la suggestion refusée ne peut pas être reprise. Recharge la liste.'],
+  rapprochement_introuvable: [409, 'Cet article n’a plus de rapprochement (la liste a changé entre-temps) : recharge la liste.'],
+  rapprochement_non_valide: [409, 'Ce rapprochement n’est pas encore validé : il n’y a rien à dissocier. Tu peux refuser la suggestion à la place.'],
+  // A43 b (029) : un groupe ne reste jamais avec un seul article.
+  groupe_a_relire: [409, 'Le groupe a changé depuis l’ouverture de la fenêtre. Rouvre-le pour voir ses articles à jour.'],
+  groupe_un_seul_article: [409, 'Il ne resterait qu’un seul article dans ce groupe. Pour le sortir, défais tout le groupe : décoche les articles, puis « Oui, défaire le groupe ».'],
+  // Proposées (n8n n'en avait pas : mots à valider par Jérôme, docs/lexique.md).
+  unite_differente: [409, 'Cet article de référence existe déjà avec une autre unité.'],
+  alertes_invalides: [400, 'Les alertes envoyées ne sont pas valides : recharge la page puis réessaie.'],
+  decision_inconnue: [400, 'Décision inconnue : accepter ou refuser.'],
+});
+/** Le motif obligatoire : même code, une phrase par geste (rouvrir : celle de n8n ; refuser et accepter malgré une alerte : celles de l'écran, proposées). */
+export const MESSAGES_MOTIF = Object.freeze({
+  rouvrir_facture: Object.freeze([409, 'Explique pourquoi tu rouvres la facture (de 3 à 500 caractères).']),
+  refuser_facture: Object.freeze([409, 'Explique pourquoi tu refuses la facture (de 3 à 500 caractères).']),
+  accepter_facture: Object.freeze([409, 'Explique pourquoi tu acceptes malgré l’alerte (au moins 3 caractères).']),
 });
 
 /** Voies acceptées (le rôle Postgres de chacune est dans ROLES de porte-base.js). */
@@ -85,18 +170,51 @@ export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
 /**
  * Une ligne par action : la fonction SQL appelée (005, 019), les clés de la demande (en plus de `action`) avec leur sorte, et les arguments de la fonction.
  * Sortes : 'uuid' (obligatoire), 'uuid?' (facultatif : absent ou null), 'iban' (texte de 1 à 64 caractères : la base le normalise et le contrôle),
- * 'texte' (3 à 500 caractères après les espaces du bord : la base refait le contrôle). `personne: true` : refusée à n8n avant la base.
- * La personne (p_qui) est AJOUTÉE ici par le service, jamais lue dans la demande ; p_qui_id reste vide (null par défaut dans la base).
+ * 'texte' (3 à 500 caractères après les espaces du bord : la base refait le contrôle), 'texte?' (absent, null ou 'texte'), 'court' / 'court?' (200 caractères au plus),
+ * 'adresse?' (300 au plus, comme n8n), 'nombre?' (nombre fini), 'date?' (AAAA-MM-JJ qui existe), 'coefficient' (nombre fini de 0,000001 à 1 000 000, jamais un texte),
+ * 'alertes' (absentes, ou 20 objets { code, niveau orange | rouge, message } au plus), 'uuids' (A43 b : 1 à 200 uuid sans doublon), 'champs' (A18), 'champs_libres' (modifier_chantier),
+ * 'booleen?' (absent, null, true ou false ; jamais un texte), 'raisons?' (A31 : absent, null, ou 1 à 2 codes distincts parmi cle_fausse et verifie_ailleurs). `malgre` (A31) : la fonction appelée, et ses arguments en plus, quand la demande porte
+ * `malgre_alerte: true`.
+ * `personne: true` : refusée à n8n avant la base. `rend` : le nom de l'identifiant créé (une valeur), ou { nom rendu: [colonne, 'uuid' | 'booleen'] } (une ligne).
+ * `doublon` : le code d'un doublon (index unique, 23505) ; `cleEtrangere` : celui d'une clé étrangère absente (23503) ; `refusSansCode` : celui d'un refus de la base
+ * sans `detail` (P0001). La personne (p_qui) est AJOUTÉE ici par le service, jamais lue dans la demande ; p_qui_id reste vide (null par défaut dans la base :
+ * decider_facture le calcule avec personne_id).
  */
 const DEFINITIONS = Object.freeze({
   archiver_facture: Object.freeze({ fonction: 'archiver_facture', cles: Object.freeze({ facture_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id }) }),
   desarchiver_facture: Object.freeze({ fonction: 'desarchiver_facture', cles: Object.freeze({ facture_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id }) }),
   // « L'IBAN est exact » : la réponse à « Qui as-tu appelé, et à quel numéro ? » devient le moyen de vérification (005).
+  // A31 (024) : `malgre_alerte: true` = la personne a accepté l'avertissement d'un IBAN suspect (clé fausse, ou déjà vérifié pour un autre
+  // fournisseur) : la porte appelle alors confirmer_iban_alerte, qui écrit la raison sur la ligne et au journal. Sans le drapeau (absent,
+  // null ou false) : confirmer_iban de 005, inchangée (ses deux refus restent). Toute autre valeur : demande invalide.
+  // `raisons_alerte` : les avertissements que l'écran a montrés ; la base refuse une raison réelle qui n'y est pas (alerte jamais vue).
   iban_exact: Object.freeze({
     fonction: 'confirmer_iban', personne: true,
-    cles: Object.freeze({ fournisseur_id: 'uuid', iban: 'iban', facture_id: 'uuid', reponse: 'texte' }),
-    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_iban: d.iban, p_facture_id: d.facture_id, p_moyen: d.reponse }),
+    // A48 (028) : la facture devient facultative, SEULEMENT pour un IBAN saisi à la main (la base refuse sinon : facture_obligatoire).
+    // A31 (024) : « malgré l'alerte » passe par confirmer_iban_alerte, qui exige toujours la facture.
+    cles: Object.freeze({ fournisseur_id: 'uuid', iban: 'iban', facture_id: 'uuid?', reponse: 'texte', malgre_alerte: 'booleen?', raisons_alerte: 'raisons?' }),
+    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_iban: d.iban, p_facture_id: d.facture_id ?? null, p_moyen: d.reponse }),
+    malgre: Object.freeze({ fonction: 'confirmer_iban_alerte', args: (d) => ({ p_raisons_vues: d.raisons_alerte ?? [] }) }),
   }),
+  // A48 (028) : « Saisir l'IBAN (RIB reçu à part) ». Jamais vérifié d'office : il arrive « à vérifier » (ou « suspect », déjà vérifié pour un autre fournisseur).
+  saisir_iban: Object.freeze({
+    fonction: 'saisir_iban', personne: true,
+    rend: Object.freeze({ saisie_id: Object.freeze(['saisie_id', 'uuid']), existait: Object.freeze(['existait', 'booleen']), etat: Object.freeze(['etat', 'etat']) }),
+    cles: Object.freeze({ fournisseur_id: 'uuid', iban: 'iban' }),
+    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_iban: d.iban }),
+  }),
+  // A49 (028) : « + Fournisseur » avant toute facture. La case « Je viens de le vérifier avec lui au téléphone » (verifie_au_telephone) vérifie l'IBAN, jamais un IBAN suspect.
+  creer_fournisseur: Object.freeze({
+    fonction: 'creer_fournisseur', personne: true,
+    rend: Object.freeze({ fournisseur_id: Object.freeze(['fournisseur_id', 'uuid']), agence_id: Object.freeze(['agence_id', 'uuid']), saisie_id: Object.freeze(['saisie_id', 'uuid']),
+      etat_iban: Object.freeze(['etat_iban', 'etat']) }),
+    cles: Object.freeze({ siren: 'court', nom: 'court', ville: 'court?', email: 'adresse?', iban: 'iban?', verifie_au_telephone: 'booleen?' }),
+    args: (d) => ({ p_siren_ou_siret: d.siren, p_nom: d.nom, p_ville: d.ville ?? null, p_email: d.email ?? null, p_iban: d.iban ?? null,
+      p_verifie_au_telephone: d.verifie_au_telephone === true }),
+  }),
+  // A49 : le nom et la ville d'une entreprise dans l'annuaire officiel (pré-remplissage de « + Fournisseur »). Rien n'est lu ni écrit dans la base ;
+  // `chercherEntreprise` est injecté (base/annuaire-entreprises.js). Un annuaire muet ne bloque rien : { disponible: false }.
+  chercher_entreprise: Object.freeze({ annuaire: true, personne: true, cles: Object.freeze({ numero: 'numero' }) }),
   // « L'IBAN est faux » : la réponse à « Pourquoi cet IBAN est-il faux ? » (019) ; facture facultative.
   iban_faux: Object.freeze({
     fonction: 'declarer_iban_faux', personne: true,
@@ -131,21 +249,119 @@ const DEFINITIONS = Object.freeze({
     fonction: 'renommer_reference', doublon: 'nom_deja_pris',
     cles: Object.freeze({ id: 'uuid', nom: 'court' }), args: (d) => ({ p_id: d.id, p_nom: d.nom }),
   }),
+  // A1 (022) : accepter ou refuser une facture (une personne seulement ; la règle reste dans le déclencheur de la vue factures). Les alertes sont celles que
+  // l'écran déclare (comme avec n8n) ou que l'assistant recalcule ; la base vérifie leur forme.
+  accepter_facture: Object.freeze({
+    fonction: 'decider_facture', personne: true, doublon: 'doublon_deja_acceptee',
+    cles: Object.freeze({ facture_id: 'uuid', etablissement_id: 'uuid', chantier_id: 'uuid?', motif: 'texte?', alertes: 'alertes' }),
+    args: (d) => ({ p_facture_id: d.facture_id, p_decision: 'accepter', p_etablissement_id: d.etablissement_id, p_chantier_id: d.chantier_id ?? null,
+      p_motif: d.motif ?? null, p_alertes: d.alertes ?? null }),
+  }),
+  refuser_facture: Object.freeze({
+    fonction: 'decider_facture', personne: true,
+    cles: Object.freeze({ facture_id: 'uuid', motif: 'texte' }),
+    args: (d) => ({ p_facture_id: d.facture_id, p_decision: 'refuser', p_etablissement_id: null, p_chantier_id: null, p_motif: d.motif, p_alertes: null }),
+  }),
+  // A1 : les autres gestes qui passaient par n8n (fonctions de 005, inchangées).
+  rouvrir_facture: Object.freeze({
+    fonction: 'rouvrir_facture', personne: true,
+    cles: Object.freeze({ facture_id: 'uuid', motif: 'texte' }), args: (d) => ({ p_facture_id: d.facture_id, p_motif: d.motif }),
+  }),
+  relier_chantier: Object.freeze({
+    fonction: 'relier_facture_chantier', personne: true,
+    cles: Object.freeze({ facture_id: 'uuid', chantier_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_chantier_id: d.chantier_id }),
+  }),
+  // A32 (026) : remplacer le chantier d'une facture acceptée déjà reliée, sans la rouvrir (la décision ne bouge pas). Une personne seulement.
+  changer_chantier: Object.freeze({
+    fonction: 'changer_chantier_facture', personne: true,
+    cles: Object.freeze({ facture_id: 'uuid', chantier_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_chantier_id: d.chantier_id }),
+  }),
+  creer_agence: Object.freeze({
+    fonction: 'creer_agence_et_fournisseur', refusSansCode: 'agence_non_creee',
+    rend: Object.freeze({ agence_id: Object.freeze(['agence_id', 'uuid']), fournisseur_id: Object.freeze(['entreprise_id', 'uuid']), existait: Object.freeze(['existait', 'booleen']) }),
+    cles: Object.freeze({ siret: 'court?', siren: 'court?', nom_fournisseur: 'court?', nom_agence: 'court?', ville: 'court?' }),
+    args: (d) => ({ p_siret: d.siret ?? null, p_siren: d.siren ?? null, p_nom_fournisseur: d.nom_fournisseur ?? null, p_nom_agence: d.nom_agence ?? null, p_ville: d.ville ?? null }),
+  }),
+  creer_chantier: Object.freeze({
+    fonction: 'creer_chantier', rend: 'chantier_id',
+    cles: Object.freeze({ nom: 'court', code: 'court?', client: 'court?', adresse: 'adresse?', budget_ht: 'nombre?', statut: 'court?', date_debut: 'date?', date_fin_prevue: 'date?' }),
+    args: (d) => ({ p_nom: d.nom, p_code: d.code ?? null, p_client: d.client ?? null, p_adresse: d.adresse ?? null, p_budget_ht: d.budget_ht ?? null, p_statut: d.statut ?? null,
+      p_date_debut: d.date_debut ?? null, p_date_fin_prevue: d.date_fin_prevue ?? null }),
+  }),
+  // A40 : `champsFiges` = les clés de `champs` refusées avant la base (le code ne change jamais).
+  modifier_chantier: Object.freeze({
+    fonction: 'modifier_chantier', cles: Object.freeze({ id: 'uuid', champs: 'champs_libres' }), args: (d) => ({ p_id: d.id, p_champs: d.champs }),
+    champsFiges: Object.freeze(['code']),
+  }),
+  valider_rapprochement: Object.freeze({
+    fonction: 'valider_rapprochement', personne: true, cleEtrangere: 'article_introuvable',
+    cles: Object.freeze({ article_fournisseur_id: 'uuid', article_reference_id: 'uuid', coefficient: 'coefficient' }),
+    args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id, p_article_reference_id: d.article_reference_id, p_coefficient: d.coefficient }),
+  }),
+  refuser_suggestion: Object.freeze({
+    fonction: 'refuser_suggestion', personne: true, cles: Object.freeze({ article_fournisseur_id: 'uuid' }), args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id }),
+  }),
+  reprendre_suggestion: Object.freeze({
+    fonction: 'reprendre_suggestion', personne: true, cles: Object.freeze({ article_fournisseur_id: 'uuid' }), args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id }),
+  }),
+  dissocier_rapprochement: Object.freeze({
+    fonction: 'dissocier_rapprochement', personne: true, cles: Object.freeze({ article_fournisseur_id: 'uuid' }), args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id }),
+  }),
+  // A43 b (029) : défaire TOUT un groupe (tous les articles validés d'une référence) en un seul appel, une seule transaction ; mêmes contrôles que dissocier.
+  // article_fournisseur_ids : les articles que la personne a vus ; la base refuse (groupe_a_relire) si les validés ne sont pas exactement ceux-là (relecture Fable).
+  defaire_groupe: Object.freeze({
+    fonction: 'defaire_groupe', personne: true, cles: Object.freeze({ article_reference_id: 'uuid', article_fournisseur_ids: 'uuids' }),
+    args: (d) => ({ p_article_reference_id: d.article_reference_id, p_article_fournisseur_ids: d.article_fournisseur_ids }),
+  }),
 });
-/** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null. La base refait le contrôle (champs permis, longueurs). */
+/** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null ; A41 : `essai` est un booléen (vrai ou faux, rien d'autre).
+ *  La base refait le contrôle (champs permis, longueurs). */
 const champsPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 5
-  && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k) && (x === null || (typeof x === 'string' && x.length <= 300)));
+  && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k) && (k === 'essai' ? typeof x === 'boolean' : (x === null || (typeof x === 'string' && x.length <= 300))));
+/** A41 : la demande touche-t-elle la case « fournisseur d'essai » ? */
+const toucheEssai = (action, d) => action === 'modifier_fournisseur' && objetSimple(d.champs) && Object.hasOwn(d.champs, 'essai');
+/** `champs` de modifier_chantier (A1) : un objet simple, 1 à 10 clés, valeurs texte (500 caractères au plus), nombre fini, booléen ou null. La base dit quels champs sont permis. */
+const champsLibres = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 10
+  && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k)
+    && (x === null || typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x)) || (typeof x === 'string' && x.length <= 500)));
+/** Une date AAAA-MM-JJ qui existe (le 31/02 est refusé). */
+const dateExiste = (v) => {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+};
+/** Alertes d'une acceptation : absentes, ou 20 objets au plus, exactement { code, niveau (orange | rouge), message }, textes de 1 à 300 caractères. */
+const alertesPermises = (v) => v === undefined || v === null || (Array.isArray(v) && v.length <= 20 && v.every((a) => objetSimple(a)
+  && Object.keys(a).length === 3 && ['orange', 'rouge'].includes(a.niveau)
+  && ['code', 'message'].every((k) => typeof a[k] === 'string' && a[k].length >= 1 && a[k].length <= 300)));
 const valeurPermise = (sorte, v) => {
   if (sorte === 'uuid') return typeof v === 'string' && UUID.test(v);
+  // A43 b : une liste de 1 à 200 identifiants (uuid), sans doublon.
+  if (sorte === 'uuids') return Array.isArray(v) && v.length >= 1 && v.length <= 200 && v.every((x) => typeof x === 'string' && UUID.test(x)) && new Set(v.map((x) => x.toLowerCase())).size === v.length;
   if (sorte === 'uuid?') return v === undefined || v === null || (typeof v === 'string' && UUID.test(v));
   if (sorte === 'iban') return typeof v === 'string' && v.trim().length >= 1 && v.length <= 64;
   if (sorte === 'texte') return typeof v === 'string' && v.trim().length >= 3 && v.trim().length <= 500;
   if (sorte === 'court') return typeof v === 'string' && v.trim().length >= 1 && v.length <= 200;
   if (sorte === 'court?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 200);
   if (sorte === 'champs') return champsPermis(v);
+  if (sorte === 'texte?') return v === undefined || v === null || valeurPermise('texte', v);
+  if (sorte === 'adresse?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 300);
+  if (sorte === 'nombre?') return v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v));
+  if (sorte === 'date?') return v === undefined || v === null || dateExiste(v);
+  if (sorte === 'coefficient') return typeof v === 'number' && Number.isFinite(v) && v >= 0.000001 && v <= 1_000_000;
+  if (sorte === 'alertes') return alertesPermises(v);
+  if (sorte === 'champs_libres') return champsLibres(v);
+  // A49 : facultatifs de « + Fournisseur » ; numero = SIREN (9 chiffres) ou SIRET (14), espaces permis.
+  if (sorte === 'iban?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 64);
+  if (sorte === 'booleen?') return v === undefined || v === null || typeof v === 'boolean';
+  if (sorte === 'numero') return typeof v === 'string' && /^(\d{9}|\d{14})$/.test(v.replace(/\s/g, ''));
+  if (sorte === 'raisons?') return v === undefined || v === null || (Array.isArray(v) && v.length >= 1 && v.length <= 2
+    && new Set(v).size === v.length && v.every((r) => r === 'cle_fausse' || r === 'verifie_ailleurs'));
   return false;
 };
 export const ACTIONS_ACHATSBASE = Object.freeze(Object.keys(DEFINITIONS));
+/** Les fonctions SQL appelées par ces actions (A1-10 : aucune n'est dans RPC_PERMISES_N8N de porte-base.js, verrouillé par un test). */
+export const FONCTIONS_ACHATSBASE = Object.freeze([...new Set(Object.values(DEFINITIONS).flatMap((d) => (d.malgre ? [d.fonction, d.malgre.fonction] : [d.fonction])).filter(Boolean))]);
 
 /** Refus de la base (P0001, champ `detail`) → [statut HTTP, message]. Carte FERMÉE : un autre détail donne MESSAGE_REFUS_BASE. */
 export const DETAILS_REFUS = Object.freeze({
@@ -156,13 +372,39 @@ export const DETAILS_REFUS = Object.freeze({
   cle_metier_figee: [409, MESSAGE_CLE_FIGEE],
   ...Object.fromEntries(Object.entries(MESSAGES_IBAN).filter(([k]) => k !== 'facture_introuvable')),
   ...MESSAGES_FICHES,
+  ...MESSAGES_GESTES,
+  ...MESSAGES_CREATION,
 });
 /** Refus propres à une action (même code, autre phrase) : un fournisseur sans SIREN ne veut pas dire la même chose pour un IBAN et pour une agence. */
 const DETAILS_PAR_ACTION = Object.freeze({
   ajouter_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
   modifier_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
+  // A1 : codes déjà dans la carte commune avec une autre phrase ; ici la phrase que n8n rendait pour ce geste.
+  accepter_facture: Object.freeze({
+    agence_introuvable: [409, 'Cette agence n’existe pas : choisis-en une autre.'],
+    agence_inactive: [409, 'Cette agence n’est plus active : choisis une autre agence.'],
+    motif_obligatoire: MESSAGES_MOTIF.accepter_facture,
+  }),
+  refuser_facture: Object.freeze({ motif_obligatoire: MESSAGES_MOTIF.refuser_facture }),
+  rouvrir_facture: Object.freeze({ motif_obligatoire: MESSAGES_MOTIF.rouvrir_facture }),
+  relier_chantier: Object.freeze({ chantier_introuvable: [409, 'Ce chantier est introuvable.'] }),
+  changer_chantier: Object.freeze({
+    chantier_introuvable: [409, 'Ce chantier est introuvable.'],
+    liaison_facture_non_acceptee: [409, 'Seule une facture acceptée change de chantier.'],
+    liaison_facture_archivee: [409, 'Cette facture est archivée : sors-la d’abord des archives pour changer son chantier.'],
+  }),
+  // A40 : le seul champ cadenassé d'un chantier est son code (migration 025).
+  modifier_chantier: Object.freeze({ cle_metier_figee: [409, MESSAGE_CODE_CHANTIER_FIGE] }),
+  // A48 et A49 : un IBAN tapé à la main n'a pas été « mal lu » ; un SIRET tapé a une clé de contrôle.
+  saisir_iban: Object.freeze({ iban_invalide: [400, MESSAGE_IBAN_SAISI_INVALIDE], iban_declare_faux: [409, MESSAGE_IBAN_SAISI_FAUX] }),
+  creer_fournisseur: Object.freeze({ iban_invalide: [400, MESSAGE_IBAN_SAISI_INVALIDE], siret_invalide: [400, 'Ce SIRET n\'est pas valide : vérifie-le chiffre par chiffre.'] }),
+  reprendre_suggestion: Object.freeze({
+    reference_introuvable: [409, 'Cette suggestion refusée n’a pas été gardée (refus ancien) ou son article de référence n’existe plus : rapproche cet article toi-même.'],
+  }),
 });
 
+/** A48 et A49 : les états d'un IBAN que la base rend (028, etat_iban_saisi) ; toute autre valeur n'est pas rendue. */
+const ETATS_IBAN_RENDUS = Object.freeze(['verifie', 'suspect', 'a_verifier']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
 const CHAMPS_JOURNAL = ['action', 'statut', 'code', 'dureeMs'];
@@ -190,17 +432,54 @@ export function traduireErreurAchats(e, action = null) {
   if (e instanceof ErreurConnexionBase) return new ErreurPorte(503, 'base_injoignable', MESSAGE_SOUCI);
   const code = typeof e?.code === 'string' ? e.code : '';
   const propres = action && Object.hasOwn(DETAILS_PAR_ACTION, action) ? DETAILS_PAR_ACTION[action] : {};
+  const def = action && Object.hasOwn(DEFINITIONS, action) ? DEFINITIONS[action] : null;
   if (code === 'P0001') {
     const detail = typeof e.detail === 'string' ? e.detail : '';
     if (detail === 'acces_base_refuse') return new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE, 'acces_base_refuse');
+    // A49 : le SIREN est déjà connu ; l'identifiant de la fiche existante (hint de la base, seulement s'il a la forme d'un uuid) va dans `details` : l'écran ouvre la fiche.
+    if (detail === 'fournisseur_existe') {
+      const [statut, message] = DETAILS_REFUS.fournisseur_existe;
+      return new ErreurPorte(statut, detail, message, typeof e.hint === 'string' && UUID.test(e.hint) ? e.hint : null);
+    }
     if (Object.hasOwn(propres, detail)) { const [statut, message] = propres[detail]; return new ErreurPorte(statut, detail, message); }
     if (Object.hasOwn(DETAILS_REFUS, detail)) { const [statut, message] = DETAILS_REFUS[detail]; return new ErreurPorte(statut, detail, message); }
+    // A1 : un refus SANS code de la base (creer_agence_et_fournisseur de 005) : le code de l'action, celui que n8n rendait.
+    if (!detail && def?.refusSansCode) { const [statut, message] = DETAILS_REFUS[def.refusSansCode]; return new ErreurPorte(statut, def.refusSansCode, message); }
     return new ErreurPorte(400, 'refus_base', MESSAGE_REFUS_BASE);
   }
-  const doublon = action && Object.hasOwn(DEFINITIONS, action) ? DEFINITIONS[action].doublon : null;
+  const doublon = def?.doublon ?? null;
   if (code === '23505' && doublon && Object.hasOwn(DETAILS_REFUS, doublon)) { const [statut, message] = DETAILS_REFUS[doublon]; return new ErreurPorte(statut, doublon, message); }
+  // A1 : une clé étrangère absente (23503, par exemple un rapprochement vers un article qui n'existe plus) : le code que n8n rendait.
+  if (code === '23503' && def?.cleEtrangere) { const [statut, message] = DETAILS_REFUS[def.cleEtrangere]; return new ErreurPorte(statut, def.cleEtrangere, message); }
   if (code === '42501') return new ErreurPorte(403, 'acces_base', MESSAGE_ACCES_BASE);
   return new ErreurPorte(500, 'erreur_base', MESSAGE_SOUCI);
+}
+
+/**
+ * Réponse d'une action réussie. `rend` texte (A18) : l'identifiant créé, sous le même nom que la réponse du service d'avant (ex. article_reference_id), seulement
+ * s'il a la forme d'un uuid. `rend` objet (A1, creer_agence) : plusieurs valeurs d'UNE ligne rendue par la fonction, chacune seulement si elle a la bonne forme.
+ * Jamais une valeur inventée.
+ */
+function reponseDe(def, rendu) {
+  if (!def.rend) return { ok: true };
+  if (typeof def.rend === 'string') return typeof rendu === 'string' && UUID.test(rendu) ? { ok: true, [def.rend]: rendu } : { ok: true };
+  const ligne = Array.isArray(rendu) ? rendu[0] : rendu;
+  const r = { ok: true };
+  if (!objetSimple(ligne)) return r;
+  for (const [nom, [colonne, sorte]] of Object.entries(def.rend)) {
+    const v = ligne[colonne];
+    const bonne = sorte === 'uuid' ? typeof v === 'string' && UUID.test(v) : sorte === 'etat' ? ETATS_IBAN_RENDUS.includes(v) : typeof v === 'boolean';
+    if (bonne) r[nom] = v;
+  }
+  return r;
+}
+
+/** A49 : la réponse de l'annuaire, liste blanche de champs et de formes (jamais une valeur inattendue renvoyée à l'écran). */
+export function reponseAnnuaire(r) {
+  if (!objetSimple(r) || r.disponible !== true) return { ok: true, disponible: false };
+  if (r.trouve !== true) return { ok: true, disponible: true, trouve: false };
+  const texte = (v) => (typeof v === 'string' && v.trim() && v.length <= 200 ? v.trim() : null);
+  return { ok: true, disponible: true, trouve: true, nom: texte(r.nom), ville: texte(r.ville), actif: typeof r.actif === 'boolean' ? r.actif : null };
 }
 
 /**
@@ -208,12 +487,14 @@ export function traduireErreurAchats(e, action = null) {
  *  - lireConfiguration : async → configuration de la porte (lève ConfigurationAbsente) ;
  *  - ouvrirConnexion(config) : async → { interroger, liberer } (base/cloudsql.js) ;
  *  - estCompteAutorise(email) : async → vrai si l'e-mail (minuscules) est un compte autorisé de la maison (voies d'assistant ; absent = refus, fermé par défaut) ;
+ *  - chercherEntreprise(numero) : async → { disponible, trouve, nom, ville, actif } (A49, base/annuaire-entreprises.js ; absent = annuaire indisponible) ;
  *  - maintenant : horloge (ms) ; journal(evenement) : { action, statut, code, dureeMs } seulement.
  * Rend `{ executer(appelant, demande), actions }` ; `appelant` = { voie, email, avantEcriture } (email : vérifié par l'appelant ; avantEcriture : async, facultatif,
  * appelé APRÈS les contrôles de la demande et AVANT d'ouvrir la base : plafonds du jeton de l'assistant). `demande` = { action, ...clés de l'action }.
- * Succès : `{ ok: true }`. Refus : lève ErreurPorte (statut, code, message ; la porte la rend telle quelle, le MCP la traduit).
+ * Succès : `{ ok: true }` (plus ce que rend une action qui crée). Refus : lève ErreurPorte (statut, code, message ; la porte la rend telle quelle, le MCP la traduit).
  */
-export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, maintenant = Date.now, journal = () => {} }) {
+export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, chercherEntreprise = null, comptesEssai = [], maintenant = Date.now, journal = () => {} }) {
+  const titulairesEssai = Object.freeze((Array.isArray(comptesEssai) ? comptesEssai : []).filter((e) => typeof e === 'string' && e.includes('@')).map((e) => e.trim().toLowerCase()));
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   async function executer(appelant, demande) {
@@ -229,7 +510,9 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     const def = DEFINITIONS[action];
     if (!objetSimple(demande) || Object.keys(d).some((k) => k !== 'action' && !Object.hasOwn(def.cles, k))) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     if (Object.entries(def.cles).some(([k, sorte]) => !valeurPermise(sorte, d[k]))) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
-    // Les gestes d'une personne (IBAN) : jamais par n8n (la base exige un e-mail dans confirme_par, revoque_par, declare_par).
+    // A40 : un champ qui ne change jamais (le code d'un chantier) est refusé ici, même s'il porte la valeur actuelle.
+    if (def.champsFiges && Object.keys(d.champs).some((k) => def.champsFiges.includes(k))) refuser(new ErreurPorte(409, 'chantier_code_fige', MESSAGE_CODE_CHANTIER_FIGE));
+    // Les gestes d'une personne (IBAN, décisions, rapprochements) : jamais par n8n (la base exige un e-mail dans confirme_par, decide_par, valide_par…).
     if (def.personne && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));
 
     // 2. Qui : jamais lu dans la demande.
@@ -239,6 +522,8 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
       qui = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
       if (!qui || !qui.includes('@')) refuser(new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE));
     }
+    // A41 : la case « fournisseur d'essai » : voie de l'écran ET compte de Jérôme (liste fermée), sinon refus avant tout (ni plafond consommé, ni base ouverte).
+    if (toucheEssai(action, d) && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'essai_reserve', MESSAGE_ESSAI_RESERVE));
     // Voies d'assistant : compte autorisé de la maison exigé ICI aussi (fermé par défaut : sans estCompteAutorise, ou s'il lève, c'est non).
     if (estVoieAssistant(appelant.voie)) {
       let autorise = false;
@@ -251,6 +536,14 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
       try { await appelant.avantEcriture(); } catch (e) { noter('refus', 'limite'); throw e; }
     }
 
+    // A49 : l'annuaire officiel (aucune base) ; jamais d'erreur : un annuaire muet, lent ou absent rend { disponible: false }.
+    if (def.annuaire) {
+      let r = null;
+      try { r = typeof chercherEntreprise === 'function' ? await chercherEntreprise(d.numero.replace(/\s/g, '')) : null; } catch { r = null; }
+      noter('ok');
+      return reponseAnnuaire(r);
+    }
+
     let config;
     try { config = await lireConfiguration(); } catch (e) {
       refuser(new ErreurPorte(503, e instanceof ConfigurationAbsente ? 'porte_non_branchee' : 'secret', MESSAGE_PAS_BRANCHEE));
@@ -260,7 +553,8 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     let rendu = null;
     try {
       rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, false, async (cx, cat) => {
-        const r = sqlRpc(def.fonction, { ...def.args(d), p_qui: qui }, cat);
+        const malgre = def.malgre && d.malgre_alerte === true;
+        const r = malgre ? sqlRpc(def.malgre.fonction, { ...def.args(d), ...def.malgre.args(d), p_qui: qui }, cat) : sqlRpc(def.fonction, { ...def.args(d), p_qui: qui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
         return def.rend ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });
@@ -268,8 +562,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
       refuser(traduireErreurAchats(e, action));
     }
     noter('ok');
-    // `rend` (A18) : l'identifiant créé, sous le même nom que la réponse du webhook d'avant (ex. article_reference_id) ; seulement s'il a la forme d'un uuid.
-    return def.rend && typeof rendu === 'string' && UUID.test(rendu) ? { ok: true, [def.rend]: rendu } : { ok: true };
+    return reponseDe(def, rendu);
   }
 
   return { executer, actions: ACTIONS_ACHATSBASE };

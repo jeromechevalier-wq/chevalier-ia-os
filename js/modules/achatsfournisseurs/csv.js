@@ -32,8 +32,11 @@ const date = (v) => (v ? dateFr(v) : '');
 export const ENTETES_FOURNISSEURS = Object.freeze(['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture']);
 
 /** Une ligne par IBAN des fournisseurs donnés (lignes de `fournisseursDepuis`) ; volontairement SANS coordonnées bancaires (l'export n'en contient jamais). */
+// A35 : un fournisseur qui n'a encore aucun IBAN a lui aussi sa ligne, avec l'état vide.
 export function fournisseursCsv(fournisseurs) {
-  const lignes = fournisseurs.flatMap((f) => f.ibans.map((l) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere)]));
+  const lignes = fournisseurs.flatMap((f) => (f.ibans.length
+    ? f.ibans.map((l) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere)])
+    : [[f.nom, f.siren, null, null, '']]));
   return construireCsv(ENTETES_FOURNISSEURS, lignes);
 }
 

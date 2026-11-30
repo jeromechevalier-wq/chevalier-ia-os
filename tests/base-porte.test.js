@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import {
   creerGestionnaireBasePorte, validerConfiguration, creerLecteurConfiguration, creerLecteurCleN8n, ConfigurationAbsente, jetonLien, jetonLienValide,
   egalTempsConstant, ligneDeJournalPorte, RPC_NAVIGATEUR, NOM_SECRET_PORTE, NOM_SECRET_N8N, LECTURES_NAVIGATEUR, DELAI_TRANSACTION_INACTIVE_MS, PAR_OU, creerAccesBase,
+  MARQUE_N8N_FERMEE, RPC_PERMISES_N8N, TABLES_ECRITES_PAR_N8N, COLONNES_FACTURE_FERMEES_N8N, RPC_INTERDITES_N8N,
 } from '../functions/src/base/porte-base.js';
 import { creerOuvreurCloudSql, ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
@@ -34,14 +35,14 @@ const FONCTIONS = [
 ];
 
 /** Faux `pg` : note chaque requête ; `repondre(sql, valeurs)` rend { rows } ou lève. */
-function fausseBase(repondre = () => ({ rows: [] })) {
+function fausseBase(repondre = () => ({ rows: [] }), { relations = RELATIONS, fonctions = FONCTIONS } = {}) {
   const journal = [];
   const liberes = [];
   const ouvrir = async () => ({
     async interroger(sql, valeurs) {
       journal.push({ sql, valeurs });
-      if (sql === SQL_CATALOGUE_RELATIONS) return { rows: RELATIONS };
-      if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: FONCTIONS };
+      if (sql === SQL_CATALOGUE_RELATIONS) return { rows: relations };
+      if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: fonctions };
       if (/^(begin|commit|rollback|set local role|savepoint|release savepoint|rollback to savepoint)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
       return repondre(sql, valeurs);
     },
@@ -583,5 +584,77 @@ describe('8 branchement', () => {
       const t = readFileSync(new URL(`../functions/src/base/${f}`, import.meta.url), 'utf8');
       assert.ok(!/cloud-sql-connector|['"]pg['"]/.test(t.replace(/\/\/.*$/gm, '')), f);
     }
+  });
+});
+
+// ———————————————————————————————————————————————— PR A1 (29/11/2026) : l'ancienne voie de n8n, ouverte puis fermée par la marque de la base
+describe('A1 voie de n8n : deux voies ouvertes sans la marque, listes fermées avec la marque (porte_n8n_fermee, posée par fermer_voie_n8n de 023)', () => {
+  const RELATIONS_A1 = [
+    ...RELATIONS,
+    ...['decide_par', 'decide_par_id', 'motif_refus', 'chantier_id', 'etablissement_id', 'fournisseur_id', 'archivee_le', 'montant_ttc', 'fichier_path']
+      .map((colonne) => ({ relation: 'factures', colonne, type: colonne.endsWith('_id') ? 'uuid' : 'text' })),
+    { relation: 'n8n_executions', colonne: 'id', type: 'uuid' }, { relation: 'n8n_executions', colonne: 'statut', type: 'text' },
+    { relation: 'couts_ia', colonne: 'id', type: 'uuid' }, { relation: 'couts_ia', colonne: 'cout', type: 'text' },
+  ];
+  const vide = (nom) => ({ nom, ensemble: false, composite: false, vide: true, noms: ['p_x'], modes: [], types: ['text'] });
+  const FONCTIONS_A1 = [...FONCTIONS, ...RPC_PERMISES_N8N.map(vide), vide('relier_facture_chantier'), vide('confirmer_iban')];
+  const MARQUE = { nom: MARQUE_N8N_FERMEE, ensemble: false, composite: false, vide: false, noms: [], modes: [], types: [] };
+  const baseA1 = (fermee) => fausseBase(() => ({ rows: [] }), { relations: RELATIONS_A1, fonctions: fermee ? [...FONCTIONS_A1, MARQUE] : FONCTIONS_A1 });
+  const appelee = (base, nom) => base.sqls().some((q) => q.includes(`"${nom}"`));
+
+  test('A1-7 sans la marque : n8n appelle encore rouvrir_facture par /rpc, fait encore le PATCH de décision et écrit une autre table (comme avant)', async () => {
+    let b = baseA1(false);
+    let r = await appeler(porte({ base: b }), 'POST', '/rest/v1/rpc/rouvrir_facture', { entetes: N8N, corps: { p_id: 'u1' } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.ok(appelee(b, 'rouvrir_facture'));
+    b = baseA1(false);
+    r = await appeler(porte({ base: b }), 'PATCH', '/rest/v1/factures?id=eq.u1&statut=eq.a_valider', { entetes: N8N, corps: { statut: 'acceptee', decide_par: 'n8n', chantier_id: null } });
+    assert.equal(r.statut, 204, r.corps);
+    assert.ok(b.sqls().some((q) => /^update /.test(q)));
+    b = baseA1(false);
+    r = await appeler(porte({ base: b }), 'POST', '/rest/v1/chantiers', { entetes: N8N, corps: { nom: 'Essai' } });
+    assert.equal(r.statut, 201, r.corps);
+  });
+
+  test('A1-8 avec la marque : fonction hors liste 403, colonne de décision 403, table hors liste 403 ; les 5 fonctions permises, l’ajout, la relecture, n8n_executions et couts_ia passent', async () => {
+    const refus = async (methode, url, corps, code) => {
+      const b = baseA1(true);
+      const r = await appeler(porte({ base: b }), methode, url, { entetes: N8N, corps });
+      assert.deepEqual([r.statut, r.json().code], [403, code], `${methode} ${url} ${JSON.stringify(corps)}`);
+      assert.ok(!b.sqls().some((q) => /^(update|insert|select public\.")/.test(q)), `${methode} ${url} : aucun SQL de travail`);
+      assert.ok(b.sqls().includes('rollback'));
+    };
+    const passe = async (methode, url, corps, statut) => {
+      const b = baseA1(true);
+      const r = await appeler(porte({ base: b }), methode, url, { entetes: N8N, corps });
+      assert.equal(r.statut, statut, `${methode} ${url} ${JSON.stringify(corps)} ${r.corps}`);
+    };
+    for (const f of ['rouvrir_facture', 'relier_facture_chantier', 'confirmer_iban', 'demander_ticket_n8n', 'lister_favoris_os']) await refus('POST', `/rest/v1/rpc/${f}`, { p_x: 'a' }, 'fonction_refusee');
+    for (const f of RPC_PERMISES_N8N) await passe('POST', `/rest/v1/rpc/${f}`, { p_x: 'a' }, 200);
+    for (const col of COLONNES_FACTURE_FERMEES_N8N.filter((c) => RELATIONS_A1.some((x) => x.relation === 'factures' && x.colonne === c))) {
+      await refus('PATCH', '/rest/v1/factures?id=eq.u1', { numero: 'B', [col]: col === 'statut' ? 'acceptee' : null }, 'ecriture_refusee');
+    }
+    await refus('PATCH', '/rest/v1/factures?id=eq.u1', { statut: 'a_valider' }, 'ecriture_refusee');
+    await refus('POST', '/rest/v1/factures', { numero: 'A', statut: 'acceptee' }, 'ecriture_refusee');
+    await refus('POST', '/rest/v1/factures', [{ numero: 'A', statut: 'a_valider' }, { numero: 'B', decide_par: 'n8n' }], 'ecriture_refusee');
+    await refus('POST', '/rest/v1/chantiers', { nom: 'Essai' }, 'ecriture_refusee');
+    await refus('PATCH', '/rest/v1/etablissements_fournisseur?id=eq.u1', { siret: '1' }, 'ecriture_refusee');
+    await passe('PATCH', '/rest/v1/factures?id=eq.u1', { numero: 'B', montant_ttc: '120' }, 204);
+    await passe('POST', '/rest/v1/factures', { numero: 'A', statut: 'a_valider', fichier_path: 'factures/a.pdf' }, 201);
+    await passe('POST', '/rest/v1/factures', { numero: 'A' }, 201);
+    await passe('POST', '/rest/v1/n8n_executions', { statut: 'ok' }, 201);
+    await passe('POST', '/rest/v1/couts_ia', { cout: '1' }, 201);
+    // Les lectures de n8n et tout ce que fait l'écran ne changent pas.
+    await passe('GET', '/rest/v1/factures?select=id', undefined, 200);
+    const b = baseA1(true);
+    const nav = await appeler(porte({ base: b }), 'POST', '/rest/v1/rpc/demander_ticket_n8n', { entetes: NAV, corps: { p_usage: 'ajoutFacture' } });
+    assert.equal(nav.statut, 200, nav.corps);
+  });
+
+  test('A1-8b listes : aucune fonction interdite n’est permise ; les tables écrites par n8n et les colonnes fermées sont celles du relevé du 29/11', () => {
+    for (const f of RPC_PERMISES_N8N) assert.ok(!RPC_INTERDITES_N8N.includes(f), f);
+    assert.deepEqual([...TABLES_ECRITES_PAR_N8N], ['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
+    assert.ok(COLONNES_FACTURE_FERMEES_N8N.includes('statut') && COLONNES_FACTURE_FERMEES_N8N.includes('decide_par') && COLONNES_FACTURE_FERMEES_N8N.includes('etablissement_id'));
+    assert.equal(MARQUE_N8N_FERMEE, 'porte_n8n_fermee');
   });
 });

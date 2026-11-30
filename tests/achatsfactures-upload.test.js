@@ -160,7 +160,7 @@ describe('D. facture déjà ajoutée', () => {
     expect(e2.message).toBe('Cette facture a déjà été ajoutée. Rien n’a été créé en double.')
     expect(e2.factureId).toBe(ID)
   })
-  test('2-D4 / 5 réponse « ajoutée » qui désigne une fiche déjà décidée (cas SCAB 04 du 26/11) : doublon « même fournisseur et même numéro », pas de « Facture ajoutée »', async () => {
+  test('2-D4 / 5 réponse « ajoutée » qui désigne une fiche déjà décidée (cas Maison Exemple du 26/11) : doublon « même fournisseur et même numéro », pas de « Facture ajoutée »', async () => {
     const actions = monter(() => reponse(200, { ok: true, facture_id: ID, lecture: 'ok', lignes_ecrites: false }))
     const e = await envoyerFacture(pdf(), { actions, lireFiche: async () => ({ id: ID, statut: 'refusee', created_at: '2026-11-26T13:32:00Z', archivee_le: null }) }).catch((x) => x)
     expect(e instanceof ErreurUpload).toBe(true)

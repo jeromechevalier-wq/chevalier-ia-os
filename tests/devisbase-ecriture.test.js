@@ -112,6 +112,17 @@ describe('E2 aperçu du prix de vente', () => {
     assert.equal(F.apercuPrixVente('100', '20', 'texte'), '—');
     assert.equal(F.apercuPrixVente('100', '20', 'compose'), '—');
   });
+  test('A50-E1 aperçu pendant la saisie avec les réglages de l\'espace : 100 € marge vide → 125,00 € (majoration 25 %), 133,33 € (calcul comptable 25 %) ; aide « Vide : 25 % »', () => {
+    const maj = { marge: 25, modeMarge: 'majoration' };
+    const compta = { marge: 25, modeMarge: 'marge_vente' };
+    assert.match(F.apercuPrixVente('100', '', 'type01', null, maj), /^125,00\s€$/);
+    assert.match(F.apercuPrixVente('100', '', 'type01', null, compta), /^133,33\s€$/);
+    assert.match(F.apercuPrixVente('100', '20', 'type01', null, compta), /^125,00\s€$/); // marge saisie : le mode réglé s'applique
+    assert.match(F.apercuPrixVente('100', '', 'type01', null, null), /^120,00\s€$/);
+    assert.match(F.aideMarge(maj), /^Vide : 25\s%$/);
+    assert.match(F.aideMarge(compta), /^Vide : 25\s% \(calcul comptable\)$/);
+    assert.match(F.aideMarge(null), /^Vide : 20\s%$/);
+  });
   test('E2 prix forcé (relecture Fable de la PR 791) : le prix du serveur suivi de « (prix fixé) », même si la saisie du prix change', () => {
     const a = lu({ prixVenteForce: 150, prixVente: 150 });
     assert.match(F.apercuPrixVente('100,00', '20', 'type01', a), /^150,00\s€ \(prix fixé\)$/);

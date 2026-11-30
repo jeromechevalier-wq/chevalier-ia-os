@@ -1,5 +1,6 @@
 // Module Devis : une seule « Famille » à deux niveaux (le type d'article s'en déduit) et la liste d'unités. Logique pure : familles.js et articles.js.
 // Un test par critère (le nom commence par F2 à F9 ; F1 et F8 sont aussi vérifiés à l'écran dans tests/e2e/devis-familles-unique.spec.js).
+import './_fiche-essai.js';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

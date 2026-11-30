@@ -44,7 +44,7 @@ const ARRIVEES = { a1: '2026-11-18T08:00:00Z', a14: '2026-11-19T08:00:00Z', a12:
 const lignesTable = ({ sansAValider = false, fantome = null } = {}) => listeComplete()
   .filter((f) => (f.statut === 'a_valider' ? !sansAValider && f.id in ARRIVEES : true))
   .map((f) => { const { chantiers, etablissements_fournisseur, ...r } = f;
-    return { ...r, created_at: f.id === fantome ? '2026-11-01T08:00:00Z' : ARRIVEES[f.id] ?? r.created_at, chantier_id: null, etablissement_id: null, fichier_path: `espace-essai/${f.id}.pdf`, courriel_id: null, alertes_a_la_decision: null, motif_acceptation: null, archivee_par: null }; });
+    return { ...r, created_at: f.id === fantome ? '2026-11-01T08:00:00Z' : ARRIVEES[f.id] ?? r.created_at, chantier_id: null, etablissement_id: null, fichier_path: `espace-essai/${f.id}.pdf`, courriel_id: null, email_message_id: null, alertes_a_la_decision: null, motif_acceptation: null, archivee_par: null }; });
 
 /**
  * Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets et webhooks.
@@ -72,7 +72,18 @@ async function poserFauxReseau(page, options = {}) {
     const fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
       const corps = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : null;
-      window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
+      if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
+      // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
+      // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
+      const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
+      if (geste && init.method === 'POST' && !init.interne) {
+        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser' }[geste[1]];
+        const ancien = decision ? ['/validation', { ...corps, decision }] : ['/actions', { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
+        const r = await fetchImpl(`${u.origin}${ancien[0]}`, { method: 'POST', body: JSON.stringify(ancien[1]), interne: true });
+        if (r.ok) return r;
+        const j = await r.json().catch(() => ({}));
+        return rep({ code: j.code ?? 'refus_essai', message: j.erreur ?? j.message ?? (j.code === 'deja_traitee' ? 'Cette facture a déjà été traitée.' : 'Refusé.') }, r.status);
+      }
       if (u.pathname === '/rest/v1/factures') {
         if (faux.lectureEnPanne) return rep({ message: 'panne' }, 500);
         const select = u.searchParams.get('select') ?? '';
@@ -106,6 +117,10 @@ async function poserFauxReseau(page, options = {}) {
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 const appelsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
+/** PR A1 : les gestes partis par la porte (POST /action/<nom>), remis sous la forme de l'ancien webhook (`decision` ou `action` ajouté) pour comparer aux corps d'avant. */
+const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(accepter|refuser)_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: a.chemin.includes('accepter') ? 'accepter' : 'refuser' })));
+const gestesPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.test(a.chemin))
+  .map((a) => ({ ...a.corps, action: a.chemin === '/action/rouvrir_facture' ? 'rouvrir' : a.chemin.slice('/action/'.length) })));
 
 async function ouvrirPile(page, options) {
   await ecrireDocument('base_parametres/connexion', FICHE());
@@ -153,12 +168,12 @@ test('P1 une facture à la fois, la plus ancienne d\'abord, avec PDF, montants e
   await page.locator('[data-action="passer"]').click();
   await attendreFacture(page, 'FA-2026-0412'); // retour à a1 : la pile tourne
   await capturer(page, info, 'P1-apres-passer');
-  expect(await appelsVers(page, '/validation')).toHaveLength(0);
-  expect(await appelsVers(page, '/actions')).toHaveLength(0);
+  expect(await decisionsPorte(page)).toHaveLength(0);
+  expect(await gestesPorte(page)).toHaveLength(0);
   expect(await appelsVers(page, '/action/archiver_facture')).toHaveLength(0);
 });
 
-test('P2 après « Accepter », la facture suivante s\'affiche toute seule dans le même écran, compteur à jour', async ({ page }, info) => {
+test('A1-11 P2 après « Accepter » (par la porte), la facture suivante s\'affiche toute seule dans le même écran, compteur à jour', async ({ page }, info) => {
   await ouvrirPile(page);
   await attendreFacture(page, 'FA-2026-0412');
   await versVerifications(page);
@@ -168,11 +183,12 @@ test('P2 après « Accepter », la facture suivante s\'affiche toute seule dans 
   await expect(restantes(page)).toHaveText('2 restantes');
   await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
   await expect(page.locator('.toast')).toContainText('Facture acceptée');
-  expect(await appelsVers(page, '/validation')).toEqual([{ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' }]);
+  expect(await decisionsPorte(page)).toEqual([{ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' }]);
+  expect([...await appelsVers(page, '/validation'), ...await appelsVers(page, '/actions')], 'A1-11 : zéro webhook').toEqual([]);
   await capturer(page, info, 'P2-suivante-automatique');
 });
 
-test('P3 si le serveur refuse la décision, on reste sur la même facture avec le message, sans avancer', async ({ page }, info) => {
+test('A1-13 P3 si le serveur refuse la décision, on reste sur la même facture avec le message, sans avancer', async ({ page }, info) => {
   await ouvrirPile(page, { refusValidation: 'Cette facture a déjà été traitée par une autre personne.' });
   await attendreFacture(page, 'FA-2026-0412');
   await versVerifications(page);
@@ -206,7 +222,7 @@ test('P4 quand il n\'en reste plus : « Toutes les factures sont traitées » et
   const fin = page.locator('[data-role="pile-finie"]');
   await expect(fin).toContainText('Toutes les factures sont traitées');
   await expect(page).toHaveURL(/achatsfactures\/pile$/);
-  expect((await appelsVers(page, '/validation')).map((c) => [c.facture_id, c.decision])).toEqual([['a1', 'accepter'], ['a14', 'refuser'], ['a12', 'refuser']]);
+  expect((await decisionsPorte(page)).map((c) => [c.facture_id, c.decision])).toEqual([['a1', 'accepter'], ['a14', 'refuser'], ['a12', 'refuser']]);
   await capturer(page, info, 'P4-toutes-traitees');
   await fin.locator('[data-action="vers-liste"]').click();
   await expect(page).toHaveURL(/achatsfactures\/liste$/);
@@ -276,10 +292,10 @@ test('P8 « Passer » est désactivé pendant qu\'une acceptation s\'écrit, pui
   await attendreFacture(page, 'FA-2026-0300');
   await expect(restantes(page)).toHaveText('2 restantes');
   await expect(page.locator('[data-action="passer"]')).toBeEnabled();
-  expect((await appelsVers(page, '/validation')).map((c) => c.facture_id)).toEqual(['a1']);
+  expect((await decisionsPorte(page)).map((c) => c.facture_id)).toEqual(['a1']);
 });
 
-test('P9 facture déjà traitée par quelqu\'un d\'autre (acceptation ou refus) : message en toast, la pile relit la liste et le compteur reste juste', async ({ page }, info) => {
+test('A1-13 P9 facture déjà traitée par quelqu\'un d\'autre (acceptation ou refus) : message en toast, la pile relit la liste et le compteur reste juste', async ({ page }, info) => {
   await ouvrirPile(page, { dejaTraitee: true });
   await attendreFacture(page, 'FA-2026-0412');
   await versVerifications(page);
@@ -312,7 +328,7 @@ test('P9 facture décidée entre-temps puis archivée depuis la pile : message e
   await expect(restantes(page)).toHaveText('3 restantes');
   await expect(page.locator('.toast')).toBeVisible();
   expect(await appelsVers(page, '/action/archiver_facture')).toEqual([{ facture_id: 'h1' }]); // PR A6 : par la porte
-  expect(await appelsVers(page, '/actions')).toHaveLength(0);
+  expect(await gestesPorte(page)).toHaveLength(0);
   await capturer(page, info, 'P9-archivee-quitte-la-pile');
 });
 

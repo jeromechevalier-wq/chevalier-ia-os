@@ -2,6 +2,7 @@
 // De bout en bout par le protocole MCP, sur des données fictives en mémoire (aucun service Google, aucune donnée réelle).
 // M1 liste filtrée sans marge ; M2 lecture ; M3 création d'un brouillon (totaux chiffrés à la main) ; M4 modification refusée hors brouillon ;
 // M5 finalisation en deux temps ; M6 droits par profil ; M7 trace d'audit.
+import './_fiche-essai.js';
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';

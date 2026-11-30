@@ -4,7 +4,7 @@
 -- Ce qu'il fait : le rôle du robot (robot_reflets, la voie n8n de la porte) ne peut plus écrire une décision ni une correction :
 -- décision sur une facture, correction d'une valeur lue, validation d'un rapprochement, refus d'une suggestion, confirmation ou
 -- révocation d'un IBAN. Une personne (écran, ou son assistant) le fait, par le rôle porte.
--- Pourquoi pas tout de suite : chez SCAB 04, ce sont les workflows n8n (rôle robot_reflets) qui écrivent TOUTES les décisions, avec le nom
+-- Pourquoi pas tout de suite : chez Maison Exemple, ce sont les workflows n8n (rôle robot_reflets) qui écrivent TOUTES les décisions, avec le nom
 -- de la personne dans p_qui. Brancher ce verrou casserait la validation des factures. Il faut d'abord : (1) la porte qui laisse une personne
 -- décider par son rôle (ou n8n qui agit au nom de la personne du ticket, avec son identité vérifiée) ; (2) les workflows n8n adaptés ;
 -- (3) un essai en vrai.

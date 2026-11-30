@@ -71,7 +71,7 @@
 |---|---|---|
 | Facture d'essai en PDF (`scripts/facture-essai.js`) | 764 | fusionnée |
 | Console : versions des bâtiments (tampon horaire et bloc « Versions »), PR 1 | 765 | fusionnée |
-| Base SCAB 04 : rejouer 010 après 013 garde les listes fermées (migrations 010 et 013) | 766 | fusionnée |
+| Base Maison Exemple : rejouer 010 après 013 garde les listes fermées (migrations 010 et 013) | 766 | fusionnée |
 | Claude Code sur le Mac par la connexion Google, pour tous les espaces | 767 | fusionnée (relue par Fable, remarques mineures plus bas) |
 | Le nom et le logo de l'espace, en haut à gauche, ramènent à l'accueil | 768 | fusionnée |
 | Mon accueil : « Pièces d'or et boutique » grisé tant que l'accueil est classique, règle « option sans effet » | 769 | fusionnée |
@@ -84,11 +84,11 @@
 Aussi le 28/11 : la règle « un robot ne valide jamais une facture » est **abandonnée** (décision de Jérôme) ; ce qui vient de n8n est signé `n8n` (règle 14 de `outils/base/REGLES.md`). Une alerte e-mail prévient quand la base refuse une écriture (procédure : `docs/etude-une-maison-par-client.md`, 4.4).
 
 **À faire le matin** :
-1. Essai complet de SCAB 04 par le serveur MCP, après la connexion Google de Jérôme dans Claude Code (`docs/branchement-mcp.md`, section 4).
+1. Essai complet de Maison Exemple par le serveur MCP, après la connexion Google de Jérôme dans Claude Code (`docs/branchement-mcp.md`, section 4).
 2. Verrou `console_active` : c'est une donnée de Jérôme, à poser avec son accord.
 3. Remarques mineures de Fable sur la PR 767 : champ `local` inutilisé dans `functions/src/clients/config.js` ; test du port différent côté clients ; test de l'enregistrement automatique (DCR) avec une liste mixte d'adresses ; textes « Reviens dans Claude » ; frein par appelant absent du routeur des clients.
 
-## Rapport du matin du 28/11/2026 (« go nuit » du 27/11, deuxième partie) : la base de SCAB 04 et l'appli Factures
+## Rapport du matin du 28/11/2026 (« go nuit » du 27/11, deuxième partie) : la base de Maison Exemple et l'appli Factures
 
 | Sujet | PR | État |
 |---|---|---|
@@ -102,11 +102,11 @@ Aussi le 28/11 : la règle « un robot ne valide jamais une facture » est **aba
 **Les règles de la base du 27/11** : la liste finale des 25 règles, et comment la base tient chacune (tenue, préparée ou à faire), est dans `outils/base/REGLES.md` (mise à jour par la PR 754, puis 755 et 757). Elle n'est pas recopiée ici : c'est ce fichier qui fait foi.
 
 **Ce qui reste à faire avec Jérôme** :
-1. Migrations 009 à 013 sur la vraie base de SCAB 04 : installées le 28/11/2026 au matin.
+1. Migrations 009 à 013 sur la vraie base de Maison Exemple : installées le 28/11/2026 au matin.
 2. Brancher `outils/base/a-activer/003` (« qui » pris dans l'identité vérifiée), après avoir adapté les workflows n8n. (`002`, « le robot ne décide pas », est abandonné : décision de Jérôme du 28/11/2026, voir la règle 14 de `outils/base/REGLES.md`.)
 3. Cadenasser `valide_le` et `valide_par` des rapprochements, et `refuse_le` et `refuse_par` des suggestions refusées.
 4. Le « par où » ne dit encore que « assistant » ou « n8n », sans le nom exact de l'assistant ou du workflow.
-5. « + Chantier » dans le volet : fait (PR 778, 28/11/2026 ; formulaire « Nouveau chantier », action `creer_chantier`), en ligne chez SCAB 04 le 28/11/2026.
+5. « + Chantier » dans le volet : fait (PR 778, 28/11/2026 ; formulaire « Nouveau chantier », action `creer_chantier`), en ligne chez Maison Exemple le 28/11/2026.
 6. Le mode d'emploi des factures n'est pas encore donné à l'assistant (seulement chantiers, agences, fournisseurs).
 7. La maison de Jérôme reste sur son ancienne base Supabase : son déménagement vers le nouveau modèle se fera dans un second temps (décision de Jérôme).
 8. Le test `achatsfactures-pile` P1 a échoué une fois puis est passé : instable, à surveiller.
@@ -122,7 +122,7 @@ Aussi le 28/11 : la règle « un robot ne valide jamais une facture » est **aba
   - Une suggestion de l'IA est un geste du robot : `qui = n8n`.
 - PR 755 :
   - `a-activer/001` branché dans la migration 012 (le fichier reste, vide).
-  - Tests 06 et 07 joués sous le rôle du robot (comme SCAB 04 aujourd'hui).
+  - Tests 06 et 07 joués sous le rôle du robot (comme Maison Exemple aujourd'hui).
   - Nom de l'assistant inconnu de façon sûre côté serveur : `par_ou` vaut `assistant` tout court ; pour n8n, ni workflow ni numéro d'exécution.
   - « n8n au nom de la personne du ticket » : seulement décrit dans `REGLES.md`, pas fait dans la porte.
   - Source `relecture` ajoutée à la liste fermée (elle manquait depuis la PR 754).
@@ -141,7 +141,7 @@ Aussi le 28/11 : la règle « un robot ne valide jamais une facture » est **aba
   - Le mode d'emploi est lu une fois, à la création du volet, sans redessin pendant une saisie.
 
 **Non vérifié avec le vrai système** :
-- La vraie base de SCAB 04 : pendant la nuit, aucune migration n'y était appliquée, tout a été essayé sur une base de test (migrations 009 à 013 installées depuis, le 28/11/2026 au matin).
+- La vraie base de Maison Exemple : pendant la nuit, aucune migration n'y était appliquée, tout a été essayé sur une base de test (migrations 009 à 013 installées depuis, le 28/11/2026 au matin).
 - Les vrais workflows n8n (les valeurs qu'ils envoient n'ont pas été relues).
 - La maison de Jérôme (toujours sur Supabase).
 
@@ -174,7 +174,7 @@ Accords écrits de Jérôme avant la nuit : fusionner seul les PR du village qui
 
 **Mise en ligne** :
 - Chez Jérôme : automatique à chaque fusion (site et fonctions) ; règles du CRM publiées après chaque PR qui les changeait.
-- SCAB 04 : republié par sa session pendant la nuit. Après la PR 752, la fonction `villageOr` (nouvelle action `ramasser`) doit être republiée : la session SCAB 04 est prévenue.
+- Maison Exemple : republié par sa session pendant la nuit. Après la PR 752, la fonction `villageOr` (nouvelle action `ramasser`) doit être republiée : la session Maison Exemple est prévenue.
 - **Plateforme clients (CRM d'Ingrid) : pas déployée** (c'est toi qui la lances). Tant qu'elle ne l'est pas, le village des clients n'a ni l'or, ni la boutique, ni la récolte.
 
 **Décisions prises seul** :
@@ -217,7 +217,7 @@ Accords écrits de Jérôme avant la nuit : fusionner seul les PR du village qui
 **État GitHub** : « Tests de nuit » ont été rouges deux fois pour de vraies raisons (le mot « répertoire », réparé par la PR 722 ; un test D3 trop pressé, réparé par la PR 729) et une fois à cause de la machine de GitHub (installation du navigateur refusée, relancée). Le dernier passage terminé est **vert**. Un nouveau passage, lancé après les fusions des PR 729 et 730, tournait encore à l'écriture de ce rapport : à relire.
 
 **Mise en ligne** :
-- SCAB 04 republié au dernier commit de `main` (après la PR 730) : règles, fonctions et site ; les 3 photos de connexion sont en ligne, puis retirées de la copie de déploiement.
+- Maison Exemple republié au dernier commit de `main` (après la PR 730) : règles, fonctions et site ; les 3 photos de connexion sont en ligne, puis retirées de la copie de déploiement.
 - Règles Firestore du CRM de Jérôme publiées (workflow « Publier les règles (CRM de Jérôme) », réussi).
 
 **Décisions prises seul** :
@@ -230,8 +230,8 @@ Accords écrits de Jérôme avant la nuit : fusionner seul les PR du village qui
 1. Appliquer le changement n8n du workflow d'ajout de facture décrit dans la PR 721 : la condition devient « statut différent de `a_valider` » seulement, avec les 4 vérifications prévues avant. Les exécutions de ce workflow ne sont pas lisibles par l'outil n8n de Claude : à faire ensemble, ou en ouvrant l'accès MCP de ce workflow.
 2. Donner (ou non) ton accord pour un `predeploy` dans `firebase.json` qui bloque le déploiement si des photos d'une autre maison sont présentes.
 3. Ouvrir le changement du nom et du logo aux comptes du client, avec une ligne au journal, ou les garder au titulaire seul.
-4. Essayer en vrai dans SCAB 04 : l'appli Factures, Mon espace (nom et logo), Modules actifs, les photos de la page de connexion, le message d'un PDF ajouté en double.
-5. La PR 731 (village en damier, autre session) touche aussi `firestore.rules` : après sa fusion, republier les règles de SCAB 04.
+4. Essayer en vrai dans Maison Exemple : l'appli Factures, Mon espace (nom et logo), Modules actifs, les photos de la page de connexion, le message d'un PDF ajouté en double.
+5. La PR 731 (village en damier, autre session) touche aussi `firestore.rules` : après sa fusion, republier les règles de Maison Exemple.
 
 **Non vérifié** :
 - Tout a été testé avec les émulateurs et un faux réseau, pas avec la vraie base.
@@ -286,22 +286,22 @@ Accords écrits de Jérôme avant la nuit : outils Achats pour l'assistant, repu
 
 | Sujet | PR | État |
 |---|---|---|
-| 1. Réglage `reglages_maison/ecran.modules` : seuls les modules listés s'affichent dans la maison (SCAB 04 : les 5 modules Achats) | 707 | fusionnée, relue par Fable (OK) |
+| 1. Réglage `reglages_maison/ecran.modules` : seuls les modules listés s'affichent dans la maison (Maison Exemple : les 5 modules Achats) | 707 | fusionnée, relue par Fable (OK) |
 | 2-3. Page de connexion neutre et nom de l'espace (`reglages_maison/public.nom_espace`) dans une maison | 705 | fusionnée, relue par Fable (OK) |
 | 4. Serveur MCP : configuration neutre dans une maison (plus d'étapes de Jérôme chez un client) | 704 | fusionnée, relue deux fois par Fable (3 défauts corrigés : cache, panne de lecture, choix fait deux fois) |
-| 5. Étiquettes `client-scab04`, `os` et `module-achats` sur les 5 workflows n8n du client | aucune | faite, hors dépôt |
+| 5. Étiquettes `client-<espace>`, `os` et `module-achats` sur les 5 workflows n8n du client | aucune | faite, hors dépôt |
 | 6. Test : la porte de la base répond toujours 401 sur `/auth/v1/user` | 706 | fusionnée, relue par Fable (OK) |
 | 7. Republier le site et les fonctions du client depuis le Mac, puis essai dans Chrome | aucune | site et fonctions republiés ; essai réussi |
 | Version 2.55.0, wiki, ce rapport | cette PR | docs et version |
 
 **Essai réel dans Chrome (26/11 au soir)** :
-- La page de connexion affiche « Chevalier IA - SCAB 04 », sans Charles.
+- La page de connexion affiche « Chevalier IA - Maison Exemple », sans Charles.
 - Le menu ne montre que Fournisseurs, Chantiers, Articles, Factures et Tableau de bord 2, plus la Console pour Jérôme seul.
 - L'arrivée se fait directement sur Factures (131 factures).
 - L'adresse d'un module éteint (`#/crm/affaires`) affiche « Page introuvable ».
 
 **Décisions prises seul** :
-- L'étiquette `client-scab04` sur les workflows n8n suit la grille des étiquettes du 23/11.
+- L'étiquette `client-<espace>` sur les workflows n8n suit la grille des étiquettes du 23/11.
 - Sujet 1 :
   - une valeur de `modules` qui n'est pas une liste n'allume aucun module ;
   - le menu garde l'ordre du bloc Achats ;
@@ -321,9 +321,9 @@ Accords écrits de Jérôme avant la nuit : outils Achats pour l'assistant, repu
    - le compte OpenRouter et le paiement n8n du client.
 3. Les anciennes PR 615, 608 et 597, d'avant la nuit, sont en conflit. Je n'y ai pas touché.
 
-## Rapport du matin du 26-27/11/2026 : la maison SCAB 04 mise en service, Achats sur Cloud SQL
+## Rapport du matin du 26-27/11/2026 : la Maison Exemple mise en service, Achats sur Cloud SQL
 
-« GO NUIT » reçu le 26/11/2026 vers 12 h 10, avec les accords écrits de Jérôme pour la maison SCAB 04 (plan du site, publication depuis le Mac, Cloud SQL avec alerte de budget, copie des données de démo, workflows n8n de lecture des factures, plus de Supabase pour SCAB 04).
+« GO NUIT » reçu le 26/11/2026 vers 12 h 10, avec les accords écrits de Jérôme pour la Maison Exemple (plan du site, publication depuis le Mac, Cloud SQL avec alerte de budget, copie des données de démo, workflows n8n de lecture des factures, plus de Supabase pour Maison Exemple).
 
 | Sujet | PR | État |
 |---|---|---|
@@ -331,16 +331,16 @@ Accords écrits de Jérôme avant la nuit : outils Achats pour l'assistant, repu
 | Maison d'un client : écran neutre (champ `reglages_maison/ecran.configuration_crm = 'neutre'` : aucune configuration de Jérôme, modèles de projets neutres) | 700 | fusionnée, relue par Fable (1 bloquant corrigé) |
 | Base Cloud SQL : migration 008 (ticket à usage unique de la porte) et essai sans superutilisateur | 701 | fusionnée, relue par Fable, corrections appliquées |
 | La porte de la base (`basePorte`) entre les écrans, n8n et Cloud SQL | 702 | fusionnée, relue par Fable (aucun bloquant, 8 corrections appliquées) |
-| Mise en service de la maison SCAB 04 (hors dépôt : commandes et Chrome) | aucune | faite, voir ci-dessous |
+| Mise en service de la Maison Exemple (hors dépôt : commandes et Chrome) | aucune | faite, voir ci-dessous |
 | Études Cloud SQL et « une maison par client », décisions du 26/11, version 2.54.0, wiki, ce rapport | cette PR | à fusionner (docs et version : relecture Fable non requise) |
 
-**Maison SCAB 04, ce qui marche (essayé en réel le 26/11 au soir)** :
+**Maison Exemple, ce qui marche (essayé en réel le 26/11 au soir)** :
 - Projet Google du client : Firestore en Europe (retour à un instant donné, protection contre la suppression, sauvegarde quotidienne), règles publiées, connexion Google, stockage en Europe, clés du navigateur restreintes aux adresses du site.
 - Fonctions du serveur : **43 sur 43 actives** (deux passages de déploiement, voir point 15).
 - Site publié depuis le Mac ; réglages de la maison écrits (`public`, `ecran`, `maison`), écran neutre posé **avant** la première ouverture.
 - Cloud SQL (PostgreSQL 17, la plus petite instance, aucun réseau ouvert, SSL obligatoire, sauvegardes et retour à un instant donné, protection contre la suppression, alerte de budget à 30 € par mois) ; migrations 001 à 008 jouées ; la porte déployée et réglée dans Réglages > Connexion à la base.
 - Données de démo copiées depuis Supabase (données de test faites par Jérôme, accord écrit) : fournisseurs, chantiers, articles, factures et leurs PDF.
-- Workflows n8n Achats importés dans le n8n de SCAB 04, relus par Fable, corrigés puis **activés** ; ils écrivent par la porte.
+- Workflows n8n Achats importés dans le n8n de Maison Exemple, relus par Fable, corrigés puis **activés** ; ils écrivent par la porte.
 - **Essai complet réussi depuis l'écran** (mode test) : connexion de Jérôme, écran neutre, liste des factures, « + Facture » avec un PDF fictif, lecture par l'IA, facture rangée « à valider » avec son PDF et des alertes justes, puis **refus** et **archivage** de 3 fiches d'essai (workflows de refus et d'archivage essayés pour de vrai).
 - « Tests de nuit » sur `main` après les fusions : verts ; déploiements de `main` verts.
 
@@ -348,7 +348,7 @@ Accords écrits de Jérôme avant la nuit : outils Achats pour l'assistant, repu
 
 ### Pour Jérôme au matin
 
-1. **Compte de calcul par défaut du projet SCAB 04 avec le rôle « éditeur »** : laissé tel quel cette nuit (le retirer peut casser la construction des fonctions). Décision à prendre : le garder ou le réduire (essai à faire de jour).
+1. **Compte de calcul par défaut du projet Maison Exemple avec le rôle « éditeur »** : laissé tel quel cette nuit (le retirer peut casser la construction des fonctions). Décision à prendre : le garder ou le réduire (essai à faire de jour).
 2. **Deux identifiants pour une même personne avant et après la bascule** (relevé par Fable sur la PR 701) : accepter la coupure, ou créer une table de correspondance.
 3. **Dates des données copiées** : « créé le » et « décidé le » valent toutes le 26/11/2026 (la base impose la date du jour). À accepter pour des données de démo, ou à corriger.
 4. **Le script de copie Supabase vers Cloud SQL n'a pas été relu par Fable** (resté hors dépôt). Les coûts d'IA, favoris et tickets n'ont pas été copiés.
@@ -356,7 +356,7 @@ Accords écrits de Jérôme avant la nuit : outils Achats pour l'assistant, repu
 6. **Serveur MCP** : sans réglages, il recolle les étapes de Jérôme (configuration par défaut). À rendre neutre comme l'écran.
 7. **Textes `estChezClient`** à revoir (relevé par Fable sur la PR 700).
 8. **Nom « Chevalier IA OS » affiché** dans la maison du client : à remplacer par le nom réglé.
-9. **Workflows n8n de SCAB 04 sans étiquettes** (à qui / où / module) : à poser.
+9. **Workflows n8n de Maison Exemple sans étiquettes** (à qui / où / module) : à poser.
 10. **Clé API n8n dédiée au journal** : à créer (aujourd'hui une seule clé).
 11. **OpenRouter : compte provisoire.** Crédit ajouté par Jérôme le 26/11 (la lecture IA échouait faute de crédit) ; à basculer sur le compte du client lundi.
 12. **PR 3 « ouvrir Achats aux comptes de la maison » pas faite** : nécessaire **avant que le client se connecte lundi 30/11** (aujourd'hui seul le propriétaire voit les modules Achats).
@@ -364,7 +364,7 @@ Accords écrits de Jérôme avant la nuit : outils Achats pour l'assistant, repu
 14. **Procédure d'installation d'une maison** (écrite dans `docs/etude-une-maison-par-client.md`, section 4.4) : poser `reglages_maison/ecran.configuration_crm = 'neutre'` **avant toute première ouverture** du site ; le rôle sur mesure `baseAccesComptes` manquait (créé à la main cette nuit) ; adresse Cloud Run directe de la porte dans Réglages > Connexion à la base.
 15. **Premier déploiement des fonctions d'une maison neuve : deux passages nécessaires** (ratés de création du stockage et de Cloud Run au premier). À prévoir dans la procédure.
 16. **Anciennes PR 615, 608 et 597 en conflit**, d'avant la nuit, non touchées : à reprendre ou fermer.
-17. **Vieille fiche du second cerveau sur l'ancienne adresse d'outils de SCAB 04** à corriger (avec l'accord de Jérôme).
+17. **Vieille fiche du second cerveau sur l'ancienne adresse d'outils de Maison Exemple** à corriger (avec l'accord de Jérôme).
 18. **Fiches d'essai** : la liste montre 1 facture « à valider » (une donnée de démo copiée) ; les 3 fiches d'essai de la nuit sont refusées et archivées.
 
 **Budget à la fin de la nuit** : tous modèles 84 % de la semaine, Fable 93 % (remise à zéro le 27/11 à 6 h).
@@ -389,7 +389,7 @@ Accords écrits de Jérôme avant la nuit : outils Achats pour l'assistant, repu
 3. **Plateforme clients** : créer la fiche `reglages_maison/maison` dans `chevalier-ia-app` AVANT le prochain déploiement manuel de la plateforme clients (sinon tout y est refusé).
 4. **Vérifications à l'écran pour Jérôme** : connexion au CRM ; la Console ; `qui_suis_je` sur claude.ai ; un devis finalisé et son PDF ; Veille « Ajouter et résumer ».
 5. **Base** : trancher les points « À valider par Jérôme » de `outils/base/REGLES.md` ; écrire les tests de simultanéité ; brancher `outils/base/tester.js` dans la coche GitHub « Tests ».
-6. **SCAB 04** : rendez-vous client le lundi 30/11/2026. À préparer : boîte e-mail dédiée, projet Google, compte n8n Cloud ; la porte option A (Cloud Functions entre le navigateur et Cloud SQL) est à concevoir.
+6. **Maison Exemple** : rendez-vous client le lundi 30/11/2026. À préparer : boîte e-mail dédiée, projet Google, compte n8n Cloud ; la porte option A (Cloud Functions entre le navigateur et Cloud SQL) est à concevoir.
 7. **Fable** : environ 85 % de la semaine utilisés le 25/11 au soir ; remise à zéro le 27/11. Garder le reste pour le serveur, les règles et les briefs.
 
 ## Rapport du matin du 25/11/2026 : les modules Achats portés dans l'OS

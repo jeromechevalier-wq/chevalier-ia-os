@@ -3,6 +3,9 @@
 // Tout vient de l'extérieur : lireConnexion() (adresses des webhooks), demanderTicket(usage), fetchImpl (faux réseau des tests), action(nom, corps) (porte de la base).
 // PR A6 (28/11/2026, « une porte par action ») : derrière une base Cloud SQL (pas Supabase), archiver et désarchiver passent par la PORTE (client.action :
 // route /action, sans ticket ni webhook ; la personne et le « par où » sont posés par le serveur). Base Supabase (la maison de Jérôme) : webhook, comme avant.
+// PR A1 (29/11/2026, règle de Jérôme du 28/11 « n8n = seulement le pont ») : derrière une base Cloud SQL, accepter, refuser, rouvrir, relier à un chantier,
+// créer une agence, créer et modifier un chantier et les 4 gestes des articles passent aussi par la porte ; restent à n8n : l'ajout d'une facture et les
+// suggestions de l'IA (le pont avec la boîte de dépôt et avec l'IA).
 import { adresseHttps, ErreurBase } from './supabase.js';
 import { estConnexionSupabase } from './base-reglages.js';
 
@@ -46,6 +49,16 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   // PR A18 : fiches fournisseur et agence, articles de référence (même nom à l'écran et à la porte).
   modifier_fournisseur: 'modifier_fournisseur', modifier_agence: 'modifier_agence', ajouter_agence: 'ajouter_agence',
   creer_article_reference: 'creer_article_reference', renommer_reference: 'renommer_reference',
+  // PR A1 : les derniers gestes des Achats qui passaient par n8n (même corps qu'avant, sauf `rouvrir` qui s'appelle rouvrir_facture à la porte).
+  rouvrir: 'rouvrir_facture', relier_chantier: 'relier_chantier', creer_agence: 'creer_agence', creer_chantier: 'creer_chantier', modifier_chantier: 'modifier_chantier',
+  valider_rapprochement: 'valider_rapprochement', refuser_suggestion: 'refuser_suggestion', reprendre_suggestion: 'reprendre_suggestion',
+  dissocier_rapprochement: 'dissocier_rapprochement',
+  // A32 (29/11/2026) : changer le chantier d'une facture déjà reliée (porte seulement, voir ACTIONS_PORTE_SEULEMENT).
+  changer_chantier: 'changer_chantier',
+  // PR A43 b : défaire tout un groupe d'articles en un seul appel (n'existe que par la porte).
+  defaire_groupe: 'defaire_groupe',
+  // A48 et A49 (028) : saisir un IBAN à la main, créer un fournisseur avant sa première facture, le nom et la ville dans l'annuaire officiel.
+  saisir_iban: 'saisir_iban', creer_fournisseur: 'creer_fournisseur', chercher_entreprise: 'chercher_entreprise',
 });
 /** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas) : la réponse à « Qui as-tu appelé, et à quel numéro ? » s'appelle `reponse` à la porte. */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
@@ -54,7 +67,7 @@ const CHAMPS_POUR_LA_PORTE = Object.freeze({
   renommer_reference: ({ article_reference_id: id, ...reste }) => ({ ...reste, id }),
 });
 /** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
-export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence']);
+export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise']);
 export const MESSAGE_PAS_CETTE_BASE = 'Pas encore possible avec cette base.';
 
 /** @param {{ lireConnexion: () => object, demanderTicket: (usage: string) => Promise<string>, fetchImpl?: Function, modeEmulateurs?: boolean, action?: (nom: string, corps: object) => Promise<object> }} dep */
@@ -116,7 +129,12 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
       if (e instanceof ErreurAction) throw e;
       if (e instanceof ErreurBase && e.code === 'reponse') throw new ErreurAction(MESSAGE_REPONSE_INATTENDUE, 'reponse_inattendue');
       // Le code de la porte seulement pour un refus : un « Reconnecte-toi » garde le code `reconnexion` (son code de porte, lu depuis A15-1, reste à part).
-      if (e instanceof ErreurBase) throw new ErreurAction(e.message, (e.code === 'refus' && e.codeServeur) || e.code);
+      if (e instanceof ErreurBase) {
+        const a = new ErreurAction(e.message, (e.code === 'refus' && e.codeServeur) || e.code);
+        // A49 : le « details » du refus (ex. l'identifiant de la fiche existante pour un SIREN en double).
+        a.detail = e.detail ?? null;
+        throw a;
+      }
       throw new ErreurAction(e && e.message ? e.message : 'Connexion impossible, réessaie.', (e && e.code) || 'reseau');
     }
     if (!corps || corps.ok !== true) throw new ErreurAction(MESSAGE_REPONSE_INATTENDUE, 'reponse_inattendue');
@@ -136,8 +154,18 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
     if (ACTIONS_PORTE_SEULEMENT.includes(nom)) throw new ErreurAction(MESSAGE_PAS_CETTE_BASE, 'non_disponible');
     return appelerWebhook('actions', { ...champs, action: nom });
   }
-  /** Décision sur une facture : le corps est fabriqué par le module (jamais l'identité de la personne : elle vient du ticket). */
-  const validerFacture = (corps) => appelerWebhook('validation', corps);
+  /**
+   * Décision sur une facture : le corps est fabriqué par le module (jamais l'identité de la personne : elle vient du ticket ou du jeton vérifié par la porte).
+   * PR A1 : derrière une base Cloud SQL, action accepter_facture ou refuser_facture de la porte (le corps sans `decision`) ; Supabase : webhook, comme avant.
+   */
+  async function validerFacture(corps) {
+    if (typeof action === 'function' && !estConnexionSupabase(lireConnexion())) {
+      const { decision, ...reste } = corps && typeof corps === 'object' ? corps : {};
+      if (decision !== 'accepter' && decision !== 'refuser') throw new ErreurAction('Décision inconnue : accepter ou refuser.', 'decision_inconnue');
+      return parLaPorte(`${decision}_facture`, reste);
+    }
+    return appelerWebhook('validation', corps);
+  }
   const demanderSuggestions = () => appelerWebhook('suggestions', {});
   const ajouterFacture = (corps) => appelerWebhook('ajoutFacture', corps);
 

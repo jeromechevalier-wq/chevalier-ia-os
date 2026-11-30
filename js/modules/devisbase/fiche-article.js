@@ -5,7 +5,7 @@
 // Le serveur (devisBase) est la seule porte : il valide, déduit le type de la famille et range ; l'écran montre ses messages tels quels (textContent).
 // Le champ Famille et le menu d'unités sont réécrits ici (ceux de 0.1.0 lisent son état Firestore ou proposent « Autre… ») : à déplacer dans un dossier
 // commun quand Devis 0.1.0 sera retiré. Unités : la liste rendue par lister_unites, jamais « Autre… ».
-// Ouvrage (PR 3c-2) : Prix d'achat HT et Marge (%) cachés (le prix vient des composants) et bloc « Composants de l'ouvrage » (composition-compose.js),
+// Ouvrage (PR 3c-2) : Prix d'achat HT et Marge cachés (le prix vient des composants) et bloc « Composants de l'ouvrage » (composition-compose.js),
 // dont chaque geste s'enregistre tout de suite et partage l'« attendu » de la fiche. Décision prise seul : après la création d'un ouvrage (ou d'un article
 // qui devient ouvrage), la fiche se ferme et se rouvre aussitôt sur lui, focus sur la recherche (le titre et les boutons d'un `dialogue` sont fixés à l'ouverture).
 import { h, icone, toast, dialogue, confirmer, champIntelligent } from '../../os/ui.js';
@@ -98,9 +98,9 @@ export async function ouvrirFicheArticle(options) {
   const elementFamille = (fid) => (fid && F.libelleFamille(familles, fid) ? { id: fid, libelle: F.libelleFamille(familles, fid) } : null);
   let choixFamille = elementFamille(familleId);
   const ci = champIntelligent({
-    etiquette: 'Famille', placeholder: 'Choisis une famille (facultatif)', icone: 'tag', id: 'fiche-familleId', classe: 'champ-famille', valeur: choixFamille, ouvrirAuFocus: true,
+    etiquette: 'Famille', placeholder: 'Choisis une famille', icone: 'tag', id: 'fiche-familleId', classe: 'champ-famille', valeur: choixFamille, ouvrirAuFocus: true,
     fournir: (saisie) => ({ groupes: F.groupesFamilles(familles, saisie, actuelle) }),
-    messageVide: () => 'Aucune famille de ce nom. Les familles se gèrent dans Réglages > Familles d’articles.',
+    messageVide: () => 'Aucune famille de ce nom. Pour en créer une : Réglages > Familles d’articles.',
     surChoix: (el, info) => {
       if (el) { choixFamille = el; familleId = el.id; } else if (info?.effacement) { choixFamille = null; familleId = ''; }
       maj();
@@ -126,13 +126,13 @@ export async function ouvrirFicheArticle(options) {
 
   const prix = champTexte('prixAchat', 'Prix d’achat HT', { inputmode: 'decimal', placeholder: 'Exemple : 100,00' });
   const ligneVente = h('p', { class: 'devisbase-prix-vente', dataset: { role: 'prix-vente' } });
-  const marge = champTexte('marge', 'Marge (%)', { inputmode: 'decimal', placeholder: 'Exemple : 20' }, F.AIDE_MARGE);
+  const marge = champTexte('marge', 'Marge', { inputmode: 'decimal', placeholder: 'Exemple : 20' }, F.aideMarge(D.reglagesMarge()));
   const code = champTexte('code', 'Code (facultatif)', { placeholder: 'Exemple : CAR-6060', maxlength: String(F.LIMITES.code) });
-  const tva = menuTaux({ valeur: lu?.tauxTva ?? null, tauxDevis: null, id: 'fiche-tauxTva', libelle: 'TVA (facultatif)' });
+  const tva = menuTaux({ valeur: lu?.tauxTva ?? null, tauxDevis: null, id: 'fiche-tauxTva', libelle: 'TVA (facultatif)', libelleSansTaux: 'Taux du devis' });
   blocs.tauxTva = { input: tva.querySelector('select'), bloc: h('div', { class: 'bloc-champ', dataset: { bloc: 'tauxTva' } }, h('label', { class: 'etiquette', for: 'fiche-tauxTva' }, 'TVA (facultatif)'), tva, erreurDe('tauxTva')), focus: () => tva.focus() };
   const reference = champTexte('reference', 'Référence (facultatif)', { placeholder: 'Exemple : REF-4521', maxlength: String(F.LIMITES.reference) });
   const marque = champTexte('marque', 'Marque (facultatif)', { maxlength: String(F.LIMITES.marque) });
-  const url = champTexte('urlSource', 'Adresse de la page produit (facultatif)', { type: 'url', inputmode: 'url', placeholder: 'Copie l’adresse de la page (elle commence par http)' });
+  const url = champTexte('urlSource', 'Adresse de la page produit (facultatif)', { type: 'url', inputmode: 'url', placeholder: 'Exemple : https://www.fournisseur.fr/produit' });
 
   // « Plus… » replie les champs rares.
   const rares = h('div', { class: 'pile devisbase-champs-rares', hidden: true, dataset: { zone: 'rares' } }, reference.bloc, marque.bloc, url.bloc);
@@ -206,7 +206,7 @@ export async function ouvrirFicheArticle(options) {
     prix.bloc.hidden = !visibles.includes('prixAchat');
     marge.bloc.hidden = !visibles.includes('marge');
     ligneVente.hidden = texte || F.estCompose(type); // un ouvrage : le résumé du bloc Composants donne son prix
-    ligneVente.textContent = `Prix de vente HT : ${F.apercuPrixVente(prix.input.value, marge.input.value, type, lu)}`;
+    ligneVente.textContent = `Prix de vente HT : ${F.apercuPrixVente(prix.input.value, marge.input.value, type, lu, D.reglagesMarge())}`;
     // Nouvel ouvrage : l'aide ; article enregistré qui devient ouvrage : l'avertissement (sans retour, prix d'achat effacé ; relecture Fable).
     const avertissement = F.avertissementOuvrage(lu, type);
     aideComposants.textContent = avertissement || (F.estCompose(type) && !lu ? F.AIDE_COMPOSANTS_APRES : '');
@@ -316,7 +316,8 @@ export async function ouvrirFicheArticle(options) {
     let attenduRemise = null;
     try {
       return await retirerAvecAnnulation({
-        titre: 'Désactiver cet article ?', message: F.MESSAGE_DESACTIVER, libelleOk: 'Désactiver',
+        // M9 (29/11) : le titre porte le nom de l'article ; texte encore modifiable (Jérôme hésite).
+        titre: lu?.libelle ? `Désactiver « ${lu.libelle} » ?` : 'Désactiver cet article ?', message: F.MESSAGE_DESACTIVER, libelleOk: 'Désactiver',
         faire: async () => {
           let r;
           await prixReels?.attendre();

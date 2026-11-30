@@ -164,6 +164,11 @@ export const coefficientFr = (n) => nombreFr(n, 15)
 
 // ------------------------------------------------------------------ article de référence
 
+/** Affichage seulement : « par u » pour « u », et aussi pour « par u », « Par u » ou «  par  u » (jamais « par par u »). Chaîne vide si l'unité est vide. */
+export function parUnite(unite) {
+  const u = String(unite ?? '').trim().replace(/^par\s+/i, '').trim()
+  return u ? `par ${u}` : ''
+}
 export const LIMITES_REFERENCE = { nom: 120, unite: 30 }
 /** Même normalisation que normaliser_unite de la base (010) et que le workflow 05 : « Sacs » = « sac », « m² » = « m2 », « pièce » = « u »… */
 export function normaliserUnite(t) {
@@ -226,6 +231,26 @@ export const TEXTE_NOM_DEJA_PRIS = 'Ce nom existe déjà. Choisis un autre nom.'
 export const estNomDejaPris = (e) => typeof e === 'object' && e !== null && (e).code === 'nom_deja_pris'
 /** Corps de `dissocier_rapprochement` (migration 031) : l'article seul ; jamais d'identité (elle vient de la connexion). */
 export const corpsDissociation = (articleFournisseurId) => ({ article_fournisseur_id: articleFournisseurId })
+/**
+ * Corps de `defaire_groupe` (migration 029, A43 b) : la référence du groupe et les articles que la personne a VUS et confirmés (la base refuse
+ * « groupe_a_relire » si les validés ne sont plus exactement ceux-là) ; jamais d'identité.
+ */
+export const corpsDefaireGroupe = (articleReferenceId, articleFournisseurIds) => ({ article_reference_id: articleReferenceId, article_fournisseur_ids: [...articleFournisseurIds] })
+/**
+ * A43 b : la sortie d'« Enregistrer » (fenêtre Association) défait-elle TOUT le groupe d'un seul appel ? Oui quand le groupe est défait (`defaite`) et qu'au moins
+ * deux liens VALIDÉS d'une même référence sortent : un seul appel defaire_groupe pour eux, les suggestions de l'IA restent refusées une par une.
+ * Rend { referenceId, dissocies, reste } (reste = les autres sorties, dans l'ordre), ou null : la série d'avant (un appel par article).
+ */
+export function planDefaireGroupe(items, defaite) {
+  if (!defaite) return null
+  const dissocies = items.filter((s) => s.action === 'dissocier')
+  // Sans rapprochement relu sur la ligne, la référence de la fenêtre (sinon la personne tournerait en boucle sur « défais tout le groupe »).
+  const refs = new Set(dissocies.map((s) => s.x?.rapprochement?.article_reference_id ?? s.x?.reference?.id ?? null))
+  if (dissocies.length < 2 || refs.size !== 1 || refs.has(null)) return null
+  return { referenceId: [...refs][0], dissocies, reste: items.filter((s) => s.action !== 'dissocier') }
+}
+/** La base ne connaît pas « défaire le groupe » (base Supabase) : on repasse par la série d'avant. */
+export const estDefaireGroupeIndisponible = (e) => !!e && typeof e === 'object' && (e).code === 'non_disponible'
 
 // ------------------------------------------------------------------ liste affichée
 
@@ -376,7 +401,8 @@ export function regrouperParAssociation(liste) {
  */
 export function lignesAssociations(liste, c, tri) {
   const retenues = new Set(filtrerArticles(liste, c).filter((x) => x.etat === 'valide' && x.reference).map((x) => (x.reference).id))
-  const membres = liste.filter((x) => x.reference && retenues.has(x.reference.id))
+  // A58 : une ligne de la vue « Rapprochés » ne compte que les articles VALIDÉS (une suggestion en attente ne change ni « Groupe · N » ni les prix).
+  const membres = liste.filter((x) => x.etat === 'valide' && x.reference && retenues.has(x.reference.id))
   const s = tri.sens === 'asc' ? 1 : -1
   const texte = (a, b) => normaliser(a).localeCompare(normaliser(b), 'fr')
   const departage = (a, b) => texte(a.nom, b.nom) || a.referenceId.localeCompare(b.referenceId)
@@ -404,8 +430,9 @@ export function textePrixAssociation(l) {
 }
 /** Sous le nom : « réf. M031 · BAR » (rien si aucun article n'a de référence). */
 export const texteReferencesAssociation = (l) => (l.references.length ? `réf. ${l.references.join(' · ')}` : '')
-/** Pastille verte de la ligne. */
-export const textePastilleAssociation = (l) => `Groupe · ${l.nb}`
+/** Pastille de la ligne : verte « Groupe · N » ; grise « Seul » quand l'association n'a qu'un article (A43 a : un groupe, c'est 2 articles au moins). */
+export const textePastilleAssociation = (l) => (l.nb > 1 ? `Groupe · ${l.nb}` : 'Seul')
+export const badgePastilleAssociation = (l) => (l.nb > 1 ? 'badge-succes' : 'badge-seul')
 
 // ------------------------------------------------------------------ vue groupée (filtre « Suggéré par l’IA » seul)
 // Décision du 23/11/2026 : comparer les prix de plusieurs fournisseurs pour une même référence.
@@ -495,7 +522,7 @@ export const texteMorceaux = (m) => m.map((x) => x.t).join('')
 
 /** Phrase de comparaison d'un groupe (`noms[i]` et `c.lignes[i]` vont ensemble). Dit aussi quand rien ne peut être comparé. */
 export function phraseComparaison(noms, c, uniteReference) {
-  const par = uniteReference.trim() ? ` par ${uniteReference.trim()}` : ''
+  const par = parUnite(uniteReference) ? ` ${parUnite(uniteReference)}` : ''
   const sansPrix = c.lignes.filter((l) => l.prix === null).length
   const aVerifier = c.lignes.filter((l) => l.aVerifier).length
   const queue = []
@@ -591,7 +618,7 @@ export function phraseResumeFenetre(noms, e, uniteReference) {
   if (gardees.length === 1) {
     const p = gardees[0].l.prixRamene
     return p === null ? [{ t: 'Une seule ligne gardée : rien à comparer.' }]
-      : [{ t: 'Une seule ligne gardée : ' }, { t: eurosPrix(p), fort: true }, { t: ` HT${uniteReference.trim() ? ` par ${uniteReference.trim()}` : ''}.` }]
+      : [{ t: 'Une seule ligne gardée : ' }, { t: eurosPrix(p), fort: true }, { t: ` HT${parUnite(uniteReference) ? ` ${parUnite(uniteReference)}` : ''}.` }]
   }
   return phraseComparaison(gardees.map((x) => x.nom), e.comparaison, uniteReference)
 }
@@ -765,7 +792,8 @@ export const TEXTE_RELECTURE_REFERENCES = 'L’article de référence est enregi
 export const messageErreur = (e) => (e instanceof Error && e.message.trim() ? e.message : MESSAGE_GENERIQUE)
 
 /** Codes du serveur après lesquels la liste est relue (un autre utilisateur ou l'IA l'a changée entre-temps). */
-export const CODES_A_RELIRE = ['suggestion_introuvable', 'rapprochement_deja_valide', 'article_introuvable', 'refus_introuvable', 'deja_rapproche', 'reference_introuvable', 'rapprochement_introuvable', 'rapprochement_non_valide']
+export const CODES_A_RELIRE = ['suggestion_introuvable', 'rapprochement_deja_valide', 'article_introuvable', 'refus_introuvable', 'deja_rapproche', 'reference_introuvable', 'rapprochement_introuvable', 'rapprochement_non_valide',
+  'groupe_un_seul_article', 'groupe_a_relire']
 
 /** Résultat de « Demander des suggestions à l'IA » (réponse du workflow 05). Jamais vide. */
 export function phraseSuggestions(r) {

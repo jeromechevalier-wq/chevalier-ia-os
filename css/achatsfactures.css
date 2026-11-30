@@ -17,15 +17,20 @@
 .tableau-factures .col-montant, .tableau-factures td.montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tableau-factures th.col-montant .tri { justify-content: flex-end; }
 .tableau-factures td.col-actions, .tableau-factures th.col-actions { width: 44px; text-align: right; }
-.tableau-factures td.col-pastille, .tableau-factures th.col-pastille { width: 44px; text-align: center; }
+/* Colonne « Contrôles » (A39) : l'en-tête porte maintenant le mot « Contrôles », la flèche de tri et l'entonnoir : il prend la largeur de son contenu, sans retour à la ligne
+   (44 px coupaient le mot). La pastille reste centrée sous l'en-tête. */
+.tableau-factures td.col-pastille { text-align: center; }
+.tableau-factures th.col-pastille { width: 1%; white-space: nowrap; }
 .tableau-factures .cellule-nom { font-weight: var(--poids-moyen); }
 .tableau-factures tbody tr:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: -2px; }
 @media (max-width: 767px) {
-  /* Le texte caché de l'en-tête « Contrôles » (sr-only, position absolue) doit rester dans la rangée défilante, sinon il élargit la page. */
+  /* Le texte caché de l'en-tête « Actions » (sr-only, position absolue) doit rester dans la rangée défilante, sinon il élargit la page. */
   .tableau-factures thead th { position: relative; }
   .tableau-factures td.montant { text-align: left; }
   .tableau-factures th.col-montant .tri { justify-content: flex-start; }
   .tableau-factures td.col-actions, .tableau-factures td.col-pastille { width: auto; }
+  /* Sur téléphone les en-têtes sont des pastilles d'une rangée défilante : « Contrôles » prend la largeur de son contenu (le 1 % de l'ordinateur l'écrasait sous la suivante). */
+  .tableau-factures th.col-pastille { width: auto; }
   .tableau-factures td.col-pastille { text-align: left; }
 }
 
@@ -38,8 +43,8 @@
 .carte-pied .pastille-controles { margin-left: auto; }
 .pastille-tiret { display: block; width: 10px; height: 2px; border-radius: 2px; background: currentColor; }
 
-/* Fenêtre « Filtres » : listes à cocher avec étoile de favori, trait fin entre favoris et autres, période. */
-.filtre-liste { display: flex; flex-direction: column; gap: var(--esp-1); max-height: 180px; overflow-y: auto; padding: var(--esp-2) var(--esp-3); border: 1px solid var(--bordure); border-radius: var(--rayon-petit); background: var(--panneau2); }
+/* Fenêtre « Filtres » : cases avec étoile de favori (en ligne jusqu’à 8 valeurs, liste déroulante à cases au-delà : js/os/liste-a-cases.js), trait fin entre favoris et autres, période. */
+.cases-favoris .ligne-favori .case { flex: none; }
 .filtre-periode { display: grid; grid-template-columns: 1fr 1fr; gap: var(--esp-5); }
 .favori-sep { list-style: none; margin: var(--esp-1) 0; padding: 0; border: 0; border-top: 1px solid var(--bordure); height: 0; }
 .ligne-favori { display: flex; align-items: center; }
@@ -89,7 +94,7 @@
 .controle-ok .controle-icone { color: var(--succes); }
 .controle-alerte .controle-icone { color: var(--attention); }
 .controle-anomalie .controle-icone { color: var(--retard); }
-.controle-indisponible .controle-icone, .controle-bientot { color: var(--texte2); }
+.controle-indisponible .controle-icone, .controle-sans_objet .controle-icone, .controle-bientot { color: var(--texte2); }
 .controle-explique { padding: var(--esp-3) 0; border-top: 1px solid var(--bordure); }
 .controle-explique p { margin: var(--esp-1) 0; }
 .dialogue-controles .dialogue-corps, .dialogue-courriel .dialogue-corps { max-height: 70vh; overflow-y: auto; }
@@ -119,3 +124,5 @@
   .champs-lus { grid-template-columns: 1fr; }
   .page-examiner { overflow-x: clip; }
 }
+/* A41 : la case « Fournisseur d'essai » de la fiche fournisseur (compte de Jérôme seulement) */
+.af-case-essai { display: flex; align-items: center; gap: 8px; margin: 12px 0; }

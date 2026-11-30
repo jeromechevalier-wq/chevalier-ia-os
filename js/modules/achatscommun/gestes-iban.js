@@ -37,14 +37,36 @@ export const RAISON_SANS_FACTURE = 'Une facture refusée ne sert pas à vérifie
 export const RAISON_FACTURES_NON_LUES = 'Les factures de ce fournisseur n’ont pas pu être lues : rouvre la fiche pour réessayer.';
 export const RAISON_DEJA_VERIFIE = 'Cet IBAN est déjà vérifié.';
 export const RAISON_SUPABASE = 'Pas encore possible avec cette base.';
+// A31 (demande de Jérôme du 29/11/2026) : un IBAN suspect garde ses DEUX boutons. « L'IBAN est exact » montre d'abord un avertissement adapté à la raison,
+// avec « Annuler » (rien n'est écrit) et « Confirmer » ; la porte reçoit alors `malgre_alerte: true` (migration 024). Mots du lexique IBAN : jamais « confirmer »
+// dans une phrase qui parle d'IBAN (test I8) ; « Confirmer » reste le seul mot du bouton, comme le demande A31.
+export const AVERTISSEMENT_AILLEURS = 'Cet IBAN est déjà vérifié pour un autre fournisseur : as-tu appelé le fournisseur pour en être sûr ?';
+export const AVERTISSEMENT_CLE = 'La clé de contrôle de cet IBAN ne correspond pas : il a peut-être été mal lu. As-tu appelé le fournisseur pour en être sûr ?';
+export const LIBELLE_ANNULER_AVERTISSEMENT = 'Annuler';
+export const LIBELLE_CONFIRMER_AVERTISSEMENT = 'Confirmer';
+/** Format qu'un IBAN doit avoir pour être gardé par la base, même avec une clé fausse (contraintes ibans_confirmes_iban_format et ibans_faux_iban_format de 024). */
+export const formatIbanPossible = (iban) => /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(normaliserIban(iban) ?? '');
 // Messages courts après un geste (mots du lexique IBAN), les mêmes sur l'écran Fournisseurs et dans la fiche du volet.
 export const MESSAGE_VERIFIE = 'IBAN vérifié';
 export const MESSAGE_DEJA_VERIFIE = 'Cet IBAN était déjà vérifié';
 export const MESSAGE_FAUX = 'IBAN faux : c’est noté';
-/** La cible de la fenêtre et des gestes : le fournisseur (`fournisseurId` ou `id`, nom, SIREN) et UNE ligne d'IBAN (iban, etat, code, raison, factureId, verificationId). */
+/**
+ * A52 : combien d'AUTRES IBAN de ce fournisseur deviendront suspects si cet IBAN devient vérifié. Règle `autre_iban_verifie` de etatIban (controles.js) :
+ * dès qu'un IBAN du SIREN est vérifié, ses IBAN encore « à vérifier » passent « suspect » (les autres états ne bougent pas : faux, ancien, vérifié, déjà suspect).
+ * `lignes` : les IBAN déjà chargés du fournisseur (même SIREN ; une ligne sans `siren` est celle du fournisseur). Sans SIREN, la règle ne joue pas : 0.
+ */
+export function nombreNouveauxSuspects(siren, iban, lignes) {
+  if (!siren) return 0;
+  const moi = normaliserIban(iban);
+  return new Set((lignes ?? []).filter((x) => x && x.etat === 'a_verifier' && (x.siren ?? siren) === siren && normaliserIban(x.iban) !== moi).map((x) => normaliserIban(x.iban))).size;
+}
+/** La phrase dite avant « L'IBAN est exact » (null quand aucun autre IBAN ne change). */
+export const phraseNouveauxSuspects = (n) => (n > 1 ? `Ses ${n} autres IBAN deviendront suspects` : n === 1 ? 'Son autre IBAN deviendra suspect' : null);
+/** La cible de la fenêtre et des gestes : le fournisseur (`fournisseurId` ou `id`, nom, SIREN, ses `ibans` déjà chargés) et UNE ligne d'IBAN (iban, etat, code, raison, factureId, verificationId). */
 export const cibleIban = (fo, l) => ({
   fournisseurId: fo.fournisseurId ?? fo.id, nom: fo.nom, siren: fo.siren ?? null, iban: l.iban, etat: { etat: l.etat, code: l.code, raison: l.raison },
-  factureId: l.factureId ?? null, verificationId: l.verificationId ?? null, facturesLues: l.facturesLues !== false,
+  factureId: l.factureId ?? null, verificationId: l.verificationId ?? null, facturesLues: l.facturesLues !== false, saisi: l.saisi === true,
+  nouveauxSuspects: nombreNouveauxSuspects(fo.siren ?? null, l.iban, fo.ibans),
 });
 /** Le message court après la fenêtre « J'ai vérifié / J'ai appelé » (`r` : ce qu'elle rend après un succès). */
 export const messageApres = (r) => (r?.geste === 'exact' ? (r.resultat?.existait ? MESSAGE_DEJA_VERIFIE : MESSAGE_VERIFIE) : MESSAGE_FAUX);
@@ -70,20 +92,30 @@ export function texteReponse(brut, quoi, max = REPONSE_MAX) {
 /**
  * Une « cible » : l'IBAN d'un fournisseur sur lequel porte la fenêtre.
  * { fournisseurId, nom, siren, iban, etat: { etat, code, raison } (etatIban), factureId (facture non refusée qui le porte, ou null), verificationId (vérification ACTIVE, ou null) }.
- * Rend { exact: { ok, raison }, faux: { ok, raison } } : jamais un bouton voué au refus de la base.
+ * Rend { exact: { ok, raison, avertissements?, alertes? }, faux: { ok, raison } } (avertissements : seulement s'il y en a) : jamais un bouton voué au refus de la base.
+ * A31 : un IBAN suspect parce que sa clé est fausse, ou parce qu'il est déjà vérifié pour un autre fournisseur, garde ses deux boutons ; « L'IBAN est exact »
+ * porte alors ses avertissements (la fenêtre les montre et attend « Confirmer » avant la question). Chez Supabase (corps du webhook inchangé, sans drapeau),
+ * ces deux cas restent grisés. Un IBAN au format impossible (que la base ne peut pas garder) reste grisé.
  */
 export function possibilites(cible, { supabase = false } = {}) {
   const etat = cible?.etat?.etat;
   const valide = ibanValide(cible?.iban);
-  let exact = { ok: true, raison: null };
+  const possible = valide || formatIbanPossible(cible?.iban);
+  const avertissements = [];
+  const alertes = []; // les codes des avertissements montrés, dans le même ordre (envoyés à la porte : raisons_alerte)
+  if (cible?.etat?.code === 'verifie_ailleurs') { avertissements.push(AVERTISSEMENT_AILLEURS); alertes.push('verifie_ailleurs'); }
+  if (!valide && possible) { avertissements.push(AVERTISSEMENT_CLE); alertes.push('cle_fausse'); }
+  let exact = avertissements.length ? { ok: true, raison: null, avertissements, alertes } : { ok: true, raison: null };
   if (etat === 'faux') exact = { ok: false, raison: RAISON_DEJA_FAUX };
   else if (etat === 'verifie') exact = { ok: false, raison: RAISON_DEJA_VERIFIE };
-  else if (!valide) exact = { ok: false, raison: RAISON_INVALIDE };
-  else if (cible?.etat?.code === 'verifie_ailleurs') exact = { ok: false, raison: RAISON_AILLEURS };
-  else if (!cible?.factureId) exact = { ok: false, raison: cible?.facturesLues === false ? RAISON_FACTURES_NON_LUES : RAISON_SANS_FACTURE };
+  else if (!possible) exact = { ok: false, raison: RAISON_INVALIDE };
+  else if (supabase && avertissements.length) exact = { ok: false, raison: RAISON_SUPABASE };
+  // A48 (028) : un IBAN saisi à la main (RIB reçu à part) se vérifie sans facture, s'il n'a aucun avertissement (« malgré l'alerte », A31,
+  // exige la facture qui le porte) ; un IBAN lu, seulement depuis une facture qui le porte.
+  else if (!cible?.factureId && !(cible?.saisi && !avertissements.length)) exact = { ok: false, raison: cible?.facturesLues === false ? RAISON_FACTURES_NON_LUES : RAISON_SANS_FACTURE };
   let faux = { ok: true, raison: null };
   if (etat === 'faux') faux = { ok: false, raison: RAISON_DEJA_FAUX };
-  else if (!valide) faux = { ok: false, raison: RAISON_INVALIDE };
+  else if (!possible) faux = { ok: false, raison: RAISON_INVALIDE };
   else if (supabase && !cible?.verificationId) faux = { ok: false, raison: RAISON_SUPABASE };
   return { exact, faux };
 }
@@ -97,14 +129,40 @@ export function reponseMax(cible, geste, { supabase = false } = {}) {
   return REPONSE_MAX - (supabase ? PREFIXE_FAUX.length : 0);
 }
 
-/** Corps de « L'IBAN est exact » : celui du webhook `confirmer_iban` d'avant, inchangé (la porte le reçoit sous le nom iban_exact, `reponse` à la place de `moyen_verification`). */
-export function corpsExact(cible, reponse) {
+/** Message si « L'IBAN est exact » part sans que l'avertissement ait été accepté (jamais montré par la fenêtre, qui exige « Confirmer » d'abord). */
+export const MESSAGE_AVERTISSEMENT_NON_ACCEPTE = 'Lis l’avertissement puis choisis « Confirmer » avant de continuer.';
+
+/**
+ * Corps de « L'IBAN est exact » : celui du webhook `confirmer_iban` d'avant, inchangé (la porte le reçoit sous le nom iban_exact, `reponse` à la place de `moyen_verification`).
+ * A31 : un IBAN avec avertissement exige `malgreAlerte` (l'avertissement accepté) ; le corps porte alors `malgre_alerte: true` et `raisons_alerte`, la liste des
+ * avertissements montrés ('verifie_ailleurs', 'cle_fausse') : la base refuse une alerte que la personne n'a pas vue (la porte seulement : jamais chez Supabase).
+ */
+export function corpsExact(cible, reponse, { malgreAlerte = false } = {}) {
   const p = possibilites(cible).exact;
   if (!p.ok) throw new Error(p.raison);
+  const avecAvertissement = (p.avertissements ?? []).length > 0;
+  if (avecAvertissement && malgreAlerte !== true) throw new Error(MESSAGE_AVERTISSEMENT_NON_ACCEPTE);
   const prefixe = cible.etat?.etat === 'suspect' ? prefixeSuspect(cible.etat.raison) : '';
   const texte = texteReponse(reponse, QUESTION_EXACT, REPONSE_MAX - prefixe.length);
-  return { fournisseur_id: cible.fournisseurId, iban: normaliserIban(cible.iban), facture_id: cible.factureId, moyen_verification: prefixe + texte };
+  const corps = { fournisseur_id: cible.fournisseurId, iban: normaliserIban(cible.iban), facture_id: cible.factureId, moyen_verification: prefixe + texte };
+  if (!cible.factureId) delete corps.facture_id; // A48 : IBAN saisi à la main, pas encore vu sur une facture
+  if (avecAvertissement) { corps.malgre_alerte = true; corps.raisons_alerte = [...p.alertes]; }
+  return corps;
 }
+
+// A48 (028) : « Saisir l'IBAN (RIB reçu à part) ». L'IBAN saisi n'est jamais vérifié d'office : il arrive « IBAN à vérifier » (ou « IBAN suspect »).
+export const LIBELLE_SAISIR = 'Saisir l’IBAN (RIB reçu à part)';
+export const MESSAGE_IBAN_SAISI_INVALIDE = 'Cet IBAN n\'est pas valide : vérifie-le chiffre par chiffre.';
+export const MENTION_SAISI = 'saisi à la main';
+/** Corps de `saisir_iban` (porte seulement) ; lève le message français si l'IBAN est vide ou sa clé fausse (rien n'est envoyé). */
+export function corpsSaisie(fournisseurId, brut) {
+  const iban = normaliserIban(brut);
+  if (!iban) throw new Error('Indique l’IBAN lu sur le RIB.');
+  if (!ibanValide(iban)) throw new Error(MESSAGE_IBAN_SAISI_INVALIDE);
+  return { fournisseur_id: fournisseurId, iban };
+}
+/** Le message court après une saisie, selon l'état rendu par la base. */
+export const messageSaisie = (etat) => (etat === 'suspect' ? 'IBAN saisi : IBAN suspect, appelle avant de payer' : etat === 'verifie' ? 'Cet IBAN était déjà vérifié' : 'IBAN saisi : IBAN à vérifier');
 
 /** Corps de « L'IBAN est faux » pour la porte (action iban_faux) : la facture est facultative. */
 export function corpsFaux(cible, reponse) {
@@ -130,14 +188,23 @@ export function creerGestesIban({ actions, supabase = false }) {
     supabase,
     possibilites: (cible) => possibilites(cible, { supabase }),
     reponseMax: (cible, geste) => reponseMax(cible, geste, { supabase }),
-    /** « L'IBAN est exact » : réponse à « Qui as-tu appelé, et à quel numéro ? ». */
-    async exact(cible, reponse) { return appeler('confirmer_iban', corpsExact(cible, reponse)); },
+    /** « L'IBAN est exact » : réponse à « Qui as-tu appelé, et à quel numéro ? ». `options.malgreAlerte` : l'avertissement d'un IBAN suspect a été accepté (A31). */
+    async exact(cible, reponse, options = {}) {
+      const p = possibilites(cible, { supabase }).exact;
+      if (!p.ok) return Promise.reject(new Error(p.raison));
+      return appeler('confirmer_iban', corpsExact(cible, reponse, options));
+    },
     /** « L'IBAN est faux » : réponse à « Pourquoi cet IBAN est-il faux ? ». Aucun e-mail. */
     async faux(cible, reponse) {
       if (!supabase) return appeler('iban_faux', corpsFaux(cible, reponse));
       const p = possibilites(cible, { supabase }).faux;
       if (!p.ok) return Promise.reject(new Error(p.raison));
       return appeler('revoquer_iban', { id: cible.verificationId, motif: motifAvec(PREFIXE_FAUX, reponse, QUESTION_FAUX) });
+    },
+    /** A48 : « Saisir l'IBAN (RIB reçu à part) » (porte seulement : refusé chez Supabase, rien n'est envoyé). Rend { saisie_id, existait, etat }. */
+    async saisir(fournisseurId, iban) {
+      if (supabase) return Promise.reject(new Error(RAISON_SUPABASE));
+      return appeler('saisir_iban', corpsSaisie(fournisseurId, iban));
     },
     /** « Le fournisseur a changé d'IBAN » : retire la vérification active `verificationId` ; `motif` dit ce que le fournisseur a annoncé. */
     async change(verificationId, motif) {

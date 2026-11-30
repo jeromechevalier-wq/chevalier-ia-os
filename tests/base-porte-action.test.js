@@ -4,14 +4,17 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { creerGestionnaireBasePorte, validerConfiguration, ConfigurationAbsente, RPC_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
+import { creerGestionnaireBasePorte, validerConfiguration, ConfigurationAbsente, RPC_INTERDITES_N8N, RPC_PERMISES_N8N } from '../functions/src/base/porte-base.js';
 import { analyserRoute, SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
   MESSAGE_NOM_PRIS, MESSAGE_SANS_SIREN_AGENCE, MESSAGES_FICHES,
   creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_A_VALIDER, MESSAGE_DEJA_ARCHIVEE, MESSAGE_PAS_ARCHIVEE, MESSAGE_INTROUVABLE,
-  MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN, MESSAGE_CLE_FIGEE, traduireErreurAchats,
+  MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN, MESSAGE_CLE_FIGEE, traduireErreurAchats, MESSAGE_ESSAI_RESERVE,
+  MESSAGE_FOURNISSEUR_EXISTE, MESSAGES_CREATION, reponseAnnuaire,
+  FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
 } from '../functions/src/base/achats-base.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
+import { lireReponseAnnuaire, creerChercheurEntreprise, ADRESSE_ANNUAIRE } from '../functions/src/base/annuaire-entreprises.js';
 
 const ESPACE = 'espace-essai';
 const ORIGINE = 'https://site-essai.web.app';
@@ -25,6 +28,7 @@ const FONCTIONS = [
   { nom: 'archiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'desarchiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'confirmer_iban', ensemble: true, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_moyen', 'p_qui', 'p_qui_id', 'iban_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 't', 't'], types: ['uuid', 'text', 'uuid', 'text', 'text', 'uuid'] },
+  { nom: 'confirmer_iban_alerte', ensemble: true, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_moyen', 'p_raisons_vues', 'p_qui', 'p_qui_id', 'iban_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't'], types: ['uuid', 'text', 'uuid', 'text', 'text[]', 'text', 'uuid'] },
   { nom: 'declarer_iban_faux', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_reponse', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid', 'text', 'text', 'uuid'] },
   { nom: 'revoquer_iban_type', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_motif', 'p_type', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'text', 'uuid'] },
   { nom: 'modifier_fournisseur', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_champs', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'jsonb', 'text', 'uuid'] },
@@ -33,6 +37,24 @@ const FONCTIONS = [
   { nom: 'creer_article_reference', ensemble: false, composite: false, vide: false, noms: ['p_nom', 'p_unite_reference', 'p_qui', 'p_qui_id'], modes: [], types: ['text', 'text', 'text', 'uuid'] },
   { nom: 'renommer_reference', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_nom', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'uuid'] },
   { nom: 'demander_ticket_n8n', ensemble: false, composite: false, vide: false, noms: ['p_usage'], modes: [], types: ['text'] },
+  // A1 (022 et 005) : les gestes qui quittent n8n.
+  { nom: 'decider_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_decision', 'p_etablissement_id', 'p_chantier_id', 'p_motif', 'p_alertes', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid', 'uuid', 'text', 'jsonb', 'text', 'uuid'] },
+  { nom: 'rouvrir_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_motif', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'uuid'] },
+  { nom: 'relier_facture_chantier', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_chantier_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'text', 'uuid'] },
+  // A32 (026) : changer le chantier d'une facture déjà reliée.
+  { nom: 'changer_chantier_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_chantier_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'text', 'uuid'] },
+  { nom: 'creer_agence_et_fournisseur', ensemble: true, composite: false, vide: false, noms: ['p_siret', 'p_siren', 'p_nom_fournisseur', 'p_nom_agence', 'p_ville', 'p_qui', 'p_qui_id', 'agence_id', 'entreprise_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'text', 'text', 'uuid'] },
+  { nom: 'creer_chantier', ensemble: false, composite: false, vide: false, noms: ['p_nom', 'p_code', 'p_client', 'p_adresse', 'p_budget_ht', 'p_statut', 'p_date_debut', 'p_date_fin_prevue', 'p_qui', 'p_qui_id'], modes: [], types: ['text', 'text', 'text', 'text', 'numeric', 'text', 'date', 'date', 'text', 'uuid'] },
+  { nom: 'modifier_chantier', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_champs', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'jsonb', 'text', 'uuid'] },
+  { nom: 'valider_rapprochement', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_article_reference_id', 'p_coefficient', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'numeric', 'text', 'uuid'] },
+  { nom: 'refuser_suggestion', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+  { nom: 'reprendre_suggestion', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+  { nom: 'dissocier_rapprochement', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+  // A43 b (029) : défaire tout un groupe.
+  { nom: 'defaire_groupe', ensemble: false, composite: false, vide: true, noms: ['p_article_reference_id', 'p_article_fournisseur_ids', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid[]', 'text', 'uuid'] },
+  // A48 et A49 (028).
+  { nom: 'saisir_iban', ensemble: true, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_qui', 'p_qui_id', 'saisie_id', 'existait', 'etat'], modes: ['i', 'i', 'i', 'i', 't', 't', 't'], types: ['uuid', 'text', 'text', 'uuid'] },
+  { nom: 'creer_fournisseur', ensemble: true, composite: false, vide: false, noms: ['p_siren_ou_siret', 'p_nom', 'p_ville', 'p_email', 'p_iban', 'p_verifie_au_telephone', 'p_qui', 'p_qui_id', 'fournisseur_id', 'agence_id', 'saisie_id', 'etat_iban'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'text', 'boolean', 'text', 'uuid'] },
 ];
 const erreurPg = (detail, message = 'texte interne de pg : facture 1234 secrète') => Object.assign(new Error(message), { code: 'P0001', detail });
 
@@ -54,18 +76,21 @@ function fausseBase(repondre = () => ({ rows: [] })) {
     };
   };
   const reglages = () => journal.find((j) => j.sql.startsWith("select set_config('app.espace_id'"))?.valeurs ?? null;
-  return { ouvrir, journal, ouvertures, sqls: () => journal.map((j) => j.sql), reglages, appels: () => journal.filter((j) => /"((des)?archiver_facture|confirmer_iban|declarer_iban_faux|revoquer_iban_type)"/.test(j.sql)) };
+  return { ouvrir, journal, ouvertures, sqls: () => journal.map((j) => j.sql), reglages, appels: () => journal.filter((j) => /"((des)?archiver_facture|confirmer_iban|confirmer_iban_alerte|declarer_iban_faux|revoquer_iban_type)"/.test(j.sql)) };
 }
 
 const JETONS = {
   bon: { email: 'Lea@Exemple.fr', email_verified: true, role: 'authenticated', espace_base: ESPACE },
   autreEspace: { email: 'lea@exemple.fr', email_verified: true, role: 'authenticated', espace_base: 'autre-espace' },
+  // A41 : le compte de Jérôme (adresse d'exemple ; la vraie liste est COMPTES_BASE, injectée par functions/src/index.js) et un lecteur d'un client.
+  jerome: { email: 'Jerome@Exemple.fr', email_verified: true, role: 'authenticated', espace_base: ESPACE },
+  lecteur: { email: 'lecteur@exemple.fr', email_verified: true, role: 'authenticated', espace_base: ESPACE },
 };
 
-function monter({ base = fausseBase(), comptes = ['lea@exemple.fr'], config = async () => CONFIG, sansService = false } = {}) {
+function monter({ base = fausseBase(), comptes = ['lea@exemple.fr'], config = async () => CONFIG, sansService = false, chercherEntreprise = null, comptesEssai = [] } = {}) {
   const evenements = [];
   const evenementsService = [];
-  const service = creerServiceAchatsBase({ lireConfiguration: config, ouvrirConnexion: base.ouvrir, estCompteAutorise: async (e) => comptes.includes(e), journal: (e) => evenementsService.push(e) });
+  const service = creerServiceAchatsBase({ lireConfiguration: config, ouvrirConnexion: base.ouvrir, estCompteAutorise: async (e) => comptes.includes(e), chercherEntreprise, comptesEssai, journal: (e) => evenementsService.push(e) });
   const gestionnaire = creerGestionnaireBasePorte({
     lireConfiguration: config,
     lireCleN8n: async () => CLE_N8N,
@@ -200,8 +225,10 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
     assert.deepEqual(analyserRoute('POST', '/action/archiver_facture'), { type: 'action', nom: 'archiver_facture' });
     assert.deepEqual(analyserRoute('POST', '/basePorte/action/desarchiver_facture'), { type: 'action', nom: 'desarchiver_facture' });
     for (const c of ['/action', '/action/', '/action/a-b', '/action/x/y', `/action/${'a'.repeat(61)}`]) assert.deepEqual(analyserRoute('POST', c), { type: 'inconnu' }, c);
-    assert.deepEqual([...ACTIONS_ACHATSBASE], ['archiver_facture', 'desarchiver_facture', 'iban_exact', 'iban_faux', 'iban_change',
-      'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5)');
+    assert.deepEqual([...ACTIONS_ACHATSBASE], ['archiver_facture', 'desarchiver_facture', 'iban_exact', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise', 'iban_faux', 'iban_change',
+      'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
+      'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
+      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -340,9 +367,9 @@ describe('A15-1 gestes IBAN par la porte (I6)', () => {
     assert.ok(!RPC_INTERDITES_N8N.includes('confirmer_iban') && !RPC_INTERDITES_N8N.includes('revoquer_iban'), 'correction Fable 1 : ancienne voie ouverte dans A15-1');
   });
 
-  test('I6-4 demande contrôlée avant la base : uuid, IBAN, réponse de 3 à 500, clés en trop (qui, type, p_type), facture obligatoire pour iban_exact', async () => {
+  test('I6-4 demande contrôlée avant la base : uuid, IBAN, réponse de 3 à 500, clés en trop (qui, type, p_type) ; facture facultative pour iban_exact depuis A48 (la base la demande pour un IBAN lu)', async () => {
     const mauvais = [
-      ['iban_exact', { fournisseur_id: FOUR, iban: IBAN, reponse: 'Appel' }],
+      ['iban_exact', { fournisseur_id: FOUR, iban: IBAN, facture_id: 'x', reponse: 'Appel' }],
       ['iban_exact', { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: '  a ' }],
       ['iban_exact', { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: 'x'.repeat(501) }],
       ['iban_exact', { fournisseur_id: 'x', iban: IBAN, facture_id: F, reponse: 'Appel' }],
@@ -392,6 +419,65 @@ describe('A15-1 gestes IBAN par la porte (I6)', () => {
     assert.equal(DETAILS_REFUS.facture_introuvable[1], MESSAGE_INTROUVABLE);
   });
 
+  test('A31-3 « L’IBAN est exact » malgré l’avertissement : malgre_alerte true → confirmer_iban_alerte (p_raisons_vues = raisons_alerte, les avertissements montrés) ; absent, null ou false → confirmer_iban de 005, inchangée', async () => {
+    const corps = { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: 'M. Martin au 04 00 00 00 00' };
+    const p = monter();
+    const r = await appeler(p, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true, raisons_alerte: ['verifie_ailleurs', 'cle_fausse'] } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true });
+    const [appel] = p.base.appels();
+    assert.match(appel.sql, /^select \* from public\."confirmer_iban_alerte"\("p_fournisseur_id" => \$1::uuid, "p_iban" => \$2::text, "p_facture_id" => \$3::uuid, "p_moyen" => \$4::text, "p_raisons_vues" => \$5::text\[\], "p_qui" => \$6::text\)$/);
+    assert.deepEqual(appel.valeurs, [FOUR, IBAN, F, 'M. Martin au 04 00 00 00 00', ['verifie_ailleurs', 'cle_fausse'], 'lea@exemple.fr']);
+    // Le drapeau sans liste : une liste vide part (la base garde alors ses deux refus).
+    const s = monter();
+    await appeler(s, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true } });
+    assert.deepEqual(s.base.appels()[0].valeurs[4], []);
+    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+    // Sans le drapeau : l'ancienne fonction, avec ses deux refus (clé fausse, déjà vérifié ailleurs).
+    for (const drapeau of [undefined, null, false]) {
+      const q = monter();
+      const r2 = await appeler(q, 'POST', '/action/iban_exact', { entetes: NAV, corps: drapeau === undefined ? corps : { ...corps, malgre_alerte: drapeau } });
+      assert.equal(r2.statut, 200, String(drapeau));
+      assert.match(q.base.appels()[0].sql, /public\."confirmer_iban"\(/, String(drapeau));
+      assert.ok(!q.base.sqls().some((x) => x.includes('confirmer_iban_alerte') || x.includes('p_raisons_vues')), String(drapeau));
+    }
+    // Un drapeau qui n'est pas un booléen : refusé avant la base.
+    for (const v of ['oui', 1, 'true', {}, []]) {
+      const q = monter();
+      const r3 = await appeler(q, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: v } });
+      assert.equal(r3.statut, 400, JSON.stringify(v));
+      assert.equal(q.base.ouvertures.n, 0);
+    }
+    // La liste des raisons : 1 ou 2 codes connus, distincts ; sinon refusée avant la base.
+    for (const v of [[], ['autre'], ['cle_fausse', 'cle_fausse'], 'cle_fausse', [1], ['cle_fausse', 'verifie_ailleurs', 'cle_fausse']]) {
+      const q = monter();
+      const r5 = await appeler(q, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true, raisons_alerte: v } });
+      assert.equal(r5.statut, 400, JSON.stringify(v));
+      assert.equal(q.base.ouvertures.n, 0);
+    }
+    // Le drapeau n'existe que pour iban_exact : sur iban_faux, clé en trop.
+    const q = monter();
+    const r4 = await appeler(q, 'POST', '/action/iban_faux', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: IBAN, reponse: 'Pas son compte', malgre_alerte: true } });
+    assert.equal(r4.statut, 400);
+  });
+
+  test('A31-3 n8n : « L’IBAN est exact » malgré l’avertissement refusé avant la base ; confirmer_iban_alerte interdite par /rpc ; refus malgre_alerte_refuse traduit', async () => {
+    const p = monter();
+    const r = await appeler(p, 'POST', '/action/iban_exact', { entetes: N8N, corps: { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: 'Appel', malgre_alerte: true } });
+    assert.deepEqual([r.statut, r.json().code], [403, 'personne_obligatoire']);
+    assert.equal(p.base.ouvertures.n, 0);
+    assert.ok(RPC_INTERDITES_N8N.includes('confirmer_iban_alerte'));
+    assert.ok(FONCTIONS_ACHATSBASE.includes('confirmer_iban_alerte') && FONCTIONS_ACHATSBASE.includes('confirmer_iban'));
+    const q = monter();
+    const r2 = await appeler(q, 'POST', '/rest/v1/rpc/confirmer_iban_alerte', { entetes: N8N, corps: { p_fournisseur_id: FOUR } });
+    assert.equal(r2.statut, 403);
+    const base = fausseBase((sql) => { if (sql.includes('confirmer_iban_alerte')) throw erreurPg('malgre_alerte_refuse'); return { rows: [] }; });
+    const b = monter({ base });
+    const r3 = await appeler(b, 'POST', '/action/iban_exact', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: 'Appel', malgre_alerte: true } });
+    assert.deepEqual([r3.statut, r3.json().code, r3.json().message], [409, 'malgre_alerte_refuse', 'Un IBAN suspect ne se vérifie qu’avec « L’IBAN est exact » et l’avertissement accepté.']);
+    assert.ok(!r3.corps.includes('pg'));
+  });
+
   test('K8b (A17) la carte du service traduit cle_metier_figee : « Ce champ ne change plus après sa création. » (409), par une action et par la traduction seule ; jamais la colonne', async () => {
     assert.equal(MESSAGE_CLE_FIGEE, 'Ce champ ne change plus après sa création.');
     assert.deepEqual(DETAILS_REFUS.cle_metier_figee, [409, MESSAGE_CLE_FIGEE]);
@@ -404,6 +490,75 @@ describe('A15-1 gestes IBAN par la porte (I6)', () => {
     assert.deepEqual([r.statut, r.json().code, r.json().message], [409, 'cle_metier_figee', MESSAGE_CLE_FIGEE]);
     assert.ok(!r.corps.includes('designation') && !r.corps.includes('pg'), r.corps);
     assert.ok(base.sqls().includes('rollback'));
+  });
+});
+
+// ─── PR A41 (027) : la case « fournisseur d'essai », Jérôme seul (identité contrôlée côté serveur à chaque appel) ───
+describe('A41-3 la case « fournisseur d’essai » : seul Jérôme, par l’écran', () => {
+  const ID = '00000000-0000-4000-8000-0000000000a1';
+  const JEROME = ['jerome@exemple.fr'];
+  const essai = (valeur = true) => ({ id: ID, champs: { essai: valeur } });
+
+  test('A41-3 Jérôme (voie de l’écran, e-mail vérifié de la liste) coche et décoche : la fonction reçoit { essai } en jsonb', async () => {
+    for (const valeur of [true, false]) {
+      const p = monter({ comptes: ['lea@exemple.fr', 'jerome@exemple.fr'], comptesEssai: JEROME });
+      const r = await appeler(p, 'POST', '/action/modifier_fournisseur', { entetes: { ...NAV, Authorization: 'Bearer jerome' }, corps: essai(valeur) });
+      assert.equal(r.statut, 200, r.corps);
+      const appel = p.base.journal.find((j) => j.sql.includes('"modifier_fournisseur"'));
+      assert.deepEqual([appel.valeurs[1], appel.valeurs.at(-1), p.base.reglages()[4]], [JSON.stringify({ essai: valeur }), 'jerome@exemple.fr', 'ecran']);
+    }
+  });
+
+  test('A41-3 refus 1/4 : un éditeur d’un client (compte autorisé de la maison, pas Jérôme) → 403, base jamais ouverte', async () => {
+    const p = monter({ comptes: ['lea@exemple.fr'], comptesEssai: JEROME });
+    const r = await appeler(p, 'POST', '/action/modifier_fournisseur', { entetes: NAV, corps: essai() });
+    assert.deepEqual([r.statut, r.json().code, r.json().message], [403, 'essai_reserve', MESSAGE_ESSAI_RESERVE]);
+    assert.equal(p.base.ouvertures.n, 0);
+    // Le même éditeur garde le droit de changer le nom (A18 inchangée), mais pas avec la case dans la même demande.
+    assert.equal((await appeler(monter({ comptesEssai: JEROME }), 'POST', '/action/modifier_fournisseur', { entetes: NAV, corps: { id: ID, champs: { nom: 'Nom' } } })).statut, 200);
+    assert.equal((await appeler(monter({ comptesEssai: JEROME }), 'POST', '/action/modifier_fournisseur', { entetes: NAV, corps: { id: ID, champs: { nom: 'Nom', essai: false } } })).statut, 403);
+  });
+
+  test('A41-3 refus 2/4 : un lecteur d’un client → 403, base jamais ouverte', async () => {
+    const p = monter({ comptes: ['lea@exemple.fr', 'lecteur@exemple.fr'], comptesEssai: JEROME });
+    const r = await appeler(p, 'POST', '/action/modifier_fournisseur', { entetes: { ...NAV, Authorization: 'Bearer lecteur' }, corps: essai() });
+    assert.deepEqual([r.statut, r.json().code], [403, 'essai_reserve']);
+    assert.equal(p.base.ouvertures.n, 0);
+  });
+
+  test('A41-3 refus 3/4 : le jeton n8n (clé de la porte) → 403, base jamais ouverte', async () => {
+    const p = monter({ comptesEssai: JEROME });
+    const r = await appeler(p, 'POST', '/action/modifier_fournisseur', { entetes: N8N, corps: essai() });
+    assert.deepEqual([r.statut, r.json().code], [403, 'essai_reserve']);
+    assert.equal(p.base.ouvertures.n, 0);
+  });
+
+  test('A41-3 refus 4/4 : un assistant (Claude, ChatGPT, autre), même connecté avec le compte de Jérôme → refusé avant la base, plafond non consommé', async () => {
+    for (const voie of ['assistant', 'assistant_claude', 'assistant_chatgpt']) {
+      const base = fausseBase();
+      let plafond = 0;
+      const s = creerServiceAchatsBase({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, estCompteAutorise: async () => true, comptesEssai: JEROME });
+      await assert.rejects(s.executer({ voie, email: 'jerome@exemple.fr', avantEcriture: async () => { plafond += 1; } }, { action: 'modifier_fournisseur', ...essai() }), { statut: 403, code: 'essai_reserve' }, voie);
+      assert.deepEqual([base.ouvertures.n, plafond], [0, 0], voie);
+    }
+  });
+
+  test('A41-3 fermé par défaut : sans liste injectée, même Jérôme est refusé ; « essai » doit être un booléen (texte, null, nombre : 400)', async () => {
+    const p = monter({ comptes: ['jerome@exemple.fr'] });
+    assert.equal((await appeler(p, 'POST', '/action/modifier_fournisseur', { entetes: { ...NAV, Authorization: 'Bearer jerome' }, corps: essai() })).statut, 403);
+    for (const v of ['oui', null, 1]) {
+      const q = monter({ comptes: ['jerome@exemple.fr'], comptesEssai: JEROME });
+      const r = await appeler(q, 'POST', '/action/modifier_fournisseur', { entetes: { ...NAV, Authorization: 'Bearer jerome' }, corps: { id: ID, champs: { essai: v } } });
+      assert.equal(r.statut, 400, String(v));
+      assert.equal(q.base.ouvertures.n, 0);
+    }
+    // La base refuse aussi hors de l'écran (027) : son code est traduit.
+    assert.deepEqual([traduireErreurAchats(erreurPg('essai_reserve')).statut, traduireErreurAchats(erreurPg('essai_reserve')).message], [403, MESSAGE_ESSAI_RESERVE]);
+  });
+
+  test('A41-3 functions/src/index.js injecte la liste du compte de Jérôme (COMPTES_BASE) dans le service de la porte', () => {
+    const index = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
+    assert.match(index, /comptesEssai: COMPTES_BASE/);
   });
 });
 
@@ -523,5 +678,483 @@ describe('V5 A18 : les 5 actions par la porte (écran, assistant, n8n)', () => {
     const p = monter({ base });
     const r = await appeler(p, 'POST', '/action/creer_article_reference', { entetes: NAV, corps: { nom: 'Ciment', unite_reference: 'sac' } });
     assert.deepEqual(r.json(), { ok: true });
+  });
+});
+
+// ———————————————————————————————————————————————— PR A1 (29/11/2026) : les derniers gestes des Achats quittent n8n (une porte par action)
+describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier, agence, chantier, articles)', () => {
+  const AGENCE = '00000000-0000-4000-8000-0000000000a1';
+  const CHANTIER = '00000000-0000-4000-8000-0000000000c1';
+  const ARTICLE = '00000000-0000-4000-8000-0000000000d1';
+  const REFERENCE = '00000000-0000-4000-8000-0000000000e1';
+  const ENTREPRISE = '00000000-0000-4000-8000-0000000000f1';
+  const ALERTE = { code: 'iban-nouveau', niveau: 'orange', message: 'IBAN nouveau : appelle le fournisseur.' };
+  // Une base qui rend ce qu'une création rend (ligne d'un ensemble pour creer_agence_et_fournisseur, valeur pour creer_chantier).
+  const baseA1 = () => fausseBase((sql) => {
+    if (sql.includes('"creer_agence_et_fournisseur"')) return { rows: [{ agence_id: AGENCE, entreprise_id: ENTREPRISE, existait: false }] };
+    if (/ as valeur$/.test(sql)) return { rows: [{ valeur: CHANTIER }] };
+    return { rows: [] };
+  });
+  const GESTES = [
+    ['accepter_facture', { facture_id: F, etablissement_id: AGENCE, chantier_id: CHANTIER }, 'decider_facture'],
+    ['accepter_facture', { facture_id: F, etablissement_id: AGENCE, chantier_id: null, alertes: [ALERTE], motif: 'Appel fait au fournisseur.' }, 'decider_facture'],
+    ['refuser_facture', { facture_id: F, motif: 'Doublon d’une facture déjà reçue.' }, 'decider_facture'],
+    ['rouvrir_facture', { facture_id: F, motif: 'Erreur de chantier.' }, 'rouvrir_facture'],
+    ['relier_chantier', { facture_id: F, chantier_id: CHANTIER }, 'relier_facture_chantier'],
+    ['changer_chantier', { facture_id: F, chantier_id: CHANTIER }, 'changer_chantier_facture'],
+    ['creer_agence', { nom_fournisseur: 'Matériaux Essai', siret: '12345678900011' }, 'creer_agence_et_fournisseur'],
+    ['creer_chantier', { nom: 'Maison Essai', statut: 'en_cours', adresse: 'a'.repeat(300), budget_ht: 100, date_debut: '2026-12-01' }, 'creer_chantier'],
+    ['modifier_chantier', { id: CHANTIER, champs: { nom: 'Maison Essai 2', budget_ht: 0, archive: true, client: null } }, 'modifier_chantier'],
+    ['valider_rapprochement', { article_fournisseur_id: ARTICLE, article_reference_id: REFERENCE, coefficient: 0.5 }, 'valider_rapprochement'],
+    ['refuser_suggestion', { article_fournisseur_id: ARTICLE }, 'refuser_suggestion'],
+    ['reprendre_suggestion', { article_fournisseur_id: ARTICLE }, 'reprendre_suggestion'],
+    ['dissocier_rapprochement', { article_fournisseur_id: ARTICLE }, 'dissocier_rapprochement'],
+    ['defaire_groupe', { article_reference_id: REFERENCE, article_fournisseur_ids: [ARTICLE] }, 'defaire_groupe'],
+  ];
+  const appelDe = (base, fonction) => base.journal.find((j) => j.sql.includes(`"${fonction}"`));
+
+  test('A1-1 accepter par l’écran : decider_facture(accepter), qui = e-mail VÉRIFIÉ du jeton, par où = ecran, rôle porte ; alertes et motif transmis', async () => {
+    const p = monter();
+    const r = await appeler(p, 'POST', '/action/accepter_facture', { entetes: NAV, corps: { facture_id: F, etablissement_id: AGENCE, chantier_id: CHANTIER } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true });
+    assert.equal(p.base.sqls()[1], 'set local role porte');
+    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+    const a = appelDe(p.base, 'decider_facture');
+    assert.match(a.sql, /"p_decision" => \$2::text/);
+    assert.deepEqual(a.valeurs, [F, 'accepter', AGENCE, CHANTIER, null, null, 'lea@exemple.fr']);
+    const p2 = monter();
+    const r2 = await appeler(p2, 'POST', '/action/accepter_facture', { entetes: NAV, corps: { facture_id: F, etablissement_id: AGENCE, chantier_id: null, alertes: [ALERTE], motif: 'Appel fait.' } });
+    assert.equal(r2.statut, 200, r2.corps);
+    assert.deepEqual(appelDe(p2.base, 'decider_facture').valeurs, [F, 'accepter', AGENCE, null, 'Appel fait.', JSON.stringify([ALERTE]), 'lea@exemple.fr']);
+    // Motif obligatoire malgré une alerte : la base le dit (phrase de l'écran pour ce geste).
+    const e = traduireErreurAchats(erreurPg('motif_obligatoire'), 'accepter_facture');
+    assert.deepEqual([e.statut, e.code, e.message], [409, 'motif_obligatoire', MESSAGES_MOTIF.accepter_facture[1]]);
+  });
+
+  test('A1-2 refuser par l’écran : motif de 3 à 500 caractères exigé avant la base ; qui = e-mail', async () => {
+    const p = monter();
+    const r = await appeler(p, 'POST', '/action/refuser_facture', { entetes: NAV, corps: { facture_id: F, motif: 'Doublon.' } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(appelDe(p.base, 'decider_facture').valeurs, [F, 'refuser', null, null, 'Doublon.', null, 'lea@exemple.fr']);
+    for (const motif of [undefined, '', '  a ', 'x'.repeat(501), 42]) {
+      const q = monter();
+      const rr = await appeler(q, 'POST', '/action/refuser_facture', { entetes: NAV, corps: { facture_id: F, motif } });
+      assert.equal(rr.statut, 400, String(motif));
+      assert.equal(q.base.ouvertures.n, 0);
+    }
+    const e = traduireErreurAchats(erreurPg('motif_obligatoire'), 'refuser_facture');
+    assert.equal(e.message, MESSAGES_MOTIF.refuser_facture[1]);
+    assert.equal(traduireErreurAchats(erreurPg('motif_obligatoire'), 'rouvrir_facture').message, 'Explique pourquoi tu rouvres la facture (de 3 à 500 caractères).');
+  });
+
+  test('A1-3 refus traduits avec les phrases de n8n : déjà traitée 409, autre espace 404, doublon 409, agence et chantier fermés ; jamais le texte de pg', async () => {
+    const cas = [
+      ['deja_traitee', 409, MESSAGE_DEJA_TRAITEE],
+      ['facture_introuvable', 404, MESSAGE_INTROUVABLE],
+      ['agence_obligatoire', 409, MESSAGES_GESTES.agence_obligatoire[1]],
+      ['agence_inactive', 409, 'Cette agence n’est plus active : choisis une autre agence.'],
+      ['agence_introuvable', 409, 'Cette agence n’existe pas : choisis-en une autre.'],
+      ['chantier_termine', 409, 'Ce chantier est terminé : choisis un autre chantier.'],
+      ['chantier_suspendu', 409, MESSAGES_GESTES.chantier_suspendu[1]],
+      ['chantier_archive', 409, 'Ce chantier est archivé : choisis un autre chantier.'],
+    ];
+    for (const [detail, statut, message] of cas) {
+      const base = fausseBase((sql) => { if (sql.includes('"decider_facture"')) throw erreurPg(detail); return { rows: [] }; });
+      const p = monter({ base });
+      const r = await appeler(p, 'POST', '/action/accepter_facture', { entetes: NAV, corps: { facture_id: F, etablissement_id: AGENCE } });
+      assert.deepEqual([r.statut, r.json().code, r.json().message], [statut, detail, message], detail);
+      assert.ok(!r.corps.includes('1234'), detail);
+      assert.ok(base.sqls().includes('rollback'), detail);
+    }
+    const doublon = Object.assign(new Error('duplicate key value violates unique constraint "factures_identite_fournisseur_numero"'), { code: '23505' });
+    const base = fausseBase((sql) => { if (sql.includes('"decider_facture"')) throw doublon; return { rows: [] }; });
+    const r = await appeler(monter({ base }), 'POST', '/action/accepter_facture', { entetes: NAV, corps: { facture_id: F, etablissement_id: AGENCE } });
+    assert.deepEqual([r.statut, r.json().code, r.json().message], [409, 'doublon_deja_acceptee', MESSAGE_DOUBLON_ACCEPTEE]);
+    assert.ok(!r.corps.includes('factures_identite'));
+    // Les phrases des autres gestes : celles de n8n ; relier garde sa phrase propre.
+    assert.equal(traduireErreurAchats(erreurPg('chantier_introuvable'), 'relier_chantier').message, 'Ce chantier est introuvable.');
+    assert.equal(traduireErreurAchats(erreurPg('chantier_introuvable'), 'accepter_facture').message, 'Ce chantier n’existe pas : choisis un autre chantier.');
+    assert.equal(traduireErreurAchats(erreurPg('reference_introuvable'), 'reprendre_suggestion').statut, 409);
+    assert.equal(traduireErreurAchats(erreurPg('reference_introuvable'), 'renommer_reference').message, MESSAGES_FICHES.reference_introuvable[1], 'A18 garde sa phrase');
+    assert.equal(traduireErreurAchats(erreurPg('agence_introuvable'), 'modifier_agence').message, MESSAGES_FICHES.agence_introuvable[1], 'A18 garde sa phrase');
+    for (const [code, [statut]] of Object.entries(MESSAGES_GESTES)) assert.ok([400, 409].includes(statut), code);
+  });
+
+  test('A1-4 les 9 autres gestes écrits par la porte (qui, par où) ; creer_agence rend agence_id, fournisseur_id, existait ; creer_chantier rend chantier_id', async () => {
+    for (const [action, corps, fonction] of GESTES) {
+      const p = monter({ base: baseA1() });
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      assert.equal(r.statut, 200, `${action} ${r.corps}`);
+      const a = appelDe(p.base, fonction);
+      assert.ok(a, `${action} → ${fonction}`);
+      assert.equal(a.valeurs.at(-1), 'lea@exemple.fr', `${action} : p_qui = e-mail vérifié`);
+      assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran'], action);
+      if (action === 'creer_agence') assert.deepEqual(r.json(), { ok: true, agence_id: AGENCE, fournisseur_id: ENTREPRISE, existait: false });
+      else if (action === 'creer_chantier') assert.deepEqual(r.json(), { ok: true, chantier_id: CHANTIER });
+      else assert.deepEqual(r.json(), { ok: true }, action);
+    }
+    // Les valeurs mal formées sont refusées AVANT la base.
+    const mauvais = [
+      ['accepter_facture', { facture_id: F }],
+      ['accepter_facture', { facture_id: F, etablissement_id: AGENCE, alertes: [{ code: 'x', niveau: 'vert', message: 'm' }] }],
+      ['accepter_facture', { facture_id: F, etablissement_id: AGENCE, alertes: [{ ...ALERTE, en_trop: 1 }] }],
+      ['accepter_facture', { facture_id: F, etablissement_id: AGENCE, alertes: Array.from({ length: 21 }, () => ALERTE) }],
+      ['accepter_facture', { facture_id: F, etablissement_id: AGENCE, decision: 'refuser' }],
+      ['refuser_facture', { facture_id: F, motif: 'Doublon.', qui: 'pirate@exemple.test' }],
+      ['creer_chantier', { nom: 'X', adresse: 'a'.repeat(301) }],
+      ['creer_chantier', { nom: 'X', date_debut: '2026-02-31' }],
+      ['creer_chantier', { nom: 'X', budget_ht: '100' }],
+      ['modifier_chantier', { id: CHANTIER, champs: {} }],
+      ['modifier_chantier', { id: CHANTIER, champs: { nom: { a: 1 } } }],
+      ['valider_rapprochement', { article_fournisseur_id: ARTICLE, article_reference_id: REFERENCE, coefficient: '1' }],
+      ['valider_rapprochement', { article_fournisseur_id: ARTICLE, article_reference_id: REFERENCE, coefficient: 0 }],
+      ['valider_rapprochement', { article_fournisseur_id: ARTICLE, article_reference_id: REFERENCE, coefficient: 1e7 }],
+      ['creer_agence', { nom_fournisseur: 'x'.repeat(201) }],
+    ];
+    for (const [action, corps] of mauvais) {
+      const p = monter();
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      assert.equal(r.statut, 400, `${action} ${JSON.stringify(corps)}`);
+      assert.equal(p.base.ouvertures.n, 0, action);
+    }
+    // Clé étrangère absente (23503) pour un rapprochement : le code que n8n rendait ; refus sans code de creer_agence_et_fournisseur : agence_non_creee.
+    const fk = Object.assign(new Error('insert or update violates foreign key constraint "x"'), { code: '23503' });
+    const e1 = traduireErreurAchats(fk, 'valider_rapprochement');
+    assert.deepEqual([e1.statut, e1.code, e1.message], [409, 'article_introuvable', MESSAGE_ARTICLE_INTROUVABLE]);
+    assert.equal(traduireErreurAchats(fk, 'archiver_facture').statut, 500, 'pas de clé étrangère déclarée : message général');
+    const e2 = traduireErreurAchats(erreurPg(undefined, 'Siret invalide'), 'creer_agence');
+    assert.deepEqual([e2.statut, e2.code, e2.message], [409, 'agence_non_creee', MESSAGE_AGENCE_NON_CREEE]);
+    assert.equal(traduireErreurAchats(erreurPg(undefined), 'creer_chantier').code, 'refus_base');
+    // Une création qui rend une ligne mal formée ne rend que ce qui a la bonne forme.
+    const bizarre = fausseBase((sql) => (sql.includes('"creer_agence_et_fournisseur"') ? { rows: [{ agence_id: 'pas-un-uuid', entreprise_id: ENTREPRISE, existait: 'oui' }] } : { rows: [] }));
+    const r = await appeler(monter({ base: bizarre }), 'POST', '/action/creer_agence', { entetes: NAV, corps: { nom_fournisseur: 'Essai' } });
+    assert.deepEqual(r.json(), { ok: true, fournisseur_id: ENTREPRISE });
+  });
+
+  test('A1-6 n8n par /action : les gestes d’une personne refusés 403 avant la base ; créer et modifier un chantier, créer une agence acceptés, signés n8n', async () => {
+    const personnes = ['accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe'];
+    for (const [action, corps] of GESTES) {
+      const p = monter({ base: baseA1() });
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: N8N, corps });
+      if (personnes.includes(action)) {
+        assert.deepEqual([r.statut, r.json().code], [403, 'personne_obligatoire'], action);
+        assert.equal(p.base.ouvertures.n, 0, action);
+      } else {
+        assert.equal(r.statut, 200, `${action} ${r.corps}`);
+        assert.equal(p.base.sqls()[1], 'set local role robot_reflets');
+        assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['n8n', 'n8n'], action);
+      }
+    }
+  });
+
+  test('A40-5 modifier_chantier : un `code` dans les champs est refusé AVANT la base (409, phrase claire), par l’écran comme par n8n ; un refus de la base (cle_metier_figee) dit la même phrase', async () => {
+    assert.equal(MESSAGE_CODE_CHANTIER_FIGE, 'Le code d’un chantier ne change jamais : il est donné à sa création.');
+    for (const [entetes, champs] of [[NAV, { code: 'CH-0099' }], [NAV, { nom: 'Maison Essai 2', code: 'CH-0001' }], [NAV, { code: null }], [N8N, { code: 'CH-0099' }]]) {
+      const p = monter({ base: baseA1() });
+      const r = await appeler(p, 'POST', '/action/modifier_chantier', { entetes, corps: { id: CHANTIER, champs } });
+      assert.deepEqual([r.statut, r.json().code, r.json().message], [409, 'chantier_code_fige', MESSAGE_CODE_CHANTIER_FIGE], JSON.stringify(champs));
+      assert.equal(p.base.ouvertures.n, 0, 'la base n’est pas ouverte');
+    }
+    // Sans code, la modification passe comme avant.
+    const ok = await appeler(monter({ base: baseA1() }), 'POST', '/action/modifier_chantier', { entetes: NAV, corps: { id: CHANTIER, champs: { nom: 'Maison Essai 2' } } });
+    assert.equal(ok.statut, 200, ok.corps);
+    // La base refuse aussi (migration 025, déclencheur ac_cle_metier) : même phrase pour ce geste ; les autres gestes gardent la phrase générale.
+    const e = traduireErreurAchats(erreurPg('cle_metier_figee'), 'modifier_chantier');
+    assert.deepEqual([e.statut, e.code, e.message], [409, 'cle_metier_figee', MESSAGE_CODE_CHANTIER_FIGE]);
+    assert.equal(traduireErreurAchats(erreurPg('cle_metier_figee'), 'modifier_agence').message, 'Ce champ ne change plus après sa création.');
+  });
+
+  test('A1-10 aucune fonction des actions n’est permise à n8n en direct ; decider_facture et personne_id interdites à n8n par /rpc', async () => {
+    for (const f of FONCTIONS_ACHATSBASE) assert.ok(!RPC_PERMISES_N8N.includes(f), f);
+    assert.ok(FONCTIONS_ACHATSBASE.includes('decider_facture'));
+    for (const f of ['decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'defaire_groupe']) {
+      assert.ok(RPC_INTERDITES_N8N.includes(f), f);
+      const p = monter();
+      const r = await appeler(p, 'POST', `/rest/v1/rpc/${f}`, { entetes: N8N, corps: {} });
+      assert.equal(r.statut, 403, f);
+      assert.equal(p.base.ouvertures.n, 0, f);
+    }
+  });
+
+  test('A32-2 changer_chantier par l’écran : changer_chantier_facture(facture, nouveau chantier, qui = e-mail vérifié), par où = ecran, rôle porte', async () => {
+    const p = monter();
+    const r = await appeler(p, 'POST', '/action/changer_chantier', { entetes: NAV, corps: { facture_id: F, chantier_id: CHANTIER } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true });
+    assert.equal(p.base.sqls()[1], 'set local role porte');
+    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+    assert.deepEqual(appelDe(p.base, 'changer_chantier_facture').valeurs, [F, CHANTIER, 'lea@exemple.fr']);
+    assert.ok(!appelDe(p.base, 'decider_facture') && !appelDe(p.base, 'rouvrir_facture'), 'A32-2 : la décision n’est pas touchée');
+  });
+
+  test('A32-4 changer_chantier : demande mal formée refusée avant la base ; n8n refusé ; refus de la base traduits (facture non reliée, même chantier, chantier inconnu…)', async () => {
+    for (const corps of [{ facture_id: F }, { chantier_id: CHANTIER }, { facture_id: F, chantier_id: 'x' }, { facture_id: F, chantier_id: null },
+      { facture_id: F, chantier_id: CHANTIER, qui: 'pirate@exemple.test' }]) {
+      const p = monter();
+      const r = await appeler(p, 'POST', '/action/changer_chantier', { entetes: NAV, corps });
+      assert.equal(r.statut, 400, JSON.stringify(corps));
+      assert.equal(p.base.ouvertures.n, 0);
+    }
+    const n = monter();
+    const rn = await appeler(n, 'POST', '/action/changer_chantier', { entetes: N8N, corps: { facture_id: F, chantier_id: CHANTIER } });
+    assert.deepEqual([rn.statut, rn.json().code], [403, 'personne_obligatoire']);
+    assert.equal(n.base.ouvertures.n, 0);
+    assert.ok(RPC_INTERDITES_N8N.includes('changer_chantier_facture'), 'A32 : jamais par n8n en direct');
+    const cas = [
+      ['facture_sans_chantier', 409, MESSAGES_GESTES.facture_sans_chantier[1]],
+      ['meme_chantier', 409, MESSAGES_GESTES.meme_chantier[1]],
+      ['chantier_introuvable', 409, 'Ce chantier est introuvable.'],
+      ['chantier_termine', 409, MESSAGES_GESTES.chantier_termine[1]],
+      ['chantier_suspendu', 409, MESSAGES_GESTES.chantier_suspendu[1]],
+      ['chantier_archive', 409, MESSAGES_GESTES.chantier_archive[1]],
+      ['liaison_facture_non_acceptee', 409, 'Seule une facture acceptée change de chantier.'],
+      ['liaison_facture_archivee', 409, 'Cette facture est archivée : sors-la d’abord des archives pour changer son chantier.'],
+      ['facture_introuvable', 404, MESSAGE_INTROUVABLE],
+    ];
+    for (const [detail, statut, message] of cas) {
+      const base = fausseBase((sql) => { if (sql.includes('"changer_chantier_facture"')) throw erreurPg(detail); return { rows: [] }; });
+      const p = monter({ base });
+      const r = await appeler(p, 'POST', '/action/changer_chantier', { entetes: NAV, corps: { facture_id: F, chantier_id: CHANTIER } });
+      assert.deepEqual([r.statut, r.json().code, r.json().message], [statut, detail, message], detail);
+      assert.ok(base.sqls().includes('rollback'), detail);
+    }
+  });
+
+  test('A43b-1 défaire le groupe par la porte : UN appel defaire_groupe(référence, articles vus, qui vérifié) ; refus traduits ; n8n refusé avant la base', async () => {
+    const ARTICLE2 = '00000000-0000-4000-8000-0000000000d2';
+    const p = monter({ base: baseA1() });
+    const r = await appeler(p, 'POST', '/action/defaire_groupe', { entetes: NAV, corps: { article_reference_id: REFERENCE, article_fournisseur_ids: [ARTICLE, ARTICLE2] } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true });
+    const appelsSql = p.base.journal.filter((j) => j.sql.includes('"defaire_groupe"') || j.sql.includes('"dissocier_rapprochement"'));
+    assert.equal(appelsSql.length, 1, 'un seul appel à la base');
+    assert.deepEqual(appelsSql[0].valeurs, [REFERENCE, [ARTICLE, ARTICLE2], 'lea@exemple.fr']);
+    assert.match(appelsSql[0].sql, /"p_article_fournisseur_ids" => \$2::uuid\[\]/);
+    assert.equal(p.base.sqls()[1], 'set local role porte');
+    // Demande mal formée : refusée avant la base (clé inconnue, identifiant d'article au lieu de la référence, pas un uuid).
+    for (const corps of [{}, { article_reference_id: 'pas-un-uuid', article_fournisseur_ids: [ARTICLE] }, { article_fournisseur_id: ARTICLE },
+      { article_reference_id: REFERENCE, article_fournisseur_ids: [ARTICLE], qui: 'pirate@exemple.fr' },
+      { article_reference_id: REFERENCE }, { article_reference_id: REFERENCE, article_fournisseur_ids: [] }, { article_reference_id: REFERENCE, article_fournisseur_ids: [ARTICLE, ARTICLE] },
+      { article_reference_id: REFERENCE, article_fournisseur_ids: ['x'] }, { article_reference_id: REFERENCE, article_fournisseur_ids: ARTICLE },
+      { article_reference_id: REFERENCE, article_fournisseur_ids: Array.from({ length: 201 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`) }]) {
+      const q = monter();
+      assert.equal((await appeler(q, 'POST', '/action/defaire_groupe', { entetes: NAV, corps })).statut, 400, JSON.stringify(corps));
+      assert.equal(q.base.ouvertures.n, 0);
+    }
+    // Les refus de la base : mêmes phrases que la dissociation d'un article.
+    const relire = traduireErreurAchats(erreurPg('groupe_a_relire'), 'defaire_groupe');
+    assert.deepEqual([relire.statut, relire.code, relire.message], [409, 'groupe_a_relire', 'Le groupe a changé depuis l’ouverture de la fenêtre. Rouvre-le pour voir ses articles à jour.']);
+    assert.doesNotMatch(relire.message, /Annuler/i);
+    for (const code of ['rapprochement_introuvable', 'rapprochement_non_valide', 'qui_obligatoire']) {
+      const e = traduireErreurAchats(erreurPg(code), 'defaire_groupe');
+      assert.equal(e.code, code);
+      assert.ok(!e.message.includes('secrète'));
+    }
+  });
+
+  test('A43b-2 dissocier un article d’un groupe de 2 : code groupe_un_seul_article, phrase simple qui renvoie à « défaire le groupe », jamais « Annuler »', () => {
+    const e = traduireErreurAchats(erreurPg('groupe_un_seul_article'), 'dissocier_rapprochement');
+    assert.deepEqual([e.statut, e.code], [409, 'groupe_un_seul_article']);
+    assert.equal(e.message, MESSAGES_GESTES.groupe_un_seul_article[1]);
+    assert.match(e.message, /défais tout le groupe/);
+    assert.match(e.message, /« Oui, défaire le groupe »/);
+    assert.doesNotMatch(e.message, /Annuler/i);
+  });
+
+  test('A1-14 journal : action, statut, code, durée ; ni e-mail, ni identifiant, ni motif, ni texte de pg', async () => {
+    const evenements = [];
+    for (const [action, corps, fonction] of GESTES) {
+      const base = fausseBase((sql) => { if (sql.includes(`"${fonction}"`)) throw erreurPg('deja_traitee'); return { rows: [] }; });
+      const p = monter({ base });
+      await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      evenements.push(...p.evenementsService, ...p.evenements);
+    }
+    const lignes = evenements.filter((e) => e.action !== undefined && e.dureeMs !== undefined).map(ligneDeJournalAchatsBase).join('\n') + JSON.stringify(evenements);
+    assert.ok(evenements.length >= GESTES.length);
+    for (const interdit of ['exemple.fr', F, '00000000', 'Doublon', 'Erreur de chantier', 'Appel fait', 'Matériaux', 'Maison Essai', '1234', 'secrète']) {
+      assert.ok(!lignes.includes(interdit), `${interdit} dans le journal`);
+    }
+    assert.match(lignes, /deja_traitee/);
+  });
+});
+
+describe('A48 A49 saisir un IBAN à la main, créer un fournisseur avant sa première facture (028)', () => {
+  // IBAN et SIREN d'essai inventés (banque 199xx) : aucune donnée réelle.
+  const IBAN_SAISI = 'FR7619901000010000000000113';
+  const SAISIE = '00000000-0000-4000-8000-00000000a481';
+  const NOUVEAU = '00000000-0000-4000-8000-00000000a491';
+  const AGENCE_N = '00000000-0000-4000-8000-00000000a492';
+  const EXISTANT = '00000000-0000-4000-8000-00000000a493';
+  const appelDe = (base, fonction) => base.journal.find((j) => j.sql.includes(`"${fonction}"`));
+  const baseQuiRend = (fonction, ligne) => fausseBase((sql) => (sql.includes(`"${fonction}"`) ? { rows: [ligne] } : { rows: [] }));
+  const baseQuiRefuse = (fonction, detail, hint) => fausseBase((sql) => {
+    if (sql.includes(`"${fonction}"`)) throw Object.assign(erreurPg(detail), hint ? { hint } : {});
+    return { rows: [] };
+  });
+
+  test('A48-2 saisir_iban : écran → saisir_iban(fournisseur, IBAN, qui = e-mail vérifié), par où = ecran ; rend saisie_id, existait et l’état « à vérifier »', async () => {
+    const p = monter({ base: baseQuiRend('saisir_iban', { saisie_id: SAISIE, existait: false, etat: 'a_verifier' }) });
+    const r = await appeler(p, 'POST', '/action/saisir_iban', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: IBAN_SAISI } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true, saisie_id: SAISIE, existait: false, etat: 'a_verifier' });
+    const a = appelDe(p.base, 'saisir_iban');
+    assert.deepEqual(a.valeurs.slice(0, 3), [FOUR, IBAN_SAISI, 'lea@exemple.fr']);
+    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+  });
+
+  test('A48-2 saisir_iban : « déjà vérifié pour un autre fournisseur » rend l’état « suspect » ; un état inconnu n’est pas rendu', async () => {
+    const p = monter({ base: baseQuiRend('saisir_iban', { saisie_id: SAISIE, existait: false, etat: 'suspect' }) });
+    const r = await appeler(p, 'POST', '/action/saisir_iban', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: IBAN_SAISI } });
+    assert.equal(r.json().etat, 'suspect');
+    const p2 = monter({ base: baseQuiRend('saisir_iban', { saisie_id: SAISIE, existait: true, etat: 'pirate' }) });
+    const r2 = await appeler(p2, 'POST', '/action/saisir_iban', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: IBAN_SAISI } });
+    assert.deepEqual(r2.json(), { ok: true, saisie_id: SAISIE, existait: true });
+  });
+
+  test('A48-2 saisir_iban : mauvaise clé refusée (400, « vérifie-le chiffre par chiffre ») ; IBAN déclaré faux refusé (409) ; demande mal formée refusée avant la base', async () => {
+    const p = monter({ base: baseQuiRefuse('saisir_iban', 'iban_invalide') });
+    const r = await appeler(p, 'POST', '/action/saisir_iban', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: 'FR7619901000010000000000114' } });
+    assert.equal(r.statut, 400);
+    assert.equal(r.json().code, 'iban_invalide');
+    assert.match(r.json().message, /chiffre par chiffre/);
+    const p2 = monter({ base: baseQuiRefuse('saisir_iban', 'iban_declare_faux') });
+    const r2 = await appeler(p2, 'POST', '/action/saisir_iban', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: IBAN_SAISI } });
+    assert.deepEqual([r2.statut, r2.json().code], [409, 'iban_declare_faux']);
+    for (const corps of [{ fournisseur_id: 'x', iban: IBAN_SAISI }, { fournisseur_id: FOUR }, { fournisseur_id: FOUR, iban: IBAN_SAISI, qui: 'pirate@exemple.test' }, { fournisseur_id: FOUR, iban: IBAN_SAISI, etat: 'verifie' }]) {
+      const p3 = monter();
+      const r3 = await appeler(p3, 'POST', '/action/saisir_iban', { entetes: NAV, corps });
+      assert.equal(r3.statut, 400, JSON.stringify(corps));
+      assert.equal(p3.base.ouvertures.n, 0);
+    }
+  });
+
+  test('A48-2 A49-5 n8n : saisir_iban, creer_fournisseur et chercher_entreprise refusés AVANT la base (« Ce geste demande une personne. ») ; les fonctions refusées par /rpc', async () => {
+    const gestes = [
+      ['saisir_iban', { fournisseur_id: FOUR, iban: IBAN_SAISI }],
+      ['creer_fournisseur', { siren: '123456782', nom: 'Essai' }],
+      ['chercher_entreprise', { numero: '123456782' }],
+    ];
+    for (const [action, corps] of gestes) {
+      const p = monter();
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: N8N, corps });
+      assert.deepEqual([r.statut, r.json().code], [403, 'personne_obligatoire'], action);
+      assert.equal(p.base.ouvertures.n, 0, action);
+    }
+    for (const f of ['saisir_iban', 'creer_fournisseur', 'enregistrer_iban_saisi']) {
+      assert.ok(RPC_INTERDITES_N8N.includes(f), f);
+      assert.ok(!RPC_PERMISES_N8N.includes(f), f);
+      const p = monter();
+      const r = await appeler(p, 'POST', `/rest/v1/rpc/${f}`, { entetes: N8N, corps: {} });
+      assert.equal(r.statut, 403, f);
+    }
+    assert.ok(FONCTIONS_ACHATSBASE.includes('saisir_iban') && FONCTIONS_ACHATSBASE.includes('creer_fournisseur'));
+    assert.ok(!FONCTIONS_ACHATSBASE.includes(undefined), 'chercher_entreprise n’appelle aucune fonction de la base');
+  });
+
+  test('A48-3 « L’IBAN est exact » sans facture : p_facture_id = null (la base n’accepte que pour un IBAN saisi à la main) ; refus facture_obligatoire traduit', async () => {
+    const p = monter({ base: baseQuiRend('confirmer_iban', { iban_id: VERIF, existait: false }) });
+    const r = await appeler(p, 'POST', '/action/iban_exact', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: IBAN_SAISI, reponse: 'Appel au numéro de son site' } });
+    assert.equal(r.statut, 200, r.corps);
+    const a = appelDe(p.base, 'confirmer_iban');
+    assert.deepEqual(a.valeurs.slice(0, 4), [FOUR, IBAN_SAISI, null, 'Appel au numéro de son site']);
+    const p2 = monter({ base: baseQuiRefuse('confirmer_iban', 'facture_obligatoire') });
+    const r2 = await appeler(p2, 'POST', '/action/iban_exact', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: IBAN_SAISI, reponse: 'Appel' } });
+    assert.deepEqual([r2.statut, r2.json().code, r2.json().message], [409, 'facture_obligatoire', MESSAGES_IBAN.facture_obligatoire[1]]);
+  });
+
+  test('A49-3 creer_fournisseur : case cochée → verifie_au_telephone vrai, IBAN « vérifié » ; rend fournisseur_id, agence_id, saisie_id, etat_iban', async () => {
+    const p = monter({ base: baseQuiRend('creer_fournisseur', { fournisseur_id: NOUVEAU, agence_id: AGENCE_N, saisie_id: SAISIE, etat_iban: 'verifie' }) });
+    const corps = { siren: '123 456 782', nom: 'Matériaux Essai', ville: 'Ville-Essai', email: 'compta@exemple.test', iban: IBAN_SAISI, verifie_au_telephone: true };
+    const r = await appeler(p, 'POST', '/action/creer_fournisseur', { entetes: NAV, corps });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true, fournisseur_id: NOUVEAU, agence_id: AGENCE_N, saisie_id: SAISIE, etat_iban: 'verifie' });
+    const a = appelDe(p.base, 'creer_fournisseur');
+    assert.deepEqual(a.valeurs.slice(0, 7), ['123 456 782', 'Matériaux Essai', 'Ville-Essai', 'compta@exemple.test', IBAN_SAISI, true, 'lea@exemple.fr']);
+    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+  });
+
+  test('A49-3 creer_fournisseur : case décochée → faux, IBAN « à vérifier » ; facultatifs absents → null ; sans IBAN, pas d’état', async () => {
+    const p = monter({ base: baseQuiRend('creer_fournisseur', { fournisseur_id: NOUVEAU, agence_id: AGENCE_N, saisie_id: SAISIE, etat_iban: 'a_verifier' }) });
+    const r = await appeler(p, 'POST', '/action/creer_fournisseur', { entetes: NAV, corps: { siren: '123456782', nom: 'Essai', iban: IBAN_SAISI } });
+    assert.equal(r.json().etat_iban, 'a_verifier');
+    assert.deepEqual(appelDe(p.base, 'creer_fournisseur').valeurs.slice(0, 7), ['123456782', 'Essai', null, null, IBAN_SAISI, false, 'lea@exemple.fr']);
+    const p2 = monter({ base: baseQuiRend('creer_fournisseur', { fournisseur_id: NOUVEAU, agence_id: AGENCE_N, saisie_id: null, etat_iban: null }) });
+    const r2 = await appeler(p2, 'POST', '/action/creer_fournisseur', { entetes: NAV, corps: { siren: '123456782', nom: 'Essai' } });
+    assert.deepEqual(r2.json(), { ok: true, fournisseur_id: NOUVEAU, agence_id: AGENCE_N });
+  });
+
+  test('A49-3 creer_fournisseur : SIREN en double refusé 409 avec l’identifiant de la fiche existante ; un « hint » qui n’est pas un uuid n’est pas rendu', async () => {
+    const p = monter({ base: baseQuiRefuse('creer_fournisseur', 'fournisseur_existe', EXISTANT) });
+    const r = await appeler(p, 'POST', '/action/creer_fournisseur', { entetes: NAV, corps: { siren: '123456782', nom: 'Essai' } });
+    assert.equal(r.statut, 409);
+    assert.deepEqual([r.json().code, r.json().message, r.json().details], ['fournisseur_existe', MESSAGE_FOURNISSEUR_EXISTE, EXISTANT]);
+    const p2 = monter({ base: baseQuiRefuse('creer_fournisseur', 'fournisseur_existe', 'texte interne') });
+    const r2 = await appeler(p2, 'POST', '/action/creer_fournisseur', { entetes: NAV, corps: { siren: '123456782', nom: 'Essai' } });
+    assert.equal(r2.json().details, null);
+  });
+
+  test('A49-3 creer_fournisseur : refus de la base traduits (SIRET, SIREN, IBAN, case sans IBAN) ; demande mal formée refusée avant la base', async () => {
+    const cas = [['siret_invalide', 400, /SIRET/], ['siren_invalide', 400, /SIREN/], ['siren_obligatoire', 400, /SIREN/], ['iban_invalide', 400, /chiffre par chiffre/], ['verification_sans_iban', 400, /IBAN/]];
+    for (const [detail, statut, motif] of cas) {
+      const p = monter({ base: baseQuiRefuse('creer_fournisseur', detail) });
+      const r = await appeler(p, 'POST', '/action/creer_fournisseur', { entetes: NAV, corps: { siren: '123456782', nom: 'Essai', verifie_au_telephone: true } });
+      assert.deepEqual([r.statut, r.json().code], [statut, detail], detail);
+      assert.match(r.json().message, motif, detail);
+    }
+    assert.deepEqual(Object.keys(MESSAGES_CREATION).sort(), ['fournisseur_existe', 'siren_invalide', 'siren_obligatoire', 'verification_sans_iban']);
+    const mauvais = [
+      { nom: 'Essai' }, { siren: '123456782' }, { siren: '', nom: 'Essai' }, { siren: '123456782', nom: 'x'.repeat(201) },
+      { siren: '123456782', nom: 'Essai', verifie_au_telephone: 'oui' }, { siren: '123456782', nom: 'Essai', iban: 42 },
+      { siren: '123456782', nom: 'Essai', email: 'a'.repeat(301) }, { siren: '123456782', nom: 'Essai', qui: 'pirate@exemple.test' },
+    ];
+    for (const corps of mauvais) {
+      const p = monter();
+      const r = await appeler(p, 'POST', '/action/creer_fournisseur', { entetes: NAV, corps });
+      assert.equal(r.statut, 400, JSON.stringify(corps));
+      assert.equal(p.base.ouvertures.n, 0);
+    }
+  });
+
+  test('A49-2 chercher_entreprise : nom et ville de l’annuaire sans ouvrir la base ; annuaire absent, en panne ou bizarre → disponible faux (rien ne bloque)', async () => {
+    const vus = [];
+    const p = monter({ chercherEntreprise: async (n) => { vus.push(n); return { disponible: true, trouve: true, nom: 'MATERIAUX ESSAI', ville: 'VILLE-ESSAI', actif: true, en_trop: 'x' }; } });
+    const r = await appeler(p, 'POST', '/action/chercher_entreprise', { entetes: NAV, corps: { numero: '123 456 782' } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true, disponible: true, trouve: true, nom: 'MATERIAUX ESSAI', ville: 'VILLE-ESSAI', actif: true });
+    assert.deepEqual(vus, ['123456782']);
+    assert.equal(p.base.ouvertures.n, 0);
+    for (const chercher of [null, async () => { throw new Error('panne'); }, async () => 'bizarre']) {
+      const p2 = monter({ chercherEntreprise: chercher });
+      const r2 = await appeler(p2, 'POST', '/action/chercher_entreprise', { entetes: NAV, corps: { numero: '12345678200011' } });
+      assert.deepEqual(r2.json(), { ok: true, disponible: false });
+    }
+    const p3 = monter();
+    const r3 = await appeler(p3, 'POST', '/action/chercher_entreprise', { entetes: NAV, corps: { numero: '1234' } });
+    assert.equal(r3.statut, 400);
+    assert.deepEqual(reponseAnnuaire({ disponible: true, trouve: false }), { ok: true, disponible: true, trouve: false });
+    assert.deepEqual(reponseAnnuaire({ disponible: true, trouve: true, nom: 'x'.repeat(201), ville: 3, actif: 'oui' }), { ok: true, disponible: true, trouve: true, nom: null, ville: null, actif: null });
+  });
+
+  test('A49-2 annuaire : lecture de la réponse (siège ou établissement du SIRET, état) ; appel GET au bon endroit ; panne, lenteur ou numéro mal formé → disponible faux', async () => {
+    const corps = { results: [{ siren: '123456782', nom_complet: 'MATERIAUX ESSAI', etat_administratif: 'A', siege: { libelle_commune: 'VILLE-SIEGE' },
+      matching_etablissements: [{ siret: '12345678200029', libelle_commune: 'VILLE-AGENCE', etat_administratif: 'F' }] }] };
+    assert.deepEqual(lireReponseAnnuaire('123456782', corps), { disponible: true, trouve: true, nom: 'MATERIAUX ESSAI', ville: 'VILLE-SIEGE', actif: true });
+    assert.deepEqual(lireReponseAnnuaire('12345678200029', corps), { disponible: true, trouve: true, nom: 'MATERIAUX ESSAI', ville: 'VILLE-AGENCE', actif: false });
+    assert.deepEqual(lireReponseAnnuaire('999999999', corps), { disponible: true, trouve: false });
+    assert.deepEqual(lireReponseAnnuaire('123456782', { autre: 1 }), { disponible: false });
+    const adresses = [];
+    const bon = creerChercheurEntreprise({ fetchImpl: async (url, o) => { adresses.push([url, o.method]); return { ok: true, json: async () => corps }; } });
+    assert.equal((await bon('123456782')).nom, 'MATERIAUX ESSAI');
+    assert.ok(adresses[0][0].startsWith(`${ADRESSE_ANNUAIRE}?q=123456782`));
+    assert.equal(adresses[0][1], 'GET');
+    assert.deepEqual(await bon('12'), { disponible: false });
+    assert.equal(adresses.length, 1, 'numéro mal formé : aucun appel');
+    const panne = creerChercheurEntreprise({ fetchImpl: async () => { throw new Error('réseau'); } });
+    assert.deepEqual(await panne('123456782'), { disponible: false });
+    const erreur = creerChercheurEntreprise({ fetchImpl: async () => ({ ok: false, json: async () => corps }) });
+    assert.deepEqual(await erreur('123456782'), { disponible: false });
+    const lent = creerChercheurEntreprise({ delaiMs: 20, fetchImpl: (url, o) => new Promise((_, rejeter) => o.signal.addEventListener('abort', () => rejeter(new Error('arrêt')))) });
+    assert.deepEqual(await lent('123456782'), { disponible: false });
   });
 });
