@@ -281,7 +281,7 @@ describe('refuser ou valider un groupe : plusieurs appels successifs, une seule 
     expect(journal).toEqual(['début a1', 'fin a1', 'début a2', 'fin a2', 'début a3', 'fin a3'])
     expect(r).toEqual({ faits: ['a1', 'a2', 'a3'], echecs: [], nonTentes: [] })
     expect(messageRefusGroupe(r)).toBeNull()
-    expect(texteRefusAnnulable(r.faits.length)).toBe('3 suggestions refusées : les articles sont libres.') // A57
+    expect(texteRefusAnnulable(r.faits.length)).toBe('3 suggestions refusées : l’IA ne les proposera plus.') // A57, texte changé par 040 (réponse de Jérôme du 30/11)
     expect(texteRefusAnnulable(1)).toBe(TEXTE_REFUS_ANNULABLE)
   })
   it('G14 : « Annuler » rappelle la reprise pour CHAQUE ligne refusée, même si l’une échoue ; le message dit ce qui est revenu et ce qui reste', async () => {

@@ -5,7 +5,7 @@
  * Les écritures passent par la porte (une action `valider_rapprochement` par article) : voir ecran-association.js.
  */
 import {
-  coefficientFr, ETATS, etatsConnus, verifierCoefficient,
+  coefficientFr, ETATS, etatsConnus, ligneRefus, texteRefusePar, verifierCoefficient,
 } from './logique.js'
 
 // ------------------------------------------------------------------ pastille de chaque ligne
@@ -59,12 +59,32 @@ export function pastillesReference({ nom, nbValides, nbSuggeres = 0, estSuggesti
     infobulle: `${nbSuggeres} suggestion${nbSuggeres > 1 ? 's' : ''} de l’IA à valider pour « ${nom} »` }]
 }
 
+/** 040 : badge gris discret de la pastille « Refusé par … ». */
+export const BADGE_REFUS = 'badge-refus'
+/**
+ * 040 : la pastille d'un article LIBRE qui a au moins un refus en cours (sa paire avec un article interne) : le texte du refus le plus récent
+ * (« Refusé par toi », « Refusé par <prénom> », « Refusé par l'assistant ») ; l'infobulle donne une ligne par refus, le plus récent d'abord.
+ * `refus` : { parArticle: Map (refusParArticle), moi, membres, references } ; null ou aucun refus pour cet article : null.
+ */
+export function pastilleRefus(articleId, refus) {
+  const liste = refus?.parArticle?.get(articleId) ?? []
+  if (liste.length === 0) return null
+  const r = liste[0]
+  return { sorte: 'refus', texte: texteRefusePar({ refusePar: r.refuse_par, parOu: r.par_ou, moi: refus.moi, membres: refus.membres }), badge: BADGE_REFUS, etincelle: false,
+    infobulle: liste.map((x) => ligneRefus(x, refus)).join('\n') }
+}
+
 /**
  * Pastilles d'une ligne d'article (liste complète, « À rapprocher », « Suggestions IA ») : « À rapprocher » pour un article libre, sinon `pastillesReference`.
  * `tailles` : validés par référence ; `taillesSuggestions` : validés + suggérés par référence (taillesAvecSuggestions).
+ * 040 : `refus` (voir pastilleRefus) : un article libre refusé reçoit une 2e pastille grise « Refusé par … » ; jamais sur un article suggéré ou rapproché.
  */
-export function pastillesLigne(x, tailles, taillesSuggestions = tailles) {
-  if (!aUnRapprochement(x)) return [{ sorte: 'a_rapprocher', texte: 'À rapprocher', badge: BADGE.a_rapprocher, etincelle: false, infobulle: undefined }]
+export function pastillesLigne(x, tailles, taillesSuggestions = tailles, refus = null) {
+  if (!aUnRapprochement(x)) {
+    const libre = { sorte: 'a_rapprocher', texte: 'À rapprocher', badge: BADGE.a_rapprocher, etincelle: false, infobulle: undefined }
+    const p = pastilleRefus(x.article?.id, refus)
+    return p ? [libre, p] : [libre]
+  }
   const ref = x.reference
   const nbValides = tailles.get(ref.id) ?? 0
   const nbSuggeres = Math.max(0, (taillesSuggestions.get(ref.id) ?? 0) - nbValides)

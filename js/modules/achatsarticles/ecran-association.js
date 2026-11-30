@@ -15,9 +15,9 @@
 // Décocher un article retire tout de suite sa courbe et recalcule le 100 (rien n'est enregistré pour autant). Les prix se lisent à l'ouverture, avec les villes (une seule lecture).
 //
 // La fenêtre est construite UNE fois ; `actualiser()` met à jour les textes, les états grisés et les libellés sans refaire les champs (le focus ne saute jamais).
-import { h, icone, dialogue } from '../../os/ui.js';
+import { h, icone, dialogue, toast } from '../../os/ui.js';
 import {
-  confirmationPrete, executerEnSerie, prixRamene, verifierCoefficient, memeNom, messageErreur, nomPropre, normaliserUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
+  confirmationPrete, LIBELLE_OUBLIER_REFUS, ligneRefus, TEXTE_REFUS_OUBLIE, executerEnSerie, prixRamene, verifierCoefficient, memeNom, messageErreur, nomPropre, normaliserUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
   verifierNomReferenceGroupe, verifierNouvelleReference,
 } from './logique.js';
 import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, relectureApresEchec, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
@@ -49,10 +49,13 @@ export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
  *  lirePrix(ids) -> lignes d'achat de v_td_prix_lignes (D16 : la courbe et les chiffres ; les villes en sont tirées, une seule lecture ; absent = lireVilles seul, sans courbe ni chiffres) ;
  *  chargerEcharts : remplace le chargement d'ECharts dans les tests ; creerReference(nom, unite) -> id, relireReferences() -> références, valider(id, refId, coefficient) ;
  *  sortir(sortants, apres) : fait sortir les articles (dissocier / refuser) puis ferme ; renvoie un message si une sortie a échoué (la fenêtre reste ouverte) ;
- *  surFerme()  : la fenêtre est fermée sans tout enregistrer ; surTermine(message, ids, ecrit) : tout est enregistré (`ecrit` = ce que le serveur a confirmé, relecture.js).
+ *  surFerme()  : la fenêtre est fermée sans tout enregistrer ; surTermine(message, ids, ecrit) : tout est enregistré (`ecrit` = ce que le serveur a confirmé, relecture.js) ;
+ *  refus       : 040, les refus en cours ({ parArticle, moi, membres, references }, voir pastilleRefus de selection.js) ; null = aucun ;
+ *  oublierRefus(articleId, referenceId) : 040, « Oublier ce refus » (agit tout de suite, sans attendre « Enregistrer ») ; null = pas de bouton (base Supabase).
  * @returns {{ fermer: () => void }}
  */
-export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, lirePrix, chargerEcharts, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine }) {
+export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, lirePrix, chargerEcharts, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine,
+  refus = null, oublierRefus = null }) {
   const uid = `assoc${compteur += 1}`;
   const photo = depart; // la fenêtre travaille sur CETTE photo (la liste derrière peut se relire)
   const ids = photo.map((x) => x.article.id);
@@ -111,6 +114,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const boutonRetour = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'assoc-retour' }, onclick: () => { if (confirmer) { confirmer = false; actualiser(); } else fermerFenetre(); } }, 'Annuler');
   const boutonEnregistrer = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'assoc-enregistrer' }, onclick: () => { void enregistrer(); } }, 'Enregistrer');
 
+  const refusRestants = new Map([...(refus?.parArticle ?? new Map()).entries()].map(([k, v]) => [k, [...v]]));
   const lignes = new Map();
   let rangInitial = 0;
   const qui = (x) => `${x.article.designation}, ${x.fournisseur}`;
@@ -127,6 +131,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const blocCoef = h('div', { class: 'dg-prix' });
     const chiffres = h('div', { class: 'dg-chiffres' });
     const err = h('span', { class: 'erreur', role: 'alert', hidden: true });
+    // 040 : les refus en cours d'un article NON MEMBRE (article libre) : une ligne par refus, et « Oublier ce refus ».
+    const blocRefus = h('div', { class: 'dg-refus', hidden: true });
     // Fable 10 : courbe masquée quand son prix n'est pas dans l'unité de l'article interne (coefficient manquant, aucun prix en unité de référence).
     const noteCourbe = h('span', { class: 'aide dg-note-courbe', dataset: { role: 'courbe-masquee' }, hidden: true }, TEXTE_COURBE_SANS_COEF);
     // D16 : case, pastille de couleur, lettre, fournisseur (avec ses villes et ses badges) ; puis « Réf. … · « désignation » », les chiffres, le coefficient et l'effet de la case.
@@ -136,9 +142,39 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       h('div', { class: 'dg-corps' },
         tete,
         h('span', { class: 'cg-ref dg-refe', title: 'Référence et texte écrits par le fournisseur sur sa facture' }, [x.article.reference ? `Réf. ${x.article.reference}` : 'Sans référence', `« ${x.article.designation} »`].join(' · ')),
-        chiffres, blocCoef, noteCourbe, effet, err));
+        chiffres, blocCoef, noteCourbe, effet, blocRefus, err));
     lignes.set(id, { x, li, coche, coef, etiquetteCoef, lieu, etats, effet, blocCoef, chiffres, tete, err, noteCourbe });
+    if (!x.rapprochement) rendreRefus(id, blocRefus);
     rangInitial += 1;
+  }
+
+  // ---------------------------------------------------------------- 040 : refus en cours et « Oublier ce refus »
+  /** Refus encore affichés (une copie : un refus oublié disparaît de la fenêtre tout de suite). */
+  function refusDe(id) { return refusRestants.get(id) ?? []; }
+  function rendreRefus(id, bloc) {
+    const liste = refusDe(id);
+    bloc.hidden = liste.length === 0;
+    bloc.replaceChildren(...liste.map((r) => {
+      const message = h('span', { class: 'erreur', role: 'alert', hidden: true });
+      const bouton = oublierRefus ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'oublier-refus' },
+        'aria-label': `${LIBELLE_OUBLIER_REFUS} : ${ligneRefus(r, refus)}`,
+        onclick: async () => {
+          if (bouton.disabled) return;
+          bouton.disabled = true; message.hidden = true;
+          try {
+            await oublierRefus(id, r.article_reference_id);
+            if (!actif) return;
+            refusRestants.set(id, refusDe(id).filter((y) => y !== r));
+            rendreRefus(id, bloc);
+            toast(TEXTE_REFUS_OUBLIE, { duree: 6000 });
+          } catch (e) {
+            if (!actif) return;
+            bouton.disabled = false;
+            message.hidden = false; message.textContent = messageErreur(e);
+          }
+        } }, LIBELLE_OUBLIER_REFUS) : null;
+      return h('p', { class: 'dg-refus-ligne', dataset: { refus: r.article_reference_id } }, h('span', { class: 'aide' }, ligneRefus(r, refus)), bouton, message);
+    }));
   }
   const liste = h('ul', { class: 'dg-lignes', 'aria-label': photo.length === 1 ? 'Article' : 'Articles du groupe' }, [...lignes.values()].map((l) => l.li));
   const courbe = zoneCourbe({ surReessayer: () => { void lireLesPrix(); }, charger: chargerEcharts });

@@ -1,3 +1,7 @@
+-- PÉRIMÉ depuis 040 : ne plus jouer. Depuis la migration 040 (décision de Jérôme du 30/11/2026), un refus en cours est la MÉMOIRE voulue d'une paire
+-- refusée (l'IA ne la repropose plus) : ce script l'effacerait pour tout l'espace. Il refuse de tourner quand 040 est installée
+-- (garde : la fonction oublier_refus_suggestion existe). Gardé pour l'historique (on ne supprime jamais un fichier).
+--
 -- À jouer seulement avec le oui de Jérôme, après installation de 030.
 --
 -- Libère les suggestions refusées AVANT la migration 030 (Achats, Articles, PR A57, décision de Jérôme du 29/11/2026 : on ne garde aucune trace
@@ -25,6 +29,9 @@ select set_config('app.utilisateur', 'migration', true);
 do $$
 declare v_s public.suggestions_refusees_tous%rowtype; v_n integer := 0;
 begin
+  if to_regprocedure('public.oublier_refus_suggestion(uuid, uuid, text, uuid)') is not null then
+    raise exception 'Script PÉRIMÉ depuis 040 : un refus en cours est la mémoire voulue d''une paire refusée ; ne plus jouer ce script (rien n''a été fait).';
+  end if;
   if to_regprocedure('public.annuler_refus_suggestion(uuid, uuid, numeric, text, uuid)') is null then
     raise exception 'Ce script demande la migration 030 (refuser_suggestion n''écrit plus de refus) : installe-la d''abord.';
   end if;

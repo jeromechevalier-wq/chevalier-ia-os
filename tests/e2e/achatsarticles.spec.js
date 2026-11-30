@@ -46,15 +46,18 @@ const DONNEES = () => ({
     { id: 'l5', article_fournisseur_id: 'a5', quantite: 1, montant_ht: 9, facture_id: 'fa1' },
   ],
   v_td_prix_lignes: [{ ligne_id: 'l1', article_fournisseur_id: 'a1', nom_agence: null, ville: 'Manosque' }, { ligne_id: 'l2', article_fournisseur_id: 'a2', nom_agence: 'Agence Nord', ville: 'Gap' }],
+  // 040 : les paires refusées en cours (vue de la porte) ; vide au départ. Un refus par la porte y ajoute sa paire (voir refuser_suggestion).
+  v_refus_rapprochements: [],
 });
 
 /** Faux réseau + badge simulés dans la page (avant son chargement). `pannes` : tables qui répondent une erreur ; `pannesUneFois` : tables dont la PREMIÈRE lecture seulement échoue (base occupée) ;
  *  `refus` : actions refusées par le serveur ; `delaiIA` : durée du faux travail de l'IA ;
  *  `retardEcriture` (A45) : le service répond « ok » tout de suite mais n'applique valider / refuser / revenir en arrière / dissocier qu'après ce délai (ms) : la lecture rend d'abord l'état d'avant.
  *  `retardsLecture` : { table: ms | 'tenue' } : chaque lecture de cette table ou vue répond après ce délai, ou ('tenue') attend `window.__liberer(table)`
- *  (ex. la vue lente du « Poids € »). */
-async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pannesUneFois = [], refus = {}, delaiIA = 300, retardEcriture = 0, retardsLecture = {} } = {}) {
-  await page.addInitScript(({ tables: t0, pannes: p0, pannesUneFois: u0, refus: r0, delaiIA: d0, retard: rt, retardsLecture: rl }) => {
+ *  (ex. la vue lente du « Poids € ») ;
+ *  `email` (040) : l'adresse de la personne connectée (badge) : un refus fait par elle se lit « Refusé par toi ». */
+async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pannesUneFois = [], refus = {}, delaiIA = 300, retardEcriture = 0, retardsLecture = {}, email = 'lea@exemple.test' } = {}) {
+  await page.addInitScript(({ tables: t0, pannes: p0, pannesUneFois: u0, refus: r0, delaiIA: d0, retard: rt, retardsLecture: rl, email: moi }) => {
     const tables = JSON.parse(JSON.stringify(t0));
     const etat = { pannes: new Set(p0), pannesUneFois: new Set(u0), refus: r0, appels: [], lectures: [] };
     window.__base = { tables, etat };
@@ -66,6 +69,10 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
     let ticket = 0; let suite = 100;
     const rep = (status, corps, entetes = {}) => ({ ok: status < 300, status, headers: { get: (n) => entetes[n] ?? null }, json: async () => corps });
     const retirer = (nom, article) => { tables[nom] = (tables[nom] ?? []).filter((l) => l.article_fournisseur_id !== article); };
+    // 040 : le refus en cours d'UNE paire (article, article de référence) ; la vue n'existe pas sur une base sans 040 (table absente : rien n'est écrit).
+    const retirerRefus = (article, reference) => {
+      if (tables.v_refus_rapprochements) tables.v_refus_rapprochements = tables.v_refus_rapprochements.filter((l) => !(l.article_fournisseur_id === article && l.article_reference_id === reference));
+    };
     const actions = {
       creer_article_reference: (c) => {
         const deja = tables.articles_reference.find((r) => r.nom.toLowerCase() === c.nom.toLowerCase());
@@ -77,6 +84,7 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
       // rapprochements_retirer_refus). Une suggestion restée SEULE sur l'ancienne référence est archivée (A59-4) : son article redevient libre.
       valider_rapprochement: (c) => {
         retirer('suggestions_refusees', c.article_fournisseur_id);
+        retirerRefus(c.article_fournisseur_id, c.article_reference_id); // 040 : rapprocher soi-même la paire refusée retire son refus
         const champs = { article_reference_id: c.article_reference_id, coefficient: c.coefficient, valide_le: '2026-11-24T10:00:00Z', valide_par: 'Essai' };
         const enCours = tables.rapprochements_articles.find((x) => x.article_fournisseur_id === c.article_fournisseur_id);
         const ancienne = enCours?.article_reference_id ?? null;
@@ -94,12 +102,25 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
         retirer('rapprochements_articles', c.article_fournisseur_id);
         // A57 (migration 030) : derrière la porte, aucun refus n'est écrit ; l'ancienne base de Jérôme (webhook) garde encore le refus.
         if (!c.__porte) tables.suggestions_refusees.push({ article_fournisseur_id: c.article_fournisseur_id, refuse_par: 'Essai', refuse_le: '2026-11-24T10:00:00Z', article_reference_id: r.article_reference_id, coefficient: r.coefficient });
+        // 040 : derrière la porte, la PAIRE refusée est retenue (qui = l'e-mail du badge, par où = écran) ; un 2e refus de la même paire la remet à jour.
+        if (c.__porte && tables.v_refus_rapprochements) {
+          retirerRefus(c.article_fournisseur_id, r.article_reference_id);
+          tables.v_refus_rapprochements.push({ article_fournisseur_id: c.article_fournisseur_id, article_reference_id: r.article_reference_id, refuse_par: moi, refuse_le: '2026-11-30T10:00:00Z', par_ou: 'ecran' });
+        }
         return { ok: true };
       },
       // A57 : le retour en arrière juste après un refus remet la suggestion envoyée par l'écran (même article interne, même coefficient) ; un nouveau rapprochement entre-temps : refus.
       annuler_refus_suggestion: (c) => {
         if (tables.rapprochements_articles.some((x) => x.article_fournisseur_id === c.article_fournisseur_id)) return { statut: 409, corps: { erreur: 'Cet article a déjà un nouveau rapprochement (fait entre-temps) : la suggestion n’est pas revenue. Recharge la liste.', code: 'deja_rapproche' } };
         tables.rapprochements_articles.push({ article_fournisseur_id: c.article_fournisseur_id, article_reference_id: c.article_reference_id, coefficient: c.coefficient, valide_le: null, valide_par: null, suggere_par_ia: true });
+        retirerRefus(c.article_fournisseur_id, c.article_reference_id); // 040 : l'annulation archive aussi le refus de la paire
+        return { ok: true };
+      },
+      // 040 : « Oublier ce refus » archive le refus en cours de la paire ; aucun refus en cours : refus_introuvable (phrase de la porte).
+      oublier_refus_suggestion: (c) => {
+        const avant = (tables.v_refus_rapprochements ?? []).length;
+        retirerRefus(c.article_fournisseur_id, c.article_reference_id);
+        if ((tables.v_refus_rapprochements ?? []).length === avant) return { statut: 409, corps: { erreur: 'Cette suggestion refusée n’existe plus (la liste a changé entre-temps) : recharge la liste.', code: 'refus_introuvable' } };
         return { ok: true };
       },
       reprendre_suggestion: (c) => {
@@ -143,7 +164,7 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
       },
     };
     // A45 : écritures appliquées en retard (le service a répondu « ok » avant que la lecture voie le changement).
-    const DIFFERABLES = new Set(['valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'marquer_sans_equivalent']);
+    const DIFFERABLES = new Set(['valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'marquer_sans_equivalent', 'oublier_refus_suggestion']);
     const executer = (nom, c) => {
       if (!rt || !DIFFERABLES.has(nom)) return actions[nom](c);
       setTimeout(() => actions[nom](c), rt);
@@ -209,8 +230,8 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
       const r = executer(corps.action, corps);
       return r.statut ? rep(r.statut, r.corps) : rep(200, r);
     };
-    window.__accesBase = { jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' }, fetchImpl };
-  }, { tables, pannes, pannesUneFois, refus, delaiIA, retard: retardEcriture, retardsLecture });
+    window.__accesBase = { jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai', email: moi }, fetchImpl };
+  }, { tables, pannes, pannesUneFois, refus, delaiIA, retard: retardEcriture, retardsLecture, email });
 }
 async function ouvrirEcran(page, options = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE(options.adresseBase));
@@ -344,7 +365,7 @@ test('E5 refuser une suggestion de groupe (décocher dans la fenêtre), puis « 
   await page.waitForTimeout(500);
   await enregistrer(page).click();
   await expect(fenetre(page)).toHaveCount(0);
-  await expect(page.locator('#toasts')).toContainText('2 suggestions refusées : les articles sont libres.');
+  await expect(page.locator('#toasts')).toContainText('2 suggestions refusées : l’IA ne les proposera plus.'); // 040 (réponse de Jérôme du 30/11)
   expect(await appels(page)).toEqual(['refuser_suggestion', 'refuser_suggestion']);
   await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toHaveText('À rapprocher'); // A57 : libre, plus « Refusé »
   await expect(page.locator('[data-action="reprendre"]')).toHaveCount(0);
@@ -353,6 +374,9 @@ test('E5 refuser une suggestion de groupe (décocher dans la fenêtre), puis « 
   await expect(page.locator('#toasts')).toContainText('Refus annulé : les 2 suggestions sont revenues.');
   expect(await appels(page)).toEqual(['refuser_suggestion', 'refuser_suggestion', 'annuler_refus_suggestion', 'annuler_refus_suggestion']);
   await expect(ligne(page, 'a5').locator('.pastille-rapprochement')).toContainText('À valider · groupe de 2');
+  // R14 (040) : « Annuler » archive aussi le refus de la paire : aucune pastille « Refusé » ne reste.
+  await expect(page.locator('.pastille-refus')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__base.tables.v_refus_rapprochements.length)).toBe(0);
 });
 
 test('E6 « Demander des suggestions à l\'IA » : bouton occupé, résultat gardé jusqu\'à « Fermer », liste relue', async ({ page }, info) => {
@@ -724,7 +748,7 @@ test('A43a / A75-3.1 un rapprochement à un seul article affiche « Sans équiva
 });
 
 // A57 (décision de Jérôme du 29/11/2026, migration 030) : refuser une suggestion ne laisse plus de trace ; l'article est libre (« À rapprocher ») et l'IA pourra le reproposer.
-// La bulle dit seulement « Suggestion refusée : l'article est libre. » ; son bouton « Annuler » remet la suggestion lue juste avant (même article interne, même coefficient).
+// La bulle dit seulement « Suggestion refusée : l’IA ne la proposera plus. » (040) ; son bouton « Annuler » remet la suggestion lue juste avant (même article interne, même coefficient).
 const DONNEES_A57 = () => {
   const d = DONNEES();
   d.rapprochements_articles.push({ article_fournisseur_id: 'a7', article_reference_id: 'r2', coefficient: 2, valide_le: null, valide_par: null, suggere_par_ia: true });
@@ -751,7 +775,7 @@ test('A57 refuser une suggestion : l’article est libre, plus de « Refusé » 
   await expect(fenetre(page)).toHaveCount(0);
   // A57-3 : la bulle, mot pour mot, sans parler du bouton ; le bouton « Annuler » est bien là.
   const bulle = page.locator('#toasts .toast', { hasText: 'Suggestion refusée' });
-  await expect(bulle).toContainText('Suggestion refusée : l’article est libre.');
+  await expect(bulle).toContainText('Suggestion refusée : l’IA ne la proposera plus.'); // 040 (réponse de Jérôme du 30/11)
   await expect(bulle.locator('[data-action="toast-action"]')).toHaveText('Annuler');
   expect(await appels(page)).toEqual(['valider_rapprochement', 'valider_rapprochement', 'refuser_suggestion']);
   // A57-1 : l'article est libre, sans bouton « Reprendre » ; aucun refus n'est écrit.
@@ -781,7 +805,7 @@ test('A57 cas d’erreur : l’article a été rapproché entre-temps : « Annul
   await enregistrer(page).click();
   await expect(fenetre(page)).toHaveCount(0);
   const bulle = page.locator('#toasts .toast', { hasText: 'Suggestion refusée' });
-  await expect(bulle).toContainText('Suggestion refusée : l’article est libre.');
+  await expect(bulle).toContainText('Suggestion refusée : l’IA ne la proposera plus.'); // 040 (réponse de Jérôme du 30/11)
   // Quelqu'un rapproche a7 entre-temps.
   await page.evaluate(() => window.__base.tables.rapprochements_articles.push({ article_fournisseur_id: 'a7', article_reference_id: 'r1', coefficient: 1, valide_le: '2026-11-29T10:00:00Z', valide_par: 'Autre', suggere_par_ia: false }));
   await bulle.locator('[data-action="toast-action"]').click();
@@ -814,6 +838,142 @@ test('A57 base Supabase : la bulle dit seulement « Suggestion refusée. » (pas
   const dernier = await page.evaluate(() => window.__appels.at(-1));
   expect([dernier.action, dernier.voie ?? 'webhook', dernier.article_fournisseur_id]).toEqual(['reprendre_suggestion', 'webhook', 'a7']);
   await expect(ligne(page, 'a7').locator('.pastille-rapprochement')).not.toHaveText('À rapprocher');
+});
+
+// ---------------------------------------------------------------- 040 (30/11/2026) : un refus de suggestion est mémorisé (la PAIRE article / article interne) ;
+// l'IA ne repropose plus la même paire. L'écran montre « Refusé par … » sur un article libre et permet « Oublier ce refus » dans sa fenêtre Association.
+const refusDe = (article, reference, refusePar = 'lea@exemple.test', parOu = 'ecran', refuseLe = '2026-11-30T10:00:00Z') =>
+  ({ article_fournisseur_id: article, article_reference_id: reference, refuse_par: refusePar, refuse_le: refuseLe, par_ou: parOu });
+const DONNEES_REFUS = (...refus) => { const t = DONNEES(); t.v_refus_rapprochements = refus; return t; };
+
+test('R10 un article libre refusé par la personne connectée : « À rapprocher » puis la pastille grise « Refusé par toi » ; infobulle avec la date et le nom de l’article interne', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_REFUS(refusDe('a7', 'r2')) });
+  await expect(ligne(page, 'a7').locator('.pastille-rapprochement')).toHaveText('À rapprocher');
+  const p = ligne(page, 'a7').locator('.pastille-refus');
+  await expect(p).toHaveText('Refusé par toi');
+  await expect(p).toHaveClass(/badge-refus/);
+  await expect(p).toHaveAttribute('title', 'Refusé par toi le 30/11/2026 : « Colle à bois »');
+  // Ordre : « À rapprocher » d'abord, puis « Refusé par toi ».
+  expect(await ligne(page, 'a7').locator('.cellule-pastille .badge').evaluateAll((els) => els.map((e) => e.textContent.trim()))).toEqual(['À rapprocher', 'Refusé par toi']);
+  // Un seul article a un refus : aucune autre pastille « Refusé ».
+  await expect(page.locator('.pastille-refus')).toHaveCount(1);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'R10-refuse-par-toi');
+});
+
+test('R11 refusé par une autre personne : « Refusé par <prénom> » (tiré de l’adresse) ; refusé par un assistant : « Refusé par l’assistant » ; jamais plus de 4 mots', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_REFUS(refusDe('a7', 'r2', 'paul.martin@exemple.test'), refusDe('a3', 'r1', 'lea@exemple.test', 'assistant:claude')) });
+  await expect(ligne(page, 'a7').locator('.pastille-refus')).toHaveText('Refusé par Paul');
+  await expect(ligne(page, 'a3').locator('.pastille-refus')).toHaveText('Refusé par l’assistant');
+  for (const t of await page.locator('.pastille-refus').allTextContents()) expect(t.trim().split(/\s+/).length).toBeLessThanOrEqual(4);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'R11-refuse-par-prenom');
+});
+
+test('R12 fenêtre Association d’un article libre refusé : la ligne du refus et « Oublier ce refus » ; un clic → un seul appel oublier_refus_suggestion, la bulle, la ligne et la pastille disparaissent', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_REFUS(refusDe('a7', 'r2')) });
+  // Un clic sur la pastille « Refusé par toi » ouvre la fiche de l'article (sa fenêtre Association, lui seul).
+  await ligne(page, 'a7').locator('.pastille-refus').click();
+  await expect(fenetre(page)).toBeVisible();
+  await expect(fenetre(page).locator('li[data-article]')).toHaveCount(1);
+  const l = fenetre(page).locator('.dg-refus-ligne');
+  await expect(l).toHaveCount(1);
+  await expect(l).toContainText('Refusé par toi le 30/11/2026 : « Colle à bois »');
+  const bouton = l.locator('[data-action="oublier-refus"]');
+  await expect(bouton).toHaveText('Oublier ce refus');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'R12-oublier-avant');
+  await bouton.click();
+  await expect(page.locator('#toasts')).toContainText('Refus oublié : l’IA pourra reproposer cet article.');
+  await expect(fenetre(page).locator('.dg-refus-ligne')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__appels.filter((a) => a.action === 'oublier_refus_suggestion'))).toEqual([
+    { action: 'oublier_refus_suggestion', article_fournisseur_id: 'a7', article_reference_id: 'r2', voie: 'porte' }]);
+  await capturer(page, info, 'R12-oublier-apres');
+  await page.locator('[data-action="assoc-retour"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await expect(ligne(page, 'a7').locator('.pastille-refus')).toHaveCount(0);
+  await expect(ligne(page, 'a7').locator('.pastille-rapprochement')).toHaveText('À rapprocher');
+  expect(await appels(page)).toEqual(['oublier_refus_suggestion']);
+});
+
+test('R13 cas d’erreur : « Oublier ce refus » refusé par le serveur : le message sur la ligne, rien ne bouge', async ({ page }, info) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'le serveur simulé refuse « Oublier ce refus » exprès' });
+  await ouvrirEcran(page, { tables: DONNEES_REFUS(refusDe('a7', 'r2')), refus: { oublier_refus_suggestion: 'Ce refus n’a pas pu être oublié (essai).' } });
+  await ligne(page, 'a7').locator('.pastille-refus').click();
+  const l = fenetre(page).locator('.dg-refus-ligne');
+  await l.locator('[data-action="oublier-refus"]').click();
+  await expect(l.locator('.erreur[role="alert"]')).toBeVisible();
+  await expect(l.locator('.erreur[role="alert"]')).toContainText('Ce refus n’a pas pu être oublié (essai).');
+  await expect(l).toHaveCount(1);
+  await expect(l.locator('[data-action="oublier-refus"]')).toBeEnabled();
+  expect(await page.evaluate(() => window.__base.tables.v_refus_rapprochements.length)).toBe(1);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'R13-erreur');
+  await page.locator('[data-action="assoc-retour"]').click();
+  await expect(ligne(page, 'a7').locator('.pastille-refus')).toHaveText('Refusé par toi');
+});
+
+test('R13 cas vide : aucun refus en cours : aucune pastille « Refusé », la fiche d’un article libre n’a aucune ligne de refus', async ({ page }) => {
+  await ouvrirEcran(page);
+  await expect(page.locator('tr[data-article]')).toHaveCount(7);
+  await expect(page.locator('.pastille-refus')).toHaveCount(0);
+  await ligne(page, 'a3').locator('td[data-libelle="Fournisseur"]').click();
+  await expect(fenetre(page)).toBeVisible();
+  await expect(fenetre(page).locator('.dg-refus-ligne')).toHaveCount(0);
+  await expect(fenetre(page).locator('[data-action="oublier-refus"]')).toHaveCount(0);
+});
+
+test('R13 vue des refus illisible (base sans 040) : l’écran charge comme avant, sans pastille ni bouton', async ({ page }) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la vue des refus simulée répond une erreur exprès' });
+  await ouvrirEcran(page, { tables: DONNEES_REFUS(refusDe('a7', 'r2')), pannes: ['v_refus_rapprochements'] });
+  await expect(page.locator('tr[data-article]')).toHaveCount(7);
+  await expect(page.locator('[data-etat="erreur"]')).toHaveCount(0);
+  await expect(page.locator('.pastille-refus')).toHaveCount(0);
+  await ligne(page, 'a7').locator('td[data-libelle="Fournisseur"]').click();
+  await expect(fenetre(page)).toBeVisible();
+  await expect(fenetre(page).locator('[data-action="oublier-refus"]')).toHaveCount(0);
+});
+
+test('R14 refuser dans la fenêtre sans « Annuler » : après la relecture, les articles refusés montrent « Refusé par toi »', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  await ligne(page, 'a5').locator('.pastille-rapprochement').click();
+  await fenetre(page).locator('li[data-article="a6"] input[type=checkbox]').uncheck();
+  await enregistrer(page).click();
+  await page.waitForTimeout(500);
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  await expect(page.locator('#toasts')).toContainText('2 suggestions refusées : l’IA ne les proposera plus.');
+  await expect(ligne(page, 'a5').locator('.pastille-refus')).toHaveText('Refusé par toi');
+  await expect(ligne(page, 'a6').locator('.pastille-refus')).toHaveText('Refusé par toi');
+  await expect(ligne(page, 'a5').locator('.pastille-refus')).toHaveAttribute('title', 'Refusé par toi le 30/11/2026 : « Colle à bois »');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'R14-apres-refus');
+});
+
+test('R15 rapprocher soi-même un article avec l’article interne refusé (cases, « Ajouter au groupe », « Enregistrer ») : accepté, la pastille « Refusé » disparaît', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_REFUS(refusDe('a7', 'r1')) });
+  await expect(ligne(page, 'a7').locator('.pastille-refus')).toHaveText('Refusé par toi');
+  await ligne(page, 'a1').locator('input[type=checkbox]').check();
+  await ligne(page, 'a7').locator('input[type=checkbox]').check();
+  await expect(page.locator('[data-action="ouvrir-association"]')).toHaveText('Ajouter au groupe « Planche sapin 27 »');
+  await page.locator('[data-action="ouvrir-association"]').click();
+  await expect(fenetre(page)).toBeVisible();
+  // La fenêtre a fini de relire ses articles et leurs villes (a1 : Manosque) avant qu'on tape : comme une personne, jamais au milieu de la relecture.
+  await expect(fenetre(page).locator('li[data-article="a1"] .dg-lieu')).toContainText('Manosque');
+  // a7 n'a pas la même unité (kg) que l'article interne (u) : le coefficient est à écrire.
+  await fenetre(page).locator('li[data-article="a7"] [data-role="assoc-coef"]').fill('1');
+  await expect(enregistrer(page)).toBeEnabled();
+  await enregistrer(page).click(); // groupe déjà validé : confirmation d'abord (jamais d'écriture sans « Tu confirmes ? »)
+  await expect(fenetre(page).locator('.avertissement-fort')).toContainText('Tu confirmes ?');
+  await page.waitForTimeout(500);
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  const valides = await page.evaluate(() => window.__appels.filter((a) => a.action === 'valider_rapprochement').map((a) => [a.article_fournisseur_id, a.article_reference_id]));
+  expect(valides).toContainEqual(['a7', 'r1']);
+  await expect(ligne(page, 'a7').locator('.pastille-rapprochement')).toContainText('Groupe « Planche sapin 27 » · 3');
+  await expect(ligne(page, 'a7').locator('.pastille-refus')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__base.tables.v_refus_rapprochements.length)).toBe(0);
+  await capturer(page, info, 'R15-rapproche-quand-meme');
 });
 
 // A58 : une suggestion de l'IA n'est pas un rapprochement validé. Données : a3 est une suggestion de l'IA pour le groupe VALIDÉ « Planche sapin 27 » (a1, a2).

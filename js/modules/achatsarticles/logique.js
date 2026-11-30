@@ -12,7 +12,8 @@ import { normaliser, dateFr, euros, nombreFr } from './formats.js'
 //  ArticleFournisseur : { id, fournisseur_id, reference, designation, unite, created_at?, fournisseurs?: { nom } | null }
 //  ArticleReference   : { id, nom, unite_reference, actif }
 //  Rapprochement      : { article_fournisseur_id, article_reference_id, coefficient, valide_le, valide_par?, suggere_par_ia }
-//  (A57, 29/11/2026 : plus de « SuggestionRefusee » lue. Refuser une suggestion rend l'article libre, « À rapprocher » ; la base ne garde plus de refus en cours.)
+//  RefusEnCours       : { article_fournisseur_id, article_reference_id, refuse_par, refuse_le, par_ou } (vue v_refus_rapprochements, migration 040 : la base retient la
+//                       PAIRE refusée ; l'article reste libre, « À rapprocher », et l'IA ne repropose plus cette paire). Lecture de secours : [] sans la vue.
 //  LignePrix          : une ligne de facture avec sa facture (pour ne garder que les factures acceptées) : { id, article_fournisseur_id, quantite, montant_ht, factures: { statut, type_document, date_facture, created_at } | null }
 
 // ------------------------------------------------------------------ état
@@ -43,10 +44,10 @@ export function etatArticle(r) {
 }
 /** On ne refuse qu'une suggestion, jamais un rapprochement validé. */
 export const peutRefuser = (e) => e === 'suggere'
-/** Durée du bandeau « Suggestion refusée : l'article est libre. [Annuler] » (décision du 23/11/2026). */
+/** Durée du bandeau « Suggestion refusée : l'IA ne la proposera plus. [Annuler] » (décision du 23/11/2026). */
 export const DUREE_ANNULATION_MS = 8000
-/** A57 : la bulle après un refus. Elle dit ce qui est vrai (l'article est libre) et ne parle pas du bouton qui est à côté. */
-export const TEXTE_REFUS_ANNULABLE = 'Suggestion refusée : l’article est libre.'
+/** La bulle après un refus. Elle dit ce qui est vrai et ne parle pas du bouton qui est à côté. 040 (oui de Jérôme du 30/11/2026) : la base retient la paire refusée. */
+export const TEXTE_REFUS_ANNULABLE = 'Suggestion refusée : l’IA ne la proposera plus.'
 /** A57 : même bulle sur la base Supabase de Jérôme, où le refus reste en base (voir texteRefusAnnulable). */
 export const TEXTE_REFUS_GARDE_ANNULABLE = 'Suggestion refusée.'
 export const AVERTISSEMENT_CORRECTION = 'Ça change les prix de tout l’historique de cet article.'
@@ -209,6 +210,9 @@ export const corpsRefus = (articleFournisseurId) => ({ article_fournisseur_id: a
  */
 export const corpsAnnulationRefus = (articleFournisseurId, articleReferenceId, coefficient) =>
   ({ article_fournisseur_id: articleFournisseurId, article_reference_id: articleReferenceId, coefficient })
+/** 040 : corps de `oublier_refus_suggestion` (« Oublier ce refus ») : la paire refusée ; jamais d'identité (elle vient de la connexion). */
+export const corpsOubliRefus = (articleFournisseurId, articleReferenceId) =>
+  ({ article_fournisseur_id: articleFournisseurId, article_reference_id: articleReferenceId })
 /** Corps de `renommer_reference` (migration 033) : la référence et son nouveau nom (espaces rangés) ; jamais d'identité (elle vient de la connexion). */
 export const corpsRenommage = (articleReferenceId, nom) => ({ article_reference_id: articleReferenceId, nom: nomPropre(nom) })
 /** Nom rangé : espaces du début et de la fin retirés, espaces multiples réduits à un. */
@@ -814,15 +818,15 @@ export const erreurEtatChange = (e) => {
 /** Raison d'une erreur, sans son point final (pour la mettre entre parenthèses). */
 const raisonCourte = (e) => messageErreur(e).replace(/\s*\.$/, '')
 const accord = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`
-/** Bandeau d'annulation (A57) : « Suggestion refusée : l'article est libre. » pour une, « 3 suggestions refusées : les articles sont libres. » pour un groupe (UN seul bandeau). */
+/** Bandeau d'annulation : « Suggestion refusée : l'IA ne la proposera plus. » pour une, « 3 suggestions refusées : l'IA ne les proposera plus. » pour un groupe (UN seul bandeau). */
 /**
  * Bandeau d'annulation. `refusGarde` (A57, décision de Jérôme du 30/11) : sur la base Supabase de la maison de Jérôme, n8n garde encore le refus en base
  * (l'IA ne reproposera pas l'article) : la bulle ne dit donc PAS « l'article est libre », elle dit seulement que la suggestion est refusée.
  */
 export const texteRefusAnnulable = (n, refusGarde = false) => (refusGarde
   ? (n > 1 ? `${n} suggestions refusées.` : TEXTE_REFUS_GARDE_ANNULABLE)
-  : (n > 1 ? `${n} suggestions refusées : les articles sont libres.` : TEXTE_REFUS_ANNULABLE))
-/** A57 : un article dont la suggestion est refusée est libre (plus de filtre « Refusée » ni de bouton « Reprendre »). */
+  : (n > 1 ? `${n} suggestions refusées : l’IA ne les proposera plus.` : TEXTE_REFUS_ANNULABLE))
+/** A57 : un article dont la suggestion est refusée est libre (plus de filtre « Refusée » ni de bouton « Reprendre ») ; 040 : il garde la pastille « Refusé par … ». */
 export const TEXTE_RETROUVER_REFUSEES = 'Les articles dont la suggestion est refusée sont libres : tu les retrouves avec le filtre « À rapprocher ».'
 
 /** Message quand le refus d'un groupe ne va pas au bout : ce qui est fait, ce qui reste. null = tout est fait. */
@@ -958,4 +962,60 @@ export function phraseErreurSuggestions(code) {
   if (code === 'ia_delai') return 'L’IA a mis trop de temps à répondre : rien n’a été enregistré. Clique encore dans quelques minutes.'
   if (code === 'ia_indisponible') return 'L’IA n’a pas répondu : rien n’a été enregistré. Réessaie dans quelques minutes.'
   return null
+}
+
+// ------------------------------------------------------------------ 040 : refus mémorisés (pastille « Refusé par … », « Oublier ce refus »)
+
+/** Toast après « Oublier ce refus ». */
+export const TEXTE_REFUS_OUBLIE = 'Refus oublié : l’IA pourra reproposer cet article.'
+export const LIBELLE_OUBLIER_REFUS = 'Oublier ce refus'
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const majuscule = (t) => (t ? t.charAt(0).toLocaleUpperCase('fr') + t.slice(1) : t)
+
+/**
+ * Prénom affiché pour une adresse e-mail : (a) le nom du membre de l'espace s'il est connu (son premier mot) ; (b) sinon la partie de l'adresse avant le premier
+ * « . », « _ », « - », « + » ou chiffre, première lettre en majuscule ; (c) rien d'exploitable : « quelqu'un ».
+ */
+export function prenomDe(email, membres = null) {
+  const e = String(email ?? '').trim().toLowerCase()
+  if (Array.isArray(membres)) {
+    const m = membres.find((x) => String(x?.email ?? '').trim().toLowerCase() === e)
+    const premier = String(m?.nom ?? '').trim().split(/\s+/)[0]
+    if (premier) return premier
+  }
+  const local = e.includes('@') ? e.slice(0, e.indexOf('@')) : ''
+  const debut = local.split(/[._\-+0-9]/)[0]
+  return debut ? majuscule(debut) : 'quelqu’un'
+}
+
+/**
+ * Texte de la pastille d'un refus (4 mots au plus) : « Refusé par l'assistant » (par_ou « assistant… », ou « qui » qui n'est pas une adresse, comme « n8n ») ;
+ * « Refusé par toi » (l'adresse de la personne connectée, sans tenir compte des majuscules) ; sinon « Refusé par <prénom> » (prenomDe).
+ */
+export function texteRefusePar({ refusePar, parOu = null, moi = null, membres = null }) {
+  const qui = String(refusePar ?? '').trim()
+  if (String(parOu ?? '').startsWith('assistant') || !EMAIL.test(qui)) return 'Refusé par l’assistant'
+  if (moi && qui.toLowerCase() === String(moi).trim().toLowerCase()) return 'Refusé par toi'
+  return `Refusé par ${prenomDe(qui, membres)}`
+}
+
+/** Refus en cours rangés par article (le plus récent d'abord). Une ligne sans article ou sans article de référence est ignorée. */
+export function refusParArticle(refus) {
+  const m = new Map()
+  for (const r of Array.isArray(refus) ? refus : []) {
+    if (!r?.article_fournisseur_id || !r?.article_reference_id) continue
+    if (!m.has(r.article_fournisseur_id)) m.set(r.article_fournisseur_id, [])
+    m.get(r.article_fournisseur_id).push(r)
+  }
+  const temps = (r) => { const t = Date.parse(r.refuse_le ?? ''); return Number.isFinite(t) ? t : 0 }
+  for (const l of m.values()) l.sort((a, b) => temps(b) - temps(a) || String(a.article_reference_id).localeCompare(String(b.article_reference_id)))
+  return m
+}
+
+/** Une ligne d'explication d'un refus : « Refusé par toi le 30/11/2026 : « Ciment 35 kg » » (nom de l'article de référence, sinon « article interne supprimé »). */
+export function ligneRefus(r, { moi = null, membres = null, references = [] } = {}) {
+  const qui = texteRefusePar({ refusePar: r.refuse_par, parOu: r.par_ou, moi, membres })
+  const nom = (references ?? []).find((x) => x.id === r.article_reference_id)?.nom ?? 'article interne supprimé'
+  const date = r.refuse_le ? dateFr(r.refuse_le) : ''
+  return `${qui}${date ? ` le ${date}` : ''} : « ${nom} »`
 }

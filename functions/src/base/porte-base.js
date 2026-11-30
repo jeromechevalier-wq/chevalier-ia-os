@@ -60,7 +60,8 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
 /**
  * Tables et vues que le NAVIGATEUR peut lire (relecture Fable du 26/11/2026 : sans cette liste, il lisait tout ce que le rôle `porte` voit, par exemple
  * les favoris ou les tickets d'un autre compte). Relevé exact des lectures des écrans (grep de `.lire(` dans les dossiers js/modules/achats… et js/modules/tableauachats/,
- * origin/main du 26/11/2026 ; A57 du 29/11/2026 : suggestions_refusees retirée, plus aucun écran ne la lit). Jamais : tickets_n8n, tickets_n8n_demandes, journal_modifications, favoris, favoris_os (verrouillé par un test).
+ * origin/main du 26/11/2026 ; A57 du 29/11/2026 : suggestions_refusees retirée ; 040 du 30/11/2026 : les refus de suggestion se relisent, par la vue
+ * v_refus_rapprochements, pour la pastille « Refusé par … »). Jamais : tickets_n8n, tickets_n8n_demandes, journal_modifications, favoris, favoris_os (verrouillé par un test).
  * Un nouvel écran qui lit une autre table l'ajoute ici, dans la même PR. La voie n8n n'a pas de liste (rôle robot_reflets).
  */
 export const LECTURES_NAVIGATEUR = Object.freeze([
@@ -71,6 +72,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_ibans_saisis_etat', // A71 (033) : l'état d'un IBAN saisi à la main, calculé par la base (« suspect » et sa raison)
   'v_factures_test', // A64 (036) : les factures de test (marquées, ou d'un fournisseur de test)
   'v_td_articles_poids', // A75 (035) : « Poids € » des articles (achats sur 12 mois, classe A / B / C), calculé par la base
+  'v_refus_rapprochements', // 040 : les paires refusées en cours (qui, quand, par où), pour la pastille « Refusé par … » (pas pour l'assistant)
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -97,7 +99,8 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'changer_chantier_facture', // A32 (026) : changer de chantier, jamais par n8n
   'annuler_refus_suggestion', // A57 (030) : revenir en arrière après un refus, geste d'une personne
   'marquer_test_facture', // A64 (036) : marquer une facture de test, geste d'une personne
-  'marquer_sans_equivalent']); // A75 (035) : « Sans équivalent », geste d'une personne
+  'marquer_sans_equivalent', // A75 (035) : « Sans équivalent », geste d'une personne
+  'oublier_refus_suggestion']); // 040 : « Oublier ce refus », geste d'une personne
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
  * rouvrir_voie_n8n()) : la porte la voit dans le catalogue du rôle de n8n (cache de 5 minutes au plus). Avec la marque, n8n n'a plus que ces listes FERMÉES.

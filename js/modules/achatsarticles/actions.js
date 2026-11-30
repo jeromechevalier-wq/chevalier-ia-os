@@ -2,7 +2,7 @@
 // webhook avec un ticket neuf pour une base Supabase). Seules les suggestions de l'IA passent encore par n8n.
 // Jamais d'écriture directe dans la base depuis le navigateur. Les corps des appels sont fabriqués par logique.js (testés).
 import { actionsBase, connexionPrete } from '../../os/acces-base.js';
-import { corpsAnnulationRefus, corpsCreationReference, corpsDefaireGroupe, corpsDissociation, corpsRefus, corpsRenommage, corpsSansEquivalent, corpsValidation } from './logique.js';
+import { corpsAnnulationRefus, corpsCreationReference, corpsDefaireGroupe, corpsDissociation, corpsOubliRefus, corpsRefus, corpsRenommage, corpsSansEquivalent, corpsValidation } from './logique.js';
 
 async function appeler(action, champs) {
   await connexionPrete();
@@ -13,11 +13,14 @@ export const creerArticleReference = (nom, unite) => appeler('creer_article_refe
 export const validerRapprochement = (articleFournisseurId, articleReferenceId, coefficient) => appeler('valider_rapprochement', corpsValidation(articleFournisseurId, articleReferenceId, coefficient));
 export const refuserSuggestion = (articleFournisseurId) => appeler('refuser_suggestion', corpsRefus(articleFournisseurId));
 /**
- * A57 : « Annuler » juste après un refus (bandeau de 8 secondes). La base ne garde plus de refus : l'écran renvoie la suggestion qu'il avait lue
- * (même article interne, même coefficient) et elle revient, suggérée par l'IA. Plus de « Reprendre » (plus d'état « Refusé »).
+ * A57 : « Annuler » juste après un refus (bandeau de 8 secondes). L'écran renvoie la suggestion qu'il avait lue (même article interne, même coefficient)
+ * et elle revient, suggérée par l'IA ; 040 : la base archive aussi le refus de la paire. Plus de « Reprendre ».
  */
 export const annulerRefusSuggestion = (articleFournisseurId, articleReferenceId, coefficient) =>
   appeler('annuler_refus_suggestion', corpsAnnulationRefus(articleFournisseurId, articleReferenceId, coefficient));
+/** 040 : « Oublier ce refus » : la base archive le refus en cours de la paire ; l'IA pourra la reproposer. Base Supabase : refus « non_disponible ». */
+export const oublierRefus = (articleFournisseurId, articleReferenceId) =>
+  appeler('oublier_refus_suggestion', corpsOubliRefus(articleFournisseurId, articleReferenceId));
 
 /** Dissocie un rapprochement VALIDÉ : l'article redevient « à rapprocher ». */
 export const dissocierRapprochement = (articleFournisseurId) => appeler('dissocier_rapprochement', corpsDissociation(articleFournisseurId));

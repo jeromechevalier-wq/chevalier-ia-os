@@ -14,11 +14,13 @@ export const COLONNES = Object.freeze({
   rapprochements_articles: ['article_fournisseur_id', 'article_reference_id', 'coefficient', 'valide_le', 'valide_par', 'suggere_par_ia'],
   lignes_facture: ['id', 'article_fournisseur_id', 'quantite', 'montant_ht', 'facture_id'],
   factures: ['id', 'statut', 'type_document', 'date_facture', 'created_at'],
-  // A57 (29/11/2026) : plus de lecture de suggestions_refusees (un refus rend l'article libre, il n'y a plus d'état « Refusé »).
   v_td_prix_lignes: ['ligne_id', 'article_fournisseur_id', 'nom_agence', 'ville'],
   // A75 : « Poids € » (Pareto des achats en euros sur 12 mois, migration 035). Lecture DE SECOURS : sans la vue (base Supabase, ou 035 pas encore installée),
   // l'écran charge quand même et dit « — ».
   v_td_articles_poids: ['article_fournisseur_id', 'achete_ht_12_mois', 'nb_factures_12_mois', 'poids'],
+  // 040 : les paires refusées en cours (pastille « Refusé par … », « Oublier ce refus »). Lecture DE SECOURS : sans la vue (base Supabase, ou 040 pas encore
+  // installée), l'écran charge quand même, sans pastille ni bouton.
+  v_refus_rapprochements: ['article_fournisseur_id', 'article_reference_id', 'refuse_par', 'refuse_le', 'par_ou'],
 });
 
 /** Client de la base du navigateur (chargé à la demande : ce fichier se teste sans Firebase en lui donnant un faux client). */
@@ -67,6 +69,20 @@ export async function lirePoids(client) {
   }
 }
 
+/**
+ * 040 : lecture de secours des refus en cours. Rend { refus: [...], tronque } ; une liste vide si la vue ne se lit pas (base Supabase, migration 040 pas
+ * installée) : le reste de l'écran charge quand même, sans pastille « Refusé par … ».
+ */
+async function lireRefus(client) {
+  try {
+    const r = await client.lire('v_refus_rapprochements', { colonnes: COLONNES.v_refus_rapprochements, tri: ['article_fournisseur_id', 'article_reference_id'] });
+    return { refus: r.lignes ?? [], tronque: !!r.tronque };
+  } catch (e) {
+    console.warn('Articles : refus indisponibles', e?.code ?? e?.message);
+    return { refus: [], tronque: false };
+  }
+}
+
 /** Message de l'écran pour une lecture qui a échoué : « Reconnecte-toi » tel quel, sinon la phrase habituelle (le détail reste dans la console). */
 export function messageLecture(e) {
   if (e && e.code === 'reconnexion' && e.message) return e.message;
@@ -90,7 +106,7 @@ async function lireTable(client, table, tri, filtres = []) {
  */
 export async function lireDonnees(client, { avecPoids = true } = {}) {
   if (!client) client = await clientParDefaut();
-  const [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids] = await Promise.all([
+  const [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus] = await Promise.all([
     lireTable(client, 'articles_fournisseur', ['id']),
     lireTable(client, 'fournisseurs', ['id']),
     // Toutes les références, actives ou non : une inactive ne se propose pas, mais son nom ne peut pas être recréé.
@@ -99,6 +115,7 @@ export async function lireDonnees(client, { avecPoids = true } = {}) {
     lireTable(client, 'lignes_facture', ['id'], [['quantite', 'gt', 0]]),
     lireTable(client, 'factures', ['id'], [['statut', 'eq', 'acceptee'], ['type_document', 'eq', 'facture']]),
     avecPoids ? lirePoids(client) : { poids: null, tronque: false, etat: 'non-lu' },
+    lireRefus(client),
   ]);
   const nomFournisseur = new Map(fournisseurs.lignes.map((f) => [f.id, f.nom]));
   const factureParId = new Map(factures.lignes.map((f) => [f.id, f]));
@@ -110,7 +127,9 @@ export async function lireDonnees(client, { avecPoids = true } = {}) {
     lignes: lignes.lignes
       .filter((l) => l.article_fournisseur_id && factureParId.has(l.facture_id))
       .map((l) => ({ id: l.id, article_fournisseur_id: l.article_fournisseur_id, quantite: nombreOuNul(l.quantite), montant_ht: nombreOuNul(l.montant_ht), factures: factureParId.get(l.facture_id) })),
-    tronque: [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids].some((r) => r.tronque),
+    tronque: [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus].some((r) => r.tronque),
+    // 040 : les refus en cours (une ligne par paire refusée), ou [] quand la vue ne se lit pas.
+    refus: lectureRefus.refus,
     // A75 : Map article → { achete, nbFactures, classe }, ou null quand la vue ne se lit pas (« Poids € » grisé avec sa raison).
     poids: lecturePoids.poids,
     poidsIndisponible: lecturePoids.poids === null,

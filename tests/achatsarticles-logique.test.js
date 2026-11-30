@@ -11,6 +11,7 @@ import {
   LIBELLES_FILTRE, nombreFiltresArticles, vueAssociationsActive, criteresPropres, etatsConnus, texteRefusAnnulable, messageAnnulationGroupe, TEXTE_RETROUVER_REFUSEES,
   lignesAssociations, colonneFiltreeArticle, triApresClicColonneArticle, CRITERES_TRI_ARTICLES,
   texteAchete, texteAcheteAssociation, TRI_ARTICLES_ACHETE, TRI_ARTICLES_DEFAUT, corpsSansEquivalent, poidsAssociation,
+  corpsOubliRefus, prenomDe, texteRefusePar, refusParArticle, ligneRefus, TEXTE_REFUS_OUBLIE, LIBELLE_OUBLIER_REFUS,
 } from '../js/modules/achatsarticles/logique.js'
 import { ErreurAction as ErreurDecision, messageServeur } from '../js/os/actions-metier.js'
 import { euros } from '../js/modules/achatsarticles/formats.js'
@@ -344,11 +345,11 @@ describe('A57 : refuser une suggestion rend l’article libre, plus d’état «
     expect(texteCompteur(liste)).toBe('5 articles · 3 à rapprocher · 1 suggestion IA à valider · 1 rapproché')
     expect(texteCompteur(liste)).not.toMatch(/refus/i)
   })
-  it('A57-3 la bulle après un refus : « Suggestion refusée : l’article est libre. », sans parler du bouton ; un groupe : une seule bulle', () => {
+  it('A57-3 (texte changé par 040, réponse de Jérôme du 30/11) la bulle après un refus : « Suggestion refusée : l’IA ne la proposera plus. », sans parler du bouton ; un groupe : une seule bulle', () => {
     expect(DUREE_ANNULATION_MS).toBe(8000)
-    expect(TEXTE_REFUS_ANNULABLE).toBe('Suggestion refusée : l’article est libre.')
+    expect(TEXTE_REFUS_ANNULABLE).toBe('Suggestion refusée : l’IA ne la proposera plus.')
     expect(texteRefusAnnulable(1)).toBe(TEXTE_REFUS_ANNULABLE)
-    expect(texteRefusAnnulable(3)).toBe('3 suggestions refusées : les articles sont libres.')
+    expect(texteRefusAnnulable(3)).toBe('3 suggestions refusées : l’IA ne les proposera plus.')
     for (const t of [TEXTE_REFUS_ANNULABLE, texteRefusAnnulable(3)]) expect(t).not.toMatch(/Annuler|bouton|Reprendre/i)
     // A57 (décision de Jérôme du 30/11) : base Supabase de Jérôme, le refus reste en base : la bulle ne dit pas que l'article est libre.
     expect(texteRefusAnnulable(1, true)).toBe('Suggestion refusée.')
@@ -543,5 +544,56 @@ describe('A75 « Poids € » : colonne « Acheté (12 mois) », classes, tri, f
   })
   it('A75-4.2 corps de « Sans équivalent » : l’article seul, jamais d’identité', () => {
     expect(corpsSansEquivalent('a1')).toEqual({ article_fournisseur_id: 'a1' })
+  })
+})
+
+describe('040 : refus mémorisé (la paire refusée reste connue ; « Oublier ce refus »)', () => {
+  const mots = (t) => t.trim().split(/\s+/).length
+  it('R11 texteRefusePar : toi, un membre connu, une adresse seule, l’assistant, une valeur inexploitable ; jamais plus de 4 mots', () => {
+    const membres = [{ email: 'Marie.Durand@exemple.fr', nom: 'Marie Durand' }]
+    const cas = [
+      [{ refusePar: 'lea@exemple.fr', parOu: 'ecran', moi: 'LEA@exemple.fr' }, 'Refusé par toi'],
+      [{ refusePar: 'marie.durand@exemple.fr', parOu: 'ecran', moi: 'lea@exemple.fr', membres }, 'Refusé par Marie'],
+      [{ refusePar: 'paul.martin@exemple.fr', parOu: 'ecran', moi: 'lea@exemple.fr' }, 'Refusé par Paul'],
+      [{ refusePar: 'lea@exemple.fr', parOu: 'assistant:claude', moi: 'lea@exemple.fr' }, 'Refusé par l’assistant'],
+      [{ refusePar: 'assistant', parOu: null }, 'Refusé par l’assistant'],
+      [{ refusePar: null }, 'Refusé par l’assistant'],
+    ]
+    for (const [entree, attendu] of cas) {
+      expect(texteRefusePar(entree)).toBe(attendu)
+      expect(mots(texteRefusePar(entree)) <= 4).toBe(true)
+    }
+  })
+  it('R11 prenomDe : nom du membre (premier mot), sinon début de l’adresse en majuscule, sinon « quelqu’un »', () => {
+    expect(prenomDe('marie.durand@exemple.fr', [{ email: 'marie.durand@exemple.fr', nom: 'Marie Durand' }])).toBe('Marie')
+    expect(prenomDe('MARIE.DURAND@exemple.fr', [{ email: 'marie.durand@exemple.fr', nom: '  ' }])).toBe('Marie')
+    expect(prenomDe('paul_martin@exemple.fr')).toBe('Paul')
+    expect(prenomDe('jean-pierre@exemple.fr')).toBe('Jean')
+    expect(prenomDe('zoe+achats@exemple.fr')).toBe('Zoe')
+    expect(prenomDe('alex42@exemple.fr')).toBe('Alex')
+    expect(prenomDe('42@exemple.fr')).toBe('quelqu’un')
+    expect(prenomDe('')).toBe('quelqu’un')
+    expect(prenomDe(null, null)).toBe('quelqu’un')
+  })
+  it('R10 refusParArticle : par article, le plus récent d’abord ; lignes incomplètes ignorées ; liste absente → vide', () => {
+    const m = refusParArticle([
+      { article_fournisseur_id: 'a1', article_reference_id: 'r1', refuse_le: '2026-11-20T10:00:00Z' },
+      { article_fournisseur_id: 'a1', article_reference_id: 'r2', refuse_le: '2026-11-29T10:00:00Z' },
+      { article_fournisseur_id: 'a2', article_reference_id: null, refuse_le: '2026-11-29T10:00:00Z' },
+      { article_fournisseur_id: null, article_reference_id: 'r1' },
+    ])
+    expect([...m.keys()]).toEqual(['a1'])
+    expect(m.get('a1').map((r) => r.article_reference_id)).toEqual(['r2', 'r1'])
+    expect(refusParArticle(null).size).toBe(0)
+  })
+  it('R12 ligne d’explication, bouton et corps de « Oublier ce refus » (jamais d’identité) ; bulle de succès', () => {
+    const references = [{ id: 'r1', nom: 'Ciment 35 kg' }]
+    const r = { article_fournisseur_id: 'a1', article_reference_id: 'r1', refuse_par: 'lea@exemple.fr', refuse_le: '2026-11-30T10:00:00Z', par_ou: 'ecran' }
+    expect(ligneRefus(r, { moi: 'lea@exemple.fr', references })).toBe('Refusé par toi le 30/11/2026 : « Ciment 35 kg »')
+    expect(ligneRefus({ ...r, article_reference_id: 'rX' }, { moi: 'lea@exemple.fr', references })).toBe('Refusé par toi le 30/11/2026 : « article interne supprimé »')
+    expect(LIBELLE_OUBLIER_REFUS).toBe('Oublier ce refus')
+    expect(corpsOubliRefus('a1', 'r1')).toEqual({ article_fournisseur_id: 'a1', article_reference_id: 'r1' })
+    expect(Object.keys(corpsOubliRefus('a1', 'r1'))).not.toContain('p_qui')
+    expect(TEXTE_REFUS_OUBLIE).toBe('Refus oublié : l’IA pourra reproposer cet article.')
   })
 })

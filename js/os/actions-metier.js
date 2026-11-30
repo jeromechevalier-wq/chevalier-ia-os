@@ -59,12 +59,14 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   defaire_groupe: 'defaire_groupe',
   // A48 et A49 (028) : saisir un IBAN à la main, créer un fournisseur avant sa première facture, le nom et la ville dans l'annuaire officiel.
   saisir_iban: 'saisir_iban', creer_fournisseur: 'creer_fournisseur', chercher_entreprise: 'chercher_entreprise',
-  // PR A57 : revenir en arrière juste après le refus d'une suggestion (le refus ne laisse plus de trace : l'écran renvoie la suggestion qu'il a lue).
+  // PR A57 : revenir en arrière juste après le refus d'une suggestion (l'écran renvoie la suggestion qu'il a lue ; 040 : la base archive aussi le refus).
   annuler_refus_suggestion: 'annuler_refus_suggestion',
   // A64 (036) : marquer ou démarquer une facture de test (porte seulement : la base Supabase ne le sait pas).
   marquer_test_facture: 'marquer_test_facture', demarquer_test_facture: 'demarquer_test_facture',
   // PR A75 : « Sans équivalent » (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
   marquer_sans_equivalent: 'marquer_sans_equivalent',
+  // 040 : « Oublier ce refus » (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
+  oublier_refus_suggestion: 'oublier_refus_suggestion',
 });
 /** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas) : la réponse à « Qui as-tu appelé, et à quel numéro ? » s'appelle `reponse` à la porte. */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
@@ -74,7 +76,7 @@ const CHAMPS_POUR_LA_PORTE = Object.freeze({
 });
 /** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
 export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise',
-  'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent']);
+  'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'oublier_refus_suggestion']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
  * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).
