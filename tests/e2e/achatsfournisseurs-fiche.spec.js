@@ -6,6 +6,9 @@
 //  A53-3 « + Agence » et le crayon d'agence marchent depuis cette fiche ;
 //  A53-4 cas d'erreur : la fiche illisible le dit, avec « Réessayer » ;
 //  A53-5 un clic sur la ligne ouvre la fiche (règle de Jérôme du 29/11, PR 840) ; A53-6 le geste IBAN d'A31 (malgre_alerte) marche depuis la fiche.
+// A67 (29/11/2026) : la fiche a sa propre adresse (#/achatsfournisseurs/liste/<identifiant>) :
+//  A67-1 un clic sur la ligne change l'adresse ; A67-2 le bouton « retour » ramène à la liste, recherche et filtres gardés ;
+//  A67-3 recharger l'adresse d'une fiche la rouvre (« ← Fournisseurs » mène alors à la liste) ; A67-4 une adresse de fiche inconnue revient à la liste avec un petit message.
 // Le réseau est SIMULÉ par le crochet d'émulateurs (window.__accesBase) : aucun appel réseau réel, base « porte » (Cloud SQL). Données inventées.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, estTelephone } from './outils.js';
@@ -245,4 +248,80 @@ test('A53-6 depuis la fiche ouverte par la ligne, « L’IBAN est exact » d’u
   expect(envois.map((e) => e.action)).toEqual(['iban_exact']);
   expect(envois[0].corps).toMatchObject({ fournisseur_id: 'f-aciers', iban: IBAN_CLE_FAUSSE, facture_id: 'fa-1', malgre_alerte: true, raisons_alerte: ['cle_fausse'] });
   expect(await sansDefilementHorizontal(page)).toBe(true);
+});
+
+// ---- A67 : l'adresse de la fiche
+const adresse = (page) => page.evaluate(() => decodeURIComponent(location.hash));
+const capturer67 = (page, info, nom) => page.screenshot({ path: `${DOSSIER}A67-${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
+const recherche = (page) => page.getByRole('searchbox', { name: 'Rechercher un fournisseur' });
+
+test('A67-1 un clic sur la ligne d’un fournisseur ouvre sa fiche ET change l’adresse de la page', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  expect(await adresse(page)).toBe(`#/${ROUTE}`);
+  await ligneDe(page, 'Quincaillerie Fictive').locator('td.col-factures').click();
+  await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Quincaillerie Fictive');
+  await expect.poll(() => adresse(page)).toBe(`#/${ROUTE}/f-quinc`);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer67(page, info, '1-adresse-fiche');
+});
+
+test('A67-2 le bouton « retour » du navigateur referme la fiche et revient à la liste, avec la recherche et les filtres gardés', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  const MOTS = { verifie: 'IBAN vérifié', a_verifier: 'IBAN à vérifier', suspect: 'IBAN suspect', faux: 'IBAN faux', ancien: 'Ancien IBAN' };
+  const etat = await ligneDe(page, 'Quincaillerie Fictive').getAttribute('data-etat'); // le filtre suit l'état réel de la ligne
+  await recherche(page).fill('Quinc');
+  await page.locator('[data-action="filtres"]').click();
+  await page.getByRole('dialog').getByLabel(MOTS[etat], { exact: true }).check();
+  await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(1);
+  await expect(page.locator('.pastille-filtre')).toHaveCount(1);
+  await ligneDe(page, 'Quincaillerie Fictive').locator('td.col-factures').click();
+  await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Quincaillerie Fictive');
+  await page.goBack();
+  await expect(vueFiche(page)).toBeHidden();
+  expect(await adresse(page)).toBe(`#/${ROUTE}`);
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(1); // la liste n'a pas été redessinée : recherche et filtre sont toujours là
+  await expect(recherche(page)).toHaveValue('Quinc');
+  await expect(page.locator('.pastille-filtre')).toHaveCount(1);
+  await expect(nom(page, 'Quincaillerie Fictive')).toBeFocused();
+  // « ← Fournisseurs » fait comme le retour du navigateur : la page d'avant (la liste) et non une nouvelle page.
+  await nom(page, 'Quincaillerie Fictive').click();
+  await expect.poll(() => adresse(page)).toBe(`#/${ROUTE}/f-quinc`);
+  await vueFiche(page).locator('[data-action="retour-liste"]').click();
+  await expect(vueFiche(page)).toBeHidden();
+  expect(await adresse(page)).toBe(`#/${ROUTE}`);
+  await expect(recherche(page)).toHaveValue('Quinc');
+  await expect(page.locator('.pastille-filtre')).toHaveCount(1);
+  await page.goForward(); // la fiche est revenue avec « avancer »
+  await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Quincaillerie Fictive');
+  await capturer67(page, info, '2-avancer');
+});
+
+test('A67-3 recharger l’adresse d’une fiche rouvre la fiche ; « ← Fournisseurs » mène alors à la liste', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await nom(page, 'Aciers Exemple').click();
+  await expect.poll(() => adresse(page)).toBe(`#/${ROUTE}/f-aciers`);
+  await page.reload();
+  await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Aciers Exemple');
+  await expect(page.locator('table.tableau-fournisseurs')).toBeHidden();
+  expect(await adresse(page)).toBe(`#/${ROUTE}/f-aciers`);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer67(page, info, '3-fiche-rechargee');
+  await vueFiche(page).locator('[data-action="retour-liste"]').click();
+  await expect(vueFiche(page)).toBeHidden();
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(2);
+  expect(await adresse(page)).toBe(`#/${ROUTE}`);
+});
+
+test('A67-4 cas d’erreur : une adresse de fiche inconnue revient à la liste avec un petit message', async ({ page }, info) => {
+  await poserBase(page);
+  await connecter(page, undefined, { route: `${ROUTE}/f-inconnu` });
+  await expect(page.locator('.toast').filter({ hasText: 'Ce fournisseur est introuvable : retour à la liste.' })).toBeVisible();
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(2);
+  await expect(vueFiche(page)).toBeHidden();
+  await expect.poll(() => adresse(page)).toBe(`#/${ROUTE}`);
+  await capturer67(page, info, '4-adresse-inconnue');
 });
