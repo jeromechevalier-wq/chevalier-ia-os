@@ -9,11 +9,11 @@ import { csvDe } from '../js/modules/tableauachats/csv.js';
 
 const MOI = 'alice.martin@exemple.test';
 const base = (x = {}) => ({
-  article_fournisseur_id: 'a1', en_hausse: true, a_traiter: true, date_dernier: '2026-11-20', prix_dernier: 26, prix_decision: null, date_prix_decision: null,
+  article_fournisseur_id: 'a1', en_hausse: true, a_traiter: true, date_premier: '2026-01-10', prix_premier: 20, date_dernier: '2026-11-20', prix_dernier: 26, prix_decision: null, date_prix_decision: null,
   article_reference_id: 'r1', coefficient: 2, reference_decision: null, coefficient_decision: null, decision: null, decide_par: null, decide_le: null, ...x,
 });
 const decidee = (x = {}) => base({ a_traiter: false, decision: 'a_negocier', prix_decision: 26, date_prix_decision: '2026-11-20', reference_decision: 'r1', coefficient_decision: 2, decide_par: MOI, decide_le: '2026-11-30T09:00:00Z', ...x });
-const carte = (x = {}) => ({ date_dernier: '2026-11-20', prix_dernier: 26, unite: 'm²', ...x });
+const carte = (x = {}) => ({ date_premier: '2026-01-10', prix_premier: 20, date_dernier: '2026-11-20', prix_dernier: 26, unite: 'm²', ...x });
 const DEFAUT = filtresParDefaut();
 
 describe('H-1 boutons et pastilles', () => {
@@ -30,6 +30,14 @@ describe('H-1 boutons et pastilles', () => {
     assert.equal(e.genre, 'boutons');
     assert.equal(e.phrase, null);
     assert.equal(e.actuelle, null);
+  });
+});
+
+describe('H-1 la carte et la base voient la même fenêtre (relecture Fable)', () => {
+  test('H-1 premier achat différent (la carte a coupé un achat de la base, ou l\'inverse) : pas de boutons, même avec le même dernier prix', () => {
+    assert.equal(etatZone({ hausse: base(), carte: carte({ date_premier: '2026-02-01' }), filtres: DEFAUT }).genre, 'filtres');
+    assert.equal(etatZone({ hausse: base(), carte: carte({ prix_premier: 30 }), filtres: DEFAUT }).genre, 'filtres', 'la carte montrerait une baisse sous des boutons de hausse');
+    assert.equal(etatZone({ hausse: base(), carte: carte({ prix_premier: 20.00004 }), filtres: DEFAUT }).genre, 'boutons', 'tolérance de 0,0001 comme la base');
   });
 });
 

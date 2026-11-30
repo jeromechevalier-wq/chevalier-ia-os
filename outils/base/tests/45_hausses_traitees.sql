@@ -21,8 +21,7 @@
 --        lignes, retire l'écriture à la porte ; rejouable ; 043 rejouée ensuite remet tout.
 -- H-14 : deux connexions pour de vrai (dblink, si le compte des tests peut l'installer) : deux décisions simultanées du même article passent l'une
 --        après l'autre (verrou consultatif) : une seule en cours, l'autre archivée, jamais d'erreur d'unicité.
--- Le cas « la fenêtre de 12 mois a glissé au-delà du prix décidé » (date_premier > date_vue) n'est pas essayé : il demanderait de changer
--- l'heure de la base ; la règle est lue dans la définition de la vue (H-1).
+-- H-2 bis : « la fenêtre de 12 mois a glissé au-delà du prix décidé » (date_premier > date_vue) : une vieille décision posée à la main, puis annulée.
 \ir aides.inc
 set lock_timeout = '20s';
 set statement_timeout = '120s';
@@ -150,7 +149,7 @@ end $$;
 grant execute on function pg_temp.droits_h45() to public;
 select pg_temp.droits_h45();
 do $$ begin
-  -- La règle « la fenêtre a glissé » est dans la vue (cas non essayé, voir l'en-tête).
+  -- La règle « la fenêtre a glissé » est dans la vue (essayée pour de vrai en H-2 bis).
   perform pg_temp.egal(pg_get_viewdef('public.v_hausses_etat'::regclass) ~ 'date_premier > d\.date_vue', true, 'H-1 : règle de la fenêtre glissée');
   perform pg_temp.egal((select count(*)::int from pg_trigger where tgrelid = 'public.decisions_hausses'::regclass and tgname = 'ab_decisions_hausses_garde'), 1,
                        'H-1 : la garde une seule fois');
@@ -221,6 +220,35 @@ begin
   perform pg_temp.egal((select count(*)::int from public.v_hausses_a_traiter where poids <> 'A' or not (article_fournisseur_id in (select id from h45))), 0,
                        'H-2 : seulement des articles de poids A de cet espace');
 end $$;
+
+-- ------------------------------------------------------------------ H-2 bis : la fenêtre de 12 mois a glissé au-delà du prix décidé (date_premier > date_vue)
+-- Une vieille décision posée à la main (sous le réglage de decider_hausse, hors du rôle porte), puis annulée : on ne change pas l'heure de la base.
+-- Z : en hausse (5 € → 6 €, premier prix il y a 100 jours). Décision « acceptée » au même prix de 6 €, rien d'autre ne change.
+reset role;
+begin;
+do $$
+declare v_j date := (select j from jour);
+begin
+  perform set_config('app.hausse_par_fonction', 'oui', true);
+  insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, article_reference_id, coefficient_decision, decide_par)
+  values (pg_temp.id('Z'), 'acceptee', 6, v_j - 200, null, null, 'alice-marqa@exemple.test');
+  perform set_config('app.hausse_par_fonction', '', true);
+  perform pg_temp.egal((pg_temp.etat('Z')).a_traiter, true, 'H-2 bis : décision vue avant le début de la fenêtre : à traiter de nouveau');
+  perform pg_temp.egal((pg_temp.etat('Z')).decision, 'acceptee', 'H-2 bis : la décision reste lisible (phrase « période sortie des 12 mois »)');
+end $$;
+rollback;
+begin;
+do $$
+declare v_j date := (select j from jour);
+begin
+  perform set_config('app.hausse_par_fonction', 'oui', true);
+  insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, article_reference_id, coefficient_decision, decide_par)
+  values (pg_temp.id('Z'), 'acceptee', 6, v_j - 50, null, null, 'alice-marqa@exemple.test');
+  perform set_config('app.hausse_par_fonction', '', true);
+  perform pg_temp.egal((pg_temp.etat('Z')).a_traiter, false, 'H-2 bis : même décision vue dans la fenêtre : rien à revoir');
+end $$;
+rollback;
+set role porte;
 
 -- ------------------------------------------------------------------ H-3 : décider
 do $$

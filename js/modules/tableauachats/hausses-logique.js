@@ -90,7 +90,9 @@ export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t =
     : null;
   if (!hausse.a_traiter && pastille && !ouvert) return { genre: 'pastille', pastille };
   const phrase = phraseRetour(hausse, carte?.unite ?? '');
-  const pret = !filtresBloquent(filtres, t) && carte && carte.date_dernier === hausse.date_dernier && memePrix(carte.prix_dernier, hausse.prix_dernier);
+  // La carte et la base doivent voir les MÊMES deux bouts (premier et dernier prix) : sinon la carte pourrait montrer une baisse sous des boutons de hausse.
+  const pret = !filtresBloquent(filtres, t) && carte && carte.date_dernier === hausse.date_dernier && memePrix(carte.prix_dernier, hausse.prix_dernier)
+    && carte.date_premier === hausse.date_premier && memePrix(carte.prix_premier, hausse.prix_premier);
   if (!pret) return { genre: 'filtres', phrase, pastille: hausse.a_traiter ? null : pastille };
   return { genre: 'boutons', phrase, actuelle: hausse.a_traiter ? null : hausse.decision };
 }

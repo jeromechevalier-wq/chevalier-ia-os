@@ -95,15 +95,15 @@ export function jeuTableauAchats(jour) {
     fournFacture('ff-4', 'F-1004', 70, aciers, 'e-acier', c2, 3100, 4), fournFacture('ff-6', 'F-1006', 130, beton, 'e-sud', c2, 2400, 2), fournFacture('ff-7', 'F-1007', 15, aciers, null, null, 500, 1),
     fournFacture('ff-8', 'AV-1', 12, beton, 'e-nord', c1, -300, 1, 'avoir'),
   ];
-  // 043 (idée 13) : l'état des hausses calculé par la base (v_hausses_etat) et l'historique des décisions (v_decisions_hausses), mêmes chiffres que les lignes ci-dessus.
+  // 043 (idée 13) : l'état des hausses calculé par la base (v_hausses_etat ; variation_pct en pour cent, comme la base) et l'historique des décisions (v_decisions_hausses), mêmes chiffres que les lignes ci-dessus.
   // Rond (Aciers, rapproché) : en hausse, aucune décision → les trois boutons. Treillis : en hausse, « À négocier » décidé par une autre personne → pastille.
   // Béton : en baisse sur 12 mois → rien. Les autres articles n'ont pas de ligne (la vue n'a que les articles achetés sur 12 mois ; l'écran ne montre rien sans ligne).
   const prixRef = (art, montant, quantite) => (montant / quantite) * art.coef;
   const v_hausses_etat = [
-    haussesLigne(rond, { nb_dates: 3, date_premier: jour(-300), date_dernier: jour(-20), prix_premier: prixRef(rond, 500, 100), prix_dernier: prixRef(rond, 600, 100), variation_pct: 0.2, en_hausse: true, a_traiter: true }),
-    haussesLigne(treillis, { nb_dates: 2, date_premier: jour(-60), date_dernier: jour(-8), prix_premier: 65, prix_dernier: 70, variation_pct: 0.0769, en_hausse: true, a_traiter: false,
+    haussesLigne(rond, { nb_dates: 3, date_premier: jour(-300), date_dernier: jour(-20), prix_premier: prixRef(rond, 500, 100), prix_dernier: prixRef(rond, 600, 100), variation_pct: 20, en_hausse: true, a_traiter: true }),
+    haussesLigne(treillis, { nb_dates: 2, date_premier: jour(-60), date_dernier: jour(-8), prix_premier: 65, prix_dernier: 70, variation_pct: 7.69, en_hausse: true, a_traiter: false,
       decision_id: 'dec-treillis', decision: 'a_negocier', prix_decision: 70, date_prix_decision: jour(-8), decide_par: 'bruno.essai@exemple.test', decide_le: `${jour(-2)}T09:00:00Z` }),
-    haussesLigne(betonA, { nb_dates: 3, date_premier: jour(-200), date_dernier: jour(-40), prix_premier: 110, prix_dernier: 100, variation_pct: -0.0909, en_hausse: false, a_traiter: false }),
+    haussesLigne(betonA, { nb_dates: 3, date_premier: jour(-200), date_dernier: jour(-40), prix_premier: 110, prix_dernier: 100, variation_pct: -9.09, en_hausse: false, a_traiter: false }),
   ];
   const v_decisions_hausses = [
     { id: 'dec-ancienne', article_fournisseur_id: A.treillis, fournisseur: aciers.nom, reference_fournisseur: null, designation: treillis.designation, decision: 'acceptee', prix_decision: 65, date_prix_decision: jour(-60), libelle_reference: null, unite_reference: null, coefficient_decision: null, decide_par: 'bruno.essai@exemple.test', decide_le: `${jour(-50)}T09:00:00Z`, par_ou: 'ecran', remplace_id: null, archive_le: `${jour(-2)}T09:00:00Z`, archive_par: 'bruno.essai@exemple.test' },

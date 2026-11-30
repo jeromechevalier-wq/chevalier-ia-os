@@ -1,4 +1,4 @@
--- 043 : les hausses TRAITÉES (Achats, Statistiques > Prix et hausses, idée 13, proposition A validée par Jérôme le 30/11/2026).
+-- 043 : les hausses TRAITÉES (Achats, Tableau de bord > Prix et hausses, idée 13, proposition A validée par Jérôme le 30/11/2026).
 -- PLAN : pas encore appliquée. À installer APRÈS 039 (041 et 042 viennent d'autres chantiers : 043 n'en dépend pas).
 --
 -- Le besoin : sur la carte d'un article en hausse, une personne dit ce qu'elle en fait : « Acceptée », « À négocier » ou « Changer de fournisseur ».

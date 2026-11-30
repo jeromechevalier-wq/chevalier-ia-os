@@ -10,7 +10,7 @@ import { triSuivant } from './tri.js';
 import { TRI_DEFAUT, TRI_GROUPES_DEFAUT, chiffresCarte, filtrerArticles, trierArticles, achatsDe, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerGroupes, filtrerLignesPrix, groupesPrix, lettreArticle, pontDe, seriesGroupe, trierGroupes, variationNulle } from './prix.js';
 import { fichierArticles } from './csv.js';
 import { zoneDecision } from './hausses.js';
-import { aNegocier } from './hausses-logique.js';
+import { aNegocier, filtresBloquent } from './hausses-logique.js';
 import { fenetre12Mois } from '../achatscommun/courbe-prix.js';
 import { TEXTE_DECOCHER_CACHE, chiffresArticle, ligneReference, teteArticle, zoneCourbe } from '../achatscommun/courbe-groupe.js';
 
@@ -46,10 +46,16 @@ function signaux(a) {
  * Détail d'un groupe : à droite du tableau, le titre, la liste de ses articles (case qui masque la courbe, pastille, lettre, fournisseur, référence, chiffres) et la courbe ;
  * en dessous, les rapprochements automatiques proposés et le détail des achats (avec la lettre de l'article).
  */
-function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtres, surDecision }) {
-  const achats = g.articles.flatMap((a) => achatsDe(lignes, a.article_fournisseur_id)).sort((x, y) => y.date_prix.localeCompare(x.date_prix) || x.ligne_id.localeCompare(y.ligne_id));
+function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtres, surDecision, surPerime }) {
+  const trier = (liste) => liste.sort((x, y) => y.date_prix.localeCompare(x.date_prix) || x.ligne_id.localeCompare(y.ligne_id));
+  const achats = trier(g.articles.flatMap((a) => achatsDe(lignes, a.article_fournisseur_id)));
+  // 043 (relecture Fable) : avec les filtres par défaut, les cartes et la courbe lisent la MÊME fenêtre que la base (même jour il y a un an → aujourd'hui, fenetre12Mois),
+  // pas la Période « 12 mois glissants » (qui commence au 1er du mois il y a 11 mois) : sinon une carte pouvait montrer une baisse sous des boutons de hausse.
+  // Avec une autre Période ou un Chantier (on ne décide pas), rien ne change : la carte suit les filtres. Le détail des achats en dessous suit toujours les filtres.
+  const pourCartes = filtresBloquent(filtres) ? achats
+    : trier(g.articles.flatMap((a) => achatsDe(filtrerLignesPrix(donnees.lignes, { ...filtres, periode: undefined }), a.article_fournisseur_id)));
   const lettreDe = new Map(g.articles.map((a, i) => [a.article_fournisseur_id, lettreArticle(i)]));
-  const series = seriesGroupe(achats, g.articles);
+  const series = seriesGroupe(pourCartes, g.articles);
   // Premier, Dernier et Variation des cartes = ceux de la courbe (même prix en unité de référence, même fenêtre de 12 mois).
   const fenetre = fenetre12Mois();
   const courbe = zoneCourbe({ charger: ctx.chargerEcharts });
@@ -57,7 +63,7 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
   const rapproche = g.articles.some((a) => a.rapproche);
   const ponts = g.articles.map((a) => pontDe(donnees.ponts, a.article_fournisseur_id)).filter((p) => p && !p.source_rapprochee);
   const titre = `${g.nom} · ${g.articles.length} ${g.articles.length === 1 ? 'article' : 'articles'}`;
-  const chiffres = g.articles.map((a, i) => chiffresCarte(a, series[i], achats, fenetre));
+  const chiffres = g.articles.map((a, i) => chiffresCarte(a, series[i], pourCartes, fenetre));
   const cartes = g.articles.map((a, i) => {
     const cache = masques.includes(a.article_fournisseur_id);
     const coche = h('input', { type: 'checkbox', checked: !cache, 'aria-label': `Montrer la courbe de ${lettreArticle(i)} : ${a.fournisseur}`, dataset: { role: 'masquer-courbe' },
@@ -67,7 +73,7 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
       ligneReference(a.reference_fournisseur, a.designation),
       chiffresArticle(chiffres[i], { details: true }), signaux(a),
       // 043 (idée 13) : la décision sur la hausse, sous les pastilles (dessin validé). Rien si la base n'a pas l'article en hausse (ou pas la vue).
-      zoneDecision({ articleId: a.article_fournisseur_id, carte: chiffres[i], hausses: donnees.hausses, filtres, surDecision }));
+      zoneDecision({ articleId: a.article_fournisseur_id, carte: chiffres[i], hausses: donnees.hausses, filtres, surDecision, surPerime }));
     return carteLi;
   });
   const masquesActuels = () => g.articles.filter((a, i) => !cartes[i].querySelector('input').checked).map((a) => a.article_fournisseur_id);
@@ -131,7 +137,9 @@ export function rendrePrix(ctx, donnees, filtres) {
     onclick: () => { etat.negocier = !etat.negocier; etat.page = 0; dessiner(false); } });
   /** Le compteur suit les décisions prises sur les cartes sans redessiner la liste ; la pastille se cache s'il n'y a rien « À négocier » (et qu'elle n'est pas active). */
   function majPuce() {
-    const n = negocies().size;
+    // Le compteur suit le filtre Fournisseur de l'onglet (relecture Fable) : seulement les articles « À négocier » encore dans la liste filtrée.
+    const visibles = new Set(baseFiltree().map((a) => a.article_fournisseur_id));
+    const n = [...negocies()].filter((id) => visibles.has(id)).length;
     puceNegocier.hidden = !(n > 0 || etat.negocier);
     puceNegocier.textContent = `☎ À négocier (${n})`;
     puceNegocier.setAttribute('aria-pressed', String(etat.negocier));
@@ -177,6 +185,8 @@ export function rendrePrix(ctx, donnees, filtres) {
     const masques = etat.masques[groupe.cle] ?? [];
     const d = detail(ctx, groupe, donnees, lignes, masques, {
       filtres, surDecision: majPuce,
+      // Refus « le prix a changé » ou « plus en hausse » : la carte n'est plus à jour, on relit les prix (le groupe ouvert le reste).
+      surPerime: () => ctx.relirePrix?.(),
       surFermer: () => { etat.choisi = null; dessiner(false); },
       surMasquer: (id, cache) => { const m = new Set(etat.masques[groupe.cle] ?? []); if (cache) m.add(id); else m.delete(id); etat.masques[groupe.cle] = [...m]; },
     });

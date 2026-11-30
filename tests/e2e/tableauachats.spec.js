@@ -28,7 +28,7 @@ const graphiquesPrets = (page, n = 1) => expect(page.locator('[data-role="graphi
 
 /**
  * Pose la connexion (réglages enregistrés) et le faux réseau de la base AVANT l'ouverture de l'appli. `modes` : panne | pannePrix | vide | plafond (changeables ensuite dans window.__mode) ;
- * 043 : hausses (lignes de v_hausses_etat à la place du jeu) | sansHausses (vue absente : 043 pas installée) | refusHausse ({ code, message } : la porte refuse la décision).
+ * 043 : hausses (lignes de v_hausses_etat à la place du jeu) | lignesEnPlus (lignes d'achat ajoutées au jeu) | sansHausses (vue absente : 043 pas installée) | refusHausse ({ code, message } : la porte refuse la décision).
  * Les décisions passent par POST /action/decider_hausse (la porte) : notées dans window.__actions.
  */
 async function poserBase(page, modes = {}) {
@@ -67,7 +67,7 @@ async function poserBase(page, modes = {}) {
           if (window.__mode.sansHausses) return rep(404, { code: '42P01', message: 'relation inconnue' });
           if (vue === 'v_hausses_etat' && window.__mode.hausses) return rep(200, window.__mode.hausses, { 'Content-Range': `0-${window.__mode.hausses.length - 1}/${window.__mode.hausses.length}` });
         }
-        const lignes = donnees[vue];
+        const lignes = vue === 'v_td_prix_lignes' && window.__mode.lignesEnPlus ? [...donnees[vue], ...window.__mode.lignesEnPlus] : donnees[vue];
         if (!lignes) return rep(404, { message: 'inconnu' });
         const part = lignes.slice(debut, debut + lot);
         return rep(200, part, { 'Content-Range': part.length ? `${debut}-${debut + part.length - 1}/${lignes.length}` : `*/${lignes.length}` });
@@ -578,14 +578,38 @@ test('H-4 Prix et hausses : un filtre Chantier ou une autre période : « Retire
   await capturer(page, info, 'H-4-retire-les-filtres');
 });
 
+test('H-6 Prix et hausses : un achat entre le début de la Période « 12 mois glissants » et le même jour il y a un an compte dans la carte comme dans la base : mêmes deux bouts, les boutons', async ({ page }, info) => {
+  const jeu = jeuTableauAchats(jour);
+  const modele = jeu.v_td_prix_lignes.find((l) => l.article_fournisseur_id === 'art-rond');
+  // jour(-365) : toujours dans la fenêtre de la base (même jour il y a un an → aujourd'hui), toujours avant le 1er du mois il y a 11 mois (début de la Période).
+  const bande = { ...modele, ligne_id: 'li-bande', facture_id: 'fa-bande', numero: 'F-BANDE', date_prix: jour(-365), montant_ht: 450, prix_net: 4.5, prix_unite_reference: 4.5 * 0.62 };
+  const rond = { ...jeu.v_hausses_etat[0], nb_dates: 4, date_premier: jour(-365), prix_premier: 4.5 * 0.62, variation_pct: 33.33 };
+  await poserBase(page, { lignesEnPlus: [bande], hausses: [rond, ...jeu.v_hausses_etat.slice(1)] });
+  await ouvrir(page);
+  await aller(page, 'prix');
+  await ouvrirGroupe(page, 'ref:ref-rond');
+  const carteRond = carteArticle(page, 'art-rond');
+  const jjmmaaaa = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+  await expect(carteRond.locator('[data-role="date-premier"]')).toHaveText(`le ${jjmmaaaa(jour(-365))}`); // le premier prix de la carte = celui de la base
+  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveCount(3);
+  // Le détail des achats suit toujours la Période : l'achat de la bande n'y est pas.
+  await expect(panneau(page, 'prix').locator('[data-role="achats-article"] tbody tr').filter({ hasText: jjmmaaaa(jour(-365)) })).toHaveCount(0);
+  await capturer(page, info, 'H-6-fenetre-de-la-base');
+});
+
 test('H-5 Prix et hausses : un refus de la porte s\'affiche et rend les boutons ; sans la vue (043 pas installée) l\'onglet marche sans boutons ; l\'export des décisions garde ses en-têtes', async ({ page }, info) => {
   await poserBase(page, { refusHausse: { code: 'prix_change', message: 'Le prix a changé depuis l’affichage : relis-le.' } });
   await ouvrir(page);
   await aller(page, 'prix');
   await ouvrirGroupe(page, 'ref:ref-rond');
   const zone = zoneHausse(page, 'art-rond');
+  const lecturesAvant = (await requetes(page)).filter((r) => r.chemin === '/rest/v1/v_hausses_etat').length;
   await zone.locator('[data-decision="a_negocier"]').click();
   await expect(page.locator('.toast').filter({ hasText: 'Le prix a changé depuis l’affichage : relis-le.' })).toBeVisible();
+  // « le prix a changé » : l'onglet relit les prix pour que la carte soit à jour (le groupe ouvert le reste).
+  await expect.poll(async () => (await requetes(page)).filter((r) => r.chemin === '/rest/v1/v_hausses_etat').length).toBeGreaterThan(lecturesAvant);
+  await attendreCalme(page);
+  await expect(panneau(page, 'prix').locator('[data-role="detail-groupe"]')).toBeVisible();
   await expect(zone.locator('[data-decision="a_negocier"]')).toBeEnabled();
   await expect(zone.locator('[data-decision="a_negocier"]')).toHaveText('☎ À négocier');
   await capturer(page, info, 'H-5-refus');
