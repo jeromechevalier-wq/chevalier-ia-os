@@ -1205,7 +1205,7 @@ test('A75-2.1 A75-2.2 mêmes pastilles partout : une ligne validée avec une sug
   await page.locator('[data-filtre="valide"]').click();
   await expect.poll(() => textesPastilles(page.locator('tr[data-association="r3"]'))).toEqual(['Sans équivalent', '1 suggestion']);
   await expect.poll(() => textesPastilles(page.locator('tr[data-association="r1"]'))).toEqual(['Groupe · 2', '1 suggestion']);
-  await expect(page.locator('tr[data-association="r1"] td[data-libelle="Prix HT"]')).toContainText('10,00'); // A58 : prix des validés seulement (a8, suggéré, n'y entre pas)
+  await expect(page.locator('tr[data-association="r1"] td[data-libelle="Dernier prix HT"]')).toContainText('10,00'); // A58 : prix des validés seulement (a8, suggéré, n'y entre pas)
   await capturer(page, info, 'A75-2.1-rapproches');
 });
 
@@ -1418,6 +1418,57 @@ test('A75-7.3 association défaite (groupe de 2, un décoché) : « Après « En
   await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Le groupe sera défait : 2 articles redeviennent à rapprocher. Tu confirmes ?');
   await expect(fenetre(page).locator('.avertissement-fort')).not.toContainText('Annuler');
   await capturer(page, info, 'A75-7.3-confirmation');
+});
+
+// L1 (30/11/2026) : passer d'un filtre en un clic à l'autre ne fait plus bouger les colonnes (largeurs fixes, les mêmes dans les trois vues et sans filtre).
+const LONGUE = 'Vis inox tête fraisée Torx 4x40 boîte de 200 pièces, qualité A4 pour bardage extérieur en bord de mer';
+const positionsColonnes = (page) => page.locator('.tableau-liste-unique thead th').evaluateAll((ths) => ths.map((th) => { const r = th.getBoundingClientRect(); return { x: r.x, l: r.width }; }));
+const positionsCellules = (page) => page.locator('.tableau-liste-unique tbody tr:first-child td').evaluateAll((tds) => tds.map((td) => { const r = td.getBoundingClientRect(); return { x: r.x, l: r.width }; }));
+test('L1 mêmes largeurs de colonnes dans les trois vues et sans filtre ; un texte long passe à la ligne sans pousser ses voisines', async ({ page }, info) => {
+  const tables = DONNEES();
+  tables.articles_fournisseur.find((a) => a.id === 'a3').designation = LONGUE;
+  await ouvrirEcran(page, { tables });
+  const vues = [['tous', null], ['a-rapprocher', 'a_rapprocher'], ['suggestions', 'suggere'], ['rapproches', 'valide']];
+  const mesures = [];
+  for (const [nom, filtre] of vues) {
+    if (filtre) await page.locator(`[data-filtre="${filtre}"]`).click();
+    await expect(page.locator(filtre === 'valide' ? 'tr[data-association]' : 'tr[data-article]').first()).toBeVisible();
+    if (filtre) await expect(page.locator(`[data-filtre="${filtre}"]`)).toHaveAttribute('aria-pressed', 'true');
+    expect(await sansDefilementHorizontal(page)).toBe(true);
+    if (!estTelephone(page)) {
+      const entetes = await positionsColonnes(page);
+      expect(entetes).toHaveLength(6); // la colonne des cases garde sa place, même dans « Rapprochés »
+      const cellules = await positionsCellules(page);
+      for (let i = 0; i < 6; i += 1) { expect(Math.abs(cellules[i].x - entetes[i].x)).toBeLessThanOrEqual(1); expect(Math.abs(cellules[i].l - entetes[i].l)).toBeLessThanOrEqual(1); }
+      mesures.push({ nom, entetes });
+    }
+    await capturer(page, info, `L1-${nom}`);
+    if (filtre) await page.locator(`[data-filtre="${filtre}"]`).click(); // éteint le filtre avant le suivant
+  }
+  if (estTelephone(page)) return; // téléphone : cartes empilées, pas de colonnes
+  const [reference, ...autres] = mesures;
+  for (const m of autres) {
+    for (let i = 0; i < 6; i += 1) {
+      expect(Math.abs(m.entetes[i].x - reference.entetes[i].x), `${m.nom}, colonne ${i} : position`).toBeLessThanOrEqual(1);
+      expect(Math.abs(m.entetes[i].l - reference.entetes[i].l), `${m.nom}, colonne ${i} : largeur`).toBeLessThanOrEqual(1);
+    }
+  }
+  // Le texte long passe à la ligne dans sa colonne : la cellule ne déborde pas sur la colonne « Fournisseur ».
+  await page.locator('[data-filtre="a_rapprocher"]').click();
+  const cellule = ligne(page, 'a3').locator('td').nth(1);
+  expect(await cellule.evaluate((td) => td.scrollWidth - td.clientWidth)).toBeLessThanOrEqual(1);
+  const hauteur = await cellule.evaluate((td) => td.getBoundingClientRect().height);
+  const hauteurCourte = await ligne(page, 'a4').locator('td').nth(1).evaluate((td) => td.getBoundingClientRect().height);
+  expect(hauteur).toBeGreaterThan(hauteurCourte); // passé à la ligne
+});
+
+test('L2 l’en-tête de la colonne des prix dit « Dernier prix HT » dans « Rapprochés » comme dans les autres vues', async ({ page }) => {
+  await ouvrirEcran(page);
+  await expect(page.locator('.tableau-liste-unique th[data-colonne="prix"] .tri')).toHaveText('Dernier prix HT');
+  await page.locator('[data-filtre="valide"]').click();
+  await expect(page.locator('tr[data-association]')).toHaveCount(1);
+  await expect(page.locator('.tableau-associations th[data-colonne="prix"] .tri')).toHaveText('Dernier prix HT');
+  await expect(page.locator('tr[data-association="r1"] td[data-libelle="Dernier prix HT"]')).toContainText('10,00');
 });
 
 // 30/11/2026 (Jérôme) : plus de paragraphe d'explication sous le titre, une icône ⓘ juste après le titre ; texte court (20 mots au plus), au survol, au focus clavier et au toucher.
