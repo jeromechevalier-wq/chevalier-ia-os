@@ -51,7 +51,8 @@ const DONNEES = () => ({
 /** Faux réseau + badge simulés dans la page (avant son chargement). `pannes` : tables qui répondent une erreur ; `pannesUneFois` : tables dont la PREMIÈRE lecture seulement échoue (base occupée) ;
  *  `refus` : actions refusées par le serveur ; `delaiIA` : durée du faux travail de l'IA ;
  *  `retardEcriture` (A45) : le service répond « ok » tout de suite mais n'applique valider / refuser / revenir en arrière / dissocier qu'après ce délai (ms) : la lecture rend d'abord l'état d'avant.
- *  `retardsLecture` : { table: ms } : chaque lecture de cette table ou vue répond après ce délai (ex. la vue lente du « Poids € »). */
+ *  `retardsLecture` : { table: ms | 'tenue' } : chaque lecture de cette table ou vue répond après ce délai, ou ('tenue') attend `window.__liberer(table)`
+ *  (ex. la vue lente du « Poids € »). */
 async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pannesUneFois = [], refus = {}, delaiIA = 300, retardEcriture = 0, retardsLecture = {} } = {}) {
   await page.addInitScript(({ tables: t0, pannes: p0, pannesUneFois: u0, refus: r0, delaiIA: d0, retard: rt, retardsLecture: rl }) => {
     const tables = JSON.parse(JSON.stringify(t0));
@@ -59,6 +60,9 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
     window.__base = { tables, etat };
     window.__appels = etat.appels;
     window.__corrigerPannes = () => etat.pannes.clear();
+    // `retardsLecture: { table: 'tenue' }` : les lectures de cette table attendent `window.__liberer(table)` (déterministe, sans délai fixe).
+    etat.attentes = {}; etat.liberees = new Set();
+    window.__liberer = (nom) => { etat.liberees.add(nom); for (const ok of etat.attentes[nom] ?? []) ok(); etat.attentes[nom] = []; };
     let ticket = 0; let suite = 100;
     const rep = (status, corps, entetes = {}) => ({ ok: status < 300, status, headers: { get: (n) => entetes[n] ?? null }, json: async () => corps });
     const retirer = (nom, article) => { tables[nom] = (tables[nom] ?? []).filter((l) => l.article_fournisseur_id !== article); };
@@ -151,7 +155,8 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
       if (u.pathname.startsWith('/rest/v1/')) {
         const nom = u.pathname.replace('/rest/v1/', '');
         etat.lectures.push(nom);
-        if (rl[nom]) await new Promise((ok) => { setTimeout(ok, rl[nom]); });
+        if (rl[nom] === 'tenue' && !etat.liberees.has(nom)) await new Promise((ok) => { (etat.attentes[nom] ??= []).push(ok); });
+        else if (typeof rl[nom] === 'number') await new Promise((ok) => { setTimeout(ok, rl[nom]); });
         if (etat.pannes.has(nom)) return rep(500, { message: 'panne' });
         if (etat.pannesUneFois.delete(nom)) return rep(503, { message: 'base occupée' });
         if (!tables[nom]) return rep(404, { message: 'introuvable' });
