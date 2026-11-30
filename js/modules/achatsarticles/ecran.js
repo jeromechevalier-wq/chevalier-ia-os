@@ -28,7 +28,7 @@ import {
 import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFiltres, filtreRapideActif, FILTRES_RAPIDES, pastillesLigne, pastillesReference, taillesAvecSuggestions, taillesGroupes } from './selection.js';
 import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
 import { euros } from './formats.js';
-import { lireDonnees, lirePoids, lireVilles, messageLecture } from './donnees.js';
+import { lireDonnees, lirePoids, lirePrixArticles, lireVilles, messageLecture } from './donnees.js';
 import { TEXTE_CHARGEMENT_ARTICLES } from './logique.js';
 import { annulerRefusSuggestion, oublierRefus, creerArticleReference, defaireGroupe, demanderSuggestions, dissocierRapprochement, marquerSansEquivalent, refuserSuggestion, renommerReference, validerRapprochement } from './actions.js';
 import { ouvrirAssociation } from './ecran-association.js';
@@ -93,7 +93,7 @@ function carteEtat(zone, etat, relancer) {
 }
 
 /** Monte l'écran dans `conteneur`. Rend la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). */
-export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles } = {}) {
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, chargerEcharts } = {}) {
   let vivant = true;
   // Toutes les lectures de l'écran (premier chargement, relectures après une action, fenêtre « Association ») SANS la vue lente du « Poids € » :
   // elle est lue à part (chargerPoids), une fois, et ses chiffres sont gardés (le poids ne change que quand des factures sont acceptées).
@@ -633,7 +633,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       depart, reference, occupees: [...tailles.keys()], references: donnees.references,
       // A45 : nombre d'articles reliés à un article interne, lu dans la liste À JOUR (elle est relue à l'ouverture de la fenêtre).
       nbArticlesDe: (refId) => taillesAvecSuggestions(liste()).get(refId) ?? 0,
-      relire: relireLignes, lireVilles: (ids) => lireLesVilles(ids),
+      // D16 : les lignes d'achat (courbe, chiffres et villes, en une lecture).
+      relire: relireLignes, lireVilles: (ids) => lireLesVilles(ids), lirePrix: (ids) => lireLesPrix(ids), chargerEcharts,
       renommer: async (refId, nom) => { await renommerReference(refId, nom); },
       creerReference: async (nom, unite) => (await creerArticleReference(nom, unite)).article_reference_id,
       relireReferences: async () => { const d = await lire(); if (vivant) { donnees = d; maj(); } return d.references; },

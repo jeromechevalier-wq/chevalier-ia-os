@@ -266,16 +266,19 @@ export const TEXTE_BADGE_MOINS_CHER = 'Le moins cher'
 
 /**
  * Compare le prix par unité de l'article interne (dernier prix HT du fournisseur ramené par le coefficient, même formule que le message de prix : `prixRamene`).
+ * `derniersNets` (D16) : Map id → dernier prix net sur 12 mois (celui de la carte) ; absent = `stats.dernierPrix`.
  * Ne comptent que les articles cochés qui ont un prix ET un coefficient valide ; moins de 2 comparables = rien (null).
  */
-export function comparerPrix(xs, saisies) {
+export function comparerPrix(xs, saisies, derniersNets = null) {
   const prix = []
   for (const x of xs) {
     const s = saisies[x.article.id]
     if (!s?.coche) continue
     const v = verifierCoefficient(s.coefficient)
     if (v.valeur === undefined || v.valeur === null) continue
-    const p = prixRamene(x.stats.dernierPrix, v.valeur)
+    // D16 : le dernier prix de la carte (dernier jour d'achat sur 12 mois) quand il est lu, sinon le dernier prix connu de la liste.
+    const net = derniersNets?.get(x.article.id) ?? x.stats.dernierPrix
+    const p = prixRamene(net, v.valeur)
     if (p === null || !(p > 0)) continue
     prix.push({ id: x.article.id, p })
   }

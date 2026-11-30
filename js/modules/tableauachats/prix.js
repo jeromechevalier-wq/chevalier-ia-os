@@ -4,6 +4,20 @@
 // « peu de données » sous 3 achats. La vue v_td_prix_evolution ne donne que les attributs de l'article (référence, désignation, rapprochement).
 import { normaliser, dateJourFichier } from './filtrage.js';
 import { trier } from './tri.js';
+import { chiffresCourbe, chiffresPrix } from '../achatscommun/courbe-prix.js';
+// D16 (30/11/2026) : la série des prix, la fenêtre de 12 mois et la base 100 d'un groupe sont dans le code commun des Achats (achatscommun/courbe-prix.js).
+export { chiffresPrix, enBase100, fenetre12Mois, lettreArticle, seriePrix, seriesGroupe } from '../achatscommun/courbe-prix.js';
+
+/**
+ * Chiffres de la carte d'un article dans le détail d'un groupe (D16 + relecture Fable) : premier et dernier prix, leurs dates, variation et nombre d'achats pris sur la
+ * courbe (12 derniers mois de la sélection, unité de référence) ; dépense de la ligne. Sans point dans ces 12 mois (période choisie plus ancienne) : les chiffres de la ligne.
+ */
+export function chiffresCarte(a, serie, achats, fenetre) {
+  const c = chiffresCourbe(serie, fenetre)
+  if (!c) return { depense: a.depense, prix_premier: a.prix_premier, prix_dernier: a.prix_dernier, variation_pct: a.variation_pct, unite: a.unite, date_premier: a.date_premier, date_dernier: a.date_dernier, nb_achats: a.nb_achats }
+  const n = achats.filter((l) => l.article_fournisseur_id === a.article_fournisseur_id && l.date_prix >= fenetre.du && l.date_prix <= fenetre.au).length
+  return { depense: a.depense, ...c, nb_achats: n }
+}
 
 /** Une ligne de facture retenue (v_td_prix_lignes). Les nombres sont déjà passés par `nombre()` à la lecture. */
 
@@ -42,44 +56,45 @@ export function filtrerLignesPrix(lignes, f, o = {}) {
   })
 }
 
-/** Série du prix net d'un ensemble de lignes : un point par jour, du plus ancien au plus récent. Plusieurs achats le même jour = moyenne pondérée par les quantités (somme des montants / somme des quantités). */
-export function seriePrix(lignes) {
-  const g = new Map ()
-  for (const l of lignes) {
-    if (!(l.quantite > 0) || !(l.montant_ht > 0)) continue
-    const e = g.get(l.date_prix) ?? { q: 0, m: 0, n: 0 }
-    e.q += l.quantite; e.m += l.montant_ht; e.n += 1
-    g.set(l.date_prix, e)
+/**
+ * Une ligne par GROUPE (article interne) pour « Prix et hausses » ; un article sans groupe garde sa propre ligne. `articles` : ceux d'evolutionArticles (déjà calculés sur la sélection).
+ * Dépense = somme des dépenses ; variation = moyenne des variations des articles, pondérée par leur dépense (les articles sans variation calculable ne comptent pas) ;
+ * les articles d'un groupe sont rangés par dépense, du plus gros au plus petit. Tri par défaut : dépense décroissante.
+ */
+export function groupesPrix(articles) {
+  const g = new Map()
+  for (const a of articles) {
+    const cle = a.rapproche && a.article_reference_id ? `ref:${a.article_reference_id}` : `art:${a.article_fournisseur_id}`
+    const e = g.get(cle); if (e) e.push(a); else g.set(cle, [a])
   }
-  return [...g.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, e]) => ({ date, prix: e.m / e.q, quantite: e.q, montant_ht: e.m, nb_lignes: e.n }))
+  const groupes = [...g.entries()].map(([cle, membres]) => {
+    const tries = [...membres].sort((x, y) => y.depense - x.depense || x.fournisseur.localeCompare(y.fournisseur, 'fr') || x.article_fournisseur_id.localeCompare(y.article_fournisseur_id))
+    const avecVar = tries.filter((a) => a.variation_pct !== null)
+    const poids = avecVar.reduce((t, a) => t + a.depense, 0)
+    const sansGroupe = cle.startsWith('art:')
+    return {
+      cle, sansGroupe, nom: sansGroupe ? tries[0].designation || 'Article sans désignation' : tries[0].libelle_reference || 'Article interne sans nom',
+      articles: tries, depense: tries.reduce((t, a) => t + a.depense, 0), nb_achats: tries.reduce((t, a) => t + a.nb_achats, 0),
+      variation_pct: avecVar.length === 0 ? null : arrondi2(poids > 0 ? avecVar.reduce((t, a) => t + a.variation_pct * a.depense, 0) / poids : avecVar.reduce((t, a) => t + a.variation_pct, 0) / avecVar.length),
+      peu_de_donnees: tries.every((a) => a.peu_de_donnees),
+    }
+  })
+  return trierGroupes(groupes, TRI_GROUPES_DEFAUT)
 }
-/** Une série par agence (pour voir si deux agences du même fournisseur vendent le même article à des prix différents), de la plus grosse dépense à la plus petite. */
-export function seriesParAgence(lignes) {
-  const g = new Map ()
-  for (const l of lignes) { const k = agenceDe(l); const e = g.get(k); if (e) e.push(l); else g.set(k, [l]) }
-  const poids = (p) => p.reduce((t, x) => t + x.montant_ht, 0)
-  return [...g.entries()].map(([nom, l]) => ({ nom, points: seriePrix(l) })).filter((s) => s.points.length > 0).sort((a, b) => poids(b.points) - poids(a.points) || a.nom.localeCompare(b.nom, 'fr'))
+export const TRI_GROUPES_DEFAUT = { cle: 'depense', sens: 'desc' }
+/** Tri des groupes (valeurs vides à la fin) ; à égalité, la plus grosse dépense puis le nom. */
+export function trierGroupes(groupes, tri = TRI_GROUPES_DEFAUT) {
+  const stable = [...groupes].sort((a, b) => b.depense - a.depense || a.nom.localeCompare(b.nom, 'fr') || a.cle.localeCompare(b.cle))
+  return trier(stable, tri)
 }
-
-/** Fenêtre par défaut du graphique : les 12 derniers mois, du même jour il y a un an jusqu'à aujourd'hui (jour de Paris, dates AAAA-MM-JJ ; le 29 février devient le 28). */
-export function fenetre12Mois(aujourdhui = new Date()) {
-  const au = dateJourFichier(aujourdhui)
-  const du = `${Number(au.slice(0, 4)) - 1}${au.slice(4)}`
-  return { du: du.endsWith('-02-29') ? `${du.slice(0, 8)}28` : du, au }
-}
-
-/** Passe les séries en base 100 : on ne garde que les points de la fenêtre [du ; au] ; le 100 est le prix du premier jour d'achat de la fenêtre (le moins cher si plusieurs agences achètent ce jour-là), le même 100 pour toutes les courbes, pour que les agences restent comparables. Rend base = null (et aucune courbe) s'il n'y a aucun achat dans la fenêtre. */
-export function enBase100(series, fenetre) {
-  const dedans = series.map((s) => ({ nom: s.nom, points: s.points.filter((p) => p.date >= fenetre.du && p.date <= fenetre.au) })).filter((s) => s.points.length > 0)
-  const premiere = dedans.reduce ((m, s) => (m === null || s.points[0].date < m ? s.points[0].date : m), null)
-  if (premiere === null) return { base: null, series: [] }
-  const base = Math.min(...dedans.flatMap((s) => s.points.filter((p) => p.date === premiere).map((p) => p.prix)))
-  return { base, series: dedans.map((s) => ({ nom: s.nom, points: s.points.map((p) => ({ ...p, indice: (p.prix / base) * 100 })) })) }
-}
-
-/** Séries du graphique d'un article : une courbe par agence SEULEMENT si l'article est acheté dans plusieurs agences (signal « agences différentes ») ; sinon une seule courbe « Prix net » (une facture sans agence ne fait pas une deuxième courbe). */
-export function seriesDuGraphique(achats, agencesDifferentes) {
-  return agencesDifferentes ? seriesParAgence(achats) : [{ nom: 'Prix net', points: seriePrix(achats) }]
+/** Filtres du tableau des groupes : recherche (un groupe reste s'il porte le mot ou si l'un de ses articles le porte), « hausses seulement » (variation du groupe), « cacher peu de données » (tous ses articles ont moins de 3 achats). */
+export function filtrerGroupes(groupes, f) {
+  return groupes.filter((g) => {
+    if (f.haussesSeulement && !enHausse(g)) return false
+    if (f.cacherPeuDeDonnees && g.peu_de_donnees) return false
+    const r = f.recherche ?? ''
+    return correspond({ designation: g.nom, reference_fournisseur: '', fournisseur: '' }, r) || g.articles.some((a) => correspond(a, r))
+  })
 }
 
 /** Les articles de la sélection : une ligne par article fournisseur, chiffres recalculés depuis les lignes données (déjà filtrées). Les lignes sans article sont exclues. Tri par défaut : dépense décroissante. */
@@ -92,8 +107,8 @@ export function evolutionArticles(lignes, attributs) {
   }
   const articles = []
   for (const [id, ls] of g) {
-    const s = seriePrix(ls), a = attr.get(id), l0 = ls[0]
-    const premier = s[0], dernier = s[s.length - 1]
+    // Dépense, premier et dernier prix, variation : chiffresPrix (achatscommun/courbe-prix.js), les mêmes que sous chaque article de la fenêtre « Groupe » des Articles.
+    const c = chiffresPrix(ls), a = attr.get(id), l0 = ls[0]
     const prix = ls.map((l) => l.montant_ht / l.quantite)
     const nbAgences = new Set(ls.map((l) => l.etablissement_id).filter(Boolean)).size
     const nbUnites = new Set(ls.map((l) => l.unite_normalisee ?? '')).size
@@ -106,15 +121,15 @@ export function evolutionArticles(lignes, attributs) {
       reference_fournisseur: texte(a?.reference_fournisseur, l0.reference_fournisseur),
       designation: texte(a?.designation, l0.designation),
       unite: texte(a?.unite, l0.unite),
-      nb_achats: ls.length, nb_dates: s.length, date_premier: premier.date, date_dernier: dernier.date,
-      prix_premier: premier.prix, prix_dernier: dernier.prix, prix_min: Math.min(...prix), prix_max: Math.max(...prix),
-      variation_pct: s.length >= 2 && premier.prix !== 0 ? arrondi2((100 * (dernier.prix - premier.prix)) / premier.prix) : null,
-      depense: ls.reduce((t, l) => t + l.montant_ht, 0), quantite_totale: ls.reduce((t, l) => t + l.quantite, 0),
+      nb_achats: ls.length, nb_dates: c.nb_dates, date_premier: c.date_premier, date_dernier: c.date_dernier,
+      prix_premier: c.prix_premier, prix_dernier: c.prix_dernier, prix_min: Math.min(...prix), prix_max: Math.max(...prix),
+      variation_pct: c.variation_pct,
+      depense: c.depense, quantite_totale: ls.reduce((t, l) => t + l.quantite, 0),
       nb_agences: nbAgences, agences_differentes: nbAgences > 1, nb_unites: nbUnites, unites_differentes: nbUnites > 1, peu_de_donnees: ls.length < 3,
       article_reference_id: a?.article_reference_id ?? lr?.article_reference_id ?? null,
       libelle_reference: a?.libelle_reference ?? lr?.libelle_reference ?? null,
       unite_reference: a?.unite_reference ?? lr?.unite_reference ?? null,
-      coefficient, prix_dernier_reference: rapproche && coefficient !== null ? dernier.prix * coefficient : null,
+      coefficient, prix_dernier_reference: rapproche && coefficient !== null ? c.prix_dernier * coefficient : null,
       rapproche, origine_rapprochement: rapproche ? (a?.origine_rapprochement ?? lr?.origine_rapprochement ?? null) : null,
     })
   }
