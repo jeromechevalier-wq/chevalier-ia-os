@@ -4,6 +4,9 @@
 // Pas de glisser-déposer : le statut d'une facture se décide sur la page Examiner. « + Facture » (bouton jaune de la barre) envoie un PDF par les actions métier (fenetres.js).
 // LECTURES : seulement par le client de la base ; ÉCRITURES (archiver, désarchiver) : seulement par les actions métier (n8n garde les règles) ; la liste est relue après chaque écriture.
 // Les trois cas de l'écran : chargement, cas vide (aucune facture), cas d'erreur (lecture impossible, accès à renouveler, connexion non réglée), tous avec leur bouton.
+// Vue table (A39, règles validées le 29/11/2026) : une fiche = une table ; chaque colonne se filtre selon son type dans la fenêtre « Filtres » (un groupe par colonne,
+// dans l'ordre des colonnes ; types communs de js/os/filtres-colonnes.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand
+// la colonne est filtrée) ; chaque colonne se trie ; la ligne ouvre la facture. Le Kanban et la Liste ont les mêmes filtres.
 import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
@@ -13,13 +16,17 @@ import { creerDonnees } from './donnees.js';
 import { fenetreAjout } from './fenetres.js';
 import { MESSAGE_DEJA_CONNUE } from './upload.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
+import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { creerMagasinFavoris, favorisDeListe, clesParNom, cleEntreprise, ordonnerAvecFavoris, GENRE_CHANTIER, GENRE_ENTREPRISE } from './favoris.js';
 import { facturesCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
 import { calculerPastilles, PASTILLE_INCONNUE } from './pastilles.js';
+import { factureDeFournisseurEssai } from './controles.js';
+import { etiquetteEssai } from '../achatscommun/essai.js';
+import { identiteEspace } from '../achatscommun/identite-espace.js';
 import { boutonEtoile, selecteurTri, boutonFiltres, etatVide, etatErreur, chargement, telechargerTexte, pastilleControles, etiquetteAvoir } from './composants.js';
 import {
   CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, SANS_CHANTIER, SANS_FOURNISSEUR, STATUTS, VUES,
-  actionArchivage, archiverPuisRelire, annulerArchivage, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue,
+  actionArchivage, archiverPuisRelire, annulerArchivage, colonneFiltree, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue,
   nomChantier, nomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, selonVue, texteCompteur, texteTete, texteTri, textesArchivage,
   totaux, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS,
   MESSAGE_ERREUR_PAR_DEFAUT,
@@ -35,6 +42,7 @@ const CLASSE_TON = { attention: 'badge-attention', retard: 'badge-retard', neutr
 const COLONNES = [
   { id: 'fournisseur', libelle: 'Fournisseur' }, { id: 'numero', libelle: 'N°' }, { id: 'date', libelle: 'Date' }, { id: 'chantier', libelle: 'Chantier' },
   { id: 'montant', libelle: 'Montant TTC', classe: 'col-montant' }, { id: 'statut', libelle: 'Statut' }, { id: 'decision', libelle: 'Décidée le/par' },
+  { id: 'controles', libelle: 'Contrôles', classe: 'col-pastille' },
 ];
 
 /** Montre l'état de l'accès quand il n'est pas bon (connexion non réglée, badge à renouveler, réglages illisibles), avec le bouton qui convient. */
@@ -50,15 +58,17 @@ export function dessinerEtatAcces(zone, etat, relancer) {
 }
 
 /**
- * Fenêtre « Filtres » : fournisseur et chantier (plusieurs possibles, favoris en haut avec leur étoile), période (date de la facture). La recherche garde son propre champ.
+ * Fenêtre « Filtres » (vue table, A39) : un groupe par colonne, dans l'ordre des colonnes du tableau. Fournisseur et Chantier : valeurs (plusieurs possibles, favoris en haut
+ * avec leur étoile) ; N° : contient ; Date : du … au … ; Montant TTC : de … à … ; Statut : valeurs ; Décidée le : du … au … ; Contrôles : Tous / Oui / Non.
+ * `groupe` : colonne sur laquelle ouvrir la fenêtre (clic sur l'entonnoir de son en-tête). La recherche garde son propre champ.
  * Renvoie les nouveaux critères, ou null si on ferme sans choisir. Les étoiles se mettent à jour pendant que la fenêtre est ouverte (le magasin des favoris prévient).
  */
-async function fenetreFiltres(criteres, valeurs, listes, magasin) {
-  let brouillon = { ...criteres, fournisseurs: [...criteres.fournisseurs], chantiers: [...criteres.chantiers] };
+async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null) {
+  let brouillon = { ...CRITERES_VIDES, ...criteres, fournisseurs: [...criteres.fournisseurs], chantiers: [...criteres.chantiers], statuts: [...(criteres.statuts ?? [])] };
   const erreurFavori = h('p', { class: 'erreur favori-erreur', role: 'alert', hidden: true });
   // Règle du 29/11/2026 (A38) : aucune boîte qui défile dans la fenêtre. 8 valeurs ou moins : cases en ligne ; plus de 8 : liste déroulante à cases avec « Rechercher » (js/os/liste-a-cases.js).
   // Dans les deux cas, les favoris d'abord (avec leur étoile), puis les autres ; un trait fin les sépare dans la liste déroulante.
-  const groupe = (cle, titre, toutes, favori, genre) => {
+  const groupeFavoris = (colonne, cle, titre, toutes, favori, genre) => {
     const ordre = () => ordonnerAvecFavoris(toutes, (v) => favori.peut(v) && favori.est(v));
     const etoile = (v) => (favori.peut(v) ? boutonEtoile({ favori: favori.est(v), libelle: v, surBascule: () => favori.basculer(v) }) : null);
     const changer = (valeurs) => { brouillon = { ...brouillon, [cle]: valeurs }; };
@@ -87,19 +97,32 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin) {
       };
       dessiner();
     }
-    return { element: h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { genre, filtre: cle } }, h('legend', { class: 'etiquette' }, titre), corps), dessiner };
+    return { element: h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { genre, filtre: cle, groupe: colonne, type: 'valeurs' } }, h('legend', { class: 'etiquette' }, titre), corps), dessiner };
   };
-  const fournisseurs = groupe('fournisseurs', 'Fournisseur', valeurs.fournisseurs, listes.fournisseur, GENRE_ENTREPRISE);
-  const chantiers = groupe('chantiers', 'Chantier', valeurs.chantiers, listes.chantier, GENRE_CHANTIER);
-  const periode = h('div', { class: 'filtre-periode' },
-    h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Facture depuis le'),
-      h('input', { type: 'date', class: 'champ', value: brouillon.du, max: brouillon.au || undefined, dataset: { cle: 'du' }, onchange: (e) => { brouillon = { ...brouillon, du: e.target.value }; } })),
-    h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Jusqu’au'),
-      h('input', { type: 'date', class: 'champ', value: brouillon.au, min: brouillon.du || undefined, dataset: { cle: 'au' }, onchange: (e) => { brouillon = { ...brouillon, au: e.target.value }; } })));
+  const fournisseurs = groupeFavoris('fournisseur', 'fournisseurs', 'Fournisseur', valeurs.fournisseurs, listes.fournisseur, GENRE_ENTREPRISE);
+  const chantiers = groupeFavoris('chantier', 'chantiers', 'Chantier', valeurs.chantiers, listes.chantier, GENRE_CHANTIER);
+  // Statut : trois valeurs (8 ou moins) : cases en ligne.
+  const statuts = h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { filtre: 'statuts', groupe: 'statut', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Statut'),
+    h('div', { class: 'cases' }, STATUTS.map((st) => h('label', { class: 'case' },
+      h('input', { type: 'checkbox', checked: brouillon.statuts.includes(st.id), dataset: { cle: 'statuts', valeur: st.id },
+        onchange: (e) => { brouillon = { ...brouillon, statuts: e.target.checked ? [...brouillon.statuts, st.id] : brouillon.statuts.filter((x) => x !== st.id) }; } }),
+      LIBELLE_STATUT[st.id]))));
+  const champ = (cle) => (v) => { brouillon = { ...brouillon, [cle]: v }; };
+  const corps = h('div', { class: 'pile filtres-corps' },
+    fournisseurs.element,
+    groupeContient({ cle: 'numero', libelle: 'N°', valeur: brouillon.numero, surChange: champ('numero') }),
+    groupeIntervalle({ type: 'date', cle: 'date', libelle: 'Date', de: brouillon.du, a: brouillon.au, cles: { de: 'du', a: 'au' }, surChange: ({ de, a }) => { brouillon = { ...brouillon, du: de, au: a }; } }),
+    chantiers.element,
+    erreurFavori,
+    groupeIntervalle({ type: 'montant', cle: 'montant', libelle: 'Montant TTC', de: brouillon.montantDe, a: brouillon.montantA, cles: { de: 'montantDe', a: 'montantA' }, surChange: ({ de, a }) => { brouillon = { ...brouillon, montantDe: de, montantA: a }; } }),
+    statuts,
+    groupeIntervalle({ type: 'date', cle: 'decision', libelle: 'Décidée le', de: brouillon.decideeDu, a: brouillon.decideeAu, cles: { de: 'decideeDu', a: 'decideeAu' }, surChange: ({ de, a }) => { brouillon = { ...brouillon, decideeDu: de, decideeAu: a }; } }),
+    groupeOuiNon({ cle: 'controles', libelle: 'Contrôles : un point signalé', valeur: brouillon.controles, surChange: champ('controles') }));
   const arreter = magasin.abonner(() => { fournisseurs.dessiner(); chantiers.dessiner(); const e = magasin.lireErreur(); erreurFavori.textContent = e?.message ?? ''; erreurFavori.hidden = !e; });
   const r = await dialogue({
-    titre: 'Filtres', classe: 'dialogue-formulaire dialogue-filtres', contenu: h('div', { class: 'pile filtres-corps' }, fournisseurs.element, chantiers.element, erreurFavori, periode),
+    titre: 'Filtres', classe: 'dialogue-formulaire dialogue-filtres', contenu: corps,
     boutons: [{ libelle: 'Tout effacer', valeur: 'effacer' }, { libelle: 'Appliquer', valeur: 'appliquer', style: 'principal' }],
+    auMontage: groupe ? () => amenerGroupe(corps, groupe) : undefined,
   });
   arreter();
   magasin.effacerErreur();
@@ -116,6 +139,7 @@ export function rendreEcran(conteneur) {
   let complete = true;
   let analysesLues = true;
   let pastilles = {}; // identifiant de facture -> pastille de contrôles
+  let essais = null; // A41 : fournisseurs d'essai ({ ids, sirens }) ou null
   let favorisDispo = false;
   let lecture = 'chargement'; // chargement | ok | erreur
   let messageLecture = '';
@@ -179,11 +203,14 @@ export function rendreEcran(conteneur) {
       return;
     }
     if (!vivant || numero !== numeroLecture) return;
-    const [nb, ib, fa, fx] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerIbansConfirmes(), d.chargerFavoris(), typeof d.chargerIbansFaux === 'function' ? d.chargerIbansFaux() : Promise.resolve([])]);
+    const [nb, ib, fa, fx, es] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerIbansConfirmes(), d.chargerFavoris(), typeof d.chargerIbansFaux === 'function' ? d.chargerIbansFaux() : Promise.resolve([]),
+      typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null)]);
     if (!vivant || numero !== numeroLecture) return;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
     lecture = 'ok'; peutEtreAncienne = false;
-    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, ib.status === 'fulfilled' ? ib.value : null, null, fx.status === 'fulfilled' ? fx.value : null);
+    essais = es.status === 'fulfilled' ? es.value : null;
+    // A41 : l'identité de l'espace (réglages de la maison) pour le contrôle « Destinataire » ; les fournisseurs d'essai pour le contrôle SIRET.
+    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, ib.status === 'fulfilled' ? ib.value : null, identiteEspace(), fx.status === 'fulfilled' ? fx.value : null, essais);
     favorisDispo = fa.status === 'fulfilled';
     if (favorisDispo) favoris.charger(fa.value);
     rendre();
@@ -210,6 +237,8 @@ export function rendreEcran(conteneur) {
   }
 
   const pastilleDe = (f) => pastilleControles(pastilles[f.id] ?? PASTILLE_INCONNUE);
+  /** A41 : l'étiquette ESSAI d'une facture d'un fournisseur d'essai (rien sinon). */
+  const essaiDe = (f) => (factureDeFournisseurEssai(f, essais) ? etiquetteEssai() : null);
 
   function carte(f) {
     const nom = f.fournisseur?.trim() || null;
@@ -219,7 +248,7 @@ export function rendreEcran(conteneur) {
       class: 'carte-affaire', tabIndex: 0, dataset: { facture: f.id }, 'aria-label': `Examiner la facture : ${titre}. ${p.texte}`,
       onclick: surOuverture(f), onkeydown: surOuverture(f),
     },
-    h('div', { class: 'carte-ligne' }, h('strong', { class: `carte-titre${nom ? '' : ' nom-inconnu'}` }, titre), boutonMenu(f)),
+    h('div', { class: 'carte-ligne' }, h('strong', { class: `carte-titre${nom ? '' : ' nom-inconnu'}` }, titre, essaiDe(f)), boutonMenu(f)),
     h('span', { class: 'carte-sous' }, icone('file-text', { taille: 12 }), `N° ${f.numero ?? '—'}`, etiquetteAvoir(f), ` · ${dateFr(f.date_facture)}`),
     h('span', { class: 'carte-sous' }, nomChantier(f)),
     h('div', { class: 'carte-pied' },
@@ -230,19 +259,28 @@ export function rendreEcran(conteneur) {
 
   function rendreKanban(liste) {
     const groupes = regrouper(liste);
+    // Filtre Statut posé (A39) : une colonne dont le statut n'est pas coché est vide parce que le filtre la cache, pas parce qu'il n'y a aucune facture : la phrase grise le dit
+    // (même comportement que la Liste, où ces factures sont simplement absentes).
+    const cacheeParStatut = (id) => (criteres.statuts?.length ?? 0) > 0 && !criteres.statuts.includes(id);
+    const vide = (s) => (cacheeParStatut(s.id)
+      ? h('p', { class: 'colonne-vide', dataset: { role: 'cachee-par-statut' } }, 'Cachées par le filtre Statut.')
+      : h('p', { class: 'colonne-vide' }, `Aucune facture ${LIBELLE_STATUT[s.id].toLowerCase()}.`));
     return h('div', { class: 'kanban' }, STATUTS.map((s) => h('section', { class: 'colonne', dataset: { colonne: s.id }, 'aria-label': s.titre, style: { '--couleur': s.couleur } },
       h('header', { class: 'colonne-tete' }, h('h2', {}, s.titre), h('span', { class: 'colonne-totaux' }, texteTete(totaux(groupes[s.id])))),
-      h('div', { class: 'colonne-corps' }, groupes[s.id].length === 0 ? h('p', { class: 'colonne-vide' }, `Aucune facture ${LIBELLE_STATUT[s.id].toLowerCase()}.`) : groupes[s.id].map(carte)))));
+      h('div', { class: 'colonne-corps' }, groupes[s.id].length === 0 ? vide(s) : groupes[s.id].map(carte)))));
   }
 
   function rendreTableau(liste) {
-    const entetes = COLONNES.map((c) => h('th', { scope: 'col', class: c.classe ?? '', 'aria-sort': tri.critere === c.id ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
-      h('button', { type: 'button', class: 'tri', dataset: { tri: c.id }, onclick: () => changerTri(triApresClicColonne(tri, c.id)) },
-        c.libelle, tri.critere === c.id ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null)));
+    // Chaque en-tête : le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe de la colonne.
+    const entetes = COLONNES.map((c) => h('th', { scope: 'col', class: c.classe ?? '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.id ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
+      h('div', { class: 'entete-colonne' },
+        h('button', { type: 'button', class: 'tri', dataset: { tri: c.id }, onclick: () => changerTri(triApresClicColonne(tri, c.id)) },
+          c.libelle, tri.critere === c.id ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
+        entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltree(criteres, c.id), auClic: (colonne) => ouvrirFiltres(colonne) }))));
     const lignes = liste.map((f) => {
       const nom = f.fournisseur?.trim() || SANS_FOURNISSEUR;
       return h('tr', { class: 'ligne-liste', tabIndex: 0, dataset: { facture: f.id }, 'aria-label': `Examiner la facture : ${nom}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
-        h('td', {}, h('span', { class: `cellule-nom${f.fournisseur?.trim() ? '' : ' nom-inconnu'}` }, nom)),
+        h('td', {}, h('span', { class: `cellule-nom${f.fournisseur?.trim() ? '' : ' nom-inconnu'}` }, nom), essaiDe(f)),
         h('td', { dataset: { libelle: 'N°' } }, f.numero ?? '—', etiquetteAvoir(f)),
         h('td', { dataset: { libelle: 'Date' } }, dateFr(f.date_facture)),
         h('td', { dataset: { libelle: 'Chantier' } }, f.chantiers?.nom ?? SANS_CHANTIER),
@@ -254,7 +292,6 @@ export function rendreEcran(conteneur) {
     });
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-factures' },
       h('thead', {}, h('tr', {}, entetes,
-        h('th', { scope: 'col', class: 'col-pastille' }, h('span', { class: 'sr-only' }, 'Contrôles automatiques')),
         h('th', { scope: 'col', class: 'col-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),
       h('tbody', {}, lignes)));
   }
@@ -281,7 +318,7 @@ export function rendreEcran(conteneur) {
     if (toutes.length === 0) { remplir(zone, etatVide(MESSAGE_VIDE)); boutonExport.disabled = true; return; }
     const archives = vue === 'archives';
     const dansLaVue = selonVue(toutes, archives);
-    const affiches = trier(filtrer(dansLaVue, criteres), tri);
+    const affiches = trier(filtrer(dansLaVue, criteres, { pastilles }), tri, { pastilles });
     dernier = { affiches };
     const n = nombreFiltres(criteres);
     filtres.majCompte(n);
@@ -316,14 +353,14 @@ export function rendreEcran(conteneur) {
   }
   function changerTri(t) { tri = t; ecrirePreference('tri.achatsfactures', texteTri(t)); rendre(); }
 
-  async function ouvrirFiltres() {
+  async function ouvrirFiltres(groupe = null) {
     const dansLaVue = selonVue(toutes, vue === 'archives');
     const cles = {
       chantier: clesParNom(dansLaVue.map((f) => ({ nom: nomChantier(f), cle: f.chantier_id }))),
       fournisseur: clesParNom(dansLaVue.map((f) => ({ nom: nomFiltreFournisseur(f), cle: cleEntreprise(f.etablissements_fournisseur?.siret, f.fournisseur_siren) }))),
     };
     const listes = { chantier: favorisDeListe(GENRE_CHANTIER, cles.chantier, favoris), fournisseur: favorisDeListe(GENRE_ENTREPRISE, cles.fournisseur, favoris) };
-    const r = await fenetreFiltres(criteres, valeursDeFiltre(dansLaVue), listes, favoris);
+    const r = await fenetreFiltres(criteres, valeursDeFiltre(dansLaVue), listes, favoris, typeof groupe === 'string' ? groupe : null);
     if (r && vivant) { criteres = r; rendre(); }
   }
 

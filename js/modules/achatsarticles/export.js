@@ -27,8 +27,8 @@ export function ligneCsv(x) {
   return [
     x.fournisseur, x.article.reference ?? '', x.article.designation, x.article.unite ?? '',
     x.stats.dernierPrix, x.stats.derniereDate ? dateFr(x.stats.derniereDate) : '', x.stats.nbLignes,
-    libelleEtat(x.etat), x.reference?.nom ?? x.referenceRefusee?.nom ?? '', x.reference?.unite_reference ?? x.referenceRefusee?.unite_reference ?? '',
-    x.rapprochement ? x.rapprochement.coefficient : (x.refus && x.refus.coefficient !== null && x.refus.coefficient !== undefined ? x.refus.coefficient : null),
+    libelleEtat(x.etat), x.reference?.nom ?? '', x.reference?.unite_reference ?? '',
+    x.rapprochement ? x.rapprochement.coefficient : null,
   ];
 }
 export const articlesCsv = (liste) => construireCsv(ENTETES, liste.map(ligneCsv));
@@ -48,7 +48,8 @@ export function telechargerCsv(nom, contenu) {
 }
 
 /** Liste complète à partir de ce qui a été lu (même construction que l'écran). */
-export const listeDepuisDonnees = (d) => construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), d.refusees);
+export const listeDepuisDonnees = (d) => construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes));
+
 
 /** Exporte `liste` (déjà construite). Renvoie true si le fichier est parti. */
 export function exporterListe(liste, { telecharger = telechargerCsv, maintenant = new Date(), prevenir = toast } = {}) {

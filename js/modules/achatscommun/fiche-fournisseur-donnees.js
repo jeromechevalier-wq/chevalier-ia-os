@@ -5,6 +5,8 @@
 // (gestes-iban.js). Aucune porte nouvelle, aucun appel réseau écrit ici. Le fichier ne connaît pas la coque : `client` et `actions` lui sont donnés.
 import { estBaseSupabase, avecTypeRetrait, lireIbansFaux } from './ibans-faux.js';
 import { creerGestesIban } from './gestes-iban.js';
+import { lireIbansSaisis } from './ibans-saisis.js';
+import { lireEssais } from './essai.js';
 import { champsFournisseurModifies, champsAgenceModifies, corpsAjoutAgence, preparerModeEmploi } from './fiche-fournisseur-logique.js';
 
 /** Les tables et colonnes de la fiche : les MÊMES que js/modules/achatsfactures/donnees-examiner.js et donnees.js (verrou : tests/achats-fiche-fournisseur.test.js). */
@@ -25,8 +27,9 @@ const valeur = (x) => (typeof x === 'function' ? x() : x);
 /**
  * `client`, `actions` : comme donnees-appli.js. Les trois lectures suivantes sont DONNÉES par l'écran (celles qu'il a déjà) : `chargerIbansConfirmes()` (null si illisible),
  * `chargerFactures()` ({ liste, complete }), `chargerIbansFaux()` ([] sans table, null si illisible). `objetsModeEmploi` : les tables dont on lit le mode d'emploi.
+ * A48 (028) : `chargerIbansSaisis()` (facultatif ; par défaut LE lecteur commun ibans-saisis.js) : [] chez Supabase et sans 028, null si illisible (aucun montré).
  */
-export function creerDonneesFiche({ client, actions, chargerIbansConfirmes, chargerFactures, chargerIbansFaux, objetsModeEmploi = ['fournisseurs'] }) {
+export function creerDonneesFiche({ client, actions, chargerIbansConfirmes, chargerFactures, chargerIbansFaux, chargerIbansSaisis = () => lireIbansSaisis(valeur(client)), objetsModeEmploi = ['fournisseurs'] }) {
   /**
    * Tout ce qu'il faut pour les fournisseurs : la table des fournisseurs (obligatoire : une erreur est levée), puis leurs agences, les vérifications d'IBAN, les IBAN déclarés
    * faux et les factures (facultatifs : un échec donne null, et la fiche dit « non lu » au lieu d'inventer). Une lecture coupée par le plafond est traitée comme un échec.
@@ -35,12 +38,14 @@ export function creerDonneesFiche({ client, actions, chargerIbansConfirmes, char
     const c = valeur(client);
     const fo = await c.lire(TABLE_FOURNISSEURS_FICHE, { colonnes: COLONNES_FOURNISSEURS_FICHE, tri: ['id'] });
     if (fo.tronque) throw new Error(fo.message || 'Liste des fournisseurs incomplète.');
-    const [ag, ib, fa, fx, em] = await Promise.allSettled([
+    const [ag, ib, fa, fx, em, sa, es] = await Promise.allSettled([
       c.lire(TABLE_AGENCES_FICHE, { colonnes: COLONNES_AGENCES_FICHE, tri: ['id'] }),
       chargerIbansConfirmes(),
       chargerFactures(),
       chargerIbansFaux(),
       lireEmails(c),
+      chargerIbansSaisis(), // A48 (028)
+      lireEssais(c), // A41 : la case « fournisseur d'essai » (027) ; null = colonne absente ou illisible (aucune case montrée)
     ]);
     const emails = em.status === 'fulfilled' ? em.value : null; // null : base sans 021, Supabase, ou lecture en échec (la fiche garde l'e-mail de la dernière facture)
     return {
@@ -50,6 +55,8 @@ export function creerDonneesFiche({ client, actions, chargerIbansConfirmes, char
       ibans: ib.status === 'fulfilled' ? ib.value : null,
       factures: fa.status === 'fulfilled' && fa.value.complete ? fa.value.liste : null,
       faux: fx.status === 'fulfilled' ? fx.value : null, // [] chez Supabase (pas de table) ; null = illisible
+      saisis: sa.status === 'fulfilled' && Array.isArray(sa.value) ? sa.value : [], // A48 : illisibles = aucun montré (un IBAN saisi n'est jamais vérifié d'office)
+      essais: es.status === 'fulfilled' ? es.value : null,
     };
   }
 
@@ -101,6 +108,12 @@ export function creerDonneesFiche({ client, actions, chargerIbansConfirmes, char
     await valeur(actions).appelerActionMetier('modifier_fournisseur', { id: origine.id, champs });
     return true;
   }
+  /** A41 : la case « fournisseur d'essai » (porte `modifier_fournisseur`, champ `essai` ; le serveur la réserve au compte titulaire). Renvoie false si rien n'a changé. */
+  async function enregistrerEssai(origine, essai) {
+    if (origine.essai === essai) return false;
+    await valeur(actions).appelerActionMetier('modifier_fournisseur', { id: origine.id, champs: { essai: essai === true } });
+    return true;
+  }
   /** `modifier_agence` : seulement ce qui a changé (nom de l'agence, ville ; SIRET seulement s'il était vide). Renvoie false si rien n'a changé. */
   async function enregistrerAgence(origine, saisie) {
     const champs = champsAgenceModifies(origine, saisie);
@@ -111,7 +124,7 @@ export function creerDonneesFiche({ client, actions, chargerIbansConfirmes, char
   /** `ajouter_agence` : une agence de plus pour un fournisseur connu. Réponse `{ ok, agence_id }`. */
   const ajouterAgence = (fournisseurId, saisie) => valeur(actions).appelerActionMetier('ajouter_agence', corpsAjoutAgence(fournisseurId, saisie));
 
-  return { lireFournisseurs, lireModeEmploi, gestesIban, peutModifierFiches, enregistrerFournisseur, enregistrerAgence, ajouterAgence };
+  return { lireFournisseurs, lireModeEmploi, gestesIban, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence };
 }
 
 // ———————————— Écran Fournisseurs (A53) : les trois lectures que la fiche attend, pour un écran qui n'a pas celles de l'application Factures.
@@ -149,5 +162,7 @@ export function lecturesFiche(client) {
     }
   }
   const chargerIbansFaux = () => lireIbansFaux(valeur(client));
-  return { chargerIbansConfirmes, chargerFactures, chargerIbansFaux };
+  /** A48 (028) : les IBAN saisis à la main, par LE lecteur commun (mêmes réponses que dans l'application Factures). */
+  const chargerIbansSaisis = () => lireIbansSaisis(valeur(client));
+  return { chargerIbansConfirmes, chargerFactures, chargerIbansFaux, chargerIbansSaisis };
 }

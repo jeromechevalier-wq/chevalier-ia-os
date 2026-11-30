@@ -7,6 +7,14 @@ Légende : **décidé** = validé par Jérôme ; **piste** = à trancher avant l
 ## Console : versions des bâtiments (28/11/2026) : **PR 1 écrite**
 Chaque bâtiment (CRM de Jérôme, immeuble des clients) note sa version toutes les heures dans `reglages_maison/version` (fonction planifiée `tamponVersion`), et la Console l'affiche (bloc « Versions » de la Vue d'ensemble, fonction `consoleVersions`, Jérôme seul). Reste : les maisons des clients (PR 2), le verrou `console_active`, le script de migration qui écrira `structure_base`. Détail : `docs/console.md` (phase 2).
 
+## Architecture des données : voie du milieu (28/11/2026) : **décidé**
+Décision D1 de Jérôme (28/11/2026), qui précise l'ordre de passage à Cloud SQL décidé le 26/11 (section suivante) :
+- **L'existant reste dans Firestore tant qu'il marche.**
+- **Le lourd ou le calculé va dans Cloud SQL** : factures, achats, chantiers, articles.
+- **On migre un module vers Cloud SQL seulement s'il devient pénible** dans Firestore (pas de migration « pour le principe »).
+
+Décision D1b de Jérôme (28/11/2026) : **une seule instance Cloud SQL pour l'OS et l'App**, dans le projet Google « chevalier-ia-donnees », déjà créé. **L'instance n'est pas encore créée.**
+
 ## Architecture des données (26/11/2026) : **décidé**
 Décisions de Jérôme après l'étude `docs/etude-cloud-sql-dossiers.md` (avec l'étude du 25/11 `docs/etude-une-maison-par-client.md`) :
 - **Firestore est gardé pour les réglages** (modules, vocabulaire, modèles d'affaires et de projets, réglages de la maison) ; **les données métier vont dans Cloud SQL** (PostgreSQL), toujours par nos fonctions serveur (la « porte »), jamais directement depuis le navigateur ; n8n écrit aussi par la porte.
@@ -14,7 +22,7 @@ Décisions de Jérôme après l'étude `docs/etude-cloud-sql-dossiers.md` (avec 
 - **Une seule table « dossiers »** pour les affaires et les projets, avec un « type » (`affaire`, `projet` : noms techniques gardés, le client voit son mot) ; un seul niveau de parent, plusieurs projets par affaire possibles dans la base (l'écran reste à « une affaire → un projet » tant que le besoin ne se présente pas) ; les chantiers des Achats deviennent des projets ; identifiants actuels des fiches gardés ; noms des outils MCP gardés.
 - **Le vocabulaire par client passe avant** tout écran « dossiers » chez un client.
 - **`espace_id` sur chaque ligne, partout**, même dans une maison à un seul client : 3 à 16 caractères, minuscules et chiffres, première lettre, sans tiret (exception écrite : `os`) ; espaces anciens : identifiant inchangé, nom sans tirets pour nommer (décisions de Jérôme du 28/11/2026, `functions/src/securite/nom-espace.js`), lisible (nom court du client), choisi à la création, jamais changé ni réutilisé ; aucun espace existant n'est renommé, aucune migration (la liste unique des espaces, registre de la Console, note l'identifiant interne et le nom sans tirets).
-- **Une base Cloud SQL par bâtiment** : une maison = un client ; l'immeuble = la plateforme clients (plusieurs clients dans la même base). Le client rendez-vous et la cliente CRM restent dans l'immeuble ; le client BTP a sa propre maison.
+- **Une base Cloud SQL par bâtiment** (précision du 29/11/2026 : un seul serveur Cloud SQL (instance) pour l'OS et l'appli (D1b), et une base par bâtiment dans ce serveur) : une maison = un client ; l'immeuble = la plateforme clients (plusieurs clients dans la même base). Le client rendez-vous et la cliente CRM restent dans l'immeuble ; le client BTP a sa propre maison.
 - **Qui paie** : chaque maison est payée par son client ; la base de l'immeuble est payée par Jérôme (clients partenaires gratuits pour l'instant).
 - **Ordre** : Achats d'abord (essai de la porte), le CRM de Jérôme en dernier, avec son accord écrit.
 - **Ce qui remettrait l'architecture en cause** (étude, section G.2) : une porte trop lente à l'écran ; le vocabulaire pas en place chez le client ; aucune restauration Cloud SQL essayée pour de vrai ; pour le CRM de Jérôme, un gain qui ne vaut pas le risque (à trancher après les clients) ; un coût fixe par client supérieur à ce que le client paie.

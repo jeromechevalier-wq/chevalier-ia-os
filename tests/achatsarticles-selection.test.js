@@ -54,8 +54,8 @@ describe('1 : une seule liste plate, pastille de rapprochement, filtres en un cl
     expect(filtrerArticles(liste, c)).toHaveLength(10)
     // La recherche se combine avec le filtre.
     expect(filtrerArticles(liste, { ...appliquerFiltreRapide(CRITERES_ARTICLES_VIDES, 'a_rapprocher'), recherche: 'gravier' }).map((x) => x.article.id)).toEqual(['l3'])
-    // « Refusés » n'est que dans la fenêtre « Filtres » (mot « Rapprochés » à la place de « Validé »).
-    expect(libelleEtatFiltre('refusee')).toBe('Refusés')
+    // A57 : plus de filtre « Refusés » ; « Rapprochés » à la place de « Validé ».
+    expect(libelleEtatFiltre('refusee')).toBeUndefined()
     expect(libelleEtatFiltre('valide')).toBe('Rapprochés')
     expect(filtreRapideActif({ ...CRITERES_ARTICLES_VIDES, etats: ['valide', 'suggere'] })).toBeNull()
   })
@@ -220,7 +220,7 @@ describe('A43a : un rapprochement à un seul article affiche « Seul »', () => 
 
 // A58 (règle de Jérôme du 29/11/2026) : « le code ne doit pas confondre un rapprochement suggéré d'un rapprochement validé ».
 // Données : groupe VALIDÉ « Ciment » de 3 (c1, c2, c3) + 1 suggestion de l'IA pour ce groupe (x1) ; groupe SUGGÉRÉ « Sable » de 4 (s1 à s4) ;
-// un article refusé (z1) ; un rapprochement validé seul (m1) ; un article libre (l1).
+// un article dont la suggestion a été refusée (z1, libre depuis A57) ; un rapprochement validé seul (m1) ; un article libre (l1).
 describe('A58 : une suggestion de l’IA n’est jamais comptée comme un rapprochement validé', () => {
   const arts = [art('c1', 'Ciment 25 kg'), art('c2', 'Ciment gris', 'BETA'), art('c3', 'Ciment prompt', 'GAMMA'), art('x1', 'Ciment blanc', 'DELTA'),
     art('s1', 'Sable 0/4'), art('s2', 'Sable lavé', 'BETA'), art('s3', 'Sable fin', 'GAMMA'), art('s4', 'Sable roulé', 'DELTA'),
@@ -235,7 +235,7 @@ describe('A58 : une suggestion de l’IA n’est jamais comptée comme un rappro
 
   it('A58-1 : un article « À valider · groupe de 4 » + un article refusé = 2 articles libres, le bandeau propose « Rapprocher ces 2 articles »', () => {
     expect(pastilleLigne(d('s1'), t, ts).texte).toBe('À valider · groupe de 4')
-    expect(pastilleLigne(d('z1'), t, ts).texte).toBe('Refusé')
+    expect(pastilleLigne(d('z1'), t, ts).texte).toBe('À rapprocher') // A57 : un ancien refus (5e argument, ignoré) laisse l'article libre
     const a = analyserSelection(ls, ['z1', 's1'])
     expect(a.libres.map((x) => x.article.id)).toEqual(['s1', 'z1'])
     expect(a.enGroupe).toEqual([])
@@ -284,7 +284,7 @@ describe('A58 : une suggestion de l’IA n’est jamais comptée comme un rappro
     expect(textePastilleAssociation(l)).toBe('Groupe · 3')
     expect(l.prixMin).toBe(10)
     // Les compteurs et le filtre « Rapprochés » ne comptaient déjà que les validés (état de chaque article) : inchangés.
-    expect(comptesFiltres(ls)).toEqual({ a_rapprocher: 1, suggere: 5, valide: 4 })
+    expect(comptesFiltres(ls)).toEqual({ a_rapprocher: 2, suggere: 5, valide: 4 }) // A57 : z1 (ancien refus) est libre
   })
   it('A58-8 : fenêtre « Rapprocher ces 2 articles » (nouvel article interne) : la suggestion vers un AUTRE groupe est un article libre ici', () => {
     const xs = [d('s1'), d('z1')]

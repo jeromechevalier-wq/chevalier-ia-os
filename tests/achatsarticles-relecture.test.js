@@ -15,12 +15,10 @@ const avant = () => ({
   references: [{ id: 'r9', nom: 'Colle', unite_reference: 'u', actif: true }],
   rapprochements: [],
   lignes: [],
-  refusees: [{ article_fournisseur_id: 'a3', refuse_par: 'Essai', refuse_le: T0, article_reference_id: 'r9', coefficient: 2 }],
-  refuseesIndisponibles: false,
   tronque: false,
 });
-const etats = (d) => Object.fromEntries(construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), d.refusees).map((x) => [x.article.id, x.etat]));
-const compteur = (d) => texteCompteur(construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), d.refusees));
+const etats = (d) => Object.fromEntries(construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes)).map((x) => [x.article.id, x.etat]));
+const compteur = (d) => texteCompteur(construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes)));
 const RAPPROCHEMENT = ecritValides([{ id: 'a1', referenceId: 'r1', coefficient: 1 }, { id: 'a2', referenceId: 'r1', coefficient: 0.5 }], { id: 'r1', nom: 'Seuil alu', unite_reference: 'u' });
 
 describe('A45-1 l’écran montre l’état confirmé après un rapprochement', () => {
@@ -29,11 +27,11 @@ describe('A45-1 l’écran montre l’état confirmé après un rapprochement', 
     assert.equal(RAPPROCHEMENT.attendu(d), false);
     const c = RAPPROCHEMENT.corriger(d);
     assert.equal(RAPPROCHEMENT.attendu(c), true);
-    assert.deepEqual(etats(c), { a1: 'valide', a2: 'valide', a3: 'refusee' });
+    assert.deepEqual(etats(c), { a1: 'valide', a2: 'valide', a3: 'a_rapprocher' });
     assert.ok(c.references.some((r) => r.id === 'r1' && r.nom === 'Seuil alu'));
     assert.notEqual(compteur(c), compteur(d));
     assert.match(compteur(c), /2 rapprochés/);
-    assert.deepEqual(etats(d), { a1: 'a_rapprocher', a2: 'a_rapprocher', a3: 'refusee' }, 'les données lues ne sont jamais modifiées sur place');
+    assert.deepEqual(etats(d), { a1: 'a_rapprocher', a2: 'a_rapprocher', a3: 'a_rapprocher' }, 'les données lues ne sont jamais modifiées sur place');
   });
 
   test('A45-1 relecture : la lecture rend 2 fois l’état d’avant, puis le bon : 3 lectures, l’état lu est gardé', async () => {
@@ -43,7 +41,7 @@ describe('A45-1 l’écran montre l’état confirmé après un rapprochement', 
     const d = await relireJusquaVoir(async () => lectures[Math.min(n++, lectures.length - 1)], RAPPROCHEMENT, { attendre: async (ms) => { attentes.push(ms); } });
     assert.equal(n, 3);
     assert.deepEqual(attentes, DELAIS_RELECTURE_MS.slice(0, 2));
-    assert.deepEqual(etats(d), { a1: 'valide', a2: 'valide', a3: 'refusee' });
+    assert.deepEqual(etats(d), { a1: 'valide', a2: 'valide', a3: 'a_rapprocher' });
   });
 
   test('A45-1 relecture : la lecture ne montre jamais l’écriture : 1 + 3 lectures (300, 700, 1500 ms), puis l’état confirmé (jamais l’ancien)', async () => {
@@ -52,7 +50,7 @@ describe('A45-1 l’écran montre l’état confirmé après un rapprochement', 
     const d = await relireJusquaVoir(async () => { n += 1; return avant(); }, RAPPROCHEMENT, { attendre: async (ms) => { attentes.push(ms); } });
     assert.equal(n, 4);
     assert.deepEqual(attentes, [300, 700, 1500]);
-    assert.deepEqual(etats(d), { a1: 'valide', a2: 'valide', a3: 'refusee' });
+    assert.deepEqual(etats(d), { a1: 'valide', a2: 'valide', a3: 'a_rapprocher' });
   });
 
   test('A45-1 relecture : la lecture montre déjà l’écriture : une seule lecture ; sans écriture : une lecture simple', async () => {
@@ -91,38 +89,30 @@ describe('A45-1 l’écran montre l’état confirmé après un rapprochement', 
   });
 });
 
-describe('A45-1 Refuser, Reprendre, dissocier : même défaut, même correction', () => {
-  test('A45-1 sortie : un lien dissocié redevient libre, une suggestion refusée passe « Refusé » (avec son article interne, pour la reprendre)', () => {
+describe('A45-1 Refuser, revenir en arrière, dissocier : même défaut, même correction (A57 : plus d’état « Refusé »)', () => {
+  test('A45-1 A57-6 sortie : un lien dissocié ET une suggestion refusée redeviennent libres (« À rapprocher ») ; aucun refus écrit dans les données', () => {
     const d = { ...RAPPROCHEMENT.corriger(avant()) };
     d.rapprochements = [...d.rapprochements.filter((r) => r.article_fournisseur_id !== 'a2'), { article_fournisseur_id: 'a2', article_reference_id: 'r1', coefficient: 0.5, valide_le: null, valide_par: null, suggere_par_ia: true }];
     const e = ecritSortis([{ id: 'a1', action: 'dissocier', referenceId: 'r1', coefficient: 1 }, { id: 'a2', action: 'refuser', referenceId: 'r1', coefficient: 0.5 }]);
     assert.equal(e.attendu(d), false);
     const c = e.corriger(d);
     assert.equal(e.attendu(c), true);
-    assert.deepEqual(etats(c), { a1: 'a_rapprocher', a2: 'refusee', a3: 'refusee' });
-    assert.deepEqual(c.refusees.find((s) => s.article_fournisseur_id === 'a2'), { article_fournisseur_id: 'a2', refuse_par: null, refuse_le: c.refusees.find((s) => s.article_fournisseur_id === 'a2').refuse_le, article_reference_id: 'r1', coefficient: 0.5 });
+    assert.deepEqual(etats(c), { a1: 'a_rapprocher', a2: 'a_rapprocher', a3: 'a_rapprocher' });
+    assert.equal(c.refusees, undefined);
   });
 
-  test('A45-1 sortie : table des refus illisible : aucun refus inventé, seul le rapprochement disparu est attendu', () => {
-    const d = { ...RAPPROCHEMENT.corriger(avant()), refusees: [], refuseesIndisponibles: true };
-    const e = ecritSortis([{ id: 'a1', action: 'refuser', referenceId: 'r1', coefficient: 1 }]);
-    const c = e.corriger(d);
-    assert.equal(c.refusees.length, 0);
-    assert.equal(e.attendu(c), true);
-  });
-
-  test('A45-1 Reprendre : la suggestion revient (même article interne, même coefficient), le refus disparaît', () => {
+  test('A45-1 A57-6 retour en arrière après un refus : la suggestion lue avant revient (même article interne, même coefficient, suggérée par l’IA)', () => {
     const d = avant();
-    const e = ecritRepris(d.refusees);
+    const e = ecritRepris([{ article_fournisseur_id: 'a3', article_reference_id: 'r9', coefficient: 2 }]);
     assert.equal(e.attendu(d), false);
     const c = e.corriger(d);
     assert.equal(e.attendu(c), true);
-    assert.equal(c.refusees.length, 0);
     assert.deepEqual(c.rapprochements, [{ article_fournisseur_id: 'a3', article_reference_id: 'r9', coefficient: 2, valide_le: null, valide_par: null, suggere_par_ia: true }]);
+    assert.equal(c.rapprochements.filter((r) => !r.valide_le).length, 1); // une suggestion seule se montre « À rapprocher » (règle du 24/11/2026)
   });
 
   test('A45-1 un même geste valide PUIS fait sortir : les deux écritures sont attendues et appliquées dans l’ordre', () => {
-    const d = { ...avant(), rapprochements: [{ article_fournisseur_id: 'a3', article_reference_id: 'r9', coefficient: 1, valide_le: T0, valide_par: 'Essai', suggere_par_ia: false }], refusees: [] };
+    const d = { ...avant(), rapprochements: [{ article_fournisseur_id: 'a3', article_reference_id: 'r9', coefficient: 1, valide_le: T0, valide_par: 'Essai', suggere_par_ia: false }] };
     const e = ecritsEnchaines(ecritValides([{ id: 'a1', referenceId: 'r9', coefficient: 1 }]), null, ecritSortis([{ id: 'a3', action: 'dissocier' }]));
     const c = e.corriger(d);
     assert.equal(e.attendu(c), true);

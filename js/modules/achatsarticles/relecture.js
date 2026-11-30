@@ -3,7 +3,7 @@
 // l'écran montre tout de suite ce que le serveur a confirmé (`corriger`), relit jusqu'à 3 fois (DELAIS_RELECTURE_MS) tant que la lecture ne le montre pas (`attendu`),
 // puis garde l'état confirmé (jamais l'ancien). Logique pure, sans écran ni réseau, pour être testée.
 //
-// Forme des données : celle de donnees.js > lireDonnees ({ articles, references, rapprochements, lignes, refusees, refuseesIndisponibles, tronque }).
+// Forme des données : celle de donnees.js > lireDonnees ({ articles, references, rapprochements, lignes, tronque } ; A57 : plus de refus lus).
 
 /** Délais (ms) avant chaque nouvelle relecture quand la lecture ne montre pas encore l'écriture confirmée. */
 export const DELAIS_RELECTURE_MS = [300, 700, 1500];
@@ -36,40 +36,34 @@ export function ecritValides(valides, reference = null) {
         return { article_fournisseur_id: v.id, article_reference_id: v.referenceId, coefficient: v.coefficient,
           valide_le: garde ? a.valide_le : new Date().toISOString(), valide_par: garde ? a.valide_par ?? null : null, suggere_par_ia: a?.suggere_par_ia ?? false };
       });
-      return { ...d, references, rapprochements: [...sansArticles(d.rapprochements, ids), ...nouveaux], refusees: sansArticles(d.refusees, ids) };
+      return { ...d, references, rapprochements: [...sansArticles(d.rapprochements, ids), ...nouveaux] };
     },
   };
 }
 
 /**
- * Articles sortis d'une association : un lien validé dissocié (l'article redevient libre), une suggestion de l'IA refusée (elle passe « Refusé »).
+ * Articles sortis d'une association : un lien validé dissocié, une suggestion de l'IA refusée : dans les deux cas l'article redevient libre (A57 : plus d'état « Refusé »).
  * @param {{ id: string, action: 'dissocier' | 'refuser', referenceId?: string | null, coefficient?: number | null }[]} sortis
  */
 export function ecritSortis(sortis) {
   const ids = sortis.map((s) => s.id);
   return {
-    // La table des refus peut être illisible (lecture de secours) : seul le rapprochement disparu est attendu.
     attendu: (d) => !(d.rapprochements ?? []).some((r) => ids.includes(r.article_fournisseur_id)),
-    corriger: (d) => {
-      const refuses = d.refuseesIndisponibles ? [] : sortis.filter((s) => s.action === 'refuser' && !(d.refusees ?? []).some((r) => r.article_fournisseur_id === s.id))
-        .map((s) => ({ article_fournisseur_id: s.id, refuse_par: null, refuse_le: new Date().toISOString(), article_reference_id: s.referenceId ?? null, coefficient: s.coefficient ?? null }));
-      return { ...d, rapprochements: sansArticles(d.rapprochements, ids), refusees: [...(d.refusees ?? []), ...refuses] };
-    },
+    corriger: (d) => ({ ...d, rapprochements: sansArticles(d.rapprochements, ids) }),
   };
 }
 
 /**
- * Suggestions reprises (« Reprendre » d'une ligne refusée, « Annuler » d'un refus) : même article interne, même coefficient (ceux gardés avec le refus).
- * @param {{ article_fournisseur_id: string, article_reference_id: string | null, coefficient: number | null }[]} refus  les refus tels qu'ils étaient lus avant l'écriture
+ * Suggestions revenues (« Annuler » juste après un refus, A57) : la suggestion lue juste avant le refus revient, même article interne, même coefficient,
+ * suggérée par l'IA (jamais validée).
+ * @param {{ article_fournisseur_id: string, article_reference_id: string | null, coefficient: number | null }[]} refus  les suggestions telles qu'elles étaient lues avant le refus
  */
 export function ecritRepris(refus) {
   const avecReference = refus.filter((s) => s.article_reference_id);
-  const ids = refus.map((s) => s.article_fournisseur_id);
   return {
     attendu: (d) => avecReference.every((s) => (d.rapprochements ?? []).some((r) => r.article_fournisseur_id === s.article_fournisseur_id)),
     corriger: (d) => ({
       ...d,
-      refusees: sansArticles(d.refusees, ids),
       rapprochements: [...sansArticles(d.rapprochements, avecReference.map((s) => s.article_fournisseur_id)),
         ...avecReference.map((s) => ({ article_fournisseur_id: s.article_fournisseur_id, article_reference_id: s.article_reference_id, coefficient: Number(s.coefficient ?? 1), valide_le: null, valide_par: null, suggere_par_ia: true }))],
     }),

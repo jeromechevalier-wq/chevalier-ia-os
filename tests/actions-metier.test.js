@@ -1,7 +1,7 @@
 // Actions métier (js/os/actions-metier.js) : faux n8n et faux tickets en mémoire, aucun réseau. Adresses et jetons : inventés (domaine réservé « .invalid »).
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
-import { creerActions, ErreurAction, messageServeur, CODES_A_RECHARGER, MESSAGE_REFUS_SERVEUR, MESSAGE_REPONSE_INATTENDUE, ACTIONS_PAR_LA_PORTE, MESSAGE_PAS_CETTE_BASE } from '../js/os/actions-metier.js';
+import { creerActions, ErreurAction, messageServeur, CODES_A_RECHARGER, MESSAGE_REFUS_SERVEUR, MESSAGE_REPONSE_INATTENDUE, ACTIONS_PAR_LA_PORTE, ACTIONS_PORTE_SEULEMENT, MESSAGE_PAS_CETTE_BASE } from '../js/os/actions-metier.js';
 import { creerGestesIban, RAISON_SUPABASE } from '../js/modules/achatscommun/gestes-iban.js';
 import { creerClient, ErreurBase } from '../js/os/supabase.js';
 import { estConnexionSupabase } from '../js/os/base-reglages.js';
@@ -191,7 +191,55 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     assert.deepEqual(Object.keys(ACTIONS_PAR_LA_PORTE), ['archiver', 'desarchiver', 'confirmer_iban', 'revoquer_iban', 'iban_faux', // + les gestes IBAN (PR A15-2, voir I16)
       'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference', // + PR A18 (voir V5)
       'rouvrir', 'relier_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier', // + PR A1 (voir A1-11)
-      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement']);
+      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement',
+      'changer_chantier', // + A32
+      'defaire_groupe', // + PR A43 b (voir A43b-3)
+      'saisir_iban', 'creer_fournisseur', 'chercher_entreprise', // + A48 et A49 (voir A49-1)
+      'annuler_refus_suggestion']); // + A57
+  });
+
+  test('A32-2 changer de chantier : /action/changer_chantier derrière une base Cloud SQL (même corps, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {
+    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true } }) });
+    await a.appelerActionMetier('changer_chantier', { facture_id: 'f1', chantier_id: 'c2' });
+    assert.equal(appels.at(-1).url, `${PORTE}/action/changer_chantier`);
+    assert.deepEqual(JSON.parse(appels.at(-1).init.body), { facture_id: 'f1', chantier_id: 'c2' });
+    assert.deepEqual(tickets, []);
+    const s = monterPorte({ adresseBase: SUPA, repondre: () => { throw new Error('ne doit pas partir'); } });
+    await assert.rejects(s.a.appelerActionMetier('changer_chantier', { facture_id: 'f1', chantier_id: 'c2' }),
+      (e) => e instanceof ErreurAction && e.message === MESSAGE_PAS_CETTE_BASE && e.code === 'non_disponible');
+    assert.deepEqual([s.appels.length, s.tickets.length], [0, 0], 'A32 : le comportement de n8n ne change pas (rien ne lui est envoyé)');
+  });
+
+  test('A43b-3 « défaire le groupe » : par la porte (base Cloud SQL), un seul appel /action/defaire_groupe ; base Supabase : refusé AVANT tout envoi (non_disponible), aucun ticket', async () => {
+    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true } }) });
+    await a.appelerActionMetier('defaire_groupe', { article_reference_id: 'r1', article_fournisseur_ids: ['a1', 'a2'] });
+    assert.deepEqual(appels.map((c) => [c.url, JSON.parse(c.init.body)]), [[`${PORTE}/action/defaire_groupe`, { article_reference_id: 'r1', article_fournisseur_ids: ['a1', 'a2'] }]]);
+    assert.deepEqual(tickets, []);
+    assert.ok(ACTIONS_PORTE_SEULEMENT.includes('defaire_groupe'));
+    const { a: supa, appels: rien, tickets: aucun } = monterPorte({ adresseBase: SUPA, repondre: () => ({ status: 200, corps: { ok: true } }) });
+    await assert.rejects(supa.appelerActionMetier('defaire_groupe', { article_reference_id: 'r1', article_fournisseur_ids: ['a1', 'a2'] }), (e) => e instanceof ErreurAction && e.code === 'non_disponible');
+    assert.deepEqual([rien.length, aucun.length], [0, 0]);
+    // Le refus d'une dissociation qui laisserait 1 article : la phrase de la porte, telle quelle, avec son code.
+    const message = 'Il ne resterait qu’un seul article dans ce groupe. Pour le sortir, défais tout le groupe : décoche les articles, puis « Oui, défaire le groupe ».';
+    const { a: refus } = monterPorte({ repondre: () => ({ status: 409, corps: { code: 'groupe_un_seul_article', message } }) });
+    await assert.rejects(refus.appelerActionMetier('dissocier_rapprochement', { article_fournisseur_id: 'a1' }), (e) => e instanceof ErreurAction && e.code === 'groupe_un_seul_article' && e.message === message);
+  });
+
+  test('A49-1 saisir un IBAN, créer un fournisseur, chercher dans l’annuaire : par la porte (Cloud SQL) ; refusés sans rien envoyer chez Jérôme (Supabase) ; le SIREN en double garde l’identifiant de la fiche', async () => {
+    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true, fournisseur_id: 'fo1', etat_iban: 'verifie' } }) });
+    await a.appelerActionMetier('saisir_iban', { fournisseur_id: 'fo1', iban: 'FR7619901000010000000000113' });
+    const r = await a.appelerActionMetier('creer_fournisseur', { siren: '123456782', nom: 'Matériaux Essai', verifie_au_telephone: true });
+    await a.appelerActionMetier('chercher_entreprise', { numero: '123456782' });
+    assert.deepEqual(appels.map((c) => c.url), [`${PORTE}/action/saisir_iban`, `${PORTE}/action/creer_fournisseur`, `${PORTE}/action/chercher_entreprise`]);
+    assert.equal(r.etat_iban, 'verifie');
+    assert.deepEqual(tickets, []);
+    const { a: supa, appels: rien } = monterPorte({ adresseBase: SUPA, repondre: () => ({ status: 200, corps: { ok: true } }) });
+    for (const nom of ['saisir_iban', 'creer_fournisseur', 'chercher_entreprise']) {
+      await assert.rejects(supa.appelerActionMetier(nom, {}), (e) => e instanceof ErreurAction && e.code === 'non_disponible' && e.message === MESSAGE_PAS_CETTE_BASE, nom);
+    }
+    assert.equal(rien.length, 0);
+    const { a: double } = monterPorte({ repondre: () => ({ status: 409, corps: { code: 'fournisseur_existe', message: 'Ce fournisseur existe déjà (même SIREN) : ouvre sa fiche.', details: 'fo-existant', hint: null } }) });
+    await assert.rejects(double.appelerActionMetier('creer_fournisseur', { siren: '123456782', nom: 'X' }), (e) => e instanceof ErreurAction && e.code === 'fournisseur_existe' && e.detail === 'fo-existant');
   });
 
   test('A6-6 base Supabase (maison de Jérôme) : archiver et désarchiver partent vers le webhook « actions » avec un ticket, exactement comme avant ; la porte n’est jamais appelée', async () => {
@@ -259,6 +307,20 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     assert.deepEqual(appels.map((c) => JSON.parse(c.init.body)), [...GESTES_A1.map(([nom, champs]) => ({ ...champs, action: nom })), corps]);
     assert.deepEqual(tickets, [...GESTES_A1.map(() => 'actions'), 'validation']);
     assert.ok(!appels.some((c) => c.url.startsWith(SUPA)), 'la porte n’est jamais appelée');
+  });
+
+  test('A57-5 retour en arrière après un refus : /action/annuler_refus_suggestion (Cloud SQL, corps tel quel) ; base Supabase : ancien geste reprendre_suggestion par le webhook, article seul', async () => {
+    const corps = { article_fournisseur_id: 'a1', article_reference_id: 'r1', coefficient: 0.5 };
+    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true } }) });
+    await a.appelerActionMetier('annuler_refus_suggestion', corps);
+    assert.deepEqual(appels.map((c) => c.url), [`${PORTE}/action/annuler_refus_suggestion`]);
+    assert.deepEqual(JSON.parse(appels[0].init.body), corps);
+    assert.deepEqual(tickets, []);
+    const s = monterPorte({ adresseBase: SUPA, repondre: () => ({ status: 200, corps: { ok: true } }) });
+    await s.a.appelerActionMetier('annuler_refus_suggestion', corps);
+    assert.deepEqual(s.appels.map((c) => c.url), [H('a')]);
+    assert.deepEqual(JSON.parse(s.appels[0].init.body), { article_fournisseur_id: 'a1', action: 'reprendre_suggestion' });
+    assert.deepEqual(s.tickets, ['actions']);
   });
 
   test('A6-4 écran : le message traduit de la porte arrive TEL QUEL (avec son code) ; un 5xx garde le message général ; { ok: true } exigé pour un succès', async () => {

@@ -28,7 +28,9 @@ export function presentationScore(r, alertesSupplementaires = 0) {
 
 /** `alertesSupplementaires` : alertes de l'écran hors contrôles (ex. nom du fournisseur différent) ; une seule suffit à empêcher le vert. */
 export function scoreConfiance(controles, alertesSupplementaires = 0) {
-  const actifs = controles.filter((c) => !c.bientot && POIDS_CONTROLES[c.id] != null);
+  // A41 (29/11/2026) : un contrôle « sans objet » (adresse d'envoi d'une facture déposée à la main) est retiré du calcul : il ne baisse ni la couverture ni le score,
+  // et n'empêche pas le vert (ce n'est pas un contrôle « non fait »). Son poids est simplement réparti sur les autres.
+  const actifs = controles.filter((c) => !c.bientot && c.etat !== 'sans_objet' && POIDS_CONTROLES[c.id] != null);
   const total = actifs.reduce((n, c) => n + POIDS_CONTROLES[c.id], 0);
   const faits = actifs.filter((c) => c.etat !== 'indisponible');
   const nonFaits = actifs.filter((c) => c.etat === 'indisponible');
