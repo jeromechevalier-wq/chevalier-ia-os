@@ -52,6 +52,8 @@ const FONCTIONS = [
   { nom: 'reprendre_suggestion', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'dissocier_rapprochement', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'annuler_refus_suggestion', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_article_reference_id', 'p_coefficient', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'numeric', 'text', 'uuid'] },
+  // A75 (035) : « Sans équivalent » (rend l'identifiant de l'article interne).
+  { nom: 'marquer_sans_equivalent', ensemble: false, composite: false, vide: false, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   // A43 b (029) : défaire tout un groupe.
   { nom: 'defaire_groupe', ensemble: false, composite: false, vide: true, noms: ['p_article_reference_id', 'p_article_fournisseur_ids', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid[]', 'text', 'uuid'] },
   // A48 et A49 (028).
@@ -230,7 +232,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
     assert.deepEqual([...ACTIONS_ACHATSBASE], ['archiver_facture', 'desarchiver_facture', 'iban_exact', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise', 'iban_faux', 'iban_change',
       'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
-      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57)');
+      'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'marquer_sans_equivalent'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; A75)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -518,6 +520,19 @@ describe('A15-1 gestes IBAN par la porte (I6)', () => {
     assert.equal(traduireErreurAchats(erreurPg('iban_deja_confirme_ailleurs'), 'iban_exact').message, MESSAGES_IBAN.iban_deja_confirme_ailleurs[1], 'sans la demande : la phrase d’avant');
   });
 
+  test('A75-1 la porte laisse l’écran lire le « Poids € » des articles (vue v_td_articles_poids) ; l’assistant, non', () => {
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_td_articles_poids'));
+    assert.ok(!LECTURES_ASSISTANT.includes('v_td_articles_poids'));
+  });
+
+  test('A75-4.2 « Sans équivalent » : geste d’une personne, rend article_reference_id ; deja_rapproche a sa phrase propre (sans parler d’un bouton)', () => {
+    const e = traduireErreurAchats(erreurPg('deja_rapproche'), 'marquer_sans_equivalent');
+    assert.deepEqual([e.statut, e.code, e.message], [409, 'deja_rapproche', 'Cet article a déjà un rapprochement ou une suggestion (la liste a changé entre-temps) : recharge la liste.']);
+    assert.doesNotMatch(e.message, /Annuler|bouton/);
+    for (const code of ['groupe_a_relire', 'nom_deja_pris', 'article_introuvable']) assert.equal(traduireErreurAchats(erreurPg(code), 'marquer_sans_equivalent').statut, 409, code);
+    assert.equal(traduireErreurAchats(erreurPg('qui_obligatoire'), 'marquer_sans_equivalent').statut, 403);
+  });
+
   test('A71-2 la porte laisse l’écran lire l’état des IBAN saisis calculé par la base (vue v_ibans_saisis_etat) ; l’assistant, non', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('v_ibans_saisis_etat'));
     assert.ok(!LECTURES_ASSISTANT.includes('v_ibans_saisis_etat'));
@@ -757,6 +772,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     ['dissocier_rapprochement', { article_fournisseur_id: ARTICLE }, 'dissocier_rapprochement'],
     ['annuler_refus_suggestion', { article_fournisseur_id: ARTICLE, article_reference_id: REFERENCE, coefficient: 0.5 }, 'annuler_refus_suggestion'], // A57
     ['defaire_groupe', { article_reference_id: REFERENCE, article_fournisseur_ids: [ARTICLE] }, 'defaire_groupe'],
+    ['marquer_sans_equivalent', { article_fournisseur_id: ARTICLE }, 'marquer_sans_equivalent'], // A75
   ];
   const appelDe = (base, fonction) => base.journal.find((j) => j.sql.includes(`"${fonction}"`));
 
@@ -848,6 +864,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
       assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran'], action);
       if (action === 'creer_agence') assert.deepEqual(r.json(), { ok: true, agence_id: AGENCE, fournisseur_id: ENTREPRISE, existait: false });
       else if (action === 'creer_chantier') assert.deepEqual(r.json(), { ok: true, chantier_id: CHANTIER });
+      else if (action === 'marquer_sans_equivalent') assert.deepEqual(r.json(), { ok: true, article_reference_id: CHANTIER }, 'A75 : rend l’identifiant de l’article interne');
       else assert.deepEqual(r.json(), { ok: true }, action);
     }
     // Les valeurs mal formées sont refusées AVANT la base.
@@ -892,7 +909,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
   });
 
   test('A1-6 n8n par /action : les gestes d’une personne refusés 403 avant la base ; créer et modifier un chantier, créer une agence acceptés, signés n8n', async () => {
-    const personnes = ['accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion'];
+    const personnes = ['accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'marquer_sans_equivalent'];
     for (const [action, corps] of GESTES) {
       const p = monter({ base: baseA1() });
       const r = await appeler(p, 'POST', `/action/${action}`, { entetes: N8N, corps });
@@ -927,7 +944,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
   test('A1-10 aucune fonction des actions n’est permise à n8n en direct ; decider_facture et personne_id interdites à n8n par /rpc', async () => {
     for (const f of FONCTIONS_ACHATSBASE) assert.ok(!RPC_PERMISES_N8N.includes(f), f);
     assert.ok(FONCTIONS_ACHATSBASE.includes('decider_facture'));
-    for (const f of ['decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'defaire_groupe', 'annuler_refus_suggestion']) { // + A57
+    for (const f of ['decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'defaire_groupe', 'annuler_refus_suggestion', 'marquer_sans_equivalent']) { // + A57, A75
       assert.ok(RPC_INTERDITES_N8N.includes(f), f);
       const p = monter();
       const r = await appeler(p, 'POST', `/rest/v1/rpc/${f}`, { entetes: N8N, corps: {} });

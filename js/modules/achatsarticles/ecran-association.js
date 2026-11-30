@@ -17,7 +17,7 @@ import {
 } from './logique.js';
 import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, relectureApresEchec, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
 import {
-  comparerPrix, estLienValide, estMembre, etatAssociation, texteComparaison, TEXTE_BADGE_MOINS_CHER, messageFinal, nomPropose, renommerSiBesoin, saisiesDepart, planEnregistrement,
+  comparerPrix, effetsDesCases, estLienValide, estMembre, etatAssociation, texteComparaison, texteResultatEnregistrement, TEXTE_BADGE_MOINS_CHER, messageFinal, nomPropose, renommerSiBesoin, saisiesDepart, planEnregistrement,
   resumeDejaFait, texteConfirmationEnregistrement, TEXTE_PRIX_VILLES_INDISPONIBLES, TEXTE_AJOUT_A_ASSOCIATION_VALIDEE, TEXTE_CORRECTION_PRIX, TEXTE_CORRECTION_PRIX_PLURIEL,
   TEXTE_REFERENCE_ENREGISTREE_RELECTURE, TEXTE_RIEN_A_ENREGISTRER, texteReferenceExistante, uniteDeCreation, vocabulaireAssociation,
 } from './association.js';
@@ -106,6 +106,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const etiquetteCoef = h('label', { class: 'dg-champ' }, h('span', { class: 'etiquette' }, 'Coef.'), coef);
     const lieu = h('span', { class: 'aide dg-lieu' });
     const etats = h('span', { class: 'dg-etats' });
+    // A75 (point 6) : l'effet de la case, dit sur la ligne avant « Enregistrer » (« va redevenir libre », « sera refusée », « sera validé »).
+    const effet = h('span', { class: 'dg-effet', hidden: true });
     const prix = h('div', { class: 'dg-prix' });
     const err = h('span', { class: 'erreur', role: 'alert', hidden: true });
     const li = h('li', { class: 'dg-ligne', dataset: { article: id } },
@@ -113,12 +115,12 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       h('div', { class: 'dg-corps' },
         h('div', { class: 'dg-haut' },
           h('div', { class: 'dg-id' },
-            h('span', { class: 'dg-fournisseur' }, x.fournisseur, lieu, etats),
+            h('span', { class: 'dg-fournisseur' }, x.fournisseur, lieu, etats, effet),
             h('span', { class: 'aide dg-refe' }, x.article.reference ? `Réf. ${x.article.reference}` : 'Sans référence'),
             h('span', { class: 'dg-facture', title: 'Texte écrit par le fournisseur sur sa facture' }, `« ${x.article.designation} »`)),
           prix),
         err));
-    lignes.set(id, { x, li, coche, coef, etiquetteCoef, lieu, etats, prix, err });
+    lignes.set(id, { x, li, coche, coef, etiquetteCoef, lieu, etats, effet, prix, err });
   }
   const liste = h('ul', { class: 'dg-lignes', 'aria-label': 'Articles de l’association' }, [...lignes.values()].map((l) => l.li));
 
@@ -159,7 +161,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     // Association défaite : le nom ne compte pas (rien n'est renommé ni créé).
     const peutEnregistrer = !bloque && etat.enregistrerPossible && (etat.defaite || (erreurNom === null && !nomPris && !problemeCreation)) && !rienAEcrire;
     const texteValidation = etat.defaite ? '' : etat.coefficientsChanges.length > 1 ? TEXTE_CORRECTION_PRIX_PLURIEL : etat.coefficientsChanges.length === 1 ? TEXTE_CORRECTION_PRIX : ajoutAGroupeValide ? TEXTE_AJOUT_A_ASSOCIATION_VALIDEE : '';
-    const texteConfirmation = [sortie ? texteConfirmationEnregistrement(etat.sortants, etat.defaite, etat.defaite ? 0 : etat.aEnvoyer.filter((a) => a.suggestion).length) : '', texteValidation].filter(Boolean).join(' ');
+    // A75 (point 7) : l'encadré commence par le résultat final (« Après « Enregistrer » : groupe de N. »), puis le détail d'avant, inchangé.
+    const texteConfirmation = [sortie ? texteResultatEnregistrement(etat) : '', sortie ? texteConfirmationEnregistrement(etat.sortants, etat.defaite, etat.defaite ? 0 : etat.aEnvoyer.filter((a) => a.suggestion).length) : '', texteValidation].filter(Boolean).join(' ');
     return { refId, etat, comparaison, erreurNom, nomPris, verifNouvelle, existante, nbExistante, existantePrise, problemeCreation, uniteRef, uniteEditable, sortie, confirmationRequise, enConfirmation, pret, rienAEcrire, peutEnregistrer, texteConfirmation };
   }
 
@@ -182,6 +185,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
 
     // A58 : « validé » / « suggéré par l'IA » seulement pour un lien vers l'article interne de CETTE fenêtre (déjà rapprochés à l'ouverture : celui de la liste relue).
     const refBadges = dejaRapproches ? undefined : c.refId ?? null;
+    const effets = effetsDesCases(etat);
     for (const [id, l] of lignes) {
       const s = saisies[id] ?? { coche: true, coefficient: '' };
       const fait = faits.includes(id);
@@ -199,6 +203,11 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
           : estLienValide(xv, refBadges) ? h('span', { class: 'badge badge-succes dg-etat' }, 'validé')
             : estMembre(xv, refBadges) ? h('span', { class: 'badge badge-attention dg-etat' }, icone('sparkles', { taille: 12 }), 'suggéré par l’IA') : null,
       ].filter(Boolean));
+      // A75 : une ligne déjà écrite (« Enregistré ») n'a plus d'étiquette d'effet.
+      const ef = fait ? null : effets.get(id) ?? null;
+      l.effet.hidden = !ef;
+      l.effet.textContent = ef ? ef.texte : '';
+      if (ef) l.effet.dataset.effet = ef.sorte; else delete l.effet.dataset.effet;
       l.prix.replaceChildren(...[
         ...(l.x.stats.dernierPrix === null
           ? [h('span', { class: 'aide' }, 'Pas encore de prix')]

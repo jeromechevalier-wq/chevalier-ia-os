@@ -333,6 +333,7 @@ describe('3 ce que chaque voie peut faire', () => {
     for (const interdit of ['tickets_n8n', 'tickets_n8n_demandes', 'journal_modifications', 'favoris', 'favoris_os']) assert.ok(!LECTURES_NAVIGATEUR.includes(interdit), interdit);
     assert.ok(!LECTURES_NAVIGATEUR.includes('suggestions_refusees'), 'A57 : plus aucun écran ne lit les refus');
     assert.ok(RPC_INTERDITES_N8N.includes('annuler_refus_suggestion'), 'A57 : le retour en arrière est un geste de personne, jamais n8n');
+    assert.ok(RPC_INTERDITES_N8N.includes('marquer_sans_equivalent'), 'A75 : « Sans équivalent » est un geste de personne, jamais n8n');
   });
   test('3.1c chaque table de la liste blanche est bien lue par un écran (nom écrit entre guillemets dans js/modules/achats… ou tableauachats)', async () => {
     const { readdirSync } = await import('node:fs');

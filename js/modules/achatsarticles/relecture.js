@@ -42,6 +42,23 @@ export function ecritValides(valides, reference = null) {
 }
 
 /**
+ * A75 : « Sans équivalent » réussi : attendu = le rapprochement VALIDÉ de l'article vers l'article interne rendu par la porte, et cet article interne lu.
+ * Le NOM de l'article interne n'est pas comparé (la porte ne rend que son identifiant et la base a pu ajouter « (fournisseur) ») : la désignation
+ * ne sert que de nom provisoire dans `corriger`, jusqu'à la relecture suivante.
+ */
+export function ecritSansEquivalent(id, referenceId, designation, unite) {
+  const base = ecritValides([{ id, referenceId, coefficient: 1 }], { id: referenceId, unite_reference: unite ?? '' })
+  return {
+    attendu: base.attendu,
+    corriger: (d) => {
+      const c = base.corriger(d)
+      // Article interne absent de la lecture : nom provisoire = la désignation (ecritValides l'a ajouté sans nom).
+      return { ...c, references: (c.references ?? []).map((r) => (r.id === referenceId && !r.nom ? { ...r, nom: nomCompare(designation) ? String(designation).replace(/\s+/g, ' ').trim() : '' } : r)) }
+    },
+  }
+}
+
+/**
  * Articles sortis d'une association : un lien validé dissocié, une suggestion de l'IA refusée : dans les deux cas l'article redevient libre (A57 : plus d'état « Refusé »).
  * @param {{ id: string, action: 'dissocier' | 'refuser', referenceId?: string | null, coefficient?: number | null }[]} sortis
  */

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { construireListe, statistiquesLignes, texteCompteur } from '../js/modules/achatsarticles/logique.js';
-import { DELAIS_RELECTURE_MS, ecritRepris, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from '../js/modules/achatsarticles/relecture.js';
+import { DELAIS_RELECTURE_MS, ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from '../js/modules/achatsarticles/relecture.js';
 
 const T0 = '2026-03-01T10:00:00Z';
 const avant = () => ({
@@ -118,5 +118,24 @@ describe('A45-1 Refuser, revenir en arrière, dissocier : même défaut, même c
     assert.equal(e.attendu(c), true);
     assert.deepEqual(etats(c), { a1: 'valide', a2: 'a_rapprocher', a3: 'a_rapprocher' });
     assert.equal(ecritsEnchaines(null, null), null);
+  });
+});
+
+describe('A75-4.3 « Sans équivalent » : l’écran montre tout de suite le rapprochement validé et l’article interne', () => {
+  test('A75-4.3 attendu = rapprochement validé (coefficient 1) vers l’article interne rendu, et l’article interne lu ; le NOM n’est pas comparé ; corriger ajoute les deux', () => {
+    const d = avant();
+    const e = ecritSansEquivalent('a1', 'R-neuf', '  Seuil   alu 90 ', 'u');
+    assert.equal(e.attendu(d), false);
+    const c = e.corriger(d);
+    const r = c.rapprochements.find((x) => x.article_fournisseur_id === 'a1');
+    assert.deepEqual([r.article_reference_id, r.coefficient, !!r.valide_le], ['R-neuf', 1, true]);
+    assert.deepEqual(c.references.find((x) => x.id === 'R-neuf'), { id: 'R-neuf', nom: 'Seuil alu 90', unite_reference: 'u', actif: true });
+    assert.equal(e.attendu(c), true);
+    // La base a ajouté « (fournisseur) » au nom : la lecture le montre quand même (le nom n'est pas comparé), et le nom de la base est gardé.
+    const lu = { ...c, references: c.references.map((x) => (x.id === 'R-neuf' ? { ...x, nom: 'Seuil alu 90 (Bois du Sud)' } : x)) };
+    assert.equal(e.attendu(lu), true);
+    assert.equal(e.corriger(lu).references.find((x) => x.id === 'R-neuf').nom, 'Seuil alu 90 (Bois du Sud)');
+    const l = construireListe(c.articles, c.rapprochements, c.references, statistiquesLignes(c.lignes ?? []));
+    assert.equal(l.find((x) => x.article.id === 'a1').etat, 'valide');
   });
 });

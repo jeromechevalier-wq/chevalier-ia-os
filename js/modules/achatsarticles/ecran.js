@@ -13,6 +13,7 @@
 // par son en-tête (re-clic = sens inverse). Pas de bouton « + » (table reflet, A36) : rien n'est ajouté.
 import { h, icone, remplir, vider, toast } from '../../os/ui.js';
 import { entonnoirColonne } from '../../os/filtres-colonnes.js';
+import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { barreListe, enteteListe } from '../crm/barre-liste.js';
@@ -21,32 +22,55 @@ import {
   CODES_A_RELIRE, colonneFiltreeArticle, construireListe, CRITERES_ARTICLES_VIDES, triApresClicColonneArticle, CRITERES_TRI_ARTICLES, DUREE_ANNULATION_MS, erreurEtatChange, estDefaireGroupeIndisponible, executerEnSerie, planDefaireGroupe, filtrerArticles, fournisseursDe, lignesAssociations,
   messageAnnulationDissociationImpossible, messageAnnulationGroupe, messageErreur, messageRefusAnnule, nombreFiltresArticles, pastillesArticles, resultatClic, retirerPastille,
   statistiquesLignes, texteAucunResultat, TEXTE_ANNULATION_DISSOCIATION_CHANGE, TEXTE_DISSOCIE_ANNULABLE, TEXTE_TRONQUE, TEXTE_VIDE, MESSAGE_DISSOCIATION_ANNULEE,
-  texteCompteur, texteRefusAnnulable, badgePastilleAssociation, textePastilleAssociation, textePrixAssociation, texteReferencesAssociation, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
+  texteCompteur, texteRefusAnnulable, textePrixAssociation, texteReferencesAssociation, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
+  texteAchete, texteAcheteAssociation, TRI_ARTICLES_ACHETE,
 } from './logique.js';
-import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFiltres, filtreRapideActif, FILTRES_RAPIDES, pastilleLigne, taillesAvecSuggestions, taillesGroupes } from './selection.js';
+import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFiltres, filtreRapideActif, FILTRES_RAPIDES, pastillesLigne, pastillesReference, taillesAvecSuggestions, taillesGroupes } from './selection.js';
 import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
 import { euros } from './formats.js';
 import { lireDonnees, lireVilles, messageLecture } from './donnees.js';
-import { annulerRefusSuggestion, creerArticleReference, defaireGroupe, demanderSuggestions, dissocierRapprochement, refuserSuggestion, renommerReference, validerRapprochement } from './actions.js';
+import { annulerRefusSuggestion, creerArticleReference, defaireGroupe, demanderSuggestions, dissocierRapprochement, marquerSansEquivalent, refuserSuggestion, renommerReference, validerRapprochement } from './actions.js';
 import { ouvrirAssociation } from './ecran-association.js';
 import { ouvrirFiltres } from './filtres.js';
 import { exporterListe } from './export.js';
-import { ecritRepris, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
+import { ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
 
 export const TITRE = 'Articles';
-export const EXPLICATION = 'Relie chaque article de tes fournisseurs à ton article interne, avec un coefficient. Un rapprochement relie au moins deux articles (de préférence de fournisseurs différents) pour comparer leurs prix : une suggestion de l’IA est toujours un groupe, à vérifier puis à valider. Un article sans équivalent reste seul, avec son propre prix.';
+export const EXPLICATION = 'Relie chaque article de tes fournisseurs à ton article interne, avec un coefficient. Un rapprochement relie au moins deux articles (de préférence de fournisseurs différents) pour comparer leurs prix : une suggestion de l’IA est toujours un groupe, à vérifier puis à valider. Un article qui n’a pas d’équivalent chez un autre fournisseur se marque « Sans équivalent » : il garde son propre prix.';
+/** A75 : texte du bandeau d'annulation (8 s) après « Sans équivalent ». */
+export const TEXTE_SANS_EQUIVALENT_ANNULABLE = 'Marqué sans équivalent.';
+/** A75 : « Annuler » de « Marqué sans équivalent. » a échoué (le message du serveur suit). */
+export const messageSansEquivalentNonAnnule = (e) => `« Sans équivalent » n’a pas pu être annulé : ${messageErreur(e)}`;
 
 const ICONES_ETAT = { connecte: 'circle-check', 'non-regle': 'link', reconnexion: 'triangle-alert', illisible: 'triangle-alert' };
 
 /** A39 : colonnes de chaque tableau (après la case à cocher), dans l'ordre : `id` = groupe de la fenêtre « Filtres », `tri` = critère de tri de l'en-tête. */
 const COLONNES_ARTICLES = [
   { id: 'article', libelle: 'Article du fournisseur', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseur', tri: 'fournisseur' },
-  { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
+  { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', libelle: 'Acheté (12 mois)', tri: 'achete', classe: 'col-montant' },
+  { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
 ];
 const COLONNES_ASSOCIATIONS = [
   { id: 'article', libelle: 'Article interne', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseurs', tri: 'fournisseur' },
-  { id: 'prix', libelle: 'Prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
+  { id: 'prix', libelle: 'Prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', libelle: 'Acheté (12 mois)', tri: 'achete', classe: 'col-montant' },
+  { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
 ];
+
+/** A75 : petite pastille « A », « B » ou « C » du « Poids € » (nom accessible « Poids € : A ») ; rien si le poids est indisponible. */
+function pastillePoids(classe) {
+  if (!classe) return null;
+  return h('span', { class: 'badge poids-classe', title: `Poids € : ${classe}`, dataset: { poids: classe } }, h('span', { 'aria-hidden': 'true' }, classe), h('span', { class: 'sr-only' }, `Poids € : ${classe}`));
+}
+/** A75 : pastilles d'une ligne dans leur conteneur (une seule ligne sur ordinateur, alignées au centre). La 1re reste le bouton `.pastille-rapprochement` (un seul par ligne). */
+function pastillesDeLigne(pastilles, { etat = null, nom, ouvrirFiche }) {
+  const [premiere, ...autres] = pastilles;
+  return h('div', { class: 'pastilles-ligne' },
+    h('button', { type: 'button', class: `badge pastille-rapprochement ${premiere.badge}`, title: premiere.infobulle ?? premiere.texte, dataset: { pastille: etat ?? premiere.sorte },
+      'aria-label': `${premiere.etincelle ? 'Suggestion IA ' : ''}${premiere.texte}${premiere.infobulle ? ` (${premiere.infobulle})` : ''} : ouvrir ${nom}`, onclick: ouvrirFiche },
+    premiere.etincelle ? icone('sparkles', { taille: 12 }) : null, h('span', { class: 'pastille-texte' }, premiere.texte)),
+    autres.map((p) => h('button', { type: 'button', class: `badge ${p.badge} pastille-suggestions`, title: p.infobulle ?? null, dataset: { suggestions: p.texte.replace(/\D/g, '') },
+      'aria-label': `Suggestion IA : ${p.texte} à valider, ouvrir ${nom}`, onclick: ouvrirFiche }, icone('sparkles', { taille: 12 }), p.texte)));
+}
 
 /** Carte d'état de l'accès (même rendu que celui des autres écrans Achats) quand la base n'est pas prête. `relancer(forcer)` relit l'accès. */
 function carteEtat(zone, etat, relancer) {
@@ -77,6 +101,8 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   let fenetre = null;
   /** Bandeaux « Annuler » encore visibles : leurs identifiants sont retirés quand un article est validé ou repris entre-temps (« Annuler » donnerait une erreur fantôme). */
   const bandeaux = new Set();
+  /** A75 : le filtre et le tri de départ du « Poids € » ne se posent qu'UNE fois, au premier chargement réussi (jamais aux relectures ni après un choix de la personne). */
+  let departPose = false;
 
   // ---------------------------------------------------------------- éléments fixes
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
@@ -97,12 +123,15 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   const boutonFiltres = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'ouvrir-filtres' }, onclick: () => { void ouvrirLesFiltres(); } });
   const groupeRapides = h('div', { class: 'filtres-rapides', role: 'group', 'aria-label': 'Filtrer les articles' });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
+  // A75 : liste « Poids € » (classes A / B / C), créée UNE fois, à côté des filtres en un clic ; `maj()` la met à jour.
+  const poids = comboPoids({ choisis: [], surChange: (classes) => { criteres = { ...criteres, poids: classes }; maj(); } });
+  const vuesEtPoids = h('div', { class: 'vues-et-poids' }, groupeRapides, poids.element);
   const selecteurTri = h('select', { class: 'champ champ-tri', 'aria-label': 'Trier par', dataset: { role: 'tri' },
     onchange: (e) => { const c = CRITERES_TRI_ARTICLES.find((x) => x.id === e.target.value); if (c) { tri = { critere: c.id, sens: c.sens }; maj(); } } });
   const boutonSens = h('button', { type: 'button', class: 'bouton-icone bouton-tri-sens', dataset: { action: 'sens-tri' }, onclick: () => { tri = { critere: tri.critere, sens: tri.sens === 'asc' ? 'desc' : 'asc' }; maj(); } });
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher un article', libelleAria: 'Rechercher un article', surSaisie: (v) => { criteres = { ...criteres, recherche: v }; maj(); } },
-    elements: { filtres: boutonFiltres, vues: groupeRapides, pastilles: zonePastilles },
+    elements: { filtres: boutonFiltres, vues: vuesEtPoids, pastilles: zonePastilles },
     tri: h('div', { class: 'selecteur-tri' }, selecteurTri, boutonSens),
   });
   const zoneContenu = h('div', { dataset: { role: 'zone-contenu' }, hidden: true }, barre.element, zoneVide, zoneTableau, barreAction);
@@ -114,7 +143,8 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   conteneur.append(page);
 
   // ---------------------------------------------------------------- calculs
-  const liste = () => (donnees ? construireListe(donnees.articles, donnees.rapprochements, donnees.references, statistiquesLignes(donnees.lignes)) : []);
+  const listeDe = (d) => construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), d.poids ?? null);
+  const liste = () => (donnees ? listeDe(donnees) : []);
   const affiches = () => trierArticles(filtrerArticles(liste(), criteres), tri);
 
   // ---------------------------------------------------------------- affichage
@@ -151,6 +181,9 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     remplir(groupeRapides, FILTRES_RAPIDES.map((f) => h('button', { type: 'button', class: 'filtre-rapide', 'aria-pressed': String(actif === f.id), dataset: { filtre: f.id },
       onclick: () => { criteres = appliquerFiltreRapide(criteres, f.id); maj(); } },
     f.etincelle ? icone('sparkles', { taille: 14 }) : null, f.libelle, h('span', { class: 'filtre-rapide-nombre' }, String(comptes[f.id])))));
+    // A75 : « Poids € » : nombres sur toute la liste ; grisée avec sa raison quand la base ne le calcule pas (base Supabase, migration 035 pas installée).
+    const poidsIndisponible = donnees.poidsIndisponible !== false;
+    poids.maj({ choisis: criteres.poids ?? [], comptes: comptesPoids(toute.map((x) => x.poids?.classe)), desactive: poidsIndisponible, raison: TEXTE_POIDS_INDISPONIBLE });
     const parAssociation = vueAssociationsActive(criteres);
     const pastilles = pastillesArticles(criteres, parAssociation).filter((p) => actif === null || p.cle !== 'etats');
     remplir(zonePastilles, pastilles.map((p) => h('span', { class: 'pastille-filtre', dataset: { pastille: `${p.cle}-${p.valeur}` } }, p.libelle,
@@ -169,7 +202,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     const associations = parAssociation ? lignesAssociations(toute, criteres, tri) : [];
     const nb = parAssociation ? associations.length : lignes.length;
     zoneVide.hidden = nb > 0;
-    if (nb === 0) remplir(zoneVide, h('p', {}, texteAucunResultat(criteres)), h('button', { type: 'button', class: 'bouton bouton-secondaire', onclick: () => { criteres = CRITERES_ARTICLES_VIDES; maj(); } }, 'Tout afficher'));
+    if (nb === 0) remplir(zoneVide, h('p', {}, texteAucunResultat(criteres)), h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-afficher' }, onclick: () => { criteres = CRITERES_ARTICLES_VIDES; maj(); } }, 'Tout afficher'));
     if (nb === 0) vider(zoneTableau);
     else if (parAssociation) remplir(zoneTableau, tableauAssociations(associations, toute));
     else remplir(zoneTableau, tableauArticles(lignes, toute));
@@ -195,7 +228,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
       h('tbody', {}, lignes.map((x) => {
         const id = x.article.id;
         const coche = selection.includes(id);
-        const pastille = pastilleLigne(x, tailles, taillesSuggestions);
+        const pastilles = pastillesLigne(x, tailles, taillesSuggestions);
         return h('tr', { class: `ligne-liste ligne-statique${coche ? ' ligne-cochee' : ''}`, dataset: { article: id }, tabIndex: 0, 'aria-label': `Ouvrir : ${x.article.designation}, ${x.fournisseur}`,
           onclick: surOuverture(() => ouvrir(x)), onkeydown: surOuverture(() => ouvrir(x)) },
           h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', checked: coche, 'aria-label': `Cocher : ${x.article.designation}, ${x.fournisseur}`, onchange: () => bascule(id) }))),
@@ -205,10 +238,9 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
             x.article.unite?.trim() ? h('span', { class: 'aide' }, ` · ${x.article.unite.trim()}`) : null),
           h('td', { dataset: { libelle: 'Fournisseur' } }, x.fournisseur),
           h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT' } }, euros(x.stats.dernierPrix)),
-          h('td', { class: 'actions-article cellule-pastille', dataset: { libelle: 'Rapprochement' } },
-            h('button', { type: 'button', class: `badge pastille-rapprochement ${pastille.badge}`, title: pastille.infobulle ?? null, dataset: { pastille: x.etat },
-              'aria-label': `${pastille.etincelle ? 'Suggestion IA ' : ''}${pastille.texte}${pastille.infobulle ? ` (${pastille.infobulle})` : ''} : ouvrir ${x.article.designation}`, onclick: () => ouvrir(x) },
-            pastille.etincelle ? icone('sparkles', { taille: 12 }) : null, pastille.texte)));
+          h('td', { class: 'montant cellule-achete', dataset: { libelle: 'Acheté (12 mois)' } }, pastillePoids(x.poids?.classe ?? null), h('span', { class: 'texte-achete' }, texteAchete(x))),
+          h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
+            pastillesDeLigne(pastilles, { etat: x.etat, nom: x.article.designation, ouvrirFiche: () => ouvrir(x) })));
       }))));
   }
 
@@ -223,8 +255,11 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
           l.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(l)) : null),
         h('td', { dataset: { libelle: 'Fournisseurs' } }, l.fournisseurs.map((f) => h('span', { class: 'association-fournisseur' }, f))),
         h('td', { class: 'montant', dataset: { libelle: 'Prix HT' } }, textePrixAssociation(l)),
-        h('td', { class: 'actions-article cellule-pastille', dataset: { libelle: 'Rapprochement' } },
-          h('button', { type: 'button', class: `badge pastille-rapprochement ${badgePastilleAssociation(l)}`, 'aria-label': `${textePastilleAssociation(l)} : ouvrir l’association ${l.nom}`, onclick: () => ouvrirLigneAssociation(l, toute) }, textePastilleAssociation(l))))))));
+        h('td', { class: 'montant cellule-achete', dataset: { libelle: 'Acheté (12 mois)' } }, pastillePoids(l.classe ?? null), h('span', { class: 'texte-achete' }, texteAcheteAssociation(l))),
+        // A75 : même règle que les lignes d'articles (pastillesReference) : « Groupe · N » ou « Sans équivalent », puis « ✨ N suggestions » s'il en reste.
+        h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
+          pastillesDeLigne(pastillesReference({ nom: l.nom, nbValides: l.nb, nbSuggeres: l.nbSuggeres ?? 0, avecNom: false }),
+            { nom: `l’association ${l.nom}`, ouvrirFiche: () => ouvrirLigneAssociation(l, toute) })))))));
   }
 
   /** Barre d'action : seulement avec une case cochée ; un bouton (ou un texte d'aide), jamais de case grisée. */
@@ -233,11 +268,18 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     barreAction.hidden = analyse.type === 'aucune';
     page.classList.toggle('avec-barre', analyse.type !== 'aucune');
     if (analyse.type === 'aucune') { vider(barreAction); return; }
+    // A75 : UN article libre coché : l'aide et le bouton « Sans équivalent » (grisé avec sa raison sur une base Supabase : la porte seule sait le faire).
+    const sansPorte = donnees?.baseSupabase === true;
     remplir(barreAction,
       h('span', { class: 'baa-texte', 'aria-live': 'polite' }, analyse.phrase),
       analyse.type === 'impossible'
         ? h('span', { class: 'baa-aide aide', role: 'status' }, analyse.aide)
-        : h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ouvrir-association' }, onclick: () => ouvrirDepuisBarre(analyse) }, analyse.libelle),
+        : analyse.type === 'sans_equivalent'
+          ? [h('span', { class: 'baa-aide aide', role: 'status' }, analyse.aide),
+            h('button', { type: 'button', class: `bouton bouton-secondaire${sansPorte ? ' desactive' : ''}`, 'aria-disabled': sansPorte ? 'true' : null, dataset: { action: 'sans-equivalent' },
+              onclick: () => { if (!sansPorte) void marquerSansEquivalentCoche(analyse.coches[0]); } }, analyse.libelle),
+            sansPorte ? h('span', { class: 'aide baa-raison', dataset: { role: 'raison-sans-equivalent' } }, TEXTE_POIDS_INDISPONIBLE) : null]
+          : h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ouvrir-association' }, onclick: () => ouvrirDepuisBarre(analyse) }, analyse.libelle),
       h('button', { type: 'button', class: 'bouton bouton-discret', dataset: { action: 'tout-decocher' }, onclick: () => { selection = []; maj(); } }, 'Tout décocher'));
   }
 
@@ -304,7 +346,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     const mien = ++numeroLecture;
     if (!silencieux) { chargement = true; maj(); }
     let reconnexion = false;
-    try { const lues = await lire(); if (mien !== numeroLecture || !vivant) return; donnees = lues; erreur = null; } catch (e) {
+    try { const lues = await lire(); if (mien !== numeroLecture || !vivant) return; donnees = lues; erreur = null; poserDepart(); } catch (e) {
       if (mien !== numeroLecture || !vivant) return;
       if (e?.code === 'reconnexion') reconnexion = true;
       else if (!silencieux) erreur = messageLecture(e);
@@ -312,6 +354,19 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
     chargement = false;
     if (reconnexion) { donnees = null; carteEtat(zoneEtat, 'reconnexion', demarrer); }
     maj();
+  }
+
+  /**
+   * A75 (décision de Jérôme du 30/11) : au PREMIER chargement réussi seulement, « Poids € : A » coché et tri « Acheté » du plus grand au plus petit,
+   * si le poids se lit et qu'il y a des articles A ; sinon l'écran d'avant, à l'identique (rien de coché, tri par désignation).
+   */
+  function poserDepart() {
+    if (departPose || !donnees) return;
+    departPose = true;
+    if (donnees.poidsIndisponible !== false) return;
+    const depart = poidsDeDepart(comptesPoids(liste().map((x) => x.poids?.classe)));
+    criteres = { ...criteres, poids: depart };
+    tri = TRI_ARTICLES_ACHETE;
   }
 
   /**
@@ -364,7 +419,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
   async function relireLignes(ids) {
     const d = await lire();
     if (vivant) { donnees = d; erreur = null; maj(); }
-    const fraiche = construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes));
+    const fraiche = listeDe(d);
     return ids.flatMap((id) => fraiche.filter((x) => x.article.id === id));
   }
 
@@ -477,6 +532,48 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
       if (vivant) { if (r.echecs.length === 0) toast(MESSAGE_DISSOCIATION_ANNULEE, { duree: 6000 }); else ecrireErreurAction(messageAnnulationPartielle(r.faits.length, d.items.length, messageErreur(r.echecs[0].erreur))); }
     } catch (e) {
       if (vivant) { ecrireErreurAction(messageAnnulationDissociationImpossible(e)); relireSiBesoin(e); }
+    } finally {
+      verrou = false;
+    }
+    if (vivant) void chargerApres(ecrit);
+  }
+
+  /**
+   * A75 : « Sans équivalent » sur UN article libre coché : un seul appel (porte), puis bandeau « Marqué sans équivalent. » avec « Annuler » (8 s).
+   * L'article quitte « À rapprocher » et apparaît dans « Rapprochés » avec la pastille grise. Erreur : le message du serveur, la liste relue si elle a changé.
+   */
+  async function marquerSansEquivalentCoche(x) {
+    if (verrou || !x) return;
+    verrou = true;
+    ecrireErreurAction('');
+    const id = x.article.id;
+    try {
+      const r = await marquerSansEquivalent(id);
+      if (!vivant) return;
+      selection = [];
+      const referenceId = r?.article_reference_id ?? null;
+      const b = { libelle: x.article.designation, items: [{ id, referenceId: referenceId ?? '', coefficient: 1 }] };
+      bandeaux.add(b);
+      toast(TEXTE_SANS_EQUIVALENT_ANNULABLE, { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { bandeaux.delete(b); void annulerSansEquivalent(b); } } });
+      void chargerApres(referenceId ? ecritSansEquivalent(id, referenceId, x.article.designation, x.article.unite) : null);
+    } catch (e) {
+      if (vivant) { ecrireErreurAction(messageErreur(e)); relireSiBesoin(e); }
+    } finally {
+      verrou = false;
+    }
+  }
+  /** A75 : « Annuler » de « Marqué sans équivalent. » : dissocie l'article (l'action qui existe déjà ; la base désactive l'article interne). N'est PAS annulerDissociation (qui revalide). */
+  async function annulerSansEquivalent(b) {
+    if (verrou || b.items.length === 0) return;
+    verrou = true;
+    ecrireErreurAction('');
+    const { id } = b.items[0];
+    let ecrit = null;
+    try {
+      await dissocierRapprochement(id);
+      ecrit = ecritSortis([{ id, action: 'dissocier' }]);
+    } catch (e) {
+      if (vivant) { ecrireErreurAction(messageSansEquivalentNonAnnule(e)); relireSiBesoin(e); }
     } finally {
       verrou = false;
     }

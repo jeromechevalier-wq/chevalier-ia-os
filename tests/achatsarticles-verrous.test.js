@@ -43,7 +43,8 @@ describe('V2 lecture seule par la couche d’accès, écritures par les actions 
   test('V2 les six actions métier et le webhook des suggestions sont les seuls gestes d’écriture', () => {
     const a = lire(`${DOSSIER}/actions.js`);
     const noms = [...a.matchAll(/appeler\('([a-z_]+)'/g)].map((m) => m[1]).sort();
-    assert.deepEqual(noms, ['annuler_refus_suggestion', 'creer_article_reference', 'defaire_groupe', 'dissocier_rapprochement', 'refuser_suggestion', 'renommer_reference', 'valider_rapprochement']); // A57 : annuler_refus_suggestion remplace reprendre_suggestion à l'écran
+    // A57 : annuler_refus_suggestion remplace reprendre_suggestion à l'écran ; A75 : + marquer_sans_equivalent.
+    assert.deepEqual(noms, ['annuler_refus_suggestion', 'creer_article_reference', 'defaire_groupe', 'dissocier_rapprochement', 'marquer_sans_equivalent', 'refuser_suggestion', 'renommer_reference', 'valider_rapprochement']);
     assert.match(a, /demanderSuggestions\(\)/);
   });
   test('V2 l’écran ne contient aucun appel direct à la base et ne lit qu’à travers donnees.js', () => {

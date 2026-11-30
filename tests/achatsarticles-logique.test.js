@@ -10,6 +10,7 @@ import {
   corpsAnnulationRefus, corpsDissociation, corpsDefaireGroupe, planDefaireGroupe, estDefaireGroupeIndisponible, TEXTE_CONFIRMATION_DISSOCIATION, TEXTE_DISSOCIE_ANNULABLE, messageDissociationImpossible, messageAnnulationDissociationImpossible, CODES_A_RELIRE, DUREE_ANNULATION_MS, ETATS, libelleEtat, texteAucunResultat, texteCompteur, TEXTE_REFUS_ANNULABLE,
   LIBELLES_FILTRE, nombreFiltresArticles, vueAssociationsActive, criteresPropres, etatsConnus, texteRefusAnnulable, messageAnnulationGroupe, TEXTE_RETROUVER_REFUSEES,
   lignesAssociations, colonneFiltreeArticle, triApresClicColonneArticle, CRITERES_TRI_ARTICLES,
+  texteAchete, texteAcheteAssociation, TRI_ARTICLES_ACHETE, TRI_ARTICLES_DEFAUT, corpsSansEquivalent, poidsAssociation,
 } from '../js/modules/achatsarticles/logique.js'
 import { ErreurAction as ErreurDecision, messageServeur } from '../js/os/actions-metier.js'
 import { euros } from '../js/modules/achatsarticles/formats.js'
@@ -448,7 +449,7 @@ describe('A39-2 vue table (29/11/2026) : un filtre par colonne du tableau affich
     expect(ids({ prixA: '5' })).toEqual(['b4'])
     expect(ids({ prixDe: '0' })).not.toContain('b5')
   })
-  it('A39-2-2b onglet « Rapprochés » : Article interne (contient), Prix HT (prix ramenés), Rapprochement (Groupe / Seul) portent sur SES colonnes', () => {
+  it('A39-2-2b onglet « Rapprochés » : Article interne (contient), Prix HT (prix ramenés), Rapprochement (Groupe / Sans équivalent) portent sur SES colonnes', () => {
     const tri = { critere: 'designation', sens: 'asc' }
     const noms = (c) => lignesAssociations(liste, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'], ...c }, tri).map((l) => l.nom)
     expect(noms({})).toEqual(['Sac de ciment 25 kg', 'Vis à bois 5x50'])
@@ -459,11 +460,11 @@ describe('A39-2 vue table (29/11/2026) : un filtre par colonne du tableau affich
     expect(noms({ prixDe: '10', prixA: '20' })).toEqual(['Sac de ciment 25 kg']) // 12 € est dans le groupe
     expect(lignesAssociations(liste, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'] }, { critere: 'etat', sens: 'desc' }).map((l) => l.nb)).toEqual([2, 1])
   })
-  it('A39-2-2c compte, pastilles, retrait, entonnoir en couleur ; « Groupe / Seul » n’existe que dans l’onglet « Rapprochés »', () => {
+  it('A39-2-2c compte, pastilles, retrait, entonnoir en couleur ; « Groupe / Sans équivalent » n’existe que dans l’onglet « Rapprochés »', () => {
     const c = { ...CRITERES_ARTICLES_VIDES, article: 'vis', prixDe: '1', prixA: '', tailles: ['seul'], fournisseurs: ['ALPHA'] }
     expect(nombreFiltresArticles(c)).toBe(4)
     expect(pastillesArticles(c).map((p) => sansEspaces(p.libelle))).toEqual(['ALPHA', 'Article contient « vis »', 'Prix à partir de 1,00 €'])
-    expect(pastillesArticles(c, true).map((p) => p.libelle).at(-1)).toBe('Rapprochement : Seul')
+    expect(pastillesArticles(c, true).map((p) => p.libelle).at(-1)).toBe('Rapprochement : Sans équivalent') // A75 : « Seul » renommé
     expect(pastillesArticles(c, true).reduce((x, p) => retirerPastille(x, p), c)).toEqual(CRITERES_ARTICLES_VIDES)
     expect(colonneFiltreeArticle(c, 'article')).toBe(true)
     expect(colonneFiltreeArticle(c, 'prix')).toBe(true)
@@ -478,5 +479,69 @@ describe('A39-2 vue table (29/11/2026) : un filtre par colonne du tableau affich
     expect(triApresClicColonneArticle({ critere: 'designation', sens: 'asc' }, 'prix')).toEqual({ critere: 'prix', sens: 'desc' })
     expect(CRITERES_TRI_ARTICLES.find((c) => c.id === 'etat')?.menu).toBe(false)
     expect(trierArticles(liste, { critere: 'etat', sens: 'asc' })[0].etat).toBe('valide')
+  })
+})
+
+// A75 (décision de Jérôme du 30/11) : « Poids € » (Pareto des achats en euros sur 12 mois) : colonne « Acheté (12 mois) », classes A / B / C, tri et filtres.
+describe('A75 « Poids € » : colonne « Acheté (12 mois) », classes, tri, filtres', () => {
+  // p1 (A, 1 234,56 € sur 3 factures) et p2 (A, 500 €) : groupe validé « ciment » ; p3 (B, 100 €, 1 facture) : validé seul « vis » ; p4 (C, absent de la vue) ; p5 (C, 0 €) suggestion de « vis ».
+  const arts = [art('p1', 'Ciment gris', 'ALPHA'), art('p2', 'Ciment blanc', 'BETA'), art('p3', 'Vis inox', 'ALPHA'), art('p4', 'Sable', 'GAMMA'), art('p5', 'Vis bois', 'BETA')]
+  const raps = [rap('p1', 'r1', 1, true), rap('p2', 'r1', 1, true), rap('p3', 'r2', 1, true), rap('p5', 'r2', 1, false)]
+  const poids = new Map([['p1', { achete: 1234.56, nbFactures: 3, classe: 'A' }], ['p2', { achete: 500, nbFactures: 2, classe: 'A' }], ['p3', { achete: 100, nbFactures: 1, classe: 'B' }],
+    ['p5', { achete: 0, nbFactures: 0, classe: 'C' }]])
+  const liste = construireListe(arts, raps, [REF_CIMENT, REF_VIS], new Map(), poids)
+  const d = (id) => liste.find((x) => x.article.id === id)
+  const ids = (c, tri = TRI_ARTICLES_DEFAUT) => trierArticles(filtrerArticles(liste, { ...CRITERES_ARTICLES_VIDES, ...c }), tri).map((x) => x.article.id)
+
+  it('A75-1.4 chaque ligne porte son poids ; un article absent de la vue : 0 €, 0 facture, C ; vue indisponible : null ; « 1 234,56 € · 3 fact. », « · 1 fact. », « 0,00 € », « — »', () => {
+    expect(d('p1').poids).toEqual({ achete: 1234.56, nbFactures: 3, classe: 'A' })
+    expect(d('p4').poids).toEqual({ achete: 0, nbFactures: 0, classe: 'C' })
+    expect(sansEspaces(texteAchete(d('p1')))).toBe('1 234,56 € · 3 fact.')
+    expect(sansEspaces(texteAchete(d('p3')))).toBe('100,00 € · 1 fact.')
+    expect(sansEspaces(texteAchete(d('p4')))).toBe('0,00 €')
+    const sans = construireListe(arts, raps, [REF_CIMENT, REF_VIS], new Map())
+    expect(sans.every((x) => x.poids === null)).toBe(true)
+    expect(texteAchete(sans[0])).toBe('—')
+  })
+  it('A75-1.2 tri « Acheté » du plus grand au plus petit (à égalité : désignation, fournisseur, identifiant) ; classes cochées ; rien de coché = tout', () => {
+    expect(TRI_ARTICLES_ACHETE).toEqual({ critere: 'achete', sens: 'desc' })
+    expect(ids({}, TRI_ARTICLES_ACHETE)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']) // p4 et p5 à 0 € : « Sable » avant « Vis bois »
+    expect(ids({ poids: ['A'] }, TRI_ARTICLES_ACHETE)).toEqual(['p1', 'p2'])
+    expect(ids({ poids: ['A', 'B'] }, TRI_ARTICLES_ACHETE)).toEqual(['p1', 'p2', 'p3'])
+    expect(ids({ poids: [] }).length).toBe(5)
+    expect(ids({}, { critere: 'achete', sens: 'asc' })).toEqual(['p4', 'p5', 'p3', 'p2', 'p1'])
+    // Poids indisponible : aucun NaN dans le tri, le filtre de classes laisse tout passer.
+    const sans = construireListe(arts, raps, [REF_CIMENT, REF_VIS], new Map())
+    expect(trierArticles(filtrerArticles(sans, { ...CRITERES_ARTICLES_VIDES, poids: ['A'] }), TRI_ARTICLES_ACHETE).map((x) => x.article.id)).toEqual(['p2', 'p1', 'p4', 'p5', 'p3']) // tout à 0 : par désignation
+  })
+  it('A75-1.5 en-tête « Acheté (12 mois) » : critère du menu ; second clic = sens inverse ; filtre « de … à … » (pastilles, entonnoir, retrait) ; les classes ne comptent pas comme filtre', () => {
+    expect(CRITERES_TRI_ARTICLES.find((c) => c.id === 'achete')).toEqual({ id: 'achete', libelle: 'Acheté (12 mois)', sens: 'desc' })
+    expect(triApresClicColonneArticle({ critere: 'designation', sens: 'asc' }, 'achete')).toEqual({ critere: 'achete', sens: 'desc' })
+    expect(triApresClicColonneArticle({ critere: 'achete', sens: 'desc' }, 'achete')).toEqual({ critere: 'achete', sens: 'asc' })
+    expect(ids({ acheteDe: '100', acheteA: '600' }).sort()).toEqual(['p2', 'p3'])
+    const c = { ...CRITERES_ARTICLES_VIDES, acheteDe: '100', acheteA: '600', poids: ['A'] }
+    expect(nombreFiltresArticles(c)).toBe(2)
+    expect(pastillesArticles(c).map((p) => sansEspaces(p.libelle))).toEqual(['Acheté à partir de 100,00 €', 'Acheté jusqu’à 600,00 €'])
+    expect(colonneFiltreeArticle(c, 'achete')).toBe(true)
+    expect(colonneFiltreeArticle(CRITERES_ARTICLES_VIDES, 'achete')).toBe(false)
+    expect(pastillesArticles(c).reduce((x, p) => retirerPastille(x, p), c)).toEqual({ ...CRITERES_ARTICLES_VIDES, poids: ['A'] })
+    // Poids indisponible : une borne posée ne laisse rien passer (on ne sait pas).
+    const sans = construireListe(arts, raps, [REF_CIMENT, REF_VIS], new Map())
+    expect(filtrerArticles(sans, { ...CRITERES_ARTICLES_VIDES, acheteDe: '1' })).toEqual([])
+  })
+  it('A75-1.6 onglet « Rapprochés » : somme des articles VALIDÉS, meilleure classe, même tri, même filtre de classes ; bornes sur la somme de la ligne', () => {
+    const tab = (c, tri = TRI_ARTICLES_ACHETE) => lignesAssociations(liste, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'], ...c }, tri)
+    const lignes = tab({})
+    expect(lignes.map((l) => [l.referenceId, l.achete, l.classe, l.nbSuggeres])).toEqual([['r1', 1734.56, 'A', 0], ['r2', 100, 'B', 1]]) // la suggestion p5 (0 €) n'est pas comptée
+    expect(sansEspaces(texteAcheteAssociation(lignes[0]))).toBe('1 734,56 €')
+    expect(tab({}, { critere: 'achete', sens: 'asc' }).map((l) => l.referenceId)).toEqual(['r2', 'r1'])
+    expect(tab({ poids: ['B'] }).map((l) => l.referenceId)).toEqual(['r2'])
+    expect(tab({ acheteDe: '1000' }).map((l) => l.referenceId)).toEqual(['r1'])
+    expect(poidsAssociation([])).toEqual({ achete: null, classe: null })
+    const sans = lignesAssociations(construireListe(arts, raps, [REF_CIMENT, REF_VIS], new Map()), { ...CRITERES_ARTICLES_VIDES, etats: ['valide'] }, TRI_ARTICLES_ACHETE)
+    expect(sans.map((l) => [l.achete, l.classe, texteAcheteAssociation(l)])).toEqual([[null, null, '—'], [null, null, '—']])
+  })
+  it('A75-4.2 corps de « Sans équivalent » : l’article seul, jamais d’identité', () => {
+    expect(corpsSansEquivalent('a1')).toEqual({ article_fournisseur_id: 'a1' })
   })
 })
