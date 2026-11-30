@@ -6,6 +6,7 @@
 import { TEXTE_ERREUR_LECTURE } from './logique.js';
 import { villesParArticle } from './association.js';
 import { nombreSuggestions } from './compteur-menu.js';
+import { lirePeriodeAchats } from '../achatscommun/periode-base.js';
 
 /** Tables et colonnes lues (noms de la base). */
 export const COLONNES = Object.freeze({
@@ -16,7 +17,7 @@ export const COLONNES = Object.freeze({
   lignes_facture: ['id', 'article_fournisseur_id', 'quantite', 'montant_ht', 'facture_id'],
   factures: ['id', 'statut', 'type_document', 'date_facture', 'created_at'],
   v_td_prix_lignes: ['ligne_id', 'article_fournisseur_id', 'nom_agence', 'ville'],
-  // A75 : « Poids € » (Pareto des achats en euros sur 12 mois, migration 035). Lecture DE SECOURS : sans la vue (base Supabase, ou 035 pas encore installée),
+  // A75 : « Poids € » (Pareto des achats en euros sur la période de l'espace : 12 mois en 035, 12 ou 24 mois depuis 044 ; noms de colonnes gardés). Lecture DE SECOURS : sans la vue (base Supabase, ou 035 pas encore installée),
   // l'écran charge quand même et dit « — ».
   v_td_articles_poids: ['article_fournisseur_id', 'achete_ht_12_mois', 'nb_factures_12_mois', 'poids'],
   // 040 : les paires refusées en cours (pastille « Refusé par … », « Oublier ce refus »). Lecture DE SECOURS : sans la vue (base Supabase, ou 040 pas encore
@@ -117,6 +118,8 @@ export async function lireDonnees(client, { avecPoids = true } = {}) {
     lireTable(client, 'factures', ['id'], [['statut', 'eq', 'acceptee'], ['type_document', 'eq', 'facture']]),
     avecPoids ? lirePoids(client) : { poids: null, tronque: false, etat: 'non-lu' },
     lireRefus(client),
+    // Plan C8 (044) : la période de l'espace (« Acheté (24 mois) », fenêtre « Groupe »), retenue pour la session (achatscommun/periode.js) ; 12 sans la vue, jamais d'erreur.
+    lirePeriodeAchats(client),
   ]);
   const nomFournisseur = new Map(fournisseurs.lignes.map((f) => [f.id, f.nom]));
   const factureParId = new Map(factures.lignes.map((f) => [f.id, f]));

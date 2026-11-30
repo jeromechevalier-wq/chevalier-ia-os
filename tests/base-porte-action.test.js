@@ -1371,7 +1371,7 @@ describe('043 (idée 13) : décider d’une hausse par la porte (écran, assista
   const appelDe = (b) => b.journal.find((j) => j.sql.includes('"decider_hausse"'));
 
   test('H-P1 l’écran décide : decider_hausse(article, décision, date et prix VUS, qui = e-mail vérifié), par où = ecran, rôle porte ; rend decision_id', async () => {
-    for (const decision of ['acceptee', 'a_negocier', 'changer_fournisseur']) {
+    for (const decision of ['acceptee', 'a_negocier']) {
       const p = monter({ base: base() });
       const r = await appeler(p, 'POST', '/action/decider_hausse', { entetes: NAV, corps: { ...BON, decision } });
       assert.equal(r.statut, 200, r.corps);
@@ -1387,7 +1387,8 @@ describe('043 (idée 13) : décider d’une hausse par la porte (écran, assista
 
   test('H-P2 mal formé : refusé 400 AVANT la base (décision hors liste, date ou prix illisibles, prix nul ou négatif, clé en trop comme qui)', async () => {
     const mauvais = [
-      { ...BON, decision: 'refusee' }, { ...BON, decision: 'Acceptee' }, { ...BON, date_prix_dernier: '2026-02-31' }, { ...BON, date_prix_dernier: '20/11/2026' },
+      { ...BON, decision: 'refusee' }, { ...BON, decision: 'Acceptee' }, { ...BON, decision: 'changer_fournisseur' }, // C8-14 : retiré à la demande de Jérôme (30/11/2026)
+      { ...BON, date_prix_dernier: '2026-02-31' }, { ...BON, date_prix_dernier: '20/11/2026' },
       { ...BON, prix_dernier: 0 }, { ...BON, prix_dernier: -1 }, { ...BON, prix_dernier: '26.5' }, { ...BON, prix_dernier: Number.NaN }, { ...BON, prix_dernier: 1e10 },
       { ...BON, article_fournisseur_id: 'pas-un-uuid' }, { ...BON, qui: 'pirate@exemple.test' }, { ...BON, prix_decision: 1 },
       (({ prix_dernier, ...x }) => x)(BON), (({ date_prix_dernier, ...x }) => x)(BON),

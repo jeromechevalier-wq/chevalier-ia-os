@@ -70,6 +70,12 @@ async function poserBase(page, modes = {}) {
           if (window.__mode.sansHausses) return rep(404, { code: '42P01', message: 'relation inconnue' });
           if (vue === 'v_hausses_etat' && window.__mode.hausses) return rep(200, window.__mode.hausses, { 'Content-Range': `0-${window.__mode.hausses.length - 1}/${window.__mode.hausses.length}` });
         }
+        // 044 (plan C8) : `c8` = { periode, cartes, aTraiter } ; sans `c8`, ces vues manquent (404), comme une base encore en 043. `panneCartes` : v_hausses_cartes en panne.
+        if (window.__mode.c8 && (vue === 'v_reglages_achats' || vue === 'v_hausses_cartes' || vue === 'v_hausses_a_traiter')) {
+          if (vue === 'v_hausses_cartes' && window.__mode.panneCartes) return rep(500, { message: 'panne simulée' });
+          const l8 = vue === 'v_reglages_achats' ? [{ periode_mois: window.__mode.c8.periode }] : vue === 'v_hausses_cartes' ? window.__mode.c8.cartes : window.__mode.c8.aTraiter;
+          return rep(200, l8, { 'Content-Range': l8.length ? `0-${l8.length - 1}/${l8.length}` : '*/0' });
+        }
         const lignes = vue === 'v_td_prix_lignes' && window.__mode.lignesEnPlus ? [...donnees[vue], ...window.__mode.lignesEnPlus] : donnees[vue];
         if (!lignes) return rep(404, { message: 'inconnu' });
         const part = lignes.slice(debut, debut + lot);
@@ -124,13 +130,14 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
   const r = await requetes(page);
   expect(r.length).toBeGreaterThan(5);
   // Le menu Achats rangé par métiers (30/11/2026) lit ses nombres une fois après son premier affichage : factures à examiner, suggestions d'articles
-  // (tables des modules Factures et Articles) et hausses de prix (lecture des prix reprise ensuite par l'écran). Elles restent des lectures nommées.
+  // (tables des modules Factures et Articles) et hausses de prix (plan C8 : compte de v_hausses_a_traiter, lue aussi par l'écran). Elles restent des lectures nommées.
   // `rapprochements_articles` est lu aussi par l'écran (A87) : il reste dans la liste attendue.
   const TABLES_MENU = ['factures', 'articles_fournisseur'];
   const ecran = r.filter((x) => !TABLES_MENU.includes(x.chemin.replace('/rest/v1/', '')));
   const vues = new Set(ecran.map((x) => x.chemin.replace('/rest/v1/', '')));
   // 043 : l'onglet Prix lit aussi l'état des hausses (v_hausses_etat), calculé par la base ; ouvrir les onglets n'écrit toujours rien.
-  expect([...vues].sort()).toEqual(['rapprochements_articles', 'v_hausses_etat', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
+  // Plan C8 (044) : la période de l'espace (v_reglages_achats), les chiffres des cartes (v_hausses_cartes) et les hausses à traiter (v_hausses_a_traiter, aussi comptées pour le menu).
+  expect([...vues].sort()).toEqual(['rapprochements_articles', 'v_hausses_a_traiter', 'v_hausses_cartes', 'v_hausses_etat', 'v_reglages_achats', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
   for (const x of r) {
     expect(x.methode).toBe('GET');
     expect(x.hote).toBe('base.exemple.test');
@@ -142,8 +149,8 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
     expect(x.requete.or).toBeUndefined();
     expect(x.autorisation).toBe('Bearer jeton-fictif');
   }
-  // Chaque vue n'est lue qu'une fois (les lignes d'achat sont partagées par Prix, Lignes et Fournisseurs, et avec le nombre « Hausses de prix » du menu :
-  // l'écran reprend la lecture faite par le menu à son affichage).
+  // Les lignes d'achat ne sont lues qu'une fois (partagées par Prix, Lignes et Fournisseurs). Plan C8 : le nombre « Hausses de prix » du menu ne les lit plus
+  // (il compte v_hausses_a_traiter dans la base).
   expect(r.filter((x) => x.chemin.endsWith('/v_td_prix_lignes')).length).toBe(1);
 });
 
@@ -305,7 +312,7 @@ test('F1 F2 F3 F7 F12 Prix et hausses : la carte garde la désignation, les date
   await allerPrixTout(page);
   await expect(panneau(page, 'prix').locator('[data-role="resume"]')).toHaveText('4 lignes sur la sélection (articles internes et articles sans groupe), dont 2 en hausse.');
   await expect(panneau(page, 'prix').locator('tr[data-groupe="art:art-beton"] .ta-prix-designation .ta-prix-date')).toHaveText(/^sans groupe · \S/);
-  await expect(panneau(page, 'prix').locator('.bulle-info').first()).toContainText('Dans le détail, les prix des cartes et la courbe portent sur les 12 derniers mois de la sélection.');
+  await expect(panneau(page, 'prix').locator('.bulle-info').first()).toContainText('Dans le détail, les prix des cartes et la courbe portent sur les 12 derniers mois (la période de l’espace).') // plan C8 : base encore en 043 = 12 mois;
   await panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]').click();
   const carteA = panneau(page, 'prix').locator('[data-role="detail-groupe"] .ta-prix-carte').nth(0);
   await expect(carteA).toContainText('Réf. RB10 · « Rond à béton HA10 »');
@@ -489,7 +496,7 @@ test('14 Prix et hausses : plus de courbe par agence (un article acheté dans de
   await graphiquesPrets(page);
   await expect(panneau(page, 'prix').locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A');
   const achats = panneau(page, 'prix').locator('[data-role="achats-article"]');
-  await expect(achats.locator('thead th')).toHaveText(['Art.', 'Date', 'Agence', 'Quantité', 'Prix net', 'Chantier', 'Facture']);
+  await expect(achats.locator('thead th')).toHaveText(['Art.', 'Date', 'Agence', 'Quantité', 'Prix', 'Chantier', 'Facture']); // plan C8 : une seule colonne de prix quand aucun achat n'est converti
   await expect(achats.locator('tbody tr')).toHaveCount(3);
   await expect(achats).toContainText('Agence Nord (Ville-A)'); await expect(achats).toContainText('Agence Sud (Ville-B)');
   await capturer(page, info, '14-stats-une-courbe-sans-agences');
@@ -670,15 +677,15 @@ const zoneHausse = (page, id) => carteArticle(page, id).locator('[data-role="hau
 const ouvrirGroupe = async (page, cle) => { await panneau(page, 'prix').locator(`tr[data-groupe="${cle}"]`).click(); await expect(panneau(page, 'prix').locator('[data-role="detail-groupe"]')).toBeVisible(); };
 const jjmm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 
-test('H-1 Prix et hausses : un article en hausse sans décision a trois boutons ; une décision d\'une autre personne est une pastille « par Bruno » ; en baisse : rien ; la pastille « À négocier » filtre', async ({ page }, info) => {
+test('H-1 Prix et hausses : un article en hausse sans décision a deux boutons (C8-14) ; une décision d\'une autre personne est une pastille « par Bruno » ; en baisse : rien ; la pastille « À négocier » filtre', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   await allerPrixTout(page); // A87 : « Poids € » part sur A ; le treillis (C) n'est visible qu'avec « Tout afficher »
   await ouvrirGroupe(page, 'ref:ref-rond');
-  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['✓ Acceptée', '☎ À négocier', '⇄ Changer de fournisseur']);
+  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['✓ Acceptée', '☎ À négocier']); // C8-14 : « Changer de fournisseur » retiré à la demande de Jérôme
   await expect(zoneHausse(page, 'art-rond-negoce')).toHaveCount(0); // en baisse, sans ligne dans la vue : ni boutons ni pastille
   expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'H-1-trois-boutons');
+  await capturer(page, info, 'H-1-deux-boutons');
   await ouvrirGroupe(page, 'art:art-treillis');
   const pastille = zoneHausse(page, 'art-treillis').locator('[data-role="hausse-pastille"]');
   await expect(pastille).toHaveText(`☎ À négocier · par Bruno le ${jjmm(jour(-2))}`);
@@ -715,19 +722,14 @@ test('H-2 Prix et hausses : un clic décide par la porte (ce que la personne a v
   await capturer(page, info, 'H-2-pastille-acceptee');
   await zone.locator('[data-action="hausse-changer"]').click();
   await expect(zone.locator('[data-decision="acceptee"]')).toHaveAttribute('aria-pressed', 'true');
-  await zone.locator('[data-decision="changer_fournisseur"]').click();
-  await expect(pastille).toHaveText(`⇄ Changer de fournisseur · par toi le ${jjmm(jour(0))}`);
-  await expect(pastille).toHaveClass(/ta-hausse-changer/);
-  await capturer(page, info, 'H-2-pastille-changer');
-  await zone.locator('[data-action="hausse-changer"]').click();
   await zone.locator('[data-decision="a_negocier"]').click();
   await expect(pastille).toHaveClass(/ta-hausse-negocier/);
   await expect(page.locator('[data-role="a-negocier"]')).toHaveText('☎À négocier2'); // le compteur suit sans relire la base
   await capturer(page, info, 'H-2-pastille-negocier');
-  expect((await page.evaluate(() => window.__actions)).map((a) => a.corps.decision)).toEqual(['acceptee', 'changer_fournisseur', 'a_negocier']);
+  expect((await page.evaluate(() => window.__actions)).map((a) => a.corps.decision)).toEqual(['acceptee', 'a_negocier']);
 });
 
-test('H-3 Prix et hausses : le prix a remonté depuis la décision : la phrase au-dessus des trois boutons', async ({ page }, info) => {
+test('H-3 Prix et hausses : le prix a remonté depuis la décision : la phrase au-dessus des boutons', async ({ page }, info) => {
   const { v_hausses_etat: lignes } = jeuTableauAchats(jour);
   const rond = { ...lignes[0], decision_id: 'dec-vieille', decision: 'acceptee', prix_decision: 3.41, date_prix_decision: jour(-150), reference_decision: 'ref-rond', coefficient_decision: 0.62, decide_par: 'alice.martin@exemple.test', decide_le: `${jour(-140)}T09:00:00Z`, a_traiter: true };
   await poserBase(page, { hausses: [rond, ...lignes.slice(1)] });
@@ -736,7 +738,7 @@ test('H-3 Prix et hausses : le prix a remonté depuis la décision : la phrase a
   await ouvrirGroupe(page, 'ref:ref-rond');
   const zone = zoneHausse(page, 'art-rond');
   await expect(zone.locator('[data-role="hausse-phrase"]')).toHaveText(new RegExp(`^Le prix a remonté depuis la décision du ${jjmm(jour(-140))} \\(3,41\\s€ → 3,72\\s€ / kg\\)$`));
-  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveCount(3);
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveCount(2);
   await capturer(page, info, 'H-3-prix-a-remonte');
 });
 
@@ -766,7 +768,7 @@ test('H-6 Prix et hausses : un achat entre le début de la Période « 12 mois g
   const carteRond = carteArticle(page, 'art-rond');
   const jjmmaaaa = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
   await expect(carteRond.locator('[data-role="date-premier"]')).toHaveText(`le ${jjmmaaaa(jour(-365))}`); // le premier prix de la carte = celui de la base
-  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveCount(3);
+  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveCount(2);
   // Le détail des achats suit toujours la Période : l'achat de la bande n'y est pas.
   await expect(panneau(page, 'prix').locator('[data-role="achats-article"] tbody tr').filter({ hasText: jjmmaaaa(jour(-365)) })).toHaveCount(0);
   await capturer(page, info, 'H-6-fenetre-de-la-base');
@@ -815,4 +817,206 @@ test('H-5 Prix et hausses : un refus de la porte s\'affiche et rend les boutons 
   await page.evaluate(() => { window.__mode.sansHausses = true; });
   expect(await exporter()).toHaveLength(1); // vue absente (043 pas installée) : en-têtes seuls, jamais d'erreur
   await capturer(page, info, 'H-5-export-decisions');
+});
+
+// Plan C8 (migration 044, dessin validé par Jérôme le 30/11/2026) : la période de l'espace (24 mois), les chiffres des cartes lus dans la base, la pastille « À traiter »,
+// la phrase du surcoût, le ⓘ de la courbe, la colonne de prix, le bouton jaune, les ronds et le filtre « 24 mois glissants ». Un test par point (le nom commence par C8-N).
+// L'espace est réglé sur 24 mois ; le rond (A, Aciers) est en hausse et plus cher que le rond du Négoce (B) ; le Négoce, le moins cher, n'a pas de phrase.
+const dateFr = (d) => { const [a, m, j] = d.split('-'); return `${j}/${m}/${a}`; };
+const C8 = () => ({
+  periode: 24,
+  cartes: [
+    { article_fournisseur_id: 'art-rond', periode_mois: 24, prix_dernier: 3.72, date_dernier: jour(-20), montant_periode: 2480, nb_achats_periode: 5, article_moins_cher_id: 'art-rond-negoce',
+      fournisseur_moins_cher: 'Négoce Imaginaire', prix_moins_cher: 3.534, date_moins_cher: jour(-45), ecart_moins_cher_pct: 5.26, surcout_an: 84.6 },
+    { article_fournisseur_id: 'art-rond-negoce', periode_mois: 24, prix_dernier: 3.534, date_dernier: jour(-10), montant_periode: 585, nb_achats_periode: 2, article_moins_cher_id: null,
+      fournisseur_moins_cher: null, prix_moins_cher: null, date_moins_cher: null, ecart_moins_cher_pct: null, surcout_an: null },
+  ],
+  aTraiter: [{ article_fournisseur_id: 'art-rond' }],
+});
+// Un achat du rond d'il y a 500 jours : hors des 12 mois, dans les 24.
+const ACHAT_ANCIEN = () => [{ ...jeuTableauAchats(jour).v_td_prix_lignes[0], ligne_id: 'li-ancien', facture_id: 'fa-ancien', numero: 'F-ANCIEN', date_prix: jour(-500), montant_ht: 450, prix_net: 4.5, prix_unite_reference: 4.5 * 0.62 }];
+async function choisirPeriode(page, libelle) {
+  await filtre(page, 'periode').locator('.ta-fb-bouton').first().click();
+  await page.locator('.ta-fb-menu').getByRole('button', { name: libelle, exact: true }).click();
+  await expect(filtre(page, 'periode')).toContainText(libelle);
+}
+const carteDe = (page, id) => panneau(page, 'prix').locator(`[data-role="detail-groupe"] .ta-prix-carte[data-article="${id}"]`);
+async function ouvrirRond(page) {
+  await allerPrixTout(page);
+  await panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]').click();
+  await graphiquesPrets(page);
+}
+const optionsCourbePrix = (page) => page.evaluate(async () => {
+  const e = await import('/assets/vendor/echarts/echarts.esm.min.js');
+  const o = e.getInstanceByDom(document.querySelector('[data-role="detail-groupe"] [data-role="graphique"]')).getOption();
+  return o.series.filter((x) => x.name !== '100 %').map((x) => ({ nom: x.name, tailles: x.data.map((d) => d.symbolSize), ronds: x.data.every((d) => d.symbol === 'circle') }));
+});
+
+test('C8-10 période de 24 mois : le filtre Période part sur « 24 mois glissants » dans TOUS les onglets (Prix et hausses, Pilotage, Liste…)', async ({ page }, info) => {
+  await poserBase(page, { c8: C8() });
+  await ouvrir(page);
+  await aller(page, 'prix');
+  await expect(filtre(page, 'periode')).toContainText('24 mois glissants');
+  await filtre(page, 'periode').locator('.ta-fb-bouton').first().click();
+  await expect(page.locator('.ta-fb-menu')).toContainText('24 mois glissants');
+  await expect(page.locator('.ta-fb-menu')).toContainText('12 mois glissants');
+  await capturer(page, info, 'C8-10-filtre-24-mois');
+  await page.keyboard.press('Escape');
+  await aller(page, 'pilotage');
+  await expect(filtre(page, 'periode')).toContainText('24 mois glissants'); // décision de Jérôme (30/11/2026) : le même défaut dans tous les onglets
+  await expect(page.locator('[data-action="reinitialiser"], .ta-fb-reinit')).toHaveCount(0); // au défaut : pas de « Réinitialiser »
+  await aller(page, 'liste');
+  await expect(filtre(page, 'periode')).toContainText('24 mois glissants');
+  await capturer(page, info, 'C8-10-liste-24-mois');
+});
+
+test('C8-1 C8-9 la courbe porte sur 24 mois (l\'achat d\'il y a 500 jours y est), son titre le dit ; un rond sur chaque achat, le premier plus gros', async ({ page }, info) => {
+  await poserBase(page, { c8: C8(), lignesEnPlus: ACHAT_ANCIEN() });
+  await ouvrir(page);
+  await ouvrirRond(page);
+  const detail = panneau(page, 'prix').locator('[data-role="detail-groupe"]');
+  await expect(detail.locator('[data-role="titre-courbe"]')).toContainText('Prix sur 24 mois, base 100');
+  const series = await optionsCourbePrix(page);
+  expect(series.find((x) => x.nom === 'A').tailles).toEqual([8, 6, 6, 6]); // 4 achats du rond A sur 24 mois (3 + celui d'il y a 500 jours)
+  for (const x of series) { expect(x.ronds).toBe(true); expect(x.tailles[0]).toBe(8); }
+  await capturer(page, info, 'C8-9-courbe-ronds-24-mois');
+});
+
+test('C8-2 avec les filtres par défaut, les chiffres des cartes viennent de la base (Dépense et achats de la période) ; une autre Période : le calcul de l\'écran, comme avant', async ({ page }, info) => {
+  await poserBase(page, { c8: C8() });
+  await ouvrir(page);
+  await ouvrirRond(page);
+  await expect(carteDe(page, 'art-rond').locator('[data-role="achats"]')).toHaveText('5 achats');
+  await expect(carteDe(page, 'art-rond').locator('[data-role="depense"]')).toContainText(/2\s?480/);
+  await capturer(page, info, 'C8-2-cartes-base');
+  await choisirPeriode(page, '12 mois glissants');
+  if (!(await carteDe(page, 'art-rond').count())) await panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]').click();
+  await expect(carteDe(page, 'art-rond').locator('[data-role="achats"]')).toHaveText('3 achats');
+});
+
+test('C8-5 la phrase du surcoût sous la carte en hausse : écart, deux prix (date du moins cher : plus d\'un mois), surcoût sur un an ; rien sous le moins cher', async ({ page }, info) => {
+  await poserBase(page, { c8: C8() });
+  await ouvrir(page);
+  await ouvrirRond(page);
+  const phrase = carteDe(page, 'art-rond').locator('[data-role="surcout"]');
+  await expect(phrase).toBeVisible();
+  const texte = (await phrase.textContent()).replace(/[\s  ]+/g, ' ');
+  expect(texte).toBe(`Aujourd’hui 5 % plus cher que B (3,72 € contre 3,53 € le ${dateFr(jour(-45))}). Surcoût sur un an au même volume : ≈ 85 €`);
+  await expect(carteDe(page, 'art-rond-negoce').locator('[data-role="surcout"]')).toHaveCount(0);
+  await carteDe(page, 'art-rond').scrollIntoViewIfNeeded();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'C8-5-surcout');
+});
+
+test('C8-5 cas d\'erreur : v_hausses_cartes en panne : pas de phrase, les cartes gardent le calcul de l\'écran', async ({ page }) => {
+  await poserBase(page, { c8: C8(), panneCartes: true });
+  await ouvrir(page);
+  await ouvrirRond(page);
+  await expect(carteDe(page, 'art-rond').locator('[data-role="surcout"]')).toHaveCount(0);
+  await expect(carteDe(page, 'art-rond').locator('[data-role="achats"]')).toHaveText('3 achats');
+});
+
+test('C8-4 « À traiter 1 » juste après « Hausses seulement » : un clic ne garde que les hausses à traiter ; base en 043 : pas de pastille', async ({ page }, info) => {
+  await poserBase(page, { c8: C8() });
+  await ouvrir(page);
+  await allerPrixTout(page);
+  const zone = panneau(page, 'prix').locator('[data-role="pastilles-prix"]');
+  await expect(zone.locator('.filtre-rapide')).toHaveText(['À rapprocher3', 'Suggestions IA à valider1', 'Rapprochés1', '▲Hausses seulement2', 'À traiter1', '☎À négocier1']);
+  await pastille(page, 'a-traiter').click();
+  await expect(pastille(page, 'a-traiter')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(1);
+  await expect(panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]')).toBeVisible();
+  await capturer(page, info, 'C8-4-a-traiter');
+});
+
+test('C8-4 base en 043 (v_hausses_a_traiter absente) : pas de pastille « À traiter » du tout, les autres pastilles restent', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await allerPrixTout(page);
+  const zone = panneau(page, 'prix').locator('[data-role="pastilles-prix"]');
+  await expect(zone.locator('[data-role="a-traiter"]')).toHaveCount(0);
+  await expect(zone.locator('.filtre-rapide')).toHaveText(['À rapprocher3', 'Suggestions IA à valider1', 'Rapprochés1', '▲Hausses seulement2', '☎À négocier1']);
+});
+
+test('C8-6 le ⓘ à côté du titre de la courbe donne les deux phrases (décocher ; base 100 sur la période) ; elles ne sont plus écrites sous la courbe', async ({ page }, info) => {
+  await poserBase(page, { c8: C8() });
+  await ouvrir(page);
+  await ouvrirRond(page);
+  const detail = panneau(page, 'prix').locator('[data-role="detail-groupe"]');
+  const info8 = detail.locator('[data-role="info-courbe"]');
+  await expect(info8).toContainText('Ici, décocher cache seulement la courbe.');
+  await expect(info8).toContainText('Courbe en base 100 sur les 24 derniers mois');
+  await expect(detail.locator('.ta-note')).toHaveCount(0);
+  await detail.locator('.cg-titre-ligne [data-role="info"]').click();
+  await expect(info8).toBeVisible();
+  await capturer(page, info, 'C8-6-info-ouvert');
+});
+
+test('C8-7 détail des achats : deux colonnes de prix quand l\'achat est converti (coefficient ≠ 1), une seule « Prix » sinon (test 14)', async ({ page }, info) => {
+  await poserBase(page, { c8: C8() });
+  await ouvrir(page);
+  await ouvrirRond(page);
+  const achats = panneau(page, 'prix').locator('[data-role="achats-article"]');
+  await expect(achats.locator('thead th')).toHaveText(['Art.', 'Date', 'Agence', 'Quantité', 'Prix net', 'Prix en unité de référence', 'Chantier', 'Facture']);
+  await achats.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'C8-7-deux-prix');
+});
+
+test('C8-8 « ☎ À négocier » : contour jaune, fond transparent', async ({ page }, info) => {
+  await poserBase(page, { c8: C8() });
+  await ouvrir(page);
+  await ouvrirRond(page);
+  const bouton = carteDe(page, 'art-rond').locator('.ta-hausse-bouton-negocier');
+  await expect(bouton).toBeVisible();
+  const { bord, fond, accent } = await bouton.evaluate((b) => {
+    const t = document.createElement('span'); t.style.color = 'var(--accent-trait)'; document.body.append(t); const accent = getComputedStyle(t).color; t.remove();
+    const s = getComputedStyle(b); return { bord: s.borderTopColor, fond: s.backgroundColor, accent };
+  });
+  expect(bord).toBe(accent);
+  expect(fond).toBe('rgba(0, 0, 0, 0)');
+  await bouton.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'C8-8-bouton-jaune');
+});
+
+test('C8-13 ouvert depuis le menu « Hausses de prix » : « À traiter » allumée ET « Poids € : A » (le filtre posé par le menu n\'est pas un choix de la personne)', async ({ page }, info) => {
+  await poserBase(page, { c8: C8() });
+  await connecter(page, undefined, { route: `${ROUTE}/hausses` });
+  await expect(onglet(page, 'prix')).toHaveAttribute('aria-pressed', 'true');
+  await expect(pastille(page, 'a-traiter')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');
+  await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(1);
+  await capturer(page, info, 'C8-13-menu-poids-a');
+  // Un clic de la personne sur « À traiter » reste son choix : l'éteindre puis la rallumer garde le Poids € choisi.
+  await pastille(page, 'a-traiter').click();
+  await expect(pastille(page, 'a-traiter')).toHaveAttribute('aria-pressed', 'false');
+  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');
+});
+
+test('C8-14 « ⇄ Changer de fournisseur » retiré à la demande de Jérôme (on gère des achats, pas des commandes) : deux boutons seulement ; une ancienne décision de ce type se lit toujours', async ({ page }, info) => {
+  const { v_hausses_etat: lignes } = jeuTableauAchats(jour);
+  const treillis = { ...lignes[1], decision_id: 'dec-ancienne-changer', decision: 'changer_fournisseur', decide_par: 'bruno.essai@exemple.test', decide_le: `${jour(-2)}T09:00:00Z` };
+  await poserBase(page, { c8: C8(), hausses: [lignes[0], treillis, ...lignes.slice(2)] });
+  await ouvrir(page);
+  await ouvrirRond(page);
+  const zone = carteDe(page, 'art-rond');
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['✓ Acceptée', '☎ À négocier']);
+  await expect(zone.locator('[data-decision="changer_fournisseur"]')).toHaveCount(0);
+  await expect(panneau(page, 'prix')).not.toContainText('Changer de fournisseur');
+  await zone.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'C8-14-deux-boutons');
+  // Lecture d'une ancienne décision « Changer de fournisseur » (le treillis) : sa pastille la nomme, rien ne casse.
+  await panneau(page, 'prix').locator('tr[data-groupe="art:art-treillis"]').click();
+  await expect(panneau(page, 'prix').locator('[data-role="hausse-pastille"][data-decision="changer_fournisseur"]')).toContainText('⇄ Changer de fournisseur · par Bruno');
+});
+
+test('C8-15 les prix des écrans Achats s\'écrivent avec 2 décimales (décision de Jérôme du 30/11/2026) : « 3,53 € », jamais « 3,534 € »', async ({ page }, info) => {
+  await poserBase(page, { c8: C8() });
+  await ouvrir(page);
+  await ouvrirRond(page);
+  const ligneRond = panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]');
+  await expect(ligneRond).toContainText(/3,53\s€\s\/\skg/);
+  await expect(panneau(page, 'prix')).not.toContainText('3,534');
+  await expect(carteDe(page, 'art-rond-negoce').locator('[data-role="dernier"]')).toContainText(/3,53\s€/);
+  await ligneRond.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'C8-15-prix-2-decimales');
 });

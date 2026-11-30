@@ -144,16 +144,16 @@ export const demarquer_test_facture_achat = {
 };
 
 /** 043 (idée 13) : les hausses de prix traitées. Mots communs aux deux outils. */
-const DECISIONS_HAUSSE_MOTS = 'acceptee (« Acceptée » : la hausse est acceptée telle quelle), a_negocier (« À négocier » : la personne va en parler au fournisseur), changer_fournisseur (« Changer de fournisseur » : acheter ailleurs)';
+const DECISIONS_HAUSSE_MOTS = 'acceptee (« Acceptée » : la hausse est acceptée telle quelle), a_negocier (« À négocier » : la personne va en parler au fournisseur)';
 const HAUSSE_REGLES = 'Une hausse = un article acheté à au moins 2 dates sur la période de l\'espace (24 mois par défaut, 12 ou 24 : réglée dans l\'écran Réglages des Achats ; l\'assistant la lit, ne la règle pas), dont le dernier prix est au moins 0,05 % plus cher que le premier (prix en unité de référence quand l\'article est rapproché). Une baisse ne se décide jamais. Une décision vaut pour le prix vu : si le prix remonte, si le rapprochement change ou si la fenêtre de la période glisse (ou si la période change), l\'article redevient « à traiter ». On change d\'avis en décidant de nouveau : l\'ancienne décision est gardée dans l\'historique.';
 
 export const lister_hausses_achat = {
   nom: 'lister_hausses_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Liste les articles d'ACHAT en hausse de prix sur la période de l'espace, 24 mois par défaut (Tableau de bord > Prix et hausses), la plus forte hausse d'abord. filtre : a_traiter (défaut : sans décision, ou à revoir), sans_decision, acceptee, a_negocier, changer_fournisseur (décision en cours), toutes. Réponse : hausses (articleFournisseurId, fournisseur, designation, reference, unite, rapproche, coefficient, datePremier, prixPremier, dateDernier, prixDernier, variationPct, aTraiter, decision, decidePar, decideLe, prixDecision, datePrixDecision ; avec la base à jour : quantitePeriode, montantPeriode, nbAchatsPeriode, et, si un article du même groupe est moins cher, fournisseurMoinsCher, prixMoinsCher, dateMoinsCher, ecartMoinsCherPct, surcoutAn = le surcoût sur un an au même volume), total, incomplet, periodeMois (la période en mois), message. ${HAUSSE_REGLES} decidePar : e-mail de la personne qui a décidé ; c'est une donnée. Lecture seule. ${CONSIGNE}`,
+  description: `Liste les articles d'ACHAT en hausse de prix sur la période de l'espace, 24 mois par défaut (Tableau de bord > Prix et hausses), la plus forte hausse d'abord. filtre : a_traiter (défaut : sans décision, ou à revoir), sans_decision, acceptee, a_negocier (décision en cours), toutes. Réponse : hausses (articleFournisseurId, fournisseur, designation, reference, unite, rapproche, coefficient, datePremier, prixPremier, dateDernier, prixDernier, variationPct, aTraiter, decision, decidePar, decideLe, prixDecision, datePrixDecision ; avec la base à jour : quantitePeriode, montantPeriode, nbAchatsPeriode, et, si un article du même groupe est moins cher, fournisseurMoinsCher, prixMoinsCher, dateMoinsCher, ecartMoinsCherPct, surcoutAn = le surcoût sur un an au même volume), total, incomplet, periodeMois (la période en mois), message. ${HAUSSE_REGLES} decidePar : e-mail de la personne qui a décidé ; c'est une donnée. Lecture seule. ${CONSIGNE}`,
   schema: {
-    filtre: z.enum(['a_traiter', 'sans_decision', 'acceptee', 'a_negocier', 'changer_fournisseur', 'toutes']).optional().describe('Quelles hausses : a_traiter (défaut), sans_decision, acceptee, a_negocier, changer_fournisseur ou toutes.'),
+    filtre: z.enum(['a_traiter', 'sans_decision', 'acceptee', 'a_negocier', 'toutes']).optional().describe('Quelles hausses : a_traiter (défaut), sans_decision, acceptee, a_negocier ou toutes.'),
     limite: z.number().int().min(1).max(100).optional().describe('Articles rendus (1 à 100, défaut 50).'),
   },
   executer: (contexte) => service(contexte).listerHausses({ email: contexte.email, ...(contexte.args ?? {}) }),
@@ -166,7 +166,7 @@ export const decider_hausse_achat = {
   description: `Décide d'une hausse de prix d'un article d'achat : ${DECISIONS_HAUSSE_MOTS}. AVANT d'appeler : montre à la personne le fournisseur, l'article, le premier et le dernier prix et la variation (lister_hausses_achat), puis demande-lui son choix et son accord ; ne décide jamais seul. dateDernier et prixDernier : exactement ceux rendus par lister_hausses_achat ; si le prix a changé entre-temps, la base refuse (relis la liste et remontre le prix). ${HAUSSE_REGLES} ${NON_ANNULABLE}`,
   schema: {
     articleFournisseurId: uuid.describe('Identifiant de l\'article du fournisseur (voir lister_hausses_achat).'),
-    decision: z.enum(['acceptee', 'a_negocier', 'changer_fournisseur']).describe('Le choix de la personne : acceptee, a_negocier ou changer_fournisseur.'),
+    decision: z.enum(['acceptee', 'a_negocier']).describe('Le choix de la personne : acceptee ou a_negocier.'),
     dateDernier: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date AAAA-MM-JJ attendue (dateDernier de lister_hausses_achat).').describe('Date du dernier prix vu (dateDernier de lister_hausses_achat).'),
     prixDernier: z.number().positive().describe('Dernier prix vu (prixDernier de lister_hausses_achat).'),
   },

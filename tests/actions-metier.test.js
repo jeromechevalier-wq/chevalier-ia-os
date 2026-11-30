@@ -199,7 +199,8 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'marquer_test_facture', 'demarquer_test_facture', // + A64 (voir A64-9)
       'marquer_sans_equivalent', // + A75
       'oublier_refus_suggestion', // + 040 (voir R12)
-      'decider_hausse']); // + 043 (voir H-A1)
+      'decider_hausse', // + 043 (voir H-A1)
+      'regler_periode_achats']); // + 044 (plan C8-2, voir C8-12)
   });
 
   test('A32-2 changer de chantier : /action/changer_chantier derrière une base Cloud SQL (même corps, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {
@@ -226,6 +227,17 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     await assert.rejects(r.a.appelerActionMetier('decider_hausse', corps), (e) => e instanceof ErreurAction && e.code === 'prix_change' && e.message === message);
     const s = monterPorte({ adresseBase: SUPA, repondre: () => { throw new Error('ne doit pas partir'); } });
     await assert.rejects(s.a.appelerActionMetier('decider_hausse', corps), (e) => e instanceof ErreurAction && e.code === 'non_disponible');
+    assert.deepEqual([s.appels.length, s.tickets.length], [0, 0]);
+  });
+
+  test('C8-12 régler la période des Achats (044) : /action/regler_periode_achats derrière une base Cloud SQL (corps { periode_mois }, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {
+    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true } }) });
+    assert.deepEqual(await a.appelerActionMetier('regler_periode_achats', { periode_mois: 24 }), { ok: true });
+    assert.equal(appels.at(-1).url, `${PORTE}/action/regler_periode_achats`);
+    assert.deepEqual(JSON.parse(appels.at(-1).init.body), { periode_mois: 24 });
+    assert.deepEqual(tickets, []);
+    const s = monterPorte({ adresseBase: SUPA, repondre: () => { throw new Error('ne doit pas partir'); } });
+    await assert.rejects(s.a.appelerActionMetier('regler_periode_achats', { periode_mois: 12 }), (e) => e instanceof ErreurAction && e.code === 'non_disponible');
     assert.deepEqual([s.appels.length, s.tickets.length], [0, 0]);
   });
 

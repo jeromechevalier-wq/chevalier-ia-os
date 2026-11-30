@@ -109,8 +109,8 @@ describe('Prix et hausses : calculs', () => {
   it('12d : la fenêtre par défaut couvre les 12 derniers mois', () => {
     expect(fenetre12Mois(new Date(2026, 10, 24))).toEqual({ du: '2025-11-24', au: '2026-11-24' })
   })
-  it('12b : un prix à l’unité garde ses décimales utiles ; une quantité n’est pas arrondie à l’entier', () => {
-    expect(formater(0.0185, 'prix')).toMatch(/^0,0185\s€$/); expect(formater(1.1, 'prix')).toMatch(/^1,10\s€$/); expect(formater(118.456, 'prix')).toMatch(/^118,46\s€$/)
+  it('12b C8-15 : un prix s’écrit avec 2 décimales (décision de Jérôme du 30/11/2026), sauf sous le demi-centime ; une quantité n’est pas arrondie à l’entier', () => {
+    expect(formater(0.0185, 'prix')).toMatch(/^0,02\s€$/); expect(formater(3.534, 'prix')).toMatch(/^3,53\s€$/); expect(formater(0.002, 'prix')).toMatch(/^0,002\s€$/); expect(formater(0, 'prix')).toMatch(/^0,00\s€$/); expect(formater(1.1, 'prix')).toMatch(/^1,10\s€$/); expect(formater(118.456, 'prix')).toMatch(/^118,46\s€$/)
     expect(formater(12.5, 'decimal2')).toBe('12,5'); expect(formater(null, 'prix')).toBe('')
   })
   it('14 : lecture : les lignes les plus récentes d’abord (au plafond, ce sont les plus anciennes qui manquent) ; la lecture par pages (plafond dit, jamais en silence) est celle de la couche d’accès de l’OS, testée ailleurs', () => {
@@ -183,14 +183,14 @@ describe('Courbe des prix d’un groupe (D16)', () => {
     expect(r.series[0].points.map((p) => p.indice)).toEqual([100, 120])
     expect(enBase100(series, FEN, ['a', 'b']).base).toBeNull()
   })
-  it('3 groupe (courbe) : ligne pleine à 100 %, lettre au bout de chaque courbe, un point sur le premier achat, axe au moins de 90 à 110 %, infobulle avec lettre, fournisseur, date, indice et vrai prix', () => {
+  it('3 C8-9 groupe (courbe) : ligne pleine à 100 %, lettre au bout de chaque courbe, un rond sur CHAQUE achat (8 sur le premier, 6 ensuite), axe au moins de 90 à 110 %, infobulle avec lettre, fournisseur, date, indice et vrai prix', () => {
     const b = enBase100([{ id: 'a', lettre: 'A', fournisseur: 'BRICOMAN SA', unite: 'm²', points: [{ date: '2026-01-01', prix: 19.4 }, { date: '2026-06-01', prix: 20.9 }] }], FEN)
     const o = O.courbeGroupeOption(b.series, COULEURS, { A: '#f80' }, FEN)
     expect(o.legend).toBeUndefined()
     expect(o.series[0].name).toBe('100 %'); expect(o.series[0].data.map((d) => d[1])).toEqual([100, 100]); expect(o.series[0].lineStyle.type).toBeUndefined()
     const a = o.series[1]
     expect(a.endLabel.formatter).toBe('A'); expect(a.lineStyle.color).toBe('#f80')
-    expect(a.data.map((d) => d.symbolSize)).toEqual([8, 4]); expect(a.data[1].itemStyle).toEqual({ opacity: 0 })
+    expect(a.data.map((d) => d.symbolSize)).toEqual([8, 6]); expect(a.data[1].itemStyle).toBeUndefined() // plan C8 (point 6) : plus de point caché
     expect(o.yAxis.min).toBe(90); expect(o.yAxis.max).toBe(110)
     const bulle = o.tooltip.formatter({ data: a.data[1] })
     expect(bulle).toContain('<strong>A</strong> · BRICOMAN SA'); expect(bulle).toContain('20,90'); expect(bulle).toContain('/ m²'); expect(bulle).toContain('107,7 %')

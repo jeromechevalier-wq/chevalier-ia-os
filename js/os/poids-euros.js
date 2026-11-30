@@ -3,13 +3,14 @@
 // (fonction `classe_poids` et vues `v_td_…_poids`) ; ce fichier ne fait que l'afficher et filtrer. Réutilisable par toute table (Articles d'abord).
 // Fonctions pures (testées dans tests/poids-euros.test.js) et le composant de la barre « Poids € : A ▾ ».
 import { h, icone, iconeInfo, remplir } from './ui.js';
+import { periodeAchats } from '../modules/achatscommun/periode.js';
 
 /** Les trois classes, de la plus lourde à la plus légère. */
 export const CLASSES_POIDS = Object.freeze(['A', 'B', 'C']);
 
-/** Phrase grise d'explication de chaque classe (sous sa case). */
+/** Phrase grise d'explication de chaque classe (sous sa case). Plan C8 (044) : la période vient du réglage de l'espace (12 ou 24 mois), jamais écrite en dur. */
 export const EXPLICATIONS_POIDS = Object.freeze({
-  A: 'A : les articles qui font les premiers 80 % de tes achats en euros sur 12 mois',
+  get A() { return `A : les articles qui font les premiers 80 % de tes achats en euros sur ${periodeAchats()} mois`; },
   B: 'B : les 15 % suivants',
   C: 'C : les 5 % restants et les articles sans achat',
 });

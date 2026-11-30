@@ -7,6 +7,7 @@ import { lireDonnees, compterSuggestions } from './donnees.js';
 import { reglagesExportArticles, fichierArticles } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { CLE_COMPTEUR_ARTICLES, MOTS_COMPTEUR_ARTICLES } from './compteur-menu.js';
+import { reglagesPeriodeAchats } from '../achatscommun/reglage-periode.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -20,9 +21,14 @@ function ajouterFeuille() {
 
 export const actionsRapides = []; // rien à créer depuis l'écran : les articles viennent des factures
 
-/** Réglages du module : sa table dans la « Sauvegarde complète des achats » (.zip) et sa propre section d'export, repliée sous « Sauvegardes séparées ». */
+/**
+ * Réglages du module : la période de comparaison des prix de l'espace (plan C8, 044 : 12 ou 24 mois) ; sa table dans la « Sauvegarde complète des achats » (.zip) et sa
+ * propre section d'export, repliée sous « Sauvegardes séparées ».
+ */
 export function reglages(page, ctx) {
-  reglagesExportArticles(zoneSauvegardesAchats(page, { module: 'achatsarticles', table: 'Articles', fabriquer: () => fichierArticles({ lire: () => lireDonnees() }) }, ctx), { lire: () => lireDonnees() });
+  const zone = zoneSauvegardesAchats(page, { module: 'achatsarticles', table: 'Articles', fabriquer: () => fichierArticles({ lire: () => lireDonnees() }) }, ctx);
+  reglagesPeriodeAchats(page); // après la carte de sauvegarde, qui reste en haut
+  reglagesExportArticles(zone, { lire: () => lireDonnees() });
 }
 
 let montee = null;
