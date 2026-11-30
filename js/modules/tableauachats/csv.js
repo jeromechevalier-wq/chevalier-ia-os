@@ -2,6 +2,7 @@
 // Séparateur « ; », UTF-8 avec BOM, dates JJ/MM/AAAA, virgule décimale. Chaque fichier ne contient que ce que la personne voit déjà : aucun IBAN, aucune adresse e-mail.
 import { formater } from './formats.js';
 import { nomFournisseur } from './filtrage.js';
+import { jourParis } from './hausses-logique.js';
 
 export const BOM = '﻿';
 export const SEPARATEUR = ';';
@@ -55,6 +56,18 @@ export const fichierFournisseurs = (lignes) => ({
   nom: 'fournisseurs',
   entetes: ['Fournisseur', 'SIREN', 'Agences', 'Factures', 'Total HT', 'Lignes d’achat', 'Dernière facture', 'Part %'],
   lignes: lignes.map((l) => [l.nom, l.siren, l.nb_agences === null ? null : num(l.nb_agences), num(l.nb_factures), num(l.total_ht), num(l.nb_lignes), date(l.derniere_facture), num(l.part_pct)]),
+});
+
+/** 043 (idée 13) : les décisions sur les hausses, TOUT l'historique (une décision remplacée reste, avec sa date d'archivage). Libellés de l'écran. */
+export const LIBELLES_DECISION_CSV = Object.freeze({ acceptee: 'Acceptée', a_negocier: 'À négocier', changer_fournisseur: 'Changer de fournisseur' });
+/** Jour de Paris (un horodatage UTC de 23 h 30 le 30/11 est le 01/12 à Paris). */
+const quand = (v) => { const j = jourParis(v); return j ? formater(j, 'date') : ''; };
+export const fichierDecisionsHausses = (decisions) => ({
+  nom: 'decisions-hausses',
+  entetes: ['Décidé le', 'Fournisseur', 'Référence', 'Désignation', 'Décision', 'Prix décidé', 'Date du prix', 'Article interne', 'Unité', 'Coefficient', 'Par', 'Par où', 'Remplacée le', 'Remplacée par'],
+  lignes: decisions.map((d) => [quand(d.decide_le), d.fournisseur ?? '', d.reference_fournisseur ?? '', d.designation ?? '', LIBELLES_DECISION_CSV[d.decision] ?? d.decision ?? '',
+    num(d.prix_decision), date(d.date_prix_decision), d.libelle_reference ?? '', d.unite_reference ?? '', num(d.coefficient_decision), d.decide_par ?? '', d.par_ou ?? '',
+    quand(d.archive_le), d.archive_par ?? '']),
 });
 
 export const nomFichier = (nom, jour) => `tableau-achats-${nom}-${jour}.csv`;

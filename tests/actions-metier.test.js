@@ -198,7 +198,8 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'annuler_refus_suggestion', // + A57
       'marquer_test_facture', 'demarquer_test_facture', // + A64 (voir A64-9)
       'marquer_sans_equivalent', // + A75
-      'oublier_refus_suggestion']); // + 040 (voir R12)
+      'oublier_refus_suggestion', // + 040 (voir R12)
+      'decider_hausse']); // + 043 (voir H-A1)
   });
 
   test('A32-2 changer de chantier : /action/changer_chantier derrière une base Cloud SQL (même corps, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {
@@ -211,6 +212,21 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     await assert.rejects(s.a.appelerActionMetier('changer_chantier', { facture_id: 'f1', chantier_id: 'c2' }),
       (e) => e instanceof ErreurAction && e.message === MESSAGE_PAS_CETTE_BASE && e.code === 'non_disponible');
     assert.deepEqual([s.appels.length, s.tickets.length], [0, 0], 'A32 : le comportement de n8n ne change pas (rien ne lui est envoyé)');
+  });
+
+  test('H-A1 décider d’une hausse (043) : /action/decider_hausse derrière une base Cloud SQL (corps inchangé, aucun ticket, decision_id rendu) ; refus prix_change avec sa phrase ; base Supabase : refusé sans rien envoyer', async () => {
+    const corps = { article_fournisseur_id: 'a1', decision: 'a_negocier', date_prix_dernier: '2026-11-20', prix_dernier: 26.5 };
+    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true, decision_id: 'd1' } }) });
+    assert.deepEqual(await a.appelerActionMetier('decider_hausse', corps), { ok: true, decision_id: 'd1' });
+    assert.equal(appels.at(-1).url, `${PORTE}/action/decider_hausse`);
+    assert.deepEqual(JSON.parse(appels.at(-1).init.body), corps);
+    assert.deepEqual(tickets, []);
+    const message = 'Le prix a changé depuis l’affichage : relis-le.';
+    const r = monterPorte({ repondre: () => ({ status: 409, corps: { code: 'prix_change', message } }) });
+    await assert.rejects(r.a.appelerActionMetier('decider_hausse', corps), (e) => e instanceof ErreurAction && e.code === 'prix_change' && e.message === message);
+    const s = monterPorte({ adresseBase: SUPA, repondre: () => { throw new Error('ne doit pas partir'); } });
+    await assert.rejects(s.a.appelerActionMetier('decider_hausse', corps), (e) => e instanceof ErreurAction && e.code === 'non_disponible');
+    assert.deepEqual([s.appels.length, s.tickets.length], [0, 0]);
   });
 
   test('A66-3 changer de chantier : le refus chantier_a_change de la porte arrive à l’écran avec son code et sa phrase', async () => {

@@ -97,6 +97,20 @@ Pour essayer le dépôt de factures (« + Facture », n8n, lecture par l'IA) san
 
 À savoir : l'IBAN d'exemple est fixe. Si une facture de démonstration porte le même IBAN, le contrôle « IBAN partagé » s'allume (vu le 28/11/2026 avec un fournisseur de démonstration) : c'est normal, ce n'est pas une panne.
 
+## Hausses de prix traitées (idée 13, 30/11/2026, migration 043)
+
+Dans Statistiques > « Prix et hausses », la carte d'un article en hausse a trois boutons : **✓ Acceptée**, **☎ À négocier**, **⇄ Changer de fournisseur**.
+
+- **Qui décide ce qui est « en hausse »** : la base (vue `v_hausses_etat`), jamais l'écran. Un article est en hausse quand il a au moins 2 dates d'achat sur les 12 derniers mois et que son dernier prix dépasse le premier de 5 % ou plus (prix en unité de l'article interne quand l'article est rapproché). Un article qui n'est pas en hausse n'a ni boutons ni pastille.
+- **Après un clic** : une pastille de couleur remplace les boutons (vert, orange ou rouge), avec « par toi » ou « par <prénom> » et la date ; « changer » rouvre les boutons. La décision passe par la porte (`POST /action/decider_hausse`), avec la date et le prix du dernier achat que la personne a vus : si le prix a bougé entre-temps, la porte refuse (« Le prix a changé depuis l'affichage : relis-le. »).
+- **De nouveau à traiter** : si le prix remonte au-dessus du prix décidé, la carte le dit (« Le prix a remonté depuis la décision du JJ/MM (… → …) ») et remontre les trois boutons. Même chose si le rapprochement de l'article a changé, ou si la décision portait sur un prix sorti des 12 mois.
+- **Filtres** : on ne décide que sur la période « 12 mois glissants », sans filtre Chantier (sinon la carte dit « Retire les filtres pour décider ») ; une décision en cours reste visible.
+- **Pastille « ☎ À négocier (N) »** dans la barre de l'onglet, à côté de « Hausses seulement » : ne garde que les articles dont la décision en cours est « À négocier ».
+- **Export** : Réglages > Achats > Sauvegardes séparées > « Décisions sur les hausses » : tout l'historique (les décisions remplacées comprises, avec leur date de remplacement). Sans la vue (043 pas installée), le fichier n'a que ses en-têtes et l'écran le dit ; la sauvegarde complète ne casse jamais pour cette table.
+- **L'assistant** : `lister_hausses_achat` (lecture) et `decider_hausse_achat` (écriture, avec l'accord de la personne, après lui avoir montré les prix). Jamais n8n (`403 personne_obligatoire`).
+- **Absent chez les clients** : comme toute la porte de la base (ligne « Modules Achats : absents chez les clients » de Réglages > Déploiement).
+- **Pas encore** : le compteur jaune du menu « Hausses de prix » sur les hausses à traiter de poids A (`v_hausses_a_traiter`, PR à part).
+
 ## Ce qui n'est PAS fait
 
 Liste vivante : `.github/A-FAIRE.md` (parties « modules Achats »). En bref :

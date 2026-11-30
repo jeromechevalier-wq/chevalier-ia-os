@@ -16,7 +16,8 @@
 //     A1 du 29/11/2026 : accepter, refuser, rouvrir, relier, créer une agence, créer et modifier un chantier, les 4 gestes des articles, qui quittent n8n ;
 //     A32 du 29/11/2026 : changer le chantier d'une facture déjà reliée, sans la rouvrir, porte seulement : n8n ne le fait pas ;
 //     A43 b du 29/11/2026 : défaire tout un groupe d'articles en un geste ;
-//     A57 du 29/11/2026 : revenir en arrière juste après le refus d'une suggestion ; 040 du 30/11/2026 : « Oublier ce refus ») ;
+//     A57 du 29/11/2026 : revenir en arrière juste après le refus d'une suggestion ; 040 du 30/11/2026 : « Oublier ce refus » ;
+//     043 du 30/11/2026 (idée 13) : décider d'une hausse de prix, Acceptée, À négocier ou Changer de fournisseur) ;
 //     une action « personne » (IBAN, décisions sur une facture, rapprochements) est refusée à n8n AVANT la base (décision de Jérôme du 29/11/2026 :
 //     n8n n'accepte ni ne refuse une facture) ;
 //  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères, nombre, date, alertes…) AVANT d'ouvrir la base ;
@@ -372,7 +373,16 @@ const DEFINITIONS = Object.freeze({
     fonction: 'marquer_sans_equivalent', personne: true, rend: 'article_reference_id',
     cles: Object.freeze({ article_fournisseur_id: 'uuid' }), args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id }),
   }),
+  // 043 (idée 13) : décider d'une hausse de prix. La demande dit ce que la personne a VU (date et prix du dernier achat) : la base refuse si ce n'est plus
+  // le prix d'aujourd'hui (prix_change) ; le prix, la date, la référence et le coefficient écrits sont lus dans la base. Une personne seulement.
+  decider_hausse: Object.freeze({
+    fonction: 'decider_hausse', personne: true, rend: 'decision_id',
+    cles: Object.freeze({ article_fournisseur_id: 'uuid', decision: 'decision_hausse', date_prix_dernier: 'date', prix_dernier: 'prix' }),
+    args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id, p_decision: d.decision, p_date_prix_vu: d.date_prix_dernier, p_prix_vu: d.prix_dernier }),
+  }),
 });
+/** 043 : les décisions possibles sur une hausse (liste fermée de la base, liste_decisions_hausse()). */
+export const DECISIONS_HAUSSE = Object.freeze(['acceptee', 'a_negocier', 'changer_fournisseur']);
 /** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null ; A41 : `essai` est un booléen (vrai ou faux, rien d'autre).
  *  La base refait le contrôle (champs permis, longueurs). */
 const champsPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 5
@@ -407,6 +417,10 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'adresse?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 300);
   if (sorte === 'nombre?') return v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v));
   if (sorte === 'date?') return v === undefined || v === null || dateExiste(v);
+  // 043 : une date obligatoire, un prix (nombre fini, plus grand que 0), une décision sur une hausse (liste fermée).
+  if (sorte === 'date') return dateExiste(v);
+  if (sorte === 'prix') return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1_000_000_000;
+  if (sorte === 'decision_hausse') return typeof v === 'string' && DECISIONS_HAUSSE.includes(v);
   if (sorte === 'coefficient') return typeof v === 'number' && Number.isFinite(v) && v >= 0.000001 && v <= 1_000_000;
   if (sorte === 'alertes') return alertesPermises(v);
   if (sorte === 'champs_libres') return champsLibres(v);
@@ -474,6 +488,13 @@ const DETAILS_PAR_ACTION = Object.freeze({
   // A75 (035) : l'article n'est plus libre (validé, ou suggestion de l'IA en attente) : la liste a changé entre-temps.
   marquer_sans_equivalent: Object.freeze({
     deja_rapproche: [409, 'Cet article a déjà un rapprochement ou une suggestion (la liste a changé entre-temps) : recharge la liste.'],
+  }),
+  // 043 (idée 13) : décider d'une hausse. Le prix a bougé entre l'affichage et le clic : la personne relit avant de décider.
+  decider_hausse: Object.freeze({
+    pas_en_hausse: [409, 'Ce prix n’est plus en hausse sur 12 mois : recharge la page.'],
+    prix_change: [409, 'Le prix a changé depuis l’affichage : relis-le.'],
+    article_introuvable: [404, 'Cet article n’existe pas (ou plus) : recharge la page.'],
+    decision_inconnue: [400, 'Décision inconnue : Acceptée, À négocier ou Changer de fournisseur.'],
   }),
 });
 

@@ -338,6 +338,7 @@ describe('3 ce que chaque voie peut faire', () => {
     assert.ok(RPC_INTERDITES_N8N.includes('oublier_refus_suggestion'), '040 : oublier un refus est un geste de personne, jamais n8n');
     assert.ok(RPC_INTERDITES_N8N.includes('annuler_refus_suggestion'), 'A57 : le retour en arrière est un geste de personne, jamais n8n');
     assert.ok(RPC_INTERDITES_N8N.includes('marquer_sans_equivalent'), 'A75 : « Sans équivalent » est un geste de personne, jamais n8n');
+    assert.ok(RPC_INTERDITES_N8N.includes('decider_hausse'), '043 : décider d’une hausse est un geste de personne, jamais n8n');
   });
   test('3.1c chaque table de la liste blanche est bien lue par un écran (nom écrit entre guillemets dans js/modules/achats… ou tableauachats)', async () => {
     const { readdirSync } = await import('node:fs');

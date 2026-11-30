@@ -24,11 +24,18 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
     assert.deepEqual([...ecran.matchAll(/\{ cle: '(\w+)', libelle: '([^']+)' \}/g)].map((m) => m[1]), ['dirigeant', 'pilotage', 'liste', 'prix', 'lignes', 'fournisseurs']);
     assert.doesNotMatch(sansComm(ecran), /pareto/i, 'l\'onglet Pareto 80/20 n\'existe plus dans l\'appli d\'origine');
   });
-  test('S1 aucun appel réseau, aucune écriture (ni action métier, ni appel de fonction de la base), aucune adresse https écrite', () => {
+  test('S1 aucun appel réseau, aucune écriture (ni action métier, ni appel de fonction de la base), aucune adresse https écrite ; 043 : seul hausses.js écrit', () => {
     for (const f of FICHIERS) {
       const t = lire(f);
       assert.doesNotMatch(t, /\bfetch\s*\(|XMLHttpRequest|sendBeacon|\bWebSocket\b|\bEventSource\b/, f);
       const code = sansComm(t);
+      if (f.endsWith('/hausses.js')) {
+        // 043 (idée 13) : la seule écriture du module, une décision sur une hausse, par la porte et rien d'autre.
+        assert.deepEqual([...code.matchAll(/appelerActionMetier\('(\w+)'/g)].map((m) => m[1]), ['decider_hausse'], f);
+        assert.doesNotMatch(code, /clientBase|\.appeler\s*\(|\.lienPdf\s*\(|\.demanderTicket\s*\(|method:\s*'|firebase|firestore|localStorage|sessionStorage|https?:\/\//i, f);
+        assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes|Claude Code/, f);
+        continue;
+      }
       assert.doesNotMatch(code, /actionsBase|\.appeler\s*\(|\.lienPdf\s*\(|\.demanderTicket\s*\(|method:\s*'(POST|PATCH|PUT|DELETE)'|firebase|firestore|localStorage|sessionStorage/i, f);
       assert.doesNotMatch(code, /https?:\/\//, f);
       assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes|Claude Code/, f);
@@ -39,10 +46,11 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
       const code = sansComm(lire(f));
       if (f.endsWith('/donnees.js')) continue;
       if (f.endsWith('/ecran.js')) { assert.doesNotMatch(code, /clientBase/, f); continue; } // l'écran ne fait que vérifier l'accès (verifierAcces), comme les autres écrans Achats
+      if (f.endsWith('/hausses.js')) { assert.doesNotMatch(code, /clientBase/, f); continue; } // 043 : écrit par actionsBase (vérifié plus haut), ne lit jamais
       assert.doesNotMatch(code, /acces-base|clientBase/, `${f} ne lit pas la base`);
     }
     const d = sansComm(lire(`${DOSSIER}/donnees.js`));
-    assert.deepEqual([...d.matchAll(/base\.(\w+)\(/g)].map((m) => m[1]), ['lire', 'lire', 'lire', 'lire', 'lire', 'lire', 'lire', 'lire']);
+    assert.deepEqual([...d.matchAll(/base\.(\w+)\(/g)].map((m) => m[1]), Array(10).fill('lire'), '8 lectures + 043 : état des hausses et historique des décisions');
     assert.deepEqual([...d.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]).sort(), ['../../os/acces-base.js', './colonnes.js', './formats.js', './fournisseurs.js', './prix.js']);
   });
   test('S1 aucune importation d\'un autre module : ni Pilotage, ni un autre module Achats ; seulement achatscommun, la barre commune des listes et la coque', () => {
@@ -61,10 +69,10 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
 describe('S2 les lectures : vues et colonnes nommées, tri stable, plafond dit à l\'écran', () => {
   const COLS = Object.entries(C).filter(([k]) => k.startsWith('COLONNES_'));
   const VUES = Object.entries(C).filter(([k]) => k.startsWith('VUE_'));
-  test('S2 huit vues, toutes en v_td_*, huit listes de colonnes valides (aucune étoile, aucun doublon)', () => {
-    assert.equal(VUES.length, 8);
-    assert.equal(COLS.length, 8);
-    for (const [k, v] of VUES) assert.match(v, /^v_td_[a-z_]+$/, k);
+  test('S2 dix vues (huit en v_td_*, 043 : v_hausses_etat et v_decisions_hausses), dix listes de colonnes valides (aucune étoile, aucun doublon)', () => {
+    assert.equal(VUES.length, 10);
+    assert.equal(COLS.length, 10);
+    for (const [k, v] of VUES) assert.match(v, /^(v_td_[a-z_]+|v_hausses_etat|v_decisions_hausses)$/, k);
     for (const [k, cols] of COLS) {
       assert.ok(cols.length > 0, k);
       assert.equal(new Set(cols).size, cols.length, `${k} : doublon`);
@@ -81,7 +89,7 @@ describe('S2 les lectures : vues et colonnes nommées, tri stable, plafond dit �
   });
   test('S2 les tris sont donnés (la base le demande pour paginer sans doublon) ; les lignes d\'achat : plus récentes d\'abord', () => {
     const d = lire(`${DOSSIER}/donnees.js`);
-    assert.equal([...d.matchAll(/tri: /g)].length, 8);
+    assert.equal([...d.matchAll(/tri: /g)].length, 10);
     assert.deepEqual(ORDRE_PRIX_LIGNES, [{ col: 'date_prix', asc: false }, { col: 'ligne_id', asc: true }]);
     assert.doesNotMatch(d, /filtres: \[/, 'aucun filtre « ou » : la couche d\'accès n\'en a pas, le tri des refusées archivées se fait ici');
   });

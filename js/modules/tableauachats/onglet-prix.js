@@ -1,7 +1,7 @@
 // Module Achats « Tableau de bord 2 » : onglet « Prix et hausses » : le tableau des articles achetés, une ligne par GROUPE (article interne ; un article sans groupe garde sa ligne),
 // puis, au clic sur une ligne, à droite, la liste des articles du groupe et la courbe de leurs prix en base 100 (le même composant que la fenêtre « Groupe » des Articles,
 // js/modules/achatscommun/courbe-groupe.js), et en dessous le détail des achats. D16 (30/11/2026) : plus de courbe par agence.
-// Lecture seule. Les chiffres viennent de prix.js (recalculés sur la sélection) ; cet écran n'écrit rien et ne propose aucune modification des rapprochements : ses cases masquent seulement une courbe.
+// Lecture seule, sauf la zone de décision des cartes en hausse (043, idée 13 : Acceptée, À négocier, Changer de fournisseur), écrite par hausses.js, le seul fichier qui écrit. Les chiffres viennent de prix.js (recalculés sur la sélection) ; cet écran ne propose aucune modification des rapprochements : ses cases masquent seulement une courbe.
 import { h, remplir } from '../../os/ui.js';
 import { carte, pagination, PAR_PAGE, alerte, filtresBarre } from './composants.js';
 import { nbFiltresActifs, valeursDistinctes } from './filtrage.js';
@@ -9,6 +9,8 @@ import { formater } from './formats.js';
 import { triSuivant } from './tri.js';
 import { TRI_DEFAUT, TRI_GROUPES_DEFAUT, chiffresCarte, filtrerArticles, trierArticles, achatsDe, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerGroupes, filtrerLignesPrix, groupesPrix, lettreArticle, pontDe, seriesGroupe, trierGroupes, variationNulle } from './prix.js';
 import { fichierArticles } from './csv.js';
+import { zoneDecision } from './hausses.js';
+import { aNegocier } from './hausses-logique.js';
 import { fenetre12Mois } from '../achatscommun/courbe-prix.js';
 import { TEXTE_DECOCHER_CACHE, chiffresArticle, ligneReference, teteArticle, zoneCourbe } from '../achatscommun/courbe-groupe.js';
 
@@ -44,7 +46,7 @@ function signaux(a) {
  * Détail d'un groupe : à droite du tableau, le titre, la liste de ses articles (case qui masque la courbe, pastille, lettre, fournisseur, référence, chiffres) et la courbe ;
  * en dessous, les rapprochements automatiques proposés et le détail des achats (avec la lettre de l'article).
  */
-function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer }) {
+function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtres, surDecision }) {
   const achats = g.articles.flatMap((a) => achatsDe(lignes, a.article_fournisseur_id)).sort((x, y) => y.date_prix.localeCompare(x.date_prix) || x.ligne_id.localeCompare(y.ligne_id));
   const lettreDe = new Map(g.articles.map((a, i) => [a.article_fournisseur_id, lettreArticle(i)]));
   const series = seriesGroupe(achats, g.articles);
@@ -55,6 +57,7 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer }) {
   const rapproche = g.articles.some((a) => a.rapproche);
   const ponts = g.articles.map((a) => pontDe(donnees.ponts, a.article_fournisseur_id)).filter((p) => p && !p.source_rapprochee);
   const titre = `${g.nom} · ${g.articles.length} ${g.articles.length === 1 ? 'article' : 'articles'}`;
+  const chiffres = g.articles.map((a, i) => chiffresCarte(a, series[i], achats, fenetre));
   const cartes = g.articles.map((a, i) => {
     const cache = masques.includes(a.article_fournisseur_id);
     const coche = h('input', { type: 'checkbox', checked: !cache, 'aria-label': `Montrer la courbe de ${lettreArticle(i)} : ${a.fournisseur}`, dataset: { role: 'masquer-courbe' },
@@ -62,7 +65,9 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer }) {
     const carteLi = h('li', { class: `ta-prix-carte${cache ? ' cg-cache' : ''}`, dataset: { article: a.article_fournisseur_id } },
       h('label', { class: 'ta-prix-carte-tete' }, teteArticle({ coche, index: i, lettre: lettreArticle(i), fournisseur: a.fournisseur })),
       ligneReference(a.reference_fournisseur, a.designation),
-      chiffresArticle(chiffresCarte(a, series[i], achats, fenetre), { details: true }), signaux(a));
+      chiffresArticle(chiffres[i], { details: true }), signaux(a),
+      // 043 (idée 13) : la décision sur la hausse, sous les pastilles (dessin validé). Rien si la base n'a pas l'article en hausse (ou pas la vue).
+      zoneDecision({ articleId: a.article_fournisseur_id, carte: chiffres[i], hausses: donnees.hausses, filtres, surDecision }));
     return carteLi;
   });
   const masquesActuels = () => g.articles.filter((a, i) => !cartes[i].querySelector('input').checked).map((a) => a.article_fournisseur_id);
@@ -90,7 +95,7 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer }) {
 
 /** L'onglet. `etat` : mémoire de l'onglet (recherche, tri, page, groupe ouvert, courbes masquées) gardée d'un redessin à l'autre. */
 export function rendrePrix(ctx, donnees, filtres) {
-  const etat = ctx.etatOnglet('prix', () => ({ recherche: '', locaux: {}, hausses: false, cacherPeu: false, tri: TRI_GROUPES_DEFAUT, page: 0, choisi: null, masques: {} }));
+  const etat = ctx.etatOnglet('prix', () => ({ recherche: '', locaux: {}, hausses: false, negocier: false, cacherPeu: false, tri: TRI_GROUPES_DEFAUT, page: 0, choisi: null, masques: {} }));
   if (!etat.masques) etat.masques = {};
   if (etat.tri && !COLONNES.some((c) => c.cle === etat.tri.cle)) etat.tri = TRI_GROUPES_DEFAUT;
   const lignes = filtrerLignesPrix(donnees.lignes, filtres);
@@ -117,22 +122,38 @@ export function rendrePrix(ctx, donnees, filtres) {
   const fournisseursChoisis = () => (etat.locaux.fournisseur && etat.locaux.fournisseur.type === 'liste' ? etat.locaux.fournisseur.choix : []);
   const baseFiltree = () => { const f = fournisseursChoisis(); return f.length ? evolutionArticles(filtrerLignesPrix(lignes, {}, { fournisseurs: f }), donnees.attributs) : tous; };
   const filtresLocaux = () => ({ recherche: etat.recherche, haussesSeulement: etat.hausses, cacherPeuDeDonnees: etat.cacherPeu });
-  const calculer = () => trierGroupes(filtrerGroupes(groupesPrix(baseFiltree()), filtresLocaux()), etat.tri);
-  const toutEffacer = () => { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; etat.hausses = false; etat.cacherPeu = false; dessiner(); };
+  // 043 (idée 13, règle 4 du dessin) : la pastille « À négocier » ne garde que les lignes qui ont un article dont la décision en cours est « À négocier ».
+  const negocies = () => aNegocier(donnees.hausses);
+  const garderNegocies = (liste, cle) => { if (!etat.negocier) return liste; const n = negocies(); return liste.filter((x) => cle(x).some((id) => n.has(id))); };
+  const calculer = () => trierGroupes(garderNegocies(filtrerGroupes(groupesPrix(baseFiltree()), filtresLocaux()), (g) => g.articles.map((a) => a.article_fournisseur_id)), etat.tri);
+  const toutEffacer = () => { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; etat.hausses = false; etat.negocier = false; etat.cacherPeu = false; dessiner(); };
+  const puceNegocier = h('button', { type: 'button', class: 'ta-hausse-puce', dataset: { role: 'a-negocier' }, title: 'Ne garder que les articles dont la décision en cours est « À négocier »',
+    onclick: () => { etat.negocier = !etat.negocier; etat.page = 0; dessiner(false); } });
+  /** Le compteur suit les décisions prises sur les cartes sans redessiner la liste ; la pastille se cache s'il n'y a rien « À négocier » (et qu'elle n'est pas active). */
+  function majPuce() {
+    const n = negocies().size;
+    puceNegocier.hidden = !(n > 0 || etat.negocier);
+    puceNegocier.textContent = `☎ À négocier (${n})`;
+    puceNegocier.setAttribute('aria-pressed', String(etat.negocier));
+    puceNegocier.classList.toggle('ta-hausse-puce-active', etat.negocier);
+  }
   const boutonTout = h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'tout-afficher' }, onclick: toutEffacer }, 'Tout afficher');
   function dessiner(refaireOutils = true) {
     const groupes = calculer();
     // Fable 6 : l'export garde ce qu'il exportait avant (un article par ligne, mêmes filtres, plus grosse dépense d'abord).
-    ctx.exporter(fichierArticles(trierArticles(filtrerArticles(baseFiltree(), filtresLocaux()), TRI_DEFAUT)));
+    ctx.exporter(fichierArticles(trierArticles(garderNegocies(filtrerArticles(baseFiltree(), filtresLocaux()), (a) => [a.article_fournisseur_id]), TRI_DEFAUT)));
     const pages = Math.max(1, Math.ceil(groupes.length / PAR_PAGE));
     etat.page = Math.min(etat.page, pages - 1);
     if (etat.choisi && !groupes.some((g) => g.cle === etat.choisi)) etat.choisi = null; // le détail se ferme si son groupe n'est plus dans la liste
-    const filtreLocal = etat.recherche.trim() !== '' || fournisseursChoisis().length > 0 || etat.hausses || etat.cacherPeu;
+    const filtreLocal = etat.recherche.trim() !== '' || fournisseursChoisis().length > 0 || etat.hausses || etat.negocier || etat.cacherPeu;
+    majPuce();
     if (refaireOutils) {
       const defs = [{ id: 'fournisseur', libelle: 'Fournisseur', type: 'liste', options: valeursDistinctes(lignes.filter((l) => l.article_fournisseur_id).map((l) => l.fournisseur)) }];
       remplir(zoneOutils, champRecherche,
         filtresBarre({ defs, valeurs: etat.locaux, modifie: false, surReinit: () => {}, surChangement: (v) => { etat.locaux = v; etat.page = 0; dessiner(); }, sansRepli: true, etiquette: 'Filtre fournisseur' }),
         h('label', { class: 'ta-prix-case' }, h('input', { type: 'checkbox', checked: etat.hausses, dataset: { role: 'hausses' }, onchange: (e) => { etat.hausses = e.target.checked; etat.page = 0; dessiner(); } }), ' Hausses seulement'),
+        // 043 : à côté de « Hausses seulement » (A87 n'avait pas encore fusionné sa rangée de pastilles) ; montrée dès qu'un article est « À négocier ».
+        puceNegocier,
         h('label', { class: 'ta-prix-case' }, h('input', { type: 'checkbox', checked: etat.cacherPeu, dataset: { role: 'cacher-peu' }, onchange: (e) => { etat.cacherPeu = e.target.checked; etat.page = 0; dessiner(); } }), ' Cacher « peu de données »'),
         boutonTout);
     }
@@ -155,6 +176,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     if (!groupe) { remplir(zoneDetail, h('p', { class: 'ta-sous ta-prix-choisir', role: 'status' }, TEXTE_CHOISIR_LIGNE)); remplir(zoneDessous); return; }
     const masques = etat.masques[groupe.cle] ?? [];
     const d = detail(ctx, groupe, donnees, lignes, masques, {
+      filtres, surDecision: majPuce,
       surFermer: () => { etat.choisi = null; dessiner(false); },
       surMasquer: (id, cache) => { const m = new Set(etat.masques[groupe.cle] ?? []); if (cache) m.add(id); else m.delete(id); etat.masques[groupe.cle] = [...m]; },
     });

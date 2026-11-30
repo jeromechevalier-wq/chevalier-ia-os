@@ -3,6 +3,7 @@
 //  T4 Liste des factures (rappel « à valider », période cachée dite, export CSV) ; T5 Prix et hausses (tableau, courbe, détail, hausses seulement, pont automatique) ; T6 Lignes et articles (vues, total, recherche) ;
 //  T7 Fournisseurs et agences (liste complète, détail) ; T8 cas vide de chaque écran ; T9 cas d'erreur (panne de lecture, « Réessayer », panne des seuls prix) ; T10 plafond de pages dit à l'écran ;
 //  T11 Réglages > Achats > Sauvegarde ; T12 accès non réglé : aucune donnée ; T13 plein écran.
+//  043 (idée 13) : H-1 à H-5, la décision sur une hausse dans la carte d'un article (boutons, pastilles, « par toi », phrase « le prix a remonté », filtres, erreur, export).
 // Le réseau est SIMULÉ par le crochet d'émulateurs (window.__accesBase, voir js/os/acces-base.js) : aucun appel réseau réel. Données : tests/fixtures/achats/tableauachats.js (fictives).
 // Captures dans tests/e2e/captures/tableauachats/ (non commitées), une par point, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
@@ -25,20 +26,31 @@ const clair = (page) => page.evaluate(() => { document.documentElement.dataset.t
 const sombre = (page) => page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
 const graphiquesPrets = (page, n = 1) => expect(page.locator('[data-role="graphique"][data-pret="1"]')).toHaveCount(n);
 
-/** Pose la connexion (réglages enregistrés) et le faux réseau de la base AVANT l'ouverture de l'appli. `modes` : panne | pannePrix | vide | plafond (changeables ensuite dans window.__mode). */
+/**
+ * Pose la connexion (réglages enregistrés) et le faux réseau de la base AVANT l'ouverture de l'appli. `modes` : panne | pannePrix | vide | plafond (changeables ensuite dans window.__mode) ;
+ * 043 : hausses (lignes de v_hausses_etat à la place du jeu) | sansHausses (vue absente : 043 pas installée) | refusHausse ({ code, message } : la porte refuse la décision).
+ * Les décisions passent par POST /action/decider_hausse (la porte) : notées dans window.__actions.
+ */
 async function poserBase(page, modes = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE());
   const jeu = jeuTableauAchats(jour);
   await page.addInitScript(([donnees, m]) => {
     window.__requetes = [];
+    window.__actions = [];
     window.__mode = { ...m };
     const rep = (statut, data, entetes = {}) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     window.__accesBase = {
       jeton: 'jeton-fictif',
-      claims: { role: 'authenticated', espace_base: 'espace-essai' },
+      claims: { role: 'authenticated', espace_base: 'espace-essai', email: 'alice.martin@exemple.test' },
       fetchImpl: async (url, init = {}) => {
         const u = new URL(url);
         window.__requetes.push({ hote: u.hostname, chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method, autorisation: (init.headers || {}).Authorization });
+        if (u.pathname.startsWith('/action/')) {
+          const corps = JSON.parse(init.body || '{}');
+          window.__actions.push({ action: u.pathname.slice('/action/'.length), corps, autorisation: (init.headers || {}).Authorization });
+          if (window.__mode.refusHausse) return rep(409, window.__mode.refusHausse);
+          return rep(200, { ok: true, decision_id: `dec-${window.__actions.length}` });
+        }
         if (!u.pathname.startsWith('/rest/v1/')) return rep(404, { message: 'inconnu' });
         const vue = u.pathname.replace('/rest/v1/', '');
         const debut = Number(u.searchParams.get('offset') || 0);
@@ -50,6 +62,10 @@ async function poserBase(page, modes = {}) {
           const modele = donnees.v_td_factures[0];
           const part = Array.from({ length: lot }, (_, i) => ({ ...modele, facture_id: `plafond-${debut + i}` }));
           return rep(200, part, { 'Content-Range': `${debut}-${debut + lot - 1}/500000` });
+        }
+        if (vue === 'v_hausses_etat' || vue === 'v_decisions_hausses') {
+          if (window.__mode.sansHausses) return rep(404, { code: '42P01', message: 'relation inconnue' });
+          if (vue === 'v_hausses_etat' && window.__mode.hausses) return rep(200, window.__mode.hausses, { 'Content-Range': `0-${window.__mode.hausses.length - 1}/${window.__mode.hausses.length}` });
         }
         const lignes = donnees[vue];
         if (!lignes) return rep(404, { message: 'inconnu' });
@@ -105,7 +121,8 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_*, colonnes nommée
   const r = await requetes(page);
   expect(r.length).toBeGreaterThan(5);
   const vues = new Set(r.map((x) => x.chemin.replace('/rest/v1/', '')));
-  expect([...vues].sort()).toEqual(['v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
+  // 043 : l'onglet Prix lit aussi l'état des hausses (v_hausses_etat), calculé par la base ; ouvrir les onglets n'écrit toujours rien.
+  expect([...vues].sort()).toEqual(['v_hausses_etat', 'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
   for (const x of r) {
     expect(x.methode).toBe('GET');
     expect(x.hote).toBe('base.exemple.test');
@@ -469,4 +486,133 @@ test('I30-3 Tableau de bord 2 : l’icône ⓘ après le titre porte un texte co
   await expect(bulle).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
   await capturer(page, info, 'I30-3-info-titre');
+});
+
+// ---- 043 (idée 13, proposition A) : décider d'une hausse depuis la carte d'un article. Données : tests/fixtures/achats/tableauachats.js (Rond : en hausse sans décision ;
+// Treillis : « À négocier » décidé par une autre personne ; Béton : en baisse). La personne connectée est alice.martin@exemple.test (badge simulé).
+const carteArticle = (page, id) => panneau(page, 'prix').locator(`.ta-prix-carte[data-article="${id}"]`);
+const zoneHausse = (page, id) => carteArticle(page, id).locator('[data-role="hausse"]');
+const ouvrirGroupe = async (page, cle) => { await panneau(page, 'prix').locator(`tr[data-groupe="${cle}"]`).click(); await expect(panneau(page, 'prix').locator('[data-role="detail-groupe"]')).toBeVisible(); };
+const jjmm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+
+test('H-1 Prix et hausses : un article en hausse sans décision a trois boutons ; une décision d\'une autre personne est une pastille « par Bruno » ; en baisse : rien ; la pastille « À négocier » filtre', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await aller(page, 'prix');
+  await ouvrirGroupe(page, 'ref:ref-rond');
+  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['✓ Acceptée', '☎ À négocier', '⇄ Changer de fournisseur']);
+  await expect(zoneHausse(page, 'art-rond-negoce')).toHaveCount(0); // en baisse, sans ligne dans la vue : ni boutons ni pastille
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'H-1-trois-boutons');
+  await ouvrirGroupe(page, 'art:art-treillis');
+  const pastille = zoneHausse(page, 'art-treillis').locator('[data-role="hausse-pastille"]');
+  await expect(pastille).toHaveText(`☎ À négocier · par Bruno le ${jjmm(jour(-2))}`);
+  await expect(pastille).toHaveClass(/ta-hausse-negocier/);
+  await expect(zoneHausse(page, 'art-treillis').locator('[data-action="decider-hausse"]')).toHaveCount(0);
+  await capturer(page, info, 'H-1-decision-autre-personne');
+  await ouvrirGroupe(page, 'art:art-beton');
+  await expect(zoneHausse(page, 'art-beton')).toBeHidden(); // la base dit « pas en hausse » : rien
+  const puce = page.locator('[data-role="a-negocier"]');
+  await expect(puce).toHaveText('☎ À négocier (1)');
+  await puce.click();
+  await expect(puce).toHaveAttribute('aria-pressed', 'true');
+  await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(1);
+  await capturer(page, info, 'H-1-puce-a-negocier');
+  await page.getByRole('button', { name: 'Tout afficher' }).click();
+  await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(4);
+});
+
+test('H-2 Prix et hausses : un clic décide par la porte (ce que la personne a vu, jamais son identité) ; pastille « par toi » de la bonne couleur ; « changer » rouvre les boutons', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await aller(page, 'prix');
+  await ouvrirGroupe(page, 'ref:ref-rond');
+  const zone = zoneHausse(page, 'art-rond');
+  await zone.locator('[data-decision="acceptee"]').click();
+  const pastille = zone.locator('[data-role="hausse-pastille"]');
+  await expect(pastille).toHaveText(`✓ Acceptée · par toi le ${jjmm(jour(0))}`);
+  await expect(pastille).toHaveClass(/ta-hausse-acceptee/);
+  const actions = await page.evaluate(() => window.__actions);
+  expect(actions).toHaveLength(1);
+  expect(actions[0].action).toBe('decider_hausse');
+  expect(actions[0].corps).toEqual({ article_fournisseur_id: 'art-rond', decision: 'acceptee', date_prix_dernier: jour(-20), prix_dernier: 3.72 });
+  expect(actions[0].autorisation).toBe('Bearer jeton-fictif');
+  await capturer(page, info, 'H-2-pastille-acceptee');
+  await zone.locator('[data-action="hausse-changer"]').click();
+  await expect(zone.locator('[data-decision="acceptee"]')).toHaveAttribute('aria-pressed', 'true');
+  await zone.locator('[data-decision="changer_fournisseur"]').click();
+  await expect(pastille).toHaveText(`⇄ Changer de fournisseur · par toi le ${jjmm(jour(0))}`);
+  await expect(pastille).toHaveClass(/ta-hausse-changer/);
+  await capturer(page, info, 'H-2-pastille-changer');
+  await zone.locator('[data-action="hausse-changer"]').click();
+  await zone.locator('[data-decision="a_negocier"]').click();
+  await expect(pastille).toHaveClass(/ta-hausse-negocier/);
+  await expect(page.locator('[data-role="a-negocier"]')).toHaveText('☎ À négocier (2)'); // le compteur suit sans relire la base
+  await capturer(page, info, 'H-2-pastille-negocier');
+  expect((await page.evaluate(() => window.__actions)).map((a) => a.corps.decision)).toEqual(['acceptee', 'changer_fournisseur', 'a_negocier']);
+});
+
+test('H-3 Prix et hausses : le prix a remonté depuis la décision : la phrase au-dessus des trois boutons', async ({ page }, info) => {
+  const { v_hausses_etat: lignes } = jeuTableauAchats(jour);
+  const rond = { ...lignes[0], decision_id: 'dec-vieille', decision: 'acceptee', prix_decision: 3.41, date_prix_decision: jour(-150), reference_decision: 'ref-rond', coefficient_decision: 0.62, decide_par: 'alice.martin@exemple.test', decide_le: `${jour(-140)}T09:00:00Z`, a_traiter: true };
+  await poserBase(page, { hausses: [rond, ...lignes.slice(1)] });
+  await ouvrir(page);
+  await aller(page, 'prix');
+  await ouvrirGroupe(page, 'ref:ref-rond');
+  const zone = zoneHausse(page, 'art-rond');
+  await expect(zone.locator('[data-role="hausse-phrase"]')).toHaveText(new RegExp(`^Le prix a remonté depuis la décision du ${jjmm(jour(-140))} \\(3,41\\s€ → 3,72\\s€ / kg\\)$`));
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveCount(3);
+  await capturer(page, info, 'H-3-prix-a-remonte');
+});
+
+test('H-4 Prix et hausses : un filtre Chantier ou une autre période : « Retire les filtres pour décider », aucun bouton', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await aller(page, 'prix');
+  await choisirDansFiltre(page, 'chantier', ['Garage Démo']);
+  await ouvrirGroupe(page, 'ref:ref-rond');
+  const zone = zoneHausse(page, 'art-rond');
+  await expect(zone.locator('[data-role="hausse-filtres"]')).toHaveText('Retire les filtres pour décider');
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveCount(0);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'H-4-retire-les-filtres');
+});
+
+test('H-5 Prix et hausses : un refus de la porte s\'affiche et rend les boutons ; sans la vue (043 pas installée) l\'onglet marche sans boutons ; l\'export des décisions garde ses en-têtes', async ({ page }, info) => {
+  await poserBase(page, { refusHausse: { code: 'prix_change', message: 'Le prix a changé depuis l’affichage : relis-le.' } });
+  await ouvrir(page);
+  await aller(page, 'prix');
+  await ouvrirGroupe(page, 'ref:ref-rond');
+  const zone = zoneHausse(page, 'art-rond');
+  await zone.locator('[data-decision="a_negocier"]').click();
+  await expect(page.locator('.toast').filter({ hasText: 'Le prix a changé depuis l’affichage : relis-le.' })).toBeVisible();
+  await expect(zone.locator('[data-decision="a_negocier"]')).toBeEnabled();
+  await expect(zone.locator('[data-decision="a_negocier"]')).toHaveText('☎ À négocier');
+  await capturer(page, info, 'H-5-refus');
+  await page.evaluate(() => { window.__mode = { sansHausses: true }; });
+  await page.locator('[data-action="actualiser"]').click();
+  await attendreCalme(page);
+  await expect(panneau(page, 'prix').locator('[data-role="detail-groupe"]')).toBeVisible(); // le groupe ouvert le reste après « Actualiser »
+  await expect(panneau(page, 'prix').locator('.ta-prix-carte')).toHaveCount(2);
+  await expect(panneau(page, 'prix').locator('[data-role="hausse"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="a-negocier"]')).toBeHidden();
+  await capturer(page, info, 'H-5-sans-la-vue');
+  await page.evaluate(() => { window.__mode = {}; window.location.hash = '#/reglages'; }); // déjà connecté : on change de page sans recharger
+  await attendreCalme(page);
+  await ouvrirSectionReglages(page, 'Achats');
+  await page.locator('[data-role="sauvegardes-separees"]').click();
+  await expect(page.locator('#reglages-export-decisions-hausses')).toBeVisible();
+  const exporter = async () => {
+    const [t] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-decisions-hausses"]').click()]);
+    expect(t.suggestedFilename()).toMatch(/^tableau-achats-decisions-hausses-\d{4}-\d{2}-\d{2}\.csv$/);
+    return (await readFile(await t.path(), 'utf8')).trim().split('\r\n');
+  };
+  const toutes = await exporter(); // tout l'historique, la décision remplacée comprise
+  expect(toutes[0]).toContain('Décidé le;Fournisseur');
+  expect(toutes).toHaveLength(3);
+  expect(toutes.join('\n')).toContain('À négocier');
+  expect(toutes.join('\n')).toContain('Acceptée');
+  await page.evaluate(() => { window.__mode.sansHausses = true; });
+  expect(await exporter()).toHaveLength(1); // vue absente (043 pas installée) : en-têtes seuls, jamais d'erreur
+  await capturer(page, info, 'H-5-export-decisions');
 });

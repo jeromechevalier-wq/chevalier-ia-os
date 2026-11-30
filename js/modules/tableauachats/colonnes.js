@@ -9,6 +9,9 @@ export const VUE_PRIX_PONTS = 'v_td_prix_ponts';
 export const VUE_FOURN_FICHES = 'v_td_fournisseurs_fiches';
 export const VUE_FOURN_AGENCES = 'v_td_fournisseurs_agences';
 export const VUE_FOURN_FACTURES = 'v_td_fournisseurs_factures';
+// 043 (idée 13) : l'état des hausses calculé par la base (prix, en hausse, décision en cours, à traiter), pour la zone de décision des cartes de « Prix et hausses ».
+export const VUE_HAUSSES = 'v_hausses_etat';
+export const VUE_DECISIONS_HAUSSES = 'v_decisions_hausses';
 
 // Colonnes lues (jamais d'étoile) : ni adresse e-mail, ni IBAN, ni chemin de fichier. `archivee_le` ne sert qu'au filtre ci-dessous.
 export const COLONNES_FACTURES = ['facture_id', 'fournisseur', 'numero', 'chantier_id', 'chantier', 'sans_chantier', 'client', 'type_document', 'statut', 'statut_fr', 'montant_ht', 'date_ref', 'mois', 'created_at', 'date_decision', 'nb_alertes', 'acceptee_malgre_alerte', 'jours_attente', 'date_future', 'fournisseur_affiche', 'siret_agence', 'archivee_le'];
@@ -19,6 +22,12 @@ export const COLONNES_PRIX_PONTS = ['article_source_id', 'article_cible_id', 'fo
 export const COLONNES_FOURN_FICHES = ['fournisseur_id', 'fournisseur', 'siren', 'nb_agences'];
 export const COLONNES_FOURN_AGENCES = ['etablissement_id', 'fournisseur_id', 'nom_agence', 'ville', 'siret'];
 export const COLONNES_FOURN_FACTURES = ['facture_id', 'numero', 'date_ref', 'fournisseur_id', 'fournisseur', 'siren', 'etablissement_id', 'chantier', 'type_document', 'montant_ht', 'nb_lignes'];
+// 043 : decide_par est une adresse e-mail (seule exception de cet écran) : elle ne sert qu'à écrire « par toi » ou « par <prénom> », jamais affichée en entier.
+export const COLONNES_HAUSSES = ['article_fournisseur_id', 'nb_dates', 'date_premier', 'date_dernier', 'prix_premier', 'prix_dernier', 'variation_pct', 'article_reference_id', 'coefficient',
+  'en_hausse', 'a_traiter', 'decision_id', 'decision', 'prix_decision', 'date_prix_decision', 'reference_decision', 'coefficient_decision', 'decide_par', 'decide_le'];
+// L'export « Décisions sur les hausses » (tout l'historique, archives comprises).
+export const COLONNES_DECISIONS_HAUSSES = ['id', 'article_fournisseur_id', 'fournisseur', 'reference_fournisseur', 'designation', 'decision', 'prix_decision', 'date_prix_decision',
+  'libelle_reference', 'unite_reference', 'coefficient_decision', 'decide_par', 'decide_le', 'par_ou', 'remplace_id', 'archive_le', 'archive_par'];
 
 /**
  * Une facture REFUSÉE puis ARCHIVÉE ne compte dans aucun montant et ne doit plus apparaître (liste, graphiques, totaux) ; une facture ACCEPTÉE archivée reste.
@@ -43,6 +52,16 @@ export const enAttributs = (x) => ({
   article_fournisseur_id: String(x.article_fournisseur_id), fournisseur: texte(x.fournisseur), reference_fournisseur: texte(x.reference_fournisseur), designation: texte(x.designation), unite: texte(x.unite),
   article_reference_id: texte(x.article_reference_id), libelle_reference: texte(x.libelle_reference), unite_reference: texte(x.unite_reference), coefficient: nombre(x.coefficient),
   rapproche: x.rapproche === true, origine_rapprochement: origine(x.origine_rapprochement),
+});
+/** 043 : une ligne de v_decisions_hausses (export), en données sûres. */
+export const enDecisionHausse = (x) => Object.fromEntries(COLONNES_DECISIONS_HAUSSES.map((c) => [c, ['prix_decision', 'coefficient_decision'].includes(c) ? nombre(x[c]) : texte(x[c])]));
+/** 043 : une ligne de v_hausses_etat, en données sûres (nombres, booléens, textes). */
+export const enEtatHausse = (x) => ({
+  article_fournisseur_id: String(x.article_fournisseur_id), nb_dates: nombre(x.nb_dates) ?? 0, date_premier: texte(x.date_premier), date_dernier: texte(x.date_dernier),
+  prix_premier: nombre(x.prix_premier), prix_dernier: nombre(x.prix_dernier), variation_pct: nombre(x.variation_pct), article_reference_id: texte(x.article_reference_id),
+  coefficient: nombre(x.coefficient), en_hausse: x.en_hausse === true, a_traiter: x.a_traiter === true, decision_id: texte(x.decision_id), decision: texte(x.decision),
+  prix_decision: nombre(x.prix_decision), date_prix_decision: texte(x.date_prix_decision), reference_decision: texte(x.reference_decision),
+  coefficient_decision: nombre(x.coefficient_decision), decide_par: texte(x.decide_par), decide_le: texte(x.decide_le),
 });
 export const enPont = (x) => ({
   article_source_id: String(x.article_source_id), article_cible_id: String(x.article_cible_id), fournisseur: texte(x.fournisseur), designation: texte(x.designation), reference_cible: texte(x.reference_cible),

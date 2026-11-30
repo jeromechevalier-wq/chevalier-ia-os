@@ -186,6 +186,14 @@ begin
   insert into public.devis_figes (devis_id, photo) values (v_d, '{"marque": "MARQA"}');
   insert into public.devis_pdf (devis_id) values (v_d);
 end $$;
+-- Une décision sur une hausse (043) : écrite ici en direct avec le réglage local que pose decider_hausse (le jeu de peupler n'a qu'une date de prix,
+-- donc pas de hausse ; le test 45 essaie la vraie fonction).
+do $$ begin
+  perform set_config('app.hausse_par_fonction', 'oui', true);
+  insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_prix_decision, article_reference_id, coefficient_decision, decide_par)
+  values ((select article_id from ids_a), 'a_negocier', 50, date '2026-11-02', (select reference_id from ids_a), 1, 'alice-marqa@exemple.test');
+  perform set_config('app.hausse_par_fonction', '', true);
+end $$;
 grant select on a_valider to public;
 
 do $$

@@ -56,6 +56,8 @@ const FONCTIONS = [
   { nom: 'oublier_refus_suggestion', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_article_reference_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'text', 'uuid'] },
   // A75 (035) : « Sans équivalent » (rend l'identifiant de l'article interne).
   { nom: 'marquer_sans_equivalent', ensemble: false, composite: false, vide: false, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+  // 043 (idée 13) : décider d'une hausse (rend l'identifiant de la décision).
+  { nom: 'decider_hausse', ensemble: false, composite: false, vide: false, noms: ['p_article_fournisseur_id', 'p_decision', 'p_date_prix_vu', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'date', 'numeric', 'text', 'uuid'] },
   // A43 b (029) : défaire tout un groupe.
   { nom: 'defaire_groupe', ensemble: false, composite: false, vide: true, noms: ['p_article_reference_id', 'p_article_fournisseur_ids', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid[]', 'text', 'uuid'] },
   // A48 et A49 (028).
@@ -237,7 +239,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion',
-      'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64)');
+      'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -1342,5 +1344,73 @@ describe('A48 A49 saisir un IBAN à la main, créer un fournisseur avant sa prem
     assert.deepEqual(await erreur('123456782'), { disponible: false });
     const lent = creerChercheurEntreprise({ delaiMs: 20, fetchImpl: (url, o) => new Promise((_, rejeter) => o.signal.addEventListener('abort', () => rejeter(new Error('arrêt')))) });
     assert.deepEqual(await lent('123456782'), { disponible: false });
+  });
+});
+
+describe('043 (idée 13) : décider d’une hausse par la porte (écran, assistant ; jamais n8n)', () => {
+  const ARTICLE = '00000000-0000-4000-8000-0000000000d1';
+  const DECISION = '00000000-0000-4000-8000-0000000000f1';
+  const base = () => fausseBase((sql) => (/ as valeur$/.test(sql) ? { rows: [{ valeur: DECISION }] } : { rows: [] }));
+  const BON = { article_fournisseur_id: ARTICLE, decision: 'a_negocier', date_prix_dernier: '2026-11-20', prix_dernier: 26.5 };
+  const appelDe = (b) => b.journal.find((j) => j.sql.includes('"decider_hausse"'));
+
+  test('H-P1 l’écran décide : decider_hausse(article, décision, date et prix VUS, qui = e-mail vérifié), par où = ecran, rôle porte ; rend decision_id', async () => {
+    for (const decision of ['acceptee', 'a_negocier', 'changer_fournisseur']) {
+      const p = monter({ base: base() });
+      const r = await appeler(p, 'POST', '/action/decider_hausse', { entetes: NAV, corps: { ...BON, decision } });
+      assert.equal(r.statut, 200, r.corps);
+      assert.deepEqual(r.json(), { ok: true, decision_id: DECISION });
+      assert.equal(p.base.sqls()[1], 'set local role porte');
+      assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+      const a = appelDe(p.base);
+      assert.match(a.sql, /"p_date_prix_vu" => \$3::date/);
+      assert.match(a.sql, /"p_prix_vu" => \$4::numeric/);
+      assert.deepEqual(a.valeurs, [ARTICLE, decision, '2026-11-20', 26.5, 'lea@exemple.fr']);
+    }
+  });
+
+  test('H-P2 mal formé : refusé 400 AVANT la base (décision hors liste, date ou prix illisibles, prix nul ou négatif, clé en trop comme qui)', async () => {
+    const mauvais = [
+      { ...BON, decision: 'refusee' }, { ...BON, decision: 'Acceptee' }, { ...BON, date_prix_dernier: '2026-02-31' }, { ...BON, date_prix_dernier: '20/11/2026' },
+      { ...BON, prix_dernier: 0 }, { ...BON, prix_dernier: -1 }, { ...BON, prix_dernier: '26.5' }, { ...BON, prix_dernier: Number.NaN }, { ...BON, prix_dernier: 1e10 },
+      { ...BON, article_fournisseur_id: 'pas-un-uuid' }, { ...BON, qui: 'pirate@exemple.test' }, { ...BON, prix_decision: 1 },
+      (({ prix_dernier, ...x }) => x)(BON), (({ date_prix_dernier, ...x }) => x)(BON),
+    ];
+    for (const corps of mauvais) {
+      const p = monter();
+      const r = await appeler(p, 'POST', '/action/decider_hausse', { entetes: NAV, corps });
+      assert.equal(r.statut, 400, JSON.stringify(corps));
+      assert.equal(p.base.ouvertures.n, 0, JSON.stringify(corps));
+    }
+  });
+
+  test('H-P3 n8n : refusé 403 (personne_obligatoire) avant la base, par /action comme par /rpc', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', '/action/decider_hausse', { entetes: N8N, corps: BON });
+    assert.deepEqual([r.statut, r.json().code], [403, 'personne_obligatoire']);
+    assert.equal(p.base.ouvertures.n, 0);
+    assert.ok(RPC_INTERDITES_N8N.includes('decider_hausse'));
+    const q = monter();
+    assert.equal((await appeler(q, 'POST', '/rest/v1/rpc/decider_hausse', { entetes: N8N, corps: {} })).statut, 403);
+    assert.equal(q.base.ouvertures.n, 0);
+  });
+
+  test('H-P4 les refus de la base ont des phrases claires (prix changé, plus en hausse, article introuvable), jamais le texte interne', () => {
+    const e1 = traduireErreurAchats(erreurPg('prix_change'), 'decider_hausse');
+    assert.deepEqual([e1.statut, e1.code, e1.message], [409, 'prix_change', 'Le prix a changé depuis l’affichage : relis-le.']);
+    const e2 = traduireErreurAchats(erreurPg('pas_en_hausse'), 'decider_hausse');
+    assert.deepEqual([e2.statut, e2.code, e2.message], [409, 'pas_en_hausse', 'Ce prix n’est plus en hausse sur 12 mois : recharge la page.']);
+    assert.equal(traduireErreurAchats(erreurPg('article_introuvable'), 'decider_hausse').statut, 404);
+    assert.equal(traduireErreurAchats(erreurPg('decision_inconnue'), 'decider_hausse').statut, 400);
+    assert.equal(traduireErreurAchats(erreurPg('qui_obligatoire'), 'decider_hausse').statut, 403);
+    for (const code of ['prix_change', 'pas_en_hausse', 'article_introuvable']) assert.doesNotMatch(traduireErreurAchats(erreurPg(code), 'decider_hausse').message, /secrète|pg/);
+  });
+
+  test('H-P5 les lectures : v_hausses_etat et v_decisions_hausses à l’écran ; v_hausses_etat et articles_fournisseur pour l’assistant ; v_hausses_a_traiter attend la PR du menu', () => {
+    for (const v of ['v_hausses_etat', 'v_decisions_hausses']) assert.ok(LECTURES_NAVIGATEUR.includes(v), v);
+    for (const v of ['v_hausses_etat', 'articles_fournisseur']) assert.ok(LECTURES_ASSISTANT.includes(v), v);
+    assert.ok(!LECTURES_NAVIGATEUR.includes('v_hausses_a_traiter'));
+    assert.ok(!LECTURES_ASSISTANT.includes('decisions_hausses') && !LECTURES_NAVIGATEUR.includes('decisions_hausses'), 'la table elle-même : jamais lue en direct');
+    assert.ok(FONCTIONS_ACHATSBASE.includes('decider_hausse'));
   });
 });

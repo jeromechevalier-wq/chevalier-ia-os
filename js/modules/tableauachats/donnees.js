@@ -1,10 +1,10 @@
-// Module Achats « Tableau de bord 2 » : lectures dans la base de l'espace. AUCUNE écriture.
+// Module Achats « Tableau de bord 2 » : lectures dans la base de l'espace. AUCUNE écriture (043 : la seule écriture de l'onglet, décider d'une hausse, est dans hausses.js).
 // Lecture : UNIQUEMENT par `clientBase().lire(...)` (vues nommées, colonnes nommées, tri, plafond de 20 pages DIT à l'écran). Aucun appel réseau n'est écrit ici.
 // Trois lectures séparées, pour qu'une panne de l'une ne touche pas les autres onglets : les factures et les chantiers (onglets Dirigeant, Pilotage, Liste),
 // les lignes d'achat (Prix et hausses, Lignes et articles, et les articles d'un fournisseur) et les fournisseurs et agences.
 import { clientBase, connexionPrete } from '../../os/acces-base.js';
 import { nombre } from './formats.js';
-import { VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, factureVisible, enLignePrix, enAttributs, enPont, enFactureTableau, messages } from './colonnes.js';
+import { VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, VUE_HAUSSES, COLONNES_HAUSSES, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, factureVisible, enLignePrix, enAttributs, enPont, enEtatHausse, enDecisionHausse, enFactureTableau, messages } from './colonnes.js';
 import { ORDRE_PRIX_LIGNES } from './prix.js';
 import { enAgence, enFacture, enFiche } from './fournisseurs.js';
 
@@ -21,16 +21,31 @@ export async function lireDonnees() {
   return { factures: f.lignes.filter(factureVisible).map(enFactureTableau), chantiers: c.lignes.map((x) => ({ ...x, budget_ht: nombre(x.budget_ht), accepte_ht: nombre(x.accepte_ht), en_attente_ht: nombre(x.en_attente_ht), reste_ht: nombre(x.reste_ht), pct_budget_consomme: nombre(x.pct_budget_consomme), budget_renseigne: x.budget_renseigne === true })), tronque: f.tronque || c.tronque, message: messages(f, c) };
 }
 
-/** Lignes d'achat (les plus récentes d'abord), fiches des articles et ponts automatiques. Renvoie { lignes, attributs, ponts, tronque, message }. */
+/**
+ * 043 (idée 13) : l'état des hausses calculé par la base (v_hausses_etat), lecture DE SECOURS (modèle lireRefus des Articles) : sans la vue (043 pas installée, base
+ * Supabase) ou en cas d'échec, `null` : les cartes n'ont alors ni boutons ni pastille, le reste de l'onglet ne bouge pas.
+ */
+async function lireHausses(base) {
+  try {
+    const r = await base.lire(VUE_HAUSSES, { colonnes: COLONNES_HAUSSES, tri: ['article_fournisseur_id'] });
+    return r.tronque ? null : (r.lignes ?? []).map(enEtatHausse);
+  } catch (e) {
+    console.warn('Prix et hausses : décisions sur les hausses indisponibles', e?.code ?? e?.message);
+    return null;
+  }
+}
+
+/** Lignes d'achat (les plus récentes d'abord), fiches des articles, ponts automatiques et (043) état des hausses. Renvoie { lignes, attributs, ponts, hausses, tronque, message }. */
 export async function lirePrix() {
   await connexionPrete();
   const base = clientBase();
-  const [l, a, p] = await Promise.all([
+  const [l, a, p, hausses] = await Promise.all([
     base.lire(VUE_PRIX_LIGNES, { colonnes: COLONNES_PRIX_LIGNES, tri: ORDRE_PRIX_LIGNES }),
     base.lire(VUE_PRIX_ARTICLES, { colonnes: COLONNES_PRIX_ARTICLES, tri: ['article_fournisseur_id'] }),
     base.lire(VUE_PRIX_PONTS, { colonnes: COLONNES_PRIX_PONTS, tri: ['article_source_id', 'article_cible_id'] }),
+    lireHausses(base),
   ]);
-  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), tronque: l.tronque || a.tronque || p.tronque, message: messages(l, a, p) };
+  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), hausses, tronque: l.tronque || a.tronque || p.tronque, message: messages(l, a, p) };
 }
 
 /** Fournisseurs, agences et factures acceptées par fournisseur. Renvoie { fiches, agences, factures, tronque, message }. */
@@ -43,4 +58,21 @@ export async function lireFournisseurs() {
     base.lire(VUE_FOURN_FACTURES, { colonnes: COLONNES_FOURN_FACTURES, tri: [{ col: 'date_ref', asc: false }, 'facture_id'] }),
   ]);
   return { fiches: f.lignes.map(enFiche), agences: a.lignes.map(enAgence), factures: x.lignes.map(enFacture), tronque: f.tronque || a.tronque || x.tronque, message: messages(f, a, x) };
+}
+
+/**
+ * 043 (idée 13) : l'historique des décisions sur les hausses (archives comprises), pour l'export. Sans la vue (043 pas installée) ou en cas d'échec : aucune
+ * ligne et un message (jamais d'erreur : la sauvegarde complète des achats ne casse pas pour cette table). Renvoie { decisions, message }.
+ */
+export const MESSAGE_DECISIONS_ABSENTES = 'Les décisions sur les hausses ne sont pas lisibles dans cette base (pas encore installées ?) : leur fichier ne contient que les en-têtes.';
+export async function lireDecisionsHausses() {
+  try {
+    await connexionPrete();
+    const base = clientBase();
+    const r = await base.lire(VUE_DECISIONS_HAUSSES, { colonnes: COLONNES_DECISIONS_HAUSSES, tri: [{ col: 'decide_le', asc: true }, 'id'] });
+    return { decisions: (r.lignes ?? []).map(enDecisionHausse), message: r.message || '' };
+  } catch (e) {
+    console.warn('Export des décisions sur les hausses : lecture impossible', e?.code ?? e?.message);
+    return { decisions: [], message: MESSAGE_DECISIONS_ABSENTES };
+  }
 }
