@@ -58,4 +58,14 @@ describe('comparaison des prix', () => {
     expect(comparerPrix(xs, s('1', ['1', false], ['1', false]))).toBeNull()
     expect(comparerPrix(xs, s('0,5', '1', '1')) .moinsChers).toEqual(['a1'])
   })
+  it('8 D16 : le badge et la bande « Écart » comparent le dernier prix de la carte (dernier jour d’achat sur 12 mois) quand il est lu, sinon le dernier prix de la liste', () => {
+    // Liste : a1 = 10 €, a2 = 12 € ; cartes (12 mois) : a1 = 11 €, a2 = 10 € → le moins cher est a2, comme la case « Dernier ».
+    const xs = [x('a1', 10), x('a2', 12)]
+    expect(comparerPrix(xs, s('1', '1')).moinsChers).toEqual(['a1'])
+    const c = comparerPrix(xs, s('1', '1'), new Map([['a1', 11], ['a2', 10]]))
+    expect(c.moinsChers).toEqual(['a2'])
+    expect(sans(c)).toBe('Écart entre le moins cher et le plus cher : 1,00 € par u, soit 10,0 %')
+    // Un article sans achat sur 12 mois garde le dernier prix de la liste.
+    expect(comparerPrix(xs, s('1', '1'), new Map([['a1', 13]])).moinsChers).toEqual(['a2'])
+  })
 })

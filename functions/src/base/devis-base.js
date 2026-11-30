@@ -97,7 +97,8 @@ export const VOIES_ASSISTANT = Object.freeze(['assistant', 'assistant_claude', '
 export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
 /** Tables lues et écrites (insertion et modification seulement). */
 /** PR 5-2 : + les articles internes des Achats (LUS seulement), le lien (lu et écrit) et les deux vues du prix réel (migration 016, lues seulement). PR 3c-2 : + la composition des ouvrages (015). */
-export const LECTURES_DEVISBASE = Object.freeze(['articles_vente', 'familles_articles', 'articles_vente_composants', 'articles_reference', 'articles_vente_references', 'v_prix_achat_article_vente', 'v_prix_achat_article_vente_lignes']);
+/** Limite 9 du mode SQL (30/11/2026) : + le journal de la base (journal_modifications), LU seulement par ce service (jamais dans ECRITURES_DEVISBASE). Le rôle `porte` a aussi insert/update sur la table (les déclencheurs écrivent sous son nom), mais le déclencheur « ajout seul » refuse toute modification. */
+export const LECTURES_DEVISBASE = Object.freeze(['articles_vente', 'familles_articles', 'articles_vente_composants', 'articles_reference', 'articles_vente_references', 'v_prix_achat_article_vente', 'v_prix_achat_article_vente_lignes', 'journal_modifications']);
 export const ECRITURES_DEVISBASE = Object.freeze(['articles_vente', 'familles_articles', 'articles_vente_composants', 'articles_vente_references']);
 /** Les seules fonctions de la base appelées (014). */
 export const RPC_DEVISBASE = Object.freeze(['liste_unites_vente', 'normaliser_unite_vente']);
@@ -108,8 +109,9 @@ export const ACTIONS_DEVISBASE = Object.freeze([
   'rechercher_articles', 'interpreter_phrase',
   'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens', // PR 5-2 : prix d'achat réels (ouvertes à l'assistant par les outils MCP de la PR 5-3)
   'lire_ouvrage', 'ajouter_composant', 'modifier_composant', 'retirer_composant', // PR 3c-2 : ouvrages (pas dans ACTIONS_ASSISTANT : écran seulement pour l'instant)
+  'lire_journal_catalogue', 'restaurer_article', // limite 9 du mode SQL (30/11/2026) : le journal du catalogue (lecture) et la restauration d'une fiche d'article
 ]);
-export const ACTIONS_LECTURE = Object.freeze(['lister_articles', 'lire_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase', 'lister_references', 'lire_prix_reel', 'lister_liens', 'lire_ouvrage']);
+export const ACTIONS_LECTURE = Object.freeze(['lister_articles', 'lire_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase', 'lister_references', 'lire_prix_reel', 'lister_liens', 'lire_ouvrage', 'lire_journal_catalogue']);
 /** Gestes de composition d'un ouvrage (PR 3c-2) : une transaction chacun, garde « modifié entre-temps » portée par l'ouvrage. */
 export const ACTIONS_COMPOSITION = Object.freeze(['ajouter_composant', 'modifier_composant', 'retirer_composant']);
 /** Les SEULES actions permises aux voies d'assistant (PR 4, relecture Fable ; PR 5-3) : les 15 outils `*_vente`. Les familles (créer, renommer, activer, poser le départ)
@@ -118,6 +120,8 @@ export const ACTIONS_COMPOSITION = Object.freeze(['ajouter_composant', 'modifier
 export const ACTIONS_ASSISTANT = Object.freeze([
   'lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase',
   'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens',
+  // Limite 9 (30/11/2026) : l'assistant lit le journal du catalogue (pour trouver l'opération) et restaure une fiche d'article (aperçu d'abord) ; profil `complet` seulement (outils MCP).
+  'lire_journal_catalogue', 'restaurer_article',
 ]);
 /** Clés permises dans la demande, par action (en plus de `action`). Toute autre clé : « Champ non modifiable. », rien n'est écrit. */
 export const CLES_DEMANDE = Object.freeze({
@@ -144,6 +148,8 @@ export const CLES_DEMANDE = Object.freeze({
   lister_liens: ['limite', 'decalage'],
   rechercher_articles: ['texte', 'familleId', 'type', 'limite'],
   interpreter_phrase: ['phrase', 'familleId', 'type', 'limite'],
+  lire_journal_catalogue: ['avant', 'limite', 'articleId'],
+  restaurer_article: ['journalId', 'apercu', 'forcer'],
 });
 
 /** Colonnes rendues (noms de 014). */
@@ -163,6 +169,7 @@ export const LIMITE_REFERENCES = 50;
 export const LIMITE_REFERENCES_DEFAUT = 20;
 export const LIMITE_LIENS = 500;
 export const QUANTITE_MAX = 1_000_000;
+
 /**
  * Alerte de hausse (PR 5-2, règle écrite de l'étude Devis 0.2.0, sections 5.2 et 10.3) : le prix d'achat réel a monté de PLUS de 10 % en 6 mois
  * (`variation_6_mois_pct` de la vue, qui n'existe qu'avec au moins 2 lignes de facture dans la fenêtre). Jamais bloquante ; ne change jamais la fiche.
@@ -178,6 +185,35 @@ export const CHAMPS_ARTICLE_ECRIVABLES = Object.freeze({
 });
 /** parentId à la création seulement ; type à la création, au premier niveau seulement. renommer_famille n'écrit que `nom`. */
 export const CHAMPS_FAMILLE_ECRIVABLES = Object.freeze({ nom: 'nom', parentId: 'parent_id', type: 'type' });
+
+// ———————————————————— journal du catalogue (limite 9 du mode SQL, 30/11/2026)
+/** Les tables du catalogue dont le journal est lu (déclencheur zz_socle_journal de 014, 015, 016). Toute autre ligne du journal (Achats…) n'est jamais rendue. */
+export const TABLES_JOURNAL_CATALOGUE = Object.freeze(['articles_vente', 'familles_articles', 'articles_vente_composants', 'articles_vente_references']);
+/** Colonnes lues dans journal_modifications (jamais espace_id, qui_id ni les colonnes du socle). */
+export const COLONNES_JOURNAL = Object.freeze(['id', 'table_nom', 'enregistrement_id', 'action', 'qui', 'quand', 'avant', 'apres', 'par_ou']);
+/**
+ * Liste BLANCHE des clés gardées dans `avant` / `apres` (copies complètes de la ligne, to_jsonb) : par table, les colonnes déjà rendues par le service.
+ * Une clé absente de la liste n'est jamais rendue (espace_id, *_normalise, cree_par, modifie_par, par_ou, archive_*…).
+ */
+export const CLES_JOURNAL_PAR_TABLE = Object.freeze({
+  articles_vente: COLONNES_ARTICLE,
+  familles_articles: COLONNES_FAMILLE,
+  articles_vente_composants: COLONNES_COMPOSANT,
+  articles_vente_references: COLONNES_LIEN,
+});
+export const LIMITE_JOURNAL = 200;
+export const LIMITE_JOURNAL_DEFAUT = 100;
+/** Messages de restaurer_article. */
+export const MESSAGE_JOURNAL_INTROUVABLE = 'Cette ligne du journal est introuvable.';
+export const MESSAGE_RESTAURER_TABLE = 'Seule une fiche d’article se restaure pour l’instant (pas une famille, ni la composition d’un ouvrage, ni un lien vers un article interne).';
+export const MESSAGE_RESTAURER_CREATION = 'Une création se défait en désactivant l’article (activer_article_vente, actif: false).';
+export const MESSAGE_RESTAURER_SANS_AVANT = 'Cette ligne du journal n’a pas d’état d’avant : rien à restaurer.';
+export const MESSAGE_RESTAURER_DEJA = 'L’article est déjà dans l’état d’avant cette opération : rien à restaurer.';
+export const MESSAGE_RESTAURER_CONFLIT = 'L’article a changé depuis cette opération : rien n’a été restauré. Relis-le ; pour restaurer quand même, redemande avec forcer.';
+export const MESSAGE_RESTAURER_PRIX_FORCE = 'Le prix de vente forcé ne peut pas encore être restauré dans la base : rien n’a été restauré.';
+/** Champs comparés pour restaurer une fiche : les champs écrivables, actif et le prix forcé (refusé s'il diffère). Jamais modifie_le, cree_*, par_ou, *_normalise. */
+export const COLONNES_RESTAURATION = Object.freeze([...Object.values(CHAMPS_ARTICLE_ECRIVABLES), 'actif', 'prix_vente_force']);
+const COLONNES_NUMERIQUES = ['prix_achat', 'taux_tva', 'marge', 'prix_vente_force'];
 
 export const LIMITE_ARTICLES = 500;
 export const LIMITE_ARTICLES_DEFAUT = 100;
@@ -429,6 +465,44 @@ const vide = (v) => v === undefined || v === null || (typeof v === 'string' && !
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const refus = (erreurs, code) => ({ ok: false, ...(code ? { code } : {}), erreurs });
 const estUuid = (v) => typeof v === 'string' && UUID.test(v);
+
+// ———————————————————— journal du catalogue : fonctions pures (limite 9)
+/** Date de la base (Date de `pg`, ou texte ISO de to_jsonb, à la microseconde) → ISO à la milliseconde, ou null. */
+export function isoMs(v) {
+  if (v instanceof Date) return Number.isFinite(v.getTime()) ? v.toISOString() : null;
+  if (typeof v !== 'string' || !v.trim()) return null;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
+/** Copie avant / après d'une ligne du journal → seulement les clés de la liste blanche de sa table (null si absente ou mal formée). */
+export function copieJournalFiltree(table, copie) {
+  const cles = CLES_JOURNAL_PAR_TABLE[table];
+  if (!cles || !objetSimple(copie)) return null;
+  return Object.fromEntries(cles.filter((c) => Object.hasOwn(copie, c)).map((c) => [camel(c), copie[c]]));
+}
+/** Ligne de journal_modifications → ligne rendue (aucune ligne d'une autre table : null). L'identifiant (bigint) est rendu en texte. */
+export function ligneJournalRendue(l) {
+  if (!l || !TABLES_JOURNAL_CATALOGUE.includes(l.table_nom)) return null;
+  return {
+    id: String(l.id), table: l.table_nom, enregistrementId: l.enregistrement_id ?? null, action: l.action, qui: l.qui ?? '', parOu: l.par_ou ?? null,
+    quand: isoMs(l.quand), avant: copieJournalFiltree(l.table_nom, l.avant), apres: copieJournalFiltree(l.table_nom, l.apres),
+  };
+}
+/**
+ * Une fiche d'article (ligne lue par `pg`, ou copie to_jsonb du journal) → les champs comparés pour la restaurer, sous UNE même forme :
+ * nombres (numeric de `pg` en texte « 100.00 », jsonb en nombre) → nombre ; texte vide → null ; actif → booléen. Jamais modifie_le, cree_*, par_ou, *_normalise.
+ */
+export function etatPourRestaurer(ligne) {
+  const sortie = {};
+  for (const c of COLONNES_RESTAURATION) {
+    const v = ligne?.[c];
+    if (c === 'actif') sortie[c] = v !== false;
+    else if (COLONNES_NUMERIQUES.includes(c)) sortie[c] = nombreOuNull(v);
+    else sortie[c] = vide(v) ? null : v;
+  }
+  return sortie;
+}
+const memesEtats = (a, b) => COLONNES_RESTAURATION.every((c) => a[c] === b[c]);
 
 /** Adresse de la page produit : http:// ou https://, sans espace, 2000 caractères au plus (la contrainte de 014, plus une lecture par URL). Message ou null. */
 export function erreurUrlSource(v) {
@@ -840,6 +914,26 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     return { ligne, code: 'code' in s ? tout.code : courant.code };
   }
 
+  /**
+   * Contrôles d'une modification d'article, SANS écrire (validation de 0.1.0, unités, gardes de l'assistant, liens actifs) : { p } ou { refus }.
+   * Partagés par modifier_article et par l'aperçu de restaurer_article (limite 9 : un aperçu ne dit jamais « OK » pour une écriture qui sera refusée).
+   */
+  async function controlerModificationArticle(lire, ecr, courant, patch, ctx) {
+    const familles = await lireFamilles(lire);
+    const p = await preparerArticle(ecr, familles, patch, courant, lire);
+    if (p.erreurs) return { refus: refus(p.erreurs) };
+    // Fable (PR 3c-2) : un assistant ne transforme pas un article en ouvrage (sans retour, prix d'achat effacé) ; il peut modifier un ouvrage existant.
+    if (estVoieAssistant(ctx.voie) && p.ligne.type === TYPE_COMPOSE && courant.type !== TYPE_COMPOSE) {
+      return { refus: refus({ ['familleId' in patch ? 'familleId' : 'type']: MESSAGE_COMPOSE_ECRAN }) };
+    }
+    // PR 5-2 : un article qui a des liens actifs ne devient ni texte ni ouvrage (refus, rien n'est écrit). Aucune lecture de plus quand le type ne change pas.
+    if ('type' in p.ligne && SANS_PRIX_REEL.includes(p.ligne.type) && p.ligne.type !== courant.type) {
+      const lie = (await lire('articles_vente_references', { colonnes: ['id'], filtres: [['article_vente_id', `eq.${courant.id}`], ['actif', 'is.true']], tri: ['id'], limite: 1 })).lignes.length > 0;
+      if (lie) return { refus: refus({ ['familleId' in patch ? 'familleId' : 'type']: MESSAGE_ARTICLE_LIE }) };
+    }
+    return { p };
+  }
+
   /** Mise à jour d'une ligne avec la garde « modifié entre-temps » ; 0 ligne : relue → conflit ou introuvable. */
   async function modifierAvecGarde(lire, ecr, table, id, attendu, corps, colonnes, cle) {
     const ligne = await ecr.modifier(table, id, attendu, corps, [...colonnes]);
@@ -895,6 +989,12 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       const e = controlerSaisieArticle(d.patch);
       if (Object.keys(e).length) return refus(e);
     }
+    if (action === 'restaurer_article') {
+      const id = typeof d.journalId === 'number' && Number.isSafeInteger(d.journalId) && d.journalId > 0 ? String(d.journalId) : d.journalId;
+      if (typeof id !== 'string' || !/^[1-9]\d{0,18}$/.test(id)) return refus({ journalId: MESSAGE_JOURNAL_INTROUVABLE }, 'introuvable');
+      d.journalId = id;
+      for (const k of ['apercu', 'forcer']) if (d[k] !== undefined && typeof d[k] !== 'boolean') return refus({ [k]: `${k} vaut true ou false.` });
+    }
     if (action === 'creer_famille') {
       if (!vide(d.parentId) && !estUuid(d.parentId)) return refus({ parentId: MESSAGE_PARENT_INTROUVABLE });
       const t = controlerTypeFamille(d.type, d.parentId);
@@ -923,20 +1023,10 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     async modifier_article(lire, ecr, d, ctx) {
       const courant = await lireArticle(lire, d.id);
       if (!courant) return refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
-      const familles = await lireFamilles(lire);
-      const p = await preparerArticle(ecr, familles, d.patch, courant, lire);
-      if (p.erreurs) return refus(p.erreurs);
-      // Fable (PR 3c-2) : un assistant ne transforme pas un article en ouvrage (sans retour, prix d'achat effacé) ; il peut modifier un ouvrage existant.
-      if (estVoieAssistant(ctx.voie) && p.ligne.type === TYPE_COMPOSE && courant.type !== TYPE_COMPOSE) {
-        return refus({ ['familleId' in d.patch ? 'familleId' : 'type']: MESSAGE_COMPOSE_ECRAN });
-      }
-      // PR 5-2 : un article qui a des liens actifs ne devient ni texte ni ouvrage (refus, rien n'est écrit). Aucune lecture de plus quand le type ne change pas.
-      if ('type' in p.ligne && SANS_PRIX_REEL.includes(p.ligne.type) && p.ligne.type !== courant.type) {
-        const lie = (await lire('articles_vente_references', { colonnes: ['id'], filtres: [['article_vente_id', `eq.${d.id}`], ['actif', 'is.true']], tri: ['id'], limite: 1 })).lignes.length > 0;
-        if (lie) return refus({ ['familleId' in d.patch ? 'familleId' : 'type']: MESSAGE_ARTICLE_LIE });
-      }
-      ctx.code = p.code;
-      return modifierAvecGarde(lire, ecr, 'articles_vente', d.id, d.attendu, p.ligne, COLONNES_ARTICLE, 'article');
+      const c = await controlerModificationArticle(lire, ecr, courant, d.patch, ctx);
+      if (c.refus) return c.refus;
+      ctx.code = c.p.code;
+      return modifierAvecGarde(lire, ecr, 'articles_vente', d.id, d.attendu, c.p.ligne, COLONNES_ARTICLE, 'article');
     },
     async activer_article(lire, ecr, d, ctx) {
       const courant = await lireArticle(lire, d.id);
@@ -1102,7 +1192,101 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       });
       return { ok: true, liens, total: r.total };
     },
+    lire_journal_catalogue: (lire, ecr, d) => lireJournalCatalogue(lire, d),
+    restaurer_article: (lire, ecr, d, ctx) => restaurerArticle(lire, ecr, d, ctx),
   };
+
+  // ———————————————————— journal du catalogue (limite 9 du mode SQL, 30/11/2026)
+
+  /**
+   * Une page du journal du catalogue, de la plus récente à la plus ancienne (tri par `quand` puis `id`). Seulement les quatre tables du catalogue
+   * (filtre dans la requête ET contrôle de chaque ligne rendue) ; l'espace vient du secret (sécurité par ligne), jamais de la demande.
+   * Une écriture (un appel à la porte = une transaction = un même `quand`) n'est JAMAIS coupée entre deux pages : la dernière milliseconde de la page est relue
+   * en entier, et la page suivante commence avant elle (`avant` = cette milliseconde, ISO). `articleId` : seulement les lignes de la fiche de cet article.
+   */
+  async function lireJournalCatalogue(lire, d) {
+    const limite = d.limite === undefined ? LIMITE_JOURNAL_DEFAUT : d.limite;
+    if (!Number.isInteger(limite) || limite < 1 || limite > LIMITE_JOURNAL) return refus({ limite: `La limite est un entier entre 1 et ${LIMITE_JOURNAL}.` });
+    if (d.avant !== undefined && d.avant !== null && !borneAttendu(d.avant)) return refus({ avant: 'Le curseur « avant » est la date rendue par la page précédente.' });
+    if (!vide(d.articleId) && !estUuid(d.articleId)) return refus({ articleId: MESSAGES_CONFLIT.articles_vente.introuvable });
+    const base = vide(d.articleId)
+      ? [['table_nom', `in.(${TABLES_JOURNAL_CATALOGUE.join(',')})`]]
+      : [['table_nom', 'eq.articles_vente'], ['enregistrement_id', `eq.${d.articleId}`]];
+    const filtres = d.avant ? [...base, ['quand', `lt.${d.avant}`]] : base;
+    const tri = ['quand.desc', 'id.desc'];
+    const page = (await lire('journal_modifications', { colonnes: [...COLONNES_JOURNAL], filtres, tri, limite })).lignes;
+    let lignes = page;
+    let suivant = null;
+    if (page.length === limite) {
+      // Page pleine : la dernière milliseconde est relue en entier (une écriture n'est jamais coupée), la page suivante commencera avant elle.
+      suivant = isoMs(page.at(-1).quand);
+      const borne = borneAttendu(suivant);
+      if (!suivant || !borne) throw new ErreurDevisBase('base', MESSAGE_SOUCI);
+      // Relue par lots de LIMITE_MAX (boucle par décalage, comme lireParLots) : une transaction en masse (migration) peut écrire plus de 1 000 lignes dans la même milliseconde.
+      const derniere = [];
+      for (let decalage = 0; ; decalage += LIMITE_MAX) {
+        const r = await lire('journal_modifications', { colonnes: [...COLONNES_JOURNAL], filtres: [...base, ['quand', `gte.${suivant}`], ['quand', `lt.${borne}`]], tri, limite: LIMITE_MAX, decalage });
+        derniere.push(...r.lignes);
+        if (r.lignes.length < LIMITE_MAX) break;
+      }
+      lignes = [...page.filter((l) => isoMs(l.quand) !== suivant), ...derniere];
+    }
+    return { ok: true, lignes: lignes.map(ligneJournalRendue).filter(Boolean), fini: suivant === null, avant: suivant };
+  }
+
+  /**
+   * Remet une fiche d'article dans son état d'AVANT une ligne du journal (`journalId`). Aperçu par défaut (rien n'est écrit, transaction en lecture seule) ;
+   * `apercu: false` écrit. Même règle que restaurer_depuis_audit (coeur/restaurer.js) : un article qui a changé depuis l'opération n'est pas touché (`conflit`),
+   * sauf avec `forcer` (même pouvoir que modifier_article). Seule une fiche d'articles_vente ; jamais une création (on désactive), ni le prix de vente forcé
+   * (porte manquante), ni la composition. Écrit par le MÊME chemin que modifier_article puis activer_article (validation de 0.1.0, garde « modifié entre-temps »,
+   * gardes de l'assistant), dans UNE transaction : si la seconde écriture est refusée, la première est annulée. La restauration laisse sa propre ligne de journal.
+   */
+  async function restaurerArticle(lire, ecr, d, ctx) {
+    const l = (await lire('journal_modifications', { colonnes: [...COLONNES_JOURNAL], filtres: [['id', `eq.${d.journalId}`]], tri: ['id'], limite: 1 })).lignes[0];
+    if (!l) return refus({ general: MESSAGE_JOURNAL_INTROUVABLE }, 'introuvable');
+    if (l.table_nom !== 'articles_vente') return refus({ general: MESSAGE_RESTAURER_TABLE });
+    if (l.action === 'insert') return refus({ general: MESSAGE_RESTAURER_CREATION });
+    if (!objetSimple(l.avant)) return refus({ general: MESSAGE_RESTAURER_SANS_AVANT });
+    const courant = estUuid(l.enregistrement_id) ? await lireArticle(lire, l.enregistrement_id) : null;
+    if (!courant) return refus({ general: MESSAGES_CONFLIT.articles_vente.introuvable }, 'introuvable');
+    const actuel = etatPourRestaurer(courant);
+    const avant = etatPourRestaurer(l.avant);
+    const apres = etatPourRestaurer(objetSimple(l.apres) ? l.apres : {});
+    if (memesEtats(actuel, avant)) return refus({ general: MESSAGE_RESTAURER_DEJA }, 'deja');
+    const change = !memesEtats(actuel, apres);
+    if (change && d.forcer !== true) return refus({ general: MESSAGE_RESTAURER_CONFLIT }, 'conflit');
+    if (actuel.prix_vente_force !== avant.prix_vente_force) return refus({ general: MESSAGE_RESTAURER_PRIX_FORCE });
+    const patch = {};
+    for (const [cle, col] of Object.entries(CHAMPS_ARTICLE_ECRIVABLES)) if (actuel[col] !== avant[col]) patch[cle] = avant[col];
+    const actif = actuel.actif !== avant.actif ? { actif: avant.actif } : {};
+    const resume = { journalId: String(l.id), articleId: courant.id, patch, ...actif, forcer: change };
+    if (d.apercu !== false) {
+      // L'aperçu passe les MÊMES contrôles que l'écriture (lecture seule) : il ne dit jamais « OK » pour une restauration qui sera refusée.
+      if (Object.keys(patch).length) {
+        const e = controlerSaisieArticle(patch);
+        if (Object.keys(e).length) return refus(e);
+        const c = await controlerModificationArticle(lire, ecr, courant, patch, ctx);
+        if (c.refus) return c.refus;
+      }
+      return { ok: true, apercu: true, ...resume };
+    }
+    let attendu = isoMs(courant.modifie_le);
+    let rendu = null;
+    if (Object.keys(patch).length) {
+      const e = controlerSaisieArticle(patch);
+      if (Object.keys(e).length) return refus(e);
+      const r = await ACTIONS.modifier_article(lire, ecr, { id: courant.id, patch, attendu }, ctx);
+      if (!r.ok) return r; // rien n'est encore écrit
+      rendu = r.article;
+      attendu = isoMs(r.article?.modifieLe);
+    }
+    if ('actif' in actif) {
+      const r = await ACTIONS.activer_article(lire, ecr, { id: courant.id, actif: actif.actif, attendu }, ctx);
+      if (!r.ok) { if (rendu) throw new RefusAnnule(r); return r; } // la première écriture est annulée avec la transaction
+      rendu = r.article;
+    }
+    return { ok: true, apercu: false, ...resume, article: rendu, ecrit: 'articles' };
+  }
 
   /** Quantité saisie (nombre, ou texte français « 2,5 ») : `{ quantite }` ou `{ erreur }` (phrases d'erreursOuvrage de 0.1.0 ; trop grande : mot proposé). */
   function lireQuantiteComposant(brute, composantId, libelle) {
@@ -1230,7 +1414,8 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     try { config = await configuration(); } catch (e) { echouer(e); }
     // Mentions posées par baseAccorderAcces (comme la porte navigateur) : sans elles, ce compte n'a pas la base de CET espace.
     if (appelant.voie === 'navigateur' && (appelant.mentions?.role !== 'authenticated' || appelant.mentions?.espace_base !== config.espace)) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
-    const lecture = ACTIONS_LECTURE.includes(action);
+    // Limite 9 : l'aperçu d'une restauration (défaut) est une LECTURE (transaction en lecture seule, aucun plafond d'écriture consommé).
+    const lecture = ACTIONS_LECTURE.includes(action) || (action === 'restaurer_article' && d.apercu !== false);
     if (droitsDe(email)[lecture ? 'lire' : 'ecrire'] !== true) echouer(new ErreurDevisBase('acces_refuse', MESSAGE_ACCES_REFUSE));
     const avant = controlerDemande(action, d);
     if (avant) { noter('refus', avant.code ?? 'saisie'); return avant; }

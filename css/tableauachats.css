@@ -74,8 +74,28 @@
 .page-tableauachats .ta-badge-valide { background: color-mix(in srgb, var(--succes) 28%, var(--panneau)); color: var(--texte); }
 .page-tableauachats .ta-badge-auto { background: color-mix(in srgb, var(--attention) 34%, var(--panneau)); color: var(--texte); border: 1px dashed var(--attention); }
 .page-tableauachats .ta-badge-signal { background: var(--survol); color: var(--texte); border: 1px solid var(--bordure); }
-.page-tableauachats .ta-prix-detail { grid-column: 1 / -1; display: grid; scroll-margin-top: var(--esp-9); min-width: 0; }
-.page-tableauachats .ta-prix-detail:empty { display: none; }
+/* D16 (30/11/2026) : le tableau des groupes à gauche, la liste des articles et la courbe à droite ; sur téléphone, l'un sous l'autre. */
+.page-tableauachats .ta-prix-corps { display: grid; grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.6fr); gap: var(--esp-7); align-items: start; min-width: 0; }
+.page-tableauachats .ta-prix-table { min-width: 0; }
+.page-tableauachats .ta-prix-detail { display: grid; scroll-margin-top: var(--esp-9); min-width: 0; }
+.page-tableauachats .ta-prix-choisir { margin: 0; padding: var(--esp-6); border: 1px dashed var(--bordure); border-radius: var(--rayon); }
+.page-tableauachats .ta-prix-panneau { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; padding: var(--esp-5) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); }
+.page-tableauachats .ta-prix-panneau-titre { margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); overflow-wrap: anywhere; }
+.page-tableauachats .ta-prix-panneau-corps { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--esp-6); align-items: start; min-width: 0; }
+.page-tableauachats .ta-prix-panneau-liste { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
+.page-tableauachats .ta-prix-panneau-liste .ta-sous { margin: 0; }
+.page-tableauachats .ta-prix-cartes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
+.page-tableauachats .ta-prix-carte { display: flex; flex-direction: column; gap: var(--esp-2); padding: var(--esp-3) var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); min-width: 0; }
+.page-tableauachats .ta-prix-carte-tete { cursor: pointer; }
+.page-tableauachats .ta-prix-carte-tete input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-trait); flex: none; }
+.page-tableauachats .ta-prix-carte .cg-ref { padding-left: calc(18px + var(--esp-3)); }
+.page-tableauachats .ta-prix-carte.cg-cache { background: var(--fond); }
+.page-tableauachats .ta-prix-carte.cg-cache .cg-fournisseur { color: var(--texte2); }
+.page-tableauachats .ta-prix-carte .ta-badges:empty { display: none; }
+.page-tableauachats .ta-prix-dessous-zone { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
+.page-tableauachats .ta-prix-dessous-zone:empty { display: none; }
+.page-tableauachats .ta-prix-dessous { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
+@media (max-width: 1100px) { .page-tableauachats .ta-prix-corps, .page-tableauachats .ta-prix-panneau-corps { grid-template-columns: minmax(0, 1fr); } }
 .page-tableauachats .ta-prix-pont { margin: 0; padding: var(--esp-4) var(--esp-6); border: 1px dashed var(--attention); border-radius: var(--rayon); background: color-mix(in srgb, var(--attention) 12%, var(--panneau)); color: var(--texte); }
 .page-tableauachats .ta-fourn-detail, .page-tableauachats .ta-lignes-groupes { grid-column: 1 / -1; min-width: 0; gap: var(--esp-6); grid-template-columns: minmax(0, 1fr); }
 .page-tableauachats .ta-lignes-groupes:empty { display: none; }

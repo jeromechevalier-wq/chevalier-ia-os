@@ -28,3 +28,24 @@
 .bloc-bouton-grise { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--esp-1); }
 /* Fable PR 831 : le lien vers le formulaire d'avant (fournisseur sans SIREN), discret, souligné, au clavier comme un bouton. */
 .fenetre-fournisseur .lien-sans-siren { background: none; border: 0; padding: 0; color: var(--accent-trait); text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }
+
+/* D16 (30/11/2026) : courbe des prix d'un groupe en base 100 et carte d'un article (fenêtre « Groupe » des Articles et Statistiques > Prix et hausses).
+   Pastille de couleur + lettre (jamais la couleur seule), chiffres en 4 colonnes, état de la courbe (chargement, erreur, vide). */
+.cg-tete { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-2) var(--esp-3); min-width: 0; }
+.cg-pastille { inline-size: 10px; block-size: 10px; border-radius: 50%; flex: none; }
+.cg-lettre { flex: none; font-size: var(--fs-petit); font-weight: var(--poids-moyen); line-height: 1.5; padding: 0 var(--esp-2); border-radius: var(--rayon-petit); background: var(--survol); color: var(--texte); }
+.cg-fournisseur { font-weight: var(--poids-moyen); min-width: 0; overflow-wrap: anywhere; }
+.cg-ref { display: block; color: var(--texte2); font-size: var(--fs-petit); overflow-wrap: anywhere; }
+.cg-chiffres { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--esp-2); color: var(--texte2); font-size: var(--fs-petit); }
+.cg-chiffre { min-width: 0; }
+.cg-chiffre b { display: block; color: var(--texte); font-weight: var(--poids-moyen); font-size: var(--fs-menu); font-variant-numeric: tabular-nums; }
+.cg-montant, .cg-unite { white-space: nowrap; }
+.cg-detail { display: block; color: var(--texte2); font-size: var(--fs-petit); white-space: nowrap; }
+.cg-courbe { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
+.cg-titre-section { display: block; }
+.cg-courbe-corps { min-width: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
+.cg-courbe-corps .ta-graphique { width: 100%; min-width: 0; }
+.cg-etat { display: flex; align-items: center; gap: var(--esp-3); margin: 0; padding: var(--esp-6) 0; }
+.cg-note { margin: 0; }
+.cg-courbe-corps .bouton { align-self: flex-start; }
+.cg-courbe[hidden] { display: none; }

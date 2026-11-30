@@ -13,6 +13,8 @@ import {
   ACTIONS_COMPOSITION, MESSAGE_COMPOSE_ECRAN, // RefusAnnule, DETAILS_P0001 et CONTRAINTES_* : importés plus bas (PR 5-2)
   CLES_DEMANDE, SQL_TRGM_PRESENT, SQL_SEUIL_TRGM, SQL_RECHERCHE_TRGM, SQL_RECHERCHE_MOTS, SEUIL_RESSEMBLANCE, LOT_PRETRI, LIMITE_RECHERCHE_ARTICLES, motifMot, motsRecherche,
   VOIES_ASSISTANT, estVoieAssistant, MESSAGE_ACCES_REFUSE, ACTIONS_ASSISTANT,
+  TABLES_JOURNAL_CATALOGUE, COLONNES_JOURNAL, CLES_JOURNAL_PAR_TABLE, LIMITE_JOURNAL, MESSAGE_JOURNAL_INTROUVABLE, MESSAGE_RESTAURER_TABLE, MESSAGE_RESTAURER_CREATION,
+  MESSAGE_RESTAURER_SANS_AVANT, MESSAGE_RESTAURER_DEJA, MESSAGE_RESTAURER_CONFLIT, MESSAGE_RESTAURER_PRIX_FORCE, etatPourRestaurer, ligneJournalRendue,
 } from '../functions/src/base/devis-base.js';
 import { creerAppelDevisBase, devisBaseAllume, ligneDeJournalDevisBase, MESSAGE_ETEINT } from '../functions/src/devisbase-appel.js';
 import { validerConfiguration, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
@@ -44,7 +46,9 @@ const COLS_DETAIL = ['article_vente_id:uuid', 'lien_id:uuid', 'article_reference
   'facture_id:uuid', 'date_prix:date', 'fournisseur_id:uuid', 'fournisseur:text', 'etablissement_id:uuid', 'nom_agence:text', 'article_fournisseur_id:uuid', 'reference_fournisseur:text',
   'designation_fournisseur:text', 'montant_ht:numeric', 'prix_unite_reference:numeric', 'quantite_unite_vente:numeric', 'prix_unite_vente:numeric'];
 const COLS_COMPOSANTS = ['id:uuid', 'article_compose_id:uuid', 'composant_id:uuid', 'quantite:numeric', 'ordre:integer', 'actif:boolean', ...SOCLE]; // PR 3c-2 (015)
-const RELATIONS = [...rel('articles_vente', COLS_ARTICLES), ...rel('familles_articles', COLS_FAMILLES), ...rel('articles_vente_composants', COLS_COMPOSANTS), ...rel('factures', ['id:uuid', 'numero:text']),
+// Limite 9 : le journal (001_socle.sql + colonnes du socle), lu seulement.
+const COLS_JOURNAL = ['id:bigint', 'table_nom:text', 'enregistrement_id:uuid', 'action:text', 'qui:text', 'qui_id:uuid', 'quand:timestamp with time zone', 'avant:jsonb', 'apres:jsonb', ...SOCLE];
+const RELATIONS = [...rel('journal_modifications', COLS_JOURNAL), ...rel('articles_vente', COLS_ARTICLES), ...rel('familles_articles', COLS_FAMILLES), ...rel('articles_vente_composants', COLS_COMPOSANTS), ...rel('factures', ['id:uuid', 'numero:text']),
   ...rel('articles_reference', COLS_REFERENCES), ...rel('articles_vente_references', COLS_LIENS), ...rel('v_prix_achat_article_vente', COLS_RESUME), ...rel('v_prix_achat_article_vente_lignes', COLS_DETAIL)];
 const FONCTIONS = [
   { nom: 'liste_unites_vente', ensemble: false, composite: false, vide: false, noms: [], modes: [], types: [] },
@@ -81,10 +85,10 @@ const rechercheParDefaut = (sql, valeurs, tables) => tables.articles_vente
   .slice(0, valeurs[3])
   .map((l) => ({ ...Object.fromEntries(COLONNES_ARTICLE.map((c) => [c, l[c] ?? null])), ressemblance: 0.5, code_exact: false }));
 function fausseBase({ familles = famillesDepart(), articles = [], composants = [], relations = RELATIONS, erreur = () => null, horloge = () => '2026-11-28T10:05:00.456Z', trgm = true, recherche = rechercheParDefaut,
-  references = [], liens = [], resumes = [], detail = [] } = {}) { // PR 5-2 : quatre relations de plus, vides par défaut ; le faux `pg` ne trie pas
+  references = [], liens = [], resumes = [], detail = [], lignesJournal = [] } = {}) { // limite 9 : lignesJournal (déjà triées du plus récent au plus ancien) // PR 5-2 : quatre relations de plus, vides par défaut ; le faux `pg` ne trie pas
   const journal = [];
   const liberes = [];
-  const tables = { familles_articles: familles, articles_vente: articles, articles_vente_composants: composants, articles_reference: references, articles_vente_references: liens, v_prix_achat_article_vente: resumes, v_prix_achat_article_vente_lignes: detail };
+  const tables = { familles_articles: familles, articles_vente: articles, articles_vente_composants: composants, articles_reference: references, articles_vente_references: liens, v_prix_achat_article_vente: resumes, v_prix_achat_article_vente_lignes: detail, journal_modifications: lignesJournal };
   let n = 100;
   const lireWhere = (sql, valeurs) => {
     const conds = [];
@@ -429,13 +433,13 @@ describe('S3 transaction', () => {
 describe('S4 listes fermées', () => {
   test('S4.1 listes figées (deepEqual)', () => {
     // PR 5-2 : + articles internes (lus seulement), le lien (lu et écrit), les deux vues du prix réel (lues seulement).
-    assert.deepEqual(LECTURES_DEVISBASE, ['articles_vente', 'familles_articles', 'articles_vente_composants', 'articles_reference', 'articles_vente_references', 'v_prix_achat_article_vente', 'v_prix_achat_article_vente_lignes']); // PR 3c-2 : articles_vente_composants
+    assert.deepEqual(LECTURES_DEVISBASE, ['articles_vente', 'familles_articles', 'articles_vente_composants', 'articles_reference', 'articles_vente_references', 'v_prix_achat_article_vente', 'v_prix_achat_article_vente_lignes', 'journal_modifications']); // PR 3c-2 : articles_vente_composants ; limite 9 : le journal, lu seulement
     assert.deepEqual(ECRITURES_DEVISBASE, ['articles_vente', 'familles_articles', 'articles_vente_composants', 'articles_vente_references']);
     assert.deepEqual(RPC_DEVISBASE, ['liste_unites_vente', 'normaliser_unite_vente']);
     assert.deepEqual(VOIES_DEVISBASE, ['navigateur', 'assistant', 'assistant_claude', 'assistant_chatgpt']); // PR 4 : deux voies d'assistant nommées
     assert.deepEqual(ACTIONS_DEVISBASE, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'creer_famille', 'renommer_famille', 'activer_famille', 'lister_unites', 'poser_familles_depart', 'rechercher_articles', 'interpreter_phrase',
       'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens',
-      'lire_ouvrage', 'ajouter_composant', 'modifier_composant', 'retirer_composant']); // PR 3b-1 : poser_familles_depart ; PR 4 : les deux recherches ; PR 5-2 : les six actions du prix réel ; PR 3c-2 : les quatre des ouvrages, à la fin
+      'lire_ouvrage', 'ajouter_composant', 'modifier_composant', 'retirer_composant', 'lire_journal_catalogue', 'restaurer_article']); // PR 3b-1 : poser_familles_depart ; PR 4 : les deux recherches ; PR 5-2 : les six actions du prix réel ; PR 3c-2 : les quatre des ouvrages ; limite 9 : le journal et la restauration, à la fin
     assert.deepEqual(COLONNES_ARTICLE, ['id', 'libelle', 'unite', 'prix_achat', 'code', 'taux_tva', 'type', 'prix_vente_force', 'marge', 'reference', 'marque', 'famille_id', 'url_source', 'actif', 'cree_le', 'modifie_le']);
     assert.deepEqual(COLONNES_FAMILLE, ['id', 'nom', 'parent_id', 'type', 'cle_depart', 'actif', 'modifie_le']);
     assert.deepEqual(COLONNES_JAMAIS_RENDUES, ['espace_id', 'cree_par', 'modifie_par', 'par_ou', 'archive_le', 'archive_par', 'libelle_normalise', 'code_normalise', 'nom_normalise']);
@@ -446,7 +450,7 @@ describe('S4 listes fermées', () => {
   });
   test('S4.2 le lecteur refuse factures et toute table hors liste', async () => {
     const lire = lecteurDevisBase({ interroger: async () => ({ rows: [] }) }, { relations: new Map(), fonctions: new Map() });
-    for (const t of ['factures', 'journal_modifications', 'tickets_n8n']) await rejette(lire(t, { colonnes: ['id'], tri: ['id'] }), 'demande_invalide');
+    for (const t of ['factures', 'tickets_n8n', 'favoris_os']) await rejette(lire(t, { colonnes: ['id'], tri: ['id'] }), 'demande_invalide'); // limite 9 : journal_modifications est LU (jamais écrit : 9-11)
   });
   test('S4.3 voie n8n (ou inconnue) refusée avant d\'ouvrir la base ; action inconnue → invalid-argument ; aucune action « supprimer »', async () => {
     const { base, executer } = service();
@@ -1527,7 +1531,7 @@ describe('M2 par où des voies d\'assistant', () => {
 
 describe('M3 listes et SQL constants', () => {
   test('M3.1 listes figées (deepEqual)', () => {
-    assert.deepEqual(ACTIONS_LECTURE, ['lister_articles', 'lire_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase', 'lister_references', 'lire_prix_reel', 'lister_liens', 'lire_ouvrage']); // fusion avec la PR 5-2 : ses trois lectures ; PR 3c-2 : lire_ouvrage
+    assert.deepEqual(ACTIONS_LECTURE, ['lister_articles', 'lire_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase', 'lister_references', 'lire_prix_reel', 'lister_liens', 'lire_ouvrage', 'lire_journal_catalogue']); // fusion avec la PR 5-2 : ses trois lectures ; PR 3c-2 : lire_ouvrage ; limite 9 : le journal
     assert.deepEqual(CLES_DEMANDE.rechercher_articles, ['texte', 'familleId', 'type', 'limite']);
     assert.deepEqual(CLES_DEMANDE.interpreter_phrase, ['phrase', 'familleId', 'type', 'limite']);
     assert.ok(Object.isFrozen(ACTIONS_LECTURE) && Object.isFrozen(VOIES_DEVISBASE) && Object.isFrozen(CLES_DEMANDE));
@@ -1535,7 +1539,7 @@ describe('M3 listes et SQL constants', () => {
     assert.equal(LOT_PRETRI, 50);
     assert.equal(LIMITE_RECHERCHE_ARTICLES, 50);
     assert.deepEqual(ACTIONS_ASSISTANT, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase',
-      'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens']); // PR 5-3 : + les 6 actions du prix réel
+      'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens', 'lire_journal_catalogue', 'restaurer_article']); // PR 5-3 : + les 6 actions du prix réel ; limite 9 : + le journal et la restauration (profil complet)
     assert.ok(Object.isFrozen(ACTIONS_ASSISTANT));
   });
   test('M3.2 SQL_TRGM_PRESENT, SQL_RECHERCHE_TRGM, SQL_RECHERCHE_MOTS (et le seuil) : lecture seule, figés, paramètres $n, seulement articles_vente et pg_extension', () => {
@@ -2110,9 +2114,9 @@ describe('S21 prix réels (PR 5-2)', () => {
   };
   const parOuDe = (b) => { const j = b.journal.find((x) => x.sql.startsWith('select set_config')); assert.ok(j, 'set_config posé'); return j.valeurs[4]; };
 
-  test('L1.1 ACTIONS_ASSISTANT : exactement les 15 actions, gelée, incluse dans ACTIONS_DEVISBASE, aucune action de familles', () => {
+  test('L1.1 ACTIONS_ASSISTANT : exactement les 17 actions (limite 9 : + journal et restauration), gelée, incluse dans ACTIONS_DEVISBASE, aucune action de familles', () => {
     assert.deepEqual(ACTIONS_ASSISTANT, ['lister_articles', 'lire_article', 'creer_article', 'modifier_article', 'activer_article', 'lister_familles', 'lister_unites', 'rechercher_articles', 'interpreter_phrase',
-      'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens']);
+      'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens', 'lire_journal_catalogue', 'restaurer_article']);
     assert.ok(Object.isFrozen(ACTIONS_ASSISTANT));
     for (const a of ACTIONS_ASSISTANT) assert.ok(ACTIONS_DEVISBASE.includes(a), a);
     for (const a of FAMILLES_FERMEES) assert.ok(!ACTIONS_ASSISTANT.includes(a), a);
@@ -2217,5 +2221,258 @@ describe('A50-E1 même prix partout', () => {
     const p = await executer({ action: 'interpreter_phrase', phrase: '3 prises doubles' });
     assert.equal(p.ok, true, JSON.stringify(p));
     assert.equal(p.candidats.find((c) => c.articleId === double.id).prixVenteHT, attendu);
+  });
+});
+
+// ———————————————————— Limite 9 du mode SQL (30/11/2026) : journal du catalogue (lire_journal_catalogue) et restauration d'une fiche (restaurer_article)
+
+const Q1 = '2026-11-29T09:00:00.100Z';
+const Q2 = '2026-11-29T08:00:00.200Z';
+const Q3 = '2026-11-29T07:00:00.300Z';
+/** Une ligne de journal_modifications (copies complètes to_jsonb, avec les colonnes internes qui ne doivent jamais sortir). */
+const ligneJ = (id, champs = {}) => ({
+  id: String(id), table_nom: 'articles_vente', enregistrement_id: A1, action: 'update', qui: EMAIL, qui_id: null, quand: Q1, par_ou: 'ecran', espace_id: ESPACE, ...champs,
+});
+const copieArticle = (champs = {}) => ({ ...articleDe(A1), libelle_normalise: 'carrelage 60x60', code_normalise: 'car60', modifie_par: EMAIL, archive_le: null, ...champs });
+/** Article A1 modifié à l'écran : prix d'achat 100 → 120 (la ligne 7 du journal). */
+const scenarioPrix = ({ actuel = {}, journal = {} } = {}) => {
+  const base = fausseBase({
+    articles: [articleDe(A1, { prix_achat: '120.00', ...actuel })], // `pg` rend un numeric en texte
+    lignesJournal: [ligneJ(7, { avant: copieArticle({ prix_achat: 100 }), apres: copieArticle({ prix_achat: 120 }), ...journal })],
+  });
+  return service({ base });
+};
+
+describe('L9 journal du catalogue et restauration d\'une fiche (limite 9)', () => {
+  test('9-7 aperçu (par défaut) : le patch revient à la valeur d\'avant (prixAchat 120 → 100), rien n\'est écrit, transaction en lecture', async () => {
+    const { executer, base, signaux } = scenarioPrix();
+    const r = await executer({ action: 'restaurer_article', journalId: '7' });
+    assert.deepEqual(r, { ok: true, apercu: true, journalId: '7', articleId: A1, patch: { prixAchat: 100 }, forcer: false });
+    assert.equal(ecritures(base).length, 0);
+    assert.equal(signaux.length, 0);
+    assert.equal(base.tables.articles_vente[0].prix_achat, '120.00');
+  });
+  test('9-7 apercu: false : l\'article revient à 100 par le chemin de modifier_article (garde « modifié entre-temps »), signal « articles »', async () => {
+    const { executer, base, signaux } = scenarioPrix();
+    const r = await executer({ action: 'restaurer_article', journalId: 7, apercu: false }); // un id en nombre est accepté
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.apercu, false);
+    assert.deepEqual(r.patch, { prixAchat: 100 });
+    assert.equal(r.article.prixAchat, 100);
+    assert.equal(base.tables.articles_vente[0].prix_achat, 100);
+    const maj = ecritures(base);
+    assert.equal(maj.length, 1);
+    assert.match(maj[0], /^update public\."articles_vente"/);
+    assert.match(maj[0], /"modifie_le" >= \$\d+ and "modifie_le" < \$\d+/);
+    assert.equal(signaux.length, 1);
+  });
+  test('9-7 champs ET actif : deux écritures dans la même transaction, la seconde avec l\'attendu rendu par la première', async () => {
+    const base = fausseBase({
+      articles: [articleDe(A1, { prix_achat: '120', actif: false })],
+      lignesJournal: [ligneJ(8, { avant: copieArticle({ prix_achat: 100, actif: true }), apres: copieArticle({ prix_achat: 120, actif: false }) })],
+    });
+    const { executer } = service({ base });
+    const apercu = await executer({ action: 'restaurer_article', journalId: '8' });
+    assert.deepEqual([apercu.patch, apercu.actif], [{ prixAchat: 100 }, true]);
+    const r = await executer({ action: 'restaurer_article', journalId: '8', apercu: false });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(base.tables.articles_vente[0].prix_achat, 100);
+    assert.equal(base.tables.articles_vente[0].actif, true);
+    const maj = base.journal.filter((j) => /^update /.test(j.sql));
+    assert.equal(maj.length, 2);
+    assert.ok(maj[1].valeurs.includes('2026-11-28T10:05:00.456Z'), 'attendu de la 2e écriture = modifie_le rendu par la 1re');
+  });
+  test('9-7 même normalisation : numeric de pg en texte (« 100.00 ») et nombre du jsonb (100) sont égaux ; texte vide = null', () => {
+    assert.deepEqual(etatPourRestaurer({ prix_achat: '100.00', code: '', actif: true }), etatPourRestaurer({ prix_achat: 100, code: null }));
+  });
+  test('9-8 article changé depuis l\'opération : refus « conflit », rien d\'écrit ; avec forcer, la restauration passe', async () => {
+    const { executer, base } = scenarioPrix({ actuel: { libelle: 'Carrelage changé depuis' } });
+    const r = await executer({ action: 'restaurer_article', journalId: '7', apercu: false });
+    assert.deepEqual(r, { ok: false, code: 'conflit', erreurs: { general: MESSAGE_RESTAURER_CONFLIT } });
+    assert.equal(ecritures(base).length, 0);
+    const f = await executer({ action: 'restaurer_article', journalId: '7', apercu: false, forcer: true });
+    assert.equal(f.ok, true, JSON.stringify(f));
+    assert.equal(f.forcer, true);
+    assert.deepEqual(f.patch, { libelle: 'Carrelage 60x60', prixAchat: 100 });
+    assert.equal(base.tables.articles_vente[0].libelle, 'Carrelage 60x60');
+  });
+  test('9-8 article déjà dans l\'état d\'avant : refus « deja », rien d\'écrit', async () => {
+    const { executer, base } = scenarioPrix({ actuel: { prix_achat: '100' } });
+    const r = await executer({ action: 'restaurer_article', journalId: '7', apercu: false, forcer: true });
+    assert.deepEqual(r, { ok: false, code: 'deja', erreurs: { general: MESSAGE_RESTAURER_DEJA } });
+    assert.equal(ecritures(base).length, 0);
+  });
+  for (const table of ['familles_articles', 'articles_vente_composants', 'articles_vente_references']) {
+    test(`9-9 ligne de ${table} : refus clair, rien d'écrit`, async () => {
+      const { executer, base } = scenarioPrix({ journal: { table_nom: table } });
+      const r = await executer({ action: 'restaurer_article', journalId: '7', apercu: false });
+      assert.deepEqual(r, { ok: false, erreurs: { general: MESSAGE_RESTAURER_TABLE } });
+      assert.equal(ecritures(base).length, 0);
+    });
+  }
+  test('9-9 ligne de création : refus (on désactive l\'article), rien d\'écrit', async () => {
+    const { executer, base } = scenarioPrix({ journal: { action: 'insert', avant: null } });
+    assert.deepEqual(await executer({ action: 'restaurer_article', journalId: '7', apercu: false }), { ok: false, erreurs: { general: MESSAGE_RESTAURER_CREATION } });
+    assert.equal(ecritures(base).length, 0);
+  });
+  test('9-9 ligne sans état d\'avant : refus, rien d\'écrit', async () => {
+    const { executer, base } = scenarioPrix({ journal: { avant: null } });
+    assert.deepEqual(await executer({ action: 'restaurer_article', journalId: '7', apercu: false }), { ok: false, erreurs: { general: MESSAGE_RESTAURER_SANS_AVANT } });
+    assert.equal(ecritures(base).length, 0);
+  });
+  test('9-9 prix de vente forcé différent : refus, rien d\'écrit', async () => {
+    const { executer, base } = scenarioPrix({ actuel: { prix_vente_force: '150' }, journal: { apres: copieArticle({ prix_achat: 120, prix_vente_force: 150 }) } });
+    assert.deepEqual(await executer({ action: 'restaurer_article', journalId: '7', apercu: false }), { ok: false, erreurs: { general: MESSAGE_RESTAURER_PRIX_FORCE } });
+    assert.equal(ecritures(base).length, 0);
+  });
+  test('9-9 ligne d\'un AUTRE espace (invisible par la sécurité par ligne) ou id inconnu : « introuvable », rien d\'écrit', async () => {
+    const { executer, base } = scenarioPrix();
+    assert.deepEqual(await executer({ action: 'restaurer_article', journalId: '999', apercu: false }), { ok: false, code: 'introuvable', erreurs: { general: MESSAGE_JOURNAL_INTROUVABLE } });
+    for (const journalId of ['abc', '0', '-1', '1.5', '', null, 1.5, '12345678901234567890']) {
+      const r = await executer({ action: 'restaurer_article', journalId, apercu: false });
+      assert.equal(r.code, 'introuvable', JSON.stringify(journalId));
+    }
+    assert.equal((await executer({ action: 'restaurer_article', journalId: '7', apercu: 'non' })).ok, false);
+    assert.equal(ecritures(base).length, 0);
+  });
+  test('9-9 article disparu ou l\'enregistrement n\'est pas un uuid : « introuvable »', async () => {
+    const { executer } = scenarioPrix({ journal: { enregistrement_id: uuid(77) } });
+    assert.equal((await executer({ action: 'restaurer_article', journalId: '7' })).code, 'introuvable');
+  });
+  test('9-9 voie d\'assistant : les gardes de modifier_article restent (un article ne repasse pas en ouvrage par l\'assistant), rien d\'écrit', async () => {
+    const base = fausseBase({
+      articles: [articleDe(A1, { type: 'type01', famille_id: F1 })],
+      lignesJournal: [ligneJ(9, { avant: copieArticle({ type: 'compose', famille_id: FO }), apres: copieArticle({ type: 'type01', famille_id: F1 }) })],
+    });
+    const { executer } = service({ base });
+    const r = await executer({ action: 'restaurer_article', journalId: '9', apercu: false }, { voie: 'assistant_claude', email: EMAIL });
+    assert.equal(r.ok, false, JSON.stringify(r));
+    assert.equal(ecritures(base).length, 0);
+  });
+
+  test('9-11 listes fermées : journal_modifications lu seulement ; aucune action n\'écrit le journal ni source_devis', () => {
+    assert.ok(LECTURES_DEVISBASE.includes('journal_modifications'));
+    for (const t of ['journal_modifications', 'source_devis']) {
+      assert.ok(!ECRITURES_DEVISBASE.includes(t), t);
+      assert.ok(!LECTURES_DEVISBASE.includes('source_devis'));
+    }
+    assert.deepEqual([...TABLES_JOURNAL_CATALOGUE], ['articles_vente', 'familles_articles', 'articles_vente_composants', 'articles_vente_references']);
+    assert.deepEqual(CLES_DEMANDE.lire_journal_catalogue, ['avant', 'limite', 'articleId']);
+    assert.deepEqual(CLES_DEMANDE.restaurer_article, ['journalId', 'apercu', 'forcer']);
+    assert.ok(ACTIONS_LECTURE.includes('lire_journal_catalogue') && !ACTIONS_LECTURE.includes('restaurer_article'));
+    // Correction 3 de la relecture Fable : l'assistant lit le journal (profil complet, côté MCP) et peut restaurer une fiche.
+    assert.ok(ACTIONS_ASSISTANT.includes('lire_journal_catalogue') && ACTIONS_ASSISTANT.includes('restaurer_article'));
+    assert.ok(Object.isFrozen(TABLES_JOURNAL_CATALOGUE) && Object.isFrozen(COLONNES_JOURNAL) && Object.isFrozen(CLES_JOURNAL_PAR_TABLE));
+    assert.ok(!COLONNES_JOURNAL.includes('espace_id') && !COLONNES_JOURNAL.includes('qui_id'));
+  });
+  test('9-11 requête forgée : clé inconnue (table, filtres…) refusée avant la base ; une ligne d\'une autre table n\'est jamais rendue', async () => {
+    const autre = ligneJ(5, { table_nom: 'factures', enregistrement_id: uuid(50), avant: { numero: 'F-1' }, apres: { numero: 'F-2' } });
+    const base = fausseBase({ lignesJournal: [ligneJ(6, { avant: copieArticle(), apres: copieArticle() }), autre] });
+    const { executer } = service({ base });
+    for (const forge of [{ table: 'factures' }, { filtres: [['table_nom', 'eq.factures']] }, { tables: ['factures'] }]) {
+      const r = await executer({ action: 'lire_journal_catalogue', ...forge });
+      assert.equal(r.ok, false, JSON.stringify(forge));
+      assert.ok(Object.keys(r.erreurs).some((k) => k in forge), JSON.stringify(r.erreurs));
+    }
+    const sql = base.journal.filter((j) => j.sql.includes('journal_modifications'));
+    assert.equal(sql.length, 0);
+    // Même si la base rendait une ligne d'une autre table (le faux pg filtre `= any`, ici contourné par articleId absent : on appelle la fonction pure)
+    assert.equal(ligneJournalRendue(autre), null);
+    const r = await executer({ action: 'lire_journal_catalogue' });
+    assert.deepEqual(r.lignes.map((l) => l.id), ['6']);
+    const lu = base.journal.find((j) => j.sql.includes('journal_modifications'));
+    assert.match(lu.sql, /"table_nom" = any\(\$1\)/);
+    assert.deepEqual(lu.valeurs[0], [...TABLES_JOURNAL_CATALOGUE]);
+    assert.ok(!/"espace_id"|"qui_id"/.test(lu.sql.split(' from ')[0]), 'colonnes lues : jamais espace_id ni qui_id');
+    // La table est lue en lecture seule (transaction de lecture) : aucun insert/update.
+    assert.equal(ecritures(base).length, 0);
+  });
+  test('9-11 liste blanche des colonnes : avant / apres ne gardent que les colonnes déjà rendues par le service (jamais espace_id, *_normalise, cree_par…)', async () => {
+    const base = fausseBase({ lignesJournal: [ligneJ(6, { avant: copieArticle({ prix_achat: 100 }), apres: copieArticle({ prix_achat: 120 }) })] });
+    const r = await service({ base }).executer({ action: 'lire_journal_catalogue' });
+    const [l] = r.lignes;
+    assert.deepEqual(Object.keys(l), ['id', 'table', 'enregistrementId', 'action', 'qui', 'parOu', 'quand', 'avant', 'apres']);
+    for (const copie of [l.avant, l.apres]) {
+      for (const interdit of ['espaceId', 'espace_id', 'libelleNormalise', 'codeNormalise', 'creePar', 'modifiePar', 'parOu', 'archiveLe']) assert.ok(!(interdit in copie), interdit);
+      assert.ok(Object.keys(copie).every((k) => COLONNES_ARTICLE.map((c) => c.replace(/_(\w)/g, (_, x) => x.toUpperCase())).includes(k)), Object.keys(copie).join());
+    }
+    assert.equal(l.avant.prixAchat, 100);
+    assert.equal(l.apres.prixAchat, 120);
+    assert.equal(l.quand, Q1);
+    assert.equal(l.qui, EMAIL);
+  });
+  test('9-11 lire_journal_catalogue : articleId filtre la fiche de cet article ; limite hors bornes et curseur mal formé refusés', async () => {
+    const base = fausseBase({ lignesJournal: [ligneJ(6, { avant: copieArticle(), apres: copieArticle() }), ligneJ(5, { enregistrement_id: uuid(12), quand: Q2 }), ligneJ(4, { table_nom: 'familles_articles', enregistrement_id: F1, quand: Q3 })] });
+    const { executer } = service({ base });
+    assert.deepEqual((await executer({ action: 'lire_journal_catalogue', articleId: A1 })).lignes.map((l) => l.id), ['6']);
+    assert.deepEqual((await executer({ action: 'lire_journal_catalogue' })).lignes.map((l) => l.id), ['6', '5', '4']);
+    for (const d of [{ limite: 0 }, { limite: LIMITE_JOURNAL + 1 }, { limite: 1.5 }, { avant: 'hier' }, { avant: '2026-11-29T09:00:00Z' }, { articleId: 'pas-un-uuid' }]) {
+      assert.equal((await executer({ action: 'lire_journal_catalogue', ...d })).ok, false, JSON.stringify(d));
+    }
+  });
+  test('9-11 frontière de page : une écriture (même qui, même milliseconde) n\'est jamais coupée entre deux pages ; curseur = cette milliseconde', async () => {
+    // 5 lignes, du plus récent au plus ancien ; les lignes 3, 2 et 1 viennent d'UN même appel (même milliseconde Q2).
+    const lignes = [ligneJ(10, { quand: Q1 }), ligneJ(9, { quand: Q1, table_nom: 'familles_articles', enregistrement_id: F1 }), ligneJ(3, { quand: Q2 }), ligneJ(2, { quand: Q2, table_nom: 'articles_vente_composants' }), ligneJ(1, { quand: Q3 })];
+    const base = fausseBase({ lignesJournal: lignes });
+    const { executer } = service({ base });
+    const p1 = await executer({ action: 'lire_journal_catalogue', limite: 3 });
+    assert.deepEqual(p1.lignes.map((l) => l.id), ['10', '9', '3', '2'], 'la milliseconde Q2 est relue en entier');
+    assert.equal(p1.fini, false);
+    assert.equal(p1.avant, Q2);
+    const p2 = await executer({ action: 'lire_journal_catalogue', limite: 3, avant: p1.avant });
+    assert.deepEqual(p2.lignes.map((l) => l.id), ['1']);
+    assert.equal(p2.fini, true);
+    assert.equal(p2.avant, null);
+  });
+  test('9-11 frontière : plus de 1000 lignes dans la même milliseconde (relue par lots de 1000, rien n\'est coupé)', async () => {
+    // Fable (PR 874) : une seule relecture limitée à 1000 lignes aurait tronqué en silence une milliseconde plus grosse.
+    const meme = Array.from({ length: 2003 }, (_, k) => ligneJ(3000 - k, { quand: Q2 }));
+    const base = fausseBase({ lignesJournal: [ligneJ(5000, { quand: Q1 }), ...meme, ligneJ(1, { quand: Q3 })] });
+    const { executer } = service({ base });
+    const p1 = await executer({ action: 'lire_journal_catalogue', limite: 2 });
+    assert.equal(p1.lignes.length, 1 + 2003);
+    assert.deepEqual(new Set(p1.lignes.slice(1).map((l) => l.id)), new Set(meme.map((l) => l.id)));
+    assert.equal(p1.avant, Q2);
+    assert.equal(base.sqls().filter((x) => x.startsWith('select ') && x.includes('from public."journal_modifications"')).length, 1 + 3, 'la milliseconde Q2 est relue en 3 lots (1000, 1000, 3)');
+    const p2 = await executer({ action: 'lire_journal_catalogue', limite: 2, avant: p1.avant });
+    assert.deepEqual(p2.lignes.map((l) => l.id), ['1']);
+    assert.equal(p2.fini, true);
+  });
+  test('9-7 aperçu : mêmes contrôles que l\'écriture (lecture seule) ; un aperçu ne dit jamais OK pour une restauration qui sera refusée', async () => {
+    // Assistant : l'article ne repasse pas en ouvrage, même en aperçu.
+    const b1 = fausseBase({
+      articles: [articleDe(A1, { type: 'type01', famille_id: F1 })],
+      lignesJournal: [ligneJ(9, { avant: copieArticle({ type: 'compose', famille_id: FO }), apres: copieArticle({ type: 'type01', famille_id: F1 }) })],
+    });
+    const r1 = await service({ base: b1 }).executer({ action: 'restaurer_article', journalId: '9' }, { voie: 'assistant_claude', email: EMAIL });
+    assert.deepEqual(r1, { ok: false, erreurs: { familleId: MESSAGE_COMPOSE_ECRAN } });
+    assert.equal(ecritures(b1).length, 0);
+    // Écran : un article lié à des articles internes ne redevient pas texte, même en aperçu.
+    const b2 = fausseBase({
+      articles: [articleDe(A1, { type: 'type01', famille_id: F1 })],
+      liens: [{ id: uuid(40), article_vente_id: A1, article_reference_id: uuid(41), quantite_vente_par_reference: 1, actif: true, modifie_le: T0, espace_id: ESPACE, par_ou: 'ecran' }],
+      lignesJournal: [ligneJ(10, { avant: copieArticle({ type: 'texte', famille_id: F2 }), apres: copieArticle({ type: 'type01', famille_id: F1 }) })],
+    });
+    const r2 = await service({ base: b2 }).executer({ action: 'restaurer_article', journalId: '10' });
+    assert.deepEqual(r2, { ok: false, erreurs: { familleId: MESSAGE_ARTICLE_LIE } });
+    assert.equal(ecritures(b2).length, 0);
+    // Même chose avec apercu: false : la réponse est identique.
+    assert.deepEqual(await service({ base: b2 }).executer({ action: 'restaurer_article', journalId: '10', apercu: false }), r2);
+  });
+  test('9-10 voie n8n (ou inconnue) : lire_journal_catalogue et restaurer_article refusés par la porte, base jamais ouverte', async () => {
+    for (const voie of ['n8n', 'navigateur_faux', undefined]) {
+      const { executer, base } = scenarioPrix();
+      for (const demande of [{ action: 'lire_journal_catalogue' }, { action: 'restaurer_article', journalId: '7', apercu: false }]) {
+        await rejette(executer(demande, { voie, email: EMAIL }), 'voie_refusee');
+      }
+      assert.equal(base.journal.length, 0, String(voie));
+    }
+  });
+  test('9-10 voies d\'assistant : le journal se lit (profil complet côté MCP), la restauration écrit avec par_ou de l\'assistant', async () => {
+    const { executer, base } = scenarioPrix();
+    assert.equal((await executer({ action: 'lire_journal_catalogue' }, { voie: 'assistant_claude', email: EMAIL })).ok, true);
+    const r = await executer({ action: 'restaurer_article', journalId: '7', apercu: false }, { voie: 'assistant_chatgpt', email: EMAIL });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.ok(base.journal.some((j) => j.sql.includes("set_config('app.par_ou'") && j.valeurs?.includes?.('assistant:chatgpt')), 'par_ou de l\'assistant posé');
   });
 });

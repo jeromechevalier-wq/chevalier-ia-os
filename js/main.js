@@ -23,6 +23,7 @@ import { pagesTechniquesCachees } from './os/acces-reserve.js';
 import { demarrerObjectifs, arreterObjectifs } from './os/objectifs.js';
 import { monterReglages } from './os/reglages.js';
 import { rendreJournal } from './os/journal.js';
+import { oublierSourcesJournal } from './os/sources-journal.js';
 import { demarrerJournal, arreterJournal } from './os/journal-donnees.js';
 import { demarrer as demarrerSocle, arreter as arreterSocle } from './modules/crm/donnees.js';
 import { objectifsDepart as objectifsNeutres, CONFIG_NEUTRE } from './modules/crm/logique.js';
@@ -193,6 +194,7 @@ function fermerSession() {
   arreterJournal();
   arreterObjectifs();
   import('./modules/crm/activites.js').then((m) => m.oublierFiltresHistorique()).catch(() => {}); // chargement à la demande : pas de dépendance circulaire
+  oublierSourcesJournal(); // limite 9 : tout de suite (fichier pur), une source de journal ne passe pas d'un compte à l'autre
   import('./os/journal.js').then((m) => m.oublierFiltresJournal()).catch(() => {});
   import('./os/sources-export.js').then((m) => m.oublierSourcesExport()).catch(() => {}); // limite 6 : une source d'export (catalogue en base) ne passe pas d'un compte à l'autre
   import('./modules/veille/ecran.js').then((m) => m.oublierFiltresVeille()).catch(() => {});

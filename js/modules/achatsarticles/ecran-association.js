@@ -9,10 +9,15 @@
 // NE PAS ÉCRASER LE TRAVAIL D'UN COLLÈGUE : la liste est relue à l'ouverture et juste avant chaque écriture ; si un article n'est plus celui que la personne a vu, rien n'est envoyé.
 // Panne en route : la fenêtre reste ouverte, ce qui est écrit le reste et n'est jamais renvoyé. Entrée n'envoie jamais rien (seuls les boutons agissent).
 //
+// D16 (30/11/2026) : la fenêtre s'appelle « Groupe : <article interne> » (« Article : <désignation> » pour un article seul) ; sur ordinateur, les articles à gauche et la courbe
+// de leurs prix en base 100 à droite (sur téléphone, la courbe sous la liste), le même composant que Statistiques > Prix et hausses (achatscommun/courbe-groupe.js).
+// Chaque article a sa couleur et sa lettre (ordre : dépense sur 12 mois, du plus gros au plus petit) et ses chiffres (dépense, premier, dernier prix, variation).
+// Décocher un article retire tout de suite sa courbe et recalcule le 100 (rien n'est enregistré pour autant). Les prix se lisent à l'ouverture, avec les villes (une seule lecture).
+//
 // La fenêtre est construite UNE fois ; `actualiser()` met à jour les textes, les états grisés et les libellés sans refaire les champs (le focus ne saute jamais).
 import { h, icone, dialogue, toast } from '../../os/ui.js';
 import {
-  confirmationPrete, eurosPrix, LIBELLE_OUBLIER_REFUS, ligneRefus, TEXTE_REFUS_OUBLIE, executerEnSerie, memeNom, messageErreur, nomPropre, normaliserUnite, parUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
+  confirmationPrete, LIBELLE_OUBLIER_REFUS, ligneRefus, TEXTE_REFUS_OUBLIE, executerEnSerie, prixRamene, verifierCoefficient, memeNom, messageErreur, nomPropre, normaliserUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
   verifierNomReferenceGroupe, verifierNouvelleReference,
 } from './logique.js';
 import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, relectureApresEchec, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
@@ -22,8 +27,13 @@ import {
   TEXTE_REFERENCE_ENREGISTREE_RELECTURE, TEXTE_RIEN_A_ENREGISTRER, texteReferenceExistante, uniteDeCreation, vocabulaireAssociation,
 } from './association.js';
 import { ecritValides } from './relecture.js';
+import { villesParArticle } from './association.js';
+import { chiffresCourbe, chiffresPrix, fenetre12Mois, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';
+import { chiffresArticle, teteArticle, varCouleur, zoneCourbe } from '../achatscommun/courbe-groupe.js';
 
 let compteur = 0;
+export const TEXTE_COURBE_SANS_COEF = 'Courbe masquée : coefficient manquant';
+const SANS_COURBE = Object.freeze({ prix_premier: null, prix_dernier: null, variation_pct: null, unite: '' });
 /** Attente avant le second essai d'une lecture de l'ouverture (relecture de la liste, villes d'achat). */
 export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
 
@@ -35,14 +45,16 @@ export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
  *  nbArticlesDe(refId) : nombre d'articles reliés à cet article interne, lu dans la liste À JOUR (A45 : `occupees` est la photo de l'ouverture) ;
  *  references  : tous les articles internes ;
  *  relire(ids) : relit la liste sur le serveur et renvoie ces articles dans leur état du moment (lève une erreur si la lecture échoue) ;
- *  lireVilles(ids), renommer(id, nom), creerReference(nom, unite) -> id, relireReferences() -> références, valider(id, refId, coefficient) ;
+ *  lireVilles(ids), renommer(id, nom),
+ *  lirePrix(ids) -> lignes d'achat de v_td_prix_lignes (D16 : la courbe et les chiffres ; les villes en sont tirées, une seule lecture ; absent = lireVilles seul, sans courbe ni chiffres) ;
+ *  chargerEcharts : remplace le chargement d'ECharts dans les tests ; creerReference(nom, unite) -> id, relireReferences() -> références, valider(id, refId, coefficient) ;
  *  sortir(sortants, apres) : fait sortir les articles (dissocier / refuser) puis ferme ; renvoie un message si une sortie a échoué (la fenêtre reste ouverte) ;
  *  surFerme()  : la fenêtre est fermée sans tout enregistrer ; surTermine(message, ids, ecrit) : tout est enregistré (`ecrit` = ce que le serveur a confirmé, relecture.js) ;
  *  refus       : 040, les refus en cours ({ parArticle, moi, membres, references }, voir pastilleRefus de selection.js) ; null = aucun ;
  *  oublierRefus(articleId, referenceId) : 040, « Oublier ce refus » (agit tout de suite, sans attendre « Enregistrer ») ; null = pas de bouton (base Supabase).
  * @returns {{ fermer: () => void }}
  */
-export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine,
+export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, lirePrix, chargerEcharts, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine,
   refus = null, oublierRefus = null }) {
   const uid = `assoc${compteur += 1}`;
   const photo = depart; // la fenêtre travaille sur CETTE photo (la liste derrière peut se relire)
@@ -71,11 +83,14 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   let perime = false;
   let relecture = 'en_cours'; // 'en_cours' | 'faite' | 'echec'
   let villes = null; // null (en cours) | 'erreur' | { id: [villes] }
+  let prix = null; // D16 : null (en cours) | 'erreur' | { lignes, chiffres: Map(id -> chiffres sur 12 mois), ordre: [ids] }
   let envoi = false;
   let actif = true;
   let depuis = 0;
   let etaitEnConfirmation = false;
   let fermerFenetre = () => {};
+  let titreFenetre = null;
+  const titreDeLaFenetre = () => (photo.length === 1 && !reference ? `Article : ${photo[0].article.designation}` : `Groupe : ${nom.trim() || reference?.nom || ''}`);
 
   // ---------------------------------------------------------------- éléments (construits une fois)
   const champNom = h('input', { class: 'champ', type: 'text', autocomplete: 'off', maxlength: 200, value: nom, 'aria-describedby': `${uid}-nom-message`, dataset: { role: 'assoc-nom' },
@@ -101,6 +116,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
 
   const refusRestants = new Map([...(refus?.parArticle ?? new Map()).entries()].map(([k, v]) => [k, [...v]]));
   const lignes = new Map();
+  let rangInitial = 0;
   const qui = (x) => `${x.article.designation}, ${x.fournisseur}`;
   const majSaisie = (id, morceau) => { erreur = null; info = null; confirmer = false; saisies = { ...saisies, [id]: { ...(saisies[id] ?? { coche: true, coefficient: '' }), ...morceau } }; actualiser(); };
   for (const x of photo) {
@@ -110,28 +126,26 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const etiquetteCoef = h('label', { class: 'dg-champ' }, h('span', { class: 'etiquette' }, 'Coef.'), coef);
     const lieu = h('span', { class: 'aide dg-lieu' });
     const etats = h('span', { class: 'dg-etats' });
-    // A75 (point 6) : l'effet de la case, dit sur la ligne avant « Enregistrer » (« redevient à rapprocher », « sera refusée », « sera validé »).
+    // A75 (point 6) : l'effet de la case, dit sur la ligne avant « Enregistrer » (« redevient à rapprocher », « sera refusée », « sera validé ») ; D16 : sur sa propre ligne, sous la carte.
     const effet = h('span', { class: 'dg-effet', hidden: true });
-    // Le prix (texte) est dans son propre conteneur, et le champ « Coef. » n'est jamais déplacé tant qu'il est à sa place : le redessin (relecture,
-    // villes) ne lui fait plus perdre le focus ni la frappe en cours (un coefficient tapé juste à l'ouverture était parfois perdu).
-    const prixTexte = h('span', { class: 'dg-prix-texte' });
-    const prix = h('div', { class: 'dg-prix' }, prixTexte, etiquetteCoef);
+    const blocCoef = h('div', { class: 'dg-prix' });
+    const chiffres = h('div', { class: 'dg-chiffres' });
     const err = h('span', { class: 'erreur', role: 'alert', hidden: true });
     // 040 : les refus en cours d'un article NON MEMBRE (article libre) : une ligne par refus, et « Oublier ce refus ».
     const blocRefus = h('div', { class: 'dg-refus', hidden: true });
+    // Fable 10 : courbe masquée quand son prix n'est pas dans l'unité de l'article interne (coefficient manquant, aucun prix en unité de référence).
+    const noteCourbe = h('span', { class: 'aide dg-note-courbe', dataset: { role: 'courbe-masquee' }, hidden: true }, TEXTE_COURBE_SANS_COEF);
+    // D16 : case, pastille de couleur, lettre, fournisseur (avec ses villes et ses badges) ; puis « Réf. … · « désignation » », les chiffres, le coefficient et l'effet de la case.
+    const tete = teteArticle({ coche: h('label', { class: 'dg-coche' }, coche), index: rangInitial, lettre: lettreArticle(rangInitial), fournisseur: x.fournisseur, apres: [lieu, etats] });
+    tete.querySelector('.cg-fournisseur').classList.add('dg-fournisseur');
     const li = h('li', { class: 'dg-ligne', dataset: { article: id } },
-      h('label', { class: 'dg-coche' }, coche),
       h('div', { class: 'dg-corps' },
-        h('div', { class: 'dg-haut' },
-          h('div', { class: 'dg-id' },
-            h('span', { class: 'dg-fournisseur' }, x.fournisseur, lieu, etats, effet),
-            h('span', { class: 'aide dg-refe' }, x.article.reference ? `Réf. ${x.article.reference}` : 'Sans référence'),
-            h('span', { class: 'dg-facture', title: 'Texte écrit par le fournisseur sur sa facture' }, `« ${x.article.designation} »`)),
-          prix),
-        blocRefus,
-        err));
-    lignes.set(id, { x, li, coche, coef, etiquetteCoef, lieu, etats, effet, prix, prixTexte, err });
+        tete,
+        h('span', { class: 'cg-ref dg-refe', title: 'Référence et texte écrits par le fournisseur sur sa facture' }, [x.article.reference ? `Réf. ${x.article.reference}` : 'Sans référence', `« ${x.article.designation} »`].join(' · ')),
+        chiffres, blocCoef, noteCourbe, effet, blocRefus, err));
+    lignes.set(id, { x, li, coche, coef, etiquetteCoef, lieu, etats, effet, blocCoef, chiffres, tete, err, noteCourbe });
     if (!x.rapprochement) rendreRefus(id, blocRefus);
+    rangInitial += 1;
   }
 
   // ---------------------------------------------------------------- 040 : refus en cours et « Oublier ce refus »
@@ -162,14 +176,18 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       return h('p', { class: 'dg-refus-ligne', dataset: { refus: r.article_reference_id } }, h('span', { class: 'aide' }, ligneRefus(r, refus)), bouton, message);
     }));
   }
-  const liste = h('ul', { class: 'dg-lignes', 'aria-label': 'Articles de l’association' }, [...lignes.values()].map((l) => l.li));
+  const liste = h('ul', { class: 'dg-lignes', 'aria-label': photo.length === 1 ? 'Article' : 'Articles du groupe' }, [...lignes.values()].map((l) => l.li));
+  const courbe = zoneCourbe({ surReessayer: () => { void lireLesPrix(); }, charger: chargerEcharts });
+  courbe.chargement();
+  courbe.racine.hidden = !lirePrix; // sans lecture des prix (appel d'avant D16), pas de courbe
 
   champs.append(
     h('div', { class: 'dg-nom' },
       h('div', { class: 'groupe-deux' }, h('label', { class: 'dg-champ-nom' }, h('span', { class: 'etiquette' }, 'Nom de l’article interne'), champNom), blocUnite),
       messageNom, messageExistante),
-    h('span', { class: 'etiquette dg-titre-section' }, 'Articles rapprochés (décoche pour en sortir un)'),
-    liste);
+    h('div', { class: 'dg-deux' },
+      h('div', { class: 'dg-gauche' }, h('span', { class: 'etiquette dg-titre-section' }, photo.length === 1 ? 'Article' : 'Articles du groupe'), liste),
+      h('div', { class: 'dg-droite' }, courbe.racine)));
   const formulaire = h('form', { class: 'fenetre-association formulaire-rapprochement', onsubmit: (e) => e.preventDefault(),
     // Entrée n'envoie JAMAIS rien : pas de bouton d'envoi dans le formulaire, et l'envoi implicite est neutralisé. Seuls les boutons agissent.
     onkeydown: (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); } },
@@ -179,7 +197,10 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   function calculer() {
     const refId = reference?.id ?? idCree;
     const etat = etatAssociation(photo, saisies, faits, vus, refId ?? null);
-    const comparaison = villes === 'erreur' ? null : comparerPrix(photo, saisies);
+    // Le badge « Le moins cher » et la bande « Écart » comparent le MÊME dernier prix que la carte (dernier jour d'achat sur 12 mois, ramené par le coefficient tapé) ;
+    // sans achat sur 12 mois (ou avant la lecture des prix), le dernier prix connu de la liste, comme avant.
+    const derniersNets = prix && prix !== 'erreur' ? new Map([...prix.chiffres].map(([id, ch]) => [id, ch.prix_dernier])) : null;
+    const comparaison = villes === 'erreur' ? null : comparerPrix(photo, saisies, derniersNets);
     const erreurNom = vocabulaireAssociation(verifierNomReferenceGroupe(nom));
     const nomPris = nomRefuse !== null && memeNom(nomRefuse, nom);
     // Création : nom déjà porté par un article interne qui a des articles = refusé ; porté par un article interne sans article = réutilisé (son unité fait foi).
@@ -190,6 +211,13 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const problemeCreation = vocabulaireAssociation(verifNouvelle?.erreur ?? (existantePrise ? TEXTE_NOM_DEJA_PRIS : null));
     const uniteRef = reference?.unite_reference ?? existante?.unite_reference ?? (idCree ? refs.find((r) => r.id === idCree)?.unite_reference : undefined) ?? unite.trim();
     const uniteEditable = !reference && !idCree && !existante && !depuisCreation.commune;
+    // D16 : courbes et chiffres des cartes au prix ramené par le coefficient TAPÉ (prix net × coefficient, la formule de la base et de « prixRamene »), en unité de l'article interne.
+    const series = prix && prix !== 'erreur' ? seriesGroupe(prix.lignes, prix.ordre.map((id) => {
+      const x = lignes.get(id).x;
+      return { article_fournisseur_id: id, fournisseur: x.fournisseur, unite: x.article.unite, unite_reference: uniteRef, coefficient: coefficientTape(id) };
+    })) : null;
+    // Fable 10 : unités mélangées : un article sans coefficient tapé ni prix en unité de référence n'a pas sa courbe (son prix n'est pas dans l'unité du groupe).
+    const sansCoef = series && uniteRef ? new Set(prix.ordre.filter((id) => coefficientTape(id) === null && !prix.lignes.some((y) => y.article_fournisseur_id === id && y.prix_unite_reference > 0))) : new Set();
     const ajoutAGroupeValide = photo.some((x) => estLienValide(x, refId ?? null)) && photo.some((x) => !estMembre(x, refId ?? null) && saisies[x.article.id]?.coche);
     const sortie = etat.sortants.length > 0;
     const confirmationRequise = sortie || (!etat.defaite && (etat.coefficientsChanges.length > 0 || ajoutAGroupeValide));
@@ -203,7 +231,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const texteValidation = etat.defaite ? '' : etat.coefficientsChanges.length > 1 ? TEXTE_CORRECTION_PRIX_PLURIEL : etat.coefficientsChanges.length === 1 ? TEXTE_CORRECTION_PRIX : ajoutAGroupeValide ? TEXTE_AJOUT_A_ASSOCIATION_VALIDEE : '';
     // A75 (point 7) : l'encadré commence par le résultat final (« Après « Enregistrer » : groupe de N. »), puis le détail d'avant, inchangé.
     const texteConfirmation = [sortie ? texteResultatEnregistrement(etat) : '', sortie ? texteConfirmationEnregistrement(etat.sortants, etat.defaite, etat.defaite ? 0 : etat.aEnvoyer.filter((a) => a.suggestion).length) : '', texteValidation].filter(Boolean).join(' ');
-    return { refId, etat, comparaison, erreurNom, nomPris, verifNouvelle, existante, nbExistante, existantePrise, problemeCreation, uniteRef, uniteEditable, sortie, confirmationRequise, enConfirmation, pret, rienAEcrire, peutEnregistrer, texteConfirmation };
+    return { refId, etat, comparaison, series, sansCoef, erreurNom, nomPris, verifNouvelle, existante, nbExistante, existantePrise, problemeCreation, uniteRef, uniteEditable, sortie, confirmationRequise, enConfirmation, pret, rienAEcrire, peutEnregistrer, texteConfirmation };
   }
 
   // ---------------------------------------------------------------- affichage
@@ -248,19 +276,30 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       l.effet.hidden = !ef;
       l.effet.textContent = ef ? ef.texte : '';
       if (ef) l.effet.dataset.effet = ef.sorte; else delete l.effet.dataset.effet;
-      l.prixTexte.replaceChildren(...(l.x.stats.dernierPrix === null
-        ? [h('span', { class: 'aide' }, 'Pas encore de prix')]
-        : [h('span', { class: 'dg-prix-fourn' }, h('b', {}, eurosPrix(l.x.stats.dernierPrix)), ' HT'), parUnite(l.x.article.unite) ? h('span', { class: 'aide' }, parUnite(l.x.article.unite)) : null].filter(Boolean)));
-      // Une ligne déjà écrite (« Enregistré ») n'a plus de « Coef. » ; sinon le champ reste où il est (jamais retiré puis remis : la frappe continue).
-      if (fait) l.etiquetteCoef.remove();
-      else if (l.etiquetteCoef.parentNode !== l.prix) l.prix.append(l.etiquetteCoef);
+      // D16 : les chiffres sur 12 mois (« … » pendant la lecture) ; le dernier prix connu de la liste sert tant que les prix ne sont pas lus, ou s'ils sont illisibles.
+      // Secours : le dernier prix de la liste, ramené par le coefficient tapé comme la courbe (sinon le prix net, dans l'unité de l'article).
+      const k = coefficientTape(id);
+      const secours = k === null ? { prix: l.x.stats.dernierPrix, unite: l.x.article.unite ?? '' } : { prix: prixRamene(l.x.stats.dernierPrix, k), unite: c.uniteRef ?? '' };
+      const net = prix && prix !== 'erreur' ? prix.chiffres.get(id) ?? null : null;
+      const serie = c.series?.find((x) => x.id === id) ?? null;
+      const cartes = prix === null ? null : { depense: net?.depense ?? null, ...(chiffresCourbe(serie, fenetre12Mois()) ?? SANS_COURBE) };
+      // Pendant la lecture : « … » ; lus (ou illisibles) mais sans achat sur 12 mois : « — » (le dernier prix de secours dans « Dernier »).
+      if (lirePrix) l.chiffres.replaceChildren(chiffresArticle(cartes, { dernierDeSecours: secours }));
+      // Fable 8 : le champ du coefficient n'est retiré et remis que s'il doit changer (le remettre à chaque redessin lui faisait perdre le focus).
+      if ((l.blocCoef.firstChild === l.etiquetteCoef) === fait) l.blocCoef.replaceChildren(...[fait ? null : l.etiquetteCoef].filter(Boolean));
+      l.blocCoef.hidden = fait;
       l.coef.disabled = enCours || !s.coche;
       l.coef.classList.toggle('invalide', !!(err && s.coefficient.trim()));
       if (err && s.coefficient.trim()) l.coef.setAttribute('aria-invalid', 'true'); else l.coef.removeAttribute('aria-invalid');
       l.err.hidden = !(s.coche && err);
+      l.noteCourbe.hidden = !(s.coche && c.sansCoef.has(id));
       l.err.textContent = s.coche && err ? err : '';
     }
 
+    // D16 : la courbe suit les cases (décocher retire la courbe et recalcule le 100, sans rien enregistrer).
+    if (c.series) courbe.dessiner(c.series, [...photo.filter((x) => !(saisies[x.article.id] ?? { coche: true }).coche).map((x) => x.article.id), ...c.sansCoef]);
+    // Fable 11 : le titre suit le nom tapé dans la fenêtre.
+    if (titreFenetre) titreFenetre.textContent = titreDeLaFenetre();
     blocComparaison.hidden = !comparaison;
     blocComparaison.textContent = comparaison ? texteComparaison(comparaison, c.uniteRef) : '';
     blocVilles.hidden = villes !== 'erreur';
@@ -381,17 +420,18 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   // ---------------------------------------------------------------- ouverture
   const pied = [boutonRetour, boutonEnregistrer, blocRien];
   dialogue({
-    titre: 'Association',
+    titre: titreDeLaFenetre(),
     contenu: formulaire,
     boutons: [],
     classe: 'dialogue-formulaire dialogue-association',
     peutFermer: () => !enCours,
     auMontage: ({ boite, fermer }) => {
       fermerFenetre = (force = false) => fermer(null, force);
+      titreFenetre = boite.querySelector('h2');
       boite.querySelector('.dialogue-pied').append(...pied);
       actualiser();
     },
-  }).then(() => { const encore = actif; actif = false; if (encore) surFerme?.(); });
+  }).then(() => { const encore = actif; actif = false; courbe.liberer(); if (encore) surFerme?.(); });
 
   // Lectures de l'ouverture (défaut A37 du 29/11/2026) : l'une APRÈS l'autre (jamais toutes les lectures en même temps vers la base), et chacune réessayée UNE fois
   // après un court délai avant de dire « Villes indisponibles » ou « La liste n'a pas pu être relue ». Un échec reste dit : on ne le cache pas.
@@ -403,6 +443,49 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       return lire();
     }
   };
+  /** D16 : lit les lignes d'achat de ces articles (UNE lecture : les villes en sont tirées), puis range les articles par dépense sur 12 mois et dessine la courbe.
+   *  `ouverture` : la lecture de l'ouverture est réessayée une fois (A37) ; « Réessayer » relit directement. */
+  async function lireLesPrix(ouverture = false) {
+    if (!actif) return;
+    prix = null; courbe.chargement(); actualiser();
+    try {
+      const l = ouverture ? await unNouvelEssai(() => lirePrix(ids)) : await lirePrix(ids);
+      if (!actif) return;
+      villes = villesParArticle(l);
+      prix = rangerPrix(l);
+      // Fable 8 : ranger sans faire sauter le focus (une case ou un coefficient en cours de saisie le garde) ; rien à déplacer si l'ordre est déjà le bon.
+      const avant = [...liste.children].map((li) => li.dataset.article);
+      if (avant.join('|') !== prix.ordre.join('|')) {
+        const focus = document.activeElement;
+        for (const id of prix.ordre) liste.append(lignes.get(id).li);
+        if (focus && focus !== document.activeElement && focus.isConnected) focus.focus({ preventScroll: true });
+      }
+      for (const [rang, id] of prix.ordre.entries()) majLettre(lignes.get(id), rang);
+    } catch (e) {
+      console.warn('Association : prix illisibles', e?.code ?? e?.message);
+      if (!actif) return;
+      prix = 'erreur'; if (villes === null) villes = 'erreur'; courbe.erreur();
+    }
+    actualiser();
+  }
+  /** Chiffres de chaque article sur les 12 derniers mois (ceux de « Prix et hausses »), ordre des articles (dépense décroissante ; à égalité, l'ordre d'ouverture) et courbes. */
+  function rangerPrix(l) {
+    const f = fenetre12Mois();
+    const dedans = l.filter((x) => x.date_prix >= f.du && x.date_prix <= f.au);
+    const chiffres = new Map(photo.map((x) => [x.article.id, chiffresPrix(dedans.filter((y) => y.article_fournisseur_id === x.article.id))]).filter(([, c]) => c !== null));
+    const ordre = photo.map((x, i) => ({ id: x.article.id, i, d: chiffres.get(x.article.id)?.depense ?? -1 })).sort((a, b) => b.d - a.d || a.i - b.i).map((x) => x.id);
+    return { lignes: l, chiffres, ordre };
+  }
+  /** Coefficient tapé d'un article (null s'il est vide ou invalide). */
+  function coefficientTape(id) {
+    const v = saisies[id] ? verifierCoefficient(saisies[id].coefficient).valeur : undefined;
+    return v === undefined || v === null || !(v > 0) ? null : v;
+  }
+  function majLettre(x, rang) {
+    const lettre = x.tete.querySelector('.cg-lettre'); if (lettre) lettre.textContent = lettreArticle(rang);
+    const pastille = x.tete.querySelector('.cg-pastille'); if (pastille) pastille.style.background = varCouleur(rang);
+  }
+
   void (async () => {
     try {
       const fraiches = await unNouvelEssai(() => relire(ids));
@@ -425,6 +508,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     } catch (e) { console.warn('Association : relecture impossible à l’ouverture', e?.code ?? e?.message); if (actif) relecture = 'echec'; }
     if (actif) actualiser();
     if (!actif) return;
+    if (lirePrix) { await lireLesPrix(true); return; }
     try { const v = await unNouvelEssai(() => lireVilles(ids)); if (actif) { villes = v; actualiser(); } } catch (e) {
       console.warn('Association : villes illisibles', e?.code ?? e?.message);
       if (actif) { villes = 'erreur'; actualiser(); }

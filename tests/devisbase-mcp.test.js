@@ -31,13 +31,18 @@ const EMAIL = 'lea@exemple.test';
 const NOMS = ['lister_articles_vente', 'lire_article_vente', 'chercher_article_vente', 'rechercher_article_vente_par_phrase', 'lister_familles_vente', 'lister_unites_vente',
   'creer_article_vente', 'modifier_article_vente', 'activer_article_vente',
   // PR 5-3 : lien avec les articles internes des Achats et prix d'achat réel
-  'lister_articles_internes_vente', 'lire_prix_reel_vente', 'lister_liens_vente', 'lier_article_interne_vente', 'modifier_quantite_lien_vente', 'delier_article_interne_vente'];
+  'lister_articles_internes_vente', 'lire_prix_reel_vente', 'lister_liens_vente', 'lier_article_interne_vente', 'modifier_quantite_lien_vente', 'delier_article_interne_vente',
+  // Limite 9 (30/11/2026) : journal du catalogue et restauration d'une fiche, profil complet seulement
+  'lire_journal_vente', 'restaurer_article_vente'];
 const ACTION_DE = {
   lister_articles_vente: 'lister_articles', lire_article_vente: 'lire_article', chercher_article_vente: 'rechercher_articles', rechercher_article_vente_par_phrase: 'interpreter_phrase',
   lister_familles_vente: 'lister_familles', lister_unites_vente: 'lister_unites', creer_article_vente: 'creer_article', modifier_article_vente: 'modifier_article', activer_article_vente: 'activer_article',
   lister_articles_internes_vente: 'lister_references', lire_prix_reel_vente: 'lire_prix_reel', lister_liens_vente: 'lister_liens',
   lier_article_interne_vente: 'lier_reference', modifier_quantite_lien_vente: 'modifier_lien', delier_article_interne_vente: 'delier_reference',
+  lire_journal_vente: 'lire_journal_catalogue', restaurer_article_vente: 'restaurer_article',
 };
+// Limite 9 : ouverts au profil complet seulement (comme restaurer_depuis_audit) ; lire_journal_vente est une lecture (readOnlyHint)
+const COMPLET_SEUL = ['lire_journal_vente', 'restaurer_article_vente'];
 // l'ordre compte : celui de tools/list (M9.2 compare avec deepEqual)
 const LECTURE = [...NOMS.slice(0, 6), 'lister_articles_internes_vente', 'lire_prix_reel_vente', 'lister_liens_vente'];
 const ECRITURES_LIEN = ['lier_article_interne_vente', 'modifier_quantite_lien_vente', 'delier_article_interne_vente'];
@@ -139,18 +144,19 @@ describe('M2 voie choisie d\'après l\'acteur vérifié, jamais d\'après les ar
 });
 
 describe('M8 catalogue MCP du catalogue de vente', () => {
-  test('M8.1 les 15 noms, aucun nom commun avec OUTILS ni OUTILS_ACHATS ; profils ; annotations ; stricte', () => {
+  test('M8.1 les 17 noms, aucun nom commun avec OUTILS ni OUTILS_ACHATS ; profils ; annotations ; stricte', () => {
     assert.deepEqual(OUTILS_DEVISBASE.map((o) => o.nom), NOMS);
     const autres = new Set([...OUTILS, ...OUTILS_ACHATS].map((o) => o.nom));
     for (const n of NOMS) assert.ok(!autres.has(n), n);
     for (const o of OUTILS_DEVISBASE) {
       const lecture = LECTURE.includes(o.nom);
-      assert.deepEqual(o.profils, lecture ? ['lecture', 'ecriture', 'complet'] : ['ecriture', 'complet'], o.nom);
-      assert.equal(annotationsDe(o).readOnlyHint, lecture, o.nom);
+      const lectureAction = ACTIONS_LECTURE.includes(ACTION_DE[o.nom]);
+      assert.deepEqual(o.profils, COMPLET_SEUL.includes(o.nom) ? ['complet'] : lecture ? ['lecture', 'ecriture', 'complet'] : ['ecriture', 'complet'], o.nom);
+      assert.equal(annotationsDe(o).readOnlyHint, lectureAction, o.nom);
       assert.equal(o.stricte, true, o.nom);
       assert.ok(o.schema && typeof o.schema === 'object', `${o.nom} : schema déclaré (objet vide pour un outil sans argument)`);
       assert.ok(ACTIONS_DEVISBASE.includes(ACTION_DE[o.nom]), o.nom);
-      assert.equal(ACTIONS_LECTURE.includes(ACTION_DE[o.nom]), lecture, o.nom);
+      assert.equal(lectureAction, lecture || o.nom === 'lire_journal_vente', o.nom);
       // les arguments sont EXACTEMENT des clés de la demande du service (aucune traduction)
       for (const k of Object.keys(o.schema)) assert.ok(CLES_DEMANDE[ACTION_DE[o.nom]].includes(k), `${o.nom}.${k}`);
       assert.ok(!/Jérôme|Chevalier/i.test(o.description) && !contientNomClientEssai(o.description), o.nom);
@@ -173,7 +179,7 @@ describe('M8 catalogue MCP du catalogue de vente', () => {
     }
   });
   test('L7.1 les 6 outils du lien (PR 5-3) : profils, annotations, arguments, descriptions ; prixReel expliqué dans lister_articles_vente et lire_article_vente ; aucune action de famille', () => {
-    const six = NOMS.slice(9);
+    const six = NOMS.slice(9, 15);
     assert.deepEqual(six, ['lister_articles_internes_vente', 'lire_prix_reel_vente', 'lister_liens_vente', ...ECRITURES_LIEN]);
     const par = (nom) => OUTILS_DEVISBASE.find((o) => o.nom === nom);
     for (const nom of six) {
@@ -234,13 +240,15 @@ describe('M8 catalogue MCP du catalogue de vente', () => {
       lier_article_interne_vente: { articleId: ID, referenceId: REF, quantite: 25, attendu: T0 },
       modifier_quantite_lien_vente: { articleId: ID, referenceId: REF, quantite: '1,44', attendu: T0 },
       delier_article_interne_vente: { articleId: ID, referenceId: REF, attendu: T0 },
+      lire_journal_vente: { articleId: ID, limite: 50, avant: T0 },
+      restaurer_article_vente: { journalId: '42', apercu: false, forcer: true },
     };
     for (const nom of NOMS) {
       const r = await s.appeler(nom, args[nom]);
       assert.equal(r.isError, false, `${nom} : ${r.texte}`);
     }
     assert.deepEqual(sv.appels.map((a) => a.demande), NOMS.map((nom) => ({ action: ACTION_DE[nom], ...args[nom] })));
-    assert.deepEqual(sv.appels.map((a) => a.avecPlafond), NOMS.map((nom) => !LECTURE.includes(nom)));
+    assert.deepEqual(sv.appels.map((a) => a.avecPlafond), NOMS.map((nom) => !LECTURE.includes(nom) && nom !== 'lire_journal_vente'));
     for (const a of sv.appels) assert.deepEqual(a.appelant, { voie: 'assistant_chatgpt', email: EMAIL });
   });
   test('L8.1 les 6 outils du lien : acteur claude-ai-lea → { voie: assistant_claude, email } ; plafond pour les 3 gestes seulement ; voie, parOu ou email en argument → refus du schéma, service jamais appelé', async () => {
@@ -272,13 +280,14 @@ describe('M8.5 l\'action de l\'outil gagne toujours (relecture Fable)', () => {
     lister_articles_internes_vente: {}, lire_prix_reel_vente: { id: ID }, lister_liens_vente: {},
     lier_article_interne_vente: { articleId: ID, referenceId: REF, attendu: T0 }, modifier_quantite_lien_vente: { articleId: ID, referenceId: REF, quantite: 25, attendu: T0 },
     delier_article_interne_vente: { articleId: ID, referenceId: REF, attendu: T0 },
+    lire_journal_vente: {}, restaurer_article_vente: { journalId: '42' },
   };
-  test('M8.5a les actions appelées par les 15 outils = exactement ACTIONS_ASSISTANT du service', () => {
+  test('M8.5a les actions appelées par les 17 outils = exactement ACTIONS_ASSISTANT du service', () => {
     assert.deepEqual(new Set(Object.values(ACTION_DE)), new Set(ACTIONS_ASSISTANT));
     assert.equal(ACTIONS_ASSISTANT.length, NOMS.length);
-    assert.equal(ACTIONS_ASSISTANT.length, 15);
+    assert.equal(ACTIONS_ASSISTANT.length, 17);
   });
-  test('M8.5b chacun des 15 outils appelé directement avec un argument action → le service reçoit l\'action de l\'outil', async () => {
+  test('M8.5b chacun des 17 outils appelé directement avec un argument action → le service reçoit l\'action de l\'outil', async () => {
     for (const o of OUTILS_DEVISBASE) {
       for (const pirate of ['creer_famille', 'poser_familles_depart', 'creer_article', 'lier_reference']) {
         const sv = fauxService();
@@ -354,7 +363,7 @@ describe('M9.3 appel direct tools/call refusé côté serveur, service jamais ap
       const sv = fauxService();
       const s = await demarrer({ modules, devisBase: sv });
       const vus = noms(await s.lister());
-      for (const n of NOMS.slice(9)) assert.ok(!vus.includes(n), `${JSON.stringify(modules)} ${n}`);
+      for (const n of NOMS.slice(9, 15)) assert.ok(!vus.includes(n), `${JSON.stringify(modules)} ${n}`);
       for (const [nom, args] of [['lire_prix_reel_vente', { id: ID }], ['lier_article_interne_vente', { articleId: ID, referenceId: REF, attendu: T0 }]]) {
         assert.equal((await s.appeler(nom, args)).isError, true, `${JSON.stringify(modules)} ${nom}`);
       }
@@ -704,5 +713,45 @@ describe('M11 plafonds par le serveur MCP', () => {
     const lecture = await s.appeler('lire_prix_reel_vente', { id: ID });
     assert.ok(!/Plafond atteint/.test(lecture.texte), lecture.texte);
     assert.equal(pg.etat.ouvertures, 2);
+  });
+});
+
+describe('9-10 journal et restauration du catalogue : profil complet seulement (limite 9)', () => {
+  test('9-10 outil au profil complet seulement : ecriture et lecture ne voient ni lire_journal_vente ni restaurer_article_vente, tools/call refusé, service jamais appelé', async () => {
+    for (const o of COMPLET_SEUL.map((n) => OUTILS_DEVISBASE.find((x) => x.nom === n))) assert.deepEqual(o.profils, ['complet'], o.nom);
+    assert.equal(annotationsDe(OUTILS_DEVISBASE.find((o) => o.nom === 'lire_journal_vente')).readOnlyHint, true);
+    assert.equal(annotationsDe(OUTILS_DEVISBASE.find((o) => o.nom === 'restaurer_article_vente')).readOnlyHint, false);
+    for (const profil of ['ecriture', 'lecture']) {
+      const sv = fauxService();
+      const s = await demarrer({ modules: ['devisbase'], devisBase: sv, profil });
+      const vus = noms(await s.lister());
+      for (const n of COMPLET_SEUL) assert.ok(!vus.includes(n), `${profil} ${n}`);
+      assert.ok(vus.includes('lire_article_vente') && vus.includes('modifier_article_vente') === (profil === 'ecriture'), `${profil} : les autres outils sont là`);
+      assert.equal((await s.appeler('lire_journal_vente', {})).isError, true, profil);
+      assert.equal((await s.appeler('restaurer_article_vente', { journalId: '7', apercu: false })).isError, true, profil);
+      assert.equal(sv.appels.length, 0, profil);
+    }
+    const sv = fauxService();
+    const s = await demarrer({ modules: ['devisbase'], devisBase: sv });
+    const vus = noms(await s.lister());
+    for (const n of COMPLET_SEUL) assert.ok(vus.includes(n), `complet ${n}`);
+    assert.equal((await s.appeler('restaurer_article_vente', { journalId: '7' })).isError, false);
+    assert.equal((await s.appeler('restaurer_article_vente', { journalId: '7', apercu: false })).isError, false);
+    assert.deepEqual(sv.appels.map((a) => a.avecPlafond), [false, true], 'aperçu sans plafond d\'écriture ; écriture avec');
+    assert.deepEqual(sv.appels.map((a) => a.demande.action), ['restaurer_article', 'restaurer_article']);
+    for (const a of sv.appels) assert.equal(a.appelant.voie, 'assistant_chatgpt');
+  });
+  test('9-10 restaurer_article_vente : voie, parOu ou email en argument → refus du schéma ; la description dit aperçu, accord et forcer', async () => {
+    const sv = fauxService();
+    const s = await demarrer({ modules: ['devisbase'], devisBase: sv });
+    for (const [cle, valeur] of [['voie', 'n8n'], ['parOu', 'n8n'], ['email', 'autre@exemple.test']]) {
+      assert.equal((await s.appeler('restaurer_article_vente', { journalId: '7', [cle]: valeur })).isError, true, cle);
+    }
+    assert.equal(sv.appels.length, 0);
+    const d = OUTILS_DEVISBASE.find((o) => o.nom === 'restaurer_article_vente').description;
+    assert.match(d, /APERÇU/);
+    assert.match(d, /accord/);
+    assert.match(d, /forcer/);
+    assert.ok(!/Jérôme|Chevalier/i.test(d) && !contientNomClientEssai(d));
   });
 });
