@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { moduleDeclare, reglagesDesModules } from '../js/os/registre.js';
 import * as C from '../js/modules/tableauachats/colonnes.js';
 import { BOM, construireCsv, csvDe, echapper, fichierArticles, fichierChantiers, fichierDecisionsHausses, fichierFactures, fichierFournisseurs, fichierLignesAchat, formaterCellule, nomFichier, nombreCsv, protegerFormule } from '../js/modules/tableauachats/csv.js';
-import { ORDRE_PRIX_LIGNES } from '../js/modules/tableauachats/prix.js';
+import { ORDRE_PRIX_LIGNES, FILTRES_ETAT } from '../js/modules/tableauachats/prix.js';
+import { FILTRES_RAPIDES } from '../js/modules/achatsarticles/selection.js';
 
 const RACINE = new URL('..', import.meta.url).pathname;
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
@@ -50,7 +51,7 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
       assert.doesNotMatch(code, /acces-base|clientBase/, `${f} ne lit pas la base`);
     }
     const d = sansComm(lire(`${DOSSIER}/donnees.js`));
-    assert.deepEqual([...d.matchAll(/base\.(\w+)\(/g)].map((m) => m[1]), Array(10).fill('lire'), '8 lectures + 043 : état des hausses et historique des décisions');
+    assert.deepEqual([...d.matchAll(/base\.(\w+)\(/g)].map((m) => m[1]), Array(12).fill('lire'), '10 lectures (A87 comprise) + 043 : état des hausses et historique des décisions');
     assert.deepEqual([...d.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]).sort(), ['../../os/acces-base.js', './colonnes.js', './formats.js', './fournisseurs.js', './prix.js']);
   });
   test('S1 aucune importation d\'un autre module : ni Pilotage, ni un autre module Achats ; seulement achatscommun, la barre commune des listes et la coque', () => {
@@ -69,10 +70,13 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
 describe('S2 les lectures : vues et colonnes nommées, tri stable, plafond dit à l\'écran', () => {
   const COLS = Object.entries(C).filter(([k]) => k.startsWith('COLONNES_'));
   const VUES = Object.entries(C).filter(([k]) => k.startsWith('VUE_'));
-  test('S2 dix vues (huit en v_td_*, 043 : v_hausses_etat et v_decisions_hausses), dix listes de colonnes valides (aucune étoile, aucun doublon)', () => {
-    assert.equal(VUES.length, 10);
-    assert.equal(COLS.length, 10);
+  test('S2 onze vues (neuf en v_td_*, 043 : v_hausses_etat et v_decisions_hausses), plus UNE table (A87 : rapprochements_articles, trois colonnes, déjà ouverte au navigateur par la porte), douze listes de colonnes valides (aucune étoile, aucun doublon)', () => {
+    assert.equal(VUES.length, 11);
+    assert.equal(COLS.length, 12);
     for (const [k, v] of VUES) assert.match(v, /^(v_td_[a-z_]+|v_hausses_etat|v_decisions_hausses)$/, k);
+    const TABLES = Object.entries(C).filter(([k]) => k.startsWith('TABLE_'));
+    assert.deepEqual(TABLES, [['TABLE_RAPPROCHEMENTS', 'rapprochements_articles']]);
+    assert.deepEqual(C.COLONNES_RAPPROCHEMENTS, ['article_fournisseur_id', 'article_reference_id', 'valide_le']);
     for (const [k, cols] of COLS) {
       assert.ok(cols.length > 0, k);
       assert.equal(new Set(cols).size, cols.length, `${k} : doublon`);
@@ -89,7 +93,7 @@ describe('S2 les lectures : vues et colonnes nommées, tri stable, plafond dit �
   });
   test('S2 les tris sont donnés (la base le demande pour paginer sans doublon) ; les lignes d\'achat : plus récentes d\'abord', () => {
     const d = lire(`${DOSSIER}/donnees.js`);
-    assert.equal([...d.matchAll(/tri: /g)].length, 10);
+    assert.equal([...d.matchAll(/tri: /g)].length, 12); // 10 (A87 comprise) + 043 : état des hausses et historique des décisions
     assert.deepEqual(ORDRE_PRIX_LIGNES, [{ col: 'date_prix', asc: false }, { col: 'ligne_id', asc: true }]);
     assert.doesNotMatch(d, /filtres: \[/, 'aucun filtre « ou » : la couche d\'accès n\'en a pas, le tri des refusées archivées se fait ici');
   });
@@ -100,6 +104,24 @@ describe('S2 les lectures : vues et colonnes nommées, tri stable, plafond dit �
     assert.equal(C.factureVisible({ statut: 'a_valider', archivee_le: null }), true);
     assert.equal(C.factureVisible({ statut: 'acceptee', archivee_le: null }), true);
     assert.equal(C.factureVisible({ statut: 'refusee' }), true, 'colonne absente = non archivée');
+  });
+  test('S2 (A87) état d’un rapprochement : validé si valide_le, sinon suggéré ; « Poids € » : A, B ou C (inconnu = C) ; vue absente ≠ panne passagère', () => {
+    assert.deepEqual(C.enEtatRapprochement({ article_fournisseur_id: 'a', article_reference_id: 'r', valide_le: '2026-11-30T10:00:00Z' }), { article_fournisseur_id: 'a', article_reference_id: 'r', etat: 'valide' });
+    assert.deepEqual(C.enEtatRapprochement({ article_fournisseur_id: 'a', article_reference_id: 'r', valide_le: null }), { article_fournisseur_id: 'a', article_reference_id: 'r', etat: 'suggere' });
+    assert.deepEqual(C.enPoids({ article_fournisseur_id: 'a', poids: 'B' }), { article_fournisseur_id: 'a', classe: 'B' });
+    assert.equal(C.enPoids({ article_fournisseur_id: 'a', poids: 'Z' }).classe, 'C');
+    assert.equal(C.poidsAbsentDeLaBase({ statut: 404 }), true);
+    assert.equal(C.poidsAbsentDeLaBase({ codeServeur: 'lecture_refusee' }), true);
+    assert.equal(C.poidsAbsentDeLaBase({ statut: 500 }), false);
+    assert.equal(C.poidsAbsentDeLaBase(null), false);
+  });
+  test('S2 (A87, relecture Fable B1) règle d’Articles : une suggestion non validée seule pour sa référence n’est pas une suggestion (« À rapprocher ») ; un validé seul reste', () => {
+    const e = C.etatsRapprochements([
+      { article_fournisseur_id: 'v-seul', article_reference_id: 'r1', valide_le: '2026-11-01T00:00:00Z' }, // validé, seul pour r1 : reste « validé »
+      { article_fournisseur_id: 's-seul', article_reference_id: 'r2', valide_le: null }, // suggestion seule pour r2 : ignorée
+      { article_fournisseur_id: 'v2', article_reference_id: 'r3', valide_le: '2026-11-01T00:00:00Z' }, { article_fournisseur_id: 's2', article_reference_id: 'r3', valide_le: null }, // vraie suggestion
+    ]);
+    assert.deepEqual([...e.entries()].sort(), [['s2', 'suggere'], ['v-seul', 'valide'], ['v2', 'valide']]);
   });
   test('S2 les messages de plafond de plusieurs lectures se réunissent sans doublon ni vide', () => {
     assert.equal(C.messages({ message: '' }, { message: 'A' }, { message: 'A' }, { message: 'B' }), 'A B');
@@ -198,5 +220,18 @@ describe('S4 déclaration, Réglages > Sauvegarde et textes de l\'écran', () =>
     assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
     assert.match(css, /@media \(max-width: 767px\)/);
     assert.match(css, /display: block; width: 100%; box-sizing: border-box/);
+  });
+});
+
+describe('A87 les pastilles de « Prix et hausses » restent celles de l’écran Articles', () => {
+  test('A87-1 mêmes identifiants, mêmes mots, même ordre et même étincelle que FILTRES_RAPIDES d’Articles (pas de copie qui dérive)', () => {
+    assert.deepEqual(FILTRES_ETAT.map((f) => [f.id, f.libelle, f.etincelle]), FILTRES_RAPIDES.map((f) => [f.id, f.libelle, f.etincelle]));
+  });
+  test('A87-1 le style des pastilles est commun (css/os.css), pas recopié dans les feuilles des modules', () => {
+    const os = sansComm(lire('css/os.css'));
+    assert.match(os, /\.filtre-rapide \{/);
+    assert.match(os, /\.filtre-rapide\[aria-pressed='true'\]/);
+    assert.doesNotMatch(sansComm(lire('css/achatsarticles.css')), /(^|\n)\.filtre-rapide \{/);
+    assert.doesNotMatch(sansComm(lire('css/tableauachats.css')), /\.filtre-rapide \{[^}]*border:/);
   });
 });

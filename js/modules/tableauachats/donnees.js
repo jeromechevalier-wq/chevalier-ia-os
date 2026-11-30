@@ -4,7 +4,7 @@
 // les lignes d'achat (Prix et hausses, Lignes et articles, et les articles d'un fournisseur) et les fournisseurs et agences.
 import { clientBase, connexionPrete } from '../../os/acces-base.js';
 import { nombre } from './formats.js';
-import { VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, VUE_HAUSSES, COLONNES_HAUSSES, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, factureVisible, enLignePrix, enAttributs, enPont, enEtatHausse, enDecisionHausse, enFactureTableau, messages } from './colonnes.js';
+import { VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, VUE_HAUSSES, COLONNES_HAUSSES, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, factureVisible, enLignePrix, enAttributs, enPont, enEtatHausse, enDecisionHausse, enFactureTableau, etatsRapprochements, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
 import { ORDRE_PRIX_LIGNES } from './prix.js';
 import { enAgence, enFacture, enFiche } from './fournisseurs.js';
 
@@ -35,17 +35,41 @@ async function lireHausses(base) {
   }
 }
 
-/** Lignes d'achat (les plus récentes d'abord), fiches des articles, ponts automatiques et (043) état des hausses. Renvoie { lignes, attributs, ponts, hausses, tronque, message }. */
+/**
+ * Lignes d'achat (les plus récentes d'abord), fiches des articles, ponts automatiques et (043) état des hausses. Renvoie { lignes, attributs, ponts, etats, etatsTronques, hausses, tronque, message }.
+ * A87 : `etats` = Map article → 'valide' | 'suggere' (règle de l'écran Articles, etatsRapprochements ; un article absent est « à rapprocher »), ou null si cette
+ * lecture-là a échoué : les pastilles « À rapprocher », « Suggestions IA à valider » et « Rapprochés » sont alors grisées avec leur raison, le reste s'affiche.
+ * `tronque` et `message` ne parlent que des lignes d'achat (et fiches, ponts) ; `etatsTronques` dit à part que la table des rapprochements a atteint le plafond.
+ */
 export async function lirePrix() {
   await connexionPrete();
   const base = clientBase();
-  const [l, a, p, hausses] = await Promise.all([
+  const [l, a, p, r, hausses] = await Promise.all([
     base.lire(VUE_PRIX_LIGNES, { colonnes: COLONNES_PRIX_LIGNES, tri: ORDRE_PRIX_LIGNES }),
     base.lire(VUE_PRIX_ARTICLES, { colonnes: COLONNES_PRIX_ARTICLES, tri: ['article_fournisseur_id'] }),
     base.lire(VUE_PRIX_PONTS, { colonnes: COLONNES_PRIX_PONTS, tri: ['article_source_id', 'article_cible_id'] }),
+    base.lire(TABLE_RAPPROCHEMENTS, { colonnes: COLONNES_RAPPROCHEMENTS, tri: ['article_fournisseur_id'] }).catch((e) => { console.warn('Tableau de bord : états des rapprochements illisibles', e?.code ?? e?.message); return null; }),
     lireHausses(base),
   ]);
-  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), hausses, tronque: l.tronque || a.tronque || p.tronque, message: messages(l, a, p) };
+  const etats = r ? etatsRapprochements(r.lignes) : null;
+  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), etats, etatsTronques: Boolean(r?.tronque), hausses,
+    tronque: l.tronque || a.tronque || p.tronque, message: messages(l, a, p) };
+}
+
+/**
+ * A87 : « Poids € » de chaque article (vue lente : plusieurs secondes sur une grosse base), lu À PART de lirePrix pour ne pas retarder l'onglet. Ne lève JAMAIS d'erreur :
+ * rend { classes, etat } avec `etat` = 'ok' (classes = Map article → 'A' | 'B' | 'C'), 'absent' (la vue n'existe pas pour cette base) ou 'erreur' (panne passagère : « Réessayer »).
+ */
+export async function lirePoids() {
+  try {
+    await connexionPrete();
+    const base = clientBase();
+    const r = await base.lire(VUE_POIDS, { colonnes: COLONNES_POIDS, tri: ['article_fournisseur_id'] });
+    return { classes: new Map(r.lignes.map(enPoids).map((x) => [x.article_fournisseur_id, x.classe])), etat: 'ok', tronque: !!r.tronque };
+  } catch (e) {
+    console.warn('Tableau de bord : « Poids € » indisponible', e?.code ?? e?.message, e?.statut ?? '');
+    return { classes: null, etat: poidsAbsentDeLaBase(e) ? 'absent' : 'erreur', tronque: false };
+  }
 }
 
 /** Fournisseurs, agences et factures acceptées par fournisseur. Renvoie { fiches, agences, factures, tronque, message }. */

@@ -95,6 +95,13 @@ export function jeuTableauAchats(jour) {
     fournFacture('ff-4', 'F-1004', 70, aciers, 'e-acier', c2, 3100, 4), fournFacture('ff-6', 'F-1006', 130, beton, 'e-sud', c2, 2400, 2), fournFacture('ff-7', 'F-1007', 15, aciers, null, null, 500, 1),
     fournFacture('ff-8', 'AV-1', 12, beton, 'e-nord', c1, -300, 1, 'avoir'),
   ];
+  // A87 : état des rapprochements (le rond chez Aciers validé ; le rond chez Négoce suggéré par l'IA, pas encore validé ; les autres libres) et « Poids € » de chaque article.
+  // Règle d'Articles (relecture Fable B1) : une suggestion non validée compte seulement si sa référence a au moins deux lignes (ici le rond validé + le rond du Négoce).
+  const rapprochements_articles = [{ article_fournisseur_id: A.rond, article_reference_id: 'ref-rond', valide_le: `${jour(-30)}T09:00:00Z` }, { article_fournisseur_id: A.rondN, article_reference_id: 'ref-rond', valide_le: null }];
+  const v_td_articles_poids = [
+    { article_fournisseur_id: A.beton, poids: 'A' }, { article_fournisseur_id: A.rond, poids: 'A' }, { article_fournisseur_id: A.rondN, poids: 'B' },
+    { article_fournisseur_id: A.treillis, poids: 'C' }, { article_fournisseur_id: A.vis, poids: 'C' },
+  ];
   // 043 (idée 13) : l'état des hausses calculé par la base (v_hausses_etat ; variation_pct en pour cent, comme la base) et l'historique des décisions (v_decisions_hausses), mêmes chiffres que les lignes ci-dessus.
   // Rond (Aciers, rapproché) : en hausse, aucune décision → les trois boutons. Treillis : en hausse, « À négocier » décidé par une autre personne → pastille.
   // Béton : en baisse sur 12 mois → rien. Les autres articles n'ont pas de ligne (la vue n'a que les articles achetés sur 12 mois ; l'écran ne montre rien sans ligne).
@@ -109,7 +116,7 @@ export function jeuTableauAchats(jour) {
     { id: 'dec-ancienne', article_fournisseur_id: A.treillis, fournisseur: aciers.nom, reference_fournisseur: null, designation: treillis.designation, decision: 'acceptee', prix_decision: 65, date_prix_decision: jour(-60), libelle_reference: null, unite_reference: null, coefficient_decision: null, decide_par: 'bruno.essai@exemple.test', decide_le: `${jour(-50)}T09:00:00Z`, par_ou: 'ecran', remplace_id: null, archive_le: `${jour(-2)}T09:00:00Z`, archive_par: 'bruno.essai@exemple.test' },
     { id: 'dec-treillis', article_fournisseur_id: A.treillis, fournisseur: aciers.nom, reference_fournisseur: null, designation: treillis.designation, decision: 'a_negocier', prix_decision: 70, date_prix_decision: jour(-8), libelle_reference: null, unite_reference: null, coefficient_decision: null, decide_par: 'bruno.essai@exemple.test', decide_le: `${jour(-2)}T09:00:00Z`, par_ou: 'ecran', remplace_id: 'dec-ancienne', archive_le: null, archive_par: null },
   ];
-  return { v_td_factures, v_td_chantiers, v_td_prix_lignes, v_td_prix_evolution, v_td_prix_ponts, v_td_fournisseurs_fiches, v_td_fournisseurs_agences, v_td_fournisseurs_factures, v_hausses_etat, v_decisions_hausses };
+  return { v_td_factures, v_td_chantiers, v_td_prix_lignes, v_td_prix_evolution, v_td_prix_ponts, v_td_fournisseurs_fiches, v_td_fournisseurs_agences, v_td_fournisseurs_factures, rapprochements_articles, v_td_articles_poids, v_hausses_etat, v_decisions_hausses };
 }
 
 /** 043 : une ligne de v_hausses_etat (les colonnes de décision vides par défaut). */

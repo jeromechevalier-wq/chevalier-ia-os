@@ -6,7 +6,7 @@ import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
-import { lireDonnees, lirePrix, lireFournisseurs } from './donnees.js';
+import { lireDonnees, lirePrix, lirePoids, lireFournisseurs } from './donnees.js';
 import { lireCouleurs, filtresBarre, alerte } from './composants.js';
 import { FILTRES_PAR_ONGLET, STATUT_A_VALIDER, actionNAValider, actionToutesPeriodes, actionVoirADecider, appliquerChangement, ecarteDuDefaut, filtrerChantiers, filtrerFactures, memoireParDefaut, nomFournisseur, rappelAValider, reinitialiser, texteHorsPeriode, valeursDistinctes } from './filtrage.js';
 import { exporterFichier } from './export.js';
@@ -48,7 +48,7 @@ const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-sect
 /**
  * Monte l'écran dans `conteneur` et rend la fonction d'arrêt. `lire*`, `verifier` et `chargerEcharts` se remplacent dans les tests.
  */
-export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts } = {}) {
+export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts } = {}) {
   const page = h('div', { class: 'page page-liste page-tableauachats', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
@@ -58,7 +58,11 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
   let donnees = null, erreur = null, enCours = false; // factures et chantiers
   let prix = { donnees: null, erreur: null, chargement: false };
   let fourn = { donnees: null, erreur: null, chargement: false };
-  let prixDemande = false, fournDemande = false;
+  // A87 : « Poids € » de « Prix et hausses », lu à part (vue lente), APRÈS les prix (relecture Fable 3) : null (pas encore lu) | 'calcul' | 'ok' | 'absent' | 'erreur'.
+  // `tronque` : la vue a atteint le plafond de pages (l'onglet le dit).
+  let poids = { etat: null, classes: null, tronque: false };
+  let surPoids = null; // l'onglet affiché se met à jour sur place quand le poids arrive (la recherche garde son focus)
+  let prixDemande = false, fournDemande = false, poidsDemande = false, poidsVoulu = false;
   let numero = 0, numeroPrix = 0, numeroFourn = 0; // une lecture plus ancienne qui arrive après est ignorée
   let fichierExport = null;
   let plein = false;
@@ -72,6 +76,9 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     etatOnglet(nom, init) { if (!etats[nom]) etats[nom] = init(); return etats[nom]; },
     libererGraphiques() { for (const g of graphiques.splice(0)) g.dispose(); },
     relirePrix: () => chargerLesPrix(),
+    poids: () => poids,
+    relirePoids: () => chargerLePoids(),
+    ecouterPoids(f) { surPoids = f; },
   };
 
   // ---- cadre (titre, onglets, boutons) : construit une fois, mis à jour sur place
@@ -156,12 +163,24 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     const n = ++numeroPrix;
     prix = { ...prix, erreur: null, chargement: true };
     majBarre(); if (onglet === 'prix' || onglet === 'lignes' || onglet === 'fournisseurs') majContenu();
-    try { const [d] = await Promise.all([lireLesPrix(), chargerMoi()]); if (!vivant || n !== numeroPrix) return; prix = { donnees: d, erreur: null, chargement: false }; } catch (e) {
+    try {
+      const [d] = await Promise.all([lireLesPrix(), chargerMoi()]); if (!vivant || n !== numeroPrix) return; prix = { donnees: d, erreur: null, chargement: false };
+      if (poidsVoulu && !poidsDemande) chargerLePoids(); // A87 : le « Poids € » (vue lente) ne part qu'une fois les prix lus
+    } catch (e) {
       if (!vivant || n !== numeroPrix) return;
       console.warn('Tableau de bord : prix illisibles', e?.code ?? e?.message);
       prix = { donnees: prix.donnees, erreur: e?.code === 'reconnexion' ? 'reconnexion' : 'lecture', chargement: false };
     }
     majBarre(); majFiltres(); majContenu();
+  }
+  async function chargerLePoids() {
+    poidsDemande = true;
+    poids = { etat: 'calcul', classes: poids.classes, tronque: poids.tronque };
+    if (onglet === 'prix' && surPoids) surPoids();
+    const r = await lireLePoids();
+    if (!vivant) return;
+    poids = { etat: r.etat, classes: r.classes, tronque: Boolean(r.tronque) };
+    if (onglet === 'prix' && surPoids) surPoids();
   }
   async function chargerLesFournisseurs() {
     const n = ++numeroFourn;
@@ -182,6 +201,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     onglet = cle;
     // Lectures à part, à la première ouverture seulement, chacune avec sa propre erreur : une panne des vues de prix ne touche pas les autres onglets.
     if ((cle === 'prix' || cle === 'lignes' || cle === 'fournisseurs') && !prixDemande) { prixDemande = true; chargerLesPrix(); }
+    if (cle === 'prix') { poidsVoulu = true; if (!poidsDemande && prix.donnees) chargerLePoids(); }
     if (cle === 'fournisseurs' && !fournDemande) { fournDemande = true; chargerLesFournisseurs(); }
     majBarre(); majFiltres(); majContenu();
   }

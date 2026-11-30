@@ -57,6 +57,9 @@ async function poserBase(page, modes = {}) {
         const lot = Number(u.searchParams.get('limit') || 1000);
         if (window.__mode.panne) return rep(500, { message: 'panne simulée' });
         if (window.__mode.pannePrix && vue.startsWith('v_td_prix')) return rep(500, { message: 'panne simulée' });
+        if (window.__mode.panneRapprochements && vue === 'rapprochements_articles') return rep(500, { message: 'panne simulée' });
+        if (window.__mode.poidsAbsent && vue === 'v_td_articles_poids') return rep(404, { message: 'relation inconnue' });
+        if (window.__mode.pannePoids && vue === 'v_td_articles_poids') return rep(500, { message: 'panne simulée' });
         if (window.__mode.vide) return rep(200, [], { 'Content-Range': '*/0' });
         if (window.__mode.plafond && vue === 'v_td_factures') {
           const modele = donnees.v_td_factures[0];
@@ -114,7 +117,7 @@ test('T1 Dirigeant : les quatre chiffres, le résumé du jour, le graphique des 
   await graphiquesPrets(page);
 });
 
-test('T2 lecture seule : que des lectures (GET) de vues v_td_*, colonnes nommées (jamais « * »), tri donné, le badge seul comme clé, aucune écriture', async ({ page }) => {
+test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la table des rapprochements), colonnes nommées (jamais « * »), tri donné, le badge seul comme clé, aucune écriture', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
   for (const cle of ['pilotage', 'liste', 'prix', 'lignes', 'fournisseurs']) { await aller(page, cle); await attendreCalme(page); }
@@ -122,7 +125,7 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_*, colonnes nommée
   expect(r.length).toBeGreaterThan(5);
   const vues = new Set(r.map((x) => x.chemin.replace('/rest/v1/', '')));
   // 043 : l'onglet Prix lit aussi l'état des hausses (v_hausses_etat), calculé par la base ; ouvrir les onglets n'écrit toujours rien.
-  expect([...vues].sort()).toEqual(['v_hausses_etat', 'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
+  expect([...vues].sort()).toEqual(['rapprochements_articles', 'v_hausses_etat', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
   for (const x of r) {
     expect(x.methode).toBe('GET');
     expect(x.hote).toBe('base.exemple.test');
@@ -190,10 +193,18 @@ test('T4 Liste des factures : le rappel « à valider » dit les factures caché
   expect(await sansDefilementHorizontal(page)).toBe(true);
 });
 
+/** A87 : « Poids € » part sur A (comme Articles). Les tests d'avant A87 regardent toutes les lignes : on attend le départ sur A, puis « Tout afficher ». */
+async function allerPrixTout(page) {
+  await aller(page, 'prix');
+  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');
+  await panneau(page, 'prix').locator('[data-action="tout-afficher"]').click();
+  await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(4);
+}
+
 test('T5 Prix et hausses : une ligne par groupe (article interne), la variation en rouge ou en vert, au clic la liste des articles et leur courbe en base 100, le détail des achats, « hausses seulement », le pont automatique', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
-  await aller(page, 'prix');
+  await allerPrixTout(page);
   const lignes = panneau(page, 'prix').locator('[data-role="articles"] tbody tr');
   await expect(lignes).toHaveCount(4); // le groupe « Rond à béton 10 mm » (2 articles) + 3 articles sans groupe
   await expect(panneau(page, 'prix').locator('[data-role="resume"]')).toContainText('4 lignes sur la sélection (articles internes et articles sans groupe), dont 2 en hausse');
@@ -221,7 +232,8 @@ test('T5 Prix et hausses : une ligne par groupe (article interne), la variation 
   await expect(panneau(page, 'prix').locator('[data-role="detail-groupe"] .ta-prix-carte')).toContainText('Peu de données');
   await panneau(page, 'prix').locator('tr[data-groupe="art:art-treillis"]').click();
   await expect(panneau(page, 'prix').locator('.ta-prix-pont')).toContainText('Rapprochement automatique');
-  await page.locator('[data-role="hausses"]').check();
+  await page.locator('[data-role="hausses"]').click();
+  await expect(page.locator('[data-role="hausses"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(lignes).toHaveCount(2);
   await page.getByRole('button', { name: 'Tout afficher' }).click();
   await expect(lignes).toHaveCount(4);
@@ -231,9 +243,9 @@ test('T5 Prix et hausses : une ligne par groupe (article interne), la variation 
 test('12 Prix et hausses : une ligne par groupe (article interne) avec « N articles » ; un article sans groupe garde sa ligne ; colonnes Article interne, Dépense, Var.', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
-  await aller(page, 'prix');
+  await allerPrixTout(page);
   const tableau = panneau(page, 'prix').locator('[data-role="articles"]');
-  await expect(tableau.locator('thead th')).toHaveText(['Article interne', 'Dépense ▼', 'Var.']);
+  await expect(tableau.locator('thead th')).toHaveText(['Article interne', 'Dépense ▼', 'Moins cher', 'Plus cher', 'Écart', 'Var.']); // A87 : trois colonnes de plus
   await expect(tableau.locator('tbody tr').first()).toHaveAttribute('data-groupe', 'art:art-beton'); // la plus grosse dépense en haut (3 300 €)
   await expect(tableau.locator('tbody tr').nth(1)).toHaveAttribute('data-groupe', 'ref:ref-rond');
   await expect(tableau.locator('tbody tr').nth(1)).toContainText('2 235 €'); // 1 650 € + 585 €
@@ -242,10 +254,10 @@ test('12 Prix et hausses : une ligne par groupe (article interne) avec « N arti
   await capturer(page, info, '12-stats-une-ligne-par-groupe');
 });
 
-test('13 Prix et hausses : cliquer un groupe affiche à droite ses articles (pastille, lettre, fournisseur, réf., chiffres) et leur courbe en base 100 ; la case masque seulement la courbe', async ({ page }, info) => {
+test('13 Prix et hausses : cliquer un groupe affiche dessous ses articles (pastille, lettre, fournisseur, réf., chiffres) et leur courbe en base 100 ; la case masque seulement la courbe', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
-  await aller(page, 'prix');
+  await allerPrixTout(page);
   await panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]').click();
   const detail = panneau(page, 'prix').locator('[data-role="detail-groupe"]');
   await expect(detail.locator('.ta-prix-panneau-titre')).toHaveText('Rond à béton 10 mm · 2 articles');
@@ -263,10 +275,13 @@ test('13 Prix et hausses : cliquer un groupe affiche à droite ses articles (pas
   const corps = detail.locator('.cg-courbe-corps');
   await expect(corps).toHaveAttribute('data-courbes', 'A,B');
   await expect(detail.locator('[data-role="note-100"]')).toContainText('100 % = A (Aciers Essai SAS), le moins cher des premiers prix : 3,10');
-  if (!estTelephone(page)) {
-    const t = await panneau(page, 'prix').locator('[data-role="articles"]').boundingBox(), d = await detail.boundingBox();
-    expect(d.x).toBeGreaterThan(t.x + t.width - 2); // la courbe et la liste sont à droite du tableau
-  }
+  // A87 (relecture Fable 10) : le détail s'ouvre SOUS le tableau, qui garde toute sa largeur (six colonnes lisibles, rien qui défile de côté).
+  const t = await panneau(page, 'prix').locator('.ta-prix-table').boundingBox(), d = await detail.boundingBox();
+  expect(d.y).toBeGreaterThan(t.y + t.height - 2);
+  const tableau = await panneau(page, 'prix').locator('[data-role="articles"]').boundingBox();
+  expect(tableau.width).toBeLessThanOrEqual(t.width + 1); // le tableau tient dans sa zone, sans barre de défilement
+  expect(await panneau(page, 'prix').locator('.ta-prix-table .ta-defile').evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, '13-stats-groupe-choisi');
   await detail.locator('[data-role="masquer-courbe"]').first().uncheck();
   await expect(corps).toHaveAttribute('data-courbes', 'B');
@@ -279,9 +294,9 @@ test('13 Prix et hausses : cliquer un groupe affiche à droite ses articles (pas
 test('F1 F2 F3 F7 F12 Prix et hausses : la carte garde la désignation, les dates des prix et le nombre d’achats ; un article sans groupe montre son fournisseur ; les hausses se comptent sur les lignes ; l’aide parle des 12 mois', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
-  await aller(page, 'prix');
+  await allerPrixTout(page);
   await expect(panneau(page, 'prix').locator('[data-role="resume"]')).toHaveText('4 lignes sur la sélection (articles internes et articles sans groupe), dont 2 en hausse.');
-  await expect(panneau(page, 'prix').locator('tr[data-groupe="art:art-beton"] .ta-prix-date')).toHaveText(/^sans groupe · \S/);
+  await expect(panneau(page, 'prix').locator('tr[data-groupe="art:art-beton"] .ta-prix-designation .ta-prix-date')).toHaveText(/^sans groupe · \S/);
   await expect(panneau(page, 'prix').locator('.bulle-info').first()).toContainText('Dans le détail, les prix des cartes et la courbe portent sur les 12 derniers mois de la sélection.');
   await panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]').click();
   const carteA = panneau(page, 'prix').locator('[data-role="detail-groupe"] .ta-prix-carte').nth(0);
@@ -295,22 +310,173 @@ test('F1 F2 F3 F7 F12 Prix et hausses : la carte garde la désignation, les date
 test('F6 Prix et hausses : « Exporter » donne un article par ligne, comme avant (mêmes filtres)', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
-  await aller(page, 'prix');
+  await allerPrixTout(page);
   let [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter"]').click()]);
   let texte = await readFile(await telechargement.path(), 'utf8');
   expect(texte.startsWith('\ufeffFournisseur;Référence;Désignation;Dépense HT;Premier prix;Dernier prix;Variation %;Achats')).toBe(true);
   expect(texte.trim().split('\r\n')).toHaveLength(6); // 5 articles (les deux articles du groupe « Rond à béton 10 mm » ont chacun leur ligne)
   expect(texte).toContain('Rond béton 10 (barre 12 m)');
-  await panneau(page, 'prix').locator('[data-role="hausses"]').check();
+  await panneau(page, 'prix').locator('[data-role="hausses"]').click();
   [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter"]').click()]);
   texte = await readFile(await telechargement.path(), 'utf8');
   expect(texte.trim().split('\r\n')).toHaveLength(3); // « hausses seulement » : les 2 articles en hausse (le rond chez Aciers, le treillis)
 });
 
-test('14 Prix et hausses : plus de courbe par agence (un article acheté dans deux agences = une seule courbe) ; le détail des achats garde date, agence, quantité, prix, chantier et facture', async ({ page }, info) => {
+// A87 (dessin validé par Jérôme le 30/11/2026) : les pastilles de l'écran Articles, le badge « Peu de données », les colonnes Moins cher / Plus cher / Écart.
+const pastille = (page, id) => panneau(page, 'prix').locator(`[data-role="pastilles-prix"] [data-filtre="${id}"]`);
+test('A87-1 Prix et hausses : les pastilles d’Articles (À rapprocher, ✦ Suggestions IA à valider, Rapprochés, Poids € : A ▾, ▲ Hausses seulement), dans cet ordre, avec leur nombre ; « Poids € » part sur A ; un clic allume, un second éteint ; elles se combinent', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   await aller(page, 'prix');
+  const zone = panneau(page, 'prix').locator('[data-role="pastilles-prix"]');
+  // 043 : la pastille « ☎ À négocier (N) » suit « Hausses seulement » (le jeu a une décision « À négocier » sur le treillis).
+  await expect(zone.locator(':scope > .filtre-rapide, :scope > .poids-euros')).toHaveCount(6);
+  await expect(zone.locator('.filtre-rapide')).toHaveText(['À rapprocher3', 'Suggestions IA à valider1', 'Rapprochés1', '▲Hausses seulement2', '☎À négocier1']);
+  await expect(pastille(page, 'suggere').locator('svg')).toHaveCount(1); // l'étincelle, comme Articles
+  // Relecture Fable 9 : « Poids € » part sur A, comme le dessin et l'écran Articles (le béton et le groupe du rond).
+  const lignes = panneau(page, 'prix').locator('[data-role="articles"] tbody tr');
+  await expect(zone.locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');
+  await expect(lignes).toHaveCount(2);
+  // La rangée est sous la recherche (dessin : une rangée à elle).
+  const r = await panneau(page, 'prix').locator('[data-role="recherche"]').boundingBox(), z = await zone.boundingBox();
+  expect(z.y).toBeGreaterThan(r.y + r.height - 1);
+  await capturer(page, info, 'A87-1-depart-poids-a');
+  await page.getByRole('button', { name: 'Tout afficher' }).click();
+  await expect(zone.locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : tous');
+  await expect(lignes).toHaveCount(4);
+  await pastille(page, 'a_rapprocher').click();
+  await expect(pastille(page, 'a_rapprocher')).toHaveAttribute('aria-pressed', 'true');
+  await expect(lignes).toHaveCount(3);
+  await capturer(page, info, 'A87-1-pastille-a-rapprocher');
+  await pastille(page, 'suggere').click();
+  await expect(pastille(page, 'a_rapprocher')).toHaveAttribute('aria-pressed', 'false'); // une seule à la fois, comme Articles
+  await expect(lignes).toHaveCount(1);
+  await expect(lignes.first()).toHaveAttribute('data-groupe', 'ref:ref-rond');
+  await capturer(page, info, 'A87-1-pastille-suggestions');
+  await pastille(page, 'valide').click();
+  await expect(lignes).toHaveCount(1);
+  await capturer(page, info, 'A87-1-pastille-rapproches');
+  await pastille(page, 'valide').click(); // second clic : éteinte
+  await expect(lignes).toHaveCount(4);
+  // « Poids € » : le même menu A / B / C qu'Articles ; A garde le béton et le groupe du rond (un de ses articles est A).
+  await zone.locator('[data-action="ouvrir-poids"]').click();
+  await zone.locator('.poids-euros-panneau input[data-classe="A"]').check();
+  await expect(zone.locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');
+  await expect(lignes).toHaveCount(2);
+  await expect(zone.locator('.poids-euros-case[data-classe="A"]')).toContainText('2 articles');
+  await capturer(page, info, 'A87-1-pastille-poids-a');
+  await page.keyboard.press('Escape');
+  await pastille(page, 'hausses').click();
+  await expect(pastille(page, 'hausses')).toHaveAttribute('aria-pressed', 'true');
+  await expect(lignes).toHaveCount(1); // A et en hausse : le groupe du rond
+  await capturer(page, info, 'A87-1-pastille-hausses');
+  await page.getByRole('button', { name: 'Tout afficher' }).click();
+  await expect(lignes).toHaveCount(4);
+  await expect(zone.locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : tous');
+  // Rien de perdu : recherche et filtre Fournisseur restent là.
+  await expect(panneau(page, 'prix').locator('.ta-fb-item[data-filtre="fournisseur"]')).toBeVisible();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+});
+
+test('A87-1 Prix et hausses : la lecture des rapprochements échoue : les trois pastilles d’état sont grisées avec leur raison, le reste marche ; « Poids € » absent de la base : grisé avec sa raison', async ({ page }, info) => {
+  await poserBase(page, { panneRapprochements: true, poidsAbsent: true });
+  await ouvrir(page);
+  await aller(page, 'prix');
+  const lignes = panneau(page, 'prix').locator('[data-role="articles"] tbody tr');
+  await expect(lignes).toHaveCount(4);
+  for (const id of ['a_rapprocher', 'suggere', 'valide']) {
+    await expect(pastille(page, id)).toHaveAttribute('aria-disabled', 'true');
+    await expect(pastille(page, id)).toHaveAttribute('title', /État des rapprochements indisponible/);
+  }
+  await pastille(page, 'valide').click({ force: true });
+  await expect(lignes).toHaveCount(4); // sans effet
+  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toHaveAttribute('aria-disabled', 'true');
+  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toHaveAttribute('aria-label', /Pas encore possible avec cette base/);
+  await pastille(page, 'hausses').click();
+  await expect(lignes).toHaveCount(2);
+  await capturer(page, info, 'A87-1-pastilles-grisees');
+});
+
+test('A87-2 Prix et hausses : plus de case « Cacher peu de données » : un badge « Peu de données » sur la ligne', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await allerPrixTout(page);
+  await expect(panneau(page, 'prix').locator('[data-role="cacher-peu"]')).toHaveCount(0);
+  await expect(panneau(page, 'prix').getByText('Cacher « peu de données »')).toHaveCount(0);
+  await expect(panneau(page, 'prix').locator('tr[data-groupe="art:art-vis"] [data-role="badge-peu"]')).toHaveText('Peu de données');
+  await expect(panneau(page, 'prix').locator('tr[data-groupe="art:art-treillis"] [data-role="badge-peu"]')).toHaveCount(1);
+  await expect(panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"] [data-role="badge-peu"]')).toHaveCount(0); // 3 achats chez Aciers
+  await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(4); // la ligne reste
+  await panneau(page, 'prix').locator('tr[data-groupe="art:art-vis"]').scrollIntoViewIfNeeded();
+  await capturer(page, info, 'A87-2-badge-peu-de-donnees');
+});
+
+test('A87-3 Prix et hausses : colonnes Moins cher / Plus cher / Écart sur le dernier prix de chaque article du groupe, avec le fournisseur ; « N articles · N fournisseurs » ; tri par Écart', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await allerPrixTout(page);
+  const rond = panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]');
+  await expect(rond.locator('.ta-prix-date').first()).toHaveText('2 articles · 2 fournisseurs');
+  // Derniers prix en unité de l'article interne : Négoce 285 € / 50 × 0,62 = 3,53 €/kg ; Aciers 600 € / 100 × 0,62 = 3,72 €/kg ; écart (3,72 − 3,534) ÷ 3,534 = 5,3 %.
+  await expect(rond.locator('[data-role="moins-cher"]')).toContainText('3,53');
+  await expect(rond.locator('[data-role="moins-cher"]')).toContainText('kg');
+  await expect(rond.locator('[data-role="moins-cher"]')).toContainText('Négoce Imaginaire');
+  await expect(rond.locator('[data-role="plus-cher"]')).toContainText('3,72');
+  await expect(rond.locator('[data-role="plus-cher"]')).toContainText('Aciers Essai SAS');
+  await expect(rond.locator('[data-role="ecart"]')).toHaveText('+5,3 %');
+  // Un article sans groupe : son dernier prix dans « Moins cher », rien à comparer ailleurs.
+  const vis = panneau(page, 'prix').locator('tr[data-groupe="art:art-vis"]');
+  await expect(vis.locator('[data-role="moins-cher"]')).toContainText('8,00');
+  await expect(vis.locator('[data-role="plus-cher"]')).toHaveText('—');
+  await expect(vis.locator('[data-role="ecart"]')).toHaveText('—');
+  await panneau(page, 'prix').locator('[data-role="articles"] thead th', { hasText: 'Écart' }).locator('button').click();
+  await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr').first()).toHaveAttribute('data-groupe', 'ref:ref-rond');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A87-3-colonnes-moins-plus-cher-ecart');
+  await rond.click(); // la courbe du groupe s'ouvre toujours au clic
+  await expect(panneau(page, 'prix').locator('[data-role="detail-groupe"]')).toBeVisible();
+});
+
+test('A87-4 Prix et hausses : « Poids € » en erreur : grisé avec sa raison et « Réessayer » ; après « Réessayer », il part sur A', async ({ page }, info) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la vue du poids répond 500 exprès' });
+  await poserBase(page, { pannePoids: true });
+  await ouvrir(page);
+  await aller(page, 'prix');
+  const lignes = panneau(page, 'prix').locator('[data-role="articles"] tbody tr');
+  const bouton = panneau(page, 'prix').locator('[data-action="ouvrir-poids"]');
+  await expect(bouton).toHaveAttribute('aria-disabled', 'true');
+  await expect(bouton).toHaveAttribute('aria-label', /Poids € indisponible pour l’instant/);
+  await expect(lignes).toHaveCount(4); // le reste de l'écran marche, aucun filtre de poids
+  const reessayer = panneau(page, 'prix').locator('[data-action="poids-reessayer"]');
+  await expect(reessayer).toBeVisible();
+  await capturer(page, info, 'A87-4-poids-erreur');
+  await page.evaluate(() => { window.__mode = {}; });
+  await reessayer.click();
+  await expect(bouton).toContainText('Poids € : A');
+  await expect(bouton).toHaveAttribute('aria-disabled', 'false');
+  await expect(lignes).toHaveCount(2);
+});
+
+test('A87-4 Prix et hausses : une ligne ouverte : le détail (cartes, courbe) s’ouvre sous le tableau, qui garde ses six colonnes lisibles', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await allerPrixTout(page);
+  await panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"]').click();
+  const detail = panneau(page, 'prix').locator('[data-role="detail-groupe"]');
+  await expect(detail).toBeVisible();
+  await graphiquesPrets(page);
+  for (const role of ['moins-cher', 'plus-cher', 'ecart']) await expect(panneau(page, 'prix').locator(`tr[data-groupe="ref:ref-rond"] [data-role="${role}"]`)).toBeVisible();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await panneau(page, 'prix').locator('[data-role="pastilles-prix"]').scrollIntoViewIfNeeded();
+  await capturer(page, info, 'A87-4-detail-ouvert');
+  await detail.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'A87-4-detail-ouvert-dessous');
+});
+
+test('14 Prix et hausses : plus de courbe par agence (un article acheté dans deux agences = une seule courbe) ; le détail des achats garde date, agence, quantité, prix, chantier et facture', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await allerPrixTout(page);
   await panneau(page, 'prix').locator('tr[data-groupe="art:art-beton"]').click();
   await graphiquesPrets(page);
   await expect(panneau(page, 'prix').locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A');
@@ -414,7 +580,8 @@ test('T9 cas d\'erreur : la lecture échoue : message clair et « Réessayer » 
   await page.evaluate(() => { window.__mode = {}; });
   await aller(page, 'prix');
   await page.locator('[data-etat="erreur"] [data-action="reessayer"]').click();
-  await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(4);
+  await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A'); // A87 : le poids se lit après les prix, puis part sur A
+  await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(2);
 });
 
 test('T10 plafond de pages : quand la lecture atteint son plafond, l\'écran le dit (jamais une liste coupée présentée comme complète)', async ({ page }, info) => {
@@ -498,7 +665,7 @@ const jjmm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 test('H-1 Prix et hausses : un article en hausse sans décision a trois boutons ; une décision d\'une autre personne est une pastille « par Bruno » ; en baisse : rien ; la pastille « À négocier » filtre', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
-  await aller(page, 'prix');
+  await allerPrixTout(page); // A87 : « Poids € » part sur A ; le treillis (C) n'est visible qu'avec « Tout afficher »
   await ouvrirGroupe(page, 'ref:ref-rond');
   await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['✓ Acceptée', '☎ À négocier', '⇄ Changer de fournisseur']);
   await expect(zoneHausse(page, 'art-rond-negoce')).toHaveCount(0); // en baisse, sans ligne dans la vue : ni boutons ni pastille
@@ -513,7 +680,7 @@ test('H-1 Prix et hausses : un article en hausse sans décision a trois boutons 
   await ouvrirGroupe(page, 'art:art-beton');
   await expect(zoneHausse(page, 'art-beton')).toBeHidden(); // la base dit « pas en hausse » : rien
   const puce = page.locator('[data-role="a-negocier"]');
-  await expect(puce).toHaveText('☎ À négocier (1)');
+  await expect(puce).toHaveText('☎À négocier1');
   await puce.click();
   await expect(puce).toHaveAttribute('aria-pressed', 'true');
   await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(1);
@@ -525,7 +692,7 @@ test('H-1 Prix et hausses : un article en hausse sans décision a trois boutons 
 test('H-2 Prix et hausses : un clic décide par la porte (ce que la personne a vu, jamais son identité) ; pastille « par toi » de la bonne couleur ; « changer » rouvre les boutons', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
-  await aller(page, 'prix');
+  await allerPrixTout(page); // A87 : « Poids € » part sur A ; le treillis (C) n'est visible qu'avec « Tout afficher »
   await ouvrirGroupe(page, 'ref:ref-rond');
   const zone = zoneHausse(page, 'art-rond');
   await zone.locator('[data-decision="acceptee"]').click();
@@ -547,7 +714,7 @@ test('H-2 Prix et hausses : un clic décide par la porte (ce que la personne a v
   await zone.locator('[data-action="hausse-changer"]').click();
   await zone.locator('[data-decision="a_negocier"]').click();
   await expect(pastille).toHaveClass(/ta-hausse-negocier/);
-  await expect(page.locator('[data-role="a-negocier"]')).toHaveText('☎ À négocier (2)'); // le compteur suit sans relire la base
+  await expect(page.locator('[data-role="a-negocier"]')).toHaveText('☎À négocier2'); // le compteur suit sans relire la base
   await capturer(page, info, 'H-2-pastille-negocier');
   expect((await page.evaluate(() => window.__actions)).map((a) => a.corps.decision)).toEqual(['acceptee', 'changer_fournisseur', 'a_negocier']);
 });
@@ -557,7 +724,7 @@ test('H-3 Prix et hausses : le prix a remonté depuis la décision : la phrase a
   const rond = { ...lignes[0], decision_id: 'dec-vieille', decision: 'acceptee', prix_decision: 3.41, date_prix_decision: jour(-150), reference_decision: 'ref-rond', coefficient_decision: 0.62, decide_par: 'alice.martin@exemple.test', decide_le: `${jour(-140)}T09:00:00Z`, a_traiter: true };
   await poserBase(page, { hausses: [rond, ...lignes.slice(1)] });
   await ouvrir(page);
-  await aller(page, 'prix');
+  await allerPrixTout(page); // A87 : « Poids € » part sur A ; le treillis (C) n'est visible qu'avec « Tout afficher »
   await ouvrirGroupe(page, 'ref:ref-rond');
   const zone = zoneHausse(page, 'art-rond');
   await expect(zone.locator('[data-role="hausse-phrase"]')).toHaveText(new RegExp(`^Le prix a remonté depuis la décision du ${jjmm(jour(-140))} \\(3,41\\s€ → 3,72\\s€ / kg\\)$`));
@@ -568,7 +735,7 @@ test('H-3 Prix et hausses : le prix a remonté depuis la décision : la phrase a
 test('H-4 Prix et hausses : un filtre Chantier ou une autre période : « Retire les filtres pour décider », aucun bouton', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
-  await aller(page, 'prix');
+  await allerPrixTout(page); // A87 : « Poids € » part sur A ; le treillis (C) n'est visible qu'avec « Tout afficher »
   await choisirDansFiltre(page, 'chantier', ['Garage Démo']);
   await ouvrirGroupe(page, 'ref:ref-rond');
   const zone = zoneHausse(page, 'art-rond');
@@ -586,7 +753,7 @@ test('H-6 Prix et hausses : un achat entre le début de la Période « 12 mois g
   const rond = { ...jeu.v_hausses_etat[0], nb_dates: 4, date_premier: jour(-365), prix_premier: 4.5 * 0.62, variation_pct: 33.33 };
   await poserBase(page, { lignesEnPlus: [bande], hausses: [rond, ...jeu.v_hausses_etat.slice(1)] });
   await ouvrir(page);
-  await aller(page, 'prix');
+  await allerPrixTout(page); // A87 : « Poids € » part sur A ; le treillis (C) n'est visible qu'avec « Tout afficher »
   await ouvrirGroupe(page, 'ref:ref-rond');
   const carteRond = carteArticle(page, 'art-rond');
   const jjmmaaaa = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
@@ -600,7 +767,7 @@ test('H-6 Prix et hausses : un achat entre le début de la Période « 12 mois g
 test('H-5 Prix et hausses : un refus de la porte s\'affiche et rend les boutons ; sans la vue (043 pas installée) l\'onglet marche sans boutons ; l\'export des décisions garde ses en-têtes', async ({ page }, info) => {
   await poserBase(page, { refusHausse: { code: 'prix_change', message: 'Le prix a changé depuis l’affichage : relis-le.' } });
   await ouvrir(page);
-  await aller(page, 'prix');
+  await allerPrixTout(page); // A87 : « Poids € » part sur A ; le treillis (C) n'est visible qu'avec « Tout afficher »
   await ouvrirGroupe(page, 'ref:ref-rond');
   const zone = zoneHausse(page, 'art-rond');
   const lecturesAvant = (await requetes(page)).filter((r) => r.chemin === '/rest/v1/v_hausses_etat').length;
