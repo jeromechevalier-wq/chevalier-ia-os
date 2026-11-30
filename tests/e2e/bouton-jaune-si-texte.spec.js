@@ -112,6 +112,9 @@ for (const [nom, creer, hash] of [
     await titre.fill('Rappeler le client');
     await bouton.click();
     await expect.poll(async () => (await listerDocuments('crm_activites')).map((d) => d.titre)).toEqual(['Rappeler le client']);
+    // A72 : la base a l'activité avant que l'écran ait reçu la confirmation ; l'écran replie alors le formulaire.
+    // Cliquer avant ce repli le laissait replié (bouton caché). On attend le message « Activité ajoutée », affiché au même moment que le repli.
+    await expect(page.locator('.toast', { hasText: 'Activité ajoutée' })).toBeVisible();
     await titre.click();
     await expect(titre).toHaveValue('');
     await verifierGrise(page, bouton); // vidé après l'ajout : plus cliquable à vide
