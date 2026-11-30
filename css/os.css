@@ -718,7 +718,7 @@ a.suggestion { color: inherit; text-decoration: none; }
 .poids-euros-libelle { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; }
 .poids-euros-nombre { font-variant-numeric: tabular-nums; }
 .poids-euros-explication { color: var(--texte2); font-size: var(--fs-petit); overflow-wrap: anywhere; }
-.poids-euros-raison { display: inline-flex; align-items: center; }
+.poids-euros-raison { display: inline-flex; align-items: center; gap: var(--esp-1); } /* ⓘ puis, après une panne passagère, « Réessayer » sur la même ligne */
 .poids-euros-raison[hidden] { display: none; }
 @media (max-width: 767px) {
   .poids-euros { width: 100%; flex-wrap: wrap; }

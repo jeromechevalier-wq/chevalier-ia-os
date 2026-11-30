@@ -907,6 +907,8 @@ export const messageGroupeValide = (n) => (n > 1 ? `${n} rapprochements validés
 
 export const TEXTE_VIDE = 'Aucun article pour l’instant : ils apparaissent quand tu acceptes des factures avec leurs lignes.'
 export const TEXTE_ERREUR_LECTURE = 'Impossible de charger les articles. Vérifie ta connexion, puis réessaie.'
+/** Le rond qui tourne, après la vérification de l'accès (« Vérification de l’accès à la base… ») : la lecture des articles eux-mêmes. */
+export const TEXTE_CHARGEMENT_ARTICLES = 'Chargement des articles…'
 export const TEXTE_TRONQUE = 'La liste est trop longue pour être lue en entier : seule une partie s’affiche. Préviens le support.'
 export const MESSAGE_GENERIQUE = 'Une erreur est survenue, réessaie dans un instant.'
 export const TEXTE_RELECTURE_REFERENCES = 'L’article de référence est enregistré, mais la liste n’a pas pu être relue. Vérifie ta connexion, puis réessaie.'
