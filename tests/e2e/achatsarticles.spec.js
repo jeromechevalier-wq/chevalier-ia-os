@@ -871,3 +871,125 @@ test('A36-2 un article libre s’ouvre au clic (sa fiche : la fenêtre Associati
   await expect(page.getByRole('button', { name: /^\+?\s*Article$/ })).toHaveCount(0);
   expect(await appels(page)).toEqual([]);
 });
+
+// ---------------------------------------------------------------- A39 partie 2 (30/11/2026) : l'écran Articles en « vue table », comme Factures (PR 829) :
+// une ligne par article (ou par article interne dans « Rapprochés ») ; les filtres portent sur les colonnes de l'onglet affiché, un groupe par colonne dans l'ordre ;
+// l'entonnoir ouvre son groupe et devient coloré ; chaque colonne se trie (second clic : sens inverse) ; la ligne ouvre ce qu'elle ouvrait (la fenêtre Association) ;
+// table reflet : pas de bouton « + » ; une suggestion de l'IA ne ressemble jamais à un rapprochement validé.
+const entonnoir = (page, col) => page.locator(`[data-action="filtrer-colonne"][data-colonne="${col}"]`);
+const fenetreFiltres = (page) => page.locator('.dialogue-filtres');
+const appliquer = (page) => fenetreFiltres(page).getByRole('button', { name: 'Appliquer' }).click();
+const lignesArticles = (page) => page.locator('tr[data-article]');
+const groupesFiltres = (page) => fenetreFiltres(page).locator('[data-groupe]').evaluateAll((els) => els.map((e) => `${e.dataset.groupe}:${e.dataset.type}`));
+const colonnesTableau = (page) => page.locator('thead th[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne));
+
+test('A39-2-1 une ligne par article, une colonne par information, en-têtes visibles (téléphone compris) ; pas de bouton « + »', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  await expect(lignesArticles(page)).toHaveCount(7);
+  expect(await colonnesTableau(page)).toEqual(['article', 'fournisseur', 'prix', 'rapprochement']);
+  for (const tri of ['designation', 'fournisseur', 'prix', 'etat']) await expect(page.locator(`[data-tri="${tri}"]`)).toBeVisible();
+  await expect(page.locator('[data-action="nouvel-article"]')).toHaveCount(0);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A39-2-1-une-ligne-par-article');
+});
+
+test('A39-2-2 « Filtres » : un groupe par colonne de l\'onglet affiché, dans l\'ordre, du bon type ; l\'entonnoir ouvre son groupe et devient coloré', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  await page.locator('[data-action="ouvrir-filtres"]').click();
+  expect(await groupesFiltres(page)).toEqual(['article:contient', 'fournisseur:valeurs', 'prix:montant', 'rapprochement:valeurs']);
+  await expect(fenetreFiltres(page).locator('[data-groupe="fournisseur"] .liste-a-cases')).toHaveCount(0); // 3 fournisseurs : cases en ligne
+  // La suggestion de l'IA garde son étincelle : elle ne ressemble pas à un rapprochement validé.
+  await expect(fenetreFiltres(page).locator('[data-groupe="rapprochement"] label:has(input[data-valeur="suggere"]) svg')).toHaveCount(1);
+  await expect(fenetreFiltres(page).locator('[data-groupe="rapprochement"] label:has(input[data-valeur="valide"]) svg')).toHaveCount(0);
+  // A57 : la colonne « Rapprochement » n'a plus de valeur « Refusés » (un refus rend l'article libre).
+  await expect(fenetreFiltres(page).locator('[data-groupe="rapprochement"] input[data-valeur="refusee"]')).toHaveCount(0);
+  await capturer(page, info, 'A39-2-2-filtres-par-colonne');
+  await page.keyboard.press('Escape');
+  await expect(fenetreFiltres(page)).toHaveCount(0);
+  // Article : contient.
+  await entonnoir(page, 'article').click();
+  await expect(fenetreFiltres(page).getByLabel('Article du fournisseur : contient')).toBeFocused();
+  await fenetreFiltres(page).getByLabel('Article du fournisseur : contient').fill('vis');
+  await appliquer(page);
+  await expect(lignesArticles(page)).toHaveCount(2);
+  await expect(entonnoir(page, 'article')).toHaveAttribute('data-filtree', 'oui');
+  await expect(entonnoir(page, 'article')).toHaveClass(/est-filtree/);
+  const fond = (col) => entonnoir(page, col).evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(await fond('article')).not.toBe(await fond('prix'));
+  await expect(page.locator('.pastille-filtre')).toContainText('Article contient « vis »');
+  await capturer(page, info, 'A39-2-2-entonnoir-colore');
+  await page.getByRole('button', { name: 'Retirer le filtre : Article contient « vis »' }).click();
+  await expect(lignesArticles(page)).toHaveCount(7);
+  // Dernier prix HT : de … à ….
+  await entonnoir(page, 'prix').click();
+  await expect(fenetreFiltres(page).getByLabel('Dernier prix HT : de')).toBeFocused();
+  await fenetreFiltres(page).getByLabel('Dernier prix HT : de').fill('20');
+  await appliquer(page);
+  await expect(lignesArticles(page)).toHaveCount(2); // a3 (30 €) et a4 (25 €)
+  await expect(entonnoir(page, 'prix')).toHaveAttribute('data-filtree', 'oui');
+  // Fournisseur : valeurs.
+  await entonnoir(page, 'fournisseur').click();
+  await fenetreFiltres(page).locator('[data-groupe="fournisseur"]').getByRole('checkbox', { name: 'Fer et Fils' }).check();
+  await appliquer(page);
+  await expect(lignesArticles(page)).toHaveCount(1);
+  await expect(ligne(page, 'a4')).toHaveCount(1);
+  await expect(entonnoir(page, 'rapprochement')).toHaveAttribute('data-filtree', 'non');
+});
+
+test('A39-2-3 chaque colonne se trie par son en-tête ; un second clic inverse ; cliquer l\'entonnoir ne trie pas', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  const ordre = () => lignesArticles(page).evaluateAll((els) => els.map((e) => e.dataset.article));
+  for (const [col, tri] of [['fournisseur', 'fournisseur'], ['prix', 'prix'], ['rapprochement', 'etat'], ['article', 'designation']]) {
+    await page.locator(`[data-tri="${tri}"]`).click();
+    await expect(page.locator(`th[data-colonne="${col}"]`)).not.toHaveAttribute('aria-sort', 'none');
+    await expect(page.locator('th[aria-sort="ascending"], th[aria-sort="descending"]')).toHaveCount(1);
+  }
+  await expect(page.locator('th[data-colonne="article"]')).toHaveAttribute('aria-sort', 'ascending');
+  const avant = await ordre();
+  await page.locator('[data-tri="designation"]').click();
+  await expect(page.locator('th[data-colonne="article"]')).toHaveAttribute('aria-sort', 'descending');
+  expect(await ordre()).toEqual([...avant].reverse());
+  await entonnoir(page, 'prix').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('th[data-colonne="article"]')).toHaveAttribute('aria-sort', 'descending');
+  await expect(page.locator('th[data-colonne="prix"]')).toHaveAttribute('aria-sort', 'none');
+  await capturer(page, info, 'A39-2-3-tri-colonne');
+});
+
+test('A39-2-4 la ligne ouvre toujours ce qu\'elle ouvrait : la fenêtre Association, filtre posé', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  await entonnoir(page, 'article').click();
+  await fenetreFiltres(page).getByLabel('Article du fournisseur : contient').fill('planche');
+  await appliquer(page);
+  await expect(lignesArticles(page)).toHaveCount(2);
+  await ligne(page, 'a1').locator('td[data-libelle="Fournisseur"]').click();
+  await expect(fenetre(page).locator('li[data-article]')).toHaveCount(2);
+  await capturer(page, info, 'A39-2-4-ligne-ouvre-association');
+  await page.locator('[data-action="assoc-retour"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+});
+
+test('A39-2-6 onglet « Rapprochés » : ses propres colonnes et ses filtres (Groupe / Seul, État des articles gardé) ; le filtre posé suit l\'onglet', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  await entonnoir(page, 'article').click();
+  await fenetreFiltres(page).getByLabel('Article du fournisseur : contient').fill('planche');
+  await appliquer(page);
+  await page.locator('[data-filtre="valide"]').click();
+  await expect(page.locator('tr[data-association]')).toHaveCount(1);
+  expect(await colonnesTableau(page)).toEqual(['article', 'fournisseur', 'prix', 'rapprochement']);
+  await expect(page.locator('th[data-colonne="article"]')).toContainText('Article interne');
+  await expect(entonnoir(page, 'article')).toHaveAttribute('data-filtree', 'oui'); // le filtre posé suit l'onglet
+  await page.locator('[data-action="ouvrir-filtres"]').click();
+  expect(await groupesFiltres(page)).toEqual(['article:contient', 'fournisseur:valeurs', 'prix:montant', 'rapprochement:valeurs', 'etats:valeurs']);
+  await expect(fenetreFiltres(page).getByLabel('Article interne : contient')).toHaveValue('planche');
+  await fenetreFiltres(page).locator('[data-groupe="rapprochement"]').getByRole('checkbox', { name: 'Seul' }).check();
+  await capturer(page, info, 'A39-2-6-rapproches-filtres');
+  await appliquer(page);
+  await expect(page.locator('tr[data-association]')).toHaveCount(0); // r1 est un groupe de 2
+  await expect(page.locator('.pastille-filtre')).toHaveText([/Article contient « planche »/, /Rapprochement : Seul/]);
+  // Aucune ligne : le tableau laisse la place à la phrase « Aucun article ne correspond… » (pas d'en-tête à colorer).
+  await expect(page.getByText('Aucun article ne correspond à ta recherche ou à tes filtres.')).toBeVisible();
+  await page.getByRole('button', { name: 'Retirer le filtre : Rapprochement : Seul' }).click();
+  await expect(page.locator('tr[data-association]')).toHaveCount(1);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+});

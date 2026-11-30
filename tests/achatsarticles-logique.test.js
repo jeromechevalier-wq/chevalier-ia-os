@@ -9,6 +9,7 @@ import {
   verifierCoefficient, verifierNouvelleReference, normaliserUnite, parUnite, arrondirCoefficient,
   corpsAnnulationRefus, corpsDissociation, corpsDefaireGroupe, planDefaireGroupe, estDefaireGroupeIndisponible, TEXTE_CONFIRMATION_DISSOCIATION, TEXTE_DISSOCIE_ANNULABLE, messageDissociationImpossible, messageAnnulationDissociationImpossible, CODES_A_RELIRE, DUREE_ANNULATION_MS, ETATS, libelleEtat, texteAucunResultat, texteCompteur, TEXTE_REFUS_ANNULABLE,
   LIBELLES_FILTRE, nombreFiltresArticles, vueAssociationsActive, criteresPropres, etatsConnus, texteRefusAnnulable, messageAnnulationGroupe, TEXTE_RETROUVER_REFUSEES,
+  lignesAssociations, colonneFiltreeArticle, triApresClicColonneArticle, CRITERES_TRI_ARTICLES,
 } from '../js/modules/achatsarticles/logique.js'
 import { ErreurAction as ErreurDecision, messageServeur } from '../js/os/actions-metier.js'
 import { euros } from '../js/modules/achatsarticles/formats.js'
@@ -429,5 +430,53 @@ describe('parUnite (affichage sous le prix)', () => {
     expect(parUnite(null)).toBe('')
     expect(parUnite(undefined)).toBe('')
     expect(parUnite('parpaing')).toBe('par parpaing')
+  })
+})
+
+describe('A39-2 vue table (29/11/2026) : un filtre par colonne du tableau affiché, tri par l’en-tête', () => {
+  // b1, b2 : un groupe validé de 2 (ciment) ; b3 : un article interne validé seul (vis) ; b4 : suggestion de l'IA ; b5 : à rapprocher, sans prix.
+  const liste = construireListe([
+    art('b1', 'Ciment gris 35 kg', 'ALPHA', { reference: 'C-35' }), art('b2', 'Ciment CEM II', 'BÊTA'), art('b3', 'Vis inox', 'ALPHA'),
+    art('b4', 'Vis bois', 'BÊTA'), art('b5', 'Sable', 'GAMMA'),
+  ], [rap('b1', 'r1', 1, true), rap('b2', 'r1', 1, true), rap('b3', 'r2', 1, true), rap('b4', 'r2', 1, false)], [REF_CIMENT, REF_VIS],
+  statistiquesLignes([ligne('l1', 'b1', 1, 8), ligne('l2', 'b2', 1, 12), ligne('l3', 'b3', 1, 100), ligne('l4', 'b4', 1, 3)]))
+  const ids = (c) => filtrerArticles(liste, { ...CRITERES_ARTICLES_VIDES, ...c }).map((x) => x.article.id).sort()
+  it('A39-2-2a une ligne par article : Article du fournisseur (contient), Dernier prix HT (de … à …, sans prix : ne passe pas)', () => {
+    expect(ids({ article: 'ciment' })).toEqual(['b1', 'b2'])
+    expect(ids({ article: 'c-35' })).toEqual(['b1']) // la référence fait partie de la colonne
+    expect(ids({ prixDe: '8', prixA: '12' })).toEqual(['b1', 'b2'])
+    expect(ids({ prixA: '5' })).toEqual(['b4'])
+    expect(ids({ prixDe: '0' })).not.toContain('b5')
+  })
+  it('A39-2-2b onglet « Rapprochés » : Article interne (contient), Prix HT (prix ramenés), Rapprochement (Groupe / Seul) portent sur SES colonnes', () => {
+    const tri = { critere: 'designation', sens: 'asc' }
+    const noms = (c) => lignesAssociations(liste, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'], ...c }, tri).map((l) => l.nom)
+    expect(noms({})).toEqual(['Sac de ciment 25 kg', 'Vis à bois 5x50'])
+    expect(noms({ article: 'vis a bois' })).toEqual(['Vis à bois 5x50']) // le nom de l'article interne, pas la désignation du fournisseur
+    expect(noms({ article: 'inox' })).toEqual([])
+    expect(noms({ tailles: ['groupe'] })).toEqual(['Sac de ciment 25 kg'])
+    expect(noms({ tailles: ['seul'] })).toEqual(['Vis à bois 5x50'])
+    expect(noms({ prixDe: '10', prixA: '20' })).toEqual(['Sac de ciment 25 kg']) // 12 € est dans le groupe
+    expect(lignesAssociations(liste, { ...CRITERES_ARTICLES_VIDES, etats: ['valide'] }, { critere: 'etat', sens: 'desc' }).map((l) => l.nb)).toEqual([2, 1])
+  })
+  it('A39-2-2c compte, pastilles, retrait, entonnoir en couleur ; « Groupe / Seul » n’existe que dans l’onglet « Rapprochés »', () => {
+    const c = { ...CRITERES_ARTICLES_VIDES, article: 'vis', prixDe: '1', prixA: '', tailles: ['seul'], fournisseurs: ['ALPHA'] }
+    expect(nombreFiltresArticles(c)).toBe(4)
+    expect(pastillesArticles(c).map((p) => sansEspaces(p.libelle))).toEqual(['ALPHA', 'Article contient « vis »', 'Prix à partir de 1,00 €'])
+    expect(pastillesArticles(c, true).map((p) => p.libelle).at(-1)).toBe('Rapprochement : Seul')
+    expect(pastillesArticles(c, true).reduce((x, p) => retirerPastille(x, p), c)).toEqual(CRITERES_ARTICLES_VIDES)
+    expect(colonneFiltreeArticle(c, 'article')).toBe(true)
+    expect(colonneFiltreeArticle(c, 'prix')).toBe(true)
+    expect(colonneFiltreeArticle(c, 'rapprochement')).toBe(false) // une ligne par article : la colonne filtre l'état
+    expect(colonneFiltreeArticle(c, 'rapprochement', true)).toBe(true)
+    expect(colonneFiltreeArticle({ ...CRITERES_ARTICLES_VIDES, etats: ['suggere'] }, 'rapprochement')).toBe(true)
+    expect(colonneFiltreeArticle({ ...CRITERES_ARTICLES_VIDES, etats: ['refusee'] }, 'rapprochement')).toBe(false) // A57 : un ancien « Refusés » ne colore pas l'entonnoir
+    expect(nombreFiltresArticles({ recherche: '', etats: [], fournisseurs: [] })).toBe(0) // ancienne forme des critères : rien ne casse
+  })
+  it('A39-2-3 chaque colonne se trie ; un second clic inverse le sens ; « Rapprochement » reste hors du menu', () => {
+    expect(triApresClicColonneArticle({ critere: 'designation', sens: 'asc' }, 'designation')).toEqual({ critere: 'designation', sens: 'desc' })
+    expect(triApresClicColonneArticle({ critere: 'designation', sens: 'asc' }, 'prix')).toEqual({ critere: 'prix', sens: 'desc' })
+    expect(CRITERES_TRI_ARTICLES.find((c) => c.id === 'etat')?.menu).toBe(false)
+    expect(trierArticles(liste, { critere: 'etat', sens: 'asc' })[0].etat).toBe('valide')
   })
 })

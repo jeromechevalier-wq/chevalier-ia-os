@@ -203,29 +203,100 @@ export const COULEUR_STATUT_CHANTIER = {
 
 // ---------------------------------------------------------------- filtres, recherche
 
-export const CRITERES_CHANTIERS_VIDES = { recherche: '', statuts: [], client: '' };
-export const nombreFiltresChantiers = (c) => c.statuts.length + (normaliser(c.client) ? 1 : 0);
+// Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau se filtre selon son type, dans la fenêtre « Filtres », un groupe par colonne,
+// dans l'ordre des colonnes : Code (contient), Chantier (contient, puis Client : contient, le filtre d'avant gardé), Statut (valeurs), Budget HT (de … à …),
+// Part du budget (de … à …, en %), Début et Fin prévue (du … au …). Les mêmes critères servent au Kanban, à la Liste et aux Archives.
+export const CRITERES_CHANTIERS_VIDES = {
+  recherche: '', statuts: [], client: '',
+  code: '', nom: '', budgetDe: '', budgetA: '', partDe: '', partA: '', debutDu: '', debutAu: '', finDu: '', finAu: '',
+};
+
+const plein = (v) => typeof v === 'string' && v.trim() !== '';
+
+/** Nombre saisi dans un filtre « de … à … » (« 100 », « 100,50 », « 1 000 ») ou null s'il ne se lit pas. */
+export function nombreSaisi(texte) {
+  if (!plein(texte)) return null;
+  const n = Number(String(texte).replace(/[\s  ]/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+
+const BORNES_NOMBRE = ['budgetDe', 'budgetA', 'partDe', 'partA'];
+const BORNES_DATE = ['debutDu', 'debutAu', 'finDu', 'finAu'];
+
+/** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ). Un critère absent (ancienne forme) compte pour rien. */
+export const nombreFiltresChantiers = (c) => (c.statuts?.length ?? 0) + [c.client, c.code, c.nom].filter((v) => normaliser(v) !== '').length
+  + BORNES_NOMBRE.filter((k) => nombreSaisi(c[k]) !== null).length + BORNES_DATE.filter((k) => plein(c[k])).length;
 export const criteresChantiersActifs = (c) => nombreFiltresChantiers(c) > 0 || normaliser(c.recherche) !== '';
 
-/** Recherche (nom, code, client, adresse ; sans casse ni accents, tous les mots), puis statut (plusieurs possibles) et client (texte libre : un chantier sans client ne passe plus dès qu'il est rempli). */
-export function filtrerChantiers(chantiers, c) {
+/** Vrai quand `v` (nombre, ou date AAAA-MM-JJ en texte) est dans les bornes saisies (comprises) ; une valeur absente ne passe pas une borne posée. */
+function dansBornes(v, de, a, nombre) {
+  const bas = nombre ? nombreSaisi(de) : (plein(de) ? de : null);
+  const haut = nombre ? nombreSaisi(a) : (plein(a) ? a : null);
+  if (bas === null && haut === null) return true;
+  if (v === null || v === undefined || v === '') return false;
+  return (bas === null || v >= bas) && (haut === null || v <= haut);
+}
+
+/**
+ * Recherche (nom, code, client, adresse ; sans casse ni accents, tous les mots), puis un filtre par colonne. Client : texte libre (un chantier sans client ne passe plus
+ * dès qu'il est rempli). `contexte.part(chantier)` : la part du budget consommée (nombre, lue dans la vue des chiffres) ou null ; sans elle, aucun chantier ne passe
+ * un filtre « Part du budget ».
+ */
+export function filtrerChantiers(chantiers, c, contexte = {}) {
   const mots = normaliser(c.recherche).split(/\s+/).filter(Boolean);
   const client = normaliser(c.client);
+  const code = normaliser(c.code);
+  const nom = normaliser(c.nom);
   return chantiers.filter((x) => {
-    if (c.statuts.length > 0 && !c.statuts.includes(x.statut)) return false;
+    if (code && !normaliser(x.code ?? '').includes(code)) return false;
+    if (nom && !normaliser(libelleChantier(x)).includes(nom)) return false;
     if (client && !normaliser(x.client ?? '').includes(client)) return false;
+    if ((c.statuts?.length ?? 0) > 0 && !c.statuts.includes(x.statut)) return false;
+    if (!dansBornes(aUnBudget(x) ? x.budget_ht : null, c.budgetDe, c.budgetA, true)) return false;
+    if (!dansBornes(contexte.part?.(x) ?? null, c.partDe, c.partA, true)) return false;
+    if (!dansBornes(x.date_debut || null, c.debutDu, c.debutAu, false)) return false;
+    if (!dansBornes(x.date_fin_prevue || null, c.finDu, c.finAu, false)) return false;
     const t = normaliser(`${x.nom} ${x.code ?? ''} ${x.client ?? ''} ${x.adresse ?? ''}`);
     return mots.every((m) => t.includes(m));
   });
 }
 
+/** Colonne du tableau → vrai quand un filtre est posé sur elle (l'entonnoir de l'en-tête est alors en couleur). */
+export function colonneFiltreeChantier(c, colonne) {
+  switch (colonne) {
+    case 'code': return normaliser(c.code) !== '';
+    case 'nom': return normaliser(c.nom) !== '' || normaliser(c.client) !== '';
+    case 'statut': return (c.statuts?.length ?? 0) > 0;
+    case 'budget': return nombreSaisi(c.budgetDe) !== null || nombreSaisi(c.budgetA) !== null;
+    case 'part': return nombreSaisi(c.partDe) !== null || nombreSaisi(c.partA) !== null;
+    case 'debut': return plein(c.debutDu) || plein(c.debutAu);
+    case 'fin': return plein(c.finDu) || plein(c.finAu);
+    default: return false;
+  }
+}
+
+const nombreFr = (n) => n.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+
+/** Pastilles des filtres actifs, sous la barre, dans l'ordre des colonnes. */
 export function pastillesChantiers(c) {
-  const p = c.statuts.map((s) => ({ cle: 'statut', valeur: s, libelle: `Statut : ${libelleStatutChantier(s)}` }));
-  if (c.client.trim()) p.push({ cle: 'client', valeur: c.client, libelle: `Client : ${c.client.trim()}` });
+  const p = [];
+  if (plein(c.code)) p.push({ cle: 'code', valeur: c.code, libelle: `Code contient « ${c.code.trim()} »` });
+  if (plein(c.nom)) p.push({ cle: 'nom', valeur: c.nom, libelle: `Chantier contient « ${c.nom.trim()} »` });
+  if (plein(c.client)) p.push({ cle: 'client', valeur: c.client, libelle: `Client : ${c.client.trim()}` });
+  for (const s of c.statuts ?? []) p.push({ cle: 'statut', valeur: s, libelle: `Statut : ${libelleStatutChantier(s)}` });
+  if (nombreSaisi(c.budgetDe) !== null) p.push({ cle: 'budgetDe', valeur: c.budgetDe, libelle: `Budget à partir de ${euros(nombreSaisi(c.budgetDe))}` });
+  if (nombreSaisi(c.budgetA) !== null) p.push({ cle: 'budgetA', valeur: c.budgetA, libelle: `Budget jusqu’à ${euros(nombreSaisi(c.budgetA))}` });
+  if (nombreSaisi(c.partDe) !== null) p.push({ cle: 'partDe', valeur: c.partDe, libelle: `Part du budget à partir de ${nombreFr(nombreSaisi(c.partDe))} %` });
+  if (nombreSaisi(c.partA) !== null) p.push({ cle: 'partA', valeur: c.partA, libelle: `Part du budget jusqu’à ${nombreFr(nombreSaisi(c.partA))} %` });
+  if (plein(c.debutDu)) p.push({ cle: 'debutDu', valeur: c.debutDu, libelle: `Début depuis le ${dateFr(c.debutDu)}` });
+  if (plein(c.debutAu)) p.push({ cle: 'debutAu', valeur: c.debutAu, libelle: `Début jusqu’au ${dateFr(c.debutAu)}` });
+  if (plein(c.finDu)) p.push({ cle: 'finDu', valeur: c.finDu, libelle: `Fin prévue depuis le ${dateFr(c.finDu)}` });
+  if (plein(c.finAu)) p.push({ cle: 'finAu', valeur: c.finAu, libelle: `Fin prévue jusqu’au ${dateFr(c.finAu)}` });
   return p;
 }
 export function retirerCritereChantier(c, p) {
-  return p.cle === 'client' ? { ...c, client: '' } : { ...c, statuts: c.statuts.filter((s) => s !== p.valeur) };
+  if (p.cle === 'statut') return { ...c, statuts: (c.statuts ?? []).filter((s) => s !== p.valeur) };
+  return { ...c, [p.cle]: '' };
 }
 
 // ---------------------------------------------------------------- tri
@@ -237,6 +308,8 @@ export const CRITERES_TRI_CHANTIERS = [
   { id: 'budget', libelle: 'Budget', sens: 'desc' },
   { id: 'debut', libelle: 'Début', sens: 'asc' },
   { id: 'fin', libelle: 'Fin prévue', sens: 'asc' },
+  // A39 : critère de colonne seulement (absent du menu « Trier par », sauf quand il est le critère courant).
+  { id: 'part', libelle: 'Part du budget', sens: 'desc', menu: false },
 ];
 /** Ordre par défaut de l'écran : nom croissant. */
 export const TRI_CHANTIERS_DEFAUT = { critere: 'nom', sens: 'asc' };
@@ -247,8 +320,17 @@ export function lireTriChantiers(texte) {
   return CRITERES_TRI_CHANTIERS.some((c) => c.id === critere) && (sens === 'asc' || sens === 'desc') ? { critere, sens } : { ...TRI_CHANTIERS_DEFAUT };
 }
 
-/** Tri stable. « Statut » suit l'ordre de `STATUTS_CHANTIER` (pas l'alphabet) ; le code se compare avec ses nombres (CH-2 avant CH-10). Une valeur vide (code, budget à 0, date) est rangée en dernier dans les deux sens. */
-export function trierChantiers(chantiers, tri) {
+/** Clic sur l'en-tête d'une colonne : le même critère inverse le sens ; un autre critère prend son sens de départ. */
+export function triApresClicColonneChantier(tri, critere) {
+  if (tri.critere === critere) return { critere, sens: tri.sens === 'asc' ? 'desc' : 'asc' };
+  return { critere, sens: CRITERES_TRI_CHANTIERS.find((c) => c.id === critere)?.sens ?? 'asc' };
+}
+
+/**
+ * Tri stable. « Statut » suit l'ordre de `STATUTS_CHANTIER` (pas l'alphabet) ; le code se compare avec ses nombres (CH-2 avant CH-10). Une valeur vide (code, budget à 0,
+ * date, part du budget inconnue) est rangée en dernier dans les deux sens. `contexte.part(chantier)` : pour trier la colonne « Part du budget ».
+ */
+export function trierChantiers(chantiers, tri, contexte = {}) {
   const signe = tri.sens === 'asc' ? 1 : -1;
   const cle = (c) => {
     switch (tri.critere) {
@@ -257,6 +339,7 @@ export function trierChantiers(chantiers, tri) {
       case 'budget': return aUnBudget(c) ? c.budget_ht : null;
       case 'debut': return c.date_debut || null;
       case 'fin': return c.date_fin_prevue || null;
+      case 'part': { const p = contexte.part?.(c); return typeof p === 'number' && Number.isFinite(p) ? p : null; }
       default: return normaliser(c.nom);
     }
   };

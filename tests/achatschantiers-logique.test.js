@@ -154,9 +154,49 @@ describe('filtres et tri', () => {
     expect(L.criteresChantiersActifs(L.CRITERES_CHANTIERS_VIDES)).toBe(false);
     expect(L.criteresChantiersActifs({ ...L.CRITERES_CHANTIERS_VIDES, recherche: 'x' })).toBe(true);
     const p = L.pastillesChantiers(c);
-    expect(p.map((x) => x.libelle)).toEqual(['Statut : Terminé', 'Client : Martin']);
-    expect(L.retirerCritereChantier(c, p[0])).toEqual({ recherche: '', statuts: [], client: 'Martin' });
-    expect(L.retirerCritereChantier(c, p[1])).toEqual({ recherche: '', statuts: ['termine'], client: '' });
+    // A39 : les pastilles suivent l'ordre des colonnes (Client est sous la colonne Chantier, avant Statut).
+    expect(p.map((x) => x.libelle)).toEqual(['Client : Martin', 'Statut : Terminé']);
+    expect(L.retirerCritereChantier(c, p[1])).toEqual({ recherche: '', statuts: [], client: 'Martin' });
+    expect(L.retirerCritereChantier(c, p[0])).toEqual({ recherche: '', statuts: ['termine'], client: '' });
+  });
+  test('A39-2-2 un filtre par colonne : code et chantier (contient), budget et part du budget (de … à …), début et fin prévue (du … au …), bornes comprises', () => {
+    const l = [
+      ch({ id: 'a', code: 'CH-1', nom: 'Villa Dupont', budget_ht: 100, date_debut: '2026-03-01', date_fin_prevue: '2026-09-30' }),
+      ch({ id: 'b', code: 'CH-2', nom: 'Résidence Les Pins', adresse: '', budget_ht: 0, date_debut: '2026-05-10', date_fin_prevue: null }),
+      ch({ id: 'c', code: 'XY-3', nom: 'Hangar', adresse: '', budget_ht: 250, date_debut: null, date_fin_prevue: '2026-12-01' }),
+    ];
+    const ids = (c, contexte) => L.filtrerChantiers(l, { ...L.CRITERES_CHANTIERS_VIDES, ...c }, contexte).map((x) => x.id);
+    expect(ids({ code: 'ch-' })).toEqual(['a', 'b']);
+    expect(ids({ nom: 'residence' })).toEqual(['b']);
+    expect(ids({ nom: 'vinon' })).toEqual(['a']); // la ville affichée (« Nom · Ville ») compte
+    expect(ids({ budgetDe: '100' })).toEqual(['a', 'c']); // budget à 0 = pas de budget : ne passe pas
+    expect(ids({ budgetDe: '100', budgetA: '100' })).toEqual(['a']);
+    expect(ids({ debutDu: '2026-03-01', debutAu: '2026-04-30' })).toEqual(['a']);
+    expect(ids({ finAu: '2026-10-01' })).toEqual(['a']);
+    const part = (x) => ({ a: 42.5, b: null, c: 95 })[x.id];
+    expect(ids({ partDe: '90' }, { part })).toEqual(['c']);
+    expect(ids({ partA: '50' }, { part })).toEqual(['a']);
+    expect(ids({ partA: '50' })).toEqual([]); // chiffres illisibles : rien ne passe un filtre « Part du budget »
+    const c = { ...L.CRITERES_CHANTIERS_VIDES, code: 'CH', budgetDe: '100,5', partA: '50', finDu: '2026-01-01' };
+    expect(L.nombreFiltresChantiers(c)).toBe(4);
+    expect(L.pastillesChantiers(c).map((x) => x.libelle.replace(/[  ]/g, ' '))).toEqual(['Code contient « CH »', 'Budget à partir de 100,50 €', 'Part du budget jusqu’à 50 %', 'Fin prévue depuis le 01/01/2026']);
+    for (const col of ['code', 'budget', 'part', 'fin']) expect(L.colonneFiltreeChantier(c, col)).toBe(true);
+    for (const col of ['nom', 'statut', 'debut']) expect(L.colonneFiltreeChantier(c, col)).toBe(false);
+    expect(L.colonneFiltreeChantier({ ...L.CRITERES_CHANTIERS_VIDES, client: 'x' }, 'nom')).toBe(true); // Client est sous la colonne Chantier
+    expect(L.pastillesChantiers(c).reduce((x, p) => L.retirerCritereChantier(x, p), c)).toEqual(L.CRITERES_CHANTIERS_VIDES);
+    expect(L.nombreFiltresChantiers({ recherche: '', statuts: [], client: '' })).toBe(0); // ancienne forme des critères : rien ne casse
+  });
+  test('A39-2-3 chaque colonne se trie ; un second clic sur la même colonne inverse le sens ; « Part du budget » reste hors du menu', () => {
+    expect(L.triApresClicColonneChantier({ critere: 'nom', sens: 'asc' }, 'nom')).toEqual({ critere: 'nom', sens: 'desc' });
+    expect(L.triApresClicColonneChantier({ critere: 'nom', sens: 'desc' }, 'budget')).toEqual({ critere: 'budget', sens: 'desc' });
+    expect(L.triApresClicColonneChantier({ critere: 'nom', sens: 'asc' }, 'code')).toEqual({ critere: 'code', sens: 'asc' });
+    for (const col of ['code', 'nom', 'statut', 'budget', 'part', 'debut', 'fin']) expect(L.CRITERES_TRI_CHANTIERS.some((c) => c.id === col)).toBe(true);
+    expect(L.CRITERES_TRI_CHANTIERS.find((c) => c.id === 'part').menu).toBe(false);
+    const l = [ch({ id: 'a' }), ch({ id: 'b' }), ch({ id: 'c' })];
+    const part = (x) => ({ a: 10, b: null, c: 80 })[x.id];
+    expect(L.trierChantiers(l, { critere: 'part', sens: 'desc' }, { part }).map((x) => x.id)).toEqual(['c', 'a', 'b']);
+    expect(L.trierChantiers(l, { critere: 'part', sens: 'asc' }, { part }).map((x) => x.id)).toEqual(['a', 'c', 'b']);
+    expect(L.lireTriChantiers('part:desc')).toEqual({ critere: 'part', sens: 'desc' });
   });
   test('lireTriChantiers', () => {
     expect(L.lireTriChantiers('budget:desc')).toEqual({ critere: 'budget', sens: 'desc' });

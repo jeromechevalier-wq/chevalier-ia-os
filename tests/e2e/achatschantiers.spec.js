@@ -390,7 +390,11 @@ test('C13 pas de défilement horizontal, dans les trois vues', async ({ page }) 
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await page.getByRole('button', { name: 'Archives' }).click();
   expect(await sansDefilementHorizontal(page)).toBe(true);
-  if (estTelephone(page)) await expect(page.locator('.tableau-chantiers thead')).toBeHidden();
+  // A39 partie 2 : au téléphone, les en-têtes restent (rangée de pastilles qui trient et filtrent), sans défilement horizontal de la page.
+  if (estTelephone(page)) {
+    await page.getByRole('button', { name: 'Liste' }).click();
+    await expect(page.locator('.tableau-chantiers thead [data-tri="budget"]')).toBeVisible();
+  }
 });
 
 async function modifierNom(page, id, nom) {
@@ -465,4 +469,124 @@ test('A36-1 vue Liste : un clic sur la ligne ouvre la fiche du chantier, un clic
   await page.locator('tr[data-chantier="c4"] .cellule-nom').click();
   await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
   expect(await appelsActions(page)).toEqual([]);
+});
+
+// ---------------------------------------------------------------- A39 partie 2 (30/11/2026) : l'écran Chantiers en « vue table », comme Factures (PR 829) :
+// une ligne par chantier ; chaque colonne se filtre selon son type dans « Filtres » (un groupe par colonne, dans l'ordre des colonnes) ; l'entonnoir de l'en-tête ouvre
+// son groupe et devient coloré quand la colonne est filtrée ; chaque colonne se trie (second clic : sens inverse) ; la ligne ouvre la fenêtre du chantier ;
+// le filtre suit l'utilisateur d'une vue à l'autre (Kanban : colonnes exclues vides, « Cachées par le filtre Statut. »).
+const entonnoir = (page, col) => page.locator(`[data-action="filtrer-colonne"][data-colonne="${col}"]`);
+const fenetre = (page) => page.getByRole('dialog');
+const appliquer = (page) => fenetre(page).getByRole('button', { name: 'Appliquer' }).click();
+const lignes = (page) => page.locator('tr[data-chantier]');
+async function enListe(page) {
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await expect(lignes(page)).toHaveCount(3);
+}
+
+test('A39-2-1 une ligne par chantier, avec une colonne par information', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  const colonnes = await page.locator('thead th[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne));
+  expect(colonnes).toEqual(['code', 'nom', 'statut', 'budget', 'part', 'debut', 'fin']);
+  for (const col of colonnes) await expect(entonnoir(page, col)).toBeAttached();
+  await expect(page.locator('tr[data-chantier="c1"] td.col-code')).toHaveText('CH-0001');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A39-2-1-une-ligne-par-chantier');
+});
+
+test('A39-2-2 « Filtres » : un groupe par colonne, dans l\'ordre, chacun du bon type ; l\'entonnoir ouvre son groupe et devient coloré', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  await page.locator('[data-action="filtres"]').click();
+  const groupes = await fenetre(page).locator('[data-groupe]').evaluateAll((els) => els.map((e) => `${e.dataset.groupe}:${e.dataset.type}`));
+  expect(groupes).toEqual(['code:contient', 'nom:contient', 'client:contient', 'statut:valeurs', 'budget:montant', 'part:montant', 'debut:date', 'fin:date']);
+  await expect(fenetre(page).locator('[data-groupe="statut"] .cases input[type="checkbox"]')).toHaveCount(4); // 4 valeurs : cases en ligne
+  await expect(fenetre(page).locator('[data-groupe="part"] .filtre-unite').first()).toHaveText('%');
+  await capturer(page, info, 'A39-2-2-filtres-par-colonne');
+  await page.keyboard.press('Escape');
+  await expect(fenetre(page)).toHaveCount(0);
+  // Code : contient.
+  await expect(entonnoir(page, 'code')).toHaveAttribute('data-filtree', 'non');
+  await entonnoir(page, 'code').click();
+  await expect(fenetre(page).getByLabel('Code : contient')).toBeFocused();
+  await fenetre(page).getByLabel('Code : contient').fill('0003');
+  await appliquer(page);
+  await expect(lignes(page)).toHaveCount(1);
+  await expect(entonnoir(page, 'code')).toHaveAttribute('data-filtree', 'oui');
+  await expect(entonnoir(page, 'code')).toHaveClass(/est-filtree/);
+  await expect(page.locator('.pastille-filtre')).toContainText('Code contient « 0003 »');
+  const fond = (col) => entonnoir(page, col).evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(await fond('code')).not.toBe(await fond('nom'));
+  await capturer(page, info, 'A39-2-2-entonnoir-colore');
+  await page.locator('.pastille-filtre .pastille-retrait').first().click();
+  await expect(lignes(page)).toHaveCount(3);
+  // Budget HT : de … à ….
+  await entonnoir(page, 'budget').click();
+  await expect(fenetre(page).getByLabel('Budget HT : de')).toBeFocused();
+  await fenetre(page).getByLabel('Budget HT : de').fill('60000');
+  await appliquer(page);
+  await expect(lignes(page)).toHaveCount(1);
+  await expect(page.locator('tr[data-chantier="c1"]')).toHaveCount(1);
+  // Part du budget : de … à … (en %) ; Début : du … au ….
+  await entonnoir(page, 'part').click();
+  await fenetre(page).getByLabel('Budget HT : de').fill('');
+  await fenetre(page).getByLabel('Part du budget : de').fill('40');
+  await fenetre(page).getByLabel('Début : du').fill('2026-01-01');
+  await appliquer(page);
+  await expect(lignes(page)).toHaveCount(1); // c1 : 42,5 %, commencé le 01/03/2026
+  await expect(entonnoir(page, 'part')).toHaveAttribute('data-filtree', 'oui');
+  await expect(entonnoir(page, 'debut')).toHaveAttribute('data-filtree', 'oui');
+  await expect(entonnoir(page, 'budget')).toHaveAttribute('data-filtree', 'non');
+});
+
+test('A39-2-3 chaque colonne se trie par son en-tête ; un second clic inverse ; cliquer l\'entonnoir ne trie pas', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  for (const col of ['code', 'nom', 'statut', 'budget', 'part', 'debut', 'fin']) {
+    await page.locator(`[data-tri="${col}"]`).click();
+    await expect(page.locator(`th[data-colonne="${col}"]`)).not.toHaveAttribute('aria-sort', 'none');
+    await expect(page.locator('th[aria-sort="ascending"], th[aria-sort="descending"]')).toHaveCount(1);
+  }
+  await page.locator('[data-tri="code"]').click();
+  await expect(page.locator('th[data-colonne="code"]')).toHaveAttribute('aria-sort', 'ascending');
+  await expect(lignes(page).first()).toHaveAttribute('data-chantier', 'c1');
+  await page.locator('[data-tri="code"]').click();
+  await expect(page.locator('th[data-colonne="code"]')).toHaveAttribute('aria-sort', 'descending');
+  await expect(lignes(page).first()).toHaveAttribute('data-chantier', 'c3');
+  await entonnoir(page, 'nom').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('th[data-colonne="code"]')).toHaveAttribute('aria-sort', 'descending');
+  await expect(page.locator('th[data-colonne="nom"]')).toHaveAttribute('aria-sort', 'none');
+  await capturer(page, info, 'A39-2-3-tri-colonne');
+});
+
+test('A39-2-4 la ligne ouvre la fenêtre du chantier', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  await page.locator('tr[data-chantier="c3"] .cellule-nom').click();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toBeVisible();
+  await expect(champ(page, 'nom')).toHaveValue('Résidence Les Pins');
+  await capturer(page, info, 'A39-2-4-ligne-ouvre-chantier');
+});
+
+test('A39-2-6 le filtre suit d\'une vue à l\'autre ; au Kanban, les colonnes exclues restent, vides : « Cachées par le filtre Statut. »', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  await entonnoir(page, 'statut').click();
+  await fenetre(page).locator('[data-cle="statuts"][data-valeur="termine"]').check();
+  await appliquer(page);
+  await expect(lignes(page)).toHaveCount(1);
+  await page.getByRole('button', { name: 'Kanban' }).click();
+  await expect(page.locator('[data-colonne]')).toHaveCount(4);
+  await expect(colonne(page, 'termine').locator('article')).toHaveCount(1);
+  for (const st of ['en_preparation', 'en_cours', 'suspendu']) await expect(colonne(page, st).locator('.colonne-vide')).toHaveText('Cachées par le filtre Statut.');
+  await expect(colonne(page, 'termine').locator('[data-role="cachee-par-statut"]')).toHaveCount(0);
+  await expect(page.locator('.pastille-filtre')).toContainText('Statut : Terminé');
+  await capturer(page, info, 'A39-2-6-kanban-cachees-par-filtre');
+  await page.getByRole('button', { name: 'Archives' }).click();
+  await expect(page.locator('.pastille-filtre')).toContainText('Statut : Terminé');
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await expect(lignes(page)).toHaveCount(1);
+  await expect(entonnoir(page, 'statut')).toHaveAttribute('data-filtree', 'oui');
 });
