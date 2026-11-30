@@ -9,6 +9,7 @@ import { modulesActifsDuClient } from './registre.js';
 import { ouvrirEspaceModules } from './espace-modules.js';
 import { appliquerIdentite } from './identite.js';
 import { h, icone, remplir } from './ui.js';
+import { oublierSourcesJournal } from './sources-journal.js';
 import { routeDansEspace, normaliserMarque, styleMarque, MARQUE_NEUTRE, MESSAGE_REFUS_ESPACE } from './marque.js';
 
 /**
@@ -132,6 +133,7 @@ export async function demarrerEspace(racine) {
     } else {
       fermer?.(); fermer = null; emailOuvert = null;
       import('../modules/crm/activites.js').then((m) => m.oublierFiltresHistorique()).catch(() => {}); // le filtre de l'historique ne passe pas d'un compte à l'autre
+      oublierSourcesJournal(); // limite 9 : tout de suite (fichier pur), une source de journal ne passe pas d'un compte à l'autre
       import('./journal.js').then((m) => m.oublierFiltresJournal()).catch(() => {});
       import('./sources-export.js').then((m) => m.oublierSourcesExport()).catch(() => {}); // limite 6 : une source d'export (catalogue en base) ne passe pas d'un compte à l'autre
       import('../modules/veille/ecran.js').then((m) => m.oublierFiltresVeille()).catch(() => {});

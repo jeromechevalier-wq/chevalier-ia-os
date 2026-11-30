@@ -12,6 +12,7 @@ import { boutonFiltres, fenetreFiltres } from '../modules/crm/filtres.js';
 import { barreListe, enteteListe } from '../modules/crm/barre-liste.js';
 import { estChezClient } from './contexte.js';
 import { maisonNeutre } from './identite-maison.js';
+import { creerLecteurJournal, sourcesJournal, oublierSourcesJournal } from './sources-journal.js';
 
 /** Textes du client (ChatGPT) : chez un client de la plateforme et dans la maison neutre d'un client ; ceux de Jérôme (Claude Code, Hermes) sinon. */
 const textesClient = () => estChezClient() || maisonNeutre();
@@ -24,7 +25,7 @@ const CHEMINS = { crm_personnes: 'personnes', crm_organisations: 'organisations'
 const CRITERES_VIDES = { canaux: [], aVerifier: false, depuis: '', texte: '' };
 let criteres = { ...CRITERES_VIDES };
 /** Remet les filtres du Journal à zéro : appelée à la déconnexion, pour qu'un autre compte connecté dans le même onglet ne hérite pas des filtres du précédent. */
-export function oublierFiltresJournal() { criteres = { ...CRITERES_VIDES }; }
+export function oublierFiltresJournal() { criteres = { ...CRITERES_VIDES }; oublierSourcesJournal(); } // limite 9 : les sources déclarées par les modules aussi
 
 // Libellés des tables propres à un module (le CRM, Devis et Projets sont connus de logique.js ; un module qui écrit ailleurs déclare les siens).
 // La coque ne connaît aucun module : c'est le `demarrer` du module qui appelle declarerLibellesJournal({ nomCollection: [singulier, pluriel] }).
@@ -45,7 +46,7 @@ function resumeOperation(op) {
     m.set(l.collection, (m.get(l.collection) ?? 0) + 1);
     parAction.set(l.action, m);
   }
-  return ['creer', 'modifier', 'supprimer', 'restaurer'].filter((a) => parAction.has(a)).map((a) => (
+  return L.ORDRE_ACTIONS_JOURNAL.filter((a) => parAction.has(a)).map((a) => (
     `${L.libelleActionJournal(a)} de ${[...parAction.get(a)].map(([c, n]) => `${n} ${libelleDocument(c, n > 1)}`).join(', ')}`)).join(' · ') || op.resume;
 }
 
@@ -81,6 +82,8 @@ function blocLigne(ligne, ouvert) {
   async function charger() {
     if (charge || ligne.action === 'echec') return; // une ligne « échec » n'a pas de copie : son message suffit
     charge = true;
+    // Limite 9 : une ligne d'une autre source (journal du catalogue de la base) porte déjà sa copie : aucune lecture de la copie dans Firestore.
+    if (ligne.copie) { remplir(corps, tableauDifferences(ligne.copie)); return; }
     remplir(corps, h('p', { class: 'aide' }, 'Chargement de la copie…'));
     try {
       const copie = await lireCopieJournal(ligne.id);
@@ -119,9 +122,13 @@ function ouvrirOperation(op) {
 // ---------------------------------------------------------------- écran
 
 export function rendreJournal(conteneur) {
+  // Limite 9 : Firestore + les sources déclarées par les modules (catalogue de la base), fusionnées par date (sources-journal.js). Sans source : comme avant.
+  const autres = sourcesJournal();
+  for (const s of autres) if (s.libelles) declarerLibellesJournal(s.libelles);
+  const lecteur = creerLecteurJournal({ lireFirestore: ({ curseur, taille }) => lireJournal({ taille, apres: curseur }), autres, taille: TAILLE_PAGE });
   let lignes = [];
-  let curseur = null;
   let fini = false;
+  let avis = [];
   let etat = 'chargement'; // chargement | pret | erreur
   let enCours = false;
   let vivant = true;
@@ -155,13 +162,13 @@ export function rendreJournal(conteneur) {
   async function charger(depuisLeDebut) {
     if (enCours) return;
     enCours = true;
-    if (depuisLeDebut) { lignes = []; curseur = null; fini = false; etat = 'chargement'; rendre(); }
+    if (depuisLeDebut) { lignes = []; fini = false; avis = []; etat = 'chargement'; rendre(); }
     try {
-      const page = await lireJournal({ taille: TAILLE_PAGE, apres: curseur });
+      await lecteur.charger(depuisLeDebut);
       if (!vivant) return;
-      lignes = lignes.concat(page.lignes);
-      curseur = page.curseur;
-      fini = page.fini;
+      lignes = lecteur.lignes();
+      fini = lecteur.fini();
+      avis = lecteur.avis();
       etat = 'pret';
     } catch (e) {
       console.warn(e);
@@ -188,10 +195,11 @@ export function rendreJournal(conteneur) {
       return;
     }
     const toutes = L.grouperJournal(lignes);
+    const avisSources = avis.map((t) => h('p', { class: 'message-refus', role: 'alert', dataset: { role: 'avis-source-journal' } }, t));
     const operations = L.filtrerJournal(toutes, criteres);
     remplir(compteur, `${operations.length} ${operations.length > 1 ? 'opérations' : 'opération'}${operations.length !== toutes.length ? ` sur ${toutes.length} chargées` : ''}`);
     if (!operations.length) {
-      remplir(zone, etatVide(toutes.length ? 'Rien à afficher avec ces filtres. Décoche un filtre.' : 'Le journal est vide : rien n’a encore été écrit.'));
+      remplir(zone, ...avisSources, etatVide(toutes.length ? 'Rien à afficher avec ces filtres. Décoche un filtre.' : 'Le journal est vide : rien n’a encore été écrit.'));
     } else {
       const entete = h('tr', {}, ['Quand', 'Qui', 'Canal', 'Ce qui s’est passé', 'État'].map((t) => h('th', { scope: 'col' }, h('span', { class: 'tri' }, t))));
       const corps = operations.map((o) => h('tr', { class: 'ligne-liste', tabindex: '0', dataset: { operation: o.operationId },
@@ -202,9 +210,9 @@ export function rendreJournal(conteneur) {
       h('td', { dataset: { libelle: 'Canal' } }, o.canal),
       h('td', { dataset: { libelle: 'Ce qui s’est passé' } }, h('div', {}, resumeOperation(o)), h('div', { class: 'journal-outil' }, o.outil)),
       h('td', { dataset: { libelle: 'État' } }, pastilleStatut(o.statut))));
-      remplir(zone, h('table', { class: 'tableau tableau-journal' }, h('thead', {}, entete), h('tbody', {}, corps)));
+      remplir(zone, ...avisSources, h('table', { class: 'tableau tableau-journal' }, h('thead', {}, entete), h('tbody', {}, corps)));
     }
-    remplir(pied, fini ? h('p', { class: 'aide' }, `Tout le journal est chargé (${lignes.length} lignes).`)
+    remplir(pied, fini ? h('p', { class: 'aide' }, `Tout le journal est chargé (${lecteur.total()} lignes).`)
       : h('button', { type: 'button', class: 'bouton bouton-secondaire', 'data-action': 'journal-plus', disabled: enCours, onclick: () => charger(false) }, 'Charger les lignes plus anciennes'));
   }
 
@@ -219,6 +227,7 @@ export function rendreJournal(conteneur) {
     h('p', { class: 'aide' }, textesClient()
       ? 'Chaque création, modification ou suppression faite dans l’appli ou par ChatGPT laisse une ligne ici, avec une copie du document avant et après (gardée sans limite de durée).'
       : 'Chaque création, modification ou suppression faite dans l’appli ou par Claude Code laisse une ligne ici, avec une copie du document avant et après (gardée sans limite de durée). Pour défaire une opération, demande-le à Claude Code (restaurer_depuis_audit).'),
+    ...autres.filter((s) => typeof s.aide === 'function').map((s) => h('p', { class: 'aide', dataset: { role: 'aide-source-journal' } }, s.aide(textesClient()))),
     barre, zone, pied));
   rendre();
   charger(false);

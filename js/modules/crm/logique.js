@@ -2873,7 +2873,10 @@ const NOMS_DOCUMENTS = {
   devis_parametres: ['réglages des devis', 'réglages des devis'],
   reglages_maison: ['identité de l’espace', 'identités de l’espace'], // Réglages > Mon espace : nom et logo d'une maison (27/11/2026), identité légale (30/11/2026)
 };
-const ACTIONS_JOURNAL = { creer: 'Création', modifier: 'Modification', supprimer: 'Suppression', restaurer: 'Restauration', echec: 'Échec' };
+// desactiver / reactiver : lignes du journal du catalogue de la base (limite 9, 30/11/2026), où rien ne se supprime ; Firebase ne les écrit jamais.
+const ACTIONS_JOURNAL = { creer: 'Création', modifier: 'Modification', desactiver: 'Désactivation', reactiver: 'Réactivation', supprimer: 'Suppression', restaurer: 'Restauration', echec: 'Échec' };
+/** Ordre des actions dans le résumé d'une opération. */
+export const ORDRE_ACTIONS_JOURNAL = Object.freeze(['creer', 'modifier', 'desactiver', 'reactiver', 'supprimer', 'restaurer']);
 
 export function libelleDocumentJournal(collection, pluriel = false) {
   const n = NOMS_DOCUMENTS[collection];
@@ -2889,7 +2892,8 @@ export function libelleActeurJournal(ligne) {
   return { 'jerome.chevalier@gmail.com': 'Jérôme', 'jeromebot.chevalierbot@gmail.com': 'Charles' }[acteur] ?? acteur;
 }
 
-export const libelleCanalJournal = (ligne) => (ligne?.via === 'mcp' ? 'MCP' : 'Appli');
+// Limite 9 : une ligne d'une autre source peut porter son propre canal (ex. « Migration » pour le journal de la base).
+export const libelleCanalJournal = (ligne) => (typeof ligne?.canal === 'string' && ligne.canal ? ligne.canal : ligne?.via === 'mcp' ? 'MCP' : 'Appli');
 
 /** « Suppression de 1 affaire, 1 événement · Modification de 2 activités » (actions dans l'ordre création, modification, suppression, restauration). */
 export function resumeOperationJournal(lignes) {
@@ -2899,7 +2903,7 @@ export function resumeOperationJournal(lignes) {
     m.set(l.collection, (m.get(l.collection) ?? 0) + 1);
     parAction.set(l.action, m);
   }
-  return ['creer', 'modifier', 'supprimer', 'restaurer'].filter((a) => parAction.has(a)).map((a) => {
+  return ORDRE_ACTIONS_JOURNAL.filter((a) => parAction.has(a)).map((a) => {
     const docs = [...parAction.get(a)].map(([c, n]) => `${n} ${libelleDocumentJournal(c, n > 1)}`).join(', ');
     return `${libelleActionJournal(a)} de ${docs}`;
   }).join(' · ');

@@ -21,6 +21,7 @@ export const ACTIONS_APPELEES = Object.freeze([
   'lire_article', 'lister_unites', 'creer_article', 'modifier_article', 'activer_article',
   'lire_ouvrage', 'ajouter_composant', 'modifier_composant', 'retirer_composant',
   'lister_references', 'lire_prix_reel', 'lier_reference', 'modifier_lien', 'delier_reference', 'lister_liens',
+  'lire_journal_catalogue', // limite 9 : l'écran Journal (lecture seule ; restaurer_article n'a pas de bouton, on le demande à l'assistant)
 ]);
 
 // Réglages de marge de l'espace (A50-E1) tels que le service les rend avec lister_articles et lire_article ({ marge, modeMarge }) : la fiche s'en sert pour l'aperçu
