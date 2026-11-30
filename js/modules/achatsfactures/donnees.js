@@ -57,7 +57,7 @@ export function ficheDeFacture(f, fiches, agences) {
 }
 
 /**
- * A64 (30/11/2026) : pose `test: true` sur les factures de test (et `testParFournisseur: true` quand seul leur fournisseur de test les rend « test » : le menu ne peut
+ * A64 (30/11/2026) : pose `test: true` sur les factures de test (et `testParFournisseur: true` dès que leur fournisseur est de test, marquées ou non : le menu ne peut
  * alors pas les démarquer). `tests` : Map lue dans v_factures_test (036), ou null (vue absente, Supabase, lecture en échec) : on retombe alors sur les fournisseurs
  * de test (`essais`, affichage seulement). Fonction pure : une facture sans repère reste telle quelle.
  */
@@ -66,7 +66,8 @@ export function marquerTests(liste, tests, essais = null) {
     if (tests) {
       const t = tests.get(f.id);
       if (!t) return f;
-      return t.marquee ? { ...f, test: true } : { ...f, test: true, testParFournisseur: true };
+      // Fournisseur de test : jamais démarquable par le menu, même marquée aussi à la main (la base refuserait : test_par_fournisseur).
+      return t.parFournisseur ? { ...f, test: true, testParFournisseur: true } : { ...f, test: true };
     }
     return factureDeFournisseurEssai(f, essais) ? { ...f, test: true, testParFournisseur: true } : f;
   });

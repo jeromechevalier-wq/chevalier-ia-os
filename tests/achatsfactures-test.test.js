@@ -111,8 +111,9 @@ describe('A64-10 export', () => {
 describe('A64-12 lecture des factures de test', () => {
   test('A64-12 chargerFactures marque test et testParFournisseur, et dit testsLus', async () => {
     const { client, appels } = fauxClient({
-      factures: ok([fact({ id: 'r' }), fact({ id: 'm' }), fact({ id: 'p' })]),
-      v_factures_test: ok([{ facture_id: 'm', marquee: true, par_fournisseur: false }, { facture_id: 'p', marquee: false, par_fournisseur: true }]),
+      factures: ok([fact({ id: 'r' }), fact({ id: 'm' }), fact({ id: 'p' }), fact({ id: 'mp' })]),
+      v_factures_test: ok([{ facture_id: 'm', marquee: true, par_fournisseur: false }, { facture_id: 'p', marquee: false, par_fournisseur: true },
+        { facture_id: 'mp', marquee: true, par_fournisseur: true }]),
     });
     const r = await creerDonnees({ client, actions: {} }).chargerFactures();
     expect(r.testsLus).toBe(true);
@@ -120,6 +121,8 @@ describe('A64-12 lecture des factures de test', () => {
     expect(par.r.test).toBe(undefined);
     expect(par.m.test).toBe(true); expect(par.m.testParFournisseur).toBe(undefined);
     expect(par.p.test).toBe(true); expect(par.p.testParFournisseur).toBe(true);
+    // Marquée à la main ET d'un fournisseur de test (« + Facture » en mode test chez un fournisseur de test) : toujours pas démarquable (relecture Fable du 30/11).
+    expect(par.mp.test).toBe(true); expect(par.mp.testParFournisseur).toBe(true);
     const vue = appels.find((a) => a.table === VUE_FACTURES_TEST);
     expect(vue.colonnes).toEqual(COLONNES_FACTURES_TEST);
     expect(vue.tri).toEqual(['facture_id']);
@@ -165,6 +168,17 @@ describe('A64-12 lecture des factures de test', () => {
     await d.marquerTest('f1', true);
     await d.marquerTest('f1', false);
     expect(appels).toEqual([['marquer_test_facture', { facture_id: 'f1' }], ['demarquer_test_facture', { facture_id: 'f1' }]]);
+  });
+});
+
+describe('A64 décision prise seul : la pile et le compteur du village comptent les tests', () => {
+  test('A64 « Valider à la suite » et le compteur `factures_a_valider` gardent les factures de test (liste d’actions, comme « À faire ») ; la vue des tests n’est pas lue', async () => {
+    const aValider = [fact({ id: 'r', statut: 'a_valider' }), fact({ id: 't', statut: 'a_valider' })];
+    const { client, appels } = fauxClient({ factures: ok(aValider), v_factures_test: ok([{ facture_id: 't', marquee: true, par_fournisseur: false }]) });
+    const d = creerDonnees({ client, actions: {} });
+    expect(await d.compterFacturesAValider()).toBe(2);
+    expect((await d.listerAValider()).ids).toEqual(['r', 't']);
+    expect(appels.some((x) => x.table === VUE_FACTURES_TEST)).toBe(false);
   });
 });
 

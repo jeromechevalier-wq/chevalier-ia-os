@@ -780,6 +780,17 @@ test('A64-4 facture d’un fournisseur de test : « Ce n’est plus un test » g
   expect(await appelsPorte(page)).toEqual([]);
 });
 
+test('A64-4 facture marquée à la main ET d’un fournisseur de test (« + Facture » en mode test) : « Ce n’est plus un test » reste grisé, aucun appel', async ({ page }, info) => {
+  await ouvrir(page, { testsFactures: [...TESTS_A64().filter((t) => t.facture_id !== 'h9'), { facture_id: 'h9', marquee: true, par_fournisseur: true }] });
+  await carte(page, 'h9').locator('[data-action="menu-facture"]').click();
+  const entree = page.getByRole('menuitem', { name: 'Ce n’est plus un test' });
+  await expect(entree).toBeDisabled();
+  await expect(page.locator('.menu-pop .menu-pop-texte')).toHaveText('Facture d’un fournisseur de test : décoche « Fournisseur de test » sur sa fiche.');
+  await capturer(page, info, 'A64-4-marquee-et-fournisseur-grisee');
+  await entree.click({ force: true });
+  expect(await appelsPorte(page)).toEqual([]);
+});
+
 test('A64-5 filtre « Tests » : dernier groupe de la fenêtre ; « Seulement les tests », pastille retirable, ET avec le Statut, en Kanban, Liste et Archives', async ({ page }, info) => {
   await ouvrirA64(page);
   await enListe(page);

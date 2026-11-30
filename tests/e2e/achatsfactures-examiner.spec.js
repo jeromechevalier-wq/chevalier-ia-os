@@ -754,6 +754,14 @@ test('A64-7 Mode test + « + Facture » : la nouvelle facture est marquée test 
   await capturer(page, info, 'A64-7-ajout-test');
 });
 
+test('A64-7 Mode test + lecture automatique ratée : « Facture de test ajoutée : la lecture automatique est à compléter » (l’information n’est pas perdue)', async ({ page }) => {
+  await allumerModeTest(page);
+  await ouvrirListe(page, { marquageTest: 'ok', reponseAjout: { statut: 200, corps: { ok: true, facture_id: 'nouvelle', lecture: 'a_completer', lignes_ecrites: false } } });
+  await envoyerPdf(page);
+  await expect(page.locator('.toast').filter({ hasText: 'Facture de test ajoutée : la lecture automatique est à compléter' })).toBeVisible();
+  expect(await appelsVers(page, '/action/marquer_test_facture')).toEqual([{ facture_id: 'nouvelle' }]);
+});
+
 test('A64-7 Mode test + facture déjà connue : jamais marquée (succès « déjà connue » comme avant)', async ({ page }) => {
   await allumerModeTest(page);
   await ouvrirListe(page, { marquageTest: 'ok', factures: avecAValider(), reponseAjout: { statut: 200, corps: { ok: true, facture_id: ID_A_VALIDER, lecture: 'ok', lignes_ecrites: true, deja_connue: true } } });

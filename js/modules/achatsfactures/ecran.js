@@ -44,6 +44,8 @@ export const TEXTE_CONFIRMER_TEST = 'Cette facture ne comptera plus dans les chi
 export const TEXTE_CONFIRMER_PLUS_TEST = 'Cette facture comptera de nouveau dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
 export const MESSAGE_AJOUT_TEST = 'Facture de test ajoutée : elle est dans « À valider »';
 export const MESSAGE_AJOUT_TEST_IMPOSSIBLE = 'Facture ajoutée, mais pas marquée test : cette base ne sait pas encore le faire.';
+export const MESSAGE_LECTURE_A_COMPLETER = 'La lecture automatique est à compléter.';
+export const MESSAGE_AJOUT_TEST_A_COMPLETER = 'Facture de test ajoutée : la lecture automatique est à compléter';
 const ICONES_ETAT = { 'non-regle': 'link', reconnexion: 'triangle-alert', illisible: 'triangle-alert' };
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const CLASSE_TON = { attention: 'badge-attention', retard: 'badge-retard', neutre: '' };
@@ -465,9 +467,11 @@ export function rendreEcran(conteneur) {
       try { await donnees().marquerTest(r.resultat.factureId, true); test = true; } catch (e) { console.warn('Facture de test : marquage impossible', e?.code ?? e?.message); test = false; }
     }
     // Nouveau scan d'une facture « à valider » déjà connue : succès distinct (lecture mise à jour) ; la liste est rechargée dans les deux cas.
+    // La lecture automatique ratée reste dite, même pour une facture de test.
     const message = r.resultat.dejaConnue ? MESSAGE_DEJA_CONNUE
-      : test === true ? MESSAGE_AJOUT_TEST : test === false ? MESSAGE_AJOUT_TEST_IMPOSSIBLE
-        : r.resultat.lectureReussie ? 'Facture ajoutée : elle est dans « À valider »' : 'Facture ajoutée : la lecture automatique est à compléter';
+      : test === true ? (r.resultat.lectureReussie ? MESSAGE_AJOUT_TEST : MESSAGE_AJOUT_TEST_A_COMPLETER)
+        : test === false ? (r.resultat.lectureReussie ? MESSAGE_AJOUT_TEST_IMPOSSIBLE : `${MESSAGE_AJOUT_TEST_IMPOSSIBLE} ${MESSAGE_LECTURE_A_COMPLETER}`)
+          : r.resultat.lectureReussie ? 'Facture ajoutée : elle est dans « À valider »' : 'Facture ajoutée : la lecture automatique est à compléter';
     toast(message, { duree: DUREE_MESSAGE });
     await charger(true);
   }

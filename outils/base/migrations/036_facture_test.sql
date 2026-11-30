@@ -1,6 +1,6 @@
 -- 036 : la facture d'achat de TEST (Achats, A64 du 30/11/2026). Décision de Jérôme du 30/11/2026 : pas de second système ; la facture « d'essai » de la PR 830 (A41)
 -- devient une facture de test du mode test de l'appli (un seul mot, « test »), et UNE FACTURE DE TEST NE COMPTE DANS AUCUN CHIFFRE.
--- Numéro : 035 et le test 37 sont pris par A75 (en cours) ; 036 et le test 38 sont libres.
+-- Numéro : 035 et le test 37 sont ceux d'A75 (fusionnée le 30/11/2026, PR 858) ; 036 et le test 38 sont ceux d'A64.
 --
 -- Une facture est « de test » si (une seule règle, écrite ICI, dans la vue v_factures_test) :
 --   - elle est marquée (colonne factures_identite.test, posée par marquer_test_facture), OU
