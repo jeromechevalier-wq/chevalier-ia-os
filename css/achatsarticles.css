@@ -9,9 +9,9 @@
 .tableau-articles th { padding: var(--esp-4) var(--esp-5); font: var(--poids-moyen) var(--fs-micro)/1.3 var(--police-texte); letter-spacing: .12em; text-transform: uppercase; color: var(--texte2); white-space: nowrap; }
 .tableau-articles td { vertical-align: middle; }
 /* A39 (vue table) : un en-tête de colonne porte le bouton de tri (qui a son propre espace) et l'entonnoir. */
-.tableau-articles th[data-colonne] { padding: 0 var(--esp-2) 0 0; }
-.tableau-articles th.col-montant .tri { justify-content: flex-end; }
-.tableau-articles th[aria-sort='ascending'] .tri, .tableau-articles th[aria-sort='descending'] .tri { color: var(--texte); }
+.page-rapprochements .tableau-articles th[data-colonne] { padding: 0 var(--esp-2) 0 0; }
+.page-rapprochements .tableau-articles th.col-montant .tri { justify-content: flex-end; }
+.page-rapprochements .tableau-articles th[aria-sort='ascending'] .tri, .page-rapprochements .tableau-articles th[aria-sort='descending'] .tri { color: var(--texte); }
 .tableau-articles .montant, .tableau-articles .col-montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* A36 : la ligne entière ouvre la fiche (clic ou Entrée), comme Chantiers et Factures ; devis.css met « cursor: default » sur .tableau-articles. */
 .tableau-liste-unique tr.ligne-liste { cursor: pointer; }
@@ -102,9 +102,9 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
      n'a pas d'en-tête visible ; le texte caché d'un en-tête (sr-only, position absolue) reste dans la rangée, sinon il élargit la page. */
   /* css/devis.css cache `.tableau-articles thead` (même nom de classe, tableau du devis) : on le remontre ici, pour l'écran Achats seulement. */
   .page-rapprochements .tableau-articles thead { display: block; }
-  .tableau-articles thead th { position: relative; padding: 0; }
-  .tableau-articles thead th.col-coche { display: none; }
-  .tableau-articles th.col-montant .tri { justify-content: flex-start; }
+  .page-rapprochements .tableau-articles thead th { position: relative; padding: 0; }
+  .page-rapprochements .tableau-articles thead th.col-coche { display: none; }
+  .page-rapprochements .tableau-articles th.col-montant .tri { justify-content: flex-start; }
   .actions-article { justify-content: flex-start; }
   .actions-article .bouton { min-height: 44px; flex: 1 1 auto; }
   .formulaire-rapprochement .groupe-deux { grid-template-columns: 1fr; }
