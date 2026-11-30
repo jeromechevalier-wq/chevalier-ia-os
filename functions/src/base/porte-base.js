@@ -68,6 +68,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'fournisseurs_a_verifier', 'ibans_confirmes', 'ibans_faux', 'ibans_saisis', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'rapprochements_articles', 'suggestions_refusees',
   'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches',
   'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts',
+  'v_ibans_saisis_etat', // A71 (033) : l'état d'un IBAN saisi à la main, calculé par la base (« suspect » et sa raison)
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.

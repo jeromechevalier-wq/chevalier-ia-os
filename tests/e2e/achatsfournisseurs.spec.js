@@ -52,6 +52,8 @@ async function poserBase(page, jeu = jeuDemo(), claims = { role: 'authenticated'
           // IBAN faux : sans `faux` dans le jeu, la table n'existe pas (la porte répond 404 relation_inconnue, lu comme « liste vide »).
           if (u.pathname === '/rest/v1/ibans_faux') return etat.faux ? pageDe(etat.faux) : rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
           if (u.pathname === '/rest/v1/ibans_saisis') return pageDe(etat.saisis || []); // A48 (028)
+          // A71 (033) : l'état des IBAN saisis écrit par la base ; sans `etatsSaisis` dans le jeu, la vue n'existe pas (404, l'écran garde son calcul).
+          if (u.pathname === '/rest/v1/v_ibans_saisis_etat') return etat.etatsSaisis ? pageDe(etat.etatsSaisis) : rep(404, { code: 'relation_inconnue', message: 'Table ou vue inconnue.' });
           return rep(404, { message: 'inconnu' });
         }
         // Les gestes IBAN : la porte de la base (/action/<nom>), comme les vraies actions iban_exact, iban_faux, iban_change (migration 019).
@@ -774,4 +776,46 @@ test('A49-7 changer de SIREN vide le nom et la ville pré-remplis pour l’ancie
   await f.locator('[data-champ="numero-fournisseur"]').fill('123456782');
   await expect(f.locator('[data-champ="ville-fournisseur"]')).toHaveValue('AUTREVILLE');
   await expect(f.locator('[data-champ="nom-fournisseur"]')).toHaveValue('Mon Nom Essai');
+});
+
+// A71 (29/11/2026, migration 033) : IBAN saisi à la main, l'état écrit par la base (vue v_ibans_saisis_etat) et le refus « vérifié ailleurs » sans facture, dit en français.
+// IBAN et SIREN d'essai inventés (banque 199xx).
+const IBAN_A71_VU = 'FR7619901000010000000000113';
+const IBAN_A71_AILLEURS = 'FR7619903000030000000000390';
+function jeuA71() {
+  const jeu = jeuDemo();
+  jeu.faux = [];
+  jeu.fournisseurs.push({ id: 'f-a71-vu', nom: 'Saisi Vu Ailleurs' }, { id: 'f-a71-ail', nom: 'Saisi Vérifié Ailleurs' });
+  jeu.saisis = [
+    { id: 's71-vu', fournisseur_id: 'f-a71-vu', siren: '123456782', iban: IBAN_A71_VU, origine: 'fiche', saisi_le: '2026-11-29T08:00:00Z' },
+    { id: 's71-ail', fournisseur_id: 'f-a71-ail', siren: '123456790', iban: IBAN_A71_AILLEURS, origine: 'creation', saisi_le: '2026-11-29T08:30:00Z' },
+  ];
+  jeu.confirmations.push({ id: 'ic-71', fournisseur_id: 'f-titulaire', siren: '900000071', iban: IBAN_A71_AILLEURS, facture_id: null, moyen_verification: 'Appel au numéro connu', confirme_par: 'a@b.fr', confirme_le: '2026-11-20T10:00:00Z', revoque_le: null, motif_revocation: null });
+  // Ce que la base écrit (033) : aucune facture d'un autre fournisseur n'est dans le jeu : « vu ailleurs » ne peut venir QUE de la base.
+  jeu.etatsSaisis = [{ id: 's71-vu', etat: 'suspect', code: 'vu_ailleurs' }, { id: 's71-ail', etat: 'suspect', code: 'verifie_ailleurs' }];
+  return jeu;
+}
+
+test('A71-2 un IBAN saisi « suspect » pour la base (vu sur la facture d’un autre fournisseur) est montré « IBAN suspect » avec sa raison, lue dans la base', async ({ page }, info) => {
+  await poserBase(page, jeuA71());
+  await ouvrir(page);
+  await expect(etatDe(page, 'f-a71-vu')).toHaveText('IBAN suspect');
+  await expect(ligne(page, 'f-a71-vu').locator('[data-role="raison"]')).toHaveText('Cet IBAN apparaît aussi sur la facture d’un autre fournisseur');
+  expect((await requetes(page)).some((r) => r.chemin === '/rest/v1/v_ibans_saisis_etat')).toBe(true);
+  await capturer(page, info, 'A71-2-suspect-lu-dans-la-base');
+});
+
+test('A71-3 IBAN saisi déjà vérifié pour un autre fournisseur, sans facture : « L’IBAN est exact » grisé, la phrase dit pourquoi en français ; rien n’est envoyé', async ({ page }, info) => {
+  await poserBase(page, jeuA71());
+  await ouvrir(page);
+  await expect(etatDe(page, 'f-a71-ail')).toHaveText('IBAN suspect');
+  const fenetre = await ouvrirFenetre(page, 'f-a71-ail');
+  await expect(fenetre.locator('[data-action="iban-exact"]')).toBeDisabled();
+  const raison = fenetre.locator('[data-role="raison-exact"]');
+  await expect(raison).toHaveText('Cet IBAN est déjà vérifié pour un autre fournisseur, et aucune facture de ce fournisseur ne le porte : il ne peut pas être vérifié ici. Appelle le fournisseur sur un numéro que tu connais déjà ; l’IBAN se vérifiera depuis une facture de ce fournisseur qui le porte.');
+  await expect(raison).not.toContainText(/Annuler|_/);
+  await expect(fenetre.locator('[data-action="iban-faux"]')).toBeEnabled();
+  await capturer(page, info, 'A71-3-ailleurs-sans-facture');
+  await fenetre.locator('[data-action="annuler-iban"]').click();
+  expect((await requetes(page)).filter((r) => r.chemin.startsWith('/action/'))).toEqual([]);
 });

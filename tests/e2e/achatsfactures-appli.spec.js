@@ -65,9 +65,9 @@ const lignesTable = ({ sansAValider = false, retouches = {} } = {}) => listeComp
  * Pendant le test : `window.__faux.fournisseursEnPanne` / `chantiersEnPanne` (pannes), et `retenir` / `lacher` (une réponse retenue le temps de regarder l'écran qui attend).
  */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent }) => {
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis }) => {
     const maintenant = () => new Date().toISOString();
-    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: [] };
+    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: structuredClone(ibansSaisis ?? []), etatsSaisis: etatsSaisis ? structuredClone(etatsSaisis) : null };
     if (decideesCeMois) for (const f of faux.factures) {
       if (f.id === 'h1') Object.assign(f, { date_decision: maintenant(), created_at: new Date(Date.now() - 24 * 3600 * 1000).toISOString() });
       if (f.id === 'h2') Object.assign(f, { date_decision: maintenant(), archivee_le: null });
@@ -119,6 +119,8 @@ async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1 : []);
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste(faux.ibans);
       if (u.pathname === '/rest/v1/ibans_saisis') return liste(faux.ibansSaisis); // A48 (028)
+      // A71 (033) : l'état des IBAN saisis écrit par la base (`etatsSaisis`) ; sans lui, la vue n'existe pas (404) et l'écran garde son calcul.
+      if (u.pathname === '/rest/v1/v_ibans_saisis_etat') return faux.etatsSaisis ? liste(faux.etatsSaisis) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
       // Mode d'emploi de la base (PR 2b) : absent par défaut (ancienne base : relation inconnue), 'refusee' (porte pas republiée : 403), ou { objets, champs }.
       if (u.pathname === '/rest/v1/mode_emploi_objets' || u.pathname === '/rest/v1/mode_emploi_champs') {
@@ -157,6 +159,7 @@ async function poserFauxReseau(page, options = {}) {
       }
       // Les gestes IBAN par la porte de la base (comme les vraies actions de la migration 019).
       if (u.pathname === '/action/iban_change') { Object.assign(faux.ibans.find((x) => x.id === corps.id), { revoque_le: maintenant(), motif_revocation: corps.motif, motif_revocation_type: 'iban_change' }); return rep({ ok: true }); }
+      if (u.pathname === '/action/iban_exact' && faux.refusIbanExact) return rep({ ok: false, ...faux.refusIbanExact }, 409); // A71 : la porte refuse (code et phrase)
       if (u.pathname === '/action/iban_exact') { faux.ibans.unshift({ id: `ib-${faux.ibans.length + 1}`, fournisseur_id: corps.fournisseur_id, siren: (faux.fournisseurs.find((x) => x.id === corps.fournisseur_id) || {}).siren, iban: corps.iban, facture_id: corps.facture_id, moyen_verification: corps.reponse, confirme_par: 'test@exemple.example', confirme_le: maintenant(), revoque_le: null, motif_revocation: null }); return rep({ ok: true, existait: false }); }
       if (u.pathname === '/action/iban_faux') { (faux.ibansFaux = faux.ibansFaux || []).unshift({ id: `if-${Date.now()}`, fournisseur_id: corps.fournisseur_id, siren: (faux.fournisseurs.find((x) => x.id === corps.fournisseur_id) || {}).siren, iban: corps.iban, reponse: corps.reponse, declare_par: 'test@exemple.example', declare_le: maintenant() }); return rep({ ok: true }); }
       // PR A18 (migration 021) : fiches fournisseur et agence, articles de référence, par la porte. `faux.refusPorte` : la base refuse (code et message de la porte).
@@ -200,7 +203,7 @@ async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ...options });
+  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ibansSaisis: [], etatsSaisis: null, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 const appelsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
@@ -2287,4 +2290,78 @@ test('A41-2 fournisseur d’essai : étiquette ESSAI sur la facture et dans le v
   await expect.poll(() => appelsVers(page, '/action/modifier_fournisseur')).toEqual([{ id: 'fo1', champs: { essai: false } }]);
   await expect(volet(page).locator('[data-role="essai"]')).toHaveCount(0);
   await expect(volet(page).locator('[data-role="case-essai"] input[type="checkbox"]')).not.toBeChecked();
+});
+
+// A71 (29/11/2026, migration 033) : dans le volet (fiche commune), un fournisseur créé avant sa première facture et trois IBAN saisis à la main.
+// L'état vient de la base (vue v_ibans_saisis_etat) : « vu ailleurs », « déclaré faux ailleurs », « vérifié ailleurs ». IBAN et SIREN d'essai inventés (banque 199xx).
+const IBAN_A71_VU = 'FR7619901000010000000000113';
+const IBAN_A71_FAUX = 'FR7619902000020000000000203';
+const IBAN_A71_AILLEURS = 'FR7619903000030000000000390';
+const OPTIONS_A71 = {
+  fournisseurs: [...FOURNISSEURS, { id: 'fo71', siren: '123456782', nom: 'Négoce Essai A71', statut: 'a_verifier' }],
+  ibans: [...IBANS, { id: 'ib71', fournisseur_id: 'fo-titulaire', siren: '900000071', iban: IBAN_A71_AILLEURS, facture_id: null, moyen_verification: 'Appel au numéro connu', confirme_par: 'test@exemple.example', confirme_le: '2026-11-20T08:00:00Z', revoque_le: null, motif_revocation: null }],
+  ibansSaisis: [
+    { id: 's71-vu', fournisseur_id: 'fo71', siren: '123456782', iban: IBAN_A71_VU, origine: 'fiche', saisi_le: '2026-11-29T08:00:00Z' },
+    { id: 's71-faux', fournisseur_id: 'fo71', siren: '123456782', iban: IBAN_A71_FAUX, origine: 'fiche', saisi_le: '2026-11-29T08:10:00Z' },
+    { id: 's71-ail', fournisseur_id: 'fo71', siren: '123456782', iban: IBAN_A71_AILLEURS, origine: 'creation', saisi_le: '2026-11-29T08:20:00Z' },
+  ],
+  etatsSaisis: [{ id: 's71-vu', etat: 'suspect', code: 'vu_ailleurs' }, { id: 's71-faux', etat: 'suspect', code: 'faux_ailleurs' }, { id: 's71-ail', etat: 'suspect', code: 'verifie_ailleurs' }],
+};
+const ibanDeFiche = (page, iban) => fiche(page).locator(`[data-role="ibans-fournisseur"] li[data-iban="${iban}"]`);
+// Le bouton « J'ai vérifié / J'ai appelé » d'un IBAN de la liste : déplier « + N autres » d'abord (le bouton du bas ne sert que l'IBAN montré).
+async function verifierIbanDeListe(page, iban) {
+  const autres = fiche(page).locator('[data-action="autres-iban"]');
+  if ((await autres.getAttribute('aria-expanded')) !== 'true') await autres.click();
+  await ibanDeFiche(page, iban).locator('[data-action="verifier-iban"]').click();
+}
+
+test('A71-2 volet : les IBAN saisis « suspects » pour la base sont montrés « IBAN suspect » avec leur raison (lue dans la base, aucune facture d’un autre fournisseur lue)', async ({ page }, info) => {
+  await ouvrirAppli(page, OPTIONS_A71);
+  await ouvrirFicheFournisseur(page, 'Négoce Essai A71');
+  for (const iban of [IBAN_A71_VU, IBAN_A71_FAUX, IBAN_A71_AILLEURS]) await expect(ibanDeFiche(page, iban).locator('[data-role="pastille-iban"]')).toHaveText('IBAN suspect');
+  await expect(ibanDeFiche(page, IBAN_A71_VU)).toContainText('Cet IBAN apparaît aussi sur la facture d’un autre fournisseur');
+  await expect(ibanDeFiche(page, IBAN_A71_FAUX)).toContainText('Cet IBAN a été déclaré faux pour un autre fournisseur');
+  expect((await appelsVers(page, '/rest/v1/v_ibans_saisis_etat')).length).toBeGreaterThan(0);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A71-2-volet-suspects-de-la-base');
+});
+
+test('A71-1 volet : déclaré faux pour un autre fournisseur, sans facture : l’avertissement d’abord, puis la porte iban_exact avec malgre_alerte et raisons_alerte ["faux_ailleurs"]', async ({ page }, info) => {
+  await ouvrirAppli(page, OPTIONS_A71);
+  await ouvrirFicheFournisseur(page, 'Négoce Essai A71');
+  await verifierIbanDeListe(page, IBAN_A71_FAUX);
+  const f = fenetre(page);
+  await expect(f.locator('[data-action="iban-exact"]')).toBeEnabled();
+  await f.locator('[data-action="iban-exact"]').click();
+  await expect(f.locator('[data-role="avertissement-iban"]')).toHaveText('Cet IBAN a été déclaré faux pour un autre fournisseur : as-tu appelé le fournisseur pour en être sûr ?');
+  await capturer(page, info, 'A71-1-avertissement-faux-ailleurs');
+  expect(await appelsVers(page, '/action/iban_exact')).toEqual([]);
+  await f.locator('[data-action="accepter-avertissement-iban"]').click();
+  await f.locator('[data-champ="reponse-iban"]').fill('M. Martin, au numéro de l’annuaire');
+  await f.locator('[data-action="valider-iban-exact"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+  expect(await appelsVers(page, '/action/iban_exact')).toEqual([{ fournisseur_id: 'fo71', iban: IBAN_A71_FAUX,
+    reponse: 'IBAN suspect (Cet IBAN a été déclaré faux pour un autre fournisseur) : M. Martin, au numéro de l’annuaire', malgre_alerte: true, raisons_alerte: ['faux_ailleurs'] }]);
+});
+
+test('A71-3 volet : déjà vérifié pour un autre fournisseur, sans facture : « L’IBAN est exact » grisé avec la phrase en français ; un refus de la porte est dit en français, jamais son code', async ({ page }, info) => {
+  await ouvrirAppli(page, OPTIONS_A71);
+  await ouvrirFicheFournisseur(page, 'Négoce Essai A71');
+  await verifierIbanDeListe(page, IBAN_A71_AILLEURS);
+  const f = fenetre(page);
+  await expect(f.locator('[data-action="iban-exact"]')).toBeDisabled();
+  await expect(f.locator('[data-role="raison-exact"]')).toHaveText('Cet IBAN est déjà vérifié pour un autre fournisseur, et aucune facture de ce fournisseur ne le porte : il ne peut pas être vérifié ici. Appelle le fournisseur sur un numéro que tu connais déjà ; l’IBAN se vérifiera depuis une facture de ce fournisseur qui le porte.');
+  await expect(f).not.toContainText(/iban_deja_confirme_ailleurs|Annuler »/);
+  await capturer(page, info, 'A71-3-volet-ailleurs-sans-facture');
+  expect(await appelsVers(page, '/action/iban_exact')).toEqual([]);
+  // Un autre IBAN (déclaré faux ailleurs) refusé par la porte : la fenêtre dit sa phrase, jamais le code.
+  await f.locator('[data-action="annuler-iban"]').click();
+  await page.evaluate(() => { window.__faux.refusIbanExact = { code: 'iban_deja_confirme_ailleurs', message: 'Cet IBAN est déjà vérifié pour un autre fournisseur, et aucune facture de ce fournisseur ne le porte : il ne peut pas être vérifié ici. Appelle le fournisseur sur un numéro que tu connais déjà ; l’IBAN se vérifiera depuis une facture de ce fournisseur qui le porte.' }; });
+  await verifierIbanDeListe(page, IBAN_A71_FAUX);
+  await fenetre(page).locator('[data-action="iban-exact"]').click();
+  await fenetre(page).locator('[data-action="accepter-avertissement-iban"]').click();
+  await fenetre(page).locator('[data-champ="reponse-iban"]').fill('M. Martin, au numéro de l’annuaire');
+  await fenetre(page).locator('[data-action="valider-iban-exact"]').click();
+  await expect(fenetre(page).locator('[data-erreur="fenetre"]')).toContainText('aucune facture de ce fournisseur ne le porte');
+  await expect(fenetre(page).locator('[data-erreur="fenetre"]')).not.toContainText('iban_deja_confirme_ailleurs');
 });

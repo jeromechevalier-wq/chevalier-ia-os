@@ -133,3 +133,17 @@ describe('A31 l’avertissement accepté part depuis la fiche commune', () => {
     assert.deepEqual(appels[0][1].raisons_alerte, ['verifie_ailleurs']);
   });
 });
+
+describe('A71 la fiche commune lit l’état d’un IBAN saisi écrit par la base', () => {
+  const SAISI = 'FR7619901000010000000000113';
+  const saisie = (o = {}) => ({ id: 's1', fournisseur_id: 'fo9', siren: '123456782', iban: SAISI, origine: 'fiche', saisi_le: '2026-11-29T08:00:00Z', ...o });
+  const fiche = (saisis, factures = []) => commun.fournisseursDuVolet({ fournisseurs: [{ id: 'fo9', siren: '123456782', nom: 'Matériaux Essai', statut: 'a_verifier' }], ibans: [], faux: [], factures, saisis })[0];
+  test('A71-2 « suspect » de la base (vu ailleurs, faux ailleurs) montré sur la fiche, même sans facture lue ; « à vérifier » de la base : pas de recalcul', () => {
+    const vu = fiche([saisie({ etat_base: 'suspect', code_base: 'vu_ailleurs' })]).montre;
+    assert.deepEqual([vu.etat, vu.code], ['suspect', 'vu_ailleurs']);
+    assert.equal(fiche([saisie({ etat_base: 'suspect', code_base: 'faux_ailleurs' })]).montre.raison, 'Cet IBAN a été déclaré faux pour un autre fournisseur');
+    const autre = [{ id: 'fa', fournisseur_siren: '999999999', iban_normalise: SAISI, statut: 'a_valider', date_facture: '2026-11-20', created_at: '2026-11-20T08:00:00Z' }];
+    assert.equal(fiche([saisie({ etat_base: 'a_verifier', code_base: 'a_verifier' })], autre).montre.etat, 'a_verifier');
+    assert.equal(fiche([saisie()], autre).montre.etat, 'suspect', 'sans 033 : le calcul d’avant');
+  });
+});

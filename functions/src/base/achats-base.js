@@ -69,6 +69,13 @@ export const MESSAGES_IBAN = Object.freeze({
   // Relecture Fable PR 831 : sans facture, seule une personne (rôle porte) vérifie un IBAN ; jamais n8n.
   sans_facture_personne_seulement: [403, 'Un IBAN sans facture ne se vérifie que par une personne.'],
 });
+/**
+ * A71 (033) : « L'IBAN est exact » SANS facture sur un IBAN déjà vérifié pour un autre fournisseur : la base refuse (iban_deja_confirme_ailleurs), même
+ * avec l'avertissement accepté. La phrase dit POURQUOI (aucune facture de ce fournisseur ne porte cet IBAN), la même que l'écran (gestes-iban.js, RAISON_AILLEURS_SANS_FACTURE).
+ */
+export const MESSAGE_AILLEURS_SANS_FACTURE = 'Cet IBAN est déjà vérifié pour un autre fournisseur, et aucune facture de ce fournisseur ne le porte : il ne peut pas être vérifié ici. Appelle le fournisseur sur un numéro que tu connais déjà ; l’IBAN se vérifiera depuis une facture de ce fournisseur qui le porte.';
+/** A71 (033) : les avertissements qu'une personne peut accepter avant « L'IBAN est exact » (raisons_alerte ; la base les contrôle aussi). */
+export const RAISONS_ALERTE = Object.freeze(['cle_fausse', 'verifie_ailleurs', 'faux_ailleurs']);
 /** A48 et A49 (028) : saisir un IBAN à la main, créer un fournisseur avant sa première facture. Mots proposés (à valider par Jérôme). */
 export const MESSAGE_FOURNISSEUR_EXISTE = 'Ce fournisseur existe déjà (même SIREN) : ouvre sa fiche.';
 export const MESSAGES_CREATION = Object.freeze({
@@ -179,7 +186,7 @@ export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
  * 'texte' (3 à 500 caractères après les espaces du bord : la base refait le contrôle), 'texte?' (absent, null ou 'texte'), 'court' / 'court?' (200 caractères au plus),
  * 'adresse?' (300 au plus, comme n8n), 'nombre?' (nombre fini), 'date?' (AAAA-MM-JJ qui existe), 'coefficient' (nombre fini de 0,000001 à 1 000 000, jamais un texte),
  * 'alertes' (absentes, ou 20 objets { code, niveau orange | rouge, message } au plus), 'uuids' (A43 b : 1 à 200 uuid sans doublon), 'champs' (A18), 'champs_libres' (modifier_chantier),
- * 'booleen?' (absent, null, true ou false ; jamais un texte), 'raisons?' (A31 : absent, null, ou 1 à 2 codes distincts parmi cle_fausse et verifie_ailleurs). `malgre` (A31) : la fonction appelée, et ses arguments en plus, quand la demande porte
+ * 'booleen?' (absent, null, true ou false ; jamais un texte), 'raisons?' (A31 : absent, null, ou 1 à 3 codes distincts parmi RAISONS_ALERTE : cle_fausse, verifie_ailleurs et, depuis A71, faux_ailleurs). `malgre` (A31) : la fonction appelée, et ses arguments en plus, quand la demande porte
  * `malgre_alerte: true`.
  * `obligatoires` (A66) : { clé: code } : une clé 'uuid?' pour la forme mais exigée par l'action, refusée avant la base avec ce code si elle est absente ou null.
  * `personne: true` : refusée à n8n avant la base. `rend` : le nom de l'identifiant créé (une valeur), ou { nom rendu: [colonne, 'uuid' | 'booleen'] } (une ligne).
@@ -198,7 +205,8 @@ const DEFINITIONS = Object.freeze({
   iban_exact: Object.freeze({
     fonction: 'confirmer_iban', personne: true,
     // A48 (028) : la facture devient facultative, SEULEMENT pour un IBAN saisi à la main (la base refuse sinon : facture_obligatoire).
-    // A31 (024) : « malgré l'alerte » passe par confirmer_iban_alerte, qui exige toujours la facture.
+    // A31 (024) : « malgré l'alerte » passe par confirmer_iban_alerte. A71 (033) : sans facture aussi, pour un IBAN saisi déclaré faux pour un autre
+    // fournisseur (raison « faux_ailleurs ») ; « déjà vérifié pour un autre fournisseur » sans facture reste refusé.
     cles: Object.freeze({ fournisseur_id: 'uuid', iban: 'iban', facture_id: 'uuid?', reponse: 'texte', malgre_alerte: 'booleen?', raisons_alerte: 'raisons?' }),
     args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_iban: d.iban, p_facture_id: d.facture_id ?? null, p_moyen: d.reponse }),
     malgre: Object.freeze({ fonction: 'confirmer_iban_alerte', args: (d) => ({ p_raisons_vues: d.raisons_alerte ?? [] }) }),
@@ -366,8 +374,8 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'iban?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 64);
   if (sorte === 'booleen?') return v === undefined || v === null || typeof v === 'boolean';
   if (sorte === 'numero') return typeof v === 'string' && /^(\d{9}|\d{14})$/.test(v.replace(/\s/g, ''));
-  if (sorte === 'raisons?') return v === undefined || v === null || (Array.isArray(v) && v.length >= 1 && v.length <= 2
-    && new Set(v).size === v.length && v.every((r) => r === 'cle_fausse' || r === 'verifie_ailleurs'));
+  if (sorte === 'raisons?') return v === undefined || v === null || (Array.isArray(v) && v.length >= 1 && v.length <= RAISONS_ALERTE.length
+    && new Set(v).size === v.length && v.every((r) => RAISONS_ALERTE.includes(r)));
   return false;
 };
 export const ACTIONS_ACHATSBASE = Object.freeze(Object.keys(DEFINITIONS));
@@ -409,6 +417,8 @@ const DETAILS_PAR_ACTION = Object.freeze({
   // A48 et A49 : un IBAN tapé à la main n'a pas été « mal lu » ; un SIRET tapé a une clé de contrôle.
   saisir_iban: Object.freeze({ iban_invalide: [400, MESSAGE_IBAN_SAISI_INVALIDE], iban_declare_faux: [409, MESSAGE_IBAN_SAISI_FAUX] }),
   creer_fournisseur: Object.freeze({ iban_invalide: [400, MESSAGE_IBAN_SAISI_INVALIDE], siret_invalide: [400, 'Ce SIRET n\'est pas valide : vérifie-le chiffre par chiffre.'] }),
+  // A71 (033) : « L'IBAN est exact » sans facture (variante choisie par actionDuRefus) : dire pourquoi un IBAN vérifié ailleurs ne se vérifie pas ici.
+  iban_exact_sans_facture: Object.freeze({ iban_deja_confirme_ailleurs: [409, MESSAGE_AILLEURS_SANS_FACTURE] }),
   reprendre_suggestion: Object.freeze({
     reference_introuvable: [409, 'Cette suggestion refusée n’a pas été gardée (refus ancien) ou son article de référence n’existe plus : rapproche cet article toi-même.'],
   }),
@@ -435,14 +445,18 @@ export function ligneDeJournalAchatsBase(entree) {
  * Erreur de la base → ErreurPorte (statut, code, message écrit ICI). Jamais le texte de `pg`. `action` (facultatif) : une phrase propre à l'action
  * (DETAILS_PAR_ACTION), et le doublon d'un index unique (23505, sans `detail`) traduit par le code `doublon` de l'action (ex. nom d'article de référence déjà pris).
  */
-export function traduireErreurAchats(e, action = null) {
+/** A71 : la clé des refus propres (DETAILS_PAR_ACTION) : « L'IBAN est exact » sans facture a ses phrases à lui. `d` : la demande validée. */
+export const actionDuRefus = (action, d) => (action === 'iban_exact' && d && (d.facture_id === undefined || d.facture_id === null) ? 'iban_exact_sans_facture' : action);
+
+export function traduireErreurAchats(e, action = null, d = null) {
   if (e instanceof ErreurPorte) {
     if (e.code === 'fonction_inconnue') return new ErreurPorte(503, 'pas_installe', MESSAGE_REFUS_BASE); // fonction absente du catalogue (base pas à jour ou droits)
     return new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE);
   }
   if (e instanceof ErreurConnexionBase) return new ErreurPorte(503, 'base_injoignable', MESSAGE_SOUCI);
   const code = typeof e?.code === 'string' ? e.code : '';
-  const propres = action && Object.hasOwn(DETAILS_PAR_ACTION, action) ? DETAILS_PAR_ACTION[action] : {};
+  const cleRefus = actionDuRefus(action, d);
+  const propres = cleRefus && Object.hasOwn(DETAILS_PAR_ACTION, cleRefus) ? DETAILS_PAR_ACTION[cleRefus] : {};
   const def = action && Object.hasOwn(DEFINITIONS, action) ? DEFINITIONS[action] : null;
   if (code === 'P0001') {
     const detail = typeof e.detail === 'string' ? e.detail : '';
@@ -575,7 +589,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
         return def.rend ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });
     } catch (e) {
-      refuser(traduireErreurAchats(e, action));
+      refuser(traduireErreurAchats(e, action, d));
     }
     noter('ok');
     return reponseDe(def, rendu);
