@@ -16,6 +16,9 @@ export const COLONNES = Object.freeze({
   factures: ['id', 'statut', 'type_document', 'date_facture', 'created_at'],
   // A57 (29/11/2026) : plus de lecture de suggestions_refusees (un refus rend l'article libre, il n'y a plus d'état « Refusé »).
   v_td_prix_lignes: ['ligne_id', 'article_fournisseur_id', 'nom_agence', 'ville'],
+  // A75 : « Poids € » (Pareto des achats en euros sur 12 mois, migration 035). Lecture DE SECOURS : sans la vue (base Supabase, ou 035 pas encore installée),
+  // l'écran charge quand même et dit « — ».
+  v_td_articles_poids: ['article_fournisseur_id', 'achete_ht_12_mois', 'nb_factures_12_mois', 'poids'],
 });
 
 /** Client de la base du navigateur (chargé à la demande : ce fichier se teste sans Firebase en lui donnant un faux client). */
@@ -31,6 +34,24 @@ export function refusGardeParLaBase(client) {
 }
 
 const nombreOuNul = (v) => (v === null || v === undefined ? null : Number(v));
+
+/**
+ * A75 : lecture de secours du « Poids € ». Rend une Map (article → { achete, nbFactures, classe }) ou null si la vue ne se lit pas
+ * (base Supabase, migration 035 pas installée) : le reste de l'écran charge quand même. `tronque` : la liste du poids a été coupée.
+ */
+async function lirePoids(client) {
+  try {
+    const r = await client.lire('v_td_articles_poids', { colonnes: COLONNES.v_td_articles_poids, tri: ['article_fournisseur_id'] });
+    const poids = new Map();
+    for (const l of r.lignes ?? []) {
+      poids.set(l.article_fournisseur_id, { achete: nombreOuNul(l.achete_ht_12_mois) ?? 0, nbFactures: nombreOuNul(l.nb_factures_12_mois) ?? 0, classe: ['A', 'B', 'C'].includes(l.poids) ? l.poids : 'C' });
+    }
+    return { poids, tronque: !!r.tronque };
+  } catch (e) {
+    console.warn('Articles : « Poids € » indisponible', e?.code ?? e?.message);
+    return { poids: null, tronque: false };
+  }
+}
 
 /** Message de l'écran pour une lecture qui a échoué : « Reconnecte-toi » tel quel, sinon la phrase habituelle (le détail reste dans la console). */
 export function messageLecture(e) {
@@ -54,7 +75,7 @@ async function lireTable(client, table, tri, filtres = []) {
  */
 export async function lireDonnees(client) {
   if (!client) client = await clientParDefaut();
-  const [articles, fournisseurs, references, rapprochements, lignes, factures] = await Promise.all([
+  const [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids] = await Promise.all([
     lireTable(client, 'articles_fournisseur', ['id']),
     lireTable(client, 'fournisseurs', ['id']),
     // Toutes les références, actives ou non : une inactive ne se propose pas, mais son nom ne peut pas être recréé.
@@ -62,6 +83,7 @@ export async function lireDonnees(client) {
     lireTable(client, 'rapprochements_articles', ['article_fournisseur_id']),
     lireTable(client, 'lignes_facture', ['id'], [['quantite', 'gt', 0]]),
     lireTable(client, 'factures', ['id'], [['statut', 'eq', 'acceptee'], ['type_document', 'eq', 'facture']]),
+    lirePoids(client),
   ]);
   const nomFournisseur = new Map(fournisseurs.lignes.map((f) => [f.id, f.nom]));
   const factureParId = new Map(factures.lignes.map((f) => [f.id, f]));
@@ -73,11 +95,15 @@ export async function lireDonnees(client) {
     lignes: lignes.lignes
       .filter((l) => l.article_fournisseur_id && factureParId.has(l.facture_id))
       .map((l) => ({ id: l.id, article_fournisseur_id: l.article_fournisseur_id, quantite: nombreOuNul(l.quantite), montant_ht: nombreOuNul(l.montant_ht), factures: factureParId.get(l.facture_id) })),
-    tronque: [articles, fournisseurs, references, rapprochements, lignes, factures].some((r) => r.tronque),
+    tronque: [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids].some((r) => r.tronque),
+    // A75 : Map article → { achete, nbFactures, classe }, ou null quand la vue ne se lit pas (« Poids € » grisé avec sa raison).
+    poids: lecturePoids.poids,
+    poidsIndisponible: lecturePoids.poids === null,
+    // A75 : base Supabase (« Sans équivalent » et « Poids € » grisés avec leur raison).
+    baseSupabase: refusGardeParLaBase(client),
     // A57 (décision de Jérôme du 30/11) : vrai sur la base Supabase de la maison de Jérôme, où n8n garde encore le refus d'une suggestion en base
     // (l'IA ne repropose pas l'article) : l'écran ne dit alors pas « l'article est libre ». Faux partout ailleurs.
     refusGarde: refusGardeParLaBase(client),
-
   };
 }
 

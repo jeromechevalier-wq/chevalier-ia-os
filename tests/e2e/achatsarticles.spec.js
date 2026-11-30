@@ -116,13 +116,29 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
         if (tables.rapprochements_articles.length === avant) return { statut: 409, corps: { erreur: 'Cet article n’a plus de rapprochement (la liste a changé entre-temps) : recharge la liste.', code: 'rapprochement_introuvable' } };
         return { ok: true };
       },
+      // A75 (comme 035, marquer_sans_equivalent) : l'article doit être libre (validé, ou suggestion d'un groupe suggéré : deja_rapproche) ; crée l'article interne
+      // (nom = désignation, « (fournisseur) » si le nom est pris), un rapprochement validé de coefficient 1 ; une suggestion restée seule est remplacée.
+      marquer_sans_equivalent: (c) => {
+        const id = c.article_fournisseur_id;
+        const enCours = tables.rapprochements_articles.find((x) => x.article_fournisseur_id === id);
+        const suggestionSeule = enCours && !enCours.valide_le && tables.rapprochements_articles.filter((x) => x.article_reference_id === enCours.article_reference_id).length === 1;
+        if (enCours && !suggestionSeule) return { statut: 409, corps: { erreur: 'Cet article est déjà rapproché (la liste a changé entre-temps) : recharge la liste.', code: 'deja_rapproche' } };
+        const a = tables.articles_fournisseur.find((x) => x.id === id);
+        const pris = tables.articles_reference.some((r) => r.nom.toLowerCase() === a.designation.toLowerCase());
+        const four = tables.fournisseurs.find((f) => f.id === a.fournisseur_id)?.nom || 'fournisseur';
+        const ref = `r${suite += 1}`;
+        tables.articles_reference.push({ id: ref, nom: pris ? `${a.designation} (${four})` : a.designation, unite_reference: a.unite || 'u', actif: true });
+        retirer('rapprochements_articles', id);
+        tables.rapprochements_articles.push({ article_fournisseur_id: id, article_reference_id: ref, coefficient: 1, valide_le: '2026-11-30T10:00:00Z', valide_par: 'Essai', suggere_par_ia: false });
+        return { ok: true, article_reference_id: ref };
+      },
       renommer_reference: (c) => {
         if (tables.articles_reference.some((r) => r.id !== c.article_reference_id && r.nom.toLowerCase() === c.nom.toLowerCase())) return { statut: 409, corps: { erreur: 'Ce nom existe déjà.', code: 'nom_deja_pris' } };
         tables.articles_reference.find((r) => r.id === c.article_reference_id).nom = c.nom; return { ok: true, article_reference_id: c.article_reference_id };
       },
     };
     // A45 : écritures appliquées en retard (le service a répondu « ok » avant que la lecture voie le changement).
-    const DIFFERABLES = new Set(['valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion']);
+    const DIFFERABLES = new Set(['valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'marquer_sans_equivalent']);
     const executer = (nom, c) => {
       if (!rt || !DIFFERABLES.has(nom)) return actions[nom](c);
       setTimeout(() => actions[nom](c), rt);
@@ -257,8 +273,9 @@ test('A1-11 E4 rapprocher deux articles libres (tout par la porte) : cases, barr
   await ouvrirEcran(page);
   await ligne(page, 'a3').locator('input[type=checkbox]').check();
   await expect(page.locator('.barre-action-articles')).toBeVisible();
-  // Une seule case : pas de bouton, un texte d'aide ; la seconde case fait apparaître « Rapprocher ces 2 articles ».
-  await expect(page.locator('.baa-aide')).toContainText('Coche au moins un autre article.');
+  // Une seule case : A75, l'aide « Coche un autre article… ou marque celui-ci sans équivalent » et le bouton « Sans équivalent » ; la seconde case fait apparaître « Rapprocher ces 2 articles ».
+  await expect(page.locator('.baa-aide')).toContainText('Coche un autre article pour le rapprocher, ou marque celui-ci sans équivalent.');
+  await expect(page.locator('[data-action="sans-equivalent"]')).toHaveText('Sans équivalent');
   await ligne(page, 'a4').locator('input[type=checkbox]').check();
   await expect(page.locator('[data-action="ouvrir-association"]')).toHaveText('Rapprocher ces 2 articles');
   await capturer(page, info, 'E4-selection');
@@ -314,7 +331,7 @@ test('E5 refuser une suggestion de groupe (décocher dans la fenêtre), puis « 
   await fenetre(page).locator('li[data-article="a6"] input[type=checkbox]').uncheck();
   await expect(fenetre(page).locator('.fa-message')).toHaveText(''); // A45-3 : un seul texte, celui de l'encadré
   await enregistrer(page).click(); // première demande : confirmation (jamais d'écriture sans « Tu confirmes ? »)
-  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Le groupe sera défait : les 2 suggestions de l’IA sont refusées. Tu confirmes ?');
+  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Après « Enregistrer » : l’association est défaite. Le groupe sera défait : les 2 suggestions de l’IA sont refusées. Tu confirmes ?'); // A75 : le résultat d'abord
   await expect(enregistrer(page)).toHaveText('Oui, défaire le groupe');
   await capturer(page, info, 'E5-confirmation');
   await page.waitForTimeout(500);
@@ -612,7 +629,7 @@ test('A45-3 décocher jusqu’à 1 article : un seul texte (l’encadré), « Re
   await fenetre(page).locator('li[data-article="a2"] input[type=checkbox]').uncheck();
   await expect(fenetre(page).locator('.fa-message')).toHaveText('');
   await enregistrer(page).click();
-  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Le groupe sera défait : les 2 articles redeviennent libres. Tu confirmes ?');
+  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Après « Enregistrer » : l’association est défaite. Le groupe sera défait : les 2 articles redeviennent libres. Tu confirmes ?'); // A75 : le résultat d'abord
   await expect(fenetre(page).locator('.fa-message')).toHaveText('');
   await expect(page.locator('[data-action="assoc-retour"]')).toHaveText('Retour');
   await expect(enregistrer(page)).toHaveText('Oui, défaire le groupe');
@@ -665,7 +682,7 @@ test('A44 « Coef. » pré-rempli à l\'ouverture de la fenêtre Association : c
   expect(corps).toEqual([['a4', 1], ['a7', 0.2]]);
 });
 
-// A43 (a) : « un groupe, c'est 2 éléments minimum » (Jérôme). Un rapprochement validé à UN SEUL article affiche une pastille grise « Seul », jamais « Groupe · 1 ».
+// A43 (a) : « un groupe, c'est 2 éléments minimum » (Jérôme). Un rapprochement validé à UN SEUL article affiche une pastille grise « Sans équivalent » (A75, avant « Seul »), jamais « Groupe · 1 ».
 const DONNEES_SEUL = () => {
   const t = DONNEES();
   t.articles_fournisseur.push({ id: 'a8', fournisseur_id: 'f3', reference: 'AGG20', designation: 'Agglo 20 cm', unite: 'u', created_at: T0 });
@@ -673,12 +690,12 @@ const DONNEES_SEUL = () => {
   t.rapprochements_articles.push({ article_fournisseur_id: 'a8', article_reference_id: 'r3', coefficient: 1, valide_le: T0, valide_par: 'Essai', suggere_par_ia: false });
   return t;
 };
-test('A43a un rapprochement à un seul article affiche « Seul » (gris), un groupe de 2 garde « Groupe · 2 », le filtre « Rapprochés » le compte toujours', async ({ page }, info) => {
+test('A43a / A75-3.1 un rapprochement à un seul article affiche « Sans équivalent » (gris), un groupe de 2 garde « Groupe · 2 », le filtre « Rapprochés » le compte toujours', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_SEUL() });
-  // A43a-1 : liste, recherche « agglo » : « Seul », pas « Groupe … · 1 ».
+  // A43a-1 : liste, recherche « agglo » : « Sans équivalent », pas « Groupe … · 1 ».
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('agglo');
   const p = ligne(page, 'a8').locator('.pastille-rapprochement');
-  await expect(p).toHaveText('Seul');
+  await expect(p).toHaveText('Sans équivalent');
   await expect(p).toHaveClass(/badge-seul/);
   await expect(p).not.toHaveClass(/badge-succes/);
   await expect(page.locator('.pastille-rapprochement', { hasText: /· 1$/ })).toHaveCount(0);
@@ -687,11 +704,12 @@ test('A43a un rapprochement à un seul article affiche « Seul » (gris), un gro
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('');
   // A43a-2 : le groupe de 2 garde sa pastille verte.
   await expect(ligne(page, 'a1').locator('.pastille-rapprochement')).toContainText('Groupe « Planche sapin 27 » · 2');
-  // A43a-3 : le filtre « Rapprochés » compte l'article seul (3 articles rapprochés) ; vue par association : « Seul » et « Groupe · 2 ».
+  // A43a-3 : le filtre « Rapprochés » compte l'article seul (3 articles rapprochés) ; vue par association : « Sans équivalent » et « Groupe · 2 ».
   await expect(page.locator('[data-filtre="valide"] .filtre-rapide-nombre')).toHaveText('3');
   await page.locator('[data-filtre="valide"]').click();
   await expect(page.locator('tr[data-association]')).toHaveCount(2);
-  await expect(page.locator('tr[data-association="r3"] .pastille-rapprochement')).toHaveText('Seul');
+  await expect(page.locator('tr[data-association="r3"] .pastille-rapprochement')).toHaveText('Sans équivalent');
+  await expect(page.getByText('Seul', { exact: true })).toHaveCount(0); // A75-3.1 : le mot « Seul » n'apparaît plus à l'écran
   await expect(page.locator('tr[data-association="r3"] .pastille-rapprochement')).toHaveClass(/badge-seul/);
   await expect(page.locator('tr[data-association="r1"] .pastille-rapprochement')).toHaveText('Groupe · 2');
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -886,8 +904,8 @@ const colonnesTableau = (page) => page.locator('thead th[data-colonne]').evaluat
 test('A39-2-1 une ligne par article, une colonne par information, en-têtes visibles (téléphone compris) ; pas de bouton « + »', async ({ page }, info) => {
   await ouvrirEcran(page);
   await expect(lignesArticles(page)).toHaveCount(7);
-  expect(await colonnesTableau(page)).toEqual(['article', 'fournisseur', 'prix', 'rapprochement']);
-  for (const tri of ['designation', 'fournisseur', 'prix', 'etat']) await expect(page.locator(`[data-tri="${tri}"]`)).toBeVisible();
+  expect(await colonnesTableau(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'rapprochement']); // A75 : + « Acheté (12 mois) »
+  for (const tri of ['designation', 'fournisseur', 'prix', 'achete', 'etat']) await expect(page.locator(`[data-tri="${tri}"]`)).toBeVisible();
   await expect(page.locator('[data-action="nouvel-article"]')).toHaveCount(0);
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'A39-2-1-une-ligne-par-article');
@@ -896,7 +914,7 @@ test('A39-2-1 une ligne par article, une colonne par information, en-têtes visi
 test('A39-2-2 « Filtres » : un groupe par colonne de l\'onglet affiché, dans l\'ordre, du bon type ; l\'entonnoir ouvre son groupe et devient coloré', async ({ page }, info) => {
   await ouvrirEcran(page);
   await page.locator('[data-action="ouvrir-filtres"]').click();
-  expect(await groupesFiltres(page)).toEqual(['article:contient', 'fournisseur:valeurs', 'prix:montant', 'rapprochement:valeurs']);
+  expect(await groupesFiltres(page)).toEqual(['article:contient', 'fournisseur:valeurs', 'prix:montant', 'achete:montant', 'rapprochement:valeurs']); // A75 : + « Acheté (12 mois) »
   await expect(fenetreFiltres(page).locator('[data-groupe="fournisseur"] .liste-a-cases')).toHaveCount(0); // 3 fournisseurs : cases en ligne
   // La suggestion de l'IA garde son étincelle : elle ne ressemble pas à un rapprochement validé.
   await expect(fenetreFiltres(page).locator('[data-groupe="rapprochement"] label:has(input[data-valeur="suggere"]) svg')).toHaveCount(1);
@@ -969,27 +987,432 @@ test('A39-2-4 la ligne ouvre toujours ce qu\'elle ouvrait : la fenêtre Associat
   await expect(fenetre(page)).toHaveCount(0);
 });
 
-test('A39-2-6 onglet « Rapprochés » : ses propres colonnes et ses filtres (Groupe / Seul, État des articles gardé) ; le filtre posé suit l\'onglet', async ({ page }, info) => {
+test('A39-2-6 onglet « Rapprochés » : ses propres colonnes et ses filtres (Groupe / Sans équivalent, État des articles gardé) ; le filtre posé suit l\'onglet', async ({ page }, info) => {
   await ouvrirEcran(page);
   await entonnoir(page, 'article').click();
   await fenetreFiltres(page).getByLabel('Article du fournisseur : contient').fill('planche');
   await appliquer(page);
   await page.locator('[data-filtre="valide"]').click();
   await expect(page.locator('tr[data-association]')).toHaveCount(1);
-  expect(await colonnesTableau(page)).toEqual(['article', 'fournisseur', 'prix', 'rapprochement']);
+  expect(await colonnesTableau(page)).toEqual(['article', 'fournisseur', 'prix', 'achete', 'rapprochement']); // A75 : + « Acheté (12 mois) »
   await expect(page.locator('th[data-colonne="article"]')).toContainText('Article interne');
   await expect(entonnoir(page, 'article')).toHaveAttribute('data-filtree', 'oui'); // le filtre posé suit l'onglet
   await page.locator('[data-action="ouvrir-filtres"]').click();
-  expect(await groupesFiltres(page)).toEqual(['article:contient', 'fournisseur:valeurs', 'prix:montant', 'rapprochement:valeurs', 'etats:valeurs']);
+  expect(await groupesFiltres(page)).toEqual(['article:contient', 'fournisseur:valeurs', 'prix:montant', 'achete:montant', 'rapprochement:valeurs', 'etats:valeurs']);
   await expect(fenetreFiltres(page).getByLabel('Article interne : contient')).toHaveValue('planche');
-  await fenetreFiltres(page).locator('[data-groupe="rapprochement"]').getByRole('checkbox', { name: 'Seul' }).check();
+  await fenetreFiltres(page).locator('[data-groupe="rapprochement"]').getByRole('checkbox', { name: 'Sans équivalent' }).check();
   await capturer(page, info, 'A39-2-6-rapproches-filtres');
   await appliquer(page);
   await expect(page.locator('tr[data-association]')).toHaveCount(0); // r1 est un groupe de 2
-  await expect(page.locator('.pastille-filtre')).toHaveText([/Article contient « planche »/, /Rapprochement : Seul/]);
+  await expect(page.locator('.pastille-filtre')).toHaveText([/Article contient « planche »/, /Rapprochement : Sans équivalent/]);
   // Aucune ligne : le tableau laisse la place à la phrase « Aucun article ne correspond… » (pas d'en-tête à colorer).
   await expect(page.getByText('Aucun article ne correspond à ta recherche ou à tes filtres.')).toBeVisible();
-  await page.getByRole('button', { name: 'Retirer le filtre : Rapprochement : Seul' }).click();
+  await page.getByRole('button', { name: 'Retirer le filtre : Rapprochement : Sans équivalent' }).click();
   await expect(page.locator('tr[data-association]')).toHaveCount(1);
   expect(await sansDefilementHorizontal(page)).toBe(true);
+});
+
+// ------------------------------------------------------------------ A75 (30/11/2026)
+// « Poids € » (Pareto en euros sur 12 mois, calculé par la base : vue v_td_articles_poids de la migration 035), deux pastilles sur une ligne validée qui a des
+// suggestions, « Sans équivalent », alignement des pastilles, fenêtre « Association » (effet des cases, résultat en tête). Sans la vue (fausse base sans la table :
+// 404), l'écran garde son comportement d'avant : c'est le cas de tous les tests plus haut.
+const POIDS = () => [
+  { article_fournisseur_id: 'a4', achete_ht_12_mois: 50, nb_factures_12_mois: 1, poids: 'A' },
+  { article_fournisseur_id: 'a1', achete_ht_12_mois: 40, nb_factures_12_mois: 2, poids: 'A' },
+  { article_fournisseur_id: 'a3', achete_ht_12_mois: 30, nb_factures_12_mois: 1, poids: 'A' },
+  { article_fournisseur_id: 'a2', achete_ht_12_mois: 12, nb_factures_12_mois: 1, poids: 'B' },
+  { article_fournisseur_id: 'a5', achete_ht_12_mois: 9, nb_factures_12_mois: 1, poids: 'C' },
+  { article_fournisseur_id: 'a6', achete_ht_12_mois: 0, nb_factures_12_mois: 0, poids: 'C' },
+  { article_fournisseur_id: 'a7', achete_ht_12_mois: 0, nb_factures_12_mois: 0, poids: 'C' },
+];
+const DONNEES_POIDS = () => ({ ...DONNEES(), v_td_articles_poids: POIDS() });
+const ordreLignes = (page) => lignesArticles(page).evaluateAll((els) => els.map((e) => e.dataset.article));
+const comboPoids = (page) => page.locator('[data-role="poids-euros"]');
+const textePoids = (page) => comboPoids(page).locator('.poids-euros-texte');
+const panneauPoids = (page) => comboPoids(page).locator('.poids-euros-panneau');
+const centreY = (b) => b.y + b.height / 2;
+const boite = async (loc) => { const b = await loc.boundingBox(); expect(b).not.toBeNull(); return b; };
+
+test('A75-1.2 A75-1.4 à l’ouverture « Poids € : A » : seuls les articles A, triés par « Acheté (12 mois) » du plus grand au plus petit ; chaque ligne : montant, « · N fact. », pastille A / B / C', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_POIDS() });
+  await expect(textePoids(page)).toHaveText('Poids € : A');
+  await expect(lignesArticles(page)).toHaveCount(3);
+  expect(await ordreLignes(page)).toEqual(['a4', 'a1', 'a3']);
+  await expect(page.locator('th[data-colonne="achete"]')).toHaveAttribute('aria-sort', 'descending');
+  await expect(page.locator('[data-role="tri"]')).toHaveValue('achete');
+  const cellule = ligne(page, 'a1').locator('td.cellule-achete');
+  await expect(cellule.locator('.texte-achete')).toHaveText(/^40,00\s€ · 2 fact\.$/);
+  await expect(cellule.locator('.poids-classe')).toHaveAttribute('data-poids', 'A');
+  await expect(ligne(page, 'a4').locator('.texte-achete')).toHaveText(/^50,00\s€ · 1 fact\.$/);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A75-1.2-poids-a-au-depart');
+  // 1.4 : toutes les classes, un article sans achat : « 0,00 € » sans « fact. », pastille C.
+  await comboPoids(page).locator('[data-action="ouvrir-poids"]').click();
+  await panneauPoids(page).locator('[data-action="poids-tout"]').click();
+  await page.keyboard.press('Escape');
+  await expect(lignesArticles(page)).toHaveCount(7);
+  await expect(ligne(page, 'a2').locator('.poids-classe')).toHaveAttribute('data-poids', 'B');
+  await expect(ligne(page, 'a7').locator('.texte-achete')).toHaveText(/^0,00\s€$/);
+  await expect(ligne(page, 'a7').locator('.poids-classe')).toHaveAttribute('data-poids', 'C');
+  await capturer(page, info, 'A75-1.4-colonne-achete');
+});
+
+test('A75-1.3 la liste « Poids € » : A, B, C cochables avec leur nombre ; cocher B ajoute les B ; tout décocher = tous ; « Tout cocher » ; « Revenir à A » ; Échap referme', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_POIDS() });
+  const bouton = comboPoids(page).locator('[data-action="ouvrir-poids"]');
+  await bouton.click();
+  await expect(panneauPoids(page)).toBeVisible();
+  await expect(bouton).toHaveAttribute('aria-expanded', 'true');
+  await expect(panneauPoids(page).locator('label[data-classe="A"]')).toContainText('A · 3 articles');
+  await expect(panneauPoids(page).locator('label[data-classe="B"]')).toContainText('B · 1 article');
+  await expect(panneauPoids(page).locator('label[data-classe="C"]')).toContainText('C · 3 articles');
+  await expect(panneauPoids(page).locator('label[data-classe="A"]')).toContainText('premiers 80 %');
+  await expect(panneauPoids(page).locator('input[data-classe="A"]')).toBeChecked();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A75-1.3-liste-poids-ouverte');
+  await panneauPoids(page).locator('input[data-classe="B"]').check();
+  await expect(lignesArticles(page)).toHaveCount(4);
+  await expect(textePoids(page)).toHaveText('Poids € : A, B');
+  await panneauPoids(page).locator('input[data-classe="A"]').uncheck();
+  await panneauPoids(page).locator('input[data-classe="B"]').uncheck();
+  await expect(lignesArticles(page)).toHaveCount(7);
+  await expect(textePoids(page)).toHaveText('Poids € : tous');
+  await panneauPoids(page).locator('[data-action="poids-a"]').click();
+  await expect(lignesArticles(page)).toHaveCount(3);
+  await panneauPoids(page).locator('[data-action="poids-tout"]').click();
+  await expect(lignesArticles(page)).toHaveCount(7);
+  await expect(textePoids(page)).toHaveText('Poids € : tous');
+  await page.keyboard.press('Escape');
+  await expect(panneauPoids(page)).toBeHidden();
+  await expect(bouton).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('A75-1.5 l’en-tête « Acheté (12 mois) » trie (second clic = sens inverse) ; son entonnoir ouvre « de … à … », devient coloré, la pastille de filtre se retire', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_POIDS() });
+  await comboPoids(page).locator('[data-action="ouvrir-poids"]').click();
+  await panneauPoids(page).locator('[data-action="poids-tout"]').click();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-tri="achete"]').click();
+  await expect(page.locator('th[data-colonne="achete"]')).toHaveAttribute('aria-sort', 'ascending');
+  expect((await ordreLignes(page)).at(-1)).toBe('a4');
+  await page.locator('[data-tri="achete"]').click();
+  await expect(page.locator('th[data-colonne="achete"]')).toHaveAttribute('aria-sort', 'descending');
+  expect((await ordreLignes(page))[0]).toBe('a4');
+  await entonnoir(page, 'achete').click();
+  await expect(fenetreFiltres(page).getByLabel('Acheté (12 mois) : de')).toBeFocused();
+  await fenetreFiltres(page).getByLabel('Acheté (12 mois) : de').fill('15');
+  await appliquer(page);
+  await expect(lignesArticles(page)).toHaveCount(3); // a4 (50), a1 (40), a3 (30)
+  await expect(entonnoir(page, 'achete')).toHaveAttribute('data-filtree', 'oui');
+  await expect(page.locator('.pastille-filtre')).toContainText('Acheté à partir de');
+  await capturer(page, info, 'A75-1.5-filtre-achete');
+  await page.getByRole('button', { name: /^Retirer le filtre : Acheté à partir de/ }).click();
+  await expect(lignesArticles(page)).toHaveCount(7);
+  await expect(entonnoir(page, 'achete')).toHaveAttribute('data-filtree', 'non');
+});
+
+test('A75-1.6 onglet « Rapprochés » : même colonne (somme des articles validés, meilleure classe), même tri, même filtre de classes', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_POIDS() });
+  await page.locator('[data-filtre="valide"]').click();
+  await expect(page.locator('tr[data-association]')).toHaveCount(1); // r1 : a1 (A) + a2 (B)
+  const cellule = page.locator('tr[data-association="r1"] td.cellule-achete');
+  await expect(cellule.locator('.texte-achete')).toHaveText(/^52,00\s€$/);
+  await expect(cellule.locator('.poids-classe')).toHaveAttribute('data-poids', 'A');
+  await expect(page.locator('th[data-colonne="achete"]')).toHaveAttribute('aria-sort', 'descending');
+  await capturer(page, info, 'A75-1.6-rapproches-achete');
+  // Seulement B : r1 reste (a2 est B) ; seulement C : plus rien (aucun article validé en C).
+  await comboPoids(page).locator('[data-action="ouvrir-poids"]').click();
+  await panneauPoids(page).locator('input[data-classe="A"]').uncheck();
+  await panneauPoids(page).locator('input[data-classe="C"]').check();
+  await expect(page.locator('tr[data-association]')).toHaveCount(0);
+});
+
+test('A75-1.7 poids indisponible (vue absente : migration 035 pas installée) : « — », liste grisée avec sa raison, tous les articles triés par désignation, aucun message rouge', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  await expect(lignesArticles(page)).toHaveCount(7);
+  expect((await ordreLignes(page))[0]).toBe('a6'); // « Colle à bois 750 g » : tri par désignation, comme avant
+  await expect(ligne(page, 'a1').locator('.texte-achete')).toHaveText('—');
+  await expect(ligne(page, 'a1').locator('.poids-classe')).toHaveCount(0);
+  const bouton = comboPoids(page).locator('[data-action="ouvrir-poids"]');
+  await expect(bouton).toHaveAttribute('aria-disabled', 'true');
+  await expect(textePoids(page)).toHaveText('Poids € : tous');
+  await expect(comboPoids(page).locator('.poids-euros-raison')).toHaveText('Pas encore possible avec cette base.');
+  await bouton.dispatchEvent('click'); // aria-disabled : Playwright refuse un vrai clic ; le clic envoyé quand même n'ouvre rien
+  await expect(panneauPoids(page)).toBeHidden();
+  await expect(page.locator('p.erreur[role="alert"]:not([hidden])')).toHaveCount(0);
+  await expect(page.locator('[data-etat="erreur"]')).toHaveCount(0);
+  await capturer(page, info, 'A75-1.7-poids-indisponible');
+});
+
+test('A75-1.7 base Supabase (adresse .supabase.co inventée) : « Poids € » grisé avec sa raison, « — » partout', async ({ page }, info) => {
+  await ouvrirEcran(page, { adresseBase: https('abcdefghijklmnop.supabase.co') });
+  await expect(lignesArticles(page)).toHaveCount(7);
+  await expect(ligne(page, 'a4').locator('.texte-achete')).toHaveText('—');
+  await expect(comboPoids(page).locator('[data-action="ouvrir-poids"]')).toHaveAttribute('aria-disabled', 'true');
+  await expect(comboPoids(page).locator('.poids-euros-raison')).toHaveText('Pas encore possible avec cette base.');
+  await expect(page.locator('p.erreur[role="alert"]:not([hidden])')).toHaveCount(0);
+  await capturer(page, info, 'A75-1.7-supabase');
+});
+
+test('A75-1.8 téléphone et ordinateur : la liste « Poids € » ouverte et la colonne tiennent sans défilement de côté', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_POIDS() });
+  await comboPoids(page).locator('[data-action="ouvrir-poids"]').click();
+  await expect(panneauPoids(page)).toBeVisible();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await expect(panneauPoids(page)).toBeInViewport();
+  await capturer(page, info, 'A75-1.8-poids-ouvert');
+  await page.keyboard.press('Escape');
+  await expect(ligne(page, 'a1').locator('td.cellule-achete')).toBeVisible();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A75-1.8-colonne');
+});
+
+// Données des points 2 et 5 : r1 = a1 + a2 validés + a8 suggéré ; r3 = a7 validé seul + a9 suggéré ; désignations longues (2 lignes) pour a3 (libre) et a5 (suggestion).
+const LONG = ' pour charpente traditionnelle, longueur 4 mètres, qualité supérieure, traité classe 2';
+const DONNEES_A75 = () => {
+  const d = DONNEES();
+  d.articles_fournisseur.push({ id: 'a8', fournisseur_id: 'f3', reference: null, designation: 'Planche sapin 27 brute', unite: 'u', created_at: T0 },
+    { id: 'a9', fournisseur_id: 'f1', reference: null, designation: 'Pointe tête plate galva', unite: 'kg', created_at: T0 });
+  for (const id of ['a3', 'a5']) { const a = d.articles_fournisseur.find((x) => x.id === id); a.designation += LONG; }
+  d.articles_reference.push({ id: 'r3', nom: 'Pointe tête plate', unite_reference: 'kg', actif: true });
+  d.rapprochements_articles.push(
+    { article_fournisseur_id: 'a8', article_reference_id: 'r1', coefficient: 1, valide_le: null, valide_par: null, suggere_par_ia: true },
+    { article_fournisseur_id: 'a7', article_reference_id: 'r3', coefficient: 1, valide_le: T0, valide_par: 'Essai', suggere_par_ia: false },
+    { article_fournisseur_id: 'a9', article_reference_id: 'r3', coefficient: 1, valide_le: null, valide_par: null, suggere_par_ia: true });
+  return d;
+};
+const textesPastilles = (loc) => loc.locator('.pastilles-ligne > button').evaluateAll((els) => els.map((e) => e.textContent.trim()));
+
+test('A75-2.1 A75-2.2 mêmes pastilles partout : une ligne validée avec une suggestion en attente montre sa pastille PUIS « ✨ 1 suggestion » (liste, recherche, « Rapprochés ») ; la suggestion n’en a qu’une', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_A75() });
+  await expect.poll(() => textesPastilles(ligne(page, 'a7'))).toEqual(['Sans équivalent', '1 suggestion']);
+  await expect(ligne(page, 'a7').locator('.pastille-rapprochement')).toHaveClass(/badge-seul/);
+  await expect(ligne(page, 'a7').locator('.pastille-suggestions')).toHaveClass(/badge-attention/);
+  await expect(ligne(page, 'a7').locator('.pastille-suggestions svg')).toHaveCount(1);
+  await expect.poll(() => textesPastilles(ligne(page, 'a9'))).toEqual(['À valider · groupe de 2']);
+  await expect.poll(() => textesPastilles(ligne(page, 'a1'))).toEqual(['Groupe « Planche sapin 27 » · 2', '1 suggestion']);
+  await expect.poll(() => textesPastilles(ligne(page, 'a8'))).toEqual(['À valider · groupe de 3']);
+  await capturer(page, info, 'A75-2.1-liste-complete');
+  await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('pointe');
+  await expect.poll(() => textesPastilles(ligne(page, 'a7'))).toEqual(['Sans équivalent', '1 suggestion']);
+  await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('');
+  await page.locator('[data-filtre="suggere"]').click();
+  await expect.poll(() => textesPastilles(ligne(page, 'a9'))).toEqual(['À valider · groupe de 2']);
+  await page.locator('[data-filtre="suggere"]').click();
+  await page.locator('[data-filtre="valide"]').click();
+  await expect.poll(() => textesPastilles(page.locator('tr[data-association="r3"]'))).toEqual(['Sans équivalent', '1 suggestion']);
+  await expect.poll(() => textesPastilles(page.locator('tr[data-association="r1"]'))).toEqual(['Groupe · 2', '1 suggestion']);
+  await expect(page.locator('tr[data-association="r1"] td[data-libelle="Prix HT"]')).toContainText('10,00'); // A58 : prix des validés seulement (a8, suggéré, n'y entre pas)
+  await capturer(page, info, 'A75-2.1-rapproches');
+});
+
+test('A75-2.4 clic sur « ✨ 1 suggestion » : la fenêtre « Association » de cet article interne s’ouvre, la suggestion y est ; un seul bouton .pastille-rapprochement par ligne', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_A75() });
+  for (const id of ['a1', 'a2', 'a7', 'a8', 'a9', 'a3']) await expect(ligne(page, id).locator('.pastille-rapprochement')).toHaveCount(1);
+  await expect(ligne(page, 'a1').locator('.pastille-suggestions')).toHaveAttribute('data-suggestions', '1');
+  await ligne(page, 'a1').getByRole('button', { name: /^Suggestion IA : 1 suggestion à valider, ouvrir/ }).click();
+  await expect(fenetre(page)).toBeVisible();
+  await expect(fenetre(page).locator('li[data-article]')).toHaveCount(3);
+  await expect(fenetre(page).locator('li[data-article="a8"]')).toContainText('suggéré par l’IA');
+  await capturer(page, info, 'A75-2.4-clic-suggestions');
+  await page.locator('[data-action="assoc-retour"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+});
+
+test('A75-4.3 A75-4.4 UN article libre coché : « Sans équivalent » → un appel, pastille grise, « Rapprochés », bandeau ; « Annuler » → un dissocier_rapprochement, l’article est de nouveau « À rapprocher »', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  // Deux cochés, ou une suggestion cochée seule : pas ce bouton.
+  await ligne(page, 'a3').locator('input[type=checkbox]').check();
+  await ligne(page, 'a4').locator('input[type=checkbox]').check();
+  await expect(page.locator('[data-action="sans-equivalent"]')).toHaveCount(0);
+  await ligne(page, 'a3').locator('input[type=checkbox]').uncheck();
+  await ligne(page, 'a4').locator('input[type=checkbox]').uncheck();
+  await ligne(page, 'a5').locator('input[type=checkbox]').check();
+  await expect(page.locator('[data-action="sans-equivalent"]')).toHaveCount(0);
+  await ligne(page, 'a5').locator('input[type=checkbox]').uncheck();
+  // Un seul article libre.
+  await ligne(page, 'a3').locator('input[type=checkbox]').check();
+  await expect(page.locator('.baa-aide')).toHaveText('Coche un autre article pour le rapprocher, ou marque celui-ci sans équivalent.');
+  await expect(page.locator('[data-action="sans-equivalent"]')).toBeEnabled();
+  await capturer(page, info, 'A75-4.3-bouton');
+  await page.locator('[data-action="sans-equivalent"]').click();
+  await expect(page.locator('#toasts')).toContainText('Marqué sans équivalent.');
+  expect(await appels(page)).toEqual(['marquer_sans_equivalent']);
+  expect(await page.evaluate(() => window.__appels[0])).toMatchObject({ action: 'marquer_sans_equivalent', article_fournisseur_id: 'a3', voie: 'porte' });
+  await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toHaveText('Sans équivalent');
+  await expect(ligne(page, 'a3').locator('input[type=checkbox]')).not.toBeChecked();
+  await expect(page.locator('[data-filtre="a_rapprocher"] .filtre-rapide-nombre')).toHaveText('2');
+  await capturer(page, info, 'A75-4.3-marque');
+  await page.locator('[data-filtre="valide"]').click();
+  await expect(page.locator('tr[data-association="r101"] .pastille-rapprochement')).toHaveText('Sans équivalent');
+  await page.locator('[data-filtre="valide"]').click();
+  // 4.4 : « Annuler » dans les 8 secondes.
+  await page.locator('#toasts [data-action="toast-action"]', { hasText: 'Annuler' }).click();
+  await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toHaveText('À rapprocher');
+  expect(await appels(page)).toEqual(['marquer_sans_equivalent', 'dissocier_rapprochement']);
+  await expect(page.locator('[data-filtre="a_rapprocher"] .filtre-rapide-nombre')).toHaveText('3');
+  await capturer(page, info, 'A75-4.4-annule');
+});
+
+test('A75-4.6 cas d’erreur : le serveur refuse (deja_rapproche) : son message, la liste relue, rien d’autre n’est envoyé ; base Supabase : bouton grisé avec sa raison, aucun appel', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  await ligne(page, 'a3').locator('input[type=checkbox]').check();
+  // Entre-temps, quelqu'un a rapproché a3 (la liste de l'écran ne le sait pas encore).
+  await page.evaluate(() => window.__base.tables.rapprochements_articles.push({ article_fournisseur_id: 'a3', article_reference_id: 'r1', coefficient: 1, valide_le: '2026-11-30T09:00:00Z', valide_par: 'Autre', suggere_par_ia: false }));
+  await page.locator('[data-action="sans-equivalent"]').click();
+  await expect(page.locator('p.erreur[role="alert"]:not([hidden])')).toContainText('Cet article est déjà rapproché');
+  await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toContainText('Groupe « Planche sapin 27 » · 3'); // liste relue
+  expect(await appels(page)).toEqual(['marquer_sans_equivalent']);
+  await capturer(page, info, 'A75-4.6-refus');
+});
+
+test('A75-4.6 base Supabase : « Sans équivalent » grisé avec sa raison, aucun appel', async ({ page }, info) => {
+  await ouvrirEcran(page, { adresseBase: https('abcdefghijklmnop.supabase.co') });
+  await ligne(page, 'a3').locator('input[type=checkbox]').check();
+  const bouton = page.locator('[data-action="sans-equivalent"]');
+  await expect(bouton).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('[data-role="raison-sans-equivalent"]')).toHaveText('Pas encore possible avec cette base.');
+  await bouton.dispatchEvent('click'); // aria-disabled : le clic envoyé quand même ne fait rien
+  await page.waitForTimeout(300);
+  expect(await appels(page)).toEqual([]);
+  await expect(ligne(page, 'a3').locator('.pastille-rapprochement')).toHaveText('À rapprocher');
+  await capturer(page, info, 'A75-4.6-supabase');
+});
+
+test('A75-5.1 ordinateur : la pastille est centrée sur sa ligne (désignation sur 2 lignes) et le trait du bas de la cellule « Rapprochement » prolonge celui de la ligne (« Suggestions IA » et « À rapprocher »)', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_A75() });
+  for (const [filtre, id] of [['suggere', 'a5'], ['a_rapprocher', 'a3']]) {
+    await page.locator(`[data-filtre="${filtre}"]`).click();
+    const l = ligne(page, id);
+    await expect(l).toBeVisible();
+    if (!estTelephone(page)) {
+      const designation = await boite(l.locator('td[data-libelle="Article du fournisseur"]'));
+      const pastille = await boite(l.locator('.pastille-rapprochement'));
+      expect(designation.height).toBeGreaterThan(pastille.height * 1.5); // la désignation tient bien sur 2 lignes
+      const prix = await boite(l.locator('td[data-libelle="Dernier prix HT"]'));
+      expect(Math.abs(centreY(pastille) - centreY(prix))).toBeLessThanOrEqual(2);
+      const rapprochement = await boite(l.locator('td[data-libelle="Rapprochement"]'));
+      const fournisseur = await boite(l.locator('td[data-libelle="Fournisseur"]'));
+      expect(Math.abs((rapprochement.y + rapprochement.height) - (fournisseur.y + fournisseur.height))).toBeLessThanOrEqual(1);
+      expect(Math.abs(rapprochement.y - fournisseur.y)).toBeLessThanOrEqual(1);
+      expect(await l.locator('td[data-libelle="Rapprochement"]').evaluate((e) => getComputedStyle(e).display)).toBe('table-cell');
+    }
+    expect(await sansDefilementHorizontal(page)).toBe(true);
+    await capturer(page, info, `A75-5.1-alignement-${filtre}`);
+    await page.locator(`[data-filtre="${filtre}"]`).click();
+  }
+});
+
+test('A75-5.2 deux pastilles sur la même ligne, centres alignés (liste complète et « Rapprochés ») ; téléphone : pas de défilement de côté', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_A75() });
+  const verifier = async (l) => {
+    const p1 = await boite(l.locator('.pastille-rapprochement'));
+    const p2 = await boite(l.locator('.pastille-suggestions'));
+    if (!estTelephone(page)) {
+      expect(p2.x).toBeGreaterThanOrEqual(p1.x + p1.width - 1);
+      expect(Math.abs(centreY(p1) - centreY(p2))).toBeLessThanOrEqual(2);
+      expect(Math.abs(p1.height - p2.height)).toBeLessThanOrEqual(2); // chaque pastille sur UNE ligne de texte
+    }
+    expect(await sansDefilementHorizontal(page)).toBe(true);
+  };
+  await verifier(ligne(page, 'a1'));
+  await verifier(ligne(page, 'a7'));
+  await ligne(page, 'a1').scrollIntoViewIfNeeded();
+  await capturer(page, info, 'A75-5.2-deux-pastilles-liste');
+  await page.locator('[data-filtre="valide"]').click();
+  await verifier(page.locator('tr[data-association="r1"]'));
+  await verifier(page.locator('tr[data-association="r3"]'));
+  await capturer(page, info, 'A75-5.2-deux-pastilles-rapproches');
+});
+
+// Données des points 6 et 7 : « Mur » = 3 validés (w1, w2, w3) + 1 suggestion (w4) ; « Dalle » = 2 validés (d1, d2) + 1 suggestion (d3).
+const DONNEES_FENETRE = () => ({
+  fournisseurs: [{ id: 'f1', nom: 'Bois du Sud' }, { id: 'f2', nom: 'Fer et Fils' }, { id: 'f3', nom: 'Quincaillerie des Alpes' }, { id: 'f4', nom: 'Matériaux du Lac' }],
+  articles_fournisseur: [
+    ...['w1', 'w2', 'w3', 'w4'].map((id, i) => ({ id, fournisseur_id: `f${i + 1}`, reference: null, designation: `Mur ${i + 1}`, unite: 'u', created_at: T0 })),
+    ...['d1', 'd2', 'd3'].map((id, i) => ({ id, fournisseur_id: `f${i + 1}`, reference: null, designation: `Dalle ${i + 1}`, unite: 'u', created_at: T0 })),
+  ],
+  articles_reference: [{ id: 'rM', nom: 'Mur', unite_reference: 'u', actif: true }, { id: 'rD', nom: 'Dalle', unite_reference: 'u', actif: true }],
+  rapprochements_articles: [
+    ...['w1', 'w2', 'w3', 'd1', 'd2'].map((id) => ({ article_fournisseur_id: id, article_reference_id: id[0] === 'w' ? 'rM' : 'rD', coefficient: 1, valide_le: T0, valide_par: 'Essai', suggere_par_ia: false })),
+    ...['w4', 'd3'].map((id) => ({ article_fournisseur_id: id, article_reference_id: id[0] === 'w' ? 'rM' : 'rD', coefficient: 1, valide_le: null, valide_par: null, suggere_par_ia: true })),
+  ],
+  suggestions_refusees: [], factures: [], lignes_facture: [], v_td_prix_lignes: [],
+});
+const effet = (page, id) => fenetre(page).locator(`li[data-article="${id}"] .dg-effet`);
+const caseFenetre = (page, id) => fenetre(page).locator(`li[data-article="${id}"] input[type=checkbox]`);
+
+test('A75-6.1 fenêtre « Association » : l’effet de chaque case est dit sur sa ligne avant « Enregistrer » ; recocher retire l’étiquette', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_FENETRE() });
+  await ligne(page, 'w1').locator('.pastille-rapprochement').click();
+  await expect(fenetre(page).locator('li[data-article]')).toHaveCount(4);
+  await expect(effet(page, 'w4')).toHaveText('sera validé');
+  await expect(effet(page, 'w4')).toHaveAttribute('data-effet', 'validee');
+  for (const id of ['w1', 'w2', 'w3']) await expect(effet(page, id)).toBeHidden();
+  await caseFenetre(page, 'w1').uncheck();
+  await expect(effet(page, 'w1')).toHaveText('va redevenir libre');
+  await caseFenetre(page, 'w4').uncheck();
+  await expect(effet(page, 'w4')).toHaveText('sera refusée');
+  await expect(effet(page, 'w2')).toBeHidden();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A75-6.1-effets');
+  await caseFenetre(page, 'w1').check();
+  await expect(effet(page, 'w1')).toBeHidden();
+  await caseFenetre(page, 'w4').check();
+  await expect(effet(page, 'w4')).toHaveText('sera validé');
+});
+
+test('A75-6.2 association défaite (2 validés + 1 suggestion : un validé et la suggestion décochés) : les 2 validés « va redevenir libre », la suggestion « sera refusée », aucun « sera validé »', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_FENETRE() });
+  await ligne(page, 'd1').locator('.pastille-rapprochement').click();
+  await expect(fenetre(page).locator('li[data-article]')).toHaveCount(3);
+  await caseFenetre(page, 'd1').uncheck();
+  await caseFenetre(page, 'd3').uncheck();
+  await expect(effet(page, 'd1')).toHaveText('va redevenir libre');
+  await expect(effet(page, 'd2')).toHaveText('va redevenir libre');
+  await expect(effet(page, 'd3')).toHaveText('sera refusée');
+  await expect(fenetre(page).getByText('sera validé')).toHaveCount(0);
+  await capturer(page, info, 'A75-6.2-defaite');
+});
+
+test('A75-7.1 groupe de 3 + 1 suggestion, 2 validés décochés : l’encadré commence par « Après « Enregistrer » : groupe de 2. » ; valider_rapprochement PUIS 2 dissocier_rapprochement ; « Groupe · 2 »', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_FENETRE() });
+  await ligne(page, 'w1').locator('.pastille-rapprochement').click();
+  await caseFenetre(page, 'w1').uncheck();
+  await caseFenetre(page, 'w2').uncheck();
+  await enregistrer(page).click();
+  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Après « Enregistrer » : groupe de 2. 2 articles sortent de l’association. 1 suggestion cochée est validée. Tu confirmes ?');
+  await capturer(page, info, 'A75-7.1-confirmation');
+  await page.waitForTimeout(500);
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  expect(await appels(page)).toEqual(['valider_rapprochement', 'dissocier_rapprochement', 'dissocier_rapprochement']);
+  await page.locator('[data-filtre="valide"]').click();
+  await expect(page.locator('tr[data-association="rM"] .pastille-rapprochement')).toHaveText('Groupe · 2');
+});
+
+test('A75-7.2 même groupe, 1 validé + la suggestion décochés : « Après « Enregistrer » : groupe de 2. 1 article sort de l’association ; … » ; aucun valider_rapprochement', async ({ page }, info) => {
+  await ouvrirEcran(page, { tables: DONNEES_FENETRE() });
+  await ligne(page, 'w1').locator('.pastille-rapprochement').click();
+  await caseFenetre(page, 'w1').uncheck();
+  await caseFenetre(page, 'w4').uncheck();
+  await enregistrer(page).click();
+  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Après « Enregistrer » : groupe de 2. 1 article sort de l’association ; 1 suggestion de l’IA décochée est refusée. Tu confirmes ?');
+  await capturer(page, info, 'A75-7.2-confirmation');
+  await page.waitForTimeout(500);
+  await enregistrer(page).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  const faits = await appels(page);
+  expect(faits).not.toContain('valider_rapprochement');
+  expect([...faits].sort()).toEqual(['dissocier_rapprochement', 'refuser_suggestion']);
+});
+
+test('A75-7.3 association défaite (groupe de 2, un décoché) : « Après « Enregistrer » : l’association est défaite. » en tête, aucun mot sur « Annuler »', async ({ page }, info) => {
+  await ouvrirEcran(page);
+  await ligne(page, 'a1').locator('.pastille-rapprochement').click();
+  await caseFenetre(page, 'a2').uncheck();
+  await enregistrer(page).click();
+  await expect(fenetre(page).locator('.avertissement-fort')).toHaveText('Après « Enregistrer » : l’association est défaite. Le groupe sera défait : les 2 articles redeviennent libres. Tu confirmes ?');
+  await expect(fenetre(page).locator('.avertissement-fort')).not.toContainText('Annuler');
+  await capturer(page, info, 'A75-7.3-confirmation');
 });
