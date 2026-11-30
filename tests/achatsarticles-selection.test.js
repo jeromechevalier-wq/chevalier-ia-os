@@ -6,8 +6,9 @@ import { badgePastilleAssociation, construireListe, CRITERES_ARTICLES_VIDES, STA
 import {
   FILTRES_RAPIDES, analyserSelection, appliquerFiltreRapide, articlesChanges, comptesFiltres, dejaValidesDeReference, filtreRapideActif, lignesDeRegroupement, modifieUnGroupeValide, pastilleLigne, phraseSelection,
   preparerEnvoi, relectureApresEchec, saisiesDeDepart, taillesAvecSuggestions, taillesGroupes, estEnGroupe, aUnRapprochement, TEXTE_COCHE_UN_AUTRE, TEXTE_COCHE_UN_LIBRE_SEUL, TEXTE_DEUX_GROUPES, TEXTE_SEUL, BADGE_SEUL,
-  pastillesLigne, pastillesReference, TEXTE_AIDE_SANS_EQUIVALENT,
+  pastillesLigne, pastillesReference, TEXTE_AIDE_SANS_EQUIVALENT, pastilleRefus, BADGE_REFUS,
 } from '../js/modules/achatsarticles/selection.js'
+import { refusParArticle } from '../js/modules/achatsarticles/logique.js'
 
 const art = (id, designation, f = 'ALPHA') => ({ id, fournisseur_id: `f-${f}`, reference: null, designation, unite: 'u', fournisseurs: { nom: f } })
 const ref = (id, nom) => ({ id, nom, unite_reference: 'sac', actif: true })
@@ -411,5 +412,39 @@ describe('A75 : mêmes pastilles partout, « Sans équivalent »', () => {
     const a = analyserSelection(ls, ['m1', 'l1'])
     expect(a.type).toBe('ajouter')
     expect(a.libelle).toBe('Rapprocher de « Murs »')
+  })
+})
+
+describe('040 : pastille « Refusé par … » d’un article libre', () => {
+  // s1 et s2 : suggestion de l'IA vers « Sable » (une suggestion relie au moins deux articles, sinon l'article est libre) ; v1 : rapproché.
+  const arts = [art('l1', 'Parpaing 20'), art('s1', 'Sable 0/4'), art('s2', 'Sable lavé', 'BETA'), art('v1', 'Vis 5x50')]
+  const rs = [ref('R-sable', 'Sable'), ref('R-vis', 'Vis'), ref('R-ciment', 'Ciment 35 kg')]
+  const rp = [rap('s1', 'R-sable', 1, false), rap('s2', 'R-sable', 1, false), rap('v1', 'R-vis', 1, true)]
+  const ls = construireListe(arts, rp, rs, new Map())
+  const d = (id) => ls.find((x) => x.article.id === id)
+  const t = taillesGroupes(ls), ts = taillesAvecSuggestions(ls)
+  const lignes = [
+    { article_fournisseur_id: 'l1', article_reference_id: 'R-ciment', refuse_par: 'lea@exemple.fr', refuse_le: '2026-11-30T10:00:00Z', par_ou: 'ecran' },
+    { article_fournisseur_id: 'l1', article_reference_id: 'R-sable', refuse_par: 'paul@exemple.fr', refuse_le: '2026-11-20T10:00:00Z', par_ou: 'ecran' },
+    // Un article suggéré ou rapproché avec un refus en cours (autre paire) : jamais de pastille « Refusé ».
+    { article_fournisseur_id: 's1', article_reference_id: 'R-ciment', refuse_par: 'lea@exemple.fr', refuse_le: '2026-11-30T10:00:00Z', par_ou: 'ecran' },
+    { article_fournisseur_id: 'v1', article_reference_id: 'R-ciment', refuse_par: 'lea@exemple.fr', refuse_le: '2026-11-30T10:00:00Z', par_ou: 'ecran' },
+  ]
+  const refus = { parArticle: refusParArticle(lignes), moi: 'lea@exemple.fr', membres: null, references: rs }
+  it('R10 article libre refusé par toi : « À rapprocher » puis la pastille grise « Refusé par toi » ; infobulle : chaque refus avec sa date et le nom, le plus récent d’abord', () => {
+    const p = pastillesLigne(d('l1'), t, ts, refus)
+    expect(p.map((x) => [x.sorte, x.texte])).toEqual([['a_rapprocher', 'À rapprocher'], ['refus', 'Refusé par toi']])
+    expect(p[1].badge).toBe(BADGE_REFUS)
+    expect(BADGE_REFUS).toBe('badge-refus')
+    expect(p[1].etincelle).toBe(false)
+    expect(p[1].infobulle).toBe('Refusé par toi le 30/11/2026 : « Ciment 35 kg »\nRefusé par Paul le 20/11/2026 : « Sable »')
+  })
+  it('R10 jamais de pastille « Refusé » sur un article suggéré ou rapproché ; cas vide : aucun refus → une seule pastille, comme avant', () => {
+    expect(pastillesLigne(d('s1'), t, ts, refus).map((x) => x.sorte)).not.toContain('refus')
+    expect(pastillesLigne(d('v1'), t, ts, refus).map((x) => x.sorte)).not.toContain('refus')
+    expect(pastillesLigne(d('l1'), t, ts).map((x) => x.texte)).toEqual(['À rapprocher'])
+    expect(pastillesLigne(d('l1'), t, ts, { ...refus, parArticle: new Map() }).map((x) => x.texte)).toEqual(['À rapprocher'])
+    expect(pastilleRefus('l1', null)).toBe(null)
+    expect(pastilleLigne(d('l1'), t, ts).texte).toBe('À rapprocher')
   })
 })

@@ -56,6 +56,8 @@
 .dg-facture { color: var(--texte2); font-size: var(--fs-menu); overflow-wrap: anywhere; }
 .dg-prix { flex: 0 1 auto; display: flex; flex-direction: column; align-items: flex-end; gap: var(--esp-1); text-align: right; font-variant-numeric: tabular-nums; }
 .dg-prix-fourn { font-size: var(--fs-texte); }
+/* Le texte du prix est dans son conteneur (le champ « Coef. » n'est jamais déplacé au redessin) ; « contents » garde la mise en colonne de .dg-prix. */
+.dg-prix-texte { display: contents; }
 .dg-prix-fourn b { font-weight: var(--poids-moyen); }
 .dg-etat { margin-left: var(--esp-3); }
 .dg-champ { display: inline-flex; align-items: center; gap: var(--esp-3); }
@@ -89,6 +91,11 @@
 .pastilles-ligne .pastille-rapprochement { display: inline-flex; align-items: center; gap: var(--esp-1); min-width: 0; max-inline-size: 22rem; white-space: nowrap; overflow-wrap: normal; }
 .pastilles-ligne .pastille-texte { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pastille-suggestions { flex: none; display: inline-flex; align-items: center; gap: var(--esp-1); white-space: nowrap; border: 0; font: inherit; cursor: pointer; }
+/* 040 : pastille « Refusé par … » d'un article libre (gris discret) ; un clic ouvre la fenêtre Association, où le refus peut être oublié. */
+.badge-refus { background: var(--survol); color: var(--texte2); }
+.pastille-refus { flex: none; display: inline-flex; align-items: center; gap: var(--esp-1); white-space: nowrap; border: 0; font: inherit; cursor: pointer; }
+.dg-refus { display: flex; flex-direction: column; gap: var(--esp-2); margin-top: var(--esp-2); min-width: 0; }
+.dg-refus-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); margin: 0; min-width: 0; overflow-wrap: anywhere; }
 /* A75 : colonne « Acheté (12 mois) » : petite pastille de classe A / B / C puis le montant. A en texte fort, C en texte secondaire (jamais de jaune plein). */
 .cellule-achete { white-space: nowrap; }
 .poids-classe { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 1.6em; margin-right: var(--esp-2); padding: 0 var(--esp-2); font-weight: var(--poids-moyen); border: 1px solid var(--bordure); background: transparent; }
@@ -150,12 +157,14 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
   .tableau-liste-unique tr.ligne-liste { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; }
   .tableau-liste-unique .cellule-coche { grid-row: 1 / span 5; inline-size: auto; padding: 0; }
   .tableau-liste-unique td:not(.cellule-coche) { grid-column: 2; min-width: 0; text-align: left; }
-  .pastille-rapprochement, .pastilles-ligne .pastille-rapprochement, .pastille-suggestions { min-height: 44px; display: inline-flex; align-items: center; }
+  .pastille-rapprochement, .pastilles-ligne .pastille-rapprochement, .pastille-suggestions, .pastille-refus { min-height: 44px; display: inline-flex; align-items: center; }
   /* A75 : sur téléphone, la 2e pastille peut passer dessous ; la cellule redevient un bloc de la carte. */
   .tableau-articles td.cellule-pastille { display: block; }
   .pastilles-ligne { flex-wrap: wrap; }
   .pastilles-ligne .pastille-rapprochement { max-inline-size: none; white-space: normal; overflow-wrap: anywhere; }
   .pastilles-ligne .pastille-texte { overflow: visible; }
+  .pastille-refus { white-space: normal; overflow-wrap: anywhere; }
+  .dg-refus-ligne .bouton { min-height: 44px; }
   .vues-et-poids { width: 100%; }
   .vues-et-poids .filtres-rapides { width: 100%; }
   /* Vue « une ligne par association » : carte empilée, sans colonne de cases. */

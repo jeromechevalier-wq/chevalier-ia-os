@@ -197,7 +197,8 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'saisir_iban', 'creer_fournisseur', 'chercher_entreprise', // + A48 et A49 (voir A49-1)
       'annuler_refus_suggestion', // + A57
       'marquer_test_facture', 'demarquer_test_facture', // + A64 (voir A64-9)
-      'marquer_sans_equivalent']); // + A75
+      'marquer_sans_equivalent', // + A75
+      'oublier_refus_suggestion']); // + 040 (voir R12)
   });
 
   test('A32-2 changer de chantier : /action/changer_chantier derrière une base Cloud SQL (même corps, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {
@@ -345,6 +346,20 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
         (e) => e instanceof ErreurAction && e.message === MESSAGE_PAS_CETTE_BASE && e.code === 'non_disponible');
       assert.deepEqual([s.appels.length, s.tickets.length], [0, 0], 'A64 : le n8n d’une base Supabase ne reçoit rien');
     }
+  });
+
+  test('R12 « Oublier ce refus » : /action/oublier_refus_suggestion (Cloud SQL, corps tel quel) ; base Supabase : non_disponible, aucun appel', async () => {
+    const corps = { article_fournisseur_id: 'a1', article_reference_id: 'r1' };
+    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true } }) });
+    await a.appelerActionMetier('oublier_refus_suggestion', corps);
+    assert.deepEqual(appels.map((c) => c.url), [`${PORTE}/action/oublier_refus_suggestion`]);
+    assert.deepEqual(JSON.parse(appels[0].init.body), corps);
+    assert.deepEqual(tickets, []);
+    assert.ok(ACTIONS_PORTE_SEULEMENT.includes('oublier_refus_suggestion'));
+    const s = monterPorte({ adresseBase: SUPA, repondre: () => { throw new Error('ne doit pas partir'); } });
+    await assert.rejects(s.a.appelerActionMetier('oublier_refus_suggestion', corps),
+      (e) => e instanceof ErreurAction && e.message === MESSAGE_PAS_CETTE_BASE && e.code === 'non_disponible');
+    assert.deepEqual([s.appels.length, s.tickets.length], [0, 0]);
   });
 
   test('A75-4.2 « Sans équivalent » : /action/marquer_sans_equivalent (Cloud SQL, corps tel quel, réponse rendue) ; base Supabase : non_disponible, aucun appel', async () => {

@@ -10,9 +10,9 @@
 // Panne en route : la fenêtre reste ouverte, ce qui est écrit le reste et n'est jamais renvoyé. Entrée n'envoie jamais rien (seuls les boutons agissent).
 //
 // La fenêtre est construite UNE fois ; `actualiser()` met à jour les textes, les états grisés et les libellés sans refaire les champs (le focus ne saute jamais).
-import { h, icone, dialogue } from '../../os/ui.js';
+import { h, icone, dialogue, toast } from '../../os/ui.js';
 import {
-  confirmationPrete, eurosPrix, executerEnSerie, memeNom, messageErreur, nomPropre, normaliserUnite, parUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
+  confirmationPrete, eurosPrix, LIBELLE_OUBLIER_REFUS, ligneRefus, TEXTE_REFUS_OUBLIE, executerEnSerie, memeNom, messageErreur, nomPropre, normaliserUnite, parUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
   verifierNomReferenceGroupe, verifierNouvelleReference,
 } from './logique.js';
 import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, relectureApresEchec, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
@@ -37,10 +37,13 @@ export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
  *  relire(ids) : relit la liste sur le serveur et renvoie ces articles dans leur état du moment (lève une erreur si la lecture échoue) ;
  *  lireVilles(ids), renommer(id, nom), creerReference(nom, unite) -> id, relireReferences() -> références, valider(id, refId, coefficient) ;
  *  sortir(sortants, apres) : fait sortir les articles (dissocier / refuser) puis ferme ; renvoie un message si une sortie a échoué (la fenêtre reste ouverte) ;
- *  surFerme()  : la fenêtre est fermée sans tout enregistrer ; surTermine(message, ids, ecrit) : tout est enregistré (`ecrit` = ce que le serveur a confirmé, relecture.js).
+ *  surFerme()  : la fenêtre est fermée sans tout enregistrer ; surTermine(message, ids, ecrit) : tout est enregistré (`ecrit` = ce que le serveur a confirmé, relecture.js) ;
+ *  refus       : 040, les refus en cours ({ parArticle, moi, membres, references }, voir pastilleRefus de selection.js) ; null = aucun ;
+ *  oublierRefus(articleId, referenceId) : 040, « Oublier ce refus » (agit tout de suite, sans attendre « Enregistrer ») ; null = pas de bouton (base Supabase).
  * @returns {{ fermer: () => void }}
  */
-export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine }) {
+export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine,
+  refus = null, oublierRefus = null }) {
   const uid = `assoc${compteur += 1}`;
   const photo = depart; // la fenêtre travaille sur CETTE photo (la liste derrière peut se relire)
   const ids = photo.map((x) => x.article.id);
@@ -96,6 +99,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const boutonRetour = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'assoc-retour' }, onclick: () => { if (confirmer) { confirmer = false; actualiser(); } else fermerFenetre(); } }, 'Annuler');
   const boutonEnregistrer = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'assoc-enregistrer' }, onclick: () => { void enregistrer(); } }, 'Enregistrer');
 
+  const refusRestants = new Map([...(refus?.parArticle ?? new Map()).entries()].map(([k, v]) => [k, [...v]]));
   const lignes = new Map();
   const qui = (x) => `${x.article.designation}, ${x.fournisseur}`;
   const majSaisie = (id, morceau) => { erreur = null; info = null; confirmer = false; saisies = { ...saisies, [id]: { ...(saisies[id] ?? { coche: true, coefficient: '' }), ...morceau } }; actualiser(); };
@@ -108,8 +112,13 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const etats = h('span', { class: 'dg-etats' });
     // A75 (point 6) : l'effet de la case, dit sur la ligne avant « Enregistrer » (« redevient à rapprocher », « sera refusée », « sera validé »).
     const effet = h('span', { class: 'dg-effet', hidden: true });
-    const prix = h('div', { class: 'dg-prix' });
+    // Le prix (texte) est dans son propre conteneur, et le champ « Coef. » n'est jamais déplacé tant qu'il est à sa place : le redessin (relecture,
+    // villes) ne lui fait plus perdre le focus ni la frappe en cours (un coefficient tapé juste à l'ouverture était parfois perdu).
+    const prixTexte = h('span', { class: 'dg-prix-texte' });
+    const prix = h('div', { class: 'dg-prix' }, prixTexte, etiquetteCoef);
     const err = h('span', { class: 'erreur', role: 'alert', hidden: true });
+    // 040 : les refus en cours d'un article NON MEMBRE (article libre) : une ligne par refus, et « Oublier ce refus ».
+    const blocRefus = h('div', { class: 'dg-refus', hidden: true });
     const li = h('li', { class: 'dg-ligne', dataset: { article: id } },
       h('label', { class: 'dg-coche' }, coche),
       h('div', { class: 'dg-corps' },
@@ -119,8 +128,39 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
             h('span', { class: 'aide dg-refe' }, x.article.reference ? `Réf. ${x.article.reference}` : 'Sans référence'),
             h('span', { class: 'dg-facture', title: 'Texte écrit par le fournisseur sur sa facture' }, `« ${x.article.designation} »`)),
           prix),
+        blocRefus,
         err));
-    lignes.set(id, { x, li, coche, coef, etiquetteCoef, lieu, etats, effet, prix, err });
+    lignes.set(id, { x, li, coche, coef, etiquetteCoef, lieu, etats, effet, prix, prixTexte, err });
+    if (!x.rapprochement) rendreRefus(id, blocRefus);
+  }
+
+  // ---------------------------------------------------------------- 040 : refus en cours et « Oublier ce refus »
+  /** Refus encore affichés (une copie : un refus oublié disparaît de la fenêtre tout de suite). */
+  function refusDe(id) { return refusRestants.get(id) ?? []; }
+  function rendreRefus(id, bloc) {
+    const liste = refusDe(id);
+    bloc.hidden = liste.length === 0;
+    bloc.replaceChildren(...liste.map((r) => {
+      const message = h('span', { class: 'erreur', role: 'alert', hidden: true });
+      const bouton = oublierRefus ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'oublier-refus' },
+        'aria-label': `${LIBELLE_OUBLIER_REFUS} : ${ligneRefus(r, refus)}`,
+        onclick: async () => {
+          if (bouton.disabled) return;
+          bouton.disabled = true; message.hidden = true;
+          try {
+            await oublierRefus(id, r.article_reference_id);
+            if (!actif) return;
+            refusRestants.set(id, refusDe(id).filter((y) => y !== r));
+            rendreRefus(id, bloc);
+            toast(TEXTE_REFUS_OUBLIE, { duree: 6000 });
+          } catch (e) {
+            if (!actif) return;
+            bouton.disabled = false;
+            message.hidden = false; message.textContent = messageErreur(e);
+          }
+        } }, LIBELLE_OUBLIER_REFUS) : null;
+      return h('p', { class: 'dg-refus-ligne', dataset: { refus: r.article_reference_id } }, h('span', { class: 'aide' }, ligneRefus(r, refus)), bouton, message);
+    }));
   }
   const liste = h('ul', { class: 'dg-lignes', 'aria-label': 'Articles de l’association' }, [...lignes.values()].map((l) => l.li));
 
@@ -208,12 +248,12 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       l.effet.hidden = !ef;
       l.effet.textContent = ef ? ef.texte : '';
       if (ef) l.effet.dataset.effet = ef.sorte; else delete l.effet.dataset.effet;
-      l.prix.replaceChildren(...[
-        ...(l.x.stats.dernierPrix === null
-          ? [h('span', { class: 'aide' }, 'Pas encore de prix')]
-          : [h('span', { class: 'dg-prix-fourn' }, h('b', {}, eurosPrix(l.x.stats.dernierPrix)), ' HT'), parUnite(l.x.article.unite) ? h('span', { class: 'aide' }, parUnite(l.x.article.unite)) : null]),
-        fait ? null : l.etiquetteCoef,
-      ].filter(Boolean));
+      l.prixTexte.replaceChildren(...(l.x.stats.dernierPrix === null
+        ? [h('span', { class: 'aide' }, 'Pas encore de prix')]
+        : [h('span', { class: 'dg-prix-fourn' }, h('b', {}, eurosPrix(l.x.stats.dernierPrix)), ' HT'), parUnite(l.x.article.unite) ? h('span', { class: 'aide' }, parUnite(l.x.article.unite)) : null].filter(Boolean)));
+      // Une ligne déjà écrite (« Enregistré ») n'a plus de « Coef. » ; sinon le champ reste où il est (jamais retiré puis remis : la frappe continue).
+      if (fait) l.etiquetteCoef.remove();
+      else if (l.etiquetteCoef.parentNode !== l.prix) l.prix.append(l.etiquetteCoef);
       l.coef.disabled = enCours || !s.coche;
       l.coef.classList.toggle('invalide', !!(err && s.coefficient.trim()));
       if (err && s.coefficient.trim()) l.coef.setAttribute('aria-invalid', 'true'); else l.coef.removeAttribute('aria-invalid');
