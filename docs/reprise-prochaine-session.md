@@ -1,5 +1,66 @@
 # À faire au début de la prochaine session
 
+## Rapport du matin du 30/11/2026 (« GO NUIT » du 29/11 : Achats de l'espace pilote, Articles, Console, Devis 0.2.0)
+
+### Sujets de la nuit
+
+| Sujet | PR | État |
+|---|---|---|
+| Achats : IBAN suspect, les deux boutons et une confirmation | 819 | fusionnée seule |
+| Achats : le code d'un chantier n'est jamais modifiable (A40) | 825 | fusionnée seule |
+| Achats : la fiche fournisseur s'ouvre depuis la page Fournisseurs (A53) | 827 | fusionnée seule |
+| Achats : changer le chantier d'une facture déjà reliée (A32) | 828 | fusionnée seule |
+| Achats : écran Factures en vue table, partie 1 (A39) | 829 | fusionnée seule |
+| Achats : factures d'essai vertes (A41) | 830 | fusionnée seule |
+| Achats : saisir un IBAN à la main, créer un fournisseur avant sa première facture (A48, A49) | 831 | fusionnée seule |
+| Articles : « défaire le groupe » en un geste (A43 b) | 834 | fusionnée seule |
+| Dépôt public : nom du client d'essai retiré des textes (A27) | 836 | fusionnée seule |
+| Articles : une suggestion de l'IA ne bloque plus « Rapprocher ces 2 articles » (A58) | 841 | fusionnée seule |
+| Console : e-mail à Jérôme quand un espace devient injoignable (A61) | 842 | fusionnée seule |
+| Devis 0.2.0 : le prix de vente suit le réglage de marge (A50-E1) | 843 | fusionnée seule |
+| Console : alerte si aucun relevé depuis 3 h (A68) | 844 | fusionnée seule |
+| Tests de nuit : la Console vérifie le dessin étroit en format téléphone | 845 | fusionnée seule |
+| Tests : nom du client d'essai vérifié par empreinte (A69) | 848 | fusionnée seule |
+| Tests : Q2 du bouton jaune stable en téléphone (A72) | 854 | fusionnée seule |
+| Filtres enregistrés (A39b) | 837 | ouverte, attend la relecture Fable |
+| Articles : refuser une suggestion rend l'article libre (A57) | 846 | ouverte, attend la relecture Fable |
+| Articles : `valider_rapprochement` ne ment plus et ne casse plus un groupe (A59 + A60) | 849 | ouverte, attend la relecture Fable |
+| Achats : IBAN saisi, trois durcissements anti-fraude (A71) | 850 | ouverte, attend la relecture Fable |
+| Achats : changer le chantier refuse un ancien chantier périmé (A66) | 851 | ouverte, attend la relecture Fable |
+| Achats : vue table sur Fournisseurs, Chantiers et Articles (A39, partie 2) | 852 | ouverte, attend la relecture Fable **et ton oui** (elle change des écrans de ton interface) |
+| Achats : verrou par IBAN contre deux enregistrements simultanés (A65) | 853 | ouverte, attend la relecture Fable |
+| Fournisseurs : la fiche a sa propre adresse, le retour revient à la liste (A67) | 855 | ouverte, attend la relecture Fable (passée en Fable : elle change la navigation et les adresses) |
+| Devis 0.1 sur la base SQL par un adaptateur (A50) | 847 | brouillon : attend ton choix (module `devisbase` côté serveur, ou les écrans 0.1 sous `devisbase`) |
+
+Budget Fable à 99 % : les relectures reprennent après le 4/12. Les PR 804 et 806 ne sont pas dans ce tableau : elles ne doivent pas être fusionnées.
+
+### Migrations de la base
+
+- **Installées dans l'espace pilote** : 020, puis 024 à 029 (nuit du 29 au 30/11).
+- **En attente, installées nulle part**, dans cet ordre :
+
+| Migration | PR | À installer après |
+|---|---|---|
+| 030 (A57) | 846 | (premier de la file) |
+| 031 | 849 | 029 et 030 |
+| 032 | 853 | 024 |
+| 033 | 850 | 028 |
+| 034 | 851 | 033 ; **en même temps** que le nouveau code de la porte et de l'écran de la PR 851 |
+
+### Tests de la nuit
+
+- `tester.js` vert dans les 3 modes après chaque fusion qui portait une migration. Après la 828 : 29 migrations.
+
+### Ce qui n'a pas pu être vérifié
+
+- 030 à 034 : essayées seulement sur une base locale jetable.
+- Aucun écran essayé avec de vraies données.
+- Le script d'alerte (A61/A68) n'a pas encore été lancé chez Google avec `--oui`.
+
+### Leçon de la nuit
+
+Le test 34 de la base (PR 853) s'est bloqué lui-même : il tenait le verrou d'un IBAN en attendant une 2e connexion, qui voulait le même verrou. À cause de la boucle d'attente commune, tous les tests du Mac ont attendu 30 minutes derrière lui. Débloqué en annulant la requête, puis corrigé avec `lock_timeout` et `statement_timeout`. Leçon ajoutée dans `docs/lecons-des-nuits.md`.
+
 ## Rapport du matin du 29/11/2026 (« GO NUIT » du 28/11 : Devis 0.2.0, Console, Achats de la maison d'essai)
 
 ### ⏳ À toi (Jérôme)
