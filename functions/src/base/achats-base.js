@@ -119,6 +119,9 @@ export const MESSAGE_DEJA_TRAITEE = 'Cette facture a déjà été traitée.';
 export const MESSAGE_DOUBLON_ACCEPTEE = 'Une facture de ce fournisseur avec ce numéro est déjà acceptée.';
 export const MESSAGE_ARTICLE_INTROUVABLE = 'Cet article ou cet article de référence n’existe pas (ou plus) : recharge la liste puis réessaie.';
 export const MESSAGE_AGENCE_NON_CREEE = 'Cette agence n’a pas pu être créée : vérifie le SIRET et le SIREN.';
+/** A66 (034) : le chantier d'une facture a changé depuis la lecture de l'appelant (jamais de mention d'un bouton : l'assistant le lit aussi). */
+export const MESSAGE_CHANTIER_A_CHANGE = 'Le chantier de cette facture a changé entre-temps : relis la facture avant de la déplacer.';
+export const MESSAGE_ANCIEN_CHANTIER_OBLIGATOIRE = 'Indique le chantier actuel de la facture, lu juste avant de la déplacer.';
 export const MESSAGES_GESTES = Object.freeze({
   deja_traitee: [409, MESSAGE_DEJA_TRAITEE],
   doublon_deja_acceptee: [409, MESSAGE_DOUBLON_ACCEPTEE],
@@ -141,6 +144,9 @@ export const MESSAGES_GESTES = Object.freeze({
   // A32 (026) : changer le chantier d'une facture déjà reliée.
   facture_sans_chantier: [409, 'Cette facture n’a pas encore de chantier : relie-la d’abord à un chantier.'],
   meme_chantier: [409, 'C’est déjà le chantier de cette facture : choisis-en un autre.'],
+  // A66 (034) : l'ancien chantier lu par l'appelant n'est plus celui de la facture (quelqu'un l'a changé entre-temps) ; ou il manque.
+  chantier_a_change: [409, MESSAGE_CHANTIER_A_CHANGE],
+  ancien_chantier_obligatoire: [400, MESSAGE_ANCIEN_CHANTIER_OBLIGATOIRE],
   chantier_nom_obligatoire: [409, 'Le nom du chantier est obligatoire.'],
   chantier_code_obligatoire: [409, 'Le code du chantier ne peut pas être vide.'],
   chantier_code_deja_pris: [409, 'Ce code de chantier est déjà utilisé : choisis-en un autre.'],
@@ -183,6 +189,7 @@ export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
  * 'alertes' (absentes, ou 20 objets { code, niveau orange | rouge, message } au plus), 'uuids' (A43 b : 1 à 200 uuid sans doublon), 'champs' (A18), 'champs_libres' (modifier_chantier),
  * 'booleen?' (absent, null, true ou false ; jamais un texte), 'raisons?' (A31 : absent, null, ou 1 à 3 codes distincts parmi RAISONS_ALERTE : cle_fausse, verifie_ailleurs et, depuis A71, faux_ailleurs). `malgre` (A31) : la fonction appelée, et ses arguments en plus, quand la demande porte
  * `malgre_alerte: true`.
+ * `obligatoires` (A66) : { clé: code } : une clé 'uuid?' pour la forme mais exigée par l'action, refusée avant la base avec ce code si elle est absente ou null.
  * `personne: true` : refusée à n8n avant la base. `rend` : le nom de l'identifiant créé (une valeur), ou { nom rendu: [colonne, 'uuid' | 'booleen'] } (une ligne).
  * `doublon` : le code d'un doublon (index unique, 23505) ; `cleEtrangere` : celui d'une clé étrangère absente (23503) ; `refusSansCode` : celui d'un refus de la base
  * sans `detail` (P0001). La personne (p_qui) est AJOUTÉE ici par le service, jamais lue dans la demande ; p_qui_id reste vide (null par défaut dans la base :
@@ -281,9 +288,13 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ facture_id: 'uuid', chantier_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_chantier_id: d.chantier_id }),
   }),
   // A32 (026) : remplacer le chantier d'une facture acceptée déjà reliée, sans la rouvrir (la décision ne bouge pas). Une personne seulement.
+  // A66 (034) : `ancien_chantier_id` = le chantier que l'appelant a lu juste avant ; absent ou null : refusé ICI (ancien_chantier_obligatoire), avant la base ;
+  // la base refuse (chantier_a_change) si la facture n'est plus sur ce chantier.
   changer_chantier: Object.freeze({
     fonction: 'changer_chantier_facture', personne: true,
-    cles: Object.freeze({ facture_id: 'uuid', chantier_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_chantier_id: d.chantier_id }),
+    cles: Object.freeze({ facture_id: 'uuid', ancien_chantier_id: 'uuid?', chantier_id: 'uuid' }),
+    obligatoires: Object.freeze({ ancien_chantier_id: 'ancien_chantier_obligatoire' }),
+    args: (d) => ({ p_facture_id: d.facture_id, p_ancien_chantier_id: d.ancien_chantier_id, p_chantier_id: d.chantier_id }),
   }),
   creer_agence: Object.freeze({
     fonction: 'creer_agence_et_fournisseur', refusSansCode: 'agence_non_creee',
@@ -544,6 +555,11 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     if (def.champsFiges && Object.keys(d.champs).some((k) => def.champsFiges.includes(k))) refuser(new ErreurPorte(409, 'chantier_code_fige', MESSAGE_CODE_CHANTIER_FIGE));
     // Les gestes d'une personne (IBAN, décisions, rapprochements) : jamais par n8n (la base exige un e-mail dans confirme_par, decide_par, valide_par…).
     if (def.personne && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));
+    // A66 : une clé facultative pour la forme ('uuid?') mais obligatoire pour l'action : refus avec son propre code, avant la base.
+    if (def.obligatoires) {
+      const manquante = Object.keys(def.obligatoires).find((k) => d[k] === undefined || d[k] === null);
+      if (manquante) { const code = def.obligatoires[manquante]; refuser(new ErreurPorte(DETAILS_REFUS[code][0], code, DETAILS_REFUS[code][1])); }
+    }
 
     // 2. Qui : jamais lu dans la demande.
     let qui;

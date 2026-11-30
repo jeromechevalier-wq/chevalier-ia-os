@@ -200,14 +200,21 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
 
   test('A32-2 changer de chantier : /action/changer_chantier derrière une base Cloud SQL (même corps, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {
     const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true } }) });
-    await a.appelerActionMetier('changer_chantier', { facture_id: 'f1', chantier_id: 'c2' });
+    await a.appelerActionMetier('changer_chantier', { facture_id: 'f1', ancien_chantier_id: 'c1', chantier_id: 'c2' });
     assert.equal(appels.at(-1).url, `${PORTE}/action/changer_chantier`);
-    assert.deepEqual(JSON.parse(appels.at(-1).init.body), { facture_id: 'f1', chantier_id: 'c2' });
+    assert.deepEqual(JSON.parse(appels.at(-1).init.body), { facture_id: 'f1', ancien_chantier_id: 'c1', chantier_id: 'c2' });
     assert.deepEqual(tickets, []);
     const s = monterPorte({ adresseBase: SUPA, repondre: () => { throw new Error('ne doit pas partir'); } });
     await assert.rejects(s.a.appelerActionMetier('changer_chantier', { facture_id: 'f1', chantier_id: 'c2' }),
       (e) => e instanceof ErreurAction && e.message === MESSAGE_PAS_CETTE_BASE && e.code === 'non_disponible');
     assert.deepEqual([s.appels.length, s.tickets.length], [0, 0], 'A32 : le comportement de n8n ne change pas (rien ne lui est envoyé)');
+  });
+
+  test('A66-3 changer de chantier : le refus chantier_a_change de la porte arrive à l’écran avec son code et sa phrase', async () => {
+    const message = 'Le chantier de cette facture a changé entre-temps : relis la facture avant de la déplacer.';
+    const { a } = monterPorte({ repondre: () => ({ status: 409, corps: { code: 'chantier_a_change', message } }) });
+    await assert.rejects(a.appelerActionMetier('changer_chantier', { facture_id: 'f1', ancien_chantier_id: 'c1', chantier_id: 'c2' }),
+      (e) => e instanceof ErreurAction && e.code === 'chantier_a_change' && e.message === message);
   });
 
   test('A43b-3 « défaire le groupe » : par la porte (base Cloud SQL), un seul appel /action/defaire_groupe ; base Supabase : refusé AVANT tout envoi (non_disponible), aucun ticket', async () => {

@@ -85,6 +85,8 @@ async function poserFauxReseau(page, options = {}) {
         if (faux.refusChangement) return refus(faux.refusChangement.code, faux.refusChangement.message);
         if (!fc) return rep({ code: 'facture_introuvable', message: 'Facture introuvable.' }, 404);
         if (!fc.chantier_id) return refus('facture_sans_chantier', 'Cette facture n’a pas encore de chantier : relie-la d’abord à un chantier.');
+        // A66 (034) : l'ancien chantier lu par l'écran doit être celui de la base.
+        if (fc.chantier_id !== corps.ancien_chantier_id) return refus('chantier_a_change', 'Le chantier de cette facture a changé entre-temps : relis la facture avant de la déplacer.');
         if (fc.chantier_id === corps.chantier_id) return refus('meme_chantier', 'C’est déjà le chantier de cette facture : choisis-en un autre.');
         if (!ch) return refus('chantier_introuvable', 'Ce chantier est introuvable.');
         ecrire(() => { fc.chantier_id = corps.chantier_id; });
@@ -651,7 +653,7 @@ test('A32-2 « Changer de chantier » : même choix que pour relier, confirmatio
   expect(await decision.locator('[data-role="decision-prise"]').innerText()).toBe(decisionAvant);
   await expect(decision.locator('[data-action="rouvrir"]')).toBeVisible();
   await expect(decision.locator('[data-action="changer-chantier"]')).toBeVisible();
-  expect(await appelsVers(page, '/action/changer_chantier')).toEqual([{ facture_id: 'h1', chantier_id: 'c3' }]);
+  expect(await appelsVers(page, '/action/changer_chantier')).toEqual([{ facture_id: 'h1', ancien_chantier_id: 'c1', chantier_id: 'c3' }]);
   expect(await gestesPorte(page), 'A32-2 : ni rouvrir, ni relier').toEqual([]);
   expect(await decisionsPorte(page), 'A32-2 : ni accepter, ni refuser').toEqual([]);
   await sansRechargement(page);
@@ -701,4 +703,36 @@ test('A32-1 base Supabase : « Changer de chantier » est grisé avec sa raison,
   await expect(decision.locator('[data-role="raison-changement"]')).not.toContainText(/Annuler/);
   await capturer(page, info, 'A32-1-supabase-grise');
   expect(await appelsPorte(page)).toEqual([]);
+});
+
+test('A66-1 « Ancien chantier » périmé : quelqu’un a déplacé la facture entre-temps → message, facture relue, « Ancien » à jour, on peut refaire le geste', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'h1', RELIEE());
+  await versVerifications(page);
+  await poserMarque(page);
+  const fenetre = await versConfirmation(page);
+  await expect(fenetre.locator('[data-role="ancien-chantier"]')).toHaveText('Ancien : Villa Orvaline · Valmoran.');
+  // Pendant que la fenêtre est ouverte, un autre onglet (ou l'assistant) déplace la facture sur Maison Brévent.
+  await page.evaluate(() => { window.__faux.factures.find((f) => f.id === 'h1').chantier_id = 'c3'; });
+  await fenetre.getByRole('button', { name: 'Oui, changer de chantier' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const decision = bloc(page, 'decision');
+  await expect(decision.locator('[data-erreur="decision"]')).toHaveText('Le chantier de cette facture a changé entre-temps : relis la facture avant de la déplacer.');
+  await expect(decision.locator('[data-erreur="decision"]')).not.toContainText(/Annuler/);
+  // La facture est relue : la page montre le vrai chantier, rien n'a été enregistré à la place de la personne.
+  await expect(ligneChantier(decision)).toContainText('Maison Brévent');
+  expect(await page.evaluate(() => window.__faux.factures.find((f) => f.id === 'h1').chantier_id)).toBe('c3');
+  expect(await appelsVers(page, '/action/changer_chantier')).toEqual([{ facture_id: 'h1', ancien_chantier_id: 'c1', chantier_id: 'c3' }]);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A66-1-chantier-a-change');
+  // La personne refait le geste : « Ancien » montre maintenant Maison Brévent, et le changement passe.
+  await decision.locator('[data-action="changer-chantier"]').click();
+  await choisirChantier(page, /Villa Orvaline/);
+  await page.getByRole('dialog').getByRole('button', { name: 'Continuer', exact: true }).click();
+  const confirmation = page.getByRole('dialog');
+  await expect(confirmation.locator('[data-role="ancien-chantier"]')).toHaveText('Ancien : Maison Brévent.');
+  await capturer(page, info, 'A66-1-ancien-a-jour');
+  await confirmation.getByRole('button', { name: 'Oui, changer de chantier' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(ligneChantier(decision)).toContainText('Villa Orvaline');
+  expect((await appelsVers(page, '/action/changer_chantier')).at(-1)).toEqual({ facture_id: 'h1', ancien_chantier_id: 'c3', chantier_id: 'c1' });
 });
