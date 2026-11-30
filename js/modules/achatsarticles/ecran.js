@@ -623,13 +623,15 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesVilles = lir
 
   // ---------------------------------------------------------------- démarrage : l'accès à la base d'abord, puis la lecture
   async function demarrer(forcer = false) {
-    // 040 : qui est connecté (« Refusé par toi »). Sans badge lisible : rien (la pastille dit le prénom tiré de l'adresse).
-    void obtenirBadge().then((b) => { moi = String(b?.claims?.email ?? ''); if (vivant && donnees) maj(); }).catch(() => {});
     remplir(zoneEtat, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT)));
     let etat = 'illisible';
     try { etat = (await verifierAcces(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
     if (etat !== 'connecte') { chargement = false; carteEtat(zoneEtat, etat, demarrer); maj(); return; }
+    // 040 : qui est connecté (« Refusé par toi »), lu AVANT la liste (le badge vient d'être vérifié) : aucun nouvel affichage après coup, qui
+    // gênerait une fenêtre déjà ouverte. Sans badge lisible : rien (la pastille dit alors le prénom tiré de l'adresse).
+    try { moi = String((await obtenirBadge())?.claims?.email ?? ''); } catch { moi = ''; }
+    if (!vivant) return;
     await charger();
   }
   void demarrer(false);

@@ -741,7 +741,7 @@ test('A43a / A75-3.1 un rapprochement à un seul article affiche « Sans équiva
 });
 
 // A57 (décision de Jérôme du 29/11/2026, migration 030) : refuser une suggestion ne laisse plus de trace ; l'article est libre (« À rapprocher ») et l'IA pourra le reproposer.
-// La bulle dit seulement « Suggestion refusée : l'article est libre. » ; son bouton « Annuler » remet la suggestion lue juste avant (même article interne, même coefficient).
+// La bulle dit seulement « Suggestion refusée : l’IA ne la proposera plus. » (040) ; son bouton « Annuler » remet la suggestion lue juste avant (même article interne, même coefficient).
 const DONNEES_A57 = () => {
   const d = DONNEES();
   d.rapprochements_articles.push({ article_fournisseur_id: 'a7', article_reference_id: 'r2', coefficient: 2, valide_le: null, valide_par: null, suggere_par_ia: true });
