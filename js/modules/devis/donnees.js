@@ -13,6 +13,8 @@ import * as A from './articles.js';
 import * as B from './brouillon.js';
 import * as F from './familles.js';
 import * as V from './vocabulaire-plans.js';
+import { sourceJournalCatalogueBase } from './journal-base.js';
+import { declarerSourceJournal } from '../../os/sources-journal.js';
 import * as U from './usage.js';
 import { avecModeTest } from '../../os/mode-test.js';
 import { heriterTest } from '../crm/logique.js';
@@ -120,6 +122,7 @@ export const surSocleSeul = () => CRM.estNoyau();
 /** A50 : charge le catalogue par l'adaptateur (imports à la demande : sans le réglage de l'espace, aucun de ces fichiers n'est chargé), puis suit le signal de la base. */
 function demarrerCatalogueBase() {
   const generation = ++generationBase;
+  declarerJournalBase();
   catalogueBase = (async () => {
     const [DB, S, AB] = await Promise.all([import('../devisbase/donnees.js'), import('../devisbase/signal.js'), import('./adaptateur-base.js')]);
     const actif = () => generation === generationBase; // faux après arreter() : plus aucune écriture dans `etat` (lecture encore en route comprise)
@@ -135,6 +138,24 @@ function demarrerCatalogueBase() {
   });
 }
 const viaBase = () => catalogueBase; // null : Firestore, comme avant
+
+// Limite 9 : en mode base, l'écran Journal lit aussi le journal du catalogue (journal_modifications, par la porte devisBase : lire_journal_catalogue).
+// Déclaré dès le démarrage (un Journal ouvert pendant la lecture du catalogue le voit) ; les fichiers de devisbase/ ne se chargent qu'à la première page lue.
+let retraitJournalBase = null;
+function declarerJournalBase() {
+  retraitJournalBase?.();
+  retraitJournalBase = declarerSourceJournal('devis-catalogue-base', sourceJournalCatalogueBase({
+    appeler: async (demande) => (await import('../devisbase/donnees.js')).appeler(demande),
+    contexte: async () => {
+      const { depuisBase } = await import('../devisbase/types-base.js');
+      let adaptateur = null;
+      try { adaptateur = await catalogueBase; } catch { /* catalogue illisible : les familles restent en uuid */ }
+      const familles = new Map(adaptateur ? etat.familles.map((f) => [adaptateur.idBaseFamille(f.id), f.id]) : []);
+      const libelles = new Map(etat.articles.map((a) => [a.id, a.libelle]));
+      return { typeEcran: depuisBase, idFamille: (uuid) => familles.get(uuid), libelleArticle: (id) => libelles.get(id) };
+    },
+  }));
+}
 
 export function demarrer(base = '') {
   // Le socle commun (personnes, organisations, journal) est démarré par la coque avant tout module, sur le chemin de l'espace ; Devis écrit par son journal (CRM.executer). On refuse de démarrer sans lui ou sur un autre chemin, plutôt que d'écrire à deux endroits.
@@ -214,6 +235,8 @@ export function arreter() {
   arretSignalBase?.();
   arretSignalBase = null;
   catalogueBase = null;
+  retraitJournalBase?.();
+  retraitJournalBase = null;
   arretVocabulaire?.();
   arretVocabulaire = null;
   arretUsages?.();

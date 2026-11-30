@@ -74,6 +74,7 @@ try {
   const admin = (sql) => { const x = psql('plan', ['-At', '-c', sql]); if (x.status) throw new Error(x.stderr); return x.stdout.trim(); };
   const ok = (r) => { assert.equal(r.ok, true, JSON.stringify(r)); return r; };
 
+  const l9 = {}; // limite 9 : article et ligne de journal partagés entre les vérifications
   let famA = null;
   let sousA = null;
   let art = null;
@@ -671,6 +672,78 @@ end $d$;`;
   } finally {
     await pool6.end();
   }
+
+  // ———————————————— Limite 9 du mode SQL (30/11/2026) : journal du catalogue lu par la porte, restauration réelle d'une fiche, espace voisin invisible.
+  await verifier('9-1 la ligne du déclencheur est lue par la porte : modifier un article (100 → 120) donne une ligne update, qui, par_ou ecran, avant / apres filtrés', async () => {
+    espace = 'espace-a';
+    const a = ok(await ex({ action: 'creer_article', article: { libelle: 'Colle carrelage', unite: 'sac', prixAchat: 100, familleId: sousA.id } })).article;
+    const m = ok(await ex({ action: 'modifier_article', id: a.id, attendu: a.modifieLe, patch: { prixAchat: 120 } })).article;
+    const j = ok(await ex({ action: 'lire_journal_catalogue', articleId: a.id }));
+    assert.deepEqual(j.lignes.map((l) => l.action), ['update', 'insert']);
+    const [l] = j.lignes;
+    assert.equal(l.table, 'articles_vente');
+    assert.equal(l.enregistrementId, a.id);
+    assert.equal(l.qui, EMAIL);
+    assert.equal(l.parOu, 'ecran');
+    assert.match(l.id, /^\d+$/);
+    assert.match(l.quand, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    assert.equal(Number(l.avant.prixAchat), 100);
+    assert.equal(Number(l.apres.prixAchat), 120);
+    for (const interdit of ['espaceId', 'libelleNormalise', 'codeNormalise', 'creePar', 'modifiePar', 'parOu']) assert.ok(!(interdit in l.avant) && !(interdit in l.apres), interdit);
+    const tout = ok(await ex({ action: 'lire_journal_catalogue', limite: 200 }));
+    assert.ok(tout.lignes.every((x) => ['articles_vente', 'familles_articles', 'articles_vente_composants', 'articles_vente_references'].includes(x.table)));
+    assert.ok(tout.lignes.some((x) => x.table === 'familles_articles'));
+    // Une lecture n'écrit rien dans le journal.
+    const n = admin('select count(*) from public.journal_modifications');
+    ok(await ex({ action: 'lire_journal_catalogue' }));
+    assert.equal(admin('select count(*) from public.journal_modifications'), n);
+    l9.article = m;
+    l9.ligne = l;
+  });
+  await verifier('9-1 pages : limite 1 puis curseur « avant » ; aucune ligne perdue ni en double sur tout le journal du catalogue', async () => {
+    const vus = [];
+    let avant;
+    for (let i = 0; i < 500; i += 1) {
+      const p = ok(await ex({ action: 'lire_journal_catalogue', limite: 1, ...(avant ? { avant } : {}) }));
+      vus.push(...p.lignes.map((x) => x.id));
+      if (p.fini) break;
+      avant = p.avant;
+    }
+    const total = admin("select count(*) from public.journal_modifications where table_nom in ('articles_vente', 'familles_articles', 'articles_vente_composants', 'articles_vente_references') and espace_id = 'espace-a'");
+    assert.equal(vus.length, Number(total));
+    assert.equal(new Set(vus).size, vus.length);
+  });
+  await verifier('9-7 restauration réelle : aperçu sans écriture, puis prixAchat 120 → 100 et une NOUVELLE ligne de journal (elle-même restaurable)', async () => {
+    const compter = () => Number(admin(`select count(*) from public.journal_modifications where enregistrement_id = '${l9.article.id}'`));
+    const n0 = compter();
+    const ap = ok(await ex({ action: 'restaurer_article', journalId: l9.ligne.id }));
+    assert.deepEqual([ap.apercu, ap.patch, ap.forcer], [true, { prixAchat: 100 }, false]);
+    assert.equal(compter(), n0);
+    const r = ok(await ex({ action: 'restaurer_article', journalId: l9.ligne.id, apercu: false }));
+    assert.equal(r.article.prixAchat, 100);
+    assert.equal(compter(), n0 + 1);
+    const [neuve] = ok(await ex({ action: 'lire_journal_catalogue', articleId: l9.article.id })).lignes;
+    assert.equal(Number(neuve.avant.prixAchat), 120);
+    assert.equal(Number(neuve.apres.prixAchat), 100);
+    assert.equal((await ex({ action: 'restaurer_article', journalId: l9.ligne.id, apercu: false })).code, 'deja');
+    // Article changé depuis la nouvelle ligne : conflit, puis forcer.
+    ok(await ex({ action: 'modifier_article', id: l9.article.id, attendu: r.article.modifieLe, patch: { libelle: 'Colle carrelage C2' } }));
+    assert.equal((await ex({ action: 'restaurer_article', journalId: neuve.id, apercu: false })).code, 'conflit');
+    const f = ok(await ex({ action: 'restaurer_article', journalId: neuve.id, apercu: false, forcer: true }));
+    assert.equal(f.article.prixAchat, 120);
+    assert.equal(f.article.libelle, 'Colle carrelage', 'forcer écrase le libellé changé depuis');
+  });
+  await verifier('9-9 espace voisin invisible : espace-b ne lit aucune ligne du journal de espace-a et ne peut pas la restaurer (introuvable)', async () => {
+    espace = 'espace-b';
+    try {
+      const j = ok(await ex({ action: 'lire_journal_catalogue', limite: 200 }));
+      assert.ok(j.lignes.every((x) => x.enregistrementId !== l9.article.id));
+      assert.equal(admin(`select count(*) from public.journal_modifications where id = ${Number(l9.ligne.id)} and espace_id = 'espace-a'`), '1');
+      const r = await ex({ action: 'restaurer_article', journalId: l9.ligne.id, apercu: false, forcer: true });
+      assert.equal(r.code, 'introuvable', JSON.stringify(r));
+      assert.equal(ok(await ex({ action: 'lire_journal_catalogue', articleId: l9.article.id })).lignes.length, 0);
+    } finally { espace = 'espace-a'; }
+  });
 
   // ———————————————— PR 4 : recherche approchée (pg_trgm), phrase → article, voies d'assistant. M13.8 (drop extension) est la DERNIÈRE vérification du fichier.
   const prises = {};
