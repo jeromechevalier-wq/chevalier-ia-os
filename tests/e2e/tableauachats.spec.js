@@ -348,3 +348,26 @@ test('T13 plein écran : la zone des graphiques prend toute la fenêtre, « Quit
   await expect(page.locator('.ta-zone.ta-plein')).toHaveCount(0);
   expect(await sansDefilementHorizontal(page)).toBe(true);
 });
+
+// 30/11/2026 (Jérôme) : plus de paragraphe d'explication sous le titre, une icône ⓘ juste après le titre ; texte court (20 mots au plus), au survol, au focus clavier et au toucher.
+test('I30-3 Tableau de bord 2 : l’icône ⓘ après le titre porte un texte court, lisible au focus et au toucher', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await expect(page.locator('.page-explication')).toHaveCount(0);
+  await expect(page.getByText('Lecture seule : ce tableau de bord ne modifie rien')).toHaveCount(0);
+  const tete = page.locator('.page-tete .titre-avec-aide');
+  const icone = tete.locator('[data-role="info"]');
+  await expect(icone).toBeVisible();
+  const bulle = icone.locator('.bulle-info');
+  await expect(bulle).toBeHidden();
+  await expect(bulle).toHaveText('Tes chiffres d’achats et de chantiers, tirés de tes factures. Ici, tu regardes seulement : rien n’est modifié.');
+  expect('Tes chiffres d’achats et de chantiers, tirés de tes factures. Ici, tu regardes seulement : rien n’est modifié.'.split(/\s+/).filter((m) => /[\p{L}\d]/u.test(m)).length).toBeLessThanOrEqual(20);
+  await icone.focus(); // clavier
+  await expect(bulle).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(bulle).toBeHidden();
+  await icone.click(); // souris ou doigt
+  await expect(bulle).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+  await capturer(page, info, 'I30-3-info-titre');
+});

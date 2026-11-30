@@ -2,7 +2,7 @@
 // A = les lignes qui font les premiers 80 % du montant, B = les 15 % suivants, C = les 5 % restants et les lignes à 0 €. Le calcul vit dans la base
 // (fonction `classe_poids` et vues `v_td_…_poids`) ; ce fichier ne fait que l'afficher et filtrer. Réutilisable par toute table (Articles d'abord).
 // Fonctions pures (testées dans tests/poids-euros.test.js) et le composant de la barre « Poids € : A ▾ ».
-import { h, icone } from './ui.js';
+import { h, icone, iconeInfo, remplir } from './ui.js';
 
 /** Les trois classes, de la plus lourde à la plus légère. */
 export const CLASSES_POIDS = Object.freeze(['A', 'B', 'C']);
@@ -46,9 +46,10 @@ let numero = 0;
 
 /**
  * Liste « Poids € » de la barre : un bouton « Poids € : A ▾ » qui ouvre un petit panneau avec trois cases (A, B, C : nombre + explication grise),
- * puis « Tout cocher » et « Revenir à A ». Chaque case agit tout de suite (pas d'« Appliquer ») ; Échap ou un clic dehors referme.
- * `desactive` : liste grisée (aria-disabled) avec `raison` dessous ; le bouton ne s'ouvre pas. `reessayer` (fonction) : un petit bouton « Réessayer » suit la raison.
- * `enCours` : la base calcule encore le poids : le bouton dit « Poids € : calcul… », grisé, SANS raison dessous (rien ne bouge quand le poids arrive).
+ * et rien d'autre (30/11/2026, Jérôme : plus de « Tout cocher » ni de « Revenir à A »). Chaque case agit tout de suite (pas d'« Appliquer ») ; Échap ou un clic dehors referme.
+ * `desactive` : liste grisée (aria-disabled) avec `raison` dans une icône ⓘ juste à côté (30/11/2026 : plus de ligne dessous, qui décalait la barre) ; le bouton ne s'ouvre pas.
+ * `reessayer` (fonction) : un petit bouton « Réessayer » juste après l'icône ⓘ, sur la même ligne.
+ * `enCours` : la base calcule encore le poids : le bouton dit « Poids € : calcul… », grisé, sans icône ⓘ (rien ne bouge quand le poids arrive).
  * Renvoie { element, maj({ choisis, comptes, desactive, raison, enCours, reessayer }) } : `maj` ne recrée rien (le focus reste où il est).
  */
 export function comboPoids({ choisis = [], comptes = { A: 0, B: 0, C: 0 }, surChange = () => {}, desactive = false, raison = TEXTE_POIDS_INDISPONIBLE, enCours = false, reessayer = null } = {}) {
@@ -62,14 +63,12 @@ export function comboPoids({ choisis = [], comptes = { A: 0, B: 0, C: 0 }, surCh
   const lignes = CLASSES_POIDS.map((c) => h('label', { class: 'case poids-euros-case', dataset: { classe: c } }, cases[c],
     h('span', { class: 'poids-euros-libelle' }, h('span', {}, h('b', {}, c), ' · ', nombres[c]), h('span', { class: 'poids-euros-explication' }, EXPLICATIONS_POIDS[c]))));
   const panneau = h('div', { class: 'poids-euros-panneau', id, role: 'group', 'aria-label': 'Poids € : classes affichées', hidden: true },
-    lignes,
-    h('div', { class: 'poids-euros-actions' },
-      h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'poids-tout' }, onclick: () => changer([...CLASSES_POIDS]) }, 'Tout cocher'),
-      h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'poids-a' }, onclick: () => changer(['A']) }, 'Revenir à A')));
-  const raisonTexte = h('span', {});
-  const boutonReessayer = h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit poids-euros-reessayer', dataset: { action: 'poids-reessayer' }, hidden: true,
+    lignes);
+  const boutonReessayer = h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit poids-euros-reessayer', dataset: { action: 'poids-reessayer' },
     onclick: () => { if (typeof etat.reessayer === 'function') etat.reessayer(); } }, 'Réessayer');
-  const raisonEl = h('span', { class: 'aide poids-euros-raison', hidden: true }, raisonTexte);
+  const raisonEl = h('span', { class: 'poids-euros-raison', hidden: true });
+  /** Ce qui est montré à côté du bouton (raison + « Réessayer » ou non) : recréé seulement s'il change (le focus reste). */
+  let raisonMontree = null;
   const element = h('div', { class: 'poids-euros', dataset: { role: 'poids-euros' } }, bouton, panneau, raisonEl);
 
   function surClicExterieur(e) { if (!element.contains(e.target)) fermer(); }
@@ -107,10 +106,12 @@ export function comboPoids({ choisis = [], comptes = { A: 0, B: 0, C: 0 }, surCh
     bouton.setAttribute('aria-busy', enCours ? 'true' : 'false');
     bouton.classList.toggle('desactive', grise);
     bouton.setAttribute('aria-label', enCours ? TEXTE_POIDS_CALCUL : etat.desactive ? `${texteComboPoids([])} : ${etat.raison}` : `${texteComboPoids(etat.choisis)} : ouvrir la liste`);
+    // Raison dans l'icône ⓘ (pas pendant le calcul), « Réessayer » à côté seulement s'il sert ; recréés seulement si l'un des deux change.
     const avecRaison = etat.desactive && !enCours;
-    raisonEl.hidden = !avecRaison; raisonTexte.textContent = avecRaison ? etat.raison : '';
-    // « Réessayer » n'est dans la page que s'il sert (le texte de la raison reste exactement la raison sinon).
-    if (avecRaison && typeof etat.reessayer === 'function') { boutonReessayer.hidden = false; if (boutonReessayer.parentNode !== raisonEl) raisonEl.append(' ', boutonReessayer); } else raisonEl.replaceChildren(raisonTexte);
+    const avecReessayer = avecRaison && typeof etat.reessayer === 'function';
+    raisonEl.hidden = !avecRaison;
+    const cle = avecRaison ? `${etat.raison}|${avecReessayer ? 'reessayer' : ''}` : null;
+    if (cle !== raisonMontree) { raisonMontree = cle; remplir(raisonEl, avecRaison ? iconeInfo(etat.raison, 'Poids €') : null, avecReessayer ? boutonReessayer : null); }
     if (grise && !panneau.hidden) fermer();
   }
   function maj(n = {}) {

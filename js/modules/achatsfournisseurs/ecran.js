@@ -49,7 +49,7 @@ export const TEXTE_VIDE = 'Aucun fournisseur pour l’instant. Ils apparaissent 
 /** A35 : un fournisseur sans aucun IBAN (colonne IBAN). Mots déjà employés par les contrôles des factures (« Aucun IBAN lu sur cette facture »). */
 export const TEXTE_SANS_IBAN = 'Aucun IBAN lu';
 export const TEXTE_SANS_RESULTAT = 'Aucun fournisseur ne correspond à ta recherche.';
-export const TEXTE_EXPLICATION = '« IBAN vérifié » veut dire : une personne a vérifié cet IBAN pour ce fournisseur (appel à un numéro connu, RIB papier…). Cela ne rend pas le fournisseur sûr. Chaque IBAN nouveau reste « IBAN à vérifier » tant que personne ne l’a vérifié. Un fournisseur sans fiche (SIREN non lu sur ses factures) n’apparaît pas ici.';
+export const TEXTE_EXPLICATION = '« IBAN vérifié » : quelqu’un a contrôlé cet IBAN (par téléphone, RIB papier). Un nouvel IBAN reste « à vérifier ».';
 export const TITRE_SUSPECTS = 'IBAN suspects';
 // Messages courts après un geste (mots du lexique IBAN) : communs aux Achats (achatscommun/gestes-iban.js).
 export { MESSAGE_VERIFIE, MESSAGE_DEJA_VERIFIE, MESSAGE_FAUX } from '../achatscommun/gestes-iban.js';
