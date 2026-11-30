@@ -943,13 +943,33 @@ test('C8-6 le ⓘ à côté du titre de la courbe donne les deux phrases (décoc
   await ouvrir(page);
   await ouvrirRond(page);
   const detail = panneau(page, 'prix').locator('[data-role="detail-groupe"]');
-  const info8 = detail.locator('[data-role="info-courbe"]');
+  // C9-6 : une fois la courbe dessinée, la bulle porte aussi la phrase « 100 % = … » (son rôle devient note-100) : on la lit par sa classe.
+  await graphiquesPrets(page);
+  const info8 = detail.locator('.cg-titre-ligne .bulle-info');
   await expect(info8).toContainText('Ici, décocher cache seulement la courbe.');
   await expect(info8).toContainText('Courbe en base 100 sur les 24 derniers mois');
   await expect(detail.locator('.ta-note')).toHaveCount(0);
   await detail.locator('.cg-titre-ligne [data-role="info"]').click();
   await expect(info8).toBeVisible();
   await capturer(page, info, 'C8-6-info-ouvert');
+});
+
+// C9-6 (règle de Jérôme « cohérence entre les écrans ») : comme dans la fenêtre « Groupe » des Articles, la phrase « 100 % = … » est dans le ⓘ du titre de la courbe, plus sous la courbe.
+test('C9-6 Prix et hausses : la phrase « 100 % = … » est dans l’icône ⓘ du titre de la courbe, plus écrite sous la courbe (comme la fenêtre « Groupe »)', async ({ page }, info) => {
+  await poserBase(page, { c8: C8() });
+  await ouvrir(page);
+  await ouvrirRond(page);
+  const detail = panneau(page, 'prix').locator('[data-role="detail-groupe"]');
+  await graphiquesPrets(page);
+  await expect(detail.locator('.cg-note')).toHaveCount(0);
+  const icone = detail.locator('.cg-titre-ligne [data-role="info"]');
+  await expect(icone).toHaveCount(1);
+  await expect(icone).toHaveAttribute('aria-label', /100 % = [A-Z] \(.+\), le moins cher des premiers prix : .+ Ici, décocher cache seulement la courbe\./);
+  await expect(detail.locator('[data-role="note-100"]')).toContainText('Ici, décocher cache seulement la courbe.');
+  await icone.click();
+  await expect(detail.locator('[data-role="note-100"]')).toBeVisible();
+  await page.waitForTimeout(700);
+  await capturer(page, info, 'C9-6-info-100-prix-et-hausses');
 });
 
 test('C8-7 détail des achats : deux colonnes de prix quand l\'achat est converti (coefficient ≠ 1), une seule « Prix » sinon (test 14)', async ({ page }, info) => {
