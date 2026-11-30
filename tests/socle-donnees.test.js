@@ -77,7 +77,8 @@ describe('socle commun : couche de données', () => {
     assert.equal(noms.length, 30);
     const exp = lire('js/modules/devis/donnees.js');
     assert.ok(exp.includes("import { SOCLE } from '../../os/registre.js';"));
-    assert.ok(exp.includes("CRM.collectionsParNoms(['devis_articles', 'devis_parametres', 'devis_devis', 'devis_vocabulaire', 'devis_usage_articles', ...SOCLE.collections])"));
+    // Limite 6 du mode SQL (30/11/2026) : mêmes collections ; `avertissements` reçoit le message d'un catalogue incomplet (mode base).
+    assert.ok(exp.includes("CRM.collectionsParNoms(['devis_articles', 'devis_parametres', 'devis_devis', 'devis_vocabulaire', 'devis_usage_articles', ...SOCLE.collections], { avertissements })"));
   });
 });
 
