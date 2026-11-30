@@ -270,6 +270,8 @@ select (select count(*) from public.suggestions_refusees_tous) as n, (select cou
           and p.proname in ('refuser_suggestion', 'suggerer_rapprochement', 'suggerer_groupe_rapprochement', 'catalogue_a_rapprocher', 'lot_articles_a_suggerer',
                             'retirer_suggestion_refusee', 'annuler_refus_suggestion', 'reprendre_suggestion', 'oublier_refus_suggestion')) as fonctions;
 \ir ../migrations/040_refus_memorise.sql
+-- 042 : tout rejeu va jusqu'à la DERNIÈRE migration qui redéfinit ces fonctions (042 recopie suggerer_groupe_rapprochement de 040 avec le balai).
+\ir ../migrations/042_balai_suggestions_seules.sql
 do $$ begin
   perform pg_temp.egal((select (select count(*) from public.suggestions_refusees_tous) = n and (select count(*) from public.journal_modifications) = j from avant_rejeu),
                        true, 'R9 : 040 rejouée n''écrit rien');
@@ -341,6 +343,8 @@ select p.proname::text as nom, md5(pg_get_functiondef(p.oid)) as empreinte from 
  where p.pronamespace = 'public'::regnamespace and p.proname in ('refuser_suggestion', 'suggerer_rapprochement', 'suggerer_groupe_rapprochement', 'catalogue_a_rapprocher', 'lot_articles_a_suggerer',
                             'retirer_suggestion_refusee', 'annuler_refus_suggestion', 'reprendre_suggestion');
 \ir ../migrations/040_refus_memorise.sql
+-- 042 : tout rejeu va jusqu'à la DERNIÈRE migration qui redéfinit ces fonctions (042 recopie suggerer_groupe_rapprochement de 040 avec le balai).
+\ir ../migrations/042_balai_suggestions_seules.sql
 do $$ begin
   perform pg_temp.egal(pg_get_indexdef('public.suggestions_refusees_un_en_cours'::regclass), (select idx from avant_rejeu), 'R9 : rejeu complet : index sur la paire');
   perform pg_temp.egal((select count(*)::int from public.suggestions_refusees_tous where article_fournisseur_id = pg_temp.id('f1') and archive_le is null), 2,
@@ -543,6 +547,8 @@ do $$ begin
   perform pg_temp.egal(to_regprocedure('public.oublier_refus_suggestion(uuid, uuid, text, uuid)') is null, true, 'R16 : 040-revenir.sql rejouable');
 end $$;
 \ir ../migrations/040_refus_memorise.sql
+-- 042 : tout rejeu va jusqu'à la DERNIÈRE migration qui redéfinit ces fonctions (042 recopie suggerer_groupe_rapprochement de 040 avec le balai).
+\ir ../migrations/042_balai_suggestions_seules.sql
 do $$ begin
   perform pg_temp.egal((select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace
           and p.proname in ('refuser_suggestion', 'suggerer_rapprochement', 'suggerer_groupe_rapprochement', 'catalogue_a_rapprocher', 'lot_articles_a_suggerer',
