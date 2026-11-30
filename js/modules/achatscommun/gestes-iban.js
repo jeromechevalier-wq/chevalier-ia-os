@@ -34,6 +34,11 @@ export const RAISON_DEJA_FAUX = 'Cet IBAN a été déclaré faux : il ne peut pa
 export const RAISON_INVALIDE = 'Cet IBAN n\'est pas valide (il a peut-être été mal lu).';
 export const RAISON_AILLEURS = 'Cet IBAN est déjà vérifié pour un autre fournisseur : appelle avant toute chose.';
 export const RAISON_SANS_FACTURE = 'Une facture refusée ne sert pas à vérifier un IBAN.';
+/**
+ * A71 (033) : un IBAN déjà vérifié pour un autre fournisseur, sans facture de CE fournisseur qui le porte (IBAN saisi à la main, par exemple) : la base refuse
+ * de le vérifier, même avec l'avertissement. La phrase dit pourquoi ; la même que la porte (achats-base.js, MESSAGE_AILLEURS_SANS_FACTURE).
+ */
+export const RAISON_AILLEURS_SANS_FACTURE = 'Cet IBAN est déjà vérifié pour un autre fournisseur, et aucune facture de ce fournisseur ne le porte : il ne peut pas être vérifié ici. Appelle le fournisseur sur un numéro que tu connais déjà ; l’IBAN se vérifiera depuis une facture de ce fournisseur qui le porte.';
 export const RAISON_FACTURES_NON_LUES = 'Les factures de ce fournisseur n’ont pas pu être lues : rouvre la fiche pour réessayer.';
 export const RAISON_DEJA_VERIFIE = 'Cet IBAN est déjà vérifié.';
 export const RAISON_SUPABASE = 'Pas encore possible avec cette base.';
@@ -41,6 +46,8 @@ export const RAISON_SUPABASE = 'Pas encore possible avec cette base.';
 // avec « Annuler » (rien n'est écrit) et « Confirmer » ; la porte reçoit alors `malgre_alerte: true` (migration 024). Mots du lexique IBAN : jamais « confirmer »
 // dans une phrase qui parle d'IBAN (test I8) ; « Confirmer » reste le seul mot du bouton, comme le demande A31.
 export const AVERTISSEMENT_AILLEURS = 'Cet IBAN est déjà vérifié pour un autre fournisseur : as-tu appelé le fournisseur pour en être sûr ?';
+/** A71 (033) : un IBAN saisi à la main, déclaré faux pour un autre fournisseur (raison « faux_ailleurs » écrite par la base). */
+export const AVERTISSEMENT_FAUX_AILLEURS = 'Cet IBAN a été déclaré faux pour un autre fournisseur : as-tu appelé le fournisseur pour en être sûr ?';
 export const AVERTISSEMENT_CLE = 'La clé de contrôle de cet IBAN ne correspond pas : il a peut-être été mal lu. As-tu appelé le fournisseur pour en être sûr ?';
 export const LIBELLE_ANNULER_AVERTISSEMENT = 'Annuler';
 export const LIBELLE_CONFIRMER_AVERTISSEMENT = 'Confirmer';
@@ -104,15 +111,18 @@ export function possibilites(cible, { supabase = false } = {}) {
   const avertissements = [];
   const alertes = []; // les codes des avertissements montrés, dans le même ordre (envoyés à la porte : raisons_alerte)
   if (cible?.etat?.code === 'verifie_ailleurs') { avertissements.push(AVERTISSEMENT_AILLEURS); alertes.push('verifie_ailleurs'); }
+  if (cible?.etat?.code === 'faux_ailleurs') { avertissements.push(AVERTISSEMENT_FAUX_AILLEURS); alertes.push('faux_ailleurs'); } // A71 (033)
   if (!valide && possible) { avertissements.push(AVERTISSEMENT_CLE); alertes.push('cle_fausse'); }
   let exact = avertissements.length ? { ok: true, raison: null, avertissements, alertes } : { ok: true, raison: null };
   if (etat === 'faux') exact = { ok: false, raison: RAISON_DEJA_FAUX };
   else if (etat === 'verifie') exact = { ok: false, raison: RAISON_DEJA_VERIFIE };
   else if (!possible) exact = { ok: false, raison: RAISON_INVALIDE };
   else if (supabase && avertissements.length) exact = { ok: false, raison: RAISON_SUPABASE };
-  // A48 (028) : un IBAN saisi à la main (RIB reçu à part) se vérifie sans facture, s'il n'a aucun avertissement (« malgré l'alerte », A31,
-  // exige la facture qui le porte) ; un IBAN lu, seulement depuis une facture qui le porte.
-  else if (!cible?.factureId && !(cible?.saisi && !avertissements.length)) exact = { ok: false, raison: cible?.facturesLues === false ? RAISON_FACTURES_NON_LUES : RAISON_SANS_FACTURE };
+  // A48 (028) : un IBAN saisi à la main (RIB reçu à part) se vérifie sans facture ; un IBAN lu, seulement depuis une facture qui le porte.
+  // A71 (033) : sans facture, le seul avertissement qui peut être accepté est « déclaré faux pour un autre fournisseur » ; un IBAN déjà vérifié pour un autre
+  // fournisseur ne se vérifie jamais sans facture (la base refuse) : le bouton est grisé et la phrase dit pourquoi.
+  else if (!cible?.factureId && cible?.saisi && cible?.facturesLues !== false && alertes.includes('verifie_ailleurs')) exact = { ok: false, raison: RAISON_AILLEURS_SANS_FACTURE };
+  else if (!cible?.factureId && !(cible?.saisi && alertes.every((a) => a === 'faux_ailleurs'))) exact = { ok: false, raison: cible?.facturesLues === false ? RAISON_FACTURES_NON_LUES : RAISON_SANS_FACTURE };
   let faux = { ok: true, raison: null };
   if (etat === 'faux') faux = { ok: false, raison: RAISON_DEJA_FAUX };
   else if (!possible) faux = { ok: false, raison: RAISON_INVALIDE };
@@ -135,7 +145,7 @@ export const MESSAGE_AVERTISSEMENT_NON_ACCEPTE = 'Lis l’avertissement puis cho
 /**
  * Corps de « L'IBAN est exact » : celui du webhook `confirmer_iban` d'avant, inchangé (la porte le reçoit sous le nom iban_exact, `reponse` à la place de `moyen_verification`).
  * A31 : un IBAN avec avertissement exige `malgreAlerte` (l'avertissement accepté) ; le corps porte alors `malgre_alerte: true` et `raisons_alerte`, la liste des
- * avertissements montrés ('verifie_ailleurs', 'cle_fausse') : la base refuse une alerte que la personne n'a pas vue (la porte seulement : jamais chez Supabase).
+ * avertissements montrés ('verifie_ailleurs', 'cle_fausse', et depuis A71 'faux_ailleurs') : la base refuse une alerte que la personne n'a pas vue (la porte seulement : jamais chez Supabase).
  */
 export function corpsExact(cible, reponse, { malgreAlerte = false } = {}) {
   const p = possibilites(cible).exact;

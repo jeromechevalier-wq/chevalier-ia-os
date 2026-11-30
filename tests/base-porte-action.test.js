@@ -4,10 +4,11 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { creerGestionnaireBasePorte, validerConfiguration, ConfigurationAbsente, RPC_INTERDITES_N8N, RPC_PERMISES_N8N } from '../functions/src/base/porte-base.js';
+import { creerGestionnaireBasePorte, validerConfiguration, ConfigurationAbsente, RPC_INTERDITES_N8N, RPC_PERMISES_N8N, LECTURES_NAVIGATEUR, LECTURES_ASSISTANT } from '../functions/src/base/porte-base.js';
 import { analyserRoute, SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
   MESSAGE_NOM_PRIS, MESSAGE_SANS_SIREN_AGENCE, MESSAGES_FICHES,
+  MESSAGE_AILLEURS_SANS_FACTURE, RAISONS_ALERTE, actionDuRefus,
   creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_A_VALIDER, MESSAGE_DEJA_ARCHIVEE, MESSAGE_PAS_ARCHIVEE, MESSAGE_INTROUVABLE,
   MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN, MESSAGE_CLE_FIGEE, traduireErreurAchats, MESSAGE_ESSAI_RESERVE,
   MESSAGE_FOURNISSEUR_EXISTE, MESSAGES_CREATION, reponseAnnuaire,
@@ -476,6 +477,49 @@ describe('A15-1 gestes IBAN par la porte (I6)', () => {
     const r3 = await appeler(b, 'POST', '/action/iban_exact', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: 'Appel', malgre_alerte: true } });
     assert.deepEqual([r3.statut, r3.json().code, r3.json().message], [409, 'malgre_alerte_refuse', 'Un IBAN suspect ne se vérifie qu’avec « L’IBAN est exact » et l’avertissement accepté.']);
     assert.ok(!r3.corps.includes('pg'));
+  });
+
+  test('A71-1 « L’IBAN est exact » SANS facture malgré l’avertissement « faux_ailleurs » : confirmer_iban_alerte avec p_facture_id vide ; la liste admet faux_ailleurs (3 codes au plus, distincts)', async () => {
+    const corps = { fournisseur_id: FOUR, iban: IBAN, reponse: 'M. Martin au 04 00 00 00 00' };
+    const p = monter();
+    const r = await appeler(p, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true, raisons_alerte: ['faux_ailleurs'] } });
+    assert.equal(r.statut, 200, r.corps);
+    const [appel] = p.base.appels();
+    assert.match(appel.sql, /public\."confirmer_iban_alerte"\(/);
+    assert.deepEqual(appel.valeurs, [FOUR, IBAN, null, 'M. Martin au 04 00 00 00 00', ['faux_ailleurs'], 'lea@exemple.fr']);
+    assert.deepEqual(RAISONS_ALERTE, ['cle_fausse', 'verifie_ailleurs', 'faux_ailleurs']);
+    const q = monter();
+    assert.equal((await appeler(q, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true, raisons_alerte: ['cle_fausse', 'verifie_ailleurs', 'faux_ailleurs'] } })).statut, 200);
+    for (const v of [['faux_ailleurs', 'faux_ailleurs'], ['vu_ailleurs'], ['cle_fausse', 'verifie_ailleurs', 'faux_ailleurs', 'cle_fausse']]) {
+      const s = monter();
+      assert.equal((await appeler(s, 'POST', '/action/iban_exact', { entetes: NAV, corps: { ...corps, malgre_alerte: true, raisons_alerte: v } })).statut, 400, JSON.stringify(v));
+      assert.equal(s.base.ouvertures.n, 0);
+    }
+    // n8n : toujours refusé avant la base.
+    const n = monter();
+    assert.deepEqual([(await appeler(n, 'POST', '/action/iban_exact', { entetes: N8N, corps: { ...corps, malgre_alerte: true, raisons_alerte: ['faux_ailleurs'] } })).statut, n.base.ouvertures.n], [403, 0]);
+  });
+
+  test('A71-3 refus « déjà vérifié pour un autre fournisseur » SANS facture : la phrase dit pourquoi (aucune facture de ce fournisseur ne le porte) ; avec une facture, la phrase d’avant', async () => {
+    const base = () => fausseBase((sql) => { if (sql.includes('confirmer_iban')) throw erreurPg('iban_deja_confirme_ailleurs'); return { rows: [] }; });
+    const sans = monter({ base: base() });
+    const r = await appeler(sans, 'POST', '/action/iban_exact', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: IBAN, reponse: 'Appel au standard' } });
+    assert.deepEqual([r.statut, r.json().code, r.json().message], [409, 'iban_deja_confirme_ailleurs', MESSAGE_AILLEURS_SANS_FACTURE]);
+    assert.match(MESSAGE_AILLEURS_SANS_FACTURE, /aucune facture de ce fournisseur ne le porte/);
+    assert.ok(!/confirm|révoqu|revoqu|Annuler|_/i.test(MESSAGE_AILLEURS_SANS_FACTURE));
+    assert.ok(!r.corps.includes('pg') && !r.corps.includes('1234'));
+    const avec = monter({ base: base() });
+    const r2 = await appeler(avec, 'POST', '/action/iban_exact', { entetes: NAV, corps: { fournisseur_id: FOUR, iban: IBAN, facture_id: F, reponse: 'Appel au standard' } });
+    assert.deepEqual([r2.statut, r2.json().message], [409, MESSAGES_IBAN.iban_deja_confirme_ailleurs[1]]);
+    assert.equal(actionDuRefus('iban_exact', { facture_id: null }), 'iban_exact_sans_facture');
+    assert.equal(actionDuRefus('iban_exact', { facture_id: F }), 'iban_exact');
+    assert.equal(actionDuRefus('iban_faux', {}), 'iban_faux');
+    assert.equal(traduireErreurAchats(erreurPg('iban_deja_confirme_ailleurs'), 'iban_exact').message, MESSAGES_IBAN.iban_deja_confirme_ailleurs[1], 'sans la demande : la phrase d’avant');
+  });
+
+  test('A71-2 la porte laisse l’écran lire l’état des IBAN saisis calculé par la base (vue v_ibans_saisis_etat) ; l’assistant, non', () => {
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_ibans_saisis_etat'));
+    assert.ok(!LECTURES_ASSISTANT.includes('v_ibans_saisis_etat'));
   });
 
   test('K8b (A17) la carte du service traduit cle_metier_figee : « Ce champ ne change plus après sa création. » (409), par une action et par la traduction seule ; jamais la colonne', async () => {
