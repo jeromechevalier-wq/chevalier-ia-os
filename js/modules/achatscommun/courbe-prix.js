@@ -2,6 +2,7 @@
 // des Articles et pour Statistiques > Prix et hausses (tableauachats/prix.js et options.js les réexportent). Aucune base, aucun écran.
 import { formater } from './formats-prix.js'
 import { moisAvant, periodeAchats } from './periode.js'
+import { lettreArticle } from './lettres.js'
 
 const arrondi2 = (n) => Math.round(n * 100) / 100
 const texte = (...v) => { for (const x of v) if (x && x.trim() !== '') return x.trim(); return '' }
@@ -46,8 +47,8 @@ export function chiffresPrix(lignes) {
   }
 }
 
-/** Lettre d'un article dans un groupe : A, B, C… dans l'ordre de la liste (après Z : AA, AB…). */
-export const lettreArticle = (i) => (i < 26 ? String.fromCharCode(65 + i) : `${lettreArticle(Math.floor(i / 26) - 1)}${lettreArticle(i % 26)}`)
+/** Lettre d'un article dans un groupe : A, B, C… selon son rang (après Z : AA, AB…). C12 : déplacée dans lettres.js (règle commune des lettres), réexportée ici. */
+export { lettreArticle }
 
 /** Prix d'une ligne pour la courbe d'un groupe : le prix en unité de référence (coefficient déjà appliqué par la base), pour qu'une boîte se compare à des m² ; sans rapprochement, le prix net. */
 const prixCourbe = (l) => (l.prix_unite_reference !== null && l.prix_unite_reference !== undefined && l.prix_unite_reference > 0 ? l.prix_unite_reference : l.quantite > 0 ? l.montant_ht / l.quantite : null)

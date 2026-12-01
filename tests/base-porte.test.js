@@ -350,6 +350,12 @@ describe('3 ce que chaque voie peut faire', () => {
     }
     for (const nom of LECTURES_NAVIGATEUR) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
+  test('CS-8 les deux vues lisibles par l’écran ; l’assistant lit les chiffres, pas les lignes', () => {
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_hausses_calcul_surcout'), '047 : les chiffres des deux montants, lus par l’écran');
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_hausses_surcout_lignes'), '047 : les achats du détail « Voir les achats », lus par l’écran');
+    assert.ok(LECTURES_ASSISTANT.includes('v_hausses_calcul_surcout'), '047 : lister_hausses_achat lit les chiffres');
+    assert.ok(!LECTURES_ASSISTANT.includes('v_hausses_surcout_lignes'), '047 : jamais les achats ligne par ligne pour l’assistant');
+  });
   test('3.2 navigateur : seulement les 3 fonctions de la liste ; toute autre → 403', async () => {
     assert.deepEqual([...RPC_NAVIGATEUR].sort(), ['basculer_favori_os', 'demander_ticket_n8n', 'lister_favoris_os']);
     const p = porte();
