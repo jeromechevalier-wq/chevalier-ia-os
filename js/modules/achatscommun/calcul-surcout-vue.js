@@ -5,7 +5,7 @@
 // Règle « on ne cache jamais une ligne » (01/12/2026) : une puce dont le montant manque reste, avec le texte de son cas (RAISONS_SURCOUT).
 import { h } from '../../os/ui.js';
 import { feuilleCommune } from './fenetre-iban.js';
-import { eurosCalcul, moisExacts, moisLibelle, lignesDetail, totauxDetail, fichierDetail } from './calcul-surcout.js';
+import { TEXTE_SURCOUT_LECTURE, eurosCalcul, moisExacts, moisLibelle, lignesDetail, totauxDetail, fichierDetail } from './calcul-surcout.js';
 import { construireCsv } from './csv.js';
 import { telechargerCsv } from './telecharger-csv.js';
 
@@ -13,8 +13,7 @@ const NBSP = ' ';
 export const TITRE_DEUX_MONTANTS = 'Surcoût sur un an au même volume :';
 export const TITRE_DEUX_MONTANTS_GROUPE = 'Surcoût du groupe sur un an au même volume :';
 export const TEXTE_LECTURE_ACHATS = 'Lecture des achats…';
-/** Pendant la lecture du calcul (vue 047) : le texte déjà montré par la fenêtre « Groupe » des Articles (RAISONS_GROUPE.lecture), le même partout. */
-export const TEXTE_SURCOUT_LECTURE = 'Surcoût sur un an : …';
+export { TEXTE_SURCOUT_LECTURE };
 export const TEXTE_ACHATS_ILLISIBLES = 'Les achats n’ont pas pu être lus.';
 export const TEXTE_EXPORTER_DETAIL = '⬇ Exporter le détail (Excel)';
 export const TEXTE_VOIR_CALCUL = 'Voir le calcul';

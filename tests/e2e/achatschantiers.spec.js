@@ -113,7 +113,7 @@ test('C1 le Kanban a les quatre colonnes avec leurs chantiers, les totaux de bud
   await ouvrir(page);
   await expect(page.locator('[data-colonne]')).toHaveCount(4);
   await expect(colonne(page, 'en_cours').locator('article')).toHaveCount(1);
-  await expect(colonne(page, 'en_preparation').locator('.colonne-totaux')).toHaveText('1 chantier · sans budget'); // Q65-2b : plus de « — » muet
+  await expect(colonne(page, 'en_preparation').locator('.colonne-totaux')).toHaveText('1 chantier · budget non renseigné'); // Q65-2b : plus de « — » muet
   await expect(colonne(page, 'en_cours').locator('.colonne-totaux')).toContainText('100 000,00');
   await expect(colonne(page, 'suspendu').locator('.colonne-vide')).toHaveText('Aucun chantier');
   await expect(carte(page, 'c1')).toContainText('Villa Dupont · Vinon-sur-Verdon');
@@ -592,10 +592,14 @@ test('A39-2-6 le filtre suit d\'une vue à l\'autre ; au Kanban, les colonnes ex
 });
 
 // Q65 (suite de la relecture Fable de la PR 892, règle de Jérôme du 01/12/2026) : une donnée manquante ne cache jamais une ligne ni ne laisse un « — » muet ;
-// elle dit pourquoi en peu de mots. c2 n'a ni budget ni dates ; c5 a un budget mais aucune ligne de chiffres (aucune facture).
-const C5_SANS_FACTURE = { id: 'c5', nom: 'Garage Essai', code: 'CH-0005', client: 'Essai', statut: 'en_cours', archive: false, adresse: null, budget_ht: 20000, date_debut: '2026-10-01', date_fin_prevue: null, date_fin_reelle: null };
+// elle dit pourquoi, avec le même mot partout (relecture Fable de la PR 894). La vue des chiffres a TOUJOURS une ligne par chantier (jointure à gauche) :
+// c5 a un budget et une ligne à 0 % (« 0 % du budget ») ; c6 a un budget mais sa ligne manque (cas anormal : « Pas disponible pour l'instant ») ;
+// c2 n'a ni budget ni dates ; c6 n'a ni code ni date de début.
+const C5_ZERO = { id: 'c5', nom: 'Garage Essai', code: 'CH-0005', client: 'Essai', statut: 'en_cours', archive: false, adresse: null, budget_ht: 20000, date_debut: '2026-10-01', date_fin_prevue: null, date_fin_reelle: null };
+const C6_SANS_LIGNE = { id: 'c6', nom: 'Remise Test', code: null, client: null, statut: 'en_cours', archive: false, adresse: null, budget_ht: 5000, date_debut: null, date_fin_prevue: '2027-01-31', date_fin_reelle: null };
+const CHIFFRE_C5 = { chantier_id: 'c5', budget_ht: 20000, budget_renseigne: true, accepte_ht: 0, en_attente_ht: 0, reste_ht: 20000, pct_budget_consomme: 0, niveau: 'ok' };
 
-test('Q65-2a fenêtre d’un chantier sans budget : Budget, Reste et Part du budget restent et disent pourquoi', async ({ page }, info) => {
+test('Q65-2a fenêtre d’un chantier sans budget : Budget, Reste et Part restent et disent pourquoi, une seule fois', async ({ page }, info) => {
   await ouvrir(page);
   await carte(page, 'c2').locator('[data-action="menu-chantier"]').click();
   await page.getByRole('menuitem', { name: 'Modifier' }).click();
@@ -603,35 +607,42 @@ test('Q65-2a fenêtre d’un chantier sans budget : Budget, Reste et Part du bud
   await expect(chiffres).toHaveAttribute('data-etat', 'ok');
   await expect(chiffres.locator('[data-chiffre]')).toHaveCount(5);
   await expect(chiffres.locator('[data-chiffre="budget"] dd')).toHaveText('Budget non renseigné');
-  await expect(chiffres.locator('[data-chiffre="reste"] dd')).toHaveText('non calculable (pas de budget)');
-  await expect(chiffres.locator('[data-chiffre="pct"] dd')).toHaveText('non calculable (pas de budget)');
+  await expect(chiffres.locator('[data-chiffre="reste"] dd')).toHaveText('non calculable sans budget');
+  await expect(chiffres.locator('[data-chiffre="pct"] dd')).toHaveText('non calculable sans budget');
+  await expect(chiffres.getByText('Budget non renseigné')).toHaveCount(1); // dit une seule fois (plus de phrase de niveau qui le répète)
   await capturer(page, info, 'Q65-2a-fenetre-sans-budget');
 });
 
-test('Q65-2b Kanban et Liste : sans budget, sans dates, sans facture ou chiffres illisibles, la case dit pourquoi', async ({ page }, info) => {
-  await ouvrir(page, { chantiers: [...CHANTIERS, C5_SANS_FACTURE] });
-  // Kanban : la carte sans budget le dit, la ligne des dates reste ; la carte avec budget mais sans facture dit « aucune facture » (jamais « 0 % »).
+test('Q65-2b Kanban et Liste : 0 %, budget non renseigné, ligne de chiffres absente, dates et code manquants : la case dit pourquoi', async ({ page }, info) => {
+  await ouvrir(page, { chantiers: [...CHANTIERS, C5_ZERO, C6_SANS_LIGNE], chiffres: [...CHIFFRES, CHIFFRE_C5] });
+  await expect(colonne(page, 'en_preparation').locator('.colonne-totaux')).toHaveText('1 chantier · budget non renseigné');
   await expect(carte(page, 'c2').locator('[data-role="budget"]')).toHaveText('Budget non renseigné');
   await expect(carte(page, 'c2').locator('[data-role="dates-vides"]')).toHaveText('Dates non renseignées');
   await expect(carte(page, 'c2').locator('[data-valeur="part-budget"]')).toHaveCount(0);
-  await expect(carte(page, 'c5').locator('[data-role="part-raison"]')).toHaveText('Part du budget : aucune facture');
+  await expect(carte(page, 'c5').locator('[data-valeur="part-budget"]')).toHaveText('0 % du budget');
+  await expect(carte(page, 'c5').locator('[data-role="dates"]')).toHaveText('01/10/2026 → date non renseignée');
+  await expect(carte(page, 'c6').locator('[data-role="part-raison"]')).toHaveText('Part du budget : pas disponible pour l’instant');
+  await expect(carte(page, 'c6')).toContainText('Code non renseigné');
   await expect(carte(page, 'c1').locator('[data-role="dates-vides"]')).toHaveCount(0);
   await capturer(page, info, 'Q65-2b-kanban');
-  // Liste : chaque cellule vide dit pourquoi.
   await page.getByRole('button', { name: 'Liste' }).click();
   const ligne = (id) => page.locator(`tr[data-chantier="${id}"]`);
-  await expect(ligne('c2').locator('[data-role="budget"]')).toHaveText('Non renseigné');
-  await expect(ligne('c2').locator('[data-role="part"]')).toHaveText('Pas de budget');
-  await expect(ligne('c5').locator('[data-role="part"]')).toHaveText('Aucune facture');
+  await expect(ligne('c2').locator('[data-role="budget"]')).toHaveText('Budget non renseigné');
+  await expect(ligne('c2').locator('[data-role="part"]')).toHaveText('Non calculable sans budget');
+  await expect(ligne('c2').locator('[data-role="debut"]')).toHaveText('Date non renseignée');
+  await expect(ligne('c2').locator('[data-role="fin"]')).toHaveText('Date non renseignée');
+  await expect(ligne('c5').locator('[data-role="part"]')).toHaveText('0 %');
+  await expect(ligne('c6').locator('[data-role="part"]')).toHaveText('Pas disponible pour l’instant');
+  await expect(ligne('c6').locator('td.col-code')).toHaveText('Code non renseigné');
   await expect(ligne('c1').locator('[data-role="part"]')).toHaveText('42,5 %');
   await capturer(page, info, 'Q65-2b-liste');
 });
 
-test('Q65-2c chiffres du budget illisibles : la part du budget dit « Non disponible » au lieu de disparaître', async ({ page }, info) => {
+test('Q65-2c chiffres du budget illisibles : la part du budget dit « Pas disponible pour l’instant » au lieu de disparaître', async ({ page }, info) => {
   await ouvrir(page, { chiffresEnPanne: true });
-  await expect(carte(page, 'c1').locator('[data-role="part-raison"]')).toHaveText('Part du budget : non disponible');
+  await expect(carte(page, 'c1').locator('[data-role="part-raison"]')).toHaveText('Part du budget : pas disponible pour l’instant');
   await page.getByRole('button', { name: 'Liste' }).click();
-  await expect(page.locator('tr[data-chantier="c1"] [data-role="part"]')).toHaveText('Non disponible');
-  await expect(page.locator('tr[data-chantier="c2"] [data-role="part"]')).toHaveText('Pas de budget');
+  await expect(page.locator('tr[data-chantier="c1"] [data-role="part"]')).toHaveText('Pas disponible pour l’instant');
+  await expect(page.locator('tr[data-chantier="c2"] [data-role="part"]')).toHaveText('Non calculable sans budget');
   await capturer(page, info, 'Q65-2c-liste-chiffres-illisibles');
 });

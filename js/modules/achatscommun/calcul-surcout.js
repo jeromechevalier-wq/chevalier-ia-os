@@ -30,6 +30,8 @@ export const RAISONS_SURCOUT = Object.freeze({
   C4: Object.freeze({ code: 'C4', texte: 'pas assez de données pour le calculer (quantités manquantes)', explication: 'Les quantités achetées manquent : le prix moyen ne peut pas être calculé.' }),
   C5: Object.freeze({ code: 'C5', texte: 'pas disponible pour l’instant', explication: 'Le calcul au prix moyen n’est pas encore installé dans la base.' }),
 });
+/** Pendant la lecture du calcul (vue 047) : le même texte sur la carte de Prix et hausses et dans la fenêtre « Groupe » des Articles (RAISONS_GROUPE.lecture). */
+export const TEXTE_SURCOUT_LECTURE = 'Surcoût sur un an : …';
 /** La phrase grise : la partie fixe, et la phrase neutre quand on ne peut pas dire que le moins cher a baissé ou monté (texte proposé, à confirmer par Jérôme). */
 export const PHRASE_CALCUL_FIXE = 'Le dernier prix suit la situation d’aujourd’hui ; le prix moyen ne bouge pas à chaque facture.';
 export const PHRASE_PRIX_ONT_BOUGE = 'Les prix ont bougé pendant la période.';

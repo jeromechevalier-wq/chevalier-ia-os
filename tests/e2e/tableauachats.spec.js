@@ -52,6 +52,8 @@ async function poserBase(page, modes = {}) {
           const corps = JSON.parse(init.body || '{}');
           window.__actions.push({ action: u.pathname.slice('/action/'.length), corps, autorisation: (init.headers || {}).Authorization });
           if (window.__mode.refusHausse) return rep(409, window.__mode.refusHausse);
+          // Q65 : décision « lente » : la réponse attend window.__libererDecision() (une décision en cours quand le calcul 047 arrive).
+          if (window.__mode.retarderDecision) await new Promise((r) => { window.__libererDecision = r; });
           return rep(200, { ok: true, decision_id: `dec-${window.__actions.length}` });
         }
         if (!u.pathname.startsWith('/rest/v1/')) return rep(404, { message: 'inconnu' });
@@ -1111,12 +1113,14 @@ const HAUSSES_BLOC = () => [...jeuTableauAchats(jour).v_hausses_etat,
   haussesLigne({ id: BLOC.vert, refId: BLOC.ref, coef: 1 }, { nb_dates: 3, date_premier: jour(-270), date_dernier: jour(-10), prix_premier: 95, prix_dernier: 90, variation_pct: -5.26, en_hausse: false }),
   haussesLigne({ id: BLOC.rouge, refId: BLOC.ref, coef: 1 }, { nb_dates: 2, date_premier: jour(-200), date_dernier: jour(-40), prix_premier: 97, prix_dernier: 97, variation_pct: 0, en_hausse: false })];
 const modesBloc = (calcul = { lignes: CALCULS_BLOC(), detail: DETAIL_BLOC() }) => ({ c8: C8_BLOC(), lignesEnPlus: LIGNES_BLOC(), evolutionEnPlus: FICHES_BLOC(), hausses: HAUSSES_BLOC(), ...(calcul ? { calcul } : {}) });
-async function ouvrirBloc(page) {
+async function ouvrirBloc(page, { attendreCalcul = true } = {}) {
   await aller(page, 'prix');
   await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A');
   await panneau(page, 'prix').locator('[data-action="tout-afficher"]').click();
   await panneau(page, 'prix').locator(`tr[data-groupe="ref:${BLOC.ref}"]`).click();
   await graphiquesPrets(page);
+  // Q65 : le calcul 047 arrive après l'affichage ; les tests des deux montants attendent qu'il soit arrivé (plus de « … »).
+  if (attendreCalcul) await expect(panneau(page, 'prix').locator('[data-role="deux-montants-lecture"]')).toHaveCount(0);
 }
 const boiteBleu = (page) => carteDe(page, BLOC.bleu).locator('[data-role="surcout"]');
 /** Textes des éléments, sans le ⓘ ni la bulle qu'il ouvre, espaces ramenées à une seule. */
@@ -1362,7 +1366,7 @@ for (const cas of ['poids', 'egalite']) {
 test('Q65-1 Prix et hausses s’affiche avant la fin de la lecture du calcul 047, puis les deux montants arrivent', async ({ page }, info) => {
   await poserBase(page, modesBloc({ lignes: CALCULS_BLOC(), detail: DETAIL_BLOC(), attendre: true }));
   await ouvrir(page);
-  await ouvrirBloc(page); // le tableau, le groupe et sa courbe s'ouvrent alors que la vue 047 n'a pas encore répondu
+  await ouvrirBloc(page, { attendreCalcul: false }); // le tableau, le groupe et sa courbe s'ouvrent alors que la vue 047 n'a pas encore répondu
   const boite = boiteBleu(page);
   await expect(boite).toBeVisible();
   expect(await texteDe(boite.locator('.ta-surcout-phrase'))).toBe('Aujourd’hui 11 % plus cher que B (100,00 € contre 90,00 €).');
@@ -1385,7 +1389,7 @@ test('Q65-1 Prix et hausses s’affiche avant la fin de la lecture du calcul 047
 test('Q65-1 cas d’erreur : la vue 047 lente puis en panne : « … » pendant la lecture, puis le repli C5 (pas disponible pour l’instant)', async ({ page }, info) => {
   await poserBase(page, modesBloc({ lignes: CALCULS_BLOC(), detail: DETAIL_BLOC(), attendre: true, panne: true }));
   await ouvrir(page);
-  await ouvrirBloc(page);
+  await ouvrirBloc(page, { attendreCalcul: false });
   const boite = boiteBleu(page);
   await expect(boite.locator('[data-role="deux-montants-lecture"]')).toHaveText('Surcoût sur un an : …');
   await page.evaluate(() => window.__libererCalcul());
@@ -1393,4 +1397,60 @@ test('Q65-1 cas d’erreur : la vue 047 lente puis en panne : « … » pendant 
   expect(await textes(boite.locator('.cs-puce'))).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen : pas disponible pour l’instant']);
   await expect(boite.locator('summary.cs-info')).toHaveCount(0);
   await capturerZone(page, info, carteDe(page, BLOC.bleu), 'Q65-1c-panne-apres-attente');
+});
+
+test('Q65-3 décision pendant la lecture du calcul : « Négocier » aboutit, un seul appel, la courbe et son ⓘ ouvert restent quand les montants arrivent', async ({ page }, info) => {
+  await poserBase(page, { ...modesBloc({ lignes: CALCULS_BLOC(), detail: DETAIL_BLOC(), attendre: true }), retarderDecision: true });
+  await ouvrir(page);
+  await ouvrirBloc(page, { attendreCalcul: false });
+  const boite = boiteBleu(page);
+  await expect(boite.locator('[data-role="deux-montants-lecture"]')).toBeVisible();
+  // La courbe et son ⓘ : marqués pour vérifier qu'ils ne sont pas refaits.
+  const courbe = panneau(page, 'prix').locator('[data-role="courbe-groupe"]');
+  await courbe.evaluate((c) => { c.dataset.marque = 'avant'; });
+  const zone = carteDe(page, BLOC.bleu).locator('[data-role="hausse"]');
+  await zone.locator('[data-decision="a_negocier"]').click(); // la décision part et attend sa réponse
+  const info1 = courbe.locator('.bouton-info').first();
+  await info1.click();
+  await expect(info1).toHaveClass(/ouvert/);
+  await page.evaluate(() => window.__libererCalcul());
+  await expect(boite.locator('.cs-puce')).toHaveCount(2);
+  expect(await textes(boite.locator('.cs-puce'))).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen sur 9 mois : ≈ 1 200 €']);
+  await expect(courbe).toHaveAttribute('data-marque', 'avant'); // la courbe n'a pas été refaite
+  await expect(info1).toHaveClass(/ouvert/); // son ⓘ est resté ouvert
+  await capturerZone(page, info, panneau(page, 'prix').locator('[data-role="detail-groupe"]'), 'Q65-3a-montants-pendant-decision');
+  await page.evaluate(() => window.__libererDecision());
+  await expect(zone.locator('[data-role="hausse-pastille"]')).toHaveClass(/ta-hausse-negocier/);
+  const actions = await page.evaluate(() => window.__actions);
+  expect(actions.map((a) => [a.action, a.corps.decision])).toEqual([['decider_hausse', 'a_negocier']]);
+  await capturerZone(page, info, carteDe(page, BLOC.bleu), 'Q65-3b-decision-aboutie');
+});
+
+test('Q65-4 « Actualiser » pendant la lecture du calcul, puis l’actualisation échoue : les montants arrivent quand même (jamais « … » pour toujours)', async ({ page }, info) => {
+  await poserBase(page, modesBloc({ lignes: CALCULS_BLOC(), detail: DETAIL_BLOC(), attendre: true }));
+  await ouvrir(page);
+  await ouvrirBloc(page, { attendreCalcul: false });
+  await expect(boiteBleu(page).locator('[data-role="deux-montants-lecture"]')).toBeVisible();
+  await page.evaluate(() => { window.__mode.pannePrix = true; });
+  await page.locator('[data-action="actualiser"]').click();
+  await expect(page.getByText('L’actualisation a échoué')).toBeVisible();
+  await page.evaluate(() => window.__libererCalcul());
+  await expect(boiteBleu(page).locator('.cs-puce')).toHaveCount(2);
+  expect(await textes(boiteBleu(page).locator('.cs-puce'))).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen sur 9 mois : ≈ 1 200 €']);
+  await capturerZone(page, info, carteDe(page, BLOC.bleu), 'Q65-4-actualiser-rate');
+});
+
+test('Q65-5 changer d’onglet pendant la lecture du calcul, puis revenir : les deux montants sont là', async ({ page }, info) => {
+  await poserBase(page, modesBloc({ lignes: CALCULS_BLOC(), detail: DETAIL_BLOC(), attendre: true }));
+  await ouvrir(page);
+  await ouvrirBloc(page, { attendreCalcul: false });
+  await expect(boiteBleu(page).locator('[data-role="deux-montants-lecture"]')).toBeVisible();
+  await aller(page, 'lignes');
+  await page.evaluate(() => window.__libererCalcul());
+  await aller(page, 'prix');
+  await expect(carteDe(page, BLOC.bleu)).toBeVisible(); // le groupe ouvert le reste
+  await expect(boiteBleu(page).locator('.cs-puce')).toHaveCount(2);
+  expect(await textes(boiteBleu(page).locator('.cs-puce'))).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen sur 9 mois : ≈ 1 200 €']);
+  await expect(boiteBleu(page).locator('[data-role="deux-montants-lecture"]')).toHaveCount(0);
+  await capturerZone(page, info, carteDe(page, BLOC.bleu), 'Q65-5-retour-onglet');
 });

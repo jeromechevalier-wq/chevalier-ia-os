@@ -195,20 +195,22 @@ export function totalBudget(chantiers) {
 
 /**
  * Règle de Jérôme du 01/12/2026 « une donnée manquante ne cache jamais une ligne, elle dit pourquoi » (suite de la PR 892) : les textes qui remplacent un « — »
- * muet quand le budget manque, dans le Kanban, la vue Liste et la fenêtre d'un chantier.
+ * muet, dans le Kanban, la vue Liste et la fenêtre d'un chantier. Règle de Jérôme « le même mot partout » (relecture Fable de la PR 894) : un seul texte par cas.
  */
 export const TEXTE_SANS_BUDGET = 'Budget non renseigné';
-export const TEXTE_PART_SANS_BUDGET = 'Pas de budget';
-export const TEXTE_PART_SANS_FACTURE = 'Aucune facture';
-export const TEXTE_PART_INDISPONIBLE = 'Non disponible';
-export const TEXTE_NON_CALCULABLE = 'non calculable (pas de budget)';
+/** La part du budget et le reste quand le chantier n'a pas de budget. */
+export const TEXTE_SANS_BUDGET_CALCUL = 'non calculable sans budget';
+/** Chiffres de la base illisibles, absents ou contradictoires (même texte que les autres écrans : « pas disponible pour l'instant »). */
+export const TEXTE_PAS_DISPONIBLE = 'Pas disponible pour l’instant';
 export const TEXTE_DATES_VIDES = 'Dates non renseignées';
+export const TEXTE_DATE_VIDE = 'Date non renseignée';
+export const TEXTE_CODE_VIDE = 'Code non renseigné';
 
 /**
- * Sous le titre d'une colonne : « 2 chantiers · 12 500,00 € HT », « 1 chantier · sans budget » quand aucun de ses chantiers n'a de budget (règle du 01/12/2026 :
- * plus de « — » muet), « 0 chantier » pour une colonne vide (comme les autres Kanban). Jamais un chiffre écrit à la main.
+ * Sous le titre d'une colonne : « 2 chantiers · 12 500,00 € HT », « 1 chantier · budget non renseigné » quand aucun de ses chantiers n'a de budget (règle du
+ * 01/12/2026 : plus de « — » muet), « 0 chantier » pour une colonne vide (comme les autres Kanban). Jamais un chiffre écrit à la main.
  */
-export const texteTeteColonne = (nombre, total) => `${nombre} chantier${nombre > 1 ? 's' : ''}${nombre === 0 ? '' : ` · ${total === null ? 'sans budget' : `${euros(total)} HT`}`}`;
+export const texteTeteColonne = (nombre, total) => `${nombre} chantier${nombre > 1 ? 's' : ''}${nombre === 0 ? '' : ` · ${total === null ? TEXTE_SANS_BUDGET.toLowerCase() : `${euros(total)} HT`}`}`;
 
 /** Couleur du trait de chaque colonne : une variable CSS existante des jetons, jamais une couleur écrite en dur. */
 export const COULEUR_STATUT_CHANTIER = {
@@ -421,8 +423,8 @@ export const COLONNES_CHIFFRES = ['chantier_id', 'budget_ht', 'budget_renseigne'
 const NIVEAUX = { budget_non_renseigne: 'Budget non renseigné', ok: 'Dans le budget', a_surveiller: 'À surveiller (90 % ou plus)', depasse: 'Budget dépassé' };
 export const libelleNiveau = (n) => NIVEAUX[n] ?? '';
 
-/** Pourcentage du budget consommé : « 42,5 % », ou « — » quand le budget n'est pas renseigné (jamais « 0 % »). */
-export const textePourcentage = (p) => (typeof p === 'number' && Number.isFinite(p) ? `${p.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %` : '—');
+/** Pourcentage du budget consommé : « 42,5 % » ; « Pas disponible pour l'instant » quand la base ne le donne pas (jamais un « — » muet, jamais « 0 % »). */
+export const textePourcentage = (p) => (typeof p === 'number' && Number.isFinite(p) ? `${p.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %` : TEXTE_PAS_DISPONIBLE);
 
 /** Index des chiffres par identifiant de chantier. Une ligne sans identifiant est ignorée. */
 export function indexerChiffres(lignes) {
@@ -433,19 +435,19 @@ export function indexerChiffres(lignes) {
 
 /**
  * Ligne de la fenêtre d'un chantier : les quatre nombres, tels que la base les donne (jamais recalculés ici), ou null s'il n'y en a pas.
- * Règle du 01/12/2026 : sans budget, chaque ligne reste et dit pourquoi (« Budget non renseigné », « non calculable (pas de budget) »), jamais un « — » muet ;
- * jamais « 0 % » non plus.
+ * Règle du 01/12/2026 : sans budget, chaque ligne reste et dit pourquoi (« Budget non renseigné », « non calculable sans budget ») ; un nombre que la base ne
+ * donne pas : « Pas disponible pour l'instant ». Jamais un « — » muet, jamais « 0 % » non plus.
  */
 export function lignesChiffres(ch) {
   if (!ch) return null;
-  const montant = (n) => (typeof n === 'number' ? euros(n) : '—');
+  const montant = (n) => (typeof n === 'number' && Number.isFinite(n) ? euros(n) : TEXTE_PAS_DISPONIBLE);
   const avecBudget = Boolean(ch.budget_renseigne);
   return [
     { id: 'budget', libelle: 'Budget HT', valeur: avecBudget ? montant(ch.budget_ht) : TEXTE_SANS_BUDGET },
     { id: 'accepte', libelle: 'Accepté HT', valeur: montant(ch.accepte_ht) },
     { id: 'attente', libelle: 'En attente HT', valeur: montant(ch.en_attente_ht) },
-    { id: 'reste', libelle: 'Reste HT', valeur: avecBudget ? montant(ch.reste_ht) : TEXTE_NON_CALCULABLE },
-    { id: 'pct', libelle: 'Part du budget', valeur: avecBudget ? textePourcentage(ch.pct_budget_consomme) : TEXTE_NON_CALCULABLE },
+    { id: 'reste', libelle: 'Reste HT', valeur: avecBudget ? montant(ch.reste_ht) : TEXTE_SANS_BUDGET_CALCUL },
+    { id: 'pct', libelle: 'Part du budget', valeur: avecBudget ? textePourcentage(ch.pct_budget_consomme) : TEXTE_SANS_BUDGET_CALCUL },
   ];
 }
 

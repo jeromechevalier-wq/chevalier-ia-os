@@ -6,6 +6,7 @@
 import { coefficientFr, decimalesPrix, estNomDejaPris, eurosPrix, messageReferenceRenommee, normaliserUnite, nomPropre, parUnite, pourcentFr, prixRamene, SEUIL_EGALITE_POURCENT, verifierCoefficient, LIMITES_REFERENCE } from './logique.js'
 import { arrondiSurcout, ecartFort } from '../achatscommun/ecarts.js'
 import { formater } from '../achatscommun/formats-prix.js'
+import { TEXTE_SURCOUT_LECTURE } from '../achatscommun/calcul-surcout.js'
 
 /**
  * Vrai si l'article a déjà un lien (validé ou suggéré par l'IA) dans l'association ouverte.
@@ -331,7 +332,7 @@ export const RAISONS_GROUPE = Object.freeze({
   G4: Object.freeze({ code: 'G4', texte: 'Surcoût sur un an : pas assez de données pour le calculer', court: 'pas assez de données pour le calculer' }),
   G5: Object.freeze({ code: 'G5', texte: 'Surcoût sur un an : 0 €', court: '0 €' }),
   G6: Object.freeze({ code: 'G6', texte: 'pas assez de données pour le calculer (moins cher hors du groupe)', court: 'pas assez de données pour le calculer (moins cher hors du groupe)' }),
-  lecture: Object.freeze({ code: 'lecture', texte: 'Surcoût sur un an : …', court: '…' }),
+  lecture: Object.freeze({ code: 'lecture', texte: TEXTE_SURCOUT_LECTURE, court: '…' }), // même texte que la carte de Prix et hausses (Q65)
 })
 
 /**
