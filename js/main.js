@@ -333,5 +333,7 @@ function afficherRoute(route) {
   }
   const quitter = afficher();
   if (typeof quitter === 'function') session.vue.quitter = quitter;
-  coquille.activer(segs.join('/'));
+  // Un écran qui redirige pendant son affichage (naviguer(…, { remplacer: true }) est synchrone : l'écran d'arrivée est déjà monté et la coque déjà activée sur la nouvelle route)
+  // ne doit pas remettre la coque sur l'ancienne route : sinon l'ancienne adresse d'une vue de l'appli Factures débranchée (pile, tableau, réglages) gardait « mode-appli » (menu caché).
+  if (segments(routeCourante()).join('/') === segs.join('/')) coquille.activer(segs.join('/'));
 }

@@ -72,7 +72,7 @@ describe('A2 menu : un seul bloc « Achats »', () => {
     assert.deepEqual(blocs[0].titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
     assert.deepEqual(blocs[0].sections.map((s) => s.map((e) => e.libelle)), [
       ['Factures à contrôler', 'BL et factures à rapprocher'], ['Hausses de prix', 'Articles à grouper'],
-      ['Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des factures (à décider)', 'Réglages des factures (à décider)'], ['Tableau de bord des achats'],
+      ['Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures'], ['Tableau de bord des achats'], // les deux vues « (à décider) » débranchées le 01/12/2026 (Q62, Q63)
     ]);
     assert.deepEqual(blocs[0].entrees.map((e) => e.chemin), ACHATS.map((id) => ROUTES[id])); // les écrans des modules restent déclarés (routes servies)
   });
@@ -81,7 +81,7 @@ describe('A2 menu : un seul bloc « Achats »', () => {
       achatsfournisseurs: [['achatsfournisseurs/liste']],
       achatschantiers: [['achatschantiers/liste']],
       achatsarticles: [['achatsarticles/liste/suggestions'], ['achatsarticles/liste']],
-      achatsfactures: [['achatsfactures/liste/a-examiner', undefined], ['achatsfactures/liste', 'achatsfactures/tableau', 'achatsfactures/reglages']],
+      achatsfactures: [['achatsfactures/liste/a-examiner', undefined], ['achatsfactures/liste']],
       tableauachats: [['tableauachats/tableau/hausses'], ['tableauachats/tableau']],
     };
     for (const id of ACHATS) {
