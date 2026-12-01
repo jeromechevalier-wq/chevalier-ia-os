@@ -13,6 +13,11 @@ Ces règles viennent de Jérôme (non-développeur). **Portée (décision de Jé
 - **Fenêtre ouverte et bouton plein (22/11/2026)** : le bouton plein (couleur d'accent) compte **un par écran, PLUS un par fenêtre visible** : la fenêtre ouverte a son propre bouton plein, celui de l'écran dessous reste.
 - **Exceptions assumées, écrites sans rediscuter (22/11/2026)** : la croix de retrait d'une adresse e-mail (sans confirmation) ; le bouton de la fenêtre « Préparer l'e-mail » à gauche ; les crayons de modification et « Renommer » (une valeur se corrige plus vite qu'on ne la retire puis la recrée).
 
+## Fournisseurs en lettres, donnée manquante dite, cellules courtes (règles de Jérôme du 01/12/2026, communes à toutes les applis)
+- **Fournisseurs (et autres noms longs) désignés par des lettres A, B, C…** : un cadre « légende » liste chaque fournisseur avec sa lettre, classés par poids (dépense, du plus gros au plus petit) ; les tableaux et les phrases écrivent ensuite la lettre (« moins cher ailleurs : 102 € chez A »). Raison : les vrais noms sont longs et cassent les colonnes.
+- **La donnée manquante est dite, jamais masquée** : une ligne, un chiffre ou une colonne attendus ne disparaissent pas parce qu'une donnée manque ; la ligne reste et dit pourquoi, en peu de mots (« pas assez de données pour le calculer »).
+- **Une cellule de tableau montre au plus 3 lignes**, puis « … » et un « voir tout ». Ce « voir tout » est mesuré après l'affichage (le texte est-il vraiment coupé ?), jamais décidé au nombre de caractères.
+
 ## Texte long : liste et fiche (règle commune à toutes les applis, 27/11/2026)
 Règle validée par Jérôme le 27/11/2026. Elle vaut pour toutes les applis, présentes et futures (Factures, etc.), chez Jérôme et chez les clients.
 - **Dans une LISTE** (panneau latéral, volet, liste d'un écran) : chaque texte (titre et détail) va à la ligne, **2 lignes au plus, puis « … »**. Le texte entier s'affiche **au survol** (infobulle) et **au clic** (la fiche s'ouvre). Jamais de texte coupé sur une seule ligne quand une deuxième ligne le rendrait lisible.

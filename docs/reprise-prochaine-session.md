@@ -1,5 +1,63 @@
 # À faire au début de la prochaine session
 
+## Rapport du matin du 02/12/2026 (« GO NUIT » du 01/12 : surcoût, idée 33, négociation des hausses)
+
+### Sujets de la nuit
+
+| Sujet | PR | État |
+|---|---|---|
+| Écrans du surcoût | 892 | fusionnée |
+| Retrait des 2 vieux menus Factures « à décider » | 893 | fusionnée |
+| Prix et hausses s'affiche avant le calcul ; les Chantiers disent pourquoi une case est vide | 894 | fusionnée |
+| Idée 33 : la base (migration 049) | 895 | fusionnée |
+| Négociation : la base (migration 048) | 896 | fusionnée |
+| Idée 33 : les écrans | 897 | fusionnée |
+| Négociation : écran Négociations, fenêtre de résultat, menu | 898 | fusionnée |
+| Négociation : fiche fournisseur, fiche d'appel, case Dirigeant | 899 | état à lire avec `gh pr view 899 --json state` (ouverte au moment d'écrire ces lignes) |
+| Négociation, partie 2 (bandeau rouge des Factures, « Contester ») | pas de PR | pas faite |
+| Courrier | pas de PR | pas cette nuit (jeudi 04/12) |
+
+### Migrations installées dans l'espace pilote le 01/12/2026
+- 047 à 18 h 23 (sauvegarde 1796145676000) ; 048 et 049 à 23 h 39 (sauvegarde 1796164614052).
+- Vitesses mesurées sur la vraie base (limite 3 s) : `v_negociations` 550 ms, `v_negociations_totaux` 490 ms, `v_hausses_surcout_mois` 309 ms, `v_hausses_surcout_fournisseurs` 547 ms.
+- Les anciennes vues donnent le même résultat avant et après. La somme du surcoût par fournisseur (au dernier prix) est égale au total des cartes de Prix et hausses.
+
+### À FAIRE EN PREMIER : redéployer la porte du serveur
+La porte du serveur (fonctions `basePorte` et `mcp` du projet de l'espace pilote) n'a pas été redéployée depuis le 30/11/2026 à 23 h 31 (révision 00044). Les écrans du surcoût (892), de l'idée 33 et de la négociation lisent les nouvelles vues et écrivent le résultat d'une négociation PAR la porte. Sans redéploiement, ils disent « pas disponible » et ne peuvent pas noter de résultat.
+
+Procédure :
+1. copie propre de `origin/main` (`git archive`) ;
+2. `npm ci --prefix functions` ;
+3. `npx firebase-tools@15.32.0 deploy --only functions --project <projet de l'espace pilote> --non-interactive --force` ;
+4. attendre environ 5 minutes et vérifier qu'une nouvelle révision existe ;
+5. PUIS publier l'hébergement.
+
+**Il faut l'accord de Jérôme** : l'accord de la nuit couvrait l'installation des migrations et une mise en ligne de l'hébergement, pas les fonctions. Aucun workflow GitHub ne publie l'espace pilote.
+
+### Décisions prises seules cette nuit, à valider ou changer
+1. Le retour « à traiter » d'une hausse après la date de fin du prix obtenu est repoussé (écart avec Q23).
+2. Le téléphone des agences n'existe pas dans la base : la fiche d'appel dit « téléphone inconnu ».
+3. Menu replié : « Négociations » est visible avec son nombre jaune, « Tous les articles » est caché à sa place.
+4. La phrase de fin d'une négociation donne le prix avant la négociation, pas le dernier prix (la vue 048 ne l'a pas).
+5. La colonne « Surcoût sur un an » des Fournisseurs compte tous les articles plus chers que le moins cher de leur groupe, en hausse ou non (à confirmer).
+6. Un fournisseur qui a deux articles à lui dans un même groupe peut se comparer à lui-même (comportement hérité de 047, à confirmer).
+7. Un espace sans aucun article rapproché : toute la colonne dit « pas de comparaison ».
+8. La phrase « si une facture arrive plus chère, Factures te le signale » est retirée de la fenêtre de résultat jusqu'à la partie 2.
+9. Le journal du socle garde la note de négociation en entier (décision du 04/10 « on garde tout »).
+10. Une négociation refusée dont la décision est remplacée perd son surcoût (« décision remplacée »).
+11. Le cadre de négociation dans la fiche fournisseur commune n'a pas de dessin validé (fiche étroite).
+12. Le bouton « Préparer l'appel » n'apparaît que si le menu a le Tableau de bord des achats.
+13. Le mot « sep. » reste l'abréviation de septembre sur l'axe des graphiques (le reste de l'application dit « sept. »).
+14. Les mots des Chantiers quand une donnée manque : « Budget non renseigné », « non calculable sans budget », « Pas disponible pour l'instant », « Date non renseignée », « Code non renseigné ».
+15. La sauvegarde du module Achats contient maintenant 7 tables (« Résultats des négociations » en plus) et le menu complet a 25 entrées.
+
+### Autres points
+- Les « À essayer » restent dans le fichier todo de Jérôme, pas ici.
+- **Pas vérifié avec le vrai système** : le rendu des écrans sur les vraies données de l'espace pilote, l'écriture d'un résultat de négociation, l'impression papier de la fiche d'appel.
+- Pas de version téléphone (décision du 01/12) : les écrans n'ont pas été vérifiés sous zoom téléphone.
+
+---
+
 ## Rapport du matin du 30/11/2026 (« GO NUIT » du 29/11 : Achats de l'espace pilote, Articles, Console, Devis 0.2.0)
 
 ### Sujets de la nuit

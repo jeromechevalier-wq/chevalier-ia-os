@@ -1,4 +1,4 @@
--- 047 : « voir le calcul » du surcoût sur un an, en DEUX montants (C12, décisions de Jérôme du 01/12/2026). PLAN : pas encore appliquée.
+-- 047 : « voir le calcul » du surcoût sur un an, en DEUX montants (C12, décisions de Jérôme du 01/12/2026). Installée dans l'espace pilote le 01/12/2026 à 18 h 23.
 -- À installer APRÈS 046 (elle lit v_hausses_cartes de 046 ; refus sinon).
 --
 -- Le besoin : partout où s'affiche le surcoût sur un an (carte de Prix et hausses, fenêtre du groupe des Articles, assistant), on montre DEUX montants
