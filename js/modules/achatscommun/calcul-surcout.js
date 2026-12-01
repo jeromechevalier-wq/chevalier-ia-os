@@ -21,6 +21,9 @@ const MOINS = '\u2212'; // signe moins des étapes
 export const RAISONS_SURCOUT = Object.freeze({
   C1: Object.freeze({ code: 'C1', texte: '0 € (le moins cher)', explication: 'C’est le dernier prix le plus bas du groupe : pas de surcoût.' }),
   C2: Object.freeze({ code: 'C2', texte: '0 € (au prix du moins cher)', explication: 'Même dernier prix que le moins cher, à moins d’un centime près.' }),
+  // C12 (relecture Fable de la PR 892) : un écart réel dont le montant sur un an s'arrondit à 0 € n'est pas « au prix du moins cher » (la phrase au-dessus dit
+  // « 25 % plus cher ») : un texte à part. C2 et C3b restent réservés à l'écart nul.
+  C2b: Object.freeze({ code: 'C2b', texte: 'moins de 1 €', explication: 'Il y a un écart de prix, mais sur un an au même volume il fait moins de 1 €.' }),
   C3: Object.freeze({ code: 'C3', texte: '0 € (le moins cher)', explication: 'C’est le prix moyen le plus bas du groupe : pas de surcoût.' }),
   // Décision prise seul (C12) : le prix moyen égal à celui du moins cher (égalité, ou écart arrondi à 0) suit la règle de C2.
   C3b: Object.freeze({ code: 'C3b', texte: '0 € (au prix du moins cher)', explication: 'Même prix moyen que le moins cher, à moins d’un centime près.' }),
@@ -87,21 +90,21 @@ export function lireCalcul(c) {
 }
 
 /**
- * Pourquoi un montant manque (null si le montant est là et vaut au moins 1 € une fois arrondi). Cas : C1 (le moins cher au dernier prix), C2 (écart arrondi à 0,
- * ou montant arrondi à 0 €), C3 (le moins cher au prix moyen), C3b (même prix moyen que le moins cher), C4 (prix moyen impossible), C5 (pas de ligne de la base).
+ * Pourquoi un montant manque (null si le montant est là et vaut au moins 1 € une fois arrondi). Cas : C1 (le moins cher au dernier prix), C2 (écart nul ou
+ * arrondi à 0), C2b (écart réel, montant arrondi à 0 € : « moins de 1 € », au dernier prix comme au prix moyen), C3 (le moins cher au prix moyen), C3b (même prix moyen que le moins cher), C4 (prix moyen impossible), C5 (pas de ligne de la base).
  */
 export function raisonsSurcout(calcul) {
   const c = calcul && 'surcoutAnMoyen' in calcul ? calcul : lireCalcul(calcul);
   if (!c) return { dernier: null, moyen: RAISONS_SURCOUT.C5 };
   let dernier = null;
   if (c.ecart === null || c.surcoutAn === null) dernier = c.moinsCherId ? RAISONS_SURCOUT.C2 : RAISONS_SURCOUT.C1;
-  else if (arrondiSurcout(c.surcoutAn) === 0) dernier = RAISONS_SURCOUT.C2;
+  else if (arrondiSurcout(c.surcoutAn) === 0) dernier = c.ecart > 0 ? RAISONS_SURCOUT.C2b : RAISONS_SURCOUT.C2;
   let moyen = null;
   if (c.ecartMoyen === null || c.surcoutAnMoyen === null) {
     if (c.prixMoyen === null || c.prixMoyenMoinsCher === null || !c.moinsCherMoyenId) moyen = RAISONS_SURCOUT.C4;
     else if (c.moinsCherMoyenId === c.id) moyen = RAISONS_SURCOUT.C3;
     else moyen = RAISONS_SURCOUT.C3b;
-  } else if (arrondiSurcout(c.surcoutAnMoyen) === 0) moyen = RAISONS_SURCOUT.C3b;
+  } else if (arrondiSurcout(c.surcoutAnMoyen) === 0) moyen = c.ecartMoyen > 0 ? RAISONS_SURCOUT.C2b : RAISONS_SURCOUT.C3b;
   return { dernier, moyen };
 }
 
@@ -229,7 +232,10 @@ export function etapesCalculSurcoutGroupe(calculs, { lettres = new Map() } = {})
       if (mc) moinsChers.add(mc);
       if (c[ecart] !== null && c[champ] !== null) presents.push(c);
       else if (raison?.code === 'C1' || raison?.code === 'C3') moinsChers.add(c.id);
-      else if (raison) { sans.push(c.id); lignes.push({ id: c.id, texte: `${lettreDe(lettres, c.id)} : ${raison.texte}`, raison }); }
+      // Relecture Fable de la PR 892 : seules les vraies données manquantes (C4) vont dans « sans … pas assez de données » ; un article au prix du moins cher
+      // (C2, C3b) garde sa ligne avec sa raison (« 0 € (au prix du moins cher) ») et compte pour 0 €.
+      else if (raison?.code === 'C4') { sans.push(c.id); lignes.push({ id: c.id, texte: `${lettreDe(lettres, c.id)} : ${raison.texte}`, raison }); }
+      else if (raison) lignes.push({ id: c.id, texte: `${lettreDe(lettres, c.id)} : ${raison.texte}`, raison });
     }
     for (const id of moinsChers) if (!presents.some((c) => c.id === id)) lignes.push({ id, texte: `${lettreDe(lettres, id)} est le moins cher : 0${NBSP}€`, raison: null });
     for (const c of presents) lignes.push({ id: c.id, texte: `${lettreDe(lettres, c.id)} : ${eurosCalcul(c[champ])}`, raison: null, montant: c[champ] });

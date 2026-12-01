@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, ecrireDocument, attendreCalme, jour, ouvrirSectionReglages, estTelephone } from './outils.js';
 import { jeuTableauAchats, haussesLigne } from '../fixtures/achats/tableauachats.js';
+import { lettresCommunes, fichesLettresCommunes } from '../fixtures/achats/lettres-communes.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/tableauachats/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -1274,6 +1275,40 @@ test('CS-25-C2 écart au dernier prix arrondi à 0 : « au dernier prix : 0 € 
   await expect(bloc.locator('.cs-raison')).toHaveCount(1);
   await expect(bloc.locator('.cs-etape')).toHaveCount(0);
 });
+test('CS-25-C2b écart réel mais montant arrondi à 0 € : « au dernier prix : moins de 1 € » (jamais « au prix du moins cher » sous « 11 % plus cher »)', async ({ page }) => {
+  await poserBase(page, modesBloc(UN_CALCUL({ ecart_unitaire: 0.002, surcout_periode: 0.3, surcout_an: 0.4 })));
+  await ouvrir(page);
+  await ouvrirBloc(page);
+  expect(await texteDe(boiteBleu(page).locator('.ta-surcout-phrase'))).toBe('Aujourd’hui 11 % plus cher que B (100,00 € contre 90,00 €).');
+  expect(await puces(page)).toEqual(['au dernier prix : moins de 1 €', 'au prix moyen sur 9 mois : ≈ 1 200 €']);
+  await ouvrirBulle(page);
+  expect(await texteDe(boiteBleu(page).locator('[data-role="bloc-dernier"] .cs-bloc-titre'))).toBe('Au dernier prix : moins de 1 €');
+});
+test('CS-29 un filtre retire le moins cher de l’écran (Chantier « Maison Essai » : Vert n’y a rien acheté) : « plus cher que B · Fournisseur Vert », comme dans la bulle', async ({ page }) => {
+  await poserBase(page, modesBloc());
+  await ouvrir(page);
+  await ouvrirBloc(page);
+  await choisirDansFiltre(page, 'chantier', ['Maison Essai']);
+  if (!(await carteDe(page, BLOC.bleu).count())) await panneau(page, 'prix').locator(`tr[data-groupe="ref:${BLOC.ref}"]`).click();
+  await expect(boiteBleu(page)).toBeVisible();
+  await expect(carteDe(page, BLOC.vert)).toHaveCount(0);
+  expect(await texteDe(boiteBleu(page).locator('.ta-surcout-phrase'))).toBe('Aujourd’hui 11 % plus cher que B · Fournisseur Vert (100,00 € contre 90,00 €).');
+});
+test('CS-26 condition d’affichage élargie (décision de Jérôme du 01/12) : Vert, le moins cher au dernier prix mais plus cher au prix moyen, a sa boîte : « 0 € (le moins cher) » puis « ≈ 130 € », avec le ⓘ ; Rouge (plus cher, pas en hausse) ne change pas', async ({ page }, info) => {
+  const vert = CALCUL_BLOC(BLOC.vert, { quantite_periode: 100, montant_periode: 9400, nb_achats_periode: 3, article_moins_cher_id: null, fournisseur_moins_cher: null, prix_dernier: 90,
+    prix_moins_cher: null, ecart_unitaire: null, surcout_periode: null, surcout_an: null, prix_moyen: 94, article_moins_cher_moyen_id: BLOC.rouge, fournisseur_moins_cher_moyen: 'Fournisseur Rouge',
+    prix_moyen_moins_cher: 93, montant_periode_moins_cher_moyen: 8370, quantite_periode_moins_cher_moyen: 90, ecart_unitaire_moyen: 1, surcout_periode_moyen: 100, surcout_an_moyen: 133.33 });
+  await poserBase(page, modesBloc({ lignes: [...CALCULS_BLOC(), vert], detail: DETAIL_BLOC() }));
+  await ouvrir(page);
+  await ouvrirBloc(page);
+  const boite = carteDe(page, BLOC.vert).locator('[data-role="surcout"]');
+  await expect(boite).toBeVisible();
+  await expect(boite.locator('.ta-surcout-phrase')).toHaveCount(0); // pas en hausse au dernier prix : pas de phrase « plus cher que »
+  expect(await textes(boite.locator('.cs-puce'))).toEqual(['au dernier prix : 0 € (le moins cher)', 'au prix moyen sur 9 mois : ≈ 130 €']);
+  await expect(boite.locator('summary.cs-info')).toHaveCount(1);
+  await expect(carteDe(page, BLOC.rouge).locator('[data-role="surcout"]')).toHaveCount(0);
+  await capturerZone(page, info, carteDe(page, BLOC.vert), 'CS-26-moyen-seul');
+});
 test('CS-25-C3 l’article est le moins cher au prix moyen : « au prix moyen sur 9 mois : 0 € (le moins cher) »', async ({ page }) => {
   await poserBase(page, modesBloc(UN_CALCUL({ article_moins_cher_moyen_id: BLOC.bleu, ecart_unitaire_moyen: null, surcout_periode_moyen: null, surcout_an_moyen: null, prix_moyen_moins_cher: 100 })));
   await ouvrir(page);
@@ -1301,5 +1336,21 @@ for (const [cas, calcul] of [['pas installée (base sans 047)', null], ['en pann
     await ouvrirBloc(page);
     expect(await puces(page)).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen : pas disponible pour l’instant']);
     await expect(boiteBleu(page).locator('.cs-info')).toHaveCount(0);
+  });
+}
+
+// Relecture Fable de la PR 892 : le même jeu de données que la fenêtre « Groupe » des Articles (tests/fixtures/achats/lettres-communes.js, test CS-27 de
+// achatsarticles.spec.js) : les lettres sont les mêmes dans les deux écrans, par poids et à dépenses égales.
+for (const cas of ['poids', 'egalite']) {
+  test(`CS-27 lettres communes (${cas}) : Prix et hausses donne les mêmes lettres que la fenêtre « Groupe » sur le même jeu de données`, async ({ page }) => {
+    const jeu = lettresCommunes(jour)[cas];
+    await poserBase(page, { lignesEnPlus: jeu.lignes, evolutionEnPlus: fichesLettresCommunes() });
+    await ouvrir(page);
+    await aller(page, 'prix');
+    await panneau(page, 'prix').locator('[data-action="tout-afficher"]').click();
+    await panneau(page, 'prix').locator('tr[data-groupe="ref:r1"]').click();
+    await graphiquesPrets(page);
+    const lettres = await panneau(page, 'prix').locator('[data-role="detail-groupe"] .ta-prix-carte').evaluateAll((l) => l.map((x) => `${x.dataset.article}:${x.querySelector('[data-role="lettre"]').textContent}`));
+    expect([...lettres].sort((x, y) => x.slice(-1).localeCompare(y.slice(-1)))).toEqual(jeu.attendu);
   });
 }

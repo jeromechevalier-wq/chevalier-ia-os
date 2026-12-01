@@ -506,7 +506,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     // Relecture Fable : lu seulement pour un groupe déjà validé d'au moins 2 articles (sinon la base ne connaît pas le groupe : lecture inutile, la ligne dit G1).
     if (!actif) return;
     if (!lireSurcouts) { cartesBase = null; actualiser(); return; }
-    if (!reference || photo.length < 2 || !photo.every((x) => estLienValide(x, reference.id))) return;
+    // Relecture Fable de la PR 892 : pas de lecture : rien à attendre (jamais « … » qui resterait affiché).
+    if (!reference || photo.length < 2 || !photo.every((x) => estLienValide(x, reference.id))) { cartesBase = null; actualiser(); return; }
     try { const m = await lireSurcouts(ids); if (actif) { cartesBase = m instanceof Map ? m : null; actualiser(); } } catch (e) {
       console.warn('Groupe : surcoût de la base indisponible', e?.code ?? e?.message);
       if (actif) { cartesBase = null; actualiser(); }
@@ -526,12 +527,15 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   function actualiserBoite(c) {
     const { lignes: liste, horsDernier, horsMoyen } = calculsDuGroupe(calculsBase, photo.map((x) => x.article.id));
     const raisonBande = c.surcout?.raison ?? null;
-    const visible = !!c.surcout && liste.length > 0 && (raisonBande === null || raisonBande === 'G5');
+    // Relecture Fable de la PR 892 : pas de ⓘ tant que les lettres ne sont pas connues (prix illisibles) : la boîte écrirait « ( 2 000 € + 840 €) ».
+    const visible = !!c.surcout && liste.length > 0 && (raisonBande === null || raisonBande === 'G5') && lettresGroupe instanceof Map;
     infoGroupe.hidden = !visible;
     if (!visible) { boiteGroupe.open = false; boiteGroupe.hidden = true; cleBoite = ''; return; }
     boiteGroupe.hidden = false;
-    const lettres = lettresGroupe ?? new Map();
-    const cle = JSON.stringify([liste.map((x) => x.article_fournisseur_id), [...lettres].map(([id, l]) => `${id}:${l.lettre}`), c.surcout?.raison ?? null, nom]);
+    const lettres = lettresGroupe;
+    // Le nom du groupe n'entre pas dans la clé (relecture Fable de la PR 892) : taper le nom ne referme pas le détail ouvert ; le titre du détail garde le nom de
+    // l'ouverture de la boîte.
+    const cle = JSON.stringify([liste.map((x) => x.article_fournisseur_id), [...lettres].map(([id, l]) => `${id}:${l.lettre}`), c.surcout?.raison ?? null]);
     if (cle === cleBoite) return;
     cleBoite = cle;
     boiteGroupe.replaceChildren(boiteGroupe.firstChild, contenuBoite(liste, horsDernier, horsMoyen, lettres));
@@ -544,12 +548,16 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const lignesBloc = (b, hors) => (b?.lignes ?? []).filter((l) => dansFenetre.has(l.id))
       .map((l) => (hors.has(l.id) ? { ...l, texte: `${lettreDe(l.id)} : ${RAISONS_GROUPE.G6.texte}` } : l));
     const montant = (b) => (b && b.total !== null ? { exact: b.total, arrondi: b.arrondi } : null);
-    const suite = (b) => {
+    // « sans … pas assez de données » : seulement les vraies données manquantes (C4 de etapesCalculSurcoutGroupe, G6 : moins cher hors du groupe). Un article au
+    // prix du moins cher (C2, C3b) compte 0 € (relecture Fable de la PR 892).
+    const sansDe = (b, hors) => [...new Set([...(b?.sans ?? []), ...[...hors].filter((id) => dansFenetre.has(id)).map(lettreDe)])].sort();
+    const suite = (b, hors) => {
       if (!b || b.total === null) return '';
       const termes = b.lignes.filter((l) => l.montant !== undefined).map((l) => `${lettreDe(l.id)} ${eurosCalcul(l.montant)}`);
-      return `(${termes.join(' + ')}${b.sans.length ? ` ; sans ${b.sans.join(', ')} : pas assez de données` : ''})`;
+      const sans = sansDe(b, hors);
+      return `(${termes.join(' + ')}${sans.length ? ` ; sans ${sans.join(', ')} : pas assez de données` : ''})`;
     };
-    const raisonVide = (b) => (b && b.total === null ? (b.sans.length ? { code: 'G4', texte: RAISONS_GROUPE.G4.court } : RAISONS_SURCOUT.C1) : null);
+    const raisonVide = (b, hors) => (b && b.total === null ? (sansDe(b, hors).length ? { code: 'G4', texte: RAISONS_GROUPE.G4.court } : { code: 'G5', texte: RAISONS_GROUPE.G5.court }) : null);
     const moinsChers = lignesBloc(g.dernier, horsDernier).filter((l) => !l.raison && l.montant === undefined);
     const bloc = (cle, titre, b, hors) => h('section', { class: 'cs-bloc', dataset: { role: `bloc-groupe-${cle}` } }, h('p', { class: 'cs-bloc-titre' }, titre),
       h('ul', { class: 'cs-lignes-groupe' }, lignesBloc(b, hors).map((l) => h('li', { dataset: { article: l.id } }, l.texte))));
@@ -558,12 +566,18 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const nomGroupe = nom.trim() || reference?.nom || '';
     return h('div', { class: 'cs-boite-corps' },
       lignesDeuxMontants({ titre: TITRE_DEUX_MONTANTS_GROUPE, exact: true, montants: { dernier: montant(g.dernier), moyen: montant(g.moyen) }, mois: g.mois,
-        raisons: { dernier: raisonVide(g.dernier), moyen: raisonVide(g.moyen) }, suites: { dernier: suite(g.dernier), moyen: suite(g.moyen) } }),
+        raisons: { dernier: raisonVide(g.dernier, horsDernier), moyen: raisonVide(g.moyen, horsMoyen) }, suites: { dernier: suite(g.dernier, horsDernier), moyen: suite(g.moyen, horsMoyen) } }),
       moinsChers.map((l) => h('p', { class: 'cs-moins-cher', dataset: { role: 'moins-cher-groupe' } }, l.texte)),
       bloc('dernier', 'Au dernier prix', g.dernier, horsDernier),
       bloc('moyen', g.mois !== null ? `Au prix moyen sur ${moisLibelle(g.mois)}` : 'Au prix moyen', g.moyen, horsMoyen),
       h('p', { class: 'cs-phrase', dataset: { role: 'phrase-grise' } }, phraseCalcul(premier)),
-      lireDetail ? detailAchats({ resume: 'Voir les achats →', titre: `Détail du calcul · ${nomGroupe}`, charger: () => lireDetail(ids), calculs: liste, lettres,
+      // G6 (relecture Fable de la PR 892) : les achats d'un article hors d'un calcul n'ont pas de surcoût dans ce calcul (« — ») : le total de la période colle avec le
+      // total sur un an de la boîte, et avec l'export.
+      lireDetail ? detailAchats({ resume: 'Voir les achats →', titre: `Détail du calcul · ${nomGroupe}`, charger: () => lireDetail(ids).then((ls) => ls.map((l) => {
+        const id = String(l.article_fournisseur_id);
+        const sansA = horsDernier.has(id), sansB = horsMoyen.has(id);
+        return sansA || sansB ? { ...l, ...(sansA ? { ecart_unitaire: null, surcout_ligne: null } : {}), ...(sansB ? { ecart_unitaire_moyen: null, surcout_ligne_moyen: null } : {}) } : l;
+      })), calculs: liste, lettres,
         articles: new Map(photo.map((x) => [x.article.id, x.article.designation])), groupe: true, libelle: nomGroupe, jour: fenetrePeriode().au }) : null);
   }
   /** Chiffres de chaque article sur la période de l'espace (plan C8 : 12 ou 24 mois ; ceux de « Prix et hausses »), ordre des articles (dépense décroissante ; à égalité, l'ordre d'ouverture) et courbes. */

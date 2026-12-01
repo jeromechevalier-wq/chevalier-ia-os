@@ -88,8 +88,10 @@ describe('C12 : le calcul du surcoût en deux montants (logique partagée)', () 
     const c2 = etapesCalculSurcout(ligneCalcul({ ecart_unitaire: null, surcout_periode: null, surcout_an: null }));
     assert.deepEqual(c2.blocs.map((b) => [b.cle, b.titre, b.etapes.length]), [['dernier', 'Au dernier prix : 0 € (au prix du moins cher)', 1], ['moyen', fr('Au prix moyen sur 9 mois : ≈ 1_200 €'), 3]]);
     assert.equal(c2.blocs[0].etapes[0], RAISONS_SURCOUT.C2.explication);
-    // C2 aussi quand le montant s'arrondit à 0 €.
-    assert.equal(raisonsSurcout(ligneCalcul({ surcout_an: '0.4' })).dernier, RAISONS_SURCOUT.C2);
+    // Relecture Fable de la PR 892 : un écart réel dont le montant s'arrondit à 0 € : « moins de 1 € » (C2b), au dernier prix comme au prix moyen ; C2 reste à l'écart nul.
+    assert.equal(raisonsSurcout(ligneCalcul({ surcout_an: '0.4' })).dernier, RAISONS_SURCOUT.C2b);
+    assert.equal(raisonsSurcout(ligneCalcul({ surcout_an_moyen: '0.3' })).moyen, RAISONS_SURCOUT.C2b);
+    assert.equal(RAISONS_SURCOUT.C2b.texte, 'moins de 1 €');
     // C1 : aucun moins cher au dernier prix (c'est lui) ; C3 : il est le moins cher au prix moyen.
     const c1c3 = ligneCalcul({ article_moins_cher_id: null, fournisseur_moins_cher: null, prix_moins_cher: null, ecart_unitaire: null, surcout_periode: null, surcout_an: null,
       article_moins_cher_moyen_id: BLEU, ecart_unitaire_moyen: null, surcout_periode_moyen: null, surcout_an_moyen: null });
@@ -161,6 +163,14 @@ describe('C12 : le calcul du surcoût en deux montants (logique partagée)', () 
     const sans = etapesCalculSurcoutGroupe([ligneCalcul(), rouge({ prix_moyen: null, ecart_unitaire_moyen: null, surcout_periode_moyen: null, surcout_an_moyen: null })], { lettres: LETTRES });
     assert.equal(sans.moyen.detail, fr('1_200 € = A 1_200 € (sans C : pas assez de données)'));
     assert.ok(sans.moyen.lignes.some((l) => l.texte === 'C : pas assez de données pour le calculer (quantités manquantes)'));
+    // Relecture Fable de la PR 892 : un article au prix du moins cher (C2, C3b) n'est PAS « sans … pas assez de données » : sa ligne dit sa raison, il compte 0 €.
+    const egal = etapesCalculSurcoutGroupe([ligneCalcul(), rouge({ ecart_unitaire: null, surcout_periode: null, surcout_an: null, ecart_unitaire_moyen: null, surcout_periode_moyen: null, surcout_an_moyen: null })], { lettres: LETTRES });
+    assert.equal(egal.dernier.detail, fr('2_000 € = A 2_000 €'));
+    assert.deepEqual([egal.dernier.sans, egal.moyen.sans], [[], []]);
+    assert.ok(egal.moyen.lignes.some((l) => l.texte === 'C : 0 € (au prix du moins cher)'));
+    // Seul article plus cher et au prix du moins cher : pas de total, rien dans « sans » (l'écran dit « 0 € »).
+    const seul = etapesCalculSurcoutGroupe([rouge({ ecart_unitaire: null, surcout_periode: null, surcout_an: null })], { lettres: LETTRES });
+    assert.deepEqual([seul.dernier.total, seul.dernier.sans], [null, []]);
     // Aucun montant : pas de total, les lignes restent.
     assert.equal(etapesCalculSurcoutGroupe([], { lettres: LETTRES }).dernier.total, null);
   });

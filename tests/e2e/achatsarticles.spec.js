@@ -8,6 +8,7 @@
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { test, expect, connecter, ecrireDocument, ouvrirSectionReglages, estTelephone, jour } from './outils.js';
+import { lettresCommunes } from '../fixtures/achats/lettres-communes.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsarticles/', import.meta.url));
 async function capturer(page, info, nom) { await page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' }); }
@@ -2377,6 +2378,18 @@ test('CS-22 CS-25-G7 clic sur ⓘ : boîte jaune « 2 840 € (A 2 000 € + C 8
   await expect(boite.locator('.cs-boite-corps')).toBeHidden();
 });
 
+// Relecture Fable de la PR 892 : même jeu de données que CS-27 de tableauachats.spec.js : mêmes lettres dans les deux écrans, par poids et à dépenses égales.
+for (const cas of ['poids', 'egalite']) {
+  test(`CS-27 lettres communes (${cas}) : la fenêtre « Groupe » donne les mêmes lettres que Prix et hausses sur le même jeu de données`, async ({ page }) => {
+    const jeu = lettresCommunes(jour)[cas];
+    await ouvrirEcran(page, { tables: { ...DONNEES_COURBE(), v_td_prix_lignes: jeu.lignes } });
+    await ouvrirGroupe(page);
+    await courbePrete(page);
+    const lettres = await fenetre(page).locator('.dg-lignes > li').evaluateAll((l) => l.map((x) => `${x.dataset.article}:${x.querySelector('[data-role="lettre"]').textContent}`));
+    expect(lettres).toEqual(jeu.attendu); // les cartes sont rangées par lettre
+  });
+}
+
 test('CS-24 dans la fenêtre, la lettre et la couleur suivent le poids (A = la plus grosse dépense, couleur du rang 0, comme dans Prix et hausses), dès que les prix sont lus', async ({ page }) => {
   await ouvrirC12(page);
   const lettres = await fenetre(page).locator('.dg-lignes > li').evaluateAll((l) => l.map((x) => `${x.dataset.article}:${x.querySelector('[data-role="lettre"]').textContent}:${x.querySelector('.cg-pastille').style.background}`));
@@ -2400,11 +2413,13 @@ test('CS-25-G1 case décochée ou coefficient changé : « Surcoût sur un an : 
 });
 test('CS-25-G2 le moins cher de la base n’est pas celui de la bande : « … (prix pas encore à jour) », sans ⓘ', async ({ page }) => {
   await ouvrirC12(page, { cartes: { a8: { article_moins_cher_id: 'a1' } } });
+  await expect.poll(() => lecturesDe(page, 'v_hausses_calcul_surcout')).toBe(1); // la lecture de 047 a eu lieu : le ⓘ caché n'est pas un ⓘ pas encore affiché
   await expect(texteSurcout(page)).toHaveText('Surcoût sur un an : pas assez de données pour le calculer (prix pas encore à jour)');
   await expect(infoGroupe(page)).toBeHidden();
 });
 test('CS-25-G3 la base calcule sur une autre période : « … (période différente) », sans ⓘ', async ({ page }) => {
   await ouvrirC12(page, { cartes: { a8: { periode_mois: 24 } } });
+  await expect.poll(() => lecturesDe(page, 'v_hausses_calcul_surcout')).toBe(1);
   await expect(texteSurcout(page)).toHaveText('Surcoût sur un an : pas assez de données pour le calculer (période différente)');
   await expect(infoGroupe(page)).toBeHidden();
 });
@@ -2425,6 +2440,36 @@ test('CS-25-G4 lecture du surcoût de la base en échec : même texte, sans ⓘ'
 test('CS-25-G5 total de la base arrondi à 0 € : « Surcoût sur un an : 0 € »', async ({ page }) => {
   await ouvrirC12(page, { cartes: { a1: { surcout_an: 0 }, a8: { surcout_an: 0 } } });
   await expect(texteSurcout(page)).toHaveText('Surcoût sur un an : 0 €');
+  // Le ⓘ reste (la base a des chiffres à expliquer) ; la boîte est fermée jusqu'au clic.
+  await expect(infoGroupe(page)).toBeVisible();
+  await expect(boiteGroupe(page).locator('.cs-boite-corps')).toBeHidden();
+  await infoGroupe(page).click();
+  await expect(boiteGroupe(page).locator('.cs-boite-corps')).toBeVisible();
+});
+test('CS-25-C2 groupe : un article au prix du moins cher compte 0 € (jamais « sans … pas assez de données ») ; seul plus cher, la boîte dit « 0 € »', async ({ page }) => {
+  const egal = { ecart_unitaire: null, surcout_periode: null, surcout_an: null };
+  await ouvrirC12(page, { cartes: { a8: { surcout_an: 0 } }, calculs: { a8: egal } });
+  await infoGroupe(page).click();
+  const boite = boiteGroupe(page);
+  expect(await textesDe(boite.locator('[data-role="puce-dernier"]'))).toEqual(['au dernier prix : 2 000 € (A 2 000 €)']);
+  expect(await textesDe(boite.locator('[data-role="bloc-groupe-dernier"] li'))).toEqual(['A : 2 000 €', 'B est le moins cher : 0 €', 'C : 0 € (au prix du moins cher)']);
+  await page.locator('[data-action="assoc-retour"]').click();
+  await expect(fenetre(page)).toHaveCount(0);
+});
+test('CS-25-C2 groupe : les deux plus chers sont au prix du moins cher : « au dernier prix : 0 € », pas « pas assez de données »', async ({ page }) => {
+  const egal = { ecart_unitaire: null, surcout_periode: null, surcout_an: null };
+  await ouvrirC12(page, { cartes: { a1: { surcout_an: 0 }, a8: { surcout_an: 0 } }, calculs: { a1: egal, a8: egal } });
+  await expect(texteSurcout(page)).toHaveText('Surcoût sur un an : 0 €');
+  await infoGroupe(page).click();
+  expect(await textesDe(boiteGroupe(page).locator('[data-role="puce-dernier"]'))).toEqual(['au dernier prix : 0 €']);
+});
+test('CS-28 les prix ne se lisent pas : pas de ⓘ (les lettres sont inconnues : jamais « ( 2 000 € + 840 €) »)', async ({ page }) => {
+  await ouvrirEcran(page, { tables: tablesC12(), pannes: ['v_td_prix_lignes'] });
+  await ouvrirGroupe(page);
+  await expect.poll(() => lecturesDe(page, 'v_td_prix_lignes')).toBeGreaterThan(0);
+  await page.waitForTimeout(800);
+  await expect(infoGroupe(page)).toBeHidden();
+  await expect(fenetre(page)).not.toContainText('( 2');
 });
 test('CS-25-G6 le moins cher au prix moyen d’un article est hors du groupe : sa ligne reste avec la raison, le total dit « sans C »', async ({ page }) => {
   await ouvrirC12(page, { calculs: { a8: { article_moins_cher_moyen_id: 'a9', fournisseur_moins_cher_moyen: 'Ailleurs' } } });
@@ -2432,6 +2477,13 @@ test('CS-25-G6 le moins cher au prix moyen d’un article est hors du groupe : s
   const boite = boiteGroupe(page);
   expect(await textesDe(boite.locator('[data-role="bloc-groupe-moyen"] li'))).toEqual(['A : 1 200 €', 'B est le moins cher : 0 €', 'C : pas assez de données pour le calculer (moins cher hors du groupe)']);
   expect(await textesDe(boite.locator('[data-role="puce-moyen"]'))).toEqual(['au prix moyen sur 9 mois : 1 200 € (A 1 200 € ; sans C : pas assez de données)']);
+  // Le détail ne compte pas les achats de C au prix moyen (« — ») : total de la période 900 € (3 × 300), qui donne bien 1 200 € sur un an (× 12 ÷ 9).
+  await boite.locator('[data-role="voir-achats"] > summary').click();
+  const detail = boite.locator('[data-role="detail-calcul"]');
+  await expect(detail.locator('[data-role="detail-table"] tbody tr')).toHaveCount(5);
+  expect(await textesDe(detail.locator('[data-role="surcout-ligne-moyen"]'))).toEqual(['300 €', '300 €', '300 €', '—', '—']);
+  expect(await texteUn(detail.locator('[data-role="total-moyen"]'))).toBe('900 €');
+  expect(await texteUn(detail.locator('[data-role="total-dernier"]'))).toBe('2 130 €'); // au dernier prix, C compte (son moins cher est dans le groupe)
 });
 test('CS-25 la vue de calcul (047) ne répond pas : la bande garde « ≈ 2 800 € », sans ⓘ, rien d’autre ne change', async ({ page }) => {
   await ouvrirEcran(page, { tables: tablesC12(), pannes: ['v_hausses_calcul_surcout'] });

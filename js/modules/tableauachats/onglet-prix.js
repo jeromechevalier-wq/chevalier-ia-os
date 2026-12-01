@@ -106,6 +106,8 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
   const membres = g.sansGroupe ? g.articles : (donnees.attributs ?? []).filter((x) => x.rapproche && `ref:${x.article_reference_id}` === g.cle);
   const pourLettres = [...membres, ...g.articles.filter((a) => !membres.some((m) => m.article_fournisseur_id === a.article_fournisseur_id))]
     .map((a) => ({ article_fournisseur_id: a.article_fournisseur_id, fournisseur: a.fournisseur, horsGroupe: !g.sansGroupe && a.origine_rapprochement !== 'valide' }));
+  // Relecture Fable de la PR 892 : la fenêtre « Groupe » des Articles fait le même calcul sur les lignes qu'elle lit pour le groupe seul. Si la lecture des lignes de
+  // cet onglet atteint son plafond (20 pages, l'écran le dit), les dépenses ici peuvent être incomplètes et une lettre peut alors différer entre les deux écrans.
   const lettres = lettresDuGroupe(pourLettres, donnees.lignes, fenetre);
   const lettreDe = new Map([...lettres].map(([id, l]) => [id, l.lettre]));
   const rangDe = (id, i) => lettres.get(id)?.rang ?? i;
@@ -125,10 +127,22 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
   // C12 (PR 2, dessin validé le 01/12, diapo 1) : sous la 1re phrase, le surcoût en DEUX montants (au dernier prix d'abord, puis au prix moyen) et un seul ⓘ.
   // La boîte reste un <div> (un <p> ne peut contenir ni les puces ni un <details>) ; même classe, même style. Condition d'affichage inchangée (article en hausse).
   const surcout = (a) => {
-    if (etatDe(a.article_fournisseur_id)?.en_hausse !== true) return null;
+    // Condition d'affichage élargie (décision de Jérôme du 01/12, point 6 de la relecture Fable de la PR 892) : la boîte s'affiche aussi pour un article qui n'a de
+    // surcoût qu'au prix moyen (rien au dernier prix, au moins 1 € au prix moyen), même s'il n'est pas en hausse. Les autres cartes ne changent pas.
+    const calc = lireCalcul(donnees.calculs?.get(String(a.article_fournisseur_id)) ?? null);
+    const m = calc ? montantsSurcout(calc) : null;
+    const moyenSeul = !!m && !(m.dernier?.arrondi > 0) && m.moyen?.arrondi > 0;
+    const enHausse = etatDe(a.article_fournisseur_id)?.en_hausse === true;
+    if (!enHausse && !moyenSeul) return null;
     const c = donnees.cartes?.get(a.article_fournisseur_id) ?? null;
-    const p = phraseSurcout(c, { lettre: c?.article_moins_cher_id ? lettreDe.get(c.article_moins_cher_id) ?? '' : '', fournisseurCarte: a.fournisseur, premiereSeule: true });
-    return p ? h('div', { class: 'ta-surcout', dataset: { role: 'surcout' } }, h('span', { class: 'ta-surcout-phrase' }, p), deuxMontants(a, c)) : null;
+    // Relecture Fable de la PR 892 : un filtre (Fournisseur, Chantier, Période) peut retirer le moins cher de l'écran ; « plus cher que B » parlerait alors d'une carte
+    // absente : on écrit « B · <fournisseur> », comme dans la bulle.
+    const mc = c?.article_moins_cher_id ?? null;
+    const visible = mc && g.articles.some((x) => x.article_fournisseur_id === mc);
+    const lettre = !mc ? '' : visible ? lettreDe.get(mc) ?? '' : nomDe(mc, c.fournisseur_moins_cher);
+    const p = enHausse ? phraseSurcout(c, { lettre, fournisseurCarte: a.fournisseur, premiereSeule: true }) : null;
+    if (!p && !moyenSeul) return null;
+    return h('div', { class: 'ta-surcout', dataset: { role: 'surcout' } }, p ? h('span', { class: 'ta-surcout-phrase' }, p) : null, deuxMontants(a, c));
   };
   /** « A · Fournisseur Bleu » : le nom d'un article dans la bulle et le titre du détail (la lettre de la règle commune, puis le fournisseur). */
   const nomDe = (id, fournisseur) => [lettreDe.get(id), fournisseur].filter(Boolean).join(' · ');
@@ -139,7 +153,9 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
     if (!donnees.calculs) {
       const exact = Number.isFinite(c?.surcout_an) ? c.surcout_an : null;
       const dernier = exact !== null && arrondiSurcout(exact) > 0 ? { exact, arrondi: arrondiSurcout(exact) } : null;
-      return lignesDeuxMontants({ montants: { dernier, moyen: null }, raisons: { dernier: dernier ? null : RAISONS_SURCOUT.C2, moyen: RAISONS_SURCOUT.C5 } });
+      // Un écart réel dont le montant s'arrondit à 0 € : « moins de 1 € » (C2b), jamais « au prix du moins cher » (relecture Fable de la PR 892).
+      const raison = dernier ? null : exact !== null && exact > 0 ? RAISONS_SURCOUT.C2b : RAISONS_SURCOUT.C2;
+      return lignesDeuxMontants({ montants: { dernier, moyen: null }, raisons: { dernier: raison, moyen: RAISONS_SURCOUT.C5 } });
     }
     const brut = donnees.calculs.get(String(id)) ?? null;
     const calc = lireCalcul(brut);

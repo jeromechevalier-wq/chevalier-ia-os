@@ -68,7 +68,6 @@
 .cs-calcul > summary::-webkit-details-marker { display: none; }
 .cs-info { display: inline-flex; align-items: center; justify-content: center; inline-size: 20px; block-size: 20px; border: 1.5px solid var(--attention); border-radius: 50%;
   color: var(--attention); font-size: var(--fs-petit); font-weight: var(--poids-moyen); line-height: 1; cursor: pointer; vertical-align: middle; position: relative; }
-.cs-info::after { content: ''; position: absolute; inset: -12px; } /* zone de clic de 44 px */
 .cs-info:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
 .cs-calcul[open] > .cs-info { background: color-mix(in srgb, var(--attention) 22%, transparent); }
 .cs-bulle { display: block; margin-block-start: var(--esp-4); padding: var(--esp-6); border: 1px solid var(--attention); border-radius: var(--rayon); background: var(--panneau);
