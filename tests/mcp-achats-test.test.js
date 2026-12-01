@@ -34,7 +34,7 @@ describe('A64 : factures de test par l’assistant', () => {
 
   test('A64-11 deux outils d’écriture, profils d’écriture, noms distincts des outils du mode test des fiches', () => {
     const noms = OUTILS_ACHATS.map((o) => o.nom);
-    assert.equal(OUTILS_ACHATS.length, 14); // + 043 : lister_hausses_achat et decider_hausse_achat
+    assert.equal(OUTILS_ACHATS.length, 16); // + 043 : lister_hausses_achat et decider_hausse_achat ; + 048 : lister_negociations_achat et noter_resultat_negociation_achat
     for (const o of [marquer_test_facture_achat, demarquer_test_facture_achat]) {
       assert.ok(noms.includes(o.nom));
       assert.deepEqual(o.profils, [...PROFILS_ECRITURE_ACHATS]);

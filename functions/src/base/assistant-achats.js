@@ -28,6 +28,7 @@ import { creerServiceAchatsBase, VOIES_ASSISTANT } from './achats-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from '../../partage/achats-pastilles.js';
 import { COLONNES_CALCUL_SURCOUT, RAISONS_SURCOUT, raisonsHorsCalcul, lireCalcul, raisonsSurcout, etapesCalculSurcout } from '../../partage/achats-calcul-surcout.js';
+import { ETATS_NEGOCIATION, ETATS_EN_COURS, libelleEtat, raisonEnJeu } from '../../partage/achats-negociations.js';
 import { verifierContenu, TAILLE_MAX_OCTETS, TAILLE_MIN_OCTETS, DELAI_MS, MESSAGE_INCERTAIN, MESSAGES as MESSAGES_UPLOAD, erreurDoublon, issueAjout, MESSAGE_DEJA_CONNUE } from '../../partage/achats-upload.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
@@ -135,6 +136,18 @@ export const COLONNES_HAUSSES_CARTES = Object.freeze(['article_fournisseur_id', 
  * (js/modules/achatscommun/calcul-surcout.js, copié dans functions/partage/). Sans la vue (047 pas posée) : la réponse d'avant, sans erreur.
  */
 export const VUE_CALCUL_SURCOUT = 'v_hausses_calcul_surcout';
+/**
+ * 048 (négociation des hausses, partie 1) : les négociations (une ligne par décision « À négocier ») et leurs totaux. Mêmes colonnes et mêmes mots que l'écran
+ * (js/modules/achatscommun/negociations-donnees.js et negociations.js, ce dernier copié dans functions/partage/). Sans la vue (048 pas posée) : un message.
+ */
+export const VUE_NEGOCIATIONS = 'v_negociations';
+export const VUE_NEGOCIATIONS_TOTAUX = 'v_negociations_totaux';
+export const COLONNES_NEGOCIATIONS = Object.freeze(['decision_id', 'article_fournisseur_id', 'fournisseur', 'designation', 'unite_prix', 'etat', 'terminee_sans_resultat', 'fin_le',
+  'depuis', 'en_retard', 'prix_avant', 'date_avant', 'prix_moyen_avant', 'mois_couverts_avant', 'prix_obtenu', 'date_fin', 'note', 'quantite_periode', 'mois_couverts',
+  'en_jeu_an', 'en_jeu_an_moyen', 'genre_en_jeu']);
+export const COLONNES_NEGOCIATIONS_TOTAUX = Object.freeze(['total', 'nb_a_negocier', 'nb_negociees', 'economies_an', 'economies_an_moyen']);
+export const FILTRES_NEGOCIATIONS = Object.freeze(['en_cours', ...ETATS_NEGOCIATION, 'toutes']);
+export const MESSAGE_NEGOCIATIONS_ABSENTES = 'Les négociations ne sont pas encore installées dans la base de cette maison.';
 async function lireTests(lire, ids) {
   const propres = [...new Set(ids.filter((id) => UUID.test(String(id ?? ''))))];
   if (!propres.length || typeof lire.aColonne !== 'function' || !lire.aColonne(VUE_FACTURES_TEST, 'facture_id')) return new Set();
@@ -801,5 +814,50 @@ export function creerAssistantAchats({
     return { ok: true, articleFournisseurId, decision, ...(r.decision_id ? { decisionId: r.decision_id } : {}) };
   }
 
-  return { droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse };
+  /**
+   * 048 : les négociations des hausses (v_negociations) et les totaux de l'espace (ligne totale de v_negociations_totaux). `filtre` : en_cours (défaut :
+   * à négocier et négociée), a_negocier, negociee, terminee, refusee, toutes ; `fournisseur` : un texte que le nom contient (jokers tapés gardés littéraux).
+   * Tri : ce qui est le plus en jeu d'abord (au dernier prix), puis la décision. Les fournisseurs sont NOMMÉS (pas de lettre). Sans la migration 048 : liste vide et un message.
+   */
+  async function listerNegociations({ email, filtre = 'en_cours', fournisseur = null, limite = LIMITE_LISTE_DEFAUT }) {
+    const e = await controler(email, 'lire');
+    const n = Number.isInteger(limite) ? Math.min(Math.max(limite, 1), LIMITE_LISTE_MAX) : LIMITE_LISTE_DEFAUT;
+    if (!FILTRES_NEGOCIATIONS.includes(filtre)) throw new ErreurAchats('Filtre inconnu : en_cours, a_negocier, negociee, terminee, refusee ou toutes.', 'filtre_inconnu');
+    const cherche = typeof fournisseur === 'string' && fournisseur.trim() ? fournisseur.trim().slice(0, 200) : null;
+    return transaction(e, true, 'lister_negociations', async (lire) => {
+      if (!lire.aColonne(VUE_NEGOCIATIONS, 'etat')) return { negociations: [], total: 0, incomplet: false, message: MESSAGE_NEGOCIATIONS_ABSENTES };
+      const filtres = [];
+      if (filtre === 'en_cours') filtres.push(['etat', `in.(${ETATS_EN_COURS.join(',')})`]);
+      else if (filtre !== 'toutes') filtres.push(['etat', `eq.${filtre}`]);
+      if (cherche) filtres.push(['fournisseur', motifContient(cherche)]);
+      const r = await lire(VUE_NEGOCIATIONS, { colonnes: COLONNES_NEGOCIATIONS, filtres, tri: ['en_jeu_an.desc.nullslast', 'decision_id'], limite: n, compter: true });
+      const nombre = (v) => (v === null || v === undefined ? null : Number(v));
+      const negociations = r.lignes.map((x) => ({
+        decisionId: x.decision_id, articleFournisseurId: x.article_fournisseur_id, fournisseur: x.fournisseur ?? null, designation: x.designation ?? null,
+        unite: x.unite_prix ?? null, etat: x.etat, libelleEtat: libelleEtat(x.etat), depuis: x.depuis ?? null, enRetard: x.en_retard === true,
+        prixAvant: nombre(x.prix_avant), dateAvant: x.date_avant ?? null, prixMoyenAvant: nombre(x.prix_moyen_avant), moisCouvertsAvant: nombre(x.mois_couverts_avant),
+        prixObtenu: nombre(x.prix_obtenu), dateFin: x.date_fin ?? null, note: x.note ?? null,
+        enJeuAn: nombre(x.en_jeu_an), enJeuAnMoyen: nombre(x.en_jeu_an_moyen), genreEnJeu: x.genre_en_jeu ?? null,
+        ...(raisonEnJeu(x) ? { raisonEnJeu: raisonEnJeu(x) } : {}), ...(raisonEnJeu(x, true) ? { raisonEnJeuMoyen: raisonEnJeu(x, true) } : {}),
+      }));
+      const t = lire.aColonne(VUE_NEGOCIATIONS_TOTAUX, 'total')
+        ? (await lire(VUE_NEGOCIATIONS_TOTAUX, { colonnes: COLONNES_NEGOCIATIONS_TOTAUX, filtres: [['total', 'is.true']], tri: ['total'], limite: 1 })).lignes[0] ?? null
+        : null;
+      const totaux = t ? { economiesAn: nombre(t.economies_an), economiesAnMoyen: nombre(t.economies_an_moyen), nbNegociees: nombre(t.nb_negociees), nbANegocier: nombre(t.nb_a_negocier) } : null;
+      const total = r.total ?? negociations.length;
+      return { negociations, total, incomplet: total > negociations.length, totaux, message: `${total} négociation(s) pour ce filtre.`, avertissement: AVERTISSEMENT };
+    });
+  }
+
+  /** 048 : noter le résultat d'une négociation par le service des Achats (voie de l'assistant). La base copie les prix d'avant et garde l'historique. */
+  async function noterResultatNegociation({ email, decisionId, resultat, prixObtenu = null, dateFin = null, note = null, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    const demande = { action: 'noter_resultat_decision', decision_id: decisionId, resultat,
+      ...(prixObtenu !== null && prixObtenu !== undefined ? { prix_obtenu: prixObtenu } : {}), ...(dateFin ? { date_fin: dateFin } : {}),
+      ...(typeof note === 'string' && note.trim() ? { note } : {}) };
+    const r = await geste(e, voie, reserver, demande, 'noter_resultat_decision');
+    return { ok: true, decisionId, resultat, ...(r.resultat_id ? { resultatId: r.resultat_id } : {}) };
+  }
+
+  return { droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerNegociations, noterResultatNegociation };
 }

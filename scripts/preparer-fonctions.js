@@ -160,15 +160,17 @@ function importsDuFichier(texte) {
   if (/\bimport\s*\(\s*[^'"`\s]/.test(String(texte))) vus.add('?');
   return [...vus].sort();
 }
-const COPIES_COMMUN = [['calcul-surcout.js', 'achats-calcul-surcout.js'], ['formats-prix.js', 'achats-formats-prix.js'], ['ecarts.js', 'achats-ecarts.js']];
+// 048 (négociation des hausses) : negociations.js, les mots des négociations pour l'assistant (fichier pur, aucun import).
+const COPIES_COMMUN = [['calcul-surcout.js', 'achats-calcul-surcout.js'], ['formats-prix.js', 'achats-formats-prix.js'], ['ecarts.js', 'achats-ecarts.js'],
+  ['negociations.js', 'achats-negociations.js']];
 for (const [source, copie] of COPIES_COMMUN) {
   const texte = readFileSync(join(dossierCommun, source), 'utf8');
   // Tous les imports (une ou plusieurs lignes, export … from, import()) : calcul-surcout.js n'importe que ses deux voisins, les deux autres rien.
   const permis = source === 'calcul-surcout.js' ? ['./ecarts.js', './formats-prix.js'] : [];
-  if (importsDuFichier(texte).some((chemin) => !permis.includes(chemin))) throw new Error(`js/modules/achatscommun/${source} : import inattendu (calcul-surcout.js n'importe que formats-prix.js et ecarts.js ; ces deux-là n'importent rien)`);
+  if (importsDuFichier(texte).some((chemin) => !permis.includes(chemin))) throw new Error(`js/modules/achatscommun/${source} : import inattendu (calcul-surcout.js n'importe que formats-prix.js et ecarts.js ; les autres n'importent rien)`);
   writeFileSync(join(destination, copie), texte.replaceAll("from './formats-prix.js'", "from './achats-formats-prix.js'").replaceAll("from './ecarts.js'", "from './achats-ecarts.js'"));
 }
-console.log('functions/partage/achats-calcul-surcout.js, achats-formats-prix.js et achats-ecarts.js mis à jour (copies de js/modules/achatscommun/, imports réécrits)');
+console.log('functions/partage/achats-calcul-surcout.js, achats-formats-prix.js, achats-ecarts.js et achats-negociations.js mis à jour (copies de js/modules/achatscommun/, imports réécrits)');
 
 // Le même serveur tourne aussi sur la plateforme clients (projet chevalier-ia-app, codebase « plateforme ») : on y copie le code du serveur tel quel, à côté de ses fonctions.
 // Le déploiement n'envoie que le dossier functions-plateforme/ ; les imports relatifs (../../partage/…) restent valables dans la copie. Dossier ignoré par git.

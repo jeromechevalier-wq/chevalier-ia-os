@@ -82,6 +82,10 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 047 (C12, 01/12/2026) : « ⓘ voir le calcul » du surcoût en deux montants : les chiffres par article (carte, bulle, fenêtre du groupe) et les achats un par un
   // (« Voir les achats », lus seulement au clic). Lues par achatscommun/calcul-surcout-donnees.js.
   'v_hausses_calcul_surcout', 'v_hausses_surcout_lignes',
+  // 048 (négociation des hausses, partie 1, 01/12/2026) : l'état de chaque négociation et les économies sur un an (écran Négociations, carte de Prix et hausses),
+  // le compteur du menu (v_negociations_a_traiter : il ne lit que les deux tables), les totaux par fournisseur et de tout l'espace, et l'historique des résultats
+  // (sauvegarde du module). La table resultats_decisions n'est JAMAIS lue en direct. Lues par achatscommun/negociations-donnees.js.
+  'v_negociations', 'v_negociations_a_traiter', 'v_negociations_totaux', 'v_resultats_decisions',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -96,7 +100,9 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // 044 : la période de l'espace (l'assistant la dit, ne la règle pas) et le surcoût par rapport au moins cher du groupe.
   'v_reglages_achats', 'v_hausses_cartes',
   // 047 (C12) : les chiffres des deux montants et leurs étapes (lister_hausses_achat). PAS les achats un par un (v_hausses_surcout_lignes : décision Q4, pas d'outil).
-  'v_hausses_calcul_surcout']);
+  'v_hausses_calcul_surcout',
+  // 048 (négociation des hausses) : les négociations et leurs totaux (lister_negociations_achat). Pas l'historique complet ni le compteur.
+  'v_negociations', 'v_negociations_totaux']);
 /** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
 export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */
@@ -117,6 +123,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'marquer_sans_equivalent', // A75 (035) : « Sans équivalent », geste d'une personne
   'oublier_refus_suggestion', // 040 : « Oublier ce refus », geste d'une personne
   'decider_hausse', // 043 : décider d'une hausse de prix (Acceptée ou À négocier), geste d'une personne
+  'noter_resultat_decision', // 048 : noter le résultat d'une négociation, geste d'une personne
   'regler_periode_achats']); // 044 : la période des Achats, réglée depuis l'écran seulement (la base refait le contrôle : app.par_ou = 'ecran')
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par

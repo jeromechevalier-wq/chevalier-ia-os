@@ -114,6 +114,16 @@ Dans Tableau de bord > « Prix et hausses », la carte d'un article en hausse a 
 - **Absent chez les clients** : comme toute la porte de la base (ligne « Modules Achats : absents chez les clients » de Réglages > Déploiement).
 - **Compteur du menu** : le chiffre jaune de « Hausses de prix » compte les hausses à traiter de poids A (`v_hausses_a_traiter`, migration 044).
 
+## Négociation des hausses, partie 1 : la base et l'assistant (01/12/2026, migration 048)
+
+Quand une hausse est décidée « À négocier », la personne note ensuite le résultat de son appel au fournisseur : **« J'ai obtenu un prix »** (le nouveau prix, plus bas que le prix de la décision, avec une date de fin facultative et une note) ou **« Refusé »**. Cette PR ne contient que la base et l'assistant ; **les écrans viennent dans la PR suivante** (écran « Négociations », fenêtre « Noter le résultat de la négociation »).
+
+- **Une porte par action** : `POST /action/noter_resultat_decision` (décision, résultat, prix obtenu, date de fin, note), la même pour l'écran et l'assistant ; jamais n8n (`403 personne_obligatoire`). La base copie les prix d'avant (prix de la décision, prix moyen, mois couverts), refuse si la décision a changé depuis l'affichage (`decision_changee`), si le prix n'est pas plus bas (`prix_pas_plus_bas`) ou si la date de fin est passée. Un nouveau résultat archive l'ancien : rien n'est effacé.
+- **États** (vue `v_negociations`) : À négocier (pas encore de résultat ; « en retard » après 14 jours), Négociée (prix obtenu en vigueur), Terminée (date de fin passée, ou décision changée avant le résultat), Refusée. « En jeu sur un an » : les économies d'une négociée, le surcoût d'une à négocier ou refusée, rien pour une terminée ; deux montants (au dernier prix, au prix moyen d'avant). Quand une donnée manque, la ligne le dit (« pas assez de données pour le calculer… »), elle ne disparaît jamais.
+- **L'assistant** : `lister_negociations_achat` (lecture) et `noter_resultat_negociation_achat` (écriture, avec l'accord de la personne, après lui avoir montré l'article, le fournisseur et les prix). Mots communs à l'écran : `js/modules/achatscommun/negociations.js` (copié pour l'assistant) et lecteurs `negociations-donnees.js`.
+- **Écart avec la décision Q23** : le retour « à traiter » d'une hausse après la date de fin du prix obtenu est repoussé (il demande de modifier `v_hausses_etat`, vue de 043).
+- **Absent chez les clients** : comme toute la porte de la base.
+
 ## Ce qui n'est PAS fait
 
 Liste vivante : `.github/A-FAIRE.md` (parties « modules Achats »). En bref :

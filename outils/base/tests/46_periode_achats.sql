@@ -20,6 +20,7 @@
 -- Depuis la migration 046 (30/11/2026) : ce test prouve 044 SEULE (surcoût divisé par la période). La base de départ porte 046 : elle est retirée
 -- ici (scripts/046-revenir.sql) ; le surcoût de 046 (mois vraiment couverts) est prouvé par le test 47.
 \ir aides.inc
+\ir ../scripts/048-revenir.sql
 \ir ../scripts/047-revenir.sql
 \ir ../scripts/046-revenir.sql
 set lock_timeout = '20s';
