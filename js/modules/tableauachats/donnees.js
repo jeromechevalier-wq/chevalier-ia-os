@@ -2,12 +2,14 @@
 // Lecture : UNIQUEMENT par `clientBase().lire(...)` (vues nommées, colonnes nommées, tri, plafond de 20 pages DIT à l'écran). Aucun appel réseau n'est écrit ici.
 // Trois lectures séparées, pour qu'une panne de l'une ne touche pas les autres onglets : les factures et les chantiers (onglets Dirigeant, Pilotage, Liste),
 // les lignes d'achat (Prix et hausses, Lignes et articles, et les articles d'un fournisseur) et les fournisseurs et agences.
-import { clientBase, connexionPrete } from '../../os/acces-base.js';
+import { clientBase, connexionPrete, verifierAcces } from '../../os/acces-base.js';
 import { nombre } from './formats.js';
 import { VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, VUE_HAUSSES, COLONNES_HAUSSES, VUE_A_TRAITER, COLONNES_A_TRAITER, VUE_CARTES_HAUSSES, COLONNES_CARTES_HAUSSES, enCarteHausse, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, factureVisible, enLignePrix, enAttributs, enPont, enEtatHausse, enDecisionHausse, enFactureTableau, etatsRapprochements, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
 import { ORDRE_PRIX_LIGNES } from './prix.js';
 import { enAgence, enFacture, enFiche } from './fournisseurs.js';
 import { lireCalculsSurcout } from '../achatscommun/calcul-surcout-donnees.js';
+import { lireNegociations, lireTousResultatsDecisions } from '../achatscommun/negociations-donnees.js';
+import { enNegociation } from './negociations-logique.js';
 
 export * from './colonnes.js';
 
@@ -154,3 +156,52 @@ export async function lireDecisionsHausses() {
     return { decisions: [], message: MESSAGE_DECISIONS_ABSENTES };
   }
 }
+
+/**
+ * Négociation des hausses (048) : l'historique des résultats notés (archives comprises), pour la sauvegarde. Sans la vue (base sans 048) ou en cas d'échec : aucune ligne et un
+ * message (jamais d'erreur : la sauvegarde complète des achats ne casse pas pour cette table). Renvoie { resultats, message }.
+ */
+export const MESSAGE_RESULTATS_ABSENTS = 'Les résultats des négociations ne sont pas lisibles dans cette base (pas encore installés ?) : leur fichier ne contient que les en-têtes.';
+export async function lireResultatsNegociations() {
+  try {
+    await connexionPrete();
+    const resultats = await lireTousResultatsDecisions(clientBase());
+    return { resultats, message: '' };
+  } catch (e) {
+    console.warn('Export des résultats des négociations : lecture impossible', e?.code ?? e?.message);
+    return { resultats: [], message: MESSAGE_RESULTATS_ABSENTS };
+  }
+}
+
+/**
+ * Négociation des hausses : les négociations de v_negociations (états et prix), lues APRÈS l'affichage de Prix et hausses (jamais avant : la vue empilée peut être lente). Ne lève
+ * JAMAIS d'erreur : rend la liste (vide sans la vue, base sans 048), ou null en cas de panne (les cartes gardent alors leur état d'avant, sans résultat).
+ */
+export async function lireNegociationsPourCartes() {
+  try {
+    await connexionPrete();
+    return (await lireNegociations({}, clientBase())).map(enNegociation).filter(Boolean);
+  } catch (e) {
+    console.warn('Prix et hausses : négociations indisponibles', e?.code ?? e?.message);
+    return null;
+  }
+}
+
+/**
+ * Écran « Négociations » : les négociations (v_negociations) ET les factures par fournisseur (v_td_fournisseurs_factures : seulement pour la dépense qui range les lettres A, B, C…).
+ * Les négociations sont obligatoires (une panne lève l'erreur : l'écran dit « Impossible de lire »). Les factures sont facultatives : en cas d'échec `factures` vaut null et l'écran
+ * le dit (lettres rangées par ordre alphabétique). Rend { negociations, factures }.
+ */
+export async function lireEcranNegociations() {
+  await connexionPrete();
+  const base = clientBase();
+  const [n, f] = await Promise.all([
+    lireNegociations({}, base),
+    base.lire(VUE_FOURN_FACTURES, { colonnes: COLONNES_FOURN_FACTURES, tri: [{ col: 'date_ref', asc: false }, 'facture_id'] })
+      .then((r) => (r.tronque ? null : (r.lignes ?? []).map(enFacture))).catch((e) => { console.warn('Négociations : dépenses des fournisseurs illisibles', e?.code ?? e?.message); return null; }),
+  ]);
+  return { negociations: n.map(enNegociation).filter(Boolean), factures: f };
+}
+
+/** Écran « Négociations » : l'état de l'accès à la base (connecté, non réglé, à renouveler, illisible), vérifié par la couche d'accès de la coque (comme l'écran des prix). */
+export const verifierAccesNegociations = (forcer = false) => verifierAcces(forcer);

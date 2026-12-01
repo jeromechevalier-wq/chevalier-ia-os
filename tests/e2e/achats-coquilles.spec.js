@@ -22,7 +22,7 @@ const MODULES = [
   { id: 'achatsfactures', route: 'achatsfactures/liste', menu: 'Toutes les factures', titre: 'Factures' },
   { id: 'tableauachats', route: 'tableauachats/tableau', menu: 'Tableau de bord des achats', titre: 'Tableau de bord des achats' },
 ];
-const MENU_ACHATS = ['Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Articles à grouper', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats'];
+const MENU_ACHATS = ['Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Négociations', 'Articles à grouper', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats'];
 // Plus aucune coquille : chaque module Achats a son écran et son propre fichier de tests ; ce fichier ne garde que ce que les modules ont en commun (menu, accès, Réglages).
 const etat = (page) => page.locator('[data-role="achats-etat"]');
 
@@ -39,6 +39,8 @@ test('A1 le menu de Jérôme a UN bloc « Achats » avec ses entrées par métie
   await expect(bloc.locator('.menu-entree')).toHaveText(MENU_ACHATS);
   await expect(page.locator('.menu .menu-groupe[data-bloc^="achats"], .menu .menu-groupe[data-bloc="tableauachats"]')).toHaveCount(1); // pas un bloc par module
   await capturer(page, info, 'A1-menu');
+  // Menu élargi : « Tous les articles » est une entrée secondaire, cachée menu replié (pour que « Négociations » tienne dans 900 px).
+  if (!estTelephone(page) && (await page.locator('.coquille[data-menu="replie"]').count())) await page.getByRole('button', { name: 'Élargir le menu' }).click();
   for (const m of MODULES) {
     // On clique l'entrée par son adresse après avoir vérifié son libellé (« Tableau de bord » du Pilotage et « Tableau de bord des achats » se ressemblent).
     await ouvrirMenuTelephone(page);

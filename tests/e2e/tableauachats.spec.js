@@ -156,8 +156,9 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
   // Négociation (B7) : la case « Économies obtenues » du Dirigeant lit v_negociations et v_negociations_totaux (lectures seules).
   // 043 : l'onglet Prix lit aussi l'état des hausses (v_hausses_etat), calculé par la base ; ouvrir les onglets n'écrit toujours rien.
   // Plan C8 (044) : la période de l'espace (v_reglages_achats), les chiffres des cartes (v_hausses_cartes) et les hausses à traiter (v_hausses_a_traiter, aussi comptées pour le menu).
+  // Négociation des hausses (048, B1) : les négociations (v_negociations, lues après l'affichage pour les cartes) et le nombre du menu (v_negociations_a_traiter) : des lectures.
   // C12 (047) : la vue des deux montants (v_hausses_calcul_surcout) est lue avec les autres ; celle des achats du calcul seulement au clic sur « Voir les achats ».
-  expect([...vues].sort()).toEqual(['rapprochements_articles', 'v_hausses_a_traiter', 'v_hausses_calcul_surcout', 'v_hausses_cartes', 'v_hausses_etat', 'v_negociations', 'v_negociations_totaux', 'v_reglages_achats', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
+  expect([...vues].sort()).toEqual(['rapprochements_articles', 'v_hausses_a_traiter', 'v_hausses_calcul_surcout', 'v_hausses_cartes', 'v_hausses_etat', 'v_negociations', 'v_negociations_a_traiter', 'v_negociations_totaux', 'v_reglages_achats', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
   for (const x of r) {
     expect(x.methode).toBe('GET');
     expect(x.hote).toBe('base.exemple.test');

@@ -10,6 +10,9 @@ export const VUE_REGLAGES_ACHATS = 'v_reglages_achats';
 /** Compteur « Hausses de prix » du menu (clé partagée avec le Tableau de bord, qui la réexporte) et la vue qu'il compte (044). */
 export const CLE_COMPTEUR_HAUSSES_A_TRAITER = 'achats.hausses-a-traiter';
 export const VUE_HAUSSES_A_TRAITER = 'v_hausses_a_traiter';
+/** Compteur « Négociations » du menu (négociation des hausses, 01/12/2026) : la clé et la vue qu'il compte (048 : v_negociations_a_traiter, qui lit seulement les tables). */
+export const CLE_COMPTEUR_NEGOCIATIONS = 'achats.negociations-a-traiter';
+export const VUE_NEGOCIATIONS_A_TRAITER = 'v_negociations_a_traiter';
 
 /** Vue absente de la base (base encore en 043, Supabase) : 404, relation inconnue ou lecture refusée. Une autre erreur est une panne (relecture Fable, mineur 5). */
 export const vueAbsente = (e) => Boolean(e && typeof e === 'object' && (e.statut === 404 || e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee'));
@@ -44,6 +47,21 @@ export async function recompterHaussesATraiter({ c = null, annoncer = null } = {
   } catch (e) {
     console.warn('Hausses à traiter : compteur non relu', e?.code ?? e?.message);
     dire(CLE_COMPTEUR_HAUSSES_A_TRAITER, null);
+  }
+}
+
+/**
+ * Négociation des hausses : après avoir noté un résultat (ou cliqué « Négocier »), le nombre « Négociations » du menu est recompté par la base. Vue absente (base sans 048) ou
+ * lecture en échec : compteur inconnu (le menu n'affiche rien, jamais un faux 0). `c` et `annoncer` se remplacent dans les tests.
+ */
+export async function recompterNegociations({ c = null, annoncer = null } = {}) {
+  const dire = annoncer ?? (await import('../../os/badges.js')).annoncerCompteur;
+  try {
+    if (!c) { const a = await acces(); await a.connexionPrete(); c = a.clientBase(); }
+    dire(CLE_COMPTEUR_NEGOCIATIONS, await c.compter(VUE_NEGOCIATIONS_A_TRAITER, 'decision_id'));
+  } catch (e) {
+    if (!vueAbsente(e)) console.warn('Négociations à traiter : compteur non relu', e?.code ?? e?.message);
+    dire(CLE_COMPTEUR_NEGOCIATIONS, null);
   }
 }
 

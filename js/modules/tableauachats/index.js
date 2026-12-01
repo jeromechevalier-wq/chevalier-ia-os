@@ -4,10 +4,13 @@ import { vider } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
 import { rendreFicheAppel } from './fiche-appel.js';
-import { reglagesExportTableauAchats, fichierSauvegarde, fichierSauvegardeDecisions } from './export.js';
+import { reglagesExportTableauAchats, fichierSauvegarde, fichierSauvegardeDecisions, fichierSauvegardeResultats } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { compterHaussesATraiter } from './donnees.js';
 import { CLE_COMPTEUR_HAUSSES, FILTRE_HAUSSES } from './compteur-hausses.js';
+import { CLE_COMPTEUR_NEGOCIATIONS } from '../achatscommun/periode-base.js';
+import { compterNegociations } from '../achatscommun/negociations-donnees.js';
+import { rendreNegociations } from './negociations.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -26,6 +29,8 @@ export function reglages(page, ctx) {
   const zone = zoneSauvegardesAchats(page, { module: 'tableauachats', table: 'Tableau de bord', fabriquer: () => fichierSauvegarde() }, ctx);
   // 043 (idée 13) : 2e table du module dans la sauvegarde complète, les décisions sur les hausses (jamais en échec : sans la vue, en-têtes seuls et un message).
   zoneSauvegardesAchats(page, { module: 'tableauachats', table: 'Décisions sur les hausses', fabriquer: () => fichierSauvegardeDecisions() }, ctx);
+  // Négociation des hausses (048) : 3e table du module, les résultats des négociations (tout l'historique ; jamais en échec : sans la vue, en-têtes seuls et un message).
+  zoneSauvegardesAchats(page, { module: 'tableauachats', table: 'Résultats des négociations', fabriquer: () => fichierSauvegardeResultats() }, ctx);
   reglagesExportTableauAchats(zone);
 }
 
@@ -52,6 +57,15 @@ export function afficher(conteneur, segs) {
     conteneur.scrollTop = 0;
     return quitter;
   }
+  // Négociation des hausses : l'écran « Négociations » (entrée du menu des Achats) ; il n'est pas dans les onglets du Tableau de bord.
+  if (segs[0] === 'negociations') {
+    quitter();
+    vider(conteneur);
+    ajouterFeuille();
+    montee = rendreNegociations(conteneur);
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
   if (segs[0] !== 'tableau') {
     naviguer('tableauachats/tableau', { remplacer: true });
     return quitter;
@@ -67,6 +81,7 @@ export function afficher(conteneur, segs) {
 
 /** Compteur du menu par métiers (A21, plan C8) : nombre de hausses à traiter, compté par la base. Une erreur de lecture est levée (la coque n'affiche rien). */
 export async function lireCompteurMenu(cle) {
+  if (cle === CLE_COMPTEUR_NEGOCIATIONS) return compterNegociations(); // « Négociations » : compté par la base, null si la vue n'existe pas encore (jamais un faux 0)
   if (cle !== CLE_COMPTEUR_HAUSSES) return null;
   return compterHaussesATraiter();
 }
