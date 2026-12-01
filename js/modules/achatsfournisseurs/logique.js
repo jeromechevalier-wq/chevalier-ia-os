@@ -169,7 +169,7 @@ export const cibleDe = (f, l) => cibleIban(f, l);
 
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau se filtre selon son type, dans la fenêtre « Filtres », un groupe par colonne,
 // dans l'ordre des colonnes : Fournisseur (valeurs), IBAN (contient), État (valeurs : le filtre d'avant, gardé tel quel), Factures (nombre, de … à …).
-export const CRITERES_FOURNISSEURS_VIDES = Object.freeze({ recherche: '', fournisseurs: [], iban: '', etats: [], facturesDe: '', facturesA: '' });
+export const CRITERES_FOURNISSEURS_VIDES = Object.freeze({ recherche: '', fournisseurs: [], iban: '', etats: [], facturesDe: '', facturesA: '', surcoutDe: '', surcoutA: '' });
 
 const plein = (v) => typeof v === 'string' && v.trim() !== '';
 
@@ -189,7 +189,7 @@ export const valeursFournisseurs = (fournisseurs) => [...new Set(fournisseurs.ma
 
 /** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ). Un critère absent (ancienne forme) compte pour rien. */
 export const nombreFiltresFournisseurs = (c) => (c.fournisseurs?.length ?? 0) + (plein(c.iban) ? 1 : 0) + (c.etats?.length ?? 0)
-  + [c.facturesDe, c.facturesA].filter((v) => nombreSaisi(v) !== null).length;
+  + [c.facturesDe, c.facturesA, c.surcoutDe, c.surcoutA].filter((v) => nombreSaisi(v) !== null).length;
 export const criteresFournisseursActifs = (c) => nombreFiltresFournisseurs(c) > 0 || normaliser(c.recherche) !== '';
 
 const sansEspaces = (t) => String(t ?? '').replace(/\s+/g, '').toLowerCase();
@@ -201,6 +201,7 @@ export function colonneFiltreeFournisseur(c, colonne) {
     case 'iban': return plein(c.iban);
     case 'etat': return (c.etats?.length ?? 0) > 0;
     case 'factures': return nombreSaisi(c.facturesDe) !== null || nombreSaisi(c.facturesA) !== null;
+    case 'surcout': return nombreSaisi(c.surcoutDe) !== null || nombreSaisi(c.surcoutA) !== null;
     default: return false;
   }
 }
@@ -219,10 +220,12 @@ export function correspondRechercheFournisseur(f, recherche) {
  * Un filtre par colonne, puis la recherche. Fournisseur : son nom (plusieurs possibles) ; IBAN : un de ses IBAN contient le texte (avec ou sans espaces ; un fournisseur
  * sans IBAN ne passe pas) ; État : l'état du fournisseur (celui de sa pastille) ; Factures : son nombre de factures, bornes comprises (inconnu : ne passe pas).
  */
-export function filtrerFournisseurs(fournisseurs, c) {
+export function filtrerFournisseurs(fournisseurs, c, valeurSurcout = () => null) {
   const iban = sansEspaces(c.iban);
   const de = nombreSaisi(c.facturesDe);
   const a = nombreSaisi(c.facturesA);
+  const surDe = nombreSaisi(c.surcoutDe);
+  const surA = nombreSaisi(c.surcoutA);
   return fournisseurs.filter((f) => {
     if ((c.fournisseurs?.length ?? 0) > 0 && !c.fournisseurs.includes(nomFiltreFournisseur(f))) return false;
     if (iban && !f.ibans.some((x) => sansEspaces(x.iban).includes(iban))) return false;
@@ -231,11 +234,18 @@ export function filtrerFournisseurs(fournisseurs, c) {
       if (f.nbFactures === null || f.nbFactures === undefined) return false;
       if ((de !== null && f.nbFactures < de) || (a !== null && f.nbFactures > a)) return false;
     }
+    // Idée 33 : le montant au dernier prix (exact) ; un fournisseur sans montant (F1 à F4 : « le moins cher », pas de comparaison, aucun achat, pas encore lu) n'est jamais gardé par un « de … ».
+    if (surDe !== null || surA !== null) {
+      const v = valeurSurcout(f);
+      if (v === null || v === undefined) return false;
+      if ((surDe !== null && v < surDe) || (surA !== null && v > surA)) return false;
+    }
     return correspondRechercheFournisseur(f, c.recherche);
   });
 }
 
 /** Pastilles des filtres actifs, dans l'ordre des colonnes : [{ cle, valeur, libelle }]. */
+const eurosSaisi = (t) => `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(nombreSaisi(t))} €`;
 export function pastillesFournisseurs(c) {
   return [
     ...(c.fournisseurs ?? []).map((v) => ({ cle: 'fournisseur', valeur: v, libelle: `Fournisseur : ${v}` })),
@@ -243,12 +253,14 @@ export function pastillesFournisseurs(c) {
     ...(c.etats ?? []).map((e) => ({ cle: 'etat', valeur: e, libelle: `État : ${LIBELLE_ETAT_FOURNISSEUR[e]}` })),
     ...(nombreSaisi(c.facturesDe) !== null ? [{ cle: 'facturesDe', valeur: c.facturesDe, libelle: `Au moins ${nombreSaisi(c.facturesDe)} facture${nombreSaisi(c.facturesDe) > 1 ? 's' : ''}` }] : []),
     ...(nombreSaisi(c.facturesA) !== null ? [{ cle: 'facturesA', valeur: c.facturesA, libelle: `Au plus ${nombreSaisi(c.facturesA)} facture${nombreSaisi(c.facturesA) > 1 ? 's' : ''}` }] : []),
+    ...(nombreSaisi(c.surcoutDe) !== null ? [{ cle: 'surcoutDe', valeur: c.surcoutDe, libelle: `Surcoût d’au moins ${eurosSaisi(c.surcoutDe)}` }] : []),
+    ...(nombreSaisi(c.surcoutA) !== null ? [{ cle: 'surcoutA', valeur: c.surcoutA, libelle: `Surcoût d’au plus ${eurosSaisi(c.surcoutA)}` }] : []),
   ];
 }
 export function retirerCritereFournisseur(c, p) {
   switch (p.cle) {
     case 'fournisseur': return { ...c, fournisseurs: (c.fournisseurs ?? []).filter((v) => v !== p.valeur) };
-    case 'iban': case 'facturesDe': case 'facturesA': return { ...c, [p.cle]: '' };
+    case 'iban': case 'facturesDe': case 'facturesA': case 'surcoutDe': case 'surcoutA': return { ...c, [p.cle]: '' };
     default: return { ...c, etats: (c.etats ?? []).filter((e) => e !== p.valeur) };
   }
 }
@@ -260,6 +272,8 @@ export const CRITERES_TRI_FOURNISSEURS = Object.freeze([
   { id: 'nom', libelle: 'Nom', sens: 'asc' },
   { id: 'factures', libelle: 'Nombre de factures', sens: 'desc' },
   { id: 'derniere', libelle: 'Dernière facture', sens: 'desc' },
+  // Idée 33 : le fournisseur qui coûte le plus en trop (au dernier prix) d'abord ; les lignes sans montant restent en dernier, dans les deux sens.
+  { id: 'surcout', libelle: 'Surcoût sur un an', sens: 'desc' },
   // A39 : critères de colonne seulement (absents du menu « Trier par », sauf quand ils sont le critère courant). État : le plus à risque d'abord.
   { id: 'iban', libelle: 'IBAN', sens: 'asc', menu: false },
   { id: 'etat', libelle: 'État', sens: 'asc', menu: false },
@@ -279,19 +293,20 @@ export function lireTriFournisseurs(texte) {
 }
 
 /** Tri stable. `defaut` : l'ordre de `fournisseursDepuis` (inversable). Une valeur absente est rangée en dernier dans les deux sens. */
-export function trierFournisseurs(lignes, tri) {
+export function trierFournisseurs(lignes, tri, valeurSurcout = () => null) {
   const signe = tri.sens === 'asc' ? 1 : -1;
   const cle = (l) => {
     switch (tri.critere) {
       case 'nom': return l.nom?.trim() ? normaliser(l.nom) : null;
       case 'factures': return l.nbFactures;
       case 'derniere': return l.derniere;
+      case 'surcout': return valeurSurcout(l) ?? null; // sans montant (F1 à F4) : en dernier
       case 'iban': return l.montre?.iban ?? null;
       case 'etat': return l.etat ? rangEtat(l.etat) : null; // sans IBAN : en dernier
       default: return null;
     }
   };
-  if (!['nom', 'factures', 'derniere', 'iban', 'etat'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
+  if (!['nom', 'factures', 'derniere', 'surcout', 'iban', 'etat'].includes(tri.critere)) return tri.sens === 'asc' ? [...lignes] : [...lignes].reverse();
   return lignes
     .map((l, i) => ({ l, i, k: cle(l) }))
     .sort((a, b) => {

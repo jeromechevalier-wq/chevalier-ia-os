@@ -90,8 +90,10 @@ describe('Idée 33 : le surcoût par fournisseur (logique partagée)', () => {
     assert.equal(axe.reduce((t, m) => t + m.dernier, 0), 1500, 'Σ barres = surcout_periode');
     assert.equal(axe.reduce((t, m) => t + m.moyen, 0), 900, 'Σ barres = surcout_periode_moyen');
     assert.deepEqual([axe[0].quantite, axe[0].unite, axe[1].quantite, axe[1].unite], [50, 'm2', null, null]);
-    // Mois couverts non entiers (6,47) : arrondis au mois supérieur ; une date (objet) en heure locale.
-    assert.equal(moisDuGraphique([], { moisCouverts: '6.47', aujourdhui: new Date(2026, 11, 15) })[0].mois, '2026-05');
+    // Mois couverts non entiers : le mois du plus ancien achat, au jour près (6,47 mois depuis le 15 décembre : le 1er juin, PAS mai ; 8,2 mois depuis le 1er décembre : le 26 mars) ; une date (objet) en heure locale.
+    assert.equal(moisDuGraphique([], { moisCouverts: '6.47', aujourdhui: new Date(2026, 11, 15) })[0].mois, '2026-06');
+    assert.equal(moisDuGraphique([], { moisCouverts: '8.2', aujourdhui: '2026-12-01' })[0].mois, '2026-03');
+    assert.equal(moisDuGraphique([], { moisCouverts: '8.2', aujourdhui: '2026-12' })[0].mois, '2026-04', 'sans le jour : mois inférieur');
     // Une ligne plus ancienne que les mois couverts est toujours sur l'axe (jamais un euro perdu).
     assert.equal(moisDuGraphique([moisBleu('2026-01-01', 10)], { moisCouverts: '3', aujourdhui: '2026-12-01' })[0].mois, '2026-01');
     // Deux articles le même mois (ou deux unités) : pas de quantité (on n'additionne jamais des m² et des kg) ; les montants s'additionnent.

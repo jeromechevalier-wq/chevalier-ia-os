@@ -307,7 +307,7 @@ describe('verrous écrits', () => {
     assert.equal([...volet.matchAll(/document\.addEventListener\('keydown', surTouche, true\)/g)].length, 1);
     assert.match(volet, /const liberer = \(\) => \{ document\.removeEventListener\('keydown', surTouche, true\); document\.documentElement\.classList\.remove\(CLASSE_PAGE_FIGEE\); \};/);
     assert.match(volet, /remplir\(corps\);\n    liberer\(\);/);
-    assert.match(volet, /arreter: \(\) => \{ vivant = false; liberer\(\); \}/);
+    assert.match(volet, /arreter: \(\) => \{ vivant = false; ficheFournisseur\.liberer\(\); liberer\(\); \}/);
     assert.match(css, /html\.af-volet-ouvert \{ overflow: hidden; \}/);
     assert.match(css, /\.af-haut \{[^}]*padding-top: var\(--af-encoche\)/);
     assert.match(css, /--af-encoche: env\(safe-area-inset-top, 0px\)/);

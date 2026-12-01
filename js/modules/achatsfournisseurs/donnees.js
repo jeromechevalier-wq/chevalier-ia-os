@@ -9,6 +9,7 @@ import { lireIbansSaisis } from '../achatscommun/ibans-saisis.js';
 import { creerGestesFournisseur } from '../achatscommun/nouveau-fournisseur.js';
 import { creerDonneesFiche, lecturesFiche } from '../achatscommun/fiche-fournisseur-donnees.js';
 import { lireEssais } from '../achatscommun/essai.js';
+import { lireSurcoutFournisseurs } from '../achatscommun/surcout-fournisseurs-donnees.js';
 
 export const VUE_A_VERIFIER = 'fournisseurs_a_verifier';
 export const TABLE_CONFIRMATIONS = 'ibans_confirmes';
@@ -73,4 +74,19 @@ export async function gestesFournisseur() {
 export async function donneesFiche() {
   await connexionPrete();
   return creerDonneesFiche({ client: () => clientBase(), actions: () => actionsBase(), ...lecturesFiche(() => clientBase()) });
+}
+
+/**
+ * Idée 33 : le surcoût sur un an de TOUS les fournisseurs (vue v_hausses_surcout_fournisseurs, migration 049) : Map identifiant du fournisseur → ligne brute ; null si la lecture échoue
+ * (vue absente, panne, délai dépassé : la colonne dit « pas disponible pour l'instant »). Lue À PART de lireFournisseurs, APRÈS l'affichage de la liste : la vue est lente
+ * (elle relit les cartes deux fois) et aucun écran ne l'attend (décision Q65, comme Prix et hausses). Ne lève JAMAIS d'erreur.
+ */
+export async function lireSurcouts() {
+  try {
+    await connexionPrete();
+    return await lireSurcoutFournisseurs(clientBase());
+  } catch (e) {
+    console.warn('Fournisseurs : surcoût sur un an indisponible', e?.code ?? e?.message);
+    return null;
+  }
 }

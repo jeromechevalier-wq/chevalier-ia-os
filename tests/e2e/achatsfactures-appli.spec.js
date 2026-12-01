@@ -67,9 +67,9 @@ const lignesTable = ({ sansAValider = false, retouches = {} } = {}) => listeComp
  */
 async function poserFauxReseau(page, options = {}) {
   await page.addInitScript(() => { window.__pileFactures = true; }); // pile débranchée le 30/11/2026 : crochet de test (émulateurs seulement), l'appli gardée reste testée
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis }) => {
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis, surcout }) => {
     const maintenant = () => new Date().toISOString();
-    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: structuredClone(ibansSaisis ?? []), etatsSaisis: etatsSaisis ? structuredClone(etatsSaisis) : null };
+    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: structuredClone(ibansSaisis ?? []), etatsSaisis: etatsSaisis ? structuredClone(etatsSaisis) : null, surcout: surcout ? structuredClone(surcout) : null };
     if (decideesCeMois) for (const f of faux.factures) {
       if (f.id === 'h1') Object.assign(f, { date_decision: maintenant(), created_at: new Date(Date.now() - 24 * 3600 * 1000).toISOString() });
       if (f.id === 'h2') Object.assign(f, { date_decision: maintenant(), archivee_le: null });
@@ -202,10 +202,13 @@ async function poserFauxReseau(page, options = {}) {
       }
       // IBAN faux : sans `ibansFaux`, la table n'existe pas (019 pas installée) : la porte répond 404 avec le code relation_inconnue (seul cas, avec 403 lecture_refusee, lu comme « liste vide »).
       if (u.pathname === '/rest/v1/ibans_faux') return faux.ibansFaux ? liste(faux.ibansFaux) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
+      // Idée 33 (PR B) : les vues du surcoût par fournisseur (049), seulement si le test en pose ; sinon la vue manque (404) et le bloc dit « pas disponible pour l'instant ».
+      if (faux.surcout && u.pathname === '/rest/v1/v_hausses_surcout_fournisseurs') return liste(faux.surcout.fournisseurs.filter((x) => !u.searchParams.get('fournisseur_id') || `eq.${x.fournisseur_id}` === u.searchParams.get('fournisseur_id')));
+      if (faux.surcout && u.pathname === '/rest/v1/v_hausses_surcout_mois') return liste(faux.surcout.mois.filter((x) => `eq.${x.fournisseur_id}` === u.searchParams.get('fournisseur_id')));
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ibansSaisis: [], etatsSaisis: null, ...options });
+  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ibansSaisis: [], etatsSaisis: null, surcout: null, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 const appelsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
@@ -2494,4 +2497,22 @@ test('A78-7 volet, décision de Jérôme du 30/11 : déjà vérifié pour un aut
   expect(envois[0]).toMatchObject({ fournisseur_id: 'fo78', iban: IBAN_A78, malgre_alerte: true });
   expect([...envois[0].raisons_alerte].sort()).toEqual(['facture_refusee', 'verifie_ailleurs']);
   expect('facture_id' in envois[0]).toBe(false);
+});
+
+// Idée 33 (PR B) : le volet de Factures montre LE MÊME bloc « Payé en trop, mois par mois » que l'écran Fournisseurs (fiche commune), lu à part.
+test('S33-B5b le volet montre le même bloc « Payé en trop, mois par mois » (graphique, totaux sur un an, ⓘ qui ne lit rien avant le clic)', async ({ page }, info) => {
+  const ligne = { fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', nb_articles: 2, nb_articles_groupe: 2, nb_articles_compares: 2, nb_plus_chers: 1, nb_plus_chers_moyen: 1,
+    surcout_periode: 600, surcout_an: 800, surcout_periode_moyen: 300, surcout_an_moyen: 400, periode_mois: 12, mois_couverts: 9 };
+  const mois = (m, q) => ({ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', article_fournisseur_id: 'ar1', article_reference_id: 'r1', mois: m, nb_achats: 1, quantite: q, unite: 'sac', ecart_unitaire: 2, ecart_unitaire_moyen: 1, surcout_mois: q * 2, surcout_mois_moyen: q, periode_mois: 12, mois_couverts: 9 });
+  await ouvrirAppli(page, { surcout: { fournisseurs: [ligne], mois: [mois('2026-08', 100), mois('2026-10', 200)] } });
+  await ouvrirFicheFournisseur(page);
+  const bloc = volet(page).locator('[data-role="surcout-fiche"]');
+  await expect(bloc).toBeVisible();
+  await expect(bloc).toContainText('Payé en trop, mois par mois');
+  await expect(bloc.locator('[data-role="totaux-fournisseur"]')).toBeVisible();
+  await expect(bloc.locator('[data-role="total-an-valeur"]').first()).toContainText('≈ 800 €'); // le chiffre de la colonne de l'écran Fournisseurs (même ligne de la vue)
+  await expect(bloc.locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
+  const lecturesDetail = () => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/v_hausses_calcul_surcout').length);
+  expect(await lecturesDetail()).toBe(0); // l'ⓘ ne lit rien avant le clic
+  await capturer(page, info, 'S33-B5b-volet-bloc-surcout');
 });

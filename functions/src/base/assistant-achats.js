@@ -867,6 +867,8 @@ export function creerAssistantAchats({
         return {
           fournisseurId: id, fournisseur: nom ?? f?.fournisseur ?? null,
           surcoutAn: m?.dernier ? m.dernier.exact : null, surcoutAnMoyen: m?.moyen ? m.moyen.exact : null,
+          // L'arrondi de l'écran (« ≈ 2 000 € ») : le serveur le rend lui-même, l'assistant n'arrondit pas à sa façon.
+          surcoutAnArrondi: m?.dernier ? m.dernier.arrondi : null, surcoutAnMoyenArrondi: m?.moyen ? m.moyen.arrondi : null,
           ...(r.dernier ? { raisonSurcoutAn: r.dernier.texte } : {}), ...(r.moyen ? { raisonSurcoutAnMoyen: r.moyen.texte } : {}),
           surcoutPeriode: m?.dernier ? f.surcoutPeriode : null, surcoutPeriodeMoyen: m?.moyen ? f.surcoutPeriodeMoyen : null,
           moisCouverts: f?.mois ?? null, nbPlusChers: f?.nbPlusChers ?? 0, nbPlusChersMoyen: f?.nbPlusChersMoyen ?? 0,
