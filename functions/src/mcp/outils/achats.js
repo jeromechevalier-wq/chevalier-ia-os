@@ -159,6 +159,20 @@ export const lister_hausses_achat = {
   executer: (contexte) => service(contexte).listerHausses({ email: contexte.email, ...(contexte.args ?? {}) }),
 };
 
+/** 049 (idée 33) : le surcoût sur un an par fournisseur. Les mots et les étapes sont fabriqués par le service (base/assistant-achats.js), jamais ici. */
+export const surcout_fournisseurs_achat = {
+  nom: 'surcout_fournisseurs_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Combien la maison paie en trop chez un fournisseur, par rapport au moins cher de chaque article, sur un an au même volume : DEUX montants, au dernier prix d'abord, puis au prix moyen sur N mois (N = moisCouverts, les mois vraiment couverts par les achats). Ce sont les sommes des montants de chaque article plus cher de ce fournisseur (même calcul de la base que Prix et hausses ; la colonne « Surcoût sur un an » de l'écran Fournisseurs dit les mêmes chiffres). Sans filtre : les fournisseurs qui ont des achats sur la période, du plus gros surcoût au plus petit. fournisseur (texte contenu dans le nom) ou fournisseurId : seulement ceux-là. Réponse : fournisseurs (fournisseurId, fournisseur, surcoutAn = au dernier prix, surcoutAnMoyen = au prix moyen, raisonSurcoutAn / raisonSurcoutAnMoyen = le texte à dire quand un montant manque ou fait moins de 1 €, surcoutPeriode et surcoutPeriodeMoyen = payé en trop sur la période, moisCouverts, nbPlusChers, nbPlusChersMoyen), total, incomplet, periodeMois, message ; pour UN seul fournisseur, en plus mois (mois AAAA-MM, surcout, surcoutMoyen : payé en trop chaque mois, 0 sans achat) et calculSurcout = { titre, etapes, phrase } : les étapes du calcul. Dire les deux montants, le dernier prix d'abord, arrondis comme l'écran (« ≈ 2 000 € ») ; quand la personne demande comment c'est calculé, redonner les étapes de calculSurcout TELLES QUELLES. Nomme les fournisseurs par leur nom. Lecture seule. ${CONSIGNE}`,
+  schema: {
+    fournisseur: z.string().min(1).max(200).optional().describe('Texte cherché dans le nom du fournisseur (1 à 200 caractères).'),
+    fournisseurId: uuid.optional().describe('Identifiant du fournisseur (voir lister_agences_achat).'),
+    limite: z.number().int().min(1).max(100).optional().describe('Fournisseurs rendus (1 à 100, défaut 50).'),
+  },
+  executer: (contexte) => service(contexte).listerSurcoutFournisseurs({ email: contexte.email, ...(contexte.args ?? {}) }),
+};
+
 export const decider_hausse_achat = {
   nom: 'decider_hausse_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
@@ -228,4 +242,5 @@ export const ajouter_facture_achat = {
 
 export const OUTILS_ACHATS = [lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
-  lister_hausses_achat, decider_hausse_achat]; // 043 (idée 13) : les hausses de prix traitées
+  lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
+  surcout_fournisseurs_achat]; // 049 (idée 33) : le surcoût sur un an par fournisseur
