@@ -10,6 +10,8 @@ import * as O from './options.js';
 import { filtrerLignesPrix } from './prix.js';
 import { TOP_ARTICLES, agencesDuFournisseur, barresAgences, chercherFournisseurs, filtrerFacturesFournisseurs, regrouperParFournisseur, tableauFournisseurs, topArticlesFournisseur, totalFournisseurs } from './fournisseurs.js';
 import { fichierFournisseurs } from './csv.js';
+import { creerCadreNegociation } from '../achatscommun/negociation-fournisseur-vue.js';
+import { lireNegociationFournisseur } from '../achatscommun/negociation-fournisseur-donnees.js';
 
 const COLONNES = [
   { cle: 'nom', titre: 'Fournisseur' }, { cle: 'siren', titre: 'SIREN' }, { cle: 'nb_agences', titre: 'Agences', droite: true }, { cle: 'nb_factures', titre: 'Factures', droite: true },
@@ -28,7 +30,7 @@ const AIDE = 'Tous tes fournisseurs enregistrés, même ceux qui n’ont aucune 
 const AVERTISSEMENT = 'Toutes les factures n’ont pas pu être lues (les plus anciennes manquent) : les chiffres peuvent être incomplets.';
 
 /** Niveau 2 : les agences d'un fournisseur, le graphique des dépenses par agence et ses articles les plus dépensés. `prix` : { donnees, erreur, chargement } (lecture à part). */
-function detail(ctx, f, donnees, factures, prix, filtres, filtre, surFermer) {
+function detail(ctx, f, donnees, factures, prix, filtres, filtre, surFermer, cadreNegociation = null) {
   const agences = agencesDuFournisseur(f.fournisseur_id, donnees.agences, factures);
   const barres = barresAgences(agences);
   const mq = window.matchMedia('(max-width: 767px)');
@@ -48,6 +50,8 @@ function detail(ctx, f, donnees, factures, prix, filtres, filtre, surFermer) {
       f.nb_avoirs > 0 ? h('p', { class: 'ta-note ta-note-plat' }, `${pluriel(f.nb_avoirs, 'avoir est déjà retiré', 'avoirs sont déjà retirés')} du total.`) : null,
       f.nb_factures === 0 ? h('p', { class: 'ta-note ta-note-plat' }, `Aucune facture acceptée sur cette sélection${filtre ? ' : élargis la période ou retire le filtre Chantier pour voir ses montants' : ''}.`) : null,
       h('p', { class: 'ta-rappel' }, h('button', { type: 'button', class: 'ta-fb-bouton', onclick: surFermer }, 'Fermer le détail'))),
+    // Négociation des hausses (PR B2, dessin v2 diapo 3) : « À négocier chez ce fournisseur », juste sous la carte du nom ; la MÊME fiche que sur les écrans Fournisseurs et Factures (A53).
+    cadreNegociation ? h('div', { class: 'ta-negociation', dataset: { role: 'negociation-detail' } }, cadreNegociation.element) : null,
     agences.length === 0
       ? carte({ titre: `${f.nom} : ses agences`, large: 'pleine' }, h('p', { class: 'ta-tuile-vide', role: 'status' }, 'Aucune agence enregistrée pour ce fournisseur.'))
       : tableau({ titre: `${f.nom} : ses agences`, aide: 'Toutes les agences enregistrées de ce fournisseur, même sans facture sur la sélection. « Sans agence » : ses factures qui ne sont reliées à aucune agence.', filtre, lignes: agences, tri0: { cle: 'total_ht', sens: 'desc' }, colonnes: COLONNES_AGENCES }),
@@ -101,7 +105,10 @@ export function rendreFournisseurs(ctx, donnees, prix, filtres) {
     ctx.libererGraphiques();
     remplir(zoneDetail, );
     const f = etat.choisi ? tous.find((l) => l.cle === etat.choisi) ?? null : null;
-    if (f) zoneDetail.append(detail(ctx, f, donnees, parFournisseur.get(f.cle) ?? [], prix, filtres, filtre, () => { etat.choisi = null; dessiner(); }));
+    // Le cadre se lit une fois par fournisseur ouvert (un tri, une page ou une recherche ne le relisent pas) ; un fournisseur sans fiche enregistrée n'a pas de cadre.
+    if (!f || !f.fournisseur_id || f.sans_fiche) etat.cadre = null;
+    else if (etat.cadre?.cle !== f.cle) etat.cadre = { cle: f.cle, cadre: creerCadreNegociation({ fournisseurId: String(f.fournisseur_id), lire: (id) => lireNegociationFournisseur(id), vivant: () => etat.cadre?.cle === f.cle }) };
+    if (f) zoneDetail.append(detail(ctx, f, donnees, parFournisseur.get(f.cle) ?? [], prix, filtres, filtre, () => { etat.choisi = null; dessiner(); }, etat.cadre?.cadre ?? null));
   }
   remplir(racine, incomplet, carte({ titre: 'Fournisseurs et agences', aide: AIDE, large: 'pleine' },
     h('p', { class: 'ta-phrase', role: 'status', dataset: { role: 'resume' } }, `${pluriel(total.nb_fournisseurs, 'fournisseur', 'fournisseurs')}, dont ${total.nb_actifs} avec au moins une facture acceptée sur la sélection · ${pluriel(total.nb_factures, 'facture', 'factures')} · `, h('strong', {}, `${formater(total.total_ht, 'euros2')} HT`)),

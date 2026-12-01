@@ -3,6 +3,7 @@
 import { vider } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
+import { rendreFicheAppel } from './fiche-appel.js';
 import { reglagesExportTableauAchats, fichierSauvegarde, fichierSauvegardeDecisions, fichierSauvegardeResultats } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { compterHaussesATraiter } from './donnees.js';
@@ -47,6 +48,15 @@ function quitter() {
 }
 
 export function afficher(conteneur, segs) {
+  // Négociation des hausses (PR B2) : la fiche « Préparer l'appel » à imprimer, tableauachats/appel/<fournisseur_id> (ouverte dans un nouvel onglet depuis la fiche du fournisseur).
+  if (segs[0] === 'appel' && segs[1]) {
+    quitter();
+    vider(conteneur);
+    ajouterFeuille();
+    montee = rendreFicheAppel(conteneur, decodeURIComponent(segs[1]));
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
   // Négociation des hausses : l'écran « Négociations » (entrée du menu des Achats) ; il n'est pas dans les onglets du Tableau de bord.
   if (segs[0] === 'negociations') {
     quitter();

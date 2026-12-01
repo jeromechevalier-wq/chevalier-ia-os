@@ -131,3 +131,75 @@
 /* Le montant « Sur un an » du tableau de la fiche : orange pour le dernier prix (comme dans le dessin), gris pour le prix moyen. */
 .sf-an-dernier { color: var(--attention); font-weight: var(--poids-moyen); }
 .sf-an-moyen { color: var(--texte2); }
+
+/* ---- Négociation des hausses (PR B2, dessins v2 validés par Jérôme) : le cadre « À négocier chez ce fournisseur » de la fiche commune (et du détail du Tableau de bord), ses quatre ⓘ,
+   la légende des lettres, la fiche d'appel à imprimer et la case « Économies obtenues » du Dirigeant. Que des jetons : aucune taille, aucun poids écrits en dur. */
+.nf-cadre { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; padding: var(--esp-7); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); }
+.page-tableauachats .ta-negociation { grid-column: 1 / -1; min-width: 0; }
+.nf-entete { display: block; }
+.nf-titre { display: inline; margin: 0 var(--esp-2) 0 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.page-tableauachats .nf-titre { font-size: var(--fs-menu); } /* dans le Tableau de bord : la taille des titres des cartes voisines */
+.nf-lecture, .nf-vide { margin: 0; color: var(--texte2); }
+.nf-resume, .nf-economies { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-3) var(--esp-6); }
+.nf-resume-tete { font-weight: var(--poids-moyen); }
+.nf-montants { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; }
+.nf-montant { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-2); }
+.nf-chiffre { font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
+.nf-economies .nf-chiffre { color: var(--succes); }
+.nf-libelle, .nf-sous, .nf-raison { color: var(--texte2); font-size: var(--fs-petit); }
+.nf-sous { display: block; }
+.nf-raison { overflow-wrap: anywhere; }
+.nf-voir { display: inline; }
+.nf-voir > summary { display: inline; cursor: pointer; color: var(--lien); text-decoration: underline; list-style: none; }
+.nf-voir > summary::-webkit-details-marker { display: none; }
+.nf-voir-texte { display: block; margin-block-start: var(--esp-2); }
+.nf-legende { display: flex; flex-direction: column; gap: var(--esp-3); padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); color: var(--texte2); }
+.nf-legende-titre { margin: 0; font-size: var(--fs-petit); }
+.nf-legende-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
+.nf-legende-ligne { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--esp-4); align-items: baseline; color: var(--texte); overflow-wrap: anywhere; }
+.nf-legende-depense, .nf-ce { color: var(--texte2); font-variant-numeric: tabular-nums; }
+.nf-table { inline-size: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.nf-table th, .nf-table td { padding: var(--esp-3) var(--esp-4); border-block-end: 1px solid var(--bordure); text-align: left; vertical-align: top; }
+.nf-table thead th { color: var(--texte2); font-weight: var(--poids-moyen); font-size: var(--fs-petit); }
+.nf-table .nf-droite { text-align: right; }
+.nf-table td { min-inline-size: 11ch; }
+.nf-table tbody th { font-weight: var(--poids-normal); }
+.nf-nom { display: block; font-weight: var(--poids-moyen); overflow-wrap: anywhere; }
+.nf-an { display: block; overflow-wrap: anywhere; }
+.nf-appel-ligne { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4); }
+.nf-lignes { display: flex; flex-direction: column; gap: var(--esp-2); }
+.nf-ligne { margin: 0; overflow-wrap: anywhere; }
+.nf-total { margin: var(--esp-3) 0 0; font-weight: var(--poids-moyen); }
+.nf-gros { display: block; }
+.page-tableauachats .ta-chiffre.nf-gros-moyen { font-size: var(--fs-section); } /* dessin diapo 6 : le second montant est plus petit que le premier */
+/* Une bulle ouverte du cadre flotte au-dessus de la suite : elle ne pousse plus le second montant (dessin diapo 4). */
+.nf-cadre { position: relative; }
+.nf-cadre .cs-bulle { position: absolute; z-index: 5; inset-inline-start: var(--esp-7); inline-size: calc(100% - 2 * var(--esp-7)); box-sizing: border-box; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
+.nf-libelle-case { margin-block-start: 0; }
+.nf-appel { max-inline-size: 60rem; }
+.nf-appel-barre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-5); margin-block-end: var(--esp-6); }
+.nf-appel-corps { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; padding: var(--esp-8); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); }
+.nf-appel-tete { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--esp-6); }
+.nf-appel-tete h1 { margin: 0; }
+.nf-appel-tete p, .nf-appel-corps p { margin: 0; }
+.nf-imprime { flex: none; }
+.nf-agences { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
+.nf-appel-resume { font-weight: var(--poids-moyen); }
+.nf-appel-resultat td { color: var(--texte2); }
+.nf-trait { display: inline-block; inline-size: 12ch; border-block-end: 1px solid currentColor; }
+.nf-case { display: inline-block; inline-size: 1em; block-size: 1em; border: 1px solid currentColor; vertical-align: -0.15em; }
+.nf-notes { display: flex; flex-direction: column; gap: var(--esp-8); }
+.nf-ligne-note { border-block-end: 1px solid var(--bordure-forte); }
+@media print {
+  html:has(.nf-appel) :is(.menu, .barre-outils, .barre-haut, .voile-menu, .bandeau-test, .bandeau-ordinateur, .nf-appel-barre) { display: none !important; }
+  html:has(.nf-appel) :is(.zone, .coquille) { margin-left: 0 !important; transition: none !important; }
+  html:has(.nf-appel), html:has(.nf-appel) body, html:has(.nf-appel) :is(.coquille, .zone) { background: #fff !important; }
+  .nf-appel, .nf-appel * { color: #000 !important; background: transparent !important; box-shadow: none !important; }
+  /* En thème sombre, les traits (gris clair) disparaissent sur le papier : tout trait passe en noir. */
+  .nf-appel :is(.nf-table th, .nf-table td, .nf-legende, .nf-ligne-note, .nf-trait, .nf-case, .cg-lettre) { border-color: #000 !important; }
+  .nf-appel .nf-ligne-note { border-block-end: 1px solid #000 !important; min-block-size: 1.6em; }
+  .nf-appel .cg-lettre { border: 1px solid #000 !important; }
+  .nf-appel { max-inline-size: none; }
+  .nf-appel-corps { border: 0; padding: 0; }
+  .nf-appel tr, .nf-appel .nf-legende { break-inside: avoid; }
+}

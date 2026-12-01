@@ -7,6 +7,7 @@ import { nomFournisseur } from './filtrage.js';
 import * as K from './calculs.js';
 import * as O from './options.js';
 import { fichierChantiers, fichierFactures } from './csv.js';
+import { creerCaseEconomies } from './case-economies.js';
 
 const euros = (v) => formater(v, 'euros_abrege');
 
@@ -31,6 +32,8 @@ export function rendreDirigeant(ctx, d) {
       variation: { pct: variation(dernier, avant), texte: `par rapport à ${formater(mois[10]?.mois, 'mois_annee')}`, mauvaiseHausse: true } }),
     chiffre({ large: 'quart', titre: 'Chantiers à surveiller', aide: 'Chantiers en cours à 90 % de leur budget ou plus.', valeur: s.length, format: 'entier', sous: s.map((x) => x.chantier).join(', ') || 'Aucun chantier à 90 %.', couleur: s.length === 0 ? 'bon' : 'attention', vide: chantiers.length === 0 }),
     chiffre({ large: 'quart', titre: 'Les 3 premiers fournisseurs', aide: 'Part des achats acceptés qui revient aux trois premiers fournisseurs.', valeur: t3.part_top3_pct, format: 'pourcent1', sous: t3.nb_fournisseurs ? `sur ${t3.nb_fournisseurs} fournisseurs` : undefined, vide: estVide }),
+    // Négociation des hausses (PR B2, dessin v2 diapo 6) : la case « Économies obtenues », seule sur sa ligne ; elle se lit toute seule (le reste du Dirigeant ne l'attend pas).
+    ctx.etatOnglet('economies', () => { const c = creerCaseEconomies(); ctx.surArret?.(c.liberer); return c; }).element, // créée UNE fois (un redessin ne la relit pas et ne la fait pas sauter)
     phrases({ titre: 'Résumé du jour', phrases: K.resumeDuJour(factures, chantiers) }),
     d.aDecider > 0 ? h('p', { class: 'ta-rappel', style: { gridColumn: '1 / -1' } }, h('button', { type: 'button', class: 'ta-fb-bouton', dataset: { action: 'voir-a-decider' }, onclick: d.voirADecider }, `Voir les ${d.aDecider} ${d.aDecider === 1 ? 'facture' : 'factures'} à décider`)) : null,
     carteGraphique(ctx, { titre: 'Achats acceptés par mois', aide: 'Douze mois glissants, factures acceptées, hors taxes (les avoirs comptent en négatif).', option: O.barresMensuelles(mois, c), vide: estVide, filtre: false, large: 'pleine' }),
