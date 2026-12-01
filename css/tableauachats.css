@@ -108,6 +108,8 @@
 .page-tableauachats .ta-hausse-bouton.ta-hausse-bouton-negocier { border-color: var(--accent-trait); background: transparent; }
 /* Plan C8 (dessin validé, point 5) : la phrase du surcoût, encadré ambre sous les chiffres de la carte. */
 .page-tableauachats .ta-surcout { margin: 0; padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon-petit); font-size: var(--fs-petit); color: var(--attention); background: color-mix(in srgb, var(--attention) 14%, transparent); overflow-wrap: anywhere; }
+/* C12 (PR 2) : la 1re phrase sur sa ligne, puis les deux montants en puces (achatscommun.css, .cs-*). */
+.page-tableauachats .ta-surcout-phrase { display: block; }
 .page-tableauachats .ta-hausse-phrase { margin: 0; font-size: var(--fs-petit); color: var(--attention); overflow-wrap: anywhere; }
 .page-tableauachats .ta-hausse-filtres { margin: 0; font-style: italic; }
 .page-tableauachats .ta-hausse-ligne { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }

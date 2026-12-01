@@ -112,7 +112,7 @@ export function zoneCourbe({ surReessayer = null, hauteur = 280, charger, info =
       const fenetre = fenetrePeriode();
       const cle = JSON.stringify([series.map((s) => [s.id, s.unite, s.points.map((p) => [p.date, p.prix])]), [...masques].sort(), fenetre.du, fenetre.au]);
       if (cle === derniere && corps.dataset.etat !== 'chargement' && corps.dataset.etat !== 'erreur') return;
-      const indexees = series.map((s, i) => ({ ...s, index: i }));
+      const indexees = series.map((s, i) => ({ ...s, index: Number.isInteger(s.rang) ? s.rang : i })); // C12 : couleur = rang de la lettre (règle commune)
       const b = enBase100(indexees, fenetre, masques);
       if (b.base === null) {
         const toutDecoche = series.length > 0 && series.every((s) => masques.includes(s.id)) && enBase100(indexees, fenetre).base !== null;

@@ -55,3 +55,52 @@
 /* Plan C8 (dessin validé, point 7) : Réglages > Articles > « Période de comparaison des prix » : le libellé et la liste sur une ligne (retour à la ligne sur téléphone). */
 .reglage-periode-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
 .reglage-periode-ligne .champ { inline-size: auto; min-inline-size: 8em; }
+
+/* C12 (PR 2, dessin validé par Jérôme le 01/12/2026) : le surcoût sur un an en DEUX montants (calcul-surcout-vue.js) : les deux puces de la même couleur (orange),
+   le ⓘ rond fixe (sans clignotement), la bulle à deux blocs d'étapes (bordure gauche orange, pastilles numérotées), la phrase grise, le détail des achats. */
+.cs-montants { display: block; }
+.cs-montants-titre { display: block; }
+.cs-puces { list-style: none; margin: 0; padding: 0; }
+.cs-puce::before { content: '• '; }
+.cs-montant { font-weight: var(--poids-moyen); }
+.cs-calcul { display: inline; }
+.cs-calcul > summary { list-style: none; }
+.cs-calcul > summary::-webkit-details-marker { display: none; }
+.cs-info { display: inline-flex; align-items: center; justify-content: center; inline-size: 20px; block-size: 20px; border: 1.5px solid var(--attention); border-radius: 50%;
+  color: var(--attention); font-size: var(--fs-petit); font-weight: var(--poids-moyen); line-height: 1; cursor: pointer; vertical-align: middle; position: relative; }
+.cs-info:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+.cs-calcul[open] > .cs-info { background: color-mix(in srgb, var(--attention) 22%, transparent); }
+.cs-bulle { display: block; margin-block-start: var(--esp-4); padding: var(--esp-6); border: 1px solid var(--attention); border-radius: var(--rayon); background: var(--panneau);
+  color: var(--texte); font-size: var(--fs-petit); white-space: normal; }
+.cs-bulle-titre, .cs-detail-titre { margin: 0 0 var(--esp-4); font-weight: var(--poids-moyen); color: var(--texte); }
+.cs-bloc { margin: 0 0 var(--esp-5); padding-inline-start: var(--esp-6); border-inline-start: 3px solid var(--attention); }
+.cs-bloc-titre { margin: 0 0 var(--esp-3); font-weight: var(--poids-moyen); }
+.cs-etapes { margin: 0; padding: 0; list-style: none; counter-reset: cs-etape; display: flex; flex-direction: column; gap: var(--esp-3); }
+.cs-etape { counter-increment: cs-etape; display: flex; gap: var(--esp-3); align-items: baseline; overflow-wrap: anywhere; }
+.cs-etape::before { content: counter(cs-etape); flex: none; display: inline-flex; align-items: center; justify-content: center; inline-size: 18px; block-size: 18px;
+  border-radius: 50%; background: var(--attention); color: var(--fond); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
+.cs-raison, .cs-phrase, .cs-note { margin: 0; color: var(--texte2); overflow-wrap: anywhere; }
+.cs-phrase { margin-block-end: var(--esp-4); }
+.cs-detail > summary { list-style: none; }
+.cs-detail > summary::-webkit-details-marker { display: none; }
+.cs-lien { display: inline-block; color: var(--attention); text-decoration: underline; font-weight: var(--poids-moyen); cursor: pointer; padding-block: var(--esp-2); }
+.cs-detail-corps { margin-block-start: var(--esp-4); padding: var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2);
+  display: flex; flex-direction: column; gap: var(--esp-4); align-items: flex-start; }
+.cs-defile { max-inline-size: 100%; overflow-x: auto; align-self: stretch; }
+.cs-table { inline-size: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.cs-table th, .cs-table td { padding: var(--esp-2) var(--esp-3); border-block-end: 1px solid var(--bordure); text-align: left; white-space: nowrap; }
+.cs-table th { color: var(--texte2); font-weight: var(--poids-moyen); }
+.cs-table tfoot th, .cs-table tfoot td { color: var(--texte); font-weight: var(--poids-moyen); border-block-end: 0; }
+.cs-table .cs-droite { text-align: right; }
+.cs-an { margin: 0; }
+.cs-erreur { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); color: var(--retard); }
+/* Fenêtre « Groupe » : la boîte jaune ouverte par le ⓘ de la bande (Q1 bis), en euros exacts (Q12). */
+.cs-boite-groupe > summary { display: none; }
+.cs-boite-groupe[open] { display: block; padding: var(--esp-4); border-radius: var(--rayon); color: var(--attention); background: color-mix(in srgb, var(--attention) 14%, transparent); }
+.cs-boite-groupe .cs-bloc, .cs-boite-groupe .cs-phrase, .cs-boite-groupe .cs-detail { color: var(--texte); }
+.cs-boite-groupe .cs-phrase { color: var(--texte2); }
+.cs-boite-corps { display: flex; flex-direction: column; gap: var(--esp-4); }
+.cs-lignes-groupe { list-style: none; margin: 0; padding: 0; }
+.cs-info-bouton { background: transparent; padding: 0; margin-inline-start: var(--esp-2); font: inherit; font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
+.cs-info-bouton[aria-expanded="true"] { background: color-mix(in srgb, var(--attention) 22%, transparent); }
+.cs-moins-cher { margin: 0; }

@@ -56,9 +56,11 @@ const prixCourbe = (l) => (l.prix_unite_reference !== null && l.prix_unite_refer
 /**
  * Courbes d'un groupe (D16, 30/11/2026) : UNE courbe par ARTICLE fournisseur (jamais par fournisseur ni par agence), dans l'ordre de `articles`, chacune avec sa lettre.
  * Prix d'un jour = `seriePrix` (moyenne pondérée par les quantités), calculée sur le prix en unité de référence (sinon le prix net).
- * `articles` : [{ article_fournisseur_id, fournisseur, unite_reference?, unite? }]. Rend [{ id, lettre, fournisseur, unite, points }].
+ * `articles` : [{ article_fournisseur_id, fournisseur, unite_reference?, unite? }]. Rend [{ id, lettre, rang, fournisseur, unite, points }].
+ * C12 : `lettres` (facultatif) : Map id → { lettre, rang } de lettresDuGroupe (achatscommun/lettres.js) : la lettre ET la couleur (rang) viennent de la règle commune,
+ * pas de la position dans la liste ; sans `lettres`, la position (comme avant).
  */
-export function seriesGroupe(lignes, articles) {
+export function seriesGroupe(lignes, articles, lettres = null) {
   return articles.map((a, i) => {
     // Coefficient donné par l'écran (fenêtre des Articles : celui qui est tapé) : prix net × coefficient, comme la base (prix_unite_reference) et comme `prixRamene`.
     const coef = Number.isFinite(a.coefficient) && a.coefficient > 0 ? a.coefficient : null
@@ -68,7 +70,8 @@ export function seriesGroupe(lignes, articles) {
     const unite = enReference ? texte(coef !== null ? a.unite_reference : null, siennes[0]?.unite_reference, a.unite_reference) : texte(a.unite, siennes[0]?.unite)
     // Montant « en prix de courbe » : seriePrix divise la somme des montants par la somme des quantités, ce qui donne la moyenne des prix pondérée par les quantités.
     const points = seriePrix(siennes.map((l) => ({ ...l, montant_ht: prixDe(l) * l.quantite })))
-    return { id: a.article_fournisseur_id, lettre: lettreArticle(i), fournisseur: a.fournisseur ?? '', unite, points }
+    const l = lettres?.get(a.article_fournisseur_id) ?? null
+    return { id: a.article_fournisseur_id, lettre: l?.lettre ?? lettreArticle(i), rang: l?.rang ?? i, fournisseur: a.fournisseur ?? '', unite, points }
   })
 }
 

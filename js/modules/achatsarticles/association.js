@@ -312,19 +312,80 @@ export const bandeEcartForte = (c) => !!c && !c.egal && ecartFort(Math.round(c.p
  *  - la base calcule sur la même période que l'écran (`periode` : 12 ou 24 mois ; absent = pas de contrôle).
  * Sinon (ou sans ligne de la base, ou un montant qui s'arrondit à 0 €) : null, la ligne n'est pas montrée. `cartes` : Map id d'article → ligne de v_hausses_cartes.
  */
-export function surcoutDuGroupe({ comparaison, cartes, etat, xs, saisies, refId, periode }) {
-  if (!comparaison || comparaison.egal || !cartes || !refId || !etat) return null
-  if (etat.aEnvoyer.length > 0 || etat.sortants.length > 0 || etat.coefficientsChanges.length > 0) return null
-  if (!xs.every((x) => (saisies[x.article.id]?.coche ?? true) && estLienValide(x, refId))) return null
-  const c = cartes.get(comparaison.idMax)
-  if (!c || c.article_moins_cher_id !== comparaison.idMin || c.article_reference_id !== refId) return null
-  if (periode !== undefined && c.periode_mois !== periode) return null
-  const plusChers = xs.map((x) => cartes.get(x.article.id)).filter((k) => k && k.article_moins_cher_id === comparaison.idMin && k.article_reference_id === refId && Number.isFinite(k.surcout_an))
-  const montant = arrondiSurcout(plusChers.reduce((t, k) => t + k.surcout_an, 0))
-  return montant > 0 ? montant : null
+export function surcoutDuGroupe(o) {
+  const b = bilanSurcoutGroupe(o)
+  return b && b.raison === null ? b.montant : null
 }
 /** Même texte et même format que la phrase du surcoût de Prix et hausses (phraseSurcout de tableauachats/hausses-logique.js). */
 export const texteSurcoutGroupe = (montant) => `Surcoût sur un an au même volume : ≈ ${formater(montant, 'euros0')}`
+
+/**
+ * C12 (PR 2, règle de Jérôme du 01/12/2026 « on ne cache jamais une ligne », Q8) : les cas où la ligne du surcoût du groupe était cachée ont maintenant chacun
+ * leur texte (cas G1 à G5 du brief C12, section 6.6 ; textes proposés, à montrer à Jérôme avec les captures CS-25). `court` : le même cas dans une puce de la
+ * boîte jaune (après « au dernier prix : »). `lecture` (décision prise seul) : pendant la lecture de la base, comme le « … » des chiffres des cartes.
+ */
+export const RAISONS_GROUPE = Object.freeze({
+  G1: Object.freeze({ code: 'G1', texte: 'Surcoût sur un an : se calculera après « Enregistrer »', court: 'se calculera après « Enregistrer »' }),
+  G2: Object.freeze({ code: 'G2', texte: 'Surcoût sur un an : pas assez de données pour le calculer (prix pas encore à jour)', court: 'pas assez de données pour le calculer (prix pas encore à jour)' }),
+  G3: Object.freeze({ code: 'G3', texte: 'Surcoût sur un an : pas assez de données pour le calculer (période différente)', court: 'pas assez de données pour le calculer (période différente)' }),
+  G4: Object.freeze({ code: 'G4', texte: 'Surcoût sur un an : pas assez de données pour le calculer', court: 'pas assez de données pour le calculer' }),
+  G5: Object.freeze({ code: 'G5', texte: 'Surcoût sur un an : 0 €', court: '0 €' }),
+  G6: Object.freeze({ code: 'G6', texte: 'pas assez de données pour le calculer (moins cher hors du groupe)', court: 'pas assez de données pour le calculer (moins cher hors du groupe)' }),
+  lecture: Object.freeze({ code: 'lecture', texte: 'Surcoût sur un an : …', court: '…' }),
+})
+
+/**
+ * C12 (PR 2) : le bilan de la ligne du surcoût du groupe : { raison, texte, montant, total, retenus } ou null quand il n'y a pas de bande (pas de comparaison).
+ * Mêmes conditions de calcul que C9 (voir surcoutDuGroupe) ; au lieu de null, un code de raison (RAISONS_GROUPE) :
+ *  - G1 : la base ne compare pas encore la même chose que la fenêtre (groupe pas enregistré, case décochée, suggestion, coefficient changé, article qui sort, rien d'envoyé) ;
+ *  - G5 : prix égaux dans la bande (décision prise seul : rien de plus cher, donc 0 €), ou total arrondi à 0 € ;
+ *  - G4 : lecture de la base en échec (`cartes` null) ou aucune ligne de la base pour l'article le plus cher ; `cartes` undefined : lecture en cours (« … ») ;
+ *  - G2 : le moins cher de la base n'est pas celui de la bande ; G3 : la base calcule sur une autre période.
+ * `retenus` : les articles dont le surcoût entre dans la somme (leur moins cher est celui de la bande) ; `total` : la somme exacte ; `montant` : son arrondi.
+ */
+export function bilanSurcoutGroupe({ comparaison, cartes, etat, xs, saisies, refId, periode }) {
+  if (!comparaison) return null
+  const raison = (code) => ({ raison: code, texte: RAISONS_GROUPE[code].texte, montant: null, total: null, retenus: [] })
+  if (!refId || !etat) return raison('G1')
+  if (etat.aEnvoyer.length > 0 || etat.sortants.length > 0 || etat.coefficientsChanges.length > 0) return raison('G1')
+  if (!xs.every((x) => (saisies[x.article.id]?.coche ?? true) && estLienValide(x, refId))) return raison('G1')
+  if (comparaison.egal) return { ...raison('G5'), montant: 0, total: 0 }
+  if (cartes === undefined) return raison('lecture')
+  if (!cartes) return raison('G4')
+  const c = cartes.get(comparaison.idMax)
+  if (!c) return raison('G4')
+  if (c.article_moins_cher_id !== comparaison.idMin || c.article_reference_id !== refId) return raison('G2')
+  if (periode !== undefined && c.periode_mois !== periode) return raison('G3')
+  const plusChers = xs.map((x) => cartes.get(x.article.id)).filter((k) => k && k.article_moins_cher_id === comparaison.idMin && k.article_reference_id === refId && Number.isFinite(k.surcout_an))
+  const total = Math.round(plusChers.reduce((t, k) => t + k.surcout_an * 100, 0)) / 100
+  const montant = arrondiSurcout(total)
+  if (!(montant > 0)) return { ...raison('G5'), montant: 0, total }
+  return { raison: null, texte: texteSurcoutGroupe(montant), montant, total, retenus: plusChers.map((k) => String(k.article_fournisseur_id)) }
+}
+
+/**
+ * C12 (PR 2, correction Fable I8 du brief) : les lignes de v_hausses_calcul_surcout que la boîte jaune additionne. Un article dont le moins cher (au dernier prix,
+ * ou au prix moyen) n'est PAS dans la fenêtre garde sa ligne, mais sans ce montant (cas G6 : « pas assez de données pour le calculer (moins cher hors du groupe) »),
+ * et n'entre pas dans le total. `calculs` : Map id → ligne brute ; `ids` : les articles de la fenêtre. Rend { lignes, horsDernier: Set, horsMoyen: Set }.
+ */
+export function calculsDuGroupe(calculs, ids) {
+  const dans = new Set((ids ?? []).map(String))
+  const horsDernier = new Set(), horsMoyen = new Set()
+  const lignes = []
+  for (const id of dans) {
+    const r = calculs?.get(id)
+    if (!r) continue
+    let x = r
+    if (r.article_moins_cher_id && !dans.has(String(r.article_moins_cher_id)) && r.surcout_an !== null && r.surcout_an !== undefined) {
+      horsDernier.add(id); x = { ...x, ecart_unitaire: null, surcout_an: null, surcout_periode: null, prix_moins_cher: null }
+    }
+    if (r.article_moins_cher_moyen_id && !dans.has(String(r.article_moins_cher_moyen_id)) && r.surcout_an_moyen !== null && r.surcout_an_moyen !== undefined) {
+      horsMoyen.add(id); x = { ...x, ecart_unitaire_moyen: null, surcout_an_moyen: null, surcout_periode_moyen: null, prix_moyen: null }
+    }
+    lignes.push(x)
+  }
+  return { lignes, horsDernier, horsMoyen }
+}
 
 /**
  * C9 (point 3, dessin validé) : UNE phrase au-dessus des boutons dit ce que fera « Enregistrer », à la place des petites lignes de chaque carte (« sera validé »,

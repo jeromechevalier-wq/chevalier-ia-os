@@ -7,6 +7,7 @@ import { nombre } from './formats.js';
 import { VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, VUE_HAUSSES, COLONNES_HAUSSES, VUE_A_TRAITER, COLONNES_A_TRAITER, VUE_CARTES_HAUSSES, COLONNES_CARTES_HAUSSES, enCarteHausse, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, factureVisible, enLignePrix, enAttributs, enPont, enEtatHausse, enDecisionHausse, enFactureTableau, etatsRapprochements, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
 import { ORDRE_PRIX_LIGNES } from './prix.js';
 import { enAgence, enFacture, enFiche } from './fournisseurs.js';
+import { lireCalculsSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 
 export * from './colonnes.js';
 
@@ -49,6 +50,19 @@ async function lireCartes(base) {
     return null;
   }
 }
+/**
+ * C12 (047) : les chiffres du surcoût en deux montants (v_hausses_calcul_surcout), lus UNE fois, toutes les lignes, sans filtre, en Map article → ligne brute
+ * (à passer à achatscommun/calcul-surcout.js). Lecture DE SECOURS, à part de lireCartes : sans la vue (047 pas installée) ou en cas d'échec, `null` : la carte garde
+ * la phrase et le montant au dernier prix d'aujourd'hui, la puce du prix moyen dit « pas disponible pour l'instant », sans ⓘ (cas C5 du brief C12).
+ */
+async function lireCalculs(base) {
+  try {
+    return await lireCalculsSurcout(undefined, base);
+  } catch (e) {
+    console.warn('Prix et hausses : calcul du surcoût en deux montants indisponible', e?.code ?? e?.message);
+    return null;
+  }
+}
 async function lireATraiter(base) {
   try {
     const r = await base.lire(VUE_A_TRAITER, { colonnes: COLONNES_A_TRAITER, tri: ['article_fournisseur_id'] });
@@ -70,7 +84,7 @@ export async function compterHaussesATraiter() {
 
 /**
  * Lignes d'achat (les plus récentes d'abord), fiches des articles, ponts automatiques, (043) état des hausses et (044) cartes et hausses à traiter. Renvoie
- * { lignes, attributs, ponts, etats, etatsTronques, hausses, cartes, aTraiter, tronque, message }.
+ * { lignes, attributs, ponts, etats, etatsTronques, hausses, cartes, aTraiter, calculs, tronque, message } (C12 : `calculs`, Map article → ligne de v_hausses_calcul_surcout, ou null).
  * A87 : `etats` = Map article → 'valide' | 'suggere' (règle de l'écran Articles, etatsRapprochements ; un article absent est « à rapprocher »), ou null si cette
  * lecture-là a échoué : les pastilles « À rapprocher », « Suggestions IA à valider » et « Rapprochés » sont alors grisées avec leur raison, le reste s'affiche.
  * `tronque` et `message` ne parlent que des lignes d'achat (et fiches, ponts) ; `etatsTronques` dit à part que la table des rapprochements a atteint le plafond.
@@ -78,7 +92,7 @@ export async function compterHaussesATraiter() {
 export async function lirePrix() {
   await connexionPrete();
   const base = clientBase();
-  const [l, a, p, r, hausses, cartes, aTraiter] = await Promise.all([
+  const [l, a, p, r, hausses, cartes, aTraiter, calculs] = await Promise.all([
     base.lire(VUE_PRIX_LIGNES, { colonnes: COLONNES_PRIX_LIGNES, tri: ORDRE_PRIX_LIGNES }),
     base.lire(VUE_PRIX_ARTICLES, { colonnes: COLONNES_PRIX_ARTICLES, tri: ['article_fournisseur_id'] }),
     base.lire(VUE_PRIX_PONTS, { colonnes: COLONNES_PRIX_PONTS, tri: ['article_source_id', 'article_cible_id'] }),
@@ -86,9 +100,10 @@ export async function lirePrix() {
     lireHausses(base),
     lireCartes(base),
     lireATraiter(base),
+    lireCalculs(base),
   ]);
   const etats = r ? etatsRapprochements(r.lignes) : null;
-  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), etats, etatsTronques: Boolean(r?.tronque), hausses, cartes, aTraiter,
+  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), etats, etatsTronques: Boolean(r?.tronque), hausses, cartes, aTraiter, calculs,
     tronque: l.tronque || a.tronque || p.tronque, message: messages(l, a, p) };
 }
 
