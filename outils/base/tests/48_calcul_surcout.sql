@@ -29,6 +29,7 @@
 -- CS-7  : vitesse, sur le jeu à volume du test 45 (espace-v, avec des groupes) : chaque lecture, sans filtre et filtrée sur un article, en moins de 2 s
 --         (délai de la porte : 10 s) ; la CTE couverture exécutée une fois par lecture.
 \ir aides.inc
+\ir ../scripts/049-revenir.sql
 \ir ../scripts/048-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '120s';

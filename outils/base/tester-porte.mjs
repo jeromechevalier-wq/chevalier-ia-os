@@ -895,6 +895,16 @@ try {
     assert.ok(Array.isArray(l.json), JSON.stringify(l.json));
     await propre();
   });
+  // ———————————————— 049 (idée 33) : le surcoût par fournisseur et mois par mois se lit par la porte (les chiffres eux-mêmes sont prouvés par le test SQL 50)
+  await verifier('PE-S33 écran et assistant : v_hausses_surcout_fournisseurs et v_hausses_surcout_mois se lisent par la porte (200, colonnes nommées)', async () => {
+    const f = await appel('GET', '/rest/v1/v_hausses_surcout_fournisseurs?select=fournisseur_id,fournisseur,nb_articles_compares,surcout_an,surcout_an_moyen,mois_couverts&order=fournisseur_id', NAV('lea'));
+    assert.equal(f.statut, 200, JSON.stringify(f.json));
+    assert.ok(Array.isArray(f.json), JSON.stringify(f.json));
+    const m = await appel('GET', '/rest/v1/v_hausses_surcout_mois?select=fournisseur_id,article_fournisseur_id,mois,surcout_mois,surcout_mois_moyen&order=mois,article_fournisseur_id', NAV('lea'));
+    assert.equal(m.statut, 200, JSON.stringify(m.json));
+    assert.ok(Array.isArray(m.json), JSON.stringify(m.json));
+    await propre();
+  });
   await verifier('PE-R2 écran : /action/regler_periode_achats 12 → la base écrit (qui, par où = ecran, journal « creation »), la vue dit 12 ; 24 → journal « modification » ; 36 → 400, rien ne change', async () => {
     const r = await appel('POST', '/action/regler_periode_achats', NAV('lea'), { periode_mois: 12 });
     assert.deepEqual([r.statut, r.json], [200, { ok: true }], JSON.stringify(r.json));

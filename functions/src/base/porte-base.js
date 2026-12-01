@@ -86,6 +86,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // le compteur du menu (v_negociations_a_traiter : il ne lit que les deux tables), les totaux par fournisseur et de tout l'espace, et l'historique des résultats
   // (sauvegarde du module). La table resultats_decisions n'est JAMAIS lue en direct. Lues par achatscommun/negociations-donnees.js.
   'v_negociations', 'v_negociations_a_traiter', 'v_negociations_totaux', 'v_resultats_decisions',
+  // 049 (idée 33, 01/12/2026) : le surcoût sur un an par fournisseur (colonne « Surcoût sur un an » des Fournisseurs) et mois par mois (bloc « Payé en trop,
+  // mois par mois » de la fiche). Lues par achatscommun/surcout-fournisseurs-donnees.js.
+  'v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -102,7 +105,9 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // 047 (C12) : les chiffres des deux montants et leurs étapes (lister_hausses_achat). PAS les achats un par un (v_hausses_surcout_lignes : décision Q4, pas d'outil).
   'v_hausses_calcul_surcout',
   // 048 (négociation des hausses) : les négociations et leurs totaux (lister_negociations_achat). Pas l'historique complet ni le compteur.
-  'v_negociations', 'v_negociations_totaux']);
+  'v_negociations', 'v_negociations_totaux',
+  // 049 (idée 33) : des SOMMES par fournisseur et par mois (surcout_fournisseurs_achat). Toujours pas les achats ligne par ligne (décision Q4 de C12 inchangée).
+  'v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois']);
 /** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
 export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */

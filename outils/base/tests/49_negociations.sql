@@ -23,10 +23,9 @@
 -- NG-11 : isolement par espace (un résultat d'un espace jamais vu de l'autre) ; vitesse : v_negociations, v_negociations_totaux, v_negociations_a_traiter
 --         en moins de 2 s sur le jeu à volume du test 45.
 \ir aides.inc
--- L'idée 33 (049) lit aussi les vues de 047 : sa garde passerait AVANT celle de 048 dans 047-revenir. Retirée ici pour que le refus testé (NG-10) soit
--- bien celui de 048.
-drop view if exists public.v_hausses_surcout_mois;
-drop view if exists public.v_hausses_surcout_fournisseurs;
+-- L'idée 33 (049) lit aussi les vues de 047 : sa garde passe AVANT celle de 048 dans 047-revenir. On la retire ici (049-revenir) pour que le refus testé
+-- (NG-10) soit bien celui de 048.
+\ir ../scripts/049-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 

@@ -9,7 +9,7 @@ import { lirePeriodeAchats } from '../achatscommun/periode-base.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
-import { lireDonnees, lirePrix, lirePoids, lireFournisseurs, compterHaussesATraiter } from './donnees.js';
+import { lireDonnees, lirePrix, lirePoids, lireCalculsPrix, lireFournisseurs, compterHaussesATraiter } from './donnees.js';
 import { lireCouleurs, filtresBarre, alerte } from './composants.js';
 import { FILTRES_PAR_ONGLET, STATUT_A_VALIDER, actionNAValider, actionToutesPeriodes, actionVoirADecider, appliquerChangement, ecarteDuDefaut, filtrerChantiers, filtrerFactures, memoireParDefaut, nomFournisseur, rappelAValider, reinitialiser, texteHorsPeriode, valeursDistinctes } from './filtrage.js';
 import { exporterFichier } from './export.js';
@@ -54,8 +54,9 @@ const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-sect
 /**
  * `hausses` (A21, plan C8) : ouvert depuis « Hausses de prix » du menu (adresse tableau/hausses) : onglet « Prix et hausses », pastille « À traiter » allumée.
  * `lireLaPeriode` (plan C8) : la période de l'espace (12 ou 24 mois), lue une fois avant le premier affichage ; 12 sans la vue.
+ * `lireLesCalculs` (C12, suite de la PR 892) : le calcul du surcoût en deux montants (vue 047), lu APRÈS l'affichage des prix ; ne lève jamais (null en échec).
  */
-export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter } = {}) {
+export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesCalculs = lireCalculsPrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter } = {}) {
   const page = h('div', { class: 'page page-liste page-tableauachats', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
@@ -70,6 +71,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
   // `tronque` : la vue a atteint le plafond de pages (l'onglet le dit).
   let poids = { etat: null, classes: null, tronque: false };
   let surPoids = null; // l'onglet affiché se met à jour sur place quand le poids arrive (la recherche garde son focus)
+  let surCalculs = null; // C12 (Q65) : seules les boîtes du surcoût du détail ouvert sont refaites quand le calcul 047 arrive
   let prixDemande = false, fournDemande = false, poidsDemande = false, poidsVoulu = false;
   let numero = 0, numeroPrix = 0, numeroFourn = 0; // une lecture plus ancienne qui arrive après est ignorée
   let fichierExport = null;
@@ -91,6 +93,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     poids: () => poids,
     relirePoids: () => chargerLePoids(),
     ecouterPoids(f) { surPoids = f; },
+    ecouterCalculs(f) { surCalculs = f; },
   };
   function quitterFiltreAdresse() {
     if (!filtreAdresse) return;
@@ -188,12 +191,27 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
       const [d] = await Promise.all([lireLesPrix(), chargerMoi()]); if (!vivant || n !== numeroPrix) return; prix = { donnees: d, erreur: null, chargement: false };
       if (d?.aTraiter) annoncerCompteur(CLE_COMPTEUR_HAUSSES, d.aTraiter.size); // plan C8 : le menu dit le même nombre que la pastille « À traiter » (même vue)
       if (poidsVoulu && !poidsDemande) chargerLePoids(); // A87 : le « Poids € » (vue lente) ne part qu'une fois les prix lus
+      void chargerLesCalculs(d); // C12 : la vue 047 part juste après ; l'onglet s'affiche sans l'attendre (« Surcoût sur un an : … » dans les boîtes)
     } catch (e) {
       if (!vivant || n !== numeroPrix) return;
       console.warn('Tableau de bord : prix illisibles', e?.code ?? e?.message);
       prix = { donnees: prix.donnees, erreur: e?.code === 'reconnexion' ? 'reconnexion' : 'lecture', chargement: false };
     }
     majBarre(); majFiltres(); majContenu();
+  }
+  /**
+   * C12 (suite de la relecture Fable de la PR 892, Q65) : le calcul du surcoût en deux montants (vue 047, sur tout l'espace) est lu APRÈS l'affichage de l'onglet.
+   * Le résultat (Map, ou null en échec : repli C5) est posé sur l'objet des prix déjà affiché (`d`, celui que l'onglet a reçu), puis seules les boîtes du
+   * surcoût du détail ouvert sont refaites (rappel ecouterCalculs : ni le tableau, ni la courbe, ni une décision en cours, ni le focus ne bougent).
+   * Relecture Fable de la PR 894 : une « Actualisation » en cours ou ratée ne rend PAS cette lecture caduque (sinon « … » pour toujours) ; seuls comptent des
+   * prix affichés remplacés par d'autres (qui ont alors leur propre lecture du calcul).
+   */
+  async function chargerLesCalculs(d) {
+    let c = null;
+    try { c = await lireLesCalculs(); } catch (e) { console.warn('Prix et hausses : calcul du surcoût en deux montants indisponible', e?.code ?? e?.message); c = null; }
+    if (!vivant || prix.donnees !== d) return;
+    d.calculs = c ?? null;
+    if (onglet === 'prix' && surCalculs) surCalculs();
   }
   async function chargerLePoids() {
     poidsDemande = true;

@@ -22,7 +22,7 @@ import { lettresDuGroupe } from '../achatscommun/lettres.js';
 import { arrondiSurcout } from '../achatscommun/ecarts.js';
 import { RAISONS_SURCOUT, etapesCalculSurcout, lireCalcul, montantsSurcout, raisonsHorsCalcul, raisonsSurcout } from '../achatscommun/calcul-surcout.js';
 import { lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
-import { boutonVoirCalcul, bulleCalcul, detailAchats, lignesDeuxMontants } from '../achatscommun/calcul-surcout-vue.js';
+import { boutonVoirCalcul, bulleCalcul, detailAchats, lignesDeuxMontants, lectureDeuxMontants } from '../achatscommun/calcul-surcout-vue.js';
 
 const COLONNES = [
   { cle: 'nom', titre: 'Article interne' }, { cle: 'depense', titre: 'Dépense', droite: true },
@@ -148,6 +148,9 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
   const nomDe = (id, fournisseur) => [lettreDe.get(id), fournisseur].filter(Boolean).join(' · ');
   function deuxMontants(a, c) {
     const id = a.article_fournisseur_id;
+    // Suite de la relecture Fable de la PR 892 (Q65) : la vue 047 est lue APRÈS l'affichage de l'onglet ; tant qu'elle n'a pas répondu (`undefined`), la boîte
+    // garde sa place et dit « Surcoût sur un an : … » (même texte que la fenêtre « Groupe ») ; l'écran se redessine quand les deux montants arrivent.
+    if (donnees.calculs === undefined) return lectureDeuxMontants();
     // Cas C5 : la vue de calcul ne répond pas (047 pas installée, panne) : le montant au dernier prix d'aujourd'hui (v_hausses_cartes), le prix moyen « pas
     // disponible pour l'instant », pas de ⓘ.
     if (!donnees.calculs) {
@@ -173,6 +176,8 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
     });
     return lignesDeuxMontants({ montants: montantsSurcout(calc), mois: calc.mois, raisons: raisonsSurcout(calc), info: boutonVoirCalcul({ contenu: bulleCalcul(etapes, detail) }) });
   }
+  // Les pastilles de chaque carte, gardées : la boîte du surcoût se place juste après (majSurcouts, à l'arrivée du calcul 047).
+  const signauxDe = g.articles.map((a) => signaux(a));
   const cartes = g.articles.map((a, i) => {
     const cache = masques.includes(a.article_fournisseur_id);
     const coche = h('input', { type: 'checkbox', checked: !cache, 'aria-label': `Montrer la courbe de ${lettreDe.get(a.article_fournisseur_id) ?? lettreArticle(i)} : ${a.fournisseur}`, dataset: { role: 'masquer-courbe' },
@@ -180,7 +185,7 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
     const carteLi = h('li', { class: `ta-prix-carte${cache ? ' cg-cache' : ''}`, dataset: { article: a.article_fournisseur_id } },
       h('label', { class: 'ta-prix-carte-tete' }, teteArticle({ coche, index: rangDe(a.article_fournisseur_id, i), lettre: lettreDe.get(a.article_fournisseur_id) ?? lettreArticle(i), fournisseur: a.fournisseur })),
       ligneReference(a.reference_fournisseur, a.designation),
-      chiffresArticle(chiffres[i], { details: true }), signaux(a), surcout(a),
+      chiffresArticle(chiffres[i], { details: true }), signauxDe[i], surcout(a),
       // 043 (idée 13) : la décision sur la hausse, sous les pastilles (dessin validé). Rien si la base n'a pas l'article en hausse (ou pas la vue).
       zoneDecision({ articleId: a.article_fournisseur_id, carte: chiffres[i], hausses: donnees.hausses, filtres, surDecision, surPerime }));
     return carteLi;
@@ -205,7 +210,22 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
         deuxPrix ? h('td', { class: 'ta-droite', dataset: { libelle: 'Prix en unité de référence' } }, prixUnite(l.prix_unite_reference, l.unite_reference)) : null,
         h('td', { dataset: { libelle: 'Chantier' } }, chantierDe(l)), h('td', { dataset: { libelle: 'Facture' } }, l.numero || 'Sans numéro')))))),
     h('p', { class: 'ta-rappel' }, h('button', { type: 'button', class: 'ta-fb-bouton', onclick: surFermer }, 'Fermer le détail')));
-  return { panneau, dessous, dessiner: () => courbe.dessiner(series, masques) };
+  /**
+   * Relecture Fable de la PR 894 : à l'arrivée du calcul 047, SEULES les boîtes du surcoût des cartes ouvertes changent (« Surcoût sur un an : … » → les deux
+   * montants, ou le repli C5). Une carte « prix moyen seul » (pas en hausse) reçoit sa boîte à ce moment-là. Le tableau, la courbe (et son ⓘ), les décisions en
+   * cours (zoneDecision) et le focus ne bougent pas.
+   */
+  function majSurcouts() {
+    g.articles.forEach((a, i) => {
+      const li = cartes[i];
+      const ancienne = li.querySelector(':scope > [data-role="surcout"]');
+      const nouvelle = surcout(a);
+      if (ancienne && nouvelle) ancienne.replaceWith(nouvelle);
+      else if (ancienne) ancienne.remove();
+      else if (nouvelle) signauxDe[i].after(nouvelle);
+    });
+  }
+  return { panneau, dessous, dessiner: () => courbe.dessiner(series, masques), majSurcouts };
 }
 
 /** L'onglet. `etat` : mémoire de l'onglet (recherche, tri, page, groupe ouvert, courbes masquées) gardée d'un redessin à l'autre. */
@@ -312,6 +332,10 @@ export function rendrePrix(ctx, donnees, filtres) {
     majPoids();
   }
   if (ctx.ecouterPoids) ctx.ecouterPoids(() => { if (racine.isConnected) dessiner(false); });
+  // Relecture Fable de la PR 894 : le calcul 047 arrive après l'affichage ; on ne redessine pas l'onglet (une décision en cours, la courbe, un ⓘ ouvert et le
+  // focus seraient perdus) : seules les boîtes du surcoût du détail ouvert sont refaites.
+  let detailOuvert = null;
+  if (ctx.ecouterCalculs) ctx.ecouterCalculs(() => { if (racine.isConnected) detailOuvert?.majSurcouts(); });
   function dessiner(refaireOutils = true) {
     // Choix de départ du « Poids € » (une seule fois, dès que le poids est lu ; jamais après un choix de la personne).
     const pl = lirePoidsCourant();
@@ -355,6 +379,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     // Le détail : les graphiques de l'ancien détail sont libérés avant d'en dessiner un nouveau.
     ctx.libererGraphiques();
     const groupe = etat.choisi ? groupes.find((g) => g.cle === etat.choisi) ?? null : null;
+    detailOuvert = null;
     if (!groupe) { remplir(zoneDetail, h('p', { class: 'ta-sous ta-prix-choisir', role: 'status' }, TEXTE_CHOISIR_LIGNE)); remplir(zoneDessous); return; }
     const masques = etat.masques[groupe.cle] ?? [];
     const d = detail(ctx, groupe, donnees, lignes, masques, {
@@ -367,6 +392,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     remplir(zoneDetail, d.panneau);
     remplir(zoneDessous, d.dessous);
     d.dessiner();
+    detailOuvert = d;
   }
   remplir(racine, incomplet, zoneAvisPoids, carte({ titre: 'Prix et hausses', aide: `Une ligne par article interne (les articles rapprochés ensemble) ; un article sans groupe garde sa ligne. Factures acceptées seulement, hors avoirs. Premier et dernier prix net de la période choisie ; la variation les compare (pour un groupe : moyenne des variations de ses articles, pondérée par leur dépense). Clique sur une ligne pour voir la courbe de ses articles et le détail des achats. Dans le détail, les prix des cartes et la courbe portent sur les ${periodeAchats()} derniers mois (la période de l’espace).`, large: 'pleine' },
     h('p', { class: 'ta-phrase', dataset: { role: 'resume' } }, `${tousGroupes.length} ${tousGroupes.length === 1 ? 'ligne' : 'lignes'} sur la sélection (articles internes et articles sans groupe), dont ${nbHausses} en hausse.`), zoneOutils,

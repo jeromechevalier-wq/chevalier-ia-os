@@ -125,8 +125,9 @@ describe('vues, regroupement, totaux', () => {
     expect(L.totalBudget([ch({ budget_ht: 0.1 }), ch({ budget_ht: 0.2 })])).toBe(0.3);
     expect(L.totalBudget([ch({ budget_ht: 0 }), ch({ budget_ht: null })])).toBeNull();
   });
-  test('texteTeteColonne', () => {
-    expect(L.texteTeteColonne(0, null)).toBe('0 chantier · —');
+  test('Q65-2b texteTeteColonne : « budget non renseigné » au lieu d’un « — » muet, colonne vide sans total', () => {
+    expect(L.texteTeteColonne(0, null)).toBe('0 chantier');
+    expect(L.texteTeteColonne(1, null)).toBe('1 chantier · budget non renseigné');
     expect(L.texteTeteColonne(2, 100)).toMatch(/^2 chantiers · 100,00/);
   });
   test('compteur et actions du menu', () => {
@@ -253,8 +254,8 @@ describe('chiffres du budget', () => {
     expect(L.libelleNiveau('depasse')).toBe('Budget dépassé');
     expect(L.libelleNiveau('inconnu')).toBe('');
     expect(L.textePourcentage(42.5)).toBe('42,5 %');
-    expect(L.textePourcentage(null)).toBe('—');
-    expect(L.textePourcentage(Number.NaN)).toBe('—');
+    expect(L.textePourcentage(null)).toBe('Pas disponible pour l’instant'); // Q65 : plus de « — » muet
+    expect(L.textePourcentage(Number.NaN)).toBe('Pas disponible pour l’instant');
   });
   test('indexerChiffres ignore les lignes sans identifiant', () => {
     const m = L.indexerChiffres([ligne, { budget_ht: 1 }, null]);
@@ -262,12 +263,18 @@ describe('chiffres du budget', () => {
     expect(m.get('c1').accepte_ht).toBe(400);
     expect(L.indexerChiffres(undefined).size).toBe(0);
   });
-  test('lignesChiffres : budget non renseigné = tirets, pas de « 0 % »', () => {
+  test('Q65-2a lignesChiffres : budget non renseigné = chaque ligne dit pourquoi (règle du 01/12/2026), pas de « 0 % »', () => {
     expect(L.lignesChiffres(null)).toBeNull();
     const sans = L.lignesChiffres({ ...ligne, budget_renseigne: false, budget_ht: 0, reste_ht: 0, pct_budget_consomme: null });
-    expect(sans.find((x) => x.id === 'budget').valeur).toBe('—');
-    expect(sans.find((x) => x.id === 'reste').valeur).toBe('—');
-    expect(sans.find((x) => x.id === 'pct').valeur).toBe('—');
+    expect(sans.map((x) => x.id)).toEqual(['budget', 'accepte', 'attente', 'reste', 'pct']); // aucune ligne ne disparaît
+    expect(sans.find((x) => x.id === 'budget').valeur).toBe('Budget non renseigné');
+    expect(sans.find((x) => x.id === 'reste').valeur).toBe('non calculable sans budget');
+    expect(sans.find((x) => x.id === 'pct').valeur).toBe('non calculable sans budget');
+    // Un nombre que la base ne donne pas : « Pas disponible pour l'instant » (Q65, relecture Fable de la PR 894).
+    const trous = L.lignesChiffres({ ...ligne, accepte_ht: null, en_attente_ht: undefined, pct_budget_consomme: null });
+    expect(trous.find((x) => x.id === 'accepte').valeur).toBe('Pas disponible pour l’instant');
+    expect(trous.find((x) => x.id === 'attente').valeur).toBe('Pas disponible pour l’instant');
+    expect(trous.find((x) => x.id === 'pct').valeur).toBe('Pas disponible pour l’instant');
     expect(L.lignesChiffres(ligne).find((x) => x.id === 'pct').valeur).toBe('40 %');
   });
   test('largeurBarre : bornée à 0-100, aucune sans budget', () => {

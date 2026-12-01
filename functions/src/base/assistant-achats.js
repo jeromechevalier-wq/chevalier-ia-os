@@ -29,6 +29,7 @@ import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from '../../partage/achats-pastilles.js';
 import { COLONNES_CALCUL_SURCOUT, RAISONS_SURCOUT, raisonsHorsCalcul, lireCalcul, raisonsSurcout, etapesCalculSurcout } from '../../partage/achats-calcul-surcout.js';
 import { ETATS_NEGOCIATION, ETATS_EN_COURS, libelleEtat, raisonEnJeu } from '../../partage/achats-negociations.js';
+import { COLONNES_SURCOUT_FOURNISSEURS, COLONNES_SURCOUT_MOIS, RAISONS_SURCOUT_FOURNISSEUR, lireSurcoutFournisseur, montantsFournisseur, raisonsFournisseur, moisDuGraphique, etapesSurcoutFournisseur } from '../../partage/achats-surcout-fournisseurs.js';
 import { verifierContenu, TAILLE_MAX_OCTETS, TAILLE_MIN_OCTETS, DELAI_MS, MESSAGE_INCERTAIN, MESSAGES as MESSAGES_UPLOAD, erreurDoublon, issueAjout, MESSAGE_DEJA_CONNUE } from '../../partage/achats-upload.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
@@ -148,6 +149,15 @@ export const COLONNES_NEGOCIATIONS = Object.freeze(['decision_id', 'article_four
 export const COLONNES_NEGOCIATIONS_TOTAUX = Object.freeze(['total', 'nb_a_negocier', 'nb_negociees', 'economies_an', 'economies_an_moyen']);
 export const FILTRES_NEGOCIATIONS = Object.freeze(['en_cours', ...ETATS_NEGOCIATION, 'toutes']);
 export const MESSAGE_NEGOCIATIONS_ABSENTES = 'Les négociations ne sont pas encore installées dans la base de cette maison.';
+/**
+ * 049 (idée 33) : le surcoût sur un an par fournisseur (deux montants) et mois par mois, les MÊMES chiffres, raisons et étapes que la colonne « Surcoût sur un an »
+ * des Fournisseurs et l'ⓘ du bloc « Payé en trop, mois par mois » (js/modules/achatscommun/surcout-fournisseurs.js, copié dans functions/partage/). Sans la vue
+ * (049 pas posée) : une liste vide et un message, jamais d'erreur.
+ */
+export const VUE_SURCOUT_FOURNISSEURS = 'v_hausses_surcout_fournisseurs';
+export const VUE_SURCOUT_MOIS = 'v_hausses_surcout_mois';
+export const MESSAGE_SURCOUT_FOURNISSEURS_ABSENT = 'Le surcoût par fournisseur n\'est pas encore installé dans la base de cette maison.';
+export const MESSAGE_FOURNISSEUR_INCONNU = 'Aucun fournisseur de ce nom.';
 async function lireTests(lire, ids) {
   const propres = [...new Set(ids.filter((id) => UUID.test(String(id ?? ''))))];
   if (!propres.length || typeof lire.aColonne !== 'function' || !lire.aColonne(VUE_FACTURES_TEST, 'facture_id')) return new Set();
@@ -807,6 +817,100 @@ export function creerAssistantAchats({
     });
   }
 
+  /**
+   * 049 (idée 33) : combien la maison paie en trop chez chaque fournisseur, par rapport au moins cher de chaque article, sur un an au même volume : DEUX montants
+   * (au dernier prix d'abord, puis au prix moyen sur N mois), sommes des montants exacts de la base (v_hausses_surcout_fournisseurs). Sans filtre : les fournisseurs
+   * qui ont des achats sur la période, du plus gros surcoût au dernier prix au plus petit (les vides en dernier). `fournisseurId`, ou `fournisseur` (texte contenu
+   * dans le nom) : seulement ceux-là ; un fournisseur sans achat sur la période garde sa ligne avec sa raison (F3). UN seul fournisseur : en plus ses mois
+   * (v_hausses_surcout_mois, mois sans achat à 0) et les étapes du calcul (mêmes mots que l'écran). L'assistant nomme les fournisseurs (pas de lettres).
+   * Lectures dans cet ordre (une panne ou un délai dépassé arrête la transaction : les vues lentes en dernier, chacune dans un try) : fournisseurs, période,
+   * v_hausses_surcout_fournisseurs, puis pour un seul fournisseur v_hausses_surcout_mois, v_hausses_calcul_surcout et articles_fournisseur.
+   */
+  async function listerSurcoutFournisseurs({ email, fournisseur, fournisseurId, limite = LIMITE_LISTE_DEFAUT }) {
+    const e = await controler(email, 'lire');
+    const n = Number.isInteger(limite) ? Math.min(Math.max(limite, 1), LIMITE_LISTE_MAX) : LIMITE_LISTE_DEFAUT;
+    if (fournisseurId !== undefined && fournisseurId !== null && !UUID.test(String(fournisseurId))) throw new ErreurAchats('Identifiant de fournisseur attendu : un uuid.', 'fournisseur_invalide');
+    const texte = typeof fournisseur === 'string' ? fournisseur.trim() : '';
+    return transaction(e, true, 'surcout_fournisseurs', async (lire) => {
+      let periodeMois = PERIODE_SANS_REGLAGE;
+      if (lire.aColonne(VUE_REGLAGES_ACHATS, 'periode_mois')) {
+        const p = Number((await lire(VUE_REGLAGES_ACHATS, { colonnes: ['periode_mois'], tri: ['periode_mois'], limite: 1 })).lignes[0]?.periode_mois);
+        if (Number.isInteger(p) && p > 0) periodeMois = p;
+      }
+      const base = { periodeMois, avertissement: AVERTISSEMENT };
+      if (!lire.aColonne(VUE_SURCOUT_FOURNISSEURS, 'surcout_an')) return { fournisseurs: [], total: 0, incomplet: false, ...base, message: MESSAGE_SURCOUT_FOURNISSEURS_ABSENT };
+      // Les fournisseurs demandés (null = tous) : par identifiant, ou par un texte contenu dans le nom.
+      let cibles = null;
+      if (fournisseurId) cibles = (await lire('fournisseurs', { colonnes: ['id', 'nom'], filtres: [['id', `eq.${fournisseurId}`]], tri: ['id'] })).lignes;
+      else if (texte) cibles = (await lire('fournisseurs', { colonnes: ['id', 'nom'], filtres: [['nom', motifContient(texte)]], tri: ['nom', 'id'], limite: LIMITE_LISTE_MAX + 1 })).lignes;
+      if (cibles && cibles.length === 0) return { fournisseurs: [], total: 0, incomplet: false, ...base, message: MESSAGE_FOURNISSEUR_INCONNU };
+      const tropDeCibles = cibles !== null && cibles.length > LIMITE_LISTE_MAX;
+      if (tropDeCibles) cibles = cibles.slice(0, LIMITE_LISTE_MAX);
+      // La vue (lente : elle calcule les cartes) : une panne ou un délai dépassé ne casse pas la réponse (cas F4).
+      let lignes = null;
+      try {
+        lignes = (await lire(VUE_SURCOUT_FOURNISSEURS, {
+          colonnes: [...COLONNES_SURCOUT_FOURNISSEURS], tri: ['surcout_an.desc.nullslast', 'fournisseur_id'], limite: LIMITE_MAX,
+          ...(cibles ? { filtres: [['fournisseur_id', `in.(${cibles.map((c) => c.id).join(',')})`]] } : {}),
+        })).lignes;
+      } catch (err) {
+        if (err instanceof ErreurAchats) throw err;
+        journal({ action: 'surcout_fournisseurs', statut: 'erreur', code: 'surcout_fournisseurs_indisponible' });
+      }
+      const vueLue = lignes !== null;
+      const parId = new Map((lignes ?? []).map((l) => [l.fournisseur_id, l]));
+      const rendu = (id, nom) => {
+        const l = parId.get(id) ?? null;
+        const f = lireSurcoutFournisseur(l);
+        const m = montantsFournisseur(l);
+        const r = raisonsFournisseur(l, { vueLue, periodeMois });
+        return {
+          fournisseurId: id, fournisseur: nom ?? f?.fournisseur ?? null,
+          surcoutAn: m?.dernier ? m.dernier.exact : null, surcoutAnMoyen: m?.moyen ? m.moyen.exact : null,
+          ...(r.dernier ? { raisonSurcoutAn: r.dernier.texte } : {}), ...(r.moyen ? { raisonSurcoutAnMoyen: r.moyen.texte } : {}),
+          surcoutPeriode: m?.dernier ? f.surcoutPeriode : null, surcoutPeriodeMoyen: m?.moyen ? f.surcoutPeriodeMoyen : null,
+          moisCouverts: f?.mois ?? null, nbPlusChers: f?.nbPlusChers ?? 0, nbPlusChersMoyen: f?.nbPlusChersMoyen ?? 0,
+        };
+      };
+      // Sans filtre : les fournisseurs de la vue ; avec un filtre : chaque fournisseur demandé, présent dans la vue ou non. Tri : le plus gros surcoût au dernier prix d'abord, les vides en dernier.
+      const ordre = (x, y) => (x.surcoutAn === null) - (y.surcoutAn === null) || (y.surcoutAn ?? 0) - (x.surcoutAn ?? 0) || String(x.fournisseurId).localeCompare(String(y.fournisseurId));
+      const tous = (cibles ? cibles.map((c) => rendu(c.id, c.nom)) : (lignes ?? []).map((l) => rendu(l.fournisseur_id, l.fournisseur))).sort(ordre);
+      const fournisseurs = tous.slice(0, n);
+      const total = tous.length;
+      const incomplet = total > fournisseurs.length || tropDeCibles || (!cibles && (lignes?.length ?? 0) >= LIMITE_MAX);
+      const reponse = { fournisseurs, total, incomplet, ...base };
+      if (!vueLue) return { ...reponse, message: `Surcoût par fournisseur : ${RAISONS_SURCOUT_FOURNISSEUR.F4.texte}.` };
+      reponse.message = cibles ? `${total} fournisseur(s) trouvé(s), surcoût sur un an (achats sur ${periodeMois} mois).` : `${total} fournisseur(s) avec des achats sur ${periodeMois} mois.`;
+      // UN seul fournisseur demandé : ses mois et les étapes du calcul.
+      if (!cibles || cibles.length !== 1) return reponse;
+      const ligne = parId.get(cibles[0].id) ?? null;
+      if (!ligne) return reponse;
+      let mois = null;
+      let calculs = null;
+      let articles = new Map();
+      try {
+        mois = (await lire(VUE_SURCOUT_MOIS, { colonnes: [...COLONNES_SURCOUT_MOIS], filtres: [['fournisseur_id', `eq.${cibles[0].id}`]], tri: ['mois', 'article_fournisseur_id'], limite: LIMITE_MAX })).lignes;
+        if (lire.aColonne(VUE_CALCUL_SURCOUT, 'surcout_an_moyen')) {
+          calculs = (await lire(VUE_CALCUL_SURCOUT, { colonnes: [...COLONNES_CALCUL_SURCOUT], filtres: [['fournisseur_id', `eq.${cibles[0].id}`]], tri: ['article_fournisseur_id'], limite: LIMITE_MAX })).lignes;
+          const ids = [...new Set(calculs.map((c) => c.article_fournisseur_id).filter(Boolean))];
+          if (ids.length) {
+            articles = new Map((await lire('articles_fournisseur', { colonnes: ['id', 'designation'], filtres: [['id', `in.(${ids.join(',')})`]], tri: ['id'] })).lignes
+              .map((a) => [a.id, a.designation ?? '']));
+          }
+        }
+      } catch (err) {
+        if (err instanceof ErreurAchats) throw err;
+        journal({ action: 'surcout_fournisseurs', statut: 'erreur', code: 'surcout_mois_indisponible' });
+        return { ...reponse, detail: `Le détail mois par mois : ${RAISONS_SURCOUT_FOURNISSEUR.F4.texte}.` };
+      }
+      const jour = new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(maintenant()));
+      reponse.mois = moisDuGraphique(mois, { moisCouverts: ligne.mois_couverts, aujourdhui: jour }).map((x) => ({ mois: x.mois, surcout: x.dernier, surcoutMoyen: x.moyen }));
+      const etapes = etapesSurcoutFournisseur(ligne, mois, calculs ?? [], { articles });
+      if (etapes) reponse.calculSurcout = { titre: etapes.titre, etapes: etapes.etapes.map((x) => ({ titre: x.titre, lignes: x.lignes })), phrase: etapes.phrase };
+      return reponse;
+    });
+  }
+
   /** 043 (idée 13) : décider d'une hausse par le service des Achats (voie de l'assistant). La date et le prix VUS viennent de lister_hausses_achat : la base refuse si le prix a changé. */
   async function deciderHausse({ email, articleFournisseurId, decision, dateDernier, prixDernier, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
@@ -859,5 +963,5 @@ export function creerAssistantAchats({
     return { ok: true, decisionId, resultat, ...(r.resultat_id ? { resultatId: r.resultat_id } : {}) };
   }
 
-  return { droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerNegociations, noterResultatNegociation };
+  return { droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation };
 }
