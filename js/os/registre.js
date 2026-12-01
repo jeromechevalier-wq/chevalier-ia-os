@@ -702,6 +702,14 @@ export function ecransActifs(actifs) {
 
 // ---------------------------------------------------------------- menu (blocs) et Réglages (méthode A, 2.6.0)
 
+/** Entrée « Clients » du menu d'un espace Devis sans Affaires (même chemin, mot et icône que l'ancienne entrée du portail devis, js/os/portail.js `supplements`). */
+export const ENTREE_CLIENTS = Object.freeze({ chemin: 'crm/personnes', libelle: 'Clients', icone: 'user' });
+
+/** Vrai si Devis est actif et que le module qui sert « crm/… » (Affaires) ne l'est pas : les fiches Personnes/Organisations sont alors servies par le socle commun, sous le mot « Clients ». */
+export function devisSansAffaires(actifs) {
+  return (actifs ?? []).includes('devis') && !moduleAccessible('crm', actifs ?? []);
+}
+
 /**
  * Blocs du menu pour les modules actifs : [{ id, libelle, icone, modules, entrees: [{ chemin, libelle, icone }], sections: [[entrée…]] }], dans l'ordre de démarrage.
  * `entrees` contient tous les écrans du bloc (une entrée « horsMenu » porte l'indicateur) ; `sections` ne contient que ce que le menu principal montre. Un bloc sans section n'a pas de place dans le menu.
@@ -725,6 +733,16 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [] } = {}) {
       bloc.entrees.push(...m.ecrans.filter((e) => e.route !== m.entreeMenu).map((e) => ({ chemin: e.route, libelle: e.libelle, icone: e.icone, horsMenu: !(e.auMenu || visibles.includes(e.route)), ...(e.auMenu && !visibles.includes(e.route) ? { secondaire: true } : {}) }))); // `auMenu` : écran toujours au menu (secondaire : caché menu replié, jamais dans le menu d'un portail) ; `visibles` : routes que le portail remet au menu
     } else {
       bloc.entrees.push(...m.ecrans.map((e) => ({ chemin: e.route, libelle: e.libelle, icone: e.icone, ...(m.horsMenu ? { horsMenu: true } : {}) })));
+    }
+  }
+  // Espace qui a Devis SANS Affaires (portail devis débranché le 30/11/2026, question 2 de la PR 885 tranchée le 01/12/2026 : aucune fonction perdue) : le menu habituel
+  // garde l'entrée « Clients » du portail (écran Personnes du socle commun, crm/personnes, servi hors portail par espace-modules.js et main.js), juste après « Devis ».
+  // Dépend des modules actifs, jamais de l'identité : avec Affaires, « Personnes » est déjà au menu et « Clients » n'y est pas.
+  if (!visibles.length && devisSansAffaires(actifs)) {
+    const bloc = blocs.find((b) => b.modules.includes('devis'));
+    if (bloc && !bloc.entrees.some((e) => e.chemin === ENTREE_CLIENTS.chemin)) {
+      const i = bloc.entrees.findIndex((e) => e.chemin === 'devis/liste');
+      bloc.entrees.splice(i + 1, 0, { ...ENTREE_CLIENTS, horsMenu: false });
     }
   }
   // Portail : les `supplements` (entrées qui ne sont pas des écrans du module, ex. « Clients » = crm/personnes) rejoignent le bloc qui montre déjà une route de `visibles`,

@@ -295,6 +295,23 @@ function afficherRoute(route) {
   } else if (segs[0] === 'journal' && segs.length === 1) { // Journal des modifications : écran de la coque, servi même sans le module Affaires
     cle = 'journal';
     afficher = () => rendreJournal(coquille.contenu);
+  } else if (!portail && MODULES.some((x) => x.id === 'devis') && !MODULES.some((x) => x.prefixe === 'crm') && ecranSocleDeRoute(segs)) { // même condition que devisSansAffaires (js/os/registre.js, que main.js n'importe pas)
+    // Maison qui a Devis sans Affaires (portail devis débranché le 30/11/2026) : l'entrée « Clients » du menu (registre.js ENTREE_CLIENTS) et les fiches Personnes/Organisations
+    // sont servies par le socle commun, comme sur la plateforme des clients (js/os/espace-modules.js, socleHorsPortail) : jamais « Page introuvable ».
+    cle = 'socle';
+    const socle = ecranSocleDeRoute(segs);
+    afficher = () => {
+      import('./os/portail-socle.js').then((mod) => {
+        if (!session || session.vue?.cle !== 'socle') return; // l'utilisateur est déjà ailleurs
+        vider(coquille.contenu);
+        session.vue.quitter?.();
+        session.vue.quitter = mod.monterEcranSocle(coquille.contenu, socle);
+      }).catch((e) => {
+        console.warn(e);
+        if (session?.vue?.cle === 'socle') { vider(coquille.contenu); coquille.contenu.append(h('p', { class: 'erreur', role: 'alert' }, 'Impossible d’ouvrir cet écran pour le moment. Réessaie.')); }
+      });
+      return null;
+    };
   } else {
     const m = MODULES.find((x) => x.prefixe === segs[0]);
     if (!m && accueilMaison) { // maison avec réglage `modules` : adresse vide = premier écran ; module éteint ou inconnu = « Page introuvable » (comme sur la plateforme)

@@ -3,7 +3,10 @@
 //  1 plus d'entrée « Portail devis » dans le menu du compte ;
 //  2 une ancienne adresse du portail ouvre le même écran dans l'espace habituel (menu complet), sans « Page introuvable » ;
 //  3 « Relances » et « Statistiques » sont au menu habituel, après « Devis », et s'ouvrent ;
-//  4 chez un client qui a Devis sans Affaires : mêmes adresses réécrites, même menu, et une fiche Organisation s'ouvre hors portail.
+//  4 chez un client qui a Devis sans Affaires : mêmes adresses réécrites, même menu (avec « Clients »), et une fiche Organisation s'ouvre hors portail ;
+//  Q2 (question 2 de la PR 885, 01/12/2026 : aucune fonction perdue) : un espace Devis sans Affaires garde l'entrée « Clients » du portail au menu habituel, juste après « Devis »,
+//     visible menu replié comme élargi ; elle ouvre l'écran « Clients » (crm/personnes) et son « + Client » crée une fiche. Elle dépend des modules, pas de l'identité :
+//     Jérôme, qui a Affaires, a « Personnes » et jamais « Clients » (test 2).
 // Captures dans tests/e2e/captures/portail-debranche/ (non commitées), nommées avec le projet (ordinateur ou telephone).
 import { readFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
@@ -47,7 +50,8 @@ test('2 les anciennes adresses du portail ouvrent le même écran dans l\'espace
   await expect(page.getByRole('heading', { name: 'Page introuvable' })).toHaveCount(0);
   await ouvrirMenu(page);
   await expect(page.locator('.menu .menu-entree[data-chemin="crm/accueil"]')).toHaveCount(1); // menu complet, pas celui du portail
-  await expect(page.locator('.menu .menu-entree', { hasText: 'Clients' })).toHaveCount(0);
+  await expect(page.locator('.menu .menu-entree', { hasText: 'Clients' })).toHaveCount(0); // Jérôme a Affaires : « Personnes » est au menu, « Clients » (espace Devis sans Affaires, test Q2) n'y est pas
+  await expect(page.locator('.menu .menu-entree[data-chemin="crm/personnes"]')).toHaveText('Personnes');
   await fermerMenu(page);
   await page.goto(`${URL_APP}#/portail-devis/devis/relances`);
   await expect(page).toHaveURL(/#\/devis\/relances$/);
@@ -105,7 +109,7 @@ test.describe('4 chez un client qui a Devis sans Affaires (règles de la platefo
     await expect(page.locator('.page-liste-devis')).toBeVisible();
     await attendreCalme(page);
     await elargir(page);
-    await expect(blocDevis(page)).toHaveText(['Devis', 'Relances', 'Statistiques']);
+    await expect(blocDevis(page)).toHaveText(['Devis', 'Clients', 'Relances', 'Statistiques']); // « Clients » : espace Devis sans Affaires (test Q2)
     await expect(page.locator('.menu .menu-entree[data-chemin="devis/statistiques"]')).toBeVisible();
     await capturer(page, info, '4-client-menu-devis');
     await fermerMenu(page);
@@ -116,5 +120,47 @@ test.describe('4 chez un client qui a Devis sans Affaires (règles de la platefo
     await expect(page).toHaveURL(/#\/espace\/devisseul\/crm\/organisations\/o1$/);
     await expect(page.getByRole('textbox', { name: 'Nom' })).toHaveValue('Atelier Martin');
     await expect(page.getByRole('heading', { name: 'Page introuvable' })).toHaveCount(0);
+  });
+
+  test('Q2 espace Devis sans Affaires : « Clients » au menu habituel après « Devis » (menu replié et élargi, tiroir du téléphone), ouvre la liste « Clients » et « + Client » crée une fiche', async ({ page }, info) => {
+    const erreurs = [];
+    page.on('pageerror', (e) => erreurs.push(String(e)));
+    await page.goto('about:blank');
+    await page.goto(`${URL_APP}#/espace/devisseul/devis/liste`);
+    await page.waitForFunction(() => !!window.__chevalierTest);
+    await connecterCompte(page, ALICE);
+    await expect(page.locator('.page-liste-devis')).toBeVisible();
+    await attendreCalme(page);
+    const clients = page.locator('.menu .menu-entree[data-chemin="crm/personnes"]');
+    if (!estTelephone(page)) { // menu replié (ordinateur) : l'icône « Clients » est là (entrée principale, pas secondaire), le bouton du compte reste à l'écran
+      await expect(clients).toBeVisible();
+      await expect(clients).not.toHaveAttribute('data-secondaire', /.*/);
+      await expect(page.locator('.menu-compte')).toBeInViewport();
+      const bas = await page.locator('.menu-compte').evaluate((el) => el.getBoundingClientRect().bottom);
+      expect(bas).toBeLessThanOrEqual(900);
+      await capturer(page, info, 'Q2-menu-replie-clients');
+    }
+    await elargir(page);
+    await expect(blocDevis(page)).toHaveText(['Devis', 'Clients', 'Relances', 'Statistiques']);
+    await expect(page.locator('.menu .menu-entree', { hasText: 'Personnes' })).toHaveCount(0); // un seul mot pour les fiches : « Clients »
+    await expect(clients.locator('svg :is(path, circle, line, polyline, rect)').first()).toBeAttached(); // icône réellement dessinée
+    await capturer(page, info, 'Q2-menu-clients');
+    await clients.click();
+    await expect(page).toHaveURL(/#\/espace\/devisseul\/crm\/personnes$/);
+    await expect(page.getByRole('heading', { name: 'Clients', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Page introuvable' })).toHaveCount(0);
+    await expect(page.getByText('Ajoute ton premier client, il suffit de son nom.')).toBeVisible(); // cas vide
+    await ouvrirMenu(page);
+    await expect(page.locator('.menu [aria-current="page"]')).toHaveAttribute('data-chemin', 'crm/personnes'); // « Clients » s'allume, pas « Devis »
+    await fermerMenu(page);
+    await page.locator('[data-action="nouvelle-personne"]').first().click();
+    await expect(page.getByRole('dialog').getByText('Ajouter un client')).toBeVisible();
+    await page.getByRole('dialog').getByRole('textbox', { name: 'Nom' }).fill('Marie Durand');
+    await page.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page.getByText('Client ajouté')).toBeVisible();
+    await expect(page.getByText('Marie Durand').first()).toBeVisible();
+    expect(await sansDebordement(page)).toBe(true);
+    await capturer(page, info, 'Q2-liste-clients');
+    expect(erreurs).toEqual([]);
   });
 });

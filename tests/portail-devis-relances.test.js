@@ -19,7 +19,7 @@ describe('19 menu du portail', () => {
   test('19 Relances est au menu du portail (débranché) ET, depuis le 30/11/2026, au menu habituel (sans option), après « Devis »', () => {
     assert.ok(PORTAILS['portail-devis'].menu.includes('devis/relances')); // menu complet du portail : tests/portail-devis-menu.test.js (M1)
     const chemins = (opt) => blocsDuMenu(['devis'], opt).flatMap((b) => b.sections.flat()).map((e) => e.chemin);
-    assert.deepEqual(chemins(), ['devis/liste', 'devis/relances', 'devis/statistiques']);
+    assert.deepEqual(chemins(), ['devis/liste', 'crm/personnes', 'devis/relances', 'devis/statistiques']); // crm/personnes : « Clients » d'un espace Devis sans Affaires (Q2 de la PR 885)
     assert.deepEqual(chemins({ visibles: ['devis/liste', 'devis/relances'] }), ['devis/liste', 'devis/relances', 'devis/statistiques']);
   });
 });

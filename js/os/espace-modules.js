@@ -5,7 +5,7 @@
 // la vraie protection reste dans les règles (firestore.plateforme.rules).
 import { MODULES_CLIENT } from './modules.js';
 import { cheminBaseClient } from './chemins.js';
-import { moduleAccessible, premiereRoute, routeModernisee } from './registre.js';
+import { moduleAccessible, premiereRoute, routeModernisee, devisSansAffaires } from './registre.js';
 import { definirPrefixe, routeCourante, routeDepuisHash, segments, surChangementRoute, naviguer, lien, suivreLiensDuPrefixe } from './router.js';
 import { monterCoquille } from './shell.js';
 import { monterReglages } from './reglages.js';
@@ -86,8 +86,8 @@ export async function ouvrirEspaceModules(racine, { client, marque, compte, acti
       return;
     }
     // Clients : le socle est toujours servi dans le portail, avec ou sans Affaires. Portail débranché le 30/11/2026 : chez un client qui a Devis sans Affaires,
-    // les fiches Personnes et Organisations (liens des devis, anciennes adresses du portail) s'ouvrent aussi dans l'espace habituel, jamais « Page introuvable ».
-    const socleHorsPortail = !idsPortail && actifs.includes('devis') && !moduleAccessible('crm', actifs);
+    // les fiches Personnes et Organisations (liens des devis, anciennes adresses du portail, entrée « Clients » du menu : registre.js ENTREE_CLIENTS) s'ouvrent aussi dans l'espace habituel, jamais « Page introuvable ».
+    const socleHorsPortail = !idsPortail && devisSansAffaires(actifs);
     const socle = idsPortail?.length || socleHorsPortail ? ecranSocleDeRoute(segs) : null;
     if (socle) {
       if (vue?.cle !== 'socle') { vue?.quitter?.(); vider(coquille.contenu); vue = { cle: 'socle', quitter: null }; }

@@ -1,5 +1,5 @@
 // Portail devis DÉBRANCHÉ le 30/11/2026 (un seul type d'affichage, demande de Jérôme) : ce fichier sert encore, hors portail, les fiches Personnes et Organisations
-// d'un client qui a Devis sans Affaires (js/os/espace-modules.js, socleHorsPortail). Pour rebrancher le portail : PORTAIL_DEVIS_ACTIF = true dans js/os/portail.js.
+// d'un espace qui a Devis sans Affaires (js/os/espace-modules.js socleHorsPortail, js/main.js pour une maison), sous l'entrée « Clients » du menu habituel (registre.js ENTREE_CLIENTS, 01/12/2026). Pour rebrancher le portail : PORTAIL_DEVIS_ACTIF = true dans js/os/portail.js.
 // Écrans du socle commun (fiches Personnes et Organisations) servis DANS le portail devis seul, même quand le module Affaires n'est pas actif (09/11/2026).
 // Le menu les appelle « Clients » (js/os/portail.js) ; ce sont les mêmes écrans que Personnes et Organisations : le socle est démarré par la coque avant les modules.
 // Aucune donnée nouvelle, aucun droit : les règles Firestore décident, comme avant.

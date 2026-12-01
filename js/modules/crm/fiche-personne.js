@@ -45,7 +45,7 @@ export async function demanderSuppressionPersonne(p) {
   }
 }
 
-export function rendreFichePersonne(conteneur, id, { clients = false } = {}) { // clients : portail devis seul, où l'écran s'appelle « Clients » ; débranché le 30/11/2026 avec le portail (js/os/portail.js), option gardée
+export function rendreFichePersonne(conteneur, id, { clients = false } = {}) { // clients : l'écran s'appelle « Clients » (espace Devis sans Affaires, js/os/portail-socle.js ; avant le 30/11/2026 : portail devis)
   let panneau = null;
   let editionOrganisation = false;
   let toutesAffaires = false;

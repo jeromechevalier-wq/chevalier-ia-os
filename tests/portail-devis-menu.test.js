@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { PORTAILS, ecranSocleDeRoute } from '../js/os/portail.js';
-import { blocsDuMenu, MODULES_DECLARES } from '../js/os/registre.js';
+import { blocsDuMenu, MODULES_DECLARES, ENTREE_CLIENTS, devisSansAffaires } from '../js/os/registre.js';
 import { statistiquesDevis, moisDeLaPeriode, libelleMois, PERIODES, PERIODE_DEFAUT } from '../js/modules/devis/statistiques.js';
 
 const PORTAIL = PORTAILS['portail-devis'];
@@ -18,12 +18,13 @@ describe('menu du portail', () => {
     const bloc = blocsDuMenu(['devis'], { visibles: PORTAIL.menu, supplements: PORTAIL.supplements }).find((b) => b.id === 'devis');
     assert.deepEqual(chemins(bloc), [...PORTAIL.menu]);
     assert.deepEqual(bloc.sections.flat().map((e) => e.libelle), ['Devis', 'Clients', 'Catalogue', 'Relances', 'Statistiques']);
-    // Menu normal (portail débranché le 30/11/2026) : Relances et Statistiques y sont, après « Devis » ; jamais « Clients », et « Personnes » garde son mot.
+    // Menu normal (portail débranché le 30/11/2026) : Relances et Statistiques y sont, après « Devis » ; avec Affaires, jamais « Clients », et « Personnes » garde son mot.
     const complet = blocsDuMenu(['affaires', 'projets', 'devis']);
     assert.ok(!complet.flatMap((b) => b.sections.flat()).some((e) => /Clients/.test(e.libelle)));
     assert.ok(complet.flatMap((b) => b.entrees).some((e) => e.chemin === 'crm/personnes' && e.libelle === 'Personnes'));
+    // Devis sans Affaires (Q2 de la PR 885, 01/12/2026) : « Clients » (crm/personnes) reste au menu habituel, juste après « Devis ».
     const sansSupplement = blocsDuMenu(['devis']).find((b) => b.id === 'devis');
-    assert.deepEqual(chemins(sansSupplement), ['devis/liste', 'devis/relances', 'devis/statistiques']);
+    assert.deepEqual(chemins(sansSupplement), ['devis/liste', 'crm/personnes', 'devis/relances', 'devis/statistiques']);
   });
   test('M3 ecranSocleDeRoute : personnes et organisations, avec ou sans fiche ; un identifiant tapé à la main est refusé', () => {
     assert.deepEqual(ecranSocleDeRoute(['crm', 'personnes']), { vue: 'personnes', id: null });
@@ -131,8 +132,29 @@ describe('statistiquesDevis', () => {
 describe('D menu habituel, portail débranché (30/11/2026)', () => {
   test('D1 Relances et Statistiques au menu habituel portent `secondaire` (cachées menu replié) ; jamais dans le menu du portail', () => {
     const habituel = blocsDuMenu(['devis']).find((b) => b.id === 'devis').sections.flat();
-    assert.deepEqual(habituel.map((e) => [e.chemin, Boolean(e.secondaire)]), [['devis/liste', false], ['devis/relances', true], ['devis/statistiques', true]]);
+    assert.deepEqual(habituel.map((e) => [e.chemin, Boolean(e.secondaire)]), [['devis/liste', false], ['crm/personnes', false], ['devis/relances', true], ['devis/statistiques', true]]); // « Clients » (Devis sans Affaires) : entrée principale, visible menu replié
     const portail = blocsDuMenu(['devis'], { visibles: PORTAIL.menu, supplements: PORTAIL.supplements }).find((b) => b.id === 'devis').sections.flat();
     assert.ok(portail.every((e) => !e.secondaire));
+  });
+  test('Q2 espace Devis sans Affaires : « Clients » (crm/personnes, icône user) au menu habituel juste après « Devis » ; jamais avec Affaires ; jamais en double dans le portail', () => {
+    assert.equal(devisSansAffaires(['devis']), true);
+    assert.equal(devisSansAffaires(['devis', 'achatsfactures']), true);
+    assert.equal(devisSansAffaires(['affaires', 'devis']), false);
+    assert.equal(devisSansAffaires(['affaires', 'projets', 'devis']), false);
+    assert.equal(devisSansAffaires(['affaires']), false);
+    assert.equal(devisSansAffaires([]), false);
+    assert.equal(devisSansAffaires(undefined), false);
+    const seul = blocsDuMenu(['devis']).find((b) => b.id === 'devis').sections.flat();
+    assert.deepEqual(seul.map((e) => e.libelle), ['Devis', 'Clients', 'Relances', 'Statistiques']);
+    assert.deepEqual(seul[1], { ...ENTREE_CLIENTS, horsMenu: false });
+    assert.equal(ENTREE_CLIENTS.chemin, PORTAIL.supplements[0].chemin); // même écran que l'ancienne entrée du portail
+    assert.equal(ENTREE_CLIENTS.libelle, PORTAIL.supplements[0].libelle);
+    for (const actifs of [['affaires', 'devis'], ['affaires', 'projets', 'devis']]) {
+      const tout = blocsDuMenu(actifs).flatMap((b) => b.sections.flat());
+      assert.ok(!tout.some((e) => e.libelle === 'Clients'), actifs.join());
+      assert.equal(tout.filter((e) => e.chemin === 'crm/personnes').length, 1, actifs.join()); // « Personnes » seule
+    }
+    const portail = blocsDuMenu(['devis'], { visibles: PORTAIL.menu, supplements: PORTAIL.supplements }).find((b) => b.id === 'devis').sections.flat();
+    assert.equal(portail.filter((e) => e.chemin === 'crm/personnes').length, 1); // le portail (débranché) garde sa propre entrée, pas de doublon
   });
 });

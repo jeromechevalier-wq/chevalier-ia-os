@@ -315,7 +315,7 @@ test('1 en-tête : « maison › Factures » à gauche (la maison ramène au vil
   await capturer(page, info, '1-retour-village');
 });
 
-test('2 l\'icône statistiques ouvre la page « Tableau de bord des factures » (chiffres des factures seulement), avec « ← Retour à la pile »', async ({ page }, info) => {
+test('2 l\'icône statistiques ouvre la page « Tableau de bord des factures » (chiffres des factures seulement), avec « ← Retour à la liste »', async ({ page }, info) => {
   await ouvrirAppli(page, { decideesCeMois: true });
   await attendreFacture(page, 'FA-2026-0412');
   await page.locator('[data-role="appli-entete"] [data-action="tableau-de-bord"]').click();
@@ -337,7 +337,7 @@ test('2 l\'icône statistiques ouvre la page « Tableau de bord des factures » 
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, '2-tableau-de-bord');
   const retour = tableau.locator('[data-action="retour-pile"]');
-  await expect(retour).toHaveText('Retour à la pile');
+  await expect(retour).toHaveText('Retour à la liste');
   await retour.click();
   await expect(page).toHaveURL(/achatsfactures\/pile$/);
   await attendreFacture(page, 'FA-2026-0412');
@@ -872,7 +872,7 @@ test('12 la règle générale tient sur les trois écrans de l\'appli : même ha
   await expect(reglages.getByRole('heading', { name: 'Réglages des factures', level: 1 })).toBeVisible();
   await expect(reglages.locator('.carte-section')).toHaveCount(1); // seulement la section des factures (« Sauvegarde »), rien des autres modules ni de l'espace
   await expect(reglages.locator('#reglages-export-achatsfactures')).toContainText('Sauvegarde');
-  await expect(reglages.locator('[data-action="retour-pile"]')).toHaveText('Retour à la pile');
+  await expect(reglages.locator('[data-action="retour-pile"]')).toHaveText('Retour à la liste');
   await capturer(page, info, '12-reglages-des-factures-seulement');
   for (const route of ['reglages', 'tableau', 'pile']) {
     await page.evaluate((r) => { location.hash = `#/achatsfactures/${r}`; }, route);
@@ -887,7 +887,7 @@ test('12 la règle générale tient sur les trois écrans de l\'appli : même ha
     await expect(page.locator('.coquille .barre-haut')).toBeHidden();
     expect(await sansDefilementHorizontal(page), route).toBe(true);
   }
-  // « Retour à la pile » depuis les réglages ramène à l'accueil de l'appli, pas à l'accueil de l'espace.
+  // « Retour à la liste » (adresse achatsfactures/pile, qui mène à la liste quand la pile est débranchée) depuis les réglages ramène à l'accueil de l'appli, pas à l'accueil de l'espace.
   await page.evaluate(() => { location.hash = '#/achatsfactures/reglages'; });
   await page.locator('[data-role="reglages-factures"] [data-action="retour-pile"]').click();
   await expect(page).toHaveURL(/achatsfactures\/pile$/);
