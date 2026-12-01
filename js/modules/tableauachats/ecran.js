@@ -77,6 +77,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
   let fichierExport = null;
   let plein = false;
   const etats = {};
+  const aLiberer = []; // ce que les onglets demandent de libérer à l'arrêt de l'écran (ctx.surArret)
   const graphiques = [];
   const ctx = {
     couleurs: () => lireCouleurs(),
@@ -84,6 +85,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     chargerEcharts,
     exporter(fichier) { fichierExport = fichier; majExport(); },
     etatOnglet(nom, init) { if (!etats[nom]) etats[nom] = init(); return etats[nom]; },
+    surArret(fonction) { if (typeof fonction === 'function') aLiberer.push(fonction); },
     libererGraphiques() { for (const g of graphiques.splice(0)) g.dispose(); },
     relirePrix: () => chargerLesPrix(),
     aTraiterAuDepart: hausses, // plan C8 : l'onglet « Prix et hausses » démarre avec la pastille « À traiter » allumée
@@ -234,10 +236,18 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     majBarre(); majFiltres(); majContenu();
   }
   function actualiser() {
-    if (onglet === 'fournisseurs') { chargerLesFournisseurs(); chargerLesPrix(); } else if (onglet === 'prix' || onglet === 'lignes') chargerLesPrix(); else charger();
+    // Négociation (PR 899, mineur 5 et 6) : « Actualiser » relit aussi le cadre du fournisseur ouvert et la case « Économies obtenues ».
+    if (onglet === 'fournisseurs') { oublierCadreFournisseur(); chargerLesFournisseurs(); chargerLesPrix(); } else if (onglet === 'prix' || onglet === 'lignes') chargerLesPrix(); else { etats.economies?.rafraichir?.(); charger(); }
+  }
+  /** Le cadre « À négocier » du fournisseur ouvert est relu à la prochaine ouverture (après « Actualiser » ou un retour sur l'onglet : un résultat a pu être noté entre-temps). */
+  function oublierCadreFournisseur() {
+    const e = etats.fournisseurs;
+    if (e?.cadre) { e.cadre.cadre?.liberer?.(); e.cadre = null; }
   }
   function choisir(cle, force = false) {
     if (cle === onglet && !force) return;
+    if (cle === 'fournisseurs') oublierCadreFournisseur();
+    if (cle === 'dirigeant') etats.economies?.rafraichir?.();
     onglet = cle;
     if (cle !== 'prix') quitterFiltreAdresse();
     // Lectures à part, à la première ouverture seulement, chacune avec sa propre erreur : une panne des vues de prix ne touche pas les autres onglets.
@@ -328,5 +338,6 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     document.removeEventListener('keydown', surTouche);
     document.body.classList.remove('ta-plein-actif');
     ctx.libererGraphiques();
+    for (const f of aLiberer.splice(0)) { try { f(); } catch { /* un onglet qui ne se libère pas n'empêche pas les autres */ } }
   };
 }

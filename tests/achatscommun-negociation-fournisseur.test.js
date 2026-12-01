@@ -13,7 +13,7 @@ const NOM_B = 'Comptoir Provençal des Matériaux de Construction';
 const NOM_C = 'Négoce Durance Bois, Béton et Agrégats';
 const NOM_D = 'Société Alpine d’Aciers et Treillis Soudés';
 
-const brute = (o) => ({ decision_id: 'd1', article_fournisseur_id: 'art-1', fournisseur_id: 'f-a', fournisseur: NOM_A, etat: 'a_negocier', depuis: '2026-12-01', en_retard: false, ...o });
+const brute = (o) => ({ decision_id: 'd1', article_fournisseur_id: 'art-1', fournisseur_id: 'f-a', fournisseur: NOM_A, etat: 'a_negocier', depuis: '2026-12-01', en_retard: false, reference_decision_id: 'ref-1', ...o });
 const PARPAING = brute({ decision_id: 'd-par', article_fournisseur_id: 'art-par', designation: 'Parpaing creux 20', reference_fournisseur: 'PAR20', unite_prix: 'palette', prix_avant: '108', date_avant: '2026-11-20', prix_moyen_avant: '103',
   mois_couverts: '12', quantite_periode: '50', quantite_an: '50', surcout_an: '300', surcout_an_moyen: '100', en_jeu_an: '300', en_jeu_an_moyen: '100', reference_decision_id: 'ref-1' });
 const SABLE = brute({ decision_id: 'd-sab', article_fournisseur_id: 'art-sab', designation: 'Sable 0/4', reference_fournisseur: 'SAB04', unite_prix: 'tonne', prix_avant: '106', date_avant: '2026-11-22', prix_moyen_avant: '102',
@@ -91,6 +91,34 @@ describe('B4 : le cadre « À négocier chez ce fournisseur »', () => {
     assert.equal(illisible.aNegocier[0].moinsCher.dernier.texte, TEXTES.moinsCherIndisponible);
     assert.equal(esp(illisible.surcout.dernier), '≈ 700 €', 'les montants viennent de la base, pas de la vue des calculs');
   });
+  test('B4-5b article pas rapproché : « rien à comparer (article pas rapproché) », jamais « aucun : c’est le moins cher » (c’est faux)', () => {
+    const pasRapproche = enLigne({ ...SABLE, reference_decision_id: null });
+    const m = modeleFournisseur({ fournisseurId: 'f-a', lignes: [enLigne(PARPAING), pasRapproche], totaux: null, calculs: new Map([['art-par', CALCULS.get('art-par')]]), lettres: LETTRES });
+    const sable = m.aNegocier.find((r) => r.nom === 'Sable 0/4');
+    assert.equal(sable.moinsCher.dernier.texte, 'rien à comparer (article pas rapproché)');
+    assert.equal(sable.moinsCher.moyen.texte, 'rien à comparer (article pas rapproché)');
+    assert.notEqual(sable.moinsCher.dernier.texte, TEXTES.aucunMoinsCher);
+    assert.match(m.aNegocier.find((r) => r.nom === 'Parpaing creux 20').moinsCher.dernier.texte, /chez B$/, 'un article rapproché garde son moins cher');
+  });
+  test('B4-8 un surcoût à 0 exact s’écrit comme Prix et hausses : « 0 € (au prix du moins cher) », jamais « — »', () => {
+    const zero = enLigne({ ...PARPAING, surcout_an: '0', surcout_an_moyen: '0', en_jeu_an: '0', en_jeu_an_moyen: '0' });
+    const m = modeleFournisseur({ fournisseurId: 'f-a', lignes: [zero], totaux: null, calculs: CALCULS, lettres: LETTRES });
+    assert.equal(m.aNegocier[0].surcout.dernier.raison, '0 € (au prix du moins cher)');
+    assert.equal(m.aNegocier[0].surcout.moyen.raison, '0 € (au prix du moins cher)');
+  });
+  test('B4-9 un article sans montant est compté et dit sous le résumé (« 1 article sans montant ») quand un total existe', () => {
+    const sans = enLigne({ ...SABLE, surcout_an: null, surcout_an_moyen: null, en_jeu_an: null, en_jeu_an_moyen: null });
+    const m = modeleFournisseur({ fournisseurId: 'f-a', lignes: [enLigne(PARPAING), sans], totaux: null, calculs: CALCULS, lettres: LETTRES });
+    assert.equal(m.surcout.nbSansMontant, 1);
+    assert.equal(modeleA().surcout.nbSansMontant, 0);
+  });
+  test('B4-10 la lettre du « moins cher » se trouve par l’IDENTIFIANT de l’article (le nom ne sert qu’en repli)', () => {
+    const calculs = new Map([['art-par', { ...CALCULS.get('art-par'), fournisseur_moins_cher: 'Nom écrit autrement', fournisseur_moins_cher_moyen: 'Nom écrit autrement' }]]);
+    const parId = modeleFournisseur({ fournisseurId: 'f-a', lignes: [enLigne(PARPAING)], calculs, fournisseurDe: new Map([['art-parB', 'f-b']]), lettres: LETTRES });
+    assert.match(parId.aNegocier[0].moinsCher.dernier.texte, /chez B$/);
+    const parNom = modeleFournisseur({ fournisseurId: 'f-a', lignes: [enLigne(PARPAING)], calculs, lettres: LETTRES });
+    assert.doesNotMatch(parNom.aNegocier[0].moinsCher.dernier.texte, /chez B$/, 'sans l’identifiant, un nom différent ne trouve pas la lettre');
+  });
   test('B4-6 aucun article à négocier : zéro ligne, et un fournisseur sans rien n’a ni légende ni montant inventé', () => {
     const m = modeleFournisseur({ fournisseurId: 'f-z', lignes: [], totaux: null, calculs: new Map(), lettres: LETTRES });
     assert.equal(m.nbANegocier, 0);
@@ -110,8 +138,8 @@ describe('B5 : les quatre ⓘ', () => {
     const b = bullesSurcout(modeleA()).dernier;
     assert.equal(esp(b.titre), 'Surcoût au dernier prix ≈ 700 €/an');
     assert.ok(esp(b.formule).includes('(dernier prix − dernier prix du moins cher) × quantité achetée × 12 ÷ mois couverts'));
-    assert.equal(esp(b.lignes[0].texte), 'Parpaing creux 20 : (108,00 € − 102,00 € chez B) × 50 palette × 12 ÷ 12 = 300 €');
-    assert.equal(esp(b.lignes[1].texte), 'Sable 0/4 : (106,00 € − 101,00 € chez B) × 80 tonne × 12 ÷ 12 = 400 €');
+    assert.equal(esp(b.lignes[0].texte), 'Parpaing creux 20 : (108,00 € − 102,00 € chez B) × 50 palettes × 12 ÷ 12 = 300 €');
+    assert.equal(esp(b.lignes[1].texte), 'Sable 0/4 : (106,00 € − 101,00 € chez B) × 80 tonnes × 12 ÷ 12 = 400 €');
     assert.equal(esp(b.total), 'Total : 700 €.');
     assert.equal(b.note, 'Les mêmes chiffres que dans Prix et hausses.');
     assert.equal(b.legende, `A = ${NOM_A} (ce fournisseur) · B = ${NOM_B} · C = ${NOM_C}`);
@@ -119,8 +147,8 @@ describe('B5 : les quatre ⓘ', () => {
   test('B5-2 ⓘ du surcoût au prix moyen : le moins cher peut être un autre fournisseur, dit dans la note', () => {
     const b = bullesSurcout(modeleA()).moyen;
     assert.equal(esp(b.titre), 'Surcoût au prix moyen sur 12 mois ≈ 220 €/an');
-    assert.equal(esp(b.lignes[0].texte), 'Parpaing creux 20 : (103,00 € − 101,00 € chez B) × 50 palette × 12 ÷ 12 = 100 €');
-    assert.equal(esp(b.lignes[1].texte), 'Sable 0/4 : (102,00 € − 100,50 € chez C) × 80 tonne × 12 ÷ 12 = 120 €');
+    assert.equal(esp(b.lignes[0].texte), 'Parpaing creux 20 : (103,00 € − 101,00 € chez B) × 50 palettes × 12 ÷ 12 = 100 €');
+    assert.equal(esp(b.lignes[1].texte), 'Sable 0/4 : (102,00 € − 100,50 € chez C) × 80 tonnes × 12 ÷ 12 = 120 €');
     assert.equal(esp(b.total), 'Total : 220 €.');
     assert.ok(b.note.includes('C pour Sable 0/4'));
   });
@@ -133,9 +161,10 @@ describe('B5 : les quatre ⓘ', () => {
     const m = modeleA();
     const b = bullesEconomies(m.lignesNegociees, { mois: m.mois, totaux: { dernier: m.economies.brutDernier, moyen: m.economies.brutMoyen } });
     assert.equal(esp(b.dernier.titre), 'Économies au dernier prix ≈ 1 200 €/an');
-    assert.equal(esp(b.dernier.lignes[0].texte), 'Ciment CEM II 35 kg : (105,00 € le 18/11 − 95,00 € obtenu le 02/12) × 120 palette × 12 ÷ 12 = 1 200 €');
+    assert.equal(esp(b.dernier.lignes[0].texte), 'Ciment CEM II 35 kg : (105,00 € le 18/11 − 95,00 € obtenu le 02/12) × 120 palettes × 12 ÷ 12 = 1 200 €');
     assert.equal(esp(b.moyen.titre), 'Économies au prix moyen sur 12 mois ≈ 720 €/an');
-    assert.equal(esp(b.moyen.lignes[0].texte), 'Ciment CEM II 35 kg : (101,00 € − 95,00 € obtenu le 02/12) × 120 palette × 12 ÷ 12 = 720 €');
+    assert.match(b.moyen.formule, /prix moyen sur 12 mois au jour où le résultat a été noté \(le 02\/12\)/, 'la bulle dit à quelle date le prix moyen est pris');
+    assert.equal(esp(b.moyen.lignes[0].texte), 'Ciment CEM II 35 kg : (101,00 € − 95,00 € obtenu le 02/12) × 120 palettes × 12 ÷ 12 = 720 €');
     assert.equal(b.dernier.sommeLignes, 1200);
     assert.equal(b.moyen.sommeLignes, 720);
   });
@@ -181,8 +210,8 @@ describe('B6 : la fiche d’appel', () => {
   test('B6-3 le résumé redit les deux montants ; les articles gardent les deux prix datés et la quantité sur un an', () => {
     const a = m();
     assert.equal(esp(a.resume), '2 articles à négocier · surcoût sur un an ≈ 700 € au dernier prix · ≈ 220 € au prix moyen sur 12 mois');
-    assert.equal(esp(a.aNegocier[0].quantiteAn), '50 palette');
-    assert.equal(esp(a.aNegocier[1].quantiteAn), '80 tonne');
+    assert.equal(esp(a.aNegocier[0].quantiteAn), '50 palettes');
+    assert.equal(esp(a.aNegocier[1].quantiteAn), '80 tonnes');
   });
   test('B6-4 « Déjà négocié chez ce fournisseur » : le prix obtenu, la date, le dernier prix d’avant et les économies', () => {
     const a = m();
@@ -211,8 +240,8 @@ describe('B7 : la case « Économies obtenues » (Dirigeant)', () => {
   });
   test('B7-2 les bulles du Dirigeant écrivent la lettre du fournisseur devant chaque article, sans dates, avec la légende', () => {
     const d = modeleDirigeant({ lignes, totaux, lettres: LETTRES });
-    assert.equal(esp(d.bulles.dernier.lignes[0].texte), 'A · Ciment CEM II 35 kg : (105,00 € − 95,00 €) × 120 palette × 12 ÷ 12 = 1 200 €');
-    assert.equal(esp(d.bulles.dernier.lignes[1].texte), 'D · Treillis soudé ST25 : (103,00 € − 98,00 €) × 100 panneau × 12 ÷ 12 = 500 €');
+    assert.equal(esp(d.bulles.dernier.lignes[0].texte), 'A · Ciment CEM II 35 kg : (105,00 € − 95,00 €) × 120 palettes × 12 ÷ 12 = 1 200 €');
+    assert.equal(esp(d.bulles.dernier.lignes[1].texte), 'D · Treillis soudé ST25 : (103,00 € − 98,00 €) × 100 panneaux × 12 ÷ 12 = 500 €');
     assert.equal(d.bulles.dernier.sommeLignes, 1700);
     assert.equal(d.bulles.moyen.sommeLignes, 920);
     assert.equal(d.bulles.dernier.legende, `A = ${NOM_A} · D = ${NOM_D}`);
@@ -259,6 +288,8 @@ describe('B9 : lecture', () => {
     const r = await lireNegociationFournisseur('f-a', c);
     assert.equal(r.lignes.length, 3);
     assert.equal(r.calculs.size, 2);
+    assert.ok(r.fournisseurDe instanceof Map, 'le fournisseur de chaque article moins cher est lu (lettre par identifiant)');
+    assert.ok(c.appels.some((a) => a.vue === 'articles_fournisseur'));
     assert.equal(r.lettresFiables, true);
     assert.equal(r.mois, 24, 'la période de l’espace (24 mois) est lue avant de calculer les lettres');
     const vues = c.appels.map((a) => a.vue);

@@ -138,6 +138,7 @@
 .page-tableauachats .ta-negociation { grid-column: 1 / -1; min-width: 0; }
 .nf-entete { display: block; }
 .nf-titre { display: inline; margin: 0 var(--esp-2) 0 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.page-tableauachats .nf-titre { font-size: var(--fs-menu); } /* dans le Tableau de bord : la taille des titres des cartes voisines */
 .nf-lecture, .nf-vide { margin: 0; color: var(--texte2); }
 .nf-resume, .nf-economies { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-3) var(--esp-6); }
 .nf-resume-tete { font-weight: var(--poids-moyen); }
@@ -170,8 +171,12 @@
 .nf-ligne { margin: 0; overflow-wrap: anywhere; }
 .nf-total { margin: var(--esp-3) 0 0; font-weight: var(--poids-moyen); }
 .nf-gros { display: block; }
+.page-tableauachats .ta-chiffre.nf-gros-moyen { font-size: var(--fs-section); } /* dessin diapo 6 : le second montant est plus petit que le premier */
+/* Une bulle ouverte du cadre flotte au-dessus de la suite : elle ne pousse plus le second montant (dessin diapo 4). */
+.nf-cadre { position: relative; }
+.nf-cadre .cs-bulle { position: absolute; z-index: 5; inset-inline-start: var(--esp-7); inline-size: calc(100% - 2 * var(--esp-7)); box-sizing: border-box; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
 .nf-libelle-case { margin-block-start: 0; }
-.nf-appel { max-inline-size: 900px; }
+.nf-appel { max-inline-size: 60rem; }
 .nf-appel-barre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-5); margin-block-end: var(--esp-6); }
 .nf-appel-corps { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; padding: var(--esp-8); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); }
 .nf-appel-tete { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--esp-6); }
@@ -190,6 +195,10 @@
   html:has(.nf-appel) :is(.zone, .coquille) { margin-left: 0 !important; transition: none !important; }
   html:has(.nf-appel), html:has(.nf-appel) body, html:has(.nf-appel) :is(.coquille, .zone) { background: #fff !important; }
   .nf-appel, .nf-appel * { color: #000 !important; background: transparent !important; box-shadow: none !important; }
+  /* En thème sombre, les traits (gris clair) disparaissent sur le papier : tout trait passe en noir. */
+  .nf-appel :is(.nf-table th, .nf-table td, .nf-legende, .nf-ligne-note, .nf-trait, .nf-case, .cg-lettre) { border-color: #000 !important; }
+  .nf-appel .nf-ligne-note { border-block-end: 1px solid #000 !important; min-block-size: 1.6em; }
+  .nf-appel .cg-lettre { border: 1px solid #000 !important; }
   .nf-appel { max-inline-size: none; }
   .nf-appel-corps { border: 0; padding: 0; }
   .nf-appel tr, .nf-appel .nf-legende { break-inside: avoid; }

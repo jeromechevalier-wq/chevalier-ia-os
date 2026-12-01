@@ -26,7 +26,7 @@ const NOM_B = 'Comptoir Provençal des Matériaux de Construction';
 const NOM_C = 'Négoce Durance Bois, Béton et Agrégats';
 const fourn = (id, nom, siren) => ({ fournisseur_id: id, siren, nom, iban: IBAN, nb_factures: 2, derniere_facture_le: '2026-11-20T09:00:00Z', a_une_facture_acceptee: true, vu_seulement_sur_refusee: false,
   facture_a_confirmer: null, revoque_le: null, motif_revocation: null, confirme_pour_autre_siren: false, vu_chez_autre_siren: false });
-const neg = (x) => ({ decision_id: 'd0', article_fournisseur_id: 'art-x', fournisseur_id: 'f-a', fournisseur: NOM_A, designation: 'Article', reference_fournisseur: null, unite_prix: 'palette', decision_archivee_le: null, resultat: null, prix_obtenu: null,
+const neg = (x) => ({ decision_id: 'd0', article_fournisseur_id: 'art-x', fournisseur_id: 'f-a', fournisseur: NOM_A, designation: 'Article', reference_fournisseur: null, unite_prix: 'palette', reference_decision_id: 'ref-x', decision_archivee_le: null, resultat: null, prix_obtenu: null,
   date_fin: null, note: null, saisi_le: null, etat: 'a_negocier', terminee_sans_resultat: false, fin_le: null, depuis: '2026-12-01', jours_depuis: 3, en_retard: false, prix_avant: 108, date_avant: '2026-11-20',
   prix_moyen_avant: 103, mois_couverts_avant: 12, quantite_periode: 50, mois_couverts: 12, quantite_an: 50, surcout_an: 300, surcout_an_moyen: 100, economies_an: null, economies_an_moyen: null, en_jeu_an: 300, en_jeu_an_moyen: 100,
   reference_decision_id: 'ref-1', ...x });
@@ -155,7 +155,7 @@ test('B4-2 « Préparer l’appel » ouvre la fiche à imprimer dans un nouvel o
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   const lien = cadre(page).locator('[data-action="preparer-appel"]');
-  await expect(lien).toHaveText('Préparer l’appel');
+  await expect(lien).toHaveText('☎ Préparer l’appel');
   await expect(lien).toHaveAttribute('target', '_blank');
   await expect(lien).toHaveAttribute('href', /#\/tableauachats\/appel\/f-a$/);
   await expect(cadre(page)).toContainText('Ouvre la fiche à imprimer pour ton appel.');
@@ -232,8 +232,8 @@ test('B5-1 ⓘ du surcoût au dernier prix : le calcul ligne par ligne, le total
   await expect(bulle.locator('[data-role="voir-calcul-surcout-dernier-total-titre"]')).toContainText(/Surcoût au dernier prix ≈\s*700\s*€\/an/);
   const lignes = bulle.locator('[data-role="ligne-bulle"]');
   await expect(lignes).toHaveCount(2);
-  await expect(lignes.nth(0)).toContainText(/Parpaing creux 20 : \(108,00\s*€ − 102,00\s*€ chez B\) × 50 palette × 12 ÷ 12 = 300\s*€/);
-  await expect(lignes.nth(1)).toContainText(/Sable 0\/4 : \(106,00\s*€ − 101,00\s*€ chez B\) × 80 tonne × 12 ÷ 12 = 400\s*€/);
+  await expect(lignes.nth(0)).toContainText(/Parpaing creux 20 : \(108,00\s*€ − 102,00\s*€ chez B\) × 50 palettes × 12 ÷ 12 = 300\s*€/);
+  await expect(lignes.nth(1)).toContainText(/Sable 0\/4 : \(106,00\s*€ − 101,00\s*€ chez B\) × 80 tonnes × 12 ÷ 12 = 400\s*€/);
   await expect(bulle.locator('[data-role="total-bulle"]')).toContainText(/Total : 700\s*€\./);
   await expect(bulle.locator('[data-role="note-bulle"]')).toHaveText('Les mêmes chiffres que dans Prix et hausses.');
   await expect(bulle.locator('[data-role="legende-bulle"]')).toContainText(`A = ${NOM_A} (ce fournisseur) · B = ${NOM_B} · C = ${NOM_C}`);
@@ -247,8 +247,8 @@ test('B5-2 ⓘ du surcoût au prix moyen : le moins cher peut être un autre fou
   const bulle = await ouvrirBulle(page, 'voir-calcul-surcout-moyen-total');
   await expect(bulle.locator('[data-role="voir-calcul-surcout-moyen-total-titre"]')).toContainText(/Surcoût au prix moyen sur 12 mois ≈\s*220\s*€\/an/);
   const lignes = bulle.locator('[data-role="ligne-bulle"]');
-  await expect(lignes.nth(0)).toContainText(/Parpaing creux 20 : \(103,00\s*€ − 101,00\s*€ chez B\) × 50 palette × 12 ÷ 12 = 100\s*€/);
-  await expect(lignes.nth(1)).toContainText(/Sable 0\/4 : \(102,00\s*€ − 100,50\s*€ chez C\) × 80 tonne × 12 ÷ 12 = 120\s*€/);
+  await expect(lignes.nth(0)).toContainText(/Parpaing creux 20 : \(103,00\s*€ − 101,00\s*€ chez B\) × 50 palettes × 12 ÷ 12 = 100\s*€/);
+  await expect(lignes.nth(1)).toContainText(/Sable 0\/4 : \(102,00\s*€ − 100,50\s*€ chez C\) × 80 tonnes × 12 ÷ 12 = 120\s*€/);
   await expect(bulle.locator('[data-role="total-bulle"]')).toContainText(/Total : 220\s*€\./);
   await expect(bulle.locator('[data-role="note-bulle"]')).toContainText('le moins cher peut être un autre fournisseur');
   await bulle.scrollIntoViewIfNeeded();
@@ -260,18 +260,18 @@ test('B5-3 ⓘ des économies au dernier prix : (dernier prix au moment de la d�
   await ouvrirFiche(page, NOM_A);
   const bulle = await ouvrirBulle(page, 'voir-calcul-economies-dernier-total');
   await expect(bulle.locator('[data-role="voir-calcul-economies-dernier-total-titre"]')).toContainText(/Économies au dernier prix ≈\s*1\s*200\s*€\/an/);
-  await expect(bulle.locator('[data-role="ligne-bulle"]').first()).toContainText(/Ciment CEM II 35 kg : \(105,00\s*€ le 18\/11 − 95,00\s*€ obtenu le 02\/12\) × 120 palette × 12 ÷ 12 = 1\s*200\s*€/);
+  await expect(bulle.locator('[data-role="ligne-bulle"]').first()).toContainText(/Ciment CEM II 35 kg : \(105,00\s*€ le 18\/11 − 95,00\s*€ obtenu le 02\/12\) × 120 palettes × 12 ÷ 12 = 1\s*200\s*€/);
   await expect(bulle.locator('[data-role="total-bulle"]')).toContainText(/Total : 1\s*200\s*€\./);
   await bulle.scrollIntoViewIfNeeded();
   await capturer(page, info, 'B5-3-bulle-economies-dernier');
 });
 
-test('B5-4 ⓘ des économies au prix moyen : (prix moyen avant la décision − prix obtenu) × quantité ; les deux bulles s’ouvrent sans JavaScript (HTML natif)', async ({ page }, info) => {
+test('B5-4 ⓘ des économies au prix moyen : (prix moyen au jour où le résultat a été noté − prix obtenu) × quantité ; les deux bulles s’ouvrent sans JavaScript (HTML natif)', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   const bulle = await ouvrirBulle(page, 'voir-calcul-economies-moyen-total');
   await expect(bulle.locator('[data-role="voir-calcul-economies-moyen-total-titre"]')).toContainText(/Économies au prix moyen sur 12 mois ≈\s*720\s*€\/an/);
-  await expect(bulle.locator('[data-role="ligne-bulle"]').first()).toContainText(/Ciment CEM II 35 kg : \(101,00\s*€ − 95,00\s*€ obtenu le 02\/12\) × 120 palette × 12 ÷ 12 = 720\s*€/);
+  await expect(bulle.locator('[data-role="ligne-bulle"]').first()).toContainText(/Ciment CEM II 35 kg : \(101,00\s*€ − 95,00\s*€ obtenu le 02\/12\) × 120 palettes × 12 ÷ 12 = 720\s*€/);
   await expect(bulle.locator('[data-role="total-bulle"]')).toContainText(/Total : 720\s*€\./);
   // Les quatre ⓘ sont de vrais <details> : un clic sur le <summary> suffit, aucun script de la page n'est nécessaire.
   expect(await cadre(page).locator('details.cs-calcul[data-role^="voir-calcul-"]').count()).toBeGreaterThanOrEqual(4);

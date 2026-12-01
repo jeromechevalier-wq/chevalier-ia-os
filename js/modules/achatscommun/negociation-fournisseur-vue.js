@@ -14,6 +14,16 @@ export const routeAppel = (fournisseurId) => `#/tableauachats/appel/${encodeURIC
 /** L'adresse complète de la fiche d'appel (même page, autre onglet). */
 export const adresseAppel = (fournisseurId) => `${String(globalThis.location?.href ?? '').split('#')[0]}${routeAppel(fournisseurId)}`;
 
+/**
+ * Le module « Tableau de bord des achats » est-il allumé dans cet espace ? La fiche d'appel en dépend (« chaque module est utilisable seul ») : sans lui, pas de bouton « Préparer l'appel ». Le menu de
+ * l'application liste les modules actifs ; sans menu (fiche montrée seule, tests), on ne cache rien.
+ */
+export function tableauAchatsActif() {
+  const menu = globalThis.document?.querySelector?.('.menu-nav');
+  if (!menu) return true;
+  return Boolean(menu.querySelector('[data-chemin^="tableauachats"]'));
+}
+
 /** La lettre d'un fournisseur en pastille (jamais la lettre seule, jamais sans la feuille de style commune). */
 export const pastilleLettre = (lettre, role = 'lettre') => { feuilleCommune(); return h('span', { class: 'cg-lettre', dataset: { role } }, lettre); };
 
@@ -108,6 +118,16 @@ export function creerBlocNegociation() {
   const element = h('section', { class: 'nf-cadre', 'aria-label': TEXTES.titreCadre, dataset: { role: 'negociation-fiche' } });
   const liberer = () => {};
   function dessiner(p) {
+    // Filet (relecture Fable de la PR 899, mineur 12) : un plantage du dessin ne laisse jamais le cadre vide ou à moitié dessiné.
+    try { dessinerCadre(p); } catch (e) {
+      console.warn('Négociations : le cadre n’a pas pu être dessiné', e?.message);
+      element.dataset.etat = 'echec';
+      element.replaceChildren(h('div', { class: 'nf-entete' }, h('h3', { class: 'nf-titre' }, TEXTES.titreCadre)),
+        h('p', { class: 'cs-erreur', role: 'status', dataset: { role: 'negociation-erreur' } }, TEXTES.indisponible, ' ',
+          h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-negociation' }, onclick: () => p.surReessayer?.() }, TEXTES.reessayer)));
+    }
+  }
+  function dessinerCadre(p) {
     element.dataset.etat = p.etat;
     const tete = h('div', { class: 'nf-entete' }, h('h3', { class: 'nf-titre' }, TEXTES.titreCadre), ' ',
       boutonVoirCalcul({ role: 'voir-aide-negociation', contenu: [h('p', { class: 'cs-note' }, TEXTES.aideCadre)] }));
@@ -131,11 +151,13 @@ export function creerBlocNegociation() {
           h('span', { class: 'nf-montants' },
             ligneMontant({ cle: 'dernier', libelle: 'au dernier prix', montant: m.surcout.dernier, raison: m.surcout.raisonDernier, bulle: surcouts.dernier, role: 'surcout-dernier-total' }),
             ligneMontant({ cle: 'moyen', libelle: libelleMoyenTexte(m.mois), montant: m.surcout.moyen, raison: m.surcout.raisonMoyen, bulle: surcouts.moyen, role: 'surcout-moyen-total' }))),
+        m.surcout.nbSansMontant > 0 ? h('p', { class: 'nf-vide', dataset: { role: 'negociation-sans-montant' } }, `${m.surcout.nbSansMontant} ${m.surcout.nbSansMontant > 1 ? 'articles sans montant' : 'article sans montant'} : pas assez de données pour le calculer`) : null,
         legendeCadre(m.legende, { fiables: m.lettresFiables, mois }),
         tableauCadre(m),
-        h('p', { class: 'nf-appel-ligne' },
-          h('a', { class: 'bouton bouton-secondaire', href: adresseAppel(m.fournisseurId), target: '_blank', rel: 'noopener', dataset: { action: 'preparer-appel' } }, TEXTES.boutonAppel),
-          ' ', h('span', { class: 'aide' }, TEXTES.aideAppel)));
+        // Le bouton n'existe que si le module Tableau de bord des achats est allumé (c'est lui qui porte la fiche d'appel).
+        tableauAchatsActif() ? h('p', { class: 'nf-appel-ligne' },
+          h('a', { class: 'bouton bouton-secondaire', href: adresseAppel(m.fournisseurId), target: '_blank', rel: 'noopener', dataset: { action: 'preparer-appel' } }, h('span', { 'aria-hidden': 'true' }, '☎ '), TEXTES.boutonAppel),
+          ' ', h('span', { class: 'aide' }, TEXTES.aideAppel)) : null);
     }
     if (m.nbNegociees === 0) {
       enfants.push(h('p', { class: 'nf-economies nf-vide', dataset: { role: 'economies-vide' } }, TEXTES.videNegocie));
@@ -166,7 +188,7 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
     try { r = await lire(fournisseurId); } catch (e) { console.warn('Négociations du fournisseur : lecture impossible', e?.code ?? e?.message); r = null; }
     if (!vivant() || mien !== numero) return;
     if (!r) { bloc.dessiner({ etat: 'echec', fournisseurId, surReessayer: recharger }); return; }
-    const modele = modeleFournisseur({ fournisseurId, lignes: r.lignes, totaux: r.totaux, calculs: r.calculs, lettres: r.lettres, lettresFiables: r.lettresFiables });
+    const modele = modeleFournisseur({ fournisseurId, lignes: r.lignes, totaux: r.totaux, calculs: r.calculs, fournisseurDe: r.fournisseurDe ?? null, lettres: r.lettres, lettresFiables: r.lettresFiables });
     bloc.dessiner({ etat: 'ok', modele, fournisseurId, surReessayer: recharger, periodeMois: r.mois });
   }
   void recharger();

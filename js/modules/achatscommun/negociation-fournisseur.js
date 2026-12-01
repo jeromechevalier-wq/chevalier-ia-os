@@ -28,7 +28,9 @@ export const TEXTES = Object.freeze({
   aideAppel: 'Ouvre la fiche à imprimer pour ton appel.',
   lettresSansDepense: 'Les dépenses des fournisseurs n’ont pas pu être lues : les lettres sont rangées par ordre alphabétique, pas par dépense.',
   aucunMoinsCher: 'aucun : c’est le moins cher',
+  rienAComparer: 'rien à comparer (article pas rapproché)',
   moinsCherIndisponible: 'pas disponible pour l’instant',
+  indisponible: 'Pas disponible pour l’instant.',
   titreAppel: 'Préparer l’appel',
   telephoneInconnu: 'téléphone inconnu',
   videAppel: 'Rien à négocier chez ce fournisseur pour l’instant.',
@@ -91,11 +93,14 @@ export const libelleMoyenTexte = (mois) => (mois !== null && mois !== undefined 
 /** « Prix moyen sur 12 mois » (en-tête de colonne). */
 export const enteteMoyen = (mois) => (mois !== null && mois !== undefined ? `Prix moyen sur ${moisLibelle(mois)}` : 'Prix moyen');
 const UNITES = { m2: 'm²', m3: 'm³', u: '' };
-/** La quantité écrite avec son unité, comme dans Prix et hausses : « 50 palette », « 80 t » ; unité inconnue : « unités ». */
+/** Le pluriel d'un nom d'unité en toutes lettres (« palette » → « palettes », « panneau » → « panneaux ») ; une abréviation (kg, m, ml) ne change pas. */
+const auPluriel = (u) => (/^[a-zàâçéèêëîïôûù]{3,}$/i.test(u) && !/[sxz]$/i.test(u) ? (/(au|eu)$/i.test(u) ? `${u}x` : `${u}s`) : u);
+/** La quantité écrite avec son unité, comme sur les dessins : « 50 palettes », « 80 tonnes » ; une seule : « 1 palette » ; unité inconnue : « unités ». */
 export function quantiteAvecUnite(q, unite) {
   const u = String(unite ?? '').trim();
   const montree = Object.hasOwn(UNITES, u) ? UNITES[u] : u;
-  return `${quantiteCalcul(q ?? 0)} ${montree || 'unités'}`;
+  if (!montree) return `${quantiteCalcul(q ?? 0)} unités`;
+  return `${quantiteCalcul(q ?? 0)} ${Math.abs(Number(q)) > 1 ? auPluriel(montree) : montree}`;
 }
 
 // ------------------------------------------------------------------ Les lettres des fournisseurs
@@ -140,8 +145,10 @@ const premier = (liste, champ) => { for (const l of liste) if (l[champ] !== null
  * « Le moins cher ailleurs » d'une ligne (au dernier prix ou au prix moyen) : { texte, lettre, prix, raison }. `calcul` : la ligne lue (lireCalcul) ou undefined (l'article n'est pas dans la
  * vue : il n'est plus cher dans aucun des deux calculs) ; `lecture` : faux quand v_hausses_calcul_surcout n'a pas pu être lue (« pas disponible pour l'instant »).
  */
-function moinsCher({ calcul, lecture, moyen, lettres, fournisseurDe }) {
+function moinsCher({ calcul, lecture, moyen, lettres, fournisseurDe, rapproche = true }) {
   if (!lecture) return { texte: TEXTES.moinsCherIndisponible, lettre: null, prix: null, raison: true };
+  // Un article pas rapproché n'a rien à comparer : ce n'est PAS « le moins cher » (relecture Fable de la PR 899, bloquant 1).
+  if (!rapproche) return { texte: TEXTES.rienAComparer, lettre: null, prix: null, raison: true };
   const id = calcul ? (moyen ? calcul.moinsCherMoyenId : calcul.moinsCherId) : null;
   const p = calcul ? (moyen ? calcul.prixMoyenMoinsCher : calcul.prixMoinsCher) : null;
   if (!calcul || !id || p === null) return { texte: TEXTES.aucunMoinsCher, lettre: null, prix: null, raison: true };
@@ -159,6 +166,8 @@ function montantLigne(l, moyen) {
   const montant = montantTexte(brut);
   if (montant !== null && brut > 0 && arrondiSurcout(brut) > 0) return { montant, brut, raison: null };
   if (montant !== null && brut > 0) return { montant, brut, raison: null };
+  // Un surcoût à 0 exact s'écrit comme dans Prix et hausses : « 0 € (au prix du moins cher) » (C2 au dernier prix, C3b au prix moyen), jamais « — ».
+  if (brut === 0) return { montant: null, brut, raison: (moyen ? RAISONS_SURCOUT.C3b : RAISONS_SURCOUT.C2).texte };
   return { montant: null, brut, raison: raisonEnJeu({ ...l, en_jeu_an: moyen ? l.en_jeu_an_moyen : l.en_jeu_an, en_jeu_an_moyen: l.en_jeu_an_moyen }, moyen) ?? '—' };
 }
 
@@ -181,7 +190,7 @@ export function modeleFournisseur({ fournisseurId, lignes, totaux = null, calcul
       depuis: l.depuis ? `à négocier depuis le ${jourMois(l.depuis)}` : 'à négocier',
       dernier: { prix: l.prix_avant !== null ? prix(l.prix_avant) : null, quand: l.date_avant ? `le ${jourMois(l.date_avant)}` : '' },
       moyen: { prix: l.prix_moyen_avant !== null ? prix(l.prix_moyen_avant) : null, manque: l.prix_moyen_avant === null ? 'prix moyen inconnu' : null },
-      moinsCher: { dernier: moinsCher({ calcul, lecture, moyen: false, lettres, fournisseurDe }), moyen: moinsCher({ calcul, lecture, moyen: true, lettres, fournisseurDe }) },
+      moinsCher: { dernier: moinsCher({ calcul, lecture, moyen: false, lettres, fournisseurDe, rapproche: Boolean(l.reference_decision_id) }), moyen: moinsCher({ calcul, lecture, moyen: true, lettres, fournisseurDe, rapproche: Boolean(l.reference_decision_id) }) },
       surcout: { dernier: montantLigne(l, false), moyen: montantLigne(l, true) },
       quantiteAn: l.quantite_an !== null ? quantiteAvecUnite(l.quantite_an, l.unite_prix) : null,
       calcul: calcul ?? null,
@@ -202,11 +211,13 @@ export function modeleFournisseur({ fournisseurId, lignes, totaux = null, calcul
   };
   const economiesDernier = totaux ? nombre(totaux.economies_an) : (negociees.some((l) => l.economies_an !== null) ? sommeCentimes(negociees.map((l) => l.economies_an).filter((v) => v !== null)) : null);
   const economiesMoyen = totaux ? nombre(totaux.economies_an_moyen) : (negociees.some((l) => l.economies_an_moyen !== null) ? sommeCentimes(negociees.map((l) => l.economies_an_moyen).filter((v) => v !== null)) : null);
+  const sansMontant = rangees.filter((r) => !r.surcout.dernier.montant || !r.surcout.moyen.montant).length;
   const idsLegende = [id, ...rangees.flatMap((r) => [r.moinsCher.dernier.fournisseurId, r.moinsCher.moyen.fournisseurId])];
   return {
     fournisseurId: id, mois, lettresFiables, avecLettres: lettres instanceof Map && lettres.size > 0,
     nbANegocier: aNegocier.length, aNegocier: rangees, lignesANegocier: aNegocier,
     surcout: { dernier: montantTexte(surcoutDernier), moyen: montantTexte(surcoutMoyen), brutDernier: surcoutDernier, brutMoyen: surcoutMoyen,
+      nbSansMontant: surcoutDernier !== null || surcoutMoyen !== null ? sansMontant : 0,
       raisonDernier: aNegocier.length && surcoutDernier === null ? raisonTotal(false) : null, raisonMoyen: aNegocier.length && surcoutMoyen === null ? raisonTotal(true) : null },
     nbNegociees: negociees.length, negociees: negociees.map((l) => ({
       id: l.decision_id, nom: nomArticle(l), prixAvant: l.prix_avant !== null ? prix(l.prix_avant) : null, prixObtenu: l.prix_obtenu !== null ? prix(l.prix_obtenu) : null,
@@ -301,13 +312,15 @@ export function bullesEconomies(lignesNegociees, { mois = null, totaux = {}, let
     const valeurs = lignes.map((x) => x.brut).filter((v) => v !== null);
     const brut = moyen ? totaux.moyen ?? null : totaux.dernier ?? null;
     const libelle = moyen ? libelleMoyenTexte(mois) : 'au dernier prix';
+    const jours = [...new Set(lignesNegociees.map((l) => jjmmParis(l.saisi_le)).filter(Boolean))];
+    const jourUnique = jours.length === 1 ? jours[0] : null;
     const ids = avecLettres ? lignesNegociees.map((l) => l.fournisseur_id) : [];
     const legende = avecLettres ? legendeLettres(ids, lettres) : [];
     return {
       cle: moyen ? 'moyen' : 'dernier',
       titre: `Économies ${libelle} ${brut !== null ? `${montantTexte(brut)}/an` : '—'}`,
       formule: moyen
-        ? `= (prix moyen${mois !== null ? ` sur ${moisLibelle(mois)}` : ''} avant la décision ${MOINS} prix obtenu) × quantité ramenée à un an.`
+        ? `= (prix moyen${mois !== null ? ` sur ${moisLibelle(mois)}` : ''} au jour où le résultat a été noté${jourUnique ? ` (le ${jourUnique})` : ' (le jour de chaque ligne)'} ${MOINS} prix obtenu) × quantité ramenée à un an.`
         : `= (dernier prix au moment de la décision ${MOINS} prix obtenu) × quantité ramenée à un an.`,
       lignes, sommeLignes: valeurs.length ? sommeCentimes(valeurs) : null,
       total: brut !== null ? `Total : ${exactEtArrondi(brut)}.` : 'Total : pas assez de données pour le calculer.',

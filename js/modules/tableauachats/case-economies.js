@@ -41,12 +41,20 @@ function contenuCase({ etat, modele, surReessayer }) {
 export function creerCaseEconomies({ lire = lireNegociationsEspace } = {}) {
   feuilleCommune();
   const corps = h('div', { class: 'nf-case-corps' });
+  let dernierOk = false; // la case montre déjà des chiffres : un rafraîchissement les garde à l'écran jusqu'à la réponse (pas de saut de page)
   const element = carte({ titre: 'Économies obtenues', aide: AIDE, large: 'quart', role: 'economies-obtenues' }, corps);
   let numero = 0;
-  const poser = (p) => corps.replaceChildren(...contenuCase(p).flat().filter(Boolean));
-  async function recharger() {
+  const poser = (p) => {
+    try { corps.replaceChildren(...contenuCase(p).flat().filter(Boolean)); dernierOk = p.etat === 'ok'; } catch (e) { // filet (PR 899, mineur 12) : jamais une case à moitié dessinée
+      console.warn('Économies obtenues : dessin impossible', e?.message);
+      dernierOk = false;
+      corps.replaceChildren(h('p', { class: 'ta-sous', role: 'status', dataset: { role: 'economies-erreur' } }, TEXTES.indisponible, ' ',
+        h('button', { type: 'button', class: 'ta-fb-bouton', dataset: { action: 'reessayer-economies' }, onclick: () => { void recharger(); } }, TEXTES.reessayer)));
+    }
+  };
+  async function recharger(discret = false) {
     const mien = ++numero;
-    poser({ etat: 'lecture' });
+    if (!(discret && dernierOk)) poser({ etat: 'lecture' });
     let r = null;
     try { r = await lire(); } catch (e) { console.warn('Économies obtenues : lecture impossible', e?.code ?? e?.message); }
     if (mien !== numero) return;
@@ -54,5 +62,5 @@ export function creerCaseEconomies({ lire = lireNegociationsEspace } = {}) {
     poser({ etat: 'ok', modele: modeleDirigeant({ lignes: r.lignes, totaux: r.totaux, lettres: r.lettres }) });
   }
   void recharger();
-  return { element, liberer: () => { numero += 1; } };
+  return { element, rafraichir: () => recharger(true), liberer: () => { numero += 1; } };
 }

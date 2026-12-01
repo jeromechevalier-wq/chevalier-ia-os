@@ -23,7 +23,7 @@ function ligneAppel(r) {
   const reference = r.reference ? `réf. ${r.reference}` : 'sans référence';
   return [
     h('tr', { class: 'nf-appel-article', dataset: { role: 'appel-ligne', decision: r.id } },
-      h('th', { scope: 'row', class: 'nf-article' }, h('span', { class: 'nf-nom' }, r.nom), sous(`${reference}${r.unite ? ` · ${r.unite}` : ''}`)),
+      h('th', { scope: 'row', class: 'nf-article' }, h('span', { class: 'nf-nom' }, r.nom), sous(`${reference}${r.unite ? ` · prix par ${r.unite}` : ''}`)),
       h('td', { class: 'nf-droite', dataset: { role: 'appel-dernier-prix' } }, r.dernier.prix ?? h('span', { class: 'nf-raison' }, 'prix inconnu'), sous(r.dernier.quand)),
       h('td', { class: 'nf-droite', dataset: { role: 'appel-prix-moyen' } }, r.moyen.prix ?? h('span', { class: 'nf-raison' }, r.moyen.manque)),
       h('td', { class: 'nf-droite', dataset: { role: 'appel-moins-cher' } }, mc.dernier.raison ? celluleRaison(mc.dernier.texte, 'moins-cher-raison') : mc.dernier.texte, moyenIdentique ? null : sous(`moyen : ${mc.moyen.texte}`)),
@@ -87,9 +87,15 @@ export function rendreFicheAppel(conteneur, fournisseurId, { lire = lireFicheApp
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-appel' }, onclick: () => { void charger(); } }, TEXTES.reessayer)));
       return;
     }
-    const m = modeleAppel({ fournisseurId, lignes: r.lignes, totaux: r.totaux, calculs: r.calculs, lettres: r.lettres, lettresFiables: r.lettresFiables, fournisseur: r.fournisseur, agences: r.agences, maintenant: maintenant() });
-    m.agences = r.agences === null ? null : m.agences;
-    zone.replaceChildren(...contenu(m, r.mois ?? periodeAchats()).flat().filter(Boolean));
+    try {
+      const m = modeleAppel({ fournisseurId, lignes: r.lignes, totaux: r.totaux, calculs: r.calculs, fournisseurDe: r.fournisseurDe ?? null, lettres: r.lettres, lettresFiables: r.lettresFiables, fournisseur: r.fournisseur, agences: r.agences, maintenant: maintenant() });
+      m.agences = r.agences === null ? null : m.agences;
+      zone.replaceChildren(...contenu(m, r.mois ?? periodeAchats()).flat().filter(Boolean));
+    } catch (e) { // filet (relecture Fable de la PR 899, mineur 12) : jamais une feuille à moitié dessinée
+      console.warn('Fiche d’appel : dessin impossible', e?.message);
+      zone.replaceChildren(h('p', { class: 'cs-erreur', role: 'status', dataset: { role: 'appel-erreur' } }, TEXTES.indisponible, ' ',
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-appel' }, onclick: () => { void charger(); } }, TEXTES.reessayer)));
+    }
   }
   void charger();
   return () => { vivant = false; numero += 1; };

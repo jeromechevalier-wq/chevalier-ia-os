@@ -536,6 +536,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     ouvert = false; vue = 'liste'; cle = null; depuisFacture = null; // une saisie en cours est jetée : la croix vaut « Annuler »
     element.hidden = true; voile.hidden = true;
     remplir(corps);
+    ficheFournisseur.liberer(); // le cadre « À négocier » : une lecture encore en route ne redessine plus rien, la prochaine ouverture relit des chiffres neufs
     liberer();
     surEtat(false);
     // Le focus revient au bouton d'où l'on a ouvert ; s'il a été redessiné, à celui qui le remplace ; sinon au grand bouton.

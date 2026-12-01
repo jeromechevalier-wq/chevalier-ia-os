@@ -19,7 +19,7 @@ const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemi
 const FICHE = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: {} });
 const { aciers, beton, quinc } = FOURNISSEURS;
 
-const neg = (x) => ({ decision_id: 'd0', article_fournisseur_id: 'art-x', fournisseur_id: aciers.id, fournisseur: aciers.nom, designation: 'Article', reference_fournisseur: null, unite_prix: 'palette', decision_archivee_le: null, resultat: null,
+const neg = (x) => ({ decision_id: 'd0', article_fournisseur_id: 'art-x', fournisseur_id: aciers.id, fournisseur: aciers.nom, designation: 'Article', reference_fournisseur: null, unite_prix: 'palette', reference_decision_id: 'ref-x', decision_archivee_le: null, resultat: null,
   prix_obtenu: null, date_fin: null, note: null, saisi_le: null, etat: 'a_negocier', terminee_sans_resultat: false, fin_le: null, depuis: jour(-3), jours_depuis: 3, en_retard: false, prix_avant: 108, date_avant: jour(-14), prix_moyen_avant: 103,
   mois_couverts_avant: 12, quantite_periode: 50, mois_couverts: 12, quantite_an: 50, surcout_an: 300, surcout_an_moyen: 100, economies_an: null, economies_an_moyen: null, en_jeu_an: 300, en_jeu_an_moyen: 100, reference_decision_id: 'ref-1', ...x });
 const calc = (x) => ({ fournisseur_id: aciers.id, fournisseur: aciers.nom, mois_couverts: 12, periode_mois: 12, nb_achats_periode: 3, ...x });
@@ -153,7 +153,7 @@ test('B6-1 la fiche « Préparer l’appel » : agences avec « téléphone inco
   const entetes = await page.locator('[data-role="appel-table"] thead th').allTextContents();
   expect(entetes.map((t) => t.trim())).toEqual(['Article', 'Dernier prix', 'Prix moyen sur 12 mois', 'Moins cher ailleurs', 'Quantités sur un an', 'Surcoût sur un an']);
   const parpaing = page.locator('[data-role="appel-ligne"]', { hasText: 'Parpaing creux 20' });
-  await expect(parpaing).toContainText('réf. PAR20 · palette');
+  await expect(parpaing).toContainText('réf. PAR20 · prix par palette');
   await expect(parpaing.locator('[data-role="appel-dernier-prix"]')).toContainText(/108,00\s*€/);
   await expect(parpaing.locator('[data-role="appel-moins-cher"]')).toContainText(/102,00\s*€ chez B/);
   await expect(parpaing.locator('[data-role="appel-quantite"]')).toContainText(/50 palette/);
@@ -182,6 +182,13 @@ test('B6-2 l’impression : le menu et la barre du haut sont cachés, la page pa
   const style = await page.locator('.nf-nom').first().evaluate((e) => ({ couleur: getComputedStyle(e).color, fond: getComputedStyle(document.body).backgroundColor, marge: getComputedStyle(document.querySelector('.zone')).marginLeft }));
   expect(style.couleur).toBe('rgb(0, 0, 0)');
   expect(style.fond).toBe('rgb(255, 255, 255)');
+  // Les traits restent visibles sur le papier (le thème sombre les rend gris clair) : noirs, y compris les lignes « Notes de l'appel » et la pastille des lettres.
+  const traits = await page.evaluate(() => ({
+    tableau: getComputedStyle(document.querySelector('.nf-table tbody td')).borderBottomColor,
+    note: getComputedStyle(document.querySelector('.nf-ligne-note')).borderBottomColor,
+    lettre: getComputedStyle(document.querySelector('.cg-lettre')).borderTopColor,
+  }));
+  expect(traits).toEqual({ tableau: 'rgb(0, 0, 0)', note: 'rgb(0, 0, 0)', lettre: 'rgb(0, 0, 0)' });
   await expect.poll(() => page.locator('.zone').evaluate((e) => getComputedStyle(e).marginLeft)).toBe('0px');
   await capturer(page, info, 'B6-2-impression');
 });
@@ -223,14 +230,14 @@ test('B7-2 les deux ⓘ de la case écrivent la lettre du fournisseur devant cha
   await ouvrirDirigeant(page);
   const ouvrir = async (role) => { const d = caseEco(page).locator(`[data-role="${role}"]`); await d.locator('summary').click(); await expect(d.locator('[data-role="bulle-calcul"]')).toBeVisible(); return d; };
   const dernier = await ouvrir('voir-calcul-economies-dernier');
-  await expect(dernier.locator('[data-role="ligne-bulle"]').nth(0)).toContainText(/A · Ciment CEM II 35 kg : \(105,00\s*€ − 95,00\s*€\) × 120 palette × 12 ÷ 12 = 1\s*200\s*€/);
-  await expect(dernier.locator('[data-role="ligne-bulle"]').nth(1)).toContainText(/B · Treillis soudé ST25 : \(103,00\s*€ − 98,00\s*€\) × 100 panneau × 12 ÷ 12 = 500\s*€/);
+  await expect(dernier.locator('[data-role="ligne-bulle"]').nth(0)).toContainText(/A · Ciment CEM II 35 kg : \(105,00\s*€ − 95,00\s*€\) × 120 palettes × 12 ÷ 12 = 1\s*200\s*€/);
+  await expect(dernier.locator('[data-role="ligne-bulle"]').nth(1)).toContainText(/B · Treillis soudé ST25 : \(103,00\s*€ − 98,00\s*€\) × 100 panneaux × 12 ÷ 12 = 500\s*€/);
   await expect(dernier.locator('[data-role="total-bulle"]')).toContainText(/Total : 1\s*700\s*€\./);
   await expect(dernier.locator('[data-role="legende-bulle"]')).toContainText(`A = ${aciers.nom} · B = ${beton.nom}`);
   await dernier.scrollIntoViewIfNeeded();
   await capturer(page, info, 'B7-2-bulle-dirigeant-dernier');
   const moyen = await ouvrir('voir-calcul-economies-moyen');
-  await expect(moyen.locator('[data-role="ligne-bulle"]').nth(0)).toContainText(/A · Ciment CEM II 35 kg : \(101,00\s*€ − 95,00\s*€\) × 120 palette × 12 ÷ 12 = 720\s*€/);
+  await expect(moyen.locator('[data-role="ligne-bulle"]').nth(0)).toContainText(/A · Ciment CEM II 35 kg : \(101,00\s*€ − 95,00\s*€\) × 120 palettes × 12 ÷ 12 = 720\s*€/);
   await expect(moyen.locator('[data-role="total-bulle"]')).toContainText(/Total : 920\s*€\./);
 });
 

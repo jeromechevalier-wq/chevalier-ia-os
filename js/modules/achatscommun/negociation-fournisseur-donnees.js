@@ -19,6 +19,26 @@ export const VUE_FACTURES_FOURNISSEURS = 'v_td_fournisseurs_factures';
 export const COLONNES_FACTURES_LETTRES = Object.freeze(['facture_id', 'fournisseur_id', 'fournisseur', 'date_ref', 'montant_ht']);
 export const TABLE_FOURNISSEURS = 'fournisseurs';
 export const TABLE_AGENCES = 'etablissements_fournisseur';
+export const TABLE_ARTICLES = 'articles_fournisseur';
+
+/**
+ * Le fournisseur de chaque article « moins cher » (Map identifiant d'article → identifiant du fournisseur), pour écrire la lettre par l'IDENTIFIANT et non par le nom (relecture Fable de la PR 899,
+ * mineur 7). Facultatif : une lecture qui échoue ou tronquée rend null (la lettre se retrouve alors par le nom, comme avant).
+ */
+export async function lireFournisseursDesMoinsChers(calculs, client) {
+  if (!(calculs instanceof Map)) return null;
+  const ids = [...new Set([...calculs.values()].flatMap((c) => [c?.article_moins_cher_id, c?.article_moins_cher_moyen_id]).filter((x) => x !== null && x !== undefined && String(x).trim() !== '').map(String))];
+  if (!ids.length) return new Map();
+  try {
+    const c = client ?? (await clientParDefaut());
+    const r = await c.lire(TABLE_ARTICLES, { colonnes: ['id', 'fournisseur_id'], filtres: [['id', 'in', ids]], tri: ['id'] });
+    if (r.tronque) return null;
+    return new Map((r.lignes ?? []).filter((x) => x?.id && x.fournisseur_id).map((x) => [String(x.id), String(x.fournisseur_id)]));
+  } catch (e) {
+    console.warn('Négociations : fournisseurs des articles moins chers illisibles, lettres par le nom', e?.code ?? e?.message);
+    return null;
+  }
+}
 
 async function clientParDefaut() {
   const a = await acces();
@@ -69,10 +89,12 @@ export async function lireNegociationFournisseur(fournisseurId, client) {
     lireLettresFournisseurs([{ fournisseur_id: id, fournisseur: nom }], c),
   ]);
   const lettres = f.status === 'fulfilled' ? f.value : { lettres: lettresFournisseurs([], null, [{ fournisseur_id: id, fournisseur: nom }]), fiables: false };
+  const calculs = k.status === 'fulfilled' ? k.value : null;
+  const fournisseurDe = await lireFournisseursDesMoinsChers(calculs, c);
   return {
-    lignes, nom,
+    lignes, nom, fournisseurDe,
     totaux: t.status === 'fulfilled' ? t.value.parFournisseur.get(id) ?? null : null,
-    calculs: k.status === 'fulfilled' ? k.value : null,
+    calculs,
     lettres: lettres.lettres, lettresFiables: lettres.fiables, mois: periodeAchats(),
   };
 }
