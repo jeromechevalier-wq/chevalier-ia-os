@@ -1,5 +1,5 @@
 // 048 (négociation des hausses, partie 1) : le code commun des négociations (js/modules/achatscommun/negociations.js et negociations-donnees.js), partagé par
-// l'écran (PR B) et l'assistant. Fichier de mots PUR (aucun import, copié vers functions/partage/ par scripts/preparer-fonctions.js) ; lecteurs testés avec un faux client.
+// l'écran (PR B) et l'assistant. Fichier de mots (n'importe que calcul-surcout.js, copié vers functions/partage/ par scripts/preparer-fonctions.js) ; lecteurs testés avec un faux client.
 // Données inventées ; exemples à partir de 100 €.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import {
   ETATS_NEGOCIATION, ETATS_EN_COURS, LIBELLES_ETAT, RESULTATS, JOURS_RETARD, TEXTES_MANQUANTS, libelleEtat, raisonEnJeu,
 } from '../js/modules/achatscommun/negociations.js';
+import { RAISONS_SURCOUT } from '../js/modules/achatscommun/calcul-surcout.js';
 import {
   VUE_NEGOCIATIONS, VUE_NEGOCIATIONS_TOTAUX, VUE_NEGOCIATIONS_A_TRAITER, VUE_RESULTATS_DECISIONS, COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX,
   COLONNES_RESULTATS_DECISIONS, lireNegociations, lireTotauxNegociations, compterNegociations, lireResultatsDecisions, vueAbsente,
@@ -43,13 +44,23 @@ describe('048 : les mots des négociations (fichier pur, copié pour l’assista
     assert.equal(raisonEnJeu({ etat: 'terminee', fin_le: '2026-11-30' }), 'plus comptées depuis le 30/11');
     assert.equal(raisonEnJeu({ etat: 'terminee', terminee_sans_resultat: true, fin_le: '2026-11-30' }), 'terminée sans résultat');
     assert.equal(raisonEnJeu({ etat: 'terminee' }), 'plus comptées');
-    assert.equal(raisonEnJeu({ etat: 'a_negocier', en_jeu_an: null }), null, 'le surcoût garde les raisons de calcul-surcout.js');
+    // NG-M7 (relecture Fable) : le surcoût absent d'une ligne « à négocier » ou « refusée » a toujours une raison en français.
+    const aNeg = { etat: 'a_negocier', reference_decision_id: 'r1', en_jeu_an: null, en_jeu_an_moyen: null, prix_moyen_avant: '100' };
+    assert.equal(raisonEnJeu({ ...aNeg, reference_decision_id: null }), TEXTES_MANQUANTS.nonRapproche);
+    assert.equal(raisonEnJeu({ ...aNeg, reference_decision_id: null }, true), TEXTES_MANQUANTS.nonRapproche);
+    assert.equal(raisonEnJeu(aNeg), RAISONS_SURCOUT.C1.texte, 'les mots de calcul-surcout.js, pas recopiés');
+    assert.equal(raisonEnJeu(aNeg, true), RAISONS_SURCOUT.C3.texte);
+    assert.equal(raisonEnJeu({ ...aNeg, prix_moyen_avant: null }, true), RAISONS_SURCOUT.C4.texte);
+    assert.equal(raisonEnJeu({ ...aNeg, etat: 'refusee', decision_archivee_le: '2026-11-20T10:00:00Z' }), TEXTES_MANQUANTS.decisionRemplacee);
+    assert.equal(raisonEnJeu({ ...aNeg, etat: 'refusee' }), RAISONS_SURCOUT.C1.texte);
+    assert.equal(raisonEnJeu({ ...aNeg, en_jeu_an: '240' }), null, 'un montant présent : pas de raison');
+    for (const texte of [TEXTES_MANQUANTS.nonRapproche, TEXTES_MANQUANTS.decisionRemplacee]) assert.match(texte, /[a-zé]{4,}/);
     assert.equal(raisonEnJeu(null), null);
   });
 
-  test('NG-C3 le fichier ne dépend de rien (aucun import) : il est copié tel quel vers functions/partage/achats-negociations.js', () => {
+  test('NG-C3 le fichier n’importe que calcul-surcout.js (ses raisons du surcoût) : il est copié, import réécrit, vers functions/partage/achats-negociations.js', () => {
     const texte = readFileSync(new URL('../js/modules/achatscommun/negociations.js', import.meta.url), 'utf8');
-    assert.deepEqual(importsDuFichier(texte), []);
+    assert.deepEqual(importsDuFichier(texte), ['./calcul-surcout.js']);
     assert.match(SCRIPT_PREPARER, /\['negociations\.js', 'achats-negociations\.js'\]/);
     const donnees = readFileSync(new URL('../js/modules/achatscommun/negociations-donnees.js', import.meta.url), 'utf8');
     assert.doesNotMatch(donnees, /^import /m, 'les lecteurs chargent la couche d’accès à la demande');
@@ -71,7 +82,7 @@ describe('048 : les lecteurs de données (faux client)', () => {
     assert.ok(LECTURES_ASSISTANT.includes(VUE_NEGOCIATIONS) && LECTURES_ASSISTANT.includes(VUE_NEGOCIATIONS_TOTAUX));
     for (const liste of [COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX, COLONNES_RESULTATS_DECISIONS]) assert.equal(new Set(liste).size, liste.length);
     assert.ok(!COLONNES_NEGOCIATIONS.includes('*'));
-    assert.equal(COLONNES_NEGOCIATIONS.length, 37);
+    assert.equal(COLONNES_NEGOCIATIONS.length, 38);
   });
 
   test('NG-C5 lireNegociations : colonnes nommées, tri, filtres « in » ; un filtre vide donne une liste vide sans rien lire ; vue absente : vide ; panne : erreur', async () => {

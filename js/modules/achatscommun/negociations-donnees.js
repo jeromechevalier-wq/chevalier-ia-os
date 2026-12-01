@@ -16,7 +16,7 @@ export const VUE_RESULTATS_DECISIONS = 'v_resultats_decisions';
 export const COLONNES_NEGOCIATIONS = Object.freeze(['decision_id', 'article_fournisseur_id', 'fournisseur_id', 'fournisseur', 'designation', 'reference_fournisseur', 'unite_prix',
   'decide_par', 'decide_le', 'decision_archivee_le', 'resultat_id', 'resultat', 'prix_obtenu', 'date_fin', 'note', 'saisi_par', 'saisi_le', 'etat', 'terminee_sans_resultat',
   'fin_le', 'depuis', 'jours_depuis', 'en_retard', 'prix_avant', 'date_avant', 'prix_moyen_avant', 'mois_couverts_avant', 'quantite_periode', 'mois_couverts', 'quantite_an',
-  'surcout_an', 'surcout_an_moyen', 'economies_an', 'economies_an_moyen', 'en_jeu_an', 'en_jeu_an_moyen', 'genre_en_jeu']);
+  'surcout_an', 'surcout_an_moyen', 'economies_an', 'economies_an_moyen', 'en_jeu_an', 'en_jeu_an_moyen', 'genre_en_jeu', 'reference_decision_id']);
 export const COLONNES_NEGOCIATIONS_TOTAUX = Object.freeze(['fournisseur_id', 'fournisseur', 'total', 'nb_a_negocier', 'surcout_a_negocier_an', 'surcout_a_negocier_an_moyen',
   'nb_negociees', 'nb_fournisseurs_negocies', 'economies_an', 'economies_an_moyen', 'nb_sans_economies']);
 export const COLONNES_RESULTATS_DECISIONS = Object.freeze(['id', 'decision_id', 'article_fournisseur_id', 'fournisseur_id', 'fournisseur', 'designation', 'reference_fournisseur',

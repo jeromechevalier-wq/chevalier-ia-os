@@ -444,7 +444,7 @@ begin
   perform pg_temp.egal(v, 'decision_id,article_fournisseur_id,fournisseur_id,fournisseur,designation,reference_fournisseur,unite_prix,decide_par,decide_le,'
     || 'decision_archivee_le,resultat_id,resultat,prix_obtenu,date_fin,note,saisi_par,saisi_le,etat,terminee_sans_resultat,fin_le,depuis,jours_depuis,en_retard,'
     || 'prix_avant,date_avant,prix_moyen_avant,mois_couverts_avant,quantite_periode,mois_couverts,quantite_an,surcout_an,surcout_an_moyen,economies_an,'
-    || 'economies_an_moyen,en_jeu_an,en_jeu_an_moyen,genre_en_jeu', 'NG-7 : colonnes de v_negociations');
+    || 'economies_an_moyen,en_jeu_an,en_jeu_an_moyen,genre_en_jeu,reference_decision_id', 'NG-7 : colonnes de v_negociations');
   select string_agg(attname, ',' order by attnum) into v from pg_attribute where attrelid = 'public.v_resultats_decisions'::regclass and attnum > 0;
   perform pg_temp.egal(v, 'id,decision_id,article_fournisseur_id,fournisseur_id,fournisseur,designation,reference_fournisseur,resultat,prix_obtenu,date_fin,note,'
     || 'prix_avant,date_avant,prix_moyen_avant,mois_couverts_avant,saisi_par,saisi_le,par_ou,remplace_id,archive_le,archive_par', 'NG-7 : colonnes de v_resultats_decisions');
@@ -467,6 +467,53 @@ do $$ begin
   perform pg_temp.egal(array[pg_temp.t('espace-c/REF-W', 'etat'), pg_temp.n('espace-c/REF-W', 'quantite_periode')::text], array['negociee', '20'], 'NG-6 : espace-c, la ligne reste');
   perform pg_temp.egal((select nb_sans_economies from public.v_negociations_totaux where total), 1, 'NG-6 : espace-c, une négociée sans économies');
 end $$;
+
+-- ------------------------------------------------------------------ NG-12 (relecture Fable de la PR 896) : prix moyen vide, décision remplacée, rapprochement (essai annulé)
+reset role;
+begin;
+-- (a) Une négociée dont le prix moyen d'avant est vide : économies au prix moyen VIDES (jamais 0), comptées dans nb_sans_economies, la ligne reste.
+select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
+alter table public.resultats_decisions disable trigger ab_resultats_decisions_garde;
+update public.resultats_decisions set prix_moyen_avant = null where decision_id = (select id from public.decisions_hausses where article_fournisseur_id = (select id from p49 where nom = 'espace-a/REF-TRE') and archive_le is null) and archive_le is null;
+alter table public.resultats_decisions enable trigger ab_resultats_decisions_garde;
+set role porte;
+select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
+do $$ begin
+  perform pg_temp.egal(array[pg_temp.t('espace-a/REF-TRE', 'etat'), (pg_temp.n('espace-a/REF-TRE', 'economies_an'))::int::text], array['negociee', '500'], 'NG-12a : Treillis, la ligne reste négociée, économies au dernier prix 500');
+  perform pg_temp.egal(pg_temp.n('espace-a/REF-TRE', 'economies_an_moyen'), null::numeric, 'NG-12a : prix moyen vide : économies au prix moyen VIDES (jamais 0)');
+  perform pg_temp.egal(pg_temp.n('espace-a/REF-TRE', 'en_jeu_an_moyen'), null::numeric, 'NG-12a : en jeu au prix moyen vide aussi');
+  perform pg_temp.egal((select nb_sans_economies from public.v_negociations_totaux where not total and fournisseur_id = pg_temp.id('espace-a/FO_D')), 1, 'NG-12a : comptée dans nb_sans_economies');
+  perform pg_temp.egal((select economies_an_moyen from public.v_negociations_totaux where total), 720::numeric, 'NG-12a : total au prix moyen : seulement Ciment (Treillis vide ne compte pas 0)');
+end $$;
+-- (b) Une « refusée » dont la décision est ensuite remplacée (archivée) ne garde plus de surcoût ; tant que la décision est en cours, elle le garde (Q52).
+do $$
+declare v_dec uuid := pg_temp.dec('espace-a/REF-SAB');
+begin
+  perform set_config('app.resultat_par_fonction', 'oui', false);
+  insert into public.resultats_decisions (decision_id, resultat, prix_avant, date_avant, prix_moyen_avant, mois_couverts_avant, saisi_par)
+  select d.id, 'refuse', d.prix_decision, d.date_vue, 102, 12, 'alice-marqa@exemple.test' from public.decisions_hausses d where d.id = v_dec;
+  perform set_config('app.resultat_par_fonction', '', false);
+end $$;
+do $$ begin
+  perform pg_temp.egal(array[pg_temp.t('espace-a/REF-SAB', 'etat'), pg_temp.n('espace-a/REF-SAB', 'surcout_an')::int::text, pg_temp.n('espace-a/REF-SAB', 'surcout_an_moyen')::int::text], array['refusee', '400', '120'], 'NG-12b : refusée, décision en cours : le surcoût reste');
+end $$;
+reset role;
+alter table public.decisions_hausses disable trigger ab_decisions_hausses_garde;
+update public.decisions_hausses set archive_le = now() where article_fournisseur_id = (select id from p49 where nom = 'espace-a/REF-SAB') and archive_le is null;
+alter table public.decisions_hausses enable trigger ab_decisions_hausses_garde;
+set role porte;
+select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
+do $$ begin
+  perform pg_temp.egal(pg_temp.t('espace-a/REF-SAB', 'etat'), 'refusee', 'NG-12b : toujours « refusée » (la ligne reste)');
+  perform pg_temp.egal(array[pg_temp.n('espace-a/REF-SAB', 'surcout_an'), pg_temp.n('espace-a/REF-SAB', 'surcout_an_moyen'), pg_temp.n('espace-a/REF-SAB', 'en_jeu_an'),
+                             pg_temp.n('espace-a/REF-SAB', 'en_jeu_an_moyen')], array[null, null, null, null]::numeric[], 'NG-12b : décision remplacée : plus de surcoût');
+  perform pg_temp.egal(pg_temp.t('espace-a/REF-SAB', 'decision_archivee_le') is not null, true,
+                       'NG-12b : decision_archivee_le rempli (la raison « décision remplacée » se lit dessus)');
+  perform pg_temp.egal(pg_temp.t('espace-a/REF-SAB', 'genre_en_jeu'), 'surcout', 'NG-12b : le genre reste « surcoût »');
+end $$;
+reset role;
+rollback;
+set role porte;
 
 -- ------------------------------------------------------------------ NG-11 (1) : isolement par espace
 do $$ begin
@@ -655,5 +702,21 @@ begin
     raise notice 'NG-11 : % lue en % ms (% négociations)', v_vue, v_ms, v_n;
     if v_ms >= 2000 then raise exception 'NG-11 : % trop lente (% ms, attendu < 2 000)', v_vue, v_ms; end if;
   end loop;
+end $$;
+-- Une ÉCRITURE : noter un résultat (refusé, puis obtenu qui archive le premier) sur un article « À négocier » du jeu à volume.
+do $$
+declare v_dec uuid; v_prix numeric; v_t0 timestamptz; v_ms numeric;
+begin
+  select a.decision_id, d.prix_decision into v_dec, v_prix from public.v_negociations_a_traiter a join public.decisions_hausses d on d.id = a.decision_id limit 1;
+  v_t0 := clock_timestamp();
+  perform public.noter_resultat_decision(v_dec, 'refuse', null, null, null, 'vera-marqv@exemple.test');
+  v_ms := round((extract(epoch from clock_timestamp() - v_t0) * 1000)::numeric, 1);
+  raise notice 'NG-11 : noter_resultat_decision (écriture, refusé) en % ms', v_ms;
+  if v_ms >= 2000 then raise exception 'NG-11 : écriture trop lente (% ms, attendu < 2 000)', v_ms; end if;
+  v_t0 := clock_timestamp();
+  perform public.noter_resultat_decision(v_dec, 'obtenu', round(v_prix * 0.9, 2), null, 'Note banc', 'vera-marqv@exemple.test');
+  v_ms := round((extract(epoch from clock_timestamp() - v_t0) * 1000)::numeric, 1);
+  raise notice 'NG-11 : noter_resultat_decision (écriture, obtenu, archive le précédent) en % ms', v_ms;
+  if v_ms >= 2000 then raise exception 'NG-11 : écriture trop lente (% ms, attendu < 2 000)', v_ms; end if;
 end $$;
 reset role;

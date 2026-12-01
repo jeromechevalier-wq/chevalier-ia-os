@@ -145,7 +145,7 @@ export const VUE_NEGOCIATIONS = 'v_negociations';
 export const VUE_NEGOCIATIONS_TOTAUX = 'v_negociations_totaux';
 export const COLONNES_NEGOCIATIONS = Object.freeze(['decision_id', 'article_fournisseur_id', 'fournisseur', 'designation', 'unite_prix', 'etat', 'terminee_sans_resultat', 'fin_le',
   'depuis', 'en_retard', 'prix_avant', 'date_avant', 'prix_moyen_avant', 'mois_couverts_avant', 'prix_obtenu', 'date_fin', 'note', 'quantite_periode', 'mois_couverts',
-  'en_jeu_an', 'en_jeu_an_moyen', 'genre_en_jeu']);
+  'en_jeu_an', 'en_jeu_an_moyen', 'genre_en_jeu', 'decision_archivee_le', 'reference_decision_id']);
 export const COLONNES_NEGOCIATIONS_TOTAUX = Object.freeze(['total', 'nb_a_negocier', 'nb_negociees', 'economies_an', 'economies_an_moyen']);
 export const FILTRES_NEGOCIATIONS = Object.freeze(['en_cours', ...ETATS_NEGOCIATION, 'toutes']);
 export const MESSAGE_NEGOCIATIONS_ABSENTES = 'Les négociations ne sont pas encore installées dans la base de cette maison.';

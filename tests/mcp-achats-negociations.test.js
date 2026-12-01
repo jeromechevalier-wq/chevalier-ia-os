@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { lister_negociations_achat, noter_resultat_negociation_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS, OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
 import { COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX, MESSAGE_NEGOCIATIONS_ABSENTES } from '../functions/src/base/assistant-achats.js';
 import { TEXTES_MANQUANTS } from '../js/modules/achatscommun/negociations.js';
+import { RAISONS_SURCOUT } from '../js/modules/achatscommun/calcul-surcout.js';
 import { service, fausseBase, donneesDeBase, EMAIL, id } from './_achats-essai.js';
 
 const D1 = id(801), D2 = id(802), D3 = id(803), D4 = id(804), RES = id(901);
@@ -111,5 +112,23 @@ describe('048 : les négociations par l’assistant', () => {
     const parId = new Map(r.negociations.map((x) => [x.decisionId, x]));
     assert.equal(parId.get(D2).raisonEnJeu, TEXTES_MANQUANTS.economiesSansAchat);
     assert.equal(parId.get(D3).raisonEnJeu, TEXTES_MANQUANTS.termineeSansResultat);
+  });
+  test('NG-M7 le surcoût absent d’une ligne « à négocier » ou « refusée » a toujours une raison en français (jamais enJeuAn null muet)', async () => {
+    const sans = { en_jeu_an: null, en_jeu_an_moyen: null, surcout_an: null, surcout_an_moyen: null };
+    const lignes = [neg(D1, { ...sans, reference_decision_id: null }),
+      neg(D2, { ...sans, reference_decision_id: id(77) }),
+      neg(D3, { ...sans, etat: 'refusee', decision_archivee_le: '2026-11-25T09:00:00Z', reference_decision_id: id(77) }),
+      neg(D4, { ...sans, etat: 'refusee', prix_moyen_avant: null, reference_decision_id: id(77) })];
+    const { s } = service({ base: avecNegociations(lignes) });
+    const r = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes' }));
+    const parId = new Map(r.negociations.map((x) => [x.decisionId, x]));
+    assert.equal(parId.get(D1).enJeuAn, null);
+    assert.equal(parId.get(D1).raisonEnJeu, TEXTES_MANQUANTS.nonRapproche);
+    assert.equal(parId.get(D1).raisonEnJeuMoyen, TEXTES_MANQUANTS.nonRapproche);
+    assert.equal(parId.get(D2).raisonEnJeu, RAISONS_SURCOUT.C1.texte);
+    assert.equal(parId.get(D2).raisonEnJeuMoyen, RAISONS_SURCOUT.C3.texte);
+    assert.equal(parId.get(D3).raisonEnJeu, TEXTES_MANQUANTS.decisionRemplacee);
+    assert.equal(parId.get(D4).raisonEnJeuMoyen, RAISONS_SURCOUT.C4.texte);
+    for (const x of r.negociations) assert.ok(x.enJeuAn !== null || x.raisonEnJeu, `${x.decisionId} : un montant ou une raison`);
   });
 });

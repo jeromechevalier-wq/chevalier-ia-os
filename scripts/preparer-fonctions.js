@@ -164,8 +164,9 @@ function importsDuFichier(texte) {
 // deux voisins ; son import de ./calcul-surcout.js est réécrit vers ./achats-calcul-surcout.js.
 const COPIES_COMMUN = [['calcul-surcout.js', 'achats-calcul-surcout.js'], ['formats-prix.js', 'achats-formats-prix.js'], ['ecarts.js', 'achats-ecarts.js'],
   ['surcout-fournisseurs.js', 'achats-surcout-fournisseurs.js'],
-  ['negociations.js', 'achats-negociations.js']]; // 048 : les mots des négociations pour l'assistant (fichier pur, aucun import)
-const IMPORTS_PERMIS_COMMUN = { 'calcul-surcout.js': ['./ecarts.js', './formats-prix.js'], 'surcout-fournisseurs.js': ['./calcul-surcout.js', './ecarts.js', './formats-prix.js'] };
+  ['negociations.js', 'achats-negociations.js']]; // 048 : les mots des négociations pour l'assistant (n'importe que calcul-surcout.js, pour les raisons du surcoût)
+const IMPORTS_PERMIS_COMMUN = { 'calcul-surcout.js': ['./ecarts.js', './formats-prix.js'], 'surcout-fournisseurs.js': ['./calcul-surcout.js', './ecarts.js', './formats-prix.js'],
+  'negociations.js': ['./calcul-surcout.js'] };
 for (const [source, copie] of COPIES_COMMUN) {
   const texte = readFileSync(join(dossierCommun, source), 'utf8');
   // Tous les imports (une ou plusieurs lignes, export … from, import()) : calcul-surcout.js n'importe que ses deux voisins, surcout-fournisseurs.js ces trois-là, les deux autres rien.

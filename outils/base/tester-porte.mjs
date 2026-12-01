@@ -65,6 +65,7 @@ try {
   // PR A6 : le service des Achats (route /action de la porte, et voies d'assistant appelées directement, comme le serveur MCP).
   let comptesAssistant = ['lea@exemple.fr'];
   // PR A41 : la case « fournisseur d'essai » est réservée au compte de Jérôme (ici, l'adresse inventée jerome@exemple.fr).
+  const comptesRefuses = new Set(); // NG-P4 : un compte que la maison n'autorise pas (lecteur refusé)
   const achats = ab.creerServiceAchatsBase({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, estCompteAutorise: async (e) => comptesAssistant.includes(e), comptesEssai: ['jerome@exemple.fr'] });
   // PR A1 : un gestionnaire neuf relit le catalogue (la bascule fermer_voie_n8n est vue tout de suite, sans attendre 5 minutes).
   const fabriquerGestionnaire = () => pb.creerGestionnaireBasePorte({
@@ -72,7 +73,7 @@ try {
     lireConfiguration: configuration,
     lireCleN8n: async () => cleN8n,
     verifierJeton: async (j) => ({ email: `${j}@exemple.fr`, email_verified: true, role: 'authenticated', espace_base: espace }),
-    estCompteAutorise: async () => true,
+    estCompteAutorise: async (e) => !comptesRefuses.has(e),
     ouvrirConnexion: ouvrir,
     stockage: {},
     originesParDefaut: () => [],
@@ -851,7 +852,18 @@ try {
     assert.equal(admin('select count(*) from public.resultats_decisions'), avant, 'rien n’est écrit');
     await propre();
   });
-  await verifier('NG-P4 autre espace : le résultat de esp-a est invisible dans esp-b (vues vides) ; noter sur cette décision → 404 decision_introuvable', async () => {
+  await verifier('NG-P4 lecteur de l’espace refusé : un compte que la maison n’autorise pas ne lit aucune vue de 048 et ne note rien (403 acces_refuse, rien d’écrit) ; une personne autorisée d’un AUTRE espace : vues vides, noter → 404', async () => {
+    const avant = admin('select count(*) from public.resultats_decisions');
+    comptesRefuses.add('refuse@exemple.fr');
+    try {
+      for (const vue of ['v_negociations', 'v_negociations_a_traiter', 'v_negociations_totaux', 'v_resultats_decisions']) {
+        const r = await appel('GET', `/rest/v1/${vue}?select=*&limit=1`, NAV('refuse'));
+        assert.deepEqual([r.statut, r.json?.code], [403, 'acces_refuse'], vue);
+      }
+      const n = await appel('POST', '/action/noter_resultat_decision', NAV('refuse'), { decision_id: ng.decision, resultat: 'refuse' });
+      assert.deepEqual([n.statut, n.json.code], [403, 'acces_refuse'], JSON.stringify(n.json));
+    } finally { comptesRefuses.delete('refuse@exemple.fr'); }
+    assert.equal(admin('select count(*) from public.resultats_decisions'), avant, 'rien n’est écrit');
     espace = 'esp-b';
     try {
       for (const vue of ['v_negociations', 'v_resultats_decisions']) {
@@ -861,6 +873,15 @@ try {
       const n = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: ng.decision, resultat: 'refuse' });
       assert.deepEqual([n.statut, n.json.code], [404, 'decision_introuvable'], JSON.stringify(n.json));
     } finally { espace = 'esp-a'; }
+    await propre();
+  });
+  await verifier('NG-P6 une note avec un caractère nul (\\u0000) : 400 demande_invalide à la porte (jamais une erreur de la base), rien d’écrit ; une note normale passe la même validation', async () => {
+    const avant = admin('select count(*) from public.resultats_decisions');
+    for (const note of ['a\u0000b', '\u0000']) {
+      const n = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: ng.decision, resultat: 'refuse', note });
+      assert.deepEqual([n.statut, n.json.code], [400, 'demande_invalide'], JSON.stringify(n.json));
+    }
+    assert.equal(admin('select count(*) from public.resultats_decisions'), avant, 'rien n’est écrit');
     await propre();
   });
   await verifier('NG-P5 assistant Claude : un nouveau résultat (refusé) → par_ou = assistant:claude, qui = l’e-mail de la connexion ; l’ancien résultat est archivé, rien n’est effacé ; ChatGPT refusé si compte inconnu', async () => {

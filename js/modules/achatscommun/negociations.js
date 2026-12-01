@@ -3,7 +3,8 @@
 // Fichier PUR : aucun import, aucun réseau, aucun écran (règle de la copie : la liste des imports permis est vide). Testé par tests/achatscommun-negociations.test.js.
 // Contenu : les libellés des états (vocabulaire décidé par Jérôme : « À négocier », « Négociée », « Terminée », « Refusée ») et les textes des données
 // manquantes (règle du 01/12/2026 : jamais une case vide ni une ligne cachée, on dit pourquoi). Les montants absents du surcoût gardent les raisons de
-// calcul-surcout.js (mêmes mots que Prix et hausses) : ce fichier ne les recopie pas.
+// calcul-surcout.js (mêmes mots que Prix et hausses) : ce fichier les importe (seul import permis, voir scripts/preparer-fonctions.js), il ne les recopie pas.
+import { RAISONS_SURCOUT } from './calcul-surcout.js';
 
 /** Les états d'une négociation (colonne `etat` de v_negociations, migration 048), dans l'ordre de l'écran. */
 export const ETATS_NEGOCIATION = Object.freeze(['a_negocier', 'negociee', 'terminee', 'refusee']);
@@ -25,6 +26,9 @@ export const TEXTES_MANQUANTS = Object.freeze({
   economiesSansPrixMoyen: 'pas assez de données pour le calculer (prix moyen inconnu)',
   economiesMoyenZero: '0 € (le prix obtenu n’est pas plus bas que le prix moyen d’avant)',
   moisInconnus: 'pas assez de données pour le calculer (aucun groupe d’articles comparé pour l’instant)',
+  // Le surcoût d'une ligne « à négocier » ou « refusée » qui n'en a pas (règle du 01/12/2026 : jamais un montant vide sans raison).
+  nonRapproche: 'pas assez de données pour le calculer (article pas rapproché d’un article de référence : rien à comparer)',
+  decisionRemplacee: 'décision remplacée : le surcoût n’est plus compté',
 });
 
 /** Le libellé d'un état (texte de la base sinon, jamais une case vide). */
@@ -36,7 +40,8 @@ const jourMois = (iso) => (typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}/.test(
 /**
  * Pourquoi « En jeu sur un an » manque (ou vaut 0) pour une ligne de v_negociations : un texte, ou null si les deux montants sont là.
  * `moyen` : vrai pour le montant au prix moyen. Une négociation terminée n'est plus comptée ; une négociée sans économies dit pourquoi ;
- * pour le surcoût (à négocier, refusée), null : l'appelant reprend les raisons de calcul-surcout.js (mêmes mots que Prix et hausses).
+ * pour le surcoût (à négocier, refusée) sans montant : une décision remplacée le dit, un article pas rapproché le dit, sinon les raisons de calcul-surcout.js
+ * (mêmes mots que Prix et hausses : C1, C3, C4).
  */
 export function raisonEnJeu(ligne, moyen = false) {
   if (!ligne || typeof ligne !== 'object') return null;
@@ -45,6 +50,13 @@ export function raisonEnJeu(ligne, moyen = false) {
     if (ligne.terminee_sans_resultat === true) return TEXTES_MANQUANTS.termineeSansResultat;
     const fin = jourMois(ligne.fin_le);
     return fin ? `plus comptées depuis le ${fin}` : 'plus comptées';
+  }
+  if (ligne.etat === 'a_negocier' || ligne.etat === 'refusee') {
+    if (montant !== null) return null;
+    if (ligne.etat === 'refusee' && ligne.decision_archivee_le) return TEXTES_MANQUANTS.decisionRemplacee;
+    if (!ligne.reference_decision_id) return TEXTES_MANQUANTS.nonRapproche;
+    if (!moyen) return RAISONS_SURCOUT.C1.texte;
+    return nombre(ligne.prix_moyen_avant) === null ? RAISONS_SURCOUT.C4.texte : RAISONS_SURCOUT.C3.texte;
   }
   if (ligne.etat !== 'negociee') return null;
   if (nombre(ligne.mois_couverts) === null) return TEXTES_MANQUANTS.moisInconnus;

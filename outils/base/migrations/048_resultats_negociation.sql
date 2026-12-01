@@ -162,7 +162,8 @@ begin
   end if;
   -- Deux résultats de la même décision passent l'un après l'autre.
   perform pg_advisory_xact_lock(hashtextextended('resultat:' || public.espace_obligatoire() || ':' || coalesce(p_decision_id::text, ''), 0));
-  select d.* into v_d from public.decisions_hausses d where d.id = p_decision_id;
+  -- « for key share » : pendant qu'on note, la décision ne peut pas être supprimée ni sa clé changée (son archivage, lui, passe : il est vu juste après).
+  select d.* into v_d from public.decisions_hausses d where d.id = p_decision_id for key share;
   if not found then
     raise exception 'Décision introuvable' using errcode = 'P0001', detail = 'decision_introuvable';
   end if;
@@ -290,12 +291,14 @@ with jour as (
          case when l.etat = 'terminee' then least(case when l.date_fin < l.j then l.date_fin end, (l.decision_archivee_le at time zone 'Europe/Paris')::date) end as fin_le,
          coalesce((l.saisi_le at time zone 'Europe/Paris')::date, (l.decide_le at time zone 'Europe/Paris')::date) as depuis,
          round(nullif(l.quantite_periode, 0) * 12 / l.mois_couverts, 3) as quantite_an,
-         case when l.etat in ('a_negocier', 'refusee') then l.surcout_cartes end as surcout_an,
-         case when l.etat in ('a_negocier', 'refusee') then l.surcout_moyen_calcul end as surcout_an_moyen,
+         -- Une « refusée » dont la décision a été remplacée (archivée) ne garde plus de surcoût : la hausse n'est plus celle qu'on a refusée (décision prise seul).
+         case when l.etat = 'a_negocier' or (l.etat = 'refusee' and l.decision_archivee_le is null) then l.surcout_cartes end as surcout_an,
+         case when l.etat = 'a_negocier' or (l.etat = 'refusee' and l.decision_archivee_le is null) then l.surcout_moyen_calcul end as surcout_an_moyen,
          case when l.etat = 'negociee' then
            round((round(l.prix_avant, 4) - round(l.prix_obtenu, 4)) * nullif(l.quantite_periode, 0) * 12 / round(l.mois_couverts, 2), 2) end as economies_an,
          case when l.etat = 'negociee' then
-           round(greatest(round(l.prix_moyen_avant, 4) - round(l.prix_obtenu, 4), 0) * nullif(l.quantite_periode, 0) * 12 / round(l.mois_couverts, 2), 2) end as economies_an_moyen
+           case when l.prix_moyen_avant is not null then
+             round(greatest(round(l.prix_moyen_avant, 4) - round(l.prix_obtenu, 4), 0) * nullif(l.quantite_periode, 0) * 12 / round(l.mois_couverts, 2), 2) end end as economies_an_moyen
     from lignes l
 )
 select x.decision_id, x.article_fournisseur_id, x.fournisseur_id, x.fournisseur, x.designation, x.reference_fournisseur, x.unite_prix,
@@ -307,7 +310,8 @@ select x.decision_id, x.article_fournisseur_id, x.fournisseur_id, x.fournisseur,
        x.surcout_an, x.surcout_an_moyen, x.economies_an, x.economies_an_moyen,
        case when x.etat = 'negociee' then x.economies_an when x.etat in ('a_negocier', 'refusee') then x.surcout_an end as en_jeu_an,
        case when x.etat = 'negociee' then x.economies_an_moyen when x.etat in ('a_negocier', 'refusee') then x.surcout_an_moyen end as en_jeu_an_moyen,
-       case when x.etat = 'negociee' then 'economies' when x.etat in ('a_negocier', 'refusee') then 'surcout' end as genre_en_jeu
+       case when x.etat = 'negociee' then 'economies' when x.etat in ('a_negocier', 'refusee') then 'surcout' end as genre_en_jeu,
+       x.article_reference_id as reference_decision_id
   from chiffres x;
 
 -- 4.3 Le compteur du menu : il ne lit QUE les deux tables (relu à chaque page : jamais l'empilement de vues). Mêmes lignes que l'état « a_negocier » de
