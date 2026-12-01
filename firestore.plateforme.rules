@@ -54,6 +54,26 @@ service cloud.firestore {
       return collection in ['workflows', 'executions', 'sync', 'automatisations_propositions'];
     }
 
+    // Journal d'audit et codes de confirmation (audit du 12/11/2026, R1 et R2) : le joker ci-dessous ne les couvre PAS en écriture.
+    // acteur : l'e-mail du jeton tel quel ou en minuscules (Mon espace écrit auth.currentUser.email tel quel, 01/12/2026).
+    // crm_audit et crm_audit_avant : l'écran en CRÉE (dans le même lot que la donnée), jamais de modification ni de suppression ; mcp_codes : serveur seulement.
+    function collectionAuditOuCodes(collection) {
+      return collection in ['crm_audit', 'crm_audit_avant', 'mcp_codes'];
+    }
+    match /clients/{client}/crm_audit/{id} {
+      allow read: if roleDe(client) in ['editeur', 'lecteur'];
+      allow create: if roleDe(client) == 'editeur' && request.resource.data.get('via', '') == 'ecran' && request.resource.data.get('acteur', '') in [request.auth.token.email, request.auth.token.email.lower()];
+      allow update, delete: if false;
+    }
+    match /clients/{client}/crm_audit_avant/{id} {
+      allow read: if roleDe(client) in ['editeur', 'lecteur'];
+      allow create: if roleDe(client) == 'editeur' && request.resource.data.get('expireAt', null) is timestamp;
+      allow update, delete: if false;
+    }
+    match /clients/{client}/mcp_codes/{id} {
+      allow read, write: if false;
+    }
+
     // Module Rendez-vous (15/11/2026) : les SMS (rdv_messages) et la liste des désinscrits (rdv_parametres/desinscrits) sont écrits par le SERVEUR seulement ; l'écran les lit.
     // Le document `reglages` de rdv_parametres reste écrit par les éditeurs (match dédié plus bas). Lecture : comme le reste des données du client.
     function collectionDuRdv(collection) {
@@ -241,8 +261,8 @@ service cloud.firestore {
 
     // Les données du client (tout sauf les fiches d'appartenance, traitées ci-dessus).
     match /clients/{client}/{collection}/{reste=**} {
-      allow read: if collection != 'village_utilisateurs' && collection != 'village_gains' && collection != 'membres' && collection != 'devis_compteurs' && collection != 'crm_actions_lancements' && roleDe(client) in ['editeur', 'lecteur'];
-      allow write: if collection != 'village_utilisateurs' && collection != 'village_gains' && collection != 'membres' && !collectionDesDocuments(collection) && !collectionDuRdv(collection) && !collectionDuJournal(collection) && !collectionDuTableauDeBord(collection) && !collectionSansSuppression(collection) && !collectionDesDevis(collection) && roleDe(client) == 'editeur';
+      allow read: if collection != 'village_utilisateurs' && collection != 'village_gains' && collection != 'membres' && collection != 'mcp_codes' && collection != 'devis_compteurs' && collection != 'crm_actions_lancements' && roleDe(client) in ['editeur', 'lecteur'];
+      allow write: if collection != 'village_utilisateurs' && collection != 'village_gains' && collection != 'membres' && !collectionAuditOuCodes(collection) && !collectionDesDocuments(collection) && !collectionDuRdv(collection) && !collectionDuJournal(collection) && !collectionDuTableauDeBord(collection) && !collectionSansSuppression(collection) && !collectionDesDevis(collection) && roleDe(client) == 'editeur';
     }
 
     // Tout le reste (racine, autres collections) : refusé.
