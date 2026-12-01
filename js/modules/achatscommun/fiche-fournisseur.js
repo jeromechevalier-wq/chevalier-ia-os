@@ -167,6 +167,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const b = blocs.get(id);
     if (!b) return;
     const d = (() => { try { return donnees(); } catch { return null; } })();
+    b.dessine = `${b.etat}|${nom}`;
     b.bloc.dessiner({
       etat: b.etat, ligne: b.ligne, lignesMois: b.lignesMois, nomFournisseur: nom, periodeMois: periodeAchats(),
       lireDetail: () => d.lireDetailSurcout(id), surReessayer: () => { void lireBloc(id, nom); },
@@ -189,10 +190,13 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
   }
   function blocSurcout(fo) {
     const id = String(fo.id);
+    // Une seule fiche est montrée à la fois : passer à un autre fournisseur libère le graphique du précédent (et oublie sa lecture).
+    for (const [autre, x] of [...blocs]) if (autre !== id) { x.bloc.liberer(); blocs.delete(autre); }
     let b = blocs.get(id);
     const nouveau = !b;
-    if (!b) { b = { etat: 'lecture', ligne: null, lignesMois: [], bloc: creerBlocSurcout(), lecture: 0 }; blocs.set(id, b); }
-    if (nouveau) void lireBloc(id, fo.nom); else dessinerBloc(id, fo.nom);
+    if (!b) { b = { etat: 'lecture', ligne: null, lignesMois: [], bloc: creerBlocSurcout(), lecture: 0, dessine: null }; blocs.set(id, b); }
+    if (nouveau) void lireBloc(id, fo.nom);
+    else if (b.dessine !== `${b.etat}|${fo.nom}`) dessinerBloc(id, fo.nom); // rien n'a changé : le graphique reste, l'ⓘ ouvert reste ouvert
     return b.bloc.element;
   }
   /** Libère les graphiques et oublie les lectures (appelé quand la fiche se ferme : la prochaine ouverture relit des chiffres neufs). */

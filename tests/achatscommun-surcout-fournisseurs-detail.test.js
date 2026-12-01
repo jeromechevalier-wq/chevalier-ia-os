@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   TITRE_BLOC, SOUS_TITRE_BLOC, SOUS_TITRE_COLONNE, valeurSurcout, totauxFournisseur, phraseSansMontant, lettresDuDetail, optionBarres, texteLegende,
-  fichierDetailFournisseur, nomFichierDetail, ENTETES_DETAIL_FOURNISSEUR,
+  fichierDetailFournisseur, nomFichierDetail, ENTETES_DETAIL_FOURNISSEUR, etiquetteMois,
 } from '../js/modules/achatscommun/surcout-fournisseurs-detail.js';
-import { etapesSurcoutFournisseur, moisDuGraphique } from '../js/modules/achatscommun/surcout-fournisseurs.js';
+import { etapesSurcoutFournisseur, moisDuGraphique, PHRASE_ESTIMATION } from '../js/modules/achatscommun/surcout-fournisseurs.js';
 
 const lire = (c) => readFileSync(new URL(`../${c}`, import.meta.url), 'utf8');
 const esp = (t) => String(t).replace(/[  ]/g, ' ');
@@ -18,7 +18,8 @@ const ligne = (x = {}) => ({ fournisseur_id: BLEU, fournisseur: 'Fournisseur Ble
 const mois = (m, q) => ({ fournisseur_id: BLEU, fournisseur: 'Fournisseur Bleu', article_fournisseur_id: AB, article_reference_id: 'g1', mois: m, nb_achats: 1, quantite: `${q}.000000`, unite: 'm2',
   ecart_unitaire: '10.0000', ecart_unitaire_moyen: '6.0000', surcout_mois: (q * 10).toFixed(2), surcout_mois_moyen: (q * 6).toFixed(2), periode_mois: 24, mois_couverts: '9.00' });
 const MOIS = [mois('2026-03-01', 50), mois('2026-06-01', 60), mois('2026-11-01', 40)];
-const calcul = () => ({ article_fournisseur_id: AB, article_reference_id: 'g1', fournisseur_id: BLEU, fournisseur: 'Fournisseur Bleu', quantite_periode: '150', montant_periode: '15000', nb_achats_periode: 3,
+const calcul = (x = {}) => ({ ...calculBase(), ...x });
+const calculBase = () => ({ article_fournisseur_id: AB, article_reference_id: 'g1', fournisseur_id: BLEU, fournisseur: 'Fournisseur Bleu', quantite_periode: '150', montant_periode: '15000', nb_achats_periode: 3,
   periode_mois: 24, mois_couverts: '9', article_moins_cher_id: AV, fournisseur_moins_cher: 'Fournisseur Vert', prix_dernier: '100', date_dernier: '2026-11-20', prix_moins_cher: '90',
   date_moins_cher: '2026-11-10', ecart_unitaire: '10', surcout_periode: '1500', surcout_an: '2000', prix_moyen: '100', article_moins_cher_moyen_id: AV, fournisseur_moins_cher_moyen: 'Fournisseur Vert',
   montant_periode_moins_cher_moyen: '9400', quantite_periode_moins_cher_moyen: '100', prix_moyen_moins_cher: '94', ecart_unitaire_moyen: '6', surcout_periode_moyen: '900', surcout_an_moyen: '1200', unite: 'm2' });
@@ -80,7 +81,13 @@ describe('S33-B4. graphique : deux barres par mois, couleurs du thème, rien d�
     assert.equal(o.series[0].data.length, axe.length); assert.equal(o.xAxis.data.length, axe.length);
     assert.equal(o.series[0].label.formatter({ value: 0 }), ''); // mois sans achat : barre absente, pas de « 0 € » posé dessus
     assert.ok(axe.some((m) => m.dernier === 0)); // tous les mois de la période sont sur l'axe, les vides à 0 (écart 1 du dessin)
-    assert.doesNotMatch(JSON.stringify(o), /function|=>/); // une donnée pour setOption, aucun code
+    // Les seuls codes de l'option sont les trois formateurs d'étiquette (deux séries + infobulle) : on les compte VRAIMENT avant tout JSON.stringify, qui les ferait disparaître.
+    const fonctions = [];
+    const parcourir = (v, chemin) => { if (typeof v === 'function') fonctions.push(chemin); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) parcourir(x, `${chemin}.${k}`); };
+    parcourir(o, 'option');
+    assert.ok(fonctions.length >= 1 && fonctions.length <= 3, fonctions.join(', '));
+    assert.ok(fonctions.every((c) => /formatter$/.test(c)), fonctions.join(', ')); // rien d'autre qu'un formateur d'affichage
+    assert.doesNotMatch(JSON.stringify(o), /function|=>/); // et une fois sérialisée, l'option est de la pure donnée
   });
 });
 
@@ -97,6 +104,24 @@ describe('S33-B5. fichier du détail (Exporter le détail)', () => {
     assert.ok(f.lignes.some((l) => /^Total sur 9 mois/.test(l[0])));
     assert.equal(f.lignes.at(-1)[0], 'Sur un an (fournisseur)');
     assert.equal(f.lignes.at(-1)[6], 2000);
+  });
+});
+
+describe('S33-B5b. détails de présentation (relecture Fable)', () => {
+  test('juillet s’abrège « juil. » (jamais « jui. », qu’on confond avec juin)', () => {
+    const axeLong = ['2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10'].map((m) => ({ mois: `${m}-01`, dernier: 10, moyen: 5, quantite: null, unite: null }));
+    const etiquettes = optionBarres(axeLong, { dernier: '#a50', moyen: '#888', texte: '#111', texte2: '#777', bordure: '#ccc', panneau: '#fff' }).xAxis.data;
+    const texte = etiquettes.map(esp).join('|');
+    assert.match(texte, /juil\./);
+    assert.doesNotMatch(texte, /(^|\|)jui\./);
+  });
+  test('la phrase grise ne dit plus « au prix d’aujourd’hui »', () => {
+    assert.doesNotMatch(PHRASE_ESTIMATION, /aujourd/i);
+  });
+  test('dans le fichier du détail, aucune cellule de montant n’est vide : un montant absent dit pourquoi (ou « — »)', () => {
+    const e = etapesSurcoutFournisseur(ligne(), MOIS, [calcul({ ecart_unitaire: null, surcout_periode: null, surcout_an: null })], { noms: new Map([[AB, 'A'], [AV, 'B']]), articles: new Map([[AB, 'Bloc béton 20'], [AV, 'Bloc béton 20 cm']]) });
+    const f = fichierDetailFournisseur({ fournisseur: 'Fournisseur Bleu', e, lettres: new Map([[AB, 'A'], [AV, 'B']]), calculs: [calcul({ ecart_unitaire: null, surcout_periode: null, surcout_an: null })], jour: '2026-12-01' });
+    for (const l of f.lignes) for (const i of [6, 8]) assert.notEqual(l[i], '', `colonne ${f.entetes[i]} vide sur « ${l[0]} »`);
   });
 });
 

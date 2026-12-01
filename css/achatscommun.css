@@ -128,3 +128,6 @@
 .sf-etape-titre { font-weight: var(--poids-moyen); }
 .sf-etape-total { font-weight: var(--poids-moyen); }
 .sf-legende { padding: var(--esp-3) var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); color: var(--texte2); }
+/* Le montant « Sur un an » du tableau de la fiche : orange pour le dernier prix (comme dans le dessin), gris pour le prix moyen. */
+.sf-an-dernier { color: var(--attention); font-weight: var(--poids-moyen); }
+.sf-an-moyen { color: var(--texte2); }

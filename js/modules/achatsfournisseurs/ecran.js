@@ -52,6 +52,9 @@ export const TEXTE_VIDE = 'Aucun fournisseur pour l’instant. Ils apparaissent 
 /** A35 : un fournisseur sans aucun IBAN (colonne IBAN). Mots déjà employés par les contrôles des factures (« Aucun IBAN lu sur cette facture »). */
 export const TEXTE_SANS_IBAN = 'Aucun IBAN lu';
 export const TEXTE_SANS_RESULTAT = 'Aucun fournisseur ne correspond à ta recherche.';
+/** Idée 33 : un filtre sur le surcoût posé alors que le surcoût n'est pas lu (en cours, ou en échec) : on le dit, ce n'est pas « aucun fournisseur ne correspond ». */
+export const TEXTE_SURCOUT_PAS_ENCORE_LU = 'Le surcoût n’est pas encore lu : le filtre s’appliquera dans un instant.';
+export const TEXTE_EXPORT_ATTENTE = 'Le surcoût est en cours de lecture : l’export sera possible dans un instant.';
 export const TEXTE_EXPLICATION = '« IBAN vérifié » : quelqu’un a contrôlé cet IBAN (par téléphone, RIB papier). Un nouvel IBAN reste « à vérifier ».';
 export const TITRE_SUSPECTS = 'IBAN suspects';
 // Messages courts après un geste (mots du lexique IBAN) : communs aux Achats (achatscommun/gestes-iban.js).
@@ -233,7 +236,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   }
 
   // ---- la page (après une lecture réussie)
-  let zone = null; let cadre = null; let compteur = null; let boutonExport = null; let zonePastilles = null; let boutonFiltres = null; let barre = null; let avis = null; let champRecherche = null;
+  let zone = null; let cadre = null; let compteur = null; let boutonExport = null; let etiquetteExport = null; let zonePastilles = null; let boutonFiltres = null; let barre = null; let avis = null; let champRecherche = null;
 
   function majFiltres() {
     const n = nombreFiltresFournisseurs(criteres);
@@ -368,13 +371,17 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     dessinerCadre();
     compteur.textContent = toutes.length ? texteCompteur(toutes, visibles.length) : '';
     barre.style.display = toutes.length ? '' : 'none';
-    boutonExport.disabled = visibles.length === 0;
-    boutonExport.title = visibles.length === 0 ? TEXTE_RIEN_A_EXPORTER : '';
+    const exportEnAttente = surcouts === undefined && toutes.length > 0; // pas deux fichiers pour deux clics : l'export attend la fin de la lecture du surcoût
+    boutonExport.disabled = visibles.length === 0 || exportEnAttente;
+    boutonExport.title = visibles.length === 0 ? TEXTE_RIEN_A_EXPORTER : exportEnAttente ? TEXTE_EXPORT_ATTENTE : '';
+    boutonExport.dataset.attente = exportEnAttente ? 'oui' : 'non';
+    if (etiquetteExport) etiquetteExport.textContent = exportEnAttente ? 'Exporter …' : 'Exporter';
     boutonExport.hidden = toutes.length === 0;
     majFiltres();
     if (toutes.length === 0) { remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, TEXTE_VIDE))); return; }
     if (visibles.length === 0) {
-      remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'sans-resultat' } }, h('p', {}, TEXTE_SANS_RESULTAT),
+      remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'sans-resultat' } }, h('p', { dataset: { role: 'texte-sans-resultat' } },
+          colonneFiltreeFournisseur(criteres, 'surcout') && !(surcouts instanceof Map) ? (surcouts === undefined ? TEXTE_SURCOUT_PAS_ENCORE_LU : 'Le surcoût n’est pas disponible pour l’instant.') : TEXTE_SANS_RESULTAT),
         criteresFournisseursActifs(criteres) ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-effacer' }, onclick: () => { criteres = { ...CRITERES_FOURNISSEURS_VIDES }; if (champRecherche) champRecherche.value = ''; dessinerZone(); } }, 'Tout effacer') : null));
       return;
     }
@@ -387,11 +394,11 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
     boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-fournisseurs' }, onclick: async () => {
       // Idée 33 : l'export attend la lecture du surcoût si elle est en cours (le fichier porte les deux montants) ; en échec, les colonnes disent « pas disponible pour l'instant ».
-      if (surcouts === undefined && lectureSurcouts) await lectureSurcouts;
+      if (surcouts === undefined) return; // gardé aussi ici : un clic ne part jamais pendant la lecture (le bouton est grisé)
       if (!vivant) return;
       const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres, valeurSurcoutDe), tri, valeurSurcoutDe);
       if (exporterLignes(visibles, { lues: surcouts instanceof Map, ligneDe: ligneSurcout, periodeMois: periodeAchats() })) toast('Liste téléchargée');
-    } }, icone('download', { taille: 16 }), 'Exporter');
+    } }, icone('download', { taille: 16 }), etiquetteExport = h('span', {}, 'Exporter'));
     boutonFiltres = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: () => { void ouvrirFiltres(null); } });
     zonePastilles = h('div', { class: 'pastilles-actives' });
     avis = h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-lecture' }, hidden: !message }, message || '');
@@ -552,7 +559,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   }
 
   demarrer(false);
-  const arreter = () => { vivant = false; };
+  const arreter = () => { vivant = false; ficheFournisseur.liberer(); };
   arreter.page = page; // A67 : index.js sait si l'écran est encore monté…
   arreter.montrerFiche = montrerFiche; // …et lui passe l'adresse sans le redessiner
   return arreter;

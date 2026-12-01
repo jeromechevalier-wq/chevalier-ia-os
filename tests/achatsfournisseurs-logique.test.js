@@ -8,6 +8,7 @@ import {
   lireTriFournisseurs, normaliserIban, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, TRI_FOURNISSEURS_DEFAUT, ETATS_FOURNISSEUR, LIBELLE_ETAT_FOURNISSEUR,
   texteResumeSuspects, valeursFournisseurs, TEXTE_SANS_NOM, nombreFiltresFournisseurs, colonneFiltreeFournisseur, triApresClicColonneFournisseur, CRITERES_TRI_FOURNISSEURS,
 } from '../js/modules/achatsfournisseurs/logique.js';
+import { valeurSurcout } from '../js/modules/achatscommun/surcout-fournisseurs-detail.js';
 import { cellulesSurcoutCsv, BOM, construireCsv, ENTETES_FOURNISSEURS, formaterCellule, fournisseursCsv, nomFichierFournisseurs, nombreCsv, protegerFormule, TEXTE_RIEN_A_EXPORTER } from '../js/modules/achatsfournisseurs/csv.js';
 import { IBAN, IBAN2, IBAN3, IBAN_NL, IBAN_BE, ligne, conf } from './fixtures/achats/fournisseurs.js';
 import { possibilites, corpsExact, corpsSaisie, creerGestesIban, messageSaisie, MESSAGE_IBAN_SAISI_INVALIDE, RAISON_SUPABASE, nombreNouveauxSuspects, phraseNouveauxSuspects,
@@ -545,11 +546,19 @@ describe('S33. colonne « Surcoût sur un an » : tri, filtre, pastilles, export
     assert.deepEqual(cles(trierFournisseurs(r, { critere: 'surcout', sens: 'desc' }, valeur)), ['a', 'b', 'c', 'd']);
     assert.deepEqual(cles(trierFournisseurs(r, { critere: 'surcout', sens: 'asc' }, valeur)), ['c', 'b', 'a', 'd']);
   });
-  test('S33-2 le filtre « de … à … € » ne garde jamais un fournisseur sans montant ; « de 0 » garde le moins cher (0 €)', () => {
+  test('S33-2 le filtre « de … à … € » ne garde jamais un fournisseur sans montant ; un montant de 0 € (donné par la fonction) est gardé par « de 0 »', () => {
     assert.deepEqual(cles(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, surcoutDe: '100' }, valeur)), ['a', 'b']);
     assert.deepEqual(cles(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, surcoutA: '200' }, valeur)), ['b', 'c']);
     assert.deepEqual(cles(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, surcoutDe: '0' }, valeur)), ['a', 'b', 'c']);
     assert.equal(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, surcoutDe: '5000' }, valeur).length, 0);
+  });
+  test('S33-2b avec le vrai montant de la vue : « 0 € (le moins cher) » n’a pas de montant, « de 0 » ne le garde pas ; un vrai surcoût est gardé', () => {
+    const vue = (x) => ({ fournisseur_id: 'x', nb_articles: 2, nb_articles_groupe: 2, nb_articles_compares: 2, nb_plus_chers: 2, nb_plus_chers_moyen: 2, surcout_periode: 300, surcout_an: 300, surcout_periode_moyen: 100, surcout_an_moyen: 100, periode_mois: 12, mois_couverts: 12, ...x });
+    const lignesReelles = { a: vue({}), b: vue({ nb_plus_chers: 0, nb_plus_chers_moyen: 0, surcout_periode: 0, surcout_an: 0, surcout_periode_moyen: 0, surcout_an_moyen: 0 }) };
+    assert.equal(valeurSurcout(lignesReelles.b), null);
+    assert.ok(valeurSurcout(lignesReelles.a) > 0);
+    const reel = (f) => (lignesReelles[f.cle] ? valeurSurcout(lignesReelles[f.cle]) : null);
+    assert.deepEqual(cles(filtrerFournisseurs(r, { ...CRITERES_FOURNISSEURS_VIDES, surcoutDe: '0' }, reel)), ['a']);
   });
   test('S33-3 l’entonnoir de la colonne, le nombre de filtres, les pastilles et leur retrait suivent le filtre', () => {
     const c = { ...CRITERES_FOURNISSEURS_VIDES, surcoutDe: '100', surcoutA: '500' };

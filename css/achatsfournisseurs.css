@@ -63,6 +63,9 @@
   .cadre-suspects-resume { min-height: 44px; } /* zone de toucher de 44 px sur téléphone */
 }
 /* Idée 33 : colonne « Surcoût sur un an » (deux montants l'un sous l'autre, alignés à droite) et son sous-titre d'en-tête. */
-.tableau-fournisseurs td.col-surcout, .tableau-fournisseurs th.col-surcout { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tableau-fournisseurs td.col-surcout, .tableau-fournisseurs th.col-surcout { text-align: right; font-variant-numeric: tabular-nums; }
+.tableau-fournisseurs td.col-surcout { min-inline-size: 12ch; max-inline-size: 22ch; } /* un texte de raison (F2…) passe à la ligne au lieu d'élargir la page */
+.tableau-fournisseurs td.col-surcout .sf-dernier, .tableau-fournisseurs td.col-surcout .sf-moyen { white-space: nowrap; }
+.tableau-fournisseurs td.col-surcout .sf-raison { overflow-wrap: anywhere; white-space: normal; }
 .tableau-fournisseurs th.col-surcout .entete-colonne { justify-content: flex-end; }
 .tableau-fournisseurs th .entete-sous { display: block; font-size: var(--fs-petit); font-weight: normal; }

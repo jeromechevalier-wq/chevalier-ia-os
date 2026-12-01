@@ -43,7 +43,7 @@ export function optionBarres(axe, c) {
   const libelleAxe = (m, i) => {
     if (!court) return etiquetteMois(m, { avecAnnee });
     const nom = libelleMois(m.mois);
-    const abrege = nom.length > 4 ? `${nom.slice(0, 3)}.` : nom;
+    const abrege = nom.length > 4 ? `${nom === 'juillet' ? 'juil' : nom.slice(0, 3)}.` : nom;
     const x = /^(\d{4})-(\d{2})/.exec(String(m.mois ?? ''));
     const annee = x && (i === 0 || x[2] === '01') ? ` ${x[1].slice(2)}` : '';
     const quantite = m.quantite === null || m.quantite === undefined ? '' : `\n${quantiteCalcul(m.quantite)}${m.unite ? ` ${uniteCourte(m.unite)}` : ''}`;
@@ -167,11 +167,14 @@ export function fichierDetailFournisseur({ fournisseur, e, lettres = new Map(), 
   const moinsCher = (id) => [cs.get(String(id))?.fournisseurMoinsCher ?? '', cs.get(String(id))?.fournisseurMoinsCherMoyen ?? ''];
   const lettreDe = (id) => lettres.get(String(id)) ?? '';
   const mois = e.totaux.mois;
+  // Une cellule sans montant dit pourquoi (comme l'écran) : la raison de l'article, sinon « — » (le même signe que le tableau de l'ⓘ).
+  const raisonsDe = new Map(e.parArticle.map((p) => [String(p.id), p]));
+  const vide = (v, id, cle) => (v === null || v === undefined ? raisonsDe.get(String(id))?.[cle] ?? '—' : v);
   const lignes = [
     ...e.lignesMois.map((l) => [l.mois, l.article, lettreDe(l.id), l.quantite === null ? '' : { nombre: l.quantite, decimales: 3 }, l.unite ?? '',
-      cellEcart(l.ecart), l.surcout ?? '', cellEcart(l.ecartMoyen), l.surcoutMoyen ?? '', ...moinsCher(l.id)]),
+      cellEcart(l.ecart), vide(l.surcout, l.id, 'raisonDernier'), cellEcart(l.ecartMoyen), vide(l.surcoutMoyen, l.id, 'raisonMoyen'), ...moinsCher(l.id)]),
     [`Total sur ${mois !== null ? moisExacts(mois) : '?'} mois`, '', '', '', '', '', cellMontant(e.totaux.dernier.periode, e.totaux.dernier.raison), '', cellMontant(e.totaux.moyen.periode, e.totaux.moyen.raison), '', ''],
-    ...e.parArticle.map((p) => ['Sur un an', p.article, lettreDe(p.id), '', '', '', p.dernier ?? '', '', p.moyen ?? '', ...moinsCher(p.id)]),
+    ...e.parArticle.map((p) => ['Sur un an', p.article, lettreDe(p.id), '', '', '', p.dernier ?? p.raisonDernier ?? '—', '', p.moyen ?? p.raisonMoyen ?? '—', ...moinsCher(p.id)]),
     ['Sur un an (fournisseur)', '', '', '', '', '', cellMontant(e.totaux.dernier.an, e.totaux.dernier.raison), '', cellMontant(e.totaux.moyen.an, e.totaux.moyen.raison), '', ''],
   ];
   return { nom: nomFichierDetail(fournisseur, jour), entetes: [...ENTETES_DETAIL_FOURNISSEUR], lignes };

@@ -37,7 +37,7 @@ export function raisonAucunAchat(periodeMois) {
   return Object.freeze({ code: 'F3', texte: Number.isFinite(n) && n > 0 ? `aucun achat sur ${n} mois` : 'aucun achat sur la période' });
 }
 /** La phrase grise de l'ⓘ du bloc (tutoiement, docs/consignes-ui.md). */
-export const PHRASE_ESTIMATION = 'Estimation : ce que tu aurais payé en moins en achetant chez le moins cher, au prix d’aujourd’hui.';
+export const PHRASE_ESTIMATION = 'Estimation : ce que tu aurais payé en moins en achetant chez le moins cher.';
 
 // ------------------------------------------------------------------ Lecture d'une ligne de la base
 /** Une ligne de v_hausses_surcout_fournisseurs en nombres (la porte rend les numeric en texte). null sans ligne ou sans les colonnes de 049. */
@@ -226,7 +226,8 @@ export function etapesSurcoutFournisseur(fournisseur, lignesMois, calculs, { nom
     const rc = raisonsSurcout(c);
     const a = c.ecart !== null && c.surcoutAn !== null ? eurosCalcul(c.surcoutAn) : (rc.dernier ?? RAISONS_SURCOUT.C1).texte;
     const b = c.ecartMoyen !== null && c.surcoutAnMoyen !== null ? eurosCalcul(c.surcoutAnMoyen) : (rc.moyen ?? RAISONS_SURCOUT.C3).texte;
-    return { id: c.id, article: nomArticle(c.id), dernier: c.ecart !== null ? c.surcoutAn : null, moyen: c.ecartMoyen !== null ? c.surcoutAnMoyen : null, texte: `${nomArticle(c.id)} : ${a} · ${b}` };
+    return { id: c.id, article: nomArticle(c.id), dernier: c.ecart !== null ? c.surcoutAn : null, moyen: c.ecartMoyen !== null ? c.surcoutAnMoyen : null,
+      raisonDernier: c.ecart !== null ? null : (rc.dernier ?? RAISONS_SURCOUT.C1).texte, raisonMoyen: c.ecartMoyen !== null ? null : (rc.moyen ?? RAISONS_SURCOUT.C3).texte, texte: `${nomArticle(c.id)} : ${a} · ${b}` };
   });
   const surUnAn = (montant, periode, raison) => (montant && periode !== null && mois !== null
     ? `${eurosCalcul(periode)} × 12 ÷ ${mois} ${environ(montant.exact)}` : raison ? raison.texte : '—');
