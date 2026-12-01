@@ -107,7 +107,7 @@ test('5 le bloc « Achats » a quatre rubriques titrées, dans l\'ordre du dessi
     await ouvrirMenu(page);
   }
   await expect(menu(page).locator('.menu-titre-rubrique')).toHaveText(['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
-  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['Factures à contrôler', 'BL et factures à rapprocher', 'Hausses de prix', 'Articles à grouper',
+  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['Factures à contrôler', 'BL et factures à rapprocher', 'Hausses de prix', 'Négociations', 'Articles à grouper',
     'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats']);
   await expect(menu(page)).not.toContainText('Tableau de bord 2');
   await expect(entree(page, 'achatsarticles/liste')).toHaveAttribute('href', /#\/achatsarticles\/liste$/);
@@ -262,6 +262,6 @@ test('10 lecture en échec : aucun compteur n\'est montré', async ({ page }, in
   await expect.poll(() => page.evaluate(() => window.__requetes.length)).toBeGreaterThan(0);
   await attendreCalme(page);
   await expect(menu(page).locator('[data-role="compteur-menu"]:visible')).toHaveCount(0);
-  await expect(menu(page).locator('[data-role="compteur-menu"]')).toHaveCount(3);
+  await expect(menu(page).locator('[data-role="compteur-menu"]')).toHaveCount(4);
   await capturer(page, info, '10-erreur-rien');
 });

@@ -196,3 +196,43 @@
   .page-tableauachats .ta-tableau caption { display: block; }
   .page-tableauachats .ta-zone.ta-plein { padding: var(--esp-6); }
 }
+
+/* ---- Négociation des hausses (048, PR B1, 01/12/2026) : pastille « Terminé » (gris), bouton « Noter le résultat » et écran « Négociations » (dessins v3b) ---- */
+.page-tableauachats .ta-hausse-terminee { background: var(--panneau); border: 1px solid var(--bordure-forte, var(--bordure)); }
+.page-tableauachats .ta-hausse-noter { align-self: flex-start; }
+.page-negociations .tableau-negociations { width: 100%; table-layout: fixed; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(1) { width: 14%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(2) { width: 6%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(3) { width: 9%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(4) { width: 22%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(5) { width: 7%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(6) { width: 11%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(7) { width: 10%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(8) { width: 21%; }
+.page-negociations .tableau-negociations td { overflow-wrap: anywhere; }
+.page-negociations .tableau-negociations th { vertical-align: bottom; }
+.page-negociations .tableau-negociations th .entete-colonne { display: inline-flex; align-items: center; gap: var(--esp-2); }
+.page-negociations .tableau-negociations th.neg-droite .entete-colonne { justify-content: flex-end; }
+.page-negociations .tableau-negociations td { vertical-align: top; }
+.page-negociations .neg-droite { text-align: right; font-variant-numeric: tabular-nums; }
+.page-negociations .neg-tete-groupe { text-align: center; white-space: nowrap; border-bottom: 1px solid var(--bordure); }
+.page-negociations .tableau-negociations td > .neg-sous, .page-negociations .tableau-negociations td > .neg-texte, .page-negociations .tableau-negociations td > .ta-hausse-pastille { display: block; }
+.page-negociations .tableau-negociations td > .ta-hausse-pastille { width: fit-content; }
+.page-negociations .neg-droite > .ta-hausse-pastille { margin-left: auto; }
+.page-negociations .neg-sous { display: block; font-size: var(--fs-petit); color: var(--texte2); overflow-wrap: anywhere; }
+.page-negociations .neg-sous-retard { color: var(--attention); font-weight: var(--poids-moyen); }
+.page-negociations .neg-raison { font-style: italic; }
+.page-negociations .neg-ligne.neg-retard > td:first-child { box-shadow: inset 3px 0 0 var(--attention); }
+.page-negociations .neg-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.page-negociations .neg-voir-tout { display: inline-block; margin-top: var(--esp-1); }
+.page-negociations .neg-detail td { background: var(--survol); }
+.page-negociations .neg-detail-cellule p { margin: 0 0 var(--esp-2); overflow-wrap: anywhere; white-space: pre-line; }
+.page-negociations .neg-jeu { display: block; font-weight: var(--poids-moyen); }
+.page-negociations .neg-jeu-economies { color: var(--succes); }
+.page-negociations .neg-jeu-surcout { color: var(--attention); }
+.page-negociations .neg-noter { margin-top: var(--esp-2); }
+.page-negociations .neg-legende { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-4); margin-bottom: var(--esp-4); }
+.page-negociations .neg-legende-titre { font-weight: var(--poids-moyen); }
+.page-negociations .neg-legende-item { display: inline-flex; align-items: baseline; gap: var(--esp-2); }
+.page-negociations .neg-legende-item .neg-sous { display: inline; margin-left: var(--esp-2); }
+.page-negociations .neg-pied { margin: var(--esp-4) 0 0; font-size: var(--fs-petit); color: var(--texte2); }

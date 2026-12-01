@@ -168,3 +168,30 @@ export function phraseSurcout(carteBase, { lettre = '', fournisseurCarte = '', j
   const montant = arrondiSurcout(c.surcout_an);
   return montant > 0 ? `${debut} Surcoût sur un an au même volume : ≈ ${formater(montant, 'euros0')}` : debut;
 }
+
+// ------------------------------------------------------------------ Négociation des hausses (048, PR B1, 01/12/2026) : le RÉSULTAT d'une négociation sur la carte
+/** Les couleurs : Négocié = vert (comme « Prix accepté »), Refusé = orange (comme « À négocier »), Terminé = gris (bordure forte du thème, validé en v3b). */
+export const CLASSES_RESULTAT = Object.freeze({ negociee: 'ta-hausse-acceptee', refusee: 'ta-hausse-negocier', terminee: 'ta-hausse-terminee' });
+/**
+ * La pastille du résultat d'une négociation (ligne de v_negociations) ; null quand il n'y a pas de résultat à montrer : « À négocier » (la pastille de la décision suffit)
+ * ou « terminée sans résultat » (rien n'a été noté). `moi` : l'adresse de la personne connectée (« par toi »).
+ *  - Négociée : « 🤝 Négocié à 95,00 € · par toi le 02/12 » ;
+ *  - Refusée : « ✗ Refusé · le prix reste à 105,00 € · par toi le 02/12 » ;
+ *  - Terminée : « Terminé · 99,00 € · fin le 30/11 » (gris).
+ */
+export function pastilleResultat(l, moi = '') {
+  if (!l || l.etat === 'a_negocier' || l.terminee_sans_resultat) return null;
+  const qui = l.saisi_par ? parQui(l.saisi_par, moi) : '';
+  const quand = jjmm(l.saisi_le);
+  const suite = `${qui}${quand ? ` le ${quand}` : ''}`.trim();
+  if (l.etat === 'negociee') return { resultat: 'negociee', classe: CLASSES_RESULTAT.negociee, libelle: `🤝 Négocié${Number.isFinite(l.prix_obtenu) ? ` à ${formater(l.prix_obtenu, 'prix')}` : ''}${suite ? ` · ${suite}` : ''}` };
+  if (l.etat === 'refusee') return { resultat: 'refusee', classe: CLASSES_RESULTAT.refusee, libelle: `✗ Refusé${Number.isFinite(l.prix_avant) ? ` · le prix reste à ${formater(l.prix_avant, 'prix')}` : ''}${suite ? ` · ${suite}` : ''}` };
+  if (l.etat === 'terminee') {
+    const fin = jjmm(l.fin_le);
+    return { resultat: 'terminee', classe: CLASSES_RESULTAT.terminee, libelle: `Terminé${Number.isFinite(l.prix_obtenu) ? ` · ${formater(l.prix_obtenu, 'prix')}` : ''}${fin ? ` · fin le ${fin}` : ''}` };
+  }
+  return null;
+}
+/** Le bouton « Noter le résultat de la négociation » de la carte : visible quand la décision en cours est « À négocier » ET que la base dit « à négocier » (état lu dans v_negociations, pas recalculé ici). */
+export const peutNoter = (l) => Boolean(l) && l.etat === 'a_negocier';
+export const TEXTE_NOTER = 'Noter le résultat de la négociation';
