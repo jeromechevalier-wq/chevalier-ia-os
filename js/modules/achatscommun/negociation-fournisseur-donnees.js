@@ -1,0 +1,109 @@
+// Code partagé des modules Achats (négociation des hausses, partie 1, PR B2, 01/12/2026) : LIRE ce qu'il faut au cadre « À négocier chez ce fournisseur » (fiche commune), à la fiche d'appel
+// et à la case « Économies obtenues » de l'onglet Dirigeant. Lecture seule, colonnes nommées, tri obligatoire, par le client de la base (porte) ; aucune écriture.
+// Sources : v_negociations + v_negociations_totaux (048, via negociations-donnees.js), v_hausses_calcul_surcout (047, via calcul-surcout-donnees.js : le « moins cher ailleurs » et les ⓘ),
+// v_td_fournisseurs_factures (la dépense qui range les lettres A, B, C…, comme l'écran Négociations).
+// Règle « jamais une ligne cachée » : seules les négociations sont obligatoires (une panne remonte : le cadre dit « pas pu être lues » avec « Réessayer ») ; les totaux, les calculs et les
+// dépenses sont facultatifs : sans eux, le cadre garde ses lignes et dit ce qui manque (somme des lignes, « pas disponible pour l'instant », lettres rangées par ordre alphabétique).
+// La période est lue AVANT les lettres (défaut de la PR 898 relevé par Fable : des lettres calculées sur 12 mois alors que l'espace est à 24).
+// La couche d'accès est chargée à la demande : ce fichier se teste par node avec un faux client (sans Firebase).
+import { lireNegociations, lireTotauxNegociations } from './negociations-donnees.js';
+import { lireCalculsSurcout } from './calcul-surcout-donnees.js';
+import { lirePeriodeAchats } from './periode-base.js';
+import { periodeAchats, poserPeriodeAchats } from './periode.js';
+import { fenetrePeriode } from './courbe-prix.js';
+import { lettresFournisseurs } from './lettres.js';
+import { enLigne } from './negociation-fournisseur.js';
+
+const acces = () => import('../../os/acces-base.js');
+export const VUE_FACTURES_FOURNISSEURS = 'v_td_fournisseurs_factures';
+export const COLONNES_FACTURES_LETTRES = Object.freeze(['facture_id', 'fournisseur_id', 'fournisseur', 'date_ref', 'montant_ht']);
+export const TABLE_FOURNISSEURS = 'fournisseurs';
+export const TABLE_AGENCES = 'etablissements_fournisseur';
+
+async function clientParDefaut() {
+  const a = await acces();
+  await a.connexionPrete();
+  return a.clientBase();
+}
+
+/** Lit la période de l'espace sans jamais la dégrader : une lecture qui échoue garde la valeur déjà connue de la session (lirePeriodeAchats pose 12 en cas d'échec). */
+async function periodePrete(client) {
+  const avant = periodeAchats();
+  const p = await lirePeriodeAchats(client);
+  if (!p.lue) poserPeriodeAchats(avant);
+  return periodeAchats();
+}
+
+/**
+ * Les lettres des fournisseurs (Map identifiant → { lettre, rang, depense, nom }) et si elles sont rangées par dépense (`fiables`). Les factures acceptées de la période (v_td_fournisseurs_factures) rangent
+ * les lettres ; une lecture qui échoue, est tronquée ou vide de factures donne un rangement par ordre alphabétique (`fiables` faux : l'écran le dit). `presents` : les fournisseurs à lettrer quoi qu'il arrive.
+ */
+export async function lireLettresFournisseurs(presents, client) {
+  const propres = (presents ?? []).filter((p) => p && p.fournisseur_id);
+  try {
+    const c = client ?? (await clientParDefaut());
+    const r = await c.lire(VUE_FACTURES_FOURNISSEURS, { colonnes: [...COLONNES_FACTURES_LETTRES], tri: [{ col: 'date_ref', asc: false }, 'facture_id'] });
+    if (r.tronque) throw new Error('Lecture des dépenses incomplète');
+    return { lettres: lettresFournisseurs(r.lignes ?? [], fenetrePeriode(), propres), fiables: true };
+  } catch (e) {
+    console.warn('Négociations : dépenses illisibles, lettres par ordre alphabétique', e?.code ?? e?.message);
+    return { lettres: lettresFournisseurs([], null, propres), fiables: false };
+  }
+}
+
+/**
+ * Tout pour le cadre d'UN fournisseur (fiche commune, fiche d'appel) : { lignes (enLigne), totaux (la ligne du fournisseur de v_negociations_totaux, ou null), calculs (Map article → ligne brute de
+ * v_hausses_calcul_surcout, ou null si illisible), lettres, lettresFiables, mois (période de l'espace) }. Lève une erreur seulement si les négociations ne peuvent pas être lues.
+ */
+export async function lireNegociationFournisseur(fournisseurId, client) {
+  const id = String(fournisseurId);
+  const c = client ?? (await clientParDefaut());
+  const brutes = await lireNegociations({ fournisseurs: [id] }, c);
+  const lignes = brutes.map(enLigne).filter(Boolean);
+  const nom = lignes.find((l) => l.fournisseur)?.fournisseur ?? '';
+  const articles = lignes.filter((l) => l.etat === 'a_negocier').map((l) => l.article_fournisseur_id).filter(Boolean);
+  await periodePrete(c);
+  const [t, k, f] = await Promise.allSettled([
+    lireTotauxNegociations(c),
+    articles.length ? lireCalculsSurcout(articles, c) : Promise.resolve(new Map()),
+    lireLettresFournisseurs([{ fournisseur_id: id, fournisseur: nom }], c),
+  ]);
+  const lettres = f.status === 'fulfilled' ? f.value : { lettres: lettresFournisseurs([], null, [{ fournisseur_id: id, fournisseur: nom }]), fiables: false };
+  return {
+    lignes, nom,
+    totaux: t.status === 'fulfilled' ? t.value.parFournisseur.get(id) ?? null : null,
+    calculs: k.status === 'fulfilled' ? k.value : null,
+    lettres: lettres.lettres, lettresFiables: lettres.fiables, mois: periodeAchats(),
+  };
+}
+
+/** Tout pour la case « Économies obtenues » (espace entier) : { lignes (enLigne), totaux (ligne « espace » ou null), lettres, lettresFiables }. Lève une erreur seulement si les négociations ne peuvent pas être lues. */
+export async function lireNegociationsEspace(client) {
+  const c = client ?? (await clientParDefaut());
+  const brutes = await lireNegociations({}, c);
+  const lignes = brutes.map(enLigne).filter(Boolean);
+  await periodePrete(c);
+  const [t, f] = await Promise.allSettled([
+    lireTotauxNegociations(c),
+    lireLettresFournisseurs([...new Map(lignes.filter((l) => l.fournisseur_id).map((l) => [l.fournisseur_id, { fournisseur_id: l.fournisseur_id, fournisseur: l.fournisseur }])).values()], c),
+  ]);
+  const lettres = f.status === 'fulfilled' ? f.value : { lettres: lettresFournisseurs([], null, []), fiables: false };
+  return { lignes, totaux: t.status === 'fulfilled' ? t.value.espace : null, lettres: lettres.lettres, lettresFiables: lettres.fiables };
+}
+
+/**
+ * La fiche d'appel : le cadre du fournisseur + sa fiche (nom, SIREN) + ses agences actives. `fournisseur` et `agences` en échec : le nom vient des négociations, les agences sont absentes
+ * (la fiche le dit). Le téléphone d'une agence n'existe nulle part dans la base (ligne dans .github/A-FAIRE.md) : la fiche écrit « téléphone inconnu ».
+ */
+export async function lireFicheAppel(fournisseurId, client) {
+  const id = String(fournisseurId);
+  const c = client ?? (await clientParDefaut());
+  const cadre = await lireNegociationFournisseur(id, c);
+  const [fo, ag] = await Promise.allSettled([
+    c.lire(TABLE_FOURNISSEURS, { colonnes: ['id', 'siren', 'nom'], filtres: [['id', 'eq', id]], tri: ['id'] }),
+    c.lire(TABLE_AGENCES, { colonnes: ['id', 'fournisseur_id', 'nom_agence', 'ville', 'actif', 'fusionne_dans'], filtres: [['fournisseur_id', 'eq', id]], tri: ['id'] }),
+  ]);
+  const fiche = fo.status === 'fulfilled' && !fo.value.tronque ? fo.value.lignes?.[0] ?? null : null;
+  const agences = ag.status === 'fulfilled' && !ag.value.tronque ? (ag.value.lignes ?? []).filter((a) => a.actif !== false && !a.fusionne_dans) : null;
+  return { ...cadre, fournisseur: { nom: fiche?.nom || cadre.nom || '', siren: fiche?.siren || null, connu: Boolean(fiche) }, agences };
+}

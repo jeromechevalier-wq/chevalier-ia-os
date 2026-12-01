@@ -1,0 +1,58 @@
+// Module Achats « Tableau de bord 2 » : la case « Économies obtenues » de l'onglet Dirigeant (négociation des hausses, partie 1, PR B2, 01/12/2026, dessin v2 diapo 6 validé par Jérôme).
+// Une cinquième case, seule sur sa ligne : le gros chiffre vert est celui au DERNIER prix, le second au prix moyen sur N mois, chacun avec son ⓘ (calcul ligne par ligne, avec les lettres des fournisseurs
+// comme sur les autres écrans) ; en dessous « 2 articles négociés, chez 2 fournisseurs ». Cas vide : « — » et « Aucun prix négocié pour l'instant. » ; lecture : « … » ; échec : phrase + « Réessayer ».
+// La case se lit TOUTE SEULE (négociations, totaux, dépenses) après l'affichage de l'onglet : le reste du Dirigeant ne l'attend pas et ne dépend d'elle en rien.
+// AUCUN calcul ici : les chiffres viennent de la base (v_negociations, v_negociations_totaux : migration 048), les mots de achatscommun/negociation-fournisseur.js.
+import { h } from '../../os/ui.js';
+import { carte } from './composants.js';
+import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
+import { lireNegociationsEspace } from '../achatscommun/negociation-fournisseur-donnees.js';
+import { TEXTES, modeleDirigeant } from '../achatscommun/negociation-fournisseur.js';
+import { infoBulle, celluleRaison } from '../achatscommun/negociation-fournisseur-vue.js';
+
+const AIDE = 'Ce que les prix négociés font gagner sur un an, tous fournisseurs confondus : (prix d’avant la décision − prix obtenu) × quantité ramenée à un an. Le gros chiffre est au dernier prix, le second au prix moyen.';
+
+/** Le contenu de la case selon l'état : 'lecture', 'echec' ou 'ok' (modèle de modeleDirigeant). */
+function contenuCase({ etat, modele, surReessayer }) {
+  if (etat === 'lecture') return [h('p', { class: 'ta-chiffre ta-neutre', dataset: { role: 'economies-lecture' }, role: 'status' }, '…')];
+  if (etat !== 'ok' || !modele) {
+    return [h('p', { class: 'ta-sous', role: 'status', dataset: { role: 'economies-erreur' } }, TEXTES.erreurCase, ' ',
+      h('button', { type: 'button', class: 'ta-fb-bouton', dataset: { action: 'reessayer-economies' }, onclick: () => surReessayer?.() }, TEXTES.reessayer))];
+  }
+  const montant = (cle, m, libelle, bulle) => [m.texte
+    ? h('p', { class: `ta-chiffre ta-bon nf-gros nf-gros-${cle}`, dataset: { role: `economies-${cle}` } }, m.texte, ' ', infoBulle(bulle, `voir-calcul-economies-${cle}`))
+    : h('p', { class: 'ta-sous', dataset: { role: `economies-${cle}`, raison: '1' } }, celluleRaison('pas assez de données pour le calculer', `economies-${cle}-raison`), ' ', infoBulle(bulle, `voir-calcul-economies-${cle}`)),
+  h('p', { class: 'ta-sous nf-libelle-case' }, libelle)];
+  if (modele.vide) {
+    return [h('p', { class: 'ta-chiffre ta-neutre', dataset: { role: 'economies-vide-chiffre' } }, '—'), h('p', { class: 'ta-sous', dataset: { role: 'economies-vide' } }, modele.sous)];
+  }
+  return [
+    ...montant('dernier', modele.dernier, 'au dernier prix', modele.bulles.dernier),
+    ...montant('moyen', modele.moyen, modele.libelleMoyen, modele.bulles.moyen),
+    h('p', { class: 'ta-sous', dataset: { role: 'economies-sous' } }, modele.sous),
+    modele.raisonManque ? h('p', { class: 'ta-sous', dataset: { role: 'economies-manque' } }, modele.raisonManque) : null,
+  ];
+}
+
+/**
+ * Crée la case : une carte qui GARDE sa place et se remplit sur place. `lire` : lireNegociationsEspace (remplaçable par les tests). Rend { element, liberer }.
+ * Une réponse tardive d'un onglet quitté (liberer) ou d'une lecture dépassée est ignorée.
+ */
+export function creerCaseEconomies({ lire = lireNegociationsEspace } = {}) {
+  feuilleCommune();
+  const corps = h('div', { class: 'nf-case-corps' });
+  const element = carte({ titre: 'Économies obtenues', aide: AIDE, large: 'quart', role: 'economies-obtenues' }, corps);
+  let numero = 0;
+  const poser = (p) => corps.replaceChildren(...contenuCase(p).flat().filter(Boolean));
+  async function recharger() {
+    const mien = ++numero;
+    poser({ etat: 'lecture' });
+    let r = null;
+    try { r = await lire(); } catch (e) { console.warn('Économies obtenues : lecture impossible', e?.code ?? e?.message); }
+    if (mien !== numero) return;
+    if (!r) { poser({ etat: 'echec', surReessayer: recharger }); return; }
+    poser({ etat: 'ok', modele: modeleDirigeant({ lignes: r.lignes, totaux: r.totaux, lettres: r.lettres }) });
+  }
+  void recharger();
+  return { element, liberer: () => { numero += 1; } };
+}

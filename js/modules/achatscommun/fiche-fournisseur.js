@@ -16,6 +16,7 @@ import { bulleCadenas } from './cadenas.js';
 import { PHRASE_SIRET } from './cles-metier.js';
 import { fenetreIban, pastilleIban, feuilleCommune } from './fenetre-iban.js';
 import { creerBlocSurcout } from './surcout-fournisseurs-vue.js';
+import { creerCadreNegociation } from './negociation-fournisseur-vue.js';
 import { periodeAchats } from './periode.js';
 import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_FAUX, LIBELLE_CHANGE, RAISON_SUPABASE, cibleIban, messageApres, LIBELLE_SAISIR, MENTION_SAISI, messageSaisie } from './gestes-iban.js';
 import { dateFr, DUREE_MESSAGE } from './dates.js';
@@ -153,7 +154,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const historique = fo.historique.length ? [h('p', { class: 'af-titre-sec' }, 'Historique des IBAN'),
       h('ul', { class: 'af-histo', dataset: { role: 'historique-iban' } }, fo.historique.map((c) => h('li', {}, h('span', { class: 'af-iban' }, masquerIban(c.iban)),
         h('span', { class: 'aide', dataset: { role: 'date-historique' } }, texteHistoriqueIban(c)))))] : null;
-    return [titreFiche(fo.nom, 'Fiche fournisseur', initiales(fo.nom)), fo.essai ? h('p', { class: 'af-etiquettes' }, etiquetteTest()) : null, alerte, fiche.element, caseEssai(fo), historique, blocSurcout(fo)];
+    return [titreFiche(fo.nom, 'Fiche fournisseur', initiales(fo.nom)), fo.essai ? h('p', { class: 'af-etiquettes' }, etiquetteTest()) : null, alerte, fiche.element, caseEssai(fo), blocNegociation(fo), historique, blocSurcout(fo)];
   }
 
   /**
@@ -199,10 +200,31 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     else if (b.dessine !== `${b.etat}|${fo.nom}`) dessinerBloc(id, fo.nom); // rien n'a changé : le graphique reste, l'ⓘ ouvert reste ouvert
     return b.bloc.element;
   }
+  /**
+   * Négociation des hausses (PR B2, dessins v2 validés du 01/12) : le cadre « À négocier chez ce fournisseur » (articles, deux montants, légende des lettres, « Préparer l'appel », économies obtenues),
+   * dans LA fiche commune (A53) : le même sur l'écran Fournisseurs, dans le volet de Factures et dans le détail du Tableau de bord. Il se lit une fois par fournisseur ouvert et se redessine sur place ;
+   * un redessin de la fiche (après « Modifier ») ne relit rien. Sans la lecture dans `donnees()` (fiche de test), pas de cadre.
+   */
+  const cadres = new Map(); // identifiant du fournisseur → cadre { element, liberer }
+  function blocNegociation(fo) {
+    const id = String(fo.id);
+    for (const [autre, x] of [...cadres]) if (autre !== id) { x.liberer(); cadres.delete(autre); }
+    let c = cadres.get(id);
+    if (!c) {
+      let d = null;
+      try { d = donnees(); } catch { d = null; }
+      if (!d || typeof d.lireNegociation !== 'function') return null;
+      c = creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, vivant });
+      cadres.set(id, c);
+    }
+    return c.element;
+  }
   /** Libère les graphiques et oublie les lectures (appelé quand la fiche se ferme : la prochaine ouverture relit des chiffres neufs). */
   function liberer() {
     for (const b of blocs.values()) b.bloc.liberer();
     blocs.clear();
+    for (const c of cadres.values()) c.liberer();
+    cadres.clear();
   }
 
   /** A41 : la case « Fournisseur de test », montrée au seul compte titulaire (le serveur et la base le vérifient aussi, à chaque appel). */
