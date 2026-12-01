@@ -23,6 +23,7 @@ import {
   actionArchivageChantier, actionsChantier, annulerArchivage, estArchive, archiverPuisRelire, chantiersDeVue, colonneFiltreeChantier, criteresChantiersActifs, dateFr, dateJourFichier, euros, filtrerChantiers, triApresClicColonneChantier,
   libelleChantier, libelleStatutChantier, lireTriChantiers, lireVueChantiers, nombreFiltresChantiers, pastillesChantiers, regrouperParStatut, retirerCritereChantier,
   textePourcentage, texteCompteurChantiers, texteTeteColonne, textesArchivage, totalBudget, trierChantiers, chantierSeul, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_REMIS,
+  TEXTE_SANS_BUDGET, TEXTE_PART_SANS_BUDGET, TEXTE_PART_SANS_FACTURE, TEXTE_PART_INDISPONIBLE, TEXTE_DATES_VIDES,
 } from './logique.js';
 
 export const TITRE = 'Chantiers';
@@ -188,6 +189,17 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
   const pourcentage = (c) => { const l = chiffres?.get(c.id); return l && l.budget_renseigne ? textePourcentage(l.pct_budget_consomme) : null; };
   /** Part du budget consommée (nombre), pour le filtre et le tri de sa colonne ; null quand elle n'est pas affichée (« — »). */
   const part = (c) => { const l = chiffres?.get(c.id); return l && l.budget_renseigne && typeof l.pct_budget_consomme === 'number' && Number.isFinite(l.pct_budget_consomme) ? l.pct_budget_consomme : null; };
+  /**
+   * Règle de Jérôme du 01/12/2026 (une donnée manquante dit pourquoi) : quand la part du budget ne s'affiche pas, la raison en peu de mots. Sans budget :
+   * « Pas de budget » ; vue des chiffres illisible : « Non disponible » ; pas de ligne de chiffres pour ce chantier : « Aucune facture » (comme la fenêtre).
+   */
+  const raisonPart = (c) => {
+    if (pourcentage(c) !== null) return null;
+    if (!c.budget_ht) return TEXTE_PART_SANS_BUDGET;
+    if (chiffres === null) return TEXTE_PART_INDISPONIBLE;
+    const l = chiffres.get(c.id);
+    return !l ? TEXTE_PART_SANS_FACTURE : TEXTE_PART_SANS_BUDGET;
+  };
 
   /** Ouvre la fiche (la fenêtre « Modifier ») au clic, ou avec Entrée sur l'élément qui a le focus ; même chemin pour la carte du Kanban et la ligne de la Liste.
    *  Un clic sur un bouton ou un lien de l'élément (étoile, menu « … ») ne l'ouvre pas. */
@@ -202,8 +214,12 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
     },
     h('div', { class: 'carte-ligne' }, h('strong', { class: 'carte-titre' }, titre), etoile(c), boutonMenu(c)),
     h('span', { class: 'carte-sous' }, `${c.code ?? '—'}${c.client ? ` · ${c.client}` : ''}`),
-    c.date_debut || c.date_fin_prevue ? h('span', { class: 'carte-sous' }, `${dateFr(c.date_debut ?? null)} → ${dateFr(c.date_fin_prevue ?? null)}${c.date_fin_reelle ? ` (réelle ${dateFr(c.date_fin_reelle)})` : ''}`) : null,
-    h('div', { class: 'carte-pied' }, h('span', { class: 'carte-montant' }, !c.budget_ht ? '—' : `${euros(c.budget_ht)} HT`), pct ? h('span', { class: 'carte-sous', dataset: { valeur: 'part-budget' } }, `${pct} du budget`) : null));
+    // Règle du 01/12/2026 : la ligne des dates reste quand elles manquent, et le dit ; sans budget, la carte le dit (plus de « — » muet).
+    c.date_debut || c.date_fin_prevue ? h('span', { class: 'carte-sous' }, `${dateFr(c.date_debut ?? null)} → ${dateFr(c.date_fin_prevue ?? null)}${c.date_fin_reelle ? ` (réelle ${dateFr(c.date_fin_reelle)})` : ''}`)
+      : h('span', { class: 'carte-sous', dataset: { role: 'dates-vides' } }, TEXTE_DATES_VIDES),
+    h('div', { class: 'carte-pied' }, h('span', { class: 'carte-montant', dataset: { role: 'budget' } }, !c.budget_ht ? TEXTE_SANS_BUDGET : `${euros(c.budget_ht)} HT`),
+      pct ? h('span', { class: 'carte-sous', dataset: { valeur: 'part-budget' } }, `${pct} du budget`)
+        : c.budget_ht ? h('span', { class: 'carte-sous', dataset: { role: 'part-raison' } }, `Part du budget : ${raisonPart(c).toLowerCase()}`) : null));
   }
 
   function rendreKanban(liste) {
@@ -232,8 +248,9 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
       h('td', { class: 'col-code', dataset: { libelle: 'Code' } }, c.code ?? '—'),
       h('td', { dataset: { libelle: 'Chantier' } }, h('span', { class: 'cellule-nom' }, libelleChantier(c)), c.client ? h('span', { class: 'aide' }, ` · ${c.client}`) : null),
       h('td', { dataset: { libelle: 'Statut' } }, h('span', { class: 'pastille-statut', style: { '--couleur': COULEUR_STATUT_CHANTIER[c.statut] ?? 'var(--texte2)' } }, libelleStatutChantier(c.statut))),
-      h('td', { class: 'montant', dataset: { libelle: 'Budget HT' } }, !c.budget_ht ? '—' : euros(c.budget_ht)),
-      h('td', { class: 'montant', dataset: { libelle: 'Part du budget' } }, pourcentage(c) ?? '—'),
+      // Règle du 01/12/2026 : une cellule vide dit pourquoi (« Non renseigné », « Pas de budget », « Aucune facture », « Non disponible »).
+      h('td', { class: 'montant', dataset: { libelle: 'Budget HT', role: 'budget' } }, !c.budget_ht ? h('span', { class: 'aide' }, 'Non renseigné') : euros(c.budget_ht)),
+      h('td', { class: 'montant', dataset: { libelle: 'Part du budget', role: 'part' } }, pourcentage(c) ?? h('span', { class: 'aide' }, raisonPart(c))),
       h('td', { dataset: { libelle: 'Début' } }, dateFr(c.date_debut ?? null)),
       h('td', { dataset: { libelle: 'Fin prévue' } }, dateFr(c.date_fin_prevue ?? null), c.date_fin_reelle ? h('span', { class: 'aide' }, ` · réelle ${dateFr(c.date_fin_reelle)}`) : null),
       h('td', { class: 'col-actions' }, etoile(c), boutonMenu(c))));

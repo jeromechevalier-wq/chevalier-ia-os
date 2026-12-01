@@ -22,7 +22,7 @@ import { lettresDuGroupe } from '../achatscommun/lettres.js';
 import { arrondiSurcout } from '../achatscommun/ecarts.js';
 import { RAISONS_SURCOUT, etapesCalculSurcout, lireCalcul, montantsSurcout, raisonsHorsCalcul, raisonsSurcout } from '../achatscommun/calcul-surcout.js';
 import { lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
-import { boutonVoirCalcul, bulleCalcul, detailAchats, lignesDeuxMontants } from '../achatscommun/calcul-surcout-vue.js';
+import { boutonVoirCalcul, bulleCalcul, detailAchats, lignesDeuxMontants, lectureDeuxMontants } from '../achatscommun/calcul-surcout-vue.js';
 
 const COLONNES = [
   { cle: 'nom', titre: 'Article interne' }, { cle: 'depense', titre: 'Dépense', droite: true },
@@ -148,6 +148,9 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
   const nomDe = (id, fournisseur) => [lettreDe.get(id), fournisseur].filter(Boolean).join(' · ');
   function deuxMontants(a, c) {
     const id = a.article_fournisseur_id;
+    // Suite de la relecture Fable de la PR 892 (Q65) : la vue 047 est lue APRÈS l'affichage de l'onglet ; tant qu'elle n'a pas répondu (`undefined`), la boîte
+    // garde sa place et dit « Surcoût sur un an : … » (même texte que la fenêtre « Groupe ») ; l'écran se redessine quand les deux montants arrivent.
+    if (donnees.calculs === undefined) return lectureDeuxMontants();
     // Cas C5 : la vue de calcul ne répond pas (047 pas installée, panne) : le montant au dernier prix d'aujourd'hui (v_hausses_cartes), le prix moyen « pas
     // disponible pour l'instant », pas de ⓘ.
     if (!donnees.calculs) {

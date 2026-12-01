@@ -9,7 +9,7 @@ import { lirePeriodeAchats } from '../achatscommun/periode-base.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
-import { lireDonnees, lirePrix, lirePoids, lireFournisseurs, compterHaussesATraiter } from './donnees.js';
+import { lireDonnees, lirePrix, lirePoids, lireCalculsPrix, lireFournisseurs, compterHaussesATraiter } from './donnees.js';
 import { lireCouleurs, filtresBarre, alerte } from './composants.js';
 import { FILTRES_PAR_ONGLET, STATUT_A_VALIDER, actionNAValider, actionToutesPeriodes, actionVoirADecider, appliquerChangement, ecarteDuDefaut, filtrerChantiers, filtrerFactures, memoireParDefaut, nomFournisseur, rappelAValider, reinitialiser, texteHorsPeriode, valeursDistinctes } from './filtrage.js';
 import { exporterFichier } from './export.js';
@@ -54,8 +54,9 @@ const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-sect
 /**
  * `hausses` (A21, plan C8) : ouvert depuis « Hausses de prix » du menu (adresse tableau/hausses) : onglet « Prix et hausses », pastille « À traiter » allumée.
  * `lireLaPeriode` (plan C8) : la période de l'espace (12 ou 24 mois), lue une fois avant le premier affichage ; 12 sans la vue.
+ * `lireLesCalculs` (C12, suite de la PR 892) : le calcul du surcoût en deux montants (vue 047), lu APRÈS l'affichage des prix ; ne lève jamais (null en échec).
  */
-export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter } = {}) {
+export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesCalculs = lireCalculsPrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter } = {}) {
   const page = h('div', { class: 'page page-liste page-tableauachats', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
@@ -188,12 +189,24 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
       const [d] = await Promise.all([lireLesPrix(), chargerMoi()]); if (!vivant || n !== numeroPrix) return; prix = { donnees: d, erreur: null, chargement: false };
       if (d?.aTraiter) annoncerCompteur(CLE_COMPTEUR_HAUSSES, d.aTraiter.size); // plan C8 : le menu dit le même nombre que la pastille « À traiter » (même vue)
       if (poidsVoulu && !poidsDemande) chargerLePoids(); // A87 : le « Poids € » (vue lente) ne part qu'une fois les prix lus
+      void chargerLesCalculs(d, n); // C12 : la vue 047 part juste après ; l'onglet s'affiche sans l'attendre (« Surcoût sur un an : … » dans les boîtes)
     } catch (e) {
       if (!vivant || n !== numeroPrix) return;
       console.warn('Tableau de bord : prix illisibles', e?.code ?? e?.message);
       prix = { donnees: prix.donnees, erreur: e?.code === 'reconnexion' ? 'reconnexion' : 'lecture', chargement: false };
     }
     majBarre(); majFiltres(); majContenu();
+  }
+  /**
+   * C12 (suite de la relecture Fable de la PR 892, Q65) : le calcul du surcoût en deux montants (vue 047, sur tout l'espace) est lu APRÈS l'affichage de l'onglet.
+   * Le résultat (Map, ou null en échec : repli C5) est posé sur l'objet des prix déjà affiché (`d`, celui que l'onglet a reçu), puis l'onglet se redessine sur
+   * place (même rappel que le « Poids € » : la recherche garde son focus). Une lecture des prix plus récente (Actualiser, décision périmée) rend celle-ci caduque.
+   */
+  async function chargerLesCalculs(d, n) {
+    const c = await lireLesCalculs();
+    if (!vivant || n !== numeroPrix || prix.donnees !== d) return;
+    d.calculs = c ?? null;
+    if (onglet === 'prix' && surPoids) surPoids();
   }
   async function chargerLePoids() {
     poidsDemande = true;

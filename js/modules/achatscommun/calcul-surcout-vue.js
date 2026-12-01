@@ -13,6 +13,8 @@ const NBSP = ' ';
 export const TITRE_DEUX_MONTANTS = 'Surcoût sur un an au même volume :';
 export const TITRE_DEUX_MONTANTS_GROUPE = 'Surcoût du groupe sur un an au même volume :';
 export const TEXTE_LECTURE_ACHATS = 'Lecture des achats…';
+/** Pendant la lecture du calcul (vue 047) : le texte déjà montré par la fenêtre « Groupe » des Articles (RAISONS_GROUPE.lecture), le même partout. */
+export const TEXTE_SURCOUT_LECTURE = 'Surcoût sur un an : …';
 export const TEXTE_ACHATS_ILLISIBLES = 'Les achats n’ont pas pu être lus.';
 export const TEXTE_EXPORTER_DETAIL = '⬇ Exporter le détail (Excel)';
 export const TEXTE_VOIR_CALCUL = 'Voir le calcul';
@@ -39,6 +41,12 @@ export function lignesDeuxMontants({ montants, mois = null, raisons = {}, info =
   return h('div', { class: 'cs-montants', dataset: { role: 'deux-montants' } },
     h('span', { class: 'cs-montants-titre' }, titre),
     h('ul', { class: 'cs-puces' }, puce('dernier', 'au dernier prix'), puce('moyen', libelleMoyen(mois, raisons?.moyen), info ? [' ', info] : null)));
+}
+
+/** Pendant la lecture de la vue 047 : à la place des deux puces, « Surcoût sur un an : … » (la boîte garde sa place, rien n'est caché). */
+export function lectureDeuxMontants() {
+  feuilleCommune();
+  return h('p', { class: 'cs-montants', role: 'status', dataset: { role: 'deux-montants-lecture' } }, TEXTE_SURCOUT_LECTURE);
 }
 
 /** Le ⓘ rond, fixe (sans clignotement, Q3), accessible au clavier : un <details> dont le <summary> est le rond ; `contenu` : la bulle (diapo 2). */

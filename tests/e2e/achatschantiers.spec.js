@@ -32,8 +32,8 @@ const CHIFFRES = [
  * Les appels reçus sont gardés dans window.__appels ; les données vivent dans window.__faux (les actions les modifient comme le ferait n8n).
  */
 async function poserFauxReseau(page, options = {}) {
-  await page.addInitScript(({ chantiers, chiffres, favoris, lectureEnPanne, refus }) => {
-    const faux = { chantiers: structuredClone(chantiers), chiffres, favoris: [...favoris], lectureEnPanne, refus };
+  await page.addInitScript(({ chantiers, chiffres, favoris, lectureEnPanne, refus, chiffresEnPanne }) => {
+    const faux = { chantiers: structuredClone(chantiers), chiffres, favoris: [...favoris], lectureEnPanne, refus, chiffresEnPanne };
     window.__faux = faux;
     window.__appels = [];
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
@@ -90,7 +90,7 @@ async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { chantiers: CHANTIERS, chiffres: CHIFFRES, favoris: [], lectureEnPanne: false, refus: '', ...options });
+  }, { chantiers: CHANTIERS, chiffres: CHIFFRES, favoris: [], lectureEnPanne: false, refus: '', chiffresEnPanne: false, ...options });
 }
 const appels = (page) => page.evaluate(() => window.__appels);
 /** PR A1 : les gestes partis par la porte (POST /action/<nom>), remis sous la forme de l'ancien webhook (`decision` ou `action` ajouté) pour comparer aux corps d'avant. */
@@ -113,7 +113,7 @@ test('C1 le Kanban a les quatre colonnes avec leurs chantiers, les totaux de bud
   await ouvrir(page);
   await expect(page.locator('[data-colonne]')).toHaveCount(4);
   await expect(colonne(page, 'en_cours').locator('article')).toHaveCount(1);
-  await expect(colonne(page, 'en_preparation').locator('.colonne-totaux')).toHaveText('1 chantier · —');
+  await expect(colonne(page, 'en_preparation').locator('.colonne-totaux')).toHaveText('1 chantier · sans budget'); // Q65-2b : plus de « — » muet
   await expect(colonne(page, 'en_cours').locator('.colonne-totaux')).toContainText('100 000,00');
   await expect(colonne(page, 'suspendu').locator('.colonne-vide')).toHaveText('Aucun chantier');
   await expect(carte(page, 'c1')).toContainText('Villa Dupont · Vinon-sur-Verdon');
@@ -589,4 +589,49 @@ test('A39-2-6 le filtre suit d\'une vue à l\'autre ; au Kanban, les colonnes ex
   await page.getByRole('button', { name: 'Liste' }).click();
   await expect(lignes(page)).toHaveCount(1);
   await expect(entonnoir(page, 'statut')).toHaveAttribute('data-filtree', 'oui');
+});
+
+// Q65 (suite de la relecture Fable de la PR 892, règle de Jérôme du 01/12/2026) : une donnée manquante ne cache jamais une ligne ni ne laisse un « — » muet ;
+// elle dit pourquoi en peu de mots. c2 n'a ni budget ni dates ; c5 a un budget mais aucune ligne de chiffres (aucune facture).
+const C5_SANS_FACTURE = { id: 'c5', nom: 'Garage Essai', code: 'CH-0005', client: 'Essai', statut: 'en_cours', archive: false, adresse: null, budget_ht: 20000, date_debut: '2026-10-01', date_fin_prevue: null, date_fin_reelle: null };
+
+test('Q65-2a fenêtre d’un chantier sans budget : Budget, Reste et Part du budget restent et disent pourquoi', async ({ page }, info) => {
+  await ouvrir(page);
+  await carte(page, 'c2').locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  const chiffres = page.locator('[data-role="chantier-chiffres"]');
+  await expect(chiffres).toHaveAttribute('data-etat', 'ok');
+  await expect(chiffres.locator('[data-chiffre]')).toHaveCount(5);
+  await expect(chiffres.locator('[data-chiffre="budget"] dd')).toHaveText('Budget non renseigné');
+  await expect(chiffres.locator('[data-chiffre="reste"] dd')).toHaveText('non calculable (pas de budget)');
+  await expect(chiffres.locator('[data-chiffre="pct"] dd')).toHaveText('non calculable (pas de budget)');
+  await capturer(page, info, 'Q65-2a-fenetre-sans-budget');
+});
+
+test('Q65-2b Kanban et Liste : sans budget, sans dates, sans facture ou chiffres illisibles, la case dit pourquoi', async ({ page }, info) => {
+  await ouvrir(page, { chantiers: [...CHANTIERS, C5_SANS_FACTURE] });
+  // Kanban : la carte sans budget le dit, la ligne des dates reste ; la carte avec budget mais sans facture dit « aucune facture » (jamais « 0 % »).
+  await expect(carte(page, 'c2').locator('[data-role="budget"]')).toHaveText('Budget non renseigné');
+  await expect(carte(page, 'c2').locator('[data-role="dates-vides"]')).toHaveText('Dates non renseignées');
+  await expect(carte(page, 'c2').locator('[data-valeur="part-budget"]')).toHaveCount(0);
+  await expect(carte(page, 'c5').locator('[data-role="part-raison"]')).toHaveText('Part du budget : aucune facture');
+  await expect(carte(page, 'c1').locator('[data-role="dates-vides"]')).toHaveCount(0);
+  await capturer(page, info, 'Q65-2b-kanban');
+  // Liste : chaque cellule vide dit pourquoi.
+  await page.getByRole('button', { name: 'Liste' }).click();
+  const ligne = (id) => page.locator(`tr[data-chantier="${id}"]`);
+  await expect(ligne('c2').locator('[data-role="budget"]')).toHaveText('Non renseigné');
+  await expect(ligne('c2').locator('[data-role="part"]')).toHaveText('Pas de budget');
+  await expect(ligne('c5').locator('[data-role="part"]')).toHaveText('Aucune facture');
+  await expect(ligne('c1').locator('[data-role="part"]')).toHaveText('42,5 %');
+  await capturer(page, info, 'Q65-2b-liste');
+});
+
+test('Q65-2c chiffres du budget illisibles : la part du budget dit « Non disponible » au lieu de disparaître', async ({ page }, info) => {
+  await ouvrir(page, { chiffresEnPanne: true });
+  await expect(carte(page, 'c1').locator('[data-role="part-raison"]')).toHaveText('Part du budget : non disponible');
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await expect(page.locator('tr[data-chantier="c1"] [data-role="part"]')).toHaveText('Non disponible');
+  await expect(page.locator('tr[data-chantier="c2"] [data-role="part"]')).toHaveText('Pas de budget');
+  await capturer(page, info, 'Q65-2c-liste-chiffres-illisibles');
 });

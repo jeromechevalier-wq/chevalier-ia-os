@@ -83,6 +83,8 @@ async function poserBase(page, modes = {}) {
         if (vue === 'v_hausses_calcul_surcout' || vue === 'v_hausses_surcout_lignes') {
           const k = window.__mode.calcul;
           if (!k) return rep(404, { code: '42P01', message: 'relation inconnue' });
+          // Q65 : vue 047 « lente » : la réponse attend que le test la libère (window.__libererCalcul()), puis panne ou lignes selon le mode.
+          if (vue === 'v_hausses_calcul_surcout' && k.attendre) await new Promise((r) => { (window.__attentesCalcul ??= []).push(r); window.__libererCalcul = () => window.__attentesCalcul.splice(0).forEach((f) => f()); });
           if ((vue === 'v_hausses_calcul_surcout' && k.panne) || (vue === 'v_hausses_surcout_lignes' && k.panneDetail)) return rep(500, { message: 'panne simulée' });
           let lk = (vue === 'v_hausses_calcul_surcout' ? k.lignes : k.detail) ?? [];
           const f = u.searchParams.get('article_fournisseur_id');
@@ -1354,3 +1356,41 @@ for (const cas of ['poids', 'egalite']) {
     expect([...lettres].sort((x, y) => x.slice(-1).localeCompare(y.slice(-1)))).toEqual(jeu.attendu);
   });
 }
+
+// Q65 (suite de la relecture Fable de la PR 892, décision de Jérôme) : la vue 047 (v_hausses_calcul_surcout, tout l'espace) n'est plus attendue par « Prix et hausses ».
+// L'onglet s'affiche d'abord ; la boîte du surcoût dit « Surcoût sur un an : … » pendant la lecture, puis les deux montants arrivent sur place.
+test('Q65-1 Prix et hausses s’affiche avant la fin de la lecture du calcul 047, puis les deux montants arrivent', async ({ page }, info) => {
+  await poserBase(page, modesBloc({ lignes: CALCULS_BLOC(), detail: DETAIL_BLOC(), attendre: true }));
+  await ouvrir(page);
+  await ouvrirBloc(page); // le tableau, le groupe et sa courbe s'ouvrent alors que la vue 047 n'a pas encore répondu
+  const boite = boiteBleu(page);
+  await expect(boite).toBeVisible();
+  expect(await texteDe(boite.locator('.ta-surcout-phrase'))).toBe('Aujourd’hui 11 % plus cher que B (100,00 € contre 90,00 €).');
+  await expect(boite.locator('[data-role="deux-montants-lecture"]')).toHaveText('Surcoût sur un an : …');
+  await expect(boite.locator('.cs-puce')).toHaveCount(0);
+  // La lecture est bien partie (elle attend) : elle ne bloque rien.
+  expect((await requetes(page)).some((r) => r.chemin.endsWith('/v_hausses_calcul_surcout'))).toBe(true);
+  await capturerZone(page, info, carteDe(page, BLOC.bleu), 'Q65-1a-lecture-en-cours');
+  // La recherche garde son focus quand les montants arrivent (redessin sur place, comme le « Poids € »).
+  const recherche = panneau(page, 'prix').locator('[data-role="recherche"]');
+  await recherche.focus();
+  await page.evaluate(() => window.__libererCalcul());
+  await expect(boite.locator('[data-role="deux-montants-lecture"]')).toHaveCount(0);
+  expect(await textes(boite.locator('.cs-puce'))).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen sur 9 mois : ≈ 1 200 €']);
+  await expect(boite.locator('summary.cs-info')).toHaveCount(1);
+  await expect(recherche).toBeFocused();
+  await capturerZone(page, info, carteDe(page, BLOC.bleu), 'Q65-1b-montants-arrives');
+});
+
+test('Q65-1 cas d’erreur : la vue 047 lente puis en panne : « … » pendant la lecture, puis le repli C5 (pas disponible pour l’instant)', async ({ page }, info) => {
+  await poserBase(page, modesBloc({ lignes: CALCULS_BLOC(), detail: DETAIL_BLOC(), attendre: true, panne: true }));
+  await ouvrir(page);
+  await ouvrirBloc(page);
+  const boite = boiteBleu(page);
+  await expect(boite.locator('[data-role="deux-montants-lecture"]')).toHaveText('Surcoût sur un an : …');
+  await page.evaluate(() => window.__libererCalcul());
+  await expect(boite.locator('[data-role="puce-moyen"]')).toBeVisible();
+  expect(await textes(boite.locator('.cs-puce'))).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen : pas disponible pour l’instant']);
+  await expect(boite.locator('summary.cs-info')).toHaveCount(0);
+  await capturerZone(page, info, carteDe(page, BLOC.bleu), 'Q65-1c-panne-apres-attente');
+});
