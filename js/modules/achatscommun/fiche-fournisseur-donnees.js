@@ -7,6 +7,7 @@ import { estBaseSupabase, avecTypeRetrait, lireIbansFaux } from './ibans-faux.js
 import { creerGestesIban } from './gestes-iban.js';
 import { lireIbansSaisis } from './ibans-saisis.js';
 import { lireEssais } from './essai.js';
+import { lireSurcoutUnFournisseur, lireSurcoutMois, lireDetailFournisseur } from './surcout-fournisseurs-donnees.js';
 import { champsFournisseurModifies, champsAgenceModifies, corpsAjoutAgence, preparerModeEmploi } from './fiche-fournisseur-logique.js';
 
 /** Les tables et colonnes de la fiche : les MÊMES que js/modules/achatsfactures/donnees-examiner.js et donnees.js (verrou : tests/achats-fiche-fournisseur.test.js). */
@@ -124,7 +125,13 @@ export function creerDonneesFiche({ client, actions, chargerIbansConfirmes, char
   /** `ajouter_agence` : une agence de plus pour un fournisseur connu. Réponse `{ ok, agence_id }`. */
   const ajouterAgence = (fournisseurId, saisie) => valeur(actions).appelerActionMetier('ajouter_agence', corpsAjoutAgence(fournisseurId, saisie));
 
-  return { lireFournisseurs, lireModeEmploi, gestesIban, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence };
+  // Idée 33 (PR B) : le bloc « Payé en trop, mois par mois » de la fiche. Lectures seules, par le client de la base (vues de la migration 049, déjà dans la liste de la porte) ;
+  // une lecture en échec rend null (le bloc dit « pas disponible pour l'instant » avec « Réessayer »), jamais une erreur qui casserait la fiche. Le détail de l'ⓘ n'est lu qu'au clic.
+  const lireSurcoutFournisseur = (id) => lireSurcoutUnFournisseur(id, valeur(client));
+  const lireSurcoutMoisFournisseur = (id) => lireSurcoutMois(id, valeur(client));
+  const lireDetailSurcout = (id) => lireDetailFournisseur(id, valeur(client));
+
+  return { lireFournisseurs, lireModeEmploi, gestesIban, lireSurcoutFournisseur, lireSurcoutMois: lireSurcoutMoisFournisseur, lireDetailSurcout, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence };
 }
 
 // ———————————— Écran Fournisseurs (A53) : les trois lectures que la fiche attend, pour un écran qui n'a pas celles de l'application Factures.

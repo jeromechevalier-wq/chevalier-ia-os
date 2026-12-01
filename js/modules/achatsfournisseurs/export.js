@@ -1,8 +1,9 @@
 // Module Achats « Fournisseurs » : téléchargement du CSV (le fichier se fabrique dans csv.js) et section « Sauvegarde » des Réglages.
 import { h, icone, toast } from '../../os/ui.js';
 import { dateJourFichier, fournisseursDepuis, lignesIban } from './logique.js';
+import { periodeAchats } from '../achatscommun/periode.js';
 import { fournisseursCsv, nomFichierFournisseurs, TEXTE_RIEN_A_EXPORTER } from './csv.js';
-import { lireFournisseurs } from './donnees.js';
+import { lireFournisseurs, lireSurcouts } from './donnees.js';
 
 /** Télécharge un texte comme fichier CSV (aucun envoi : le fichier est fabriqué dans le navigateur). */
 export function telechargerCsv(nom, contenu) {
@@ -14,25 +15,28 @@ export function telechargerCsv(nom, contenu) {
   setTimeout(() => URL.revokeObjectURL(adresse), 1000);
 }
 
-/** Exporte les lignes données (la liste affichée) : renvoie true si le fichier est parti. */
-export function exporterLignes(lignes) {
+/** Exporte les lignes données (la liste affichée) : renvoie true si le fichier est parti. `surcouts` : { lues, ligneDe, periodeMois } (idée 33 ; sans lecture : « pas disponible pour l'instant »). */
+export function exporterLignes(lignes, surcouts = null) {
   if (!lignes.length) return false;
-  telechargerCsv(nomFichierFournisseurs(dateJourFichier()), fournisseursCsv(lignes));
+  telechargerCsv(nomFichierFournisseurs(dateJourFichier()), fournisseursCsv(lignes, surcouts));
   return true;
 }
 
 /** Lit tous les fournisseurs et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message, nombre }. Lève l'erreur de lecture.
  *  Sert au bouton ci-dessous ET à la sauvegarde complète des achats (.zip) : même contenu, mêmes colonnes, jamais de coordonnées bancaires. */
-export async function fichierFournisseurs({ lire = lireFournisseurs } = {}) {
+export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout = lireSurcouts } = {}) {
   const { file, confirmations, faux, fournisseurs: fiches, message } = await lire();
   const fournisseurs = fournisseursDepuis(lignesIban(file, confirmations, faux), fiches);
-  return { nom: nomFichierFournisseurs(dateJourFichier()), contenu: fournisseursCsv(fournisseurs), message: message || '', nombre: fournisseurs.length };
+  // Idée 33 : le surcoût part avec la sauvegarde, lu À PART : un échec (vue absente, panne) ne fait jamais échouer la sauvegarde, les colonnes disent « pas disponible pour l'instant ».
+  let surcouts = null;
+  try { const lues = await lireSurcout(); if (lues instanceof Map) surcouts = { lues: true, ligneDe: (f) => lues.get(String(f.fournisseurId)) ?? null, periodeMois: periodeAchats() }; } catch { surcouts = null; }
+  return { nom: nomFichierFournisseurs(dateJourFichier()), contenu: fournisseursCsv(fournisseurs, surcouts), message: message || '', nombre: fournisseurs.length };
 }
 
 /** Réglages > Achats > Sauvegarde : lit tous les fournisseurs dans la base de l'espace puis télécharge le fichier. `lire` se remplace dans les tests. Renvoie true si le fichier est parti. */
-export async function exporterFournisseurs({ lire = lireFournisseurs } = {}) {
+export async function exporterFournisseurs({ lire = lireFournisseurs, lireSurcout = lireSurcouts } = {}) {
   try {
-    const { nom, contenu, message, nombre } = await fichierFournisseurs({ lire });
+    const { nom, contenu, message, nombre } = await fichierFournisseurs({ lire, lireSurcout });
     if (!nombre) { toast(TEXTE_RIEN_A_EXPORTER); return false; }
     telechargerCsv(nom, contenu);
     toast(message ? `Sauvegarde téléchargée. ${message}` : 'Sauvegarde téléchargée');

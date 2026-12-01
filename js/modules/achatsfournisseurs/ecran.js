@@ -36,7 +36,10 @@ import {
   CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, cibleDe, colonneFiltreeFournisseur, criteresFournisseursActifs, triApresClicColonneFournisseur, valeursFournisseurs, ETATS_FOURNISSEUR, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects, texteResumeSuspects,
   lignesIban, lireTriFournisseurs, LIBELLE_ETAT_FOURNISSEUR, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr,
 } from './logique.js';
-import { lireFournisseurs, gestesIban, gestesFournisseur, donneesFiche } from './donnees.js';
+import { lireFournisseurs, lireSurcouts, gestesIban, gestesFournisseur, donneesFiche } from './donnees.js';
+import { celluleSurcout } from '../achatscommun/surcout-fournisseurs-vue.js';
+import { valeurSurcout, SOUS_TITRE_COLONNE, TEXTE_INFO_COLONNE } from '../achatscommun/surcout-fournisseurs-detail.js';
+import { periodeAchats } from '../achatscommun/periode.js';
 import { estEssai, etiquetteTest } from '../achatscommun/essai.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { exporterLignes } from './export.js';
@@ -49,6 +52,9 @@ export const TEXTE_VIDE = 'Aucun fournisseur pour l’instant. Ils apparaissent 
 /** A35 : un fournisseur sans aucun IBAN (colonne IBAN). Mots déjà employés par les contrôles des factures (« Aucun IBAN lu sur cette facture »). */
 export const TEXTE_SANS_IBAN = 'Aucun IBAN lu';
 export const TEXTE_SANS_RESULTAT = 'Aucun fournisseur ne correspond à ta recherche.';
+/** Idée 33 : un filtre sur le surcoût posé alors que le surcoût n'est pas lu (en cours, ou en échec) : on le dit, ce n'est pas « aucun fournisseur ne correspond ». */
+export const TEXTE_SURCOUT_PAS_ENCORE_LU = 'Le surcoût n’est pas encore lu : le filtre s’appliquera dans un instant.';
+export const TEXTE_EXPORT_ATTENTE = 'Le surcoût est en cours de lecture : l’export sera possible dans un instant.';
 export const TEXTE_EXPLICATION = '« IBAN vérifié » : quelqu’un a contrôlé cet IBAN (par téléphone, RIB papier). Un nouvel IBAN reste « à vérifier ».';
 export const TITRE_SUSPECTS = 'IBAN suspects';
 // Messages courts après un geste (mots du lexique IBAN) : communs aux Achats (achatscommun/gestes-iban.js).
@@ -63,7 +69,7 @@ export const routeFiche = (id) => `${ROUTE_LISTE}/${encodeURIComponent(String(id
 export const TEXTE_ADRESSE_INCONNUE = 'Ce fournisseur est introuvable : retour à la liste.';
 /** A67 : change l'adresse (fiche `id`, ou la liste si `id` est null) ; l'écran suit l'adresse (index.js → montrerFiche). */
 const allerParAdresse = (id, options) => naviguer(id == null ? ROUTE_LISTE : routeFiche(id), options);
-const NB_COLONNES = 5;
+const NB_COLONNES = 6;
 
 /** Carte d'état d'accès : mêmes attributs que l'écran d'état commun (data-role « achats-etat », bouton « Revérifier » ou « Réessayer »). */
 function carteAcces(etat, relancer) {
@@ -110,6 +116,7 @@ function selecteurTri({ options, valeur, sens, surChangement }) {
 const COLONNES = [
   { id: 'fournisseur', libelle: 'Fournisseur', tri: 'nom' }, { id: 'iban', libelle: 'IBAN', tri: 'iban' },
   { id: 'etat', libelle: 'État', tri: 'etat' }, { id: 'factures', libelle: 'Factures', tri: 'factures' },
+  { id: 'surcout', libelle: 'Surcoût sur un an', tri: 'surcout' }, // idée 33 : deux montants (au dernier prix, au prix moyen), lus après l'affichage de la liste
 ];
 
 /**
@@ -131,12 +138,15 @@ async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {
     surChange: ({ de, a }) => { brouillon = { ...brouillon, facturesDe: de, facturesA: a }; } });
   for (const u of factures.querySelectorAll('.filtre-unite')) u.remove();
   for (const c of factures.querySelectorAll('input')) c.step = '1';
+  // Surcoût sur un an (idée 33) : un montant en euros, « de … à … € », sur le montant au dernier prix.
+  const surcout = groupeIntervalle({ type: 'montant', cle: 'surcout', libelle: 'Surcoût sur un an', de: brouillon.surcoutDe, a: brouillon.surcoutA, cles: { de: 'surcoutDe', a: 'surcoutA' },
+    surChange: ({ de, a }) => { brouillon = { ...brouillon, surcoutDe: de, surcoutA: a }; } });
   const corps = h('div', { class: 'pile filtres-corps' },
     h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'fournisseur', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'Fournisseur'), corpsFournisseurs),
     groupeContient({ cle: 'iban', libelle: 'IBAN', valeur: brouillon.iban, surChange: (v) => { brouillon = { ...brouillon, iban: v }; } }),
     h('fieldset', { class: 'bloc-champ groupe-cases', dataset: { groupe: 'etat', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'État'),
       h('div', { class: 'cases' }, ETATS_FOURNISSEUR.map((e) => caseValeur('etats', e, LIBELLE_ETAT_FOURNISSEUR[e])))),
-    factures);
+    factures, surcout);
   const r = await dialogue({
     titre: 'Filtres', classe: 'dialogue-formulaire dialogue-filtres', contenu: corps,
     boutons: [{ libelle: 'Tout effacer', valeur: 'effacer' }, { libelle: 'Appliquer', valeur: 'appliquer', style: 'principal' }],
@@ -149,9 +159,9 @@ async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {
 
 /**
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
- * `lire`, `gestes` (promesse des gestes IBAN : { possibilites, exact, faux }), `verifier`, `fiche` (promesse des données de la fiche, A53) se remplacent dans les tests.
+ * `lire`, `surcout` (idée 33 : promesse de la Map des surcoûts, ou null), `gestes` (promesse des gestes IBAN : { possibilites, exact, faux }), `verifier`, `fiche` (promesse des données de la fiche, A53) se remplacent dans les tests.
  */
-export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = gestesIban, gestesCreation = gestesFournisseur, verifier = verifierAcces, fiche = donneesFiche, ficheInitiale = null, aller = allerParAdresse } = {}) {
+export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = gestesIban, gestesCreation = gestesFournisseur, verifier = verifierAcces, surcout = lireSurcouts, fiche = donneesFiche, ficheInitiale = null, aller = allerParAdresse } = {}) {
   const page = h('div', { class: 'page page-liste page-fournisseurs', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
@@ -165,6 +175,22 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   let fenetreOuverte = false;
   let creation = null; // A49 : les gestes de « + Fournisseur » (lus après l'accès) ; null = pas encore lus ou illisibles (bouton grisé)
   let rafraichissement = 0; // numéro de la dernière lecture : une lecture plus ancienne qui arrive après est ignorée
+  // Idée 33 : le surcoût est lu À PART, juste APRÈS l'affichage de la liste (la vue est lente, aucun écran ne l'attend) : `undefined` = en lecture (« … »), `null` = échec (« pas
+  // disponible pour l'instant »), Map = lu. Relancé seulement à l'ouverture de l'écran (pas après chaque geste sur un IBAN).
+  let surcouts; let lectureSurcouts = null; let numeroSurcouts = 0;
+  const ligneSurcout = (f) => (surcouts instanceof Map ? surcouts.get(String(f.fournisseurId)) ?? null : null);
+  const valeurSurcoutDe = (f) => valeurSurcout(ligneSurcout(f));
+  function lancerSurcouts() {
+    const numero = ++numeroSurcouts;
+    surcouts = undefined;
+    lectureSurcouts = (async () => {
+      let r = null;
+      try { r = await surcout(); } catch { r = null; }
+      if (!vivant || numero !== numeroSurcouts) return;
+      surcouts = r instanceof Map ? r : null;
+      dessinerZone(); // la zone se redessine sur place (la barre de recherche garde son curseur)
+    })();
+  }
 
   const entete = (compteurListe = null, actions = []) => enteteListe({ titre: h('div', { class: 'titre-avec-aide' }, h('h1', {}, TITRE), iconeInfo(TEXTE_EXPLICATION, 'fournisseurs et état de leurs IBAN')), compteur: compteurListe, actions });
 
@@ -210,7 +236,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   }
 
   // ---- la page (après une lecture réussie)
-  let zone = null; let cadre = null; let compteur = null; let boutonExport = null; let zonePastilles = null; let boutonFiltres = null; let barre = null; let avis = null; let champRecherche = null;
+  let zone = null; let cadre = null; let compteur = null; let boutonExport = null; let etiquetteExport = null; let zonePastilles = null; let boutonFiltres = null; let barre = null; let avis = null; let champRecherche = null;
 
   function majFiltres() {
     const n = nombreFiltresFournisseurs(criteres);
@@ -300,6 +326,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
         : h('span', { class: 'aide', dataset: { role: 'sans-iban' } }, TEXTE_SANS_IBAN)),
       h('td', { class: 'col-etat', dataset: { libelle: 'État' } }, f.etat ? cellEtat(f.etat, f.raison) : null),
       h('td', { class: 'col-factures', dataset: { libelle: 'Factures' } }, factures),
+      h('td', { class: 'col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-fournisseur' } },
+        celluleSurcout({ lecture: surcouts === undefined, vueLue: surcouts instanceof Map, ligne: ligneSurcout(f), periodeMois: periodeAchats() })),
       h('td', { class: 'col-actions' }, cible ? boutonVerifier(f, cible) : null))];
     if (deplie) {
       rangs.push(h('tr', { class: 'ligne-ibans' }, h('td', { colSpan: NB_COLONNES },
@@ -339,17 +367,21 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   /** Redessine ce qui dépend des critères : cadre, compteur, bouton d'export, pastilles et tableau (la barre de recherche, elle, n'est pas recréée : on garde le curseur). */
   function dessinerZone() {
     if (!zone) return;
-    const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres), tri);
+    const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres, valeurSurcoutDe), tri, valeurSurcoutDe);
     dessinerCadre();
     compteur.textContent = toutes.length ? texteCompteur(toutes, visibles.length) : '';
     barre.style.display = toutes.length ? '' : 'none';
-    boutonExport.disabled = visibles.length === 0;
-    boutonExport.title = visibles.length === 0 ? TEXTE_RIEN_A_EXPORTER : '';
+    const exportEnAttente = surcouts === undefined && toutes.length > 0; // pas deux fichiers pour deux clics : l'export attend la fin de la lecture du surcoût
+    boutonExport.disabled = visibles.length === 0 || exportEnAttente;
+    boutonExport.title = visibles.length === 0 ? TEXTE_RIEN_A_EXPORTER : exportEnAttente ? TEXTE_EXPORT_ATTENTE : '';
+    boutonExport.dataset.attente = exportEnAttente ? 'oui' : 'non';
+    if (etiquetteExport) etiquetteExport.textContent = exportEnAttente ? 'Exporter …' : 'Exporter';
     boutonExport.hidden = toutes.length === 0;
     majFiltres();
     if (toutes.length === 0) { remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, TEXTE_VIDE))); return; }
     if (visibles.length === 0) {
-      remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'sans-resultat' } }, h('p', {}, TEXTE_SANS_RESULTAT),
+      remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'sans-resultat' } }, h('p', { dataset: { role: 'texte-sans-resultat' } },
+          colonneFiltreeFournisseur(criteres, 'surcout') && !(surcouts instanceof Map) ? (surcouts === undefined ? TEXTE_SURCOUT_PAS_ENCORE_LU : 'Le surcoût n’est pas disponible pour l’instant.') : TEXTE_SANS_RESULTAT),
         criteresFournisseursActifs(criteres) ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-effacer' }, onclick: () => { criteres = { ...CRITERES_FOURNISSEURS_VIDES }; if (champRecherche) champRecherche.value = ''; dessinerZone(); } }, 'Tout effacer') : null));
       return;
     }
@@ -360,10 +392,13 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
 
   function dessinerPage(message) {
     compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
-    boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-fournisseurs' }, onclick: () => {
-      const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres), tri);
-      if (exporterLignes(visibles)) toast('Liste téléchargée');
-    } }, icone('download', { taille: 16 }), 'Exporter');
+    boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-fournisseurs' }, onclick: async () => {
+      // Idée 33 : l'export attend la lecture du surcoût si elle est en cours (le fichier porte les deux montants) ; en échec, les colonnes disent « pas disponible pour l'instant ».
+      if (surcouts === undefined) return; // gardé aussi ici : un clic ne part jamais pendant la lecture (le bouton est grisé)
+      if (!vivant) return;
+      const visibles = trierFournisseurs(filtrerFournisseurs(toutes, criteres, valeurSurcoutDe), tri, valeurSurcoutDe);
+      if (exporterLignes(visibles, { lues: surcouts instanceof Map, ligneDe: ligneSurcout, periodeMois: periodeAchats() })) toast('Liste téléchargée');
+    } }, icone('download', { taille: 16 }), etiquetteExport = h('span', {}, 'Exporter'));
     boutonFiltres = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: () => { void ouvrirFiltres(null); } });
     zonePastilles = h('div', { class: 'pastilles-actives' });
     avis = h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-lecture' }, hidden: !message }, message || '');
@@ -379,6 +414,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     vueFiche = h('section', { class: 'vue-fiche-fournisseur', 'aria-label': 'Fiche du fournisseur', hidden: true, dataset: { role: 'fiche-fournisseur' } });
     remplir(page, entete(compteur, [boutonExport, blocPlus()]), avis, cadre, barre, zone, vueFiche);
     dessinerZone();
+    lancerSurcouts(); // idée 33 : la liste est affichée ; le surcoût se lit maintenant, à part
     if (ficheVoulue !== null) void ouvrirFiche(ficheVoulue); // A67 : l'adresse demande une fiche (rechargement, lien) : elle s'ouvre dès que la liste est là
   }
 
@@ -395,11 +431,14 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     if (c && vivant) { criteres = c; dessinerZone(); }
   }
   /** Chaque en-tête : le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe de la colonne. */
-  const entetes = () => COLONNES.map((c) => h('th', { scope: 'col', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.tri ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
+  const entetes = () => COLONNES.map((c) => h('th', { scope: 'col', class: c.id === 'surcout' ? 'col-surcout' : '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.tri ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
     h('div', { class: 'entete-colonne' },
       h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => changerTri(triApresClicColonneFournisseur(tri, c.tri)) },
         c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
-      entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeFournisseur(criteres, c.id), auClic: (colonne) => { void ouvrirFiltres(colonne); } }))));
+      entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeFournisseur(criteres, c.id), auClic: (colonne) => { void ouvrirFiltres(colonne); } }),
+      // Idée 33 : l'ⓘ de la colonne dit en une phrase ce que veut dire le chiffre ; le sous-titre gris dit l'ordre des deux montants.
+      c.id === 'surcout' ? iconeInfo(TEXTE_INFO_COLONNE, c.libelle) : null),
+    c.id === 'surcout' ? h('span', { class: 'aide entete-sous', dataset: { role: 'surcout-sous-titre' } }, SOUS_TITRE_COLONNE) : null));
 
   // ---- A53 : la fiche d'un fournisseur, ouverte par un clic sur son nom. C'est LA fiche commune des Achats (achatscommun/fiche-fournisseur.js), branchée ici sur
   // ses propres lectures (achatscommun/fiche-fournisseur-donnees.js, par ./donnees.js). Trois cas : chargement, erreur (« Réessayer »), fiche introuvable.
@@ -511,6 +550,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   function fermerFiche({ sansFocus = false } = {}) {
     const id = ficheCle;
     ficheCle = null; corpsFiche = null;
+    ficheFournisseur.liberer(); // idée 33 : les graphiques de la fiche sont libérés, les lectures oubliées (la prochaine ouverture relit des chiffres neufs)
     page.classList.remove('fiche-ouverte');
     if (vueFiche) { vueFiche.hidden = true; vider(vueFiche); }
     if (sansFocus || id === null) return;
@@ -519,7 +559,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   }
 
   demarrer(false);
-  const arreter = () => { vivant = false; };
+  const arreter = () => { vivant = false; ficheFournisseur.liberer(); };
   arreter.page = page; // A67 : index.js sait si l'écran est encore monté…
   arreter.montrerFiche = montrerFiche; // …et lui passe l'adresse sans le redessiner
   return arreter;
