@@ -52,7 +52,7 @@ SUJET : le PDF d'un devis prend plusieurs secondes et on croit que l'outil a pla
 1. Mesure où passe le temps (démarrage du navigateur du serveur, mise en page, enregistrement, lien) avec des chiffres, chez Jérôme (functions/) ; ne modifie rien avant la mesure.
 2. Propose et code la correction la plus simple : d'abord une progression claire à l'écran (« fabrication en cours… » avec étapes), puis l'accélération si une cause nette ressort.
 3. Parité obligatoire : le même code existe dans functions-plateforme/ (voir CLAUDE.md, décision du 26/10/2026).
-Relecture Fable obligatoire (serveur). Captures de recette en format ordinateur et téléphone.
+Relecture Fable obligatoire (serveur). Captures de recette en format ordinateur (plus de version téléphone depuis le 01/12/2026).
 ```
 
 ## Ce qui reste dans la session principale (décisions de Jérôme)

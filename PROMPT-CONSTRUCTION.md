@@ -32,7 +32,7 @@ Avance dans cet ordre. À la fin de chaque étape, lance les tests déjà écrit
 4. **Coquille OS** : connexion Google (fenêtre surgissante sur ordinateur, redirection sur téléphone et en appli installée), contrôle des comptes autorisés, menu latéral repliable, thèmes sombre et clair, routage, détection de version, bandeau hors ligne, écran de connexion.
 5. **Module CRM** : données, fiche, Liste avec filtres et recherche, Kanban, Accueil avec objectifs, À faire et statistiques, Réglages, export CSV et rappel d'export.
 6. **Finitions** : célébrations, compteurs animés, états vides avec Charles, manifeste et icônes PWA générées à partir de la baguette, en têtes, `robots.txt`, `README.md`, `.github/workflows/firebase-hosting.yml`, `version.json` et `js/os/version.js` à `1.0.0`.
-7. **Recette complète** : tests C (parcours Playwright, formats 1440 × 900 et 390 × 844) et D. Corrige et relance jusqu'à ce que **100 % des tests passent**, sans désactiver ni affaiblir un test. Vérifie visuellement quelques captures d'écran (Accueil, Kanban, fiche, connexion, menu replié et élargi, thème clair, format téléphone) et corrige ce qui est laid, illisible ou qui déborde.
+7. **Recette complète** : tests C (parcours Playwright, format 1440 × 900 ; plus de format téléphone depuis le 01/12/2026) et D. Corrige et relance jusqu'à ce que **100 % des tests passent**, sans désactiver ni affaiblir un test. Vérifie visuellement quelques captures d'écran (Accueil, Kanban, fiche, connexion, menu replié et élargi, thème clair) et corrige ce qui est laid, illisible ou qui déborde.
 
 ## Définition de "terminé"
 

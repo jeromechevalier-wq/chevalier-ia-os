@@ -305,6 +305,10 @@ html[data-mode-test] .zone { box-shadow: inset 0 0 0 3px var(--attention); }
 .bandeau-ordinateur-fermer:hover { background: var(--survol); }
 html.avec-bandeau-ordinateur body { padding-top: var(--h-bandeau-ordinateur); }
 html.avec-bandeau-ordinateur .menu { top: var(--h-bandeau-ordinateur); }
+/* Barres collantes (position: sticky ; top: 0) : elles s'arrêtent sous le bandeau au défilement (liste tenue à jour : git grep -n "sticky" -- css). */
+html.avec-bandeau-ordinateur :is(.barre-outils, .barre-devis, .af-haut, .af-focus-haut, .tableau th, .barre-haut) { top: var(--h-bandeau-ordinateur); }
+html.avec-bandeau-ordinateur .examiner-pdf { top: calc(var(--h-bandeau-ordinateur) + var(--esp-4)); }
+html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - var(--h-bandeau-ordinateur)); }
 .menu-compte { position: relative; display: flex; align-items: center; gap: var(--esp-4); width: 100%; padding: var(--esp-2); min-height: var(--h-menu-compte); white-space: nowrap; border: 0; border-radius: var(--rayon); background: transparent; color: var(--texte); cursor: pointer; text-align: left; font: inherit; }
 .menu-compte { -webkit-tap-highlight-color: transparent; }
 .menu-compte:hover, .menu-compte[aria-expanded='true'] { background: var(--survol); }

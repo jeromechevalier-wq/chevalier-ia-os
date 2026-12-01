@@ -64,7 +64,7 @@ Voir `docs/acceleration-tests-mesures.md`, section « Instabilités ». Sur GitH
 
 ## Pièges connus (journée du 23/10/2026)
 - **Caduc depuis le 01/12/2026 (pas de version téléphone, plus de projet `telephone`)** : ~~tout nouveau test d'écran se lance aussi en format téléphone (`--project=telephone`) avant la PR~~ (quatre tests l'avaient fait rougir le 23/10).
-- **Caduc depuis le 01/12/2026 (pas de version téléphone, plus de projet `telephone`)** : ~~`npm run test:module <nom> -- --project=telephone` ignore l'option~~ : `tests/lancer-module.js` ne lit que le nom et lance toujours le format ordinateur (`--project=ordinateur`). Pour le format téléphone, depuis `tests/` : `node lancer-tout.js --e2e e2e/<fichier>.spec.js --project=telephone` (tout ce qui suit `--e2e` est passé tel quel à Playwright, avec les mêmes émulateurs ; `TESTS_DECALAGE` s'applique pareil).
+- **Caduc depuis le 01/12/2026 (pas de version téléphone, plus de projet `telephone`)** : ~~`npm run test:module <nom> -- --project=telephone` ignore l'option~~ : `tests/lancer-module.js` ne lit que le nom et lance toujours le format ordinateur (`--project=ordinateur`). ~~Pour le format téléphone, depuis `tests/` : `node lancer-tout.js --e2e e2e/<fichier>.spec.js --project=telephone`~~ (le projet `telephone` n'existe plus). Tout ce qui suit `--e2e` reste passé tel quel à Playwright, avec les mêmes émulateurs ; `TESTS_DECALAGE` s'applique pareil.
 - Un test qui ouvre le tiroir du menu (fenêtre étroite d'ordinateur) doit le refermer (Échap) avant de cliquer ailleurs : le voile intercepte les clics.
 - `.panneau-activite` est en `display: contents` sous 1024 px : on ne peut pas le photographier dans une fenêtre étroite (utiliser `.fiche-grille`).
 - Après « Détacher » sur une fiche projet, le panneau est recréé et l'onglet G-Drive se referme : le rouvrir avant de mesurer.
@@ -75,7 +75,7 @@ Voir `docs/acceleration-tests-mesures.md`, section « Instabilités ». Sur GitH
 
 ## Pièges connus (05/11/2026)
 - **Un fichier `tests/*.test.js` absent des listes de `tests/package.json` ne tourne JAMAIS sur GitHub** (les listes `test:logique`, `test:fonctions`, etc. sont explicites) : `mode-test-numerotation.test.js`, créé par la PR 522, n'a tourné qu'à partir de la PR 525 qui l'a ajouté à `test:fonctions`. Toute PR qui crée un test vérifie qu'il est listé (le `grep` dans `tests/package.json` fait partie de la relecture).
-- **C21 de `tests/e2e/parcours.spec.js` (l.857-912) est instable en format téléphone sous charge** : « Tests de nuit » 104 (05/11) rouge au 1er essai, vert au 2e ; relancer une fois avant de conclure.
+- **Caduc (01/12/2026, plus de format téléphone)** : ~~C21 de `tests/e2e/parcours.spec.js` (l.857-912) est instable en format téléphone sous charge~~ : « Tests de nuit » 104 (05/11) rouge au 1er essai, vert au 2e ; relancer une fois avant de conclure.
 - Voie « Docs » : une PR qui touche `js/os/version.js` ou `tests/statique.test.js` n'est plus une PR « docs seules » : c'est le palier Rapide qui tourne (3 à 4 minutes).
 
 ## Voie « Docs » et étiquette `tests-complets` (31/10/2026)
