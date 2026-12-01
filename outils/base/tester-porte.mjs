@@ -65,6 +65,7 @@ try {
   // PR A6 : le service des Achats (route /action de la porte, et voies d'assistant appelées directement, comme le serveur MCP).
   let comptesAssistant = ['lea@exemple.fr'];
   // PR A41 : la case « fournisseur d'essai » est réservée au compte de Jérôme (ici, l'adresse inventée jerome@exemple.fr).
+  const comptesRefuses = new Set(); // NG-P4 : un compte que la maison n'autorise pas (lecteur refusé)
   const achats = ab.creerServiceAchatsBase({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, estCompteAutorise: async (e) => comptesAssistant.includes(e), comptesEssai: ['jerome@exemple.fr'] });
   // PR A1 : un gestionnaire neuf relit le catalogue (la bascule fermer_voie_n8n est vue tout de suite, sans attendre 5 minutes).
   const fabriquerGestionnaire = () => pb.creerGestionnaireBasePorte({
@@ -72,7 +73,7 @@ try {
     lireConfiguration: configuration,
     lireCleN8n: async () => cleN8n,
     verifierJeton: async (j) => ({ email: `${j}@exemple.fr`, email_verified: true, role: 'authenticated', espace_base: espace }),
-    estCompteAutorise: async () => true,
+    estCompteAutorise: async (e) => !comptesRefuses.has(e),
     ouvrirConnexion: ouvrir,
     stockage: {},
     originesParDefaut: () => [],
@@ -806,6 +807,93 @@ try {
     assert.equal(admin('select count(*) from public.decisions_hausses'), avant, 'rien n’est écrit');
     await propre();
   });
+  // ———————————————— 048 (négociation des hausses) : noter le résultat d'une négociation (une personne seulement), lire les 4 vues par la porte
+  let ng = null; // la décision « À négocier » (insérée par l'administrateur : aucune hausse réelle dans ce jeu d'essai) et le résultat noté par l'écran
+  await verifier('NG-P1 écran : les 4 vues de 048 se lisent par la porte (colonnes nommées) ; la table resultats_decisions jamais en direct', async () => {
+    for (const [vue, colonnes] of [['v_negociations', 'decision_id,etat,prix_avant,en_jeu_an'], ['v_negociations_totaux', 'total,nb_a_negocier,economies_an'], ['v_negociations_a_traiter', 'decision_id,en_retard'],
+      ['v_resultats_decisions', 'id,decision_id,resultat,prix_obtenu,archive_le']]) {
+      const r = await appel('GET', `/rest/v1/${vue}?select=${colonnes}&order=${colonnes.split(',')[0]}`, NAV('lea'));
+      assert.equal(r.statut, 200, `${vue} : ${JSON.stringify(r.json)}`);
+      assert.ok(Array.isArray(r.json), vue);
+    }
+    assert.notEqual((await appel('GET', '/rest/v1/resultats_decisions?select=id&order=id', NAV('lea'))).statut, 200);
+    await propre();
+  });
+  await verifier('NG-P2 écran : noter « obtenu 90 » sur une décision À négocier à 100 € → 200 + resultat_id, prix avant copiés, lea et ecran ; 100 € refusé 409 ; décision inconnue 404 ; clé en trop 400', async () => {
+    const x = psql('plan', ['-t', '-A', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', "select pg_temp.entrer('esp-a', 'lea@exemple.fr')",
+      '-c', "select set_config('app.hausse_par_fonction', 'oui', false)",
+      '-c', `insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, decide_par) values ('${a1.art}', 'a_negocier', 100, '2026-11-20', 'lea@exemple.fr') returning id`]);
+    if (x.status) throw new Error(x.stderr);
+    const decision = x.stdout.trim().split('\n').at(-1);
+    assert.match(decision, /^[0-9a-f-]{36}$/);
+    const vue = await appel('GET', `/rest/v1/v_negociations?select=decision_id,etat,prix_avant,fournisseur&decision_id=eq.${decision}&order=decision_id`, NAV('lea'));
+    assert.deepEqual([vue.statut, vue.json.map((l) => [l.etat, l.prix_avant])], [200, [['a_negocier', 100]]], JSON.stringify(vue.json));
+    const pas = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: decision, resultat: 'obtenu', prix_obtenu: 100 });
+    assert.deepEqual([pas.statut, pas.json.code], [409, 'prix_pas_plus_bas'], JSON.stringify(pas.json));
+    const inconnue = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: '00000000-0000-4000-8000-0000000000aa', resultat: 'refuse' });
+    assert.deepEqual([inconnue.statut, inconnue.json.code], [404, 'decision_introuvable'], JSON.stringify(inconnue.json));
+    const trop = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: decision, resultat: 'refuse', p_qui: 'pirate@exemple.fr' });
+    assert.deepEqual([trop.statut, trop.json.code], [400, 'demande_invalide'], JSON.stringify(trop.json));
+    assert.equal(admin(`select count(*) from public.resultats_decisions where decision_id = '${decision}'`), '0', 'rien d’écrit par les refus');
+    const r = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: decision, resultat: 'obtenu', prix_obtenu: 90, note: 'Accord par téléphone' });
+    assert.equal(r.statut, 200, JSON.stringify(r.json));
+    assert.match(r.json.resultat_id, /^[0-9a-f-]{36}$/);
+    assert.equal(admin(`select resultat || '|' || prix_obtenu::text || '|' || prix_avant::text || '|' || saisi_par || '|' || par_ou from public.resultats_decisions where id = '${r.json.resultat_id}'`), 'obtenu|90|100|lea@exemple.fr|ecran');
+    const apres = await appel('GET', `/rest/v1/v_negociations?select=etat,prix_obtenu,note&decision_id=eq.${decision}&order=decision_id`, NAV('lea'));
+    assert.deepEqual(apres.json, [{ etat: 'negociee', prix_obtenu: 90, note: 'Accord par téléphone' }], JSON.stringify(apres.json));
+    ng = { decision, resultat: r.json.resultat_id };
+    await propre();
+  });
+  await verifier('NG-P3 n8n : /action/noter_resultat_decision 403 personne_obligatoire avant la base, /rpc 403, rien n’est écrit', async () => {
+    const avant = admin('select count(*) from public.resultats_decisions');
+    const n = await appel('POST', '/action/noter_resultat_decision', N, { decision_id: ng.decision, resultat: 'refuse' });
+    assert.deepEqual([n.statut, n.json.code], [403, 'personne_obligatoire'], JSON.stringify(n.json));
+    assert.equal((await appel('POST', '/rest/v1/rpc/noter_resultat_decision', N, { p_decision_id: ng.decision, p_resultat: 'refuse', p_qui: 'n8n' })).statut, 403);
+    assert.equal(admin('select count(*) from public.resultats_decisions'), avant, 'rien n’est écrit');
+    await propre();
+  });
+  await verifier('NG-P4 lecteur de l’espace refusé : un compte que la maison n’autorise pas ne lit aucune vue de 048 et ne note rien (403 acces_refuse, rien d’écrit) ; une personne autorisée d’un AUTRE espace : vues vides, noter → 404', async () => {
+    const avant = admin('select count(*) from public.resultats_decisions');
+    comptesRefuses.add('refuse@exemple.fr');
+    try {
+      for (const vue of ['v_negociations', 'v_negociations_a_traiter', 'v_negociations_totaux', 'v_resultats_decisions']) {
+        const r = await appel('GET', `/rest/v1/${vue}?select=*&limit=1`, NAV('refuse'));
+        assert.deepEqual([r.statut, r.json?.code], [403, 'acces_refuse'], vue);
+      }
+      const n = await appel('POST', '/action/noter_resultat_decision', NAV('refuse'), { decision_id: ng.decision, resultat: 'refuse' });
+      assert.deepEqual([n.statut, n.json.code], [403, 'acces_refuse'], JSON.stringify(n.json));
+    } finally { comptesRefuses.delete('refuse@exemple.fr'); }
+    assert.equal(admin('select count(*) from public.resultats_decisions'), avant, 'rien n’est écrit');
+    espace = 'esp-b';
+    try {
+      for (const vue of ['v_negociations', 'v_resultats_decisions']) {
+        const r = await appel('GET', `/rest/v1/${vue}?select=decision_id&decision_id=eq.${ng.decision}&order=decision_id`, NAV('lea'));
+        assert.deepEqual([r.statut, r.json], [200, []], vue);
+      }
+      const n = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: ng.decision, resultat: 'refuse' });
+      assert.deepEqual([n.statut, n.json.code], [404, 'decision_introuvable'], JSON.stringify(n.json));
+    } finally { espace = 'esp-a'; }
+    await propre();
+  });
+  await verifier('NG-P6 une note avec un caractère nul (\\u0000) : 400 demande_invalide à la porte (jamais une erreur de la base), rien d’écrit ; une note normale passe la même validation', async () => {
+    const avant = admin('select count(*) from public.resultats_decisions');
+    for (const note of ['a\u0000b', '\u0000']) {
+      const n = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: ng.decision, resultat: 'refuse', note });
+      assert.deepEqual([n.statut, n.json.code], [400, 'demande_invalide'], JSON.stringify(n.json));
+    }
+    assert.equal(admin('select count(*) from public.resultats_decisions'), avant, 'rien n’est écrit');
+    await propre();
+  });
+  await verifier('NG-P5 assistant Claude : un nouveau résultat (refusé) → par_ou = assistant:claude, qui = l’e-mail de la connexion ; l’ancien résultat est archivé, rien n’est effacé ; ChatGPT refusé si compte inconnu', async () => {
+    assert.deepEqual(await achats.executer({ voie: 'assistant_claude', email: 'Lea@Exemple.fr' }, { action: 'noter_resultat_decision', decision_id: ng.decision, resultat: 'refuse', note: 'Finalement non' }),
+      { ok: true, resultat_id: admin(`select id from public.resultats_decisions where decision_id = '${ng.decision}' and archive_le is null`) });
+    assert.equal(admin(`select resultat || '|' || saisi_par || '|' || par_ou || '|' || remplace_id from public.resultats_decisions where decision_id = '${ng.decision}' and archive_le is null`),
+      `refuse|lea@exemple.fr|assistant:claude|${ng.resultat}`);
+    assert.equal(admin(`select count(*) from public.resultats_decisions where decision_id = '${ng.decision}'`), '2', 'l’ancien reste dans l’historique');
+    assert.equal(admin(`select (archive_le is not null)::text from public.resultats_decisions where id = '${ng.resultat}'`), 'true');
+    await assert.rejects(achats.executer({ voie: 'assistant_chatgpt', email: 'inconnu@exemple.fr' }, { action: 'noter_resultat_decision', decision_id: ng.decision, resultat: 'refuse' }), { statut: 403 });
+    await propre();
+  });
   // ———————————————— 044 (plan C8) : la période des Achats (écran seulement), les cartes et le réglage se lisent par la porte
   await verifier('PE-R1 écran : v_reglages_achats (24 sans réglage), v_hausses_cartes et v_hausses_a_traiter se lisent par la porte ; la table reglages_achats jamais en direct', async () => {
     const g = await appel('GET', '/rest/v1/v_reglages_achats?select=periode_mois&order=periode_mois', NAV('lea'));
@@ -874,7 +962,8 @@ try {
       ['defaire_groupe', { article_reference_id: refV5, article_fournisseur_ids: [a1.art] }],
       ['marquer_sans_equivalent', { article_fournisseur_id: a1.art }], // + A75
       ['oublier_refus_suggestion', { article_fournisseur_id: a1.art, article_reference_id: refV5 }], // + 040
-      ['decider_hausse', { article_fournisseur_id: a1.art, decision: 'acceptee', date_prix_dernier: '2026-11-20', prix_dernier: 1 }]]) { // + 043
+      ['decider_hausse', { article_fournisseur_id: a1.art, decision: 'acceptee', date_prix_dernier: '2026-11-20', prix_dernier: 1 }], // + 043
+      ['noter_resultat_decision', { decision_id: ng.decision, resultat: 'refuse' }]]) { // + 048
       const r = await appel('POST', `/action/${action}`, N, corps);
       assert.deepEqual([r.statut, r.json.code], [403, 'personne_obligatoire'], action);
     }

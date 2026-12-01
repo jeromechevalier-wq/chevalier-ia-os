@@ -20,6 +20,7 @@
 --        044-revenir passe ; 046-revenir refuse sans 044 ; puis 044 et 046 rejouées : tout revient (même texte qu'au départ).
 \ir aides.inc
 \ir ../scripts/049-revenir.sql
+\ir ../scripts/048-revenir.sql
 \ir ../scripts/047-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '120s';

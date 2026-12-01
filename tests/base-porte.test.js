@@ -340,6 +340,8 @@ describe('3 ce que chaque voie peut faire', () => {
     assert.ok(RPC_INTERDITES_N8N.includes('marquer_sans_equivalent'), 'A75 : « Sans équivalent » est un geste de personne, jamais n8n');
     assert.ok(RPC_INTERDITES_N8N.includes('decider_hausse'), '043 : décider d’une hausse est un geste de personne, jamais n8n');
     assert.ok(RPC_INTERDITES_N8N.includes('regler_periode_achats'), '044 : la période des Achats se règle depuis l’écran, jamais par n8n');
+    assert.ok(RPC_INTERDITES_N8N.includes('noter_resultat_decision'), '048 : noter le résultat d’une négociation est un geste de personne, jamais n8n');
+    assert.ok(!LECTURES_NAVIGATEUR.includes('resultats_decisions') && !LECTURES_ASSISTANT.includes('resultats_decisions'), '048 : la table des résultats, jamais lue en direct');
   });
   test('3.1c chaque table de la liste blanche est bien lue par un écran (nom écrit entre guillemets dans js/modules/achats… ou tableauachats)', async () => {
     const { readdirSync } = await import('node:fs');

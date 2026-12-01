@@ -59,6 +59,8 @@ const FONCTIONS = [
   // 043 (idée 13) : décider d'une hausse (rend l'identifiant de la décision).
   { nom: 'decider_hausse', ensemble: false, composite: false, vide: false, noms: ['p_article_fournisseur_id', 'p_decision', 'p_date_prix_vu', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'date', 'numeric', 'text', 'uuid'] },
   { nom: 'regler_periode_achats', ensemble: false, composite: false, vide: false, noms: ['p_mois', 'p_qui', 'p_qui_id'], modes: [], types: ['integer', 'text', 'uuid'] }, // 044
+  // 048 : noter le résultat d'une négociation (rend l'identifiant du résultat).
+  { nom: 'noter_resultat_decision', ensemble: false, composite: false, vide: false, noms: ['p_decision_id', 'p_resultat', 'p_prix_obtenu', 'p_date_fin', 'p_note', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'numeric', 'date', 'text', 'text', 'uuid'] },
   // A43 b (029) : défaire tout un groupe.
   { nom: 'defaire_groupe', ensemble: false, composite: false, vide: true, noms: ['p_article_reference_id', 'p_article_fournisseur_ids', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid[]', 'text', 'uuid'] },
   // A48 et A49 (028).
@@ -240,7 +242,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion',
-      'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'regler_periode_achats'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 044 : PE-P1 à PE-P5)');
+      'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'noter_resultat_decision', 'regler_periode_achats'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 048 : NG-P1 à NG-P5 ; 044 : PE-P1 à PE-P5)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -1429,6 +1431,84 @@ describe('043 (idée 13) : décider d’une hausse par la porte (écran, assista
     assert.ok(!LECTURES_ASSISTANT.includes('v_hausses_a_traiter'));
     assert.ok(!LECTURES_ASSISTANT.includes('decisions_hausses') && !LECTURES_NAVIGATEUR.includes('decisions_hausses'), 'la table elle-même : jamais lue en direct');
     assert.ok(FONCTIONS_ACHATSBASE.includes('decider_hausse'));
+  });
+});
+
+describe('048 : noter le résultat d’une négociation par la porte (écran, assistant ; jamais n8n)', () => {
+  const DEC = '00000000-0000-4000-8000-0000000000e1';
+  const RES = '00000000-0000-4000-8000-0000000000e2';
+  const base = () => fausseBase((sql) => (/ as valeur$/.test(sql) ? { rows: [{ valeur: RES }] } : { rows: [] }));
+  const OBTENU = { decision_id: DEC, resultat: 'obtenu', prix_obtenu: 95, date_fin: '2027-03-31', note: 'Valable pour 10 palettes par commande' };
+  const appelDe = (b) => b.journal.find((j) => j.sql.includes('"noter_resultat_decision"'));
+
+  test('NG-P1 l’écran note : noter_resultat_decision(décision, résultat, prix, date de fin, note, qui = e-mail vérifié), par où = ecran, rôle porte ; rend resultat_id', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', '/action/noter_resultat_decision', { entetes: NAV, corps: OBTENU });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true, resultat_id: RES });
+    assert.equal(p.base.sqls()[1], 'set local role porte');
+    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+    const a = appelDe(p.base);
+    assert.match(a.sql, /"p_prix_obtenu" => \$3::numeric/);
+    assert.match(a.sql, /"p_date_fin" => \$4::date/);
+    assert.deepEqual(a.valeurs, [DEC, 'obtenu', 95, '2027-03-31', 'Valable pour 10 palettes par commande', 'lea@exemple.fr']);
+    // Refusé : prix, date et note absents → null (la base refuse un prix ou une date sur un refus).
+    const q = monter({ base: base() });
+    const r2 = await appeler(q, 'POST', '/action/noter_resultat_decision', { entetes: NAV, corps: { decision_id: DEC, resultat: 'refuse' } });
+    assert.equal(r2.statut, 200, r2.corps);
+    assert.deepEqual(appelDe(q.base).valeurs, [DEC, 'refuse', null, null, null, 'lea@exemple.fr']);
+  });
+
+  test('NG-P2 mal formé : refusé 400 AVANT la base (résultat hors liste, prix illisible, date impossible, note trop longue, clé en trop)', async () => {
+    const mauvais = [
+      { ...OBTENU, resultat: 'avoir' }, { ...OBTENU, resultat: 'Obtenu' }, { ...OBTENU, resultat: null },
+      { ...OBTENU, prix_obtenu: 0 }, { ...OBTENU, prix_obtenu: -1 }, { ...OBTENU, prix_obtenu: '95' }, { ...OBTENU, prix_obtenu: Number.NaN }, { ...OBTENU, prix_obtenu: 1e10 },
+      { ...OBTENU, date_fin: '2027-02-31' }, { ...OBTENU, date_fin: '31/03/2027' }, { ...OBTENU, note: 'x'.repeat(20_001) }, { ...OBTENU, note: 12 },
+      { ...OBTENU, decision_id: 'pas-un-uuid' }, { ...OBTENU, qui: 'pirate@exemple.test' }, { ...OBTENU, prix_avant: 100 },
+      (({ decision_id, ...x }) => x)(OBTENU), (({ resultat, ...x }) => x)(OBTENU),
+    ];
+    for (const corps of mauvais) {
+      const p = monter();
+      const r = await appeler(p, 'POST', '/action/noter_resultat_decision', { entetes: NAV, corps });
+      assert.equal(r.statut, 400, JSON.stringify(corps).slice(0, 120));
+      assert.equal(p.base.ouvertures.n, 0);
+    }
+    // La note de 20 000 caractères passe (le plafond est compris).
+    const p = monter({ base: base() });
+    assert.equal((await appeler(p, 'POST', '/action/noter_resultat_decision', { entetes: NAV, corps: { ...OBTENU, note: 'x'.repeat(20_000) } })).statut, 200);
+  });
+
+  test('NG-P3 n8n : refusé 403 (personne_obligatoire) avant la base, par /action comme par /rpc', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', '/action/noter_resultat_decision', { entetes: N8N, corps: OBTENU });
+    assert.deepEqual([r.statut, r.json().code], [403, 'personne_obligatoire']);
+    assert.equal(p.base.ouvertures.n, 0);
+    assert.ok(RPC_INTERDITES_N8N.includes('noter_resultat_decision'));
+    const q = monter();
+    assert.equal((await appeler(q, 'POST', '/rest/v1/rpc/noter_resultat_decision', { entetes: N8N, corps: {} })).statut, 403);
+    assert.equal(q.base.ouvertures.n, 0);
+  });
+
+  test('NG-P4 les refus de la base ont des phrases claires (C7 : propres à l’action), jamais le texte interne', () => {
+    const attendus = { decision_introuvable: 404, decision_changee: 409, pas_a_negocier: 409, resultat_inconnu: 400, prix_manquant: 400, prix_pas_plus_bas: 409,
+      date_fin_passee: 409, prix_inutile: 400 };
+    for (const [code, statut] of Object.entries(attendus)) {
+      const e = traduireErreurAchats(erreurPg(code), 'noter_resultat_decision');
+      assert.deepEqual([e.statut, e.code], [statut, code], code);
+      assert.ok(e.message.length > 10 && !/secrète|pg/.test(e.message), code);
+    }
+    assert.equal(traduireErreurAchats(erreurPg('decision_changee'), 'noter_resultat_decision').message,
+      'La décision a changé depuis l’affichage (une nouvelle décision a été prise) : recharge la page.');
+    // Les codes de 048 ne sont pas dans la carte commune : une autre action ne les traduit pas.
+    assert.equal(traduireErreurAchats(erreurPg('decision_changee'), 'decider_hausse').code, 'refus_base');
+  });
+
+  test('NG-P5 les lectures : les 4 vues de 048 à l’écran ; v_negociations et v_negociations_totaux pour l’assistant ; la table jamais en direct', () => {
+    for (const v of ['v_negociations', 'v_negociations_a_traiter', 'v_negociations_totaux', 'v_resultats_decisions']) assert.ok(LECTURES_NAVIGATEUR.includes(v), v);
+    for (const v of ['v_negociations', 'v_negociations_totaux']) assert.ok(LECTURES_ASSISTANT.includes(v), v);
+    for (const v of ['v_negociations_a_traiter', 'v_resultats_decisions']) assert.ok(!LECTURES_ASSISTANT.includes(v), v);
+    assert.ok(!LECTURES_ASSISTANT.includes('resultats_decisions') && !LECTURES_NAVIGATEUR.includes('resultats_decisions'), 'la table elle-même : jamais lue en direct');
+    assert.ok(FONCTIONS_ACHATSBASE.includes('noter_resultat_decision'));
   });
 });
 

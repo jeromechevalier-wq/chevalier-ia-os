@@ -1,0 +1,67 @@
+// Code partagé des modules Achats (négociation des hausses, partie 1, 01/12/2026) : les MOTS des négociations, écrits une seule fois pour l'écran (PR B) et
+// pour l'assistant (functions/src/base/assistant-achats.js, par la copie functions/partage/achats-negociations.js de scripts/preparer-fonctions.js).
+// Fichier PUR : aucun import, aucun réseau, aucun écran (règle de la copie : la liste des imports permis est vide). Testé par tests/achatscommun-negociations.test.js.
+// Contenu : les libellés des états (vocabulaire décidé par Jérôme : « À négocier », « Négociée », « Terminée », « Refusée ») et les textes des données
+// manquantes (règle du 01/12/2026 : jamais une case vide ni une ligne cachée, on dit pourquoi). Les montants absents du surcoût gardent les raisons de
+// calcul-surcout.js (mêmes mots que Prix et hausses) : ce fichier les importe (seul import permis, voir scripts/preparer-fonctions.js), il ne les recopie pas.
+import { RAISONS_SURCOUT } from './calcul-surcout.js';
+
+/** Les états d'une négociation (colonne `etat` de v_negociations, migration 048), dans l'ordre de l'écran. */
+export const ETATS_NEGOCIATION = Object.freeze(['a_negocier', 'negociee', 'terminee', 'refusee']);
+/** Les états « en cours » (filtre de départ de l'écran et de l'assistant). */
+export const ETATS_EN_COURS = Object.freeze(['a_negocier', 'negociee']);
+export const LIBELLES_ETAT = Object.freeze({ a_negocier: 'À négocier', negociee: 'Négociée', terminee: 'Terminée', refusee: 'Refusée' });
+/** Les résultats qu'une personne peut noter (liste fermée de la base, liste_resultats_decision()). */
+export const RESULTATS = Object.freeze(['obtenu', 'refuse']);
+export const LIBELLES_RESULTAT = Object.freeze({ obtenu: 'J’ai obtenu un prix', refuse: 'Refusé' });
+/** Une négociation « À négocier » depuis plus de ce nombre de jours est en retard (même seuil que la base). */
+export const JOURS_RETARD = 14;
+
+/** Les textes des données manquantes (une phrase courte, sans prénom). */
+export const TEXTES_MANQUANTS = Object.freeze({
+  pasEncoreDeResultat: 'pas encore de résultat',
+  termineeSansResultat: 'terminée sans résultat',
+  enRetard: `plus de ${JOURS_RETARD} jours sans résultat`,
+  economiesSansAchat: 'pas d’achat sur la période : pas assez de données pour le calculer',
+  economiesSansPrixMoyen: 'pas assez de données pour le calculer (prix moyen inconnu)',
+  economiesMoyenZero: '0 € (le prix obtenu n’est pas plus bas que le prix moyen d’avant)',
+  moisInconnus: 'pas assez de données pour le calculer (aucun groupe d’articles comparé pour l’instant)',
+  // Le surcoût d'une ligne « à négocier » ou « refusée » qui n'en a pas (règle du 01/12/2026 : jamais un montant vide sans raison).
+  nonRapproche: 'pas assez de données pour le calculer (article pas rapproché d’un article de référence : rien à comparer)',
+  decisionRemplacee: 'décision remplacée : le surcoût n’est plus compté',
+});
+
+/** Le libellé d'un état (texte de la base sinon, jamais une case vide). */
+export const libelleEtat = (etat) => LIBELLES_ETAT[etat] ?? (etat ? String(etat) : '');
+
+const nombre = (v) => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+const jourMois = (iso) => (typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : null);
+
+/**
+ * Pourquoi « En jeu sur un an » manque (ou vaut 0) pour une ligne de v_negociations : un texte, ou null si les deux montants sont là.
+ * `moyen` : vrai pour le montant au prix moyen. Une négociation terminée n'est plus comptée ; une négociée sans économies dit pourquoi ;
+ * pour le surcoût (à négocier, refusée) sans montant : une décision remplacée le dit, un article pas rapproché le dit, sinon les raisons de calcul-surcout.js
+ * (mêmes mots que Prix et hausses : C1, C3, C4).
+ */
+export function raisonEnJeu(ligne, moyen = false) {
+  if (!ligne || typeof ligne !== 'object') return null;
+  const montant = nombre(moyen ? ligne.en_jeu_an_moyen : ligne.en_jeu_an);
+  if (ligne.etat === 'terminee') {
+    if (ligne.terminee_sans_resultat === true) return TEXTES_MANQUANTS.termineeSansResultat;
+    const fin = jourMois(ligne.fin_le);
+    return fin ? `plus comptées depuis le ${fin}` : 'plus comptées';
+  }
+  if (ligne.etat === 'a_negocier' || ligne.etat === 'refusee') {
+    if (montant !== null) return null;
+    if (ligne.etat === 'refusee' && ligne.decision_archivee_le) return TEXTES_MANQUANTS.decisionRemplacee;
+    if (!ligne.reference_decision_id) return TEXTES_MANQUANTS.nonRapproche;
+    if (!moyen) return RAISONS_SURCOUT.C1.texte;
+    return nombre(ligne.prix_moyen_avant) === null ? RAISONS_SURCOUT.C4.texte : RAISONS_SURCOUT.C3.texte;
+  }
+  if (ligne.etat !== 'negociee') return null;
+  if (nombre(ligne.mois_couverts) === null) return TEXTES_MANQUANTS.moisInconnus;
+  if (!(nombre(ligne.quantite_periode) > 0)) return TEXTES_MANQUANTS.economiesSansAchat;
+  if (moyen && nombre(ligne.prix_moyen_avant) === null) return TEXTES_MANQUANTS.economiesSansPrixMoyen;
+  if (moyen && montant === 0) return TEXTES_MANQUANTS.economiesMoyenZero;
+  return montant === null ? TEXTES_MANQUANTS.economiesSansAchat : null;
+}
