@@ -30,6 +30,7 @@
 --         (délai de la porte : 10 s) ; la CTE couverture exécutée une fois par lecture.
 \ir aides.inc
 \ir ../scripts/049-revenir.sql
+\ir ../scripts/048-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '120s';
 

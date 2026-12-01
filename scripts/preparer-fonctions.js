@@ -163,8 +163,10 @@ function importsDuFichier(texte) {
 // Idée 33 (01/12/2026) : surcout-fournisseurs.js (surcoût par fournisseur et mois par mois, outil surcout_fournisseurs_achat) n'importe que calcul-surcout.js et ses
 // deux voisins ; son import de ./calcul-surcout.js est réécrit vers ./achats-calcul-surcout.js.
 const COPIES_COMMUN = [['calcul-surcout.js', 'achats-calcul-surcout.js'], ['formats-prix.js', 'achats-formats-prix.js'], ['ecarts.js', 'achats-ecarts.js'],
-  ['surcout-fournisseurs.js', 'achats-surcout-fournisseurs.js']];
-const IMPORTS_PERMIS_COMMUN = { 'calcul-surcout.js': ['./ecarts.js', './formats-prix.js'], 'surcout-fournisseurs.js': ['./calcul-surcout.js', './ecarts.js', './formats-prix.js'] };
+  ['surcout-fournisseurs.js', 'achats-surcout-fournisseurs.js'],
+  ['negociations.js', 'achats-negociations.js']]; // 048 : les mots des négociations pour l'assistant (n'importe que calcul-surcout.js, pour les raisons du surcoût)
+const IMPORTS_PERMIS_COMMUN = { 'calcul-surcout.js': ['./ecarts.js', './formats-prix.js'], 'surcout-fournisseurs.js': ['./calcul-surcout.js', './ecarts.js', './formats-prix.js'],
+  'negociations.js': ['./calcul-surcout.js'] };
 for (const [source, copie] of COPIES_COMMUN) {
   const texte = readFileSync(join(dossierCommun, source), 'utf8');
   // Tous les imports (une ou plusieurs lignes, export … from, import()) : calcul-surcout.js n'importe que ses deux voisins, surcout-fournisseurs.js ces trois-là, les deux autres rien.
@@ -173,7 +175,7 @@ for (const [source, copie] of COPIES_COMMUN) {
   writeFileSync(join(destination, copie), texte.replaceAll("from './formats-prix.js'", "from './achats-formats-prix.js'").replaceAll("from './ecarts.js'", "from './achats-ecarts.js'")
     .replaceAll("from './calcul-surcout.js'", "from './achats-calcul-surcout.js'"));
 }
-console.log('functions/partage/achats-calcul-surcout.js, achats-formats-prix.js, achats-ecarts.js et achats-surcout-fournisseurs.js mis à jour (copies de js/modules/achatscommun/, imports réécrits)');
+console.log('functions/partage/achats-calcul-surcout.js, achats-formats-prix.js, achats-ecarts.js, achats-surcout-fournisseurs.js et achats-negociations.js mis à jour (copies de js/modules/achatscommun/, imports réécrits)');
 
 // Le même serveur tourne aussi sur la plateforme clients (projet chevalier-ia-app, codebase « plateforme ») : on y copie le code du serveur tel quel, à côté de ses fonctions.
 // Le déploiement n'envoie que le dossier functions-plateforme/ ; les imports relatifs (../../partage/…) restent valables dans la copie. Dossier ignoré par git.

@@ -17,7 +17,8 @@
 //     A32 du 29/11/2026 : changer le chantier d'une facture déjà reliée, sans la rouvrir, porte seulement : n8n ne le fait pas ;
 //     A43 b du 29/11/2026 : défaire tout un groupe d'articles en un geste ;
 //     A57 du 29/11/2026 : revenir en arrière juste après le refus d'une suggestion ; 040 du 30/11/2026 : « Oublier ce refus » ;
-//     043 du 30/11/2026 (idée 13) : décider d'une hausse de prix, Acceptée ou À négocier ; « Changer de fournisseur » retiré le 30/11/2026) ;
+//     043 du 30/11/2026 (idée 13) : décider d'une hausse de prix, Acceptée ou À négocier ; « Changer de fournisseur » retiré le 30/11/2026 ;
+//     048 du 01/12/2026 (négociation des hausses, partie 1) : noter le résultat d'une négociation, Obtenu (nouveau prix, date de fin facultative) ou Refusé) ;
 //     une action « personne » (IBAN, décisions sur une facture, rapprochements) est refusée à n8n AVANT la base (décision de Jérôme du 29/11/2026 :
 //     n8n n'accepte ni ne refuse une facture) ;
 //  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères, nombre, date, alertes…) AVANT d'ouvrir la base ;
@@ -386,6 +387,14 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ article_fournisseur_id: 'uuid', decision: 'decision_hausse', date_prix_dernier: 'date', prix_dernier: 'prix' }),
     args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id, p_decision: d.decision, p_date_prix_vu: d.date_prix_dernier, p_prix_vu: d.prix_dernier }),
   }),
+  // 048 (négociation des hausses) : noter le résultat d'une décision « À négocier » : obtenu (prix plus bas que le prix de la décision, date de fin
+  // facultative, jamais passée) ou refusé (sans prix ni date). La base copie les prix d'avant, archive l'ancien résultat (historique gardé) et refuse si la
+  // décision a changé entre-temps. Une personne seulement (un geste de la personne qui a négocié), jamais n8n. La note : 20 000 caractères au plus.
+  noter_resultat_decision: Object.freeze({
+    fonction: 'noter_resultat_decision', personne: true, rend: 'resultat_id',
+    cles: Object.freeze({ decision_id: 'uuid', resultat: 'resultat_negociation', prix_obtenu: 'prix?', date_fin: 'date?', note: 'note?' }),
+    args: (d) => ({ p_decision_id: d.decision_id, p_resultat: d.resultat, p_prix_obtenu: d.prix_obtenu ?? null, p_date_fin: d.date_fin ?? null, p_note: d.note ?? null }),
+  }),
   // 044 (plan C8) : la période des Achats (12 ou 24 mois), réglée depuis l'écran Réglages par un compte de la maison. `ecranSeulement` : toute autre voie
   // (n8n, assistants) est refusée AVANT la base ; la base refait le contrôle (app.par_ou = 'ecran'). Rien de rendu : l'écran relit v_reglages_achats.
   regler_periode_achats: Object.freeze({
@@ -399,6 +408,10 @@ export const PERIODES_ACHATS = Object.freeze([12, 24]);
 // « changer_fournisseur » retiré à la demande de Jérôme (30/11/2026 : on gère des achats, pas des commandes) : la porte ne l'accepte plus en écriture ;
 // la base garde la valeur (aucune migration), une ancienne décision de ce type se lit toujours.
 export const DECISIONS_HAUSSE = Object.freeze(['acceptee', 'a_negocier']);
+/** 048 : les résultats possibles d'une négociation (liste fermée de la base, liste_resultats_decision()). */
+export const RESULTATS_NEGOCIATION = Object.freeze(['obtenu', 'refuse']);
+/** 048 : la note d'un résultat, 20 000 caractères au plus (la base n'a pas de plafond ; la porte en met un). */
+export const NOTE_MAX = 20_000;
 /** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null ; A41 : `essai` est un booléen (vrai ou faux, rien d'autre).
  *  La base refait le contrôle (champs permis, longueurs). */
 const champsPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 5
@@ -437,6 +450,10 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'date') return dateExiste(v);
   if (sorte === 'prix') return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1_000_000_000;
   if (sorte === 'decision_hausse') return typeof v === 'string' && DECISIONS_HAUSSE.includes(v);
+  // 048 : un prix facultatif, le résultat d'une négociation (liste fermée), une note facultative (texte, NOTE_MAX caractères au plus, sans caractère nul : PostgreSQL ne le range pas, refus propre en 400 ici).
+  if (sorte === 'prix?') return v === undefined || v === null || valeurPermise('prix', v);
+  if (sorte === 'resultat_negociation') return typeof v === 'string' && RESULTATS_NEGOCIATION.includes(v);
+  if (sorte === 'note?') return v === undefined || v === null || (typeof v === 'string' && v.length <= NOTE_MAX && !v.includes('\u0000'));
   // 044 : une période des Achats (un nombre entier de la liste fermée, jamais un texte).
   if (sorte === 'periode') return Number.isInteger(v) && PERIODES_ACHATS.includes(v);
   if (sorte === 'coefficient') return typeof v === 'number' && Number.isFinite(v) && v >= 0.000001 && v <= 1_000_000;
@@ -515,6 +532,17 @@ const DETAILS_PAR_ACTION = Object.freeze({
     prix_change: [409, 'Le prix a changé depuis l’affichage : relis-le.'],
     article_introuvable: [404, 'Cet article n’existe pas (ou plus) : recharge la page.'],
     decision_inconnue: [400, 'Décision inconnue : Acceptée ou À négocier.'],
+  }),
+  // 048 : noter le résultat d'une négociation. La liste a changé entre l'affichage et le clic : la personne recharge.
+  noter_resultat_decision: Object.freeze({
+    decision_introuvable: [404, 'Cette négociation n’existe pas (ou plus) : recharge la page.'],
+    decision_changee: [409, 'La décision a changé depuis l’affichage (une nouvelle décision a été prise) : recharge la page.'],
+    pas_a_negocier: [409, 'Cette hausse n’est pas « À négocier » : il n’y a pas de résultat à noter.'],
+    resultat_inconnu: [400, 'Résultat inconnu : Obtenu ou Refusé.'],
+    prix_manquant: [400, 'Donne le nouveau prix obtenu (plus grand que 0).'],
+    prix_pas_plus_bas: [409, 'Le prix obtenu doit être plus bas que le prix de la décision : sinon, note « Refusé ».'],
+    date_fin_passee: [409, 'La date de fin est déjà passée : choisis une date à venir, ou laisse-la vide.'],
+    prix_inutile: [400, 'Un refus n’a ni nouveau prix ni date de fin.'],
   }),
   // 044 : la période des Achats.
   regler_periode_achats: Object.freeze({

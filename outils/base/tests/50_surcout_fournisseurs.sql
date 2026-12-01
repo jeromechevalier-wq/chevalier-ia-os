@@ -482,8 +482,9 @@ do $$ begin
   perform pg_temp.egal(to_regclass('public.v_hausses_surcout_fournisseurs') is null and pg_get_viewdef('public.v_hausses_calcul_surcout'::regclass) = (select calcul from def_depart), true,
                        'SF-7 : 049-revenir rejoué sans 049 : rien');
 end $$;
--- Sans 049, 047-revenir passe de nouveau (essai annulé).
+-- Sans 049, 047-revenir passe de nouveau (essai annulé). Depuis 048 (négociation des hausses), sa garde suit celle de 049 : on retire d'abord 048 (même essai annulé).
 begin;
+\ir ../scripts/048-revenir.sql
 \ir ../scripts/047-revenir.sql
 do $$ begin perform pg_temp.egal(to_regclass('public.v_hausses_calcul_surcout') is null, true, 'SF-7 : sans 049, 047-revenir passe'); end $$;
 rollback;

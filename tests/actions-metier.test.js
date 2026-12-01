@@ -200,7 +200,8 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'marquer_sans_equivalent', // + A75
       'oublier_refus_suggestion', // + 040 (voir R12)
       'decider_hausse', // + 043 (voir H-A1)
-      'regler_periode_achats']); // + 044 (plan C8-2, voir C8-12)
+      'regler_periode_achats', // + 044 (plan C8-2, voir C8-12)
+      'noter_resultat_decision']); // + 048 (voir NG-A1)
   });
 
   test('A32-2 changer de chantier : /action/changer_chantier derrière une base Cloud SQL (même corps, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {
@@ -227,6 +228,21 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     await assert.rejects(r.a.appelerActionMetier('decider_hausse', corps), (e) => e instanceof ErreurAction && e.code === 'prix_change' && e.message === message);
     const s = monterPorte({ adresseBase: SUPA, repondre: () => { throw new Error('ne doit pas partir'); } });
     await assert.rejects(s.a.appelerActionMetier('decider_hausse', corps), (e) => e instanceof ErreurAction && e.code === 'non_disponible');
+    assert.deepEqual([s.appels.length, s.tickets.length], [0, 0]);
+  });
+
+  test('NG-A1 noter le résultat d’une négociation (048) : /action/noter_resultat_decision derrière une base Cloud SQL (corps inchangé, aucun ticket, resultat_id rendu) ; refus decision_changee avec sa phrase ; base Supabase : refusé sans rien envoyer', async () => {
+    const corps = { decision_id: 'd1', resultat: 'obtenu', prix_obtenu: 95, date_fin: '2027-03-31', note: 'Valable 3 mois' };
+    const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true, resultat_id: 'r1' } }) });
+    assert.deepEqual(await a.appelerActionMetier('noter_resultat_decision', corps), { ok: true, resultat_id: 'r1' });
+    assert.equal(appels.at(-1).url, `${PORTE}/action/noter_resultat_decision`);
+    assert.deepEqual(JSON.parse(appels.at(-1).init.body), corps);
+    assert.deepEqual(tickets, []);
+    const message = 'La décision a changé depuis l’affichage (une nouvelle décision a été prise) : recharge la page.';
+    const r = monterPorte({ repondre: () => ({ status: 409, corps: { code: 'decision_changee', message } }) });
+    await assert.rejects(r.a.appelerActionMetier('noter_resultat_decision', corps), (e) => e instanceof ErreurAction && e.code === 'decision_changee' && e.message === message);
+    const s = monterPorte({ adresseBase: SUPA, repondre: () => { throw new Error('ne doit pas partir'); } });
+    await assert.rejects(s.a.appelerActionMetier('noter_resultat_decision', corps), (e) => e instanceof ErreurAction && e.code === 'non_disponible');
     assert.deepEqual([s.appels.length, s.tickets.length], [0, 0]);
   });
 

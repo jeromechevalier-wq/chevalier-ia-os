@@ -188,6 +188,38 @@ export const decider_hausse_achat = {
     decision: contexte.args.decision, dateDernier: contexte.args.dateDernier, prixDernier: contexte.args.prixDernier, reserver: reserver(contexte) }),
 };
 
+/** 048 (négociation des hausses, partie 1) : les négociations des hausses « À négocier » et leur résultat. Mots communs aux deux outils. */
+const NEGOCIATION_REGLES = 'Une négociation naît d\'une décision « À négocier » (decider_hausse_achat). États : a_negocier (« À négocier » : pas encore de résultat ; en retard après 14 jours), negociee (« Négociée » : un prix plus bas obtenu, en vigueur), terminee (« Terminée » : la date de fin du prix obtenu est passée, ou la décision a changé), refusee (« Refusée » : le fournisseur n\'a pas baissé, le surcoût reste). Les prix sont dans l\'unité du prix (unite ; l\'unité de référence quand l\'article est rapproché) : le prix obtenu se donne dans la MÊME unité que prixAvant. « En jeu sur un an » : les économies d\'une négociée, le surcoût d\'une à négocier ou refusée, rien pour une terminée ; deux montants, au dernier prix (enJeuAn) et au prix moyen d\'avant (enJeuAnMoyen) ; quand un montant manque, raisonEnJeu / raisonEnJeuMoyen disent pourquoi (mêmes mots que l\'écran).';
+
+export const lister_negociations_achat = {
+  nom: 'lister_negociations_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Liste les négociations des hausses de prix d'ACHAT (Tableau de bord > Négociations), ce qui est le plus en jeu d'abord. filtre : en_cours (défaut : a_negocier et negociee), a_negocier, negociee, terminee, refusee, toutes ; fournisseur : un texte que le nom du fournisseur contient. Réponse : negociations (decisionId, articleFournisseurId, fournisseur, designation, unite, etat, libelleEtat, depuis, enRetard, prixAvant, dateAvant, prixMoyenAvant, moisCouvertsAvant, prixObtenu, dateFin, note, enJeuAn, enJeuAnMoyen, genreEnJeu = economies ou surcout, raisonEnJeu, raisonEnJeuMoyen), total, incomplet, totaux (economiesAn, economiesAnMoyen, nbNegociees, nbANegocier : pour toute la maison), message. ${NEGOCIATION_REGLES} Montants : dire les deux, le dernier prix d'abord. Lecture seule. ${CONSIGNE}`,
+  schema: {
+    filtre: z.enum(['en_cours', 'a_negocier', 'negociee', 'terminee', 'refusee', 'toutes']).optional().describe('Quelles négociations : en_cours (défaut), a_negocier, negociee, terminee, refusee ou toutes.'),
+    fournisseur: z.string().min(1).max(200).optional().describe('Texte que le nom du fournisseur contient (facultatif).'),
+    limite: z.number().int().min(1).max(100).optional().describe('Négociations rendues (1 à 100, défaut 50).'),
+  },
+  executer: (contexte) => service(contexte).listerNegociations({ email: contexte.email, ...(contexte.args ?? {}) }),
+};
+
+export const noter_resultat_negociation_achat = {
+  nom: 'noter_resultat_negociation_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Note le résultat d'une négociation « À négocier » : obtenu (« J'ai obtenu un prix » : prixObtenu obligatoire, plus bas que prixAvant ; dateFin facultative, jamais passée) ou refuse (« Refusé » : ni prix ni date). AVANT d'appeler : retrouve la négociation avec lister_negociations_achat, montre à la personne l'article, le fournisseur, le prix d'avant et le prix qu'elle dit avoir obtenu (dans l'unité du prix : la même que prixAvant), demande son accord ; ne note jamais seul. Exemple : « note que j'ai obtenu 95 € sur le ciment chez Marchand » → resultat obtenu, prixObtenu 95. note : facultative (ce qui a été dit au fournisseur). Si la décision a changé entre-temps, la base refuse (relis la liste). ${NEGOCIATION_REGLES} On change en notant un nouveau résultat ; l'ancien reste dans l'historique. ${NON_ANNULABLE}`,
+  schema: {
+    decisionId: uuid.describe('Identifiant de la négociation (decisionId de lister_negociations_achat).'),
+    resultat: z.enum(['obtenu', 'refuse']).describe('obtenu (un prix plus bas) ou refuse.'),
+    prixObtenu: z.number().positive().optional().describe('Le nouveau prix obtenu, dans l\'unité de prixAvant (obligatoire avec obtenu, interdit avec refuse).'),
+    dateFin: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date AAAA-MM-JJ attendue.').optional().describe('Jusqu\'à quand le prix obtenu vaut (facultatif, AAAA-MM-JJ, pas passée ; seulement avec obtenu).'),
+    note: z.string().min(1).max(20000).optional().describe('Une note (facultative).'),
+  },
+  executer: (contexte) => service(contexte).noterResultatNegociation({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), decisionId: contexte.args.decisionId,
+    resultat: contexte.args.resultat, prixObtenu: contexte.args.prixObtenu ?? null, dateFin: contexte.args.dateFin ?? null, note: contexte.args.note ?? null, reserver: reserver(contexte) }),
+};
+
 export const relier_facture_achat_chantier = {
   nom: 'relier_facture_achat_chantier',
   profils: [...PROFILS_ECRITURE_ACHATS],
@@ -243,4 +275,5 @@ export const ajouter_facture_achat = {
 export const OUTILS_ACHATS = [lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
+  lister_negociations_achat, noter_resultat_negociation_achat, // 048 : la négociation des hausses (partie 1)
   surcout_fournisseurs_achat]; // 049 (idée 33) : le surcoût sur un an par fournisseur

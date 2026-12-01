@@ -194,6 +194,13 @@ do $$ begin
   values ((select article_id from ids_a), 'a_negocier', 50, date '2026-11-02', (select reference_id from ids_a), 1, 'alice-marqa@exemple.test');
   perform set_config('app.hausse_par_fonction', '', true);
 end $$;
+-- Le résultat d'une négociation (048) : écrit ici en direct avec le réglage local que pose noter_resultat_decision (le test 49 essaie la vraie fonction).
+do $$ begin
+  perform set_config('app.resultat_par_fonction', 'oui', true);
+  insert into public.resultats_decisions (decision_id, resultat, prix_obtenu, prix_avant, date_avant, saisi_par)
+  values ((select id from public.decisions_hausses order by cree_le limit 1), 'obtenu', 45, 50, date '2026-11-02', 'alice-marqa@exemple.test');
+  perform set_config('app.resultat_par_fonction', '', true);
+end $$;
 -- Le réglage des Achats (044) : écrit ici en direct avec le réglage local que pose regler_periode_achats (le test 46 essaie la vraie fonction).
 do $$ begin
   perform set_config('app.reglage_achats_par_fonction', 'oui', true);
