@@ -96,7 +96,8 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
   const series = seriesGroupe(pourCartes, g.articles);
   // Premier, Dernier et Variation des cartes = ceux de la courbe (même prix en unité de référence, même fenêtre : la période de l'espace).
   const fenetre = fenetrePeriode();
-  const courbe = zoneCourbe({ charger: ctx.chargerEcharts, info: texteInfoCourbe() });
+  // C9-6 (règle de Jérôme « cohérence entre les écrans ») : la phrase « 100 % = … » dans l'icône ⓘ du titre, comme dans la fenêtre « Groupe » des Articles.
+  const courbe = zoneCourbe({ charger: ctx.chargerEcharts, info: texteInfoCourbe(), noteDansInfo: true });
   ctx.graphiques.push({ dispose: () => courbe.liberer() });
   const deuxPrix = prixConverti(achats);
   const ponts = g.articles.map((a) => pontDe(donnees.ponts, a.article_fournisseur_id)).filter((p) => p && !p.source_rapprochee);

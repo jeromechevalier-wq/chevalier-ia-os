@@ -51,7 +51,6 @@
 .dg-coche { display: inline-grid; place-items: center; min-height: 32px; cursor: pointer; }
 .dg-ligne .cg-ref { padding-left: calc(1.4em + var(--esp-3)); }
 .dg-chiffres:empty { display: none; }
-.dg-ligne > .dg-corps > .dg-effet:not([hidden]) { display: block; margin-left: 0; font-style: normal; }
 .dg-coche input { inline-size: 1.4em; block-size: 1.4em; accent-color: var(--accent); margin: 0; }
 .dg-corps { min-width: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
 .dg-haut { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--esp-3) var(--esp-6); }
@@ -72,6 +71,9 @@
 /* Comparaison des prix : liseré vert discret sur la ligne la moins chère, bandeau de synthèse sous la liste. */
 .dg-ligne.moins-cher { box-shadow: inset 3px 0 0 var(--succes); }
 .bandeau-comparaison { margin: 0; padding: var(--esp-4); border-radius: var(--rayon); background: color-mix(in srgb, var(--succes) 14%, transparent); color: var(--succes); font-weight: var(--poids-moyen); overflow-wrap: anywhere; }
+/* C9 (dessin validé, points 1 et 2) : rouge à partir de 5 % d'écart (même seuil que la colonne « Écart » de Prix et hausses) ; le surcoût sur un an sur sa propre ligne. */
+.bandeau-comparaison.bandeau-comparaison-fort { background: color-mix(in srgb, var(--retard) 14%, transparent); color: var(--retard); }
+.bandeau-comparaison .bandeau-ligne:not([hidden]) { display: block; }
 
 /* ---- Liste unique des articles : cases à cocher, pastille, filtres en un clic, barre d'action */
 /* La recherche, les trois filtres et « Filtres » tiennent sur une ligne quand la place le permet, sinon ils passent à la ligne (jamais de défilement de côté). */
@@ -107,8 +109,8 @@
 .poids-classe[data-poids='C'] { color: var(--texte2); }
 /* Les filtres en un clic et la liste « Poids € » sont côte à côte dans la barre (ils passent à la ligne s'il manque de la place). */
 .vues-et-poids { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); min-width: 0; }
-/* A75 (point 6) : effet de la case sur la ligne de la fenêtre « Association » : texte seul, discret. */
-.dg-effet { margin-left: var(--esp-3); font-size: var(--fs-menu); font-style: italic; font-weight: var(--poids-normal); color: var(--texte2); }
+/* C9 (dessin validé, point 3) : une seule phrase au-dessus des boutons dit ce que fera « Enregistrer » (à la place de l'effet écrit sur chaque carte). */
+.dg-phrase-enregistrer { margin: 0; }
 .baa-raison { flex-basis: 100%; }
 .barre-action-articles { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-5); padding: var(--esp-5) var(--esp-6); margin-top: var(--esp-5); background: var(--panneau); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); box-shadow: var(--ombre); padding-bottom: calc(var(--esp-5) + env(safe-area-inset-bottom, 0px)); }
 .barre-action-articles[hidden] { display: none; }
