@@ -54,10 +54,13 @@ async function lireCartes(base) {
  * C12 (047) : les chiffres du surcoût en deux montants (v_hausses_calcul_surcout), lus UNE fois, toutes les lignes, sans filtre, en Map article → ligne brute
  * (à passer à achatscommun/calcul-surcout.js). Lecture DE SECOURS, à part de lireCartes : sans la vue (047 pas installée) ou en cas d'échec, `null` : la carte garde
  * la phrase et le montant au dernier prix d'aujourd'hui, la puce du prix moyen dit « pas disponible pour l'instant », sans ⓘ (cas C5 du brief C12).
+ * Suite de la relecture Fable de la PR 892 (Q65, validée par Jérôme) : lue APRÈS l'affichage de l'onglet (ecran.js, chargerLesCalculs), plus dans le Promise.all
+ * de lirePrix : une vue lente ne retarde plus « Prix et hausses ». Ne lève JAMAIS d'erreur.
  */
-async function lireCalculs(base) {
+export async function lireCalculsPrix() {
   try {
-    return await lireCalculsSurcout(undefined, base);
+    await connexionPrete();
+    return await lireCalculsSurcout(undefined, clientBase());
   } catch (e) {
     console.warn('Prix et hausses : calcul du surcoût en deux montants indisponible', e?.code ?? e?.message);
     return null;
@@ -84,7 +87,8 @@ export async function compterHaussesATraiter() {
 
 /**
  * Lignes d'achat (les plus récentes d'abord), fiches des articles, ponts automatiques, (043) état des hausses et (044) cartes et hausses à traiter. Renvoie
- * { lignes, attributs, ponts, etats, etatsTronques, hausses, cartes, aTraiter, calculs, tronque, message } (C12 : `calculs`, Map article → ligne de v_hausses_calcul_surcout, ou null).
+ * { lignes, attributs, ponts, etats, etatsTronques, hausses, cartes, aTraiter, calculs, tronque, message }. C12 : `calculs` vaut `undefined` ici (« en lecture ») ;
+ * l'écran lit ensuite la vue 047 à part (lireCalculsPrix) et pose le résultat sur ce même objet (Map article → ligne de v_hausses_calcul_surcout, ou null en échec).
  * A87 : `etats` = Map article → 'valide' | 'suggere' (règle de l'écran Articles, etatsRapprochements ; un article absent est « à rapprocher »), ou null si cette
  * lecture-là a échoué : les pastilles « À rapprocher », « Suggestions IA à valider » et « Rapprochés » sont alors grisées avec leur raison, le reste s'affiche.
  * `tronque` et `message` ne parlent que des lignes d'achat (et fiches, ponts) ; `etatsTronques` dit à part que la table des rapprochements a atteint le plafond.
@@ -92,7 +96,7 @@ export async function compterHaussesATraiter() {
 export async function lirePrix() {
   await connexionPrete();
   const base = clientBase();
-  const [l, a, p, r, hausses, cartes, aTraiter, calculs] = await Promise.all([
+  const [l, a, p, r, hausses, cartes, aTraiter] = await Promise.all([
     base.lire(VUE_PRIX_LIGNES, { colonnes: COLONNES_PRIX_LIGNES, tri: ORDRE_PRIX_LIGNES }),
     base.lire(VUE_PRIX_ARTICLES, { colonnes: COLONNES_PRIX_ARTICLES, tri: ['article_fournisseur_id'] }),
     base.lire(VUE_PRIX_PONTS, { colonnes: COLONNES_PRIX_PONTS, tri: ['article_source_id', 'article_cible_id'] }),
@@ -100,10 +104,9 @@ export async function lirePrix() {
     lireHausses(base),
     lireCartes(base),
     lireATraiter(base),
-    lireCalculs(base),
   ]);
   const etats = r ? etatsRapprochements(r.lignes) : null;
-  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), etats, etatsTronques: Boolean(r?.tronque), hausses, cartes, aTraiter, calculs,
+  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), etats, etatsTronques: Boolean(r?.tronque), hausses, cartes, aTraiter, calculs: undefined,
     tronque: l.tronque || a.tronque || p.tronque, message: messages(l, a, p) };
 }
 
