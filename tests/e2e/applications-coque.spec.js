@@ -68,14 +68,18 @@ test('1 un bâtiment = une application : le besoin « Factures » (cible : la li
   await expect(page.locator('[data-role="village"]')).toBeVisible();
 });
 
-test('1 un besoin qui vise une vue précise, ou un module sans application, arrive où il le demande (rien n’est détourné)', async ({ page }) => {
+test('1 un besoin qui vise une vue précise arrive où il le demande (vue débranchée : la liste des factures, avec le menu), un module sans application aussi', async ({ page }) => {
   await semerMaison({ besoins: [{ ...FACTURES, cible: '#/achatsfactures/tableau' }, { nom: 'Chantiers', phrase: 'Suivre mes chantiers', batiment: 'grue', cible: '#/achatschantiers/liste' }] });
   await poserBaseVide(page);
-  await page.addInitScript(() => { window.__pileFactures = true; }); // vue « tableau » débranchée le 02/12/2026 : crochet de test (émulateurs seulement) pour joindre l'appli gardée ; ce test vérifie seulement que la cible n'est pas détournée
   await ouvrir(page, CHARLES, '');
   await page.locator('[data-role="batiment"][data-cible="#/achatsfactures/tableau"]').focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#\/achatsfactures\/tableau$/);
+  // La cible n'est pas détournée par le village (routeDuBesoin) ; la vue « tableau », débranchée le 01/12/2026 (Q62, Q63), renvoie à la liste des factures, avec le menu et la barre du haut.
+  await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
+  await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
+  await expect(page.locator('[data-role="appli-factures"]')).toHaveCount(0);
+  await expect(page.locator('.coquille')).not.toHaveClass(/mode-appli/);
+  await expect(page.locator('.menu')).toBeVisible();
   await taper(page, 'accueil');
   await page.locator('[data-role="batiment"][data-cible="#/achatschantiers/liste"]').focus();
   await page.keyboard.press('Enter');

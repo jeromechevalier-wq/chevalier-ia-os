@@ -76,13 +76,13 @@ test('4 « Articles à grouper » : nombre gris des suggestions de l’IA à val
   assert.equal(articlesFiltrePose(appliquerFiltreRapide(c, 'suggere')), false, 'un second clic l’éteint');
 });
 
-test('5 Pilotage : « Tableau de bord des achats » (plus « Tableau de bord 2 ») ; Références : Fournisseurs, Chantiers, Tous les articles, Toutes les factures (sans filtre) ; les deux vues « (à décider) » des factures débranchées le 02/12/2026', () => {
+test('5 Pilotage : « Tableau de bord des achats » (plus « Tableau de bord 2 ») ; Références : Fournisseurs, Chantiers, Tous les articles, Toutes les factures (sans filtre) ; les deux vues « (à décider) » des factures débranchées le 01/12/2026', () => {
   const b = blocsDuMenu(ACHATS)[0];
   assert.deepEqual(b.titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
   assert.deepEqual(b.sections[2].map((e) => [e.libelle, e.chemin]), [['Fournisseurs', 'achatsfournisseurs/liste'], ['Chantiers', 'achatschantiers/liste'], ['Tous les articles', 'achatsarticles/liste'], ['Toutes les factures', 'achatsfactures/liste']]);
   assert.deepEqual(b.sections[3].map((e) => [e.libelle, e.chemin]), [['Tableau de bord des achats', 'tableauachats/tableau']]);
   assert.ok(!toutes().some((e) => /Tableau de bord 2/.test(e.libelle)));
-  // « Tableau de bord des factures (à décider) » et « Réglages des factures (à décider) » : débranchées le 02/12/2026 (Q62 et Q63 de Jérôme), plus aucune entrée du menu.
+  // « Tableau de bord des factures (à décider) » et « Réglages des factures (à décider) » : débranchées le 01/12/2026 (Q62 et Q63 de Jérôme), plus aucune entrée du menu.
   assert.equal(VUES_APPLI_FACTURES_BRANCHEES, false);
   assert.deepEqual(toutes().filter((e) => /^achatsfactures\/(tableau|reglages)$/.test(e.chemin) || /à décider/.test(e.libelle)), []);
   // Une seule entrée « de référence » par module garde le préfixe (allumée sur tous ses écrans).

@@ -52,7 +52,7 @@ export function arreter() {
 // Crochet de test (émulateurs seulement, comme window.__accesBase) : `window.__pileFactures = true` rouvre la route de la pile pour que ses tests (code gardé) tournent encore.
 // Il ne remet jamais le bouton « Valider à la suite ». Hors émulateurs, il est ignoré.
 const pileOuverte = () => PILE_FACTURES_ACTIVE || (MODE_EMULATEURS && window.__pileFactures === true);
-// « Tableau de bord des factures » et « Réglages des factures » débranchées le 02/12/2026 (js/os/registre.js, VUES_APPLI_FACTURES_BRANCHEES) : leurs adresses ouvrent la liste.
+// « Tableau de bord des factures » et « Réglages des factures » débranchées le 01/12/2026 (js/os/registre.js, VUES_APPLI_FACTURES_BRANCHEES) : leurs adresses ouvrent la liste.
 // Le même crochet de test (émulateurs seulement) rouvre l'appli gardée en entier (pile et ces deux vues), pour que ses tests tournent encore.
 const vuesAppliOuvertes = () => VUES_APPLI_FACTURES_BRANCHEES || (MODE_EMULATEURS && window.__pileFactures === true);
 

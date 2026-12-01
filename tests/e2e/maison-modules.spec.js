@@ -82,7 +82,7 @@ test('4 un identifiant inconnu est ignoré (avertissement dans la console), les 
   await ouvrir(page, CHARLES);
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await ouvrirMenu(page);
-  await expect(page.locator('.menu .menu-groupe a.menu-entree[data-chemin]')).toHaveText(['Factures à contrôler', 'Toutes les factures']); // menu Achats par métiers : les entrées du module Factures (les deux vues « (à décider) » débranchées le 02/12/2026, Q62 et Q63)
+  await expect(page.locator('.menu .menu-groupe a.menu-entree[data-chemin]')).toHaveText(['Factures à contrôler', 'Toutes les factures']); // menu Achats par métiers : les entrées du module Factures (les deux vues « (à décider) » débranchées le 01/12/2026, Q62 et Q63)
   await attendreCalme(page);
   expect(avertissements.some((t) => t.includes('module inconnu ignoré : « module-inconnu »'))).toBe(true);
   await capturer(page, info, '4-identifiant-inconnu');

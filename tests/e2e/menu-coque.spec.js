@@ -31,7 +31,7 @@ test('1 menu principal sans titres de groupes : blocs séparés par une fine lig
   // Le menu aligne des modules : une entrée par module, jamais ses écrans (ils sont des onglets dans la page du module).
   for (const ecran of ['Contenus', 'Sources', 'Historique', 'À valider', 'Général', 'Technique']) await expect(page.locator('.menu').getByRole('link', { name: ecran, exact: true })).toHaveCount(0);
   for (const absent of ['Journal des modifications', 'Connecter mon ChatGPT', 'Assistant']) await expect(page.locator('.menu').getByRole('link', { name: absent })).toHaveCount(0);
-  // « Réglages » (la page de l'espace) n'est pas au menu ; « Réglages des factures (à décider) » non plus depuis le 02/12/2026 (débranchée, Q62 et Q63) : aucun lien « Réglages… ».
+  // « Réglages » (la page de l'espace) n'est pas au menu ; « Réglages des factures (à décider) » non plus depuis le 01/12/2026 (débranchée, Q62 et Q63) : aucun lien « Réglages… ».
   await expect(page.locator('.menu').getByRole('link', { name: 'Réglages' })).toHaveCount(0);
   // Accueil | Personnes, Organisations | Affaires, Projets : trois sections dans le bloc, séparées par une ligne
   await expect(page.locator('.menu .menu-groupe[data-bloc="crm"] .menu-section')).toHaveCount(3);

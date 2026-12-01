@@ -374,7 +374,8 @@ test('D1 (pile débranchée le 30/11/2026) l\'adresse achatsfactures/pile ouvre 
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await expect(page.locator('[data-role="pile"]')).toHaveCount(0);
   await expect(page.locator('[data-role="appli-factures"]')).toHaveCount(0);
-  await expect(page.locator('.menu')).toBeAttached(); // le menu habituel est là (l'appli le cachait)
+  await expect(page.locator('.menu')).toBeVisible(); // le menu habituel est là et visible (l'appli le cachait ; relecture Fable PR 893 : toBeAttached ne prouvait rien)
+  await expect(page.locator('.coquille')).not.toHaveClass(/mode-appli/);
   expect(erreurs).toEqual([]);
   await capturer(page, info, 'D1-adresse-pile-vers-liste');
 });
@@ -405,7 +406,7 @@ test('D4 (pile débranchée) au téléphone : la liste sans « Valider à la sui
   await capturer(page, info, 'D4-telephone-liste-sans-bouton');
 });
 
-// ------------------------------------------------------------ Vues de l'appli débranchées le 02/12/2026 (Q62 et Q63 de Jérôme) : « Tableau de bord des factures (à décider) » et
+// ------------------------------------------------------------ Vues de l'appli débranchées le 01/12/2026 (Q62 et Q63 de Jérôme) : « Tableau de bord des factures (à décider) » et
 // « Réglages des factures (à décider) », mises au menu le 01/12/2026 (Q1 de la PR 885), quittent le menu ; leurs adresses ouvrent la liste (VUES_APPLI_FACTURES_BRANCHEES, js/os/registre.js).
 // Leur code gardé reste testé par tests/e2e/achatsfactures-appli.spec.js (crochet window.__pileFactures, émulateurs seulement).
 const VUES_DEBRANCHEES = [
@@ -417,7 +418,7 @@ async function menuElargi(page) {
   if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click();
 }
 
-test('1 (vues débranchées le 02/12/2026) les deux entrées « (à décider) » ont disparu du menu : Références = Fournisseurs, Chantiers, Tous les articles, Toutes les factures', async ({ page }, info) => {
+test('1 (vues débranchées le 01/12/2026) les deux entrées « (à décider) » ont disparu du menu : Références = Fournisseurs, Chantiers, Tous les articles, Toutes les factures', async ({ page }, info) => {
   const erreurs = erreursPage(page);
   await ouvrirListe(page);
   await menuElargi(page);
@@ -454,7 +455,8 @@ test('3 (vues débranchées) une ancienne adresse directe d\'une des deux vues n
     await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
     await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
     await expect(page.locator('[data-role="appli-factures"]')).toHaveCount(0);
-    await expect(page.locator('.menu')).toBeAttached(); // le menu habituel est là (l'appli le cachait)
+    await expect(page.locator('.menu')).toBeVisible(); // le menu habituel est là et visible (l'appli le cachait ; relecture Fable PR 893 : toBeAttached ne prouvait rien)
+  await expect(page.locator('.coquille')).not.toHaveClass(/mode-appli/);
     if (e.chemin.endsWith('reglages')) await capturer(page, info, '3-adresse-reglages-vers-liste');
     else await capturer(page, info, '3-adresse-tableau-vers-liste');
   }

@@ -109,7 +109,7 @@ test.describe('chez Jérôme', () => {
     await expect(page).toHaveURL(/#\/devis\/liste$/);
     await expect(page.locator('.page-liste-devis')).toBeVisible();
     await ouvrirMenu(page);
-    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(24); // menu complet : 24 entrées (dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, les neuf entrées du menu Achats par métiers (les deux « (à décider) » du 01/12/2026 débranchées le 02/12/2026) et la Console de Jérôme)
+    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(24); // menu complet : 24 entrées (dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, les neuf entrées du menu Achats par métiers (les deux « (à décider) » du 01/12/2026 débranchées le 01/12/2026) et la Console de Jérôme)
   });
 
   test('9 un module hors portail : « Page introuvable » avec « Retour à l\'accueil » et « Ouvrir dans l\'espace complet » ; les Réglages s\'ouvrent dans le portail', async ({ page }, info) => {
@@ -126,7 +126,7 @@ test.describe('chez Jérôme', () => {
     await page.locator('[data-action="ouvrir-espace-complet"]').click();
     await expect(page).toHaveURL(/#\/crm\/affaires$/); // hors portail : page rechargée, menu complet
     await ouvrirMenu(page);
-    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(24); // page rechargée, menu complet (24 entrées, dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, les neuf entrées du menu Achats par métiers (les deux « (à décider) » du 01/12/2026 débranchées le 02/12/2026) et la Console de Jérôme)
+    await expect.poll(() => entreesMenu(page).then((t) => t.length).catch(() => 0)).toBe(24); // page rechargée, menu complet (24 entrées, dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, les neuf entrées du menu Achats par métiers (les deux « (à décider) » du 01/12/2026 débranchées le 01/12/2026) et la Console de Jérôme)
     await page.evaluate(() => { location.hash = '#/portail-devis/reglages'; });
     await expect(page.getByRole('heading', { name: 'Réglages', level: 1 })).toBeVisible();
     await expect(page).toHaveURL(/#\/portail-devis\/reglages$/);

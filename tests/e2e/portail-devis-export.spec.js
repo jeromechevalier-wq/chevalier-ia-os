@@ -103,7 +103,7 @@ test('4 chez Jérôme : « Espace complet » du menu du compte mène à l\'espac
   await depuisCompte(page, 'Espace complet');
   await expect(page).toHaveURL(/#\/devis\/liste$/);
   await expect(page.locator('.page-liste-devis')).toBeVisible();
-  await expect.poll(() => page.locator('.menu .menu-entree').count()).toBe(24); // menu complet (24 entrées, dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, les neuf entrées du menu Achats par métiers (les deux « (à décider) » du 01/12/2026 débranchées le 02/12/2026) et la Console de Jérôme) : la page a bien rechargé
+  await expect.poll(() => page.locator('.menu .menu-entree').count()).toBe(24); // menu complet (24 entrées, dont Relances et Statistiques des devis depuis le 30/11/2026, Réseaux sociaux, Rendez-vous, Pilotage, les neuf entrées du menu Achats par métiers (les deux « (à décider) » du 01/12/2026 débranchées le 01/12/2026) et la Console de Jérôme) : la page a bien rechargé
   await attendreCalme(page);
   await ouvrirMenuUtilisateur(page); // hors portail : plus aucune des deux entrées
   await expect(page.locator('.menu-pop').getByRole('menuitem', { name: /Exporter mes données|Espace complet/ })).toHaveCount(0);
