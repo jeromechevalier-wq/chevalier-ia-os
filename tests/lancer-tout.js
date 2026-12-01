@@ -1,4 +1,4 @@
-// Lanceur des paliers de tests : complet (npm run test:complet, ordinateur), nuit (--nuit : ordinateur + téléphone, 3 passages par défaut, seulement en local ; sur GitHub, la nuit est découpée en 13 jobs qui lancent chacun une partie avec --e2e --shard), rapide (--rapide : sans navigateur), module (--module <nom>) ou navigateur seul (--e2e …, utilisé par test:smoke).
+// Lanceur des paliers de tests : complet (npm run test:complet, ordinateur), nuit (--nuit : format ordinateur, 3 passages par défaut, seulement en local ; sur GitHub, la nuit est découpée en 7 jobs qui lancent chacun une partie avec --e2e --shard), rapide (--rapide : sans navigateur), module (--module <nom>) ou navigateur seul (--e2e …, utilisé par test:smoke).
 // Les séries (chacune avec ses propres émulateurs, donc ses propres ports) tournent en même temps ; le code de sortie est non nul si UNE échoue.
 // Mêmes fichiers de test qu'avant : les listes viennent de package.json (scripts test:regles, test:logique, test:storage…).
 import { spawn, spawnSync } from 'node:child_process';
@@ -18,7 +18,7 @@ const SANS_NAVIGATEUR = process.argv.includes('--sans-navigateur');
 // `--module <nom>` : seulement les fichiers dont le nom commence par <nom> (tests/<nom>*.test.js et tests/e2e/<nom>*.spec.js), format ordinateur.
 const POS_MODULE = process.argv.indexOf('--module');
 const MODULE = POS_MODULE === -1 ? null : (process.argv[POS_MODULE + 1] || '');
-// Palier « complet » = format ordinateur seulement (ce que GitHub lance sur chaque PR) ; `--nuit` = ordinateur et téléphone, chaque scénario TESTS_REPETER fois (3 par défaut ; usage local, GitHub lance les parties une à une).
+// Palier « complet » = format ordinateur (ce que GitHub lance sur chaque PR) ; `--nuit` = format ordinateur aussi (plus de version téléphone, 01/12/2026), chaque scénario TESTS_REPETER fois (3 par défaut ; usage local, GitHub lance les parties une à une).
 const NUIT = process.argv.includes('--nuit');
 // TESTS_REPETER : nombre de passages de la suite de nuit (3 par défaut, en local ; le workflow GitHub découpe la nuit et met 1).
 const REPETER = `--repeat-each=${Number(process.env.TESTS_REPETER) || 3}`;
@@ -114,10 +114,9 @@ function definirSeries() {
   ];
   if (SANS_NAVIGATEUR) return autres;
   return [
-    // Nuit : un émulateur par format (ordinateur, téléphone). Une seule série de 33 min faisait caler l'émulateur Firestore en fin de course (19/10/2026).
+    // Nuit : format ordinateur seul, chaque scénario TESTS_REPETER fois (la série « e2e-telephone » est retirée le 01/12/2026 ; son rang reste réservé dans ports.js).
     ...(NUIT ? [
       serie({ nom: 'e2e', config: 'firebase.json', only: 'auth,firestore', etapes: [etape('e2e', `npx playwright test --project=ordinateur ${REPETER}`)] }),
-      serie({ nom: 'e2e-telephone', config: 'firebase.json', only: 'auth,firestore', etapes: [etape('e2e-telephone', `npx playwright test --project=telephone ${REPETER}`)] }),
     ] : [serie({ nom: 'e2e', config: 'firebase.json', only: 'auth,firestore', etapes: [etape('e2e', `npx playwright test --project=ordinateur`)] })]),
     ...autres,
   ];

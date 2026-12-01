@@ -37,7 +37,7 @@ export function ouvrirFenetreMenu(ancre, construire, { classe = '', nom = 'Menu'
   }
   menu.append(construire(fermer));
   document.body.append(menu);
-  if (window.innerWidth > LARGEUR_TELEPHONE) {
+  if (!window.matchMedia(`(max-width: ${LARGEUR_TELEPHONE}px)`).matches) { // matchMedia : sur iPhone, innerWidth change au zoom
     const r = ancre.getBoundingClientRect();
     const l = menu.offsetWidth;
     const haut = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - menu.offsetHeight - 8));

@@ -5,7 +5,7 @@
 #   2. la PR porte l'étiquette « tests-complets » ;
 #   3. lancement à la main avec « complet » coché (par défaut).
 # En plus du rapide et du smoke, la PR rejoue SES propres parcours navigateur : les fichiers tests/e2e/*.spec.js qu'elle ajoute ou modifie (format ordinateur). Les fichiers de test unitaires modifiés tournent déjà dans le niveau rapide.
-# Le test complet (ordinateur + téléphone) rejoue tout chaque nuit : voir tests-nuit.yml (alerte par issue GitHub si la nuit est rouge).
+# Le test complet (format ordinateur, plus de version téléphone depuis le 01/12/2026) rejoue tout chaque nuit : voir tests-nuit.yml (alerte par issue GitHub si la nuit est rouge).
 # (25/10/2026) Le palier complet est découpé en 7 jobs parallèles (6 parties des parcours navigateur + les séries sans navigateur) au lieu d'un seul job de 25 à 30 minutes ; le job final « Tests » les réunit. Le chemin rapide est inchangé (un seul job, mêmes étapes).
 # (31/10/2026) Voie « Docs » : une PR qui ne change QUE de la documentation (docs/, wiki/, README.md, CLAUDE.md, PROMPT-CONSTRUCTION.md, .github/A-FAIRE.md) ne lance plus le niveau rapide (navigateur, émulateurs) mais seulement les 7 fichiers de test qui lisent docs/ (npm run test:docs, environ 1 à 2 minutes). La décision est dans tests/niveau-de-test.js (testée hors réseau).
 # Le job final « Tests » écrit aussi, dans le résumé du lancement, la durée de chaque job et le total (mesure du temps d'attente).

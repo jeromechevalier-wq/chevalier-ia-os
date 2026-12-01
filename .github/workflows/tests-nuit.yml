@@ -1,4 +1,4 @@
-# Tests de nuit sur main : ordinateur ET téléphone, chaque scénario 1 fois, en parties comme le palier complet des PR (tests.yml).
+# Tests de nuit sur main : format ordinateur (plus de version téléphone depuis le 01/12/2026), chaque scénario 1 fois, en parties comme le palier complet des PR (tests.yml).
 # Aucun secret : émulateurs Firebase, projet demo-chevalier-ia-os.
 name: Tests de nuit
 on:
@@ -37,7 +37,8 @@ jobs:
             echo "lancer=false" >> "$GITHUB_OUTPUT"
             echo "Aucun commit sur main depuis 26 h : pas de tests cette nuit."
           fi
-  # Même répartition que le palier complet des PR (tests.yml) : 6 parties par format (ordinateur ET téléphone) + les séries sans navigateur, chacune sur sa machine.
+  # Même répartition que le palier complet des PR (tests.yml) : 6 parties en format ordinateur + les séries sans navigateur, chacune sur sa machine.
+  # Les 6 parties « telephone » sont retirées le 01/12/2026 (pas de version téléphone) ; le champ « format » reste pour ne changer ni les noms des jobs ni ceux des artefacts.
   # Une seule machine pour tout dépassait 89 min (run 40601396308, 27/10/2026) ; en parties, chaque job dure ≈ 5 à 10 min. Aucun job ne s'appelle « Tests » (nom réservé à la coche des PR).
   nuit-navigateur:
     name: Nuit navigateur ${{ matrix.format }} ${{ matrix.partie }}/6
@@ -55,12 +56,6 @@ jobs:
           - { format: ordinateur, partie: 4, decalage: 5 }
           - { format: ordinateur, partie: 5, decalage: 6 }
           - { format: ordinateur, partie: 6, decalage: 8 }
-          - { format: telephone, partie: 1, decalage: 10 }
-          - { format: telephone, partie: 2, decalage: 11 }
-          - { format: telephone, partie: 3, decalage: 12 }
-          - { format: telephone, partie: 4, decalage: 13 }
-          - { format: telephone, partie: 5, decalage: 14 }
-          - { format: telephone, partie: 6, decalage: 15 }
     env:
       CI: 'true'
       # Le navigateur de test est réglé sur Europe/Paris ; le processus Node doit l'être aussi (sinon les heures attendues par certains tests sont décalées de 2 h).

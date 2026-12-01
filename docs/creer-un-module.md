@@ -69,7 +69,7 @@ Tout est dans `docs/consignes-ui.md`. L'essentiel pour un nouveau module :
 - **Un seul bouton jaune par écran** (l'action principale), les autres actions à contour ; le jaune plein n'est jamais un badge (`docs/consignes-ui.md:92`).
 - **Composants à réutiliser tels quels** : cartes `carte-section`, pastilles (`pastilleEtiquette`), colonnes `.kanban` et `.carte-affaire` (`css/crm.css`), `etatVide`, `dialogue`, `confirmer`, `toast` (`js/modules/crm/composants.js`, `js/os/ui.js`). Quatre colonnes au plus par Kanban.
 - **Chaque écran a ses trois états** : cas vide (une phrase simple), cas d'erreur (un message lisible et, si utile, un bouton « Réessayer »), chargement (`rond-chargement`).
-- **Téléphone** : tout nouvel écran se teste aussi en format téléphone (`node lancer-tout.js --e2e e2e/<fichier>.spec.js --project=telephone`, depuis `tests/`) ; pas de défilement horizontal de la page.
+- **Pas de version téléphone (01/12/2026)** : aucun écran ni test conçu pour le téléphone (plus de projet `telephone`) ; sur téléphone, l'appli montre la version ordinateur rétrécie. Une fenêtre étroite d'ordinateur ne doit pas avoir de défilement horizontal de la page.
 - **Une action de Jérôme = un test dont le nom commence par le numéro du point + une capture** (`docs/consignes-ui.md:3`).
 
 ## 6 bis. Le mode test dans un module (à prévoir dès le début)

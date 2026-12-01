@@ -1,4 +1,4 @@
-// Parcours dans le navigateur (tests C et D), sur les émulateurs, formats ordinateur et téléphone.
+// Parcours dans le navigateur (tests C et D), sur les émulateurs, format ordinateur seulement (pas de version téléphone, décision du 01/12/2026).
 // Ports : voir ports.js (TESTS_DECALAGE). Workers : TESTS_WORKERS (défaut : la moitié des cœurs, 3 au plus : 3 workers vont aussi vite que 4 sur le Mac de Jérôme et se gênent moins).
 import os from 'node:os';
 import { defineConfig } from '@playwright/test';
@@ -34,7 +34,6 @@ export default defineConfig({
   },
   projects: [
     { name: 'ordinateur', use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } } },
-    // Les scénarios étiquetés @sans-telephone ne dépendent pas de la taille de l'écran : ils ne tournent qu'en format ordinateur.
-    { name: 'telephone', grepInvert: /@sans-telephone/, use: { browserName: 'chromium', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } },
+    // Plus de projet « telephone » (décision du 01/12/2026) : les branches téléphone des specs (estTelephone, @sans-telephone) restent, inertes, à purger par module (.github/A-FAIRE.md).
   ],
 });

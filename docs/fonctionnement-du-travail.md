@@ -34,9 +34,9 @@
 
 - Pendant le travail : le test du module touché seulement.
 - Avant la PR : `npm run test:rapide`, puis `npm run test:smoke`.
-- Sur GitHub : la coche « Tests » de la PR (rapide, smoke, et les parcours **de la PR**), et la **suite de nuit** sur `main` (tout, ordinateur et téléphone, moins de 45 minutes, délai du workflow).
+- Sur GitHub : la coche « Tests » de la PR (rapide, smoke, et les parcours **de la PR**), et la **suite de nuit** sur `main` (tout, format ordinateur depuis le 01/12/2026 : plus de version téléphone ; 7 jobs de 30 minutes au plus).
 
-Conséquence à retenir : **la coche de PR ne lance pas les anciens parcours ni le format téléphone des nouveaux tests**. C'est la suite de nuit qui les attrape. Voir `docs/tests.md`.
+Conséquence à retenir : **la coche de PR ne lance pas les anciens parcours**. C'est la suite de nuit qui les attrape. Voir `docs/tests.md`.
 
 ## Le protocole « GO NUIT »
 
@@ -51,7 +51,7 @@ Pousser sur `main`, déployer la plateforme clients (workflow manuel, que Jérô
 - **Une PR à la fois** sur la branche de session : pousser la suivante avant la fusion de la précédente écrase la première.
 - **Avant de retirer ou déplacer un élément d'écran**, chercher dans `tests/e2e/` les tests qui lisent son sélecteur.
 - **Toute PR qui touche du CSS** lance `npm run test:module look-compact` (tailles et poids de texte en dur refusés).
-- **Tout nouveau test d'écran se lance aussi en format téléphone** (`--project=telephone`) avant la PR : quatre tests écrits le 23/10 n'avaient été vus rouges que par la suite de nuit.
+- **Caduc depuis le 01/12/2026 (pas de version téléphone, plus de projet `telephone`)** : ~~tout nouveau test d'écran se lance aussi en format téléphone (`--project=telephone`) avant la PR~~ (quatre tests écrits le 23/10 n'avaient été vus rouges que par la suite de nuit).
 - Un test sur téléphone qui ouvre le menu doit le refermer (Échap) avant de cliquer ailleurs : le voile du tiroir intercepte les clics.
 - Les captures régénérées par le bac à sable se rendent un peu différemment : ne committer que celles du dossier de la PR.
 - En bac à sable, `apis.google.com` est injoignable : les parcours qui chargent le sélecteur de fichiers Google échouent sur l'erreur console `ERR_TUNNEL_CONNECTION_FAILED`. Ce n'est pas un défaut du code ; la vraie réponse vient de la coche GitHub.
