@@ -26,8 +26,13 @@ describe('journal commun : écriture (A1, A2)', () => {
     assert.match(code, /export async function executer\(ecritures, outil = 'ecran'\)/);
     assert.ok(code.includes('L.construireAudit(ecritures, avants,'), 'les lignes d’audit viennent de construireAudit (partagé avec le serveur MCP)');
     assert.ok(code.includes('L.ecrireParLots(ecritures.length, ACTIONS_PAR_LOT,'), 'écriture par lots, comme avant');
-    assert.equal(occurrences(code, 'writeBatch(db)'), 1, 'un lot atomique par tranche');
-    assert.equal(occurrences(code, 'lot.commit()'), 1);
+    // Trois lots dans le fichier : celui d'executer (un par tranche), celui de modifierAvecLigneJournal (27/11/2026, nom et logo d'une maison : la donnée, sa ligne
+    // et sa copie dans le MÊME lot ; les règles refusent la modification sans sa ligne) et celui de remplacerAvecLigneJournal (30/11/2026, A7, identité légale :
+    // le document entier, sa ligne et sa copie dans le MÊME lot). Aucun autre.
+    assert.equal(occurrences(code, 'writeBatch(db)'), 3, 'un lot atomique par tranche (executer) + un lot pour modifierAvecLigneJournal + un lot pour remplacerAvecLigneJournal');
+    assert.equal(occurrences(code, 'lot.commit()'), 3);
+    assert.match(code, /export async function remplacerAvecLigneJournal\(\{ ref, donnees, idLigne, ligne, copie \}\) \{\s+const lot = writeBatch\(db\);\s+lot\.set\(ref, donnees\);\s+lot\.set\(doc\(db, chemin\('crm_audit'\), idLigne\), \{ \.\.\.ligne, date: serverTimestamp\(\) \}\);\s+lot\.set\(doc\(db, chemin\('crm_audit_avant'\), idLigne\), copie\);\s+await lot\.commit\(\);\s+\}/, 'identité légale : le document entier, sa ligne et sa copie dans le même lot');
+    assert.match(code, /export async function modifierAvecLigneJournal\(\{ ref, patch, idLigne, ligne, copie \}\) \{\s+const lot = writeBatch\(db\);\s+lot\.update\(ref, patch\);\s+lot\.set\(doc\(db, chemin\('crm_audit'\), idLigne\), \{ \.\.\.ligne, date: serverTimestamp\(\) \}\);\s+lot\.set\(doc\(db, chemin\('crm_audit_avant'\), idLigne\), copie\);\s+await lot\.commit\(\);\s+\}/, 'la donnée, sa ligne et sa copie dans le même lot, création seulement dans le journal');
     assert.ok(/ecrireDansLot\(lot, ecritures\[k\]\);\s*audit\[k\]\.forEach\(\(a\) => ecrireDansLot\(lot, a\)\);/.test(code), 'la donnée et ses lignes d’audit entrent dans le MÊME lot');
     assert.ok(code.includes("chemin('crm_audit')") && code.includes("chemin('crm_audit_avant')"), 'collections inchangées');
     assert.doesNotMatch(code, /['"]journal_audit|['"]audit['"]/, 'aucun nouveau nom de collection');
@@ -71,7 +76,7 @@ describe('journal commun : branchement des modules (A1, A6)', () => {
     for (const n of ['function executer(', 'function ecrireDansLot(', 'function lireAvants(', 'const ACTIONS_PAR_LOT', 'function lireJournal(', 'function lireCopieJournal(', 'writeBatch(']) {
       assert.ok(!crm.includes(n), `crm/donnees.js ne contient plus ${n}`);
     }
-    assert.equal(occurrences(sansCommentaires(crm), 'await executer('), 22, 'les 22 appels internes passent toujours par executer');
+    assert.equal(occurrences(sansCommentaires(crm), 'await executer('), 23, 'les 23 appels internes passent toujours par executer (dont « J’ai relancé » de l’Accueil)');
   });
   test('A6 Devis et Projets écrivent toujours par CRM.executer, donc par le même journal', () => {
     for (const f of ['js/modules/devis/donnees.js', 'js/modules/projets/donnees.js']) assert.ok(/CRM\.executer\(/.test(lire(f)), f);
@@ -122,9 +127,9 @@ describe('journal commun : écran et routes (A3, A4, A5)', () => {
     assert.ok(espace.indexOf("segs[0] === 'journal'") < espace.indexOf('ecranSocleDeRoute(segs)'), 'servie avant le socle et avant les modules');
     assert.ok(espace.includes("route === 'journal' ? route : routeModernisee(route)"), 'l’ancienne redirection journal -> automatisations ne touche plus la route seule');
   });
-  test('A4 l’entrée « Voir le journal des modifications » apparaît dès qu’un module est actif et mène à #/journal', () => {
+  test('A4 l’entrée « Voir le journal des modifications » apparaît dès qu’un module est actif et mène à #/journal (maison d’un client : titulaire seul, tests/maison-pages-techniques.test.js)', () => {
     const shell = lire('js/os/shell.js');
-    assert.match(shell, /idsModules\.length \? \[\{ libelle: 'Voir le journal des modifications', icone: 'history', action: allerDepuisMenu\('journal'\) \}\] : \[\]/);
+    assert.match(shell, /idsModules\.length && !\(racineDeJerome && pagesTechniquesCachees\(compte\)\) \? \[\{ libelle: 'Voir le journal des modifications', icone: 'history', action: allerDepuisMenu\('journal'\) \}\] : \[\]/);
     assert.ok(!shell.includes("allerDepuisMenu('crm/journal')"));
     assert.ok(!lire('js/modules/mcp/ecran.js').includes("lien('crm/journal')"));
     assert.ok(!lire('js/modules/mcp/ecran.js').includes("actifs.includes('affaires')"), 'le lien du Journal ne dépend plus du module Affaires');
@@ -141,5 +146,121 @@ describe('journal commun : écran et routes (A3, A4, A5)', () => {
     const t = lire('js/os/journal.js');
     assert.match(t, /export function declarerLibellesJournal\(table\)/);
     assert.ok(!/reseauxsociaux|veille_/.test(t), 'aucun nom de module dans la coque');
+  });
+});
+
+// ———————————————————— Limite 9 du mode SQL (30/11/2026) : sources du journal rangées ailleurs que dans Firestore (js/os/sources-journal.js, pur)
+import { creerLecteurJournal, declarerSourceJournal, oublierSourcesJournal, sourcesJournal, msLigne } from '../js/os/sources-journal.js';
+import { grouperJournal, filtrerJournal } from '../js/modules/crm/logique.js';
+
+/** Fausse source paginée : `lignes` déjà triées du plus récent au plus ancien ; `panne` : lève à l'appel n°… */
+function fausseSource(lignes, { panne = () => false } = {}) {
+  const appels = [];
+  return {
+    appels,
+    async lire({ curseur, taille }) {
+      appels.push({ curseur, taille });
+      if (panne(appels.length)) throw new Error('base injoignable');
+      const debut = curseur ?? 0;
+      const page = lignes.slice(debut, debut + taille);
+      return { lignes: page, curseur: debut + page.length, fini: debut + page.length >= lignes.length };
+    },
+  };
+}
+const t = (minute) => new Date(Date.UTC(2026, 10, 29, 9, minute));
+const fb = (n, minute, extra = {}) => ({ id: `fb-${n}`, operationId: `op-fb-${n}`, date: { seconds: t(minute).getTime() / 1000, nanoseconds: 0 }, via: 'ecran', acteur: 'lea@exemple.fr', collection: 'crm_affaires', action: 'modifier', ...extra });
+const sq = (n, minute, extra = {}) => ({ id: `base-${n}`, operationId: `base-op-${n}`, date: t(minute), via: 'mcp', acteur: 'lea@exemple.fr', collection: 'articles_vente', action: 'modifier', copie: { avant: {}, apres: {} }, ...extra });
+
+describe('journal : fusion des sources (limite 9)', () => {
+  test('9-5 fusion et curseurs : Firebase et base mêlés dans l’ordre des dates, y compris après « Charger plus » ; chaque source garde son curseur', async () => {
+    const firestore = fausseSource([fb(1, 59), fb(2, 50), fb(3, 40), fb(4, 30), fb(5, 20)]);
+    const base = fausseSource([sq(1, 55), sq(2, 45), sq(3, 35), sq(4, 10)]);
+    const lecteur = creerLecteurJournal({ lireFirestore: firestore.lire, autres: [{ nom: 'base', ...base }], taille: 2 });
+    await lecteur.charger(true);
+    // Firestore : 59, 50 ; base : 55, 45. Borne = max(50, 45) = 50 : la ligne de 45 attend (une ligne Firebase entre 50 et 45 n'est pas encore lue).
+    const minutes = () => grouperJournal(lecteur.lignes()).map((o) => new Date(o.date).getUTCMinutes());
+    assert.deepEqual(minutes(), [59, 55, 50]);
+    assert.equal(lecteur.fini(), false);
+    await lecteur.charger(false); // seule la source qui borne (Firestore) avance
+    assert.deepEqual(firestore.appels.map((a) => a.curseur), [null, 2]);
+    assert.deepEqual(base.appels.map((a) => a.curseur), [null]);
+    assert.deepEqual(minutes(), [59, 55, 50, 45]); // Firestore : 40, 30 lus ; borne = max(30, 45) = 45
+    await lecteur.charger(false);
+    assert.deepEqual(base.appels.map((a) => a.curseur), [null, 2]);
+    assert.deepEqual(minutes(), [59, 55, 50, 45, 40, 35, 30]);
+    while (!lecteur.fini()) await lecteur.charger(false);
+    assert.deepEqual(minutes(), [59, 55, 50, 45, 40, 35, 30, 20, 10]);
+    assert.equal(lecteur.total(), 9);
+    // les filtres (canal, depuis, texte) s'appliquent aux deux sources
+    const ops = grouperJournal(lecteur.lignes());
+    assert.deepEqual(filtrerJournal(ops, { canaux: ['mcp'] }).map((o) => o.operationId), ['base-op-1', 'base-op-2', 'base-op-3', 'base-op-4']);
+    assert.deepEqual(filtrerJournal(ops, { canaux: ['ecran'] }).length, 5);
+    assert.deepEqual(filtrerJournal(ops, { texte: 'articles_vente' }).length, 4);
+    // Actualiser : tout recommence au début, chaque source depuis son premier curseur
+    await lecteur.charger(true);
+    assert.equal(firestore.appels.at(-1).curseur, null);
+    assert.equal(base.appels.at(-1).curseur, null);
+  });
+  test('9-5 dates : Timestamp Firestore, Date, nombre et texte lus en millisecondes', () => {
+    const ms = t(5).getTime();
+    for (const date of [{ seconds: ms / 1000, nanoseconds: 0 }, { toMillis: () => ms }, new Date(ms), ms, new Date(ms).toISOString()]) assert.equal(msLigne({ date }), ms);
+    assert.equal(msLigne({}), 0);
+  });
+  test('9-6 source en panne : les lignes de Firebase s’affichent quand même, avec l’avis de la source ; une panne de Firestore reste une erreur de l’écran', async () => {
+    const firestore = fausseSource([fb(1, 59), fb(2, 50)]);
+    const base = fausseSource([sq(1, 55)], { panne: () => true });
+    const lecteur = creerLecteurJournal({ lireFirestore: firestore.lire, autres: [{ nom: 'base', ...base, avisErreur: 'Le journal du catalogue n’a pas pu être lu' }], taille: 5 });
+    await lecteur.charger(true);
+    assert.deepEqual(lecteur.lignes().map((l) => l.id), ['fb-1', 'fb-2']);
+    assert.deepEqual(lecteur.avis(), ['Le journal du catalogue n’a pas pu être lu']);
+    assert.equal(lecteur.fini(), true);
+    // Actualiser retente la source
+    await lecteur.charger(true);
+    assert.equal(base.appels.length, 2);
+    const enPanne = creerLecteurJournal({ lireFirestore: async () => { throw new Error('hors ligne'); }, autres: [{ nom: 'base', ...fausseSource([sq(1, 55)]) }] });
+    await assert.rejects(enPanne.charger(true), /hors ligne/);
+  });
+  test('9-12 sans source déclarée : une seule lecture de Firestore par page, mêmes lignes, même curseur, même fin qu’avant', async () => {
+    oublierSourcesJournal();
+    assert.deepEqual(sourcesJournal(), []);
+    const firestore = fausseSource([fb(1, 59), fb(2, 50), fb(3, 40)]);
+    const lecteur = creerLecteurJournal({ lireFirestore: firestore.lire, taille: 2 });
+    await lecteur.charger(true);
+    assert.deepEqual(lecteur.lignes().map((l) => l.id), ['fb-1', 'fb-2'], 'rien n’est caché sans autre source');
+    await lecteur.charger(false);
+    assert.deepEqual(lecteur.lignes().map((l) => l.id), ['fb-1', 'fb-2', 'fb-3']);
+    assert.equal(lecteur.fini(), true);
+    assert.deepEqual(firestore.appels, [{ curseur: null, taille: 2 }, { curseur: 2, taille: 2 }]);
+    assert.deepEqual(lecteur.avis(), []);
+  });
+  test('9-5 lignes() rend les lignes triées du plus récent au plus ancien, sources mêlées (sans dépendre du tri de l\'écran)', async () => {
+    const lecteur = creerLecteurJournal({ lireFirestore: fausseSource([fb(1, 59), fb(2, 40)]).lire, autres: [{ nom: 'base', ...fausseSource([sq(1, 50), sq(2, 30)]) }], taille: 5 });
+    await lecteur.charger(true);
+    assert.deepEqual(lecteur.lignes().map((l) => l.id), ['fb-1', 'base-1', 'fb-2', 'base-2']);
+  });
+  test('9-12 déclaration : une source se déclare et se retire ; oublierFiltresJournal oublie aussi les sources (déconnexion) ; la coque ne cite aucun module', () => {
+    const retirer = declarerSourceJournal('essai', { lire: async () => ({ lignes: [], fini: true }) });
+    assert.deepEqual(sourcesJournal().map((s) => s.nom), ['essai']);
+    retirer();
+    assert.deepEqual(sourcesJournal(), []);
+    assert.throws(() => declarerSourceJournal('', {}), /mal déclarée/);
+    const ecran = lire('js/os/journal.js');
+    assert.match(ecran, /export function oublierFiltresJournal\(\) \{ criteres = \{ \.\.\.CRITERES_VIDES \}; oublierSourcesJournal\(\); \}/);
+    // Fable (PR 874) : à la déconnexion, les sources sont oubliées tout de suite (appel direct, pas dans un import() asynchrone).
+    for (const f of ['js/main.js', 'js/os/espace.js']) {
+      const t = lire(f);
+      assert.match(t, /^import \{ oublierSourcesJournal \} from '\.\/(os\/)?sources-journal\.js';$/m, f);
+      assert.match(t, /^\s+oublierSourcesJournal\(\); /m, f);
+    }
+    assert.match(ecran, /if \(ligne\.copie\) \{ remplir\(corps, tableauDifferences\(ligne\.copie\)\); return; \}/, 'une ligne qui porte sa copie ne lit pas Firestore');
+    for (const f of ['js/os/sources-journal.js', 'js/os/journal.js']) assert.ok(!/devis|articles_vente|devisBase/.test(sansCommentaires(lire(f))), `${f} : aucun nom de module`);
+  });
+  test('9-12 mode Firebase : Devis ne déclare la source du journal que dans la branche « base » (demarrerCatalogueBase) et la retire à l’arrêt', () => {
+    const d = lire('js/modules/devis/donnees.js');
+    const corps = d.slice(d.indexOf('function demarrerCatalogueBase()'), d.indexOf('const viaBase'));
+    assert.match(corps, /declarerJournalBase\(\);/);
+    assert.equal(occurrences(sansCommentaires(d), 'declarerJournalBase();'), 1, 'un seul appel, dans la branche base');
+    assert.match(d, /if \(sourceCatalogue\(\) === SOURCE_BASE\)[^\n]*demarrerCatalogueBase\(\)/);
+    assert.match(d, /retraitJournalBase\?\.\(\);\s+retraitJournalBase = null;/);
   });
 });

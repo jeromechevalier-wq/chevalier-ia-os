@@ -14,9 +14,12 @@ import {
 import { db } from '../../os/firebase.js';
 import { normaliserBase, cheminCollection } from '../../os/chemins.js';
 import { configurerCelebrations } from '../../os/celebrations.js';
+import { configurationNeutre, personnesMaison } from '../../os/comptes-maison.js';
+import { nomEspaceRacine } from '../../os/identite-maison.js';
 import * as L from './logique.js';
 import { avecModeTest } from '../../os/mode-test.js';
 import { executer, lireJournal, lireCopieJournal } from '../../os/journal-donnees.js';
+import { appliquerSourceExport } from '../../os/sources-export.js';
 
 // Les collections des modules Projets, Devis, Veille et Réseaux sociaux sont dans la sauvegarde complète (l'export JSON), même si elles ne sont pas des collections du CRM.
 export const COLLECTIONS_CRM = [
@@ -28,6 +31,7 @@ export const COLLECTIONS_CRM = [
   'documents_stockes',
   'veille_sources', 'veille_contenus', 'veille_resumes', 'veille_pages',
   'reseauxsociaux_posts', 'reseauxsociaux_imports', 'reseauxsociaux_idees', 'reseauxsociaux_inspirations', 'reseauxsociaux_exemples', 'reseauxsociaux_pistes',
+  'rdv_rendezvous', 'rdv_participants', 'rdv_messages', 'rdv_parametres',
 ];
 
 export const etat = {
@@ -56,6 +60,19 @@ let equipe = null;
 let nomEspace = '';
 /** Vrai à la racine : le CRM de Jérôme (ses valeurs historiques). Un espace client démarre sur un jeu neutre. */
 const estRacine = () => cheminBase === '';
+/**
+ * Vrai si l'écran prend la configuration de Jérôme (ses étapes, phases, réglages, Jérôme et Charles comme membres, image de Charles) : à la racine,
+ * SAUF si la maison demande la configuration neutre (reglages_maison/ecran.configuration_crm === 'neutre', maison d'un client). Sans ce champ : comme avant.
+ */
+const configJerome = () => estRacine() && !configurationNeutre();
+/** Le même choix pour les autres modules qui écrivent des valeurs de départ (ex. modèles de projet) : vrai = valeurs de Jérôme. */
+export const configHistorique = () => configJerome();
+/** Membres à qui une tâche peut être confiée : chez un client de la plateforme, son équipe ; dans une maison neutre, les personnes de reglages_maison/ecran ; sinon Jérôme et Charles. */
+const membresEspace = () => {
+  if (!estRacine()) return membresDeEquipe(equipe);
+  if (configurationNeutre()) return personnesMaison().map((p) => ({ id: p.email, libelle: p.nom, email: p.email }));
+  return L.MEMBRES_JEROME;
+};
 /** Chemin complet d'une collection du module (préfixe de base compris). */
 export const chemin = (nom) => cheminCollection(cheminBase, nom);
 let desabonnements = [];
@@ -137,7 +154,7 @@ export function cheminDeBase() {
 
 /** Nom de l'espace : « Chevalier IA OS » à la racine (CRM de Jérôme), le nom de la marque chez un client. */
 export function nomDeLEspace() {
-  return estRacine() ? 'Chevalier IA OS' : (nomEspace || 'Mon espace');
+  return estRacine() ? nomEspaceRacine('Chevalier IA OS') : (nomEspace || 'Mon espace');
 }
 
 export function compteCourant() {
@@ -214,9 +231,9 @@ function ecouterParametres() {
     etat.filtres = docs.filtres?.version === 2 ? tri(docs.filtres.items) : [];
     etat.modelesAffaire = tri(docs.modeles_affaire?.items);
     etat.reglages = { ...reglagesDepart(), ...(docs.reglages || {}) };
-    etat.config = L.construireConfig({ ...docs, reglages: etat.reglages }, { racine: estRacine(), membres: estRacine() ? L.MEMBRES_JEROME : membresDeEquipe(equipe) });
-    // Chez un client : jamais l'image de Charles (réservée à Jérôme) ; le logo de l'espace sert d'image tant que la case n'est pas décochée (2.8.0).
-    const imageCharles = !estRacine() && etat.reglages.imageCelebration === L.IMAGE_CELEBRATION_JEROME;
+    etat.config = L.construireConfig({ ...docs, reglages: etat.reglages }, { racine: configJerome(), membres: membresEspace() });
+    // Chez un client (plateforme ou maison neutre) : jamais l'image de Charles (réservée à Jérôme) ; le logo de l'espace sert d'image tant que la case n'est pas décochée (2.8.0).
+    const imageCharles = !configJerome() && etat.reglages.imageCelebration === L.IMAGE_CELEBRATION_JEROME;
     configurerCelebrations({
       actif: etat.config.options.celebrations, prenom: etat.reglages.prenomCelebration,
       image: imageCharles ? '' : etat.reglages.imageCelebration, logo: !estRacine() && etat.reglages.logoCelebration !== false,
@@ -271,10 +288,10 @@ export function arreter() {
  * Réglages de départ : à la racine, ceux de Jérôme ; chez un client, un jeu neutre (pas de compte GitHub ni de dossier, options éteintes,
  * début d'activité = ce mois-ci).
  */
-const reglagesDepart = () => (estRacine() ? L.REGLAGES_JEROME : { ...L.REGLAGES_NEUTRES, debutActivite: L.moisCourant() });
+const reglagesDepart = () => (configJerome() ? L.REGLAGES_JEROME : { ...L.REGLAGES_NEUTRES, debutActivite: L.moisCourant() });
 
 /** Valeurs de départ de tous les documents de paramètres de cet espace. */
-const parametresDepart = () => L.parametresDepart({ racine: estRacine(), moisCourant: L.moisCourant() });
+const parametresDepart = () => L.parametresDepart({ racine: configJerome(), moisCourant: L.moisCourant() });
 
 /**
  * Premier lancement : crée les documents de paramètres manquants (ou périmés) avec les valeurs de départ de l'espace (Jérôme à la racine, jeu neutre
@@ -465,6 +482,14 @@ export async function creerActivite(valeurs) {
   return plan.id;
 }
 
+/** « J'ai relancé » (Accueil) : une activité email déjà faite sur la personne ou l'affaire de la ligne. */
+export async function enregistrerRelance(ligne) {
+  const test = L.heriterTest(avecModeTest({}), parentsDe(ligne)).test === true;
+  const plan = L.planRelanceFaite(ligne, ctx(), { test });
+  await executer(plan.ecritures, 'enregistrerRelance');
+  return plan.id;
+}
+
 export async function marquerActiviteFaite(id) {
   const a = etat.activites.find((x) => x.id === id);
   if (!a) return null;
@@ -570,15 +595,20 @@ export async function noterExportContacts() {
   await majParametre('reglages', { dernierExportContacts: serverTimestamp() });
 }
 
-/** Lit toutes les collections du CRM (sauvegarde complète) : { nom: [documents avec id] }. */
-export async function toutesLesCollections() { return collectionsParNoms(COLLECTIONS_CRM); }
+/** Lit toutes les collections du CRM (sauvegarde complète) : { nom: [documents avec id] }. `avertissements` : voir collectionsParNoms. */
+export async function toutesLesCollections({ avertissements } = {}) { return collectionsParNoms(COLLECTIONS_CRM, { avertissements }); }
 
-/** Lit les collections nommées (chemin de l'espace compris) : { nom: [documents avec id] }. Sert aux exports par module. */
-export async function collectionsParNoms(noms) {
+/**
+ * Lit les collections nommées (chemin de l'espace compris) : { nom: [documents avec id] }. Sert aux exports par module.
+ * Une collection rangée ailleurs que dans Firestore (source déclarée par son module, os/sources-export.js : le catalogue de Devis en mode base) est remplacée
+ * par ce que rend sa source ; une source en échec fait échouer l'export. `avertissements` (tableau) reçoit les messages d'un fichier incomplet.
+ */
+export async function collectionsParNoms(noms, { avertissements = [] } = {}) {
   const sortie = {};
+  const partage = new Map(); // une lecture de la base par fichier, même pour deux collections d'une même source
   for (const nom of noms) {
     const snap = await getDocs(collection(db, chemin(nom)));
-    sortie[nom] = snap.docs.map((d) => ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id }));
+    sortie[nom] = await appliquerSourceExport(nom, snap.docs.map((d) => ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id })), avertissements, partage);
   }
   return sortie;
 }

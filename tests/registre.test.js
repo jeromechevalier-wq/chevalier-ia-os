@@ -9,12 +9,13 @@ import {
   modulesActifsDuClient, moduleAccessible, premiereRoute, ecransActifs, outilsMcpActifs,
   ANCIENS_IDENTIFIANTS, ANCIENS_PREFIXES, identifiantActuel, routeModernisee,
   GROUPES_MENU, INTERRUPTEURS, modulesDeNom, groupeDuModule, blocsDuMenu, reglagesDesModules, ongletsDuModule,
-  SECTIONS_ESPACE, sectionsEspaceVisibles, interrupteursDuClient, cibleReglages, badgeDuModule, routeArriveeMenu,
+  SECTIONS_ESPACE, sectionsEspaceVisibles, interrupteursDuClient, cibleReglages, badgeDuModule, routeArriveeMenu, versionsDesModules,
 } from '../js/os/registre.js';
 import { badgeDe, definirBadge, reinitialiserBadges, surBadge, texteBadge, phraseBadge, nombreValide } from '../js/os/badges.js';
 import { MODULES } from '../js/os/modules.js';
 
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ACHATS = ['achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats']; // modules « coquilles » Achats (24/11/2026), chez Jérôme seulement
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
 
 describe('registre : déclarations', () => {
@@ -22,7 +23,7 @@ describe('registre : déclarations', () => {
     for (const m of MODULES_DECLARES) {
       assert.match(m.id, /^[a-z]+$/);
       assert.ok(m.nom && m.libelleMenu && m.iconeMenu && m.prefixe, m.id);
-      assert.ok(m.ecrans.length > 0 && (m.collections.length > 0 || m.id === 'mcp') && (m.outilsMcp.length > 0 || ['automatisations', 'veille', 'reseauxsociaux', 'tableaudebord', 'mcp'].includes(m.id)), m.id); // « mcp » n'a ni données ni outil à lui : il allume le lien du client
+      assert.ok(m.ecrans.length > 0 && (m.collections.length > 0 || ['mcp', 'devisbase', ...ACHATS].includes(m.id)) && (m.outilsMcp.length > 0 || ['automatisations', 'veille', 'reseauxsociaux', 'rdv', 'pilotage', 'tableaudebord', 'mcp', 'console', 'devisbase', ...ACHATS].includes(m.id)), m.id); // « devisbase » (Devis 0.2.0, 28/11/2026) : catalogue dans la base de l'espace, aucun outil d'assistant avant la PR 4 ; « mcp » n'a ni données ni outil à lui : il allume le lien du client ; les cinq modules Achats (24/11/2026) n'ont aucune donnée dans Firebase (elles vivent dans la base de l'espace) ni outil d'assistant
       for (const e of m.ecrans) {
         assert.ok(e.route.startsWith(`${m.prefixe}/`) && e.libelle && e.icone, `${m.id} ${e.route}`);
       }
@@ -49,7 +50,8 @@ describe('registre : déclarations', () => {
   test('les collections déclarées sont exactement celles que le code du CRM et de Projets lit (sauvegarde complète)', () => {
     // Exception voulue (16/10/2026) : le module Automatisations ne copie que l'historique de n8n (refaisable depuis n8n, volumineux) ; ses collections
     // (workflows, executions, sync) ne sont pas dans l'export JSON du CRM. À reprendre si Jérôme veut les sauvegarder.
-    const SANS_SAUVEGARDE = ['automatisations', 'tableaudebord']; // tableaudebord (17/10/2026) : relevés refaits chaque jour par les scripts de surveillance
+    // console (16/11/2026) : le module a son propre bouton « Exporter mes données » (Réglages > Console) ; sa table `console_filet` (dates de vérification à la main) n'est pas dans l'export complet du CRM.
+    const SANS_SAUVEGARDE = ['automatisations', 'tableaudebord', 'console', 'pilotage']; // pilotage (23/11/2026) : ses réglages vivent côté serveur, export par le bouton du module ; tableaudebord (17/10/2026) : relevés refaits chaque jour par les scripts de surveillance
     const declarees = MODULES_DECLARES.filter((m) => !SANS_SAUVEGARDE.includes(m.id)).flatMap((m) => m.collections).sort();
     const source = lire('js/modules/crm/donnees.js');
     const bloc = source.match(/COLLECTIONS_CRM = \[([\s\S]*?)\]/)[1];
@@ -119,7 +121,7 @@ describe('socle commun (PR B) : SOCLE hors des modules, dépendances inchangées
     const avecAffaires = [...new Set([...communs, ...moduleDeclare('affaires').outilsMcp, ...moduleDeclare('devis').outilsMcp])].sort();
     assert.deepEqual(ensemble(['affaires', 'devis']), avecAffaires);
     assert.equal(moduleDeclare('devis').socle, true);
-    assert.deepEqual(MODULES_DECLARES.filter((m) => m.socle).map((m) => m.id), ['devis', 'reseauxsociaux']); // Réseaux sociaux (11/11/2026) : aucun module exigé, il lit les fiches Personnes du socle
+    assert.deepEqual(MODULES_DECLARES.filter((m) => m.socle).map((m) => m.id), ['devis', 'reseauxsociaux', 'rdv']); // Réseaux sociaux (11/11/2026) et Rendez-vous (14/11/2026) : aucun module exigé, ils lisent les fiches Personnes du socle
   });
 });
 
@@ -211,6 +213,8 @@ describe('registre : le menu de Jérôme (modules, routes, écrans ; Archives et
       { chemin: 'devis/relances', libelle: 'Relances', icone: 'history' }, // 4e écran (portail devis seul, étape 2a) : hors menu complet, au menu du portail seulement
       { chemin: 'devis/statistiques', libelle: 'Statistiques', icone: 'chart-column' }, // 5e écran (09/11/2026) : idem
     ] },
+    // Ajout voulu (28/11/2026) : Devis 0.2.0 (catalogue dans la base d'une maison), juste après Devis ; jamais monté sans le champ `modules` d'une maison (`surReglage`).
+    { id: 'devisbase', libelle: 'Devis 0.2.0', icone: 'file-text', prefixe: 'devisbase', surReglage: true, seulJerome: true, entrees: [{ chemin: 'devisbase/catalogue', libelle: 'Catalogue', icone: 'list' }] },
     // Ajout voulu (veille vendable en module, étape 1, 2026-10-14) : le menu du CRM gagne « Veille » après Projets.
     { id: 'veille', libelle: 'Veille', icone: 'globe', prefixe: 'veille', entrees: [
       { chemin: 'veille/contenus', libelle: 'Contenus', icone: 'file-text' },
@@ -225,18 +229,38 @@ describe('registre : le menu de Jérôme (modules, routes, écrans ; Archives et
       { chemin: 'reseauxsociaux/relations', libelle: 'Relations', icone: 'users' },
       { chemin: 'reseauxsociaux/import', libelle: 'Import', icone: 'upload' },
     ] },
+    // Ajout voulu (14/11/2026) : le module Rendez-vous, après Réseaux sociaux (une seule entrée de menu, un seul écran : la liste ; création et fiche s'ouvrent depuis elle).
+    { id: 'rdv', libelle: 'Rendez-vous', icone: 'calendar-check', prefixe: 'rdv', entrees: [
+      { chemin: 'rdv/liste', libelle: 'Rendez-vous', icone: 'calendar-check' },
+    ] },
     // Ajout voulu (16/10/2026) : le module n8n (ex-« journal », menu « Automatisations ») n'est plus réservé aux clients ; il est chez Jérôme aussi (règle « tout module existe d'abord chez Jérôme »).
     { id: 'automatisations', libelle: 'Automatisations', icone: 'activity', prefixe: 'automatisations', entrees: [
       { chemin: 'automatisations/historique', libelle: 'Historique', icone: 'activity' },
       { chemin: 'automatisations/a-valider', libelle: 'À valider', icone: 'inbox' }, // file des propositions des workflows (nuit du 22/10/2026) : après l'Historique
     ] },
+    // Ajout voulu (23/11/2026) : le module Pilotage (graphiques ECharts, un seul écran), juste avant Maintenance.
+    { id: 'pilotage', libelle: 'Tableau de bord', icone: 'chart-column', prefixe: 'pilotage', entrees: [
+      { chemin: 'pilotage/pilotage', libelle: 'Tableau de bord', icone: 'chart-column' },
+    ] },
     // Ajout voulu (17/10/2026) : le module Tableau de bord (écrans en lecture seule) est chez Jérôme dès le départ ; ses onglets Finance et Stocks ne sont pas dans le menu.
     { id: 'tableaudebord', libelle: 'Maintenance', icone: 'layout-dashboard', prefixe: 'tableaudebord', entrees: [
       { chemin: 'tableaudebord/general', libelle: 'Maintenance', icone: 'layout-dashboard' }, // un seul écran, sans onglets (23/10/2026) ; les autres routes restent servies par le module
     ] },
+    // Ajout voulu (24/11/2026) : les cinq modules Achats (coquilles), chez Jérôme seulement (`seulJerome`), un seul bloc de menu « Achats » (GROUPES_MENU), entre Maintenance et « Connecter mon ChatGPT ».
+    { id: 'achatsfournisseurs', libelle: 'Fournisseurs', icone: 'building-2', prefixe: 'achatsfournisseurs', seulJerome: true, entrees: [{ chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', icone: 'building-2' }] },
+    { id: 'achatschantiers', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers', seulJerome: true, entrees: [{ chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban' }] },
+    { id: 'achatsarticles', libelle: 'Articles', icone: 'tag', prefixe: 'achatsarticles', seulJerome: true, entrees: [{ chemin: 'achatsarticles/liste', libelle: 'Articles', icone: 'tag' }] },
+    { id: 'achatsfactures', libelle: 'Factures', icone: 'file-text', prefixe: 'achatsfactures', seulJerome: true, entrees: [{ chemin: 'achatsfactures/liste', libelle: 'Factures', icone: 'file-text' }] },
+    { id: 'tableauachats', libelle: 'Tableau de bord 2', icone: 'chart-column', prefixe: 'tableauachats', seulJerome: true, entrees: [{ chemin: 'tableauachats/tableau', libelle: 'Tableau de bord 2', icone: 'chart-column' }] },
     // Ajout voulu (PR B, 18/10/2026) : « Connecter mon ChatGPT » est chez Jérôme aussi (il s'ouvre depuis le menu utilisateur, pas depuis le menu principal).
     { id: 'mcp', libelle: 'Connecter mon ChatGPT', icone: 'link', prefixe: 'mcp', entrees: [
       { chemin: 'mcp/infos', libelle: 'Connexion', icone: 'link' },
+    ] },
+    // Ajout voulu (16/11/2026) : la Console, réservée à Jérôme (seulJerome : js/main.js ne la monte que pour son compte, jamais chez un client).
+    { id: 'console', libelle: 'Console', icone: 'shield-check', prefixe: 'console', seulJerome: true, entrees: [
+      { chemin: 'console/vue', libelle: 'Vue d\'ensemble', icone: 'layout-dashboard' },
+      { chemin: 'console/filet', libelle: 'Filet de sécurité', icone: 'shield-check' },
+      { chemin: 'console/conformite', libelle: 'Conformité', icone: 'circle-check' }, // ajout voulu (28/11/2026) : tableau du robot mensuel
     ] },
   ];
   test('MODULES (menu, routes, libellés, icônes, ordre) est identique à celui d\'avant', () => {
@@ -351,7 +375,7 @@ describe('renommage « journal » -> « automatisations » : compatibilité des 
 describe('menu CRM unique (méthode A, 2.6.0) : un seul groupe « CRM », deux modules techniques', () => {
   const LIBELLES = (b) => b.entrees.map((e) => e.libelle);
   test('affaires et projets restent deux modules techniques, réunis dans le groupe « crm » ; les autres modules ont leur propre bloc', () => {
-    assert.deepEqual(GROUPES_MENU.map((g) => g.id), ['crm']);
+    assert.deepEqual(GROUPES_MENU.map((g) => g.id), ['crm', 'achats']);
     assert.deepEqual(GROUPES_MENU[0].modules, ['affaires', 'projets']);
     assert.equal(moduleDeclare('affaires').groupe, 'crm');
     assert.equal(moduleDeclare('projets').groupe, 'crm');
@@ -379,6 +403,7 @@ describe('menu CRM unique (méthode A, 2.6.0) : un seul groupe « CRM », deux m
     const entree = (id) => blocs.find((b) => b.id === id).sections.flat();
     assert.deepEqual(entree('veille').map((e) => [e.libelle, e.chemin, e.prefixe]), [['Veille', 'veille/contenus', 'veille']]);
     assert.deepEqual(entree('reseauxsociaux').map((e) => [e.libelle, e.chemin, e.prefixe]), [['Réseaux sociaux', 'reseauxsociaux/aujourdhui', 'reseauxsociaux']]);
+    assert.deepEqual(entree('rdv').map((e) => [e.libelle, e.chemin, e.prefixe]), [['Rendez-vous', 'rdv/liste', 'rdv']]);
     assert.deepEqual(entree('automatisations').map((e) => [e.libelle, e.chemin, e.prefixe]), [['Automatisations', 'automatisations/historique', 'automatisations']]);
     assert.deepEqual(entree('tableaudebord').map((e) => [e.libelle, e.chemin, e.prefixe]), [['Maintenance', 'tableaudebord/general', 'tableaudebord']]);
     // Toutes les routes d'écran restent servies (signets) : elles sont dans `entrees`, marquées hors menu sauf l'arrivée.
@@ -388,7 +413,7 @@ describe('menu CRM unique (méthode A, 2.6.0) : un seul groupe « CRM », deux m
     assert.deepEqual(horsMenu('automatisations'), ['automatisations/a-valider']);
     assert.deepEqual(horsMenu('tableaudebord'), [], 'Maintenance : un seul écran, plus aucune route déclarée hors menu (technique, finance, stocks, historique sont servies par le module)');
     // Menu complet : une entrée par module, dans l'ordre.
-    assert.deepEqual(blocs.flatMap((b) => b.sections.flat().map((e) => e.libelle)), ['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Devis', 'Veille', 'Réseaux sociaux', 'Automatisations', 'Maintenance']);
+    assert.deepEqual(blocs.flatMap((b) => b.sections.flat().map((e) => e.libelle)), ['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Devis', 'Relances', 'Statistiques', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance']);
     // Chez un client sans le module : pas d'entrée.
     assert.deepEqual(blocsDuMenu(['affaires', 'projets', 'veille']).flatMap((b) => b.sections.flat().map((e) => e.libelle)), ['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Veille']);
     // La route d'arrivée de l'entrée est un écran du module, et le préfixe est celui du module.
@@ -444,7 +469,7 @@ describe('menu CRM unique (méthode A, 2.6.0) : un seul groupe « CRM », deux m
   });
   test('l\'interface déclare un interrupteur par bloc (CRM = affaires + projets)', () => {
     const lignes = interrupteursDuClient(['affaires', 'projets', 'mcp']);
-    assert.deepEqual(lignes.map((l) => [l.id, l.actif, l.complet]), [['crm', true, true], ['devis', false, false], ['veille', false, false], ['reseauxsociaux', false, false], ['automatisations', false, false], ['tableaudebord', false, false], ['mcp', true, true]]);
+    assert.deepEqual(lignes.map((l) => [l.id, l.actif, l.complet]), [['crm', true, true], ['devis', false, false], ['veille', false, false], ['reseauxsociaux', false, false], ['rdv', false, false], ['automatisations', false, false], ['pilotage', false, false], ['tableaudebord', false, false], ['mcp', true, true]]);
     assert.deepEqual(interrupteursDuClient(['affaires']).find((l) => l.id === 'crm'), { id: 'crm', libelle: 'Affaires et projets', modules: ['affaires', 'projets'], actif: true, complet: false });
     assert.deepEqual(interrupteursDuClient([]).filter((l) => l.actif), []);
   });
@@ -494,11 +519,17 @@ describe('Réglages à menu latéral (2.6.0) : ce que chaque module déclare', (
     assert.deepEqual(reglagesDesModules([]), []);
   });
   test('réglages de l\'espace : « Mon espace » pour tous, membres et modules réservés aux éditeurs, membres seulement chez un client', () => {
-    assert.deepEqual(SECTIONS_ESPACE.map((s) => s.id), ['espace', 'membres', 'modules', 'deploiement', 'tests']);
+    assert.deepEqual(SECTIONS_ESPACE.map((s) => s.id), ['espace', 'membres', 'modules', 'deploiement', 'tests', 'base']);
     const ids = (o) => sectionsEspaceVisibles(o).map((s) => s.id);
     assert.deepEqual(ids({ chezClient: true, editeur: true }), ['espace', 'membres', 'modules', 'deploiement', 'tests']);
     assert.deepEqual(ids({ chezClient: true, editeur: false }), ['espace'], 'un lecteur ne voit pas les sections réservées aux éditeurs');
     assert.deepEqual(ids({ chezClient: false, editeur: true }), ['espace', 'modules', 'deploiement', 'tests'], 'à la racine il n\'y a pas de membres à gérer ; le Déploiement existe chez Jérôme comme chez un client');
+    // « Connexion à la base » (24/11/2026) : Jérôme seul, à la racine seulement (jamais dans un espace client, jamais pour un lecteur)
+    assert.deepEqual(ids({ chezClient: false, editeur: true, jerome: true }), ['espace', 'modules', 'deploiement', 'tests', 'base']);
+    assert.deepEqual(ids({ chezClient: false, editeur: true, jerome: false }), ['espace', 'modules', 'deploiement', 'tests'], 'un autre compte de la racine ne la voit pas');
+    assert.deepEqual(ids({ chezClient: true, editeur: true, jerome: true }), ['espace', 'membres', 'modules', 'deploiement', 'tests'], 'dans un espace client : jamais');
+    assert.deepEqual(ids({ chezClient: false, editeur: false, jerome: true }), ['espace'], 'un lecteur ne la voit pas');
+    assert.ok(!ids({ chezClient: false, editeur: true, jerome: 'oui' }).includes('base'), 'seul le booléen vrai compte');
   });
   test('cibleReglages : arrivée sur la première section d\'espace ; section inconnue ou interdite = null', () => {
     const espaces = sectionsEspaceVisibles({ chezClient: true, editeur: false });
@@ -593,5 +624,19 @@ describe('pastille « à valider » du menu (22/10/2026) : déclarée par le mod
       const code = lire(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/ .*$/gm, ''); // le code, sans les commentaires
       assert.doesNotMatch(code, /automatisations|a-valider|à valider/i, `${f} ne doit pas connaître Automatisations`);
     }
+  });
+});
+
+describe('versions des modules (Console, 28/11/2026)', () => {
+  test('MV1 chaque module déclaré a une version X.Y.Z ; le socle et les groupes du menu n\'en ont pas ; versionsDesModules couvre exactement MODULES_DECLARES', () => {
+    for (const m of MODULES_DECLARES) assert.match(m.version ?? '', /^\d+\.\d+\.\d+$/, `${m.id} : version X.Y.Z attendue`);
+    assert.equal(SOCLE.version, undefined, 'le socle n\'est pas un module : pas de version');
+    for (const g of GROUPES_MENU) assert.equal(g.version, undefined, `le groupe ${g.id} n'est pas un module : pas de version`);
+    const v = versionsDesModules();
+    // Tous les modules déclarés (modules `seulJerome` compris, donc plus que IDS_MODULES), dans l'ordre du registre.
+    assert.deepEqual(Object.keys(v), MODULES_DECLARES.map((m) => m.id));
+    for (const m of MODULES_DECLARES) assert.equal(v[m.id], m.version);
+    assert.equal(v.devis, '0.1.0');
+    assert.equal(v.devisbase, '0.2.0');
   });
 });

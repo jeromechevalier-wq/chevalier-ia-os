@@ -132,7 +132,7 @@ test('4 « Seulement les tests » sur le Kanban des affaires : seules les cartes
   await expect(compteur(page)).toHaveText('1');
 });
 
-test('5 Projets : « Seulement les tests » filtre, pose la pastille, « Enregistrer ce filtre… » devient possible et le filtre enregistré le restaure après « Tout effacer »', async ({ page }, info) => {
+test('5 Projets : « Seulement les tests » filtre, pose la pastille, « Enregistrer le filtre actuel… » devient possible et le filtre enregistré le restaure après « Tout effacer »', async ({ page }, info) => {
   await jeu();
   await connecter(page);
   await allerA(page, 'Projets');
@@ -141,8 +141,8 @@ test('5 Projets : « Seulement les tests » filtre, pose la pastille, « Enregis
   await expect(page.locator('.carte-projet')).toHaveCount(1);
   await expect(page.locator('.pastille-filtre')).toContainText('Seulement les tests');
   await page.locator('[data-action="filtres-enregistres"]').click();
-  await expect(page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer ce filtre…' })).toBeEnabled();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer ce filtre…' }).click();
+  await expect(page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer le filtre actuel…' })).toBeEnabled();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer le filtre actuel…' }).click();
   await dialogue(page).getByLabel('Nom du filtre').fill('Mes essais');
   await dialogue(page).getByRole('button', { name: 'Enregistrer' }).click();
   await expect.poll(async () => ((await lireDocument('crm_parametres/filtres'))?.items ?? []).some((f) => f.nom === 'Mes essais' && f.liste === 'projets')).toBe(true);
@@ -254,4 +254,42 @@ test('11 téléphone et ordinateur : la liste déroulante « Tests » est visibl
   await expect(selectTests(page)).toHaveValue('seulement');
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('.carte-affaire')).toHaveCount(1);
+});
+
+// A64 (30/11/2026) : l'étiquette [TEST] est ORANGE partout, aux couleurs du bandeau du mode test (fond et bordure).
+// Les Factures d'achat ont la même vérification dans tests/e2e/achatsfactures.spec.js (A64-14) ; ici Affaires, Devis et Projets, thème clair puis sombre.
+const CLE_MODE_TEST = 'chevalier-os.modeTest';
+/** Fond et bordure calculés de la 1re étiquette [TEST] de la page et du bandeau du mode test. */
+const couleursBadgeEtBandeau = (page) => page.evaluate(() => {
+  const badge = document.querySelector('main [data-badge="test"]');
+  const bandeau = document.querySelector('[data-role="bandeau-test"]');
+  return {
+    badge: badge ? { fond: getComputedStyle(badge).backgroundColor, bord: getComputedStyle(badge).borderTopColor } : null,
+    bandeau: bandeau ? { fond: getComputedStyle(bandeau).backgroundColor, bord: getComputedStyle(bandeau).borderBottomColor } : null,
+  };
+});
+
+test('A64-14 étiquette [TEST] orange partout : même fond et même bordure que le bandeau du mode test (Affaires, Devis, Projets ; clair et sombre)', async ({ page }, info) => {
+  await jeu({ devisAussi: true });
+  await page.addInitScript((c) => { try { localStorage.setItem(c, '1'); } catch { /* rien */ } }, CLE_MODE_TEST);
+  await connecter(page);
+  await expect(page.locator('[data-role="bandeau-test"]')).toBeVisible();
+  for (const [nom, aller] of [
+    ['affaires', () => allerA(page, 'Affaires')],
+    ['devis', () => page.goto('/?emulateurs=1#/devis/liste')],
+    ['projets', () => allerA(page, 'Projets')],
+  ]) {
+    await aller();
+    await expect(page.locator('main [data-badge="test"]').first()).toBeVisible();
+    const c = await couleursBadgeEtBandeau(page);
+    expect(c.badge, nom).not.toBeNull();
+    expect(c.badge, nom).toEqual(c.bandeau);
+    await capturer(page, info, `A64-14-orange-${nom}`);
+  }
+  for (const theme of ['sombre', 'clair']) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    const c = await couleursBadgeEtBandeau(page);
+    expect(c.badge, theme).toEqual(c.bandeau);
+    await capturer(page, info, `A64-14-orange-projets-${theme}`);
+  }
 });

@@ -28,14 +28,20 @@ export function basculeVues({ vues, courante, surChangement }) {
 }
 
 /**
- * Ligne du bas. `recherche` = options de `champRecherche` ; `elements` = { filtres, signet?, vues?, pastilles? } (éléments DOM) ; `tri` (élément) à droite ; `apres` : éléments en fin de barre.
+ * Ligne du bas. `recherche` = options de `champRecherche` ; `elements` = { filtres, signet?, vues?, pastilles?, choixFiltre? } (éléments DOM) ; `tri` (élément) à droite ; `apres` : éléments en fin de barre.
+ * `choixFiltre` : la liste « Filtre : <nom> ▾ » des filtres enregistrés (29/11/2026), posée juste avant « Trier par », dans le même groupe (`.barre-choix`).
  * Renvoie { element, champ }. Structure gardée : .barre-affaires > .barre-filtres > .barre-filtres-ligne (+ .pastilles-actives) ; le bouton « Filtres » reste le premier bouton de la ligne.
  */
 export function barreListe({ recherche, elements = {}, tri = null, apres = [] }) {
   const { champ, element: boite } = champRecherche(recherche);
-  const { filtres, signet = null, vues = null, pastilles = null } = elements;
+  const { filtres, signet = null, vues = null, pastilles = null, choixFiltre = null } = elements;
   const element = h('div', { class: 'barre-affaires' },
     h('div', { class: 'barre-filtres' }, h('div', { class: 'barre-filtres-ligne' }, boite, filtres, signet, vues), pastilles),
-    tri, apres);
+    choixFiltre ? groupeChoixEtTri(choixFiltre, tri) : tri, apres);
   return { element, champ };
+}
+
+/** Liste « Filtre : <nom> ▾ » et « Trier par » côte à côte (règle 5 des vues table, 29/11/2026) ; sur téléphone, sous la recherche, en pleine largeur. */
+export function groupeChoixEtTri(choixFiltre, tri = null) {
+  return h('div', { class: 'barre-choix' }, choixFiltre, tri);
 }

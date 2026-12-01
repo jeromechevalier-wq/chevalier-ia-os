@@ -1,0 +1,198 @@
+// Actions métier : LE SEUL fichier de js/ qui appelle n8n (verrou : tests/supabase-acces.test.js).
+// Chaque appel utilise un TICKET NEUF à usage unique (60 s) demandé à la base, envoyé en « Authorization: Bearer <ticket> » : jamais le badge Firebase, jamais un ticket réutilisé.
+// Tout vient de l'extérieur : lireConnexion() (adresses des webhooks), demanderTicket(usage), fetchImpl (faux réseau des tests), action(nom, corps) (porte de la base).
+// PR A6 (28/11/2026, « une porte par action ») : derrière une base Cloud SQL (pas Supabase), archiver et désarchiver passent par la PORTE (client.action :
+// route /action, sans ticket ni webhook ; la personne et le « par où » sont posés par le serveur). Base Supabase (la maison de Jérôme) : webhook, comme avant.
+// PR A1 (29/11/2026, règle de Jérôme du 28/11 « n8n = seulement le pont ») : derrière une base Cloud SQL, accepter, refuser, rouvrir, relier à un chantier,
+// créer une agence, créer et modifier un chantier et les 4 gestes des articles passent aussi par la porte ; restent à n8n : l'ajout d'une facture et les
+// suggestions de l'IA (le pont avec la boîte de dépôt et avec l'IA).
+import { adresseHttps, ErreurBase } from './supabase.js';
+import { estConnexionSupabase } from './base-reglages.js';
+
+/** Erreur renvoyée par le serveur ; `code` vaut par exemple « doublon_deja_acceptee » ou « chantier_termine ». */
+export class ErreurAction extends Error {
+  constructor(message, code = null) { super(message); this.name = 'ErreurAction'; this.code = code; }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Facture déjà connue d'un refus « doublon » (409) : son identifiant et sa date d'ajout, seulement s'ils ont la bonne forme, et `dejaConnue` (doublon reconnu par fournisseur et numéro, pas par empreinte). Jamais un autre champ du corps. */
+export function factureDejaConnue(corps) {
+  const c = corps && typeof corps === 'object' ? corps : {};
+  const factureId = typeof c.facture_id === 'string' && UUID.test(c.facture_id) ? c.facture_id : null;
+  const creeLe = typeof c.cree_le === 'string' && !Number.isNaN(Date.parse(c.cree_le)) ? c.cree_le : null;
+  return { factureId, creeLe, dejaConnue: c.deja_connue === true };
+}
+
+export const USAGES = ['validation', 'actions', 'suggestions', 'ajoutFacture'];
+
+export const MESSAGE_REFUS_SERVEUR = 'Le serveur a refusé l’opération. Réessaie, ou préviens le support.';
+export const MESSAGE_REPONSE_INATTENDUE = 'Réponse inattendue du serveur : l’opération n’est peut-être pas faite. Réessaie, ou préviens le support.';
+
+/** Message en français simple pour une réponse d'erreur du serveur : le champ `erreur` est affiché tel quel pour une erreur 4xx (409 compris). */
+export function messageServeur(statut, corps) {
+  const c = corps && typeof corps === 'object' ? corps : {};
+  if (c.code === 'deja_traitee') return 'Cette facture a déjà été traitée.';
+  if (typeof c.erreur === 'string' && c.erreur && statut < 500) return c.erreur;
+  return 'Une erreur est survenue, réessaie dans un instant.';
+}
+
+/** Refus métier après lequel on relit les listes de chantiers et d'agences (un autre utilisateur a pu fermer un chantier ou désactiver une agence). */
+export const CODES_A_RECHARGER = new Set([
+  'chantier_obligatoire', 'chantier_introuvable', 'chantier_termine', 'chantier_suspendu', 'chantier_archive',
+  'agence_obligatoire', 'agence_introuvable', 'agence_inactive',
+]);
+
+/** Actions métier qui passent par la porte (route /action) quand la base n'est pas Supabase : nom de l'écran → nom de l'action de la porte. Table FERMÉE.
+ *  PR A15-2 : les gestes IBAN (« L'IBAN est exact », « Le fournisseur a changé d'IBAN », « L'IBAN est faux ») passent eux aussi par la porte. */
+export const ACTIONS_PAR_LA_PORTE = Object.freeze({
+  archiver: 'archiver_facture', desarchiver: 'desarchiver_facture', confirmer_iban: 'iban_exact', revoquer_iban: 'iban_change', iban_faux: 'iban_faux',
+  // PR A18 : fiches fournisseur et agence, articles de référence (même nom à l'écran et à la porte).
+  modifier_fournisseur: 'modifier_fournisseur', modifier_agence: 'modifier_agence', ajouter_agence: 'ajouter_agence',
+  creer_article_reference: 'creer_article_reference', renommer_reference: 'renommer_reference',
+  // PR A1 : les derniers gestes des Achats qui passaient par n8n (même corps qu'avant, sauf `rouvrir` qui s'appelle rouvrir_facture à la porte).
+  rouvrir: 'rouvrir_facture', relier_chantier: 'relier_chantier', creer_agence: 'creer_agence', creer_chantier: 'creer_chantier', modifier_chantier: 'modifier_chantier',
+  valider_rapprochement: 'valider_rapprochement', refuser_suggestion: 'refuser_suggestion', reprendre_suggestion: 'reprendre_suggestion',
+  dissocier_rapprochement: 'dissocier_rapprochement',
+  // A32 (29/11/2026) : changer le chantier d'une facture déjà reliée (porte seulement, voir ACTIONS_PORTE_SEULEMENT).
+  changer_chantier: 'changer_chantier',
+  // PR A43 b : défaire tout un groupe d'articles en un seul appel (n'existe que par la porte).
+  defaire_groupe: 'defaire_groupe',
+  // A48 et A49 (028) : saisir un IBAN à la main, créer un fournisseur avant sa première facture, le nom et la ville dans l'annuaire officiel.
+  saisir_iban: 'saisir_iban', creer_fournisseur: 'creer_fournisseur', chercher_entreprise: 'chercher_entreprise',
+  // PR A57 : revenir en arrière juste après le refus d'une suggestion (l'écran renvoie la suggestion qu'il a lue ; 040 : la base archive aussi le refus).
+  annuler_refus_suggestion: 'annuler_refus_suggestion',
+  // A64 (036) : marquer ou démarquer une facture de test (porte seulement : la base Supabase ne le sait pas).
+  marquer_test_facture: 'marquer_test_facture', demarquer_test_facture: 'demarquer_test_facture',
+  // PR A75 : « Sans équivalent » (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
+  marquer_sans_equivalent: 'marquer_sans_equivalent',
+  // 040 : « Oublier ce refus » (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
+  oublier_refus_suggestion: 'oublier_refus_suggestion',
+  // 043 (idée 13) : décider d'une hausse de prix (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
+  decider_hausse: 'decider_hausse',
+  // 044 (plan C8) : la période de comparaison des prix de l'espace (12 ou 24 mois), réglée depuis l'écran Réglages (n'existe que par la porte).
+  regler_periode_achats: 'regler_periode_achats',
+});
+/** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas) : la réponse à « Qui as-tu appelé, et à quel numéro ? » s'appelle `reponse` à la porte. */
+const CHAMPS_POUR_LA_PORTE = Object.freeze({
+  confirmer_iban: ({ moyen_verification: reponse, ...reste }) => ({ ...reste, reponse }),
+  // PR A18 : la référence à renommer s'appelle `id` à la porte (le webhook de Supabase garde `article_reference_id`).
+  renommer_reference: ({ article_reference_id: id, ...reste }) => ({ ...reste, id }),
+});
+/** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
+export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise',
+  'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'decider_hausse', 'regler_periode_achats']);
+/**
+ * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
+ * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).
+ */
+const REPLIS_SUPABASE = Object.freeze({
+  annuler_refus_suggestion: (c) => ['reprendre_suggestion', { article_fournisseur_id: c.article_fournisseur_id }],
+});
+export const MESSAGE_PAS_CETTE_BASE = 'Pas encore possible avec cette base.';
+
+/** @param {{ lireConnexion: () => object, demanderTicket: (usage: string) => Promise<string>, fetchImpl?: Function, modeEmulateurs?: boolean, action?: (nom: string, corps: object) => Promise<object> }} dep */
+export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmulateurs = false, action = null }) {
+  if (typeof lireConnexion !== 'function' || typeof demanderTicket !== 'function') throw new Error('creerActions : lireConnexion et demanderTicket sont obligatoires.');
+  const reseau = fetchImpl || (modeEmulateurs ? null : (...a) => globalThis.fetch(...a));
+
+  function adresse(usage) {
+    if (!USAGES.includes(usage)) throw new ErreurAction('Usage de webhook inconnu.', 'usage');
+    const c = lireConnexion(); // lève « Connexion à la base non réglée »
+    const brute = c && c.webhooks && c.webhooks[usage];
+    if (!brute) throw new ErreurAction(`L’adresse du service « ${usage} » n’est pas réglée (Réglages > Connexion à la base).`, 'config');
+    try { return adresseHttps(brute, `L’adresse du service « ${usage} »`).toString(); } catch (e) { throw new ErreurAction(e.message, 'config'); }
+  }
+
+  /** Ticket neuf ; toute erreur de la demande (plafond par minute, reconnexion…) sort en ErreurAction, avec son code et son détail. */
+  async function ticketNeuf(usage) {
+    try { return await demanderTicket(usage); } catch (e) {
+      if (e instanceof ErreurAction) throw e;
+      const a = new ErreurAction(e && e.message ? e.message : 'Ticket impossible à obtenir, réessaie.', (e && e.code) || 'ticket');
+      a.detail = (e && e.detail) || null;
+      throw a;
+    }
+  }
+
+  async function envoyer(url, ticket, corps) {
+    try {
+      // Un FormData (envoi d'un fichier) part tel quel et SANS Content-Type : le navigateur pose lui-même le type avec sa frontière. Tout autre corps part en JSON.
+      const multipart = typeof FormData !== 'undefined' && corps instanceof FormData;
+      const entetes = multipart ? { Authorization: `Bearer ${ticket}` } : { 'Content-Type': 'application/json', Authorization: `Bearer ${ticket}` };
+      return await reseau(url, { method: 'POST', redirect: 'error', headers: entetes, body: multipart ? corps : JSON.stringify(corps) });
+    } catch { throw new ErreurAction('Connexion impossible, réessaie.', 'reseau'); }
+  }
+
+  /** Envoie un corps JSON au webhook de cet usage. Lève ErreurAction (message français) si le serveur refuse. */
+  async function appelerWebhook(usage, corpsEnvoye) {
+    const url = adresse(usage);
+    if (!reseau) throw new ErreurAction('Mode test : aucun appel réseau réel.', 'mode_test');
+    let rep = await envoyer(url, await ticketNeuf(usage), corpsEnvoye);
+    // Un 401 : le ticket a pu expirer ou être déjà pris. UN seul nouvel essai avec un ticket NEUF, puis l'erreur.
+    if (rep.status === 401) rep = await envoyer(url, await ticketNeuf(usage), corpsEnvoye);
+    const corps = await rep.json().catch(() => ({}));
+    if (rep.status === 401) throw new ErreurAction(MESSAGE_REFUS_SERVEUR, 'refus_serveur');
+    if (!rep.ok) {
+      const err = new ErreurAction(messageServeur(rep.status, corps), (corps && corps.code) ?? null);
+      // Doublon (409) : l'erreur porte la facture déjà connue (identifiant et date d'ajout), pour que l'écran propose de l'ouvrir.
+      if (err.code === 'doublon') Object.assign(err, factureDejaConnue(corps));
+      throw err;
+    }
+    // Un 200 sans « ok: true » n'est pas un succès (mauvaise adresse de webhook, workflow arrêté ou ancien) : on ne le prend jamais pour tel.
+    if (!corps || corps.ok !== true) throw new ErreurAction(MESSAGE_REPONSE_INATTENDUE, 'reponse_inattendue');
+    return corps;
+  }
+
+  /** Action par la porte : un refus de la base devient ErreurAction (message de la porte, son code) ; un succès exige `{ ok: true }`. */
+  async function parLaPorte(nom, champs) {
+    let corps;
+    try { corps = await action(nom, champs); } catch (e) {
+      if (e instanceof ErreurAction) throw e;
+      if (e instanceof ErreurBase && e.code === 'reponse') throw new ErreurAction(MESSAGE_REPONSE_INATTENDUE, 'reponse_inattendue');
+      // Le code de la porte seulement pour un refus : un « Reconnecte-toi » garde le code `reconnexion` (son code de porte, lu depuis A15-1, reste à part).
+      if (e instanceof ErreurBase) {
+        const a = new ErreurAction(e.message, (e.code === 'refus' && e.codeServeur) || e.code);
+        // A49 : le « details » du refus (ex. l'identifiant de la fiche existante pour un SIREN en double).
+        a.detail = e.detail ?? null;
+        throw a;
+      }
+      throw new ErreurAction(e && e.message ? e.message : 'Connexion impossible, réessaie.', (e && e.code) || 'reseau');
+    }
+    if (!corps || corps.ok !== true) throw new ErreurAction(MESSAGE_REPONSE_INATTENDUE, 'reponse_inattendue');
+    return corps;
+  }
+
+  /**
+   * Action métier : `nom` + ses champs (archiver, créer un chantier, rapprocher un article…). Les actions de ACTIONS_PAR_LA_PORTE passent par la porte quand la base n'est
+   * pas Supabase (et que l'action de la porte est fournie) ; tout le reste, et tout chez Jérôme (Supabase), part vers le webhook « actions » exactement comme avant
+   * (sauf une action qui n'existe que par la porte : refusée, rien n'est envoyé).
+   */
+  async function appelerActionMetier(nom, champs = {}) {
+    if (typeof action === 'function' && Object.hasOwn(ACTIONS_PAR_LA_PORTE, nom) && !estConnexionSupabase(lireConnexion())) {
+      const renommer = Object.hasOwn(CHAMPS_POUR_LA_PORTE, nom) ? CHAMPS_POUR_LA_PORTE[nom] : (c) => c;
+      return parLaPorte(ACTIONS_PAR_LA_PORTE[nom], renommer({ ...champs }));
+    }
+    if (ACTIONS_PORTE_SEULEMENT.includes(nom)) throw new ErreurAction(MESSAGE_PAS_CETTE_BASE, 'non_disponible');
+    if (Object.hasOwn(REPLIS_SUPABASE, nom)) {
+      const [ancien, corps] = REPLIS_SUPABASE[nom](champs ?? {});
+      return appelerWebhook('actions', { ...corps, action: ancien });
+    }
+    return appelerWebhook('actions', { ...champs, action: nom });
+  }
+  /**
+   * Décision sur une facture : le corps est fabriqué par le module (jamais l'identité de la personne : elle vient du ticket ou du jeton vérifié par la porte).
+   * PR A1 : derrière une base Cloud SQL, action accepter_facture ou refuser_facture de la porte (le corps sans `decision`) ; Supabase : webhook, comme avant.
+   */
+  async function validerFacture(corps) {
+    if (typeof action === 'function' && !estConnexionSupabase(lireConnexion())) {
+      const { decision, ...reste } = corps && typeof corps === 'object' ? corps : {};
+      if (decision !== 'accepter' && decision !== 'refuser') throw new ErreurAction('Décision inconnue : accepter ou refuser.', 'decision_inconnue');
+      return parLaPorte(`${decision}_facture`, reste);
+    }
+    return appelerWebhook('validation', corps);
+  }
+  const demanderSuggestions = () => appelerWebhook('suggestions', {});
+  const ajouterFacture = (corps) => appelerWebhook('ajoutFacture', corps);
+
+  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, ajouterFacture };
+}
+

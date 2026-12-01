@@ -24,6 +24,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 img { max-width: 100%; }
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Règle commune (27/11/2026, docs/consignes-ui.md « Texte long : liste et fiche ») : dans une LISTE, un texte va à la ligne, 2 lignes au plus, puis « … » ; le texte entier est dans l'infobulle (title) et dans la fiche. */
+.texte-2-lignes { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
 :focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
 
 .etiquette {
@@ -123,6 +125,7 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 
 .chargement { min-height: 100vh; display: grid; place-items: center; }
 .chargement-bloc { display: grid; place-items: center; padding: 27px; }
+.chargement-panne { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 16px; text-align: center; max-width: 520px; margin: 0 auto; }
 .rond-chargement { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--bordure-forte); border-top-color: var(--accent-trait); animation: tourne .9s linear infinite; }
 @keyframes tourne { to { transform: rotate(360deg); } }
 
@@ -140,8 +143,34 @@ body.page-connexion {
 .connexion-marque { display: inline-flex; align-items: center; gap: 9px; font: 700 18px/1 var(--police-titre); letter-spacing: -.02em; margin-bottom: 40px; opacity: .92; }
 .connexion-marque span { background: linear-gradient(135deg, #ffd35c 0%, #f0a93a 48%, #c9720f 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .connexion h1 { font-size: clamp(34px, 6vw, 52px); margin-top: 22px; color: #fff; }
+/* Maison d'un client : le logo réglé dans Mon espace, à gauche du nom (au-dessus sur un écran étroit). Sans logo : le nom seul, comme avant. */
+.connexion-identite { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14px 18px; margin-top: 22px; max-width: 100%; }
+.connexion-identite h1 { margin-top: 0; min-width: 0; overflow-wrap: anywhere; }
+.connexion-logo-maison { width: 64px; height: 64px; object-fit: contain; flex: none; border-radius: 12px; }
 .connexion-lead { margin-top: 12px; color: #ded8e1; font-size: 16px; }
 .connexion-pied { margin-top: 26px; color: #a79cae; font-size: 12px; letter-spacing: .03em; }
+/* Photos du métier du client (maison d'un client, js/os/connexion-photos.js) : à droite sur grand écran, derrière un voile sombre sur téléphone,
+   absentes sur très petit écran. Sans photo (chez Jérôme, dans le dépôt, dans les tests), .connexion-ecran n'a pas la classe avec-photos : rien ne change.
+   Ouverture douce (grand écran) : avec-photos pose une colonne de photos de largeur nulle (le formulaire reste centré), photos-ouvertes l'élargit. */
+.connexion-ecran { position: relative; }
+.connexion-ecran.avec-photos { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: 1fr; }
+.connexion-ecran.avec-photos > .connexion { position: relative; z-index: 1; grid-row: 1; grid-column: 1; }
+.connexion-photos { position: absolute; inset: 0; z-index: 0; overflow: hidden; background: #221a2b; animation: connexion-photos-apparition .7s ease both; }
+@keyframes connexion-photos-apparition { from { opacity: 0; } to { opacity: 1; } }
+.connexion-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 1.2s ease; }
+.connexion-photo.visible { opacity: 1; }
+.connexion-photos-voile { position: absolute; inset: 0; background: rgb(34 26 43 / .84); }
+@media (max-width: 359px) { .connexion-photos { display: none; } }
+@media (min-width: 768px) {
+  .connexion-ecran.avec-photos { grid-template-columns: minmax(380px, 5fr) 0fr; transition: grid-template-columns .7s ease; }
+  .connexion-ecran.avec-photos.photos-ouvertes { grid-template-columns: minmax(380px, 5fr) 6fr; }
+  .connexion-photos { position: relative; inset: auto; grid-row: 1; grid-column: 2; min-width: 0; min-height: 100vh; min-height: 100dvh; }
+  .connexion-photos-voile { background: linear-gradient(90deg, rgb(34 26 43 / .55) 0%, rgb(34 26 43 / .12) 40%, rgb(34 26 43 / .2) 100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .connexion-photo, .connexion-ecran.avec-photos { transition: none; }
+  .connexion-photos { animation: none; }
+}
 .bouton-google {
   margin-top: 27px; min-height: 52px; padding: var(--esp-6) 22px; font-size: var(--fs-texte);
   background: var(--jaune); color: var(--ink); border: 0; border-radius: var(--rayon-petit);
@@ -202,6 +231,9 @@ body.page-connexion {
 .menu-marque b { color: var(--jaune); font-weight: 700; }
 :root[data-theme='clair'] .menu-marque b { color: var(--lien); }
 .menu-marque-nom { display: flex; align-items: center; gap: var(--esp-4); min-width: 0; overflow: hidden; }
+/* Le nom de l'espace est un lien vers l'accueil (28/11/2026) : même aspect qu'avant, main au survol, contour au clavier. */
+a.menu-marque-nom { color: inherit; text-decoration: none; cursor: pointer; border-radius: var(--rayon-petit); }
+a.menu-marque-nom:focus-visible { outline-offset: -2px; } /* contour commun (:focus-visible), dessiné à l'intérieur pour ne pas être coupé */
 .menu-repli { -webkit-tap-highlight-color: transparent; position: relative; flex: none; width: 36px; height: 36px; border-radius: var(--rayon); color: var(--texte2); }
 .menu-repli:hover { background: var(--survol); color: var(--texte); }
 .menu-nav { flex: 1; overflow-y: auto; overflow-x: hidden; padding: var(--esp-5) var(--esp-4); display: flex; flex-direction: column; }
@@ -228,6 +260,33 @@ body.page-connexion {
 .coquille[data-menu='replie'] .menu-badge { position: absolute; top: 3px; left: calc(var(--esp-5) + 10px); margin: 0; min-width: 16px; height: 16px; padding: 0 3px; font-size: var(--fs-micro); box-shadow: 0 0 0 2px var(--panneau); }
 @media (max-width: 767px) { .coquille[data-menu='replie'] .menu-badge { position: static; margin-left: auto; min-width: 20px; height: 20px; padding: 0 var(--esp-2); font-size: var(--fs-petit); box-shadow: none; } }
 .onglet-badge { font-variant-numeric: tabular-nums; }
+/* Menu « Achats » rangé par métiers (A21, dessin validé le 30/11/2026) : titres de rubrique en petites capitales grises, sans ligne entre les rubriques ;
+   compteur à droite de la ligne : jaune (couleur d'accent : décision du dessin, exception à la pastille rouge « à valider »), gris, ou coche verte à 0 ;
+   « bientôt » : entrée grisée, non cliquable. Téléphone : un titre long passe sur deux lignes. */
+.menu-section-titree + .menu-section-titree { border-top: 0; margin-top: var(--esp-2); padding-top: 0; }
+.menu-titre-rubrique { padding: var(--esp-4) var(--esp-5) var(--esp-1); font-size: var(--fs-micro); font-weight: var(--poids-moyen); letter-spacing: .1em; text-transform: uppercase; color: var(--texte2); white-space: normal; }
+.menu-compteur { margin-left: auto; flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--esp-3); border-radius: 999px; background: var(--survol); color: var(--texte2); font-size: var(--fs-petit); font-weight: var(--poids-moyen); line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.menu-compteur[hidden] { display: none; }
+.menu-compteur-jaune { background: var(--accent); color: var(--sur-accent); }
+.menu-compteur.menu-compteur-ok { background: none; color: var(--succes); font-size: var(--fs-texte); padding: 0 var(--esp-2); }
+.menu-entree-bientot { cursor: default; color: var(--texte2); opacity: .7; }
+/* Titres longs du dessin : dans le menu élargi (et sur téléphone), une entrée titrée passe sur deux lignes au lieu d'être coupée par « … ». */
+.coquille:not([data-menu='replie']) .menu-section-titree .menu-entree { height: auto; min-height: var(--h-menu-ligne); white-space: normal; padding-top: var(--esp-2); padding-bottom: var(--esp-2); }
+.coquille:not([data-menu='replie']) .menu-section-titree .menu-texte, .menu-section-titree .menu-entree-bientot .menu-texte { white-space: normal; text-overflow: clip; }
+.menu-entree-bientot:hover { background: transparent; color: var(--texte2); }
+.coquille[data-menu='replie'] .menu-titre-rubrique, .coquille[data-menu='replie'] .menu-bientot { display: none; }
+.coquille[data-menu='replie'] .menu-compteur:not(.menu-bientot) { position: absolute; top: 3px; left: calc(var(--esp-5) + 10px); margin: 0; min-width: 16px; height: 16px; padding: 0 3px; font-size: var(--fs-micro); box-shadow: 0 0 0 2px var(--panneau); }
+.coquille[data-menu='replie'] .menu-compteur-ok { background: var(--panneau); }
+.coquille[data-menu='replie'] .menu-compteur-mot { display: none; } /* replié : le nombre seul sur l'icône (« IA » et « nouvelles » restent dans le menu élargi) */
+@media (max-width: 767px) {
+  .coquille[data-menu='replie'] .menu-compteur-mot { display: inline; }
+  .coquille[data-menu='replie'] .menu-compteur:not(.menu-bientot) { position: static; margin-left: auto; min-width: 20px; height: 20px; padding: 0 var(--esp-3); font-size: var(--fs-petit); box-shadow: none; }
+  .coquille .menu .menu-titre-rubrique { display: block !important; }
+  .coquille .menu .menu-bientot { display: inline-grid !important; }
+  .coquille[data-menu='replie'] .menu-section-titree + .menu-section-titree { border-top: 0; padding-top: 0; }
+  .menu-section-titree .menu-entree { height: auto; min-height: var(--h-menu-ligne); white-space: normal; padding-top: var(--esp-2); padding-bottom: var(--esp-2); }
+  .menu-section-titree .menu-texte { white-space: normal; text-overflow: clip; }
+}
 .menu-texte { overflow: hidden; text-overflow: ellipsis; transition: opacity var(--transition); }
 .coquille[data-menu='replie'] .menu .menu-texte { opacity: 0; pointer-events: none; }
 .menu-bas { padding: var(--esp-4); border-top: 1px solid var(--bordure); display: flex; flex-direction: column; gap: 2px; flex: none; }
@@ -267,13 +326,31 @@ html[data-mode-test] .zone { box-shadow: inset 0 0 0 3px var(--attention); }
 .coquille[data-menu='replie'] .menu-nav { padding-top: var(--esp-3); padding-bottom: var(--esp-3); }
 .coquille[data-menu='replie'] .menu-entree { height: var(--h-menu-ligne); }
 .coquille[data-menu='replie'] .menu-groupe + .menu-groupe, .coquille[data-menu='replie'] .menu-section + .menu-section { margin-top: var(--esp-2); padding-top: var(--esp-2); }
+/* Menu « Achats » par métiers (30/11/2026) : quatre entrées de plus. Replié sur ordinateur, pour tenir encore dans 900 px : les rubriques Achats se suivent
+   sans ligne (leurs titres sont cachés), « BL et factures à rapprocher » (non cliquable, « bientôt ») n'est montré que menu élargi, et sur un écran de moins
+   de 1100 px de haut les lignes et les espaces du menu replié sont un peu resserrés (32 px, le minimum des entrées sur ordinateur). */
+@media (min-width: 768px) {
+  .coquille[data-menu='replie'] .menu-section-titree + .menu-section-titree { border-top: 0; margin-top: 0; padding-top: 0; }
+  .coquille[data-menu='replie'] .menu-entree-bientot { display: none; }
+  /* Relances et Statistiques des devis (au menu habituel depuis le 30/11/2026, portail débranché) : montrées menu élargi et sur téléphone ; menu replié, l'icône « Devis » suffit
+     (avec elles, le menu replié de Jérôme dépassait 900 px et le bouton du compte sortait de l'écran). */
+  .coquille[data-menu='replie'] .menu-entree[data-secondaire] { display: none; }
+}
+@media (min-width: 768px) and (max-height: 1100px) {
+  .coquille[data-menu='replie'] .menu-entree { height: var(--h-menu-ligne-serre); }
+  .coquille[data-menu='replie'] .menu-groupe + .menu-groupe, .coquille[data-menu='replie'] .menu-section + .menu-section:not(.menu-section-titree + .menu-section-titree) { margin-top: var(--esp-1); padding-top: var(--esp-1); }
+}
 /* Menu replié : la marque (logo) et le bouton « Élargir le menu » sont l'un sous l'autre, le bouton reste visible et cliquable dans la bande de 64 px. */
 .coquille[data-menu='replie'] .menu-marque { flex-direction: column; justify-content: center; height: 64px; padding: 0; gap: 2px; }
 .coquille[data-menu='replie'] .menu-repli { width: 28px; height: 28px; }
 .coquille[data-menu='replie'] .menu-marque-nom .menu-texte { display: none; }
+.coquille[data-menu='replie'] .menu-marque-nom[data-sans-logo] { display: none; } /* espace sans logo, menu replié : pas de lien vide (invisible mais atteignable au clavier) */
 .coquille[data-menu='replie'] .compte-nom, .coquille[data-menu='replie'] .compte-chevron { display: none; }
 
 .barre-haut, .voile-menu { display: none; }
+/* Application de module (27/11/2026, js/os/shell.js : PAGES_APPLICATION) : ni menu à gauche ni barre du haut ; l'écran occupe toute la largeur avec son propre en-tête. */
+.coquille.mode-appli .menu, .coquille.mode-appli .barre-haut, .coquille.mode-appli .voile-menu { display: none; }
+.coquille.mode-appli .zone, .coquille.mode-appli[data-menu='elargi'] .zone { margin-left: 0; min-height: 100vh; min-height: 100dvh; transition: none; }
 
 @media (max-width: 767px) {
   .barre-haut {
@@ -295,6 +372,7 @@ html[data-mode-test] .zone { box-shadow: inset 0 0 0 3px var(--attention); }
   .coquille.menu-ouvert .menu { transform: none; }
   .coquille .menu .menu-texte { opacity: 1 !important; pointer-events: auto !important; }
   .coquille .menu .compte-nom, .coquille .menu .compte-chevron { display: inline-flex !important; }
+  .coquille .menu .menu-marque-nom { display: flex !important; } /* tiroir du téléphone : le nom est toujours montré, avec ou sans logo */
   .coquille .menu .menu-marque-nom .menu-texte { display: inline !important; }
   .coquille .menu [data-infobulle]:hover::after { display: none; }
   .menu-repli, .menu-poignee { display: none; }
@@ -352,8 +430,24 @@ html[data-mode-test] .zone { box-shadow: inset 0 0 0 3px var(--attention); }
 .reglages-raccourci { display: inline-flex; align-items: center; gap: var(--esp-2); }
 .reglages-raccourci-alerte { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--retard); }
 @media (max-width: 767px) { .reglages-raccourci { min-height: 44px; } .carte-section, [data-raccourci] { scroll-margin-top: 64px; } } /* au doigt : zone de clic de 44 px ; la barre du haut (56 px) ne cache pas le titre d'une section atteinte par une pastille */
+/* Réglages > Achats (26/11/2026) : sauvegarde complète en .zip, puis les sauvegardes de chaque module repliées sous « Sauvegardes séparées » */
+.sauvegardes-separees > summary { cursor: pointer; font-weight: var(--poids-moyen); color: var(--texte2); padding: var(--esp-2) 0; }
+.sauvegardes-separees > summary:hover { color: var(--texte); }
+.sauvegardes-separees-contenu { display: flex; flex-direction: column; gap: var(--esp-7); margin-top: var(--esp-5); }
+.sauvegarde-achats-erreur { color: var(--retard); margin: var(--esp-3) 0 0; }
+@media (max-width: 767px) { .sauvegardes-separees > summary { padding: 12px 0; } } /* au doigt : environ 44 px de haut, sans perdre le triangle du bloc replié */
 .reglages-infos { display: flex; flex-direction: column; gap: var(--esp-4); }
 .reglages-info { display: flex; align-items: center; gap: var(--esp-5); flex-wrap: wrap; }
+/* Mon accueil (27/11/2026) : interrupteurs par personne ; même interrupteur que celui du module Rendez-vous (css/rdv.css), recopié pour la coque */
+.interrupteur { position: relative; width: 2.6rem; height: 1.5rem; padding: 0; border: 1px solid var(--bordure-forte); border-radius: 999px; background: var(--panneau2); cursor: pointer; transition: background var(--transition); flex: none; }
+.interrupteur[aria-checked='true'] { background: var(--succes); border-color: var(--succes); }
+.interrupteur:disabled { opacity: .5; cursor: not-allowed; }
+.interrupteur-bouton { position: absolute; top: 2px; left: 2px; width: calc(1.5rem - 6px); height: calc(1.5rem - 6px); border-radius: 50%; background: var(--papier); transition: transform var(--transition); }
+.interrupteur[aria-checked='true'] .interrupteur-bouton { transform: translateX(1.1rem); }
+.mon-accueil-ligne { display: flex; align-items: flex-start; gap: var(--esp-3); margin-top: var(--esp-3); }
+.mon-accueil-ligne .aide { margin: 2px 0 0; }
+/* Option sans effet (28/11/2026, docs/consignes-ui.md) : interrupteur grisé = son titre et son aide pâlissent aussi ; la raison (« Sans effet tant que… ») reste lisible */
+.mon-accueil-ligne:has(.interrupteur:disabled) .mon-accueil-texte > :not([data-role='jeu-sans-effet']) { opacity: .55; }
 .reglages-info-etiquette { flex: 0 0 90px; color: var(--texte2); font-size: var(--fs-menu); }
 .reglages-info-valeur { display: inline-flex; align-items: center; gap: var(--esp-3); font-weight: var(--poids-moyen); }
 .reglages-logo { width: 48px; height: 48px; object-fit: contain; border-radius: var(--rayon-petit); background: var(--survol); }
@@ -365,6 +459,9 @@ html[data-mode-test] .zone { box-shadow: inset 0 0 0 3px var(--attention); }
 .reglages-role { font-size: var(--fs-petit); padding: 2px var(--esp-3); border-radius: 999px; background: var(--survol); color: var(--texte2); }
 .reglages-module-ligne .aide { flex: 1 1 140px; margin: 0; }
 .badge-actif { background: var(--accent-a26); color: var(--texte); }
+.badge-dans-menu { background: color-mix(in srgb, var(--succes) 18%, transparent); color: var(--succes); } /* modules cachés (A51) : pastille affichée, non cliquable */
+.badge-cache { background: transparent; color: var(--texte2); border: 1px dashed var(--bordure-forte); }
+.reglages-module-etats { display: inline-flex; flex-wrap: wrap; gap: var(--esp-2); }
 /* Réglages > Déploiement (25/10/2026) : une ligne par étape, pastille de couleur ET texte d'état ; vert --succes, orange --attention, rouge --retard, gris --texte2. */
 .deploiement-tete { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-4); flex-wrap: wrap; }
 .deploiement-resume { display: inline-flex; align-items: center; gap: var(--esp-3); margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
@@ -418,8 +515,12 @@ html[data-mode-test] .zone { box-shadow: inset 0 0 0 3px var(--attention); }
 .mon-espace-logo-bloc { display: flex; align-items: center; gap: var(--esp-6); flex-wrap: wrap; }
 .mon-espace-logo { width: 72px; height: 72px; object-fit: contain; border-radius: var(--rayon-carte); background: var(--survol); border: 1px solid var(--bordure); flex: none; }
 .mon-espace-initiale { display: inline-grid; place-items: center; font: 700 30px/1 var(--police-titre); color: #fff; }
+.mon-espace-logo-vide { display: inline-flex; align-items: center; justify-content: center; color: var(--texte2); }
 .mon-espace-logo-actions { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; flex: 1 1 200px; }
 .mon-espace-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: center; }
+/* Identité légale (30/11/2026, A7) : code postal et ville sur la même ligne sur ordinateur, l'un sous l'autre sur téléphone */
+.identite-legale-ligne { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--esp-5); }
+@media (max-width: 767px) { .identite-legale-ligne { grid-template-columns: minmax(0, 1fr); gap: var(--esp-8); } }
 .mon-espace-images { list-style: none; margin: 0 0 var(--esp-4); padding: 0; display: flex; flex-direction: column; gap: var(--esp-4); }
 .mon-espace-image { display: flex; align-items: center; gap: var(--esp-5); flex-wrap: wrap; padding: var(--esp-3); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); }
 .mon-espace-miniature { width: 96px; height: 60px; object-fit: cover; border-radius: var(--rayon-petit); background: var(--survol); flex: none; }
@@ -633,6 +734,46 @@ a.suggestion { color: inherit; text-decoration: none; }
 .dialogue-filtres-defile .dialogue-tete, .dialogue-filtres-defile .dialogue-pied { flex: none; }
 .dialogue-filtres-defile .dialogue-pied { padding-top: var(--esp-5); border-top: 1px solid var(--bordure); }
 .dialogue-filtres.dialogue-filtres-defile .dialogue-corps { flex: 1 1 auto; min-height: 0; overflow: auto; }
+/* Liste déroulante à cases (groupe de plus de 8 valeurs, A38) : « Toutes ▾ », puis « Rechercher » et toutes les cases, en entier : seule la fenêtre défile. */
+.liste-a-cases { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; }
+.liste-a-cases-bouton { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-3); width: 100%; text-align: left; cursor: pointer; }
+.liste-a-cases-resume { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.liste-a-cases-bouton[aria-expanded="true"] .icone { transform: rotate(180deg); }
+.liste-a-cases-panneau { display: flex; flex-direction: column; gap: var(--esp-2); padding: var(--esp-3); border: 1px solid var(--bordure); border-radius: var(--rayon-petit); background: var(--panneau2); }
+.liste-a-cases-panneau[hidden] { display: none; }
+.liste-a-cases-options { display: flex; flex-direction: column; gap: var(--esp-2); }
+.liste-a-cases-options > [hidden] { display: none; }
+/* Filtres en un clic (pastilles « À rapprocher », « Suggestions IA à valider », « Rapprochés »…) : écran Articles et Statistiques > Prix et hausses (A87). */
+.filtres-rapides { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
+.filtre-rapide { display: inline-flex; align-items: center; gap: var(--esp-2); padding: var(--esp-3) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); background: transparent; color: var(--texte2); font: inherit; cursor: pointer; }
+.filtre-rapide:hover { color: var(--texte); background: var(--survol); }
+.filtre-rapide[aria-pressed='true'] { background: var(--accent-a26); color: var(--texte); border-color: var(--accent-trait); }
+.filtre-rapide[aria-disabled='true'] { opacity: .5; cursor: not-allowed; }
+.filtre-rapide-nombre { font-variant-numeric: tabular-nums; color: var(--texte2); }
+@media (max-width: 767px) { .filtre-rapide { flex: 1 1 auto; justify-content: center; min-height: 44px; } }
+/* « Poids € » (A75, js/os/poids-euros.js) : « Poids € : A ▾ » dans la barre d'une liste ; un petit panneau flottant avec les cases A, B, C (nombre + explication grise),
+   et rien d'autre (30/11/2026). 44 px au doigt ; grisé (aria-disabled) avec sa raison dans une icône ⓘ à côté (jamais une ligne dessous : la barre resterait décalée). */
+.poids-euros { position: relative; display: inline-flex; align-items: center; gap: var(--esp-2); min-width: 0; }
+.poids-euros-bouton { display: inline-flex; align-items: center; gap: var(--esp-2); }
+.poids-euros-bouton[aria-expanded="true"] .icone:last-child { transform: rotate(180deg); }
+.poids-euros-actif .poids-euros-bouton { border-color: var(--accent-trait); background: var(--accent-a26); }
+.poids-euros-panneau { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; display: flex; flex-direction: column; gap: var(--esp-2); inline-size: min(340px, calc(100vw - 32px));
+  padding: var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau); box-shadow: var(--ombre); }
+.poids-euros-panneau[hidden] { display: none; }
+/* Bouton près du bord droit : le panneau s'ouvre vers la gauche (jamais de défilement de côté). */
+.poids-euros-panneau.poids-euros-a-droite { left: auto; right: 0; }
+.poids-euros-case { display: flex; align-items: flex-start; gap: var(--esp-3); min-height: 44px; cursor: pointer; }
+.poids-euros-case input { flex: none; inline-size: 1.2em; block-size: 1.2em; margin: var(--esp-1) 0 0; accent-color: var(--accent); }
+.poids-euros-libelle { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; }
+.poids-euros-nombre { font-variant-numeric: tabular-nums; }
+.poids-euros-explication { color: var(--texte2); font-size: var(--fs-petit); overflow-wrap: anywhere; }
+.poids-euros-raison { display: inline-flex; align-items: center; gap: var(--esp-1); } /* ⓘ puis, après une panne passagère, « Réessayer » sur la même ligne */
+.poids-euros-raison[hidden] { display: none; }
+@media (max-width: 767px) {
+  .poids-euros { width: 100%; flex-wrap: wrap; }
+  .poids-euros-bouton { flex: 1 1 auto; min-height: 44px; justify-content: center; }
+  .poids-euros-panneau, .poids-euros-panneau.poids-euros-a-droite { position: static; inline-size: 100%; flex-basis: 100%; }
+}
 @media (max-width: 767px) {
   .voile-dialogue:has(.dialogue-formulaire) { padding: 0; place-items: stretch; }
   .dialogue-formulaire { width: 100%; max-height: none; height: 100%; border-radius: 0; border: 0; overflow: auto; display: flex; flex-direction: column; }
@@ -640,6 +781,21 @@ a.suggestion { color: inherit; text-decoration: none; }
   .dialogue-formulaire.dialogue-filtres-defile { overflow: hidden; }
   .dialogue-formulaire .dialogue-pied { position: sticky; bottom: 0; padding-top: var(--esp-5); background: var(--panneau); border-top: 1px solid var(--bordure); padding-bottom: max(14px, env(safe-area-inset-bottom)); }
 }
+/* Filtres par colonne d'une vue table (A39, js/os/filtres-colonnes.js) : « contient », « de … à … », « du … au … », « Tous / Oui / Non », et l'entonnoir des en-têtes. */
+.groupe-colonne { display: flex; flex-direction: column; align-items: stretch; gap: var(--esp-2); }
+.filtre-intervalle { display: grid; grid-template-columns: 1fr 1fr; gap: var(--esp-5); }
+.filtre-intervalle .bloc-champ { min-width: 0; }
+.etiquette-borne { font-size: var(--fs-petit); color: var(--texte2); }
+.filtre-borne { display: flex; align-items: center; gap: var(--esp-2); }
+.filtre-borne .champ { flex: 1; min-width: 0; }
+.filtre-unite { flex: none; color: var(--texte2); }
+.filtre-bornes-inversees { margin: 0; font-size: var(--fs-petit); }
+.entete-colonne { display: flex; align-items: center; gap: var(--esp-1); }
+.entete-colonne .tri { flex: 1 1 auto; width: auto; min-width: 0; }
+.entonnoir-colonne { flex: none; width: 28px; height: 28px; color: var(--texte2); opacity: .55; }
+.entonnoir-colonne:hover, .entonnoir-colonne:focus-visible { opacity: 1; color: var(--texte); }
+.entonnoir-colonne.est-filtree { opacity: 1; color: var(--accent-trait); background: var(--accent-a26); }
+@media (max-width: 767px) { .filtre-intervalle { grid-template-columns: 1fr; } }
 .toast.avec-lien { pointer-events: auto; }
 .toast-lien { margin-left: var(--esp-3); font-weight: var(--poids-moyen); white-space: nowrap; }
 
@@ -695,3 +851,245 @@ body.page-espace { background: #241b2e; color: #fff; }
 .onglet:hover { color: var(--texte); }
 .onglet[aria-current='page'] { color: var(--texte); border-bottom-color: var(--accent); }
 .onglet:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* Accueil « village » d'une maison (26/11/2026, js/os/village-ecran.js) : un terrain de 4 parcelles qui tient dans l'écran (ordinateur 1440 x 900 : sans défilement), coins rognés. */
+.page-village { display: flex; flex-direction: column; flex: 1; background: #DCE7BC; }
+.village-cadre { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.village-scene { display: block; width: 100%; height: 100vh; height: 100dvh; min-height: 320px; background: #DCE7BC; }
+.village-batiment, .village-lien-etiquette { cursor: pointer; outline: none; }
+.village-batiment .village-lever { transition: transform .28s cubic-bezier(.3, 1.4, .5, 1); transform-box: fill-box; transform-origin: 50% 100%; }
+.village-batiment .village-halo { opacity: 0; transition: opacity .25s; }
+.village-batiment:hover .village-lever, .village-batiment.survol .village-lever, .village-batiment:focus-visible .village-lever { transform: translateY(-6px) scale(1.04); }
+.village-batiment:hover .village-halo, .village-batiment.survol .village-halo, .village-batiment:focus-visible .village-halo { opacity: 1; }
+.village-lien-etiquette.actif .village-etiquette rect { stroke: var(--accent); stroke-width: 2; stroke-opacity: 1; }
+.village-bulle { position: absolute; z-index: 5; transform: translate(-50%, -100%); background: #FFFCF7; color: #2A1A2C; border-radius: 14px; padding: 10px 14px 11px; box-shadow: 0 14px 30px -12px rgba(60, 25, 5, .45); pointer-events: none; min-width: 190px; max-width: 260px; }
+.village-bulle::after { content: ""; position: absolute; left: 50%; bottom: -8px; margin-left: -8px; border: 8px solid transparent; border-bottom: 0; border-top-color: #FFFCF7; }
+.village-bulle[hidden] { display: none; }
+.village-bulle b { display: block; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.village-bulle em { display: block; font-style: normal; color: #6E5A63; font-size: var(--fs-texte); line-height: 1.3; }
+.village-bulle span { display: inline-block; margin-top: 6px; background: #E4572E; color: #FFFDF6; font-weight: var(--poids-moyen); font-size: var(--fs-petit); border-radius: 99px; padding: 2px 10px; }
+.village-bulle span.village-pastille-zero { background: #6FA24A; }
+.village-bulle span.village-pastille-attente { background: #E6DED6; color: #6E5A63; font-weight: normal; animation: village-attente 1.4s ease-in-out infinite; }
+@keyframes village-attente { 50% { opacity: .45; } }
+.village-bulle small { display: block; color: #8A7680; font-size: var(--fs-petit); margin-top: 5px; }
+@media (prefers-reduced-motion: reduce) { .village-batiment .village-lever, .village-batiment .village-halo, .village-ilot, .village-ilot .village-lever { transition: none; } .village-bulle span.village-pastille-attente { animation: none; } }
+/* Étape 1 de docs/accueil-village.md (27/11/2026) : roue dentée des réglages de l'accueil (haut droite) et îlots fixes Mairie (bas gauche) et Console (bas droite),
+   en HTML hors du dessin, dans les coins vides autour du terrain. Couleurs claires de la charte pour rester lisibles sur le fond vert, dans les deux thèmes. */
+.village-roue { position: absolute; z-index: 4; top: var(--esp-6); right: var(--esp-6); background: #FFFDF6; color: #2A1A2C; border: 1px solid rgba(59, 36, 18, .18); border-radius: 999px; box-shadow: 0 6px 16px -8px rgba(60, 25, 5, .45); }
+.village-roue:hover:not(:disabled) { background: #FFF3B0; color: #2A1A2C; }
+.village-ilot { position: absolute; z-index: 3; bottom: var(--esp-6); left: var(--esp-6); width: 150px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--esp-2) var(--esp-2) var(--esp-4); border-radius: 16px; color: #2A1A2C; text-decoration: none; transition: transform .2s ease, background-color .2s; }
+.village-ilot[data-batiment-fixe="console"] { left: auto; right: var(--esp-6); }
+.village-ilot svg { display: block; width: 100%; height: auto; overflow: visible; }
+.village-ilot .village-lever { transition: transform .28s cubic-bezier(.3, 1.4, .5, 1); transform-box: fill-box; transform-origin: 50% 100%; }
+.village-ilot:hover, .village-ilot:focus-visible { background: rgba(255, 253, 246, .45); }
+.village-ilot:hover .village-lever, .village-ilot:focus-visible .village-lever { transform: translateY(-6px) scale(1.04); }
+.village-ilot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.village-ilot-nom { background: #FFFDF6; color: #2A1A2C; border: 1px solid rgba(59, 36, 18, .18); border-radius: 8px; padding: 1px 10px; font-size: var(--fs-texte); font-weight: var(--poids-moyen); }
+.village-ilot small { color: #4A3A42; font-size: var(--fs-petit); }
+.page-village[data-animations="non"] .village-batiment .village-lever, .page-village[data-animations="non"] .village-batiment .village-halo, .page-village[data-animations="non"] .village-ilot, .page-village[data-animations="non"] .village-ilot .village-lever { transition: none; }
+.page-village[data-animations="non"] .village-bulle span.village-pastille-attente { animation: none; }
+.reglages-retour-village { align-self: flex-start; }
+/* Étape 2 de docs/accueil-village.md (27/11/2026) : damier rangé par chaque utilisateur. Seul `.village-defile` défile (sur téléphone) ; la roue, les îlots,
+   la bulle, la phrase d'aide et le bandeau restent fixes dans le cadre. Le quadrillage n'apparaît que pendant le rangement (glisser une maison). */
+.village-defile { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.village-scene { user-select: none; -webkit-user-select: none; }
+.village-batiment, .village-lien-etiquette { touch-action: none; -webkit-touch-callout: none; }
+.page-village[data-rangement="oui"] .village-batiment, .page-village[data-rangement="oui"] .village-lien-etiquette { cursor: grabbing; }
+.page-village[data-rangement="oui"] .village-bulle { display: none; }
+.village-damier { opacity: 0; transition: opacity .2s; pointer-events: none; }
+.village-damier line { stroke-opacity: .7; }
+.page-village[data-rangement="oui"] .village-damier { opacity: 1; }
+.village-decor, .village-sol { pointer-events: none; }
+.page-village[data-animations="non"] .village-damier { transition: none; }
+.village-phrase, .village-bandeau { position: absolute; z-index: 4; top: var(--esp-6); left: var(--esp-6); max-width: calc(100% - 120px); margin: 0; background: #FFFDF6; color: #2A1A2C; border: 1px solid rgba(59, 36, 18, .18); border-radius: 12px; padding: var(--esp-3) var(--esp-6); font-size: var(--fs-texte); font-weight: var(--poids-moyen); box-shadow: 0 6px 16px -8px rgba(60, 25, 5, .45); }
+.village-bandeau { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-4); border-color: #E4572E; }
+.village-phrase[hidden], .village-bandeau[hidden], .village-zone-liste[hidden] { display: none; }
+.village-bandeau .bouton { min-height: 44px; background: #FFFDF6; color: #2A1A2C; border-color: rgba(59, 36, 18, .35); }
+.village-bouton-vue { position: absolute; z-index: 4; top: var(--esp-4); left: var(--esp-4); min-height: 44px; background: #FFFDF6; color: #2A1A2C; border: 1px solid rgba(59, 36, 18, .18); box-shadow: 0 6px 16px -8px rgba(60, 25, 5, .45); }
+.village-bouton-vue:hover { background: #FFF3B0; color: #2A1A2C; }
+.village-zone-liste { position: absolute; inset: 0; z-index: 3; overflow: auto; padding: 64px var(--esp-4) var(--esp-6); background: #DCE7BC; }
+.village-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-4); }
+.village-liste-lien { display: flex; align-items: center; gap: var(--esp-6); min-height: 56px; padding: var(--esp-3) var(--esp-6); background: #FFFDF6; color: #2A1A2C; border: 1px solid rgba(59, 36, 18, .18); border-radius: 12px; text-decoration: none; }
+.village-liste-lien:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.village-liste-vignette { flex: 0 0 auto; display: inline-flex; width: 44px; height: 44px; }
+.village-liste-vignette svg { width: 100%; height: 100%; overflow: visible; }
+.village-liste-textes { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.village-liste-textes strong { font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.village-liste-textes small { color: #4A3A42; font-size: var(--fs-menu); }
+.village-liste-pastille { flex: 0 0 auto; background: #E4572E; color: #FFFDF6; font-weight: var(--poids-moyen); font-size: var(--fs-petit); border-radius: 99px; padding: 2px 10px; }
+.village-liste-pastille.village-pastille-zero { background: #6FA24A; }
+.page-village[data-vue="liste"] .village-defile, .page-village[data-vue="liste"] .village-ilot, .page-village[data-vue="liste"] .village-phrase, .page-village[data-vue="liste"] .village-bulle { display: none; }
+/* Fenêtre de la roue : « Afficher ou ajouter une maison » ; fenêtre d'une maison. */
+.village-a-ajouter { display: flex; flex-direction: column; gap: var(--esp-4); margin-top: var(--esp-8); padding-top: var(--esp-6); border-top: 1px solid var(--bordure); }
+.village-a-ajouter p { margin: 0; }
+.village-a-ajouter-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-4); }
+.village-a-ajouter-liste li { display: flex; align-items: center; gap: var(--esp-6); }
+.village-a-ajouter-liste .village-liste-textes small { color: var(--texte2); }
+.reglages-maison-village { display: flex; flex-direction: column; gap: var(--esp-4); }
+.reglages-maison-village .aide { margin: 0; }
+.village-maison-actions { display: flex; gap: var(--esp-4); }
+.village-erreur { margin: 0; color: var(--retard); font-size: var(--fs-menu); }
+/* Liens externes (étape 3b) : l'adresse entière dans la bulle, la maison d'une adresse refusée grisée, la partie de la roue et la fenêtre d'un lien. */
+.village-bulle em.village-bulle-adresse { overflow-wrap: anywhere; font-size: var(--fs-petit); }
+.village-batiment-invalide { cursor: default; }
+.village-batiment-invalide .village-lever { filter: grayscale(1); opacity: .55; }
+.village-liens { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-4); }
+.village-liens p { margin: 0; }
+.reglages-lien-village { display: flex; flex-direction: column; gap: var(--esp-4); }
+.reglages-lien-village .aide { margin: 0; }
+.village-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: var(--esp-3); }
+.village-image { position: relative; display: flex; justify-content: center; border: 2px solid var(--bordure); border-radius: 10px; padding: 2px; cursor: pointer; }
+.village-image input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.village-image:has(input:checked) { border-color: var(--accent); }
+.village-image:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.village-liste-lien .icone { flex: 0 0 auto; color: #6E5A63; }
+.village-liste-lien[data-sorte="lien"] small { overflow-wrap: anywhere; }
+.village-erreur[hidden] { display: none; }
+@media (max-width: 767px) {
+  .village-cadre { height: calc(100vh - 56px); height: calc(100dvh - 56px); flex: none; }
+  /* pas d'align-items: center : une scène plus haute que le cadre aurait son haut hors d'atteinte ; margin-block: auto centre seulement quand elle tient */
+  .village-defile { overflow: auto; -webkit-overflow-scrolling: touch; display: flex; }
+  .village-scene { flex: 0 0 auto; width: 240%; height: auto; min-height: 0; margin-block: auto; }
+  .village-phrase, .village-bandeau { top: calc(var(--esp-4) + 54px); left: var(--esp-4); max-width: calc(100% - 2 * var(--esp-4)); }
+  .village-bouton-vue, .village-liste-lien, .village-a-ajouter-liste .bouton { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .village-damier { transition: none; } }
+/* Téléphone couché (844 x 390) : îlots plus petits, sans sous-titre, pour ne pas couvrir le terrain. */
+@media (max-height: 500px) {
+  .village-ilot { width: 84px; padding: 2px; }
+  .village-ilot small { display: none; }
+}
+/* Or du village (27/11/2026, js/os/village-ecran.js et js/os/village-fete.js) : compteur en haut à gauche (jamais sur la roue ni les îlots) ; la phrase d'aide passe dessous.
+   Fête : étiquette en haut de l'écran et pièces qui tombent (1,5 s), sans son, sans bloquer aucun clic. */
+.village-or { position: absolute; z-index: 4; top: var(--esp-6); left: var(--esp-6); display: inline-flex; align-items: center; gap: var(--esp-3); min-height: 40px; padding: var(--esp-2) var(--esp-6) var(--esp-2) var(--esp-3); background: #FFFDF6; color: #2A1A2C; border: 1px solid rgba(59, 36, 18, .18); border-radius: 999px; box-shadow: 0 6px 16px -8px rgba(60, 25, 5, .45); font-size: var(--fs-texte); font-weight: var(--poids-moyen); white-space: nowrap; }
+.village-or svg { flex: 0 0 auto; display: block; }
+.page-village[data-or="oui"]:not([data-vue="liste"]) .village-phrase, .page-village[data-or="oui"]:not([data-vue="liste"]) .village-bandeau { top: calc(var(--esp-6) + 52px); }
+.village-or-attente { visibility: hidden; }
+.page-village[data-vue="liste"] .village-or { display: none; }
+/* Boutique (étape 6b, 27/11/2026, js/os/village-boutique.js) : la barre d'or porte la position ; le compteur y garde son texte seul ; le bouton « Boutique » à sa droite.
+   Fenêtre : une ligne par article (44 px au moins), vignette de 48 px, bouton à droite. Un objet acheté se glisse (main), sans halo ni levée au survol. */
+.village-or-barre { position: absolute; z-index: 4; top: var(--esp-6); left: var(--esp-6); display: inline-flex; align-items: center; gap: var(--esp-3); }
+.village-or-barre .village-or { position: static; }
+.village-or-barre .village-boutique-bouton { min-height: 44px; padding: var(--esp-2) var(--esp-6); background: #FFFDF6; color: #2A1A2C; border: 1px solid rgba(59, 36, 18, .18); border-radius: 999px; box-shadow: 0 6px 16px -8px rgba(60, 25, 5, .45); font-weight: var(--poids-moyen); } /* couleurs fixes, comme le compteur : le pré reste clair quel que soit le thème */
+.village-or-barre .village-boutique-bouton:hover:not(:disabled) { border-color: rgba(59, 36, 18, .45); background: #FFF8E6; }
+.page-village[data-vue="liste"] .village-or-barre { display: none; }
+.village-boutique-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
+.village-boutique-ligne { display: flex; align-items: center; gap: var(--esp-4); min-height: 44px; }
+.village-boutique-vignette { flex: 0 0 48px; width: 48px; height: 48px; }
+.village-boutique-vignette svg { display: block; width: 100%; height: 100%; }
+.village-boutique-textes { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.village-boutique-phrase, .village-boutique-prix, .village-boutique-manque { color: var(--texte2); font-size: var(--fs-petit); }
+.village-boutique-manque[hidden], .village-boutique-message[hidden] { display: none; }
+.village-boutique-ligne .bouton { flex: 0 0 auto; margin-left: auto; min-height: 44px; }
+.village-boutique-grise .village-boutique-vignette, .village-boutique-grise .village-boutique-nom { opacity: .6; }
+.village-boutique-message { margin: var(--esp-4) 0 0; color: var(--retard); font-size: var(--fs-menu); }
+.village-objet { cursor: grab; }
+.page-village[data-rangement="oui"] .village-objet { cursor: grabbing; }
+/* étape 7 : un champ ou un enclos prêt se récolte d'un clic (le glisser garde grabbing pendant le geste) ; contour visible au clavier ; la pièce prête est immobile */
+.village-objet[data-etat="pret"] { cursor: pointer; }
+.page-village[data-rangement="oui"] .village-objet[data-etat="pret"] { cursor: grabbing; }
+.village-objet:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; filter: drop-shadow(0 0 3px var(--accent-trait)); }
+.fete-or { position: fixed; z-index: 1000; top: 76px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 32px); pointer-events: none; display: flex; flex-direction: column; align-items: center; }
+.fete-or-etiquette { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: var(--esp-3); padding: var(--esp-3) var(--esp-8) var(--esp-3) var(--esp-4); background: #FFFDF6; color: #2A1A2C; border: 1px solid rgba(59, 36, 18, .18); border-radius: 999px; box-shadow: 0 10px 24px -10px rgba(60, 25, 5, .55); font-size: var(--fs-section); font-weight: var(--poids-moyen); white-space: nowrap; max-width: calc(100vw - 32px); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; animation: fete-or-arrivee .3s cubic-bezier(.3, 1.4, .5, 1) both; }
+.fete-or-pluie { position: absolute; top: 0; left: 50%; width: 0; height: 0; }
+.fete-or-piece { position: absolute; top: 0; left: calc((var(--i) - 3.5) * 24px); opacity: 0; animation: fete-or-chute 1.5s ease-in calc(var(--i) * 70ms) both; }
+.fete-or-piece svg { display: block; }
+@keyframes fete-or-arrivee { from { opacity: 0; transform: translateY(-12px) scale(.85); } to { opacity: 1; transform: none; } }
+@keyframes fete-or-chute { 0% { opacity: 0; transform: translateY(0) rotate(0); } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(160px) rotate(200deg); } }
+@media (prefers-reduced-motion: reduce) { .fete-or-etiquette, .fete-or-piece { animation: none; } .fete-or-piece { display: none; } }
+@media (max-width: 767px) {
+  .village-or { top: calc(var(--esp-4) + 54px); left: var(--esp-4); }
+  .village-or-barre { top: calc(var(--esp-4) + 54px); left: var(--esp-4); }
+  .page-village[data-or="oui"]:not([data-vue="liste"]) .village-phrase, .page-village[data-or="oui"]:not([data-vue="liste"]) .village-bandeau { top: calc(var(--esp-4) + 108px); }
+  .fete-or { top: 64px; }
+  .fete-or-etiquette { padding: var(--esp-2) var(--esp-6) var(--esp-2) var(--esp-3); font-size: var(--fs-texte); }
+}
+@media (max-width: 767px) {
+  .village-roue { top: var(--esp-4); right: var(--esp-4); width: 44px; height: 44px; }
+  .village-ilot { width: 110px; bottom: var(--esp-4); left: var(--esp-4); }
+  .village-ilot[data-batiment-fixe="console"] { left: auto; right: var(--esp-4); }
+}
+/* Petites maisons « vue filtrée » (étape 3c, 27/11/2026, js/os/village-petites.js) : une case, sans étiquette ; elles ne se glissent pas (curseur de lien, jamais de main
+   de rangement) ; dans la vue Liste, en retrait sous leur grande ; fenêtre de choix : une ligne-bouton par élément, zone tactile de 44 px. */
+.village-petite, .page-village[data-rangement="oui"] .village-petite { cursor: pointer; }
+.village-petite .village-halo { pointer-events: none; } /* sa lueur ne prend jamais le pointeur à une voisine (relecture Fable B1) */
+.village-liste-petite { margin-left: var(--esp-9); }
+.village-liste-petite .village-liste-lien { min-height: 44px; }
+.village-liste-petite .village-liste-vignette { width: 32px; height: 32px; }
+.reglages-petite-village { display: flex; flex-direction: column; gap: var(--esp-4); }
+.reglages-petite-village .aide { margin: 0; }
+.village-choix-petite { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-4); }
+.village-choix-liste { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: var(--esp-3); }
+.village-choix-ligne { display: flex; align-items: center; gap: var(--esp-4); width: 100%; min-height: 44px; padding: var(--esp-3) var(--esp-6); background: var(--panneau); color: var(--texte); border: 1px solid var(--bordure); border-radius: 10px; text-align: left; font: inherit; cursor: pointer; }
+.village-choix-ligne:hover:not(:disabled) { border-color: var(--accent); }
+.village-choix-ligne:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.village-choix-ligne:disabled { cursor: default; opacity: .6; }
+.village-choix-ligne .village-liste-textes small { color: var(--texte2); font-size: var(--fs-menu); }
+.village-choix-deja { flex: 0 0 auto; color: var(--texte2); font-size: var(--fs-petit); }
+
+/* ---------------------------------------------------------------- Console > Vue d'ensemble : schéma d'architecture figé (27/11/2026) */
+/* Deux dessins : large (une rangée) et étroit (deux rangées) ; un seul est montré, selon la largeur de la SECTION (le menu latéral
+   compte) : sous 900 px de contenu, le dessin large (880 unités) rendrait ses textes sous 12 px. Couleurs des thèmes (tokens.css). */
+.console-schema-cadre { container-type: inline-size; }
+.console-schema { display: block; width: 100%; height: auto; margin: var(--esp-4) auto; }
+.console-schema-etroit { display: none; max-width: 480px; }
+@container (max-width: 900px) {
+  .console-schema-large { display: none; }
+  .console-schema-etroit { display: block; }
+}
+.console-schema-texte { fill: var(--texte); font-family: var(--police-texte); }
+/* Console > Vue d'ensemble, bloc « Versions » (28/11/2026) : une ligne par bâtiment, séparées d'un trait ; les longs textes passent à la ligne (téléphone). */
+.console-version { overflow-wrap: anywhere; }
+.console-version + .console-version { border-top: 1px solid var(--bordure); margin-top: var(--esp-6); padding-top: var(--esp-6); }
+.console-version-etats { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
+.console-version-historique summary { cursor: pointer; color: var(--lien); }
+/* Console > Vue d'ensemble, bloc « Versions des modules » (28/11/2026) : un tableau sur ordinateur, une carte par module sur téléphone (jamais de défilement horizontal). */
+.console-modules-tableau { width: 100%; border-collapse: collapse; }
+.console-modules-tableau th, .console-modules-tableau td { text-align: left; padding: var(--esp-3); border-bottom: 1px solid var(--bordure); vertical-align: middle; }
+.console-modules-tableau th { font-weight: var(--poids-moyen); }
+.console-modules-tableau thead th { color: var(--texte2); }
+.console-module-batiment { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); }
+.console-modules-cartes { display: none; }
+.console-module-carte { overflow-wrap: anywhere; }
+.console-module-carte + .console-module-carte { border-top: 1px solid var(--bordure); margin-top: var(--esp-4); padding-top: var(--esp-4); }
+@media (max-width: 767px) {
+  .console-modules-tableau { display: none; }
+  .console-modules-cartes { display: block; }
+}
+/* Console > Vue d'ensemble, bâtiments du registre (28/11/2026, PR 2) : une rangée de boutons sous le schéma (noms longs coupés proprement), puis le détail. */
+.console-batiments { display: flex; flex-wrap: wrap; gap: var(--esp-3); margin-top: var(--esp-4); }
+.console-batiment { max-width: 100%; min-width: 0; }
+.console-batiment-nom { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.console-detail { border-top: 1px solid var(--bordure); margin-top: var(--esp-6); padding-top: var(--esp-6); overflow-wrap: anywhere; }
+.console-detail h3:focus { outline: none; }
+.console-schema-texte2 { fill: var(--texte2); font-family: var(--police-texte); }
+.console-schema-fort { font-weight: var(--poids-moyen); }
+.console-schema-nuage { fill: var(--panneau2); stroke: var(--bordure-forte); stroke-width: 1.5; }
+.console-schema-mur, .console-schema-case, .console-schema-telephone { fill: var(--panneau2); stroke: var(--texte2); stroke-width: 1.5; }
+.console-schema-toit { fill: var(--bordure-forte); stroke: var(--texte2); stroke-width: 1.5; }
+.console-schema-fenetre, .console-schema-porte { fill: var(--fond); stroke: var(--bordure-forte); stroke-width: 1; }
+.console-schema-lien, .console-schema-sol { stroke: var(--texte2); stroke-width: 1.5; fill: none; }
+.console-schema-tirets { stroke-dasharray: 6 5; }
+.console-schema-grue line { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
+.console-schema-avenir { opacity: .5; }
+.console-schema-pointilles polygon, .console-schema-pointilles rect { stroke-dasharray: 5 4; fill: none; }
+/* Console > Conformité (28/11/2026) : tableau sur ordinateur, une carte par ligne sur téléphone (sans défilement horizontal). */
+.console-conformite-cadre { overflow-x: auto; }
+.console-conformite { width: 100%; border-collapse: collapse; font-size: var(--fs-petit); }
+.console-conformite th { text-align: left; padding: var(--esp-3); color: var(--texte2); font-weight: var(--poids-moyen); border-bottom: 1px solid var(--bordure-forte); }
+.console-conformite td { padding: var(--esp-3); border-bottom: 1px solid var(--bordure); vertical-align: middle; overflow-wrap: anywhere; }
+.console-conformite .pastille-statut { white-space: normal; }
+.console-conformite-detail td { background: var(--panneau2); }
+.console-conformite-detail h3 { margin: 0 0 var(--esp-3); font-size: var(--fs-petit); }
+.console-conformite-defauts { margin: 0 0 var(--esp-3); padding-left: var(--esp-6); }
+@media (max-width: 767px) {
+  .console-conformite-cadre { overflow-x: visible; }
+  .console-conformite thead { display: none; }
+  .console-conformite, .console-conformite tbody, .console-conformite tr, .console-conformite td { display: block; width: 100%; box-sizing: border-box; }
+  .console-conformite-ligne { border: 1px solid var(--bordure); border-radius: var(--rayon); margin-top: var(--esp-4); padding: var(--esp-2) 0; }
+  .console-conformite-ligne td { display: flex; gap: var(--esp-3); justify-content: space-between; align-items: center; border-bottom: none; padding: var(--esp-2) var(--esp-4); min-width: 0; }
+  .console-conformite-ligne td::before { content: attr(data-titre); color: var(--texte2); flex: 0 0 45%; min-width: 0; }
+  .console-conformite-ligne td > * { min-width: 0; text-align: right; }
+  .console-conformite-detail td { border-radius: var(--rayon); margin-top: var(--esp-2); }
+  .console-conformite-ligne .bouton { min-height: 44px; }
+}

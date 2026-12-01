@@ -2,7 +2,7 @@
 // (chargées le temps de ce fichier, puis les règles du CRM sont remises pour les parcours suivants).
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, ecrireDocument, listerDocuments, estTelephone, PROJET, FIRESTORE, URL_APP } from './outils.js';
+import { test, expect, ecrireDocument, listerDocuments, estTelephone, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
 
 const ALICE = 'alice@exemple.test';
 const ZOE = 'zoe@exemple.test';
@@ -68,7 +68,7 @@ test('E2 la page prend le nom, le texte, le logo et les images de la fiche ; la 
 test('E3 un membre du client se connecte et arrive sur son accueil ; il peut se déconnecter', async ({ page }) => {
   await aller(page, 'atelier');
   await page.waitForFunction(() => !!window.__chevalierTest);
-  await page.evaluate((e) => window.__chevalierTest.connecter(e, true), ALICE);
+  await connecterCompte(page, ALICE);
   await expect(page.getByText('Bonjour', { exact: false })).toBeVisible();
   await expect(page.getByText(`${ALICE} · éditeur`)).toBeVisible();
   await page.getByRole('button', { name: 'Se déconnecter' }).click();
@@ -78,7 +78,7 @@ test('E3 un membre du client se connecte et arrive sur son accueil ; il peut se 
 test("KPI4 chez un client (base 2) : pas de section « Indicateurs », aucune table d'objectifs lue ni créée", async ({ page }) => {
   await aller(page, 'atelier');
   await page.waitForFunction(() => !!window.__chevalierTest);
-  await page.evaluate((e) => window.__chevalierTest.connecter(e, true), ALICE);
+  await connecterCompte(page, ALICE);
   await expect(page.getByText(`${ALICE} · éditeur`)).toBeVisible();
   await expect(page.locator('.grille-objectifs, #reglages-objectifs')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('Indicateurs');
@@ -91,7 +91,7 @@ test("E4 refus IDENTIQUE pour un compte inconnu et pour un membre d'un autre cli
     await page.goto('about:blank');
     await aller(page, 'atelier');
     await page.waitForFunction(() => !!window.__chevalierTest);
-    await page.evaluate((e) => window.__chevalierTest.connecter(e, true), email);
+    await connecterCompte(page, email);
     const alerte = page.getByRole('alert');
     await expect(alerte).toBeVisible();
     messages.push((await alerte.innerText()).trim());
@@ -104,7 +104,15 @@ test("E4 refus IDENTIQUE pour un compte inconnu et pour un membre d'un autre cli
 });
 
 test("E5 le CRM de Jérôme à la racine n'est pas touché : sans lien /espace/, l'écran de connexion habituel s'affiche", { tag: '@sans-telephone' }, async ({ page }) => {
-  await page.goto(`${URL_APP}#/crm/accueil`);
-  await expect(page.getByRole('heading', { name: 'Chevalier IA OS' })).toBeVisible();
-  await expect(page.locator('img.espace-fond')).toHaveCount(0);
+  // Chantier 0 (navigateur) : le CRM sait qu'il est le CRM en lisant reglages_maison/public, que seules les règles
+  // du CRM laissent lire (sur la plateforme, ce document est illisible et la racine montre la page sans espace).
+  // Ce parcours vérifie le CRM de Jérôme : on charge donc ses règles le temps du parcours.
+  await chargerRegles('firestore.rules');
+  try {
+    await page.goto(`${URL_APP}#/crm/accueil`);
+    await expect(page.getByRole('heading', { name: 'Chevalier IA OS' })).toBeVisible();
+    await expect(page.locator('img.espace-fond')).toHaveCount(0);
+  } finally {
+    await chargerRegles('firestore.plateforme.rules');
+  }
 });

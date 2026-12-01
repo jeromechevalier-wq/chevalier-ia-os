@@ -1,5 +1,6 @@
 // Tests du point d'entrée HTTP du serveur MCP (étape 2) : origine, méthode, jeton, droits par profil, journaux sans secret.
 // Un vrai client MCP (SDK officiel) appelle le gestionnaire sur un serveur HTTP local ; aucun service Google n'est touché.
+import './_fiche-essai.js'; // chantier 0 : fiche reglages_maison des essais (comptes d'avant), branchée en mémoire sur le serveur
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -10,6 +11,9 @@ import { OUTILS, outilsAutorises } from '../functions/src/mcp/outils/index.js';
 import { empreinte, creerMagasin } from '../functions/src/securite/jetons.js';
 import { creerAccesMemoire } from '../functions/src/coeur/donnees.js';
 import { collections, MAINTENANT } from './_donnees-essai.js';
+// Chantier 0 (25/11/2026) : les adresses se déduisent du projet Google (GCLOUD_PROJECT). Ces essais (tout en mémoire, aucun émulateur) tournent « dans » le projet de Jérôme :
+// ils prouvent que chaque adresse rendue reste exactement celle d'avant.
+process.env.GCLOUD_PROJECT = 'chevalier-ia-os';
 
 // Liste blanche EXACTE du profil agent-devis (décision de Jérôme, 07/11/2026), écrite à la main : créer le client et le devis, le finaliser (aperçu + code), préparer l'e-mail. 21 outils.
 const LISTE_AGENT = ['qui_suis_je', 'chercher', 'lire_personne', 'lire_organisation', 'lire_affaire', 'lister_affaires', 'lister_devis', 'lire_devis', 'lire_reglages_devis', 'chercher_article', 'lister_articles', 'rechercher_article_par_phrase', 'obtenir_pdf_officiel_devis',
@@ -18,6 +22,8 @@ const LISTE_AGENT = ['qui_suis_je', 'chercher', 'lire_personne', 'lire_organisat
 // Liste blanche EXACTE du profil assistant-devis (09/11/2026), écrite à la main : les 21 outils d'agent-devis + modifier les lignes, annuler la dernière modification, nouvelle version. 24 outils.
 const LISTE_ASSISTANT = [...LISTE_AGENT, 'modifier_lignes_devis', 'annuler_derniere_modification_devis', 'nouvelle_version_devis'];
 
+// Outils réservés au super admin (identité Google vérifiée) : un jeton statique ne les voit jamais, même en profil complet.
+const RESERVES_SUPER_ADMIN = ['modifier_reglages_devis', 'lister_tableau_de_bord', 'lire_tableau_de_bord'];
 const nomsPour = (profil) => outilsAutorises(profil).map((o) => o.nom).sort();
 
 const JETON = { lecteur: `cia_${'L'.repeat(43)}`, biblio: `cia_${'H'.repeat(43)}`, agent: `cia_${'A'.repeat(43)}`, assistant: `cia_${'S'.repeat(43)}`, code: `cia_${'C'.repeat(43)}`, revoque: `cia_${'R'.repeat(43)}` };
@@ -116,7 +122,7 @@ describe('Protocole MCP et droits par profil', () => {
     await biblio.close();
     const code = await client(JETON.code);
     // Un jeton statique n'a pas d'e-mail vérifié : modifier_reglages_devis (réservé à Jérôme, par son identité) n'est jamais listé, même en profil complet.
-    assert.deepEqual((await code.listTools()).tools.map((t) => t.name).sort(), [...nomsPour('complet').filter((n) => n !== 'modifier_reglages_devis'), 'outil_reserve'].sort());
+    assert.deepEqual((await code.listTools()).tools.map((t) => t.name).sort(), [...nomsPour('complet').filter((n) => !RESERVES_SUPER_ADMIN.includes(n)), 'outil_reserve'].sort());
     assert.equal(JSON.parse((await code.callTool({ name: 'outil_reserve', arguments: {} })).content[0].text).ok, true);
     await code.close();
   });
@@ -263,7 +269,8 @@ describe('Serveur de Jérôme : la liste des outils ne change pas (D3d)', () => 
     'lister_articles', 'chercher_article',
     'diagnostiquer_fichiers', // outil d'essai temporaire (26/10/2026), à retirer après l'essai
     'lister_devis', 'lire_devis', 'lire_reglages_devis', 'rechercher_article_par_phrase', // + 2 outils de lecture du bordereau, + 2 de lecture des devis (module Devis, 24/10/2026), + la recherche par phrase (28/10/2026)
-    'lister_sources_inspiration', 'lire_source_inspiration', 'lister_pistes', 'lister_idees', // + 4 outils de lecture du module Réseaux sociaux (13/11/2026)
+    'lister_sources_inspiration', 'lire_source_inspiration', 'lister_pistes', 'lister_idees', 'lister_classements_posts', // + 4 outils de lecture du module Réseaux sociaux (13/11/2026)
+    'obtenir_fichier', // + le lien de téléchargement court d'un fichier de l'onglet « Documents » (21/11/2026)
     'obtenir_pdf_officiel_devis']; // + le PDF officiel d'un devis finalisé, seul PDF à utiliser (garantie « aucun e-mail ne part tout seul », 29/10/2026)
   const ECRITURE = ['refuser_proposition', 'valider_proposition', 'abandonner_facture', 'ajouter_facture', 'ajouter_note', 'ajouter_livrable_projet', 'archiver_projet', 'changer_etape', 'changer_phase_projet', 'creer_activite', 'creer_affaire', 'creer_organisation', 'creer_personne', 'creer_projet', 'creer_projet_depuis_affaire', 'joindre_lien', 'marquer_facture_payee', 'marquer_perdue', 'modifier_affaire', 'modifier_note', 'modifier_organisation', 'modifier_personne', 'modifier_projet', 'retirer_document', 'rouvrir_affaire', 'rouvrir_projet', 'terminer_activite', 'terminer_projet', 'terminer_livrable_projet',
     'creer_article', 'modifier_article', 'desactiver_article',
@@ -273,7 +280,8 @@ describe('Serveur de Jérôme : la liste des outils ne change pas (D3d)', () => 
     'modifier_destinataires_devis', // + destinataire d'un devis finalisé (29/10/2026)
     'preparer_email', // + brouillon d'e-mail d'un devis, jamais d'envoi (garantie « aucun e-mail ne part tout seul », 29/10/2026)
     'deposer_document', // + dépôt d'un fichier texte dans l'onglet « Documents » (28/10/2026)
-    'creer_source_inspiration', 'modifier_source_inspiration', 'ajouter_pistes', 'modifier_piste', 'retenir_piste', 'enregistrer_exemple', 'creer_idee', 'modifier_idee', // + 8 outils d'écriture du module Réseaux sociaux (13/11/2026), aucun de suppression
+    'demander_lien_depot', // + lien d'envoi temporaire d'un fichier (17/11/2026)
+    'creer_source_inspiration', 'modifier_source_inspiration', 'ajouter_pistes', 'modifier_piste', 'retenir_piste', 'enregistrer_exemple', 'creer_idee', 'modifier_idee', 'classer_post', // + 8 outils d'écriture du module Réseaux sociaux (13/11/2026), aucun de suppression
     'marquer_test', 'demarquer_test']; // + mode test : marquer ou démarquer un essai (PR 2, 05/11/2026)
   const FINALISATION = ['finaliser_devis', 'changer_statut_devis', 'recalculer_montants_affaires', 'recalculer_usage_articles']; // écritures sensibles (figent le devis, ne se défont pas avec le journal, confirmation par code) : Claude Code seulement ; modifier_reglages_devis (09/11/2026) n'est PAS dans cette liste : réservé aux super admins (identité vérifiée) (e-mail OAuth vérifié), il n'apparaît jamais pour un jeton statique, même complet
   const SUPPRESSION = ['restaurer_depuis_audit', 'supprimer_activite', 'supprimer_devis', 'supprimer_affaire', 'supprimer_note', 'supprimer_organisation', 'supprimer_personne', 'supprimer_projet', 'supprimer_document_stocke', 'supprimer_tous_les_tests'];
@@ -291,8 +299,8 @@ describe('Serveur de Jérôme : la liste des outils ne change pas (D3d)', () => 
       const recus = (await c.listTools()).tools.map((t) => t.name).filter((n) => n !== OUTIL_RESERVE.nom).sort();
       await c.close();
       // Jeton statique : jamais d'e-mail vérifié, donc jamais modifier_reglages_devis (réservé aux super admins (identité vérifiée)), même en profil complet.
-      assert.deepEqual(recus, liste.filter((n) => n !== 'modifier_reglages_devis'));
-      assert.deepEqual(nomsPour(profil === 'biblio' ? 'ecriture' : profil === 'code' ? 'complet' : profil === 'agent' ? 'agent-devis' : profil === 'assistant' ? 'assistant-devis' : 'lecture').filter((n) => n !== 'modifier_reglages_devis'), liste.filter((n) => n !== 'modifier_reglages_devis'));
+      assert.deepEqual(recus, liste.filter((n) => !RESERVES_SUPER_ADMIN.includes(n)));
+      assert.deepEqual(nomsPour(profil === 'biblio' ? 'ecriture' : profil === 'code' ? 'complet' : profil === 'agent' ? 'agent-devis' : profil === 'assistant' ? 'assistant-devis' : 'lecture').filter((n) => !RESERVES_SUPER_ADMIN.includes(n)), liste.filter((n) => !RESERVES_SUPER_ADMIN.includes(n)));
     });
   }
 });

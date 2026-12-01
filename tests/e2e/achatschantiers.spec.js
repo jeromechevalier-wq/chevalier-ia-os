@@ -1,0 +1,592 @@
+// Module Achats « Chantiers » (24/11/2026, PR 6) : un test par critère (le nom commence par son numéro). Aucun appel réseau réel : la base et le webhook sont un faux réseau
+// posé par le crochet de test `window.__accesBase` (émulateurs seulement, voir js/os/acces-base.js), qui garde ses données en mémoire dans la page.
+//  C1 Kanban (4 colonnes, totaux, part du budget) ; C2 vue Liste, recherche, tri, filtres ; C3 créer ; C4 modifier + chiffres du budget (seul le champ changé part) ;
+//  C5 archiver (confirmation, « Annuler » 8 s), Archives, désarchiver ; C6 étoile (favori) ; C7 cas vide ; C8 cas d'erreur + « Réessayer » ; C9 export ;
+//  C10 connexion non réglée ; C11 refus du serveur dans la fenêtre ; C12 Réglages > Achats > Sauvegarde des chantiers ; C13 pas de défilement horizontal.
+// Captures dans tests/e2e/captures/achatschantiers/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
+import { fileURLToPath } from 'node:url';
+import { test, expect, connecter, ecrireDocument, attendreCalme, estTelephone, ouvrirSectionReglages } from './outils.js';
+
+const DOSSIER = fileURLToPath(new URL('./captures/achatschantiers/', import.meta.url));
+async function capturer(page, info, nom) {
+  await page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
+}
+const sansDefilementHorizontal = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
+const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
+const FICHE = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: { actions: https('hooks.exemple.test', '/actions') } });
+const ROUTE = 'achatschantiers/liste';
+
+const CHANTIERS = [
+  { id: 'c1', nom: 'Villa Dupont', code: 'CH-0001', client: 'Dupont', statut: 'en_cours', archive: false, adresse: '12 rue des Lilas, 83560 Vinon-sur-Verdon', budget_ht: 100000, date_debut: '2026-03-01', date_fin_prevue: '2026-09-30', date_fin_reelle: null },
+  { id: 'c2', nom: 'Atelier Martin', code: 'CH-0002', client: 'Martin', statut: 'en_preparation', archive: false, adresse: null, budget_ht: 0, date_debut: null, date_fin_prevue: null, date_fin_reelle: null },
+  { id: 'c3', nom: 'Résidence Les Pins', code: 'CH-0003', client: 'Durand', statut: 'termine', archive: false, adresse: 'Quartier des Pins, Manosque', budget_ht: 50000, date_debut: '2025-01-10', date_fin_prevue: '2025-06-30', date_fin_reelle: '2025-07-04' },
+  { id: 'c4', nom: 'Ancien hangar', code: 'CH-0004', client: null, statut: 'suspendu', archive: true, adresse: null, budget_ht: 0, date_debut: null, date_fin_prevue: null, date_fin_reelle: null },
+];
+const CHIFFRES = [
+  { chantier_id: 'c1', budget_ht: 100000, budget_renseigne: true, accepte_ht: 42500, en_attente_ht: 10000, reste_ht: 57500, pct_budget_consomme: 42.5, niveau: 'ok' },
+  { chantier_id: 'c2', budget_ht: 0, budget_renseigne: false, accepte_ht: 0, en_attente_ht: 0, reste_ht: 0, pct_budget_consomme: null, niveau: 'budget_non_renseigne' },
+];
+
+/**
+ * Faux réseau + badge simulé, posés AVANT le chargement de la page. `options` : { chantiers, chiffres, favoris, lectureEnPanne, refus }.
+ * Les appels reçus sont gardés dans window.__appels ; les données vivent dans window.__faux (les actions les modifient comme le ferait n8n).
+ */
+async function poserFauxReseau(page, options = {}) {
+  await page.addInitScript(({ chantiers, chiffres, favoris, lectureEnPanne, refus }) => {
+    const faux = { chantiers: structuredClone(chantiers), chiffres, favoris: [...favoris], lectureEnPanne, refus };
+    window.__faux = faux;
+    window.__appels = [];
+    const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
+    const fetchImpl = async (url, init = {}) => {
+      const u = new URL(url);
+      const corps = init.body ? JSON.parse(init.body) : null;
+      if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
+      // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
+      // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
+      const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
+      if (geste && init.method === 'POST' && !init.interne) {
+        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser' }[geste[1]];
+        const ancien = decision ? ['/validation', { ...corps, decision }] : ['/actions', { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
+        const r = await fetchImpl(`${u.origin}${ancien[0]}`, { method: 'POST', body: JSON.stringify(ancien[1]), interne: true });
+        if (r.ok) return r;
+        const j = await r.json().catch(() => ({}));
+        return rep({ code: j.code ?? 'refus_essai', message: j.erreur ?? j.message ?? (j.code === 'deja_traitee' ? 'Cette facture a déjà été traitée.' : 'Refusé.') }, r.status);
+      }
+      if (u.pathname === '/rest/v1/chantiers') {
+        if (faux.lectureEnPanne) return rep({ message: 'panne' }, 500);
+        if (faux.retardProchaineLecture) { // la PROCHAINE lecture garde l'état d'aujourd'hui et ne répond que quand le test la libère
+          faux.retardProchaineLecture = false;
+          const instantane = structuredClone(faux.chantiers);
+          await new Promise((r) => { window.__liberer = r; });
+          return rep(instantane, 200, { 'Content-Range': `0-${Math.max(0, instantane.length - 1)}/${instantane.length}` });
+        }
+        return rep(faux.chantiers, 200, { 'Content-Range': `0-${Math.max(0, faux.chantiers.length - 1)}/${faux.chantiers.length}` });
+      }
+      if (u.pathname === '/rest/v1/v_td_chantiers') {
+        if (faux.chiffresEnPanne) return rep({ message: 'panne' }, 500);
+      }
+      if (u.pathname === '/rest/v1/v_td_chantiers') return rep(faux.chiffres, 200, { 'Content-Range': `0-${Math.max(0, faux.chiffres.length - 1)}/${faux.chiffres.length}` });
+      if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep(faux.favoris);
+      if (u.pathname === '/rest/v1/rpc/basculer_favori_os') {
+        const i = faux.favoris.findIndex((f) => f.genre === corps.p_genre && f.cle === corps.p_cle);
+        if (i >= 0) { faux.favoris.splice(i, 1); return rep(false); }
+        faux.favoris.push({ genre: corps.p_genre, cle: corps.p_cle });
+        return rep(true);
+      }
+      if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep('ticket-essai');
+      if (u.pathname === '/actions') {
+        if (faux.refus) return rep({ ok: false, code: 'refus_essai', message: faux.refus }, 400);
+        if (corps.action === 'creer_chantier') {
+          const n = faux.chantiers.length + 1;
+          faux.chantiers.push({ id: `c${n}`, code: corps.code ?? `CH-000${n}`, client: null, adresse: null, budget_ht: 0, date_debut: null, date_fin_prevue: null, date_fin_reelle: null, archive: false, ...corps });
+          return rep({ ok: true, chantier_id: `c${n}` });
+        }
+        if (corps.action === 'modifier_chantier') {
+          const c = faux.chantiers.find((x) => x.id === corps.id);
+          Object.assign(c, corps.champs);
+          return rep({ ok: true });
+        }
+      }
+      return rep({ message: 'inconnu' }, 404);
+    };
+    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
+  }, { chantiers: CHANTIERS, chiffres: CHIFFRES, favoris: [], lectureEnPanne: false, refus: '', ...options });
+}
+const appels = (page) => page.evaluate(() => window.__appels);
+/** PR A1 : les gestes partis par la porte (POST /action/<nom>), remis sous la forme de l'ancien webhook (`decision` ou `action` ajouté) pour comparer aux corps d'avant. */
+const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(accepter|refuser)_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: a.chemin.includes('accepter') ? 'accepter' : 'refuser' })));
+const gestesPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.test(a.chemin))
+  .map((a) => ({ ...a.corps, action: a.chemin === '/action/rouvrir_facture' ? 'rouvrir' : a.chemin.slice('/action/'.length) })));
+/** PR A1 : les écritures des chantiers partent par la porte (/action/creer_chantier, /action/modifier_chantier), plus jamais par le webhook « actions ». */
+const appelsActions = async (page) => { const w = (await appels(page)).filter((a) => a.chemin === '/actions'); if (w.length) throw new Error('A1-11 : appel au webhook « actions »'); return gestesPorte(page); };
+async function ouvrir(page, options) {
+  await ecrireDocument('base_parametres/connexion', FICHE());
+  await poserFauxReseau(page, options);
+  await connecter(page, undefined, { route: ROUTE });
+  await expect(page.getByRole('heading', { name: 'Chantiers', level: 1 })).toBeVisible();
+}
+const colonne = (page, statut) => page.locator(`[data-colonne="${statut}"]`);
+const carte = (page, id) => page.locator(`article[data-chantier="${id}"]`);
+const champ = (page, cle) => page.locator(`[data-role="formulaire-chantier"] [data-champ="${cle}"]`);
+
+test('C1 le Kanban a les quatre colonnes avec leurs chantiers, les totaux de budget et la part du budget consommé', async ({ page }, info) => {
+  await ouvrir(page);
+  await expect(page.locator('[data-colonne]')).toHaveCount(4);
+  await expect(colonne(page, 'en_cours').locator('article')).toHaveCount(1);
+  await expect(colonne(page, 'en_preparation').locator('.colonne-totaux')).toHaveText('1 chantier · —');
+  await expect(colonne(page, 'en_cours').locator('.colonne-totaux')).toContainText('100 000,00');
+  await expect(colonne(page, 'suspendu').locator('.colonne-vide')).toHaveText('Aucun chantier');
+  await expect(carte(page, 'c1')).toContainText('Villa Dupont · Vinon-sur-Verdon');
+  await expect(carte(page, 'c1').locator('[data-valeur="part-budget"]')).toContainText('42,5 % du budget');
+  await expect(carte(page, 'c2').locator('[data-valeur="part-budget"]')).toHaveCount(0); // budget non renseigné : jamais « 0 % »
+  await expect(carte(page, 'c4')).toHaveCount(0); // archivé : pas dans le Kanban
+  await expect(page.locator('.compteur-liste')).toHaveText('3 chantiers');
+  await capturer(page, info, 'C1-kanban');
+});
+
+test('C2 vue Liste : le tableau, la recherche sans accents, le tri par budget et le filtre par statut', async ({ page }, info) => {
+  await ouvrir(page);
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await expect(page.locator('tr[data-chantier]')).toHaveCount(3);
+  await page.getByLabel('Rechercher un chantier').fill('residence');
+  await expect(page.locator('tr[data-chantier]')).toHaveCount(1);
+  await expect(page.locator('.compteur-liste')).toHaveText('1 sur 3 chantiers');
+  await page.getByLabel('Rechercher un chantier').fill('');
+  await page.getByLabel('Trier par').selectOption('budget');
+  await expect(page.locator('tr[data-chantier]').first()).toHaveAttribute('data-chantier', 'c1'); // 100 000 d'abord, le budget vide en dernier
+  await expect(page.locator('tr[data-chantier]').last()).toHaveAttribute('data-chantier', 'c2');
+  await page.locator('[data-action="filtres"]').click();
+  await page.locator('[data-cle="statuts"][data-valeur="termine"]').check();
+  await page.getByRole('button', { name: 'Appliquer' }).click();
+  await expect(page.locator('tr[data-chantier]')).toHaveCount(1);
+  await expect(page.locator('.pastille-filtre')).toContainText('Statut : Terminé');
+  await capturer(page, info, 'C2-liste-filtree');
+});
+
+test('A1-11 C3 « + Chantier » : le formulaire envoie les champs remplis à l\'action « creer_chantier », puis la liste est relue', async ({ page }, info) => {
+  await ouvrir(page);
+  await page.locator('[data-action="nouveau-chantier"]').click();
+  await expect(page.locator('[data-action="enregistrer-chantier"]')).toBeDisabled(); // nom vide
+  await champ(page, 'nom').fill('Maison Bernard');
+  await champ(page, 'budget_ht').fill('12 500,50');
+  await champ(page, 'client').fill('Bernard');
+  await capturer(page, info, 'C3-nouveau');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier créé');
+  await expect(page.locator('article[data-chantier="c5"]')).toContainText('Maison Bernard');
+  expect(await appelsActions(page)).toEqual([{ nom: 'Maison Bernard', statut: 'en_preparation', client: 'Bernard', budget_ht: 12500.5, action: 'creer_chantier' }]);
+});
+
+// A42 (29/11/2026) : le champ « Client » propose, dès 3 lettres, les clients déjà écrits sur les autres chantiers (CONTIENT, accents et majuscules ignorés, sans doublons) ;
+// un nouveau nom se tape librement. Les noms de clients sont inventés.
+const CHANTIERS_A42 = [
+  ...CHANTIERS,
+  { ...CHANTIERS[1], id: 'c5', nom: 'Logements du Parc', code: 'CH-0005', client: 'Provence Habitat' },
+  { ...CHANTIERS[1], id: 'c6', nom: 'Bureaux du Port', code: 'CH-0006', client: 'Société PROVENÇALE' },
+  { ...CHANTIERS[1], id: 'c7', nom: 'Logements du Lac', code: 'CH-0007', client: 'provence habitat' },
+];
+const suggestionsClient = (page) => page.locator('[data-role="formulaire-chantier"] .suggestions:not([hidden]) [role="option"]');
+
+test('A42-1 A42-2 « + Chantier » : sous 3 lettres aucune suggestion ; « pro » propose les deux clients existants une seule fois ; le choix est enregistré', async ({ page }, info) => {
+  await ouvrir(page, { chantiers: CHANTIERS_A42 });
+  await page.locator('[data-action="nouveau-chantier"]').click();
+  await champ(page, 'nom').fill('Maison fictive');
+  await champ(page, 'client').pressSequentially('pr');
+  await expect(suggestionsClient(page)).toHaveCount(0);
+  await champ(page, 'client').pressSequentially('o');
+  await expect(suggestionsClient(page)).toHaveText(['Provence Habitat', 'Société PROVENÇALE']);
+  await capturer(page, info, 'A42-suggestions-client');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await suggestionsClient(page).filter({ hasText: 'Société PROVENÇALE' }).click();
+  await expect(champ(page, 'client')).toHaveValue('Société PROVENÇALE');
+  await expect(suggestionsClient(page)).toHaveCount(0);
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier créé');
+  expect(await appelsActions(page)).toEqual([{ nom: 'Maison fictive', statut: 'en_preparation', client: 'Société PROVENÇALE', action: 'creer_chantier' }]);
+});
+
+test('A42-3 « Modifier » : un nouveau nom de client tapé est enregistré tel quel, même quand des suggestions se sont affichées', async ({ page }, info) => {
+  await ouvrir(page, { chantiers: CHANTIERS_A42 });
+  await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await expect(champ(page, 'client')).toHaveValue('Dupont');
+  await champ(page, 'client').fill('Provence');
+  await expect(suggestionsClient(page)).toHaveText(['Provence Habitat']); // « provencale » ne contient pas « provence »
+  await champ(page, 'client').pressSequentially(' Rénovation fictive');
+  await expect(suggestionsClient(page)).toHaveCount(0); // aucun client existant ne contient ce texte
+  await capturer(page, info, 'A42-nouveau-client');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier modifié');
+  expect(await appelsActions(page)).toEqual([{ id: 'c1', champs: { client: 'Provence Rénovation fictive' }, action: 'modifier_chantier' }]);
+});
+
+test('C4 modifier : les chiffres du budget (base) sont montrés, et seul le champ changé est envoyé', async ({ page }, info) => {
+  await ouvrir(page);
+  await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  const chiffres = page.locator('[data-role="chantier-chiffres"]');
+  await expect(chiffres).toHaveAttribute('data-etat', 'ok');
+  await expect(chiffres.locator('[data-chiffre="accepte"]')).toContainText('42 500,00');
+  await expect(chiffres.locator('[data-chiffre="reste"]')).toContainText('57 500,00');
+  await expect(chiffres.locator('[data-chiffre="pct"]')).toContainText('42,5 %');
+  await capturer(page, info, 'C4-modifier');
+  await champ(page, 'nom').fill('Villa Dupont (phase 2)');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier modifié');
+  expect(await appelsActions(page)).toEqual([{ id: 'c1', champs: { nom: 'Villa Dupont (phase 2)' }, action: 'modifier_chantier' }]);
+  await expect(carte(page, 'c1')).toContainText('Villa Dupont (phase 2)');
+});
+
+// A40 (décision de Jérôme du 29/11/2026) : le code d'un chantier est donné par la base et ne se modifie jamais ; la case est grise, en lecture seule.
+const enGris = (loc) => loc.evaluate((e) => {
+  const s = getComputedStyle(e);
+  const nom = getComputedStyle(document.querySelector('[data-role="formulaire-chantier"] [data-champ="nom"]'));
+  return s.color !== nom.color && s.backgroundColor !== nom.backgroundColor;
+});
+// Décision prise seul (à confirmer par Jérôme) : à la création, le code reste saisissable et facultatif ; seule la modification après création est interdite.
+test('A40-3 création : la case Code est visible et saisissable (« Code (facultatif, ne pourra plus être changé) ») ; vide, aucun code n\'est envoyé', async ({ page }, info) => {
+  await ouvrir(page);
+  await page.locator('[data-action="nouveau-chantier"]').click();
+  const code = champ(page, 'code');
+  await expect(code).toBeVisible();
+  await expect(code).toBeEditable();
+  await expect(code).toHaveValue('');
+  await expect(page.locator('[data-role="formulaire-chantier"] label:has([data-champ="code"]) .etiquette')).toContainText('Code (facultatif, ne pourra plus être changé)');
+  await expect(page.locator('[data-role="chantier-code"]')).toHaveCount(0); // pas de case grise à la création
+  await champ(page, 'nom').fill('Maison Code');
+  await capturer(page, info, 'A40-3-creation-code');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier créé');
+  expect(await appelsActions(page)).toEqual([{ nom: 'Maison Code', statut: 'en_preparation', action: 'creer_chantier' }]);
+});
+
+test('A40-3 bis création : un code tapé à la création est envoyé à creer_chantier', async ({ page }) => {
+  await ouvrir(page);
+  await page.locator('[data-action="nouveau-chantier"]').click();
+  await champ(page, 'nom').fill('Maison Code Choisi');
+  await champ(page, 'code').fill(' MON-CODE ');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier créé');
+  expect(await appelsActions(page)).toEqual([{ nom: 'Maison Code Choisi', statut: 'en_preparation', code: 'MON-CODE', action: 'creer_chantier' }]);
+});
+
+test('A40-4 modification : le code s\'affiche en gris, en lecture seule, et n\'est jamais envoyé', async ({ page }, info) => {
+  await ouvrir(page);
+  await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  const code = champ(page, 'code');
+  await expect(code).toHaveValue('CH-0001');
+  await expect(code).not.toBeEditable();
+  expect(await enGris(code)).toBe(true);
+  await capturer(page, info, 'A40-4-modification-code');
+  // Même en forçant la valeur de la case (outil de développement), rien ne part : la case n'est reliée à aucune saisie.
+  await code.evaluate((e) => { e.value = 'CH-9999'; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  await champ(page, 'client').fill('Dupont et fils');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Chantier modifié');
+  expect(await appelsActions(page)).toEqual([{ id: 'c1', champs: { client: 'Dupont et fils' }, action: 'modifier_chantier' }]);
+});
+
+test('C4 un chantier sans facture : message « chiffres » clair, et rien n\'est envoyé si rien n\'a changé', async ({ page }) => {
+  await ouvrir(page);
+  await carte(page, 'c3').locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await expect(page.locator('[data-role="chantier-chiffres"]')).toHaveAttribute('data-etat', 'vide');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('.toast')).toContainText('Aucune modification');
+  expect(await appelsActions(page)).toEqual([]);
+});
+
+test('C5 archiver : confirmation, puis « Annuler » ; le chantier passe dans Archives ; désarchiver le remet', async ({ page }, info) => {
+  await ouvrir(page);
+  await carte(page, 'c2').locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Archiver' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Archiver ce chantier ?');
+  await page.getByRole('dialog').getByRole('button', { name: 'Archiver' }).click();
+  await expect(page.locator('.toast')).toContainText('Chantier archivé');
+  await expect(carte(page, 'c2')).toHaveCount(0);
+  await capturer(page, info, 'C5-archive-annuler');
+  await page.locator('[data-action="toast-action"]').click(); // « Annuler »
+  await expect(carte(page, 'c2')).toBeVisible();
+  // Archiver pour de bon, puis le retrouver dans Archives et le désarchiver (sans confirmation).
+  await carte(page, 'c2').locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Archiver' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Archiver' }).click();
+  await expect(carte(page, 'c2')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Archives' }).click();
+  await expect(page.locator('.compteur-liste')).toHaveText('2 chantiers archivés');
+  await expect(page.locator('tr[data-chantier="c4"]')).toBeVisible();
+  await capturer(page, info, 'C5-archives');
+  await page.locator('tr[data-chantier="c4"] [data-action="menu-chantier"]').click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Désarchiver']); // un archivé ne se modifie pas
+  await page.getByRole('menuitem', { name: 'Désarchiver' }).click();
+  await expect(page.locator('.toast').last()).toContainText('Chantier désarchivé');
+  await expect(page.locator('tr[data-chantier="c4"]')).toHaveCount(0);
+  const actions = await appelsActions(page);
+  expect(actions.map((a) => a.champs)).toEqual([{ archive: true }, { archive: false }, { archive: true }, { archive: false }]);
+});
+
+test('C6 l\'étoile met un chantier en favori tout de suite et le retient (genre « chantier » seulement)', async ({ page }, info) => {
+  await ouvrir(page, { favoris: [{ genre: 'chantier', cle: 'c3' }, { genre: 'entreprise', cle: 'e9' }] });
+  await expect(carte(page, 'c3').locator('.bouton-etoile')).toHaveClass(/est-favori/);
+  await expect(carte(page, 'c1').locator('.bouton-etoile')).not.toHaveClass(/est-favori/);
+  await carte(page, 'c1').locator('[data-action="basculer-favori"]').click();
+  await expect(carte(page, 'c1').locator('.bouton-etoile')).toHaveClass(/est-favori/);
+  await expect(carte(page, 'c1').locator('.bouton-etoile')).toHaveAttribute('aria-label', /Retirer .* des favoris/);
+  const bascules = (await appels(page)).filter((a) => a.chemin === '/rest/v1/rpc/basculer_favori_os');
+  expect(bascules.map((b) => b.corps)).toEqual([{ p_genre: 'chantier', p_cle: 'c1' }]);
+  await capturer(page, info, 'C6-favori');
+});
+
+test('C7 cas vide : aucun chantier, le message et « + Chantier » actif ; export grisé', async ({ page }, info) => {
+  await ouvrir(page, { chantiers: [] });
+  await expect(page.locator('[data-etat="vide"]')).toContainText('Aucun chantier pour l’instant');
+  await expect(page.locator('[data-action="nouveau-chantier"]')).toBeEnabled();
+  await expect(page.locator('[data-action="exporter-chantiers"]')).toBeDisabled();
+  await capturer(page, info, 'C7-vide');
+});
+
+test('C8 cas d\'erreur : la lecture des chantiers échoue ; message clair et « Réessayer » qui relance', async ({ page }, info) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la lecture du faux réseau échoue exprès (erreur 500)' });
+  await ouvrir(page, { lectureEnPanne: true });
+  await expect(page.locator('[data-etat="erreur"]')).toContainText('Impossible de charger les chantiers');
+  await expect(page.locator('[data-action="nouveau-chantier"]')).toBeDisabled();
+  await capturer(page, info, 'C8-erreur');
+  await page.evaluate(() => { window.__faux.lectureEnPanne = false; });
+  await page.locator('[data-etat="erreur"] [data-action="reessayer"]').click();
+  await expect(carte(page, 'c1')).toBeVisible();
+});
+
+test('C9 export : le fichier part avec le nom du jour et ne contient que ce qui est affiché', async ({ page }) => {
+  await ouvrir(page);
+  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-chantiers"]').click()]);
+  expect(fichier.suggestedFilename()).toMatch(/^chantiers-\d{4}-\d{2}-\d{2}\.csv$/);
+  const texte = await (await import('node:fs/promises')).readFile(await fichier.path(), 'utf8');
+  expect(texte).toContain('Villa Dupont');
+  expect(texte).toContain('Atelier Martin');
+  expect(texte).not.toContain('Ancien hangar'); // archivé : pas dans la vue affichée
+  expect(texte.split('\r\n')[0]).toContain('Code;Nom;Client;Statut;Budget HT');
+});
+
+test('C10 connexion non réglée : l\'écran le dit avec le lien vers Réglages (aucune lecture tentée)', async ({ page }, info) => {
+  await connecter(page, undefined, { route: ROUTE });
+  await expect(page.locator('[data-role="achats-etat"]')).toHaveAttribute('data-etat', 'non-regle');
+  await expect(page.locator('[data-role="achats-etat-texte"]')).toHaveText('Connexion à la base non réglée : Réglages > Connexion à la base');
+  await expect(page.locator('[data-action="nouveau-chantier"]')).toBeDisabled();
+  await capturer(page, info, 'C10-non-regle');
+});
+
+test('C11 le serveur refuse l\'écriture : son message est montré dans la fenêtre, qui reste ouverte', async ({ page }, info) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'le faux webhook refuse exprès (erreur 400)' });
+  await ouvrir(page, { refus: 'Ce chantier existe déjà.' });
+  await page.locator('[data-action="nouveau-chantier"]').click();
+  await champ(page, 'nom').fill('Doublon');
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+  await expect(page.locator('[data-role="chantier-erreur"]')).toBeVisible();
+  await expect(page.locator('[data-role="chantier-erreur"]')).not.toBeEmpty();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await capturer(page, info, 'C11-refus');
+});
+
+test('C12 Réglages > Achats > Sauvegarde des chantiers : un bouton d\'export de toutes les données', async ({ page }, info) => {
+  await ouvrir(page);
+  await page.evaluate(() => { location.hash = '#/reglages'; });
+  await attendreCalme(page);
+  await ouvrirSectionReglages(page, 'Achats');
+  await page.locator('[data-role="sauvegardes-separees"]').click(); // depuis le 26/11/2026, la sauvegarde de chaque module est repliée sous « Sauvegardes séparées »
+  await expect(page.locator('#reglages-export-achatschantiers')).toBeVisible();
+  const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-chantiers-tous"]').click()]);
+  expect(fichier.suggestedFilename()).toMatch(/^chantiers-\d{4}-\d{2}-\d{2}\.csv$/);
+  const texte = await (await import('node:fs/promises')).readFile(await fichier.path(), 'utf8');
+  expect(texte).toContain('Ancien hangar'); // l'export des Réglages prend TOUT, archivés compris
+  await capturer(page, info, 'C12-reglages');
+});
+
+test('C13 pas de défilement horizontal, dans les trois vues', async ({ page }) => {
+  await ouvrir(page);
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await expect(page.locator('tr[data-chantier]').first()).toBeVisible();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await page.getByRole('button', { name: 'Archives' }).click();
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  // A39 partie 2 : au téléphone, les en-têtes restent (rangée de pastilles qui trient et filtrent), sans défilement horizontal de la page.
+  if (estTelephone(page)) {
+    await page.getByRole('button', { name: 'Liste' }).click();
+    await expect(page.locator('.tableau-chantiers thead [data-tri="budget"]')).toBeVisible();
+  }
+});
+
+async function modifierNom(page, id, nom) {
+  await carte(page, id).locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await champ(page, 'nom').fill(nom);
+  await page.locator('[data-action="enregistrer-chantier"]').click();
+}
+
+test('C14 une lecture lente et ancienne ne remplace pas une lecture plus récente (réponse tardive ignorée)', async ({ page }) => {
+  await ouvrir(page);
+  await expect(carte(page, 'c1')).toBeVisible(); // la première lecture est finie : le retard ne touchera que la relecture suivante
+  await page.evaluate(() => { window.__faux.retardProchaineLecture = true; });
+  await modifierNom(page, 'c1', 'Premier nom'); // sa relecture reste en attente, avec « Premier nom »
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  await expect(page.locator('.toast', { hasText: 'Chantier modifié' })).toBeVisible();
+  await page.waitForFunction(() => !document.querySelector('dialog[open], .dialogue-fond, [role="dialog"]'));
+  await modifierNom(page, 'c1', 'Second nom'); // sa relecture répond tout de suite
+  await expect(carte(page, 'c1')).toContainText('Second nom');
+  await page.evaluate(() => window.__liberer()); // la vieille réponse arrive enfin
+  await page.waitForTimeout(300);
+  await expect(carte(page, 'c1')).toContainText('Second nom');
+  await expect(carte(page, 'c1')).not.toContainText('Premier nom');
+});
+
+test('C15 relecture silencieuse : si la vue des chiffres échoue, les chiffres déjà affichés restent', async ({ page }) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la lecture des chiffres échoue exprès (erreur 500)' });
+  await ouvrir(page);
+  await expect(carte(page, 'c1').locator('[data-valeur="part-budget"]')).toContainText('42,5 %');
+  await page.evaluate(() => { window.__faux.chiffresEnPanne = true; });
+  await modifierNom(page, 'c1', 'Nom bis');
+  await expect(carte(page, 'c1')).toContainText('Nom bis');
+  await expect(carte(page, 'c1').locator('[data-valeur="part-budget"]')).toContainText('42,5 %'); // gardés
+  await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await expect(page.locator('[data-role="chantier-chiffres"]')).toHaveAttribute('data-etat', 'ok');
+});
+
+// A36 (règle « fiche = vue table » de Jérôme du 29/11/2026) : en vue Liste, cliquer une ligne ouvre la même fiche qu'une carte du Kanban ;
+// le menu « … » et l'étoile de la ligne ne l'ouvrent pas ; Entrée sur la ligne qui a le focus l'ouvre aussi ; un chantier archivé n'ouvre rien.
+test('A36-1 vue Liste : un clic sur la ligne ouvre la fiche du chantier, un clic sur son menu ne l\'ouvre pas, Entrée l\'ouvre au clavier', async ({ page }, info) => {
+  await ouvrir(page, { favoris: [] });
+  await page.getByRole('button', { name: 'Liste' }).click();
+  const ligne = page.locator('tr[data-chantier="c1"]');
+  await expect(ligne).toBeVisible();
+  await capturer(page, info, 'A36-1-liste');
+  // Le menu de la ligne : ses actions, jamais la fiche.
+  await ligne.locator('[data-action="menu-chantier"]').click();
+  await expect(page.getByRole('menuitem', { name: 'Modifier' })).toBeVisible();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem')).toHaveCount(0);
+  // L'étoile non plus.
+  await ligne.locator('[data-action="basculer-favori"]').click();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  // Un clic sur la ligne (le nom) : la même fiche que la carte du Kanban, avec ses chiffres.
+  await ligne.locator('.cellule-nom').click();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toBeVisible();
+  await expect(champ(page, 'nom')).toHaveValue('Villa Dupont');
+  await expect(page.locator('[data-role="chantier-chiffres"]')).toHaveAttribute('data-etat', 'ok');
+  await capturer(page, info, 'A36-1-fiche-depuis-liste');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  // Au clavier : Entrée sur la ligne qui a le focus.
+  await page.locator('tr[data-chantier="c3"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(champ(page, 'nom')).toHaveValue('Résidence Les Pins');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  // Archives : la ligne d'un chantier archivé n'ouvre rien (il ne se modifie pas).
+  await page.getByRole('button', { name: 'Archives' }).click();
+  await page.locator('tr[data-chantier="c4"] .cellule-nom').click();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  expect(await appelsActions(page)).toEqual([]);
+});
+
+// ---------------------------------------------------------------- A39 partie 2 (30/11/2026) : l'écran Chantiers en « vue table », comme Factures (PR 829) :
+// une ligne par chantier ; chaque colonne se filtre selon son type dans « Filtres » (un groupe par colonne, dans l'ordre des colonnes) ; l'entonnoir de l'en-tête ouvre
+// son groupe et devient coloré quand la colonne est filtrée ; chaque colonne se trie (second clic : sens inverse) ; la ligne ouvre la fenêtre du chantier ;
+// le filtre suit l'utilisateur d'une vue à l'autre (Kanban : colonnes exclues vides, « Cachées par le filtre Statut. »).
+const entonnoir = (page, col) => page.locator(`[data-action="filtrer-colonne"][data-colonne="${col}"]`);
+const fenetre = (page) => page.getByRole('dialog');
+const appliquer = (page) => fenetre(page).getByRole('button', { name: 'Appliquer' }).click();
+const lignes = (page) => page.locator('tr[data-chantier]');
+async function enListe(page) {
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await expect(lignes(page)).toHaveCount(3);
+}
+
+test('A39-2-1 une ligne par chantier, avec une colonne par information', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  const colonnes = await page.locator('thead th[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne));
+  expect(colonnes).toEqual(['code', 'nom', 'statut', 'budget', 'part', 'debut', 'fin']);
+  for (const col of colonnes) await expect(entonnoir(page, col)).toBeAttached();
+  await expect(page.locator('tr[data-chantier="c1"] td.col-code')).toHaveText('CH-0001');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'A39-2-1-une-ligne-par-chantier');
+});
+
+test('A39-2-2 « Filtres » : un groupe par colonne, dans l\'ordre, chacun du bon type ; l\'entonnoir ouvre son groupe et devient coloré', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  await page.locator('[data-action="filtres"]').click();
+  const groupes = await fenetre(page).locator('[data-groupe]').evaluateAll((els) => els.map((e) => `${e.dataset.groupe}:${e.dataset.type}`));
+  expect(groupes).toEqual(['code:contient', 'nom:contient', 'client:contient', 'statut:valeurs', 'budget:montant', 'part:montant', 'debut:date', 'fin:date']);
+  await expect(fenetre(page).locator('[data-groupe="statut"] .cases input[type="checkbox"]')).toHaveCount(4); // 4 valeurs : cases en ligne
+  await expect(fenetre(page).locator('[data-groupe="part"] .filtre-unite').first()).toHaveText('%');
+  await capturer(page, info, 'A39-2-2-filtres-par-colonne');
+  await page.keyboard.press('Escape');
+  await expect(fenetre(page)).toHaveCount(0);
+  // Code : contient.
+  await expect(entonnoir(page, 'code')).toHaveAttribute('data-filtree', 'non');
+  await entonnoir(page, 'code').click();
+  await expect(fenetre(page).getByLabel('Code : contient')).toBeFocused();
+  await fenetre(page).getByLabel('Code : contient').fill('0003');
+  await appliquer(page);
+  await expect(lignes(page)).toHaveCount(1);
+  await expect(entonnoir(page, 'code')).toHaveAttribute('data-filtree', 'oui');
+  await expect(entonnoir(page, 'code')).toHaveClass(/est-filtree/);
+  await expect(page.locator('.pastille-filtre')).toContainText('Code contient « 0003 »');
+  const fond = (col) => entonnoir(page, col).evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(await fond('code')).not.toBe(await fond('nom'));
+  await capturer(page, info, 'A39-2-2-entonnoir-colore');
+  await page.locator('.pastille-filtre .pastille-retrait').first().click();
+  await expect(lignes(page)).toHaveCount(3);
+  // Budget HT : de … à ….
+  await entonnoir(page, 'budget').click();
+  await expect(fenetre(page).getByLabel('Budget HT : de')).toBeFocused();
+  await fenetre(page).getByLabel('Budget HT : de').fill('60000');
+  await appliquer(page);
+  await expect(lignes(page)).toHaveCount(1);
+  await expect(page.locator('tr[data-chantier="c1"]')).toHaveCount(1);
+  // Part du budget : de … à … (en %) ; Début : du … au ….
+  await entonnoir(page, 'part').click();
+  await fenetre(page).getByLabel('Budget HT : de').fill('');
+  await fenetre(page).getByLabel('Part du budget : de').fill('40');
+  await fenetre(page).getByLabel('Début : du').fill('2026-01-01');
+  await appliquer(page);
+  await expect(lignes(page)).toHaveCount(1); // c1 : 42,5 %, commencé le 01/03/2026
+  await expect(entonnoir(page, 'part')).toHaveAttribute('data-filtree', 'oui');
+  await expect(entonnoir(page, 'debut')).toHaveAttribute('data-filtree', 'oui');
+  await expect(entonnoir(page, 'budget')).toHaveAttribute('data-filtree', 'non');
+});
+
+test('A39-2-3 chaque colonne se trie par son en-tête ; un second clic inverse ; cliquer l\'entonnoir ne trie pas', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  for (const col of ['code', 'nom', 'statut', 'budget', 'part', 'debut', 'fin']) {
+    await page.locator(`[data-tri="${col}"]`).click();
+    await expect(page.locator(`th[data-colonne="${col}"]`)).not.toHaveAttribute('aria-sort', 'none');
+    await expect(page.locator('th[aria-sort="ascending"], th[aria-sort="descending"]')).toHaveCount(1);
+  }
+  await page.locator('[data-tri="code"]').click();
+  await expect(page.locator('th[data-colonne="code"]')).toHaveAttribute('aria-sort', 'ascending');
+  await expect(lignes(page).first()).toHaveAttribute('data-chantier', 'c1');
+  await page.locator('[data-tri="code"]').click();
+  await expect(page.locator('th[data-colonne="code"]')).toHaveAttribute('aria-sort', 'descending');
+  await expect(lignes(page).first()).toHaveAttribute('data-chantier', 'c3');
+  await entonnoir(page, 'nom').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('th[data-colonne="code"]')).toHaveAttribute('aria-sort', 'descending');
+  await expect(page.locator('th[data-colonne="nom"]')).toHaveAttribute('aria-sort', 'none');
+  await capturer(page, info, 'A39-2-3-tri-colonne');
+});
+
+test('A39-2-4 la ligne ouvre la fenêtre du chantier', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  await page.locator('tr[data-chantier="c3"] .cellule-nom').click();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toBeVisible();
+  await expect(champ(page, 'nom')).toHaveValue('Résidence Les Pins');
+  await capturer(page, info, 'A39-2-4-ligne-ouvre-chantier');
+});
+
+test('A39-2-6 le filtre suit d\'une vue à l\'autre ; au Kanban, les colonnes exclues restent, vides : « Cachées par le filtre Statut. »', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  await entonnoir(page, 'statut').click();
+  await fenetre(page).locator('[data-cle="statuts"][data-valeur="termine"]').check();
+  await appliquer(page);
+  await expect(lignes(page)).toHaveCount(1);
+  await page.getByRole('button', { name: 'Kanban' }).click();
+  await expect(page.locator('[data-colonne]')).toHaveCount(4);
+  await expect(colonne(page, 'termine').locator('article')).toHaveCount(1);
+  for (const st of ['en_preparation', 'en_cours', 'suspendu']) await expect(colonne(page, st).locator('.colonne-vide')).toHaveText('Cachées par le filtre Statut.');
+  await expect(colonne(page, 'termine').locator('[data-role="cachee-par-statut"]')).toHaveCount(0);
+  await expect(page.locator('.pastille-filtre')).toContainText('Statut : Terminé');
+  await capturer(page, info, 'A39-2-6-kanban-cachees-par-filtre');
+  await page.getByRole('button', { name: 'Archives' }).click();
+  await expect(page.locator('.pastille-filtre')).toContainText('Statut : Terminé');
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await expect(lignes(page)).toHaveCount(1);
+  await expect(entonnoir(page, 'statut')).toHaveAttribute('data-filtree', 'oui');
+});

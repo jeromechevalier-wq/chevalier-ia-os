@@ -1,0 +1,208 @@
+// Lecture des données du module Articles : LECTURE SEULE, par la couche d'accès à la base (js/os/acces-base.js, `clientBase().lire`).
+// Colonnes nommées (jamais d'étoile), tri obligatoire dès la 2e page, plafond de 20 pages DIT à l'écran (`tronque`). Aucune écriture ici : tout passe par actions.js.
+//
+// La couche de lecture de l'OS ne sait pas joindre deux tables (pas de relation imbriquée) : les articles et les fournisseurs, puis les lignes et leurs factures,
+// sont lus séparément et reliés ici, en JavaScript. Le résultat a la même forme que celui du code d'origine (voir la tête de logique.js).
+import { TEXTE_ERREUR_LECTURE } from './logique.js';
+import { villesParArticle } from './association.js';
+import { nombreSuggestions } from './compteur-menu.js';
+import { lirePeriodeAchats } from '../achatscommun/periode-base.js';
+
+/** Tables et colonnes lues (noms de la base). */
+export const COLONNES = Object.freeze({
+  articles_fournisseur: ['id', 'fournisseur_id', 'reference', 'designation', 'unite', 'created_at'],
+  fournisseurs: ['id', 'nom'],
+  articles_reference: ['id', 'nom', 'unite_reference', 'actif'],
+  rapprochements_articles: ['article_fournisseur_id', 'article_reference_id', 'coefficient', 'valide_le', 'valide_par', 'suggere_par_ia'],
+  lignes_facture: ['id', 'article_fournisseur_id', 'quantite', 'montant_ht', 'facture_id'],
+  factures: ['id', 'statut', 'type_document', 'date_facture', 'created_at'],
+  v_td_prix_lignes: ['ligne_id', 'article_fournisseur_id', 'nom_agence', 'ville'],
+  // A75 : « Poids € » (Pareto des achats en euros sur la période de l'espace : 12 mois en 035, 12 ou 24 mois depuis 044 ; noms de colonnes gardés). Lecture DE SECOURS : sans la vue (base Supabase, ou 035 pas encore installée),
+  // l'écran charge quand même et dit « — ».
+  v_td_articles_poids: ['article_fournisseur_id', 'achete_ht_12_mois', 'nb_factures_12_mois', 'poids'],
+  // 040 : les paires refusées en cours (pastille « Refusé par … », « Oublier ce refus »). Lecture DE SECOURS : sans la vue (base Supabase, ou 040 pas encore
+  // installée), l'écran charge quand même, sans pastille ni bouton.
+  v_refus_rapprochements: ['article_fournisseur_id', 'article_reference_id', 'refuse_par', 'refuse_le', 'par_ou'],
+});
+
+/** Client de la base du navigateur (chargé à la demande : ce fichier se teste sans Firebase en lui donnant un faux client). */
+async function clientParDefaut() {
+  const { clientBase, connexionPrete } = await import('../../os/acces-base.js');
+  await connexionPrete();
+  return clientBase();
+}
+
+/** A57 : la base garde-t-elle encore les refus (base Supabase) ? Faux si le client ne sait pas le dire. */
+export function refusGardeParLaBase(client) {
+  try { return typeof client?.estSupabase === 'function' && client.estSupabase() === true; } catch { return false; }
+}
+
+const nombreOuNul = (v) => (v === null || v === undefined ? null : Number(v));
+
+/**
+ * La lecture du « Poids € » a échoué parce que la vue N'EXISTE PAS (ou n'est pas ouverte) pour cette base, et non par une panne passagère :
+ * relation inconnue (404 : base Supabase, ou migration 035 pas installée derrière la porte, code `relation_inconnue`) ou porte plus ancienne
+ * qui ne l'ouvre pas encore (403 `lecture_refusee`). Tout le reste (délai dépassé de la base, base occupée, réseau, 5xx) est une panne passagère.
+ */
+export function poidsAbsentDeLaBase(e) {
+  if (!e || typeof e !== 'object') return false;
+  if (e.statut === 404) return true;
+  return e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee';
+}
+
+/**
+ * A75 : lecture du « Poids € » (vue v_td_articles_poids, lente : plusieurs secondes sur une grosse base). Ne lève JAMAIS d'erreur :
+ * rend { poids, tronque, etat } avec `etat` = 'ok' (poids = Map article → { achete, nbFactures, classe }), 'absent' (la vue n'existe pas
+ * pour cette base : « Pas encore possible avec cette base. ») ou 'erreur' (panne passagère : « Poids € indisponible pour l'instant », on réessaie).
+ * L'écran la lit À PART de la liste (la liste s'affiche sans l'attendre), et une seule fois : le poids ne change que quand des factures sont acceptées.
+ */
+export async function lirePoids(client) {
+  try {
+    if (!client) client = await clientParDefaut();
+    const r = await client.lire('v_td_articles_poids', { colonnes: COLONNES.v_td_articles_poids, tri: ['article_fournisseur_id'] });
+    const poids = new Map();
+    for (const l of r.lignes ?? []) {
+      poids.set(l.article_fournisseur_id, { achete: nombreOuNul(l.achete_ht_12_mois) ?? 0, nbFactures: nombreOuNul(l.nb_factures_12_mois) ?? 0, classe: ['A', 'B', 'C'].includes(l.poids) ? l.poids : 'C' });
+    }
+    return { poids, tronque: !!r.tronque, etat: 'ok' };
+  } catch (e) {
+    console.warn('Articles : « Poids € » indisponible', e?.code ?? e?.message, e?.statut ?? '');
+    return { poids: null, tronque: false, etat: poidsAbsentDeLaBase(e) ? 'absent' : 'erreur' };
+  }
+}
+
+/**
+ * 040 : lecture de secours des refus en cours. Rend { refus: [...], tronque } ; une liste vide si la vue ne se lit pas (base Supabase, migration 040 pas
+ * installée) : le reste de l'écran charge quand même, sans pastille « Refusé par … ».
+ */
+async function lireRefus(client) {
+  try {
+    const r = await client.lire('v_refus_rapprochements', { colonnes: COLONNES.v_refus_rapprochements, tri: ['article_fournisseur_id', 'article_reference_id'] });
+    return { refus: r.lignes ?? [], tronque: !!r.tronque };
+  } catch (e) {
+    console.warn('Articles : refus indisponibles', e?.code ?? e?.message);
+    return { refus: [], tronque: false };
+  }
+}
+
+/** Message de l'écran pour une lecture qui a échoué : « Reconnecte-toi » tel quel, sinon la phrase habituelle (le détail reste dans la console). */
+export function messageLecture(e) {
+  if (e && e.code === 'reconnexion' && e.message) return e.message;
+  return TEXTE_ERREUR_LECTURE;
+}
+
+async function lireTable(client, table, tri, filtres = []) {
+  try {
+    return await client.lire(table, { colonnes: COLONNES[table], tri, filtres });
+  } catch (e) {
+    console.warn('Articles : lecture impossible', table, e?.code ?? e?.message);
+    throw e;
+  }
+}
+
+/**
+ * Tout ce que l'écran affiche. Les lignes : seulement celles des factures acceptées, de type « facture », de quantité > 0
+ * (le reste du tri est fait par la logique, comme dans les tableaux de bord). `client` se remplace dans les tests.
+ * `avecPoids: false` : la vue lente du « Poids € » n'est PAS lue (l'écran la lit à part, une fois, avec lirePoids) : poids null, poidsEtat 'non-lu'.
+ * @returns {Promise<{ articles: object[], references: object[], rapprochements: object[], lignes: object[], tronque: boolean }>}
+ */
+export async function lireDonnees(client, { avecPoids = true } = {}) {
+  if (!client) client = await clientParDefaut();
+  const [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus] = await Promise.all([
+    lireTable(client, 'articles_fournisseur', ['id']),
+    lireTable(client, 'fournisseurs', ['id']),
+    // Toutes les références, actives ou non : une inactive ne se propose pas, mais son nom ne peut pas être recréé.
+    lireTable(client, 'articles_reference', ['id']),
+    lireTable(client, 'rapprochements_articles', ['article_fournisseur_id']),
+    lireTable(client, 'lignes_facture', ['id'], [['quantite', 'gt', 0]]),
+    lireTable(client, 'factures', ['id'], [['statut', 'eq', 'acceptee'], ['type_document', 'eq', 'facture']]),
+    avecPoids ? lirePoids(client) : { poids: null, tronque: false, etat: 'non-lu' },
+    lireRefus(client),
+    // Plan C8 (044) : la période de l'espace (« Acheté (24 mois) », fenêtre « Groupe »), retenue pour la session (achatscommun/periode.js) ; 12 sans la vue, jamais d'erreur.
+    lirePeriodeAchats(client),
+  ]);
+  const nomFournisseur = new Map(fournisseurs.lignes.map((f) => [f.id, f.nom]));
+  const factureParId = new Map(factures.lignes.map((f) => [f.id, f]));
+  return {
+    articles: articles.lignes.map((a) => ({ ...a, fournisseurs: nomFournisseur.has(a.fournisseur_id) ? { nom: nomFournisseur.get(a.fournisseur_id) } : null })),
+    references: references.lignes,
+    rapprochements: rapprochements.lignes,
+    // Une ligne sans article, ou dont la facture n'est pas une facture acceptée, ne compte pas (même règle que la jointure interne d'origine).
+    lignes: lignes.lignes
+      .filter((l) => l.article_fournisseur_id && factureParId.has(l.facture_id))
+      .map((l) => ({ id: l.id, article_fournisseur_id: l.article_fournisseur_id, quantite: nombreOuNul(l.quantite), montant_ht: nombreOuNul(l.montant_ht), factures: factureParId.get(l.facture_id) })),
+    tronque: [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus].some((r) => r.tronque),
+    // 040 : les refus en cours (une ligne par paire refusée), ou [] quand la vue ne se lit pas.
+    refus: lectureRefus.refus,
+    // A75 : Map article → { achete, nbFactures, classe }, ou null quand la vue ne se lit pas (« Poids € » grisé avec sa raison).
+    poids: lecturePoids.poids,
+    poidsIndisponible: lecturePoids.poids === null,
+    // 'ok' | 'absent' (la vue n'existe pas pour cette base) | 'erreur' (panne passagère) | 'non-lu' (avecPoids: false).
+    poidsEtat: lecturePoids.etat,
+    // A75 : base Supabase (« Sans équivalent » et « Poids € » grisés avec leur raison).
+    baseSupabase: refusGardeParLaBase(client),
+    // A57 (décision de Jérôme du 30/11) : vrai sur la base Supabase de la maison de Jérôme, où n8n garde encore le refus d'une suggestion en base
+    // (l'IA ne repropose pas l'article) : l'écran ne dit alors pas « l'article est libre ». Faux partout ailleurs.
+    refusGarde: refusGardeParLaBase(client),
+  };
+}
+
+/**
+ * Villes (ou agences) d'achat de quelques articles, lues dans la vue `v_td_prix_lignes` : pour la fenêtre « Association ».
+ * Lève une erreur si la lecture échoue : la fenêtre s'ouvre quand même et dit « Villes indisponibles ».
+ */
+export async function lireVilles(ids, client) {
+  if (!ids || ids.length === 0) return {};
+  if (!client) client = await clientParDefaut();
+  const r = await client.lire('v_td_prix_lignes', { colonnes: COLONNES.v_td_prix_lignes, filtres: [['article_fournisseur_id', 'in', ids]], tri: ['ligne_id'] });
+  return villesParArticle(r.lignes);
+}
+
+/**
+ * D16 (30/11/2026) : lignes d'achat de quelques articles, lues dans la vue `v_td_prix_lignes` (la même que Statistiques > Prix et hausses),
+ * pour la courbe des prix de la fenêtre « Groupe ». Lecture seule, les plus récentes d'abord. Lève une erreur si la lecture échoue : la fenêtre dit « Prix indisponibles pour l'instant ».
+ */
+/** Colonnes lues pour la courbe (D16) : celles de « Prix et hausses » utiles à la courbe et aux chiffres, plus l'agence et la ville (villes d'achat). */
+export const COLONNES_PRIX_ARTICLES = Object.freeze(['ligne_id', 'article_fournisseur_id', 'date_prix', 'fournisseur', 'nom_agence', 'ville', 'unite', 'quantite', 'montant_ht', 'unite_reference', 'prix_unite_reference']);
+export async function lirePrixArticles(ids, client) {
+  if (!ids || ids.length === 0) return [];
+  if (!client) client = await clientParDefaut();
+  const r = await client.lire('v_td_prix_lignes', { colonnes: COLONNES_PRIX_ARTICLES, filtres: [['article_fournisseur_id', 'in', ids]], tri: [{ col: 'date_prix', asc: false }, { col: 'ligne_id', asc: true }] });
+  const n = (v) => { if (v === null || v === undefined || v === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
+  const t = (v) => (v === null || v === undefined ? null : String(v));
+  return r.lignes.map((x) => ({
+    ligne_id: String(x.ligne_id), article_fournisseur_id: t(x.article_fournisseur_id), date_prix: String(x.date_prix ?? ''), fournisseur: t(x.fournisseur), nom_agence: t(x.nom_agence), ville: t(x.ville),
+    unite: t(x.unite), quantite: n(x.quantite) ?? 0, montant_ht: n(x.montant_ht) ?? 0, unite_reference: t(x.unite_reference), prix_unite_reference: n(x.prix_unite_reference),
+  }));
+}
+
+/**
+ * C9 (30/11/2026) : le surcoût sur un an calculé par la base (vue `v_hausses_cartes`, migration 044) pour les articles de la fenêtre « Groupe », en Map id → ligne.
+ * Lecture seule, filtrée sur ces articles. Lève une erreur si la lecture échoue (vue absente : base en 043 ; panne) : la fenêtre ne montre alors pas la ligne du surcoût.
+ */
+export const COLONNES_SURCOUTS = Object.freeze(['article_fournisseur_id', 'periode_mois', 'article_reference_id', 'article_moins_cher_id', 'surcout_an']);
+export async function lireSurcoutsArticles(ids, client) {
+  if (!ids || ids.length === 0) return new Map();
+  if (!client) client = await clientParDefaut();
+  const r = await client.lire('v_hausses_cartes', { colonnes: COLONNES_SURCOUTS, filtres: [['article_fournisseur_id', 'in', ids]], tri: ['article_fournisseur_id'] });
+  if (r.tronque) return new Map();
+  const t = (v) => (v === null || v === undefined || v === '' ? null : String(v));
+  const n = (v) => { if (v === null || v === undefined || v === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
+  return new Map((r.lignes ?? []).map((x) => [String(x.article_fournisseur_id), {
+    article_fournisseur_id: String(x.article_fournisseur_id), periode_mois: n(x.periode_mois), article_reference_id: t(x.article_reference_id), article_moins_cher_id: t(x.article_moins_cher_id), surcout_an: n(x.surcout_an),
+  }]));
+}
+
+/**
+ * Compteur du menu par métiers (A21, 30/11/2026) : nombre de suggestions de l'IA à valider, lu sur les seules tables qui décident de l'état (articles, rapprochements),
+ * colonnes réduites. Renvoie null si une lecture est incomplète (rien n'est montré) ; une erreur de lecture est levée.
+ */
+export async function compterSuggestions(client) {
+  if (!client) client = await clientParDefaut();
+  const [a, r] = await Promise.all([
+    client.lire('articles_fournisseur', { colonnes: ['id'], tri: ['id'] }),
+    client.lire('rapprochements_articles', { colonnes: ['article_fournisseur_id', 'article_reference_id', 'valide_le'], tri: ['article_fournisseur_id'] }),
+  ]);
+  if (a.tronque || r.tronque) return null;
+  return nombreSuggestions(a.lignes, r.lignes);
+}

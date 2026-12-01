@@ -13,12 +13,17 @@ import * as A from './articles.js';
 import * as B from './brouillon.js';
 import * as F from './familles.js';
 import * as V from './vocabulaire-plans.js';
+import { sourceJournalCatalogueBase } from './journal-base.js';
+import { declarerSourceJournal } from '../../os/sources-journal.js';
 import * as U from './usage.js';
 import { avecModeTest } from '../../os/mode-test.js';
 import { heriterTest } from '../crm/logique.js';
+import { sourceCatalogue, SOURCE_BASE } from './source-donnees.js';
+import { declarerSourceExport } from '../../os/sources-export.js';
 
 export const etat = {
   articles: [], familles: F.famillesDe(null), reglages: A.reglagesDevis(null), pret: false, reglagesPrets: false, erreurLecture: false,
+  messageLecture: '', // message précis d'une lecture du catalogue en panne (mode base seulement) ; vide = l'avis de 0.1
   devis: [], devisPrets: false, erreurLectureDevis: false,
   vocabulaire: [], vocabulairePret: false, erreurLectureVocabulaire: false,
   usages: new Map(), usagesPrets: false, erreurLectureUsages: false, // compteur d'usage des articles (C4) : lu seulement, écrit par le serveur
@@ -34,6 +39,12 @@ let arretVocabulaire = null;
 let arretUsages = null;
 let signatureUsages = '';
 const abonnes = new Set();
+// A50 : catalogue lu et écrit par la base SQL (adaptateur-base.js) quand le réglage de l'espace le demande (source-donnees.js) ; sinon null et rien ne change.
+let catalogueBase = null; // promesse de l'adaptateur (posée au démarrage, avant tout geste : aucune écriture ne part vers Firestore en mode base)
+let arretSignalBase = null;
+let generationBase = 0;
+/** 'base' quand le catalogue passe par l'adaptateur, sinon 'firestore'. */
+export const sourceDuCatalogue = () => (catalogueBase ? 'base' : 'firestore');
 
 const chemin = CRM.chemin;
 export const estPret = () => etat.pret && etat.reglagesPrets;
@@ -109,9 +120,60 @@ export function relancerVocabulaire() {
 /** Vrai quand seul le socle tourne (pas d'Affaires) : seul point d'entrée du socle dans le module. */
 export const surSocleSeul = () => CRM.estNoyau();
 
+/** A50 : charge le catalogue par l'adaptateur (imports à la demande : sans le réglage de l'espace, aucun de ces fichiers n'est chargé), puis suit le signal de la base. */
+function demarrerCatalogueBase() {
+  const generation = ++generationBase;
+  declarerJournalBase();
+  catalogueBase = (async () => {
+    const [DB, S, AB] = await Promise.all([import('../devisbase/donnees.js'), import('../devisbase/signal.js'), import('./adaptateur-base.js')]);
+    const actif = () => generation === generationBase; // faux après arreter() : plus aucune écriture dans `etat` (lecture encore en route comprise)
+    const adaptateur = AB.creerAdaptateurCatalogue({ appeler: DB.appeler, etat, notifier: () => { if (actif()) notifier(); }, estActif: actif });
+    await adaptateur.charger();
+    const espace = await DB.espaceDuBadge();
+    if (espace && generation === generationBase) arretSignalBase = S.suivreSignal({ ecouter: (surChangement, surErreur) => DB.ecouterSignal(espace, surChangement, surErreur), recharger: () => adaptateur.charger() });
+    return adaptateur;
+  })();
+  catalogueBase.catch((e) => {
+    if (generation !== generationBase) return; // module arrêté (ou redémarré) entre-temps : rien n'est écrit, personne n'est prévenu
+    console.warn('Devis (base) : démarrage impossible', e?.code); etat.erreurLecture = true; etat.pret = true; notifier();
+  });
+}
+const viaBase = () => catalogueBase; // null : Firestore, comme avant
+
+// Limite 9 : en mode base, l'écran Journal lit aussi le journal du catalogue (journal_modifications, par la porte devisBase : lire_journal_catalogue).
+// Déclaré dès le démarrage (un Journal ouvert pendant la lecture du catalogue le voit) ; les fichiers de devisbase/ ne se chargent qu'à la première page lue.
+let retraitJournalBase = null;
+function declarerJournalBase() {
+  retraitJournalBase?.();
+  retraitJournalBase = declarerSourceJournal('devis-catalogue-base', sourceJournalCatalogueBase({
+    appeler: async (demande) => (await import('../devisbase/donnees.js')).appeler(demande),
+    contexte: async () => {
+      const { depuisBase } = await import('../devisbase/types-base.js');
+      let adaptateur = null;
+      try { adaptateur = await catalogueBase; } catch { /* catalogue illisible : les familles restent en uuid */ }
+      const familles = new Map(adaptateur ? etat.familles.map((f) => [adaptateur.idBaseFamille(f.id), f.id]) : []);
+      const libelles = new Map(etat.articles.map((a) => [a.id, a.libelle]));
+      return { typeEcran: depuisBase, idFamille: (uuid) => familles.get(uuid), libelleArticle: (id) => libelles.get(id) };
+    },
+  }));
+}
+// Limite 6 : en mode base, les sauvegardes JSON prennent le catalogue dans la base (export-base.js, chargé à la demande). Déclaré DÈS le démarrage, avant la fin
+// de la lecture : un export lancé pendant le démarrage attend `catalogueBase` ; un démarrage raté fait échouer l'export (jamais le catalogue Firestore périmé).
+let retraitsExport = [];
+function declarerExportBase() {
+  const source = (nom) => async (docs, options) => (await import('./export-base.js')).sourcesExportCatalogueBase(() => catalogueBase)[nom](docs, options);
+  retraitsExport = ['devis_articles', 'devis_parametres'].map((nom) => declarerSourceExport(nom, source(nom)));
+}
+
 export function demarrer(base = '') {
   // Le socle commun (personnes, organisations, journal) est démarré par la coque avant tout module, sur le chemin de l'espace ; Devis écrit par son journal (CRM.executer). On refuse de démarrer sans lui ou sur un autre chemin, plutôt que d'écrire à deux endroits.
   if (!CRM.ecoutesDemarrees().length || base !== CRM.cheminDeBase()) throw new Error('Le module Devis doit démarrer après le socle commun, sur le même chemin de base');
+  if (sourceCatalogue() === SOURCE_BASE) { declarerExportBase(); demarrerCatalogueBase(); } else demarrerCatalogueFirestore();
+  demarrerDevisEtReglages();
+}
+
+/** Le catalogue tel qu'avant A50 : écouteurs Firestore des articles, du compteur d'usage et des familles. */
+function demarrerCatalogueFirestore() {
   desabonnements.push(onSnapshot(collection(db, chemin(A.COLLECTION_ARTICLES)), (snap) => {
     const docs = snap.docs.map((d) => ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id }));
     const sig = empreinte(docs);
@@ -128,6 +190,20 @@ export function demarrer(base = '') {
     etat.pret = true;
     notifier();
   }));
+  ecouterUsages();
+  // Familles d'articles : document `devis_parametres/familles` (absent = les sept familles par défaut). Une lecture refusée garde la liste affichée.
+  desabonnements.push(onSnapshot(doc(db, chemin(A.COLLECTION_PARAMETRES), F.ID_DOCUMENT_FAMILLES), (snap) => {
+    const brut = snap.exists() ? snap.data({ serverTimestamps: 'estimate' }) : null;
+    const sig = JSON.stringify(brut);
+    if (sig === signatureFamilles) return;
+    signatureFamilles = sig;
+    etat.familles = F.famillesDe(brut);
+    notifier();
+  }, (e) => { console.warn('devis_parametres/familles indisponible', e.code); }));
+}
+
+/** Devis, mots appris et réglages : toujours dans Firestore (première tranche d'A50). */
+function demarrerDevisEtReglages() {
   desabonnements.push(onSnapshot(collection(db, chemin(B.COLLECTION_DEVIS)), (snap) => {
     const docs = snap.docs.map((d) => ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id }));
     const sig = empreinte(docs);
@@ -145,7 +221,6 @@ export function demarrer(base = '') {
     notifier();
   }));
   ecouterVocabulaire();
-  ecouterUsages();
   desabonnements.push(onSnapshot(doc(db, chemin(A.COLLECTION_PARAMETRES), A.ID_REGLAGES), (snap) => {
     const brut = snap.exists() ? snap.data({ serverTimestamps: 'estimate' }) : null;
     const sig = JSON.stringify(brut);
@@ -159,20 +234,19 @@ export function demarrer(base = '') {
     etat.reglagesPrets = true;
     notifier();
   }));
-  // Familles d'articles : document `devis_parametres/familles` (absent = les sept familles par défaut). Une lecture refusée garde la liste affichée.
-  desabonnements.push(onSnapshot(doc(db, chemin(A.COLLECTION_PARAMETRES), F.ID_DOCUMENT_FAMILLES), (snap) => {
-    const brut = snap.exists() ? snap.data({ serverTimestamps: 'estimate' }) : null;
-    const sig = JSON.stringify(brut);
-    if (sig === signatureFamilles) return;
-    signatureFamilles = sig;
-    etat.familles = F.famillesDe(brut);
-    notifier();
-  }, (e) => { console.warn('devis_parametres/familles indisponible', e.code); }));
 }
 
 export function arreter() {
   desabonnements.forEach((f) => f());
   desabonnements = [];
+  generationBase += 1;
+  retraitsExport.forEach((f) => f());
+  retraitsExport = [];
+  arretSignalBase?.();
+  arretSignalBase = null;
+  catalogueBase = null;
+  retraitJournalBase?.();
+  retraitJournalBase = null;
   arretVocabulaire?.();
   arretVocabulaire = null;
   arretUsages?.();
@@ -192,6 +266,7 @@ export function arreter() {
   etat.pret = false;
   etat.reglagesPrets = false;
   etat.erreurLecture = false;
+  etat.messageLecture = '';
   etat.devis = [];
   etat.devisPrets = false;
   etat.erreurLectureDevis = false;
@@ -204,6 +279,7 @@ export function arreter() {
 
 /** Crée un article. Renvoie `{ erreurs, id }` : des erreurs de saisie (messages à montrer) ne lèvent pas d'exception ; une écriture refusée lève. */
 export async function creerArticle(valeurs) {
+  if (viaBase()) return (await viaBase()).creerArticle(valeurs);
   const plan = A.planCreerArticle(valeurs, CRM.ctx(), { articles: etat.articles, familles: etat.familles, reglages: etat.reglages });
   if (Object.keys(plan.erreurs).length) return { erreurs: plan.erreurs, id: null };
   await CRM.executer(plan.ecritures, 'creerArticle');
@@ -212,6 +288,7 @@ export async function creerArticle(valeurs) {
 
 /** Modifie des champs d'un article : `{ erreurs, patch }`. */
 export async function majArticle(id, patch) {
+  if (viaBase()) return (await viaBase()).majArticle(id, patch);
   const plan = A.planMajArticle(id, patch, { articles: etat.articles, familles: etat.familles, reglages: etat.reglages });
   if (Object.keys(plan.erreurs).length) return { erreurs: plan.erreurs, patch: {} };
   await CRM.executer(plan.ecritures, 'majArticle');
@@ -220,6 +297,7 @@ export async function majArticle(id, patch) {
 
 /** Modifie plusieurs articles en UN lot (une seule opération dans le journal) : `lots` = [{ id, patch }] ; rien n'est écrit si un plan a une erreur. `{ erreurs }` (clé = identifiant de l'article, valeur = les erreurs de son plan par champ). */
 export async function majArticles(lots) {
+  if (viaBase()) return (await viaBase()).majArticles(lots);
   const plans = lots.map(({ id, patch }) => ({ id, plan: A.planMajArticle(id, patch, { articles: etat.articles, familles: etat.familles, reglages: etat.reglages }) }));
   const erreurs = {};
   for (const { id, plan } of plans) { if (Object.keys(plan.erreurs).length) erreurs[id] = plan.erreurs; }
@@ -230,6 +308,7 @@ export async function majArticles(lots) {
 
 /** Désactive (actif = false) ou réactive (actif = true) : `{ erreurs }`. */
 export async function activerArticle(id, actif) {
+  if (viaBase()) return (await viaBase()).activerArticle(id, actif);
   const plan = A.planActiverArticle(id, actif, { articles: etat.articles, familles: etat.familles });
   if (Object.keys(plan.erreurs).length) return { erreurs: plan.erreurs };
   await CRM.executer(plan.ecritures, actif ? 'reactiverArticle' : 'desactiverArticle');
@@ -284,12 +363,12 @@ async function ecrireFamilles(plan) {
   return { erreur: null, famille: plan.famille };
 }
 /** Crée une sous-famille sous `parentId` (une famille de premier niveau) : `{ erreur, famille }` (l'erreur est un message à montrer). */
-export const creerFamille = (nom, parentId) => ecrireFamilles(F.planCreationFamille(nom, etat.familles, { parentId, nouvelId: () => CRM.ctx().nouvelId(A.COLLECTION_PARAMETRES) }));
-export const renommerFamille = (id, nom) => ecrireFamilles(F.planRenommerFamille(id, nom, etat.familles));
-export const activerFamille = (id, actif) => ecrireFamilles(F.planDesactiverFamille(id, etat.familles, actif));
+export const creerFamille = async (nom, parentId) => (viaBase() ? (await viaBase()).creerFamille(nom, parentId) : ecrireFamilles(F.planCreationFamille(nom, etat.familles, { parentId, nouvelId: () => CRM.ctx().nouvelId(A.COLLECTION_PARAMETRES) })));
+export const renommerFamille = async (id, nom) => (viaBase() ? (await viaBase()).renommerFamille(id, nom) : ecrireFamilles(F.planRenommerFamille(id, nom, etat.familles)));
+export const activerFamille = async (id, actif) => (viaBase() ? (await viaBase()).activerFamille(id, actif) : ecrireFamilles(F.planDesactiverFamille(id, etat.familles, actif)));
 
 /** Les données du module pour l'export : { devis_articles, devis_parametres, devis_devis, devis_vocabulaire, devis_usage_articles } (toutes versions, tous statuts, archivés compris) plus les fiches du socle commun (`SOCLE.collections` : personnes, organisations, historique), qui n'ont pas d'écran ni de bouton à elles. Jamais le compteur de numéros (réservé au serveur) ni le journal d'audit. */
-export const lireToutPourExport = () => CRM.collectionsParNoms(['devis_articles', 'devis_parametres', 'devis_devis', 'devis_vocabulaire', 'devis_usage_articles', ...SOCLE.collections]);
+export const lireToutPourExport = ({ avertissements } = {}) => CRM.collectionsParNoms(['devis_articles', 'devis_parametres', 'devis_devis', 'devis_vocabulaire', 'devis_usage_articles', ...SOCLE.collections], { avertissements });
 
 /** Enregistre les réglages du module (document complet). `saisie` : les champs saisis ; renvoie `{ erreurs, reglages }`. */
 export async function enregistrerReglages(saisie) {

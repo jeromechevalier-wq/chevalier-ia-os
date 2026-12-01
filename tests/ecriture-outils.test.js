@@ -1,17 +1,22 @@
 // Tests des outils d'écriture, de suppression et de restauration, de bout en bout par le protocole MCP (étape 4, plan-mcp.md 5.9 : tests 3, 4, 5, 6, 9,
 // 10, 11, 13, 14, 16). Chaque test démarre son propre serveur sur des données fictives fraîches (mémoire) : aucun service Google, aucune donnée réelle.
+import './_fiche-essai.js'; // chantier 0 : fiche reglages_maison des essais (comptes d'avant), branchée en mémoire sur le serveur
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import * as L from '../functions/partage/logique.js';
 import * as PL from '../functions/partage/projets.js';
 import { OUTILS_ECRITURE } from '../functions/src/mcp/outils/ecriture.js';
-import { proprietaireParDefaut } from '../functions/src/coeur/metier.js';
+import { proprietaireParDefaut, proprietaireMaison } from '../functions/src/coeur/metier.js';
+import { ReglagesMaisonIndisponibles } from '../functions/src/securite/reglages-maison.js';
 import { creerGestionnaire } from '../functions/src/mcp/gestionnaire.js';
 import { empreinte, creerMagasin } from '../functions/src/securite/jetons.js';
 import { creerLimiteur, LIMITES_PAR_DEFAUT } from '../functions/src/securite/limites.js';
 import { creerAccesMemoire } from '../functions/src/coeur/donnees.js';
 import { collections as base, MAINTENANT } from './_donnees-essai.js';
+// Chantier 0 (25/11/2026) : les adresses se déduisent du projet Google (GCLOUD_PROJECT). Ces essais (tout en mémoire, aucun émulateur) tournent « dans » le projet de Jérôme :
+// ils prouvent que chaque adresse rendue reste exactement celle d'avant.
+process.env.GCLOUD_PROJECT = 'chevalier-ia-os';
 
 const JETONS = { lecteur: `cia_${'L'.repeat(43)}`, biblio: `cia_${'H'.repeat(43)}`, code: `cia_${'C'.repeat(43)}` };
 const entree = (jeton, nom, profil, extra = {}) => ({ jeton: nom, acteur: nom, profil, empreinte: empreinte(jeton), actif: true, ...extra });
@@ -21,7 +26,7 @@ const arrets = [];
 afterEach(async () => { while (arrets.length) await arrets.pop()(); });
 
 /** Démarre un serveur MCP complet (jetons, plafonds, moteur d'écriture) sur des données fraîches. */
-async function demarrer({ limites = {}, jetonsExtra = {}, stockage = null } = {}) {
+async function demarrer({ limites = {}, jetonsExtra = {}, stockage = null, lienDepot = false } = {}) {
   const collections = structuredClone(base);
   collections.crm_parametres.push(structuredClone(REGLAGES), { id: 'offres', items: [{ id: 'o1', nom: 'Site vitrine', ordre: 1 }] });
   const donnees = creerAccesMemoire(collections);
@@ -34,7 +39,7 @@ async function demarrer({ limites = {}, jetonsExtra = {}, stockage = null } = {}
   ]);
   const magasin = creerMagasin({ lire: async () => secret, dureeCacheMs: 0 });
   const limiteur = creerLimiteur({ donnees, maintenant: () => horloge.t });
-  const gestionnaire = creerGestionnaire({ magasin, donnees, limiteur, stockage, maintenant: () => horloge.t, journal: (e) => lignesJournal.push(e) });
+  const gestionnaire = creerGestionnaire({ magasin, donnees, limiteur, stockage, lienDepot, maintenant: () => horloge.t, journal: (e) => lignesJournal.push(e) });
   const serveur = createServer((req, res) => {
     const m = [];
     req.on('data', (x) => m.push(x));
@@ -109,14 +114,22 @@ describe('Propriétaire par défaut (points 2 et 4)', () => {
     const p = ok(await s.appeler('code', 'creer_personne', { nom: 'Fiche Par Jeton Code' }));
     assert.equal(s.doc('crm_personnes', p.id).proprietaire, 'jerome.chevalier@gmail.com');
   });
-  test('P4 chez un client (accès avec base) sans e-mail de jeton : propriétaire vide, jamais Jérôme ; sur le serveur de Jérôme, Jérôme', () => {
+  test('P4 chez un client (accès avec base) sans e-mail de jeton : propriétaire vide, jamais Jérôme ; sur le serveur de Jérôme, Jérôme', async () => {
     const chezClient = { donnees: { base: 'clients/a' } };
-    assert.equal(proprietaireParDefaut(chezClient, undefined), '');
-    assert.equal(proprietaireParDefaut({ ...chezClient, email: '   ' }, ''), '');
-    assert.equal(proprietaireParDefaut({ ...chezClient, email: 'alice@exemple.test' }, undefined), 'alice@exemple.test');
-    assert.equal(proprietaireParDefaut({ ...chezClient, email: 'alice@exemple.test' }, 'autre@exemple.test'), 'autre@exemple.test');
-    assert.equal(proprietaireParDefaut({ donnees: {} }, undefined), 'jerome.chevalier@gmail.com');
-    assert.equal(proprietaireParDefaut({ donnees: {}, email: 'charles@exemple.test' }, undefined), 'charles@exemple.test');
+    assert.equal(await proprietaireParDefaut(chezClient, undefined), '');
+    assert.equal(await proprietaireParDefaut({ ...chezClient, email: '   ' }, ''), '');
+    assert.equal(await proprietaireParDefaut({ ...chezClient, email: 'alice@exemple.test' }, undefined), 'alice@exemple.test');
+    assert.equal(await proprietaireParDefaut({ ...chezClient, email: 'alice@exemple.test' }, 'autre@exemple.test'), 'autre@exemple.test');
+    assert.equal(await proprietaireParDefaut({ donnees: {} }, undefined), 'jerome.chevalier@gmail.com'); // chantier 0 : lu dans la fiche reglages_maison/maison (proprietaire_par_defaut)
+    assert.equal(await proprietaireParDefaut({ donnees: {} }, undefined, async () => ''), '', 'fiche sans propriétaire : aucun propriétaire, jamais un compte écrit dans le code');
+    assert.equal(await proprietaireParDefaut({ donnees: {}, email: 'charles@exemple.test' }, undefined), 'charles@exemple.test');
+  });
+  test('P4b (relecture Fable I2) fiche reglages_maison illisible : proprietaireMaison lève, l\'outil échoue (jamais une fiche créée sans propriétaire) ; champ vide = ""', async () => {
+    const illisible = async () => { throw new ReglagesMaisonIndisponibles('fiche absente'); };
+    await assert.rejects(proprietaireMaison(illisible), ReglagesMaisonIndisponibles);
+    await assert.rejects(proprietaireParDefaut({ donnees: {} }, undefined, () => proprietaireMaison(illisible)), ReglagesMaisonIndisponibles);
+    assert.equal(await proprietaireMaison(async () => ({ proprietaire_par_defaut: '' })), '');
+    assert.equal(await proprietaireMaison(async () => ({ proprietaire_par_defaut: 'admin@exemple.test' })), 'admin@exemple.test');
   });
 });
 
@@ -1281,9 +1294,11 @@ describe('O9 outils du bordereau : un ouvrage se crée avec ses composants et se
 
 // ---------------------------------------------------------------- R : fichiers de l'onglet « Documents » par le MCP (texte seulement)
 describe('R. deposer_document, supprimer_document_stocke, lister_documents (fichiers)', () => {
-  const fauxStockage = ({ refus = null } = {}) => {
+  const fauxStockage = ({ refus = null, refusLien = null } = {}) => {
     const objets = new Map();
-    return { objets, deposer: async (chemin, octets, type) => { if (refus) throw refus; objets.set(chemin, { octets, type }); }, supprimer: async (c) => { objets.delete(c); } };
+    const liens = [];
+    return { objets, liens, deposer: async (chemin, octets, type) => { if (refus) throw refus; objets.set(chemin, { octets, type }); }, supprimer: async (c) => { objets.delete(c); },
+      lienSigne: async (chemin, options) => { if (refusLien) throw refusLien; liens.push({ chemin, ...options }); return 'https://stockage.exemple.test/signe?x=SECRET'; } };
   };
   test('R1 dépôt d’un texte : fiche + fichier sous l’espace, journal, listé, jamais de chemin dans la réponse', async () => {
     const st = fauxStockage();
@@ -1317,6 +1332,133 @@ describe('R. deposer_document, supprimer_document_stocke, lister_documents (fich
     const droit = await demarrer({ stockage: fauxStockage({ refus: Object.assign(new Error('x'), { code: 403 }) }) });
     refuse(await droit.appeler('biblio', 'deposer_document', { affaireId: 'a1', nom: 'x.txt', contenuTexte: 'a' }), /pas le droit/);
     assert.equal((droit.collections.documents_stockes ?? []).length, 0);
+  });
+  test('R2b contenuBase64 : un PDF et une image se déposent (octets exacts, type, journal sans le contenu) ; les deux champs ensemble ou aucun sont refusés', async () => {
+    const st = fauxStockage();
+    const s = await demarrer({ stockage: st });
+    const pdf = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n', 'latin1');
+    const r = ok(await s.appeler('biblio', 'deposer_document', { affaireId: 'a1', nom: 'pièce.pdf', contenuBase64: pdf.toString('base64') }));
+    assert.equal(r.taille, pdf.length);
+    const fiche = s.doc('documents_stockes', r.id);
+    assert.equal(fiche.typeMime, 'application/pdf');
+    assert.deepEqual([...st.objets.get(fiche.chemin).octets], [...pdf], 'octets identiques');
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]);
+    const avecRetours = jpeg.toString('base64').replace(/(.{8})/g, '$1\n'); // une application peut couper les lignes
+    const j = ok(await s.appeler('biblio', 'deposer_document', { affaireId: 'a2', nom: 'photo.jpg', contenuBase64: avecRetours }));
+    assert.equal(j.taille, jpeg.length);
+    assert.ok(!JSON.stringify(s.collections.crm_audit).includes(pdf.toString('base64')), 'le contenu du fichier n’entre pas dans le journal');
+    refuse(await s.appeler('biblio', 'deposer_document', { affaireId: 'a1', nom: 'x.txt', contenuTexte: 'a', contenuBase64: 'YQ==' }), /un seul des deux/);
+    refuse(await s.appeler('biblio', 'deposer_document', { affaireId: 'a1', nom: 'x.txt' }), /un seul des deux/);
+  });
+  test('R2c contenuBase64 refusé : référence « sha256: » non remplacée (message clair), base64 faux, contenu qui ne correspond pas à l’extension, type interdit, trop gros, lecteur', async () => {
+    const s = await demarrer({ stockage: fauxStockage() });
+    refuse(await s.appeler('biblio', 'deposer_document', { affaireId: 'a1', nom: 'p.pdf', contenuBase64: `sha256:${'a'.repeat(64)}:/Users/x/Downloads/p.pdf` }), /aucune application ne la remplace/);
+    refuse(await s.appeler('biblio', 'deposer_document', { affaireId: 'a1', nom: 'p.pdf', contenuBase64: 'pas du base64 !' }), /n'est pas valide/);
+    refuse(await s.appeler('biblio', 'deposer_document', { affaireId: 'a1', nom: 'p.pdf', contenuBase64: Buffer.from('ceci n’est pas un PDF').toString('base64') }), /ne correspond pas à son extension/);
+    refuse(await s.appeler('biblio', 'deposer_document', { affaireId: 'a1', nom: 'x.exe', contenuBase64: Buffer.from('MZ').toString('base64') }));
+    refuse(await s.appeler('biblio', 'deposer_document', { affaireId: 'a1', nom: 'gros.pdf', contenuBase64: Buffer.alloc(Math.round(5.1 * 1024 * 1024), 65).toString('base64') }), /trop gros pour cet outil \(5 Mo/);
+    refuse(await s.appeler('lecteur', 'deposer_document', { affaireId: 'a1', nom: 'p.pdf', contenuBase64: Buffer.from('%PDF-1.4').toString('base64') }));
+    assert.equal((s.collections.documents_stockes ?? []).length, 0, 'rien n’est écrit après un refus');
+  });
+  test('R2d demander_lien_depot : lien secret à usage unique rangé par empreinte, adresse du site, commande curl ; refusé sans lien publié (espace client), cible inconnue, lecteur', async () => {
+    const s = await demarrer({ stockage: fauxStockage(), lienDepot: true });
+    const r = ok(await s.appeler('biblio', 'demander_lien_depot', { affaireId: 'a1', nom: 'carte é.pdf' }));
+    assert.match(r.url, /^https:\/\/chevalier-ia-os\.web\.app\/depot\/[A-Za-z0-9_-]{43}$/);
+    assert.equal(r.valideMinutes, 10);
+    assert.equal(r.usageUnique, true);
+    assert.equal(r.affaireId, 'a1');
+    assert.ok(r.commandeAvecTerminal.includes(`${r.url}?nom=carte%20%C3%A9.pdf`) && r.commandeAvecTerminal.includes('CHEMIN_DU_FICHIER'));
+    assert.ok(r.commandeAvecTerminal.includes('-H "Content-Type: application/octet-stream"'), 'sans cet en-tête, curl annonce un formulaire que la plateforme refuse au-delà de 1000 « & »');
+    const jeton = r.url.split('/').pop();
+    const fiches = s.collections.mcp_codes.filter((d) => d.genre === 'depot');
+    assert.equal(fiches.length, 1);
+    assert.ok(!JSON.stringify(s.collections.mcp_codes).includes(jeton), 'le lien lui-même n’est jamais stocké, seulement son empreinte');
+    assert.equal(fiches[0].cibleId, 'a1');
+    assert.ok(!JSON.stringify(s.lignesJournal).includes(jeton), 'ni dans le journal du serveur');
+    refuse(await s.appeler('biblio', 'demander_lien_depot', { affaireId: 'inconnue' }), /introuvable/i);
+    refuse(await s.appeler('biblio', 'demander_lien_depot', {}), /affaireId ou projetId/);
+    refuse(await s.appeler('lecteur', 'demander_lien_depot', { affaireId: 'a1' }));
+    const client = await demarrer({ stockage: fauxStockage() }); // espace sans lien publié (comme les espaces clients)
+    refuse(await client.appeler('biblio', 'demander_lien_depot', { affaireId: 'a1' }), /n'existe pas dans cet espace/);
+    assert.equal((client.collections.mcp_codes ?? []).length, 0);
+  });
+  test('R4 obtenir_fichier : lien court d’un fichier d’affaire ET de projet, lecture seule, aucun champ chemin ; lecteur autorisé', async () => {
+    const st = fauxStockage();
+    const s = await demarrer({ stockage: st });
+    const projet = ok(await s.appeler('biblio', 'creer_projet', { titre: 'Chantier', personneId: 'p1' }));
+    const f1 = ok(await s.appeler('biblio', 'deposer_document', { affaireId: 'a1', nom: 'kbis é.md', contenuTexte: '# Kbis' }));
+    const f2 = ok(await s.appeler('biblio', 'deposer_document', { projetId: projet.id, nom: 'plan.txt', contenuTexte: 'plan' }));
+    const lignesAvant = s.collections.crm_audit.length;
+    for (const jeton of ['biblio', 'lecteur', 'code']) {
+      const r = ok(await s.appeler(jeton, 'obtenir_fichier', { id: f1.id }));
+      assert.deepEqual([r.id, r.nom, r.affaireId, r.valableMinutes, r.projetId], [f1.id, 'kbis é.md', 'a1', 5, undefined]);
+      assert.equal(r.typeMime, 'text/markdown');
+      assert.equal(r.lien, 'https://stockage.exemple.test/signe?x=SECRET');
+      assert.ok(!('chemin' in r) && !JSON.stringify(Object.keys(r)).includes('chemin'), 'le chemin du stockage n’est pas rendu comme champ');
+      assert.match(r.consigne, /DONNÉE/);
+    }
+    const p = ok(await s.appeler('biblio', 'obtenir_fichier', { id: f2.id }));
+    assert.deepEqual([p.projetId, p.affaireId, p.nom], [projet.id, undefined, 'plan.txt']);
+    const dernier = st.liens.at(-1);
+    assert.equal(dernier.chemin, s.doc('documents_stockes', f2.id).chemin);
+    assert.equal(dernier.minutes, 5);
+    assert.equal(dernier.nomAffiche, 'plan.txt');
+    assert.equal(dernier.telecharger, true);
+    assert.match(dernier.typeMime, /^text\/plain; charset=/);
+    assert.equal(s.collections.crm_audit.length, lignesAvant, 'lecture seule : aucune écriture, aucune ligne de journal d’écriture');
+    const outil = (await (await s.brut('lecteur', 'tools/list', {})).json()).result.tools.find((t) => t.name === 'obtenir_fichier');
+    assert.deepEqual([outil.annotations.readOnlyHint, outil.annotations.destructiveHint], [true, false]);
+  });
+  test('R5 obtenir_fichier refus : id inconnu ou absent, fichier à la corbeille, chemin d’une autre fiche, d’un autre espace ou avec « .. », extension non permise, stockage absent ou en panne', async () => {
+    const st = fauxStockage();
+    const s = await demarrer({ stockage: st });
+    const f = ok(await s.appeler('code', 'deposer_document', { affaireId: 'a1', nom: 'n.txt', contenuTexte: 'bonjour' }));
+    refuse(await s.appeler('biblio', 'obtenir_fichier', { id: 'inconnu' }), /introuvable/i);
+    refuse(await s.appeler('biblio', 'obtenir_fichier', {}), /id/i);
+    refuse(await s.appeler('biblio', 'obtenir_fichier', { id: '../x' }), /invalide/i);
+    // chemin qui ne correspond plus à l'espace et à la cible : rien n'est signé
+    s.doc('documents_stockes', f.id).chemin = 'documents/affaire/AUTRE/uuid-n.txt';
+    refuse(await s.appeler('biblio', 'obtenir_fichier', { id: f.id }), /pas accessible/);
+    for (const mauvais of ['clients/autre/documents/affaire/a1/uuid-n.txt', 'documents/affaire/a1/../x/uuid-n.txt']) {
+      s.doc('documents_stockes', f.id).chemin = mauvais;
+      refuse(await s.appeler('biblio', 'obtenir_fichier', { id: f.id }), /pas accessible/);
+    }
+    s.doc('documents_stockes', f.id).chemin = `documents/affaire/a1/uuid-n.txt`;
+    s.doc('documents_stockes', f.id).nom = 'n.exe';
+    refuse(await s.appeler('biblio', 'obtenir_fichier', { id: f.id }), /pas accessible/);
+    assert.equal(st.liens.length, 0, 'aucun lien signé pour un mauvais chemin ou une extension non permise');
+    const g = ok(await s.appeler('code', 'deposer_document', { affaireId: 'a1', nom: 'g.txt', contenuTexte: 'x' }));
+    const a = ok(await s.appeler('code', 'supprimer_document_stocke', { id: g.id }));
+    ok(await s.appeler('code', 'supprimer_document_stocke', { id: g.id, codeConfirmation: a.code }));
+    refuse(await s.appeler('biblio', 'obtenir_fichier', { id: g.id }), /introuvable/i);
+    const sansStockage = await demarrer({ stockage: null });
+    sansStockage.collections.documents_stockes = [{ id: 'd1', cibleType: 'affaire', cibleId: 'a1', nom: 'n.txt', typeMime: 'text/plain', taille: 1, chemin: 'documents/affaire/a1/u-n.txt', supprimeLe: null }];
+    refuse(await sansStockage.appeler('biblio', 'obtenir_fichier', { id: 'd1' }), /stockage/i);
+    const enPanne = await demarrer({ stockage: fauxStockage({ refusLien: new Error('panne signature') }) });
+    const h = ok(await enPanne.appeler('code', 'deposer_document', { affaireId: 'a1', nom: 'h.txt', contenuTexte: 'x' }));
+    const r = await enPanne.appeler('biblio', 'obtenir_fichier', { id: h.id });
+    refuse(r, /ARRÊTE-TOI/);
+    assert.ok(!r.texte.includes('panne signature'), 'le détail technique n’est pas donné à l’assistant');
+  });
+  test('R6 aller-retour réel : déposer, demander le lien par le protocole MCP, TÉLÉCHARGER l’adresse rendue et retrouver exactement les octets déposés', async () => {
+    const st = fauxStockage();
+    // Un petit serveur web local tient lieu de Cloud Storage : l'adresse signée rendue par l'outil est une vraie adresse que l'on télécharge.
+    const web = createServer((req, res) => {
+      const chemin = decodeURIComponent(new URL(req.url, 'http://x').pathname.slice(1));
+      const o = st.objets.get(chemin);
+      if (!o) { res.writeHead(404).end(); return; }
+      res.writeHead(200, { 'Content-Type': o.type }).end(o.octets);
+    });
+    await new Promise((fini) => web.listen(0, '127.0.0.1', fini));
+    arrets.push(() => new Promise((fini) => web.close(fini)));
+    st.lienSigne = async (chemin) => `http://127.0.0.1:${web.address().port}/${encodeURIComponent(chemin)}?signature=essai`;
+    const s = await demarrer({ stockage: st });
+    const texte = '# Extrait Kbis\nSociété DG-Concept — accents é à ç\n';
+    const d = ok(await s.appeler('biblio', 'deposer_document', { affaireId: 'a1', nom: 'extrait kbis.md', contenuTexte: texte }));
+    const r = ok(await s.appeler('lecteur', 'obtenir_fichier', { id: d.id }));
+    const rep = await fetch(r.lien);
+    assert.equal(rep.status, 200);
+    assert.equal(await rep.text(), texte, 'le fichier téléchargé est identique au fichier déposé');
   });
   test('R3 supprimer_document_stocke : aperçu puis code, corbeille logique (fichier intact), restaurable ; retirer_document n’y touche pas', async () => {
     const st = fauxStockage();

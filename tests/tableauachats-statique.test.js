@@ -1,0 +1,239 @@
+// Module Achats « Tableau de bord 2 » (PR 9) : verrous du code (lecture seule, aucun réseau écrit, colonnes nommées, pas d'import de Pilotage, ECharts du dépôt),
+// CSV sans donnée bancaire, conversion des lignes lues (portée de lire.test.ts), déclaration dans le registre, Réglages > Sauvegarde, et les textes de chaque état de l'écran.
+// Les écrans sont aussi vus dans un navigateur : tests/e2e/tableauachats.spec.js.
+import assert from 'node:assert/strict';
+import { test, describe } from 'node:test';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { moduleDeclare, reglagesDesModules } from '../js/os/registre.js';
+import * as C from '../js/modules/tableauachats/colonnes.js';
+import { BOM, construireCsv, csvDe, echapper, fichierArticles, fichierChantiers, fichierDecisionsHausses, fichierFactures, fichierFournisseurs, fichierLignesAchat, formaterCellule, nomFichier, nombreCsv, protegerFormule } from '../js/modules/tableauachats/csv.js';
+import { ORDRE_PRIX_LIGNES, FILTRES_ETAT } from '../js/modules/tableauachats/prix.js';
+import { FILTRES_RAPIDES } from '../js/modules/achatsarticles/selection.js';
+
+const RACINE = new URL('..', import.meta.url).pathname;
+const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
+const sansComm = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
+const DOSSIER = 'js/modules/tableauachats';
+const FICHIERS = readdirSync(join(RACINE, DOSSIER)).filter((f) => f.endsWith('.js')).map((f) => `${DOSSIER}/${f}`);
+const NOM_VALIDE = /^[a-z_][a-z0-9_]*$/;
+
+describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est écrit', () => {
+  test('S1 le module compte tous ses fichiers : six onglets, aucun onglet Pareto, un fichier par rôle', () => {
+    assert.ok(FICHIERS.length >= 18, `${FICHIERS.length} fichiers`);
+    const ecran = lire(`${DOSSIER}/ecran.js`);
+    assert.deepEqual([...ecran.matchAll(/\{ cle: '(\w+)', libelle: '([^']+)' \}/g)].map((m) => m[1]), ['dirigeant', 'pilotage', 'liste', 'prix', 'lignes', 'fournisseurs']);
+    assert.doesNotMatch(sansComm(ecran), /pareto/i, 'l\'onglet Pareto 80/20 n\'existe plus dans l\'appli d\'origine');
+  });
+  test('S1 aucun appel réseau, aucune écriture (ni action métier, ni appel de fonction de la base), aucune adresse https écrite ; 043 : seul hausses.js écrit', () => {
+    for (const f of FICHIERS) {
+      const t = lire(f);
+      assert.doesNotMatch(t, /\bfetch\s*\(|XMLHttpRequest|sendBeacon|\bWebSocket\b|\bEventSource\b/, f);
+      const code = sansComm(t);
+      if (f.endsWith('/hausses.js')) {
+        // 043 (idée 13) : la seule écriture du module, une décision sur une hausse, par la porte et rien d'autre.
+        assert.deepEqual([...code.matchAll(/appelerActionMetier\('(\w+)'/g)].map((m) => m[1]), ['decider_hausse'], f);
+        assert.doesNotMatch(code, /clientBase|\.appeler\s*\(|\.lienPdf\s*\(|\.demanderTicket\s*\(|method:\s*'|firebase|firestore|localStorage|sessionStorage|https?:\/\//i, f);
+        assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes|Claude Code/, f);
+        continue;
+      }
+      assert.doesNotMatch(code, /actionsBase|\.appeler\s*\(|\.lienPdf\s*\(|\.demanderTicket\s*\(|method:\s*'(POST|PATCH|PUT|DELETE)'|firebase|firestore|localStorage|sessionStorage/i, f);
+      assert.doesNotMatch(code, /https?:\/\//, f);
+      assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes|Claude Code/, f);
+    }
+  });
+  test('S1 seul donnees.js parle à la base, par clientBase().lire ; il n\'importe que la couche d\'accès de la coque', () => {
+    for (const f of FICHIERS) {
+      const code = sansComm(lire(f));
+      if (f.endsWith('/donnees.js')) continue;
+      if (f.endsWith('/ecran.js')) { assert.doesNotMatch(code, /clientBase/, f); continue; } // l'écran ne fait que vérifier l'accès (verifierAcces), comme les autres écrans Achats
+      if (f.endsWith('/hausses.js')) { assert.doesNotMatch(code, /clientBase/, f); continue; } // 043 : écrit par actionsBase (vérifié plus haut), ne lit jamais
+      assert.doesNotMatch(code, /acces-base|clientBase/, `${f} ne lit pas la base`);
+    }
+    const d = sansComm(lire(`${DOSSIER}/donnees.js`));
+    assert.deepEqual([...d.matchAll(/base\.(\w+)\(/g)].map((m) => m[1]), Array(14).fill('lire'), '10 lectures (A87 comprise) + 043 : état des hausses et historique des décisions + 044 : cartes et hausses à traiter');
+    // 044 (plan C8) : le compteur du menu COMPTE les hausses à traiter, sans lire les lignes (une seule fois, par la couche d'accès).
+    assert.deepEqual([...d.matchAll(/clientBase\(\)\.(\w+)\(/g)].map((m) => m[1]), ['compter']);
+    assert.deepEqual([...d.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]).sort(), ['../../os/acces-base.js', './colonnes.js', './formats.js', './fournisseurs.js', './prix.js']);
+  });
+  test('S1 aucune importation d\'un autre module : ni Pilotage, ni un autre module Achats ; seulement achatscommun, la barre commune des listes et la coque', () => {
+    for (const f of FICHIERS) {
+      const t = lire(f);
+      assert.doesNotMatch(t, /modules\/pilotage|from '[^']*\/pilotage\//, f);
+      for (const m of t.matchAll(/from '([^']+)'/g)) {
+        if (!m[1].startsWith('.')) continue;
+        const resolu = join('/', DOSSIER, m[1]).slice(1);
+        if (resolu.startsWith('js/modules/')) assert.ok(resolu.startsWith(`${DOSSIER}/`) || resolu.startsWith('js/modules/achatscommun/') || resolu === 'js/modules/crm/barre-liste.js', `${f} importe ${m[1]}`);
+      }
+    }
+  });
+});
+
+describe('S2 les lectures : vues et colonnes nommées, tri stable, plafond dit à l\'écran', () => {
+  const COLS = Object.entries(C).filter(([k]) => k.startsWith('COLONNES_'));
+  const VUES = Object.entries(C).filter(([k]) => k.startsWith('VUE_'));
+  test('S2 treize vues (neuf en v_td_*, 043 : v_hausses_etat et v_decisions_hausses ; 044 : v_hausses_a_traiter et v_hausses_cartes), plus UNE table (A87 : rapprochements_articles, trois colonnes, déjà ouverte au navigateur par la porte), quatorze listes de colonnes valides (aucune étoile, aucun doublon)', () => {
+    assert.equal(VUES.length, 13);
+    assert.equal(COLS.length, 14);
+    for (const [k, v] of VUES) assert.match(v, /^(v_td_[a-z_]+|v_hausses_etat|v_decisions_hausses|v_hausses_a_traiter|v_hausses_cartes)$/, k);
+    const TABLES = Object.entries(C).filter(([k]) => k.startsWith('TABLE_'));
+    assert.deepEqual(TABLES, [['TABLE_RAPPROCHEMENTS', 'rapprochements_articles']]);
+    assert.deepEqual(C.COLONNES_RAPPROCHEMENTS, ['article_fournisseur_id', 'article_reference_id', 'valide_le']);
+    for (const [k, cols] of COLS) {
+      assert.ok(cols.length > 0, k);
+      assert.equal(new Set(cols).size, cols.length, `${k} : doublon`);
+      for (const c of cols) assert.match(c, NOM_VALIDE, `${k} : ${c}`);
+    }
+  });
+  test('S2 les colonnes lues par chaque conversion existent dans la liste lue (rien n\'est lu sans être nommé)', () => {
+    const lignes = C.enLignePrix(Object.fromEntries(C.COLONNES_PRIX_LIGNES.map((c) => [c, null])));
+    assert.deepEqual(Object.keys(lignes).sort(), [...C.COLONNES_PRIX_LIGNES].sort());
+    const attrs = C.enAttributs(Object.fromEntries(C.COLONNES_PRIX_ARTICLES.map((c) => [c, null])));
+    assert.deepEqual(Object.keys(attrs).sort(), [...C.COLONNES_PRIX_ARTICLES].sort());
+    const pont = C.enPont(Object.fromEntries(C.COLONNES_PRIX_PONTS.map((c) => [c, null])));
+    assert.deepEqual(Object.keys(pont).sort(), [...C.COLONNES_PRIX_PONTS].sort());
+  });
+  test('S2 les tris sont donnés (la base le demande pour paginer sans doublon) ; les lignes d\'achat : plus récentes d\'abord', () => {
+    const d = lire(`${DOSSIER}/donnees.js`);
+    assert.equal([...d.matchAll(/tri: /g)].length, 14); // 10 (A87 comprise) + 043 : état des hausses et historique des décisions + 044 : cartes et hausses à traiter
+    assert.deepEqual(ORDRE_PRIX_LIGNES, [{ col: 'date_prix', asc: false }, { col: 'ligne_id', asc: true }]);
+    assert.doesNotMatch(d, /filtres: \[/, 'aucun filtre « ou » : la couche d\'accès n\'en a pas, le tri des refusées archivées se fait ici');
+  });
+  test('S2 (portée de lire.test.ts) : une facture refusée puis archivée est absente, une acceptée archivée est présente, les autres restent', () => {
+    assert.equal(C.factureVisible({ statut: 'refusee', archivee_le: '2026-11-24T10:00:00Z' }), false);
+    assert.equal(C.factureVisible({ statut: 'acceptee', archivee_le: '2026-11-24T10:00:00Z' }), true);
+    assert.equal(C.factureVisible({ statut: 'refusee', archivee_le: null }), true);
+    assert.equal(C.factureVisible({ statut: 'a_valider', archivee_le: null }), true);
+    assert.equal(C.factureVisible({ statut: 'acceptee', archivee_le: null }), true);
+    assert.equal(C.factureVisible({ statut: 'refusee' }), true, 'colonne absente = non archivée');
+  });
+  test('S2 (A87) état d’un rapprochement : validé si valide_le, sinon suggéré ; « Poids € » : A, B ou C (inconnu = C) ; vue absente ≠ panne passagère', () => {
+    assert.deepEqual(C.enEtatRapprochement({ article_fournisseur_id: 'a', article_reference_id: 'r', valide_le: '2026-11-30T10:00:00Z' }), { article_fournisseur_id: 'a', article_reference_id: 'r', etat: 'valide' });
+    assert.deepEqual(C.enEtatRapprochement({ article_fournisseur_id: 'a', article_reference_id: 'r', valide_le: null }), { article_fournisseur_id: 'a', article_reference_id: 'r', etat: 'suggere' });
+    assert.deepEqual(C.enPoids({ article_fournisseur_id: 'a', poids: 'B' }), { article_fournisseur_id: 'a', classe: 'B' });
+    assert.equal(C.enPoids({ article_fournisseur_id: 'a', poids: 'Z' }).classe, 'C');
+    assert.equal(C.poidsAbsentDeLaBase({ statut: 404 }), true);
+    assert.equal(C.poidsAbsentDeLaBase({ codeServeur: 'lecture_refusee' }), true);
+    assert.equal(C.poidsAbsentDeLaBase({ statut: 500 }), false);
+    assert.equal(C.poidsAbsentDeLaBase(null), false);
+  });
+  test('S2 (A87, relecture Fable B1) règle d’Articles : une suggestion non validée seule pour sa référence n’est pas une suggestion (« À rapprocher ») ; un validé seul reste', () => {
+    const e = C.etatsRapprochements([
+      { article_fournisseur_id: 'v-seul', article_reference_id: 'r1', valide_le: '2026-11-01T00:00:00Z' }, // validé, seul pour r1 : reste « validé »
+      { article_fournisseur_id: 's-seul', article_reference_id: 'r2', valide_le: null }, // suggestion seule pour r2 : ignorée
+      { article_fournisseur_id: 'v2', article_reference_id: 'r3', valide_le: '2026-11-01T00:00:00Z' }, { article_fournisseur_id: 's2', article_reference_id: 'r3', valide_le: null }, // vraie suggestion
+    ]);
+    assert.deepEqual([...e.entries()].sort(), [['s2', 'suggere'], ['v-seul', 'valide'], ['v2', 'valide']]);
+  });
+  test('S2 les messages de plafond de plusieurs lectures se réunissent sans doublon ni vide', () => {
+    assert.equal(C.messages({ message: '' }, { message: 'A' }, { message: 'A' }, { message: 'B' }), 'A B');
+    assert.equal(C.messages({ message: '' }, { message: '' }), '');
+  });
+  test('S2 les nombres lus (texte ou nombre) deviennent des nombres ; un illisible devient nul ; les booléens ne sont vrais que s\'ils le sont', () => {
+    const f = C.enFactureTableau({ montant_ht: '12.5', nb_alertes: null, jours_attente: 'abc', acceptee_malgre_alerte: undefined, sans_chantier: 'oui', date_future: true, chantier: null });
+    assert.equal(f.montant_ht, 12.5);
+    assert.equal(f.nb_alertes, 0);
+    assert.equal(f.jours_attente, null);
+    assert.equal(f.acceptee_malgre_alerte, null);
+    assert.equal(f.sans_chantier, false);
+    assert.equal(f.date_future, true);
+    assert.equal(f.chantier, '');
+  });
+});
+
+describe('S3 export : un fichier par tableau, jamais de donnée bancaire', () => {
+  test('S3 virgule décimale, point-virgule, BOM, fin de ligne Excel ; formules neutralisées ; guillemets doublés', () => {
+    assert.equal(nombreCsv(1234.5), '1234,50');
+    assert.equal(protegerFormule('=SOMME(A1)'), '\'=SOMME(A1)');
+    assert.equal(protegerFormule('-12'), '\'-12');
+    assert.equal(echapper('a;b'), '"a;b"');
+    assert.equal(echapper('il dit "oui"'), '"il dit ""oui"""');
+    assert.equal(formaterCellule(null), '');
+    assert.equal(formaterCellule(NaN), '');
+    assert.equal(formaterCellule(3), '3,00');
+    const t = construireCsv(['A', 'B'], [['x', 1.5], ['y;z', null]]);
+    assert.ok(t.startsWith(BOM));
+    assert.equal(t, `${BOM}A;B\r\nx;1,50\r\n"y;z";\r\n`);
+  });
+  test('S3 les six fichiers : colonnes fixes, une ligne par ligne affichée, aucun IBAN, aucune adresse e-mail, aucune colonne bancaire', () => {
+    const f = [{ date_ref: '2026-11-03', fournisseur: 'Aciers Essai SAS', numero: 'F-1', chantier: 'Maison Essai', statut_fr: 'Acceptée', montant_ht: 120.5, nb_alertes: 2 }];
+    const fichiers = [fichierFactures(f), fichierChantiers([{ chantier: 'M', client: 'C', budget_ht: 10, accepte_ht: 5, en_attente_ht: 1, pct_budget_consomme: 50 }]),
+      fichierArticles([{ fournisseur: 'F', reference_fournisseur: 'R', designation: 'D', depense: 1, prix_premier: 1, prix_dernier: 2, variation_pct: 100, nb_achats: 2 }]),
+      fichierLignesAchat([{ date_prix: '2026-11-03', fournisseur: 'F', agence: 'A', chantier: 'C', designation: 'D', quantite: 1, prix_net: 2, montant_ht: 2, rapprochement: 'Aucun' }]),
+      fichierFournisseurs([{ nom: 'F', siren: '999000111', nb_agences: 1, nb_factures: 2, total_ht: 3, nb_lignes: 4, derniere_facture: '2026-11-03', part_pct: 5 }])];
+    assert.equal(fichiers.length, 5);
+    for (const fi of fichiers) {
+      assert.equal(fi.lignes.length, 1);
+      for (const l of fi.lignes) assert.equal(l.length, fi.entetes.length, fi.nom);
+      assert.doesNotMatch(csvDe(fi), /iban|@|\bbic\b|rib/i, fi.nom);
+      assert.match(nomFichier(fi.nom, '2026-11-25'), /^tableau-achats-[a-z-]+-2026-11-25\.csv$/);
+    }
+    assert.equal(csvDe(fichiers[0]), `${BOM}Date;Fournisseur;Numéro;Chantier;Statut;Montant HT;Alertes\r\n03/11/2026;Aciers Essai SAS;F-1;Maison Essai;Acceptée;120,50;2,00\r\n`);
+  });
+  test('S3 le fichier des décisions sur les hausses : aucune adresse e-mail (les personnes par leur prénom), aucune donnée bancaire', () => {
+    const fi = fichierDecisionsHausses([{ decide_le: '2026-11-30T10:00:00Z', fournisseur: 'Aciers Essai SAS', reference_fournisseur: 'R1', designation: 'Rail', decision: 'acceptee',
+      prix_decision: 20, date_prix_decision: '2026-11-20', decide_par: 'alice.martin@exemple.test', par_ou: 'ecran', archive_le: '2026-11-30T11:00:00Z', archive_par: 'bob@exemple.test' }]);
+    assert.equal(fi.lignes.length, 1);
+    assert.equal(fi.lignes[0].length, fi.entetes.length);
+    assert.doesNotMatch(csvDe(fi), /iban|@|\bbic\b|rib/i, fi.nom);
+    assert.match(nomFichier(fi.nom, '2026-11-25'), /^tableau-achats-[a-z-]+-2026-11-25\.csv$/);
+  });
+});
+
+describe('S4 déclaration, Réglages > Sauvegarde et textes de l\'écran', () => {
+  test('S4 le registre déclare la section « reglages-export-tableauachats » ; elle apparaît dans l\'élément « Achats » des Réglages', () => {
+    const m = moduleDeclare('tableauachats');
+    assert.deepEqual(m.reglages.sections, [{ id: 'reglages-export-tableauachats', libelle: 'Sauvegarde du tableau de bord' }]);
+    const [item] = reglagesDesModules(['tableauachats']);
+    assert.ok(item.sections.some((s) => s.id === 'reglages-export-tableauachats'));
+    assert.match(lire(`${DOSSIER}/export.js`), /id: 'reglages-export-tableauachats'/);
+    assert.match(lire(`${DOSSIER}/index.js`), /export function reglages\(page, ctx\)/); // depuis le 26/11/2026 : ctx sert à la sauvegarde complète des achats
+  });
+  test('S4 la ligne du tableau de bord 2 n\'est plus dans « Bouton Exporter à faire » du fichier A-FAIRE', () => {
+    const a = lire('.github/A-FAIRE.md').split('\n').find((l) => l.includes('Exporter mes données') && l.includes('Fournisseurs fait'));
+    assert.ok(a);
+    assert.match(a, /Tableau de bord 2 fait/);
+    assert.doesNotMatch(a.replace(/Tableau de bord 2 fait/, ''), /Tableau de bord 2/);
+  });
+  test('S4 les états de l\'écran sont tous prévus : accès à régler, chargement, erreur de lecture avec « Réessayer », plafond dit, plein écran, export', () => {
+    const e = lire(`${DOSSIER}/ecran.js`);
+    assert.match(e, /dataset: \{ role: 'achats-etat', etat \}/);
+    assert.match(e, /dataset: \{ etat: 'chargement' \}/);
+    assert.match(e, /dataset: \{ etat: 'erreur' \}/);
+    assert.match(e, /dataset: \{ action: 'reessayer' \}/);
+    assert.match(e, /dataset: \{ role: 'plafond' \}/);
+    assert.match(e, /dataset: \{ action: 'plein-ecran' \}/);
+    assert.match(e, /dataset: \{ action: 'exporter' \}/);
+    assert.match(e, /Les chiffres n’ont pas pu être lus\. Réessaie dans un instant\./);
+    assert.match(e, /Les fournisseurs n’ont pas pu être lus\./);
+  });
+  test('S4 les graphiques : ECharts du dépôt chargé à la demande, thème lu dans les variables CSS, aucun réseau', () => {
+    // D16 (30/11/2026) : le graphique est dans le code commun des Achats (achatscommun/graphique.js), réexporté par composants.js.
+    const c = lire(`${DOSSIER}/composants.js`), g = lire('js/modules/achatscommun/graphique.js');
+    assert.match(c, /export \{ graphique \} from '\.\.\/achatscommun\/graphique\.js'/);
+    assert.match(g, /import\('\.\.\/\.\.\/\.\.\/assets\/vendor\/echarts\/echarts\.esm\.min\.js'\)/);
+    assert.match(c, /getComputedStyle/);
+    assert.doesNotMatch(c + g, /cdn|unpkg|jsdelivr|cloudflare/i);
+    const e = lire(`${DOSSIER}/ecran.js`);
+    assert.match(e, /attributeFilter: \['data-theme'\]/, 'le thème clair ou sombre redessine les graphiques');
+  });
+  test('S4 la feuille de style n\'a aucune couleur écrite en dur (clair ET sombre par les variables) et garde le téléphone sans défilement horizontal', () => {
+    const css = sansComm(lire('css/tableauachats.css'));
+    assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
+    assert.match(css, /@media \(max-width: 767px\)/);
+    assert.match(css, /display: block; width: 100%; box-sizing: border-box/);
+  });
+});
+
+describe('A87 les pastilles de « Prix et hausses » restent celles de l’écran Articles', () => {
+  test('A87-1 mêmes identifiants, mêmes mots, même ordre et même étincelle que FILTRES_RAPIDES d’Articles (pas de copie qui dérive)', () => {
+    assert.deepEqual(FILTRES_ETAT.map((f) => [f.id, f.libelle, f.etincelle]), FILTRES_RAPIDES.map((f) => [f.id, f.libelle, f.etincelle]));
+  });
+  test('A87-1 le style des pastilles est commun (css/os.css), pas recopié dans les feuilles des modules', () => {
+    const os = sansComm(lire('css/os.css'));
+    assert.match(os, /\.filtre-rapide \{/);
+    assert.match(os, /\.filtre-rapide\[aria-pressed='true'\]/);
+    assert.doesNotMatch(sansComm(lire('css/achatsarticles.css')), /(^|\n)\.filtre-rapide \{/);
+    assert.doesNotMatch(sansComm(lire('css/tableauachats.css')), /\.filtre-rapide \{[^}]*border:/);
+  });
+});

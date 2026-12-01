@@ -2,14 +2,20 @@
 import { h, icone, vider, remplir, lirePreference, ecrirePreference, estTelephone, champIntelligent, ouvrirMenu } from './ui.js';
 import { MODULES } from './modules.js';
 import { blocsDuMenu, routeArriveeMenu } from './registre.js';
-import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge } from './badges.js';
-import { naviguer, lien } from './router.js';
-import { modulesDuPortail } from './portail.js';
+import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, compteurValide, annoncerCompteur, surCompteur, texteCompteur, avecDelai, DELAI_COMPTEUR_MENU } from './badges.js';
+import { naviguer, lien, surAdresseRemplacee } from './router.js';
+import { modulesDuPortail, PORTAIL_DEVIS_ACTIF } from './portail.js';
 import { modeTestAllume, definirModeTest, surModeTest } from './mode-test.js';
+import { connexionNeutre, maisonNeutre, nomAfficheMaison, logoMaison } from './identite-maison.js';
+import { pagesTechniquesCachees } from './acces-reserve.js';
+import { ajouterPhotosConnexion } from './connexion-photos.js';
 
 // Routes sans entrée de menu -> entrée allumée à leur place (l'écran principal de leur module).
 /** Écrans qui gardent la barre de recherche et le bouton « + » du haut (les autres : Veille, Automatisations, Maintenance, réglages, journal, assistant…). */
 const PAGES_AVEC_OUTILS = ['crm/accueil', 'crm/personnes', 'crm/organisations', 'crm/affaires', 'projets/', 'devis/editeur', 'devis/voir', 'devis/liste', 'devis/relances', 'devis/statistiques', 'devis/bordereau', 'devis/vocabulaire'];
+/** Écrans d'une « application de module » (règle générale du 27/11/2026, docs/consignes-ui.md) : pas de menu à gauche ni de barre du haut de la coque ; l'écran porte son propre en-tête
+ *  (maison › nom de l'appli à gauche, statistiques puis roue dentée à droite). La maison de l'en-tête ramène à l'accueil de l'espace, où le menu revient. */
+export const PAGES_APPLICATION = ['achatsfactures/pile', 'achatsfactures/tableau', 'achatsfactures/reglages'];
 const ROUTES_SOUS_ENTREE = [['projets/archives', 'projets/projets'], ['projets/modeles', 'projets/projets'], ['crm/organisations', 'crm/personnes']]; // dernière : dans le portail devis seul, les organisations n'ont pas d'entrée, « Clients » s'allume ; le menu complet a sa propre entrée Organisations (entrée exacte gagnante)
 
 // ---------------------------------------------------------------- thème
@@ -63,15 +69,35 @@ export function afficherConnexion(racine, { message = '', surConnexion, enCours 
     bouton.disabled = true;
     try { await surConnexion(); } finally { bouton.disabled = false; }
   } }, icone('log-in', { taille: 18 }), 'Se connecter avec Google');
+  const marque = h('div', { class: 'connexion-marque' }, h('img', { src: 'assets/logo/marque-inverse.svg', alt: '', width: '28', height: '28' }), h('span', {}, 'Chevalier IA'));
+  const refus = message ? h('p', { class: 'message-refus', role: 'alert' }, icone('triangle-alert', { taille: 16 }), message) : null;
+  if (connexionNeutre()) {
+    // Maison d'un client (reglages_maison/public : nom_espace ou connexion_neutre) : ni Charles, ni Jérôme, ni « Chevalier IA OS ».
+    nommerOnglet(nomAfficheMaison());
+    // Photos du métier du client (maison/connexion-*.jpg, copiées avant le déploiement, jamais dans le dépôt) : ajoutées à droite si elles existent.
+    const ecran = h('div', { class: 'connexion-ecran' },
+      h('div', { class: 'connexion', dataset: { connexion: 'neutre' } },
+        marque,
+        // Logo de la maison (reglages_maison/public.logo, réglé dans Mon espace) : à gauche du nom ; absent = le nom seul, comme avant.
+        h('div', { class: 'connexion-identite' },
+          logoMaison() ? h('img', { class: 'connexion-logo-maison', src: logoMaison(), alt: '', dataset: { role: 'logo-maison' } }) : null,
+          h('h1', {}, nomAfficheMaison())),
+        h('p', { class: 'connexion-lead' }, 'Accès réservé aux comptes autorisés.'),
+        refus,
+        bouton));
+    racine.append(ecran);
+    ajouterPhotosConnexion(ecran).catch(() => {});
+    return;
+  }
   racine.append(h('div', { class: 'connexion' },
-    h('div', { class: 'connexion-marque' }, h('img', { src: 'assets/logo/marque-inverse.svg', alt: '', width: '28', height: '28' }), h('span', {}, 'Chevalier IA')),
+    marque,
     h('div', { class: 'scene' },
       h('div', { class: 'orbite o1' }),
       h('div', { class: 'orbite o2' }),
       h('div', { class: 'charles-flottant' }, h('img', { src: 'assets/charles-portrait.png', alt: 'Charles, l’assistant IA, te salue', width: '512', height: '384' }))),
     h('h1', {}, 'Chevalier IA OS'),
     h('p', { class: 'connexion-lead' }, 'L’espace de travail de Jérôme et Charles.'),
-    message ? h('p', { class: 'message-refus', role: 'alert' }, icone('triangle-alert', { taille: 16 }), message) : null,
+    refus,
     bouton,
     h('p', { class: 'connexion-pied' }, 'Accès réservé aux comptes autorisés.')));
 }
@@ -80,6 +106,20 @@ export function afficherConnexion(racine, { message = '', surConnexion, enCours 
 
 /** Espace de Jérôme (racine) : même forme que l'identité d'un client, `logo` = la baguette (fonction qui fabrique l'image à la taille voulue). */
 export const ESPACE_RACINE = Object.freeze({ nom: 'Chevalier IA OS', logo: baguette, accent: 'OS' });
+
+/** Titre de l'onglet (et nom court de l'appli sur l'écran d'accueil d'un iPhone) d'une maison neutre. Chez Jérôme, jamais appelé : index.html reste tel quel. */
+function nommerOnglet(nom) {
+  document.title = nom;
+  document.head.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', [...nom].slice(0, 12).join(''));
+}
+
+/** Mon espace d'une maison vient d'enregistrer le nom ou le logo : l'onglet suit (le menu et la barre du haut : coquille.majClient). */
+export function nommerOngletMaison() { if (maisonNeutre()) nommerOnglet(nomAfficheMaison()); }
+
+/** Identité affichée de l'espace racine : celle de Jérôme (ESPACE_RACINE), sauf dans une maison neutre (nom de la maison, logo Chevalier IA, sans le « OS »). */
+export function espaceRacineAffiche() {
+  return maisonNeutre() ? { nom: nomAfficheMaison(), logo: logoMaison() || baguette } : ESPACE_RACINE; // logo de la maison (Mon espace) s'il y en a un, sinon la baguette
+}
 
 /** Nom d'un espace ; `accent` (facultatif) = dernier mot mis en valeur (le « OS » jaune de la marque de Jérôme). */
 function nomEspace(c) {
@@ -114,22 +154,42 @@ const poserLargeur = (n) => document.documentElement.style.setProperty('--menu-l
 export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(), modules = MODULES, client = ESPACE_RACINE, accueil = 'crm/accueil', retour = null, actionsRetour = [], menu: entreesPortail = null, supplements = [] }) {
   vider(racine);
   document.body.classList.remove('page-connexion');
+  const racineDeJerome = client === ESPACE_RACINE; // CRM racine (chez Jérôme ou dans une maison), jamais un espace de la plateforme des clients
+  if (client === ESPACE_RACINE && maisonNeutre()) { client = espaceRacineAffiche(); nommerOnglet(client.nom); } // maison d'un client : son nom, jamais « Chevalier IA OS »
   const elargi = lirePreference('menu', 'replie') === 'elargi';
   const idsModules = modules.map((x) => x.id);
 
   const entrees = [];
   const entreesBadge = []; // [{ a, entree, pastille, lu }] : les entrées dont le module déclare une pastille (registre.js, champ `badge`) ; la coque ne connaît aucun module en particulier
+  const entreesCompteur = []; // [{ a, entree, compteur }] : entrées du menu par métiers qui portent un compteur (A21, registre.js `rubriques`)
   const nav = h('nav', { class: 'menu-nav', 'aria-label': 'Navigation' });
   // Un bloc du menu par module ou groupe de modules (le CRM réunit affaires et projets : registre.js, blocsDuMenu), lui-même coupé en sections ;
   // une fine ligne sépare deux sections (CSS), jamais de titre. Un module sans entrée de menu (Connecter mon ChatGPT) n'a pas de bloc.
   for (const m of blocsDuMenu(idsModules, { visibles: entreesPortail ?? [], supplements })) {
     if (!m.sections.length) continue;
     const groupe = h('div', { class: 'menu-groupe', dataset: { bloc: m.id } });
-    for (const liste of m.sections) {
-      const section = h('div', { class: 'menu-section' });
+    m.sections.forEach((liste, i) => {
+      // Menu rangé par métiers (A21, registre.js `rubriques`) : une rubrique a un titre (petites capitales grises) ; les autres sections gardent leur fine ligne, sans titre.
+      const titre = m.titres?.[i] ?? null;
+      const section = h('div', { class: `menu-section${titre ? ' menu-section-titree' : ''}`, ...(titre ? { role: 'group', 'aria-label': titre, dataset: { rubrique: titre } } : {}) },
+        titre ? h('div', { class: 'menu-titre-rubrique menu-texte', 'aria-hidden': 'true' }, titre) : null);
       for (const e of liste) {
-        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { infobulle: e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}) } },
+        if (e.bientot) {
+          // « Bientôt » : visible dès aujourd'hui, grisé, sans adresse (rien à ouvrir) ; ce n'est pas un lien, il ne prend pas le focus du clavier.
+          const s = h('span', { class: 'menu-entree menu-entree-bientot', 'aria-disabled': 'true', dataset: { infobulle: `${e.libelle} (bientôt)`, role: 'entree-bientot' } },
+            icone(e.icone), h('span', { class: 'menu-texte' }, e.libelle), ' ', h('span', { class: 'menu-compteur menu-compteur-gris menu-bientot' }, 'bientôt')); // l'espace (invisible dans la ligne flexible) sépare les deux mots pour la lecture
+          section.append(s);
+          continue;
+        }
+        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { infobulle: e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}), ...(e.secondaire ? { secondaire: '' } : {}) } }, // data-secondaire : caché dans le menu replié sur ordinateur (css/os.css)
           icone(e.icone), h('span', { class: 'menu-texte' }, e.libelle));
+        if (e.compteur) {
+          // Compteur (A21) : jaune ou gris, la coche verte à 0, RIEN tant que le nombre n'est pas connu (lecture en cours ou en échec : jamais un faux 0 ni un faux ✓).
+          const c = h('span', { class: `menu-compteur menu-compteur-${e.compteur.couleur === 'jaune' ? 'jaune' : 'gris'}`, hidden: true, dataset: { role: 'compteur-menu', cle: e.compteur.cle } },
+            h('span', { 'aria-hidden': 'true', class: 'menu-compteur-nombre' }), h('span', { class: 'sr-only' }));
+          a.append(c);
+          entreesCompteur.push({ a, entree: e, compteur: c });
+        }
         if (e.badge) {
           // Pastille ronde rouge : le nombre est vu à l'œil (aria-hidden), la phrase « n à valider » est lue par les lecteurs d'écran (texte masqué).
           const pastille = h('span', { class: 'menu-badge', hidden: true, dataset: { role: 'badge-menu' } }, h('span', { 'aria-hidden': 'true', class: 'menu-badge-nombre' }), h('span', { class: 'sr-only' }));
@@ -140,9 +200,43 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
         section.append(a);
       }
       groupe.append(section);
-    }
+    });
     nav.append(groupe);
   }
+  /** Compteur d'une entrée (A21) : rien tant qu'il est inconnu, la coche verte à 0, le nombre sinon ; la phrase complète est lue par les lecteurs d'écran. */
+  function majCompteurEntree({ a, entree, compteur }) {
+    const cfg = { ...entree.compteur, ...(apis.get(entree.module)?.motsCompteurMenu?.(entree.compteur.cle) ?? {}) }; // mots donnés par le module (« IA »)
+    const n = compteurDe(cfg.cle);
+    compteur.hidden = n === null;
+    compteur.classList.toggle('menu-compteur-ok', n === 0);
+    // Le nombre seul dans son morceau, les mots du dessin (« IA », « nouvelles ») à part : le menu replié ne montre que le nombre sur l'icône.
+    const { avant = '', apres = '', apresUn = apres } = cfg;
+    const mots = n === null || n === 0 ? ['', ''] : [avant, n === 1 ? apresUn : apres];
+    compteur.firstChild.replaceChildren(
+      ...(mots[0] ? [h('span', { class: 'menu-compteur-mot' }, `${mots[0]} `)] : []),
+      texteCompteur(n),
+      ...(mots[1] ? [h('span', { class: 'menu-compteur-mot' }, ` ${mots[1]}`)] : []));
+    compteur.lastChild.textContent = n === null ? '' : n === 0 ? 'rien à faire' : `${n} ${cfg.texte ?? ''}`.trim();
+    a.dataset.compteur = n === null ? '' : String(n);
+  }
+  entreesCompteur.forEach(majCompteurEntree);
+  const arretAffichageCompteurs = surCompteur((cle) => entreesCompteur.filter((x) => x.entree.compteur.cle === cle).forEach(majCompteurEntree));
+  // Lecture des compteurs APRÈS le premier affichage du menu (jamais bloquant), une seule fois par menu monté ; chaque lecture est limitée à 10 s
+  // (au-delà, ou en cas d'erreur : rien n'est montré). Les écrans annoncent ensuite le nombre quand ils relisent leurs données (badges.js, annoncerCompteur).
+  let compteursVivants = true;
+  const minuteurCompteurs = setTimeout(() => {
+    const vus = new Set();
+    for (const { entree } of entreesCompteur) {
+      const { cle } = entree.compteur;
+      if (vus.has(cle)) continue;
+      vus.add(cle);
+      const lire = apis.get(entree.module)?.lireCompteurMenu;
+      if (typeof lire !== 'function') continue;
+      avecDelai(() => lire(cle, { compte }), DELAI_COMPTEUR_MENU)
+        .then((n) => { if (compteursVivants && compteurValide(n) !== null) annoncerCompteur(cle, n); })
+        .catch((e) => console.warn('compteur du menu illisible', cle, e?.code ?? e?.message));
+    }
+  }, 0);
   /** Met à jour la pastille et le lien d'une entrée : le lien arrive sur l'écran du badge quand il y a quelque chose à traiter, sinon sur l'entrée habituelle. */
   function majBadgeEntree({ a, entree, pastille }) {
     const n = badgeDe(entree.module);
@@ -167,9 +261,14 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     class: 'avatar avatar-initiale', style: { width: `${taille}px`, height: `${taille}px` },
     ...(nomAccessible ? { role: 'img', 'aria-label': compte.nom } : { 'aria-hidden': 'true' }),
   }, [...String(compte.nom || '?')][0].toUpperCase());
-  const marqueNom = h('span', { class: 'menu-marque-nom' });
+  // Nom et logo de l'espace, en haut à gauche : un lien vers l'accueil de l'espace (28/11/2026 : ils ne faisaient rien au clic), même menu replié (logo seul).
+  // Le nom accessible commence par le nom visible (commande vocale), puis dit où va le lien.
+  const libelleAccueil = () => `${client.nom || 'Espace'} : aller à l'accueil`;
+  const marqueNom = h('a', { class: 'menu-marque-nom', href: lien(accueil), dataset: { role: 'marque-accueil' } });
   const remplirMarque = () => {
     remplir(marqueNom, logoEspace(client.logo, 26, 'menu-logo-client'), h('span', { class: 'menu-texte' }, ...nomEspace(client)));
+    marqueNom.setAttribute('aria-label', libelleAccueil());
+    marqueNom.toggleAttribute('data-sans-logo', !client.logo); // sans logo, menu replié : rien à montrer, le lien sort du parcours au clavier (CSS)
   };
   remplirMarque();
 
@@ -193,11 +292,12 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
       ...(compte.email && compte.email.toLowerCase() !== String(compte.nom || '').toLowerCase() ? [{ texte: compte.email }] : []),
       { libelle: 'Réglages', icone: 'settings', action: allerDepuisMenu('reglages') },
       // Espace complet : « Portail devis » mène au portail de la même installation (préfixe de l'espace appliqué par naviguer : #/portail-devis chez Jérôme, #/espace/<client>/portail-devis chez un client) ; seulement si Devis est actif ici (décision de Jérôme du 10/11/2026).
-      ...(!retour && modulesDuPortail('portail-devis', idsModules).length ? [{ libelle: 'Portail devis', icone: 'file-text', action: allerDepuisMenu('portail-devis') }] : []),
+      // Débranché le 30/11/2026 (un seul type d'affichage) : pour rebrancher, PORTAIL_DEVIS_ACTIF = true dans js/os/portail.js.
+      ...(PORTAIL_DEVIS_ACTIF && !retour && modulesDuPortail('portail-devis', idsModules).length ? [{ libelle: 'Portail devis', icone: 'file-text', action: allerDepuisMenu('portail-devis') }] : []),
       // Portail devis seul : « Exporter mes données » et « Espace complet » vivent ici, plus dans le menu latéral (décision de Jérôme du 10/11/2026).
       ...actionsRetour.map((x) => ({ libelle: x.libelle, icone: x.icone, action: x.surClic })),
       ...(retour && /^#\//.test(retour.href) ? [{ libelle: retour.libelle, icone: 'layout-dashboard', action: () => { if (estTelephone()) ouvrirMobile(false); location.hash = retour.href; } }] : []), // adresse construite par la coque (jamais saisie) ; hors du préfixe client, comme l'ancien lien data-hors-prefixe
-      ...(idsModules.length ? [{ libelle: 'Voir le journal des modifications', icone: 'history', action: allerDepuisMenu('journal') }] : []), // dès qu'un module est actif : le Journal est un écran de la coque
+      ...(idsModules.length && !(racineDeJerome && pagesTechniquesCachees(compte)) ? [{ libelle: 'Voir le journal des modifications', icone: 'history', action: allerDepuisMenu('journal') }] : []), // dès qu'un module est actif : le Journal est un écran de la coque ; maison d'un client : titulaire seul
       ...(idsModules.includes('mcp') ? [{ libelle: 'Connecter mon ChatGPT', icone: 'link', action: allerDepuisMenu('mcp/infos') }] : []),
       { noeud: boutonTheme('menu-pop-entree') },
       { noeud: boutonModeTest },
@@ -318,7 +418,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   const barreOutils = h('div', { class: 'barre-outils' }, recherche.element, boutonPlus);
 
   const marqueHaut = h('a', { class: 'barre-haut-marque', href: lien(accueil) });
-  const remplirMarqueHaut = () => remplir(marqueHaut, logoEspace(client.logo, 22, 'barre-haut-logo'), h('span', {}, ...nomEspace(client)));
+  const remplirMarqueHaut = () => { remplir(marqueHaut, logoEspace(client.logo, 22, 'barre-haut-logo'), h('span', {}, ...nomEspace(client))); marqueHaut.setAttribute('aria-label', libelleAccueil()); };
   remplirMarqueHaut();
   const barreHaut = h('header', { class: 'barre-haut' }, boutonMobile, marqueHaut, boutonRecherche, boutonPlusMobile, initiale(30, true));
   const voile = h('div', { class: 'voile-menu', onclick: () => ouvrirMobile(false) });
@@ -350,6 +450,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   const surBascule = window.matchMedia('(max-width: 767px)');
   surBascule.addEventListener?.('change', majRepli);
   nav.addEventListener('click', (e) => { if (e.target.closest('a') && estTelephone()) ouvrirMobile(false); });
+  marqueNom.addEventListener('click', () => { if (estTelephone()) ouvrirMobile(false); }); // tiroir du téléphone : il se referme sur l'accueil
 
   const ignorerTouche = (e) => {
     const cible = e.target;
@@ -387,15 +488,22 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     // La recherche du haut et le gros bouton « + » ne servent que sur l'Accueil, Personnes, Organisations, Affaires, Projets, l'éditeur, la liste des devis et le Catalogue (25/10/2026).
     const avecOutils = PAGES_AVEC_OUTILS.some((p) => route === p || route.startsWith(p.endsWith('/') ? p : `${p}/`));
     coquille.classList.toggle('sans-outils', !avecOutils);
+    const modeAppli = PAGES_APPLICATION.includes(route);
+    coquille.classList.toggle('mode-appli', modeAppli);
+    if (modeAppli) ouvrirMobile(false);
     coquille.classList.toggle('outils-defilent', route === 'devis/editeur' || route.startsWith('devis/editeur/') || route.startsWith('devis/voir/'));
     if (!avecOutils) coquille.classList.remove('recherche-ouverte');
     // Une entrée dont le chemin est exactement la route l'emporte : le préfixe d'un module (« devis ») n'allume pas « Devis » sur devis/relances quand « Relances » est au menu.
-    const exacte = entrees.some((a) => route === a.dataset.chemin || route.startsWith(`${a.dataset.chemin}/`));
+    const direct = (a) => route === a.dataset.chemin || route.startsWith(`${a.dataset.chemin}/`);
+    const exacte = entrees.some(direct);
+    // Deux entrées imbriquées (menu par métiers, A21 : « Toutes les factures » = achatsfactures/liste, « Factures à contrôler » = achatsfactures/liste/a-examiner) :
+    // seule la plus précise s'allume.
+    const plusLongue = Math.max(0, ...entrees.filter(direct).map((a) => a.dataset.chemin.length));
     for (const a of entrees) {
       // Les pages d'un module qui n'ont pas (ou plus) d'entrée de menu allument l'entrée de leur écran principal : archives et modèles -> Projets.
       const chemin = ROUTES_SOUS_ENTREE.find(([prefixe]) => route === prefixe || route.startsWith(`${prefixe}/`))?.[1];
       // Entrée d'un module à onglets (data-prefixe) : allumée sur tous les écrans du module, quel que soit l'onglet.
-      const actif = route === a.dataset.chemin || route.startsWith(`${a.dataset.chemin}/`) || (!exacte && chemin === a.dataset.chemin)
+      const actif = (direct(a) && a.dataset.chemin.length === plusLongue) || (!exacte && chemin === a.dataset.chemin)
         || Boolean(!exacte && a.dataset.prefixe && route.startsWith(`${a.dataset.prefixe}/`));
       a.classList.toggle('actif', actif);
       if (actif) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -407,5 +515,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     remplirMarque();
     remplirMarqueHaut();
   }
-  return { contenu, activer, majClient, arreter: () => { arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
+  // Un écran qui éteint le filtre de son adresse (remplacerAdresse, A21) ne recharge rien : le menu rallume quand même l'entrée de la nouvelle adresse.
+  const arretRemplacement = surAdresseRemplacee((route) => activer(route));
+  return { contenu, activer, majClient, arreter: () => { arretRemplacement(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
 }

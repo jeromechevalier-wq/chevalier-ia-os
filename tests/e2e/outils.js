@@ -3,6 +3,7 @@ import { test as base, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { portsCourants } from '../ports.js';
+import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 
 // Un projet Firebase par worker Playwright (sur le même émulateur) : deux workers ne voient jamais les données l'un de l'autre.
 // Hors Playwright (TEST_PARALLEL_INDEX absent), le projet d'avant.
@@ -20,6 +21,17 @@ export const EMULATEURS_APPLI = { projet: PROJET, auth: separer(HOTE_AUTH), fire
 export const JEROME = 'jerome.chevalier@gmail.com';
 export const CHARLES = 'jeromebot.chevalierbot@gmail.com';
 export const URL_APP = '/?emulateurs=1';
+/** Fiche reglages_maison/maison des parcours (chantier 0) : les mêmes comptes qu'avant (Jérôme et Charles ; Jérôme seul pour la Console et la base). */
+const FICHE_PARCOURS = Object.freeze({
+  comptes_autorises: [JEROME, CHARLES], comptes_jerome_seul: [JEROME], super_admins: [JEROME, CHARLES], comptes_oauth_autorises: [JEROME, CHARLES],
+  proprietaire_par_defaut: JEROME, n8n_url: `https://${['n8n', 'chevalier-ia', 'fr'].join('.')}`, projet_plateforme_lie: '',
+});
+
+/** reglages_maison/ecran des parcours : les noms et portraits d'avant le chantier 0. */
+export const ECRAN_PARCOURS = Object.freeze({
+  personnes: [{ email: JEROME, nom: 'Jérôme', portrait: 'assets/jerome-portrait.png' }, { email: CHARLES, nom: 'Charles', portrait: 'assets/charles-portrait.png' }],
+  comptes_jerome_seul: [JEROME],
+});
 
 const DOSSIER_FIREBASE = fileURLToPath(new URL('../node_modules/firebase/', import.meta.url));
 
@@ -34,6 +46,11 @@ export async function reinitialiser({ viderAuth = true } = {}) {
   const r1 = await fetch(`${FIRESTORE}/emulator/v1/projects/${PROJET}/databases/(default)/documents`, { method: 'DELETE' });
   const r2 = viderAuth ? await fetch(`${AUTH}/emulator/v1/projects/${PROJET_DE_BASE}/accounts`, { method: 'DELETE' }) : { ok: true };
   if (!r1.ok || !r2.ok) throw new Error('Réinitialisation des émulateurs impossible');
+  // Chantier 0 (25/11/2026) : les règles lisent les comptes dans reglages_maison/maison ; sans elle, tout est refusé. Recréée tout de suite après l'effacement.
+  await semerFicheEmulateur({ projet: PROJET, hote: HOTE_FIRESTORE, fiche: FICHE_PARCOURS });
+  // Partie navigateur (26/11/2026) : l'écran lit « public » avant la connexion et « ecran » (noms, portraits, Jérôme seul) après.
+  await semerFicheEmulateur({ projet: PROJET, hote: HOTE_FIRESTORE, document: 'ecran', fiche: ECRAN_PARCOURS });
+  await semerFicheEmulateur({ projet: PROJET, hote: HOTE_FIRESTORE, document: 'public', fiche: { mode_crm: true } });
 }
 
 function versValeur(v) {
@@ -181,6 +198,59 @@ export function estTelephone(page) {
 }
 
 /**
+ * Connecte un compte Google fictif (émulateur Auth) sur la page déjà ouverte, sans attendre la promesse de connexion DANS page.evaluate.
+ * Pourquoi : Chrome rend parfois « Promise was collected » pour une promesse attendue par page.evaluate, même quand elle s'est bien
+ * résolue ; Playwright traduit ce refus par « Execution context was destroyed, most likely because of a navigation » alors qu'aucune
+ * navigation n'a eu lieu (tests instables de la nuit du 27/11/2026 : R6, 4c, M14, M20…). On lance donc la connexion sans l'attendre,
+ * puis on lit son état par de petites lectures synchrones. Une connexion refusée échoue toujours, avec son message.
+ */
+/**
+ * Crochets de test ajoutés à window.__chevalierTest (émulateurs seulement), à poser AVANT d'ouvrir la page (valables à chaque chargement). `window.__chevalierTest` est créé
+ * par js/os/auth.js au chargement : on attend cette affectation pour y ajouter `champs` (jamais un objet posé plus tôt, que la connexion de test prendrait pour le sien).
+ */
+export async function poserCrochetsDeTest(page, champs) {
+  // Plusieurs appels se cumulent (ex. accueilParDefaut posé par un beforeEach, puis une panne posée par le test) : le dernier posé gagne champ par champ.
+  await page.addInitScript((c) => {
+    const enAttente = window.__crochetsEnAttente || (window.__crochetsEnAttente = {});
+    Object.assign(enAttente, structuredClone(c));
+    if (window.__crochetsPoses) return;
+    window.__crochetsPoses = true;
+    Object.defineProperty(window, '__chevalierTest', {
+      configurable: true,
+      get: () => undefined,
+      set: (v) => { Object.defineProperty(window, '__chevalierTest', { value: Object.assign(v, window.__crochetsEnAttente), writable: true, configurable: true }); },
+    });
+  }, champs);
+}
+
+/**
+ * Parcours du village : l'accueil par défaut (document « Mon accueil » absent) redevient le village, comme avant le 28/11/2026 (crochet accueilParDefaut de
+ * js/os/village-preferences.js). La lecture du vrai document et le jeu par défaut (allumé chez Jérôme, éteint chez un client) ne changent pas.
+ */
+export async function villageParDefaut(page) {
+  await poserCrochetsDeTest(page, { accueilParDefaut: 'village' });
+}
+
+/** Interrupteurs « Mon accueil » imposés pour un parcours (crochet preferencesAccueil, js/os/village-preferences.js) : remplace la lecture du document. */
+export async function imposerPreferencesAccueil(page, preferences) {
+  await poserCrochetsDeTest(page, { preferencesAccueil: preferences });
+}
+
+export async function connecterCompte(page, email, emailVerifie = true, reglages = null) {
+  // Attendre la fin du démarrage de la page : une connexion lancée pendant le chargement (surtout en téléphone) peut être perdue.
+  await page.waitForFunction(() => window.__chevalierTest && !document.querySelector('#app > .chargement'));
+  await page.evaluate(([e, v, r]) => {
+    const T = window.__chevalierTest;
+    if (r) Object.assign(T, r);
+    T.etatConnexion = 'en cours';
+    T.connecter(e, v).then(() => { T.etatConnexion = 'ok'; }, (x) => { T.etatConnexion = `refusée : ${x?.message ?? x}`; });
+  }, [email, emailVerifie, reglages]);
+  await expect.poll(() => page.evaluate(() => window.__chevalierTest?.etatConnexion), { message: `connexion de test de ${email}` }).not.toBe('en cours');
+  const etat = await page.evaluate(() => window.__chevalierTest?.etatConnexion);
+  if (etat !== 'ok') throw new Error(`Connexion de test de ${email} : ${etat ?? 'page rechargée pendant la connexion'}`);
+}
+
+/**
  * Ouvre l'appli et connecte un compte Google fictif sur l'émulateur Auth.
  * (La fenêtre Google elle même a besoin d'apis.google.com : le bouton est testé à part.)
  */
@@ -188,7 +258,7 @@ export async function connecter(page, email = JEROME, { attendreAccueil = true, 
   await page.goto(`${URL_APP}#/${route}`);
   await expect(page.getByRole('button', { name: 'Se connecter avec Google' })).toBeVisible();
   await page.waitForFunction(() => !!window.__chevalierTest);
-  await page.evaluate(([e, v]) => window.__chevalierTest.connecter(e, v), [email, emailVerifie]);
+  await connecterCompte(page, email, emailVerifie);
   if (attendreAccueil) {
     await expect(page.locator('.coquille')).toBeVisible();
     if (route === 'crm/accueil') await expect(page.locator('.grille-objectifs .objectif')).toHaveCount(5);
@@ -210,7 +280,7 @@ export async function attendreCalme(page, calmeMs = 400, maxMs = 8000) {
 }
 
 /** Ouvre le menu sur téléphone si nécessaire (il peut déjà l'être). */
-async function ouvrirMenuTelephone(page) {
+export async function ouvrirMenuTelephone(page) {
   if (estTelephone(page) && !(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click();
 }
 
@@ -294,6 +364,26 @@ export const test = base.extend({
     await context.route('**/devisPreparerEmailEtat', (route) => (route.request().method() === 'OPTIONS'
       ? route.fulfill({ status: 204, headers: corsDefaut })
       : route.fulfill({ status: 200, headers: corsDefaut, body: JSON.stringify({ result: { branche: false } }) })));
+    // Or du village (interrupteurs « Mon accueil », 27/11/2026) : l'or est branché à CHAQUE session (hors portail devis), même sans village ; toute bonne nouvelle annoncée
+    // par un module appelle donc la fonction `villageOr`, qui n'existe pas dans le navigateur de test. Réponse par défaut « déjà compté » (avec CORS) ; les parcours de l'or
+    // posent leur propre route sur la page (elle passe avant celle-ci).
+    await context.route(/cloudfunctions\.net\/villageOr$/, (route) => (route.request().method() === 'OPTIONS'
+      ? route.fulfill({ status: 204, headers: corsDefaut })
+      : route.fulfill({ status: 200, headers: corsDefaut, contentType: 'application/json', body: JSON.stringify({ result: { ok: true, gagne: 0, raison: 'deja' } }) })));
+    // Console > Conformité (28/11/2026) : l'onglet appelle `consoleConformite`, absente du navigateur de test. Réponse par défaut « aucun passage », avec CORS ;
+    // tests/e2e/console-conformite.spec.js pose sa propre route sur la page (elle passe avant celle-ci).
+    await context.route(/\/consoleConformite$/, (route) => (route.request().method() === 'OPTIONS'
+      ? route.fulfill({ status: 204, headers: corsDefaut })
+      : route.fulfill({ status: 200, headers: corsDefaut, contentType: 'application/json', body: JSON.stringify({ result: { passage: null, lignes: [], motifs: [] } }) })));
+    // Console (registre des bâtiments, 28/11/2026) : la Vue d'ensemble appelle `consoleBatiments`, qui n'existe pas dans le navigateur de test. Réponse par défaut « vide »
+    // (0 appartement, registre vide : le schéma figé reste tel quel), avec CORS ; tests/e2e/console.spec.js pose sa propre route sur la page (elle passe avant celle-ci).
+    await context.route(/\/consoleBatiments$/, (route) => (route.request().method() === 'OPTIONS'
+      ? route.fulfill({ status: 204, headers: corsDefaut })
+      : route.fulfill({ status: 200, headers: corsDefaut, contentType: 'application/json', body: JSON.stringify({ result: { os: { projets: [] }, immeuble: { projets: [], appartements: [], total_appartements: 0 }, maisons: [], releves: {}, motifs: [] } }) })));
+    // Photos de la page de connexion d'une maison (js/os/connexion-photos.js) : le dépôt n'en a jamais (maison/ est ignoré par git). Réponse par défaut :
+    // le vrai 404 d'une maison sans photo (le navigateur le note dans sa console : seule exception admise par le contrôle C20 ci-dessous, ERREUR_PHOTO_ABSENTE).
+    // Un parcours qui veut des photos pose sa propre route sur la page (elle passe avant celle-ci).
+    await context.route(/\/maison\/connexion-\d+\.jpg(\?.*)?$/, (route) => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' }));
     // La page de connexion de l'émulateur Auth charge des styles externes facultatifs.
     await context.route(/https:\/\/(unpkg\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)\/.*/, (route) =>
       route.fulfill({ status: 200, body: '', headers: { 'Content-Type': route.request().url().endsWith('.js') ? 'text/javascript' : 'text/css' } }));
@@ -305,12 +395,16 @@ export const test = base.extend({
   }, { auto: true }],
 });
 
+/** 404 d'une photo de connexion absente : « Failed to load resource … 404 … (http://hôte/maison/connexion-N.jpg) », rien d'autre. */
+export const ERREUR_PHOTO_ABSENTE = /status of 404 \(Not Found\) \(https?:\/\/[^/\s]+\/maison\/connexion-\d+\.jpg(\?[^)\s]*)?\)$/;
+
 /** C20 : aucune erreur dans la console du navigateur pendant le parcours. */
 test.afterEach(async ({ erreursConsole }, info) => {
   if (info.annotations.some((a) => a.type === 'erreurs-reseau-attendues')) return;
   // Une transaction Firestore refusée (409) pendant une écriture directe du test est rejouée par le SDK : le navigateur la note dans sa console,
   // mais ce n'est pas une erreur de l'appli (cause des échecs au hasard « 409 Conflict », voir docs/acceleration-tests-mesures.md). Toute autre erreur reste signalée.
-  const reelles = erreursConsole.filter((m) => !/status of 409 \(Conflict\).*documents:commit/.test(String(m)));
+  // Le 404 d'une photo de connexion absente (/maison/connexion-N.jpg, maison sans photo) est le fonctionnement normal : seule cette adresse est exceptée.
+  const reelles = erreursConsole.filter((m) => !/status of 409 \(Conflict\).*documents:commit/.test(String(m)) && !ERREUR_PHOTO_ABSENTE.test(String(m)));
   expect(reelles, 'Erreurs dans la console du navigateur').toEqual([]);
 });
 

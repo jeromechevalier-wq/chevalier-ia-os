@@ -1,3 +1,4 @@
+// DÉBRANCHÉ le 30/11/2026 avec le portail devis (un seul type d'affichage, demande de Jérôme) : plus rien ne l'appelle. Pour rebrancher : PORTAIL_DEVIS_ACTIF = true dans js/os/portail.js.
 // Bloc « Page introuvable » du portail devis seul : le MÊME aux deux entrées (chez Jérôme, js/main.js ; chez un client, js/os/espace-modules.js).
 // Deux liens : « Retour à l'accueil » (accueil du portail, ou espace complet quand le portail est vide) et, si l'écran demandé existe dans l'espace complet,
 // « Ouvrir dans l'espace complet » (même route sans le préfixe du portail). Les deux liens marqués data-hors-prefixe quand ils sortent du portail.

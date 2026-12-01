@@ -55,13 +55,14 @@ service cloud.firestore {
     }
 
     // Journal d'audit et codes de confirmation (audit du 12/11/2026, R1 et R2) : le joker ci-dessous ne les couvre PAS en écriture.
+    // acteur : l'e-mail du jeton tel quel ou en minuscules (Mon espace écrit auth.currentUser.email tel quel, 01/12/2026).
     // crm_audit et crm_audit_avant : l'écran en CRÉE (dans le même lot que la donnée), jamais de modification ni de suppression ; mcp_codes : serveur seulement.
     function collectionAuditOuCodes(collection) {
       return collection in ['crm_audit', 'crm_audit_avant', 'mcp_codes'];
     }
     match /clients/{client}/crm_audit/{id} {
       allow read: if roleDe(client) in ['editeur', 'lecteur'];
-      allow create: if roleDe(client) == 'editeur' && request.resource.data.get('via', '') == 'ecran' && request.resource.data.get('acteur', '') == request.auth.token.email.lower();
+      allow create: if roleDe(client) == 'editeur' && request.resource.data.get('via', '') == 'ecran' && request.resource.data.get('acteur', '') in [request.auth.token.email, request.auth.token.email.lower()];
       allow update, delete: if false;
     }
     match /clients/{client}/crm_audit_avant/{id} {
@@ -71,6 +72,12 @@ service cloud.firestore {
     }
     match /clients/{client}/mcp_codes/{id} {
       allow read, write: if false;
+    }
+
+    // Module Rendez-vous (15/11/2026) : les SMS (rdv_messages) et la liste des désinscrits (rdv_parametres/desinscrits) sont écrits par le SERVEUR seulement ; l'écran les lit.
+    // Le document `reglages` de rdv_parametres reste écrit par les éditeurs (match dédié plus bas). Lecture : comme le reste des données du client.
+    function collectionDuRdv(collection) {
+      return collection in ['rdv_messages', 'rdv_parametres'];
     }
 
     // Tableau de bord : lisible par les membres, écrit par le SERVEUR seulement (la porte des scripts GitHub et les fonctions de saisie), jamais par un navigateur,
@@ -197,10 +204,65 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Rendez-vous : réglages écrits par les éditeurs, jamais la liste des désinscrits (serveur seulement). La lecture est celle du joker ci-dessous (collection entière écoutée par l'écran).
+    match /clients/{client}/rdv_parametres/{id} {
+      allow write: if id != 'desinscrits' && roleDe(client) == 'editeur';
+    }
+
+    // Village de l'accueil, rangé par chaque utilisateur (27/11/2026) : mêmes règles que chez Jérôme (firestore.rules), sous l'espace du client.
+    // Seul le compte lui-même, membre (éditeur ou lecteur) de ce client, lit et écrit les siens : aucun autre membre. Fonctions recopiées à l'identique (verrou dans tests/maison-village.test.js). Exclue du joker ci-dessous.
+    function villageCase(d, k) { return d[k] is int && d[k] >= 0 && d[k] <= 23; }
+    function villagePlace(d, obligatoire) {
+      return d.keys().hasAll(['c', 'l']) ? (villageCase(d, 'c') && villageCase(d, 'l')) : (!obligatoire && !d.keys().hasAny(['c', 'l']));
+    }
+    function villageNom(d) { return d.nom is string && d.nom.size() >= 1 && d.nom.size() <= 40; }
+    function villageBatimentValide(id) {
+      let d = request.resource.data;
+      let s = d.get('sorte', '');
+      return (!d.keys().hasAny(['modifieLe']) || d.modifieLe == request.time)
+        && (
+          (s == 'besoin' && id.matches('^b-[a-z0-9-]{1,60}$') && d.keys().hasOnly(['sorte', 'c', 'l', 'cache', 'nom', 'modifieLe'])
+            && villagePlace(d, false) && (!d.keys().hasAny(['cache']) || d.cache is bool) && (!d.keys().hasAny(['nom']) || villageNom(d)))
+          || (s == 'lien' && id.matches('^l-[a-z0-9-]{1,60}$') && d.keys().hasOnly(['sorte', 'nom', 'url', 'batiment', 'c', 'l', 'modifieLe'])
+            && d.keys().hasAll(['nom', 'url', 'batiment']) && villageNom(d) && villagePlace(d, true)
+            && d.url is string && d.url.size() <= 300 && d.url.matches('^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?([/?#][-!#$%&()*+,./0-9:;=?@A-Z^_a-z{|}~]*)?$')
+            && d.batiment is string && d.batiment.matches('^[a-z][a-z-]{0,29}$'))
+          || (s == 'petite' && id.matches('^p-[a-z0-9-]{1,60}$') && d.keys().hasOnly(['sorte', 'parent', 'nom', 'cible', 'cachee', 'modifieLe'])
+            && d.keys().hasAll(['parent', 'nom', 'cible']) && villageNom(d) && (!d.keys().hasAny(['cachee']) || d.cachee == true)
+            && d.parent is string && d.parent.matches('^b-[a-z0-9-]{1,60}$')
+            && d.cible is string && d.cible.size() <= 200 && d.cible.matches('^#/[A-Za-z0-9][A-Za-z0-9_-]*(/[A-Za-z0-9_-]+)*$'))
+        );
+    }
+    function villageSorteJeu(d) { return d.get('sorte', '') in ['decoration', 'champ', 'enclos']; }
+    // Un objet acheté (créé par le serveur) : le navigateur ne peut que le déplacer (c et l), jamais le créer, changer ses dates ni le supprimer.
+    function villageObjetDeplace(id) {
+      let d = request.resource.data;
+      return id.matches('^o-[a-z0-9-]{1,60}$') && villageSorteJeu(resource.data)
+        && d.diff(resource.data).affectedKeys().hasOnly(['c', 'l', 'modifieLe'])
+        && villagePlace(d, true) && (!d.keys().hasAny(['modifieLe']) || d.modifieLe == request.time);
+    }
+    // Un objet acheté (décoration, champ, enclos : créé par la fonction villageOr, étape 6b) se déplace seulement ; une maison (besoin, lien, petite) se crée, se change et se supprime.
+    match /clients/{client}/village_utilisateurs/{uid}/batiments/{id} {
+      allow read: if connecte() && request.auth.uid == uid && roleDe(client) in ['editeur', 'lecteur'];
+      allow create: if connecte() && request.auth.uid == uid && roleDe(client) in ['editeur', 'lecteur'] && villageBatimentValide(id);
+      allow update: if connecte() && request.auth.uid == uid && roleDe(client) in ['editeur', 'lecteur']
+        && (villageSorteJeu(resource.data) ? villageObjetDeplace(id) : villageBatimentValide(id));
+      allow delete: if connecte() && request.auth.uid == uid && roleDe(client) in ['editeur', 'lecteur'] && !villageSorteJeu(resource.data);
+    }
+    // Or du village (27/11/2026, étape 6a) : le portefeuille (or, gagne, parcelles, version) est lu par son propriétaire seul (même rôle que ses bâtiments) et écrit
+    // par la fonction villageOr seulement (elle revérifie chaque bonne nouvelle) ; le registre des gains (un gain par élément) : personne, ni en lecture ni en écriture.
+    match /clients/{client}/village_utilisateurs/{uid} {
+      allow read: if connecte() && request.auth.uid == uid && roleDe(client) in ['editeur', 'lecteur'];
+      allow write: if false;
+    }
+    match /clients/{client}/village_gains/{cle} {
+      allow read, write: if false;
+    }
+
     // Les données du client (tout sauf les fiches d'appartenance, traitées ci-dessus).
     match /clients/{client}/{collection}/{reste=**} {
-      allow read: if collection != 'membres' && collection != 'mcp_codes' && collection != 'devis_compteurs' && collection != 'crm_actions_lancements' && roleDe(client) in ['editeur', 'lecteur'];
-      allow write: if collection != 'membres' && !collectionAuditOuCodes(collection) && !collectionDesDocuments(collection) && !collectionDuJournal(collection) && !collectionDuTableauDeBord(collection) && !collectionSansSuppression(collection) && !collectionDesDevis(collection) && roleDe(client) == 'editeur';
+      allow read: if collection != 'village_utilisateurs' && collection != 'village_gains' && collection != 'membres' && collection != 'mcp_codes' && collection != 'devis_compteurs' && collection != 'crm_actions_lancements' && roleDe(client) in ['editeur', 'lecteur'];
+      allow write: if collection != 'village_utilisateurs' && collection != 'village_gains' && collection != 'membres' && !collectionAuditOuCodes(collection) && !collectionDesDocuments(collection) && !collectionDuRdv(collection) && !collectionDuJournal(collection) && !collectionDuTableauDeBord(collection) && !collectionSansSuppression(collection) && !collectionDesDevis(collection) && roleDe(client) == 'editeur';
     }
 
     // Tout le reste (racine, autres collections) : refusé.

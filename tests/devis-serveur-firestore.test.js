@@ -1,6 +1,7 @@
 // C2, C3, C5, C6 sur l'ÉMULATEUR Firestore (SDK d'administration réel : vraies transactions, Timestamps) : les numéros restent uniques même
 // quand dix finalisations partent en même temps, et les dates des devis restent des dates (Timestamp) après chaque transition.
 // Lancé avec les émulateurs (npm run test:module devis) ; ignoré si l'émulateur n'est pas démarré. Projet de démonstration, jamais de données réelles.
+import './_fiche-essai.js'; // chantier 0 : fiche reglages_maison des essais (propriétaire par défaut des fiches créées sans e-mail), branchée en mémoire sur le serveur
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeApp, deleteApp } from '../functions/node_modules/firebase-admin/lib/esm/app/index.js';
@@ -296,5 +297,44 @@ describe('Transitions des devis sur Firestore (émulateur)', { skip: emulateur ?
     const lignes = (await db.collection(C.audit).get()).docs.map((d) => d.data()).filter((l) => l.docId === r.id);
     assert.deepEqual(lignes.map((l) => [l.outil, l.action]), [['creer_devis_depuis_modele', 'creer']]);
     await assert.rejects(annulerDerniereModificationDevis({ ...c, maintenant: new Date(MAINTENANT.getTime() + 2000) }, { id: r.id }), /vient d’être créé, rien à annuler : utilise supprimer_devis/);
+  });
+
+  // Vrais Timestamp Firestore : la restauration d'un choix d'affaire compare `creeLe` d'une version absente de l'opération à la date du journal.
+  test('4d-3 choisir l’affaire, créer une version, restaurer : refusé (même avec forcer) ; sans nouvelle version : accepté', async () => {
+    await db.collection(C.affaires).doc('aff1').set({ titre: 'Rénovation' });
+    for (const avecVersion of [true, false]) {
+      await poser('v1', { affaireId: null });
+      await S.finaliser({ donnees, ctx: ctx(), devisId: 'v1' });
+      await S.changerStatut({ donnees, ctx: ctx(), devisId: 'v1', action: 'marquer_envoye' });
+      const r = await S.choisirAffaire({ donnees, ctx: ctx(), devisId: 'v1', affaireId: 'aff1' });
+      let nvId = null;
+      if (avecVersion) nvId = (await S.nouvelleVersion({ donnees, ctx: { ...ctx(), maintenant: new Date(MAINTENANT.getTime() + 3_600_000) }, devisId: 'v1' })).devis.id;
+      if (avecVersion) {
+        assert.ok((await brut(C.devis, nvId)).creeLe instanceof Timestamp, 'la date de création de la nouvelle version est un vrai Timestamp');
+        for (const forcer of [false, true]) {
+          await assert.rejects(() => restaurerOperation({ donnees, ctx: ctx(), operationId: r.operationId, apercu: false, forcer }), (e) => e.code === 'restauration_refusee' && /version de ce devis a été créée depuis/.test(e.message));
+        }
+        assert.equal((await brut(C.devis, 'v1')).affaireId, 'aff1');
+      } else {
+        await restaurerOperation({ donnees, ctx: ctx(), operationId: r.operationId, apercu: false, forcer: false });
+        assert.equal((await brut(C.devis, 'v1')).affaireId ?? null, null);
+      }
+      for (const nom of [C.devis, C.audit, C.auditAvant, C.devisCompteurs]) for (const d of (await db.collection(nom).get()).docs) await d.ref.delete();
+    }
+  });
+
+  test('4d-5 cas miroir sur l’émulateur : v2 brouillon déjà sur l’affaire, créée une heure AVANT le choix sur v1 (vrais Timestamp) : restauration ACCEPTÉE, v1 sans affaire, v2 reste sur l’affaire', async () => {
+    await db.collection(C.affaires).doc('aff1').set({ titre: 'Rénovation' });
+    await poser('v1', { affaireId: null });
+    await S.finaliser({ donnees, ctx: ctx(), devisId: 'v1' });
+    await S.changerStatut({ donnees, ctx: ctx(), devisId: 'v1', action: 'marquer_envoye' });
+    const nv = await S.nouvelleVersion({ donnees, ctx: ctx(), devisId: 'v1' });
+    await db.collection(C.devis).doc(nv.devis.id).update({ affaireId: 'aff1' });
+    const r = await S.choisirAffaire({ donnees, ctx: { ...ctx(), maintenant: new Date(MAINTENANT.getTime() + 3_600_000) }, devisId: 'v1', affaireId: 'aff1' });
+    assert.equal(r.versions, 1, 'seule v1 est écrite');
+    assert.ok((await brut(C.devis, nv.devis.id)).creeLe instanceof Timestamp);
+    await restaurerOperation({ donnees, ctx: ctx(), operationId: r.operationId, apercu: false, forcer: false });
+    assert.equal((await brut(C.devis, 'v1')).affaireId ?? null, null);
+    assert.equal((await brut(C.devis, nv.devis.id)).affaireId, 'aff1');
   });
 });

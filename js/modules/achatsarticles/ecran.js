@@ -1,0 +1,683 @@
+// Écran « Articles » (module Achats) : le dirigeant relie chaque article de ses fournisseurs à SON article interne, avec un coefficient. L'IA peut suggérer ; seul un humain valide.
+// Lecture seule par la couche d'accès à la base (donnees.js) ; toute écriture passe par les actions métier (actions.js). La liste est relue après chaque écriture :
+// A45 (29/11/2026) : l'écran montre TOUT DE SUITE ce que le serveur a confirmé, puis relit jusqu'à 3 fois tant que la lecture ne le montre pas (relecture.js, comme l'écran Examiner, A30).
+//
+// UNE SEULE LISTE de tous les articles : case à cocher à gauche, pastille de rapprochement à droite, filtres en un clic. Une barre d'action (en bas) apparaît dès qu'une case est cochée ;
+// son seul bouton dépend de la sélection (selection.js) : « Rapprocher ces N articles » ou « Ajouter au groupe « … » » (deux groupes cochés : pas de bouton, un texte d'aide).
+// Les cases ne sont jamais grisées. Sortir un article d'un groupe se fait dans la fenêtre du groupe (décocher puis « Enregistrer »), jamais dans la barre.
+// Filtre « Rapprochés » seul : une ligne par association (article interne) au lieu d'une ligne par article de fournisseur.
+//
+// L'écran est construit une fois ; `maj()` met à jour ce qui change (compteur, filtres, tableau, barre d'action) sans toucher au champ de recherche (le focus ne saute jamais).
+// Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau affiché (une ligne par article, ou l'onglet « Rapprochés ») se filtre selon son type
+// dans « Filtres » (filtres.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand elle est filtrée) ; chaque colonne se trie
+// par son en-tête (re-clic = sens inverse). Pas de bouton « + » (table reflet, A36) : rien n'est ajouté.
+import { h, icone, remplir, vider, toast, iconeInfo } from '../../os/ui.js';
+import { entonnoirColonne } from '../../os/filtres-colonnes.js';
+import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
+import { lien, remplacerAdresse } from '../../os/router.js';
+import { annoncerCompteur } from '../../os/badges.js';
+import { CLE_COMPTEUR_ARTICLES, FILTRE_SUGGESTIONS, ROUTE_LISTE, filtreEncorePose } from './compteur-menu.js';
+import { obtenirBadge, verifierAcces } from '../../os/acces-base.js';
+import { barreListe, enteteListe } from '../crm/barre-liste.js';
+import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
+import {
+  CODES_A_RELIRE, colonneFiltreeArticle, construireListe, CRITERES_ARTICLES_VIDES, triApresClicColonneArticle, CRITERES_TRI_ARTICLES, DUREE_ANNULATION_MS, erreurEtatChange, estDefaireGroupeIndisponible, executerEnSerie, planDefaireGroupe, filtrerArticles, fournisseursDe, lignesAssociations,
+  messageAnnulationDissociationImpossible, messageAnnulationGroupe, messageErreur, messageRefusAnnule, nombreFiltresArticles, pastillesArticles, resultatClic, retirerPastille,
+  statistiquesLignes, texteAucunResultat, TEXTE_ANNULATION_DISSOCIATION_CHANGE, TEXTE_DISSOCIE_ANNULABLE, TEXTE_TRONQUE, TEXTE_VIDE, MESSAGE_DISSOCIATION_ANNULEE,
+  texteCompteur, texteRefusAnnulable, textePrixAssociation, texteReferencesAssociation, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
+  texteAchete, texteAcheteAssociation, TRI_ARTICLES_ACHETE, refusParArticle,
+} from './logique.js';
+import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFiltres, filtreRapideActif, FILTRES_RAPIDES, pastillesLigne, pastillesReference, taillesAvecSuggestions, taillesGroupes } from './selection.js';
+import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
+import { euros } from './formats.js';
+import { libelleAchete } from '../achatscommun/periode.js';
+import { lireDonnees, lirePoids, lirePrixArticles, lireSurcoutsArticles, lireVilles, messageLecture } from './donnees.js';
+import { TEXTE_CHARGEMENT_ARTICLES } from './logique.js';
+import { annulerRefusSuggestion, oublierRefus, creerArticleReference, defaireGroupe, demanderSuggestions, dissocierRapprochement, marquerSansEquivalent, refuserSuggestion, renommerReference, validerRapprochement } from './actions.js';
+import { ouvrirAssociation } from './ecran-association.js';
+import { ouvrirFiltres } from './filtres.js';
+import { exporterListe } from './export.js';
+import { ecritRefusOublie, ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
+
+export const TITRE = 'Articles';
+// 30/11/2026 (Jérôme) : l'explication n'est plus un paragraphe sous le titre, mais une icône ⓘ juste après le titre (texte court, 20 mots au plus).
+export const EXPLICATION = 'Relie les articles de tes fournisseurs qui sont le même produit, pour comparer leurs prix. L’IA propose, tu valides.';
+/** A75 : texte du bandeau d'annulation (8 s) après « Sans équivalent ». */
+export const TEXTE_SANS_EQUIVALENT_ANNULABLE = 'Marqué sans équivalent.';
+/** A75 : « Annuler » de « Marqué sans équivalent. » a échoué (le message du serveur suit). */
+export const messageSansEquivalentNonAnnule = (e) => `« Sans équivalent » n’a pas pu être annulé : ${messageErreur(e)}`;
+
+const ICONES_ETAT = { connecte: 'circle-check', 'non-regle': 'link', reconnexion: 'triangle-alert', illisible: 'triangle-alert' };
+
+/** A39 : colonnes de chaque tableau (après la case à cocher), dans l'ordre : `id` = groupe de la fenêtre « Filtres », `tri` = critère de tri de l'en-tête. */
+const COLONNES_ARTICLES = [
+  { id: 'article', libelle: 'Article du fournisseur', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseur', tri: 'fournisseur' },
+  { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', get libelle() { return libelleAchete(); }, tri: 'achete', classe: 'col-montant' },
+  { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
+];
+const COLONNES_ASSOCIATIONS = [
+  { id: 'article', libelle: 'Article interne', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseurs', tri: 'fournisseur' },
+  { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', get libelle() { return libelleAchete(); }, tri: 'achete', classe: 'col-montant' },
+  { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
+];
+/** L1 : largeurs FIXES des colonnes, les mêmes dans les trois vues et sans filtre (css/achatsarticles.css, `col[data-largeur]`) : changer de filtre ne fait plus bouger les colonnes. */
+const largeursColonnes = () => h('colgroup', {}, ['coche', ...COLONNES_ARTICLES.map((c) => c.id)].map((id) => h('col', { dataset: { largeur: id } })));
+
+/** A75 : petite pastille « A », « B » ou « C » du « Poids € » (nom accessible « Poids € : A ») ; rien si le poids est indisponible. */
+function pastillePoids(classe) {
+  if (!classe) return null;
+  return h('span', { class: 'badge poids-classe', title: `Poids € : ${classe}`, dataset: { poids: classe } }, h('span', { 'aria-hidden': 'true' }, classe), h('span', { class: 'sr-only' }, `Poids € : ${classe}`));
+}
+/** A75 : pastilles d'une ligne dans leur conteneur (une seule ligne sur ordinateur, alignées au centre). La 1re reste le bouton `.pastille-rapprochement` (un seul par ligne). */
+function pastillesDeLigne(pastilles, { etat = null, nom, ouvrirFiche }) {
+  const [premiere, ...autres] = pastilles;
+  return h('div', { class: 'pastilles-ligne' },
+    h('button', { type: 'button', class: `badge pastille-rapprochement ${premiere.badge}`, title: premiere.infobulle ?? premiere.texte, dataset: { pastille: etat ?? premiere.sorte },
+      'aria-label': `${premiere.etincelle ? 'Suggestion IA ' : ''}${premiere.texte}${premiere.infobulle ? ` (${premiere.infobulle})` : ''} : ouvrir ${nom}`, onclick: ouvrirFiche },
+    premiere.etincelle ? icone('sparkles', { taille: 12 }) : null, h('span', { class: 'pastille-texte' }, premiere.texte)),
+    autres.map((p) => (p.sorte === 'refus'
+      // 040 : « Refusé par … » (gris discret) : son propre rendu ; un clic ouvre la fiche de l'article, comme la 1re pastille.
+      ? h('button', { type: 'button', class: `badge ${p.badge} pastille-refus`, title: p.infobulle ?? null, dataset: { refus: p.texte },
+        'aria-label': `${p.texte}${p.infobulle ? ` (${p.infobulle.replace(/\n/g, ' ; ')})` : ''} : ouvrir ${nom}`, onclick: ouvrirFiche }, p.texte)
+      : h('button', { type: 'button', class: `badge ${p.badge} pastille-suggestions`, title: p.infobulle ?? null, dataset: { suggestions: p.texte.replace(/\D/g, '') },
+        'aria-label': `Suggestion IA : ${p.texte} à valider, ouvrir ${nom}`, onclick: ouvrirFiche }, icone('sparkles', { taille: 12 }), p.texte))));
+}
+
+/** Carte d'état de l'accès (même rendu que celui des autres écrans Achats) quand la base n'est pas prête. `relancer(forcer)` relit l'accès. */
+function carteEtat(zone, etat, relancer) {
+  const enAlerte = etat === 'reconnexion' || etat === 'illisible';
+  const bouton = (libelle, forcer = false) => h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => relancer(forcer) }, icone('refresh-cw', { taille: 16 }), libelle);
+  remplir(zone, h('section', { class: 'carte-section', role: enAlerte ? 'alert' : 'status', dataset: { role: 'achats-etat', etat } },
+    h('p', { class: enAlerte ? 'mon-espace-erreur' : '', style: { display: 'flex', alignItems: 'flex-start', flexWrap: 'nowrap', gap: 'var(--esp-4)' } },
+      h('span', { style: { flex: 'none', display: 'inline-flex' } }, icone(ICONES_ETAT[etat] ?? 'triangle-alert', { taille: 18 })), h('span', { dataset: { role: 'achats-etat-texte' } }, texteAcces(etat))),
+    etat === 'non-regle' ? h('a', { class: 'bouton bouton-secondaire', href: lien('reglages/base') }, icone('chevron-right', { taille: 16 }), 'Ouvrir la connexion à la base') : null,
+    etat === 'reconnexion' ? bouton('Revérifier', true) : null,
+    etat === 'illisible' ? bouton('Réessayer') : null));
+}
+
+/** Monte l'écran dans `conteneur`. Rend la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). */
+/** `filtre` (A21) : dernier segment de l'adresse (`suggestions` = filtre « Suggestions IA à valider » déjà allumé, ouvert depuis « Articles à grouper » du menu). */
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, chargerEcharts, filtre = null } = {}) {
+  let vivant = true;
+  // Toutes les lectures de l'écran (premier chargement, relectures après une action, fenêtre « Association ») SANS la vue lente du « Poids € » :
+  // elle est lue à part (chargerPoids), une fois, et ses chiffres sont gardés (le poids ne change que quand des factures sont acceptées).
+  const lire = () => lireTout(undefined, { avecPoids: false });
+  /** « Poids € » : null (pas encore lu) | 'calcul' | 'ok' | 'absent' (la vue n'existe pas pour cette base) | 'erreur' (panne passagère, « Réessayer »). */
+  let poidsEtat = null;
+  let poidsLu = { poids: null, tronque: false };
+  // ---------------------------------------------------------------- état
+  let donnees = null;
+  let chargement = true;
+  let erreur = null;
+  let criteres = filtre === FILTRE_SUGGESTIONS ? appliquerFiltreRapide(CRITERES_ARTICLES_VIDES, 'suggere') : CRITERES_ARTICLES_VIDES;
+  let filtreAdresse = filtreEncorePose(criteres); // filtre venu de l'adresse : éteint, l'adresse redevient celle de la liste sans filtre
+  let tri = TRI_ARTICLES_DEFAUT;
+  let selection = [];
+  let verrou = false; // garde-fou immédiat (double clic avant que l'écran ne se mette à jour)
+  let suggestionsEnCours = false;
+  let erreurAction = '';
+  let resultatIA = null;
+  let fenetre = null;
+  /** Bandeaux « Annuler » encore visibles : leurs identifiants sont retirés quand un article est validé ou repris entre-temps (« Annuler » donnerait une erreur fantôme). */
+  const bandeaux = new Set();
+  /** A75 : le filtre et le tri de départ du « Poids € » ne se posent qu'UNE fois, au premier chargement réussi (jamais aux relectures ni après un choix de la personne). */
+  let departPose = false;
+  /** Vrai dès que la personne touche à la recherche, aux filtres (en un clic, fenêtre, pastilles, « Tout effacer », « Tout afficher », Poids €) ou au tri :
+   *  le départ « Poids € » ne se pose plus (un booléen, pas une comparaison d'objets : « Tout afficher » remet le même objet vide). */
+  let utilisateurAChange = filtreAdresse; // A21 : un filtre venu de l'adresse est un choix ; le départ « Poids € » ne le remplace pas
+
+  // ---------------------------------------------------------------- éléments fixes
+  const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
+  const boutonExporter = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'exporter-articles' }, onclick: () => exporterListe(affiches()) }, icone('download', { taille: 16 }), 'Exporter');
+  const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => { void demander(); } }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
+  // A36 (décision de Jérôme du 29/11/2026) : table reflet des factures des fournisseurs, pas de bouton « + » (on n'y crée rien à la main).
+  const entete = enteteListe({ titre: h('div', { class: 'titre-avec-aide' }, h('h1', {}, TITRE), iconeInfo(EXPLICATION, 'articles')), compteur, actions: [boutonExporter, boutonSuggestions] });
+  const blocSuggestions = h('p', { class: 'aide', role: 'status', hidden: true }, 'L’IA regarde tous les articles pas encore rapprochés pour trouver ceux qui sont le même produit : ça peut prendre jusqu’à quatre minutes. Rien n’est validé sans toi.');
+  const blocIA = h('div', { class: 'bandeau-ia', role: 'status', hidden: true });
+  const blocErreurAction = h('p', { class: 'erreur', role: 'alert', hidden: true });
+  const blocTronque = h('p', { class: 'erreur', role: 'alert', hidden: true }, TEXTE_TRONQUE);
+  const zoneEtat = h('div', { dataset: { role: 'zone-etat' } });
+  const zoneVide = h('div', { class: 'etat-vide carte-section', role: 'status', hidden: true });
+  const zoneTableau = h('div', { class: 'zone-affaires' });
+  const barreAction = h('div', { class: 'barre-action-articles', role: 'region', 'aria-label': 'Articles cochés', hidden: true });
+  const page = h('div', { class: 'page page-affaires page-rapprochements', dataset: { module: 'achats', ecran: 'articles' } });
+
+  const boutonFiltres = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'ouvrir-filtres' }, onclick: () => { void ouvrirLesFiltres(); } });
+  const groupeRapides = h('div', { class: 'filtres-rapides', role: 'group', 'aria-label': 'Filtrer les articles' });
+  const zonePastilles = h('div', { class: 'pastilles-actives' });
+  // A75 : liste « Poids € » (classes A / B / C), créée UNE fois, à côté des filtres en un clic ; `maj()` la met à jour.
+  const poids = comboPoids({ choisis: [], surChange: (classes) => { utilisateurAChange = true; criteres = { ...criteres, poids: classes }; maj(); } });
+  const vuesEtPoids = h('div', { class: 'vues-et-poids' }, groupeRapides, poids.element);
+  const selecteurTri = h('select', { class: 'champ champ-tri', 'aria-label': 'Trier par', dataset: { role: 'tri' },
+    onchange: (e) => { const c = CRITERES_TRI_ARTICLES.find((x) => x.id === e.target.value); if (c) { utilisateurAChange = true; tri = { critere: c.id, sens: c.sens }; maj(); } } });
+  const boutonSens = h('button', { type: 'button', class: 'bouton-icone bouton-tri-sens', dataset: { action: 'sens-tri' }, onclick: () => { utilisateurAChange = true; tri = { critere: tri.critere, sens: tri.sens === 'asc' ? 'desc' : 'asc' }; maj(); } });
+  const barre = barreListe({
+    recherche: { placeholder: 'Rechercher un article', libelleAria: 'Rechercher un article', surSaisie: (v) => { utilisateurAChange = true; criteres = { ...criteres, recherche: v }; maj(); } },
+    elements: { filtres: boutonFiltres, vues: vuesEtPoids, pastilles: zonePastilles },
+    tri: h('div', { class: 'selecteur-tri' }, selecteurTri, boutonSens),
+  });
+  const zoneContenu = h('div', { dataset: { role: 'zone-contenu' }, hidden: true }, barre.element, zoneVide, zoneTableau, barreAction);
+
+  page.append(entete,
+    blocSuggestions, blocIA, blocErreurAction, blocTronque, zoneEtat, zoneContenu);
+  vider(conteneur);
+  conteneur.append(page);
+
+  // ---------------------------------------------------------------- calculs
+  const listeDe = (d) => construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), poidsEtat === 'ok' ? poidsLu.poids : null);
+  const liste = () => (donnees ? listeDe(donnees) : []);
+  // 040 : l'adresse de la personne connectée (« Refusé par toi ») ; vide tant qu'elle n'est pas lue (la pastille dit alors le prénom).
+  let moi = '';
+  // 040 : les refus en cours de la lecture, pour la pastille « Refusé par … » et la fenêtre Association. Les noms des membres de l'espace ne sont pas lus
+  // ici (module à un seul compte, sans identifiant d'espace) : le prénom vient de l'adresse (prenomDe, repli b).
+  const contexteRefus = () => ({ parArticle: refusParArticle(donnees?.refus), moi, membres: null, references: donnees?.references ?? [] });
+  const affiches = () => trierArticles(filtrerArticles(liste(), criteres), tri);
+
+  // ---------------------------------------------------------------- affichage
+  function maj() {
+    if (!vivant) return;
+    const toute = liste();
+    const prete = !chargement && !erreur && !!donnees;
+    if (prete && !donnees.tronque) annoncerCompteur(CLE_COMPTEUR_ARTICLES, comptesFiltres(toute).suggere); // le compteur du menu suit la liste lue (A21)
+    if (filtreAdresse && !filtreEncorePose(criteres)) { filtreAdresse = false; remplacerAdresse(ROUTE_LISTE); }
+    const avecDonnees = prete && toute.length > 0;
+    boutonExporter.disabled = !avecDonnees;
+    boutonSuggestions.disabled = suggestionsEnCours || chargement || !!erreur || !donnees;
+    boutonSuggestions.setAttribute('aria-busy', suggestionsEnCours ? 'true' : 'false');
+    remplir(boutonSuggestions, icone('sparkles', { taille: 16 }), suggestionsEnCours ? 'L’IA réfléchit…' : 'Demander des suggestions à l’IA');
+    compteur.textContent = avecDonnees ? texteCompteur(toute) : '';
+    blocSuggestions.hidden = !suggestionsEnCours;
+    blocIA.hidden = resultatIA === null;
+    blocErreurAction.hidden = !erreurAction; blocErreurAction.textContent = erreurAction;
+    blocTronque.hidden = !(donnees?.tronque || (poidsEtat === 'ok' && poidsLu.tronque));
+
+    // Chargement, erreur ou liste vide : un message à la place du contenu.
+    if (chargement) remplir(zoneEtat, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT_ARTICLES)));
+    else if (erreur) remplir(zoneEtat, h('div', { class: 'carte-section', role: 'alert', dataset: { etat: 'erreur' } }, h('p', { class: 'erreur' }, erreur),
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
+    else if (prete && toute.length === 0) remplir(zoneEtat, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, TEXTE_VIDE)));
+    else if (!donnees) { /* la carte d'état de l'accès reste affichée */ } else vider(zoneEtat);
+    zoneContenu.hidden = !avecDonnees;
+    page.classList.toggle('avec-barre', avecDonnees && analyserSelection(toute, selection).type !== 'aucune');
+    if (!avecDonnees) return;
+
+    // Barre : filtres en un clic (avec leur nombre), « Filtres », pastilles, tri.
+    const n = nombreFiltresArticles(criteres);
+    remplir(boutonFiltres, icone('funnel', { taille: 16 }), 'Filtres', n > 0 ? h('span', { class: 'compteur-filtres' }, String(n)) : null);
+    const comptes = comptesFiltres(toute);
+    const actif = filtreRapideActif(criteres);
+    remplir(groupeRapides, FILTRES_RAPIDES.map((f) => h('button', { type: 'button', class: 'filtre-rapide', 'aria-pressed': String(actif === f.id), dataset: { filtre: f.id },
+      onclick: () => { utilisateurAChange = true; criteres = appliquerFiltreRapide(criteres, f.id); maj(); } },
+    f.etincelle ? icone('sparkles', { taille: 14 }) : null, f.libelle, h('span', { class: 'filtre-rapide-nombre' }, String(comptes[f.id])))));
+    // A75 : « Poids € » : nombres sur toute la liste ; grisée avec sa raison quand la base ne le calcule pas (base Supabase, migration 035 pas installée).
+    // Pendant le calcul (la liste est déjà là) : « Poids € : calcul… », grisé, sans phrase dessous ; panne passagère : sa phrase et « Réessayer ».
+    poids.maj({ choisis: criteres.poids ?? [], comptes: comptesPoids(toute.map((x) => x.poids?.classe)), enCours: poidsEtat === null || poidsEtat === 'calcul',
+      desactive: poidsEtat === 'absent' || poidsEtat === 'erreur', raison: poidsEtat === 'erreur' ? TEXTE_POIDS_ERREUR : TEXTE_POIDS_INDISPONIBLE,
+      reessayer: poidsEtat === 'erreur' ? () => { void chargerPoids(); } : null });
+    const parAssociation = vueAssociationsActive(criteres);
+    const pastilles = pastillesArticles(criteres, parAssociation).filter((p) => actif === null || p.cle !== 'etats');
+    remplir(zonePastilles, pastilles.map((p) => h('span', { class: 'pastille-filtre', dataset: { pastille: `${p.cle}-${p.valeur}` } }, p.libelle,
+      h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => { utilisateurAChange = true; criteres = retirerPastille(criteres, p); maj(); } }, icone('x', { taille: 12 })))),
+    pastilles.length > 1 ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { utilisateurAChange = true; criteres = { ...CRITERES_ARTICLES_VIDES, recherche: criteres.recherche }; maj(); } }, 'Tout effacer') : null);
+    // A39 : les critères « de colonne seulement » (menu: false) ne sont proposés que s'ils sont le critère courant (clic sur l'en-tête de leur colonne).
+    remplir(selecteurTri, CRITERES_TRI_ARTICLES.filter((o) => o.menu !== false || o.id === tri.critere).map((o) => h('option', { value: o.id }, `Trier par : ${o.libelle}`)));
+    selecteurTri.value = tri.critere;
+    const croissant = tri.sens === 'asc';
+    boutonSens.title = `Sens du tri : ${croissant ? 'croissant' : 'décroissant'}`;
+    boutonSens.setAttribute('aria-label', `Sens du tri : ${croissant ? 'croissant' : 'décroissant'}. Inverser le sens`);
+    remplir(boutonSens, icone(croissant ? 'arrow-up' : 'arrow-down', { taille: 16 }));
+
+    // Tableau : une ligne par association (filtre « Rapprochés » seul) ou une ligne par article.
+    const lignes = affiches();
+    const associations = parAssociation ? lignesAssociations(toute, criteres, tri) : [];
+    const nb = parAssociation ? associations.length : lignes.length;
+    zoneVide.hidden = nb > 0;
+    if (nb === 0) remplir(zoneVide, h('p', {}, texteAucunResultat(criteres)), h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-afficher' }, onclick: () => { utilisateurAChange = true; criteres = CRITERES_ARTICLES_VIDES; maj(); } }, 'Tout afficher'));
+    if (nb === 0) vider(zoneTableau);
+    else if (parAssociation) remplir(zoneTableau, tableauAssociations(associations, toute));
+    else remplir(zoneTableau, tableauArticles(lignes, toute));
+    majBarreAction();
+  }
+
+  /**
+   * A39 : en-têtes d'un tableau. Chaque en-tête porte le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe
+   * de la colonne (en couleur quand la colonne est filtrée). Cliquer l'entonnoir ne trie pas.
+   */
+  function entetes(colonnes, parAssociation) {
+    return colonnes.map((c) => h('th', { scope: 'col', class: c.classe ?? '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.tri ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
+      h('div', { class: 'entete-colonne' },
+        h('button', { type: 'button', class: 'tri', dataset: { tri: c.tri }, onclick: () => { utilisateurAChange = true; tri = triApresClicColonneArticle(tri, c.tri); maj(); } },
+          c.libelle, tri.critere === c.tri ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
+        entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeArticle(criteres, c.id, parAssociation), auClic: (colonne) => { void ouvrirLesFiltres(colonne); } }))));
+  }
+
+  function tableauArticles(lignes, toute) {
+    const tailles = taillesGroupes(toute), taillesSuggestions = taillesAvecSuggestions(toute);
+    const refus = contexteRefus();
+    return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique' }, largeursColonnes(),
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), entetes(COLONNES_ARTICLES, false))),
+      h('tbody', {}, lignes.map((x) => {
+        const id = x.article.id;
+        const coche = selection.includes(id);
+        const pastilles = pastillesLigne(x, tailles, taillesSuggestions, refus);
+        return h('tr', { class: `ligne-liste ligne-statique${coche ? ' ligne-cochee' : ''}`, dataset: { article: id }, tabIndex: 0, 'aria-label': `Ouvrir : ${x.article.designation}, ${x.fournisseur}`,
+          onclick: surOuverture(() => ouvrir(x)), onkeydown: surOuverture(() => ouvrir(x)) },
+          h('td', { class: 'cellule-coche' }, h('label', { class: 'coche-article' }, h('input', { type: 'checkbox', checked: coche, 'aria-label': `Cocher : ${x.article.designation}, ${x.fournisseur}`, onchange: () => bascule(id) }))),
+          h('td', { dataset: { libelle: 'Article du fournisseur' } },
+            h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir : ${x.article.designation}`, onclick: () => ouvrir(x) }, h('span', { class: 'cellule-nom' }, x.article.designation)),
+            x.article.reference ? h('span', { class: 'aide' }, ` · réf. ${x.article.reference}`) : null,
+            x.article.unite?.trim() ? h('span', { class: 'aide' }, ` · ${x.article.unite.trim()}`) : null),
+          h('td', { dataset: { libelle: 'Fournisseur' } }, x.fournisseur),
+          h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT' } }, euros(x.stats.dernierPrix)),
+          h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(x.poids?.classe ?? null), h('span', { class: 'texte-achete' }, texteAchete(x))),
+          h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
+            pastillesDeLigne(pastilles, { etat: x.etat, nom: x.article.designation, ouvrirFiche: () => ouvrir(x) })));
+      }))));
+  }
+
+  function tableauAssociations(associations, toute) {
+    return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-articles tableau-liste-unique tableau-associations' }, largeursColonnes(),
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'col-coche' }, h('span', { class: 'sr-only' }, 'Cocher')), entetes(COLONNES_ASSOCIATIONS, true))),
+      h('tbody', {}, associations.map((l) => h('tr', { class: 'ligne-liste ligne-statique ligne-association', dataset: { association: l.referenceId }, tabIndex: 0, 'aria-label': `Ouvrir le groupe : ${l.nom}`,
+        onclick: surOuverture(() => ouvrirLigneAssociation(l, toute)), onkeydown: surOuverture(() => ouvrirLigneAssociation(l, toute)) },
+        h('td', { class: 'cellule-coche', 'aria-hidden': 'true' }),
+        h('td', { dataset: { libelle: 'Article interne' } },
+          h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir le groupe : ${l.nom}`, onclick: () => ouvrirLigneAssociation(l, toute) }, h('span', { class: 'cellule-nom' }, h('b', {}, l.nom))),
+          l.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(l)) : null),
+        h('td', { dataset: { libelle: 'Fournisseurs' } }, l.fournisseurs.map((f) => h('span', { class: 'association-fournisseur' }, f))),
+        h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT' } }, textePrixAssociation(l)),
+        h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(l.classe ?? null), h('span', { class: 'texte-achete' }, texteAcheteAssociation(l))),
+        // A75 : même règle que les lignes d'articles (pastillesReference) : « Groupe · N » ou « Sans équivalent », puis « ✨ N suggestions » s'il en reste.
+        h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
+          pastillesDeLigne(pastillesReference({ nom: l.nom, nbValides: l.nb, nbSuggeres: l.nbSuggeres ?? 0, avecNom: false }),
+            { nom: `le groupe ${l.nom}`, ouvrirFiche: () => ouvrirLigneAssociation(l, toute) })))))));
+  }
+
+  /** Barre d'action : seulement avec une case cochée ; un bouton (ou un texte d'aide), jamais de case grisée. */
+  function majBarreAction() {
+    const analyse = analyserSelection(liste(), selection);
+    barreAction.hidden = analyse.type === 'aucune';
+    page.classList.toggle('avec-barre', analyse.type !== 'aucune');
+    if (analyse.type === 'aucune') { vider(barreAction); return; }
+    // A75 : UN article libre coché : l'aide et le bouton « Sans équivalent » (grisé avec sa raison sur une base Supabase : la porte seule sait le faire).
+    const sansPorte = donnees?.baseSupabase === true;
+    remplir(barreAction,
+      h('span', { class: 'baa-texte', 'aria-live': 'polite' }, analyse.phrase),
+      analyse.type === 'impossible'
+        ? h('span', { class: 'baa-aide aide', role: 'status' }, analyse.aide)
+        : analyse.type === 'sans_equivalent'
+          ? [h('span', { class: 'baa-aide aide', role: 'status' }, analyse.aide),
+            h('button', { type: 'button', class: `bouton bouton-secondaire${sansPorte ? ' desactive' : ''}`, 'aria-disabled': sansPorte ? 'true' : null, dataset: { action: 'sans-equivalent' },
+              onclick: () => { if (!sansPorte) void marquerSansEquivalentCoche(analyse.coches[0]); } }, analyse.libelle),
+            sansPorte ? h('span', { class: 'aide baa-raison', dataset: { role: 'raison-sans-equivalent' } }, TEXTE_POIDS_INDISPONIBLE) : null]
+          : h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ouvrir-association' }, onclick: () => ouvrirDepuisBarre(analyse) }, analyse.libelle),
+      h('button', { type: 'button', class: 'bouton bouton-discret', dataset: { action: 'tout-decocher' }, onclick: () => { selection = []; maj(); } }, 'Tout décocher'));
+  }
+
+  // ---------------------------------------------------------------- gestes
+  /** Cocher / décocher : seule la ligne et la barre changent (le tableau n'est pas refait : le focus clavier reste sur la case). */
+  function bascule(id) {
+    selection = selection.includes(id) ? selection.filter((i) => i !== id) : [...selection, id];
+    for (const tr of zoneTableau.querySelectorAll('tr[data-article]')) {
+      if (tr.dataset.article !== id) continue;
+      tr.classList.toggle('ligne-cochee', selection.includes(id));
+      const c = tr.querySelector('input[type=checkbox]');
+      if (c) c.checked = selection.includes(id);
+    }
+    majBarreAction();
+  }
+  /**
+   * Ouvre la fiche au clic sur la ligne (ou Entrée sur la ligne qui a le focus), même motif que Chantiers et Factures (A36, règle « fiche = vue table » du 29/11/2026).
+   * Un clic sur la case, un bouton (nom, pastille, « Reprendre ») ou un lien garde son action propre : la case coche, les boutons font leur geste.
+   */
+  function surOuverture(ouvrirFiche) {
+    return (e) => { if (e.type === 'click' ? !e.target.closest('a, button, input, label, .cellule-coche') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrirFiche(); };
+  }
+  /**
+   * Clic sur la ligne, le nom ou la pastille : un article déjà en association ouvre SON association (tous ses articles) ; un article libre (A36) ouvre sa fiche,
+   * la fenêtre « Association » avec lui seul (fournisseur, villes, référence, prix). Pour le rapprocher : sa case à cocher, puis « Rapprocher ces N articles ».
+   */
+  function ouvrir(x) {
+    erreurAction = '';
+    if (aUnRapprochement(x) && x.reference) {
+      const ref = x.reference;
+      ouvrirLaFenetre(ref, liste().filter((y) => aUnRapprochement(y) && y.reference?.id === ref.id));
+    } else ouvrirLaFenetre(null, [x]);
+    blocErreurAction.hidden = true;
+  }
+  function ouvrirLigneAssociation(l, toute) {
+    erreurAction = ''; blocErreurAction.hidden = true;
+    const ref = l.articles[0]?.reference;
+    if (ref) ouvrirLaFenetre(ref, toute.filter((y) => aUnRapprochement(y) && y.reference?.id === ref.id));
+  }
+  /** Les deux gestes de la barre : « Rapprocher ces N articles » (création) et « Ajouter au groupe » (l'association existante + les articles libres cochés). */
+  function ouvrirDepuisBarre(analyse) {
+    erreurAction = ''; blocErreurAction.hidden = true;
+    if (analyse.type === 'ajouter') ouvrirLaFenetre(analyse.groupes[0].reference, [...analyse.groupes[0].membres, ...analyse.libres]);
+    else if (analyse.type === 'rapprocher') ouvrirLaFenetre(null, analyse.libres);
+  }
+
+  async function ouvrirLesFiltres(groupe = null) {
+    const nouveaux = await ouvrirFiltres({ criteres, fournisseurs: fournisseursDe(liste()), parAssociation: vueAssociationsActive(criteres), groupe: typeof groupe === 'string' ? groupe : null });
+    if (nouveaux && vivant) { utilisateurAChange = true; criteres = nouveaux; maj(); }
+  }
+
+  /** Retire des articles des bandeaux « Annuler » (validés ou rapprochés entre-temps). */
+  function retirerDuBandeau(ids) {
+    retirerDesBandeaux(bandeaux, ids);
+  }
+
+  /** Une erreur qui dit que la liste a changé (suggestion disparue, article supprimé…) : on relit, sans fermer le message. */
+  function relireSiBesoin(e) { if (e && e.code && CODES_A_RELIRE.includes(e.code)) void charger(true); }
+
+  function ecrireErreurAction(texte) { erreurAction = texte; blocErreurAction.hidden = !texte; blocErreurAction.textContent = texte; }
+
+  let numeroLecture = 0; // une réponse tardive d'une lecture plus ancienne est ignorée
+  async function charger(silencieux = false) {
+    const mien = ++numeroLecture;
+    if (!silencieux) { chargement = true; maj(); }
+    // « Poids € » : lu EN MÊME TEMPS mais à part (la liste n'attend pas la vue lente), au premier chargement ou après une panne ; jamais aux relectures.
+    if (!silencieux && (poidsEtat === null || poidsEtat === 'erreur')) void chargerPoids();
+    let reconnexion = false;
+    try {
+      const lues = await lire(); if (mien !== numeroLecture || !vivant) return; donnees = lues; erreur = null;
+      poserDepart();
+    } catch (e) {
+      if (mien !== numeroLecture || !vivant) return;
+      if (e?.code === 'reconnexion') reconnexion = true;
+      else if (!silencieux) erreur = messageLecture(e);
+    }
+    chargement = false;
+    if (reconnexion) { donnees = null; carteEtat(zoneEtat, 'reconnexion', demarrer); }
+    maj();
+  }
+
+  /**
+   * A75 (décision de Jérôme du 30/11) : au PREMIER chargement réussi seulement, « Poids € : A » coché et tri « Acheté » du plus grand au plus petit,
+   * si le poids se lit et qu'il y a des articles A ; sinon l'écran d'avant, à l'identique (rien de coché, tri par désignation).
+   * La liste s'affiche avant le poids : le départ se pose quand LES DEUX sont là, et seulement si la personne n'a touché ni aux filtres, ni à la
+   * recherche, ni au tri entre-temps, et qu'aucune case n'est cochée (sinon son choix reste, rien ne saute, la ligne cochée ne disparaît pas).
+   */
+  function poserDepart() {
+    if (departPose || !donnees || poidsEtat !== 'ok') return;
+    departPose = true;
+    if (utilisateurAChange || selection.length > 0) return;
+    const depart = poidsDeDepart(comptesPoids(liste().map((x) => x.poids?.classe)));
+    criteres = { ...criteres, poids: depart };
+    tri = TRI_ARTICLES_ACHETE;
+  }
+
+  let numeroPoids = 0;
+  /** Lit le « Poids € » (vue lente) et le range ; l'écran se met à jour quand il arrive. Ne lève jamais d'erreur (lirePoids rend son état). */
+  async function chargerPoids() {
+    const mien = ++numeroPoids;
+    poidsEtat = 'calcul'; maj();
+    let r;
+    try { r = await lireLePoids(); } catch { r = null; }
+    if (!vivant || mien !== numeroPoids) return;
+    const etat = ['ok', 'absent', 'erreur'].includes(r?.etat) ? r.etat : 'erreur';
+    poidsLu = { poids: etat === 'ok' ? r.poids : null, tronque: !!r?.tronque };
+    poidsEtat = etat;
+    poserDepart();
+    maj();
+  }
+
+  /**
+   * A45 : relecture après une écriture RÉUSSIE. `ecrit` = { attendu, corriger } (relecture.js) : l'écran montre tout de suite l'état confirmé (compteurs, pastilles, barre),
+   * puis relit jusqu'à voir l'écriture ; si la lecture ne la montre toujours pas, il garde l'état confirmé (jamais l'ancien). Sans `ecrit` : relecture simple.
+   */
+  async function chargerApres(ecrit) {
+    if (!ecrit) { await charger(true); return; }
+    if (donnees && vivant) { donnees = ecrit.corriger(donnees); maj(); }
+    const mien = ++numeroLecture;
+    try {
+      const lues = await relireJusquaVoir(lire, ecrit, { encore: () => vivant && mien === numeroLecture });
+      if (!lues || mien !== numeroLecture || !vivant) return;
+      donnees = lues; erreur = null;
+    } catch (e) {
+      if (mien !== numeroLecture || !vivant) return;
+      // Relecture impossible : l'état confirmé reste affiché (la lecture suivante remettra tout à jour).
+      if (e?.code === 'reconnexion') { donnees = null; chargement = false; carteEtat(zoneEtat, 'reconnexion', demarrer); maj(); return; }
+      console.warn('Articles : relecture impossible après une écriture', e?.code ?? e?.message);
+    }
+    chargement = false;
+    maj();
+  }
+
+  async function demander() {
+    if (suggestionsEnCours) return;
+    suggestionsEnCours = true; ecrireErreurAction(''); resultatIA = null; maj();
+    try {
+      const r = await demanderSuggestions();
+      if (!vivant) return;
+      afficherResultatIA(resultatClic(r).texte);
+      await charger(true);
+    } catch (e) {
+      if (!vivant) return;
+      ecrireErreurAction(resultatClic(undefined, e, messageErreur(e)).texte);
+      void charger(true); // une partie a pu être écrite avant l'erreur : on relit la liste
+    }
+    suggestionsEnCours = false;
+    maj();
+  }
+  /** Le résultat du clic reste affiché jusqu'à « Fermer » (le clic peut durer plusieurs minutes : un message de 6 s passerait inaperçu). */
+  function afficherResultatIA(texte) {
+    resultatIA = texte;
+    remplir(blocIA, icone('sparkles', { taille: 16 }), h('span', { dataset: { role: 'resultat-ia' } }, texte),
+      h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'fermer-ia' }, onclick: () => { resultatIA = null; blocIA.hidden = true; } }, 'Fermer'));
+    blocIA.hidden = false;
+  }
+
+  /** Relit toute la liste sur le serveur (l'écran se met à jour) et renvoie ces articles dans leur état du moment. Lève une erreur si la lecture échoue. */
+  async function relireLignes(ids) {
+    const d = await lire();
+    if (vivant) { donnees = d; erreur = null; maj(); }
+    const fraiche = listeDe(d);
+    return ids.flatMap((id) => fraiche.filter((x) => x.article.id === id));
+  }
+
+  /**
+   * Dernière étape d'« Enregistrer » dans la fenêtre « Association » : chaque article qui sort passe par l'action qui lui convient (un lien validé est dissocié, une suggestion de l'IA est refusée),
+   * l'un après l'autre. La fenêtre se ferme ; les bandeaux « Annuler » (8 s) prennent le relais, UN par sorte de geste. Une panne arrête la série : ce qui est fait est dit.
+   * A43 b : groupe défait (`apres.defaite`) avec au moins 2 liens validés d'une même référence → UN appel defaire_groupe pour eux (la base les dissocie ensemble ou pas du tout),
+   * puis les suggestions de l'IA refusées une par une. Base Supabase (defaire_groupe inconnu) : la série d'avant.
+   */
+  async function sortir(items, apres) {
+    if (items.length === 0) return null;
+    // Un « Annuler » de bandeau est en cours : on le dit (la fenêtre reste ouverte) au lieu de ne rien faire.
+    if (verrou) throw new Error(TEXTE_ACTION_EN_COURS);
+    verrou = true;
+    ecrireErreurAction('');
+    const r = await sortirArticles(items, apres?.defaite === true);
+    verrou = false;
+    if (!vivant) return null;
+    // Articles déjà validés pendant ce même « Enregistrer » : plus rien à annuler pour eux dans un ancien bandeau, et le message final est dit.
+    if (apres) { retirerDuBandeau(apres.ids); if (apres.message && r.echecs.length === 0) toast(apres.message, { duree: 6000 }); }
+    const dissocies = r.faits.filter((s) => s.action === 'dissocier');
+    const refuses = r.faits.filter((s) => s.action === 'refuser');
+    if (dissocies.length > 0) {
+      bandeauDissocie({ libelle: dissocies[0].x.reference?.nom ?? dissocies[0].x.article.designation,
+        items: dissocies.filter((s) => s.x.rapprochement).map((s) => ({ id: s.x.article.id, referenceId: s.x.rapprochement?.article_reference_id ?? '', coefficient: Number(s.x.rapprochement?.coefficient ?? 0) })) });
+    }
+    // A57 : la suggestion lue JUSTE AVANT le refus (même article interne, même coefficient) : c'est elle que « Annuler » remet (la base ne garde plus de refus).
+    if (refuses.length > 0) {
+      bandeauRefus({ libelle: refuses[0].x.reference?.nom ?? refuses[0].x.article.designation,
+        items: refuses.filter((s) => s.x.rapprochement).map((s) => ({ id: s.x.article.id, referenceId: s.x.rapprochement.article_reference_id, coefficient: Number(s.x.rapprochement.coefficient) })) });
+    }
+    const sortis = r.faits.map((s) => ({ id: s.x.article.id, action: s.action, referenceId: s.x.rapprochement?.article_reference_id ?? null, coefficient: s.x.rapprochement ? Number(s.x.rapprochement.coefficient) : null }));
+    if (r.echecs.length === 0) selection = [];
+    void chargerApres(ecritsEnchaines(apres?.ecrit ?? null, sortis.length > 0 ? ecritSortis(sortis) : null));
+    if (r.echecs.length > 0) {
+      // Une sortie a échoué : la fenêtre RESTE OUVERTE (on dit ce qui est fait et ce qui n'a pas pu sortir), la personne réessaie ou ferme.
+      return messageSortieInterrompue(r.faits.length, items.length, r.echecs[0].element.x.article.designation, messageErreur(r.echecs[0].erreur), apres?.dejaFait ?? '');
+    }
+    fenetre?.fermer(); fenetre = null; selection = []; maj();
+    return null;
+  }
+
+  /** Les écritures de sortir() : { faits, echecs, nonTentes }, comme executerEnSerie (jamais d'exception). */
+  async function sortirArticles(items, defaite) {
+    const unParUn = (s) => (s.action === 'dissocier' ? dissocierRapprochement(s.x.article.id) : refuserSuggestion(s.x.article.id));
+    const groupe = planDefaireGroupe(items, defaite);
+    if (!groupe) return executerEnSerie(items, unParUn, erreurEtatChange);
+    try {
+      await defaireGroupe(groupe.referenceId, groupe.dissocies.map((s) => s.x.article.id));
+    } catch (erreur) {
+      if (estDefaireGroupeIndisponible(erreur)) return executerEnSerie(items, unParUn, erreurEtatChange);
+      // Refus ou panne : AUCUN lien du groupe n'est sorti (une seule transaction). La liste a changé : on refuse quand même les suggestions ; sinon on s'arrête.
+      const echec = { element: groupe.dissocies[0], erreur };
+      if (!erreurEtatChange(erreur)) return { faits: [], echecs: [echec], nonTentes: [...groupe.dissocies.slice(1), ...groupe.reste] };
+      const suite = await executerEnSerie(groupe.reste, unParUn, erreurEtatChange);
+      return { faits: suite.faits, echecs: [echec, ...suite.echecs], nonTentes: suite.nonTentes };
+    }
+    const suite = await executerEnSerie(groupe.reste, unParUn, erreurEtatChange);
+    return { faits: [...groupe.dissocies, ...suite.faits], echecs: suite.echecs, nonTentes: suite.nonTentes };
+  }
+
+  /** Bandeau « Suggestion refusée : l'article est libre. [Annuler] » (8 s) : les articles refusés d'un seul geste (un article, ou tout un groupe), avec la suggestion lue avant. */
+  function bandeauRefus(a) {
+    bandeaux.add(a);
+    toast(texteRefusAnnulable(a.items.length, donnees?.refusGarde === true), { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { bandeaux.delete(a); if (a.items.length > 0) void annulerRefus(a); } } });
+  }
+  function bandeauDissocie(d) {
+    bandeaux.add(d);
+    toast(TEXTE_DISSOCIE_ANNULABLE, { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { bandeaux.delete(d); void annulerDissociation(d); } } });
+  }
+
+  /**
+   * « Annuler » du bandeau (jamais bloqué par un autre envoi) : A57, la suggestion lue juste avant le refus revient (même article interne, même coefficient,
+   * suggérée par l'IA) ; toutes sont essayées même si l'une échoue.
+   */
+  async function annulerRefus(a) {
+    ecrireErreurAction('');
+    const r = await executerEnSerie(a.items, (i) => annulerRefusSuggestion(i.id, i.referenceId, i.coefficient), () => true);
+    if (!vivant) return;
+    if (r.echecs.length === 0) toast(messageRefusAnnule(a.items.length), { duree: 6000 });
+    else {
+      // Une ligne dont l'état a changé (rapprochée entre-temps) n'est pas réessayée ; les autres reviennent dans le bandeau (nouveau minuteur de 8 s).
+      const aReessayer = r.echecs.filter((e) => !erreurEtatChange(e.erreur)).map((e) => e.element);
+      // Règle de Jérôme (A45) : aucun message ne parle du bandeau « Annuler ».
+      ecrireErreurAction(messageAnnulationGroupe(r));
+      if (aReessayer.length > 0) bandeauRefus({ items: aReessayer, libelle: a.libelle });
+    }
+    const revenus = r.faits.map((i) => ({ article_fournisseur_id: i.id, article_reference_id: i.referenceId, coefficient: i.coefficient }));
+    void chargerApres(revenus.length > 0 ? ecritRepris(revenus) : null);
+  }
+
+
+  /**
+   * « Annuler » de « Dissocié. » : revalide les MÊMES liens (même article interne, même coefficient). Le serveur remplace un rapprochement existant sans prévenir :
+   * la liste est relue juste avant, et si quelqu'un a rapproché un de ces articles entre-temps, rien n'est envoyé.
+   */
+  async function annulerDissociation(d) {
+    // Tous ses articles ont été revalidés entre-temps (retirerDesBandeaux) : plus rien à remettre.
+    if (verrou || d.items.length === 0) return;
+    verrou = true;
+    ecrireErreurAction('');
+    let ecrit = null;
+    try {
+      let fraiches;
+      // Relecture impossible : on n'envoie rien (on ne sait pas si un article a un nouveau rapprochement) et on le dit.
+      try { fraiches = await relireLignes(d.items.map((i) => i.id)); } catch (e) { if (vivant) ecrireErreurAction(messageAnnulationDissociationImpossible(e)); return; }
+      if (fraiches.some((x) => x.rapprochement)) { ecrireErreurAction(TEXTE_ANNULATION_DISSOCIATION_CHANGE); return; }
+      const r = await executerEnSerie(d.items, (i) => validerRapprochement(i.id, i.referenceId, i.coefficient));
+      if (r.faits.length > 0) ecrit = ecritValides(r.faits.map((i) => ({ id: i.id, referenceId: i.referenceId, coefficient: i.coefficient })));
+      if (vivant) { if (r.echecs.length === 0) toast(MESSAGE_DISSOCIATION_ANNULEE, { duree: 6000 }); else ecrireErreurAction(messageAnnulationPartielle(r.faits.length, d.items.length, messageErreur(r.echecs[0].erreur))); }
+    } catch (e) {
+      if (vivant) { ecrireErreurAction(messageAnnulationDissociationImpossible(e)); relireSiBesoin(e); }
+    } finally {
+      verrou = false;
+    }
+    if (vivant) void chargerApres(ecrit);
+  }
+
+  /**
+   * A75 : « Sans équivalent » sur UN article libre coché : un seul appel (porte), puis bandeau « Marqué sans équivalent. » avec « Annuler » (8 s).
+   * L'article quitte « À rapprocher » et apparaît dans « Rapprochés » avec la pastille grise. Erreur : le message du serveur, la liste relue si elle a changé.
+   */
+  async function marquerSansEquivalentCoche(x) {
+    if (verrou || !x) return;
+    verrou = true;
+    ecrireErreurAction('');
+    const id = x.article.id;
+    try {
+      const r = await marquerSansEquivalent(id);
+      if (!vivant) return;
+      selection = [];
+      const referenceId = r?.article_reference_id ?? null;
+      const b = { libelle: x.article.designation, items: [{ id, referenceId: referenceId ?? '', coefficient: 1 }] };
+      bandeaux.add(b);
+      toast(TEXTE_SANS_EQUIVALENT_ANNULABLE, { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { bandeaux.delete(b); void annulerSansEquivalent(b); } } });
+      void chargerApres(referenceId ? ecritSansEquivalent(id, referenceId, x.article.designation, x.article.unite) : null);
+    } catch (e) {
+      if (vivant) { ecrireErreurAction(messageErreur(e)); relireSiBesoin(e); }
+    } finally {
+      verrou = false;
+    }
+  }
+  /** A75 : « Annuler » de « Marqué sans équivalent. » : dissocie l'article (l'action qui existe déjà ; la base désactive l'article interne). N'est PAS annulerDissociation (qui revalide). */
+  async function annulerSansEquivalent(b) {
+    if (verrou || b.items.length === 0) return;
+    verrou = true;
+    ecrireErreurAction('');
+    const { id } = b.items[0];
+    let ecrit = null;
+    try {
+      await dissocierRapprochement(id);
+      ecrit = ecritSortis([{ id, action: 'dissocier' }]);
+    } catch (e) {
+      if (vivant) { ecrireErreurAction(messageSansEquivalentNonAnnule(e)); relireSiBesoin(e); }
+    } finally {
+      verrou = false;
+    }
+    if (vivant) void chargerApres(ecrit);
+  }
+
+  function ouvrirLaFenetre(reference, depart) {
+    fenetre?.fermer();
+    const tailles = taillesAvecSuggestions(liste());
+    fenetre = ouvrirAssociation({
+      depart, reference, occupees: [...tailles.keys()], references: donnees.references,
+      // A45 : nombre d'articles reliés à un article interne, lu dans la liste À JOUR (elle est relue à l'ouverture de la fenêtre).
+      nbArticlesDe: (refId) => taillesAvecSuggestions(liste()).get(refId) ?? 0,
+      // D16 : les lignes d'achat (courbe, chiffres et villes, en une lecture).
+      relire: relireLignes, lireVilles: (ids) => lireLesVilles(ids), lirePrix: (ids) => lireLesPrix(ids), lireSurcouts: (ids) => lireLesSurcouts(ids), chargerEcharts,
+      renommer: async (refId, nom) => { await renommerReference(refId, nom); },
+      creerReference: async (nom, unite) => (await creerArticleReference(nom, unite)).article_reference_id,
+      relireReferences: async () => { const d = await lire(); if (vivant) { donnees = d; maj(); } return d.references; },
+      valider: async (id, refId, k) => { try { await validerRapprochement(id, refId, k); } catch (e) { relireSiBesoin(e); throw e; } },
+      sortir,
+      // 040 : les refus en cours (lignes « Refusé par … » et bouton « Oublier ce refus », qui agit tout de suite). Pas de bouton sur la base Supabase.
+      refus: contexteRefus(),
+      oublierRefus: donnees.baseSupabase === true ? null : async (af, refId) => {
+        await oublierRefus(af, refId);
+        if (vivant) void chargerApres(ecritRefusOublie(af, refId));
+      },
+      // Fermer relit la liste : des articles ont pu être écrits avant un envoi en échec.
+      surFerme: () => { fenetre = null; void charger(true); },
+      // A45 : cases décochées, message « N articles rapprochés. », état confirmé montré tout de suite, puis relecture jusqu'à le voir.
+      surTermine: (message, ids, ecrit) => {
+        fenetre = null; selection = [];
+        try { retirerDuBandeau(ids); } catch (e) { console.warn('Articles : bandeaux', e?.message); }
+        toast(message, { duree: 6000 });
+        void chargerApres(ecrit ?? null);
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------- démarrage : l'accès à la base d'abord, puis la lecture
+  async function demarrer(forcer = false) {
+    remplir(zoneEtat, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT)));
+    let etat = 'illisible';
+    try { etat = (await verifierAcces(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
+    if (!vivant) return;
+    if (etat !== 'connecte') { chargement = false; carteEtat(zoneEtat, etat, demarrer); maj(); return; }
+    // 040 : qui est connecté (« Refusé par toi »), lu AVANT la liste (le badge vient d'être vérifié) : aucun nouvel affichage après coup, qui
+    // gênerait une fenêtre déjà ouverte. Sans badge lisible : rien (la pastille dit alors le prénom tiré de l'adresse).
+    try { moi = String((await obtenirBadge())?.claims?.email ?? ''); } catch { moi = ''; }
+    if (!vivant) return;
+    await charger();
+  }
+  void demarrer(false);
+  return () => { vivant = false; fenetre?.fermer(); fenetre = null; };
+}

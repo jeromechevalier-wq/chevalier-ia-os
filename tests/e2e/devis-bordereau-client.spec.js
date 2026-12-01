@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import {
   test, expect, ecrireDocument, lireDocument, listerDocuments, estTelephone, ouvrirSectionReglages, choisirDansMenuUtilisateur, attendreCalme, PROJET, FIRESTORE, URL_APP,
+  connecterCompte,
 } from './outils.js';
 
 const ALICE = 'alice@exemple.test';
@@ -44,7 +45,7 @@ async function ouvrir(page, client, email = ALICE, reste = '') {
   await page.goto('about:blank');
   await page.goto(`${URL_APP}#/espace/${client}${reste ? `/${reste}` : ''}`);
   await page.waitForFunction(() => !!window.__chevalierTest);
-  await page.evaluate((e) => window.__chevalierTest.connecter(e, true), email);
+  await connecterCompte(page, email);
 }
 const dialogue = (page) => page.getByRole('dialog');
 async function article(chemin, valeurs = {}) {
@@ -58,7 +59,7 @@ test('B1 chez un client, « Devis » est au menu quand le module est actif avec 
   await expect(page.locator('.coquille')).toBeVisible();
   const elargir = page.getByRole('button', { name: 'Élargir le menu' });
   if (await elargir.count()) await elargir.click();
-  await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Devis']);
+  await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Devis', 'Relances', 'Statistiques']); // Relances et Statistiques au menu habituel depuis le 30/11/2026 (portail devis débranché)
   await page.locator('.menu').getByRole('link', { name: 'Devis', exact: true }).click();
   await expect(page).toHaveURL(/#\/espace\/avecdevis\/devis\/liste$/);
   await page.locator('[data-action="ouvrir-bordereau"]').click();

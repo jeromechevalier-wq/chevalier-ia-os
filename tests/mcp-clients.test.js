@@ -2,6 +2,7 @@
 // actifs, et surtout l'ÉTANCHÉITÉ entre clients (plan M1 à M15 de docs/mcp-multi-clients-en-reserve.md).
 // Un vrai client MCP (SDK officiel) appelle le gestionnaire sur un serveur HTTP local ; la base est en mémoire ; Google est remplacé par un vérificateur factice.
 // Deux clients de test, « a » et « b », avec des données reconnaissables (noms inventés) ; « sans-mcp » a le module éteint, « dormant » est désactivé.
+import './_fiche-essai.js'; // chantier 0 : fiche reglages_maison des essais (comptes d'avant), branchée en mémoire sur le serveur
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -18,11 +19,17 @@ import { creerRouteurOauthClients } from '../functions/src/clients/routeur-oauth
 import { creerGestionnaireClients, outilsDesModules, outilsSelonOptions, OUTILS_PAR_OPTION, NOM_SERVEUR_CLIENT } from '../functions/src/clients/gestionnaire.js';
 import { OUTILS } from '../functions/src/mcp/outils/index.js';
 import { varianteDuProfil } from '../functions/src/mcp/outils/variantes-assistant-devis.js';
-import { EMETTEUR_PLATEFORME as EMETTEUR } from '../functions/src/clients/config.js';
+import { emetteurPlateforme } from '../functions/src/clients/config.js';
+import { avecProjet, FICHE_ESSAI } from './_reglages-maison-essai.js';
 import { collections } from './_donnees-essai.js';
 import { EMETTEUR_ESSAI, CHANTIER_ESSAI } from './jeu-finalisation.js';
 import { moduleDeclare } from '../js/os/registre.js';
 
+// Chantier 0 (25/11/2026) : l'émetteur se déduit du projet Google. Ces essais (tout en mémoire, aucun émulateur) tournent « dans » le projet de la plateforme :
+// ils prouvent que les adresses des espaces clients restent exactement celles d'avant (https://chevalier-ia-app.web.app/…).
+process.env.GCLOUD_PROJECT = 'chevalier-ia-app';
+const EMETTEUR = emetteurPlateforme();
+assert.equal(EMETTEUR, 'https://chevalier-ia-app.web.app');
 const CLAUDE = 'https://claude.ai/api/mcp/auth_callback';
 const CHATGPT = 'https://chatgpt.com/connector/oauth/abc123_DEF-456';
 const ALICE = 'alice@exemple.test'; // éditrice chez A
@@ -216,6 +223,15 @@ describe('Adresses : un lien par client, rien ne dit si un client existe', () =>
     }
     assert.equal((await fetch(`${base}/.well-known/oauth-protected-resource/mcp/A`)).status, 404);
   });
+  test('4a « interne » (l\'espace de Jérôme) n\'est jamais un client : métadonnées et connexion répondent 404 ; un client valable répond toujours 200', async () => {
+    for (const chemin of ['/.well-known/oauth-protected-resource/mcp/interne', '/.well-known/oauth-authorization-server/mcp/interne', '/oauth/interne/authorize']) {
+      const r = await fetch(`${base}${chemin}`);
+      assert.equal(r.status, 404, chemin);
+      assert.deepEqual(await r.json(), { error: 'introuvable' }, chemin);
+    }
+    assert.equal((await fetch(`${base}/.well-known/oauth-protected-resource/mcp/a`)).status, 200);
+    assert.equal((await fetch(`${base}/.well-known/oauth-authorization-server/mcp/a`)).status, 200);
+  });
   test('un jeton « cia_… » (Hermes, Claude Code) n\'ouvre aucun client ; une origine de navigateur inconnue est refusée', async () => {
     assert.equal((await brut('/mcp/a', `cia_${'H'.repeat(43)}`)).status, 401);
     const r = await fetch(`${base}/mcp/a`, { method: 'POST', headers: { Origin: 'https://pirate.example', 'Content-Type': 'application/json' }, body: '{}' });
@@ -291,6 +307,49 @@ describe('Connexion : comptes lus dans les membres, un seul refus pour tout', ()
     const t = await jeton('b', { grant_type: 'authorization_code', code, redirect_uri: CLAUDE, client_id: 'cli_essai', code_verifier: p.verifier });
     assert.equal(t.status, 400);
     assert.equal((await t.json()).error, 'invalid_grant');
+  });
+});
+
+describe('Claude Code sur le Mac (28/11/2026) : boucle locale acceptée, mêmes droits que Claude', () => {
+  const LOCAL = 'http://localhost:33418/callback';
+  test('CC7 enregistrement et autorisation : boucle locale acceptée sur la plateforme ; https, autre hôte, requête ou autre chemin refusés', async () => {
+    for (const ok of [LOCAL, 'http://127.0.0.1:5000/callback']) {
+      const e = await fetch(`${base}/oauth/a/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ redirect_uris: [ok], client_name: 'Claude Code', token_endpoint_auth_method: 'none' }) });
+      assert.equal(e.status, 201, ok);
+      assert.equal((await approuver('a', { ...demande('a', pkce(), { redirect_uri: ok }), decision: 'deny' })).status, 200, ok);
+    }
+    for (const mauvaise of ['https://localhost:33418/callback', 'http://localhost.evil.com:33418/callback', 'http://localhost:33418/callback?x=1', 'http://user@localhost:33418/callback', 'http://localhost:33418/callbackX']) {
+      assert.equal((await approuver('a', { ...demande('a', pkce(), { redirect_uri: mauvaise }), decision: 'allow', id_token: 'ID-ALICE' })).status, 400, mauvaise);
+    }
+    for (const mauvaise of ['https://localhost:33418/callback', 'http://localhost.evil.com:33418/callback']) {
+      const e = await fetch(`${base}/oauth/a/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ redirect_uris: [mauvaise] }) });
+      assert.equal(e.status, 400, mauvaise);
+    }
+  });
+  test('CC8 écran : « Autoriser Claude Code à accéder à <espace> ? » et l\'avertissement « cet ordinateur »', async () => {
+    const t = await (await fetch(`${base}/oauth/a/authorize?${new URLSearchParams(demande('a', pkce(), { redirect_uri: LOCAL }))}`)).text();
+    assert.match(t, /Autoriser Claude Code à accéder à Cabinet Alpha \?/);
+    assert.match(t, /id="avertissement-local">Le code sera renvoyé à un programme de <strong>cet ordinateur<\/strong> \(localhost:33418\)/);
+    assert.match(t, /retire le connecteur dans Claude Code/);
+    assert.ok(!t.includes('Chevalier IA OS'));
+  });
+  test('CC9 parcours complet : acteur claude-ai-<compte> et profil du rôle, exactement comme une connexion claude.ai (éditeur et lecteur)', async () => {
+    for (const [identite, acteur, profil] of [['ID-ALICE', 'claude-ai-alice', 'complet'], ['ID-LEA', null, 'lecture']]) {
+      const parCode = await assistant('/mcp/a', (await connecter('a', identite, { redirect: LOCAL })).access_token);
+      const parClaude = await assistant('/mcp/a', (await connecter('a', identite)).access_token);
+      const moi = resultat(await parCode.callTool({ name: 'qui_suis_je', arguments: {} }));
+      const moiClaude = resultat(await parClaude.callTool({ name: 'qui_suis_je', arguments: {} }));
+      if (acteur) assert.equal(moi.acteur, acteur);
+      assert.equal(moi.acteur, moiClaude.acteur);
+      assert.equal(moi.profil, profil);
+      assert.deepEqual(noms(await parCode.listTools()), noms(await parClaude.listTools()), identite);
+      await parCode.close();
+      await parClaude.close();
+    }
+  });
+  test('CC10 un compte qui n\'est pas membre de l\'espace reste refusé, même depuis Claude Code', async () => {
+    const r = await approuver('a', { ...demande('a', pkce(), { redirect_uri: LOCAL }), decision: 'allow', id_token: 'ID-BOB' });
+    assert.equal(r.status, 403);
   });
 });
 
@@ -601,7 +660,7 @@ describe('Suppressions MCP : double confirmation, plafond par document, annotati
       assert.ok(o.annotations, `${o.name} sans annotations`);
       assert.equal(o.annotations.openWorldHint, false, o.name);
       if (/^(supprimer_|restaurer_depuis_audit)/.test(o.name)) assert.deepEqual([o.annotations.readOnlyHint, o.annotations.destructiveHint], [false, true], o.name);
-      else if (/^(chercher|lire_|lister_|qui_suis_je|diagnostiquer_fichiers)/.test(o.name)) assert.deepEqual([o.annotations.readOnlyHint, o.annotations.destructiveHint], [true, false], o.name);
+      else if (/^(chercher|lire_|lister_|qui_suis_je|diagnostiquer_fichiers|obtenir_fichier)/.test(o.name)) assert.deepEqual([o.annotations.readOnlyHint, o.annotations.destructiveHint], [true, false], o.name);
       else assert.deepEqual([o.annotations.readOnlyHint, o.annotations.destructiveHint], [false, false], o.name);
     }
     await c.close();
@@ -636,10 +695,10 @@ describe('Modules : les outils suivent les modules actifs du client', () => {
     const seuls = (actifs) => outilsDesModules(actifs, OUTILS).map((o) => o.nom);
     assert.deepEqual(seuls([]), ['qui_suis_je', 'diagnostiquer_fichiers']); // + outil d'essai temporaire
     assert.ok(seuls(['affaires']).includes('chercher') && !seuls(['affaires']).includes('lister_projets'));
-    assert.equal(seuls(['affaires', 'projets']).length, OUTILS.length - 44, 'sans les modules Automatisations (5 outils de la file À valider), Réseaux sociaux (12 outils, 13/11/2026) et Devis (6 outils du bordereau et de la recherche par phrase, 21 outils des devis et de leurs réglages, dont le PDF officiel et le brouillon d\'e-mail) : 44 outils manquent');
-    assert.equal(seuls(['affaires', 'projets', 'automatisations']).length, OUTILS.length - 39, 'sans le module Devis ni le module Réseaux sociaux : ses 27 outils et les 12 de Réseaux sociaux manquent');
+    assert.equal(seuls(['affaires', 'projets']).length, OUTILS.length - 48, 'sans les modules Pilotage (2 outils de lecture du Tableau de bord, 23/11/2026), Automatisations (5 outils de la file À valider), Réseaux sociaux (14 outils, 13/11 puis 22/11/2026) et Devis (6 outils du bordereau et de la recherche par phrase, 21 outils des devis et de leurs réglages, dont le PDF officiel et le brouillon d\'e-mail) : 48 outils manquent');
+    assert.equal(seuls(['affaires', 'projets', 'automatisations']).length, OUTILS.length - 43, 'sans le module Devis, le module Réseaux sociaux ni le module Pilotage : ses 27 outils, les 14 de Réseaux sociaux et les 2 du Tableau de bord manquent');
     assert.equal(seuls(['affaires', 'devis']).filter((n) => /article/.test(n)).length, 7, 'Devis apporte (il n\'exige plus les Affaires) ses outils du bordereau et la recherche par phrase (rechercher_article_par_phrase), et 13 outils des devis (dont enregistrer_reponse_vocabulaire), sans le mot « article »');
-    assert.equal(seuls(['affaires', 'projets', 'automatisations', 'devis', 'reseauxsociaux']).length, OUTILS.length);
+    assert.equal(seuls(['affaires', 'projets', 'automatisations', 'devis', 'reseauxsociaux', 'pilotage']).length, OUTILS.length);
     // PR C1 : Devis seul = communs + ses 27 outils + les 9 outils du socle (jamais les suppressions ni les outils d'affaires)
     const devisSeul = seuls(['devis']);
     assert.equal(devisSeul.length, 2 + 27 + 9, 'communs + 27 outils Devis + 9 outils du socle');
@@ -712,8 +771,11 @@ describe('Étanchéité entre clients (plan M1 à M15)', () => {
     const refus = await brut('/mcp/b', ta.access_token);
     assert.equal(refus.status, 401);
     assert.equal(await refus.text(), '{"error":"non_autorise"}');
-    assert.equal(await (await brut('/mcp/inconnu', ta.access_token)).text(), '{"error":"non_autorise"}');
-    assert.equal(await (await brut('/mcp/interne', ta.access_token)).text(), '{"error":"non_autorise"}', '« interne » est l’espace de Jérôme : jamais un client');
+    for (const lien of ['/mcp/inconnu', '/mcp/interne']) {
+      const r = await brut(lien, ta.access_token);
+      assert.equal(r.status, 401, lien);
+      assert.equal(await r.text(), '{"error":"non_autorise"}', lien === '/mcp/interne' ? '« interne » est l’espace de Jérôme : jamais un client' : lien);
+    }
     // M10 : Clara, éditrice chez A et lectrice chez B ; chaque lien lui donne SON espace et SON rôle.
     const tc = await connecter('a', 'ID-CLARA');
     const sur = async (client, token) => { const c = await assistant(`/mcp/${client}`, token); const t = JSON.stringify((await c.callTool({ name: 'lister_affaires', arguments: {} })).content) + resultat(await c.callTool({ name: 'qui_suis_je', arguments: {} })).profil; await c.close(); return t; };
@@ -857,7 +919,7 @@ describe('Écran d\'autorisation : aux couleurs du client, neutre pour tout ce q
     assert.match(t, /#336699/);
     assert.match(t, /https:\/\/exemple\.test\/alpha\.png/);
     assert.match(t, /\/oauth\/a\/approve/);
-    assert.match(t, /chevalier-ia-app/);
+    assert.ok(t.includes("fetch(\"/__/firebase/init.json\""), 'chantier 0 : la page lit la configuration du site qui la sert (plateforme), aucune configuration écrite');
     assert.ok(!t.includes('Chevalier IA OS') && !t.includes('chevalier-ia-os') && !t.includes('et <strong>supprimer</strong>') && /éditeur<\/strong> : les consulter, en créer, les modifier et les <strong>supprimer<\/strong> \(récupérable\)/.test(t) && !/jamais supprimer/.test(t));
     const tb = await (await autoriser('b')).text();
     assert.match(tb, /Atelier Bravo/);
@@ -979,9 +1041,10 @@ describe('Propriétaire par défaut : la personne connectée, jamais Jérôme ch
 describe('Jérôme : son serveur ne change pas', () => {
   test('le serveur de Jérôme garde ses adresses, sa liste de comptes et son profil unique', async () => {
     const c = await import('../functions/src/oauth/config.js');
-    assert.equal(c.RESSOURCE, 'https://chevalier-ia-os.web.app/mcp');
+    assert.equal(await avecProjet('chevalier-ia-os', () => c.ressource()), 'https://chevalier-ia-os.web.app/mcp'); // chantier 0 : déduite du projet, identique
     assert.equal(c.PROFIL_OAUTH, 'complet');
-    assert.deepEqual(c.COMPTES_AUTORISES, ['jerome.chevalier@gmail.com', 'jeromebot.chevalierbot@gmail.com']);
+    assert.deepEqual([...(await c.COMPTES_AUTORISES())], ['jerome.chevalier@gmail.com', 'jeromebot.chevalierbot@gmail.com']); // chantier 0 : lus dans la fiche reglages_maison/maison
+    assert.deepEqual([...(await c.COMPTES_AUTORISES())], [...FICHE_ESSAI.comptes_oauth_autorises]);
     const { pageAutorisation } = await import('../functions/src/oauth/page.js');
     const p = pageAutorisation({ client_id: 'x', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', code_challenge: 'c'.repeat(43) });
     assert.match(p, /Autoriser Claude à accéder à Chevalier IA OS \?/);
@@ -1010,7 +1073,7 @@ describe('Textes des outils : valables pour tout espace (Partie A)', () => {
       assert.match(ancien, TEXTE_DE_JEROME, ancien);
     }
     for (const permis of ['une affaire gagnée', 'nature livraison', 'lire_audit : le journal d\'audit', 'phase de clôture']) assert.doesNotMatch(permis, TEXTE_DE_JEROME, permis);
-    assert.equal(OUTILS.length, 97); // 97 : + 12 outils du module Réseaux sociaux (4 de lecture, 8 d'écriture, aucune suppression, 13/11/2026) ; 85 : + modifier_reglages_devis (réglages du module Devis par l'assistant, profil complet, 09/11/2026) ; 84 : + supprimer_tous_les_tests (mode test, PR 4, 05/11/2026) ; 83 : + marquer_test, demarquer_test (mode test, PR 2, 05/11/2026) ; 81 : + recalculer_usage_articles (recalcul du compteur d'usage des articles, 30/10/2026) ; 80 : + creer_devis_depuis_modele (nouveau brouillon copié d'un devis, 30/10/2026) ; 79 : + annuler_derniere_modification_devis (annulation d'un seul niveau, 30/10/2026) ; 78 : + modifier_lignes_devis (opérations groupées sur les lignes d'un brouillon, par numéro, 30/10/2026) ; 77 : + recalculer_montants_affaires (recalcul général du montant des affaires, 30/10/2026) ; 76 : + modifier_destinataires_devis (destinataire d'un devis finalisé, 29/10/2026) ; 75 : + obtenir_pdf_officiel_devis et preparer_email (garantie « aucun e-mail ne part tout seul », 29/10/2026) ; 73 : + deposer_document et supprimer_document_stocke (onglet « Documents », 28/10/2026) ; 71 : + enregistrer_reponse_vocabulaire et rechercher_article_par_phrase (dictionnaire de vocabulaire, 28/10/2026) ; 69 : + diagnostiquer_fichiers (outil d'essai temporaire, 26/10/2026) ; 68 avant : 50 avant la suppression de la pause (22/10/2026) : moins 3 outils de pause, plus 5 outils de la file « À valider » (module Automatisations), plus 5 outils du bordereau et 11 outils des devis (module Devis, 24/10/2026 puis 25/10/2026 : + lire_reglages_devis, nouvelle_version_devis, archiver_devis, enregistrer_envoi_devis, changer_statut_devis, supprimer_devis)
+    assert.equal(OUTILS.length, 103); // 103 : + lister_tableau_de_bord et lire_tableau_de_bord (Tableau de bord en lecture seule, super admin seulement, 23/11/2026) ; 101 : + lister_classements_posts et classer_post (classement des posts, 22/11/2026) ; 99 : + obtenir_fichier (lien de téléchargement court d'un fichier de l'onglet « Documents », 21/11/2026) ; 97 : + 12 outils du module Réseaux sociaux (4 de lecture, 8 d'écriture, aucune suppression, 13/11/2026) ; 85 : + modifier_reglages_devis (réglages du module Devis par l'assistant, profil complet, 09/11/2026) ; 84 : + supprimer_tous_les_tests (mode test, PR 4, 05/11/2026) ; 83 : + marquer_test, demarquer_test (mode test, PR 2, 05/11/2026) ; 81 : + recalculer_usage_articles (recalcul du compteur d'usage des articles, 30/10/2026) ; 80 : + creer_devis_depuis_modele (nouveau brouillon copié d'un devis, 30/10/2026) ; 79 : + annuler_derniere_modification_devis (annulation d'un seul niveau, 30/10/2026) ; 78 : + modifier_lignes_devis (opérations groupées sur les lignes d'un brouillon, par numéro, 30/10/2026) ; 77 : + recalculer_montants_affaires (recalcul général du montant des affaires, 30/10/2026) ; 76 : + modifier_destinataires_devis (destinataire d'un devis finalisé, 29/10/2026) ; 75 : + obtenir_pdf_officiel_devis et preparer_email (garantie « aucun e-mail ne part tout seul », 29/10/2026) ; 73 : + deposer_document et supprimer_document_stocke (onglet « Documents », 28/10/2026) ; 71 : + enregistrer_reponse_vocabulaire et rechercher_article_par_phrase (dictionnaire de vocabulaire, 28/10/2026) ; 69 : + diagnostiquer_fichiers (outil d'essai temporaire, 26/10/2026) ; 68 avant : 50 avant la suppression de la pause (22/10/2026) : moins 3 outils de pause, plus 5 outils de la file « À valider » (module Automatisations), plus 5 outils du bordereau et 11 outils des devis (module Devis, 24/10/2026 puis 25/10/2026 : + lire_reglages_devis, nouvelle_version_devis, archiver_devis, enregistrer_envoi_devis, changer_statut_devis, supprimer_devis)
     for (const o of OUTILS) assert.doesNotMatch(textesDe(o), TEXTE_DE_JEROME, `${o.nom} : ${textesDe(o).match(TEXTE_DE_JEROME)?.[0]}`);
     // Les textes servis au profil assistant-devis (variantes allégées) passent le même contrôle (09/11/2026) : `OUTILS` ne contient que les textes d'origine.
     for (const o of OUTILS) { const v = varianteDuProfil(o, 'assistant-devis'); const t = JSON.stringify([v.nom, v.description, v.schema ? z.toJSONSchema(v.schema instanceof z.ZodType ? v.schema : z.object(v.schema)) : null]); assert.doesNotMatch(t, TEXTE_DE_JEROME, `variante ${o.nom} : ${t.match(TEXTE_DE_JEROME)?.[0]}`); }

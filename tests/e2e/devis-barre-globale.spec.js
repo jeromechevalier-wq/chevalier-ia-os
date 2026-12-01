@@ -6,7 +6,7 @@
 // 5 module Devis éteint chez un client : ni « Devis » dans le « + », ni résultat de devis.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, attendreCalme, ecrireDocument, listerDocuments, creerOrganisation, creerAffaire, estTelephone, PROJET, FIRESTORE, URL_APP, JEROME } from './outils.js';
+import { test, expect, connecter, attendreCalme, ecrireDocument, listerDocuments, creerOrganisation, creerAffaire, estTelephone, PROJET, FIRESTORE, URL_APP, JEROME, connecterCompte } from './outils.js';
 
 async function devis(id, valeurs = {}) {
   const maintenant = new Date();
@@ -32,7 +32,7 @@ test('1 le gros « + » propose « Devis », crée un brouillon et ouvre l’éd
   await semer();
   await connecter(page);
   await plus(page).click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Personne', 'Organisation', 'Affaire', 'Projet', 'Devis']);
+  await expect(page.getByRole('menuitem')).toHaveText(['Personne', 'Organisation', 'Affaire', 'Projet', 'Devis', 'Rendez-vous']);
   await page.getByRole('menuitem', { name: 'Devis' }).click();
   await expect(page).toHaveURL(/#\/devis\/editeur\/[^/]+$/);
   const id = page.url().split('/').pop();
@@ -122,7 +122,7 @@ test.describe('5 module Devis éteint chez un client', () => {
       await page.goto('about:blank');
       await page.goto(`${URL_APP}#/espace/${id}`);
       await page.waitForFunction(() => !!window.__chevalierTest);
-      await page.evaluate((e) => window.__chevalierTest.connecter(e, true), ALICE);
+      await connecterCompte(page, ALICE);
       await expect(page.locator('.coquille')).toBeVisible();
     };
     await ouvrir('sans');

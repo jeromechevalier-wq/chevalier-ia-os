@@ -8,7 +8,7 @@
 // Cas vide : aucune proposition = pas de pastille (2a). Cas d'erreur : lecture refusée = pas de pastille, pas de message, menu intact (3d).
 import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, estTelephone, JEROME, CHARLES, PROJET, FIRESTORE, URL_APP } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, JEROME, CHARLES, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
 
 const ALICE = 'alice@exemple.test';
 const LEA = 'lea@exemple.test';
@@ -63,7 +63,7 @@ async function ouvrirChezClient(page, client, email) {
   await page.goto('about:blank');
   await page.goto(`${URL_APP}#/espace/${client}`);
   await page.waitForFunction(() => !!window.__chevalierTest);
-  await page.evaluate((e) => window.__chevalierTest.connecter(e, true), email);
+  await connecterCompte(page, email);
   await expect(page.locator('.coquille')).toBeVisible();
 }
 
@@ -184,7 +184,7 @@ test('3d cas d\'erreur : si la lecture est refusée, pas de pastille, pas de mes
   await expect(entree(page)).toBeVisible();
   await expect(pastille(page)).toBeHidden();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(menu(page).locator('.menu-entree')).toHaveCount(10); // 10 entrées (dont Réseaux sociaux)
+  await expect(menu(page).locator('.menu-entree')).toHaveCount(14); // 14 entrées (dont Réseaux sociaux, Rendez-vous, Pilotage, et Relances et Statistiques des devis depuis le 30/11/2026)
   await entree(page).click();
   await expect(page).toHaveURL(/#\/automatisations\/historique$/); // pas de nombre : l'Historique
   await expect(page.getByRole('heading', { name: 'Automatisations', level: 1 })).toBeVisible();

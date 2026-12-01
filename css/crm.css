@@ -31,7 +31,7 @@ a.pastille-externe:hover { text-decoration: underline; }
 .pastille-activite.rouge { background: var(--retard); box-shadow: 0 0 0 3px var(--retard-fond); }
 .pastille-activite.verte { background: var(--succes); }
 .badge-archive { display: inline-block; padding: 2px var(--esp-3); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); background: var(--survol); color: var(--texte2); }
-.badge-test { display: inline-block; margin-left: var(--esp-2); padding: 2px var(--esp-3); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); background: var(--survol); color: var(--texte); border: 1px solid var(--bordure-forte); vertical-align: middle; }
+.badge-test { display: inline-block; margin-left: var(--esp-2); padding: 2px var(--esp-3); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); background: color-mix(in srgb, var(--attention) 38%, var(--panneau)); color: var(--texte); border: 1px solid var(--attention); vertical-align: middle; } /* A64 (30/11/2026) : orange partout, mêmes couleurs que le bandeau du mode test (.bandeau-test, css/os.css) */
 .badge-test[hidden] { display: none; }
 .fiche-sous .badge-test { margin-left: 0; }
 .badge-priorite { padding: 2px var(--esp-3); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); background: var(--survol); }
@@ -187,6 +187,16 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 .barre-affaires { display: flex; gap: var(--esp-4); align-items: flex-start; flex-wrap: wrap; }
 .champ-tri { width: auto; min-width: 200px; }
 .selecteur-tri { display: inline-flex; align-items: center; gap: var(--esp-2); }
+/* Liste « Filtre : <nom> ▾ » des filtres enregistrés, collée à « Trier par » (règle 5 des vues table, 29/11/2026) ; un nom long est coupé avec « … » (le nom entier est dans l'infobulle). */
+.barre-choix { display: flex; gap: var(--esp-2); align-items: center; flex-wrap: nowrap; min-width: 0; }
+.choix-filtre { max-width: 220px; min-width: 0; }
+.choix-filtre-texte { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.choix-filtre-ligne { display: flex; align-items: center; gap: var(--esp-1); }
+.choix-filtre-ligne > .menu-pop-entree { flex: 1 1 auto; min-width: 0; }
+.choix-filtre-ligne.actif > .menu-pop-entree { font-weight: var(--poids-moyen); }
+.choix-filtre-plus { flex: 0 0 auto; }
+/* Grand écran : la barre reste sur une ligne ; s'il manque un peu de place, le champ de recherche rétrécit (jusqu'à son minimum) au lieu d'envoyer « Filtre » et « Trier par » à la ligne. */
+@media (min-width: 1280px) { .barre-affaires:has(> .barre-choix) { flex-wrap: nowrap; } .barre-affaires > .barre-choix { flex: 0 0 auto; } }
 .zone-bascule { display: contents; } /* la zone qui se redessine ne compte pas dans la mise en page : les boutons de vue sont de vrais éléments de la ligne */
 .bascule-vues { display: inline-flex; border: 1px solid var(--bordure-forte); border-radius: var(--rayon); overflow: hidden; }
 .bascule-vue { display: inline-flex; align-items: center; gap: var(--esp-2); padding: var(--esp-3) var(--esp-5); border: 0; background: transparent; color: var(--texte2); cursor: pointer; font-weight: var(--poids-moyen); font-size: var(--fs-texte); }
@@ -316,7 +326,7 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 
 /* ---------------------------------------------------------------- fiches */
 
-.lien-retour { display: inline-flex; align-items: center; gap: var(--esp-1); color: var(--texte2); text-decoration: none; font-size: var(--fs-texte); }
+.lien-retour { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--esp-1); color: var(--texte2); text-decoration: none; font-size: var(--fs-texte); }
 .lien-retour:hover { color: var(--texte); }
 .fiche { max-width: 1400px; }
 .fiche-tete { display: flex; flex-direction: column; gap: var(--esp-5); }
@@ -456,6 +466,9 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
   .champ-tri { width: 100%; }
   .selecteur-tri { display: flex; width: 100%; }
   .selecteur-tri .champ-tri { flex: 1 1 auto; }
+  .barre-choix { flex-direction: column; align-items: stretch; }
+  .choix-filtre { max-width: none; width: 100%; min-height: 44px; }
+  .choix-filtre-texte { flex: 1 1 auto; text-align: left; }
   .page-actions { width: 100%; }
   .page-actions .bouton { flex: 1 1 auto; justify-content: center; }
   .page-tete > div:first-child { min-width: 0; }
@@ -616,3 +629,19 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 .nouvelle-etiquette { display: flex; flex-direction: column; gap: var(--esp-2); padding-top: var(--esp-4); border-top: 1px solid var(--bordure); }
 
 @media (max-width: 767px), (pointer: coarse) { .titre-editable { min-height: 44px; } }
+
+/* Bloc « À relancer » de l'Accueil (classes à lui : les parcours de l'Accueil comptent .activite) */
+.liste-relances { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
+.ligne-relance { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4); padding: var(--esp-4) var(--esp-5); background: var(--panneau2); border: 1px solid var(--bordure); border-radius: var(--rayon); }
+.relance-texte { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.relance-texte strong { overflow-wrap: anywhere; }
+.relance-meta { display: flex; align-items: center; gap: var(--esp-3); flex-wrap: wrap; color: var(--texte2); font-size: var(--fs-menu); }
+.relance-actions { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.relance-actions a.bouton { text-decoration: none; }
+.dialogue-relance .brouillon-relance { display: flex; flex-direction: column; gap: var(--esp-3); }
+.section-a-relancer .liste-relances + .bouton { margin-top: var(--esp-3); }
+@media (max-width: 767px) {
+  .ligne-relance .relance-texte { flex-basis: 100%; }
+  .relance-actions { width: 100%; }
+  .relance-actions .bouton { flex: 1 1 40%; width: auto; min-height: 44px; justify-content: center; }
+}

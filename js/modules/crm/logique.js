@@ -39,6 +39,13 @@ export const TYPES_CONTACT = [
 /** Nombre maximal d'emails (et de téléphones) sur une fiche : le même à l'écran et pour l'assistant (MCP). */
 export const MAX_CONTACTS = 10;
 
+/** Seuils du bloc « À relancer » de l'Accueil, en jours (plus tard, un réglage de l'espace). */
+export const SEUIL_AFFAIRE_QUI_DORT = 7;
+export const SEUIL_DEVIS_SANS_REPONSE = 7;
+export const SEUIL_PERSONNE_SANS_ACTIVITE = 14;
+/** Nombre de lignes visibles du bloc « À relancer » avant « Voir tout ». */
+export const LIGNES_A_RELANCER = 10;
+
 export const TYPES_ACTIVITE = [
   { id: 'appel', libelle: 'Appel', titre: 'Appel' },
   { id: 'rendez_vous', libelle: 'Rendez vous', titre: 'Rendez vous' },
@@ -928,7 +935,57 @@ export function validerOrganisation(v) {
     if (nettoyerEspaces(e.valeur) && !emailValide(e.valeur)) erreurs.emails = "Cette adresse email n'est pas valide."; // une valeur blanche est ignorée, comme à l'écran
   }
   if (v.adresses !== undefined) { const { erreur } = patchAdresses(v.adresses); if (erreur) erreurs.adresses = erreur; }
+  Object.assign(erreurs, erreursIdentifiantsOrganisation(v));
   return erreurs;
+}
+
+// ---------------------------------------------------------------- SIRET, SIREN et n° de TVA d'une organisation (décision de Jérôme du 26/11/2026)
+
+export const MESSAGE_SIRET_INVALIDE = 'Le SIRET doit faire 14 chiffres.';
+export const MESSAGE_TVA_INVALIDE = 'Le numéro de TVA commence par 2 lettres (le pays), suivies de 2 à 13 lettres ou chiffres (ex. FR12345678901).';
+export const MESSAGE_TVA_FR_INVALIDE = 'Un numéro de TVA français fait 13 caractères : FR, 2 caractères, puis les 9 chiffres du SIREN (ex. FR12345678901).';
+
+const erreurSaisie = (message, champ) => Object.assign(new Error(message), { saisie: true, champ });
+
+/**
+ * SIRET, SIREN et n° de TVA prêts à enregistrer (écran ET serveur). Seuls les champs donnés sont rendus :
+ * `siret` donné → `siret` (14 chiffres, ou '') ET `siren` (9 premiers chiffres, ou '') ; `numeroTva` donné → majuscules sans espaces ni points, ou ''.
+ * Le SIREN n'est jamais saisi : il est toujours déduit du SIRET. Saisie refusée → erreur marquée `saisie` (message affiché tel quel), `champ` = siret ou numeroTva.
+ */
+export function identifiantsOrganisation({ siret, numeroTva } = {}) {
+  const sortie = {};
+  if (siret !== undefined && siret !== null) {
+    const s = String(siret).replace(/[\s.-]/g, '');
+    if (s && !/^\d{14}$/.test(s)) throw erreurSaisie(MESSAGE_SIRET_INVALIDE, 'siret');
+    sortie.siret = s;
+    sortie.siren = s.slice(0, 9);
+  }
+  if (numeroTva !== undefined && numeroTva !== null) {
+    const t = String(numeroTva).replace(/[\s.-]/g, '').toUpperCase();
+    if (t && !/^[A-Z]{2}[0-9A-Z]{2,13}$/.test(t)) throw erreurSaisie(MESSAGE_TVA_INVALIDE, 'numeroTva');
+    if (t.startsWith('FR') && !/^FR[0-9A-Z]{2}\d{9}$/.test(t)) throw erreurSaisie(MESSAGE_TVA_FR_INVALIDE, 'numeroTva');
+    sortie.numeroTva = t;
+  }
+  return sortie;
+}
+
+/** Erreurs de saisie du SIRET et du n° de TVA, au format de validerOrganisation ({ siret?, numeroTva? }). */
+export function erreursIdentifiantsOrganisation(v) {
+  const erreurs = {};
+  for (const champ of ['siret', 'numeroTva']) {
+    try { identifiantsOrganisation({ [champ]: v?.[champ] }); } catch (e) { if (!e.saisie) throw e; erreurs[champ] = e.message; }
+  }
+  return erreurs;
+}
+
+/** Affichage : SIRET « 123 456 789 00012 », SIREN « 123 456 789 ». Une valeur qui n'a pas la bonne longueur est rendue telle quelle. */
+export function formaterSiret(v) {
+  const s = String(v ?? '').replace(/[\s.-]/g, '');
+  return /^\d{14}$/.test(s) ? `${s.slice(0, 3)} ${s.slice(3, 6)} ${s.slice(6, 9)} ${s.slice(9)}` : String(v ?? '');
+}
+export function formaterSiren(v) {
+  const s = String(v ?? '').replace(/[\s.-]/g, '');
+  return /^\d{9}$/.test(s) ? `${s.slice(0, 3)} ${s.slice(3, 6)} ${s.slice(6)}` : String(v ?? '');
 }
 
 function contactsPropres(liste) {
@@ -989,6 +1046,7 @@ export function nouvelleOrganisation(valeurs, ctx) {
     ...(valeurs.adresses?.length ? patchAdresses(valeurs.adresses).patch : {}),
     secteur: valeurs.secteur || '',
     taille: '',
+    ...identifiantsOrganisation({ siret: valeurs.siret ?? '', numeroTva: valeurs.numeroTva ?? '' }), // siret, siren (déduit), numeroTva ; une saisie invalide est refusée avant (validerOrganisation)
     etiquettes: [...(valeurs.etiquettes || [])],
     archive: false,
     proprietaire: ctx?.proprietaire ?? ctx?.auteur ?? '',
@@ -1577,6 +1635,189 @@ export function pointsCles({ activites = [], affaires = [] }, aujourdhui) {
     enRetard: ouvertes.filter((a) => estActiviteEnRetard(a, aujourdhui)),
     aujourdhui: ouvertes.filter((a) => a.date === aujourdhui),
     sansAction: affaires.filter((a) => estSansAction(a, activites)),
+  };
+}
+
+// ---------------------------------------------------------------- bloc « À relancer » de l'Accueil
+
+/** Motifs du bloc « À relancer » du plus fort au plus faible : B devis envoyé sans réponse, A affaire qui dort, C personne sans activité. */
+export const MOTIFS_RELANCE = {
+  B: 'Devis envoyé, sans réponse',
+  A: 'Affaire sans nouvelle',
+  C: 'Personne sans activité récente',
+};
+
+/** « il y a 12 jours » (jamais négatif). */
+export function texteAnciennete(jours) {
+  const n = Math.max(0, jours | 0);
+  if (n === 0) return 'aujourd’hui';
+  return `il y a ${n} jour${n > 1 ? 's' : ''}`;
+}
+
+/** Dernière date connue parmi des valeurs (Timestamp, Date, nombre ou « AAAA-MM-JJ ») : un jour « AAAA-MM-JJ » à Paris, ou null. */
+function dernierJour(valeurs) {
+  let meilleur = null;
+  for (const v of valeurs) {
+    if (v === null || v === undefined || v === '') continue;
+    const j = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : jourParis(versDate(v));
+    if (j && (meilleur === null || j > meilleur)) meilleur = j;
+  }
+  return meilleur;
+}
+
+/** Jour d'une activité déjà faite : la date où elle a été faite, sinon sa date prévue. */
+const jourActiviteFaite = (a) => dernierJour([a.dateFait ?? a.date]);
+
+/**
+ * Ce qui dort et mérite une relance (bloc « À relancer » de l'Accueil, lecture seule). `aujourdhui` : « AAAA-MM-JJ ».
+ * Motifs : B devis « envoyé » depuis 7 jours ou plus (ni accepté, ni refusé) ; A affaire ouverte sans mouvement depuis 7 jours ou plus et sans activité prévue ;
+ * C personne d'une affaire ouverte sans aucune activité depuis 14 jours ou plus. Une affaire ou une personne n'apparaît qu'une fois (B, puis A, puis C).
+ * Écartés : archivés, éléments de test, personnes opposées à la prospection. Le plus ancien d'abord.
+ * `devis` : les devis lus par le module Devis (vide si le module est éteint). Renvoie des lignes
+ * { cle, motif, type, id, titre, personneId, organisationId, affaireId, devisId, jours, libelle, nomPersonne } (`jours` : depuis le dernier mouvement ; `joursEnvoi` en plus pour un devis).
+ */
+export function aRelancer({ personnes = [], affaires = [], activites = [], devis = [] }, aujourdhui) {
+  const personneDe = new Map(personnes.map((p) => [p.id, p]));
+  const affaireDe = new Map(affaires.map((a) => [a.id, a]));
+  const ecart = (jour) => ecartJours(jour, aujourdhui);
+  const opposee = (id) => !!id && personneDe.get(id)?.oppositionProspection === true;
+  const jeLaisse = (x) => !!x && !estArchivee(x) && !estTest(x);
+  const nomPersonne = (id) => personneDe.get(id)?.nom ?? '';
+  const lignes = [];
+  const affairesVues = new Set();
+  const personnesVues = new Set();
+
+  // B : devis envoyés sans réponse
+  const envoyes = devis.filter((d) => d?.statut === 'envoye' && jeLaisse(d)).map((d) => ({ d, jourEnvoi: dernierJour([d.envoyeLe ?? d.finaliseLe]) }))
+    .sort((x, y) => (x.jourEnvoi ?? '9').localeCompare(y.jourEnvoi ?? '9')); // le plus ancien d'abord : s'il y a deux devis sur une affaire, c'est lui qui est montré
+  for (const { d, jourEnvoi } of envoyes) {
+    const affaire = d.affaireId ? affaireDe.get(d.affaireId) : null;
+    if (affaire && (!estAffaireActive(affaire) || estTest(affaire))) continue;
+    if (opposee(d.personneId ?? affaire?.personneId)) continue;
+    if (!jourEnvoi || d.expire === true || (d.affaireId && affairesVues.has(d.affaireId))) continue; // `expire` : posé par le module Devis (un devis expiré n'est plus à relancer)
+    const personneId = d.personneId ?? affaire?.personneId ?? null;
+    const organisationId = d.organisationId ?? affaire?.organisationId ?? null;
+    // Une relance faite depuis l'envoi repart de zéro : une activité déjà faite sur l'affaire du devis, sur sa personne ou, à défaut, son organisation ; ou un envoi noté dans Devis (`dernierContactMs`).
+    const contacts = activites.filter((x) => x.fait && ((d.affaireId && x.affaireId === d.affaireId) || (personneId && x.personneId === personneId) || (!personneId && !d.affaireId && organisationId && x.organisationId === organisationId))).map(jourActiviteFaite);
+    const dernier = dernierJour([jourEnvoi, ...contacts, d.dernierContactMs]);
+    if (ecart(dernier) < SEUIL_DEVIS_SANS_REPONSE) continue;
+    lignes.push({
+      motif: 'B', type: 'devis', id: d.id, devisId: d.id, titre: d.numero ? `Devis ${d.numero}` : 'Devis',
+      personneId, organisationId, affaireId: d.affaireId ?? null, lien: d.lien ?? null,
+      jours: ecart(dernier), joursEnvoi: ecart(jourEnvoi), libelle: MOTIFS_RELANCE.B,
+    });
+    if (d.affaireId) affairesVues.add(d.affaireId);
+    if (personneId) personnesVues.add(personneId);
+  }
+
+  // A : affaires ouvertes qui dorment
+  const envoisParAffaire = new Map();
+  for (const d of devis) if (d?.affaireId && ['envoye', 'accepte', 'refuse'].includes(d.statut)) { const j = dernierJour([d.envoyeLe]); if (j) envoisParAffaire.set(d.affaireId, [...(envoisParAffaire.get(d.affaireId) || []), j]); }
+  for (const a of affaires) {
+    if (!jeLaisse(a) || !estAffaireActive(a) || statutAffiche(a) !== 'ouverte' || affairesVues.has(a.id) || opposee(a.personneId)) continue;
+    const siennes = activites.filter((x) => x.affaireId === a.id);
+    if (siennes.some((x) => !x.fait) || (a.personneId && activites.some((x) => !x.fait && x.personneId === a.personneId))) continue; // une activité est prévue : elle est déjà dans « À faire »
+    const dernier = dernierJour([a.dateEntreeEtape, ...Object.values(a.datesEtapes || {}), ...siennes.map(jourActiviteFaite), ...(envoisParAffaire.get(a.id) || []), a.creeLe]);
+    if (!dernier || ecart(dernier) < SEUIL_AFFAIRE_QUI_DORT) continue;
+    lignes.push({
+      motif: 'A', type: 'affaire', id: a.id, titre: a.titre, personneId: a.personneId ?? null, organisationId: a.organisationId ?? null,
+      affaireId: a.id, devisId: null, jours: ecart(dernier), libelle: MOTIFS_RELANCE.A,
+    });
+    affairesVues.add(a.id);
+    if (a.personneId) personnesVues.add(a.personneId);
+  }
+
+  // C : personnes d'une affaire ouverte, sans activité depuis longtemps
+  const affairesOuvertes = affaires.filter((a) => jeLaisse(a) && estAffaireActive(a) && statutAffiche(a) === 'ouverte');
+  for (const p of personnes) {
+    if (!jeLaisse(p) || p.oppositionProspection === true || personnesVues.has(p.id)) continue;
+    const sesAffaires = affairesOuvertes.filter((a) => a.personneId === p.id);
+    if (!sesAffaires.length) continue;
+    const ids = new Set(sesAffaires.map((a) => a.id));
+    const siennes = activites.filter((x) => x.personneId === p.id || (x.affaireId && ids.has(x.affaireId)));
+    if (siennes.some((x) => !x.fait)) continue;
+    const dernier = dernierJour([...siennes.map(jourActiviteFaite), p.creeLe]);
+    if (!dernier || ecart(dernier) < SEUIL_PERSONNE_SANS_ACTIVITE) continue;
+    lignes.push({
+      motif: 'C', type: 'personne', id: p.id, titre: p.nom, personneId: p.id, organisationId: p.organisationId ?? null,
+      affaireId: null, devisId: null, jours: ecart(dernier), libelle: MOTIFS_RELANCE.C,
+    });
+  }
+
+  return lignes
+    .map((l) => ({ ...l, cle: `${l.type}/${l.id}`, nomPersonne: nomPersonne(l.personneId) }))
+    .sort((x, y) => y.jours - x.jours || x.cle.localeCompare(y.cle));
+}
+
+/** Adresse LinkedIn sûre : seulement en https, sur le site linkedin.com (avec ou sans « www. »), sans identifiant ni mot de passe dans l'adresse, sinon null. */
+export function lienLinkedinStrict(url) {
+  try {
+    const u = new URL(String(url ?? '').trim());
+    if (u.protocol !== 'https:' || !['www.linkedin.com', 'linkedin.com'].includes(u.hostname) || u.username || u.password || u.port) return null;
+    return u.href;
+  } catch { return null; }
+}
+
+/** Objet du courriel d'une relance (ouvre seulement le brouillon : aucun corps, rien ne part). */
+export function sujetRelance(ligne) {
+  const texte = sujetBrut(ligne);
+  return nettoyerEspaces(typeof texte.toWellFormed === 'function' ? texte.toWellFormed() : texte); // un titre coupé au milieu d'un emoji ne fait pas planter encodeURIComponent ; pas de retour à la ligne dans l'objet
+}
+function sujetBrut(ligne) {
+  return ligne.motif === 'B' ? `Votre devis ${ligne.titre.replace(/^Devis\s+/, '')}`.trim() : ligne.motif === 'A' ? ligne.titre : 'Prendre de vos nouvelles';
+}
+
+/**
+ * Liens utiles d'une ligne de « À relancer », le canal le plus pertinent d'abord (LinkedIn si le dernier échange était sur LinkedIn, sinon e-mail) :
+ * [{ id: 'linkedin' | 'email' | 'appeler' | 'devis', libelle, href, externe }]. Un lien sans donnée valide n'existe pas (jamais de lien cassé).
+ */
+export function liensUtilesRelance(ligne, personne = null, activites = []) {
+  const liens = [];
+  const li = lienLinkedinStrict(personne?.linkedin);
+  if (li) liens.push({ id: 'linkedin', libelle: 'Ouvrir LinkedIn', href: li, externe: true });
+  for (const e of personne?.emails || []) {
+    const m = lienEmail(e?.valeur);
+    if (m) { liens.push({ id: 'email', libelle: 'E-mail', href: `${m}?subject=${encodeURIComponent(sujetRelance(ligne))}`, externe: false }); break; }
+  }
+  for (const t of personne?.telephones || []) {
+    const m = lienTel(t?.valeur);
+    if (m) { liens.push({ id: 'appeler', libelle: 'Appeler', href: m, externe: false }); break; }
+  }
+  if (ligne.type === 'devis' && /^devis\/(voir|editeur)\/[\w-]+$/.test(ligne.lien ?? '')) liens.push({ id: 'devis', libelle: 'Ouvrir le devis', href: `#/${ligne.lien}`, externe: false }); // la route vient du module Devis, avec chaque devis
+  const lies = activites.filter((x) => x.fait && ((ligne.personneId && x.personneId === ligne.personneId) || (ligne.affaireId && x.affaireId === ligne.affaireId)));
+  const dernier = lies.sort((x, y) => (jourActiviteFaite(y) ?? '').localeCompare(jourActiviteFaite(x) ?? ''))[0];
+  const prioritaire = dernier?.type === 'linkedin' ? 'linkedin' : 'email';
+  return liens.sort((x, y) => (y.id === prioritaire) - (x.id === prioritaire));
+}
+
+/**
+ * Brouillon de relance (modèle de texte, sans IA), à relire et copier : vouvoiement par défaut.
+ * `ligne` vient de `aRelancer`, `prenom` : celui de la personne (vide = « Bonjour, »), `signature` : le nom de celui qui écrit.
+ */
+export function brouillonRelance(ligne, { prenom = '', signature = '' } = {}) {
+  const bonjour = nettoyerEspaces(prenom) ? `Bonjour ${nettoyerEspaces(prenom)},` : 'Bonjour,';
+  const fin = `\n\nBien cordialement,\n${nettoyerEspaces(signature)}`.replace(/\n$/, '');
+  if (ligne.motif === 'B') {
+    return `${bonjour}\n\nJe me permets de revenir vers vous au sujet du devis que je vous ai envoyé${(ligne.joursEnvoi ?? 0) > 0 ? ` il y a ${ligne.joursEnvoi} jour${ligne.joursEnvoi > 1 ? 's' : ''}` : ''}. Avez-vous pu en prendre connaissance ? Je reste disponible pour répondre à vos questions ou ajuster la proposition si besoin.${fin}`;
+  }
+  if (ligne.motif === 'A') {
+    return `${bonjour}\n\nJe reviens vers vous au sujet de « ${ligne.titre} ». Où en est votre réflexion ? Si vous avez des questions ou si le calendrier a changé, dites-le-moi : nous pourrons en reparler à votre convenance.${fin}`;
+  }
+  return `${bonjour}\n\nCela fait un moment que nous n’avons pas échangé. Je voulais prendre de vos nouvelles et savoir si votre projet avance. Souhaitez-vous que nous fassions un point rapide ?${fin}`;
+}
+
+/** Activité « email » déjà faite, créée par « J'ai relancé » : la ligne sort du bloc, le journal garde la trace. */
+export function planRelanceFaite(ligne, ctx, { test = false } = {}) {
+  const id = ctx.nouvelId(C.activites);
+  const liens = { personneId: ligne.personneId ?? null, organisationId: ligne.organisationId ?? null, affaireId: ligne.affaireId ?? null };
+  const base = nouvelleActivite({ type: 'email', titre: `Relance : ${ligne.titre}`, date: ctx.aujourdhui ?? aujourdhuiParis(ctx.maintenant), ...liens, ...(test ? { test: true } : {}) }, ctx);
+  const faite = { ...base, fait: true, dateFait: ctx.maintenant };
+  return {
+    id,
+    ecritures: [
+      ecritureCreer(C.activites, id, faite, { horodater: ['creeLe'] }),
+      ...evenements([evenement('activite_faite', `${libelleTypeActivite('email')} fait : ${faite.titre}`, liens, ctx)], ctx),
+    ],
   };
 }
 
@@ -2625,12 +2866,17 @@ const NOMS_DOCUMENTS = {
   crm_personnes: ['personne', 'personnes'], crm_organisations: ['organisation', 'organisations'], crm_affaires: ['affaire', 'affaires'],
   crm_activites: ['activité', 'activités'], crm_notes: ['note', 'notes'], crm_evenements: ['événement', 'événements'],
   crm_audit: ['opération', 'opérations'], projets_projets: ['projet', 'projets'], projets_taches: ['livrable de projet', 'livrables de projet'], projets_modeles: ['modèle de projet', 'modèles de projet'],
+  console_filet: ['vérification du filet', 'vérifications du filet'],
   devis_articles: ['article du catalogue', 'articles du catalogue'],
   devis_devis: ['devis', 'devis'],
   devis_vocabulaire: ['mot appris', 'mots appris'],
   devis_parametres: ['réglages des devis', 'réglages des devis'],
+  reglages_maison: ['identité de l’espace', 'identités de l’espace'], // Réglages > Mon espace : nom et logo d'une maison (27/11/2026), identité légale (30/11/2026)
 };
-const ACTIONS_JOURNAL = { creer: 'Création', modifier: 'Modification', supprimer: 'Suppression', restaurer: 'Restauration', echec: 'Échec' };
+// desactiver / reactiver : lignes du journal du catalogue de la base (limite 9, 30/11/2026), où rien ne se supprime ; Firebase ne les écrit jamais.
+const ACTIONS_JOURNAL = { creer: 'Création', modifier: 'Modification', desactiver: 'Désactivation', reactiver: 'Réactivation', supprimer: 'Suppression', restaurer: 'Restauration', echec: 'Échec' };
+/** Ordre des actions dans le résumé d'une opération. */
+export const ORDRE_ACTIONS_JOURNAL = Object.freeze(['creer', 'modifier', 'desactiver', 'reactiver', 'supprimer', 'restaurer']);
 
 export function libelleDocumentJournal(collection, pluriel = false) {
   const n = NOMS_DOCUMENTS[collection];
@@ -2646,7 +2892,8 @@ export function libelleActeurJournal(ligne) {
   return { 'jerome.chevalier@gmail.com': 'Jérôme', 'jeromebot.chevalierbot@gmail.com': 'Charles' }[acteur] ?? acteur;
 }
 
-export const libelleCanalJournal = (ligne) => (ligne?.via === 'mcp' ? 'MCP' : 'Appli');
+// Limite 9 : une ligne d'une autre source peut porter son propre canal (ex. « Migration » pour le journal de la base).
+export const libelleCanalJournal = (ligne) => (typeof ligne?.canal === 'string' && ligne.canal ? ligne.canal : ligne?.via === 'mcp' ? 'MCP' : 'Appli');
 
 /** « Suppression de 1 affaire, 1 événement · Modification de 2 activités » (actions dans l'ordre création, modification, suppression, restauration). */
 export function resumeOperationJournal(lignes) {
@@ -2656,7 +2903,7 @@ export function resumeOperationJournal(lignes) {
     m.set(l.collection, (m.get(l.collection) ?? 0) + 1);
     parAction.set(l.action, m);
   }
-  return ['creer', 'modifier', 'supprimer', 'restaurer'].filter((a) => parAction.has(a)).map((a) => {
+  return ORDRE_ACTIONS_JOURNAL.filter((a) => parAction.has(a)).map((a) => {
     const docs = [...parAction.get(a)].map(([c, n]) => `${n} ${libelleDocumentJournal(c, n > 1)}`).join(', ');
     return `${libelleActionJournal(a)} de ${docs}`;
   }).join(' · ');
@@ -2785,6 +3032,8 @@ export function nomFichierExport(maintenant = new Date(), type = 'complet') {
     maintenance: ['chevalier-ia-maintenance', 'json'],
     automatisations: ['chevalier-ia-automatisations', 'json'],
     veille: ['chevalier-ia-veille', 'json'],
+    console: ['chevalier-ia-console', 'json'],
+    pilotage: ['chevalier-ia-pilotage', 'json'],
     contacts: ['chevalier-ia-contacts', 'vcf'],
     vocabulaire: ['chevalier-ia-vocabulaire', 'csv'],
   };

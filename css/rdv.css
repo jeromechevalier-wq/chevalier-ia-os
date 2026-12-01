@@ -1,0 +1,167 @@
+/* Module Rendez-vous : cartes du Kanban, création, réglages, bulles de SMS. Les boutons, cartes, pastilles et lignes de liste viennent de os.css et crm.css.
+   Tailles et poids de texte : toujours les variables de tokens.css. Les couleurs de sens (vert = ça convient, rouge = ça ne convient pas) restent celles de la palette. */
+.page-rdv { max-width: 1120px; }
+.page-rdv-creation, .page-rdv-fiche { max-width: 760px; margin-inline: auto; }
+.page-rdv .carte-section { margin-bottom: var(--esp-6); }
+.page-rdv .lien-retour { display: inline-flex; align-items: center; gap: var(--esp-1); color: var(--texte2); text-decoration: none; margin-bottom: var(--esp-3); }
+.page-rdv .lien-retour:hover, .page-rdv .lien-retour:focus-visible { color: var(--texte); }
+.carte-rdv .carte-etat-rdv { color: var(--texte2); }
+.rdv-etat-en_attente { --couleur: var(--gris); }
+.rdv-etat-a_valider { --couleur: var(--violet); }
+.rdv-etat-confirme { --couleur: var(--succes); }
+.rdv-etat-a_reprendre { --couleur: var(--retard); }
+.carte-rdv { border-left: 3px solid var(--couleur, var(--bordure)); }
+.pastille-statut.rdv-etat-en_attente, .pastille-statut.rdv-etat-a_valider, .pastille-statut.rdv-etat-confirme, .pastille-statut.rdv-etat-a_reprendre { background: var(--panneau2); border-left: 3px solid var(--couleur); }
+
+/* Création */
+.rdv-champ-multiligne { width: 100%; min-height: 4.5em; resize: vertical; font: inherit; }
+.rdv-ligne-participant { display: grid; grid-template-columns: 2fr 1.4fr 1.2fr auto; gap: var(--esp-4); align-items: end; padding-bottom: var(--esp-4); border-bottom: 1px solid var(--bordure); }
+.rdv-ligne-participant:last-child { border-bottom: 0; }
+.rdv-erreurs p { margin: 0 0 var(--esp-1); }
+.rdv-libelle-creneau { display: block; min-height: 1.2em; }
+.rdv-apercu { display: grid; gap: var(--esp-5); }
+.rdv-apercu-sms { display: grid; gap: var(--esp-1); }
+@media (max-width: 700px) { .rdv-ligne-participant { grid-template-columns: 1fr; } }
+
+/* Bulles de SMS : ce qu'on envoie à gauche (violet), ce qu'on reçoit à droite (gris) */
+.page-rdv .bulle-ligne { display: flex; flex-direction: column; gap: var(--esp-1); max-width: 85%; }
+.page-rdv .bulle-sortant { align-items: flex-start; margin-right: auto; }
+.page-rdv .bulle-entrant { align-items: flex-end; margin-left: auto; }
+.page-rdv .bulle { padding: var(--esp-4) var(--esp-6); border-radius: var(--rayon-carte); border: 1px solid transparent; }
+.page-rdv .bulle-sortant .bulle { background: var(--violet-clair); color: var(--ink); border-bottom-left-radius: var(--rayon-petit); }
+.page-rdv .bulle-entrant .bulle { background: var(--panneau2); color: var(--texte); border-bottom-right-radius: var(--rayon-petit); }
+.page-rdv .bulle-incomprise .bulle { border-color: var(--retard); }
+.page-rdv .bulle-texte { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.page-rdv .bulle-pied { color: var(--texte2); font-size: var(--fs-petit); }
+.rdv-compteur-sms { margin: 0; color: var(--texte2); font-size: var(--fs-petit); }
+.rdv-compteur-sms-long { color: var(--retard); }
+
+/* Réglages */
+.rdv-reglage-ligne { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--esp-4); }
+.rdv-reglage-ligne.grisee { opacity: .5; }
+.rdv-champ-nombre { width: 6rem; }
+.rdv-champ-heure { width: 8rem; }
+.rdv-interrupteur { position: relative; width: 2.6rem; height: 1.5rem; padding: 0; border: 1px solid var(--bordure-forte); border-radius: 999px; background: var(--panneau2); cursor: pointer; transition: background var(--transition); flex: none; }
+.rdv-interrupteur[aria-checked='true'] { background: var(--succes); border-color: var(--succes); }
+.rdv-interrupteur:disabled { opacity: .5; cursor: not-allowed; }
+.rdv-interrupteur-bouton { position: absolute; top: 2px; left: 2px; width: calc(1.5rem - 6px); height: calc(1.5rem - 6px); border-radius: 50%; background: var(--papier); transition: transform var(--transition); }
+.rdv-interrupteur[aria-checked='true'] .rdv-interrupteur-bouton { transform: translateX(1.1rem); }
+.rdv-numero { display: flex; align-items: center; gap: var(--esp-5); }
+.rdv-numero-nom { flex: 1 1 auto; font-weight: var(--poids-moyen); }
+.rdv-numero-tel { color: var(--texte2); }
+.rdv-role { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-4); padding: var(--esp-2) 0; border-bottom: 1px solid var(--bordure); }
+.rdv-role-utilise { display: inline-flex; align-items: center; gap: var(--esp-1); color: var(--texte2); }
+.rdv-modele { padding-bottom: var(--esp-4); border-bottom: 1px solid var(--bordure); }
+.rdv-modele-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4); }
+.rdv-modele-tete strong { flex: 1 1 auto; }
+.rdv-modele-compte { color: var(--texte2); font-size: var(--fs-petit); }
+.rdv-modele-texte { margin: var(--esp-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: var(--texte2); }
+.rdv-info-tel { display: inline-flex; align-items: center; gap: var(--esp-1); }
+.rdv-info-tel .lien-tel { color: var(--texte2); display: inline-flex; }
+.rdv-adresse { white-space: pre-line; }
+
+/* Fiche : tableau « qui peut quand », symboles, bandeaux, boutons */
+.rdv-symbole { display: inline-flex; align-items: center; justify-content: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; }
+.rdv-symbole-oui { color: var(--succes); }
+.rdv-symbole-non { color: var(--retard); }
+.rdv-symbole-inconnu { color: var(--gris); }
+.rdv-symbole-incompris { color: var(--retard); }
+.rdv-symbole-desinscrit { color: var(--texte2); }
+/* « Qui peut quand » : une vraie grille, des pastilles de couleur, la colonne des créneaux communs en évidence, la réponse et « Corriger » alignés à gauche. */
+.rdv-zone-tableau { overflow-x: auto; }
+.tableau-rdv-reponses { border-collapse: separate; border-spacing: 0; min-width: 34rem; }
+.tableau-rdv-reponses th, .tableau-rdv-reponses td { vertical-align: middle; }
+.tableau-rdv-reponses thead th { padding: var(--esp-4) var(--esp-5); font-size: var(--fs-petit); font-weight: var(--poids-moyen); color: var(--texte2); }
+.tableau-rdv-reponses tbody th, .tableau-rdv-reponses tbody td { padding: var(--esp-4) var(--esp-5); border-bottom: 1px solid var(--bordure); }
+.tableau-rdv-reponses tbody tr:last-child th, .tableau-rdv-reponses tbody tr:last-child td { border-bottom: 0; }
+.tableau-rdv-reponses tbody th { position: static; background: transparent; font-weight: var(--poids-normal); }
+.tableau-rdv-reponses .rdv-col-creneau, .tableau-rdv-reponses .rdv-cellule { border-left: 1px solid var(--bordure); min-width: 7.5rem; }
+.rdv-col-creneau { text-align: center; }
+.rdv-col-numero { display: block; font-weight: var(--poids-moyen); color: var(--texte); }
+.rdv-col-date { display: block; color: var(--texte2); font-size: var(--fs-petit); font-weight: var(--poids-normal); }
+.rdv-col-etiquette { display: inline-block; margin-top: var(--esp-2); padding: 0 var(--esp-3); border-radius: 999px; background: var(--violet-clair); color: var(--ink); font-size: var(--fs-micro); font-weight: var(--poids-moyen); }
+.tableau-rdv-reponses thead th.rdv-col-commun { background: color-mix(in srgb, var(--violet-clair) 35%, var(--panneau2)); }
+.tableau-rdv-reponses col.rdv-col-commun { background: color-mix(in srgb, var(--violet-clair) 16%, transparent); }
+.rdv-cellule { text-align: center; }
+.rdv-symbole-oui { background: color-mix(in srgb, var(--succes) 18%, transparent); }
+.rdv-symbole-non, .rdv-symbole-incompris { background: color-mix(in srgb, var(--retard) 14%, transparent); }
+.rdv-symbole-inconnu, .rdv-symbole-desinscrit { background: color-mix(in srgb, var(--gris) 16%, transparent); }
+.rdv-personne-nom { display: flex; align-items: center; gap: var(--esp-2); flex-wrap: wrap; font-weight: var(--poids-moyen); }
+.rdv-personne-role { margin-top: var(--esp-1); }
+.rdv-ligne-incomprise { background: var(--retard-fond); }
+.rdv-ligne-desinscrit { background: color-mix(in srgb, var(--gris) 8%, transparent); }
+.rdv-sa-reponse { min-width: 10rem; text-align: left; }
+.rdv-sa-reponse > * { display: block; }
+.rdv-sa-reponse .bouton { display: inline-flex; margin-top: var(--esp-2); }
+.rdv-reponse-texte { margin-bottom: var(--esp-1); overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  /* Sur téléphone la grille reste une grille (le défilement de côté est dans son cadre) : la règle commune des tableaux la transformerait en cartes. */
+  .zone-tableau.rdv-zone-tableau { border: 1px solid var(--bordure); background: var(--panneau); overflow-x: auto; }
+  .rdv-zone-tableau .tableau-rdv-reponses { display: table; }
+  .rdv-zone-tableau .tableau-rdv-reponses thead { display: table-header-group; }
+  .rdv-zone-tableau .tableau-rdv-reponses tbody { display: table-row-group; }
+  .rdv-zone-tableau .tableau-rdv-reponses tr, .rdv-zone-tableau .tableau-rdv-reponses thead tr { display: table-row; overflow: visible; padding: 0; }
+  .rdv-zone-tableau .tableau-rdv-reponses th, .rdv-zone-tableau .tableau-rdv-reponses td, .rdv-zone-tableau .tableau-rdv-reponses td:empty { display: table-cell; }
+  .rdv-zone-tableau .tableau-rdv-reponses thead th { border: 0; border-bottom: 1px solid var(--bordure); border-radius: 0; background: var(--panneau2); }
+  .rdv-zone-tableau .tableau-rdv-reponses thead th.rdv-col-creneau { border-left: 1px solid var(--bordure); } /* le trait vertical des cellules continue dans l'en-tête */
+  .rdv-zone-tableau .tableau-rdv-reponses thead th.rdv-col-commun { background: color-mix(in srgb, var(--violet-clair) 35%, var(--panneau2)); }
+  .rdv-zone-tableau .tableau-rdv-reponses thead th:first-child { position: sticky; left: 0; z-index: 1; } /* « Participant » reste en place comme les noms */
+  .rdv-zone-tableau .tableau-rdv-reponses tbody th { border: 0; border-bottom: 1px solid var(--bordure); border-radius: 0; background: var(--panneau); position: sticky; left: 0; }
+  .rdv-zone-tableau .tableau-rdv-reponses tbody tr.rdv-ligne-incomprise th { background: linear-gradient(var(--retard-fond), var(--retard-fond)) var(--panneau); } /* le nom collant garde le fond rouge de la ligne */
+  .rdv-zone-tableau .tableau-rdv-reponses tbody tr:last-child th { border-bottom: 0; }
+  .rdv-zone-tableau .tableau-rdv-reponses td { padding: var(--esp-4) var(--esp-5); }
+}
+.rdv-legende { display: flex; flex-wrap: wrap; gap: var(--esp-5); margin: var(--esp-5) 0 0; padding: 0; list-style: none; color: var(--texte2); }
+.rdv-legende li { display: inline-flex; align-items: center; gap: var(--esp-2); }
+.rdv-legende .rdv-symbole { width: 1.6rem; height: 1.6rem; }
+.rdv-bandeau { display: flex; align-items: center; gap: var(--esp-3); padding: var(--esp-4) var(--esp-6); border-radius: var(--rayon-carte); border: 1px solid transparent; margin-bottom: var(--esp-5); }
+.rdv-bandeau-rouge { background: var(--retard-fond); border-color: var(--retard); color: var(--texte); }
+.rdv-bandeau-violet { background: var(--violet-clair); border-color: var(--violet); color: var(--ink); }
+.rdv-bandeau-confirme { background: var(--panneau2); border-color: var(--succes); }
+.rdv-boutons-fiche { flex-wrap: wrap; margin-bottom: var(--esp-6); }
+.rdv-bouton-danger { color: var(--retard); background: transparent; border: 1px solid var(--bordure); }
+.rdv-historique { display: flex; flex-direction: column; gap: var(--esp-4); }
+.rdv-sms-prevus { display: flex; flex-direction: column; gap: var(--esp-2); margin-bottom: var(--esp-4); }
+.rdv-sms-prevus-liste { margin: 0; padding-left: var(--esp-4); }
+.rdv-sms-bloque { display: flex; align-items: center; gap: var(--esp-2); color: var(--retard); font-size: var(--fs-texte); }
+.rdv-desinscrit { align-items: center; gap: var(--esp-3); flex-wrap: wrap; }
+.rdv-case { display: flex; align-items: center; gap: var(--esp-3); padding: var(--esp-2) 0; }
+.page-rdv-fiche { max-width: 920px; }
+
+/* Réglages > Connexion SMS : bloc repliable d'aide pour configurer ClickSend */
+.rdv-aide-clicksend { margin-top: var(--esp-5); padding: var(--esp-4) var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); }
+.rdv-aide-clicksend summary { cursor: pointer; font-weight: var(--poids-moyen); }
+.rdv-aide-etapes { margin: var(--esp-4) 0 var(--esp-3); padding-left: var(--esp-8); display: flex; flex-direction: column; gap: var(--esp-3); }
+.rdv-aide-etapes a { overflow-wrap: anywhere; }
+.rdv-aide-adresse { margin-top: var(--esp-2); overflow-wrap: anywhere; }
+
+/* Participant dont un SMS n'est pas parti : phrase et bouton « Renvoyer le SMS » (C2) */
+.rdv-sms-abandonne { display: inline-flex; flex-wrap: wrap; gap: var(--esp-2); align-items: center; }
+
+/* Fiche : phrase sous « Confirmer… » et bloc « Ce qui va partir par SMS » des fenêtres de confirmation */
+.rdv-boutons-fiche:has(+ .rdv-avant-confirmer) { margin-bottom: var(--esp-3); }
+.rdv-avant-confirmer { margin: 0 0 var(--esp-6); }
+.rdv-prevision { display: flex; flex-direction: column; gap: var(--esp-4); padding-top: var(--esp-4); border-top: 1px solid var(--bordure); }
+.rdv-prevision-titre { margin: 0; font-size: var(--fs-texte); font-weight: var(--poids-moyen); }
+.rdv-prevision-liste { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--esp-3); }
+.rdv-prevision-liste li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-1) var(--esp-4); }
+.rdv-prevision-tel { color: var(--texte2); font-size: var(--fs-petit); }
+.rdv-prevision-quoi { flex-basis: 100%; color: var(--texte2); font-size: var(--fs-petit); }
+.rdv-prevision-liste li[data-statut="desinscrit"] .rdv-prevision-quoi, .rdv-prevision-liste li[data-statut="sans-telephone"] .rdv-prevision-quoi { color: var(--retard); }
+.rdv-prevision-texte { margin: 0; padding: var(--esp-4) var(--esp-5); border-radius: var(--rayon); background: var(--panneau2); border: 1px solid var(--bordure); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.rdv-prevision-cout { margin: 0; color: var(--texte2); font-size: var(--fs-petit); }
+.rdv-prevision-aucun { margin: 0; padding: var(--esp-4) var(--esp-5); border-radius: var(--rayon); background: var(--retard-fond); border: 1px solid var(--retard); }
+
+/* Réglages > Prêt à passer en vrai ? : une ligne par vérification, verte, rouge ou grise (jamais la couleur seule : l'icône et la phrase disent la même chose) */
+.rdv-bilan { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--esp-3); }
+.rdv-bilan-ligne { display: flex; align-items: flex-start; gap: var(--esp-3); }
+.rdv-bilan-ligne svg { flex: none; margin-top: var(--esp-1); }
+.rdv-bilan-ligne span { overflow-wrap: anywhere; }
+.rdv-bilan-ligne.vert svg { color: var(--succes); }
+.rdv-bilan-ligne.rouge svg { color: var(--retard); }
+.rdv-bilan-ligne.gris svg { color: var(--texte2); }
+
+/* Mise en route de l'envoi des SMS : étapes dépliables */
+.rdv-mise-etape { border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); padding: var(--esp-3) var(--esp-4); }
+.rdv-mise-etape summary { cursor: pointer; display: flex; align-items: center; gap: var(--esp-3); font-weight: var(--poids-moyen); }
+.rdv-mise-etape.vert summary svg { color: var(--succes, currentColor); }

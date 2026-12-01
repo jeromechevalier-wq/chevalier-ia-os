@@ -6,25 +6,26 @@
 //   POST /oauth/approve                                appelé par cette page, avec le jeton d'identité Google
 //   POST /oauth/token                                  échange du code, renouvellement
 // Sécurité du client : le `client_id` n'est pas un secret et n'est PAS stocké. La protection repose sur : adresse de retour exactement dans
-// la liste (claude.ai / claude.com) ou de la forme de ChatGPT (voir config.js), PKCE S256 obligatoire, compte Google autorisé revérifié côté serveur, consentement explicite.
+// la liste (claude.ai / claude.com), de la forme de ChatGPT ou de la boucle locale de Claude Code (voir config.js et boucle-locale.js), PKCE S256 obligatoire, compte Google autorisé revérifié côté serveur, consentement explicite.
 import { randomBytes } from 'node:crypto';
-import { EMETTEUR, ORIGINES_AUTORISEES, RESSOURCE, assistantDeRedirection, redirectionAutorisee as redirectionDeJerome } from './config.js';
+import { emetteur, originesAutorisees, ressource, assistantDeRedirection, redirectionAutorisee as redirectionDeJerome } from './config.js';
 import { ErreurOauth, compteAutorise, creerMagasinOauth } from './magasin.js';
 import { ENTETES_PAGE, pageAutorisation, pageErreur } from './page.js';
 
 const ENTETES_JSON = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Pragma: 'no-cache', 'X-Content-Type-Options': 'nosniff' };
 export const repondre = (res, statut, corps, entetes = {}) => { res.writeHead(statut, { ...ENTETES_JSON, ...entetes }); res.end(JSON.stringify(corps)); };
 
-export const METADONNEES_RESSOURCE = Object.freeze({
-  resource: RESSOURCE,
-  authorization_servers: [EMETTEUR],
+// Calculées à la demande (le projet n'est connu qu'à l'exécution) : mêmes valeurs qu'avant le chantier 0 pour le CRM de Jérôme.
+export const metadonneesRessource = () => Object.freeze({
+  resource: ressource(),
+  authorization_servers: [emetteur()],
   bearer_methods_supported: ['header'],
 });
-export const METADONNEES_SERVEUR = Object.freeze({
-  issuer: EMETTEUR,
-  authorization_endpoint: `${EMETTEUR}/oauth/authorize`,
-  token_endpoint: `${EMETTEUR}/oauth/token`,
-  registration_endpoint: `${EMETTEUR}/oauth/register`,
+export const metadonneesServeur = () => Object.freeze({
+  issuer: emetteur(),
+  authorization_endpoint: `${emetteur()}/oauth/authorize`,
+  token_endpoint: `${emetteur()}/oauth/token`,
+  registration_endpoint: `${emetteur()}/oauth/register`,
   response_types_supported: ['code'],
   response_modes_supported: ['query'],
   grant_types_supported: ['authorization_code', 'refresh_token'],
@@ -33,14 +34,20 @@ export const METADONNEES_SERVEUR = Object.freeze({
   scopes_supported: ['offline_access'],
 });
 
+/** Titre de l'écran de consentement selon l'assistant (claude-ai : le titre par défaut de page.js). */
+const OPTIONS_PAGE = Object.freeze({
+  chatgpt: { titre: 'Autoriser ChatGPT à accéder à Chevalier IA OS ?', titreOnglet: 'Autoriser ChatGPT' },
+  'claude-local': { titre: 'Autoriser Claude Code à accéder à Chevalier IA OS ?', titreOnglet: 'Autoriser Claude Code' },
+});
+
 const FORMAT_CLIENT = /^[A-Za-z0-9._:/-]{1,200}$/;
 const FORMAT_CHALLENGE = /^[A-Za-z0-9_-]{43,128}$/;
-const sameOrigin = (u, origine = EMETTEUR) => { try { return new URL(u).origin === origine; } catch { return false; } };
+const sameOrigin = (u, origine = emetteur()) => { try { return new URL(u).origin === origine; } catch { return false; } };
 export const objet = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
 export const texte = (x) => (typeof x === 'string' ? x : undefined);
 
 /** Valide une demande d'autorisation. Renvoie { demande } ou { erreur } (message pour la page, jamais de détail interne). */
-export function validerDemande(p, { redirectionAutorisee = redirectionDeJerome, origine = EMETTEUR, messageRedirection = 'Adresse de retour non autorisée : seuls Claude et ChatGPT peuvent se connecter.' } = {}) {
+export function validerDemande(p, { redirectionAutorisee = redirectionDeJerome, origine = emetteur(), messageRedirection = 'Adresse de retour non autorisée : seuls Claude, Claude Code et ChatGPT peuvent se connecter.' } = {}) {
   const q = objet(p);
   if (q.response_type !== 'code') return { erreur: 'Type de réponse non pris en charge.' };
   if (!texte(q.client_id) || !FORMAT_CLIENT.test(q.client_id)) return { erreur: 'Client inconnu.' };
@@ -75,13 +82,34 @@ export function creerFenetre({ max, ms, maintenant }) {
  * `verifierIdToken(jeton)` : { email, emailVerifie, fournisseur } ou lève (jeton d'identité Google invalide) ; injecté (testable).
  * `traiter(req, res, infos)` rend true si la requête était une route OAuth (réponse envoyée), false sinon.
  */
+/** Plafond par appelant (clé = adresse vue par le serveur, non vérifiée derrière Firebase Hosting) : 30 par minute au moins, mémoire bornée. */
+const PLAFOND_APPELANT_PAR_MINUTE = 30;
+const CLES_APPELANT_MAX = 2000;
+export const cleAppelant = (req) => {
+  const xff = typeof req.headers?.['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'].split(',')[0].trim() : '';
+  return (xff || req.socket?.remoteAddress || 'inconnu').slice(0, 64);
+};
+
 export function creerRouteurOauth({ donnees, verifierIdToken, maintenant = () => Date.now(), limitePostParMinute = 60, horlogeLimite = () => Date.now() }) {
   const magasin = creerMagasinOauth({ donnees, maintenant });
+  // Trois freins en mémoire de l'instance : par appelant, propre à `register` (le plus bas), puis le compteur commun des trois routes.
   const autoriseEcriture = creerFenetre({ max: limitePostParMinute, ms: 60_000, maintenant: horlogeLimite });
+  const autoriseRegister = creerFenetre({ max: Math.min(20, limitePostParMinute), ms: 60_000, maintenant: horlogeLimite });
+  const plafondAppelant = Math.max(PLAFOND_APPELANT_PAR_MINUTE, Math.floor(limitePostParMinute / 2));
+  const appelants = new Map(); // clé -> { debut, n }
+  const autoriseAppelant = (cle) => {
+    const t = horlogeLimite();
+    if (appelants.size >= CLES_APPELANT_MAX) for (const [k, c] of appelants) if (t - c.debut >= 60_000) appelants.delete(k);
+    if (appelants.size >= CLES_APPELANT_MAX && !appelants.has(cle)) return true; // table pleine : on ne refuse personne, le compteur commun reste derrière
+    const c = appelants.get(cle);
+    if (!c || t - c.debut >= 60_000) { appelants.set(cle, { debut: t, n: 1 }); return true; }
+    c.n += 1;
+    return c.n <= plafondAppelant;
+  };
 
   async function approuver(req, res, infos) {
     const origine = req.headers.origin;
-    if (!ORIGINES_AUTORISEES.includes(origine)) { infos.code = 'oauth_origine'; return repondre(res, 403, { error: 'origine_refusee' }); }
+    if (!originesAutorisees().includes(origine)) { infos.code = 'oauth_origine'; return repondre(res, 403, { error: 'origine_refusee' }); }
     const corps = objet(req.body);
     // La page n'envoie que la demande déjà validée (sans response_type ni méthode) : S256 est la seule méthode que le serveur accepte et vérifie au jeton.
     const { demande, erreur } = validerDemande({ ...corps, response_type: 'code', code_challenge_method: 'S256' });
@@ -95,7 +123,7 @@ export function creerRouteurOauth({ donnees, verifierIdToken, maintenant = () =>
       infos.code = 'oauth_identite';
       return repondre(res, 401, { error: 'identite_refusee', message: 'Connexion Google non reconnue. Reconnecte-toi.' });
     }
-    if (!identite?.emailVerifie || identite.fournisseur !== 'google.com' || !compteAutorise(identite.email)) {
+    if (!identite?.emailVerifie || identite.fournisseur !== 'google.com' || !(await compteAutorise(identite.email))) {
       infos.code = 'oauth_compte_refuse';
       return repondre(res, 403, { error: 'compte_non_autorise', message: "Ce compte Google n'est pas autorisé." });
     }
@@ -113,7 +141,8 @@ export function creerRouteurOauth({ donnees, verifierIdToken, maintenant = () =>
         infos.code = 'oauth_jeton_emis';
       } else if (p.grant_type === 'refresh_token') {
         r = await magasin.rafraichir({ refreshToken: texte(p.refresh_token), clientId: texte(p.client_id) });
-        infos.code = 'oauth_jeton_renouvele';
+        // Mesure seulement (M5) : on ne refuse rien, on note combien de renouvellements arrivent sans `client_id`.
+        infos.code = texte(p.client_id) ? 'oauth_jeton_renouvele' : 'oauth_jeton_renouvele_sans_client';
       } else {
         throw new ErreurOauth('unsupported_grant_type', 'Type de demande non pris en charge.');
       }
@@ -161,11 +190,11 @@ export function creerRouteurOauth({ donnees, verifierIdToken, maintenant = () =>
         return false;
       };
       if (chemin === '/.well-known/oauth-protected-resource' || chemin === '/.well-known/oauth-protected-resource/mcp') {
-        if (bien('GET')) { infos.code = 'oauth_metadonnees'; repondre(res, 200, METADONNEES_RESSOURCE); }
+        if (bien('GET')) { infos.code = 'oauth_metadonnees'; repondre(res, 200, metadonneesRessource()); }
         return true;
       }
       if (chemin === '/.well-known/oauth-authorization-server' || chemin === '/.well-known/oauth-authorization-server/mcp') {
-        if (bien('GET')) { infos.code = 'oauth_metadonnees'; repondre(res, 200, METADONNEES_SERVEUR); }
+        if (bien('GET')) { infos.code = 'oauth_metadonnees'; repondre(res, 200, metadonneesServeur()); }
         return true;
       }
       if (!chemin.startsWith('/oauth/')) return false;
@@ -174,14 +203,14 @@ export function creerRouteurOauth({ donnees, verifierIdToken, maintenant = () =>
         const { demande, erreur } = validerDemande(Object.fromEntries(searchParams));
         infos.code = demande ? 'oauth_page' : 'oauth_demande';
         res.writeHead(demande ? 200 : 400, ENTETES_PAGE);
-        res.end(demande ? pageAutorisation(demande, assistantDeRedirection(demande.redirect_uri) === 'chatgpt' ? { titre: 'Autoriser ChatGPT à accéder à Chevalier IA OS ?', titreOnglet: 'Autoriser ChatGPT' } : {}) : pageErreur(erreur));
+        res.end(demande ? pageAutorisation(demande, OPTIONS_PAGE[assistantDeRedirection(demande.redirect_uri)] ?? {}) : pageErreur(erreur));
         return true;
       }
       const cibles = { '/oauth/register': enregistrer, '/oauth/approve': approuver, '/oauth/token': jetons };
       const cible = cibles[chemin];
       if (!cible) { infos.code = 'oauth_inconnu'; repondre(res, 404, { error: 'introuvable' }); return true; }
       if (!bien('POST')) return true;
-      if (!autoriseEcriture()) { infos.code = 'oauth_limite'; repondre(res, 429, { error: 'temporarily_unavailable' }, { 'Retry-After': '30' }); return true; }
+      if (!autoriseAppelant(cleAppelant(req)) || (chemin === '/oauth/register' && !autoriseRegister()) || !autoriseEcriture()) { infos.code = 'oauth_limite'; repondre(res, 429, { error: 'temporarily_unavailable' }, { 'Retry-After': '30' }); return true; }
       try {
         await cible(req, res, infos);
       } catch {

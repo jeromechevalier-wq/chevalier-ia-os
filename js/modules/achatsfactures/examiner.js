@@ -1,0 +1,584 @@
+// Page « Examiner » d'une facture (module Achats « Factures », PR 8b) : le PDF à gauche, les champs, les lignes, « Nos contrôles », le score de confiance, le message de l'expéditeur et la décision à droite.
+// Sur téléphone : une page à la fois (deux onglets, « Facture » et « Vérifications »), jamais de défilement horizontal.
+// LECTURES : seulement par le client de la base (donnees-examiner.js) ; ÉCRITURES (accepter, refuser, créer une agence, archiver, rouvrir, relier, changer de chantier) : seulement par la couche des actions métier ; n8n garde les règles.
+// Une lecture porte un numéro : la réponse d'une lecture plus récente (ou d'un écran quitté) est ignorée. La page est relue après chaque écriture. Trois cas partout : chargement, cas vide (facture introuvable), cas d'erreur avec « Réessayer ».
+import { h, icone, remplir, confirmer, toast, lirePreference, ecrirePreference, champIntelligent } from '../../os/ui.js';
+import { lien } from '../../os/router.js';
+import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
+import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
+import { annoncer } from '../../os/bonnes-nouvelles.js';
+import { annoncerCompteur } from '../../os/badges.js';
+import { relireApresDecision } from './compteur-menu.js';
+import { creerDonnees } from './donnees.js';
+import { enteteListe } from '../crm/barre-liste.js';
+import { creerDonneesExaminer } from './donnees-examiner.js';
+import { creerZonePdf } from './pdf-lecteur.js';
+import { chargement as chargementListe, etatErreur, etatVide, barreScore } from './composants.js';
+import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai, CONFIRMATION_IBAN_FAUX_AILLEURS } from './controles.js';
+import { etiquetteTest } from '../achatscommun/essai.js';
+import { identiteEspace } from '../achatscommun/identite-espace.js';
+import { scoreConfiance } from './score.js';
+import { preparerMessage, courrielAffichable, champOuTiret } from './courriel.js';
+import { alerteNomFournisseur, offreRouverture, offreLiaison, construireCorps, motifValide, MOTIF_MIN, MESSAGE_ROUVERTE, MESSAGE_RELIEE, CODES_LIAISON_PERIMEE,
+  LIBELLE_AUCUN_CHANTIER, AIDE_SANS_CHANTIER, PHRASE_ARCHIVEE, PHRASE_LIAISON_ARCHIVEE, TEXTE_CONFIRMATION,
+  offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
+import { filtrerOptions, optionsChantiers, optionsAgences, preselectionAgence, champsAgenceDepuis, decouperSurligne, libelleAgence, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
+import { AVERTISSEMENT_COURT, INFO_COMPTE, BIENTOT } from './explications.js';
+import { fenetreCourriel, fenetreControles, fenetreMotif, fenetreAgence, fenetreLiaison, fenetreChangementChantier, fenetreIbanFauxAilleurs, MESSAGE_PAR_DEFAUT } from './fenetres.js';
+import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE } from './separateur.js';
+import { dessinerEtatAcces } from './ecran.js';
+import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, DUREE_MESSAGE } from './logique.js';
+
+const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
+const MESSAGE_LECTURE = 'Impossible de charger cette facture. Vérifie ta connexion, puis réessaie.';
+const MESSAGE_INTROUVABLE = 'Cette facture est introuvable : elle a peut-être été retirée.';
+const ICONE_ETAT = { ok: 'circle-check', alerte: 'triangle-alert', anomalie: 'circle-x', indisponible: 'info', sans_objet: 'minus' };
+const TEXTE_ETAT = { ok: 'Tout va bien', alerte: 'À vérifier', anomalie: 'Anomalie', indisponible: 'Non vérifié', sans_objet: 'Sans objet' };
+const messageDe = (e) => (e instanceof Error && e.message ? e.message : MESSAGE_PAR_DEFAUT);
+/** A80 (041) : la base a vu un IBAN déclaré faux ailleurs que l'écran ne montrait pas (déclaré entre-temps, ou liste illisible) : la facture est relue. */
+const CODE_IBAN_FAUX_AILLEURS = 'iban_faux_ailleurs_non_confirme';
+// A80 (relecture Fable N3) : la base refuse, mais la liste des IBAN déclarés faux n'a pas pu être lue : l'avertissement ne peut pas s'afficher, on le dit.
+export const PHRASE_RECHARGER_IBAN_FAUX = 'Les IBAN déclarés faux n’ont pas pu être lus : recharge la page pour lire l’avertissement.';
+/** A80 : l'indication du motif quand l'IBAN est déclaré faux ailleurs (question du lexique IBAN). */
+export const INDICATION_MOTIF_IBAN_FAUX = 'Qui as-tu appelé, et à quel numéro ?';
+/** A30 (29/11/2026) : après une écriture RÉUSSIE, la relecture peut encore rendre la facture d'avant (le service qui écrit a répondu « ok » avant que la lecture voie le changement).
+ *  On relit alors encore, après ces délais (ms) ; si rien n'a changé, la page garde ce que le serveur a confirmé (jamais l'ancien état). */
+export const DELAIS_RELECTURE_MS = [300, 700, 1500];
+const attendre = (ms) => new Promise((r) => { setTimeout(r, ms); });
+// Ce que chaque geste réussi change dans la facture (A30) : `attendu` = la lecture le montre déjà ; `corriger` = l'appliquer à la facture lue. Jamais l'identité : `decide_par` reste celui lu.
+/** Relier à un chantier. */
+export const ecritReliee = (chantier) => ({
+  attendu: (f) => f.chantier_id === chantier.id,
+  corriger: (f) => ({ ...f, chantier_id: chantier.id, chantiers: chantier.nom ? { nom: chantier.nom } : f.chantiers ?? null }),
+});
+/** Rouvrir : la facture redevient « à valider » (la base remet aussi agence et chantier à vide). */
+export const ECRIT_ROUVERTE = Object.freeze({
+  attendu: (f) => f.statut === 'a_valider',
+  corriger: (f) => ({ ...f, statut: 'a_valider', date_decision: null, decide_par: null, chantier_id: null, chantiers: null, etablissement_id: null, motif_refus: null, acceptee_malgre_alerte: false, motif_acceptation: null }),
+});
+/** Accepter (page seule, hors de la pile). */
+export const ecritAcceptee = ({ etablissementId, chantier, malgreAlerte, motif }) => ({
+  attendu: (f) => f.statut === 'acceptee',
+  corriger: (f) => ({ ...f, statut: 'acceptee', etablissement_id: etablissementId, chantier_id: chantier?.id ?? null, chantiers: chantier?.nom ? { nom: chantier.nom } : null,
+    acceptee_malgre_alerte: malgreAlerte, motif_acceptation: malgreAlerte ? motif : null }),
+});
+/** Refuser (page seule, hors de la pile). */
+export const ecritRefusee = (motif) => ({
+  attendu: (f) => f.statut === 'refusee',
+  corriger: (f) => ({ ...f, statut: 'refusee', motif_refus: motif ?? f.motif_refus ?? null }),
+});
+/** Archiver ou désarchiver. */
+export const ecritArchivage = (archivee) => ({
+  attendu: (f) => !!f.archivee_le === archivee,
+  corriger: (f) => ({ ...f, archivee_le: archivee ? (f.archivee_le ?? new Date().toISOString()) : null }),
+});
+const nombre = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('fr-FR', { maximumFractionDigits: 3 }) : '—');
+
+/**
+ * Monte la page dans `conteneur` pour la facture `factureId`. Renvoie la fonction d'arrêt.
+ * `options` (vue « Valider à la suite », pile.js) : `actionsTete` = éléments ajoutés à droite de l'en-tête (compteur, « Passer ») ;
+ * `surDecision()` = appelée après une acceptation ou un refus RÉUSSI, à la place de la relecture de la page (la pile montre alors la facture suivante).
+ * Un échec garde la page telle quelle, avec son message, comme sans `options`.
+ * `surOccupation(vrai/faux)` = prévenue quand une écriture commence ou finit (la pile désactive alors « Passer » : quitter la page en pleine décision perdrait le résultat).
+ * `surPerimee()` = la facture n'est plus à valider ici (déjà traitée par quelqu'un d'autre, ou archivée) : le message est montré en toast, puis la pile relit sa liste.
+ * `focusTitre` = poser le focus clavier sur le titre (h1) dès que la facture est affichée (la pile, après une décision ou « Passer »).
+ * Application Factures (27/11/2026) : `surDecision({ decision, facture, message })` reçoit la décision prise ('acceptee' | 'refusee') et la facture ; c'est la pile qui dit le message (avec « Annuler ») ;
+ * `sansRetour` = pas de flèche vers la liste ; `titreTete(f)` = contenu du titre (le nom du fournisseur devient un bouton qui ouvre sa fiche) ;
+ * `surRendu({ etat, f })` = appelée après chaque dessin (etat : 'chargement' | 'acces' | 'erreur' | 'introuvable' | 'ok').
+ * La fonction d'arrêt renvoyée porte aussi `relire()` : une relecture silencieuse de la facture (voir en bas du fichier).
+ */
+export function rendreExaminer(conteneur, factureId, options = {}) {
+  const { actionsTete = [], surDecision = null, surOccupation = null, surPerimee = null, sansRetour = false, titreTete = null, surRendu = null } = options;
+  let focusAPoser = !!options.focusTitre;
+  let vivant = true;
+  let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
+  let lecture = 'chargement'; // chargement | ok | introuvable | erreur
+  let numeroLecture = 0;
+  let d = null; // { f, lignes, courriel, meme, ailleurs, ibans, faux, chantiers, agences, noteListes }
+  let peutEtreAncienne = false;
+  let occupe = false;
+  let onglet = 'facture';
+  let part = lirePartMemorisee(lirePreference(CLE_STOCKAGE, ''));
+  let choixChantier = null; // { id, libelle }
+  let choixAgence = null;
+  let agenceDevinee = false;
+  let motifAccept = '';
+  let erreurDecision = '';
+  let zonePdf = null;
+  let cheminPdf = undefined;
+  /** Une écriture commence ou finit : la pile (option `surOccupation`) en est prévenue. */
+  function poserOccupe(v) {
+    if (occupe === v) return;
+    occupe = v;
+    try { surOccupation?.(v); } catch (e) { console.warn('Pile : occupation non transmise', e?.message); }
+  }
+  /** La facture n'est plus à valider ici : message en toast, puis la pile relit sa liste (option `surPerimee`). */
+  function quitterPerimee(message) {
+    poserOccupe(false); erreurDecision = '';
+    if (!vivant) return;
+    if (message) toast(message, { type: 'erreur', duree: DUREE_MESSAGE });
+    surPerimee();
+  }
+  const donnees = () => creerDonneesExaminer({ client: clientBase(), actions: actionsBase() });
+
+  const racine = h('div', { class: 'page page-examiner page-achats-factures', dataset: { module: 'achats', role: 'examiner' } });
+  conteneur.replaceChildren(racine);
+  const retour = sansRetour ? null : h('a', { class: 'bouton-icone retour-liste', href: lien('achatsfactures/liste'), 'aria-label': 'Retour aux factures', dataset: { action: 'retour-liste' } }, icone('chevron-left', { taille: 18 }));
+
+  // ------------------------------------------------------------ lecture
+  async function verifier(forcer = false) {
+    etatAcces = 'chargement'; lecture = 'chargement'; rendre();
+    let etat = 'illisible';
+    try { etat = (await verifierAcces(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
+    if (!vivant) return;
+    etatAcces = etat;
+    if (etat === 'connecte') await charger(false); else rendre();
+  }
+
+  /** Lit la facture (obligatoire), puis le reste (facultatif : un échec rend le contrôle concerné « non vérifié », jamais vert). `silencieux` : relecture après une écriture.
+   *  `ecrit` (A30) = { attendu(f), corriger(f) } après une écriture réussie : tant que la facture lue ne montre pas le changement (`attendu`), on la relit (DELAIS_RELECTURE_MS),
+   *  puis on lui applique ce que le serveur a confirmé (`corriger`). */
+  async function charger(silencieux, ecrit = null) {
+    const n = ++numeroLecture;
+    if (!silencieux) { lecture = 'chargement'; rendre(); }
+    const dn = donnees();
+    let f;
+    try {
+      f = await dn.lireFacture(factureId);
+      for (const ms of ecrit ? DELAIS_RELECTURE_MS : []) {
+        if (!f || ecrit.attendu(f)) break;
+        await attendre(ms);
+        if (!vivant || n !== numeroLecture) return;
+        f = await dn.lireFacture(factureId);
+      }
+      if (f && ecrit && !ecrit.attendu(f)) f = ecrit.corriger(f);
+    } catch (e) {
+      if (!vivant || n !== numeroLecture) return;
+      if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; rendre(); return; }
+      console.warn('Facture : lecture impossible', e?.code ?? e?.message);
+      if (silencieux && d) { peutEtreAncienne = true; rendre(); return; }
+      lecture = 'erreur'; rendre(); return;
+    }
+    if (!vivant || n !== numeroLecture) return;
+    if (!f) { d = null; lecture = 'introuvable'; rendre(); return; }
+    const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
+    const iban = f.iban_normalise ?? normaliserIban(f.extraction?.iban);
+    const [li, co, me, ai, ib, ch, ag, fx, es, te] = await Promise.allSettled([
+      dn.listerLignes(f.id), dn.lireCourriel(f.courriel_id),
+      siren ? dn.listerMemeFournisseur(siren, f.id) : Promise.resolve([]),
+      siren && iban ? dn.listerMemeIbanAilleurs(iban, siren, f.id) : Promise.resolve([]),
+      dn.listerIbansConfirmes(), dn.listerChantiers(), dn.listerAgences(), typeof dn.listerIbansFaux === 'function' ? dn.listerIbansFaux(iban) : Promise.resolve([]),
+      typeof dn.listerEssais === 'function' ? dn.listerEssais() : Promise.resolve(null),
+      typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(f.id) : Promise.resolve(null)]);
+    if (!vivant || n !== numeroLecture) return;
+    const val = (r) => (r.status === 'fulfilled' ? r.value : null);
+    d = { f, lignes: val(li), courriel: val(co), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected' };
+    lecture = 'ok'; peutEtreAncienne = false;
+    // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
+    if (choixAgence && d.agences && !d.agences.some((a) => a.id === choixAgence.id)) choixAgence = null;
+    if (choixChantier && d.chantiers && !d.chantiers.some((c) => c.id === choixChantier.id)) choixChantier = null;
+    if (!choixAgence && d.agences && f.statut === 'a_valider') {
+      const id = preselectionAgence(f.extraction, d.agences, d.meme);
+      const a = id ? d.agences.find((x) => x.id === id) : null;
+      if (a) { choixAgence = { id: a.id, libelle: libelleAgence(a) }; agenceDevinee = true; }
+    }
+    rendre();
+  }
+
+  // ------------------------------------------------------------ morceaux de page
+  // A41 : l'identité de l'espace (réglages de la maison) pour « Destinataire » ; la case « fournisseur d'essai » pour « SIRET ».
+  const essaiDe = (f) => factureDeFournisseurEssai(f, d?.essais ?? null);
+  // A64 : l'étiquette [TEST] de la facture : lue dans v_factures_test (036) ; sans la vue, son fournisseur de test (affichage seulement).
+  const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
+  const controlesDe = () => controlerFacture(d.f, d.meme, d.ailleurs, d.lignes, d.ibans, identiteEspace(), d.faux, { fournisseurEssai: essaiDe(d.f) });
+  const ligneChamp = (libelle, valeur, cle) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, valeur));
+
+  function blocChamps(f) {
+    const x = f.extraction?.fournisseur ?? null;
+    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'champs' } }, h('h2', {}, 'La facture'),
+      h('div', { class: 'champs-lus' },
+        ligneChamp('Fournisseur', estFactureTest(f) ? [nomFournisseur(f), ' ', etiquetteTest()] : nomFournisseur(f), 'fournisseur'), ligneChamp('Numéro', champOuTiret(f.numero), 'numero'),
+        ligneChamp('Date', dateFr(f.date_facture), 'date'), ligneChamp('Total HT', eurosFacture(f.montant_ht, f), 'ht'),
+        ligneChamp('TVA', eurosFacture(f.montant_tva, f), 'tva'), ligneChamp('Total TTC', eurosFacture(f.montant_ttc, f), 'ttc'),
+        ligneChamp('SIRET lu', champOuTiret(x?.siret), 'siret'), ligneChamp('Envoyée par', champOuTiret(f.email_expediteur), 'expediteur'),
+        ligneChamp('Reçue le', f.created_at ? dateHeureFr(f.created_at) : '—', 'recue')),
+      estAvoir(f) ? h('p', { class: 'aide' }, 'C’est un avoir : les montants sont comptés en négatif.') : null);
+  }
+
+  function blocLignes() {
+    const corps = d.lignes === null
+      ? h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'lignes-illisibles' } }, 'Les lignes n’ont pas pu être lues. Le contrôle « Lignes » n’est pas fait : regarde le PDF.')
+      : d.lignes.length === 0
+        ? h('p', { class: 'aide', dataset: { etat: 'lignes-vides' } }, 'Aucune ligne lue sur cette facture.')
+        : h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-lignes' },
+          h('thead', {}, h('tr', {}, ['Réf.', 'Désignation', 'Qté', 'Prix unitaire HT', 'Remise', 'Total HT', 'TVA'].map((t) => h('th', { scope: 'col' }, t)))),
+          h('tbody', {}, d.lignes.map((l) => h('tr', { dataset: { ligne: String(l.position) } },
+            h('td', { dataset: { libelle: 'Réf.' } }, champOuTiret(l.reference_fournisseur)), h('td', { dataset: { libelle: 'Désignation' } }, champOuTiret(l.designation)),
+            h('td', { dataset: { libelle: 'Qté' } }, `${nombre(l.quantite)}${l.unite ? ` ${l.unite}` : ''}`), h('td', { class: 'montant', dataset: { libelle: 'Prix unitaire HT' } }, euros(l.prix_unitaire_ht)),
+            h('td', { dataset: { libelle: 'Remise' } }, l.remise_pct ? `${nombre(l.remise_pct)} %` : '—'), h('td', { class: 'montant', dataset: { libelle: 'Total HT' } }, euros(l.montant_ht)),
+            h('td', { dataset: { libelle: 'TVA' } }, l.taux_tva === null || l.taux_tva === undefined ? '—' : `${nombre(l.taux_tva)} %`))))));
+    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), corps);
+  }
+
+  function blocMessage() {
+    const c = d.courriel;
+    const texte = c ? preparerMessage(c.corps_texte) : null;
+    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'message' } }, h('h2', {}, 'Message de l’expéditeur'),
+      texte ? h('p', { class: 'message-extrait', dataset: { role: 'message-extrait' } }, texte.length > 280 ? `${texte.slice(0, 280).trimEnd()}…` : texte)
+        : h('p', { class: 'aide', dataset: { etat: 'message-vide' } }, d.f.courriel_id ? 'Le message de l’expéditeur n’est pas disponible.' : 'Cette facture n’est pas arrivée par courriel : pas de message.'),
+      courrielAffichable(c) ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'voir-courriel' }, onclick: () => fenetreCourriel(c) }, icone('eye', { taille: 16 }), 'Voir le courriel complet') : null);
+  }
+
+  function blocControles(tous) {
+    // Facture déjà acceptée ou refusée : les mêmes contrôles, sans les conseils « avant d’accepter » (correction du 28/11/2026).
+    const decidee = d.f.statut !== 'a_valider';
+    const controles = decidee ? controlesApresDecision(tous) : tous;
+    const ligne = (c) => h('li', { class: `controle controle-${c.etat}`, dataset: { controle: c.id, etat: c.etat } },
+      h('span', { class: 'controle-icone', 'aria-hidden': 'true' }, icone(ICONE_ETAT[c.etat] ?? 'info', { taille: 18 })),
+      h('span', { class: 'controle-texte' }, h('b', {}, c.titre), h('span', { class: 'controle-etat' }, ` · ${TEXTE_ETAT[c.etat] ?? c.etat}`), h('span', { class: 'controle-phrase' }, c.phrase)));
+    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'controles' }, id: 'nos-controles' },
+      h('h2', {}, 'Nos contrôles'), h('p', { class: 'aide', dataset: { role: 'synthese' } }, synthese(controles, decidee)),
+      h('ul', { class: 'liste-controles' }, controles.filter((c) => !c.bientot).map(ligne)),
+      h('ul', { class: 'liste-controles bientot' }, BIENTOT.map((b) => h('li', { class: 'controle controle-bientot', dataset: { controle: b.id } }, h('span', { class: 'controle-icone', 'aria-hidden': 'true' }, icone('info', { taille: 18 })), h('span', { class: 'controle-texte' }, h('b', {}, b.titre), h('span', { class: 'controle-etat' }, ' · Bientôt'))))),
+      d.memeEnEchec ? h('p', { class: 'erreur', role: 'alert' }, 'L’historique du fournisseur n’a pas pu être lu : les contrôles qui en dépendent ne sont pas faits.') : null,
+      h('p', { class: 'aide' }, INFO_COMPTE), h('p', { class: 'aide' }, AVERTISSEMENT_COURT),
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'nos-controles' }, onclick: () => fenetreControles() }, icone('info', { taille: 16 }), 'Nos contrôles anti-arnaque'));
+  }
+
+  // ------------------------------------------------------------ décision
+  function fournirChantiers(saisie) {
+    const { options, tronque } = filtrerOptions(optionsChantiers(d.chantiers ?? []), saisie);
+    return { resultats: options.map((o) => ({ id: o.id, libelle: o.libelle, sousTitre: [o.grise, o.detail].filter(Boolean).join(' · ') || undefined,
+      segments: decouperSurligne(o.libelle, saisie).map((s) => ({ texte: s.texte, fort: s.trouve })) })), tronque };
+  }
+  const messageTrop = (saisie) => (saisie.replace(/ /g, '').length < LETTRES_FILTRE ? null : 'Aucun résultat. Essaie un autre mot.');
+
+  function champChantier(modifiable) {
+    const champ = champIntelligent({
+      etiquette: 'Chantier', placeholder: LIBELLE_AUCUN_CHANTIER, icone: 'search', ouvrirAuFocus: true, valeur: choixChantier,
+      fournir: fournirChantiers, messageVide: messageTrop,
+      surChoix: (el) => { choixChantier = el ? { id: el.id, libelle: el.libelle } : null; erreurDecision = ''; majDecision(); },
+    });
+    if (!modifiable) champ.entree.disabled = true;
+    return champ;
+  }
+
+  function fournirAgences(saisie) {
+    const { options } = filtrerOptions(optionsAgences(d.agences ?? []), saisie);
+    return { resultats: options.map((o) => ({ id: o.id, libelle: o.libelle, sousTitre: o.detail, segments: decouperSurligne(o.libelle, saisie).map((s) => ({ texte: s.texte, fort: s.trouve })) })),
+      creer: nomFournisseur(d.f) };
+  }
+
+  async function creerUneAgence() {
+    const r = await fenetreAgence({
+      champsInitiaux: champsAgenceDepuis(d.f.extraction),
+      executer: async (champs) => {
+        try { return await donnees().creerAgence(champs); } catch (e) { if (CODES_A_RECHARGER.has(e?.code)) void charger(true); throw e; }
+      },
+    });
+    if (!r?.ok) return null;
+    const id = r.resultat?.agence_id;
+    if (!id) return null;
+    try { d.agences = await donnees().listerAgences(); } catch { /* la liste sera relue à la prochaine lecture */ }
+    const a = d.agences?.find((x) => x.id === id);
+    agenceDevinee = false;
+    return { id, libelle: a ? libelleAgence(a) : nomFournisseur(d.f) };
+  }
+
+  /** Alertes à déclarer à l'acceptation : celles des contrôles, plus celle du nom du fournisseur s'il diffère de l'entreprise de l'agence choisie. */
+  function alertesDeDecision(controles) {
+    const liste = alertesAffichees(controles);
+    const a = choixAgence ? d.agences?.find((x) => x.id === choixAgence.id) : null;
+    const nom = a ? alerteNomFournisseur(d.f.fournisseur, a.fournisseur?.nom) : null;
+    return nom ? [...liste, nom] : liste;
+  }
+
+  let zoneDecision = null;
+  function blocDecision() {
+    zoneDecision = h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'decision' } });
+    majDecision();
+    return zoneDecision;
+  }
+
+  function majDecision() {
+    if (!zoneDecision || !d) return;
+    const f = d.f;
+    if (f.statut !== 'a_valider') { remplir(zoneDecision, ...blocDejaDecidee(f)); return; }
+    const controles = controlesDe();
+    const alertes = alertesDeDecision(controles);
+    const chantierFerme = choixChantier ? phraseChantierFerme(d.chantiers?.find((c) => c.id === choixChantier.id) ?? {}) : null;
+    const listesPretes = !!d.chantiers && !!d.agences;
+    const motifOk = alertes.length === 0 || motifValide(motifAccept);
+    const peutAccepter = listesPretes && !!choixAgence && !chantierFerme && motifOk && !occupe;
+    const champAgence = champIntelligent({
+      etiquette: 'Agence du fournisseur', placeholder: 'Chercher une agence', icone: 'search', ouvrirAuFocus: true, valeur: choixAgence, fournir: fournirAgences,
+      surCreation: creerUneAgence, messageVide: messageTrop,
+      surChoix: (el) => { choixAgence = el ? { id: el.id, libelle: el.libelle } : null; agenceDevinee = false; erreurDecision = ''; majDecision(); },
+    });
+    const champCh = champChantier(true);
+    const aide = !choixAgence ? 'Choisis l’agence du fournisseur pour pouvoir accepter.' : chantierFerme ?? (choixChantier ? null : AIDE_SANS_CHANTIER);
+    const doublon = controles.find((c) => c.id === 'doublon' && (c.etat === 'anomalie' || c.etat === 'alerte'));
+    const fauxAilleurs = controles.some((c) => c.confirmation === CONFIRMATION_IBAN_FAUX_AILLEURS); // A80
+    remplir(zoneDecision,
+      h('h2', {}, 'Ta décision'),
+      listesPretes ? null : h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'listes-illisibles' } }, 'Les chantiers ou les agences n’ont pas pu être lus : tu peux refuser la facture, mais pas l’accepter pour l’instant.',
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', onclick: () => charger(true) }, icone('refresh-cw', { taille: 16 }), 'Réessayer')),
+      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Chantier (facultatif)'), champCh.element),
+      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Agence du fournisseur (obligatoire)'), champAgence.element),
+      agenceDevinee && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-suggeree' } }, 'Agence proposée d’après la facture : vérifie qu’elle est bonne.') : null,
+      aide ? h('p', { class: chantierFerme ? 'erreur' : 'aide', role: chantierFerme ? 'alert' : null }, aide) : null,
+      alertes.length ? h('div', { class: 'alertes-decision', dataset: { role: 'alertes-decision' } },
+        h('p', { class: 'erreur' }, `${alertes.length} point${alertes.length > 1 ? 's' : ''} d’attention : pour accepter quand même, explique pourquoi (au moins ${MOTIF_MIN} caractères).`),
+        h('ul', {}, alertes.map((a) => h('li', {}, a.message))),
+        h('textarea', { class: 'champ', rows: 3, maxlength: 500, 'aria-label': 'Pourquoi acceptes-tu malgré les alertes ?', placeholder: fauxAilleurs ? INDICATION_MOTIF_IBAN_FAUX : 'Pourquoi acceptes-tu malgré les alertes ?', value: motifAccept, dataset: { champ: 'motif-acceptation' },
+          oninput: (e) => { motifAccept = e.target.value; const b = zoneDecision.querySelector('[data-action="accepter"]'); if (b) b.disabled = !(listesPretes && !!choixAgence && !chantierFerme && motifValide(motifAccept) && !occupe); } })) : null,
+      erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, erreurDecision) : null,
+      h('div', { class: 'actions-decision' },
+        h('button', { type: 'button', class: 'bouton bouton-principal', disabled: !peutAccepter, dataset: { action: 'accepter' }, onclick: () => accepter(controles) }, icone('check', { taille: 16 }), alertes.length ? 'Accepter malgré les alertes' : 'Accepter'),
+        h('button', { type: 'button', class: 'bouton bouton-danger', disabled: occupe, dataset: { action: 'refuser' }, onclick: () => refuser(doublon ? 'Doublon d’une facture déjà reçue.' : '') }, icone('x', { taille: 16 }), 'Refuser'),
+        doublon ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'refuser-doublon' }, onclick: () => refuser('Doublon d’une facture déjà reçue.') }, 'Refuser : c’est un doublon') : null));
+  }
+
+  function blocDejaDecidee(f) {
+    const rouvr = offreRouverture(f);
+    const lia = offreLiaison(f);
+    const chg = offreChangementChantier(f, { supabase: donnees().estSupabase() });
+    const arch = actionArchivage(f);
+    return [
+      h('h2', {}, 'Décision'),
+      h('p', { dataset: { role: 'decision-prise' } }, h('span', { class: `badge ${CLASSE_STATUT[f.statut] ?? ''}` }, `${LIBELLE_STATUT[f.statut] ?? f.statut}${f.statut === 'acceptee' && f.acceptee_malgre_alerte ? ' malgré alerte' : ''}`),
+        f.date_decision ? ` le ${dateHeureFr(f.date_decision)}` : '', f.decide_par ? ` par ${f.decide_par}` : ''),
+      f.statut === 'refusee' && f.motif_refus ? h('p', {}, h('b', {}, 'Motif : '), f.motif_refus) : null,
+      f.acceptee_malgre_alerte && f.motif_acceptation ? h('p', {}, h('b', {}, 'Pourquoi acceptée malgré l’alerte : '), f.motif_acceptation) : null,
+      f.statut === 'acceptee' ? h('p', {}, h('b', {}, 'Chantier : '), f.chantiers?.nom ?? 'Aucun chantier') : null,
+      erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, erreurDecision) : null,
+      h('div', { class: 'actions-decision' },
+        rouvr === 'bouton' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'rouvrir' }, onclick: rouvrir }, icone('refresh-cw', { taille: 16 }), 'Rouvrir la facture') : null,
+        lia === 'bouton' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'relier' }, onclick: relier }, icone('link', { taille: 16 }), 'Relier à un chantier') : null,
+        chg !== 'aucune' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe || chg === 'grise', title: chg === 'grise' ? RAISON_CHANGEMENT_SUPABASE : null,
+          dataset: { action: 'changer-chantier' }, onclick: changerChantier }, icone('arrow-right-left', { taille: 16 }), 'Changer de chantier') : null,
+        arch ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: arch }, onclick: () => archiver(arch) },
+          icone(arch === 'archiver' ? 'archive' : 'archive-restore', { taille: 16 }), arch === 'archiver' ? 'Archiver' : 'Désarchiver') : null),
+      rouvr === 'archivee' ? h('p', { class: 'aide' }, PHRASE_ARCHIVEE) : null,
+      lia === 'archivee' ? h('p', { class: 'aide' }, PHRASE_LIAISON_ARCHIVEE) : null,
+      chg === 'grise' ? h('p', { class: 'aide', dataset: { role: 'raison-changement' } }, icone('info', { taille: 14 }), ' ', RAISON_CHANGEMENT_SUPABASE) : null,
+    ];
+  }
+
+  // ------------------------------------------------------------ actions (écritures par la couche des actions ; la page est relue après)
+  /** Acceptation ou refus réussi : dans la pile, on passe à la facture suivante (aucune relecture) ; sinon la page est relue. */
+  /** A21 : le nombre « Factures à contrôler » du menu suit chaque écriture réussie de la page (jamais attendu, jamais bloquant). */
+  const majCompteurMenu = () => { void relireApresDecision(() => creerDonnees({ client: clientBase, actions: actionsBase }).compterFacturesAValider(), annoncerCompteur); };
+
+  async function decisionFaite(message, decision, ecrit) {
+    if (!surDecision) { await apresEcriture(message, ecrit); return; }
+    majCompteurMenu(); // dans la pile (la page est remplacée par la suivante, apresEcriture n'est pas appelé)
+    erreurDecision = '';
+    if (!vivant) { poserOccupe(false); return; }
+    poserOccupe(true); majDecision(); // la pile remplace cette page par la facture suivante : les boutons restent éteints d'ici là (jamais deux décisions sur la même facture)
+    surDecision({ decision, facture: d.f, message });
+  }
+
+  /** Écriture réussie. `ecrit` (A30) = { attendu, corriger } : la page montre TOUT DE SUITE ce que le serveur a confirmé, puis relit la facture (voir `charger`). */
+  async function apresEcriture(message, ecrit = null) {
+    majCompteurMenu();
+    poserOccupe(false); erreurDecision = '';
+    if (ecrit && d && vivant) { d = { ...d, f: ecrit.corriger(d.f) }; rendre(); }
+    await charger(true, ecrit);
+    if (vivant && message) toast(message, { duree: DUREE_MESSAGE });
+  }
+
+  /** Fin d'une écriture faite dans une fenêtre : si le serveur dit que la facture a changé (`perime`), le message reste affiché hors de la fenêtre et la page est relue. */
+  async function finEcriture(r, message, ecrit) {
+    if (r.resultat?.perime) { poserOccupe(false); await charger(true); return; }
+    await apresEcriture(message, ecrit);
+  }
+
+  /** Refus du serveur : son message est dit tel quel ; selon le code, on relit la page (la facture a changé) ou les listes (un chantier ou une agence a changé). */
+  async function refusServeur(e) {
+    if (e?.code === 'deja_traitee' && surPerimee) { quitterPerimee(messageDe(e)); return; }
+    poserOccupe(false);
+    erreurDecision = messageDe(e);
+    if (e?.code === CODE_IBAN_FAUX_AILLEURS) {
+      await charger(true);
+      if (vivant && d && d.faux == null) { erreurDecision = `${messageDe(e)} ${PHRASE_RECHARGER_IBAN_FAUX}`; majDecision(); }
+      return;
+    }
+    if (e?.code === 'deja_traitee' || CODES_A_RECHARGER.has(e?.code) || CODES_LIAISON_PERIMEE.has(e?.code)) await charger(true); else majDecision();
+  }
+
+  async function accepter(controles) {
+    if (occupe || !choixAgence) return;
+    // A80 (041) : IBAN déclaré faux pour un autre fournisseur : la fenêtre rouge d'abord ; « Annuler » n'envoie rien.
+    if (controles.some((c) => c.confirmation === CONFIRMATION_IBAN_FAUX_AILLEURS)) {
+      poserOccupe(true); // pendant la fenêtre : « Passer » de la pile et un 2e clic sont éteints
+      let oui = false;
+      try { oui = await fenetreIbanFauxAilleurs(); } finally { poserOccupe(false); }
+      if (!vivant || !oui) return;
+    }
+    const alertes = alertesDeDecision(controles);
+    let corps;
+    try { corps = construireCorps(d.f.id, 'accepter', motifAccept, alertes, { etablissement_id: choixAgence.id, chantier_id: choixChantier?.id ?? null }); } catch (e) { erreurDecision = messageDe(e); majDecision(); return; }
+    poserOccupe(true); erreurDecision = ''; majDecision();
+    try { await actionsBase().validerFacture(corps); } catch (e) { await refusServeur(e); return; }
+    annoncer('facture-validee', { id: d.f.id }); // or du village (27/11/2026) : APRÈS la réussite, jamais attendu ; le serveur revérifie dans la base
+    const chantier = choixChantier ? { id: choixChantier.id, nom: d.chantiers?.find((c) => c.id === choixChantier.id)?.nom ?? null } : null;
+    const ecrit = ecritAcceptee({ etablissementId: choixAgence.id, chantier, malgreAlerte: alertes.length > 0, motif: alertes.length ? motifAccept.trim() : null });
+    motifAccept = ''; choixChantier = null; choixAgence = null; agenceDevinee = false;
+    await decisionFaite('Facture acceptée', 'acceptee', ecrit);
+  }
+
+  async function refuser(motifInitial) {
+    if (occupe) return;
+    const r = await fenetreMotif({
+      titre: 'Refuser la facture', consigne: 'Explique pourquoi tu refuses cette facture.', libelle: 'Refuser', style: 'danger', texteInitial: motifInitial,
+      executer: async (motif) => {
+        poserOccupe(true); // la pile désactive « Passer » pendant l'écriture
+        try { await donnees().decider(d.f.id, 'refuser', motif, [], null); } catch (e) { if (e?.code === 'deja_traitee') { erreurDecision = messageDe(e); return { perime: true }; } throw e; } finally { poserOccupe(false); }
+        return { perime: false, motif };
+      },
+    });
+    if (!vivant || !r?.ok) return;
+    if (r.resultat?.perime && surPerimee) { quitterPerimee(erreurDecision); return; }
+    if (r.resultat?.perime) { await finEcriture(r, ''); return; }
+    await decisionFaite('Facture refusée', 'refusee', ecritRefusee(r.resultat?.motif ?? null));
+  }
+
+  async function rouvrir() {
+    if (occupe) return;
+    const r = await fenetreMotif({
+      titre: 'Rouvrir la facture', consigne: `${TEXTE_CONFIRMATION} Explique pourquoi tu la rouvres.`, libelle: 'Rouvrir',
+      executer: async (motif) => {
+        try { await donnees().rouvrir(d.f.id, motif); } catch (e) { if (e?.code === 'deja_traitee' || e?.code === 'facture_introuvable') { erreurDecision = messageDe(e); return { perime: true }; } throw e; }
+        return { perime: false };
+      },
+    });
+    if (!vivant || !r?.ok) return;
+    await finEcriture(r, MESSAGE_ROUVERTE, ECRIT_ROUVERTE);
+  }
+
+  async function relier() {
+    if (occupe) return;
+    const r = await fenetreLiaison({
+      fournir: fournirChantiers, phraseFerme: (id) => phraseChantierFerme(d.chantiers?.find((c) => c.id === id) ?? {}),
+      executer: async (chantierId) => {
+        try { await donnees().relier(d.f.id, chantierId); } catch (e) { if (CODES_LIAISON_PERIMEE.has(e?.code)) { erreurDecision = messageDe(e); return { perime: true }; } if (CODES_A_RECHARGER.has(e?.code)) void charger(true); throw e; }
+        return { perime: false, chantierId };
+      },
+    });
+    if (!vivant || !r?.ok) return;
+    const id = r.resultat?.chantierId;
+    await finEcriture(r, MESSAGE_RELIEE, id ? ecritReliee({ id, nom: d?.chantiers?.find((c) => c.id === id)?.nom ?? null }) : null);
+  }
+
+  /** A32 : le nom affiché d'un chantier (liste des chantiers, sinon le nom lu sur la facture). */
+  const nomChantier = (id) => { const c = d?.chantiers?.find((x) => x.id === id); return c ? libelleChantier(c) : (id === d?.f?.chantier_id ? d?.f?.chantiers?.nom : null) ?? 'Chantier inconnu'; };
+
+  /** A32 : changer le chantier d'une facture déjà reliée. Le même choix de chantier que pour relier, puis une confirmation (ancien, nouveau) ; la décision ne change pas. */
+  async function changerChantier() {
+    if (occupe || !d) return;
+    const ancienId = d.f.chantier_id;
+    const choix = await fenetreLiaison({
+      titre: 'Changer de chantier', libelle: 'Continuer', consigne: 'Choisis le nouveau chantier de cette facture.', fournir: fournirChantiers,
+      phraseFerme: (id) => (id === ancienId ? PHRASE_MEME_CHANTIER : phraseChantierFerme(d.chantiers?.find((c) => c.id === id) ?? {})),
+      executer: async (chantierId) => chantierId,
+    });
+    if (!vivant || !choix?.ok || !d) return;
+    const nouveauId = choix.resultat;
+    const r = await fenetreChangementChantier({
+      ancien: nomChantier(ancienId), nouveau: nomChantier(nouveauId),
+      executer: async () => {
+        try { await donnees().changerChantier(d.f.id, ancienId, nouveauId); } catch (e) { if (CODES_CHANGEMENT_PERIME.has(e?.code)) { erreurDecision = messageDe(e); return { perime: true }; } if (CODES_A_RECHARGER.has(e?.code)) void charger(true); throw e; }
+        return { perime: false };
+      },
+    });
+    if (!vivant || !r?.ok) return;
+    const c = d?.chantiers?.find((x) => x.id === nouveauId);
+    await finEcriture(r, MESSAGE_CHANTIER_CHANGE, ecritReliee({ id: nouveauId, nom: c?.nom ?? null }));
+  }
+
+  async function archiver(action) {
+    if (occupe) return;
+    const t = textesArchivage(d.f.fournisseur?.trim() ?? '');
+    if (action === 'archiver' && !(await confirmer(t.titre, t.message, { libelleOk: t.libelleOk }))) return;
+    poserOccupe(true); erreurDecision = ''; majDecision();
+    try { await (action === 'archiver' ? donnees().archiver(d.f.id) : donnees().desarchiver(d.f.id)); } catch (e) { await refusServeur(e); return; }
+    if (action === 'archiver' && surPerimee) { poserOccupe(false); if (vivant) { toast(t.fait, { duree: DUREE_MESSAGE }); surPerimee(); } return; }
+    await apresEcriture(action === 'archiver' ? t.fait : t.desarchive, ecritArchivage(action === 'archiver'));
+  }
+
+  // ------------------------------------------------------------ dessin de la page
+  function barrePdf(f) {
+    if (cheminPdf !== f.fichier_path || !zonePdf) {
+      zonePdf?.arreter();
+      cheminPdf = f.fichier_path;
+      zonePdf = creerZonePdf({ chemin: f.fichier_path ?? null, lienPdf: (c) => donnees().lienPdf(c) });
+    }
+    return zonePdf.element;
+  }
+
+  function panneau(f) {
+    const controles = controlesDe();
+    const resultat = scoreConfiance(controles, alerteNomSupplementaire());
+    const probleme = problemeLecture(f);
+    return h('div', { class: 'examiner-panneau', dataset: { role: 'panneau-verifications' } },
+      probleme ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'probleme-lecture' } }, probleme) : null,
+      barreScore(resultat, { alertesSupplementaires: alerteNomSupplementaire(), surDetail: () => document.getElementById('nos-controles')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }) }),
+      blocDecision(), blocChamps(f), blocLignes(), blocMessage(), blocControles(controles));
+  }
+  const alerteNomSupplementaire = () => {
+    const a = choixAgence && d ? d.agences?.find((x) => x.id === choixAgence.id) : null;
+    return a && d.f.statut === 'a_valider' && alerteNomFournisseur(d.f.fournisseur, a.fournisseur?.nom) ? 1 : 0;
+  };
+
+  function dessinerPoignee(grille) {
+    const poignee = h('div', { class: 'examiner-separateur', role: 'separator', 'aria-orientation': 'vertical', tabIndex: 0, 'aria-label': 'Largeur de la facture', 'aria-valuemin': String(PART_MIN), 'aria-valuemax': String(PART_MAX), dataset: { role: 'separateur' } });
+    const poser = (p) => { part = bornerPart(p, grille.clientWidth); grille.style.setProperty('--part-facture', `${part}%`); poignee.setAttribute('aria-valuenow', String(Math.round(part))); };
+    const fin = () => { ecrirePreference(CLE_STOCKAGE, String(part)); };
+    poignee.addEventListener('pointerdown', (e) => {
+      poignee.setPointerCapture?.(e.pointerId);
+      const bouge = (m) => { const r = grille.getBoundingClientRect(); poser(partDepuisPosition(m.clientX, r.left, r.width)); };
+      const relache = () => { poignee.removeEventListener('pointermove', bouge); poignee.removeEventListener('pointerup', relache); poignee.removeEventListener('pointercancel', relache); fin(); };
+      poignee.addEventListener('pointermove', bouge); poignee.addEventListener('pointerup', relache); poignee.addEventListener('pointercancel', relache);
+      e.preventDefault();
+    });
+    poignee.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault(); poser(part + (e.key === 'ArrowRight' ? PAS_CLAVIER : -PAS_CLAVIER)); fin();
+    });
+    queueMicrotask(() => poser(part));
+    return poignee;
+  }
+
+  function rendre() {
+    if (!vivant) return;
+    dessiner();
+    surRendu?.({ etat: etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement') ? 'chargement' : etatAcces !== 'connecte' ? 'acces' : lecture === 'ok' && d ? 'ok' : lecture === 'erreur' ? 'erreur' : 'introuvable', f: lecture === 'ok' && d ? d.f : null });
+  }
+
+  function dessiner() {
+    const titre = d ? nomFournisseur(d.f) : 'Facture';
+    const tete = enteteListe({ titre: h('h1', options.focusTitre ? { tabIndex: -1, dataset: { role: 'titre-facture' } } : {}, d && titreTete ? titreTete(d.f) : titre), retour, actions: actionsTete,
+      compteur: d ? h('span', { class: 'compteur-liste' }, h('span', { class: `badge ${CLASSE_STATUT[d.f.statut] ?? ''}`, dataset: { role: 'statut' } }, LIBELLE_STATUT[d.f.statut] ?? d.f.statut), d.f.numero ? ` N° ${d.f.numero}` : '') : null });
+    if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(racine, tete, chargementListe()); return; }
+    if (etatAcces !== 'connecte') { const z = h('div', {}); dessinerEtatAcces(z, etatAcces, (forcer) => verifier(forcer)); remplir(racine, tete, z); return; }
+    if (lecture === 'erreur') { remplir(racine, tete, etatErreur(MESSAGE_LECTURE, () => charger(false))); return; }
+    if (lecture === 'introuvable' || !d) { remplir(racine, tete, etatVide(MESSAGE_INTROUVABLE, { action: h('a', { class: 'bouton bouton-secondaire', href: lien('achatsfactures/liste') }, 'Retour aux factures') })); return; }
+    const grille = h('div', { class: 'examiner', dataset: { onglet, role: 'examiner-grille' }, style: { '--part-facture': `${part}%` } });
+    const onglets = h('div', { class: 'examiner-onglets', role: 'tablist', 'aria-label': 'Partie de la page' }, [['facture', 'Facture'], ['verifications', 'Vérifications']].map(([id, lib]) => h('button', {
+      type: 'button', role: 'tab', class: `examiner-onglet${onglet === id ? ' actif' : ''}`, 'aria-selected': String(onglet === id), dataset: { onglet: id },
+      onclick: () => { onglet = id; grille.dataset.onglet = id; onglets.querySelectorAll('[role="tab"]').forEach((b) => { const a = b.dataset.onglet === id; b.classList.toggle('actif', a); b.setAttribute('aria-selected', String(a)); }); },
+    }, lib)));
+    grille.append(h('div', { class: 'examiner-pdf', dataset: { role: 'colonne-pdf' } }, barrePdf(d.f)), dessinerPoignee(grille), panneau(d.f));
+    if (focusAPoser) { focusAPoser = false; queueMicrotask(() => { if (vivant) tete.querySelector('h1')?.focus(); }); }
+    remplir(racine, tete, peutEtreAncienne ? h('p', { class: 'aide', role: 'status' }, 'La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.') : null, onglets, grille);
+  }
+
+  rendre();
+  void verifier(false);
+  const arreter = () => { vivant = false; zonePdf?.arreter(); };
+  /** Relecture SILENCIEUSE (un fournisseur, un chantier ou un IBAN vient de changer ailleurs) : les contrôles se recalculent, le chantier, l'agence et le motif déjà choisis sont gardés
+   *  s'ils existent encore, et le focus clavier n'est pas déplacé. Rien pendant qu'une décision s'écrit. Renvoie false si rien n'a été relu. */
+  arreter.relire = () => { if (!vivant || occupe || etatAcces !== 'connecte') return false; void charger(true); return true; };
+  return arreter;
+}

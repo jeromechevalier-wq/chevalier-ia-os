@@ -619,7 +619,7 @@ test('C16 le bouton « + » propose Personne, Organisation, Affaire et Projet', 
   await connecter(page);
   const plus = page.locator(estTelephone(page) ? '.bouton-plus-mobile' : '.bouton-plus:not(.bouton-plus-mobile)');
   await plus.click();
-  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Personne', 'Organisation', 'Affaire', 'Projet', 'Devis']);
+  await expect(page.locator('.menu-pop').getByRole('menuitem')).toHaveText(['Personne', 'Organisation', 'Affaire', 'Projet', 'Devis', 'Rendez-vous']);
   await page.locator('.menu-pop').getByRole('menuitem', { name: 'Organisation' }).click();
   await expect(dialogue(page)).toContainText('Ajouter une organisation');
   await page.keyboard.press('Escape');
@@ -644,7 +644,7 @@ test('C17 filtres : combiner deux filtres, enregistrer, appliquer, renommer et s
   await expect(page.locator('.pastille-filtre')).toHaveCount(2);
   // Enregistrer
   await page.locator('[data-action="filtres-enregistres"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer ce filtre…' }).click();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Enregistrer le filtre actuel…' }).click();
   await dialogue(page).getByLabel('Nom du filtre').fill('Prospects de Manosque');
   await dialogue(page).getByRole('button', { name: 'Enregistrer' }).click();
   await expect.poll(async () => ((await lireDocument('crm_parametres/filtres'))?.items ?? []).some((f) => f.nom === 'Prospects de Manosque' && f.liste === 'personnes')).toBe(true);
@@ -727,7 +727,7 @@ test('C19 export : JSON complet de toutes les collections, contacts .vcf ; le ra
   expect(telechargement.suggestedFilename()).toMatch(/^chevalier-ia-os-\d{4}-\d{2}-\d{2}\.json$/);
   const json = JSON.parse(await readFile(await telechargement.path(), 'utf8'));
   expect(json.version).toBe('2.0.0');
-  expect(Object.keys(json.collections).sort()).toEqual(['crm_activites', 'crm_affaires', 'crm_evenements', 'crm_notes', 'crm_organisations', 'crm_parametres', 'crm_personnes', 'devis_articles', 'devis_devis', 'devis_parametres', 'devis_usage_articles', 'devis_vocabulaire', 'documents_stockes', 'projets_modeles', 'projets_projets', 'projets_taches', 'reseauxsociaux_exemples', 'reseauxsociaux_idees', 'reseauxsociaux_imports', 'reseauxsociaux_inspirations', 'reseauxsociaux_pistes', 'reseauxsociaux_posts', 'veille_contenus', 'veille_pages', 'veille_resumes', 'veille_sources']);
+  expect(Object.keys(json.collections).sort()).toEqual(['crm_activites', 'crm_affaires', 'crm_evenements', 'crm_notes', 'crm_organisations', 'crm_parametres', 'crm_personnes', 'devis_articles', 'devis_devis', 'devis_parametres', 'devis_usage_articles', 'devis_vocabulaire', 'documents_stockes', 'projets_modeles', 'projets_projets', 'projets_taches', 'rdv_messages', 'rdv_parametres', 'rdv_participants', 'rdv_rendezvous', 'reseauxsociaux_exemples', 'reseauxsociaux_idees', 'reseauxsociaux_imports', 'reseauxsociaux_inspirations', 'reseauxsociaux_pistes', 'reseauxsociaux_posts', 'veille_contenus', 'veille_pages', 'veille_resumes', 'veille_sources']);
   expect(json.collections.crm_personnes.map((p) => p.id).sort()).toEqual(['p1', 'p2']);
   expect(json.collections.crm_notes).toHaveLength(1);
   expect(json.collections.crm_affaires[0].id).toBe('a1');

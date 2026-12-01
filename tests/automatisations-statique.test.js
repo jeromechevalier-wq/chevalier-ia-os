@@ -1,6 +1,8 @@
 // Contrôles sans réseau ni émulateur du module Automatisations (chantier 14) : lecture seule vers n8n, aucun secret, cohérence entre
 // le registre, les règles Firestore, les fonctions et la configuration de déploiement.
+import './_fiche-essai.js'; // chantier 0 : fiche reglages_maison des essais (comptes d'avant), branchée en mémoire sur le serveur
 import assert from 'node:assert/strict';
+import { compteDeService } from '../functions/src/securite/maison.js';
 import { test, describe } from 'node:test';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -37,9 +39,10 @@ describe('Lecture seule vers n8n : seulement des requêtes GET', () => {
     const chemins = [...n8n.matchAll(/(?:lire|parcourir)\(\s*[`'"](\/[a-z/${}A-Z.]*)/g)].map((m) => m[1].replace(/\$\{[^}]*\}/g, ':id'));
     assert.deepEqual([...new Set(chemins)].sort(), ['/executions', '/executions/${encodeURIComponent', '/workflows']); // lecture de la liste des exécutions, d'une exécution, des workflows
   });
-  test('l\'adresse de n8n est celle de la production en https ; index.js n\'en passe pas d\'autre', () => {
-    assert.match(code('n8n.js'), /URL_N8N = 'https:\/\/n8n\.chevalier-ia\.fr'/);
-    assert.ok(!/url\s*:/.test(code('index.js')));
+  test('l\'adresse de n8n est celle de la fiche de la maison (chantier 0, 25/11/2026 : https://hôte vérifié par reglages-maison.js) ; index.js n\'en passe pas d\'autre', () => {
+    assert.ok(!/https?:\/\//.test(code('n8n.js').replace(/\/\/.*$/gm, '')), 'aucune adresse écrite dans n8n.js');
+    assert.match(code('n8n.js'), /if \(!u\) throw new ErreurN8n\('injoignable'/, 'adresse absente : refus (n8n injoignable), jamais une adresse par défaut');
+    assert.deepEqual(code('index.js').match(/\burl\s*:[^,}]*/g).map((x) => x.trim()), ["url: () => texteDe('n8n_url')"]);
   });
 });
 
@@ -47,7 +50,7 @@ describe('Aucun secret dans le dépôt', () => {
   test('la clé n8n n\'est lue que par defineSecret, au moment d\'un appel, et jamais écrite ni affichée', () => {
     const index = code('index.js');
     assert.match(index, /defineSecret\('N8N_API_KEY'\)/);
-    assert.match(index, /const lecteur = \(\) => creerLecteurN8n\(\{ cle: CLE_N8N\.value\(\) \}\)/);
+    assert.match(index, /const lecteur = \(\) => creerLecteurN8n\(\{ cle: CLE_N8N\.value\(\), url: \(\) => texteDe\('n8n_url'\) \}\)/);
     // Deux lectures : le lecteur des automatisations et la porte des workflows (lireSecret, au moment d'un appel).
     assert.equal((index.match(/CLE_N8N\.value\(\)/g) || []).length, 2);
     for (const f of fichiers) assert.ok(!/console\.|logger\.\w+\([^)]*\bcle\b/.test(code(f)), `${f} n'affiche pas la clé`);
@@ -95,7 +98,7 @@ describe('Cohérence : registre, règles, fonctions, déploiement', () => {
     const regles = lire('firestore.plateforme.rules');
     const liste = regles.match(/collection in \[([^\]]*)\]/)[1].match(/'([a-z_]+)'/g).map((x) => x.replace(/'/g, ''));
     assert.deepEqual([...liste].sort(), [...m.collections].sort());
-    assert.match(regles, /!collectionDuJournal\(collection\) && !collectionDuTableauDeBord\(collection\) && !collectionSansSuppression\(collection\) && !collectionDesDevis\(collection\) && roleDe\(client\) == 'editeur'/); // + les devis et leur compteur (24/10/2026, devis-regles.test.js) ; + le bordereau du module Devis (24/10/2026) : jamais supprimé
+    assert.match(regles, /!collectionDuRdv\(collection\) && !collectionDuJournal\(collection\) && !collectionDuTableauDeBord\(collection\) && !collectionSansSuppression\(collection\) && !collectionDesDevis\(collection\) && roleDe\(client\) == 'editeur'/); // + les devis et leur compteur (24/10/2026, devis-regles.test.js) ; + le bordereau du module Devis (24/10/2026) : jamais supprimé
   });
   test('les fonctions n\'écrivent que dans les collections déclarées (et le signalement du serveur)', () => {
     const m = moduleDeclare('automatisations');
@@ -115,7 +118,7 @@ describe('Cohérence : registre, règles, fonctions, déploiement', () => {
     assert.equal(p.engines.node, '22');
     for (const v of Object.values(p.dependencies)) assert.match(v, /^\d+\.\d+\.\d+$/);
     assert.deepEqual(Object.keys(p.dependencies).sort(), ['@google-cloud/secret-manager', '@modelcontextprotocol/sdk', '@sparticuz/chromium', 'firebase-admin', 'firebase-functions', 'puppeteer-core', 'zod']); // + Chromium pour le PDF des devis (puppeteer-core, @sparticuz/chromium : mêmes versions que chez Jérôme) ; + le MCP des clients (mcpclients) ; secret-manager : l'adresse et le secret du webhook « Préparer l'e-mail », lus à l'exécution
-    assert.equal((code('index.js').match(/region:\s*REGION/g) || []).length, 12); // + la porte des workflows (31/10/2026) ; + deux jeux d'options de l'onglet « Documents » (dépôt, lien et suppression) ; trois du PDF des devis (devisPdf, devisPdfLien, devisPdfAuto) + trois du journal + mcpclients + espaceReglages + les options communes des quatre fonctions de devis
+    assert.equal((code('index.js').match(/region:\s*REGION/g) || []).length, 15); // + le tampon de version horaire (tamponVersion, 28/11/2026, Console phase 2) ; + la fonction planifiée et l'adresse des réponses par SMS du module Rendez-vous (rdvEnvoiPlanifie, rdvReponseSms) ; + la porte des workflows (31/10/2026) ; + deux jeux d'options de l'onglet « Documents » (dépôt, lien et suppression) ; trois du PDF des devis (devisPdf, devisPdfLien, devisPdfAuto) + trois du journal + mcpclients + espaceReglages + les options communes des quatre fonctions de devis
     assert.match(code('index.js'), /REGION = 'europe-west9'/);
     assert.match(code('index.js'), /schedule: '0 \* \* \* \*'/);
   });
@@ -128,10 +131,10 @@ describe('Cohérence : registre, règles, fonctions, déploiement', () => {
 });
 
 describe('Les fonctions se chargent comme Firebase les chargera', () => {
-  test('vingt-six fonctions (dont les trois des fichiers de l\'onglet « Documents »,  les trois du PDF des devis, les neuf opérations de devis (dont « marquer comme test »), les deux de « Préparer l\'e-mail » et la vérification du déploiement), région de Paris, planifiée toutes les heures, clé n8n liée par secret sur les deux qui lisent n8n, aucun secret pour « renommer »', async () => {
+  test('trente-deux fonctions (dont les cinq du module Rendez-vous (état du branchement, envoi de SMS, filet planifié toutes les 15 minutes, réponses par SMS, saisie de la connexion réservée à Jérôme),  les quatre des fichiers de l\'onglet « Documents »,  les trois du PDF des devis, les neuf opérations de devis (dont « marquer comme test »), les deux de « Préparer l\'e-mail » et la vérification du déploiement), région de Paris, planifiée toutes les heures, clé n8n liée par secret sur les deux qui lisent n8n, aucun secret pour « renommer »', async () => {
     process.env.GCLOUD_PROJECT ??= 'demo-chevalier-ia-os';
     const m = await import('../functions-plateforme/src/index.js');
-    assert.deepEqual(Object.keys(m).sort(), ['automatisationsCopieHoraire', 'automatisationsDecider', 'automatisationsRafraichir', 'automatisationsRenommer', 'deploiementVerifier', 'devisArchiver', 'devisChangerStatut', 'devisChoisirAffaire', 'devisEnregistrerEnvoi', 'devisFinaliser', 'devisMarquerTest', 'devisModifierDestinataires', 'devisNouvelleVersion', 'devisPdf', 'devisPdfAuto', 'devisPdfLien', 'devisPreparerEmail', 'devisPreparerEmailEtat', 'devisSupprimer', 'documentDeposer', 'documentLien', 'documentSupprimer', 'espaceReglages', 'mcpclients', 'modeTestSupprimer', 'porte']);
+    assert.deepEqual(Object.keys(m).sort(), ['automatisationsCopieHoraire', 'automatisationsDecider', 'automatisationsRafraichir', 'automatisationsRenommer', 'deploiementVerifier', 'devisArchiver', 'devisChangerStatut', 'devisChoisirAffaire', 'devisEnregistrerEnvoi', 'devisFinaliser', 'devisMarquerTest', 'devisModifierDestinataires', 'devisNouvelleVersion', 'devisPdf', 'devisPdfAuto', 'devisPdfLien', 'devisPreparerEmail', 'devisPreparerEmailEtat', 'devisSupprimer', 'documentDeposer', 'documentLien', 'documentRenommer', 'documentSupprimer', 'espaceReglages', 'mcpclients', 'modeTestSupprimer', 'porte', 'rdvConnexionSms', 'rdvEnvoiPlanifie', 'rdvEnvoyer', 'rdvEtat', 'rdvReponseSms', 'tamponVersion', 'villageOr']); // + tamponVersion (28/11/2026) : tampon de version horaire
     for (const f of Object.values(m)) assert.deepEqual(f.__endpoint.region, ['europe-west9']);
     assert.equal(m.automatisationsCopieHoraire.__endpoint.scheduleTrigger.schedule, '0 * * * *');
     assert.deepEqual(m.automatisationsCopieHoraire.__endpoint.secretEnvironmentVariables, [{ key: 'N8N_API_KEY' }]);
@@ -141,11 +144,11 @@ describe('Les fonctions se chargent comme Firebase les chargera', () => {
     const po = m.porte.__endpoint;
     assert.ok(po.httpsTrigger, 'fonction HTTPS');
     assert.deepEqual(po.secretEnvironmentVariables, [{ key: 'N8N_API_KEY' }]);
-    assert.equal(po.serviceAccountEmail, 'devis-pdf@chevalier-ia-app.iam.gserviceaccount.com');
+    assert.equal(po.serviceAccountEmail, compteDeService('devis-pdf')); // chantier 0 : « devis-pdf@ », complété avec le projet au déploiement
     assert.equal(po.maxInstances, 3);
     // Mon espace (2.10.0) : compte dédié (à créer avant le déploiement), 5 instances au plus, aucun secret
     const e = m.espaceReglages.__endpoint;
-    assert.equal(e.serviceAccountEmail, 'espace-reglages@chevalier-ia-app.iam.gserviceaccount.com');
+    assert.equal(e.serviceAccountEmail, compteDeService('espace-reglages'));
     assert.equal(e.maxInstances, 5);
     assert.equal(e.secretEnvironmentVariables, undefined);
     assert.ok(e.callableTrigger, 'fonction appelable');
@@ -160,15 +163,15 @@ describe('Les fonctions se chargent comme Firebase les chargera', () => {
     // PDF des devis chez les clients : compte de service dédié (à créer avant le déploiement : docs/pdf-clients.md), AUCUN secret déclaré, 2 instances au plus pour la fabrication.
     for (const nom of ['devisPdf', 'devisPdfLien', 'devisPdfAuto']) {
       const d = m[nom].__endpoint;
-      assert.equal(d.serviceAccountEmail, 'devis-pdf@chevalier-ia-app.iam.gserviceaccount.com', nom);
+      assert.equal(d.serviceAccountEmail, compteDeService('devis-pdf'), nom);
       assert.equal(d.secretEnvironmentVariables, undefined, `${nom} : aucun secret`);
     }
     assert.ok(m.devisPdf.__endpoint.callableTrigger && m.devisPdfLien.__endpoint.callableTrigger, 'devisPdf et devisPdfLien : fonctions appelables');
     // Onglet « Documents » (28/10/2026) : même compte que les PDF, aucun secret ; le dépôt (fichier en base64) a plus de mémoire et de temps, 2 instances au plus.
-    for (const nom of ['documentDeposer', 'documentLien', 'documentSupprimer']) {
+    for (const nom of ['documentDeposer', 'documentLien', 'documentRenommer', 'documentSupprimer']) {
       const d = m[nom].__endpoint;
       assert.ok(d.callableTrigger, `${nom} : fonction appelable`);
-      assert.equal(d.serviceAccountEmail, 'devis-pdf@chevalier-ia-app.iam.gserviceaccount.com', nom);
+      assert.equal(d.serviceAccountEmail, compteDeService('devis-pdf'), nom);
       assert.equal(d.secretEnvironmentVariables, undefined, `${nom} : aucun secret`);
     }
     assert.equal(m.documentDeposer.__endpoint.availableMemoryMb, 1024);

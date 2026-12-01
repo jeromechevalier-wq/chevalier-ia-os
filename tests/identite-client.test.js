@@ -151,7 +151,6 @@ describe('inventaire des textes d\'identité de Jérôme dans le code de l\'inte
     'js/main.js': 'CRM de Jérôme seulement (Réglages, connexion)',
     'js/os/shell.js': 'marque de Jérôme à la racine ; chez un client : nom du client (option client)',
     'js/os/celebrations.js': 'option du CRM (allumée par défaut chez un client, réglable), message neutre, prénom et image en réglage',
-    'js/os/firebase-config.js': 'comptes autorisés du CRM de Jérôme (vide dans la plateforme)',
     'js/os/registre.js': 'menu « CRM » (mot du métier)',
     'js/modules/mcp/index.js': 'texte des Réglages de l’assistant à la racine seulement : « les comptes autorisés sont fixés par Jérôme » (jamais montré chez un client)',
     'js/modules/mcp/logique.js': 'phrase de la page « Connecter mon ChatGPT » à la racine seulement : « Les comptes autorisés sont fixés par Jérôme » (jamais montrée chez un client)',
@@ -160,6 +159,7 @@ describe('inventaire des textes d\'identité de Jérôme dans le code de l\'inte
     'js/modules/crm/affaires.js': 'célébration « Bravo Jérôme ! » (coupée chez un client)',
     'js/modules/crm/accueil.js': 'texte de Charles remplacé chez un client',
     'js/os/journal.js': 'texte neutre chez un client',
+    'js/modules/devis/journal-base.js': 'limite 9 (30/11/2026) : phrase d\'aide du Journal en mode SQL ; « ChatGPT » chez un client, « Claude Code » chez Jérôme (le Journal passe textesClient())',
     'js/modules/crm/lanceurs.js': 'Claude Code / GitHub : derrière l’option « Dépôt de code et dossier » (allumée par défaut chez un client, réglable)',
     'js/modules/crm/reglages.js': 'écran Réglages du CRM : inaccessible chez un client',
     'js/modules/crm/dossier-parent.js': 'zone « Dossier Drive parent » des options : l’aide cite le nom « Chevalier IA - … » du dossier créé tout seul (voulu, comme google-drive.js)',
@@ -170,6 +170,11 @@ describe('inventaire des textes d\'identité de Jérôme dans le code de l\'inte
     'js/modules/projets/fiche-projet.js': 'lanceurs masqués chez un client',
     'js/os/google-drive.js': 'nom du dossier parent créé tout seul : « Chevalier IA OS » à la racine, « Chevalier IA - <nom de l\'espace> » chez un client (voulu)',
     'js/modules/projets/projets.js': 'GitHub / célébration de clôture coupée chez un client',
+    'js/modules/console/schema-textes.js': 'textes du schéma d\'architecture de la Console (27/11/2026) : module réservé à Jérôme, jamais monté chez un client ; nomme Chevalier IA OS et Chevalier IA App',
+    'js/modules/console/logique.js': 'module Console réservé à Jérôme (16/11/2026) : jamais monté ni activable chez un client ; la liste du filet cite « Jérôme indisponible »',
+    'js/os/modules.js': 'champ `seulJerome` de la Console (module réservé à Jérôme, jamais dans MODULES_CLIENT)',
+    'js/os/maison-modules.js': 'champ `seulJerome` lu pour le filtre des modules d\'une maison (Console et Achats au titulaire seul sans réglage `modules`) ; aucun texte affiché',
+    'js/os/base-reglages-ecran.js': 'écran Réglages > Connexion à la base (24/11/2026) : texte « Réservé à Jérôme », section `jeromeSeulement` jamais montrée chez un client (registre.js)',
   };
   const MOTS = /Chevalier|Jérôme|Jerome|Charles|Hermes|Claude Code/;
   test('toute mention dans le code est connue et traitée (sinon : décider si elle doit être masquée chez un client)', () => {

@@ -1,8 +1,9 @@
+// Portail devis DÉBRANCHÉ le 30/11/2026 (un seul type d'affichage) : ces tests le joignent par le crochet window.__portailDevis (émulateurs seulement) ; le débranchement : tests/e2e/portail-devis-debranche.spec.js.
 // Fin du menu du portail devis seul (09/11/2026) : Devis · Clients · Catalogue · Relances · Statistiques. Captures dans tests/e2e/captures/portail-menu/.
 // Le nom d'un test commence par le numéro du critère (E1 à E6). Exemples chiffrés : 100 €.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, lireDocument, estTelephone, attendreCalme, JEROME, PROJET, FIRESTORE, URL_APP } from './outils.js';
+import { test, expect, connecter, ecrireDocument, lireDocument, estTelephone, attendreCalme, JEROME, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/portail-menu/', import.meta.url));
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: true, animations: 'disabled' });
@@ -11,6 +12,7 @@ const ilYA = (jours) => new Date(Date.now() - jours * 86400000 - 3600000);
 const jourDansLe = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => { window.__portailDevis = true; }); // portail débranché le 30/11/2026 : crochet de test (émulateurs seulement), le code gardé reste testé
   await page.route('https://apis.google.com/js/api.js', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '' }));
 });
 async function chargerRegles(fichier) {
@@ -126,7 +128,7 @@ test.describe('chez un client Devis seul (sans Affaires)', () => {
     await page.goto('about:blank');
     await page.goto(`${URL_APP}#/espace/devisseul/${reste}`);
     await page.waitForFunction(() => !!window.__chevalierTest);
-    await page.evaluate((e) => window.__chevalierTest.connecter(e, true), ALICE);
+    await connecterCompte(page, ALICE);
     await expect(page.locator('.coquille')).toBeVisible();
   }
 

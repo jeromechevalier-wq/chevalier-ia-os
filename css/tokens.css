@@ -70,6 +70,7 @@
   --h-ctrl-petit: 32px; /* petit bouton */
   --h-liste: 38px;      /* ligne de suggestions */
   --h-menu-ligne: 36px; /* entrée du menu de gauche */
+  --h-menu-ligne-serre: 32px; /* entrée du menu replié sur un écran bas (ordinateur) */
   --h-menu-compte: 42px;
 
   --rayon-petit: 6px;  /* petits éléments, pastilles carrées */

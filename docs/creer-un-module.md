@@ -32,6 +32,8 @@ Dans `js/os/registre.js`, ajoute un objet à `MODULES_DECLARES` (`js/os/registre
 | `dependances` | modules à activer avant celui-ci (vide pour un module autonome) |
 | `socle` | `true` si le module lit les fiches Personnes du socle sans Affaires (il reçoit alors les outils du socle : `tests/registre.test.js:122`) |
 | `badge`, `horsMenu`, `ordreOnglets` | facultatifs (pastille rouge « à valider », module sans entrée de menu, ordre des onglets) |
+| `surReglage` | facultatif (28/11/2026, Devis 0.2.0) : `true` = le module n'est jamais monté sans le champ `modules` d'une maison (`reglages_maison/ecran`), même pour le titulaire (`js/os/maison-modules.js`) |
+| `incompatibles` | facultatif (28/11/2026, Devis 0.2.0) : modules déclarés AVANT celui-ci qui ne s'allument jamais avec lui ; si l'un est actif, ce module est refusé par `verifierActivation` (l'ancien gagne) |
 
 Un module absent de la fiche d'un client est invisible pour lui ; un module dont la dépendance manque est refusé (`js/os/registre.js:338` à `js/os/registre.js:390`).
 
@@ -48,7 +50,7 @@ Un module absent de la fiche d'un client est invisible pour lui ; un module dont
 - **Nom de table = `module_table`** (`reseauxsociaux_posts`, `veille_sources`) : un module emporte ses tables sans collision (`docs/etude-reutilisation-coque.md:31`). Les tables du module sont déclarées dans `collections` du registre.
 - **Une table n'existe qu'à la première écriture** : l'écran doit donc accepter une table absente (afficher « vide », pas une erreur).
 - **Chez un client** : les mêmes noms sous `clients/<client>/…` (`cheminCollection`, `js/os/chemins.js:26`) ; ne jamais écrire un chemin à la main.
-- **Pas de règle Firestore à écrire** pour une table de module : le joker de `firestore.rules:172` (base de Jérôme) et la règle générique de `firestore.plateforme.rules:182` (base des clients) les couvrent. Toucher un fichier de règles fait passer la PR au palier complet de tests et la met sur la liste d'arrêt.
+- **Pas de règle Firestore à écrire** pour une table de module : le joker de `firestore.rules:172` (base de Jérôme) et la règle générique de `firestore.plateforme.rules:182` (base des clients) les couvrent. **Exception** : une table écrite et lue par le serveur seulement (par exemple `pilotage_parametres`, module Pilotage) a son propre `match` avec `allow read, write: if false;` dans `firestore.rules` et son nom dans la liste d'exclusion du joker. Toucher un fichier de règles fait passer la PR au palier complet de tests et la met sur la liste d'arrêt.
 - **Requêtes sans index** : aucun `orderBy`, aucun `limit`, une seule condition `where` (opérateur `==`) par requête ; le tri se fait dans le navigateur (`tests/statique.test.js:198`, test « D4 »).
 - **Sauvegarde complète** : ajoute les tables à `COLLECTIONS_CRM` (`js/modules/crm/donnees.js:22`), puis adapte la liste exacte de `tests/socle-donnees.test.js:65` et celle de `tests/e2e/parcours.spec.js:730`.
 - **Documente-les** : une ligne dans le tableau de `docs/tables.md` (« Collections par module »).
@@ -70,13 +72,35 @@ Tout est dans `docs/consignes-ui.md`. L'essentiel pour un nouveau module :
 - **Téléphone** : tout nouvel écran se teste aussi en format téléphone (`node lancer-tout.js --e2e e2e/<fichier>.spec.js --project=telephone`, depuis `tests/`) ; pas de défilement horizontal de la page.
 - **Une action de Jérôme = un test dont le nom commence par le numéro du point + une capture** (`docs/consignes-ui.md:3`).
 
+## 6 bis. Le mode test dans un module (à prévoir dès le début)
+
+Décision de Jérôme (02 au 06/11/2026) : il fait ses essais dans sa vraie base ; **tout ce qu'un module crée peut être un « test »**, reconnaissable, exclu des chiffres et sans effet sur le monde réel. Cadrage complet : `docs/cadrage-mode-test.md`. Ce que doit faire un nouveau module (le module Rendez-vous l'a découvert après coup, 15/11/2026) :
+
+1. **Un champ `test: true` sur chaque document créé** (absent = réel, aucune migration). À la création, la valeur vient de `avecModeTest({})` (`js/os/mode-test.js`) et de l'**héritage** du parent (`heriterTest(valeurs, parents)`, `js/modules/crm/logique.js`) : un élément créé à partir d'une fiche de test est de test. Les écritures du repère utilisent `updateDoc` ou la fusion, jamais un `setDoc` sans fusion (il effacerait le champ sans bruit).
+2. **Un repère visible partout** : badge « TEST » calculé à l'affichage (`libelleAvecTest(nom, test)`, jamais écrit dans le nom) sur la **liste, la fiche et la recherche**, avec la recherche qui comprend le mot « test ».
+3. **Exclu des chiffres** : tout total, statistique ou filtre propose `tests` = `inclure` / `exclure` / `seulement`, et les statistiques les excluent par défaut.
+4. **Jamais d'effet réel** : un test n'envoie **aucun** message ni e-mail à un vrai destinataire (SMS : seulement vers le numéro de test, `numeroCible` du module Rendez-vous), ne consomme **aucun vrai numéro** (devis : `TEST-001`) et ne déclenche aucun appel extérieur facturé ou visible. Le serveur revérifie ; l'écran seul ne suffit pas.
+5. **Un menu « … » sur la fiche** : « Marquer comme test » / « Ce n'est plus un test », par une fonction du serveur partagée (chez Jérôme ET chez les clients), avec une ligne dans le journal (avant/après).
+6. **Réglages > Mes tests** : le module y est compté, et « Supprimer tous mes tests » le supprime (50 suppressions par jour et par document : plusieurs jours si besoin).
+7. **Assistant (MCP)** : si le module a des outils de création, un paramètre `test` (la consigne : « mets `true` si l'utilisateur parle d'un test, d'un essai, d'une démo ; ne devine jamais ») ; `marquer_test` et `demarquer_test` du socle (`SOCLE.outilsMcp`) couvrent les éléments du socle.
+8. **L'interrupteur « Mode test » (bandeau) ne change que les créations à venir** : le dire dans l'écran (info-bulle du bouton « Éteindre ») pour ne pas laisser croire qu'il transforme l'existant.
+9. **Tests** : un élément créé en mode test porte le repère ; un test n'envoie rien de réel ; il sort des chiffres ; la pastille s'affiche (liste et fiche) ; marquer et démarquer fonctionnent.
+
+Vocabulaire : « test », jamais « essai ».
+
+## 6 ter. Les statistiques d'un module (à prévoir dès le début)
+
+Chaque module dit dès sa conception **ce qu'on veut mesurer** : les chiffres utiles (créés, terminés, délais, taux), **ce qui coûte de l'argent** (SMS, e-mails, appels payants : coût par unité facturée, jamais par message ; le prix est un **réglage** daté et modifiable, jamais une constante ; l'écran dit « estimation » avec la date du tarif) et l'exclusion des **tests** (§ 6 bis). Le cadre général des indicateurs (table `<module>_kpi`, déclaration pour l'Accueil) est « en discussion » : `docs/tables.md`. Exemple : `docs/roadmap.md`, « Statistiques du module Rendez-vous ».
+
 ## 7. La liste de contrôle (à cocher avant d'ouvrir la PR)
 
 1. Dossier `js/modules/<nom>/` avec `index.js` (contrat du §3), `donnees.js`, `logique.js` (règles pures, sans Firebase, testables par Node), `export.js`.
 2. Déclaration dans `js/os/registre.js` (§2) et ligne dans `js/os/modules.js` (§3).
 3. Une ligne `oublierFiltres` dans `js/main.js` et dans `js/os/espace.js` (§3).
 4. Tables dans `COLLECTIONS_CRM` (§4).
-5. Tests qui énumèrent les modules, à adapter : `tests/registre.test.js` (liste blanche des modules sans outil MCP `:25`, menu attendu `:220`, entrées `:379`, interrupteurs `:445`, modules `socle` `:122`), `tests/statique.test.js` (D4 : `AVEC_FONCTIONS` `:277`), `tests/ecarts-fonctions.test.js` (`RESERVEES_JEROME` `:26`), `tests/socle-donnees.test.js` (S5 `:65`), `tests/outil-client.test.js` (les listes `modules` d'une fiche client), les parcours dont une liste exacte contient le menu ou les Réglages (`tests/e2e/menu-coque.spec.js`, `menu-coque-modules.spec.js`, `devis-bordereau.spec.js`, `identite-crm.spec.js`, `mon-espace-racine.spec.js`) et la sauvegarde complète (`tests/e2e/parcours.spec.js:730`). Cherche par `grep` dans `tests/` le nom d'un module voisin (par exemple `veille`) : ce sont les mêmes endroits.
+5. Tests qui énumèrent les modules, à adapter : `tests/registre.test.js` (liste blanche des modules sans outil MCP `:25`, menu attendu `:220`, entrées `:379`, interrupteurs `:445`, modules `socle` `:122`), `tests/statique.test.js` (D4 : `AVEC_FONCTIONS` `:277`), `tests/ecarts-fonctions.test.js` (`RESERVEES_JEROME` `:26`), `tests/socle-donnees.test.js` (S5 `:65`), `tests/outil-client.test.js` (les listes `modules` d'une fiche client), les parcours dont une liste exacte contient le menu ou les Réglages (`tests/e2e/menu-coque.spec.js`, `menu-coque-modules.spec.js`, `menu-coque-badge.spec.js` (nombre d'entrées du menu), `devis-bordereau.spec.js`, `identite-crm.spec.js`, `mon-espace-racine.spec.js`) et la sauvegarde complète (`tests/e2e/parcours.spec.js:730`). Cherche par `grep` dans `tests/` le nom d'un module voisin (par exemple `veille`) : ce sont les mêmes endroits.
 6. Nom de fichier de sauvegarde : si `nomFichierExport` du CRM ne connaît pas ton module, fais le nom dans le module (comme `nomFichierExportReseauxSociaux`).
 7. Docs : cette fiche si une règle a changé, `docs/tables.md`, `docs/activer-desactiver-modules.md`, puis la nouvelle page dans `scripts/wiki/sommaire.json` et `node scripts/wiki/construire.js` (le test `tests/wiki.test.js:76` exige que `wiki/` soit identique à `docs/`).
-8. Avant la PR : `npm run test:module <préfixe>`, `npm run test:rapide`, `npm run test:smoke` ; jamais la suite complète en session.
+8. Mode test : les neuf points du § 6 bis (repère `test`, pastille, exclu des chiffres, aucun effet réel, menu « … », Mes tests, MCP, tests).
+9. Statistiques : le § 6 ter (ce qu'on mesure, le coût s'il y en a, les tests exclus).
+10. Avant la PR : `npm run test:module <préfixe>`, `npm run test:rapide`, `npm run test:smoke` ; jamais la suite complète en session.

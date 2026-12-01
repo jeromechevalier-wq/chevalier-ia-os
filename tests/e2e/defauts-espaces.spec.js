@@ -6,7 +6,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test, expect, ecrireDocument, lireDocument, estTelephone, PROJET, FIRESTORE, URL_APP } from './outils.js';
+import { test, expect, ecrireDocument, lireDocument, estTelephone, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
 import { brancherGoogle, debrancherGoogle, choisirDansGoogle, PARENT } from './google-simule.js';
 
 const ALICE = 'alice@exemple.test';
@@ -36,7 +36,7 @@ async function ouvrirReglages(page, client) {
   await page.goto('about:blank');
   await page.goto(`${URL_APP}#/espace/${client}/reglages/crm`);
   await page.waitForFunction(() => !!window.__chevalierTest);
-  await page.evaluate((e) => window.__chevalierTest.connecter(e, true), ALICE);
+  await connecterCompte(page, ALICE);
   await expect(page.locator('.coquille')).toBeVisible();
   await expect(page.locator('#reglages-options')).toBeVisible();
 }
@@ -71,7 +71,7 @@ test('D3 la zone du dossier parent disparaît quand on décoche la case, et revi
   await expect(zone(page)).toBeVisible();
   await page.locator('[data-option="boutonsDepot"]').uncheck();
   await expect(zone(page)).toHaveCount(0);
-  await expect.poll(async () => (await lireDocument('clients/neuf/crm_parametres/reglages')).boutonsDepot).toBe(false);
+  await expect.poll(async () => (await lireDocument('clients/neuf/crm_parametres/reglages'))?.boutonsDepot).toBe(false);
   await capturer(page, 'D3-case-decochee');
   await page.locator('[data-option="boutonsDepot"]').check();
   await expect(zone(page)).toBeVisible();
@@ -82,7 +82,7 @@ test('D4 l’espace d’Ingrid (boutonsDepot=false écrit) reste inchangé : cas
   await expect(page.locator('[data-option="boutonsDepot"]')).not.toBeChecked();
   await expect(zone(page)).toHaveCount(0);
   await expect(page.locator('[data-option="celebrations"]')).toBeChecked(); // absent chez elle : valeur par défaut
-  await expect.poll(async () => (await lireDocument('clients/ingrid/crm_parametres/reglages')).celebrations).toBe(true);
+  await expect.poll(async () => (await lireDocument('clients/ingrid/crm_parametres/reglages'))?.celebrations).toBe(true);
   const r = await lireDocument('clients/ingrid/crm_parametres/reglages');
   expect([r.boutonsDepot, r.suiviPaiements, r.clotureBloquee]).toEqual([false, false, true]);
   await capturer(page, 'D4-espace-ingrid');

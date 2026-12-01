@@ -1,3 +1,4 @@
+// DÉBRANCHÉ le 30/11/2026 avec le portail devis (un seul type d'affichage, demande de Jérôme) : plus rien ne l'appelle. Pour rebrancher : PORTAIL_DEVIS_ACTIF = true dans js/os/portail.js.
 // Boutons d'action du menu d'un portail (ex. « Exporter mes données »), partagés par js/main.js (chez Jérôme) et js/os/espace-modules.js (chez un client) : même code des deux côtés.
 // `PORTAILS[id].actions` (portail.js, pur) décrit les boutons ; ce fichier dit ce que chaque identifiant fait. Un identifiant inconnu n'a pas de bouton.
 import { toast } from './ui.js';

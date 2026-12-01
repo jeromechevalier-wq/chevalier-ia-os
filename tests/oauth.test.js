@@ -1,6 +1,7 @@
 // Tests de la connexion OAuth du serveur MCP (téléphone, claude.ai) : métadonnées, enregistrement, page de consentement, code + PKCE,
 // renouvellement avec rotation, révocation, et surtout : les jetons « cia_… » (Hermes, Claude Code) continuent de fonctionner comme avant.
 // Un vrai client MCP (SDK officiel) appelle le gestionnaire sur un serveur HTTP local ; Google est remplacé par un vérificateur factice.
+import './_fiche-essai.js'; // chantier 0 : fiche reglages_maison des essais (comptes d'avant), branchée en mémoire sur le serveur
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -16,14 +17,25 @@ import { creerGestionnaire } from '../functions/src/mcp/gestionnaire.js';
 import { empreinte, creerMagasin, trouverJeton } from '../functions/src/securite/jetons.js';
 import { creerAccesMemoire } from '../functions/src/coeur/donnees.js';
 import { creerRouteurOauth, validerDemande } from '../functions/src/oauth/routeur.js';
+import { redirectionBoucleLocale } from '../functions/src/oauth/boucle-locale.js';
+import { redirectionAutorisee as redirectionClients, assistantDeRedirection as assistantClients } from '../functions/src/clients/config.js';
+import { redirectionAutorisee as redirectionJerome, assistantDeRedirection as assistantJerome } from '../functions/src/oauth/config.js';
 import { acteurDuCompte } from '../functions/src/oauth/magasin.js';
-import { COMPTES_AUTORISES, DUREES, EMETTEUR, RESSOURCE } from '../functions/src/oauth/config.js';
-import { CONFIG_FIREBASE, pageAutorisation } from '../functions/src/oauth/page.js';
+import { COMPTES_AUTORISES, DUREES, emetteur, ressource } from '../functions/src/oauth/config.js';
+import { ADRESSE_CONFIG_HEBERGEMENT, pageAutorisation } from '../functions/src/oauth/page.js';
+import { FICHE_ESSAI } from './_reglages-maison-essai.js';
 import { collections } from './_donnees-essai.js';
 
 const RACINE = new URL('../', import.meta.url);
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
+// Chantier 0 (25/11/2026) : l'émetteur et la ressource se déduisent du projet Google (GCLOUD_PROJECT). Ces essais tournent « dans » le projet de Jérôme
+// (tout est en mémoire ici, aucun émulateur) : ils prouvent que l'émetteur OAuth reste EXACTEMENT celui d'avant, sans quoi les connexions claude.ai tomberaient.
+process.env.GCLOUD_PROJECT = 'chevalier-ia-os';
 const APPLI = 'https://chevalier-ia-os.web.app';
+const EMETTEUR = emetteur();
+const RESSOURCE = ressource();
+assert.equal(EMETTEUR, APPLI);
+assert.equal(RESSOURCE, `${APPLI}/mcp`);
 const JERO = 'jerome.chevalier@gmail.com';
 const HERMES = `cia_${'H'.repeat(43)}`;
 
@@ -164,7 +176,8 @@ describe('Enregistrement du client (DCR)', () => {
     for (const corps of [
       { redirect_uris: ['https://attaquant.example/rappel'] },
       { redirect_uris: [CALLBACK, 'https://attaquant.example/rappel'] },
-      { redirect_uris: ['http://localhost:3118/callback'] },
+      { redirect_uris: ['https://localhost:3118/callback'] }, // Claude Code (boucle locale) : http seulement, voir le bloc « Claude Code » plus bas
+      { redirect_uris: ['http://localhost.evil.com:3118/callback'] },
       { redirect_uris: [] },
       {},
       { redirect_uris: [CALLBACK], token_endpoint_auth_method: 'client_secret_basic' },
@@ -213,6 +226,112 @@ describe('ChatGPT (20/10/2026) : adresse de retour acceptée, nommée chatgpt-<c
   });
   test('un autre compte Google que ceux de Jérôme reste refusé, même depuis ChatGPT', async () => {
     const r = await approuver({ ...demandeValide(pkce(), { redirect_uri: CHATGPT }), decision: 'allow', id_token: 'ID-INCONNU' });
+    assert.equal(r.status, 403);
+    assert.equal((await documents('code_')).length, 0);
+  });
+});
+
+describe('Claude Code sur le Mac (28/11/2026) : adresse de retour de boucle locale', () => {
+  const LOCAL = 'http://localhost:33418/callback';
+  const ACCEPTEES = ['http://localhost:33418/callback', 'http://127.0.0.1:5000/callback', 'http://localhost:1024/callback', 'http://localhost:65535/callback'];
+  const REFUSEES = [
+    'https://localhost:33418/callback', // http seulement (RFC 8252 §7.3) : Claude Code n'utilise pas https en boucle locale
+    'http://localhost.evil.com:33418/callback', 'http://localhost.evil.com/callback', 'http://evil.com/callback', 'http://evil.com:33418/callback',
+    'http://localhost:1/callback?x=1', 'http://localhost:33418/callback?x=1', 'http://localhost:33418/callback#x', 'http://localhost:33418/callback/',
+    'http://user@localhost:33418/callback', 'http://localhost:33418@evil.com/callback', 'http://localhost/callback', 'http://localhost:33418/callbackX',
+    'http://localhost:33418/autre', 'http://localhost:33418/', 'http://localhost:33418', 'http://LOCALHOST:33418/callback', 'http://localhost:33418/Callback',
+    'http://localhost:033418/callback', 'http://localhost:65536/callback', 'http://localhost:0/callback', 'http://localhost:80/callback', 'http://localhost:1023/callback',
+    'http://[::1]:33418/callback', 'http://127.0.0.2:33418/callback', 'http://0.0.0.0:33418/callback', 'http://localhost:33418/callback\n', ' http://localhost:33418/callback',
+    'http://localhost:33418/../callback', 'http://127.0.0.1.evil.com:33418/callback',
+  ];
+  // Routeur propre à ce bloc, appelé directement, avec une horloge des freins qui avance d'une minute à chaque appel : les nombreux essais
+  // d'enregistrement ne consomment pas le plafond de /oauth/register (20 par minute) du serveur partagé par les autres blocs.
+  let minute = 0;
+  const routeurPropre = creerRouteurOauth({ donnees, verifierIdToken: async () => { throw new Error('non'); }, horlogeLimite: () => (minute += 61_000) });
+  const enregistrer = async (corps) => {
+    const rep = { status: 0, texte: '' };
+    const res = { headersSent: false, writeHead(st) { rep.status = st; this.headersSent = true; }, end(t) { rep.texte = t; } };
+    await routeurPropre.traiter({ method: 'POST', url: '/oauth/register', headers: {}, socket: {}, body: corps }, res);
+    return { status: rep.status, json: async () => JSON.parse(rep.texte) };
+  };
+
+  test('CC1 validateur : localhost et 127.0.0.1 en http, port 1024-65535, chemin /callback exact ; tout le reste refusé', () => {
+    for (const uri of ACCEPTEES) assert.equal(redirectionBoucleLocale(uri), true, uri);
+    for (const uri of REFUSEES) assert.equal(redirectionBoucleLocale(uri), false, JSON.stringify(uri));
+    for (const x of [undefined, null, 33418, {}, ['http://localhost:33418/callback']]) assert.equal(redirectionBoucleLocale(x), false);
+  });
+  test('CC1 même règle chez Jérôme (et les maisons) et sur la plateforme clients ; les adresses de Claude et ChatGPT restent acceptées', () => {
+    for (const uri of ACCEPTEES) { assert.equal(redirectionJerome(uri), true, uri); assert.equal(redirectionClients(uri), true, uri); }
+    for (const uri of REFUSEES) { assert.equal(redirectionJerome(uri), false, uri); assert.equal(redirectionClients(uri), false, uri); }
+    for (const uri of [CALLBACK, 'https://claude.com/api/mcp/auth_callback', 'https://chatgpt.com/connector/oauth/abc']) { assert.equal(redirectionJerome(uri), true); assert.equal(redirectionClients(uri), true); }
+    assert.equal(assistantJerome(LOCAL), 'claude-local');
+    assert.equal(assistantJerome(CALLBACK), 'claude-ai');
+    assert.equal(assistantJerome('https://chatgpt.com/connector/oauth/abc'), 'chatgpt');
+    assert.deepEqual(assistantClients(LOCAL), { code: 'claude-local', nom: 'Claude Code', local: true });
+    assert.equal(assistantClients(CALLBACK).code, 'claude-ai');
+  });
+  test('CC2 enregistrement (DCR) : la boucle locale est acceptée (client public), les formes voisines refusées', async () => {
+    for (const uri of ['http://localhost:33418/callback', 'http://127.0.0.1:5000/callback']) {
+      const r = await enregistrer({ client_name: 'Claude Code', redirect_uris: [uri], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' });
+      assert.equal(r.status, 201, uri);
+      assert.deepEqual((await r.json()).redirect_uris, [uri]);
+    }
+    for (const uri of REFUSEES) assert.equal((await enregistrer({ redirect_uris: [uri] })).status, 400, JSON.stringify(uri));
+    assert.equal((await enregistrer({ redirect_uris: [LOCAL], token_endpoint_auth_method: 'client_secret_basic' })).status, 400);
+  });
+  test('CC3 page : « Autoriser Claude Code à accéder à Chevalier IA OS ? » et l’avertissement « cet ordinateur » avec le port ; absent pour claude.ai', async () => {
+    const html = await (await fetch(`${base}/oauth/authorize?${new URLSearchParams(demandeValide(pkce(), { redirect_uri: LOCAL }))}`)).text();
+    assert.match(html, /<h1>Autoriser Claude Code à accéder à Chevalier IA OS \?<\/h1>/);
+    assert.match(html, /<title>Autoriser Claude Code<\/title>/);
+    assert.match(html, /id="avertissement-local">Le code sera renvoyé à un programme de <strong>cet ordinateur<\/strong> \(localhost:33418\)/);
+    const claude = await (await fetch(`${base}/oauth/authorize?${new URLSearchParams(demandeValide())}`)).text();
+    assert.match(claude, /Autoriser Claude à accéder à Chevalier IA OS/);
+    assert.doesNotMatch(claude, /avertissement-local/);
+  });
+  test('CC4 PKCE S256 obligatoire aussi pour la boucle locale (page et consentement)', async () => {
+    const sansPkce = { ...demandeValide(pkce(), { redirect_uri: LOCAL }) };
+    delete sansPkce.code_challenge;
+    assert.equal((await fetch(`${base}/oauth/authorize?${new URLSearchParams(sansPkce)}`)).status, 400);
+    assert.equal((await fetch(`${base}/oauth/authorize?${new URLSearchParams(demandeValide(pkce(), { redirect_uri: LOCAL, code_challenge_method: 'plain' }))}`)).status, 400);
+    assert.equal((await approuver({ ...sansPkce, decision: 'allow', id_token: 'ID-JEROME' })).status, 400);
+    assert.equal((await documents('code_')).length, 0);
+  });
+  test('CC5 parcours complet : même acteur (claude-ai-<compte>) et même profil qu’une connexion claude.ai ; mauvais port ou mauvais vérificateur refusés', async () => {
+    const p = pkce();
+    const demande = demandeValide(p, { redirect_uri: LOCAL });
+    const { code, adresse } = await obtenirCode({ demande, p });
+    assert.equal(adresse.origin + adresse.pathname, 'http://localhost:33418/callback');
+    assert.equal(adresse.searchParams.get('state'), 'etat-1');
+    const [doc] = await documents('code_');
+    assert.equal(doc.assistant, 'claude-local');
+    // Le port est comparé exactement entre le consentement et l'échange du code : un autre port (autre programme) est refusé… et le code est brûlé.
+    const autrePort = await jeton({ grant_type: 'authorization_code', code, redirect_uri: 'http://localhost:33419/callback', client_id: 'cli_essai', code_verifier: p.verifier });
+    assert.equal(autrePort.status, 400);
+    assert.equal((await autrePort.json()).error, 'invalid_grant');
+    const rejoue = await jeton({ grant_type: 'authorization_code', code, redirect_uri: LOCAL, client_id: 'cli_essai', code_verifier: p.verifier });
+    assert.equal(rejoue.status, 400, 'le code essayé avec un autre port est brûlé : même le bon port est ensuite refusé');
+    const p2 = pkce();
+    const { code: code2 } = await obtenirCode({ demande: demandeValide(p2, { redirect_uri: LOCAL }), p: p2 });
+    assert.equal((await jeton({ grant_type: 'authorization_code', code: code2, redirect_uri: LOCAL, client_id: 'cli_essai', code_verifier: pkce().verifier })).status, 400, 'PKCE : un autre vérificateur est refusé');
+    const p3 = pkce();
+    const { code: code3 } = await obtenirCode({ demande: demandeValide(p3, { redirect_uri: LOCAL }), p: p3 });
+    const r = await jeton({ grant_type: 'authorization_code', code: code3, redirect_uri: LOCAL, client_id: 'cli_essai', code_verifier: p3.verifier });
+    assert.equal(r.status, 200, await r.clone().text());
+    const t = await r.json();
+    const c = await client(t.access_token);
+    const qui = JSON.parse((await c.callTool({ name: 'qui_suis_je', arguments: {} })).content[0].text);
+    assert.equal(qui.acteur, 'claude-ai-jerome-chevalier', 'pas de nouvel acteur : mêmes plafonds et même journal qu’une connexion claude.ai');
+    assert.equal(qui.profil, 'complet');
+    await c.close();
+    const claudeAi = await client((await ouvrirSession()).access_token);
+    const quiAi = JSON.parse((await claudeAi.callTool({ name: 'qui_suis_je', arguments: {} })).content[0].text);
+    assert.equal(quiAi.acteur, qui.acteur);
+    assert.equal(quiAi.profil, qui.profil);
+    assert.deepEqual([...quiAi.outils].sort(), [...qui.outils].sort(), 'exactement les mêmes outils qu’une connexion claude.ai du même compte');
+    await claudeAi.close();
+  });
+  test('CC6 un compte Google non autorisé reste refusé, même depuis Claude Code', async () => {
+    const r = await approuver({ ...demandeValide(pkce(), { redirect_uri: LOCAL }), decision: 'allow', id_token: 'ID-INCONNU' });
     assert.equal(r.status, 403);
     assert.equal((await documents('code_')).length, 0);
   });
@@ -267,8 +386,16 @@ describe('Page d’autorisation (GET /oauth/authorize)', () => {
     execFileSync(process.execPath, ['--check', join(dossier, 'page.mjs')]);
   });
   test('la configuration Firebase de la page est celle de l’appli (même projet, même domaine de connexion)', () => {
-    const appli = readFileSync(new URL('js/os/firebase-config.js', RACINE), 'utf8');
-    for (const [cle, valeur] of Object.entries(CONFIG_FIREBASE)) assert.ok(appli.includes(`${cle}: "${valeur}"`), cle);
+    // Chantier 0 : la page lit la configuration du site qui la sert (/__/firebase/init.json, même projet que l'appli) et force le domaine de connexion
+    // <projet>.web.app, comme js/os/firebase-config.js ; aucune clé ni aucun projet n'est écrit dans la page.
+    const html = pageAutorisation({ client_id: 'c', redirect_uri: CALLBACK, code_challenge: 'x'.repeat(43) });
+    assert.equal(ADRESSE_CONFIG_HEBERGEMENT, '/__/firebase/init.json');
+    assert.ok(html.includes(`fetch(${JSON.stringify(ADRESSE_CONFIG_HEBERGEMENT)}, { cache: 'no-store' })`));
+    assert.ok(html.includes("authDomain: config.projectId + '.web.app'"));
+    assert.doesNotMatch(html, /AIza|chevalier-ia-(os|app)|appId: "/);
+    const appli = readFileSync(new URL('js/os/firebase-init.js', RACINE), 'utf8'); // chantier 0, navigateur : l'appli lit aussi init.json
+    assert.match(appli, /export const ADRESSE_CONFIG_HEBERGEMENT = '\/__\/firebase\/init\.json';/);
+    assert.match(appli, /config\.authDomain = `\$\{projet\}\.web\.app`;/, 'l’appli de Jérôme se connecte bien sur <projet>.web.app');
   });
 });
 
@@ -513,11 +640,14 @@ describe('Journaux et secrets', () => {
 });
 
 describe('Cohérence avec le reste du dépôt', () => {
-  test('les comptes autorisés du serveur sont exactement ceux de compteAutorise() dans firestore.rules', () => {
+  test('les comptes autorisés du serveur sont exactement ceux de compteAutorise() dans firestore.rules', async () => {
+    // Chantier 0 : les deux lisent la fiche reglages_maison/maison (comptes_oauth_autorises côté serveur, comptes_autorises côté règles) ;
+    // la fiche de Jérôme donne aux deux la même liste qu'avant (FICHE_ESSAI, reprise de l'écran).
     const regles = readFileSync(new URL('firestore.rules', RACINE), 'utf8');
-    const bloc = /request\.auth\.token\.email in \[([\s\S]*?)\]/.exec(regles)[1];
-    const dansRegles = [...bloc.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
-    assert.deepEqual([...COMPTES_AUTORISES].sort(), dansRegles);
+    assert.match(regles, /request\.auth\.token\.email in reglagesMaison\(\)\.get\('comptes_autorises', \[\]\)/);
+    assert.equal(typeof COMPTES_AUTORISES, 'function');
+    assert.deepEqual([...(await COMPTES_AUTORISES())].sort(), [...FICHE_ESSAI.comptes_oauth_autorises].sort());
+    assert.deepEqual([...FICHE_ESSAI.comptes_oauth_autorises].sort(), [...FICHE_ESSAI.comptes_autorises].sort());
   });
   test('frein : au-delà de la limite de requêtes POST par minute et par instance, 429', async () => {
     const oauth = creerRouteurOauth({ donnees, verifierIdToken: async () => { throw new Error('non'); }, limitePostParMinute: 3 });
@@ -531,6 +661,67 @@ describe('Cohérence avec le reste du dépôt', () => {
       const statuts = [];
       for (let i = 0; i < 5; i++) statuts.push((await fetch(`http://127.0.0.1:${petit.address().port}/oauth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status);
       assert.deepEqual(statuts, [400, 400, 400, 429, 429]);
+    } finally { petit.close(); }
+  });
+});
+
+describe('M1 consentement : identifiant du connecteur et adresse de retour complète', () => {
+  test('M1 la page porte les deux lignes, remplies en texte (textContent) et coupées par le CSS ; les id existants restent', () => {
+    const html = pageAutorisation({ client_id: 'cli_essai', redirect_uri: CALLBACK, code_challenge: 'x'.repeat(43) });
+    for (const id of ['destination', 'compte', 'autoriser', 'refuser', 'changer', 'connecteur', 'adresse-retour']) assert.ok(html.includes(`id="${id}"`), id);
+    assert.ok(html.includes("$('connecteur').textContent = demande.client_id;"));
+    assert.ok(html.includes("$('adresse-retour').textContent = u.host + u.pathname;"));
+    assert.ok(html.includes('overflow-wrap:anywhere'));
+    assert.ok(!/innerHTML/.test(html));
+  });
+});
+
+describe('M5 renouvellement : mesure du client_id manquant (rien n’est refusé)', () => {
+  test('M5 avec client_id : « oauth_jeton_renouvele » ; sans client_id : renouvelé quand même, code « oauth_jeton_renouvele_sans_client »', async () => {
+    const t1 = await ouvrirSession();
+    lignesJournal = [];
+    const r1 = await jeton({ grant_type: 'refresh_token', refresh_token: t1.refresh_token, client_id: 'cli_essai' });
+    assert.equal(r1.status, 200);
+    const t2 = await r1.json();
+    assert.ok(lignesJournal.some((l) => l.code === 'oauth_jeton_renouvele'));
+    lignesJournal = [];
+    const r2 = await jeton({ grant_type: 'refresh_token', refresh_token: t2.refresh_token });
+    assert.equal(r2.status, 200);
+    assert.ok(lignesJournal.some((l) => l.code === 'oauth_jeton_renouvele_sans_client'));
+    assert.ok(!lignesJournal.some((l) => l.code === 'oauth_jeton_renouvele'));
+  });
+});
+
+describe('M2 freins par route et par appelant', () => {
+  async function serveurFrein(options) {
+    const oauth = creerRouteurOauth({ donnees, verifierIdToken: async () => { throw new Error('non'); }, ...options });
+    const petit = createServer((req, res) => {
+      req.on('data', () => {});
+      req.on('end', () => { req.body = {}; oauth.traiter(req, res); });
+    });
+    await new Promise((ok) => petit.listen(0, '127.0.0.1', ok));
+    const appeler = async (chemin, entetes = {}) => (await fetch(`http://127.0.0.1:${petit.address().port}${chemin}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...entetes }, body: '{}' })).status;
+    return { petit, appeler };
+  }
+  test('M2 « register » saturé (20 par minute) : « token » répond encore', async () => {
+    const { petit, appeler } = await serveurFrein({ limitePostParMinute: 100, horlogeLimite: () => 1_000_000 });
+    try {
+      const statuts = [];
+      for (let i = 0; i < 25; i++) statuts.push(await appeler('/oauth/register'));
+      assert.equal(statuts.filter((s) => s === 429).length, 5);
+      assert.equal(statuts.filter((s) => s === 400).length, 20);
+      assert.equal(await appeler('/oauth/token'), 400); // « type de demande non pris en charge », pas 429
+      assert.equal(await appeler('/oauth/approve', { Origin: 'https://attaquant.example' }), 403);
+    } finally { petit.close(); }
+  });
+  test('M2 plafond par appelant : un appelant qui dépasse 30 par minute est freiné, un autre appelant passe encore', async () => {
+    const { petit, appeler } = await serveurFrein({ limitePostParMinute: 60, horlogeLimite: () => 2_000_000 });
+    try {
+      const statuts = [];
+      for (let i = 0; i < 32; i++) statuts.push(await appeler('/oauth/token', { 'X-Forwarded-For': '203.0.113.7, 10.0.0.1' }));
+      assert.equal(statuts.slice(0, 30).every((s) => s === 400), true);
+      assert.deepEqual(statuts.slice(30), [429, 429]);
+      assert.equal(await appeler('/oauth/token', { 'X-Forwarded-For': '203.0.113.8' }), 400);
     } finally { petit.close(); }
   });
 });

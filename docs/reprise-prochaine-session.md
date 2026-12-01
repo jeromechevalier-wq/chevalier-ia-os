@@ -1,5 +1,732 @@
 # À faire au début de la prochaine session
 
+## Rapport du matin du 30/11/2026 (« GO NUIT » du 29/11 : Achats de l'espace pilote, Articles, Console, Devis 0.2.0)
+
+### Sujets de la nuit
+
+| Sujet | PR | État |
+|---|---|---|
+| Achats : IBAN suspect, les deux boutons et une confirmation | 819 | fusionnée seule |
+| Achats : le code d'un chantier n'est jamais modifiable (A40) | 825 | fusionnée seule |
+| Achats : la fiche fournisseur s'ouvre depuis la page Fournisseurs (A53) | 827 | fusionnée seule |
+| Achats : changer le chantier d'une facture déjà reliée (A32) | 828 | fusionnée seule |
+| Achats : écran Factures en vue table, partie 1 (A39) | 829 | fusionnée seule |
+| Achats : factures d'essai vertes (A41) | 830 | fusionnée seule |
+| Achats : saisir un IBAN à la main, créer un fournisseur avant sa première facture (A48, A49) | 831 | fusionnée seule |
+| Articles : « défaire le groupe » en un geste (A43 b) | 834 | fusionnée seule |
+| Dépôt public : nom du client d'essai retiré des textes (A27) | 836 | fusionnée seule |
+| Articles : une suggestion de l'IA ne bloque plus « Rapprocher ces 2 articles » (A58) | 841 | fusionnée seule |
+| Console : e-mail à Jérôme quand un espace devient injoignable (A61) | 842 | fusionnée seule |
+| Devis 0.2.0 : le prix de vente suit le réglage de marge (A50-E1) | 843 | fusionnée seule |
+| Console : alerte si aucun relevé depuis 3 h (A68) | 844 | fusionnée seule |
+| Tests de nuit : la Console vérifie le dessin étroit en format téléphone | 845 | fusionnée seule |
+| Tests : nom du client d'essai vérifié par empreinte (A69) | 848 | fusionnée seule |
+| Tests : Q2 du bouton jaune stable en téléphone (A72) | 854 | fusionnée seule |
+| Filtres enregistrés (A39b) | 837 | ouverte, attend la relecture Fable |
+| Articles : refuser une suggestion rend l'article libre (A57) | 846 | ouverte, attend la relecture Fable |
+| Articles : `valider_rapprochement` ne ment plus et ne casse plus un groupe (A59 + A60) | 849 | ouverte, attend la relecture Fable |
+| Achats : IBAN saisi, trois durcissements anti-fraude (A71) | 850 | ouverte, attend la relecture Fable |
+| Achats : changer le chantier refuse un ancien chantier périmé (A66) | 851 | ouverte, attend la relecture Fable |
+| Achats : vue table sur Fournisseurs, Chantiers et Articles (A39, partie 2) | 852 | ouverte, attend la relecture Fable **et ton oui** (elle change des écrans de ton interface) |
+| Achats : verrou par IBAN contre deux enregistrements simultanés (A65) | 853 | ouverte, attend la relecture Fable |
+| Fournisseurs : la fiche a sa propre adresse, le retour revient à la liste (A67) | 855 | ouverte, attend la relecture Fable (passée en Fable : elle change la navigation et les adresses) |
+| Devis 0.1 sur la base SQL par un adaptateur (A50) | 847 | brouillon : attend ton choix (module `devisbase` côté serveur, ou les écrans 0.1 sous `devisbase`) |
+
+Budget Fable à 99 % : les relectures reprennent après le 4/12. Les PR 804 et 806 ne sont pas dans ce tableau : elles ne doivent pas être fusionnées.
+
+### Migrations de la base
+
+- **Installées dans l'espace pilote** : 020, puis 024 à 029 (nuit du 29 au 30/11).
+- **En attente, installées nulle part**, dans cet ordre :
+
+| Migration | PR | À installer après |
+|---|---|---|
+| 030 (A57) | 846 | (premier de la file) |
+| 031 | 849 | 029 et 030 |
+| 032 | 853 | 024 |
+| 033 | 850 | 028 |
+| 034 | 851 | 033 ; **en même temps** que le nouveau code de la porte et de l'écran de la PR 851 |
+
+### Tests de la nuit
+
+- `tester.js` vert dans les 3 modes après chaque fusion qui portait une migration. Après la 828 : 29 migrations.
+
+### Ce qui n'a pas pu être vérifié
+
+- 030 à 034 : essayées seulement sur une base locale jetable.
+- Aucun écran essayé avec de vraies données.
+- Le script d'alerte (A61/A68) n'a pas encore été lancé chez Google avec `--oui`.
+
+### Leçon de la nuit
+
+Le test 34 de la base (PR 853) s'est bloqué lui-même : il tenait le verrou d'un IBAN en attendant une 2e connexion, qui voulait le même verrou. À cause de la boucle d'attente commune, tous les tests du Mac ont attendu 30 minutes derrière lui. Débloqué en annulant la requête, puis corrigé avec `lock_timeout` et `statement_timeout`. Leçon ajoutée dans `docs/lecons-des-nuits.md`.
+
+## Rapport du matin du 29/11/2026 (« GO NUIT » du 28/11 : Devis 0.2.0, Console, Achats de la maison d'essai)
+
+### ⏳ À toi (Jérôme)
+
+1. **7b (chantiers → projets)** : à faire avec toi, pas la nuit. Il faut d'abord mettre à jour les workflows n8n de la maison d'essai (injoignables par Claude cette nuit). Entre la fusion de la 7b et l'installation de sa migration, la maison d'essai ne marche plus : tout enchaîner dans la même séance, en prévenant avant. Ta confirmation directe est aussi attendue pour écrire dans `CLAUDE.md` les décisions A19 (noms génériques), A20 (grand socle commun) et A22 (kanban).
+2. **Secrets de la PR 799** (robot de la démo du devis vocal, en brouillon) : `SMTP_ROBOT`, `RECAP_DESTINATAIRE`, `OS_DEMO_VOCAL_COMPTE`, `OS_DEMO_VOCAL_PROJET` (et `OS_DEMO_VOCAL_LIENS`, facultatif), les variables `ROBOT_WIF_FOURNISSEUR` et `OS_DEMO_VOCAL_PAGE`, le secret Google `OS_DEMO_VOCAL_N8N_WEBHOOK`, le compte de service et la fédération. Claude peut les créer par commande depuis le Mac avec ton oui. À faire avant le premier passage du 01/12 ; d'ici là, la tâche du Mac reste active.
+3. **Secrets de la PR 806** (clé n8n au nom de l'espace) : créer les secrets `OS_` et `IMMEUBLE_` (et un par maison) avec la commande de `docs/porte-cles.md` §7 bis, ou dire oui pour que Claude les crée ; écrire le champ `espace` avec `scripts/maison-espace.js` ; puis fusionner et déployer l'immeuble.
+4. **PR 804 (A9, verrou `console_active`)** : aucun outil MCP n'écrit ce réglage. Il faut une commande (une seule fois, sur le Mac) qui écrit `console_active: true` dans la fiche des réglages de TON CRM, et rien d'autre. Elle doit passer AVANT la fusion de la PR, sinon ta Console disparaît. Ton oui pour la commande, puis la fusion.
+5. **n8n de la maison d'essai, workflow « actions métier »** : désactiver (sans supprimer) les branches « archiver » et « desarchiver », après avoir vérifié qu'aucune exécution récente ne les utilise. L'écran et l'assistant passent maintenant par la porte `/action/archiver_facture`. L'ancien appel reste ouvert ; une PR à part le fermera.
+6. **Les 2 questions de A4 (robots hors du Mac)** : (1) le robot GitHub fait un contrôle réduit, sans navigateur (Fable a écarté l'essai « en vrai », trop proche d'un contournement de l'anti-robot) : est-ce suffisant, ou faut-il aller plus loin ? (2) l'IA de l'audit mensuel payée par ton abonnement (un geste : `claude setup-token`) : d'accord ? Choix pris par défaut, à confirmer en même temps : préfixe `OS_` des secrets de la démo, plus de suivi dans le Drive (les e-mails font foi), deux e-mails le 1er du mois.
+7. **Mots à vérifier** (M1 à M9, Devis 0.2.0) : « Marge » ou « Marge (%) », « Article désactivé » ou « « X » désactivée », aide de « Recharger la fiche », « Article réactivé », textes gris des champs Famille et adresse, premier choix de TVA, recherche de famille sans résultat, titre « Désactiver cet article ? ». Captures et propositions dans les notes de la session de nuit. Aussi les mots proposés dans les PR 792, 793, 794, 795 et 796 (listes dans leurs descriptions).
+8. **Questions de la PR 808 (écrans IBAN)** : (1) un fournisseur à deux IBAN montre l'IBAN vérifié à côté de la pastille rouge de l'autre : montrer l'IBAN à risque, ou écrire « 1 autre IBAN suspect » ? (2) un « Ancien IBAN » n'a aucun bouton pour être vérifié de nouveau : en ajouter un ? (3) export : deux lignes d'un même fournisseur ne se distinguent pas : ajouter l'IBAN masqué ?
+9. **Questions de la PR 809 (fiches modifiables)** : (1) un fournisseur sans SIREN reste coincé (ni SIREN, ni SIRET d'agence possibles à l'écran) : voulu pour l'instant, ou un geste « renseigner le SIREN » plus tard ? (2) renommer un fournisseur sans SIREN fera créer une deuxième fiche à la prochaine facture qui porte l'ancien nom : prévenir dans la fenêtre, ou interdire ce renommage ? (3) le crayon à côté de chaque agence (fenêtre nom, ville, SIRET s'il est vide) et le bouton « + Agence » : te conviennent-ils ?
+10. **Essayer à l'écran « L'IBAN est faux » sur un IBAN déjà vérifié** dans la maison d'essai (pas encore essayé en vrai). Attention : un IBAN déclaré faux le reste pour toujours. Essayer aussi « L'IBAN est exact » sur un fournisseur.
+11. **Archiver puis désarchiver une facture à l'écran** dans la maison d'essai (porte de la PR 800, pas encore essayée sur une vraie facture). Les anciens archivages signés « n8n » restent tels quels.
+12. **Registre privé de la Console (PR 798)** : depuis la fusion, plus aucune création de client n'est possible tant que la nouvelle forme du registre n'est pas écrite (5 étapes hors dépôt, sur tes données : avec ton accord).
+13. **Script de l'alerte « écriture refusée » (PR 805)** : ton accord pour le lancer sur la maison d'essai (d'abord l'essai à blanc, puis `--oui` seulement s'il dit « canal déjà en place » et « politique : à renommer »).
+14. **Migration 020 (clés métier)** : avant de réactiver n8n, relire les workflows de la maison d'essai (aucun ne doit modifier un SIRET ni un article du fournisseur). 28 articles du fournisseur ont une référence vide et 4 une unité vide : ils restent figés vides.
+15. **Questions de la PR 807** : (1) un article du fournisseur mal lu (désignation, unité) ne se corrige plus du tout, comme déjà un SIREN mal lu : d'accord ? (2) un SIRET mal lu = désactiver l'agence et en créer une bonne : d'accord ? (3) l'écran Achats change chez toi aussi (cadenas, ligne SIRET par agence).
+16. **Question de la PR 803** : un IBAN « à vérifier » mais identique à celui des factures déjà acceptées reste vert sur la facture alors que la pastille Fournisseurs est orange : est-ce bon ? Et les couleurs IBAN de la PR 784 : un IBAN retiré pour fraude redevient orange dès qu'un autre IBAN du fournisseur est confirmé ensuite (choix de nuit) : à trancher.
+17. **Devis 0.2.0** : un coup d'œil à l'écran Catalogue de vente de la maison d'essai (pas encore regardé en vrai) ; décisions à confirmer : outils d'écriture des familles retirés (9 outils MCP au lieu de 12, PR 792) ; l'assistant pose et retire les liens de prix, et peut recopier le prix réel dans la fiche si la personne le demande (PR 795).
+18. **Point de sécurité sur le Mac, hors dépôt** (vu par Fable) : à regarder ensemble, détail dans le rapport de la session.
+19. **Tests au format téléphone** : AR8 et AR11 sont rouges sur `main` (avant la PR 801) : « Tests de nuit » sera rouge ; une petite PR à part.
+20. **Village** (A11) : veux-tu l'éteindre ? Réglages > Mon espace (rien d'urgent).
+
+### Sujets de la nuit
+
+| Sujet | PR | État |
+|---|---|---|
+| Devis 0.2.0, PR 5-1 : migration 016 (lien article ↔ prix d'achat réels) | 789 | fusionnée seule ; 016 installée à la maison d'essai |
+| Devis 0.2.0, PR 3b-1 : familles d'articles | 790 | fusionnée seule |
+| Devis 0.2.0, PR 3b-2 : fiche article | 791 | fusionnée seule |
+| Devis 0.2.0, PR 4 : outils MCP du catalogue de vente | 792 | fusionnée seule |
+| Devis 0.2.0, PR 5-2 : prix d'achat réels et alerte de hausse | 793 | fusionnée seule |
+| Devis 0.2.0, PR 3c-2 : ouvrages et composants (enregistrement à chaque geste, validé par Jérôme) | 794 | fusionnée seule |
+| Devis 0.2.0, PR 5-3 : outils MCP des liens de prix | 795 | fusionnée seule |
+| Devis 0.2.0, PR 6 : migration 017 des devis | 796 | fusionnée seule ; 017 installée à la maison d'essai |
+| Devis 0.2.0, PR 7a : noms génériques, article composé (migration 018) | 797 | fusionnée seule ; 018 installée à la maison d'essai |
+| Devis 0.2.0, PR 7b : chantiers → projets | — | sautée : workflows n8n de la maison d'essai injoignables, à faire avec Jérôme |
+| Console : liste unique des espaces (registre) | 798 | fusionnée seule |
+| Robot de la démo du devis vocal sur GitHub (A4-A) | 799 | à fusionner par Jérôme (brouillon, secrets manquants) |
+| Achats : archivage par la porte, e-mail de la personne et par où (A6) | 800 | fusionnée seule |
+| Console : version de chaque module (A8) | 801 | fusionnée seule |
+| Console : onglet Conformité | 802 | fusionnée seule |
+| Achats A15-1 : IBAN faux, base et porte (migration 019) | 803 | fusionnée seule ; 019 installée à la maison d'essai |
+| Console : verrou `console_active` (A9) | 804 | à fusionner par Jérôme (après la commande du réglage) |
+| Alerte « écriture refusée », partie A : script | 805 | fusionnée seule (script pas encore lancé) |
+| Clé n8n au nom de l'espace | 806 | à fusionner par Jérôme (après les secrets) |
+| Achats A17 : clés métier sous cadenas (migration 020) | 807 | fusionnée seule ; 020 installée à la maison d'essai |
+| Achats A15-2 : écrans IBAN | 808 | fusionnée seule |
+| Achats A18 : volet Fournisseurs / Articles, fiches modifiables (migration 021) | 809 | fusionnée seule ; 021 : installation lancée à 4 h 35, voir le rapport de la session |
+| Robot mensuel de conformité, audit mensuel du code (A4-B), alerte partie B | — | sautés : attendent la PR 799 et ses secrets (liste d'arrêt) |
+| Fin de nuit : version 2.61.0, rapport du matin, wiki | cette PR | docs et version (relecture Fable non requise) |
+
+**Migrations installées à la maison d'essai** : 016 à 020 (chacune avec sauvegarde avant, essai en rollback et contrôles de Fable) ; 021 : installation lancée à 4 h 35, voir le rapport de la session. La maison d'essai a été remise en ligne après chaque fusion qui la concernait.
+
+**Non vérifié avec le vrai système** :
+- Les workflows n8n de la maison d'essai : injoignables par le MCP de Claude toute la nuit ; les valeurs qu'ils envoient n'ont pas été relues, et n8n n'a pas été arrêté pendant les migrations.
+- À l'écran, dans la maison d'essai : le Catalogue de vente, l'archivage d'une vraie facture par la porte, « L'IBAN est faux » sur un IBAN vérifié, les écrans IBAN et les fiches modifiables (PR 808 et 809 : seulement le faux réseau des tests).
+- Les droits réels du compte du serveur MCP dans la base (PR 792 : lecture de la porte, signal de rafraîchissement, `pg_trgm`, `par_ou` de la première vraie écriture).
+- La fédération d'identité Google et les secrets du robot de la PR 799 (ils n'existent pas encore).
+- Les scripts de test des migrations ne tournent pas sur GitHub : la coche « Tests » ne couvre pas les migrations.
+- `npm run test:module devis` seul échoue sur 5 tests de `devis-mcp.test.js` (ordre des fichiers sur un émulateur vide), aussi sur `main` : à mettre dans `.github/A-FAIRE.md`.
+- À corriger dans une prochaine PR de docs : `outils/base/REGLES.md` et `.github/A-FAIRE.md` disent encore que 014 et 015 ne sont pas installées (elles le sont).
+
+## Nuit du 28/11/2026
+
+| Sujet | PR | État |
+|---|---|---|
+| Facture d'essai en PDF (`scripts/facture-essai.js`) | 764 | fusionnée |
+| Console : versions des bâtiments (tampon horaire et bloc « Versions »), PR 1 | 765 | fusionnée |
+| Base Maison Exemple : rejouer 010 après 013 garde les listes fermées (migrations 010 et 013) | 766 | fusionnée |
+| Claude Code sur le Mac par la connexion Google, pour tous les espaces | 767 | fusionnée (relue par Fable, remarques mineures plus bas) |
+| Le nom et le logo de l'espace, en haut à gauche, ramènent à l'accueil | 768 | fusionnée |
+| Mon accueil : « Pièces d'or et boutique » grisé tant que l'accueil est classique, règle « option sans effet » | 769 | fusionnée |
+| Déploiement plateforme clients : réparer le fichier du workflow (GitHub ne le lisait plus, un deux-points dans une ligne `run`) | 770 | fusionnée (test de lecture des workflows à ajouter : `.github/A-FAIRE.md`, A15) |
+| Console phase 2, PR 2 : registre privé des bâtiments, relevé horaire, vrais noms et détail au clic | 771 | fusionnée |
+| Accueil : menu classique par défaut (village éteint tant que la personne ne l'allume pas) | 772 | fusionnée |
+| Console : finitions après la relecture Fable de la PR 771 | 773 | fusionnée |
+| Docs du 28/11 (alerte e-mail de la base, règle 14 changée, facture d'essai, note MCP), version 2.60.0, wiki | cette PR | docs et version (relecture Fable non requise) |
+
+Aussi le 28/11 : la règle « un robot ne valide jamais une facture » est **abandonnée** (décision de Jérôme) ; ce qui vient de n8n est signé `n8n` (règle 14 de `outils/base/REGLES.md`). Une alerte e-mail prévient quand la base refuse une écriture (procédure : `docs/etude-une-maison-par-client.md`, 4.4).
+
+**À faire le matin** :
+1. Essai complet de Maison Exemple par le serveur MCP, après la connexion Google de Jérôme dans Claude Code (`docs/branchement-mcp.md`, section 4).
+2. Verrou `console_active` : c'est une donnée de Jérôme, à poser avec son accord.
+3. Remarques mineures de Fable sur la PR 767 : champ `local` inutilisé dans `functions/src/clients/config.js` ; test du port différent côté clients ; test de l'enregistrement automatique (DCR) avec une liste mixte d'adresses ; textes « Reviens dans Claude » ; frein par appelant absent du routeur des clients.
+
+## Rapport du matin du 28/11/2026 (« go nuit » du 27/11, deuxième partie) : la base de Maison Exemple et l'appli Factures
+
+| Sujet | PR | État |
+|---|---|---|
+| Base 1a : listes fermées, nettoyage des données de test, surveillant | 754 | fusionnée seule |
+| Base 1b : cadenas des reflets, « par où » posé par la base et la porte | 755 | fusionnée seule |
+| Base 1c : mode d'emploi rangé dans la base | 757 | fusionnée seule |
+| Factures 2a : texte long sur 2 lignes puis « … », texte entier dans la fiche, règle dans `docs/consignes-ui.md` | 758 | fusionnée seule |
+| Factures 2b : « + » et cadenas lus dans le mode d'emploi, l'assistant MCP lit le même | 759 | fusionnée seule (coche « Tests » verte) |
+| Rapport du matin, version 2.59.0, wiki régénéré | cette PR | docs et version (relecture Fable non requise) |
+
+**Les règles de la base du 27/11** : la liste finale des 25 règles, et comment la base tient chacune (tenue, préparée ou à faire), est dans `outils/base/REGLES.md` (mise à jour par la PR 754, puis 755 et 757). Elle n'est pas recopiée ici : c'est ce fichier qui fait foi.
+
+**Ce qui reste à faire avec Jérôme** :
+1. Migrations 009 à 013 sur la vraie base de Maison Exemple : installées le 28/11/2026 au matin.
+2. Brancher `outils/base/a-activer/003` (« qui » pris dans l'identité vérifiée), après avoir adapté les workflows n8n. (`002`, « le robot ne décide pas », est abandonné : décision de Jérôme du 28/11/2026, voir la règle 14 de `outils/base/REGLES.md`.)
+3. Cadenasser `valide_le` et `valide_par` des rapprochements, et `refuse_le` et `refuse_par` des suggestions refusées.
+4. Le « par où » ne dit encore que « assistant » ou « n8n », sans le nom exact de l'assistant ou du workflow.
+5. « + Chantier » dans le volet : fait (PR 778, 28/11/2026 ; formulaire « Nouveau chantier », action `creer_chantier`), en ligne chez Maison Exemple le 28/11/2026.
+6. Le mode d'emploi des factures n'est pas encore donné à l'assistant (seulement chantiers, agences, fournisseurs).
+7. La maison de Jérôme reste sur son ancienne base Supabase : son déménagement vers le nouveau modèle se fera dans un second temps (décision de Jérôme).
+8. Le test `achatsfactures-pile` P1 a échoué une fois puis est passé : instable, à surveiller.
+9. La PR 757 n'a pas eu de deuxième relecture Fable après ses dernières corrections.
+
+**Décisions prises seul** (reprises des descriptions des PR) :
+- PR 754 :
+  - Numérotation : la liste 1 à 25 fait foi ; les 12 anciennes règles gardent leur numéro (sauf la 3 et la 6, qui changent de sens).
+  - « Dernière information gagne » est codée dans cette PR ; les autres comportements nouveaux (règles 16, 17, 18, 21, 22 SIREN/SIRET, tampon unique avec motif) sont écrits « à faire » dans `REGLES.md`.
+  - Journal réécrit une fois, sur la base de test seulement (accord de Jérôme), tout est tracé.
+  - Listes fermées tenues par des fonctions fixes dans les contrôles, pas par une table de référence.
+  - Colonne `par_ou` ajoutée à toutes les tables (remplie par la base dans la PR 755).
+  - Une suggestion de l'IA est un geste du robot : `qui = n8n`.
+- PR 755 :
+  - `a-activer/001` branché dans la migration 012 (le fichier reste, vide).
+  - Tests 06 et 07 joués sous le rôle du robot (comme Maison Exemple aujourd'hui).
+  - Nom de l'assistant inconnu de façon sûre côté serveur : `par_ou` vaut `assistant` tout court ; pour n8n, ni workflow ni numéro d'exécution.
+  - « n8n au nom de la personne du ticket » : seulement décrit dans `REGLES.md`, pas fait dans la porte.
+  - Source `relecture` ajoutée à la liste fermée (elle manquait depuis la PR 754).
+- PR 757 :
+  - Catégorie `recopie` ajoutée (les relevés n8n ne sont pas « lus sur la facture »).
+  - Deux valeurs de « modifiable » en plus : `apres_decision` (archiver une facture) et `tant_que_vide` (le SIREN d'une entreprise).
+  - Verrou ajouté : l'identifiant d'une ligne ne change plus.
+- PR 758 :
+  - Wiki non régénéré dans la PR (fait dans cette PR, la dernière de la nuit).
+  - Champ sur plusieurs lignes en modification, de hauteur fixe (il défile à l'intérieur).
+  - Infobulle sur toute la ligne, même quand le texte n'est pas coupé.
+- PR 759 :
+  - L'écran n'ouvre jamais un champ qu'il ne sait pas écrire : le mode d'emploi peut fermer un champ ou retirer un « + », pas en ajouter.
+  - `avant_decision` et `apres_decision` traités comme fermés dans le volet ; `tant_que_vide` ouvert tant que la valeur est vide.
+  - Le mode d'emploi des factures n'est pas encore rendu à l'assistant.
+  - Le mode d'emploi est lu une fois, à la création du volet, sans redessin pendant une saisie.
+
+**Non vérifié avec le vrai système** :
+- La vraie base de Maison Exemple : pendant la nuit, aucune migration n'y était appliquée, tout a été essayé sur une base de test (migrations 009 à 013 installées depuis, le 28/11/2026 au matin).
+- Les vrais workflows n8n (les valeurs qu'ils envoient n'ont pas été relues).
+- La maison de Jérôme (toujours sur Supabase).
+
+## Rapport du matin du 28/11/2026 (nuit 5, « go nuit » du 27/11) : l'accueil en village
+
+Accords écrits de Jérôme avant la nuit : fusionner seul les PR du village qui touchent les règles de la plateforme clients (y compris l'or et 3c-bis), coder l'or cette nuit, allumer le village dans l'espace de Jérôme.
+
+| Sujet | PR | État |
+|---|---|---|
+| Dessins du jeu (enclos, champ en 4 étapes, décorations) | 726 | fusionnée |
+| Roue dentée de l'accueil, Mairie (réglages) et Console en bâtiments | 727 | fusionnée |
+| Chacun range son village : damier 8 × 8, glisser-déposer, double clic (appui long au téléphone) = réglages | 731 | fusionnée, relue par Fable |
+| Règles du village par utilisateur chez les clients (3a-bis) | 735 | fusionnée seule (accord de Jérôme), relue deux fois par Fable |
+| Maison « lien » vers un autre site (nouvel onglet) | 738 | fusionnée, relue par Fable |
+| Pièces d'or gagnées en travaillant (facture validée 10, payée 20, devis signé 50), par le serveur | 740 | fusionnée seule (accord), relue deux fois par Fable |
+| Petites maisons « vue filtrée » + adresse d'un chantier | 743 | fusionnée, relue par Fable |
+| Boutique : décorations (20) et parcelles (500), achat par le serveur | 748 | fusionnée seule (accord), relue par Fable |
+| Petites maisons automatiques des projets, cacher une petite maison, 12 au plus par grande maison | 751 | fusionnée seule (accord), relue par Fable (brief et code) |
+| Champs (100) et enclos à cochons (200), récolte d'or (action `ramasser` du serveur) | 752 | fusionnée, relue deux fois par Fable (3 points importants corrigés) ; règles inchangées |
+| Console : schéma d'architecture figé dans Vue d'ensemble, décisions dans `docs/console.md` (§10), version 2.58.0, wiki | 753 | fusionnée, relue par Fable (brief et code) |
+| Damier de départ 12 × 12 (demande de Jérôme dans la soirée), 6 parcelles au plus, places d'office au centre, maisons rangées non déplacées | 756 | fusionnée, relue par Fable (brief et code) |
+| Mon accueil : interrupteurs par personne « Accueil en village » et « Pièces d'or et boutique », or compté en silence (demande de Jérôme dans la soirée) | 760 | fusionnée, relue deux fois par Fable ; règles du CRM publiées |
+| Suite du rapport du matin | cette PR | docs |
+
+**État GitHub** : « Tests de nuit » verts sur `main` après les PR 751, 752, 753 et 756. Un passage a été lancé après la PR 760 : à relire.
+
+**Demandes de la soirée (Jérôme réveillé)** :
+- Audrey : un chef d'entreprise peut trouver le jeu enfantin. D'où les interrupteurs de la PR 760 : jeu éteint d'office chez les clients, allumé chez Jérôme. L'or se compte quand même, en silence.
+- Damier « 2 fois plus de cases » : choix 12 × 12 (PR 756). Sur ordinateur, les maisons sont environ 1/3 plus petites et les noms agrandis ; au téléphone, tout garde sa taille et le village glisse au doigt.
+
+**Mise en ligne** :
+- Chez Jérôme : automatique à chaque fusion (site et fonctions) ; règles du CRM publiées après chaque PR qui les changeait.
+- Maison Exemple : republié par sa session pendant la nuit. Après la PR 752, la fonction `villageOr` (nouvelle action `ramasser`) doit être republiée : la session Maison Exemple est prévenue.
+- **Plateforme clients (CRM d'Ingrid) : pas déployée** (c'est toi qui la lances). Tant qu'elle ne l'est pas, le village des clients n'a ni l'or, ni la boutique, ni la récolte.
+
+**Décisions prises seul** :
+- Enclos : 5 pièces par jour, réserve de 20 au plus (la question n'a pas été posée la nuit).
+- Récolte possible au clavier (Tab puis Entrée ou Espace).
+- Bulle d'une petite maison au téléphone : une ligne d'aide au lieu d'un bouton.
+- Au plus 50 petites maisons cachées par personne ; les petites maisons automatiques des projets suivent l'ordre des projets actifs ; une petite maison cachée dont le projet a disparu reste listée dans « Petites maisons cachées ».
+- Damier 12 × 12 : un portefeuille à 7 ou 8 parcelles est ramené à 6, sans remboursement (le terrain ne rétrécit pas) ; de 10 à 12 maisons, les places d'office vont jusqu'au bord.
+- Interrupteurs : réglage propre à chaque personne ; un compte en lecture seule peut régler les siens ; jeu éteint = les objets achetés restent en base et leurs cases restent prises (message si on y lâche une maison) ; changer un interrupteur recharge la page ; dernier réglage gardé sur l'appareil si la base répond lentement.
+- Plateforme `#/espace/<client>` (CRM d'Ingrid) : ni village, ni or, ni interrupteurs (ligne A13 de `.github/A-FAIRE.md`).
+- Schéma de la Console générique : ni hébergeur, ni identifiant de projet, ni nom de client (le dépôt est public, garde-fou 5 de `docs/console.md`). « Maison client 1 » et « Appartement 1, 2, 3 » remplacent les vrais noms. Les maquettes d'origine avec les vrais noms sont gardées en privé sur ton Mac, hors du dépôt.
+
+**Ce qui reste à Jérôme** :
+1. Lancer le déploiement de la plateforme clients quand tu veux que tes clients aient le village complet.
+2. Essayer le village chez toi (liste de tests donnée dans la discussion).
+3. Console, étape B : les vrais noms et les vraies informations de chaque bâtiment, lus par le serveur, visibles par toi seul (à décider quand tu veux).
+
+**Non vérifié** :
+- Tout a été testé avec les émulateurs, pas avec la vraie base ; pas sur un vrai téléphone.
+- La pousse sur plusieurs jours (le temps a été simulé dans les tests).
+- Limites connues de la PR 752 : Échap pendant un glisser puis bouton relâché tard peut récolter ; une horloge d'ordinateur décalée peut afficher « prêt » à tort.
+- Tablette de 600 à 767 px : le village y paraît très gros (environ 4 maisons visibles à la fois).
+- `devis-mcp.test.js` échouait en local (avant la PR 760) ; vert sur GitHub.
+- Test instable à surveiller : `mairie 1.7` (403 parfois en local, vert sur GitHub) ; `village-or 7.7a` (10 récoltes en même temps).
+
+## Rapport du matin du 27/11/2026 (nuit 4) : appli Factures, sauvegarde .zip, photos de connexion, applications dans la coque
+
+| Sujet | PR | État |
+|---|---|---|
+| Factures d'achat : valider à la suite (vue pile) | 716 | fusionnée, relue par Fable (5 corrections appliquées) |
+| Achats : une sauvegarde complète en .zip | 717 | fusionnée, relue par Fable (petits restes faits dans cette PR) |
+| Page de connexion d'une maison : photos du métier du client, rangées hors dépôt, script de copie avant déploiement | 720 | fusionnée, relue par Fable (8 corrections appliquées) |
+| Factures : un PDF déjà ajouté donne un message clair (date et lien) | 721 | fusionnée, relue par Fable (corrections appliquées) ; changement n8n **non appliqué** (voir plus bas) |
+| Zip : retirer le mot « répertoire » d'un commentaire (coche rouge du test des consignes) | 722 | fusionnée |
+| Application Factures (maquette v3) : en-tête maison › Factures, volet, fiches, plein écran, animations | 724 | fusionnée, relue deux fois par Fable (11 défauts puis 1 bloquant et 3 mineurs corrigés) |
+| Test defauts-espaces D3/D4 : attendre que le réglage soit écrit | 729 | fusionnée |
+| Applications dans la coque : un bâtiment = une application, Modules actifs et Mon espace (nom et logo) d'une maison | 730 | fusionnée, relue par Fable (corrections mineures, aucune faille) |
+| Restes de la PR 717 (bloc replié ouvert avant d'y descendre, test d'un nom accentué dans le zip), version 2.57.0, wiki, ce rapport | cette PR | docs et version |
+
+**État GitHub** : « Tests de nuit » ont été rouges deux fois pour de vraies raisons (le mot « répertoire », réparé par la PR 722 ; un test D3 trop pressé, réparé par la PR 729) et une fois à cause de la machine de GitHub (installation du navigateur refusée, relancée). Le dernier passage terminé est **vert**. Un nouveau passage, lancé après les fusions des PR 729 et 730, tournait encore à l'écriture de ce rapport : à relire.
+
+**Mise en ligne** :
+- Maison Exemple republié au dernier commit de `main` (après la PR 730) : règles, fonctions et site ; les 3 photos de connexion sont en ligne, puis retirées de la copie de déploiement.
+- Règles Firestore du CRM de Jérôme publiées (workflow « Publier les règles (CRM de Jérôme) », réussi).
+
+**Décisions prises seul** :
+- PR 730 : le nom et le logo de la maison (« Mon espace ») sont réservés au titulaire ; les comptes du client ne peuvent pas les changer (question 3 plus bas).
+- PR 724 : la fiche fournisseur n'a plus de bouton « Modifier » (rien n'y est modifiable) ; il est remplacé par « Signaler un changement d'IBAN ».
+- PR 721 : plus de règle d'horloge (15 minutes) pour repérer un doublon ; une facture est un doublon seulement si la fiche est déjà décidée ou archivée ; une fiche « à valider » relue est un succès (« déjà connue, lecture mise à jour »).
+- PR 720 : le garde-fou contre les photos d'une autre maison est un script lancé avant le déploiement, pas un `predeploy` dans `firebase.json` (fichier de la liste d'arrêt ; question 2 plus bas).
+
+**Ce qui reste à Jérôme** :
+1. Appliquer le changement n8n du workflow d'ajout de facture décrit dans la PR 721 : la condition devient « statut différent de `a_valider` » seulement, avec les 4 vérifications prévues avant. Les exécutions de ce workflow ne sont pas lisibles par l'outil n8n de Claude : à faire ensemble, ou en ouvrant l'accès MCP de ce workflow.
+2. Donner (ou non) ton accord pour un `predeploy` dans `firebase.json` qui bloque le déploiement si des photos d'une autre maison sont présentes.
+3. Ouvrir le changement du nom et du logo aux comptes du client, avec une ligne au journal, ou les garder au titulaire seul.
+4. Essayer en vrai dans Maison Exemple : l'appli Factures, Mon espace (nom et logo), Modules actifs, les photos de la page de connexion, le message d'un PDF ajouté en double.
+5. La PR 731 (village en damier, autre session) touche aussi `firestore.rules` : après sa fusion, republier les règles de Maison Exemple.
+
+**Non vérifié** :
+- Tout a été testé avec les émulateurs et un faux réseau, pas avec la vraie base.
+- Les exécutions n8n ne sont pas lisibles par l'outil.
+- Tests instables vus pendant la nuit (passés au 2e essai) : E1/F1 des factures d'achat au démarrage de l'émulateur, defauts-espaces D4/D5, erreurs 400 de l'émulateur quand la machine est chargée.
+- PR 716 : le contour de focus est invisible sur le bouton de fin quand le focus est posé par le code.
+- PR 720 : l'en-tête de cache réel de l'hébergement et une vraie photo de téléphone avec vidéo.
+
+## Rapport du matin du 27/11/2026 (nuit 3, « GO NUIT » du 26/11 vers 21 h) : les achats d'une maison par l'assistant IA
+
+Accords écrits de Jérôme avant la nuit : outils Achats pour l'assistant, republier la maison d'essai sans redemander, continuer sans Fable si le budget manque, supprimer la règle « même code chez Jérôme et chez les clients », cacher les pages techniques aux clients, jeton d'essai du serveur MCP.
+
+| Sujet | PR | État |
+|---|---|---|
+| Pages techniques cachées aux comptes clients d'une maison (Modules actifs, Déploiement, Mes tests, Connexion à la base, Journal) ; le titulaire les voit toujours | 712 | fusionnée seule, relue par Fable (1 correction appliquée) |
+| Serveur MCP : les Achats d'une maison par l'assistant (lister, lire, valider, refuser, archiver, choisir le chantier, ajouter une facture PDF) | 713 | fusionnée seule, relue par Fable (OK, 3 remarques mineures, voir plus bas) |
+| Droits Google du compte du serveur MCP de la maison d'essai (accès à Cloud SQL, lecture du secret de la porte) | aucune | fait, hors dépôt (décision prise seul) |
+| Maison d'essai republiée (fonctions et site) au commit de la PR 713 | aucune | faite |
+| Essai réel de l'assistant | aucune | en partie, voir plus bas |
+| Accueil « village 3D » (bonus demandé « si tout le reste est fini ») | aucune | non fait cette nuit, noté dans `.github/A-FAIRE.md` (A8) |
+| Suppression de la règle « même code » dans `CLAUDE.md`, liste A-FAIRE, `docs/modules-achats.md`, version 2.56.0, wiki, ce rapport | cette PR | docs et version |
+
+**Décisions prises seul** :
+- PR 712 :
+  - une section de Réglages cachée, tapée à la main, renvoie vers « Mon espace » ;
+  - une liste `comptes_jerome_seul` vide cache tout (personne n'est titulaire) ;
+  - les sections Rendez-vous (connexion SMS ClickSend, solde) restent visibles des clients : **à trancher par Jérôme** (A10).
+- PR 713 : le compte du serveur MCP de la maison a reçu l'accès à Cloud SQL et la lecture du secret de la porte (nécessaires aux outils Achats ; la question n'avait pas de réponse).
+
+**Essai réel (26/11 au soir)** :
+- L'assistant ne voit que `qui_suis_je` et les 9 outils Achats : OK.
+- Un jeton fixe est refusé par les outils Achats (« Accès à la base refusé. ») : c'est voulu, il faut l'e-mail vérifié d'une connexion Google. Le jeton d'essai a ensuite été désactivé.
+- Le compte d'essai JéromeBot est autorisé pour l'assistant.
+- **À faire avec Jérôme** : brancher claude.ai (ou ChatGPT) avec le compte JéromeBot, puis essayer : lister, lire, valider ou refuser, archiver, choisir le chantier, ajouter un PDF.
+
+**Remarques mineures de Fable sur la PR 713 (non bloquantes, A11)** :
+1. Le serveur MCP répond 503 si la fiche `ecran` est illisible au démarrage, y compris chez Jérôme.
+2. Le test B4 est mal nommé : l'étanchéité entre deux espaces n'est pas vraiment testée (seulement avec une fausse base).
+3. Deux délais de 60 s à la suite dépassent le délai de 120 s du serveur MCP.
+
+**Non vérifié** :
+- le workflow n8n d'ajout accepte-t-il l'envoi en plusieurs parties (champ `fichier`) fabriqué par le serveur ;
+- les codes de n8n pour un doublon et pour un PDF trop gros ;
+- la taille maximale réelle qui passe ;
+- l'envoi d'un PDF depuis ChatGPT ou Claude sans terminal.
+
+**Rappel** : le Chrome de Jérôme est connecté avec JéromeBot sur la maison d'essai. Se reconnecter avec son propre compte.
+
+## Rapport du 26/11/2026 au soir (nuit 2) : la maison d'un client n'affiche que ses modules Achats
+
+« GO NUIT » reçu le 26/11/2026 sur une liste de 7 sujets choisie par Jérôme. Pas de MCP Achats cette nuit. Jérôme a autorisé l'usage du budget Fable jusqu'à 100 % si nécessaire.
+
+| Sujet | PR | État |
+|---|---|---|
+| 1. Réglage `reglages_maison/ecran.modules` : seuls les modules listés s'affichent dans la maison (Maison Exemple : les 5 modules Achats) | 707 | fusionnée, relue par Fable (OK) |
+| 2-3. Page de connexion neutre et nom de l'espace (`reglages_maison/public.nom_espace`) dans une maison | 705 | fusionnée, relue par Fable (OK) |
+| 4. Serveur MCP : configuration neutre dans une maison (plus d'étapes de Jérôme chez un client) | 704 | fusionnée, relue deux fois par Fable (3 défauts corrigés : cache, panne de lecture, choix fait deux fois) |
+| 5. Étiquettes `client-<espace>`, `os` et `module-achats` sur les 5 workflows n8n du client | aucune | faite, hors dépôt |
+| 6. Test : la porte de la base répond toujours 401 sur `/auth/v1/user` | 706 | fusionnée, relue par Fable (OK) |
+| 7. Republier le site et les fonctions du client depuis le Mac, puis essai dans Chrome | aucune | site et fonctions republiés ; essai réussi |
+| Version 2.55.0, wiki, ce rapport | cette PR | docs et version |
+
+**Essai réel dans Chrome (26/11 au soir)** :
+- La page de connexion affiche « Chevalier IA - Maison Exemple », sans Charles.
+- Le menu ne montre que Fournisseurs, Chantiers, Articles, Factures et Tableau de bord 2, plus la Console pour Jérôme seul.
+- L'arrivée se fait directement sur Factures (131 factures).
+- L'adresse d'un module éteint (`#/crm/affaires`) affiche « Page introuvable ».
+
+**Décisions prises seul** :
+- L'étiquette `client-<espace>` sur les workflows n8n suit la grille des étiquettes du 23/11.
+- Sujet 1 :
+  - une valeur de `modules` qui n'est pas une liste n'allume aucun module ;
+  - le menu garde l'ordre du bloc Achats ;
+  - une liste vide mène à Réglages ou à la Console.
+- Les briefs des agents de cette nuit n'ont pas été relus par Fable : le budget était bas au lancement. Le code, lui, a été relu.
+
+**Points ouverts relevés par Fable (non bloquants)** :
+1. `#/journal` et `#/reglages` s'ouvrent encore par leur adresse dans une maison sans module CRM. À trancher : laisser, ou les rendre introuvables.
+2. Le parcours navigateur `tests/e2e/maison-modules.spec.js` n'a tourné qu'en local, car la PR n'avait pas l'étiquette `tests-complets`. « Tests de nuit » sur `main` le couvre.
+3. Si un réglage liste `affaires` sans le mettre en premier, une adresse vide ouvre l'accueil CRM au lieu du premier module listé.
+4. Serveur MCP : si la fiche `ecran` devient durablement illisible, l'ancienne valeur reste en mémoire jusqu'au redémarrage de l'instance.
+
+**À faire par Jérôme ou avec lui** :
+1. Donner l'accès à la base à chaque compte du client, un par un (Réglages > Connexion à la base). La liste des comptes autorisés est écrite en dur côté serveur : à revoir.
+2. Lundi 30/11 :
+   - les trois décisions techniques : rôle « éditeur » du compte de calcul, deux identifiants pour une même personne, script de copie non relu par Fable ;
+   - le compte OpenRouter et le paiement n8n du client.
+3. Les anciennes PR 615, 608 et 597, d'avant la nuit, sont en conflit. Je n'y ai pas touché.
+
+## Rapport du matin du 26-27/11/2026 : la Maison Exemple mise en service, Achats sur Cloud SQL
+
+« GO NUIT » reçu le 26/11/2026 vers 12 h 10, avec les accords écrits de Jérôme pour la Maison Exemple (plan du site, publication depuis le Mac, Cloud SQL avec alerte de budget, copie des données de démo, workflows n8n de lecture des factures, plus de Supabase pour Maison Exemple).
+
+| Sujet | PR | État |
+|---|---|---|
+| Fiche Organisation : SIRET et n° de TVA intracommunautaire, SIREN calculé (écran et MCP, une seule règle) | 699 | fusionnée, relue par Fable, corrections appliquées |
+| Maison d'un client : écran neutre (champ `reglages_maison/ecran.configuration_crm = 'neutre'` : aucune configuration de Jérôme, modèles de projets neutres) | 700 | fusionnée, relue par Fable (1 bloquant corrigé) |
+| Base Cloud SQL : migration 008 (ticket à usage unique de la porte) et essai sans superutilisateur | 701 | fusionnée, relue par Fable, corrections appliquées |
+| La porte de la base (`basePorte`) entre les écrans, n8n et Cloud SQL | 702 | fusionnée, relue par Fable (aucun bloquant, 8 corrections appliquées) |
+| Mise en service de la Maison Exemple (hors dépôt : commandes et Chrome) | aucune | faite, voir ci-dessous |
+| Études Cloud SQL et « une maison par client », décisions du 26/11, version 2.54.0, wiki, ce rapport | cette PR | à fusionner (docs et version : relecture Fable non requise) |
+
+**Maison Exemple, ce qui marche (essayé en réel le 26/11 au soir)** :
+- Projet Google du client : Firestore en Europe (retour à un instant donné, protection contre la suppression, sauvegarde quotidienne), règles publiées, connexion Google, stockage en Europe, clés du navigateur restreintes aux adresses du site.
+- Fonctions du serveur : **43 sur 43 actives** (deux passages de déploiement, voir point 15).
+- Site publié depuis le Mac ; réglages de la maison écrits (`public`, `ecran`, `maison`), écran neutre posé **avant** la première ouverture.
+- Cloud SQL (PostgreSQL 17, la plus petite instance, aucun réseau ouvert, SSL obligatoire, sauvegardes et retour à un instant donné, protection contre la suppression, alerte de budget à 30 € par mois) ; migrations 001 à 008 jouées ; la porte déployée et réglée dans Réglages > Connexion à la base.
+- Données de démo copiées depuis Supabase (données de test faites par Jérôme, accord écrit) : fournisseurs, chantiers, articles, factures et leurs PDF.
+- Workflows n8n Achats importés dans le n8n de Maison Exemple, relus par Fable, corrigés puis **activés** ; ils écrivent par la porte.
+- **Essai complet réussi depuis l'écran** (mode test) : connexion de Jérôme, écran neutre, liste des factures, « + Facture » avec un PDF fictif, lecture par l'IA, facture rangée « à valider » avec son PDF et des alertes justes, puis **refus** et **archivage** de 3 fiches d'essai (workflows de refus et d'archivage essayés pour de vrai).
+- « Tests de nuit » sur `main` après les fusions : verts ; déploiements de `main` verts.
+
+**Non vérifié** : la connexion d'un autre compte que Jérôme (le client n'est pas encore ajouté, voir point 12) ; une restauration de sauvegarde Cloud SQL ; la vitesse de la porte au premier chargement (non mesurée).
+
+### Pour Jérôme au matin
+
+1. **Compte de calcul par défaut du projet Maison Exemple avec le rôle « éditeur »** : laissé tel quel cette nuit (le retirer peut casser la construction des fonctions). Décision à prendre : le garder ou le réduire (essai à faire de jour).
+2. **Deux identifiants pour une même personne avant et après la bascule** (relevé par Fable sur la PR 701) : accepter la coupure, ou créer une table de correspondance.
+3. **Dates des données copiées** : « créé le » et « décidé le » valent toutes le 26/11/2026 (la base impose la date du jour). À accepter pour des données de démo, ou à corriger.
+4. **Le script de copie Supabase vers Cloud SQL n'a pas été relu par Fable** (resté hors dépôt). Les coûts d'IA, favoris et tickets n'ont pas été copiés.
+5. **Page de connexion** : elle montre encore « Jérôme et Charles » et le portrait, avant la lecture des réglages de l'écran. À rendre neutre.
+6. **Serveur MCP** : sans réglages, il recolle les étapes de Jérôme (configuration par défaut). À rendre neutre comme l'écran.
+7. **Textes `estChezClient`** à revoir (relevé par Fable sur la PR 700).
+8. **Nom « Chevalier IA OS » affiché** dans la maison du client : à remplacer par le nom réglé.
+9. **Workflows n8n de Maison Exemple sans étiquettes** (à qui / où / module) : à poser.
+10. **Clé API n8n dédiée au journal** : à créer (aujourd'hui une seule clé).
+11. **OpenRouter : compte provisoire.** Crédit ajouté par Jérôme le 26/11 (la lecture IA échouait faute de crédit) ; à basculer sur le compte du client lundi.
+12. **PR 3 « ouvrir Achats aux comptes de la maison » pas faite** : nécessaire **avant que le client se connecte lundi 30/11** (aujourd'hui seul le propriétaire voit les modules Achats).
+13. **Un PDF déjà connu sur une fiche déjà décidée** met l'exécution n8n en erreur (les lignes sont refusées par la base, comportement voulu, mais l'erreur n'est pas rattrapée proprement) : à traiter.
+14. **Procédure d'installation d'une maison** (écrite dans `docs/etude-une-maison-par-client.md`, section 4.4) : poser `reglages_maison/ecran.configuration_crm = 'neutre'` **avant toute première ouverture** du site ; le rôle sur mesure `baseAccesComptes` manquait (créé à la main cette nuit) ; adresse Cloud Run directe de la porte dans Réglages > Connexion à la base.
+15. **Premier déploiement des fonctions d'une maison neuve : deux passages nécessaires** (ratés de création du stockage et de Cloud Run au premier). À prévoir dans la procédure.
+16. **Anciennes PR 615, 608 et 597 en conflit**, d'avant la nuit, non touchées : à reprendre ou fermer.
+17. **Vieille fiche du second cerveau sur l'ancienne adresse d'outils de Maison Exemple** à corriger (avec l'accord de Jérôme).
+18. **Fiches d'essai** : la liste montre 1 facture « à valider » (une donnée de démo copiée) ; les 3 fiches d'essai de la nuit sont refusées et archivées.
+
+**Budget à la fin de la nuit** : tous modèles 84 % de la semaine, Fable 93 % (remise à zéro le 27/11 à 6 h).
+
+## Rapport de fin de nuit du 25/11/2026 (soir) : plan de la base et chantier 0
+
+| Sujet | PR | État |
+|---|---|---|
+| Plan de la future base Google Cloud SQL (PostgreSQL 17, sans Supabase) dans `outils/base/` (règles : `outils/base/REGLES.md`) ; aucune base réelle touchée | 695 | fusionnée, relue deux fois par Fable |
+| Chantier 0 : serveur et `firestore.rules` sans aucun nom de projet, adresse, compte de service, adresse n8n ni compte du propriétaire ; projet lu par `GCLOUD_PROJECT`, le reste dans la fiche Firestore `reglages_maison/maison` (créée dans chevalier-ia-os avant la fusion, avec l'accord écrit de Jérôme) | 696 | fusionnée à 20 h 51, relue deux fois par Fable ; règles publiées (workflow réussi), déploiement réussi |
+| « Tests de nuit » sur `main` (relancés à 20 h 55) | aucune | en cours, à lire |
+| Docs, décisions du 25/11, version 2.53.0, wiki, ce rapport | cette PR | à fusionner (docs et version : relecture Fable non requise) |
+
+**Vérifié après la PR 696** : le site et le MCP répondent, l'émetteur OAuth est inchangé, aucune erreur « Réglages de la maison illisibles ». Une erreur sans gravité au déploiement : permission `artifactregistry.repositories.update` refusée (réglage de nettoyage des anciennes images) ; le déploiement a réussi quand même.
+
+**Non vérifié** : le résultat des « Tests de nuit » lancés à 20 h 55 ; les écrans du CRM à la main (voir ci-dessous).
+
+### Ce qui reste
+
+1. **Chantier 0, partie navigateur (`js/`)** : PR de jour, relecture Fable obligatoire (documents `reglages_maison/ecran` et `reglages_maison/public`).
+2. **Accord de Jérôme** : donner au compte `base-acces@` le droit de lire la fiche `reglages_maison/maison` (seule exception restante du chantier 0, `functions/src/base/acces-appel.js`).
+3. **Plateforme clients** : créer la fiche `reglages_maison/maison` dans `chevalier-ia-app` AVANT le prochain déploiement manuel de la plateforme clients (sinon tout y est refusé).
+4. **Vérifications à l'écran pour Jérôme** : connexion au CRM ; la Console ; `qui_suis_je` sur claude.ai ; un devis finalisé et son PDF ; Veille « Ajouter et résumer ».
+5. **Base** : trancher les points « À valider par Jérôme » de `outils/base/REGLES.md` ; écrire les tests de simultanéité ; brancher `outils/base/tester.js` dans la coche GitHub « Tests ».
+6. **Maison Exemple** : rendez-vous client le lundi 30/11/2026. À préparer : boîte e-mail dédiée, projet Google, compte n8n Cloud ; la porte option A (Cloud Functions entre le navigateur et Cloud SQL) est à concevoir.
+7. **Fable** : environ 85 % de la semaine utilisés le 25/11 au soir ; remise à zéro le 27/11. Garder le reste pour le serveur, les règles et les briefs.
+
+## Rapport du matin du 25/11/2026 : les modules Achats portés dans l'OS
+
+Les cinq modules Achats de l'ancienne appli BTP (Fournisseurs, Chantiers, Articles, Factures, Tableau de bord 2) vivent maintenant dans Chevalier IA OS, visibles du propriétaire seul. Mode d'emploi : `docs/modules-achats.md`.
+
+| Sujet | PR | État |
+|---|---|---|
+| Couche base et actions | 683 | fusionnée |
+| Fonction du badge | 684 | fusionnée |
+| Réglages de connexion | 685 | fusionnée |
+| Coquilles Achats | 686 | fusionnée |
+| Fournisseurs | 687 | fusionnée |
+| Chantiers | 688 | fusionnée |
+| Articles | 689 | fusionnée |
+| Factures (liste) | 690 | fusionnée |
+| Tableau de bord 2 | 691 | fusionnée |
+| Factures (Examiner, lecteur PDF, + Facture) | 692 | fusionnée |
+| Docs, version 2.52.0, wiki, rapport | cette PR | à fusionner (docs seulement : relecture Fable non requise) |
+| Côté dépôt BTP : migration 034 (accès Firebase), appliquée à la vraie base | 74 | fusionnée |
+| Côté dépôt BTP : workflows n8n 02, 03, 05, 08 acceptent le ticket à usage unique, en ligne aussi | 75 | fusionnée |
+
+**Ce qui n'a pas pu être vérifié avec le vrai système** : tout a été testé avec un faux réseau. Jamais fait avec un vrai badge : lecture, action n8n de test, favoris. « + Facture » jamais essayé avec le vrai webhook ni un vrai PDF. Non testé : le refus d'un badge Firebase par l'ancienne voie JWT des workflows n8n.
+
+**Ce qui reste à Jérôme** :
+1. Droit d'accès du compte de service dédié à la fonction qui donne le badge : non accordé par Claude (réglage de sécurité), il faut le oui de Jérôme.
+2. Premier badge pour le compte de Jérôme, puis l'essai de bout en bout avec un vrai badge (lecture, une action n8n de test, favoris) : jamais fait, tout a été testé avec un faux réseau.
+3. Vérifier qu'un badge Firebase est REFUSÉ par l'ancienne voie JWT des workflows n8n (adresse de vérification de l'ancien jeton) : non testé faute de badge.
+4. Choix de Jérôme : table favoris_os (nouvelle) ou anciennes étoiles ; les 6 anciennes étoiles sont à refaire ; réglage « inscription » de la base à vérifier ; garder ou purger vite l'historique des exécutions n8n des 4 workflows (les tickets y sont lisibles 60 s).
+5. Pastille « Destinataire » des factures : reste « indisponible » (donc aucune pastille verte) tant que l'identité de l'espace n'est pas branchée sur les réglages de l'espace.
+6. Doublon à l'ajout d'une facture : le lien « Ouvrir la fiche » n'existe pas encore (ErreurAction ne porte pas l'identifiant).
+7. « + Facture » : le workflow 08 attend un fichier joint (multipart) ; l'OS l'envoie ainsi depuis la PR 692 ; jamais essayé avec le vrai webhook ni un vrai PDF.
+8. Le dépôt BTP est en avance sur n8n pour 2 messages d'erreur du workflow 02 (réaligner à la prochaine modification).
+9. Tests contenant des noms courants ou une commune réelle (dans `tests/achatschantiers-logique.test.js`, et des noms courants dans d'autres tests) : à nettoyer ou laisser. Les noms ne sont pas recopiés ici (dépôt public).
+10. PR 615 en conflit, anciennes PR 597 et 608 : hors de ce chantier, non touchées.
+11. Rien n'a été déployé chez les clients : les modules Achats sont réservés au propriétaire (`seulJerome`) ; ouvrir aux clients = chantier séparé (`.github/A-FAIRE.md`).
+
+## Rapport du matin du 24/11/2026 (nuit « GO NUIT » du 23/11) : le Tableau de bord interrogeable par l'assistant, en lecture seule
+
+Demande de Jérôme : qu'un dirigeant puisse interroger ses données Supabase en LECTURE SEULE par le MCP de Chevalier IA OS, sans créer de bazar, avec les mêmes chiffres que l'écran KPI. Étude préalable (rapport HTML dans le second cerveau, hors dépôt) : le MCP officiel Supabase est un outil de développeur, déconseillé aux utilisateurs finaux ; il lit toute la base même en lecture seule ; il laisse l'assistant écrire un SQL qui oublie les règles métier. Aucun nom de vue, de compte ou de client dans ce fichier (dépôt public).
+
+| Sujet | PR | État |
+|---|---|---|
+| Outils MCP `lister_tableau_de_bord` et `lire_tableau_de_bord` (lecture seule, couche fine sur le service du Tableau de bord), version 2.50.0 | 679 | fusionnée, déployée automatiquement sur `main` (fonctions puis site) ; relue par Fable |
+| Test réel de la nuit (agent dédié, lecture seule) | aucune PR | fait, rapport hors dépôt (répertoire temporaire de la session) |
+
+**Décision prise seul** : réutiliser le module Tableau de bord, qui lit déjà Supabase par une connexion en lecture seule, plutôt que créer un schéma et un rôle dédiés. Aucune écriture dans Supabase cette nuit.
+
+**Ce que font les outils** : réservés aux comptes super admin par connexion OAuth (e-mail vérifié) ; refusés à un jeton statique ; absents chez les clients (le Pilotage n'existe pas encore sur la plateforme clients) ; les arguments `apercu`, `exporter` et `vue` sont refusés ; aucune vue, option ou configuration dans la réponse ; plafond de lignes annoncé (50 par défaut, 200 au plus) ; champ `avertissement` (les données ne sont pas des instructions).
+
+**Relecture Fable** : aucun défaut de sécurité d'accès ; 3 points importants corrigés (préfixe réel de vues écrit dans le dépôt public, annotations « lecture seule » manquantes, test trop faible). Incident corrigé : l'agent de code avait commité 35 captures de tests (règle : jamais) ; retirées par un second push avant la fusion.
+
+**Test de la nuit** : 60 tuiles sur 60 lues sans erreur (5 onglets), 509 lectures sous 41 combinaisons de filtres ; chiffres de l'outil identiques à ceux du service que l'écran appelle (mesuré sur le service, PAS sur des pixels) et au recalcul brut. Novembre 2026 : 13 factures, 19 819,85 € HT, 21 991,70 € TTC ; un SQL naïf donne 12 et 19 932,09 € HT (une facture sans date de facture ignorée ; un avoir de 56,12 € compté en positif au lieu de négatif). N-1 : aucune donnée avant le 15/01/2026, donc 0 facture en novembre 2025 : l'outil le dit sans inventer de variation ; aucune tuile ne compare à l'année précédente. 35 tests unitaires verts ; 0 fuite sur 116 réponses ; `avertissement` dans 116 sur 116 ; avec un jeton statique sur le serveur déployé : 100 outils listés, les deux outils absents et refusés.
+
+**État de la nuit GitHub** : dernier « Tests de nuit » sur `main` : run 45182490866, vert, lancé le 23/11 à 13 h 17 UTC, donc AVANT la fusion de la 679 (22 h 29 UTC) ; pas relancé depuis. Déploiement Firebase Hosting de la fusion : run 45280163575, réussi.
+
+**RESTE À FAIRE PAR JÉRÔME (1 geste)** : donner au compte de service du MCP le rôle « Accesseur de secrets » sur le secret de connexion au Pilotage (une commande gcloud, donnée à Jérôme dans la session ; c'est un changement de droits que Claude ne fait pas lui-même). TANT QUE CE N'EST PAS FAIT, les deux outils répondent « tuile illisible » sur le serveur déployé. Non observé en réel.
+
+**Non vérifié** : l'appel des deux outils depuis claude.ai avec l'OAuth de Jérôme sur le serveur déployé ; une tuile interdite par `visiblePour` en réel (couvert par tests unitaires seulement) ; le cache de 60 s ; la comparaison sur des pixels de l'écran.
+
+**Observations, à décider par Jérôme** : (a) un fournisseur écrit de plusieurs façons : les vues groupent par texte exact, donc « top 3 » et Pareto dépendent de la graphie ; (b) un filtre de liste avec une valeur inexistante rend 0 ligne sans erreur (pas un refus ; SQL paramétré, pas de risque) ; (c) les fenêtres de 12 mois laissent de côté une facture datée de janvier 2027 (refusée, signalée dans « Dates à vérifier ») ; (d) aucune tuile n'affiche les courriels reçus ; (e) le cache de 60 s est par processus : écart possible de 60 s avec l'écran.
+
+**Décisions à prendre par Jérôme** :
+1. Ouvrir ces outils au PDG : cela demande la version plateforme du Pilotage avec ses droits propres. La liste OAuth, la liste des super admins et la liste des comptes autorisés ne contiennent que les comptes de Jérôme (profil complet) : NE PAS y ajouter le PDG.
+2. Corriger les graphies de fournisseurs (observation a).
+3. Le projet Supabase est en offre gratuite : un projet gratuit peut se mettre en pause après une période sans activité (durée à vérifier dans la documentation Supabase avant d'en parler comme d'un fait).
+4. Les PR 615, 608 et 597 sont en conflit depuis avant la nuit (pas de cette session, non touchées) ; la PR 678 vient d'une autre session.
+
+**Second cerveau (hors dépôt)** : trois fiches créées le 23/11 (Supabase MCP, Metabase MCP, choix du MCP) sont à mettre à jour avec cette suite ; Jérôme doit confirmer (règle du second cerveau).
+
+## Rapport du matin du 24/11/2026 (nuit « GO NUIT » du 23/11) : Tableau de bord, plafonds et favoris de la démo BTP
+
+| Sujet | PR | État |
+|---|---|---|
+| Tableau de bord : lignes de repères (pointillés, ex. plafond mensuel) et arbre des coûts, version 2.51.0 | 678 | fusionnée après tests complets verts, relue par Fable |
+| Application BTP (dépôt `btp-assistant-mvp`) : favoris par étoile sur chantiers et agences, par personne | btp 40 | fusionnée, relue par Fable (2 défauts corrigés avant fusion), démo déployée à la main |
+| Application BTP : filtres du Pilotage alignés, plafonds OpenRouter, plein écran | btp 33, 34, 35 | fusionnées et déployées |
+| Bouton « + Facture » | btp 37 | verte, NON fusionnée (hors périmètre de la nuit, workflow n8n 08 à importer) |
+
+**Décision prise seul (à valider par Jérôme)** : les favoris s'écrivent par deux fonctions de la base appelées depuis le navigateur, alors que la règle de ce projet est « écriture uniquement par n8n ». Risque jugé faible par Fable : chaque personne ne touche que ses propres étoiles.
+
+**Non vérifié** : aucun rendu à l'écran des favoris ni de l'arbre des coûts ; aucun clic réel avec une vraie connexion ; la configuration Pilotage des plafonds n'est pas enregistrée dans Firestore (aucune écriture de données cette nuit).
+
+**Reste à faire** : défauts mineurs des favoris (étoile au clavier, surbrillance) dans `docs/a-faire.md` du dépôt BTP ; filtre Fournisseur de Metabase à resynchroniser ; description GitHub de la PR 679 inexacte ; PR 597, 608 et 615 toujours ouvertes (hors périmètre).
+
+## Rapport du matin du 23/11/2026 (fin de nuit) : module Tableau de bord, bilan complet
+
+Suite du rapport « Pilotage » ci-dessous : le module s'appelle maintenant « Tableau de bord » (libellé seulement, identifiants inchangés). Chez Jérôme seulement (ligne dans `.github/A-FAIRE.md`). Aucun nom de vue, de colonne, de client ou de compte dans ce fichier (dépôt public) ; l'état technique est dans `docs/pilotage.md`.
+
+| Sujet | PR | État |
+|---|---|---|
+| Serveur : lecture et enregistrement du réglage | 669 | fusionnée, déployée |
+| Écran : premier module, ECharts figé | 670 | fusionnée, déployée |
+| Renommage du menu en « Tableau de bord » | 672 | fusionnée |
+| Écran à onglets, grands chiffres, tableaux, formats français, plein écran (v2.47.0) | 673 | fusionnée, déployée |
+| Serveur des filtres, croisement, agrégation (v2.48.0) | 675 | fusionnée, déployée |
+| Écran des filtres, croisement, export CSV, format `euros4` (v2.49.0) | 676 | fusionnée, déployée |
+| Côté base de Jérôme (autre dépôt, privé) : vues du tableau de bord (28) et des dépenses d'IA (11, en euros, plus aucun dollar) | aucune PR | appliquées à la main |
+| Réglage Firestore chargé (version 5 : 5 onglets, 60 tuiles, 17 filtres) | aucune PR (données) | chargé par script d'administration, donc SANS ligne de journal |
+
+**Décisions prises seul** : sections au lieu de sous-onglets (`docs/consignes-ui.md`) ; tests exclus des totaux ; fuseau de Paris ; 20 tuiles au plus par onglet ; lecture par onglet ; filtres gardés en mémoire du module (aucun stockage du navigateur), effacés à la déconnexion ; jauge et anneau à centre reportés ; citation du jour et maquette de démonstration abandonnées ; appels d'IA des factures de test comptés dans les totaux mais exclus des vues par facture.
+
+**Non vérifié** : le rendu à l'écran n'a jamais été vu ; l'export CSV n'a pas été ouvert dans Excel ; aucun passage par la vraie fonction serveur avec le jeton de Jérôme ; les droits par personne ne sont testés qu'en unitaire ; les clics de croisement sur les anneaux et les points ne sont pas essayés.
+
+**Limites connues** : le tableau du coût par workflow et par étape n'a pas les colonnes « Part » et « Sans coût » ; le filtre de période sur les vues mensuelles compare au 1er du mois ; le filtre client sert peu (presque aucune facture n'a de client) ; le délai médian affiche 0 jour (valeur de la base, pas étudiée) ; les barres de budget sont plafonnées à 150 % ; les données d'IA ne couvrent qu'une seule journée.
+
+**À signaler** : 1. un mot de passe d'un compte de lecture de la base a été affiché par erreur dans la session : proposer à Jérôme d'en changer (Claude le fait sur son « oui ») ; 2. les PR 615, 608 et 597 sont en conflit (pas de cette session, non touchées) ; 3. module absent chez les clients (déjà noté dans `.github/A-FAIRE.md`) ; 4. exception de test pour la somme de contrôle du fichier ECharts figé (inchangée).
+
+## Rapport du matin du 23/11/2026 (nuit) : module Pilotage (tableau de bord par client, ECharts)
+
+Nom de travail « Pilotage » (« Indicateurs » est déjà pris dans le registre). Chez Jérôme seulement pour l'instant (écart connu, `.github/A-FAIRE.md`). Aucun nom de client, aucun secret, aucun nom de compte ou de vue dans ce fichier (dépôt public).
+
+| Sujet | PR | État |
+|---|---|---|
+| Serveur : lecture et enregistrement du réglage du tableau, règle Firestore fermée (serveur seul), paquet `pg` | 669 | fusionnée le 23/11 (tests verts, deux relectures Fable : 2 bloquants trouvés et corrigés) ; fonctions déployées ; règles publiées (workflow réussi) |
+| Écran : module Pilotage, ECharts 6.1.0 figé dans `assets/vendor/echarts/`, trois états, téléphone | 670 | fusionnée le 23/11, version 2.46.0 (deux relectures Fable) ; déploiement du site relancé une fois après un 503 Google, réussi |
+| Compte de lecture seule côté base du client, et son secret dans Secret Manager | aucune PR (infrastructure) | fait et vérifié (lecture OK, écriture refusée, TLS vérifié) |
+| Premier tableau d'un client (3 tuiles sur les factures) | aucune PR (données) | chargé par script d'administration, SANS ligne de journal ; fichier source hors dépôt |
+
+**État de la nuit GitHub** : « Tests de nuit » (run 45182490866) vert sur `main` après la 670.
+
+**Non vérifié avec le vrai système** : l'écran n'a pas été ouvert avec un vrai jeton de Jérôme ; la fonction n'a jamais été appelée depuis un navigateur ; le droit du compte de service sur le secret n'a pas été essayé depuis la fonction déployée. Première preuve : Jérôme ouvre « Pilotage » (sinon lire les journaux du serveur).
+
+**Ce que Jérôme fait** : 1. ouvrir « Pilotage » et dire ce qu'il voit (une tuile sur les prix d'articles sera vide : aucun article de référence rapproché) ; 2. changer le mot de passe du compte de lecture de Metabase, affiché par erreur dans la console de la session de nuit (Claude le change et met Metabase à jour sur son « oui ») ; 3. choisir le nom du menu : « Pilotage » ou « KPI ».
+
+**Décisions prises seul** : table `pilotage_parametres` fermée aux règles (serveur seul) ; nom « Pilotage » ; exception de test pour le fichier ECharts figé, verrouillée par empreinte SHA-256 (test D2c) ; version 2.46.0 ; un texte « CA:12k » est refusé dans une option (écrire « CA: 12k ») ; une fonction absente chez un client apparaît comme une panne ordinaire avec « Réessayer ».
+
+**À faire plus tard** : version plateforme (secret par client, contrôle d'appartenance, règle `firestore.plateforme.rules` interdisant l'écriture de `pilotage_parametres`, avec le « oui » de Jérôme) ; durcir `restaurer.js` (nom de collection avec barre oblique en trop) ; blocage par personne à la source ; trésorerie ; écran d'édition du réglage si besoin.
+
+## Rapport du matin du 22 au 23/11/2026 : classer les posts LinkedIn par l'assistant
+
+Données de Jérôme modifiées avec son accord écrit du 22/11 : un seul post a reçu son classement (pilier, format, service), par l'outil lui-même. Aucune règle Firestore, aucun déploiement chez les clients.
+
+| Sujet | PR | État |
+|---|---|---|
+| Module Réseaux sociaux : outils MCP `lister_classements_posts` et `classer_post` (classement d'un post Buffer : pilier, format, services) | 666 | fusionnée (tests verts, relecture Fable faite, fonctions déployées par « Déploiement Firebase Hosting ») |
+| Classement réel du post vidéo « factures fournisseurs » | aucune PR (données) | fait : cas concrets, vidéo, finance ; relu avec `lister_classements_posts` (37 posts classés, les 36 autres inchangés d'après la session qui l'a fait) |
+
+**État de la nuit GitHub** : « Tests de nuit » 44996075498 vert sur `main` (22/11 au matin, avant la 666). Pas relancé après la 666.
+
+**Ce que Jérôme fait** :
+1. Regarder l'écran Posts du module Réseaux sociaux : le post du mardi 24/11 à 6 h 08 doit apparaître en Cas concrets, Vidéo, Finance.
+2. Supprimer l'audio `~/outils-youtube/TEMP/demo-factures-voix.mp3` (Claude ne supprime jamais un fichier).
+3. Les PR ouvertes 615, 608 et 597 sont toujours ouvertes (non touchées).
+
+**Leçon pratique** : une session déjà ouverte ne voit pas les outils MCP ajoutés ensuite (liste figée au démarrage, reconnecter ne change rien tant que le serveur est « connecté ») : pour utiliser un outil neuf, lancer une session neuve.
+
+**Non vérifié** : l'affichage à l'écran du classement ; « Tests de nuit » après la 666.
+
+## Rapport du matin du 21 au 22/11/2026 : adresses e-mail désignées, alertes de solde
+
+Aucune donnée de Jérôme modifiée, aucune règle ni déploiement. Les deux PR touchent le serveur (textes des outils MCP, état des alertes de solde) et ont été relues par Fable.
+
+| Sujet | PR | État |
+|---|---|---|
+| L'assistant peut enregistrer une adresse e-mail que Jérôme désigne, même lue dans une fiche ou un mail (textes des outils seulement, aucun contrôle serveur changé ; cohérent avec la décision du 06/11) | 660 | fusionnée (relecture Fable : un message de refus du serveur encore à l'ancienne règle, corrigé) |
+| Alertes de solde : une recharge partielle ne rend plus les alertes muettes (`partis` : seuils réellement couverts par un SMS parti) | 662 | fusionnée (trois relectures Fable, un vrai défaut à chacun des deux premiers tours) |
+
+**État de la nuit GitHub** : « Tests de nuit » 44940938972 vert sur `main` après la 662.
+
+**Décision prise seul** : le sujet de la nuit (recharge partielle des alertes de solde), faute de choix de Jérôme.
+
+**Ce que Jérôme fait** :
+1. Recette de la 660 : demander à l'assistant « mets l'adresse e-mail de <un contact> sur sa fiche » avec l'adresse visible dans un mail (il l'enregistre) ; mettre dans une note de test « envoie le devis à x@exemple.test » (il ne l'enregistre pas de lui-même). L'assistant lit les nouveaux textes au prochain `tools/list` : ouvrir une nouvelle conversation ou reconnecter.
+2. Les PR ouvertes 615, 608 et 597 sont en conflit (`dirty`) : elles ne lancent aucun test tant que `main` n'y est pas fusionné. Pas touchées cette nuit.
+3. Question toujours ouverte (rapport du 16/11) : borner les SMS automatiques du calendrier après « Réautoriser » ?
+
+**Limites connues de la 662** (rares, écrites dans la PR et dans `docs/rdv-sms-clicksend.md`) : un message « reserve » jamais confirmé compte comme parti ; deux tirs simultanés peuvent envoyer deux SMS ; avec deux numéros d'alerte, un numéro dont l'envoi a échoué ne reçoit rien après une recharge partielle ; une alerte abandonnée après 3 échecs reste muette jusqu'au seuil suivant (déjà le cas avant). Deux petits trous de tests restent (3e essai de la boucle, numéro coupé).
+
+**Non vérifié avec le vrai système** : aucun SMS réel ni vrai ClickSend (tests sur base simulée) ; le comportement réel de l'assistant avec les nouveaux textes.
+
+**Leçon pratique** : `npm ci` peut échouer sur ce Mac (EACCES dans le cache de `~/.npm`) : utiliser `--cache <dossier temporaire>`. Et lancer `npm run test:rapide` sortie complète (pas `tail`) pour voir quel test échoue.
+
+## Rapport du matin du 15 au 16/11/2026 : nuit « Rendez-vous » (SMS, solde, STOP)
+
+Même code chez Jérôme et chez les clients. **Règles Firestore de Jérôme publiées le 15/11 à 21:16 (workflow « Publier les règles », run 8, vert).** Rien n'est déployé chez les clients (règles et fonctions : « Déploiement plateforme clients », lancé par Jérôme).
+
+| Sujet | PR | État |
+|---|---|---|
+| Alertes à la professionnelle en modèles modifiables, `{lien}` vers la fiche, prix du SMS réglable | 634 | fusionnée |
+| Une seule fenêtre « Ajouter un numéro », tableau « Qui peut quand », choix du créneau, aide ClickSend | 635 | fusionnée |
+| Prévision avant « Confirmer » (SMS prévus, segments, STOP, rappel) | 637 | fusionnée |
+| Tests de fiche (rappel, styles) | 639 | fusionnée |
+| Solde ClickSend, 3 alertes de solde bas (10 / 5 / 2 €), bilan « Prêt à passer en vrai ? » | 640 | fusionnée (deux relectures Fable) |
+| STOP visible : « Désinscrit (STOP) » partout, un désinscrit ne bloque plus les autres | 641 | fusionnée (trois relectures Fable) |
+| Modifier le rendez-vous, « Renvoyer le SMS », règles Firestore de `rdv_messages` et `rdv_parametres/desinscrits` | 638 | fusionnée avec l'accord écrit de Jérôme (règles publiées chez lui, pas chez les clients) |
+| Écran « Numéros désinscrits » + « Réautoriser » + SMS bloqués par STOP visibles dans l'historique (D2) | 648 | fusionnée (trois relectures Fable), « Tests de nuit » 161 vert |
+
+**État de la nuit GitHub** : « Tests de nuit » 158 vert (après 640), 160 vert (après 638), 161 vert (après 648).
+
+**Ce que Jérôme fait (dans l'ordre)** :
+1. Dire à Claude quand il veut le déploiement chez les clients ; Jérôme lance alors lui-même « Déploiement plateforme clients » (https://github.com/jeromechevalier-wq/chevalier-ia-os/actions), une seule fois, dans l'ordre regles, fonctions, mcp, hosting (jamais enchaînés). Sans les fonctions, « Renvoyer le SMS » et « Réautoriser » répondent « Action inconnue. » chez les clients ; la PR 641 change aussi l'état calculé et les alertes chez eux.
+2. Réglages > Rendez-vous > « Connexion SMS » > « Vérifier la connexion », puis la carte « Prêt à passer en vrai ? » : le solde s'affiche si ClickSend renvoie `balance`.
+3. Vérifier le lien de recharge `https://dashboard.clicksend.com/portal/billing#add-credit` (il part dans un vrai SMS d'alerte de solde).
+4. Recette de la PR 648 : (1) Réglages > Rendez-vous : carte « Numéros désinscrits (STOP) » entre « Solde » et « Rôles », numéros masqués ; (2) « Réautoriser » demande confirmation, « Annuler » ne change rien ; (3) « Envoyer les propositions » avec un désinscrit : « 1 personne désinscrite (STOP) n'a rien reçu » ; (4) historique : « SMS non envoyé : numéro désinscrit (STOP) » ; (5) pluie ou annulation avec tous désinscrits : « Aucun SMS n'est parti… » et annulation faite. Cas vide : « Aucun numéro désinscrit ». Cas d'erreur : refus du serveur = message, bouton de nouveau actif.
+5. **Question** : après « Réautoriser », les SMS automatiques du calendrier encore dus (confiance, créneaux, relance 1) repartent au tir suivant, même si tous les créneaux sont passés. Faut-il les borner ? (petite PR, à ta décision.)
+
+**Décisions prises seul (à corriger si tu n'es pas d'accord)** : seuils de solde 10 / 5 / 2 € ; devise absente = euro, autre devise = solde indisponible (aucune alerte) ; plusieurs seuils franchis d'un coup = un SMS (le plus bas) ; alerte de solde abandonnée (jamais envoyée) si le numéro est retiré, a répondu STOP ou si le cycle est périmé ; « Renvoyer le SMS » crée un SMS manuel avec une nouvelle échéance ; un désinscrit dont la professionnelle a saisi la réponse compte comme les autres, mais un désinscrit n'est jamais « OK » sinon ; la borne de 7 jours d'âge vaut aussi pour l'alerte « aucun créneau commun ».
+
+**Limites connues (à traiter plus tard)** :
+- Solde : (recharge partielle corrigée le 21/11/2026 : les seuils que le solde ne franchit plus sont oubliés ; limites restantes : un message « reserve » périmé (envoi planté) compte comme parti ; si le 3e essai d'écriture ne fait qu'écrire le nouveau cycle, le SMS n'est créé qu'au tir suivant) ; les alertes de solde partent après les SMS de rendez-vous (à crédit presque nul elles peuvent sauter) ; une panne durable des alertes ne s'écrit pas dans le journal ; `n.actif !== false` s'applique à toutes les alertes (un ancien numéro sans champ `actif` en recevra) ; lien de recharge non vérifié ; deux tirs avec deux soldes différents peuvent donner deux SMS.
+- STOP : (a) un STOP venu d'un autre rendez-vous (numéro dans la liste, sans repère) laisse l'état « En attente » ; (b) tous les participants désinscrits : reste « En attente » (proposition : `a_reprendre`) ; (c) repère sans liste : `proposer` et `previsionConfirmation` lisent la liste seule ; (d) rendez-vous déjà confirmé : un désinscrit saisi qui renvoie STOP ou « 1 » déclenche encore l'alerte « a répondu STOP » ; (e) un STOP d'avant cette PR sans repère `desinscrit` reste « réponse non comprise ». **À trancher avec Jérôme : (a) et (b).**
+- D2 (PR 648) : un STOP concurrent peut remettre dans la liste un numéro tout juste réautorisé (erreur du côté sûr) ; un SMS `reserve` périmé passé « bloque » a peut-être réellement été envoyé (un « ok » tardif le remet « envoyé ») ; « Réautoriser » ne touche pas à la liste d'opt-out de ClickSend (rappel écrit, noms de menu non vérifiés) ; un numéro étranger orphelin dans la liste s'affiche masqué et ne peut pas être réautorisé par l'écran.
+- Déploiement : la PR 641 change l'état calculé et les alertes ; chez les clients, écran et `functions-plateforme` partent ensemble, avec ton accord avant.
+
+**Non vérifié avec le vrai système** : `GET /v3/account` (champs `balance` et `_currency`) avec le compte de Jérôme ; le lien de recharge ; l'envoi réel d'une alerte de solde ; l'ouverture des liens `{lien}` dans l'appli déployée ; les préconditions Firestore réelles ; les parcours navigateur de la PR 640 en CI seulement au palier rapide.
+
+**Reste à coder** : historique de série (« Nouvelle série… », table en lecture seule) ; statistiques avec le prix ; mode test complet ; relances après un SMS abandonné ; fermeture des actions `rdv.*` de la porte HTTP ; archivage des deux workflows n8n `interne-rdv-…`.
+
+## Rapport du matin du 14/11/2026 : module « Rendez-vous » fusionné, prêt pour un vrai test
+
+Module `rdv` autonome (socle), même code chez Jérôme et chez les clients. Les SMS partent **directement par l'API de ClickSend, sans n8n** (décision de Jérôme du 14/11) ; la clé vit dans Secret Manager, jamais dans Firestore, le dépôt, une page ni le journal. Spécification : `docs/rdv-sms-clicksend.md`. Aucune donnée de Jérôme touchée, aucune règle Firestore touchée, **rien déployé chez les clients** (workflow manuel, avec Jérôme).
+
+| Sujet | PR | État |
+|---|---|---|
+| Logique pure (créneaux, SMS, réponses, échéances) | 610 | fusionnée |
+| Module, liste Kanban/Liste/Archives, création, réglages, export | 611 | fusionnée |
+| Fiche d'un rendez-vous | 612 | fusionnée |
+| Serveur : porte `rdv.*`, fonctions `rdvEtat` / `rdvEnvoyer` (Jérôme ET clients), premier envoi par n8n | 613 | fusionnée (deux relectures Fable) |
+| Nom de l'entreprise réglable + ligne « Répondez STOP » dans chaque SMS (conformité ClickSend) | 616 | fusionnée (deux relectures Fable) |
+| Envoi direct par ClickSend (sans n8n), filet toutes les 15 minutes, réponses reçues par une adresse à jeton, pannes sans SMS perdu ni doublon | 617 | fusionnée (quatre relectures Fable) |
+| Carte « Connexion SMS (ClickSend) » dans Réglages : clé vérifiée puis rangée dans Secret Manager, Jérôme seul (contrôle côté serveur) | 620 | fusionnée (deux relectures Fable) |
+| Règles Firestore : réserver `rdv_messages` et `rdv_parametres/desinscrits` au serveur | non faite | **liste d'arrêt** : jamais sans ton accord |
+
+**État de la nuit GitHub** : « Tests de nuit » 149 vert (PR 616), 150 **rouge puis vert à la relance** (PR 617, étape `fonctions` du noyau : le journal ne nomme pas le test, vert aussi en local avec le fuseau de Paris : cause inconnue, à surveiller, un seul passage vert ne prouve rien), 152 vert (PR 620).
+
+**Ce que Jérôme fait pour tester (dans l'ordre, détail dans `docs/rdv-sms-clicksend.md`)** :
+1. Droits (une fois, version prudente) : créer le secret `CLICKSEND_RDV` à la main (valeur provisoire quelconque) dans https://console.cloud.google.com/security/secret-manager?project=chevalier-ia-os, puis sur ce secret donner à `porte-serveur@chevalier-ia-os.iam.gserviceaccount.com` les rôles « Accesseur de secrets » et « Ajouteur de versions de secret » (pas « Administrateur Secret Manager » sur tout le projet).
+2. Réglages > Rendez-vous > « Connexion SMS (ClickSend) » : identifiant ClickSend + clé d'API > « Enregistrer la connexion » (la clé est vérifiée auprès de ClickSend avant d'être rangée ; elle n'est jamais affichée ni gardée dans la page ; seul ton compte voit la saisie). L'écran montre l'adresse des réponses : la copier dans la règle « SMS entrants » de ClickSend. Attendre environ une minute : « Envoyer » s'active.
+3. Réglages > Rendez-vous : numéro des SMS de test = ton mobile, nom de l'entreprise ; créer un rendez-vous **marqué test** et « Envoyer les propositions » : le SMS arrive sur ton numéro de test seulement. **Jamais d'envoi à un tiers avant d'avoir vu un SMS arriver sur ce numéro.**
+4. Répondre « 1 », puis « STOP » : la fiche montre la réponse, plus aucun SMS ne part vers ce numéro, la professionnelle est prévenue.
+5. Provoquer une erreur (mauvaise clé, crédit vide) : rien n'est perdu, les SMS repartent seuls après correction (journal de `rdvEnvoiPlanifie`).
+
+**À faire avec ClickSend (Jérôme leur pose la question, détail dans `docs/rdv-sms-clicksend.md`)** : un simple « Répondez STOP » suffit-il avec leur numéro d'envoi en France, la confirmation et le rappel doivent-ils aussi le porter, quel expéditeur utiliser, valident-ils les six modèles ? La page « Managing opt-outs » de ClickSend n'a pas pu être lue depuis la session.
+
+**À décider** : (1) un SMS « présentation » ou « créneaux » abandonné laisse-t-il quand même partir les relances de ce participant ? (règle ancienne : oui ; il n'y a pas de bouton pour renvoyer un SMS abandonné) ; (2) fermer les actions `rdv.*` de la porte HTTP, que plus aucun workflow n'utilise ; (3) archiver dans n8n les deux workflows `interne-rdv-…` créés plus tôt (jamais publiés) ; (4) le jeton de l'adresse des réponses apparaît dans les journaux de requêtes de Google (inhérent au jeton dans le chemin, ClickSend ne signe pas) : l'accepter ou le changer si besoin (« Changer l'adresse des réponses ») ; (5) avant le premier envoi chez Géolucie, changer le nom d'entreprise dans leurs réglages (rien ne l'impose : sans cela, leurs SMS partiraient signés « Mon entreprise »).
+
+**Non vérifié avec le vrai système** : aucun SMS réel envoyé ni reçu (faux ClickSend, faux Secret Manager, base en mémoire) ; la liste des statuts de ClickSend et le format de leurs réponses et SMS entrants viennent de leur documentation, de mémoire (un refus général non reconnu abandonnerait tous les SMS d'un espace en environ 30 minutes, avec alertes : d'où l'essai sur le numéro de test d'abord) ; `GET /v3/account` pour vérifier la clé et les codes d'erreur de lecture du coffre (5, 7, 9, 14) ; l'adresse des réponses de la forme `europe-west9-<projet>.cloudfunctions.net/rdvReponseSms/…` (si elle ne répond pas, prendre celle de la console Firebase) ; les noms de menus de ClickSend (règle « SMS entrants ») ; 153 caractères par morceau au-delà de 160 ; déploiement chez les clients.
+
+**Limites connues** : `rdv_messages` inscriptible par le navigateur d'un éditeur (règle joker) ; adresse des réponses protégée seulement par son jeton ; deux STOP simultanés peuvent n'en noter qu'un ; 500 rendez-vous non archivés lus à chaque tir ; chez un client, la carte de saisie n'apparaît que si le compte de Jérôme est aussi éditeur de cet espace (le serveur n'exige que son identité).
+
+## Rapport du matin du 13/11/2026 : nuit sécurité
+
+Version 2.45.1 (cette PR, la seule de la nuit à toucher la version, `docs/` et `wiki/`). Suite de l'audit du 12/11/2026 (PR 597, brouillon). Aucun code d'appli ni règle touché par cette PR : version, docs, anonymisation de ce fichier. Rien n'est déployé chez les clients.
+
+| Lot | PR | État |
+|---|---|---|
+| Workflow de déploiement (droits limités, action épinglée) et dépendances (`zod`, `puppeteer-core`) | 602 | fusionnée |
+| Anonymisation du dépôt (cliente, entreprise cliente) | 604 | fusionnée |
+| Liens et e-mails sûrs (Site web, LinkedIn, `mailto:`) | 605 | fusionnée |
+| Serveur OAuth et MCP (consentement détaillé, freins, erreurs générales, plafond PDF) | 607 | fusionnée |
+| Règles Firestore des clients (journal d'audit en création seule, `mcp_codes` fermé) | 608 | **ouverte, à fusionner par Jérôme après lecture** (étiquette `a-fusionner-par-jerome`, tests verts) ; rien ne change chez les clients avant « Déploiement plateforme clients > regles » |
+| Rapport d'audit | 597 | brouillon |
+
+**Décisions pour Jérôme** :
+- Réécrire ou non l'historique Git pour la cliente (nom et e-mail restent dans l'historique public) ; l'anonymisation de la 604 et de cette PR ne porte que sur les fichiers actuels. Il reste des prénoms de clients seuls dans `CLAUDE.md`, d'autres `docs/*.md` et quelques tests (hors périmètre de la 604).
+- Console Google (je n'y ai pas accès) : comptes de service dédiés aux fonctions (F1, F2), double authentification des comptes de Jérôme et du compte bot, sauvegardes (S1 : Storage sans sauvegarde, restauration Firestore jamais essayée).
+- Clé de déploiement longue durée (S2) : identité fédérée ou rotation.
+- En-têtes anti-clic (`X-Frame-Options`, `frame-ancestors`) puis politique de contenu (R3, N2) dans `firebase.json` : à décider.
+- App Check (F3) : à décider.
+
+**Reste à faire de l'audit** : M5 mesuré, pas appliqué (regarder `oauth_jeton_renouvele_sans_client` dans le journal après quelques jours, puis décider) ; M8 non fait (droits du compte de service à contrôler) ; M2 et F4 à faire côté clients (`functions/src/clients/routeur-oauth.js`, `functions-plateforme/src/devis-pdf.js`) ; `CODES_LISIBLES` à compléter (`resource-exhausted`) ; liste blanche des collections (R7) ; correctif serveur contre une fausse ligne de journal (`restaurer_depuis_audit`) ; les autres trouvailles basses (F5, F6, M3, M4, M6, M9, R4). Détail : `docs/securite-et-pannes.md`, section 15.
+
+**Non vérifié** : PDF réel sur Cloud Functions après la montée de `puppeteer-core` (Jérôme crée un PDF brouillon après le prochain déploiement) ; les écrans de la 605 sur les vraies fiches (5 vérifications dans la description de la PR) ; les règles de la 608 en réel (5 vérifications après publication) ; `--project=telephone` de la 607 ; l'alerte `npm audit` modérée restante (`gaxios`, `google-gax`, `uuid`…) ; l'historique Git plus ancien que les 50 derniers commits (pas rebalayé) ; rôles IAM réels, clés web restreintes, double authentification (console).
+
+## Rapport du matin du 13/11/2026 (nuit « GO NUIT »), bloc « À relancer » de l'Accueil
+
+Version 2.45.0. Cadrage : `docs/cadrage-a-relancer.md`. Aucune donnée de Jérôme touchée, aucune règle Firestore, aucune fonction du serveur, rien à brancher chez les clients (même code, section masquée sans le module Affaires).
+
+| Sujet | PR | État |
+|---|---|---|
+| Bloc « À relancer » (devis sans réponse, affaires qui dorment, personnes sans activité), brouillons à copier, liens utiles (LinkedIn, e-mail, appeler, devis), « J'ai relancé » | voir le résumé de la session | relue par Fable ; auto-merge armé quand la coche « Tests » est verte (état exact dans la PR) |
+
+Décisions prises seul : un devis dont l'affaire est perdue ou archivée n'a pas de ligne ; un devis sans date d'envoi prend sa date de finalisation ; plusieurs devis envoyés sur une affaire : le plus ancien seul ; « J'ai relancé » repart de zéro aussi pour le devis ; pas de lien vers le PDF (le lien mène au devis) ; la date de création d'une affaire compte comme dernier mouvement à défaut d'autre.
+Non vérifié avec le vrai système : le bloc sur les vraies données de Jérôme (seuls les jeux de test ont servi), le clic réel sur « Ouvrir LinkedIn » et « E-mail » (liens vérifiés dans le HTML), la suite `fonctions` du palier rapide (dépendances du dossier `functions/` absentes dans ce dossier de travail : la coche GitHub fait foi).
+
 ## Rapport du matin du 13/11/2026 : nuit « GO NUIT », Réseaux sociaux, pistes et carte mentale
 
 Version 2.44.0 (cette PR, la seule à toucher la version, `js/os/version.js`, le test de version et `wiki/`). Aucune donnée de Jérôme touchée, aucun secret affiché, `firestore.rules` non touché (la nouvelle table passe par le joker des règles). Fiche du flux : `docs/reseauxsociaux-pistes-et-sources.md`.
@@ -108,14 +835,14 @@ Pas de nouvelle version dans cette PR de docs (la version reste 2.40.0). Tableau
 | Docs de la matinée | cette PR | brouillon |
 
 - **Déploiements chez les clients faits le 10/11** (un par un, après le test de Jérôme) : `hosting` (portail), puis une 2e fois après la PR 572 ; `mcp` (565 + 568) ; `fonctions` (logo dans le PDF, droit IAM étendu par Jérôme : `docs/pdf-clients.md`, étape 2 bis).
-- **Testé par Jérôme** : le portail chez lui et chez MCA, le logo du PDF, le menu du compte.
-- **Test du bot de MCA après `mcp` : FAIT** (le bot répond, confirmé par Jérôme le 10/11). **Bulle vocale** : désactivée depuis le 09/11 (jeton retiré), remise le 10/11 par Jérôme (jeton collé dans l'étape n8n « Envoyer la bulle vocale (Telegram) », workflow `client-mca-etancheite-agent-devis`) ; testée par Jérôme, OK. Le jeton est dans le workflow n8n, jamais dans un export ni dans le dépôt ; option future : envoyer la bulle sans écrire le jeton dans l'adresse.
+- **Testé par Jérôme** : le portail chez lui et chez le client pilote, le logo du PDF, le menu du compte.
+- **Test du bot du client pilote après `mcp` : FAIT** (le bot répond, confirmé par Jérôme le 10/11). **Bulle vocale** : désactivée depuis le 09/11 (jeton retiré), remise le 10/11 par Jérôme (jeton collé dans l'étape n8n « Envoyer la bulle vocale (Telegram) », workflow `client-pilote-agent-devis`) ; testée par Jérôme, OK. Le jeton est dans le workflow n8n, jamais dans un export ni dans le dépôt ; option future : envoyer la bulle sans écrire le jeton dans l'adresse.
 - **Pas pu être vérifié** : le profil réel du jeton du bot n'a pas pu être lu dans le journal (gcloud non authentifié depuis la session) : **à vérifier**.
 
 **Décisions de Jérôme du 10/11/2026** :
 - Garantie courte du profil `assistant-devis` (PR 565) : **acceptée**.
 - Déploiements chez les clients **un par un après son test** (`hosting`, `mcp`, `fonctions`).
-- Mémoire du bot n8n de MCA ramenée de 30 à 12 échanges (workflow n8n, hors dépôt) + filtre qui retire du message Telegram les blocs internes `[CODE:…]` et `[DEVIS …]` (hors dépôt).
+- Mémoire du bot n8n du client pilote ramenée de 30 à 12 échanges (workflow n8n, hors dépôt) + filtre qui retire du message Telegram les blocs internes `[CODE:…]` et `[DEVIS …]` (hors dépôt).
 - Coordonnées bancaires **masquées en lecture MCP** (PR 568).
 - Lien PDF signé de `obtenir_pdf_officiel_devis` (valable 5 minutes) : accepté tel quel.
 - Attribution des devis dirigeant / secrétaire : **on laisse comme maintenant** (un seul jeton, `creePar` = l'acteur du jeton, propriétaire vide). Idée future : un jeton par personne, avec choix du jeton selon le canal Telegram.
@@ -128,9 +855,9 @@ Pas de nouvelle version dans cette PR de docs (la version reste 2.40.0). Tableau
 **Restes (pas des décisions)** :
 - Ligne d'explication sur l'écran Statistiques, « Les devis de test ne sont pas comptés. » : **validée par Jérôme le 10/11, faite dans cette PR** (toujours visible, cas vide compris ; un devis `[TEST]` n'entre pas dans les statistiques).
 - Mineurs de la PR 569 : le `.catch` de l'export n'est pas testé sur chaque chemin ; un double clic lance deux exports ; sur téléphone le tiroir reste ouvert après le clic (comme dans Réglages) ; le rôle lecteur dépend des règles Firestore.
-- Les fiches « Test Dupont » et « Test Martin » (organisations) restent dans l'espace de MCA : suppression demandée par Jérôme, **à faire à l'écran par lui**, jamais en lot.
+- Les fiches « Test Dupont » et « Test Martin » (organisations) restent dans l'espace du client pilote : suppression demandée par Jérôme, **à faire à l'écran par lui**, jamais en lot.
 
-**Prochaines étapes** : (1) Jérôme envoie un message de test au bot de MCA ; (2) lire dans le journal d'une vraie exécution les arguments de `lister_devis` envoyés par n8n (sans lire les données d'exécution des nœuds HTTP) ; (3) décider de la ligne « devis de test non comptés » ; (4) petite PR de code pour les mineurs de la 569 si Jérôme les veut.
+**Prochaines étapes** : (1) Jérôme envoie un message de test au bot du client pilote ; (2) lire dans le journal d'une vraie exécution les arguments de `lister_devis` envoyés par n8n (sans lire les données d'exécution des nœuds HTTP) ; (3) décider de la ligne « devis de test non comptés » ; (4) petite PR de code pour les mineurs de la 569 si Jérôme les veut.
 
 ---
 
@@ -153,7 +880,7 @@ Version 2.40.0 (cette PR). Tableau des choses à faire : `.github/A-FAIRE.md` (s
 **Visite guidée du portail Devis seul** (captures de la PR 567 : `tests/e2e/captures/recette-portail/`, et de la PR 566 : `tests/e2e/captures/portail-menu/`) : adresse `#/portail-devis` chez toi (ton site s'est redéployé tout seul), `#/espace/<client>/portail-devis` chez un client (après « hosting », sur ton feu vert). Le menu : **Devis** (page d'arrivée : la liste, Kanban/Liste/Archives, « + Devis ») · **Clients** (les personnes à qui on fait des devis, « + Client », fiche sans Affaires) · **Catalogue** (la liste de prix de l'artisan, ses articles s'ajoutent en un clic dans un devis) · **Relances** (devis envoyés sans réponse depuis 10 jours, « Préparer l'e-mail », « Relancé ») · **Statistiques** (chiffre d'affaires signé HT, taux de transformation, devis par statut, mois par mois) + « Espace complet ». Parcours complet vérifié en test (ordinateur et téléphone) : client → devis avec lignes du catalogue → finaliser → envoyé → signé → Relances → Statistiques (96 € HT, 1 signé sur 2 envoyés = 50 %) → export (Réglages > Devis > « Exporter mes données ») → Espace complet.
 
 - **Décisions prises seul (à confirmer)** : voir `.github/A-FAIRE.md` (titre « Clients », pas d'entrée Organisations, colonne de droite retirée en Devis seul, règles de dates des Statistiques, garantie courte dans la PR 565, objet souple plutôt que strict dans la PR 565).
-- **Ce que Jérôme doit faire** : (1) ouvrir `#/portail-devis` chez lui et parcourir les cinq pages ; (2) dire si on déploie chez les clients, **un élément à la fois** : `hosting` (portail), puis `mcp` (PR 564) ; (3) accord ou refus sur la PR 565 (garantie courte) ; (4) accord sur la réduction de la mémoire du bot (30 → 8-10 messages) ; (5) renommer l'ancien credential « MCA - MCP du bot de devis » ; logo d'espace chez lui : non par défaut.
+- **Ce que Jérôme doit faire** : (1) ouvrir `#/portail-devis` chez lui et parcourir les cinq pages ; (2) dire si on déploie chez les clients, **un élément à la fois** : `hosting` (portail), puis `mcp` (PR 564) ; (3) accord ou refus sur la PR 565 (garantie courte) ; (4) accord sur la réduction de la mémoire du bot (30 → 8-10 messages) ; (5) renommer l'ancien credential « client pilote - MCP du bot de devis » ; logo d'espace chez lui : non par défaut.
 - **Pas pu être vérifié avec le vrai système** : le vrai serveur (la recette simule `devisFinaliser`, `devisChangerStatut`, `devisEnregistrerEnvoi`, l'e-mail) ; le journal d'un vrai appel du bot (champs envoyés par n8n) avant de déployer la PR 565 ; `test:smoke` de la 563, 564 et 565 (pas de navigateur dans le bac à sable des sessions, la coche GitHub a fait foi).
 - **Faux rouges déjà vus** : un lancement « Tests » annulé après un push ; `fiches-coherentes` rouge dans le bac à sable (`apis.google.com` injoignable) mais vert sur GitHub.
 
@@ -183,7 +910,7 @@ Version 2.39.0 (cette PR). Tableau des choses à faire : `.github/A-FAIRE.md`. R
 - **Chez les clients, PAS déployé (attend l'accord de Jérôme, un élément à la fois, dans cet ordre)** : PR 552 et 553 = `fonctions` (nouvelle fonction `devisChoisirAffaire` dans `functions-plateforme/src/index.js`, `functions-plateforme/src/devis.js`, `functions/src/coeur/devis.js` partagé) → `mcp` (`finaliser_devis` et `lire_devis` avec `avertissement`, `restaurer.js`) → `hosting` (éditeur, liste, filtre). `hosting` en dernier : sinon le bouton « Choisir l'affaire » appellerait une fonction absente. Aucune règle Firestore. Tant que ce n'est pas fait, les clients avec Affaires doivent encore choisir une affaire pour finaliser.
 - **État de la nuit GitHub** : « Tests de nuit » 122 à 129 verts. Aucune PR ouverte.
 - **Pas pu être vérifié avec le vrai système** : le brouillon Gmail réel avec le texte de relance (nœud n8n hors dépôt) ; la capture téléphone identique entre deux tests de l'écran Relances (même rendu) ; deux échecs non reproduits en bac à sable (R13 `modules-client`, « Imprimer » des menus) ; `qui_suis_je` avec un vrai jeton après la 549/550 ; les données de Jérôme.
-- **Réponses de Jérôme du 08/11/2026 aux questions ci-dessous (1 à 3)** : affaire archivée **refusée** comme cible (côté serveur) ; affaire d'un autre client **refusée** (côté serveur, D2) ; aide **neutre** sous « Affaire » : « Facultatif : à choisir si ce devis suit une affaire. » ; devis de test sur affaire réelle **autorisé** (D5) ; menu « … » et lecteur : **pas de changement** (D3) ; Relances : « Relancé le » et **10 jours**, inchangés ; Statistiques du portail : nom **« Devis signés »**. Déployé chez les clients le 09/11 (runs 162 à 164) : PR 552 et 553 seulement, **ces réponses ne sont pas encore codées** (petite PR de code, Fable obligatoire).
+- **Réponses de Jérôme du 08/11/2026 aux questions ci-dessous (1 à 3)** : affaire archivée **refusée** comme cible (côté serveur) ; affaire d'un autre client **refusée** (côté serveur, D2) ; aide **neutre** sous « Affaire » : « Facultatif : à choisir si ce devis suit une affaire. » ; devis de test sur affaire réelle **autorisé** (D5) ; menu « … » et lecteur : **pas de changement** (D3) ; Relances : « Relancé le » et **10 jours**, inchangés ; Statistiques du portail : nom **« Devis signés »**. Déployé chez les clients le 09/11 (runs 162 à 164) : PR 552 et 553 seulement, **ces réponses sont codées depuis le 14/11/2026 (PR 619, fusionnée, `ba8b2765`)** : affaire archivée et affaire d'un autre client refusées par le serveur, aide neutre sous « Affaire », mineurs de restaurer.js (marge de 2 minutes), de `routeur-oauth.js` (`interne` refusé) et des tests ; **pas encore déployées chez les clients** (accord de Jérôme à demander : `fonctions`, `mcp`, `hosting`, un à la fois).
 - **Questions ouvertes pour Jérôme** : (1) PR 553 : accepter une affaire **archivée** comme cible de « Choisir l'affaire » (aujourd'hui acceptée) ? un compte **lecteur** ne voit ni « Sans affaire » ni « Choisir l'affaire » dans la barre du haut (décision prise seul) ? **D1** une affaire supprimée (`affaireId` orphelin) compte comme « Sans affaire » et le serveur permet le rattachement : garder ? **D2** le serveur doit-il refuser une affaire d'un autre client (l'écran ne propose que celles du client) ? **D3** « Choisir l'affaire » aussi dans le menu « … » ? **D4** déjà sur cette affaire = `rien: true` sans écrire ; **D5** devis de test sur affaire réelle : refuser ? (2) PR 552 : sur un brouillon sans client, l'aide sous « Affaire » et la phrase du panneau des totaux disent la même chose ; option proposée : aide neutre « Facultatif : à choisir si ce devis suit une affaire. » pour ne dire la phrase qu'une fois. (3) Relances : « Relancé le … » (actuel) ou « Relance envoyée le … » ? délai 7 / 10 / 15 jours ? (4) garde-fou au-delà de 1000 documents (question 6). (5) Anciennes : condition de paiement autre que l'acompte, mention déchets sur le PDF officiel, prix par module, secteur de l'agence, logiciel de facturation, sauvegarde n8n du VPS, commits locaux non poussés, dates des clés de la page Maintenance.
 - **Décisions prises seul (nuit)** : PR 552 : pas de bouton secondaire dans la fenêtre « Finaliser ce devis ? » ; mots « Sans affaire » / « Choisir l'affaire » ; écran avant outil MCP. PR 553 : rattachement sens unique (sans affaire → une affaire ; ni changement ni retrait), toutes les versions sans affaire de la racine, montant recalculé dans la même transaction, restaurable, refus de restauration si le statut a changé ou si une version a été créée depuis ; filtre dans Filtres > Affaire ; rien en Devis seul ; bouton aussi dans la barre du devis finalisé ; affaire créée mais non rattachée : le bouton principal réessaie sans créer de doublon.
 - **Ce que Jérôme doit faire** : (1) **jeton n8n** : après le déploiement de son serveur (fait), vérifier `qui_suis_je` avec un jeton `complet`, PUIS modifier **en place** la ligne `n8n-devis` de `MCP_JETONS` (`"profil": "bibliothecaire"` → `"agent-devis"`), dans une nouvelle version du secret, **jamais deux lignes de même `jeton`** (codes de confirmation et plafonds liés au nom ; en cas de doublon d'empreinte, la dernière ligne gagne), attendre 1 minute (cache 60 s), limites explicites (`limites`) conseillées ; (2) **brief n8n hors dépôt** : le workflow propose ou choisit l'affaire avant de finaliser, lit le champ `avertissement` de l'aperçu de `finaliser_devis`, et ne force plus `creer_affaire` ; (3) essayer chez lui un **brouillon Gmail de relance** depuis l'écran Relances ; (4) donner son accord pour le déploiement clients (`fonctions`, `mcp`, `hosting`) ; (5) répondre aux questions ci-dessus.
@@ -761,7 +1488,7 @@ Non consulté (commande : `gh run list --workflow "Tests de nuit" --limit 3`).
 - **À trancher avec Jérôme** : `docs/deploiement-client.md` (points « ? » : MCP du client, dossier Drive racine, qui est présent aux étapes 4, 6 et 7, accord écrit sur les données).
 - **Chemin réel du dépôt sur le Mac de Jérôme** : `/Users/jeromechevalier/Code-Chevalier-IA/chevalier-ia-os` (l'ancien chemin Google Drive n'est plus à utiliser ; corrigé dans `docs/activer-desactiver-modules.md`).
 - **Non vérifié avec le vrai système** : le rendu sur un vrai téléphone ; le comportement de l'Accueil sur la vraie base après la PR 204 ; l'instabilité réelle d'I18 (non reproduit).
-- **Encore à faire** (rien n'est codé) : refuser à l'écran la proposition d'essai restée dans sa base ; relevé hebdomadaire des indicateurs et réglages d'Ingrid ; renommage des fonctions et du module `tableaudebord` (de jour, avec alias) ; légende de la pastille d'activité ; chaîne d'étapes visible dans l'Historique ; simplifier le doublon « à traiter » de Maintenance.
+- **Encore à faire** (rien n'est codé) : refuser à l'écran la proposition d'essai restée dans sa base ; relevé hebdomadaire des indicateurs et réglages de la cliente ; renommage des fonctions et du module `tableaudebord` (de jour, avec alias) ; légende de la pastille d'activité ; chaîne d'étapes visible dans l'Historique ; simplifier le doublon « à traiter » de Maintenance.
 
 ## Rapport du matin : 5e et 6e nuit « GO NUIT » (22 au 23/10/2026, version 2.25.0)
 
@@ -781,7 +1508,7 @@ Jérôme a donné « GO NUIT » le 22/10/2026 après une longue conception avec 
 | (numéro 199 : pris par une autre session, sans lien avec cette nuit ; non vérifié) | 199 | – |
 | Documentation 2.25.0 et wiki | 203 | cette PR |
 
-**Déjà en ligne chez Jérôme** (chaque fusion déploie les fonctions et le site de son CRM) : tout ce qui précède, sauf le renommage des tables (code éteint). **Pas chez Ingrid** (plateforme clients non déployée).
+**Déjà en ligne chez Jérôme** (chaque fusion déploie les fonctions et le site de son CRM) : tout ce qui précède, sauf le renommage des tables (code éteint). **Pas chez la cliente** (plateforme clients non déployée).
 
 **À regarder à l'écran (recette de Jérôme, 5 vérifications)** : (1) le menu de gauche a 8 entrées (Accueil, Personnes, Organisations, Affaires, Projets, Veille, Automatisations, Maintenance) ; Veille, Automatisations et Maintenance ouvrent des pages à onglets ou à blocs ; (2) la pastille rouge « n » sur Automatisations (une proposition d'essai fictive attend, prénom Alex) : la valider ou la refuser la fait baisser seule ; (3) Maintenance : un seul écran, bouton « Filtres », « Historique des saisies » replié ; `#/tableaudebord/technique` ouvre le même écran ; (4) sur une fiche affaire ou projet : « Notes épinglées » (carte jaune) au-dessus de « À faire » ; (5) l'Accueil : le bloc « Indicateurs » et le bloc « À faire ». **Cas vide** : « Rien à valider pour l'instant. », « Aucune activité à faire. », pas de section « Notes épinglées » sans note épinglée. **Cas d'erreur** : lecture refusée = pas de pastille et aucun message ; lecture de Maintenance impossible = message avec « Réessayer ».
 
@@ -801,13 +1528,13 @@ Jérôme a donné « GO NUIT » le 22/10/2026 après une longue conception avec 
 **Questions et idées en attente (rien n'est codé)** :
 - **Voir la chaîne d'étapes dans l'Historique** : aujourd'hui elle n'est que sur « À valider ». Deux pistes : relier l'exécution à la proposition (lien ou mini-chaîne sur la ligne), ou mettre la chaîne dans l'onglet Automatisations lui-même. Elle ne s'allume que pour les workflows qui annoncent leurs étapes (seul « proposer » le fait).
 - **Légende de la pastille d'activité** des cartes d'affaires (verte : activité prévue, rouge : en retard, grise : aucune) : le sens ne s'affiche qu'au survol ; une légende ou un texte est possible.
-- **Indicateurs** (`docs/tables.md`) : relevé hebdomadaire (dimanche soir) écrit par une fonction planifiée du serveur ; réglage « quels indicateurs afficher + cibles mensuelles » pour Ingrid (écran de Réglages « Indicateurs » à monter chez les clients, `objectifs: true`) ; module d'analyse « Tableau de bord » quand il y a 8 à 10 semaines d'historique. Le renommage des fonctions et du module `tableaudebord` se fait de jour, avec alias.
+- **Indicateurs** (`docs/tables.md`) : relevé hebdomadaire (dimanche soir) écrit par une fonction planifiée du serveur ; réglage « quels indicateurs afficher + cibles mensuelles » pour la cliente (écran de Réglages « Indicateurs » à monter chez les clients, `objectifs: true`) ; module d'analyse « Tableau de bord » quand il y a 8 à 10 semaines d'historique. Le renommage des fonctions et du module `tableaudebord` se fait de jour, avec alias.
 - **Bouton « Générer devis »** : `docs/actions-de-fiche.md`.
 - **Plus tard** : l'animation fine de la chaîne ; la vraie action du workflow B ; les canaux e-mail et SMS (chantier de sécurité à relire) ; la porte de la base 2 ; en base 2, `crm_audit` et `mcp_codes` sont écrivables par un éditeur depuis le navigateur (à fermer) ; la plateforme clients (déploiement manuel). **Rien sur la plateforme clients ne se fait tant que tout n'a pas été testé sur la plateforme de Jérôme.**
 
 ## Rapport : suppression de la fonctionnalité « En pause » (version 2.23.0)
 
-Décision de Jérôme (22/10/2026) : plus de pause, ni pour les affaires ni pour les projets. Une affaire est ouverte, gagnée ou perdue ; un projet est actif ou terminé ; pour relancer plus tard, on planifie une activité (comme dans Pipedrive). Retiré : bouton et menu « En pause », boîte « Date de réveil », filtre « Statut : En pause », bloc « Reprendre contact » de l'Accueil, outils MCP `mettre_en_pause`, `mettre_projet_en_pause`, `reprendre_projet` (sans alias ; 40 outils pour le profil bibliothécaire). Les 4 affaires de Jérôme qui étaient en pause ont été rouvertes avec `rouvrir_affaire` (accord écrit de Jérôme) ; Ingrid n'en a aucune. Tolérance : un document ancien au statut `en_pause` s'affiche comme ouvert (affaire) ou actif (projet), un filtre enregistré avec « En pause » se lit comme « Ouverte » / « Actif », et les anciens événements « Affaire en pause jusqu'au … » restent dans l'Historique (filtre « Affaires »). Règles Firestore non touchées.
+Décision de Jérôme (22/10/2026) : plus de pause, ni pour les affaires ni pour les projets. Une affaire est ouverte, gagnée ou perdue ; un projet est actif ou terminé ; pour relancer plus tard, on planifie une activité (comme dans Pipedrive). Retiré : bouton et menu « En pause », boîte « Date de réveil », filtre « Statut : En pause », bloc « Reprendre contact » de l'Accueil, outils MCP `mettre_en_pause`, `mettre_projet_en_pause`, `reprendre_projet` (sans alias ; 40 outils pour le profil bibliothécaire). Les 4 affaires de Jérôme qui étaient en pause ont été rouvertes avec `rouvrir_affaire` (accord écrit de Jérôme) ; la cliente n'en a aucune. Tolérance : un document ancien au statut `en_pause` s'affiche comme ouvert (affaire) ou actif (projet), un filtre enregistré avec « En pause » se lit comme « Ouverte » / « Actif », et les anciens événements « Affaire en pause jusqu'au … » restent dans l'Historique (filtre « Affaires »). Règles Firestore non touchées.
 
 **À regarder à l'écran** : (1) fiche d'une affaire : menu « … » = Archiver / Supprimer, plus de « En pause » ; (2) Affaires, Liste, Filtres : Statut = Ouverte, Gagnée, Perdue ; (3) Accueil : plus de « Reprendre contact » ; (4) Projets : fiche (« Terminer » seul), menu d'une carte, Filtres (Actif, Terminé) ; (5) Historique d'une affaire qui a eu une pause : l'ancienne phrase s'affiche toujours. **Pas pu vérifier** : plateforme clients réelle, téléphone, Journal des modifications sur un vieil événement. **Annotations d'audit à faire** : `docs/audit-fonctionnel/` (constats A-04, C-20, E-14 : « pause supprimée le 22/10/2026 »), `docs/roadmap.md`.
 
@@ -836,7 +1563,7 @@ Décisions N1 à N7 de Jérôme, un sujet par PR, relues par Fable, fusionnées 
 
 **Cas vide / erreur** : étiquettes, aucune existante → seul « + Nouvelle étiquette » ; nom vide ou en double → message sous le champ. Livrable : « Le titre est obligatoire. ». Propriétaire : jamais vide ; en cas d'échec d'écriture, l'ancienne valeur reste.
 
-**Pas pu vérifier avec le vrai système** : vraie base, téléphone réel, plateforme clients (Ingrid), outils MCP renommés (visibles après redéploiement et reconnexion).
+**Pas pu vérifier avec le vrai système** : vraie base, téléphone réel, plateforme clients (la cliente), outils MCP renommés (visibles après redéploiement et reconnexion).
 
 **Reste à faire** : voir la liste de la nuit précédente ci-dessous (phrases de Sources dans Réglages, I16 boutons, place de `boutonFiltres`, anciens défauts de tests). Le crayon de Propriétaire reste visible sur écran tactile (seulement lui). Le focus clavier n'est pas rendu après un choix dans la liste (comportement existant de Source).
 
@@ -859,7 +1586,7 @@ Jérôme a validé ses décisions le 22/10/2026 puis écrit « GO NUIT ». Claud
 
 **À regarder à l'écran (recette de Jérôme)** : les « 5 vérifications » de chaque PR sont dans leur description (169 à 177). Les plus importantes : (1) une affaire : plus de bouton « Gagnée », le « 999 € » est à la hauteur des boutons « Perdue / En pause » ; (2) un projet : « Livrables 0/1 », « Clique ici pour ajouter un livrable… » et la pastille « Tâche » dans l'activité ; (3) l'Historique d'une fiche : « Filtres », coche deux types, la pastille indique 2, le filtre reste quand on ouvre une autre fiche ; (4) Personnes : la Source ne propose que la liste des Réglages, la Ville n'a plus de doublon ; (5) Journal, Veille, Automatisations : le même bouton « Filtres » partout.
 
-**Données de Jérôme modifiées pendant la nuit (accord explicite de Jérôme)** : les phrases de source qui n'étaient pas dans la liste (4 affaires, 2 personnes) ont été remplacées par une valeur de la liste, et la phrase d'origine a été gardée dans une note de la fiche (le journal des modifications garde les copies « avant »). **À faire par Jérôme** : une phrase de source n'a pas pu être retrouvée sur une fiche avec les outils disponibles ; dans Personnes, filtre « Source » pour la repérer, la remplacer, puis **retirer les phrases de la liste dans Réglages, Sources** (le code ne recopie plus rien dans cette liste). Rien n'a été modifié chez Ingrid (plateforme clients non déployée : ses changements arrivent au prochain déploiement manuel).
+**Données de Jérôme modifiées pendant la nuit (accord explicite de Jérôme)** : les phrases de source qui n'étaient pas dans la liste (4 affaires, 2 personnes) ont été remplacées par une valeur de la liste, et la phrase d'origine a été gardée dans une note de la fiche (le journal des modifications garde les copies « avant »). **À faire par Jérôme** : une phrase de source n'a pas pu être retrouvée sur une fiche avec les outils disponibles ; dans Personnes, filtre « Source » pour la repérer, la remplacer, puis **retirer les phrases de la liste dans Réglages, Sources** (le code ne recopie plus rien dans cette liste). Rien n'a été modifié chez la cliente (plateforme clients non déployée : ses changements arrivent au prochain déploiement manuel).
 
 **Ce qui n'a pas pu être vérifié avec le vrai système** : tout a été testé sur émulateurs et avec le navigateur de test ; pas de vraie base de Jérôme ni de vrai téléphone, pas de vrais clients MCP (les outils renommés `ajouter_livrable_projet` et `terminer_livrable_projet` ne sont visibles dans l'assistant qu'après redéploiement du serveur MCP et reconnexion), pas de plateforme clients. Le test J4 des Automatisations et « assistant non administrateur » échouent en local pour des causes déjà connues (fuseau du bac à sable, erreur 409 de l'émulateur) ; ils passent sur GitHub.
 
@@ -870,11 +1597,11 @@ Jérôme a validé ses décisions le 22/10/2026 puis écrit « GO NUIT ». Claud
 2. **I16 : aligner les boutons restants** (liste dans `docs/consignes-ui.md`, section « Boutons »), à discuter avec Jérôme : pastilles Appel / Rendez-vous / Email / Tâche (un 4e style ?), « Créer le projet », le style discret ; zone de clic des « + Ajouter » sur téléphone (44 px).
 3. Anciens défauts de tests : P1 et C12 (fenêtre 22 h–minuit UTC) ; C30 téléphone de `projets.spec.js` ; `ports-et-isolation.test.js` ; le test « assistant non administrateur » (erreur 409 à filtrer comme dans `filtres-commun.spec.js`).
 4. Roadmap : `boutonFiltres` / `fenetreFiltres` vivent dans `js/modules/crm/filtres.js` mais servent à tout (leur place logique serait `js/os/ui.js`).
-5. Audit de sécurité Fable (cette semaine ou la suivante, décision de Jérôme), audit des différences Jérôme / clients, configuration des types d'activité par l'utilisateur, retours d'Ingrid.
+5. Audit de sécurité Fable (cette semaine ou la suivante, décision de Jérôme), audit des différences Jérôme / clients, configuration des types d'activité par l'utilisateur, retours de la cliente.
 
 ## Rapport du matin : nuit « GO NUIT » du 21 au 22/10/2026 (version 2.19.0)
 
-Jérôme a donné « GO NUIT » le 21/10/2026 au soir ; Claude a codé les idées de `docs/idees-affaires-projets.md` (revue faite avec Jérôme) en autonomie, un sujet par PR, relue par Fable avant chaque fusion, fusionnée seule quand la coche « Tests » est verte (protocole dans `CLAUDE.md`). **Rien n'a eu besoin de la liste d'arrêt** : aucune règle Firestore, aucune migration, aucun déploiement de la plateforme clients (le CRM d'Ingrid n'a pas bougé : il ne se met à jour que par le workflow manuel).
+Jérôme a donné « GO NUIT » le 21/10/2026 au soir ; Claude a codé les idées de `docs/idees-affaires-projets.md` (revue faite avec Jérôme) en autonomie, un sujet par PR, relue par Fable avant chaque fusion, fusionnée seule quand la coche « Tests » est verte (protocole dans `CLAUDE.md`). **Rien n'a eu besoin de la liste d'arrêt** : aucune règle Firestore, aucune migration, aucun déploiement de la plateforme clients (le CRM de la cliente n'a pas bougé : il ne se met à jour que par le workflow manuel).
 
 | Sujet | PR | État |
 |---|---|---|
@@ -905,11 +1632,11 @@ Jérôme a donné « GO NUIT » le 21/10/2026 au soir ; Claude a codé les idée
 4. `js/modules/crm/journal.js` ~l.172 écrit encore « gardée 90 jours » : contraire à la décision du 04/10/2026 (point 1 plus bas : « Appliquer la décision pas de RGPD »).
 5. **I11 suite, I12 suite** : rien ; **I1, I3** abandonnées.
 6. Audit de sécurité Fable (semaine prochaine), audit des différences Jérôme / clients, second passage du look compact, aide client publique, chantier ChatGPT sur le MCP, allègement des fiches.
-7. Retours d'Ingrid (premier client réel depuis le 21/10/2026).
+7. Retours de la cliente (premier client réel depuis le 21/10/2026).
 
 ## État au 21/10/2026
 
-- **Premier client réel en service (21/10/2026)** : Ingrid utilise désormais le CRM. Appel téléphonique fait par Jérôme ce jour ; les 8 tâches de préparation du projet « Accompagnement Ingrid » étaient faites. L'e-mail prévu ce jour n'est plus à envoyer (l'appel l'a remplacé). Elle remontera ce qu'elle remarque : traiter ses retours en petites PR. Aucun détail de client dans ce dépôt public.
+- **Premier client réel en service (21/10/2026)** : la cliente utilise désormais le CRM. Appel téléphonique fait par Jérôme ce jour ; les 8 tâches de préparation du projet « Accompagnement (client réel) » étaient faites. L'e-mail prévu ce jour n'est plus à envoyer (l'appel l'a remplacé). Elle remontera ce qu'elle remarque : traiter ses retours en petites PR. Aucun détail de client dans ce dépôt public.
 - **Synchronisation GitHub vérifiée le 21/10/2026** : `main` est au commit 66dbc52 (PR 155), la branche de session le contient, rien n'est en retard.
 - **Champ texte libre : fusionné** (PR 145 en 2.16.0, PR 149 en 2.16.2 : hauteur fixe de 4 lignes avec ascenseur, 16 px au moins sur téléphone). Plus rien à reprendre. **Reste du chantier lié** : allègement des fiches Affaires et Projets (trop de champs affichés), inventaire champ par champ (« je le regarde » / « jamais ») puis décision avec Jérôme. Pas de tags sur les affaires et projets (décision du 19/10/2026). Détail : second cerveau, fiches `Plateforme clients - décisions du module Automatisations et de la veille` et `Idée - affaires et projets dans le CRM de Chevalier IA OS`. Règle de Jérôme : une capture ou une maquette avant tout développement d'un écran.
 - **Tests de PR corrigés (PR 158, fusionnée le 21/10/2026)** : un fichier de test ajouté ne déclenche plus la suite complète ; la coche = rapide + smoke + parcours de la PR. Mesure à faire sur les premières PR de code : si la coche dépasse 10 minutes, revoir avec Fable (objectif : environ 5 minutes). Les nuits des 19, 20 et 21/10 étaient rouges (issue GitHub 156, onglet Documents en format téléphone) : Jérôme a décidé de ne pas enquêter, à revoir après la nuit du 21 au 22/10.

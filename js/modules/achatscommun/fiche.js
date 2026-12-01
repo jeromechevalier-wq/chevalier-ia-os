@@ -1,0 +1,126 @@
+// Fiche à deux colonnes du volet de « l'application Factures » (27/11/2026, règle de la maquette v3) : les libellés à gauche, les valeurs à droite.
+// RÈGLE : en mode « Modifier », LA MISE EN PAGE NE BOUGE PAS. La colonne des libellés reste exactement à sa place ; chaque valeur modifiable devient un champ SUR PLACE,
+// dans la même case (même largeur, même hauteur de ligne : la valeur lue et le champ ont la même boîte, voir css/achatsfactures-appli.css, `.af-valeur` et `.af-champ-fiche`).
+// D'abord en lecture ; « Modifier » ; puis « Enregistrer » / « Annuler ». « Annuler » jette la saisie et rend les valeurs d'origine. Aucun appel réseau ici : `surEnregistrer` est donné.
+// A53 (29/11/2026) : DÉPLACÉE telle quelle de js/modules/achatsfactures/fiche.js vers achatscommun, pour servir aussi à la fiche fournisseur de l'écran Fournisseurs.
+import { h, icone, iconeInfo, remplir, champIntelligent } from '../../os/ui.js';
+import { bulleCadenas } from '../achatscommun/cadenas.js';
+
+/** Le cadenas d'une ligne : le composant commun des Achats (bulle d'explication avec un cadenas à la place du « i »). */
+const cadenasDe = (l) => bulleCadenas(l.cadenas, l.libelle, l.cle);
+
+const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.';
+
+/**
+ * `lignes` : [{ cle, libelle, valeur (texte montré), saisie? (texte du champ ; défaut : valeur), modifiable?, placeholder?, classe?, cadenas? (phrase du mode d'emploi de la base),
+ *   suggestions? (A42 : `fournir` du champ intelligent commun ; le champ propose alors des valeurs existantes, la saisie libre reste possible) }].
+ * `surEnregistrer(valeurs)` : reçoit { cle: texte } des lignes modifiables ; renvoie false pour rester en modification sans message (l'utilisateur a renoncé),
+ * lève une erreur (message français) pour l'afficher sous la fiche. Après un succès, l'appelant redessine la fiche avec les nouvelles données.
+ * `mode` : 'lecture' (défaut) ou 'creation' (tout de suite en saisie : « Annuler » appelle `surAnnuler`).
+ * `actionsLecture` : boutons montrés en bas de la fiche en lecture, avant « Modifier » (par exemple « Le fournisseur a changé d'IBAN »).
+ * `modifierBloque` (PR A18) : une phrase ; « Modifier » est alors GRISÉ, suivi de la bulle qui dit pourquoi (ex. « Pas encore possible avec cette base. »). Rien ne s'ouvre.
+ * Clavier : « Modifier » pose le focus dans le premier champ ; « Annuler » le rend au bouton « Modifier ».
+ * Renvoie { element, modifier(), enModification() }.
+ */
+export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, mode = 'lecture', note = null, libelleEnregistrer = 'Enregistrer', actionsLecture = [], modifierBloque = null }) {
+  const creation = mode === 'creation';
+  let modification = creation;
+  let occupe = false;
+  const modifiables = lignes.filter((l) => l.modifiable);
+  const dl = h('dl', { class: 'af-fiche-dl' });
+  const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'fiche' } });
+  const bas = h('div', { class: 'af-fiche-bas' });
+  const element = h('div', { class: 'af-fiche', dataset: { role: 'fiche', mode: modification ? 'modification' : 'lecture' } }, dl, note ? h('p', { class: 'aide af-fiche-note' }, note) : null, erreur, bas);
+  let champs = new Map();
+
+  /** La valeur lue tient-elle sur plusieurs lignes ? On mesure le TEXTE (pas la boîte, qui garde la hauteur d'un champ même pour 2 lignes courtes sur téléphone). */
+  const surPlusieursLignes = (e) => {
+    const r = document.createRange(); r.selectNodeContents(e);
+    const interligne = parseFloat(getComputedStyle(e).lineHeight) || 0;
+    return interligne > 0 && r.getBoundingClientRect().height > interligne * 1.5;
+  };
+  const montrerErreur = (message) => { erreur.textContent = message ?? ''; erreur.hidden = !message; };
+
+  function dessiner() {
+    // Texte long (règle commune du 27/11/2026) : une valeur lue qui tient sur plusieurs lignes devient, en modification, un champ sur plusieurs lignes de la MÊME hauteur
+    // (la mise en page ne bouge pas) ; une valeur sur une ligne garde le champ d'une ligne. Hauteurs mesurées juste avant de passer en modification.
+    const longues = new Map(modification ? [...dl.querySelectorAll('.af-valeur[data-valeur]')].filter(surPlusieursLignes).map((e) => [e.dataset.valeur, e.getBoundingClientRect().height]) : []);
+    element.dataset.mode = modification ? 'modification' : 'lecture';
+    champs = new Map();
+    remplir(dl, lignes.map((l) => {
+      let case_;
+      if (modification && l.modifiable) {
+        const hauteur = longues.get(l.cle) ?? 0;
+        const long = hauteur > 0;
+        if (l.suggestions && !long) { // A42 : champ qui propose des valeurs existantes (champ intelligent commun, texte libre) ; même boîte que les autres champs de la fiche
+          const ci = champIntelligent({ etiquette: l.libelle, placeholder: l.placeholder ?? '', libre: true, texteInitial: l.saisie ?? (l.valeur === '—' ? '' : l.valeur), fournir: l.suggestions });
+          ci.entree.className = `af-champ-fiche champ-intelligent-saisie${l.classe ? ` ${l.classe}` : ''}`;
+          ci.entree.dataset.champ = l.cle;
+          ci.entree.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); void enregistrer(); } }); // Entrée sur une suggestion la choisit ; sinon elle enregistre
+          champs.set(l.cle, ci.entree);
+          return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle), h('dd', { class: l.cadenas ? 'af-avec-cadenas' : null }, ci.element, l.cadenas ? cadenasDe(l) : null));
+        }
+        const champ = h(long ? 'textarea' : 'input', { type: long ? null : 'text', class: `af-champ-fiche${long ? ' af-champ-long' : ''}${l.classe ? ` ${l.classe}` : ''}`, value: l.saisie ?? (l.valeur === '—' ? '' : l.valeur), placeholder: l.placeholder ?? '', 'aria-label': l.libelle, autocomplete: 'off', spellcheck: false, dataset: { champ: l.cle },
+          style: long ? { height: `${hauteur}px` } : null,
+          onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void enregistrer(); } } }); // Entrée enregistre, même dans le champ sur plusieurs lignes (il ne garde aucun retour à la ligne)
+        champs.set(l.cle, champ);
+        case_ = champ;
+      } else {
+        case_ = h('span', { class: `af-valeur${l.classe ? ` ${l.classe}` : ''}`, dataset: { valeur: l.cle } }, l.valeur); // texte entier, jamais coupé : pas d'infobulle
+      }
+      // Champ cadenassé par le mode d'emploi de la base (PR 2b) : un cadenas après la valeur ; sa phrase s'affiche comme toute explication (composant commun bulleCadenas : survol, focus, toucher).
+      const cadenas = l.cadenas ? cadenasDe(l) : null;
+      return h('div', { class: 'af-fiche-ligne', dataset: { ligne: l.cle } }, h('dt', {}, l.libelle), h('dd', { class: cadenas ? 'af-avec-cadenas' : null }, case_, cadenas));
+    }));
+    if (modification) {
+      remplir(bas,
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'annuler-fiche' }, onclick: annuler }, 'Annuler'),
+        h('button', { type: 'button', class: 'bouton bouton-principal', disabled: occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => { void enregistrer(); } }, occupe ? 'Envoi…' : libelleEnregistrer));
+    } else {
+      const bloque = modifiables.length && modifierBloque
+        ? h('span', { class: 'af-modifier-bloque', dataset: { role: 'modifier-bloque' } },
+          h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'modifier-fiche' } }, icone('pencil', { taille: 16 }), 'Modifier'),
+          iconeInfo(modifierBloque, 'Modifier'))
+        : null;
+      remplir(bas, actionsLecture, bloque ?? (modifiables.length && surEnregistrer
+        ? h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-fiche' }, onclick: modifier }, icone('pencil', { taille: 16 }), 'Modifier')
+        : null));
+    }
+  }
+
+  function modifier() {
+    if (modification || !modifiables.length || modifierBloque) return;
+    modification = true; montrerErreur(null); dessiner();
+    champs.values().next().value?.focus();
+  }
+
+  function annuler() {
+    if (occupe) return;
+    montrerErreur(null);
+    if (creation) { surAnnuler?.(); return; }
+    modification = false; dessiner(); // la saisie est jetée : les champs repartent des valeurs d'origine au prochain « Modifier »
+    bas.querySelector('[data-action="modifier-fiche"]')?.focus();
+    surAnnuler?.();
+  }
+
+  async function enregistrer() {
+    if (occupe || !modification || !surEnregistrer) return; // double clic : un seul envoi
+    const valeurs = Object.fromEntries([...champs].map(([cle, c]) => [cle, c.value.replace(/\s*[\r\n]+\s*/g, ' ').trim()])); // un texte collé sur plusieurs lignes devient une seule ligne
+    occupe = true; montrerErreur(null);
+    for (const b of bas.querySelectorAll('button')) b.disabled = true;
+    for (const c of champs.values()) c.disabled = true;
+    let reste = false;
+    try { reste = (await surEnregistrer(valeurs)) === false; } catch (e) { reste = true; montrerErreur(e instanceof Error && e.message ? e.message : MESSAGE_PAR_DEFAUT); }
+    occupe = false;
+    if (!element.isConnected) return; // l'appelant a déjà redessiné la fiche avec les nouvelles données
+    if (reste) { // on reste en modification, la saisie est gardée
+      for (const b of bas.querySelectorAll('button')) b.disabled = false;
+      for (const c of champs.values()) c.disabled = false;
+      return;
+    }
+    if (!creation) { modification = false; dessiner(); }
+  }
+
+  dessiner();
+  return { element, modifier, enModification: () => modification };
+}

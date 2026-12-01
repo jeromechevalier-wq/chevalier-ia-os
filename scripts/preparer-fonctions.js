@@ -11,6 +11,9 @@ const destination = join(racine, 'functions', 'partage');
 mkdirSync(destination, { recursive: true });
 copyFileSync(join(racine, 'js', 'modules', 'crm', 'logique.js'), join(destination, 'logique.js'));
 console.log('functions/partage/logique.js mis à jour (copie exacte de js/modules/crm/logique.js)');
+// Version de l'appli (28/11/2026, Console phase 2) : le tampon horaire (functions/src/coeur/tampon-version.js) lit CETTE copie de version.json, chez Jérôme et dans l'immeuble.
+copyFileSync(join(racine, 'version.json'), join(destination, 'version.json'));
+console.log('functions/partage/version.json mis à jour (copie exacte de version.json)');
 
 // Les règles des projets importent celles du CRM par `../crm/logique.js` ; dans functions/partage/, elles sont côte à côte.
 const IMPORT_CRM = "from '../crm/logique.js'";
@@ -64,12 +67,21 @@ console.log('functions/partage/devis-brouillon.js et devis-editeur.js mis à jou
 
 // La porte des workflows n8n (scripts/porte/) : la logique (clés, contrôles, actions de la veille, accès Firestore, lecteur n8n) est copiée telle quelle,
 // sans l'outil en ligne de commande (outil.js), qui reste sur le Mac de Jérôme. Même principe : un seul exemplaire du code, testé, utilisé par la fonction.
-const FICHIERS_PORTE = ['cles.js', 'validation.js', 'actions-veille.js', 'n8n.js', 'adaptateur.js', 'porte.js', 'cles-tableau.js', 'actions-tableaudebord.js', 'porte-tableau.js', 'saisie-tableaudebord.js', 'actions-automatisations.js', 'actions-devis.js'];
+const FICHIERS_PORTE = ['cles.js', 'validation.js', 'actions-veille.js', 'n8n.js', 'adaptateur.js', 'porte.js', 'cles-tableau.js', 'actions-tableaudebord.js', 'porte-tableau.js', 'saisie-tableaudebord.js', 'actions-automatisations.js', 'actions-devis.js', 'actions-rdv.js'];
 const destinationPorte = join(destination, 'porte');
 mkdirSync(destinationPorte, { recursive: true });
 // actions-automatisations.js importe le fichier pur des propositions par son chemin dans le dépôt ; dans functions/partage/ il est un dossier plus haut.
 const IMPORT_PROPOSITIONS = "from '../../js/modules/automatisations/propositions.js'";
+// Module Rendez-vous : les règles pures (js/modules/rdv/logique.js, sans import) sont copiées sous le nom rdv.js ; actions-rdv.js les importe un dossier plus haut que sa place d'origine.
+const IMPORT_RDV = "from '../../js/modules/rdv/logique.js'";
+copyFileSync(join(racine, 'js', 'modules', 'rdv', 'logique.js'), join(destination, 'rdv.js'));
 for (const f of FICHIERS_PORTE) {
+  if (f === 'actions-rdv.js') {
+    const texteRdv = readFileSync(join(racine, 'scripts', 'porte', f), 'utf8');
+    if (!texteRdv.includes(IMPORT_RDV)) throw new Error('scripts/porte/actions-rdv.js : import des règles des rendez-vous introuvable');
+    writeFileSync(join(destinationPorte, f), texteRdv.replaceAll(IMPORT_RDV, "from '../rdv.js'"));
+    continue;
+  }
   if (f !== 'actions-automatisations.js') { copyFileSync(join(racine, 'scripts', 'porte', f), join(destinationPorte, f)); continue; }
   const source = readFileSync(join(racine, 'scripts', 'porte', f), 'utf8');
   if (!source.includes(IMPORT_PROPOSITIONS)) throw new Error('scripts/porte/actions-automatisations.js : import des propositions introuvable');
@@ -96,11 +108,67 @@ copyFileSync(join(racine, 'js', 'modules', 'crm', 'fichiers-regles.js'), join(de
 console.log('functions/partage/fichiers-regles.js mis à jour (copie exacte de js/modules/crm/fichiers-regles.js)');
 // Le MCP des clients (functions/src/clients/) lit le registre des modules (modules actifs d'un client, outils de chaque module), les règles de la fiche de marque
 // (couleurs de l'écran d'autorisation) et les rôles des membres : mêmes fichiers que l'appli, copiés à plat dans functions/partage/ (aucun n'importe autre chose que ses voisins).
-for (const f of ['registre.js', 'marque.js', 'chemins.js', 'membres.js']) copyFileSync(join(racine, 'js', 'os', f), join(destination, f));
-console.log('functions/partage/ : registre.js, marque.js, chemins.js, membres.js copiés de js/os/');
+// maison-modules.js (26/11/2026) : le champ `modules` de reglages_maison/ecran, lu par le serveur MCP d'une maison (mcp/outils-maison.js) avec la MÊME règle que l'écran. Il n'importe que registre.js, son voisin.
+// village-jeu-regles.js (27/11/2026, or du village) : règles du jeu, fichier pur sans import, le même pour l'écran (dessin) et pour le serveur (villageOr, qui seul décide).
+for (const f of ['registre.js', 'marque.js', 'chemins.js', 'membres.js', 'maison-modules.js', 'village-jeu-regles.js']) copyFileSync(join(racine, 'js', 'os', f), join(destination, f));
+if (/^import /m.test(readFileSync(join(racine, 'js', 'os', 'village-jeu-regles.js'), 'utf8'))) throw new Error('js/os/village-jeu-regles.js : ce fichier doit rester sans import (il est copié tel quel au serveur)');
+console.log('functions/partage/ : registre.js, marque.js, chemins.js, membres.js, maison-modules.js, village-jeu-regles.js copiés de js/os/');
 // États et transitions de la file « À valider » (module Automatisations) : fichier pur, le même pour l'écran et pour le serveur.
 copyFileSync(join(racine, 'js', 'modules', 'automatisations', 'propositions.js'), join(destination, 'propositions.js'));
 console.log('functions/partage/propositions.js mis à jour (copie exacte de js/modules/automatisations/propositions.js)');
+
+// Tableau de bord (module Pilotage) pour l'assistant : les formats, la variation et les seuils du grand chiffre sont écrits une seule fois (js/modules/pilotage/formats.js, fichier pur sans import) :
+// l'outil MCP lire_tableau_de_bord (functions/src/pilotage/assistant.js) rend EXACTEMENT les mêmes textes que l'écran. Copie ajoutée seulement à functions/partage/ : elle n'est PAS dans la liste copiée vers functions-plateforme (le Pilotage est absent chez les clients).
+const formatsPilotage = readFileSync(join(racine, 'js', 'modules', 'pilotage', 'formats.js'), 'utf8');
+if (/^import /m.test(formatsPilotage)) throw new Error('js/modules/pilotage/formats.js : ce fichier doit rester sans import (il est copié tel quel dans functions/partage/)');
+writeFileSync(join(destination, 'pilotage-formats.js'), formatsPilotage);
+console.log('functions/partage/pilotage-formats.js mis à jour (copie exacte de js/modules/pilotage/formats.js)');
+
+// Types d'articles du Devis 0.2.0 (PR 7a, 28/11/2026) : la correspondance codes de la base <-> types du Devis 0.1.0, écrite une seule fois
+// (js/modules/devisbase/types-base.js) pour l'écran et le service (functions/src/base/devis-base.js). Import de ../devis/ouvrages.js réécrit.
+// Copie ajoutée seulement à functions/partage/ : PAS vers la plateforme clients (functions/src/base/ n'y existe pas).
+const typesBase = readFileSync(join(racine, 'js', 'modules', 'devisbase', 'types-base.js'), 'utf8');
+if (/^import .*from '(?!\.\.\/devis\/ouvrages\.js')/m.test(typesBase) || !typesBase.includes("from '../devis/ouvrages.js'")) {
+  throw new Error('js/modules/devisbase/types-base.js : seul l\'import de ../devis/ouvrages.js est attendu (il est réécrit vers ./devis-ouvrages.js)');
+}
+writeFileSync(join(destination, 'types-base.js'), typesBase.replaceAll("from '../devis/ouvrages.js'", "from './devis-ouvrages.js'"));
+console.log('functions/partage/types-base.js mis à jour (copie de js/modules/devisbase/types-base.js, import réécrit)');
+
+// Outils Achats de l'assistant d'une maison (26/11/2026) : le serveur (functions/src/base/assistant-achats.js) recalcule les alertes d'une facture, fabrique les corps envoyés à n8n
+// et contrôle un PDF avec EXACTEMENT les fonctions de l'écran (js/modules/achatsfactures/). Copies « achats-… » à plat dans functions/partage/, imports réécrits entre elles.
+// Elles ne sont PAS copiées vers la plateforme clients (functions/src/base/ n'y existe pas ; aucun fichier de mcp/ ni de coeur/ ne les importe : un test le verrouille).
+const dossierAchats = join(racine, 'js', 'modules', 'achatsfactures');
+const COPIES_ACHATS = [['logique.js', 'achats-logique.js'], ['controles.js', 'achats-controles.js'], ['decision.js', 'achats-decision.js'], ['agences.js', 'achats-agences.js'], ['pastilles.js', 'achats-pastilles.js'], ['upload.js', 'achats-upload.js']];
+for (const [source, copie] of COPIES_ACHATS) {
+  const texte = readFileSync(join(dossierAchats, source), 'utf8');
+  if (/^import .*from '(?!\.\/(logique|controles)\.js')/m.test(texte)) throw new Error(`js/modules/achatsfactures/${source} : import inattendu (seuls logique.js et controles.js du module sont copiés)`);
+  writeFileSync(join(destination, copie), texte.replaceAll("from './logique.js'", "from './achats-logique.js'").replaceAll("from './controles.js'", "from './achats-controles.js'"));
+}
+console.log('functions/partage/achats-logique.js, achats-controles.js, achats-decision.js, achats-agences.js, achats-pastilles.js et achats-upload.js mis à jour (copies de js/modules/achatsfactures/, imports réécrits)');
+
+// C12 (01/12/2026) : « ⓘ voir le calcul » du surcoût en deux montants. L'assistant (lister_hausses_achat) dit les MÊMES étapes, les mêmes mots et les mêmes arrondis
+// que l'écran : js/modules/achatscommun/calcul-surcout.js et ses deux seules dépendances, copiés à plat dans functions/partage/ (imports réécrits). Jamais lettres.js
+// (l'assistant nomme les fournisseurs). PAS vers la plateforme clients (functions/src/base/ n'y existe pas : pas de Cloud SQL).
+const dossierCommun = join(racine, 'js', 'modules', 'achatscommun');
+// Les modules qu'un fichier importe : `import … from '…'` sur une ou plusieurs lignes, `import '…'`, `export … from '…'` et `import('…')` (« ? » quand le chemin
+// n'est pas un texte fixe). Écrite ici (ce script ne dépend de rien) ; testée par CS-9i (tests/achatscommun-calcul-surcout.test.js), qui lit cette fonction ici.
+function importsDuFichier(texte) {
+  const motifs = [/^\s*import\s+[^;]*?\sfrom\s*['"]([^'"]+)['"]/gm, /^\s*import\s*['"]([^'"]+)['"]/gm, /^\s*export\s+[^;]*?\sfrom\s*['"]([^'"]+)['"]/gm,
+    /\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g];
+  const vus = new Set();
+  for (const motif of motifs) for (const m of String(texte).matchAll(motif)) vus.add(m[1]);
+  if (/\bimport\s*\(\s*[^'"`\s]/.test(String(texte))) vus.add('?');
+  return [...vus].sort();
+}
+const COPIES_COMMUN = [['calcul-surcout.js', 'achats-calcul-surcout.js'], ['formats-prix.js', 'achats-formats-prix.js'], ['ecarts.js', 'achats-ecarts.js']];
+for (const [source, copie] of COPIES_COMMUN) {
+  const texte = readFileSync(join(dossierCommun, source), 'utf8');
+  // Tous les imports (une ou plusieurs lignes, export … from, import()) : calcul-surcout.js n'importe que ses deux voisins, les deux autres rien.
+  const permis = source === 'calcul-surcout.js' ? ['./ecarts.js', './formats-prix.js'] : [];
+  if (importsDuFichier(texte).some((chemin) => !permis.includes(chemin))) throw new Error(`js/modules/achatscommun/${source} : import inattendu (calcul-surcout.js n'importe que formats-prix.js et ecarts.js ; ces deux-là n'importent rien)`);
+  writeFileSync(join(destination, copie), texte.replaceAll("from './formats-prix.js'", "from './achats-formats-prix.js'").replaceAll("from './ecarts.js'", "from './achats-ecarts.js'"));
+}
+console.log('functions/partage/achats-calcul-surcout.js, achats-formats-prix.js et achats-ecarts.js mis à jour (copies de js/modules/achatscommun/, imports réécrits)');
 
 // Le même serveur tourne aussi sur la plateforme clients (projet chevalier-ia-app, codebase « plateforme ») : on y copie le code du serveur tel quel, à côté de ses fonctions.
 // Le déploiement n'envoie que le dossier functions-plateforme/ ; les imports relatifs (../../partage/…) restent valables dans la copie. Dossier ignoré par git.
@@ -113,19 +181,20 @@ mkdirSync(join(destinationServeur, 'src', 'devis'), { recursive: true });
 for (const f of ['pdf-service.js', 'pdf-declencheur.js', 'chromium.js', 'stockage.js']) copyFileSync(join(racine, 'functions', 'src', 'devis', f), join(destinationServeur, 'src', 'devis', f));
 copyFileSync(join(racine, 'functions', 'src', 'version.js'), join(destinationServeur, 'src', 'version.js'));
 copyFileSync(join(racine, 'functions', 'package.json'), join(destinationServeur, 'package.json')); // version.js lit la version du serveur ici
-for (const f of ['logique.js', 'projets.js', 'devis.js', 'devis-articles.js', 'devis-ouvrages.js', 'devis-familles.js', 'devis-brouillon.js', 'devis-editeur.js', 'devis-email.js', 'devis-document.js', 'devis-numeros.js', 'devis-vocabulaire.js', 'registre.js', 'marque.js', 'chemins.js', 'membres.js', 'fichiers-regles.js', 'rs-logique.js', 'rs-idees.js', 'rs-inspirations.js', 'rs-pistes.js', 'propositions.js']) {
+for (const f of ['logique.js', 'projets.js', 'devis.js', 'devis-articles.js', 'devis-ouvrages.js', 'devis-familles.js', 'devis-brouillon.js', 'devis-editeur.js', 'devis-email.js', 'devis-document.js', 'devis-numeros.js', 'devis-vocabulaire.js', 'registre.js', 'marque.js', 'chemins.js', 'membres.js', 'maison-modules.js', 'fichiers-regles.js', 'rs-logique.js', 'rs-idees.js', 'rs-inspirations.js', 'rs-pistes.js', 'rdv.js', 'village-jeu-regles.js', 'version.json', 'propositions.js']) {
   mkdirSync(join(destinationServeur, 'partage'), { recursive: true });
   copyFileSync(join(destination, f), join(destinationServeur, 'partage', f));
 }
 // La porte des workflows n8n chez les clients (functions-plateforme/src/porte.js) : la même logique que chez Jérôme (clés, contrôles, actions), copiée telle quelle à côté du serveur.
 cpSync(join(destination, 'porte'), join(destinationServeur, 'partage', 'porte'), { recursive: true });
 console.log('functions-plateforme/serveur/partage/porte/ mis à jour (copie de functions/partage/porte/)');
-console.log('functions-plateforme/serveur/ mis à jour (copie du serveur MCP pour la plateforme clients)');
+console.log('functions-plateforme/serveur/ mis à jour (copie du serveur MCP pour la plateforme clients, village-jeu-regles.js compris)');
 
 // Module Automatisations vu par le projet du CRM (chevalier-ia-os) : la copie des workflows de Jérôme et la vue administrateur réutilisent le MÊME code que la plateforme clients
-// (lecture de n8n, reconnaissance des propriétaires, copie vers Firestore) et la liste des administrateurs de l'écran. Copies générées dans functions/partage/, ignorées par git.
+// (lecture de n8n, reconnaissance des propriétaires, copie vers Firestore). Copies générées dans functions/partage/, ignorées par git.
+// Le serveur ne copie plus js/os/administrateur.js (chantier 0, 25/11/2026) : « Jérôme seul » se lit dans la fiche reglages_maison/maison (functions/src/securite/reglages-maison.js).
 const destinationAutom = join(destination, 'automatisations');
 mkdirSync(destinationAutom, { recursive: true });
 for (const f of ['n8n.js', 'etiquettes.js', 'synchro.js', 'libelle.js']) copyFileSync(join(racine, 'functions-plateforme', 'src', f), join(destinationAutom, f));
-copyFileSync(join(racine, 'js', 'os', 'administrateur.js'), join(destination, 'administrateur.js'));
-console.log('functions/partage/automatisations/ et administrateur.js mis à jour (copies de functions-plateforme/src/ et de js/os/)');
+rmSync(join(destination, 'administrateur.js'), { force: true }); // ancienne copie d'avant le chantier 0 (dossier ignoré par git)
+console.log('functions/partage/automatisations/ mis à jour (copies de functions-plateforme/src/)');

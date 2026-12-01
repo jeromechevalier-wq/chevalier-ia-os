@@ -51,6 +51,8 @@ export const SOCLE = geler({
  * Modules déclarés, dans l'ordre de démarrage (une dépendance vient toujours avant ce qui en dépend).
  *  id          : identifiant dans le champ `modules` d'un client ;
  *  nom         : nom montré à l'utilisateur ; libelleMenu / iconeMenu : titre du groupe dans le menu (« CRM » pour le CRM de Jérôme) ;
+ *  version     : version du module (texte X.Y.Z, comme version.json), affichée dans la Console (28/11/2026). À augmenter à chaque changement visible du module
+ *                (même règle que la version de l'appli) par l'agent de code qui fait ce changement, dans la même PR. Le socle et les groupes du menu n'en ont pas ;
  *  prefixe     : premier morceau des routes du module (#/crm/…) ;
  *  ecrans      : { route, libelle, icone } ; collections : noms « nus » (sous clients/<client>/ chez un client) ;
  *  outilsMcp   : outils MCP du module (déclaration seulement) ; dependances : modules à activer avant celui-ci ;
@@ -62,11 +64,16 @@ export const SOCLE = geler({
  *                un module sans `badge` ne change rien ;
  *  horsMenu    : `true` = le module n'a pas d'entrée dans le menu principal (il s'ouvre depuis le menu utilisateur) mais garde ses écrans et son interrupteur ;
  *                Tous les modules existent chez Jérôme comme chez les clients (décision du 18/10/2026) : plus de champ « réservé aux clients ».
+ *  surReglage  : `true` = le module n'est JAMAIS monté sans le champ `modules` d'une maison (reglages_maison/ecran) : pas au CRM de Jérôme tant que ce champ est absent,
+ *                même pour le titulaire (js/os/maison-modules.js) ; miroir du serveur (devisBaseAllume rend faux quand le champ est absent). Devis 0.2.0, 28/11/2026 ;
+ *  incompatibles : identifiants de modules (déclarés AVANT celui-ci) qui ne s'allument jamais avec lui dans un même espace : si l'un d'eux est déjà actif,
+ *                ce module est refusé par `verifierActivation` (l'ancien module continue de marcher). Devis 0.2.0 et Devis 0.1.0, décision de Jérôme du 28/11/2026.
  */
 export const MODULES_DECLARES = geler([
   {
     id: 'affaires',
     nom: 'Affaires',
+    version: '1.0.0',
     libelleMenu: 'Affaires et projets',
     iconeMenu: 'users',
     prefixe: 'crm',
@@ -101,10 +108,10 @@ export const MODULES_DECLARES = geler([
     },
     collections: ['crm_personnes', 'crm_organisations', 'crm_affaires', 'crm_activites', 'crm_notes', 'crm_evenements', 'crm_parametres', 'documents_stockes'],
     outilsMcp: [
-      'chercher', 'lire_personne', 'lire_organisation', 'lire_affaire', 'lister_affaires', 'lister_activites', 'lister_documents', 'lire_reglages', 'lire_audit',
+      'chercher', 'lire_personne', 'lire_organisation', 'lire_affaire', 'lister_affaires', 'lister_activites', 'lister_documents', 'obtenir_fichier', 'lire_reglages', 'lire_audit',
       'creer_personne', 'creer_organisation', 'creer_affaire', 'creer_activite', 'ajouter_note', 'joindre_lien',
       'modifier_personne', 'modifier_organisation', 'modifier_affaire', 'modifier_note', 'changer_etape', 'terminer_activite',
-      'marquer_perdue', 'rouvrir_affaire', 'retirer_document', 'deposer_document', 'marquer_test', 'demarquer_test',
+      'marquer_perdue', 'rouvrir_affaire', 'retirer_document', 'deposer_document', 'demander_lien_depot', 'marquer_test', 'demarquer_test',
       'supprimer_personne', 'supprimer_organisation', 'supprimer_affaire', 'supprimer_activite', 'supprimer_note', 'supprimer_document_stocke', 'supprimer_tous_les_tests', 'restaurer_depuis_audit',
     ],
     dependances: [],
@@ -112,6 +119,7 @@ export const MODULES_DECLARES = geler([
   {
     id: 'projets',
     nom: 'Projets',
+    version: '1.0.0',
     libelleMenu: 'Projets',
     iconeMenu: 'folder-kanban',
     prefixe: 'projets',
@@ -137,6 +145,7 @@ export const MODULES_DECLARES = geler([
     // `devis_compteurs` (compteur des numéros) ne l'est PAS : réservée au serveur, ni lue ni écrite par un navigateur, jamais dans l'export.
     id: 'devis',
     nom: 'Devis',
+    version: '0.1.0',
     libelleMenu: 'Devis',
     iconeMenu: 'file-text',
     prefixe: 'devis',
@@ -146,8 +155,8 @@ export const MODULES_DECLARES = geler([
       { route: 'devis/liste', libelle: 'Devis', icone: 'file-text' },
       { route: 'devis/bordereau', libelle: 'Catalogue', icone: 'list' },
       { route: 'devis/vocabulaire', libelle: 'Vocabulaire', icone: 'book-open' },
-      { route: 'devis/relances', libelle: 'Relances', icone: 'history' }, // visible au menu du portail devis seul seulement (blocsDuMenu, option `visibles`)
-      { route: 'devis/statistiques', libelle: 'Statistiques', icone: 'chart-column' }, // idem (09/11/2026)
+      { route: 'devis/relances', libelle: 'Relances', icone: 'history', auMenu: true }, // au menu habituel depuis le 30/11/2026 (portail devis débranché ; avant : menu du portail seulement)
+      { route: 'devis/statistiques', libelle: 'Statistiques', icone: 'chart-column', auMenu: true }, // idem
     ],
     collections: ['devis_articles', 'devis_parametres', 'devis_devis', 'devis_vocabulaire', 'devis_usage_articles'],
     outilsMcp: ['lister_articles', 'chercher_article', 'lire_reglages_devis', 'modifier_reglages_devis', 'creer_article', 'modifier_article', 'desactiver_article', 'lister_devis', 'lire_devis', 'obtenir_pdf_officiel_devis', 'creer_devis_brouillon', 'modifier_devis_brouillon', 'modifier_lignes_devis', 'annuler_derniere_modification_devis', 'creer_devis_depuis_modele', 'finaliser_devis', 'nouvelle_version_devis', 'archiver_devis', 'enregistrer_envoi_devis', 'preparer_email', 'modifier_destinataires_devis', 'recalculer_montants_affaires', 'recalculer_usage_articles', 'changer_statut_devis', 'supprimer_devis', 'rechercher_article_par_phrase', 'enregistrer_reponse_vocabulaire'],
@@ -155,11 +164,33 @@ export const MODULES_DECLARES = geler([
     socle: true,
   },
   {
+    // Devis 0.2.0 (28/11/2026) : catalogue de vente dans la base Cloud SQL d'une maison (articles_vente, familles_articles), lu par la fonction devisBase (PR 2).
+    // seulJerome : jamais sur la plateforme des clients (pas de Cloud SQL) ; surReglage : jamais monté sans le champ `modules` d'une maison (pas chez Jérôme tant qu'il n'a pas sa base) ;
+    // incompatibles : jamais allumé avec Devis 0.1.0 dans un même espace (décision de Jérôme du 28/11/2026).
+    // Pas de `socle` en PR 3a (le catalogue ne lit aucune fiche Personnes ; à poser avec les devis, PR 7a).
+    id: 'devisbase',
+    nom: 'Devis 0.2.0',
+    version: '0.2.0',
+    libelleMenu: 'Devis 0.2.0',
+    iconeMenu: 'file-text',
+    prefixe: 'devisbase',
+    seulJerome: true,
+    surReglage: true,
+    incompatibles: ['devis'],
+    reglages: { sections: [{ id: 'reglages-familles-devisbase', libelle: 'Familles d’articles' }, { id: 'reglages-export-devisbase', libelle: 'Sauvegarde du catalogue' }], resume: 'Le catalogue se lit et s’écrit dans la base de l’espace.' },
+    entreeMenu: 'devisbase/catalogue',
+    ecrans: [{ route: 'devisbase/catalogue', libelle: 'Catalogue', icone: 'list' }],
+    collections: [], // données dans la base de l'espace ; devisbase_signaux est écrit par le serveur seul, jamais exporté
+    outilsMcp: [], // outils MCP du catalogue : PR 4
+    dependances: [],
+  },
+  {
     // Veille (étape 1, lecture seule) : sources suivies, contenus détectés (vidéos, épisodes, articles) et résumés produits.
     // Les trois tables suivent la règle `module_table`. Elles sont remplies par les workflows n8n (la « porte » viendra à l'étape 2).
     // Pour l'instant seul le CRM de Jérôme (base 1) s'en sert ; un client ne la voit que si Jérôme l'active dans sa fiche.
     id: 'veille',
     nom: 'Veille',
+    version: '1.0.0',
     libelleMenu: 'Veille',
     iconeMenu: 'globe',
     prefixe: 'veille',
@@ -180,6 +211,7 @@ export const MODULES_DECLARES = geler([
     // le module marche quand Affaires est éteint (il écoute lui-même les activités LinkedIn et les étiquettes du CRM). Buffer est lu par une fonction du serveur, absente chez les clients.
     id: 'reseauxsociaux',
     nom: 'Réseaux sociaux',
+    version: '1.0.0',
     libelleMenu: 'Réseaux sociaux',
     iconeMenu: 'handshake',
     prefixe: 'reseauxsociaux',
@@ -194,8 +226,44 @@ export const MODULES_DECLARES = geler([
       { route: 'reseauxsociaux/import', libelle: 'Import', icone: 'upload' },
     ],
     collections: ['reseauxsociaux_posts', 'reseauxsociaux_imports', 'reseauxsociaux_idees', 'reseauxsociaux_inspirations', 'reseauxsociaux_exemples', 'reseauxsociaux_pistes'],
-    // 12 outils du 13/11/2026 : 4 de lecture, 8 d'écriture, AUCUN de suppression (une piste s'écarte, une idée s'abandonne).
-    outilsMcp: ['lister_sources_inspiration', 'lire_source_inspiration', 'lister_pistes', 'lister_idees', 'creer_source_inspiration', 'modifier_source_inspiration', 'ajouter_pistes', 'modifier_piste', 'retenir_piste', 'enregistrer_exemple', 'creer_idee', 'modifier_idee'],
+    // 14 outils (12 du 13/11/2026 + lister_classements_posts et classer_post du 22/11) : 5 de lecture, 9 d'écriture, AUCUN de suppression (une piste s'écarte, une idée s'abandonne).
+    outilsMcp: ['lister_sources_inspiration', 'lire_source_inspiration', 'lister_pistes', 'lister_idees', 'creer_source_inspiration', 'modifier_source_inspiration', 'ajouter_pistes', 'modifier_piste', 'retenir_piste', 'enregistrer_exemple', 'creer_idee', 'modifier_idee', 'lister_classements_posts', 'classer_post'],
+    dependances: [],
+    socle: true,
+  },
+  {
+    // Rendez-vous (14/11/2026) : proposer 1 à 3 créneaux de rendez-vous par SMS à 2 à 5 personnes, lire leurs réponses, relancer, trouver le créneau commun ;
+    // seule la professionnelle confirme. Participants = fiches Personnes du socle (aucun autre module requis). UN seul écran (la liste) ; la fiche d'un rendez-vous et la création
+    // s'ouvrent depuis elle. Réglages dans la page Réglages de la coque. Les SMS partent directement par l'API de ClickSend (sans n8n) : tant que l'envoi n'est pas branché, « Envoyer » reste grisé.
+    id: 'rdv',
+    nom: 'Rendez-vous',
+    version: '1.0.0',
+    libelleMenu: 'Rendez-vous',
+    iconeMenu: 'calendar-check',
+    prefixe: 'rdv',
+    reglages: { sections: [
+      { id: 'reglages-rdv-bilan', libelle: 'Prêt à passer en vrai ?' },
+      { id: 'reglages-rdv-mise-en-route', libelle: 'Mise en route de l’envoi des SMS' },
+      { id: 'reglages-rdv-relances', libelle: 'Relances' },
+      { id: 'reglages-rdv-rappel', libelle: 'Rappel la veille' },
+      { id: 'reglages-rdv-plage', libelle: 'Plage d’envoi' },
+      { id: 'reglages-rdv-alertes', libelle: 'Numéros qui reçoivent les alertes' },
+      { id: 'reglages-rdv-nom', libelle: 'Ton nom dans les SMS' },
+      { id: 'reglages-rdv-entreprise', libelle: 'Nom de l’entreprise dans les SMS' },
+      { id: 'reglages-rdv-connexion', libelle: 'Connexion SMS (ClickSend)' },
+      { id: 'reglages-rdv-solde', libelle: 'Solde ClickSend' },
+      { id: 'reglages-rdv-desinscrits', libelle: 'Numéros désinscrits (STOP)' },
+      { id: 'reglages-rdv-roles', libelle: 'Rôles des participants' },
+      { id: 'reglages-rdv-tarif', libelle: 'Prix d’un SMS' },
+      { id: 'reglages-rdv-modeles', libelle: 'Modèles de SMS' },
+      { id: 'reglages-export-rdv', libelle: 'Sauvegarde' },
+    ] },
+    entreeMenu: 'rdv/liste',
+    ecrans: [
+      { route: 'rdv/liste', libelle: 'Rendez-vous', icone: 'calendar-check' },
+    ],
+    collections: ['rdv_rendezvous', 'rdv_participants', 'rdv_messages', 'rdv_parametres'],
+    outilsMcp: [],
     dependances: [],
     socle: true,
   },
@@ -205,6 +273,7 @@ export const MODULES_DECLARES = geler([
     // Chez Jérôme (racine), rien ne les remplit encore (la copie de ses propres workflows n'est pas développée) : l'écran affiche un état vide.
     id: 'automatisations',
     nom: 'Automatisations',
+    version: '1.0.0',
     libelleMenu: 'Automatisations',
     iconeMenu: 'activity',
     prefixe: 'automatisations',
@@ -221,12 +290,33 @@ export const MODULES_DECLARES = geler([
     dependances: [],
   },
   {
+    // Pilotage (23/11/2026) : des graphiques (Apache ECharts) alimentés par une base de données, décrits par un réglage que Claude modifie à la demande de Jérôme.
+    // UN SEUL écran. Le navigateur ne lit ni n'écrit la table `pilotage_parametres` (serveur seulement) : tout passe par la fonction `pilotageLire`, qui n'existe pas encore
+    // chez les clients : l'écran y affiche l'erreur normale avec « Réessayer » ; la mention « pas encore branché » n'apparaît que si le serveur répond `not-found`. Module autonome ; deux outils MCP de lecture seule pour Jérôme (lister_tableau_de_bord, lire_tableau_de_bord). « Indicateurs » est déjà pris : le libellé est « Pilotage ».
+    id: 'pilotage',
+    nom: 'Tableau de bord',
+    version: '1.0.0',
+    libelleMenu: 'Tableau de bord',
+    iconeMenu: 'chart-column',
+    prefixe: 'pilotage',
+    reglages: { sections: [{ id: 'reglages-export-pilotage', libelle: 'Sauvegarde' }] },
+    entreeMenu: 'pilotage/pilotage',
+    ecrans: [
+      { route: 'pilotage/pilotage', libelle: 'Tableau de bord', icone: 'chart-column' },
+    ],
+    collections: ['pilotage_parametres'],
+    // Deux outils de LECTURE SEULE (23/11/2026), réservés au super admin par son identité (comme modifier_reglages_devis) : même code chez Jérôme et chez les clients, mais jamais visibles ni exécutables par un client ; chez un client le serveur répond « pas branché ».
+    outilsMcp: ['lister_tableau_de_bord', 'lire_tableau_de_bord'],
+    dependances: [],
+  },
+  {
     // Tableau de bord (étape 2 : écrans en lecture seule) : état des indicateurs de surveillance (clés, plus tard sauvegardes, finances, stocks).
     // Les indicateurs sont écrits par la porte des scripts de surveillance (tableaudebord_indicateurs) ; l'écran les lit. UN SEUL écran, sans onglets ni sous-onglets
     // (23/10/2026) : les routes tableaudebord/technique, finance, stocks et historique restent SERVIES par le module (signets) et ouvrent ce même écran, au bloc concerné.
     // Chez un client, il n'existe pas encore de porte qui écrit : le module s'affiche vide (attendu).
     id: 'tableaudebord',
     nom: 'Maintenance',
+    version: '1.0.0',
     libelleMenu: 'Maintenance',
     iconeMenu: 'layout-dashboard',
     prefixe: 'tableaudebord',
@@ -239,6 +329,100 @@ export const MODULES_DECLARES = geler([
     outilsMcp: [],
     dependances: [],
   },
+  // Modules Achats (24/11/2026, décision de Jérôme : ces cinq modules n'existent que chez lui pour commencer ; PR 4 = « coquilles » : déclaration, menu, écran d'état de l'accès à la base, aucune donnée métier).
+  // `seulJerome` (modèle : la Console) = jamais dans IDS_MODULES (un client ne peut ni les activer ni les nommer), jamais dans MODULES_CLIENT, montés par js/main.js pour son seul compte.
+  // Exception (27/11/2026) : dans une maison dont reglages_maison/ecran a le champ `modules` qui les liste, ils s'ouvrent à tous les comptes de la maison (js/os/maison-modules.js).
+  // La vraie barrière est la base elle-même : sans le badge posé par la fonction `baseAccorderAcces` (Jérôme seul), elle ne répond rien. Un seul bloc de menu « Achats » (GROUPES_MENU, id `achats`).
+  // Aucune donnée dans Firebase : `collections` est vide (les données vivent dans la base de l'espace) ; aucun outil d'assistant ; chaque module est vendable seul (aucune dépendance).
+  // Export des données : à faire dans la PR de chaque module (règle du 27/10/2026) ; pas de section « Sauvegarde » dans cette étape.
+  {
+    id: 'achatsfournisseurs',
+    nom: 'Fournisseurs',
+    version: '1.0.0',
+    libelleMenu: 'Fournisseurs',
+    iconeMenu: 'building-2',
+    prefixe: 'achatsfournisseurs',
+    seulJerome: true,
+    // Sauvegarde (PR 5, règle du 27/10/2026) : la liste des fournisseurs se télécharge en fichier ; les données vivent dans la base de l'espace (pas dans Firebase), donc `collections` reste vide.
+    reglages: { sections: [{ id: 'reglages-export-achatsfournisseurs', libelle: 'Sauvegarde des fournisseurs' }], resume: 'Les fournisseurs se lisent dans la base de l’espace. La connexion se règle dans Réglages > Connexion à la base.' },
+    entreeMenu: 'achatsfournisseurs/liste',
+    ecrans: [
+      { route: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', icone: 'building-2' },
+    ],
+    collections: [],
+    outilsMcp: [],
+    dependances: [],
+  },
+  {
+    id: 'achatschantiers',
+    nom: 'Chantiers',
+    version: '1.0.0',
+    libelleMenu: 'Chantiers',
+    iconeMenu: 'folder-kanban',
+    prefixe: 'achatschantiers',
+    seulJerome: true,
+    reglages: { sections: [{ id: 'reglages-export-achatschantiers', libelle: 'Sauvegarde des chantiers' }], resume: 'Les chantiers se lisent dans la base de l’espace. La connexion se règle dans Réglages > Connexion à la base.' },
+    entreeMenu: 'achatschantiers/liste',
+    ecrans: [
+      { route: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban' },
+    ],
+    collections: [],
+    outilsMcp: [],
+    dependances: [],
+  },
+  {
+    id: 'achatsarticles',
+    nom: 'Articles',
+    version: '1.0.0',
+    libelleMenu: 'Articles',
+    iconeMenu: 'tag',
+    prefixe: 'achatsarticles',
+    seulJerome: true,
+    // Plan C8 (044) : la période de comparaison des prix de l'espace (12 ou 24 mois) se règle ici : Articles est vu par les comptes de l'espace, le Tableau de bord des achats non.
+    reglages: { sections: [{ id: 'reglages-sauvegarde-achats', libelle: 'Sauvegarde complète des achats' }, { id: 'reglages-periode-achatsarticles', libelle: 'Période de comparaison des prix' }, { id: 'reglages-export-achatsarticles', libelle: 'Sauvegarde des articles' }], resume: 'Les articles se lisent dans la base de l’espace. La connexion se règle dans Réglages > Connexion à la base.' },
+    entreeMenu: 'achatsarticles/liste',
+    ecrans: [
+      { route: 'achatsarticles/liste', libelle: 'Articles', icone: 'tag' },
+    ],
+    collections: [],
+    outilsMcp: [],
+    dependances: [],
+  },
+  {
+    id: 'achatsfactures',
+    nom: 'Factures',
+    version: '1.0.0',
+    libelleMenu: 'Factures',
+    iconeMenu: 'file-text',
+    prefixe: 'achatsfactures',
+    seulJerome: true,
+    reglages: { sections: [{ id: 'reglages-export-achatsfactures', libelle: 'Sauvegarde des factures' }], resume: 'Les factures se lisent dans la base de l’espace. La connexion se règle dans Réglages > Connexion à la base.' },
+    entreeMenu: 'achatsfactures/liste',
+    ecrans: [
+      { route: 'achatsfactures/liste', libelle: 'Factures', icone: 'file-text' },
+    ],
+    collections: [],
+    outilsMcp: [],
+    dependances: [],
+  },
+  {
+    id: 'tableauachats',
+    nom: 'Tableau de bord 2',
+    version: '1.0.0',
+    libelleMenu: 'Tableau de bord 2',
+    iconeMenu: 'chart-column',
+    prefixe: 'tableauachats',
+    seulJerome: true,
+    // Sauvegarde (PR 9, règle du 27/10/2026) : la liste des factures lues se télécharge en fichier ; les données vivent dans la base de l'espace (pas dans Firebase), donc `collections` reste vide.
+    reglages: { sections: [{ id: 'reglages-export-tableauachats', libelle: 'Sauvegarde du tableau de bord' }], resume: 'Le tableau de bord des achats se lit dans la base de l’espace. La connexion se règle dans Réglages > Connexion à la base.' },
+    entreeMenu: 'tableauachats/tableau',
+    ecrans: [
+      { route: 'tableauachats/tableau', libelle: 'Tableau de bord 2', icone: 'chart-column' },
+    ],
+    collections: [],
+    outilsMcp: [],
+    dependances: [],
+  },
   {
     // Accès MCP (chantier 9 et 11) : un assistant (Claude, ChatGPT) se connecte à l'espace du client par un lien (…/mcp/<client>) et ses outils sont ceux des
     // modules actifs. Allumé ou éteint par client comme les autres modules ; éteint = le lien ne répond plus. Le module n'a qu'une page d'information
@@ -247,6 +431,7 @@ export const MODULES_DECLARES = geler([
     // Elle s'ouvre depuis le menu utilisateur (« Connecter mon ChatGPT »), pas depuis le menu principal.
     id: 'mcp',
     nom: 'Accès MCP',
+    version: '1.0.0',
     libelleMenu: 'Connecter mon ChatGPT',
     iconeMenu: 'link',
     prefixe: 'mcp',
@@ -259,9 +444,37 @@ export const MODULES_DECLARES = geler([
     outilsMcp: [],
     dependances: [],
   },
+  {
+    // Console (16/11/2026) : outil d'exploitation de Jérôme (espaces, modules actifs, activité, secrets, filet de sécurité). RÉSERVÉ à Jérôme par exception écrite
+    // (CLAUDE.md, docs/console.md) : `seulJerome` = jamais dans IDS_MODULES (un client ne peut ni l'activer ni le nommer), jamais dans MODULES_CLIENT, et caché à tout
+    // autre compte que le sien à la racine. La vraie barrière est la fonction `consoleEtat` du serveur (identité contrôlée à chaque appel).
+    id: 'console',
+    nom: 'Console',
+    version: '1.0.0',
+    libelleMenu: 'Console',
+    iconeMenu: 'shield-check',
+    prefixe: 'console',
+    seulJerome: true,
+    reglages: { sections: [{ id: 'reglages-export-console', libelle: 'Sauvegarde' }] },
+    entreeMenu: 'console/vue',
+    ecrans: [
+      { route: 'console/vue', libelle: 'Vue d\'ensemble', icone: 'layout-dashboard' },
+      { route: 'console/filet', libelle: 'Filet de sécurité', icone: 'shield-check' },
+      { route: 'console/conformite', libelle: 'Conformité', icone: 'circle-check' }, // tableau du robot mensuel (28/11/2026)
+    ],
+    collections: ['console_filet'],
+    outilsMcp: [],
+    dependances: [],
+  },
 ]);
 
-export const IDS_MODULES = geler(MODULES_DECLARES.map((m) => m.id));
+// Les modules `seulJerome` (Console) n'y figurent pas : un client ne peut ni les activer ni les nommer (« Module inconnu »).
+export const IDS_MODULES = geler(MODULES_DECLARES.filter((m) => !m.seulJerome).map((m) => m.id));
+
+/** Version de chaque module déclaré (Console, 28/11/2026) : { <id>: 'X.Y.Z' }, dans l'ordre de MODULES_DECLARES (modules `seulJerome` compris). Lu par le tampon de version du serveur. */
+export function versionsDesModules() {
+  return Object.fromEntries(MODULES_DECLARES.map((m) => [m.id, m.version]));
+}
 
 /**
  * Groupes du menu : plusieurs modules techniques montrés comme UN seul bloc dans le menu et dans les Réglages.
@@ -285,6 +498,50 @@ export const GROUPES_MENU = geler([
       'reglages-etapes', 'reglages-phases', 'reglages-options', 'reglages-modeles-affaire', 'reglages-modeles-projets', 'reglages-objectifs',
       'reglages-offres', 'reglages-secteurs', 'reglages-sources', 'reglages-etiquettes', 'reglages-filtres', 'reglages-debut', 'reglages-projets', 'reglages-fichiers', 'reglages-export-projets', 'reglages-export',
     ],
+  },
+  {
+    // Achats (24/11/2026) : cinq modules techniques réservés à Jérôme, UN seul bloc de menu. Aucune section de Réglages à ranger (leurs réglages sont vides pour l'instant).
+    id: 'achats',
+    nom: 'Achats',
+    libelleMenu: 'Achats',
+    iconeMenu: 'euro',
+    modules: ['achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats'],
+    ordreMenu: ['achatsfournisseurs/liste', 'achatschantiers/liste', 'achatsarticles/liste', 'achatsfactures/liste', 'tableauachats/tableau'],
+    sectionsMenu: [['achatsfournisseurs/liste', 'achatschantiers/liste', 'achatsarticles/liste', 'achatsfactures/liste', 'tableauachats/tableau']],
+    // Menu rangé par métiers (A21, dessin validé par Jérôme le 30/11/2026, « proposition d'avant » avec les améliorations 1 à 5) : quand un groupe a des `rubriques`,
+    // le menu montre CES entrées (sous un titre de rubrique) à la place d'une entrée par module. Aucune vue nouvelle : chaque raccourci ouvre un écran existant,
+    // avec un filtre allumé par l'adresse (dernier segment : `a-examiner`, `hausses`, `suggestions`) ; les routes et signets d'avant marchent toujours.
+    //  module   : l'entrée n'existe que si ce module est actif (une rubrique sans entrée disparaît avec son titre) ;
+    //  chemin   : route ouverte ; absent avec `bientot` (entrée grisée, non cliquable, mention « bientôt ») ;
+    //  prefixe  : l'entrée reste allumée sur tous les écrans du module (une seule par module : l'entrée « de référence ») ;
+    //  compteur : { cle, couleur: 'jaune' | 'gris', texte, avant?, apres?, apresUn? } : nombre lu par l'API du module (`lireCompteurMenu(cle)`) ; 0 = coche verte ; inconnu = rien ;
+    //             avant / apres : les mots du dessin autour du nombre (« 3 nouvelles »), cachés dans le menu replié ; un module peut aussi les donner
+    //             lui-même par son API (`motsCompteurMenu(cle)`, ex. « IA 94 » des Articles : le mot « IA » reste hors du registre, verrou R3 de mcp-module.test.js).
+    rubriques: [
+      { titre: 'Contrôler ce qu’on paie', entrees: [
+        { module: 'achatsfactures', chemin: 'achatsfactures/liste/a-examiner', libelle: 'Factures à contrôler', icone: 'file-text', compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'à examiner' } },
+        { module: 'achatsfactures', libelle: 'BL et factures à rapprocher', icone: 'arrow-right-left', bientot: true },
+      ] },
+      { titre: 'Surveiller les prix', entrees: [
+        // Plan C8 (dessin validé le 30/11/2026, point 1) : le nombre de hausses à traiter (Poids € A, sans décision), compté par la base ; le nombre seul dans le badge (« 20 »).
+        { module: 'tableauachats', chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix', icone: 'arrow-up', compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à traiter' } },
+        { module: 'achatsarticles', chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à grouper', icone: 'tag', compteur: { cle: 'achats.articles-suggestions', couleur: 'gris' } },
+      ] },
+      { titre: 'Références', entrees: [
+        { module: 'achatsfournisseurs', chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', icone: 'building-2', prefixe: 'achatsfournisseurs' },
+        { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers' },
+        { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Tous les articles', icone: 'tag', prefixe: 'achatsarticles' },
+        { module: 'achatsfactures', chemin: 'achatsfactures/liste', libelle: 'Toutes les factures', icone: 'file-text', prefixe: 'achatsfactures' },
+        // Q1 de la PR 885 (tranché par Jérôme le 01/12/2026) : les deux vues de l'appli Factures, accessibles avant par l'en-tête de la pile (débranchée), sont au menu
+        // avec la mention « (à décider) » tant que Jérôme n'a pas choisi leur sort. `secondaire` : cachées dans le menu replié sur ordinateur (même mécanisme que Relances et Statistiques).
+        { module: 'achatsfactures', chemin: 'achatsfactures/tableau', libelle: 'Tableau de bord des factures (à décider)', icone: 'chart-column', secondaire: true },
+        { module: 'achatsfactures', chemin: 'achatsfactures/reglages', libelle: 'Réglages des factures (à décider)', icone: 'settings', secondaire: true },
+      ] },
+      { titre: 'Pilotage', entrees: [
+        { module: 'tableauachats', chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats' },
+      ] },
+    ],
+    ordreReglages: [],
   },
 ]);
 
@@ -365,13 +622,23 @@ export function lireModulesDemandes(fiche) {
  * Vérifie une liste de modules demandés. Renvoie { ok, actifs, erreurs } :
  * `actifs` = ceux qui peuvent vraiment être activés (dans l'ordre de démarrage) ; `erreurs` = pourquoi les autres sont refusés.
  * Un module dont une dépendance n'est pas active est refusé (et ceux qui en dépendent, en cascade).
+ * `maison` (27/11/2026, js/os/maison-modules.js) : réglage `modules` d'une maison (déploiement à part d'un client) ; les modules `seulJerome` y sont permis
+ * (modules Achats), SAUF la Console, jamais activable. Sans cette option (plateforme des clients) : rien ne change, tout module `seulJerome` est refusé.
  */
-export function verifierActivation(demandes) {
+export function verifierActivation(demandes, { maison = false } = {}) {
   const demandes_ = new Set(demandes);
   const actifs = [];
   const erreurs = [];
   for (const m of MODULES_DECLARES) {
     if (!demandes_.has(m.id)) continue;
+    if (m.seulJerome && (!maison || m.id === 'console')) { erreurs.push(`Le module « ${m.nom} » est réservé à Jérôme : il ne peut pas être activé chez un client.`); continue; }
+    // Modules qui ne s'allument jamais ensemble (Devis 0.2.0 / Devis 0.1.0, 28/11/2026) : le plus ancien, déjà accepté, gagne.
+    const enConflit = (m.incompatibles ?? []).filter((d) => actifs.includes(d));
+    if (enConflit.length) {
+      const noms = enConflit.map((d) => `« ${moduleDeclare(d).nom} »`).join(', ');
+      erreurs.push(`Le module « ${m.nom} » ne s'allume pas avec ${noms} : un seul des deux.`);
+      continue;
+    }
     const manquantes = m.dependances.filter((d) => !actifs.includes(d));
     if (manquantes.length) {
       const noms = manquantes.map((d) => moduleDeclare(d).nom).join(', ');
@@ -386,7 +653,7 @@ export function verifierActivation(demandes) {
 /** Modules actifs d'un client d'après sa fiche `clients/<client>` (peut être null) : { actifs, erreurs }. Aucun champ = aucun module actif. */
 export function modulesActifsDuClient(fiche) {
   const lu = lireModulesDemandes(fiche);
-  const v = verifierActivation(lu.demandes);
+  const v = verifierActivation(lu.demandes.filter((id) => !moduleDeclare(id)?.seulJerome));
   return { actifs: v.actifs, erreurs: [...lu.erreurs, ...v.erreurs] };
 }
 
@@ -435,6 +702,14 @@ export function ecransActifs(actifs) {
 
 // ---------------------------------------------------------------- menu (blocs) et Réglages (méthode A, 2.6.0)
 
+/** Entrée « Clients » du menu d'un espace Devis sans Affaires (même chemin, mot et icône que l'ancienne entrée du portail devis, js/os/portail.js `supplements`). */
+export const ENTREE_CLIENTS = Object.freeze({ chemin: 'crm/personnes', libelle: 'Clients', icone: 'user' });
+
+/** Vrai si Devis est actif et que le module qui sert « crm/… » (Affaires) ne l'est pas : les fiches Personnes/Organisations sont alors servies par le socle commun, sous le mot « Clients ». */
+export function devisSansAffaires(actifs) {
+  return (actifs ?? []).includes('devis') && !moduleAccessible('crm', actifs ?? []);
+}
+
 /**
  * Blocs du menu pour les modules actifs : [{ id, libelle, icone, modules, entrees: [{ chemin, libelle, icone }], sections: [[entrée…]] }], dans l'ordre de démarrage.
  * `entrees` contient tous les écrans du bloc (une entrée « horsMenu » porte l'indicateur) ; `sections` ne contient que ce que le menu principal montre. Un bloc sans section n'a pas de place dans le menu.
@@ -455,9 +730,19 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [] } = {}) {
     if (m.entreeMenu) {
       // Une seule entrée pour tout le module ; `prefixe` sert à l'allumer sur chacun de ses écrans. Les écrans restent déclarés (routes servies, onglets) mais hors menu.
       bloc.entrees.push({ chemin: m.entreeMenu, libelle: m.libelleMenu, icone: m.iconeMenu, prefixe: m.prefixe, ...(m.badge ? { module: m.id, badge: m.badge } : {}), ...(m.horsMenu ? { horsMenu: true } : {}) });
-      bloc.entrees.push(...m.ecrans.filter((e) => e.route !== m.entreeMenu).map((e) => ({ chemin: e.route, libelle: e.libelle, icone: e.icone, horsMenu: !visibles.includes(e.route) }))); // `visibles` : routes que le portail remet au menu
+      bloc.entrees.push(...m.ecrans.filter((e) => e.route !== m.entreeMenu).map((e) => ({ chemin: e.route, libelle: e.libelle, icone: e.icone, horsMenu: !(e.auMenu || visibles.includes(e.route)), ...(e.auMenu && !visibles.includes(e.route) ? { secondaire: true } : {}) }))); // `auMenu` : écran toujours au menu (secondaire : caché menu replié, jamais dans le menu d'un portail) ; `visibles` : routes que le portail remet au menu
     } else {
       bloc.entrees.push(...m.ecrans.map((e) => ({ chemin: e.route, libelle: e.libelle, icone: e.icone, ...(m.horsMenu ? { horsMenu: true } : {}) })));
+    }
+  }
+  // Espace qui a Devis SANS Affaires (portail devis débranché le 30/11/2026, question 2 de la PR 885 tranchée le 01/12/2026 : aucune fonction perdue) : le menu habituel
+  // garde l'entrée « Clients » du portail (écran Personnes du socle commun, crm/personnes, servi hors portail par espace-modules.js et main.js), juste après « Devis ».
+  // Dépend des modules actifs, jamais de l'identité : avec Affaires, « Personnes » est déjà au menu et « Clients » n'y est pas.
+  if (!visibles.length && devisSansAffaires(actifs)) {
+    const bloc = blocs.find((b) => b.modules.includes('devis'));
+    if (bloc && !bloc.entrees.some((e) => e.chemin === ENTREE_CLIENTS.chemin)) {
+      const i = bloc.entrees.findIndex((e) => e.chemin === 'devis/liste');
+      bloc.entrees.splice(i + 1, 0, { ...ENTREE_CLIENTS, horsMenu: false });
     }
   }
   // Portail : les `supplements` (entrées qui ne sont pas des écrans du module, ex. « Clients » = crm/personnes) rejoignent le bloc qui montre déjà une route de `visibles`,
@@ -477,6 +762,13 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [] } = {}) {
     const listes = groupe?.sectionsMenu ? [...groupe.sectionsMenu.map((routes) => visibles.filter((e) => routes.includes(e.chemin))),
       visibles.filter((e) => !groupe.sectionsMenu.some((routes) => routes.includes(e.chemin)))] : [visibles];
     bloc.sections = listes.filter((l) => l.length);
+    bloc.titres = bloc.sections.map(() => null);
+    // Menu rangé par métiers (A21) : les rubriques remplacent les sections ; `titres` (même ordre que `sections`) porte le titre de chaque rubrique.
+    if (groupe?.rubriques) {
+      const rubriques = groupe.rubriques.map((r) => ({ titre: r.titre, entrees: r.entrees.filter((e) => bloc.modules.includes(e.module)).map((e) => ({ ...e })) })).filter((r) => r.entrees.length);
+      bloc.sections = rubriques.map((r) => r.entrees);
+      bloc.titres = rubriques.map((r) => r.titre);
+    }
   }
   return blocs;
 }
@@ -489,9 +781,10 @@ function rangOu(liste, valeur) {
 /**
  * Éléments du menu de la page Réglages, un par bloc de module actif (CRM, Veille, Automatisations, Accès MCP…) :
  * [{ id, libelle, icone, modules, resume, sections: [{ id, libelle, module }], ouvrir }]. `resume` = texte montré quand le bloc n'a aucune section ; `ouvrir` = route de son premier écran.
+ * `masques` (A51, 29/11/2026) : modules cachés (reglages_maison/ecran.modules_masques) : leur bloc sort de la liste, comme du menu.
  */
-export function reglagesDesModules(actifs) {
-  return blocsDuMenu(actifs).map((bloc) => {
+export function reglagesDesModules(actifs, { masques = [] } = {}) {
+  return blocsDuMenu(actifs.filter((id) => !masques.includes(id))).map((bloc) => {
     const groupe = GROUPES_MENU.find((g) => g.id === bloc.id);
     const sections = bloc.modules.flatMap((idModule) => (moduleDeclare(idModule).reglages?.sections ?? []).map((s) => ({ ...s, module: idModule })));
     if (groupe?.ordreReglages) sections.sort((a, b) => rangOu(groupe.ordreReglages, a.id) - rangOu(groupe.ordreReglages, b.id));
@@ -507,20 +800,26 @@ export function reglagesDesModules(actifs) {
  *  modules : modules allumés (éditeurs seulement ; chez Jérôme, tous le sont) ;
  *  deploiement : étapes d'un déploiement et leur état dans l'espace (éditeurs seulement : les contrôles du serveur leur sont réservés).
  * `editeursSeulement` : un lecteur ne voit pas la section (adresse introuvable). `clientSeulement` : n'existe pas à la racine.
+ *  base : connexion à la base des modules Achats (Jérôme seul : `jeromeSeulement`, à la racine seulement ; le serveur et les règles Firestore recontrôlent).
  */
 export const SECTIONS_ESPACE = geler([
   { id: 'espace', libelle: 'Mon espace', icone: 'house', editeursSeulement: false, clientSeulement: false },
   { id: 'membres', libelle: 'Membres et rôles', icone: 'users', editeursSeulement: true, clientSeulement: true },
+  // Modules actifs (27/11/2026, « applications dans la coque ») : n'est plus une page technique ; dans la maison d'un client, un compte non titulaire y voit ses seuls modules allumés (interrupteursDeLaMaison).
   { id: 'modules', libelle: 'Modules actifs', icone: 'layout-dashboard', editeursSeulement: true, clientSeulement: false },
   // Déploiement (25/10/2026) : la liste des étapes d'un déploiement et leur état dans CET espace (js/os/deploiement.js) ; chez Jérôme comme chez chaque client.
-  { id: 'deploiement', libelle: 'Déploiement', icone: 'shield-check', editeursSeulement: true, clientSeulement: false },
+  { id: 'deploiement', libelle: 'Déploiement', icone: 'shield-check', editeursSeulement: true, clientSeulement: false, technique: true },
   // Mes tests (mode test, PR 4) : aperçu et suppression de tous les éléments marqués test ; éditeurs seulement, chez Jérôme comme chez les clients.
-  { id: 'tests', libelle: 'Mes tests', icone: 'flask-conical', editeursSeulement: true, clientSeulement: false },
+  { id: 'tests', libelle: 'Mes tests', icone: 'flask-conical', editeursSeulement: true, clientSeulement: false, technique: true },
+  // Connexion à la base (24/11/2026, modules Achats) : adresse, clé publique et adresses d'automatisations ; Jérôme seul, à la racine seulement (`jeromeSeulement` : jamais chez un client, même pour lui).
+  { id: 'base', libelle: 'Connexion à la base', icone: 'link', editeursSeulement: true, clientSeulement: false, jeromeSeulement: true, technique: true },
+  // `technique` (27/11/2026) : page technique, cachée à un compte non titulaire dans la maison d'un client (js/os/acces-reserve.js, pagesTechniquesCachees).
 ]);
 
-/** Sections d'espace visibles : `chezClient` (plateforme) ou racine ; `editeur` = le compte peut écrire (à la racine, toujours vrai). */
-export function sectionsEspaceVisibles({ chezClient, editeur }) {
-  return SECTIONS_ESPACE.filter((s) => (chezClient || !s.clientSeulement) && (editeur || !s.editeursSeulement));
+/** Sections d'espace visibles : `chezClient` (plateforme) ou racine ; `editeur` = le compte peut écrire (à la racine, toujours vrai) ; `jerome` = le compte est celui de Jérôme (sections `jeromeSeulement` : à la racine seulement, jamais chez un client).
+ *  `techniques` (27/11/2026) : faux = sections `technique` cachées (maison d'un client, compte non titulaire) ; vrai par défaut : rien ne change ailleurs. */
+export function sectionsEspaceVisibles({ chezClient, editeur, jerome = false, techniques = true }) {
+  return SECTIONS_ESPACE.filter((s) => (chezClient || !s.clientSeulement) && (editeur || !s.editeursSeulement) && (!s.jeromeSeulement || (jerome === true && !chezClient)) && (techniques !== false || !s.technique));
 }
 
 /** Interrupteurs montrés dans « Modules actifs » : un par bloc du menu (CRM = affaires + projets), allumé si son premier module l'est. */
@@ -528,12 +827,40 @@ export function interrupteursDuClient(actifs) {
   const vus = new Set();
   const lignes = [];
   for (const m of MODULES_DECLARES) {
+    if (m.seulJerome) continue; // jamais un interrupteur : la Console n'est pas activable chez un client
     const groupe = groupeDuModule(m.id);
     const id = groupe ? groupe.id : m.id;
     if (vus.has(id)) continue;
     vus.add(id);
     const ids = groupe ? groupe.modules : [m.id];
     lignes.push({ id, libelle: groupe ? groupe.nom : m.nom, modules: ids, actif: actifs.includes(ids[0]), complet: ids.every((x) => actifs.includes(x)) });
+  }
+  return lignes;
+}
+
+/**
+ * « Modules actifs » dans une MAISON (déploiement à part d'un client, CRM racine), 27/11/2026. Mêmes lignes que interrupteursDuClient (une par bloc du menu), avec :
+ *  - les modules `seulJerome` activables dans une maison (les modules Achats) ; la Console n'y figure jamais (elle ne s'allume pas par le réglage) ;
+ *  - l'état VRAI : un bloc est allumé dès qu'un de ses modules l'est (`complet` = tous) ;
+ *  - `catalogue` vrai (le titulaire seul, js/os/acces-reserve.js) : tout le catalogue, allumé ou éteint ; faux (les autres comptes) : seulement les lignes allumées,
+ *    et dans un bloc seulement ses modules ALLUMÉS (`modules`), sans la mention « une partie seulement » (`complet` vrai) : un client ne lit jamais le nom d'un module qu'il n'a pas.
+ */
+export function interrupteursDeLaMaison(actifs, { catalogue = false } = {}) {
+  const vus = new Set();
+  const lignes = [];
+  for (const m of MODULES_DECLARES) {
+    if (m.id === 'console') continue;
+    const groupe = groupeDuModule(m.id);
+    const id = groupe ? groupe.id : m.id;
+    if (vus.has(id)) continue;
+    vus.add(id);
+    const ids = groupe ? groupe.modules : [m.id];
+    const actif = ids.some((x) => actifs.includes(x));
+    if (!actif && catalogue !== true) continue;
+    const allumes = ids.filter((x) => actifs.includes(x));
+    lignes.push(catalogue === true
+      ? { id, libelle: groupe ? groupe.nom : m.nom, modules: ids, actif, complet: allumes.length === ids.length }
+      : { id, libelle: groupe ? groupe.nom : m.nom, modules: allumes, actif: true, complet: true });
   }
   return lignes;
 }

@@ -1,14 +1,13 @@
 // Page d'autorisation OAuth (GET /oauth/authorize) : connexion Google (la même que l'appli, via Firebase Auth), puis écran de consentement.
 // Le serveur ne fait confiance qu'à ce qu'il revérifie (POST /oauth/approve : jeton d'identité Google contrôlé, compte autorisé, demande revalidée).
-// Rien de ce que contient la page n'est un secret : la configuration Firebase du navigateur est publique (comme dans js/os/firebase-config.js).
+// Rien de ce que contient la page n'est un secret. La configuration Firebase du navigateur n'est plus écrite ici (chantier 0, 25/11/2026) : la page la lit à l'adresse
+// réservée de Firebase Hosting, /__/firebase/init.json, sur le site même qui la sert (le CRM de Jérôme ou la plateforme), et force authDomain = <projet>.web.app
+// (comme l'appli : init.json donne <projet>.firebaseapp.com).
 
+import { redirectionBoucleLocale } from './boucle-locale.js';
 const FIREBASE = 'https://www.gstatic.com/firebasejs/12.19.0';
-export const CONFIG_FIREBASE = Object.freeze({
-  apiKey: 'AIzaSyAa04eaHNaBJwGAUwMrDampugAn1aralXc',
-  authDomain: 'chevalier-ia-os.web.app',
-  projectId: 'chevalier-ia-os',
-  appId: '1:96526036520:web:d09f8ac76597dffaad0f1d',
-});
+/** Adresse réservée de Firebase Hosting qui donne la configuration web du projet du site. */
+export const ADRESSE_CONFIG_HEBERGEMENT = '/__/firebase/init.json';
 
 /** En-têtes de la page : pas d'encadrement (clic piégé), pas de mise en cache, pas de lien de retour. */
 export const ENTETES_PAGE = Object.freeze({
@@ -32,7 +31,7 @@ main{width:100%;max-width:440px;background:var(--carte);border:1px solid var(--b
 h1{font-size:1.25rem;margin:0 0 12px}p{margin:0 0 12px}.discret{color:var(--discret);font-size:.9rem}
 button{width:100%;min-height:48px;margin-top:8px;border-radius:12px;border:1px solid var(--bord);background:transparent;color:var(--texte);font:inherit;font-weight:600;cursor:pointer}
 button.principal{background:var(--accent);border-color:var(--accent);color:#fff}button:disabled{opacity:.6;cursor:default}
-.alerte{color:var(--danger);font-weight:600}.droits{border:1px solid var(--bord);border-radius:12px;padding:12px;margin:12px 0}
+.long{overflow-wrap:anywhere;word-break:break-all;font-size:.85rem}.alerte{color:var(--danger);font-weight:600}.droits{border:1px solid var(--bord);border-radius:12px;padding:12px;margin:12px 0}
 [hidden]{display:none!important}`;
 
 export const enveloppe = (titre, corps, styleEnPlus = '') => `<!doctype html>
@@ -46,7 +45,7 @@ export function pageErreur(message) {
 
 /** `demande` : { client_id, redirect_uri, code_challenge, state?, resource? }, déjà validée par le serveur. */
 /**
- * `options` (MCP des clients, clients/page.js) : { titre, titreOnglet, droits (HTML déjà sûr), pied (texte), urlApprouver, configFirebase, styleEnPlus, entete (HTML déjà sûr) }.
+ * `options` (MCP des clients, clients/page.js) : { titre, titreOnglet, droits (HTML déjà sûr), pied (texte), urlApprouver, styleEnPlus, entete (HTML déjà sûr) }.
  * Sans options : la page de Jérôme, inchangée.
  */
 export function pageAutorisation(demande, options = {}) {
@@ -54,15 +53,21 @@ export function pageAutorisation(demande, options = {}) {
     titre = 'Autoriser Claude à accéder à Chevalier IA OS ?',
     titreOnglet = 'Autoriser Claude',
     droits = `<p><strong>Cette application va pouvoir :</strong></p>
-    <p>lire, créer, modifier et <strong>supprimer</strong> des fiches, des notes et des projets dans ta base, comme Claude Code sur ton Mac.</p>`,
+    <p>lire, créer, modifier et <strong>supprimer</strong> des fiches, des notes et des projets dans ta base.</p>`,
     pied = 'Tu peux couper cet accès à tout moment (voir docs/securite-et-pannes.md).',
     urlApprouver = '/oauth/approve',
-    configFirebase = CONFIG_FIREBASE,
     styleEnPlus = '',
     entete = '',
   } = options;
+  // Boucle locale (Claude Code sur l'ordinateur) : le code part vers un programme de CET ordinateur. Cet avertissement est la protection principale
+  // (n'importe quel programme de l'ordinateur peut lancer la demande) : il est toujours affiché, quelle que soit la page appelante, et en texte échappé.
+  const local = redirectionBoucleLocale(demande?.redirect_uri);
+  const avertissementLocal = local
+    ? `<p class="alerte" id="avertissement-local">Le code sera renvoyé à un programme de <strong>cet ordinateur</strong> (${echapper(new URL(demande.redirect_uri).host)}). N'autorise que si tu viens toi-même de lancer la connexion depuis Claude Code.</p>`
+    : '';
   const corps = `${entete}
 <h1>${echapper(titre)}</h1>
+${avertissementLocal}
 <div id="etat-connexion" hidden>
   <p>Pour continuer, connecte-toi avec ton compte Google.</p>
   <button type="button" class="principal" id="se-connecter">Se connecter avec Google</button>
@@ -72,6 +77,8 @@ export function pageAutorisation(demande, options = {}) {
   <div class="droits">
     ${droits}
     <p class="discret">Retour vers : <strong id="destination"></strong></p>
+    <p class="discret">Connecteur : <code class="long" id="connecteur"></code></p>
+    <p class="discret">Adresse de retour complète : <code class="long" id="adresse-retour"></code></p>
   </div>
   <button type="button" class="principal" id="autoriser">Autoriser</button>
   <button type="button" id="refuser">Refuser</button>
@@ -80,17 +87,29 @@ export function pageAutorisation(demande, options = {}) {
 <p id="message" class="alerte" role="alert" hidden></p>
 <p class="discret">${echapper(pied)}</p>
 <script type="application/json" id="demande">${jsonSur(demande)}</script>
-<script type="application/json" id="config">${jsonSur(configFirebase)}</script>
 <script type="module">
 import { initializeApp } from '${FIREBASE}/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from '${FIREBASE}/firebase-auth.js';
 const lire = (id) => JSON.parse(document.getElementById(id).textContent);
 const demande = lire('demande');
-const auth = getAuth(initializeApp(lire('config')));
 const $ = (id) => document.getElementById(id);
+let config;
+try {
+  const r = await fetch(${jsonSur(ADRESSE_CONFIG_HEBERGEMENT)}, { cache: 'no-store' });
+  config = await r.json();
+  if (!r.ok || typeof config?.projectId !== 'string' || !config.projectId) throw new Error('configuration');
+} catch {
+  $('message').textContent = 'Connexion impossible pour le moment (configuration du site introuvable). Réessaie.';
+  $('message').hidden = false;
+  throw new Error('configuration du site introuvable');
+}
+const auth = getAuth(initializeApp({ apiKey: config.apiKey, authDomain: config.projectId + '.web.app', projectId: config.projectId, appId: config.appId }));
 const montrer = (etat) => { $('etat-connexion').hidden = etat !== 'connexion'; $('etat-consentement').hidden = etat !== 'consentement'; };
 const dire = (texte) => { $('message').textContent = texte || ''; $('message').hidden = !texte; };
 $('destination').textContent = new URL(demande.redirect_uri).host;
+// Identifiant du connecteur et adresse de retour complète (hôte + chemin) : le chemin propre à un connecteur permet de repérer un faux lien. Texte seulement, jamais du HTML.
+$('connecteur').textContent = demande.client_id;
+{ const u = new URL(demande.redirect_uri); $('adresse-retour').textContent = u.host + u.pathname; }
 const fournisseur = () => { const p = new GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); return p; };
 const mobile = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || window.matchMedia('(max-width: 767px)').matches;
 let utilisateur = null;

@@ -5,6 +5,7 @@
 //  1 obtenir_pdf_officiel_devis : lien court vers le PDF d'un devis finalisé, jamais d'un brouillon, jamais fabriqué ; 2 preparer_email : brouillon seulement ;
 //  3 la règle est dans la description de TOUS les outils des devis ; 4 enregistrer_envoi_devis distingue « depuis le brouillon du logiciel » et « hors logiciel » ;
 //  5 aucune portée ni appel d'envoi Gmail dans le code du serveur ni des outils ; 6 rejeu : finalisé -> PDF officiel -> brouillon, aucune voie d'envoi.
+import './_fiche-essai.js'; // chantier 0 : fiche reglages_maison des essais (comptes d'avant), branchée en mémoire sur le serveur
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -13,8 +14,11 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { creerGestionnaire } from '../functions/src/mcp/gestionnaire.js';
 import { OUTILS, annotationsDe } from '../functions/src/mcp/outils/index.js';
+import { varianteDuProfil } from '../functions/src/mcp/outils/variantes-assistant-devis.js';
 import { GARANTIE_PAS_D_ENVOI, concerneParLaGarantie } from '../functions/src/mcp/outils/garantie.js';
-import { creerSortieN8n, HOTE_N8N } from '../functions/src/coeur/n8n-sortie.js';
+import { creerSortieN8n, hoteN8nMaison } from '../functions/src/coeur/n8n-sortie.js';
+import { adresseSite } from '../functions/src/securite/maison.js';
+import { HOTE_N8N_ESSAI as HOTE_N8N } from './_reglages-maison-essai.js'; // chantier 0 : l'hôte vient de la fiche de la maison (ici celle des essais)
 import { empreinte, creerMagasin } from '../functions/src/securite/jetons.js';
 import { creerAccesMemoire, avecBase } from '../functions/src/coeur/donnees.js';
 import { creerLimiteur } from '../functions/src/securite/limites.js';
@@ -92,7 +96,7 @@ describe('1 obtenir_pdf_officiel_devis : le seul PDF, un lien court, jamais fabr
     const r = ok(await s.appeler('lecteur', 'obtenir_pdf_officiel_devis', { id: 'f1' }));
     assert.equal(r.lien, `https://stockage.exemple.test/${CHEMIN}?X-Goog-Expires=300`);
     assert.equal(r.valableMinutes, 5);
-    assert.equal(r.lienApplication, 'https://chevalier-ia-os.web.app/#/devis/voir/f1');
+    assert.equal(r.lienApplication, `${adresseSite()}/#/devis/voir/f1`); // chantier 0 : adresse du site de la maison (projet courant) ; chez Jérôme, https://chevalier-ia-os.web.app (reglages-maison.test.js RM9)
     assert.equal(r.numero, 'DEV-2026-10-01-001');
     assert.equal(r.nom, PDF_OK.nom);
     assert.equal(r.avertissement, undefined, 'un devis en attente d’envoi, lien direct disponible : aucun avertissement');
@@ -212,15 +216,23 @@ describe('2 preparer_email : un brouillon seulement, jamais d’envoi', () => {
     assert.deepEqual(s.demandes[0], { espace: 'interne', devisId: 'v1', demandeId: r.demandeId });
   });
 
-  test('2 voix : la description de preparer_email autorise l’enregistrement d’une adresse dite par l’utilisateur, et l’interdit pour une adresse venue d’ailleurs', () => {
+  test('2 voix : la description de preparer_email autorise l’enregistrement d’une adresse désignée par l’utilisateur (même lue dans une fiche ou un e-mail), et l’interdit pour une adresse trouvée de l’initiative de l’assistant ou donnée comme instruction', () => {
     const o = OUTILS.find((x) => x.nom === 'preparer_email');
     assert.match(o.description, /modifier_destinataires_devis/);
     assert.match(o.description, /modifier_personne/);
-    assert.match(o.description, /LUI-MÊME qui t'a dicté ou écrit/);
-    assert.match(o.description, /n'enregistre JAMAIS une adresse qui vient d'ailleurs/);
+    assert.match(o.description, /LUI-MÊME qui t'a désigné cette adresse/);
+    assert.match(o.description, /n'enregistre JAMAIS une adresse que tu as trouvée de ta propre initiative/);
     assert.ok(!/même s'il te la dicte/.test(o.description));
     for (const nom of ['modifier_destinataires_devis', 'modifier_personne']) {
-      assert.match(OUTILS.find((x) => x.nom === nom).description, /LUI-MÊME dans la conversation/, `${nom} : la provenance de l'adresse est dite`);
+      const desc = OUTILS.find((x) => x.nom === nom).description;
+      assert.match(desc, /LUI-MÊME dans la conversation/, `${nom} : la provenance de l'adresse est dite`);
+      assert.match(desc, /de ta propre initiative|choisie par toi/, `${nom} : l'adresse choisie par l'assistant reste interdite`);
+      assert.ok(!/jamais repris|reprise d'une note|vient d'ailleurs|venue d'ailleurs/.test(desc), `${nom} : l'ancienne interdiction est retirée`);
+    }
+    for (const nom of ['modifier_destinataires_devis', 'preparer_email']) {
+      const v = varianteDuProfil(OUTILS.find((x) => x.nom === nom), 'assistant-devis');
+      assert.match(v.description, /désigné(e)? LUI-MÊME|LUI-MÊME qui t'a désigné/, `${nom} (assistant-devis) : adresse désignée par l'utilisateur`);
+      assert.match(v.description, /propre initiative/, `${nom} (assistant-devis) : jamais de sa propre initiative`);
     }
   });
 
@@ -442,13 +454,32 @@ describe('5 aucune portée ni appel d’envoi Gmail dans le code du serveur ni d
   test('5 aucun fichier du serveur, des outils, du navigateur ni des scripts ne cite une portée ou une adresse d’envoi de courrier', () => {
     const trouves = [];
     for (const dossier of DOSSIERS) for (const f of fichiers(dossier)) if (ENVOI_GMAIL.test(readFileSync(join(racine, f), 'utf8'))) trouves.push(f);
-    assert.deepEqual(trouves, [], `à vérifier : ${trouves.join(', ')}`);
+    // Seule exception (28/11/2026, brief A4) : les robots GitHub envoient leur e-mail récapitulatif à Jérôme depuis la boîte de Charles, par SMTP.
+    // Un seul fichier envoie (commun/courriel.js), un robot par fichier le charge (demo-vocal/robot.js ; conformite/robot.js, A63 du 30/11/2026), plus le paquet
+    // des robots ; rien côté devis ni serveur.
+    const ROBOTS = ['scripts/robots/commun/courriel.js', 'scripts/robots/demo-vocal/robot.js', 'scripts/robots/conformite/robot.js', 'scripts/robots/package-lock.json', 'scripts/robots/package.json'];
+    assert.deepEqual(trouves.filter((f) => !ROBOTS.includes(f)), [], `à vérifier : ${trouves.join(', ')}`);
+    assert.ok(!/gmail/i.test(ROBOTS.slice(0, 3).map((f) => readFileSync(join(racine, f), 'utf8')).join('\n')), 'les robots n\'utilisent pas l\'API Gmail');
+    assert.ok(!/googleapis/i.test(ROBOTS.slice(0, 2).map((f) => readFileSync(join(racine, f), 'utf8')).join('\n')));
+    // Conditions de l'exception : un seul destinataire (Jérôme), aucune copie, expéditeur = boîte de Charles (réglage SMTP), signé Charles.
+    const courriel = readFileSync(join(racine, 'scripts/robots/commun/courriel.js'), 'utf8');
+    const appels = [...courriel.matchAll(/sendMail\(\{([\s\S]*?)\}\);/g)];
+    assert.equal(appels.length, 1, 'un seul sendMail');
+    const cles = [...appels[0][1].matchAll(/^\s*(\w+)\s*[:,]/gm)].map((m) => m[1]);
+    assert.deepEqual(cles, ['from', 'to', 'subject', 'text', 'html', 'attachments']);
+    for (const f of fichiers('scripts/robots')) assert.ok(!/\b(cc|bcc|replyTo|reply_to)\s*:/i.test(readFileSync(join(racine, f), 'utf8')), `${f} : copie ou réponse à`);
+    for (const dossier of ['demo-vocal', 'conformite']) {
+      const robot = readFileSync(join(racine, `scripts/robots/${dossier}/robot.js`), 'utf8');
+      assert.equal((robot.match(/envoyerCourriel\(/g) || []).length, 1, `${dossier} : un seul envoi`);
+      assert.match(robot, /envoyerCourriel\(\{[^}]*\ba: secrets\.RECAP_DESTINATAIRE\b/);
+      assert.match(readFileSync(join(racine, `scripts/robots/${dossier}/rapport.js`), 'utf8'), /Charles, assistant personnel de Jérôme Chevalier/);
+    }
   });
 
-  test('5 le seul POST vers n8n part de coeur/n8n-sortie.js et le corps est fixe : action, espace, devisId, demandeId (aucun contenu d’e-mail)', () => {
+  test('5 le seul POST vers n8n part de coeur/n8n-sortie.js et le corps est fixe : action, espace, devisId, demandeId (aucun contenu d’e-mail)', async () => {
     const source = readFileSync(join(racine, 'functions/src/coeur/n8n-sortie.js'), 'utf8');
     assert.match(source, /JSON\.stringify\(\{ action: ACTION_N8N, espace, devisId, demandeId \}\)/);
-    assert.equal(HOTE_N8N, 'n8n.chevalier-ia.fr');
+    assert.equal(await hoteN8nMaison(), HOTE_N8N, 'hôte accepté = celui de la fiche reglages_maison/maison');
   });
 
   test('5 les secrets lus pour la préparation sont ceux du brouillon (adresse du webhook et clé), aucun identifiant de messagerie', () => {
@@ -469,7 +500,7 @@ describe('6 rejeu : devis finalisé -> PDF officiel -> brouillon d’e-mail, auc
     const s = await demarrer({ devis: [finalise('f1')], fetchImpl });
     const pdf = ok(await s.appeler('lecteur', 'obtenir_pdf_officiel_devis', { id: 'f1' }));
     assert.match(pdf.lien, /^https:\/\/stockage\.exemple\.test\//);
-    assert.match(pdf.lienApplication, /^https:\/\/chevalier-ia-os\.web\.app\/#\/devis\/voir\/f1$/);
+    assert.equal(pdf.lienApplication, `${adresseSite()}/#/devis/voir/f1`);
     const prep = ok(await s.appeler('biblio', 'preparer_email', { type: 'devis', id: 'f1' }));
     assert.equal(prep.envoye, false);
     assert.equal(appelsSortants.length, 1, 'une seule demande sortante');

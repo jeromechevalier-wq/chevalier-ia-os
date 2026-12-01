@@ -5,7 +5,7 @@ import { test, describe, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, writeBatch, Timestamp, setLogLevel } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, setLogLevel, serverTimestamp, collectionGroup, writeBatch, Timestamp } from 'firebase/firestore';
 
 setLogLevel('error');
 
@@ -480,5 +480,294 @@ describe('J. Journal des workflows : lecture seule pour tous les navigateurs', (
     await assertFails(setDoc(doc(db, 'clients', 'a', 'crm_audit', 'existant'), ligne()));
     await assertFails(setDoc(doc(db, 'clients', 'a', 'crm_audit', 'v1'), { via: null, acteur: ALICE }));
     await assertFails(setDoc(doc(db, 'clients', 'a', 'crm_audit', 'v2'), { via: ['ecran'], acteur: ALICE }));
+  });
+});
+
+// Module Rendez-vous (15/11/2026) : les SMS (rdv_messages) et la liste des désinscrits sont écrits par le SERVEUR seulement ; les réglages restent écrits par un éditeur.
+describe('C3 Rendez-vous : règles de la plateforme clients', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      const db = c.firestore();
+      for (const client of ['a', 'b']) {
+        await setDoc(doc(db, 'clients', client, 'rdv_messages', 'existant'), { valeur: 1 });
+        await setDoc(doc(db, 'clients', client, 'rdv_parametres', 'reglages'), { valeur: 1 });
+        await setDoc(doc(db, 'clients', client, 'rdv_parametres', 'desinscrits'), { numeros: ['+33600000000'] });
+        await setDoc(doc(db, 'clients', client, 'rdv_rendezvous', 'existant'), { valeur: 1 });
+      }
+    });
+  });
+  test('C3 un éditeur et un lecteur LISENT rdv_messages ; aucun navigateur n\'y écrit', async () => {
+    await lectureSeule(ctx(ALICE), 'a', 'rdv_messages');
+    await lectureSeule(ctx(LEA), 'a', 'rdv_messages');
+  });
+  test('C3 un autre client, un compte sans espace et un visiteur n\'ont aucun droit sur rdv_messages', async () => {
+    await aucunDroit(ctx(BOB), 'a', 'rdv_messages');
+    await aucunDroit(ctx(ZOE), 'a', 'rdv_messages');
+    await aucunDroit(env.unauthenticatedContext().firestore(), 'a', 'rdv_messages');
+  });
+  test('C3 un éditeur lit toute la collection rdv_parametres et écrit les réglages, jamais la liste des désinscrits', async () => {
+    const db = ctx(ALICE);
+    await assertSucceeds(getDocs(collection(db, 'clients', 'a', 'rdv_parametres')));
+    await assertSucceeds(getDoc(doc(db, 'clients', 'a', 'rdv_parametres', 'desinscrits')));
+    await assertSucceeds(updateDoc(doc(db, 'clients', 'a', 'rdv_parametres', 'reglages'), { valeur: 5 }));
+    await assertSucceeds(setDoc(doc(db, 'clients', 'a', 'rdv_parametres', 'reglages'), { valeur: 6 }));
+    await assertFails(setDoc(doc(db, 'clients', 'a', 'rdv_parametres', 'desinscrits'), { numeros: [] }));
+    await assertFails(updateDoc(doc(db, 'clients', 'a', 'rdv_parametres', 'desinscrits'), { numeros: [] }));
+    await assertFails(deleteDoc(doc(db, 'clients', 'a', 'rdv_parametres', 'desinscrits')));
+  });
+  test('C3 un lecteur lit rdv_parametres (réglages et désinscrits) mais n\'écrit rien', async () => {
+    const db = ctx(LEA);
+    await assertSucceeds(getDocs(collection(db, 'clients', 'a', 'rdv_parametres')));
+    await assertFails(setDoc(doc(db, 'clients', 'a', 'rdv_parametres', 'reglages'), { valeur: 5 }));
+    await assertFails(updateDoc(doc(db, 'clients', 'a', 'rdv_parametres', 'reglages'), { valeur: 5 }));
+    await assertFails(deleteDoc(doc(db, 'clients', 'a', 'rdv_parametres', 'reglages')));
+  });
+  test('C3 clara (éditrice chez A, lectrice chez B) écrit les réglages chez A seulement', async () => {
+    await assertSucceeds(updateDoc(doc(ctx(CLARA), 'clients', 'a', 'rdv_parametres', 'reglages'), { valeur: 5 }));
+    await assertFails(updateDoc(doc(ctx(CLARA), 'clients', 'b', 'rdv_parametres', 'reglages'), { valeur: 5 }));
+    await assertFails(updateDoc(doc(ctx(BOB), 'clients', 'a', 'rdv_parametres', 'reglages'), { valeur: 5 }));
+  });
+  test('C3 un éditeur garde tous ses droits sur les rendez-vous (le joker reste en place pour le reste)', async () => {
+    await droitsComplets(ctx(ALICE), 'a', 'rdv_rendezvous');
+  });
+});
+
+// Chantier 0 (25/11/2026) : la fiche reglages_maison (comptes, n8n, projet lié) existe aussi dans le projet de la plateforme ; aucune règle ne l'ouvre :
+// elle tombe dans le refus par défaut (firestore.plateforme.rules n'est pas modifié), seul le SDK d'administration du serveur la lit.
+describe('Chantier 0 : reglages_maison fermée au navigateur sur la plateforme', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      for (const id of ['maison', 'ecran', 'public']) await setDoc(doc(c.firestore(), 'reglages_maison', id), { comptes_autorises: ['admin@exemple.test'] });
+    });
+  });
+  test('RM-P1 personne ne lit, ne liste ni n\'écrit reglages_maison (éditrice, lecteur, visiteur, compte cité dans la fiche)', async () => {
+    for (const db of [ctx(ALICE), ctx(LEA), ctx('admin@exemple.test'), env.unauthenticatedContext().firestore()]) {
+      for (const id of ['maison', 'ecran', 'public']) {
+        await assertFails(getDoc(doc(db, 'reglages_maison', id)));
+        await assertFails(setDoc(doc(db, 'reglages_maison', id), { comptes_autorises: ['intrus@exemple.test'] }));
+        await assertFails(deleteDoc(doc(db, 'reglages_maison', id)));
+      }
+      await assertFails(getDocs(collection(db, 'reglages_maison')));
+      // Tampon de version de l'immeuble (28/11/2026, Console phase 2) : fiche et historique écrits par le serveur seul.
+      await assertFails(getDoc(doc(db, 'reglages_maison', 'version')));
+      await assertFails(setDoc(doc(db, 'reglages_maison', 'version'), { version: '9.9.9' }));
+      await assertFails(deleteDoc(doc(db, 'reglages_maison', 'version')));
+      await assertFails(getDoc(doc(db, 'reglages_maison', 'version', 'historique', 'x')));
+      await assertFails(setDoc(doc(db, 'reglages_maison', 'version', 'historique', 'x'), { version: '9.9.9' }));
+      await assertFails(getDocs(collection(db, 'reglages_maison', 'version', 'historique')));
+    }
+  });
+});
+
+// Village par utilisateur sur la plateforme (27/11/2026) : mêmes contrôles que chez Jérôme, sous clients/<client>/village_utilisateurs/<uid>/batiments.
+// Seul le compte lui-même, membre (éditeur ou lecteur) de ce client, lit et écrit ; exclu du joker des données du client.
+describe('Village par utilisateur sur la plateforme (27/11/2026)', () => {
+  const chemin = (db, client, email, id) => doc(db, 'clients', client, 'village_utilisateurs', `uid-${email}`, 'batiments', id);
+  const liste = (db, client, email) => collection(db, 'clients', client, 'village_utilisateurs', `uid-${email}`, 'batiments');
+  const hote = ['exemple', 'test'].join('.');
+  const BESOIN = { sorte: 'besoin', c: 2, l: 4, cache: false, nom: 'Mes factures' };
+  const LIEN = { sorte: 'lien', nom: 'Mon site', url: `https://${hote}/chemin?x=1#y`, batiment: 'phare', c: 0, l: 6 };
+  const PETITE = { sorte: 'petite', parent: 'b-achatschantiers-liste', nom: 'Chantier Dupont', cible: '#/achatschantiers/liste/ch1' };
+
+  test('P-V1 une éditrice et une lectrice écrivent, lisent, listent et suppriment chacune LEUR village', async () => {
+    for (const email of [ALICE, LEA]) {
+      const db = ctx(email);
+      await assertSucceeds(setDoc(chemin(db, 'a', email, 'b-achatsfactures-liste'), { ...BESOIN, modifieLe: serverTimestamp() }));
+      await assertSucceeds(setDoc(chemin(db, 'a', email, 'l-abc123'), LIEN));
+      await assertSucceeds(setDoc(chemin(db, 'a', email, 'p-xyz-9'), PETITE));
+      await assertSucceeds(getDoc(chemin(db, 'a', email, 'l-abc123')));
+      const tous = await assertSucceeds(getDocs(liste(db, 'a', email)));
+      assert.equal(tous.size, 3);
+      await assertSucceeds(updateDoc(chemin(db, 'a', email, 'b-achatsfactures-liste'), { c: 5, modifieLe: serverTimestamp() }));
+      await assertSucceeds(deleteDoc(chemin(db, 'a', email, 'p-xyz-9')));
+    }
+  });
+
+  test('P-V2 aucun autre membre, ni membre d’un autre client, ni non-membre ; rien sous un client dont on n’est pas membre', async () => {
+    await env.withSecurityRulesDisabled(async (c) => { await setDoc(chemin(c.firestore(), 'a', ALICE, 'b-x'), BESOIN); });
+    for (const email of [CLARA, LEA, BOB, ZOE]) {
+      const db = ctx(email);
+      await assertFails(getDoc(chemin(db, 'a', ALICE, 'b-x')));
+      await assertFails(getDocs(liste(db, 'a', ALICE)));
+      await assertFails(setDoc(chemin(db, 'a', ALICE, 'b-y'), BESOIN));
+      await assertFails(setDoc(chemin(db, 'a', ALICE, 'b-x'), BESOIN));
+      await assertFails(deleteDoc(chemin(db, 'a', ALICE, 'b-x')));
+    }
+    await assertFails(setDoc(chemin(ctx(ZOE), 'a', ZOE, 'b-x'), BESOIN)); // membre de rien, même sous son propre identifiant
+    await assertFails(getDocs(liste(ctx(ZOE), 'a', ZOE)));
+    await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'clients', 'a', 'membres', 'max@exemple.test'), { role: 'invite' }); });
+    await assertFails(setDoc(chemin(ctx('max@exemple.test'), 'a', 'max@exemple.test', 'b-x'), BESOIN)); // rôle inconnu, même sous son propre identifiant
+    await assertFails(updateDoc(chemin(ctx(CLARA), 'a', ALICE, 'b-x'), { c: 7 })); // un autre membre éditeur ne modifie pas le village d'alice
+    await assertFails(getDocs(collectionGroup(ctx(ALICE), 'batiments'))); // aucune lecture de tous les villages d'un coup
+    await assertFails(setDoc(chemin(ctx(ALICE), 'b', ALICE, 'b-x'), BESOIN)); // alice n'est pas membre du client b
+    await assertFails(getDocs(liste(ctx(ALICE), 'b', ALICE)));
+    await assertSucceeds(setDoc(chemin(ctx(CLARA), 'b', CLARA, 'b-x'), BESOIN)); // clara, lectrice chez b, y a son village
+    await assertFails(getDoc(chemin(ctx(ALICE, false), 'a', ALICE, 'b-x'))); // e-mail non vérifié
+    const visiteur = env.unauthenticatedContext().firestore();
+    await assertFails(getDoc(chemin(visiteur, 'a', ALICE, 'b-x')));
+    await assertFails(setDoc(chemin(visiteur, 'a', ALICE, 'b-z'), BESOIN));
+  });
+
+  test('P-V3 champs invalides refusés un par un (sorte, champ en trop, place, nom, cache, identifiant, heure, petite maison)', async () => {
+    const db = ctx(ALICE);
+    const refus = [
+      ['b-a', { ...BESOIN, sorte: 'chateau' }], ['b-a', { ...BESOIN, couleur: 'rouge' }], ['b-a', { sorte: 'besoin', c: 3 }],
+      ['b-a', { ...BESOIN, c: -1 }], ['b-a', { ...BESOIN, c: 24 }], ['b-a', { ...BESOIN, l: 1.5 }], ['b-a', { ...BESOIN, c: '3' }],
+      ['b-a', { ...BESOIN, nom: '' }], ['b-a', { ...BESOIN, nom: 'N'.repeat(41) }], ['b-a', { ...BESOIN, nom: 12 }],
+      ['b-a', { ...BESOIN, cache: 'oui' }], ['l-a', BESOIN], ['p-a', BESOIN], ['b-a', LIEN], ['b-Majuscule', BESOIN],
+      ['b-a', { ...BESOIN, modifieLe: new Date('2026-01-01T00:00:00Z') }], ['b-a', {}],
+      ['p-a', { ...PETITE, cible: `https://${hote}` }], ['p-a', { ...PETITE, parent: 'l-abc' }],
+    ];
+    for (const [id, d] of refus) await assertFails(setDoc(chemin(db, 'a', ALICE, id), d));
+    await assertSucceeds(setDoc(chemin(db, 'a', ALICE, 'b-a'), { ...BESOIN, c: 23, l: 0, nom: 'N'.repeat(40) }));
+  });
+
+  test('P-V4 lien : https seulement (adresses refusées écrites en morceaux)', async () => {
+    const db = ctx(ALICE);
+    const p = (s) => s.join(':');
+    for (const url of [`${p(['http', ''])}//${hote}/`, p(['javascript', 'alert(1)']), `//${hote}`, `${p(['ftp', ''])}//${hote}/`, `https://moi${'@'}${hote}/`, 'https://', `https://${hote}/a b`]) {
+      await assertFails(setDoc(chemin(db, 'a', ALICE, 'l-a'), { ...LIEN, url }));
+    }
+    await assertSucceeds(setDoc(chemin(db, 'a', ALICE, 'l-a'), LIEN));
+  });
+
+  test('P-V5 le parent (portefeuille d’or, étape 6a) se lit par son propriétaire seulement et ne s’écrit jamais ; toute autre sous-collection reste fermée : le joker ne couvre plus le village', async () => {
+    const db = ctx(ALICE);
+    await assertFails(setDoc(doc(db, 'clients', 'a', 'village_utilisateurs', `uid-${ALICE}`), { x: 1 }));
+    await assertSucceeds(getDoc(doc(db, 'clients', 'a', 'village_utilisateurs', `uid-${ALICE}`))); // 6a : son portefeuille (détail en P-V6)
+    await assertFails(setDoc(doc(db, 'clients', 'a', 'village_utilisateurs', `uid-${ALICE}`, 'autre', 'x'), { x: 1 }));
+    await assertFails(getDoc(doc(db, 'clients', 'a', 'village_utilisateurs', `uid-${ALICE}`, 'autre', 'x')));
+    await assertFails(getDocs(collection(db, 'clients', 'a', 'village_utilisateurs')));
+    await assertFails(setDoc(doc(db, 'clients', 'a', 'village_utilisateurs', 'nimporte'), { x: 1 })); // l'éditrice n'y écrit plus par le joker
+  });
+
+  test('P-V6 or du village : le propriétaire lit son portefeuille, un autre non ; personne ne l’écrit ; le registre des gains est fermé à tous, même à l’éditrice', async () => {
+    const porte = (db, client, email) => doc(db, 'clients', client, 'village_utilisateurs', `uid-${email}`);
+    const gain = (db, client, cle) => doc(db, 'clients', client, 'village_gains', cle);
+    await env.withSecurityRulesDisabled(async (c) => {
+      for (const email of [ALICE, LEA]) await setDoc(porte(c.firestore(), 'a', email), { or: 120, gagne: 120, parcelles: 0, version: 3 });
+      await setDoc(gain(c.firestore(), 'a', 'ds.d1'), { uid: `uid-${ALICE}`, source: 'devis-signe', pieces: 50 });
+    });
+    // Le propriétaire (éditrice ou lectrice) lit le sien.
+    for (const email of [ALICE, LEA]) {
+      const lu = await assertSucceeds(getDoc(porte(ctx(email), 'a', email)));
+      assert.equal(lu.get('or'), 120);
+    }
+    // Un autre membre (éditeur ou lecteur), un membre d'un autre client, un non-membre, un visiteur : non. Aucune liste de tous les portefeuilles.
+    for (const email of [CLARA, LEA, BOB, ZOE]) await assertFails(getDoc(porte(ctx(email), 'a', ALICE)));
+    await assertFails(getDoc(porte(ctx(ALICE, false), 'a', ALICE))); // e-mail non vérifié
+    await assertFails(getDoc(porte(env.unauthenticatedContext().firestore(), 'a', ALICE)));
+    await assertFails(getDocs(collection(ctx(ALICE), 'clients', 'a', 'village_utilisateurs')));
+    await assertFails(getDoc(porte(ctx(ALICE), 'b', ALICE))); // pas membre du client b
+    // Personne n'écrit un portefeuille, pas même le sien (or, version, parcelles) : seule la fonction villageOr le fait.
+    for (const email of [ALICE, LEA]) {
+      const db = ctx(email);
+      await assertFails(setDoc(porte(db, 'a', email), { or: 99999, gagne: 99999, parcelles: 0, version: 99 }));
+      await assertFails(updateDoc(porte(db, 'a', email), { or: 99999 }));
+      await assertFails(setDoc(porte(db, 'a', email), { version: 99 }, { merge: true }));
+      await assertFails(deleteDoc(porte(db, 'a', email)));
+    }
+    await assertFails(setDoc(porte(ctx(ZOE), 'a', ZOE), { or: 1 }));
+    // Registre des gains : ni lu, ni listé, ni créé, ni modifié, ni supprimé, même par l'éditrice qui a gagné.
+    for (const email of [ALICE, LEA, CLARA, ZOE]) {
+      const db = ctx(email);
+      await assertFails(getDoc(gain(db, 'a', 'ds.d1')));
+      await assertFails(getDocs(collection(db, 'clients', 'a', 'village_gains')));
+      await assertFails(setDoc(gain(db, 'a', 'ds.d2'), { uid: `uid-${email}`, source: 'devis-signe', pieces: 50 }));
+      await assertFails(updateDoc(gain(db, 'a', 'ds.d1'), { pieces: 500 }));
+      await assertFails(deleteDoc(gain(db, 'a', 'ds.d1')));
+    }
+    // Les valeurs n'ont pas bougé.
+    await env.withSecurityRulesDisabled(async (c) => {
+      assert.equal((await getDoc(porte(c.firestore(), 'a', ALICE))).get('or'), 120);
+      assert.equal((await getDoc(gain(c.firestore(), 'a', 'ds.d1'))).get('pieces'), 50);
+    });
+  });
+
+  test('P-V7 (6b) objet acheté chez le client a : l’éditrice et la lectrice déplacent le leur (c, l) ; tout le reste est refusé ; un autre membre, un autre client : rien', async () => {
+    const quand = new Date('2026-11-26T10:00:00Z');
+    const OBJET = { sorte: 'decoration', modele: 'arbre', c: 4, l: 4, depuis: quand, acheteLe: quand, modifieLe: quand };
+    await env.withSecurityRulesDisabled(async (c) => {
+      for (const email of [ALICE, LEA]) await setDoc(chemin(c.firestore(), 'a', email, 'o-abc'), OBJET);
+      await setDoc(chemin(c.firestore(), 'b', ALICE, 'o-abc'), OBJET); // le même objet existe chez b : le refus vient bien de l'appartenance, pas d'un document absent
+    });
+    for (const email of [ALICE, LEA]) {
+      const db = ctx(email);
+      await assertSucceeds(getDoc(chemin(db, 'a', email, 'o-abc')));
+      // l'objet porte déjà modifieLe (écrit par le serveur) : un déplacement le renouvelle toujours, sinon il est refusé
+      await assertFails(updateDoc(chemin(db, 'a', email, 'o-abc'), { c: 6, l: 2 }));
+      await assertSucceeds(updateDoc(chemin(db, 'a', email, 'o-abc'), { c: 6, l: 2, modifieLe: serverTimestamp() }));
+      await assertSucceeds(updateDoc(chemin(db, 'a', email, 'o-abc'), { c: 7, modifieLe: serverTimestamp() }));
+      for (const modif of [{ depuis: new Date('2026-11-20T10:00:00Z') }, { acheteLe: new Date() }, { sorte: 'enclos' }, { modele: 'banc' }, { prix: 0 }, { c: 24 }, { c: 'deux' }]) {
+        await assertFails(updateDoc(chemin(db, 'a', email, 'o-abc'), modif));
+      }
+      await assertFails(updateDoc(chemin(db, 'a', email, 'o-abc'), { c: 2, modifieLe: new Date('2020-01-01T00:00:00Z') }));
+      await assertFails(deleteDoc(chemin(db, 'a', email, 'o-abc')));
+      for (const [id, d] of [['o-neuf', { sorte: 'decoration', modele: 'arbre', c: 1, l: 1 }], ['o-champ', { sorte: 'champ', c: 2, l: 2, depuis: new Date('2020-01-01T00:00:00Z') }], ['o-enclos', { sorte: 'enclos', c: 3, l: 3, depuis: new Date('2020-01-01T00:00:00Z') }], ['b-x', { sorte: 'champ', c: 1, l: 1, depuis: new Date('2020-01-01T00:00:00Z') }]]) {
+        await assertFails(setDoc(chemin(db, 'a', email, id), d));
+      }
+    }
+    for (const email of [CLARA, BOB, ZOE]) {
+      const db = ctx(email);
+      await assertFails(getDoc(chemin(db, 'a', ALICE, 'o-abc')));
+      await assertFails(updateDoc(chemin(db, 'a', ALICE, 'o-abc'), { c: 3 }));
+      await assertFails(deleteDoc(chemin(db, 'a', ALICE, 'o-abc')));
+    }
+    await assertFails(updateDoc(chemin(ctx(ALICE), 'b', ALICE, 'o-abc'), { c: 3 })); // pas membre du client b
+    await env.withSecurityRulesDisabled(async (c) => {
+      const lu = (await getDoc(chemin(c.firestore(), 'a', ALICE, 'o-abc'))).data();
+      assert.deepEqual([lu.c, lu.l, lu.modele, lu.sorte], [7, 2, 'arbre', 'decoration']);
+    });
+  });
+
+  test('7.R1 (étape 7) enclos semé chez le client a : l’éditrice et la lectrice le déplacent (c, l, modifieLe) ; `depuis` ne s’écrit jamais depuis le navigateur', async () => {
+    const quand = new Date('2026-11-26T10:00:00Z');
+    const ENCLOS = { sorte: 'enclos', c: 1, l: 1, acheteLe: quand, depuis: quand, modifieLe: quand };
+    await env.withSecurityRulesDisabled(async (c) => {
+      for (const email of [ALICE, LEA]) await setDoc(chemin(c.firestore(), 'a', email, 'o-enclos1'), ENCLOS);
+    });
+    for (const email of [ALICE, LEA]) {
+      const db = ctx(email);
+      const lot = writeBatch(db);
+      lot.update(chemin(db, 'a', email, 'o-enclos1'), { c: 4, l: 4, modifieLe: serverTimestamp() });
+      await assertSucceeds(lot.commit());
+      await assertFails(updateDoc(chemin(db, 'a', email, 'o-enclos1'), { c: 5, l: 5, depuis: serverTimestamp(), modifieLe: serverTimestamp() }));
+      await assertFails(updateDoc(chemin(db, 'a', email, 'o-enclos1'), { c: 5, l: 5, depuis: new Date('2020-01-01T00:00:00Z'), modifieLe: serverTimestamp() }));
+    }
+    await env.withSecurityRulesDisabled(async (c) => {
+      for (const email of [ALICE, LEA]) {
+        const lu = (await getDoc(chemin(c.firestore(), 'a', email, 'o-enclos1'))).data();
+        assert.deepEqual([lu.c, lu.l, lu.depuis.toMillis()], [4, 4, quand.getTime()], email);
+      }
+    });
+  });
+
+  test('P-V8 (6b) une maison b-… se supprime toujours ; elle ne devient jamais un objet acheté', async () => {
+    const db = ctx(ALICE);
+    await assertSucceeds(setDoc(chemin(db, 'a', ALICE, 'b-achatsfactures-liste'), BESOIN));
+    await assertFails(setDoc(chemin(db, 'a', ALICE, 'b-achatsfactures-liste'), { ...BESOIN, sorte: 'decoration' }));
+    await assertFails(updateDoc(chemin(db, 'a', ALICE, 'b-achatsfactures-liste'), { sorte: 'champ' }));
+    await assertSucceeds(setDoc(chemin(db, 'a', ALICE, 'b-achatsfactures-liste'), { ...BESOIN, c: 6 }));
+    await assertSucceeds(deleteDoc(chemin(db, 'a', ALICE, 'b-achatsfactures-liste')));
+  });
+
+  test('P-V9 (3cb.2) petite maison cachée chez le client a : éditrice et lectrice la créent et la suppriment ; cachee false, « oui », 1, null, une place et un besoin avec cachee refusés ; un autre membre : rien', async () => {
+    const CACHEE = { ...PETITE, cachee: true };
+    for (const email of [ALICE, LEA]) {
+      const db = ctx(email);
+      await assertSucceeds(setDoc(chemin(db, 'a', email, 'p-cache-1'), { ...CACHEE, modifieLe: serverTimestamp() }));
+      await assertSucceeds(getDoc(chemin(db, 'a', email, 'p-cache-1')));
+      for (const cachee of [false, 'oui', 1, null]) await assertFails(setDoc(chemin(db, 'a', email, 'p-cache-2'), { ...PETITE, cachee }));
+      await assertFails(setDoc(chemin(db, 'a', email, 'p-cache-2'), { ...CACHEE, c: 1, l: 1 }));
+      await assertFails(setDoc(chemin(db, 'a', email, 'b-achatsfactures-liste'), { ...BESOIN, cachee: true }));
+      await assertSucceeds(deleteDoc(chemin(db, 'a', email, 'p-cache-1')));
+    }
+    await env.withSecurityRulesDisabled(async (c) => { await setDoc(chemin(c.firestore(), 'a', ALICE, 'p-cache-3'), CACHEE); });
+    for (const email of [CLARA, LEA, BOB, ZOE]) {
+      const db = ctx(email);
+      await assertFails(getDoc(chemin(db, 'a', ALICE, 'p-cache-3')));
+      await assertFails(setDoc(chemin(db, 'a', ALICE, 'p-cache-4'), CACHEE));
+      await assertFails(deleteDoc(chemin(db, 'a', ALICE, 'p-cache-3')));
+    }
   });
 });

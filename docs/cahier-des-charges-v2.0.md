@@ -354,19 +354,13 @@ Source : le site chevalier-ia.fr (`styles.css`, `tally-merci.html`, dossier `ass
 2. **Hébergement** : Firebase Hosting, projet `chevalier-ia-os`, adresse `https://chevalier-ia-os.web.app`. Dépôt GitHub privé `jeromechevalier-wq/chevalier-ia-os`, branche `main` ; action GitHub officielle `FirebaseExtended/action-hosting-deploy` à chaque push sur `main` (canal `live`, secret `FIREBASE_SERVICE_ACCOUNT_CHEVALIER_IA_OS`). Version 2.0 sur plan gratuit Spark (aucune Cloud Function, aucun Cloud Storage) ; **depuis l'étape 2 du serveur MCP (03/10/2026), forfait Blaze avec budget d'alerte de 5 € par mois et une Cloud Function `mcp`** (dossier `functions/`, jamais publié avec le site ; voir `plan-mcp.md`). L'appli elle-même n'utilise toujours ni Cloud Function ni Cloud Storage.
 3. **Configuration Firebase** (`js/os/firebase-config.js`) :
    ```js
-   export const firebaseConfig = {
-     apiKey: "AIzaSyAa04eaHNaBJwGAUwMrDampugAn1aralXc",
-     authDomain: "chevalier-ia-os.web.app",
-     projectId: "chevalier-ia-os",
-     storageBucket: "chevalier-ia-os.firebasestorage.app",
-     messagingSenderId: "96526036520",
-     appId: "1:96526036520:web:d09f8ac76597dffaad0f1d"
-   };
-   export const COMPTES_AUTORISES = {
-     "jerome.chevalier@gmail.com": { nom: "Jérôme", avatar: "assets/jerome-portrait.png" },
-     "jeromebot.chevalierbot@gmail.com": { nom: "Charles", avatar: "assets/charles-portrait.png" }
-   };
+   // Configuration Firebase de la maison (chantier 0, 26/11/2026) : plus rien d'écrit ici pour le CRM.
+   // À la racine du dépôt (CRM de Jérôme), l'objet est vide : js/os/firebase.js le remplit avec la configuration servie par Firebase Hosting
+   // (/__/firebase/init.json, même projet que le site) avant d'initialiser Firebase. Les comptes et leurs noms sont lus dans reglages_maison/ecran.
+   // Sur la plateforme des clients, ce fichier est REMPLACÉ à la construction du paquet (scripts/hebergement.js) par un fichier complet, de même forme.
+   export const firebaseConfig = {};
    ```
+   Depuis le chantier 0 (partie navigateur, 26/11/2026), aucune clé, aucun projet et aucun compte n'est écrit dans `js/` : `js/os/firebase-init.js` lit `/__/firebase/init.json` (adresse réservée de Firebase Hosting) ; les comptes autorisés, leurs noms et portraits sont dans le document Firestore `reglages_maison/ecran` (lu après la connexion), et `reglages_maison/public` (`{ mode_crm }`, sans e-mail) dit avant la connexion si le CRM existe sur ce site. En mode test (`?emulateurs=1`), la configuration est factice et locale.
    `authDomain` est volontairement le domaine d'hébergement (au lieu de `firebaseapp.com`) pour que la connexion par redirection fonctionne sur iPhone. Connexion par fenêtre surgissante sur ordinateur, par redirection sur téléphone et en mode appli installée.
 4. **Règles Firestore** (`firestore.rules`). Inchangées de la version 1.0.0 à la version 2.0 ; **étendues le 03/10/2026 (étape 4 du serveur MCP, `plan-mcp.md` 5.5), puis le 04/10/2026 (audit des actions de l'écran, `audit-ecran.md`)** : les trois collections du serveur (`crm_audit`, `crm_audit_avant`, `mcp_limites`) sont sorties du joker ; l'appli lit le journal et ses copies et peut y **ajouter** les lignes de ses propres actions, sans jamais les modifier ni les supprimer. Pour toutes les autres collections, le comportement est identique à celui d'avant. Le serveur écrit avec le SDK d'administration, qui contourne les règles : il n'en dépend pas. Un nouvel utilisateur s'ajoute à `compteAutorise()` ici **et** dans `COMPTES_AUTORISES` (section suivante), puis les règles sont republiées par Jérôme dans la console (elles ne se déploient pas avec la fusion).
    ```
@@ -374,13 +368,123 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Réglages de la maison (chantier 0, 25/11/2026) : les comptes ne sont plus écrits ici. Ils sont lus dans la fiche reglages_maison/maison, que seul le SDK
+    // d'administration écrit (aucun navigateur ne la lit ni ne l'écrit, voir plus bas). Fiche absente ou illisible : get() échoue, donc la règle REFUSE (jamais d'ouverture).
+    // Un seul get() par requête évaluée : Firestore ne facture qu'une lecture pour le même document, même appelé par plusieurs fonctions. L'appel n'a lieu
+    // qu'après les contrôles de connexion (un visiteur non connecté ne coûte aucune lecture).
+    function reglagesMaison() {
+      return get(/databases/$(database)/documents/reglages_maison/maison).data;
+    }
+
+    // Comptes du CRM (Jérôme et son bot) : champ comptes_autorises de la fiche.
     function compteAutorise() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.email in [
-             "jerome.chevalier@gmail.com",
-             "jeromebot.chevalierbot@gmail.com"
-           ];
+        && request.auth.token.email in reglagesMaison().get('comptes_autorises', []);
+    }
+
+    // Compte de Jérôme seul (module Console, 16/11/2026) : champ comptes_jerome_seul de la fiche ; le compte du bot n'y est pas.
+    function compteJeromeSeul() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in reglagesMaison().get('comptes_jerome_seul', []);
+    }
+
+    // La fiche elle-même : `maison` n'est lisible ni modifiable par AUCUN navigateur (Jérôme compris) ; `ecran` (noms et portraits des personnes, pour l'écran) est lisible
+    // par les comptes autorisés ; `public` (aucun e-mail : { mode_crm } et l'identité d'une maison de client) est lisible avant la connexion. Aucune écriture depuis un navigateur,
+    // sauf deux exceptions ci-dessous : le nom et le logo de `public`, et l'identité légale `identite` (30/11/2026). Exclue du joker plus bas.
+    // Exception (27/11/2026, « Mon espace » d'une maison de client) : un compte de la maison (compteAutorise : e-mail Google vérifié, listé dans comptes_autorises de la fiche ;
+    // élargi au-delà du seul titulaire le 27/11/2026, accord de Jérôme) peut MODIFIER dans `public` les deux seuls champs nom_espace (texte de 1 à 80
+    // caractères, jamais des espaces seuls) et logo (petite image en adresse « data: » PNG, JPEG ou SVG, 140 000 caractères au plus, soit environ 100 Ko), et seulement dans la maison d'un client
+    // (`public` porte déjà un nom_espace ou connexion_neutre : jamais chez Jérôme, dont la fiche n'a ni l'un ni l'autre). mode_crm, connexion_neutre et tout autre champ
+    // restent intouchables ; le nom ne se retire pas (le logo, si). Ni création, ni suppression. `public` est lu par tous : rien de confidentiel n'y entre.
+    // Journal obligatoire (27/11/2026) : chaque modification porte ligne_journal, l'identifiant d'une NOUVELLE ligne crm_audit écrite dans le MÊME lot, au nom du compte,
+    // sur reglages_maison/public (identiteMaisonJournalisee). Sans cette ligne, la modification est refusée : aucun changement de nom ou de logo sans trace.
+    // La ligne est datée de l'heure de la requête (visible dans le Journal, trié par date), au nom de l'outil mon_espace_maison, action « modifier », statut « succes ».
+    // Sa copie crm_audit_avant (même identifiant, même lot) est exigée aussi : ancien nom (celui du document avant) et nouveau nom (celui du document après) ;
+    // pour le logo seulement « ancien logo » / « pas de logo » et « logo changé » / « logo retiré » : jamais l'image (js/os/identite-maison.js, planIdentiteMaison).
+    function identiteLigneValide(l, id, fiche) {
+      return l.acteur == request.auth.token.email && l.via == 'ecran' && l.operationId == id
+        && l.outil == 'mon_espace_maison' && l.action == 'modifier' && l.statut == 'succes'
+        && l.collection == 'reglages_maison' && l.docId == fiche
+        && l.date == request.time;
+    }
+    function identiteCopieValide(c, id, apres) {
+      let logoTouche = apres.diff(resource.data).affectedKeys().hasAny(['logo']);
+      return c.operationId == id && c.collection == 'reglages_maison' && c.docId == 'public'
+        && c.avant is map && c.apres is map
+        && c.avant.keys().hasOnly(['nom_espace', 'logo']) && c.apres.keys().hasOnly(['nom_espace', 'logo'])
+        && c.avant.get('nom_espace', null) == resource.data.get('nom_espace', '')
+        && c.apres.get('nom_espace', null) == apres.get('nom_espace', '')
+        && c.avant.get('logo', '') == (logoTouche ? (('logo' in resource.data) ? 'ancien logo' : 'pas de logo') : '')
+        && c.apres.get('logo', '') == (logoTouche ? (('logo' in apres) ? 'logo changé' : 'logo retiré') : '');
+    }
+    function identiteMaisonJournalisee(apres) {
+      let id = apres.get('ligne_journal', '');
+      let ligne = /databases/$(database)/documents/crm_audit/$(id);
+      let copie = /databases/$(database)/documents/crm_audit_avant/$(id);
+      return id is string && id.matches('^[A-Za-z0-9]{10,40}$')
+        && !exists(ligne)
+        && identiteLigneValide(getAfter(ligne).data, id, 'public')
+        && identiteCopieValide(getAfter(copie).data, id, apres);
+    }
+    function identiteMaisonValide() {
+      let avant = resource.data;
+      let apres = request.resource.data;
+      return apres.diff(avant).affectedKeys().hasOnly(['nom_espace', 'logo', 'ligne_journal'])
+        && (avant.get('nom_espace', '') != '' || avant.get('connexion_neutre', false) == true)
+        && (('nom_espace' in apres)
+          ? (apres.nom_espace is string && apres.nom_espace.trim().size() >= 1 && apres.nom_espace.size() <= 80)
+          : !('nom_espace' in avant))
+        && (!('logo' in apres)
+          || (apres.logo is string && apres.logo.size() <= 140000
+            && apres.logo.matches('^data:image/(png|jpeg|svg[+]xml);base64,[A-Za-z0-9+/]+=*$')))
+        && identiteMaisonJournalisee(apres);
+    }
+    // Identité légale de l'espace (30/11/2026, A7, décision de Jérôme du 30/11) : document PRIVÉ `identite` (jamais dans `public`, lu sans compte). Lu par les comptes de la maison
+    // seulement (compteAutorise) ; créé ou modifié par tout compte de la maison (compteAutorise), chez Jérôme comme dans la maison d'un client (même code partout).
+    // Forme exigée APRÈS l'écriture, toujours entière : six textes raison_sociale (120 caractères au plus), siren ('' ou 9 chiffres), adresse_ligne1 et adresse_ligne2
+    // (120 au plus), code_postal ('' ou 5 chiffres), ville (80 au plus), plus ligne_journal ; rien d'autre. La clé de contrôle du SIREN (Luhn) est vérifiée par l'écran
+    // seulement (js/os/identite-legale.js), pas ici. Ni suppression ni liste. Journal obligatoire, même mécanisme que le nom : ligne NOUVELLE au nom du compte,
+    // docId 'identite', et sa copie « avant / après » portant exactement les six champs d'avant (six '' si le document n'existait pas) et les six champs d'après.
+    function identiteLegaleCopieValide(c, id, apres) {
+      let champs = ['raison_sociale', 'siren', 'adresse_ligne1', 'adresse_ligne2', 'code_postal', 'ville'];
+      let avant = resource == null
+        ? { 'raison_sociale': '', 'siren': '', 'adresse_ligne1': '', 'adresse_ligne2': '', 'code_postal': '', 'ville': '' }
+        : resource.data;
+      return c.operationId == id && c.collection == 'reglages_maison' && c.docId == 'identite'
+        && c.avant is map && c.apres is map
+        && c.avant.keys().hasOnly(champs) && c.avant.keys().hasAll(champs)
+        && c.apres.keys().hasOnly(champs) && c.apres.keys().hasAll(champs)
+        && c.avant.diff(avant).affectedKeys().hasOnly(['ligne_journal'])
+        && c.apres.diff(apres).affectedKeys().hasOnly(['ligne_journal']);
+    }
+    function identiteLegaleJournalisee(apres) {
+      let id = apres.get('ligne_journal', '');
+      let ligne = /databases/$(database)/documents/crm_audit/$(id);
+      let copie = /databases/$(database)/documents/crm_audit_avant/$(id);
+      return id is string && id.matches('^[A-Za-z0-9]{10,40}$')
+        && !exists(ligne)
+        && identiteLigneValide(getAfter(ligne).data, id, 'identite')
+        && identiteLegaleCopieValide(getAfter(copie).data, id, apres);
+    }
+    function identiteLegaleValide() {
+      let apres = request.resource.data;
+      let cles = ['raison_sociale', 'siren', 'adresse_ligne1', 'adresse_ligne2', 'code_postal', 'ville', 'ligne_journal'];
+      return apres.keys().hasOnly(cles) && apres.keys().hasAll(cles)
+        && apres.raison_sociale is string && apres.raison_sociale.size() <= 120
+        && apres.siren is string && apres.siren.matches('^([0-9]{9})?$')
+        && apres.adresse_ligne1 is string && apres.adresse_ligne1.size() <= 120
+        && apres.adresse_ligne2 is string && apres.adresse_ligne2.size() <= 120
+        && apres.code_postal is string && apres.code_postal.matches('^([0-9]{5})?$')
+        && apres.ville is string && apres.ville.size() <= 80
+        && identiteLegaleJournalisee(apres);
+    }
+    match /reglages_maison/{id} {
+      allow get: if id == 'public' || ((id == 'ecran' || id == 'identite') && compteAutorise());
+      allow update: if id == 'public' && compteAutorise() && identiteMaisonValide();
+      allow create, update: if id == 'identite' && compteAutorise() && identiteLegaleValide();
+      allow list, delete: if false;
     }
 
     // Journal d'audit : lisible depuis l'appli. L'appli peut y AJOUTER les lignes de ses propres actions (canal « ecran », à son
@@ -547,10 +651,106 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Tout le reste : comme avant (les deux comptes autorisés), sauf les collections ci-dessus.
+    // Module Rendez-vous (15/11/2026, décision prise seule : voir la PR) : les SMS (rdv_messages) sont écrits par le SERVEUR seulement (porte, tir ClickSend, renvoi) ; l'écran les LIT.
+    // Exclue du joker ci-dessous.
+    match /rdv_messages/{id} {
+      allow read: if compteAutorise();
+      allow write: if false;
+    }
+    // Réglages du module (document `reglages`, écrit par l'écran) et liste des désinscrits (`desinscrits`, écrite par le SERVEUR seulement : un STOP ne s'efface pas depuis un navigateur).
+    // L'écran écoute toute la collection : la lecture reste permise. Exclue du joker ci-dessous.
+    match /rdv_parametres/{id} {
+      allow read: if compteAutorise();
+      allow write: if compteAutorise() && id != 'desinscrits';
+    }
+
+    // Console (16/11/2026) : les vérifications du filet de sécurité sont lues et écrites par le compte de Jérôme seul (exclue du joker ci-dessous).
+    match /console_filet/{id} {
+      allow read, write: if compteJeromeSeul();
+    }
+
+    // Module Pilotage (étape 1, serveur) : le réglage des tableaux (document `reglages`) est lu et écrit par le SERVEUR seulement (fonctions pilotageLire et pilotageEnregistrerReglages, firebase-admin ignore les règles).
+    // Aucun navigateur n'y touche : la liste « qui voit quelle tuile » est appliquée par le serveur. Exclue du joker ci-dessous.
+    match /pilotage_parametres/{id} {
+      allow read, write: if false;
+    }
+
+    // Connexion à la base des modules Achats (24/11/2026) : adresse, clé publique et adresses des automatisations de l'espace (document `connexion`). Lecture : les comptes autorisés (l'écran et la couche d'accès en ont besoin) ; écriture : le compte de Jérôme seul. Aucun secret ici (clé publique seulement). Exclue du joker ci-dessous.
+    match /base_parametres/{id} {
+      allow read: if compteAutorise();
+      allow write: if compteJeromeSeul();
+    }
+
+    // Village de l'accueil, rangé par chaque utilisateur (27/11/2026) : un document par maison du village, sous l'identifiant du compte.
+    // Seul le compte lui-même lit et écrit les siens (aucun autre compte, même autorisé). Chaque champ est contrôlé ici : types, tailles, adresse en https seulement (sans " ' < > ` [ ] ni antislash). Exclue du joker ci-dessous.
+    function villageCase(d, k) { return d[k] is int && d[k] >= 0 && d[k] <= 23; }
+    function villagePlace(d, obligatoire) {
+      return d.keys().hasAll(['c', 'l']) ? (villageCase(d, 'c') && villageCase(d, 'l')) : (!obligatoire && !d.keys().hasAny(['c', 'l']));
+    }
+    function villageNom(d) { return d.nom is string && d.nom.size() >= 1 && d.nom.size() <= 40; }
+    function villageBatimentValide(id) {
+      let d = request.resource.data;
+      let s = d.get('sorte', '');
+      return (!d.keys().hasAny(['modifieLe']) || d.modifieLe == request.time)
+        && (
+          (s == 'besoin' && id.matches('^b-[a-z0-9-]{1,60}$') && d.keys().hasOnly(['sorte', 'c', 'l', 'cache', 'nom', 'modifieLe'])
+            && villagePlace(d, false) && (!d.keys().hasAny(['cache']) || d.cache is bool) && (!d.keys().hasAny(['nom']) || villageNom(d)))
+          || (s == 'lien' && id.matches('^l-[a-z0-9-]{1,60}$') && d.keys().hasOnly(['sorte', 'nom', 'url', 'batiment', 'c', 'l', 'modifieLe'])
+            && d.keys().hasAll(['nom', 'url', 'batiment']) && villageNom(d) && villagePlace(d, true)
+            && d.url is string && d.url.size() <= 300 && d.url.matches('^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?([/?#][-!#$%&()*+,./0-9:;=?@A-Z^_a-z{|}~]*)?$')
+            && d.batiment is string && d.batiment.matches('^[a-z][a-z-]{0,29}$'))
+          || (s == 'petite' && id.matches('^p-[a-z0-9-]{1,60}$') && d.keys().hasOnly(['sorte', 'parent', 'nom', 'cible', 'cachee', 'modifieLe'])
+            && d.keys().hasAll(['parent', 'nom', 'cible']) && villageNom(d) && (!d.keys().hasAny(['cachee']) || d.cachee == true)
+            && d.parent is string && d.parent.matches('^b-[a-z0-9-]{1,60}$')
+            && d.cible is string && d.cible.size() <= 200 && d.cible.matches('^#/[A-Za-z0-9][A-Za-z0-9_-]*(/[A-Za-z0-9_-]+)*$'))
+        );
+    }
+    function villageSorteJeu(d) { return d.get('sorte', '') in ['decoration', 'champ', 'enclos']; }
+    // Un objet acheté (créé par le serveur) : le navigateur ne peut que le déplacer (c et l), jamais le créer, changer ses dates ni le supprimer.
+    function villageObjetDeplace(id) {
+      let d = request.resource.data;
+      return id.matches('^o-[a-z0-9-]{1,60}$') && villageSorteJeu(resource.data)
+        && d.diff(resource.data).affectedKeys().hasOnly(['c', 'l', 'modifieLe'])
+        && villagePlace(d, true) && (!d.keys().hasAny(['modifieLe']) || d.modifieLe == request.time);
+    }
+    // Interrupteurs « Mon accueil » de chaque personne (27/11/2026, js/os/village-preferences.js) : jeu (pièces d'or, boutique, champs, enclos) et accueil (village ou menu classique).
+    // Hors du bloc commun avec la plateforme (elle n'a pas de village : .github/A-FAIRE.md A12).
+    function villagePreferencesValides(d) {
+      return d.keys().hasOnly(['jeu', 'accueil', 'modifieLe']) && d.keys().hasAll(['jeu', 'accueil', 'modifieLe'])
+        && d.jeu is bool && d.accueil in ['village', 'classique'] && d.modifieLe == request.time;
+    }
+    match /village_utilisateurs/{uid}/batiments/{id} {
+      allow read: if request.auth != null && request.auth.uid == uid && compteAutorise();
+      allow create: if request.auth != null && request.auth.uid == uid && compteAutorise() && villageBatimentValide(id);
+      allow update: if request.auth != null && request.auth.uid == uid && compteAutorise()
+        && (villageSorteJeu(resource.data) ? villageObjetDeplace(id) : villageBatimentValide(id));
+      allow delete: if request.auth != null && request.auth.uid == uid && compteAutorise() && !villageSorteJeu(resource.data);
+    }
+    // Préférences d'accueil : lues et écrites par la personne elle-même seulement (un compte en lecture seule règle aussi les siennes : c'est son confort, pas les données de la maison).
+    match /village_utilisateurs/{uid}/preferences/accueil {
+      allow read: if request.auth != null && request.auth.uid == uid && compteAutorise();
+      allow create, update: if request.auth != null && request.auth.uid == uid && compteAutorise() && villagePreferencesValides(request.resource.data);
+      allow delete: if false;
+    }
+    // Pièces d'or du village (27/11/2026) : le solde et les achats de terrain sont dans le document de l'utilisateur. Lu par lui seul ; écrit par le SERVEUR seulement (fonction villageOr) : aucun navigateur ne peut s'ajouter de l'or.
+    match /village_utilisateurs/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid && compteAutorise();
+      allow write: if false;
+    }
+    // Registre des gains déjà comptés (un par facture ou par devis) : serveur seulement. Exclue du joker ci-dessous.
+    match /village_gains/{id} {
+      allow read, write: if false;
+    }
+    // Signal du catalogue de Devis 0.2.0 (28/11/2026) : écrit par la fonction devisBase seule (SDK d'administration) ; lu par l'écran des comptes de la maison pour savoir quand relire la base. Aucune donnée dedans.
+    match /devisbase_signaux/{espace} {
+      allow get: if compteAutorise();
+      allow list, write: if false;
+    }
+
+    // Tout le reste : comme avant (les comptes autorisés de la fiche de la maison), sauf les collections ci-dessus.
     match /{collection}/{document=**} {
       allow read, write: if compteAutorise()
-        && !(collection in ['crm_audit', 'crm_audit_avant', 'mcp_limites', 'mcp_oauth', 'plateforme_cles', 'tableaudebord_indicateurs', 'tableaudebord_releves', 'tableaudebord_demandes', 'automatisations_propositions', 'devis_devis', 'devis_compteurs', 'devis_articles', 'crm_actions_lancements', 'devis_vocabulaire', 'documents_stockes', 'devis_habitudes', 'devis_usage_articles', 'reseauxsociaux_mesures']);
+        && !(collection in ['console_filet', 'pilotage_parametres', 'crm_audit', 'crm_audit_avant', 'mcp_limites', 'mcp_oauth', 'plateforme_cles', 'tableaudebord_indicateurs', 'tableaudebord_releves', 'tableaudebord_demandes', 'automatisations_propositions', 'devis_devis', 'devis_compteurs', 'devis_articles', 'rdv_messages', 'rdv_parametres', 'crm_actions_lancements', 'devis_vocabulaire', 'documents_stockes', 'devis_habitudes', 'devis_usage_articles', 'reseauxsociaux_mesures', 'base_parametres', 'reglages_maison', 'village_utilisateurs', 'village_gains', 'devisbase_signaux']);
     }
   }
 }

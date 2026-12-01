@@ -2,6 +2,7 @@
 // avec la logique de restaurer_depuis_audit, et répond en une phrase ce qui a été remis. De bout en bout par le protocole MCP, sur des données fictives en mémoire.
 // N1 lignes ; N2 en-tête ; N3 écran ; N4 changé depuis ; N5 pas brouillon ; N6 rien à annuler ; N7 un seul niveau ; N8 noms dans le journal ; N9 devis créé ;
 // N10 profils ; N11 aucune fuite de prix d'achat ni de marge ; N12 aperçu/annulation de la phrase avec prix ; N13 annulations successives de modifications successives.
+import './_fiche-essai.js';
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';

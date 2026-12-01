@@ -275,17 +275,18 @@ describe('Lecture seule (garantie)', () => {
     // oauth/magasin.js : seulement sa propre collection fermée `mcp_oauth` (jetons OAuth) ; un test statique (D8) vérifie qu'il ne touche à aucune donnée du CRM.
     // coeur/devis.js : les quatre transitions des devis (finaliser, changer de statut, nouvelle version, archiver), UNE transaction chacune (numéro, devis, version remplacée et journal
     // ensemble) ; il tire des identifiants mais n'utilise ni appliquer ni mettreAJour, et seul lui (avec donnees.js) appelle `.transaction(`.
-    const autorises = ['coeur/donnees.js', 'coeur/ecriture.js', 'coeur/restaurer.js', 'securite/limites.js', 'securite/codes.js', 'oauth/magasin.js', 'coeur/propositions.js', 'coeur/devis.js', 'securite/mesure.js'];
+    const autorises = ['coeur/donnees.js', 'coeur/ecriture.js', 'coeur/restaurer.js', 'securite/limites.js', 'securite/codes.js', 'oauth/magasin.js', 'coeur/propositions.js', 'coeur/devis.js', 'securite/mesure.js', 'coeur/rdv-envoi.js', 'coeur/depot-lien.js'];
+    // coeur/rdv-envoi.js (14/11/2026) : l'envoi des SMS du module Rendez-vous demandé par l'écran : crée les SMS « a_envoyer » (rdv_messages) et note la demande sur le rendez-vous, en UN lot atomique, sans le moteur d'audit (tables propres au module, jamais celles du CRM) ; refus avant d'écrire si n8n n'est pas branché.
     // securite/mesure.js : passe-plat de la mesure (compte les lectures d'une requête), aucune écriture propre ; un contrôle plus bas vérifie qu'il n'a ni .set( ni batch(.
     // coeur/propositions.js : la décision d'une proposition (file « À valider »), une seule lecture-modification-écriture atomique, sans le moteur d'audit (voir functions/src/mcp/outils/propositions.js).
     for (const f of parcourir(dossier).filter((x) => /\.appliquer\(|\.mettreAJour\(/.test(readFileSync(x, 'utf8')))) {
       assert.ok(autorises.some((a) => f.endsWith(a)), `écriture hors du moteur : ${f}`);
     }
     for (const f of parcourir(dossier).filter((x) => /\.transaction\(/.test(readFileSync(x, 'utf8')))) {
-      assert.ok(['coeur/donnees.js', 'coeur/devis.js', 'coeur/devis-email.js', 'coeur/mode-test.js', 'securite/mesure.js'].some((a) => f.endsWith(a)), `transaction hors de coeur/devis.js : ${f}`); // mode-test.js : marquer ou démarquer un essai (PR 2, 05/11/2026), UNE transaction (fiche ou devis et ses versions, montant de l'affaire, journal) ; devis-email.js : « Préparer l'e-mail » (la demande, la lecture et la note du résultat : une transaction chacune, journal compris)
+      assert.ok(['coeur/donnees.js', 'coeur/devis.js', 'coeur/devis-email.js', 'coeur/mode-test.js', 'securite/mesure.js', 'pilotage/service.js'].some((a) => f.endsWith(a)), `transaction hors de coeur/devis.js : ${f}`); // pilotage/service.js : enregistrement du réglage des tableaux (module Pilotage, 23/11/2026), UNE transaction (version incrémentée, document et ligne de journal ensemble) ; mode-test.js : marquer ou démarquer un essai (PR 2, 05/11/2026), UNE transaction (fiche ou devis et ses versions, montant de l'affaire, journal) ; devis-email.js : « Préparer l'e-mail » (la demande, la lecture et la note du résultat : une transaction chacune, journal compris)
     }
     for (const f of parcourir(dossier).filter((x) => /\.nouvelId\(/.test(readFileSync(x, 'utf8')))) {
-      assert.ok([...autorises, 'coeur/metier.js', 'coeur/reseauxsociaux.js'].some((a) => f.endsWith(a)), `identifiants tirés hors du moteur et de metier.js : ${f}`);
+      assert.ok([...autorises, 'coeur/metier.js', 'coeur/reseauxsociaux.js', 'pilotage/service.js'].some((a) => f.endsWith(a)), `identifiants tirés hors du moteur et de metier.js : ${f}`);
     }
   });
   test('la mesure (securite/mesure.js) est un simple passe-plat : ni .set( ni batch( ni .delete(', () => {
@@ -294,7 +295,7 @@ describe('Lecture seule (garantie)', () => {
   test('tous les outils de lecture sont ouverts aux trois profils, et ne sont pas les seuls outils enregistrés', () => {
     const lecteurs = [qui_suis_je, ...OUTILS_LECTURE, ...OUTILS_PROPOSITIONS_LECTURE, ...OUTILS_RESEAUX_LECTURE];
     const noms = lecteurs.map((o) => o.nom).sort();
-    assert.deepEqual(noms, ['chercher', 'chercher_article', 'diagnostiquer_fichiers', 'lire_affaire', 'lire_audit', 'lire_devis', 'lire_organisation', 'lire_personne', 'lire_projet', 'lire_proposition', 'lire_reglages', 'lire_reglages_devis', 'lire_source_inspiration', 'lister_activites', 'lister_affaires', 'lister_articles', 'lister_automatisations', 'lister_devis', 'lister_documents', 'lister_idees', 'lister_modeles_projet', 'lister_pistes', 'lister_projets', 'lister_propositions', 'lister_sources_inspiration', 'obtenir_pdf_officiel_devis', 'qui_suis_je', 'rechercher_article_par_phrase']);
+    assert.deepEqual(noms, ['chercher', 'chercher_article', 'diagnostiquer_fichiers', 'lire_affaire', 'lire_audit', 'lire_devis', 'lire_organisation', 'lire_personne', 'lire_projet', 'lire_proposition', 'lire_reglages', 'lire_reglages_devis', 'lire_source_inspiration', 'lister_activites', 'lister_affaires', 'lister_articles', 'lister_automatisations', 'lister_classements_posts', 'lister_devis', 'lister_documents', 'lister_idees', 'lister_modeles_projet', 'lister_pistes', 'lister_projets', 'lister_propositions', 'lister_sources_inspiration', 'obtenir_fichier', 'obtenir_pdf_officiel_devis', 'qui_suis_je', 'rechercher_article_par_phrase']);
     // Le profil agent-devis (07/11/2026) n'a que 13 outils de lecture, listés en dur : jamais « tous ».
     const LECTURE_AGENT_DEVIS = ['qui_suis_je', 'chercher', 'lire_personne', 'lire_organisation', 'lire_affaire', 'lister_affaires', 'lister_devis', 'lire_devis', 'lire_reglages_devis', 'chercher_article', 'lister_articles', 'rechercher_article_par_phrase', 'obtenir_pdf_officiel_devis'];
     for (const o of lecteurs) assert.deepEqual(o.profils, LECTURE_AGENT_DEVIS.includes(o.nom) ? ['lecture', 'ecriture', 'agent-devis', 'assistant-devis', 'complet'] : ['lecture', 'ecriture', 'complet'], o.nom);

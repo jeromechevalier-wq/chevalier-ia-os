@@ -1,3 +1,4 @@
+// Portail devis DÉBRANCHÉ le 30/11/2026 (un seul type d'affichage) : ces tests le joignent par le crochet window.__portailDevis (émulateurs seulement) ; le débranchement : tests/e2e/portail-devis-debranche.spec.js.
 // Recette de bout en bout du portail « Devis seul » (client sans Affaires ni Projets), données de démonstration inventées (100 €).
 // Un parcours : arrivée, Clients, Catalogue, « + Devis », finalisation, e-mail, envoyé, signé, Relances, Statistiques, export, retour à l'espace complet.
 // Le serveur est SIMULÉ (page.route) : devisFinaliser, devisPreparerEmail(Etat), devisEnregistrerEnvoi, devisChangerStatut écrivent dans l'émulateur comme le vrai serveur.
@@ -5,7 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { test, expect, poserDebutEtDuree, ouvrirSectionReglages, ecrireDocument, lireDocument, estTelephone, choisirDansMenuUtilisateur, attendreCalme, PROJET, FIRESTORE, URL_APP } from './outils.js';
+import { test, expect, poserDebutEtDuree, ouvrirSectionReglages, ecrireDocument, lireDocument, estTelephone, choisirDansMenuUtilisateur, attendreCalme, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/recette-portail/', import.meta.url));
 const capturer = async (page, info, nom, { pleine = true } = {}) => { mkdirSync(DOSSIER, { recursive: true }); await page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: pleine, animations: 'disabled' }); };
@@ -25,6 +26,7 @@ const sansDebordement = (page) => page.evaluate(() => document.documentElement.s
 const sansIntrouvable = (page) => expect(page.getByRole('heading', { name: 'Page introuvable' })).toHaveCount(0);
 
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => { window.__portailDevis = true; }); // portail débranché le 30/11/2026 : crochet de test (émulateurs seulement), le code gardé reste testé
   await page.route('https://apis.google.com/js/api.js', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '' }));
 });
 test.beforeAll(() => chargerRegles('firestore.plateforme.rules'));
@@ -39,7 +41,7 @@ async function ouvrir(page, reste = 'portail-devis') {
   await page.goto('about:blank');
   await page.goto(`${URL_APP}#/espace/devisseul/${reste}`);
   await page.waitForFunction(() => !!window.__chevalierTest);
-  await page.evaluate((e) => window.__chevalierTest.connecter(e, true), ALICE);
+  await connecterCompte(page, ALICE);
   await expect(page.locator('.coquille')).toBeVisible();
   await attendreCalme(page);
 }
