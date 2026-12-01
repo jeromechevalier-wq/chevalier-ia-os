@@ -1,8 +1,8 @@
 // Module Achats « Tableau de bord 2 » : téléchargement du CSV (les fichiers se fabriquent dans csv.js) et section « Sauvegarde » des Réglages.
 import { h, icone, toast } from '../../os/ui.js';
 import { dateJourFichier } from './filtrage.js';
-import { csvDe, fichierFactures, fichierDecisionsHausses, nomFichier, TEXTE_RIEN_A_EXPORTER } from './csv.js';
-import { lireDonnees, lireDecisionsHausses, MESSAGE_DECISIONS_ABSENTES } from './donnees.js';
+import { csvDe, fichierFactures, fichierDecisionsHausses, fichierResultatsDecisions, nomFichier, TEXTE_RIEN_A_EXPORTER } from './csv.js';
+import { lireDonnees, lireDecisionsHausses, MESSAGE_DECISIONS_ABSENTES, lireResultatsNegociations, MESSAGE_RESULTATS_ABSENTS } from './donnees.js';
 import { telechargerCsv } from '../achatscommun/telecharger-csv.js';
 
 // C12 (01/12/2026) : déplacé dans achatscommun/telecharger-csv.js (export du détail du calcul du surcoût), réexporté ici.
@@ -32,6 +32,31 @@ export async function fichierSauvegardeDecisions({ lire = lireDecisionsHausses }
   const { decisions, message } = await Promise.resolve().then(lire).catch(() => ({ decisions: [], message: MESSAGE_DECISIONS_ABSENTES }));
   const fichier = fichierDecisionsHausses(decisions);
   return { nom: nomFichier(fichier.nom, dateJourFichier()), contenu: csvDe(fichier), message: message || '', nombre: decisions.length };
+}
+
+/**
+ * Négociation des hausses (048) : le fichier des résultats des négociations (tout l'historique, archives comprises), sans le télécharger : { nom, contenu, message, nombre }.
+ * Ne lève jamais d'erreur de lecture : sans la vue, un fichier avec les en-têtes seuls et un message (la sauvegarde complète des achats reste possible).
+ */
+export async function fichierSauvegardeResultats({ lire = lireResultatsNegociations } = {}) {
+  const { resultats, message } = await Promise.resolve().then(lire).catch(() => ({ resultats: [], message: MESSAGE_RESULTATS_ABSENTS }));
+  const fichier = fichierResultatsDecisions(resultats);
+  return { nom: nomFichier(fichier.nom, dateJourFichier()), contenu: csvDe(fichier), message: message || '', nombre: resultats.length };
+}
+
+/** Réglages > Tableau de bord 2 > Sauvegarde : le fichier des résultats des négociations (même contenu que dans la sauvegarde complète). */
+export async function exporterResultatsNegociations({ lire = lireResultatsNegociations } = {}) {
+  try {
+    const { nom, contenu, message, nombre } = await fichierSauvegardeResultats({ lire });
+    if (!nombre && !message) { toast(TEXTE_RIEN_A_EXPORTER); return false; }
+    telechargerCsv(nom, contenu);
+    toast(message ? `Fichier téléchargé. ${message}` : 'Fichier téléchargé');
+    return true;
+  } catch (e) {
+    console.warn('Export des résultats des négociations impossible', e?.code ?? e?.message);
+    toast('Export impossible : réessaie.', { type: 'erreur' });
+    return false;
+  }
 }
 
 /** Réglages > Tableau de bord 2 > Sauvegarde : le fichier des décisions sur les hausses (même contenu que dans la sauvegarde complète). */
@@ -75,5 +100,11 @@ export function reglagesExportTableauAchats(page) {
       h('h2', {}, icone('download', { taille: 18 }), 'Décisions sur les hausses'),
       h('p', { class: 'aide' }, 'Télécharge toutes les décisions prises sur les hausses de prix (Prix et hausses) : article, fournisseur, décision, prix décidé, qui et quand, y compris les décisions remplacées.'),
       h('div', { class: 'ligne-boutons' },
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-decisions-hausses' }, onclick: () => exporterDecisionsHausses() }, icone('download', { taille: 16 }), 'Exporter les décisions'))));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-decisions-hausses' }, onclick: () => exporterDecisionsHausses() }, icone('download', { taille: 16 }), 'Exporter les décisions'))),
+    // Négociation des hausses (048) : les résultats notés (prix obtenu, refus, note), tout l'historique, y compris les résultats remplacés.
+    h('section', { class: 'carte-section', id: 'reglages-export-resultats-negociations' },
+      h('h2', {}, icone('download', { taille: 18 }), 'Résultats des négociations'),
+      h('p', { class: 'aide' }, 'Télécharge tous les résultats notés après une négociation : article, fournisseur, prix obtenu ou refus, date de fin, note, qui et quand, y compris les résultats remplacés.'),
+      h('div', { class: 'ligne-boutons' },
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-resultats-negociations' }, onclick: () => exporterResultatsNegociations() }, icone('download', { taille: 16 }), 'Exporter les résultats'))));
 }

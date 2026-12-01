@@ -31,3 +31,33 @@ export function lettresDuGroupe(articles, lignes, fenetre = null) {
   const ordre = [...ranger(uniques.filter((a) => !a.horsGroupe)), ...ranger(uniques.filter((a) => a.horsGroupe))]
   return new Map(ordre.map((a, rang) => [a.id, { lettre: lettreArticle(rang), rang, depense: a.depense }]))
 }
+
+/**
+ * Négociation des hausses (règle générale de Jérôme du 01/12/2026 : « les fournisseurs sont désignés par des lettres A, B, C… classées par dépense ») : la lettre d'un FOURNISSEUR,
+ * la même sur tous les écrans de la négociation. A = le fournisseur où l'entreprise dépense le plus (factures acceptées, hors taxes, sur la période de l'espace). `factures` :
+ * les lignes de v_td_fournisseurs_factures [{ fournisseur_id, fournisseur, date_ref, montant_ht }] (les avoirs sont négatifs) ; `fenetre` : { du, au } (fenetrePeriode()), la
+ * période de l'espace ; `presents` : [{ fournisseur_id, fournisseur }] les fournisseurs à lettrer même sans facture sur la période (dépense 0, après les autres).
+ * À égalité : nom en tri français, puis identifiant (même règle que lettresDuGroupe). Rend une Map identifiant → { lettre, rang, depense, nom }.
+ */
+export function lettresFournisseurs(factures, fenetre = null, presents = []) {
+  const depense = new Map()
+  const noms = new Map()
+  const cle = (v) => (v === null || v === undefined ? '' : String(v))
+  for (const f of factures ?? []) {
+    const id = cle(f?.fournisseur_id)
+    if (!id) continue
+    if (fenetre && (jour(f.date_ref) < fenetre.du || jour(f.date_ref) > fenetre.au)) continue
+    depense.set(id, (depense.get(id) ?? 0) + montant(f.montant_ht))
+    if (!noms.get(id)) noms.set(id, String(f.fournisseur ?? ''))
+  }
+  for (const p of presents ?? []) {
+    const id = cle(p?.fournisseur_id)
+    if (!id) continue
+    if (!depense.has(id)) depense.set(id, 0)
+    if (!noms.get(id)) noms.set(id, String(p.fournisseur ?? ''))
+  }
+  const ordre = [...depense.keys()]
+    .map((id) => ({ id, nom: noms.get(id) ?? '', depense: Math.round((depense.get(id) ?? 0) * 100) / 100 }))
+    .sort((x, y) => y.depense - x.depense || x.nom.localeCompare(y.nom, 'fr') || x.id.localeCompare(y.id))
+  return new Map(ordre.map((a, rang) => [a.id, { lettre: lettreArticle(rang), rang, depense: a.depense, nom: a.nom }]))
+}

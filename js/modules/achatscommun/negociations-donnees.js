@@ -78,3 +78,8 @@ export async function lireResultatsDecisions(decisions, client) {
   return lireVue(VUE_RESULTATS_DECISIONS, { colonnes: [...COLONNES_RESULTATS_DECISIONS], filtres: [['decision_id', 'in', ids]], tri: ['decision_id', 'saisi_le', 'id'] },
     client, 'de l’historique des résultats');
 }
+
+/** TOUT l'historique des résultats notés (archives comprises), pour la sauvegarde du module (Réglages) : du plus ancien au plus récent. Vue absente : liste vide. */
+export async function lireTousResultatsDecisions(client) {
+  return lireVue(VUE_RESULTATS_DECISIONS, { colonnes: [...COLONNES_RESULTATS_DECISIONS], tri: [{ col: 'saisi_le', asc: true }, 'id'] }, client, 'de l’historique des résultats');
+}

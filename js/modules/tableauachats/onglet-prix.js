@@ -14,6 +14,7 @@ import { triSuivant } from './tri.js';
 import { FILTRES_ETAT, ecartFort, classeArticle, classeLigne, comptesEtats, TRI_DEFAUT, TRI_GROUPES_DEFAUT, chiffresCarte, filtrerArticles, trierArticles, achatsDe, agenceDe, chantierDe, enHausse, evolutionArticles, filtrerGroupes, filtrerLignesPrix, groupesPrix, lettreArticle, pontDe, seriesGroupe, trierGroupes, variationNulle } from './prix.js';
 import { fichierArticles } from './csv.js';
 import { zoneDecision } from './hausses.js';
+import { negociationDe } from './negociations-logique.js';
 import { aNegocier, aTraiter, chiffresDeLaBase, filtresBloquent, phraseSurcout } from './hausses-logique.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { TEXTE_DECOCHER_CACHE, chiffresArticle, ligneReference, teteArticle, zoneCourbe } from '../achatscommun/courbe-groupe.js';
@@ -88,7 +89,7 @@ function signaux(a) {
  * Détail d'un groupe : à droite du tableau, le titre, la liste de ses articles (case qui masque la courbe, pastille, lettre, fournisseur, référence, chiffres) et la courbe ;
  * en dessous, les rapprochements automatiques proposés et le détail des achats (avec la lettre de l'article).
  */
-function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtres, surDecision, surPerime }) {
+function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtres, surDecision, surPerime, surResultat = () => {} }) {
   const trier = (liste) => liste.sort((x, y) => y.date_prix.localeCompare(x.date_prix) || x.ligne_id.localeCompare(y.ligne_id));
   const achats = trier(g.articles.flatMap((a) => achatsDe(lignes, a.article_fournisseur_id)));
   // 043 (relecture Fable) : avec les filtres par défaut, les cartes et la courbe lisent la MÊME fenêtre que la base (même jour il y a N mois → aujourd'hui, fenetrePeriode ;
@@ -187,7 +188,8 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
       ligneReference(a.reference_fournisseur, a.designation),
       chiffresArticle(chiffres[i], { details: true }), signauxDe[i], surcout(a),
       // 043 (idée 13) : la décision sur la hausse, sous les pastilles (dessin validé). Rien si la base n'a pas l'article en hausse (ou pas la vue).
-      zoneDecision({ articleId: a.article_fournisseur_id, carte: chiffres[i], hausses: donnees.hausses, filtres, surDecision, surPerime }));
+      zoneDecision({ articleId: a.article_fournisseur_id, carte: chiffres[i], hausses: donnees.hausses, filtres, surDecision, surPerime, surResultat,
+        negociation: (id, decisionId) => negociationDe(donnees.negociations ?? [], id, decisionId) }));
     return carteLi;
   });
   const masquesActuels = () => g.articles.filter((a, i) => !cartes[i].querySelector('input').checked).map((a) => a.article_fournisseur_id);
@@ -225,7 +227,9 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
       else if (nouvelle) signauxDe[i].after(nouvelle);
     });
   }
-  return { panneau, dessous, dessiner: () => courbe.dessiner(series, masques), majSurcouts };
+  /** Négociation des hausses : les négociations viennent d'arriver (ou ont changé) : seules les zones de décision des cartes sont redessinées (la courbe, le tableau et le focus ne bougent pas). */
+  function majNegociations() { for (const li of cartes) li.querySelector(':scope > [data-role="hausse"]')?._redessiner?.(); }
+  return { panneau, dessous, dessiner: () => courbe.dessiner(series, masques), majSurcouts, majNegociations };
 }
 
 /** L'onglet. `etat` : mémoire de l'onglet (recherche, tri, page, groupe ouvert, courbes masquées) gardée d'un redessin à l'autre. */
@@ -336,6 +340,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   // focus seraient perdus) : seules les boîtes du surcoût du détail ouvert sont refaites.
   let detailOuvert = null;
   if (ctx.ecouterCalculs) ctx.ecouterCalculs(() => { if (racine.isConnected) detailOuvert?.majSurcouts(); });
+  if (ctx.ecouterNegociations) ctx.ecouterNegociations(() => { if (racine.isConnected) detailOuvert?.majNegociations(); });
   function dessiner(refaireOutils = true) {
     // Choix de départ du « Poids € » (une seule fois, dès que le poids est lu ; jamais après un choix de la personne).
     const pl = lirePoidsCourant();
@@ -383,7 +388,9 @@ export function rendrePrix(ctx, donnees, filtres) {
     if (!groupe) { remplir(zoneDetail, h('p', { class: 'ta-sous ta-prix-choisir', role: 'status' }, TEXTE_CHOISIR_LIGNE)); remplir(zoneDessous); return; }
     const masques = etat.masques[groupe.cle] ?? [];
     const d = detail(ctx, groupe, donnees, lignes, masques, {
-      filtres, surDecision: () => { majPuce(); ctx.recompterMenu?.(); },
+      filtres, surDecision: () => { majPuce(); ctx.recompterMenu?.(); ctx.relireNegociations?.(); ctx.recompterNegociations?.(); },
+      // Un résultat noté : la décision n'est plus « à traiter » ni « à négocier » comme avant, les deux nombres du menu sont recomptés.
+      surResultat: () => { ctx.recompterNegociations?.(); ctx.recompterMenu?.(); return ctx.relireNegociations?.(); },
       // Refus « le prix a changé » ou « plus en hausse » : la carte n'est plus à jour, on relit les prix (le groupe ouvert le reste).
       surPerime: () => ctx.relirePrix?.(),
       surFermer: () => { etat.choisi = null; dessiner(false); },

@@ -60,6 +60,20 @@ test('3 C8-3 « Hausses de prix » : le nombre de hausses À TRAITER (compté pa
   assert.equal(e.compteur.texte, 'hausses à traiter');
 });
 
+test('3b « Négociations » (négociation des hausses, PR B1) : sous « Hausses de prix », nombre jaune des négociations à traiter (compté par la base), route exacte, coche verte à 0', () => {
+  const e = entree('Négociations');
+  assert.equal(e.chemin, 'tableauachats/negociations');
+  assert.equal(e.icone, 'handshake');
+  assert.equal(e.compteur.couleur, 'jaune');
+  assert.equal(e.compteur.cle, 'achats.negociations-a-traiter');
+  assert.equal(e.compteur.texte, 'négociations à traiter');
+  assert.equal(texteCompteur(4, e.compteur), '4');
+  assert.equal(texteCompteur(0, e.compteur), '✓');
+  assert.equal(texteCompteur(null, e.compteur), '', 'lecture inconnue : rien, jamais un faux 0');
+  const libelles = blocsDuMenu(['tableauachats'])[0].sections.flat().map((x) => x.libelle);
+  assert.ok(libelles.indexOf('Négociations') === libelles.indexOf('Hausses de prix') + 1, 'juste sous « Hausses de prix »');
+});
+
 test('4 « Articles à grouper » : nombre gris des suggestions de l’IA à valider ; ouvre Articles avec la pastille « Suggestions IA à valider » allumée', async () => {
   const e = entree('Articles à grouper');
   assert.equal(e.chemin, 'achatsarticles/liste/suggestions');

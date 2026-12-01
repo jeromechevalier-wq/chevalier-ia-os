@@ -5,11 +5,11 @@ import { h, icone, remplir, vider, toast, iconeInfo } from '../../os/ui.js';
 import { lien, remplacerAdresse } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_HAUSSES, ROUTE_TABLEAU } from './compteur-hausses.js';
-import { lirePeriodeAchats } from '../achatscommun/periode-base.js';
+import { lirePeriodeAchats, recompterNegociations } from '../achatscommun/periode-base.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
-import { lireDonnees, lirePrix, lirePoids, lireCalculsPrix, lireFournisseurs, compterHaussesATraiter } from './donnees.js';
+import { lireDonnees, lirePrix, lirePoids, lireCalculsPrix, lireFournisseurs, compterHaussesATraiter, lireNegociationsPourCartes } from './donnees.js';
 import { lireCouleurs, filtresBarre, alerte } from './composants.js';
 import { FILTRES_PAR_ONGLET, STATUT_A_VALIDER, actionNAValider, actionToutesPeriodes, actionVoirADecider, appliquerChangement, ecarteDuDefaut, filtrerChantiers, filtrerFactures, memoireParDefaut, nomFournisseur, rappelAValider, reinitialiser, texteHorsPeriode, valeursDistinctes } from './filtrage.js';
 import { exporterFichier } from './export.js';
@@ -56,7 +56,7 @@ const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-sect
  * `lireLaPeriode` (plan C8) : la période de l'espace (12 ou 24 mois), lue une fois avant le premier affichage ; 12 sans la vue.
  * `lireLesCalculs` (C12, suite de la PR 892) : le calcul du surcoût en deux montants (vue 047), lu APRÈS l'affichage des prix ; ne lève jamais (null en échec).
  */
-export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesCalculs = lireCalculsPrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter } = {}) {
+export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesCalculs = lireCalculsPrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter, lireLesNegociations = lireNegociationsPourCartes, compterLesNegociations = recompterNegociations } = {}) {
   const page = h('div', { class: 'page page-liste page-tableauachats', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
@@ -71,6 +71,8 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
   // `tronque` : la vue a atteint le plafond de pages (l'onglet le dit).
   let poids = { etat: null, classes: null, tronque: false };
   let surPoids = null; // l'onglet affiché se met à jour sur place quand le poids arrive (la recherche garde son focus)
+  let numeroNegociations = 0;
+  let surNegociations = null; // négociation des hausses (PR B1) : les zones de décision des cartes se redessinent quand les négociations arrivent
   let surCalculs = null; // C12 (Q65) : seules les boîtes du surcoût du détail ouvert sont refaites quand le calcul 047 arrive
   let prixDemande = false, fournDemande = false, poidsDemande = false, poidsVoulu = false;
   let numero = 0, numeroPrix = 0, numeroFourn = 0; // une lecture plus ancienne qui arrive après est ignorée
@@ -94,6 +96,10 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     relirePoids: () => chargerLePoids(),
     ecouterPoids(f) { surPoids = f; },
     ecouterCalculs(f) { surCalculs = f; },
+    ecouterNegociations(f) { surNegociations = f; },
+    // Négociation des hausses : après « Négocier » ou une note de résultat, on relit les négociations (sans toucher au reste) et on recompte le menu « Négociations ».
+    relireNegociations: () => (prix.donnees ? chargerLesNegociations(prix.donnees) : Promise.resolve(true)),
+    recompterNegociations() { void compterLesNegociations(); },
   };
   function quitterFiltreAdresse() {
     if (!filtreAdresse) return;
@@ -191,6 +197,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
       const [d] = await Promise.all([lireLesPrix(), chargerMoi()]); if (!vivant || n !== numeroPrix) return; prix = { donnees: d, erreur: null, chargement: false };
       if (d?.aTraiter) annoncerCompteur(CLE_COMPTEUR_HAUSSES, d.aTraiter.size); // plan C8 : le menu dit le même nombre que la pastille « À traiter » (même vue)
       if (poidsVoulu && !poidsDemande) chargerLePoids(); // A87 : le « Poids € » (vue lente) ne part qu'une fois les prix lus
+      void chargerLesNegociations(d); // négociation des hausses : les états des négociations partent aussi après l'affichage
       void chargerLesCalculs(d); // C12 : la vue 047 part juste après ; l'onglet s'affiche sans l'attendre (« Surcoût sur un an : … » dans les boîtes)
     } catch (e) {
       if (!vivant || n !== numeroPrix) return;
@@ -212,6 +219,19 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     if (!vivant || prix.donnees !== d) return;
     d.calculs = c ?? null;
     if (onglet === 'prix' && surCalculs) surCalculs();
+  }
+  /**
+   * Négociation des hausses (048, PR B1) : les négociations (v_negociations, vue empilée) sont lues APRÈS l'affichage, comme le calcul du surcoût : l'onglet ne les attend pas.
+   * Le résultat (liste, ou null en échec : les cartes gardent leur état d'avant) est posé sur l'objet des prix affiché ; seules les zones de décision se redessinent.
+   */
+  async function chargerLesNegociations(d) {
+    const numero = ++numeroNegociations; // seule la dernière lecture compte (une lecture lente ne remplace pas une plus récente)
+    let n = null;
+    try { n = await lireLesNegociations(); } catch (e) { console.warn('Prix et hausses : négociations indisponibles', e?.code ?? e?.message); n = null; }
+    if (!vivant || prix.donnees !== d || numero !== numeroNegociations) return true;
+    d.negociations = n ?? d.negociations ?? null;
+    if (onglet === 'prix' && surNegociations) surNegociations();
+    return n !== null; // faux : la relecture a échoué (la carte garde ce qu'elle savait)
   }
   async function chargerLePoids() {
     poidsDemande = true;

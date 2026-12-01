@@ -53,5 +53,15 @@ export const fichierDecisionsHausses = (decisions) => ({
     quand(d.archive_le), prenomOuVide(d.archive_par)]),
 });
 
+/** Négociation des hausses (048) : TOUT l'historique des résultats notés (un résultat remplacé reste, avec sa date d'archivage). Aucune adresse e-mail (prénoms comme les décisions). */
+export const LIBELLES_RESULTAT_CSV = Object.freeze({ obtenu: 'J’ai obtenu un prix', refuse: 'Refusé' });
+export const fichierResultatsDecisions = (resultats) => ({
+  nom: 'resultats-negociations',
+  entetes: ['Noté le', 'Fournisseur', 'Référence', 'Désignation', 'Résultat', 'Prix obtenu', 'Date de fin', 'Note', 'Prix avant', 'Date du prix avant', 'Prix moyen avant', 'Mois couverts', 'Par', 'Par où', 'Remplacé le', 'Remplacé par'],
+  lignes: resultats.map((r) => [quand(r.saisi_le), r.fournisseur ?? '', r.reference_fournisseur ?? '', r.designation ?? '', LIBELLES_RESULTAT_CSV[r.resultat] ?? r.resultat ?? '',
+    num(r.prix_obtenu), date(r.date_fin), r.note ?? '', num(r.prix_avant), date(r.date_avant), num(r.prix_moyen_avant), num(r.mois_couverts_avant), prenomOuVide(r.saisi_par), r.par_ou ?? '',
+    quand(r.archive_le), prenomOuVide(r.archive_par)]),
+});
+
 export const nomFichier = (nom, jour) => `tableau-achats-${nom}-${jour}.csv`;
 export const csvDe = (fichier) => construireCsv(fichier.entetes, fichier.lignes);
