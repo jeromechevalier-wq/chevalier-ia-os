@@ -79,6 +79,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 044 (plan C8) : ouvertes AVANT les écrans de C8-2 (qui les liront) : le compteur du menu et la pastille « À traiter » (v_hausses_a_traiter), les chiffres
   // des cartes et le surcoût calculés par la base (v_hausses_cartes), la période des Achats de l'espace (v_reglages_achats : une ligne, 12 ou 24 mois).
   'v_hausses_a_traiter', 'v_hausses_cartes', 'v_reglages_achats',
+  // 047 (C12, 01/12/2026) : « ⓘ voir le calcul » du surcoût en deux montants : les chiffres par article (carte, bulle, fenêtre du groupe) et les achats un par un
+  // (« Voir les achats », lus seulement au clic). Lues par achatscommun/calcul-surcout-donnees.js.
+  'v_hausses_calcul_surcout', 'v_hausses_surcout_lignes',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -91,7 +94,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
 export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etablissements_fournisseur', 'fournisseurs', 'lignes_facture', 'ibans_confirmes', 'ibans_faux', 'mode_emploi_objets', 'mode_emploi_champs',
   'v_factures_test', 'v_hausses_etat', 'articles_fournisseur',
   // 044 : la période de l'espace (l'assistant la dit, ne la règle pas) et le surcoût par rapport au moins cher du groupe.
-  'v_reglages_achats', 'v_hausses_cartes']);
+  'v_reglages_achats', 'v_hausses_cartes',
+  // 047 (C12) : les chiffres des deux montants et leurs étapes (lister_hausses_achat). PAS les achats un par un (v_hausses_surcout_lignes : décision Q4, pas d'outil).
+  'v_hausses_calcul_surcout']);
 /** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
 export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */

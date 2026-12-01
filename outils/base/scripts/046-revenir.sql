@@ -11,6 +11,12 @@
 -- Rejouable. Après un retour arrière, la prochaine installation se refait par migrations/046_surcout_mois_couverts.sql.
 
 -- Le refus arrête ce fichier (« \quit » : seul ce fichier s'arrête), même si l'appelant a mis ON_ERROR_STOP à 0.
+-- 047 (01/12/2026) : refus tant que 047 est installée (047-revenir d'abord), sinon 044 reviendrait sous les vues de 047 sans rien dire.
+select (to_regclass('public.v_hausses_surcout_lignes') is not null) as revenir_046_bloque_047 \gset
+\if :revenir_046_bloque_047
+do $$ begin raise exception '046-revenir : la migration 047 est installée : joue d''abord scripts/047-revenir.sql (rien n''a été fait).'; end $$;
+\quit
+\endif
 select (to_regclass('public.v_hausses_cartes') is null or to_regprocedure('public.periode_mois()') is null) as revenir_046_bloque \gset
 \if :revenir_046_bloque
 do $$ begin raise exception '046-revenir : la migration 044 n''est pas installée (v_hausses_cartes absente) : rien n''a été fait.'; end $$;

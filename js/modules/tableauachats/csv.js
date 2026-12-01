@@ -3,30 +3,11 @@
 import { formater } from './formats.js';
 import { nomFournisseur } from './filtrage.js';
 import { jourParis, prenomDe } from './hausses-logique.js';
+import { construireCsv } from '../achatscommun/csv.js';
 
-export const BOM = '﻿';
-export const SEPARATEUR = ';';
-export const FIN_DE_LIGNE = '\r\n';
+// C12 (01/12/2026) : les aides pures (BOM, séparateur, nombres, protection des formules, construction du fichier) sont dans achatscommun/csv.js, réexportées ici.
+export { BOM, SEPARATEUR, FIN_DE_LIGNE, nombreCsv, protegerFormule, echapper, formaterCellule, construireCsv } from '../achatscommun/csv.js';
 export const TEXTE_RIEN_A_EXPORTER = 'Rien à exporter';
-
-/** Montant ou nombre : deux décimales, virgule décimale, pas d'espace de milliers. */
-export const nombreCsv = (n) => n.toFixed(2).replace('.', ',');
-/** Un texte qui commence par =, +, - ou @ (ou une tabulation, un retour chariot) est lu comme une formule par Excel : on le fait précéder d'une apostrophe. */
-export const protegerFormule = (t) => (/^[=+\-@\t\r]/.test(t) ? `'${t}` : t);
-/** Met entre guillemets (et double les guillemets) si la valeur contient « ; », un guillemet ou un saut de ligne. */
-export const echapper = (t) => (/[;"\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t);
-
-/** Une cellule : du texte (protégé contre les formules Excel), un nombre (écrit avec virgule) ou rien. */
-export function formaterCellule(c) {
-  if (c === null || c === undefined) return '';
-  if (typeof c === 'number') return Number.isFinite(c) ? nombreCsv(c) : '';
-  return echapper(protegerFormule(String(c)));
-}
-
-/** Fichier complet : BOM, en-têtes, puis une ligne par enregistrement. */
-export function construireCsv(entetes, lignes) {
-  return BOM + [entetes, ...lignes].map((l) => l.map(formaterCellule).join(SEPARATEUR)).join(FIN_DE_LIGNE) + FIN_DE_LIGNE;
-}
 
 const date = (v) => (v ? formater(v, 'date') : '');
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);

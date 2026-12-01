@@ -3,16 +3,10 @@ import { h, icone, toast } from '../../os/ui.js';
 import { dateJourFichier } from './filtrage.js';
 import { csvDe, fichierFactures, fichierDecisionsHausses, nomFichier, TEXTE_RIEN_A_EXPORTER } from './csv.js';
 import { lireDonnees, lireDecisionsHausses, MESSAGE_DECISIONS_ABSENTES } from './donnees.js';
+import { telechargerCsv } from '../achatscommun/telecharger-csv.js';
 
-/** Télécharge un texte comme fichier CSV (aucun envoi : le fichier est fabriqué dans le navigateur). */
-export function telechargerCsv(nom, contenu) {
-  const adresse = URL.createObjectURL(new Blob([contenu], { type: 'text/csv;charset=utf-8' }));
-  const lien = h('a', { href: adresse, download: nom });
-  document.body.append(lien);
-  lien.click();
-  lien.remove();
-  setTimeout(() => URL.revokeObjectURL(adresse), 1000);
-}
+// C12 (01/12/2026) : déplacé dans achatscommun/telecharger-csv.js (export du détail du calcul du surcoût), réexporté ici.
+export { telechargerCsv };
 
 /** Exporte le tableau affiché : `fichier` = { nom, entetes, lignes }. Renvoie true si le fichier est parti. */
 export function exporterFichier(fichier) {

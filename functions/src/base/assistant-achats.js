@@ -27,6 +27,7 @@ import { normaliser } from '../../partage/achats-logique.js';
 import { creerServiceAchatsBase, VOIES_ASSISTANT } from './achats-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from '../../partage/achats-pastilles.js';
+import { COLONNES_CALCUL_SURCOUT, raisonsHorsCalcul, lireCalcul, raisonsSurcout, etapesCalculSurcout } from '../../partage/achats-calcul-surcout.js';
 import { verifierContenu, TAILLE_MAX_OCTETS, TAILLE_MIN_OCTETS, DELAI_MS, MESSAGE_INCERTAIN, MESSAGES as MESSAGES_UPLOAD, erreurDoublon, issueAjout, MESSAGE_DEJA_CONNUE } from '../../partage/achats-upload.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
@@ -129,6 +130,11 @@ export const PERIODE_SANS_REGLAGE = 12;
 export const VUE_HAUSSES_CARTES = 'v_hausses_cartes';
 export const COLONNES_HAUSSES_CARTES = Object.freeze(['article_fournisseur_id', 'quantite_periode', 'montant_periode', 'nb_achats_periode', 'fournisseur_moins_cher',
   'prix_moins_cher', 'date_moins_cher', 'ecart_moins_cher_pct', 'surcout_an']);
+/**
+ * 047 (C12) : le surcoût en deux montants (au dernier prix, au prix moyen) et ses étapes, les MÊMES que la bulle « ⓘ voir le calcul » de l'écran
+ * (js/modules/achatscommun/calcul-surcout.js, copié dans functions/partage/). Sans la vue (047 pas posée) : la réponse d'avant, sans erreur.
+ */
+export const VUE_CALCUL_SURCOUT = 'v_hausses_calcul_surcout';
 async function lireTests(lire, ids) {
   const propres = [...new Set(ids.filter((id) => UUID.test(String(id ?? ''))))];
   if (!propres.length || typeof lire.aColonne !== 'function' || !lire.aColonne(VUE_FACTURES_TEST, 'facture_id')) return new Set();
@@ -727,6 +733,33 @@ export function creerAssistantAchats({
         ? new Map((await lire(VUE_HAUSSES_CARTES, { colonnes: COLONNES_HAUSSES_CARTES, filtres: [['article_fournisseur_id', `in.(${ids.join(',')})`]], tri: ['article_fournisseur_id'] })).lignes
           .map((c) => [c.article_fournisseur_id, c]))
         : new Map();
+      // 047 (C12) : les deux montants et leurs étapes (les articles nommés par leur fournisseur, sans lettre).
+      const avecCalcul = ids.length > 0 && lire.aColonne(VUE_CALCUL_SURCOUT, 'surcout_an_moyen');
+      const calculs = avecCalcul
+        ? new Map((await lire(VUE_CALCUL_SURCOUT, { colonnes: [...COLONNES_CALCUL_SURCOUT], filtres: [['article_fournisseur_id', `in.(${ids.join(',')})`]], tri: ['article_fournisseur_id'] })).lignes
+          .map((c) => [c.article_fournisseur_id, c]))
+        : new Map();
+      // La vue ne garde que les articles qui ont un surcoût (a) OU (b). Un article absent alors que la vue répond : hors groupe, rien à comparer (rien en plus,
+      // comme aujourd'hui) ; sinon les raisons de raisonsHorsCalcul (mêmes mots que l'écran).
+      const sansLigne = (h, carte) => {
+        if (h.article_reference_id === null || h.article_reference_id === undefined) return {};
+        const r = raisonsHorsCalcul({ aUnMoinsCher: Boolean(carte?.fournisseur_moins_cher) });
+        return { surcoutAnMoyen: null, ecartUnitaire: null, ecartUnitaireMoyen: null, raisonSurcoutAn: r.dernier.texte, raisonSurcoutAnMoyen: r.moyen.texte };
+      };
+      const chiffresCalcul = (h, a, carte) => {
+        if (!avecCalcul) return {};
+        const c = lireCalcul(calculs.get(h.article_fournisseur_id));
+        if (!c) return sansLigne(h, carte);
+        const raisons = raisonsSurcout(c);
+        const etapes = c ? etapesCalculSurcout(c, { unite: a.unite }) : null;
+        return {
+          surcoutAnMoyen: c && c.ecartMoyen !== null ? c.surcoutAnMoyen : null, ecartUnitaire: c?.ecart ?? null, ecartUnitaireMoyen: c?.ecartMoyen ?? null,
+          moisCouverts: c?.mois ?? null, fournisseurMoinsCherMoyen: c?.fournisseurMoinsCherMoyen || null,
+          ...(etapes ? { calculSurcout: { titre: etapes.titre, blocs: etapes.blocs.map((b) => ({ titre: b.titre, etapes: b.etapes })), phrase: etapes.phrase } } : {}),
+          ...(raisons.dernier ? { raisonSurcoutAn: raisons.dernier.texte } : {}),
+          ...(raisons.moyen ? { raisonSurcoutAnMoyen: raisons.moyen.texte } : {}),
+        };
+      };
       const hausses = r.lignes.map((h) => {
         const a = parId.get(h.article_fournisseur_id) ?? {};
         const c = cartes.get(h.article_fournisseur_id);
@@ -742,6 +775,7 @@ export function creerAssistantAchats({
           aTraiter: h.a_traiter === true, decision: h.decision ?? null, decidePar: h.decide_par ?? null, decideLe: h.decide_le ?? null,
           prixDecision: nombre(h.prix_decision), datePrixDecision: h.date_prix_decision ?? null,
           ...chiffresCarte,
+          ...chiffresCalcul(h, a, c),
         };
       });
       const total = r.total ?? hausses.length;

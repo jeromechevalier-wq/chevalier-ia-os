@@ -146,6 +146,19 @@ for (const [source, copie] of COPIES_ACHATS) {
 }
 console.log('functions/partage/achats-logique.js, achats-controles.js, achats-decision.js, achats-agences.js, achats-pastilles.js et achats-upload.js mis à jour (copies de js/modules/achatsfactures/, imports réécrits)');
 
+// C12 (01/12/2026) : « ⓘ voir le calcul » du surcoût en deux montants. L'assistant (lister_hausses_achat) dit les MÊMES étapes, les mêmes mots et les mêmes arrondis
+// que l'écran : js/modules/achatscommun/calcul-surcout.js et ses deux seules dépendances, copiés à plat dans functions/partage/ (imports réécrits). Jamais lettres.js
+// (l'assistant nomme les fournisseurs). PAS vers la plateforme clients (functions/src/base/ n'y existe pas : pas de Cloud SQL).
+const dossierCommun = join(racine, 'js', 'modules', 'achatscommun');
+const COPIES_COMMUN = [['calcul-surcout.js', 'achats-calcul-surcout.js'], ['formats-prix.js', 'achats-formats-prix.js'], ['ecarts.js', 'achats-ecarts.js']];
+for (const [source, copie] of COPIES_COMMUN) {
+  const texte = readFileSync(join(dossierCommun, source), 'utf8');
+  const permis = source === 'calcul-surcout.js' ? /^import .*from '(?!\.\/(formats-prix|ecarts)\.js')/m : /^import /m;
+  if (permis.test(texte)) throw new Error(`js/modules/achatscommun/${source} : import inattendu (calcul-surcout.js n'importe que formats-prix.js et ecarts.js ; ces deux-là n'importent rien)`);
+  writeFileSync(join(destination, copie), texte.replaceAll("from './formats-prix.js'", "from './achats-formats-prix.js'").replaceAll("from './ecarts.js'", "from './achats-ecarts.js'"));
+}
+console.log('functions/partage/achats-calcul-surcout.js, achats-formats-prix.js et achats-ecarts.js mis à jour (copies de js/modules/achatscommun/, imports réécrits)');
+
 // Le même serveur tourne aussi sur la plateforme clients (projet chevalier-ia-app, codebase « plateforme ») : on y copie le code du serveur tel quel, à côté de ses fonctions.
 // Le déploiement n'envoie que le dossier functions-plateforme/ ; les imports relatifs (../../partage/…) restent valables dans la copie. Dossier ignoré par git.
 const destinationServeur = join(racine, 'functions-plateforme', 'serveur');
