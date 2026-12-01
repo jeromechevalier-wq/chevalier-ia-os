@@ -1,3 +1,6 @@
+// DÉBRANCHÉ le 30/11/2026 (décision : un seul type d'affichage : le menu habituel, les listes et les fiches). Le code reste, plus rien n'y mène :
+// pas de bouton « Valider à la suite » dans la liste des factures, et l'adresse achatsfactures/pile ouvre la liste (index.js).
+// Pour rebrancher : PILE_FACTURES_ACTIVE = true dans logique-appli.js (bouton et route reviennent ensemble), puis réécrire les tests « D » de tests/e2e/achatsfactures-pile.spec.js.
 // La pile de « l'application Factures » (26/11/2026 ; animations et bilan du 27/11/2026, maquette v3) : une facture « à valider » à la fois, la plus ancienne d'abord,
 // dans la page Examiner elle-même (examiner.js : PDF, montants, fournisseur, chantier, alertes, Accepter / Refuser).
 // Après une acceptation ou un refus RÉUSSI : le tampon « Validée » ou « Refusée », la facture glisse à gauche, la suivante arrive ; un message propose « Annuler » pendant 3,2 s

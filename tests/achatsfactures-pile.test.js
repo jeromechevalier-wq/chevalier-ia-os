@@ -51,3 +51,17 @@ describe('lecture des factures à valider', () => {
     expect([...code.matchAll(/\.(rouvrir|archiver|desarchiver|relier|creerAgence)\(/g)].map((m) => m[1])).toEqual(['rouvrir']);
   });
 });
+
+// « Valider à la suite » DÉBRANCHÉE le 30/11/2026 (un seul type d'affichage, décision de Jérôme) : le code de la pile reste (et ses tests de logique ci-dessus tournent toujours).
+describe('D pile débranchée (30/11/2026)', () => {
+  test('D1 un seul interrupteur, éteint ; le bouton de la liste et la route le lisent ; la pile est gardée avec son commentaire « Débranché »', async () => {
+    const { PILE_FACTURES_ACTIVE } = await import('../js/modules/achatsfactures/logique-appli.js');
+    expect(PILE_FACTURES_ACTIVE).toBe(false);
+    const lire = (f) => readFileSync(new URL(`../js/modules/achatsfactures/${f}`, import.meta.url), 'utf8');
+    expect(/PILE_FACTURES_ACTIVE \? null|!PILE_FACTURES_ACTIVE \? null/.test(lire('ecran.js'))).toBe(true);
+    expect(/segs\[0\] === 'pile' && !pileOuverte\(\)\) \{ naviguer\('achatsfactures\/liste'/.test(lire('index.js'))).toBe(true);
+    expect(/PILE_FACTURES_ACTIVE \|\| \(MODE_EMULATEURS && window\.__pileFactures === true\)/.test(lire('index.js'))).toBe(true); // crochet de test : émulateurs seulement
+    expect(/__pileFactures/.test(lire('ecran.js'))).toBe(false); // le crochet ne remet jamais le bouton
+    expect(/DÉBRANCHÉ le 30\/11\/2026/.test(lire('pile.js'))).toBe(true);
+  });
+});

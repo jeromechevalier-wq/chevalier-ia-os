@@ -27,10 +27,12 @@ test('1 menu principal sans titres de groupes : blocs séparés par une fine lig
   await connecter(page, JEROME);
   await deplier(page);
   await expect(page.locator('.menu .menu-groupe-titre')).toHaveCount(0);
-  await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Devis', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance', 'Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Articles à grouper', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des achats', 'Console']);
+  await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Devis', 'Relances', 'Statistiques', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance', 'Factures à contrôler', 'BL et factures à rapprocher bientôt', 'Hausses de prix', 'Articles à grouper', 'Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', 'Tableau de bord des factures (à décider)', 'Réglages des factures (à décider)', 'Tableau de bord des achats', 'Console']);
   // Le menu aligne des modules : une entrée par module, jamais ses écrans (ils sont des onglets dans la page du module).
   for (const ecran of ['Contenus', 'Sources', 'Historique', 'À valider', 'Général', 'Technique']) await expect(page.locator('.menu').getByRole('link', { name: ecran, exact: true })).toHaveCount(0);
-  for (const absent of ['Journal des modifications', 'Réglages', 'Connecter mon ChatGPT', 'Assistant']) await expect(page.locator('.menu').getByRole('link', { name: absent })).toHaveCount(0);
+  for (const absent of ['Journal des modifications', 'Connecter mon ChatGPT', 'Assistant']) await expect(page.locator('.menu').getByRole('link', { name: absent })).toHaveCount(0);
+  // « Réglages » (la page de l'espace) n'est pas au menu ; « Réglages des factures (à décider) » l'est depuis le 01/12/2026 (Q1 de la PR 885) : nom exact.
+  await expect(page.locator('.menu').getByRole('link', { name: 'Réglages', exact: true })).toHaveCount(0);
   // Accueil | Personnes, Organisations | Affaires, Projets : trois sections dans le bloc, séparées par une ligne
   await expect(page.locator('.menu .menu-groupe[data-bloc="crm"] .menu-section')).toHaveCount(3);
   await expect(page.locator('.menu .menu-groupe[data-bloc="crm"] .menu-section').nth(1).locator('.menu-entree')).toHaveText(['Personnes', 'Organisations']);
@@ -76,7 +78,8 @@ test('3 menu utilisateur : s’ouvre vers le haut depuis le nom, contenu dans l�
   await expect(pop).toHaveAttribute('id', 'menu-utilisateur');
   expect(await pop.evaluate((el) => getComputedStyle(el).maxHeight)).not.toBe('none'); // défile sur un écran bas (téléphone en paysage)
   await expect(pop.locator('.menu-pop-texte')).toHaveCount(1);
-  await expect(pop.getByRole('menuitem')).toHaveText(['Réglages', 'Portail devis', 'Voir le journal des modifications', 'Connecter mon ChatGPT', /Thème (clair|sombre)/, 'Se déconnecter']);
+  await expect(pop.getByRole('menuitem')).toHaveText(['Réglages', 'Voir le journal des modifications',  // plus de « Portail devis » : débranché le 30/11/2026
+ 'Connecter mon ChatGPT', /Thème (clair|sombre)/, 'Se déconnecter']);
   await expect(pop.locator('[data-role="bascule-theme"]')).toHaveCount(1);
   await expect(pop.locator('> *').last()).toHaveText('Se déconnecter');
   await expect(pop.locator('.menu-pop-separateur')).toHaveCount(1);
@@ -102,17 +105,13 @@ test('3 menu utilisateur : s’ouvre vers le haut depuis le nom, contenu dans l�
   await compte.focus();
   await page.keyboard.press('Enter');
   await expect(pop.getByRole('menuitem', { name: 'Réglages' })).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await expect(pop.getByRole('menuitem', { name: 'Portail devis' })).toBeFocused();
-  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown'); // « Portail devis » débranché le 30/11/2026 : Réglages est suivi du Journal
   await expect(pop.getByRole('menuitem', { name: 'Voir le journal des modifications' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(pop.getByRole('menuitem', { name: 'Connecter mon ChatGPT' })).toBeFocused();
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
-  await page.keyboard.press('ArrowUp');
   await expect(pop.getByRole('menuitem', { name: 'Réglages' })).toBeFocused();
-  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#\/journal$/);

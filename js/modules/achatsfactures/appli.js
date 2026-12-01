@@ -40,7 +40,7 @@ export function rendreAppli(conteneur, vue = 'pile') {
     h('nav', { class: 'af-ariane', 'aria-label': 'Où je suis' },
       h('a', { class: 'bouton-icone af-maison', href: lien(''), 'aria-label': 'Revenir à l’accueil', title: 'Revenir à l’accueil (toutes les applications)', dataset: { action: 'accueil' } }, icone('house', { taille: 19 })),
       h('span', { class: 'af-chevron', 'aria-hidden': 'true' }, icone('chevron-right', { taille: 14 })),
-      h('a', { class: 'af-nom', href: lien('achatsfactures/pile'), title: 'Revenir à la pile', dataset: { action: 'vers-pile' } }, NOM_APPLI)),
+      h('a', { class: 'af-nom', href: lien('achatsfactures/pile'), title: 'Revenir à la liste', dataset: { action: 'vers-pile' } }, NOM_APPLI)),
     pastille,
     h('div', { class: 'af-droite', dataset: { role: 'appli-outils' } },
       boutonVolet, boutonVolet ? h('span', { class: 'af-sep', 'aria-hidden': 'true' }) : null, boutonFocus,
@@ -49,7 +49,7 @@ export function rendreAppli(conteneur, vue = 'pile') {
   const corps = h('div', { class: 'af-corps' });
   racine.append(entete, corps);
 
-  const retourPile = () => h('a', { class: 'af-retour', href: lien('achatsfactures/pile'), dataset: { action: 'retour-pile' } }, icone('chevron-left', { taille: 16 }), 'Retour à la pile');
+  const retourPile = () => h('a', { class: 'af-retour', href: lien('achatsfactures/pile'), dataset: { action: 'retour-pile' } }, icone('chevron-left', { taille: 16 }), 'Retour à la liste');
   const tetePage = (titre, sous) => h('div', { class: 'af-page-tete' }, retourPile(), h('div', {}, h('h1', {}, titre), h('p', { class: 'aide' }, sous)));
 
   // ------------------------------------------------------------ vue « réglages » : seulement ce qui concerne les factures
@@ -96,7 +96,7 @@ export function rendreAppli(conteneur, vue = 'pile') {
       lue.complete ? null : h('p', { class: 'erreur', role: 'status' }, 'Liste incomplète : les chiffres ne portent pas sur toutes les factures.'),
       lue.liste.length === 0 ? h('p', { class: 'aide', role: 'status', dataset: { etat: 'vide' } }, 'Aucune facture pour l’instant : les chiffres sont à zéro. Les factures arrivent par e-mail.') : null,
       h('div', { class: 'af-tuiles' },
-        tuile('a-valider', 'À valider', String(c.aValider), 'dans la pile', true),
+        tuile('a-valider', 'À valider', String(c.aValider), 'en attente de décision', true),
         tuile('validees', 'Validées ce mois', String(c.accepteesMois), 'factures acceptées'),
         tuile('refusees', 'Refusées ce mois', String(c.refuseesMois), 'factures refusées'),
         tuile('montant', 'Montant validé ce mois', eurosCentimes(c.centimesMois), 'toutes taxes comprises'),

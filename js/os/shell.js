@@ -4,7 +4,7 @@ import { MODULES } from './modules.js';
 import { blocsDuMenu, routeArriveeMenu } from './registre.js';
 import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, compteurValide, annoncerCompteur, surCompteur, texteCompteur, avecDelai, DELAI_COMPTEUR_MENU } from './badges.js';
 import { naviguer, lien, surAdresseRemplacee } from './router.js';
-import { modulesDuPortail } from './portail.js';
+import { modulesDuPortail, PORTAIL_DEVIS_ACTIF } from './portail.js';
 import { modeTestAllume, definirModeTest, surModeTest } from './mode-test.js';
 import { connexionNeutre, maisonNeutre, nomAfficheMaison, logoMaison } from './identite-maison.js';
 import { pagesTechniquesCachees } from './acces-reserve.js';
@@ -181,7 +181,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
           section.append(s);
           continue;
         }
-        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { infobulle: e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}) } },
+        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { infobulle: e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}), ...(e.secondaire ? { secondaire: '' } : {}) } }, // data-secondaire : caché dans le menu replié sur ordinateur (css/os.css)
           icone(e.icone), h('span', { class: 'menu-texte' }, e.libelle));
         if (e.compteur) {
           // Compteur (A21) : jaune ou gris, la coche verte à 0, RIEN tant que le nombre n'est pas connu (lecture en cours ou en échec : jamais un faux 0 ni un faux ✓).
@@ -292,7 +292,8 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
       ...(compte.email && compte.email.toLowerCase() !== String(compte.nom || '').toLowerCase() ? [{ texte: compte.email }] : []),
       { libelle: 'Réglages', icone: 'settings', action: allerDepuisMenu('reglages') },
       // Espace complet : « Portail devis » mène au portail de la même installation (préfixe de l'espace appliqué par naviguer : #/portail-devis chez Jérôme, #/espace/<client>/portail-devis chez un client) ; seulement si Devis est actif ici (décision de Jérôme du 10/11/2026).
-      ...(!retour && modulesDuPortail('portail-devis', idsModules).length ? [{ libelle: 'Portail devis', icone: 'file-text', action: allerDepuisMenu('portail-devis') }] : []),
+      // Débranché le 30/11/2026 (un seul type d'affichage) : pour rebrancher, PORTAIL_DEVIS_ACTIF = true dans js/os/portail.js.
+      ...(PORTAIL_DEVIS_ACTIF && !retour && modulesDuPortail('portail-devis', idsModules).length ? [{ libelle: 'Portail devis', icone: 'file-text', action: allerDepuisMenu('portail-devis') }] : []),
       // Portail devis seul : « Exporter mes données » et « Espace complet » vivent ici, plus dans le menu latéral (décision de Jérôme du 10/11/2026).
       ...actionsRetour.map((x) => ({ libelle: x.libelle, icone: x.icone, action: x.surClic })),
       ...(retour && /^#\//.test(retour.href) ? [{ libelle: retour.libelle, icone: 'layout-dashboard', action: () => { if (estTelephone()) ouvrirMobile(false); location.hash = retour.href; } }] : []), // adresse construite par la coque (jamais saisie) ; hors du préfixe client, comme l'ancien lien data-hors-prefixe

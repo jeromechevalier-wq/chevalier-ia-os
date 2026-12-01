@@ -1,5 +1,5 @@
 // Chantier « applications dans la coque » (27/11/2026) : dans la maison d'un client, un bâtiment = une application. Un test par critère (le nom commence par son numéro).
-//  1 le besoin du village ouvre l'application du module (Factures : la pile), et la maison de l'appli ramène au village ;
+//  1 le besoin du village passe par l'application du module (Factures : la pile, débranchée le 30/11/2026 : on arrive sur la liste) ;
 //  2 dans l'appli, la roue dentée n'ouvre que les réglages de CETTE appli (aucun autre module, aucun réglage de l'espace) ;
 //  3 Réglages > Modules actifs dans une maison : le compte client voit ses seuls modules allumés ; le titulaire voit tout le catalogue avec le vrai état ; chez Jérôme : inchangé ;
 //  4 Réglages > Mon espace dans une maison : le titulaire enregistre le nom et le logo, qui s'affichent en haut à gauche et sur la page de connexion ;
@@ -49,7 +49,7 @@ const pngFictif = async (page, couleur = '#c2410c') => Buffer.from(await page.ev
   return toile.toDataURL('image/png').split(',')[1];
 }, couleur), 'base64');
 
-test('1 un bâtiment = une application : le besoin « Factures » (cible : la liste du module) ouvre l’application Factures ; sa maison ramène au village', async ({ page }, info) => {
+test('1 un bâtiment = une application : le besoin « Factures » (cible : la liste du module) passe par l’application Factures, dont la pile est débranchée depuis le 30/11/2026 : on arrive sur la liste, menu habituel', async ({ page }, info) => {
   await semerMaison({ besoins: [FACTURES] });
   await poserBaseVide(page);
   await ouvrir(page, CHARLES, '');
@@ -58,16 +58,13 @@ test('1 un bâtiment = une application : le besoin « Factures » (cible : la li
   await capturer(page, info, '1-village-avant');
   await batiment.focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#\/achatsfactures\/pile$/); // … mais on arrive dans l'application
-  await expect(page.locator('[data-role="appli-factures"][data-vue="pile"]')).toBeVisible();
-  const entete = page.locator('[data-role="appli-entete"]');
-  await expect(entete.locator('[data-action="vers-pile"]')).toHaveText('Factures');
-  await expect(page.locator('.coquille .menu')).toBeHidden(); // dans l'appli : ni menu de la coque ni barre du haut
-  await expect(page.locator('.coquille .barre-haut')).toBeHidden();
+  await expect(page).toHaveURL(/#\/achatsfactures\/liste$/); // l'application mène à la pile, débranchée : la liste des factures
+  await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
+  await expect(page.locator('[data-role="appli-factures"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="valider-a-la-suite"]')).toHaveCount(0);
   expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, '1-application-factures');
-  await entete.locator('[data-action="accueil"]').click(); // « maison › Factures » : la maison ramène au village
-  await expect(page).toHaveURL(/#\/accueil$/);
+  await capturer(page, info, '1-liste-factures');
+  await taper(page, 'accueil');
   await expect(page.locator('[data-role="village"]')).toBeVisible();
 });
 
@@ -87,6 +84,7 @@ test('1 un besoin qui vise une vue précise, ou un module sans application, arri
 test('2 dans l’application Factures, la roue dentée ouvre les réglages de cette appli seulement : aucun autre module, aucun réglage de l’espace', async ({ page }, info) => {
   await semerMaison({ besoins: [FACTURES] });
   await poserBaseVide(page);
+  await page.addInitScript(() => { window.__pileFactures = true; }); // pile débranchée le 30/11/2026 : crochet de test (émulateurs seulement) pour joindre l'appli gardée
   await ouvrir(page, CHARLES, 'achatsfactures/pile');
   await expect(page.locator('[data-role="appli-factures"][data-vue="pile"]')).toBeVisible();
   await page.locator('[data-role="appli-entete"] [data-action="reglages-factures"]').click();

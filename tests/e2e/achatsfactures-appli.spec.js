@@ -1,4 +1,5 @@
-// « L'application Factures » (27/11/2026, maquette v3 validée) : routes achatsfactures/pile, achatsfactures/tableau, achatsfactures/reglages. Un test par critère (le nom commence par son numéro).
+// « L'application Factures » (27/11/2026, maquette v3 validée) : routes achatsfactures/pile, achatsfactures/tableau, achatsfactures/reglages.
+// Pile DÉBRANCHÉE le 30/11/2026 (un seul type d'affichage) : ces tests la joignent par le crochet window.__pileFactures (émulateurs seulement) ; le débranchement : tests/e2e/achatsfactures-pile.spec.js (D). Un test par critère (le nom commence par son numéro).
 // Aucun réseau réel : faux réseau du crochet de test `window.__accesBase` (émulateurs seulement) et un PDF fictif fabriqué ici. Fausses données : tests/_donnees-achatsfactures.js.
 //  1 en-tête (maison › Factures ; statistiques puis roue dentée ; ni menu ni tuiles) ; 2 tableau de bord des factures ; 3 volet (à droite ; du bas sur téléphone) ; 4 fiche : plus de boutons de choix ;
 //  5 clic sur le fournisseur d'une facture ; 6 fiche : la mise en page ne bouge pas en modification ; 7 IBAN modifié : alerte orange ; 8 « Nouveau fournisseur détecté » et « + Fournisseur » ;
@@ -65,6 +66,7 @@ const lignesTable = ({ sansAValider = false, retouches = {} } = {}) => listeComp
  * Pendant le test : `window.__faux.fournisseursEnPanne` / `chantiersEnPanne` (pannes), et `retenir` / `lacher` (une réponse retenue le temps de regarder l'écran qui attend).
  */
 async function poserFauxReseau(page, options = {}) {
+  await page.addInitScript(() => { window.__pileFactures = true; }); // pile débranchée le 30/11/2026 : crochet de test (émulateurs seulement), l'appli gardée reste testée
   await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis }) => {
     const maintenant = () => new Date().toISOString();
     const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: structuredClone(ibansSaisis ?? []), etatsSaisis: etatsSaisis ? structuredClone(etatsSaisis) : null };
@@ -313,7 +315,7 @@ test('1 en-tête : « maison › Factures » à gauche (la maison ramène au vil
   await capturer(page, info, '1-retour-village');
 });
 
-test('2 l\'icône statistiques ouvre la page « Tableau de bord des factures » (chiffres des factures seulement), avec « ← Retour à la pile »', async ({ page }, info) => {
+test('2 l\'icône statistiques ouvre la page « Tableau de bord des factures » (chiffres des factures seulement), avec « ← Retour à la liste »', async ({ page }, info) => {
   await ouvrirAppli(page, { decideesCeMois: true });
   await attendreFacture(page, 'FA-2026-0412');
   await page.locator('[data-role="appli-entete"] [data-action="tableau-de-bord"]').click();
@@ -335,7 +337,7 @@ test('2 l\'icône statistiques ouvre la page « Tableau de bord des factures » 
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, '2-tableau-de-bord');
   const retour = tableau.locator('[data-action="retour-pile"]');
-  await expect(retour).toHaveText('Retour à la pile');
+  await expect(retour).toHaveText('Retour à la liste');
   await retour.click();
   await expect(page).toHaveURL(/achatsfactures\/pile$/);
   await attendreFacture(page, 'FA-2026-0412');
@@ -870,7 +872,7 @@ test('12 la règle générale tient sur les trois écrans de l\'appli : même ha
   await expect(reglages.getByRole('heading', { name: 'Réglages des factures', level: 1 })).toBeVisible();
   await expect(reglages.locator('.carte-section')).toHaveCount(1); // seulement la section des factures (« Sauvegarde »), rien des autres modules ni de l'espace
   await expect(reglages.locator('#reglages-export-achatsfactures')).toContainText('Sauvegarde');
-  await expect(reglages.locator('[data-action="retour-pile"]')).toHaveText('Retour à la pile');
+  await expect(reglages.locator('[data-action="retour-pile"]')).toHaveText('Retour à la liste');
   await capturer(page, info, '12-reglages-des-factures-seulement');
   for (const route of ['reglages', 'tableau', 'pile']) {
     await page.evaluate((r) => { location.hash = `#/achatsfactures/${r}`; }, route);
@@ -885,7 +887,7 @@ test('12 la règle générale tient sur les trois écrans de l\'appli : même ha
     await expect(page.locator('.coquille .barre-haut')).toBeHidden();
     expect(await sansDefilementHorizontal(page), route).toBe(true);
   }
-  // « Retour à la pile » depuis les réglages ramène à l'accueil de l'appli, pas à l'accueil de l'espace.
+  // « Retour à la liste » (adresse achatsfactures/pile, qui mène à la liste quand la pile est débranchée) depuis les réglages ramène à l'accueil de l'appli, pas à l'accueil de l'espace.
   await page.evaluate(() => { location.hash = '#/achatsfactures/reglages'; });
   await page.locator('[data-role="reglages-factures"] [data-action="retour-pile"]').click();
   await expect(page).toHaveURL(/achatsfactures\/pile$/);

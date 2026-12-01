@@ -155,8 +155,8 @@ export const MODULES_DECLARES = geler([
       { route: 'devis/liste', libelle: 'Devis', icone: 'file-text' },
       { route: 'devis/bordereau', libelle: 'Catalogue', icone: 'list' },
       { route: 'devis/vocabulaire', libelle: 'Vocabulaire', icone: 'book-open' },
-      { route: 'devis/relances', libelle: 'Relances', icone: 'history' }, // visible au menu du portail devis seul seulement (blocsDuMenu, option `visibles`)
-      { route: 'devis/statistiques', libelle: 'Statistiques', icone: 'chart-column' }, // idem (09/11/2026)
+      { route: 'devis/relances', libelle: 'Relances', icone: 'history', auMenu: true }, // au menu habituel depuis le 30/11/2026 (portail devis débranché ; avant : menu du portail seulement)
+      { route: 'devis/statistiques', libelle: 'Statistiques', icone: 'chart-column', auMenu: true }, // idem
     ],
     collections: ['devis_articles', 'devis_parametres', 'devis_devis', 'devis_vocabulaire', 'devis_usage_articles'],
     outilsMcp: ['lister_articles', 'chercher_article', 'lire_reglages_devis', 'modifier_reglages_devis', 'creer_article', 'modifier_article', 'desactiver_article', 'lister_devis', 'lire_devis', 'obtenir_pdf_officiel_devis', 'creer_devis_brouillon', 'modifier_devis_brouillon', 'modifier_lignes_devis', 'annuler_derniere_modification_devis', 'creer_devis_depuis_modele', 'finaliser_devis', 'nouvelle_version_devis', 'archiver_devis', 'enregistrer_envoi_devis', 'preparer_email', 'modifier_destinataires_devis', 'recalculer_montants_affaires', 'recalculer_usage_articles', 'changer_statut_devis', 'supprimer_devis', 'rechercher_article_par_phrase', 'enregistrer_reponse_vocabulaire'],
@@ -532,6 +532,10 @@ export const GROUPES_MENU = geler([
         { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers' },
         { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Tous les articles', icone: 'tag', prefixe: 'achatsarticles' },
         { module: 'achatsfactures', chemin: 'achatsfactures/liste', libelle: 'Toutes les factures', icone: 'file-text', prefixe: 'achatsfactures' },
+        // Q1 de la PR 885 (tranché par Jérôme le 01/12/2026) : les deux vues de l'appli Factures, accessibles avant par l'en-tête de la pile (débranchée), sont au menu
+        // avec la mention « (à décider) » tant que Jérôme n'a pas choisi leur sort. `secondaire` : cachées dans le menu replié sur ordinateur (même mécanisme que Relances et Statistiques).
+        { module: 'achatsfactures', chemin: 'achatsfactures/tableau', libelle: 'Tableau de bord des factures (à décider)', icone: 'chart-column', secondaire: true },
+        { module: 'achatsfactures', chemin: 'achatsfactures/reglages', libelle: 'Réglages des factures (à décider)', icone: 'settings', secondaire: true },
       ] },
       { titre: 'Pilotage', entrees: [
         { module: 'tableauachats', chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats' },
@@ -698,6 +702,14 @@ export function ecransActifs(actifs) {
 
 // ---------------------------------------------------------------- menu (blocs) et Réglages (méthode A, 2.6.0)
 
+/** Entrée « Clients » du menu d'un espace Devis sans Affaires (même chemin, mot et icône que l'ancienne entrée du portail devis, js/os/portail.js `supplements`). */
+export const ENTREE_CLIENTS = Object.freeze({ chemin: 'crm/personnes', libelle: 'Clients', icone: 'user' });
+
+/** Vrai si Devis est actif et que le module qui sert « crm/… » (Affaires) ne l'est pas : les fiches Personnes/Organisations sont alors servies par le socle commun, sous le mot « Clients ». */
+export function devisSansAffaires(actifs) {
+  return (actifs ?? []).includes('devis') && !moduleAccessible('crm', actifs ?? []);
+}
+
 /**
  * Blocs du menu pour les modules actifs : [{ id, libelle, icone, modules, entrees: [{ chemin, libelle, icone }], sections: [[entrée…]] }], dans l'ordre de démarrage.
  * `entrees` contient tous les écrans du bloc (une entrée « horsMenu » porte l'indicateur) ; `sections` ne contient que ce que le menu principal montre. Un bloc sans section n'a pas de place dans le menu.
@@ -718,9 +730,19 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [] } = {}) {
     if (m.entreeMenu) {
       // Une seule entrée pour tout le module ; `prefixe` sert à l'allumer sur chacun de ses écrans. Les écrans restent déclarés (routes servies, onglets) mais hors menu.
       bloc.entrees.push({ chemin: m.entreeMenu, libelle: m.libelleMenu, icone: m.iconeMenu, prefixe: m.prefixe, ...(m.badge ? { module: m.id, badge: m.badge } : {}), ...(m.horsMenu ? { horsMenu: true } : {}) });
-      bloc.entrees.push(...m.ecrans.filter((e) => e.route !== m.entreeMenu).map((e) => ({ chemin: e.route, libelle: e.libelle, icone: e.icone, horsMenu: !visibles.includes(e.route) }))); // `visibles` : routes que le portail remet au menu
+      bloc.entrees.push(...m.ecrans.filter((e) => e.route !== m.entreeMenu).map((e) => ({ chemin: e.route, libelle: e.libelle, icone: e.icone, horsMenu: !(e.auMenu || visibles.includes(e.route)), ...(e.auMenu && !visibles.includes(e.route) ? { secondaire: true } : {}) }))); // `auMenu` : écran toujours au menu (secondaire : caché menu replié, jamais dans le menu d'un portail) ; `visibles` : routes que le portail remet au menu
     } else {
       bloc.entrees.push(...m.ecrans.map((e) => ({ chemin: e.route, libelle: e.libelle, icone: e.icone, ...(m.horsMenu ? { horsMenu: true } : {}) })));
+    }
+  }
+  // Espace qui a Devis SANS Affaires (portail devis débranché le 30/11/2026, question 2 de la PR 885 tranchée le 01/12/2026 : aucune fonction perdue) : le menu habituel
+  // garde l'entrée « Clients » du portail (écran Personnes du socle commun, crm/personnes, servi hors portail par espace-modules.js et main.js), juste après « Devis ».
+  // Dépend des modules actifs, jamais de l'identité : avec Affaires, « Personnes » est déjà au menu et « Clients » n'y est pas.
+  if (!visibles.length && devisSansAffaires(actifs)) {
+    const bloc = blocs.find((b) => b.modules.includes('devis'));
+    if (bloc && !bloc.entrees.some((e) => e.chemin === ENTREE_CLIENTS.chemin)) {
+      const i = bloc.entrees.findIndex((e) => e.chemin === 'devis/liste');
+      bloc.entrees.splice(i + 1, 0, { ...ENTREE_CLIENTS, horsMenu: false });
     }
   }
   // Portail : les `supplements` (entrées qui ne sont pas des écrans du module, ex. « Clients » = crm/personnes) rejoignent le bloc qui montre déjà une route de `visibles`,

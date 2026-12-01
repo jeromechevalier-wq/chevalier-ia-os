@@ -1,3 +1,4 @@
+// Portail devis DÉBRANCHÉ le 30/11/2026 (un seul type d'affichage) : ces tests le joignent par le crochet window.__portailDevis (émulateurs seulement) ; le débranchement : tests/e2e/portail-devis-debranche.spec.js.
 // Portail devis seul, étape 2a : écran « Relances » (à relancer, déjà relancés, à relancer bientôt), menu du portail, « Préparer l'e-mail » (fenêtre standard) et « Relancé ».
 // Le serveur est SIMULÉ (page.route sur devisPreparerEmail, devisPreparerEmailEtat, devisEnregistrerEnvoi) : on vérifie ce que l'appli demande et ce qu'elle affiche.
 // Le nom d'un test commence par le numéro du critère (19 à 28). Captures dans tests/e2e/captures/portail-devis/ (ordinateur ET téléphone).
@@ -13,6 +14,7 @@ const jourDansLe = (n) => new Date(Date.now() + n * 86400000).toISOString().slic
 const ilYA = (jours) => new Date(Date.now() - jours * 86400000 - 3600000);
 
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => { window.__portailDevis = true; }); // portail débranché le 30/11/2026 : crochet de test (émulateurs seulement), le code gardé reste testé
   await page.route('https://apis.google.com/js/api.js', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '' }));
 });
 
@@ -77,7 +79,7 @@ async function ouvrirRelances(page, route = 'portail-devis/devis/relances') {
 }
 
 test.describe('chez Jérôme', () => {
-  test('19 le menu du portail a cinq entrées, « Relances » seule allumée sur son écran, « Devis » seule sur la liste ; chez Jérôme (espace complet) pas d\'entrée Relances', async ({ page }, info) => {
+  test('19 le menu du portail a cinq entrées, « Relances » seule allumée sur son écran, « Devis » seule sur la liste ; chez Jérôme (espace complet) « Relances » est aussi au menu depuis le 30/11/2026 (portail débranché)', async ({ page }, info) => {
     await jeu();
     await ouvrirRelances(page);
     await ouvrirMenu(page);
@@ -93,11 +95,11 @@ test.describe('chez Jérôme', () => {
     await expect(page.locator('.menu [aria-current="page"]')).toHaveCount(1);
     await expect(page.locator('.menu [aria-current="page"]')).toHaveText(/Devis/);
     await page.keyboard.press('Escape');
-    // Espace complet de Jérôme : le menu complet ne change pas.
+    // Espace complet de Jérôme : depuis le 30/11/2026 (portail débranché), « Relances » est aussi au menu habituel.
     await page.evaluate(() => { location.hash = '#/devis/liste'; });
     await expect(page.locator('.page-liste-devis')).toBeVisible();
     await ouvrirMenu(page);
-    await expect(page.locator('.menu').getByRole('link', { name: 'Relances', exact: true })).toHaveCount(0);
+    await expect(page.locator('.menu .menu-entree[data-chemin="devis/relances"]')).toHaveCount(1); // cachée menu replié sur ordinateur (l'icône « Devis » suffit), visible élargi et sur téléphone
     await page.keyboard.press('Escape');
   });
 

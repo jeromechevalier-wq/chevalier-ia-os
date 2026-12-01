@@ -59,7 +59,7 @@ test('B1 chez un client, « Devis » est au menu quand le module est actif avec 
   await expect(page.locator('.coquille')).toBeVisible();
   const elargir = page.getByRole('button', { name: 'Élargir le menu' });
   if (await elargir.count()) await elargir.click();
-  await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Devis']);
+  await expect(page.locator('.menu .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Devis', 'Relances', 'Statistiques']); // Relances et Statistiques au menu habituel depuis le 30/11/2026 (portail devis débranché)
   await page.locator('.menu').getByRole('link', { name: 'Devis', exact: true }).click();
   await expect(page).toHaveURL(/#\/espace\/avecdevis\/devis\/liste$/);
   await page.locator('[data-action="ouvrir-bordereau"]').click();

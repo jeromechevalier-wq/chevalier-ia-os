@@ -21,7 +21,14 @@ export {
 /** Les champs sous cadenas (A17), figés dans l'écran : la constante commune des Achats, redonnée ici pour le volet. */
 export { CHAMPS_SOUS_CADENAS };
 
-/** Vues de l'application (routes achatsfactures/<vue>) : la pile est l'accueil de l'appli. */
+/**
+ * « Valider à la suite » (la pile, pile.js) : DÉBRANCHÉE le 30/11/2026 (décision : un seul type d'affichage : le menu habituel, les listes et les fiches).
+ * Le code reste en place. Interrupteur unique : à false, le bouton de la liste des factures disparaît (ecran.js) et l'adresse achatsfactures/pile ouvre la liste (index.js).
+ * Pour rebrancher : remettre `true` ici (le bouton « Valider à la suite » et la route reviennent d'eux-mêmes), puis réécrire les tests « D » de tests/e2e/achatsfactures-pile.spec.js (pile débranchée) et retirer le crochet de test window.__pileFactures des tests.
+ */
+export const PILE_FACTURES_ACTIVE = false;
+
+/** Vues de l'application (routes achatsfactures/<vue>) : la pile est l'accueil de l'appli (débranchée : voir PILE_FACTURES_ACTIVE). */
 export const VUES_APPLI = Object.freeze(['pile', 'tableau', 'reglages']);
 
 /** Durées des animations (ms), les mêmes que la maquette validée ; la feuille css/achatsfactures-appli.css porte les mêmes valeurs (verrou : tests/achatsfactures-appli.test.js). */

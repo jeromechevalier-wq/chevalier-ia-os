@@ -46,7 +46,7 @@ async function simulerServeur(page, etat = {}) {
 const OBJET_RELANCE = 'Relance – Devis DEV-2026-10-01-001 – Rénovation cuisine';
 const boite = (page) => page.locator('.dialogue-preparer-email');
 async function ouvrirRelances(page) {
-  await connecter(page, JEROME, { route: 'portail-devis/devis/relances' });
+  await connecter(page, JEROME, { route: 'devis/relances' }); // Relances au menu habituel depuis le 30/11/2026 (portail devis débranché)
   await expect(page.locator('.page-relances')).toBeVisible();
   await attendreCalme(page);
 }

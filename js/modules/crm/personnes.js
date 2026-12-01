@@ -61,7 +61,7 @@ function cellule(colonne, p) {
   }
 }
 
-export function rendrePersonnes(conteneur, { clients = false } = {}) { // clients : portail devis seul (titre « Clients »)
+export function rendrePersonnes(conteneur, { clients = false } = {}) { // clients : titre « Clients » et bouton « + Client » ; sert à l'entrée « Clients » d'un espace Devis sans Affaires (js/os/portail-socle.js, registre.js ENTREE_CLIENTS ; avant le 30/11/2026 : portail devis)
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const zoneTableau = h('div', { class: 'zone-tableau' });
   const filtres = barreFiltres({
