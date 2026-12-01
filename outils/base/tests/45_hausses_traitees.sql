@@ -23,6 +23,7 @@
 --        après l'autre (verrou consultatif) : une seule en cours, l'autre archivée, jamais d'erreur d'unicité.
 -- H-2 bis : « la fenêtre de 12 mois a glissé au-delà du prix décidé » (date_premier > date_vue) : une vieille décision posée à la main, puis annulée.
 \ir aides.inc
+\ir ../scripts/049-revenir.sql
 \ir ../scripts/047-revenir.sql
 -- La fenêtre de 12 mois de ce test : la période des Achats (044, 24 mois sans réglage) est réglée à 12 dans les trois espaces.
 select pg_temp.regler_periode(e, 12) from unnest(array['espace-a', 'espace-b', 'espace-c']) e;

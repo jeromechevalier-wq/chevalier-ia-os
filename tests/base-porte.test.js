@@ -356,6 +356,13 @@ describe('3 ce que chaque voie peut faire', () => {
     assert.ok(LECTURES_ASSISTANT.includes('v_hausses_calcul_surcout'), '047 : lister_hausses_achat lit les chiffres');
     assert.ok(!LECTURES_ASSISTANT.includes('v_hausses_surcout_lignes'), '047 : jamais les achats ligne par ligne pour l’assistant');
   });
+  test('S33-A4 les deux vues de 049 lisibles par l’écran et l’assistant', () => {
+    for (const vue of ['v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois']) {
+      assert.ok(LECTURES_NAVIGATEUR.includes(vue), `049 : ${vue} lue par l’écran (colonne et bloc des Fournisseurs)`);
+      assert.ok(LECTURES_ASSISTANT.includes(vue), `049 : ${vue} lue par surcout_fournisseurs_achat (des sommes, pas les achats ligne par ligne)`);
+    }
+    assert.ok(!LECTURES_ASSISTANT.includes('v_hausses_surcout_lignes'), '049 ne change pas la décision Q4 de C12');
+  });
   test('3.2 navigateur : seulement les 3 fonctions de la liste ; toute autre → 403', async () => {
     assert.deepEqual([...RPC_NAVIGATEUR].sort(), ['basculer_favori_os', 'demander_ticket_n8n', 'lister_favoris_os']);
     const p = porte();

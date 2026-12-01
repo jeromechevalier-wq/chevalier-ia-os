@@ -92,7 +92,7 @@ describe('Achats par l’assistant : lectures', () => {
     // PR 2b (27/11/2026) : + le mode d'emploi de la base (mode_emploi_champs, mode_emploi_objets), lu aussi par l'écran.
     // PR A15-1 (migration 019) : + les IBAN déclarés faux (ibans_faux), lus par les contrôles d'une facture.
     assert.deepEqual([...LECTURES_ASSISTANT].sort(), ['chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs', 'ibans_confirmes', 'ibans_faux', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'v_factures_test']
-      .concat(['articles_fournisseur', 'v_hausses_etat'], ['v_reglages_achats', 'v_hausses_cartes'], ['v_hausses_calcul_surcout']).sort()); // + A64 ; + 043 (lister_hausses_achat : l'état des hausses et le nom des articles) ; + 044 (la période de l'espace, le surcoût) ; + 047 (C12 : les deux montants, jamais v_hausses_surcout_lignes)
+      .concat(['articles_fournisseur', 'v_hausses_etat'], ['v_reglages_achats', 'v_hausses_cartes'], ['v_hausses_calcul_surcout'], ['v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois']).sort()); // + A64 ; + 043 (lister_hausses_achat : l'état des hausses et le nom des articles) ; + 044 (la période de l'espace, le surcoût) ; + 047 (C12 : les deux montants, jamais v_hausses_surcout_lignes) ; + 049, idée 33 : sommes par fournisseur et par mois
     for (const t of LECTURES_ASSISTANT) assert.ok(LECTURES_NAVIGATEUR.includes(t), `${t} est aussi lisible à l'écran`);
     for (const t of ['tickets_n8n', 'favoris', 'favoris_os', 'journal_modifications', 'courriels_recus']) assert.ok(!LECTURES_ASSISTANT.includes(t), t);
     assert.deepEqual([...RPC_ASSISTANT], ['demander_ticket_n8n']);
