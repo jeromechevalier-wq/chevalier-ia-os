@@ -283,7 +283,7 @@ begin
     || 'nb_achats_periode:integer,periode_mois:integer,mois_couverts:numeric,article_moins_cher_id:uuid,fournisseur_moins_cher:text,prix_dernier:numeric,'
     || 'date_dernier:date,prix_moins_cher:numeric,date_moins_cher:date,ecart_unitaire:numeric,surcout_periode:numeric,surcout_an:numeric,prix_moyen:numeric,'
     || 'article_moins_cher_moyen_id:uuid,fournisseur_moins_cher_moyen:text,montant_periode_moins_cher_moyen:numeric,quantite_periode_moins_cher_moyen:numeric,'
-    || 'prix_moyen_moins_cher:numeric,ecart_unitaire_moyen:numeric,surcout_periode_moyen:numeric,surcout_an_moyen:numeric',
+    || 'prix_moyen_moins_cher:numeric,ecart_unitaire_moyen:numeric,surcout_periode_moyen:numeric,surcout_an_moyen:numeric,unite:text',
     'CS-1 : colonnes de v_hausses_calcul_surcout');
   foreach v_vue in array array['v_hausses_surcout_lignes', 'v_hausses_calcul_surcout'] loop
     perform pg_temp.egal((select count(*)::int from pg_class where relnamespace = 'public'::regnamespace and relname = v_vue and 'security_invoker=true' = any (reloptions)), 1,
@@ -500,6 +500,8 @@ begin
   -- P, coefficient 3 : quantité affichée 0,333333, mais le calcul se fait sur 1/3 : 1/3 × 30 000 = 10 000,00 € (et non 0,333333 × 30 000 = 9 999,99 €).
   perform pg_temp.egal((select quantite || ' ' || unite || ':' || surcout_ligne || ':' || surcout_ligne_moyen from public.v_hausses_surcout_lignes
                          where article_fournisseur_id = pg_temp.id(e || '/REF-P')), '0.333333 kg:10000.00:10000.00', 'CS-2b : coefficient 3, calcul sur 1/3');
+  perform pg_temp.egal(pg_temp.t(e, 'REF-P', 'unite') || ' / ' || pg_temp.t(e, 'REF-VIS', 'unite') || ' / ' || pg_temp.t(e, 'REF-Q', 'unite'), 'kg / u / u',
+                       'CS-2b : l''unité du calcul (v_hausses_calcul_surcout) = l''unité de référence du groupe (kg pour P, u pour VIS et Q)');
   perform pg_temp.egal(array[pg_temp.c(e, 'REF-P', 'quantite_periode'), pg_temp.c(e, 'REF-P', 'prix_dernier'), pg_temp.c(e, 'REF-P', 'prix_moyen'),
                              pg_temp.c(e, 'REF-P', 'ecart_unitaire')], array[0.333333, 60000, 60000, 30000]::numeric[], 'CS-2b : coefficient 3, prix en unité de référence');
   -- VIS, coefficient 3 000 : 1 boîte = 1/3 000 de vis de référence : quantité non nulle dans le calcul, surcoût de la ligne 1/3 000 × 3 000 = 1,00 €.

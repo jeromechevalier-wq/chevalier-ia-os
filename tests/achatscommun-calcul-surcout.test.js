@@ -4,13 +4,19 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  RAISONS_SURCOUT, TITRE_CALCUL_SURCOUT, lireCalcul, raisonsSurcout, raisonsHorsCalcul, montantsSurcout, etapesCalculSurcout, phraseCalcul, etapesCalculSurcoutGroupe,
+  RAISONS_SURCOUT, TITRE_CALCUL_SURCOUT, PHRASE_CALCUL_FIXE, PHRASE_PRIX_ONT_BOUGE, quantiteCalcul, lireCalcul, raisonsSurcout, raisonsHorsCalcul, montantsSurcout, etapesCalculSurcout, phraseCalcul, etapesCalculSurcoutGroupe,
   lignesDetail, totauxDetail, fichierDetail, ENTETES_DETAIL_SURCOUT,
 } from '../js/modules/achatscommun/calcul-surcout.js';
 import { lettresDuGroupe, lettreArticle } from '../js/modules/achatscommun/lettres.js';
 import * as communCsv from '../js/modules/achatscommun/csv.js';
 import * as tableauCsv from '../js/modules/tableauachats/csv.js';
 import { lettreArticle as lettreCourbe } from '../js/modules/achatscommun/courbe-prix.js';
+import { readFileSync } from 'node:fs';
+
+// La fonction du garde-fou vit dans scripts/preparer-fonctions.js (ce script ne doit dépendre de rien et ne s'importe pas : il copie en se chargeant) : on la lit là.
+const SCRIPT_PREPARER = readFileSync(new URL('../scripts/preparer-fonctions.js', import.meta.url), 'utf8');
+const SOURCE_IMPORTS = SCRIPT_PREPARER.slice(SCRIPT_PREPARER.indexOf('function importsDuFichier('), SCRIPT_PREPARER.indexOf('\n}\n', SCRIPT_PREPARER.indexOf('function importsDuFichier(')) + 2);
+const importsDuFichier = new Function(`${SOURCE_IMPORTS}; return importsDuFichier;`)();
 
 const NB = ' ', MI = ' ';
 // Intl (fr-FR) : espace fine insécable entre les milliers (« _ » ici), espace insécable avant « € » et après « ≈ ».
@@ -41,7 +47,7 @@ describe('C12 : le calcul du surcoût en deux montants (logique partagée)', () 
     assert.deepEqual(e.blocs.map((b) => b.titre), [fr('Au dernier prix : ≈ 2_000 €'), fr('Au prix moyen sur 9 mois : ≈ 1_200 €')]);
     assert.deepEqual(e.blocs[0].etapes, [
       fr('Écart : 100 € (dernier prix chez A · Bleu) − 90 € (dernier prix chez B · Vert) = 10 € par unité'),
-      fr('150 unités achetées en 9 mois × 10 € = 1_500 €'),
+      fr('150 unités sur 9 mois × 10 € = 1_500 €'),
       fr('Ramené à un an : 1_500 € × 12 ÷ 9 = 2_000 €')]);
     assert.deepEqual(e.blocs[1].etapes, [
       fr('Prix moyen = total payé ÷ quantité. A · Bleu : 15_000 € ÷ 150 = 100 €. B · Vert : 9_400 € ÷ 100 = 94 €'),
@@ -51,7 +57,9 @@ describe('C12 : le calcul du surcoût en deux montants (logique partagée)', () 
     // Sans nom donné : le fournisseur lu dans la base ; l'unité connue remplace « unités ».
     const m2 = etapesCalculSurcout(ligneCalcul(), { unite: 'm2' });
     assert.equal(m2.blocs[0].etapes[0], fr('Écart : 100 € (dernier prix chez Bleu) − 90 € (dernier prix chez Vert) = 10 € par m²'));
-    assert.equal(m2.blocs[0].etapes[1], fr('150 m² achetés en 9 mois × 10 € = 1_500 €'));
+    assert.equal(m2.blocs[0].etapes[1], fr('150 m² sur 9 mois × 10 € = 1_500 €'));
+    // Sans unité donnée : celle de la base (colonne unite de 047).
+    assert.match(etapesCalculSurcout(ligneCalcul({ unite: 'kg' })).blocs[0].etapes[1], /^150 kg sur 9 mois/);
   });
 
   test('CS-9b prix et écarts à 4 décimales quand ils ne sont pas ronds au centime, sinon 2 (ou aucune)', () => {
@@ -64,7 +72,7 @@ describe('C12 : le calcul du surcoût en deux montants (logique partagée)', () 
   test('CS-9c mois fractionnaires : « 6,47 » dans les étapes, « ≈ 6 mois » dans le titre', () => {
     const e = etapesCalculSurcout(ligneCalcul({ mois_couverts: '6.47' }));
     assert.equal(e.blocs[1].titre, fr('Au prix moyen sur ≈ 6 mois : ≈ 1_200 €'));
-    assert.match(e.blocs[0].etapes[1], /en 6,47 mois/);
+    assert.match(e.blocs[0].etapes[1], /sur 6,47 mois/);
     assert.match(e.blocs[0].etapes[2], /× 12 ÷ 6,47 =/);
   });
 
@@ -98,13 +106,36 @@ describe('C12 : le calcul du surcoût en deux montants (logique partagée)', () 
     assert.deepEqual(raisonsHorsCalcul({ aUnMoinsCher: true }), { dernier: RAISONS_SURCOUT.C2, moyen: RAISONS_SURCOUT.C3 });
   });
 
-  test('CS-9g phrase grise : « a baissé » si (a) > (b), « a monté » si (a) < (b), rien si égal ; fin sur la période', () => {
-    const fixe = 'Le dernier prix suit la situation d’aujourd’hui ; le prix moyen ne bouge pas à chaque facture.';
+  test('CS-9g phrase grise : « a baissé / a monté » seulement si le même moins cher a vraiment bougé, sinon la phrase neutre ; fin sur la période', () => {
+    const fixe = PHRASE_CALCUL_FIXE;
+    assert.equal(PHRASE_PRIX_ONT_BOUGE, 'Les prix ont bougé pendant la période.');
+    // Vert, le moins cher des deux côtés : dernier prix 90 € sous son prix moyen 94 € → « a baissé ».
     assert.equal(phraseCalcul(ligneCalcul()), `${fixe} Ici, le moins cher a baissé récemment. 9 mois = depuis le premier achat.`);
-    assert.equal(phraseCalcul(ligneCalcul({ surcout_an: '500' })), `${fixe} Ici, le moins cher a monté récemment. 9 mois = depuis le premier achat.`);
-    assert.equal(phraseCalcul(ligneCalcul({ surcout_an: '1200' })), `${fixe} 9 mois = depuis le premier achat.`);
+    // Vert au-dessus de son prix moyen (98 € contre 94 €) → « a monté ».
+    assert.equal(phraseCalcul(ligneCalcul({ prix_moins_cher: '98', ecart_unitaire: '2', surcout_an: '400' })), `${fixe} Ici, le moins cher a monté récemment. 9 mois = depuis le premier achat.`);
+    // Bleu passe de 95 à 100 €, Vert reste à 90 € (prix moyen 90 €) : c'est Bleu qui a bougé, pas le moins cher → phrase neutre.
+    assert.equal(phraseCalcul(ligneCalcul({ prix_moyen: '97.5', prix_moyen_moins_cher: '90', montant_periode_moins_cher_moyen: '9000', ecart_unitaire_moyen: '7.5',
+      surcout_periode_moyen: '1125', surcout_an_moyen: '1500' })), `${fixe} ${PHRASE_PRIX_ONT_BOUGE} 9 mois = depuis le premier achat.`);
+    // Deux moins chers différents (Vert au dernier prix, Rouge au prix moyen) → phrase neutre.
+    assert.equal(phraseCalcul(ligneCalcul({ article_moins_cher_moyen_id: ROUGE })), `${fixe} ${PHRASE_PRIX_ONT_BOUGE} 9 mois = depuis le premier achat.`);
     assert.equal(phraseCalcul(ligneCalcul({ mois_couverts: '24' })), `${fixe} Ici, le moins cher a baissé récemment. 24 mois = la période de l’espace.`);
     assert.equal(phraseCalcul(ligneCalcul({ surcout_an_moyen: null, ecart_unitaire_moyen: null })), `${fixe} 9 mois = depuis le premier achat.`, 'un montant manque : pas de comparaison');
+  });
+
+  test('CS-9i garde-fou des copies vers le serveur : tous les imports sont vus (plusieurs lignes, export … from, import()) ; calcul-surcout.js n’importe que ses deux voisins', () => {
+    const texte = "import {\n  a,\n  b,\n} from './ecarts.js';\nimport './effet.js';\nexport { c } from \"../os/ui.js\";\nconst x = await import('./tard.js');\nconst y = import(nom);\nconst z = 'from \\'./pas-un-import.js\\'';\n";
+    assert.deepEqual(importsDuFichier(texte), ['../os/ui.js', './ecarts.js', './effet.js', './tard.js', '?']);
+    const lire = (n) => readFileSync(new URL(`../js/modules/achatscommun/${n}`, import.meta.url), 'utf8');
+    assert.deepEqual(importsDuFichier(lire('calcul-surcout.js')), ['./ecarts.js', './formats-prix.js']);
+    assert.deepEqual([importsDuFichier(lire('formats-prix.js')), importsDuFichier(lire('ecarts.js'))], [[], []]);
+    assert.match(SCRIPT_PREPARER, /importsDuFichier\(texte\)\.some/);
+  });
+
+  test('CS-9h quantité : 3 décimales au plus, et sous 0,001 des chiffres significatifs (jamais « 0 » pour le coefficient 3 000)', () => {
+    assert.deepEqual([quantiteCalcul(150), quantiteCalcul(0.3333333), quantiteCalcul(0.000333333), quantiteCalcul(0.0000123456), quantiteCalcul(0)],
+      ['150', '0,333', '0,000333', '0,0000123', '0']);
+    const vis = etapesCalculSurcout(ligneCalcul({ quantite_periode: '0.000333', unite: 'u' }));
+    assert.match(vis.blocs[0].etapes[1], /^0,000333 unités sur 9 mois/);
   });
 
   test('CS-9f null sans les colonnes de 047 (pas de ⓘ)', () => {

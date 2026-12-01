@@ -160,7 +160,9 @@ select s.article_fournisseur_id, s.article_reference_id, s.fournisseur_id, s.fou
        s.ecart_unitaire, sum(s.surcout_ligne) as surcout_periode, s.surcout_an,
        s.prix_moyen, s.article_moins_cher_moyen_id, s.fournisseur_moins_cher_moyen, s.montant_periode_moins_cher_moyen, s.quantite_periode_moins_cher_moyen,
        s.prix_moyen_moins_cher, s.ecart_unitaire_moyen, sum(s.surcout_ligne_moyen) as surcout_periode_moyen,
-       round(sum(s.surcout_ligne_moyen) * 12 / s.mois_couverts, 2) as surcout_an_moyen
+       round(sum(s.surcout_ligne_moyen) * 12 / s.mois_couverts, 2) as surcout_an_moyen,
+       -- L'unité des quantités du calcul (l'unité de référence quand le prix est ramené : « 0,333333 kg »), pour que l'écran et l'assistant disent la bonne.
+       min(s.unite) as unite
   from public.v_hausses_surcout_lignes s
  group by s.article_fournisseur_id, s.article_reference_id, s.fournisseur_id, s.fournisseur, s.quantite_periode, s.periode_mois, s.mois_couverts,
           s.article_moins_cher_id, s.fournisseur_moins_cher, s.prix_dernier, s.date_dernier, s.prix_moins_cher, s.date_moins_cher,

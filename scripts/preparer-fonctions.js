@@ -150,11 +150,22 @@ console.log('functions/partage/achats-logique.js, achats-controles.js, achats-de
 // que l'écran : js/modules/achatscommun/calcul-surcout.js et ses deux seules dépendances, copiés à plat dans functions/partage/ (imports réécrits). Jamais lettres.js
 // (l'assistant nomme les fournisseurs). PAS vers la plateforme clients (functions/src/base/ n'y existe pas : pas de Cloud SQL).
 const dossierCommun = join(racine, 'js', 'modules', 'achatscommun');
+// Les modules qu'un fichier importe : `import … from '…'` sur une ou plusieurs lignes, `import '…'`, `export … from '…'` et `import('…')` (« ? » quand le chemin
+// n'est pas un texte fixe). Écrite ici (ce script ne dépend de rien) ; testée par CS-9i (tests/achatscommun-calcul-surcout.test.js), qui lit cette fonction ici.
+function importsDuFichier(texte) {
+  const motifs = [/^\s*import\s+[^;]*?\sfrom\s*['"]([^'"]+)['"]/gm, /^\s*import\s*['"]([^'"]+)['"]/gm, /^\s*export\s+[^;]*?\sfrom\s*['"]([^'"]+)['"]/gm,
+    /\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g];
+  const vus = new Set();
+  for (const motif of motifs) for (const m of String(texte).matchAll(motif)) vus.add(m[1]);
+  if (/\bimport\s*\(\s*[^'"`\s]/.test(String(texte))) vus.add('?');
+  return [...vus].sort();
+}
 const COPIES_COMMUN = [['calcul-surcout.js', 'achats-calcul-surcout.js'], ['formats-prix.js', 'achats-formats-prix.js'], ['ecarts.js', 'achats-ecarts.js']];
 for (const [source, copie] of COPIES_COMMUN) {
   const texte = readFileSync(join(dossierCommun, source), 'utf8');
-  const permis = source === 'calcul-surcout.js' ? /^import .*from '(?!\.\/(formats-prix|ecarts)\.js')/m : /^import /m;
-  if (permis.test(texte)) throw new Error(`js/modules/achatscommun/${source} : import inattendu (calcul-surcout.js n'importe que formats-prix.js et ecarts.js ; ces deux-là n'importent rien)`);
+  // Tous les imports (une ou plusieurs lignes, export … from, import()) : calcul-surcout.js n'importe que ses deux voisins, les deux autres rien.
+  const permis = source === 'calcul-surcout.js' ? ['./ecarts.js', './formats-prix.js'] : [];
+  if (importsDuFichier(texte).some((chemin) => !permis.includes(chemin))) throw new Error(`js/modules/achatscommun/${source} : import inattendu (calcul-surcout.js n'importe que formats-prix.js et ecarts.js ; ces deux-là n'importent rien)`);
   writeFileSync(join(destination, copie), texte.replaceAll("from './formats-prix.js'", "from './achats-formats-prix.js'").replaceAll("from './ecarts.js'", "from './achats-ecarts.js'"));
 }
 console.log('functions/partage/achats-calcul-surcout.js, achats-formats-prix.js et achats-ecarts.js mis à jour (copies de js/modules/achatscommun/, imports réécrits)');

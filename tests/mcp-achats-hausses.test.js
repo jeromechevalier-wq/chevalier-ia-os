@@ -112,13 +112,13 @@ describe('043 : les hausses de prix par l’assistant', () => {
     nb_achats_periode: 3, periode_mois: 24, mois_couverts: '9', article_moins_cher_id: A2, fournisseur_moins_cher: 'Vert', prix_dernier: '100', date_dernier: '2026-11-20',
     prix_moins_cher: '90', date_moins_cher: '2026-11-10', ecart_unitaire: '10', surcout_periode: '1500', surcout_an: '2000', prix_moyen: '100', article_moins_cher_moyen_id: A2,
     fournisseur_moins_cher_moyen: 'Vert', montant_periode_moins_cher_moyen: '9400', quantite_periode_moins_cher_moyen: '100', prix_moyen_moins_cher: '94', ecart_unitaire_moyen: '6',
-    surcout_periode_moyen: '900', surcout_an_moyen: '1200', ...x });
-  function avecCalcul(calculs, hausse = {}) {
+    surcout_periode_moyen: '900', surcout_an_moyen: '1200', unite: 'u', ...x });
+  function avecCalcul(calculs, hausse = {}, { uniteArticle = 'u', panne = null } = {}) {
     const d = donneesDeBase();
     d.v_hausses_etat = [ligne(A1, hausse)];
-    d.articles_fournisseur = [{ id: A1, designation: 'Bloc béton 20', reference: 'B20', unite: 'u', fournisseur_id: FO1 }];
+    d.articles_fournisseur = [{ id: A1, designation: 'Bloc béton 20', reference: 'B20', unite: uniteArticle, fournisseur_id: FO1 }];
     d.v_hausses_calcul_surcout = calculs;
-    return fausseBase({ donnees: d, colonnesEnPlus: { v_hausses_etat: [...COLONNES_HAUSSES, 'en_hausse'], articles_fournisseur: ['id', 'designation', 'reference', 'unite', 'fournisseur_id'],
+    return fausseBase({ donnees: d, panne, colonnesEnPlus: { v_hausses_etat: [...COLONNES_HAUSSES, 'en_hausse'], articles_fournisseur: ['id', 'designation', 'reference', 'unite', 'fournisseur_id'],
       v_hausses_calcul_surcout: [...COLONNES_CALCUL_SURCOUT] } });
   }
   // Intl (fr-FR) sépare les milliers par une espace fine insécable : « 1 500 € » s'écrit ici 1<MI>500<NB>€.
@@ -135,7 +135,7 @@ describe('043 : les hausses de prix par l’assistant', () => {
     assert.deepEqual(h.calculSurcout.blocs, [
       { titre: fr('Au dernier prix : ≈ 2_000 €'), etapes: [
         fr('Écart : 100 € (dernier prix chez Bleu) − 90 € (dernier prix chez Vert) = 10 € par unité'),
-        fr('150 unités achetées en 9 mois × 10 € = 1_500 €'),
+        fr('150 unités sur 9 mois × 10 € = 1_500 €'),
         fr('Ramené à un an : 1_500 € × 12 ÷ 9 = 2_000 €')] },
       { titre: fr('Au prix moyen sur 9 mois : ≈ 1_200 €'), etapes: [
         fr('Prix moyen = total payé ÷ quantité. Bleu : 15_000 € ÷ 150 = 100 €. Vert : 9_400 € ÷ 100 = 94 €'),
@@ -150,9 +150,13 @@ describe('043 : les hausses de prix par l’assistant', () => {
     assert.deepEqual([v.surcoutAnMoyen, v.ecartUnitaire, v.raisonSurcoutAn, Object.hasOwn(v, 'raisonSurcoutAnMoyen')], [1200, null, '0 € (au prix du moins cher)', false]);
     assert.deepEqual(v.calculSurcout.blocs.map((b) => [b.titre, b.etapes.length]), [['Au dernier prix : 0 € (au prix du moins cher)', 1], [fr('Au prix moyen sur 9 mois : ≈ 1_200 €'), 3]]);
     // Le moins cher (absent de la vue, qui ne garde que les articles plus chers) : « 0 € (le moins cher) » pour les deux, pas d'étapes.
-    const { s: s3 } = service({ base: avecCalcul([], { article_reference_id: id(900) }) });
+    const { s: s3 } = service({ base: avecCalcul([], { article_reference_id: id(900), coefficient: 1 }) });
     const x = (await lister_hausses_achat.executer(contexte(s3, {}))).hausses[0];
     assert.deepEqual([x.surcoutAnMoyen, x.raisonSurcoutAn, x.raisonSurcoutAnMoyen, Object.hasOwn(x, 'calculSurcout')], [null, '0 € (le moins cher)', '0 € (le moins cher)', false]);
+    // Rapproché mais sans coefficient (lien pas encore utilisable) : rien en plus, comme hors groupe.
+    const { s: s5 } = service({ base: avecCalcul([], { article_reference_id: id(900), coefficient: null }) });
+    const z = (await lister_hausses_achat.executer(contexte(s5, {}))).hausses[0];
+    assert.equal(Object.hasOwn(z, 'raisonSurcoutAn') || Object.hasOwn(z, 'raisonSurcoutAnMoyen'), false);
     // Hors groupe (pas rapproché) : rien à comparer, rien en plus (comme aujourd'hui).
     const { s: s4 } = service({ base: avecCalcul([]) });
     const y = (await lister_hausses_achat.executer(contexte(s4, {}))).hausses[0];
@@ -160,6 +164,29 @@ describe('043 : les hausses de prix par l’assistant', () => {
     assert.match(lister_hausses_achat.description, /surcoutAnMoyen/);
     assert.match(lister_hausses_achat.description, /dernier prix d'abord/);
     assert.match(lister_hausses_achat.description, /TELLES QUELLES/);
+  });
+
+  test('CS-12c l’unité des étapes est l’unité de référence lue dans la base (coefficient ≠ 1), pas celle de l’article sur la facture', async () => {
+    // Article acheté en sacs de 25 kg (coefficient 25) : la base ramène tout au kg ; les étapes parlent en kg, jamais en sacs ni en « unités ».
+    const kg = calculBleu({ unite: 'kg', quantite_periode: '3750', montant_periode: '15000', prix_dernier: '4', prix_moins_cher: '3.6', ecart_unitaire: '0.4',
+      surcout_periode: '1500', surcout_an: '2000', prix_moyen: '4', montant_periode_moins_cher_moyen: '9400', quantite_periode_moins_cher_moyen: '2500', prix_moyen_moins_cher: '3.76',
+      ecart_unitaire_moyen: '0.24', surcout_periode_moyen: '900', surcout_an_moyen: '1200' });
+    const { s } = service({ base: avecCalcul([kg], { article_reference_id: id(900), coefficient: 25 }, { uniteArticle: 'sac' }) });
+    const h = (await lister_hausses_achat.executer(contexte(s, {}))).hausses[0];
+    assert.equal(h.unite, 'sac', 'l’article garde son unité de facture');
+    assert.equal(h.calculSurcout.blocs[0].etapes[0], fr('Écart : 4 € (dernier prix chez Bleu) − 3,60 € (dernier prix chez Vert) = 0,40 € par kg'));
+    assert.equal(h.calculSurcout.blocs[0].etapes[1], fr('3_750 kg sur 9 mois × 0,40 € = 1_500 €'));
+    assert.doesNotMatch(JSON.stringify(h.calculSurcout), /sac|unité/);
+  });
+
+  test('CS-12d la vue du calcul en panne (erreur ou délai) : la réponse d’aujourd’hui, plus « pas disponible pour l’instant » au prix moyen', async () => {
+    const panne = (sql) => { if (sql.includes('v_hausses_calcul_surcout')) throw Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }); return null; };
+    const { s } = service({ base: avecCalcul([calculBleu()], { article_reference_id: id(900), coefficient: 1 }, { panne }) });
+    const r = await lister_hausses_achat.executer(contexte(s, {}));
+    assert.equal(r.hausses.length, 1);
+    const h = r.hausses[0];
+    assert.deepEqual([h.articleFournisseurId, h.prixDernier, h.raisonSurcoutAnMoyen], [A1, 26, 'pas disponible pour l’instant']);
+    for (const cle of ['surcoutAnMoyen', 'calculSurcout', 'raisonSurcoutAn']) assert.equal(Object.hasOwn(h, cle), false, cle);
   });
 
   test('CS-12b base sans 047 : la réponse d’aujourd’hui, sans erreur et sans lire la vue', async () => {

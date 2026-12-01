@@ -27,13 +27,16 @@ export const RAISONS_SURCOUT = Object.freeze({
   C4: Object.freeze({ code: 'C4', texte: 'pas assez de données pour le calculer (quantités manquantes)', explication: 'Les quantités achetées manquent : le prix moyen ne peut pas être calculé.' }),
   C5: Object.freeze({ code: 'C5', texte: 'pas disponible pour l’instant', explication: 'Le calcul au prix moyen n’est pas encore installé dans la base.' }),
 });
+/** La phrase grise : la partie fixe, et la phrase neutre quand on ne peut pas dire que le moins cher a baissé ou monté (texte proposé, à confirmer par Jérôme). */
+export const PHRASE_CALCUL_FIXE = 'Le dernier prix suit la situation d’aujourd’hui ; le prix moyen ne bouge pas à chaque facture.';
+export const PHRASE_PRIX_ONT_BOUGE = 'Les prix ont bougé pendant la période.';
 /** Le titre de la bulle « ⓘ voir le calcul ». */
 export const TITRE_CALCUL_SURCOUT = 'Comment on arrive à ces deux montants';
 /** Les colonnes lues dans v_hausses_calcul_surcout (047) : nommées, jamais « * ». */
 export const COLONNES_CALCUL_SURCOUT = Object.freeze(['article_fournisseur_id', 'article_reference_id', 'fournisseur_id', 'fournisseur', 'quantite_periode', 'montant_periode',
   'nb_achats_periode', 'periode_mois', 'mois_couverts', 'article_moins_cher_id', 'fournisseur_moins_cher', 'prix_dernier', 'date_dernier', 'prix_moins_cher', 'date_moins_cher',
   'ecart_unitaire', 'surcout_periode', 'surcout_an', 'prix_moyen', 'article_moins_cher_moyen_id', 'fournisseur_moins_cher_moyen', 'montant_periode_moins_cher_moyen',
-  'quantite_periode_moins_cher_moyen', 'prix_moyen_moins_cher', 'ecart_unitaire_moyen', 'surcout_periode_moyen', 'surcout_an_moyen']);
+  'quantite_periode_moins_cher_moyen', 'prix_moyen_moins_cher', 'ecart_unitaire_moyen', 'surcout_periode_moyen', 'surcout_an_moyen', 'unite']);
 /** Les colonnes lues dans v_hausses_surcout_lignes (047), au clic sur « Voir les achats » seulement. */
 export const COLONNES_DETAIL_SURCOUT = Object.freeze(['article_fournisseur_id', 'article_reference_id', 'fournisseur_id', 'fournisseur', 'ligne_id', 'facture_id', 'numero',
   'date_prix', 'quantite', 'montant_ht', 'unite', 'ecart_unitaire', 'surcout_ligne', 'ecart_unitaire_moyen', 'surcout_ligne_moyen', 'article_moins_cher_id',
@@ -48,8 +51,9 @@ const MOIS = format(0, 2);
 const decimales = (n) => (Number.isInteger(n) ? 0 : Math.abs(n * 100 - Math.round(n * 100)) < 1e-6 ? 2 : 4);
 /** « 1 500 € », « 33,34 € », « 33,3333 € ». */
 export const eurosCalcul = (n) => `${FORMATS[decimales(n)].format(n)}${NBSP}€`;
-/** « 150 », « 0,333 » (3 décimales au plus). */
-export const quantiteCalcul = (n) => QUANTITE.format(n);
+const QUANTITE_PETITE = new Intl.NumberFormat('fr-FR', { maximumSignificantDigits: 3 });
+/** « 150 », « 0,333 » (3 décimales au plus) ; sous 0,001, 3 chiffres significatifs (« 0,000333 », jamais « 0 »). */
+export const quantiteCalcul = (n) => (n !== 0 && Math.abs(n) < 0.001 ? QUANTITE_PETITE.format(n) : QUANTITE.format(n));
 /** Mois exacts pour les étapes : « 9 », « 6,47 ». */
 export const moisExacts = (n) => MOIS.format(n);
 /** Mois pour une puce ou un titre de bloc : au mois entier, avec « ≈ » s'ils ne sont pas entiers (« 9 mois », « ≈ 6 mois » pour 6,47). */
@@ -59,7 +63,7 @@ const UNITES = { m2: 'm²', m3: 'm³', u: '' };
 function unites(unite) {
   const u = String(unite ?? '').trim();
   const montree = Object.hasOwn(UNITES, u) ? UNITES[u] : u;
-  return montree ? { pluriel: montree, singulier: montree, achetees: 'achetés' } : { pluriel: 'unités', singulier: 'unité', achetees: 'achetées' };
+  return montree ? { pluriel: montree, singulier: montree } : { pluriel: 'unités', singulier: 'unité' };
 }
 /** Un montant exact, suivi de « (≈ X €) » seulement s'il diffère de son arrondi. */
 const exactEtArrondi = (exact) => { const a = arrondiSurcout(exact); return a === exact ? eurosCalcul(exact) : `${eurosCalcul(exact)} (≈${NBSP}${eurosCalcul(a)})`; };
@@ -77,6 +81,8 @@ export function lireCalcul(c) {
     prixMoyen: n('prix_moyen'), moinsCherMoyenId: c.article_moins_cher_moyen_id ?? null, fournisseurMoinsCherMoyen: c.fournisseur_moins_cher_moyen ?? '',
     montantMoinsCherMoyen: n('montant_periode_moins_cher_moyen'), quantiteMoinsCherMoyen: n('quantite_periode_moins_cher_moyen'), prixMoyenMoinsCher: n('prix_moyen_moins_cher'),
     ecartMoyen: n('ecart_unitaire_moyen'), surcoutPeriodeMoyen: n('surcout_periode_moyen'), surcoutAnMoyen: n('surcout_an_moyen'),
+    // L'unité des quantités du calcul (unité de référence quand le prix est ramené), lue dans la base (relecture Fable de la PR 889).
+    unite: c.unite ?? null,
   };
 }
 
@@ -132,7 +138,7 @@ function titreBloc(cle, c, montant, raison) {
  * Les étapes de la bulle « ⓘ voir le calcul » d'un article (dessin validé du 01/12, diapo 2) : { titre, blocs, phrase, raisons }. `blocs` : toujours DEUX
  * ({ cle: 'dernier' | 'moyen', titre, etapes, raison }), le dernier prix d'abord ; un montant absent garde son bloc (son titre dit la raison, une seule ligne
  * courte au lieu des 3 étapes). Noms : `nomCarte` (l'article de la carte), `nomMoinsCher` (le moins cher au dernier prix), `nomMoinsCherMoyen` (au prix moyen) ;
- * sans nom donné, le fournisseur lu dans la base. `unite` : l'unité des quantités (« unités » si inconnue). null sans la ligne de la base (pas de ⓘ).
+ * sans nom donné, le fournisseur lu dans la base. `unite` : l'unité des quantités ; par défaut celle de la base (colonne unite de 047), « unités » si inconnue. null sans la ligne de la base (pas de ⓘ).
  */
 export function etapesCalculSurcout(calcul, { nomCarte, nomMoinsCher, nomMoinsCherMoyen, unite } = {}) {
   const c = calcul && 'surcoutAnMoyen' in calcul ? calcul : lireCalcul(calcul);
@@ -142,7 +148,7 @@ export function etapesCalculSurcout(calcul, { nomCarte, nomMoinsCher, nomMoinsCh
   const carte = nomCarte || c.fournisseur || 'cet article';
   const moinsCher = nomMoinsCher || c.fournisseurMoinsCher || 'le moins cher';
   const moinsCherMoyen = nomMoinsCherMoyen || c.fournisseurMoinsCherMoyen || 'le moins cher';
-  const u = unites(unite);
+  const u = unites(unite ?? c.unite);
   const q = `${quantiteCalcul(c.quantite ?? 0)} ${u.pluriel}`;
   const mois = c.mois !== null ? moisExacts(c.mois) : '';
   const blocs = [];
@@ -154,7 +160,7 @@ export function etapesCalculSurcout(calcul, { nomCarte, nomMoinsCher, nomMoinsCh
       cle: 'dernier', titre: titreBloc('dernier', c, m.dernier, null), raison: null,
       etapes: [
         `Écart : ${eurosCalcul(c.prixDernier)} (dernier prix chez ${carte}) ${MOINS} ${eurosCalcul(c.prixMoinsCher)} (dernier prix chez ${moinsCher}) = ${eurosCalcul(c.ecart)} par ${u.singulier}`,
-        `${q} ${u.achetees} en ${mois} mois × ${eurosCalcul(c.ecart)} = ${eurosCalcul(c.surcoutPeriode)}`,
+        `${q} sur ${mois} mois × ${eurosCalcul(c.ecart)} = ${eurosCalcul(c.surcoutPeriode)}`,
         `Ramené à un an : ${eurosCalcul(c.surcoutPeriode)} × 12 ÷ ${mois} = ${exactEtArrondi(c.surcoutAn)}`,
       ],
     });
@@ -177,16 +183,21 @@ export function etapesCalculSurcout(calcul, { nomCarte, nomMoinsCher, nomMoinsCh
 }
 
 /**
- * La phrase grise de la bulle (Q11 : SEULEMENT dans la bulle, jamais affichée en permanence) : la phrase fixe, puis « Ici, le moins cher a baissé récemment. »
- * quand (a) > (b) ou « a monté » quand (a) < (b) (rien s'ils sont égaux ou si un montant manque), puis la période : « 9 mois = depuis le premier achat. » ou
- * « 24 mois = la période de l'espace. ».
+ * La phrase grise de la bulle (Q11 : SEULEMENT dans la bulle, jamais affichée en permanence) : la phrase fixe ; puis, quand les deux montants sont là,
+ * « Ici, le moins cher a baissé récemment. » (ou « a monté ») SEULEMENT si le moins cher est le même article aux deux calculs et que son dernier prix est
+ * sous (ou au-dessus de) son prix moyen, sinon PHRASE_PRIX_ONT_BOUGE ; puis la période : « 9 mois = depuis le premier achat. » ou « 24 mois = la période de
+ * l'espace. ». Un montant manque : pas de comparaison.
  */
 export function phraseCalcul(calcul, montants = montantsSurcout(calcul)) {
   const c = calcul && 'surcoutAnMoyen' in calcul ? calcul : lireCalcul(calcul);
-  const morceaux = ['Le dernier prix suit la situation d’aujourd’hui ; le prix moyen ne bouge pas à chaque facture.'];
+  const morceaux = [PHRASE_CALCUL_FIXE];
   if (montants?.dernier && montants?.moyen) {
-    if (montants.dernier.exact > montants.moyen.exact) morceaux.push('Ici, le moins cher a baissé récemment.');
-    else if (montants.dernier.exact < montants.moyen.exact) morceaux.push('Ici, le moins cher a monté récemment.');
+    // « Le moins cher a baissé / monté » seulement si c'est le MÊME article des deux côtés et que son dernier prix est sous / au-dessus de son prix moyen ;
+    // sinon (deux moins chers différents, ou c'est l'article lui-même qui a bougé) la phrase neutre (relecture Fable de la PR 889).
+    const meme = c && c.moinsCherId && c.moinsCherId === c.moinsCherMoyenId && c.prixMoinsCher !== null && c.prixMoyenMoinsCher !== null;
+    if (meme && c.prixMoinsCher < c.prixMoyenMoinsCher) morceaux.push('Ici, le moins cher a baissé récemment.');
+    else if (meme && c.prixMoinsCher > c.prixMoyenMoinsCher) morceaux.push('Ici, le moins cher a monté récemment.');
+    else morceaux.push(PHRASE_PRIX_ONT_BOUGE);
   }
   if (c && c.mois !== null) {
     morceaux.push(c.periode !== null && c.mois >= c.periode ? `${moisExacts(c.mois)} mois = la période de l’espace.` : `${moisExacts(c.mois)} mois = depuis le premier achat.`);
