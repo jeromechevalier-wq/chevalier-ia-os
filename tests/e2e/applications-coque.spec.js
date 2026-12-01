@@ -71,6 +71,7 @@ test('1 un bâtiment = une application : le besoin « Factures » (cible : la li
 test('1 un besoin qui vise une vue précise, ou un module sans application, arrive où il le demande (rien n’est détourné)', async ({ page }) => {
   await semerMaison({ besoins: [{ ...FACTURES, cible: '#/achatsfactures/tableau' }, { nom: 'Chantiers', phrase: 'Suivre mes chantiers', batiment: 'grue', cible: '#/achatschantiers/liste' }] });
   await poserBaseVide(page);
+  await page.addInitScript(() => { window.__pileFactures = true; }); // vue « tableau » débranchée le 02/12/2026 : crochet de test (émulateurs seulement) pour joindre l'appli gardée ; ce test vérifie seulement que la cible n'est pas détournée
   await ouvrir(page, CHARLES, '');
   await page.locator('[data-role="batiment"][data-cible="#/achatsfactures/tableau"]').focus();
   await page.keyboard.press('Enter');

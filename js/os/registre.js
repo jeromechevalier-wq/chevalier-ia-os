@@ -477,6 +477,14 @@ export function versionsDesModules() {
 }
 
 /**
+ * « Tableau de bord des factures » et « Réglages des factures » (vues achatsfactures/tableau et achatsfactures/reglages de l'appli Factures) : DÉBRANCHÉES le 02/12/2026
+ * (décision de Jérôme, réponses Q62 et Q63). Le code des deux écrans reste en sommeil (js/modules/achatsfactures/appli.js). Interrupteur unique : à false, les deux entrées
+ * « (à décider) » quittent le menu (rubrique Références du bloc Achats) et leurs adresses ouvrent la liste des factures (js/modules/achatsfactures/index.js).
+ * Pour rebrancher : remettre `true` ici (entrées et routes reviennent d'elles-mêmes), puis réécrire les tests « 1 » à « 3 » de tests/e2e/achatsfactures-pile.spec.js.
+ */
+export const VUES_APPLI_FACTURES_BRANCHEES = false;
+
+/**
  * Groupes du menu : plusieurs modules techniques montrés comme UN seul bloc dans le menu et dans les Réglages.
  *  id / nom / libelleMenu / iconeMenu : le bloc (« CRM ») ; modules : modules techniques réunis, dans l'ordre de démarrage ;
  *  ordreMenu : routes des entrées du menu, dans l'ordre voulu (elles viennent des écrans des deux modules) ;
@@ -532,10 +540,12 @@ export const GROUPES_MENU = geler([
         { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers' },
         { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Tous les articles', icone: 'tag', prefixe: 'achatsarticles' },
         { module: 'achatsfactures', chemin: 'achatsfactures/liste', libelle: 'Toutes les factures', icone: 'file-text', prefixe: 'achatsfactures' },
-        // Q1 de la PR 885 (tranché par Jérôme le 01/12/2026) : les deux vues de l'appli Factures, accessibles avant par l'en-tête de la pile (débranchée), sont au menu
-        // avec la mention « (à décider) » tant que Jérôme n'a pas choisi leur sort. `secondaire` : cachées dans le menu replié sur ordinateur (même mécanisme que Relances et Statistiques).
-        { module: 'achatsfactures', chemin: 'achatsfactures/tableau', libelle: 'Tableau de bord des factures (à décider)', icone: 'chart-column', secondaire: true },
-        { module: 'achatsfactures', chemin: 'achatsfactures/reglages', libelle: 'Réglages des factures (à décider)', icone: 'settings', secondaire: true },
+        // Q1 de la PR 885 (01/12/2026) : les deux vues de l'appli Factures étaient au menu avec la mention « (à décider) ». DÉBRANCHÉES le 02/12/2026 (Q62 et Q63 de Jérôme) :
+        // elles ne reviennent que si VUES_APPLI_FACTURES_BRANCHEES (plus haut) repasse à true. `secondaire` : cachées dans le menu replié sur ordinateur.
+        ...(VUES_APPLI_FACTURES_BRANCHEES ? [
+          { module: 'achatsfactures', chemin: 'achatsfactures/tableau', libelle: 'Tableau de bord des factures (à décider)', icone: 'chart-column', secondaire: true },
+          { module: 'achatsfactures', chemin: 'achatsfactures/reglages', libelle: 'Réglages des factures (à décider)', icone: 'settings', secondaire: true },
+        ] : []),
       ] },
       { titre: 'Pilotage', entrees: [
         { module: 'tableauachats', chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats' },

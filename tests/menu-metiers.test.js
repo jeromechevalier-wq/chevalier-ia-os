@@ -2,7 +2,7 @@
 // Le rendu dans le navigateur (ordinateur et téléphone) : tests/e2e/menu-metiers.spec.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blocsDuMenu, GROUPES_MENU } from '../js/os/registre.js';
+import { blocsDuMenu, GROUPES_MENU, VUES_APPLI_FACTURES_BRANCHEES } from '../js/os/registre.js';
 import { annoncerCompteur, compteurDe, surCompteur, texteCompteur, compteurValide, avecDelai } from '../js/os/badges.js';
 import { criteresDuFiltre, filtreEncorePose as factureFiltrePose, nombreAExaminer, FILTRE_A_EXAMINER } from '../js/modules/achatsfactures/compteur-menu.js';
 import { CRITERES_VIDES } from '../js/modules/achatsfactures/logique.js';
@@ -76,15 +76,15 @@ test('4 « Articles à grouper » : nombre gris des suggestions de l’IA à val
   assert.equal(articlesFiltrePose(appliquerFiltreRapide(c, 'suggere')), false, 'un second clic l’éteint');
 });
 
-test('5 Pilotage : « Tableau de bord des achats » (plus « Tableau de bord 2 ») ; Références : Fournisseurs, Chantiers, Tous les articles, Toutes les factures (sans filtre), puis les deux vues « (à décider) » des factures', () => {
+test('5 Pilotage : « Tableau de bord des achats » (plus « Tableau de bord 2 ») ; Références : Fournisseurs, Chantiers, Tous les articles, Toutes les factures (sans filtre) ; les deux vues « (à décider) » des factures débranchées le 02/12/2026', () => {
   const b = blocsDuMenu(ACHATS)[0];
   assert.deepEqual(b.titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
-  assert.deepEqual(b.sections[2].map((e) => [e.libelle, e.chemin]), [['Fournisseurs', 'achatsfournisseurs/liste'], ['Chantiers', 'achatschantiers/liste'], ['Tous les articles', 'achatsarticles/liste'], ['Toutes les factures', 'achatsfactures/liste'],
-    ['Tableau de bord des factures (à décider)', 'achatsfactures/tableau'], ['Réglages des factures (à décider)', 'achatsfactures/reglages']]); // Q1 de la PR 885 (01/12/2026)
+  assert.deepEqual(b.sections[2].map((e) => [e.libelle, e.chemin]), [['Fournisseurs', 'achatsfournisseurs/liste'], ['Chantiers', 'achatschantiers/liste'], ['Tous les articles', 'achatsarticles/liste'], ['Toutes les factures', 'achatsfactures/liste']]);
   assert.deepEqual(b.sections[3].map((e) => [e.libelle, e.chemin]), [['Tableau de bord des achats', 'tableauachats/tableau']]);
   assert.ok(!toutes().some((e) => /Tableau de bord 2/.test(e.libelle)));
-  // Le tableau de bord des factures (achatsfactures/tableau) n'a qu'une entrée, marquée « (à décider) » (Q1 de la PR 885, 01/12/2026), cachée dans le menu replié.
-  assert.deepEqual(toutes().filter((e) => e.chemin === 'achatsfactures/tableau').map((e) => [e.libelle, e.secondaire]), [['Tableau de bord des factures (à décider)', true]]);
+  // « Tableau de bord des factures (à décider) » et « Réglages des factures (à décider) » : débranchées le 02/12/2026 (Q62 et Q63 de Jérôme), plus aucune entrée du menu.
+  assert.equal(VUES_APPLI_FACTURES_BRANCHEES, false);
+  assert.deepEqual(toutes().filter((e) => /^achatsfactures\/(tableau|reglages)$/.test(e.chemin) || /à décider/.test(e.libelle)), []);
   // Une seule entrée « de référence » par module garde le préfixe (allumée sur tous ses écrans).
   for (const m of ACHATS) assert.equal(toutes().filter((e) => e.prefixe === m).length, 1, m);
 });
