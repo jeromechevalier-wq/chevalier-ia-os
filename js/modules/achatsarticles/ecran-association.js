@@ -96,6 +96,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   let calculsBase = null; // C12 : null (pas lu ou en échec : pas de ⓘ) | Map(id -> ligne de v_hausses_calcul_surcout)
   let lettresGroupe = null; // C12 : Map id -> { lettre, rang } (lettresDuGroupe), connue dès que les prix sont lus
   let cleBoite = '';
+  let cleMontants = '';
   let envoi = false;
   let actif = true;
   let depuis = 0;
@@ -123,8 +124,10 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const infoGroupe = h('button', { type: 'button', class: 'cs-info cs-info-bouton', 'aria-label': TEXTE_VOIR_CALCUL, title: TEXTE_VOIR_CALCUL, 'aria-expanded': 'false', hidden: true,
     dataset: { role: 'voir-calcul-groupe' }, onclick: () => { boiteGroupe.open = !boiteGroupe.open; } }, h('span', { 'aria-hidden': 'true' }, 'i'));
   boiteGroupe.addEventListener('toggle', () => { infoGroupe.setAttribute('aria-expanded', String(boiteGroupe.open)); });
-  const ligneSurcout = h('span', { class: 'bandeau-ligne', dataset: { role: 'surcout-groupe' }, hidden: true }, texteSurcout, ' ', infoGroupe);
-  const blocComparaison = h('p', { class: 'bandeau-comparaison', role: 'status', hidden: true }, ligneEcart, ligneSurcout);
+  // Q54 (décision de Jérôme du 01/12) : les deux montants du groupe dans la bande (voir actualiserBoite) ; la bande devient un <div> (un <p> ne peut contenir la liste).
+  const montantsGroupe = h('div', { dataset: { role: 'surcout-groupe-montants' }, hidden: true });
+  const ligneSurcout = h('span', { class: 'bandeau-ligne', dataset: { role: 'surcout-groupe' }, hidden: true }, texteSurcout, ' ', infoGroupe, montantsGroupe);
+  const blocComparaison = h('div', { class: 'bandeau-comparaison', role: 'status', hidden: true }, ligneEcart, ligneSurcout);
   // C9 (point 3) : UNE phrase au-dessus des boutons dit ce que fera « Enregistrer » (à la place des petites lignes « sera validé » de chaque carte).
   // Relecture Fable : dans le pied de la fenêtre (comme blocRien), sur sa propre ligne : toujours juste au-dessus des boutons, aussi sur téléphone (pied fixe).
   const blocEnregistrement = h('p', { class: 'aide dg-phrase-enregistrer', role: 'status', hidden: true, dataset: { role: 'phrase-enregistrer' }, style: { flexBasis: '100%', margin: '0' } });
@@ -520,33 +523,44 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   }
 
   /**
-   * C12 (PR 2, Q1, Q1 bis, Q6, Q12) : le ⓘ de la bande et la boîte jaune qu'il ouvre. Le ⓘ n'existe que si la vue de calcul a répondu pour au moins un article
-   * de la fenêtre et que la ligne compare la même chose que la base (pas de cas G1 à G4). La boîte est refaite seulement quand ce qu'elle montre change
-   * (sinon le détail déjà ouvert se refermerait à chaque frappe).
+   * C12 (PR 2 ; décision de Jérôme Q54 du 01/12 : bande à deux montants, comme la carte de Prix et hausses) : quand la base compare la même chose que la fenêtre
+   * (pas de cas G1 à G5) et que la vue de calcul (047) a répondu, la bande montre tout de suite « Surcoût du groupe sur un an au même volume : » et les deux puces
+   * (arrondies comme la carte : ≈, arrondiSurcout ; le détail par lettre entre parenthèses), suivies du ⓘ. Le ⓘ (fermé au départ) n'ouvre que le détail sous la
+   * bande : « B est le moins cher : 0 € », les blocs par article, la phrase grise et « Voir les achats → ». Sans 047 : la ligne d'avant (« ≈ 2 800 € »). Lettres
+   * pas encore connues (prix illisibles) : les montants sans le détail par lettre, et pas de ⓘ (relecture Fable de la PR 892). La bande et le détail sont refaits
+   * seulement quand ce qu'ils montrent change (sinon le détail déjà ouvert se refermerait à chaque frappe ; le nom tapé n'y entre pas).
    */
   function actualiserBoite(c) {
     const { lignes: liste, horsDernier, horsMoyen } = calculsDuGroupe(calculsBase, photo.map((x) => x.article.id));
     const raisonBande = c.surcout?.raison ?? null;
-    // Relecture Fable de la PR 892 : pas de ⓘ tant que les lettres ne sont pas connues (prix illisibles) : la boîte écrirait « ( 2 000 € + 840 €) ».
-    const visible = !!c.surcout && liste.length > 0 && (raisonBande === null || raisonBande === 'G5') && lettresGroupe instanceof Map;
+    const lettresOk = lettresGroupe instanceof Map;
+    const lettres = lettresOk ? lettresGroupe : new Map();
+    const deux = !!c.surcout && raisonBande === null && liste.length > 0;
+    const visible = !!c.surcout && liste.length > 0 && (raisonBande === null || raisonBande === 'G5') && lettresOk;
+    texteSurcout.hidden = deux;
+    montantsGroupe.hidden = !deux;
+    const r = liste.length > 0 ? resumeGroupe(liste, horsDernier, horsMoyen, lettres) : null;
+    const cleBande = deux ? JSON.stringify([r.montants, r.raisons, lettresOk ? r.suites : null, visible]) : '';
+    if (cleBande !== cleMontants) {
+      cleMontants = cleBande;
+      montantsGroupe.replaceChildren(...(deux ? [lignesDeuxMontants({ titre: TITRE_DEUX_MONTANTS_GROUPE, montants: r.montants, mois: r.g.mois, raisons: r.raisons,
+        suites: lettresOk ? r.suites : {}, info: visible ? infoGroupe : null })] : []));
+    }
+    // Hors bande à deux montants (G5 : « 0 € »), le ⓘ reste au bout de la ligne de texte.
+    if (!deux && infoGroupe.parentNode !== ligneSurcout) ligneSurcout.append(infoGroupe);
     infoGroupe.hidden = !visible;
     if (!visible) { boiteGroupe.open = false; boiteGroupe.hidden = true; cleBoite = ''; return; }
     boiteGroupe.hidden = false;
-    const lettres = lettresGroupe;
-    // Le nom du groupe n'entre pas dans la clé (relecture Fable de la PR 892) : taper le nom ne referme pas le détail ouvert ; le titre du détail garde le nom de
-    // l'ouverture de la boîte.
-    const cle = JSON.stringify([liste.map((x) => x.article_fournisseur_id), [...lettres].map(([id, l]) => `${id}:${l.lettre}`), c.surcout?.raison ?? null]);
+    const cle = JSON.stringify([liste.map((x) => x.article_fournisseur_id), [...lettres].map(([id, l]) => `${id}:${l.lettre}`), raisonBande]);
     if (cle === cleBoite) return;
     cleBoite = cle;
-    boiteGroupe.replaceChildren(boiteGroupe.firstChild, contenuBoite(liste, horsDernier, horsMoyen, lettres));
+    boiteGroupe.replaceChildren(boiteGroupe.firstChild, contenuBoite(liste, horsDernier, horsMoyen, lettres, r));
   }
-  function contenuBoite(liste, horsDernier, horsMoyen, lettres) {
+  /** Les deux montants du groupe : { g (etapesCalculSurcoutGroupe), montants, raisons, suites } ; euros arrondis comme la carte, détail par lettre exact. */
+  function resumeGroupe(liste, horsDernier, horsMoyen, lettres) {
     const g = etapesCalculSurcoutGroupe(liste, { lettres });
     const dansFenetre = new Set(photo.map((x) => x.article.id));
     const lettreDe = (id) => lettres.get(id)?.lettre ?? '';
-    // Une ligne par article de la fenêtre (G6 : son moins cher est hors du groupe) ; jamais de ligne pour un article hors de la fenêtre.
-    const lignesBloc = (b, hors) => (b?.lignes ?? []).filter((l) => dansFenetre.has(l.id))
-      .map((l) => (hors.has(l.id) ? { ...l, texte: `${lettreDe(l.id)} : ${RAISONS_GROUPE.G6.texte}` } : l));
     const montant = (b) => (b && b.total !== null ? { exact: b.total, arrondi: b.arrondi } : null);
     // « sans … pas assez de données » : seulement les vraies données manquantes (C4 de etapesCalculSurcoutGroupe, G6 : moins cher hors du groupe). Un article au
     // prix du moins cher (C2, C3b) compte 0 € (relecture Fable de la PR 892).
@@ -557,7 +571,21 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       const sans = sansDe(b, hors);
       return `(${termes.join(' + ')}${sans.length ? ` ; sans ${sans.join(', ')} : pas assez de données` : ''})`;
     };
+    // Aucun montant : « pas assez de données » s'il manque des données, sinon « 0 € » (tous au prix du moins cher).
     const raisonVide = (b, hors) => (b && b.total === null ? (sansDe(b, hors).length ? { code: 'G4', texte: RAISONS_GROUPE.G4.court } : { code: 'G5', texte: RAISONS_GROUPE.G5.court }) : null);
+    return {
+      g, montants: { dernier: montant(g.dernier), moyen: montant(g.moyen) },
+      raisons: { dernier: raisonVide(g.dernier, horsDernier), moyen: raisonVide(g.moyen, horsMoyen) },
+      suites: { dernier: suite(g.dernier, horsDernier), moyen: suite(g.moyen, horsMoyen) },
+    };
+  }
+  function contenuBoite(liste, horsDernier, horsMoyen, lettres, r) {
+    const g = r.g;
+    const dansFenetre = new Set(photo.map((x) => x.article.id));
+    const lettreDe = (id) => lettres.get(id)?.lettre ?? '';
+    // Une ligne par article de la fenêtre (G6 : son moins cher est hors du groupe) ; jamais de ligne pour un article hors de la fenêtre.
+    const lignesBloc = (b, hors) => (b?.lignes ?? []).filter((l) => dansFenetre.has(l.id))
+      .map((l) => (hors.has(l.id) ? { ...l, texte: `${lettreDe(l.id)} : ${RAISONS_GROUPE.G6.texte}` } : l));
     const moinsChers = lignesBloc(g.dernier, horsDernier).filter((l) => !l.raison && l.montant === undefined);
     const bloc = (cle, titre, b, hors) => h('section', { class: 'cs-bloc', dataset: { role: `bloc-groupe-${cle}` } }, h('p', { class: 'cs-bloc-titre' }, titre),
       h('ul', { class: 'cs-lignes-groupe' }, lignesBloc(b, hors).map((l) => h('li', { dataset: { article: l.id } }, l.texte))));
@@ -565,8 +593,6 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const ids = liste.map((x) => String(x.article_fournisseur_id));
     const nomGroupe = nom.trim() || reference?.nom || '';
     return h('div', { class: 'cs-boite-corps' },
-      lignesDeuxMontants({ titre: TITRE_DEUX_MONTANTS_GROUPE, exact: true, montants: { dernier: montant(g.dernier), moyen: montant(g.moyen) }, mois: g.mois,
-        raisons: { dernier: raisonVide(g.dernier, horsDernier), moyen: raisonVide(g.moyen, horsMoyen) }, suites: { dernier: suite(g.dernier, horsDernier), moyen: suite(g.moyen, horsMoyen) } }),
       moinsChers.map((l) => h('p', { class: 'cs-moins-cher', dataset: { role: 'moins-cher-groupe' } }, l.texte)),
       bloc('dernier', 'Au dernier prix', g.dernier, horsDernier),
       bloc('moyen', g.mois !== null ? `Au prix moyen sur ${moisLibelle(g.mois)}` : 'Au prix moyen', g.moyen, horsMoyen),
