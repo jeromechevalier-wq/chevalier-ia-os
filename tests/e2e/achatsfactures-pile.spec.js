@@ -374,7 +374,8 @@ test('D1 (pile débranchée le 30/11/2026) l\'adresse achatsfactures/pile ouvre 
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await expect(page.locator('[data-role="pile"]')).toHaveCount(0);
   await expect(page.locator('[data-role="appli-factures"]')).toHaveCount(0);
-  await expect(page.locator('.menu')).toBeAttached(); // le menu habituel est là (l'appli le cachait)
+  await expect(page.locator('.menu')).toBeVisible(); // le menu habituel est là et visible (l'appli le cachait ; relecture Fable PR 893 : toBeAttached ne prouvait rien)
+  await expect(page.locator('.coquille')).not.toHaveClass(/mode-appli/);
   expect(erreurs).toEqual([]);
   await capturer(page, info, 'D1-adresse-pile-vers-liste');
 });
@@ -405,52 +406,59 @@ test('D4 (pile débranchée) au téléphone : la liste sans « Valider à la sui
   await capturer(page, info, 'D4-telephone-liste-sans-bouton');
 });
 
-// ------------------------------------------------------------ Q1 de la PR 885 (tranché par Jérôme le 01/12/2026) : les deux vues de l'appli au menu, libellés « (à décider) »
-const Q1_ENTREES = [
-  { chemin: 'achatsfactures/tableau', libelle: 'Tableau de bord des factures (à décider)', vue: 'tableau', titre: 'Tableau de bord des factures' },
-  { chemin: 'achatsfactures/reglages', libelle: 'Réglages des factures (à décider)', vue: 'reglages', titre: 'Réglages des factures' },
+// ------------------------------------------------------------ Vues de l'appli débranchées le 01/12/2026 (Q62 et Q63 de Jérôme) : « Tableau de bord des factures (à décider) » et
+// « Réglages des factures (à décider) », mises au menu le 01/12/2026 (Q1 de la PR 885), quittent le menu ; leurs adresses ouvrent la liste (VUES_APPLI_FACTURES_BRANCHEES, js/os/registre.js).
+// Leur code gardé reste testé par tests/e2e/achatsfactures-appli.spec.js (crochet window.__pileFactures, émulateurs seulement).
+const VUES_DEBRANCHEES = [
+  { chemin: 'achatsfactures/tableau', libelle: 'Tableau de bord des factures (à décider)' },
+  { chemin: 'achatsfactures/reglages', libelle: 'Réglages des factures (à décider)' },
 ];
-const entreeQ1 = (page, chemin) => page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`);
-/** Menu visible et élargi : tiroir ouvert sur téléphone, « Élargir le menu » sur ordinateur. */
+/** Menu visible et élargi (« Élargir le menu » sur ordinateur). */
 async function menuElargi(page) {
-  if (estTelephone(page)) { if (!(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); return; }
   if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click();
 }
 
-test('Q1 « Tableau de bord des factures (à décider) » et « Réglages des factures (à décider) » sont au menu, juste après « Toutes les factures », et ouvrent leurs vues', async ({ page }, info) => {
+test('1 (vues débranchées le 01/12/2026) les deux entrées « (à décider) » ont disparu du menu : Références = Fournisseurs, Chantiers, Tous les articles, Toutes les factures', async ({ page }, info) => {
   const erreurs = erreursPage(page);
   await ouvrirListe(page);
   await menuElargi(page);
   const references = page.locator('.menu .menu-section[data-rubrique="Références"] .menu-entree > .menu-texte');
-  await expect(references).toHaveText(['Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', ...Q1_ENTREES.map((e) => e.libelle)]);
-  for (const e of Q1_ENTREES) {
-    await expect(entreeQ1(page, e.chemin)).toBeVisible();
-    await expect(entreeQ1(page, e.chemin)).toHaveAttribute('href', new RegExp(`#/${e.chemin}$`));
-  }
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await entreeQ1(page, Q1_ENTREES[0].chemin).evaluate((el) => el.scrollIntoView({ block: 'center' }));
-  await capturer(page, info, 'Q1-menu-deux-entrees');
-  for (const e of Q1_ENTREES) {
-    await page.evaluate(() => { location.hash = '#/achatsfactures/liste'; });
-    await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
-    await menuElargi(page);
-    await entreeQ1(page, e.chemin).click();
-    await expect(page).toHaveURL(new RegExp(`#/${e.chemin}$`));
-    await expect(page.locator(`[data-role="appli-factures"][data-vue="${e.vue}"]`)).toBeVisible();
-    await expect(page.getByRole('heading', { name: e.titre, level: 1 })).toBeVisible();
-  }
+  await expect(references).toHaveText(['Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures']);
+  for (const e of VUES_DEBRANCHEES) await expect(page.locator(`.menu .menu-entree[data-chemin="${e.chemin}"]`)).toHaveCount(0);
+  await expect(page.locator('.menu')).not.toContainText('à décider');
+  for (const e of VUES_DEBRANCHEES) await expect(page.locator(`a[href$="#/${e.chemin}"]`)).toHaveCount(0); // aucun lien de la page n'y mène
+  await page.locator('.menu .menu-section[data-rubrique="Références"]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await capturer(page, info, '1-menu-sans-a-decider');
   expect(erreurs).toEqual([]);
 });
 
-test('Q1 menu replié sur ordinateur : les deux entrées « (à décider) » sont cachées (comme Relances et Statistiques) et le bouton du compte reste dans l\'écran', async ({ page }) => {
-  test.skip(estTelephone(page), 'le menu replié n\'existe que sur ordinateur');
+test('2 (vues débranchées) « Tableau de bord des achats » reste au menu (rubrique Pilotage) et s\'ouvre', async ({ page }, info) => {
+  const erreurs = erreursPage(page);
   await ouvrirListe(page);
-  if (!(await page.locator('.coquille[data-menu="replie"]').count())) await page.getByRole('button', { name: 'Replier le menu' }).click();
-  await expect(page.locator('.coquille[data-menu="replie"]')).toHaveCount(1);
-  for (const e of Q1_ENTREES) {
-    await expect(entreeQ1(page, e.chemin)).toHaveAttribute('data-secondaire', '');
-    await expect(entreeQ1(page, e.chemin)).toBeHidden();
+  await menuElargi(page);
+  await expect(page.locator('.menu .menu-section[data-rubrique="Pilotage"] .menu-entree > .menu-texte')).toHaveText(['Tableau de bord des achats']);
+  const entree = page.locator('.menu .menu-entree[data-chemin="tableauachats/tableau"]');
+  await expect(entree).toBeVisible();
+  await entree.click();
+  await expect(page).toHaveURL(/#\/tableauachats\/tableau$/);
+  await expect(page.getByRole('heading', { name: 'Tableau de bord des achats', level: 1, exact: true })).toBeVisible();
+  await expect(page.locator('.menu .menu-entree[data-chemin="tableauachats/tableau"]')).toHaveAttribute('aria-current', 'page');
+  await capturer(page, info, '2-tableau-de-bord-des-achats');
+  expect(erreurs).toEqual([]);
+});
+
+test('3 (vues débranchées) une ancienne adresse directe d\'une des deux vues ne plante pas : elle ouvre la liste des factures, avec le menu habituel', async ({ page }, info) => {
+  const erreurs = erreursPage(page);
+  await ouvrirListe(page, VUES_DEBRANCHEES[0].chemin); // adresse tapée au démarrage (signet)
+  for (const [i, e] of VUES_DEBRANCHEES.entries()) {
+    if (i > 0) await page.evaluate((c) => { location.hash = `#/${c}`; }, e.chemin); // adresse tapée dans l'application déjà ouverte
+    await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
+    await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
+    await expect(page.locator('[data-role="appli-factures"]')).toHaveCount(0);
+    await expect(page.locator('.menu')).toBeVisible(); // le menu habituel est là et visible (l'appli le cachait ; relecture Fable PR 893 : toBeAttached ne prouvait rien)
+  await expect(page.locator('.coquille')).not.toHaveClass(/mode-appli/);
+    if (e.chemin.endsWith('reglages')) await capturer(page, info, '3-adresse-reglages-vers-liste');
+    else await capturer(page, info, '3-adresse-tableau-vers-liste');
   }
-  const bas = await page.evaluate(() => document.querySelector('.menu-compte').getBoundingClientRect().bottom);
-  expect(bas).toBeLessThanOrEqual(page.viewportSize().height);
+  expect(erreurs).toEqual([]);
 });
