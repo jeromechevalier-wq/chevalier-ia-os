@@ -18,6 +18,11 @@ import { aNegocier, aTraiter, chiffresDeLaBase, filtresBloquent, phraseSurcout }
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { TEXTE_DECOCHER_CACHE, chiffresArticle, ligneReference, teteArticle, zoneCourbe } from '../achatscommun/courbe-groupe.js';
 import { periodeAchats } from '../achatscommun/periode.js';
+import { lettresDuGroupe } from '../achatscommun/lettres.js';
+import { arrondiSurcout } from '../achatscommun/ecarts.js';
+import { RAISONS_SURCOUT, etapesCalculSurcout, lireCalcul, montantsSurcout, raisonsHorsCalcul, raisonsSurcout } from '../achatscommun/calcul-surcout.js';
+import { lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
+import { boutonVoirCalcul, bulleCalcul, detailAchats, lignesDeuxMontants } from '../achatscommun/calcul-surcout-vue.js';
 
 const COLONNES = [
   { cle: 'nom', titre: 'Article interne' }, { cle: 'depense', titre: 'Dépense', droite: true },
@@ -92,10 +97,19 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
   const parDefaut = !filtresBloquent(filtres);
   const pourCartes = !parDefaut ? achats
     : trier(g.articles.flatMap((a) => achatsDe(filtrerLignesPrix(donnees.lignes, { ...filtres, periode: undefined }), a.article_fournisseur_id)));
-  const lettreDe = new Map(g.articles.map((a, i) => [a.article_fournisseur_id, lettreArticle(i)]));
-  const series = seriesGroupe(pourCartes, g.articles);
   // Premier, Dernier et Variation des cartes = ceux de la courbe (même prix en unité de référence, même fenêtre : la période de l'espace).
   const fenetre = fenetrePeriode();
+  // C12 (règle commune des lettres, Q10 « par poids ») : la lettre ET la couleur de chaque article viennent de lettresDuGroupe (achatscommun/lettres.js) : dépense sur
+  // la période de l'espace, sur les lignes NON filtrées, sur TOUT le groupe (même les articles cachés par un filtre) ; les liens pas encore validés (rapprochement
+  // automatique) après, comme les suggestions de la fenêtre « Groupe » des Articles. La lettre ne bouge donc pas avec les filtres Période / Chantier, et elle est la
+  // même que dans la fenêtre « Groupe ». L'ordre des cartes, lui, reste celui d'aujourd'hui (dépense sur la sélection).
+  const membres = g.sansGroupe ? g.articles : (donnees.attributs ?? []).filter((x) => x.rapproche && `ref:${x.article_reference_id}` === g.cle);
+  const pourLettres = [...membres, ...g.articles.filter((a) => !membres.some((m) => m.article_fournisseur_id === a.article_fournisseur_id))]
+    .map((a) => ({ article_fournisseur_id: a.article_fournisseur_id, fournisseur: a.fournisseur, horsGroupe: !g.sansGroupe && a.origine_rapprochement !== 'valide' }));
+  const lettres = lettresDuGroupe(pourLettres, donnees.lignes, fenetre);
+  const lettreDe = new Map([...lettres].map(([id, l]) => [id, l.lettre]));
+  const rangDe = (id, i) => lettres.get(id)?.rang ?? i;
+  const series = seriesGroupe(pourCartes, g.articles, lettres);
   // C9-6 (règle de Jérôme « cohérence entre les écrans ») : la phrase « 100 % = … » dans l'icône ⓘ du titre, comme dans la fenêtre « Groupe » des Articles.
   const courbe = zoneCourbe({ charger: ctx.chargerEcharts, info: texteInfoCourbe(), noteDansInfo: true });
   ctx.graphiques.push({ dispose: () => courbe.liberer() });
@@ -108,18 +122,47 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
   const chiffres = g.articles.map((a, i) => (parDefaut ? chiffresDeLaBase(etatDe(a.article_fournisseur_id), donnees.cartes?.get(a.article_fournisseur_id) ?? null, series[i]?.unite ?? '') : null)
     ?? chiffresCarte(a, series[i], pourCartes, fenetre));
   // Plan C8 (dessin validé, point 5) : la phrase du surcoût, sous la carte d'un article en hausse (base) quand un article de son groupe est moins cher.
+  // C12 (PR 2, dessin validé le 01/12, diapo 1) : sous la 1re phrase, le surcoût en DEUX montants (au dernier prix d'abord, puis au prix moyen) et un seul ⓘ.
+  // La boîte reste un <div> (un <p> ne peut contenir ni les puces ni un <details>) ; même classe, même style. Condition d'affichage inchangée (article en hausse).
   const surcout = (a) => {
     if (etatDe(a.article_fournisseur_id)?.en_hausse !== true) return null;
     const c = donnees.cartes?.get(a.article_fournisseur_id) ?? null;
-    const p = phraseSurcout(c, { lettre: c?.article_moins_cher_id ? lettreDe.get(c.article_moins_cher_id) ?? '' : '', fournisseurCarte: a.fournisseur });
-    return p ? h('p', { class: 'ta-surcout', dataset: { role: 'surcout' } }, p) : null;
+    const p = phraseSurcout(c, { lettre: c?.article_moins_cher_id ? lettreDe.get(c.article_moins_cher_id) ?? '' : '', fournisseurCarte: a.fournisseur, premiereSeule: true });
+    return p ? h('div', { class: 'ta-surcout', dataset: { role: 'surcout' } }, h('span', { class: 'ta-surcout-phrase' }, p), deuxMontants(a, c)) : null;
   };
+  /** « A · Fournisseur Bleu » : le nom d'un article dans la bulle et le titre du détail (la lettre de la règle commune, puis le fournisseur). */
+  const nomDe = (id, fournisseur) => [lettreDe.get(id), fournisseur].filter(Boolean).join(' · ');
+  function deuxMontants(a, c) {
+    const id = a.article_fournisseur_id;
+    // Cas C5 : la vue de calcul ne répond pas (047 pas installée, panne) : le montant au dernier prix d'aujourd'hui (v_hausses_cartes), le prix moyen « pas
+    // disponible pour l'instant », pas de ⓘ.
+    if (!donnees.calculs) {
+      const exact = Number.isFinite(c?.surcout_an) ? c.surcout_an : null;
+      const dernier = exact !== null && arrondiSurcout(exact) > 0 ? { exact, arrondi: arrondiSurcout(exact) } : null;
+      return lignesDeuxMontants({ montants: { dernier, moyen: null }, raisons: { dernier: dernier ? null : RAISONS_SURCOUT.C2, moyen: RAISONS_SURCOUT.C5 } });
+    }
+    const brut = donnees.calculs.get(String(id)) ?? null;
+    const calc = lireCalcul(brut);
+    // La vue répond mais n'a pas l'article : il n'est plus cher dans aucun des deux calculs (raisons de calcul-surcout.js) ; rien à expliquer, pas de ⓘ.
+    if (!calc) return lignesDeuxMontants({ montants: { dernier: null, moyen: null }, raisons: raisonsHorsCalcul({ aUnMoinsCher: Boolean(c?.article_moins_cher_id) }) });
+    const etapes = etapesCalculSurcout(calc, {
+      nomCarte: nomDe(id, a.fournisseur),
+      nomMoinsCher: calc.moinsCherId ? nomDe(calc.moinsCherId, calc.fournisseurMoinsCher) : undefined,
+      nomMoinsCherMoyen: calc.moinsCherMoyenId ? nomDe(calc.moinsCherMoyenId, calc.fournisseurMoinsCherMoyen) : undefined,
+    });
+    const n = calc.nbAchats ?? 0;
+    const detail = detailAchats({
+      resume: n === 1 ? 'Voir l’achat →' : `Voir les ${n} achats →`, titre: `Détail du calcul · ${nomDe(id, a.fournisseur)}`,
+      charger: () => lireDetailSurcout([id]), calculs: [brut], lettres, articles: new Map([[id, a.designation || a.fournisseur]]), libelle: a.designation || a.fournisseur, jour: fenetre.au,
+    });
+    return lignesDeuxMontants({ montants: montantsSurcout(calc), mois: calc.mois, raisons: raisonsSurcout(calc), info: boutonVoirCalcul({ contenu: bulleCalcul(etapes, detail) }) });
+  }
   const cartes = g.articles.map((a, i) => {
     const cache = masques.includes(a.article_fournisseur_id);
-    const coche = h('input', { type: 'checkbox', checked: !cache, 'aria-label': `Montrer la courbe de ${lettreArticle(i)} : ${a.fournisseur}`, dataset: { role: 'masquer-courbe' },
+    const coche = h('input', { type: 'checkbox', checked: !cache, 'aria-label': `Montrer la courbe de ${lettreDe.get(a.article_fournisseur_id) ?? lettreArticle(i)} : ${a.fournisseur}`, dataset: { role: 'masquer-courbe' },
       onchange: (e) => { carteLi.classList.toggle('cg-cache', !e.target.checked); surMasquer(a.article_fournisseur_id, !e.target.checked); courbe.dessiner(series, masquesActuels()); } });
     const carteLi = h('li', { class: `ta-prix-carte${cache ? ' cg-cache' : ''}`, dataset: { article: a.article_fournisseur_id } },
-      h('label', { class: 'ta-prix-carte-tete' }, teteArticle({ coche, index: i, lettre: lettreArticle(i), fournisseur: a.fournisseur })),
+      h('label', { class: 'ta-prix-carte-tete' }, teteArticle({ coche, index: rangDe(a.article_fournisseur_id, i), lettre: lettreDe.get(a.article_fournisseur_id) ?? lettreArticle(i), fournisseur: a.fournisseur })),
       ligneReference(a.reference_fournisseur, a.designation),
       chiffresArticle(chiffres[i], { details: true }), signaux(a), surcout(a),
       // 043 (idée 13) : la décision sur la hausse, sous les pastilles (dessin validé). Rien si la base n'a pas l'article en hausse (ou pas la vue).

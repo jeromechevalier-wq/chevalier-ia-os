@@ -22,7 +22,7 @@ import {
 } from './logique.js';
 import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, relectureApresEchec, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
 import {
-  bandeEcartForte, comparerPrix, effetsDesCases, estLienValide, phraseEnregistrement, surcoutDuGroupe, texteSurcoutGroupe, estMembre, etatAssociation, texteComparaison, texteResultatEnregistrement, TEXTE_BADGE_MOINS_CHER, messageFinal, nomPropose, renommerSiBesoin, saisiesDepart, planEnregistrement,
+  bandeEcartForte, bilanSurcoutGroupe, calculsDuGroupe, comparerPrix, effetsDesCases, estLienValide, phraseEnregistrement, RAISONS_GROUPE, estMembre, etatAssociation, texteComparaison, texteResultatEnregistrement, TEXTE_BADGE_MOINS_CHER, messageFinal, nomPropose, renommerSiBesoin, saisiesDepart, planEnregistrement,
   resumeDejaFait, texteConfirmationEnregistrement, estSansEquivalentDefait, BOUTON_SANS_EQUIVALENT_DEFAIT, TEXTE_PRIX_VILLES_INDISPONIBLES, TEXTE_AJOUT_A_ASSOCIATION_VALIDEE, TEXTE_CORRECTION_PRIX, TEXTE_CORRECTION_PRIX_PLURIEL,
   TEXTE_REFERENCE_ENREGISTREE_RELECTURE, TEXTE_RIEN_A_ENREGISTRER, texteReferenceExistante, uniteDeCreation, vocabulaireAssociation,
 } from './association.js';
@@ -31,6 +31,9 @@ import { villesParArticle } from './association.js';
 import { chiffresCourbe, chiffresPrix, fenetrePeriode, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';
 import { chiffresArticle, teteArticle, varCouleur, zoneCourbe } from '../achatscommun/courbe-groupe.js';
 import { periodeAchats } from '../achatscommun/periode.js';
+import { lettresDuGroupe } from '../achatscommun/lettres.js';
+import { RAISONS_SURCOUT, eurosCalcul, etapesCalculSurcoutGroupe, lireCalcul, moisLibelle, phraseCalcul } from '../achatscommun/calcul-surcout.js';
+import { TEXTE_VOIR_CALCUL, TITRE_DEUX_MONTANTS_GROUPE, detailAchats, lignesDeuxMontants } from '../achatscommun/calcul-surcout-vue.js';
 
 let compteur = 0;
 export const TEXTE_COURBE_SANS_COEF = 'Courbe masquée : coefficient manquant';
@@ -53,11 +56,14 @@ export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
  *  surFerme()  : la fenêtre est fermée sans tout enregistrer ; surTermine(message, ids, ecrit) : tout est enregistré (`ecrit` = ce que le serveur a confirmé, relecture.js) ;
  *  refus       : 040, les refus en cours ({ parArticle, moi, membres, references }, voir pastilleRefus de selection.js) ; null = aucun ;
  *  oublierRefus(articleId, referenceId) : 040, « Oublier ce refus » (agit tout de suite, sans attendre « Enregistrer ») ; null = pas de bouton (base Supabase) ;
- *  lireSurcouts(ids) : C9, Map id → ligne de v_hausses_cartes (le surcoût calculé par la base), lue APRÈS les prix ; absent, vide ou en échec = pas de ligne du surcoût.
+ *  lireSurcouts(ids) : C9, Map id → ligne de v_hausses_cartes (le surcoût calculé par la base), lue APRÈS les prix ; absent ou en échec : la ligne du surcoût dit
+ *                      « pas assez de données pour le calculer » (C12, cas G4 : on ne cache jamais une ligne) ;
+ *  lireCalculs(ids) : C12, Map id → ligne de v_hausses_calcul_surcout (047), lue APRÈS le surcoût ; absente ou en échec : pas de ⓘ ;
+ *  lireDetail(ids) : C12, les achats de v_hausses_surcout_lignes, lus au clic sur « Voir les achats → » seulement.
  * @returns {{ fermer: () => void }}
  */
 export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, lirePrix, chargerEcharts, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine,
-  refus = null, oublierRefus = null, lireSurcouts = null }) {
+  refus = null, oublierRefus = null, lireSurcouts = null, lireCalculs = null, lireDetail = null }) {
   const uid = `assoc${compteur += 1}`;
   const photo = depart; // la fenêtre travaille sur CETTE photo (la liste derrière peut se relire)
   const ids = photo.map((x) => x.article.id);
@@ -86,7 +92,10 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   let relecture = 'en_cours'; // 'en_cours' | 'faite' | 'echec'
   let villes = null; // null (en cours) | 'erreur' | { id: [villes] }
   let prix = null; // D16 : null (en cours) | 'erreur' | { lignes, chiffres: Map(id -> chiffres sur la période), ordre: [ids] }
-  let cartesBase = null; // C9 : null (pas lu, en cours ou en échec) | Map(id -> ligne de v_hausses_cartes)
+  let cartesBase; // C9 / C12 : undefined (pas encore lu : « … ») | null (en échec ou pas de lecture : cas G4) | Map(id -> ligne de v_hausses_cartes)
+  let calculsBase = null; // C12 : null (pas lu ou en échec : pas de ⓘ) | Map(id -> ligne de v_hausses_calcul_surcout)
+  let lettresGroupe = null; // C12 : Map id -> { lettre, rang } (lettresDuGroupe), connue dès que les prix sont lus
+  let cleBoite = '';
   let envoi = false;
   let actif = true;
   let depuis = 0;
@@ -107,7 +116,14 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const champs = h('fieldset', { class: 'champs-figes' });
   // C9 (dessin validé, points 1 et 2) : la bande de l'écart, rouge à partir de 5 % (même seuil que Prix et hausses), et en dessous le surcoût sur un an calculé par la base.
   const ligneEcart = h('span', { class: 'bandeau-ligne', dataset: { role: 'ecart-groupe' } });
-  const ligneSurcout = h('span', { class: 'bandeau-ligne', dataset: { role: 'surcout-groupe' }, hidden: true });
+  // C12 (PR 2, Q1 bis, Q8, Q12) : la ligne du surcoût n'est plus jamais cachée quand la bande est là (une raison courte à la place, cas G1 à G5), arrondie
+  // (≈ 2 800 €), suivie du ⓘ ; le clic sur le ⓘ ouvre la boîte jaune sous la bande (euros exacts, les deux montants, les étapes, « Voir les achats → »).
+  const texteSurcout = h('span', { dataset: { role: 'surcout-groupe-texte' } });
+  const boiteGroupe = h('details', { class: 'cs-boite-groupe', dataset: { role: 'boite-groupe' }, hidden: true }, h('summary', {}, TITRE_DEUX_MONTANTS_GROUPE));
+  const infoGroupe = h('button', { type: 'button', class: 'cs-info cs-info-bouton', 'aria-label': TEXTE_VOIR_CALCUL, title: TEXTE_VOIR_CALCUL, 'aria-expanded': 'false', hidden: true,
+    dataset: { role: 'voir-calcul-groupe' }, onclick: () => { boiteGroupe.open = !boiteGroupe.open; } }, h('span', { 'aria-hidden': 'true' }, 'i'));
+  boiteGroupe.addEventListener('toggle', () => { infoGroupe.setAttribute('aria-expanded', String(boiteGroupe.open)); });
+  const ligneSurcout = h('span', { class: 'bandeau-ligne', dataset: { role: 'surcout-groupe' }, hidden: true }, texteSurcout, ' ', infoGroupe);
   const blocComparaison = h('p', { class: 'bandeau-comparaison', role: 'status', hidden: true }, ligneEcart, ligneSurcout);
   // C9 (point 3) : UNE phrase au-dessus des boutons dit ce que fera « Enregistrer » (à la place des petites lignes « sera validé » de chaque carte).
   // Relecture Fable : dans le pied de la fenêtre (comme blocRien), sur sa propre ligne : toujours juste au-dessus des boutons, aussi sur téléphone (pied fixe).
@@ -198,7 +214,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   const formulaire = h('form', { class: 'fenetre-association formulaire-rapprochement', onsubmit: (e) => e.preventDefault(),
     // Entrée n'envoie JAMAIS rien : pas de bouton d'envoi dans le formulaire, et l'envoi implicite est neutralisé. Seuls les boutons agissent.
     onkeydown: (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); } },
-  champs, blocComparaison, blocVilles, blocMessage, blocConfirmation, blocRelecture, blocInfo, blocErreur);
+  champs, blocComparaison, boiteGroupe, blocVilles, blocMessage, blocConfirmation, blocRelecture, blocInfo, blocErreur);
 
   // ---------------------------------------------------------------- calculs (reprennent ceux du code d'origine)
   function calculer() {
@@ -222,7 +238,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const series = prix && prix !== 'erreur' ? seriesGroupe(prix.lignes, prix.ordre.map((id) => {
       const x = lignes.get(id).x;
       return { article_fournisseur_id: id, fournisseur: x.fournisseur, unite: x.article.unite, unite_reference: uniteRef, coefficient: coefficientTape(id) };
-    })) : null;
+    }), lettresGroupe) : null;
     // Fable 10 : unités mélangées : un article sans coefficient tapé ni prix en unité de référence n'a pas sa courbe (son prix n'est pas dans l'unité du groupe).
     const sansCoef = series && uniteRef ? new Set(prix.ordre.filter((id) => coefficientTape(id) === null && !prix.lignes.some((y) => y.article_fournisseur_id === id && y.prix_unite_reference > 0))) : new Set();
     const ajoutAGroupeValide = photo.some((x) => estLienValide(x, refId ?? null)) && photo.some((x) => !estMembre(x, refId ?? null) && saisies[x.article.id]?.coche);
@@ -238,8 +254,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     const texteValidation = etat.defaite ? '' : etat.coefficientsChanges.length > 1 ? TEXTE_CORRECTION_PRIX_PLURIEL : etat.coefficientsChanges.length === 1 ? TEXTE_CORRECTION_PRIX : ajoutAGroupeValide ? TEXTE_AJOUT_A_ASSOCIATION_VALIDEE : '';
     // A75 (point 7) : l'encadré commence par le résultat final (« Après « Enregistrer » : groupe de N. »), puis le détail d'avant, inchangé.
     const texteConfirmation = [sortie ? texteResultatEnregistrement(etat) : '', sortie ? texteConfirmationEnregistrement(etat.sortants, etat.defaite, etat.defaite ? 0 : etat.aEnvoyer.filter((a) => a.suggestion).length) : '', texteValidation].filter(Boolean).join(' ');
-    // C9 (point 2) : le surcoût de la base, seulement s'il compare exactement les mêmes prix que la bande (surcoutDuGroupe).
-    const surcout = surcoutDuGroupe({ comparaison, cartes: cartesBase, etat, xs: vus, saisies, refId: refId ?? null, periode: periodeAchats() });
+    // C9 (point 2) : le surcoût de la base, seulement s'il compare exactement les mêmes prix que la bande ; C12 : sinon, la raison (bilanSurcoutGroupe).
+    const surcout = bilanSurcoutGroupe({ comparaison, cartes: cartesBase, etat, xs: vus, saisies, refId: refId ?? null, periode: periodeAchats() });
     return { refId, etat, comparaison, surcout, series, sansCoef, erreurNom, nomPris, verifNouvelle, existante, nbExistante, existantePrise, problemeCreation, uniteRef, uniteEditable, sortie, confirmationRequise, enConfirmation, pret, rienAEcrire, peutEnregistrer, texteConfirmation };
   }
 
@@ -311,7 +327,8 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     blocComparaison.classList.toggle('bandeau-comparaison-fort', bandeEcartForte(comparaison));
     ligneEcart.textContent = comparaison ? texteComparaison(comparaison, c.uniteRef) : '';
     ligneSurcout.hidden = c.surcout === null;
-    ligneSurcout.textContent = c.surcout === null ? '' : texteSurcoutGroupe(c.surcout);
+    texteSurcout.textContent = c.surcout?.texte ?? '';
+    actualiserBoite(c);
     // C9 (point 3) : la phrase de « Enregistrer » (lettres des cartes) ; cachée pendant l'envoi, et pendant la confirmation d'une SORTIE (l'encadré dit déjà tout, A45) ;
     // gardée pendant une confirmation sans sortie (coefficient corrigé, ajout à un groupe validé), où l'encadré ne parle pas des suggestions validées.
     const phrase = (c.enConfirmation && c.sortie) || enCours ? '' : phraseEnregistrement(effets, (id) => lignes.get(id)?.tete.querySelector('.cg-lettre')?.textContent ?? '', faits);
@@ -486,18 +503,79 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   /** C9 (point 2) : lit le surcoût calculé par la base (v_hausses_cartes) APRÈS les prix (A37 : une lecture à la fois). Lecture de secours : en échec (vue absente,
    *  panne), pas de ligne du surcoût et rien d'autre ne change (la bande reste). */
   async function lireLesSurcouts() {
-    // Relecture Fable : lu seulement pour un groupe déjà validé d'au moins 2 articles (sinon la base ne connaît pas le groupe : lecture inutile).
-    if (!actif || !lireSurcouts || !reference || photo.length < 2 || !photo.every((x) => estLienValide(x, reference.id))) return;
+    // Relecture Fable : lu seulement pour un groupe déjà validé d'au moins 2 articles (sinon la base ne connaît pas le groupe : lecture inutile, la ligne dit G1).
+    if (!actif) return;
+    if (!lireSurcouts) { cartesBase = null; actualiser(); return; }
+    if (!reference || photo.length < 2 || !photo.every((x) => estLienValide(x, reference.id))) return;
     try { const m = await lireSurcouts(ids); if (actif) { cartesBase = m instanceof Map ? m : null; actualiser(); } } catch (e) {
       console.warn('Groupe : surcoût de la base indisponible', e?.code ?? e?.message);
+      if (actif) { cartesBase = null; actualiser(); }
     }
+    // C12 : les chiffres des deux montants (047), APRÈS le surcoût (A37 : une lecture à la fois) ; en échec ou sans la vue : pas de ⓘ, rien d'autre ne change.
+    if (!actif || !lireCalculs || !(cartesBase instanceof Map)) return;
+    try { const m = await lireCalculs(ids); if (actif) { calculsBase = m instanceof Map ? m : null; actualiser(); } } catch (e) {
+      console.warn('Groupe : calcul du surcoût en deux montants indisponible', e?.code ?? e?.message);
+    }
+  }
+
+  /**
+   * C12 (PR 2, Q1, Q1 bis, Q6, Q12) : le ⓘ de la bande et la boîte jaune qu'il ouvre. Le ⓘ n'existe que si la vue de calcul a répondu pour au moins un article
+   * de la fenêtre et que la ligne compare la même chose que la base (pas de cas G1 à G4). La boîte est refaite seulement quand ce qu'elle montre change
+   * (sinon le détail déjà ouvert se refermerait à chaque frappe).
+   */
+  function actualiserBoite(c) {
+    const { lignes: liste, horsDernier, horsMoyen } = calculsDuGroupe(calculsBase, photo.map((x) => x.article.id));
+    const raisonBande = c.surcout?.raison ?? null;
+    const visible = !!c.surcout && liste.length > 0 && (raisonBande === null || raisonBande === 'G5');
+    infoGroupe.hidden = !visible;
+    if (!visible) { boiteGroupe.open = false; boiteGroupe.hidden = true; cleBoite = ''; return; }
+    boiteGroupe.hidden = false;
+    const lettres = lettresGroupe ?? new Map();
+    const cle = JSON.stringify([liste.map((x) => x.article_fournisseur_id), [...lettres].map(([id, l]) => `${id}:${l.lettre}`), c.surcout?.raison ?? null, nom]);
+    if (cle === cleBoite) return;
+    cleBoite = cle;
+    boiteGroupe.replaceChildren(boiteGroupe.firstChild, contenuBoite(liste, horsDernier, horsMoyen, lettres));
+  }
+  function contenuBoite(liste, horsDernier, horsMoyen, lettres) {
+    const g = etapesCalculSurcoutGroupe(liste, { lettres });
+    const dansFenetre = new Set(photo.map((x) => x.article.id));
+    const lettreDe = (id) => lettres.get(id)?.lettre ?? '';
+    // Une ligne par article de la fenêtre (G6 : son moins cher est hors du groupe) ; jamais de ligne pour un article hors de la fenêtre.
+    const lignesBloc = (b, hors) => (b?.lignes ?? []).filter((l) => dansFenetre.has(l.id))
+      .map((l) => (hors.has(l.id) ? { ...l, texte: `${lettreDe(l.id)} : ${RAISONS_GROUPE.G6.texte}` } : l));
+    const montant = (b) => (b && b.total !== null ? { exact: b.total, arrondi: b.arrondi } : null);
+    const suite = (b) => {
+      if (!b || b.total === null) return '';
+      const termes = b.lignes.filter((l) => l.montant !== undefined).map((l) => `${lettreDe(l.id)} ${eurosCalcul(l.montant)}`);
+      return `(${termes.join(' + ')}${b.sans.length ? ` ; sans ${b.sans.join(', ')} : pas assez de données` : ''})`;
+    };
+    const raisonVide = (b) => (b && b.total === null ? (b.sans.length ? { code: 'G4', texte: RAISONS_GROUPE.G4.court } : RAISONS_SURCOUT.C1) : null);
+    const moinsChers = lignesBloc(g.dernier, horsDernier).filter((l) => !l.raison && l.montant === undefined);
+    const bloc = (cle, titre, b, hors) => h('section', { class: 'cs-bloc', dataset: { role: `bloc-groupe-${cle}` } }, h('p', { class: 'cs-bloc-titre' }, titre),
+      h('ul', { class: 'cs-lignes-groupe' }, lignesBloc(b, hors).map((l) => h('li', { dataset: { article: l.id } }, l.texte))));
+    const premier = liste.find((x) => { const k = lireCalcul(x); return k && k.surcoutAn !== null && k.surcoutAnMoyen !== null; }) ?? liste[0];
+    const ids = liste.map((x) => String(x.article_fournisseur_id));
+    const nomGroupe = nom.trim() || reference?.nom || '';
+    return h('div', { class: 'cs-boite-corps' },
+      lignesDeuxMontants({ titre: TITRE_DEUX_MONTANTS_GROUPE, exact: true, montants: { dernier: montant(g.dernier), moyen: montant(g.moyen) }, mois: g.mois,
+        raisons: { dernier: raisonVide(g.dernier), moyen: raisonVide(g.moyen) }, suites: { dernier: suite(g.dernier), moyen: suite(g.moyen) } }),
+      moinsChers.map((l) => h('p', { class: 'cs-moins-cher', dataset: { role: 'moins-cher-groupe' } }, l.texte)),
+      bloc('dernier', 'Au dernier prix', g.dernier, horsDernier),
+      bloc('moyen', g.mois !== null ? `Au prix moyen sur ${moisLibelle(g.mois)}` : 'Au prix moyen', g.moyen, horsMoyen),
+      h('p', { class: 'cs-phrase', dataset: { role: 'phrase-grise' } }, phraseCalcul(premier)),
+      lireDetail ? detailAchats({ resume: 'Voir les achats →', titre: `Détail du calcul · ${nomGroupe}`, charger: () => lireDetail(ids), calculs: liste, lettres,
+        articles: new Map(photo.map((x) => [x.article.id, x.article.designation])), groupe: true, libelle: nomGroupe, jour: fenetrePeriode().au }) : null);
   }
   /** Chiffres de chaque article sur la période de l'espace (plan C8 : 12 ou 24 mois ; ceux de « Prix et hausses »), ordre des articles (dépense décroissante ; à égalité, l'ordre d'ouverture) et courbes. */
   function rangerPrix(l) {
     const f = fenetrePeriode();
     const dedans = l.filter((x) => x.date_prix >= f.du && x.date_prix <= f.au);
     const chiffres = new Map(photo.map((x) => [x.article.id, chiffresPrix(dedans.filter((y) => y.article_fournisseur_id === x.article.id))]).filter(([, c]) => c !== null));
-    const ordre = photo.map((x, i) => ({ id: x.article.id, i, d: chiffres.get(x.article.id)?.depense ?? -1 })).sort((a, b) => b.d - a.d || a.i - b.i).map((x) => x.id);
+    // C12 (règle commune des lettres, Q10 « par poids ») : l'ordre, la lettre ET la couleur viennent de lettresDuGroupe (achatscommun/lettres.js), comme dans Prix et
+    // hausses : dépense sur la période de l'espace, à égalité le nom du fournisseur puis l'identifiant ; les articles hors du groupe enregistré (suggestions,
+    // nouveaux) après, par la même règle.
+    lettresGroupe = lettresDuGroupe(photo.map((x) => ({ article_fournisseur_id: x.article.id, fournisseur: x.fournisseur, horsGroupe: !(reference && estLienValide(x, reference.id)) })), l, f);
+    const ordre = [...lettresGroupe.keys()];
     return { lignes: l, chiffres, ordre };
   }
   /** Coefficient tapé d'un article (null s'il est vide ou invalide). */
@@ -506,7 +584,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     return v === undefined || v === null || !(v > 0) ? null : v;
   }
   function majLettre(x, rang) {
-    const lettre = x.tete.querySelector('.cg-lettre'); if (lettre) lettre.textContent = lettreArticle(rang);
+    const lettre = x.tete.querySelector('.cg-lettre'); if (lettre) lettre.textContent = lettresGroupe?.get(x.x.article.id)?.lettre ?? lettreArticle(rang);
     const pastille = x.tete.querySelector('.cg-pastille'); if (pastille) pastille.style.background = varCouleur(rang);
   }
 
@@ -533,6 +611,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     if (actif) actualiser();
     if (!actif) return;
     if (lirePrix) { await lireLesPrix(true); await lireLesSurcouts(); return; }
+    cartesBase = null; // sans lecture des prix (appel d'avant D16), pas de lecture du surcoût : la ligne dit G4 si la bande est là
     try { const v = await unNouvelEssai(() => lireVilles(ids)); if (actif) { villes = v; actualiser(); } } catch (e) {
       console.warn('Association : villes illisibles', e?.code ?? e?.message);
       if (actif) { villes = 'erreur'; actualiser(); }

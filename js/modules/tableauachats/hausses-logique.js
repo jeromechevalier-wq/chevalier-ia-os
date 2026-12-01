@@ -151,8 +151,9 @@ export { arrondiSurcout } from '../achatscommun/ecarts.js';
  * l'écran ne calcule que les arrondis. `lettre` : la lettre du moins cher dans la liste du groupe ('' s'il n'y est pas, par ex. caché par le filtre Fournisseur : on
  * nomme alors son fournisseur ; « ton autre article chez X » si c'est le même fournisseur que la carte). Le prix du moins cher porte sa date (« le 10/11/2026 ») s'il a
  * plus d'un mois. Rien (null) : pas de moins cher, ou un écart qui s'arrondit à 0 %. Un surcoût qui s'arrondit à 0 € : la première phrase seule.
+ * C12 (PR 2) : `premiereSeule` : seulement la première phrase ; la carte écrit ensuite les deux montants en puces (achatscommun/calcul-surcout-vue.js).
  */
-export function phraseSurcout(carteBase, { lettre = '', fournisseurCarte = '', jour = dateJourFichier() } = {}) {
+export function phraseSurcout(carteBase, { lettre = '', fournisseurCarte = '', jour = dateJourFichier(), premiereSeule = false } = {}) {
   const c = carteBase;
   if (!c || !c.article_moins_cher_id || !Number.isFinite(c.prix_moins_cher) || !Number.isFinite(c.prix_dernier) || !Number.isFinite(c.ecart_moins_cher_pct)) return null;
   const pct = Math.round(c.ecart_moins_cher_pct);
@@ -162,6 +163,7 @@ export function phraseSurcout(carteBase, { lettre = '', fournisseurCarte = '', j
   const vieux = c.date_moins_cher && c.date_moins_cher < moisAvant(jour, 1);
   const quand = vieux ? ` le ${formater(c.date_moins_cher, 'date')}` : '';
   const debut = `Aujourd’hui ${formater(pct, 'pourcent0')} plus cher que ${qui} (${formater(c.prix_dernier, 'prix')} contre ${formater(c.prix_moins_cher, 'prix')}${quand}).`;
+  if (premiereSeule) return debut;
   const montant = arrondiSurcout(c.surcout_an);
   return montant > 0 ? `${debut} Surcoût sur un an au même volume : ≈ ${formater(montant, 'euros0')}` : debut;
 }

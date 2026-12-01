@@ -6,7 +6,7 @@ import {
   estLienValide, etatAssociation, MESSAGE_ASSOCIATION_ENREGISTREE, messageAnnulationPartielle, messageFinal, messageSortieInterrompue, nomPropose, planEnregistrement, renommerSiBesoin, TEXTE_COCHE_DEUX, TEXTE_CORRECTION_PRIX_PLURIEL, vocabulaireAssociation, saisiesDepart, texteConfirmationEnregistrement,
   resumeDejaFait, texteReferenceExistante, TEXTE_RIEN_A_ENREGISTRER, retirerDesBandeaux, uniteDeCreation, villesParArticle, memeUnite, uniteComparable,
   effetsDesCases, texteResultatEnregistrement, TEXTE_ARTICLE_LIBRE_SEUL, estSansEquivalentDefait, TEXTE_SANS_EQUIVALENT_DEFAIT, BOUTON_SANS_EQUIVALENT_DEFAIT,
-  comparerPrix, bandeEcartForte, surcoutDuGroupe, texteSurcoutGroupe, phraseEnregistrement,
+  comparerPrix, bandeEcartForte, surcoutDuGroupe, texteSurcoutGroupe, phraseEnregistrement, bilanSurcoutGroupe, calculsDuGroupe, RAISONS_GROUPE,
 } from '../js/modules/achatsarticles/association.js'
 import * as ecarts from '../js/modules/achatscommun/ecarts.js'
 import * as prixTableau from '../js/modules/tableauachats/prix.js'
@@ -618,5 +618,60 @@ describe('C9 fenêtre « Groupe » (dessin validé par Jérôme le 30/11/2026)',
     // Mêmes cas que les anciennes petites lignes (effetsDesCases) : groupe de 3 validés + 1 suggestion.
     const ws = de('w1', 'w2', 'w3')
     expect(phraseEnregistrement(effetsDesCases(etatAssociation(ws, decoche(saisiesDepart(ws, 'sac', 'R-mur'), 'w1'), [], [], 'R-mur')), () => 'A')).toBe('En enregistrant : 1 article redeviendra à rapprocher (A).')
+  })
+})
+
+describe('C12 PR 2 : la ligne du surcoût du groupe n’est plus jamais cachée (règle de Jérôme du 01/12/2026, Q8)', () => {
+  const xs = de('w1', 'w2', 'w3')
+  const s = saisiesDepart(xs, 'sac', 'R-mur')
+  const c = comparerPrix(xs, s, new Map([['w1', 90], ['w2', 100], ['w3', 97]]))
+  const carte = (id, surcout, extra = {}) => [id, { article_fournisseur_id: id, article_reference_id: 'R-mur', article_moins_cher_id: 'w1', surcout_an: surcout, periode_mois: 24, ...extra }]
+  const cartes = new Map([carte('w2', 2000), carte('w3', 840)])
+  const e = etatAssociation(xs, s, [], [], 'R-mur')
+  const args = { comparaison: c, cartes, etat: e, xs, saisies: s, refId: 'R-mur', periode: 24 }
+  it('CS-13 surcoutDuGroupe : articles retenus, total exact et arrondi ; un code de raison pour chaque cas qui rendait null', () => {
+    const b = bilanSurcoutGroupe(args)
+    expect(b.raison).toBe(null)
+    expect(b.total).toBe(2840)
+    expect(b.montant).toBe(2800) // arrondi de la bande (Q12)
+    expect(b.retenus).toEqual(['w2', 'w3'])
+    expect(b.texte.replace(/[\s\u202f]+/g, ' ')).toBe('Surcoût sur un an au même volume : ≈ 2 800 €')
+    expect(surcoutDuGroupe(args)).toBe(2800) // l'ancienne fonction rend toujours le montant
+    // Pas de bande : pas de ligne.
+    expect(bilanSurcoutGroupe({ ...args, comparaison: null })).toBe(null)
+    // G1 : la base ne compare pas encore la même chose (case décochée, coefficient changé, suggestion, pas d'article interne).
+    const sd = decoche(s, 'w3')
+    expect(bilanSurcoutGroupe({ ...args, saisies: sd, etat: etatAssociation(xs, sd, [], [], 'R-mur') }).raison).toBe('G1')
+    const sk = { ...s, w3: { ...s.w3, coefficient: '2' } }
+    expect(bilanSurcoutGroupe({ ...args, saisies: sk, etat: etatAssociation(xs, sk, [], [], 'R-mur') }).raison).toBe('G1')
+    expect(bilanSurcoutGroupe({ ...args, refId: null }).raison).toBe('G1')
+    expect(RAISONS_GROUPE.G1.texte).toBe('Surcoût sur un an : se calculera après « Enregistrer »')
+    // G4 : lecture en échec, ou aucune ligne de la base ; « … » pendant la lecture.
+    expect(bilanSurcoutGroupe({ ...args, cartes: null }).raison).toBe('G4')
+    expect(bilanSurcoutGroupe({ ...args, cartes: new Map() }).raison).toBe('G4')
+    expect(bilanSurcoutGroupe({ ...args, cartes: undefined }).raison).toBe('lecture')
+    expect(RAISONS_GROUPE.G4.texte).toBe('Surcoût sur un an : pas assez de données pour le calculer')
+    // G2 : le moins cher de la base n'est pas celui de la bande ; G3 : autre période.
+    expect(bilanSurcoutGroupe({ ...args, cartes: new Map([carte('w2', 2000, { article_moins_cher_id: 'w3' })]) }).raison).toBe('G2')
+    expect(RAISONS_GROUPE.G2.texte).toBe('Surcoût sur un an : pas assez de données pour le calculer (prix pas encore à jour)')
+    expect(bilanSurcoutGroupe({ ...args, periode: 12 }).raison).toBe('G3')
+    expect(RAISONS_GROUPE.G3.texte).toBe('Surcoût sur un an : pas assez de données pour le calculer (période différente)')
+    // G5 : total arrondi à 0 €, ou prix égaux dans la bande.
+    const g5 = bilanSurcoutGroupe({ ...args, cartes: new Map([carte('w2', 0.4)]) })
+    expect([g5.raison, g5.montant, g5.texte]).toEqual(['G5', 0, 'Surcoût sur un an : 0 €'])
+    const egal = comparerPrix(xs, s, new Map([['w1', 100], ['w2', 100], ['w3', 100]]))
+    expect(bilanSurcoutGroupe({ ...args, comparaison: egal }).raison).toBe('G5')
+  })
+  it('CS-13 total (b) : seulement les articles dont le moins cher au prix moyen est dans la fenêtre (G6) ; idem au dernier prix', () => {
+    const ligne = (id, x) => [id, { article_fournisseur_id: id, article_moins_cher_id: 'w1', surcout_an: 100, ecart_unitaire: 1, article_moins_cher_moyen_id: 'w1', surcout_an_moyen: 50, ecart_unitaire_moyen: 1, prix_moyen: 10, ...x }]
+    const calculs = new Map([ligne('w2', {}), ligne('w3', { article_moins_cher_moyen_id: 'hors' }), ligne('hors', {})])
+    const r = calculsDuGroupe(calculs, ['w1', 'w2', 'w3'])
+    expect(r.lignes.map((x) => x.article_fournisseur_id)).toEqual(['w2', 'w3']) // l'article hors de la fenêtre n'est pas lu
+    expect([...r.horsMoyen]).toEqual(['w3'])
+    expect([...r.horsDernier]).toEqual([])
+    expect(r.lignes[1].surcout_an_moyen).toBe(null)
+    expect(r.lignes[1].surcout_an).toBe(100) // le montant au dernier prix reste
+    expect(RAISONS_GROUPE.G6.texte).toBe('pas assez de données pour le calculer (moins cher hors du groupe)')
+    expect(calculsDuGroupe(null, ['w1']).lignes).toEqual([])
   })
 })
