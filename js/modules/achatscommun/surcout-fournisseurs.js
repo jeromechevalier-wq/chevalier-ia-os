@@ -103,10 +103,31 @@ function moisDuJour(aujourdhui) {
 }
 const indexMois = (cle) => { const [a, m] = cle.split('-').map(Number); return a * 12 + (m - 1); };
 const moisDeIndex = (i) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+
+/** Le jour complet { a, m, d } d'une date « AAAA-MM-JJ » ou d'un objet Date (heure locale) ; null pour « AAAA-MM » (le jour est alors inconnu). */
+function jourComplet(v) {
+  if (v instanceof Date && !Number.isNaN(v.getTime())) return { a: v.getFullYear(), m: v.getMonth() + 1, d: v.getDate() };
+  const x = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ''));
+  return x ? { a: Number(x[1]), m: Number(x[2]), d: Number(x[3]) } : null;
+}
+/**
+ * Le mois (indice) du plus ancien achat : « mois couverts » = mois entiers + jours ÷ 30 depuis ce premier achat (migration 046). On remonte d'autant à partir d'aujourd'hui
+ * (6,47 mois depuis le 15 décembre : le 1er juin). Sans le jour d'aujourd'hui (« AAAA-MM »), on arrondit au mois inférieur ; les mois présents dans `lignesMois` s'ajoutent de toute façon.
+ */
+function moisDuPremierAchat(aujourdhui, moisCouverts, jour) {
+  const j = jourComplet(aujourdhui);
+  if (!j) return indexMois(jour) - Math.floor(moisCouverts);
+  const entier = Math.floor(moisCouverts);
+  const jours = Math.round((moisCouverts - entier) * 30);
+  const debutMois = new Date(Date.UTC(j.a, j.m - 1 - entier, 1));
+  const dernier = new Date(Date.UTC(debutMois.getUTCFullYear(), debutMois.getUTCMonth() + 1, 0)).getUTCDate();
+  const d = new Date(Date.UTC(debutMois.getUTCFullYear(), debutMois.getUTCMonth(), Math.min(j.d, dernier) - jours));
+  return d.getUTCFullYear() * 12 + d.getUTCMonth();
+}
 const sommeCentimes = (valeurs) => Math.round(valeurs.reduce((t, v) => t + v * 100, 0)) / 100;
 
 /**
- * Les mois de l'axe (relecture Fable A-3) : du plus ancien entre (a) le mois d'(aujourd'hui − mois couverts arrondis au mois supérieur) et (b) le plus ancien mois
+ * Les mois de l'axe (relecture Fable A-3) : du plus ancien entre (a) le mois du plus ancien achat de l'espace (aujourd'hui − mois couverts, au jour près quand le jour est connu) et (b) le plus ancien mois
  * présent dans `lignesMois`, jusqu'au mois en cours (ou au dernier mois présent s'il est plus tard). 9 mois couverts en décembre : de mars à décembre (10 mois),
  * mars compris. Chaque mois : { mois: 'AAAA-MM', dernier, moyen, quantite, unite } ; dernier et moyen = sommes des lignes de ce mois (0 sans achat) ; quantite et
  * unite seulement si toutes les lignes du mois sont du même article ET de la même unité (on n'additionne jamais des m² et des kg), sinon null.
@@ -120,7 +141,7 @@ export function moisDuGraphique(lignesMois, { moisCouverts = null, aujourdhui = 
   if (!jour) return [];
   const mc = nombre(moisCouverts);
   const debuts = [];
-  if (mc !== null && mc > 0) debuts.push(indexMois(jour) - Math.ceil(mc));
+  if (mc !== null && mc > 0) debuts.push(moisDuPremierAchat(aujourdhui, mc, jour)); // le mois du plus ancien achat de l'espace, jamais un mois vide de plus (relecture Fable de la PR 895)
   for (const l of lignes) debuts.push(indexMois(l.mois));
   if (!debuts.length) return [];
   const debut = Math.min(...debuts);
@@ -149,7 +170,7 @@ const nomDans = (noms, id, defaut) => {
   return typeof v === 'string' && v ? v : defaut;
 };
 const UNITES = { m2: 'm²', m3: 'm³', u: 'u.' };
-const uniteCourte = (u) => { const t = String(u ?? '').trim(); return Object.hasOwn(UNITES, t) ? UNITES[t] : t; };
+export const uniteCourte = (u) => { const t = String(u ?? '').trim(); return Object.hasOwn(UNITES, t) ? UNITES[t] : t; };
 const environ = (n) => `≈${NBSP}${eurosCalcul(arrondiSurcout(n))}`;
 
 /**
@@ -195,7 +216,7 @@ export function etapesSurcoutFournisseur(fournisseur, lignesMois, calculs, { nom
     const q = l.quantite !== null ? quantiteCalcul(l.quantite) : '?';
     const a = l.surcout !== null && l.ecart !== null ? `× ${eurosCalcul(l.ecart)} = ${eurosCalcul(l.surcout)}` : '—';
     const b = l.surcoutMoyen !== null && l.ecartMoyen !== null ? `× ${eurosCalcul(l.ecartMoyen)} = ${eurosCalcul(l.surcoutMoyen)}` : '—';
-    return { ...l, libelleMois: libelle, article: nomArticle(l.id), texte: `${libelle} | ${nomArticle(l.id)} | ${q}${l.unite ? ` ${uniteCourte(l.unite)}` : ''} | ${a} | ${b}` };
+    return { ...l, libelleMois: libelle, article: nomArticle(l.id), cellules: [libelle, nomArticle(l.id), `${q}${l.unite ? ` ${uniteCourte(l.unite)}` : ''}`, a, b], texte: `${libelle} | ${nomArticle(l.id)} | ${q}${l.unite ? ` ${uniteCourte(l.unite)}` : ''} | ${a} | ${b}` };
   });
   const totalPeriode = (cle) => (cle === 'dernier' ? f.surcoutPeriode : f.surcoutPeriodeMoyen);
   const texteMontant = (montant, valeur, raison) => (montant && valeur !== null ? eurosCalcul(valeur) : raison ? raison.texte : '—');

@@ -104,3 +104,27 @@
 .cs-info-bouton { background: transparent; padding: 0; margin-inline-start: var(--esp-2); font: inherit; font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
 .cs-info-bouton[aria-expanded="true"] { background: color-mix(in srgb, var(--attention) 22%, transparent); }
 .cs-moins-cher { margin: 0; }
+/* Idée 33 (surcoût par fournisseur) : la colonne « Surcoût sur un an » de la liste et le bloc « Payé en trop, mois par mois » de la fiche. Deux montants : au dernier prix
+   (orange, var(--attention)) puis au prix moyen (gris, var(--texte2)) ; un texte de raison (F1 à F5) reste gris. */
+.sf-dernier { display: block; color: var(--attention); font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
+.sf-moyen { display: block; color: var(--texte2); font-variant-numeric: tabular-nums; }
+.sf-raison { color: var(--texte2); overflow-wrap: anywhere; }
+.sf-lecture { color: var(--texte2); margin: 0; }
+.sf-bloc { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
+.sf-bloc-entete { display: block; } /* titre et ⓘ sur la même ligne ; la bulle ouverte, en bloc, passe dessous */
+.sf-bloc-titre { display: inline; margin: 0 var(--esp-2) 0 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.sf-sous-titre, .sf-phrase { margin: 0; }
+.sf-legende-barres { display: flex; flex-wrap: wrap; gap: var(--esp-5); font-size: var(--fs-petit); color: var(--texte2); }
+.sf-legende-barre { display: inline-flex; align-items: center; gap: var(--esp-2); }
+.sf-carre { inline-size: 10px; block-size: 10px; border-radius: 2px; display: inline-block; }
+.sf-carre-dernier { background: var(--attention); }
+.sf-carre-moyen { background: var(--texte2); }
+.sf-totaux { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.sf-totaux th, .sf-totaux td { padding: var(--esp-2) var(--esp-4); border-block-end: 1px solid var(--bordure); text-align: left; }
+.sf-totaux th { color: var(--texte2); font-weight: var(--poids-moyen); }
+.sf-totaux .sf-droite { text-align: right; }
+.sf-etape-corps { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; }
+.sf-etape-corps p { margin: 0; }
+.sf-etape-titre { font-weight: var(--poids-moyen); }
+.sf-etape-total { font-weight: var(--poids-moyen); }
+.sf-legende { padding: var(--esp-3) var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); color: var(--texte2); }

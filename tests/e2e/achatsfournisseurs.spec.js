@@ -567,9 +567,10 @@ test('I18 « Exporter » télécharge la liste affichée en CSV : une ligne par 
   const [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-fournisseurs"]').click()]);
   expect(telechargement.suggestedFilename()).toMatch(/^fournisseurs-\d{4}-\d{2}-\d{2}\.csv$/);
   const contenu = await readFile(await telechargement.path(), 'utf8');
-  expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture\r\n')).toBe(true);
-  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN suspect;1;22/11/2026');
-  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN vérifié;;');
+  // Idée 33 : deux colonnes de surcoût ; la vue du faux réseau est inconnue (404) : « pas disponible pour l’instant » (F4), jamais une cellule vide.
+  expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture;Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€)\r\n')).toBe(true);
+  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN suspect;1;22/11/2026;pas disponible pour l’instant;pas disponible pour l’instant');
+  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN vérifié;;;pas disponible pour l’instant;pas disponible pour l’instant');
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
 });
 
@@ -791,7 +792,7 @@ test('A39-2-1 une ligne par fournisseur, une colonne par information, en-têtes 
   await ouvrir(page);
   await expect(lignesA39(page)).toHaveCount(4);
   const colonnes = await page.locator('thead th[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne));
-  expect(colonnes).toEqual(['fournisseur', 'iban', 'etat', 'factures']);
+  expect(colonnes).toEqual(['fournisseur', 'iban', 'etat', 'factures', 'surcout']);
   for (const col of colonnes) await expect(page.locator(`[data-tri="${col === 'fournisseur' ? 'nom' : col}"]`)).toBeVisible();
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'A39-2-1-une-ligne-par-fournisseur');
@@ -802,7 +803,7 @@ test('A39-2-2 « Filtres » : un groupe par colonne, dans l\'ordre, chacun du bo
   await ouvrir(page);
   await page.locator('[data-action="filtres"]').click();
   const groupes = await fenetreA39(page).locator('[data-groupe]').evaluateAll((els) => els.map((e) => `${e.dataset.groupe}:${e.dataset.type}`));
-  expect(groupes).toEqual(['fournisseur:valeurs', 'iban:contient', 'etat:valeurs', 'factures:montant']);
+  expect(groupes).toEqual(['fournisseur:valeurs', 'iban:contient', 'etat:valeurs', 'factures:montant', 'surcout:montant']);
   await expect(fenetreA39(page).locator('[data-groupe="fournisseur"] .liste-a-cases')).toHaveCount(0); // 4 fournisseurs : cases en ligne
   await expect(fenetreA39(page).locator('[data-groupe="fournisseur"] input[type="checkbox"]')).toHaveCount(4);
   await expect(fenetreA39(page).locator('[data-groupe="factures"] .filtre-unite')).toHaveCount(0); // un nombre de factures, pas des euros

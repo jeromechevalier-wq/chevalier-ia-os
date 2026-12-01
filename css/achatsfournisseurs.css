@@ -62,3 +62,7 @@
   .tableau-fournisseurs td.col-actions .bouton, .cadre-suspects-liste .bouton { width: 100%; justify-content: center; }
   .cadre-suspects-resume { min-height: 44px; } /* zone de toucher de 44 px sur téléphone */
 }
+/* Idée 33 : colonne « Surcoût sur un an » (deux montants l'un sous l'autre, alignés à droite) et son sous-titre d'en-tête. */
+.tableau-fournisseurs td.col-surcout, .tableau-fournisseurs th.col-surcout { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tableau-fournisseurs th.col-surcout .entete-colonne { justify-content: flex-end; }
+.tableau-fournisseurs th .entete-sous { display: block; font-size: var(--fs-petit); font-weight: normal; }

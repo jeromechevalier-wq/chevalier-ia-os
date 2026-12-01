@@ -53,6 +53,8 @@ describe('Idée 33 (049) : le surcoût par fournisseur par l’assistant', () =>
     const [b, ro, v] = r.fournisseurs;
     assert.deepEqual([b.fournisseur, b.surcoutAn, b.surcoutAnMoyen, b.surcoutPeriode, b.surcoutPeriodeMoyen, b.moisCouverts, b.nbPlusChers], ['Fournisseur Bleu', 2000, 1200, 1500, 900, 9, 1]);
     assert.equal(Object.hasOwn(b, 'raisonSurcoutAn'), false);
+    assert.deepEqual([b.surcoutAnArrondi, b.surcoutAnMoyenArrondi], [2000, 1200]); // PR B : l'arrondi de l'écran, rendu par le serveur (l'assistant n'arrondit pas lui-même)
+    assert.deepEqual([v.surcoutAnArrondi, v.surcoutAnMoyenArrondi], [null, null]);
     assert.deepEqual([ro.surcoutAn, ro.surcoutAnMoyen], [840, 360]);
     assert.deepEqual([v.surcoutAn, v.surcoutAnMoyen, v.raisonSurcoutAn, v.raisonSurcoutAnMoyen], [null, null, '0 € (le moins cher)', '0 € (le moins cher)']);
     assert.deepEqual([r.total, r.incomplet, r.periodeMois], [3, false, 24]);
@@ -109,6 +111,8 @@ describe('Idée 33 (049) : le surcoût par fournisseur par l’assistant', () =>
       assert.equal(schema.safeParse(mauvais).success, false, JSON.stringify(mauvais));
     }
     assert.match(surcout_fournisseurs_achat.description, /Lecture seule/);
+    assert.match(surcout_fournisseurs_achat.description, /surcoutAnArrondi/); // PR B : la description promet l'arrondi de l'écran, donc le serveur le rend
+    assert.match(surcout_fournisseurs_achat.description, /detail = une phrase/); // et dit à quoi sert le champ detail
   });
 
   test('S33-A6e les mêmes chiffres que l’écran : montantsFournisseur de la logique commune, sur le même jeu', async () => {

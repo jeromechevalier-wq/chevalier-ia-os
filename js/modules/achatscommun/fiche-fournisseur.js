@@ -15,6 +15,8 @@ import { fenetreAction } from './fenetre-action.js';
 import { bulleCadenas } from './cadenas.js';
 import { PHRASE_SIRET } from './cles-metier.js';
 import { fenetreIban, pastilleIban, feuilleCommune } from './fenetre-iban.js';
+import { creerBlocSurcout } from './surcout-fournisseurs-vue.js';
+import { periodeAchats } from './periode.js';
 import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_FAUX, LIBELLE_CHANGE, RAISON_SUPABASE, cibleIban, messageApres, LIBELLE_SAISIR, MENTION_SAISI, messageSaisie } from './gestes-iban.js';
 import { dateFr, DUREE_MESSAGE } from './dates.js';
 import { etiquetteTest, peutCocherEssai, LIBELLE_CASE_ESSAI, AIDE_ESSAI } from './essai.js';
@@ -151,7 +153,52 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const historique = fo.historique.length ? [h('p', { class: 'af-titre-sec' }, 'Historique des IBAN'),
       h('ul', { class: 'af-histo', dataset: { role: 'historique-iban' } }, fo.historique.map((c) => h('li', {}, h('span', { class: 'af-iban' }, masquerIban(c.iban)),
         h('span', { class: 'aide', dataset: { role: 'date-historique' } }, texteHistoriqueIban(c)))))] : null;
-    return [titreFiche(fo.nom, 'Fiche fournisseur', initiales(fo.nom)), fo.essai ? h('p', { class: 'af-etiquettes' }, etiquetteTest()) : null, alerte, fiche.element, caseEssai(fo), historique];
+    return [titreFiche(fo.nom, 'Fiche fournisseur', initiales(fo.nom)), fo.essai ? h('p', { class: 'af-etiquettes' }, etiquetteTest()) : null, alerte, fiche.element, caseEssai(fo), historique, blocSurcout(fo)];
+  }
+
+  /**
+   * Idée 33 (PR B, dessins validés du 01/12) : le bloc « Payé en trop, mois par mois », sous tout le reste (rien n'est retiré). Il est dans LA fiche commune : le même sur l'écran
+   * Fournisseurs et dans le volet de l'application Factures (règle A53). La fiche ne lit rien elle-même : `donnees()` lit (lireSurcoutFournisseur, lireSurcoutMois, lireDetailSurcout).
+   * La lecture part à la première ouverture de la fiche de ce fournisseur, une seule à la fois ; le bloc dit « … » pendant ce temps, puis se redessine SUR PLACE (la fiche n'est pas
+   * redessinée) ; l'état est gardé tant que la fiche reste montée : un redessin de la fiche (après « Modifier ») ne relit rien.
+   */
+  const blocs = new Map(); // identifiant du fournisseur → { etat, ligne, lignesMois, bloc, lecture }
+  function dessinerBloc(id, nom) {
+    const b = blocs.get(id);
+    if (!b) return;
+    const d = (() => { try { return donnees(); } catch { return null; } })();
+    b.bloc.dessiner({
+      etat: b.etat, ligne: b.ligne, lignesMois: b.lignesMois, nomFournisseur: nom, periodeMois: periodeAchats(),
+      lireDetail: () => d.lireDetailSurcout(id), surReessayer: () => { void lireBloc(id, nom); },
+    });
+  }
+  async function lireBloc(id, nom) {
+    const b = blocs.get(id);
+    if (!b) return;
+    const numero = ++b.lecture;
+    b.etat = 'lecture';
+    dessinerBloc(id, nom);
+    let un = null; let mois = null;
+    try {
+      const d = donnees();
+      [un, mois] = await Promise.all([d.lireSurcoutFournisseur(id), d.lireSurcoutMois(id)]);
+    } catch { un = null; mois = null; }
+    if (!vivant() || blocs.get(id) !== b || numero !== b.lecture) return;
+    if (un === null || un === undefined || mois === null || mois === undefined) { b.etat = 'echec'; b.ligne = null; b.lignesMois = []; } else { b.etat = 'ok'; b.ligne = un.ligne; b.lignesMois = mois; }
+    dessinerBloc(id, nom);
+  }
+  function blocSurcout(fo) {
+    const id = String(fo.id);
+    let b = blocs.get(id);
+    const nouveau = !b;
+    if (!b) { b = { etat: 'lecture', ligne: null, lignesMois: [], bloc: creerBlocSurcout(), lecture: 0 }; blocs.set(id, b); }
+    if (nouveau) void lireBloc(id, fo.nom); else dessinerBloc(id, fo.nom);
+    return b.bloc.element;
+  }
+  /** Libère les graphiques et oublie les lectures (appelé quand la fiche se ferme : la prochaine ouverture relit des chiffres neufs). */
+  function liberer() {
+    for (const b of blocs.values()) b.bloc.liberer();
+    blocs.clear();
   }
 
   /** A41 : la case « Fournisseur de test », montrée au seul compte titulaire (le serveur et la base le vérifient aussi, à chaque appel). */
@@ -290,5 +337,5 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     if (vivant()) { dessiner(); surEcriture(); }
   }
 
-  return { elements };
+  return { elements, liberer };
 }
