@@ -504,7 +504,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
   }
   function ouvrirMenuPlus(ancre) {
     const d = devisCourant() ?? travail;
-    const surTelephone = window.innerWidth <= 700;
+    const surTelephone = window.matchMedia('(max-width: 700px)').matches; // matchMedia : sur iPhone, innerWidth change au zoom
     const entrees = [];
     if (surTelephone) {
       entrees.push({ libelle: 'Options', icone: 'settings', action: () => ouvrirOptions(ancre) }, { libelle: 'Historique', icone: 'history', action: () => ouvrirHistorique(ancre) }, { separateur: true });
@@ -1869,7 +1869,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
       fermer();
     }
     const etiquette = (pour, texte) => h('label', { class: 'etiquette', for: pour }, texte);
-    const telephone = window.innerWidth <= LARGEUR_TELEPHONE;
+    const telephone = window.matchMedia(`(max-width: ${LARGEUR_TELEPHONE}px)`).matches;
     const formulaire = h('div', {
       class: 'dechets-formulaire', role: 'group', 'aria-label': 'Gestion des déchets', tabindex: telephone ? '-1' : null, dataset: { zone: 'dechets-formulaire', ...(telephone ? { focusInitial: '' } : {}) },
       onkeydown: (e) => {
@@ -2018,7 +2018,7 @@ export function rendreEditeurDevis(conteneur, id, { voir = false } = {}) {
       fermer();
     }
     const etiquette = (pour, t) => h('label', { class: 'etiquette', for: pour }, t);
-    const telephone = window.innerWidth <= LARGEUR_TELEPHONE;
+    const telephone = window.matchMedia(`(max-width: ${LARGEUR_TELEPHONE}px)`).matches;
     const formulaire = h('div', {
       class: 'acompte-formulaire', role: 'group', 'aria-label': index >= 0 ? `Modifier l’acompte ${index + 1}` : 'Nouvel acompte', tabindex: telephone ? '-1' : null, dataset: { zone: 'acompte-formulaire' },
       onkeydown: (e) => {

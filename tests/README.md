@@ -10,7 +10,7 @@ Tout tourne sur les émulateurs Firebase (jamais sur les vraies données).
 | `npm run test:rapide` | règles, logique, statique, fonctions, porte (sans navigateur) | moins d'une minute | la session, avant d'ouvrir la PR |
 | `npm run test:smoke` | 5 parcours essentiels dans le navigateur (étiquette `@smoke`), format ordinateur | environ 15 secondes | la session, avant d'ouvrir la PR |
 | `npm run test:complet` (= `npm test`) | tout, format ordinateur | 5 à 10 minutes | **GitHub**, sur chaque PR (`tests.yml`) |
-| `npm run test:nuit` | tout, ordinateur et téléphone, chaque scénario 1 fois (3 avec `TESTS_REPETER=3`, trop long pour le quota GitHub) | environ 25 minutes sur GitHub | **GitHub**, chaque nuit où `main` a changé (`tests-nuit.yml`) |
+| `npm run test:nuit` | tout, format ordinateur (plus de version téléphone depuis le 01/12/2026), chaque scénario 1 fois (3 avec `TESTS_REPETER=3`, trop long pour le quota GitHub) | environ 25 minutes sur GitHub | **GitHub**, chaque nuit où `main` a changé (`tests-nuit.yml`) |
 
 La session ne lance jamais la suite complète. Voir `docs/tests.md`.
 
@@ -26,9 +26,9 @@ Tous les ports (émulateurs, serveur de test, hub) sont décalés de `1000 × nu
 
 ## Comment ça va plus vite (sans retirer un seul test)
 
-- **Séries en parallèle** (`lancer-tout.js`) : `e2e` (navigateur), `e2e-telephone` (la nuit seulement : le format téléphone a ses propres émulateurs), `noyau` (règles, logique, statique, fonctions, porte), `storage`, `outil-client`, `automatisations`. Chaque série démarre ses propres émulateurs, avec ses propres ports (`ports.js`). Les fichiers de test sont exactement ceux des scripts de `package.json`.
+- **Séries en parallèle** (`lancer-tout.js`) : `e2e` (navigateur, format ordinateur), `noyau` (règles, logique, statique, fonctions, porte), `storage`, `outil-client`, `automatisations`. Chaque série démarre ses propres émulateurs, avec ses propres ports (`ports.js`). Les fichiers de test sont exactement ceux des scripts de `package.json`.
 - **Un projet Firebase par worker** : les scénarios du navigateur tournent sur plusieurs workers (`TESTS_WORKERS`, par défaut la moitié des cœurs, 3 au plus : 3 workers vont aussi vite que 4 sur le Mac de Jérôme et se gênent moins). Le worker N utilise le projet `demo-chevalier-ia-os-wN` sur le même émulateur : ses données et ses règles ne touchent jamais celles des autres. L'appli apprend le projet et les ports par `window.__emulateurs` (posé par `e2e/outils.js`, lu seulement en mode test, voir `js/os/firebase.js`).
-- **Format téléphone seulement là où il compte** : les scénarios étiquetés `@sans-telephone` (indépendants de la taille d'écran : données, droits, logique) ne tournent qu'en format ordinateur. **Dans le doute, ne pas étiqueter** : un scénario sans étiquette tourne dans les deux formats.
+- **Plus de format téléphone (décision du 01/12/2026)** : les scénarios ne tournent qu'en format ordinateur. Les étiquettes `@sans-telephone` et les branches `estTelephone` des specs restent pour l'instant, sans effet ; elles seront retirées module par module (`.github/A-FAIRE.md`).
 - Les comptes Auth ne sont vidés entre deux scénarios que s'il n'y a qu'un worker (l'émulateur Auth les range dans un projet commun à tous les workers).
 
 ## Fichiers générés

@@ -29,9 +29,11 @@ import { demarrerJournal, arreterJournal } from './os/journal-donnees.js';
 import { demarrer as demarrerSocle, arreter as arreterSocle } from './modules/crm/donnees.js';
 import { objectifsDepart as objectifsNeutres, CONFIG_NEUTRE } from './modules/crm/logique.js';
 import { h, icone, lirePreference, vider, remplir, toast } from './os/ui.js';
+import { afficherBandeauOrdinateur } from './os/bandeau-ordinateur.js';
 
 appliquerTheme(lirePreference('theme', 'sombre'));
 demarrerPwa();
+afficherBandeauOrdinateur(); // pas de version téléphone (01/12/2026) : sur un petit écran tactile, rappel « zoome avec deux doigts », chez Jérôme comme chez les clients
 
 const racine = document.getElementById('app');
 let session = null; // { compte, coquille, apis: Map(id → api), vue: { cle, quitter } }
