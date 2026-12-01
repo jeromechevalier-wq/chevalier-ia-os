@@ -70,7 +70,7 @@ export function reglagesExportTableauAchats(page) {
     h('p', { class: 'aide' }, 'Télécharge la liste de toutes les factures lues par le tableau de bord dans un fichier pour Excel (date, fournisseur, numéro, chantier, statut, montant, alertes). Les coordonnées bancaires n’y figurent jamais.'),
     h('div', { class: 'ligne-boutons' },
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-tableauachats' }, onclick: () => exporterFactures() }, icone('download', { taille: 16 }), 'Exporter mes données'))),
-    // 043 (idée 13) : les décisions sur les hausses (Acceptée, À négocier ; et les anciennes « Changer de fournisseur », plus proposée depuis le 30/11/2026), tout l'historique.
+    // 043 (idée 13) : les décisions sur les hausses (Prix accepté, À négocier ; et les anciennes « Changer de fournisseur », plus proposée depuis le 30/11/2026), tout l'historique.
     h('section', { class: 'carte-section', id: 'reglages-export-decisions-hausses' },
       h('h2', {}, icone('download', { taille: 18 }), 'Décisions sur les hausses'),
       h('p', { class: 'aide' }, 'Télécharge toutes les décisions prises sur les hausses de prix (Prix et hausses) : article, fournisseur, décision, prix décidé, qui et quand, y compris les décisions remplacées.'),

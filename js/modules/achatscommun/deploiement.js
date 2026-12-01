@@ -4,6 +4,6 @@ const geler = (liste) => Object.freeze(liste.map((e) => Object.freeze(e)));
 
 export const ETAPES_DEPLOIEMENT_ACHATS = geler([
   { id: 'achats-plateforme', groupe: 'avant', module: 'achatsfournisseurs', type: 'manuel', libelle: 'Modules Achats : absents chez les clients',
-    reparation: 'Les cinq modules Achats n’existent que dans cet espace. Pour les ouvrir à un autre espace, il reste à faire : relier sa base au projet de connexion, régler la connexion par espace, et fermer les règles de la plateforme. Tant que ce n’est pas fait, ils ne sont pas activables ailleurs. La porte de la base (fonction basePorte) n’existe pas non plus sur la plateforme des autres espaces : elle n’existe que dans un espace qui a sa propre base. Les décisions sur les hausses de prix (Acceptée, À négocier) passent par cette porte : elles sont donc absentes elles aussi chez les autres espaces.',
+    reparation: 'Les cinq modules Achats n’existent que dans cet espace. Pour les ouvrir à un autre espace, il reste à faire : relier sa base au projet de connexion, régler la connexion par espace, et fermer les règles de la plateforme. Tant que ce n’est pas fait, ils ne sont pas activables ailleurs. La porte de la base (fonction basePorte) n’existe pas non plus sur la plateforme des autres espaces : elle n’existe que dans un espace qui a sa propre base. Les décisions sur les hausses de prix (Prix accepté, À négocier) passent par cette porte : elles sont donc absentes elles aussi chez les autres espaces.',
     route: 'reglages/base' },
 ]);

@@ -40,7 +40,7 @@ export const fichierFournisseurs = (lignes) => ({
 });
 
 /** 043 (idée 13) : les décisions sur les hausses, TOUT l'historique (une décision remplacée reste, avec sa date d'archivage). Libellés de l'écran. */
-export const LIBELLES_DECISION_CSV = Object.freeze({ acceptee: 'Acceptée', a_negocier: 'À négocier', changer_fournisseur: 'Changer de fournisseur' });
+export const LIBELLES_DECISION_CSV = Object.freeze({ acceptee: 'Prix accepté', a_negocier: 'À négocier', changer_fournisseur: 'Changer de fournisseur' });
 /** Jour de Paris (un horodatage UTC de 23 h 30 le 30/11 est le 01/12 à Paris). */
 const quand = (v) => { const j = jourParis(v); return j ? formater(j, 'date') : ''; };
 /** Décisions des hausses. Comme les 6 fichiers des onglets : AUCUNE adresse e-mail dans le fichier ; une personne s'écrit par son prénom (prenomDe). */
