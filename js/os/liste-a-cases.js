@@ -27,10 +27,11 @@ let numero = 0;
  * - `libelle` : nom du groupe (pour les lecteurs d'écran) ; `cle` : mis en `data-cle` sur chaque case (comme la fenêtre commune) ;
  * - `options` : [{ valeur, libelle }] ou { separateur: true } (trait fin entre les favoris et les autres) ;
  * - `choisis` : valeurs cochées au départ ; `surChange(valeurs)` : appelé à chaque case cochée ou décochée ;
+ * - `resume(libelles, valeurs)` : facultatif, texte du champ fermé (null = le texte habituel : « Toutes », la valeur, « N choisies ») ;
  * - `ligne(o, label)` : facultatif, habille la ligne d'une valeur (ex. : l'étoile des favoris des Achats) ; renvoie l'élément de la ligne.
  * Renvoie { element, redessiner(options), valeurs() }.
  */
-export function listeACases({ libelle, cle = '', options, choisis = [], surChange = () => {}, ligne = null, libelleTout = 'Toutes' }) {
+export function listeACases({ libelle, cle = '', options, choisis = [], surChange = () => {}, ligne = null, libelleTout = 'Toutes', resume: resumeSur = null }) {
   let coches = [...choisis];
   let opts = options;
   const id = `liste-a-cases-${++numero}`;
@@ -47,7 +48,7 @@ export function listeACases({ libelle, cle = '', options, choisis = [], surChang
 
   const libelleDe = (v) => opts.find((o) => !o.separateur && o.valeur === v)?.libelle ?? String(v);
   function majResume() {
-    resume.textContent = resumeChoix(coches.map(libelleDe), libelleTout);
+    resume.textContent = resumeSur?.(coches.map(libelleDe), coches) ?? resumeChoix(coches.map(libelleDe), libelleTout);
     element.classList.toggle('liste-a-cases-active', coches.length > 0);
   }
   function ouvrir() { panneau.hidden = false; bouton.setAttribute('aria-expanded', 'true'); recherche.focus(); }

@@ -12,7 +12,9 @@ import { enteteListe, barreListe } from '../crm/barre-liste.js';
 import { texteAcces } from '../achatscommun/etat.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { lettresFournisseurs } from '../achatscommun/lettres.js';
-import { recompterHaussesATraiter, recompterNegociations } from '../achatscommun/periode-base.js';
+import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
+import { surPeriode } from '../achatscommun/periode.js';
+import { lirePeriodeAchats, recompterHaussesATraiter, recompterNegociations } from '../achatscommun/periode-base.js';
 import { ETATS_EN_COURS, LIBELLES_ETAT } from '../achatscommun/negociations.js';
 import { dateJourFichier } from './filtrage.js';
 import { lireEcranNegociations, verifierAccesNegociations } from './donnees.js';
@@ -23,7 +25,7 @@ import { fenetreResultatNegociation } from './fenetre-resultat.js';
 import {
   TITRE, EXPLICATION, ROUTE_HAUSSES, TEXTES, TYPES, COLONNES, CRITERES_TRI, CRITERES_VIDES, criteresDeDepart, criteresPoses, colonneFiltree, compteursListe, enJeuDe, etatsEnCours,
   fichierNegociations, filtrerNegociations, lettresSecours, legendeFournisseurs, libelleMoyenCourt, lireTri, moisDeLaListe, nombreFiltres, nomArticle, pastilleEtat, pastillesFiltres,
-  aBoutonNoter, retirerCritere, sousPastille, texteCompteur, texteDepense, texteJours, textePied, textesPrixAvant, textesPrixObtenu, texteLong, trierNegociations, triApresClic,
+  aBoutonNoter, aLienChanger, phraseFinNegociation, retirerCritere, sousPastille, texteCompteur, texteDepense, texteFermeesCachees, texteJours, textePied, textesPrixAvant, textesPrixObtenu, texteLignesFermees, titreLegende, trierNegociations, triApresClic,
 } from './negociations-logique.js';
 
 const CLE_TRI = 'tri.negociations';
@@ -65,7 +67,7 @@ async function fenetreFiltres(criteres, { groupe = null, legende = [] } = {}) {
     h('div', { class: 'cases' }, TYPES.map((t) => h('label', { class: 'case' },
       h('input', { type: 'checkbox', checked: brouillon.types.includes(t.id), dataset: { cle: 'types', valeur: t.id },
         onchange: (e) => { brouillon = { ...brouillon, types: e.target.checked ? [...brouillon.types.filter((v) => v !== t.id), t.id] : brouillon.types.filter((v) => v !== t.id) }; } }), t.libelle))));
-  const etats = listeACases({ libelle: 'État', cle: 'etats', options: NOTES_ETATS, choisis: brouillon.etats, libelleTout: 'Tous les états', surChange: (v) => { brouillon = { ...brouillon, etats: v }; } });
+  const etats = listeACases({ libelle: 'État', cle: 'etats', options: NOTES_ETATS, choisis: brouillon.etats, libelleTout: 'Tous les états', resume: (libelles, valeurs) => (etatsEnCours(valeurs) ? `En cours (${valeurs.length} choisis)` : null), surChange: (v) => { brouillon = { ...brouillon, etats: v }; } });
   const groupeEtat = h('fieldset', { class: 'bloc-champ groupe-cases groupe-colonne', dataset: { groupe: 'etat', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'État'), etats.element);
   const corps = h('div', { class: 'pile filtres-corps' },
     groupeContient({ cle: 'article', libelle: 'Article', valeur: brouillon.article, surChange: champ('article') }),
@@ -89,7 +91,8 @@ async function fenetreFiltres(criteres, { groupe = null, legende = [] } = {}) {
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
  * `lire`, `verifier`, `ouvrirResultat` et `recompter` se remplacent dans les tests.
  */
-export function rendreNegociations(conteneur, { lire = lireEcranNegociations, verifier = verifierAccesNegociations, ouvrirResultat = fenetreResultatNegociation, recompter = null } = {}) {
+export function rendreNegociations(conteneur, { lire = lireEcranNegociations, verifier = verifierAccesNegociations, ouvrirResultat = fenetreResultatNegociation, recompter = null, lireLaPeriode = lirePeriodeAchats } = {}) {
+  feuilleCommune(); // la pastille de la lettre du fournisseur (.cg-lettre) vit dans la feuille commune des Achats
   let vivant = true;
   let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
   let lecture = 'chargement'; // chargement | ok | erreur
@@ -141,49 +144,73 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   async function charger(silencieux) {
     const numero = ++numeroLecture;
     if (!silencieux) { lecture = 'chargement'; rendre(); }
+    let reussi = true;
     try {
       const r = await lire();
-      if (!vivant || numero !== numeroLecture) return;
+      if (!vivant || numero !== numeroLecture) return true;
+      try { await lireLaPeriode(); } catch (e) { console.warn('Négociations : période illisible (12 mois)', e?.code ?? e?.message); } // comme l'écran Prix et hausses : la période de l'espace avant les lettres
       lignes = r.negociations;
       lettresSecoursActif = r.factures === null;
       lettres = r.factures === null ? lettresSecours(lignes)
         : lettresFournisseurs(r.factures, fenetrePeriode(), lignes.map((l) => ({ fournisseur_id: l.fournisseur_id, fournisseur: l.fournisseur })).filter((p) => p.fournisseur_id));
       lecture = 'ok';
     } catch (e) {
-      if (!vivant || numero !== numeroLecture) return;
-      if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; rendre(); return; }
+      if (!vivant || numero !== numeroLecture) return true;
+      if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; rendre(); return false; }
       console.warn('Négociations : lecture impossible', e?.code ?? e?.message);
+      reussi = false;
       if (!silencieux) lecture = 'erreur';
     }
     rendre();
+    return reussi;
   }
 
   // ------------------------------------------------------------ dessin
   const lettreDe = (l) => lettres.get(l.fournisseur_id)?.lettre ?? '?';
+  const basculer = (id) => { if (ouverts.has(id)) ouverts.delete(id); else ouverts.add(id); rendre(); };
 
-  /** Un texte de 3 lignes au plus, puis « voir tout » (la ligne dessous montre le texte entier). */
-  function texteCoupe(l, valeur, role) {
-    return h('div', { class: 'neg-texte' },
-      h('div', { class: 'neg-clamp', dataset: { role } }, valeur),
-      texteLong(valeur) ? h('button', { type: 'button', class: 'ta-lien neg-voir-tout', dataset: { action: 'voir-tout', decision: l.decision_id },
-        onclick: () => { if (ouverts.has(l.decision_id)) ouverts.delete(l.decision_id); else ouverts.add(l.decision_id); rendre(); } }, ouverts.has(l.decision_id) ? TEXTES.reduire : TEXTES.voirTout) : null);
+  /**
+   * Un texte de 3 lignes au plus (coupé par le navigateur avec « … »), puis « voir tout » SEULEMENT s'il est vraiment coupé : le lien est caché, puis montré par `mesurer()` après
+   * l'affichage (scrollHeight > clientHeight), jamais d'après un nombre de caractères. La ligne ouverte garde « réduire ».
+   */
+  function texteCoupe(l, valeur, role, classe = '') {
+    return h('div', { class: 'neg-texte', dataset: { coupe: '' } },
+      h('div', { class: `neg-clamp ${classe}`.trim(), dataset: { role } }, valeur),
+      h('button', { type: 'button', class: 'ta-lien neg-voir-tout', hidden: !ouverts.has(l.decision_id), dataset: { action: 'voir-tout', decision: l.decision_id }, onclick: () => basculer(l.decision_id) },
+        ouverts.has(l.decision_id) ? TEXTES.reduire : TEXTES.voirTout));
+  }
+  /** Montre « voir tout » sous chaque texte réellement coupé (mesure après affichage). */
+  function mesurer() {
+    if (!vivant) return;
+    for (const bloc of zone.querySelectorAll('[data-coupe]')) {
+      const clamp = bloc.firstElementChild;
+      const bouton = bloc.querySelector('.neg-voir-tout');
+      if (!clamp || !bouton) continue;
+      const id = bloc.closest('tr')?.dataset.decision;
+      bouton.hidden = !((id && ouverts.has(id)) || clamp.scrollHeight > clamp.clientHeight + 1);
+    }
   }
   const celluleJeu = (l, moyen) => {
     const e = enJeuDe(l, moyen);
-    if (e.montant) return h('td', { class: 'neg-droite', dataset: { libelle: moyen ? 'En jeu au prix moyen' : 'En jeu au dernier prix', role: moyen ? 'en-jeu-moyen' : 'en-jeu', genre: e.genre ?? '' } },
+    const base = { class: 'neg-droite', dataset: { libelle: moyen ? 'En jeu au prix moyen' : 'En jeu au dernier prix', role: moyen ? 'en-jeu-moyen' : 'en-jeu' } };
+    if (e.montant) return h('td', { ...base, dataset: { ...base.dataset, genre: e.genre ?? '' } },
       h('span', { class: `neg-jeu neg-jeu-${e.genre}` }, e.montant), h('span', { class: 'neg-sous' }, e.genre === 'economies' ? 'économies' : 'surcoût'));
-    return h('td', { class: 'neg-droite', dataset: { libelle: moyen ? 'En jeu au prix moyen' : 'En jeu au dernier prix', role: moyen ? 'en-jeu-moyen' : 'en-jeu', genre: 'manquant' } }, h('span', { class: 'neg-sous neg-raison' }, e.raison));
+    // Sans montant : un texte COURT dans la case (3 lignes au plus) ; la phrase entière est dans la ligne ouverte par « voir tout ».
+    return h('td', { ...base, dataset: { ...base.dataset, genre: 'manquant' } }, texteCoupe(l, e.court ?? e.raison, moyen ? 'en-jeu-moyen-raison' : 'en-jeu-raison', 'neg-sous neg-raison'));
   };
-  async function noter(l) {
-    const r = await ouvrirResultat({ ligne: l, ecrire: ecrireResultat });
+  async function noter(l, corriger = false) {
+    const initial = corriger && l.resultat ? { resultat: l.resultat, prix_obtenu: l.prix_obtenu, date_fin: '', note: l.note } : null;
+    const r = await ouvrirResultat({ ligne: l, initial, ecrire: ecrireResultat });
     if (!r?.ok || !vivant) return;
     toast('Résultat enregistré');
     void (recompter ?? (() => Promise.all([recompterNegociations(), recompterHaussesATraiter()])))();
-    await charger(true);
+    const ok = await charger(true);
+    if (!ok && vivant) toast('Résultat enregistré, mais la liste n’a pas pu être relue : actualise la page pour la voir à jour.', { type: 'erreur' });
   }
   function ligneDe(l) {
     const p = pastilleEtat(l);
     const sous = sousPastille(l);
+    const fin = phraseFinNegociation(l);
     const avant = textesPrixAvant(l);
     const obtenu = textesPrixObtenu(l);
     const tr = h('tr', { class: `ligne-liste neg-ligne${l.en_retard && l.etat === 'a_negocier' ? ' neg-retard' : ''}`, dataset: { decision: l.decision_id, etat: l.etat } },
@@ -193,26 +220,38 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
       h('td', { dataset: { libelle: 'État', role: 'etat' } },
         h('span', { class: `ta-hausse-pastille ${p.classe}`, dataset: { role: 'neg-pastille' } }, p.libelle),
         sous ? h('span', { class: `neg-sous${sous.retard ? ' neg-sous-retard' : ''}`, dataset: { role: 'neg-sous-pastille' } }, sous.texte) : null,
-        l.note ? texteCoupe(l, l.note, 'note') : null,
-        aBoutonNoter(l) ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit neg-noter', dataset: { action: 'noter-resultat', decision: l.decision_id }, onclick: () => { void noter(l); } }, icone('handshake', { taille: 16 }), TEXTES.noter) : null),
+        fin ? h('span', { class: 'neg-sous', dataset: { role: 'neg-fin' } }, fin) : null,
+        l.note ? texteCoupe(l, `Note : ${l.note}`, 'note', 'neg-sous neg-note') : null,
+        aBoutonNoter(l) ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit neg-noter', dataset: { action: 'noter-resultat', decision: l.decision_id }, onclick: () => { void noter(l); } }, icone('handshake', { taille: 16 }), TEXTES.noter) : null,
+        aLienChanger(l) ? h('button', { type: 'button', class: 'ta-lien neg-changer', dataset: { action: 'changer-resultat', decision: l.decision_id }, onclick: () => { void noter(l, true); } }, 'changer') : null),
       h('td', { dataset: { libelle: 'Depuis', role: 'depuis' } }, l.depuis ? jjmm(l.depuis) : 'date inconnue', l.jours_depuis !== null ? h('span', { class: 'neg-sous' }, texteJours(l.jours_depuis)) : null),
-      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix avant', role: 'prix-avant' } }, avant.dernier, avant.quand ? h('span', { class: 'neg-sous' }, avant.quand) : null,
-        avant.moyen ? h('span', { class: 'neg-sous' }, `${avant.libelleMoyen} : ${avant.moyen}`) : h('span', { class: 'neg-sous neg-raison' }, avant.moyenManque)),
-      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix obtenu', role: 'prix-obtenu' } }, obtenu.montant ? [h('span', {}, obtenu.montant), obtenu.suite ? h('span', { class: 'neg-sous' }, obtenu.suite) : null] : h('span', { class: 'neg-sous neg-raison' }, obtenu.raison)),
+      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix avant', role: 'prix-avant' } }, h('span', { class: 'neg-prix' }, avant.dernier), avant.quand ? h('span', { class: 'neg-sous' }, avant.quand) : null,
+        avant.moyen ? [h('span', { class: 'neg-prix' }, avant.moyen), h('span', { class: 'neg-sous' }, avant.libelleMoyen)] : h('span', { class: 'neg-sous neg-raison' }, avant.moyenManque)),
+      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix obtenu', role: 'prix-obtenu' } }, obtenu.montant ? [h('span', { class: 'neg-prix' }, obtenu.montant), obtenu.suite ? h('span', { class: 'neg-sous' }, obtenu.suite) : null] : texteCoupe(l, obtenu.raison, 'prix-obtenu-raison', 'neg-sous neg-raison')),
       celluleJeu(l, false), celluleJeu(l, true));
     if (!ouverts.has(l.decision_id)) return [tr];
+    // La ligne ouverte (dessin v3b 3a) : le texte entier sur toute la largeur, sous un titre en petites capitales, puis « réduire ».
+    const jeu = [[false, 'En jeu sur un an, au dernier prix'], [true, 'En jeu sur un an, au prix moyen']].map(([m, titre]) => ({ titre, e: enJeuDe(l, m) })).filter((x) => !x.e.montant);
+    const bloc = (titre, contenu, role) => h('div', { class: 'neg-detail-bloc', dataset: { role } }, h('p', { class: 'neg-detail-titre' }, titre), h('p', { class: 'neg-detail-texte' }, contenu));
     const detail = h('tr', { class: 'neg-detail', dataset: { role: 'neg-detail', decision: l.decision_id } },
       h('td', { colspan: String(COLONNES.length), class: 'neg-detail-cellule' },
-        h('p', {}, h('strong', {}, nomArticle(l)), l.reference_fournisseur && l.designation ? ` · réf. ${l.reference_fournisseur}` : ''),
-        l.note ? h('p', { class: 'neg-note-entiere', dataset: { role: 'note-entiere' } }, h('strong', {}, 'Note : '), l.note) : null,
+        bloc('Article (texte entier)', `${nomArticle(l)}${l.reference_fournisseur && l.designation ? ` · réf. ${l.reference_fournisseur}` : ''}`, 'article-entier'),
+        l.note ? bloc('Note de la négociation (texte entier)', l.note, 'note-entiere') : null,
+        jeu.map((x) => bloc(`${x.titre} (texte entier)`, x.e.raison, 'jeu-entier')),
+        !obtenu.montant ? bloc('Prix obtenu (texte entier)', obtenu.raison, 'obtenu-entier') : null,
         h('button', { type: 'button', class: 'ta-lien neg-voir-tout', dataset: { action: 'reduire', decision: l.decision_id }, onclick: () => { ouverts.delete(l.decision_id); rendre(); } }, TEXTES.reduire)));
     return [tr, detail];
   }
+  const INFOS_COLONNES = Object.freeze({
+    en_jeu: 'En jeu sur un an, au dernier prix payé avant la négociation : le surcoût qu’il reste à récupérer (orange : ligne pas encore négociée ou refusée), ou les économies déjà obtenues (vert : ligne négociée). Écart de prix × quantité achetée, ramené à un an.',
+    en_jeu_moyen: 'Même calcul, au prix moyen payé sur la période de l’espace, figé le jour où le résultat est noté.',
+  });
   function enteteColonne(c, groupeColonne) {
     const actif = tri.critere === c.id;
-    const bouton = c.sansTri ? c.libelle : h('button', { type: 'button', class: 'tri', dataset: { tri: c.id }, onclick: () => changerTri(triApresClic(tri, c.id)) }, c.libelle, actif ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null);
+    const bouton = c.sansTri ? h('span', { class: 'tri tri-sans' }, c.libelle) : h('button', { type: 'button', class: 'tri', dataset: { tri: c.id }, onclick: () => changerTri(triApresClic(tri, c.id)) }, c.libelle, actif ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null);
     return h('th', { scope: 'col', class: c.droite ? 'neg-droite' : '', rowspan: groupeColonne ? undefined : '2', dataset: { colonne: c.id }, 'aria-sort': actif ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
-      h('div', { class: 'entete-colonne' }, bouton, entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltree(criteres, c.id), auClic: (colonne) => { void ouvrirFiltres(colonne); } })));
+      h('div', { class: 'entete-colonne' }, bouton, INFOS_COLONNES[c.id] ? iconeInfo(INFOS_COLONNES[c.id], c.libelle) : null,
+        entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltree(criteres, c.id), auClic: (colonne) => { void ouvrirFiltres(colonne); } })));
   }
   function tableau(liste) {
     const moisListe = moisDeLaListe(lignes);
@@ -220,19 +259,18 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     const colonnesSimples = COLONNES.filter((c) => !c.groupe);
     const libelleMoyen = libelleMoyenCourt(moisListe);
     const colonnesJeu = jeu.map((c) => (c.id === 'en_jeu_moyen' ? { ...c, libelle: libelleMoyen.charAt(0).toUpperCase() + libelleMoyen.slice(1) } : c));
-    const info = (texte) => iconeInfo(texte, 'En jeu sur un an');
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-negociations', dataset: { role: 'tableau-negociations' } },
       h('thead', {},
-        h('tr', {}, colonnesSimples.map((c) => enteteColonne(c, false)), h('th', { scope: 'colgroup', colspan: '2', class: 'neg-droite neg-tete-groupe' }, 'En jeu sur un an',
-          info('Ce que cette négociation pèse sur un an, au volume acheté : le surcoût qu’il reste à récupérer (orange), ou les économies déjà obtenues (vert). Deux montants : au dernier prix payé, et au prix moyen.'))),
+        h('tr', {}, colonnesSimples.map((c) => enteteColonne(c, false)), h('th', { scope: 'colgroup', colspan: '2', class: 'neg-droite neg-tete-groupe' }, 'En jeu sur un an')),
         h('tr', {}, colonnesJeu.map((c) => enteteColonne(c, true)))),
       h('tbody', {}, liste.flatMap(ligneDe))));
   }
   function legende(liste) {
     const leg = legendeFournisseurs(liste, lettres);
     if (!leg.length) return null;
-    return h('div', { class: 'neg-legende carte-section', dataset: { role: 'neg-legende' } }, h('span', { class: 'neg-legende-titre' }, 'Fournisseurs'),
-      leg.map((f) => h('span', { class: 'neg-legende-item', dataset: { lettre: f.lettre } }, h('span', { class: 'cg-lettre' }, f.lettre), ` ${f.nom}`, f.depense !== null && f.depense !== undefined ? h('span', { class: 'neg-sous' }, texteDepense(f.depense)) : null)));
+    return h('div', { class: 'neg-legende carte-section', dataset: { role: 'neg-legende' } }, h('p', { class: 'neg-legende-titre' }, titreLegende(surPeriode(), lettresSecoursActif)),
+      leg.map((f) => h('div', { class: 'neg-legende-item', dataset: { lettre: f.lettre } }, h('span', { class: 'cg-lettre' }, f.lettre), h('span', { class: 'neg-legende-nom' }, f.nom),
+        f.depense !== null && f.depense !== undefined ? h('span', { class: 'neg-legende-depense' }, texteDepense(f.depense)) : null)));
   }
   function dessinerAcces(etat) {
     const alerte = etat !== 'non-regle';
@@ -259,7 +297,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     remplir(compteur, texteCompteur(compteursListe(lignes)));
     if (lignes.length === 0) {
       remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, TEXTES.vide), h('p', { class: 'aide' }, TEXTES.videAide),
-        h('a', { class: 'bouton bouton-secondaire', href: lien(ROUTE_HAUSSES), dataset: { action: 'ouvrir-hausses' } }, icone('chevron-right', { taille: 16 }), TEXTES.videBouton)));
+        h('a', { class: 'bouton bouton-secondaire', href: lien(ROUTE_HAUSSES), dataset: { action: 'ouvrir-hausses' } }, icone('arrow-up', { taille: 16 }), TEXTES.videBouton)));
       return;
     }
     affiches = trierNegociations(filtrerNegociations(lignes, criteres, lettres), tri, lettres);
@@ -271,17 +309,21 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => retirer(p.cle) }, icone('x', { taille: 12 })))),
       criteresPoses(criteres) && nombreFiltres(criteres) + (String(criteres.recherche).trim() ? 1 : 0) > 1
         ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'tout-effacer' }, onclick: () => { criteres = { ...CRITERES_VIDES }; majChampRecherche(); rendre(); } }, 'Tout effacer') : null);
+    const fermees = texteLignesFermees(criteres, affiches.length);
+    if (fermees) remplir(compteur, fermees);
     boutonExport.disabled = affiches.length === 0;
     boutonExport.title = affiches.length === 0 ? TEXTES.rienAExporter : 'Télécharger ce qui est affiché (fichier pour tableur)';
     if (affiches.length === 0) {
       const seulementEnCours = etatsEnCours(criteres.etats) && nombreFiltres(criteres) === 1 && String(criteres.recherche).trim() === '';
       remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide', filtre: seulementEnCours ? 'en-cours' : 'recherche' } },
         h('p', {}, seulementEnCours ? TEXTES.rienEnCours : TEXTES.rechercheVide),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-effacer' }, onclick: () => { criteres = { ...CRITERES_VIDES }; majChampRecherche(); rendre(); } }, seulementEnCours ? 'Voir aussi les négociations terminées ou refusées' : 'Tout effacer'),
-        h('p', { class: 'neg-pied', dataset: { role: 'neg-pied' } }, textePied(lignes.length, 0, criteres))));
+        seulementEnCours ? h('p', { class: 'aide', dataset: { role: 'neg-cachees' } }, texteFermeesCachees(lignes.length)) : null,
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-effacer' }, onclick: () => { criteres = { ...CRITERES_VIDES }; majChampRecherche(); rendre(); } }, 'Tout effacer'),
+        seulementEnCours ? null : h('p', { class: 'neg-pied', dataset: { role: 'neg-pied' } }, textePied(lignes.length, 0, criteres))));
       return;
     }
     remplir(zone, legende(affiches), tableau(affiches), h('p', { class: 'neg-pied', dataset: { role: 'neg-pied' } }, textePied(lignes.length, affiches.length, criteres)));
+    mesurer();
   }
 
   function exporter() {
@@ -290,7 +332,10 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     if (ok) toast('Export téléchargé');
   }
 
+  const remesurer = () => mesurer();
+  window.addEventListener('resize', remesurer);
+  void document.fonts?.ready?.then(remesurer);
   rendre();
   void verifierPuisLire(false);
-  return () => { vivant = false; };
+  return () => { vivant = false; window.removeEventListener('resize', remesurer); };
 }

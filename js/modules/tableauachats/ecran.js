@@ -71,6 +71,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
   // `tronque` : la vue a atteint le plafond de pages (l'onglet le dit).
   let poids = { etat: null, classes: null, tronque: false };
   let surPoids = null; // l'onglet affiché se met à jour sur place quand le poids arrive (la recherche garde son focus)
+  let numeroNegociations = 0;
   let surNegociations = null; // négociation des hausses (PR B1) : les zones de décision des cartes se redessinent quand les négociations arrivent
   let surCalculs = null; // C12 (Q65) : seules les boîtes du surcoût du détail ouvert sont refaites quand le calcul 047 arrive
   let prixDemande = false, fournDemande = false, poidsDemande = false, poidsVoulu = false;
@@ -97,7 +98,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     ecouterCalculs(f) { surCalculs = f; },
     ecouterNegociations(f) { surNegociations = f; },
     // Négociation des hausses : après « Négocier » ou une note de résultat, on relit les négociations (sans toucher au reste) et on recompte le menu « Négociations ».
-    relireNegociations: () => { if (prix.donnees) void chargerLesNegociations(prix.donnees); },
+    relireNegociations: () => (prix.donnees ? chargerLesNegociations(prix.donnees) : Promise.resolve(true)),
     recompterNegociations() { void compterLesNegociations(); },
   };
   function quitterFiltreAdresse() {
@@ -224,11 +225,13 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
    * Le résultat (liste, ou null en échec : les cartes gardent leur état d'avant) est posé sur l'objet des prix affiché ; seules les zones de décision se redessinent.
    */
   async function chargerLesNegociations(d) {
+    const numero = ++numeroNegociations; // seule la dernière lecture compte (une lecture lente ne remplace pas une plus récente)
     let n = null;
     try { n = await lireLesNegociations(); } catch (e) { console.warn('Prix et hausses : négociations indisponibles', e?.code ?? e?.message); n = null; }
-    if (!vivant || prix.donnees !== d) return;
+    if (!vivant || prix.donnees !== d || numero !== numeroNegociations) return true;
     d.negociations = n ?? d.negociations ?? null;
     if (onglet === 'prix' && surNegociations) surNegociations();
+    return n !== null; // faux : la relecture a échoué (la carte garde ce qu'elle savait)
   }
   async function chargerLePoids() {
     poidsDemande = true;

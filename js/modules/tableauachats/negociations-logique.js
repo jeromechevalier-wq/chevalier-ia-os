@@ -81,13 +81,14 @@ export const libelleMoyenCourt = (mois) => (mois !== null && mois !== undefined 
 /** Les mois couverts de la liste (le même nombre sur toutes les lignes) : le premier trouvé, sinon null. */
 export const moisDeLaListe = (lignes) => { for (const l of lignes ?? []) { if (l.mois_couverts !== null && l.mois_couverts !== undefined) return l.mois_couverts; } for (const l of lignes ?? []) { if (l.mois_couverts_avant !== null && l.mois_couverts_avant !== undefined) return l.mois_couverts_avant; } return null; };
 
+const NBSP = ' ';
 const prix = (v) => formater(v, 'prix');
 /** La pastille d'état d'une ligne : { classe, libelle }. Les couleurs sont celles des pastilles de la carte (vert « Prix accepté », orange « À négocier », gris « Terminé »). */
 export function pastilleEtat(l) {
   switch (l.etat) {
     case 'negociee': return { classe: 'ta-hausse-acceptee', libelle: `🤝 ${LIBELLES_ETAT.negociee}${l.prix_obtenu !== null ? ` à ${prix(l.prix_obtenu)}` : ''}` };
     case 'refusee': return { classe: 'ta-hausse-negocier', libelle: `✗ ${LIBELLES_ETAT.refusee}` };
-    case 'terminee': return { classe: 'ta-hausse-terminee', libelle: LIBELLES_ETAT.terminee };
+    case 'terminee': return { classe: 'ta-hausse-terminee', libelle: `${LIBELLES_ETAT.terminee}${l.prix_obtenu !== null ? ` · ${prix(l.prix_obtenu)}` : ''}` };
     default: return { classe: 'ta-hausse-negocier', libelle: `☎ ${LIBELLES_ETAT.a_negocier}` };
   }
 }
@@ -100,14 +101,25 @@ export function sousPastille(l) {
 }
 /** Le bouton « Noter le résultat de la négociation » : seulement sous « À négocier » (les lignes Négociée, Terminée et Refusée n'en ont pas, dessin v3b). */
 export const aBoutonNoter = (l) => l.etat === 'a_negocier';
+/** « changer » : une ligne « Terminée » garde un accès à « Noter le résultat de la négociation » (comme la carte, par « changer »). */
+export const aLienChanger = (l) => l.etat === 'terminee';
+/**
+ * Sous la pastille « Terminée » : quand le prix avant la négociation était au-dessus du prix négocié, « Le prix négocié a pris fin le 30/11. Prix avant la négociation : 105,00 €. »
+ * (la vue 048 ne porte pas le dernier prix payé aujourd'hui : c'est le prix de la décision, copié). Sinon null.
+ */
+export function phraseFinNegociation(l) {
+  if (l.etat !== 'terminee' || l.terminee_sans_resultat || l.prix_obtenu === null || l.prix_avant === null || !(l.prix_avant > l.prix_obtenu)) return null;
+  const fin = jjmm(l.fin_le ?? l.date_fin);
+  return fin ? `Le prix négocié a pris fin le ${fin}. Prix avant la négociation : ${prix(l.prix_avant)}.` : null;
+}
 
 /** « Prix avant » : le dernier prix (daté) et le prix moyen (avec sa vraie période). Un prix moyen inconnu le dit (jamais une case vide). */
 export function textesPrixAvant(l) {
   return {
-    dernier: l.prix_avant !== null ? prix(l.prix_avant) : TEXTES_MANQUANTS.economiesSansPrixMoyen,
+    dernier: l.prix_avant !== null ? prix(l.prix_avant) : 'dernier prix inconnu',
     quand: l.date_avant ? `le ${jjmm(l.date_avant)}` : '',
     moyen: l.prix_moyen_avant !== null ? prix(l.prix_moyen_avant) : null,
-    libelleMoyen: l.prix_moyen_avant !== null ? libelleMoyenCourt(l.mois_couverts_avant).replace(/^prix moyen/, 'moyen') : '',
+    libelleMoyen: l.prix_moyen_avant !== null ? (l.mois_couverts_avant !== null && l.mois_couverts_avant !== undefined ? `moyen ${moisLibelle(l.mois_couverts_avant)}` : 'moyen') : '',
     moyenManque: l.prix_moyen_avant === null ? 'prix moyen inconnu' : '',
   };
 }
@@ -129,17 +141,21 @@ export function textesPrixObtenu(l) {
  * Prix et hausses (arrondiSurcout : « ≈ 1 200 € ») ; genre : « economies » (vert) ou « surcout » (orange) ; sans montant, `raison` dit pourquoi (mêmes mots que la base, la carte et l'assistant).
  * `nombre` sert au tri (null = en bas).
  */
+/** Le texte COURT d'une case sans montant (3 lignes au plus dans la colonne étroite) ; la phrase entière s'ouvre dans la ligne « voir tout ». */
+export const TEXTE_NON_RAPPROCHE_COURT = 'article pas rapproché : rien à comparer';
+export const raisonCourte = (raison) => (raison === TEXTES_MANQUANTS.nonRapproche ? TEXTE_NON_RAPPROCHE_COURT : raison);
 export function enJeuDe(l, moyen = false) {
   const n = moyen ? l.en_jeu_an_moyen : l.en_jeu_an;
   const genre = l.genre_en_jeu;
   if (n !== null && n > 0 && genre) {
     const arrondi = arrondiSurcout(n);
-    if (arrondi > 0) return { nombre: n, montant: `≈ ${eurosCalcul(arrondi)}`, genre, raison: null };
-    return { nombre: n, montant: null, genre, raison: 'moins de 1 €' };
+    if (arrondi > 0) return { nombre: n, montant: `≈${NBSP}${eurosCalcul(arrondi)}`, genre, raison: null };
+    return { nombre: n, montant: null, genre, raison: 'moins de 1 €', court: 'moins de 1 €' };
   }
   const raison = raisonEnJeu(l, moyen);
   if (n === 0 && !raison) return { nombre: 0, montant: `0 ${'€'}`, genre, raison: null };
-  return { nombre: n !== null && n >= 0 ? n : null, montant: null, genre: null, raison: raison ?? 'pas assez de données pour le calculer' };
+  const entiere = raison ?? 'pas assez de données pour le calculer';
+  return { nombre: n !== null && n >= 0 ? n : null, montant: null, genre: null, raison: entiere, court: raisonCourte(entiere) };
 }
 
 // ------------------------------------------------------------------ Les filtres (fenêtre « Filtres » et pastilles sous la barre)
@@ -312,6 +328,16 @@ export function compteursListe(lignes) {
   return { aTraiter, enCours };
 }
 export const texteCompteur = ({ aTraiter, enCours }) => `${aTraiter} à traiter · ${enCours} en cours`;
+/** Quand le filtre État ne montre que des états fermés (Terminée, Refusée) : « 3 lignes fermées » sous le titre (dessin v3b, page 11) ; sinon null (le compteur habituel). */
+export function texteLignesFermees(criteres, nombre) {
+  const e = criteres?.etats ?? [];
+  if (!e.length || !e.every((x) => !ETATS_EN_COURS.includes(x))) return null;
+  return `${nombre} ${nombre === 1 ? 'ligne fermée' : 'lignes fermées'}`;
+}
+/** Écran « rien en cours » : « 3 lignes terminées ou refusées sont cachées par le filtre État. » */
+export const texteFermeesCachees = (n) => (n === 1 ? '1 ligne terminée ou refusée est cachée par le filtre État.' : `${n} lignes terminées ou refusées sont cachées par le filtre État.`);
+/** Titre de la légende des fournisseurs (dessin v3b) ; sans dépenses lues, l'ordre alphabétique est dit. */
+export const titreLegende = (surPeriodeTexte, secours) => (secours ? 'Les fournisseurs de cette liste, par ordre alphabétique :' : `Les fournisseurs de cette liste, classés par dépense ${surPeriodeTexte} :`);
 /** Sous le tableau : « 6 lignes · 2 autres cachées par le filtre État ». Les lignes cachées par un autre filtre sont dites aussi (« cachées par les filtres »). */
 export function textePied(total, affichees, criteres) {
   const n = affichees;
@@ -345,8 +371,7 @@ export function lettresSecours(lignes) {
 }
 
 // ------------------------------------------------------------------ Le texte long : 3 lignes au plus, « voir tout »
-/** Vrai quand un texte risque de dépasser 3 lignes dans une cellule étroite (le navigateur coupe, ce test ne sert qu'à décider d'afficher « voir tout »). */
-export const texteLong = (t, caracteresParLigne = 28) => typeof t === 'string' && (t.split('\n').length > LIGNES_AFFICHEES || t.length > caracteresParLigne * LIGNES_AFFICHEES - 6);
+// « voir tout » ne dépend d'aucun nombre de caractères : l'écran MESURE chaque texte après l'avoir affiché (scrollHeight > clientHeight) et montre le lien seulement s'il est coupé.
 
 // ------------------------------------------------------------------ L'export
 /** Le fichier de l'export : les lignes AFFICHÉES, textes entiers (note complète), les deux montants en nombres, la lettre ET le nom du fournisseur. */

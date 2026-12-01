@@ -24,24 +24,25 @@ export async function fenetreResultatNegociation({ ligne, initial = null, ecrire
     libelle: '✓ Enregistrer le résultat',
     pret: () => etat.resultat === 'refuse' || (etat.resultat === 'obtenu' && String(etat.prix).trim() !== ''),
     contenu: (majBouton, dire) => {
-      const champPrix = h('input', { class: 'champ', type: 'text', inputMode: 'decimal', autocomplete: 'off', value: etat.prix, id: 'resultat-prix', dataset: { champ: 'prix-obtenu' },
+      const champPrix = h('input', { class: 'champ champ-court', type: 'text', inputMode: 'decimal', autocomplete: 'off', value: etat.prix, id: 'resultat-prix', dataset: { champ: 'prix-obtenu' },
         oninput: (e) => { etat.prix = e.target.value; dire(null); majBouton(); } });
-      const champDate = h('input', { class: 'champ', type: 'date', value: etat.dateFin, id: 'resultat-date-fin', dataset: { champ: 'date-fin' }, min: jour, oninput: (e) => { etat.dateFin = e.target.value; dire(null); } });
+      const champDate = h('input', { class: 'champ champ-court champ-date', type: 'date', value: etat.dateFin, id: 'resultat-date-fin', dataset: { champ: 'date-fin' }, min: jour, oninput: (e) => { etat.dateFin = e.target.value; dire(null); } });
       const champNote = h('textarea', { class: 'champ', rows: 3, id: 'resultat-note', dataset: { champ: 'note' }, 'aria-label': 'Note (facultatif)', oninput: (e) => { etat.note = e.target.value; } }, etat.note);
-      const blocObtenu = h('div', { class: 'pile', dataset: { role: 'bloc-obtenu' }, hidden: etat.resultat !== 'obtenu' },
+      const principe = h('p', { class: 'aide', dataset: { role: 'resultat-principe' }, hidden: etat.resultat !== 'obtenu' }, TEXTE_PRINCIPE);
+      const blocObtenu = h('div', { class: 'pile resultat-obtenu', dataset: { role: 'bloc-obtenu' }, hidden: etat.resultat !== 'obtenu' },
         h('label', { class: 'bloc-champ', for: 'resultat-prix' }, h('span', { class: 'etiquette' }, `Prix obtenu (€ HT${unite})`), champPrix),
         h('label', { class: 'bloc-champ', for: 'resultat-date-fin' }, h('span', { class: 'etiquette' }, 'Date de fin (facultatif)'), champDate));
       const choix = (valeur) => h('label', { class: 'case', dataset: { choix: valeur } },
         h('input', { type: 'radio', name: 'resultat-negociation', value: valeur, checked: etat.resultat === valeur, dataset: { resultat: valeur },
-          onchange: () => { etat.resultat = valeur; blocObtenu.hidden = valeur !== 'obtenu'; dire(null); majBouton(); if (valeur === 'obtenu') champPrix.focus(); } }),
+          onchange: () => { etat.resultat = valeur; blocObtenu.hidden = valeur !== 'obtenu'; principe.hidden = valeur !== 'obtenu'; dire(null); majBouton(); if (valeur === 'obtenu') champPrix.focus(); } }),
         LIBELLES_RESULTAT[valeur]);
+      // Dessin v2 2a : les deux choix l'un sous l'autre, le champ du prix (court) sous « J'ai obtenu un prix », pas de titre « Résultat ».
       return h('div', { class: 'pile' },
         h('p', { class: 'aide', dataset: { role: 'resultat-article' } }, h('strong', {}, nomArticle(ligne)), ligne.fournisseur ? ` · ${ligne.fournisseur}` : ''),
         h('p', { class: 'aide', dataset: { role: 'resultat-prix-avant' } }, lignePrixAvant(ligne)),
-        h('fieldset', { class: 'bloc-champ groupe-cases' }, h('legend', { class: 'etiquette' }, 'Résultat'), h('div', { class: 'cases' }, choix('obtenu'), choix('refuse'))),
-        blocObtenu,
+        h('div', { class: 'pile choix-resultat', role: 'radiogroup', 'aria-label': 'Résultat' }, choix('obtenu'), blocObtenu, choix('refuse')),
         h('label', { class: 'bloc-champ', for: 'resultat-note' }, h('span', { class: 'etiquette' }, 'Note (facultatif)'), champNote),
-        h('p', { class: 'aide', dataset: { role: 'resultat-principe' } }, TEXTE_PRINCIPE));
+        principe);
     },
     executer: async () => {
       const e = erreurResultat({ resultat: etat.resultat, prix: etat.prix, dateFin: etat.dateFin, prixDecision, aujourdhui: jour });

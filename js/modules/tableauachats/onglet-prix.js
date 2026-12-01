@@ -390,7 +390,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     const d = detail(ctx, groupe, donnees, lignes, masques, {
       filtres, surDecision: () => { majPuce(); ctx.recompterMenu?.(); ctx.relireNegociations?.(); ctx.recompterNegociations?.(); },
       // Un résultat noté : la décision n'est plus « à traiter » ni « à négocier » comme avant, les deux nombres du menu sont recomptés.
-      surResultat: () => { ctx.relireNegociations?.(); ctx.recompterNegociations?.(); ctx.recompterMenu?.(); },
+      surResultat: () => { ctx.recompterNegociations?.(); ctx.recompterMenu?.(); return ctx.relireNegociations?.(); },
       // Refus « le prix a changé » ou « plus en hausse » : la carte n'est plus à jour, on relit les prix (le groupe ouvert le reste).
       surPerime: () => ctx.relirePrix?.(),
       surFermer: () => { etat.choisi = null; dessiner(false); },

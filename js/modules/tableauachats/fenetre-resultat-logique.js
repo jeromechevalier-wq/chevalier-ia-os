@@ -8,7 +8,8 @@ export const TEXTE_PAS_UNE_BAISSE = 'Ce n’est pas une baisse : choisis « Refu
 export const TEXTE_DATE_PASSEE = 'La date de fin est déjà passée.';
 export const TEXTE_PRIX_MANQUANT = 'Écris le prix obtenu.';
 export const TEXTE_RESULTAT_MANQUANT = 'Choisis le résultat de la négociation.';
-export const TEXTE_PRINCIPE = 'Le prix obtenu devient le prix négocié : si une facture arrive plus chère, Factures te le signale.';
+// « …si une facture arrive plus chère, Factures te le signale » est retiré tant que la partie 2 (contestations) n'est pas codée (à remettre avec elle : .github/A-FAIRE.md). Montré seulement avec « J'ai obtenu un prix ».
+export const TEXTE_PRINCIPE = 'Le prix obtenu devient le prix négocié.';
 
 const nombreSaisi = (v) => { const s = String(v ?? '').trim().replace(/[\s  ]/g, '').replace(',', '.'); if (s === '') return null; const n = Number(s); return Number.isFinite(n) ? n : null; };
 

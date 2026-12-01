@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   enNegociation, negociationDe, texteJours, libelleMoyenCourt, moisDeLaListe, pastilleEtat, sousPastille, aBoutonNoter, textesPrixAvant, textesPrixObtenu, enJeuDe, criteresDeDepart, CRITERES_VIDES,
   filtrerNegociations, nombreFiltres, pastillesFiltres, retirerCritere, colonneFiltree, lireTri, triApresClic, trierNegociations, compteursListe, texteCompteur, textePied, legendeFournisseurs,
-  lettresSecours, texteLong, fichierNegociations, TRI_DEFAUT, COLONNES, TEXTES,
+  lettresSecours, fichierNegociations, aLienChanger, phraseFinNegociation, raisonCourte, texteLignesFermees, texteFermeesCachees, titreLegende, TEXTE_NON_RAPPROCHE_COURT, TRI_DEFAUT, COLONNES, TEXTES,
 } from '../js/modules/tableauachats/negociations-logique.js';
 import { pastilleResultat, peutNoter } from '../js/modules/tableauachats/hausses-logique.js';
 import { erreurResultat, corpsResultat, lignePrixAvant, TEXTE_PAS_UNE_BAISSE, TEXTE_DATE_PASSEE } from '../js/modules/tableauachats/fenetre-resultat-logique.js';
@@ -125,7 +125,7 @@ test('B1-8 pastilles d\'état, sous-pastille, bouton « Noter » (seulement sous
 test('B1-9 « Prix avant » et « Prix obtenu » : une donnée manquante est dite', () => {
   const a = textesPrixAvant(base({ prix_moyen_avant: null }));
   assert.equal(sp(sp(a.dernier)), '105,00 €'); assert.equal(a.quand, 'le 18/11'); assert.equal(a.moyen, null); assert.equal(a.moyenManque, 'prix moyen inconnu');
-  assert.equal(textesPrixAvant(base()).libelleMoyen, 'moyen sur 12 mois');
+  assert.equal(textesPrixAvant(base()).libelleMoyen, 'moyen 12 mois');
   assert.equal(libelleMoyenCourt(null), 'prix moyen');
   assert.equal(moisDeLaListe([base({ mois_couverts: null, mois_couverts_avant: 24 })]), 24);
   assert.equal(textesPrixObtenu(base()).raison, 'pas encore de résultat');
@@ -148,11 +148,32 @@ test('B1-10 compteurs, légende des fournisseurs en lettres, lettres de secours'
   assert.match(TEXTES.lettresIllisibles, /ordre alphabétique/);
 });
 
-test('B1-11 texte long : « voir tout » seulement au-delà de 3 lignes', () => {
-  assert.equal(texteLong('valable pour 10 palettes'), false);
-  assert.equal(texteLong('a\nb\nc\nd'), true);
-  assert.equal(texteLong('x'.repeat(230)), true);
-  assert.equal(texteLong(null), false);
+test('B1-11 « voir tout » ne dépend plus d\'un nombre de caractères (mesuré à l\'écran) ; la case sans montant porte un texte COURT, la phrase entière reste dans la ligne ouverte', () => {
+  const sans = base({ reference_decision_id: null, en_jeu_an: null, en_jeu_an_moyen: null, genre_en_jeu: null, surcout_an: null, surcout_an_moyen: null });
+  const e = enJeuDe(sans, false);
+  assert.equal(e.court, TEXTE_NON_RAPPROCHE_COURT);
+  assert.equal(e.court, 'article pas rapproché : rien à comparer');
+  assert.match(e.raison, /pas assez de données pour le calculer/);
+  assert.equal(raisonCourte('autre texte'), 'autre texte');
+});
+
+test('B1-11b lignes fermées : « 3 lignes fermées » sous le titre ; texte du filtre qui cache les fermées ; titre de la légende ; « changer » sur une ligne terminée ; phrase de fin du prix négocié', () => {
+  assert.equal(texteLignesFermees({ etats: ['terminee', 'refusee'] }, 3), '3 lignes fermées');
+  assert.equal(texteLignesFermees({ etats: ['terminee'] }, 1), '1 ligne fermée');
+  assert.equal(texteLignesFermees({ etats: ['a_negocier', 'negociee'] }, 3), null);
+  assert.equal(texteLignesFermees({ etats: [] }, 3), null);
+  assert.equal(texteFermeesCachees(3), '3 lignes terminées ou refusées sont cachées par le filtre État.');
+  assert.equal(texteFermeesCachees(1), '1 ligne terminée ou refusée est cachée par le filtre État.');
+  assert.equal(titreLegende('sur 12 mois', false), 'Les fournisseurs de cette liste, classés par dépense sur 12 mois :');
+  assert.match(titreLegende('sur 12 mois', true), /ordre alphabétique/);
+  const t = base({ etat: 'terminee', prix_obtenu: 99, fin_le: '2026-11-30', date_fin: '2026-11-30', saisi_le: '2026-10-02T10:00:00Z', resultat: 'obtenu' });
+  assert.equal(aLienChanger(t), true);
+  assert.equal(aLienChanger(base({ etat: 'a_negocier' })), false);
+  assert.equal(pastilleEtat(t).libelle.replace(/[\u00a0\u202f]/g, ' '), 'Terminée · 99,00 €');
+  assert.equal(phraseFinNegociation(t).replace(/[\u00a0\u202f]/g, ' '), 'Le prix négocié a pris fin le 30/11. Prix avant la négociation : 105,00 €.');
+  assert.equal(phraseFinNegociation(base({ etat: 'negociee', prix_obtenu: 95 })), null);
+  assert.equal(textesPrixAvant(base({ prix_avant: null })).dernier, 'dernier prix inconnu');
+  assert.equal(textesPrixAvant(base()).libelleMoyen, 'moyen 12 mois');
 });
 
 test('B1-12 export : les lignes affichées, textes entiers, les deux montants en nombres, la lettre ET le nom', () => {

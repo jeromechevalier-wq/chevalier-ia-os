@@ -534,13 +534,13 @@ export const GROUPES_MENU = geler([
         // Plan C8 (dessin validé le 30/11/2026, point 1) : le nombre de hausses à traiter (Poids € A, sans décision), compté par la base ; le nombre seul dans le badge (« 20 »).
         { module: 'tableauachats', chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix', icone: 'arrow-up', compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à traiter' } },
         // Négociation des hausses (dessin validé le 01/12/2026, v3b 1a-1b) : l'écran « Négociations » ; le nombre jaune = les négociations à traiter (« À négocier » sans résultat), compté par la base.
-        { module: 'tableauachats', chemin: 'tableauachats/negociations', libelle: 'Négociations', icone: 'handshake', compteur: { cle: 'achats.negociations-a-traiter', couleur: 'jaune', texte: 'négociations à traiter' }, secondaire: true }, // secondaire : cachée menu replié (comme Relances des devis, 30/11) : avec elle le menu replié dépasse 900 px et le bouton du compte sort de l'écran
+        { module: 'tableauachats', chemin: 'tableauachats/negociations', libelle: 'Négociations', icone: 'handshake', compteur: { cle: 'achats.negociations-a-traiter', couleur: 'jaune', texte: 'négociations à traiter' } },
         { module: 'achatsarticles', chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à grouper', icone: 'tag', compteur: { cle: 'achats.articles-suggestions', couleur: 'gris' } },
       ] },
       { titre: 'Références', entrees: [
         { module: 'achatsfournisseurs', chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', icone: 'building-2', prefixe: 'achatsfournisseurs' },
         { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers' },
-        { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Tous les articles', icone: 'tag', prefixe: 'achatsarticles' },
+        { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Tous les articles', icone: 'tag', prefixe: 'achatsarticles', secondaire: true }, // secondaire : cachée menu replié (comme Relances des devis, 30/11) pour que « Négociations » y tienne : sans cela le menu replié dépasse 900 px (négociation des hausses, B1)
         { module: 'achatsfactures', chemin: 'achatsfactures/liste', libelle: 'Toutes les factures', icone: 'file-text', prefixe: 'achatsfactures' },
         // Q1 de la PR 885 (01/12/2026) : les deux vues de l'appli Factures étaient au menu avec la mention « (à décider) ». DÉBRANCHÉES le 01/12/2026 (Q62 et Q63 de Jérôme) :
         // elles ne reviennent que si VUES_APPLI_FACTURES_BRANCHEES (plus haut) repasse à true. `secondaire` : cachées dans le menu replié sur ordinateur.

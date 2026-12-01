@@ -48,7 +48,12 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     if (res) racine.dataset.resultat = res.resultat; else delete racine.dataset.resultat;
     const noter = () => h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit ta-hausse-noter', dataset: { action: 'noter-resultat' }, onclick: async () => {
       const r = await fenetreResultatNegociation({ ecrire: ecrireResultat, ligne: neg, initial: res && neg.resultat ? { resultat: neg.resultat, prix_obtenu: neg.prix_obtenu, date_fin: neg.date_fin, note: neg.note } : null });
-      if (r?.ok) { ouvert = false; surResultat(); dessiner(); }
+      if (!r?.ok) return;
+      ouvert = false;
+      toast('Résultat enregistré');
+      const relu = await surResultat(); // faux si les négociations n'ont pas pu être relues : la carte garderait « Noter » sans le dire
+      dessiner();
+      if (relu === false) toast('Résultat enregistré, mais la liste n’a pas pu être relue : actualise la page pour voir la carte à jour.', { type: 'erreur' });
     } }, icone('handshake', { taille: 16 }), TEXTE_NOTER);
     // Plus en hausse (le prix a baissé grâce à la négociation) : la pastille du résultat reste, seule ; « changer » ne propose que « Noter le résultat » (les deux boutons de
     // décision seraient refusés par la base : pas_en_hausse). Aucune négociation : rien, comme avant.
