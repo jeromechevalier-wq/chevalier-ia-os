@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { BOUTONS_DECISION, CLASSES_PASTILLE, LIBELLES_DECISION, TEXTE_RETIRE_FILTRES, aNegocier, apresDecision, corpsDecision, etatZone, filtresBloquent, jjmm, jourParis, memePrix, parQui, phraseRetour, prenomDe, prixEnvoye, textePastille } from '../js/modules/tableauachats/hausses-logique.js';
 import { filtresParDefaut } from '../js/modules/tableauachats/filtrage.js';
-import { fichierDecisionsHausses } from '../js/modules/tableauachats/csv.js';
+import { fichierDecisionsHausses, LIBELLES_DECISION_CSV } from '../js/modules/tableauachats/csv.js';
 import { csvDe } from '../js/modules/tableauachats/csv.js';
 
 const MOI = 'alice.martin@exemple.test';
@@ -18,7 +18,7 @@ const DEFAUT = filtresParDefaut();
 
 describe('H-1 boutons et pastilles', () => {
   test('H-1 C8-14 deux boutons (« Changer de fournisseur » retiré à la demande de Jérôme le 30/11/2026), une couleur par décision ; l\'ancienne décision se lit toujours', () => {
-    assert.deepEqual(BOUTONS_DECISION.map((b) => b.libelle), ['✓ Acceptée', '☎ À négocier']);
+    assert.deepEqual(BOUTONS_DECISION.map((b) => b.libelle), ['✓ Accepter le nouveau prix', '☎ Négocier']);
     assert.equal(LIBELLES_DECISION.changer_fournisseur, '⇄ Changer de fournisseur');
     assert.deepEqual(CLASSES_PASTILLE, { acceptee: 'ta-hausse-acceptee', a_negocier: 'ta-hausse-negocier', changer_fournisseur: 'ta-hausse-changer' });
   });
@@ -156,5 +156,20 @@ describe('H-6 l\'export « Décisions sur les hausses »', () => {
     const vide = fichierDecisionsHausses([]);
     assert.equal(vide.lignes.length, 0);
     assert.match(csvDe(vide), /^﻿Décidé le;Fournisseur;/);
+  });
+});
+
+describe('C13 le bouton dit l\'action, la pastille dit l\'état (Jérôme, 01/12/2026)', () => {
+  test('C13 bouton « ✓ Accepter le nouveau prix », pastille « ✓ Prix accepté · … », export « Prix accepté »', () => {
+    assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'acceptee').libelle, '✓ Accepter le nouveau prix');
+    assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'a_negocier').libelle, '☎ Négocier');
+    const e = etatZone({ hausse: decidee({ decision: 'acceptee' }), carte: carte(), filtres: DEFAUT, moi: MOI });
+    assert.equal(e.genre, 'pastille');
+    assert.equal(textePastille(e.pastille), '✓ Prix accepté · par toi le 30/11');
+    assert.equal(LIBELLES_DECISION.a_negocier, '☎ À négocier', 'l\'état « À négocier » ne change pas');
+    assert.equal(LIBELLES_DECISION_CSV.acceptee, 'Prix accepté');
+    assert.equal(LIBELLES_DECISION_CSV.a_negocier, 'À négocier');
+    const f = fichierDecisionsHausses([{ decide_le: '2026-11-02T08:00:00Z', decision: 'acceptee', prix_decision: 20, date_prix_decision: '2026-11-01' }]);
+    assert.equal(f.lignes[0][4], 'Prix accepté');
   });
 });
