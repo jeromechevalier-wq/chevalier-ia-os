@@ -6,6 +6,7 @@
 import { TEXTE_ERREUR_LECTURE } from './logique.js';
 import { villesParArticle } from './association.js';
 import { nombreSuggestions } from './compteur-menu.js';
+import { lirePeriodeAchats } from '../achatscommun/periode-base.js';
 
 /** Tables et colonnes lues (noms de la base). */
 export const COLONNES = Object.freeze({
@@ -16,7 +17,7 @@ export const COLONNES = Object.freeze({
   lignes_facture: ['id', 'article_fournisseur_id', 'quantite', 'montant_ht', 'facture_id'],
   factures: ['id', 'statut', 'type_document', 'date_facture', 'created_at'],
   v_td_prix_lignes: ['ligne_id', 'article_fournisseur_id', 'nom_agence', 'ville'],
-  // A75 : « Poids € » (Pareto des achats en euros sur 12 mois, migration 035). Lecture DE SECOURS : sans la vue (base Supabase, ou 035 pas encore installée),
+  // A75 : « Poids € » (Pareto des achats en euros sur la période de l'espace : 12 mois en 035, 12 ou 24 mois depuis 044 ; noms de colonnes gardés). Lecture DE SECOURS : sans la vue (base Supabase, ou 035 pas encore installée),
   // l'écran charge quand même et dit « — ».
   v_td_articles_poids: ['article_fournisseur_id', 'achete_ht_12_mois', 'nb_factures_12_mois', 'poids'],
   // 040 : les paires refusées en cours (pastille « Refusé par … », « Oublier ce refus »). Lecture DE SECOURS : sans la vue (base Supabase, ou 040 pas encore
@@ -117,6 +118,8 @@ export async function lireDonnees(client, { avecPoids = true } = {}) {
     lireTable(client, 'factures', ['id'], [['statut', 'eq', 'acceptee'], ['type_document', 'eq', 'facture']]),
     avecPoids ? lirePoids(client) : { poids: null, tronque: false, etat: 'non-lu' },
     lireRefus(client),
+    // Plan C8 (044) : la période de l'espace (« Acheté (24 mois) », fenêtre « Groupe »), retenue pour la session (achatscommun/periode.js) ; 12 sans la vue, jamais d'erreur.
+    lirePeriodeAchats(client),
   ]);
   const nomFournisseur = new Map(fournisseurs.lignes.map((f) => [f.id, f.nom]));
   const factureParId = new Map(factures.lignes.map((f) => [f.id, f]));
@@ -171,6 +174,23 @@ export async function lirePrixArticles(ids, client) {
     ligne_id: String(x.ligne_id), article_fournisseur_id: t(x.article_fournisseur_id), date_prix: String(x.date_prix ?? ''), fournisseur: t(x.fournisseur), nom_agence: t(x.nom_agence), ville: t(x.ville),
     unite: t(x.unite), quantite: n(x.quantite) ?? 0, montant_ht: n(x.montant_ht) ?? 0, unite_reference: t(x.unite_reference), prix_unite_reference: n(x.prix_unite_reference),
   }));
+}
+
+/**
+ * C9 (30/11/2026) : le surcoût sur un an calculé par la base (vue `v_hausses_cartes`, migration 044) pour les articles de la fenêtre « Groupe », en Map id → ligne.
+ * Lecture seule, filtrée sur ces articles. Lève une erreur si la lecture échoue (vue absente : base en 043 ; panne) : la fenêtre ne montre alors pas la ligne du surcoût.
+ */
+export const COLONNES_SURCOUTS = Object.freeze(['article_fournisseur_id', 'periode_mois', 'article_reference_id', 'article_moins_cher_id', 'surcout_an']);
+export async function lireSurcoutsArticles(ids, client) {
+  if (!ids || ids.length === 0) return new Map();
+  if (!client) client = await clientParDefaut();
+  const r = await client.lire('v_hausses_cartes', { colonnes: COLONNES_SURCOUTS, filtres: [['article_fournisseur_id', 'in', ids]], tri: ['article_fournisseur_id'] });
+  if (r.tronque) return new Map();
+  const t = (v) => (v === null || v === undefined || v === '' ? null : String(v));
+  const n = (v) => { if (v === null || v === undefined || v === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
+  return new Map((r.lignes ?? []).map((x) => [String(x.article_fournisseur_id), {
+    article_fournisseur_id: String(x.article_fournisseur_id), periode_mois: n(x.periode_mois), article_reference_id: t(x.article_reference_id), article_moins_cher_id: t(x.article_moins_cher_id), surcout_an: n(x.surcout_an),
+  }]));
 }
 
 /**

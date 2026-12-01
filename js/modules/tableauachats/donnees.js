@@ -4,7 +4,7 @@
 // les lignes d'achat (Prix et hausses, Lignes et articles, et les articles d'un fournisseur) et les fournisseurs et agences.
 import { clientBase, connexionPrete } from '../../os/acces-base.js';
 import { nombre } from './formats.js';
-import { VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, VUE_HAUSSES, COLONNES_HAUSSES, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, factureVisible, enLignePrix, enAttributs, enPont, enEtatHausse, enDecisionHausse, enFactureTableau, etatsRapprochements, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
+import { VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, VUE_HAUSSES, COLONNES_HAUSSES, VUE_A_TRAITER, COLONNES_A_TRAITER, VUE_CARTES_HAUSSES, COLONNES_CARTES_HAUSSES, enCarteHausse, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, factureVisible, enLignePrix, enAttributs, enPont, enEtatHausse, enDecisionHausse, enFactureTableau, etatsRapprochements, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
 import { ORDRE_PRIX_LIGNES } from './prix.js';
 import { enAgence, enFacture, enFiche } from './fournisseurs.js';
 
@@ -36,7 +36,41 @@ async function lireHausses(base) {
 }
 
 /**
- * Lignes d'achat (les plus récentes d'abord), fiches des articles, ponts automatiques et (043) état des hausses. Renvoie { lignes, attributs, ponts, etats, etatsTronques, hausses, tronque, message }.
+ * 044 (plan C8) : par article, les volumes de la période, le moins cher du groupe et le surcoût (v_hausses_cartes), en Map article → ligne ; et les articles à traiter
+ * (v_hausses_a_traiter, Poids € A) en Set. Lectures DE SECOURS : sans la vue (base en 043, Supabase) ou en cas d'échec, `null` (cartes calculées comme avant, pas de phrase
+ * du surcoût, pas de pastille « À traiter »).
+ */
+async function lireCartes(base) {
+  try {
+    const r = await base.lire(VUE_CARTES_HAUSSES, { colonnes: COLONNES_CARTES_HAUSSES, tri: ['article_fournisseur_id'] });
+    return r.tronque ? null : new Map((r.lignes ?? []).map(enCarteHausse).map((x) => [x.article_fournisseur_id, x]));
+  } catch (e) {
+    console.warn('Prix et hausses : chiffres des cartes de la base indisponibles', e?.code ?? e?.message);
+    return null;
+  }
+}
+async function lireATraiter(base) {
+  try {
+    const r = await base.lire(VUE_A_TRAITER, { colonnes: COLONNES_A_TRAITER, tri: ['article_fournisseur_id'] });
+    return r.tronque ? null : new Set((r.lignes ?? []).map((x) => String(x.article_fournisseur_id)));
+  } catch (e) {
+    console.warn('Prix et hausses : hausses à traiter indisponibles', e?.code ?? e?.message);
+    return null;
+  }
+}
+
+/**
+ * 044 (plan C8, dessin validé point 1) : compteur « Hausses de prix » du menu = NOMBRE de lignes de v_hausses_a_traiter, compté par la base (aucune ligne d'achat lue).
+ * Lève l'erreur de lecture (vue absente, panne) : la coque n'affiche alors rien, jamais un faux 0.
+ */
+export async function compterHaussesATraiter() {
+  await connexionPrete();
+  return clientBase().compter(VUE_A_TRAITER, COLONNES_A_TRAITER[0]);
+}
+
+/**
+ * Lignes d'achat (les plus récentes d'abord), fiches des articles, ponts automatiques, (043) état des hausses et (044) cartes et hausses à traiter. Renvoie
+ * { lignes, attributs, ponts, etats, etatsTronques, hausses, cartes, aTraiter, tronque, message }.
  * A87 : `etats` = Map article → 'valide' | 'suggere' (règle de l'écran Articles, etatsRapprochements ; un article absent est « à rapprocher »), ou null si cette
  * lecture-là a échoué : les pastilles « À rapprocher », « Suggestions IA à valider » et « Rapprochés » sont alors grisées avec leur raison, le reste s'affiche.
  * `tronque` et `message` ne parlent que des lignes d'achat (et fiches, ponts) ; `etatsTronques` dit à part que la table des rapprochements a atteint le plafond.
@@ -44,15 +78,17 @@ async function lireHausses(base) {
 export async function lirePrix() {
   await connexionPrete();
   const base = clientBase();
-  const [l, a, p, r, hausses] = await Promise.all([
+  const [l, a, p, r, hausses, cartes, aTraiter] = await Promise.all([
     base.lire(VUE_PRIX_LIGNES, { colonnes: COLONNES_PRIX_LIGNES, tri: ORDRE_PRIX_LIGNES }),
     base.lire(VUE_PRIX_ARTICLES, { colonnes: COLONNES_PRIX_ARTICLES, tri: ['article_fournisseur_id'] }),
     base.lire(VUE_PRIX_PONTS, { colonnes: COLONNES_PRIX_PONTS, tri: ['article_source_id', 'article_cible_id'] }),
     base.lire(TABLE_RAPPROCHEMENTS, { colonnes: COLONNES_RAPPROCHEMENTS, tri: ['article_fournisseur_id'] }).catch((e) => { console.warn('Tableau de bord : états des rapprochements illisibles', e?.code ?? e?.message); return null; }),
     lireHausses(base),
+    lireCartes(base),
+    lireATraiter(base),
   ]);
   const etats = r ? etatsRapprochements(r.lignes) : null;
-  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), etats, etatsTronques: Boolean(r?.tronque), hausses,
+  return { lignes: l.lignes.map(enLignePrix), attributs: a.lignes.map(enAttributs), ponts: p.lignes.map(enPont), etats, etatsTronques: Boolean(r?.tronque), hausses, cartes, aTraiter,
     tronque: l.tronque || a.tronque || p.tronque, message: messages(l, a, p) };
 }
 

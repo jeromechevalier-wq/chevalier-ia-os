@@ -404,3 +404,53 @@ test('D4 (pile débranchée) au téléphone : la liste sans « Valider à la sui
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'D4-telephone-liste-sans-bouton');
 });
+
+// ------------------------------------------------------------ Q1 de la PR 885 (tranché par Jérôme le 01/12/2026) : les deux vues de l'appli au menu, libellés « (à décider) »
+const Q1_ENTREES = [
+  { chemin: 'achatsfactures/tableau', libelle: 'Tableau de bord des factures (à décider)', vue: 'tableau', titre: 'Tableau de bord des factures' },
+  { chemin: 'achatsfactures/reglages', libelle: 'Réglages des factures (à décider)', vue: 'reglages', titre: 'Réglages des factures' },
+];
+const entreeQ1 = (page, chemin) => page.locator(`.menu .menu-entree[data-chemin="${chemin}"]`);
+/** Menu visible et élargi : tiroir ouvert sur téléphone, « Élargir le menu » sur ordinateur. */
+async function menuElargi(page) {
+  if (estTelephone(page)) { if (!(await page.locator('.coquille.menu-ouvert').count())) await page.getByRole('button', { name: 'Ouvrir le menu' }).click(); return; }
+  if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click();
+}
+
+test('Q1 « Tableau de bord des factures (à décider) » et « Réglages des factures (à décider) » sont au menu, juste après « Toutes les factures », et ouvrent leurs vues', async ({ page }, info) => {
+  const erreurs = erreursPage(page);
+  await ouvrirListe(page);
+  await menuElargi(page);
+  const references = page.locator('.menu .menu-section[data-rubrique="Références"] .menu-entree > .menu-texte');
+  await expect(references).toHaveText(['Fournisseurs', 'Chantiers', 'Tous les articles', 'Toutes les factures', ...Q1_ENTREES.map((e) => e.libelle)]);
+  for (const e of Q1_ENTREES) {
+    await expect(entreeQ1(page, e.chemin)).toBeVisible();
+    await expect(entreeQ1(page, e.chemin)).toHaveAttribute('href', new RegExp(`#/${e.chemin}$`));
+  }
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await entreeQ1(page, Q1_ENTREES[0].chemin).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await capturer(page, info, 'Q1-menu-deux-entrees');
+  for (const e of Q1_ENTREES) {
+    await page.evaluate(() => { location.hash = '#/achatsfactures/liste'; });
+    await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
+    await menuElargi(page);
+    await entreeQ1(page, e.chemin).click();
+    await expect(page).toHaveURL(new RegExp(`#/${e.chemin}$`));
+    await expect(page.locator(`[data-role="appli-factures"][data-vue="${e.vue}"]`)).toBeVisible();
+    await expect(page.getByRole('heading', { name: e.titre, level: 1 })).toBeVisible();
+  }
+  expect(erreurs).toEqual([]);
+});
+
+test('Q1 menu replié sur ordinateur : les deux entrées « (à décider) » sont cachées (comme Relances et Statistiques) et le bouton du compte reste dans l\'écran', async ({ page }) => {
+  test.skip(estTelephone(page), 'le menu replié n\'existe que sur ordinateur');
+  await ouvrirListe(page);
+  if (!(await page.locator('.coquille[data-menu="replie"]').count())) await page.getByRole('button', { name: 'Replier le menu' }).click();
+  await expect(page.locator('.coquille[data-menu="replie"]')).toHaveCount(1);
+  for (const e of Q1_ENTREES) {
+    await expect(entreeQ1(page, e.chemin)).toHaveAttribute('data-secondaire', '');
+    await expect(entreeQ1(page, e.chemin)).toBeHidden();
+  }
+  const bas = await page.evaluate(() => document.querySelector('.menu-compte').getBoundingClientRect().bottom);
+  expect(bas).toBeLessThanOrEqual(page.viewportSize().height);
+});

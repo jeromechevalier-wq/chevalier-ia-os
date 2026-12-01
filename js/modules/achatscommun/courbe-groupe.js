@@ -1,11 +1,12 @@
 // Code partagé des modules Achats (D16, 30/11/2026) : LA courbe des prix d'un groupe d'articles en base 100 et LES morceaux de la carte d'un article (pastille de couleur,
 // lettre, chiffres), les mêmes dans la fenêtre « Groupe » des Articles et dans Statistiques > Prix et hausses. Aucune lecture ni écriture ici : les lignes d'achat sont données.
 // Règles (courbe-prix.js) : une courbe par ARTICLE fournisseur, lettre A, B, C… dans l'ordre de la liste (dépense décroissante), 100 % = le moins cher des premiers prix
-// des articles cochés sur les 12 derniers mois ; décocher un article retire sa courbe et recalcule le 100 tout de suite.
-import { h, remplir } from '../../os/ui.js';
+// des articles cochés sur la période de l'espace (12 ou 24 mois, plan C8) ; décocher un article retire sa courbe et recalcule le 100 tout de suite.
+import { h, remplir, iconeInfo } from '../../os/ui.js';
 import { graphique } from './graphique.js';
 import { formater } from './formats-prix.js';
-import { courbeGroupeOption, enBase100, fenetre12Mois } from './courbe-prix.js';
+import { courbeGroupeOption, enBase100, fenetrePeriode } from './courbe-prix.js';
+import { periodeAchats } from './periode.js';
 import { feuilleCommune } from './fenetre-iban.js';
 
 /** Couleurs des lettres (variables de css/tokens.css, thème clair et sombre) : A orange, B vert, C violet, puis corail, gris lilas et la couleur des liens. */
@@ -13,7 +14,9 @@ export const VARIABLES_COULEURS = ['--attention', '--vert', '--violet-clair', '-
 export const varCouleur = (i) => `var(${VARIABLES_COULEURS[i % VARIABLES_COULEURS.length]})`;
 export const TEXTE_CHARGEMENT_PRIX = 'Chargement des prix…';
 export const TEXTE_PRIX_INDISPONIBLES = 'Prix indisponibles pour l’instant';
-export const TEXTE_AUCUN_ACHAT_12_MOIS = 'Aucun achat sur les 12 derniers mois';
+/** Plan C8 : la période vient du réglage de l'espace (periode.js), jamais écrite en dur. */
+export const texteAucunAchat = (m = periodeAchats()) => `Aucun achat sur les ${m} derniers mois`;
+export const titreCourbe = (m = periodeAchats()) => `Prix sur ${m} mois, base 100`;
 export const TEXTE_TOUT_DECOCHE = 'Coche un article pour voir sa courbe.';
 export const TEXTE_DECOCHER_CACHE = 'Ici, décocher cache seulement la courbe.';
 
@@ -47,7 +50,7 @@ const texteVariation = (pct) => (pct === null || pct === undefined ? '—' : var
 /**
  * Les quatre chiffres d'un article : Dépense (sur les lignes), Premier, Dernier et Variation (ceux de SA COURBE : même prix, même unité, « 3,10 €/kg »).
  * `a` : { depense, prix_premier, prix_dernier, variation_pct, unite } ; null = chiffres pas encore lus (« … »). `dernierDeSecours` : { prix, unite } montré dans
- * « Dernier » quand la courbe n'a pas de point (aucun achat sur 12 mois, ou prix illisibles).
+ * « Dernier » quand la courbe n'a pas de point (aucun achat sur la période, ou prix illisibles).
  */
 export function chiffresArticle(a, { dernierDeSecours = null, details = false } = {}) {
   // L'unité est un morceau à part : sur une carte étroite (téléphone), « /kg » passe à la ligne au lieu de toucher la colonne voisine.
@@ -66,18 +69,38 @@ export function chiffresArticle(a, { dernierDeSecours = null, details = false } 
 }
 
 /**
- * La zone de la courbe : titre « Prix sur 12 mois, base 100 », puis la courbe et sa note, ou l'un des états « Chargement des prix… », « Prix indisponibles pour l'instant »
- * (avec « Réessayer ») et « Aucun achat sur les 12 derniers mois ». `surReessayer` : relance la lecture (absent = pas de bouton).
+ * La zone de la courbe : titre « Prix sur 24 mois, base 100 » (la période de l'espace), puis la courbe et sa note, ou l'un des états « Chargement des prix… », « Prix
+ * indisponibles pour l'instant » (avec « Réessayer ») et « Aucun achat sur les 24 derniers mois ». `surReessayer` : relance la lecture (absent = pas de bouton).
+ * `info` (plan C8, dessin validé point 3) : texte de l'icône ⓘ à côté du titre (les longues explications de « Prix et hausses ») ; absent = pas d'icône.
+ * `noteDansInfo` (C9) : la phrase « 100 % = … » va dans l'icône ⓘ (avant `info`) au lieu d'être écrite sous la courbe.
  * Rend { racine, chargement(), erreur(), dessiner(series, masques), liberer() } ; `series` : celles de seriesGroupe (prix.js), dans l'ordre des lettres.
  */
-export function zoneCourbe({ surReessayer = null, hauteur = 280, charger } = {}) {
+export function zoneCourbe({ surReessayer = null, hauteur = 280, charger, info = '', noteDansInfo = false } = {}) {
   feuilleCommune();
   const registre = [];
   const corps = h('div', { class: 'cg-courbe-corps', 'aria-live': 'polite' });
-  const racine = h('div', { class: 'cg-courbe', dataset: { role: 'courbe-groupe' } }, h('span', { class: 'etiquette cg-titre-section' }, 'Prix sur 12 mois, base 100'), corps);
+  // C9 (dessin validé par Jérôme le 30/11/2026, point 4) : `noteDansInfo` : la phrase « 100 % = A (…), le moins cher des premiers prix : … » passe dans l'icône ⓘ
+  // du titre (fenêtre « Groupe » des Articles) au lieu d'être écrite sous la courbe ; l'icône n'apparaît que quand une courbe est dessinée (sinon `info` seul, ou rien).
+  // Relecture Fable : l'icône n'est refaite que si son texte change (sinon une bulle ouverte reste ouverte ; une bulle ouverte remplacée est d'abord fermée : aucune écoute laissée au document), et la place est cachée vide.
+  const placeInfo = noteDansInfo ? h('span', { class: 'cg-info', hidden: true }) : null;
+  let texteInfo = null;
+  const poserInfo = (note = '') => {
+    if (!noteDansInfo) return;
+    const texte = [note, info].filter(Boolean).join(' ');
+    if (texte === texteInfo) return;
+    const ancien = placeInfo.querySelector('.bouton-info');
+    if (ancien?.classList.contains('ouvert')) ancien.dispatchEvent(new Event('blur')); // ferme l'ancienne bulle (retire son écoute du document)
+    texteInfo = texte;
+    placeInfo.hidden = !texte;
+    remplir(placeInfo, texte ? iconeInfo(texte, 'courbe des prix', { roleTexte: note ? 'note-100' : 'info-courbe' }) : null);
+  };
+  const titre = h('span', { class: 'cg-titre-ligne' }, h('span', { class: 'etiquette cg-titre-section', dataset: { role: 'titre-courbe' } }, titreCourbe()),
+    placeInfo ?? (info ? iconeInfo(info, 'courbe des prix', { roleTexte: 'info-courbe' }) : null));
+  poserInfo();
+  const racine = h('div', { class: 'cg-courbe', dataset: { role: 'courbe-groupe' } }, titre, corps);
   let derniere = null;
   const liberer = () => { for (const g of registre.splice(0)) g.dispose(); };
-  const etat = (nom, ...contenu) => { liberer(); derniere = null; corps.dataset.etat = nom; remplir(corps, ...contenu); };
+  const etat = (nom, ...contenu) => { liberer(); derniere = null; corps.dataset.etat = nom; poserInfo(); remplir(corps, ...contenu); };
   return {
     racine,
     liberer,
@@ -86,25 +109,26 @@ export function zoneCourbe({ surReessayer = null, hauteur = 280, charger } = {})
       surReessayer ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-prix' }, onclick: () => surReessayer() }, 'Réessayer') : null),
     /** Dessine (ou redessine si les cases ont changé) ; `masques` : identifiants des articles décochés. */
     dessiner(series, masques = []) {
-      const fenetre = fenetre12Mois();
-      const cle = JSON.stringify([series.map((s) => [s.id, s.unite, s.points.map((p) => [p.date, p.prix])]), [...masques].sort(), fenetre.au]);
+      const fenetre = fenetrePeriode();
+      const cle = JSON.stringify([series.map((s) => [s.id, s.unite, s.points.map((p) => [p.date, p.prix])]), [...masques].sort(), fenetre.du, fenetre.au]);
       if (cle === derniere && corps.dataset.etat !== 'chargement' && corps.dataset.etat !== 'erreur') return;
       const indexees = series.map((s, i) => ({ ...s, index: i }));
       const b = enBase100(indexees, fenetre, masques);
       if (b.base === null) {
         const toutDecoche = series.length > 0 && series.every((s) => masques.includes(s.id)) && enBase100(indexees, fenetre).base !== null;
-        etat('vide', h('p', { class: 'aide cg-etat', role: 'status', dataset: { role: 'courbe-vide' } }, toutDecoche ? TEXTE_TOUT_DECOCHE : TEXTE_AUCUN_ACHAT_12_MOIS));
+        etat('vide', h('p', { class: 'aide cg-etat', role: 'status', dataset: { role: 'courbe-vide' } }, toutDecoche ? TEXTE_TOUT_DECOCHE : texteAucunAchat()));
         derniere = cle;
         return;
       }
       liberer();
-      const titre = `Prix sur 12 mois en base 100 : ${b.series.map((s) => `${s.lettre}, ${s.fournisseur}`).join(' ; ')}`;
+      const titre = `Prix sur ${periodeAchats()} mois en base 100 : ${b.series.map((s) => `${s.lettre}, ${s.fournisseur}`).join(' ; ')}`;
       const option = courbeGroupeOption(b.series, couleursTheme(), couleursDesLettres(b.series), fenetre);
       const o = b.origine;
       corps.dataset.etat = 'courbe';
+      const note = `100 % = ${o.lettre} (${o.fournisseur}), le moins cher des premiers prix : ${formater(b.base, 'prix')}${o.unite ? `/${o.unite}` : ''} en ${formater(o.date, 'mois_court')}.`;
+      poserInfo(note);
       remplir(corps, graphique(registre, option, hauteur, titre, charger ? { charger } : {}),
-        h('p', { class: 'aide cg-note', dataset: { role: 'note-100' } },
-          `100 % = ${o.lettre} (${o.fournisseur}), le moins cher des premiers prix : ${formater(b.base, 'prix')}${o.unite ? `/${o.unite}` : ''} en ${formater(o.date, 'mois_court')}.`));
+        noteDansInfo ? null : h('p', { class: 'aide cg-note', dataset: { role: 'note-100' } }, note));
       corps.dataset.base = String(Math.round(b.base * 10000) / 10000);
       corps.dataset.courbes = b.series.map((s) => s.lettre).join(',');
       derniere = cle;

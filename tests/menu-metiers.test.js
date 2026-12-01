@@ -10,7 +10,7 @@ import { nombreSuggestions, filtreEncorePose as articlesFiltrePose } from '../js
 import { compterSuggestions } from '../js/modules/achatsarticles/donnees.js';
 import { appliquerFiltreRapide } from '../js/modules/achatsarticles/selection.js';
 import { CRITERES_ARTICLES_VIDES } from '../js/modules/achatsarticles/logique.js';
-import { haussesActuelles, nombreNouvelles, lireVisite, noterVisite, compteurHausses } from '../js/modules/tableauachats/hausses-nouvelles.js';
+import { CLE_COMPTEUR_HAUSSES } from '../js/modules/tableauachats/compteur-hausses.js';
 
 const ACHATS = ['achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats'];
 const toutes = () => blocsDuMenu(ACHATS)[0].sections.flat();
@@ -46,30 +46,18 @@ test('2 « BL et factures à rapprocher » : grisé « bientôt », sans adresse
   assert.ok(!blocsDuMenu(['achatsfournisseurs'])[0].sections.flat().some((x) => x.bientot));
 });
 
-test('3 « Hausses de prix » : nouvelles hausses depuis la dernière visite (par compte), ouvre Prix et hausses avec « Hausses seulement »', () => {
+test('3 C8-3 « Hausses de prix » : le nombre de hausses À TRAITER (compté par la base), le nombre seul dans le badge ; ouvre Prix et hausses (pastille « À traiter »)', () => {
   const e = entree('Hausses de prix');
   assert.equal(e.chemin, 'tableauachats/tableau/hausses');
   assert.equal(e.compteur.couleur, 'jaune');
-  // Le nombre seul dans le badge (« 53 », Jérôme, 30/11/2026) : pas de mot après le nombre, la phrase entière reste pour les lecteurs d'écran.
+  assert.equal(e.compteur.cle, CLE_COMPTEUR_HAUSSES);
+  assert.equal(CLE_COMPTEUR_HAUSSES, 'achats.hausses-a-traiter');
+  // Le nombre seul (« 20 », dessin validé du 30/11/2026) : pas de mot autour ; la phrase entière reste pour les lecteurs d'écran.
   assert.equal(e.compteur.apres, undefined);
   assert.equal(e.compteur.apresUn, undefined);
-  assert.equal(texteCompteur(53, e.compteur), '53');
-  assert.equal(e.compteur.texte, 'nouvelles hausses depuis ta dernière visite');
-  const jour = '2026-11-30';
-  const l = (id, art, date, prix) => ({ ligne_id: id, facture_id: `f-${id}`, date_prix: date, fournisseur: 'Fournisseur fictif', article_fournisseur_id: art, quantite: 1, montant_ht: prix, designation: art });
-  const donnees = { lignes: [l('1', 'a1', '2026-09-01', 100), l('2', 'a1', '2026-11-01', 110), l('3', 'a2', '2026-09-01', 100), l('4', 'a2', '2026-11-01', 90), l('5', 'a3', '2026-09-02', 100), l('6', 'a3', '2026-11-02', 120)], attributs: [] };
-  assert.deepEqual(haussesActuelles(donnees, jour).sort(), ['a1', 'a3']);
-  assert.equal(nombreNouvelles(['a1', 'a3'], null), 2, 'jamais visité : toutes les hausses sont nouvelles');
-  assert.equal(compteurHausses(donnees, 'u1', jour), 2);
-  noterVisite('u1', ['a1']);
-  assert.deepEqual([...lireVisite('u1').ids], ['a1']);
-  assert.equal(compteurHausses(donnees, 'u1', jour), 1, 'a3 n’était pas vue');
-  assert.equal(compteurHausses(donnees, 'u2', jour), 2, 'la visite est propre à chaque compte');
-  noterVisite('u1', ['a1', 'a3']);
-  assert.equal(compteurHausses(donnees, 'u1', jour), 0);
-  assert.equal(compteurHausses({ ...donnees, tronque: true }, 'u1', jour), null, 'lecture coupée : rien n’est montré');
-  memoire.set('chevalier-os.achats.hausses-vues.u3', '{abîmé');
-  assert.equal(lireVisite('u3'), null, 'stockage abîmé : comme jamais visité, sans erreur');
+  assert.equal(texteCompteur(20, e.compteur), '20');
+  assert.equal(texteCompteur(0, e.compteur), '✓');
+  assert.equal(e.compteur.texte, 'hausses à traiter');
 });
 
 test('4 « Articles à grouper » : nombre gris des suggestions de l’IA à valider ; ouvre Articles avec la pastille « Suggestions IA à valider » allumée', async () => {
@@ -88,14 +76,15 @@ test('4 « Articles à grouper » : nombre gris des suggestions de l’IA à val
   assert.equal(articlesFiltrePose(appliquerFiltreRapide(c, 'suggere')), false, 'un second clic l’éteint');
 });
 
-test('5 Pilotage : « Tableau de bord des achats » (plus « Tableau de bord 2 ») ; Références : Fournisseurs, Chantiers, Tous les articles, Toutes les factures (sans filtre)', () => {
+test('5 Pilotage : « Tableau de bord des achats » (plus « Tableau de bord 2 ») ; Références : Fournisseurs, Chantiers, Tous les articles, Toutes les factures (sans filtre), puis les deux vues « (à décider) » des factures', () => {
   const b = blocsDuMenu(ACHATS)[0];
   assert.deepEqual(b.titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
-  assert.deepEqual(b.sections[2].map((e) => [e.libelle, e.chemin]), [['Fournisseurs', 'achatsfournisseurs/liste'], ['Chantiers', 'achatschantiers/liste'], ['Tous les articles', 'achatsarticles/liste'], ['Toutes les factures', 'achatsfactures/liste']]);
+  assert.deepEqual(b.sections[2].map((e) => [e.libelle, e.chemin]), [['Fournisseurs', 'achatsfournisseurs/liste'], ['Chantiers', 'achatschantiers/liste'], ['Tous les articles', 'achatsarticles/liste'], ['Toutes les factures', 'achatsfactures/liste'],
+    ['Tableau de bord des factures (à décider)', 'achatsfactures/tableau'], ['Réglages des factures (à décider)', 'achatsfactures/reglages']]); // Q1 de la PR 885 (01/12/2026)
   assert.deepEqual(b.sections[3].map((e) => [e.libelle, e.chemin]), [['Tableau de bord des achats', 'tableauachats/tableau']]);
   assert.ok(!toutes().some((e) => /Tableau de bord 2/.test(e.libelle)));
-  // L'ancien tableau de bord (celui des factures, achatsfactures/tableau) n'est pas au menu (son code reste) ; aucune entrée du menu Achats n'y mène.
-  assert.ok(!toutes().some((e) => e.chemin === 'achatsfactures/tableau'));
+  // Le tableau de bord des factures (achatsfactures/tableau) n'a qu'une entrée, marquée « (à décider) » (Q1 de la PR 885, 01/12/2026), cachée dans le menu replié.
+  assert.deepEqual(toutes().filter((e) => e.chemin === 'achatsfactures/tableau').map((e) => [e.libelle, e.secondaire]), [['Tableau de bord des factures (à décider)', true]]);
   // Une seule entrée « de référence » par module garde le préfixe (allumée sur tous ses écrans).
   for (const m of ACHATS) assert.equal(toutes().filter((e) => e.prefixe === m).length, 1, m);
 });
@@ -110,7 +99,7 @@ test('10 compteur : 0 = coche verte, inconnu (lecture en cours ou en échec) = r
   assert.equal(texteCompteur(0), '✓');
   assert.equal(texteCompteur(null), '');
   assert.equal(texteCompteur(53), '53');
-  // Mots autour du nombre (mécanisme gardé, « IA 94 » d'Articles à grouper s'en sert ; « Hausses de prix » montre le nombre seul depuis le 30/11/2026) ; la coche reste seule à 0.
+  // Mots autour du nombre (mécanisme gardé : « IA 94 » d'Articles à grouper s'en sert ; « Hausses de prix » montre le nombre seul depuis le plan C8) ; la coche reste seule à 0.
   const hausses = { apres: 'nouvelles', apresUn: 'nouvelle' };
   assert.equal(texteCompteur(3, hausses), '3 nouvelles');
   assert.equal(texteCompteur(1, hausses), '1 nouvelle');
@@ -146,20 +135,6 @@ test('1 le nombre « Factures à contrôler » et la bulle du village partagent 
   await assert.rejects(lireAExaminerPartage(async () => { appels += 1; throw new Error('panne'); }, horloge));
   assert.equal(await lireAExaminerPartage(lire, horloge), 12);
   assert.equal(appels, 4);
-});
-
-test('3 la lecture des prix faite par le menu est reprise UNE fois par l\'écran dans la minute ; ensuite, ou si elle a échoué, l\'écran relit', async () => {
-  const { lirePrixPourMenu, lirePrixPourEcran, GARDE_PRIX_MENU } = await import('../js/modules/tableauachats/hausses-nouvelles.js');
-  let t = 0; const horloge = () => t; let lectures = 0;
-  const lire = async () => { lectures += 1; return { lignes: [], n: lectures }; };
-  await lirePrixPourMenu(lire, horloge);
-  assert.equal((await lirePrixPourEcran(lire, horloge)).n, 1); // reprise
-  assert.equal((await lirePrixPourEcran(lire, horloge)).n, 2); // une seule fois
-  await lirePrixPourMenu(lire, horloge);
-  t += GARDE_PRIX_MENU;
-  assert.equal((await lirePrixPourEcran(lire, horloge)).n, 4); // trop ancienne : relue
-  await assert.rejects(lirePrixPourMenu(async () => { throw new Error('panne'); }, horloge));
-  assert.equal((await lirePrixPourEcran(lire, horloge)).n, 5); // la panne du menu n'est jamais donnée à l'écran
 });
 
 test('3 après une décision, le nombre « Factures à contrôler » est relu (lecture neuve) et annoncé ; une lecture en échec n\'annonce rien', async () => {

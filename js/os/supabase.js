@@ -149,6 +149,18 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     return { lignes, tronque, message: tronque ? `Lecture limitée à ${pagesMax} pages de ${tailleLot} lignes : la liste est peut-être incomplète.` : '' };
   }
 
+  /**
+   * Plan C8 (044) : NOMBRE de lignes d'une table ou d'une vue, sans les lire (une ligne demandée, total annoncé par Content-Range). Lève une erreur si la base ne
+   * donne pas de total (jamais un faux 0). `colonne` : une colonne nommée (la porte refuse l'étoile).
+   */
+  async function compter(table, colonne) {
+    verifierNom(table, 'La table');
+    verifierNom(colonne, 'La colonne');
+    const r = await appel('GET', `/rest/v1/${table}`, { entetes: { Prefer: 'count=exact' }, requete: [['select', colonne], ['order', `${colonne}.asc`], ['limit', '1']] }); // tri donné, comme toute lecture
+    if (!Array.isArray(r.corps) || !Number.isInteger(r.total) || r.total < 0) throw new ErreurBase('Réponse inattendue de la base : pas de nombre.', 'reponse');
+    return r.total;
+  }
+
   /** Appelle une fonction de la base (favoris, ticket…). `args` : objet nommé. */
   async function appeler(fonction, args = {}) {
     verifierNom(fonction, 'La fonction');
@@ -211,7 +223,7 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     try { return estConnexionSupabase(lireConnexion()); } catch { return false; }
   }
 
-  return { lire, appeler, lienPdf, demanderTicket, tester, action, estSupabase };
+  return { lire, compter, appeler, lienPdf, demanderTicket, tester, action, estSupabase };
 }
 
 function messageBase(statut, corps) {

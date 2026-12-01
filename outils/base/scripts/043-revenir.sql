@@ -13,6 +13,14 @@
 --   \ir scripts/043-revenir.sql
 --   commit;
 -- Rejouable. Après un retour arrière, la prochaine installation se refait par migrations/043_hausses_traitees.sql.
+-- ORDRE avec 046 : 046-revenir, puis 044-revenir, puis ce fichier (il refuse tant que 046 est installée : il retirerait sans le dire la vue de 046).
+
+-- Le refus arrête ce fichier (« \quit » : seul ce fichier s'arrête), même si l'appelant a mis ON_ERROR_STOP à 0.
+select coalesce(pg_get_viewdef(to_regclass('public.v_hausses_cartes')) ~ 'couverture', false) as revenir_043_bloque \gset
+\if :revenir_043_bloque
+do $$ begin raise exception '043-revenir : la migration 046 est installée : joue d''abord scripts/046-revenir.sql (rien n''a été fait).'; end $$;
+\quit
+\endif
 
 drop view if exists public.v_hausses_cartes;     -- 044 (elle lit v_hausses_etat) : si 044-revenir n'a pas été joué avant
 drop view if exists public.v_hausses_a_traiter;

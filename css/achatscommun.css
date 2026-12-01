@@ -43,9 +43,15 @@
 .cg-detail { display: block; color: var(--texte2); font-size: var(--fs-petit); white-space: nowrap; }
 .cg-courbe { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
 .cg-titre-section { display: block; }
+/* Plan C8 (dessin validé, point 3) : le titre de la courbe et son ⓘ sur une ligne. */
+.cg-titre-ligne { display: flex; align-items: center; gap: var(--esp-2); min-width: 0; }
 .cg-courbe-corps { min-width: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
 .cg-courbe-corps .ta-graphique { width: 100%; min-width: 0; }
 .cg-etat { display: flex; align-items: center; gap: var(--esp-3); margin: 0; padding: var(--esp-6) 0; }
 .cg-note { margin: 0; }
 .cg-courbe-corps .bouton { align-self: flex-start; }
 .cg-courbe[hidden] { display: none; }
+
+/* Plan C8 (dessin validé, point 7) : Réglages > Articles > « Période de comparaison des prix » : le libellé et la liste sur une ligne (retour à la ligne sur téléphone). */
+.reglage-periode-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
+.reglage-periode-ligne .champ { inline-size: auto; min-inline-size: 8em; }

@@ -378,7 +378,8 @@ export const MODULES_DECLARES = geler([
     iconeMenu: 'tag',
     prefixe: 'achatsarticles',
     seulJerome: true,
-    reglages: { sections: [{ id: 'reglages-export-achatsarticles', libelle: 'Sauvegarde des articles' }], resume: 'Les articles se lisent dans la base de l’espace. La connexion se règle dans Réglages > Connexion à la base.' },
+    // Plan C8 (044) : la période de comparaison des prix de l'espace (12 ou 24 mois) se règle ici : Articles est vu par les comptes de l'espace, le Tableau de bord des achats non.
+    reglages: { sections: [{ id: 'reglages-sauvegarde-achats', libelle: 'Sauvegarde complète des achats' }, { id: 'reglages-periode-achatsarticles', libelle: 'Période de comparaison des prix' }, { id: 'reglages-export-achatsarticles', libelle: 'Sauvegarde des articles' }], resume: 'Les articles se lisent dans la base de l’espace. La connexion se règle dans Réglages > Connexion à la base.' },
     entreeMenu: 'achatsarticles/liste',
     ecrans: [
       { route: 'achatsarticles/liste', libelle: 'Articles', icone: 'tag' },
@@ -522,7 +523,8 @@ export const GROUPES_MENU = geler([
         { module: 'achatsfactures', libelle: 'BL et factures à rapprocher', icone: 'arrow-right-left', bientot: true },
       ] },
       { titre: 'Surveiller les prix', entrees: [
-        { module: 'tableauachats', chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix', icone: 'arrow-up', compteur: { cle: 'achats.hausses-nouvelles', couleur: 'jaune', texte: 'nouvelles hausses depuis ta dernière visite' } }, // le nombre seul (« 53 ») : avec « nouvelles », le libellé passait sur 2 lignes et le menu sautait (Jérôme, 30/11/2026) ; la phrase entière reste pour les lecteurs d'écran
+        // Plan C8 (dessin validé le 30/11/2026, point 1) : le nombre de hausses à traiter (Poids € A, sans décision), compté par la base ; le nombre seul dans le badge (« 20 »).
+        { module: 'tableauachats', chemin: 'tableauachats/tableau/hausses', libelle: 'Hausses de prix', icone: 'arrow-up', compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à traiter' } },
         { module: 'achatsarticles', chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à grouper', icone: 'tag', compteur: { cle: 'achats.articles-suggestions', couleur: 'gris' } },
       ] },
       { titre: 'Références', entrees: [
@@ -530,6 +532,10 @@ export const GROUPES_MENU = geler([
         { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers' },
         { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Tous les articles', icone: 'tag', prefixe: 'achatsarticles' },
         { module: 'achatsfactures', chemin: 'achatsfactures/liste', libelle: 'Toutes les factures', icone: 'file-text', prefixe: 'achatsfactures' },
+        // Q1 de la PR 885 (tranché par Jérôme le 01/12/2026) : les deux vues de l'appli Factures, accessibles avant par l'en-tête de la pile (débranchée), sont au menu
+        // avec la mention « (à décider) » tant que Jérôme n'a pas choisi leur sort. `secondaire` : cachées dans le menu replié sur ordinateur (même mécanisme que Relances et Statistiques).
+        { module: 'achatsfactures', chemin: 'achatsfactures/tableau', libelle: 'Tableau de bord des factures (à décider)', icone: 'chart-column', secondaire: true },
+        { module: 'achatsfactures', chemin: 'achatsfactures/reglages', libelle: 'Réglages des factures (à décider)', icone: 'settings', secondaire: true },
       ] },
       { titre: 'Pilotage', entrees: [
         { module: 'tableauachats', chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats' },

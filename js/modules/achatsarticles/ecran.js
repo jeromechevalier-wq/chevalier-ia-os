@@ -30,7 +30,8 @@ import {
 import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFiltres, filtreRapideActif, FILTRES_RAPIDES, pastillesLigne, pastillesReference, taillesAvecSuggestions, taillesGroupes } from './selection.js';
 import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
 import { euros } from './formats.js';
-import { lireDonnees, lirePoids, lirePrixArticles, lireVilles, messageLecture } from './donnees.js';
+import { libelleAchete } from '../achatscommun/periode.js';
+import { lireDonnees, lirePoids, lirePrixArticles, lireSurcoutsArticles, lireVilles, messageLecture } from './donnees.js';
 import { TEXTE_CHARGEMENT_ARTICLES } from './logique.js';
 import { annulerRefusSuggestion, oublierRefus, creerArticleReference, defaireGroupe, demanderSuggestions, dissocierRapprochement, marquerSansEquivalent, refuserSuggestion, renommerReference, validerRapprochement } from './actions.js';
 import { ouvrirAssociation } from './ecran-association.js';
@@ -51,12 +52,12 @@ const ICONES_ETAT = { connecte: 'circle-check', 'non-regle': 'link', reconnexion
 /** A39 : colonnes de chaque tableau (après la case à cocher), dans l'ordre : `id` = groupe de la fenêtre « Filtres », `tri` = critère de tri de l'en-tête. */
 const COLONNES_ARTICLES = [
   { id: 'article', libelle: 'Article du fournisseur', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseur', tri: 'fournisseur' },
-  { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', libelle: 'Acheté (12 mois)', tri: 'achete', classe: 'col-montant' },
+  { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', get libelle() { return libelleAchete(); }, tri: 'achete', classe: 'col-montant' },
   { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
 ];
 const COLONNES_ASSOCIATIONS = [
   { id: 'article', libelle: 'Article interne', tri: 'designation' }, { id: 'fournisseur', libelle: 'Fournisseurs', tri: 'fournisseur' },
-  { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', libelle: 'Acheté (12 mois)', tri: 'achete', classe: 'col-montant' },
+  { id: 'prix', libelle: 'Dernier prix HT', tri: 'prix', classe: 'col-montant' }, { id: 'achete', get libelle() { return libelleAchete(); }, tri: 'achete', classe: 'col-montant' },
   { id: 'rapprochement', libelle: 'Rapprochement', tri: 'etat' },
 ];
 /** L1 : largeurs FIXES des colonnes, les mêmes dans les trois vues et sans filtre (css/achatsarticles.css, `col[data-largeur]`) : changer de filtre ne fait plus bouger les colonnes. */
@@ -96,7 +97,7 @@ function carteEtat(zone, etat, relancer) {
 
 /** Monte l'écran dans `conteneur`. Rend la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). */
 /** `filtre` (A21) : dernier segment de l'adresse (`suggestions` = filtre « Suggestions IA à valider » déjà allumé, ouvert depuis « Articles à grouper » du menu). */
-export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, chargerEcharts, filtre = null } = {}) {
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, chargerEcharts, filtre = null } = {}) {
   let vivant = true;
   // Toutes les lectures de l'écran (premier chargement, relectures après une action, fenêtre « Association ») SANS la vue lente du « Poids € » :
   // elle est lue à part (chargerPoids), une fois, et ses chiffres sont gardés (le poids ne change que quand des factures sont acceptées).
@@ -268,7 +269,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
             x.article.unite?.trim() ? h('span', { class: 'aide' }, ` · ${x.article.unite.trim()}`) : null),
           h('td', { dataset: { libelle: 'Fournisseur' } }, x.fournisseur),
           h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT' } }, euros(x.stats.dernierPrix)),
-          h('td', { class: 'montant cellule-achete', dataset: { libelle: 'Acheté (12 mois)' } }, pastillePoids(x.poids?.classe ?? null), h('span', { class: 'texte-achete' }, texteAchete(x))),
+          h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(x.poids?.classe ?? null), h('span', { class: 'texte-achete' }, texteAchete(x))),
           h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
             pastillesDeLigne(pastilles, { etat: x.etat, nom: x.article.designation, ouvrirFiche: () => ouvrir(x) })));
       }))));
@@ -285,7 +286,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
           l.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(l)) : null),
         h('td', { dataset: { libelle: 'Fournisseurs' } }, l.fournisseurs.map((f) => h('span', { class: 'association-fournisseur' }, f))),
         h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT' } }, textePrixAssociation(l)),
-        h('td', { class: 'montant cellule-achete', dataset: { libelle: 'Acheté (12 mois)' } }, pastillePoids(l.classe ?? null), h('span', { class: 'texte-achete' }, texteAcheteAssociation(l))),
+        h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(l.classe ?? null), h('span', { class: 'texte-achete' }, texteAcheteAssociation(l))),
         // A75 : même règle que les lignes d'articles (pastillesReference) : « Groupe · N » ou « Sans équivalent », puis « ✨ N suggestions » s'il en reste.
         h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
           pastillesDeLigne(pastillesReference({ nom: l.nom, nbValides: l.nb, nbSuggeres: l.nbSuggeres ?? 0, avecNom: false }),
@@ -640,7 +641,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       // A45 : nombre d'articles reliés à un article interne, lu dans la liste À JOUR (elle est relue à l'ouverture de la fenêtre).
       nbArticlesDe: (refId) => taillesAvecSuggestions(liste()).get(refId) ?? 0,
       // D16 : les lignes d'achat (courbe, chiffres et villes, en une lecture).
-      relire: relireLignes, lireVilles: (ids) => lireLesVilles(ids), lirePrix: (ids) => lireLesPrix(ids), chargerEcharts,
+      relire: relireLignes, lireVilles: (ids) => lireLesVilles(ids), lirePrix: (ids) => lireLesPrix(ids), lireSurcouts: (ids) => lireLesSurcouts(ids), chargerEcharts,
       renommer: async (refId, nom) => { await renommerReference(refId, nom); },
       creerReference: async (nom, unite) => (await creerArticleReference(nom, unite)).article_reference_id,
       relireReferences: async () => { const d = await lire(); if (vivant) { donnees = d; maj(); } return d.references; },

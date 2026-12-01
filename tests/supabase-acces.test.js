@@ -71,6 +71,26 @@ describe('lecture', () => {
   });
 });
 
+describe('compter (plan C8, 044)', () => {
+  test('C8-3 une ligne demandée, Prefer count=exact, total lu dans Content-Range ; sans total : erreur (jamais un faux 0) ; nom douteux : rien n’est envoyé', async () => {
+    const { f, c } = client(() => ({ status: 200, corps: [{ article_fournisseur_id: 'a' }], entetes: { 'Content-Range': '0-0/20' } }));
+    assert.equal(await c.compter('v_hausses_a_traiter', 'article_fournisseur_id'), 20);
+    const { url, init } = f.appels[0];
+    assert.equal(url.pathname, '/rest/v1/v_hausses_a_traiter');
+    assert.equal(url.searchParams.get('select'), 'article_fournisseur_id');
+    assert.equal(url.searchParams.get('limit'), '1');
+    assert.equal(url.searchParams.get('order'), 'article_fournisseur_id.asc');
+    assert.equal(init.headers.Prefer, 'count=exact');
+    const vide = client(() => ({ status: 200, corps: [], entetes: { 'Content-Range': '*/0' } }));
+    assert.equal(await vide.c.compter('v_hausses_a_traiter', 'article_fournisseur_id'), 0);
+    const sans = client(() => ({ status: 200, corps: [] }));
+    await assert.rejects(sans.c.compter('v_hausses_a_traiter', 'article_fournisseur_id'), (e) => e.code === 'reponse');
+    const douteux = client(() => ({ status: 200, corps: [] }));
+    await assert.rejects(douteux.c.compter('t; drop', 'id'), /refusé/);
+    assert.equal(douteux.f.appels.length, 0);
+  });
+});
+
 describe('badge, reconnexion et erreurs', () => {
   test('sans la mention role : un rafraîchissement forcé, puis « Reconnecte-toi » (jamais une liste vide)', async () => {
     const demandes = [];

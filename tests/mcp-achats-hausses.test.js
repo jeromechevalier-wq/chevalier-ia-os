@@ -97,4 +97,11 @@ describe('043 : les hausses de prix par l’assistant', () => {
     assert.match(decider_hausse_achat.description, /accord/);
     assert.equal(z.strictObject(lister_hausses_achat.schema).safeParse({ filtre: 'toutes', limite: 101 }).success, false);
   });
+  test('C8-14 « changer_fournisseur » n\'est plus proposé à l\'assistant (retiré à la demande de Jérôme le 30/11/2026) : ni en décision, ni en filtre, ni dans les descriptions', () => {
+    const decision = z.object(decider_hausse_achat.schema).shape.decision;
+    assert.equal(decision.safeParse('changer_fournisseur').success, false);
+    assert.equal(decision.safeParse('a_negocier').success, true);
+    assert.equal(z.object(lister_hausses_achat.schema).shape.filtre.safeParse('changer_fournisseur').success, false);
+    assert.doesNotMatch(decider_hausse_achat.description + lister_hausses_achat.description, /changer_fournisseur|Changer de fournisseur/);
+  });
 });

@@ -6,6 +6,7 @@
 //   donc coefficient = nombre d'unités DU FOURNISSEUR contenues dans UNE unité de référence.
 //   Exemple : référence « sac de 25 kg », fournisseur « sac de 35 kg » : coefficient = 25/35 ≈ 0,714 (et NON 1,4). À 100 € le sac de 35 kg : 71,43 €.
 import { normaliser, dateFr, euros, nombreFr } from './formats.js'
+import { libelleAchete } from '../achatscommun/periode.js'
 
 // ------------------------------------------------------------------ données lues (lecture seule)
 // Formes des lignes lues dans la base (les types du code d'origine, gardés ici en commentaire) :
@@ -287,7 +288,7 @@ export function construireListe(articles, rapprochements, references, stats, poi
     }
   })
 }
-/** A75 : poids d'un article absent de la vue (aucun achat sur 12 mois). */
+/** A75 : poids d'un article absent de la vue (aucun achat sur la période). */
 export const POIDS_VIDE = Object.freeze({ achete: 0, nbFactures: 0, classe: 'C' })
 /** A75 : montant acheté d'une ligne pour le tri (un poids absent ou indisponible compte pour 0 : jamais de NaN). */
 const acheteDe = (x) => (Number.isFinite(x?.poids?.achete) ? x.poids.achete : 0)
@@ -408,8 +409,8 @@ export const CRITERES_TRI_ARTICLES = [
   { id: 'designation', libelle: 'Désignation', sens: 'asc' },
   { id: 'lignes', libelle: 'Nombre de lignes', sens: 'desc' },
   { id: 'prix', libelle: 'Dernier prix', sens: 'desc' },
-  // A75 : montant acheté sur 12 mois (« Poids € ») ; tri de départ quand le poids se lit.
-  { id: 'achete', libelle: 'Acheté (12 mois)', sens: 'desc' },
+  // A75 : montant acheté sur la période de l'espace (« Poids € », plan C8 : 12 ou 24 mois) ; tri de départ quand le poids se lit.
+  { id: 'achete', get libelle() { return libelleAchete() }, sens: 'desc' },
   // A39 : critère de colonne seulement (« Rapprochement »), absent du menu « Trier par » sauf quand il est le critère courant.
   { id: 'etat', libelle: 'Rapprochement', sens: 'asc', menu: false },
 ]
@@ -591,8 +592,9 @@ export function grouperSuggestions(liste, etat = 'suggere') {
 /** Arrondi au centime (affichage seulement : aucune comparaison ne se fait sur un prix arrondi). */
 export const arrondirCentime = (n) => Math.round(n * 100) / 100
 export const pourcentFr = (n) => `${new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n)} %`
-/** Décimales d'affichage d'un prix : 2 à partir de 1 €, jusqu'à 4 en dessous (0,0925 € le mètre ne doit pas devenir « 0,09 € »). */
-export const decimalesPrix = (n) => (n !== null && Number.isFinite(n) && Math.abs(n) < 1 ? 4 : 2)
+/** Décimales d'affichage d'un prix : 2 (décision de Jérôme du 30/11/2026, mêmes prix dans tous les écrans Achats ; avant : jusqu'à 4 sous 1 €).
+ * Seuls un prix non nul sous le demi-centime (il s'écrirait « 0,00 € ») et un écart dans ce cas (eurosEcart) gardent 4 décimales. */
+export const decimalesPrix = (n) => (n !== null && Number.isFinite(n) && n !== 0 && Math.abs(n) < 0.005 ? 4 : 2)
 /** Prix en euros avec au plus `decimales` décimales (toujours au moins 2). On n'arrondit QU'ICI, à l'affichage. */
 export const eurosPrix = (n, decimales = decimalesPrix(n)) =>
   n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: decimales })

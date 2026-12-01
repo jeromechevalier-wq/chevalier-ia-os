@@ -4,6 +4,8 @@
  * Écritures : uniquement les actions n8n existantes (valider_rapprochement, dissocier_rapprochement, refuser_suggestion, renommer_reference, creer_article_reference).
  */
 import { coefficientFr, decimalesPrix, estNomDejaPris, eurosPrix, messageReferenceRenommee, normaliserUnite, nomPropre, parUnite, pourcentFr, prixRamene, SEUIL_EGALITE_POURCENT, verifierCoefficient, LIMITES_REFERENCE } from './logique.js'
+import { arrondiSurcout, ecartFort } from '../achatscommun/ecarts.js'
+import { formater } from '../achatscommun/formats-prix.js'
 
 /**
  * Vrai si l'article a déjà un lien (validé ou suggéré par l'IA) dans l'association ouverte.
@@ -288,7 +290,61 @@ export function comparerPrix(xs, saisies, derniersNets = null) {
   const pourcent = ((max - min) / min) * 100
   const egal = pourcent < SEUIL_EGALITE_POURCENT
   const moinsChers = prix.filter((a) => egal || ((a.p - min) / min) * 100 < SEUIL_EGALITE_POURCENT).map((a) => a.id)
-  return { moinsChers, egal, ecart: max - min, pourcent, decimales: decimalesPrix(min) }
+  // C9 : l'article le moins cher et le plus cher comparés (le premier dans l'ordre de la liste à prix égal), et tous les articles comparés : pour choisir le surcoût de la base.
+  return { moinsChers, egal, ecart: max - min, pourcent, decimales: decimalesPrix(min), idMin: prix.find((a) => a.p === min).id, idMax: prix.find((a) => a.p === max).id, ids: prix.map((a) => a.id) }
+}
+
+/**
+ * C9 (dessin validé par Jérôme le 30/11/2026, point 1) : la bande de l'écart est rouge à partir du MÊME seuil que la colonne « Écart » de Prix et hausses
+ * (SEUIL_ECART_FORT, achatscommun/ecarts.js : 5 %), sinon verte comme avant. Des prix égaux restent verts.
+ */
+// Relecture Fable : le seuil se juge sur le pourcentage AFFICHÉ (arrondi à 0,1 %, pourcentFr) : « 5,0 % » est toujours rouge, même pour 4,96 %.
+export const bandeEcartForte = (c) => !!c && !c.egal && ecartFort(Math.round(c.pourcent * 10) / 10)
+
+/**
+ * C9 (point 2) : le surcoût sur un an au même volume, CALCULÉ PAR LA BASE (v_hausses_cartes.surcout_an = quantité de la période × (dernier prix − dernier prix
+ * du moins cher du groupe) × 12 ÷ période, pour CHAQUE article plus cher que le moins cher). Relecture Fable (décision prise seul, GO NUIT du 30/11) : la ligne dit
+ * le surcoût du GROUPE = la SOMME des `surcout_an` de la base des articles de la fenêtre dont le moins cher est celui de la bande (aucun calcul de prix dans le
+ * navigateur : une somme de chiffres de la base), puis l'arrondi de Prix et hausses. Seulement si la base compare EXACTEMENT les mêmes prix que la bande :
+ *  - tous les articles de la fenêtre sont des liens VALIDÉS vers l'article interne de la fenêtre, cochés, avec leur coefficient enregistré (rien à envoyer, personne
+ *    ne sort) : la base ne connaît le groupe que par les rapprochements validés et leurs coefficients (une suggestion de l'IA ou un coefficient tapé n'y est pas encore) ;
+ *  - le moins cher de la base pour l'article le plus cher est le moins cher de la bande ;
+ *  - la base calcule sur la même période que l'écran (`periode` : 12 ou 24 mois ; absent = pas de contrôle).
+ * Sinon (ou sans ligne de la base, ou un montant qui s'arrondit à 0 €) : null, la ligne n'est pas montrée. `cartes` : Map id d'article → ligne de v_hausses_cartes.
+ */
+export function surcoutDuGroupe({ comparaison, cartes, etat, xs, saisies, refId, periode }) {
+  if (!comparaison || comparaison.egal || !cartes || !refId || !etat) return null
+  if (etat.aEnvoyer.length > 0 || etat.sortants.length > 0 || etat.coefficientsChanges.length > 0) return null
+  if (!xs.every((x) => (saisies[x.article.id]?.coche ?? true) && estLienValide(x, refId))) return null
+  const c = cartes.get(comparaison.idMax)
+  if (!c || c.article_moins_cher_id !== comparaison.idMin || c.article_reference_id !== refId) return null
+  if (periode !== undefined && c.periode_mois !== periode) return null
+  const plusChers = xs.map((x) => cartes.get(x.article.id)).filter((k) => k && k.article_moins_cher_id === comparaison.idMin && k.article_reference_id === refId && Number.isFinite(k.surcout_an))
+  const montant = arrondiSurcout(plusChers.reduce((t, k) => t + k.surcout_an, 0))
+  return montant > 0 ? montant : null
+}
+/** Même texte et même format que la phrase du surcoût de Prix et hausses (phraseSurcout de tableauachats/hausses-logique.js). */
+export const texteSurcoutGroupe = (montant) => `Surcoût sur un an au même volume : ≈ ${formater(montant, 'euros0')}`
+
+/**
+ * C9 (point 3, dessin validé) : UNE phrase au-dessus des boutons dit ce que fera « Enregistrer », à la place des petites lignes de chaque carte (« sera validé »,
+ * « sera refusée », « redevient à rapprocher ») : « En enregistrant : 2 suggestions de l’IA seront validées. ». Les articles qui sortent sont nommés par leur
+ * lettre (« (B) »), comme sur leur carte, grisée quand elle est décochée. `effets` : effetsDesCases ; `lettreDe(id)` : la lettre de la carte ('' = sans lettre) ;
+ * `faits` : articles déjà « Enregistré » (sans effet). Rien à dire : ''.
+ */
+export function phraseEnregistrement(effets, lettreDe = () => '', faits = []) {
+  const par = { validee: [], refusee: [], libre: [] }
+  for (const [id, e] of effets) if (!faits.includes(id) && par[e.sorte]) par[e.sorte].push(id)
+  const lettres = (ids) => { const l = ids.map((id) => lettreDe(id)).filter(Boolean).sort(); return l.length > 0 ? ` (${l.join(', ')})` : '' }
+  const n = (k) => par[k].length
+  const parts = [
+    n('validee') > 0 ? (n('validee') > 1 ? `${n('validee')} suggestions de l’IA seront validées` : '1 suggestion de l’IA sera validée') : '',
+    n('libre') > 0 ? `${n('libre') > 1 ? `${n('libre')} articles redeviendront à rapprocher` : '1 article redeviendra à rapprocher'}${lettres(par.libre)}` : '',
+    n('refusee') > 0 ? `${n('refusee') > 1 ? `${n('refusee')} suggestions de l’IA seront refusées` : '1 suggestion de l’IA sera refusée'}${lettres(par.refusee)}` : '',
+  ].filter(Boolean)
+  if (parts.length === 0) return ''
+  const liste = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} et ${parts[parts.length - 1]}`
+  return `En enregistrant : ${liste}.`
 }
 
 /** Texte du bandeau de synthèse sous la liste. `unite` = unité de l'article interne. */
