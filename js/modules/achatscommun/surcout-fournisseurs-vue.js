@@ -103,7 +103,7 @@ function infoBloc({ ligne, lignesMois, lireDetail, nomFournisseur, jour }) {
     } catch (e) {
       console.warn('Surcoût par fournisseur : détail illisible', e?.code ?? e?.message);
       etat = 'erreur';
-      corps.replaceChildren(h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'calcul-erreur' } }, TEXTE_CALCUL_ILLISIBLE, ' ',
+      corps.replaceChildren(h('p', { class: 'cs-erreur', role: 'status', dataset: { role: 'calcul-erreur' } }, TEXTE_CALCUL_ILLISIBLE, ' ',
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-calcul-surcout' }, onclick: () => { void lire(); } }, 'Réessayer')));
     }
   };
@@ -148,7 +148,7 @@ export function creerBlocSurcout() {
       return;
     }
     if (p.etat !== 'ok') {
-      element.replaceChildren(entete(null), sous, h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'surcout-erreur' } }, TEXTE_INDISPONIBLE, ' ',
+      element.replaceChildren(entete(null), sous, h('p', { class: 'cs-erreur', role: 'status', dataset: { role: 'surcout-erreur' } }, TEXTE_INDISPONIBLE, ' ',
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-surcout' }, onclick: () => p.surReessayer?.() }, 'Réessayer')));
       return;
     }
