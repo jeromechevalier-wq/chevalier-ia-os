@@ -1,8 +1,8 @@
 // Module Achats « Tableau de bord 2 » : téléchargement du CSV (les fichiers se fabriquent dans csv.js) et section « Sauvegarde » des Réglages.
 import { h, icone, toast } from '../../os/ui.js';
 import { dateJourFichier } from './filtrage.js';
-import { csvDe, fichierFactures, fichierDecisionsHausses, fichierResultatsDecisions, nomFichier, TEXTE_RIEN_A_EXPORTER } from './csv.js';
-import { lireDonnees, lireDecisionsHausses, MESSAGE_DECISIONS_ABSENTES, lireResultatsNegociations, MESSAGE_RESULTATS_ABSENTS } from './donnees.js';
+import { csvDe, fichierFactures, fichierDecisionsHausses, fichierResultatsDecisions, fichierContestations, fichierResultatsContestations, nomFichier, TEXTE_RIEN_A_EXPORTER } from './csv.js';
+import { lireDonnees, lireDecisionsHausses, MESSAGE_DECISIONS_ABSENTES, lireResultatsNegociations, MESSAGE_RESULTATS_ABSENTS, lireContestationsSauvegarde, lireResultatsContestationsSauvegarde, MESSAGE_CONTESTATIONS_ABSENTES } from './donnees.js';
 import { telechargerCsv } from '../achatscommun/telecharger-csv.js';
 
 // C12 (01/12/2026) : déplacé dans achatscommun/telecharger-csv.js (export du détail du calcul du surcoût), réexporté ici.
@@ -42,6 +42,35 @@ export async function fichierSauvegardeResultats({ lire = lireResultatsNegociati
   const { resultats, message } = await Promise.resolve().then(lire).catch(() => ({ resultats: [], message: MESSAGE_RESULTATS_ABSENTS }));
   const fichier = fichierResultatsDecisions(resultats);
   return { nom: nomFichier(fichier.nom, dateJourFichier()), contenu: csvDe(fichier), message: message || '', nombre: resultats.length };
+}
+
+/**
+ * Négociation des hausses, partie 2 (051) : le fichier des contestations, puis celui de l'historique de leurs résultats, sans les télécharger : { nom, contenu, message, nombre }.
+ * Ne lèvent jamais d'erreur de lecture : sans la vue, un fichier avec les en-têtes seuls et un message (la sauvegarde complète des achats reste possible).
+ */
+export async function fichierSauvegardeContestations({ lire = lireContestationsSauvegarde } = {}) {
+  const { contestations, message } = await Promise.resolve().then(lire).catch(() => ({ contestations: [], message: MESSAGE_CONTESTATIONS_ABSENTES }));
+  const fichier = fichierContestations(contestations);
+  return { nom: nomFichier(fichier.nom, dateJourFichier()), contenu: csvDe(fichier), message: message || '', nombre: contestations.length };
+}
+export async function fichierSauvegardeResultatsContestations({ lire = lireResultatsContestationsSauvegarde } = {}) {
+  const { resultats, message } = await Promise.resolve().then(lire).catch(() => ({ resultats: [], message: MESSAGE_CONTESTATIONS_ABSENTES }));
+  const fichier = fichierResultatsContestations(resultats);
+  return { nom: nomFichier(fichier.nom, dateJourFichier()), contenu: csvDe(fichier), message: message || '', nombre: resultats.length };
+}
+/** Réglages > Tableau de bord 2 > Sauvegarde : télécharge un des deux fichiers des contestations (même contenu que dans la sauvegarde complète). */
+export async function exporterContestations(fabriquer = fichierSauvegardeContestations) {
+  try {
+    const { nom, contenu, message, nombre } = await fabriquer();
+    if (!nombre && !message) { toast(TEXTE_RIEN_A_EXPORTER); return false; }
+    telechargerCsv(nom, contenu);
+    toast(message ? `Fichier téléchargé. ${message}` : 'Fichier téléchargé');
+    return true;
+  } catch (e) {
+    console.warn('Export des contestations impossible', e?.code ?? e?.message);
+    toast('Export impossible : réessaie.', { type: 'erreur' });
+    return false;
+  }
 }
 
 /** Réglages > Tableau de bord 2 > Sauvegarde : le fichier des résultats des négociations (même contenu que dans la sauvegarde complète). */
@@ -106,5 +135,12 @@ export function reglagesExportTableauAchats(page) {
       h('h2', {}, icone('download', { taille: 18 }), 'Résultats des négociations'),
       h('p', { class: 'aide' }, 'Télécharge tous les résultats notés après une négociation : article, fournisseur, prix obtenu ou refus, date de fin, note, qui et quand, y compris les résultats remplacés.'),
       h('div', { class: 'ligne-boutons' },
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-resultats-negociations' }, onclick: () => exporterResultatsNegociations() }, icone('download', { taille: 16 }), 'Exporter les résultats'))));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-resultats-negociations' }, onclick: () => exporterResultatsNegociations() }, icone('download', { taille: 16 }), 'Exporter les résultats'))),
+    // Négociation des hausses, partie 2 (051) : les contestations (une facture plus chère que le prix négocié) et l'historique de leurs résultats.
+    h('section', { class: 'carte-section', id: 'reglages-export-contestations' },
+      h('h2', {}, icone('download', { taille: 18 }), 'Contestations'),
+      h('p', { class: 'aide' }, 'Télécharge toutes les contestations (facture, article, fournisseur, prix négocié, prix facturé, montant demandé, résultat), et l’historique de leurs résultats, y compris les résultats remplacés.'),
+      h('div', { class: 'ligne-boutons' },
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-contestations' }, onclick: () => exporterContestations() }, icone('download', { taille: 16 }), 'Exporter les contestations'),
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-resultats-contestations' }, onclick: () => exporterContestations(fichierSauvegardeResultatsContestations) }, icone('download', { taille: 16 }), 'Exporter les résultats des contestations'))));
 }

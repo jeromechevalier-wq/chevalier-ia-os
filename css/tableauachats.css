@@ -249,3 +249,6 @@
 .page-negociations .neg-legende-nom { flex: 1 1 auto; min-width: 0; }
 .page-negociations .neg-legende-depense { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; color: var(--texte2); }
 .page-negociations .neg-pied { margin: var(--esp-4) 0 0; font-size: var(--fs-petit); color: var(--texte2); }
+/* Négociation des hausses, partie 2 (02/12/2026, dessins v3b 2b et 6a) : l'écart en % d'une contestation, sous ses deux prix : rouge à partir de 5 % (le seuil commun,
+   achatscommun/ecarts.js), sinon la couleur des petites lignes. Le signe « + » et le nombre portent le sens, la couleur le souligne. */
+.page-negociations .neg-sous.neg-ecart.ta-mauvais { color: var(--retard); font-weight: var(--poids-moyen); }

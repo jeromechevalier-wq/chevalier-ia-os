@@ -63,5 +63,24 @@ export const fichierResultatsDecisions = (resultats) => ({
     quand(r.archive_le), prenomOuVide(r.archive_par)]),
 });
 
+/** Négociation des hausses, partie 2 (051) : toutes les contestations (une par facture et par article), avec leur résultat en cours. Aucune adresse e-mail (prénoms comme les décisions). */
+export const LIBELLES_ETAT_CONTESTATION_CSV = Object.freeze({ contestee: 'Contestée', avoir_obtenu: 'Avoir obtenu', refusee: 'Refusée' });
+export const fichierContestations = (contestations) => ({
+  nom: 'contestations',
+  entetes: ['Contestée le', 'Fournisseur', 'Référence', 'Désignation', 'Facture', 'Date de la facture', 'Prix négocié', 'Négocié le', 'Prix facturé', 'Quantité', 'Écart en %', 'Montant demandé', 'Par',
+    'État', 'Montant obtenu', 'Note', 'Résultat noté le', 'Résultat noté par'],
+  lignes: contestations.map((c) => [quand(c.conteste_le), c.fournisseur ?? '', c.reference_fournisseur ?? '', c.designation ?? '', c.numero ?? '', date(c.date_facture), num(c.prix_negocie), date(c.negocie_le),
+    num(c.prix_facture), num(c.quantite), num(c.ecart_pct), num(c.montant_demande), prenomOuVide(c.conteste_par), LIBELLES_ETAT_CONTESTATION_CSV[c.etat] ?? c.etat ?? '', num(c.montant_obtenu), c.note ?? '',
+    quand(c.saisi_le), prenomOuVide(c.saisi_par)]),
+});
+/** TOUT l'historique des résultats des contestations (un résultat remplacé reste, avec sa date d'archivage). */
+export const LIBELLES_RESULTAT_CONTESTATION_CSV = Object.freeze({ avoir_obtenu: 'Avoir ou facture corrigée obtenu', refuse: 'Refusé' });
+export const fichierResultatsContestations = (resultats) => ({
+  nom: 'resultats-contestations',
+  entetes: ['Noté le', 'Fournisseur', 'Référence', 'Désignation', 'Résultat', 'Montant obtenu', 'Montant demandé', 'Note', 'Par', 'Par où', 'Remplacé le', 'Remplacé par'],
+  lignes: resultats.map((r) => [quand(r.saisi_le), r.fournisseur ?? '', r.reference_fournisseur ?? '', r.designation ?? '', LIBELLES_RESULTAT_CONTESTATION_CSV[r.resultat] ?? r.resultat ?? '',
+    num(r.montant_obtenu), num(r.montant_demande), r.note ?? '', prenomOuVide(r.saisi_par), r.par_ou ?? '', quand(r.archive_le), prenomOuVide(r.archive_par)]),
+});
+
 export const nomFichier = (nom, jour) => `tableau-achats-${nom}-${jour}.csv`;
 export const csvDe = (fichier) => construireCsv(fichier.entetes, fichier.lignes);

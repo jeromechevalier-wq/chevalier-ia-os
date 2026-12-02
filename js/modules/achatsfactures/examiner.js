@@ -4,7 +4,7 @@
 // Une lecture porte un numéro : la réponse d'une lecture plus récente (ou d'un écran quitté) est ignorée. La page est relue après chaque écriture. Trois cas partout : chargement, cas vide (facture introuvable), cas d'erreur avec « Réessayer ».
 import { h, icone, remplir, confirmer, toast, lirePreference, ecrirePreference, champIntelligent } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
-import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
+import { clientBase, actionsBase, verifierAcces, obtenirBadge } from '../../os/acces-base.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
 import { annoncer } from '../../os/bonnes-nouvelles.js';
 import { annoncerCompteur } from '../../os/badges.js';
@@ -17,6 +17,10 @@ import { chargement as chargementListe, etatErreur, etatVide, barreScore } from 
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai, CONFIRMATION_IBAN_FAUX_AILLEURS } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { identiteEspace } from '../achatscommun/identite-espace.js';
+import { enDepassement, enContestation, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX } from '../achatscommun/contestations.js';
+import { fenetreContester, fenetreResultatContestation } from '../achatscommun/contestations-fenetres.js';
+import { recompterNegociations, recompterHaussesATraiter } from '../achatscommun/periode-base.js';
+import { dessinerBandeauxPrix } from './bandeau-prix.js';
 import { scoreConfiance } from './score.js';
 import { preparerMessage, courrielAffichable, champOuTiret } from './courriel.js';
 import { alerteNomFournisseur, offreRouverture, offreLiaison, construireCorps, motifValide, MOTIF_MIN, MESSAGE_ROUVERTE, MESSAGE_RELIEE, CODES_LIAISON_PERIMEE,
@@ -106,6 +110,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let erreurDecision = '';
   let zonePdf = null;
   let cheminPdf = undefined;
+  // Négociation des hausses, partie 2 (051) : l'alarme « plus cher que le prix de référence » de cette facture. `prix` : { depassements, contestations, panne } ou null (rien lu) ;
+  // `lettres` : Map fournisseur → { lettre, depense } (vide si les dépenses n'ont pas pu être lues) ; `moi` : l'adresse de la personne connectée (« par toi »).
+  let prix = null;
+  let lettres = new Map();
+  let moi = '';
+  let erreurPrix = '';
   /** Une écriture commence ou finit : la pile (option `surOccupation`) en est prévenue. */
   function poserOccupe(v) {
     if (occupe === v) return;
@@ -171,6 +181,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       typeof dn.listerEssais === 'function' ? dn.listerEssais() : Promise.resolve(null),
       typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(f.id) : Promise.resolve(null)]);
     if (!vivant || n !== numeroLecture) return;
+    const prixLu = await lirePrix(dn, f);
+    if (!vivant || n !== numeroLecture) return;
+    prix = prixLu.prix; lettres = prixLu.lettres;
     const val = (r) => (r.status === 'fulfilled' ? r.value : null);
     d = { f, lignes: val(li), courriel: val(co), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected' };
     lecture = 'ok'; peutEtreAncienne = false;
@@ -183,6 +196,27 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (a) { choixAgence = { id: a.id, libelle: libelleAgence(a) }; agenceDevinee = true; }
     }
     rendre();
+  }
+
+  /**
+   * Négociation des hausses, partie 2 : les lignes de la facture au-dessus du prix de référence et ses contestations (deux lectures facultatives : la facture s'ouvre toujours).
+   * Vue absente (base sans 051) : rien, sans erreur. Panne : `panne` vrai (l'écran le dit, jamais un bandeau faux). Les lettres des fournisseurs ne sont lues que s'il y a
+   * quelque chose à montrer ; si les dépenses ne se lisent pas : pas de lettre (le nom entier).
+   */
+  async function lirePrix(dn, f) {
+    if (typeof dn.lireDepassements !== 'function') return { prix: null, lettres: new Map() };
+    const [de, co] = await Promise.allSettled([dn.lireDepassements(f.id), dn.lireContestations(f.id)]);
+    const panne = de.status === 'rejected' || co.status === 'rejected';
+    if (panne) console.warn('Facture : contrôle du prix négocié impossible', (de.reason ?? co.reason)?.code ?? (de.reason ?? co.reason)?.message);
+    const depassements = de.status === 'fulfilled' ? de.value.lignes.map(enDepassement).filter(Boolean) : [];
+    const contestations = co.status === 'fulfilled' ? co.value.lignes.map(enContestation).filter(Boolean) : [];
+    let lues = new Map();
+    const presents = [...new Map([...depassements, ...contestations].filter((x) => x.fournisseur_id).map((x) => [x.fournisseur_id, { fournisseur_id: x.fournisseur_id, fournisseur: x.fournisseur }])).values()];
+    if (presents.length) {
+      try { const r = await dn.lireLettres(presents); if (r?.fiables) lues = r.lettres; } catch (e) { console.warn('Facture : lettres des fournisseurs illisibles', e?.code ?? e?.message); }
+      if (!moi) { try { moi = String((await obtenirBadge()).claims?.email ?? ''); } catch { moi = ''; } }
+    }
+    return { prix: { depassements, contestations, panne }, lettres: lues };
   }
 
   // ------------------------------------------------------------ morceaux de page
@@ -206,6 +240,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
 
   function blocLignes() {
+    // Dessin v2 7b : le prix unitaire d'une ligne au-dessus du prix de référence est en rouge, avec dessous « négocié 95,00 € » (les 7 colonnes restent, « Remise » comprise).
+    const audessus = depassementsParLigne(prix?.depassements);
+    const cellulePrix = (l) => {
+      const dep = l.id ? audessus.get(l.id) : null;
+      if (!dep) return h('td', { class: 'montant', dataset: { libelle: 'Prix unitaire HT' } }, euros(l.prix_unitaire_ht));
+      return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: 'Prix unitaire HT', role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, euros(l.prix_unitaire_ht)),
+        h('span', { class: 'ct-prix-mention', dataset: { role: 'prix-mention' } }, mentionLigne(dep, l)));
+    };
     const corps = d.lignes === null
       ? h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'lignes-illisibles' } }, 'Les lignes n’ont pas pu être lues. Le contrôle « Lignes » n’est pas fait : regarde le PDF.')
       : d.lignes.length === 0
@@ -214,7 +256,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
           h('thead', {}, h('tr', {}, ['Réf.', 'Désignation', 'Qté', 'Prix unitaire HT', 'Remise', 'Total HT', 'TVA'].map((t) => h('th', { scope: 'col' }, t)))),
           h('tbody', {}, d.lignes.map((l) => h('tr', { dataset: { ligne: String(l.position) } },
             h('td', { dataset: { libelle: 'Réf.' } }, champOuTiret(l.reference_fournisseur)), h('td', { dataset: { libelle: 'Désignation' } }, champOuTiret(l.designation)),
-            h('td', { dataset: { libelle: 'Qté' } }, `${nombre(l.quantite)}${l.unite ? ` ${l.unite}` : ''}`), h('td', { class: 'montant', dataset: { libelle: 'Prix unitaire HT' } }, euros(l.prix_unitaire_ht)),
+            h('td', { dataset: { libelle: 'Qté' } }, `${nombre(l.quantite)}${l.unite ? ` ${l.unite}` : ''}`), cellulePrix(l),
             h('td', { dataset: { libelle: 'Remise' } }, l.remise_pct ? `${nombre(l.remise_pct)} %` : '—'), h('td', { class: 'montant', dataset: { libelle: 'Total HT' } }, euros(l.montant_ht)),
             h('td', { dataset: { libelle: 'TVA' } }, l.taux_tva === null || l.taux_tva === undefined ? '—' : `${nombre(l.taux_tva)} %`))))));
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), corps);
@@ -507,6 +549,62 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     await apresEcriture(action === 'archiver' ? t.fait : t.desarchive, ecritArchivage(action === 'archiver'));
   }
 
+  // ------------------------------------------------------------ négociation des hausses, partie 2 : contester, accepter le nouveau prix, noter le résultat
+  /** Les refus de la porte qui disent que la page n'est plus à jour : elle est relue. */
+  const CODES_PRIX_PERIMES = new Set(['pas_de_depassement', 'prix_change', 'ligne_introuvable', 'pas_negocie', 'contestation_introuvable']);
+  /** L'agence de la facture, seule (« Agence Nord · Ville-A », sans le nom du fournisseur, déjà écrit au-dessus) : celle de la facture décidée, sinon celle choisie dans « Ta décision ». */
+  const agenceDeLaFacture = () => {
+    const id = d?.f?.etablissement_id ?? choixAgence?.id ?? null;
+    const a = id ? d.agences?.find((x) => x.id === id) : null;
+    if (!a) return null;
+    return [a.nom_agence, a.ville].map((v) => String(v ?? '').trim()).filter(Boolean).join(' · ') || libelleAgence(a);
+  };
+  /** Après un geste réussi : le message, le nombre jaune « Négociations » (et « Hausses de prix » quand le prix de référence a changé), puis la page relue. */
+  async function apresGestePrix(message, { hausses = false } = {}) {
+    erreurPrix = '';
+    void recompterNegociations();
+    if (hausses) void recompterHaussesATraiter();
+    await charger(true);
+    if (vivant && message) toast(message, { duree: DUREE_MESSAGE });
+  }
+  /** « Contester » : la fenêtre (informations, texte à copier), puis l'action contester_prix_ligne. Un refus garde la fenêtre ouverte ; la page est relue à sa fermeture. */
+  async function contester(alarme) {
+    if (occupe || !d) return;
+    let refus = false;
+    const r = await fenetreContester({
+      alarme, lettre: lettres.get(alarme.fournisseur_id)?.lettre ?? '', agence: agenceDeLaFacture(), expediteur: d.f.email_expediteur, entreprise: identiteEspace()?.nom ?? '',
+      ecrire: async (corps) => { try { return await donnees().contesterPrix(corps); } catch (e) { refus = true; throw e; } },
+    });
+    if (!vivant) return;
+    if (r?.ok) { await apresGestePrix('Contestation notée'); return; }
+    if (refus) await charger(true);
+  }
+  /** « ✓ Accepter le nouveau prix » : une confirmation (le prix facturé devient le prix de référence), puis l'action accepter_prix_ligne. La facture n'est pas touchée. */
+  async function accepterPrix(alarme) {
+    if (occupe || !d) return;
+    if (!(await confirmer(TITRE_ACCEPTER_PRIX, confirmationAccepter(alarme), { libelleOk: 'Accepter le nouveau prix' }))) return;
+    if (!vivant) return;
+    poserOccupe(true); erreurPrix = ''; rendre();
+    try { await donnees().accepterPrix(corpsLigne(alarme)); } catch (e) {
+      poserOccupe(false); erreurPrix = messageDe(e);
+      if (CODES_PRIX_PERIMES.has(e?.code)) await charger(true); else rendre();
+      return;
+    }
+    poserOccupe(false);
+    await apresGestePrix(messagePrixAccepte(alarme), { hausses: true });
+  }
+  /** « Noter le résultat de la contestation » (et « changer ») : la fenêtre, puis l'action noter_resultat_contestation. */
+  async function noterResultatContestation(contestation) {
+    if (occupe || !d) return;
+    let refus = false;
+    const r = await fenetreResultatContestation({ contestation, moi, ecrire: async (corps) => { try { return await donnees().noterResultatContestation(corps); } catch (e) { refus = CODES_PRIX_PERIMES.has(e?.code); throw e; } } });
+    if (!vivant) return;
+    if (r?.ok) { await apresGestePrix('Résultat enregistré'); return; }
+    if (refus) await charger(true);
+  }
+  const bandeauxPrix = () => dessinerBandeauxPrix({ prix, statut: d.f.statut, lettres, moi, occupe, erreur: erreurPrix,
+    gestes: { contester: (a) => { void contester(a); }, accepter: (a) => { void accepterPrix(a); }, noterResultat: (c) => { void noterResultatContestation(c); } } });
+
   // ------------------------------------------------------------ dessin de la page
   function barrePdf(f) {
     if (cheminPdf !== f.fichier_path || !zonePdf) {
@@ -571,7 +669,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }, lib)));
     grille.append(h('div', { class: 'examiner-pdf', dataset: { role: 'colonne-pdf' } }, barrePdf(d.f)), dessinerPoignee(grille), panneau(d.f));
     if (focusAPoser) { focusAPoser = false; queueMicrotask(() => { if (vivant) tete.querySelector('h1')?.focus(); }); }
-    remplir(racine, tete, peutEtreAncienne ? h('p', { class: 'aide', role: 'status' }, 'La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.') : null, onglets, grille);
+    remplir(racine, tete, peutEtreAncienne ? h('p', { class: 'aide', role: 'status' }, 'La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.') : null, bandeauxPrix(), onglets, grille);
   }
 
   rendre();

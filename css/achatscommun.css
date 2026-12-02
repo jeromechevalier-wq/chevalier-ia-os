@@ -175,3 +175,51 @@
 .nf-cadre { position: relative; }
 .nf-cadre .cs-bulle { position: absolute; z-index: 5; inset-inline-start: var(--esp-7); inline-size: calc(100% - 2 * var(--esp-7)); box-sizing: border-box; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
 .nf-libelle-case { margin-block-start: 0; }
+
+/* Négociation des hausses, partie 2 (02/12/2026, dessins v2 7b, 8a, 8b, 9a validés par Jérôme) : l'alarme « plus cher que le prix de référence » d'une facture et la contestation.
+   Feuille commune : le bandeau est sur la page d'une facture, les deux fenêtres servent aussi à l'écran Négociations. Bâti sur les jetons du bandeau du mode test (.bandeau-test
+   de os.css) : rouge = --retard (prix dépassé), orange = --attention (contestée). Texte ET couleur (jamais la couleur seule) ; texte en --texte (lisible en clair et en sombre). */
+.ct-bandeaux { display: flex; flex-direction: column; gap: var(--esp-3); margin-bottom: var(--esp-4); }
+.ct-bandeau { display: flex; align-items: flex-start; gap: var(--esp-3); padding: var(--esp-4) var(--esp-5); border-radius: var(--rayon); color: var(--texte); min-width: 0; }
+.ct-bandeau-rouge { background: color-mix(in srgb, var(--retard) 30%, var(--panneau)); border: 1px solid var(--retard); }
+.ct-bandeau-orange { background: color-mix(in srgb, var(--attention) 30%, var(--panneau)); border: 1px solid var(--attention); }
+.ct-bandeau-petit { align-items: center; flex-wrap: wrap; padding: var(--esp-2) 0; }
+.ct-bandeau-icone { flex: none; display: inline-flex; margin-top: 2px; }
+.ct-bandeau-rouge .ct-bandeau-icone { color: var(--retard); }
+.ct-bandeau-orange .ct-bandeau-icone { color: var(--attention); }
+.ct-bandeau-corps { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
+.ct-bandeau p { margin: 0; overflow-wrap: anywhere; }
+.ct-bandeau-titre { font-weight: var(--poids-moyen); }
+.ct-bandeau-aide { font-size: var(--fs-petit); color: var(--texte2); }
+.ct-bandeau-ligne-pastille { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-3); }
+.ct-bandeau-actions { display: flex; flex-wrap: wrap; gap: var(--esp-2); margin-top: var(--esp-1); }
+.ct-lettre-cadre { border: 1px solid var(--bordure-forte, var(--bordure)); border-radius: var(--rayon-petit); padding: var(--esp-2) var(--esp-3); }
+.ct-lettre-titre { font-size: var(--fs-petit); color: var(--texte2); }
+.ct-lettre-item { display: flex; align-items: center; gap: var(--esp-3); min-width: 0; }
+.ct-lettre-nom { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ct-lettre-depense { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; color: var(--texte2); font-size: var(--fs-petit); }
+/* Les pastilles : les mêmes couleurs que la partie 1 (.ta-hausse-acceptee vert, .ta-hausse-negocier orange de tableauachats.css). */
+.ct-pastille { display: inline-block; padding: 2px var(--esp-4); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); color: var(--texte); overflow-wrap: anywhere; }
+.ct-pastille-acceptee { background: color-mix(in srgb, var(--succes) 30%, var(--panneau)); border: 1px solid var(--succes); }
+.ct-pastille-negocier { background: color-mix(in srgb, var(--attention) 34%, var(--panneau)); border: 1px solid var(--attention); }
+.ct-lien { background: none; border: 0; padding: 0; color: var(--texte2); text-decoration: underline; cursor: pointer; font: inherit; font-size: var(--fs-petit); }
+.ct-lien:disabled { cursor: default; opacity: .6; }
+/* « Les lignes » : le prix unitaire au-dessus du prix de référence, en rouge, avec dessous « négocié 95,00 € ». */
+.ct-prix-depasse .ct-prix-rouge { display: block; color: var(--retard); font-weight: var(--poids-moyen); }
+.ct-prix-depasse .ct-prix-mention { display: block; color: var(--retard); font-size: var(--fs-petit); white-space: nowrap; }
+/* « – » suivi d'un ⓘ : une donnée manquante dit pourquoi. */
+.ct-manque { display: inline-flex; align-items: center; gap: var(--esp-1); }
+/* La fenêtre « Contester la facture … » : deux colonnes d'informations, le rappel « rien n'est envoyé », le texte à copier. */
+.dialogue-contester .ct-champs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--esp-3) var(--esp-5); }
+.dialogue-contester .ct-champ { display: flex; flex-direction: column; min-width: 0; }
+.dialogue-contester .ct-champ .etiquette { margin: 0; }
+.dialogue-contester .ct-valeur { overflow-wrap: anywhere; }
+.dialogue-contester .ct-attention { color: var(--attention); font-weight: var(--poids-moyen); }
+.dialogue-contester .ct-rien-envoye { margin: 0; padding: var(--esp-2) var(--esp-3); border-radius: var(--rayon-petit); background: color-mix(in srgb, var(--attention) 22%, var(--panneau)); color: var(--texte); font-weight: var(--poids-moyen); }
+.dialogue-contester .ct-texte-suggere { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; line-height: 1.45; }
+/* La fenêtre « Résultat de la contestation » (même forme que « Résultat de la négociation »). */
+.dialogue-resultat-contestation p { margin: 0; }
+.dialogue-resultat-contestation .ct-choix { gap: var(--esp-3); }
+.dialogue-resultat-contestation .ct-montant { padding-left: var(--esp-7, 28px); }
+.dialogue-resultat-contestation .champ-court { max-width: 12em; }
+.dialogue-resultat-contestation .ct-avertissement { color: var(--attention); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }

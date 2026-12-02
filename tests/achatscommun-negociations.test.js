@@ -23,7 +23,7 @@ describe('048 : les mots des négociations (fichier pur, copié pour l’assista
     assert.deepEqual([...ETATS_NEGOCIATION], ['a_negocier', 'negociee', 'terminee', 'refusee']);
     assert.deepEqual([...ETATS_EN_COURS], ['a_negocier', 'negociee']);
     assert.deepEqual(ETATS_NEGOCIATION.map(libelleEtat), ['À négocier', 'Négociée', 'Terminée', 'Refusée']);
-    assert.deepEqual(Object.keys(LIBELLES_ETAT), [...ETATS_NEGOCIATION]);
+    assert.deepEqual(Object.keys(LIBELLES_ETAT), [...ETATS_NEGOCIATION, 'contestee', 'avoir_obtenu']); // partie 2 : les deux états des contestations
     assert.deepEqual([...RESULTATS], ['obtenu', 'refuse']);
     assert.equal(JOURS_RETARD, 14);
     assert.equal(libelleEtat(null), '');

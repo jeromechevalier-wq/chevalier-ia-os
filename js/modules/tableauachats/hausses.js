@@ -21,6 +21,12 @@ export async function ecrireResultat(corps) {
   return actionsBase().appelerActionMetier('noter_resultat_decision', corps);
 }
 
+/** Négociation des hausses, partie 2 (051) : la TROISIÈME écriture du module, « Noter le résultat de la contestation » depuis l'écran Négociations, par la porte noter_resultat_contestation. */
+export async function ecrireResultatContestation(corps) {
+  await connexionPrete();
+  return actionsBase().appelerActionMetier('noter_resultat_contestation', corps);
+}
+
 async function decider(hausse, decision) {
   await connexionPrete();
   return actionsBase().appelerActionMetier('decider_hausse', corpsDecision(hausse, decision));
@@ -39,10 +45,10 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
   let ouvert = false;
   function dessiner() {
     const hausse = hausses[index()];
-    const e = etatZone({ hausse, carte, filtres, moi, ouvert });
     // Négociation des hausses (048, PR B1) : l'état vient de v_negociations (lue après l'affichage), jamais recalculé ici. `neg` : la négociation de la décision en cours ;
-    // `res` : sa pastille de résultat (Négocié, Refusé, Terminé), sinon null.
+    // `res` : sa pastille de résultat (Négocié, Refusé, Terminé), sinon null. Partie 2 : `neg` sert aussi à la phrase du retour « à traiter » (prix négocié dépassé).
     const neg = negociation(articleId, hausse?.decision_id ?? null);
+    const e = etatZone({ hausse, carte, filtres, moi, ouvert, negociation: neg });
     const res = pastilleResultat(neg, moi);
     racine.dataset.etat = e.genre;
     if (res) racine.dataset.resultat = res.resultat; else delete racine.dataset.resultat;

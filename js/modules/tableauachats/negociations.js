@@ -15,22 +15,25 @@ import { lettresFournisseurs } from '../achatscommun/lettres.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import { surPeriode } from '../achatscommun/periode.js';
 import { lirePeriodeAchats, recompterHaussesATraiter, recompterNegociations } from '../achatscommun/periode-base.js';
-import { ETATS_EN_COURS, LIBELLES_ETAT } from '../achatscommun/negociations.js';
+import { LIBELLES_ETAT } from '../achatscommun/negociations.js';
+import { factureDe, textesPrixContestation } from '../achatscommun/contestations.js';
+import { fenetreResultatContestation } from '../achatscommun/contestations-fenetres.js';
 import { dateJourFichier } from './filtrage.js';
 import { lireEcranNegociations, verifierAccesNegociations } from './donnees.js';
-import { ecrireResultat } from './hausses.js';
+import { ecrireResultat, ecrireResultatContestation, chargerMoi } from './hausses.js';
 import { exporterFichier } from './export.js';
 import { jjmm } from './hausses-logique.js';
 import { fenetreResultatNegociation } from './fenetre-resultat.js';
 import {
   TITRE, EXPLICATION, ROUTE_HAUSSES, TEXTES, TYPES, COLONNES, CRITERES_TRI, CRITERES_VIDES, criteresDeDepart, criteresPoses, colonneFiltree, compteursListe, enJeuDe, etatsEnCours,
   fichierNegociations, filtrerNegociations, lettresSecours, legendeFournisseurs, libelleMoyenCourt, lireTri, moisDeLaListe, nombreFiltres, nomArticle, pastilleEtat, pastillesFiltres,
-  aBoutonNoter, aLienChanger, phraseFinNegociation, retirerCritere, sousPastille, texteCompteur, texteDepense, texteFermeesCachees, texteJours, textePied, textesPrixAvant, textesPrixObtenu, texteLignesFermees, titreLegende, trierNegociations, triApresClic,
+  aBoutonNoter, aLienChanger, estContestation, etatsDansLOrdre, libelleType, texteBoutonNoter, phraseFinNegociation, retirerCritere, sousPastille, texteCompteur, texteDepense, texteFermeesCachees, texteJours, textePied, textesPrixAvant, textesPrixObtenu, texteLignesFermees, titreLegende, trierNegociations, triApresClic,
 } from './negociations-logique.js';
 
 const CLE_TRI = 'tri.negociations';
-const NOTES_ETATS = Object.freeze([{ valeur: 'a_negocier', libelle: LIBELLES_ETAT.a_negocier }, { valeur: 'negociee', libelle: `${LIBELLES_ETAT.negociee} (en vigueur)` }, { separateur: true },
-  { valeur: 'terminee', libelle: LIBELLES_ETAT.terminee }, { valeur: 'refusee', libelle: LIBELLES_ETAT.refusee }]);
+// Dessin v3b 5a : six états, les trois « en cours » d'abord, un trait, puis les trois fermés.
+const NOTES_ETATS = Object.freeze([{ valeur: 'a_negocier', libelle: LIBELLES_ETAT.a_negocier }, { valeur: 'contestee', libelle: LIBELLES_ETAT.contestee }, { valeur: 'negociee', libelle: `${LIBELLES_ETAT.negociee} (en vigueur)` }, { separateur: true },
+  { valeur: 'terminee', libelle: LIBELLES_ETAT.terminee }, { valeur: 'refusee', libelle: LIBELLES_ETAT.refusee }, { valeur: 'avoir_obtenu', libelle: LIBELLES_ETAT.avoir_obtenu }]);
 
 /** « Trier par » : un menu et la flèche du sens (copie du composant des autres écrans, un module Achats n'importe pas le dossier d'un autre). */
 function selecteurTri({ options, valeur, sens, surChangement }) {
@@ -83,7 +86,7 @@ async function fenetreFiltres(criteres, { groupe = null, legende = [] } = {}) {
     auMontage: groupe ? () => amenerGroupe(corps, groupe) : undefined,
   });
   if (r === 'effacer') return { ...CRITERES_VIDES, recherche: criteres.recherche };
-  if (r === 'appliquer') return { ...brouillon, etats: ETATS_EN_COURS.concat(['terminee', 'refusee']).filter((e) => brouillon.etats.includes(e)) };
+  if (r === 'appliquer') return { ...brouillon, etats: etatsDansLOrdre(brouillon.etats) };
   return null;
 }
 
@@ -91,7 +94,7 @@ async function fenetreFiltres(criteres, { groupe = null, legende = [] } = {}) {
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
  * `lire`, `verifier`, `ouvrirResultat` et `recompter` se remplacent dans les tests.
  */
-export function rendreNegociations(conteneur, { lire = lireEcranNegociations, verifier = verifierAccesNegociations, ouvrirResultat = fenetreResultatNegociation, recompter = null, lireLaPeriode = lirePeriodeAchats } = {}) {
+export function rendreNegociations(conteneur, { lire = lireEcranNegociations, verifier = verifierAccesNegociations, ouvrirResultat = fenetreResultatNegociation, ouvrirResultatContestation = fenetreResultatContestation, recompter = null, lireLaPeriode = lirePeriodeAchats } = {}) {
   feuilleCommune(); // la pastille de la lettre du fournisseur (.cg-lettre) vit dans la feuille commune des Achats
   let vivant = true;
   let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
@@ -99,9 +102,11 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   let lignes = [];
   let lettres = new Map();
   let lettresSecoursActif = false;
+  let contestationsIllisibles = false; // partie 2 : les négociations se lisent mais pas les contestations (l'écran le dit, jamais un tableau qui les oublie en silence)
+  let moi = '';
   let criteres = criteresDeDepart();
   let tri = lireTri(lirePreference(CLE_TRI, ''));
-  const ouverts = new Set(); // décisions dont la ligne « voir tout » est ouverte
+  const ouverts = new Set(); // lignes (clé : la décision, ou « contestation:<id> ») dont « voir tout » est ouvert
   let numeroLecture = 0;
   let affiches = [];
 
@@ -110,6 +115,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   const zone = h('div', { class: 'zone-affaires', dataset: { role: 'neg-zone' } });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
   const avis = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'neg-avis' } });
+  const avisContestations = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { role: 'neg-avis-contestations' } }, TEXTES.contestationsIllisibles);
   const boutonFiltres = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: () => { void ouvrirFiltres(null); } });
   const majCompteFiltres = (n) => remplir(boutonFiltres, icone('funnel', { taille: 16 }), 'Filtres', n ? h('span', { class: 'compteur-filtres' }, String(n)) : null);
   majCompteFiltres(0);
@@ -122,7 +128,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   boutonExport.disabled = true;
   conteneur.replaceChildren(h('div', { class: 'page page-liste page-tableauachats page-negociations', dataset: { module: 'achats', ecran: 'negociations' } },
     enteteListe({ titre: h('h1', {}, TITRE, iconeInfo(EXPLICATION, TITRE)), compteur, actions: [boutonExport] }),
-    barre.element, avis, zone));
+    barre.element, avis, avisContestations, zone));
 
   const majChampRecherche = () => { if (barre.champ.value !== criteres.recherche) barre.champ.value = criteres.recherche; };
   function changerTri(t) { tri = { critere: t.critere, sens: t.sens }; ecrirePreference(CLE_TRI, `${tri.critere}:${tri.sens}`); rendre(); }
@@ -149,7 +155,9 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
       const r = await lire();
       if (!vivant || numero !== numeroLecture) return true;
       try { await lireLaPeriode(); } catch (e) { console.warn('Négociations : période illisible (12 mois)', e?.code ?? e?.message); } // comme l'écran Prix et hausses : la période de l'espace avant les lettres
-      lignes = r.negociations;
+      contestationsIllisibles = r.contestations === null;
+      lignes = [...r.negociations, ...(r.contestations ?? [])];
+      if (r.contestations?.length && !moi) { try { moi = await chargerMoi(); } catch { moi = ''; } }
       lettresSecoursActif = r.factures === null;
       lettres = r.factures === null ? lettresSecours(lignes)
         : lettresFournisseurs(r.factures, fenetrePeriode(), lignes.map((l) => ({ fournisseur_id: l.fournisseur_id, fournisseur: l.fournisseur })).filter((p) => p.fournisseur_id));
@@ -176,8 +184,8 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   function texteCoupe(l, valeur, role, classe = '') {
     return h('div', { class: 'neg-texte', dataset: { coupe: '' } },
       h('div', { class: `neg-clamp ${classe}`.trim(), dataset: { role } }, valeur),
-      h('button', { type: 'button', class: 'ta-lien neg-voir-tout', hidden: !ouverts.has(l.decision_id), dataset: { action: 'voir-tout', decision: l.decision_id }, onclick: () => basculer(l.decision_id) },
-        ouverts.has(l.decision_id) ? TEXTES.reduire : TEXTES.voirTout));
+      h('button', { type: 'button', class: 'ta-lien neg-voir-tout', hidden: !ouverts.has(l.cle), dataset: { action: 'voir-tout', decision: l.cle }, onclick: () => basculer(l.cle) },
+        ouverts.has(l.cle) ? TEXTES.reduire : TEXTES.voirTout));
   }
   /** Montre « voir tout » sous chaque texte réellement coupé (mesure après affichage). */
   function mesurer() {
@@ -198,6 +206,46 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     // Sans montant : un texte COURT dans la case (3 lignes au plus) ; la phrase entière est dans la ligne ouverte par « voir tout ».
     return h('td', { ...base, dataset: { ...base.dataset, genre: 'manquant' } }, texteCoupe(l, e.court ?? e.raison, moyen ? 'en-jeu-moyen-raison' : 'en-jeu-raison', 'neg-sous neg-raison'));
   };
+  /** Partie 2 : « Noter le résultat de la contestation » (la fenêtre commune aux Factures), puis le nombre jaune du menu et la liste relue. */
+  async function noterContestation(l) {
+    const r = await ouvrirResultatContestation({ contestation: l.contestation, moi, ecrire: ecrireResultatContestation });
+    if (!r?.ok || !vivant) return;
+    toast('Résultat enregistré');
+    void (recompter ?? (() => recompterNegociations()))();
+    const ok = await charger(true);
+    if (!ok && vivant) toast('Résultat enregistré, mais la liste n’a pas pu être relue : actualise la page pour la voir à jour.', { type: 'erreur' });
+  }
+  /** Une ligne de contestation (dessins v3b 2b et 6a) : les MÊMES 9 colonnes que les négociations. */
+  function ligneContestation(l) {
+    const c = l.contestation;
+    const p = pastilleEtat(l);
+    const sous = sousPastille(l);
+    const px = textesPrixContestation(c);
+    const obtenu = textesPrixObtenu(l);
+    const tr = h('tr', { class: 'ligne-liste neg-ligne neg-ligne-contestation', dataset: { decision: l.cle, contestation: c.contestation_id, etat: l.etat, type: l.type } },
+      h('td', { dataset: { libelle: 'Article', role: 'article' } }, texteCoupe(l, nomArticle(l), 'article-nom'), h('span', { class: 'neg-sous', dataset: { role: 'neg-facture' } }, factureDe(c))),
+      h('td', { dataset: { libelle: 'Fournisseur', role: 'fournisseur' } }, h('span', { class: 'cg-lettre', title: l.fournisseur, dataset: { role: 'lettre' } }, lettreDe(l))),
+      h('td', { dataset: { libelle: 'Type', role: 'type' } }, libelleType(l)),
+      h('td', { dataset: { libelle: 'État', role: 'etat' } },
+        h('span', { class: `ta-hausse-pastille ${p.classe}`, dataset: { role: 'neg-pastille' } }, p.libelle),
+        sous ? h('span', { class: 'neg-sous', dataset: { role: 'neg-sous-pastille' } }, sous.texte) : null,
+        l.note ? texteCoupe(l, `Note : ${l.note}`, 'note', 'neg-sous neg-note') : null,
+        aBoutonNoter(l) ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit neg-noter', dataset: { action: 'noter-resultat-contestation', contestation: c.contestation_id }, onclick: () => { void noterContestation(l); } }, icone('handshake', { taille: 16 }), texteBoutonNoter(l)) : null),
+      h('td', { dataset: { libelle: 'Depuis', role: 'depuis' } }, l.depuis ? jjmm(l.depuis) : 'date inconnue', l.jours_depuis !== null ? h('span', { class: 'neg-sous' }, texteJours(l.jours_depuis)) : null),
+      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix avant', role: 'prix-avant' } }, h('span', { class: 'neg-prix' }, px.facture), h('span', { class: 'neg-sous' }, px.quandFacture),
+        h('span', { class: 'neg-prix' }, px.negocie), h('span', { class: 'neg-sous' }, px.quandNegocie),
+        px.ecart ? h('span', { class: `neg-sous neg-ecart ${px.ecart.fort ? 'ta-mauvais' : 'ta-neutre'}`, dataset: { role: 'neg-ecart', fort: String(px.ecart.fort) } }, px.ecart.texte) : null),
+      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix obtenu', role: 'prix-obtenu' } }, texteCoupe(l, obtenu.raison, 'prix-obtenu-raison', 'neg-sous neg-raison')),
+      celluleJeu(l, false), celluleJeu(l, true));
+    if (!ouverts.has(l.cle)) return [tr];
+    const bloc = (titre, contenu, role) => h('div', { class: 'neg-detail-bloc', dataset: { role } }, h('p', { class: 'neg-detail-titre' }, titre), h('p', { class: 'neg-detail-texte' }, contenu));
+    return [tr, h('tr', { class: 'neg-detail', dataset: { role: 'neg-detail', decision: l.cle } },
+      h('td', { colspan: String(COLONNES.length), class: 'neg-detail-cellule' },
+        bloc('Article (texte entier)', `${nomArticle(l)}${l.reference_fournisseur && l.designation ? ` · réf. ${l.reference_fournisseur}` : ''} · ${factureDe(c)}`, 'article-entier'),
+        l.note ? bloc('Note de la contestation (texte entier)', l.note, 'note-entiere') : null,
+        bloc('Prix obtenu (texte entier)', obtenu.raison, 'obtenu-entier'),
+        h('button', { type: 'button', class: 'ta-lien neg-voir-tout', dataset: { action: 'reduire', decision: l.cle }, onclick: () => { ouverts.delete(l.cle); rendre(); } }, TEXTES.reduire)))];
+  }
   async function noter(l, corriger = false) {
     const initial = corriger && l.resultat ? { resultat: l.resultat, prix_obtenu: l.prix_obtenu, date_fin: '', note: l.note } : null;
     const r = await ouvrirResultat({ ligne: l, initial, ecrire: ecrireResultat });
@@ -208,15 +256,16 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     if (!ok && vivant) toast('Résultat enregistré, mais la liste n’a pas pu être relue : actualise la page pour la voir à jour.', { type: 'erreur' });
   }
   function ligneDe(l) {
+    if (estContestation(l)) return ligneContestation(l);
     const p = pastilleEtat(l);
     const sous = sousPastille(l);
     const fin = phraseFinNegociation(l);
     const avant = textesPrixAvant(l);
     const obtenu = textesPrixObtenu(l);
-    const tr = h('tr', { class: `ligne-liste neg-ligne${l.en_retard && l.etat === 'a_negocier' ? ' neg-retard' : ''}`, dataset: { decision: l.decision_id, etat: l.etat } },
+    const tr = h('tr', { class: `ligne-liste neg-ligne${l.en_retard && l.etat === 'a_negocier' ? ' neg-retard' : ''}`, dataset: { decision: l.decision_id, etat: l.etat, type: l.type } },
       h('td', { dataset: { libelle: 'Article', role: 'article' } }, texteCoupe(l, nomArticle(l), 'article-nom'), l.reference_fournisseur && l.designation ? h('span', { class: 'neg-sous' }, `réf. ${l.reference_fournisseur}`) : null),
       h('td', { dataset: { libelle: 'Fournisseur', role: 'fournisseur' } }, h('span', { class: 'cg-lettre', title: l.fournisseur, dataset: { role: 'lettre' } }, lettreDe(l))),
-      h('td', { dataset: { libelle: 'Type', role: 'type' } }, TYPES[0].libelle),
+      h('td', { dataset: { libelle: 'Type', role: 'type' } }, libelleType(l)),
       h('td', { dataset: { libelle: 'État', role: 'etat' } },
         h('span', { class: `ta-hausse-pastille ${p.classe}`, dataset: { role: 'neg-pastille' } }, p.libelle),
         sous ? h('span', { class: `neg-sous${sous.retard ? ' neg-sous-retard' : ''}`, dataset: { role: 'neg-sous-pastille' } }, sous.texte) : null,
@@ -229,7 +278,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
         avant.moyen ? [h('span', { class: 'neg-prix' }, avant.moyen), h('span', { class: 'neg-sous' }, avant.libelleMoyen)] : h('span', { class: 'neg-sous neg-raison' }, avant.moyenManque)),
       h('td', { class: 'neg-droite', dataset: { libelle: 'Prix obtenu', role: 'prix-obtenu' } }, obtenu.montant ? [h('span', { class: 'neg-prix' }, obtenu.montant), obtenu.suite ? h('span', { class: 'neg-sous' }, obtenu.suite) : null] : texteCoupe(l, obtenu.raison, 'prix-obtenu-raison', 'neg-sous neg-raison')),
       celluleJeu(l, false), celluleJeu(l, true));
-    if (!ouverts.has(l.decision_id)) return [tr];
+    if (!ouverts.has(l.cle)) return [tr];
     // La ligne ouverte (dessin v3b 3a) : le texte entier sur toute la largeur, sous un titre en petites capitales, puis « réduire ».
     const jeu = [[false, 'En jeu sur un an, au dernier prix'], [true, 'En jeu sur un an, au prix moyen']].map(([m, titre]) => ({ titre, e: enJeuDe(l, m) })).filter((x) => !x.e.montant);
     const bloc = (titre, contenu, role) => h('div', { class: 'neg-detail-bloc', dataset: { role } }, h('p', { class: 'neg-detail-titre' }, titre), h('p', { class: 'neg-detail-texte' }, contenu));
@@ -283,6 +332,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     if (!vivant) return;
     const pret = etatAcces === 'connecte' && lecture === 'ok';
     barre.element.hidden = !(pret && lignes.length > 0);
+    avisContestations.hidden = !(pret && contestationsIllisibles);
     avis.hidden = !(pret && lettresSecoursActif);
     avis.textContent = pret && lettresSecoursActif ? TEXTES.lettresIllisibles : '';
     remplir(compteur, '');

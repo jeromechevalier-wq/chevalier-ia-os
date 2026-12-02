@@ -26,6 +26,9 @@
 -- S8     : droits ; isolement par espace ; 051 rejouée = identique ; 043, 044 et 048-revenir refusent tant que 051 est là ; 051-revenir remet les deux vues
 --          (égales à un rejeu de 043, 044 puis 048), retire les 5 vues et les 3 fonctions, garde les tables et leurs lignes ; rejoué : rien ; 051 rejouée : tout revient.
 -- S8 bis : le temps est simulé en coupant la garde le temps d'une écriture (jamais dans une migration).
+-- S13    : (02/12/2026) un prix ACCEPTÉ se compare à la date DU PRIX (date_vue), pas au jour du clic : une autre facture en attente, plus chère, datée après
+--          le prix accepté mais AVANT le clic, garde son alarme.
+-- S14    : (02/12/2026) UNE contestation par ARTICLE : le même article sur plusieurs lignes au-dessus du prix → une contestation, quantité et montant = les sommes.
 \ir aides.inc
 set lock_timeout = '20s';
 set statement_timeout = '180s';
@@ -382,7 +385,7 @@ do $$
 declare v_j date := (select j from jour); v jsonb; e text := 'espace-a';
 begin
   perform pg_temp.egal((select string_agg(a.attname, ',' order by a.attnum) from pg_attribute a where a.attrelid = 'public.v_prix_reference'::regclass and a.attnum > 0),
-    'article_fournisseur_id,decision_id,resultat_id,genre,prix_reference,fixe_le,fixe_par,date_fin,article_reference_id,coefficient_decision', 'S2 : colonnes de v_prix_reference');
+    'article_fournisseur_id,decision_id,resultat_id,genre,prix_reference,fixe_le,fixe_par,date_fin,article_reference_id,coefficient_decision,date_reference', 'S2 : colonnes de v_prix_reference');
   v := pg_temp.ref(e || '/REF-CIM');
   perform pg_temp.egal(array[v ->> 'genre', round((v ->> 'prix_reference')::numeric, 2)::text, v ->> 'fixe_le', v ->> 'fixe_par', v ->> 'date_fin'],
                        array['negocie', '95.00', (v_j - 5)::text, 'achats-marqa@exemple.test', null], 'S2 : ciment → 95,00 / négocié / J-5');
@@ -1069,5 +1072,84 @@ begin
   raise notice 'S3 vitesse : accepter_prix_ligne en % ms', v_ms;
   if v_ms >= 2000 then raise exception 'S3 vitesse : accepter_prix_ligne trop lente (% ms, attendu < 2 000)', v_ms; end if;
   perform pg_temp.egal((select count(*)::int from public.v_contestations where etat = 'refusee'), 1, 'S3 vitesse : la contestation du banc est notée');
+end $$;
+reset role;
+
+-- ------------------------------------------------------------------ S13 et S14 (corrections du 02/12/2026), dans l'espace a, sur deux articles nouveaux
+set role porte;
+select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
+do $$
+declare e text := 'espace-a';
+begin
+  perform pg_temp.four(e, 'E', 'Fournisseur des corrections MARQE', '7520019');
+  perform pg_temp.deux(e, 'E', 'REF-ACC', 'Article au prix accepté ensuite', 10, 970, 200, 10, 1050, 40);
+  perform pg_temp.deux(e, 'E', 'REF-MUL', 'Article sur plusieurs lignes', 10, 970, 200, 10, 1050, 40);
+  perform pg_temp.decider(e || '/REF-ACC', 'a_negocier');
+  perform pg_temp.decider(e || '/REF-MUL', 'a_negocier');
+  perform pg_temp.noter(e || '/REF-ACC', 'obtenu', 95);
+  perform pg_temp.noter(e || '/REF-MUL', 'obtenu', 95);
+end $$;
+reset role;
+-- Le temps simulé (S8 bis) : les deux prix ont été négociés il y a 10 jours.
+alter table public.resultats_decisions disable trigger ab_resultats_decisions_garde;
+update public.resultats_decisions r set saisi_le = now() - interval '10 days'
+ where r.archive_le is null and r.decision_id in (select d.id from public.decisions_hausses d
+        where d.archive_le is null and d.article_fournisseur_id in (select id from p52 where nom in ('espace-a/REF-ACC', 'espace-a/REF-MUL')));
+alter table public.resultats_decisions enable trigger ab_resultats_decisions_garde;
+set role porte;
+select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
+do $$
+declare e text := 'espace-a'; q text := 'achats-marqa@exemple.test'; v_j date := (select j from jour); f0 uuid; f1 uuid; f2 uuid; v_new uuid; v jsonb;
+begin
+  -- S13 : prix négocié 95 € ; FA0 du J-7 à 103 €, FA1 du J-6 à 100 €, FA2 du J-5 à 103 € (toutes « à valider ») ; « accepter le nouveau prix » cliqué AUJOURD'HUI sur FA1.
+  f0 := pg_temp.attente(e, 'E', 'FA-ACC-0', v_j - 7, jsonb_build_array(pg_temp.ligne('REF-ACC', 'Article au prix accepté ensuite', 10, 1030)));
+  f1 := pg_temp.attente(e, 'E', 'FA-ACC-1', v_j - 6, jsonb_build_array(pg_temp.ligne('REF-ACC', 'Article au prix accepté ensuite', 10, 1000)));
+  f2 := pg_temp.attente(e, 'E', 'FA-ACC-2', v_j - 5, jsonb_build_array(pg_temp.ligne('REF-ACC', 'Article au prix accepté ensuite', 10, 1030)));
+  perform pg_temp.egal(array[pg_temp.nb_dep(f0), pg_temp.nb_dep(f1), pg_temp.nb_dep(f2)], array[1, 1, 1], 'S13 départ : les trois factures dépassent le prix négocié (95,00)');
+  v_new := public.accepter_prix_ligne(pg_temp.lig(f1, 1), 100, q);
+  v := pg_temp.ref(e || '/REF-ACC');
+  perform pg_temp.egal(array[v ->> 'genre', round((v ->> 'prix_reference')::numeric, 2)::text, v ->> 'fixe_le', v ->> 'date_reference'],
+                       array['accepte', '100.00', v_j::text, (v_j - 6)::text],
+                       'S13 : prix accepté 100,00 ; fixe_le = le jour du clic (affiché) ; date_reference = la date du prix accepté (la facture, J-6)');
+  perform pg_temp.egal(pg_temp.nb_dep(f1), 0, 'S13 : la facture du prix accepté ne sonne plus (100,00 n''est pas au-dessus de 100,00)');
+  perform pg_temp.egal(pg_temp.chiffres(pg_temp.dep(f2, 1)), 'accepte|100.00|103.00|10.00|3.00|30.00|3.00',
+                       'S13 : la facture du J-5 à 103,00, datée APRÈS le prix accepté mais AVANT le clic, GARDE son alarme (103 > 100)');
+  perform pg_temp.egal(pg_temp.nb_dep(f0), 0, 'S13 : la facture du J-7, datée AVANT le prix accepté, ne sonne plus');
+  -- Un prix NÉGOCIÉ : date_reference = le jour du résultat (le même que fixe_le), rien ne change pour lui.
+  v := pg_temp.ref(e || '/REF-MUL');
+  perform pg_temp.egal(array[v ->> 'genre', v ->> 'fixe_le', v ->> 'date_reference'], array['negocie', (v_j - 10)::text, (v_j - 10)::text], 'S13 : prix négocié, date_reference = le jour du résultat');
+  -- La même condition aux deux endroits : la facture du J-5 acceptée, l'article revient « à traiter » dans « Hausses de prix » (règle de 043, prix accepté dépassé).
+  perform pg_temp.accepter(e, 'E', f1);
+  perform pg_temp.accepter(e, 'E', f2);
+  perform pg_temp.egal(pg_temp.a_traiter(e || '/REF-ACC'), true, 'S13 : la facture du J-5 acceptée, l''article est « à traiter » (103 > 100) : même condition que l''alarme');
+  perform pg_temp.egal(pg_temp.nb_dep(f2), 1, 'S13 : acceptée, la facture du J-5 garde son alarme');
+end $$;
+do $$
+declare e text := 'espace-a'; q text := 'achats-marqa@exemple.test'; v_j date := (select j from jour); f uuid; c uuid; c2 uuid; v record; x record; v_n int;
+begin
+  -- S14 : le même article sur TROIS lignes d'une facture : 10 à 100,00 (au-dessus), 5 à 102,00 (au-dessus), 4 à 95,00 (au prix négocié) ; plus une ligne d'un autre article.
+  f := pg_temp.attente(e, 'E', 'FA-MUL', v_j - 3, jsonb_build_array(
+         pg_temp.ligne('REF-MUL', 'Article sur plusieurs lignes', 10, 1000), pg_temp.ligne('REF-MUL', 'Article sur plusieurs lignes', 5, 510),
+         pg_temp.ligne('REF-MUL', 'Article sur plusieurs lignes', 4, 380), pg_temp.ligne('REF-AUTRE', 'Autre article', 1, 50)));
+  perform pg_temp.egal(pg_temp.nb_dep(f), 2, 'S14 : deux lignes du même article au-dessus du prix négocié (la 3e, à 95,00, ne dépasse pas)');
+  perform pg_temp.egal((select count(distinct article_fournisseur_id)::int from public.v_lignes_prix_reference where facture_id = f), 1, 'S14 : un seul article → une seule alarme');
+  select count(*)::int into v_n from public.contestations;
+  c := public.contester_prix_ligne(pg_temp.lig(f, 1), 100, q);
+  select * into v from public.contestations where id = c;
+  perform pg_temp.egal(array[v.prix_negocie, v.prix_facture, v.quantite, v.montant_demande], array[95, 102, 15, 85]::numeric[],
+                       'S14 : UNE contestation pour l''article : quantité 10 + 5 = 15, montant demandé 50,00 + 35,00 = 85,00, prix facturé = le plus haut (102,00)');
+  perform pg_temp.egal(v.ligne_id, pg_temp.lig(f, 1), 'S14 : ligne_id garde la ligne du geste');
+  perform pg_temp.egal((select (apres ->> 'montant_demande')::numeric from public.journal_modifications where table_nom = 'contestations' and enregistrement_id = c and action = 'creation'),
+                       85::numeric, 'S14 : journal « creation », le montant demandé (la somme)');
+  -- La 2e ligne du même article : la MÊME contestation, rien d'écrit ; le prix vu doit être celui de la ligne désignée.
+  c2 := public.contester_prix_ligne(pg_temp.lig(f, 2), 102, q);
+  perform pg_temp.egal(c2, c, 'S14 : contester depuis l''autre ligne du même article rend la MÊME contestation');
+  perform pg_temp.egal((select count(*)::int from public.contestations), v_n + 1, 'S14 : une seule contestation écrite');
+  perform pg_temp.doit_echouer(format('select public.contester_prix_ligne(%L, 100, %L)', pg_temp.lig(f, 2), q), 'prix_change');
+  perform pg_temp.doit_echouer(format('select public.contester_prix_ligne(%L, 95, %L)', pg_temp.lig(f, 3), q), 'pas_de_depassement');
+  select * into x from public.v_contestations where contestation_id = c;
+  perform pg_temp.egal(array[x.prix_negocie, x.prix_facture, x.quantite, x.ecart_unitaire, x.montant_demande], array[95, 102, 15, 7, 85]::numeric[],
+                       'S14 : v_contestations → 95,00 / 102,00 (le plus haut) / 15 / +7,00 / 85,00 demandés');
+  perform pg_temp.egal(x.etat, 'contestee', 'S14 : contestée');
 end $$;
 reset role;

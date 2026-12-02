@@ -89,10 +89,11 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 049 (idée 33, 01/12/2026) : le surcoût sur un an par fournisseur (colonne « Surcoût sur un an » des Fournisseurs) et mois par mois (bloc « Payé en trop,
   // mois par mois » de la fiche). Lues par achatscommun/surcout-fournisseurs-donnees.js.
   'v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois',
-  // 051 (négociation des hausses, partie 2, 02/12/2026) : le prix de référence de chaque article (négocié ou accepté), les lignes de facture qui le dépassent
-  // (toujours lues avec facture_id), les contestations, le compteur du menu (v_contestations_a_traiter : il ne lit que les tables) et l'historique des résultats
-  // (sauvegarde du module). Les tables contestations et resultats_contestations ne sont JAMAIS lues en direct.
-  'v_prix_reference', 'v_lignes_prix_reference', 'v_contestations', 'v_contestations_a_traiter', 'v_resultats_contestations',
+  // 051 (négociation des hausses, partie 2, 02/12/2026) : les lignes de facture qui dépassent le prix de référence de leur article (toujours lues avec facture_id),
+  // les contestations, le compteur du menu (v_contestations_a_traiter : il ne lit que les tables) et l'historique des résultats (sauvegarde du module).
+  // Les tables contestations et resultats_contestations ne sont JAMAIS lues en direct. v_prix_reference n'est PAS ouverte : aucun écran ne la lit (les écrans de la
+  // partie 2 lisent v_lignes_prix_reference, qui la contient déjà) ; elle a été retirée de cette liste avec la PR des écrans. Lues par achatscommun/contestations-donnees.js.
+  'v_lignes_prix_reference', 'v_contestations', 'v_contestations_a_traiter', 'v_resultats_contestations',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
