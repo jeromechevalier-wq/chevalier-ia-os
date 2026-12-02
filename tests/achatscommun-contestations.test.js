@@ -491,10 +491,13 @@ test('C12 aucun prénom en dur : « (par <nom>) » vient de l’adresse lue dans
     assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), 'utf8').replace(/alice\.martin@… » → « Alice »/, ''), /par (Bruno|Camille|Alice|Carla|Ingrid)\b/, `${f} : pas de prénom en dur`);
   }
 });
-test('R4 pendant le contrôle du prix : « Contrôle du prix en cours… », à la place réservée du bandeau (jamais rien, jamais « rien à signaler »)', () => {
+test('R4 pendant le contrôle du prix : « Contrôle du prix en cours… », sur UNE ligne (jamais rien, jamais « rien à signaler » ; N3-A : plus de place réservée pour un bandeau entier)', () => {
   assert.equal(TEXTES_CONTESTATION.controleEnCours, 'Contrôle du prix en cours…');
   const ecran = readFileSync(new URL('../js/modules/achatsfactures/bandeau-prix.js', import.meta.url), 'utf8');
   assert.match(ecran, /if \(!prix && enCours\)/);
   assert.match(ecran, /data(set)?: \{ role: 'controle-prix-en-cours' \}/);
-  assert.match(readFileSync(new URL('../css/achatscommun.css', import.meta.url), 'utf8'), /\.ct-controle-en-cours \{ min-height: /, 'la place est réservée');
+  // N3-A (02/12/2026) : la zone d'attente ne réserve plus de hauteur (sans alarme, la page remontait de 184 px au retour du contrôle).
+  const css = readFileSync(new URL('../css/achatscommun.css', import.meta.url), 'utf8');
+  assert.match(css, /\.ct-controle-en-cours \{/);
+  assert.doesNotMatch(css, /\.ct-controle-en-cours \{[^}]*(min-)?height/, 'aucune hauteur réservée : une seule ligne');
 });

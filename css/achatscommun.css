@@ -180,8 +180,9 @@
    Feuille commune : le bandeau est sur la page d'une facture, les deux fenêtres servent aussi à l'écran Négociations. Bâti sur les jetons du bandeau du mode test (.bandeau-test
    de os.css) : rouge = --retard (prix dépassé), orange = --attention (contestée). Texte ET couleur (jamais la couleur seule) ; texte en --texte (lisible en clair et en sombre). */
 .ct-bandeaux { display: flex; flex-direction: column; gap: var(--esp-3); margin-bottom: var(--esp-4); }
-/* R4 (02/12/2026) : pendant le contrôle du prix, la place d'un bandeau est réservée (la page ne descend pas à son arrivée). */
-.ct-controle-en-cours { min-height: 11.5rem; justify-content: flex-start; }
+/* Pendant le contrôle du prix : UNE ligne discrète, pas plus (N3-A, 02/12/2026). La place d'un bandeau entier n'est plus réservée : quand le contrôle revient sans alarme
+   (le cas courant), la page ne remonte plus que de cette ligne, au lieu de 184 px. */
+.ct-controle-en-cours { justify-content: flex-start; }
 .ct-controle-en-cours .aide { margin: 0; display: flex; align-items: center; gap: var(--esp-1); }
 .ct-bandeau { display: flex; align-items: flex-start; gap: var(--esp-3); padding: var(--esp-4) var(--esp-5); border-radius: var(--rayon); color: var(--texte); min-width: 0; }
 .ct-bandeau-rouge { background: color-mix(in srgb, var(--retard) 30%, var(--panneau)); border: 1px solid var(--retard); }
@@ -210,8 +211,7 @@
 /* « Les lignes » : le prix unitaire au-dessus du prix de référence, en rouge, avec dessous « négocié 95,00 € ». */
 .ct-prix-depasse .ct-prix-rouge { display: block; color: var(--retard); font-weight: var(--poids-moyen); }
 .ct-prix-depasse .ct-prix-mention { display: block; color: var(--retard); font-size: var(--fs-petit); white-space: nowrap; }
-/* « – » suivi d'un ⓘ : une donnée manquante dit pourquoi. */
-.ct-manque { display: inline-flex; align-items: center; gap: var(--esp-1); }
+/* « – » suivi d'un ⓘ (donnée manquante) : composant commun `valeurManquante`, classe .valeur-manquante de css/crm.css. */
 /* La fenêtre « Contester la facture … » : deux colonnes d'informations, le rappel « rien n'est envoyé », le texte à copier. */
 .dialogue-contester .ct-champs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--esp-3) var(--esp-5); }
 .dialogue-contester .ct-champ { display: flex; flex-direction: column; min-width: 0; }

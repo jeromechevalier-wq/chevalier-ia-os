@@ -3,8 +3,8 @@
 // terminée ou refusée. Les chiffres viennent de la base ; l'écran ne fait que filtrer, trier et mettre en mots (negociations-logique.js, testé par node).
 // LECTURES : le client de la base. ÉCRITURE : une seule, « Noter le résultat de la négociation », par la porte noter_resultat_decision (fenetre-resultat.js).
 // Règles de Jérôme : un tableau, pas de bouton de vue ni d'Archives (les lignes fermées se voient en cochant leurs états dans « Filtres »), les fournisseurs en lettres A, B, C…,
-// 3 lignes au plus par cellule de texte (« voir tout » ouvre une ligne dessous), une donnée manquante est dite (jamais une case vide ni une ligne cachée), desktop seulement.
-import { h, icone, remplir, dialogue, iconeInfo, toast, lirePreference, ecrirePreference } from '../../os/ui.js';
+// 3 lignes au plus par cellule de texte (« voir tout » ouvre une ligne dessous), une donnée manquante est dite (« – » suivi d'un ⓘ dont la bulle dit pourquoi ; jamais une case vide ni une ligne cachée), desktop seulement.
+import { h, icone, remplir, dialogue, iconeInfo, valeurManquante, toast, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { listeACases } from '../../os/liste-a-cases.js';
 import { lien } from '../../os/router.js';
@@ -25,7 +25,7 @@ import { exporterFichier } from './export.js';
 import { jjmm } from './hausses-logique.js';
 import { fenetreResultatNegociation } from './fenetre-resultat.js';
 import {
-  TITRE, EXPLICATION, ROUTE_HAUSSES, TEXTES, TYPES, COLONNES, CRITERES_TRI, CRITERES_VIDES, criteresDeDepart, criteresPoses, colonneFiltree, compteursListe, enJeuDe, etatsEnCours,
+  TITRE, EXPLICATION, ROUTE_HAUSSES, TEXTES, TYPES, COLONNES, BULLES_NEGOCIATION, bulleEnJeu, bullePrixObtenu, CRITERES_TRI, CRITERES_VIDES, criteresDeDepart, criteresPoses, colonneFiltree, compteursListe, enJeuDe, etatsEnCours,
   fichierNegociations, filtrerNegociations, lettresSecours, legendeFournisseurs, libelleMoyenCourt, lireTri, moisDeLaListe, nombreFiltres, nomArticle, pastilleEtat, pastillesFiltres,
   aBoutonNoter, aLienChanger, estContestation, etatsDansLOrdre, libelleType, texteBoutonNoter, phraseFinNegociation, retirerCritere, sousPastille, texteCompteur, texteDepense, texteFermeesCachees, texteJours, textePied, textesPrixAvant, textesPrixObtenu, texteLignesFermees, titreLegende, trierNegociations, triApresClic,
 } from './negociations-logique.js';
@@ -203,9 +203,16 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     const base = { class: 'neg-droite', dataset: { libelle: moyen ? 'En jeu au prix moyen' : 'En jeu au dernier prix', role: moyen ? 'en-jeu-moyen' : 'en-jeu' } };
     if (e.montant) return h('td', { ...base, dataset: { ...base.dataset, genre: e.genre ?? '' } },
       h('span', { class: `neg-jeu neg-jeu-${e.genre}` }, e.montant), h('span', { class: 'neg-sous' }, e.genre === 'economies' ? 'économies' : 'surcoût'));
-    // Sans montant : un texte COURT dans la case (3 lignes au plus) ; la phrase entière est dans la ligne ouverte par « voir tout ».
-    return h('td', { ...base, dataset: { ...base.dataset, genre: 'manquant' } }, texteCoupe(l, e.court ?? e.raison, moyen ? 'en-jeu-moyen-raison' : 'en-jeu-raison', 'neg-sous neg-raison'));
+    // Sans montant (règle du 02/12/2026) : « – » suivi du ⓘ, la bulle dit la raison ENTIÈRE ; jamais de phrase dans la case. Une valeur connue (« moins de 1 € ») reste écrite.
+    const bulle = bulleEnJeu(l, moyen);
+    return h('td', { ...base, dataset: { ...base.dataset, genre: 'manquant' } }, bulle ? valeurManquante(bulle, base.dataset.libelle) : texteCoupe(l, e.court ?? e.raison, moyen ? 'en-jeu-moyen-raison' : 'en-jeu-raison', 'neg-sous neg-raison'));
   };
+  /** « Depuis » : la date, ou « – ⓘ ». */
+  const depuisDe = (l) => (l.depuis ? jjmm(l.depuis) : valeurManquante(BULLES_NEGOCIATION.dateInconnue, 'Depuis'));
+  /** Un prix de « Prix avant » : le montant, ou « – ⓘ » avec sa bulle (la ligne du prix reste à sa place). */
+  const prixOuManque = (connu, texte, bulle, libelle, role) => (connu ? h('span', { class: 'neg-prix' }, texte) : h('span', { class: 'neg-prix', dataset: { role } }, valeurManquante(bulle, libelle)));
+  /** « Prix obtenu » sans montant : « – ⓘ » si la valeur manque ; une information (« refusée : le prix reste 100,00 € », « avoir 40,00 € ») reste écrite dans la case. */
+  const obtenuSansMontant = (l, obtenu) => { const bulle = bullePrixObtenu(l); return bulle ? valeurManquante(bulle, 'Prix obtenu') : texteCoupe(l, obtenu.raison, 'prix-obtenu-raison', 'neg-sous neg-raison'); };
   /** Partie 2 : « Noter le résultat de la contestation » (la fenêtre commune aux Factures), puis le nombre jaune du menu et la liste relue. */
   async function noterContestation(l) {
     const r = await ouvrirResultatContestation({ contestation: l.contestation, moi, ecrire: ecrireResultatContestation });
@@ -231,11 +238,11 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
         sous ? h('span', { class: 'neg-sous', dataset: { role: 'neg-sous-pastille' } }, sous.texte) : null,
         l.note ? texteCoupe(l, `Note : ${l.note}`, 'note', 'neg-sous neg-note') : null,
         aBoutonNoter(l) ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit neg-noter', dataset: { action: 'noter-resultat-contestation', contestation: c.contestation_id }, onclick: () => { void noterContestation(l); } }, icone('handshake', { taille: 16 }), texteBoutonNoter(l)) : null),
-      h('td', { dataset: { libelle: 'Depuis', role: 'depuis' } }, l.depuis ? jjmm(l.depuis) : 'date inconnue', l.jours_depuis !== null ? h('span', { class: 'neg-sous' }, texteJours(l.jours_depuis)) : null),
-      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix avant', role: 'prix-avant' } }, h('span', { class: 'neg-prix' }, px.facture), h('span', { class: 'neg-sous' }, px.quandFacture),
-        h('span', { class: 'neg-prix' }, px.negocie), h('span', { class: 'neg-sous' }, px.quandNegocie),
+      h('td', { dataset: { libelle: 'Depuis', role: 'depuis' } }, depuisDe(l), l.jours_depuis !== null ? h('span', { class: 'neg-sous' }, texteJours(l.jours_depuis)) : null),
+      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix avant', role: 'prix-avant' } }, prixOuManque(c.prix_facture !== null, px.facture, BULLES_NEGOCIATION.prixFactureInconnu, 'Prix facturé', 'prix-facture-manquant'), h('span', { class: 'neg-sous' }, px.quandFacture),
+        prixOuManque(c.prix_negocie !== null, px.negocie, BULLES_NEGOCIATION.prixNegocieInconnu, 'Prix négocié', 'prix-negocie-manquant'), h('span', { class: 'neg-sous' }, px.quandNegocie),
         px.ecart ? h('span', { class: `neg-sous neg-ecart ${px.ecart.fort ? 'ta-mauvais' : 'ta-neutre'}`, dataset: { role: 'neg-ecart', fort: String(px.ecart.fort) } }, px.ecart.texte) : null),
-      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix obtenu', role: 'prix-obtenu' } }, texteCoupe(l, obtenu.raison, 'prix-obtenu-raison', 'neg-sous neg-raison')),
+      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix obtenu', role: 'prix-obtenu' } }, obtenuSansMontant(l, obtenu)),
       celluleJeu(l, false), celluleJeu(l, true));
     if (!ouverts.has(l.cle)) return [tr];
     const bloc = (titre, contenu, role) => h('div', { class: 'neg-detail-bloc', dataset: { role } }, h('p', { class: 'neg-detail-titre' }, titre), h('p', { class: 'neg-detail-texte' }, contenu));
@@ -243,7 +250,8 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
       h('td', { colspan: String(COLONNES.length), class: 'neg-detail-cellule' },
         bloc('Article (texte entier)', `${nomArticle(l)}${l.reference_fournisseur && l.designation ? ` · réf. ${l.reference_fournisseur}` : ''} · ${factureDe(c)}`, 'article-entier'),
         l.note ? bloc('Note de la contestation (texte entier)', l.note, 'note-entiere') : null,
-        bloc('Prix obtenu (texte entier)', obtenu.raison, 'obtenu-entier'),
+        // Cas 5 tranché par Jérôme (02/12/2026) : la raison d'une case « – ⓘ » est dans sa bulle, plus dans la ligne ouverte ; une information écrite dans la case y reste en entier.
+        bullePrixObtenu(l) ? null : bloc('Prix obtenu (texte entier)', obtenu.raison, 'obtenu-entier'),
         h('button', { type: 'button', class: 'ta-lien neg-voir-tout', dataset: { action: 'reduire', decision: l.cle }, onclick: () => { ouverts.delete(l.cle); rendre(); } }, TEXTES.reduire)))];
   }
   async function noter(l, corriger = false) {
@@ -273,21 +281,22 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
         l.note ? texteCoupe(l, `Note : ${l.note}`, 'note', 'neg-sous neg-note') : null,
         aBoutonNoter(l) ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit neg-noter', dataset: { action: 'noter-resultat', decision: l.decision_id }, onclick: () => { void noter(l); } }, icone('handshake', { taille: 16 }), TEXTES.noter) : null,
         aLienChanger(l) ? h('button', { type: 'button', class: 'ta-lien neg-changer', dataset: { action: 'changer-resultat', decision: l.decision_id }, onclick: () => { void noter(l, true); } }, 'changer') : null),
-      h('td', { dataset: { libelle: 'Depuis', role: 'depuis' } }, l.depuis ? jjmm(l.depuis) : 'date inconnue', l.jours_depuis !== null ? h('span', { class: 'neg-sous' }, texteJours(l.jours_depuis)) : null),
-      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix avant', role: 'prix-avant' } }, h('span', { class: 'neg-prix' }, avant.dernier), avant.quand ? h('span', { class: 'neg-sous' }, avant.quand) : null,
-        avant.moyen ? [h('span', { class: 'neg-prix' }, avant.moyen), h('span', { class: 'neg-sous' }, avant.libelleMoyen)] : h('span', { class: 'neg-sous neg-raison' }, avant.moyenManque)),
-      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix obtenu', role: 'prix-obtenu' } }, obtenu.montant ? [h('span', { class: 'neg-prix' }, obtenu.montant), obtenu.suite ? h('span', { class: 'neg-sous' }, obtenu.suite) : null] : texteCoupe(l, obtenu.raison, 'prix-obtenu-raison', 'neg-sous neg-raison')),
+      h('td', { dataset: { libelle: 'Depuis', role: 'depuis' } }, depuisDe(l), l.jours_depuis !== null ? h('span', { class: 'neg-sous' }, texteJours(l.jours_depuis)) : null),
+      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix avant', role: 'prix-avant' } }, prixOuManque(l.prix_avant !== null, avant.dernier, BULLES_NEGOCIATION.dernierPrixInconnu, 'Dernier prix', 'dernier-prix-manquant'), avant.quand ? h('span', { class: 'neg-sous' }, avant.quand) : null,
+        avant.moyen ? [h('span', { class: 'neg-prix' }, avant.moyen), h('span', { class: 'neg-sous' }, avant.libelleMoyen)] : prixOuManque(false, '', BULLES_NEGOCIATION.prixMoyenInconnu, 'Prix moyen', 'prix-moyen-manquant')),
+      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix obtenu', role: 'prix-obtenu' } }, obtenu.montant ? [h('span', { class: 'neg-prix' }, obtenu.montant), obtenu.suite ? h('span', { class: 'neg-sous' }, obtenu.suite) : null] : obtenuSansMontant(l, obtenu)),
       celluleJeu(l, false), celluleJeu(l, true));
     if (!ouverts.has(l.cle)) return [tr];
-    // La ligne ouverte (dessin v3b 3a) : le texte entier sur toute la largeur, sous un titre en petites capitales, puis « réduire ».
-    const jeu = [[false, 'En jeu sur un an, au dernier prix'], [true, 'En jeu sur un an, au prix moyen']].map(([m, titre]) => ({ titre, e: enJeuDe(l, m) })).filter((x) => !x.e.montant);
+    // La ligne ouverte (dessin v3b 3a) : le texte entier sur toute la largeur, sous un titre en petites capitales, puis « réduire ». Cas 5 tranché par Jérôme (02/12/2026) :
+    // la raison d'une case « – ⓘ » est dans sa bulle, plus ici ; restent l'article, la note, et le texte entier d'une information écrite dans la case (jamais « – ⓘ »).
+    const jeu = [[false, 'En jeu sur un an, au dernier prix'], [true, 'En jeu sur un an, au prix moyen']].map(([m, titre]) => ({ titre, e: enJeuDe(l, m), bulle: bulleEnJeu(l, m) })).filter((x) => !x.e.montant && !x.bulle);
     const bloc = (titre, contenu, role) => h('div', { class: 'neg-detail-bloc', dataset: { role } }, h('p', { class: 'neg-detail-titre' }, titre), h('p', { class: 'neg-detail-texte' }, contenu));
     const detail = h('tr', { class: 'neg-detail', dataset: { role: 'neg-detail', decision: l.decision_id } },
       h('td', { colspan: String(COLONNES.length), class: 'neg-detail-cellule' },
         bloc('Article (texte entier)', `${nomArticle(l)}${l.reference_fournisseur && l.designation ? ` · réf. ${l.reference_fournisseur}` : ''}`, 'article-entier'),
         l.note ? bloc('Note de la négociation (texte entier)', l.note, 'note-entiere') : null,
         jeu.map((x) => bloc(`${x.titre} (texte entier)`, x.e.raison, 'jeu-entier')),
-        !obtenu.montant ? bloc('Prix obtenu (texte entier)', obtenu.raison, 'obtenu-entier') : null,
+        !obtenu.montant && !bullePrixObtenu(l) ? bloc('Prix obtenu (texte entier)', obtenu.raison, 'obtenu-entier') : null,
         h('button', { type: 'button', class: 'ta-lien neg-voir-tout', dataset: { action: 'reduire', decision: l.decision_id }, onclick: () => { ouverts.delete(l.decision_id); rendre(); } }, TEXTES.reduire)));
     return [tr, detail];
   }

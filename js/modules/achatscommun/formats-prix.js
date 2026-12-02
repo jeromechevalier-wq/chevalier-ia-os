@@ -15,7 +15,8 @@ export function nombre(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-const MOIS_COURTS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+/** Les abréviations des mois, les mêmes partout (format `mois_court`, axes des graphiques) : « janv. », « févr. », « sept. »… jamais un nom coupé à 3 lettres. */
+export const MOIS_COURTS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 const MOIS_LONGS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 /** Date « AAAA-MM-JJ » (sans fuseau) : le jour reste celui écrit, jamais décalé. */
 function jourEcrit(v) {

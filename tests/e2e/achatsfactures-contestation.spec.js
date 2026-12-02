@@ -515,17 +515,15 @@ test('C4 le contrôle du prix ne retarde pas la page : elle s’affiche d’abor
   await expect(page.locator('[data-bloc="decision"] [data-action="refuser"]')).toBeEnabled();
   await expect(bandeaux(page)).toHaveCount(0);
   await expect(page.locator('[data-role="prix-depasse"]')).toHaveCount(0);
-  // R4 : la place du bandeau est réservée, avec une ligne discrète qui dit qu'un contrôle tourne.
+  // R4, puis N3-A (02/12/2026) : UNE ligne discrète dit qu'un contrôle tourne ; la place d'un bandeau entier n'est plus réservée.
   const attente = page.locator('[data-role="controle-prix-en-cours"]');
   await expect(attente).toHaveText('Contrôle du prix en cours…');
-  const hautGrille = async () => (await page.locator('[data-role="examiner-grille"]').boundingBox()).y;
-  const avant = await hautGrille();
+  expect((await attente.boundingBox()).height).toBeLessThan(40);
   await capturer(page, info, 'C4-page-affichee-avant-le-controle-du-prix');
-  // La réponse arrive : le bandeau et le prix en rouge apparaissent, sans recharger ; la page ne descend presque pas (place réservée).
+  // La réponse arrive : le bandeau et le prix en rouge apparaissent, sans recharger (une alarme a le droit de pousser la page : c'est le cas rare).
   await page.evaluate(() => window.__lacherPrix());
   await expect(bandeaux(page)).toHaveCount(1);
   await expect(attente).toHaveCount(0);
-  expect(Math.abs((await hautGrille()) - avant)).toBeLessThan(40);
   await expect(bandeaux(page)).toHaveAttribute('data-genre', 'rouge');
   await expect(page.locator('[data-role="prix-depasse"]')).toHaveCount(1);
   await capturer(page, info, 'C4-le-bandeau-arrive-ensuite');
@@ -544,13 +542,22 @@ test('C4 cas d’erreur : la lecture traîne puis échoue → la page est resté
   await expect(page.locator('[data-bloc="lignes"] tbody tr')).toHaveCount(2);
   await capturer(page, info, 'C4-cas-erreur-la-lecture-echoue-apres-l-affichage');
 });
-test('C4 aucune ligne au-dessus du prix : la réponse tardive ne redessine pas la page (une saisie en cours n’est pas dérangée)', async ({ page }) => {
+test('C4 aucune ligne au-dessus du prix : la réponse tardive ne redessine pas la page (une saisie en cours n’est pas dérangée) et la page ne remonte que d’UNE ligne (plus de 184 px)', async ({ page }, info) => {
   await ouvrir(page, { prixRetenu: true, depassements: [] });
   await expect.poll(() => page.evaluate(() => (window.__attentesPrix ?? []).length)).toBe(2);
   await page.locator('[data-bloc="lignes"]').evaluate((e) => { e.dataset.temoin = 'pas-redessine'; });
   await expect(page.locator('[data-role="controle-prix-en-cours"]')).toHaveCount(1);
+  // N3-A (02/12/2026) : la zone d'attente ne fait qu'une ligne. Sans alarme (le cas courant), la page ne remonte donc que de cette ligne quand le contrôle revient.
+  const hautGrille = async () => (await page.locator('[data-role="examiner-grille"]').boundingBox()).y;
+  const avant = await hautGrille();
+  expect((await page.locator('[data-role="controle-prix-en-cours"]').boundingBox()).height).toBeLessThan(40);
+  await capturer(page, info, 'C4-controle-en-cours-une-seule-ligne');
   await page.evaluate(() => window.__lacherPrix());
   await expect(page.locator('[data-role="controle-prix-en-cours"]')).toHaveCount(0); // la ligne d'attente est retirée, sans phrase « rien à signaler »
+  const remontee = avant - (await hautGrille());
+  expect(remontee).toBeGreaterThanOrEqual(0);
+  expect(remontee).toBeLessThan(50); // une ligne et sa marge ; avant N3-A : 184 px + la marge
+  await capturer(page, info, 'C4-controle-revenu-sans-alarme');
   await expect(page.locator('[data-bloc="lignes"]')).toHaveAttribute('data-temoin', 'pas-redessine');
   await expect(page.locator('[data-role="bandeaux-prix"]')).toHaveCount(0);
 });
@@ -598,12 +605,12 @@ test('R4 le contrôle du prix part dès que la facture est lue, sans attendre le
   await expect.poll(() => page.evaluate(() => (window.__attentesAutres ?? []).length)).toBeGreaterThan(0);
   await expect.poll(() => page.evaluate(() => (window.__attentesPrix ?? []).length)).toBe(2);
   await expect(page.locator('[data-bloc="lignes"]')).toHaveCount(0);
-  // Les autres lectures arrivent : la page s'affiche, la place du bandeau est réservée (au moins 150 px) avec la ligne discrète.
+  // Les autres lectures arrivent : la page s'affiche avec la ligne discrète du contrôle en cours (une seule ligne : N3-A, plus de place réservée pour un bandeau entier).
   await page.evaluate(() => window.__lacherAutres());
   await expect(page.locator('[data-bloc="lignes"] tbody tr')).toHaveCount(2);
   const attente = page.locator('[data-role="controle-prix-en-cours"]');
   await expect(attente).toHaveText('Contrôle du prix en cours…');
-  expect((await attente.boundingBox()).height).toBeGreaterThan(150);
+  expect((await attente.boundingBox()).height).toBeLessThan(40);
   await capturer(page, info, 'R4-controle-du-prix-en-cours');
   await page.evaluate(() => window.__lacherPrix());
   await expect(bandeaux(page)).toHaveAttribute('data-genre', 'rouge');

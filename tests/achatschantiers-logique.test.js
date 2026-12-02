@@ -277,6 +277,21 @@ describe('chiffres du budget', () => {
     expect(trous.find((x) => x.id === 'pct').valeur).toBe('Pas disponible pour l’instant');
     expect(L.lignesChiffres(ligne).find((x) => x.id === 'pct').valeur).toBe('40 %');
   });
+  // N3-A (règle du 02/12/2026) : la vue montre « – » suivi du ⓘ ; `manque` porte le texte de la bulle (null quand la valeur est là).
+  test('M6 lignesChiffres : chaque ligne sans valeur porte sa bulle (`manque`), une ligne avec valeur n’en a pas ; ligne de chiffres absente : cinq lignes « pas disponible »', () => {
+    expect(L.lignesChiffres(ligne).map((x) => x.manque)).toEqual([null, null, null, null, null]);
+    const sans = L.lignesChiffres({ ...ligne, budget_renseigne: false, budget_ht: 0, reste_ht: 0, pct_budget_consomme: null });
+    expect(sans.map((x) => [x.id, x.manque])).toEqual([
+      ['budget', 'Budget non renseigné : saisis-le dans la fiche du chantier.'], ['accepte', null], ['attente', null],
+      ['reste', 'Non calculable sans budget : saisis le budget dans la fiche du chantier.'], ['pct', 'Non calculable sans budget : saisis le budget dans la fiche du chantier.']]);
+    const trous = L.lignesChiffres({ ...ligne, accepte_ht: null, pct_budget_consomme: null });
+    const PAS_DISPO = 'Pas disponible pour l’instant : les chiffres de ce chantier n’ont pas pu être lus. Réessaie plus tard.';
+    expect(trous.filter((x) => x.manque).map((x) => [x.id, x.manque])).toEqual([['accepte', PAS_DISPO], ['pct', PAS_DISPO]]);
+    const absentes = L.lignesChiffresAbsentes();
+    expect(absentes.map((x) => x.libelle)).toEqual(['Budget HT', 'Accepté HT', 'En attente HT', 'Reste HT', 'Part du budget']);
+    expect(absentes.every((x) => x.manque === PAS_DISPO)).toBe(true);
+    for (const bulle of Object.values(L.BULLES_CHANTIER)) expect(bulle).toMatch(/^[A-ZÉ].+ : .+\.$/); // une bulle dit pourquoi, puis quoi faire
+  });
   test('largeurBarre : bornée à 0-100, aucune sans budget', () => {
     expect(L.largeurBarre(ligne)).toBe(40);
     expect(L.largeurBarre({ ...ligne, pct_budget_consomme: 140 })).toBe(100);
@@ -350,8 +365,55 @@ describe('export CSV', () => {
     expect(t.startsWith(C.BOM + 'Code;Nom;Client;Statut;Budget HT')).toBe(true);
     const lignes = t.split('\r\n');
     expect(lignes.length).toBe(4);
-    expect(lignes[1]).toBe('CH-1;Villa Dupont;Dupont;En cours;12500,50;01/03/2026;30/09/2026;;"rue; X";Oui');
-    expect(lignes[2]).toBe(';Villa Dupont;;En cours;;;;;12 rue des Lilas, 83560 Vinon-sur-Verdon;Non');
+    expect(lignes[0].endsWith(';Archivé;Remarque')).toBe(true);
+    expect(lignes[1]).toBe('CH-1;Villa Dupont;Dupont;En cours;12500,50;01/03/2026;30/09/2026;;"rue; X";Oui;');
+    expect(lignes[2]).toBe(';Villa Dupont;;En cours;;;;;12 rue des Lilas, 83560 Vinon-sur-Verdon;Non;"Code non renseigné ; Budget non renseigné ; Date de début non renseignée ; Date de fin prévue non renseignée"');
+  });
+  // N3-A, cas 3 tranché par Jérôme (02/12/2026) : dans un fichier, la colonne de chiffres ou de dates reste VIDE et UNE colonne « Remarque », à la fin, dit pourquoi.
+  test('M3x export des chantiers : colonnes de chiffres vides quand la valeur manque, la raison en toutes lettres dans « Remarque » (dernière colonne), jamais de texte dans « Budget HT »', () => {
+    expect(C.ENTETES_CHANTIERS.at(-1)).toBe('Remarque');
+    expect(C.ENTETES_CHANTIERS.filter((e) => e === 'Remarque').length).toBe(1);
+    expect(C.remarqueChantier(ch())).toBe('');
+    expect(C.remarqueChantier(ch({ budget_ht: 0 }))).toBe('Budget non renseigné'); // 0 = pas de budget, comme à l'écran
+    expect(C.remarqueChantier(ch({ date_fin_reelle: null }))).toBe(''); // pas terminé : la date de fin réelle vide n'est pas un manque
+    const ligne = C.chantiersCsv([ch({ budget_ht: 0, date_debut: null })]).split('\r\n')[1];
+    // La remarque contient « ; » (le séparateur) : elle est entre guillemets, à la fin de la ligne ; les colonnes d'avant se lisent en coupant sur « ; ».
+    expect(ligne.endsWith(';Non;"Budget non renseigné ; Date de début non renseignée"')).toBe(true);
+    const cellules = ligne.split(';');
+    const col = (nom) => cellules[C.ENTETES_CHANTIERS.indexOf(nom)];
+    expect([col('Budget HT'), col('Date de début'), col('Date de fin prévue')]).toEqual(['', '', '30/09/2026']);
+  });
+  test('M2 valeurManquante sans raison est refusé : jamais un tiret sans sa bulle', async () => {
+    const { valeurManquante } = await import('../js/os/ui.js');
+    for (const vide of ['', '   ', null, undefined]) {
+      let message = 'aucune erreur';
+      try { valeurManquante(vide, 'Budget'); } catch (e) { message = e.message; }
+      expect(message).toMatch(/dit toujours pourquoi/);
+    }
+  });
+  test('M11 la règle du 02/12/2026 (« – » suivi d’un ⓘ) est écrite dans docs/consignes-ui.md, avec le composant et les exceptions tranchées', () => {
+    const doc = readFileSync(new URL('../docs/consignes-ui.md', import.meta.url), 'utf8');
+    for (const phrase of ['« – » suivi d’un ⓘ', "`valeurManquante(pourquoi, nom)`", 'jamais de phrase dans la case', 'La ligne reste visible', 'colonne « Remarque »', '« Libellé : – ⓘ »', 'toujours en bas']) expect(doc.includes(phrase), phrase).toBe(true);
+    expect(readFileSync(new URL('../wiki/consignes-ui.html', import.meta.url), 'utf8').includes('valeurManquante')).toBe(true); // wiki régénéré
+  });
+  test('M12 verrou : l’écran et la fenêtre des chantiers ne rendent plus une raison écrite dans une case, ni un tiret seul (liste blanche : le fichier d’export et la tête de colonne)', () => {
+    const ecran = readFileSync(new URL('../js/modules/achatschantiers/ecran.js', import.meta.url), 'utf8');
+    const fenetre = readFileSync(new URL('../js/modules/achatschantiers/fenetre.js', import.meta.url), 'utf8');
+    // Les textes « phrase » n'entrent plus dans l'écran (ils restent dans logique.js pour la tête de colonne du Kanban et dans export-csv.js pour la colonne « Remarque »).
+    for (const nom of ['TEXTE_SANS_BUDGET', 'TEXTE_SANS_BUDGET_CALCUL', 'TEXTE_DATES_VIDES', 'TEXTE_DATE_VIDE', 'TEXTE_CODE_VIDE']) {
+      expect(new RegExp(`\\b${nom}\\b`).test(ecran), `ecran.js : ${nom}`).toBe(false);
+      expect(new RegExp(`\\b${nom}\\b`).test(fenetre), `fenetre.js : ${nom}`).toBe(false);
+    }
+    // TEXTE_PAS_DISPONIBLE ne sert plus qu'à reconnaître le cas (jamais rendu dans une case).
+    expect(ecran.match(/TEXTE_PAS_DISPONIBLE/g).length).toBe(4);
+    expect(/h\([^\n]*TEXTE_PAS_DISPONIBLE\.toLowerCase/.test(ecran)).toBe(false);
+    for (const [nom, source] of [['ecran.js', ecran], ['fenetre.js', fenetre]]) {
+      const code = source.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+      expect(/non renseign|non calculable|Aucune facture n’est encore rattachée/i.test(code), `${nom} : une phrase de donnée manquante est encore écrite dans le code`).toBe(false);
+      expect(/'[—–]'/.test(code), `${nom} : un tiret seul (utiliser valeurManquante)`).toBe(false);
+      expect(code.includes('valeurManquante('), nom).toBe(true);
+    }
+    expect(fenetre.includes('lignesChiffresAbsentes()')).toBe(true); // le bloc des chiffres ne disparaît plus quand la lecture a réussi
   });
   test('nom du fichier', () => {
     expect(C.nomFichierExport('2026-11-24')).toBe('chantiers-2026-11-24.csv');

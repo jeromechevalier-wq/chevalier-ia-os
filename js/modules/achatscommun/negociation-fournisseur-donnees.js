@@ -17,8 +17,6 @@ import { enLigne } from './negociation-fournisseur.js';
 const acces = () => import('../../os/acces-base.js');
 export const VUE_FACTURES_FOURNISSEURS = 'v_td_fournisseurs_factures';
 export const COLONNES_FACTURES_LETTRES = Object.freeze(['facture_id', 'fournisseur_id', 'fournisseur', 'date_ref', 'montant_ht']);
-export const TABLE_FOURNISSEURS = 'fournisseurs';
-export const TABLE_AGENCES = 'etablissements_fournisseur';
 export const TABLE_ARTICLES = 'articles_fournisseur';
 
 /**

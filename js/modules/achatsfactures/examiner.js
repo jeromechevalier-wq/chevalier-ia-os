@@ -117,7 +117,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let moi = '';
   let erreurPrix = '';
   // R4, R5 (02/12/2026) : `numeroControle` : le dernier contrôle du prix LANCÉ (c'est lui qui fait foi, même si une relecture plus récente de la facture a échoué avant de
-  // lancer le sien) ; `prixEnCours` : le premier contrôle de la page tourne encore (la place du bandeau est réservée : « Contrôle du prix en cours… »).
+  // lancer le sien) ; `prixEnCours` : le premier contrôle de la page tourne encore (une seule ligne le dit : « Contrôle du prix en cours… » ; N3-A : plus de place réservée pour un bandeau entier).
   let numeroControle = 0;
   let prixEnCours = false;
   /** Une écriture commence ou finit : la pile (option `surOccupation`) en est prévenue. */
@@ -178,8 +178,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     if (!vivant || n !== numeroLecture) return;
     if (!f) { d = null; lecture = 'introuvable'; rendre(); return; }
-    // R4 : le contrôle du prix part tout de suite (il ne lève jamais). Première lecture de la page : rien de l'ancienne lecture n'est montré, la place du bandeau est
-    // réservée ; relecture silencieuse : le bandeau déjà affiché reste jusqu'au nouveau.
+    // R4 : le contrôle du prix part tout de suite (il ne lève jamais). Première lecture de la page : rien de l'ancienne lecture n'est montré, une ligne
+    // dit que le contrôle tourne ; relecture silencieuse : le bandeau déjà affiché reste jusqu'au nouveau.
     const c = ++numeroControle;
     if (!silencieux) { prix = null; lettres = new Map(); prixEnCours = true; }
     const controle = lirePrixSur(dn, f);
@@ -223,7 +223,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /**
    * C4 : le résultat du contrôle du prix arrive, pendant ou après l'affichage de la page. Il est appliqué s'il vient du DERNIER contrôle lancé (R5 : une relecture
    * silencieuse plus récente qui a échoué avant de lancer le sien ne le fait pas perdre : sinon la page resterait sans bandeau ET sans phrase d'erreur). La page n'est
-   * redessinée que si ce qu'elle montre change ; s'il n'y a rien à montrer, la ligne « Contrôle du prix en cours… » est seulement retirée (une saisie en cours n'est pas dérangée).
+   * redessinée que si ce qu'elle montre change ; s'il n'y a rien à montrer, la ligne « Contrôle du prix en cours… » est seulement retirée (une saisie en cours n'est pas dérangée ;
+   * N3-A : la zone d'attente ne fait qu'UNE ligne, la page ne remonte donc que de cette ligne, plus de 184 px).
    */
   function appliquerPrix(prixLu, c) {
     if (!vivant || c !== numeroControle) return;

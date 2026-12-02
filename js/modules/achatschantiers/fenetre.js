@@ -4,22 +4,28 @@
 // Le code (CH-0001…) ne se modifie jamais après la création (A40, décision de Jérôme du 29/11/2026 : « une clé vue par le client ») : en modification la case est grise,
 // en lecture seule, et le navigateur n'envoie jamais de code. À la création, il reste saisissable et facultatif (vide = la base l'attribue) : décision prise seul,
 // à confirmer par Jérôme (on ne perd pas une fonctionnalité sans son oui). La date de fin réelle est remplie par la base (« terminé ») et seulement affichée.
-import { h, dialogue, champIntelligent } from '../../os/ui.js';
+import { h, dialogue, champIntelligent, valeurManquante } from '../../os/ui.js';
 import { fournirClients } from '../achatscommun/clients-chantiers.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { PHRASE_CODE_CHANTIER, LIBELLE_CODE_CREATION } from '../achatscommun/cles-metier.js';
-import { CHAMPS_VIDES, STATUTS_CHANTIER, champsDepuis, verifierChantier, dateFr, lignesChiffres, largeurBarre, libelleNiveau, MESSAGE_ERREUR_PAR_DEFAUT } from './logique.js';
+import { CHAMPS_VIDES, STATUTS_CHANTIER, champsDepuis, verifierChantier, dateFr, lignesChiffres, lignesChiffresAbsentes, largeurBarre, libelleNiveau, MESSAGE_ERREUR_PAR_DEFAUT } from './logique.js';
 
-/** Bloc des chiffres du budget (modification seulement). `chiffres` : la ligne de la vue de la base pour ce chantier, ou null ; `disponible` : la lecture des chiffres a réussi. */
+/**
+ * Bloc des chiffres du budget (modification seulement). `chiffres` : la ligne de la vue de la base pour ce chantier, ou null ; `disponible` : la lecture des chiffres a réussi.
+ * Règle du 02/12/2026 : une valeur qui manque s'écrit « – » suivi du ⓘ commun (la bulle dit pourquoi) ; le bloc ne disparaît jamais quand la lecture a réussi (ligne absente :
+ * les cinq lignes en « – »). Lecture en panne : la phrase du bloc reste (message d'erreur d'un bloc, hors règle).
+ */
 export function blocChiffres({ chiffres, disponible }) {
+  const dd = (l) => h('div', { class: 'chantier-chiffre', dataset: { chiffre: l.id } }, h('dt', {}, l.libelle), h('dd', {}, l.manque ? valeurManquante(l.manque, l.libelle) : l.valeur));
   const lignes = lignesChiffres(chiffres);
   if (!lignes) {
-    return h('p', { class: 'aide', role: 'status', dataset: { role: 'chantier-chiffres', etat: disponible ? 'vide' : 'indisponible' } },
-      disponible ? 'Aucune facture n’est encore rattachée à ce chantier : les chiffres du budget apparaîtront avec la première.' : 'Les chiffres du budget ne sont pas disponibles pour l’instant. Tu peux quand même modifier le chantier.');
+    if (!disponible) return h('p', { class: 'aide', role: 'status', dataset: { role: 'chantier-chiffres', etat: 'indisponible' } }, 'Les chiffres du budget ne sont pas disponibles pour l’instant. Tu peux quand même modifier le chantier.');
+    return h('section', { class: 'chantier-chiffres', dataset: { role: 'chantier-chiffres', etat: 'absent' }, 'aria-label': 'Chiffres du budget' },
+      h('dl', { class: 'chantier-chiffres-liste' }, lignesChiffresAbsentes().map(dd)));
   }
   const largeur = largeurBarre(chiffres);
   return h('section', { class: 'chantier-chiffres', dataset: { role: 'chantier-chiffres', etat: 'ok', niveau: chiffres.niveau ?? '' }, 'aria-label': 'Chiffres du budget' },
-    h('dl', { class: 'chantier-chiffres-liste' }, lignes.map((l) => h('div', { class: 'chantier-chiffre', dataset: { chiffre: l.id } }, h('dt', {}, l.libelle), h('dd', {}, l.valeur)))),
+    h('dl', { class: 'chantier-chiffres-liste' }, lignes.map(dd)),
     largeur === null ? null : h('div', { class: 'chantier-barre', role: 'img', 'aria-label': `${lignes.find((l) => l.id === 'pct').valeur} du budget accepté` }, h('span', { class: `chantier-barre-remplie niveau-${chiffres.niveau ?? 'ok'}`, style: { width: `${largeur}%` } })),
     // Q65 (relecture Fable de la PR 894) : l'absence de budget n'est dite qu'une fois, sur la ligne « Budget HT » ; pas de phrase de niveau qui la répète.
     libelleNiveau(chiffres.niveau) && chiffres.niveau !== 'budget_non_renseigne' && chiffres.budget_renseigne ? h('p', { class: 'aide', dataset: { role: 'niveau-budget' } }, libelleNiveau(chiffres.niveau)) : null);

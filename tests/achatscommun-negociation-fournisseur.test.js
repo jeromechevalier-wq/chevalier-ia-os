@@ -2,6 +2,7 @@
 // « Économies obtenues » du Dirigeant (B7), plus la lecture (faux client, sans Firebase). Chiffres des dessins v2 validés par Jérôme (diapos 3 à 6) : 700 € et 220 € à négocier, 1 200 € et 720 € obtenus.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { enLigne, modeleFournisseur, bullesSurcout, bullesEconomies, modeleDirigeant, legendeLettres, phraseLegende, phraseNegociees, montantTexte, sommeCentimes, TEXTES, jourParis } from '../js/modules/achatscommun/negociation-fournisseur.js';
 import { lettresFournisseurs } from '../js/modules/achatscommun/lettres.js';
 import { lireNegociationFournisseur, lireNegociationsEspace, lireLettresFournisseurs } from '../js/modules/achatscommun/negociation-fournisseur-donnees.js';
@@ -229,6 +230,21 @@ describe('B8 : lettres et légende', () => {
     assert.equal(m.legende.length, 0);
     assert.equal(esp(m.aNegocier[0].moinsCher.dernier.texte), `102,00 € chez ${NOM_B}`);
     assert.equal(legendeLettres(['f-a'], null).length, 0);
+  });
+  // N3-A (02/12/2026) : retrait du code devenu inutile depuis la PR 902.
+  test('R1 plus de champ `legendeAutres` ni d’option `exclure` de `legendeLettres`', () => {
+    const m = modeleFournisseur({ fournisseurId: 'f-a', lignes: lignesA, totaux: TOTAUX_A, calculs: CALCULS, lettres: null, lettresFiables: false });
+    assert.equal('legendeAutres' in m, false);
+    const source = readFileSync(new URL('../js/modules/achatscommun/negociation-fournisseur.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /legendeAutres|exclure/);
+    assert.match(source, /export function legendeLettres\(ids, lettres, \{ fournisseurId = null \} = \{\}\)/);
+    for (const f of ['negociation-fournisseur-vue.js', 'fiche-fournisseur.js', 'fiche-fournisseur-donnees.js']) assert.doesNotMatch(readFileSync(new URL(`../js/modules/achatscommun/${f}`, import.meta.url), 'utf8'), /legendeAutres/, f);
+  });
+  test('R2 negociation-fournisseur-donnees.js n’exporte plus TABLE_FOURNISSEURS ni TABLE_AGENCES (jamais lues)', async () => {
+    const donnees = await import('../js/modules/achatscommun/negociation-fournisseur-donnees.js');
+    assert.equal('TABLE_FOURNISSEURS' in donnees, false);
+    assert.equal('TABLE_AGENCES' in donnees, false);
+    assert.equal(typeof donnees.lireNegociationFournisseur, 'function'); // les lectures restent
   });
 });
 

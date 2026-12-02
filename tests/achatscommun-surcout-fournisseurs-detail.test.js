@@ -2,11 +2,13 @@
 // articles, option du graphique, fichier du détail. Aucun DOM, aucun réseau. Chiffres inventés (règle des 100 €).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   TITRE_BLOC, SOUS_TITRE_BLOC, SOUS_TITRE_COLONNE, valeurSurcout, totauxFournisseur, phraseSansMontant, lettresDuDetail, optionBarres, texteLegende,
   fichierDetailFournisseur, nomFichierDetail, ENTETES_DETAIL_FOURNISSEUR, etiquetteMois,
 } from '../js/modules/achatscommun/surcout-fournisseurs-detail.js';
+import { MOIS_COURTS } from '../js/modules/achatscommun/formats-prix.js';
 import { etapesSurcoutFournisseur, moisDuGraphique, PHRASE_ESTIMATION } from '../js/modules/achatscommun/surcout-fournisseurs.js';
 
 const lire = (c) => readFileSync(new URL(`../${c}`, import.meta.url), 'utf8');
@@ -114,6 +116,39 @@ describe('S33-B5b. détails de présentation (relecture Fable)', () => {
     const texte = etiquettes.map(esp).join('|');
     assert.match(texte, /juil\./);
     assert.doesNotMatch(texte, /(^|\|)jui\./);
+  });
+  // N3-A (02/12/2026) : « sept. » partout. L'axe court du graphique reprend les abréviations communes de formats-prix.js (jamais un nom de mois coupé à 3 lettres).
+  const COULEURS = { dernier: '#a50', moyen: '#888', texte: '#111', texte2: '#777', bordure: '#ccc', panneau: '#fff' };
+  const axeDe = (mois) => mois.map((m) => ({ mois: `${m}-01`, dernier: 10, moyen: 5, quantite: null, unite: null }));
+  test('S1 sur un axe de 8 mois qui contient septembre, l’étiquette est « sept. » (plus « sep. »)', () => {
+    const etiquettes = optionBarres(axeDe(['2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10']), COULEURS).xAxis.data.map(esp);
+    assert.equal(etiquettes[6], 'sept.');
+    assert.ok(!etiquettes.some((e) => /^sep\./.test(e)));
+  });
+  test('S2 les douze étiquettes courtes de l’axe sont exactement MOIS_COURTS de formats-prix.js (« janv. », « févr. », … « sept. », … « déc. »)', () => {
+    assert.deepEqual(MOIS_COURTS, ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']);
+    const douze = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`);
+    const etiquettes = optionBarres(axeDe(douze), COULEURS).xAxis.data.map(esp);
+    assert.deepEqual(etiquettes, MOIS_COURTS.map((m, i) => (i === 0 ? `${m}\n2026` : m))); // l'année sous le premier mois de l'axe (une étiquette large serait masquée par le graphique)
+    // Plus de 12 mois : l'année revient à chaque janvier, l'abréviation ne change pas.
+    const long = optionBarres(axeDe(['2025-09', ...douze]), COULEURS).xAxis.data.map(esp);
+    assert.deepEqual([long[0], long[1], long[9]], ['sept.\n2025', 'janv.\n2026', 'sept.']);
+    // Avec une quantité : le mois, l'année (s'il y en a une), puis la quantité.
+    const q = optionBarres([{ mois: '2026-01-01', dernier: 10, moyen: 5, quantite: 12, unite: 'm2' }, ...axeDe(['2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07'])], COULEURS).xAxis.data.map(esp);
+    assert.match(q[0], /^janv\.\n2026\n12/);
+  });
+  test('S3 verrou : nulle part dans js/ un mois abrégé fabriqué en coupant son nom à 3 lettres, ni un « sep. » écrit en dur', () => {
+    const fichiers = [];
+    const parcourir = (d) => { for (const f of readdirSync(d, { withFileTypes: true })) { const c = `${d}/${f.name}`; if (f.isDirectory()) parcourir(c); else if (f.name.endsWith('.js')) fichiers.push(c); } };
+    parcourir(fileURLToPath(new URL('../js', import.meta.url)));
+    assert.ok(fichiers.length > 100);
+    for (const f of fichiers) {
+      const texte = readFileSync(f, 'utf8');
+      assert.doesNotMatch(texte, /['"`]sep\.['"`]/, `${f} : « sep. » écrit en dur (écrire « sept. », MOIS_COURTS de formats-prix.js)`);
+      for (const ligne of texte.split('\n')) {
+        if (/\.(slice|substring|substr)\(0, ?3\)/.test(ligne)) assert.doesNotMatch(ligne, /mois|month|juillet/i, `${f} : un nom de mois coupé à 3 lettres (utiliser MOIS_COURTS de formats-prix.js)`);
+      }
+    }
   });
   test('la phrase grise ne dit plus « au prix d’aujourd’hui »', () => {
     assert.doesNotMatch(PHRASE_ESTIMATION, /aujourd/i);
