@@ -277,10 +277,11 @@ test('S33-7 « Exporter » est grisé pendant la lecture du surcoût (un seul fi
   const attente = page.waitForEvent('download');
   await boutonExport(page).click();
   const contenu = await readFile(await (await attente).path(), 'utf8');
-  expect(contenu).toContain('Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€)');
-  expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*;1234,50;617,25/);
-  expect(contenu).toMatch(/Chaux Seule;[^\r\n]*;pas de comparaison/);
-  expect(contenu).toMatch(/Quincaillerie Fictive;[^\r\n]*;aucun achat sur 12 mois;aucun achat sur 12 mois/);
+  // N3-B (cas 3 du 02/12/2026) : les colonnes de chiffres restent vides quand le montant manque ; « Remarque », la dernière colonne, dit pourquoi.
+  expect(contenu).toContain('Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€);Remarque');
+  expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*;1234,50;617,25;\r\n/);
+  expect(contenu).toMatch(/Chaux Seule;[^\r\n;]*;[^\r\n]*;;;Surcoût : pas de comparaison \(aucun article comparé à un autre fournisseur\)\r\n/);
+  expect(contenu).toMatch(/Quincaillerie Fictive;[^\r\n]*;;;Surcoût : aucun achat sur 12 mois\r\n/);
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
 });
 

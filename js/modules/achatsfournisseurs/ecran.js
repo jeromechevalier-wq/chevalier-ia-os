@@ -19,7 +19,7 @@
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne se filtre selon son type dans la fenêtre « Filtres » (un groupe par colonne, dans l'ordre des
 // colonnes ; types communs de js/os/filtres-colonnes.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand la colonne est
 // filtrée) ; chaque colonne se trie par son en-tête ; la ligne ouvre la fiche du fournisseur (inchangé).
-import { h, icone, remplir, vider, toast, dialogue, iconeInfo, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { h, icone, remplir, vider, toast, dialogue, iconeInfo, valeurManquante, lirePreference, ecrirePreference } from '../../os/ui.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { lien, naviguer, routePrecedente } from '../../os/router.js';
@@ -51,6 +51,13 @@ export const MESSAGE_ERREUR_LECTURE = 'Impossible de charger les fournisseurs. V
 export const TEXTE_VIDE = 'Aucun fournisseur pour l’instant. Ils apparaissent quand une facture dont le fournisseur est identifié est lue, ou avec le bouton « + Fournisseur ».';
 /** A35 : un fournisseur sans aucun IBAN (colonne IBAN). Mots déjà employés par les contrôles des factures (« Aucun IBAN lu sur cette facture »). */
 export const TEXTE_SANS_IBAN = 'Aucun IBAN lu';
+/** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : le texte de la bulle de chaque case sans valeur de la liste (les mêmes mots que la fiche du fournisseur). */
+export const BULLES_LISTE_FOURNISSEURS = Object.freeze({
+  sansIban: 'Aucun IBAN lu sur les factures de ce fournisseur.',
+  sansEtat: 'Pas d’état : aucun IBAN n’a été lu pour ce fournisseur.',
+  factures: 'Nombre de factures inconnu : aucune facture portant un IBAN n’a été lue pour ce fournisseur.',
+  siren: 'SIREN inconnu : il n’a pas été lu sur les factures de ce fournisseur.',
+});
 export const TEXTE_SANS_RESULTAT = 'Aucun fournisseur ne correspond à ta recherche.';
 /** Idée 33 : un filtre sur le surcoût posé alors que le surcoût n'est pas lu (en cours, ou en échec) : on le dit, ce n'est pas « aucun fournisseur ne correspond ». */
 export const TEXTE_SURCOUT_PAS_ENCORE_LU = 'Le surcoût n’est pas encore lu : le filtre s’appliquera dans un instant.';
@@ -307,7 +314,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       type: 'button', class: 'bouton-autres-iban', 'aria-expanded': deplie ? 'true' : 'false', dataset: { action: 'autres-iban' },
       onclick: () => { if (deplie) deplies.delete(f.cle); else deplies.add(f.cle); dessinerZone(); },
     }, texteAutres(f.autres)) : null;
-    const factures = f.nbFactures === null ? '—' : [String(f.nbFactures), f.derniere ? h('span', { class: 'aide' }, ` · dernière le ${dateFr(f.derniere)}`) : null];
+    const factures = f.nbFactures === null ? valeurManquante(BULLES_LISTE_FOURNISSEURS.factures, 'Factures') : [String(f.nbFactures), f.derniere ? h('span', { class: 'aide' }, ` · dernière le ${dateFr(f.derniere)}`) : null];
     // Le bouton de la ligne vise son IBAN le plus à risque parmi ceux à vérifier ; sinon l'IBAN vérifié montré (pour pouvoir le déclarer faux, relecture Fable PR 808).
     // Les autres IBAN ont leur bouton dans la liste dépliée.
     const cible = f.aVerifier[0] ?? (f.montre?.etat === 'verifie' ? f.montre : null);
@@ -320,11 +327,12 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       h('td', { dataset: { libelle: 'Fournisseur' } }, h('button', {
         type: 'button', class: 'cellule-nom lien-fiche', dataset: { action: 'ouvrir-fiche', fournisseur: f.fournisseurId }, title: 'Ouvrir la fiche',
         'aria-label': `Ouvrir la fiche de ${f.nom ?? 'ce fournisseur'}`, onclick: () => { if (f.fournisseurId) aller(f.fournisseurId); },
-      }, f.nom ?? '—'), estEssai(essais, { siren: f.siren }) ? [' ', etiquetteTest()] : null, h('span', { class: 'aide' }, ` · SIREN ${f.siren ?? '—'}`)),
+      }, f.nom ?? '—'), estEssai(essais, { siren: f.siren }) ? [' ', etiquetteTest()] : null, h('span', { class: 'aide', dataset: { role: 'siren' } }, ' · SIREN ', f.siren ?? valeurManquante(BULLES_LISTE_FOURNISSEURS.siren, 'SIREN'))),
       h('td', { class: 'col-iban', dataset: { libelle: 'IBAN' } }, f.montre
         ? [h('span', { class: 'iban-complet', dataset: { role: 'iban-montre' } }, ibanLisible(f.montre.iban)), f.montre.saisi ? h('span', { class: 'mention-saisi', dataset: { role: 'iban-saisi' } }, ` ${MENTION_SAISI}`) : null, autres]
-        : h('span', { class: 'aide', dataset: { role: 'sans-iban' } }, TEXTE_SANS_IBAN)),
-      h('td', { class: 'col-etat', dataset: { libelle: 'État' } }, f.etat ? cellEtat(f.etat, f.raison) : null),
+        // « Aucun IBAN lu » reste ÉCRIT (décision A35 : un signal de vigilance se voit sans passer sur un ⓘ) ; le ⓘ qui suit dit pourquoi.
+        : h('span', { class: 'aide', dataset: { role: 'sans-iban' } }, TEXTE_SANS_IBAN, ' ', iconeInfo(BULLES_LISTE_FOURNISSEURS.sansIban, 'IBAN'))),
+      h('td', { class: 'col-etat', dataset: { libelle: 'État' } }, f.etat ? cellEtat(f.etat, f.raison) : valeurManquante(BULLES_LISTE_FOURNISSEURS.sansEtat, 'État')),
       h('td', { class: 'col-factures', dataset: { libelle: 'Factures' } }, factures),
       h('td', { class: 'col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-fournisseur' } },
         celluleSurcout({ lecture: surcouts === undefined, vueLue: surcouts instanceof Map, ligne: ligneSurcout(f), periodeMois: periodeAchats() })),

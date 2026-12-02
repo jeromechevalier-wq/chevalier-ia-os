@@ -67,7 +67,8 @@ async function poserBase(page, donnees = jeu()) {
         const select = u.searchParams.get('select') ?? '';
         window.__requetes.push({ chemin: u.pathname, select, methode: init.method, corps });
         if (u.pathname === '/rest/v1/fournisseurs_a_verifier') return liste(etat.file);
-        if (u.pathname === '/rest/v1/ibans_confirmes') return liste(etat.confirmations);
+        if (u.pathname === '/rest/v1/ibans_confirmes') { if (window.__mode.ibansEnPanne) return rep(500, { message: 'panne simulée' }); return liste(etat.confirmations); }
+        if (u.pathname === '/rest/v1/etablissements_fournisseur' && window.__mode.agencesEnPanne && (init.method ?? 'GET') === 'GET') return rep(500, { message: 'panne simulée' });
         if (u.pathname === '/rest/v1/fournisseurs') {
           if (window.__mode.ficheEnPanne && select.split(',').includes('statut')) return rep(500, { message: 'panne simulée' });
           return liste(etat.fournisseurs);
@@ -191,6 +192,26 @@ test('A53-3 « + Agence » et le crayon d’agence marchent depuis la fiche ouve
   await capturer(page, info, '3-fiche-deux-agences');
 });
 
+// Relecture de la PR 911 : une bulle ne dit jamais une phrase fausse. « Lecture en erreur » n'est pas « vraiment absent ».
+test('B7-fiche lectures en erreur : vérifications d’IBAN illisibles = « Non lu » reste écrit, suivi d’un ⓘ ; agences illisibles = « – ⓘ » (« … n’ont pas pu être lues »), jamais « Aucune agence… »', { annotation: { type: 'erreurs-reseau-attendues', description: 'les vérifications d’IBAN et les agences répondent 500 exprès' } }, async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await page.evaluate(() => { window.__mode.ibansEnPanne = true; window.__mode.agencesEnPanne = true; });
+  await nom(page, 'Aciers Exemple').click();
+  await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Aciers Exemple');
+  const iban = fiche(page).locator('[data-ligne="iban"] dd');
+  expect((await iban.locator('[data-role="iban-non-lu"]').innerText()).trim()).toBe('Non lu'); // les mots restent visibles (signal de vigilance)
+  await expect(iban.locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await expect(iban.locator('[data-role="iban-non-lu"] button[data-role="info"] [role="tooltip"]')).toHaveText('Pas disponible pour l’instant : les vérifications d’IBAN n’ont pas pu être lues.');
+  await expect(fiche(page).locator('[data-role="pastille-iban"]')).toHaveCount(0); // jamais un IBAN montré « vérifié » sur une lecture incomplète
+  const agences = fiche(page).locator('[data-ligne="agences"] dd');
+  await expect(agences.locator('[data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  await expect(agences.locator('[role="tooltip"]')).toHaveText('Pas disponible pour l’instant : les agences n’ont pas pu être lues.');
+  expect(await fiche(page).evaluate((f) => f.textContent)).not.toMatch(/Aucune agence|Aucun IBAN lu/);
+  await iban.locator('button[data-role="info"]').hover();
+  await capturer(page, info, 'B7-fiche-iban-non-lu');
+});
+
 test('A53-4 cas d’erreur : la fiche illisible le dit avec « Réessayer » (jamais « introuvable »), puis s’ouvre', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
@@ -202,7 +223,14 @@ test('A53-4 cas d’erreur : la fiche illisible le dit avec « Réessayer » (ja
   await page.evaluate(() => { window.__mode.ficheEnPanne = false; });
   await erreur.getByRole('button', { name: 'Réessayer' }).click();
   await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Aciers Exemple');
-  await expect(fiche(page).locator('[data-ligne="agences"] dd')).toHaveText('—');
+  // B7 (règle du 02/12/2026) : une ligne de la fiche qui ne se modifie pas ici et dont la valeur manque montre « – ⓘ » ; la bulle dit pourquoi.
+  await expect(fiche(page).locator('[data-ligne="agences"] dd [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  await expect(fiche(page).locator('[data-ligne="agences"] dd [role="tooltip"]')).toHaveText('Aucune agence enregistrée pour ce fournisseur.');
+  expect(await fiche(page).innerText()).not.toMatch(/Non lu/);
+  // Cas 9 : un champ modifiable vide (E-mail) n'est pas une donnée manquante : son affichage ne change pas.
+  await expect(fiche(page).locator('[data-ligne="email"] dd [data-role="donnee-manquante"]')).toHaveCount(0);
+  await fiche(page).locator('[data-ligne="agences"] dd button[data-role="info"]').hover();
+  await capturer(page, info, 'B7-fiche-agences-tiret-info');
   await expect(fiche(page).locator('[data-action="verifier-iban"]').last()).toBeVisible(); // IBAN à vérifier : le bouton « J'ai vérifié / J'ai appelé » du bas de la fiche (celui de la liste dépliée est caché, comme dans le volet Factures)
 });
 

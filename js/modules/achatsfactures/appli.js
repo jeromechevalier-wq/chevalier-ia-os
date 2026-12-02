@@ -13,7 +13,8 @@ import { creerVolet } from './volet.js';
 import { chargement, etatErreur } from './composants.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { reglagesExportFactures } from './export.js';
-import { dateFr, nomFournisseur, SANS_FOURNISSEUR } from './logique.js';
+import { dateFr, nomFournisseur, SANS_FOURNISSEUR, BULLES_FACTURE } from './logique.js';
+import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { fournisseursDuVolet, etatFournisseurFacture, titreAlerteIban, chiffresTableau, libelleMois, eurosCentimes, delaiLisible, DUREES } from './logique-appli.js';
 
 export const NOM_APPLI = 'Factures';
@@ -100,7 +101,7 @@ export function rendreAppli(conteneur, vue = 'pile') {
         tuile('validees', 'Validées ce mois', String(c.accepteesMois), 'factures acceptées'),
         tuile('refusees', 'Refusées ce mois', String(c.refuseesMois), 'factures refusées'),
         tuile('montant', 'Montant validé ce mois', eurosCentimes(c.centimesMois), 'toutes taxes comprises'),
-        tuile('delai', 'Délai moyen de validation', delaiLisible(c.delaiMoyenJours), 'entre l’arrivée et la validation')),
+        tuile('delai', 'Délai moyen de validation', ouManque(delaiLisible(c.delaiMoyenJours), BULLES_FACTURE.delai, 'Délai moyen de validation'), 'entre l’arrivée et la validation')),
       h('div', { class: 'af-tableau-bas' },
         h('section', { class: 'af-tuile', dataset: { bloc: 'top3' } }, h('h2', {}, 'Top 3 fournisseurs du mois'),
           c.top3.length === 0 ? h('p', { class: 'aide' }, 'Aucune facture validée ce mois.') : h('ol', { class: 'af-top3' }, c.top3.map((x, i) => h('li', {},

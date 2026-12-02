@@ -15,14 +15,15 @@
 // Décocher un article retire tout de suite sa courbe et recalcule le 100 (rien n'est enregistré pour autant). Les prix se lisent à l'ouverture, avec les villes (une seule lecture).
 //
 // La fenêtre est construite UNE fois ; `actualiser()` met à jour les textes, les états grisés et les libellés sans refaire les champs (le focus ne saute jamais).
-import { h, icone, dialogue, toast } from '../../os/ui.js';
+import { h, icone, dialogue, toast, valeurManquante } from '../../os/ui.js';
+import { phraseBulle } from '../achatscommun/donnee-manquante.js';
 import {
   confirmationPrete, LIBELLE_OUBLIER_REFUS, ligneRefus, TEXTE_REFUS_OUBLIE, executerEnSerie, prixRamene, verifierCoefficient, memeNom, messageErreur, nomPropre, normaliserUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
   verifierNomReferenceGroupe, verifierNouvelleReference,
 } from './logique.js';
 import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, relectureApresEchec, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
 import {
-  bandeEcartForte, bilanSurcoutGroupe, calculsDuGroupe, comparerPrix, effetsDesCases, estLienValide, phraseEnregistrement, RAISONS_GROUPE, estMembre, etatAssociation, texteComparaison, texteResultatEnregistrement, TEXTE_BADGE_MOINS_CHER, messageFinal, nomPropose, renommerSiBesoin, saisiesDepart, planEnregistrement,
+  bandeEcartForte, bilanSurcoutGroupe, calculsDuGroupe, comparerPrix, effetsDesCases, estLienValide, phraseEnregistrement, RAISONS_GROUPE, RAISONS_MANQUE_GROUPE, LIBELLE_SURCOUT_GROUPE, BULLE_SURCOUT_GROUPE_NON_LU, estMembre, etatAssociation, texteComparaison, texteResultatEnregistrement, TEXTE_BADGE_MOINS_CHER, messageFinal, nomPropose, renommerSiBesoin, saisiesDepart, planEnregistrement,
   resumeDejaFait, texteConfirmationEnregistrement, estSansEquivalentDefait, BOUTON_SANS_EQUIVALENT_DEFAIT, TEXTE_PRIX_VILLES_INDISPONIBLES, TEXTE_AJOUT_A_ASSOCIATION_VALIDEE, TEXTE_CORRECTION_PRIX, TEXTE_CORRECTION_PRIX_PLURIEL,
   TEXTE_REFERENCE_ENREGISTREE_RELECTURE, TEXTE_RIEN_A_ENREGISTRER, texteReferenceExistante, uniteDeCreation, vocabulaireAssociation,
 } from './association.js';
@@ -92,6 +93,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
   let relecture = 'en_cours'; // 'en_cours' | 'faite' | 'echec'
   let villes = null; // null (en cours) | 'erreur' | { id: [villes] }
   let prix = null; // D16 : null (en cours) | 'erreur' | { lignes, chiffres: Map(id -> chiffres sur la période), ordre: [ids] }
+  let surcoutEnEchec = false; // la lecture du surcoût de la base a ÉCHOUÉ (la bulle dit « n'a pas pu être lu », pas « pas assez de données »)
   let cartesBase; // C9 / C12 : undefined (pas encore lu : « … ») | null (en échec ou pas de lecture : cas G4) | Map(id -> ligne de v_hausses_cartes)
   let calculsBase = null; // C12 : null (pas lu ou en échec : pas de ⓘ) | Map(id -> ligne de v_hausses_calcul_surcout)
   let lettresGroupe = null; // C12 : Map id -> { lettre, rang } (lettresDuGroupe), connue dès que les prix sont lus
@@ -330,7 +332,14 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     blocComparaison.classList.toggle('bandeau-comparaison-fort', bandeEcartForte(comparaison));
     ligneEcart.textContent = comparaison ? texteComparaison(comparaison, c.uniteRef) : '';
     ligneSurcout.hidden = c.surcout === null;
-    texteSurcout.textContent = c.surcout?.texte ?? '';
+    // Règle du 02/12/2026 : le surcoût qui MANQUE (G2, G3, G4 : pas assez de données) s'écrit « Surcoût sur un an : – ⓘ », la raison dans la bulle ; « se calculera
+    // après « Enregistrer » » (G1) et « 0 € » (G5) sont des informations : elles restent écrites.
+    const manqueGroupe = RAISONS_MANQUE_GROUPE.includes(c.surcout?.raison) ? RAISONS_GROUPE[c.surcout.raison] : null;
+    texteSurcout.dataset.manque = manqueGroupe ? manqueGroupe.code : '';
+    const lectureEnEchec = manqueGroupe?.code === 'G4' && cartesBase === null && surcoutEnEchec;
+    texteSurcout.dataset.lecture = lectureEnEchec ? 'echec' : '';
+    if (manqueGroupe) texteSurcout.replaceChildren(LIBELLE_SURCOUT_GROUPE, valeurManquante(lectureEnEchec ? BULLE_SURCOUT_GROUPE_NON_LU : phraseBulle(manqueGroupe.court), 'Surcoût sur un an'));
+    else texteSurcout.textContent = c.surcout?.texte ?? '';
     actualiserBoite(c);
     // C9 (point 3) : la phrase de « Enregistrer » (lettres des cartes) ; cachée pendant l'envoi, et pendant la confirmation d'une SORTIE (l'encadré dit déjà tout, A45) ;
     // gardée pendant une confirmation sans sortie (coefficient corrigé, ajout à un groupe validé), où l'encadré ne parle pas des suggestions validées.
@@ -511,9 +520,9 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
     if (!lireSurcouts) { cartesBase = null; actualiser(); return; }
     // Relecture Fable de la PR 892 : pas de lecture : rien à attendre (jamais « … » qui resterait affiché).
     if (!reference || photo.length < 2 || !photo.every((x) => estLienValide(x, reference.id))) { cartesBase = null; actualiser(); return; }
-    try { const m = await lireSurcouts(ids); if (actif) { cartesBase = m instanceof Map ? m : null; actualiser(); } } catch (e) {
+    try { const m = await lireSurcouts(ids); if (actif) { cartesBase = m instanceof Map ? m : null; surcoutEnEchec = !(m instanceof Map); actualiser(); } } catch (e) {
       console.warn('Groupe : surcoût de la base indisponible', e?.code ?? e?.message);
-      if (actif) { cartesBase = null; actualiser(); }
+      if (actif) { cartesBase = null; surcoutEnEchec = true; actualiser(); }
     }
     // C12 : les chiffres des deux montants (047), APRÈS le surcoût (A37 : une lecture à la fois) ; en échec ou sans la vue : pas de ⓘ, rien d'autre ne change.
     if (!actif || !lireCalculs || !(cartesBase instanceof Map)) return;

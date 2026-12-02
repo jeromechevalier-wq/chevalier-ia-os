@@ -170,10 +170,12 @@ test('B7-2 les deux ⓘ de la case écrivent la lettre du fournisseur devant cha
   await expect(moyen.locator('[data-role="total-bulle"]')).toContainText(/Total : 920\s*€\./);
 });
 
-test('B7-3 cas vide : « — » et « Aucun prix négocié pour l’instant. », jamais un 0 inventé', async ({ page }, info) => {
+test('B7-3 B4-case cas vide : « – ⓘ » (la bulle dit pourquoi et quoi faire) et « Aucun prix négocié pour l’instant. », jamais un 0 inventé', async ({ page }, info) => {
   await poserBase(page, { vide: true });
   await ouvrirDirigeant(page);
-  await expect(caseEco(page).locator('[data-role="economies-vide-chiffre"]')).toHaveText('—');
+  await expect(caseEco(page).locator('[data-role="economies-vide-chiffre"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  await expect(caseEco(page).locator('[data-role="economies-vide-chiffre"] [role="tooltip"]')).toHaveText('Aucun prix négocié pour l’instant : note un résultat dans l’écran « Négociations » pour voir ici ce qu’il fait gagner.');
+  expect(await caseEco(page).innerText()).not.toContain('—');
   await expect(caseEco(page).locator('[data-role="economies-vide"]')).toHaveText('Aucun prix négocié pour l’instant.');
   await expect(caseEco(page)).not.toContainText('€');
   await capturer(page, info, 'B7-3-case-vide');

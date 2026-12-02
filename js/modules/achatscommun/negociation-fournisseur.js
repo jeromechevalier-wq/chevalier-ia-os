@@ -29,6 +29,9 @@ export const TEXTES = Object.freeze({
   rienAComparer: 'rien à comparer (article pas rapproché)',
   moinsCherIndisponible: 'pas disponible pour l’instant',
   indisponible: 'Pas disponible pour l’instant.',
+  // Cas 8 tranché par Jérôme (02/12/2026) : dans une bulle de calcul ou une phrase, pas de ⓘ ni de tiret seul : la raison en toutes lettres.
+  sansRaison: 'pas assez de données pour le calculer',
+  prixInconnu: 'prix inconnu',
   titreCase: 'Économies obtenues',
   videCase: 'Aucun prix négocié pour l’instant.',
   erreurCase: 'Économies illisibles pour l’instant.',
@@ -159,7 +162,7 @@ function montantLigne(l, moyen) {
   if (montant !== null && brut > 0) return { montant, brut, raison: null };
   // Un surcoût à 0 exact s'écrit comme dans Prix et hausses : « 0 € (au prix du moins cher) » (C2 au dernier prix, C3b au prix moyen), jamais « — ».
   if (brut === 0) return { montant: null, brut, raison: (moyen ? RAISONS_SURCOUT.C3b : RAISONS_SURCOUT.C2).texte };
-  return { montant: null, brut, raison: raisonEnJeu({ ...l, en_jeu_an: moyen ? l.en_jeu_an_moyen : l.en_jeu_an, en_jeu_an_moyen: l.en_jeu_an_moyen }, moyen) ?? '—' };
+  return { montant: null, brut, raison: raisonEnJeu({ ...l, en_jeu_an: moyen ? l.en_jeu_an_moyen : l.en_jeu_an, en_jeu_an_moyen: l.en_jeu_an_moyen }, moyen) ?? TEXTES.sansRaison };
 }
 
 /**
@@ -223,7 +226,7 @@ export function modeleFournisseur({ fournisseurId, lignes, totaux = null, calcul
 export function phraseNegociees(modele) {
   const n = modele.nbNegociees;
   if (n === 0) return null;
-  const detail = modele.negociees.map((x) => `${x.nom}, ${x.prixAvant ?? '—'} → ${x.prixObtenu ?? '—'}${x.quand ? ` le ${x.quand}` : ''}`).join(' ; ');
+  const detail = modele.negociees.map((x) => `${x.nom}, ${x.prixAvant ?? TEXTES.prixInconnu} → ${x.prixObtenu ?? TEXTES.prixInconnu}${x.quand ? ` le ${x.quand}` : ''}`).join(' ; ');
   return `${n} ${n > 1 ? 'articles négociés' : 'article négocié'} : ${detail}.`;
 }
 
@@ -255,8 +258,8 @@ export function bullesSurcout(modele) {
     const montant = moyen ? modele.surcout.moyen : modele.surcout.dernier;
     const moisTexte = modele.mois !== null ? `ici ${moisExacts(modele.mois)} mois couverts` : 'mois couverts : pas encore connus';
     const titre = moyen
-      ? `Surcoût ${libelleMoyenTexte(modele.mois)} ${montant ?? (modele.surcout.raisonMoyen ?? '—')}${montant ? '/an' : ''}`
-      : `Surcoût au dernier prix ${montant ?? (modele.surcout.raisonDernier ?? '—')}${montant ? '/an' : ''}`;
+      ? `Surcoût ${libelleMoyenTexte(modele.mois)} ${montant ?? (modele.surcout.raisonMoyen ?? TEXTES.sansRaison)}${montant ? '/an' : ''}`
+      : `Surcoût au dernier prix ${montant ?? (modele.surcout.raisonDernier ?? TEXTES.sansRaison)}${montant ? '/an' : ''}`;
     const formule = moyen
       ? `= (prix moyen ${MOINS} prix moyen du moins cher) × quantité achetée × 12 ÷ mois couverts (${moisTexte}). Prix moyen = total HT payé ÷ quantité.`
       : `= (dernier prix ${MOINS} dernier prix du moins cher) × quantité achetée × 12 ÷ mois couverts (${moisTexte}).`;
@@ -266,7 +269,7 @@ export function bullesSurcout(modele) {
       : 'Les mêmes chiffres que dans Prix et hausses.';
     return {
       cle: moyen ? 'moyen' : 'dernier', titre, formule, lignes, sommeLignes: valeurs.length ? sommeCentimes(valeurs) : null,
-      total: brut !== null ? `Total : ${exactEtArrondi(brut)}.` : `Total : ${modele.surcout[moyen ? 'raisonMoyen' : 'raisonDernier'] ?? '—'}.`,
+      total: brut !== null ? `Total : ${exactEtArrondi(brut)}.` : `Total : ${modele.surcout[moyen ? 'raisonMoyen' : 'raisonDernier'] ?? TEXTES.sansRaison}.`,
       note, legende: phraseLegende(modele.legende),
     };
   };
@@ -308,7 +311,7 @@ export function bullesEconomies(lignesNegociees, { mois = null, totaux = {}, let
     const legende = avecLettres ? legendeLettres(ids, lettres) : [];
     return {
       cle: moyen ? 'moyen' : 'dernier',
-      titre: `Économies ${libelle} ${brut !== null ? `${montantTexte(brut)}/an` : '—'}`,
+      titre: `Économies ${libelle} ${brut !== null ? `${montantTexte(brut)}/an` : `: ${TEXTES.sansRaison}`}`,
       formule: moyen
         ? `= (prix moyen${mois !== null ? ` sur ${moisLibelle(mois)}` : ''} au jour où le résultat a été noté${jourUnique ? ` (le ${jourUnique})` : ' (le jour de chaque ligne)'} ${MOINS} prix obtenu) × quantité ramenée à un an.`
         : `= (dernier prix au moment de la décision ${MOINS} prix obtenu) × quantité ramenée à un an.`,

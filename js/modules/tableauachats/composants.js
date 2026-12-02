@@ -1,6 +1,6 @@
 // Module Achats « Tableau de bord 2 » : petits composants d'écran (cartes, chiffres, tableaux triables, graphiques ECharts, rangée de filtres). Aucun accès à la base ici.
 // Les textes sont toujours posés comme du texte (jamais comme du HTML). Les couleurs viennent des variables de css/tokens.css (thème clair ET sombre).
-import { h, icone, iconeInfo, remplir } from '../../os/ui.js';
+import { h, icone, iconeInfo, remplir, valeurManquante } from '../../os/ui.js';
 import { formater } from './formats.js';
 import { trier, triSuivant } from './tri.js';
 import { RACCOURCIS, aujourdhui, libellePlage } from './filtrage.js';
@@ -30,14 +30,19 @@ export function carte({ titre, aide = '', large = 'moitie', role = '' }, ...enfa
 export const vide = (filtre) => h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, filtre ? 'Aucun résultat avec ces filtres.' : 'Pas encore de données.');
 export const alerte = (texte) => h('p', { class: 'ta-alerte', role: 'status', style: { gridColumn: '1 / -1' } }, texte);
 
+/** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : les bulles d'une tuile sans chiffre ; une tuile n'a pas d'en-tête de colonne, le libellé « Variation » est écrit devant. */
+export const BULLES_TUILE = Object.freeze({
+  sansChiffre: 'Pas de chiffre sur cette période.',
+  sansVariation: 'Variation non calculable : pas de chiffre sur la période précédente.',
+});
 export function chiffre({ titre, valeur, format, sous, couleur = 'neutre', variation = null, aide, vide: estVide, large = 'tiers' }) {
   const v = variation && variation.pct !== null && Math.round(variation.pct * 10) !== 0 ? variation : null;
   const bonne = v ? (variation.mauvaiseHausse ? v.pct < 0 : v.pct > 0) : false;
   return carte({ titre, aide, large, role: 'chiffre' },
-    estVide || valeur === null || valeur === undefined ? h('p', { class: 'ta-chiffre ta-neutre' }, '—') : h('p', { class: `ta-chiffre ta-${couleur}` }, formater(valeur, format)),
+    estVide || valeur === null || valeur === undefined ? h('p', { class: 'ta-chiffre ta-neutre', dataset: { role: 'chiffre-manquant' } }, valeurManquante(BULLES_TUILE.sansChiffre, titre)) : h('p', { class: `ta-chiffre ta-${couleur}` }, formater(valeur, format)),
     sous ? h('p', { class: 'ta-sous' }, sous) : null,
     v ? h('p', { class: `ta-variation ${bonne ? 'ta-bon' : 'ta-mauvais'}` }, `${v.pct > 0 ? '▲ +' : '▼ '}${formater(Math.abs(v.pct), 'pourcent1')} ${v.texte}`) : null,
-    variation && variation.pct === null ? h('p', { class: 'ta-sous' }, 'Variation non calculable.') : null);
+    variation && variation.pct === null ? h('p', { class: 'ta-sous', dataset: { role: 'variation-manquante' } }, 'Variation : ', valeurManquante(BULLES_TUILE.sansVariation, `Variation, ${titre}`)) : null);
 }
 
 export function phrases({ titre, phrases: liste, aide }) {

@@ -187,7 +187,17 @@ test('B4-4 cas d’erreur : la lecture des négociations échoue, le cadre le di
   await expect(cadre(page).locator('[data-role="negociation-erreur"]')).toHaveCount(0);
 });
 
-test('B4-5 donnée manquante dite : calculs absents (« pas disponible pour l’instant »), prix moyen inconnu, jamais une ligne cachée ni un montant inventé', async ({ page }, info) => {
+// N3-B, 2e partie (règle du 02/12/2026) : une case sans valeur montre « – » suivi du ⓘ commun ; la bulle dit pourquoi (jamais de phrase ni de tiret seul dans la case).
+/** La zone contient `nombre` « – ⓘ » ; chacun montre « – » (seul texte visible) et sa bulle dit `bulle`. */
+async function attendreTiretInfo(zone, bulle, nombre = 1) {
+  const manques = zone.locator('[data-role="donnee-manquante"]');
+  await expect(manques).toHaveCount(nombre);
+  for (let i = 0; i < nombre; i += 1) {
+    await expect(manques.nth(i)).toHaveText('–', { useInnerText: true });
+    await expect(manques.nth(i).locator('button[data-role="info"] [role="tooltip"]')).toHaveText(bulle);
+  }
+}
+test('B4-5 donnée manquante : calculs absents, prix moyen inconnu : chaque case montre « – ⓘ » et sa bulle dit pourquoi ; jamais une ligne cachée, une phrase dans la case ni un montant inventé', async ({ page }, info) => {
   const d = jeu();
   d.negociations[1] = { ...d.negociations[1], prix_moyen_avant: null, surcout_an_moyen: null, en_jeu_an_moyen: null };
   d.totaux[0] = { ...d.totaux[0], surcout_a_negocier_an_moyen: null };
@@ -195,14 +205,37 @@ test('B4-5 donnée manquante dite : calculs absents (« pas disponible pour l’
   await ouvrirFiche(page, NOM_A);
   await expect(lignesCadre(page)).toHaveCount(2);
   const sable = lignesCadre(page).filter({ hasText: 'Sable 0/4' });
-  await expect(sable.locator('[data-role="moins-cher"]')).toContainText('pas disponible pour l’instant');
-  await expect(sable.locator('[data-role="prix-moyen"]')).toContainText('prix moyen inconnu');
-  await expect(sable.locator('[data-role="surcout-moyen"]')).not.toHaveText('');
-  await expect(sable.locator('[data-role="surcout-moyen"]')).not.toContainText('€');
+  // « Moins cher ailleurs » : le calcul n'a pas pu être lu, aux deux prix : UNE seule bulle pour cette cause (pas de « moyen : … » qui la répète).
+  await attendreTiretInfo(sable.locator('[data-role="moins-cher"]'), 'Pas disponible pour l’instant : le calcul n’a pas pu être lu.');
+  await attendreTiretInfo(sable.locator('[data-role="prix-moyen"]'), 'Prix moyen inconnu : pas assez d’achats sur la période pour le calculer.');
+  await attendreTiretInfo(sable.locator('[data-role="surcout-moyen"]'), /^Pas assez de données pour le calculer.*\.$/);
+  expect(await sable.locator('[data-role="surcout-moyen"]').innerText()).not.toContain('€');
+  expect(await sable.innerText()).not.toMatch(/pas disponible|inconnu|pas assez de données|voir tout/i); // plus de phrase dans une case, plus de « voir tout »
+  // Le résumé sous le titre (cas 2 : hors règle) garde sa phrase.
+  await expect(cadre(page).locator('[data-role="negociation-sans-montant"]')).toHaveText('1 article sans montant : pas assez de données pour le calculer');
+  await sable.locator('[data-role="prix-moyen"] button[data-role="info"]').hover();
   await expect(sable.locator('[data-role="surcout-dernier"]')).toContainText(/≈\s*400\s*€/);
   await expect(cadre(page).locator('[data-role="surcout-dernier-total"]')).toContainText(/≈\s*700\s*€/);
   await cadre(page).scrollIntoViewIfNeeded();
   await capturer(page, info, 'B4-5-donnee-manquante');
+});
+
+test('B4-5b total sans montant : « – ⓘ » (la bulle dit pourquoi) puis le ⓘ du calcul, qui reste ; le résumé « N articles sans montant : … » garde sa phrase', async ({ page }, info) => {
+  const d = jeu();
+  d.negociations = d.negociations.map((n) => ({ ...n, prix_moyen_avant: null, surcout_an_moyen: null, en_jeu_an_moyen: null }));
+  d.totaux[0] = { ...d.totaux[0], surcout_a_negocier_an_moyen: null };
+  await poserBase(page, d);
+  await ouvrirFiche(page, NOM_A);
+  await expect(lignesCadre(page)).toHaveCount(2);
+  const total = cadre(page).locator('[data-role="surcout-moyen-total"]');
+  await attendreTiretInfo(total, /^Pas assez de données pour le calculer.*\.$/);
+  await expect(total.locator('[data-role="voir-calcul-surcout-moyen-total"]')).toHaveCount(1); // le ⓘ du calcul ligne par ligne est gardé
+  expect((await total.innerText()).replace(/\s+/g, ' ')).not.toMatch(/pas assez de données|voir tout/i); // plus de phrase dans la case
+  await expect(cadre(page).locator('[data-role="surcout-dernier-total"]')).toContainText(/≈\s*700\s*€/); // l'autre total ne change pas
+  await expect(cadre(page).locator('[data-role="negociation-sans-montant"]')).toHaveText('2 articles sans montant : pas assez de données pour le calculer');
+  await cadre(page).scrollIntoViewIfNeeded();
+  await total.locator('[data-role="donnee-manquante"] button[data-role="info"]').hover();
+  await capturer(page, info, 'B4-5b-total-sans-montant');
 });
 
 test('B4-6 la liste et la fiche s’affichent d’abord : le cadre dit « Lecture des négociations… » puis se remplit sur place, une seule lecture par vue', async ({ page }, info) => {

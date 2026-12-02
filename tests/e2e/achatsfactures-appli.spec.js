@@ -354,7 +354,9 @@ test('2 tableau de bord : cas vide (aucune facture : chiffres à zéro, délai �
   const tableau = page.locator('[data-role="tableau-factures"]');
   await expect(tableau.locator('[data-etat="vide"]')).toContainText('Aucune facture pour l’instant');
   await expect(tableau.locator('[data-tuile="a-valider"] .af-chiffre')).toHaveText('0');
-  await expect(tableau.locator('[data-tuile="delai"] .af-chiffre')).toHaveText('—');
+  // B9 (règle du 02/12/2026) : la tuile sans valeur montre « – » suivi du ⓘ ; la bulle dit pourquoi.
+  await expect(tableau.locator('[data-tuile="delai"] .af-chiffre [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  await expect(tableau.locator('[data-tuile="delai"] .af-chiffre [role="tooltip"]')).toHaveText('Aucune facture validée ce mois : pas de délai à calculer.');
   await expect(tableau.locator('[data-bloc="top3"]')).toContainText('Aucune facture validée ce mois');
   await capturer(page, info, '2-tableau-cas-vide');
 });

@@ -325,6 +325,12 @@ export const texteSurcoutGroupe = (montant) => `Surcoût sur un an au même volu
  * leur texte (cas G1 à G5 du brief C12, section 6.6 ; textes proposés, à montrer à Jérôme avec les captures CS-25). `court` : le même cas dans une puce de la
  * boîte jaune (après « au dernier prix : »). `lecture` (décision prise seul) : pendant la lecture de la base, comme le « … » des chiffres des cartes.
  */
+/** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : les raisons qui disent que le surcoût du groupe MANQUE ; G1 (« se calculera après « Enregistrer » ») et G5 (« 0 € ») sont des informations. */
+export const RAISONS_MANQUE_GROUPE = Object.freeze(['G2', 'G3', 'G4']);
+/** Le libellé écrit devant le « – ⓘ » du surcoût du groupe (une ligne de bandeau n'a pas d'en-tête de colonne). */
+export const LIBELLE_SURCOUT_GROUPE = 'Surcoût sur un an : ';
+/** La lecture du surcoût a ÉCHOUÉ (ce n'est pas « pas assez de données ») : les mêmes mots que la carte de Prix et hausses. */
+export const BULLE_SURCOUT_GROUPE_NON_LU = 'Pas disponible pour l’instant : le calcul n’a pas pu être lu.';
 export const RAISONS_GROUPE = Object.freeze({
   G1: Object.freeze({ code: 'G1', texte: 'Surcoût sur un an : se calculera après « Enregistrer »', court: 'se calculera après « Enregistrer »' }),
   G2: Object.freeze({ code: 'G2', texte: 'Surcoût sur un an : pas assez de données pour le calculer (prix pas encore à jour)', court: 'pas assez de données pour le calculer (prix pas encore à jour)' }),

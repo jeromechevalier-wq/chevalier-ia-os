@@ -10,6 +10,7 @@
 // A64 (30/11/2026, décision du titulaire) : les factures de TEST (vue v_factures_test, migration 036) : étiquette [TEST] orange, menu « Marquer comme test » / « Ce n'est plus un test »,
 // filtre « Tests », 2e ligne des têtes de colonnes ; « + Facture » en mode test marque la nouvelle facture. Sans la vue (036 pas installée, Supabase) : ni menu ni filtre.
 import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { lien, naviguer, remplacerAdresse } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_FACTURES, ROUTE_LISTE, criteresDuFiltre, filtreEncorePose, nombreAExaminer } from './compteur-menu.js';
@@ -34,7 +35,7 @@ import {
   actionArchivage, archiverPuisRelire, annulerArchivage, colonneFiltree, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue,
   nomChantier, nomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, selonVue, texteCompteur, texteTete, texteTri, textesArchivage,
   totauxAvecTests, texteTeteTests, OPTIONS_FILTRE_TESTS, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS,
-  MESSAGE_ERREUR_PAR_DEFAUT,
+  MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE,
 } from './logique.js';
 
 export const TITRE = 'Factures';
@@ -287,7 +288,8 @@ export function rendreEcran(conteneur, { filtre = null } = {}) {
       onclick: surOuverture(f), onkeydown: surOuverture(f),
     },
     h('div', { class: 'carte-ligne' }, h('strong', { class: `carte-titre${nom ? '' : ' nom-inconnu'}` }, titre, essaiDe(f)), boutonMenu(f)),
-    h('span', { class: 'carte-sous' }, icone('file-text', { taille: 12 }), `N° ${f.numero ?? '—'}`, etiquetteAvoir(f), ` · ${dateFr(f.date_facture)}`),
+    // Règle du 02/12/2026 : sur une carte (pas d'en-tête de colonne), le libellé est devant : « N° – ⓘ », « date : – ⓘ ».
+    h('span', { class: 'carte-sous', dataset: { role: 'numero-date' } }, icone('file-text', { taille: 12 }), 'N° ', f.numero ?? ouManque('—', BULLES_FACTURE.nonLu, 'Numéro'), etiquetteAvoir(f), ' · ', f.date_facture ? dateFr(f.date_facture) : ['date : ', ouManque('—', BULLES_FACTURE.nonLu, 'Date')]),
     h('span', { class: 'carte-sous' }, nomChantier(f)),
     h('div', { class: 'carte-pied' },
       h('span', { class: 'carte-montant' }, `${eurosFacture(f.montant_ttc, f)} TTC`),
@@ -326,12 +328,12 @@ export function rendreEcran(conteneur, { filtre = null } = {}) {
       const nom = f.fournisseur?.trim() || SANS_FOURNISSEUR;
       return h('tr', { class: 'ligne-liste', tabIndex: 0, dataset: { facture: f.id }, 'aria-label': `Examiner la facture : ${nom}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
         h('td', {}, h('span', { class: `cellule-nom${f.fournisseur?.trim() ? '' : ' nom-inconnu'}` }, nom), essaiDe(f)),
-        h('td', { dataset: { libelle: 'N°' } }, f.numero ?? '—', etiquetteAvoir(f)),
-        h('td', { dataset: { libelle: 'Date' } }, dateFr(f.date_facture)),
+        h('td', { dataset: { libelle: 'N°', role: 'numero' } }, f.numero ?? ouManque('—', BULLES_FACTURE.nonLu, 'N°'), etiquetteAvoir(f)),
+        h('td', { dataset: { libelle: 'Date', role: 'date' } }, ouManque(dateFr(f.date_facture), BULLES_FACTURE.nonLu, 'Date')),
         h('td', { dataset: { libelle: 'Chantier' } }, f.chantiers?.nom ?? SANS_CHANTIER),
-        h('td', { class: 'montant', dataset: { libelle: 'Montant TTC' } }, eurosFacture(f.montant_ttc, f)),
+        h('td', { class: 'montant', dataset: { libelle: 'Montant TTC', role: 'montant' } }, ouManque(eurosFacture(f.montant_ttc, f), BULLES_FACTURE.nonLu, 'Montant TTC')),
         h('td', { dataset: { libelle: 'Statut' } }, h('span', { class: `badge ${CLASSE_STATUT[f.statut] ?? ''}` }, `${LIBELLE_STATUT[f.statut] ?? f.statut}${f.statut === 'acceptee' && f.acceptee_malgre_alerte ? ' malgré alerte' : ''}`)),
-        h('td', { dataset: { libelle: 'Décidée le/par' } }, f.date_decision ? [dateHeureFr(f.date_decision), f.decide_par ? h('span', { class: 'aide' }, ` par ${f.decide_par}`) : null] : '—'),
+        h('td', { dataset: { libelle: 'Décidée le/par' } }, f.date_decision ? [dateHeureFr(f.date_decision), f.decide_par ? h('span', { class: 'aide' }, ` par ${f.decide_par}`) : null] : '—'), // facture pas encore décidée : sans objet, pas un manque (décision du 02/12/2026) : l'affichage d'avant
         h('td', { class: 'col-pastille', dataset: { libelle: 'Contrôles' } }, pastilleDe(f)),
         h('td', { class: 'col-actions' }, boutonMenu(f)));
     });

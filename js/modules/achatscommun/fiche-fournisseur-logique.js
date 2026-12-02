@@ -134,7 +134,7 @@ export function adresseLueDeLAgence(id, factures) {
   return avec[0] ? avec[0].extraction.fournisseur.adresse.trim().replace(/\s*\n\s*/g, ', ') : null;
 }
 
-export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = null, faux = [], factures = null, emailsLus = false, saisis = [], essais = null }, maintenant = new Date()) {
+export function fournisseursDuVolet({ fournisseurs = [], agences = [], agencesLues = true, ibans = null, faux = [], factures = null, emailsLus = false, saisis = [], essais = null }, maintenant = new Date()) {
   return fournisseurs.map((fo) => {
     // A46 (29/11/2026) : une adresse appartient à une agence. `adresseLue` : l'adresse du fournisseur lue sur la facture la plus récente reliée à CETTE agence
     // (seules les factures dont l'analyse est lue la portent, c'est-à-dire celles à valider) ; null s'il n'y en a pas (la fiche n'écrit alors rien).
@@ -152,6 +152,7 @@ export function fournisseursDuVolet({ fournisseurs = [], agences = [], ibans = n
     return {
       id: fo.id, nom: fo.nom?.trim() || 'Fournisseur sans nom', siren: fo.siren ?? null, statut: fo.statut ?? null,
       agences: mesAgences,
+      agencesLues: agencesLues !== false, // faux seulement quand la lecture des agences a échoué (un appelant qui ne dit rien garde le comportement d'avant)
       confirmation,
       ibans: liste,
       montre,
