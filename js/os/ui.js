@@ -626,10 +626,17 @@ export function iconeInfo(texte, nom = '', { roleTexte = null, garderLignes = fa
 
 /**
  * Donnée manquante (règle de Jérôme du 02/12/2026, docs/consignes-ui.md) : la case montre « – » suivi du ⓘ commun (`iconeInfo`), dont la bulle dit POURQUOI la valeur manque
- * et, quand c'est possible, quoi faire. `nom` : le libellé de la case (colonne, ligne), lu à voix haute avec la raison. Une donnée manquante sans raison est interdite :
- * une raison vide lève une erreur (jamais un tiret seul). Le tiret est caché des lecteurs d'écran : la raison est déjà dans l'étiquette du bouton.
+ * et, quand c'est possible, quoi faire. `nom` : le libellé de la case (colonne, ligne), lu à voix haute avec la raison. Une donnée manquante sans raison est interdite
+ * (verrou : aucun appel du dépôt ne passe une raison vide en dur, tests/achatschantiers-logique.test.js). Si une raison vide arrive quand même (donnée inattendue), l'écran
+ * ne casse pas : repli sur la bulle « Raison non précisée. » et une erreur dans la console (jamais un tiret seul, jamais d'exception en production).
+ * Le tiret est caché des lecteurs d'écran : la raison est déjà dans l'étiquette du bouton.
  */
+export const RAISON_NON_PRECISEE = 'Raison non précisée.';
 export function valeurManquante(pourquoi, nom = '') {
-  if (!String(pourquoi ?? '').replace(/\s+/g, ' ').trim()) throw new Error('valeurManquante : une donnée manquante dit toujours pourquoi (raison vide).');
-  return h('span', { class: 'valeur-manquante', dataset: { role: 'donnee-manquante' } }, h('span', { 'aria-hidden': 'true' }, '–'), iconeInfo(pourquoi, nom));
+  let raison = String(pourquoi ?? '').replace(/\s+/g, ' ').trim();
+  if (!raison) {
+    console.error(`valeurManquante : une donnée manquante dit toujours pourquoi (raison vide${nom ? `, case « ${nom} »` : ''}).`);
+    raison = RAISON_NON_PRECISEE;
+  }
+  return h('span', { class: 'valeur-manquante', dataset: { role: 'donnee-manquante' } }, h('span', { 'aria-hidden': 'true' }, '–'), iconeInfo(raison, nom));
 }

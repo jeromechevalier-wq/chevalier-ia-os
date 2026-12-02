@@ -220,9 +220,9 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
       onclick: surOuverture(c), onkeydown: surOuverture(c),
     },
     h('div', { class: 'carte-ligne' }, h('strong', { class: 'carte-titre' }, titre), etoile(c), boutonMenu(c)),
-    // Règle du 02/12/2026, cas 1 tranché par Jérôme : sur une carte (pas d'en-tête de colonne), le libellé est écrit devant : « Code : – ⓘ », « Dates : – ⓘ », « Budget : – ⓘ ».
+    // Règle du 02/12/2026, cas 1 tranché par Jérôme : sur une carte (pas d'en-tête de colonne), le libellé est écrit devant : « Code : – ⓘ », « Dates : – ⓘ », « Budget : – ⓘ » ; une seule date manque : « Début : – ⓘ » ou « Fin : – ⓘ ».
     h('span', { class: 'carte-sous', dataset: { role: 'code-client' } }, c.code ?? ['Code : ', manque(BULLES_CHANTIER.code, 'Code')], c.client ? ` · ${c.client}` : null),
-    c.date_debut || c.date_fin_prevue ? h('span', { class: 'carte-sous', dataset: { role: 'dates' } }, dateOuManque(c.date_debut, 'Date de début'), ' → ', dateOuManque(c.date_fin_prevue, 'Date de fin prévue'), c.date_fin_reelle ? ` (réelle ${dateFr(c.date_fin_reelle)})` : null)
+    c.date_debut || c.date_fin_prevue ? h('span', { class: 'carte-sous', dataset: { role: 'dates' } }, c.date_debut ? dateFr(c.date_debut) : ['Début : ', manque(BULLES_CHANTIER.date, 'Date de début')], ' → ', c.date_fin_prevue ? dateFr(c.date_fin_prevue) : ['Fin : ', manque(BULLES_CHANTIER.date, 'Date de fin prévue')], c.date_fin_reelle ? ` (réelle ${dateFr(c.date_fin_reelle)})` : null)
       : h('span', { class: 'carte-sous', dataset: { role: 'dates-vides' } }, 'Dates : ', manque(BULLES_CHANTIER.dates, 'Dates')),
     h('div', { class: 'carte-pied' }, h('span', { class: 'carte-montant', dataset: { role: 'budget' } }, !c.budget_ht ? ['Budget : ', manque(BULLES_CHANTIER.budget, 'Budget')] : `${euros(c.budget_ht)} HT`),
       pct === null ? null : pct === TEXTE_PAS_DISPONIBLE ? h('span', { class: 'carte-sous', dataset: { role: 'part-raison' } }, 'Part du budget : ', manque(BULLES_CHANTIER.pasDisponible, 'Part du budget'))

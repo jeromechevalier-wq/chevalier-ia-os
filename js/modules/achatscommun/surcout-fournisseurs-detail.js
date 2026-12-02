@@ -150,17 +150,24 @@ export const texteLegende = (l) => `${l.nom} : ${l.membres.map((m) => `${m.lettr
 
 // ------------------------------------------------------------------ « Exporter le détail (Excel) »
 export const ENTETES_DETAIL_FOURNISSEUR = Object.freeze(['Mois', 'Article', 'Lettre', 'Quantité', 'Unité', 'Écart au dernier prix (€)', 'Payé en trop au dernier prix (€)',
-  'Écart au prix moyen (€)', 'Payé en trop au prix moyen (€)', 'Moins cher au dernier prix (fournisseur)', 'Moins cher au prix moyen (fournisseur)']);
+  'Écart au prix moyen (€)', 'Payé en trop au prix moyen (€)', 'Moins cher au dernier prix (fournisseur)', 'Moins cher au prix moyen (fournisseur)', 'Remarque']);
+/** Cas 3 tranché par Jérôme (02/12/2026) : dans un fichier, pas de texte dans une colonne de chiffres ; la raison d'un montant absent va dans « Remarque », en toutes lettres. */
+export const TEXTE_MONTANT_NON_LU = 'pas disponible pour l’instant';
+const remarque = (dernier, moyen) => [dernier ? `Au dernier prix : ${dernier}` : '', moyen ? `Au prix moyen : ${moyen}` : ''].filter(Boolean).join(' ; ');
 const sansAccents = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '');
 /** « surcout-fournisseur-bleu-2026-12-01.csv » : le nom du fournisseur en minuscules, sans accents, et la date. */
 export const nomFichierDetail = (fournisseur, jour) => `surcout-${sansAccents(fournisseur).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'fournisseur'}-${jour}.csv`;
 const decimalesEcart = (v) => (Math.abs(v * 100 - Math.round(v * 100)) < 1e-6 ? 2 : 4);
 const cellEcart = (v) => (v === null || v === undefined ? '' : { nombre: v, decimales: decimalesEcart(v) });
-const cellMontant = (v, raison) => (v === null || v === undefined ? raison?.texte ?? '' : v);
+const absent = (v) => v === null || v === undefined;
+/** « 0 € (le moins cher) », « 0 € (au prix du moins cher) » : une valeur CONNUE, zéro ; elle s'écrit 0 dans la colonne de chiffres (la remarque garde ses mots). */
+const estZeroConnu = (texte) => /^0\s€/.test(String(texte ?? ''));
+const cellMontant = (v, raison = '') => (absent(v) ? (estZeroConnu(raison) ? 0 : '') : v);
+const raisonDe = (v, raison) => (absent(v) ? raison?.texte ?? TEXTE_MONTANT_NON_LU : '');
 
 /**
  * Le fichier du détail (même contenu que l'ⓘ, sans rien de plus que ce qu'il montre) : { nom, entetes, lignes } à passer à construireCsv (csv.js). Une ligne par mois × article
- * (« 2026-06 ; Bloc béton 20 ; B ; 60 ; u ; 10,00 ; 600,00 ; 6,00 ; 360,00 ; Fournisseur Vert ; Fournisseur Vert »), puis « Total sur 9 mois », une ligne par article
+ * (« 2026-06 ; Bloc béton 20 ; B ; 60 ; u ; 10,00 ; 600,00 ; 6,00 ; 360,00 ; Fournisseur Vert ; Fournisseur Vert ; (remarque) »), puis « Total sur 9 mois », une ligne par article
  * « Sur un an » (son montant exact sur un an, celui de la bulle de sa carte dans Prix et hausses) et « Sur un an » pour le fournisseur (le chiffre de la colonne).
  * `e` : le résultat de etapesSurcoutFournisseur ; `lettres` : Map identifiant → lettre ; `calculs` : lignes de v_hausses_calcul_surcout (pour le nom du moins cher).
  */
@@ -169,15 +176,19 @@ export function fichierDetailFournisseur({ fournisseur, e, lettres = new Map(), 
   const moinsCher = (id) => [cs.get(String(id))?.fournisseurMoinsCher ?? '', cs.get(String(id))?.fournisseurMoinsCherMoyen ?? ''];
   const lettreDe = (id) => lettres.get(String(id)) ?? '';
   const mois = e.totaux.mois;
-  // Une cellule sans montant dit pourquoi (comme l'écran) : la raison de l'article, sinon « — » (le même signe que le tableau de l'ⓘ).
+  // Un montant qui MANQUE laisse sa colonne de chiffres VIDE (un zéro connu, « 0 € (le moins cher) », y écrit 0) ; la dernière colonne, « Remarque », dit pourquoi (la raison de l'article ou du total, les mêmes mots que l'écran).
   const raisonsDe = new Map(e.parArticle.map((p) => [String(p.id), p]));
-  const vide = (v, id, cle) => (v === null || v === undefined ? raisonsDe.get(String(id))?.[cle] ?? '—' : v);
+  const raisonLigne = (v, id, cle) => (absent(v) ? raisonsDe.get(String(id))?.[cle] ?? TEXTE_MONTANT_NON_LU : '');
+  const total = (libelle, champ) => [libelle, '', '', '', '', '', cellMontant(e.totaux.dernier[champ], e.totaux.dernier.raison?.texte), '', cellMontant(e.totaux.moyen[champ], e.totaux.moyen.raison?.texte), '', '',
+    remarque(raisonDe(e.totaux.dernier[champ], e.totaux.dernier.raison), raisonDe(e.totaux.moyen[champ], e.totaux.moyen.raison))];
   const lignes = [
     ...e.lignesMois.map((l) => [l.mois, l.article, lettreDe(l.id), l.quantite === null ? '' : { nombre: l.quantite, decimales: 3 }, l.unite ?? '',
-      cellEcart(l.ecart), vide(l.surcout, l.id, 'raisonDernier'), cellEcart(l.ecartMoyen), vide(l.surcoutMoyen, l.id, 'raisonMoyen'), ...moinsCher(l.id)]),
-    [`Total sur ${mois !== null ? moisExacts(mois) : '?'} mois`, '', '', '', '', '', cellMontant(e.totaux.dernier.periode, e.totaux.dernier.raison), '', cellMontant(e.totaux.moyen.periode, e.totaux.moyen.raison), '', ''],
-    ...e.parArticle.map((p) => ['Sur un an', p.article, lettreDe(p.id), '', '', '', p.dernier ?? p.raisonDernier ?? '—', '', p.moyen ?? p.raisonMoyen ?? '—', ...moinsCher(p.id)]),
-    ['Sur un an (fournisseur)', '', '', '', '', '', cellMontant(e.totaux.dernier.an, e.totaux.dernier.raison), '', cellMontant(e.totaux.moyen.an, e.totaux.moyen.raison), '', ''],
+      cellEcart(l.ecart), cellMontant(l.surcout, raisonLigne(l.surcout, l.id, 'raisonDernier')), cellEcart(l.ecartMoyen), cellMontant(l.surcoutMoyen, raisonLigne(l.surcoutMoyen, l.id, 'raisonMoyen')), ...moinsCher(l.id),
+      remarque(raisonLigne(l.surcout, l.id, 'raisonDernier'), raisonLigne(l.surcoutMoyen, l.id, 'raisonMoyen'))]),
+    total(`Total sur ${mois !== null ? moisExacts(mois) : '?'} mois`, 'periode'),
+    ...e.parArticle.map((p) => ['Sur un an', p.article, lettreDe(p.id), '', '', '', cellMontant(p.dernier, p.raisonDernier), '', cellMontant(p.moyen, p.raisonMoyen), ...moinsCher(p.id),
+      remarque(absent(p.dernier) ? p.raisonDernier ?? TEXTE_MONTANT_NON_LU : '', absent(p.moyen) ? p.raisonMoyen ?? TEXTE_MONTANT_NON_LU : '')]),
+    total('Sur un an (fournisseur)', 'an'),
   ];
   return { nom: nomFichierDetail(fournisseur, jour), entetes: [...ENTETES_DETAIL_FOURNISSEUR], lignes };
 }

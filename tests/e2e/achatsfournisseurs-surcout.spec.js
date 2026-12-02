@@ -20,6 +20,18 @@ const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemi
 const CONNEXION = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: { actions: https('hook.exemple.test', '/actions') } });
 const ROUTE = 'achatsfournisseurs/liste';
 const TEXTE_F2 = 'pas de comparaison (aucun article comparé à un autre fournisseur)';
+// N3-B (règle de Jérôme du 02/12/2026) : un montant qui MANQUE (F2, F3, F4) s'écrit « – » suivi du ⓘ commun, la raison dans la bulle ; une valeur connue (F1, F5) reste écrite.
+const BULLE_F2 = 'Pas de comparaison (aucun article comparé à un autre fournisseur).';
+const BULLE_F3 = 'Aucun achat sur 12 mois.';
+const BULLE_F4 = 'Pas disponible pour l’instant : le calcul du surcoût n’a pas pu être lu.';
+async function attendreManque(zone, bulle, nombre = 1) {
+  const manques = zone.locator('[data-role="donnee-manquante"]');
+  await expect(manques).toHaveCount(nombre);
+  for (let i = 0; i < nombre; i += 1) {
+    await expect(manques.nth(i)).toHaveText('–', { useInnerText: true });
+    await expect(manques.nth(i).locator('button[data-role="info"] [role="tooltip"]')).toHaveText(bulle);
+  }
+}
 
 const fourn = (id, nom, siren, iban) => ({ fournisseur_id: id, siren, nom, iban, nb_factures: 2, derniere_facture_le: '2026-11-20T09:00:00Z', a_une_facture_acceptee: true, vu_seulement_sur_refusee: false,
   facture_a_confirmer: null, revoque_le: null, motif_revocation: null, confirme_pour_autre_siren: false, vu_chez_autre_siren: false });
@@ -148,7 +160,7 @@ test('S33-1 la liste s’affiche d’abord, la colonne dit « … » pendant la 
   await capturer(page, info, '1-liste-montants-arrives');
 });
 
-test('S33-2 deux montants par fournisseur ; chaque cas sans montant dit pourquoi en mots exacts (F1, F2, F3, F5), jamais une cellule vide', async ({ page }, info) => {
+test('S33-2 B3 deux montants par fournisseur ; une valeur connue reste écrite (F1, F5), un montant qui manque est « – ⓘ » et sa bulle dit pourquoi (F2, F3), jamais une cellule vide', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   const aciers = celluleDe(page, 'f-aciers');
@@ -156,8 +168,14 @@ test('S33-2 deux montants par fournisseur ; chaque cas sans montant dit pourquoi
   await expect(aciers.locator('[data-role="surcout-moyen"]')).toHaveText('≈ 620 €');
   await expect(celluleDe(page, 'f-beton').locator('[data-role="surcout-dernier"]')).toHaveText('≈ 120 €');
   await expect(celluleDe(page, 'f-negoce')).toHaveText('0 € (le moins cher)'); // F1 : il a des concurrents, il est le moins cher
-  await expect(celluleDe(page, 'f-quinc')).toHaveText('aucun achat sur 12 mois'); // F3 : absent de la vue
-  await expect(celluleDe(page, 'f-chaux')).toHaveText(TEXTE_F2); // F2 : aucun article comparé à un autre fournisseur (jamais « 0 € (le moins cher) »)
+  await attendreManque(celluleDe(page, 'f-quinc'), BULLE_F3); // F3 : absent de la vue
+  await attendreManque(celluleDe(page, 'f-chaux'), BULLE_F2); // F2 : aucun article comparé à un autre fournisseur (jamais « 0 € (le moins cher) »)
+  for (const cle of ['f-quinc', 'f-chaux']) expect(await celluleDe(page, cle).innerText()).not.toMatch(/aucun achat|pas de comparaison/i); // plus de phrase dans la case
+  for (const cle of ['f-negoce', 'f-peinture', 'f-aciers']) await expect(celluleDe(page, cle).locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  // Le ⓘ ouvre sa bulle, jamais la fiche du fournisseur.
+  await celluleDe(page, 'f-chaux').locator('button[data-role="info"]').click();
+  await expect(celluleDe(page, 'f-chaux').locator('[role="tooltip"]')).toBeVisible();
+  await expect(page.locator('[data-role="fiche-titre"]')).toHaveCount(0);
   await expect(celluleDe(page, 'f-peinture')).toHaveText('moins de 1 €'); // F5 : un écart réel qui fait moins de 1 € sur un an
   for (const cle of ['f-aciers', 'f-beton', 'f-negoce', 'f-quinc', 'f-chaux', 'f-peinture']) await expect(celluleDe(page, cle)).not.toHaveText('');
   await capturer(page, info, '2-deux-montants-et-raisons');
@@ -188,11 +206,12 @@ test('S33-3 la colonne se trie (du plus gros surcoût au plus petit, sans montan
   await capturer(page, info, '3-filtre-surcout');
 });
 
-test('S33-4 cas d’erreur : vue absente, la liste reste entière et chaque cellule dit « pas disponible pour l’instant »', async ({ page }, info) => {
+test('S33-4 B3 cas d’erreur : vue absente, la liste reste entière et chaque cellule montre « – ⓘ » (bulle : « Pas disponible pour l’instant… »)', async ({ page }, info) => {
   await poserBase(page, jeu(), 'absente');
   await ouvrir(page);
   await expect(page.locator('tr.ligne-liste')).toHaveCount(6);
-  for (const cle of ['f-aciers', 'f-beton', 'f-negoce', 'f-quinc', 'f-chaux', 'f-peinture']) await expect(celluleDe(page, cle)).toHaveText('pas disponible pour l’instant');
+  for (const cle of ['f-aciers', 'f-beton', 'f-negoce', 'f-quinc', 'f-chaux', 'f-peinture']) await attendreManque(celluleDe(page, cle), BULLE_F4);
+  await celluleDe(page, 'f-aciers').locator('button[data-role="info"]').hover();
   await capturer(page, info, '4-vue-absente');
 });
 
@@ -265,16 +284,18 @@ test('S33-7 « Exporter » est grisé pendant la lecture du surcoût (un seul fi
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
 });
 
-test('S33-8 une colonne entière en F2 : le texte passe à la ligne, la page ne défile pas horizontalement', async ({ page }, info) => {
+test('S33-8 B3 une colonne entière en F2 : chaque cellule est « – ⓘ » sur une seule ligne (plus de phrase longue dans la colonne), la page ne défile pas horizontalement', async ({ page }, info) => {
   const tous = jeu();
   tous.surcouts = tous.surcouts.map((l) => ({ ...l, nb_articles_compares: 0, nb_plus_chers: 0, nb_plus_chers_moyen: 0, surcout_periode: null, surcout_an: null, surcout_periode_moyen: null, surcout_an_moyen: null }));
   await poserBase(page, tous);
   await ouvrir(page);
-  await expect(celluleDe(page, 'f-aciers')).toHaveText(TEXTE_F2);
+  await attendreManque(celluleDe(page, 'f-aciers'), BULLE_F2);
   expect(await sansDefilementHorizontal(page)).toBe(true);
-  // Le texte long est bien rendu sur plusieurs lignes dans la cellule (pas un trait de 60 caractères qui élargit le tableau).
+  // Avant N3-B, la phrase longue passait sur plusieurs lignes ; maintenant la case ne porte que « – ⓘ » : une seule ligne, la phrase est dans la bulle.
   const lignes = await celluleDe(page, 'f-aciers').locator('[data-role="surcout-raison"]').evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)));
-  expect(lignes).toBeGreaterThan(1);
+  expect(lignes).toBe(1);
+  expect(TEXTE_F2.length).toBeGreaterThan(40); // les mots de la base ne changent pas (ils sont dans la bulle, en phrase)
+  expect(BULLE_F2.toLowerCase()).toBe(`${TEXTE_F2}.`);
   await capturer(page, info, '8-colonne-entiere-en-F2');
 });
 
@@ -326,7 +347,7 @@ test('S33-11 un filtre sur le surcoût posé avant la fin de la lecture, ou apr�
 test('S33-11b après un échec de lecture, le même filtre dit « pas disponible pour l’instant »', async ({ page }) => {
   await poserBase(page, jeu(), 'absente');
   await ouvrir(page);
-  await expect(celluleDe(page, 'f-aciers')).toHaveText('pas disponible pour l’instant');
+  await attendreManque(celluleDe(page, 'f-aciers'), BULLE_F4);
   await page.locator('[data-action="filtrer-colonne"][data-colonne="surcout"]').click();
   await page.getByRole('dialog').locator('[data-groupe="surcout"] input').first().fill('500');
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();

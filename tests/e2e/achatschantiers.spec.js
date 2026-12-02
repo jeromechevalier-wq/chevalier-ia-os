@@ -608,6 +608,9 @@ const MANQUES = { chantiers: [...CHANTIERS, C5_ZERO, C6_SANS_LIGNE], chiffres: [
 const BULLES = {
   budget: 'Budget non renseigné : saisis-le dans la fiche du chantier.',
   calcul: 'Non calculable sans budget : saisis le budget dans la fiche du chantier.',
+  // Reste f de la PR 909 : dans la FENÊTRE du chantier (on est déjà dans la fiche), la bulle montre le champ, sous le bloc des chiffres.
+  budgetFenetre: 'Budget non renseigné : saisis-le dans le champ ci-dessous.',
+  calculFenetre: 'Non calculable sans budget : saisis le budget dans le champ ci-dessous.',
   pasDispo: 'Pas disponible pour l’instant : les chiffres de ce chantier n’ont pas pu être lus. Réessaie plus tard.',
   date: 'Date non renseignée : saisis-la dans la fiche du chantier.',
   dates: 'Dates non renseignées : saisis-les dans la fiche du chantier.',
@@ -656,6 +659,24 @@ test('M1 le composant « – ⓘ » : un tiret puis le ⓘ commun ; la bulle s�
   await bouton.hover();
   await expect(bulle).toBeVisible();
   await capturer(page, info, 'M1-bulle-ouverte-autre-theme');
+});
+
+// Reste a de la relecture de la PR 909 : une raison vide ne casse plus l'écran en production ; repli sur « Raison non précisée. » et une erreur dans la console.
+test('R-a valeurManquante avec une raison vide : pas d’exception, « – » suivi du ⓘ dont la bulle dit « Raison non précisée. », et une erreur dans la console', async ({ page }) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'valeurManquante écrit exprès une erreur quand la raison est vide' });
+  await ouvrir(page);
+  const erreurs = [];
+  page.on('console', (m) => { if (m.type() === 'error') erreurs.push(m.text()); });
+  const rendus = await page.evaluate(async () => {
+    const { valeurManquante } = await import(new URL('js/os/ui.js', document.baseURI).href);
+    return ['', '   ', null, undefined].map((vide) => {
+      const e = valeurManquante(vide, 'Budget');
+      return { role: e.dataset.role, tiret: e.querySelector('span[aria-hidden="true"]').textContent, bulle: e.querySelector('button[data-role="info"] [role="tooltip"]')?.textContent ?? null, etiquette: e.querySelector('button[data-role="info"]')?.getAttribute('aria-label') ?? null };
+    });
+  });
+  expect(rendus).toHaveLength(4);
+  for (const r of rendus) expect(r).toEqual({ role: 'donnee-manquante', tiret: '–', bulle: 'Raison non précisée.', etiquette: 'Explication : Budget : Raison non précisée.' });
+  await expect.poll(() => erreurs.filter((t) => /valeurManquante : une donnée manquante dit toujours pourquoi \(raison vide, case « Budget »\)/.test(t)).length).toBe(4);
 });
 
 test('M4 Liste, chantier sans budget : « Budget HT » et « Part du budget » montrent « – » et un ⓘ, la bulle dit la raison, la ligne reste, aucune phrase dans la case', async ({ page }, info) => {
@@ -718,9 +739,11 @@ test('M6 Q65-2a fenêtre d’un chantier sans budget : « Budget HT », « Reste
   const chiffres = page.locator('[data-role="chantier-chiffres"]');
   await expect(chiffres).toHaveAttribute('data-etat', 'ok');
   await expect(chiffres.locator('[data-chiffre]')).toHaveCount(5);
-  await attendreManque(chiffres.locator('[data-chiffre="budget"] dd'), BULLES.budget);
-  await attendreManque(chiffres.locator('[data-chiffre="reste"] dd'), BULLES.calcul);
-  await attendreManque(chiffres.locator('[data-chiffre="pct"] dd'), BULLES.calcul);
+  await attendreManque(chiffres.locator('[data-chiffre="budget"] dd'), BULLES.budgetFenetre);
+  await attendreManque(chiffres.locator('[data-chiffre="reste"] dd'), BULLES.calculFenetre);
+  await attendreManque(chiffres.locator('[data-chiffre="pct"] dd'), BULLES.calculFenetre);
+  expect(await chiffres.evaluate((e) => e.textContent)).not.toContain('fiche du chantier'); // R-f : la fenêtre ne renvoie pas vers elle-même
+  await expect(page.locator('[data-role="formulaire-chantier"]').getByLabel('Budget HT (€)')).toBeVisible(); // le champ est bien sous le bloc
   await expect(chiffres.locator('[data-chiffre="accepte"] dd')).toContainText('0,00'); // une vraie valeur reste une valeur
   await expect(chiffres.locator('[data-role="donnee-manquante"]')).toHaveCount(3);
   await expect(chiffres.locator('[data-role="niveau-budget"]')).toHaveCount(0); // l'absence de budget n'est dite qu'une fois (pas de phrase de niveau qui la répète)
@@ -759,9 +782,10 @@ test('M7 Q65-2b cartes du Kanban : « Libellé : – ⓘ » (Budget, Dates, Code
   expect(await visible(carte(page, 'c2').locator('[data-role="code-client"]'))).toBe('CH-0002 · Martin');
   await expect(carte(page, 'c2').locator('[data-valeur="part-budget"]')).toHaveCount(0); // budget non renseigné : jamais « 0 % »
   await expect(carte(page, 'c5').locator('[data-valeur="part-budget"]')).toHaveText('0 % du budget');
-  expect(await visible(carte(page, 'c5').locator('[data-role="dates"]'))).toBe('01/10/2026 → –');
+  expect(await visible(carte(page, 'c5').locator('[data-role="dates"]'))).toBe('01/10/2026 → Fin : –'); // R-g : une seule date manque, le libellé est écrit devant
   await attendreManque(carte(page, 'c5').locator('[data-role="dates"]'), BULLES.date);
-  expect(await visible(carte(page, 'c6').locator('[data-role="dates"]'))).toBe('– → 31/01/2027');
+  expect(await visible(carte(page, 'c6').locator('[data-role="dates"]'))).toBe('Début : – → 31/01/2027');
+  await attendreManque(carte(page, 'c6').locator('[data-role="dates"]'), BULLES.date);
   expect(await visible(carte(page, 'c6').locator('[data-role="part-raison"]'))).toBe('Part du budget : –');
   await attendreManque(carte(page, 'c6').locator('[data-role="part-raison"]'), BULLES.pasDispo);
   expect(await visible(carte(page, 'c6').locator('[data-role="code-client"]'))).toBe('Code : –');

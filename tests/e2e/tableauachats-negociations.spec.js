@@ -130,7 +130,12 @@ const jjmm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 // N3-A (règle de Jérôme du 02/12/2026) : une case sans valeur montre « – » suivi du ⓘ commun ; la bulle dit pourquoi (jamais de phrase dans la case).
 const BULLES = {
   nonRapproche: 'Pas assez de données pour le calculer (article pas rapproché d’un article de référence : rien à comparer).',
-  pasEncore: 'Pas encore de résultat : note-le avec le bouton « Noter le résultat ».',
+  // Reste c de la PR 909 : la bulle cite le VRAI nom du bouton de la ligne ; aucun bouton cité quand la ligne n'en a pas.
+  pasEncore: 'Pas encore de résultat : note-le avec le bouton « Noter le résultat de la négociation ».',
+  pasEncoreContestation: 'Pas encore de résultat : note-le avec le bouton « Noter le résultat de la contestation ».',
+  pasEncoreSansBouton: 'Pas encore de résultat : aucun prix obtenu n’est noté pour l’instant.',
+  sansResultat: 'Terminée sans résultat : aucun prix obtenu n’a été noté.',
+  zero: 'Le prix obtenu n’est pas plus bas que le prix moyen d’avant.',
   contestation: 'Contestation : pas sur un an.',
   prixMoyen: 'Prix moyen inconnu : pas assez d’achats sur la période pour le calculer.',
   dernierPrix: 'Dernier prix inconnu : aucun achat de cet article n’a été retrouvé.',
@@ -290,7 +295,11 @@ test('N3 les lignes fermées se voient en cochant leurs états : une refusée ga
   await expect(lignes(page)).toHaveCount(2);
   await expect(ligne(page, 'dn-enduit').locator('[data-role="en-jeu"]')).toContainText('surcoût');
   await expect(ligne(page, 'dn-enduit').locator('[data-role="en-jeu"] .neg-jeu-surcout')).toBeVisible();
-  await attendreManque(ligne(page, 'dn-gravillon').locator('[data-role="en-jeu"]'), /^Plus comptées depuis le \d{2}\/\d{2}\.$/); // terminée : « – ⓘ », la bulle dit depuis quand
+  // Reste b de la PR 909 : « plus comptées depuis le JJ/MM » est une information (comme « refusée : le prix reste… ») : elle reste ÉCRITE dans les deux cases « En jeu », sans « – ⓘ ».
+  for (const role of ['en-jeu', 'en-jeu-moyen']) {
+    expect(await texteVisible(ligne(page, 'dn-gravillon').locator(`[data-role="${role}"]`))).toMatch(/^plus comptées depuis le \d{2}\/\d{2}$/);
+    await expect(ligne(page, 'dn-gravillon').locator(`[data-role="${role}"] [data-role="donnee-manquante"]`)).toHaveCount(0);
+  }
   // Cas 4 tranché par Jérôme : « refusée : le prix reste 105,00 € » est une information, elle reste écrite dans la case (pas de « – ⓘ »).
   expect(await texteVisible(ligne(page, 'dn-enduit').locator('[data-role="prix-obtenu"]'))).toBe('refusée : le prix reste 105,00 €');
   await expect(ligne(page, 'dn-enduit').locator('[data-role="prix-obtenu"] [data-role="donnee-manquante"]')).toHaveCount(0);
@@ -397,6 +406,41 @@ test('M9 négociation non rapprochée : les deux cases « En jeu » en « – �
   await ecran(page).getByLabel('Rechercher un article').fill('pas assez de données');
   await expect(lignes(page)).toHaveCount(0);
   expect(await sansDefilementHorizontal(page)).toBe(true);
+});
+
+test('R-cde restes de la PR 909 : « Terminée sans résultat » dit le même texte complet dans ses trois cases ; « 0 € » reste écrit avec un ⓘ ; sans bouton, la bulle n’en cite pas', async ({ page }, info) => {
+  const jeu = [
+    ...jeuNegociations(),
+    ligneNeg({ decision_id: 'dn-sans-resultat', article_fournisseur_id: 'art-sr', designation: 'Parpaing creux', etat: 'terminee', terminee_sans_resultat: true, fin_le: jour(-2), en_jeu_an: null, en_jeu_an_moyen: null, genre_en_jeu: null }),
+    ligneNeg({ decision_id: 'dn-zero', article_fournisseur_id: 'art-zero', designation: 'Treillis soudé', etat: 'negociee', resultat: 'obtenu', prix_obtenu: 95, prix_moyen_avant: 94, saisi_le: `${jour(-1)}T10:00:00Z`, en_jeu_an: 1200, en_jeu_an_moyen: 0, genre_en_jeu: 'economies' }),
+    ligneNeg({ decision_id: 'dn-sans-prix', article_fournisseur_id: 'art-sp', designation: 'Chaux hydraulique', etat: 'negociee', resultat: 'obtenu', prix_obtenu: null, saisi_le: `${jour(-1)}T10:00:00Z`, genre_en_jeu: 'economies' }),
+  ];
+  await poserBase(page, { negociations: jeu });
+  await ouvrirEcran(page);
+  // R-e : « 0 € » est une valeur connue : écrite, puis le ⓘ (pas de « – ») ; la parenthèse d'avant est dans la bulle.
+  const zero = ligne(page, 'dn-zero').locator('td[data-role="en-jeu-moyen"]');
+  expect(await texteVisible(zero)).toBe('0 €');
+  await expect(zero.locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await expect(zero.locator('button[data-role="info"] [role="tooltip"]')).toHaveText(BULLES.zero);
+  await expect(ligne(page, 'dn-zero').locator('td[data-role="en-jeu"] .neg-jeu-economies')).toBeVisible(); // au dernier prix : le montant
+  // R-c : une ligne « Négociée » sans prix lu n'a pas de bouton « Noter… » : la bulle n'en cite aucun.
+  await expect(ligne(page, 'dn-sans-prix').locator('[data-action="noter-resultat"]')).toHaveCount(0);
+  await attendreManque(ligne(page, 'dn-sans-prix').locator('td[data-role="prix-obtenu"]'), BULLES.pasEncoreSansBouton);
+  // … et une ligne « À négocier » cite le nom exact de son bouton.
+  await expect(ligne(page, 'dn-sable').locator('[data-action="noter-resultat"]')).toHaveText('Noter le résultat de la négociation');
+  await attendreManque(ligne(page, 'dn-sable').locator('td[data-role="prix-obtenu"]'), BULLES.pasEncore);
+  await zero.locator('button[data-role="info"]').hover();
+  await capturer(page, info, 'R-e-zero-euro-avec-info');
+  // R-d : toutes les lignes (les fermées aussi), puis la ligne terminée sans résultat.
+  await ecran(page).locator('[data-action="filtres"]').click();
+  const fenetre = page.locator('.dialogue-filtres');
+  await fenetre.locator('[data-groupe="etat"] .liste-a-cases-bouton').click();
+  await fenetre.locator('input[data-cle="etats"][data-valeur="terminee"]').check();
+  await page.getByRole('button', { name: 'Appliquer' }).click();
+  const sr = ligne(page, 'dn-sans-resultat');
+  for (const role of ['prix-obtenu', 'en-jeu', 'en-jeu-moyen']) await attendreManque(sr.locator(`td[data-role="${role}"]`), BULLES.sansResultat);
+  await sr.locator('td[data-role="en-jeu"] button[data-role="info"]').hover();
+  await capturer(page, info, 'R-d-terminee-sans-resultat');
 });
 
 test('M10 « prix moyen inconnu », « dernier prix inconnu », « date inconnue » : chaque case montre « – ⓘ » avec sa bulle, la ligne reste', async ({ page }, info) => {
@@ -673,7 +717,8 @@ test('M8 ligne de contestation : « En jeu au dernier prix », « En jeu au prix
   const l = ligneCont(page, 'c-ciment');
   await attendreManque(l.locator('td[data-role="en-jeu"]'), BULLES.contestation);
   await attendreManque(l.locator('td[data-role="en-jeu-moyen"]'), BULLES.contestation);
-  await attendreManque(l.locator('td[data-role="prix-obtenu"]'), BULLES.pasEncore);
+  await attendreManque(l.locator('td[data-role="prix-obtenu"]'), BULLES.pasEncoreContestation);
+  await expect(l.locator('[data-action="noter-resultat-contestation"]')).toHaveText('Noter le résultat de la contestation'); // le bouton que la bulle cite existe, sous ce nom
   await expect(l.locator('[data-role="donnee-manquante"]')).toHaveCount(3);
   expect(await propre(l)).not.toMatch(/pas sur un an|pas encore de résultat/i);
   await expect(l.locator('[data-action="noter-resultat-contestation"]')).toBeVisible(); // la ligne reste entière
