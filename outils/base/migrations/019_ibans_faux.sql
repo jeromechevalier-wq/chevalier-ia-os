@@ -206,10 +206,12 @@ begin
   return v_id;
 end $$;
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- ------------------------------------------------------------------ 5. Registre et listes (comme 015 et 016 : PAS de poser_listes_fermees())
 insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication) values
   ('ibans_faux', 'source', null, null, false, 'Les IBAN déclarés faux par une personne (avec la raison). Ajout seul.')
-on conflict (nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
+on conflict (espace_id, nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
   a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication;
 
 select public.poser_listes_socle('ibans_faux');
@@ -247,7 +249,7 @@ create or replace function pg_temp.cas_019(p_objet text, p_champ text, p_categor
 language sql as $$
   insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
   values (p_objet, p_champ, p_categorie, p_modifiable, case when p_modifiable = 'oui' then null else p_phrase end, true)
-  on conflict (objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
+  on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
     ecrit_a_la_main = true;
 $$;
 
@@ -262,4 +264,5 @@ select pg_temp.cas_019('fournisseurs', 'siren', 'saisi', 'tant_que_vide', public
 select pg_temp.cas_019('ibans_faux', c, case when c = 'iban' then 'comptable' else 'saisi' end, 'non', public.phrase_mode_emploi('ajout_seul'))
   from unnest(array['fournisseur_id', 'siren', 'iban', 'facture_id', 'reponse', 'declare_par', 'declare_le', 'archive_le']) c;
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

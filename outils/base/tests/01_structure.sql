@@ -1,18 +1,19 @@
 -- 01 : la structure respecte les règles de Jérôme, pour TOUTES les tables (pas seulement celles qu'on pense à tester).
+\ir aides.inc
 do $$
 declare r record; v_liste text;
 begin
   -- Règle 2 : chaque table est au registre, et le registre ne cite que des tables qui existent.
   select string_agg(c.relname, ', ') into v_liste from pg_class c
    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
-     and not exists (select 1 from public.registre_tables t where t.nom_table = c.relname);
+     and not exists (select 1 from pg_temp.registre() t where t.nom_table = c.relname);
   if v_liste is not null then raise exception 'Règle 2 : tables absentes du registre : %', v_liste; end if;
-  select string_agg(t.nom_table, ', ') into v_liste from public.registre_tables t
+  select string_agg(t.nom_table, ', ') into v_liste from pg_temp.registre() t
    where to_regclass('public.' || t.nom_table) is null;
   if v_liste is not null then raise exception 'Règle 2 : le registre cite des tables qui n''existent pas : %', v_liste; end if;
 
   -- Règle 8 : chaque reflet a source_nom, source_ref, copie_le et une unicité (espace_id, source_nom, source_ref).
-  for r in select t.nom_table from public.registre_tables t where t.nature = 'reflet' loop
+  for r in select t.nom_table from pg_temp.registre() t where t.nature = 'reflet' loop
     if (select count(*) from pg_attribute a where a.attrelid = ('public.' || r.nom_table)::regclass
           and a.attname in ('source_nom', 'source_ref', 'copie_le') and not a.attisdropped) <> 3 then
       raise exception 'Règle 8 : % n''a pas source_nom / source_ref / copie_le', r.nom_table;
@@ -24,13 +25,12 @@ begin
     end if;
   end loop;
 
-  -- Règles 1, 4, 6 : espace_id (sauf le registre), cree_le, cree_par, modifie_le, modifie_par, archive_le, archive_par partout.
+  -- Règles 1, 4, 6 : espace_id (TOUTES les tables, registre et mode d'emploi compris : 050), cree_le, cree_par, modifie_le, modifie_par, archive_le, archive_par partout.
   for r in select c.oid, c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') loop
     select string_agg(x, ', ') into v_liste from unnest(array['espace_id', 'cree_le', 'cree_par', 'modifie_le', 'modifie_par', 'archive_le', 'archive_par']) x
-     where not (r.relname in ('registre_tables', 'mode_emploi_objets', 'mode_emploi_champs') and x = 'espace_id')
-       and not exists (select 1 from pg_attribute a where a.attrelid = r.oid and a.attname = x and not a.attisdropped);
+     where not exists (select 1 from pg_attribute a where a.attrelid = r.oid and a.attname = x and not a.attisdropped);
     if v_liste is not null then raise exception 'Règles 1/4/6 : il manque à % : %', r.relname, v_liste; end if;
-    if r.relname not in ('registre_tables', 'mode_emploi_objets', 'mode_emploi_champs') and not exists (select 1 from pg_attribute a where a.attrelid = r.oid and a.attname = 'espace_id' and a.attnotnull) then
+    if not exists (select 1 from pg_attribute a where a.attrelid = r.oid and a.attname = 'espace_id' and a.attnotnull and not a.attisdropped) then
       raise exception 'Règle 1 : %.espace_id peut être vide', r.relname;
     end if;
     -- Déclencheurs communs présents.
@@ -51,7 +51,6 @@ begin
   select string_agg(i.indexrelid::regclass::text, ', ') into v_liste
     from pg_index i join pg_class c on c.oid = i.indrelid
    where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and i.indisunique and not i.indisprimary
-     and c.relname not in ('registre_tables', 'mode_emploi_objets', 'mode_emploi_champs')
      and (select a.attname from pg_attribute a where a.attrelid = c.oid and a.attnum = i.indkey[0]) is distinct from 'espace_id';
   if v_liste is not null then raise exception 'Règle 1 : unicités sans espace_id en tête : %', v_liste; end if;
 
@@ -64,7 +63,7 @@ begin
 
   -- C2 : sécurité par ligne activée ET forcée sur toutes les tables à espace ; une règle « espace_courant » sur chacune.
   select string_agg(c.relname, ', ') into v_liste from pg_class c
-   where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname not in ('registre_tables', 'mode_emploi_objets', 'mode_emploi_champs')
+   where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
      and not (c.relrowsecurity and c.relforcerowsecurity
               and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'espace_courant'));
   if v_liste is not null then raise exception 'C2 : sécurité par ligne absente ou non forcée : %', v_liste; end if;

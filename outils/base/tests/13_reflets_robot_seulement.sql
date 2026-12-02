@@ -28,7 +28,7 @@ begin
   perform pg_temp.egal((select count(*)::int from public.courriels_recus), 1, 'la porte lit les courriels');
   perform pg_temp.egal((select count(*)::int from public.factures_scans), 1, 'la porte lit les scans');
   -- … mais n'en écrit aucun.
-  for r in select nom_table from public.registre_tables where nature = 'reflet' loop
+  for r in select nom_table from pg_temp.registre() where nature = 'reflet' loop
     if has_table_privilege('porte', ('public.' || r.nom_table)::regclass, 'INSERT') or has_table_privilege('porte', ('public.' || r.nom_table)::regclass, 'UPDATE') then
       raise exception 'La porte peut encore écrire le reflet %', r.nom_table;
     end if;
@@ -54,7 +54,7 @@ reset role;
 do $$
 declare r record;
 begin
-  for r in select t.nom_table from public.registre_tables t where t.nature = 'reflet' loop
+  for r in select t.nom_table from pg_temp.registre() t where t.nature = 'reflet' loop
     if not exists (select 1 from pg_trigger g where g.tgrelid = ('public.' || r.nom_table)::regclass and g.tgname = 'ab_reflet_robot_seulement') then
       raise exception 'Reflet sans cadenas : %', r.nom_table;
     end if;

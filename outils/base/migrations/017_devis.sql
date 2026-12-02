@@ -620,6 +620,8 @@ end $$;
 drop trigger if exists ac_devis_compteurs_regles on public.devis_compteurs;
 create trigger ac_devis_compteurs_regles before update on public.devis_compteurs for each row execute function public.devis_compteurs_regles();
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- ------------------------------------------------------------------ 13. Registre, listes, par où, identifiant figé
 insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication) values
   ('devis', 'source', null, null, false,
@@ -629,7 +631,7 @@ insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valid
   ('devis_figes', 'source', null, null, false, 'La photo du devis prise à la finalisation, qui fait foi ensuite (émetteur et client figés, empreinte posée par la base).'),
   ('devis_pdf', 'source', null, null, false, 'L''état du PDF officiel de chaque version finalisée d''un devis (demandé, en cours, prêt, en échec).'),
   ('devis_compteurs', 'source', null, null, false, 'Les compteurs des numéros de devis de chaque espace (devis réels et devis d''essai) : ils ne reculent jamais.')
-on conflict (nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
+on conflict (espace_id, nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
   a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication;
 
 -- Comme 015 et 016 : PAS de poser_listes_fermees() ici (elle repose les contraintes de TOUTES les tables, verrou exclusif sur chacune).
@@ -684,7 +686,8 @@ insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phra
   ('devis_sections', 'devis_id', 'saisi', 'non', 'Une section, une ligne ou un PDF ne change pas de devis.', true),
   ('devis_lignes', 'devis_id', 'saisi', 'non', 'Une section, une ligne ou un PDF ne change pas de devis.', true),
   ('devis_pdf', 'devis_id', 'saisi', 'non', 'Une section, une ligne ou un PDF ne change pas de devis.', true)
-on conflict (objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable,
+on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable,
   phrase_cadenas = excluded.phrase_cadenas, ecrit_a_la_main = true;
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

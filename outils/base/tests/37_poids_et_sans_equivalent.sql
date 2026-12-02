@@ -154,7 +154,7 @@ begin
                        'article_fournisseur_id:uuid,achete_ht_12_mois:numeric,nb_factures_12_mois:integer,poids:text', 'A75-1.1 : colonnes et types');
   perform pg_temp.egal((select count(*)::int from pg_class where relnamespace = 'public'::regnamespace and relname = 'v_td_articles_poids'
                           and 'security_invoker=true' = any (reloptions)), 1, 'A75-1.1 : vue en security_invoker');
-  perform pg_temp.egal((select count(*)::int from public.registre_tables where nom_table = 'v_td_articles_poids'), 0, 'A75-1.1 : la vue hors du registre');
+  perform pg_temp.egal((select count(*)::int from pg_temp.registre() where nom_table = 'v_td_articles_poids'), 0, 'A75-1.1 : la vue hors du registre');
   foreach r in array array['porte', 'robot_reflets', 'indicateurs'] loop
     foreach d in array array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'] loop
       if has_table_privilege(r, 'public.v_td_articles_poids', d) is distinct from (d = 'SELECT') then v := v || format(' %s/%s', r, d); end if;

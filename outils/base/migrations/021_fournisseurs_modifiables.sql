@@ -290,6 +290,8 @@ begin
   end loop;
 end $$;
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- ------------------------------------------------------------------ 8. Le mode d'emploi
 -- La colonne nouvelle (règles générales), puis les cas écrits à la main (comme pg_temp.cas de 013, qui n'existe que dans la séance de 013 :
 -- celle-ci reçoit le TEXTE de la phrase, écrit ici une seule fois).
@@ -299,7 +301,7 @@ create or replace function pg_temp.cas_021(p_objet text, p_champ text, p_categor
 language sql as $$
   insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
   values (p_objet, p_champ, p_categorie, p_modifiable, case when p_modifiable = 'oui' then null else p_phrase end, true)
-  on conflict (objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
+  on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
     ecrit_a_la_main = true;
 $$;
 
@@ -309,4 +311,5 @@ select pg_temp.cas_021('etablissements_fournisseur', 'nom_agence', 'saisi', 'oui
 select pg_temp.cas_021('etablissements_fournisseur', 'ville', 'saisi', 'oui', null);
 select pg_temp.cas_021('articles_reference', 'unite_reference', 'saisi', 'non', 'L''unité de référence se choisit à la création.');
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

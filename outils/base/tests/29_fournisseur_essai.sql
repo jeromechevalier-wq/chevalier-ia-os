@@ -106,7 +106,7 @@ begin
   foreach r in array array['porte', 'robot_reflets'] loop
     if not has_function_privilege(r, f, 'EXECUTE') then raise exception 'Droits : % refusée à %', f, r; end if;
   end loop;
-  perform pg_temp.egal((select modifiable || ':' || coalesce(phrase_cadenas, '') from public.mode_emploi_champs where objet = 'fournisseurs' and champ = 'essai' and archive_le is null),
+  perform pg_temp.egal((select modifiable || ':' || coalesce(phrase_cadenas, '') from pg_temp.mode_champs() where objet = 'fournisseurs' and champ = 'essai' and archive_le is null),
                        'non:Seul l''administrateur coche cette case, depuis la fiche du fournisseur.', 'A41-6c : mode d''emploi');
   perform pg_temp.egal((select count(*)::int from pg_trigger where tgrelid = 'public.fournisseurs'::regclass and tgname = 'ac_essai_garde'), 1, 'A41-6c : un seul verrou');
   perform pg_temp.egal((select attnotnull and pg_get_expr(d.adbin, d.adrelid) = 'false' from pg_attribute a join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
@@ -117,11 +117,11 @@ end $$;
 create temp table avant_027 as
   select (select count(*) from public.journal_modifications) as journal,
          (select string_agg(id::text || ':' || nom || ':' || essai::text, ',' order by id) from public.fournisseurs) as fournisseurs,
-         (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from public.mode_emploi_champs where archive_le is null) as mode;
+         (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from pg_temp.mode_champs() where archive_le is null) as mode;
 \ir ../migrations/027_fournisseur_essai.sql
 do $$ begin
   perform pg_temp.egal((select (select count(*) from public.journal_modifications) = journal
                                and (select string_agg(id::text || ':' || nom || ':' || essai::text, ',' order by id) from public.fournisseurs) is not distinct from fournisseurs
-                               and (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from public.mode_emploi_champs where archive_le is null) is not distinct from mode
+                               and (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from pg_temp.mode_champs() where archive_le is null) is not distinct from mode
                           from avant_027), true, 'A41-6c : 027 rejouée ne perd ni n''écrit rien');
 end $$;

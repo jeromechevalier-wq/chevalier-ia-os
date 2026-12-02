@@ -1,7 +1,8 @@
 -- 013 : le mode d'emploi rangé dans la base (règles 23 et 24 ; point 5 du brief du 27/11/2026).
 --
--- Deux tables de STRUCTURE, comme registre_tables : sans espace_id, communes à tous les espaces, lecture seule pour porte, robot_reflets
--- et indicateurs (elles changent seulement par une migration).
+-- Deux tables de STRUCTURE, comme registre_tables : lecture seule pour porte, robot_reflets et indicateurs (elles changent seulement par
+-- une migration). Depuis 050 (décision de Jérôme du 02/12/2026), elles ont espace_id comme toutes les tables : les migrations écrivent
+-- dans l'espace modèle (structure_debut / structure_fin, 001) et chaque espace en reçoit sa copie (preparer_espace, 050).
 --   mode_emploi_objets : pour chaque table du registre (et la vue factures, la fiche que l'on voit), la personne peut-elle créer (« + ») ?
 --                        Sinon, la phrase qui dit pourquoi.
 --   mode_emploi_champs : pour chaque champ, sa catégorie (lu sur facture, recopié, saisi, calculé, sécurité, comptable), s'il se modifie
@@ -16,14 +17,28 @@
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
+-- Garde (050) : un mode d'emploi installé avant 050 n'a pas espace_id : il passe d'abord par 050.
+do $$ begin
+  if to_regclass('public.mode_emploi_objets') is not null
+     and not exists (select 1 from pg_attribute where attrelid = to_regclass('public.mode_emploi_objets') and attname = 'espace_id' and not attisdropped) then
+    raise exception '013 : le mode d''emploi de cette base n''a pas encore espace_id : jouer d''abord 050 (puis le rejeu de 001 à la dernière)';
+  end if;
+end $$;
+
 create table if not exists public.mode_emploi_objets (
   id uuid primary key default gen_random_uuid(),
-  objet text not null unique check (objet ~ '^[a-z][a-z0-9_]{1,62}$'),
+  objet text not null check (objet ~ '^[a-z][a-z0-9_]{1,62}$'),   -- unique PAR ESPACE : mode_emploi_objets_un, posée plus bas
   creer boolean not null,
   phrase_sans_creer text,
   constraint mode_emploi_objets_phrase check (creer or char_length(btrim(coalesce(phrase_sans_creer, ''))) >= 10)
 );
-select public.poser_socle('mode_emploi_objets', false, false);
+select public.poser_socle('mode_emploi_objets', true, false);
+do $$ begin
+  alter table public.mode_emploi_objets drop constraint if exists mode_emploi_objets_objet_key;
+  if not exists (select 1 from pg_constraint where conrelid = 'public.mode_emploi_objets'::regclass and conname = 'mode_emploi_objets_un') then
+    alter table public.mode_emploi_objets add constraint mode_emploi_objets_un unique (espace_id, objet);
+  end if;
+end $$;
 
 create table if not exists public.mode_emploi_champs (
   id uuid primary key default gen_random_uuid(),
@@ -33,14 +48,23 @@ create table if not exists public.mode_emploi_champs (
   modifiable text not null,
   phrase_cadenas text,
   ecrit_a_la_main boolean not null default false,   -- cas particulier écrit plus bas : remplir_mode_emploi() ne l'écrase pas
-  constraint mode_emploi_champs_un unique (objet, champ),
   constraint mode_emploi_champs_categorie_liste check (categorie = any (array['lu_sur_facture', 'recopie', 'saisi', 'calcule', 'securite', 'comptable'])),
   -- oui ; non ; avant_decision (tant que la facture est à valider) ; apres_decision (seulement une fois décidée) ;
   -- tant_que_vide (se remplit une fois, puis ne change plus).
   constraint mode_emploi_champs_modifiable_liste check (modifiable = any (array['oui', 'non', 'avant_decision', 'apres_decision', 'tant_que_vide'])),
   constraint mode_emploi_champs_phrase check (modifiable = 'oui' or char_length(btrim(coalesce(phrase_cadenas, ''))) >= 10)
 );
-select public.poser_socle('mode_emploi_champs', false, false);
+select public.poser_socle('mode_emploi_champs', true, false);
+-- Un champ est unique PAR ESPACE (règle 1). Même nom de contrainte qu'avant 050 ; la définition porte maintenant espace_id.
+do $$ begin
+  if exists (select 1 from pg_constraint where conrelid = 'public.mode_emploi_champs'::regclass and conname = 'mode_emploi_champs_un'
+                and pg_get_constraintdef(oid) <> 'UNIQUE (espace_id, objet, champ)') then
+    alter table public.mode_emploi_champs drop constraint mode_emploi_champs_un;
+  end if;
+  if not exists (select 1 from pg_constraint where conrelid = 'public.mode_emploi_champs'::regclass and conname = 'mode_emploi_champs_un') then
+    alter table public.mode_emploi_champs add constraint mode_emploi_champs_un unique (espace_id, objet, champ);
+  end if;
+end $$;
 alter table public.mode_emploi_champs add column if not exists ecrit_a_la_main boolean not null default false;
 
 -- L'identifiant d'une ligne ne change jamais (le mode d'emploi le dit « non » : la base le garantit, sur toutes les tables).
@@ -64,10 +88,12 @@ begin
 end $$;
 revoke all on function public.poser_id_fige(text) from public, porte, robot_reflets, indicateurs;
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication) values
-  ('mode_emploi_objets', 'source', null, null, true, 'Le mode d''emploi : pour chaque table, la personne peut-elle créer (« + »). Structure commune, sans espace.'),
-  ('mode_emploi_champs', 'source', null, null, true, 'Le mode d''emploi : pour chaque champ, sa catégorie, s''il se modifie et la phrase du cadenas. Structure commune, sans espace.')
-on conflict (nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
+  ('mode_emploi_objets', 'source', null, null, true, 'Le mode d''emploi : pour chaque table, la personne peut-elle créer (« + »). Structure : une copie par espace, faite depuis l''espace modèle.'),
+  ('mode_emploi_champs', 'source', null, null, true, 'Le mode d''emploi : pour chaque champ, sa catégorie, s''il se modifie et la phrase du cadenas. Structure : une copie par espace, faite depuis l''espace modèle.')
+on conflict (espace_id, nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
   a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication;
 
 -- Les listes fermées et « par où » des deux nouvelles tables (règles 4 et 25).
@@ -82,7 +108,7 @@ begin
   end loop;
 end $$;
 
--- Droits : lecture seule pour les trois rôles (comme le registre). Pas de sécurité par ligne : rien n'y est propre à un espace.
+-- Droits : lecture seule pour les trois rôles (comme le registre). Sécurité par ligne par espace (050) : chacun lit la copie de son espace.
 revoke all on public.mode_emploi_objets, public.mode_emploi_champs from public, porte, robot_reflets, indicateurs;
 grant select on public.mode_emploi_objets, public.mode_emploi_champs to porte, robot_reflets, indicateurs;
 
@@ -108,8 +134,11 @@ create or replace function public.phrase_mode_emploi(p_cle text) returns text la
 $$;
 
 -- ------------------------------------------------------------------ Remplissage
+-- 050 : remplit le mode d'emploi de L'ESPACE POSÉ (l'espace modèle pendant une migration), à partir du registre de ce même espace.
+-- Sans espace posé : refus (« Espace inconnu »). Les autres espaces reçoivent ensuite leur copie par preparer_espace() (050).
 create or replace function public.remplir_mode_emploi() returns void
 language plpgsql as $$
+declare v_e text := public.espace_obligatoire();
 begin
   -- 1. Les objets : chaque table du registre, plus la vue factures. Personne ne crée, sauf les cas écrits plus bas.
   insert into public.mode_emploi_objets (objet, creer, phrase_sans_creer)
@@ -117,13 +146,14 @@ begin
          case when t.nature = 'reflet' then 'Ces lignes arrivent toutes seules (recopiées par n8n) : on ne les crée pas à la main.'
               else 'Ces lignes sont créées par la base ou par une action d''une fiche, pas par un bouton « + ».' end
     from public.registre_tables t
-  on conflict (objet) do nothing;
+   where t.espace_id = v_e
+  on conflict (espace_id, objet) do nothing;
   insert into public.mode_emploi_objets (objet, creer, phrase_sans_creer)
   values ('factures', false, 'Une facture arrive par courriel ou par dépôt du PDF : on ne la tape pas à la main.')
-  on conflict (objet) do nothing;
+  on conflict (espace_id, objet) do nothing;
   -- La personne est la source (règle 24) : les chantiers, les entreprises, leurs agences et les articles de référence.
   update public.mode_emploi_objets set creer = true, phrase_sans_creer = null
-   where objet in ('chantiers', 'fournisseurs', 'etablissements_fournisseur', 'articles_reference') and not creer;
+   where espace_id = v_e and objet in ('chantiers', 'fournisseurs', 'etablissements_fournisseur', 'articles_reference') and not creer;
 
   -- 2. Les champs des tables, par des règles générales tirées de la structure.
   insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas)
@@ -164,16 +194,16 @@ begin
                else 'securite'
              end as cle
         from pg_class c
-        join public.registre_tables t on t.nom_table = c.relname
+        join public.registre_tables t on t.nom_table = c.relname and t.espace_id = v_e
         join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
        where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
     ) x
-  on conflict (objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas
+  on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas
     where not mode_emploi_champs.ecrit_a_la_main;
 
   -- 3. Une colonne disparue : sa ligne est archivée (on ne supprime rien), et le test 14 ne la regarde plus.
   update public.mode_emploi_champs m set archive_le = now()
-   where m.archive_le is null
+   where m.espace_id = v_e and m.archive_le is null
      and not exists (select 1 from pg_attribute a where a.attrelid = to_regclass('public.' || m.objet) and a.attname = m.champ and a.attnum > 0 and not a.attisdropped);
 end $$;
 revoke all on function public.remplir_mode_emploi() from public, porte, robot_reflets, indicateurs;
@@ -186,7 +216,7 @@ select public.remplir_mode_emploi();
 create or replace function pg_temp.cas(p_objet text, p_champ text, p_categorie text, p_modifiable text, p_cle text) returns void language sql as $$
   insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
   values (p_objet, p_champ, p_categorie, p_modifiable, case when p_modifiable = 'oui' then null else public.phrase_mode_emploi(p_cle) end, true)
-  on conflict (objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
+  on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
     ecrit_a_la_main = true;
 $$;
 
@@ -221,4 +251,5 @@ select pg_temp.cas('factures', c, 'saisi', 'avant_decision', 'decidee')
 select pg_temp.cas('factures', c, 'securite', 'avant_decision', 'decideur') from unnest(array['decide_par', 'decide_par_id', 'date_decision']) c;
 select pg_temp.cas('factures', c, 'securite', 'non', 'archive_facture') from unnest(array['archivee_le', 'archivee_par']) c;
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

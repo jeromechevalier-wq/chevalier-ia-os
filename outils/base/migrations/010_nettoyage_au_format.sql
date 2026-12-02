@@ -117,7 +117,7 @@ begin
       execute format('update public.%I set %I = $1, par_ou = coalesce(par_ou, $2) where id::text = $3', v_t, v_col)
         using r.valeur, r.par_ou, r.id;
       -- Une ligne au journal pour chaque réécriture (le registre, sans espace, change seulement par migration : son histoire est dans Git).
-      continue when v_t = 'registre_tables';
+      continue when v_t in ('registre_tables', 'mode_emploi_objets', 'mode_emploi_champs');   -- 050 : les trois tables de structure
       execute format('insert into public.journal_modifications (espace_id, table_nom, enregistrement_id, action, qui, par_ou, avant, apres)
                       select t.espace_id, %1$L, %2$s, ''mise_au_format'', ''migration'', ''migration'', $1, $2 from public.%1$I t where t.id::text = $3',
                      v_t, case when v_t = 'journal_modifications' then 'null' else 't.id' end)
@@ -192,7 +192,7 @@ begin
    where not (j.action = any (public.liste_actions_journal()));
   if v_n > 0 then raise notice '010 : % ligne(s) du journal avec une action hors liste (à regarder à la main).', v_n; end if;
   select count(*) into v_n from public.journal_modifications j where not (j.table_nom = any (public.liste_tables_journal_fixes()))
-     and not exists (select 1 from public.registre_tables t where t.nom_table = j.table_nom);
+     and j.table_nom not in (select t.nom_table from public.registre_modele_tables() t);   -- 050 : registre modèle (lu une seule fois)
   if v_n > 0 then raise notice '010 : % ligne(s) du journal avec une table inconnue (à regarder à la main).', v_n; end if;
   select count(*) into v_n from public.articles_reference a where not public.est_unite_connue(a.unite_reference);
   if v_n > 0 then raise notice '010 : % article(s) de référence avec une unité hors liste (à regarder à la main).', v_n; end if;

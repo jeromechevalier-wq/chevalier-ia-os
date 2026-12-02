@@ -26,8 +26,8 @@ begin
     end loop;
   end loop;
   if v <> '' then raise exception 'DB1 : droits faux sur articles_vente_composants :%', v; end if;
-  perform pg_temp.egal((select nature from public.registre_tables where nom_table = 'articles_vente_composants'), 'source', 'DB1 : registre');
-  perform pg_temp.egal((select creer from public.mode_emploi_objets where objet = 'articles_vente_composants'), true, 'DB1 : mode d''emploi « + »');
+  perform pg_temp.egal((select nature from pg_temp.registre() where nom_table = 'articles_vente_composants'), 'source', 'DB1 : registre');
+  perform pg_temp.egal((select creer from pg_temp.mode_objets() where objet = 'articles_vente_composants'), true, 'DB1 : mode d''emploi « + »');
   perform pg_temp.egal((select count(*)::int from pg_trigger where tgname in ('ac_articles_vente_composants_coherents', 'ac_articles_vente_compose_coherent')),
                        2, 'DB1 : les deux déclencheurs');
   perform pg_temp.egal((select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'articles_vente_composants'

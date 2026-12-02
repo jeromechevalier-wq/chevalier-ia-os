@@ -7,12 +7,14 @@
 //      article composé (« ouvrage ») avec des composants ACTIFS (le cas que la garde refuse), un composant retiré, un lien 016, un devis
 //      brouillon avec des lignes de plusieurs types ;
 //   2. gardes : 007, 014 et 015 réécrites refusent de se jouer sur la base A (« jouer d'abord 018 ») ;
-//   3. le FLUX D'INSTALLATION, exactement celui de la base d'essai : un fichier pilote « begin; \i 018 ; \i 001 … \i 018 ; contrôles ;
+//   3. le FLUX D'INSTALLATION, exactement celui de la base d'essai : un fichier pilote « begin; \i 018 ; \i 050 ; \i 001 … dernière ; contrôles ;
+//      (depuis le 02/12/2026, une base d'avant 050 passe aussi par 050 avant le rejeu : registre et mode d'emploi reçoivent espace_id)
 //      commit; », lancé par psql -X -v ON_ERROR_STOP=1 avec lock_timeout=5s ; durée et verrous tenus juste avant le commit ;
 //   4. A3 : aucune ligne perdue (mêmes comptes et mêmes id dans chaque table, espace par espace), valeurs converties, composants intacts,
 //      journal : rien d'effacé, une ligne par valeur convertie (qui = migration, par où = migration, dans le bon espace) ; déclencheurs
 //      actifs et sécurité par ligne de nouveau forcée ;
-//   5. A2 : empreinte du schéma (outils/base/empreinte-schema.sql) IDENTIQUE à celle d'une base B neuve (migrations d'aujourd'hui, deux passages) ;
+//   5. A2 : empreinte du schéma (outils/base/empreinte-schema.sql) IDENTIQUE à celle d'une base B neuve (migrations d'aujourd'hui, deux passages),
+//      au rang des colonnes des trois tables converties par 050 près (espace_id y est ajoutée en dernier ; voir tester-espace-partout.mjs) ;
 //   6. A5 : le flux rejoué sur la base A déjà installée ne change rien (même empreinte du schéma, mêmes données) ;
 //   7. tous les fichiers de tests d'aujourd'hui (sauf 15, qui rejoue 010 à sa façon) passent sur une copie de la base A installée.
 // Lit l'historique Git : PAS dans la coche des tests (lancé à la main, comme tester-porte.mjs et tester-devisbase.mjs) :
@@ -41,6 +43,9 @@ for (const n of ['initdb', 'pg_ctl', 'psql']) if (!fs.existsSync(path.join(BIN, 
 const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
 const ADMIN = 'admin_cloudsql';
 const ESPACES = ['espace-r1', 'espace-r2'];
+const STRUCTURE = ['registre_tables', 'mode_emploi_objets', 'mode_emploi_champs'];
+// 050 : le rang des colonnes de ces trois tables est la seule différence d'empreinte admise entre une base convertie et une base neuve.
+const sansRang = (empreinte) => empreinte.split('\n').map((l) => l.replace(/^(colonne\|(?:registre_tables|mode_emploi_objets|mode_emploi_champs)\|)\d{3}\|/, '$1---|')).sort().join('\n');
 const ANCIENS = { fourniture: 'type01', main_oeuvre: 'type02', ouvrage: 'compose', sous_traitance: 'type03', materiel: 'type04', divers: 'type05' };
 
 const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'prn-'));   // chemin court : la prise locale ne dépasse pas 103 caractères
@@ -162,6 +167,8 @@ function principal() {
   const neuves = fs.readdirSync(dossierNeuf).filter((f) => f.endsWith('.sql')).sort();
   const n018 = neuves.find((f) => f.startsWith('018'));
   if (!n018) throw new Error('018 introuvable dans outils/base/migrations');
+  const n050 = neuves.find((f) => f.startsWith('050'));
+  if (!n050) throw new Error('050 introuvable dans outils/base/migrations');
   console.log(`Base A : ${anciennes.length} migrations de ${DEPUIS} ; base B : ${neuves.length} migrations d'aujourd'hui.`);
 
   // ———— Serveur jetable et compte d'administration « comme Cloud SQL ».
@@ -207,7 +214,7 @@ function principal() {
 
   // ———— Le flux d'installation (fichier pilote), chronométré, verrous relevés juste avant le commit.
   const pilote = (fin) => {
-    const lignes = ['\\set ON_ERROR_STOP on', 'begin;', `\\i ${path.join(dossierNeuf, n018)}`, ...neuves.map((f) => `\\i ${path.join(dossierNeuf, f)}`),
+    const lignes = ['\\set ON_ERROR_STOP on', 'begin;', `\\i ${path.join(dossierNeuf, n018)}`, `\\i ${path.join(dossierNeuf, n050)}`, ...neuves.map((f) => `\\i ${path.join(dossierNeuf, f)}`),
       "select 'VERROU|' || mode || '|' || count(*) from pg_locks where pid = pg_backend_pid() and locktype = 'relation' group by mode order by mode;",
       "select 'VERROU_EXCLUSIF_TABLES|' || count(*) from pg_locks l join pg_class c on c.oid = l.relation where l.pid = pg_backend_pid() and l.mode = 'AccessExclusiveLock' and c.relkind in ('r', 'p');",
       `${fin};`];
@@ -238,7 +245,8 @@ function principal() {
       const tables = (x) => Object.fromEntries(x.filter((l) => l.startsWith('table|')).map((l) => { const [, t, n, h] = l.split('|'); return [t, [n, h]]; }));
       const ta = tables(avant[e]); const tb = tables(apres[e]);
       egal(Object.keys(tb).sort(), Object.keys(ta).sort(), `${e} : mêmes tables`);
-      for (const t of Object.keys(ta)) if (t !== 'journal_modifications') egal(tb[t], ta[t], `${e} : ${t}`);
+      // 050 : le registre et le mode d'emploi, communs avant, sont devenus une copie par espace (autres lignes, autres id) : vérifiés par tester-espace-partout.mjs.
+      for (const t of Object.keys(ta)) if (t !== 'journal_modifications' && !STRUCTURE.includes(t)) egal(tb[t], ta[t], `${e} : ${t}`);
     }
   });
   verifier('A3.2 valeurs converties selon la table des noms (familles, articles, lignes de devis), une famille et un article de chaque ancien type', () => {
@@ -275,8 +283,8 @@ function principal() {
   // ———— A2 : même schéma par les deux chemins.
   const empreinteA = exiger(psql('base_a', ['-At', '-f', path.join(ICI, 'empreinte-schema.sql')]), 'empreinte A');
   verifier(`A2 empreinte du schéma identique : base A installée par le flux = base B neuve (${empreinteB.split('\n').length - 1} lignes)`, () => {
-    if (empreinteA === empreinteB) return;
-    const a = new Set(empreinteA.split('\n')); const b = new Set(empreinteB.split('\n'));
+    if (sansRang(empreinteA) === sansRang(empreinteB)) return;
+    const a = new Set(sansRang(empreinteA).split('\n')); const b = new Set(sansRang(empreinteB).split('\n'));
     const seulA = [...a].filter((l) => !b.has(l)).slice(0, 15); const seulB = [...b].filter((l) => !a.has(l)).slice(0, 15);
     throw new Error(`différences\n  seulement dans A : ${seulA.join('\n    ')}\n  seulement dans B : ${seulB.join('\n    ')}`);
   });
@@ -291,7 +299,7 @@ function principal() {
   // ———— Les tests d'aujourd'hui sur une copie de la base A installée (sauf 15, qui rejoue 010 à sa façon).
   sql('base_a', 'grant porte, robot_reflets, indicateurs to current_user with set true, inherit false');
   const dossierTests = path.join(ICI, 'tests');
-  const tests = fs.readdirSync(dossierTests).filter((f) => f.endsWith('.sql') && !f.startsWith('15_')).sort();
+  const tests = fs.readdirSync(dossierTests).filter((f) => f.endsWith('.sql') && !f.startsWith('15_') && !f.startsWith('51_')).sort();   // 51 part d'une base sans aucun espace
   verifier(`A5.4 les ${tests.length} fichiers de tests d'aujourd'hui (00 à 20, sauf 15) passent sur la base A installée`, () => {
     const rates = [];
     tests.forEach((f, i) => {

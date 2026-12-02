@@ -123,6 +123,42 @@ begin
   perform set_config('app.par_ou', coalesce(v_par_ou, ''), false);
 end $$;
 
+-- 050 : le registre et le mode d'emploi MODÈLES (l'espace modèle, écrit par les migrations), lus quel que soit l'espace et le rôle de la
+-- séance : l'aide pose l'espace modèle le temps de sa lecture, puis remet l'espace d'avant. Elle ÉCHOUE si elle ne lit aucune ligne
+-- (sans cela, une boucle « pour chaque table du registre » passerait au vert sans rien vérifier).
+create or replace function pg_temp.registre() returns setof public.registre_tables language plpgsql as $$
+declare v_avant text := coalesce(current_setting('app.espace_id', true), '');
+begin
+  perform set_config('app.espace_id', public.espace_modele(), true);
+  return query select * from public.registre_tables x where x.espace_id = public.espace_modele();
+  if not found then raise exception 'aides : le registre modèle est vide ou illisible'; end if;
+  perform set_config('app.espace_id', v_avant, true);
+end $$;
+create or replace function pg_temp.mode_objets() returns setof public.mode_emploi_objets language plpgsql as $$
+declare v_avant text := coalesce(current_setting('app.espace_id', true), '');
+begin
+  perform set_config('app.espace_id', public.espace_modele(), true);
+  return query select * from public.mode_emploi_objets x where x.espace_id = public.espace_modele();
+  if not found then raise exception 'aides : le mode d''emploi modèle (objets) est vide ou illisible'; end if;
+  perform set_config('app.espace_id', v_avant, true);
+end $$;
+create or replace function pg_temp.mode_champs() returns setof public.mode_emploi_champs language plpgsql as $$
+declare v_avant text := coalesce(current_setting('app.espace_id', true), '');
+begin
+  perform set_config('app.espace_id', public.espace_modele(), true);
+  return query select * from public.mode_emploi_champs x where x.espace_id = public.espace_modele();
+  if not found then raise exception 'aides : le mode d''emploi modèle (champs) est vide ou illisible'; end if;
+  perform set_config('app.espace_id', v_avant, true);
+end $$;
+-- controle_cles() : public.controle_cles_metier() lu sur le registre modèle (la fonction refuse sans espace posé).
+create or replace function pg_temp.controle_cles() returns table(table_nom text, probleme text) language plpgsql as $$
+declare v_avant text := coalesce(current_setting('app.espace_id', true), '');
+begin
+  perform set_config('app.espace_id', public.espace_modele(), true);
+  return query select c.table_nom, c.probleme from public.controle_cles_metier() c;
+  perform set_config('app.espace_id', v_avant, true);
+end $$;
+
 -- La base retire le droit d'exécuter par défaut (007) : on le redonne aux aides des tests, et à elles seules.
 do $$ declare f record; begin
   for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = pg_my_temp_schema() loop

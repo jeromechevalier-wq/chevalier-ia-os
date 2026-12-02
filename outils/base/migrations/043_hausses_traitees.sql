@@ -254,12 +254,14 @@ begin
   return v_id;
 end $$;
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- ------------------------------------------------------------------ 7. Registre et listes (comme 019 : PAS de poser_listes_fermees())
 insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication, raison_sans_cle_metier) values
   ('decisions_hausses', 'source', null, null, false,
    'Ce qu''une personne a décidé d''une hausse de prix (acceptée, à négocier, changer de fournisseur), pour le prix vu. Une décision ne se modifie pas : une nouvelle l''archive.',
    'Une décision ne se modifie pas : une nouvelle archive l''ancienne (une seule active par article, index unique).')
-on conflict (nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
+on conflict (espace_id, nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
   a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication, raison_sans_cle_metier = excluded.raison_sans_cle_metier;
 
 select public.poser_listes_socle('decisions_hausses');
@@ -302,7 +304,7 @@ create or replace function pg_temp.cas_043(p_objet text, p_champ text, p_categor
 language sql as $$
   insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
   values (p_objet, p_champ, p_categorie, p_modifiable, case when p_modifiable = 'oui' then null else p_phrase end, true)
-  on conflict (objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
+  on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
     ecrit_a_la_main = true;
 $$;
 -- Chaque champ : « non » (une décision ne se modifie pas ; l'archivage se fait seulement par une nouvelle décision).
@@ -311,4 +313,5 @@ select pg_temp.cas_043('decisions_hausses', c, case when c in ('prix_decision') 
   from unnest(array['article_fournisseur_id', 'decision', 'prix_decision', 'date_vue', 'article_reference_id', 'coefficient_decision',
                     'remplace_id', 'archive_le']) c;
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

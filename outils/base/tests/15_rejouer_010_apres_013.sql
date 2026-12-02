@@ -34,7 +34,7 @@ begin
                        and k.conrelid::regclass::text = a.t and k.conname = a.nom and pg_get_constraintdef(k.oid) = a.def
                        and (k.convalidated or not a.valide));
   if v is not null then raise exception '010/013 : contraintes perdues ou changées après 010 : %', v; end if;
-  -- 010/013 : sécurité par ligne et déclencheurs remis exactement comme avant (ex. mode_emploi_* jamais forcées).
+  -- 010/013 : sécurité par ligne et déclencheurs remis exactement comme avant (mode_emploi_* comprises : forcées depuis 050).
   select string_agg(x.etat, ', ') into v from (
     (select etat from verrous_avant
      except
@@ -47,7 +47,8 @@ begin
 end $$;
 
 -- 010/013 : elles refusent toujours une valeur hors liste.
-select pg_temp.entrer(null, 'migration');
+-- 050 : une écriture de structure se fait dans l'espace modèle (sans espace, le refus serait « Espace inconnu »).
+select pg_temp.entrer(public.espace_modele(), 'migration');
 select pg_temp.doit_echouer($q$insert into public.mode_emploi_champs (objet, champ, categorie, modifiable) values ('factures', 'essai_x', 'inventee', 'oui')$q$,
   'MESSAGE:mode_emploi_champs_categorie_liste');
 select pg_temp.doit_echouer($q$insert into public.mode_emploi_champs (objet, champ, categorie, modifiable) values ('factures', 'essai_y', 'saisi', 'peut_etre')$q$,

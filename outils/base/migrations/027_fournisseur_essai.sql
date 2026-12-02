@@ -136,11 +136,14 @@ do $$ begin
   end if;
 end $$;
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- ------------------------------------------------------------------ 4. Le mode d'emploi
 select public.remplir_mode_emploi();
 insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
 values ('fournisseurs', 'essai', 'saisi', 'non', 'Seul l''administrateur coche cette case, depuis la fiche du fournisseur.', true)
-on conflict (objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
+on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
   ecrit_a_la_main = true;
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

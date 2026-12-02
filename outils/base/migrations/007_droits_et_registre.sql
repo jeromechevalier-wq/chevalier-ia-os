@@ -1,5 +1,5 @@
 -- 007 : les droits des trois rôles et le registre des tables.
---   porte          : lit tout, ajoute et modifie (jamais DELETE ni TRUNCATE : on archive). Le registre : lecture seule.
+--   porte          : lit tout, ajoute et modifie (jamais DELETE ni TRUNCATE : on archive). Le registre : lecture seule (la copie de son espace, 050).
 --   robot_reflets  : mêmes droits que porte pour l'instant (les robots créent la facture en recopiant le scan),
 --                    sauf le catalogue de vente et les devis de 014 à 017 (familles_articles, articles_vente, articles_vente_composants,
 --                    articles_vente_references ; devis, devis_sections, devis_lignes, devis_figes, devis_pdf, devis_compteurs) :
@@ -70,13 +70,19 @@ grant execute on all functions in schema public to porte, robot_reflets, indicat
 -- Les outils de construction (ajouter des colonnes) ne servent qu'aux migrations.
 revoke execute on function public.poser_socle(text, boolean, boolean) from porte, robot_reflets, indicateurs;
 revoke execute on function public.poser_reflet(text) from porte, robot_reflets, indicateurs;
+-- 050 : l'espace modèle ne se pose que par une migration.
+revoke execute on function public.structure_debut() from porte, robot_reflets, indicateurs;
+revoke execute on function public.structure_fin() from porte, robot_reflets, indicateurs;
+revoke execute on function public.registre_modele_tables() from porte, robot_reflets, indicateurs;
 -- Les nouvelles fonctions et tables ne reçoivent AUCUN droit par défaut : chaque migration future les donne elle-même.
 alter default privileges revoke execute on functions from public;
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- ------------------------------------------------------------------ Registre (règle 2)
 insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication) values
   ('journal_modifications',       'source', null, null, false, 'Le journal avant / après de chaque écriture. Ajout seul, jamais effacé.'),
-  ('registre_tables',             'source', null, null, true,  'Cette liste. Sans espace_id : elle décrit la structure, commune à tous les espaces.'),
+  ('registre_tables',             'source', null, null, true,  'Cette liste : elle décrit la structure de la base. Chaque espace en a sa copie, faite depuis l''espace modèle.'),
   ('fournisseurs',                'source', null, null, false, 'Les entreprises qui facturent (SIREN). Statut vérifié quand un IBAN est confirmé.'),
   ('etablissements_fournisseur',  'source', null, null, false, 'Les agences des fournisseurs (SIRET), avec désactivation et fusion.'),
   ('chantiers',                   'source', null, null, false, 'Les chantiers, leur budget et leur statut.'),
@@ -100,7 +106,8 @@ insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valid
   ('openrouter_cles_releves',     'reflet', 'OpenRouter (consommation des clés)', 'n8n (relevé OpenRouter)', false, 'Le relevé de la consommation des clés OpenRouter (jamais la clé elle-même).'),
   ('factures_scans',              'reflet', 'Le PDF reçu et sa lecture par l''IA', 'n8n (lecture des factures)', false, 'Chaque lecture d''une facture (courriel + pièce jointe, ou dépôt). Ajout seul.'),
   ('lignes_facture_lues',         'reflet', 'Le PDF reçu et sa lecture par l''IA', 'n8n (lecture des factures)', false, 'Les lignes lues sur la facture. Remplacées = archivées, jamais effacées.')
-on conflict (nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
+on conflict (espace_id, nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
   a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication;
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

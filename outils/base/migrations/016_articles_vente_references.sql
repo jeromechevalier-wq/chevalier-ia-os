@@ -196,11 +196,13 @@ select a.id as article_vente_id, a.libelle, a.unite, a.prix_achat as prix_achat_
   ) s on s.article_vente_id = a.id
  where a.type is distinct from 'compose' and a.type is distinct from 'texte';
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- ------------------------------------------------------------------ 4. Registre et listes (les vues ne vont pas au registre : il ne cite que des tables)
 insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication) values
   ('articles_vente_references', 'source', null, null, false,
    'Le lien entre un article de vente (devis) et les articles de référence des Achats qui donnent son prix d''achat réel, avec la conversion d''unité.')
-on conflict (nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
+on conflict (espace_id, nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
   a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication;
 
 -- Comme 015 : PAS de poser_listes_fermees() ici (elle repose les contraintes de TOUTES les tables, verrou exclusif sur chacune).
@@ -226,4 +228,5 @@ end $$;
 select public.remplir_mode_emploi();
 update public.mode_emploi_objets set creer = true, phrase_sans_creer = null where objet = 'articles_vente_references' and not creer;
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

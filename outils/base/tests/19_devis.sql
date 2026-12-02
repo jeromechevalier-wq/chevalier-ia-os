@@ -26,7 +26,7 @@ begin
         end if;
       end loop;
     end loop;
-    perform pg_temp.egal((select nature from public.registre_tables where nom_table = t), 'source', 'D1 : registre de ' || t);
+    perform pg_temp.egal((select nature from pg_temp.registre() where nom_table = t), 'source', 'D1 : registre de ' || t);
   end loop;
   if v <> '' then raise exception 'D1 : droits faux :%', v; end if;
   foreach f in array array['liste_types_ligne_devis()', 'devis_regles()', 'devis_photo_presente()', 'devis_contenu_regles()',
@@ -37,9 +37,9 @@ begin
       end if;
     end loop;
   end loop;
-  perform pg_temp.egal((select string_agg(objet || '=' || creer, ',' order by objet) from public.mode_emploi_objets where objet = any (v_tables)),
+  perform pg_temp.egal((select string_agg(objet || '=' || creer, ',' order by objet) from pg_temp.mode_objets() where objet = any (v_tables)),
     'devis=true,devis_compteurs=false,devis_figes=false,devis_lignes=true,devis_pdf=false,devis_sections=true', 'D1 : « + » au mode d''emploi');
-  perform pg_temp.egal((select count(*)::int from public.mode_emploi_champs where modifiable = 'non' and ecrit_a_la_main
+  perform pg_temp.egal((select count(*)::int from pg_temp.mode_champs() where modifiable = 'non' and ecrit_a_la_main
                           and char_length(phrase_cadenas) >= 10 and (objet, champ) in (
       ('devis', 'numero'), ('devis', 'statut'), ('devis', 'version'), ('devis', 'racine_id'), ('devis', 'finalise_le'), ('devis', 'envoye_le'),
       ('devis', 'accepte_le'), ('devis', 'refuse_le'), ('devis', 'remplace_le'), ('devis_compteurs', 'genre'), ('devis_sections', 'devis_id'),

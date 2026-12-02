@@ -134,11 +134,13 @@ do $$ begin
   execute 'grant execute on function public.test_facture_garde() to porte, robot_reflets';
 end $$;
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- ------------------------------------------------------------------ 5. Le mode d'emploi (l'objet est la TABLE : la vue factures n'a pas cette colonne)
 select public.remplir_mode_emploi();
 insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
 values ('factures_identite', 'test', 'saisi', 'non', 'Se change par le menu de la facture : Marquer comme test.', true)
-on conflict (objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
+on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
   ecrit_a_la_main = true;
 
 -- ------------------------------------------------------------------ 6. Les vues de chiffres : recopiées de 006, une condition ajoutée (« -- 036 »)
@@ -433,4 +435,5 @@ create or replace view public.v_td_prix_ponts WITH (security_invoker='true') AS
      LEFT JOIN public.articles_reference ar ON ((ar.id = rc.article_reference_id)))
   WHERE ((s.reference_normalisee IS NULL) AND (s.designation_normalisee <> ''::text) AND (COALESCE(btrim(fo.nom), ''::text) !~~* 'TEST%'::text) AND (NOT fo.essai));  -- 036
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

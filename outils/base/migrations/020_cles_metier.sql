@@ -22,7 +22,7 @@
 --   4. controle_cles_metier() : rend chaque table du registre sans clé ni raison, et chaque clé déclarée sans déclencheur qui la verrouille.
 --      Vide = tout va bien. Le robot du mois l'appellera dans chaque maison (pas codé ici, voir .github/A-FAIRE.md).
 --   5. Le mode d'emploi : ces champs sont dits « tant_que_vide » (SIRET) ou « non » (article du fournisseur), avec leur phrase.
--- Aucune ligne d'un espace n'est réécrite : registre_tables et mode_emploi_champs sont des tables de STRUCTURE (sans espace).
+-- Aucune ligne d'un espace n'est réécrite : registre_tables et mode_emploi_champs sont des tables de STRUCTURE (écrites dans l'espace modèle depuis 050).
 --
 -- Application sur la vraie base : UNE fois, avec le compte propriétaire des tables (le même que 001-019), en une transaction
 -- (psql -1, lock_timeout=5s), APRÈS 018 et 019. Verrous pris d'ABORD, journal en premier : journal_modifications en AccessExclusive (toute
@@ -120,6 +120,8 @@ do $$ begin
   end if;
 end $$;
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- Écrit à chaque passage (rejouable). Une table qui n'existe pas encore dans cette base est simplement absente du registre (rien n'est ajouté ici).
 update public.registre_tables t set cle_metier = x.cle, raison_sans_cle_metier = x.raison
   from (values
@@ -168,6 +170,7 @@ update public.registre_tables t set cle_metier = x.cle, raison_sans_cle_metier =
 -- ------------------------------------------------------------------ 4. Le contrôle
 -- Une table « sans clé ni raison » ; une clé déclarée dont une colonne n'est couverte par aucun déclencheur ac_cle_metier actif
 -- (avant modification, ligne par ligne, fonction cle_metier_garde, mode connu). Vide = tout va bien.
+-- 050 : le contrôle lit le registre de L'ESPACE POSÉ ; sans espace, il refuse (« Espace inconnu ») au lieu de rendre une liste vide.
 create or replace function public.controle_cles_metier() returns table(table_nom text, probleme text)
 language sql stable
 set search_path = public, pg_temp as $$
@@ -181,11 +184,11 @@ set search_path = public, pg_temp as $$
   )
   select t.nom_table::text, 'ni clé métier ni raison écrite'::text
     from public.registre_tables t
-   where coalesce(cardinality(t.cle_metier), 0) = 0 and char_length(btrim(coalesce(t.raison_sans_cle_metier, ''))) = 0
+   where t.espace_id = public.espace_obligatoire() and coalesce(cardinality(t.cle_metier), 0) = 0 and char_length(btrim(coalesce(t.raison_sans_cle_metier, ''))) = 0
   union all
   select t.nom_table::text, 'clé métier sans cadenas : ' || col
     from public.registre_tables t, unnest(t.cle_metier) col
-   where not exists (select 1 from gardes g where g.nom = t.nom_table and g.args[1] in ('toujours', 'tant_que_vide')
+   where t.espace_id = public.espace_obligatoire() and not exists (select 1 from gardes g where g.nom = t.nom_table and g.args[1] in ('toujours', 'tant_que_vide')
                                               and col = any (g.args[2:cardinality(g.args)]))
   order by 1, 2
 $$;
@@ -209,7 +212,7 @@ create or replace function pg_temp.cas_020(p_objet text, p_champ text, p_categor
 language sql as $$
   insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
   values (p_objet, p_champ, p_categorie, p_modifiable, case when p_modifiable = 'oui' then null else p_phrase end, true)
-  on conflict (objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
+  on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
     ecrit_a_la_main = true;
 $$;
 
@@ -221,4 +224,5 @@ select pg_temp.cas_020('articles_fournisseur', c, 'lu_sur_facture', 'non',
          'La référence, la désignation et l''unité viennent des factures du fournisseur : elles ne se modifient pas.')
   from unnest(array['fournisseur_id', 'reference', 'designation', 'unite']) c;
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

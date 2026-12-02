@@ -137,7 +137,7 @@ begin
   foreach f in array array['porte', 'robot_reflets', 'indicateurs'] loop
     if not has_table_privilege(f, 'public.v_factures_test', 'SELECT') then raise exception 'A64-9 : v_factures_test illisible pour %', f; end if;
   end loop;
-  perform pg_temp.egal((select modifiable || ':' || coalesce(phrase_cadenas, '') from public.mode_emploi_champs where objet = 'factures_identite' and champ = 'test' and archive_le is null),
+  perform pg_temp.egal((select modifiable || ':' || coalesce(phrase_cadenas, '') from pg_temp.mode_champs() where objet = 'factures_identite' and champ = 'test' and archive_le is null),
                        'non:Se change par le menu de la facture : Marquer comme test.', 'A64-9 : mode d''emploi');
   perform pg_temp.egal((select attnotnull and pg_get_expr(d.adbin, d.adrelid) = 'false' from pg_attribute a join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
                          where a.attrelid = 'public.factures_identite'::regclass and a.attname = 'test'), true, 'A64-9 : non nulle, faux par défaut');
@@ -339,13 +339,13 @@ create temp table avant_036 as
   select (select count(*) from public.journal_modifications) as journal,
          (select string_agg(id::text || ':' || test::text, ',' order by id) from public.factures_identite) as tests,
          (select string_agg(facture_id::text || ':' || marquee::text || ':' || par_fournisseur::text, ',' order by facture_id) from public.v_factures_test) as vue,
-         (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from public.mode_emploi_champs where archive_le is null) as mode;
+         (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from pg_temp.mode_champs() where archive_le is null) as mode;
 \ir ../migrations/036_facture_test.sql
 do $$ begin
   perform pg_temp.egal((select (select count(*) from public.journal_modifications) = journal
                                and (select string_agg(id::text || ':' || test::text, ',' order by id) from public.factures_identite) is not distinct from tests
                                and (select string_agg(facture_id::text || ':' || marquee::text || ':' || par_fournisseur::text, ',' order by facture_id) from public.v_factures_test) is not distinct from vue
-                               and (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from public.mode_emploi_champs where archive_le is null) is not distinct from mode
+                               and (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from pg_temp.mode_champs() where archive_le is null) is not distinct from mode
                           from avant_036), true, 'A64-9 : 036 rejouée ne perd ni n''écrit rien');
   perform pg_temp.egal((select count(*)::int from pg_trigger where tgrelid = 'public.factures_identite'::regclass and tgname = 'ac_test_garde'), 1, 'A64-9 : un seul verrou');
   if has_function_privilege('robot_reflets', 'public.marquer_test_facture(uuid, boolean, text, uuid)', 'EXECUTE') then

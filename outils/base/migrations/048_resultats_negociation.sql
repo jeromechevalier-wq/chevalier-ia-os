@@ -339,12 +339,14 @@ select n.fournisseur_id, n.fournisseur, grouping(n.fournisseur_id, n.fournisseur
   from public.v_negociations n
  group by grouping sets ((n.fournisseur_id, n.fournisseur), ());
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- ------------------------------------------------------------------ 5. Registre et listes (comme 043)
 insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication, raison_sans_cle_metier) values
   ('resultats_decisions', 'source', null, null, false,
    'Le résultat noté par une personne après une négociation (prix obtenu, avec une date de fin et une note facultatives, ou refusé), sur une décision « À négocier ». Un résultat ne se modifie pas : un nouveau archive l''ancien.',
    'Un résultat ne se modifie pas : un nouveau archive l''ancien (un seul en cours par décision, index unique).')
-on conflict (nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
+on conflict (espace_id, nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
   a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication, raison_sans_cle_metier = excluded.raison_sans_cle_metier;
 
 select public.poser_listes_socle('resultats_decisions');
@@ -389,7 +391,7 @@ create or replace function pg_temp.cas_048(p_objet text, p_champ text, p_categor
 language sql as $$
   insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
   values (p_objet, p_champ, p_categorie, p_modifiable, case when p_modifiable = 'oui' then null else p_phrase end, true)
-  on conflict (objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
+  on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
     ecrit_a_la_main = true;
 $$;
 -- Chaque champ : « non » (un résultat ne se modifie pas ; l'archivage se fait seulement en notant un nouveau résultat).
@@ -398,4 +400,5 @@ select pg_temp.cas_048('resultats_decisions', c, case when c in ('prix_obtenu', 
   from unnest(array['decision_id', 'resultat', 'prix_obtenu', 'date_fin', 'note', 'prix_avant', 'date_avant', 'prix_moyen_avant', 'mois_couverts_avant',
                     'remplace_id', 'archive_le']) c;
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

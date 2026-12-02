@@ -378,7 +378,7 @@ begin
       '039-6 : ' || v_vue || ', colonnes et types identiques à la référence');
     perform pg_temp.egal((select count(*)::int from pg_class where relnamespace = 'public'::regnamespace and relname = v_vue
                             and 'security_invoker=true' = any (reloptions)), 1, '039-6 : ' || v_vue || ' en security_invoker');
-    perform pg_temp.egal((select count(*)::int from public.registre_tables where nom_table = v_vue), 0, '039-6 : ' || v_vue || ' hors du registre');
+    perform pg_temp.egal((select count(*)::int from pg_temp.registre() where nom_table = v_vue), 0, '039-6 : ' || v_vue || ' hors du registre');
     foreach r in array array['porte', 'robot_reflets', 'indicateurs'] loop
       foreach d in array array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] loop
         if has_table_privilege(r, 'public.' || v_vue, d) is distinct from (d = 'SELECT') then v := v || format(' %s/%s/%s', v_vue, r, d); end if;

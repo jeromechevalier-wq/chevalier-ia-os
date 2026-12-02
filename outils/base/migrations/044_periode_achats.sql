@@ -269,12 +269,14 @@ select e.article_fournisseur_id, p.mois as periode_mois, e.groupe_id as article_
 $sql$, v_coll);
 end $vue$;
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- ------------------------------------------------------------------ 8. Registre et listes (comme 043 : PAS de poser_listes_fermees())
 insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication, raison_sans_cle_metier) values
   ('reglages_achats', 'source', null, null, false,
    'Les réglages des Achats d''un espace : la période de comparaison des prix (12 ou 24 mois ; 24 sans réglage).',
    'Une seule ligne par espace (index unique sur l''espace) : elle se modifie seulement par regler_periode_achats.')
-on conflict (nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
+on conflict (espace_id, nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
   a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication, raison_sans_cle_metier = excluded.raison_sans_cle_metier;
 
 select public.poser_listes_socle('reglages_achats');
@@ -313,7 +315,8 @@ update public.mode_emploi_objets set creer = false,
 
 insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
 values ('reglages_achats', 'periode_mois', 'saisi', 'non', 'Se règle dans les Réglages des Achats, depuis l''écran.', true)
-on conflict (objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
+on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
   ecrit_a_la_main = true;
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

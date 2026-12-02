@@ -83,7 +83,7 @@ create or replace function pg_temp.droits_46() returns void language plpgsql as 
 declare v text := ''; r text; d text; v_vue text; v_f text := 'public.regler_periode_achats(integer, text, uuid)';
 begin
   perform pg_temp.egal(public.liste_periodes_mois(), array[12, 24], 'PE-0 : liste des périodes');
-  perform pg_temp.egal((select nature from public.registre_tables where nom_table = 'reglages_achats'), 'source', 'PE-0 : table au registre, source');
+  perform pg_temp.egal((select nature from pg_temp.registre() where nom_table = 'reglages_achats'), 'source', 'PE-0 : table au registre, source');
   perform pg_temp.egal((select count(*)::int from pg_constraint where conrelid = 'public.reglages_achats'::regclass
                           and pg_get_constraintdef(oid) ~ 'periode_mois = ANY \(liste_periodes_mois\(\)\)'), 1, 'PE-0 : contrainte de liste sur periode_mois');
   perform pg_temp.egal((select indisunique from pg_index where indexrelid = 'public.reglages_achats_un_par_espace'::regclass), true, 'PE-0 : une ligne par espace');

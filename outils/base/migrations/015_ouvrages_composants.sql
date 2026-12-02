@@ -133,10 +133,12 @@ drop trigger if exists ac_articles_vente_compose_coherent on public.articles_ven
 create trigger ac_articles_vente_compose_coherent before update of type on public.articles_vente
   for each row execute function public.articles_vente_compose_coherent();
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- ------------------------------------------------------------------ 3. Registre, listes, par où, identifiant figé
 insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication) values
   ('articles_vente_composants', 'source', null, null, false, 'Les composants de chaque ouvrage du devis : quel article, quelle quantité, dans quel ordre.')
-on conflict (nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
+on conflict (espace_id, nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
   a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication;
 
 -- Écart volontaire au modèle 014 : PAS de poser_listes_fermees() ici. Elle retire, repose et revalide les contraintes de TOUTES les
@@ -165,4 +167,5 @@ end $$;
 select public.remplir_mode_emploi();
 update public.mode_emploi_objets set creer = true, phrase_sans_creer = null where objet = 'articles_vente_composants' and not creer;
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

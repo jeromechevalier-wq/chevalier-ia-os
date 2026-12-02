@@ -123,7 +123,7 @@ create or replace function pg_temp.droits_h45() returns void language plpgsql as
 declare v text := ''; r text; d text; v_vue text; v_f text := 'public.decider_hausse(uuid, text, date, numeric, text, uuid)';
 begin
   perform pg_temp.egal(public.liste_decisions_hausse(), array['acceptee', 'a_negocier', 'changer_fournisseur'], 'H-1 : liste des décisions');
-  perform pg_temp.egal((select nature from public.registre_tables where nom_table = 'decisions_hausses'), 'source', 'H-1 : table au registre, source');
+  perform pg_temp.egal((select nature from pg_temp.registre() where nom_table = 'decisions_hausses'), 'source', 'H-1 : table au registre, source');
   perform pg_temp.egal((select count(*)::int from pg_constraint where conrelid = 'public.decisions_hausses'::regclass
                           and pg_get_constraintdef(oid) ~ 'decision = ANY \(liste_decisions_hausse\(\)\)'), 1, 'H-1 : contrainte de liste sur decision');
   perform pg_temp.egal((select indisunique from pg_index where indexrelid = 'public.decisions_hausses_une_en_cours'::regclass), true, 'H-1 : une en cours par article');

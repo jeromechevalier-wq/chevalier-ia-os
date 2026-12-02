@@ -51,6 +51,10 @@ try {
   // Comme le plan C de Cloud SQL : un compte de connexion sans droit propre, membre des rôles porte et robot_reflets.
   r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_reflets']);
   if (r.status) throw new Error(r.stderr);
+  // 050 : le geste d'installation d'un espace (compte propriétaire) : chaque espace reçoit sa copie du registre et du mode d'emploi.
+  // esp-c n'est PAS préparé : il sert à prouver qu'un espace non préparé lit un mode d'emploi vide (essai 10b).
+  r = psql('plan', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-b');"]);
+  if (r.status) throw new Error(r.stderr);
 
   const require = createRequire(path.join(RACINE_DEPOT, 'functions/package.json'));
   const pg = require('pg');
@@ -317,7 +321,7 @@ try {
     assert.ok(r3.statut === 200 || r3.statut === 204, JSON.stringify(r3.json));
     assert.equal(admin(`select nom_agence || '|' || siret from public.etablissements_fournisseur where id = '${ag}'`), `Agence renommée K8|${siret}`);
     assert.deepEqual(ab.DETAILS_REFUS.cle_metier_figee, [409, 'Ce champ ne change plus après sa création.']);
-    assert.equal(admin('select coalesce(string_agg(table_nom, \',\'), \'\') from public.controle_cles_metier()'), '', 'rien en attente (A40 : le code des chantiers est cadenassé par 025)');
+    assert.equal(admin('set app.espace_id = \'esp-a\'; select coalesce(string_agg(table_nom, \',\'), \'\') from public.controle_cles_metier()'), '', 'rien en attente (A40 : le code des chantiers est cadenassé par 025)');
     await propre();
   });
   // ———————————————— PR A18 (migration 021) : fiches fournisseur et agence, articles de référence ; les 5 actions par chaque voie (correction Fable 8)
@@ -426,6 +430,22 @@ try {
     assert.equal(c.statut, 200, JSON.stringify(c.json));
     assert.ok(c.json.length > 0 && c.json.every((x) => x.modifiable === 'oui' || (x.phrase_cadenas ?? '').length >= 10), 'chaque champ cadenassé a sa phrase');
     assert.equal((await appel('POST', '/rest/v1/mode_emploi_objets', NAV('lea'), { objet: 'pirate', creer: true })).statut >= 400, true, 'écriture refusée');
+    // 050 : chaque espace lit SA copie (mêmes lignes, autres identifiants) ; un espace jamais préparé lit un mode d'emploi vide ; le modèle n'est lu par personne.
+    const URL_CHAMPS = '/rest/v1/mode_emploi_champs?select=id,espace_id,objet,champ,modifiable,phrase_cadenas&order=objet.asc,champ.asc';
+    espace = 'esp-a';   // l'essai 10 a laissé l'espace B
+    const deA = (await appel('GET', URL_CHAMPS, NAV('lea'))).json;
+    assert.ok(deA.length > 400 && deA.every((x) => x.espace_id === 'esp-a'), `A ne lit que ses lignes (${deA.length} lignes)`);
+    espace = 'esp-b';
+    const deB = (await appel('GET', URL_CHAMPS, NAV('lea'))).json;
+    assert.ok(deB.every((x) => x.espace_id === 'esp-b'), 'B ne lit que ses lignes');
+    const sansId = (l) => JSON.stringify(l.map(({ objet, champ, modifiable, phrase_cadenas }) => [objet, champ, modifiable, phrase_cadenas]));
+    assert.equal(sansId(deB), sansId(deA), 'même mode d’emploi dans les deux espaces');
+    assert.equal(deB.some((x) => deA.some((y) => y.id === x.id)), false, 'aucune ligne partagée');
+    assert.deepEqual((await appel('GET', `${URL_CHAMPS}&espace_id=eq.modele-base`, NAV('lea'))).json, [], 'le modèle ne se lit pas depuis un espace');
+    espace = 'esp-c';
+    assert.deepEqual((await appel('GET', URL_CHAMPS, NAV('lea'))).json, [], 'espace non préparé : mode d’emploi vide');
+    assert.deepEqual((await appel('GET', '/rest/v1/mode_emploi_objets?select=objet', NAV('lea'))).json, [], 'espace non préparé : objets vides');
+    espace = 'esp-a';
   });
   // ———————————————— PR A1 (migrations 022 et 023) : les gestes des Achats qui quittent n8n, par la porte ; qui = e-mail vérifié, par où = la voie
   const facture = (id) => admin(`select statut || '|' || coalesce(decide_par, '') || '|' || coalesce(chantier_id::text, '') || '|' || (decide_par_id is not distinct from public.personne_id(decide_par))::text from public.factures where id = '${id}'`);
