@@ -18,7 +18,7 @@ const environ = (n) => `≈${NBSP}${eurosCalcul(n)}`;
 /** Les textes fixes (cadre, bulles, fiche d'appel, case Dirigeant). */
 export const TEXTES = Object.freeze({
   titreCadre: 'À négocier chez ce fournisseur',
-  aideCadre: 'Les articles de ce fournisseur sur lesquels tu as cliqué « Négocier », tant que le résultat n’est pas noté. Les montants sont les mêmes que dans Prix et hausses.',
+  aideCadre: 'Les articles de ce fournisseur sur lesquels tu as cliqué « Prévoir une négociation », tant que le résultat n’est pas noté. Les montants sont les mêmes que dans Prix et hausses.',
   videANegocier: 'Aucun article à négocier chez ce fournisseur.',
   videNegocie: 'Aucun prix négocié chez ce fournisseur pour l’instant.',
   erreurCadre: 'Les négociations n’ont pas pu être lues.',

@@ -11,7 +11,7 @@ import { ETATS_EN_COURS, ETATS_NEGOCIATION, LIBELLES_ETAT, TEXTES_MANQUANTS, rai
 import { jjmm, parQui } from './hausses-logique.js';
 
 export const TITRE = 'Négociations';
-export const EXPLICATION = 'Toutes tes négociations de prix : à faire, obtenues, refusées ou terminées. Une négociation naît du bouton « Négocier » de Prix et hausses.';
+export const EXPLICATION = 'Toutes tes négociations de prix : à faire, obtenues, refusées ou terminées. Une négociation naît du bouton « Prévoir une négociation » de Prix et hausses.';
 export const ROUTE_NEGOCIATIONS = 'tableauachats/negociations';
 export const ROUTE_HAUSSES = 'tableauachats/tableau/hausses';
 export const TYPE_NEGOCIATION = 'negociation';
@@ -24,7 +24,7 @@ export const LIGNES_AFFICHEES = 3;
 export const TEXTES = Object.freeze({
   chargement: 'Lecture des négociations…',
   vide: 'Aucune négociation pour l’instant.',
-  videAide: 'Pour en commencer une : menu « Hausses de prix », puis sur la carte d’un article en hausse, clique « Négocier ».',
+  videAide: 'Pour en commencer une : menu « Hausses de prix », puis sur la carte d’un article en hausse, clique « Prévoir une négociation ».',
   videBouton: 'Ouvrir les hausses de prix',
   rienEnCours: 'Aucune négociation en cours.',
   rechercheVide: 'Aucune négociation ne correspond à ta recherche.',
