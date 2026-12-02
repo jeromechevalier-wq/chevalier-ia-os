@@ -166,22 +166,37 @@ test('F2 pastille de contrôle : forme, couleur, texte et infobulle ; jamais ver
   await capturer(page, info, 'F2-pastilles');
 });
 
+// N3-B, 2e partie (règle du 02/12/2026) : un numéro ou une date que la lecture n'a pas trouvés montrent « – » suivi du ⓘ, sur la carte du Kanban comme dans la Liste.
+test('B9-kanban facture sans numéro ni date : la carte écrit « N° – ⓘ » et « date : – ⓘ » (« Non lu sur la facture. ») ; le ⓘ n’ouvre pas la facture ; même chose dans la Liste', async ({ page }, info) => {
+  await ecrireDocument('base_parametres/connexion', FICHE());
+  await poserFauxReseau(page);
+  await page.addInitScript(() => { const f = window.__faux.factures.find((x) => x.statut === 'a_valider'); f.numero = null; f.numero_normalise = null; f.date_facture = null; window.__sansNumero = f.id; });
+  await connecter(page, undefined, { route: ROUTE });
+  await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
+  const id = await page.evaluate(() => window.__sansNumero);
+  const zone = carte(page, id).locator('[data-role="numero-date"]');
+  await expect(zone.locator('[data-role="donnee-manquante"]')).toHaveCount(2);
+  expect((await zone.innerText()).replace(/\s+/g, ' ').trim()).toBe('N° – · date : –');
+  for (const t of await zone.locator('[role="tooltip"]').allTextContents()) expect(t).toBe('Non lu sur la facture.');
+  await zone.locator('button[data-role="info"]').first().click(); // la bulle, pas la page de la facture
+  await expect(zone.locator('[role="tooltip"]').first()).toBeVisible();
+  await expect(page.locator('[data-bloc="champs"]')).toHaveCount(0);
+  await carte(page, id).scrollIntoViewIfNeeded();
+  await capturer(page, info, 'B9-kanban-numero-date-tiret-info');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await expect(ligne(page, id).locator('td[data-role="numero"] [role="tooltip"]')).toHaveText('Non lu sur la facture.');
+  await expect(ligne(page, id).locator('td[data-role="date"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+});
+
 test('F3 vue Liste : le tableau, le tri par en-tête, la recherche sans accents et le filtre par fournisseur', async ({ page }, info) => {
   await ouvrir(page);
   await page.getByRole('button', { name: 'Liste' }).click();
   await expect(page.locator('tr[data-facture]')).toHaveCount(14);
-  // B9 (règle du 02/12/2026) : une facture pas encore décidée montre « – » suivi du ⓘ dans « Décidée le/par » ; la bulle dit pourquoi ; plus aucun « — » dans le tableau.
-  const nonDecidees = page.locator('tr[data-facture] td[data-libelle="Décidée le/par"] [data-role="donnee-manquante"]');
-  expect(await nonDecidees.count()).toBeGreaterThan(0);
-  await expect(nonDecidees.first()).toHaveText('–', { useInnerText: true });
-  await expect(nonDecidees.first().locator('[role="tooltip"]')).toHaveText('Pas encore de décision : la facture n’a été ni acceptée ni refusée.');
-  expect(await page.locator('tr[data-facture]').evaluateAll((trs) => trs.some((tr) => tr.innerText.includes('—')))).toBe(false);
-  // Le ⓘ ouvre sa bulle, jamais la page de la facture.
-  await nonDecidees.first().locator('button[data-role="info"]').click();
-  await expect(nonDecidees.first().locator('[role="tooltip"]')).toBeVisible();
-  await expect(page.locator('[data-bloc="champs"]')).toHaveCount(0);
-  await capturer(page, info, 'B9-liste-decidee-tiret-info');
-  await page.keyboard.press('Escape');
+  // « Décidée le/par » d'une facture pas encore décidée est sans objet, pas un manque (décision du 02/12/2026) : « — » comme avant, sans ⓘ.
+  const nonDecidee = page.locator('tr[data-facture] td[data-libelle="Décidée le/par"]').filter({ hasText: /^—$/ });
+  expect(await nonDecidee.count()).toBeGreaterThan(0);
+  await expect(page.locator('tr[data-facture] td[data-libelle="Décidée le/par"] [data-role="donnee-manquante"]')).toHaveCount(0);
   await page.getByLabel('Rechercher une facture').fill('electro');
   await expect(page.locator('tr[data-facture]')).toHaveCount(0); // la seule facture « Électro » est archivée
   await expect(page.locator('[data-etat="vide"]')).toContainText('Aucune facture ne correspond à ta recherche.');

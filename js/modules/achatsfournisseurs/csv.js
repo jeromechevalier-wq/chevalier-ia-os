@@ -42,13 +42,15 @@ export function cellulesSurcoutCsv(f, surcouts) {
   const ligne = lues ? surcouts.ligneDe(f) : null;
   const m = lues ? montantsFournisseur(ligne) : null;
   const r = raisonsFournisseur(ligne, { vueLue: lues, periodeMois: surcouts?.periodeMois ?? null });
-  const cellule = (montant) => (montant ? montant.exact : '');
+  // Un zéro CONNU (« 0 € (le moins cher) ») écrit 0 dans la colonne de chiffres (la remarque garde ses mots) ; la colonne ne reste vide que si la valeur manque.
+  const zeroConnu = (raison) => /^0\s€/.test(String(raison?.texte ?? ''));
+  const cellule = (montant, raison) => (montant ? montant.exact : zeroConnu(raison) ? 0 : '');
   const dernier = m?.dernier ?? null, moyen = m?.moyen ?? null;
   const pourquoi = (montant, raison, libelle) => (montant ? '' : `${libelle} : ${raison?.texte ?? 'pas disponible pour l’instant'}`);
   // Les deux montants manquent pour la même raison : elle n'est écrite qu'une fois.
   const remarque = !dernier && !moyen && r.dernier?.texte === r.moyen?.texte ? `Surcoût : ${r.dernier?.texte ?? 'pas disponible pour l’instant'}`
     : [pourquoi(dernier, r.dernier, 'Surcoût au dernier prix'), pourquoi(moyen, r.moyen, 'Surcoût au prix moyen')].filter(Boolean).join(' ; ');
-  return [cellule(dernier), cellule(moyen), remarque];
+  return [cellule(dernier, r.dernier), cellule(moyen, r.moyen), remarque];
 }
 
 /**

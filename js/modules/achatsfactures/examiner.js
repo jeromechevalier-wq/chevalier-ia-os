@@ -23,7 +23,7 @@ import { recompterNegociations, recompterHaussesATraiter } from '../achatscommun
 import { dessinerBandeauxPrix } from './bandeau-prix.js';
 import { scoreConfiance } from './score.js';
 import { preparerMessage, courrielAffichable, champOuTiret } from './courriel.js';
-import { ouManque } from '../achatscommun/tiret-manquant.js';
+import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { alerteNomFournisseur, offreRouverture, offreLiaison, construireCorps, motifValide, MOTIF_MIN, MESSAGE_ROUVERTE, MESSAGE_RELIEE, CODES_LIAISON_PERIMEE,
   LIBELLE_AUCUN_CHANTIER, AIDE_SANS_CHANTIER, PHRASE_ARCHIVEE, PHRASE_LIAISON_ARCHIVEE, TEXTE_CONFIRMATION,
   offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
@@ -295,9 +295,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         : h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-lignes' },
           h('thead', {}, h('tr', {}, ['Réf.', 'Désignation', 'Qté', 'Prix unitaire HT', 'Remise', 'Total HT', 'TVA'].map((t) => h('th', { scope: 'col' }, t)))),
           h('tbody', {}, d.lignes.map((l) => h('tr', { dataset: { ligne: String(l.position) } },
+            // « Remise » : une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
             h('td', { dataset: { libelle: 'Réf.' } }, ouManque(champOuTiret(l.reference_fournisseur), BULLES_FACTURE.nonLu, 'Réf.')), h('td', { dataset: { libelle: 'Désignation' } }, ouManque(champOuTiret(l.designation), BULLES_FACTURE.nonLu, 'Désignation')),
             h('td', { dataset: { libelle: 'Qté' } }, nombre(l.quantite) === '—' ? ouManque('—', BULLES_FACTURE.nonLu, 'Qté') : `${nombre(l.quantite)}${l.unite ? ` ${l.unite}` : ''}`), cellulePrix(l),
-            h('td', { dataset: { libelle: 'Remise' } }, l.remise_pct ? `${nombre(l.remise_pct)} %` : ouManque('—', BULLES_FACTURE.remise, 'Remise')), h('td', { class: 'montant', dataset: { libelle: 'Total HT' } }, ouManque(euros(l.montant_ht), BULLES_FACTURE.nonLu, 'Total HT')),
+            h('td', { dataset: { libelle: 'Remise' } }, l.remise_pct ? `${nombre(l.remise_pct)} %` : '—'), h('td', { class: 'montant', dataset: { libelle: 'Total HT' } }, ouManque(euros(l.montant_ht), BULLES_FACTURE.nonLu, 'Total HT')),
             h('td', { dataset: { libelle: 'TVA' } }, l.taux_tva === null || l.taux_tva === undefined ? ouManque('—', BULLES_FACTURE.nonLu, 'TVA') : `${nombre(l.taux_tva)} %`))))));
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), corps);
   }

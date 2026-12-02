@@ -67,7 +67,8 @@ async function poserBase(page, donnees = jeu()) {
         const select = u.searchParams.get('select') ?? '';
         window.__requetes.push({ chemin: u.pathname, select, methode: init.method, corps });
         if (u.pathname === '/rest/v1/fournisseurs_a_verifier') return liste(etat.file);
-        if (u.pathname === '/rest/v1/ibans_confirmes') return liste(etat.confirmations);
+        if (u.pathname === '/rest/v1/ibans_confirmes') { if (window.__mode.ibansEnPanne) return rep(500, { message: 'panne simulée' }); return liste(etat.confirmations); }
+        if (u.pathname === '/rest/v1/etablissements_fournisseur' && window.__mode.agencesEnPanne && (init.method ?? 'GET') === 'GET') return rep(500, { message: 'panne simulée' });
         if (u.pathname === '/rest/v1/fournisseurs') {
           if (window.__mode.ficheEnPanne && select.split(',').includes('statut')) return rep(500, { message: 'panne simulée' });
           return liste(etat.fournisseurs);
@@ -189,6 +190,26 @@ test('A53-3 « + Agence » et le crayon d’agence marchent depuis la fiche ouve
   expect((await appelsPorte(page))[1]).toEqual({ action: 'ajouter_agence', corps: { fournisseur_id: 'f-quinc', nom_agence: 'Agence Sud', siret: '90000000400029' } });
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, '3-fiche-deux-agences');
+});
+
+// Relecture de la PR 911 : une bulle ne dit jamais une phrase fausse. « Lecture en erreur » n'est pas « vraiment absent ».
+test('B7-fiche lectures en erreur : vérifications d’IBAN illisibles = « Non lu » reste écrit, suivi d’un ⓘ ; agences illisibles = « – ⓘ » (« … n’ont pas pu être lues »), jamais « Aucune agence… »', { annotation: { type: 'erreurs-reseau-attendues', description: 'les vérifications d’IBAN et les agences répondent 500 exprès' } }, async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await page.evaluate(() => { window.__mode.ibansEnPanne = true; window.__mode.agencesEnPanne = true; });
+  await nom(page, 'Aciers Exemple').click();
+  await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Aciers Exemple');
+  const iban = fiche(page).locator('[data-ligne="iban"] dd');
+  expect((await iban.locator('[data-role="iban-non-lu"]').innerText()).trim()).toBe('Non lu'); // les mots restent visibles (signal de vigilance)
+  await expect(iban.locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await expect(iban.locator('[data-role="iban-non-lu"] button[data-role="info"] [role="tooltip"]')).toHaveText('Pas disponible pour l’instant : les vérifications d’IBAN n’ont pas pu être lues.');
+  await expect(fiche(page).locator('[data-role="pastille-iban"]')).toHaveCount(0); // jamais un IBAN montré « vérifié » sur une lecture incomplète
+  const agences = fiche(page).locator('[data-ligne="agences"] dd');
+  await expect(agences.locator('[data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  await expect(agences.locator('[role="tooltip"]')).toHaveText('Pas disponible pour l’instant : les agences n’ont pas pu être lues.');
+  expect(await fiche(page).evaluate((f) => f.textContent)).not.toMatch(/Aucune agence|Aucun IBAN lu/);
+  await iban.locator('button[data-role="info"]').hover();
+  await capturer(page, info, 'B7-fiche-iban-non-lu');
 });
 
 test('A53-4 cas d’erreur : la fiche illisible le dit avec « Réessayer » (jamais « introuvable »), puis s’ouvre', async ({ page }, info) => {

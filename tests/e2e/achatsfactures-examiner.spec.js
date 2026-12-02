@@ -196,12 +196,14 @@ test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois l
   await expect(bloc(page, 'champs').locator('[data-champ="ttc"]')).toContainText(/1\s?541,40/);
   await expect(bloc(page, 'lignes').locator('tbody tr')).toHaveCount(3);
   // B9 (règle du 02/12/2026) : une case que la lecture n'a pas remplie montre « – » suivi du ⓘ ; plus aucun « — » dans les champs ni dans les lignes.
-  await attendreTiretInfo(bloc(page, 'lignes').locator('tr[data-ligne="1"] td[data-libelle="Remise"]'), 'Pas de remise lue sur cette ligne de la facture.');
-  expect(await bloc(page, 'lignes').innerText()).not.toContain('—');
+  await attendreTiretInfo(bloc(page, 'champs').locator('[data-champ="expediteur"]'), 'Expéditeur inconnu : la facture n’est pas arrivée par e-mail, ou son courriel n’a pas pu être lu.');
   expect(await bloc(page, 'champs').innerText()).not.toContain('—');
-  await bloc(page, 'lignes').locator('tr[data-ligne="1"] td[data-libelle="Remise"] button[data-role="info"]').hover();
+  // Une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
+  await expect(bloc(page, 'lignes').locator('td[data-libelle="Remise"]')).toHaveText(['—', '—', '—']);
+  await expect(bloc(page, 'lignes').locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await bloc(page, 'champs').locator('[data-champ="expediteur"] button[data-role="info"]').hover();
   await bloc(page, 'lignes').scrollIntoViewIfNeeded();
-  await capturer(page, info, 'B9-facture-lignes-tiret-info');
+  await capturer(page, info, 'B9-facture-champs-tiret-info');
   await page.mouse.move(2, 2);
   await expect(bloc(page, 'message').locator('[data-role="message-extrait"]')).toContainText('Veuillez trouver ci-joint la facture du mois.');
   await expect(page.locator('.score-barre')).toBeVisible();

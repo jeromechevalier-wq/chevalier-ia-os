@@ -1321,13 +1321,14 @@ test('A75-1.7 B8 poids indisponible (vue absente : migration 035 pas installée)
   await ouvrirEcran(page);
   await expect(lignesArticles(page)).toHaveCount(7);
   expect((await ordreLignes(page))[0]).toBe('a6'); // « Colle à bois 750 g » : tri par désignation, comme avant
-  await attendreTiretInfo(ligne(page, 'a1').locator('.texte-achete'), 'Montant acheté pas disponible pour l’instant : le « Poids € » n’a pas pu être lu.');
+  await attendreTiretInfo(ligne(page, 'a1').locator('.texte-achete'), 'Pas encore possible avec cette base.');
   expect(await lignesArticles(page).locator('.texte-achete').evaluateAll((cs) => cs.some((c) => c.innerText.includes('—')))).toBe(false); // plus de « — » dans la colonne
   await expect(ligne(page, 'a1').locator('.poids-classe')).toHaveCount(0);
   const bouton = comboPoids(page).locator('[data-action="ouvrir-poids"]');
   await expect(bouton).toHaveAttribute('aria-disabled', 'true');
   await expect(textePoids(page)).toHaveText('Poids € : tous');
-  await expect(comboPoids(page).locator('.poids-euros-raison')).toHaveText('Pas encore possible avec cette base.');
+  await expect(comboPoids(page).locator('.poids-euros-raison')).toHaveText('Pas encore possible avec cette base.'); // la bulle de « Acheté » dit la même raison
+  await expect(lignesArticles(page).locator('[data-role="achete-lecture"]')).toHaveCount(0); // la lecture est finie : plus de « … »
   await bouton.dispatchEvent('click'); // aria-disabled : Playwright refuse un vrai clic ; le clic envoyé quand même n'ouvre rien
   await expect(panneauPoids(page)).toBeHidden();
   await expect(page.locator('p.erreur[role="alert"]:not([hidden])')).toHaveCount(0);
@@ -1338,7 +1339,7 @@ test('A75-1.7 B8 poids indisponible (vue absente : migration 035 pas installée)
 test('A75-1.7 B8 base Supabase (adresse .supabase.co inventée) : « Poids € » grisé avec sa raison, « – ⓘ » partout dans « Acheté »', async ({ page }, info) => {
   await ouvrirEcran(page, { adresseBase: https('abcdefghijklmnop.supabase.co') });
   await expect(lignesArticles(page)).toHaveCount(7);
-  await attendreTiretInfo(ligne(page, 'a4').locator('.texte-achete'), 'Montant acheté pas disponible pour l’instant : le « Poids € » n’a pas pu être lu.');
+  await attendreTiretInfo(ligne(page, 'a4').locator('.texte-achete'), 'Pas encore possible avec cette base.');
   await expect(lignesArticles(page).locator('.texte-achete [data-role="donnee-manquante"]')).toHaveCount(7);
   await expect(comboPoids(page).locator('[data-action="ouvrir-poids"]')).toHaveAttribute('aria-disabled', 'true');
   await expect(comboPoids(page).locator('.poids-euros-raison')).toHaveText('Pas encore possible avec cette base.');
@@ -2073,7 +2074,7 @@ test('C9-2 CS-25-G4 sans la vue du surcoût (base plus ancienne) : la ligne dit 
   await expect(bande(page)).toContainText('Écart entre le moins cher et le plus cher');
   // C12 (G4) : la ligne reste ; N3-B : « Surcoût sur un an : – ⓘ », la raison dans la bulle.
   expect((await fenetre(page).locator('[data-role="surcout-groupe-texte"]').innerText()).replace(/\s+/g, ' ').trim()).toBe('Surcoût sur un an : –');
-  await attendreTiretInfo(fenetre(page).locator('[data-role="surcout-groupe-texte"]'), 'Pas assez de données pour le calculer.');
+  await attendreTiretInfo(fenetre(page).locator('[data-role="surcout-groupe-texte"]'), 'Pas disponible pour l’instant : le calcul n’a pas pu être lu.'); // la lecture a échoué : ce n'est pas « pas assez de données »
   await expect(fenetre(page).locator('[data-role="voir-calcul-groupe"]')).toBeHidden();
 });
 
@@ -2473,12 +2474,13 @@ test('CS-25-G4 aucune ligne de la base pour le plus cher : « Surcoût sur un an
   await attendreTiretInfo(texteSurcout(page), 'Pas assez de données pour le calculer.');
   await expect(infoGroupe(page)).toBeHidden();
 });
-test('CS-25-G4 lecture du surcoût de la base en échec : même texte, sans ⓘ', async ({ page }) => {
+test('CS-25-G4 lecture du surcoût de la base en échec : « Surcoût sur un an : – ⓘ », la bulle dit « … le calcul n’a pas pu être lu. » (pas « pas assez de données »), sans ⓘ du calcul', async ({ page }) => {
   await ouvrirEcran(page, { tables: tablesC12(), pannes: ['v_hausses_cartes'] });
   await ouvrirGroupe(page);
   await courbePrete(page);
   expect((await texteSurcout(page).innerText()).replace(/\s+/g, ' ').trim()).toBe('Surcoût sur un an : –');
-  await attendreTiretInfo(texteSurcout(page), 'Pas assez de données pour le calculer.');
+  await attendreTiretInfo(texteSurcout(page), 'Pas disponible pour l’instant : le calcul n’a pas pu être lu.');
+  await expect(texteSurcout(page)).toHaveAttribute('data-lecture', 'echec');
   await expect(infoGroupe(page)).toBeHidden();
 });
 test('CS-25-G5 total de la base arrondi à 0 € : « Surcoût sur un an : 0 € »', async ({ page }) => {

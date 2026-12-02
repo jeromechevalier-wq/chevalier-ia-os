@@ -10,6 +10,7 @@ import { eurosCalcul, moisLibelle } from '../achatscommun/calcul-surcout.js';
 import { ETATS_ECRAN, ETATS_ECRAN_EN_COURS, ETATS_NEGOCIATION, LIBELLES_ETAT, TEXTES_MANQUANTS, raisonEnJeu } from '../achatscommun/negociations.js';
 import { enContestation, pastilleTableau, sousPastilleTableau, textePrixObtenuContestation, numeroFacture, TEXTES_CONTESTATION } from '../achatscommun/contestations.js';
 import { jjmm, parQui } from './hausses-logique.js';
+import { phraseBulle } from '../achatscommun/donnee-manquante.js';
 
 export const TITRE = 'Négociations';
 export const EXPLICATION = 'Toutes tes négociations de prix et tes contestations de factures : à faire, obtenues, refusées ou terminées. Une négociation naît du bouton « Prévoir une négociation » de Prix et hausses ; une contestation, du bouton « Contester » d’une facture plus chère que le prix négocié.';
@@ -200,8 +201,8 @@ export const BULLES_NEGOCIATION = Object.freeze({
   prixNegocieInconnu: 'Prix négocié inconnu : aucun prix obtenu n’est enregistré pour cet article.',
   dateInconnue: 'Date inconnue : la date de la décision n’est pas enregistrée.',
 });
-/** Une raison de la base (« pas assez de données… ») écrite comme une phrase de bulle : majuscule au début, point à la fin ; les mots ne changent pas. */
-export const phraseBulle = (raison) => { const t = String(raison ?? '').trim(); return t ? `${t.charAt(0).toUpperCase()}${t.slice(1)}${/[.!?…]$/.test(t) ? '' : '.'}` : ''; };
+/** Une raison de la base (« pas assez de données… ») écrite comme une phrase de bulle : la fonction commune des Achats (achatscommun/donnee-manquante.js), réexportée ici. */
+export { phraseBulle };
 /** « Pas encore de résultat » : la bulle cite le vrai nom du bouton de la ligne (négociation ou contestation) ; aucune mention de bouton quand la ligne n'en a pas. */
 export const bullePasEncoreDeResultat = (l) => (aBoutonNoter(l) ? `Pas encore de résultat : note-le avec le bouton « ${texteBoutonNoter(l)} ».` : BULLES_NEGOCIATION.pasEncoreDeResultat);
 /**

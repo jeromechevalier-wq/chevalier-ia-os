@@ -4,7 +4,7 @@
 // 1 € »), ou un MANQUE, qui devient « – ⓘ » avec la raison dans la bulle. Fichier d'écran : il n'est PAS copié vers le serveur.
 import { h, iconeInfo, valeurManquante } from '../../os/ui.js';
 
-/** Une raison écrite comme une phrase de bulle : majuscule au début, point à la fin ; les mots ne changent pas. */
+/** Une raison écrite comme une phrase de bulle : majuscule au début, point à la fin ; les mots ne changent pas. LA seule `phraseBulle` des Achats (les autres fichiers l'importent d'ici). */
 export const phraseBulle = (raison) => { const t = String(raison ?? '').trim(); return t ? `${t.charAt(0).toUpperCase()}${t.slice(1)}${/[.!?…]$/.test(t) ? '' : '.'}` : ''; };
 
 /**
@@ -30,6 +30,18 @@ export const BULLE_NON_LUE = 'Pas disponible pour l’instant : cette valeur n�
 
 /** « – ⓘ » pour une raison de manque (`libelle` : le nom de la case, lu à voix haute). */
 export const manqueDeRaison = (raison, libelle = '') => valeurManquante(bulleDeRaison(raison) || BULLE_NON_LUE, libelle);
+
+/** Le tiret que les fonctions de format des Achats rendent pour une valeur absente (aussi la valeur sentinelle « champ vide » des fiches, cles-metier.js). */
+export const TIRET_VIDE = '—';
+/**
+ * Pour les écrans dont les fonctions de format rendent « — » quand la valeur manque (euros, dateFr, champOuTiret, texteAchete… : elles servent aussi au tri, à l'export
+ * et aux tests, elles ne changent pas) : `valeur` telle quelle quand elle existe ; sinon « – ⓘ » avec `bulle` (pourquoi la valeur manque, et quoi faire quand c'est
+ * possible) et `libelle` (le nom de la case, lu à voix haute). Un élément déjà construit (span, tableau d'éléments) est toujours rendu tel quel.
+ */
+export function ouManque(valeur, bulle, libelle = '') {
+  const vide = valeur === null || valeur === undefined || (typeof valeur === 'string' && (valeur.trim() === '' || valeur.trim() === TIRET_VIDE));
+  return vide ? valeurManquante(bulle, libelle) : valeur;
+}
 
 /**
  * Un badge qui QUALIFIE une valeur présente (« Peu de données », cas 6 tranché par Jérôme) : le badge reste écrit en toutes lettres, suivi du ⓘ commun ; un clic

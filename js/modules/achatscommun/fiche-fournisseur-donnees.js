@@ -54,6 +54,7 @@ export function creerDonneesFiche({ client, actions, chargerIbansConfirmes, char
       fournisseurs: emails ? fo.lignes.map((x) => ({ ...x, email: emails.get(x.id) ?? null })) : fo.lignes,
       emailsLus: emails !== null,
       agences: ag.status === 'fulfilled' && !ag.value.tronque ? ag.value.lignes : [],
+      agencesLues: ag.status === 'fulfilled' && !ag.value.tronque, // faux : lecture en échec ou coupée (la fiche dit « n'ont pas pu être lues », jamais « aucune agence »)
       ibans: ib.status === 'fulfilled' ? ib.value : null,
       factures: fa.status === 'fulfilled' && fa.value.complete ? fa.value.liste : null,
       faux: fx.status === 'fulfilled' ? fx.value : null, // [] chez Supabase (pas de table) ; null = illisible

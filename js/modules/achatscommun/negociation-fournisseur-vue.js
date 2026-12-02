@@ -6,6 +6,7 @@
 // Le cadre garde sa place : il se redessine SUR PLACE (lecture, échec avec « Réessayer », ok), la fiche n'est pas redessinée.
 import { h, valeurManquante } from '../../os/ui.js';
 import { feuilleCommune } from './fenetre-iban.js';
+import { phraseBulle } from './donnee-manquante.js';
 import { boutonVoirCalcul } from './calcul-surcout-vue.js';
 import { periodeAchats } from './periode.js';
 import { TEXTES, modeleFournisseur, bullesSurcout, bullesEconomies, phraseNegociees, enteteMoyen, libelleMoyenTexte, phraseLegende } from './negociation-fournisseur.js';
@@ -21,8 +22,6 @@ export const BULLES_CADRE = Object.freeze({
   calculNonLu: 'Pas disponible pour l’instant : le calcul n’a pas pu être lu.',
   sansRaison: 'Pas assez de données pour le calculer.',
 });
-/** Une raison écrite comme une phrase de bulle : majuscule au début, point à la fin ; les mots ne changent pas. */
-const phraseBulle = (raison) => { const t = String(raison ?? '').trim(); return t ? `${t.charAt(0).toUpperCase()}${t.slice(1)}${/[.!?…]$/.test(t) ? '' : '.'}` : ''; };
 /**
  * Une INFORMATION n'est pas un manque (cas 4 tranché par Jérôme) : « aucun : c'est le moins cher », « 0 € (au prix du moins cher) », « moins de 1 € » restent écrits dans la case.
  */

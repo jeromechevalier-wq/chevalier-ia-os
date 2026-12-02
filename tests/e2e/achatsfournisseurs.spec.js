@@ -663,7 +663,7 @@ async function attendreTiretInfo(zone, bulle, nombre = 1) {
     await expect(manques.nth(i).locator('button[data-role="info"] [role="tooltip"]')).toHaveText(bulle);
   }
 }
-test('A35-3 B7-liste un fournisseur sans IBAN est visible : « – ⓘ » dans « IBAN » et « État » (les bulles disent pourquoi), sans pastille ni bouton, rangé en dernier, compté et trouvé par la recherche', async ({ page }, info) => {
+test('A35-3 B7-liste un fournisseur sans IBAN est visible : « Aucun IBAN lu » reste écrit (suivi d’un ⓘ), « État » et « Factures » en « – ⓘ » (les bulles disent ce qui est vrai), sans pastille ni bouton, rangé en dernier, compté et trouvé par la recherche', async ({ page }, info) => {
   await poserBase(page, jeuAvecSansIban());
   await ouvrir(page);
   await expect(page.locator('tr.ligne-liste')).toHaveCount(5);
@@ -673,9 +673,14 @@ test('A35-3 B7-liste un fournisseur sans IBAN est visible : « – ⓘ » dans �
   await expect(page.locator('tr.ligne-liste').last()).toHaveAttribute('data-cle', 'f-bois');
   await expect(bois.locator('.cellule-nom')).toHaveText('Bois Sans Iban');
   await expect(bois).toContainText('SIREN 900000009');
-  await attendreTiretInfo(bois.locator('[data-role="sans-iban"]'), 'Aucun IBAN lu sur les factures de ce fournisseur.');
+  // Décision A35 gardée : les mots « Aucun IBAN lu » se voient sans passer sur un ⓘ ; le ⓘ qui suit dit pourquoi (pas de « – » à la place des mots).
+  expect((await bois.locator('[data-role="sans-iban"]').innerText()).trim()).toBe('Aucun IBAN lu');
+  await expect(bois.locator('[data-role="sans-iban"] [data-role="donnee-manquante"]')).toHaveCount(0);
+  await expect(bois.locator('[data-role="sans-iban"] button[data-role="info"] [role="tooltip"]')).toHaveText('Aucun IBAN lu sur les factures de ce fournisseur.');
   await attendreTiretInfo(bois.locator('td.col-etat'), 'Pas d’état : aucun IBAN n’a été lu pour ce fournisseur.');
-  expect(await bois.innerText()).not.toMatch(/Aucun IBAN lu|—/);
+  // « Factures » : le nombre est inconnu parce qu'aucune facture portant un IBAN n'a été lue (jamais « les factures n'ont pas pu être lues », qui serait faux ici).
+  await attendreTiretInfo(bois.locator('td.col-factures'), 'Nombre de factures inconnu : aucune facture portant un IBAN n’a été lue pour ce fournisseur.');
+  expect(await bois.innerText()).not.toContain('—');
   // Le ⓘ ouvre sa bulle, jamais la fiche ; la recherche ne lit pas le texte des bulles.
   await bois.locator('td.col-etat button[data-role="info"]').click();
   await expect(bois.locator('td.col-etat [role="tooltip"]')).toBeVisible();

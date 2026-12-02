@@ -14,7 +14,7 @@ import { chargement, etatErreur } from './composants.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { reglagesExportFactures } from './export.js';
 import { dateFr, nomFournisseur, SANS_FOURNISSEUR, BULLES_FACTURE } from './logique.js';
-import { ouManque } from '../achatscommun/tiret-manquant.js';
+import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { fournisseursDuVolet, etatFournisseurFacture, titreAlerteIban, chiffresTableau, libelleMois, eurosCentimes, delaiLisible, DUREES } from './logique-appli.js';
 
 export const NOM_APPLI = 'Factures';

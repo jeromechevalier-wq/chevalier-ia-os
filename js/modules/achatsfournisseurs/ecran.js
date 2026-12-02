@@ -55,7 +55,7 @@ export const TEXTE_SANS_IBAN = 'Aucun IBAN lu';
 export const BULLES_LISTE_FOURNISSEURS = Object.freeze({
   sansIban: 'Aucun IBAN lu sur les factures de ce fournisseur.',
   sansEtat: 'Pas d’état : aucun IBAN n’a été lu pour ce fournisseur.',
-  factures: 'Nombre de factures non lu : les factures n’ont pas pu être lues.',
+  factures: 'Nombre de factures inconnu : aucune facture portant un IBAN n’a été lue pour ce fournisseur.',
   siren: 'SIREN inconnu : il n’a pas été lu sur les factures de ce fournisseur.',
 });
 export const TEXTE_SANS_RESULTAT = 'Aucun fournisseur ne correspond à ta recherche.';
@@ -330,7 +330,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       }, f.nom ?? '—'), estEssai(essais, { siren: f.siren }) ? [' ', etiquetteTest()] : null, h('span', { class: 'aide', dataset: { role: 'siren' } }, ' · SIREN ', f.siren ?? valeurManquante(BULLES_LISTE_FOURNISSEURS.siren, 'SIREN'))),
       h('td', { class: 'col-iban', dataset: { libelle: 'IBAN' } }, f.montre
         ? [h('span', { class: 'iban-complet', dataset: { role: 'iban-montre' } }, ibanLisible(f.montre.iban)), f.montre.saisi ? h('span', { class: 'mention-saisi', dataset: { role: 'iban-saisi' } }, ` ${MENTION_SAISI}`) : null, autres]
-        : h('span', { class: 'aide', dataset: { role: 'sans-iban' } }, valeurManquante(BULLES_LISTE_FOURNISSEURS.sansIban, 'IBAN'))),
+        // « Aucun IBAN lu » reste ÉCRIT (décision A35 : un signal de vigilance se voit sans passer sur un ⓘ) ; le ⓘ qui suit dit pourquoi.
+        : h('span', { class: 'aide', dataset: { role: 'sans-iban' } }, TEXTE_SANS_IBAN, ' ', iconeInfo(BULLES_LISTE_FOURNISSEURS.sansIban, 'IBAN'))),
       h('td', { class: 'col-etat', dataset: { libelle: 'État' } }, f.etat ? cellEtat(f.etat, f.raison) : valeurManquante(BULLES_LISTE_FOURNISSEURS.sansEtat, 'État')),
       h('td', { class: 'col-factures', dataset: { libelle: 'Factures' } }, factures),
       h('td', { class: 'col-surcout', dataset: { libelle: 'Surcoût sur un an', role: 'surcout-fournisseur' } },

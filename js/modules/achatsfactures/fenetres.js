@@ -2,7 +2,7 @@
 // Règle commune : une fenêtre qui écrit reste OUVERTE si le serveur refuse (le message du serveur est dit dans la fenêtre, la saisie est gardée) ; elle ne se ferme que si l'écriture a réussi.
 // Aucune écriture n'est faite ici : chaque fenêtre reçoit une fonction `executer` fournie par la page (qui passe par la couche des actions métier).
 import { h, dialogue, champIntelligent } from '../../os/ui.js';
-import { ouManque } from '../achatscommun/tiret-manquant.js';
+import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { fenetreAction, MESSAGE_PAR_DEFAUT } from '../achatscommun/fenetre-action.js';
 import { naviguer, lien as lienRoute } from '../../os/router.js';
 import { preparerMessage, tailleLisible, typeLisible, lirePiecesJointes, champOuTiret } from './courriel.js';

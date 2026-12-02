@@ -577,10 +577,14 @@ describe('S33. colonne « Surcoût sur un an » : tri, filtre, pastilles, export
     assert.deepEqual(cellulesSurcoutCsv(a, surcouts), [1234.5, 640, '']); // des nombres : le fichier les écrit avec deux décimales et la virgule ; rien à remarquer
     assert.deepEqual(cellulesSurcoutCsv(d, surcouts), ['', '', 'Surcoût : aucun achat sur 12 mois']); // F3 : colonnes vides, la raison (une seule fois) dans « Remarque »
     assert.deepEqual(cellulesSurcoutCsv(a, null), ['', '', 'Surcoût : pas disponible pour l’instant']); // F4 : lecture impossible
-    // Un seul des deux montants manque : la remarque dit lequel.
+    // Relecture de la PR 911 : un zéro CONNU (« 0 € (le moins cher) », F1) écrit 0 dans la colonne (la remarque garde ses mots) ; vide seulement si la valeur manque.
+    const moinsCher = { lues: true, ligneDe: () => ({ ...lignesVue.a, nb_plus_chers: 0, nb_plus_chers_moyen: 0, surcout_periode: 0, surcout_an: 0, surcout_periode_moyen: 0, surcout_an_moyen: 0 }), periodeMois: 12 };
+    assert.deepEqual(cellulesSurcoutCsv(a, moinsCher), [0, 0, 'Surcoût : 0 € (le moins cher)']);
+    assert.match(fournisseursCsv([a], moinsCher), /;0,00;0,00;Surcoût : 0 € \(le moins cher\)\r\n/);
+    // Un seul des deux montants n'a pas de surcoût : la remarque dit lequel.
     const unSeul = { lues: true, ligneDe: () => ({ ...lignesVue.a, nb_plus_chers_moyen: 0, surcout_periode_moyen: null, surcout_an_moyen: null }), periodeMois: 12 };
     const [dernierU, moyenU, remarqueU] = cellulesSurcoutCsv(a, unSeul);
-    assert.equal(dernierU, 1234.5); assert.equal(moyenU, ''); assert.match(remarqueU, /^Surcoût au prix moyen : .+/); assert.doesNotMatch(remarqueU, /dernier prix/);
+    assert.equal(dernierU, 1234.5); assert.equal(moyenU, 0); assert.equal(remarqueU, 'Surcoût au prix moyen : 0 € (le moins cher)'); assert.doesNotMatch(remarqueU, /dernier prix/); // un zéro connu : 0 dans la colonne
     for (const c of [cellulesSurcoutCsv(d, surcouts), cellulesSurcoutCsv(a, null), cellulesSurcoutCsv(a, unSeul)]) for (const v of c.slice(0, 2)) assert.ok(v === '' || typeof v === 'number', 'jamais de texte dans une colonne de chiffres');
     const csvComplet = fournisseursCsv([a], surcouts);
     assert.match(csvComplet, /;1234,50;640,00;\r\n/);
