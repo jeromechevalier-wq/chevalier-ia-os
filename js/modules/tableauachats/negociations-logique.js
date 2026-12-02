@@ -202,12 +202,12 @@ export const BULLES_NEGOCIATION = Object.freeze({
 });
 /** Une raison de la base (« pas assez de données… ») écrite comme une phrase de bulle : majuscule au début, point à la fin ; les mots ne changent pas. */
 export const phraseBulle = (raison) => { const t = String(raison ?? '').trim(); return t ? `${t.charAt(0).toUpperCase()}${t.slice(1)}${/[.!?…]$/.test(t) ? '' : '.'}` : ''; };
+/** « Pas encore de résultat » : la bulle cite le vrai nom du bouton de la ligne (négociation ou contestation) ; aucune mention de bouton quand la ligne n'en a pas. */
+export const bullePasEncoreDeResultat = (l) => (aBoutonNoter(l) ? `Pas encore de résultat : note-le avec le bouton « ${texteBoutonNoter(l)} ».` : BULLES_NEGOCIATION.pasEncoreDeResultat);
 /**
  * « Prix obtenu » sans montant : la bulle si la valeur MANQUE (pas encore de résultat, terminée sans résultat), ou null quand la case porte une information à garder telle quelle
  * (cas 4 tranché par Jérôme : « refusée : le prix reste 100,00 € », « avoir 40,00 € » ne sont pas des données manquantes).
  */
-/** « Pas encore de résultat » : la bulle cite le vrai nom du bouton de la ligne (négociation ou contestation) ; aucune mention de bouton quand la ligne n'en a pas. */
-export const bullePasEncoreDeResultat = (l) => (aBoutonNoter(l) ? `Pas encore de résultat : note-le avec le bouton « ${texteBoutonNoter(l)} ».` : BULLES_NEGOCIATION.pasEncoreDeResultat);
 export function bullePrixObtenu(l) {
   const o = textesPrixObtenu(l);
   if (o.montant) return null;

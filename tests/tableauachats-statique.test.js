@@ -260,6 +260,7 @@ describe('N3-B Prix et hausses : la donnée manquante est « – ⓘ »', () => 
     const commun = sansComm(lire('js/modules/achatscommun/donnee-manquante.js'));
     assert.match(commun, /const info = iconeInfo\(bulle, texte\);/); // le MÊME ⓘ que partout
     assert.match(commun, /e\.stopPropagation\(\);/); // le clic n'ouvre pas la ligne ni la carte
+    assert.match(commun, /badge-avec-bulle\$\{classe \? ` \$\{classe\}` : ''\}`, title: bulle,/); // le survol des mots montre encore l'explication
     assert.doesNotMatch(commun.slice(commun.indexOf('export function badgeAvecBulle')), /valeurManquante/);
   });
   test('P5 nombres des trois filtres d’état illisibles : « – » dans chaque bouton, UN seul ⓘ posé après les trois boutons (jamais un bouton dans un bouton)', () => {
@@ -270,7 +271,11 @@ describe('N3-B Prix et hausses : la donnée manquante est « – ⓘ »', () => 
   });
   test('P6 carte d’un article en hausse, chiffres des cartes illisibles : la boîte du surcoût reste et dit « Surcoût sur un an : – ⓘ »', () => {
     assert.match(prix, /export const TEXTE_SURCOUT_NON_LU = 'Pas disponible pour l’instant : le calcul n’a pas pu être lu\.';/);
-    assert.match(prix, /if \(enHausse && !donnees\.cartes && !moyenSeul\) return h\('div', \{ class: 'ta-surcout', dataset: \{ role: 'surcout', etat: 'non-lu' \} \}, surcoutNonLu\(TEXTE_SURCOUT_NON_LU\)\);/);
+    // Relecture de la PR 910 : « – ⓘ » seulement quand AUCUN montant n'est disponible (vue de calcul lue et sans montant, ou en panne) ; pendant sa lecture : « … ».
+    assert.match(prix, /const sansCartes = enHausse && !donnees\.cartes;/);
+    assert.match(prix, /const aUnMontant = !!m && Boolean\(m\.dernier \|\| m\.moyen\);/);
+    assert.match(prix, /if \(sansCartes && donnees\.calculs !== undefined && !aUnMontant\) return h\('div', \{ class: 'ta-surcout', dataset: \{ role: 'surcout', etat: 'non-lu' \} \}, surcoutNonLu\(TEXTE_SURCOUT_NON_LU\)\);/);
+    assert.match(prix, /if \(!p && !moyenSeul && !sansCartes\) return null;/); // cartes en panne + un montant du calcul : la boîte montre les deux montants
     const vue = sansComm(lire('js/modules/achatscommun/calcul-surcout-vue.js'));
     assert.match(vue, /TEXTE_SURCOUT_SANS_VALEUR = 'Surcoût sur un an : '/);
     assert.match(vue, /TEXTE_SURCOUT_SANS_VALEUR, valeurManquante\(bulle, 'Surcoût sur un an'\)/);

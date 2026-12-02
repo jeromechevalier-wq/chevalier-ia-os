@@ -17,9 +17,14 @@ const commenceParUnMontant = (raison) => /^(0\s€|moins de 1\s€)/.test(String
 /** Vrai quand la raison dit qu'une valeur MANQUE (pas assez de données, pas disponible, pas de comparaison, aucun achat…). */
 export const estUnManque = (raison) => Boolean(raison) && !CODES_VALEUR_CONNUE.includes(raison.code) && !commenceParUnMontant(raison);
 /** F4 (« pas disponible pour l'instant » d'un fournisseur) n'a pas d'explication dans le fichier partagé avec le serveur : la bulle dit quand même pourquoi. */
-export const EXPLICATIONS_ECRAN = Object.freeze({ F4: 'Pas disponible pour l’instant : le calcul du surcoût n’a pas pu être lu.' });
-/** Le texte de la bulle d'une raison : son explication quand elle en a une (C4, C5, F4), sinon ses mots, écrits comme une phrase. */
-export const bulleDeRaison = (raison) => phraseBulle(raison?.explication || EXPLICATIONS_ECRAN[raison?.code] || raison?.texte || '');
+// C5 : l'explication du fichier partagé (« … pas encore installé dans la base ») est fausse en cas de simple panne, et c'est du jargon : l'écran dit seulement que le calcul
+// n'a pas pu être lu, avec la même tournure que F4. Ces textes d'écran passent AVANT l'explication de la raison.
+export const EXPLICATIONS_ECRAN = Object.freeze({
+  C5: 'Pas disponible pour l’instant : le calcul au prix moyen n’a pas pu être lu.',
+  F4: 'Pas disponible pour l’instant : le calcul du surcoût n’a pas pu être lu.',
+});
+/** Le texte de la bulle d'une raison : le texte d'écran de son code (C5, F4), sinon son explication (C4), sinon ses mots, écrits comme une phrase. */
+export const bulleDeRaison = (raison) => phraseBulle(EXPLICATIONS_ECRAN[raison?.code] || raison?.explication || raison?.texte || '');
 /** Le texte de secours d'une case sans valeur ET sans raison (ne devrait pas arriver : la logique rend toujours « valeur ou raison »). */
 export const BULLE_NON_LUE = 'Pas disponible pour l’instant : cette valeur n’a pas pu être lue.';
 
@@ -28,12 +33,12 @@ export const manqueDeRaison = (raison, libelle = '') => valeurManquante(bulleDeR
 
 /**
  * Un badge qui QUALIFIE une valeur présente (« Peu de données », cas 6 tranché par Jérôme) : le badge reste écrit en toutes lettres, suivi du ⓘ commun ; un clic
- * sur le badge (ou sur le ⓘ) ouvre la bulle, sans déclencher la ligne ou la carte cliquable qui le porte.
+ * sur le badge (ou sur le ⓘ) ouvre la bulle, sans déclencher la ligne ou la carte cliquable qui le porte ; le survol des mots montre encore l'explication (`title`, comme avant).
  */
 export function badgeAvecBulle(texte, bulle, { classe = '', role = '' } = {}) {
   const info = iconeInfo(bulle, texte);
   return h('span', {
-    class: `ta-badge ta-badge-signal badge-avec-bulle${classe ? ` ${classe}` : ''}`, dataset: role ? { role } : {},
+    class: `ta-badge ta-badge-signal badge-avec-bulle${classe ? ` ${classe}` : ''}`, title: bulle, dataset: role ? { role } : {},
     onclick: (e) => { e.stopPropagation(); if (!info.contains(e.target)) info.click(); },
   }, texte, info);
 }

@@ -52,16 +52,19 @@ export const BULLES_CHIFFRES = Object.freeze({
   aucunAchat: 'Aucun achat de cet article sur la période.',
   variationUneDate: 'Variation non calculable : une seule date d’achat.',
   variationSansAchat: 'Variation non calculable : aucun achat de cet article sur la période.',
+  // La lecture des prix a échoué : « non lu » n'est pas « aucun achat » (relecture de la PR 910).
+  nonLu: 'Pas disponible pour l’instant : les prix n’ont pas pu être lus.',
 });
 /**
  * Les quatre chiffres d'un article : Dépense (sur les lignes), Premier, Dernier et Variation (ceux de SA COURBE : même prix, même unité, « 3,10 €/kg »).
  * `a` : { depense, prix_premier, prix_dernier, variation_pct, unite } ; null = chiffres pas encore lus (« … »). `dernierDeSecours` : { prix, unite } montré dans
- * « Dernier » quand la courbe n'a pas de point (aucun achat sur la période, ou prix illisibles).
+ * « Dernier » quand la courbe n'a pas de point (aucun achat sur la période, ou prix illisibles). `nonLu` : la lecture des prix a échoué ; chaque chiffre absent le dit
+ * (« Pas disponible pour l'instant : les prix n'ont pas pu être lus. »), jamais « Aucun achat… », qui serait faux.
  */
-export function chiffresArticle(a, { dernierDeSecours = null, details = false } = {}) {
+export function chiffresArticle(a, { dernierDeSecours = null, details = false, nonLu = false } = {}) {
   // L'unité est un morceau à part : sur une carte étroite (téléphone), « /kg » passe à la ligne au lieu de toucher la colonne voisine.
   const absent = (x) => x === null || x === undefined;
-  const manque = (bulle, libelle) => valeurManquante(bulle, libelle);
+  const manque = (bulle, libelle) => valeurManquante(nonLu ? BULLES_CHIFFRES.nonLu : bulle, libelle);
   const prixU = (x, unite, libelle = '') => (absent(x) ? manque(BULLES_CHIFFRES.aucunAchat, libelle) : [h('span', { class: 'cg-montant' }, formater(x, 'prix')), unite ? h('wbr') : null, unite ? h('span', { class: 'cg-unite' }, `/${unite}`) : null]);
   // `details` (Statistiques) : sous chaque prix, sa date (« le 03/02/2026 ») ; sous la dépense, le nombre d'achats.
   const petit = (texte, role) => (details && texte ? h('small', { class: 'cg-detail', dataset: { role } }, texte) : null);

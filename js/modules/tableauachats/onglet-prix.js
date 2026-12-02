@@ -141,8 +141,12 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
     const moyenSeul = !!m && !(m.dernier?.arrondi > 0) && m.moyen?.arrondi > 0;
     const enHausse = etatDe(a.article_fournisseur_id)?.en_hausse === true;
     if (!enHausse && !moyenSeul) return null;
-    // P6 (règle du 02/12/2026) : la base dit « en hausse » mais les chiffres des cartes (v_hausses_cartes) sont illisibles : la boîte ne disparaît plus, elle dit pourquoi.
-    if (enHausse && !donnees.cartes && !moyenSeul) return h('div', { class: 'ta-surcout', dataset: { role: 'surcout', etat: 'non-lu' } }, surcoutNonLu(TEXTE_SURCOUT_NON_LU));
+    // P6 (règle du 02/12/2026) : la base dit « en hausse » mais les chiffres des cartes (v_hausses_cartes) sont illisibles : la boîte ne disparaît plus. Si la vue de
+    // calcul (047) a répondu avec un montant, elle montre les deux montants (sans la première phrase, qui a besoin des cartes) ; pendant sa lecture : « … » ;
+    // « Surcoût sur un an : – ⓘ » seulement quand AUCUN montant n'est disponible.
+    const sansCartes = enHausse && !donnees.cartes;
+    const aUnMontant = !!m && Boolean(m.dernier || m.moyen);
+    if (sansCartes && donnees.calculs !== undefined && !aUnMontant) return h('div', { class: 'ta-surcout', dataset: { role: 'surcout', etat: 'non-lu' } }, surcoutNonLu(TEXTE_SURCOUT_NON_LU));
     const c = donnees.cartes?.get(a.article_fournisseur_id) ?? null;
     // Relecture Fable de la PR 892 : un filtre (Fournisseur, Chantier, Période) peut retirer le moins cher de l'écran ; « plus cher que B » parlerait alors d'une carte
     // absente : on écrit « B · <fournisseur> », comme dans la bulle.
@@ -150,7 +154,7 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
     const visible = mc && g.articles.some((x) => x.article_fournisseur_id === mc);
     const lettre = !mc ? '' : visible ? lettreDe.get(mc) ?? '' : nomDe(mc, c.fournisseur_moins_cher);
     const p = enHausse ? phraseSurcout(c, { lettre, fournisseurCarte: a.fournisseur, premiereSeule: true }) : null;
-    if (!p && !moyenSeul) return null;
+    if (!p && !moyenSeul && !sansCartes) return null;
     return h('div', { class: 'ta-surcout', dataset: { role: 'surcout' } }, p ? h('span', { class: 'ta-surcout-phrase' }, p) : null, deuxMontants(a, c));
   };
   /** « A · Fournisseur Bleu » : le nom d'un article dans la bulle et le titre du détail (la lettre de la règle commune, puis le fournisseur). */

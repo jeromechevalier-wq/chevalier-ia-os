@@ -455,6 +455,7 @@ test('A87-2 Prix et hausses : plus de case « Cacher peu de données » : un bad
   const badge = panneau(page, 'prix').locator('tr[data-groupe="art:art-vis"] [data-role="badge-peu"]');
   await expect(badge).toHaveText('Peu de données', { useInnerText: true });
   await expect(badge.locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await expect(badge).toHaveAttribute('title', 'Moins de 3 achats par article sur la sélection : la variation est peu fiable.'); // le survol des mots montre encore l'explication
   await expect(badge.locator('[role="tooltip"]')).toBeHidden();
   await badge.click({ position: { x: 12, y: 8 } }); // sur le mot, pas sur le ⓘ
   await expect(badge.locator('[role="tooltip"]')).toBeVisible();
@@ -996,7 +997,7 @@ test('C8-5 la phrase du surcoût sous la carte en hausse : écart, deux prix (da
   expect(await texteDe(phrase.locator('.ta-surcout-phrase'))).toBe(`Aujourd’hui 5 % plus cher que B (3,72 € contre 3,53 € le ${dateFr(jour(-45))}).`);
   expect(await texteDe(phrase.locator('[data-role="puce-dernier"]'))).toBe('au dernier prix : ≈ 85 €');
   expect(await texteDe(phrase.locator('[data-role="puce-moyen"]'))).toBe('au prix moyen : –'); // B3 : « – ⓘ », la raison (C5) dans la bulle
-  await attendreManque(phrase.locator('[data-role="puce-moyen"]'), 'Le calcul au prix moyen n’est pas encore installé dans la base.');
+  await attendreManque(phrase.locator('[data-role="puce-moyen"]'), 'Pas disponible pour l’instant : le calcul au prix moyen n’a pas pu être lu.');
   await expect(carteDe(page, 'art-rond-negoce').locator('[data-role="surcout"]')).toHaveCount(0);
   await carteDe(page, 'art-rond').scrollIntoViewIfNeeded();
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -1019,6 +1020,20 @@ test('C8-5 cas d\'erreur P6 : v_hausses_cartes en panne : la boîte du surcoût 
   await boite.locator('button[data-role="info"]').hover();
   await carteDe(page, 'art-rond').scrollIntoViewIfNeeded();
   await capturer(page, info, 'P6-surcout-non-lu');
+});
+
+test('C8-5 cas d\'erreur P6b : v_hausses_cartes en panne mais la vue de calcul a répondu : la boîte montre les DEUX montants (pas « – ⓘ »), sans la première phrase', async ({ page }, info) => {
+  await poserBase(page, { ...modesBloc({ lignes: CALCULS_BLOC(), detail: DETAIL_BLOC() }), panneCartes: true });
+  await ouvrir(page);
+  await ouvrirBloc(page);
+  const boite = boiteBleu(page);
+  await expect(boite).not.toHaveAttribute('data-etat', 'non-lu');
+  await expect(boite.locator('[data-role="surcout-non-lu"]')).toHaveCount(0);
+  await expect(boite.locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  expect(await textes(boite.locator('.cs-puce'))).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen sur 9 mois : ≈ 1 200 €']);
+  await expect(boite.locator('.ta-surcout-phrase')).toHaveCount(0); // la phrase « Aujourd’hui N % plus cher que… » a besoin des cartes : pas inventée
+  await expect(boite.locator('summary.cs-info')).toHaveCount(1); // le ⓘ « Voir le calcul » est là
+  await capturerZone(page, info, carteDe(page, BLOC.bleu), 'P6b-cartes-en-panne-calcul-lu');
 });
 
 test('C8-4 « À traiter 1 » juste après « Hausses seulement » : un clic ne garde que les hausses à traiter ; base en 043 : pas de pastille', async ({ page }, info) => {
@@ -1422,12 +1437,13 @@ test('CS-25-C4 prix moyen impossible (quantités manquantes) : la puce reste ave
   await capturerZone(page, info, carteDe(page, BLOC.bleu), 'CS-25-C4');
 });
 for (const [cas, calcul] of [['pas installée (base sans 047)', null], ['en panne', { panne: true }]]) {
-  test(`CS-25-C5 la vue de calcul ${cas} : le montant d’aujourd’hui, « au prix moyen : – ⓘ » (bulle : pas encore installé), pas de ⓘ « Voir le calcul »`, async ({ page }) => {
+  test(`CS-25-C5 la vue de calcul ${cas} : le montant d’aujourd’hui, « au prix moyen : – ⓘ » (bulle : le calcul n’a pas pu être lu, sans jargon), pas de ⓘ « Voir le calcul »`, async ({ page }) => {
     await poserBase(page, modesBloc(calcul));
     await ouvrir(page);
     await ouvrirBloc(page);
     expect(await puces(page)).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen : –']);
-    await attendreManque(boiteBleu(page).locator('[data-role="puce-moyen"]'), 'Le calcul au prix moyen n’est pas encore installé dans la base.');
+    await attendreManque(boiteBleu(page).locator('[data-role="puce-moyen"]'), 'Pas disponible pour l’instant : le calcul au prix moyen n’a pas pu être lu.');
+    expect(await boiteBleu(page).evaluate((b) => b.textContent)).not.toMatch(/install|base/i); // ni faux en cas de panne, ni jargon
     await expect(boiteBleu(page).locator('.cs-info')).toHaveCount(0);
   });
 }
@@ -1482,7 +1498,7 @@ test('Q65-1 cas d’erreur : la vue 047 lente puis en panne : « … » pendant 
   await page.evaluate(() => window.__libererCalcul());
   await expect(boite.locator('[data-role="puce-moyen"]')).toBeVisible();
   expect(await textes(boite.locator('.cs-puce'))).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen : –']);
-  await attendreManque(boite.locator('[data-role="puce-moyen"]'), 'Le calcul au prix moyen n’est pas encore installé dans la base.');
+  await attendreManque(boite.locator('[data-role="puce-moyen"]'), 'Pas disponible pour l’instant : le calcul au prix moyen n’a pas pu être lu.');
   await expect(boite.locator('summary.cs-info')).toHaveCount(0);
   await capturerZone(page, info, carteDe(page, BLOC.bleu), 'Q65-1c-panne-apres-attente');
 });

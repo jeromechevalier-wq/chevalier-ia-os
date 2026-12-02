@@ -160,7 +160,9 @@ export const nomFichierDetail = (fournisseur, jour) => `surcout-${sansAccents(fo
 const decimalesEcart = (v) => (Math.abs(v * 100 - Math.round(v * 100)) < 1e-6 ? 2 : 4);
 const cellEcart = (v) => (v === null || v === undefined ? '' : { nombre: v, decimales: decimalesEcart(v) });
 const absent = (v) => v === null || v === undefined;
-const cellMontant = (v) => (absent(v) ? '' : v);
+/** « 0 € (le moins cher) », « 0 € (au prix du moins cher) » : une valeur CONNUE, zéro ; elle s'écrit 0 dans la colonne de chiffres (la remarque garde ses mots). */
+const estZeroConnu = (texte) => /^0\s€/.test(String(texte ?? ''));
+const cellMontant = (v, raison = '') => (absent(v) ? (estZeroConnu(raison) ? 0 : '') : v);
 const raisonDe = (v, raison) => (absent(v) ? raison?.texte ?? TEXTE_MONTANT_NON_LU : '');
 
 /**
@@ -174,17 +176,17 @@ export function fichierDetailFournisseur({ fournisseur, e, lettres = new Map(), 
   const moinsCher = (id) => [cs.get(String(id))?.fournisseurMoinsCher ?? '', cs.get(String(id))?.fournisseurMoinsCherMoyen ?? ''];
   const lettreDe = (id) => lettres.get(String(id)) ?? '';
   const mois = e.totaux.mois;
-  // Un montant absent laisse sa colonne de chiffres VIDE ; la dernière colonne, « Remarque », dit pourquoi (la raison de l'article ou du total, les mêmes mots que l'écran).
+  // Un montant qui MANQUE laisse sa colonne de chiffres VIDE (un zéro connu, « 0 € (le moins cher) », y écrit 0) ; la dernière colonne, « Remarque », dit pourquoi (la raison de l'article ou du total, les mêmes mots que l'écran).
   const raisonsDe = new Map(e.parArticle.map((p) => [String(p.id), p]));
   const raisonLigne = (v, id, cle) => (absent(v) ? raisonsDe.get(String(id))?.[cle] ?? TEXTE_MONTANT_NON_LU : '');
-  const total = (libelle, champ) => [libelle, '', '', '', '', '', cellMontant(e.totaux.dernier[champ]), '', cellMontant(e.totaux.moyen[champ]), '', '',
+  const total = (libelle, champ) => [libelle, '', '', '', '', '', cellMontant(e.totaux.dernier[champ], e.totaux.dernier.raison?.texte), '', cellMontant(e.totaux.moyen[champ], e.totaux.moyen.raison?.texte), '', '',
     remarque(raisonDe(e.totaux.dernier[champ], e.totaux.dernier.raison), raisonDe(e.totaux.moyen[champ], e.totaux.moyen.raison))];
   const lignes = [
     ...e.lignesMois.map((l) => [l.mois, l.article, lettreDe(l.id), l.quantite === null ? '' : { nombre: l.quantite, decimales: 3 }, l.unite ?? '',
-      cellEcart(l.ecart), cellMontant(l.surcout), cellEcart(l.ecartMoyen), cellMontant(l.surcoutMoyen), ...moinsCher(l.id),
+      cellEcart(l.ecart), cellMontant(l.surcout, raisonLigne(l.surcout, l.id, 'raisonDernier')), cellEcart(l.ecartMoyen), cellMontant(l.surcoutMoyen, raisonLigne(l.surcoutMoyen, l.id, 'raisonMoyen')), ...moinsCher(l.id),
       remarque(raisonLigne(l.surcout, l.id, 'raisonDernier'), raisonLigne(l.surcoutMoyen, l.id, 'raisonMoyen'))]),
     total(`Total sur ${mois !== null ? moisExacts(mois) : '?'} mois`, 'periode'),
-    ...e.parArticle.map((p) => ['Sur un an', p.article, lettreDe(p.id), '', '', '', cellMontant(p.dernier), '', cellMontant(p.moyen), ...moinsCher(p.id),
+    ...e.parArticle.map((p) => ['Sur un an', p.article, lettreDe(p.id), '', '', '', cellMontant(p.dernier, p.raisonDernier), '', cellMontant(p.moyen, p.raisonMoyen), ...moinsCher(p.id),
       remarque(absent(p.dernier) ? p.raisonDernier ?? TEXTE_MONTANT_NON_LU : '', absent(p.moyen) ? p.raisonMoyen ?? TEXTE_MONTANT_NON_LU : '')]),
     total('Sur un an (fournisseur)', 'an'),
   ];

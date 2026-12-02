@@ -270,7 +270,10 @@ describe('N3-B la vue transforme une raison de manque en « – ⓘ » ; une val
     const { bulleDeRaison, phraseBulle, BULLE_NON_LUE } = await import('../js/modules/achatscommun/donnee-manquante.js');
     const { RAISONS_SURCOUT_FOURNISSEUR, raisonAucunAchat } = await import('../js/modules/achatscommun/surcout-fournisseurs.js');
     assert.equal(bulleDeRaison(RAISONS_SURCOUT.C4), 'Les quantités achetées manquent : le prix moyen ne peut pas être calculé.');
-    assert.equal(bulleDeRaison(RAISONS_SURCOUT.C5), 'Le calcul au prix moyen n’est pas encore installé dans la base.');
+    // C5 : le texte d'écran passe AVANT l'explication du fichier partagé (« … pas encore installé dans la base » : faux en cas de panne, et jargon).
+    assert.equal(bulleDeRaison(RAISONS_SURCOUT.C5), 'Pas disponible pour l’instant : le calcul au prix moyen n’a pas pu être lu.');
+    assert.match(RAISONS_SURCOUT.C5.explication, /pas encore installé dans la base/); // le fichier copié vers le serveur n'est pas touché
+    assert.doesNotMatch(bulleDeRaison(RAISONS_SURCOUT.C5), /install|base/i);
     assert.equal(bulleDeRaison(RAISONS_SURCOUT_FOURNISSEUR.F2), 'Pas de comparaison (aucun article comparé à un autre fournisseur).');
     assert.equal(bulleDeRaison(RAISONS_SURCOUT_FOURNISSEUR.F4), 'Pas disponible pour l’instant : le calcul du surcoût n’a pas pu être lu.');
     assert.equal(bulleDeRaison(raisonAucunAchat(24)), 'Aucun achat sur 24 mois.');
@@ -305,6 +308,7 @@ describe('N3-B la vue transforme une raison de manque en « – ⓘ » ; une val
       aucunAchat: 'Aucun achat de cet article sur la période.',
       variationUneDate: 'Variation non calculable : une seule date d’achat.',
       variationSansAchat: 'Variation non calculable : aucun achat de cet article sur la période.',
+      nonLu: 'Pas disponible pour l’instant : les prix n’ont pas pu être lus.',
     });
     const carte = sansCommentaires(lireSource('courbe-groupe.js'));
     const chiffres = carte.slice(carte.indexOf('export function chiffresArticle('), carte.indexOf('export function zoneCourbe('));
@@ -312,6 +316,10 @@ describe('N3-B la vue transforme une raison de manque en « – ⓘ » ; une val
     assert.equal(chiffres.match(/BULLES_CHIFFRES\.aucunAchat/g).length, 3); // un prix absent (Premier, Dernier de secours), Dépense, Dernier
     assert.match(chiffres, /BULLES_CHIFFRES\.variationSansAchat : BULLES_CHIFFRES\.variationUneDate, 'Variation'\)/);
     assert.match(chiffres, /cellule\('Dépense', '…', 'depense'\)/); // pendant la lecture : « … », pas un manque
+    // Relecture de la PR 910 : prix NON LUS ≠ aucun achat. La fenêtre « Groupe » passe le signal, chaque chiffre absent dit alors « … n'ont pas pu être lus ».
+    assert.equal(BULLES_CHIFFRES.nonLu, 'Pas disponible pour l’instant : les prix n’ont pas pu être lus.');
+    assert.match(chiffres, /const manque = \(bulle, libelle\) => valeurManquante\(nonLu \? BULLES_CHIFFRES\.nonLu : bulle, libelle\);/);
+    assert.match(readFileSync(new URL('../js/modules/achatsarticles/ecran-association.js', import.meta.url), 'utf8'), /chiffresArticle\(cartes, \{ dernierDeSecours: secours, nonLu: prix === 'erreur' \}\)/);
     // Un seul fichier pour les deux écrans (cohérence entre les écrans) : ni l'un ni l'autre ne refait ses chiffres.
     for (const f of ['../js/modules/tableauachats/onglet-prix.js', '../js/modules/achatsarticles/ecran-association.js']) assert.match(readFileSync(new URL(f, import.meta.url), 'utf8'), /chiffresArticle\(/);
   });

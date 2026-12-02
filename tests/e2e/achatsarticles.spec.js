@@ -2137,7 +2137,14 @@ test('11 cas d’erreur : « Prix indisponibles pour l’instant » et « Réess
   await expect(courbeFenetre(page)).toContainText('Prix indisponibles pour l’instant');
   await expect(fenetre(page).getByText('Villes indisponibles')).toBeVisible();
   await expect(enregistrer(page)).toHaveText('Enregistrer'); // la fenêtre marche quand même
+  // Relecture de la PR 910 : prix NON LUS ≠ aucun achat. Chaque chiffre absent des cartes dit « … n'ont pas pu être lus », jamais « Aucun achat… ».
+  const bulles = await fenetre(page).locator('[data-role="chiffres"] [data-role="donnee-manquante"] [role="tooltip"]').allTextContents();
+  expect(bulles.length).toBeGreaterThan(0);
+  expect([...new Set(bulles)]).toEqual(['Pas disponible pour l’instant : les prix n’ont pas pu être lus.']);
+  await expect(fenetre(page).locator('[data-role="chiffres"] [data-role="depense"] [data-role="donnee-manquante"]').first()).toHaveText('–', { useInnerText: true });
+  await fenetre(page).locator('[data-role="chiffres"] [data-role="depense"] button[data-role="info"]').first().hover();
   await capturer(page, info, 'D16-11-erreur');
+  await page.mouse.move(2, 2);
   await page.evaluate(() => window.__corrigerPannes());
   await courbeFenetre(page).getByRole('button', { name: 'Réessayer' }).click();
   await courbePrete(page);
