@@ -10,19 +10,19 @@ do $$
 declare v text;
 begin
   select string_agg(o, ', ') into v from (
-    select t.nom_table as o from public.registre_tables t
+    select t.nom_table as o from pg_temp.registre() t
     union all select 'factures'
-    except select m.objet from public.mode_emploi_objets m) x;
+    except select m.objet from pg_temp.mode_objets() m) x;
   if v is not null then raise exception 'Mode d''emploi : objets sans ligne : %', v; end if;
 
   select string_agg(c.relname || '.' || a.attname, ', ') into v
     from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
    where c.relnamespace = 'public'::regnamespace
-     and (c.relname in (select nom_table from public.registre_tables) or c.relname = 'factures')
-     and not exists (select 1 from public.mode_emploi_champs m where m.objet = c.relname and m.champ = a.attname);
+     and (c.relname in (select nom_table from pg_temp.registre()) or c.relname = 'factures')
+     and not exists (select 1 from pg_temp.mode_champs() m where m.objet = c.relname and m.champ = a.attname);
   if v is not null then raise exception 'Mode d''emploi : champs sans ligne (rappeler remplir_mode_emploi() ou écrire le cas) : %', v; end if;
 
-  select string_agg(m.objet || '.' || m.champ, ', ') into v from public.mode_emploi_champs m
+  select string_agg(m.objet || '.' || m.champ, ', ') into v from pg_temp.mode_champs() m
    where not exists (select 1 from pg_attribute a where a.attrelid = ('public.' || m.objet)::regclass and a.attname = m.champ and a.attnum > 0 and not a.attisdropped);
   if v is not null then raise exception 'Mode d''emploi : champs qui n''existent pas : %', v; end if;
 
@@ -33,17 +33,17 @@ begin
   if v is not null then raise exception 'Tables sans « identifiant figé » (rappeler poser_id_fige) : %', v; end if;
 
   -- « + » : seulement sur une source que la porte peut écrire ; jamais sur un reflet.
-  select string_agg(m.objet, ', ') into v from public.mode_emploi_objets m
-    left join public.registre_tables t on t.nom_table = m.objet
+  select string_agg(m.objet, ', ') into v from pg_temp.mode_objets() m
+    left join pg_temp.registre() t on t.nom_table = m.objet
    where m.creer and (t.nature is distinct from 'source' or not has_table_privilege('porte', ('public.' || m.objet)::regclass, 'INSERT'));
   if v is not null then raise exception 'Mode d''emploi : « + » promis sans le droit de créer : %', v; end if;
 
   -- « oui » : la porte a le droit de modifier la colonne, la table n'est ni un reflet ni en ajout seul, la colonne n'est pas calculée.
   select string_agg(m.objet || '.' || m.champ, ', ') into v
-    from public.mode_emploi_champs m
+    from pg_temp.mode_champs() m
     join pg_class c on c.relname = m.objet and c.relnamespace = 'public'::regnamespace
     join pg_attribute a on a.attrelid = c.oid and a.attname = m.champ
-    left join public.registre_tables t on t.nom_table = m.objet
+    left join pg_temp.registre() t on t.nom_table = m.objet
    where m.modifiable <> 'non' and c.relkind in ('r', 'p')
      and (not has_column_privilege('porte', c.oid, a.attnum, 'UPDATE') or t.nature = 'reflet' or a.attgenerated <> ''
           or exists (select 1 from pg_trigger g join pg_proc p on p.oid = g.tgfoid where g.tgrelid = c.oid and p.proname = 'ajout_seul'));
@@ -126,6 +126,10 @@ create temp table ids_a as select * from pg_temp.peupler('espace-a', 'MARQA', '7
 grant select on ids_a to public;
 -- Une facture encore à valider (écrite par le robot), et une ligne dans chaque table que peupler() ne remplit pas.
 select pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
+-- 050 : le registre et le mode d'emploi de l'espace A (sa copie du modèle), faits par le compte propriétaire : l'essai réel les modifie aussi.
+reset role;
+select public.preparer_espace('espace-a');
+set role porte;
 do $$
 declare v_f uuid;
 begin
@@ -222,7 +226,7 @@ declare m record; v_id text; v_res text; v_fautes text := ''; v_ecarts text := '
                                   'suggestions_refusees_tous.refuse_le', 'suggestions_refusees_tous.refuse_par'];
   v_bloque boolean;
 begin
-  for m in select * from public.mode_emploi_champs where archive_le is null order by objet, champ loop
+  for m in select * from pg_temp.mode_champs() where archive_le is null order by objet, champ loop
     -- La ligne essayée : la facture décidée (F-1) pour les objets de facture, sinon la première ligne visible.
     if m.objet in ('factures', 'factures_identite') then
       v_id := v_decidee;

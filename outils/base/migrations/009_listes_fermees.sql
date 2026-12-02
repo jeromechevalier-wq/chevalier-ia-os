@@ -130,7 +130,7 @@ language plpgsql as $$
 declare v text[];
 begin
   select array_agg(distinct x order by x) into v
-    from (select t.nom_table as x from public.registre_tables t
+    from (select t.nom_table as x from public.registre_modele_tables() t   -- 050 : le registre modèle, quel que soit l'espace posé
           union all select unnest(public.liste_tables_journal_fixes())) s;
   perform public.poser_contrainte_liste('journal_modifications', 'journal_modifications_table_nom_liste',
     format('table_nom = any (%L::text[])', v));
@@ -186,7 +186,7 @@ begin
   end loop;
 
   -- La source de chaque reflet.
-  for r in select t.nom_table as relname from public.registre_tables t where t.nature = 'reflet' order by 1 loop
+  for r in select t.nom_table as relname from public.registre_modele_tables() t where t.nature = 'reflet' order by 1 loop   -- 050 : registre modèle
     perform public.poser_contrainte_liste(r.relname, r.relname || '_source_nom_liste', 'public.est_source_nom_valide(source_nom)');
   end loop;
 

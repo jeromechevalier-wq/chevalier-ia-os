@@ -8,7 +8,17 @@
 --      (la porte les pose à chaque requête avec set_config(..., true)) ; absents ou vides = rien n'est visible, rien ne s'écrit ;
 --   3. les déclencheurs communs : « qui et quand », « jamais de vraie suppression », « journal avant / après » ;
 --   4. le journal des modifications (ajout seul) et le registre des tables (source ou reflet) ;
---   5. poser_socle(table) : la procédure qui pose sur une table les colonnes et les règles communes, pour que TOUTES les tables soient pareilles.
+--   5. poser_socle(table) : la procédure qui pose sur une table les colonnes et les règles communes, pour que TOUTES les tables soient pareilles ;
+--   6. (050) l'espace modèle : espace_modele(), structure_debut() / structure_fin(), registre_modele_tables().
+
+-- Garde (050, 02/12/2026) : une base installée AVANT 050 a un registre sans espace_id. Elle passe d'abord par 050 (qui pose la colonne sur
+-- les lignes déjà là), puis par le rejeu de toutes les migrations, en une transaction (voir l'en-tête de 050 et REGLES.md).
+do $$ begin
+  if to_regclass('public.registre_tables') is not null
+     and not exists (select 1 from pg_attribute where attrelid = to_regclass('public.registre_tables') and attname = 'espace_id' and not attisdropped) then
+    raise exception '001 : le registre de cette base n''a pas encore espace_id : jouer d''abord 050 (puis le rejeu de 001 à la dernière)';
+  end if;
+end $$;
 
 -- 1. Rôles (globaux à l'instance : créés seulement s'ils manquent). NOLOGIN : les vrais comptes de connexion recevront ces rôles plus tard.
 do $$
@@ -61,6 +71,35 @@ begin
     raise exception 'Utilisateur trop long' using errcode = 'P0001', detail = 'utilisateur_invalide';
   end if;
   return v;
+end $$;
+
+-- 2 bis. L'espace MODÈLE (050, décision de Jérôme du 02/12/2026 : TOUTES les tables ont espace_id, registre et mode d'emploi compris).
+-- Décision prise seul (à valider par Jérôme) : les migrations écrivent les lignes de structure (registre_tables, mode_emploi_objets,
+-- mode_emploi_champs) dans UN espace réservé, « modele-base », qui n'appartient à aucun client ; preparer_espace() (050) en fait une copie
+-- dans chaque espace. Le nom porte un tiret : aucun nouvel espace ne peut le prendre (un identifiant d'espace n'a plus de tiret).
+create or replace function public.espace_modele() returns text
+language sql immutable parallel safe as
+$$ select 'modele-base'::text $$;
+
+-- Une migration qui écrit la structure encadre ses écritures : « select public.structure_debut(); » … « select public.structure_fin(); ».
+-- Entre les deux, l'espace de la séance est l'espace modèle (réglage de séance, comme app.utilisateur = 'migration' : les migrations
+-- se jouent aussi hors transaction) ; structure_fin() remet l'espace d'avant. Hors de ce cadre, une écriture de structure est refusée
+-- (« Espace inconnu »), comme pour toutes les tables.
+create or replace function public.structure_debut() returns void
+language plpgsql as $$
+declare v_avant text := coalesce(current_setting('app.espace_id', true), '');
+begin
+  if v_avant is distinct from public.espace_modele() then
+    perform set_config('app.espace_avant_structure', v_avant, false);
+  end if;
+  perform set_config('app.espace_id', public.espace_modele(), false);
+end $$;
+
+create or replace function public.structure_fin() returns void
+language plpgsql as $$
+begin
+  perform set_config('app.espace_id', coalesce(current_setting('app.espace_avant_structure', true), ''), false);
+  perform set_config('app.espace_avant_structure', '', false);
 end $$;
 
 -- 3. Déclencheurs communs.
@@ -170,11 +209,11 @@ end $$;
 
 -- 4b. Registre des tables (règle 2) : chaque table du schéma public y est inscrite, avec sa nature : source (la vérité vit ici)
 -- ou reflet (copie d'une vérité qui vit ailleurs, recopiée par un robot). Jamais mixte.
--- Exception écrite (décision prise seul, à valider par Jérôme) : le registre décrit la STRUCTURE, commune à tous les espaces :
--- il n'a pas d'espace_id et la porte ne peut que le lire.
+-- Depuis 050 (décision de Jérôme du 02/12/2026) : plus d'exception, le registre a espace_id comme toutes les tables. Les migrations
+-- écrivent ses lignes dans l'espace modèle ; chaque espace en reçoit sa copie (preparer_espace, 050). La porte ne peut que le lire.
 create table if not exists public.registre_tables (
   id uuid primary key default gen_random_uuid(),
-  nom_table text not null unique check (nom_table ~ '^[a-z][a-z0-9_]{1,62}$'),
+  nom_table text not null check (nom_table ~ '^[a-z][a-z0-9_]{1,62}$'),   -- unique PAR ESPACE : registre_tables_un, posée plus bas
   nature text not null check (nature in ('source', 'reflet')),
   verite_ou text,
   robot text,
@@ -191,6 +230,11 @@ create or replace function public.poser_socle(p_table text, p_avec_espace boolea
 returns void language plpgsql as $$
 declare t regclass := format('public.%I', p_table)::regclass;
 begin
+  -- 050 : toutes les tables ont espace_id, sans exception. Le paramètre reste (même signature), mais « false » est refusé.
+  if not coalesce(p_avec_espace, false) then
+    raise exception 'poser_socle(%) : une table sans espace_id n''existe plus (décision du 02/12/2026)', p_table
+      using errcode = 'P0001', detail = 'table_sans_espace';
+  end if;
   if p_avec_espace then
     execute format('alter table %s add column if not exists espace_id text not null default public.espace_courant()', t);
     execute format('alter table %s drop constraint if exists %I', t, p_table || '_espace_format');
@@ -246,6 +290,31 @@ end $$;
 drop trigger if exists ab_journal_quand on public.journal_modifications;
 create trigger ab_journal_quand before insert on public.journal_modifications for each row execute function public.journal_modifications_avant();
 
--- Le registre : sans espace (structure commune), avec qui et quand, jamais supprimé. Pas de journal automatique : le journal est rangé
--- par espace, et le registre change seulement par une migration (son histoire est celle du dépôt Git).
-select public.poser_socle('registre_tables', false, false);
+-- Le registre : avec espace (050), qui et quand, jamais supprimé, sécurité par ligne par espace. Pas de journal automatique : le registre
+-- change seulement par une migration (son histoire est celle du dépôt Git).
+select public.poser_socle('registre_tables', true, false);
+-- Le nom d'une table est unique PAR ESPACE (règle 1 : toute unicité commence par espace_id).
+do $$ begin
+  alter table public.registre_tables drop constraint if exists registre_tables_nom_table_key;
+  if not exists (select 1 from pg_constraint where conrelid = 'public.registre_tables'::regclass and conname = 'registre_tables_un') then
+    alter table public.registre_tables add constraint registre_tables_un unique (espace_id, nom_table);
+  end if;
+end $$;
+
+-- Les tables du registre MODÈLE (nom et nature), lues quel que soit l'espace de la requête : les outils de construction (listes fermées,
+-- cadenas des reflets…) posent leurs garde-fous sur TOUTES les tables, ils ne dépendent donc pas de l'espace posé. La fonction pose
+-- l'espace modèle le temps de sa lecture (la sécurité par ligne forcée vaut aussi pour le compte qui installe), puis remet l'espace d'avant.
+-- Elle ne s'appelle qu'après 007 (qui écrit le registre) : 009, 010, 012 et les migrations suivantes.
+create or replace function public.registre_modele_tables() returns table(nom_table text, nature text)
+language plpgsql
+set search_path = public, pg_temp as $$
+declare v_avant text := coalesce(current_setting('app.espace_id', true), '');
+begin
+  perform set_config('app.espace_id', public.espace_modele(), true);
+  return query select t.nom_table, t.nature from public.registre_tables t where t.espace_id = public.espace_modele();
+  -- Un registre modèle vide (ou illisible) arrêterait ces outils EN SILENCE (plus aucun garde-fou posé) : on refuse à la place.
+  if not found then
+    raise exception 'Le registre modèle est vide ou illisible : les garde-fous ne peuvent pas être posés' using errcode = 'P0001', detail = 'registre_modele_vide';
+  end if;
+  perform set_config('app.espace_id', v_avant, true);
+end $$;

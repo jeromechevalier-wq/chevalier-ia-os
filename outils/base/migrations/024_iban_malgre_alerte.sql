@@ -343,17 +343,20 @@ do $$ begin
   grant execute on function public.ibans_confirmes_malgre_alerte() to porte, robot_reflets, indicateurs;
 end $$;
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- ------------------------------------------------------------------ 6. Le mode d'emploi
 select public.remplir_mode_emploi();
 create or replace function pg_temp.cas_024(p_objet text, p_champ text, p_phrase text) returns void
 language sql as $$
   insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
   values (p_objet, p_champ, 'saisi', 'non', p_phrase, true)
-  on conflict (objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
+  on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
     ecrit_a_la_main = true;
 $$;
 select pg_temp.cas_024('ibans_confirmes', c,
          'L''IBAN ne se tape pas ici : il est lu sur les factures, puis vérifié avec « J''ai vérifié / J''ai appelé » (L''IBAN est exact, L''IBAN est faux, Le fournisseur a changé d''IBAN).')
   from unnest(array['malgre_cle_fausse', 'malgre_verifie_ailleurs']) c;
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

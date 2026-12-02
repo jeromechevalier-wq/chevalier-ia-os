@@ -186,7 +186,7 @@ do $$ begin
                          where has_function_privilege(r, 'public.confirmer_iban_alerte(uuid, text, uuid, text, text[], text, uuid)', 'execute')), 'porte',
                        'A31-6 : la vérification malgré l''alerte au rôle porte seulement');
   perform pg_temp.egal((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and prosecdef), 0, 'A31-6 : aucune fonction security definer');
-  perform pg_temp.egal((select count(*)::int from public.mode_emploi_champs where objet = 'ibans_confirmes' and champ in ('malgre_cle_fausse', 'malgre_verifie_ailleurs') and modifiable = 'non'), 2,
+  perform pg_temp.egal((select count(*)::int from pg_temp.mode_champs() where objet = 'ibans_confirmes' and champ in ('malgre_cle_fausse', 'malgre_verifie_ailleurs') and modifiable = 'non'), 2,
                        'A31-6 : les deux colonnes cadenassées au mode d''emploi');
 end $$;
 select pg_temp.entrer('espace-b', 'alice-marqb@exemple.test');

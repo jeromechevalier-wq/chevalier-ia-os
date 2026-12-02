@@ -7,6 +7,9 @@
 -- index, déclencheurs (définition, activé), règles de sécurité, fonctions (arguments, résultat, md5 du corps, réglages, volatilité,
 -- security definer), vues (md5 de la définition), types (énumérations), extensions, droits des trois rôles (tables, colonnes visibles
 -- par has_table_privilege, fonctions), registre des tables, mode d'emploi. Pas l'heure ni l'identifiant des lignes de structure.
+-- Depuis 050 : le registre et le mode d'emploi lus ici sont ceux de l'espace MODÈLE (les copies des espaces n'entrent pas dans l'empreinte).
+-- La sécurité par ligne forcée vaut aussi pour le compte qui lit : l'espace modèle est posé pour la séance (aucune ligne de sortie).
+do $$ begin perform set_config('app.espace_id', public.espace_modele(), false); end $$;
 with
 roles(r) as (values ('porte'), ('robot_reflets'), ('indicateurs')),
 privs(p) as (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE')),
@@ -58,12 +61,13 @@ lignes(l) as (
      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.classid = 'pg_proc'::regclass and d.deptype = 'e')
   union all
   select format('registre|%s|%s|%s|%s|%s|%s', t.nom_table, t.nature, t.verite_ou, t.robot, t.a_valider_par_jerome, t.explication)
-    from public.registre_tables t
+    from public.registre_tables t where t.espace_id = public.espace_modele()
   union all
   select format('mode_emploi_objet|%s|%s|%s', o.objet, o.creer, o.phrase_sans_creer) from public.mode_emploi_objets o
+   where o.espace_id = public.espace_modele()
   union all
   select format('mode_emploi_champ|%s|%s|%s|%s|%s|main=%s|archive=%s', m.objet, m.champ, m.categorie, m.modifiable, m.phrase_cadenas,
                 m.ecrit_a_la_main, m.archive_le is not null)
-    from public.mode_emploi_champs m
+    from public.mode_emploi_champs m where m.espace_id = public.espace_modele()
 )
 select l from lignes order by l collate "C";

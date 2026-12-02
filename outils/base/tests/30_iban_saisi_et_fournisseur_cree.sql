@@ -275,12 +275,12 @@ begin
                        and not has_table_privilege('robot_reflets', 'public.ibans_saisis', 'INSERT') and has_table_privilege('robot_reflets', 'public.ibans_saisis', 'SELECT'),
                        true, 'Droits de la table');
   perform pg_temp.egal((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and prosecdef), 0, 'aucune fonction security definer');
-  perform pg_temp.egal((select creer::text || '|' || phrase_sans_creer from public.mode_emploi_objets where objet = 'ibans_saisis'),
+  perform pg_temp.egal((select creer::text || '|' || phrase_sans_creer from pg_temp.mode_objets() where objet = 'ibans_saisis'),
                        'false|Un IBAN se saisit depuis la fiche du fournisseur, avec le bouton « Saisir l''IBAN (RIB reçu à part) ».', 'mode d''emploi');
-  perform pg_temp.egal((select nature || '|' || raison_sans_cle_metier from public.registre_tables where nom_table = 'ibans_saisis'), 'source|Ajout seul : aucune ligne ne se modifie.', 'registre');
+  perform pg_temp.egal((select nature || '|' || raison_sans_cle_metier from pg_temp.registre() where nom_table = 'ibans_saisis'), 'source|Ajout seul : aucune ligne ne se modifie.', 'registre');
   -- Comme 22 et 23 après la PR 825 (025 cadenasse le code des chantiers : la liste devient vide). Tant que 825 n'est pas fusionnée, « chantiers »
   -- y reste : on compte donc tout ce qui n'est pas « chantiers » (0 avant comme après 825 ; 028 n'ajoute rien à la liste).
-  perform pg_temp.egal((select count(*) from public.controle_cles_metier() where table_nom <> 'chantiers'), 0::bigint, 'contrôle des clés métier : 028 n''ajoute rien');
+  perform pg_temp.egal((select count(*) from pg_temp.controle_cles() where table_nom <> 'chantiers'), 0::bigint, 'contrôle des clés métier : 028 n''ajoute rien');
 end $$;
 
 -- ------------------------------------------------------------------ 028 rejouée sur une base remplie ne change rien

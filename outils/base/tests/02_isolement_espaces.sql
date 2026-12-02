@@ -22,6 +22,8 @@ create temp table ids_b_textes as
 -- Donné par porte, propriétaire de ces tables temporaires (le compte d'administration n'est pas forcément superutilisateur).
 grant select on ids_a, ids_b, ids_b_textes to robot_reflets, indicateurs;
 reset role;
+-- 050 : chaque espace reçoit sa copie du registre et du mode d'emploi (geste du compte propriétaire) : l'isolement se vérifie aussi sur elles.
+select public.preparer_espaces();
 
 do $$
 declare r record; v_n bigint; v_role text; v_nom text;
@@ -30,7 +32,7 @@ begin
     execute format('set role %I', v_role);
     perform pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
     -- Tables : aucune ligne d'un autre espace, aucune trace de la marque de B.
-    for r in select c.oid, c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname not in ('registre_tables', 'mode_emploi_objets', 'mode_emploi_champs') loop
+    for r in select c.oid, c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' loop
       continue when not has_table_privilege(v_role, r.oid, 'SELECT');
       execute format('select count(*) from public.%I where espace_id <> %L', r.relname, 'espace-a') into v_n;
       if v_n > 0 then raise exception '[%] la table % montre % ligne(s) d''un autre espace', v_role, r.relname, v_n; end if;
@@ -40,7 +42,8 @@ begin
     -- Les tables métier ont bien des lignes de A (sinon le test ne prouverait rien).
     foreach v_nom in array array['fournisseurs', 'etablissements_fournisseur', 'chantiers', 'factures_identite', 'factures_scans', 'factures_decisions',
                                  'lignes_facture_lues', 'lignes_facture_articles', 'articles_fournisseur', 'articles_reference', 'rapprochements_articles_tous',
-                                 'ibans_confirmes', 'courriels_recus', 'couts_ia', 'n8n_executions', 'openrouter_cles_releves', 'journal_modifications'] loop
+                                 'ibans_confirmes', 'courriels_recus', 'couts_ia', 'n8n_executions', 'openrouter_cles_releves', 'journal_modifications',
+                                 'registre_tables', 'mode_emploi_objets', 'mode_emploi_champs'] loop
       continue when not has_table_privilege(v_role, ('public.' || v_nom)::regclass, 'SELECT');
       execute format('select count(*) from public.%I', v_nom) into v_n;
       if v_n = 0 then raise exception '[%] la table % est vide dans A : le test ne prouverait rien', v_role, v_nom; end if;
@@ -128,7 +131,7 @@ declare r record; v_n bigint; v_esp text; v_cles text; v_tout text := '';
 begin
   foreach v_esp in array array['', '   '] loop
     perform set_config('app.espace_id', v_esp, false);
-    for r in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname not in ('registre_tables', 'mode_emploi_objets', 'mode_emploi_champs') loop
+    for r in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' loop
       execute format('select count(*) from public.%I', r.relname) into v_n;
       if v_n > 0 then raise exception 'Sans espace, la table % montre % ligne(s)', r.relname, v_n; end if;
     end loop;
@@ -161,7 +164,7 @@ begin
   if current_setting('app.espace_id', true) is not null and current_setting('app.espace_id', true) <> '' then
     raise exception 'app.espace_id ne devrait pas être posé';
   end if;
-  for r in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname not in ('registre_tables', 'mode_emploi_objets', 'mode_emploi_champs')
+  for r in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
              and has_table_privilege('porte', c.oid, 'SELECT') loop
     execute format('select count(*) from public.%I', r.relname) into v_n;
     if v_n > 0 then raise exception 'Espace jamais posé : la table % montre % ligne(s)', r.relname, v_n; end if;

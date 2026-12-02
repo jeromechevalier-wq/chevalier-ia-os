@@ -93,18 +93,18 @@ end $$;
 -- Le contrôle des clés métier est vide (plus rien « en attente ») et le registre déclare la clé.
 select pg_temp.entrer('', '');
 do $$ begin
-  perform pg_temp.egal((select array_to_string(cle_metier, '+') from public.registre_tables where nom_table = 'chantiers'), 'code', 'A40 : clé déclarée au registre');
-  perform pg_temp.egal((select count(*) from public.controle_cles_metier()), 0::bigint, 'A40 : contrôle vide');
-  perform pg_temp.egal((select modifiable from public.mode_emploi_champs where objet = 'chantiers' and champ = 'code'), 'non', 'A40 : mode d''emploi « non »');
+  perform pg_temp.egal((select array_to_string(cle_metier, '+') from pg_temp.registre() where nom_table = 'chantiers'), 'code', 'A40 : clé déclarée au registre');
+  perform pg_temp.egal((select count(*) from pg_temp.controle_cles()), 0::bigint, 'A40 : contrôle vide');
+  perform pg_temp.egal((select modifiable from pg_temp.mode_champs() where objet = 'chantiers' and champ = 'code'), 'non', 'A40 : mode d''emploi « non »');
 end $$;
 
 -- ------------------------------------------------------------------ 025 rejouée sur une base remplie ne change rien
 create temp table avant_025 as
   select (select count(*) from pg_trigger where tgname = 'ac_cle_metier') as gardes,
-         (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from public.mode_emploi_champs where archive_le is null) as mode;
+         (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from pg_temp.mode_champs() where archive_le is null) as mode;
 \ir ../migrations/025_code_chantier_fige.sql
 do $$ begin
   perform pg_temp.egal((select count(*) from pg_trigger where tgname = 'ac_cle_metier'), (select gardes from avant_025), 'A40 : mêmes déclencheurs au rejeu');
-  perform pg_temp.egal((select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from public.mode_emploi_champs where archive_le is null),
+  perform pg_temp.egal((select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from pg_temp.mode_champs() where archive_le is null),
                        (select mode from avant_025), 'A40 : même mode d''emploi au rejeu');
 end $$;

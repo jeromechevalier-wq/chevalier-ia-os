@@ -181,11 +181,13 @@ begin
   end loop;
 end $$;
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- ------------------------------------------------------------------ 5. Registre, listes, par où, identifiant figé, mode d'emploi
 insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valider_par_jerome, explication) values
   ('familles_articles', 'source', null, null, false, 'Les familles d''articles du devis, sur deux niveaux (famille, sous-famille) ; le type d''article au premier niveau.'),
   ('articles_vente',    'source', null, null, false, 'Les articles du bordereau de vente (devis) : libellé, unité, prix d''achat, code, TVA, marge, famille.')
-on conflict (nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
+on conflict (espace_id, nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
   a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication;
 
 select public.poser_listes_fermees();
@@ -215,4 +217,5 @@ select public.remplir_mode_emploi();
 update public.mode_emploi_objets set creer = true, phrase_sans_creer = null
  where objet in ('familles_articles', 'articles_vente') and not creer;
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

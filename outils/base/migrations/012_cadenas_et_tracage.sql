@@ -101,7 +101,7 @@ revoke all on function public.poser_cadenas_reflet(text) from public, porte, rob
 do $$
 declare r record;
 begin
-  for r in select t.nom_table from public.registre_tables t where t.nature = 'reflet' order by 1 loop
+  for r in select t.nom_table from public.registre_modele_tables() t where t.nature = 'reflet' order by 1 loop   -- 050 : registre modèle
     perform public.poser_cadenas_reflet(r.nom_table);
   end loop;
 end $$;

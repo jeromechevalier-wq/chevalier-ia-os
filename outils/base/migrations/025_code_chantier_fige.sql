@@ -13,7 +13,7 @@
 --   2. Le registre : chantiers a sa clé métier (code). La liste « en attente » du contrôle controle_cles_metier() devient vide.
 --   3. Le mode d'emploi : chantiers.code est dit « non », avec sa phrase (la même que l'écran : js/modules/achatscommun/cles-metier.js).
 -- modifier_chantier (005) n'est pas réécrite : sa liste de champs garde « code », mais un code différent est refusé par le déclencheur.
--- Aucune ligne d'un espace n'est réécrite : registre_tables et mode_emploi_champs sont des tables de STRUCTURE (sans espace).
+-- Aucune ligne d'un espace n'est réécrite : registre_tables et mode_emploi_champs sont des tables de STRUCTURE (écrites dans l'espace modèle depuis 050).
 --
 -- Application sur la vraie base : UNE fois, avec le compte propriétaire des tables (le même que 001-024), en une transaction (psql -1,
 -- lock_timeout=5s), APRÈS 020. Verrous pris d'ABORD, journal en premier : journal_modifications en AccessExclusive ; à la 1re application,
@@ -44,6 +44,8 @@ do $$ begin
   end if;
 end $$;
 
+-- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
+select public.structure_debut();
 -- ------------------------------------------------------------------ 2. Le registre (écrit à chaque passage : rejouable)
 update public.registre_tables t set cle_metier = array['code'], raison_sans_cle_metier = null
  where t.nom_table = 'chantiers'
@@ -54,7 +56,7 @@ create or replace function pg_temp.cas_025(p_objet text, p_champ text, p_categor
 language sql as $$
   insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
   values (p_objet, p_champ, p_categorie, p_modifiable, case when p_modifiable = 'oui' then null else p_phrase end, true)
-  on conflict (objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
+  on conflict (espace_id, objet, champ) do update set categorie = excluded.categorie, modifiable = excluded.modifiable, phrase_cadenas = excluded.phrase_cadenas,
     ecrit_a_la_main = true;
 $$;
 
@@ -62,4 +64,5 @@ $$;
 select pg_temp.cas_025('chantiers', 'code', 'calcule', 'non',
          'Le code d''un chantier est donné à sa création ; ensuite il ne change jamais.');
 
+select public.structure_fin();
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

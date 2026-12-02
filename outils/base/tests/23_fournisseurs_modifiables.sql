@@ -198,14 +198,14 @@ begin
   end loop;
   perform pg_temp.egal((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and prosecdef), 0, 'V4 : aucune fonction security definer');
   perform pg_temp.egal((select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ)
-                          from public.mode_emploi_champs
+                          from pg_temp.mode_champs()
                          where archive_le is null and ((objet = 'fournisseurs' and champ in ('nom', 'email')) or (objet = 'etablissements_fournisseur' and champ in ('nom_agence', 'ville'))
                                or (objet = 'articles_reference' and champ = 'unite_reference'))),
                        'articles_reference.unite_reference:non:L''unité de référence se choisit à la création.|etablissements_fournisseur.nom_agence:oui:|etablissements_fournisseur.ville:oui:|fournisseurs.email:oui:|fournisseurs.nom:oui:',
                        'V4 : mode d''emploi');
   -- L'unité de référence n'est PAS une clé métier : le registre et le contrôle de 020 restent les mêmes.
-  perform pg_temp.egal((select cle_metier is null and raison_sans_cle_metier is not null from public.registre_tables where nom_table = 'articles_reference'), true, 'V4 : pas une clé métier');
-  perform pg_temp.egal((select count(*) from public.controle_cles_metier()), 0::bigint, 'V4 : contrôle des clés métier inchangé (vide depuis 025, A40)');
+  perform pg_temp.egal((select cle_metier is null and raison_sans_cle_metier is not null from pg_temp.registre() where nom_table = 'articles_reference'), true, 'V4 : pas une clé métier');
+  perform pg_temp.egal((select count(*) from pg_temp.controle_cles()), 0::bigint, 'V4 : contrôle des clés métier inchangé (vide depuis 025, A40)');
   perform pg_temp.egal((select count(*)::int from pg_trigger where tgrelid = 'public.articles_reference'::regclass and tgname = 'ac_unite_figee'), 1, 'V4 : le cadenas de l''unité');
 end $$;
 
@@ -214,13 +214,13 @@ create temp table avant_021 as
   select (select count(*) from public.journal_modifications) as journal,
          (select string_agg(id::text || ':' || nom || ':' || coalesce(email, ''), ',' order by id) from public.fournisseurs) as fournisseurs,
          (select string_agg(id::text || ':' || coalesce(siret, '') || ':' || coalesce(nom_agence, ''), ',' order by id) from public.etablissements_fournisseur) as agences,
-         (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from public.mode_emploi_champs where archive_le is null) as mode;
+         (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from pg_temp.mode_champs() where archive_le is null) as mode;
 \ir ../migrations/021_fournisseurs_modifiables.sql
 do $$ begin
   perform pg_temp.egal((select (select count(*) from public.journal_modifications) = journal
                                and (select string_agg(id::text || ':' || nom || ':' || coalesce(email, ''), ',' order by id) from public.fournisseurs) is not distinct from fournisseurs
                                and (select string_agg(id::text || ':' || coalesce(siret, '') || ':' || coalesce(nom_agence, ''), ',' order by id) from public.etablissements_fournisseur) is not distinct from agences
-                               and (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from public.mode_emploi_champs where archive_le is null) is not distinct from mode
+                               and (select string_agg(objet || '.' || champ || ':' || modifiable || ':' || coalesce(phrase_cadenas, ''), '|' order by objet, champ) from pg_temp.mode_champs() where archive_le is null) is not distinct from mode
                           from avant_021), true, 'V4 : 021 rejouée ne perd ni n''écrit rien');
   perform pg_temp.egal((select count(*)::int from pg_constraint where conrelid = 'public.fournisseurs'::regclass and conname = 'fournisseurs_email_valide'), 1, 'V4 : une seule contrainte');
   perform pg_temp.egal((select count(*)::int from pg_trigger where tgname = 'ac_cle_metier'), 4, 'V4 : les cadenas inchangés (trois de 020, un de 025)');

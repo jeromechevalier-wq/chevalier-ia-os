@@ -153,7 +153,7 @@ begin
   perform pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');   -- comme Cloud SQL : la sécurité par ligne s'applique à l'administrateur
   perform pg_temp.doit_echouer('update public.ibans_faux set reponse = ''Changée''', 'ajout_seul');
   perform pg_temp.doit_echouer('delete from public.ibans_faux', 'suppression_interdite');
-  perform pg_temp.egal((select nature || '|' || explication from public.registre_tables where nom_table = 'ibans_faux'),
+  perform pg_temp.egal((select nature || '|' || explication from pg_temp.registre() where nom_table = 'ibans_faux'),
                        'source|Les IBAN déclarés faux par une personne (avec la raison). Ajout seul.', 'I1 : registre');
   select string_agg(r || ' ' || d, ', ' order by r, d) into v
     from unnest(array['porte', 'robot_reflets', 'indicateurs']) r, unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) d
@@ -165,16 +165,16 @@ begin
   perform pg_temp.egal((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and prosecdef), 0, 'I1 : aucune fonction security definer');
   perform pg_temp.egal((select relrowsecurity and relforcerowsecurity from pg_class where oid = 'public.ibans_faux'::regclass), true, 'I1 : sécurité par ligne forcée');
   -- Mode d'emploi : « + » refusé, phrase du lexique sur les IBAN vérifiés, ajout seul sur les déclarations.
-  perform pg_temp.egal((select creer::text || '|' || phrase_sans_creer from public.mode_emploi_objets where objet = 'ibans_faux'),
+  perform pg_temp.egal((select creer::text || '|' || phrase_sans_creer from pg_temp.mode_objets() where objet = 'ibans_faux'),
                        'false|Un IBAN se déclare faux avec le bouton « L''IBAN est faux » de la fiche du fournisseur.', 'I1 : objet du mode d''emploi');
-  perform pg_temp.egal((select phrase_cadenas from public.mode_emploi_champs where objet = 'ibans_confirmes' and champ = 'iban'),
+  perform pg_temp.egal((select phrase_cadenas from pg_temp.mode_champs() where objet = 'ibans_confirmes' and champ = 'iban'),
                        'L''IBAN ne se tape pas ici : il est lu sur les factures, puis vérifié avec « J''ai vérifié / J''ai appelé » (L''IBAN est exact, L''IBAN est faux, Le fournisseur a changé d''IBAN).',
                        'I1 : phrase du cadenas des IBAN (lexique)');
-  perform pg_temp.egal((select count(*)::int from public.mode_emploi_champs where objet = 'ibans_confirmes' and phrase_cadenas ~ '(révoque|confirmé)'), 0,
+  perform pg_temp.egal((select count(*)::int from pg_temp.mode_champs() where objet = 'ibans_confirmes' and phrase_cadenas ~ '(révoque|confirmé)'), 0,
                        'I1 : plus aucun ancien mot dans les cadenas des IBAN');
-  perform pg_temp.egal((select phrase_cadenas from public.mode_emploi_champs where objet = 'fournisseurs' and champ = 'siren'),
+  perform pg_temp.egal((select phrase_cadenas from pg_temp.mode_champs() where objet = 'fournisseurs' and champ = 'siren'),
                        'Le SIREN d''une entreprise se remplit une fois ; ensuite il ne change plus.', 'I1 : phrase du SIREN inchangée');
-  perform pg_temp.egal((select count(*)::int from public.mode_emploi_champs where objet = 'ibans_faux' and modifiable = 'non'),
+  perform pg_temp.egal((select count(*)::int from pg_temp.mode_champs() where objet = 'ibans_faux' and modifiable = 'non'),
                        (select count(*)::int from pg_attribute where attrelid = 'public.ibans_faux'::regclass and attnum > 0 and not attisdropped), 'I1 : chaque champ cadenassé');
 end $$;
 

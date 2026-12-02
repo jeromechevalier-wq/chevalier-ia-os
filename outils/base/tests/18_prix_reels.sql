@@ -33,9 +33,9 @@ begin
     end if;
   end loop;
   if v <> '' then raise exception 'DB1 : droits faux :%', v; end if;
-  perform pg_temp.egal((select nature from public.registre_tables where nom_table = 'articles_vente_references'), 'source', 'DB1 : registre');
-  perform pg_temp.egal((select count(*)::int from public.registre_tables where nom_table like 'v_prix_achat%'), 0, 'DB1 : les vues hors du registre');
-  perform pg_temp.egal((select creer from public.mode_emploi_objets where objet = 'articles_vente_references'), true, 'DB1 : mode d''emploi « + »');
+  perform pg_temp.egal((select nature from pg_temp.registre() where nom_table = 'articles_vente_references'), 'source', 'DB1 : registre');
+  perform pg_temp.egal((select count(*)::int from pg_temp.registre() where nom_table like 'v_prix_achat%'), 0, 'DB1 : les vues hors du registre');
+  perform pg_temp.egal((select creer from pg_temp.mode_objets() where objet = 'articles_vente_references'), true, 'DB1 : mode d''emploi « + »');
   perform pg_temp.egal((select count(*)::int from pg_trigger where tgname = 'ac_articles_vente_references_coherentes'), 1, 'DB1 : le déclencheur');
   perform pg_temp.egal((select count(*)::int from pg_class where relnamespace = 'public'::regnamespace and relkind = 'v'
                           and relname in ('v_prix_achat_article_vente_lignes', 'v_prix_achat_article_vente')

@@ -59,8 +59,8 @@ do $$ begin
                        array['type01', 'type02', 'compose', 'type03', 'type04', 'type05', 'texte', 'libre', 'saut']::text[], 'A1 : liste_types_ligne_devis');
   perform pg_temp.egal((select count(*)::int from pg_constraint where conname in ('articles_vente_type_liste', 'familles_articles_type_liste',
                           'devis_lignes_type_liste', 'articles_vente_compose_sans_prix_achat') and convalidated), 4, 'A1 : listes des types validées');
-  perform pg_temp.egal((select count(*)::int from public.registre_tables where nom_table = 'articles_vente_composants'), 1, 'A1 : registre');
-  perform pg_temp.egal((select count(*)::int from public.mode_emploi_champs where objet = 'articles_vente_composants' and champ = 'article_compose_id'),
+  perform pg_temp.egal((select count(*)::int from pg_temp.registre() where nom_table = 'articles_vente_composants'), 1, 'A1 : registre');
+  perform pg_temp.egal((select count(*)::int from pg_temp.mode_champs() where objet = 'articles_vente_composants' and champ = 'article_compose_id'),
                        1, 'A1 : mode d''emploi de la colonne');
 end $$;
 
