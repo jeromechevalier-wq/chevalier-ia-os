@@ -63,6 +63,14 @@ async function poserBase(page, modes = {}) {
           const corps = JSON.parse(init.body || '{}');
           window.__actions.push({ action: u.pathname.slice('/action/'.length), corps });
           if (window.__mode.refus) return rep(409, window.__mode.refus);
+          // Partie 2 (051) : le résultat d'une contestation met la ligne de v_contestations à jour, comme le ferait la base.
+          if (u.pathname.endsWith('/noter_resultat_contestation') && window.__mode.contestations) {
+            const c = window.__mode.contestations.find((x) => x.contestation_id === corps.contestation_id);
+            if (c) Object.assign(c, corps.resultat === 'avoir_obtenu'
+              ? { etat: 'avoir_obtenu', resultat: 'avoir_obtenu', montant_obtenu: corps.montant_obtenu, note: corps.note ?? null, saisi_par: 'alice.martin@exemple.test', saisi_le: new Date().toISOString() }
+              : { etat: 'refusee', resultat: 'refuse', montant_obtenu: null, note: corps.note ?? null, saisi_par: 'alice.martin@exemple.test', saisi_le: new Date().toISOString() });
+            return rep(200, { ok: true, resultat_id: 'rc-1' });
+          }
           if (u.pathname.endsWith('/noter_resultat_decision') && window.__mode.negociations) {
             const l = window.__mode.negociations.find((x) => x.decision_id === corps.decision_id);
             if (l) Object.assign(l, corps.resultat === 'obtenu'
@@ -83,6 +91,16 @@ async function poserBase(page, modes = {}) {
           const n = window.__mode.aTraiter ?? lignes.length;
           const part = lignes.slice(debut, debut + lot);
           return rep(200, part, { 'Content-Range': part.length ? `${debut}-${debut + part.length - 1}/${vue === 'v_negociations_a_traiter' ? n : lignes.length}` : `*/${vue === 'v_negociations_a_traiter' ? n : lignes.length}` });
+        }
+        // Partie 2 (051) : les contestations. `contestations` absent = vue absente (404, base sans 051) ; `panneContestations` = 500.
+        if (vue === 'v_contestations' || vue === 'v_contestations_a_traiter' || vue === 'v_resultats_contestations') {
+          if (window.__mode.panneContestations) return rep(500, { message: 'panne simulée' });
+          if (!window.__mode.contestations) return rep(404, { code: '42P01', message: 'relation inconnue' });
+          const toutes = window.__mode.contestations;
+          const lignes = vue === 'v_contestations' ? toutes : vue === 'v_contestations_a_traiter' ? toutes.filter((x) => x.etat === 'contestee').map((x) => ({ contestation_id: x.contestation_id }))
+            : toutes.filter((x) => x.resultat).map((x) => ({ id: `r-${x.contestation_id}`, contestation_id: x.contestation_id, fournisseur: x.fournisseur, designation: x.designation, resultat: x.resultat, montant_obtenu: x.montant_obtenu, montant_demande: x.montant_demande, saisi_par: x.saisi_par, saisi_le: x.saisi_le, par_ou: 'ecran' }));
+          const part = lignes.slice(debut, debut + lot);
+          return rep(200, part, { 'Content-Range': part.length ? `${debut}-${debut + part.length - 1}/${lignes.length}` : `*/${lignes.length}` });
         }
         if (vue === 'v_resultats_decisions') {
           const un = [{ saisi_le: '2026-11-30T10:00:00Z', fournisseur: 'Aciers Essai SAS', designation: 'Ciment CEM II 35 kg', resultat: 'obtenu', prix_obtenu: 95, prix_avant: 105, saisi_par: 'alice.martin@exemple.test', par_ou: 'ecran' }];
@@ -153,7 +171,7 @@ test('N2 écran : filtre de départ « en cours », tri « En jeu au dernier pri
   await expect(ecran(page).locator('[data-role="neg-compteur"]')).toHaveText('2 à traiter · 3 en cours');
   await expect(ecran(page).locator('.bascule-vues')).toHaveCount(0); // ni Kanban, ni Liste, ni Archives
   await expect(ecran(page).getByText('Archives')).toHaveCount(0);
-  await expect(ecran(page).locator('.pastille-filtre')).toHaveText(/État : en cours \(À négocier, Négociée\)/);
+  await expect(ecran(page).locator('.pastille-filtre')).toHaveText(/État : en cours \(À négocier, Contestée, Négociée\)/); // partie 2 : « Contestée » est un état « en cours »
   // Ciment (1 200, économies) puis Sable (400, surcoût) ; Gravier sans montant en bas, avec sa raison.
   await expect(lignes(page)).toHaveCount(3);
   await expect(lignes(page).nth(0)).toHaveAttribute('data-decision', 'dn-ciment');
@@ -242,6 +260,7 @@ test('N3 les lignes fermées se voient en cochant leurs états : une refusée ga
   await expect(fenetre).toBeVisible();
   await fenetre.locator('[data-groupe="etat"] .liste-a-cases-bouton').click();
   await fenetre.locator('input[data-cle="etats"][data-valeur="a_negocier"]').uncheck();
+  await fenetre.locator('input[data-cle="etats"][data-valeur="contestee"]').uncheck(); // partie 2 : le filtre de départ a trois états « en cours »
   await fenetre.locator('input[data-cle="etats"][data-valeur="negociee"]').uncheck();
   await fenetre.locator('input[data-cle="etats"][data-valeur="terminee"]').check();
   await fenetre.locator('input[data-cle="etats"][data-valeur="refusee"]').check();
@@ -328,8 +347,8 @@ test('N6 « Noter le résultat » depuis l\'écran : pas une baisse = message et
   await expect(fenetre.getByText('Résultat', { exact: true })).toHaveCount(0);
   await expect(fenetre.locator('[data-role="resultat-principe"]')).toBeHidden();
   await fenetre.locator('input[data-resultat="obtenu"]').check();
-  await expect(fenetre.locator('[data-role="resultat-principe"]')).toHaveText('Le prix obtenu devient le prix négocié.');
-  await expect(fenetre).not.toContainText('Factures te le signale');
+  await expect(fenetre.locator('[data-role="resultat-principe"]')).toHaveText('Le prix obtenu devient le prix négocié. Si une facture arrive plus chère, Factures te le signale.'); // E9 : la phrase est revenue avec la partie 2
+  await expect(fenetre).toContainText('Factures te le signale'); // E9 (partie 2) : la phrase est revenue (avant : retirée tant que les contestations n'étaient pas codées)
   const bObtenu = await fenetre.locator('[data-choix="obtenu"]').boundingBox();
   const bRefuse = await fenetre.locator('[data-choix="refuse"]').boundingBox();
   expect(bRefuse.y).toBeGreaterThan(bObtenu.y + bObtenu.height); // l'un sous l'autre
@@ -389,7 +408,7 @@ test('N8c rien en cours : seules des négociations fermées ; l\'écran dit comb
   await poserBase(page, { negociations: jeuNegociations().filter((x) => ['refusee', 'terminee'].includes(x.etat)) });
   await ouvrir(page);
   await expect(ecran(page).locator('[data-etat="vide"][data-filtre="en-cours"]')).toContainText('Aucune négociation en cours.');
-  await expect(ecran(page).locator('[data-role="neg-cachees"]')).toHaveText('2 lignes terminées ou refusées sont cachées par le filtre État.');
+  await expect(ecran(page).locator('[data-role="neg-cachees"]')).toHaveText('2 lignes fermées (terminées, refusées ou avoir obtenu) sont cachées par le filtre État.');
   await expect(ecran(page).locator('[data-etat="vide"] [data-action="tout-effacer"]')).toHaveText('Tout effacer');
   await capturer(page, info, 'N8c-rien-en-cours');
   await ecran(page).locator('[data-etat="vide"] [data-action="tout-effacer"]').click();
@@ -513,3 +532,224 @@ test('N11b carte : sans la vue de 048, la décision « À négocier » garde son
   await expect(zoneHausse(page, 'art-treillis').locator('[data-action="noter-resultat"]')).toHaveCount(0);
   await capturer(page, info, 'N11b-sans-vue-carte');
 });
+
+// ------------------------------------------------------------------ Négociation des hausses, partie 2 (PR 2, 02/12/2026) : les CONTESTATIONS dans l'écran, le nombre jaune, la carte, la sauvegarde
+/** Une ligne de v_contestations (migration 051) : le Ciment de la facture FA-1042 (négocié 95,00 €, facturé 100,00 € les 10 palettes), contestée, sans résultat. */
+function ligneContestation(x = {}) {
+  return {
+    contestation_id: 'c-ciment', ligne_id: 'l1', facture_id: 'fa1042', numero: 'FA-1042', date_facture: jour(-3), article_fournisseur_id: 'art-ciment', fournisseur_id: 'f-aciers', fournisseur: 'Aciers Essai SAS',
+    designation: 'Ciment CEM II 35 kg', reference_fournisseur: 'CIM35', unite_prix: 'palette', prix_negocie: 95, negocie_le: jour(-5), prix_facture: 100, quantite: 10, ecart_unitaire: 5, ecart_pct: 5.26, montant_demande: 50,
+    conteste_par: 'alice.martin@exemple.test', conteste_le: `${jour(-3)}T09:00:00Z`, depuis: jour(-3), jours_depuis: 3, resultat_id: null, resultat: null, montant_obtenu: null, note: null, saisi_par: null, saisi_le: null,
+    etat: 'contestee', ...x,
+  };
+}
+const NOTE_CONTESTATION = 'Appel à l’agence : le prix de 95,00 € ne vaudrait que pour plus de 10 palettes par commande. À vérifier sur le devis signé, puis rappeler le commercial lundi matin avec le devis sous les yeux.';
+/** Deux contestations : FA-1042 contestée (Aciers), FA-7731 avoir obtenu 40,00 € (Quincaillerie). */
+const jeuContestations = () => [ligneContestation(),
+  ligneContestation({ contestation_id: 'c-treillis', facture_id: 'fa7731', numero: 'FA-7731', date_facture: jour(-10), article_fournisseur_id: 'art-treillis', fournisseur_id: 'f-quinc', fournisseur: 'Quincaillerie Fictive',
+    designation: 'Treillis soudé ST25', reference_fournisseur: null, prix_negocie: 98, negocie_le: jour(-17), prix_facture: 100, quantite: 20, ecart_unitaire: 2, ecart_pct: 2.04, montant_demande: 40, depuis: jour(-10), jours_depuis: 10,
+    resultat: 'avoir_obtenu', montant_obtenu: 40, note: NOTE_CONTESTATION, saisi_par: 'alice.martin@exemple.test', saisi_le: `${jour(-7)}T10:00:00Z`, etat: 'avoir_obtenu' })];
+const ligneCont = (page, id) => ecran(page).locator(`tr.neg-ligne[data-contestation="${id}"]`);
+const propre = async (loc) => (await loc.innerText()).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+test('E7 l\'écran « Négociations » montre aussi les contestations : même tableau, type « Contestation », facture, « avoir demandé », prix facturé et négocié, « +5,3 % », « contestation : pas sur un an »', async ({ page }, info) => {
+  await poserBase(page, { contestations: jeuContestations() });
+  await ouvrirEcran(page);
+  // En-tête : à traiter = 2 à négocier + 1 contestée ; en cours = 3 + 1.
+  await expect(ecran(page).locator('[data-role="neg-compteur"]')).toHaveText('3 à traiter · 4 en cours');
+  await expect(ecran(page).locator('.pastille-filtre')).toHaveText(/État : en cours \(À négocier, Contestée, Négociée\)/);
+  const l = ligneCont(page, 'c-ciment');
+  await expect(l).toHaveAttribute('data-etat', 'contestee');
+  await expect(l.locator('[data-role="type"]')).toHaveText('Contestation');
+  await expect(ligne(page, 'dn-sable').locator('[data-role="type"]')).toHaveText('Négociation');
+  expect(await propre(l.locator('[data-role="article"]'))).toBe(`Ciment CEM II 35 kg facture FA-1042 du ${jjmm(jour(-3))}`);
+  await expect(l.locator('[data-role="lettre"]')).toHaveText(/^[A-C]$/);
+  await expect(l.locator('[data-role="neg-pastille"]')).toHaveText('⚑ Contestée');
+  await expect(l.locator('[data-role="neg-pastille"]')).toHaveClass(/ta-hausse-negocier/);
+  expect(await propre(l.locator('[data-role="neg-sous-pastille"]'))).toBe('avoir demandé : 50,00 €');
+  await expect(l.locator('[data-action="noter-resultat-contestation"]')).toHaveText('Noter le résultat de la contestation');
+  expect(await propre(l.locator('[data-role="prix-avant"]'))).toBe(`100,00 € facturé le ${jjmm(jour(-3))} 95,00 € négocié le ${jjmm(jour(-5))} +5,3 %`);
+  await expect(l.locator('[data-role="neg-ecart"]')).toHaveAttribute('data-fort', 'true'); // rouge à partir de 5 %, comme partout
+  await expect(l.locator('[data-role="neg-ecart"]')).toHaveClass(/ta-mauvais/);
+  expect(await propre(l.locator('[data-role="prix-obtenu"]'))).toBe('pas encore de résultat');
+  expect(await propre(l.locator('[data-role="en-jeu"]'))).toBe('contestation : pas sur un an');
+  expect(await propre(l.locator('[data-role="en-jeu-moyen"]'))).toBe('contestation : pas sur un an');
+  // Tri de départ « En jeu au dernier prix » : une contestation va en bas (comme une ligne sans montant).
+  const ordre = await lignes(page).evaluateAll((els) => els.map((e) => [e.dataset.contestation ?? e.dataset.decision, e.querySelector('[data-role="en-jeu"]').dataset.genre]));
+  expect(ordre.findIndex((x) => x[0] === 'c-ciment')).toBeGreaterThan(ordre.findLastIndex((x) => x[1] !== 'manquant')); // après toutes les lignes qui ont un montant
+  await expect(ecran(page).locator('[data-role="neg-pied"]')).toHaveText('4 lignes · 3 autres cachées par le filtre État');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await l.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'E7-negociations-avec-contestations');
+});
+
+test('E7 filtres : 6 états (À négocier, Contestée, Négociée | Terminée, Refusée, Avoir obtenu), 2 types ; les lignes fermées montrent « Avoir obtenu · 40,00 € » en vert et sa note sur 3 lignes', async ({ page }, info) => {
+  await poserBase(page, { contestations: jeuContestations() });
+  await ouvrirEcran(page);
+  await ecran(page).locator('[data-action="filtres"]').click();
+  const fenetre = page.locator('.dialogue-filtres');
+  await expect(fenetre.locator('[data-groupe="type"] label.case')).toHaveText(['Négociation', 'Contestation']);
+  await fenetre.locator('[data-groupe="etat"] button').first().click();
+  await expect(fenetre.locator('input[data-cle="etats"]')).toHaveCount(6);
+  expect(await fenetre.locator('input[data-cle="etats"]').evaluateAll((els) => els.map((e) => e.dataset.valeur))).toEqual(['a_negocier', 'contestee', 'negociee', 'terminee', 'refusee', 'avoir_obtenu']);
+  expect(await fenetre.locator('input[data-cle="etats"]').evaluateAll((els) => els.filter((e) => e.checked).map((e) => e.dataset.valeur))).toEqual(['a_negocier', 'contestee', 'negociee']);
+  await capturer(page, info, 'E7-filtres-six-etats');
+  for (const e of ['a_negocier', 'contestee', 'negociee']) await fenetre.locator(`input[data-cle="etats"][data-valeur="${e}"]`).uncheck();
+  for (const e of ['terminee', 'refusee', 'avoir_obtenu']) await fenetre.locator(`input[data-cle="etats"][data-valeur="${e}"]`).check();
+  await fenetre.getByRole('button', { name: 'Appliquer' }).click();
+  await expect(ecran(page).locator('.pastille-filtre')).toHaveText(/État : Terminée, Refusée, Avoir obtenu/);
+  await expect(ecran(page).locator('[data-role="neg-compteur"]')).toHaveText('3 lignes fermées');
+  const t = ligneCont(page, 'c-treillis');
+  expect(await propre(t.locator('[data-role="neg-pastille"]'))).toBe('Avoir obtenu · 40,00 €');
+  await expect(t.locator('[data-role="neg-pastille"]')).toHaveClass(/ta-hausse-acceptee/);
+  expect(await propre(t.locator('[data-role="neg-sous-pastille"]'))).toBe(`le ${jjmm(jour(-7))}`);
+  expect(await propre(t.locator('[data-role="prix-obtenu"]'))).toBe('avoir 40,00 €');
+  await expect(t.locator('[data-role="neg-ecart"]')).toHaveAttribute('data-fort', 'false'); // +2,0 % : sous 5 %, pas en rouge
+  await expect(t.locator('[data-action="noter-resultat-contestation"]')).toHaveCount(0);
+  // La note : 3 lignes au plus, puis « voir tout » (comme les négociations).
+  await expect(t.locator('[data-role="note"]')).toContainText('Note : Appel à l’agence');
+  await expect(t.locator('td[data-role="etat"] [data-action="voir-tout"]')).toBeVisible();
+  await capturer(page, info, 'E7-lignes-fermees-avoir-obtenu');
+  await t.locator('td[data-role="etat"] [data-action="voir-tout"]').click();
+  await expect(ecran(page).locator('tr.neg-detail [data-role="note-entiere"]')).toContainText(NOTE_CONTESTATION);
+  await expect(ecran(page).locator('tr.neg-detail [data-role="note-entiere"] .neg-detail-titre')).toHaveText('Note de la contestation (texte entier)');
+  // Filtre Type : seulement les contestations.
+  await ecran(page).locator('.pastille-filtre .pastille-retrait').first().click();
+  await ecran(page).locator('[data-action="filtres"]').click();
+  await page.locator('.dialogue-filtres input[data-cle="types"][data-valeur="contestation"]').check();
+  await page.locator('.dialogue-filtres').getByRole('button', { name: 'Appliquer' }).click();
+  await expect(lignes(page)).toHaveCount(2);
+  expect(await lignes(page).evaluateAll((els) => els.every((e) => e.dataset.type === 'contestation'))).toBe(true);
+});
+
+test('E7 « Noter le résultat de la contestation » depuis l\'écran : la fenêtre commune, l\'action noter_resultat_contestation (jamais d\'identité), la ligne devient « Avoir obtenu » ; l\'export a le type', async ({ page }, info) => {
+  await poserBase(page, { contestations: jeuContestations() });
+  await ouvrirEcran(page);
+  await ligneCont(page, 'c-ciment').locator('[data-action="noter-resultat-contestation"]').click();
+  const f = page.locator('.dialogue-resultat-contestation');
+  await expect(f.getByRole('heading')).toHaveText('Résultat de la contestation');
+  await expect(f.locator('[data-role="resultat-entete"]')).toHaveText('Facture FA-1042 · Ciment CEM II 35 kg · Aciers Essai SAS');
+  expect(await propre(f.locator('[data-role="resultat-ligne"]'))).toBe(`Contestée par toi le ${jjmm(jour(-3))} · négocié 95,00 €, facturé 100,00 € · écart +50,00 € HT`);
+  await expect(f.locator('[data-champ="montant-obtenu"]')).toHaveValue('50,00');
+  await capturer(page, info, 'E7-fenetre-resultat-depuis-negociations');
+  await f.getByRole('button', { name: '✓ Enregistrer le résultat' }).click();
+  await expect(f).toBeHidden();
+  const actions = await page.evaluate(() => window.__actions);
+  expect(actions).toEqual([{ action: 'noter_resultat_contestation', corps: { contestation_id: 'c-ciment', resultat: 'avoir_obtenu', montant_obtenu: 50 } }]);
+  // La ligne n'est plus « en cours » : elle sort du filtre de départ ; l'en-tête le dit sans recharger.
+  await expect(ecran(page).locator('[data-role="neg-compteur"]')).toHaveText('2 à traiter · 3 en cours');
+  await expect(ligneCont(page, 'c-ciment')).toHaveCount(0);
+  // L'export de l'écran contient les contestations (colonne Type remplie).
+  await ecran(page).locator('.pastille-filtre .pastille-retrait').first().click();
+  const [telechargement] = await Promise.all([page.waitForEvent('download'), ecran(page).locator('[data-action="exporter-negociations"]').click()]);
+  const contenu = (await readFile(await telechargement.path(), 'utf8')).replace(/^﻿/, '');
+  expect(contenu.split('\n')[0]).toContain('Type');
+  expect(contenu).toMatch(/Ciment CEM II 35 kg;CIM35;[A-C];Aciers Essai SAS;Contestation;Avoir obtenu/);
+  expect(contenu).toMatch(/Sable 0\/4;;[A-C];Béton Exemple SARL;Négociation;À négocier/);
+});
+
+test('E7 cas vide et cas d\'erreur : aucune négociation ni contestation → la phrase du dessin + « Une contestation naît… » ; contestations illisibles → le tableau des négociations et une ligne qui le dit', async ({ page }, info) => {
+  await poserBase(page, { negociations: [], contestations: [] });
+  await ouvrir(page);
+  await expect(ecran(page).locator('[data-etat="vide"]')).toContainText('Aucune négociation pour l’instant.');
+  await expect(ecran(page).locator('[data-etat="vide"]')).toContainText('Une contestation naît du bouton « Contester » d’une facture.');
+  await capturer(page, info, 'E7-cas-vide');
+  await page.evaluate(() => { window.__mode.negociations = null; });
+});
+test('E7 cas d\'erreur : les contestations ne se lisent pas alors que les négociations se lisent → « Les contestations n\'ont pas pu être lues : recharge la page. » (jamais un tableau qui les oublie en silence)', async ({ page }, info) => {
+  await poserBase(page, { contestations: jeuContestations(), panneContestations: true });
+  await ouvrirEcran(page);
+  await expect(ecran(page).locator('[data-role="neg-avis-contestations"]')).toHaveText('Les contestations n’ont pas pu être lues : recharge la page.');
+  await expect(lignes(page)).toHaveCount(3); // les négociations en cours sont là
+  await expect(ecran(page).locator('tr.neg-ligne[data-type="contestation"]')).toHaveCount(0);
+  await capturer(page, info, 'E7-cas-erreur-contestations-illisibles');
+});
+test('E7 base sans 051 (vue des contestations absente) : l\'écran est comme avant, sans erreur ni avis', async ({ page }) => {
+  await poserBase(page);
+  await ouvrirEcran(page);
+  await expect(ecran(page).locator('[data-role="neg-avis-contestations"]')).toBeHidden();
+  await expect(ecran(page).locator('[data-role="neg-compteur"]')).toHaveText('2 à traiter · 3 en cours');
+  await expect(lignes(page)).toHaveCount(3);
+});
+
+test('E8 le nombre jaune du menu « Négociations » = à négocier + contestées sans résultat (4 + 1 = 5) ; il baisse sans recharger après un résultat ; base sans 051 : le nombre d\'avant (4)', async ({ page }, info) => {
+  await poserBase(page, { aTraiter: 4, contestations: jeuContestations() });
+  await ouvrirEcran(page);
+  const entree = page.locator('.menu .menu-entree', { hasText: 'Négociations' });
+  await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('5');
+  await expect(entree.locator('[data-role="compteur-menu"]')).toHaveClass(/menu-compteur-jaune/);
+  await elargirMenu(page);
+  await capturer(page, info, 'E8-nombre-jaune-du-menu');
+  await replierMenu(page);
+  // Après un geste (le résultat de la contestation), le nombre est recompté par le MÊME calcul : 4 + 0.
+  await ligneCont(page, 'c-ciment').locator('[data-action="noter-resultat-contestation"]').click();
+  await page.locator('.dialogue-resultat-contestation').getByRole('button', { name: '✓ Enregistrer le résultat' }).click();
+  await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('4');
+});
+test('E8 base sans 051 : le nombre jaune d\'avant (4), sans erreur', async ({ page }) => {
+  await poserBase(page, { aTraiter: 4 });
+  await connecter(page, undefined, { route: 'tableauachats/tableau' });
+  await expect(page.locator('.menu .menu-entree', { hasText: 'Négociations' }).locator('[data-role="compteur-menu"]')).toContainText('4');
+});
+
+test('E9 la fenêtre « Résultat de la négociation » : la phrase « …Si une facture arrive plus chère, Factures te le signale. » est revenue ; E13 la date de fin est « une simple information »', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrirEcran(page);
+  await ligne(page, 'dn-sable').locator('[data-action="noter-resultat"]').click();
+  const fenetre = page.locator('.dialogue-resultat-negociation');
+  await fenetre.locator('input[data-resultat="obtenu"]').check();
+  await expect(fenetre.locator('[data-role="resultat-principe"]')).toHaveText('Le prix obtenu devient le prix négocié. Si une facture arrive plus chère, Factures te le signale.');
+  await expect(fenetre.locator('[data-role="date-fin-information"]')).toHaveText('Une simple information : elle ne change rien aux alertes.');
+  await capturer(page, info, 'E9-E13-fenetre-resultat-de-la-negociation');
+});
+
+test('E10 (X5) carte de Prix et hausses : l\'article revient « à traiter » parce que le dernier prix dépasse le prix NÉGOCIÉ ; la phrase le dit, les deux boutons sont là', async ({ page }, info) => {
+  const jeu = jeuTableauAchats(jour);
+  const hausses = jeu.v_hausses_etat.map((x) => (x.decision_id === 'dec-treillis' ? { ...x, a_traiter: true } : x));
+  await poserBase(page, { hausses, negociations: [negTreillis({ etat: 'negociee', resultat: 'obtenu', prix_obtenu: 66, saisi_par: 'alice.martin@exemple.test', saisi_le: `${jour(-12)}T10:00:00Z` })] });
+  await ouvrirCarte(page, 'art:art-treillis');
+  const zone = zoneHausse(page, 'art-treillis');
+  await expect(zone).toHaveAttribute('data-etat', 'boutons');
+  expect(await propre(zone)).toMatch(new RegExp(`Le dernier prix \\(70,00 €( / [^)]+)?\\) dépasse le prix négocié le ${jjmm(jour(-12))} \\(66,00 €\\)`));
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['✓ Accepter le nouveau prix', '⚑ Prévoir une négociation']);
+  await zone.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'X5-E10-carte-prix-negocie-depasse');
+});
+
+test('E11 Réglages : la sauvegarde du module a ses tables « Contestations » et « Résultats des contestations »', async ({ page }, info) => {
+  await poserBase(page, { contestations: jeuContestations() });
+  await connecter(page, undefined, { route: 'reglages' });
+  await attendreCalme(page);
+  await ouvrirSectionReglages(page, 'Achats');
+  await page.locator('[data-role="sauvegardes-separees"]').click();
+  const bouton = page.locator('[data-action="exporter-contestations"]');
+  await expect(bouton).toBeVisible();
+  await expect(page.locator('[data-action="exporter-resultats-contestations"]')).toBeVisible();
+  await bouton.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'E11-reglages-sauvegarde-contestations');
+  const [t1] = await Promise.all([page.waitForEvent('download'), bouton.click()]);
+  expect(t1.suggestedFilename()).toMatch(/tableau-achats-contestations-\d{4}-\d{2}-\d{2}\.csv$/);
+  const contenu = (await readFile(await t1.path(), 'utf8')).replace(/^﻿/, '');
+  expect(contenu).toContain('FA-1042');
+  expect(contenu).toContain('Avoir obtenu');
+  expect(contenu).not.toContain('@');
+  const [t2] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-resultats-contestations"]').click()]);
+  expect(t2.suggestedFilename()).toMatch(/tableau-achats-resultats-contestations-\d{4}-\d{2}-\d{2}\.csv$/);
+});
+
+test('E13 la date de fin n\'est plus qu\'une information : le Gravillon « jusqu\'au … » (date passée), lu avec l\'état « négociée », reste en cours, pastille verte, économies en vert', async ({ page }, info) => {
+  const lignesJeu = jeuNegociations().map((x) => (x.decision_id === 'dn-gravillon' ? { ...x, etat: 'negociee', fin_le: null, date_fin: jour(-7), saisi_le: `${jour(-60)}T10:00:00Z`, economies_an: 480, economies_an_moyen: 240, en_jeu_an: 480, en_jeu_an_moyen: 240, genre_en_jeu: 'economies' } : x));
+  await poserBase(page, { negociations: lignesJeu });
+  await ouvrirEcran(page);
+  const g = ligne(page, 'dn-gravillon');
+  await expect(g).toBeVisible(); // elle reste dans le filtre « en cours »
+  expect(await propre(g.locator('[data-role="neg-pastille"]'))).toBe('🤝 Négociée à 99,00 €');
+  await expect(g.locator('[data-role="neg-pastille"]')).toHaveClass(/ta-hausse-acceptee/);
+  const d = jour(-7);
+  expect(await propre(g.locator('[data-role="prix-obtenu"]'))).toBe(`99,00 € jusqu’au ${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`);
+  await expect(g.locator('[data-role="en-jeu"]')).toHaveAttribute('data-genre', 'economies');
+  expect(await propre(g.locator('[data-role="en-jeu"]'))).toBe('≈ 480 € économies');
+  await g.scrollIntoViewIfNeeded();
+  await capturer(page, info, 'E13-date-de-fin-passee-reste-negociee');
+});
+

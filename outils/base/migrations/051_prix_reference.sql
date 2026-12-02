@@ -22,6 +22,8 @@
 --        b. fin_le : le jour (Paris) de l'archivage de la décision, plus jamais date_fin. date_fin reste rendue telle quelle (information).
 --      Conséquence voulue : les économies d'une négociation dont la date est passée RESTENT comptées (economies_an, v_negociations_totaux).
 --   3. v_prix_reference : le prix de référence d'un article, à UN seul endroit (une ligne par article qui en a un).
+--      CORRIGÉE le 02/12/2026, avant toute installation (PR des écrans) : colonne date_reference (un prix ACCEPTÉ se compare à la date du prix, pas au
+--      jour du clic), et une contestation couvre TOUTES les lignes du même article de la facture (une alarme par article). Prouvé par le test 52, S13 et S14.
 --   4. v_lignes_prix_reference : les lignes de facture qui dépassent le prix de référence de leur article (factures « à valider » et acceptées).
 --   5. liste_resultats_contestation() : avoir_obtenu, refuse (liste fermée, règle 25).
 --   6. tables contestations et resultats_contestations (sources, noms génériques), gardes (modèle 048) : rien ne se modifie, un nouveau résultat archive l'ancien.
@@ -221,6 +223,10 @@ select x.decision_id, x.article_fournisseur_id, x.fournisseur_id, x.fournisseur,
 --                                                            date_fin = l'information notée avec le résultat.
 -- Pas de ligne pour « À négocier » sans résultat, « Refusé », ni une ancienne décision « changer de fournisseur » : pour elles, la règle de 043 joue seule.
 -- Le prix est dans l'unité du prix de la DÉCISION (unité de référence quand elle a article_reference_id et coefficient_decision).
+-- fixe_le = le jour du GESTE (affiché : « accepté le… », « négocié le… »). date_reference = la date DU PRIX, celle que l'alarme compare à la date d'une
+-- facture : prix négocié → le jour du résultat (le même que fixe_le) ; prix accepté → date_vue, la date de l'achat dont le prix a été accepté, et NON le
+-- jour du clic (correction du 02/12/2026 : prix négocié 95 €, facture du 04/12 à 100 €, autre facture du 05/12 à 103 €, « accepter » cliqué le 07/12 sur
+-- la première : la seconde, plus chère que 100 € et datée après le 04/12, garde son alarme).
 -- Elle ne lit que decisions_hausses et resultats_decisions.
 create or replace view public.v_prix_reference with (security_invoker = true) as
 select d.article_fournisseur_id, d.id as decision_id, r.id as resultat_id,
@@ -228,7 +234,8 @@ select d.article_fournisseur_id, d.id as decision_id, r.id as resultat_id,
        case when d.decision = 'acceptee' then d.prix_decision else r.prix_obtenu end as prix_reference,
        case when d.decision = 'acceptee' then (d.decide_le at time zone 'Europe/Paris')::date else (r.saisi_le at time zone 'Europe/Paris')::date end as fixe_le,
        case when d.decision = 'acceptee' then d.decide_par else r.saisi_par end as fixe_par,
-       r.date_fin, d.article_reference_id, d.coefficient_decision
+       r.date_fin, d.article_reference_id, d.coefficient_decision,
+       case when d.decision = 'acceptee' then d.date_vue else (r.saisi_le at time zone 'Europe/Paris')::date end as date_reference
   from public.decisions_hausses d
   left join public.resultats_decisions r on r.decision_id = d.id and r.archive_le is null and r.resultat = 'obtenu' and d.decision = 'a_negocier'
  where d.archive_le is null
@@ -244,7 +251,8 @@ select d.article_fournisseur_id, d.id as decision_id, r.id as resultat_id,
 --   - l'article a un prix de référence (v_prix_reference) ;
 --   - le rapprochement d'aujourd'hui de l'article (validé, sinon le pont automatique, comme v_td_prix_lignes) est celui de la décision (même référence,
 --     même coefficient) ; sinon pas de ligne (les unités ne se comparent pas) ;
---   - la facture est datée APRÈS le jour où le prix de référence a été fixé (une facture du jour même ne sonne pas). AUCUNE condition sur date_fin ;
+--   - la facture est datée APRÈS la date du prix de référence (date_reference de v_prix_reference : le jour du résultat pour un prix négocié, la date de
+--     l'achat accepté pour un prix accepté, jamais le jour du clic ; une facture du jour même ne sonne pas). AUCUNE condition sur date_fin ;
 --   - prix facturé, dans l'unité du prix de référence = montant HT ÷ quantité, multiplié par le coefficient de la décision quand elle a une référence et un
 --     coefficient (même règle que v_hausses_etat) ; dépassement quand round(prix facturé, 2) > round(prix de référence, 2).
 -- quantite_facturee est dans l'unité du prix (quantité ÷ coefficient). ecart_montant = écart × quantité, au centime ; ecart_pct à 2 décimales.
@@ -256,7 +264,7 @@ with ponts as materialized (
    where p0.applique
 ), ref as materialized (
   select p.article_fournisseur_id, p.decision_id, p.resultat_id, p.genre, p.prix_reference, p.fixe_le, p.fixe_par, p.date_fin, p.article_reference_id,
-         p.coefficient_decision
+         p.coefficient_decision, p.date_reference
     from public.v_prix_reference p
 ), lignes as (
   select l.id as ligne_id, vf.facture_id, l."position", vf.numero, vf.date_ref as date_facture, vf.statut as statut_facture,
@@ -291,7 +299,7 @@ with ponts as materialized (
                          from public.rapprochements_articles r0
                         where r0.article_fournisseur_id = x.article_fournisseur_id and r0.valide_le is not null offset 0) rv on true
     left join ponts po on po.article_source_id = x.article_fournisseur_id and rv.article_fournisseur_id is null
-   where x.date_facture > p.fixe_le
+   where x.date_facture > p.date_reference
      and coalesce(rv.article_reference_id, po.article_reference_id) is not distinct from p.article_reference_id
      and coalesce(rv.coefficient, po.coefficient) is not distinct from p.coefficient_decision
 )
@@ -316,9 +324,11 @@ create or replace function public.liste_resultats_contestation() returns text[] 
 $$;
 
 -- ------------------------------------------------------------------ 6. Les deux tables
--- 6.1 Une contestation : une personne conteste le prix d'une ligne de facture, plus cher que le prix NÉGOCIÉ. Une contestation au plus par facture et par
--- article (et non par ligne : remplacer_lignes_facture, 005, archive les lignes d'une facture « à valider » et les recrée avec de NOUVEAUX identifiants ;
+-- 6.1 Une contestation : une personne conteste le prix d'un ARTICLE sur une facture, plus cher que le prix NÉGOCIÉ. Une contestation au plus par facture et
+-- par article (et non par ligne : remplacer_lignes_facture, 005, archive les lignes d'une facture « à valider » et les recrée avec de NOUVEAUX identifiants ;
 -- ligne_id garde la ligne du jour du geste, pour l'historique). Les chiffres sont COPIÉS au moment du geste, jamais recalculés.
+-- Décision de Jérôme du 02/12/2026 : UNE alarme par ARTICLE sur une facture. Si le même article est sur plusieurs lignes au-dessus du prix, la contestation
+-- les couvre TOUTES : quantite = la somme des quantités, montant_demande = la somme des écarts, prix_facture = le prix le plus haut de ces lignes.
 create table if not exists public.contestations (
   id uuid primary key default gen_random_uuid(),
   ligne_id uuid not null,
@@ -440,10 +450,12 @@ create trigger ab_resultats_contestations_garde before insert or update on publi
 -- négocié) ; prix_change (le prix vu n'est plus le prix facturé, tolérance 0,0001 sur 4 décimales, comme decider_hausse).
 -- Double clic, ou lignes relues entre-temps : une contestation existe déjà pour cette facture et cet article → son identifiant, rien d'écrit.
 -- La facture n'est JAMAIS touchée (contester ne la bloque pas). Les chiffres écrits sont LUS dans la base, jamais pris dans la demande.
+-- Une contestation par ARTICLE : p_ligne_id désigne l'une des lignes de l'article au-dessus du prix (p_prix_vu = SON prix) ; les chiffres écrits couvrent
+-- toutes les lignes de cet article sur la facture (somme des quantités, somme des écarts, prix le plus haut).
 create or replace function public.contester_prix_ligne(p_ligne_id uuid, p_prix_vu numeric, p_qui text, p_qui_id uuid default null)
 returns uuid language plpgsql
 set search_path = public, pg_temp as $$
-declare v_facture uuid; v_x record; v_id uuid;
+declare v_facture uuid; v_x record; v_id uuid; v_quantite numeric; v_montant numeric; v_prix numeric;
 begin
   if char_length(btrim(coalesce(p_qui, ''))) = 0 then
     raise exception 'Contestation : l''identité de la personne (qui) est obligatoire' using errcode = 'P0001', detail = 'qui_obligatoire';
@@ -468,17 +480,21 @@ begin
   if found then
     return v_id;   -- double clic, ou lignes relues entre-temps : rien d'écrit
   end if;
+  -- Toutes les lignes de CET article au-dessus du prix, sur CETTE facture (une seule le plus souvent).
+  select sum(x.quantite_facturee), sum(x.ecart_montant), max(x.prix_facture) into v_quantite, v_montant, v_prix
+    from public.v_lignes_prix_reference x
+   where x.facture_id = v_facture and x.article_fournisseur_id = v_x.article_fournisseur_id;
   perform set_config('app.contestation_par_fonction', 'oui', true);
   insert into public.contestations (ligne_id, facture_id, article_fournisseur_id, resultat_decision_id, prix_negocie, prix_facture, quantite, montant_demande,
                                     conteste_par, conteste_par_id)
-  values (p_ligne_id, v_facture, v_x.article_fournisseur_id, v_x.resultat_id, v_x.prix_reference, v_x.prix_facture, v_x.quantite_facturee, v_x.ecart_montant,
+  values (p_ligne_id, v_facture, v_x.article_fournisseur_id, v_x.resultat_id, v_x.prix_reference, v_prix, v_quantite, v_montant,
           btrim(p_qui), p_qui_id)
   returning id into v_id;
   perform set_config('app.contestation_par_fonction', '', true);
   perform public.journaliser_modification('contestations', v_id, 'creation', p_qui, p_qui_id, null,
     jsonb_build_object('ligne_id', p_ligne_id, 'facture_id', v_facture, 'article_fournisseur_id', v_x.article_fournisseur_id,
-                       'resultat_decision_id', v_x.resultat_id, 'prix_negocie', v_x.prix_reference, 'prix_facture', v_x.prix_facture,
-                       'quantite', v_x.quantite_facturee, 'montant_demande', v_x.ecart_montant));
+                       'resultat_decision_id', v_x.resultat_id, 'prix_negocie', v_x.prix_reference, 'prix_facture', v_prix,
+                       'quantite', v_quantite, 'montant_demande', v_montant));
   return v_id;
 end $$;
 

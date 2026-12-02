@@ -915,7 +915,8 @@ try {
     await propre();
   });
   // ———————————————— 051 (négociation des hausses, partie 2) : le prix de référence, contester, noter le résultat, accepter le nouveau prix (une personne seulement)
-  const VUES_051 = ['v_prix_reference', 'v_lignes_prix_reference', 'v_contestations', 'v_contestations_a_traiter', 'v_resultats_contestations'];
+  // v_prix_reference n'est PAS ouverte à l'écran (aucun écran ne la lit : retirée de LECTURES_NAVIGATEUR avec la PR des écrans) : l'administrateur du test la lit en direct.
+  const VUES_051 = ['v_lignes_prix_reference', 'v_contestations', 'v_contestations_a_traiter', 'v_resultats_contestations'];
   let sp = null; // l'article, sa décision « À négocier » à 100 €, son résultat « obtenu 95 € » noté il y a 30 jours, la facture « à valider » d'il y a 3 jours à 100 €
   await verifier('S-P0 préparation : un article négocié à 95 € (résultat noté par l’écran, reculé de 30 jours par l’administrateur), une facture « à valider » de n8n à 100 € les 10', async () => {
     const x = psql('plan', ['-t', '-A', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', "select pg_temp.entrer('esp-a', 'lea@exemple.fr')",
@@ -951,15 +952,16 @@ try {
     sp = { art, decision, resultat: r.json.resultat_id, facture: facture051, ligne, autreLigne };
     await propre();
   });
-  await verifier('S-P1 écran : les 5 vues de 051 se lisent par la porte (colonnes nommées) ; la facture « à valider » a UNE ligne au-dessus du prix négocié (95 → 100 : +50 €) ; les deux tables jamais en direct', async () => {
-    for (const [vue, colonnes] of [['v_prix_reference', 'article_fournisseur_id,genre,prix_reference,fixe_le'], ['v_lignes_prix_reference', 'ligne_id,facture_id,genre,prix_reference,prix_facture,ecart_montant'],
+  await verifier('S-P1 écran : les 4 vues de 051 lues par les écrans se lisent par la porte (colonnes nommées), v_prix_reference non (aucun écran ne la lit) ; la facture « à valider » a UNE ligne au-dessus du prix négocié (95 → 100 : +50 €) ; les deux tables jamais en direct', async () => {
+    for (const [vue, colonnes] of [['v_lignes_prix_reference', 'ligne_id,facture_id,genre,prix_reference,prix_facture,ecart_montant'],
       ['v_contestations', 'contestation_id,etat,montant_demande'], ['v_contestations_a_traiter', 'contestation_id,facture_id'], ['v_resultats_contestations', 'id,contestation_id,resultat,montant_obtenu,archive_le']]) {
       const r = await appel('GET', `/rest/v1/${vue}?select=${colonnes}&order=${colonnes.split(',')[0]}`, NAV('lea'));
       assert.equal(r.statut, 200, `${vue} : ${JSON.stringify(r.json)}`);
       assert.ok(Array.isArray(r.json), vue);
     }
-    const ref = await appel('GET', `/rest/v1/v_prix_reference?select=genre,prix_reference,decision_id,resultat_id&article_fournisseur_id=eq.${sp.art}&order=decision_id`, NAV('lea'));
-    assert.deepEqual(ref.json, [{ genre: 'negocie', prix_reference: 95, decision_id: sp.decision, resultat_id: sp.resultat }], JSON.stringify(ref.json));
+    assert.notEqual((await appel('GET', `/rest/v1/v_prix_reference?select=genre,prix_reference&article_fournisseur_id=eq.${sp.art}&order=genre`, NAV('lea'))).statut, 200, 'v_prix_reference n’est pas ouverte à l’écran');
+    assert.equal(admin(`select genre || '|' || round(prix_reference, 2) || '|' || decision_id || '|' || resultat_id from public.v_prix_reference where article_fournisseur_id = '${sp.art}'`),
+      `negocie|95.00|${sp.decision}|${sp.resultat}`);
     const d = await appel('GET', `/rest/v1/v_lignes_prix_reference?select=ligne_id,statut_facture,genre,prix_reference,prix_facture,quantite_facturee,ecart_unitaire,ecart_montant,ecart_pct&facture_id=eq.${sp.facture}&order=position`, NAV('lea'));
     assert.deepEqual(d.json, [{ ligne_id: sp.ligne, statut_facture: 'a_valider', genre: 'negocie', prix_reference: 95, prix_facture: 100, quantite_facturee: 10, ecart_unitaire: 5, ecart_montant: 50, ecart_pct: 5.26 }], JSON.stringify(d.json));
     for (const table of ['contestations', 'resultats_contestations']) assert.notEqual((await appel('GET', `/rest/v1/${table}?select=id&order=id`, NAV('lea'))).statut, 200, table);
@@ -1064,8 +1066,7 @@ try {
       `acceptee|100.00|lea@exemple.fr|assistant:claude|${sp.decision}`);
     assert.equal(admin(`select (archive_le is not null)::text from public.decisions_hausses where id = '${sp.decision}'`), 'true', 'l’ancienne décision est archivée');
     assert.equal(dernierJournal('decisions_hausses', r.decision_id), 'creation|lea@exemple.fr|assistant:claude');
-    const ref = await appel('GET', `/rest/v1/v_prix_reference?select=genre,prix_reference&article_fournisseur_id=eq.${sp.art}&order=decision_id`, NAV('lea'));
-    assert.deepEqual(ref.json, [{ genre: 'accepte', prix_reference: 100 }], JSON.stringify(ref.json));
+    assert.equal(admin(`select genre || '|' || round(prix_reference, 2) from public.v_prix_reference where article_fournisseur_id = '${sp.art}'`), 'accepte|100.00');
     assert.deepEqual((await appel('GET', `/rest/v1/v_lignes_prix_reference?select=ligne_id&facture_id=eq.${sp.facture}&order=position`, NAV('lea'))).json, [], 'la ligne ne dépasse plus');
     const encore = await appel('POST', '/action/accepter_prix_ligne', NAV('lea'), { ligne_id: sp.ligne, prix_facture: 100 });
     assert.deepEqual([encore.statut, encore.json.code, encore.json.message], [409, 'pas_de_depassement', 'Cette ligne n’est plus au-dessus du prix de référence : recharge la page.'], JSON.stringify(encore.json));

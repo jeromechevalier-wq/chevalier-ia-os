@@ -32,7 +32,7 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
       const code = sansComm(t);
       if (f.endsWith('/hausses.js')) {
         // 043 (idée 13) : la seule écriture du module, une décision sur une hausse, par la porte et rien d'autre.
-        assert.deepEqual([...code.matchAll(/appelerActionMetier\('(\w+)'/g)].map((m) => m[1]), ['noter_resultat_decision', 'decider_hausse'], f); // 048 : + le résultat d'une négociation (seconde écriture, fenêtre « Résultat de la négociation »)
+        assert.deepEqual([...code.matchAll(/appelerActionMetier\('(\w+)'/g)].map((m) => m[1]), ['noter_resultat_decision', 'noter_resultat_contestation', 'decider_hausse'], f); // 048 : + le résultat d'une négociation ; 051 : + le résultat d'une contestation (écran Négociations)
         assert.doesNotMatch(code, /clientBase|\.appeler\s*\(|\.lienPdf\s*\(|\.demanderTicket\s*\(|method:\s*'|firebase|firestore|localStorage|sessionStorage|https?:\/\//i, f);
         assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes|Claude Code/, f);
         continue;
@@ -55,7 +55,7 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
     // 044 (plan C8) : le compteur du menu COMPTE les hausses à traiter, sans lire les lignes (une seule fois, par la couche d'accès).
     assert.deepEqual([...d.matchAll(/clientBase\(\)\.(\w+)\(/g)].map((m) => m[1]), ['compter']);
     // C12 (047) : le calcul du surcoût en deux montants est lu par la lecture commune des modules Achats (achatscommun/calcul-surcout-donnees.js, même couche d'accès).
-    assert.deepEqual([...d.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]).sort(), ['../../os/acces-base.js', '../achatscommun/calcul-surcout-donnees.js', '../achatscommun/negociations-donnees.js', './colonnes.js', './formats.js', './fournisseurs.js', './negociations-logique.js', './prix.js']);
+    assert.deepEqual([...d.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]).sort(), ['../../os/acces-base.js', '../achatscommun/calcul-surcout-donnees.js', '../achatscommun/contestations-donnees.js', '../achatscommun/negociations-donnees.js', './colonnes.js', './formats.js', './fournisseurs.js', './negociations-logique.js', './prix.js']);
   });
   test('S1 aucune importation d\'un autre module : ni Pilotage, ni un autre module Achats ; seulement achatscommun, la barre commune des listes et la coque', () => {
     for (const f of FICHIERS) {

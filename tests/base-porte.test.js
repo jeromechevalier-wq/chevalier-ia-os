@@ -351,15 +351,7 @@ describe('3 ce que chaque voie peut faire', () => {
     for (const d of readdirSync(racine).filter((n) => n.startsWith('achats') || n === 'tableauachats')) {
       for (const f of readdirSync(new URL(`${d}/`, racine)).filter((n) => n.endsWith('.js'))) texte += readFileSync(new URL(`${d}/${f}`, racine), 'utf8');
     }
-    // 051 (négociation des hausses, partie 2) : cinq vues ouvertes par la PR de la base (PR 1) AVANT les écrans qui les liront (PR 2, même chantier) :
-    // exception nommée, comme pour 044 (C8-1), à retirer avec la PR des écrans (ligne dans .github/A-FAIRE.md).
-    const OUVERTES_AVANT_LES_ECRANS = ['v_prix_reference', 'v_lignes_prix_reference', 'v_contestations', 'v_contestations_a_traiter', 'v_resultats_contestations'];
-    for (const nom of LECTURES_NAVIGATEUR) {
-      if (OUVERTES_AVANT_LES_ECRANS.includes(nom)) continue;
-      assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
-    }
-    // L'exception ne couvre que des vues pas encore lues : dès qu'un écran en lit une, elle sort de la liste (sinon ce test échoue).
-    for (const nom of OUVERTES_AVANT_LES_ECRANS) assert.doesNotMatch(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), `${nom} est maintenant lue par un écran : retire-la de l'exception`);
+    for (const nom of LECTURES_NAVIGATEUR) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
   test('CS-8 les deux vues lisibles par l’écran ; l’assistant lit les chiffres, pas les lignes', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('v_hausses_calcul_surcout'), '047 : les chiffres des deux montants, lus par l’écran');

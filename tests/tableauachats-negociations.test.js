@@ -46,7 +46,7 @@ test('B1-2 négociationDe : la décision en cours de l\'article ; une décision 
 test('B1-3 filtre de départ : seuls À négocier et Négociée ; cocher Terminée et Refusée montre les lignes fermées ; le pied dit combien sont cachées', () => {
   const ls = jeu();
   const c = criteresDeDepart();
-  assert.deepEqual(c.etats, ['a_negocier', 'negociee']);
+  assert.deepEqual(c.etats, ['a_negocier', 'contestee', 'negociee']); // partie 2 : « Contestée » est un état « en cours »
   assert.deepEqual(ids(filtrerNegociations(ls, c)), ['d1', 'd2', 'd3']);
   assert.deepEqual(ids(filtrerNegociations(ls, { ...c, etats: ['terminee', 'refusee'] })), ['d4', 'd5']);
   assert.equal(filtrerNegociations(ls, { ...c, etats: [] }).length, 5, 'aucun état coché = tous les états');
@@ -71,7 +71,7 @@ test('B1-4 filtres : recherche (lettre comprise), article, fournisseur, bornes d
 test('B1-5 pastilles de filtre : une par filtre posé, retirer une pastille la retire ; l\'état de départ se dit « en cours »', () => {
   const c = { ...criteresDeDepart(), fournisseurs: ['f2'], jeuDe: '100' };
   const lettres = new Map([['f2', { lettre: 'B' }]]);
-  assert.deepEqual(pastillesFiltres(c, lettres).map((x) => x.libelle), ['État : en cours (À négocier, Négociée)', 'Fournisseur : B', 'En jeu au dernier prix : à partir de 100 €']);
+  assert.deepEqual(pastillesFiltres(c, lettres).map((x) => x.libelle), ['État : en cours (À négocier, Contestée, Négociée)', 'Fournisseur : B', 'En jeu au dernier prix : à partir de 100 €']);
   assert.equal(nombreFiltres(c), 3);
   assert.equal(retirerCritere(c, 'etats').etats.length, 0);
   assert.equal(retirerCritere(c, 'jeu').jeuDe, '');
@@ -162,8 +162,8 @@ test('B1-11b lignes fermées : « 3 lignes fermées » sous le titre ; texte du 
   assert.equal(texteLignesFermees({ etats: ['terminee'] }, 1), '1 ligne fermée');
   assert.equal(texteLignesFermees({ etats: ['a_negocier', 'negociee'] }, 3), null);
   assert.equal(texteLignesFermees({ etats: [] }, 3), null);
-  assert.equal(texteFermeesCachees(3), '3 lignes terminées ou refusées sont cachées par le filtre État.');
-  assert.equal(texteFermeesCachees(1), '1 ligne terminée ou refusée est cachée par le filtre État.');
+  assert.equal(texteFermeesCachees(3), '3 lignes fermées (terminées, refusées ou avoir obtenu) sont cachées par le filtre État.');
+  assert.equal(texteFermeesCachees(1), '1 ligne fermée (terminée, refusée ou avoir obtenu) est cachée par le filtre État.');
   assert.equal(titreLegende('sur 12 mois', false), 'Les fournisseurs de cette liste, classés par dépense sur 12 mois :');
   assert.match(titreLegende('sur 12 mois', true), /ordre alphabétique/);
   const t = base({ etat: 'terminee', prix_obtenu: 99, fin_le: '2026-11-30', date_fin: '2026-11-30', saisi_le: '2026-10-02T10:00:00Z', resultat: 'obtenu' });

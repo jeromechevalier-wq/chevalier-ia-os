@@ -6,9 +6,9 @@ import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { LIBELLES_RESULTAT } from '../achatscommun/negociations.js';
 import { jourParis } from './hausses-logique.js';
 import { nomArticle } from './negociations-logique.js';
-import { erreurResultat, corpsResultat, lignePrixAvant, TEXTE_PRINCIPE } from './fenetre-resultat-logique.js';
+import { erreurResultat, corpsResultat, lignePrixAvant, TEXTE_PRINCIPE, TEXTE_DATE_FIN_INFORMATION } from './fenetre-resultat-logique.js';
 
-export { erreurResultat, corpsResultat, lignePrixAvant, TEXTE_PAS_UNE_BAISSE, TEXTE_DATE_PASSEE, TEXTE_PRIX_MANQUANT, TEXTE_RESULTAT_MANQUANT, TEXTE_PRINCIPE } from './fenetre-resultat-logique.js';
+export { erreurResultat, corpsResultat, lignePrixAvant, TEXTE_PAS_UNE_BAISSE, TEXTE_DATE_PASSEE, TEXTE_PRIX_MANQUANT, TEXTE_RESULTAT_MANQUANT, TEXTE_PRINCIPE, TEXTE_DATE_FIN_INFORMATION } from './fenetre-resultat-logique.js';
 
 /**
  * Ouvre la fenêtre. `ligne` : la négociation (ligne de v_negociations : decision_id, article, fournisseur, prix_avant…). `initial` : { resultat, prix_obtenu, date_fin, note } pour corriger un
@@ -31,7 +31,8 @@ export async function fenetreResultatNegociation({ ligne, initial = null, ecrire
       const principe = h('p', { class: 'aide', dataset: { role: 'resultat-principe' }, hidden: etat.resultat !== 'obtenu' }, TEXTE_PRINCIPE);
       const blocObtenu = h('div', { class: 'pile resultat-obtenu', dataset: { role: 'bloc-obtenu' }, hidden: etat.resultat !== 'obtenu' },
         h('label', { class: 'bloc-champ', for: 'resultat-prix' }, h('span', { class: 'etiquette' }, `Prix obtenu (€ HT${unite})`), champPrix),
-        h('label', { class: 'bloc-champ', for: 'resultat-date-fin' }, h('span', { class: 'etiquette' }, 'Date de fin (facultatif)'), champDate));
+        h('label', { class: 'bloc-champ', for: 'resultat-date-fin' }, h('span', { class: 'etiquette' }, 'Date de fin (facultatif)'), champDate),
+        h('p', { class: 'aide', dataset: { role: 'date-fin-information' } }, TEXTE_DATE_FIN_INFORMATION));
       const choix = (valeur) => h('label', { class: 'case', dataset: { choix: valeur } },
         h('input', { type: 'radio', name: 'resultat-negociation', value: valeur, checked: etat.resultat === valeur, dataset: { resultat: valeur },
           onchange: () => { etat.resultat = valeur; blocObtenu.hidden = valeur !== 'obtenu'; principe.hidden = valeur !== 'obtenu'; dire(null); majBouton(); if (valeur === 'obtenu') champPrix.focus(); } }),

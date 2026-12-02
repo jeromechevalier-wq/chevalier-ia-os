@@ -5,6 +5,7 @@ import { formater } from './formats.js';
 import { filtresParDefaut, dateJourFichier } from './filtrage.js';
 import { moisAvant, periodeAchats } from '../achatscommun/periode.js';
 import { arrondiSurcout } from '../achatscommun/ecarts.js';
+import { prixEnvoye, memePrix, jourParis, jjmm, prenomDe, parQui } from '../achatscommun/qui-quand.js';
 
 /** Les deux décisions proposées, dans l'ordre des boutons. « ⇄ Changer de fournisseur » est RETIRÉ à la demande de Jérôme (30/11/2026 : on gère des achats, pas des
  * commandes) : plus jamais proposé ; la base garde la valeur (aucune migration) et une ancienne décision de ce type se lit toujours (LIBELLES_DECISION, pastille, export). */
@@ -22,36 +23,9 @@ export const TEXTE_CHANGER = 'changer';
 export const TEXTE_EN_COURS = 'Enregistrement…';
 
 const arrondi = (n, d) => Math.round(n * 10 ** d) / 10 ** d;
-/** Le prix envoyé à la porte (relecture Fable B3) : arrondi à 4 décimales ; la base compare avec une tolérance de 0,0001. */
-export const prixEnvoye = (n) => arrondi(n, 4);
-/** Même prix à 4 décimales près (0,0001 de tolérance, comme la base). */
-export const memePrix = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(arrondi(a, 4) - arrondi(b, 4)) <= 0.0001 + 1e-9;
-
-/** Jour de Paris d'un horodatage (AAAA-MM-JJ) ; une date sans heure reste telle quelle. */
-export function jourParis(v) {
-  const s = String(v ?? '');
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return '';
-  const p = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(d).reduce((a, x) => { a[x.type] = x.value; return a; }, {});
-  return `${p.year}-${p.month}-${p.day}`;
-}
-/** « JJ/MM » d'un horodatage, à l'heure de Paris. */
-export const jjmm = (v) => { const j = jourParis(v); return j ? `${j.slice(8, 10)}/${j.slice(5, 7)}` : ''; };
-
-/** Prénom tiré d'une adresse : la partie avant « @ », coupée au premier point, tiret ou chiffre, avec une majuscule (« alice.martin@… » → « Alice »). */
-export function prenomDe(email) {
-  const e = String(email ?? '').trim().toLowerCase();
-  const local = e.includes('@') ? e.slice(0, e.indexOf('@')) : '';
-  const debut = local.split(/[._\-+0-9]/)[0];
-  return debut ? debut.charAt(0).toUpperCase() + debut.slice(1) : 'quelqu’un';
-}
-/** « par toi » si c'est la personne connectée (sans tenir compte des majuscules), sinon « par <prénom> ». */
-export function parQui(decidePar, moi) {
-  const q = String(decidePar ?? '').trim().toLowerCase();
-  if (moi && q && q === String(moi).trim().toLowerCase()) return 'par toi';
-  return `par ${prenomDe(q)}`;
-}
+// Négociation des hausses, partie 2 (02/12/2026) : prixEnvoye, memePrix, jourParis, jjmm, prenomDe et parQui sont DÉPLACÉS dans achatscommun/qui-quand.js (la page d'une
+// facture s'en sert aussi) ; ils sont redonnés ici à l'identique (aucun appelant ne change).
+export { prixEnvoye, memePrix, jourParis, jjmm, prenomDe, parQui };
 
 /** Vrai si un filtre du haut empêche de décider : une Période autre que celle par défaut de l'onglet (« 24 mois glissants » à 24 mois, plan C8), ou un filtre Chantier. */
 export function filtresBloquent(filtres, t = undefined) {
@@ -65,10 +39,18 @@ export function filtresBloquent(filtres, t = undefined) {
 const prix = (v, unite) => `${formater(v, 'prix')}${unite ? ` / ${unite}` : ''}`;
 /**
  * La phrase au-dessus des boutons quand une décision existe mais que l'article est de nouveau « à traiter » : le prix a remonté (dessin validé), sinon le
- * rapprochement a changé (autre référence ou autre coefficient), sinon la décision parle d'un prix sorti de la période de l'espace.
+ * rapprochement a changé (autre référence ou autre coefficient), sinon la décision parle d'un prix sorti de la période de l'espace. Avant elles (partie 2) : le dernier prix
+ * dépasse le prix NÉGOCIÉ (« Le dernier prix (100,00 € / palette) dépasse le prix négocié le 02/12 (95,00 €) »).
  */
-export function phraseRetour(hausse, unite = '') {
+export function phraseRetour(hausse, unite = '', negociation = null) {
   if (!hausse || !hausse.decision || !hausse.a_traiter) return null;
+  // Partie 2 (règle unique du 02/12/2026) : le prix NÉGOCIÉ est le prix de référence ; un dernier prix au-dessus (au centime, comme la base) fait revenir l'article « à traiter ».
+  // `negociation` : la ligne de v_negociations de la décision en cours (facultative).
+  if (negociation && negociation.etat === 'negociee' && Number.isFinite(negociation.prix_obtenu) && Number.isFinite(hausse.prix_dernier)
+    && arrondi(hausse.prix_dernier, 2) > arrondi(negociation.prix_obtenu, 2)) {
+    const le = jjmm(negociation.saisi_le);
+    return `Le dernier prix (${prix(hausse.prix_dernier, unite)}) dépasse le prix négocié${le ? ` le ${le}` : ''} (${formater(negociation.prix_obtenu, 'prix')})`;
+  }
   const quand = jjmm(hausse.decide_le);
   if (Number.isFinite(hausse.prix_dernier) && Number.isFinite(hausse.prix_decision) && arrondi(hausse.prix_dernier, 6) > arrondi(hausse.prix_decision, 6)) {
     return `Le prix a remonté depuis la décision du ${quand} (${formater(hausse.prix_decision, 'prix')} → ${prix(hausse.prix_dernier, unite)})`;
@@ -87,13 +69,13 @@ export function phraseRetour(hausse, unite = '') {
  *  - { genre: 'filtres', phrase } : il faudrait décider, mais un filtre ou un écart entre la carte et la base l'empêche (« Retire les filtres pour décider ») ;
  *  - { genre: 'boutons', phrase, actuelle } : les trois boutons (actuelle : la décision en cours quand on change d'avis).
  */
-export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t = undefined } = {}) {
+export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t = undefined, negociation = null } = {}) {
   if (!hausse || hausse.en_hausse !== true) return { genre: 'rien' };
   const pastille = hausse.decision && Object.hasOwn(LIBELLES_DECISION, hausse.decision)
     ? { decision: hausse.decision, libelle: LIBELLES_DECISION[hausse.decision], classe: CLASSES_PASTILLE[hausse.decision], qui: parQui(hausse.decide_par, moi), quand: jjmm(hausse.decide_le) }
     : null;
   if (!hausse.a_traiter && pastille && !ouvert) return { genre: 'pastille', pastille };
-  const phrase = phraseRetour(hausse, carte?.unite ?? '');
+  const phrase = phraseRetour(hausse, carte?.unite ?? '', negociation);
   // La carte et la base doivent voir les MÊMES deux bouts (premier et dernier prix) : sinon la carte pourrait montrer une baisse sous des boutons de hausse.
   const pret = !filtresBloquent(filtres, t) && carte && carte.date_dernier === hausse.date_dernier && memePrix(carte.prix_dernier, hausse.prix_dernier)
     && carte.date_premier === hausse.date_premier && memePrix(carte.prix_premier, hausse.prix_premier);

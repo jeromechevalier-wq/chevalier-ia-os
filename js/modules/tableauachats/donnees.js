@@ -9,7 +9,8 @@ import { ORDRE_PRIX_LIGNES } from './prix.js';
 import { enAgence, enFacture, enFiche } from './fournisseurs.js';
 import { lireCalculsSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { lireNegociations, lireTousResultatsDecisions } from '../achatscommun/negociations-donnees.js';
-import { enNegociation } from './negociations-logique.js';
+import { enNegociation, enLigneContestation } from './negociations-logique.js';
+import { lireContestations, lireTousResultatsContestations } from '../achatscommun/contestations-donnees.js';
 
 export * from './colonnes.js';
 
@@ -161,6 +162,27 @@ export async function lireDecisionsHausses() {
  * Négociation des hausses (048) : l'historique des résultats notés (archives comprises), pour la sauvegarde. Sans la vue (base sans 048) ou en cas d'échec : aucune ligne et un
  * message (jamais d'erreur : la sauvegarde complète des achats ne casse pas pour cette table). Renvoie { resultats, message }.
  */
+export const MESSAGE_CONTESTATIONS_ABSENTES = 'Les contestations ne sont pas lisibles dans cette base (pas encore installées ?) : leur fichier ne contient que les en-têtes.';
+/** Sauvegarde (051) : toutes les contestations ('v_contestations'). Ne lève jamais : { contestations, message }. */
+export async function lireContestationsSauvegarde() {
+  try {
+    await connexionPrete();
+    return { contestations: await lireContestations(clientBase()), message: '' };
+  } catch (e) {
+    console.warn('Export des contestations : lecture impossible', e?.code ?? e?.message);
+    return { contestations: [], message: MESSAGE_CONTESTATIONS_ABSENTES };
+  }
+}
+/** Sauvegarde (051) : tout l'historique des résultats des contestations ('v_resultats_contestations'). Ne lève jamais : { resultats, message }. */
+export async function lireResultatsContestationsSauvegarde() {
+  try {
+    await connexionPrete();
+    return { resultats: await lireTousResultatsContestations(clientBase()), message: '' };
+  } catch (e) {
+    console.warn('Export des résultats des contestations : lecture impossible', e?.code ?? e?.message);
+    return { resultats: [], message: MESSAGE_CONTESTATIONS_ABSENTES };
+  }
+}
 export const MESSAGE_RESULTATS_ABSENTS = 'Les résultats des négociations ne sont pas lisibles dans cette base (pas encore installés ?) : leur fichier ne contient que les en-têtes.';
 export async function lireResultatsNegociations() {
   try {
@@ -195,12 +217,14 @@ export async function lireNegociationsPourCartes() {
 export async function lireEcranNegociations() {
   await connexionPrete();
   const base = clientBase();
-  const [n, f] = await Promise.all([
+  // Partie 2 (051) : les contestations sont lues à part ; une panne ne cache pas les négociations (`contestations` null : l'écran le dit), une vue absente donne une liste vide.
+  const [n, k, f] = await Promise.all([
     lireNegociations({}, base),
+    lireContestations(base).then((l) => l.map(enLigneContestation).filter(Boolean)).catch((e) => { if (e?.code === 'reconnexion') throw e; console.warn('Négociations : contestations illisibles', e?.code ?? e?.message); return null; }),
     base.lire(VUE_FOURN_FACTURES, { colonnes: COLONNES_FOURN_FACTURES, tri: [{ col: 'date_ref', asc: false }, 'facture_id'] })
       .then((r) => (r.tronque ? null : (r.lignes ?? []).map(enFacture))).catch((e) => { console.warn('Négociations : dépenses des fournisseurs illisibles', e?.code ?? e?.message); return null; }),
   ]);
-  return { negociations: n.map(enNegociation).filter(Boolean), factures: f };
+  return { negociations: n.map(enNegociation).filter(Boolean), contestations: k, factures: f };
 }
 
 /** Écran « Négociations » : l'état de l'accès à la base (connecté, non réglé, à renouveler, illisible), vérifié par la couche d'accès de la coque (comme l'écran des prix). */

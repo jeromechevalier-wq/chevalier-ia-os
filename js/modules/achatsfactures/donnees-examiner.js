@@ -9,6 +9,8 @@ import { corpsCreationAgence } from './agences.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier } from './decision.js';
 import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
+import { lireDepassementsFacture, lireContestationsFacture, actionContestation } from '../achatscommun/contestations-donnees.js';
+import { lireLettresFournisseurs } from '../achatscommun/negociation-fournisseur-donnees.js';
 
 export const COLONNES_FACTURE_EXAMINER = ['id', 'chantier_id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par',
   'fichier_path', 'email_expediteur', 'created_at', 'extraction', 'extraction_erreur', 'alertes_a_la_decision', 'acceptee_malgre_alerte', 'motif_acceptation', 'fournisseur_siren', 'numero_normalise',
@@ -20,7 +22,8 @@ export const TABLE_FOURNISSEURS = 'fournisseurs';
 export const COLONNES_FOURNISSEURS = ['id', 'siren', 'nom', 'statut'];
 export const TABLE_COURRIELS = 'courriels_recus';
 export const TABLE_LIGNES_FACTURE = 'lignes_facture';
-export const COLONNES_LIGNE = ['position', 'reference_fournisseur', 'designation', 'quantite', 'unite', 'prix_unitaire_ht', 'remise_pct', 'montant_ht', 'taux_tva'];
+// Négociation des hausses, partie 2 (02/12/2026) : `id` = l'identifiant de la ligne, pour retrouver celles qui dépassent le prix de référence (prix en rouge, « Contester »).
+export const COLONNES_LIGNE = ['id', 'position', 'reference_fournisseur', 'designation', 'quantite', 'unite', 'prix_unitaire_ht', 'remise_pct', 'montant_ht', 'taux_tva'];
 export const DOSSIER_PDF = 'factures';
 export const SECONDES_LIEN_PDF = 600;
 
@@ -119,7 +122,15 @@ export function creerDonneesExaminer({ client, actions }) {
   // A32 : changer le chantier d'une facture déjà reliée (porte seulement : une base Supabase ne l'a pas, l'écran grise le bouton).
   const changerChantier = (id, ancienId, nouveauId) => valeur(actions).appelerActionMetier('changer_chantier', corpsChangementChantier(id, ancienId, nouveauId));
   const estSupabase = () => estBaseSupabase(valeur(client));
+  // Négociation des hausses, partie 2 (051) : les lignes de CETTE facture au-dessus du prix de référence et ses contestations ({ lignes, absente } ; une panne lève une erreur),
+  // les lettres des fournisseurs ({ lettres, fiables }), et les trois gestes (une porte par action ; la personne vient du jeton vérifié par la porte).
+  const lireDepassements = (factureId) => lireDepassementsFacture(factureId, valeur(client));
+  const lireContestations = (factureId) => lireContestationsFacture(factureId, valeur(client));
+  const lireLettres = (presents) => lireLettresFournisseurs(presents, valeur(client));
+  const contesterPrix = (corps) => actionContestation('contester_prix_ligne', corps, valeur(actions));
+  const accepterPrix = (corps) => actionContestation('accepter_prix_ligne', corps, valeur(actions));
+  const noterResultatContestation = (corps) => actionContestation('noter_resultat_contestation', corps, valeur(actions));
 
   return { lireFacture, lireCourriel, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, archiver, desarchiver, rouvrir, relier,
-    changerChantier, estSupabase };
+    changerChantier, estSupabase, lireDepassements, lireContestations, lireLettres, contesterPrix, accepterPrix, noterResultatContestation };
 }

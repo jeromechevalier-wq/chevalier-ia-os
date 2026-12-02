@@ -10,7 +10,18 @@ import { RAISONS_SURCOUT } from './calcul-surcout.js';
 export const ETATS_NEGOCIATION = Object.freeze(['a_negocier', 'negociee', 'terminee', 'refusee']);
 /** Les états « en cours » (filtre de départ de l'écran et de l'assistant). */
 export const ETATS_EN_COURS = Object.freeze(['a_negocier', 'negociee']);
-export const LIBELLES_ETAT = Object.freeze({ a_negocier: 'À négocier', negociee: 'Négociée', terminee: 'Terminée', refusee: 'Refusée' });
+export const LIBELLES_ETAT = Object.freeze({ a_negocier: 'À négocier', negociee: 'Négociée', terminee: 'Terminée', refusee: 'Refusée', contestee: 'Contestée', avoir_obtenu: 'Avoir obtenu' });
+// Négociation des hausses, partie 2 (02/12/2026) : les CONTESTATIONS (une facture plus chère que le prix négocié). Les mêmes mots dans Factures, Négociations, l'export et l'assistant.
+/** Les états d'une contestation (colonne `etat` de v_contestations, migration 051) : trois seulement, jamais « Terminée ». */
+export const ETATS_CONTESTATION = Object.freeze(['contestee', 'avoir_obtenu', 'refusee']);
+export const LIBELLES_ETAT_CONTESTATION = Object.freeze({ contestee: LIBELLES_ETAT.contestee, avoir_obtenu: LIBELLES_ETAT.avoir_obtenu, refusee: LIBELLES_ETAT.refusee });
+/** Les six états du filtre « État » de l'écran Négociations (dessin v3b 5a), dans l'ordre : les trois « en cours », puis les trois fermés. « Refusée » : négociation ou contestation. */
+export const ETATS_ECRAN = Object.freeze(['a_negocier', 'contestee', 'negociee', 'terminee', 'refusee', 'avoir_obtenu']);
+/** Les états « en cours » de l'écran (filtre de départ) : À négocier, Contestée, Négociée. */
+export const ETATS_ECRAN_EN_COURS = Object.freeze(['a_negocier', 'contestee', 'negociee']);
+/** Les résultats qu'une personne peut noter sur une contestation (liste fermée de la base, liste_resultats_contestation()). */
+export const RESULTATS_CONTESTATION = Object.freeze(['avoir_obtenu', 'refuse']);
+export const LIBELLES_RESULTAT_CONTESTATION = Object.freeze({ avoir_obtenu: 'Avoir ou facture corrigée obtenu', refuse: 'Refusé : le fournisseur maintient son prix' });
 /** Les résultats qu'une personne peut noter (liste fermée de la base, liste_resultats_decision()). */
 export const RESULTATS = Object.freeze(['obtenu', 'refuse']);
 export const LIBELLES_RESULTAT = Object.freeze({ obtenu: 'J’ai obtenu un prix', refuse: 'Refusé' });
@@ -29,6 +40,8 @@ export const TEXTES_MANQUANTS = Object.freeze({
   // Le surcoût d'une ligne « à négocier » ou « refusée » qui n'en a pas (règle du 01/12/2026 : jamais un montant vide sans raison).
   nonRapproche: 'pas assez de données pour le calculer (article pas rapproché d’un article de référence : rien à comparer)',
   decisionRemplacee: 'décision remplacée : le surcoût n’est plus compté',
+  // Une contestation porte sur UNE facture : elle n'a pas de montant « sur un an » (dessin v3b 2b).
+  contestationPasSurUnAn: 'contestation : pas sur un an',
 });
 
 /** Le libellé d'un état (texte de la base sinon, jamais une case vide). */

@@ -28,7 +28,7 @@ import { creerServiceAchatsBase, VOIES_ASSISTANT } from './achats-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from '../../partage/achats-pastilles.js';
 import { COLONNES_CALCUL_SURCOUT, RAISONS_SURCOUT, raisonsHorsCalcul, lireCalcul, raisonsSurcout, etapesCalculSurcout } from '../../partage/achats-calcul-surcout.js';
-import { ETATS_NEGOCIATION, ETATS_EN_COURS, libelleEtat, raisonEnJeu } from '../../partage/achats-negociations.js';
+import { ETATS_NEGOCIATION, ETATS_EN_COURS, libelleEtat, raisonEnJeu, LIBELLES_ETAT_CONTESTATION } from '../../partage/achats-negociations.js';
 import { COLONNES_SURCOUT_FOURNISSEURS, COLONNES_SURCOUT_MOIS, RAISONS_SURCOUT_FOURNISSEUR, lireSurcoutFournisseur, montantsFournisseur, raisonsFournisseur, moisDuGraphique, etapesSurcoutFournisseur } from '../../partage/achats-surcout-fournisseurs.js';
 import { verifierContenu, TAILLE_MAX_OCTETS, TAILLE_MIN_OCTETS, DELAI_MS, MESSAGE_INCERTAIN, MESSAGES as MESSAGES_UPLOAD, erreurDoublon, issueAjout, MESSAGE_DEJA_CONNUE } from '../../partage/achats-upload.js';
 
@@ -162,7 +162,8 @@ export const COLONNES_CONTESTATIONS = Object.freeze(['contestation_id', 'facture
   'prix_negocie', 'negocie_le', 'prix_facture', 'quantite', 'ecart_unitaire', 'ecart_pct', 'montant_demande', 'conteste_par', 'conteste_le', 'depuis', 'jours_depuis',
   'resultat', 'montant_obtenu', 'note', 'saisi_par', 'saisi_le', 'etat']);
 export const ETATS_CONTESTATION = Object.freeze(['contestee', 'avoir_obtenu', 'refusee']);
-export const LIBELLES_ETAT_CONTESTATION = Object.freeze({ contestee: 'Contestée', avoir_obtenu: 'Avoir obtenu', refusee: 'Refusée' });
+// Les libellés des états d'une contestation : lus dans le fichier de mots commun (js/modules/achatscommun/negociations.js, copié dans functions/partage/), les mêmes que l'écran.
+export { LIBELLES_ETAT_CONTESTATION };
 export const FILTRES_CONTESTATIONS = Object.freeze(['en_cours', ...ETATS_CONTESTATION, 'toutes']);
 export const MESSAGE_CONTESTATIONS_ABSENTES = 'Les contestations ne sont pas encore installées dans la base de cette maison.';
 /**

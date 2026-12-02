@@ -5,6 +5,7 @@
 const acces = () => import('../../os/acces-base.js');
 import { PERIODE_SANS_REGLAGE, periodeValide, poserPeriodeAchats } from './periode.js';
 import { nombre } from './formats-prix.js';
+import { compterNegociations } from './negociations-donnees.js';
 
 export const VUE_REGLAGES_ACHATS = 'v_reglages_achats';
 /** Compteur « Hausses de prix » du menu (clé partagée avec le Tableau de bord, qui la réexporte) et la vue qu'il compte (044). */
@@ -51,16 +52,17 @@ export async function recompterHaussesATraiter({ c = null, annoncer = null } = {
 }
 
 /**
- * Négociation des hausses : après avoir noté un résultat (ou cliqué « Prévoir une négociation »), le nombre « Négociations » du menu est recompté par la base. Vue absente (base sans 048) ou
+ * Négociation des hausses : après avoir noté un résultat, cliqué « Prévoir une négociation », noté une contestation ou son résultat, le nombre « Négociations » du menu est recompté par la base. Vue absente (base sans 048) ou
  * lecture en échec : compteur inconnu (le menu n'affiche rien, jamais un faux 0). `c` et `annoncer` se remplacent dans les tests.
  */
 export async function recompterNegociations({ c = null, annoncer = null } = {}) {
   const dire = annoncer ?? (await import('../../os/badges.js')).annoncerCompteur;
   try {
     if (!c) { const a = await acces(); await a.connexionPrete(); c = a.clientBase(); }
-    dire(CLE_COMPTEUR_NEGOCIATIONS, await c.compter(VUE_NEGOCIATIONS_A_TRAITER, 'decision_id'));
+    // Partie 2 (02/12/2026) : UN seul calcul du nombre (négociations à négocier + contestations sans résultat), celui de compterNegociations (negociations-donnees.js).
+    dire(CLE_COMPTEUR_NEGOCIATIONS, await compterNegociations(c));
   } catch (e) {
-    if (!vueAbsente(e)) console.warn('Négociations à traiter : compteur non relu', e?.code ?? e?.message);
+    console.warn('Négociations à traiter : compteur non relu', e?.code ?? e?.message);
     dire(CLE_COMPTEUR_NEGOCIATIONS, null);
   }
 }
