@@ -102,6 +102,9 @@ describe('048 : les négociations par l’assistant', () => {
     assert.equal(z.strictObject(lister_negociations_achat.schema).safeParse({ limite: 101 }).success, false);
     assert.ok(OUTILS_ACHATS.includes(lister_negociations_achat) && OUTILS_ACHATS.includes(noter_resultat_negociation_achat));
     assert.doesNotMatch(lister_negociations_achat.description + noter_resultat_negociation_achat.description, /changer_fournisseur|Changer de fournisseur/);
+    // 051 (règle unique du 02/12/2026) : la date de fin est une information ; « terminee » = la décision a été remplacée (plus jamais « la date de fin est passée »).
+    assert.match(lister_negociations_achat.description, /terminee \(« Terminée » : la décision a été remplacée\)/);
+    assert.doesNotMatch(lister_negociations_achat.description + noter_resultat_negociation_achat.description, /la date de fin du prix obtenu est passée/);
   });
 
   test('NG-M6 les mots des données manquantes viennent du fichier commun (mêmes mots que l’écran)', async () => {

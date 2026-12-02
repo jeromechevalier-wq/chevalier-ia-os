@@ -205,6 +205,22 @@ do $$ begin
   values ((select id from public.decisions_hausses order by cree_le limit 1), 'obtenu', 45, 50, date '2026-11-02', 'alice-marqa@exemple.test');
   perform set_config('app.resultat_par_fonction', '', true);
 end $$;
+-- Une contestation et son résultat (051) : écrits ici en direct avec les réglages locaux que posent contester_prix_ligne et noter_resultat_contestation
+-- (le test 52 essaie les vraies fonctions).
+do $$
+declare v_c uuid;
+begin
+  perform set_config('app.contestation_par_fonction', 'oui', true);
+  insert into public.contestations (ligne_id, facture_id, article_fournisseur_id, resultat_decision_id, prix_negocie, prix_facture, quantite, montant_demande, conteste_par)
+  values ((select l.id from public.lignes_facture_lues l where l.facture_id = (select facture_id from ids_a) and l.archive_le is null order by l.position limit 1),
+          (select facture_id from ids_a), (select article_id from ids_a), (select id from public.resultats_decisions order by cree_le limit 1),
+          45, 50, 2, 10, 'alice-marqa@exemple.test')
+  returning id into v_c;
+  perform set_config('app.contestation_par_fonction', '', true);
+  perform set_config('app.resultat_contestation_par_fonction', 'oui', true);
+  insert into public.resultats_contestations (contestation_id, resultat, montant_obtenu, saisi_par) values (v_c, 'avoir_obtenu', 10, 'alice-marqa@exemple.test');
+  perform set_config('app.resultat_contestation_par_fonction', '', true);
+end $$;
 -- Le réglage des Achats (044) : écrit ici en direct avec le réglage local que pose regler_periode_achats (le test 46 essaie la vraie fonction).
 do $$ begin
   perform set_config('app.reglage_achats_par_fonction', 'oui', true);

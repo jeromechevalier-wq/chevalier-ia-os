@@ -201,7 +201,8 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'oublier_refus_suggestion', // + 040 (voir R12)
       'decider_hausse', // + 043 (voir H-A1)
       'regler_periode_achats', // + 044 (plan C8-2, voir C8-12)
-      'noter_resultat_decision']); // + 048 (voir NG-A1)
+      'noter_resultat_decision', // + 048 (voir NG-A1)
+      'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne']); // + 051 (voir S9)
   });
 
   test('A32-2 changer de chantier : /action/changer_chantier derrière une base Cloud SQL (même corps, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {
@@ -229,6 +230,27 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     const s = monterPorte({ adresseBase: SUPA, repondre: () => { throw new Error('ne doit pas partir'); } });
     await assert.rejects(s.a.appelerActionMetier('decider_hausse', corps), (e) => e instanceof ErreurAction && e.code === 'non_disponible');
     assert.deepEqual([s.appels.length, s.tickets.length], [0, 0]);
+  });
+
+  test('S9 les trois actions de 051 (contester, noter le résultat, accepter le nouveau prix) : /action/<nom> derrière une base Cloud SQL (corps inchangé, aucun ticket, identifiant rendu) ; refus de la porte avec sa phrase ; base Supabase : refusé sans rien envoyer', async () => {
+    const cas = [
+      ['contester_prix_ligne', { ligne_id: 'l1', prix_facture: 100 }, { ok: true, contestation_id: 'c1' }],
+      ['noter_resultat_contestation', { contestation_id: 'c1', resultat: 'avoir_obtenu', montant_obtenu: 50, note: 'Avoir promis' }, { ok: true, resultat_id: 'r1' }],
+      ['accepter_prix_ligne', { ligne_id: 'l1', prix_facture: 100 }, { ok: true, decision_id: 'd1' }],
+    ];
+    for (const [action, corps, rendu] of cas) {
+      const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: rendu }) });
+      assert.deepEqual(await a.appelerActionMetier(action, corps), rendu, action);
+      assert.equal(appels.at(-1).url, `${PORTE}/action/${action}`);
+      assert.deepEqual(JSON.parse(appels.at(-1).init.body), corps, action);
+      assert.deepEqual(tickets, [], action);
+      const message = 'Cette ligne n’est plus au-dessus du prix négocié : recharge la page.';
+      const r = monterPorte({ repondre: () => ({ status: 409, corps: { code: 'pas_de_depassement', message } }) });
+      await assert.rejects(r.a.appelerActionMetier(action, corps), (e) => e instanceof ErreurAction && e.code === 'pas_de_depassement' && e.message === message, action);
+      const s = monterPorte({ adresseBase: SUPA, repondre: () => { throw new Error('ne doit pas partir'); } });
+      await assert.rejects(s.a.appelerActionMetier(action, corps), (e) => e instanceof ErreurAction && e.code === 'non_disponible', action);
+      assert.deepEqual([s.appels.length, s.tickets.length], [0, 0], action);
+    }
   });
 
   test('NG-A1 noter le résultat d’une négociation (048) : /action/noter_resultat_decision derrière une base Cloud SQL (corps inchangé, aucun ticket, resultat_id rendu) ; refus decision_changee avec sa phrase ; base Supabase : refusé sans rien envoyer', async () => {

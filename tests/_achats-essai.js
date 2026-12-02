@@ -57,6 +57,10 @@ const FONCTIONS = [
   { nom: 'decider_hausse', ensemble: false, composite: false, vide: false, noms: ['p_article_fournisseur_id', 'p_decision', 'p_date_prix_vu', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'date', 'numeric', 'text', 'uuid'] },
   // 048 : noter le résultat d'une négociation.
   { nom: 'noter_resultat_decision', ensemble: false, composite: false, vide: false, noms: ['p_decision_id', 'p_resultat', 'p_prix_obtenu', 'p_date_fin', 'p_note', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'numeric', 'date', 'text', 'text', 'uuid'] },
+  // 051 (négociation des hausses, partie 2) : contester le prix d'une ligne, noter le résultat de la contestation, accepter le nouveau prix.
+  { nom: 'contester_prix_ligne', ensemble: false, composite: false, vide: false, noms: ['p_ligne_id', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'numeric', 'text', 'uuid'] },
+  { nom: 'noter_resultat_contestation', ensemble: false, composite: false, vide: false, noms: ['p_contestation_id', 'p_resultat', 'p_montant_obtenu', 'p_note', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'numeric', 'text', 'text', 'uuid'] },
+  { nom: 'accepter_prix_ligne', ensemble: false, composite: false, vide: false, noms: ['p_ligne_id', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'numeric', 'text', 'uuid'] },
 ];
 /** A64 : la vue des factures de test (036), à mettre dans `colonnesEnPlus` pour une base où 036 est installée (sinon absente du catalogue). */
 export const COLONNES_VUE_TEST = Object.freeze({ v_factures_test: ['facture_id', 'marquee', 'par_fournisseur'] });
