@@ -37,6 +37,15 @@ const PLUS = { fournisseurs: ['nouveau-fournisseur', 'Fournisseur'], chantiers: 
 const VIDE = { fournisseurs: 'Aucun fournisseur pour l’instant. Ils naissent des factures lues, ou du bouton « + Fournisseur ».', chantiers: 'Aucun chantier pour l’instant. Ajoute le premier avec le bouton « + Chantier ».', articles: 'Aucun article des fournisseurs pour l’instant. Ils naissent des lignes des factures.', references: 'Aucun article de référence pour l’instant. Ajoute le premier avec le bouton « + Article ».' };
 const ERREUR = { fournisseurs: 'Impossible de lire les fournisseurs. Vérifie ta connexion, puis réessaie.', chantiers: 'Impossible de lire les chantiers. Vérifie ta connexion, puis réessaie.', articles: 'Impossible de lire les articles. Vérifie ta connexion, puis réessaie.', references: 'Impossible de lire les articles de référence. Vérifie ta connexion, puis réessaie.' };
 const PHRASE_UNITE = 'L’unité de référence se choisit à la création.';
+/** Le détail d'une ligne de liste quand il n'y a rien à dire (la ligne est un bouton : pas de ⓘ dedans, la raison en toutes lettres, jamais un tiret seul). */
+export const TEXTES_SANS_DETAIL = Object.freeze({ reference: 'Unité non renseignée', chantier: 'Statut et client non renseignés', article: 'Fournisseur et référence non lus' });
+/** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : le texte de la bulle des lignes sans valeur des fiches du volet (lignes qui ne se modifient pas ici). */
+export const BULLES_VOLET = Object.freeze({
+  unite: 'Unité de référence non renseignée : elle se choisit à la création de l’article de référence.',
+  article: 'Non lu sur les factures de cet article.',
+  code: 'Code non renseigné : la base l’attribue à la création du chantier.',
+  statut: 'Statut non renseigné : il se règle dans l’écran Chantiers.',
+});
 const NOTE_PERIMEE = 'La liste n’a pas pu être relue : elle n’est peut-être pas à jour.';
 const TELEPHONE = '(max-width: 767px)';
 const CLASSE_PAGE_FIGEE = 'af-volet-ouvert'; // posée sur <html> : sur téléphone, la page ne défile pas derrière le volet (css/achatsfactures-appli.css)
@@ -235,7 +244,8 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     let contenu; let titre; let detail;
     if (quoi === 'references') {
       titre = x.nom ?? 'Article sans nom';
-      detail = [x.unite_reference ? `Unité : ${x.unite_reference}` : null, x.actif === false ? 'mis de côté' : null].filter(Boolean).join(' · ') || '—';
+      // Une ligne de liste est un bouton : pas de ⓘ dedans (cas 6 et 7) ; la raison est écrite en toutes lettres, jamais un tiret seul.
+      detail = [x.unite_reference ? `Unité : ${x.unite_reference}` : null, x.actif === false ? 'mis de côté' : null].filter(Boolean).join(' · ') || TEXTES_SANS_DETAIL.reference;
       contenu = [pastille(icone('bookmark', { taille: 16 })), textes(titre, detail)];
     } else if (onglet === 'fournisseurs') {
       titre = x.nom;
@@ -243,14 +253,14 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
       contenu = [pastille(initiales(x.nom)), textes(titre, detail), x.essai ? etiquetteTest() : null, x.changement ? h('span', { class: 'af-puce-iban', dataset: { role: 'puce-iban' } }, 'IBAN changé') : null];
     } else if (onglet === 'chantiers') {
       titre = x.nom;
-      detail = [LIBELLE_STATUT_CHANTIER[x.statut] ?? x.statut, x.client].filter(Boolean).join(' · ') || '—';
+      detail = [LIBELLE_STATUT_CHANTIER[x.statut] ?? x.statut, x.client].filter(Boolean).join(' · ') || TEXTES_SANS_DETAIL.chantier;
       contenu = [pastille(icone('folder-kanban', { taille: 16 })), textes(titre, detail), x.code ? h('span', { class: 'aide' }, x.code) : null];
     } else {
       titre = x.designation?.trim() || x.reference || 'Article sans nom';
-      detail = [x.fournisseur, x.reference ? `Réf. ${x.reference}` : null].filter(Boolean).join(' · ') || '—';
+      detail = [x.fournisseur, x.reference ? `Réf. ${x.reference}` : null].filter(Boolean).join(' · ') || TEXTES_SANS_DETAIL.article;
       contenu = [pastille(icone('tag', { taille: 16 })), textes(titre, detail), x.unite ? h('span', { class: 'aide' }, x.unite) : null];
     }
-    const infobulle = [titre, detail === '—' ? null : detail].filter(Boolean).join('\n');
+    const infobulle = [titre, Object.values(TEXTES_SANS_DETAIL).includes(detail) ? null : detail].filter(Boolean).join('\n');
     return h('li', {}, h('button', { type: 'button', class: 'af-ligne', title: infobulle, dataset: { fiche: x.id }, onclick: () => { vue = 'fiche'; cle = x.id; ficheReference = quoi === 'references'; dessiner(); } }, contenu));
   }
 
@@ -274,7 +284,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     const fiche = creerFiche({
       lignes: [
         { cle: 'nom', libelle: 'Nom', valeur: x.nom ?? '—', modifiable: true },
-        { cle: 'unite_reference', libelle: 'Unité de référence', valeur: x.unite_reference ?? '—', cadenas: PHRASE_UNITE },
+        { cle: 'unite_reference', libelle: 'Unité de référence', valeur: x.unite_reference ?? '—', cadenas: PHRASE_UNITE, manque: BULLES_VOLET.unite },
         ...(x.actif === false ? [{ cle: 'actif', libelle: 'État', valeur: 'Mis de côté' }] : []),
       ],
       surEnregistrer: async ({ nom }) => {
@@ -340,15 +350,15 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     if (onglet === 'articles') {
       remplir(corps, titreFiche(x.designation?.trim() || x.reference || 'Article sans nom', 'Fiche article', icone('tag', { taille: 18 })),
         creerFiche({ lignes: selonBase('articles', [
-          { cle: 'fournisseur', champBase: 'fournisseur_id', libelle: 'Fournisseur', valeur: x.fournisseur ?? '—' }, { cle: 'reference', champBase: 'reference', libelle: 'Référence', valeur: x.reference ?? '—' },
-          { cle: 'designation', champBase: 'designation', libelle: 'Désignation', valeur: x.designation ?? '—' }, { cle: 'unite', champBase: 'unite', libelle: 'Unité', valeur: x.unite ?? '—' },
+          { cle: 'fournisseur', champBase: 'fournisseur_id', libelle: 'Fournisseur', valeur: x.fournisseur ?? '—', manque: BULLES_VOLET.article }, { cle: 'reference', champBase: 'reference', libelle: 'Référence', valeur: x.reference ?? '—', manque: BULLES_VOLET.article },
+          { cle: 'designation', champBase: 'designation', libelle: 'Désignation', valeur: x.designation ?? '—', manque: BULLES_VOLET.article }, { cle: 'unite', champBase: 'unite', libelle: 'Unité', valeur: x.unite ?? '—', manque: BULLES_VOLET.article },
         ]), note: 'Un article se lit sur les factures : il ne se modifie pas ici.' }).element);
       return;
     }
     const lignesChantier = [
-        { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: x.nom ?? '—', modifiable: true }, { cle: 'code', champBase: 'code', libelle: 'Code', valeur: x.code ?? '—' }, // A40 : le code ne change jamais (cadenas de CHAMPS_SOUS_CADENAS)
+        { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: x.nom ?? '—', modifiable: true }, { cle: 'code', champBase: 'code', libelle: 'Code', valeur: x.code ?? '—', manque: BULLES_VOLET.code }, // A40 : le code ne change jamais (cadenas de CHAMPS_SOUS_CADENAS)
         { cle: 'client', champBase: 'client', libelle: 'Client', valeur: x.client ?? '—', modifiable: true, suggestions: fournirClients(() => cache.chantiers.lignes ?? []) }, { cle: 'adresse', champBase: 'adresse', libelle: 'Adresse', valeur: x.adresse ?? '—', modifiable: true },
-        { cle: 'statut', champBase: 'statut', libelle: 'Statut', valeur: LIBELLE_STATUT_CHANTIER[x.statut] ?? x.statut ?? '—' },
+        { cle: 'statut', champBase: 'statut', libelle: 'Statut', valeur: LIBELLE_STATUT_CHANTIER[x.statut] ?? x.statut ?? '—', manque: BULLES_VOLET.statut },
     ];
     const fiche = creerFiche({
       lignes: selonBase('chantiers', lignesChantier),

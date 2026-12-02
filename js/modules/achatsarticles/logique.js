@@ -288,6 +288,14 @@ export function construireListe(articles, rapprochements, references, stats, poi
     }
   })
 }
+/**
+ * Règle du 02/12/2026 (« – » suivi d'un ⓘ, docs/consignes-ui.md) : le texte de la bulle des cases sans valeur de la liste des Articles. Les fonctions de texte ci-dessous
+ * rendent toujours « — » quand la valeur manque (elles servent aussi au tri et à l'export) ; c'est l'écran qui montre « – ⓘ » à la place (achatscommun/tiret-manquant.js).
+ */
+export const BULLES_ARTICLES = Object.freeze({
+  achete: 'Montant acheté pas disponible pour l’instant : le « Poids € » n’a pas pu être lu.',
+  prix: 'Pas encore de prix : aucune ligne de facture acceptée pour cet article.',
+})
 /** A75 : poids d'un article absent de la vue (aucun achat sur la période). */
 export const POIDS_VIDE = Object.freeze({ achete: 0, nbFactures: 0, classe: 'C' })
 /** A75 : montant acheté d'une ligne pour le tri (un poids absent ou indisponible compte pour 0 : jamais de NaN). */

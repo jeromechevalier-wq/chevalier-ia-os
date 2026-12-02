@@ -30,19 +30,25 @@ export function construireCsv(entetes, lignes) {
 
 const date = (v) => (v ? dateFr(v) : '');
 
-export const ENTETES_FOURNISSEURS = Object.freeze(['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)']);
+export const ENTETES_FOURNISSEURS = Object.freeze(['Fournisseur', 'SIREN', 'État', 'Nombre de factures', 'Dernière facture', 'Surcoût sur un an au dernier prix (€)', 'Surcoût sur un an au prix moyen (€)', 'Remarque']);
 
 /**
- * Idée 33 : les deux dernières colonnes d'un fournisseur : le montant EXACT (deux décimales, virgule), ou le texte de la raison quand il manque (F1 à F5 : la cellule ne reste
- * jamais vide). `surcouts` : { lues, ligneDe(f), periodeMois } ; sans lecture (`lues` faux : vue absente, panne) : « pas disponible pour l'instant » (F4).
+ * Idée 33 : les deux colonnes de surcoût d'un fournisseur : le montant EXACT (deux décimales, virgule). Règle du 02/12/2026 (cas 3 de docs/consignes-ui.md) : jamais de texte dans une colonne
+ * de chiffres ; un montant absent laisse sa colonne VIDE et la dernière colonne, « Remarque », dit pourquoi en toutes lettres (F1 à F5, les mêmes mots que l'écran et l'assistant).
+ * Rend [dernier, moyen, remarque]. `surcouts` : { lues, ligneDe(f), periodeMois } ; sans lecture (`lues` faux : vue absente, panne) : « pas disponible pour l'instant » (F4).
  */
 export function cellulesSurcoutCsv(f, surcouts) {
   const lues = surcouts?.lues === true;
   const ligne = lues ? surcouts.ligneDe(f) : null;
   const m = lues ? montantsFournisseur(ligne) : null;
   const r = raisonsFournisseur(ligne, { vueLue: lues, periodeMois: surcouts?.periodeMois ?? null });
-  const cellule = (montant, raison) => (montant ? montant.exact : raison?.texte ?? '');
-  return [cellule(m?.dernier ?? null, r.dernier), cellule(m?.moyen ?? null, r.moyen)];
+  const cellule = (montant) => (montant ? montant.exact : '');
+  const dernier = m?.dernier ?? null, moyen = m?.moyen ?? null;
+  const pourquoi = (montant, raison, libelle) => (montant ? '' : `${libelle} : ${raison?.texte ?? 'pas disponible pour l’instant'}`);
+  // Les deux montants manquent pour la même raison : elle n'est écrite qu'une fois.
+  const remarque = !dernier && !moyen && r.dernier?.texte === r.moyen?.texte ? `Surcoût : ${r.dernier?.texte ?? 'pas disponible pour l’instant'}`
+    : [pourquoi(dernier, r.dernier, 'Surcoût au dernier prix'), pourquoi(moyen, r.moyen, 'Surcoût au prix moyen')].filter(Boolean).join(' ; ');
+  return [cellule(dernier), cellule(moyen), remarque];
 }
 
 /**

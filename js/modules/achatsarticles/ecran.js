@@ -12,6 +12,7 @@
 // dans « Filtres » (filtres.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand elle est filtrée) ; chaque colonne se trie
 // par son en-tête (re-clic = sens inverse). Pas de bouton « + » (table reflet, A36) : rien n'est ajouté.
 import { h, icone, remplir, vider, toast, iconeInfo } from '../../os/ui.js';
+import { ouManque } from '../achatscommun/tiret-manquant.js';
 import { entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { lien, remplacerAdresse } from '../../os/router.js';
@@ -25,7 +26,7 @@ import {
   messageAnnulationDissociationImpossible, messageAnnulationGroupe, messageErreur, messageRefusAnnule, nombreFiltresArticles, pastillesArticles, resultatClic, retirerPastille,
   statistiquesLignes, texteAucunResultat, TEXTE_ANNULATION_DISSOCIATION_CHANGE, TEXTE_DISSOCIE_ANNULABLE, TEXTE_TRONQUE, TEXTE_VIDE, MESSAGE_DISSOCIATION_ANNULEE,
   texteCompteur, texteRefusAnnulable, textePrixAssociation, texteReferencesAssociation, trierArticles, TRI_ARTICLES_DEFAUT, vueAssociationsActive,
-  texteAchete, texteAcheteAssociation, TRI_ARTICLES_ACHETE, refusParArticle,
+  texteAchete, texteAcheteAssociation, TRI_ARTICLES_ACHETE, refusParArticle, BULLES_ARTICLES,
 } from './logique.js';
 import { aUnRapprochement, analyserSelection, appliquerFiltreRapide, comptesFiltres, filtreRapideActif, FILTRES_RAPIDES, pastillesLigne, pastillesReference, taillesAvecSuggestions, taillesGroupes } from './selection.js';
 import { messageAnnulationPartielle, messageSortieInterrompue, retirerDesBandeaux, TEXTE_ACTION_EN_COURS } from './association.js';
@@ -270,7 +271,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
             x.article.unite?.trim() ? h('span', { class: 'aide' }, ` · ${x.article.unite.trim()}`) : null),
           h('td', { dataset: { libelle: 'Fournisseur' } }, x.fournisseur),
           h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT' } }, euros(x.stats.dernierPrix)),
-          h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(x.poids?.classe ?? null), h('span', { class: 'texte-achete' }, texteAchete(x))),
+          h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(x.poids?.classe ?? null), h('span', { class: 'texte-achete' }, ouManque(texteAchete(x), BULLES_ARTICLES.achete, libelleAchete()))),
           h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
             pastillesDeLigne(pastilles, { etat: x.etat, nom: x.article.designation, ouvrirFiche: () => ouvrir(x) })));
       }))));
@@ -286,8 +287,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
           h('button', { type: 'button', class: 'lien-ligne', 'aria-label': `Ouvrir le groupe : ${l.nom}`, onclick: () => ouvrirLigneAssociation(l, toute) }, h('span', { class: 'cellule-nom' }, h('b', {}, l.nom))),
           l.references.length > 0 ? h('span', { class: 'aide association-refs' }, texteReferencesAssociation(l)) : null),
         h('td', { dataset: { libelle: 'Fournisseurs' } }, l.fournisseurs.map((f) => h('span', { class: 'association-fournisseur' }, f))),
-        h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT' } }, textePrixAssociation(l)),
-        h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(l.classe ?? null), h('span', { class: 'texte-achete' }, texteAcheteAssociation(l))),
+        h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-association' } }, ouManque(textePrixAssociation(l), BULLES_ARTICLES.prix, 'Dernier prix HT')),
+        h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, pastillePoids(l.classe ?? null), h('span', { class: 'texte-achete' }, ouManque(texteAcheteAssociation(l), BULLES_ARTICLES.achete, libelleAchete()))),
         // A75 : même règle que les lignes d'articles (pastillesReference) : « Groupe · N » ou « Sans équivalent », puis « ✨ N suggestions » s'il en reste.
         h('td', { class: 'cellule-pastille', dataset: { libelle: 'Rapprochement' } },
           pastillesDeLigne(pastillesReference({ nom: l.nom, nbValides: l.nb, nbSuggeres: l.nbSuggeres ?? 0, avecNom: false }),

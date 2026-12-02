@@ -25,6 +25,19 @@ export const estAvoir = (f) => f?.type_document === 'avoir';
 export const montantSigne = (n, f) => (n === null || n === undefined ? null : estAvoir(f) ? -Math.abs(n) : n);
 
 export const euros = (n) => (n === null || n === undefined ? '—' : n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' }));
+/**
+ * Règle du 02/12/2026 (« – » suivi d'un ⓘ, docs/consignes-ui.md) : le texte de la bulle des cases sans valeur des écrans Factures. Les fonctions de format (euros, dateFr,
+ * dateHeureFr, champOuTiret) rendent toujours « — » quand la valeur manque ; c'est l'écran qui montre « – ⓘ » à la place (achatscommun/tiret-manquant.js).
+ */
+export const BULLES_FACTURE = Object.freeze({
+  nonLu: 'Non lu sur la facture.',
+  remise: 'Pas de remise lue sur cette ligne de la facture.',
+  expediteur: 'Expéditeur inconnu : la facture n’est pas arrivée par e-mail, ou son courriel n’a pas pu être lu.',
+  recue: 'Date de réception inconnue : elle n’est pas enregistrée.',
+  sansDecision: 'Pas encore de décision : la facture n’a été ni acceptée ni refusée.',
+  delai: 'Aucune facture validée sur la période : pas de délai à calculer.',
+  courriel: 'Non lu dans le courriel.',
+});
 
 /** Euros d'une facture ou d'un avoir : un avoir s'affiche en négatif (−100,00 €). */
 export const eurosFacture = (n, f) => euros(montantSigne(n, f));

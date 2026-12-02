@@ -567,10 +567,11 @@ test('I18 « Exporter » télécharge la liste affichée en CSV : une ligne par 
   const [telechargement] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-fournisseurs"]').click()]);
   expect(telechargement.suggestedFilename()).toMatch(/^fournisseurs-\d{4}-\d{2}-\d{2}\.csv$/);
   const contenu = await readFile(await telechargement.path(), 'utf8');
-  // Idée 33 : deux colonnes de surcoût ; la vue du faux réseau est inconnue (404) : « pas disponible pour l’instant » (F4), jamais une cellule vide.
-  expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture;Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€)\r\n')).toBe(true);
-  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN suspect;1;22/11/2026;pas disponible pour l’instant;pas disponible pour l’instant');
-  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN vérifié;;;pas disponible pour l’instant;pas disponible pour l’instant');
+  // Idée 33 puis N3-B (cas 3 du 02/12/2026) : la vue du faux réseau est inconnue (404, F4) : les deux colonnes de surcoût restent VIDES (jamais de texte dans une
+  // colonne de chiffres) et la dernière colonne, « Remarque », dit pourquoi en toutes lettres.
+  expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture;Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€);Remarque\r\n')).toBe(true);
+  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN suspect;1;22/11/2026;;;Surcoût : pas disponible pour l’instant');
+  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN vérifié;;;;;Surcoût : pas disponible pour l’instant');
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
 });
 
@@ -652,7 +653,17 @@ test('A34-3 cas vide : aucun IBAN suspect, pas de cadre du tout', async ({ page 
 /** Jeu de démonstration + un fournisseur qui n'a encore aucun IBAN (fiche lue dans la table des fournisseurs seulement). */
 const jeuAvecSansIban = () => { const j = jeuDemo(); j.fournisseurs = [...j.fournisseurs, { id: 'f-bois', siren: '900000009', nom: 'Bois Sans Iban' }]; return j; };
 
-test('A35-3 un fournisseur sans IBAN est visible : « Aucun IBAN lu », sans pastille ni bouton, rangé en dernier, compté et trouvé par la recherche', async ({ page }, info) => {
+// N3-B, 2e partie (règle du 02/12/2026) : une case sans valeur montre « – » suivi du ⓘ commun ; la bulle dit pourquoi (jamais de phrase ni de tiret seul dans la case).
+/** La zone contient `nombre` « – ⓘ » ; chacun montre « – » (seul texte visible) et sa bulle dit `bulle`. */
+async function attendreTiretInfo(zone, bulle, nombre = 1) {
+  const manques = zone.locator('[data-role="donnee-manquante"]');
+  await expect(manques).toHaveCount(nombre);
+  for (let i = 0; i < nombre; i += 1) {
+    await expect(manques.nth(i)).toHaveText('–', { useInnerText: true });
+    await expect(manques.nth(i).locator('button[data-role="info"] [role="tooltip"]')).toHaveText(bulle);
+  }
+}
+test('A35-3 B7-liste un fournisseur sans IBAN est visible : « – ⓘ » dans « IBAN » et « État » (les bulles disent pourquoi), sans pastille ni bouton, rangé en dernier, compté et trouvé par la recherche', async ({ page }, info) => {
   await poserBase(page, jeuAvecSansIban());
   await ouvrir(page);
   await expect(page.locator('tr.ligne-liste')).toHaveCount(5);
@@ -662,7 +673,14 @@ test('A35-3 un fournisseur sans IBAN est visible : « Aucun IBAN lu », sans pas
   await expect(page.locator('tr.ligne-liste').last()).toHaveAttribute('data-cle', 'f-bois');
   await expect(bois.locator('.cellule-nom')).toHaveText('Bois Sans Iban');
   await expect(bois).toContainText('SIREN 900000009');
-  await expect(bois.locator('[data-role="sans-iban"]')).toHaveText('Aucun IBAN lu');
+  await attendreTiretInfo(bois.locator('[data-role="sans-iban"]'), 'Aucun IBAN lu sur les factures de ce fournisseur.');
+  await attendreTiretInfo(bois.locator('td.col-etat'), 'Pas d’état : aucun IBAN n’a été lu pour ce fournisseur.');
+  expect(await bois.innerText()).not.toMatch(/Aucun IBAN lu|—/);
+  // Le ⓘ ouvre sa bulle, jamais la fiche ; la recherche ne lit pas le texte des bulles.
+  await bois.locator('td.col-etat button[data-role="info"]').click();
+  await expect(bois.locator('td.col-etat [role="tooltip"]')).toBeVisible();
+  await expect(page.locator('[data-role="fiche-titre"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(bois.locator('[data-role="pastille-iban"]')).toHaveCount(0);
   await expect(bois.locator('[data-action="verifier-iban"]')).toHaveCount(0);
   expect(await sansDefilementHorizontal(page)).toBe(true);

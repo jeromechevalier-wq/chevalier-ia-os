@@ -2,10 +2,11 @@
 // Règle commune : une fenêtre qui écrit reste OUVERTE si le serveur refuse (le message du serveur est dit dans la fenêtre, la saisie est gardée) ; elle ne se ferme que si l'écriture a réussi.
 // Aucune écriture n'est faite ici : chaque fenêtre reçoit une fonction `executer` fournie par la page (qui passe par la couche des actions métier).
 import { h, dialogue, champIntelligent } from '../../os/ui.js';
+import { ouManque } from '../achatscommun/tiret-manquant.js';
 import { fenetreAction, MESSAGE_PAR_DEFAUT } from '../achatscommun/fenetre-action.js';
 import { naviguer, lien as lienRoute } from '../../os/router.js';
 import { preparerMessage, tailleLisible, typeLisible, lirePiecesJointes, champOuTiret } from './courriel.js';
-import { dateHeureFr } from './logique.js';
+import { dateHeureFr, BULLES_FACTURE } from './logique.js';
 import { EXPLICATIONS, BIENTOT, ACTIFS, AVERTISSEMENT_LONG, INFO_COMPTE } from './explications.js';
 import { MOTIF_MIN, MOTIF_MAX, motifValide } from './decision.js';
 import { verifierChampsAgence } from './agences.js';
@@ -15,7 +16,8 @@ import { verifierFichierPdf, envoyerFacture, suivreSelection, TAILLE_MAX_OCTETS,
 export { fenetreAction, MESSAGE_PAR_DEFAUT };
 
 // ------------------------------------------------------------------ courriel complet
-const ligneInfo = (libelle, valeur) => h('div', { class: 'ligne-info' }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-info' }, valeur));
+// Règle du 02/12/2026 (« – » suivi d'un ⓘ) : une information absente du courriel montre « – ⓘ » (« Non lu dans le courriel. »).
+const ligneInfo = (libelle, valeur) => h('div', { class: 'ligne-info' }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-info' }, ouManque(valeur, BULLES_FACTURE.courriel, libelle)));
 
 /** Courriel d'où vient la facture : en-têtes, pièces jointes (noms et tailles seulement), puis le message en TEXTE (jamais en HTML). */
 export function fenetreCourriel(c) {

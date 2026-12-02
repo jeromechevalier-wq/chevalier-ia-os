@@ -33,6 +33,16 @@ export const pastille = (texte, couleur) => h('span', { class: 'af-av', 'aria-hi
 /** Le titre d'une fiche : pastille, nom (titre focalisable) et sous-titre. */
 export const titreFiche = (nom, sous, marque) => h('div', { class: 'af-fiche-nom' }, pastille(marque), h('div', {}, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, nom), h('p', { class: 'aide' }, sous)));
 
+/** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : le texte de la bulle de chaque ligne sans valeur de la fiche (lignes qui ne se modifient pas ici ; un champ à remplir ne change pas). */
+export const BULLES_FICHE_FOURNISSEUR = Object.freeze({
+  siren: 'SIREN inconnu : il n’a pas été lu sur les factures de ce fournisseur.',
+  agences: 'Aucune agence enregistrée pour ce fournisseur.',
+  ibanNonLu: 'IBAN non lu : les vérifications d’IBAN n’ont pas pu être lues. Réessaie plus tard.',
+  sansIban: 'Aucun IBAN lu sur les factures de ce fournisseur.',
+  nbFactures: 'Nombre de factures non lu : les factures n’ont pas pu être lues.',
+  derniere: 'Pas de dernière facture : aucune facture lue pour ce fournisseur.',
+});
+
 /** Renvoie { elements(fo) } : les éléments de la fiche du fournisseur `fo`, à poser dans `racine()`. */
 export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner, surEcriture = () => {}, vivant = () => true, lireModeEmploi = () => null, racine }) {
   /**
@@ -70,8 +80,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
    * d'un IBAN vérifié montré est dans le détail ; avec un seul IBAN (pas de « + N autres », rien à déplier), il est sous la ligne.
    */
   function valeurIban(fo, liste) {
-    if (!fo.ibansLus) return 'Non lu';
-    if (!fo.montre) return '—';
+    if (!fo.ibansLus || !fo.montre) return '—'; // la ligne porte `manque` : la fiche montre « – ⓘ » (« IBAN non lu… » ou « Aucun IBAN lu… »)
     const autres = fo.ibans.length - 1;
     const date = autres > 0 && dateIban(fo.montre) ? h('span', { class: 'aide', hidden: true, dataset: { role: 'date-iban-montre' } }, dateIban(fo.montre)) : null;
     const viseFaux = ibanFauxDeLaFiche(fo);
@@ -122,15 +131,16 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     // E-mail : celui saisi d'abord ; à défaut, celui lu sur la dernière facture, avec sa mention. Le champ ne reprend que l'e-mail saisi (vide = garder celui de la facture).
     const valeurEmail = fo.emailSaisi ?? (fo.emailFacture ? h('span', {}, fo.emailFacture, ' ', h('span', { class: 'aide', dataset: { role: 'email-facture' } }, MENTION_EMAIL_FACTURE)) : '—');
     const lignesFournisseur = [
-      { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: fo.nom, modifiable: true }, { cle: 'siren', champBase: 'siren', libelle: 'SIREN', valeur: fo.siren ?? '—' },
-      { cle: 'agences', libelle: 'Agence(s)', valeur: agences }, ...lignesSiret(fo.agences), // A46 : plus de ligne « Adresse » (pas d'adresse de siège ; les villes sont dans « Agence(s) »)
+      { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: fo.nom, modifiable: true }, { cle: 'siren', champBase: 'siren', libelle: 'SIREN', valeur: fo.siren ?? '—', manque: BULLES_FICHE_FOURNISSEUR.siren },
+      { cle: 'agences', libelle: 'Agence(s)', valeur: agences, manque: BULLES_FICHE_FOURNISSEUR.agences }, ...lignesSiret(fo.agences), // A46 : plus de ligne « Adresse » (pas d'adresse de siège ; les villes sont dans « Agence(s) »)
       { cle: 'email', champBase: 'email', libelle: 'E-mail', valeur: valeurEmail, saisie: fo.emailSaisi ?? '', modifiable: true, placeholder: fo.emailFacture ?? 'compta@fournisseur.fr' },
     ];
     const fiche = creerFiche({
       lignes: lignesSelonModeEmploi(lireModeEmploi(), 'fournisseurs', [
         ...lignesFournisseur,
-        { cle: 'iban', libelle: 'IBAN', valeur: valeurIban(fo, liste), cadenas: PHRASE_IBAN },
-        { cle: 'nb', libelle: 'Nombre de factures', valeur: fo.nbFactures === null ? '—' : String(fo.nbFactures) }, { cle: 'derniere', libelle: 'Dernière facture', valeur: fo.derniere ? dateFr(fo.derniere) : '—' },
+        { cle: 'iban', libelle: 'IBAN', valeur: valeurIban(fo, liste), cadenas: PHRASE_IBAN, manque: fo.ibansLus ? BULLES_FICHE_FOURNISSEUR.sansIban : BULLES_FICHE_FOURNISSEUR.ibanNonLu },
+        { cle: 'nb', libelle: 'Nombre de factures', valeur: fo.nbFactures === null ? '—' : String(fo.nbFactures), manque: BULLES_FICHE_FOURNISSEUR.nbFactures },
+        { cle: 'derniere', libelle: 'Dernière facture', valeur: fo.derniere ? dateFr(fo.derniere) : '—', manque: BULLES_FICHE_FOURNISSEUR.derniere },
       ]),
       // A47 : plus de phrase sur le SIREN et l'IBAN non modifiables (les cadenas le disent déjà).
       note: aFaire ? NOTE_A_VERIFIER : fo.confirmation && fo.ibansLus ? NOTE_VERIFIE : '',

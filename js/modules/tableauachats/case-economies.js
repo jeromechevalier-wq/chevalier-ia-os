@@ -1,15 +1,17 @@
 // Module Achats « Tableau de bord 2 » : la case « Économies obtenues » de l'onglet Dirigeant (négociation des hausses, partie 1, PR B2, 01/12/2026, dessin v2 diapo 6 validé par Jérôme).
 // Une cinquième case, seule sur sa ligne : le gros chiffre vert est celui au DERNIER prix, le second au prix moyen sur N mois, chacun avec son ⓘ (calcul ligne par ligne, avec les lettres des fournisseurs
-// comme sur les autres écrans) ; en dessous « 2 articles négociés, chez 2 fournisseurs ». Cas vide : « — » et « Aucun prix négocié pour l'instant. » ; lecture : « … » ; échec : phrase + « Réessayer ».
+// comme sur les autres écrans) ; en dessous « 2 articles négociés, chez 2 fournisseurs ». Cas vide : « – ⓘ » (règle du 02/12/2026) et « Aucun prix négocié pour l'instant. » ; lecture : « … » ; échec : phrase + « Réessayer ».
 // La case se lit TOUTE SEULE (négociations, totaux, dépenses) après l'affichage de l'onglet : le reste du Dirigeant ne l'attend pas et ne dépend d'elle en rien.
 // AUCUN calcul ici : les chiffres viennent de la base (v_negociations, v_negociations_totaux : migration 048), les mots de achatscommun/negociation-fournisseur.js.
-import { h } from '../../os/ui.js';
+import { h, valeurManquante } from '../../os/ui.js';
 import { carte } from './composants.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import { lireNegociationsEspace } from '../achatscommun/negociation-fournisseur-donnees.js';
 import { TEXTES, modeleDirigeant } from '../achatscommun/negociation-fournisseur.js';
 import { infoBulle, celluleRaison } from '../achatscommun/negociation-fournisseur-vue.js';
 
+/** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : les bulles des chiffres absents de la case. */
+export const BULLE_ECONOMIES_VIDE = 'Aucun prix négocié pour l’instant : note un résultat dans l’écran « Négociations » pour voir ici ce qu’il fait gagner.';
 const AIDE = 'Ce que les prix négociés font gagner sur un an, tous fournisseurs confondus : (prix d’avant la décision − prix obtenu) × quantité ramenée à un an. Le gros chiffre est au dernier prix, le second au prix moyen.';
 
 /** Le contenu de la case selon l'état : 'lecture', 'echec' ou 'ok' (modèle de modeleDirigeant). */
@@ -21,10 +23,10 @@ function contenuCase({ etat, modele, surReessayer }) {
   }
   const montant = (cle, m, libelle, bulle) => [m.texte
     ? h('p', { class: `ta-chiffre ta-bon nf-gros nf-gros-${cle}`, dataset: { role: `economies-${cle}` } }, m.texte, ' ', infoBulle(bulle, `voir-calcul-economies-${cle}`))
-    : h('p', { class: 'ta-sous', dataset: { role: `economies-${cle}`, raison: '1' } }, celluleRaison('pas assez de données pour le calculer', `economies-${cle}-raison`), ' ', infoBulle(bulle, `voir-calcul-economies-${cle}`)),
+    : h('p', { class: 'ta-sous', dataset: { role: `economies-${cle}`, raison: '1' } }, celluleRaison('pas assez de données pour le calculer', `economies-${cle}-raison`, `Économies ${libelle}`), ' ', infoBulle(bulle, `voir-calcul-economies-${cle}`)),
   h('p', { class: 'ta-sous nf-libelle-case' }, libelle)];
   if (modele.vide) {
-    return [h('p', { class: 'ta-chiffre ta-neutre', dataset: { role: 'economies-vide-chiffre' } }, '—'), h('p', { class: 'ta-sous', dataset: { role: 'economies-vide' } }, modele.sous)];
+    return [h('p', { class: 'ta-chiffre ta-neutre', dataset: { role: 'economies-vide-chiffre' } }, valeurManquante(BULLE_ECONOMIES_VIDE, 'Économies obtenues')), h('p', { class: 'ta-sous', dataset: { role: 'economies-vide' } }, modele.sous)];
   }
   return [
     ...montant('dernier', modele.dernier, 'au dernier prix', modele.bulles.dernier),

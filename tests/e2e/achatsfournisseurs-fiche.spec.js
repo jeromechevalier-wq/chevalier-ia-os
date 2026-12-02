@@ -202,7 +202,14 @@ test('A53-4 cas d’erreur : la fiche illisible le dit avec « Réessayer » (ja
   await page.evaluate(() => { window.__mode.ficheEnPanne = false; });
   await erreur.getByRole('button', { name: 'Réessayer' }).click();
   await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Aciers Exemple');
-  await expect(fiche(page).locator('[data-ligne="agences"] dd')).toHaveText('—');
+  // B7 (règle du 02/12/2026) : une ligne de la fiche qui ne se modifie pas ici et dont la valeur manque montre « – ⓘ » ; la bulle dit pourquoi.
+  await expect(fiche(page).locator('[data-ligne="agences"] dd [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  await expect(fiche(page).locator('[data-ligne="agences"] dd [role="tooltip"]')).toHaveText('Aucune agence enregistrée pour ce fournisseur.');
+  expect(await fiche(page).innerText()).not.toMatch(/Non lu/);
+  // Cas 9 : un champ modifiable vide (E-mail) n'est pas une donnée manquante : son affichage ne change pas.
+  await expect(fiche(page).locator('[data-ligne="email"] dd [data-role="donnee-manquante"]')).toHaveCount(0);
+  await fiche(page).locator('[data-ligne="agences"] dd button[data-role="info"]').hover();
+  await capturer(page, info, 'B7-fiche-agences-tiret-info');
   await expect(fiche(page).locator('[data-action="verifier-iban"]').last()).toBeVisible(); // IBAN à vérifier : le bouton « J'ai vérifié / J'ai appelé » du bas de la fiche (celui de la liste dépliée est caché, comme dans le volet Factures)
 });
 

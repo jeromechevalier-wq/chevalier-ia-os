@@ -170,6 +170,18 @@ test('F3 vue Liste : le tableau, le tri par en-tête, la recherche sans accents 
   await ouvrir(page);
   await page.getByRole('button', { name: 'Liste' }).click();
   await expect(page.locator('tr[data-facture]')).toHaveCount(14);
+  // B9 (règle du 02/12/2026) : une facture pas encore décidée montre « – » suivi du ⓘ dans « Décidée le/par » ; la bulle dit pourquoi ; plus aucun « — » dans le tableau.
+  const nonDecidees = page.locator('tr[data-facture] td[data-libelle="Décidée le/par"] [data-role="donnee-manquante"]');
+  expect(await nonDecidees.count()).toBeGreaterThan(0);
+  await expect(nonDecidees.first()).toHaveText('–', { useInnerText: true });
+  await expect(nonDecidees.first().locator('[role="tooltip"]')).toHaveText('Pas encore de décision : la facture n’a été ni acceptée ni refusée.');
+  expect(await page.locator('tr[data-facture]').evaluateAll((trs) => trs.some((tr) => tr.innerText.includes('—')))).toBe(false);
+  // Le ⓘ ouvre sa bulle, jamais la page de la facture.
+  await nonDecidees.first().locator('button[data-role="info"]').click();
+  await expect(nonDecidees.first().locator('[role="tooltip"]')).toBeVisible();
+  await expect(page.locator('[data-bloc="champs"]')).toHaveCount(0);
+  await capturer(page, info, 'B9-liste-decidee-tiret-info');
+  await page.keyboard.press('Escape');
   await page.getByLabel('Rechercher une facture').fill('electro');
   await expect(page.locator('tr[data-facture]')).toHaveCount(0); // la seule facture « Électro » est archivée
   await expect(page.locator('[data-etat="vide"]')).toContainText('Aucune facture ne correspond à ta recherche.');

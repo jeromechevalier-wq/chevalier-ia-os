@@ -1,9 +1,10 @@
 // Code partagé des modules Achats (négociation des hausses, partie 1, PR B2, 01/12/2026, dessins v2 validés par Jérôme : diapos 3 et 4) : l'AFFICHAGE du cadre « À négocier chez ce fournisseur »
 // de LA fiche du fournisseur (règle A53 : une seule fiche pour tous les écrans) avec ses quatre ⓘ, et les petits morceaux réutilisés (lettre en pastille, légende, cellules).
 // AUCUN calcul ici : les chiffres viennent de la base (negociation-fournisseur-donnees.js), les mots et les arrondis de negociation-fournisseur.js (pur, testé par node).
-// Règles de Jérôme : fournisseurs en lettres A, B, C… avec leur légende ; deux montants partout ; une donnée manquante est DITE ; au plus 3 lignes par cellule (le reste derrière « voir tout »).
+// Règles de Jérôme : fournisseurs en lettres A, B, C… avec leur légende ; deux montants partout ; une donnée manquante est DITE : depuis le 02/12/2026, « – » suivi du ⓘ commun
+// (`valeurManquante`), la raison entière dans la bulle, jamais de phrase dans la case ; une information (« aucun : c'est le moins cher », « 0 € (au prix du moins cher) ») reste écrite.
 // Le cadre garde sa place : il se redessine SUR PLACE (lecture, échec avec « Réessayer », ok), la fiche n'est pas redessinée.
-import { h } from '../../os/ui.js';
+import { h, valeurManquante } from '../../os/ui.js';
 import { feuilleCommune } from './fenetre-iban.js';
 import { boutonVoirCalcul } from './calcul-surcout-vue.js';
 import { periodeAchats } from './periode.js';
@@ -12,16 +13,29 @@ import { TEXTES, modeleFournisseur, bullesSurcout, bullesEconomies, phraseNegoci
 /** La lettre d'un fournisseur en pastille (jamais la lettre seule, jamais sans la feuille de style commune). */
 export const pastilleLettre = (lettre, role = 'lettre') => { feuilleCommune(); return h('span', { class: 'cg-lettre', dataset: { role } }, lettre); };
 
+/** Le texte de la bulle de chaque case sans valeur du cadre (règle du 02/12/2026 : « – » suivi d'un ⓘ ; les mêmes mots que le tableau Négociations pour les deux prix). */
+export const BULLES_CADRE = Object.freeze({
+  dernierPrixInconnu: 'Dernier prix inconnu : aucun achat de cet article n’a été retrouvé.',
+  prixMoyenInconnu: 'Prix moyen inconnu : pas assez d’achats sur la période pour le calculer.',
+  depenseNonLue: 'Dépense non lue : les dépenses des fournisseurs n’ont pas pu être lues.',
+  calculNonLu: 'Pas disponible pour l’instant : le calcul n’a pas pu être lu.',
+  sansRaison: 'Pas assez de données pour le calculer.',
+});
+/** Une raison écrite comme une phrase de bulle : majuscule au début, point à la fin ; les mots ne changent pas. */
+const phraseBulle = (raison) => { const t = String(raison ?? '').trim(); return t ? `${t.charAt(0).toUpperCase()}${t.slice(1)}${/[.!?…]$/.test(t) ? '' : '.'}` : ''; };
 /**
- * Une raison (« pas assez de données pour le calculer (article pas rapproché…) ») dans une cellule étroite : la partie avant la parenthèse, puis « voir tout » qui montre le texte entier
- * (règle « 3 lignes au plus par cellule, le reste derrière voir tout »). Un texte court reste tel quel.
+ * Une INFORMATION n'est pas un manque (cas 4 tranché par Jérôme) : « aucun : c'est le moins cher », « 0 € (au prix du moins cher) », « moins de 1 € » restent écrits dans la case.
  */
-export function celluleRaison(texte, role = 'raison') {
-  const t = String(texte ?? '');
-  const i = t.indexOf(' (');
-  if (t.length <= 48 || i < 0) return h('span', { class: 'nf-raison', dataset: { role } }, t.length > 90 ? `${t.slice(0, 87)}…` : t);
-  return h('span', { class: 'nf-raison', dataset: { role } }, t.slice(0, i), ' ',
-    h('details', { class: 'nf-voir' }, h('summary', {}, 'voir tout'), h('span', { class: 'nf-voir-texte' }, t)));
+export const estInformation = (texte) => { const t = String(texte ?? '').trim(); return t === TEXTES.aucunMoinsCher || /^(0 €|moins de 1 €)/.test(t); };
+/** Le texte de la bulle d'une raison du cadre : la raison ENTIÈRE, en phrase ; « pas disponible pour l'instant » dit en plus pourquoi. */
+export const bulleDeRaison = (texte) => { const t = String(texte ?? '').trim(); return t === TEXTES.moinsCherIndisponible ? BULLES_CADRE.calculNonLu : phraseBulle(t) || BULLES_CADRE.sansRaison; };
+/**
+ * Une raison dans une case du cadre (règle du 02/12/2026) : une information reste écrite ; un manque (« pas assez de données pour le calculer (article pas rapproché…) »,
+ * « rien à comparer… », « pas disponible pour l'instant ») devient « – ⓘ », la raison entière dans la bulle (plus de texte coupé ni de « voir tout »). `libelle` : le nom de la case.
+ */
+export function celluleRaison(texte, role = 'raison', libelle = '') {
+  const t = String(texte ?? '').trim();
+  return h('span', { class: 'nf-raison', dataset: { role } }, estInformation(t) ? t : valeurManquante(bulleDeRaison(t), libelle));
 }
 
 /** Le contenu d'une des quatre bulles : titre, formule, une ligne par article, total, note, légende des lettres. */
@@ -49,7 +63,8 @@ export function legendeCadre(entrees, { titre, fiables = true, mois = periodeAch
     h('p', { class: 'nf-legende-titre' }, titre ?? (fiables ? `Les fournisseurs de ces articles, classés par dépense sur ${mois} mois :` : 'Les fournisseurs de ces articles, classés par ordre alphabétique :')),
     h('ul', { class: 'nf-legende-liste' }, entrees.map((e) => h('li', { class: 'nf-legende-ligne', dataset: { lettre: e.lettre } },
       pastilleLettre(e.lettre), h('span', { class: 'nf-legende-nom' }, e.nom, e.ceFournisseur ? h('span', { class: 'nf-ce' }, ' (ce fournisseur)') : null),
-      h('span', { class: 'nf-legende-depense' }, e.depense ?? (fiables ? `aucune dépense sur ${mois} mois` : 'dépense non lue'))))),
+      // « aucune dépense sur 12 mois » est une information (elle reste écrite) ; une dépense non lue est un manque : « – ⓘ ».
+      h('span', { class: 'nf-legende-depense' }, e.depense ?? (fiables ? `aucune dépense sur ${mois} mois` : valeurManquante(BULLES_CADRE.depenseNonLue, `Dépense de ${e.nom}`)))))),
     fiables ? null : h('p', { class: 'cs-note', dataset: { role: 'lettres-secours' } }, TEXTES.lettresSansDepense));
 }
 
@@ -59,20 +74,22 @@ const sous = (t) => (t ? h('span', { class: 'nf-sous' }, t) : null);
 function ligneArticle(r) {
   const retard = r.enRetard ? ' · plus de 14 jours sans résultat' : '';
   const mc = r.moinsCher;
-  const moyenIdentique = mc.dernier.texte === mc.moyen.texte && !mc.dernier.raison;
+  // Le même prix (ou la même cause de manque) aux deux calculs ne s'écrit qu'une fois : une seule bulle par cause sur la ligne.
+  const moyenManque = mc.moyen.raison && !estInformation(mc.moyen.texte);
+  const moyenIdentique = mc.dernier.texte === mc.moyen.texte && (!mc.dernier.raison || moyenManque);
   const cellMc = [
-    mc.dernier.raison ? celluleRaison(mc.dernier.texte, 'moins-cher-raison') : h('span', { dataset: { role: 'moins-cher-dernier' } }, mc.dernier.texte),
-    moyenIdentique ? null : sous(`moyen : ${mc.moyen.texte}`),
+    mc.dernier.raison ? celluleRaison(mc.dernier.texte, 'moins-cher-raison', 'Moins cher ailleurs') : h('span', { dataset: { role: 'moins-cher-dernier' } }, mc.dernier.texte),
+    moyenIdentique ? null : moyenManque ? h('span', { class: 'nf-sous', dataset: { role: 'moins-cher-moyen-raison' } }, 'moyen : ', valeurManquante(bulleDeRaison(mc.moyen.texte), 'Moins cher ailleurs, au prix moyen')) : sous(`moyen : ${mc.moyen.texte}`),
   ];
   const montant = (cle, libelle) => {
     const m = r.surcout[cle];
     return h('div', { class: `nf-an nf-an-${cle}`, dataset: { role: `surcout-${cle}`, raison: m.raison ? '1' : '' } },
-      m.montant ? h('span', { class: 'nf-chiffre' }, m.montant) : celluleRaison(m.raison, 'surcout-raison'), sous(libelle));
+      m.montant ? h('span', { class: 'nf-chiffre' }, m.montant) : celluleRaison(m.raison, 'surcout-raison', `Surcoût sur un an, ${libelle}`), sous(libelle));
   };
   return h('tr', { dataset: { role: 'ligne-negociation', decision: r.id, article: r.articleId ?? '' } },
     h('th', { scope: 'row', class: 'nf-article' }, h('span', { class: 'nf-nom' }, r.nom), sous(`${r.depuis}${retard}`)),
-    h('td', { class: 'nf-droite', dataset: { role: 'dernier-prix' } }, r.dernier.prix ?? h('span', { class: 'nf-raison' }, 'prix inconnu'), sous(r.dernier.quand)),
-    h('td', { class: 'nf-droite', dataset: { role: 'prix-moyen' } }, r.moyen.prix ?? h('span', { class: 'nf-raison' }, r.moyen.manque)),
+    h('td', { class: 'nf-droite', dataset: { role: 'dernier-prix' } }, r.dernier.prix ?? valeurManquante(BULLES_CADRE.dernierPrixInconnu, 'Dernier prix'), sous(r.dernier.quand)),
+    h('td', { class: 'nf-droite', dataset: { role: 'prix-moyen' } }, r.moyen.prix ?? valeurManquante(BULLES_CADRE.prixMoyenInconnu, 'Prix moyen')),
     h('td', { class: 'nf-droite', dataset: { role: 'moins-cher' } }, cellMc),
     h('td', { class: 'nf-droite' }, montant('dernier', 'dernier prix'), montant('moyen', 'prix moyen')));
 }
@@ -85,10 +102,10 @@ function tableauCadre(modele) {
     h('tbody', {}, modele.aNegocier.map(ligneArticle))));
 }
 
-/** Un montant du cadre (ligne « ≈ 700 € au dernier prix ⓘ ») : le montant ou, sinon, sa raison ; la bulle suit toujours (elle dit pourquoi). */
+/** Un montant du cadre (ligne « ≈ 700 € au dernier prix ⓘ ») : le montant ou, sinon, « – ⓘ » (sa raison dans la bulle) ; le ⓘ du calcul suit toujours (il montre le calcul ligne par ligne). */
 function ligneMontant({ cle, libelle, montant, raison, bulle, role, suffixe = '' }) {
   return h('span', { class: `nf-montant nf-montant-${cle}`, dataset: { role, raison: montant ? '' : '1' } },
-    montant ? h('span', { class: 'nf-chiffre' }, `${montant}${suffixe}`) : celluleRaison(raison ?? 'pas assez de données pour le calculer', `${role}-raison`),
+    montant ? h('span', { class: 'nf-chiffre' }, `${montant}${suffixe}`) : celluleRaison(raison ?? 'pas assez de données pour le calculer', `${role}-raison`, `Total ${libelle}`),
     ' ', h('span', { class: 'nf-libelle' }, libelle), ' ', infoBulle(bulle, `voir-calcul-${role}`));
 }
 

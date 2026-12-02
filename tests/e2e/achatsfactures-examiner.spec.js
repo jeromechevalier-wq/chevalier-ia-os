@@ -175,6 +175,16 @@ const bloc = (page, nom) => page.locator(`[data-bloc="${nom}"]`);
 const surTelephone = (page) => estTelephone(page);
 async function versVerifications(page) { if (surTelephone(page)) await page.locator('[data-onglet="verifications"]').click(); }
 
+// N3-B, 2e partie (règle du 02/12/2026) : une case sans valeur montre « – » suivi du ⓘ commun ; la bulle dit pourquoi (jamais de phrase ni de tiret seul dans la case).
+/** La zone contient `nombre` « – ⓘ » ; chacun montre « – » (seul texte visible) et sa bulle dit `bulle`. */
+async function attendreTiretInfo(zone, bulle, nombre = 1) {
+  const manques = zone.locator('[data-role="donnee-manquante"]');
+  await expect(manques).toHaveCount(nombre);
+  for (let i = 0; i < nombre; i += 1) {
+    await expect(manques.nth(i)).toHaveText('–', { useInnerText: true });
+    await expect(manques.nth(i).locator('button[data-role="info"] [role="tooltip"]')).toHaveText(bulle);
+  }
+}
 test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois lignes, message, score et contrôles', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
   await expect(page.getByRole('heading', { name: 'Point Q Matériaux', level: 1 })).toBeVisible();
@@ -185,6 +195,14 @@ test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois l
   await expect(bloc(page, 'champs').locator('[data-champ="numero"]')).toContainText('FA-2026-0412');
   await expect(bloc(page, 'champs').locator('[data-champ="ttc"]')).toContainText(/1\s?541,40/);
   await expect(bloc(page, 'lignes').locator('tbody tr')).toHaveCount(3);
+  // B9 (règle du 02/12/2026) : une case que la lecture n'a pas remplie montre « – » suivi du ⓘ ; plus aucun « — » dans les champs ni dans les lignes.
+  await attendreTiretInfo(bloc(page, 'lignes').locator('tr[data-ligne="1"] td[data-libelle="Remise"]'), 'Pas de remise lue sur cette ligne de la facture.');
+  expect(await bloc(page, 'lignes').innerText()).not.toContain('—');
+  expect(await bloc(page, 'champs').innerText()).not.toContain('—');
+  await bloc(page, 'lignes').locator('tr[data-ligne="1"] td[data-libelle="Remise"] button[data-role="info"]').hover();
+  await bloc(page, 'lignes').scrollIntoViewIfNeeded();
+  await capturer(page, info, 'B9-facture-lignes-tiret-info');
+  await page.mouse.move(2, 2);
   await expect(bloc(page, 'message').locator('[data-role="message-extrait"]')).toContainText('Veuillez trouver ci-joint la facture du mois.');
   await expect(page.locator('.score-barre')).toBeVisible();
   await expect(bloc(page, 'controles').locator('li.controle[data-etat]')).toHaveCount(9);

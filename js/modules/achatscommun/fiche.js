@@ -3,8 +3,9 @@
 // dans la même case (même largeur, même hauteur de ligne : la valeur lue et le champ ont la même boîte, voir css/achatsfactures-appli.css, `.af-valeur` et `.af-champ-fiche`).
 // D'abord en lecture ; « Modifier » ; puis « Enregistrer » / « Annuler ». « Annuler » jette la saisie et rend les valeurs d'origine. Aucun appel réseau ici : `surEnregistrer` est donné.
 // A53 (29/11/2026) : DÉPLACÉE telle quelle de js/modules/achatsfactures/fiche.js vers achatscommun, pour servir aussi à la fiche fournisseur de l'écran Fournisseurs.
-import { h, icone, iconeInfo, remplir, champIntelligent } from '../../os/ui.js';
+import { h, icone, iconeInfo, remplir, champIntelligent, valeurManquante } from '../../os/ui.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
+import { valeurVide } from './cles-metier.js';
 
 /** Le cadenas d'une ligne : le composant commun des Achats (bulle d'explication avec un cadenas à la place du « i »). */
 const cadenasDe = (l) => bulleCadenas(l.cadenas, l.libelle, l.cle);
@@ -66,7 +67,11 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
         champs.set(l.cle, champ);
         case_ = champ;
       } else {
-        case_ = h('span', { class: `af-valeur${l.classe ? ` ${l.classe}` : ''}`, dataset: { valeur: l.cle } }, l.valeur); // texte entier, jamais coupé : pas d'infobulle
+        // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : une ligne qui ne se modifie pas ici et dont la valeur manque (`l.manque` : le texte de la bulle) montre « – ⓘ ».
+        // Cas 9 tranché par Jérôme : un champ MODIFIABLE vide est un champ à remplir, pas une donnée manquante : son affichage ne change pas. La valeur de la ligne
+        // (« — », sentinelle « champ vide » lue par cles-metier.js et fiche-fournisseur-logique.js) n'est pas touchée : seul le rendu change.
+        const manque = l.manque && !l.modifiable && valeurVide(l.valeur);
+        case_ = h('span', { class: `af-valeur${l.classe ? ` ${l.classe}` : ''}`, dataset: { valeur: l.cle } }, manque ? valeurManquante(l.manque, l.libelle) : l.valeur); // texte entier, jamais coupé : pas d'infobulle
       }
       // Champ cadenassé par le mode d'emploi de la base (PR 2b) : un cadenas après la valeur ; sa phrase s'affiche comme toute explication (composant commun bulleCadenas : survol, focus, toucher).
       const cadenas = l.cadenas ? cadenasDe(l) : null;

@@ -1,7 +1,7 @@
 // Module Achats « Tableau de bord 2 » : onglet « Fournisseurs et agences » : « qui sont mes fournisseurs et leurs agences, combien de factures, combien dépensé, dernière facture ».
 // Niveau 1 : le tableau de TOUS les fournisseurs enregistrés. Niveau 2 (clic sur une ligne) : ses agences, un graphique des dépenses par agence et ses articles les plus dépensés.
 // Lecture seule. Les chiffres viennent de fournisseurs.js (recalculés sur la sélection) ; les articles viennent des lignes d'achat lues pour « Prix et hausses » (lecture à part, avec sa propre erreur).
-import { h, remplir } from '../../os/ui.js';
+import { h, remplir, valeurManquante } from '../../os/ui.js';
 import { carte, graphique, tableau, pagination, PAR_PAGE, pluriel, alerte, enteteTriable } from './composants.js';
 import { nbFiltresActifs } from './filtrage.js';
 import { formater } from './formats.js';
@@ -13,6 +13,13 @@ import { fichierFournisseurs } from './csv.js';
 import { creerCadreNegociation } from '../achatscommun/negociation-fournisseur-vue.js';
 import { lireNegociationFournisseur } from '../achatscommun/negociation-fournisseur-donnees.js';
 
+/** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : le texte de la bulle de chaque case sans valeur du tableau des fournisseurs. */
+export const BULLES_FOURNISSEURS = Object.freeze({
+  siren: 'SIREN inconnu : il n’a pas été lu sur les factures de ce fournisseur.',
+  agences: 'Nombre d’agences non lu : ce fournisseur n’est pas encore enregistré.',
+  derniere: 'Pas de dernière facture : aucune facture acceptée sur la sélection.',
+  part: 'Part non calculable : aucune dépense sur la sélection.',
+});
 const COLONNES = [
   { cle: 'nom', titre: 'Fournisseur' }, { cle: 'siren', titre: 'SIREN' }, { cle: 'nb_agences', titre: 'Agences', droite: true }, { cle: 'nb_factures', titre: 'Factures', droite: true },
   { cle: 'total_ht', titre: 'Total HT', droite: true }, { cle: 'nb_lignes', titre: 'Lignes d’achat', droite: true }, { cle: 'derniere_facture', titre: 'Dernière facture', droite: true }, { cle: 'part_pct', titre: 'Part', droite: true },
@@ -94,11 +101,12 @@ export function rendreFournisseurs(ctx, donnees, prix, filtres) {
           const ouvert = l.cle === etat.choisi;
           return h('tr', { class: `ta-ligne-cliquable${ouvert ? ' ta-ligne-choisie' : ''}`, dataset: { fournisseur: l.cle }, onclick: () => { etat.choisi = ouvert ? null : l.cle; dessiner(); if (etat.choisi) zoneDetail.scrollIntoView?.({ block: 'nearest' }); } },
             h('td', { class: 'ta-fourn-nom', dataset: { libelle: 'Fournisseur' } }, h('button', { type: 'button', class: 'ta-lien-ligne', 'aria-expanded': String(ouvert), title: ouvert ? 'Fermer le détail' : 'Voir ses agences et ses articles' }, l.nom), l.sans_fiche ? h('small', { class: 'ta-prix-date' }, 'pas encore enregistré comme fournisseur') : null),
-            h('td', { dataset: { libelle: 'SIREN' } }, l.siren || h('span', { class: 'ta-neutre' }, '—')),
-            h('td', { class: 'ta-droite', dataset: { libelle: 'Agences' } }, l.nb_agences === null ? '—' : formater(l.nb_agences, 'entier')),
+            // Règle du 02/12/2026 : une case sans valeur montre « – » et le ⓘ ; la bulle dit pourquoi (le ⓘ n'ouvre pas le détail de la ligne).
+            h('td', { dataset: { libelle: 'SIREN' } }, l.siren || valeurManquante(BULLES_FOURNISSEURS.siren, 'SIREN')),
+            h('td', { class: 'ta-droite', dataset: { libelle: 'Agences' } }, l.nb_agences === null ? valeurManquante(BULLES_FOURNISSEURS.agences, 'Agences') : formater(l.nb_agences, 'entier')),
             h('td', { class: 'ta-droite', dataset: { libelle: 'Factures' } }, formater(l.nb_factures, 'entier')), h('td', { class: 'ta-droite', dataset: { libelle: 'Total HT' } }, formater(l.total_ht, 'euros2')),
-            h('td', { class: 'ta-droite', dataset: { libelle: 'Lignes d’achat' } }, formater(l.nb_lignes, 'entier')), h('td', { class: 'ta-droite', dataset: { libelle: 'Dernière facture' } }, l.derniere_facture ? formater(l.derniere_facture, 'date') : '—'),
-            h('td', { class: 'ta-droite', dataset: { libelle: 'Part' } }, l.part_pct === null ? '—' : formater(l.part_pct, 'pourcent1')),
+            h('td', { class: 'ta-droite', dataset: { libelle: 'Lignes d’achat' } }, formater(l.nb_lignes, 'entier')), h('td', { class: 'ta-droite', dataset: { libelle: 'Dernière facture' } }, l.derniere_facture ? formater(l.derniere_facture, 'date') : valeurManquante(BULLES_FOURNISSEURS.derniere, 'Dernière facture')),
+            h('td', { class: 'ta-droite', dataset: { libelle: 'Part' } }, l.part_pct === null ? valeurManquante(BULLES_FOURNISSEURS.part, 'Part') : formater(l.part_pct, 'pourcent1')),
             h('td', { class: 'ta-fleche-col', 'aria-hidden': 'true' }, h('span', { class: 'ta-fleche' }, '›')));
         })))),
       h('div', { class: 'ta-pied-tableau' }, h('span', {}, pluriel(lignes.length, 'fournisseur', 'fournisseurs')), pagination(etat.page, pages, (n) => { etat.page = n; dessiner(); }))));

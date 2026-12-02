@@ -559,7 +559,18 @@ test('T7 Fournisseurs et agences : tous les fournisseurs enregistrés (même san
   await expect(lignes).toHaveCount(4);
   await expect(panneau(page, 'fournisseurs').locator('tr[data-fournisseur="f:f-negoce"]')).toContainText('Négoce Imaginaire');
   await expect(panneau(page, 'fournisseurs').locator('[data-role="resume"]')).toContainText('4 fournisseurs, dont 3 avec au moins une facture acceptée');
+  // B6 (règle du 02/12/2026) : le fournisseur sans facture acceptée garde sa ligne ; « Dernière facture » montre « – » suivi du ⓘ, la bulle dit pourquoi ; plus aucun « — ».
+  const sansFacture = lignes.filter({ has: page.locator('td[data-libelle="Dernière facture"] [data-role="donnee-manquante"]') });
+  await expect(sansFacture).toHaveCount(1);
+  await expect(sansFacture.locator('td[data-libelle="Dernière facture"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  await expect(sansFacture.locator('td[data-libelle="Dernière facture"] [role="tooltip"]')).toHaveText('Pas de dernière facture : aucune facture acceptée sur la sélection.');
+  expect(await panneau(page, 'fournisseurs').locator('[data-role="fournisseurs"] tbody').evaluate((t) => t.innerText.includes('—'))).toBe(false);
+  // Le ⓘ ouvre sa bulle, jamais le détail de la ligne.
+  await sansFacture.locator('td[data-libelle="Dernière facture"] button[data-role="info"]').click();
+  await expect(sansFacture.locator('td[data-libelle="Dernière facture"] [role="tooltip"]')).toBeVisible();
+  await expect(page.locator('[data-role="detail-fournisseur"]')).toHaveCount(0);
   await capturer(page, info, 'T7-fournisseurs');
+  await page.keyboard.press('Escape');
   await panneau(page, 'fournisseurs').locator('tr[data-fournisseur="f:f-beton"]').click();
   const detail = page.locator('[data-role="detail-fournisseur"]');
   await expect(detail).toBeVisible();
@@ -579,7 +590,12 @@ test('T8 cas vide : chaque écran dit qu\'il n\'y a rien, sans graphique cassé 
   await poserBase(page, { vide: true });
   await ouvrir(page);
   await expect(panneau(page, 'dirigeant').locator('[data-role="tuile-vide"]').first()).toHaveText('Pas encore de données.');
-  await expect(panneau(page, 'dirigeant').locator('[data-role="chiffre"]').first()).toContainText('—');
+  // B5 (règle du 02/12/2026) : une tuile sans chiffre montre « – » suivi du ⓘ ; la bulle dit pourquoi. La tuile vide d'un bloc (« Pas encore de données. ») ne change pas.
+  const tuile = panneau(page, 'dirigeant').locator('[data-role="chiffre"]').first();
+  await expect(tuile.locator('[data-role="chiffre-manquant"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  await expect(tuile.locator('[data-role="chiffre-manquant"] [role="tooltip"]')).toHaveText('Pas de chiffre sur cette période.');
+  expect(await panneau(page, 'dirigeant').evaluate((e) => [...e.querySelectorAll('[data-role="chiffre"]')].some((t) => t.innerText.includes('—')))).toBe(false);
+  await tuile.locator('[data-role="chiffre-manquant"] button[data-role="info"]').hover();
   await capturer(page, info, 'T8-vide-dirigeant');
   await aller(page, 'pilotage');
   await expect(panneau(page, 'pilotage').locator('[data-role="tuile-vide"]').first()).toBeVisible();
