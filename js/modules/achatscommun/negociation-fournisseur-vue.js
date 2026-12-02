@@ -1,5 +1,5 @@
 // Code partagé des modules Achats (négociation des hausses, partie 1, PR B2, 01/12/2026, dessins v2 validés par Jérôme : diapos 3 et 4) : l'AFFICHAGE du cadre « À négocier chez ce fournisseur »
-// de LA fiche du fournisseur (règle A53 : une seule fiche pour tous les écrans) avec ses quatre ⓘ, et les petits morceaux que la fiche d'appel réutilise (lettre en pastille, légende, cellules).
+// de LA fiche du fournisseur (règle A53 : une seule fiche pour tous les écrans) avec ses quatre ⓘ, et les petits morceaux réutilisés (lettre en pastille, légende, cellules).
 // AUCUN calcul ici : les chiffres viennent de la base (negociation-fournisseur-donnees.js), les mots et les arrondis de negociation-fournisseur.js (pur, testé par node).
 // Règles de Jérôme : fournisseurs en lettres A, B, C… avec leur légende ; deux montants partout ; une donnée manquante est DITE ; au plus 3 lignes par cellule (le reste derrière « voir tout »).
 // Le cadre garde sa place : il se redessine SUR PLACE (lecture, échec avec « Réessayer », ok), la fiche n'est pas redessinée.
@@ -8,21 +8,6 @@ import { feuilleCommune } from './fenetre-iban.js';
 import { boutonVoirCalcul } from './calcul-surcout-vue.js';
 import { periodeAchats } from './periode.js';
 import { TEXTES, modeleFournisseur, bullesSurcout, bullesEconomies, phraseNegociees, enteteMoyen, libelleMoyenTexte, phraseLegende } from './negociation-fournisseur.js';
-
-/** La route de la fiche d'appel (nouvel onglet, à imprimer). */
-export const routeAppel = (fournisseurId) => `#/tableauachats/appel/${encodeURIComponent(fournisseurId)}`;
-/** L'adresse complète de la fiche d'appel (même page, autre onglet). */
-export const adresseAppel = (fournisseurId) => `${String(globalThis.location?.href ?? '').split('#')[0]}${routeAppel(fournisseurId)}`;
-
-/**
- * Le module « Tableau de bord des achats » est-il allumé dans cet espace ? La fiche d'appel en dépend (« chaque module est utilisable seul ») : sans lui, pas de bouton « Préparer l'appel ». Le menu de
- * l'application liste les modules actifs ; sans menu (fiche montrée seule, tests), on ne cache rien.
- */
-export function tableauAchatsActif() {
-  const menu = globalThis.document?.querySelector?.('.menu-nav');
-  if (!menu) return true;
-  return Boolean(menu.querySelector('[data-chemin^="tableauachats"]'));
-}
 
 /** La lettre d'un fournisseur en pastille (jamais la lettre seule, jamais sans la feuille de style commune). */
 export const pastilleLettre = (lettre, role = 'lettre') => { feuilleCommune(); return h('span', { class: 'cg-lettre', dataset: { role } }, lettre); };
@@ -153,11 +138,7 @@ export function creerBlocNegociation() {
             ligneMontant({ cle: 'moyen', libelle: libelleMoyenTexte(m.mois), montant: m.surcout.moyen, raison: m.surcout.raisonMoyen, bulle: surcouts.moyen, role: 'surcout-moyen-total' }))),
         m.surcout.nbSansMontant > 0 ? h('p', { class: 'nf-vide', dataset: { role: 'negociation-sans-montant' } }, `${m.surcout.nbSansMontant} ${m.surcout.nbSansMontant > 1 ? 'articles sans montant' : 'article sans montant'} : pas assez de données pour le calculer`) : null,
         legendeCadre(m.legende, { fiables: m.lettresFiables, mois }),
-        tableauCadre(m),
-        // Le bouton n'existe que si le module Tableau de bord des achats est allumé (c'est lui qui porte la fiche d'appel).
-        tableauAchatsActif() ? h('p', { class: 'nf-appel-ligne' },
-          h('a', { class: 'bouton bouton-secondaire', href: adresseAppel(m.fournisseurId), target: '_blank', rel: 'noopener', dataset: { action: 'preparer-appel' } }, h('span', { 'aria-hidden': 'true' }, '☎ '), TEXTES.boutonAppel),
-          ' ', h('span', { class: 'aide' }, TEXTES.aideAppel)) : null);
+        tableauCadre(m));
     }
     if (m.nbNegociees === 0) {
       enfants.push(h('p', { class: 'nf-economies nf-vide', dataset: { role: 'economies-vide' } }, TEXTES.videNegocie));

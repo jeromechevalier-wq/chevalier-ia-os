@@ -24,20 +24,11 @@ export const TEXTES = Object.freeze({
   erreurCadre: 'Les négociations n’ont pas pu être lues.',
   lectureCadre: 'Lecture des négociations…',
   reessayer: 'Réessayer',
-  boutonAppel: 'Préparer l’appel',
-  aideAppel: 'Ouvre la fiche à imprimer pour ton appel.',
   lettresSansDepense: 'Les dépenses des fournisseurs n’ont pas pu être lues : les lettres sont rangées par ordre alphabétique, pas par dépense.',
   aucunMoinsCher: 'aucun : c’est le moins cher',
   rienAComparer: 'rien à comparer (article pas rapproché)',
   moinsCherIndisponible: 'pas disponible pour l’instant',
   indisponible: 'Pas disponible pour l’instant.',
-  titreAppel: 'Préparer l’appel',
-  telephoneInconnu: 'téléphone inconnu',
-  videAppel: 'Rien à négocier chez ce fournisseur pour l’instant.',
-  erreurAppel: 'La fiche n’a pas pu être préparée.',
-  apresAppel: 'Après l’appel : note le résultat dans Prix et hausses (« Noter le résultat de la négociation »), ou dis-le à l’assistant.',
-  notesAppel: 'Notes de l’appel :',
-  imprimer: 'Imprimer',
   titreCase: 'Économies obtenues',
   videCase: 'Aucun prix négocié pour l’instant.',
   erreurCase: 'Économies illisibles pour l’instant.',
@@ -358,30 +349,6 @@ export function modeleDirigeant({ lignes = [], totaux = null, lettres = null } =
     raisonManque: manque > 0 ? `${manque} ${manque > 1 ? 'négociations sans montant' : 'négociation sans montant'} : pas assez de données pour le calculer` : null,
     bulles: bullesEconomies(negociees, { mois, totaux: { dernier, moyen }, lettres, avecLettres: true, avecDates: false }),
     lignes: negociees,
-  };
-}
-
-// ------------------------------------------------------------------ La fiche d'appel (à imprimer)
-/** « Imprimé le 03/12/2026 » (jour de Paris). */
-export const imprimeLe = (maintenant = new Date()) => { const j = jourParis(maintenant.toISOString()); return j ? `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}` : ''; };
-
-/**
- * Le modèle de la fiche d'appel : le modèle du fournisseur + son nom, son SIREN, les agences (téléphone inconnu : la base n'a aucun numéro d'agence, ligne dans .github/A-FAIRE.md),
- * la légende des AUTRES fournisseurs, « Déjà négocié chez ce fournisseur » et la phrase des deux calculs.
- * `fournisseur` : { nom, siren } ; `agences` : [{ nom_agence, ville, telephone? }] (agences actives).
- */
-export function modeleAppel({ fournisseur = {}, agences = [], maintenant = new Date(), ...reste } = {}) {
-  const m = modeleFournisseur(reste);
-  const agence = (a) => ({ libelle: [a.nom_agence, a.ville ? `(${a.ville})` : null].filter(Boolean).join(' ') || 'Agence', telephone: texte(a.telephone) ?? TEXTES.telephoneInconnu });
-  const dejaNegocie = m.nbNegociees === 0 ? null : {
-    lignes: m.negociees.map((x) => `${x.nom}, ${x.prixObtenu ?? '—'}${x.quand ? ` le ${x.quand}` : ''}${x.prixAvant ? ` (dernier prix ${x.prixAvant})` : ''}`),
-    economies: [m.economies.dernier ? `${m.economies.dernier}/an au dernier prix` : null, m.economies.moyen ? `${m.economies.moyen}/an ${libelleMoyenTexte(m.mois)}` : null].filter(Boolean).join(', '),
-  };
-  return {
-    ...m, nom: fournisseur.nom || 'Fournisseur sans nom', siren: fournisseur.siren || null, imprimeLe: imprimeLe(maintenant), agences: (agences ?? []).map(agence), dejaNegocie,
-    resume: m.nbANegocier === 0 ? null
-      : `${m.nbANegocier} ${m.nbANegocier > 1 ? 'articles' : 'article'} à négocier · surcoût sur un an ${m.surcout.dernier ? `${m.surcout.dernier} au dernier prix` : (m.surcout.raisonDernier ?? '—')} · ${m.surcout.moyen ? `${m.surcout.moyen} ${libelleMoyenTexte(m.mois)}` : (m.surcout.raisonMoyen ?? '—')}`,
-    phraseCalculs: `Surcoût sur un an : au dernier prix = (dernier prix ${MOINS} dernier prix du moins cher) × quantités ; ${libelleMoyenTexte(m.mois)} = (prix moyen ${MOINS} prix moyen du moins cher) × quantités. Quantités ramenées à un an. Les mêmes calculs que dans « Prix et hausses ».`,
   };
 }
 

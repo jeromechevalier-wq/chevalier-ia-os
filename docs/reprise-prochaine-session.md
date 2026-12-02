@@ -13,7 +13,7 @@
 | Négociation : la base (migration 048) | 896 | fusionnée |
 | Idée 33 : les écrans | 897 | fusionnée |
 | Négociation : écran Négociations, fenêtre de résultat, menu | 898 | fusionnée |
-| Négociation : fiche fournisseur, fiche d'appel, case Dirigeant | 899 | état à lire avec `gh pr view 899 --json state` (ouverte au moment d'écrire ces lignes) |
+| Négociation : fiche fournisseur, case Dirigeant (fiche d'appel retirée le 02/12/2026) | 899 | état à lire avec `gh pr view 899 --json state` (ouverte au moment d'écrire ces lignes) |
 | Négociation, partie 2 (bandeau rouge des Factures, « Contester ») | pas de PR | pas faite |
 | Courrier | pas de PR | pas cette nuit (jeudi 04/12) |
 
@@ -36,7 +36,7 @@ Procédure :
 
 ### Décisions prises seules cette nuit, à valider ou changer
 1. Le retour « à traiter » d'une hausse après la date de fin du prix obtenu est repoussé (écart avec Q23).
-2. Le téléphone des agences n'existe pas dans la base : la fiche d'appel dit « téléphone inconnu ».
+2. Le téléphone des agences n'existe pas dans la base (la fiche d'appel qui le montrait est retirée le 02/12/2026).
 3. Menu replié : « Négociations » est visible avec son nombre jaune, « Tous les articles » est caché à sa place.
 4. La phrase de fin d'une négociation donne le prix avant la négociation, pas le dernier prix (la vue 048 ne l'a pas).
 5. La colonne « Surcoût sur un an » des Fournisseurs compte tous les articles plus chers que le moins cher de leur groupe, en hausse ou non (à confirmer).
@@ -46,14 +46,14 @@ Procédure :
 9. Le journal du socle garde la note de négociation en entier (décision du 04/10 « on garde tout »).
 10. Une négociation refusée dont la décision est remplacée perd son surcoût (« décision remplacée »).
 11. Le cadre de négociation dans la fiche fournisseur commune n'a pas de dessin validé (fiche étroite).
-12. Le bouton « Préparer l'appel » n'apparaît que si le menu a le Tableau de bord des achats.
+12. (Retiré le 02/12/2026 : le bouton « Préparer l'appel » n'existe plus.)
 13. Le mot « sep. » reste l'abréviation de septembre sur l'axe des graphiques (le reste de l'application dit « sept. »).
 14. Les mots des Chantiers quand une donnée manque : « Budget non renseigné », « non calculable sans budget », « Pas disponible pour l'instant », « Date non renseignée », « Code non renseigné ».
 15. La sauvegarde du module Achats contient maintenant 7 tables (« Résultats des négociations » en plus) et le menu complet a 25 entrées.
 
 ### Autres points
 - Les « À essayer » restent dans le fichier todo de Jérôme, pas ici.
-- **Pas vérifié avec le vrai système** : le rendu des écrans sur les vraies données de l'espace pilote, l'écriture d'un résultat de négociation, l'impression papier de la fiche d'appel.
+- **Pas vérifié avec le vrai système** : le rendu des écrans sur les vraies données de l'espace pilote, l'écriture d'un résultat de négociation.
 - Pas de version téléphone (décision du 01/12) : les écrans n'ont pas été vérifiés sous zoom téléphone.
 
 ---
