@@ -3,7 +3,8 @@
 // Articles (achatsarticles/ecran-association.js). AUCUN CALCUL ici : les chiffres viennent de la base (migration 047, lue par calcul-surcout-donnees.js), les
 // mots, les raisons et les arrondis de calcul-surcout.js (une seule source, la même que l'assistant). Ce fichier ne fait que construire les éléments de la page.
 // Règle « on ne cache jamais une ligne » (01/12/2026) : une puce dont le montant manque reste, avec le texte de son cas (RAISONS_SURCOUT).
-import { h } from '../../os/ui.js';
+import { h, valeurManquante } from '../../os/ui.js';
+import { estUnManque, manqueDeRaison, BULLE_NON_LUE } from './donnee-manquante.js';
 import { feuilleCommune } from './fenetre-iban.js';
 import { TEXTE_SURCOUT_LECTURE, eurosCalcul, moisExacts, moisLibelle, lignesDetail, totauxDetail, fichierDetail } from './calcul-surcout.js';
 import { construireCsv } from './csv.js';
@@ -17,6 +18,7 @@ export { TEXTE_SURCOUT_LECTURE };
 export const TEXTE_ACHATS_ILLISIBLES = 'Les achats n’ont pas pu être lus.';
 export const TEXTE_EXPORTER_DETAIL = '⬇ Exporter le détail (Excel)';
 export const TEXTE_VOIR_CALCUL = 'Voir le calcul';
+export const TEXTE_TOTAL_NON_LU = 'pas disponible pour l’instant';
 
 /** « ≈ 2 000 € » (arrondi de la carte et de la bande) ou « 2 840 € » (euros exacts de la boîte jaune du groupe, Q12). */
 const texteMontant = (m, exact) => (exact ? eurosCalcul(m.exact) : `≈${NBSP}${eurosCalcul(m.arrondi)}`);
@@ -34,7 +36,10 @@ export function lignesDeuxMontants({ montants, mois = null, raisons = {}, info =
   const puce = (cle, libelle, extra) => {
     const m = montants?.[cle] ?? null;
     const r = raisons?.[cle] ?? null;
-    const valeur = m && !r ? h('strong', { class: 'cs-montant' }, texteMontant(m, exact)) : h('span', { class: 'cs-raison-courte', dataset: { raison: r?.code ?? '' } }, r?.texte ?? '—');
+    // Règle du 02/12/2026 : un montant qui MANQUE (C4, C5, non lu) s'écrit « – ⓘ », la raison dans la bulle ; une valeur connue (« 0 € (le moins cher) », « moins de 1 € ») reste écrite.
+    const libelleCase = `Surcoût ${libelle}`;
+    const valeur = m && !r ? h('strong', { class: 'cs-montant' }, texteMontant(m, exact))
+      : h('span', { class: 'cs-raison-courte', dataset: { raison: r?.code ?? '' } }, !r ? valeurManquante(BULLE_NON_LUE, libelleCase) : estUnManque(r) ? manqueDeRaison(r, libelleCase) : r.texte);
     return h('li', { class: 'cs-puce', dataset: { role: `puce-${cle}` } }, `${libelle} : `, valeur, m && !r && suites[cle] ? ` ${suites[cle]}` : '', extra);
   };
   return h('div', { class: 'cs-montants', dataset: { role: 'deux-montants' } },
@@ -46,6 +51,13 @@ export function lignesDeuxMontants({ montants, mois = null, raisons = {}, info =
 export function lectureDeuxMontants() {
   feuilleCommune();
   return h('p', { class: 'cs-montants', role: 'status', dataset: { role: 'deux-montants-lecture' } }, TEXTE_SURCOUT_LECTURE);
+}
+
+/** Le surcoût n'a pas pu être lu du tout : la boîte garde sa place et dit « Surcoût sur un an : – ⓘ » (`bulle` : pourquoi). */
+export const TEXTE_SURCOUT_SANS_VALEUR = 'Surcoût sur un an : ';
+export function surcoutNonLu(bulle) {
+  feuilleCommune();
+  return h('p', { class: 'cs-montants', dataset: { role: 'surcout-non-lu' } }, TEXTE_SURCOUT_SANS_VALEUR, valeurManquante(bulle, 'Surcoût sur un an'));
 }
 
 /** Le ⓘ rond, fixe (sans clignotement, Q3), accessible au clavier : un <details> dont le <summary> est le rond ; `contenu` : la bulle (diapo 2). */
@@ -108,7 +120,8 @@ export function detailAchats({ resume, titre, charger, calculs, lettres = new Ma
 function tableauDetail({ titre, lignes, calculs, lettres, articles, groupe, libelle, jour }) {
   const ls = lignesDetail(lignes, lettres);
   const t = totauxDetail(lignes, calculs);
-  const cellTotal = (x) => (x.totalPeriode !== null ? eurosCalcul(x.totalPeriode) : x.raison ? x.raison.texte : '—');
+  // Dans la bulle du calcul (cas 8 tranché par Jérôme) : pas de ⓘ dans une bulle ; un total absent écrit sa raison en toutes lettres, jamais un tiret seul.
+  const cellTotal = (x) => (x.totalPeriode !== null ? eurosCalcul(x.totalPeriode) : x.raison ? x.raison.texte : TEXTE_TOTAL_NON_LU);
   const mois = t.mois !== null ? `${moisExacts(t.mois)} mois` : '';
   const exporter = () => {
     const f = fichierDetail(lignes, calculs, lettres, { libelle, jour, articles });

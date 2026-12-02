@@ -153,10 +153,44 @@ describe('S33-B5b. détails de présentation (relecture Fable)', () => {
   test('la phrase grise ne dit plus « au prix d’aujourd’hui »', () => {
     assert.doesNotMatch(PHRASE_ESTIMATION, /aujourd/i);
   });
-  test('dans le fichier du détail, aucune cellule de montant n’est vide : un montant absent dit pourquoi (ou « — »)', () => {
+  // N3-B (cas 3 tranché par Jérôme le 02/12/2026, il remplace « la cellule dit pourquoi ») : jamais de texte dans une colonne de chiffres ; la raison va dans « Remarque ».
+  test('B3-export dans le fichier du détail, un montant qui MANQUE laisse sa colonne de chiffres VIDE, un zéro connu y écrit 0, et la dernière colonne, « Remarque », dit pourquoi en toutes lettres', async () => {
     const e = etapesSurcoutFournisseur(ligne(), MOIS, [calcul({ ecart_unitaire: null, surcout_periode: null, surcout_an: null })], { noms: new Map([[AB, 'A'], [AV, 'B']]), articles: new Map([[AB, 'Bloc béton 20'], [AV, 'Bloc béton 20 cm']]) });
     const f = fichierDetailFournisseur({ fournisseur: 'Fournisseur Bleu', e, lettres: new Map([[AB, 'A'], [AV, 'B']]), calculs: [calcul({ ecart_unitaire: null, surcout_periode: null, surcout_an: null })], jour: '2026-12-01' });
-    for (const l of f.lignes) for (const i of [6, 8]) assert.notEqual(l[i], '', `colonne ${f.entetes[i]} vide sur « ${l[0]} »`);
+    assert.equal(f.entetes.at(-1), 'Remarque');
+    const REMARQUE = f.entetes.length - 1;
+    let vides = 0;
+    for (const l of f.lignes) {
+      assert.equal(l.length, f.entetes.length);
+      for (const [i, mot] of [[6, 'Au dernier prix : '], [8, 'Au prix moyen : ']]) {
+        assert.ok(typeof l[i] !== 'string' || l[i] === '', `colonne ${f.entetes[i]} : du texte (« ${l[i]} ») sur « ${l[0]} »`);
+        if (l[i] === '') { vides += 1; assert.ok(l[REMARQUE].includes(mot), `« ${l[0]} » : la remarque ne dit pas pourquoi ${f.entetes[i]} est vide (« ${l[REMARQUE]} »)`); }
+        else if (l[i] !== 0) assert.ok(!l[REMARQUE].includes(mot), `« ${l[0]} » : remarque sur une colonne remplie`);
+      }
+      assert.doesNotMatch(String(l[REMARQUE]), /[—–]/);
+    }
+    // Une valeur qui MANQUE vraiment (quantités manquantes) : colonne vide, la raison dans « Remarque ».
+    const C4 = 'pas assez de données pour le calculer (quantités manquantes)';
+    const manquant = fichierDetailFournisseur({ fournisseur: 'Fournisseur Bleu', e: { ...e, parArticle: e.parArticle.map((x) => ({ ...x, dernier: null, raisonDernier: C4 })) }, lettres: new Map([[AB, 'A'], [AV, 'B']]), calculs: [calcul()], jour: '2026-12-01' });
+    const surUnAn = manquant.lignes.filter((l) => l[0] === 'Sur un an');
+    assert.ok(surUnAn.length > 0);
+    for (const l of surUnAn) { vides += 1; assert.equal(l[6], ''); assert.ok(l[REMARQUE].includes(`Au dernier prix : ${C4}`), l[REMARQUE]); }
+    assert.ok(vides > 0, 'le cas d’essai doit avoir au moins un montant absent');
+    // Relecture de la PR 910 : une valeur CONNUE « 0 € (le moins cher) » écrit 0 dans la colonne de chiffres (la remarque garde ses mots) ; vide seulement si la valeur manque.
+    const zeros = f.lignes.filter((l) => /0 € \(/.test(String(l[REMARQUE])));
+    assert.ok(zeros.length > 0, 'le cas d’essai doit avoir au moins un « 0 € (…) »');
+    for (const l of zeros) {
+      for (const [i, mot] of [[6, 'Au dernier prix : '], [8, 'Au prix moyen : ']]) {
+        const morceau = String(l[REMARQUE]).split(' ; ').find((m) => m.startsWith(mot)) ?? '';
+        if (/^0 € \(/.test(morceau.slice(mot.length))) assert.equal(l[i], 0, `« ${l[0]} » : ${f.entetes[i]} doit valoir 0 (${morceau})`);
+      }
+    }
+    const { construireCsv } = await import('../js/modules/achatscommun/csv.js');
+    assert.match(construireCsv(f.entetes, zeros), /;0,00;/); // le fichier écrit bien « 0,00 », pas une cellule vide
+    // Un fichier sans montant absent : la colonne « Remarque » est vide partout.
+    const plein = etapesSurcoutFournisseur(ligne(), MOIS, [calcul()], { noms: new Map([[AB, 'A'], [AV, 'B']]), articles: new Map([[AB, 'Bloc béton 20'], [AV, 'Bloc béton 20 cm']]) });
+    const fp = fichierDetailFournisseur({ fournisseur: 'Fournisseur Bleu', e: plein, lettres: new Map([[AB, 'A'], [AV, 'B']]), calculs: [calcul()], jour: '2026-12-01' });
+    assert.deepEqual([...new Set(fp.lignes.map((l) => l.at(-1)))], ['']);
   });
 });
 

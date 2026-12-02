@@ -423,7 +423,19 @@ test('A87-1 Prix et hausses : la lecture des rapprochements échoue : les trois 
   for (const id of ['a_rapprocher', 'suggere', 'valide']) {
     await expect(pastille(page, id)).toHaveAttribute('aria-disabled', 'true');
     await expect(pastille(page, id)).toHaveAttribute('title', /État des rapprochements indisponible/);
+    await expect(pastille(page, id).locator('.filtre-rapide-nombre')).toHaveText('–'); // P5 : le nombre manque, « – » dans le bouton (pas de ⓘ dans un bouton)
+    await expect(pastille(page, id).locator('button')).toHaveCount(0);
   }
+  // P5, cas 7 tranché par Jérôme : UN seul ⓘ, posé juste après les trois boutons ; sa bulle dit pourquoi les nombres manquent.
+  const zone = panneau(page, 'prix').locator('[data-role="pastilles-prix"]');
+  await expect(zone.locator('[data-role="info-etats"]')).toHaveCount(1);
+  await expect(zone.locator('[data-role="info-etats"] button[data-role="info"]')).toHaveCount(1); // (« Poids € », grisé lui aussi dans ce test, garde son propre ⓘ, plus loin)
+  expect(await zone.evaluate((z) => [...z.children].map((e) => e.dataset.filtre ?? e.dataset.role ?? '').slice(0, 4))).toEqual(['a_rapprocher', 'suggere', 'valide', 'info-etats']);
+  await zone.locator('[data-role="info-etats"] button[data-role="info"]').click();
+  await expect(zone.locator('[data-role="info-etats"] [role="tooltip"]')).toBeVisible();
+  await expect(zone.locator('[data-role="info-etats"] [role="tooltip"]')).toHaveText('État des rapprochements indisponible pour l’instant : clique sur « Actualiser ».');
+  await capturer(page, info, 'P5-un-seul-info-apres-les-trois-boutons');
+  await page.keyboard.press('Escape');
   await pastille(page, 'valide').click({ force: true });
   await expect(lignes).toHaveCount(4); // sans effet
   await expect(panneau(page, 'prix').locator('[data-action="ouvrir-poids"]')).toHaveAttribute('aria-disabled', 'true');
@@ -439,7 +451,19 @@ test('A87-2 Prix et hausses : plus de case « Cacher peu de données » : un bad
   await allerPrixTout(page);
   await expect(panneau(page, 'prix').locator('[data-role="cacher-peu"]')).toHaveCount(0);
   await expect(panneau(page, 'prix').getByText('Cacher « peu de données »')).toHaveCount(0);
-  await expect(panneau(page, 'prix').locator('tr[data-groupe="art:art-vis"] [data-role="badge-peu"]')).toHaveText('Peu de données');
+  // P4, cas 6 tranché par Jérôme : le badge reste ÉCRIT (pas de « – ») ; un clic sur le badge ouvre sa bulle, sans ouvrir le détail de la ligne.
+  const badge = panneau(page, 'prix').locator('tr[data-groupe="art:art-vis"] [data-role="badge-peu"]');
+  await expect(badge).toHaveText('Peu de données', { useInnerText: true });
+  await expect(badge.locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await expect(badge).toHaveAttribute('title', 'Moins de 3 achats par article sur la sélection : la variation est peu fiable.'); // le survol des mots montre encore l'explication
+  await expect(badge.locator('[role="tooltip"]')).toBeHidden();
+  await badge.click({ position: { x: 12, y: 8 } }); // sur le mot, pas sur le ⓘ
+  await expect(badge.locator('[role="tooltip"]')).toBeVisible();
+  await expect(badge.locator('[role="tooltip"]')).toHaveText('Moins de 3 achats par article sur la sélection : la variation est peu fiable.');
+  await expect(panneau(page, 'prix').locator('[data-role="detail-groupe"]')).toHaveCount(0); // la ligne ne s'est pas ouverte
+  await capturer(page, info, 'P4-badge-peu-de-donnees-bulle');
+  await page.keyboard.press('Escape');
+  await page.mouse.click(5, 5);
   await expect(panneau(page, 'prix').locator('tr[data-groupe="art:art-treillis"] [data-role="badge-peu"]')).toHaveCount(1);
   await expect(panneau(page, 'prix').locator('tr[data-groupe="ref:ref-rond"] [data-role="badge-peu"]')).toHaveCount(0); // 3 achats chez Aciers
   await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(4); // la ligne reste
@@ -463,14 +487,50 @@ test('A87-3 Prix et hausses : colonnes Moins cher / Plus cher / Écart sur le de
   // Un article sans groupe : son dernier prix dans « Moins cher », rien à comparer ailleurs.
   const vis = panneau(page, 'prix').locator('tr[data-groupe="art:art-vis"]');
   await expect(vis.locator('[data-role="moins-cher"]')).toContainText('8,00');
-  await expect(vis.locator('[data-role="plus-cher"]')).toHaveText('—');
-  await expect(vis.locator('[data-role="ecart"]')).toHaveText('—');
+  // P1, P2 (règle du 02/12/2026) : « – » suivi du ⓘ, la bulle dit la raison (avant : « — » muet, la raison au survol seulement).
+  await attendreManque(vis.locator('[data-role="plus-cher"]'), 'Un seul prix : rien à comparer.');
+  await attendreManque(vis.locator('[data-role="ecart"]'), 'Un seul prix : rien à comparer.');
+  expect(await panneau(page, 'prix').locator('[data-role="articles"] tbody').evaluate((t) => /[—]/.test(t.innerText))).toBe(false); // plus aucun « — » dans le tableau
+  // Le ⓘ d'une case ouvre sa bulle, jamais le détail de la ligne.
+  await vis.locator('[data-role="ecart"] button[data-role="info"]').click();
+  await expect(vis.locator('[data-role="ecart"] [role="tooltip"]')).toBeVisible();
+  await expect(panneau(page, 'prix').locator('[data-role="detail-groupe"]')).toHaveCount(0);
+  await capturer(page, info, 'P1-P2-moins-cher-plus-cher-ecart-tiret-info');
+  await page.keyboard.press('Escape');
   await panneau(page, 'prix').locator('[data-role="articles"] thead th', { hasText: 'Écart' }).locator('button').click();
   await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr').first()).toHaveAttribute('data-groupe', 'ref:ref-rond');
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'A87-3-colonnes-moins-plus-cher-ecart');
   await rond.click(); // la courbe du groupe s'ouvre toujours au clic
   await expect(panneau(page, 'prix').locator('[data-role="detail-groupe"]')).toBeVisible();
+});
+
+test('P-tri cas 11 : dans Prix et hausses, une case « – ⓘ » reste en bas dans les deux sens du tri (Plus cher, Écart, Var.) ; la recherche ne lit pas le texte des bulles', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page);
+  await allerPrixTout(page);
+  const tableau = panneau(page, 'prix').locator('[data-role="articles"]');
+  const colonnes = [['Plus cher', 'td[data-role="plus-cher"]'], ['Écart', 'td[data-role="ecart"]'], ['Var.', 'td[data-libelle="Var."]']];
+  for (const [titre, cellule] of colonnes) {
+    const sens = [];
+    for (let clic = 0; clic < 2; clic += 1) {
+      await tableau.locator('thead th', { hasText: titre }).locator('button').click();
+      await expect(tableau.locator('thead th', { hasText: titre })).not.toHaveAttribute('aria-sort', sens[0] ?? 'none');
+      sens.push(await tableau.locator('thead th', { hasText: titre }).getAttribute('aria-sort'));
+      const manques = await tableau.locator('tbody tr').evaluateAll((trs, c) => trs.map((tr) => Boolean(tr.querySelector(`${c} [data-role="donnee-manquante"]`))), cellule);
+      expect(manques.length).toBe(4);
+      expect(manques.includes(true), titre).toBe(true);
+      expect(manques.slice(manques.indexOf(true)).every(Boolean), `${titre} ${sens.at(-1)} : ${manques}`).toBe(true);
+    }
+    expect([...sens].sort()).toEqual(['ascending', 'descending']);
+  }
+  const recherche = panneau(page, 'prix').locator('[data-role="recherche"]');
+  for (const mots of ['rien à comparer', 'non calculable', 'peu fiable']) {
+    await recherche.fill(mots);
+    await expect(panneau(page, 'prix').locator('[data-role="tuile-vide"]')).toHaveText('Aucun article avec ces filtres.');
+  }
+  await recherche.fill('vis inox');
+  await expect(tableau.locator('tbody tr')).toHaveCount(1);
 });
 
 test('A87-4 Prix et hausses : « Poids € » en erreur : grisé avec sa raison et « Réessayer » ; après « Réessayer », il part sur A', async ({ page }, info) => {
@@ -861,7 +921,17 @@ test('H-5 Prix et hausses : un refus de la porte s\'affiche et rend les boutons 
 // L'espace est réglé sur 24 mois ; le rond (A, Aciers) est en hausse et plus cher que le rond du Négoce (B) ; le Négoce, le moins cher, n'a pas de phrase.
 const dateFr = (d) => { const [a, m, j] = d.split('-'); return `${j}/${m}/${a}`; };
 /** Texte d'un élément, espaces (insécables comprises) ramenées à une seule. */
-const texteDe = async (loc) => (await loc.textContent()).replace(/[\s\u00a0\u202f]+/g, ' ').trim();
+const texteDe = async (loc) => (await loc.evaluate((x) => { const c = x.cloneNode(true); c.querySelectorAll('.bulle-info').forEach((e) => e.remove()); return c.textContent; })).replace(/[\s\u00a0\u202f]+/g, ' ').trim();
+// N3-B (règle de Jérôme du 02/12/2026) : une case sans valeur montre « – » suivi du ⓘ commun ; la bulle dit pourquoi (jamais de phrase ni de tiret seul dans la case).
+/** La zone contient `nombre` « – ⓘ » ; chacun montre « – » (seul texte visible) et sa bulle dit `bulle`. */
+async function attendreManque(zone, bulle, nombre = 1) {
+  const manques = zone.locator('[data-role="donnee-manquante"]');
+  await expect(manques).toHaveCount(nombre);
+  for (let i = 0; i < nombre; i += 1) {
+    await expect(manques.nth(i)).toHaveText('–', { useInnerText: true });
+    await expect(manques.nth(i).locator('button[data-role="info"] [role="tooltip"]')).toHaveText(bulle);
+  }
+}
 const C8 = () => ({
   periode: 24,
   cartes: [
@@ -942,19 +1012,44 @@ test('C8-5 la phrase du surcoût sous la carte en hausse : écart, deux prix (da
   // C12 (PR 2) : la 1re phrase inchangée, puis les deux montants en puces ; sans la vue 047 (cas C5), le montant d'aujourd'hui et « pas disponible pour l'instant ».
   expect(await texteDe(phrase.locator('.ta-surcout-phrase'))).toBe(`Aujourd’hui 5 % plus cher que B (3,72 € contre 3,53 € le ${dateFr(jour(-45))}).`);
   expect(await texteDe(phrase.locator('[data-role="puce-dernier"]'))).toBe('au dernier prix : ≈ 85 €');
-  expect(await texteDe(phrase.locator('[data-role="puce-moyen"]'))).toBe('au prix moyen : pas disponible pour l’instant');
+  expect(await texteDe(phrase.locator('[data-role="puce-moyen"]'))).toBe('au prix moyen : –'); // B3 : « – ⓘ », la raison (C5) dans la bulle
+  await attendreManque(phrase.locator('[data-role="puce-moyen"]'), 'Pas disponible pour l’instant : le calcul au prix moyen n’a pas pu être lu.');
   await expect(carteDe(page, 'art-rond-negoce').locator('[data-role="surcout"]')).toHaveCount(0);
   await carteDe(page, 'art-rond').scrollIntoViewIfNeeded();
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'C8-5-surcout');
 });
 
-test('C8-5 cas d\'erreur : v_hausses_cartes en panne : pas de phrase, les cartes gardent le calcul de l\'écran', async ({ page }) => {
+// P6 (règle du 02/12/2026) : avant, toute la boîte du surcoût disparaissait ; maintenant elle reste et dit « Surcoût sur un an : – ⓘ ».
+test('C8-5 cas d\'erreur P6 : v_hausses_cartes en panne : la boîte du surcoût de l\'article en hausse reste, « Surcoût sur un an : – ⓘ » ; les cartes gardent le calcul de l\'écran', async ({ page }, info) => {
   await poserBase(page, { c8: C8(), panneCartes: true });
   await ouvrir(page);
   await ouvrirRond(page);
-  await expect(carteDe(page, 'art-rond').locator('[data-role="surcout"]')).toHaveCount(0);
+  const boite = carteDe(page, 'art-rond').locator('[data-role="surcout"]');
+  await expect(boite).toHaveCount(1);
+  await expect(boite).toHaveAttribute('data-etat', 'non-lu');
+  expect(await texteDe(boite)).toBe('Surcoût sur un an : –');
+  await attendreManque(boite, 'Pas disponible pour l’instant : le calcul n’a pas pu être lu.');
+  await expect(boite.locator('.ta-surcout-phrase')).toHaveCount(0); // pas de phrase inventée sans les chiffres
+  await expect(carteDe(page, 'art-rond-negoce').locator('[data-role="surcout"]')).toHaveCount(0); // pas en hausse : pas de boîte, comme avant
   await expect(carteDe(page, 'art-rond').locator('[data-role="achats"]')).toHaveText('3 achats');
+  await boite.locator('button[data-role="info"]').hover();
+  await carteDe(page, 'art-rond').scrollIntoViewIfNeeded();
+  await capturer(page, info, 'P6-surcout-non-lu');
+});
+
+test('C8-5 cas d\'erreur P6b : v_hausses_cartes en panne mais la vue de calcul a répondu : la boîte montre les DEUX montants (pas « – ⓘ »), sans la première phrase', async ({ page }, info) => {
+  await poserBase(page, { ...modesBloc({ lignes: CALCULS_BLOC(), detail: DETAIL_BLOC() }), panneCartes: true });
+  await ouvrir(page);
+  await ouvrirBloc(page);
+  const boite = boiteBleu(page);
+  await expect(boite).not.toHaveAttribute('data-etat', 'non-lu');
+  await expect(boite.locator('[data-role="surcout-non-lu"]')).toHaveCount(0);
+  await expect(boite.locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  expect(await textes(boite.locator('.cs-puce'))).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen sur 9 mois : ≈ 1 200 €']);
+  await expect(boite.locator('.ta-surcout-phrase')).toHaveCount(0); // la phrase « Aujourd’hui N % plus cher que… » a besoin des cartes : pas inventée
+  await expect(boite.locator('summary.cs-info')).toHaveCount(1); // le ⓘ « Voir le calcul » est là
+  await capturerZone(page, info, carteDe(page, BLOC.bleu), 'P6b-cartes-en-panne-calcul-lu');
 });
 
 test('C8-4 « À traiter 1 » juste après « Hausses seulement » : un clic ne garde que les hausses à traiter ; base en 043 : pas de pastille', async ({ page }, info) => {
@@ -1142,7 +1237,7 @@ async function ouvrirBloc(page, { attendreCalcul = true } = {}) {
 }
 const boiteBleu = (page) => carteDe(page, BLOC.bleu).locator('[data-role="surcout"]');
 /** Textes des éléments, sans le ⓘ ni la bulle qu'il ouvre, espaces ramenées à une seule. */
-const textes = (loc) => loc.evaluateAll((l) => l.map((x) => { const c = x.cloneNode(true); c.querySelectorAll('.cs-bulle, .cs-info').forEach((e) => e.remove()); return c.textContent.replace(/[\s  ]+/g, ' ').trim(); }));
+const textes = (loc) => loc.evaluateAll((l) => l.map((x) => { const c = x.cloneNode(true); c.querySelectorAll('.cs-bulle, .cs-info, .bulle-info').forEach((e) => e.remove()); return c.textContent.replace(/[\s  ]+/g, ' ').trim(); }));
 const ouvrirBulle = async (page) => { await boiteBleu(page).locator('summary.cs-info').click(); await expect(boiteBleu(page).locator('[data-role="bulle-calcul"]')).toBeVisible(); };
 const CAPTURES_C12 = fileURLToPath(new URL('./captures/tableauachats/', import.meta.url));
 async function capturerZone(page, info, loc, nom) {
@@ -1344,21 +1439,27 @@ test('CS-25-C4 prix moyen impossible (quantités manquantes) : la puce reste ave
     detail: DETAIL_BLOC().map((l) => ({ ...l, ecart_unitaire_moyen: null, surcout_ligne_moyen: null })) }));
   await ouvrir(page);
   await ouvrirBloc(page);
-  expect(await puces(page)).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen sur 9 mois : pas assez de données pour le calculer (quantités manquantes)']);
+  expect(await puces(page)).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen sur 9 mois : –']); // B3 : « – ⓘ » dans la puce
+  await attendreManque(boiteBleu(page).locator('[data-role="puce-moyen"] .cs-raison-courte'), 'Les quantités achetées manquent : le prix moyen ne peut pas être calculé.');
+  await expect(boiteBleu(page).locator('[data-role="puce-moyen"] summary.cs-info')).toHaveCount(1); // le ⓘ « Voir le calcul » reste (la bulle du calcul garde ses étapes et le détail)
   await ouvrirBulle(page);
   await boiteBleu(page).locator('[data-role="voir-achats"] > summary').click();
   const detail = boiteBleu(page).locator('[data-role="detail-calcul"]');
   await expect(detail.locator('[data-role="detail-table"] tbody tr')).toHaveCount(3);
   expect(await textes(detail.locator('[data-role="surcout-ligne-moyen"]'))).toEqual(['—', '—', '—']);
+  // Cas 8 tranché par Jérôme : DANS la bulle du calcul, pas de ⓘ ; la raison reste écrite en toutes lettres.
   expect(await texteDe(detail.locator('[data-role="total-moyen"]'))).toBe('pas assez de données pour le calculer (quantités manquantes)');
+  await expect(boiteBleu(page).locator('[data-role="bulle-calcul"] [data-role="donnee-manquante"]')).toHaveCount(0);
   await capturerZone(page, info, carteDe(page, BLOC.bleu), 'CS-25-C4');
 });
 for (const [cas, calcul] of [['pas installée (base sans 047)', null], ['en panne', { panne: true }]]) {
-  test(`CS-25-C5 la vue de calcul ${cas} : le montant d’aujourd’hui, « au prix moyen : pas disponible pour l’instant », pas de ⓘ`, async ({ page }) => {
+  test(`CS-25-C5 la vue de calcul ${cas} : le montant d’aujourd’hui, « au prix moyen : – ⓘ » (bulle : le calcul n’a pas pu être lu, sans jargon), pas de ⓘ « Voir le calcul »`, async ({ page }) => {
     await poserBase(page, modesBloc(calcul));
     await ouvrir(page);
     await ouvrirBloc(page);
-    expect(await puces(page)).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen : pas disponible pour l’instant']);
+    expect(await puces(page)).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen : –']);
+    await attendreManque(boiteBleu(page).locator('[data-role="puce-moyen"]'), 'Pas disponible pour l’instant : le calcul au prix moyen n’a pas pu être lu.');
+    expect(await boiteBleu(page).evaluate((b) => b.textContent)).not.toMatch(/install|base/i); // ni faux en cas de panne, ni jargon
     await expect(boiteBleu(page).locator('.cs-info')).toHaveCount(0);
   });
 }
@@ -1412,7 +1513,8 @@ test('Q65-1 cas d’erreur : la vue 047 lente puis en panne : « … » pendant 
   await expect(boite.locator('[data-role="deux-montants-lecture"]')).toHaveText('Surcoût sur un an : …');
   await page.evaluate(() => window.__libererCalcul());
   await expect(boite.locator('[data-role="puce-moyen"]')).toBeVisible();
-  expect(await textes(boite.locator('.cs-puce'))).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen : pas disponible pour l’instant']);
+  expect(await textes(boite.locator('.cs-puce'))).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen : –']);
+  await attendreManque(boite.locator('[data-role="puce-moyen"]'), 'Pas disponible pour l’instant : le calcul au prix moyen n’a pas pu être lu.');
   await expect(boite.locator('summary.cs-info')).toHaveCount(0);
   await capturerZone(page, info, carteDe(page, BLOC.bleu), 'Q65-1c-panne-apres-attente');
 });

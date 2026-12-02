@@ -311,7 +311,7 @@ export function ouvrirAssociation({ depart, reference, occupees, nbArticlesDe, r
       const serie = c.series?.find((x) => x.id === id) ?? null;
       const cartes = prix === null ? null : { depense: net?.depense ?? null, ...(chiffresCourbe(serie, fenetrePeriode()) ?? SANS_COURBE) };
       // Pendant la lecture : « … » ; lus (ou illisibles) mais sans achat sur la période : « — » (le dernier prix de secours dans « Dernier »).
-      if (lirePrix) l.chiffres.replaceChildren(chiffresArticle(cartes, { dernierDeSecours: secours }));
+      if (lirePrix) l.chiffres.replaceChildren(chiffresArticle(cartes, { dernierDeSecours: secours, nonLu: prix === 'erreur' }));
       // Fable 8 : le champ du coefficient n'est retiré et remis que s'il doit changer (le remettre à chaque redessin lui faisait perdre le focus).
       if ((l.blocCoef.firstChild === l.etiquetteCoef) === fait) l.blocCoef.replaceChildren(...[fait ? null : l.etiquetteCoef].filter(Boolean));
       l.blocCoef.hidden = fait;

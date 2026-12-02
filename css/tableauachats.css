@@ -134,6 +134,11 @@
 .page-tableauachats .ta-prix-bloc { display: inline-flex; flex-direction: column; align-items: flex-end; min-width: 0; }
 .page-tableauachats .ta-prix-fournisseur { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-tableauachats .ta-badge-peu { margin-top: var(--esp-2); }
+/* N3-B (02/12/2026) : un badge qui qualifie une valeur (« Peu de données ») reste écrit, suivi du ⓘ commun en petit ; le clic sur le badge ouvre la bulle. */
+.page-tableauachats .badge-avec-bulle { display: inline-flex; align-items: center; gap: var(--esp-1); cursor: help; }
+.page-tableauachats .badge-avec-bulle .bouton-info { width: 16px; height: 16px; }
+/* Un seul ⓘ après les trois filtres d'état quand leurs nombres manquent (pas de bouton dans un bouton). */
+.page-tableauachats .ta-prix-info-etats { display: inline-flex; align-items: center; }
 
 /* rangée de filtres (boutons déroulants, menu avec recherche et cases à cocher ou raccourcis de dates) */
 .page-tableauachats .ta-fb-barre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); position: relative; }

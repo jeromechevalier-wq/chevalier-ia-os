@@ -5,7 +5,10 @@
 // AUCUN calcul ici : les chiffres viennent de la base (migration 049, lue par surcout-fournisseurs-donnees.js), les mots et les raisons de surcout-fournisseurs.js (la source
 // commune, la même que l'assistant), les morceaux purs (option du graphique, tableau des totaux, lettres, fichier) de surcout-fournisseurs-detail.js.
 // Règle « on ne cache jamais une ligne » (01/12/2026) : un montant absent garde sa place et dit pourquoi (F1 à F5) ; pendant la lecture : « … ».
-import { h } from '../../os/ui.js';
+// Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un montant qui MANQUE (F2 pas de comparaison, F3 aucun achat, F4 pas disponible) s'écrit « – ⓘ », sa raison dans la bulle ;
+// une valeur connue (F1 « 0 € (le moins cher) », F5 « moins de 1 € ») reste écrite dans la case.
+import { h, valeurManquante } from '../../os/ui.js';
+import { estUnManque, manqueDeRaison, BULLE_NON_LUE } from './donnee-manquante.js';
 import { feuilleCommune } from './fenetre-iban.js';
 import { graphique } from './graphique.js';
 import { eurosCalcul } from './calcul-surcout.js';
@@ -22,6 +25,9 @@ import {
 const NBSP = ' ';
 const environ = (n) => `≈${NBSP}${eurosCalcul(n)}`;
 
+/** Une raison dans une case : une valeur connue reste écrite ; un manque (ou une case sans raison) devient « – ⓘ ». */
+const raisonOuManque = (raison, libelle) => (!raison ? valeurManquante(BULLE_NON_LUE, libelle) : estUnManque(raison) ? manqueDeRaison(raison, libelle) : raison.texte);
+
 // ------------------------------------------------------------------ La cellule de la liste
 /**
  * Le contenu de la cellule « Surcoût sur un an » d'un fournisseur. `lecture` : la vue lente n'a pas encore répondu (« … ») ; `vueLue` faux : la lecture a échoué (F4) ;
@@ -35,11 +41,11 @@ export function celluleSurcout({ lecture = false, ligne = null, vueLue = true, p
   const m = vueLue ? montantsFournisseur(f) : null;
   const r = raisonsFournisseur(f, { vueLue, periodeMois });
   if (r.dernier && r.moyen && r.dernier.code === r.moyen.code) {
-    return [h('span', { class: 'sf-raison', dataset: { role: 'surcout-raison', raison: r.dernier.code } }, r.dernier.texte)];
+    return [h('span', { class: 'sf-raison', dataset: { role: 'surcout-raison', raison: r.dernier.code } }, raisonOuManque(r.dernier, 'Surcoût sur un an'))];
   }
   const ligneMontant = (cle, titre, montant, raison) => h('span', {
     class: `sf-${cle}${raison ? ' sf-raison' : ''}`, title: titre, dataset: { role: `surcout-${cle}`, raison: raison?.code ?? '' },
-  }, montant && !raison ? environ(montant.arrondi) : raison?.texte ?? '—');
+  }, montant && !raison ? environ(montant.arrondi) : raisonOuManque(raison, `Surcoût ${titre}`));
   return [
     ligneMontant('dernier', LEGENDE_DERNIER, m?.dernier ?? null, r.dernier),
     ligneMontant('moyen', libelleMoyen(m?.moyen?.mois ?? null, null), m?.moyen ?? null, r.moyen),
@@ -115,16 +121,16 @@ function infoBloc({ ligne, lignesMois, lireDetail, nomFournisseur, jour }) {
 
 const caseLegende = (cle, texte) => h('span', { class: 'sf-legende-barre', dataset: { role: `legende-${cle}` } }, h('span', { class: `sf-carre sf-carre-${cle}`, 'aria-hidden': 'true' }), texte);
 
-/** Le petit tableau des totaux : « Sur 9 mois » et « Sur un an », une ligne par montant ; un montant absent garde sa ligne avec sa raison. */
+/** Le petit tableau des totaux : « Sur 9 mois » et « Sur un an », une ligne par montant ; un montant absent garde sa ligne : « – ⓘ » (la bulle dit sa raison), ou sa valeur connue (« 0 € (le moins cher) »). */
 function tableauTotaux(t) {
   return h('table', { class: 'sf-totaux', dataset: { role: 'totaux-fournisseur' } },
     h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Montant')), h('th', { scope: 'col', class: 'sf-droite' }, t.entete), h('th', { scope: 'col', class: 'sf-droite' }, 'Sur un an'))),
     h('tbody', {}, t.lignes.map((l) => h('tr', { dataset: { role: `totaux-${l.cle}`, raison: l.raison?.code ?? '' } },
       h('th', { scope: 'row' }, l.libelle),
       l.an !== null && !l.raison
-        ? [h('td', { class: 'sf-droite', dataset: { role: 'total-periode-valeur' } }, l.periode !== null ? eurosCalcul(l.periode) : '—'),
+        ? [h('td', { class: 'sf-droite', dataset: { role: 'total-periode-valeur' } }, l.periode !== null ? eurosCalcul(l.periode) : valeurManquante(BULLE_NON_LUE, `${l.libelle}, ${t.entete.toLowerCase()}`)),
           h('td', { class: `sf-droite sf-an sf-an-${l.cle}`, dataset: { role: 'total-an-valeur' } }, environ(l.arrondi))]
-        : h('td', { colSpan: 2, class: 'sf-droite sf-raison', dataset: { role: 'total-raison' } }, l.raison?.texte ?? '—')))));
+        : h('td', { colSpan: 2, class: 'sf-droite sf-raison', dataset: { role: 'total-raison' } }, raisonOuManque(l.raison, l.libelle))))));
 }
 
 /**

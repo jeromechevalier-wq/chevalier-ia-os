@@ -2,7 +2,7 @@
 // lettre, chiffres), les mêmes dans la fenêtre « Groupe » des Articles et dans Statistiques > Prix et hausses. Aucune lecture ni écriture ici : les lignes d'achat sont données.
 // Règles (courbe-prix.js) : une courbe par ARTICLE fournisseur, lettre A, B, C… dans l'ordre de la liste (dépense décroissante), 100 % = le moins cher des premiers prix
 // des articles cochés sur la période de l'espace (12 ou 24 mois, plan C8) ; décocher un article retire sa courbe et recalcule le 100 tout de suite.
-import { h, remplir, iconeInfo } from '../../os/ui.js';
+import { h, remplir, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { graphique } from './graphique.js';
 import { formater } from './formats-prix.js';
 import { courbeGroupeOption, enBase100, fenetrePeriode } from './courbe-prix.js';
@@ -46,15 +46,26 @@ export const ligneReference = (reference, designation) => h('span', { class: 'cg
 
 /** Même seuil que « Prix et hausses » (tableauachats/prix.js, SEUIL_VARIATION) : sous 0,05 %, « = 0 % ». */
 const variationNulle = (pct) => Math.abs(pct) < 0.05;
-const texteVariation = (pct) => (pct === null || pct === undefined ? '—' : variationNulle(pct) ? '= 0 %' : `${pct > 0 ? '+' : '−'}${formater(Math.abs(pct), 'pourcent1')}`);
+const texteVariation = (pct) => (variationNulle(pct) ? '= 0 %' : `${pct > 0 ? '+' : '−'}${formater(Math.abs(pct), 'pourcent1')}`);
+/** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : le texte de la bulle de chaque chiffre absent d'une carte d'article (les mêmes dans Prix et hausses et dans la fenêtre « Groupe »). */
+export const BULLES_CHIFFRES = Object.freeze({
+  aucunAchat: 'Aucun achat de cet article sur la période.',
+  variationUneDate: 'Variation non calculable : une seule date d’achat.',
+  variationSansAchat: 'Variation non calculable : aucun achat de cet article sur la période.',
+  // La lecture des prix a échoué : « non lu » n'est pas « aucun achat » (relecture de la PR 910).
+  nonLu: 'Pas disponible pour l’instant : les prix n’ont pas pu être lus.',
+});
 /**
  * Les quatre chiffres d'un article : Dépense (sur les lignes), Premier, Dernier et Variation (ceux de SA COURBE : même prix, même unité, « 3,10 €/kg »).
  * `a` : { depense, prix_premier, prix_dernier, variation_pct, unite } ; null = chiffres pas encore lus (« … »). `dernierDeSecours` : { prix, unite } montré dans
- * « Dernier » quand la courbe n'a pas de point (aucun achat sur la période, ou prix illisibles).
+ * « Dernier » quand la courbe n'a pas de point (aucun achat sur la période, ou prix illisibles). `nonLu` : la lecture des prix a échoué ; chaque chiffre absent le dit
+ * (« Pas disponible pour l'instant : les prix n'ont pas pu être lus. »), jamais « Aucun achat… », qui serait faux.
  */
-export function chiffresArticle(a, { dernierDeSecours = null, details = false } = {}) {
+export function chiffresArticle(a, { dernierDeSecours = null, details = false, nonLu = false } = {}) {
   // L'unité est un morceau à part : sur une carte étroite (téléphone), « /kg » passe à la ligne au lieu de toucher la colonne voisine.
-  const prixU = (x, unite) => (x === null || x === undefined ? '—' : [h('span', { class: 'cg-montant' }, formater(x, 'prix')), unite ? h('wbr') : null, unite ? h('span', { class: 'cg-unite' }, `/${unite}`) : null]);
+  const absent = (x) => x === null || x === undefined;
+  const manque = (bulle, libelle) => valeurManquante(nonLu ? BULLES_CHIFFRES.nonLu : bulle, libelle);
+  const prixU = (x, unite, libelle = '') => (absent(x) ? manque(BULLES_CHIFFRES.aucunAchat, libelle) : [h('span', { class: 'cg-montant' }, formater(x, 'prix')), unite ? h('wbr') : null, unite ? h('span', { class: 'cg-unite' }, `/${unite}`) : null]);
   // `details` (Statistiques) : sous chaque prix, sa date (« le 03/02/2026 ») ; sous la dépense, le nombre d'achats.
   const petit = (texte, role) => (details && texte ? h('small', { class: 'cg-detail', dataset: { role } }, texte) : null);
   const cellule = (titre, valeur, role, sous = null) => h('span', { class: 'cg-chiffre', dataset: { role } }, titre, h('b', {}, ...[valeur].flat()), sous);
@@ -62,10 +73,10 @@ export function chiffresArticle(a, { dernierDeSecours = null, details = false } 
   if (!a) return h('div', { class: 'cg-chiffres', dataset: { role: 'chiffres' } }, cellule('Dépense', '…', 'depense'), cellule('Premier', '…', 'premier'), cellule('Dernier', secours ? prixU(secours.prix, secours.unite) : '…', 'dernier'), cellule('Variation', '…', 'variation'));
   const dernier = a.prix_dernier ?? null;
   return h('div', { class: 'cg-chiffres', dataset: { role: 'chiffres' } },
-    cellule('Dépense', a.depense === null || a.depense === undefined ? '—' : formater(a.depense, 'euros0'), 'depense', petit(a.nb_achats ? `${a.nb_achats} ${a.nb_achats === 1 ? 'achat' : 'achats'}` : '', 'achats')),
-    cellule('Premier', prixU(a.prix_premier, a.unite), 'premier', petit(a.date_premier ? `le ${formater(a.date_premier, 'date')}` : '', 'date-premier')),
-    cellule('Dernier', dernier !== null ? prixU(dernier, a.unite) : secours ? prixU(secours.prix, secours.unite) : '—', 'dernier', petit(dernier !== null && a.date_dernier ? `le ${formater(a.date_dernier, 'date')}` : '', 'date-dernier')),
-    cellule('Variation', texteVariation(a.variation_pct), 'variation'));
+    cellule('Dépense', absent(a.depense) ? manque(BULLES_CHIFFRES.aucunAchat, 'Dépense') : formater(a.depense, 'euros0'), 'depense', petit(a.nb_achats ? `${a.nb_achats} ${a.nb_achats === 1 ? 'achat' : 'achats'}` : '', 'achats')),
+    cellule('Premier', prixU(a.prix_premier, a.unite, 'Premier prix'), 'premier', petit(a.date_premier ? `le ${formater(a.date_premier, 'date')}` : '', 'date-premier')),
+    cellule('Dernier', dernier !== null ? prixU(dernier, a.unite) : secours ? prixU(secours.prix, secours.unite) : manque(BULLES_CHIFFRES.aucunAchat, 'Dernier prix'), 'dernier', petit(dernier !== null && a.date_dernier ? `le ${formater(a.date_dernier, 'date')}` : '', 'date-dernier')),
+    cellule('Variation', absent(a.variation_pct) ? manque(absent(a.prix_premier) && dernier === null ? BULLES_CHIFFRES.variationSansAchat : BULLES_CHIFFRES.variationUneDate, 'Variation') : texteVariation(a.variation_pct), 'variation'));
 }
 
 /**

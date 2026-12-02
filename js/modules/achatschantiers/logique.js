@@ -213,6 +213,9 @@ export const TEXTE_CODE_VIDE = 'Code non renseigné';
 export const BULLES_CHANTIER = Object.freeze({
   budget: 'Budget non renseigné : saisis-le dans la fiche du chantier.',
   sansBudgetCalcul: 'Non calculable sans budget : saisis le budget dans la fiche du chantier.',
+  // Dans la FENÊTRE du chantier, on est déjà dans la fiche : la bulle montre le champ, juste sous le bloc des chiffres.
+  budgetFenetre: 'Budget non renseigné : saisis-le dans le champ ci-dessous.',
+  sansBudgetCalculFenetre: 'Non calculable sans budget : saisis le budget dans le champ ci-dessous.',
   pasDisponible: 'Pas disponible pour l’instant : les chiffres de ce chantier n’ont pas pu être lus. Réessaie plus tard.',
   date: 'Date non renseignée : saisis-la dans la fiche du chantier.',
   dates: 'Dates non renseignées : saisis-les dans la fiche du chantier.',
@@ -459,11 +462,11 @@ export function lignesChiffres(ch) {
   const sansBudget = (texte, bulle) => ({ valeur: texte, manque: bulle });
   const avecBudget = Boolean(ch.budget_renseigne);
   return [
-    { id: 'budget', libelle: 'Budget HT', ...(avecBudget ? montant(ch.budget_ht) : sansBudget(TEXTE_SANS_BUDGET, BULLES_CHANTIER.budget)) },
+    { id: 'budget', libelle: 'Budget HT', ...(avecBudget ? montant(ch.budget_ht) : sansBudget(TEXTE_SANS_BUDGET, BULLES_CHANTIER.budgetFenetre)) },
     { id: 'accepte', libelle: 'Accepté HT', ...montant(ch.accepte_ht) },
     { id: 'attente', libelle: 'En attente HT', ...montant(ch.en_attente_ht) },
-    { id: 'reste', libelle: 'Reste HT', ...(avecBudget ? montant(ch.reste_ht) : sansBudget(TEXTE_SANS_BUDGET_CALCUL, BULLES_CHANTIER.sansBudgetCalcul)) },
-    { id: 'pct', libelle: 'Part du budget', ...(avecBudget ? { valeur: textePourcentage(ch.pct_budget_consomme), manque: nombre(ch.pct_budget_consomme) ? null : BULLES_CHANTIER.pasDisponible } : sansBudget(TEXTE_SANS_BUDGET_CALCUL, BULLES_CHANTIER.sansBudgetCalcul)) },
+    { id: 'reste', libelle: 'Reste HT', ...(avecBudget ? montant(ch.reste_ht) : sansBudget(TEXTE_SANS_BUDGET_CALCUL, BULLES_CHANTIER.sansBudgetCalculFenetre)) },
+    { id: 'pct', libelle: 'Part du budget', ...(avecBudget ? { valeur: textePourcentage(ch.pct_budget_consomme), manque: nombre(ch.pct_budget_consomme) ? null : BULLES_CHANTIER.pasDisponible } : sansBudget(TEXTE_SANS_BUDGET_CALCUL, BULLES_CHANTIER.sansBudgetCalculFenetre)) },
   ];
 }
 

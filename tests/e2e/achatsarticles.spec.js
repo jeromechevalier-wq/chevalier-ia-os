@@ -2151,7 +2151,14 @@ test('11 cas d’erreur : « Prix indisponibles pour l’instant » et « Réess
   await expect(courbeFenetre(page)).toContainText('Prix indisponibles pour l’instant');
   await expect(fenetre(page).getByText('Villes indisponibles')).toBeVisible();
   await expect(enregistrer(page)).toHaveText('Enregistrer'); // la fenêtre marche quand même
+  // Relecture de la PR 910 : prix NON LUS ≠ aucun achat. Chaque chiffre absent des cartes dit « … n'ont pas pu être lus », jamais « Aucun achat… ».
+  const bulles = await fenetre(page).locator('[data-role="chiffres"] [data-role="donnee-manquante"] [role="tooltip"]').allTextContents();
+  expect(bulles.length).toBeGreaterThan(0);
+  expect([...new Set(bulles)]).toEqual(['Pas disponible pour l’instant : les prix n’ont pas pu être lus.']);
+  await expect(fenetre(page).locator('[data-role="chiffres"] [data-role="depense"] [data-role="donnee-manquante"]').first()).toHaveText('–', { useInnerText: true });
+  await fenetre(page).locator('[data-role="chiffres"] [data-role="depense"] button[data-role="info"]').first().hover();
   await capturer(page, info, 'D16-11-erreur');
+  await page.mouse.move(2, 2);
   await page.evaluate(() => window.__corrigerPannes());
   await courbeFenetre(page).getByRole('button', { name: 'Réessayer' }).click();
   await courbePrete(page);
@@ -2162,7 +2169,15 @@ test('11 cas vide : « Aucun achat sur les 12 derniers mois »', async ({ page }
   await ouvrirEcran(page, { tables: DONNEES_COURBE() });
   await ligne(page, 'a7').getByRole('button', { name: 'Ouvrir : Pointe tête plate' }).click();
   await expect(courbeFenetre(page)).toContainText('Aucun achat sur les 12 derniers mois');
-  await expect(fenetre(page).locator('li[data-article="a7"] [data-role="depense"]')).toContainText('—');
+  // B2 (règle du 02/12/2026) : les chiffres absents de la carte sont « – ⓘ », la bulle dit pourquoi (les mêmes bulles que les cartes de Prix et hausses).
+  const carteA7 = fenetre(page).locator('li[data-article="a7"]');
+  for (const role of ['depense', 'premier', 'dernier']) {
+    await expect(carteA7.locator(`[data-role="${role}"] [data-role="donnee-manquante"]`)).toHaveText('–', { useInnerText: true });
+    await expect(carteA7.locator(`[data-role="${role}"] [role="tooltip"]`)).toHaveText('Aucun achat de cet article sur la période.');
+  }
+  await expect(carteA7.locator('[data-role="variation"] [role="tooltip"]')).toHaveText('Variation non calculable : aucun achat de cet article sur la période.');
+  expect(await carteA7.locator('[data-role="chiffres"]').innerText()).not.toContain('—');
+  await carteA7.locator('[data-role="depense"] button[data-role="info"]').hover();
   await capturer(page, info, 'D16-11-vide');
 });
 
