@@ -59,12 +59,13 @@ test('2 les anciennes adresses du portail ouvrent le même écran dans l\'espace
   expect(erreurs).toEqual([]);
 });
 
-test('3 le menu habituel de Devis (élargi, et tiroir du téléphone) : « Devis », « Relances », « Statistiques » dans cet ordre ; chacune s\'ouvre et s\'allume seule ; menu replié : l\'icône « Devis » seule et le bouton du compte reste à l\'écran', async ({ page }, info) => {
+test('3 le menu habituel de Devis (élargi, et tiroir du téléphone) : « Devis », « Relances », « Statistiques » dans cet ordre ; chacune s\'ouvre et s\'allume seule ; menu replié : les mêmes icônes que l\'élargi (Relances et Statistiques comprises, décision du 02/12/2026) et le bouton du compte reste à l\'écran', async ({ page }, info) => {
   await connecter(page, JEROME, { attendreAccueil: false, route: 'devis/liste' });
   await expect(page.locator('.page-liste-devis')).toBeVisible();
   await attendreCalme(page);
-  if (!estTelephone(page)) { // menu replié (ordinateur) : une seule icône « Devis », Relances et Statistiques cachées (sinon le bouton du compte sort de l'écran)
-    await expect(page.locator('.menu .menu-entree[data-chemin="devis/relances"]')).toBeHidden();
+  if (!estTelephone(page)) { // menu replié (ordinateur) : Relances et Statistiques sont là aussi (même entrées que le menu élargi, 02/12/2026) ; le bouton du compte reste à l'écran
+    await expect(page.locator('.menu .menu-entree[data-chemin="devis/relances"]')).toBeVisible();
+    await expect(page.locator('.menu .menu-entree[data-chemin="devis/statistiques"]')).toBeVisible();
     await expect(page.locator('.menu-compte')).toBeInViewport();
   }
   await elargir(page);
@@ -132,9 +133,8 @@ test.describe('4 chez un client qui a Devis sans Affaires (règles de la platefo
     await expect(page.locator('.page-liste-devis')).toBeVisible();
     await attendreCalme(page);
     const clients = page.locator('.menu .menu-entree[data-chemin="crm/personnes"]');
-    if (!estTelephone(page)) { // menu replié (ordinateur) : l'icône « Clients » est là (entrée principale, pas secondaire), le bouton du compte reste à l'écran
+    if (!estTelephone(page)) { // menu replié (ordinateur) : l'icône « Clients » est là (le menu replié a les mêmes entrées que l'élargi, décision du 02/12/2026), le bouton du compte reste à l'écran
       await expect(clients).toBeVisible();
-      await expect(clients).not.toHaveAttribute('data-secondaire', /.*/);
       await expect(page.locator('.menu-compte')).toBeInViewport();
       const bas = await page.locator('.menu-compte').evaluate((el) => el.getBoundingClientRect().bottom);
       expect(bas).toBeLessThanOrEqual(900);

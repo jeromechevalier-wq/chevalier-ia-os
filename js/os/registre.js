@@ -540,13 +540,13 @@ export const GROUPES_MENU = geler([
       { titre: 'Références', entrees: [
         { module: 'achatsfournisseurs', chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', icone: 'building-2', prefixe: 'achatsfournisseurs' },
         { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers' },
-        { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Tous les articles', icone: 'tag', prefixe: 'achatsarticles', secondaire: true }, // secondaire : cachée menu replié (comme Relances des devis, 30/11) pour que « Négociations » y tienne : sans cela le menu replié dépasse 900 px (négociation des hausses, B1)
+        { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Tous les articles', icone: 'tag', prefixe: 'achatsarticles' },
         { module: 'achatsfactures', chemin: 'achatsfactures/liste', libelle: 'Toutes les factures', icone: 'file-text', prefixe: 'achatsfactures' },
         // Q1 de la PR 885 (01/12/2026) : les deux vues de l'appli Factures étaient au menu avec la mention « (à décider) ». DÉBRANCHÉES le 01/12/2026 (Q62 et Q63 de Jérôme) :
-        // elles ne reviennent que si VUES_APPLI_FACTURES_BRANCHEES (plus haut) repasse à true. `secondaire` : cachées dans le menu replié sur ordinateur.
+        // elles ne reviennent que si VUES_APPLI_FACTURES_BRANCHEES (plus haut) repasse à true.
         ...(VUES_APPLI_FACTURES_BRANCHEES ? [
-          { module: 'achatsfactures', chemin: 'achatsfactures/tableau', libelle: 'Tableau de bord des factures (à décider)', icone: 'chart-column', secondaire: true },
-          { module: 'achatsfactures', chemin: 'achatsfactures/reglages', libelle: 'Réglages des factures (à décider)', icone: 'settings', secondaire: true },
+          { module: 'achatsfactures', chemin: 'achatsfactures/tableau', libelle: 'Tableau de bord des factures (à décider)', icone: 'chart-column' },
+          { module: 'achatsfactures', chemin: 'achatsfactures/reglages', libelle: 'Réglages des factures (à décider)', icone: 'settings' },
         ] : []),
       ] },
       { titre: 'Pilotage', entrees: [
@@ -742,7 +742,7 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [] } = {}) {
     if (m.entreeMenu) {
       // Une seule entrée pour tout le module ; `prefixe` sert à l'allumer sur chacun de ses écrans. Les écrans restent déclarés (routes servies, onglets) mais hors menu.
       bloc.entrees.push({ chemin: m.entreeMenu, libelle: m.libelleMenu, icone: m.iconeMenu, prefixe: m.prefixe, ...(m.badge ? { module: m.id, badge: m.badge } : {}), ...(m.horsMenu ? { horsMenu: true } : {}) });
-      bloc.entrees.push(...m.ecrans.filter((e) => e.route !== m.entreeMenu).map((e) => ({ chemin: e.route, libelle: e.libelle, icone: e.icone, horsMenu: !(e.auMenu || visibles.includes(e.route)), ...(e.auMenu && !visibles.includes(e.route) ? { secondaire: true } : {}) }))); // `auMenu` : écran toujours au menu (secondaire : caché menu replié, jamais dans le menu d'un portail) ; `visibles` : routes que le portail remet au menu
+      bloc.entrees.push(...m.ecrans.filter((e) => e.route !== m.entreeMenu).map((e) => ({ chemin: e.route, libelle: e.libelle, icone: e.icone, horsMenu: !(e.auMenu || visibles.includes(e.route)) }))); // `auMenu` : écran toujours au menu (replié comme élargi, jamais dans le menu d'un portail) ; `visibles` : routes que le portail remet au menu
     } else {
       bloc.entrees.push(...m.ecrans.map((e) => ({ chemin: e.route, libelle: e.libelle, icone: e.icone, ...(m.horsMenu ? { horsMenu: true } : {}) })));
     }

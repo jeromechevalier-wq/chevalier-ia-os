@@ -181,7 +181,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
           section.append(s);
           continue;
         }
-        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { infobulle: e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}), ...(e.secondaire ? { secondaire: '' } : {}) } }, // data-secondaire : caché dans le menu replié sur ordinateur (css/os.css)
+        const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { infobulle: e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}) } },
           icone(e.icone), h('span', { class: 'menu-texte' }, e.libelle));
         if (e.compteur) {
           // Compteur (A21) : jaune ou gris, la coche verte à 0, RIEN tant que le nombre n'est pas connu (lecture en cours ou en échec : jamais un faux 0 ni un faux ✓).
@@ -380,6 +380,16 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     h('div', { class: 'menu-marque' }, marqueNom, boutonRepli),
     nav,
     h('div', { class: 'menu-bas' }, boutonCompte));
+  // Info-bulles du menu replié : le menu peut défiler (fenêtre basse), l'info-bulle est donc en position fixe ; on lui donne ici sa place (à droite et au milieu de l'entrée visée).
+  const placerInfobulle = (ev) => {
+    const cible = ev.target instanceof Element ? ev.target.closest('[data-infobulle]') : null;
+    if (!cible || !menu.contains(cible)) return;
+    const r = cible.getBoundingClientRect();
+    cible.style.setProperty('--ib-x', `${Math.round(r.right + 12)}px`);
+    cible.style.setProperty('--ib-y', `${Math.round(r.top + r.height / 2)}px`);
+  };
+  menu.addEventListener('mouseover', placerInfobulle);
+  menu.addEventListener('focusin', placerInfobulle);
 
   const boutonMobile = h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Ouvrir le menu', 'aria-controls': 'menu', 'aria-expanded': 'false', dataset: { role: 'ouvrir-menu' },
     onclick: () => ouvrirMobile(!coquille.classList.contains('menu-ouvert')) }, icone('menu', { taille: 22 }));

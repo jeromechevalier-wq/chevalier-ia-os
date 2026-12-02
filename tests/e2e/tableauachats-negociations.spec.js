@@ -114,13 +114,13 @@ test('N1 menu : « Négociations » juste sous « Hausses de prix », nombre jau
   await poserBase(page, { aTraiter: 4 });
   await connecter(page, undefined, { route: 'tableauachats/tableau' });
   const entree = page.locator('.menu .menu-entree', { hasText: 'Négociations' });
-  // Menu replié (le menu de départ, 1440 x 900) : l'icône et le nombre jaune sont là, « Tous les articles » est caché.
+  // Menu replié (le menu de départ, 1440 x 900) : l'icône et le nombre jaune sont là, « Tous les articles » aussi (mêmes entrées que le menu élargi, 02/12/2026).
   await expect(page.locator('.coquille[data-menu="replie"]')).toHaveCount(1);
   await expect(entree).toBeVisible();
   await expect(entree.locator('[data-role="compteur-menu"]')).toBeVisible();
   await expect(entree.locator('[data-role="compteur-menu"]')).toContainText('4');
   await expect(entree.locator('[data-role="compteur-menu"]')).toHaveClass(/menu-compteur-jaune/);
-  await expect(page.locator('.menu .menu-entree[data-chemin="achatsarticles/liste"]')).toBeHidden();
+  await expect(page.locator('.menu .menu-entree[data-chemin="achatsarticles/liste"]')).toBeVisible();
   await capturer(page, info, 'N1-menu-replie');
   await elargirMenu(page);
   const entrees = page.locator('.menu .menu-entree > .menu-texte');

@@ -325,32 +325,34 @@ html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - v
 .coquille[data-menu='replie'] .menu [data-infobulle]:hover::after,
 .coquille[data-menu='replie'] .menu [data-infobulle]:focus-visible::after {
   content: attr(data-infobulle);
-  position: absolute; left: calc(100% + 12px); top: 50%;
+  position: fixed; left: var(--ib-x, 76px); top: var(--ib-y, 50%); /* fixe : le menu replié peut défiler, une info-bulle absolue serait coupée (position posée par js/os/shell.js) */
   transform: translateY(-50%);
   padding: var(--esp-2) var(--esp-4); border-radius: var(--rayon-petit);
   background: var(--ink2); color: #fff; font-size: var(--fs-petit); font-weight: var(--poids-moyen); white-space: nowrap;
   box-shadow: var(--ombre); pointer-events: none; z-index: 60;
 }
 .coquille[data-menu='replie'] .menu { overflow: visible; }
-.coquille[data-menu='replie'] .menu-nav { overflow: visible; }
+.coquille[data-menu='replie'] .menu-nav { overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--bordure) transparent; overscroll-behavior: contain; } /* défile seulement si la fenêtre est plus basse que le menu */
 /* Menu replié : il ne défile pas (les info-bulles dépassent), donc il doit tenir dans la hauteur de l'écran (900 px d'un portable) même avec
    six groupes (CRM, Projets, Veille, Automatisations, Tableau de bord, Réglages) : titres de groupe, boutons et espaces resserrés. Replié seulement ; élargi, rien ne change. */
 .coquille[data-menu='replie'] .menu-nav { padding-top: var(--esp-3); padding-bottom: var(--esp-3); }
 .coquille[data-menu='replie'] .menu-entree { height: var(--h-menu-ligne); }
 .coquille[data-menu='replie'] .menu-groupe + .menu-groupe, .coquille[data-menu='replie'] .menu-section + .menu-section { margin-top: var(--esp-2); padding-top: var(--esp-2); }
-/* Menu « Achats » par métiers (30/11/2026) : quatre entrées de plus. Replié sur ordinateur, pour tenir encore dans 900 px : les rubriques Achats se suivent
-   sans ligne (leurs titres sont cachés), « BL et factures à rapprocher » (non cliquable, « bientôt ») n'est montré que menu élargi, et sur un écran de moins
-   de 1100 px de haut les lignes et les espaces du menu replié sont un peu resserrés (32 px, le minimum des entrées sur ordinateur). */
+/* Menu replié = les mêmes entrées que le menu élargi (décision de Jérôme du 02/12/2026), « bientôt » comprise (icône grisée, info-bulle « (bientôt) »). Les rubriques
+   Achats se suivent sans ligne (leurs titres sont cachés). Pour que tout tienne, les lignes et espaces se resserrent selon la hauteur de la fenêtre (ci-dessous) ;
+   en dernier recours, sur une fenêtre plus basse que le menu, la liste défile (barre discrète) : le bouton du compte reste toujours en bas. */
 @media (min-width: 768px) {
   .coquille[data-menu='replie'] .menu-section-titree + .menu-section-titree { border-top: 0; margin-top: 0; padding-top: 0; }
-  .coquille[data-menu='replie'] .menu-entree-bientot { display: none; }
-  /* Relances et Statistiques des devis (au menu habituel depuis le 30/11/2026, portail débranché) : montrées menu élargi et sur téléphone ; menu replié, l'icône « Devis » suffit
-     (avec elles, le menu replié de Jérôme dépassait 900 px et le bouton du compte sortait de l'écran). */
-  .coquille[data-menu='replie'] .menu-entree[data-secondaire] { display: none; }
 }
 @media (min-width: 768px) and (max-height: 1100px) {
   .coquille[data-menu='replie'] .menu-entree { height: var(--h-menu-ligne-serre); }
   .coquille[data-menu='replie'] .menu-groupe + .menu-groupe, .coquille[data-menu='replie'] .menu-section + .menu-section:not(.menu-section-titree + .menu-section-titree) { margin-top: var(--esp-1); padding-top: var(--esp-1); }
+}
+/* Fenêtre de moins de 960 px de haut : le menu replié se resserre encore (plus d'espace entre les icônes, séparations de 2 px) ; s'il est encore trop haut, la liste défile. */
+@media (min-width: 768px) and (max-height: 960px) {
+  .coquille[data-menu='replie'] .menu-section { gap: 0; }
+  .coquille[data-menu='replie'] .menu-groupe + .menu-groupe, .coquille[data-menu='replie'] .menu-section + .menu-section:not(.menu-section-titree + .menu-section-titree) { margin-top: 2px; padding-top: 2px; }
+  .coquille[data-menu='replie'] .menu-nav { padding-top: var(--esp-2); padding-bottom: var(--esp-2); }
 }
 /* Menu replié : la marque (logo) et le bouton « Élargir le menu » sont l'un sous l'autre, le bouton reste visible et cliquable dans la bande de 64 px. */
 .coquille[data-menu='replie'] .menu-marque { flex-direction: column; justify-content: center; height: 64px; padding: 0; gap: 2px; }

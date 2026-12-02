@@ -130,11 +130,11 @@ describe('statistiquesDevis', () => {
 });
 
 describe('D menu habituel, portail débranché (30/11/2026)', () => {
-  test('D1 Relances et Statistiques au menu habituel portent `secondaire` (cachées menu replié) ; jamais dans le menu du portail', () => {
+  test('D1 Relances et Statistiques sont au menu habituel (sans drapeau `secondaire` : menu replié = mêmes entrées que le déplié, 02/12/2026)', () => {
     const habituel = blocsDuMenu(['devis']).find((b) => b.id === 'devis').sections.flat();
-    assert.deepEqual(habituel.map((e) => [e.chemin, Boolean(e.secondaire)]), [['devis/liste', false], ['crm/personnes', false], ['devis/relances', true], ['devis/statistiques', true]]); // « Clients » (Devis sans Affaires) : entrée principale, visible menu replié
+    assert.deepEqual(habituel.map((e) => [e.chemin, 'secondaire' in e]), [['devis/liste', false], ['crm/personnes', false], ['devis/relances', false], ['devis/statistiques', false]]); // « Clients » (Devis sans Affaires) : entrée principale, visible menu replié
     const portail = blocsDuMenu(['devis'], { visibles: PORTAIL.menu, supplements: PORTAIL.supplements }).find((b) => b.id === 'devis').sections.flat();
-    assert.ok(portail.every((e) => !e.secondaire));
+    assert.ok(portail.every((e) => !('secondaire' in e)));
   });
   test('Q2 espace Devis sans Affaires : « Clients » (crm/personnes, icône user) au menu habituel juste après « Devis » ; jamais avec Affaires ; jamais en double dans le portail', () => {
     assert.equal(devisSansAffaires(['devis']), true);

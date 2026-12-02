@@ -39,7 +39,7 @@ test('A1 le menu de Jérôme a UN bloc « Achats » avec ses entrées par métie
   await expect(bloc.locator('.menu-entree')).toHaveText(MENU_ACHATS);
   await expect(page.locator('.menu .menu-groupe[data-bloc^="achats"], .menu .menu-groupe[data-bloc="tableauachats"]')).toHaveCount(1); // pas un bloc par module
   await capturer(page, info, 'A1-menu');
-  // Menu élargi : « Tous les articles » est une entrée secondaire, cachée menu replié (pour que « Négociations » tienne dans 900 px).
+  // Menu élargi : le menu replié a les mêmes entrées (décision du 02/12/2026) ; on déplie pour lire les libellés.
   if (!estTelephone(page) && (await page.locator('.coquille[data-menu="replie"]').count())) await page.getByRole('button', { name: 'Élargir le menu' }).click();
   for (const m of MODULES) {
     // On clique l'entrée par son adresse après avoir vérifié son libellé (« Tableau de bord » du Pilotage et « Tableau de bord des achats » se ressemblent).
