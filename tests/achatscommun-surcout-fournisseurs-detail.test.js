@@ -153,10 +153,27 @@ describe('S33-B5b. détails de présentation (relecture Fable)', () => {
   test('la phrase grise ne dit plus « au prix d’aujourd’hui »', () => {
     assert.doesNotMatch(PHRASE_ESTIMATION, /aujourd/i);
   });
-  test('dans le fichier du détail, aucune cellule de montant n’est vide : un montant absent dit pourquoi (ou « — »)', () => {
+  // N3-B (cas 3 tranché par Jérôme le 02/12/2026, il remplace « la cellule dit pourquoi ») : jamais de texte dans une colonne de chiffres ; la raison va dans « Remarque ».
+  test('B3-export dans le fichier du détail, un montant absent laisse sa colonne de chiffres VIDE et la dernière colonne, « Remarque », dit pourquoi en toutes lettres', () => {
     const e = etapesSurcoutFournisseur(ligne(), MOIS, [calcul({ ecart_unitaire: null, surcout_periode: null, surcout_an: null })], { noms: new Map([[AB, 'A'], [AV, 'B']]), articles: new Map([[AB, 'Bloc béton 20'], [AV, 'Bloc béton 20 cm']]) });
     const f = fichierDetailFournisseur({ fournisseur: 'Fournisseur Bleu', e, lettres: new Map([[AB, 'A'], [AV, 'B']]), calculs: [calcul({ ecart_unitaire: null, surcout_periode: null, surcout_an: null })], jour: '2026-12-01' });
-    for (const l of f.lignes) for (const i of [6, 8]) assert.notEqual(l[i], '', `colonne ${f.entetes[i]} vide sur « ${l[0]} »`);
+    assert.equal(f.entetes.at(-1), 'Remarque');
+    const REMARQUE = f.entetes.length - 1;
+    let vides = 0;
+    for (const l of f.lignes) {
+      assert.equal(l.length, f.entetes.length);
+      for (const [i, mot] of [[6, 'Au dernier prix : '], [8, 'Au prix moyen : ']]) {
+        assert.ok(typeof l[i] !== 'string' || l[i] === '', `colonne ${f.entetes[i]} : du texte (« ${l[i]} ») sur « ${l[0]} »`);
+        if (l[i] === '') { vides += 1; assert.ok(l[REMARQUE].includes(mot), `« ${l[0]} » : la remarque ne dit pas pourquoi ${f.entetes[i]} est vide (« ${l[REMARQUE]} »)`); }
+        else assert.ok(!l[REMARQUE].includes(mot), `« ${l[0]} » : remarque sur une colonne remplie`);
+      }
+      assert.doesNotMatch(String(l[REMARQUE]), /[—–]/);
+    }
+    assert.ok(vides > 0, 'le cas d’essai doit avoir au moins un montant absent');
+    // Un fichier sans montant absent : la colonne « Remarque » est vide partout.
+    const plein = etapesSurcoutFournisseur(ligne(), MOIS, [calcul()], { noms: new Map([[AB, 'A'], [AV, 'B']]), articles: new Map([[AB, 'Bloc béton 20'], [AV, 'Bloc béton 20 cm']]) });
+    const fp = fichierDetailFournisseur({ fournisseur: 'Fournisseur Bleu', e: plein, lettres: new Map([[AB, 'A'], [AV, 'B']]), calculs: [calcul()], jour: '2026-12-01' });
+    assert.deepEqual([...new Set(fp.lignes.map((l) => l.at(-1)))], ['']);
   });
 });
 

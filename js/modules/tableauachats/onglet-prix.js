@@ -5,7 +5,7 @@
 // A87 (dessin validé par Jérôme le 30/11/2026) : les mêmes pastilles que l'écran Articles (« À rapprocher », « ✦ Suggestions IA à valider », « Rapprochés », « Poids € : A ▾ »),
 // « Hausses seulement » devient une pastille, « Cacher peu de données » devient un badge « Peu de données » sur la ligne, et trois colonnes Moins cher / Plus cher / Écart
 // (sur le dernier prix de chaque article du groupe).
-import { h, icone, remplir } from '../../os/ui.js';
+import { h, icone, iconeInfo, remplir, valeurManquante } from '../../os/ui.js';
 import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
 import { carte, pagination, PAR_PAGE, alerte, filtresBarre } from './composants.js';
 import { nbFiltresActifs, valeursDistinctes } from './filtrage.js';
@@ -23,7 +23,8 @@ import { lettresDuGroupe } from '../achatscommun/lettres.js';
 import { arrondiSurcout } from '../achatscommun/ecarts.js';
 import { RAISONS_SURCOUT, etapesCalculSurcout, lireCalcul, montantsSurcout, raisonsHorsCalcul, raisonsSurcout } from '../achatscommun/calcul-surcout.js';
 import { lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
-import { boutonVoirCalcul, bulleCalcul, detailAchats, lignesDeuxMontants, lectureDeuxMontants } from '../achatscommun/calcul-surcout-vue.js';
+import { boutonVoirCalcul, bulleCalcul, detailAchats, lignesDeuxMontants, lectureDeuxMontants, surcoutNonLu } from '../achatscommun/calcul-surcout-vue.js';
+import { badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
 
 const COLONNES = [
   { cle: 'nom', titre: 'Article interne' }, { cle: 'depense', titre: 'Dépense', droite: true },
@@ -43,6 +44,9 @@ export const RAISONS_VIDE = {
   sans_prix: 'Pas de dernier prix.',
 };
 export const TEXTE_PEU_DE_DONNEES = 'Moins de 3 achats par article sur la sélection : la variation est peu fiable.';
+export const TEXTE_PEU_DE_DONNEES_ARTICLE = 'Moins de 3 achats sur la sélection : la variation est peu fiable.';
+/** P6 (règle du 02/12/2026) : article en hausse dont le surcoût n'a pas pu être lu (v_hausses_cartes illisible) : la boîte reste, « Surcoût sur un an : – ⓘ ». */
+export const TEXTE_SURCOUT_NON_LU = 'Pas disponible pour l’instant : le calcul n’a pas pu être lu.';
 export const AVERTISSEMENT_TRONQUE = 'Toutes les lignes d’achat n’ont pas pu être lues (les plus anciennes manquent) : les chiffres peuvent être incomplets.';
 export const prixUnite = (v, unite) => (v === null ? '' : `${formater(v, 'prix')}${unite ? ` / ${unite}` : ''}`);
 export const TEXTE_CHOISIR_LIGNE = 'Clique sur une ligne pour voir la courbe des prix de ses articles.';
@@ -53,21 +57,22 @@ export const texteInfoCourbe = (m = periodeAchats()) => `${TEXTE_DECOCHER_CACHE}
 export const prixConverti = (achats) => achats.some((l) => Number.isFinite(l.coefficient) && l.coefficient > 0 && Math.abs(l.coefficient - 1) > 1e-9);
 const nbArticles = (g) => (g.sansGroupe ? `sans groupe${g.articles[0]?.fournisseur ? ` · ${g.articles[0].fournisseur}` : ''}`
   : `${g.articles.length} ${g.articles.length === 1 ? 'article' : 'articles'} · ${g.nb_fournisseurs} ${g.nb_fournisseurs === 1 ? 'fournisseur' : 'fournisseurs'}`);
-/** A87 : un prix des colonnes « Moins cher » / « Plus cher » (dernier prix, avec son unité) et, dessous, le fournisseur ; vide = « — ». */
-function cellulePrix(point, titreVide) {
-  if (!point) return h('span', { class: 'ta-neutre', title: titreVide }, '—');
+export const TEXTE_VARIATION_NON_CALCULABLE = 'Variation non calculable : une seule date d’achat sur la sélection.';
+/** A87 : un prix des colonnes « Moins cher » / « Plus cher » (dernier prix, avec son unité) et, dessous, le fournisseur ; vide = « – ⓘ » (règle du 02/12/2026 : la bulle dit pourquoi). */
+function cellulePrix(point, raisonVide, libelle) {
+  if (!point) return valeurManquante(raisonVide, libelle);
   return h('span', { class: 'ta-prix-bloc' }, h('span', {}, prixUnite(point.prix, point.unite)), h('small', { class: 'ta-prix-date ta-prix-fournisseur', title: point.fournisseur }, point.fournisseur));
 }
 /** A87 : écart entre le plus cher et le moins cher ; « = 0 % » pour des prix égaux (comme Var.) ; en rouge à partir de SEUIL_ECART_FORT %. */
 function celluleEcart(g) {
-  if (g.ecart_pct === null) return h('span', { class: 'ta-neutre', title: RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.seul }, '—');
+  if (g.ecart_pct === null) return valeurManquante(RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.seul, 'Écart');
   if (variationNulle(g.ecart_pct)) return h('span', { class: 'ta-neutre' }, '= 0 %');
   return h('span', { class: ecartFort(g.ecart_pct) ? 'ta-mauvais' : 'ta-neutre' }, `+${formater(g.ecart_pct, 'pourcent1')}`);
 }
 
-/** Variation du prix : une hausse est en rouge (elle coûte), une baisse en vert ; « — » si elle n'est pas calculable (une seule date d'achat). */
+/** Variation du prix : une hausse est en rouge (elle coûte), une baisse en vert ; « – ⓘ » si elle n'est pas calculable (une seule date d'achat). */
 function variation(pct) {
-  if (pct === null) return h('span', { class: 'ta-neutre', title: 'Variation non calculable : une seule date d’achat sur la sélection.' }, '—');
+  if (pct === null) return valeurManquante(TEXTE_VARIATION_NON_CALCULABLE, 'Var.');
   if (variationNulle(pct)) return h('span', { class: 'ta-neutre' }, '= 0 %');
   return h('span', { class: pct > 0 ? 'ta-mauvais' : 'ta-bon' }, `${pct > 0 ? '▲ +' : '▼ −'}${formater(Math.abs(pct), 'pourcent1')}`);
 }
@@ -82,7 +87,8 @@ function signaux(a) {
   return h('span', { class: 'ta-badges' }, badgeRapprochement(a.origine_rapprochement),
     a.agences_differentes ? h('span', { class: 'ta-badge ta-badge-signal', title: `Acheté dans ${a.nb_agences} agences : le prix peut changer d’une agence à l’autre.` }, 'Agences différentes') : null,
     a.unites_differentes ? h('span', { class: 'ta-badge ta-badge-signal', title: 'Les factures n’écrivent pas toutes la même unité pour cet article : compare les prix avec prudence.' }, 'Unités différentes') : null,
-    a.peu_de_donnees ? h('span', { class: 'ta-badge ta-badge-signal', title: 'Moins de 3 achats sur la sélection : la variation est peu fiable.' }, 'Peu de données') : null);
+    // Cas 6 tranché par Jérôme (02/12/2026) : le badge reste écrit ; le clic (ou le ⓘ) ouvre la bulle.
+    a.peu_de_donnees ? badgeAvecBulle('Peu de données', TEXTE_PEU_DE_DONNEES_ARTICLE, { role: 'badge-peu-article' }) : null);
 }
 
 /**
@@ -135,6 +141,8 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
     const moyenSeul = !!m && !(m.dernier?.arrondi > 0) && m.moyen?.arrondi > 0;
     const enHausse = etatDe(a.article_fournisseur_id)?.en_hausse === true;
     if (!enHausse && !moyenSeul) return null;
+    // P6 (règle du 02/12/2026) : la base dit « en hausse » mais les chiffres des cartes (v_hausses_cartes) sont illisibles : la boîte ne disparaît plus, elle dit pourquoi.
+    if (enHausse && !donnees.cartes && !moyenSeul) return h('div', { class: 'ta-surcout', dataset: { role: 'surcout', etat: 'non-lu' } }, surcoutNonLu(TEXTE_SURCOUT_NON_LU));
     const c = donnees.cartes?.get(a.article_fournisseur_id) ?? null;
     // Relecture Fable de la PR 892 : un filtre (Fournisseur, Chantier, Période) peut retirer le moins cher de l'écran ; « plus cher que B » parlerait alors d'une carte
     // absente : on écrit « B · <fournisseur> », comme dans la bulle.
@@ -300,7 +308,9 @@ export function rendrePrix(ctx, donnees, filtres) {
   const boutonsEtat = FILTRES_ETAT.map((f) => h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: f.id },
     'aria-disabled': etats ? 'false' : 'true', title: etats ? null : TEXTE_ETATS_INDISPONIBLES,
     onclick: () => { if (!etats) return; etat.filtreEtat = etat.filtreEtat === f.id ? null : f.id; etat.page = 0; dessiner(false); } },
-  f.etincelle ? icone('sparkles', { taille: 14 }) : null, f.libelle, h('span', { class: 'filtre-rapide-nombre' }, etats ? String(comptes[f.id]) : '—')));
+  f.etincelle ? icone('sparkles', { taille: 14 }) : null, f.libelle, h('span', { class: 'filtre-rapide-nombre' }, etats ? String(comptes[f.id]) : '–')));
+  // Cas 7 tranché par Jérôme (02/12/2026) : pas de ⓘ dans un bouton ; UN seul ⓘ, posé après les trois boutons, dit pourquoi leurs nombres manquent.
+  const infoEtats = etats ? null : h('span', { class: 'ta-prix-info-etats', dataset: { role: 'info-etats' } }, iconeInfo(TEXTE_ETATS_INDISPONIBLES, 'Nombres des filtres'));
   const boutonHausses = h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: 'hausses', role: 'hausses' },
     onclick: () => { etat.hausses = !etat.hausses; etat.page = 0; dessiner(false); } },
   h('span', { 'aria-hidden': 'true', class: 'ta-mauvais' }, '▲'), 'Hausses seulement', h('span', { class: 'filtre-rapide-nombre' }, String(nbHausses)));
@@ -328,7 +338,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     puceTraiter.setAttribute('aria-pressed', String(Boolean(etat.traiter && donnees.aTraiter)));
   }
   // Vue illisible (base encore en 043, panne) : pas de pastille « À traiter » du tout (rien de caché qui compterait).
-  remplir(zonePastilles, ...boutonsEtat, poids.element, boutonHausses, ...(donnees.aTraiter ? [puceTraiter] : []), puceNegocier, boutonTout);
+  remplir(zonePastilles, ...boutonsEtat, infoEtats, poids.element, boutonHausses, ...(donnees.aTraiter ? [puceTraiter] : []), puceNegocier, boutonTout);
   function dessinerPastilles() {
     FILTRES_ETAT.forEach((f, i) => boutonsEtat[i].setAttribute('aria-pressed', String(etatEffectif() === f.id)));
     boutonHausses.setAttribute('aria-pressed', String(etat.hausses));
@@ -373,10 +383,10 @@ export function rendrePrix(ctx, donnees, filtres) {
           const ouvert = g.cle === etat.choisi;
           return h('tr', { class: `ta-ligne-cliquable${ouvert ? ' ta-ligne-choisie' : ''}`, dataset: { groupe: g.cle }, onclick: () => { etat.choisi = ouvert ? null : g.cle; dessiner(false); if (etat.choisi) zoneDetail.scrollIntoView?.({ block: 'nearest' }); } },
             h('td', { class: 'ta-prix-designation', dataset: { libelle: 'Article interne' } }, h('button', { type: 'button', class: 'ta-lien-ligne', 'aria-expanded': String(ouvert), title: ouvert ? 'Fermer le détail' : 'Voir la courbe et le détail des achats' }, g.nom), h('small', { class: 'ta-prix-date' }, nbArticles(g)),
-              g.peu_de_donnees ? h('span', { class: 'ta-badge ta-badge-signal ta-badge-peu', title: TEXTE_PEU_DE_DONNEES, dataset: { role: 'badge-peu' } }, 'Peu de données') : null),
+              g.peu_de_donnees ? badgeAvecBulle('Peu de données', TEXTE_PEU_DE_DONNEES, { classe: 'ta-badge-peu', role: 'badge-peu' }) : null),
             h('td', { class: 'ta-droite', dataset: { libelle: 'Dépense' } }, formater(g.depense, 'euros0')),
-            h('td', { class: 'ta-droite ta-prix-cellule', dataset: { libelle: 'Moins cher', role: 'moins-cher' } }, cellulePrix(g.moins_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.unites)),
-            h('td', { class: 'ta-droite ta-prix-cellule', dataset: { libelle: 'Plus cher', role: 'plus-cher' } }, cellulePrix(g.plus_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.seul)),
+            h('td', { class: 'ta-droite ta-prix-cellule', dataset: { libelle: 'Moins cher', role: 'moins-cher' } }, cellulePrix(g.moins_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.unites, 'Moins cher')),
+            h('td', { class: 'ta-droite ta-prix-cellule', dataset: { libelle: 'Plus cher', role: 'plus-cher' } }, cellulePrix(g.plus_cher, RAISONS_VIDE[g.raison_vide] ?? RAISONS_VIDE.seul, 'Plus cher')),
             h('td', { class: 'ta-droite', dataset: { libelle: 'Écart', role: 'ecart' } }, celluleEcart(g)),
             h('td', { class: 'ta-droite', dataset: { libelle: 'Var.' } }, variation(g.variation_pct)));
         })))),

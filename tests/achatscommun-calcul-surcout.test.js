@@ -245,3 +245,74 @@ describe('C12 : le calcul du surcoût en deux montants (logique partagée)', () 
     assert.equal(lettreArticle(26), 'AA');
   });
 });
+
+// N3-B (règle de Jérôme du 02/12/2026, docs/consignes-ui.md) : « – » suivi d'un ⓘ pour les RAISONS que la logique rend déjà. Les mots des raisons ne changent pas
+// (fichiers copiés vers le serveur) ; la vue décide seulement : valeur connue (elle reste écrite) ou manque (« – ⓘ », la raison dans la bulle).
+describe('N3-B la vue transforme une raison de manque en « – ⓘ » ; une valeur connue reste écrite', () => {
+  const lireSource = (f) => readFileSync(new URL(`../js/modules/achatscommun/${f}`, import.meta.url), 'utf8');
+  const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
+  test('B3-1 estUnManque : C4 et C5 (et F2, F3, F4) sont des manques ; « 0 € (le moins cher) », « 0 € (au prix du moins cher) » et « moins de 1 € » sont des valeurs', async () => {
+    const { estUnManque, CODES_VALEUR_CONNUE } = await import('../js/modules/achatscommun/donnee-manquante.js');
+    const { RAISONS_SURCOUT_FOURNISSEUR, raisonAucunAchat } = await import('../js/modules/achatscommun/surcout-fournisseurs.js');
+    assert.deepEqual(Object.values(RAISONS_SURCOUT).filter(estUnManque).map((r) => r.code), ['C4', 'C5']);
+    assert.deepEqual(Object.values(RAISONS_SURCOUT_FOURNISSEUR).filter(estUnManque).map((r) => r.code), ['F2', 'F4']);
+    assert.equal(estUnManque(raisonAucunAchat(12)), true);
+    assert.equal(estUnManque(null), false);
+    // Fenêtre « Groupe » des Articles : « 0 € » (G5, tous au prix du moins cher) est une valeur ; « pas assez de données pour le calculer » (G4) est un manque.
+    const { RAISONS_GROUPE } = await import('../js/modules/achatsarticles/association.js');
+    assert.equal(estUnManque({ code: 'G5', texte: RAISONS_GROUPE.G5.court }), false);
+    assert.equal(estUnManque({ code: 'G4', texte: RAISONS_GROUPE.G4.court }), true);
+    assert.equal(estUnManque({ code: 'futur', texte: '0 € (autre cas)' }), false); // filet : un texte qui commence par un montant reste écrit
+    // Une valeur connue commence par un montant (« 0 € », « moins de 1 € ») ; un manque jamais : la liste suit les textes, pas l'inverse.
+    for (const r of [...Object.values(RAISONS_SURCOUT), ...Object.values(RAISONS_SURCOUT_FOURNISSEUR)]) assert.equal(CODES_VALEUR_CONNUE.includes(r.code), /^(0 €|moins de 1 €)/.test(r.texte), r.code);
+  });
+  test('B3-2 bulleDeRaison : l’explication quand la raison en a une (C4, C5, F4), sinon ses mots, en phrase (majuscule, point), sans rien changer aux mots', async () => {
+    const { bulleDeRaison, phraseBulle, BULLE_NON_LUE } = await import('../js/modules/achatscommun/donnee-manquante.js');
+    const { RAISONS_SURCOUT_FOURNISSEUR, raisonAucunAchat } = await import('../js/modules/achatscommun/surcout-fournisseurs.js');
+    assert.equal(bulleDeRaison(RAISONS_SURCOUT.C4), 'Les quantités achetées manquent : le prix moyen ne peut pas être calculé.');
+    assert.equal(bulleDeRaison(RAISONS_SURCOUT.C5), 'Le calcul au prix moyen n’est pas encore installé dans la base.');
+    assert.equal(bulleDeRaison(RAISONS_SURCOUT_FOURNISSEUR.F2), 'Pas de comparaison (aucun article comparé à un autre fournisseur).');
+    assert.equal(bulleDeRaison(RAISONS_SURCOUT_FOURNISSEUR.F4), 'Pas disponible pour l’instant : le calcul du surcoût n’a pas pu être lu.');
+    assert.equal(bulleDeRaison(raisonAucunAchat(24)), 'Aucun achat sur 24 mois.');
+    assert.equal(bulleDeRaison(null), '');
+    assert.match(BULLE_NON_LUE, /^Pas disponible pour l’instant : .+\.$/);
+    // La même mise en phrase que le tableau Négociations (une seule règle d'écriture des bulles).
+    const neg = await import('../js/modules/tableauachats/negociations-logique.js');
+    for (const t of ['pas assez de données pour le calculer', 'Déjà une phrase.', '', 'aucun achat sur 12 mois', 'vraiment ?']) assert.equal(phraseBulle(t), neg.phraseBulle(t));
+  });
+  test('B3-3 les deux puces du surcoût : un montant qui manque est « – ⓘ » (manqueDeRaison), une valeur connue reste écrite ; jamais un tiret seul', () => {
+    const vue = sansCommentaires(lireSource('calcul-surcout-vue.js'));
+    assert.match(vue, /!r \? valeurManquante\(BULLE_NON_LUE, libelleCase\) : estUnManque\(r\) \? manqueDeRaison\(r, libelleCase\) : r\.texte\)/);
+    assert.doesNotMatch(vue, /'[—–]'/);
+  });
+  test('B3-4 cas 8 : dans la bulle du calcul (tableau du détail), pas de ⓘ ; un total absent écrit sa raison en toutes lettres', async () => {
+    const vue = sansCommentaires(lireSource('calcul-surcout-vue.js'));
+    assert.match(vue, /x\.raison \? x\.raison\.texte : TEXTE_TOTAL_NON_LU\)/);
+    const { TEXTE_TOTAL_NON_LU } = await import('../js/modules/achatscommun/calcul-surcout-vue.js');
+    assert.equal(TEXTE_TOTAL_NON_LU, 'pas disponible pour l’instant');
+    const tableau = vue.slice(vue.indexOf('function tableauDetail('));
+    assert.doesNotMatch(tableau, /valeurManquante|manqueDeRaison/);
+  });
+  test('B3-5 surcoût par fournisseur (cellule de la liste et totaux de la fiche) : même règle, par une seule fonction ; plus de « — »', () => {
+    const vue = sansCommentaires(lireSource('surcout-fournisseurs-vue.js'));
+    assert.match(vue, /const raisonOuManque = \(raison, libelle\) => \(!raison \? valeurManquante\(BULLE_NON_LUE, libelle\) : estUnManque\(raison\) \? manqueDeRaison\(raison, libelle\) : raison\.texte\);/);
+    assert.equal(vue.match(/raisonOuManque\(/g).length, 3); // la cellule à une raison, la cellule à deux montants, le tableau des totaux
+    assert.doesNotMatch(vue, /'[—–]'/);
+  });
+  test('B2-1 cartes d’article (Prix et hausses ET fenêtre « Groupe ») : Dépense, Premier, Dernier et Variation absents sont « – ⓘ », avec les mêmes bulles dans les deux écrans', async () => {
+    const { BULLES_CHIFFRES } = await import('../js/modules/achatscommun/courbe-groupe.js');
+    assert.deepEqual({ ...BULLES_CHIFFRES }, {
+      aucunAchat: 'Aucun achat de cet article sur la période.',
+      variationUneDate: 'Variation non calculable : une seule date d’achat.',
+      variationSansAchat: 'Variation non calculable : aucun achat de cet article sur la période.',
+    });
+    const carte = sansCommentaires(lireSource('courbe-groupe.js'));
+    const chiffres = carte.slice(carte.indexOf('export function chiffresArticle('), carte.indexOf('export function zoneCourbe('));
+    assert.doesNotMatch(chiffres, /'[—–]'/);
+    assert.equal(chiffres.match(/BULLES_CHIFFRES\.aucunAchat/g).length, 3); // un prix absent (Premier, Dernier de secours), Dépense, Dernier
+    assert.match(chiffres, /BULLES_CHIFFRES\.variationSansAchat : BULLES_CHIFFRES\.variationUneDate, 'Variation'\)/);
+    assert.match(chiffres, /cellule\('Dépense', '…', 'depense'\)/); // pendant la lecture : « … », pas un manque
+    // Un seul fichier pour les deux écrans (cohérence entre les écrans) : ni l'un ni l'autre ne refait ses chiffres.
+    for (const f of ['../js/modules/tableauachats/onglet-prix.js', '../js/modules/achatsarticles/ecran-association.js']) assert.match(readFileSync(new URL(f, import.meta.url), 'utf8'), /chiffresArticle\(/);
+  });
+});

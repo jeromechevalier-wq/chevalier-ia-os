@@ -191,7 +191,8 @@ export function enJeuDe(l, moyen = false) {
 // ------------------------------------------------------------------ Donnée manquante : « – » suivi d'un ⓘ (règle de Jérôme du 02/12/2026, docs/consignes-ui.md)
 /** Le texte de la bulle de chaque case sans valeur du tableau (la case montre « – » et le ⓘ commun ; jamais de phrase dans la case). */
 export const BULLES_NEGOCIATION = Object.freeze({
-  pasEncoreDeResultat: 'Pas encore de résultat : note-le avec le bouton « Noter le résultat ».',
+  // Sans bouton sur la ligne (une négociée sans prix lu) : la bulle ne cite aucun bouton. Avec un bouton : `bullePasEncoreDeResultat` cite son VRAI nom.
+  pasEncoreDeResultat: 'Pas encore de résultat : aucun prix obtenu n’est noté pour l’instant.',
   termineeSansResultat: 'Terminée sans résultat : aucun prix obtenu n’a été noté.',
   prixMoyenInconnu: 'Prix moyen inconnu : pas assez d’achats sur la période pour le calculer.',
   dernierPrixInconnu: 'Dernier prix inconnu : aucun achat de cet article n’a été retrouvé.',
@@ -205,21 +206,34 @@ export const phraseBulle = (raison) => { const t = String(raison ?? '').trim(); 
  * « Prix obtenu » sans montant : la bulle si la valeur MANQUE (pas encore de résultat, terminée sans résultat), ou null quand la case porte une information à garder telle quelle
  * (cas 4 tranché par Jérôme : « refusée : le prix reste 100,00 € », « avoir 40,00 € » ne sont pas des données manquantes).
  */
+/** « Pas encore de résultat » : la bulle cite le vrai nom du bouton de la ligne (négociation ou contestation) ; aucune mention de bouton quand la ligne n'en a pas. */
+export const bullePasEncoreDeResultat = (l) => (aBoutonNoter(l) ? `Pas encore de résultat : note-le avec le bouton « ${texteBoutonNoter(l)} ».` : BULLES_NEGOCIATION.pasEncoreDeResultat);
 export function bullePrixObtenu(l) {
   const o = textesPrixObtenu(l);
   if (o.montant) return null;
-  if (o.raison === TEXTES_MANQUANTS.pasEncoreDeResultat) return BULLES_NEGOCIATION.pasEncoreDeResultat;
+  if (o.raison === TEXTES_MANQUANTS.pasEncoreDeResultat) return bullePasEncoreDeResultat(l);
   if (o.raison === TEXTES_MANQUANTS.termineeSansResultat) return BULLES_NEGOCIATION.termineeSansResultat;
   return null;
 }
 /**
  * « En jeu » sans montant arrondi : la bulle (la raison ENTIÈRE, mêmes mots que la base et l'assistant) si le montant MANQUE, ou null quand la case porte une valeur connue à
- * garder telle quelle : « moins de 1 € », « 0 € (le prix obtenu n’est pas plus bas que le prix moyen d’avant) ».
+ * garder telle quelle : « moins de 1 € », « 0 € » (voir `zeroEnJeu`), et « plus comptées depuis le 30/11 » d'une négociation terminée (une information, pas un manque,
+ * comme « refusée : le prix reste… »). Une même cause dit le même texte complet dans toutes les cases de la ligne : « Terminée sans résultat : … » (Prix obtenu ET En jeu).
  */
+export const estPlusComptee = (raison) => /^plus comptées/.test(String(raison ?? ''));
 export function bulleEnJeu(l, moyen = false) {
   const e = enJeuDe(l, moyen);
-  if (e.montant || e.raison === 'moins de 1 €' || e.raison === TEXTES_MANQUANTS.economiesMoyenZero) return null;
+  if (e.montant || e.raison === 'moins de 1 €' || e.raison === TEXTES_MANQUANTS.economiesMoyenZero || estPlusComptee(e.raison)) return null;
+  if (e.raison === TEXTES_MANQUANTS.termineeSansResultat) return BULLES_NEGOCIATION.termineeSansResultat;
   return phraseBulle(e.raison);
+}
+/**
+ * « 0 € (le prix obtenu n’est pas plus bas que le prix moyen d’avant) » : la case écrit « 0 € » (une valeur connue), suivi d'un ⓘ dont la bulle porte la parenthèse.
+ * Rend { texte, bulle } pour ce cas, sinon null.
+ */
+export const BULLE_ZERO_EN_JEU = 'Le prix obtenu n’est pas plus bas que le prix moyen d’avant.';
+export function zeroEnJeu(l, moyen = false) {
+  return enJeuDe(l, moyen).raison === TEXTES_MANQUANTS.economiesMoyenZero ? { texte: `0${NBSP}€`, bulle: BULLE_ZERO_EN_JEU } : null;
 }
 
 // ------------------------------------------------------------------ Les filtres (fenêtre « Filtres » et pastilles sous la barre)

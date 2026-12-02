@@ -27,7 +27,7 @@ import { fenetreResultatNegociation } from './fenetre-resultat.js';
 import {
   TITRE, EXPLICATION, ROUTE_HAUSSES, TEXTES, TYPES, COLONNES, BULLES_NEGOCIATION, bulleEnJeu, bullePrixObtenu, CRITERES_TRI, CRITERES_VIDES, criteresDeDepart, criteresPoses, colonneFiltree, compteursListe, enJeuDe, etatsEnCours,
   fichierNegociations, filtrerNegociations, lettresSecours, legendeFournisseurs, libelleMoyenCourt, lireTri, moisDeLaListe, nombreFiltres, nomArticle, pastilleEtat, pastillesFiltres,
-  aBoutonNoter, aLienChanger, estContestation, etatsDansLOrdre, libelleType, texteBoutonNoter, phraseFinNegociation, retirerCritere, sousPastille, texteCompteur, texteDepense, texteFermeesCachees, texteJours, textePied, textesPrixAvant, textesPrixObtenu, texteLignesFermees, titreLegende, trierNegociations, triApresClic,
+  aBoutonNoter, aLienChanger, estContestation, etatsDansLOrdre, libelleType, texteBoutonNoter, phraseFinNegociation, retirerCritere, sousPastille, texteCompteur, texteDepense, texteFermeesCachees, texteJours, textePied, textesPrixAvant, textesPrixObtenu, zeroEnJeu, texteLignesFermees, titreLegende, trierNegociations, triApresClic,
 } from './negociations-logique.js';
 
 const CLE_TRI = 'tri.negociations';
@@ -204,6 +204,9 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     if (e.montant) return h('td', { ...base, dataset: { ...base.dataset, genre: e.genre ?? '' } },
       h('span', { class: `neg-jeu neg-jeu-${e.genre}` }, e.montant), h('span', { class: 'neg-sous' }, e.genre === 'economies' ? 'économies' : 'surcoût'));
     // Sans montant (règle du 02/12/2026) : « – » suivi du ⓘ, la bulle dit la raison ENTIÈRE ; jamais de phrase dans la case. Une valeur connue (« moins de 1 € ») reste écrite.
+    // « 0 € » est une valeur connue : elle reste écrite, et le ⓘ dit pourquoi elle vaut zéro (la parenthèse d'avant passe dans la bulle).
+    const zero = zeroEnJeu(l, moyen);
+    if (zero) return h('td', { ...base, dataset: { ...base.dataset, genre: 'zero' } }, h('span', { class: 'neg-jeu neg-zero', dataset: { role: moyen ? 'en-jeu-moyen-zero' : 'en-jeu-zero' } }, zero.texte, iconeInfo(zero.bulle, base.dataset.libelle)));
     const bulle = bulleEnJeu(l, moyen);
     return h('td', { ...base, dataset: { ...base.dataset, genre: 'manquant' } }, bulle ? valeurManquante(bulle, base.dataset.libelle) : texteCoupe(l, e.court ?? e.raison, moyen ? 'en-jeu-moyen-raison' : 'en-jeu-raison', 'neg-sous neg-raison'));
   };
@@ -289,7 +292,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     if (!ouverts.has(l.cle)) return [tr];
     // La ligne ouverte (dessin v3b 3a) : le texte entier sur toute la largeur, sous un titre en petites capitales, puis « réduire ». Cas 5 tranché par Jérôme (02/12/2026) :
     // la raison d'une case « – ⓘ » est dans sa bulle, plus ici ; restent l'article, la note, et le texte entier d'une information écrite dans la case (jamais « – ⓘ »).
-    const jeu = [[false, 'En jeu sur un an, au dernier prix'], [true, 'En jeu sur un an, au prix moyen']].map(([m, titre]) => ({ titre, e: enJeuDe(l, m), bulle: bulleEnJeu(l, m) })).filter((x) => !x.e.montant && !x.bulle);
+    const jeu = [[false, 'En jeu sur un an, au dernier prix'], [true, 'En jeu sur un an, au prix moyen']].map(([m, titre]) => ({ titre, e: enJeuDe(l, m), bulle: bulleEnJeu(l, m) ?? zeroEnJeu(l, m)?.bulle })).filter((x) => !x.e.montant && !x.bulle);
     const bloc = (titre, contenu, role) => h('div', { class: 'neg-detail-bloc', dataset: { role } }, h('p', { class: 'neg-detail-titre' }, titre), h('p', { class: 'neg-detail-texte' }, contenu));
     const detail = h('tr', { class: 'neg-detail', dataset: { role: 'neg-detail', decision: l.decision_id } },
       h('td', { colspan: String(COLONNES.length), class: 'neg-detail-cellule' },

@@ -1,7 +1,8 @@
 // Module Achats « Chantiers » (24/11/2026, PR 6) : tests de la logique pure, des favoris, de l'export CSV et de la couche de données (faux réseau, aucun appel réel).
 // La logique est recopiée de l'appli d'origine : ces cas sont le filet du portage (mêmes règles, mêmes messages).
 import { test, describe } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect, espion } from './_expect-achatschantiers.js';
 import * as L from '../js/modules/achatschantiers/logique.js';
 import * as F from '../js/modules/achatschantiers/favoris.js';
@@ -282,8 +283,10 @@ describe('chiffres du budget', () => {
     expect(L.lignesChiffres(ligne).map((x) => x.manque)).toEqual([null, null, null, null, null]);
     const sans = L.lignesChiffres({ ...ligne, budget_renseigne: false, budget_ht: 0, reste_ht: 0, pct_budget_consomme: null });
     expect(sans.map((x) => [x.id, x.manque])).toEqual([
-      ['budget', 'Budget non renseigné : saisis-le dans la fiche du chantier.'], ['accepte', null], ['attente', null],
-      ['reste', 'Non calculable sans budget : saisis le budget dans la fiche du chantier.'], ['pct', 'Non calculable sans budget : saisis le budget dans la fiche du chantier.']]);
+      // Reste f de la PR 909 : dans la fenêtre, on est déjà dans la fiche : la bulle montre « le champ ci-dessous ».
+      ['budget', 'Budget non renseigné : saisis-le dans le champ ci-dessous.'], ['accepte', null], ['attente', null],
+      ['reste', 'Non calculable sans budget : saisis le budget dans le champ ci-dessous.'], ['pct', 'Non calculable sans budget : saisis le budget dans le champ ci-dessous.']]);
+    expect(sans.some((x) => /fiche du chantier/.test(x.manque ?? ''))).toBe(false);
     const trous = L.lignesChiffres({ ...ligne, accepte_ht: null, pct_budget_consomme: null });
     const PAS_DISPO = 'Pas disponible pour l’instant : les chiffres de ce chantier n’ont pas pu être lus. Réessaie plus tard.';
     expect(trous.filter((x) => x.manque).map((x) => [x.id, x.manque])).toEqual([['accepte', PAS_DISPO], ['pct', PAS_DISPO]]);
@@ -383,13 +386,28 @@ describe('export CSV', () => {
     const col = (nom) => cellules[C.ENTETES_CHANTIERS.indexOf(nom)];
     expect([col('Budget HT'), col('Date de début'), col('Date de fin prévue')]).toEqual(['', '', '30/09/2026']);
   });
-  test('M2 valeurManquante sans raison est refusé : jamais un tiret sans sa bulle', async () => {
-    const { valeurManquante } = await import('../js/os/ui.js');
-    for (const vide of ['', '   ', null, undefined]) {
-      let message = 'aucune erreur';
-      try { valeurManquante(vide, 'Budget'); } catch (e) { message = e.message; }
-      expect(message).toMatch(/dit toujours pourquoi/);
+  // Reste a de la PR 909 : une raison vide ne lève plus d'erreur en production (l'écran ne casse pas) ; repli sur « Raison non précisée. » + console.error.
+  // Le repli lui-même est joué dans un vrai navigateur (tests/e2e/achatschantiers.spec.js, « R-a ») ; ici, le verrou sur le code et sur les appels du dépôt.
+  test('M2 valeurManquante sans raison : repli « Raison non précisée. » et erreur dans la console, jamais d’exception ni de tiret seul ; aucun appel du dépôt ne passe une raison vide en dur', async () => {
+    const { RAISON_NON_PRECISEE } = await import('../js/os/ui.js');
+    expect(RAISON_NON_PRECISEE).toBe('Raison non précisée.');
+    const ui = readFileSync(new URL('../js/os/ui.js', import.meta.url), 'utf8');
+    const corps = ui.slice(ui.indexOf('export function valeurManquante('), ui.indexOf('\n}\n', ui.indexOf('export function valeurManquante(')));
+    expect(corps.includes('throw')).toBe(false);
+    expect(corps.includes('console.error(')).toBe(true);
+    expect(corps.includes('raison = RAISON_NON_PRECISEE')).toBe(true);
+    expect(corps.includes('iconeInfo(raison, nom)')).toBe(true); // le ⓘ est toujours là : jamais un tiret seul
+    // Aucun appel du dépôt avec une raison vide écrite en dur ('' , "", ``, null, undefined), ni sans argument.
+    const fichiers = [];
+    const parcourir = (dossier) => { for (const e of readdirSync(dossier, { withFileTypes: true })) { const p = `${dossier}/${e.name}`; if (e.isDirectory()) parcourir(p); else if (p.endsWith('.js')) fichiers.push(p); } };
+    parcourir(fileURLToPath(new URL('../js', import.meta.url)));
+    let appels = 0;
+    for (const f of fichiers) {
+      const code = readFileSync(f, 'utf8');
+      appels += (code.match(/valeurManquante\(/g) ?? []).length;
+      expect(/valeurManquante\(\s*(?:''|""|``|null|undefined)?\s*[,)]/.test(code), `${f} : valeurManquante appelé avec une raison vide en dur`).toBe(false);
     }
+    expect(appels > 5).toBe(true);
   });
   test('M11 la règle du 02/12/2026 (« – » suivi d’un ⓘ) est écrite dans docs/consignes-ui.md, avec le composant et les exceptions tranchées', () => {
     const doc = readFileSync(new URL('../docs/consignes-ui.md', import.meta.url), 'utf8');

@@ -238,3 +238,46 @@ describe('A87 les pastilles de « Prix et hausses » restent celles de l’écra
     assert.doesNotMatch(sansComm(lire('css/tableauachats.css')), /\.filtre-rapide \{[^}]*border:/);
   });
 });
+
+// N3-B (règle de Jérôme du 02/12/2026, docs/consignes-ui.md) : « – » suivi d'un ⓘ sur Prix et hausses. Un test par critère ; les écrans sont vus dans tests/e2e/tableauachats.spec.js.
+describe('N3-B Prix et hausses : la donnée manquante est « – ⓘ »', () => {
+  const prix = sansComm(lire(`${DOSSIER}/onglet-prix.js`));
+  test('P1 « Moins cher » et « Plus cher » sans prix : le composant commun, avec la raison de RAISONS_VIDE et le nom de la colonne ; plus de « — » ni de raison au survol seulement', () => {
+    assert.match(prix, /function cellulePrix\(point, raisonVide, libelle\) \{\s*if \(!point\) return valeurManquante\(raisonVide, libelle\);/);
+    assert.match(prix, /cellulePrix\(g\.moins_cher, RAISONS_VIDE\[g\.raison_vide\] \?\? RAISONS_VIDE\.unites, 'Moins cher'\)/);
+    assert.match(prix, /cellulePrix\(g\.plus_cher, RAISONS_VIDE\[g\.raison_vide\] \?\? RAISONS_VIDE\.seul, 'Plus cher'\)/);
+  });
+  test('P2 « Écart » sans valeur : valeurManquante(RAISONS_VIDE…, « Écart »)', () => {
+    assert.match(prix, /if \(g\.ecart_pct === null\) return valeurManquante\(RAISONS_VIDE\[g\.raison_vide\] \?\? RAISONS_VIDE\.seul, 'Écart'\);/);
+  });
+  test('P3 « Var. » non calculable : valeurManquante avec « Variation non calculable : une seule date d’achat sur la sélection. »', () => {
+    assert.match(prix, /export const TEXTE_VARIATION_NON_CALCULABLE = 'Variation non calculable : une seule date d’achat sur la sélection\.';/);
+    assert.match(prix, /if \(pct === null\) return valeurManquante\(TEXTE_VARIATION_NON_CALCULABLE, 'Var\.'\);/);
+  });
+  test('P4 le badge « Peu de données » est GARDÉ, écrit en toutes lettres, avec sa bulle (ligne du tableau ET carte d’un article) ; jamais remplacé par « – »', () => {
+    assert.equal(prix.match(/badgeAvecBulle\('Peu de données', /g).length, 2);
+    assert.match(prix, /badgeAvecBulle\('Peu de données', TEXTE_PEU_DE_DONNEES, \{ classe: 'ta-badge-peu', role: 'badge-peu' \}\)/);
+    const commun = sansComm(lire('js/modules/achatscommun/donnee-manquante.js'));
+    assert.match(commun, /const info = iconeInfo\(bulle, texte\);/); // le MÊME ⓘ que partout
+    assert.match(commun, /e\.stopPropagation\(\);/); // le clic n'ouvre pas la ligne ni la carte
+    assert.doesNotMatch(commun.slice(commun.indexOf('export function badgeAvecBulle')), /valeurManquante/);
+  });
+  test('P5 nombres des trois filtres d’état illisibles : « – » dans chaque bouton, UN seul ⓘ posé après les trois boutons (jamais un bouton dans un bouton)', () => {
+    assert.match(prix, /etats \? String\(comptes\[f\.id\]\) : '–'\)/);
+    assert.equal(prix.match(/iconeInfo\(TEXTE_ETATS_INDISPONIBLES/g).length, 1);
+    assert.match(prix, /remplir\(zonePastilles, \.\.\.boutonsEtat, infoEtats, poids\.element,/);
+    assert.match(prix, /const infoEtats = etats \? null : /); // seulement quand les nombres manquent
+  });
+  test('P6 carte d’un article en hausse, chiffres des cartes illisibles : la boîte du surcoût reste et dit « Surcoût sur un an : – ⓘ »', () => {
+    assert.match(prix, /export const TEXTE_SURCOUT_NON_LU = 'Pas disponible pour l’instant : le calcul n’a pas pu être lu\.';/);
+    assert.match(prix, /if \(enHausse && !donnees\.cartes && !moyenSeul\) return h\('div', \{ class: 'ta-surcout', dataset: \{ role: 'surcout', etat: 'non-lu' \} \}, surcoutNonLu\(TEXTE_SURCOUT_NON_LU\)\);/);
+    const vue = sansComm(lire('js/modules/achatscommun/calcul-surcout-vue.js'));
+    assert.match(vue, /TEXTE_SURCOUT_SANS_VALEUR = 'Surcoût sur un an : '/);
+    assert.match(vue, /TEXTE_SURCOUT_SANS_VALEUR, valeurManquante\(bulle, 'Surcoût sur un an'\)/);
+  });
+  test('B1-verrou onglet-prix.js ne rend plus aucun tiret seul (« — » ou « – ») hors du nombre d’un bouton de filtre, et n’écrit plus une raison dans un `title` de case', () => {
+    assert.doesNotMatch(prix, /'—'/);
+    assert.equal(prix.match(/'–'/g).length, 1); // le nombre manquant d'un bouton de filtre (cas 7), suivi du ⓘ unique
+    assert.doesNotMatch(prix, /class: 'ta-neutre', title:/);
+  });
+});
