@@ -4,6 +4,8 @@
 -- Ce qu'il fait, table par table :
 --   1. il REFUSE (rien n'est changé) si un espace a une ligne EN SERVICE différente du modèle (autre texte, autre réglage, ou ligne absente
 --      du modèle) : sans espace, il ne peut rester qu'UNE ligne par table / objet / champ, et il ne choisit pas entre deux textes ;
+--      REMÈDE quand il refuse pour cette raison : jouer d'abord   select public.preparer_espaces();   (compte propriétaire des tables : elle
+--      réaligne la copie de chaque espace sur le modèle), puis relancer ce script ;
 --   2. il garde les lignes de l'espace modèle : ce sont les lignes d'avant 050 (mêmes identifiants) ;
 --   3. il RETIRE les copies des autres espaces (faites par preparer_espace : des doubles exacts du modèle, ou des doubles archivés), et les
 --      trois lignes du mode d'emploi nées de 050 (la colonne espace_id de ces trois tables). C'est la seule vraie suppression de la base :

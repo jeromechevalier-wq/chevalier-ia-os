@@ -1,5 +1,5 @@
 -- 051 : le PRIX DE RÉFÉRENCE d'un article, l'alarme sur une ligne de facture qui le dépasse, et la CONTESTATION (négociation des hausses, partie 2).
--- PLAN : pas encore appliquée. À installer APRÈS 050 (elle lit decisions_hausses de 043, v_hausses_etat de 044, resultats_decisions et v_negociations de 048 ;
+-- Installée dans l'espace pilote le 02/12/2026. À installer APRÈS 050 (elle lit decisions_hausses de 043, v_hausses_etat de 044, resultats_decisions et v_negociations de 048 ;
 -- refus sinon), et APRÈS la mise en ligne des écrans de la partie 2 (jamais avant : un article reviendrait « à traiter » sans la phrase qui dit pourquoi).
 --
 -- LA RÈGLE UNIQUE (décision de Jérôme du 02/12/2026) : un prix NÉGOCIÉ ou ACCEPTÉ devient le prix de référence de l'article. Dès qu'une ligne de facture

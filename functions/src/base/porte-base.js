@@ -99,7 +99,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
  * Colonnes nommées et tri obligatoire (base/assistant-achats.js) ; aucun outil « requête libre ».
  */
-// Mode d'emploi de la base (migration 013, PR 2b du 27/11/2026) : structure commune sans espace, lecture seule pour `porte` ; l'écran ET l'assistant le lisent (la base fait foi).
+// Mode d'emploi de la base (migration 013, PR 2b du 27/11/2026) : depuis la migration 050 (02/12/2026), ces tables ont espace_id comme toutes les autres (le registre et le
+// mode d'emploi sont copiés dans chaque espace depuis l'espace modèle) ; lecture seule pour `porte` ; l'écran ET l'assistant le lisent (la base fait foi).
 // A64 (036) : v_factures_test, le champ `test` des factures rendues.
 // 043 (idée 13) : v_hausses_etat, et articles_fournisseur (désignation, référence, unité, fournisseur de l'article), pour l'outil
 // lister_hausses_achat (montrer le prix, la variation et le fournisseur avant de décider).

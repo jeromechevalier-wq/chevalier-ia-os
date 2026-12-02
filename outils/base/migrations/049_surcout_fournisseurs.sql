@@ -1,4 +1,4 @@
--- 049 : le surcoût sur un an PAR FOURNISSEUR et MOIS PAR MOIS, en deux montants (idée 33, dessins validés par Jérôme le 01/12/2026). PLAN : pas encore appliquée.
+-- 049 : le surcoût sur un an PAR FOURNISSEUR et MOIS PAR MOIS, en deux montants (idée 33, dessins validés par Jérôme le 01/12/2026). Installée dans l'espace pilote le 01/12/2026.
 -- À installer APRÈS 047 (elle lit v_hausses_surcout_lignes et v_hausses_calcul_surcout de 047 ; refus sinon). Elle ne demande pas 048 (et 048 ne la demande pas).
 --
 -- Le besoin : la liste des Fournisseurs aura une colonne « Surcoût sur un an » (deux montants : au dernier prix, puis au prix moyen sur N mois), la fiche du

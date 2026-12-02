@@ -1,4 +1,4 @@
--- 048 : le RÉSULTAT des négociations des hausses (négociation des hausses, partie 1, décisions de Jérôme du 01/12/2026). PLAN : pas encore appliquée.
+-- 048 : le RÉSULTAT des négociations des hausses (négociation des hausses, partie 1, décisions de Jérôme du 01/12/2026). Installée dans l'espace pilote le 01/12/2026.
 -- À installer APRÈS 047 (elle lit decisions_hausses de 043, v_hausses_cartes de 046 et v_hausses_calcul_surcout de 047 ; refus sinon).
 --
 -- Le besoin : sur une décision « À négocier » (043), une personne note le résultat de son appel au fournisseur : « J'ai obtenu un prix » (le prix obtenu,
