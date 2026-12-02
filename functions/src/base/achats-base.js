@@ -18,7 +18,9 @@
 //     A43 b du 29/11/2026 : défaire tout un groupe d'articles en un geste ;
 //     A57 du 29/11/2026 : revenir en arrière juste après le refus d'une suggestion ; 040 du 30/11/2026 : « Oublier ce refus » ;
 //     043 du 30/11/2026 (idée 13) : décider d'une hausse de prix, Acceptée ou À négocier ; « Changer de fournisseur » retiré le 30/11/2026 ;
-//     048 du 01/12/2026 (négociation des hausses, partie 1) : noter le résultat d'une négociation, Obtenu (nouveau prix, date de fin facultative) ou Refusé) ;
+//     048 du 01/12/2026 (négociation des hausses, partie 1) : noter le résultat d'une négociation, Obtenu (nouveau prix, date de fin facultative) ou Refusé ;
+//     051 du 02/12/2026 (négociation des hausses, partie 2) : contester le prix d'une ligne de facture plus cher que le prix négocié, noter le résultat de la
+//     contestation (avoir obtenu ou refusé), accepter le nouveau prix depuis une facture (il devient le prix de référence)) ;
 //     une action « personne » (IBAN, décisions sur une facture, rapprochements) est refusée à n8n AVANT la base (décision de Jérôme du 29/11/2026 :
 //     n8n n'accepte ni ne refuse une facture) ;
 //  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères, nombre, date, alertes…) AVANT d'ouvrir la base ;
@@ -395,6 +397,28 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ decision_id: 'uuid', resultat: 'resultat_negociation', prix_obtenu: 'prix?', date_fin: 'date?', note: 'note?' }),
     args: (d) => ({ p_decision_id: d.decision_id, p_resultat: d.resultat, p_prix_obtenu: d.prix_obtenu ?? null, p_date_fin: d.date_fin ?? null, p_note: d.note ?? null }),
   }),
+  // 051 (négociation des hausses, partie 2) : les trois gestes du prix de référence. La demande dit le prix facturé que la personne a VU (prix_facture de
+  // v_lignes_prix_reference, dans l'unité du prix) : la base refuse s'il a changé (prix_change) ou si la ligne n'est plus au-dessus du prix de référence
+  // (pas_de_depassement) ; les prix, la quantité et l'écart écrits sont lus dans la base. Une personne seulement, jamais n8n. Rien n'est envoyé au fournisseur.
+  // Contester : seulement contre un prix NÉGOCIÉ (pas_negocie sinon) ; la facture n'est jamais touchée ; un 2e clic rend la même contestation.
+  contester_prix_ligne: Object.freeze({
+    fonction: 'contester_prix_ligne', personne: true, rend: 'contestation_id',
+    cles: Object.freeze({ ligne_id: 'uuid', prix_facture: 'prix' }),
+    args: (d) => ({ p_ligne_id: d.ligne_id, p_prix_vu: d.prix_facture }),
+  }),
+  // Le résultat d'une contestation : avoir_obtenu (montant obligatoire, plus grand que 0 ; plus grand que l'écart : accepté, l'écran prévient) ou refuse (sans
+  // montant). Un nouveau résultat archive l'ancien (historique gardé). Le prix négocié n'est pas touché. La note : 20 000 caractères au plus.
+  noter_resultat_contestation: Object.freeze({
+    fonction: 'noter_resultat_contestation', personne: true, rend: 'resultat_id',
+    cles: Object.freeze({ contestation_id: 'uuid', resultat: 'resultat_contestation', montant_obtenu: 'prix?', note: 'note?' }),
+    args: (d) => ({ p_contestation_id: d.contestation_id, p_resultat: d.resultat, p_montant_obtenu: d.montant_obtenu ?? null, p_note: d.note ?? null }),
+  }),
+  // « Accepter le nouveau prix » : une nouvelle décision « Acceptée » au prix facturé remplace la décision en cours (prix négocié ou accepté dépassé).
+  accepter_prix_ligne: Object.freeze({
+    fonction: 'accepter_prix_ligne', personne: true, rend: 'decision_id',
+    cles: Object.freeze({ ligne_id: 'uuid', prix_facture: 'prix' }),
+    args: (d) => ({ p_ligne_id: d.ligne_id, p_prix_vu: d.prix_facture }),
+  }),
   // 044 (plan C8) : la période des Achats (12 ou 24 mois), réglée depuis l'écran Réglages par un compte de la maison. `ecranSeulement` : toute autre voie
   // (n8n, assistants) est refusée AVANT la base ; la base refait le contrôle (app.par_ou = 'ecran'). Rien de rendu : l'écran relit v_reglages_achats.
   regler_periode_achats: Object.freeze({
@@ -410,6 +434,8 @@ export const PERIODES_ACHATS = Object.freeze([12, 24]);
 export const DECISIONS_HAUSSE = Object.freeze(['acceptee', 'a_negocier']);
 /** 048 : les résultats possibles d'une négociation (liste fermée de la base, liste_resultats_decision()). */
 export const RESULTATS_NEGOCIATION = Object.freeze(['obtenu', 'refuse']);
+/** 051 : les résultats possibles d'une contestation (liste fermée de la base, liste_resultats_contestation()). */
+export const RESULTATS_CONTESTATION = Object.freeze(['avoir_obtenu', 'refuse']);
 /** 048 : la note d'un résultat, 20 000 caractères au plus (la base n'a pas de plafond ; la porte en met un). */
 export const NOTE_MAX = 20_000;
 /** `champs` (modifier_fournisseur, modifier_agence) : un objet simple, 1 à 5 clés, valeurs texte (300 caractères au plus) ou null ; A41 : `essai` est un booléen (vrai ou faux, rien d'autre).
@@ -453,6 +479,7 @@ const valeurPermise = (sorte, v) => {
   // 048 : un prix facultatif, le résultat d'une négociation (liste fermée), une note facultative (texte, NOTE_MAX caractères au plus, sans caractère nul : PostgreSQL ne le range pas, refus propre en 400 ici).
   if (sorte === 'prix?') return v === undefined || v === null || valeurPermise('prix', v);
   if (sorte === 'resultat_negociation') return typeof v === 'string' && RESULTATS_NEGOCIATION.includes(v);
+  if (sorte === 'resultat_contestation') return typeof v === 'string' && RESULTATS_CONTESTATION.includes(v); // 051
   if (sorte === 'note?') return v === undefined || v === null || (typeof v === 'string' && v.length <= NOTE_MAX && !v.includes('\u0000'));
   // 044 : une période des Achats (un nombre entier de la liste fermée, jamais un texte).
   if (sorte === 'periode') return Number.isInteger(v) && PERIODES_ACHATS.includes(v);
@@ -543,6 +570,24 @@ const DETAILS_PAR_ACTION = Object.freeze({
     prix_pas_plus_bas: [409, 'Le prix obtenu doit être plus bas que le prix de la décision : sinon, note « Refusé ».'],
     date_fin_passee: [409, 'La date de fin est déjà passée : choisis une date à venir, ou laisse-la vide.'],
     prix_inutile: [400, 'Un refus n’a ni nouveau prix ni date de fin.'],
+  }),
+  // 051 : contester un prix, noter le résultat, accepter le nouveau prix. La facture ou la liste a changé entre l'affichage et le clic : la personne recharge.
+  contester_prix_ligne: Object.freeze({
+    ligne_introuvable: [404, 'Cette ligne de facture n’existe plus (la facture a été relue) : recharge la page.'],
+    pas_de_depassement: [409, 'Cette ligne n’est plus au-dessus du prix négocié : recharge la page.'],
+    pas_negocie: [409, 'Ce prix avait été accepté, pas négocié : il n’y a rien à contester. Tu peux accepter le nouveau prix.'],
+    prix_change: [409, 'Le prix de la facture a changé depuis l’affichage : recharge la page.'],
+  }),
+  noter_resultat_contestation: Object.freeze({
+    contestation_introuvable: [404, 'Cette contestation n’existe pas (ou plus) : recharge la page.'],
+    resultat_inconnu: [400, 'Résultat inconnu : Avoir obtenu ou Refusé.'],
+    montant_manquant: [400, 'Indique le montant obtenu (plus grand que 0), ou choisis « Refusé ».'],
+    montant_inutile: [400, 'Un refus n’a pas de montant obtenu.'],
+  }),
+  accepter_prix_ligne: Object.freeze({
+    ligne_introuvable: [404, 'Cette ligne de facture n’existe plus (la facture a été relue) : recharge la page.'],
+    pas_de_depassement: [409, 'Cette ligne n’est plus au-dessus du prix de référence : recharge la page.'],
+    prix_change: [409, 'Le prix de la facture a changé depuis l’affichage : recharge la page.'],
   }),
   // 044 : la période des Achats.
   regler_periode_achats: Object.freeze({

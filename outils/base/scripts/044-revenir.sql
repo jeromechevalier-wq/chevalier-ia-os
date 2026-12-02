@@ -16,6 +16,12 @@
 -- ORDRE avec 046 : 046-revenir AVANT 044-revenir (ce fichier refuse tant que 046 est installée : il retirerait sans le dire la vue de 046).
 
 -- Le refus arrête ce fichier (« \quit » : seul ce fichier s'arrête), même si l'appelant a mis ON_ERROR_STOP à 0.
+-- 051 (02/12/2026) : refus tant que 051 est installée (051-revenir d'abord) : 051 a refait v_hausses_etat et v_negociations, et ses vues lisent les tables de 043 et 048.
+select (to_regclass('public.v_prix_reference') is not null) as revenir_044_bloque_051 \gset
+\if :revenir_044_bloque_051
+do $$ begin raise exception '044-revenir : la migration 051 est installée : joue d''abord scripts/051-revenir.sql (rien n''a été fait).'; end $$;
+\quit
+\endif
 select coalesce(pg_get_viewdef(to_regclass('public.v_hausses_cartes')) ~ 'couverture', false) as revenir_044_bloque \gset
 \if :revenir_044_bloque
 do $$ begin raise exception '044-revenir : la migration 046 est installée : joue d''abord scripts/046-revenir.sql (rien n''a été fait).'; end $$;

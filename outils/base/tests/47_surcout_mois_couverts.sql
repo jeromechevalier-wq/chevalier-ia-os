@@ -19,6 +19,9 @@
 --        droits, les autres vues et fonctions intactes ; espace-b sur 12 et 24 mois : cartes identiques à 046 ; espace-a sur 24 mois : 250 € de nouveau) ;
 --        044-revenir passe ; 046-revenir refuse sans 044 ; puis 044 et 046 rejouées : tout revient (même texte qu'au départ).
 \ir aides.inc
+-- 051 (prix de référence, 02/12/2026) a refait v_hausses_etat et v_negociations : on repart de la base d'AVANT 051 (ce test prouve les migrations
+-- d'avant ; le comportement avec 051 est prouvé par le test 52). 043-revenir, 044-revenir et 048-revenir refusent tant que 051 est là.
+\ir ../scripts/051-revenir.sql
 \ir ../scripts/049-revenir.sql
 \ir ../scripts/048-revenir.sql
 \ir ../scripts/047-revenir.sql

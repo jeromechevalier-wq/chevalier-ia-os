@@ -57,7 +57,7 @@ export const lire_facture_achat = {
   nom: 'lire_facture_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Lit UNE facture d'achat : ses champs, son chantier, son agence (avec l'entreprise), ses lignes, les vérifications automatiques (les mêmes que l'écran) et les alertes à montrer avant d'accepter. Rend aussi un lien vers le PDF (lienPdf, valable 10 minutes : à donner à la personne, jamais à recopier ailleurs) ou pdf: 'absent'. facture.${TEST_LU} decidePar / archiveePar : e-mail de la personne qui a décidé ou archivé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
+  description: `Lit UNE facture d'achat : ses champs, son chantier, son agence (avec l'entreprise), ses lignes, les vérifications automatiques (les mêmes que l'écran) et les alertes à montrer avant d'accepter. depassementsPrix : les lignes de CETTE facture plus chères que le prix de référence de leur article, c'est-à-dire le prix négocié (genre negocie) ou le prix accepté (genre accepte) ; pour chacune : ligneId, designation, fournisseur, unite, prixReference, fixeLe (le jour où ce prix a été fixé), dateFin (une simple information : elle ne change rien), prixFacture, quantiteFacturee, ecartUnitaire, ecartMontant (l'écart sur la facture) et ecartPct ; liste vide si rien ne dépasse. Exemple : prix négocié 95 €, facturé 100 € pour 10 unités → écart 5 € par unité, 50 € sur la facture. Si elle n'est pas vide, dis-le à la personne avant qu'elle décide de la facture (voir contester_prix_achat et accepter_prix_facture_achat). Rend aussi un lien vers le PDF (lienPdf, valable 10 minutes : à donner à la personne, jamais à recopier ailleurs) ou pdf: 'absent'. facture.${TEST_LU} decidePar / archiveePar : e-mail de la personne qui a décidé ou archivé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
   schema: { factureId: uuid.describe('Identifiant de la facture (voir lister_factures_achat).') },
   executer: (contexte) => service(contexte).lireFacture({ email: contexte.email, factureId: contexte.args.factureId }),
 };
@@ -189,7 +189,7 @@ export const decider_hausse_achat = {
 };
 
 /** 048 (négociation des hausses, partie 1) : les négociations des hausses « À négocier » et leur résultat. Mots communs aux deux outils. */
-const NEGOCIATION_REGLES = 'Une négociation naît d\'une décision « À négocier » (decider_hausse_achat). États : a_negocier (« À négocier » : pas encore de résultat ; en retard après 14 jours), negociee (« Négociée » : un prix plus bas obtenu, en vigueur), terminee (« Terminée » : la date de fin du prix obtenu est passée, ou la décision a changé), refusee (« Refusée » : le fournisseur n\'a pas baissé, le surcoût reste). Les prix sont dans l\'unité du prix (unite ; l\'unité de référence quand l\'article est rapproché) : le prix obtenu se donne dans la MÊME unité que prixAvant. « En jeu sur un an » : les économies d\'une négociée, le surcoût d\'une à négocier ou refusée, rien pour une terminée ; deux montants, au dernier prix (enJeuAn) et au prix moyen d\'avant (enJeuAnMoyen) ; quand un montant manque, raisonEnJeu / raisonEnJeuMoyen disent pourquoi (mêmes mots que l\'écran).';
+const NEGOCIATION_REGLES = 'Une négociation naît d\'une décision « À négocier » (decider_hausse_achat). dateFin : une information affichée, elle ne change rien (ni l\'état, ni les économies, ni les alertes). États : a_negocier (« À négocier » : pas encore de résultat ; en retard après 14 jours), negociee (« Négociée » : un prix plus bas obtenu ; il est le prix de référence de l\'article, même après sa date de fin), terminee (« Terminée » : la décision a été remplacée), refusee (« Refusée » : le fournisseur n\'a pas baissé, le surcoût reste). Les prix sont dans l\'unité du prix (unite ; l\'unité de référence quand l\'article est rapproché) : le prix obtenu se donne dans la MÊME unité que prixAvant. « En jeu sur un an » : les économies d\'une négociée, le surcoût d\'une à négocier ou refusée, rien pour une terminée ; deux montants, au dernier prix (enJeuAn) et au prix moyen d\'avant (enJeuAnMoyen) ; quand un montant manque, raisonEnJeu / raisonEnJeuMoyen disent pourquoi (mêmes mots que l\'écran).';
 
 export const lister_negociations_achat = {
   nom: 'lister_negociations_achat',
@@ -208,16 +208,73 @@ export const noter_resultat_negociation_achat = {
   nom: 'noter_resultat_negociation_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Note le résultat d'une négociation « À négocier » : obtenu (« J'ai obtenu un prix » : prixObtenu obligatoire, plus bas que prixAvant ; dateFin facultative, jamais passée) ou refuse (« Refusé » : ni prix ni date). AVANT d'appeler : retrouve la négociation avec lister_negociations_achat, montre à la personne l'article, le fournisseur, le prix d'avant et le prix qu'elle dit avoir obtenu (dans l'unité du prix : la même que prixAvant), demande son accord ; ne note jamais seul. Exemple : « note que j'ai obtenu 95 € sur le ciment chez Marchand » → resultat obtenu, prixObtenu 95. note : facultative (ce qui a été dit au fournisseur). Si la décision a changé entre-temps, la base refuse (relis la liste). ${NEGOCIATION_REGLES} On change en notant un nouveau résultat ; l'ancien reste dans l'historique. ${NON_ANNULABLE}`,
+  description: `Note le résultat d'une négociation « À négocier » : obtenu (« J'ai obtenu un prix » : prixObtenu obligatoire, plus bas que prixAvant ; dateFin facultative : une simple information, pas déjà passée au moment de la noter) ou refuse (« Refusé » : ni prix ni date). AVANT d'appeler : retrouve la négociation avec lister_negociations_achat, montre à la personne l'article, le fournisseur, le prix d'avant et le prix qu'elle dit avoir obtenu (dans l'unité du prix : la même que prixAvant), demande son accord ; ne note jamais seul. Exemple : « note que j'ai obtenu 95 € sur le ciment chez Marchand » → resultat obtenu, prixObtenu 95. note : facultative (ce qui a été dit au fournisseur). Si la décision a changé entre-temps, la base refuse (relis la liste). ${NEGOCIATION_REGLES} On change en notant un nouveau résultat ; l'ancien reste dans l'historique. ${NON_ANNULABLE}`,
   schema: {
     decisionId: uuid.describe('Identifiant de la négociation (decisionId de lister_negociations_achat).'),
     resultat: z.enum(['obtenu', 'refuse']).describe('obtenu (un prix plus bas) ou refuse.'),
     prixObtenu: z.number().positive().optional().describe('Le nouveau prix obtenu, dans l\'unité de prixAvant (obligatoire avec obtenu, interdit avec refuse).'),
-    dateFin: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date AAAA-MM-JJ attendue.').optional().describe('Jusqu\'à quand le prix obtenu vaut (facultatif, AAAA-MM-JJ, pas passée ; seulement avec obtenu).'),
+    dateFin: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date AAAA-MM-JJ attendue.').optional().describe('Jusqu\'à quand le fournisseur a dit tenir ce prix : une information affichée, elle ne change rien (facultatif, AAAA-MM-JJ, pas déjà passée ; seulement avec obtenu).'),
     note: z.string().min(1).max(20000).optional().describe('Une note (facultative).'),
   },
   executer: (contexte) => service(contexte).noterResultatNegociation({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), decisionId: contexte.args.decisionId,
     resultat: contexte.args.resultat, prixObtenu: contexte.args.prixObtenu ?? null, dateFin: contexte.args.dateFin ?? null, note: contexte.args.note ?? null, reserver: reserver(contexte) }),
+};
+
+/** 051 (négociation des hausses, partie 2) : le prix de référence, la contestation et son résultat. Mots communs aux quatre outils. */
+const CONTESTATION_REGLES = 'Le prix de référence d\'un article est son prix NÉGOCIÉ (résultat « obtenu » d\'une négociation) ou son prix ACCEPTÉ (décision « Acceptée »). Dès qu\'une ligne de facture le dépasse, au centime, à n\'importe quelle date, lire_facture_achat le dit (depassementsPrix). On « conteste » seulement un prix négocié (un prix avait été convenu avec le fournisseur) ; pour un prix accepté dépassé, on peut seulement accepter le nouveau prix. Contester ne bloque jamais la facture : elle s\'accepte ou se refuse comme d\'habitude. RIEN n\'est envoyé au fournisseur : la personne le prévient elle-même. États d\'une contestation : contestee (« Contestée » : pas encore de résultat), avoir_obtenu (« Avoir obtenu » : un avoir ou une facture corrigée, avec son montant), refusee (« Refusée » : le fournisseur maintient son prix). Après une contestation, le prix négocié reste le même ; un avoir obtenu est seulement noté, il ne compte pas dans les économies obtenues.';
+
+export const lister_contestations_achat = {
+  nom: 'lister_contestations_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Liste les contestations de prix des factures d'ACHAT (Tableau de bord > Négociations, type « Contestation »), la plus récente d'abord. filtre : en_cours (défaut : contestee, sans résultat noté), contestee, avoir_obtenu, refusee, toutes ; fournisseur : un texte que le nom du fournisseur contient. Réponse : contestations (contestationId, factureId, numero, dateFacture, articleFournisseurId, fournisseur, designation, unite, etat, libelleEtat, depuis, joursDepuis, contestePar, prixNegocie, negocieLe, prixFacture, quantite, ecartUnitaire, ecartPct, montantDemande = l'écart sur la facture, resultat, montantObtenu, note, saisiPar), total, incomplet, message. Exemple : négocié 95 €, facturé 100 € pour 10 unités → montantDemande 50 €. ${CONTESTATION_REGLES} Lecture seule. ${CONSIGNE}`,
+  schema: {
+    filtre: z.enum(['en_cours', 'contestee', 'avoir_obtenu', 'refusee', 'toutes']).optional().describe('Quelles contestations : en_cours (défaut), contestee, avoir_obtenu, refusee ou toutes.'),
+    fournisseur: z.string().min(1).max(200).optional().describe('Texte que le nom du fournisseur contient (facultatif).'),
+    limite: z.number().int().min(1).max(100).optional().describe('Contestations rendues (1 à 100, défaut 50).'),
+  },
+  executer: (contexte) => service(contexte).listerContestations({ email: contexte.email, ...(contexte.args ?? {}) }),
+};
+
+export const contester_prix_achat = {
+  nom: 'contester_prix_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Note qu'une personne CONTESTE le prix d'une ligne de facture d'achat, plus cher que le prix négocié de l'article. AVANT d'appeler : lis la facture (lire_facture_achat), montre à la personne l'article, le prix négocié, le prix facturé et l'écart (depassementsPrix), demande son accord ; ne conteste jamais seul. ligneId et prixFacture : exactement ceux de depassementsPrix (genre negocie) ; si le prix ou la ligne a changé entre-temps, la base refuse (relis la facture). Exemple : négocié 95 €, facturé 100 € pour 10 unités → l'écart demandé est 50 €. Une seule contestation par facture et par article : un 2e appel rend la même. ${CONTESTATION_REGLES} ${NON_ANNULABLE}`,
+  schema: {
+    ligneId: uuid.describe('Identifiant de la ligne de facture (ligneId de depassementsPrix, lire_facture_achat).'),
+    prixFacture: z.number().positive().describe('Le prix facturé vu (prixFacture de depassementsPrix, dans l\'unité du prix).'),
+  },
+  executer: (contexte) => service(contexte).contesterPrix({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), ligneId: contexte.args.ligneId,
+    prixFacture: contexte.args.prixFacture, reserver: reserver(contexte) }),
+};
+
+export const noter_resultat_contestation_achat = {
+  nom: 'noter_resultat_contestation_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Note le résultat d'une contestation : avoir_obtenu (« Avoir ou facture corrigée obtenu » : montantObtenu obligatoire, plus grand que 0) ou refuse (« Refusé : le fournisseur maintient son prix » : pas de montant). AVANT d'appeler : retrouve la contestation avec lister_contestations_achat, montre à la personne la facture, l'article, le prix négocié, le prix facturé, l'écart demandé et le montant qu'elle dit avoir obtenu, demande son accord ; ne note jamais seul. Exemple : « j'ai obtenu un avoir de 50 € sur cette facture » → resultat avoir_obtenu, montantObtenu 50. Un montant plus grand que l'écart demandé est accepté : fais-le vérifier à la personne avant. note : facultative. ${CONTESTATION_REGLES} On change en notant un nouveau résultat ; l'ancien reste dans l'historique. ${NON_ANNULABLE}`,
+  schema: {
+    contestationId: uuid.describe('Identifiant de la contestation (contestationId de lister_contestations_achat).'),
+    resultat: z.enum(['avoir_obtenu', 'refuse']).describe('avoir_obtenu (un avoir ou une facture corrigée) ou refuse.'),
+    montantObtenu: z.number().positive().optional().describe('Le montant obtenu en euros HT (obligatoire avec avoir_obtenu, interdit avec refuse).'),
+    note: z.string().min(1).max(20000).optional().describe('Une note (facultative).'),
+  },
+  executer: (contexte) => service(contexte).noterResultatContestation({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), contestationId: contexte.args.contestationId,
+    resultat: contexte.args.resultat, montantObtenu: contexte.args.montantObtenu ?? null, note: contexte.args.note ?? null, reserver: reserver(contexte) }),
+};
+
+export const accepter_prix_facture_achat = {
+  nom: 'accepter_prix_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `« Accepter le nouveau prix » depuis une facture d'achat : le prix facturé d'une ligne devient le prix de référence de l'article, à la place du prix négocié ou accepté qu'il dépasse (une nouvelle décision « Acceptée » remplace la décision en cours ; une négociation en cours devient « Terminée »). La facture elle-même n'est ni acceptée ni refusée par ce geste. AVANT d'appeler : lis la facture (lire_facture_achat), montre à la personne l'article, le prix de référence, le prix facturé et l'écart (depassementsPrix), dis-lui que le nouveau prix remplacera l'ancien, demande son accord ; n'accepte jamais seul. ligneId et prixFacture : exactement ceux de depassementsPrix ; si le prix ou la ligne a changé entre-temps, la base refuse (relis la facture). Exemple : prix négocié 95 €, facturé 100 € → 100 € devient le prix de référence. ${CONTESTATION_REGLES} ${NON_ANNULABLE}`,
+  schema: {
+    ligneId: uuid.describe('Identifiant de la ligne de facture (ligneId de depassementsPrix, lire_facture_achat).'),
+    prixFacture: z.number().positive().describe('Le prix facturé vu (prixFacture de depassementsPrix, dans l\'unité du prix).'),
+  },
+  executer: (contexte) => service(contexte).accepterPrixFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), ligneId: contexte.args.ligneId,
+    prixFacture: contexte.args.prixFacture, reserver: reserver(contexte) }),
 };
 
 export const relier_facture_achat_chantier = {
@@ -276,4 +333,5 @@ export const OUTILS_ACHATS = [lister_factures_achat, lire_facture_achat, lister_
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
   lister_negociations_achat, noter_resultat_negociation_achat, // 048 : la négociation des hausses (partie 1)
+  lister_contestations_achat, contester_prix_achat, noter_resultat_contestation_achat, accepter_prix_facture_achat, // 051 : le prix de référence et la contestation (partie 2)
   surcout_fournisseurs_achat]; // 049 (idée 33) : le surcoût sur un an par fournisseur

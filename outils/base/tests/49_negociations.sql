@@ -23,6 +23,9 @@
 -- NG-11 : isolement par espace (un résultat d'un espace jamais vu de l'autre) ; vitesse : v_negociations, v_negociations_totaux, v_negociations_a_traiter
 --         en moins de 2 s sur le jeu à volume du test 45.
 \ir aides.inc
+-- 051 (prix de référence, 02/12/2026) a refait v_hausses_etat et v_negociations : on repart de la base d'AVANT 051 (ce test prouve les migrations
+-- d'avant ; le comportement avec 051 est prouvé par le test 52). 043-revenir, 044-revenir et 048-revenir refusent tant que 051 est là.
+\ir ../scripts/051-revenir.sql
 -- L'idée 33 (049) lit aussi les vues de 047 : sa garde passe AVANT celle de 048 dans 047-revenir. On la retire ici (049-revenir) pour que le refus testé
 -- (NG-10) soit bien celui de 048.
 \ir ../scripts/049-revenir.sql

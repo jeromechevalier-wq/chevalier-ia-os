@@ -61,6 +61,10 @@ const FONCTIONS = [
   { nom: 'regler_periode_achats', ensemble: false, composite: false, vide: false, noms: ['p_mois', 'p_qui', 'p_qui_id'], modes: [], types: ['integer', 'text', 'uuid'] }, // 044
   // 048 : noter le résultat d'une négociation (rend l'identifiant du résultat).
   { nom: 'noter_resultat_decision', ensemble: false, composite: false, vide: false, noms: ['p_decision_id', 'p_resultat', 'p_prix_obtenu', 'p_date_fin', 'p_note', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'numeric', 'date', 'text', 'text', 'uuid'] },
+  // 051 : contester le prix d'une ligne, noter le résultat de la contestation, accepter le nouveau prix (chacune rend un identifiant).
+  { nom: 'contester_prix_ligne', ensemble: false, composite: false, vide: false, noms: ['p_ligne_id', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'numeric', 'text', 'uuid'] },
+  { nom: 'noter_resultat_contestation', ensemble: false, composite: false, vide: false, noms: ['p_contestation_id', 'p_resultat', 'p_montant_obtenu', 'p_note', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'numeric', 'text', 'text', 'uuid'] },
+  { nom: 'accepter_prix_ligne', ensemble: false, composite: false, vide: false, noms: ['p_ligne_id', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'numeric', 'text', 'uuid'] },
   // A43 b (029) : défaire tout un groupe.
   { nom: 'defaire_groupe', ensemble: false, composite: false, vide: true, noms: ['p_article_reference_id', 'p_article_fournisseur_ids', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid[]', 'text', 'uuid'] },
   // A48 et A49 (028).
@@ -242,7 +246,8 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion',
-      'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'noter_resultat_decision', 'regler_periode_achats'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 048 : NG-P1 à NG-P5 ; 044 : PE-P1 à PE-P5)');
+      'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'noter_resultat_decision',
+      'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 048 : NG-P1 à NG-P5 ; 051 : S9 et S10 ; 044 : PE-P1 à PE-P5)');
   });
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
@@ -1509,6 +1514,125 @@ describe('048 : noter le résultat d’une négociation par la porte (écran, as
     for (const v of ['v_negociations_a_traiter', 'v_resultats_decisions']) assert.ok(!LECTURES_ASSISTANT.includes(v), v);
     assert.ok(!LECTURES_ASSISTANT.includes('resultats_decisions') && !LECTURES_NAVIGATEUR.includes('resultats_decisions'), 'la table elle-même : jamais lue en direct');
     assert.ok(FONCTIONS_ACHATSBASE.includes('noter_resultat_decision'));
+  });
+});
+
+describe('051 : contester un prix, noter le résultat, accepter le nouveau prix par la porte (écran, assistant ; jamais n8n)', () => {
+  const LIG = '00000000-0000-4000-8000-0000000000f1';
+  const CON = '00000000-0000-4000-8000-0000000000f2';
+  const RENDU = '00000000-0000-4000-8000-0000000000f3';
+  const base = () => fausseBase((sql) => (/ as valeur$/.test(sql) ? { rows: [{ valeur: RENDU }] } : { rows: [] }));
+  const CONTESTER = { ligne_id: LIG, prix_facture: 100 };
+  const AVOIR = { contestation_id: CON, resultat: 'avoir_obtenu', montant_obtenu: 50, note: 'Avoir promis par le fournisseur' };
+  const appelDe = (b, fonction) => b.journal.find((j) => j.sql.includes(`"${fonction}"`));
+
+  test('S9 contester : contester_prix_ligne(ligne, prix vu, qui = e-mail vérifié), par où = ecran, rôle porte ; rend contestation_id', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', '/action/contester_prix_ligne', { entetes: NAV, corps: CONTESTER });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true, contestation_id: RENDU });
+    assert.equal(p.base.sqls()[1], 'set local role porte');
+    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+    const a = appelDe(p.base, 'contester_prix_ligne');
+    assert.match(a.sql, /"p_prix_vu" => \$2::numeric/);
+    assert.deepEqual(a.valeurs, [LIG, 100, 'lea@exemple.fr']);
+  });
+
+  test('S9 noter le résultat : noter_resultat_contestation(contestation, résultat, montant, note, qui) ; rend resultat_id ; « refuse » : montant et note absents → null', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', '/action/noter_resultat_contestation', { entetes: NAV, corps: AVOIR });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true, resultat_id: RENDU });
+    const a = appelDe(p.base, 'noter_resultat_contestation');
+    assert.match(a.sql, /"p_montant_obtenu" => \$3::numeric/);
+    assert.deepEqual(a.valeurs, [CON, 'avoir_obtenu', 50, 'Avoir promis par le fournisseur', 'lea@exemple.fr']);
+    const q = monter({ base: base() });
+    const r2 = await appeler(q, 'POST', '/action/noter_resultat_contestation', { entetes: NAV, corps: { contestation_id: CON, resultat: 'refuse' } });
+    assert.equal(r2.statut, 200, r2.corps);
+    assert.deepEqual(appelDe(q.base, 'noter_resultat_contestation').valeurs, [CON, 'refuse', null, null, 'lea@exemple.fr']);
+  });
+
+  test('S9 accepter le nouveau prix : accepter_prix_ligne(ligne, prix vu, qui) ; rend decision_id', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', '/action/accepter_prix_ligne', { entetes: NAV, corps: CONTESTER });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true, decision_id: RENDU });
+    assert.deepEqual(appelDe(p.base, 'accepter_prix_ligne').valeurs, [LIG, 100, 'lea@exemple.fr']);
+    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+  });
+
+  test('S9 mal formé : refusé 400 AVANT la base (clé en trop, « qui » dans la demande, prix illisible, résultat hors liste, note trop longue, identifiant mal formé)', async () => {
+    const mauvais = [
+      ['contester_prix_ligne', { ...CONTESTER, qui: 'pirate@exemple.test' }], ['contester_prix_ligne', { ...CONTESTER, p_qui: 'pirate@exemple.test' }],
+      ['contester_prix_ligne', { ...CONTESTER, prix_negocie: 95 }], ['contester_prix_ligne', { ...CONTESTER, prix_facture: '100' }], ['contester_prix_ligne', { ...CONTESTER, prix_facture: 0 }],
+      ['contester_prix_ligne', { ...CONTESTER, prix_facture: Number.NaN }], ['contester_prix_ligne', { ...CONTESTER, ligne_id: 'pas-un-uuid' }], ['contester_prix_ligne', { ligne_id: LIG }],
+      ['contester_prix_ligne', { prix_facture: 100 }],
+      ['accepter_prix_ligne', { ...CONTESTER, decision: 'acceptee' }], ['accepter_prix_ligne', { ...CONTESTER, prix_facture: -1 }], ['accepter_prix_ligne', { ligne_id: LIG }],
+      ['accepter_prix_ligne', { ...CONTESTER, ligne_id: null }],
+      ['noter_resultat_contestation', { ...AVOIR, resultat: 'obtenu' }], ['noter_resultat_contestation', { ...AVOIR, resultat: 'Refuse' }], ['noter_resultat_contestation', { ...AVOIR, resultat: null }],
+      ['noter_resultat_contestation', { ...AVOIR, montant_obtenu: '50' }], ['noter_resultat_contestation', { ...AVOIR, montant_obtenu: 0 }], ['noter_resultat_contestation', { ...AVOIR, montant_obtenu: 1e10 }],
+      ['noter_resultat_contestation', { ...AVOIR, note: 'x'.repeat(20_001) }], ['noter_resultat_contestation', { ...AVOIR, note: 'a\u0000b' }], ['noter_resultat_contestation', { ...AVOIR, note: 12 }],
+      ['noter_resultat_contestation', { ...AVOIR, contestation_id: 'pas-un-uuid' }], ['noter_resultat_contestation', { ...AVOIR, qui: 'pirate@exemple.test' }],
+      ['noter_resultat_contestation', { ...AVOIR, montant_demande: 50 }], ['noter_resultat_contestation', (({ contestation_id, ...x }) => x)(AVOIR)],
+      ['noter_resultat_contestation', (({ resultat, ...x }) => x)(AVOIR)],
+    ];
+    for (const [action, corps] of mauvais) {
+      const p = monter();
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      assert.equal(r.statut, 400, `${action} ${JSON.stringify(corps).slice(0, 120)}`);
+      assert.equal(p.base.ouvertures.n, 0, `${action} : base jamais ouverte`);
+    }
+    // La note de 20 000 caractères passe (le plafond est compris) ; un montant plus grand que l'écart n'est pas contrôlé ici (la base l'accepte, l'écran prévient).
+    const p = monter({ base: base() });
+    assert.equal((await appeler(p, 'POST', '/action/noter_resultat_contestation', { entetes: NAV, corps: { ...AVOIR, note: 'x'.repeat(20_000), montant_obtenu: 60 } })).statut, 200);
+  });
+
+  test('S9 n8n : les trois actions refusées 403 (personne_obligatoire) avant la base, par /action comme par /rpc', async () => {
+    for (const [action, corps] of [['contester_prix_ligne', CONTESTER], ['noter_resultat_contestation', AVOIR], ['accepter_prix_ligne', CONTESTER]]) {
+      const p = monter({ base: base() });
+      const r = await appeler(p, 'POST', `/action/${action}`, { entetes: N8N, corps });
+      assert.deepEqual([r.statut, r.json().code], [403, 'personne_obligatoire'], action);
+      assert.equal(p.base.ouvertures.n, 0, action);
+      assert.ok(RPC_INTERDITES_N8N.includes(action), action);
+      const q = monter();
+      assert.equal((await appeler(q, 'POST', `/rest/v1/rpc/${action}`, { entetes: N8N, corps: {} })).statut, 403, action);
+      assert.equal(q.base.ouvertures.n, 0, action);
+      assert.ok(FONCTIONS_ACHATSBASE.includes(action), action);
+    }
+  });
+
+  test('S9 chaque refus de la base a sa phrase (propre à l’action), en français simple, jamais le texte interne', () => {
+    const attendus = {
+      contester_prix_ligne: { ligne_introuvable: 404, pas_de_depassement: 409, pas_negocie: 409, prix_change: 409 },
+      noter_resultat_contestation: { contestation_introuvable: 404, resultat_inconnu: 400, montant_manquant: 400, montant_inutile: 400 },
+      accepter_prix_ligne: { ligne_introuvable: 404, pas_de_depassement: 409, prix_change: 409 },
+    };
+    for (const [action, codes] of Object.entries(attendus)) {
+      for (const [code, statut] of Object.entries(codes)) {
+        const e = traduireErreurAchats(erreurPg(code), action);
+        assert.deepEqual([e.statut, e.code], [statut, code], `${action} ${code}`);
+        assert.ok(e.message.length > 10 && !/secrète|pg|P0001/.test(e.message), `${action} ${code}`);
+      }
+      // « qui » manquant : la phrase commune (403).
+      assert.equal(traduireErreurAchats(erreurPg('qui_obligatoire'), action).statut, 403, action);
+    }
+    assert.equal(traduireErreurAchats(erreurPg('pas_de_depassement'), 'contester_prix_ligne').message, 'Cette ligne n’est plus au-dessus du prix négocié : recharge la page.');
+    assert.equal(traduireErreurAchats(erreurPg('pas_de_depassement'), 'accepter_prix_ligne').message, 'Cette ligne n’est plus au-dessus du prix de référence : recharge la page.');
+    assert.match(traduireErreurAchats(erreurPg('prix_change'), 'contester_prix_ligne').message, /recharge la page/);
+    assert.match(traduireErreurAchats(erreurPg('montant_manquant'), 'noter_resultat_contestation').message, /Refusé/);
+    // Les codes de 051 ne sont pas dans la carte commune : une autre action ne les traduit pas.
+    assert.equal(traduireErreurAchats(erreurPg('pas_de_depassement'), 'decider_hausse').code, 'refus_base');
+    assert.equal(traduireErreurAchats(erreurPg('pas_negocie'), 'accepter_prix_ligne').code, 'refus_base');
+  });
+
+  test('S10 les lectures : les 5 vues de 051 à l’écran ; v_lignes_prix_reference et v_contestations pour l’assistant ; les deux tables jamais en direct', () => {
+    for (const v of ['v_prix_reference', 'v_lignes_prix_reference', 'v_contestations', 'v_contestations_a_traiter', 'v_resultats_contestations']) assert.ok(LECTURES_NAVIGATEUR.includes(v), v);
+    for (const v of ['v_lignes_prix_reference', 'v_contestations']) assert.ok(LECTURES_ASSISTANT.includes(v), v);
+    for (const v of ['v_prix_reference', 'v_contestations_a_traiter', 'v_resultats_contestations']) assert.ok(!LECTURES_ASSISTANT.includes(v), v);
+    for (const table of ['contestations', 'resultats_contestations']) {
+      assert.ok(!LECTURES_ASSISTANT.includes(table) && !LECTURES_NAVIGATEUR.includes(table), `${table} : jamais lue en direct`);
+    }
+    assert.ok(LECTURES_ASSISTANT.every((x) => LECTURES_NAVIGATEUR.includes(x)), 'l’assistant lit un sous-ensemble de ce que lit l’écran');
   });
 });
 

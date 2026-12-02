@@ -23,6 +23,9 @@
 --        après l'autre (verrou consultatif) : une seule en cours, l'autre archivée, jamais d'erreur d'unicité.
 -- H-2 bis : « la fenêtre de 12 mois a glissé au-delà du prix décidé » (date_premier > date_vue) : une vieille décision posée à la main, puis annulée.
 \ir aides.inc
+-- 051 (prix de référence, 02/12/2026) a refait v_hausses_etat et v_negociations : on repart de la base d'AVANT 051 (ce test prouve les migrations
+-- d'avant ; le comportement avec 051 est prouvé par le test 52). 043-revenir, 044-revenir et 048-revenir refusent tant que 051 est là.
+\ir ../scripts/051-revenir.sql
 \ir ../scripts/049-revenir.sql
 \ir ../scripts/048-revenir.sql
 \ir ../scripts/047-revenir.sql
