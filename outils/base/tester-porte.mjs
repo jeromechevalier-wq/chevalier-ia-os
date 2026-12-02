@@ -1022,7 +1022,7 @@ try {
     assert.equal(admin("select (select count(*) from public.contestations) || '|' || (select count(*) from public.resultats_contestations) || '|' || (select count(*) from public.decisions_hausses)"), avant, 'rien n’est écrit');
     await propre();
   });
-  await verifier('S-P4 compte non autorisé : il ne lit aucune des 5 vues et n’écrit rien (403 acces_refuse) ; une personne autorisée d’un AUTRE espace : vues vides, contester et accepter → 404, noter → 404', async () => {
+  await verifier('S-P4 compte non autorisé : il ne lit aucune des 4 vues et n’écrit rien (403 acces_refuse) ; une personne autorisée d’un AUTRE espace : vues vides, contester et accepter → 404, noter → 404', async () => {
     const avant = admin("select (select count(*) from public.contestations) || '|' || (select count(*) from public.resultats_contestations) || '|' || (select count(*) from public.decisions_hausses)");
     comptesRefuses.add('refuse@exemple.fr');
     try {

@@ -56,17 +56,8 @@ export async function lireContestations(client) {
   return (await lireVue(VUE_CONTESTATIONS, { colonnes: [...COLONNES_CONTESTATIONS], tri: ['conteste_le', 'contestation_id'] }, client, 'des contestations')).lignes;
 }
 
-/** Le nombre de contestations sans résultat (compté par la base, aucune ligne lue). Vue absente : 0 (la base n'a pas encore 051 : il n'y en a aucune) ; une panne remonte. */
-export async function compterContestations(client) {
-  const c = client ?? (await clientParDefaut());
-  try {
-    const n = await c.compter(VUE_CONTESTATIONS_A_TRAITER, 'contestation_id');
-    return Number.isInteger(n) && n >= 0 ? n : 0;
-  } catch (e) {
-    if (vueAbsente(e)) return 0;
-    throw e;
-  }
-}
+// Le nombre jaune du menu (négociations à négocier + contestations sans résultat) a UN seul calcul : compterNegociations (negociations-donnees.js). Il n'y a pas de
+// compteur des contestations seules ici (retiré le 02/12/2026, C7 : il n'était appelé que par les tests).
 
 /** TOUT l'historique des résultats des contestations (archives comprises), pour la sauvegarde du module : du plus ancien au plus récent. Vue absente : liste vide. */
 export async function lireTousResultatsContestations(client) {

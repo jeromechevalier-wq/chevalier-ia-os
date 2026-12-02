@@ -9,7 +9,7 @@ import { h, icone } from '../../os/ui.js';
 import { formater } from '../achatscommun/formats-prix.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import {
-  TEXTES_CONTESTATION, bandeauxFacture, titreAlarme, phraseAlarme, aideAlarme, peutContester, pastilleContestation, phraseContestee,
+  TEXTES_CONTESTATION, bandeauxFacture, titreAlarme, phraseAlarme, aideAlarme, peutContester, pastilleContestation, phraseContestee, proposeAccepter, direPasBloquee,
 } from '../achatscommun/contestations.js';
 
 /** Le cadre « Lettre utilisée : » (lettre, nom entier, dépense « 38 400 € HT »). Sans lettre connue : rien (la phrase porte alors le nom entier). */
@@ -22,11 +22,17 @@ function cadreLettre(x, lettre) {
 
 /**
  * Les bandeaux de la facture. `prix` : { depassements, contestations, panne } (listes rendues sûres ; `panne` : la lecture a échoué) ; `statut` : le statut de la facture ;
- * `lettres` : Map fournisseur → { lettre, depense } (vide si les dépenses n'ont pas pu être lues : nom entier, pas de lettre inventée) ; `moi` : l'adresse de la personne
+ * `enCours` : le premier contrôle de la page tourne encore (place réservée, « Contrôle du prix en cours… ») ; `lettres` : Map fournisseur → { lettre, depense } (vide si les dépenses n'ont pas pu être lues : nom entier, pas de lettre inventée) ; `moi` : l'adresse de la personne
  * connectée ; `occupe` : une écriture est en cours (boutons éteints) ; `erreur` : la phrase d'un refus de la porte ; `gestes` : { contester(alarme), accepter(alarme),
  * noterResultat(contestation) }. Rend un élément, ou null s'il n'y a rien à montrer.
  */
-export function dessinerBandeauxPrix({ prix, statut, lettres = new Map(), moi = '', occupe = false, erreur = '', gestes }) {
+export function dessinerBandeauxPrix({ prix, enCours = false, statut, lettres = new Map(), moi = '', occupe = false, erreur = '', gestes }) {
+  // R4 : le contrôle tourne encore et rien n'est connu : la place du bandeau est réservée (la page ne descend pas à son arrivée) et une ligne discrète le dit.
+  if (!prix && enCours) {
+    feuilleCommune();
+    return h('div', { class: 'ct-bandeaux ct-controle-en-cours', role: 'status', dataset: { role: 'controle-prix-en-cours' } },
+      h('p', { class: 'aide' }, icone('clock', { taille: 14 }), ' ', TEXTES_CONTESTATION.controleEnCours));
+  }
   if (!prix) return null;
   feuilleCommune();
   const liste = bandeauxFacture(prix.depassements ?? [], prix.contestations ?? [], statut);
@@ -40,7 +46,8 @@ export function dessinerBandeauxPrix({ prix, statut, lettres = new Map(), moi = 
   const blocs = liste.map((b) => {
     const { alarme: a, contestation: c } = b;
     const base = { class: `ct-bandeau ct-bandeau-${b.genre}`, dataset: { role: 'bandeau-prix', genre: b.genre, article: b.cle, ...(a ? { reference: a.genre } : {}), ...(c ? { etat: c.etat } : {}) } };
-    const accepter = a ? bouton(TEXTES_CONTESTATION.accepterPrix, 'accepter-prix', null, () => gestes.accepter(a), b.cle) : null;
+    // C6 : pas de bouton « Accepter le nouveau prix » après « Avoir obtenu » (le résultat seul).
+    const accepter = proposeAccepter(b) ? bouton(TEXTES_CONTESTATION.accepterPrix, 'accepter-prix', null, () => gestes.accepter(a), b.cle) : null;
     if (b.genre === 'rouge') {
       const l = lettreDe(a);
       return h('section', { ...base, role: 'alert' },
@@ -48,7 +55,7 @@ export function dessinerBandeauxPrix({ prix, statut, lettres = new Map(), moi = 
         h('div', { class: 'ct-bandeau-corps' },
           h('p', { class: 'ct-bandeau-titre', dataset: { role: 'bandeau-titre' } }, titreAlarme(a)),
           h('p', { class: 'ct-bandeau-phrase', dataset: { role: 'bandeau-phrase' } }, phraseAlarme(a, { lettre: l?.lettre ?? '', moi })),
-          h('p', { class: 'ct-bandeau-aide', dataset: { role: 'bandeau-aide' } }, aideAlarme(a)),
+          h('p', { class: 'ct-bandeau-aide', dataset: { role: 'bandeau-aide' } }, aideAlarme(a, statut)),
           cadreLettre(a, l),
           h('div', { class: 'ct-bandeau-actions' }, peutContester(a) ? bouton(TEXTES_CONTESTATION.contester, 'contester', 'triangle-alert', () => gestes.contester(a), b.cle) : null, accepter)));
     }
@@ -63,7 +70,8 @@ export function dessinerBandeauxPrix({ prix, statut, lettres = new Map(), moi = 
       h('div', { class: 'ct-bandeau-corps' },
         h('p', { class: 'ct-bandeau-ligne-pastille' }, pastille(c), noter ? null : lien(TEXTES_CONTESTATION.changer, 'changer-resultat-contestation', () => gestes.noterResultat(c), b.cle)),
         h('p', { class: 'ct-bandeau-phrase', dataset: { role: 'bandeau-phrase' } }, phraseContestee(c, { lettre: l?.lettre ?? '' })),
-        h('p', { class: 'ct-bandeau-aide', dataset: { role: 'bandeau-aide' } }, TEXTES_CONTESTATION.pasBloquee),
+        // C5 : phrase réservée aux factures « à valider » (une facture déjà acceptée ou refusée ne s'accepte plus).
+        direPasBloquee(statut) ? h('p', { class: 'ct-bandeau-aide', dataset: { role: 'bandeau-aide' } }, TEXTES_CONTESTATION.pasBloquee) : null,
         cadreLettre(c, l),
         noter || accepter ? h('div', { class: 'ct-bandeau-actions' },
           noter ? bouton(TEXTES_CONTESTATION.noterResultat, 'noter-resultat-contestation', 'handshake', () => gestes.noterResultat(c), b.cle) : null, accepter) : null));
