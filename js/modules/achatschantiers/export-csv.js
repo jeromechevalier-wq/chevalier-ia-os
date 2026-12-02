@@ -1,6 +1,6 @@
 // Export CSV (Excel français) des chantiers : séparateur « ; », UTF-8 avec BOM, dates JJ/MM/AAAA, montants avec virgule décimale. Fonctions PURES, sans réseau :
 // le bouton n'exporte que ce que la personne voit déjà. Recopié de l'appli d'origine (cellules protégées contre les formules d'un tableur).
-import { dateFr, libelleStatutChantier } from './logique.js';
+import { dateFr, libelleStatutChantier, TEXTE_SANS_BUDGET, TEXTE_CODE_VIDE } from './logique.js';
 
 export const BOM = '﻿';
 export const SEPARATEUR = ';';
@@ -28,11 +28,22 @@ export function construireCsv(entetes, lignes) {
 
 const date = (v) => (v ? dateFr(v) : '');
 
-export const ENTETES_CHANTIERS = ['Code', 'Nom', 'Client', 'Statut', 'Budget HT', 'Date de début', 'Date de fin prévue', 'Date de fin réelle', 'Adresse', 'Archivé'];
+// Règle du 02/12/2026 (cas 3 tranché par Jérôme) : dans un fichier, pas de ⓘ possible et jamais de texte dans une colonne de chiffres ou de dates : la colonne reste VIDE
+// quand la valeur manque, et UNE colonne « Remarque », à la fin, dit pourquoi en toutes lettres (comme les exports Négociations et Surcoût). Mêmes mots que l'écran.
+export const ENTETES_CHANTIERS = ['Code', 'Nom', 'Client', 'Statut', 'Budget HT', 'Date de début', 'Date de fin prévue', 'Date de fin réelle', 'Adresse', 'Archivé', 'Remarque'];
+
+/** La remarque d'un chantier : ce qui manque, en toutes lettres (« Budget non renseigné ; Date de début non renseignée »), ou rien. La date de fin réelle vide n'est pas un manque. */
+export const remarqueChantier = (c) => [
+  c.code ? '' : TEXTE_CODE_VIDE,
+  c.budget_ht ? '' : TEXTE_SANS_BUDGET,
+  c.date_debut ? '' : 'Date de début non renseignée',
+  c.date_fin_prevue ? '' : 'Date de fin prévue non renseignée',
+].filter(Boolean).join(' ; ');
 
 export function chantiersCsv(chantiers) {
   return construireCsv(ENTETES_CHANTIERS, chantiers.map((c) => [
-    c.code, c.nom, c.client, libelleStatutChantier(c.statut), c.budget_ht ?? null, date(c.date_debut), date(c.date_fin_prevue), date(c.date_fin_reelle), c.adresse, c.archive === true ? 'Oui' : 'Non',
+    c.code, c.nom, c.client, libelleStatutChantier(c.statut), c.budget_ht || null, date(c.date_debut), date(c.date_fin_prevue), date(c.date_fin_reelle), c.adresse, c.archive === true ? 'Oui' : 'Non',
+    remarqueChantier(c),
   ]));
 }
 

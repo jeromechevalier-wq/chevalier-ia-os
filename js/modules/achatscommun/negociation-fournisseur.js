@@ -110,15 +110,15 @@ const chezQui = (lettres, id, nom) => { const l = lettreDe(lettres, id, nom); re
 
 /**
  * La légende des lettres : une entrée par fournisseur présent, du A au Z : { id, lettre, nom, depense (« 38 400 € HT » ou null), ceFournisseur }.
- * `ids` : les identifiants à montrer ; `exclure` : un identifiant à ne pas montrer (la fiche d'appel ne liste que les AUTRES fournisseurs).
+ * `ids` : les identifiants à montrer.
  */
-export function legendeLettres(ids, lettres, { fournisseurId = null, exclure = null } = {}) {
+export function legendeLettres(ids, lettres, { fournisseurId = null } = {}) {
   if (!(lettres instanceof Map)) return [];
   const vus = new Set();
   const liste = [];
   for (const id of ids ?? []) {
     const cle = id === null || id === undefined ? '' : String(id);
-    if (!cle || vus.has(cle) || cle === exclure || !lettres.has(cle)) continue;
+    if (!cle || vus.has(cle) || !lettres.has(cle)) continue;
     vus.add(cle);
     const l = lettres.get(cle);
     liste.push({ id: cle, lettre: l.lettre, rang: l.rang ?? 0, nom: l.nom || 'Fournisseur sans nom', depense: Number.isFinite(l.depense) && l.depense > 0 ? `${formater(l.depense, 'euros0').replace(/[  ]/g, NBSP)}${NBSP}HT` : null, ceFournisseur: fournisseurId !== null && cle === String(fournisseurId) });
@@ -216,7 +216,6 @@ export function modeleFournisseur({ fournisseurId, lignes, totaux = null, calcul
     })), lignesNegociees: negociees,
     economies: { dernier: montantTexte(economiesDernier), moyen: montantTexte(economiesMoyen), brutDernier: economiesDernier, brutMoyen: economiesMoyen },
     legende: legendeLettres(idsLegende.filter(Boolean), lettres, { fournisseurId: id }),
-    legendeAutres: legendeLettres(idsLegende.filter(Boolean), lettres, { fournisseurId: id, exclure: id }),
   };
 }
 

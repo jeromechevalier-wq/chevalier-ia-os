@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   enNegociation, negociationDe, texteJours, libelleMoyenCourt, moisDeLaListe, pastilleEtat, sousPastille, aBoutonNoter, textesPrixAvant, textesPrixObtenu, enJeuDe, criteresDeDepart, CRITERES_VIDES,
   filtrerNegociations, nombreFiltres, pastillesFiltres, retirerCritere, colonneFiltree, lireTri, triApresClic, trierNegociations, compteursListe, texteCompteur, textePied, legendeFournisseurs,
+  BULLES_NEGOCIATION, bulleEnJeu, bullePrixObtenu, phraseBulle,
   lettresSecours, fichierNegociations, aLienChanger, phraseFinNegociation, raisonCourte, texteLignesFermees, texteFermeesCachees, titreLegende, TEXTE_NON_RAPPROCHE_COURT, TRI_DEFAUT, COLONNES, TEXTES,
 } from '../js/modules/tableauachats/negociations-logique.js';
 import { pastilleResultat, peutNoter } from '../js/modules/tableauachats/hausses-logique.js';
@@ -122,6 +123,38 @@ test('B1-8 pastilles d\'état, sous-pastille, bouton « Noter » (seulement sous
   assert.equal(texteJours(0), 'aujourd’hui'); assert.equal(texteJours(1), '1 jour'); assert.equal(texteJours(17), '17 jours');
 });
 
+// N3-A (règle du 02/12/2026) : une case sans valeur montre « – » et le ⓘ ; la bulle dit pourquoi. Une information (« refusée : le prix reste… ») reste écrite dans la case.
+test('M8 bulles du tableau : « Prix obtenu » sans résultat et « En jeu » sans montant ont une bulle ; une information ou une valeur connue n’en a pas (elle reste écrite)', () => {
+  assert.equal(bullePrixObtenu(base()), 'Pas encore de résultat : note-le avec le bouton « Noter le résultat ».');
+  assert.equal(bullePrixObtenu(base({ etat: 'terminee', terminee_sans_resultat: true })), BULLES_NEGOCIATION.termineeSansResultat);
+  assert.equal(bullePrixObtenu(base({ etat: 'refusee' })), null); // cas 4 tranché par Jérôme : « refusée : le prix reste 105,00 € » reste dans la case
+  assert.equal(bullePrixObtenu(base({ etat: 'negociee', prix_obtenu: 95 })), null); // un montant
+  assert.equal(bullePrixObtenu(base({ etat: 'negociee', prix_obtenu: null })), BULLES_NEGOCIATION.pasEncoreDeResultat);
+  // « En jeu » : la raison ENTIÈRE de la base, écrite comme une phrase (majuscule, point), mêmes mots.
+  const nonRapproche = base({ en_jeu_an: null, en_jeu_an_moyen: null, reference_decision_id: null });
+  assert.equal(enJeuDe(nonRapproche).montant, null);
+  assert.equal(bulleEnJeu(nonRapproche), 'Pas assez de données pour le calculer (article pas rapproché d’un article de référence : rien à comparer).');
+  assert.equal(bulleEnJeu(nonRapproche, true), bulleEnJeu(nonRapproche));
+  assert.equal(bulleEnJeu(base({ en_jeu_an: 1200, genre_en_jeu: 'surcout' })), null); // un montant : pas de bulle
+  assert.equal(bulleEnJeu(base({ en_jeu_an: 0.4, genre_en_jeu: 'surcout' })), null); // « moins de 1 € » : une valeur connue, elle reste écrite
+  assert.equal(phraseBulle('pas assez de données pour le calculer'), 'Pas assez de données pour le calculer.');
+  assert.equal(phraseBulle('Déjà une phrase.'), 'Déjà une phrase.');
+  assert.equal(phraseBulle(''), '');
+  for (const bulle of Object.values(BULLES_NEGOCIATION)) assert.match(bulle, /^[A-ZÉ].+ : .+\.$/);
+});
+test('M12 verrou : l’écran Négociations ne rend plus une raison écrite dans une case (liste blanche : « refusée : le prix reste… », « avoir … », « moins de 1 € »)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const code = readFileSync(new URL('../js/modules/tableauachats/negociations.js', import.meta.url), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  assert.doesNotMatch(code, /'date inconnue'|moyenManque|inconnu'|'[—–]'/, 'plus de phrase ni de tiret seul dans une case');
+  // Les seuls textes encore écrits dans une case sans montant passent par les deux fonctions qui décident (bulle ou information gardée).
+  assert.equal(code.match(/texteCoupe\(l, obtenu\.raison/g).length, 1);
+  assert.match(code, /const bulle = bullePrixObtenu\(l\); return bulle \? valeurManquante\(bulle, 'Prix obtenu'\) : texteCoupe\(l, obtenu\.raison/);
+  assert.match(code, /bulle \? valeurManquante\(bulle, base\.dataset\.libelle\) : texteCoupe\(l, e\.court \?\? e\.raison/);
+  assert.equal(code.match(/valeurManquante\(/g).length, 4); // « En jeu », « Depuis », un prix de « Prix avant » (dernier, moyen, facturé, négocié), « Prix obtenu »
+  // Cas 5 tranché par Jérôme : la ligne « voir tout » ne répète plus la raison d'une case « – ⓘ ».
+  assert.match(code, /filter\(\(x\) => !x\.e\.montant && !x\.bulle\)/);
+  assert.equal(code.match(/bullePrixObtenu\(l\) \? null : bloc\('Prix obtenu \(texte entier\)'|!obtenu\.montant && !bullePrixObtenu\(l\) \? bloc\('Prix obtenu \(texte entier\)'/g).length, 2);
+});
 test('B1-9 « Prix avant » et « Prix obtenu » : une donnée manquante est dite', () => {
   const a = textesPrixAvant(base({ prix_moyen_avant: null }));
   assert.equal(sp(sp(a.dernier)), '105,00 €'); assert.equal(a.quand, 'le 18/11'); assert.equal(a.moyen, null); assert.equal(a.moyenManque, 'prix moyen inconnu');

@@ -4,7 +4,7 @@
 //   - « Résultat de la contestation » : avoir ou facture corrigée obtenu (montant proposé d'office : l'écart) ou refusé, une note facultative.
 // Aucune écriture n'est faite ici : chaque fenêtre reçoit `ecrire(corps)` (qui passe par la porte). Une fenêtre reste OUVERTE si la porte refuse (sa phrase est dite,
 // la saisie est gardée) ; elle ne se ferme que si l'écriture a réussi. Une donnée manquante s'écrit « – » suivi d'un ⓘ qui dit pourquoi (règle du 02/12/2026).
-import { h, icone, iconeInfo, toast } from '../../os/ui.js';
+import { h, icone, valeurManquante, toast } from '../../os/ui.js';
 import { fenetreAction } from './fenetre-action.js';
 import { feuilleCommune } from './fenetre-iban.js';
 import {
@@ -12,8 +12,8 @@ import {
   phrasePrixReste, montantPropose, erreurResultatContestation, avertissementMontant, corpsResultatContestation,
 } from './contestations.js';
 
-/** « – » suivi d'un ⓘ (le composant ⓘ de l'appli) : une donnée manquante dit toujours pourquoi. */
-export const manque = (pourquoi, libelle = '') => h('span', { class: 'ct-manque', dataset: { role: 'donnee-manquante' } }, '–', iconeInfo(pourquoi, libelle));
+/** « – » suivi d'un ⓘ : le composant commun `valeurManquante` de js/os/ui.js (une donnée manquante dit toujours pourquoi). */
+export const manque = (pourquoi, libelle = '') => valeurManquante(pourquoi, libelle);
 
 async function copier(texte) {
   try { await navigator.clipboard.writeText(texte); return true; } catch { return false; }

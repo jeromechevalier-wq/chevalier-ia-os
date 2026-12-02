@@ -6,7 +6,7 @@
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne se filtre selon son type dans la fenêtre « Filtres » (un groupe par colonne, dans l'ordre des
 // colonnes ; types communs de js/os/filtres-colonnes.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand la colonne est
 // filtrée) ; chaque colonne se trie ; la ligne ouvre la fenêtre du chantier. Le Kanban, la Liste et les Archives ont les mêmes filtres.
-import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, valeurManquante } from '../../os/ui.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
@@ -23,7 +23,7 @@ import {
   actionArchivageChantier, actionsChantier, annulerArchivage, estArchive, archiverPuisRelire, chantiersDeVue, colonneFiltreeChantier, criteresChantiersActifs, dateFr, dateJourFichier, euros, filtrerChantiers, triApresClicColonneChantier,
   libelleChantier, libelleStatutChantier, lireTriChantiers, lireVueChantiers, nombreFiltresChantiers, pastillesChantiers, regrouperParStatut, retirerCritereChantier,
   textePourcentage, texteCompteurChantiers, texteTeteColonne, textesArchivage, totalBudget, trierChantiers, chantierSeul, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_REMIS,
-  TEXTE_SANS_BUDGET, TEXTE_SANS_BUDGET_CALCUL, TEXTE_PAS_DISPONIBLE, TEXTE_DATES_VIDES, TEXTE_DATE_VIDE, TEXTE_CODE_VIDE,
+  TEXTE_PAS_DISPONIBLE, BULLES_CHANTIER,
 } from './logique.js';
 
 export const TITRE = 'Chantiers';
@@ -198,10 +198,15 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
   };
   /** Part du budget consommée (nombre), pour le filtre et le tri de sa colonne ; null quand elle n'est pas affichée (« — »). */
   const part = (c) => { const l = chiffres?.get(c.id); return l && l.budget_renseigne && typeof l.pct_budget_consomme === 'number' && Number.isFinite(l.pct_budget_consomme) ? l.pct_budget_consomme : null; };
-  /** Une cellule : un pourcentage en clair, une raison en gris (classe « aide »). */
-  const celluleTexte = (t) => (/^-?[\d\s\u202f\u00a0,]+ %$/.test(t) ? t : h('span', { class: 'aide' }, t));
-  const majuscule = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-  const dateOuVide = (v) => (v ? dateFr(v) : TEXTE_DATE_VIDE.toLowerCase());
+  // Règle du 02/12/2026 (docs/consignes-ui.md) : une donnée manquante s'écrit « – » suivi du ⓘ commun ; la bulle dit pourquoi et quoi faire. Jamais de phrase dans la case.
+  const manque = (bulle, libelle) => valeurManquante(bulle, libelle);
+  /** La part du budget d'une case de la Liste : le pourcentage, ou « – ⓘ » (sans budget : non calculable ; chiffres illisibles ou ligne absente : pas disponible). */
+  const cellulePart = (c) => {
+    const pct = pourcentage(c);
+    if (pct === null) return manque(BULLES_CHANTIER.sansBudgetCalcul, 'Part du budget');
+    return pct === TEXTE_PAS_DISPONIBLE ? manque(BULLES_CHANTIER.pasDisponible, 'Part du budget') : pct;
+  };
+  const dateOuManque = (v, libelle) => (v ? dateFr(v) : manque(BULLES_CHANTIER.date, libelle));
 
   /** Ouvre la fiche (la fenêtre « Modifier ») au clic, ou avec Entrée sur l'élément qui a le focus ; même chemin pour la carte du Kanban et la ligne de la Liste.
    *  Un clic sur un bouton ou un lien de l'élément (étoile, menu « … ») ne l'ouvre pas. */
@@ -215,12 +220,12 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
       onclick: surOuverture(c), onkeydown: surOuverture(c),
     },
     h('div', { class: 'carte-ligne' }, h('strong', { class: 'carte-titre' }, titre), etoile(c), boutonMenu(c)),
-    h('span', { class: 'carte-sous' }, `${c.code ?? TEXTE_CODE_VIDE}${c.client ? ` · ${c.client}` : ''}`),
-    // Règle du 01/12/2026 : la ligne des dates reste quand elles manquent, et le dit ; sans budget, la carte le dit (plus de « — » muet).
-    c.date_debut || c.date_fin_prevue ? h('span', { class: 'carte-sous', dataset: { role: 'dates' } }, `${dateOuVide(c.date_debut)} → ${dateOuVide(c.date_fin_prevue)}${c.date_fin_reelle ? ` (réelle ${dateFr(c.date_fin_reelle)})` : ''}`)
-      : h('span', { class: 'carte-sous', dataset: { role: 'dates-vides' } }, TEXTE_DATES_VIDES),
-    h('div', { class: 'carte-pied' }, h('span', { class: 'carte-montant', dataset: { role: 'budget' } }, !c.budget_ht ? TEXTE_SANS_BUDGET : `${euros(c.budget_ht)} HT`),
-      pct === null ? null : pct === TEXTE_PAS_DISPONIBLE ? h('span', { class: 'carte-sous', dataset: { role: 'part-raison' } }, `Part du budget : ${TEXTE_PAS_DISPONIBLE.toLowerCase()}`)
+    // Règle du 02/12/2026, cas 1 tranché par Jérôme : sur une carte (pas d'en-tête de colonne), le libellé est écrit devant : « Code : – ⓘ », « Dates : – ⓘ », « Budget : – ⓘ ».
+    h('span', { class: 'carte-sous', dataset: { role: 'code-client' } }, c.code ?? ['Code : ', manque(BULLES_CHANTIER.code, 'Code')], c.client ? ` · ${c.client}` : null),
+    c.date_debut || c.date_fin_prevue ? h('span', { class: 'carte-sous', dataset: { role: 'dates' } }, dateOuManque(c.date_debut, 'Date de début'), ' → ', dateOuManque(c.date_fin_prevue, 'Date de fin prévue'), c.date_fin_reelle ? ` (réelle ${dateFr(c.date_fin_reelle)})` : null)
+      : h('span', { class: 'carte-sous', dataset: { role: 'dates-vides' } }, 'Dates : ', manque(BULLES_CHANTIER.dates, 'Dates')),
+    h('div', { class: 'carte-pied' }, h('span', { class: 'carte-montant', dataset: { role: 'budget' } }, !c.budget_ht ? ['Budget : ', manque(BULLES_CHANTIER.budget, 'Budget')] : `${euros(c.budget_ht)} HT`),
+      pct === null ? null : pct === TEXTE_PAS_DISPONIBLE ? h('span', { class: 'carte-sous', dataset: { role: 'part-raison' } }, 'Part du budget : ', manque(BULLES_CHANTIER.pasDisponible, 'Part du budget'))
         : h('span', { class: 'carte-sous', dataset: { valeur: 'part-budget' } }, `${pct} du budget`)));
   }
 
@@ -247,14 +252,14 @@ export function rendreEcran(conteneur, { seul = null } = {}) {
           c.libelle, tri.critere === c.id ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
         entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltreeChantier(criteres, c.id), auClic: (colonne) => { void ouvrirFiltres(colonne); } }))));
     const lignes = liste.map((c) => h('tr', { class: 'ligne-liste', dataset: { chantier: c.id }, ...ouvrable(c) },
-      h('td', { class: 'col-code', dataset: { libelle: 'Code' } }, c.code ?? h('span', { class: 'aide' }, TEXTE_CODE_VIDE)),
+      h('td', { class: 'col-code', dataset: { libelle: 'Code' } }, c.code ?? manque(BULLES_CHANTIER.code, 'Code')),
       h('td', { dataset: { libelle: 'Chantier' } }, h('span', { class: 'cellule-nom' }, libelleChantier(c)), c.client ? h('span', { class: 'aide' }, ` · ${c.client}`) : null),
       h('td', { dataset: { libelle: 'Statut' } }, h('span', { class: 'pastille-statut', style: { '--couleur': COULEUR_STATUT_CHANTIER[c.statut] ?? 'var(--texte2)' } }, libelleStatutChantier(c.statut))),
-      // Règle du 01/12/2026 : une cellule vide dit pourquoi, avec les mêmes mots que la carte et la fenêtre.
-      h('td', { class: 'montant', dataset: { libelle: 'Budget HT', role: 'budget' } }, !c.budget_ht ? h('span', { class: 'aide' }, TEXTE_SANS_BUDGET) : euros(c.budget_ht)),
-      h('td', { class: 'montant', dataset: { libelle: 'Part du budget', role: 'part' } }, celluleTexte(pourcentage(c) ?? majuscule(TEXTE_SANS_BUDGET_CALCUL))),
-      h('td', { dataset: { libelle: 'Début', role: 'debut' } }, c.date_debut ? dateFr(c.date_debut) : h('span', { class: 'aide' }, TEXTE_DATE_VIDE)),
-      h('td', { dataset: { libelle: 'Fin prévue', role: 'fin' } }, c.date_fin_prevue ? dateFr(c.date_fin_prevue) : h('span', { class: 'aide' }, TEXTE_DATE_VIDE), c.date_fin_reelle ? h('span', { class: 'aide' }, ` · réelle ${dateFr(c.date_fin_reelle)}`) : null),
+      // Règle du 02/12/2026 : une cellule sans valeur montre « – » et le ⓘ ; la bulle dit pourquoi, avec les mêmes mots que la carte et la fenêtre.
+      h('td', { class: 'montant', dataset: { libelle: 'Budget HT', role: 'budget' } }, !c.budget_ht ? manque(BULLES_CHANTIER.budget, 'Budget HT') : euros(c.budget_ht)),
+      h('td', { class: 'montant', dataset: { libelle: 'Part du budget', role: 'part' } }, cellulePart(c)),
+      h('td', { dataset: { libelle: 'Début', role: 'debut' } }, dateOuManque(c.date_debut, 'Début')),
+      h('td', { dataset: { libelle: 'Fin prévue', role: 'fin' } }, dateOuManque(c.date_fin_prevue, 'Fin prévue'), c.date_fin_reelle ? h('span', { class: 'aide' }, ` · réelle ${dateFr(c.date_fin_reelle)}`) : null),
       h('td', { class: 'col-actions' }, etoile(c), boutonMenu(c))));
     return h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-chantiers' },
       h('thead', {}, h('tr', {}, entetes, h('th', { scope: 'col', class: 'col-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),

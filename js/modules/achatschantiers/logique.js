@@ -207,6 +207,19 @@ export const TEXTE_DATE_VIDE = 'Date non renseignée';
 export const TEXTE_CODE_VIDE = 'Code non renseigné';
 
 /**
+ * Règle de Jérôme du 02/12/2026 (docs/consignes-ui.md, « – » suivi d'un ⓘ) : dans une case, une ligne de fenêtre ou une carte, la donnée manquante s'écrit « – » et le ⓘ
+ * commun dit pourquoi et quoi faire. Les textes ci-dessus restent les mots du métier (tête de colonne du Kanban, fichier d'export) ; voici le texte de chaque bulle.
+ */
+export const BULLES_CHANTIER = Object.freeze({
+  budget: 'Budget non renseigné : saisis-le dans la fiche du chantier.',
+  sansBudgetCalcul: 'Non calculable sans budget : saisis le budget dans la fiche du chantier.',
+  pasDisponible: 'Pas disponible pour l’instant : les chiffres de ce chantier n’ont pas pu être lus. Réessaie plus tard.',
+  date: 'Date non renseignée : saisis-la dans la fiche du chantier.',
+  dates: 'Dates non renseignées : saisis-les dans la fiche du chantier.',
+  code: 'Code non renseigné : saisis-le dans la fiche du chantier.',
+});
+
+/**
  * Sous le titre d'une colonne : « 2 chantiers · 12 500,00 € HT », « 1 chantier · budget non renseigné » quand aucun de ses chantiers n'a de budget (règle du
  * 01/12/2026 : plus de « — » muet), « 0 chantier » pour une colonne vide (comme les autres Kanban). Jamais un chiffre écrit à la main.
  */
@@ -440,16 +453,25 @@ export function indexerChiffres(lignes) {
  */
 export function lignesChiffres(ch) {
   if (!ch) return null;
-  const montant = (n) => (typeof n === 'number' && Number.isFinite(n) ? euros(n) : TEXTE_PAS_DISPONIBLE);
+  // `manque` : le texte de la bulle quand la valeur manque (la vue montre alors « – » et le ⓘ), sinon null ; `valeur` garde les mots d'avant (lecture à voix haute, tests).
+  const nombre = (n) => typeof n === 'number' && Number.isFinite(n);
+  const montant = (n) => (nombre(n) ? { valeur: euros(n), manque: null } : { valeur: TEXTE_PAS_DISPONIBLE, manque: BULLES_CHANTIER.pasDisponible });
+  const sansBudget = (texte, bulle) => ({ valeur: texte, manque: bulle });
   const avecBudget = Boolean(ch.budget_renseigne);
   return [
-    { id: 'budget', libelle: 'Budget HT', valeur: avecBudget ? montant(ch.budget_ht) : TEXTE_SANS_BUDGET },
-    { id: 'accepte', libelle: 'Accepté HT', valeur: montant(ch.accepte_ht) },
-    { id: 'attente', libelle: 'En attente HT', valeur: montant(ch.en_attente_ht) },
-    { id: 'reste', libelle: 'Reste HT', valeur: avecBudget ? montant(ch.reste_ht) : TEXTE_SANS_BUDGET_CALCUL },
-    { id: 'pct', libelle: 'Part du budget', valeur: avecBudget ? textePourcentage(ch.pct_budget_consomme) : TEXTE_SANS_BUDGET_CALCUL },
+    { id: 'budget', libelle: 'Budget HT', ...(avecBudget ? montant(ch.budget_ht) : sansBudget(TEXTE_SANS_BUDGET, BULLES_CHANTIER.budget)) },
+    { id: 'accepte', libelle: 'Accepté HT', ...montant(ch.accepte_ht) },
+    { id: 'attente', libelle: 'En attente HT', ...montant(ch.en_attente_ht) },
+    { id: 'reste', libelle: 'Reste HT', ...(avecBudget ? montant(ch.reste_ht) : sansBudget(TEXTE_SANS_BUDGET_CALCUL, BULLES_CHANTIER.sansBudgetCalcul)) },
+    { id: 'pct', libelle: 'Part du budget', ...(avecBudget ? { valeur: textePourcentage(ch.pct_budget_consomme), manque: nombre(ch.pct_budget_consomme) ? null : BULLES_CHANTIER.pasDisponible } : sansBudget(TEXTE_SANS_BUDGET_CALCUL, BULLES_CHANTIER.sansBudgetCalcul)) },
   ];
 }
+
+/**
+ * La ligne de chiffres d'un chantier est absente alors que la lecture a réussi (cas anormal : la vue de la base a toujours une ligne par chantier) : les cinq lignes
+ * restent, chacune en « – » avec la bulle « Pas disponible pour l'instant… » (règle du 02/12/2026 ; plus de phrase « Aucune facture n'est encore rattachée… », qui était fausse).
+ */
+export const lignesChiffresAbsentes = () => lignesChiffres({}).map((l) => ({ ...l, valeur: TEXTE_PAS_DISPONIBLE, manque: BULLES_CHANTIER.pasDisponible }));
 
 /** Largeur de la barre de budget (0 à 100) : jamais au-delà, jamais de barre sans budget. */
 export const largeurBarre = (ch) => (ch && ch.budget_renseigne && typeof ch.pct_budget_consomme === 'number' ? Math.max(0, Math.min(100, ch.pct_budget_consomme)) : null);

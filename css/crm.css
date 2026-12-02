@@ -575,6 +575,8 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 /* Icône « i » : bulle d'explication au survol, au focus et au toucher (position posée par composants.js, jamais hors de l'écran) */
 .bouton-info .bulle-info { display: none; position: fixed; z-index: 90; padding: var(--esp-3) var(--esp-5); border-radius: var(--rayon); background: var(--ink2, #2b2930); color: #fff; font: var(--poids-normal) var(--fs-menu)/1.4 var(--police-texte); text-align: left; box-shadow: var(--ombre); pointer-events: none; white-space: normal; }
 .bouton-info.ouvert .bulle-info { display: block; }
+/* Donnée manquante (règle du 02/12/2026) : « – » suivi du ⓘ commun, sur une seule ligne ; composant `valeurManquante` de js/os/ui.js, le même dans toute l'appli. */
+.valeur-manquante { display: inline-flex; align-items: center; gap: var(--esp-1); white-space: nowrap; vertical-align: middle; }
 /* Infobulle d'un bouton grisé (« Envoyer » d'un brouillon) : survol souris et focus clavier ; Échap la masque */
 .avec-bulle { position: relative; display: inline-flex; }
 .avec-bulle .bulle-info { display: none; position: absolute; z-index: 90; top: calc(100% + var(--esp-3)); right: 0; width: max-content; max-width: min(280px, calc(100vw - 24px)); padding: var(--esp-3) var(--esp-5); border-radius: var(--rayon); background: var(--ink2, #2b2930); color: #fff; font: var(--poids-normal) var(--fs-menu)/1.4 var(--police-texte); text-align: left; box-shadow: var(--ombre); pointer-events: none; white-space: normal; }

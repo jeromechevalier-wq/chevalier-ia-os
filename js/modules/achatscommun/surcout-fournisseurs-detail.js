@@ -3,7 +3,7 @@
 // Pourquoi un fichier à part : csv.js et lettres.js ne sont jamais copiés vers le serveur ; surcout-fournisseurs.js (copié, partagé avec l'assistant) n'en importe aucun.
 // AUCUN calcul métier : les montants viennent de la base (migration 049, sommes des chiffres de 047) ; on additionne seulement des chiffres déjà calculés pour l'axe.
 import { eurosCalcul, quantiteCalcul, moisExacts, lireCalcul } from './calcul-surcout.js';
-import { nombre } from './formats-prix.js';
+import { nombre, MOIS_COURTS } from './formats-prix.js';
 import { lettresDuGroupe } from './lettres.js';
 import { libelleMois, uniteCourte, montantsFournisseur, raisonsFournisseur, lireSurcoutFournisseur } from './surcout-fournisseurs.js';
 
@@ -38,14 +38,16 @@ const texteBarre = (v) => (v ? eurosCalcul(v) : '');
  */
 export function optionBarres(axe, c) {
   const avecAnnee = axe.length > 12;
-  // Un axe long (plus de 6 mois) serait illisible en noms entiers : « déc. », avec l'année (sur 2 chiffres) au premier mois et à chaque janvier ; le nom entier reste dans l'infobulle.
+  // Un axe long (plus de 6 mois) serait illisible en noms entiers : « sept. », « déc. », avec l'année au premier mois et à chaque janvier ; le nom entier reste dans l'infobulle.
+  // N3-A (02/12/2026) : l'année passe SOUS le mois (« janv. » puis « 2026 »), en 4 chiffres pour ne pas la confondre avec une quantité : sur une seule ligne, « janv. 26 » est
+  // plus large que « jan. 26 » et le graphique cachait cette étiquette sur un axe de 13 mois (les étiquettes qui se touchent sont masquées).
   const court = axe.length > 6;
   const libelleAxe = (m, i) => {
     if (!court) return etiquetteMois(m, { avecAnnee });
-    const nom = libelleMois(m.mois);
-    const abrege = nom.length > 4 ? `${nom === 'juillet' ? 'juil' : nom.slice(0, 3)}.` : nom;
+    // Les abréviations communes de formats-prix.js (« janv. », « févr. », « sept. ») : les mêmes que sur les autres axes, jamais un nom coupé à 3 lettres.
     const x = /^(\d{4})-(\d{2})/.exec(String(m.mois ?? ''));
-    const annee = x && (i === 0 || x[2] === '01') ? ` ${x[1].slice(2)}` : '';
+    const abrege = (x && MOIS_COURTS[Number(x[2]) - 1]) || libelleMois(m.mois);
+    const annee = x && (i === 0 || x[2] === '01') ? `\n${x[1]}` : '';
     const quantite = m.quantite === null || m.quantite === undefined ? '' : `\n${quantiteCalcul(m.quantite)}${m.unite ? ` ${uniteCourte(m.unite)}` : ''}`;
     return `${abrege}${annee}${quantite}`;
   };

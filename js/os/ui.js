@@ -623,3 +623,13 @@ export function iconeInfo(texte, nom = '', { roleTexte = null, garderLignes = fa
   bouton.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (bouton.classList.contains('ouvert') && document.activeElement !== bouton) fermer(); else ouvrir(); });
   return bouton;
 }
+
+/**
+ * Donnée manquante (règle de Jérôme du 02/12/2026, docs/consignes-ui.md) : la case montre « – » suivi du ⓘ commun (`iconeInfo`), dont la bulle dit POURQUOI la valeur manque
+ * et, quand c'est possible, quoi faire. `nom` : le libellé de la case (colonne, ligne), lu à voix haute avec la raison. Une donnée manquante sans raison est interdite :
+ * une raison vide lève une erreur (jamais un tiret seul). Le tiret est caché des lecteurs d'écran : la raison est déjà dans l'étiquette du bouton.
+ */
+export function valeurManquante(pourquoi, nom = '') {
+  if (!String(pourquoi ?? '').replace(/\s+/g, ' ').trim()) throw new Error('valeurManquante : une donnée manquante dit toujours pourquoi (raison vide).');
+  return h('span', { class: 'valeur-manquante', dataset: { role: 'donnee-manquante' } }, h('span', { 'aria-hidden': 'true' }, '–'), iconeInfo(pourquoi, nom));
+}

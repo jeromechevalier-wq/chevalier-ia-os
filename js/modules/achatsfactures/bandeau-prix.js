@@ -22,12 +22,13 @@ function cadreLettre(x, lettre) {
 
 /**
  * Les bandeaux de la facture. `prix` : { depassements, contestations, panne } (listes rendues sûres ; `panne` : la lecture a échoué) ; `statut` : le statut de la facture ;
- * `enCours` : le premier contrôle de la page tourne encore (place réservée, « Contrôle du prix en cours… ») ; `lettres` : Map fournisseur → { lettre, depense } (vide si les dépenses n'ont pas pu être lues : nom entier, pas de lettre inventée) ; `moi` : l'adresse de la personne
+ * `enCours` : le premier contrôle de la page tourne encore (une seule ligne : « Contrôle du prix en cours… ») ; `lettres` : Map fournisseur → { lettre, depense } (vide si les dépenses n'ont pas pu être lues : nom entier, pas de lettre inventée) ; `moi` : l'adresse de la personne
  * connectée ; `occupe` : une écriture est en cours (boutons éteints) ; `erreur` : la phrase d'un refus de la porte ; `gestes` : { contester(alarme), accepter(alarme),
  * noterResultat(contestation) }. Rend un élément, ou null s'il n'y a rien à montrer.
  */
 export function dessinerBandeauxPrix({ prix, enCours = false, statut, lettres = new Map(), moi = '', occupe = false, erreur = '', gestes }) {
-  // R4 : le contrôle tourne encore et rien n'est connu : la place du bandeau est réservée (la page ne descend pas à son arrivée) et une ligne discrète le dit.
+  // R4 : le contrôle tourne encore et rien n'est connu : UNE ligne discrète le dit. N3-A (02/12/2026) : la place d'un bandeau entier n'est plus réservée (sans alarme, le cas
+  // courant, la page remontait de 184 px au retour du contrôle) ; elle ne remonte plus que de cette ligne.
   if (!prix && enCours) {
     feuilleCommune();
     return h('div', { class: 'ct-bandeaux ct-controle-en-cours', role: 'status', dataset: { role: 'controle-prix-en-cours' } },

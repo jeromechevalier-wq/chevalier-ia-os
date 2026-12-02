@@ -5,7 +5,7 @@
 //  C10 connexion non réglée ; C11 refus du serveur dans la fenêtre ; C12 Réglages > Achats > Sauvegarde des chantiers ; C13 pas de défilement horizontal.
 // Captures dans tests/e2e/captures/achatschantiers/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, attendreCalme, estTelephone, ouvrirSectionReglages } from './outils.js';
+import { test, expect, connecter, ecrireDocument, attendreCalme, estTelephone, ouvrirSectionReglages, basculerThemeParMenu } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatschantiers/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -267,11 +267,12 @@ test('A40-4 modification : le code s\'affiche en gris, en lecture seule, et n\'e
   expect(await appelsActions(page)).toEqual([{ id: 'c1', champs: { client: 'Dupont et fils' }, action: 'modifier_chantier' }]);
 });
 
-test('C4 un chantier sans facture : message « chiffres » clair, et rien n\'est envoyé si rien n\'a changé', async ({ page }) => {
+test('C4 un chantier dont la ligne de chiffres manque : le bloc des chiffres reste (cinq lignes « – ⓘ »), et rien n\'est envoyé si rien n\'a changé', async ({ page }) => {
   await ouvrir(page);
   await carte(page, 'c3').locator('[data-action="menu-chantier"]').click();
   await page.getByRole('menuitem', { name: 'Modifier' }).click();
-  await expect(page.locator('[data-role="chantier-chiffres"]')).toHaveAttribute('data-etat', 'vide');
+  await expect(page.locator('[data-role="chantier-chiffres"]')).toHaveAttribute('data-etat', 'absent');
+  await expect(page.locator('[data-role="chantier-chiffres"] [data-chiffre] [data-role="donnee-manquante"]')).toHaveCount(5);
   await page.locator('[data-action="enregistrer-chantier"]').click();
   await expect(page.locator('.toast')).toContainText('Aucune modification');
   expect(await appelsActions(page)).toEqual([]);
@@ -346,6 +347,11 @@ test('C9 export : le fichier part avec le nom du jour et ne contient que ce qui 
   expect(texte).toContain('Atelier Martin');
   expect(texte).not.toContain('Ancien hangar'); // archivé : pas dans la vue affichée
   expect(texte.split('\r\n')[0]).toContain('Code;Nom;Client;Statut;Budget HT');
+  // N3-A, cas 3 tranché par Jérôme (02/12/2026) : valeur manquante = colonne vide, et la raison en toutes lettres dans la colonne « Remarque », la dernière.
+  expect(texte.split('\r\n')[0].endsWith(';Archivé;Remarque')).toBe(true);
+  const sansBudget = texte.split('\r\n').find((l) => l.includes('Atelier Martin'));
+  expect(sansBudget).toBe('CH-0002;Atelier Martin;Martin;En préparation;;;;;;Non;"Budget non renseigné ; Date de début non renseignée ; Date de fin prévue non renseignée"');
+  expect(texte.split('\r\n').find((l) => l.includes('Villa Dupont')).endsWith(';Non;')).toBe(true); // rien ne manque : remarque vide
 });
 
 test('C10 connexion non réglée : l\'écran le dit avec le lien vers Réglages (aucune lecture tentée)', async ({ page }, info) => {
@@ -591,58 +597,190 @@ test('A39-2-6 le filtre suit d\'une vue à l\'autre ; au Kanban, les colonnes ex
   await expect(entonnoir(page, 'statut')).toHaveAttribute('data-filtree', 'oui');
 });
 
-// Q65 (suite de la relecture Fable de la PR 892, règle de Jérôme du 01/12/2026) : une donnée manquante ne cache jamais une ligne ni ne laisse un « — » muet ;
-// elle dit pourquoi, avec le même mot partout (relecture Fable de la PR 894). La vue des chiffres a TOUJOURS une ligne par chantier (jointure à gauche) :
-// c5 a un budget et une ligne à 0 % (« 0 % du budget ») ; c6 a un budget mais sa ligne manque (cas anormal : « Pas disponible pour l'instant ») ;
-// c2 n'a ni budget ni dates ; c6 n'a ni code ni date de début.
+// Q65 (suite de la relecture Fable de la PR 892, règle de Jérôme du 01/12/2026) puis N3-A (règle du 02/12/2026) : une donnée manquante ne cache jamais une ligne ;
+// la case montre « – » suivi du ⓘ commun, et la bulle dit pourquoi (jamais de phrase dans la case, jamais un tiret seul). La vue des chiffres a TOUJOURS une ligne par
+// chantier (jointure à gauche) : c5 a un budget et une ligne à 0 % (« 0 % du budget ») ; c6 a un budget mais sa ligne manque (cas anormal : « Pas disponible pour
+// l'instant… ») ; c2 n'a ni budget ni dates ; c6 n'a ni code ni date de début.
 const C5_ZERO = { id: 'c5', nom: 'Garage Essai', code: 'CH-0005', client: 'Essai', statut: 'en_cours', archive: false, adresse: null, budget_ht: 20000, date_debut: '2026-10-01', date_fin_prevue: null, date_fin_reelle: null };
 const C6_SANS_LIGNE = { id: 'c6', nom: 'Remise Test', code: null, client: null, statut: 'en_cours', archive: false, adresse: null, budget_ht: 5000, date_debut: null, date_fin_prevue: '2027-01-31', date_fin_reelle: null };
 const CHIFFRE_C5 = { chantier_id: 'c5', budget_ht: 20000, budget_renseigne: true, accepte_ht: 0, en_attente_ht: 0, reste_ht: 20000, pct_budget_consomme: 0, niveau: 'ok' };
+const MANQUES = { chantiers: [...CHANTIERS, C5_ZERO, C6_SANS_LIGNE], chiffres: [...CHIFFRES, CHIFFRE_C5] };
+const BULLES = {
+  budget: 'Budget non renseigné : saisis-le dans la fiche du chantier.',
+  calcul: 'Non calculable sans budget : saisis le budget dans la fiche du chantier.',
+  pasDispo: 'Pas disponible pour l’instant : les chiffres de ce chantier n’ont pas pu être lus. Réessaie plus tard.',
+  date: 'Date non renseignée : saisis-la dans la fiche du chantier.',
+  dates: 'Dates non renseignées : saisis-les dans la fiche du chantier.',
+  code: 'Code non renseigné : saisis-le dans la fiche du chantier.',
+};
+const PHRASES_RETIREES = /non renseign|non calculable|pas disponible|Aucune facture/i;
+const ligneListe = (page, id) => page.locator(`tr[data-chantier="${id}"]`);
+/** La case montre « – » (seul texte visible) suivi du ⓘ commun, dont la bulle dit `bulle` ; `nombre` : combien de « – ⓘ » la case contient. */
+async function attendreManque(zone, bulle, nombre = 1) {
+  const manques = zone.locator('[data-role="donnee-manquante"]');
+  await expect(manques).toHaveCount(nombre);
+  for (let i = 0; i < nombre; i += 1) {
+    await expect(manques.nth(i)).toHaveText('–', { useInnerText: true });
+    await expect(manques.nth(i).locator('button[data-role="info"] [role="tooltip"]')).toHaveText(bulle);
+  }
+}
+const visible = (zone) => zone.evaluate((e) => e.innerText.replace(/\s+/g, ' ').trim());
 
-test('Q65-2a fenêtre d’un chantier sans budget : Budget, Reste et Part restent et disent pourquoi, une seule fois', async ({ page }, info) => {
+test('M1 le composant « – ⓘ » : un tiret puis le ⓘ commun ; la bulle s’ouvre au survol, au clavier et au clic, Échap la ferme ; le clic n’ouvre pas la fiche', async ({ page }, info) => {
+  await ouvrir(page);
+  await enListe(page);
+  const manque = ligneListe(page, 'c2').locator('[data-role="budget"] [data-role="donnee-manquante"]');
+  await expect(manque).toHaveText('–', { useInnerText: true });
+  await expect(manque.locator(':scope > span[aria-hidden="true"]')).toHaveText('–'); // le tiret n'est pas lu à voix haute : la raison est dans l'étiquette du bouton
+  const bouton = manque.locator('button[data-role="info"]');
+  const bulle = bouton.locator('[role="tooltip"]');
+  await expect(bouton).toHaveClass(/bouton-info/); // le MÊME ⓘ que partout (iconeInfo)
+  await expect(bouton).toHaveAttribute('aria-label', `Explication : Budget HT : ${BULLES.budget}`);
+  await expect(bulle).toBeHidden();
+  await bouton.hover();
+  await expect(bulle).toBeVisible();
+  await expect(bulle).toHaveText(BULLES.budget);
+  await capturer(page, info, 'M1-bulle-ouverte-theme-de-depart');
+  await page.mouse.move(2, 2);
+  await expect(bulle).toBeHidden();
+  await bouton.focus(); // au clavier
+  await expect(bulle).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(bulle).toBeHidden();
+  await bouton.click(); // au clic : la bulle, pas la fiche du chantier
+  await expect(bulle).toBeVisible();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await basculerThemeParMenu(page);
+  await page.evaluate(() => document.activeElement?.blur()); // le bouton du compte ne garde pas le focus (son infobulle ne doit pas entrer dans la capture)
+  await bouton.hover();
+  await expect(bulle).toBeVisible();
+  await capturer(page, info, 'M1-bulle-ouverte-autre-theme');
+});
+
+test('M4 Liste, chantier sans budget : « Budget HT » et « Part du budget » montrent « – » et un ⓘ, la bulle dit la raison, la ligne reste, aucune phrase dans la case', async ({ page }, info) => {
+  await ouvrir(page, MANQUES);
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await expect(lignes(page)).toHaveCount(5);
+  await expect(ligneListe(page, 'c2')).toBeVisible();
+  await attendreManque(ligneListe(page, 'c2').locator('[data-role="budget"]'), BULLES.budget);
+  await attendreManque(ligneListe(page, 'c2').locator('[data-role="part"]'), BULLES.calcul);
+  expect(await visible(ligneListe(page, 'c2'))).not.toMatch(PHRASES_RETIREES);
+  await expect(ligneListe(page, 'c5').locator('[data-role="part"]')).toHaveText('0 %'); // une vraie valeur reste une valeur
+  await expect(ligneListe(page, 'c1').locator('[data-role="part"]')).toHaveText('42,5 %');
+  await expect(ligneListe(page, 'c1').locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await capturer(page, info, 'M4-liste-sans-budget');
+});
+
+test('M4-tri cas 11 : une case « – ⓘ » reste en bas dans les deux sens du tri ; la recherche ne lit pas le texte des bulles', async ({ page }) => {
+  await ouvrir(page);
+  await enListe(page);
+  for (const col of ['budget', 'part', 'debut']) {
+    const sens = [];
+    for (let clic = 0; clic < 2; clic += 1) { // un clic trie, le second inverse : les lignes sans valeur restent en bas dans les deux sens
+      await page.locator(`[data-tri="${col}"]`).click();
+      await expect(page.locator(`th[data-colonne="${col}"]`)).not.toHaveAttribute('aria-sort', sens[0] ?? 'none');
+      sens.push(await page.locator(`th[data-colonne="${col}"]`).getAttribute('aria-sort'));
+      // Dans la colonne triée, plus aucune valeur après le premier « – ⓘ » (c2 : ni budget, ni dates ; c3 : pas de ligne de chiffres, donc pas de part).
+      const manques = await lignes(page).evaluateAll((trs, role) => trs.map((tr) => Boolean(tr.querySelector(`td[data-role="${role}"] [data-role="donnee-manquante"]`))), col);
+      expect(manques.length).toBe(3);
+      expect(manques.includes(true), col).toBe(true);
+      expect(manques.slice(manques.indexOf(true)).every(Boolean), `${col} ${sens.at(-1)} : ${manques}`).toBe(true);
+    }
+    expect([...sens].sort()).toEqual(['ascending', 'descending']);
+  }
+  await page.getByLabel('Rechercher un chantier').fill('saisis-le dans la fiche');
+  await expect(lignes(page)).toHaveCount(0);
+  await page.getByLabel('Rechercher un chantier').fill('non renseigné');
+  await expect(lignes(page)).toHaveCount(0);
+  await page.getByLabel('Rechercher un chantier').fill('atelier');
+  await expect(lignes(page)).toHaveCount(1);
+});
+
+test('M5 Liste : dates et code manquants en « – ⓘ » avec leur bulle ; ligne de chiffres absente : « – ⓘ » (« Pas disponible pour l’instant… »)', async ({ page }, info) => {
+  await ouvrir(page, MANQUES);
+  await page.getByRole('button', { name: 'Liste' }).click();
+  await expect(lignes(page)).toHaveCount(5);
+  await attendreManque(ligneListe(page, 'c2').locator('[data-role="debut"]'), BULLES.date);
+  await attendreManque(ligneListe(page, 'c2').locator('[data-role="fin"]'), BULLES.date);
+  await attendreManque(ligneListe(page, 'c5').locator('[data-role="fin"]'), BULLES.date);
+  await expect(ligneListe(page, 'c5').locator('[data-role="debut"]')).toHaveText('01/10/2026');
+  await attendreManque(ligneListe(page, 'c6').locator('td.col-code'), BULLES.code);
+  await attendreManque(ligneListe(page, 'c6').locator('[data-role="part"]'), BULLES.pasDispo);
+  for (const id of ['c2', 'c5', 'c6']) expect(await visible(ligneListe(page, id))).not.toMatch(PHRASES_RETIREES);
+  await capturer(page, info, 'Q65-2b-liste');
+});
+
+test('M6 Q65-2a fenêtre d’un chantier sans budget : « Budget HT », « Reste HT » et « Part du budget » en « – ⓘ » ; le bloc des chiffres ne disparaît jamais', async ({ page }, info) => {
   await ouvrir(page);
   await carte(page, 'c2').locator('[data-action="menu-chantier"]').click();
   await page.getByRole('menuitem', { name: 'Modifier' }).click();
   const chiffres = page.locator('[data-role="chantier-chiffres"]');
   await expect(chiffres).toHaveAttribute('data-etat', 'ok');
   await expect(chiffres.locator('[data-chiffre]')).toHaveCount(5);
-  await expect(chiffres.locator('[data-chiffre="budget"] dd')).toHaveText('Budget non renseigné');
-  await expect(chiffres.locator('[data-chiffre="reste"] dd')).toHaveText('non calculable sans budget');
-  await expect(chiffres.locator('[data-chiffre="pct"] dd')).toHaveText('non calculable sans budget');
-  await expect(chiffres.getByText('Budget non renseigné')).toHaveCount(1); // dit une seule fois (plus de phrase de niveau qui le répète)
+  await attendreManque(chiffres.locator('[data-chiffre="budget"] dd'), BULLES.budget);
+  await attendreManque(chiffres.locator('[data-chiffre="reste"] dd'), BULLES.calcul);
+  await attendreManque(chiffres.locator('[data-chiffre="pct"] dd'), BULLES.calcul);
+  await expect(chiffres.locator('[data-chiffre="accepte"] dd')).toContainText('0,00'); // une vraie valeur reste une valeur
+  await expect(chiffres.locator('[data-role="donnee-manquante"]')).toHaveCount(3);
+  await expect(chiffres.locator('[data-role="niveau-budget"]')).toHaveCount(0); // l'absence de budget n'est dite qu'une fois (pas de phrase de niveau qui la répète)
+  expect(await visible(chiffres)).not.toMatch(PHRASES_RETIREES);
+  await chiffres.locator('[data-chiffre="budget"] button[data-role="info"]').hover();
+  await expect(chiffres.locator('[data-chiffre="budget"] [role="tooltip"]')).toBeVisible();
   await capturer(page, info, 'Q65-2a-fenetre-sans-budget');
+  await page.getByRole('button', { name: 'Annuler' }).click();
+  await expect(chiffres).toHaveCount(0);
+  // C10 : la ligne de chiffres manque alors que la lecture a réussi (c3) : plus de phrase « Aucune facture n'est encore rattachée… » (fausse), les cinq lignes restent en « – ⓘ ».
+  await carte(page, 'c3').locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  await expect(chiffres).toHaveAttribute('data-etat', 'absent');
+  await expect(chiffres.locator('[data-chiffre]')).toHaveCount(5);
+  for (const id of ['budget', 'accepte', 'attente', 'reste', 'pct']) await attendreManque(chiffres.locator(`[data-chiffre="${id}"] dd`), BULLES.pasDispo);
+  expect(await visible(chiffres)).not.toMatch(PHRASES_RETIREES);
+  await capturer(page, info, 'M6-fenetre-ligne-de-chiffres-absente');
 });
 
-test('Q65-2b Kanban et Liste : 0 %, budget non renseigné, ligne de chiffres absente, dates et code manquants : la case dit pourquoi', async ({ page }, info) => {
-  await ouvrir(page, { chantiers: [...CHANTIERS, C5_ZERO, C6_SANS_LIGNE], chiffres: [...CHIFFRES, CHIFFRE_C5] });
-  await expect(colonne(page, 'en_preparation').locator('.colonne-totaux')).toHaveText('1 chantier · budget non renseigné');
-  await expect(carte(page, 'c2').locator('[data-role="budget"]')).toHaveText('Budget non renseigné');
-  await expect(carte(page, 'c2').locator('[data-role="dates-vides"]')).toHaveText('Dates non renseignées');
-  await expect(carte(page, 'c2').locator('[data-valeur="part-budget"]')).toHaveCount(0);
-  await expect(carte(page, 'c5').locator('[data-valeur="part-budget"]')).toHaveText('0 % du budget');
-  await expect(carte(page, 'c5').locator('[data-role="dates"]')).toHaveText('01/10/2026 → date non renseignée');
-  await expect(carte(page, 'c6').locator('[data-role="part-raison"]')).toHaveText('Part du budget : pas disponible pour l’instant');
-  await expect(carte(page, 'c6')).toContainText('Code non renseigné');
-  await expect(carte(page, 'c1').locator('[data-role="dates-vides"]')).toHaveCount(0);
-  await capturer(page, info, 'Q65-2b-kanban');
-  await page.getByRole('button', { name: 'Liste' }).click();
-  const ligne = (id) => page.locator(`tr[data-chantier="${id}"]`);
-  await expect(ligne('c2').locator('[data-role="budget"]')).toHaveText('Budget non renseigné');
-  await expect(ligne('c2').locator('[data-role="part"]')).toHaveText('Non calculable sans budget');
-  await expect(ligne('c2').locator('[data-role="debut"]')).toHaveText('Date non renseignée');
-  await expect(ligne('c2').locator('[data-role="fin"]')).toHaveText('Date non renseignée');
-  await expect(ligne('c5').locator('[data-role="part"]')).toHaveText('0 %');
-  await expect(ligne('c6').locator('[data-role="part"]')).toHaveText('Pas disponible pour l’instant');
-  await expect(ligne('c6').locator('td.col-code')).toHaveText('Code non renseigné');
-  await expect(ligne('c1').locator('[data-role="part"]')).toHaveText('42,5 %');
-  await capturer(page, info, 'Q65-2b-liste');
-});
-
-test('Q65-2c chiffres du budget illisibles : la part du budget dit « Pas disponible pour l’instant » au lieu de disparaître', async ({ page }, info) => {
+test('M6 cas d’erreur : la lecture des chiffres échoue : la phrase du bloc reste (message d’erreur d’un bloc, hors règle), sans « – ⓘ »', async ({ page }) => {
   await ouvrir(page, { chiffresEnPanne: true });
-  await expect(carte(page, 'c1').locator('[data-role="part-raison"]')).toHaveText('Part du budget : pas disponible pour l’instant');
+  await carte(page, 'c1').locator('[data-action="menu-chantier"]').click();
+  await page.getByRole('menuitem', { name: 'Modifier' }).click();
+  const chiffres = page.locator('[data-role="chantier-chiffres"]');
+  await expect(chiffres).toHaveAttribute('data-etat', 'indisponible');
+  await expect(chiffres).toHaveText('Les chiffres du budget ne sont pas disponibles pour l’instant. Tu peux quand même modifier le chantier.');
+});
+
+test('M7 Q65-2b cartes du Kanban : « Libellé : – ⓘ » (Budget, Dates, Code, Part du budget) ; la tête de colonne garde sa phrase ; le ⓘ n’ouvre pas la fiche', async ({ page }, info) => {
+  await ouvrir(page, MANQUES);
+  await expect(colonne(page, 'en_preparation').locator('.colonne-totaux')).toHaveText('1 chantier · budget non renseigné'); // cas 2 tranché : hors règle, la phrase reste
+  expect(await visible(carte(page, 'c2').locator('[data-role="budget"]'))).toBe('Budget : –');
+  await attendreManque(carte(page, 'c2').locator('[data-role="budget"]'), BULLES.budget);
+  expect(await visible(carte(page, 'c2').locator('[data-role="dates-vides"]'))).toBe('Dates : –');
+  await attendreManque(carte(page, 'c2').locator('[data-role="dates-vides"]'), BULLES.dates);
+  expect(await visible(carte(page, 'c2').locator('[data-role="code-client"]'))).toBe('CH-0002 · Martin');
+  await expect(carte(page, 'c2').locator('[data-valeur="part-budget"]')).toHaveCount(0); // budget non renseigné : jamais « 0 % »
+  await expect(carte(page, 'c5').locator('[data-valeur="part-budget"]')).toHaveText('0 % du budget');
+  expect(await visible(carte(page, 'c5').locator('[data-role="dates"]'))).toBe('01/10/2026 → –');
+  await attendreManque(carte(page, 'c5').locator('[data-role="dates"]'), BULLES.date);
+  expect(await visible(carte(page, 'c6').locator('[data-role="dates"]'))).toBe('– → 31/01/2027');
+  expect(await visible(carte(page, 'c6').locator('[data-role="part-raison"]'))).toBe('Part du budget : –');
+  await attendreManque(carte(page, 'c6').locator('[data-role="part-raison"]'), BULLES.pasDispo);
+  expect(await visible(carte(page, 'c6').locator('[data-role="code-client"]'))).toBe('Code : –');
+  await attendreManque(carte(page, 'c6').locator('[data-role="code-client"]'), BULLES.code);
+  await expect(carte(page, 'c1').locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  for (const id of ['c2', 'c5', 'c6']) expect(await visible(carte(page, id))).not.toMatch(PHRASES_RETIREES);
+  // Le ⓘ d'une carte ouvre sa bulle, jamais la fiche du chantier.
+  await carte(page, 'c2').locator('[data-role="budget"] button[data-role="info"]').click();
+  await expect(carte(page, 'c2').locator('[data-role="budget"] [role="tooltip"]')).toBeVisible();
+  await expect(page.locator('[data-role="formulaire-chantier"]')).toHaveCount(0);
+  await capturer(page, info, 'Q65-2b-kanban');
+});
+
+test('Q65-2c chiffres du budget illisibles : la part du budget reste, en « – ⓘ » (« Pas disponible pour l’instant… »), au lieu de disparaître', async ({ page }, info) => {
+  await ouvrir(page, { chiffresEnPanne: true });
+  expect(await visible(carte(page, 'c1').locator('[data-role="part-raison"]'))).toBe('Part du budget : –');
+  await attendreManque(carte(page, 'c1').locator('[data-role="part-raison"]'), BULLES.pasDispo);
   await page.getByRole('button', { name: 'Liste' }).click();
-  await expect(page.locator('tr[data-chantier="c1"] [data-role="part"]')).toHaveText('Pas disponible pour l’instant');
-  await expect(page.locator('tr[data-chantier="c2"] [data-role="part"]')).toHaveText('Non calculable sans budget');
+  await attendreManque(page.locator('tr[data-chantier="c1"] [data-role="part"]'), BULLES.pasDispo);
+  await attendreManque(page.locator('tr[data-chantier="c2"] [data-role="part"]'), BULLES.calcul);
   await capturer(page, info, 'Q65-2c-liste-chiffres-illisibles');
 });
