@@ -19,6 +19,8 @@ const arrondi2 = (n) => Math.round(n * 100) / 100;
 export const TEXTES_CONTESTATION = Object.freeze({
   pourquoiContester: 'On « conteste » (et non « négocie ») parce qu’un prix avait déjà été convenu avec ce fournisseur.',
   pourNegocier: 'Pour négocier ce prix : accepte d’abord la facture, puis va dans « Hausses de prix ».',
+  pourNegocierDejaDecidee: 'Pour négocier ce prix : va dans « Hausses de prix ».',
+  controleEnCours: 'Contrôle du prix en cours…',
   pasBloquee: 'La facture n’est pas bloquée : tu peux l’accepter ou la refuser comme d’habitude.',
   controleImpossible: 'Le contrôle du prix négocié n’a pas pu être fait : recharge la page.',
   rienEnvoye: 'Rien n’est envoyé : copie le texte et envoie-le toi-même.',
@@ -155,8 +157,12 @@ export function phraseAlarme(a, { lettre = '', moi = '' } = {}) {
   const ecart = `${plusieurs && !a.memePrix ? 'jusqu’à ' : ''}${signe(a.ecart_unitaire)} ${parUnite(a.unite_prix)}`;
   return `${debut} Cette facture compte ${compte} : ${ecart}, ${signe(a.ecart_montant)} sur la facture.`;
 }
-/** La phrase grise sous le bandeau rouge : pourquoi « contester » (prix négocié), ou où négocier (prix accepté). */
-export const aideAlarme = (a) => (a.genre === 'accepte' ? TEXTES_CONTESTATION.pourNegocier : TEXTES_CONTESTATION.pourquoiContester);
+/**
+ * La phrase grise sous le bandeau rouge : pourquoi « contester » (prix négocié), ou où négocier (prix accepté). `statut` : le statut de la facture ; une facture qui
+ * n'est plus « à valider » ne dit pas « accepte d'abord la facture » (R3, 02/12/2026).
+ */
+export const aideAlarme = (a, statut = 'a_valider') => (a.genre !== 'accepte' ? TEXTES_CONTESTATION.pourquoiContester
+  : statut === 'a_valider' ? TEXTES_CONTESTATION.pourNegocier : TEXTES_CONTESTATION.pourNegocierDejaDecidee);
 /** « Contester » : seulement contre un prix NÉGOCIÉ. */
 export const peutContester = (a) => a.genre === 'negocie';
 

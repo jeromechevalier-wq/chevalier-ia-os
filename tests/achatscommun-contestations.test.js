@@ -461,10 +461,10 @@ test('C7 un seul calcul du nombre jaune : compterContestations est retirée (ell
   }
   assert.deepEqual(compteurs, ['negociations-donnees.js'], 'la vue des contestations à traiter est comptée à UN seul endroit (compterNegociations)');
 });
-test('C8 une seule parenthèse dans la phrase du bandeau rouge : « (par <nom>, prix obtenu jusqu’au 30/11/2026) », jamais deux à la suite', () => {
-  const a = alarme({ fixe_par: 'bruno.essai@exemple.fr', date_fin: '2026-11-30' });
+test('C8 une seule parenthèse dans la phrase du bandeau rouge : « (par <nom>, prix obtenu jusqu’au 31/03/2027) », jamais deux à la suite', () => {
+  const a = alarme({ fixe_par: 'bruno.essai@exemple.fr', date_fin: '2027-03-31' });
   const phrase = sp(phraseAlarme(a, { lettre: 'A', moi: MOI }));
-  assert.equal(phrase, 'Un prix de 95,00 € avait été négocié le 02/12 avec A (par Bruno, prix obtenu jusqu’au 30/11/2026). Cette facture compte 100,00 € : +5,00 € par palette, +50,00 € sur la facture.');
+  assert.equal(phrase, 'Un prix de 95,00 € avait été négocié le 02/12 avec A (par Bruno, prix obtenu jusqu’au 31/03/2027). Cette facture compte 100,00 € : +5,00 € par palette, +50,00 € sur la facture.');
   assert.doesNotMatch(phrase, /\) \(/);
   // Les trois autres formes ne changent pas : la personne seule, la date de fin seule, ni l'une ni l'autre.
   assert.match(sp(phraseAlarme(alarme({ fixe_par: 'bruno.essai@exemple.fr' }), { lettre: 'A', moi: MOI })), /avec A \(par Bruno\)\. Cette facture/);
@@ -473,8 +473,14 @@ test('C8 une seule parenthèse dans la phrase du bandeau rouge : « (par <nom>, 
   // Prix ACCEPTÉ : jamais de date de fin, la parenthèse de la personne seule.
   assert.match(sp(phraseAlarme(alarme({ genre: 'accepte', fixe_par: 'bruno.essai@exemple.fr', date_fin: '2026-11-30' }), { lettre: 'B', moi: MOI })), /chez B \(par Bruno\)\. Cette facture/);
 });
-test('C9 la phrase sous un prix ACCEPTÉ dépassé : « Pour négocier ce prix : accepte d’abord la facture, puis va dans « Hausses de prix ». »', () => {
+test('C9 R3 la phrase sous un prix ACCEPTÉ dépassé : facture « à valider » → « …accepte d’abord la facture, puis va dans « Hausses de prix ». » ; facture déjà acceptée → « …va dans « Hausses de prix ». »', () => {
   assert.equal(TEXTES_CONTESTATION.pourNegocier, 'Pour négocier ce prix : accepte d’abord la facture, puis va dans « Hausses de prix ».');
+  assert.equal(aideAlarme(alarme({ genre: 'accepte' }), 'a_valider'), TEXTES_CONTESTATION.pourNegocier);
+  // R3 : la facture n'est plus « à valider » : on ne lui dit pas de l'accepter d'abord.
+  assert.equal(aideAlarme(alarme({ genre: 'accepte', statut_facture: 'acceptee' }), 'acceptee'), 'Pour négocier ce prix : va dans « Hausses de prix ».');
+  assert.equal(aideAlarme(alarme({ genre: 'accepte' }), 'refusee'), 'Pour négocier ce prix : va dans « Hausses de prix ».');
+  assert.equal(aideAlarme(alarme(), 'acceptee'), TEXTES_CONTESTATION.pourquoiContester, 'prix négocié : la même phrase quel que soit le statut');
+  assert.match(readFileSync(new URL('../js/modules/achatsfactures/bandeau-prix.js', import.meta.url), 'utf8'), /aideAlarme\(a, statut\)/, 'le bandeau donne le statut de la facture');
   assert.equal(aideAlarme(alarme({ genre: 'accepte' })), TEXTES_CONTESTATION.pourNegocier);
   assert.equal(aideAlarme(alarme()), TEXTES_CONTESTATION.pourquoiContester, 'prix négocié : la phrase « On conteste… » ne change pas');
 });
@@ -484,4 +490,11 @@ test('C12 aucun prénom en dur : « (par <nom>) » vient de l’adresse lue dans
   for (const f of ['../js/modules/achatscommun/contestations.js', '../js/modules/achatsfactures/bandeau-prix.js', '../js/modules/achatscommun/qui-quand.js']) {
     assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), 'utf8').replace(/alice\.martin@… » → « Alice »/, ''), /par (Bruno|Camille|Alice|Carla|Ingrid)\b/, `${f} : pas de prénom en dur`);
   }
+});
+test('R4 pendant le contrôle du prix : « Contrôle du prix en cours… », à la place réservée du bandeau (jamais rien, jamais « rien à signaler »)', () => {
+  assert.equal(TEXTES_CONTESTATION.controleEnCours, 'Contrôle du prix en cours…');
+  const ecran = readFileSync(new URL('../js/modules/achatsfactures/bandeau-prix.js', import.meta.url), 'utf8');
+  assert.match(ecran, /if \(!prix && enCours\)/);
+  assert.match(ecran, /data(set)?: \{ role: 'controle-prix-en-cours' \}/);
+  assert.match(readFileSync(new URL('../css/achatscommun.css', import.meta.url), 'utf8'), /\.ct-controle-en-cours \{ min-height: /, 'la place est réservée');
 });

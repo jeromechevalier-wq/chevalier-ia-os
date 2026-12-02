@@ -71,6 +71,7 @@ async function poserBase(page, m = {}) {
     window.__actions = [];
     window.__requetes = [];
     window.__mode = mode;
+    window.__lacherAutres = () => { window.__mode.autresRetenues = false; (window.__attentesAutres ?? []).splice(0).forEach((ok) => ok()); };
     window.__lacherPrix = () => { window.__mode.prixRetenu = false; (window.__attentesPrix ?? []).splice(0).forEach((ok) => ok()); };
     const rep = (statut, data, entetes = {}) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     const liste = (l) => rep(200, l, { 'Content-Range': l.length ? `0-${l.length - 1}/${l.length}` : `*/0` });
@@ -135,13 +136,17 @@ async function poserBase(page, m = {}) {
         }
         if (vue === 'v_negociations_a_traiter') return liste(Array.from({ length: md.negociationsATraiter ?? 4 }, (x, i) => ({ decision_id: `d${i}` })));
         if (vue === 'v_td_fournisseurs_factures') return md.depensesEnPanne ? rep(500, { message: 'panne simulée' }) : liste(md.depenses);
+        // R4 : `autresRetenues` : la lecture des lignes de la facture ne répond pas tant que le test n'a pas appelé window.__lacherAutres().
+        if (md.autresRetenues && vue === 'lignes_facture') await new Promise((ok) => { window.__attentesAutres = [...(window.__attentesAutres ?? []), ok]; });
         if (vue === 'factures') {
           const select = u.searchParams.get('select') ?? '';
+          // R5 : `factureEnPanne` : la (re)lecture de la facture elle-même échoue.
+          if (md.factureEnPanne && select !== 'id' && select !== 'id,extraction') return rep(500, { message: 'panne simulée' });
           if (select === 'id' || select === 'id,extraction') return liste(md.facture.statut === 'a_valider' ? [{ id: md.facture.id, extraction: md.facture.extraction }] : []);
           return liste(filtrer([md.facture], u));
         }
         if (vue === 'lignes_facture') return liste(filtrer(md.lignes, u));
-        if (vue === 'etablissements_fournisseur') return liste(md.agences);
+        if (vue === 'etablissements_fournisseur') return md.agencesEnPanne ? rep(500, { message: 'panne simulée' }) : liste(md.agences); // R5 : fait apparaître « Réessayer » (relecture silencieuse)
         if (vue === 'fournisseurs') return liste(md.fournisseurs);
         if (vue === 'chantiers' || vue === 'ibans_confirmes' || vue === 'courriels_recus') return liste([]);
         if (vue === 'rpc/lister_favoris_os') return rep(200, []);
@@ -508,12 +513,19 @@ test('C4 le contrôle du prix ne retarde pas la page : elle s’affiche d’abor
   await expect.poll(() => page.evaluate(() => (window.__attentesPrix ?? []).length)).toBe(2);
   await expect(page.locator('[data-bloc="lignes"] tbody tr')).toHaveCount(2);
   await expect(page.locator('[data-bloc="decision"] [data-action="refuser"]')).toBeEnabled();
-  await expect(page.locator('[data-role="bandeaux-prix"]')).toHaveCount(0);
+  await expect(bandeaux(page)).toHaveCount(0);
   await expect(page.locator('[data-role="prix-depasse"]')).toHaveCount(0);
+  // R4 : la place du bandeau est réservée, avec une ligne discrète qui dit qu'un contrôle tourne.
+  const attente = page.locator('[data-role="controle-prix-en-cours"]');
+  await expect(attente).toHaveText('Contrôle du prix en cours…');
+  const hautGrille = async () => (await page.locator('[data-role="examiner-grille"]').boundingBox()).y;
+  const avant = await hautGrille();
   await capturer(page, info, 'C4-page-affichee-avant-le-controle-du-prix');
-  // La réponse arrive : le bandeau et le prix en rouge apparaissent, sans recharger.
+  // La réponse arrive : le bandeau et le prix en rouge apparaissent, sans recharger ; la page ne descend presque pas (place réservée).
   await page.evaluate(() => window.__lacherPrix());
   await expect(bandeaux(page)).toHaveCount(1);
+  await expect(attente).toHaveCount(0);
+  expect(Math.abs((await hautGrille()) - avant)).toBeLessThan(40);
   await expect(bandeaux(page)).toHaveAttribute('data-genre', 'rouge');
   await expect(page.locator('[data-role="prix-depasse"]')).toHaveCount(1);
   await capturer(page, info, 'C4-le-bandeau-arrive-ensuite');
@@ -524,7 +536,9 @@ test('C4 cas d’erreur : la lecture traîne puis échoue → la page est resté
   await expect(page.locator('[data-bloc="lignes"] tbody tr')).toHaveCount(2);
   await expect(page.locator('[data-bloc="decision"] [data-action="refuser"]')).toBeEnabled();
   await expect(page.locator('[data-role="controle-prix-impossible"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="controle-prix-en-cours"]')).toHaveText('Contrôle du prix en cours…');
   await page.evaluate(() => window.__lacherPrix());
+  await expect(page.locator('[data-role="controle-prix-en-cours"]')).toHaveCount(0);
   await expect(page.locator('[data-role="controle-prix-impossible"]')).toHaveText(/Le contrôle du prix négocié n’a pas pu être fait : recharge la page\./);
   await expect(bandeaux(page)).toHaveCount(0);
   await expect(page.locator('[data-bloc="lignes"] tbody tr')).toHaveCount(2);
@@ -534,15 +548,17 @@ test('C4 aucune ligne au-dessus du prix : la réponse tardive ne redessine pas l
   await ouvrir(page, { prixRetenu: true, depassements: [] });
   await expect.poll(() => page.evaluate(() => (window.__attentesPrix ?? []).length)).toBe(2);
   await page.locator('[data-bloc="lignes"]').evaluate((e) => { e.dataset.temoin = 'pas-redessine'; });
+  await expect(page.locator('[data-role="controle-prix-en-cours"]')).toHaveCount(1);
   await page.evaluate(() => window.__lacherPrix());
-  await page.waitForTimeout(300);
+  await expect(page.locator('[data-role="controle-prix-en-cours"]')).toHaveCount(0); // la ligne d'attente est retirée, sans phrase « rien à signaler »
   await expect(page.locator('[data-bloc="lignes"]')).toHaveAttribute('data-temoin', 'pas-redessine');
   await expect(page.locator('[data-role="bandeaux-prix"]')).toHaveCount(0);
 });
 test('C8 bandeau rouge : une seule parenthèse « (par <nom>, prix obtenu jusqu’au …) », jamais deux à la suite', async ({ page }, info) => {
-  await ouvrir(page, { depassements: [depassement({ fixe_par: 'bruno.essai@exemple.test', date_fin: '2026-11-30' })] });
+  // R6 : la date « prix obtenu jusqu'au » (31/03/2027) est APRÈS la négociation (02/12/2026).
+  await ouvrir(page, { depassements: [depassement({ fixe_par: 'bruno.essai@exemple.test', date_fin: '2027-03-31' })] });
   const phrase = await texteDe(bandeaux(page).locator('[data-role="bandeau-phrase"]'));
-  expect(phrase).toBe('Un prix de 95,00 € avait été négocié le 02/12 avec A (par Bruno, prix obtenu jusqu’au 30/11/2026). Cette facture compte 100,00 € : +5,00 € par palette, +50,00 € sur la facture.');
+  expect(phrase).toBe('Un prix de 95,00 € avait été négocié le 02/12 avec A (par Bruno, prix obtenu jusqu’au 31/03/2027). Cette facture compte 100,00 € : +5,00 € par palette, +50,00 € sur la facture.');
   expect(phrase).not.toMatch(/\) \(/);
   await capturer(page, info, 'C8-une-seule-parenthese');
 });
@@ -562,4 +578,65 @@ test('C5 C6 facture déjà ACCEPTÉE, avoir obtenu : la pastille du résultat et
   await expect(b.locator('button')).toHaveText(['changer']);
   await expect(b.locator('[data-action="accepter-prix"]')).toHaveCount(0);
   await capturer(page, info, 'C5-C6-facture-acceptee-avoir-obtenu');
+});
+
+// ------------------------------------------------------------------ Corrections après la relecture de la PR 3 (R3, R4, R5)
+test('R3 prix ACCEPTÉ dépassé sur une facture déjà ACCEPTÉE : « Pour négocier ce prix : va dans « Hausses de prix ». » (sans « accepte d’abord la facture »)', async ({ page }, info) => {
+  await ouvrir(page, { facture: facture({ statut: 'acceptee', etablissement_id: 'ag-a', date_decision: '2026-12-05T10:00:00Z', decide_par: MOI }),
+    depassements: [depassement({ genre: 'accepte', resultat_id: null, statut_facture: 'acceptee' })] });
+  const b = bandeaux(page);
+  await expect(b).toHaveAttribute('data-reference', 'accepte');
+  await expect(b.locator('[data-role="bandeau-aide"]')).toHaveText('Pour négocier ce prix : va dans « Hausses de prix ».');
+  await expect(page.getByText('accepte d’abord la facture')).toHaveCount(0);
+  await expect(b.locator('button')).toHaveText(['✓ Accepter le nouveau prix']);
+  await capturer(page, info, 'R3-prix-accepte-depasse-facture-deja-acceptee');
+});
+test('R4 le contrôle du prix part dès que la facture est lue, sans attendre les autres lectures ; pendant l’attente, « Contrôle du prix en cours… » à la place réservée du bandeau', async ({ page }, info) => {
+  await poserBase(page, { autresRetenues: true, prixRetenu: true });
+  await connecter(page, undefined, { route: 'achatsfactures/examiner/fa1042' });
+  // Les lignes de la facture n'ont PAS répondu (la page est encore en chargement), et pourtant les deux lectures du contrôle du prix sont déjà parties.
+  await expect.poll(() => page.evaluate(() => (window.__attentesAutres ?? []).length)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => (window.__attentesPrix ?? []).length)).toBe(2);
+  await expect(page.locator('[data-bloc="lignes"]')).toHaveCount(0);
+  // Les autres lectures arrivent : la page s'affiche, la place du bandeau est réservée (au moins 150 px) avec la ligne discrète.
+  await page.evaluate(() => window.__lacherAutres());
+  await expect(page.locator('[data-bloc="lignes"] tbody tr')).toHaveCount(2);
+  const attente = page.locator('[data-role="controle-prix-en-cours"]');
+  await expect(attente).toHaveText('Contrôle du prix en cours…');
+  expect((await attente.boundingBox()).height).toBeGreaterThan(150);
+  await capturer(page, info, 'R4-controle-du-prix-en-cours');
+  await page.evaluate(() => window.__lacherPrix());
+  await expect(bandeaux(page)).toHaveAttribute('data-genre', 'rouge');
+  await expect(attente).toHaveCount(0);
+});
+test('R4 le contrôle répond AVANT les autres lectures : la page s’affiche directement avec son bandeau (aucune ligne d’attente)', async ({ page }) => {
+  await poserBase(page, { autresRetenues: true });
+  await connecter(page, undefined, { route: 'achatsfactures/examiner/fa1042' });
+  await expect.poll(() => page.evaluate(() => (window.__attentesAutres ?? []).length)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.__requetes.filter((r) => r.chemin.endsWith('/v_lignes_prix_reference')).length)).toBeGreaterThan(0);
+  await page.evaluate(() => window.__lacherAutres());
+  await expect(bandeaux(page)).toHaveAttribute('data-genre', 'rouge');
+  await expect(page.locator('[data-role="controle-prix-en-cours"]')).toHaveCount(0);
+});
+test('R5 une relecture silencieuse démarre pendant le contrôle puis échoue : le contrôle en cours n’est pas perdu (son résultat s’affiche ; s’il échoue, « Le contrôle du prix négocié n’a pas pu être fait »)', async ({ page }) => {
+  await ouvrir(page, { prixRetenu: true, agencesEnPanne: true });
+  await expect.poll(() => page.evaluate(() => (window.__attentesPrix ?? []).length)).toBe(2);
+  // Les agences n'ont pas pu être lues : le bouton « Réessayer » de « Ta décision » lance une relecture SILENCIEUSE ; cette fois la lecture de la facture échoue.
+  await page.evaluate(() => { window.__mode.factureEnPanne = true; });
+  await page.locator('[data-etat="listes-illisibles"] button').click(); // « Réessayer » : une relecture silencieuse de la page
+  await expect(page.getByText('La page n’a pas pu être relue')).toBeVisible();
+  // Le contrôle lancé AVANT la relecture ratée répond : son résultat est affiché (jamais une page sans bandeau ni phrase).
+  await page.evaluate(() => window.__lacherPrix());
+  await expect(bandeaux(page)).toHaveAttribute('data-genre', 'rouge');
+  await expect(page.locator('[data-role="controle-prix-en-cours"]')).toHaveCount(0);
+});
+test('R5 même cas, et le contrôle échoue : « Le contrôle du prix négocié n’a pas pu être fait : recharge la page. »', async ({ page }) => {
+  await ouvrir(page, { prixRetenu: true, panne: true, agencesEnPanne: true });
+  await expect.poll(() => page.evaluate(() => (window.__attentesPrix ?? []).length)).toBe(2);
+  await page.evaluate(() => { window.__mode.factureEnPanne = true; });
+  await page.locator('[data-etat="listes-illisibles"] button').click(); // « Réessayer » : une relecture silencieuse de la page
+  await expect(page.getByText('La page n’a pas pu être relue')).toBeVisible();
+  await page.evaluate(() => window.__lacherPrix());
+  await expect(page.locator('[data-role="controle-prix-impossible"]')).toHaveText(/Le contrôle du prix négocié n’a pas pu être fait : recharge la page\./);
+  await expect(page.locator('[data-role="controle-prix-en-cours"]')).toHaveCount(0);
 });

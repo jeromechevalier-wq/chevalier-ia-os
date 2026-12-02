@@ -27,9 +27,10 @@
 --      CORRIGÉE de nouveau le 02/12/2026, avant toute installation (PR des corrections, décisions de Jérôme) : voir le point 4 (C1, C2) et accepter_prix_ligne.
 --   4. v_lignes_prix_reference : les lignes de facture qui dépassent le prix de référence de leur article (factures « à valider » et acceptées).
 --      La DATE (corrections du 02/12/2026) :
---        C1. une facture « à valider » (pas encore acceptée) se compare au prix de référence DU MOMENT, quelle que soit sa date ;
+--        C1. prix ACCEPTÉ : une facture « à valider » (pas encore acceptée) se compare au prix de référence DU MOMENT, quelle que soit sa date ;
+--            prix NÉGOCIÉ : seules les factures datées APRÈS le jour de la négociation sonnent, « à valider » ou acceptées (à partir du lendemain) ;
 --        C2. une facture ACCEPTÉE se compare à la date du prix : datée APRÈS → alarme ; datée du jour même d'un prix ACCEPTÉ → alarme seulement si c'est sûr
---            (le prix accepté est le prix le plus bas des achats acceptés de ce jour-là) ; datée du jour même d'un prix NÉGOCIÉ, ou avant → rien.
+--            (le prix accepté est EXACTEMENT le prix le plus bas des achats acceptés de ce jour-là) ; datée du jour même d'un prix NÉGOCIÉ, ou avant → rien.
 --   5. liste_resultats_contestation() : avoir_obtenu, refuse (liste fermée, règle 25).
 --   6. tables contestations et resultats_contestations (sources, noms génériques), gardes (modèle 048) : rien ne se modifie, un nouveau résultat archive l'ancien.
 --   7. contester_prix_ligne, noter_resultat_contestation, accepter_prix_ligne : les trois seules écritures (une personne, jamais n8n).
@@ -257,17 +258,21 @@ select d.article_fournisseur_id, d.id as decision_id, r.id as resultat_id,
 --   - le rapprochement d'aujourd'hui de l'article (validé, sinon le pont automatique, comme v_td_prix_lignes) est celui de la décision (même référence,
 --     même coefficient) ; sinon pas de ligne (les unités ne se comparent pas) ;
 --   - la DATE (corrections du 02/12/2026, décisions de Jérôme). AUCUNE condition sur date_fin. Trois cas :
---       a. facture « à valider » (C1) : pas de condition de date. Elle se compare au prix de référence DU MOMENT, quelle que soit sa date (prix négocié 95 € ;
---          factures « à valider » du J-7 à 103 € et du J-6 à 100 € ; « accepter le nouveau prix » sur celle du J-6 : celle du J-7 GARDE son alarme, 103 > 100) ;
---       b. facture acceptée, datée APRÈS la date du prix de référence (date_reference de v_prix_reference : le jour du résultat pour un prix négocié, la date
---          de l'achat accepté pour un prix accepté, jamais le jour du clic) : alarme. Sans cette condition, les vieilles factures acceptées d'avant la
---          négociation sonneraient ;
+--       a. prix ACCEPTÉ, facture « à valider » (C1) : pas de condition de date. Elle se compare au prix de référence DU MOMENT, quelle que soit sa date
+--          (prix négocié 95 € ; factures « à valider » du J-7 à 103 € et du J-6 à 100 € ; « accepter le nouveau prix » sur celle du J-6 : 100 € est le
+--          prix ACCEPTÉ, celle du J-7 GARDE son alarme, 103 > 100). Un prix NÉGOCIÉ n'a PAS cette branche (décision du 02/12/2026, relecture) : une
+--          facture « à valider » datée du jour de la négociation ou d'avant ne sonne pas et ne se conteste pas (elle date d'avant le prix convenu) ;
+--       b. facture datée APRÈS la date du prix de référence (date_reference de v_prix_reference : le jour du résultat pour un prix négocié, la date
+--          de l'achat accepté pour un prix accepté, jamais le jour du clic), « à valider » ou acceptée : alarme. Sans cette condition, les vieilles
+--          factures d'avant la négociation sonneraient ;
 --       c. facture acceptée, datée du JOUR MÊME (C2) : prix NÉGOCIÉ → rien (l'alarme joue à partir du lendemain) ; prix ACCEPTÉ → alarme seulement si
---          c'est SÛR : le prix accepté est, au centime, le prix LE PLUS BAS des achats acceptés de cet article ce jour-là (v_td_prix_lignes, les lignes
---          dont decider_hausse fait la moyenne). Pourquoi : decider_hausse (043) écrit la MOYENNE du jour ; si la ligne plus chère était dans cette
---          moyenne, une autre ligne du jour est forcément MOINS chère que le prix accepté, et on ne sonne pas (ce serait une fausse alarme).
+--          c'est SÛR : le prix accepté est EXACTEMENT (6 décimales, la précision de v_hausses_etat, PAS au centime) le prix LE PLUS BAS des achats
+--          acceptés de cet article ce jour-là (v_td_prix_lignes, les lignes dont decider_hausse fait la moyenne). Pourquoi : decider_hausse (043) écrit
+--          la MOYENNE du jour ; si la ligne plus chère était dans cette moyenne, la moyenne est au-dessus du prix le plus bas du jour, et on ne sonne
+--          pas (ce serait une fausse alarme). Pourquoi pas au centime : 199 unités à 100,00 € et 1 unité à 100,50 € → moyenne 100,0025 €, qui
+--          s'arrondit à 100,00 € : au centime, la ligne à 100,50 € sonnerait à tort.
 --          Exemples : une facture avec 2 lignes à 100 € et 102 €, « accepter le nouveau prix » sur la ligne à 100 € → 100 € est le plus bas du jour, la
---          ligne à 102 € sonne ; les mêmes 2 lignes acceptées par decider_hausse (moyenne 101 €) → 100 € est sous 101 €, rien ne sonne.
+--          ligne à 102 € sonne ; les mêmes 2 lignes acceptées par decider_hausse (moyenne 100,67 €) → 100 € est sous la moyenne, rien ne sonne.
 --          NON COUVERT, écrit dans .github/A-FAIRE.md : le prix accepté vient d'une facture encore « à valider » et une AUTRE facture, acceptée, du même jour
 --          est plus chère (elle ne sonne qu'une fois la première acceptée) ; ou une ligne acceptée du même jour est moins chère que le prix accepté.
 --          Dans ces deux cas l'article revient quand même dans « Hausses de prix » (règle de 043 : dernier prix au-dessus du prix accepté) ;
@@ -317,10 +322,10 @@ with ponts as materialized (
                          from public.rapprochements_articles r0
                         where r0.article_fournisseur_id = x.article_fournisseur_id and r0.valide_le is not null offset 0) rv on true
     left join ponts po on po.article_source_id = x.article_fournisseur_id and rv.article_fournisseur_id is null
-   where (x.statut_facture = 'a_valider'
-          or x.date_facture > p.date_reference
+   where (x.date_facture > p.date_reference
+          or (p.genre = 'accepte' and x.statut_facture = 'a_valider')
           or (p.genre = 'accepte' and x.date_facture = p.date_reference
-              and round(p.prix_reference, 2) = (select min(round(case when t.prix_unite_reference > 0 then t.prix_unite_reference else t.prix_net end, 2))
+              and round(p.prix_reference, 6) = (select min(round(case when t.prix_unite_reference > 0 then t.prix_unite_reference else t.prix_net end, 6))
                                                   from public.v_td_prix_lignes t
                                                  where t.article_fournisseur_id = x.article_fournisseur_id and t.date_prix = x.date_facture)))
      and coalesce(rv.article_reference_id, po.article_reference_id) is not distinct from p.article_reference_id
@@ -581,8 +586,9 @@ end $$;
 -- 7.3 « Accepter le nouveau prix » depuis une facture : le prix facturé devient le prix de référence (prix négocié OU accepté dépassé).
 -- Refus (P0001, detail), dans l'ordre : qui_obligatoire ; ligne_introuvable ; pas_de_depassement ; (verrou de l'article, puis relecture) ; prix_change.
 -- Elle écrit une NOUVELLE décision « acceptee » dans decisions_hausses (prix = le prix facturé, date_vue = la date de la facture, référence et coefficient =
--- ceux de la décision en cours ; correction du 02/12/2026, suite de C1 : une facture « à valider » peut maintenant être datée AVANT le prix de référence
--- qu'elle dépasse ; dans ce cas date_vue = la date de ce prix de référence, jamais plus tôt, pour que les factures acceptées d'avant ne se mettent pas à sonner) et archive la décision en cours, par le MÊME mécanisme que decider_hausse (043) : réglages locaux app.hausse_par_fonction
+-- ceux de la décision en cours ; correction du 02/12/2026, suite de C1 : une facture « à valider » peut être datée AVANT le prix ACCEPTÉ
+-- qu'elle dépasse (jamais avant un prix négocié) ; dans ce cas date_vue = la date de ce prix accepté, jamais plus tôt, pour que les factures acceptées
+-- datées entre les deux, plus chères que le nouveau prix, ne se mettent pas à sonner) et archive la décision en cours, par le MÊME mécanisme que decider_hausse (043) : réglages locaux app.hausse_par_fonction
 -- et app.archivage_hausse, même verrou consultatif, deux lignes de journal. Elle rend l'identifiant de la nouvelle décision.
 -- La facture n'est pas touchée (elle marche aussi sur une facture « à valider »). Une contestation déjà notée reste telle quelle.
 -- À savoir : si la facture est ensuite REFUSÉE, la décision reste (le prix de référence est le prix facturé).
