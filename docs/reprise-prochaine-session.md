@@ -1,5 +1,92 @@
 # À faire au début de la prochaine session
 
+## Rapport du 03/12/2026 (« GO NUIT » du 02/12 : identifiant d'espace partout, négociation partie 2, donnée manquante)
+
+Ce qui est écrit « rapporté par la session » n'a pas pu être vérifié dans le dépôt.
+
+### Sujets de la nuit
+
+| Sujet | PR | État |
+|---|---|---|
+| N1 : identifiant d'espace sur toutes les tables (migration 050) | 904 | fusionnée |
+| N2 : négociation des hausses, partie 2, et alarme de prix à règle unique (migration 051) : base, portes, assistant | 905 | fusionnée |
+| N2 : les écrans (bandeau de la facture, « Contester », résultat) | 906 | fusionnée |
+| N2 : corrections après relecture | 907 | fusionnée |
+| N3-D : commentaires et en-têtes de la base | 908 | fusionnée |
+| N3-A : « – ⓘ » sur Chantiers et Négociations, « sept. », code inutile retiré | 909 | fusionnée |
+| N3-B : « – ⓘ » sur le reste des Achats | 910 et 911 | fusionnées |
+| N3-C : « – ⓘ » sur les autres modules | pas de PR | **pas faite** (décision prise seul : les raisons de chaque case ne sont pas inventoriées ; à faire après que Jérôme a vu le résultat sur les Achats) |
+| Courrier | pas de PR | pas cette nuit (choix de Jérôme) |
+| Dessins des vues listes et onglets (étapes P2, P5, P6, P9 de `docs/spec-vues-listes-onglets.md`) | pas de PR | prêts, à valider par Jérôme ; rien de codé |
+
+### Installé dans l'espace pilote le 02/12/2026
+- **050 l'après-midi, puis 051 le soir** (date notée dans `outils/base/REGLES.md` ; le moment de la journée est rapporté par la session).
+- Rapporté par la session, pour chacune : sauvegarde avant ; répétition à blanc ; comptes de lignes des tables métier identiques avant et après ; après 051, les vues existantes identiques ligne pour ligne.
+- Rapporté par la session : le serveur (fonctions) a été redéployé après 051, puis l'hébergement.
+- Une mise en ligne de l'hébergement en fin de nuit (après les PR 909 à 911) : **à confirmer dans la session**.
+- 047, 048 et 049 étaient bien installées depuis le 01/12/2026.
+
+### La règle du prix de référence (décision de Jérôme du 02/12/2026)
+**Une seule règle.** Un prix négocié ou accepté devient le **prix de référence** de l'article. Une ligne de facture au-dessus, au centime, déclenche l'alarme.
+
+1. **L'alarme** = un bandeau sur la facture, et l'article revient « à traiter » dans Hausses de prix.
+2. **La date de fin d'une négociation n'est qu'une information.** Les économies restent comptées après cette date. Cela retourne la décision Q44 du 01/12.
+3. **Prix NÉGOCIÉ** : seules les factures datées après la négociation sonnent.
+4. **Prix ACCEPTÉ** : une facture pas encore acceptée se compare au prix de référence du moment, quelle que soit sa date.
+5. **Un seul bandeau par article**, même s'il est sur plusieurs lignes de la facture.
+6. **Le mot « Contester » est gardé.** Il ne sert qu'après un prix négocié.
+7. **Après « Avoir obtenu »**, plus de bouton « Accepter le nouveau prix ».
+
+Exemple : prix négocié 100 €. Une facture datée après arrive à 100,01 € : bandeau rouge, et l'article revient « à traiter ». À 100 € : rien.
+Détail : `docs/modules-achats.md` (« Négociation des hausses, partie 2 ») et `docs/consignes-ui.md`.
+
+### La règle « donnée manquante » (décision de Jérôme du 02/12/2026)
+Quand une information manque, la case affiche « – » suivi d'un ⓘ. Le ⓘ ouvre une bulle qui dit pourquoi et, si possible, quoi faire. La ligne reste. Jamais de case vide, jamais de phrase dans la case.
+
+Jérôme a tranché 13 cas (nombre rapporté par la session ; `docs/consignes-ui.md` en écrit 10 numérotés, plus 7 précisions de la PR 910). En résumé :
+- Carte d'un Kanban : le libellé devant (« Budget : – ⓘ »).
+- Fichier d'export : la colonne de chiffres reste vide, une colonne « Remarque » donne la raison.
+- Une information n'est pas un manque (« refusée : le prix reste 100,00 € » reste écrit). Une valeur connue n'est jamais un « – » (« 0 € »).
+- Pas de ⓘ dans un bouton, ni dans une bulle de calcul.
+- Un champ vide à remplir n'est pas une donnée manquante.
+- Au tri, une case « – ⓘ » va toujours en bas.
+- Plusieurs ⓘ sur une ligne : on passe en « – ⓘ » quand même.
+- « Non lu » n'est pas « aucun » : après une lecture en panne, la bulle dit « Pas disponible pour l'instant », jamais « Aucun… ».
+
+### Décisions prises seul cette nuit, à valider ou changer
+1. « Remise » d'une ligne sans remise : « — » comme avant (ce n'est pas une donnée manquante).
+2. « Décidée le/par » d'une facture pas encore décidée : « — » comme avant.
+3. « Aucun IBAN lu » (liste des Fournisseurs) et « Non lu » (fiche) restent écrits, suivis d'un ⓘ.
+4. Des textes de bulles ont été écrits sans validation. La liste est dans `.github/A-FAIRE.md` (bloc « Donnée manquante »).
+5. Graphique du surcoût : l'année passe sous le mois (« janv. » puis « 2026 »).
+6. La zone « Contrôle du prix en cours… » tient sur une ligne. Quand une alarme arrive, la page descend de la hauteur d'un bandeau.
+7. Jusqu'à 4 ⓘ sur une ligne de fournisseur sans IBAN.
+8. Deux ⓘ côte à côte à deux endroits : la puce « au prix moyen » d'une carte, et le total du cadre « À négocier ».
+9. N3-C repoussée (voir le tableau).
+
+### À faire en premier à la prochaine session
+1. **Montrer à Jérôme le carrousel des écrans de la négociation partie 2**, avec ses écarts par rapport aux dessins (règle « pas de surprise graphique »).
+2. **Lui faire essayer, 4 essais** : négocier un prix ; voir le bandeau sur une facture ; contester puis noter le résultat ; accepter le nouveau prix. Aucun bandeau n'existe encore : aucun prix de référence n'est noté (rapporté par la session).
+3. **Lui poser les 15 questions** des dessins des vues et des onglets.
+4. **N3-C**, après l'inventaire des raisons de chaque case.
+5. **Automatiser `preparer_espace` à la création d'un espace**, avant le 2e client.
+6. **Remesurer la vitesse du contrôle de prix** après le premier prix négocié.
+7. **Les trois cas non couverts du « même jour »** : `.github/A-FAIRE.md` (« Cas non couverts par l'alarme de la facture »).
+
+### Leçons de la nuit
+Détail : `docs/lecons-des-nuits.md` (« Leçons de la nuit du 02 au 03/12/2026 »).
+- Tests des PR lancés par GitHub avec 10 à 15 minutes de retard : ne pas les lancer à la main.
+- Une migration non installée se corrige dans son fichier ; une migration installée, jamais.
+- Limite hebdomadaire « tous modèles » atteinte : les agents s'arrêtent, même s'il reste du crédit de relecture.
+- Un brief « – ⓘ » exige les trois chemins de chaque case : absent, pas encore lu, lecture en erreur.
+- Une relecture courte du 2e commit avant d'installer sur la vraie base.
+
+### Pas vérifié avec le vrai système
+- Le rendu des nouveaux écrans sur les vraies données de l'espace pilote.
+- Un vrai bandeau, une vraie contestation (aucun prix de référence n'existe encore).
+
+---
+
 ## Rapport du matin du 02/12/2026 (« GO NUIT » du 01/12 : surcoût, idée 33, négociation des hausses)
 
 ### Sujets de la nuit

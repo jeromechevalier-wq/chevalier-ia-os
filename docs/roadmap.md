@@ -4,6 +4,15 @@ Tenue à jour à chaque discussion sur l'évolution de l'appli. Dernière mise �
 
 Légende : **décidé** = validé par Jérôme ; **piste** = à trancher avant le cahier des charges.
 
+## Vues des listes et onglets de travail (02/12/2026) : **décidé, étape 1 faite**
+Spec validée par Jérôme le 02/12/2026 : `docs/spec-vues-listes-onglets.md` (un bouton « Vue ▾ » par liste, le chiffre du menu = le nombre de lignes, une barre d'onglets de travail ; 10 PR, P1 à P10). **P1 faite** (identifiant d'espace sur toutes les tables, PR 904, migration 050 installée dans l'espace pilote le 02/12/2026). Dessins des étapes P2, P5, P6 et P9 : prêts, **à valider par Jérôme** ; rien d'autre n'est codé.
+
+## Nuit du 02 au 03/12/2026 (N1, N2, N3) : **fait, sauf N3-C**
+- **N1, identifiant d'espace partout** (migration 050) : fait, PR 904, installé dans l'espace pilote.
+- **N2, négociation des hausses, partie 2** (prix de référence, alarme de prix à règle unique, contestation ; migration 051) : fait, PR 905, 906 et 907, installé dans l'espace pilote. Pas encore essayé par Jérôme. Règle : `docs/modules-achats.md`.
+- **N3, donnée manquante « – ⓘ »** : fait pour les Achats (PR 909, 910, 911) et les commentaires de la base (PR 908). **N3-C (les autres modules) : pas faite**, à faire après un inventaire des raisons de chaque case.
+- Détail et suite : `docs/reprise-prochaine-session.md` (rapport du 03/12/2026).
+
 ## Mon espace : identité légale de l'espace (30/11/2026, A7) : **PR écrite**
 Nom officiel, SIREN et adresse de l'espace dans Réglages > Mon espace (carte « Identité légale », dans toute maison, Jérôme compris), document privé `reglages_maison/identite`, chaque changement noté dans le journal (décisions de Jérôme du 30/11 : J1 à J4). Suite : brancher le contrôle « Destinataire » des Achats dessus (J5, PR à part) ; plateforme des clients plus tard (`.github/A-FAIRE.md`).
 

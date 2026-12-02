@@ -136,3 +136,11 @@ Déplacées de `CLAUDE.md` le 15/11/2026, à la demande de Jérôme : ce fichier
 
 ## Leçons de la nuit du 29 au 30/11/2026
 - **30/11/2026 : un test SQL à 2 connexions (`dblink`) pose TOUJOURS `lock_timeout` ET `statement_timeout`, sur les deux connexions.** Sinon un verrou qu'il tient lui-même le bloque pour toujours, et la boucle d'attente commune fige tous les tests du Mac. Cas réel : le test 34 de la base (PR 853) tenait le verrou d'un IBAN en attendant une 2e connexion qui voulait le même verrou ; tous les tests du Mac ont attendu 30 minutes derrière lui (débloqué en annulant la requête, puis corrigé avec les deux délais).
+
+## Leçons de la nuit du 02 au 03/12/2026
+Rapportées par la session principale (non vérifiables dans le dépôt, sauf la 2e).
+- **GitHub a lancé les tests des PR avec 10 à 15 minutes de retard : ne pas les lancer à la main.** Les deux lancements s'annulent. La coche rouge « annulé » n'est pas un échec (lire le run par son id). On attend.
+- **Une migration pas encore installée se corrige dans son fichier ; une migration installée, jamais** (il faut une migration suivante). Cas réel : 051 a été corrigée deux fois dans son fichier (PR 906 et 907) avant son installation. Règle et seule exception : `outils/base/REGLES.md`.
+- **Quand la limite hebdomadaire « tous modèles » est atteinte, les agents s'arrêtent**, même s'il reste du crédit pour le modèle de relecture. Regarder les deux compteurs avant de lancer une nuit.
+- **Un brief « – ⓘ » exige, pour chaque case, les trois chemins : absent, pas encore lu, lecture en erreur.** Les relectures ont trouvé trois fois des bulles qui disaient une phrase fausse en cas de panne (« Aucun achat… » alors que la lecture avait échoué). Règle écrite : « Non lu n'est pas aucun » (`docs/consignes-ui.md`).
+- **Une relecture courte du 2e commit, après les corrections, avant d'installer sur la vraie base** : elle a été utile cette nuit. À refaire avant chaque installation.
