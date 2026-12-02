@@ -18,7 +18,7 @@ const DEFAUT = filtresParDefaut();
 
 describe('H-1 boutons et pastilles', () => {
   test('H-1 C8-14 deux boutons (« Changer de fournisseur » retiré à la demande de Jérôme le 30/11/2026), une couleur par décision ; l\'ancienne décision se lit toujours', () => {
-    assert.deepEqual(BOUTONS_DECISION.map((b) => b.libelle), ['✓ Accepter le nouveau prix', '☎ Négocier']);
+    assert.deepEqual(BOUTONS_DECISION.map((b) => b.libelle), ['✓ Accepter le nouveau prix', '⚑ Prévoir une négociation']);
     assert.equal(LIBELLES_DECISION.changer_fournisseur, '⇄ Changer de fournisseur');
     assert.deepEqual(CLASSES_PASTILLE, { acceptee: 'ta-hausse-acceptee', a_negocier: 'ta-hausse-negocier', changer_fournisseur: 'ta-hausse-changer' });
   });
@@ -162,7 +162,7 @@ describe('H-6 l\'export « Décisions sur les hausses »', () => {
 describe('C13 le bouton dit l\'action, la pastille dit l\'état (Jérôme, 01/12/2026)', () => {
   test('C13 bouton « ✓ Accepter le nouveau prix », pastille « ✓ Prix accepté · … », export « Prix accepté »', () => {
     assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'acceptee').libelle, '✓ Accepter le nouveau prix');
-    assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'a_negocier').libelle, '☎ Négocier');
+    assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'a_negocier').libelle, '⚑ Prévoir une négociation');
     const e = etatZone({ hausse: decidee({ decision: 'acceptee' }), carte: carte(), filtres: DEFAUT, moi: MOI });
     assert.equal(e.genre, 'pastille');
     assert.equal(textePastille(e.pastille), '✓ Prix accepté · par toi le 30/11');

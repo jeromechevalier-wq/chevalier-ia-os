@@ -51,7 +51,7 @@ export async function recompterHaussesATraiter({ c = null, annoncer = null } = {
 }
 
 /**
- * Négociation des hausses : après avoir noté un résultat (ou cliqué « Négocier »), le nombre « Négociations » du menu est recompté par la base. Vue absente (base sans 048) ou
+ * Négociation des hausses : après avoir noté un résultat (ou cliqué « Prévoir une négociation »), le nombre « Négociations » du menu est recompté par la base. Vue absente (base sans 048) ou
  * lecture en échec : compteur inconnu (le menu n'affiche rien, jamais un faux 0). `c` et `annoncer` se remplacent dans les tests.
  */
 export async function recompterNegociations({ c = null, annoncer = null } = {}) {

@@ -104,7 +104,7 @@
 .page-tableauachats .ta-hausse-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
 .page-tableauachats .ta-hausse-bouton { white-space: nowrap; }
 .page-tableauachats .ta-hausse-bouton.ta-hausse-actuelle { border-color: var(--accent-trait); font-weight: var(--poids-moyen); }
-/* Plan C8 (dessin validé, point 2) : bouton « ☎ Négocier » (ex « À négocier », C13 du 01/12/2026) contour jaune, fond transparent (les deux autres boutons ne changent pas). */
+/* Plan C8 (dessin validé, point 2) : bouton « ⚑ Prévoir une négociation » (ex « À négocier », C13 du 01/12/2026) contour jaune, fond transparent (les deux autres boutons ne changent pas). */
 .page-tableauachats .ta-hausse-bouton.ta-hausse-bouton-negocier { border-color: var(--accent-trait); background: transparent; }
 /* Plan C8 (dessin validé, point 5) : la phrase du surcoût, encadré ambre sous les chiffres de la carte. */
 .page-tableauachats .ta-surcout { margin: 0; padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon-petit); font-size: var(--fs-petit); color: var(--attention); background: color-mix(in srgb, var(--attention) 14%, transparent); overflow-wrap: anywhere; }

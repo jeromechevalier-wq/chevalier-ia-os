@@ -703,7 +703,7 @@ test('H-1 Prix et hausses : un article en hausse sans décision a deux boutons (
   await ouvrir(page);
   await allerPrixTout(page); // A87 : « Poids € » part sur A ; le treillis (C) n'est visible qu'avec « Tout afficher »
   await ouvrirGroupe(page, 'ref:ref-rond');
-  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['✓ Accepter le nouveau prix', '☎ Négocier']); // C8-14 : « Changer de fournisseur » retiré à la demande de Jérôme
+  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['✓ Accepter le nouveau prix', '⚑ Prévoir une négociation']); // C8-14 : « Changer de fournisseur » retiré à la demande de Jérôme
   await expect(zoneHausse(page, 'art-rond-negoce')).toHaveCount(0); // en baisse, sans ligne dans la vue : ni boutons ni pastille
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'H-1-deux-boutons');
@@ -809,7 +809,7 @@ test('H-5 Prix et hausses : un refus de la porte s\'affiche et rend les boutons 
   await attendreCalme(page);
   await expect(panneau(page, 'prix').locator('[data-role="detail-groupe"]')).toBeVisible();
   await expect(zone.locator('[data-decision="a_negocier"]')).toBeEnabled();
-  await expect(zone.locator('[data-decision="a_negocier"]')).toHaveText('☎ Négocier');
+  await expect(zone.locator('[data-decision="a_negocier"]')).toHaveText('⚑ Prévoir une négociation');
   await capturer(page, info, 'H-5-refus');
   await page.evaluate(() => { window.__mode = { sansHausses: true }; });
   await page.locator('[data-action="actualiser"]').click();
@@ -1007,7 +1007,7 @@ test('C8-7 détail des achats : deux colonnes de prix quand l\'achat est convert
   await capturer(page, info, 'C8-7-deux-prix');
 });
 
-test('C8-8 bouton « ☎ Négocier » : contour jaune, fond transparent', async ({ page }, info) => {
+test('C8-8 bouton « ⚑ Prévoir une négociation » : contour jaune, fond transparent', async ({ page }, info) => {
   await poserBase(page, { c8: C8() });
   await ouvrir(page);
   await ouvrirRond(page);
@@ -1044,7 +1044,7 @@ test('C8-14 « ⇄ Changer de fournisseur » retiré à la demande de Jérôme (
   await ouvrir(page);
   await ouvrirRond(page);
   const zone = carteDe(page, 'art-rond');
-  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['✓ Accepter le nouveau prix', '☎ Négocier']);
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['✓ Accepter le nouveau prix', '⚑ Prévoir une négociation']);
   await expect(zone.locator('[data-decision="changer_fournisseur"]')).toHaveCount(0);
   await expect(panneau(page, 'prix')).not.toContainText('Changer de fournisseur');
   await zone.scrollIntoViewIfNeeded();
@@ -1401,7 +1401,7 @@ test('Q65-1 cas d’erreur : la vue 047 lente puis en panne : « … » pendant 
   await capturerZone(page, info, carteDe(page, BLOC.bleu), 'Q65-1c-panne-apres-attente');
 });
 
-test('Q65-3 décision pendant la lecture du calcul : « Négocier » aboutit, un seul appel, la courbe et son ⓘ ouvert restent quand les montants arrivent', async ({ page }, info) => {
+test('Q65-3 décision pendant la lecture du calcul : « Prévoir une négociation » aboutit, un seul appel, la courbe et son ⓘ ouvert restent quand les montants arrivent', async ({ page }, info) => {
   await poserBase(page, { ...modesBloc({ lignes: CALCULS_BLOC(), detail: DETAIL_BLOC(), attendre: true }), retarderDecision: true });
   await ouvrir(page);
   await ouvrirBloc(page, { attendreCalcul: false });
