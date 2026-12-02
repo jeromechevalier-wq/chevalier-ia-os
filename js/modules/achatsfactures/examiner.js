@@ -147,8 +147,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   /** Lit la facture (obligatoire), puis le reste (facultatif : un échec rend le contrôle concerné « non vérifié », jamais vert). `silencieux` : relecture après une écriture.
    *  `ecrit` (A30) = { attendu(f), corriger(f) } après une écriture réussie : tant que la facture lue ne montre pas le changement (`attendu`), on la relit (DELAIS_RELECTURE_MS),
-   *  puis on lui applique ce que le serveur a confirmé (`corriger`). */
-  async function charger(silencieux, ecrit = null) {
+   *  puis on lui applique ce que le serveur a confirmé (`corriger`).
+   *  C4 (02/12/2026) : le contrôle du prix (051) ne retarde JAMAIS l'affichage de la page : elle s'affiche d'abord, le bandeau arrive ensuite (lirePrixEnsuite).
+   *  `attendrePrix` : seulement après un geste sur le prix (contester, accepter le nouveau prix, noter un résultat), où le bandeau à jour EST ce que la personne attend. */
+  async function charger(silencieux, ecrit = null, { attendrePrix = false } = {}) {
     const n = ++numeroLecture;
     if (!silencieux) { lecture = 'chargement'; rendre(); }
     const dn = donnees();
@@ -181,9 +183,15 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       typeof dn.listerEssais === 'function' ? dn.listerEssais() : Promise.resolve(null),
       typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(f.id) : Promise.resolve(null)]);
     if (!vivant || n !== numeroLecture) return;
-    const prixLu = await lirePrix(dn, f);
-    if (!vivant || n !== numeroLecture) return;
-    prix = prixLu.prix; lettres = prixLu.lettres;
+    // C4 : première lecture de la page → rien de l'ancienne lecture n'est montré en attendant ; relecture silencieuse → le bandeau déjà affiché reste jusqu'au nouveau.
+    if (!silencieux) { prix = null; lettres = new Map(); }
+    if (attendrePrix) {
+      const prixLu = await lirePrixSur(dn, f);
+      if (!vivant || n !== numeroLecture) return;
+      prix = prixLu.prix; lettres = prixLu.lettres;
+    } else {
+      void lirePrixEnsuite(dn, f, n);
+    }
     const val = (r) => (r.status === 'fulfilled' ? r.value : null);
     d = { f, lignes: val(li), courriel: val(co), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected' };
     lecture = 'ok'; peutEtreAncienne = false;
@@ -198,6 +206,24 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     rendre();
   }
 
+  /** lirePrix qui ne lève jamais : une erreur imprévue vaut une panne (la phrase « Le contrôle du prix négocié n'a pas pu être fait », jamais « rien à signaler »). */
+  async function lirePrixSur(dn, f) {
+    try { return await lirePrix(dn, f); } catch (e) {
+      console.warn('Facture : contrôle du prix négocié impossible', e?.code ?? e?.message);
+      return { prix: { depassements: [], contestations: [], panne: true }, lettres: new Map() };
+    }
+  }
+  /** C4 : le contrôle du prix lu APRÈS l'affichage de la page. À son arrivée (si la page est toujours celle de cette lecture), la page est redessinée seulement si
+   *  ce qu'elle montre change (le plus souvent rien : aucune ligne au-dessus du prix), pour ne pas déranger une saisie en cours. */
+  async function lirePrixEnsuite(dn, f, n) {
+    const prixLu = await lirePrixSur(dn, f);
+    if (!vivant || n !== numeroLecture) return;
+    const avant = signaturePrix();
+    prix = prixLu.prix; lettres = prixLu.lettres;
+    if (lecture === 'ok' && d && signaturePrix() !== avant) rendre();
+  }
+  /** Ce que le contrôle du prix fait VOIR sur la page (vide s'il n'y a ni ligne au-dessus du prix, ni contestation, ni panne). */
+  const signaturePrix = () => (prix && (prix.panne || prix.depassements.length || prix.contestations.length) ? JSON.stringify([prix, [...lettres]]) : '');
   /**
    * Négociation des hausses, partie 2 : les lignes de la facture au-dessus du prix de référence et ses contestations (deux lectures facultatives : la facture s'ouvre toujours).
    * Vue absente (base sans 051) : rien, sans erreur. Panne : `panne` vrai (l'écran le dit, jamais un bandeau faux). Les lettres des fournisseurs ne sont lues que s'il y a
@@ -564,7 +590,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     erreurPrix = '';
     void recompterNegociations();
     if (hausses) void recompterHaussesATraiter();
-    await charger(true);
+    await charger(true, null, { attendrePrix: true });
     if (vivant && message) toast(message, { duree: DUREE_MESSAGE });
   }
   /** « Contester » : la fenêtre (informations, texte à copier), puis l'action contester_prix_ligne. Un refus garde la fenêtre ouverte ; la page est relue à sa fermeture. */
@@ -577,7 +603,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     });
     if (!vivant) return;
     if (r?.ok) { await apresGestePrix('Contestation notée'); return; }
-    if (refus) await charger(true);
+    if (refus) await charger(true, null, { attendrePrix: true });
   }
   /** « ✓ Accepter le nouveau prix » : une confirmation (le prix facturé devient le prix de référence), puis l'action accepter_prix_ligne. La facture n'est pas touchée. */
   async function accepterPrix(alarme) {
@@ -587,7 +613,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     poserOccupe(true); erreurPrix = ''; rendre();
     try { await donnees().accepterPrix(corpsLigne(alarme)); } catch (e) {
       poserOccupe(false); erreurPrix = messageDe(e);
-      if (CODES_PRIX_PERIMES.has(e?.code)) await charger(true); else rendre();
+      if (CODES_PRIX_PERIMES.has(e?.code)) await charger(true, null, { attendrePrix: true }); else rendre();
       return;
     }
     poserOccupe(false);
@@ -600,7 +626,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const r = await fenetreResultatContestation({ contestation, moi, ecrire: async (corps) => { try { return await donnees().noterResultatContestation(corps); } catch (e) { refus = CODES_PRIX_PERIMES.has(e?.code); throw e; } } });
     if (!vivant) return;
     if (r?.ok) { await apresGestePrix('Résultat enregistré'); return; }
-    if (refus) await charger(true);
+    if (refus) await charger(true, null, { attendrePrix: true });
   }
   const bandeauxPrix = () => dessinerBandeauxPrix({ prix, statut: d.f.statut, lettres, moi, occupe, erreur: erreurPrix,
     gestes: { contester: (a) => { void contester(a); }, accepter: (a) => { void accepterPrix(a); }, noterResultat: (c) => { void noterResultatContestation(c); } } });

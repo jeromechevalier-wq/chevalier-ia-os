@@ -46,7 +46,13 @@ export function phraseRetour(hausse, unite = '', negociation = null) {
   if (!hausse || !hausse.decision || !hausse.a_traiter) return null;
   // Partie 2 (règle unique du 02/12/2026) : le prix NÉGOCIÉ est le prix de référence ; un dernier prix au-dessus (au centime, comme la base) fait revenir l'article « à traiter ».
   // `negociation` : la ligne de v_negociations de la décision en cours (facultative).
+  // Correction C3 (02/12/2026) : les MÊMES conditions que la base (v_hausses_etat, 051) : le dernier achat est daté APRÈS le jour (Paris) du résultat, et le
+  // rapprochement d'aujourd'hui est celui de la décision (même article de référence, même coefficient). Sinon cette phrase serait fausse (un vieux prix d'avant la
+  // négociation, ou des unités qui ne se comparent plus) : on laisse la raison existante (prix remonté, rapprochement changé, prix sorti de la période).
+  const jourResultat = negociation ? jourParis(negociation.saisi_le) : '';
+  const memeRapprochement = (hausse.article_reference_id ?? null) === (hausse.reference_decision ?? null) && (hausse.coefficient ?? null) === (hausse.coefficient_decision ?? null);
   if (negociation && negociation.etat === 'negociee' && Number.isFinite(negociation.prix_obtenu) && Number.isFinite(hausse.prix_dernier)
+    && jourResultat && typeof hausse.date_dernier === 'string' && hausse.date_dernier.slice(0, 10) > jourResultat && memeRapprochement
     && arrondi(hausse.prix_dernier, 2) > arrondi(negociation.prix_obtenu, 2)) {
     const le = jjmm(negociation.saisi_le);
     return `Le dernier prix (${prix(hausse.prix_dernier, unite)}) dépasse le prix négocié${le ? ` le ${le}` : ''} (${formater(negociation.prix_obtenu, 'prix')})`;

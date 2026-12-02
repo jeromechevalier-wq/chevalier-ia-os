@@ -10,8 +10,10 @@ import {
   titreContester, champsContester, texteSuggere, texteEcart, pastilleContestation, phraseContestee, enteteResultat, ligneResultat, phrasePrixReste, montantPropose,
   erreurResultatContestation, avertissementMontant, corpsResultatContestation, bandeauxFacture, depassementsParLigne, ecartPourcent, pastilleTableau, sousPastilleTableau, factureDe,
   textesPrixContestation, textePrixObtenuContestation, articleUnite, quantiteUnite, TEXTES_CONTESTATION,
+  proposeAccepter, direPasBloquee,
 } from '../js/modules/achatscommun/contestations.js';
-import { lireDepassementsFacture, lireContestationsFacture, lireContestations, compterContestations, lireTousResultatsContestations, actionContestation } from '../js/modules/achatscommun/contestations-donnees.js';
+import * as contestationsDonnees from '../js/modules/achatscommun/contestations-donnees.js';
+import { lireDepassementsFacture, lireContestationsFacture, lireContestations, lireTousResultatsContestations, actionContestation } from '../js/modules/achatscommun/contestations-donnees.js';
 import { compterNegociations } from '../js/modules/achatscommun/negociations-donnees.js';
 import { recompterNegociations, CLE_COMPTEUR_NEGOCIATIONS } from '../js/modules/achatscommun/periode-base.js';
 import { ETATS_ECRAN, ETATS_ECRAN_EN_COURS, ETATS_CONTESTATION, LIBELLES_ETAT, LIBELLES_ETAT_CONTESTATION, ETATS_EN_COURS } from '../js/modules/achatscommun/negociations.js';
@@ -68,7 +70,7 @@ test('E1 cas vide et cas d’erreur des lectures : rien au-dessus → aucun band
   assert.deepEqual(await lireContestationsFacture('fa1042', absent), { lignes: [], absente: true });
   assert.deepEqual(await lireContestations(absent), []);
   assert.deepEqual(await lireTousResultatsContestations(absent), []);
-  assert.equal(await compterContestations(absent), 0);
+  assert.equal(await compterNegociations({ compter: async (vue) => { if (vue === 'v_contestations_a_traiter') return absent.compter(); return 0; } }), 0, 'vue des contestations absente : elles comptent pour 0, sans erreur');
   const panne = { lire: async () => { throw Object.assign(new Error('panne'), { statut: 500 }); } };
   await assert.rejects(lireDepassementsFacture('fa1042', panne), /panne/);
   await assert.rejects(lireContestationsFacture('fa1042', { lire: async () => ({ lignes: [], tronque: true }) }), /incomplète/);
@@ -91,7 +93,7 @@ test('E1b bandeau rouge, prix ACCEPTÉ (X7) : « Plus cher que le prix accepté 
   assert.equal(titreAlarme(a), 'Plus cher que le prix accepté · Enduit de façade 25 kg (réf. END25)');
   assert.equal(sp(phraseAlarme(a, { lettre: 'B', moi: MOI })), 'Tu avais accepté 104,00 € le 25/11 chez B. Cette facture compte 106,00 € : +2,00 € par sac, +20,00 € sur la facture.');
   assert.equal(sp(phraseAlarme({ ...a, fixe_par: 'carla@exemple.fr' }, { lettre: 'B', moi: MOI })).split('. Cette')[0], 'Un prix de 104,00 € avait été accepté le 25/11 chez B (par Carla)');
-  assert.equal(aideAlarme(a), 'Pour négocier ce prix : « Hausses de prix », une fois la facture acceptée.');
+  assert.equal(aideAlarme(a), 'Pour négocier ce prix : accepte d’abord la facture, puis va dans « Hausses de prix ».');
   assert.equal(peutContester(a), false);
   assert.equal(bandeauxFacture([a.ligne], [], 'a_valider')[0].genre, 'rouge');
 });
@@ -329,7 +331,7 @@ test('E8 base sans 051 : le nombre d’avant (4), sans erreur ; sans 048 : rien 
   await recompterNegociations({ c: fauxCompteur({ v_negociations_a_traiter: new Error('panne'), v_contestations_a_traiter: 1 }), annoncer: (cle, n) => dits.push(n) });
   await recompterNegociations({ c: fauxCompteur({ v_negociations_a_traiter: absente(), v_contestations_a_traiter: 1 }), annoncer: (cle, n) => dits.push(n) });
   assert.deepEqual(dits, [null, null]);
-  assert.equal(await compterContestations(fauxCompteur({ v_contestations_a_traiter: 2 })), 2);
+  assert.equal(await compterNegociations(fauxCompteur({ v_negociations_a_traiter: 0, v_contestations_a_traiter: 2 })), 2, 'les contestations sans résultat comptent, même seules');
 });
 
 // ------------------------------------------------------------------ E9 : la phrase retirée en partie 1 revient
@@ -400,4 +402,86 @@ test('E13 la date de fin est une information : le Gravillon « jusqu’au 30/11 
   assert.deepEqual(filtrerNegociations([g], criteresDeDepart()).map((l) => l.cle), ['dg'], 'elle reste dans le filtre « en cours »');
   assert.equal(TEXTE_DATE_FIN_INFORMATION, 'Une simple information : elle ne change rien aux alertes.');
   assert.match(readFileSync(new URL('../js/modules/tableauachats/fenetre-resultat.js', import.meta.url), 'utf8'), /date-fin-information/);
+});
+
+// ------------------------------------------------------------------ Corrections après relecture (PR 3 du chantier N2, 02/12/2026)
+test('C3 « Le dernier prix dépasse le prix négocié » : seulement si le dernier achat est daté APRÈS la négociation ET que le rapprochement est le même ; sinon la raison existante', () => {
+  const hausse = { article_fournisseur_id: 'art-ciment', en_hausse: true, a_traiter: true, decision: 'a_negocier', decide_le: '2026-11-19T09:00:00Z', decide_par: MOI, prix_decision: 105, prix_dernier: 100,
+    date_dernier: '2026-12-04', prix_premier: 97, date_premier: '2026-05-10', article_reference_id: 'ref', reference_decision: 'ref', coefficient: 1, coefficient_decision: 1 };
+  const negociee = { etat: 'negociee', prix_obtenu: 95, saisi_le: '2026-12-02T10:00:00Z' };
+  const PHRASE = 'Le dernier prix (100,00 € / palette) dépasse le prix négocié le 02/12 (95,00 €)';
+  assert.equal(sp(phraseRetour(hausse, 'palette', negociee)), PHRASE, 'dernier achat le 04/12, négocié le 02/12, même rapprochement : la phrase');
+  assert.equal(sp(phraseRetour({ ...hausse, date_dernier: '2026-12-03' }, 'palette', negociee)), PHRASE, 'le lendemain de la négociation : la phrase');
+  // Le dernier achat est du jour même de la négociation, ou d'avant : pas cette phrase (la raison existante).
+  for (const jour of ['2026-12-02', '2026-11-28']) {
+    assert.equal(phraseRetour({ ...hausse, date_dernier: jour }, 'palette', negociee), 'La décision du 19/11 portait sur un prix sorti de la période', `dernier achat le ${jour} : pas la phrase du prix négocié`);
+  }
+  // Le jour de la négociation est celui de PARIS : notée le 02/12 à 23 h 30 UTC = le 03/12 à Paris ; un achat du 03/12 n'est pas « après ».
+  assert.doesNotMatch(String(phraseRetour({ ...hausse, date_dernier: '2026-12-03' }, 'palette', { ...negociee, saisi_le: '2026-12-02T23:30:00Z' })), /dépasse le prix négocié/);
+  // Le rapprochement a changé (autre article de référence, ou autre coefficient) : les unités ne se comparent plus → la phrase du rapprochement.
+  assert.match(phraseRetour({ ...hausse, article_reference_id: 'autre' }, 'palette', negociee), /^Le rapprochement de l’article a changé depuis la décision du 19\/11/);
+  assert.match(phraseRetour({ ...hausse, coefficient: 2 }, 'palette', negociee), /^Le rapprochement de l’article a changé depuis la décision du 19\/11/);
+  // Article sans groupe des deux côtés (rien = rien) : même rapprochement, la phrase sort.
+  assert.equal(sp(phraseRetour({ ...hausse, article_reference_id: null, reference_decision: null, coefficient: null, coefficient_decision: null }, 'palette', negociee)), PHRASE);
+  // Sans date de résultat lisible : on ne peut pas dire « après » → pas la phrase.
+  assert.doesNotMatch(String(phraseRetour(hausse, 'palette', { ...negociee, saisi_le: null })), /dépasse le prix négocié/);
+});
+test('C5 « La facture n’est pas bloquée : tu peux l’accepter ou la refuser… » : seulement sur une facture « à valider », jamais sur une facture déjà acceptée ou refusée', () => {
+  assert.equal(direPasBloquee('a_valider'), true);
+  assert.equal(direPasBloquee('acceptee'), false);
+  assert.equal(direPasBloquee('refusee'), false);
+  assert.equal(direPasBloquee(undefined), false);
+  const ecran = readFileSync(new URL('../js/modules/achatsfactures/bandeau-prix.js', import.meta.url), 'utf8');
+  assert.match(ecran, /direPasBloquee\(statut\) \? h\('p', \{ class: 'ct-bandeau-aide'[^\n]*TEXTES_CONTESTATION\.pasBloquee\) : null/, 'le bandeau ne pose la phrase que par direPasBloquee');
+  assert.equal(ecran.match(/TEXTES_CONTESTATION\.pasBloquee/g).length, 1, 'un seul endroit écrit cette phrase');
+});
+test('C6 après « Avoir obtenu » : le bandeau montre le résultat SANS « ✓ Accepter le nouveau prix » ; après « Refusée », et tant que rien n’est noté, le bouton reste', () => {
+  const avoir = cont({ etat: 'avoir_obtenu', resultat: 'avoir_obtenu', montant_obtenu: 50, saisi_par: MOI, saisi_le: '2026-12-09T10:00:00Z' });
+  const refus = cont({ etat: 'refusee', resultat: 'refuse', saisi_par: MOI, saisi_le: '2026-12-09T10:00:00Z' });
+  const de = (c, statut = 'a_valider', deps = [dep()]) => bandeauxFacture(deps, c ? [c] : [], statut)[0];
+  assert.deepEqual([de(avoir).genre, proposeAccepter(de(avoir))], ['orange', false], 'avoir obtenu : pas de bouton');
+  assert.deepEqual([de(refus).genre, proposeAccepter(de(refus))], ['orange', true], 'refusée : le bouton reste (accepter ou renégocier)');
+  assert.deepEqual([de(cont()).genre, proposeAccepter(de(cont()))], ['orange', true], 'contestée, résultat pas encore noté : le bouton reste');
+  assert.deepEqual([de(null).genre, proposeAccepter(de(null))], ['rouge', true], 'bandeau rouge : le bouton reste');
+  assert.equal(proposeAccepter(de(avoir, 'acceptee', [dep({ statut_facture: 'acceptee' })])), false, 'facture acceptée, avoir obtenu : pas de bouton non plus');
+  assert.equal(proposeAccepter(de(refus, 'refusee', [])), false, 'facture refusée : aucune ligne au-dessus, pas de bouton (comme avant)');
+  assert.equal(proposeAccepter(null), false);
+  const ecran = readFileSync(new URL('../js/modules/achatsfactures/bandeau-prix.js', import.meta.url), 'utf8');
+  assert.match(ecran, /const accepter = proposeAccepter\(b\) \? bouton\(TEXTES_CONTESTATION\.accepterPrix/, 'le bandeau ne pose le bouton que par proposeAccepter');
+  assert.equal(ecran.match(/TEXTES_CONTESTATION\.accepterPrix/g).length, 1, 'un seul endroit pose ce bouton');
+});
+test('C7 un seul calcul du nombre jaune : compterContestations est retirée (elle n’était appelée que par les tests) ; plus personne ne compte les contestations à part', () => {
+  assert.equal('compterContestations' in contestationsDonnees, false);
+  const dossiers = ['../js/modules/achatscommun/', '../js/modules/achatsfactures/', '../js/modules/tableauachats/'];
+  const compteurs = [];
+  for (const d of dossiers) for (const f of readdirSync(new URL(d, import.meta.url)).filter((x) => x.endsWith('.js'))) {
+    const source = readFileSync(new URL(d + f, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /compterContestations\(/, `${f} n’appelle pas compterContestations`);
+    if (/\.compter\(VUE_CONTESTATIONS_A_TRAITER/.test(source)) compteurs.push(f);
+  }
+  assert.deepEqual(compteurs, ['negociations-donnees.js'], 'la vue des contestations à traiter est comptée à UN seul endroit (compterNegociations)');
+});
+test('C8 une seule parenthèse dans la phrase du bandeau rouge : « (par <nom>, prix obtenu jusqu’au 30/11/2026) », jamais deux à la suite', () => {
+  const a = alarme({ fixe_par: 'bruno.essai@exemple.fr', date_fin: '2026-11-30' });
+  const phrase = sp(phraseAlarme(a, { lettre: 'A', moi: MOI }));
+  assert.equal(phrase, 'Un prix de 95,00 € avait été négocié le 02/12 avec A (par Bruno, prix obtenu jusqu’au 30/11/2026). Cette facture compte 100,00 € : +5,00 € par palette, +50,00 € sur la facture.');
+  assert.doesNotMatch(phrase, /\) \(/);
+  // Les trois autres formes ne changent pas : la personne seule, la date de fin seule, ni l'une ni l'autre.
+  assert.match(sp(phraseAlarme(alarme({ fixe_par: 'bruno.essai@exemple.fr' }), { lettre: 'A', moi: MOI })), /avec A \(par Bruno\)\. Cette facture/);
+  assert.match(sp(phraseAlarme(alarme({ date_fin: '2026-11-30' }), { lettre: 'A', moi: MOI })), /^Tu avais négocié 95,00 € le 02\/12 avec A \(prix obtenu jusqu’au 30\/11\/2026\)\. Cette facture/);
+  assert.match(sp(phraseAlarme(alarme({ fixe_par: null }), { lettre: 'A', moi: MOI })), /^Un prix de 95,00 € avait été négocié le 02\/12 avec A\. Cette facture/);
+  // Prix ACCEPTÉ : jamais de date de fin, la parenthèse de la personne seule.
+  assert.match(sp(phraseAlarme(alarme({ genre: 'accepte', fixe_par: 'bruno.essai@exemple.fr', date_fin: '2026-11-30' }), { lettre: 'B', moi: MOI })), /chez B \(par Bruno\)\. Cette facture/);
+});
+test('C9 la phrase sous un prix ACCEPTÉ dépassé : « Pour négocier ce prix : accepte d’abord la facture, puis va dans « Hausses de prix ». »', () => {
+  assert.equal(TEXTES_CONTESTATION.pourNegocier, 'Pour négocier ce prix : accepte d’abord la facture, puis va dans « Hausses de prix ».');
+  assert.equal(aideAlarme(alarme({ genre: 'accepte' })), TEXTES_CONTESTATION.pourNegocier);
+  assert.equal(aideAlarme(alarme()), TEXTES_CONTESTATION.pourquoiContester, 'prix négocié : la phrase « On conteste… » ne change pas');
+});
+test('C12 aucun prénom en dur : « (par <nom>) » vient de l’adresse lue dans les données, jamais du code', () => {
+  assert.equal(parQui('camille.essai@exemple.fr', MOI), 'par Camille');
+  assert.equal(parQui(MOI, MOI), 'par toi');
+  for (const f of ['../js/modules/achatscommun/contestations.js', '../js/modules/achatsfactures/bandeau-prix.js', '../js/modules/achatscommun/qui-quand.js']) {
+    assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), 'utf8').replace(/alice\.martin@… » → « Alice »/, ''), /par (Bruno|Camille|Alice|Carla|Ingrid)\b/, `${f} : pas de prénom en dur`);
+  }
 });

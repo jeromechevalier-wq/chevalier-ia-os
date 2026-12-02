@@ -18,7 +18,7 @@ const arrondi2 = (n) => Math.round(n * 100) / 100;
 // ------------------------------------------------------------------ Les textes fixes
 export const TEXTES_CONTESTATION = Object.freeze({
   pourquoiContester: 'On « conteste » (et non « négocie ») parce qu’un prix avait déjà été convenu avec ce fournisseur.',
-  pourNegocier: 'Pour négocier ce prix : « Hausses de prix », une fois la facture acceptée.',
+  pourNegocier: 'Pour négocier ce prix : accepte d’abord la facture, puis va dans « Hausses de prix ».',
   pasBloquee: 'La facture n’est pas bloquée : tu peux l’accepter ou la refuser comme d’habitude.',
   controleImpossible: 'Le contrôle du prix négocié n’a pas pu être fait : recharge la page.',
   rienEnvoye: 'Rien n’est envoyé : copie le texte et envoie-le toi-même.',
@@ -144,10 +144,12 @@ export function phraseAlarme(a, { lettre = '', moi = '' } = {}) {
   const qui = a.fixe_par ? parQui(a.fixe_par, moi) : '';
   const quand = a.fixe_le ? ` le ${jjmm(a.fixe_le)}` : '';
   const ou = `${accepte ? 'chez' : 'avec'} ${fournisseurCourt(a, lettre)}`;
-  const fin = !accepte && a.date_fin ? ` (prix obtenu jusqu’au ${formater(a.date_fin, 'date')})` : '';
+  const fin = !accepte && a.date_fin ? `prix obtenu jusqu’au ${formater(a.date_fin, 'date')}` : '';
+  // C8 (02/12/2026) : UNE seule parenthèse (« (par X, prix obtenu jusqu’au 30/11/2026) »), jamais deux à la suite.
+  const entre = (...morceaux) => { const m = morceaux.filter(Boolean); return m.length ? ` (${m.join(', ')})` : ''; };
   const debut = qui === 'par toi'
-    ? `Tu avais ${accepte ? 'accepté' : 'négocié'} ${prix(a.prix_reference)}${quand} ${ou}${fin}.`
-    : `Un prix de ${prix(a.prix_reference)} avait été ${accepte ? 'accepté' : 'négocié'}${quand} ${ou}${qui ? ` (${qui})` : ''}${fin}.`;
+    ? `Tu avais ${accepte ? 'accepté' : 'négocié'} ${prix(a.prix_reference)}${quand} ${ou}${entre(fin)}.`
+    : `Un prix de ${prix(a.prix_reference)} avait été ${accepte ? 'accepté' : 'négocié'}${quand} ${ou}${entre(qui, fin)}.`;
   const plusieurs = a.nbLignes > 1;
   const compte = `${plusieurs && !a.memePrix ? 'jusqu’à ' : ''}${prix(a.prix_facture)}${plusieurs ? ` sur ${a.nbLignes} lignes` : ''}`;
   const ecart = `${plusieurs && !a.memePrix ? 'jusqu’à ' : ''}${signe(a.ecart_unitaire)} ${parUnite(a.unite_prix)}`;
@@ -284,7 +286,8 @@ export { LIBELLES_RESULTAT_CONTESTATION };
  * `contestations` : celles de v_contestations de la facture (enContestation), retrouvées par facture ET article (elles survivent à une relecture des lignes) ;
  * `statut` : le statut de la facture. Chaque bandeau : { cle, genre, alarme, contestation } avec `genre` :
  *  - 'rouge'  : une alarme sans contestation (boutons « Contester » si le prix est négocié, et « Accepter le nouveau prix ») ;
- *  - 'orange' : une contestation notée (pastille « Contestée » ou son résultat) ; `alarme` présente : « Accepter le nouveau prix » reste proposé ;
+ *  - 'orange' : une contestation notée (pastille « Contestée » ou son résultat) ; `alarme` présente : « Accepter le nouveau prix » reste proposé, SAUF après
+ *    « Avoir obtenu » (C6, décision de Jérôme du 02/12/2026 : le bandeau montre seulement le résultat ; voir proposeAccepter) ;
  *  - 'petit'  : une contestation notée dont le prix n'est plus dépassé sur une facture non refusée (le nouveau prix a été accepté) : sa pastille seule.
  * Une facture refusée garde le bandeau orange de sa contestation (la base ne compte plus ses lignes : pas de bouton « Accepter le nouveau prix »).
  */
@@ -299,6 +302,13 @@ export function bandeauxFacture(depassements, contestations, statut = 'a_valider
   for (const c of parArticle.values()) sortie.push({ cle: c.article_fournisseur_id, genre: statut === 'refusee' ? 'orange' : 'petit', alarme: null, contestation: c });
   return sortie;
 }
+/**
+ * C6 (décision de Jérôme du 02/12/2026) : « ✓ Accepter le nouveau prix » est-il proposé sur ce bandeau ? Oui tant qu'une ligne dépasse le prix, SAUF après un résultat
+ * « Avoir obtenu » (le fournisseur a corrigé : le bandeau montre seulement le résultat et « changer »). Après « Refusée », le bouton reste (il faut accepter ou renégocier).
+ */
+export const proposeAccepter = (b) => Boolean(b?.alarme) && b?.contestation?.etat !== 'avoir_obtenu';
+/** C5 (02/12/2026) : « La facture n’est pas bloquée : tu peux l’accepter ou la refuser… » ne se dit que sur une facture encore « à valider ». */
+export const direPasBloquee = (statut) => statut === 'a_valider';
 /** Les lignes de facture au-dessus du prix, par identifiant de ligne (pour colorer « Les lignes »). */
 export const depassementsParLigne = (depassements) => new Map((depassements ?? []).filter((d) => d && d.ligne_id).map((d) => [d.ligne_id, d]));
 

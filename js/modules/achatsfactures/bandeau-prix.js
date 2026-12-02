@@ -9,7 +9,7 @@ import { h, icone } from '../../os/ui.js';
 import { formater } from '../achatscommun/formats-prix.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import {
-  TEXTES_CONTESTATION, bandeauxFacture, titreAlarme, phraseAlarme, aideAlarme, peutContester, pastilleContestation, phraseContestee,
+  TEXTES_CONTESTATION, bandeauxFacture, titreAlarme, phraseAlarme, aideAlarme, peutContester, pastilleContestation, phraseContestee, proposeAccepter, direPasBloquee,
 } from '../achatscommun/contestations.js';
 
 /** Le cadre « Lettre utilisée : » (lettre, nom entier, dépense « 38 400 € HT »). Sans lettre connue : rien (la phrase porte alors le nom entier). */
@@ -40,7 +40,8 @@ export function dessinerBandeauxPrix({ prix, statut, lettres = new Map(), moi = 
   const blocs = liste.map((b) => {
     const { alarme: a, contestation: c } = b;
     const base = { class: `ct-bandeau ct-bandeau-${b.genre}`, dataset: { role: 'bandeau-prix', genre: b.genre, article: b.cle, ...(a ? { reference: a.genre } : {}), ...(c ? { etat: c.etat } : {}) } };
-    const accepter = a ? bouton(TEXTES_CONTESTATION.accepterPrix, 'accepter-prix', null, () => gestes.accepter(a), b.cle) : null;
+    // C6 : pas de bouton « Accepter le nouveau prix » après « Avoir obtenu » (le résultat seul).
+    const accepter = proposeAccepter(b) ? bouton(TEXTES_CONTESTATION.accepterPrix, 'accepter-prix', null, () => gestes.accepter(a), b.cle) : null;
     if (b.genre === 'rouge') {
       const l = lettreDe(a);
       return h('section', { ...base, role: 'alert' },
@@ -63,7 +64,8 @@ export function dessinerBandeauxPrix({ prix, statut, lettres = new Map(), moi = 
       h('div', { class: 'ct-bandeau-corps' },
         h('p', { class: 'ct-bandeau-ligne-pastille' }, pastille(c), noter ? null : lien(TEXTES_CONTESTATION.changer, 'changer-resultat-contestation', () => gestes.noterResultat(c), b.cle)),
         h('p', { class: 'ct-bandeau-phrase', dataset: { role: 'bandeau-phrase' } }, phraseContestee(c, { lettre: l?.lettre ?? '' })),
-        h('p', { class: 'ct-bandeau-aide', dataset: { role: 'bandeau-aide' } }, TEXTES_CONTESTATION.pasBloquee),
+        // C5 : phrase réservée aux factures « à valider » (une facture déjà acceptée ou refusée ne s'accepte plus).
+        direPasBloquee(statut) ? h('p', { class: 'ct-bandeau-aide', dataset: { role: 'bandeau-aide' } }, TEXTES_CONTESTATION.pasBloquee) : null,
         cadreLettre(c, l),
         noter || accepter ? h('div', { class: 'ct-bandeau-actions' },
           noter ? bouton(TEXTES_CONTESTATION.noterResultat, 'noter-resultat-contestation', 'handshake', () => gestes.noterResultat(c), b.cle) : null, accepter) : null));

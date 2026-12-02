@@ -28,6 +28,11 @@
 -- S8 bis : le temps est simulé en coupant la garde le temps d'une écriture (jamais dans une migration).
 -- S13    : (02/12/2026) un prix ACCEPTÉ se compare à la date DU PRIX (date_vue), pas au jour du clic : une autre facture en attente, plus chère, datée après
 --          le prix accepté mais AVANT le clic, garde son alarme.
+--          C1 (02/12/2026, décision de Jérôme) : une facture « à valider » se compare au prix de référence DU MOMENT, quelle que soit sa date (la facture
+--          du J-7, datée AVANT le prix accepté, GARDE son alarme) ; une facture acceptée garde la condition de date.
+-- C1, C2 : (02/12/2026) le bloc de la fin : facture « à valider » datée du jour même ou d'avant un prix négocié ; « accepter le nouveau prix » depuis une
+--          facture plus ancienne que le prix de référence (date du prix jamais reculée) ; le jour même d'un prix ACCEPTÉ, dans les deux sens (ligne plus chère
+--          que le prix accepté depuis une ligne → alarme ; moyenne du jour écrite par decider_hausse → pas d'alarme).
 -- S14    : (02/12/2026) UNE contestation par ARTICLE : le même article sur plusieurs lignes au-dessus du prix → une contestation, quantité et montant = les sommes.
 \ir aides.inc
 set lock_timeout = '20s';
@@ -460,9 +465,10 @@ begin
                        'S3 : FA-1042 ciment, la ligne, l''article retrouvé à blanc (aucun lien écrit), le fournisseur, la décision, le résultat');
   perform pg_temp.egal((select count(*)::int from public.lignes_facture where facture_id = f and article_fournisseur_id is not null), 0, 'S3 : la vue n''a relié aucune ligne (rien créé)');
   perform pg_temp.egal(pg_temp.dep(f, 2), null::jsonb, 'S3 : FA-1042 sable (pas de prix de référence) → rien');
-  -- La date : le jour même du résultat, ou avant → rien. Datée dans le futur → rien.
-  perform pg_temp.egal(pg_temp.nb_dep(pg_temp.id(e || '/FA-JOUR')), 0, 'S3 : facture datée du jour même du résultat → rien (à partir du lendemain)');
-  perform pg_temp.egal(pg_temp.nb_dep(pg_temp.id(e || '/FA-AVANT')), 0, 'S3 : facture datée avant le résultat → rien');
+  -- La date (C1) : une facture « à valider » sonne quelle que soit sa date (le jour même du résultat, ou avant). Datée dans le futur → rien.
+  -- (Une facture ACCEPTÉE datée du jour même ou d'avant ne sonne pas : bloc « C1, C2 » de la fin.)
+  perform pg_temp.egal(pg_temp.chiffres(pg_temp.dep(pg_temp.id(e || '/FA-JOUR'), 1)), 'negocie|95.00|100.00|10.00|5.00|50.00|5.26', 'C1 : facture « à valider » datée du jour même du résultat → une ligne');
+  perform pg_temp.egal(pg_temp.chiffres(pg_temp.dep(pg_temp.id(e || '/FA-AVANT'), 1)), 'negocie|95.00|100.00|10.00|5.00|50.00|5.26', 'C1 : facture « à valider » datée avant le résultat → une ligne');
   perform pg_temp.egal(pg_temp.nb_dep(pg_temp.id(e || '/FA-FUTUR')), 0, 'S3 : facture datée dans le futur → rien');
   -- Avoir, refusée, de test, SIREN non lu, article inconnu → rien.
   perform pg_temp.egal(pg_temp.nb_dep(pg_temp.id(e || '/AV-1')), 0, 'S3 : un avoir → rien');
@@ -487,7 +493,7 @@ begin
   -- Au centime : 95,004 € pour 95,00 € négociés → rien.
   perform pg_temp.egal(pg_temp.nb_dep(pg_temp.id(e || '/CEN-3')), 0, 'S3 : 95,004 € pour un négocié à 95,00 € → rien (au centime)');
   perform pg_temp.egal(pg_temp.chiffres(pg_temp.dep(pg_temp.id(e || '/RAP-3'), 1)), 'negocie|95.00|100.00|10.00|5.00|50.00|5.26', 'S3 : article sans groupe → une ligne');
-  perform pg_temp.egal((select count(*)::int from public.v_lignes_prix_reference), 6, 'S3 : 6 lignes au-dessus dans l''espace (FA-1042, FA-END, FA-SAC, FA-7731, GVL-3, RAP-3)');
+  perform pg_temp.egal((select count(*)::int from public.v_lignes_prix_reference), 8, 'S3 : 8 lignes au-dessus dans l''espace (FA-1042, FA-JOUR, FA-AVANT, FA-END, FA-SAC, FA-7731, GVL-3, RAP-3)');
 end $$;
 -- Après la date de fin, la même alarme ; au centime près, 95,01 € sonne.
 do $$
@@ -1114,7 +1120,8 @@ begin
   perform pg_temp.egal(pg_temp.nb_dep(f1), 0, 'S13 : la facture du prix accepté ne sonne plus (100,00 n''est pas au-dessus de 100,00)');
   perform pg_temp.egal(pg_temp.chiffres(pg_temp.dep(f2, 1)), 'accepte|100.00|103.00|10.00|3.00|30.00|3.00',
                        'S13 : la facture du J-5 à 103,00, datée APRÈS le prix accepté mais AVANT le clic, GARDE son alarme (103 > 100)');
-  perform pg_temp.egal(pg_temp.nb_dep(f0), 0, 'S13 : la facture du J-7, datée AVANT le prix accepté, ne sonne plus');
+  perform pg_temp.egal(pg_temp.chiffres(pg_temp.dep(f0, 1)), 'accepte|100.00|103.00|10.00|3.00|30.00|3.00',
+                       'C1 : la facture « à valider » du J-7 à 103,00, datée AVANT le prix accepté (J-6), GARDE son alarme (103 > 100) : prix de référence du moment');
   -- Un prix NÉGOCIÉ : date_reference = le jour du résultat (le même que fixe_le), rien ne change pour lui.
   v := pg_temp.ref(e || '/REF-MUL');
   perform pg_temp.egal(array[v ->> 'genre', v ->> 'fixe_le', v ->> 'date_reference'], array['negocie', (v_j - 10)::text, (v_j - 10)::text], 'S13 : prix négocié, date_reference = le jour du résultat');
@@ -1123,6 +1130,10 @@ begin
   perform pg_temp.accepter(e, 'E', f2);
   perform pg_temp.egal(pg_temp.a_traiter(e || '/REF-ACC'), true, 'S13 : la facture du J-5 acceptée, l''article est « à traiter » (103 > 100) : même condition que l''alarme');
   perform pg_temp.egal(pg_temp.nb_dep(f2), 1, 'S13 : acceptée, la facture du J-5 garde son alarme');
+  -- C1 : la condition de date reste pour une facture ACCEPTÉE : la facture du J-7, une fois acceptée, est datée AVANT le prix accepté (J-6) → plus de ligne.
+  perform pg_temp.egal(pg_temp.nb_dep(f0), 1, 'C1 : toujours « à valider », la facture du J-7 sonne encore');
+  perform pg_temp.accepter(e, 'E', f0);
+  perform pg_temp.egal(pg_temp.nb_dep(f0), 0, 'C1 : une fois ACCEPTÉE, la facture du J-7 (datée avant le prix accepté) ne sonne plus : la condition de date est gardée');
 end $$;
 do $$
 declare e text := 'espace-a'; q text := 'achats-marqa@exemple.test'; v_j date := (select j from jour); f uuid; c uuid; c2 uuid; v record; x record; v_n int;
@@ -1151,5 +1162,97 @@ begin
   perform pg_temp.egal(array[x.prix_negocie, x.prix_facture, x.quantite, x.ecart_unitaire, x.montant_demande], array[95, 102, 15, 7, 85]::numeric[],
                        'S14 : v_contestations → 95,00 / 102,00 (le plus haut) / 15 / +7,00 / 85,00 demandés');
   perform pg_temp.egal(x.etat, 'contestee', 'S14 : contestée');
+end $$;
+
+-- ------------------------------------------------------------------ C1 et C2 (corrections du 02/12/2026, PR 3), dans l'espace a, sur trois articles nouveaux
+-- REF-C1N : dernier achat accepté 105 € à J-15 ; négocié 95 € à J-10.
+-- REF-C2A et REF-C2B : dernier achat accepté 105 € à J-40 ; négocié 95 € à J-10.
+do $$
+declare e text := 'espace-a';
+begin
+  perform pg_temp.deux(e, 'E', 'REF-C1N', 'Article négocié, factures en attente', 10, 970, 200, 10, 1050, 15);
+  perform pg_temp.deux(e, 'E', 'REF-C2A', 'Article accepté depuis une ligne', 10, 970, 200, 10, 1050, 40);
+  perform pg_temp.deux(e, 'E', 'REF-C2B', 'Article accepté à la moyenne du jour', 10, 970, 200, 10, 1050, 40);
+  perform pg_temp.decider(e || '/REF-C1N', 'a_negocier');
+  perform pg_temp.decider(e || '/REF-C2A', 'a_negocier');
+  perform pg_temp.decider(e || '/REF-C2B', 'a_negocier');
+  perform pg_temp.noter(e || '/REF-C1N', 'obtenu', 95);
+  perform pg_temp.noter(e || '/REF-C2A', 'obtenu', 95);
+  perform pg_temp.noter(e || '/REF-C2B', 'obtenu', 95);
+end $$;
+reset role;
+alter table public.resultats_decisions disable trigger ab_resultats_decisions_garde;
+update public.resultats_decisions r set saisi_le = now() - interval '10 days'
+ where r.archive_le is null and r.decision_id in (select d.id from public.decisions_hausses d
+        where d.archive_le is null and d.article_fournisseur_id in (select id from p52 where nom in ('espace-a/REF-C1N', 'espace-a/REF-C2A', 'espace-a/REF-C2B')));
+alter table public.resultats_decisions enable trigger ab_resultats_decisions_garde;
+set role porte;
+select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
+-- C1 : prix NÉGOCIÉ, factures « à valider » datées du jour même et d'avant ; « accepter le nouveau prix » depuis une facture plus ancienne que le prix négocié.
+do $$
+declare e text := 'espace-a'; q text := 'achats-marqa@exemple.test'; v_j date := (select j from jour); p0 uuid; p1 uuid; v_new uuid; v jsonb; d record;
+begin
+  p0 := pg_temp.attente(e, 'E', 'FA-C1N-0', v_j - 10, jsonb_build_array(pg_temp.ligne('REF-C1N', 'Article négocié, factures en attente', 10, 1010)));
+  p1 := pg_temp.attente(e, 'E', 'FA-C1N-1', v_j - 12, jsonb_build_array(pg_temp.ligne('REF-C1N', 'Article négocié, factures en attente', 10, 1000)));
+  perform pg_temp.egal(pg_temp.chiffres(pg_temp.dep(p0, 1)), 'negocie|95.00|101.00|10.00|6.00|60.00|6.32', 'C1 : prix négocié à J-10, facture « à valider » datée du J-10 (le jour même) à 101,00 → alarme');
+  perform pg_temp.egal(pg_temp.chiffres(pg_temp.dep(p1, 1)), 'negocie|95.00|100.00|10.00|5.00|50.00|5.26', 'C1 : prix négocié à J-10, facture « à valider » datée du J-12 (avant) à 100,00 → alarme');
+  perform pg_temp.egal(pg_temp.nb_dep(pg_temp.id(e || '/ACH-REF-C1N-2')), 0, 'C1 : la vieille facture ACCEPTÉE du J-15 à 105,00 (avant la négociation) ne sonne pas : condition de date gardée');
+  -- Prix NÉGOCIÉ, facture acceptée du jour même : inchangé, l'alarme joue à partir du lendemain.
+  perform pg_temp.accepter(e, 'E', p0);
+  perform pg_temp.egal(pg_temp.nb_dep(p0), 0, 'C2 : prix NÉGOCIÉ, facture ACCEPTÉE datée du jour même du résultat → rien (inchangé : à partir du lendemain)');
+  -- « Accepter le nouveau prix » (100,00) depuis la facture du J-12, plus ancienne que le prix négocié (J-10) : la date du prix n'est jamais reculée.
+  v_new := public.accepter_prix_ligne(pg_temp.lig(p1, 1), 100, q);
+  select * into d from public.decisions_hausses where id = v_new;
+  perform pg_temp.egal(array[d.decision, d.prix_decision::numeric(12,2)::text, d.date_vue::text], array['acceptee', '100.00', (v_j - 10)::text],
+                       'C1 : accepter depuis une facture du J-12 → décision à 100,00, date du prix = J-10 (la date du prix négocié remplacé), jamais plus tôt');
+  perform pg_temp.egal((select array[apres ->> 'date_prix_decision', apres ->> 'date_facture'] from public.journal_modifications
+                         where table_nom = 'decisions_hausses' and enregistrement_id = v_new and action = 'creation'), array[(v_j - 10)::text, (v_j - 12)::text],
+                       'C1 : journal « creation », la date du prix (J-10) et la date de la facture (J-12)');
+  v := pg_temp.ref(e || '/REF-C1N');
+  perform pg_temp.egal(array[v ->> 'genre', v ->> 'date_reference'], array['accepte', (v_j - 10)::text], 'C1 : prix accepté, date_reference = J-10');
+  perform pg_temp.egal(pg_temp.nb_dep(p1), 0, 'C1 : la facture du prix accepté ne sonne plus');
+  perform pg_temp.egal(pg_temp.nb_dep(pg_temp.id(e || '/ACH-REF-C1N-2')), 0, 'C1 : la vieille facture acceptée du J-15 à 105,00 ne se met PAS à sonner (105 > 100, mais datée avant)');
+  perform pg_temp.egal(pg_temp.nb_dep(p0), 0, 'C2 : facture acceptée du J-10 à 101,00, même jour que la date du prix accepté, mais 100,00 n''est le prix d''aucun achat de ce jour → rien (pas sûr)');
+end $$;
+-- C2, sens 1 : une facture avec 2 lignes du même article à 100,00 et 102,00 ; « accepter le nouveau prix » sur la ligne à 100,00 → la ligne à 102,00 GARDE
+-- l'alarme, avant ET après l'acceptation de la facture ; une AUTRE facture acceptée du même jour, à 102,00, sonne aussi.
+do $$
+declare e text := 'espace-a'; q text := 'achats-marqa@exemple.test'; v_j date := (select j from jour); f uuid; g uuid; v_new uuid;
+begin
+  f := pg_temp.attente(e, 'E', 'FA-C2A', v_j - 3, jsonb_build_array(pg_temp.ligne('REF-C2A', 'Article accepté depuis une ligne', 10, 1000),
+                                                                     pg_temp.ligne('REF-C2A', 'Article accepté depuis une ligne', 5, 510)));
+  perform pg_temp.egal(pg_temp.nb_dep(f), 2, 'C2 départ : les deux lignes (100,00 et 102,00) dépassent le prix négocié (95,00)');
+  v_new := public.accepter_prix_ligne(pg_temp.lig(f, 1), 100, q);
+  perform pg_temp.egal(array[pg_temp.ref(e || '/REF-C2A') ->> 'genre', round((pg_temp.ref(e || '/REF-C2A') ->> 'prix_reference')::numeric, 2)::text, pg_temp.ref(e || '/REF-C2A') ->> 'date_reference'],
+                       array['accepte', '100.00', (v_j - 3)::text], 'C2 : prix accepté 100,00, daté de la facture (J-3)');
+  perform pg_temp.egal(pg_temp.dep(f, 1), null::jsonb, 'C2 : la ligne à 100,00 ne sonne plus');
+  perform pg_temp.egal(pg_temp.chiffres(pg_temp.dep(f, 2)), 'accepte|100.00|102.00|5.00|2.00|10.00|2.00', 'C2 : facture « à valider », la ligne à 102,00 GARDE l''alarme (102 > 100)');
+  perform pg_temp.accepter(e, 'E', f);
+  perform pg_temp.egal(pg_temp.dep(f, 1), null::jsonb, 'C2 : facture acceptée, la ligne à 100,00 ne sonne pas');
+  perform pg_temp.egal(pg_temp.chiffres(pg_temp.dep(f, 2)), 'accepte|100.00|102.00|5.00|2.00|10.00|2.00',
+                       'C2 : facture ACCEPTÉE du même jour que le prix accepté, la ligne à 102,00 GARDE l''alarme (100,00 est le prix le plus bas du jour : c''est sûr)');
+  g := pg_temp.achat(e, 'E', 'FA-C2A-BIS', v_j - 3, jsonb_build_array(pg_temp.ligne('REF-C2A', 'Article accepté depuis une ligne', 4, 408)));
+  perform pg_temp.egal(pg_temp.chiffres(pg_temp.dep(g, 1)), 'accepte|100.00|102.00|4.00|2.00|8.00|2.00', 'C2 : une AUTRE facture acceptée du même jour, à 102,00, sonne aussi');
+  perform pg_temp.egal(pg_temp.a_traiter(e || '/REF-C2A'), true, 'C2 : la même condition dans « Hausses de prix » : l''article est « à traiter » (moyenne du jour au-dessus de 100,00)');
+  -- Une ligne acceptée du même jour MOINS chère que le prix accepté : ce n'est plus sûr → plus d'alarme le jour même (cas non couvert, écrit dans A-FAIRE).
+  perform pg_temp.achat(e, 'E', 'FA-C2A-TER', v_j - 3, jsonb_build_array(pg_temp.ligne('REF-C2A', 'Article accepté depuis une ligne', 1, 98)));
+  perform pg_temp.egal(array[pg_temp.nb_dep(f), pg_temp.nb_dep(g)], array[0, 0], 'C2 : une ligne du même jour à 98,00 (moins chère que le prix accepté) → plus sûr, rien ne sonne le jour même');
+end $$;
+-- C2, sens 2 (le piège) : les mêmes 2 lignes, facture ACCEPTÉE, puis decider_hausse(acceptee), qui écrit la MOYENNE du jour (100,67) : la ligne à 102,00,
+-- qui est DANS cette moyenne, ne doit PAS sonner. Le lendemain, la règle habituelle joue.
+do $$
+declare e text := 'espace-a'; v_j date := (select j from jour); f uuid; g uuid; d record;
+begin
+  f := pg_temp.achat(e, 'E', 'FA-C2B', v_j - 3, jsonb_build_array(pg_temp.ligne('REF-C2B', 'Article accepté à la moyenne du jour', 10, 1000),
+                                                                   pg_temp.ligne('REF-C2B', 'Article accepté à la moyenne du jour', 5, 510)));
+  perform pg_temp.egal(pg_temp.nb_dep(f), 2, 'C2 départ : facture acceptée, les deux lignes dépassent le prix négocié (95,00)');
+  perform pg_temp.decider(e || '/REF-C2B', 'acceptee');
+  select * into d from public.decisions_hausses where id = pg_temp.dec(e || '/REF-C2B');
+  perform pg_temp.egal(array[d.decision, round(d.prix_decision, 2)::text, d.date_vue::text], array['acceptee', '100.67', (v_j - 3)::text],
+                       'C2 : decider_hausse écrit la MOYENNE du jour (10 × 100 + 5 × 102) ÷ 15 = 100,67, datée du jour de la facture');
+  perform pg_temp.egal(pg_temp.nb_dep(f), 0, 'C2 : après decider_hausse, la ligne à 102,00 du même jour ne sonne PAS (elle est dans la moyenne acceptée : fausse alarme évitée)');
+  perform pg_temp.egal(pg_temp.a_traiter(e || '/REF-C2B'), false, 'C2 : et l''article n''est pas « à traiter »');
+  g := pg_temp.achat(e, 'E', 'FA-C2B-BIS', v_j - 2, jsonb_build_array(pg_temp.ligne('REF-C2B', 'Article accepté à la moyenne du jour', 10, 1020)));
+  perform pg_temp.egal(pg_temp.chiffres(pg_temp.dep(g, 1)), 'accepte|100.67|102.00|10.00|1.33|13.33|1.32', 'C2 : le lendemain, une facture à 102,00 sonne (règle habituelle)');
 end $$;
 reset role;
