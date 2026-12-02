@@ -112,20 +112,3 @@ export async function lireNegociationsEspace(client) {
   const lettres = f.status === 'fulfilled' ? f.value : { lettres: lettresFournisseurs([], null, []), fiables: false };
   return { lignes, totaux: t.status === 'fulfilled' ? t.value.espace : null, lettres: lettres.lettres, lettresFiables: lettres.fiables };
 }
-
-/**
- * La fiche d'appel : le cadre du fournisseur + sa fiche (nom, SIREN) + ses agences actives. `fournisseur` et `agences` en échec : le nom vient des négociations, les agences sont absentes
- * (la fiche le dit). Le téléphone d'une agence n'existe nulle part dans la base (ligne dans .github/A-FAIRE.md) : la fiche écrit « téléphone inconnu ».
- */
-export async function lireFicheAppel(fournisseurId, client) {
-  const id = String(fournisseurId);
-  const c = client ?? (await clientParDefaut());
-  const cadre = await lireNegociationFournisseur(id, c);
-  const [fo, ag] = await Promise.allSettled([
-    c.lire(TABLE_FOURNISSEURS, { colonnes: ['id', 'siren', 'nom'], filtres: [['id', 'eq', id]], tri: ['id'] }),
-    c.lire(TABLE_AGENCES, { colonnes: ['id', 'fournisseur_id', 'nom_agence', 'ville', 'actif', 'fusionne_dans'], filtres: [['fournisseur_id', 'eq', id]], tri: ['id'] }),
-  ]);
-  const fiche = fo.status === 'fulfilled' && !fo.value.tronque ? fo.value.lignes?.[0] ?? null : null;
-  const agences = ag.status === 'fulfilled' && !ag.value.tronque ? (ag.value.lignes ?? []).filter((a) => a.actif !== false && !a.fusionne_dans) : null;
-  return { ...cadre, fournisseur: { nom: fiche?.nom || cadre.nom || '', siren: fiche?.siren || null, connu: Boolean(fiche) }, agences };
-}

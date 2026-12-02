@@ -1,7 +1,6 @@
-// Négociation des hausses, partie 1, PR B2 (01/12/2026, dessins v2 validés par Jérôme, diapos 3, 5 et 6) : le cadre dans le détail du Tableau de bord, la fiche « Préparer l'appel » à imprimer
-// (route tableauachats/appel/<fournisseur>) et la case « Économies obtenues » de l'onglet Dirigeant. Un test par point (le nom commence par son numéro), une capture par point.
-//  B4-7 le MÊME cadre dans le détail d'un fournisseur du Tableau de bord ; B6-1 la fiche d'appel (agences et « téléphone inconnu », résumé, légende des autres fournisseurs, colonnes, case Résultat, notes) ;
-//  B6-2 l'impression (menu et barre cachés, noir sur blanc) ; B6-3 cas vide et cas d'erreur de la fiche ; B7-1 la case Dirigeant (deux montants, article et fournisseurs négociés) ; B7-2 ses deux ⓘ avec lettres ;
+// Négociation des hausses, partie 1, PR B2 (01/12/2026, dessins v2 validés par Jérôme, diapos 3, 5 et 6) : le cadre dans le détail du Tableau de bord
+// et la case « Économies obtenues » de l'onglet Dirigeant. Un test par point (le nom commence par son numéro), une capture par point.
+//  B4-7 le MÊME cadre dans le détail d'un fournisseur du Tableau de bord ; B6-4 un ancien lien de la fiche d'appel (retirée le 02/12/2026) tombe sur Prix et hausses ; B7-1 la case Dirigeant (deux montants, article et fournisseurs négociés) ; B7-2 ses deux ⓘ avec lettres ;
 //  B7-3 cas vide ; B7-4 cas d'erreur + « Réessayer » ; B7-5 la case se lit toute seule : le reste du Dirigeant s'affiche sans l'attendre.
 // Réseau SIMULÉ (window.__accesBase), aucun appel réel. Données : tests/fixtures/achats/tableauachats.js (fictives) + des lignes de v_negociations posées par le test. Ordinateur seulement (décision du 01/12/2026).
 // Captures : par défaut tests/e2e/captures/tableauachats-negociation-appel/ ; la variable CAPTURES_NEGOCIATION_B2 les range ailleurs (elles ne se commitent jamais).
@@ -106,11 +105,6 @@ const ouvrirDirigeant = async (page) => {
   await expect(page.locator('.ta-grille[data-onglet="dirigeant"]')).toBeVisible();
 };
 const caseEco = (page) => page.locator('[data-role="economies-obtenues"]');
-const ouvrirAppel = async (page, id = aciers.id) => {
-  await connecter(page, undefined, { route: `tableauachats/appel/${id}` });
-  await expect(page.locator('[data-role="fiche-appel"]')).toBeVisible();
-};
-const appel = (page) => page.locator('[data-role="fiche-appel"]');
 
 test('B4-7 le MÊME cadre « À négocier chez ce fournisseur » dans le détail d’un fournisseur du Tableau de bord, juste sous la carte du nom', async ({ page }, info) => {
   await poserBase(page);
@@ -135,77 +129,12 @@ test('B4-7 le MÊME cadre « À négocier chez ce fournisseur » dans le détail
   await capturer(page, info, 'B4-7-cadre-detail-tableau-de-bord');
 });
 
-test('B6-1 la fiche « Préparer l’appel » : agences avec « téléphone inconnu », résumé des deux montants, légende des AUTRES fournisseurs, colonnes datées, case « Résultat » à remplir au stylo, notes', async ({ page }, info) => {
+test('B6-4 un ancien lien tableauachats/appel/<fournisseur> (fiche d’appel retirée le 02/12/2026) tombe sur « Prix et hausses », jamais sur une page vide', async ({ page }) => {
   await poserBase(page);
-  await ouvrirAppel(page);
-  await expect(page.locator('[data-role="appel-titre"]')).toHaveText(`Préparer l’appel · ${aciers.nom}`);
-  await expect(appel(page)).toContainText(`SIREN ${aciers.siren}`);
-  await expect(page.locator('[data-role="appel-date"]')).toContainText(/^Imprimé le \d{2}\/\d{2}\/\d{4}$/);
-  const agences = page.locator('[data-role="appel-agences"] li');
-  await expect(agences).toHaveCount(2);
-  await expect(agences.nth(0)).toContainText('Agence Nord (Ville-A) : téléphone inconnu');
-  await expect(agences.nth(1)).toContainText('Agence Sud (Ville-B) : téléphone inconnu');
-  await expect(page.locator('[data-role="appel-resume"]')).toContainText(/2 articles à négocier · surcoût sur un an ≈\s*700\s*€ au dernier prix · ≈\s*220\s*€ au prix moyen sur 12 mois/);
-  const legende = page.locator('[data-role="appel-legende"]');
-  await expect(legende).toContainText('Les autres fournisseurs possibles, classés par dépense sur 12 mois');
-  await expect(legende.locator('.cg-lettre')).toHaveText(['B', 'C']);
-  await expect(legende).not.toContainText(aciers.nom);
-  const entetes = await page.locator('[data-role="appel-table"] thead th').allTextContents();
-  expect(entetes.map((t) => t.trim())).toEqual(['Article', 'Dernier prix', 'Prix moyen sur 12 mois', 'Moins cher ailleurs', 'Quantités sur un an', 'Surcoût sur un an']);
-  const parpaing = page.locator('[data-role="appel-ligne"]', { hasText: 'Parpaing creux 20' });
-  await expect(parpaing).toContainText('réf. PAR20 · prix par palette');
-  await expect(parpaing.locator('[data-role="appel-dernier-prix"]')).toContainText(/108,00\s*€/);
-  await expect(parpaing.locator('[data-role="appel-moins-cher"]')).toContainText(/102,00\s*€ chez B/);
-  await expect(parpaing.locator('[data-role="appel-quantite"]')).toContainText(/50 palette/);
-  await expect(parpaing.locator('[data-role="appel-surcout-dernier"]')).toContainText(/≈\s*300\s*€/);
-  await expect(parpaing.locator('[data-role="appel-surcout-moyen"]')).toContainText(/≈\s*100\s*€/);
-  await expect(page.locator('[data-role="appel-resultat"]')).toHaveCount(2);
-  await expect(page.locator('[data-role="appel-resultat"]').first()).toContainText('Résultat : prix obtenu');
-  await expect(page.locator('[data-role="appel-resultat"]').first()).toContainText('Refusé');
-  await expect(page.locator('[data-role="appel-resultat"]').first()).not.toContainText('change de fournisseur');
-  await expect(page.locator('[data-role="appel-calculs"]')).toContainText('Les mêmes calculs que dans « Prix et hausses ».');
-  await expect(page.locator('[data-role="appel-deja-negocie"]')).toContainText(/Déjà négocié chez ce fournisseur : Ciment CEM II 35 kg, 95,00\s*€ le \d{2}\/\d{2} \(dernier prix 105,00\s*€\) · économies ≈\s*1\s*200\s*€\/an au dernier prix, ≈\s*720\s*€\/an au prix moyen sur 12 mois\./);
-  await expect(page.locator('[data-role="appel-notes"]')).toContainText('Notes de l’appel :');
-  await expect(page.locator('[data-role="appel-apres"]')).toContainText('Après l’appel : note le résultat dans Prix et hausses');
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'B6-1-fiche-appel');
-});
-
-test('B6-2 l’impression : le menu et la barre du haut sont cachés, la page passe en noir sur blanc (le bouton Imprimer reste à l’écran seulement)', async ({ page }, info) => {
-  await poserBase(page);
-  await ouvrirAppel(page);
-  await expect(page.locator('.menu')).toBeVisible();
-  await expect(page.locator('[data-action="imprimer-appel"]')).toBeVisible();
-  await page.emulateMedia({ media: 'print' });
-  await expect(page.locator('.menu')).toBeHidden();
-  await expect(page.locator('[data-role="appel-barre"]')).toBeHidden();
-  const style = await page.locator('.nf-nom').first().evaluate((e) => ({ couleur: getComputedStyle(e).color, fond: getComputedStyle(document.body).backgroundColor, marge: getComputedStyle(document.querySelector('.zone')).marginLeft }));
-  expect(style.couleur).toBe('rgb(0, 0, 0)');
-  expect(style.fond).toBe('rgb(255, 255, 255)');
-  // Les traits restent visibles sur le papier (le thème sombre les rend gris clair) : noirs, y compris les lignes « Notes de l'appel » et la pastille des lettres.
-  const traits = await page.evaluate(() => ({
-    tableau: getComputedStyle(document.querySelector('.nf-table tbody td')).borderBottomColor,
-    note: getComputedStyle(document.querySelector('.nf-ligne-note')).borderBottomColor,
-    lettre: getComputedStyle(document.querySelector('.cg-lettre')).borderTopColor,
-  }));
-  expect(traits).toEqual({ tableau: 'rgb(0, 0, 0)', note: 'rgb(0, 0, 0)', lettre: 'rgb(0, 0, 0)' });
-  await expect.poll(() => page.locator('.zone').evaluate((e) => getComputedStyle(e).marginLeft)).toBe('0px');
-  await capturer(page, info, 'B6-2-impression');
-});
-
-test('B6-3 cas vide et cas d’erreur : un fournisseur sans négociation le dit ; une lecture en panne dit « La fiche n’a pas pu être préparée » avec « Réessayer » ; sans la table des agences, la fiche le dit', async ({ page }, info) => {
-  await poserBase(page, { agences: 'panne' });
-  await ouvrirAppel(page, quinc.id);
-  await expect(page.locator('[data-role="appel-vide"]')).toHaveText('Rien à négocier chez ce fournisseur pour l’instant.');
-  await expect(page.locator('[data-role="appel-agences-manque"]')).toHaveText('Les agences n’ont pas pu être lues.');
-  await expect(page.locator('[data-role="appel-table"]')).toHaveCount(0);
-  await capturer(page, info, 'B6-3-vide');
-  // Un rechargement remet le faux réseau à zéro : on change de page DANS l'appli, puis on revient sur la fiche d'appel.
-  await page.evaluate((id) => { window.__mode.negociations = 'panne'; location.hash = '#tableauachats/tableau'; setTimeout(() => { location.hash = `#tableauachats/appel/${id}`; }, 300); }, quinc.id);
-  await expect(page.locator('[data-role="appel-erreur"]')).toContainText('La fiche n’a pas pu être préparée.');
-  await page.evaluate(() => { window.__mode.negociations = null; });
-  await page.locator('[data-action="reessayer-appel"]').click();
-  await expect(page.locator('[data-role="appel-vide"]')).toBeVisible();
+  await connecter(page, undefined, { route: `tableauachats/appel/${aciers.id}` });
+  await expect(page.locator('.ta-bouton[data-onglet="prix"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-role="fiche-appel"]')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => location.hash)).not.toContain('/appel/');
 });
 
 test('B7-1 la case « Économies obtenues » du Dirigeant : gros chiffre au dernier prix, second au prix moyen, « 2 articles négociés, chez 2 fournisseurs »', async ({ page }, info) => {

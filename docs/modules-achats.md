@@ -127,7 +127,7 @@ Quand une hausse est décidée « À négocier », la personne note ensuite le r
 
 ## Nuit du 01/12/2026
 
-- **Négociation des hausses** (migration 048 : table `resultats_decisions`, fonction `noter_resultat_decision`, 4 vues). Écrans : écran « Négociations », fenêtre « Noter le résultat de la négociation », cadre dans la fiche fournisseur, fiche d'appel imprimable, case « Dirigeant ». Le résultat s'écrit par la porte (`noter_resultat_decision`), comme pour l'assistant. La sauvegarde du module contient 7 tables et le menu complet a 25 entrées. Reste à faire : la partie 2 (bandeau rouge des Factures, « Contester »).
+- **Négociation des hausses** (migration 048 : table `resultats_decisions`, fonction `noter_resultat_decision`, 4 vues). Écrans : écran « Négociations », fenêtre « Noter le résultat de la négociation », cadre dans la fiche fournisseur, case « Dirigeant ». La fiche d'appel imprimable est retirée (décision de Jérôme du 02/12/2026) ; la négociation se prépare dans la fenêtre du groupe de Prix et hausses (un ancien lien `tableauachats/appel/…` arrive sur Prix et hausses). Le résultat s'écrit par la porte (`noter_resultat_decision`), comme pour l'assistant. La sauvegarde du module contient 7 tables et le menu complet a 25 entrées. Reste à faire : la partie 2 (bandeau rouge des Factures, « Contester »).
 - **Idée 33** (migration 049 : 2 vues). Colonne « Surcoût sur un an » des Fournisseurs et bloc « Payé en trop, mois par mois » (écart d'aujourd'hui × quantité du mois).
 - Comme 043, 044 et 047 : **absents chez les clients** (la porte de la base n'existe que chez l'espace pilote).
 - Installées dans l'espace pilote le 01/12/2026 ; la porte du serveur est à redéployer (voir `docs/reprise-prochaine-session.md`).

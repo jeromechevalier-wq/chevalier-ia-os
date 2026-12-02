@@ -133,7 +133,7 @@
 .sf-an-moyen { color: var(--texte2); }
 
 /* ---- Négociation des hausses (PR B2, dessins v2 validés par Jérôme) : le cadre « À négocier chez ce fournisseur » de la fiche commune (et du détail du Tableau de bord), ses quatre ⓘ,
-   la légende des lettres, la fiche d'appel à imprimer et la case « Économies obtenues » du Dirigeant. Que des jetons : aucune taille, aucun poids écrits en dur. */
+   la légende des lettres et la case « Économies obtenues » du Dirigeant. Que des jetons : aucune taille, aucun poids écrits en dur. */
 .nf-cadre { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; padding: var(--esp-7); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); }
 .page-tableauachats .ta-negociation { grid-column: 1 / -1; min-width: 0; }
 .nf-entete { display: block; }
@@ -166,7 +166,6 @@
 .nf-table tbody th { font-weight: var(--poids-normal); }
 .nf-nom { display: block; font-weight: var(--poids-moyen); overflow-wrap: anywhere; }
 .nf-an { display: block; overflow-wrap: anywhere; }
-.nf-appel-ligne { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4); }
 .nf-lignes { display: flex; flex-direction: column; gap: var(--esp-2); }
 .nf-ligne { margin: 0; overflow-wrap: anywhere; }
 .nf-total { margin: var(--esp-3) 0 0; font-weight: var(--poids-moyen); }
@@ -176,30 +175,3 @@
 .nf-cadre { position: relative; }
 .nf-cadre .cs-bulle { position: absolute; z-index: 5; inset-inline-start: var(--esp-7); inline-size: calc(100% - 2 * var(--esp-7)); box-sizing: border-box; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
 .nf-libelle-case { margin-block-start: 0; }
-.nf-appel { max-inline-size: 60rem; }
-.nf-appel-barre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-5); margin-block-end: var(--esp-6); }
-.nf-appel-corps { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; padding: var(--esp-8); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); }
-.nf-appel-tete { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--esp-6); }
-.nf-appel-tete h1 { margin: 0; }
-.nf-appel-tete p, .nf-appel-corps p { margin: 0; }
-.nf-imprime { flex: none; }
-.nf-agences { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
-.nf-appel-resume { font-weight: var(--poids-moyen); }
-.nf-appel-resultat td { color: var(--texte2); }
-.nf-trait { display: inline-block; inline-size: 12ch; border-block-end: 1px solid currentColor; }
-.nf-case { display: inline-block; inline-size: 1em; block-size: 1em; border: 1px solid currentColor; vertical-align: -0.15em; }
-.nf-notes { display: flex; flex-direction: column; gap: var(--esp-8); }
-.nf-ligne-note { border-block-end: 1px solid var(--bordure-forte); }
-@media print {
-  html:has(.nf-appel) :is(.menu, .barre-outils, .barre-haut, .voile-menu, .bandeau-test, .bandeau-ordinateur, .nf-appel-barre) { display: none !important; }
-  html:has(.nf-appel) :is(.zone, .coquille) { margin-left: 0 !important; transition: none !important; }
-  html:has(.nf-appel), html:has(.nf-appel) body, html:has(.nf-appel) :is(.coquille, .zone) { background: #fff !important; }
-  .nf-appel, .nf-appel * { color: #000 !important; background: transparent !important; box-shadow: none !important; }
-  /* En thème sombre, les traits (gris clair) disparaissent sur le papier : tout trait passe en noir. */
-  .nf-appel :is(.nf-table th, .nf-table td, .nf-legende, .nf-ligne-note, .nf-trait, .nf-case, .cg-lettre) { border-color: #000 !important; }
-  .nf-appel .nf-ligne-note { border-block-end: 1px solid #000 !important; min-block-size: 1.6em; }
-  .nf-appel .cg-lettre { border: 1px solid #000 !important; }
-  .nf-appel { max-inline-size: none; }
-  .nf-appel-corps { border: 0; padding: 0; }
-  .nf-appel tr, .nf-appel .nf-legende { break-inside: avoid; }
-}

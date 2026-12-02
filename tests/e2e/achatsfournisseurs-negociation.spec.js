@@ -151,14 +151,11 @@ test('B4-1 le cadre « À négocier chez ce fournisseur » : deux montants, lég
   await capturer(page, info, 'B4-1-cadre-fiche');
 });
 
-test('B4-2 « Préparer l’appel » ouvre la fiche à imprimer dans un nouvel onglet ; « Économies obtenues chez ce fournisseur » : deux montants et l’article négocié', async ({ page }, info) => {
+test('B4-2 plus de « Préparer l’appel » (retiré le 02/12/2026) ; « Économies obtenues chez ce fournisseur » : deux montants et l’article négocié', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
-  const lien = cadre(page).locator('[data-action="preparer-appel"]');
-  await expect(lien).toHaveText('☎ Préparer l’appel');
-  await expect(lien).toHaveAttribute('target', '_blank');
-  await expect(lien).toHaveAttribute('href', /#\/tableauachats\/appel\/f-a$/);
-  await expect(cadre(page)).toContainText('Ouvre la fiche à imprimer pour ton appel.');
+  await expect(cadre(page).locator('[data-action="preparer-appel"]')).toHaveCount(0);
+  await expect(cadre(page)).not.toContainText('Préparer l’appel');
   const eco = cadre(page).locator('[data-role="economies-fiche"]');
   await expect(eco).toContainText('Économies obtenues chez ce fournisseur :');
   await expect(eco.locator('[data-role="economies-dernier-total"]')).toContainText(/≈\s*1\s*200\s*€\/an\s*au dernier prix/);

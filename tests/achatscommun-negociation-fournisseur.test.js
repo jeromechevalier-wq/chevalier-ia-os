@@ -2,9 +2,9 @@
 // « Économies obtenues » du Dirigeant (B7), plus la lecture (faux client, sans Firebase). Chiffres des dessins v2 validés par Jérôme (diapos 3 à 6) : 700 € et 220 € à négocier, 1 200 € et 720 € obtenus.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { enLigne, modeleFournisseur, bullesSurcout, bullesEconomies, modeleDirigeant, modeleAppel, legendeLettres, phraseLegende, phraseNegociees, montantTexte, sommeCentimes, TEXTES, jourParis } from '../js/modules/achatscommun/negociation-fournisseur.js';
+import { enLigne, modeleFournisseur, bullesSurcout, bullesEconomies, modeleDirigeant, legendeLettres, phraseLegende, phraseNegociees, montantTexte, sommeCentimes, TEXTES, jourParis } from '../js/modules/achatscommun/negociation-fournisseur.js';
 import { lettresFournisseurs } from '../js/modules/achatscommun/lettres.js';
-import { lireNegociationFournisseur, lireNegociationsEspace, lireFicheAppel, lireLettresFournisseurs } from '../js/modules/achatscommun/negociation-fournisseur-donnees.js';
+import { lireNegociationFournisseur, lireNegociationsEspace, lireLettresFournisseurs } from '../js/modules/achatscommun/negociation-fournisseur-donnees.js';
 import { poserPeriodeAchats } from '../js/modules/achatscommun/periode.js';
 
 const esp = (s) => String(s).replace(/[  ]/g, ' ');
@@ -192,41 +192,6 @@ describe('B5 : les quatre ⓘ', () => {
   });
 });
 
-describe('B6 : la fiche d’appel', () => {
-  const agences = [{ nom_agence: 'Agence Nord', ville: 'Ville-A', telephone: '04 00 00 00 01' }, { nom_agence: 'Agence Sud', ville: 'Ville-B' }];
-  const m = () => modeleAppel({ fournisseurId: 'f-a', fournisseur: { nom: NOM_A, siren: '999000111' }, agences, lignes: lignesA, totaux: TOTAUX_A, calculs: CALCULS, lettres: LETTRES, maintenant: new Date('2026-12-03T10:00:00Z') });
-  test('B6-1 en-tête : nom, SIREN, date d’impression, agences avec « téléphone inconnu » quand la base n’a pas de numéro', () => {
-    const a = m();
-    assert.equal(a.nom, NOM_A);
-    assert.equal(a.siren, '999000111');
-    assert.equal(a.imprimeLe, '03/12/2026');
-    assert.deepEqual(a.agences.map((x) => x.telephone), ['04 00 00 00 01', 'téléphone inconnu']);
-    assert.equal(a.agences[1].libelle, 'Agence Sud (Ville-B)');
-  });
-  test('B6-2 la légende de la fiche ne liste que les AUTRES fournisseurs (B et C), jamais A', () => {
-    const a = m();
-    assert.deepEqual(a.legendeAutres.map((e) => e.lettre), ['B', 'C']);
-  });
-  test('B6-3 le résumé redit les deux montants ; les articles gardent les deux prix datés et la quantité sur un an', () => {
-    const a = m();
-    assert.equal(esp(a.resume), '2 articles à négocier · surcoût sur un an ≈ 700 € au dernier prix · ≈ 220 € au prix moyen sur 12 mois');
-    assert.equal(esp(a.aNegocier[0].quantiteAn), '50 palettes');
-    assert.equal(esp(a.aNegocier[1].quantiteAn), '80 tonnes');
-  });
-  test('B6-4 « Déjà négocié chez ce fournisseur » : le prix obtenu, la date, le dernier prix d’avant et les économies', () => {
-    const a = m();
-    assert.equal(esp(a.dejaNegocie.lignes[0]), 'Ciment CEM II 35 kg, 95,00 € le 02/12 (dernier prix 105,00 €)');
-    assert.equal(esp(a.dejaNegocie.economies), '≈ 1 200 €/an au dernier prix, ≈ 720 €/an au prix moyen sur 12 mois');
-  });
-  test('B6-5 un fournisseur sans négociation : pas de résumé, pas de « déjà négocié » ; sans agence connue : liste vide', () => {
-    const a = modeleAppel({ fournisseurId: 'f-z', fournisseur: { nom: 'Fournisseur Z' }, agences: [], lignes: [], totaux: null, calculs: new Map(), lettres: LETTRES });
-    assert.equal(a.resume, null);
-    assert.equal(a.dejaNegocie, null);
-    assert.deepEqual(a.agences, []);
-    assert.equal(a.siren, null);
-  });
-});
-
 describe('B7 : la case « Économies obtenues » (Dirigeant)', () => {
   const lignes = [PARPAING, SABLE, CIMENT, TRELLIS].map(enLigne);
   const totaux = { nb_negociees: '2', nb_fournisseurs_negocies: '2', economies_an: '1700', economies_an_moyen: '920', nb_sans_economies: '0' };
@@ -320,15 +285,6 @@ describe('B9 : lecture', () => {
     assert.equal(r.lettres.get('f-d').lettre, 'D');
     const lecture = c.appels.find((a) => a.vue === 'v_negociations');
     assert.equal(lecture.options.filtres, undefined);
-  });
-  test('B9-5 la fiche d’appel lit le fournisseur et ses agences actives ; un échec de ces lectures ne la casse pas', async () => {
-    const c = fauxClient({ reponses: { ...reponses, fournisseurs: [{ id: 'f-a', siren: '999000111', nom: NOM_A }], etablissements_fournisseur: [{ id: 'e1', nom_agence: 'Agence Nord', ville: 'Ville-A', actif: true }, { id: 'e2', nom_agence: 'Vieille agence', actif: false }] } });
-    const r = await lireFicheAppel('f-a', c);
-    assert.equal(r.fournisseur.siren, '999000111');
-    assert.deepEqual(r.agences.map((a) => a.id), ['e1']);
-    const casse = await lireFicheAppel('f-a', fauxClient({ reponses, echecs: { fournisseurs: { statut: 500 }, etablissements_fournisseur: { statut: 500 } } }));
-    assert.equal(casse.agences, null);
-    assert.equal(casse.fournisseur.nom, NOM_A, 'le nom vient alors des négociations');
   });
   test('B9-6 lettres : une lecture tronquée ou en échec donne un rangement par ordre alphabétique, non fiable', async () => {
     const tronque = { async lire() { return { lignes: [], tronque: true }; } };
