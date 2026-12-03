@@ -4,6 +4,14 @@ Déplacées de `CLAUDE.md` le 15/11/2026, à la demande de Jérôme : ce fichier
 
 **À lire en entier avant un « GO NUIT », avant une PR sensible (serveur, règles, données, menus, navigation) et avant de lancer des sessions de code en parallèle.**
 
+## Nuit du 03/12/2026
+- Un contrôle fait avec `git diff` ne devient jamais un test : un test se lance et s'exécute, il ne relit pas un diff.
+- Une relecture Fable du brief de P5 a trouvé 8 bloquants : barre cachée en mode application, village en `100dvh`, fermeture de l'onglet actif avec garde de sortie, drapeau de clic de menu sans minuteur. Relire un brief d'écran avant de coder reste rentable.
+- Une migration rejouée seule (007) rouvre à n8n les tables à droits fermés, jusqu'au rejeu de la dernière migration : rejouer toujours jusqu'au bout.
+- Le grant d'un rôle sur Cloud SQL peut passer même sans option d'administration visible : faire l'essai à blanc plutôt que supposer.
+- Une PR de « sortie » (Examiner) se vérifie contre `main` avant d'écrire son brief : elle était déjà livrée par la PR 931.
+- Ne pas fusionner de nuit une PR d'écran qui s'écarte des dessins validés (PR 936 laissée ouverte pour que Jérôme voie les écarts).
+
 ## Leçons de la première nuit (21 au 22/10/2026)
 - La coche de PR (« rapide + smoke + parcours de la PR ») ne lance **pas** les anciens parcours : avant de retirer ou déplacer un élément d'écran, chercher par `grep` dans `tests/e2e/` les tests qui lisent son sélecteur (la PR 160 a cassé K2 et I3 en retirant « + Personne » de l'Accueil) et les adapter dans la même PR.
 - `TESTS_DECALAGE` : jamais 2 (port 10080 interdit par le navigateur) ni 7 (le test de ports l'impose) ; voir `docs/tests.md`, « Pièges connus ».
