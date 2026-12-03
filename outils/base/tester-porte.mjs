@@ -48,8 +48,9 @@ try {
     r = psql('plan', ['-f', path.join(dossier, f)]);
     if (r.status) throw new Error(`${f} : ${r.stderr}`);
   }
-  // Comme le plan C de Cloud SQL : un compte de connexion sans droit propre, membre des rôles porte et robot_reflets.
-  r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_reflets']);
+  // Comme le plan C de Cloud SQL : un compte de connexion sans droit propre, membre des rôles porte et robot_reflets ; et robot_courrier (054, Courrier PR 1 :
+  // le geste « grant robot_courrier to <compte de connexion> » de la procédure d'installation).
+  r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_reflets, robot_courrier']);
   if (r.status) throw new Error(r.stderr);
   // 050 : le geste d'installation d'un espace (compte propriétaire) : chaque espace reçoit sa copie du registre et du mode d'emploi.
   // esp-c n'est PAS préparé : il sert à prouver qu'un espace non préparé lit un mode d'emploi vide (essai 10b).
@@ -100,6 +101,17 @@ try {
   const propre = async () => { const x = await etat(); assert.equal(x.u, 'porte_fn'); assert.equal(x.e, ''); assert.equal(x.q, ''); };
 
   let idA = null;
+  // ———————————————— Courrier PR 1 (054) : la voie du robot, par creerAccesBase (aucune entrée HTTP), contre la vraie base.
+  await verifier('C1.1 robot_courrier : set local role robot_courrier, par où = robot:courrier ; C1.2 lecture des factures refusée (42501) ; la connexion revient propre', async () => {
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const robot = { voie: 'robot_courrier', utilisateur: pb.UTILISATEUR_ROBOT_COURRIER };
+    const x = await acces.dansTransaction(await configuration(), robot, true, async (cx) => (await cx.interroger(
+      "select current_user as u, current_setting('app.par_ou') as p, current_setting('app.utilisateur') as q, public.par_ou_courant() as pc")).rows[0]);
+    assert.deepEqual(x, { u: 'robot_courrier', p: 'robot:courrier', q: 'robot:courrier', pc: 'robot:courrier' });
+    await assert.rejects(acces.dansTransaction(await configuration(), robot, true, (cx) => cx.interroger('select id from public.factures limit 1')), (e) => e.code === '42501');
+    await propre();
+  });
+
   await verifier('1 n8n écrit deux chantiers (rôle robot_reflets, espace de la configuration), valeur piégée stockée telle quelle', async () => {
     const r1 = await appel('POST', '/rest/v1/chantiers?select=id,nom,code,espace_id', { ...N, Prefer: 'return=representation' }, [{ nom: 'Chantier A', code: 'A1' }, { nom: "O'Brien; drop table chantiers;--", code: 'A2' }]);
     assert.equal(r1.statut, 201, JSON.stringify(r1.json));

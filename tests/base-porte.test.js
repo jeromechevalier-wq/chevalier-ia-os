@@ -8,6 +8,7 @@ import {
   creerGestionnaireBasePorte, validerConfiguration, creerLecteurConfiguration, creerLecteurCleN8n, ConfigurationAbsente, jetonLien, jetonLienValide,
   egalTempsConstant, ligneDeJournalPorte, RPC_NAVIGATEUR, NOM_SECRET_PORTE, NOM_SECRET_N8N, LECTURES_NAVIGATEUR, DELAI_TRANSACTION_INACTIVE_MS, PAR_OU, creerAccesBase,
   MARQUE_N8N_FERMEE, RPC_PERMISES_N8N, TABLES_ECRITES_PAR_N8N, COLONNES_FACTURE_FERMEES_N8N, RPC_INTERDITES_N8N, LECTURES_ASSISTANT,
+  ROLES, UTILISATEUR_ROBOT_COURRIER, DOSSIERS, DOSSIERS_SANS_DEPOT_HTTP, TYPES_FICHIER, TYPES_PAR_DOSSIER, typeRangeable, rangerFichierCourrier,
 } from '../functions/src/base/porte-base.js';
 import { creerOuvreurCloudSql, ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
@@ -258,7 +259,7 @@ describe('2 transaction', () => {
     assert.equal(base.journal[2].valeurs[4], 'n8n', 'par où = n8n');
   });
   test('2.2b par où : écran, n8n, assistant ; jamais lu dans la requête (en-tête ou paramètre)', async () => {
-    assert.deepEqual({ ...PAR_OU }, { navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt' }); // Devis 0.2.0, PR 4 : deux voies d'assistant nommées
+    assert.deepEqual({ ...PAR_OU }, { navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier' }); // Devis 0.2.0, PR 4 : deux voies d'assistant nommées ; Courrier PR 1 : la voie du robot (sans entrée HTTP)
     assert.ok(Object.isFrozen(PAR_OU));
     const base = fausseBase();
     await appeler(porte({ base }), 'GET', '/rest/v1/chantiers?select=id&par_ou=eq.assistant', { entetes: { ...NAV, 'x-par-ou': 'n8n' } });
@@ -689,5 +690,150 @@ describe('A1 voie de n8n : deux voies ouvertes sans la marque, listes fermées a
     assert.deepEqual([...TABLES_ECRITES_PAR_N8N], ['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
     assert.ok(COLONNES_FACTURE_FERMEES_N8N.includes('statut') && COLONNES_FACTURE_FERMEES_N8N.includes('decide_par') && COLONNES_FACTURE_FERMEES_N8N.includes('etablissement_id'));
     assert.equal(MARQUE_N8N_FERMEE, 'porte_n8n_fermee');
+  });
+});
+
+// Module Courrier V1, PR 1 (spec Courrier v12.3, §2.4, §4 ; migration 054) : la voie du robot « courrier », le dossier `courrier`, les types par dossier
+// et le téléchargement. Chaque nom de test commence par le numéro du critère de la PR 1.
+describe('Courrier PR 1 : voie du robot, dossier courrier, téléchargement', () => {
+  const T = 1_800_000_000;
+  const PDF = Buffer.from('%PDF-1.7 essai');
+  const EML = Buffer.from('From: compta@exemple.test\r\nSubject: Facture (inventé)\r\n\r\nBonjour');
+  const XML = Buffer.from('<?xml version="1.0"?><facture/>');
+  const lien = async (p, chemin) => appeler(p, 'GET', `/storage/v1/object/sign/${chemin}?token=${jetonLien(CONFIG.cle_liens, chemin, T + 300)}`);
+
+  test('1.1 la voie robot_courrier : rôle robot_courrier, par où robot:courrier, posés par creerAccesBase (jamais lus dans une requête)', async () => {
+    assert.equal(ROLES.robot_courrier, 'robot_courrier');
+    assert.equal(PAR_OU.robot_courrier, 'robot:courrier');
+    assert.equal(UTILISATEUR_ROBOT_COURRIER, 'robot:courrier');
+    assert.ok(Object.isFrozen(ROLES));
+    const base = fausseBase(() => ({ rows: [{ x: 1 }] }));
+    const acces = creerAccesBase({ ouvrirConnexion: base.ouvrir });
+    await acces.dansTransaction(CONFIG, { voie: 'robot_courrier', utilisateur: UTILISATEUR_ROBOT_COURRIER }, false, async (cx) => cx.interroger('select 1'));
+    assert.equal(base.sqls()[1], 'set local role robot_courrier');
+    const pose = base.journal.find((j) => j.sql.startsWith("select set_config('app.espace_id'"));
+    assert.deepEqual(pose.valeurs.slice(0, 2), [ESPACE, 'robot:courrier']);
+    assert.equal(pose.valeurs[4], 'robot:courrier');
+    assert.equal(base.sqls().at(-1), 'commit');
+  });
+
+  test('1.5 les voies d\'avant ne changent pas (rôles, dossier factures premier, types de factures)', () => {
+    assert.deepEqual({ ...ROLES }, { navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier' });
+    assert.equal(DOSSIERS[0], 'factures'); // l'assistant lit DOSSIERS[0]
+    assert.equal(TYPES_PAR_DOSSIER.factures, TYPES_FICHIER);
+    assert.equal(String(TYPES_FICHIER), String(/^(application\/pdf|application\/octet-stream|image\/(png|jpeg|webp|gif|tiff|heic))$/));
+  });
+
+  test('1.6 la voie robot_courrier n\'a AUCUNE entrée HTTP : aucun en-tête ne la donne, la porte ne connaît que n8n et le navigateur', async () => {
+    const src = readFileSync(new URL('../functions/src/base/porte-base.js', import.meta.url), 'utf8');
+    const identifier = src.slice(src.indexOf('async function identifier('), src.indexOf('/** Ce que chaque voie a le droit de faire'));
+    assert.ok(identifier.length > 100);
+    assert.deepEqual([...identifier.matchAll(/voie: '([a-z0-9_]+)'/g)].map((m) => m[1]).sort(), ['n8n', 'navigateur']);
+    assert.doesNotMatch(identifier, /robot_courrier/);
+    // Le point d'entrée des fonctions ne branche aucune route ni fonction pour le robot (il arrive en PR 5, en fonction planifiée sans HTTP).
+    assert.doesNotMatch(readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8'), /robot_courrier|robotCourrier/);
+  });
+
+  test('1.6 dépôt HTTP dans le dossier courrier : refusé à TOUTES les voies (n8n, écran), rien n\'est écrit', async () => {
+    const p = porte({ maintenant: () => T * 1000 });
+    for (const [type, contenu] of [['message/rfc822', EML], ['application/pdf', PDF], ['application/xml', XML]]) {
+      assert.equal((await appeler(p, 'POST', '/storage/v1/object/courrier/1/a.eml', { entetes: { ...N8N, 'Content-Type': type, 'x-upsert': 'true' }, brut: contenu })).statut, 403, `n8n ${type}`);
+      assert.equal((await appeler(p, 'POST', '/storage/v1/object/courrier/1/a.eml', { entetes: { ...NAV, 'Content-Type': type }, brut: contenu })).statut, 403, `écran ${type}`);
+    }
+    assert.equal((await appeler(p, 'POST', '/storage/v1/object/courrier/1/a.eml', { entetes: { 'Content-Type': 'message/rfc822' }, brut: EML })).statut, 401, 'sans identité');
+    assert.equal(p.fichiers.size, 0);
+  });
+
+  test('1.4 le robot range un .eml dans courrier par la bibliothèque (jamais par la route), sans jamais écraser un fichier existant', async () => {
+    const ecrits = new Map();
+    const stockage = {
+      async ecrire(bucket, nom, contenu, { contentType, remplacer }) {
+        if (!remplacer && ecrits.has(nom)) { const { ErreurPorte } = await import('../functions/src/base/porte-requetes.js'); throw new ErreurPorte(409, 'Duplicate', 'Le fichier existe déjà.'); }
+        ecrits.set(nom, { bucket, contenu, contentType, remplacer });
+      },
+    };
+    const r = await rangerFichierCourrier({ stockage, bucket: 'reserve-essai' }, '1/abc123.eml', EML, 'message/rfc822');
+    assert.deepEqual(r, { cle: 'courrier/1/abc123.eml', type: 'message/rfc822', existait: false });
+    assert.equal(ecrits.get('courrier/1/abc123.eml').remplacer, false);
+    const r2 = await rangerFichierCourrier({ stockage, bucket: 'reserve-essai' }, '1/abc123.eml', Buffer.from('autre contenu'), 'message/rfc822');
+    assert.equal(r2.existait, true);
+    assert.deepEqual(ecrits.get('courrier/1/abc123.eml').contenu, EML, 'le fichier en place est gardé');
+    // XML et images aussi ; un chemin qui sort du dossier ou porte un nom de fichier exotique est refusé.
+    assert.equal((await rangerFichierCourrier({ stockage, bucket: 'b' }, '1/abc/2', XML, 'text/xml')).type, 'text/xml');
+    for (const mauvais of ['../x', '1/../x', '', '1//x', '1/a b.pdf', '1/.cache', 'a/b/c/d/e/f/g']) {
+      await assert.rejects(rangerFichierCourrier({ stockage, bucket: 'b' }, mauvais, PDF, 'application/pdf'), (e) => e.code === 'chemin_refuse', mauvais);
+    }
+    await assert.rejects(rangerFichierCourrier({ stockage, bucket: 'b' }, '1/v', Buffer.alloc(0), 'application/pdf'), (e) => e.code === 'fichier_vide');
+    await assert.rejects(rangerFichierCourrier({ stockage, bucket: 'b' }, '1/g', Buffer.alloc(20 * 1024 * 1024 + 1, 1), 'message/rfc822'), (e) => e.code === 'fichier_trop_gros');
+  });
+
+  test('1.4 dans factures, les types restent exactement ceux d\'avant : le XML et le .eml y restent refusés par la route', async () => {
+    const p = porte({ maintenant: () => T * 1000 });
+    assert.equal((await appeler(p, 'POST', '/storage/v1/object/factures/a.xml', { entetes: { ...N8N, 'Content-Type': 'application/xml' }, brut: XML })).statut, 415);
+    assert.equal((await appeler(p, 'POST', '/storage/v1/object/factures/a.eml', { entetes: { ...N8N, 'Content-Type': 'message/rfc822' }, brut: EML })).statut, 415);
+    // Comme avant : n8n dépose un PDF annoncé en octet-stream sans contrôle du contenu (règle de factures inchangée).
+    assert.equal((await appeler(p, 'POST', '/storage/v1/object/factures/b.pdf', { entetes: { ...N8N, 'Content-Type': 'application/octet-stream' }, brut: Buffer.from('x') })).statut, 200);
+  });
+
+  test('1.10 types par dossier : le XML est permis dans courrier, refusé dans factures ; octet-stream sans « %PDF- » refusé dans courrier', async () => {
+    assert.equal(typeRangeable('courrier', 'application/xml', XML), 'application/xml');
+    assert.equal(typeRangeable('courrier', 'text/xml; charset=utf-8', XML), 'text/xml');
+    assert.equal(typeRangeable('factures', 'application/xml', XML), null);
+    assert.equal(typeRangeable('courrier', 'application/octet-stream', PDF), 'application/pdf', 'scanner : rangé comme PDF');
+    assert.equal(typeRangeable('courrier', 'application/octet-stream', Buffer.from('MZ binaire')), null);
+    assert.equal(typeRangeable('courrier', 'application/pdf', Buffer.from('<html>pas un pdf')), null, 'nommé PDF, pas un PDF');
+    assert.equal(typeRangeable('courrier', 'message/rfc822', EML), 'message/rfc822');
+    assert.equal(typeRangeable('inconnu', 'application/pdf', PDF), null);
+    await assert.rejects(rangerFichierCourrier({ stockage: { ecrire: async () => assert.fail('rien ne doit être écrit') }, bucket: 'b' }, '1/x', Buffer.from('MZ'), 'application/octet-stream'), (e) => e.statut === 415);
+  });
+
+  test('1.11 SVG et HTML ne sont ni gardés (courrier ni factures) ni servis en ligne', async () => {
+    for (const d of ['courrier', 'factures']) {
+      assert.equal(typeRangeable(d, 'image/svg+xml', Buffer.from('<svg/>')), null, `svg ${d}`);
+      assert.equal(typeRangeable(d, 'text/html', Buffer.from('<script>')), null, `html ${d}`);
+    }
+    const stockage = { ecrire: async () => {}, lire: async (b, nom) => ({ contenu: Buffer.from('<svg/>'), contentType: nom.endsWith('.svg') ? 'image/svg+xml' : 'text/html' }) };
+    const p = porte({ maintenant: () => T * 1000, stockage });
+    for (const chemin of ['courrier/1/x.svg', 'courrier/1/x.html', 'factures/x.svg', 'factures/x.html']) {
+      const r = await lien(p, chemin);
+      assert.equal(r.statut, 200, chemin);
+      assert.equal(r.entetes['Content-Type'], 'application/octet-stream', chemin);
+      assert.equal(r.entetes['Content-Disposition'], 'attachment', chemin);
+    }
+  });
+
+  test('1.3 et 1.11 un XML et un .eml sont servis en téléchargement (octet-stream, attachment) ; un PDF et une image restent en ligne', async () => {
+    const fichiers = {
+      'courrier/1/e.eml': { contenu: EML, contentType: 'message/rfc822' },
+      'courrier/1/f/1': { contenu: XML, contentType: 'application/xml' },
+      'courrier/1/f/2': { contenu: XML, contentType: 'text/xml' },
+      'courrier/1/f/3': { contenu: PDF, contentType: 'application/pdf' },
+      'courrier/1/f/4': { contenu: Buffer.from('png'), contentType: 'image/png' },
+      'factures/a.pdf': { contenu: PDF, contentType: 'application/pdf' },
+      'factures/b.jpg': { contenu: Buffer.from('jpg'), contentType: 'image/jpeg' },
+      'factures/c.bin': { contenu: PDF, contentType: 'application/octet-stream' },
+    };
+    const p = porte({ maintenant: () => T * 1000, stockage: { ecrire: async () => {}, lire: async (b, nom) => fichiers[nom] ?? null } });
+    const attendu = {
+      'courrier/1/e.eml': ['application/octet-stream', 'attachment'], 'courrier/1/f/1': ['application/octet-stream', 'attachment'],
+      'courrier/1/f/2': ['application/octet-stream', 'attachment'], 'courrier/1/f/3': ['application/pdf', 'inline'], 'courrier/1/f/4': ['image/png', 'inline'],
+      'factures/a.pdf': ['application/pdf', 'inline'], 'factures/b.jpg': ['image/jpeg', 'inline'], 'factures/c.bin': ['application/octet-stream', 'attachment'],
+    };
+    for (const [chemin, [type, disposition]] of Object.entries(attendu)) {
+      const r = await lien(p, chemin);
+      assert.equal(r.statut, 200, chemin);
+      assert.equal(r.entetes['Content-Type'], type, chemin);
+      assert.equal(r.entetes['Content-Disposition'], disposition, chemin);
+      assert.equal(r.entetes['X-Content-Type-Options'], 'nosniff', chemin);
+      assert.deepEqual(r.corps, fichiers[chemin].contenu, chemin);
+    }
+  });
+
+  test('1.6 le navigateur obtient un lien signé vers un fichier de courrier (lecture avec les droits de l\'espace), n8n jamais', async () => {
+    const r = await appeler(porte({ maintenant: () => T * 1000 }), 'POST', '/storage/v1/object/sign/courrier/1/f/3', { entetes: NAV, corps: {} });
+    assert.equal(r.statut, 200);
+    assert.match(r.json().signedURL, /^\/storage\/v1\/object\/sign\/courrier\/1\/f\/3\?token=/);
+    assert.equal((await appeler(porte(), 'POST', '/storage/v1/object/sign/courrier/1/f/3', { entetes: N8N, corps: {} })).statut, 403);
+    assert.deepEqual([...DOSSIERS_SANS_DEPOT_HTTP], ['courrier']);
   });
 });

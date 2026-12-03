@@ -45,8 +45,14 @@ export const DELAI_TRANSACTION_INACTIVE_MS = 60_000;
  * `assistant` (26/11/2026) : le serveur MCP d'une maison ouvre la base DANS SON PROPRE PROCESSUS (base/assistant-achats.js, par creerAccesBase), avec le rôle du navigateur
  * (lecture, plus la fonction demander_ticket_n8n) : aucune nouvelle entrée publique. L'utilisateur est l'e-mail VÉRIFIÉ de la connexion Google de l'assistant.
  */
-export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte' });
+export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier' });
 export const UTILISATEUR_N8N = 'n8n';
+/**
+ * Voie `robot_courrier` (module Courrier V1, PR 1, migration 054) : le robot qui lit les boîtes de l'assistant (PR 5) ouvre la base DANS SON PROCESSUS
+ * (creerAccesBase, comme le serveur MCP), avec le rôle Postgres `robot_courrier` et la personne « robot:courrier » (un acteur sans personne). AUCUNE entrée HTTP :
+ * `identifier` ne rend jamais cette voie (seulement « n8n » et « navigateur »). Il range ses fichiers par `rangerFichierCourrier`, jamais par la route `deposer`.
+ */
+export const UTILISATEUR_ROBOT_COURRIER = 'robot:courrier';
 /**
  * « Par où » de chaque voie (règle 4 de outils/base/REGLES.md, 27/11/2026) : posé dans app.par_ou, la base le recopie dans la colonne par_ou de
  * chaque ligne écrite (migration 012). Valeur écrite ici d'après la voie reconnue, jamais lue dans la requête. n8n : ni workflow ni n° d'exécution (ils viendraient de la requête).
@@ -54,7 +60,7 @@ export const UTILISATEUR_N8N = 'n8n';
  * oauth/magasin.js, d'après l'adresse de retour validée à l'autorisation), choisi côté serveur par la présentation MCP, jamais lu dans une requête HTTP ;
  * `assistant` sans nom quand il n'est pas reconnu (et pour les Achats de l'assistant, inchangés).
  */
-export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt' });
+export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier' });
 /** Les seules fonctions de la base que le navigateur peut appeler (relevé des écrans Achats, plan du 26/11/2026). */
 export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favori_os', 'demander_ticket_n8n']);
 /**
@@ -185,9 +191,62 @@ export function verifierEcritureN8nFermee(catalogue, nomTable, methode, corps) {
     }
   }
 }
-/** Dossiers de stockage connus (un seul : les PDF des factures). */
-export const DOSSIERS = Object.freeze(['factures']);
+/** Dossiers de stockage connus : les PDF des factures, et (Courrier, PR 1) les e-mails bruts et pièces jointes déposés par le robot. `factures` reste le premier. */
+export const DOSSIERS = Object.freeze(['factures', 'courrier']);
+/** Dossiers où la route HTTP `deposer` ne range JAMAIS rien, quelle que soit la voie (écran, n8n, assistant) : seul le robot y range, par rangerFichierCourrier. */
+export const DOSSIERS_SANS_DEPOT_HTTP = Object.freeze(['courrier']);
+/** Types permis dans `factures` (inchangés : ni XML, ni SVG, ni HTML). */
 export const TYPES_FICHIER = /^(application\/pdf|application\/octet-stream|image\/(png|jpeg|webp|gif|tiff|heic))$/;
+/**
+ * Types permis PAR DOSSIER (Courrier PR 1, spec §2.4 « Types de pièces gardés ») : `courrier` = PDF, images, XML et l'e-mail brut (message/rfc822) ;
+ * `application/octet-stream` n'y est gardé que si les premiers octets sont « %PDF- » (il est alors rangé comme application/pdf) ; un « application/pdf » qui ne
+ * commence pas ainsi est refusé. Jamais SVG ni HTML.
+ */
+export const TYPES_PAR_DOSSIER = Object.freeze({
+  factures: TYPES_FICHIER,
+  courrier: /^(application\/pdf|application\/octet-stream|image\/(png|jpeg|webp|gif|tiff|heic)|application\/xml|text\/xml|message\/rfc822)$/,
+});
+/** Seuls types servis EN LIGNE par un lien temporaire : PDF et images. Tout le reste part en téléchargement, en application/octet-stream (spec §4, 3 et 3 ter). */
+export const TYPES_EN_LIGNE = /^(application\/pdf|image\/(png|jpeg|webp|gif|tiff|heic))$/;
+
+const commencePdf = (contenu) => Buffer.isBuffer(contenu) && contenu.length >= 5 && contenu.subarray(0, 5).toString('latin1') === '%PDF-';
+
+/** Le type sous lequel un fichier se range dans `dossier`, ou null s'il est refusé. `factures` : exactement la règle d'avant (type annoncé dans la liste). */
+export function typeRangeable(dossier, type, contenu) {
+  const motif = TYPES_PAR_DOSSIER[dossier];
+  const t = String(type ?? '').split(';')[0].trim().toLowerCase();
+  if (!motif || !motif.test(t)) return null;
+  if (dossier !== 'courrier') return t;
+  if (t === 'application/octet-stream') return commencePdf(contenu) ? 'application/pdf' : null;
+  if (t === 'application/pdf') return commencePdf(contenu) ? t : null;
+  return t;
+}
+
+const SEGMENT_COURRIER = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$/;
+
+/**
+ * Le robot « courrier » range un fichier dans le dossier `courrier` (appel de bibliothèque, DANS SON PROCESSUS : jamais par la route HTTP `deposer`).
+ * `chemin` : relatif au dossier, segments sûrs seulement (ex. « 1/<empreinte>.eml », « 1/<empreinte>/2 ») ; jamais le nom du fichier reçu (spec §2.4).
+ * N'ÉCRASE JAMAIS : si le chemin existe déjà, le fichier en place est gardé (`existait: true`). Lève ErreurPorte (400 chemin, 400 vide, 413 trop gros, 415 type).
+ */
+export async function rangerFichierCourrier({ stockage, bucket }, chemin, contenu, type) {
+  const segments = String(chemin ?? '').split('/');
+  if (!segments.length || segments.length > 6 || !segments.every((x) => SEGMENT_COURRIER.test(x) && x !== '.' && x !== '..')) {
+    throw new ErreurPorte(400, 'chemin_refuse', 'Chemin du fichier refusé.');
+  }
+  if (!Buffer.isBuffer(contenu) || contenu.length === 0) throw new ErreurPorte(400, 'fichier_vide', 'Fichier vide.');
+  if (contenu.length > TAILLE_FICHIER_MAX) throw new ErreurPorte(413, 'fichier_trop_gros', 'Fichier trop gros.');
+  const rangeComme = typeRangeable('courrier', type, contenu);
+  if (!rangeComme) throw new ErreurPorte(415, 'type_refuse', 'Type de fichier non enregistré.');
+  const cle = `courrier/${segments.join('/')}`;
+  try {
+    await stockage.ecrire(bucket, cle, contenu, { contentType: rangeComme, remplacer: false });
+  } catch (e) {
+    if (e instanceof ErreurPorte && e.statut === 409) return { cle, type: rangeComme, existait: true };
+    throw e;
+  }
+  return { cle, type: rangeComme, existait: false };
+}
 export const ENTETES_CORS = 'apikey, authorization, content-type, prefer, accept, range';
 export const ENTETES_EXPOSES = 'Content-Range, Content-Length, Accept-Ranges';
 
@@ -454,6 +513,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
       if (!nav) throw new ErreurPorte(403, 'lien_refuse', 'Les liens temporaires sont réservés aux écrans.');
     } else if (route.type === 'deposer') {
       if (methode !== 'POST') throw new ErreurPorte(405, 'methode_refusee', 'Méthode refusée.');
+      if (DOSSIERS_SANS_DEPOT_HTTP.includes(route.dossier)) throw new ErreurPorte(403, 'ecriture_refusee', 'Dépôt de fichier refusé.'); // toutes les voies
       if (nav) throw new ErreurPorte(403, 'ecriture_refusee', 'Dépôt de fichier refusé.');
     } else if (route.type === 'action') {
       // Navigateur ET n8n : les mêmes actions (une porte par action) ; seulement POST, seulement un nom de la liste fermée du service.
@@ -578,9 +638,12 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
     if (!jetonLienValide(config.cle_liens, `${route.dossier}/${chemin}`, jeton, Math.floor(maintenant() / 1000))) throw new ErreurPorte(400, 'lien_invalide', 'Lien expiré ou invalide.');
     const fichier = await stockage.lire(config.bucket, `${route.dossier}/${chemin}`);
     if (!fichier) throw new ErreurPorte(404, 'introuvable', 'Fichier introuvable.');
-    const type = typeof fichier.contentType === 'string' && TYPES_FICHIER.test(fichier.contentType) ? fichier.contentType : 'application/octet-stream';
+    // PDF et images : en ligne, avec leur type. Tout le reste (XML, e-mail brut, type inconnu) : en téléchargement, toujours en application/octet-stream
+    // (jamais le type annoncé par l'expéditeur) ; Courrier PR 1, spec §4 (3 et 3 ter).
+    const brut = typeof fichier.contentType === 'string' ? fichier.contentType.split(';')[0].trim().toLowerCase() : '';
+    const enLigne = TYPES_EN_LIGNE.test(brut);
     res.status(200);
-    res.set({ 'Content-Type': type, 'Content-Disposition': 'inline', 'Cache-Control': 'private, max-age=60', 'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'none' });
+    res.set({ 'Content-Type': enLigne ? brut : 'application/octet-stream', 'Content-Disposition': enLigne ? 'inline' : 'attachment', 'Cache-Control': 'private, max-age=60', 'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'none' });
     res.send(fichier.contenu);
   }
 
@@ -591,7 +654,8 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
     if (!contenu || contenu.length === 0) throw new ErreurPorte(400, 'fichier_vide', 'Fichier vide.');
     if (contenu.length > TAILLE_FICHIER_MAX) throw new ErreurPorte(413, 'fichier_trop_gros', 'Fichier trop gros.');
     const brut = String(entete(req, 'content-type') ?? 'application/octet-stream').split(';')[0].trim().toLowerCase();
-    if (!TYPES_FICHIER.test(brut)) throw new ErreurPorte(415, 'type_refuse', 'Type de fichier refusé.');
+    if (DOSSIERS_SANS_DEPOT_HTTP.includes(route.dossier)) throw new ErreurPorte(403, 'ecriture_refusee', 'Dépôt de fichier refusé.'); // 2e barrière
+    if (!typeRangeable(route.dossier, brut, contenu)) throw new ErreurPorte(415, 'type_refuse', 'Type de fichier refusé.');
     const remplacer = String(entete(req, 'x-upsert') ?? '').toLowerCase() === 'true';
     await stockage.ecrire(config.bucket, `${route.dossier}/${chemin}`, contenu, { contentType: brut, remplacer });
     return envoyerJson(res, 200, { Key: `${route.dossier}/${chemin}` });
