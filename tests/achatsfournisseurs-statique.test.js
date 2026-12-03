@@ -247,7 +247,7 @@ test('B9-1 page d’une facture : chaque champ lu et chaque case des lignes pass
   assert.equal(BULLES_FACTURE.delai, 'Aucune facture validée ce mois : pas de délai à calculer.'); // « ce mois », comme la tuile
   for (const b of Object.values(BULLES_FACTURE)) assert.match(b, /^[A-ZÉ].+\.$/);
 });
-test('B9-2 liste et Kanban des Factures : « N° », « Date », « Montant TTC » sans valeur = « – ⓘ » ; « Décidée le/par » d’une facture pas encore décidée est sans objet : « — » comme avant ; tuile du délai ; fenêtre du courriel', () => {
+test('B9-2 liste et Kanban des Factures : « N° », « Date », « Montant TTC » sans valeur = « – ⓘ » ; « Décidée le/par » d’une facture pas encore décidée est sans objet : « — » comme avant ; tuile du délai ; plus de fenêtre du courriel (PR A)', () => {
   const ecran = code('js/modules/achatsfactures/ecran.js');
   assert.match(ecran, /ouManque\(dateFr\(f\.date_facture\), BULLES_FACTURE\.nonLu, 'Date'\)/);
   assert.match(ecran, /f\.numero \?\? ouManque\('—', BULLES_FACTURE\.nonLu, 'N°'\)/);
@@ -256,7 +256,8 @@ test('B9-2 liste et Kanban des Factures : « N° », « Date », « Montant TTC 
   assert.match(ecran, /h\('span', \{ class: 'aide' \}, ` par \$\{f\.decide_par\}`\) : null\] : '—'\)/);
   assert.doesNotMatch(ecran, /sansDecision/);
   assert.match(code('js/modules/achatsfactures/appli.js'), /ouManque\(delaiLisible\(c\.delaiMoyenJours\), BULLES_FACTURE\.delai, 'Délai moyen de validation'\)/);
-  assert.match(code('js/modules/achatsfactures/fenetres.js'), /ouManque\(valeur, BULLES_FACTURE\.courriel, libelle\)/);
+  // PR A (D35-D38) : la fenêtre du courriel n'existe plus ; sa bulle non plus.
+  assert.doesNotMatch(code('js/modules/achatsfactures/fenetres.js'), /BULLES_FACTURE\.courriel|fenetreCourriel/);
 });
 test('B9-3 volet de l’application Factures : une ligne de liste (un bouton) écrit sa raison en toutes lettres, jamais un tiret seul ; les fiches portent leur bulle sur les lignes non modifiables', () => {
   const c = code('js/modules/achatsfactures/volet.js');

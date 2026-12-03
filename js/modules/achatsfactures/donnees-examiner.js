@@ -2,7 +2,6 @@
 // les ÉCRITURES qui comptent (valider, refuser, créer une agence, archiver, rouvrir, relier, ajouter une facture) seulement par la couche des actions (js/os/actions-metier.js : porte de la base,
 // une porte par action depuis la PR A1 du 29/11/2026, ou webhook avec un ticket neuf pour une base Supabase ; la base garde les règles : rien n'est recopié ici). Le lien du PDF vient du client (`lienPdf` : adresse signée, jamais écrite en dur). Aucun appel réseau n'est écrit ici.
 // Écart avec l'appli d'origine : elle lisait avec des jointures (`chantiers(nom)`, `fournisseurs(...)` dans les agences) ; le client ne lit qu'une table à la fois : les jointures sont refaites ici (même résultat).
-import { COLONNES_COURRIEL } from './courriel.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from './pastilles.js';
 import { colonnesIbans, lireIbansFaux, TABLE_IBANS, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
@@ -13,14 +12,13 @@ import { lireDepassementsFacture, lireDiscussionsArticles, lireDiscussionsFactur
 import { lireLettresFournisseurs } from '../achatscommun/negociation-fournisseur-donnees.js';
 
 export const COLONNES_FACTURE_EXAMINER = ['id', 'chantier_id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par',
-  'fichier_path', 'email_expediteur', 'created_at', 'extraction', 'extraction_erreur', 'alertes_a_la_decision', 'acceptee_malgre_alerte', 'motif_acceptation', 'fournisseur_siren', 'numero_normalise',
-  'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht', 'archivee_le', 'archivee_par', 'courriel_id', 'email_message_id'];
-export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'montant_ttc', 'date_facture', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'email_expediteur', 'etablissement_id', 'date_decision'];
+  'fichier_path', 'created_at', 'extraction', 'extraction_erreur', 'alertes_a_la_decision', 'acceptee_malgre_alerte', 'motif_acceptation', 'fournisseur_siren', 'numero_normalise',
+  'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht', 'archivee_le', 'archivee_par'];
+export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'montant_ttc', 'date_facture', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'etablissement_id', 'date_decision'];
 export const COLONNES_CHANTIERS_EXAMINER = ['id', 'nom', 'client', 'adresse', 'statut', 'code', 'archive'];
 export const COLONNES_AGENCES_EXAMINER = ['id', 'fournisseur_id', 'siret', 'nom_agence', 'ville', 'actif', 'fusionne_dans'];
 export const TABLE_FOURNISSEURS = 'fournisseurs';
 export const COLONNES_FOURNISSEURS = ['id', 'siren', 'nom', 'statut'];
-export const TABLE_COURRIELS = 'courriels_recus';
 export const TABLE_LIGNES_FACTURE = 'lignes_facture';
 // Négociation des hausses, partie 2 (02/12/2026) : `id` = l'identifiant de la ligne, pour retrouver celles qui dépassent le prix de référence (prix en rouge).
 export const COLONNES_LIGNE = ['id', 'position', 'reference_fournisseur', 'designation', 'quantite', 'unite', 'prix_unitaire_ht', 'remise_pct', 'montant_ht', 'taux_tva'];
@@ -42,15 +40,6 @@ export function creerDonneesExaminer({ client, actions }) {
       try { const ch = await c.lire(TABLE_CHANTIERS, { colonnes: ['id', 'nom'], filtres: [['id', 'eq', f.chantier_id]], tri: ['id'] }); chantiers = ch.lignes[0] ? { nom: ch.lignes[0].nom } : null; } catch { chantiers = null; }
     }
     return { ...f, archivee_le: f.archivee_le ?? null, chantiers };
-  }
-
-  /** Courriel d'où vient la fiche. Ne lève JAMAIS d'erreur : identifiant vide, erreur de lecture ou courriel introuvable donnent null (une erreur ici n'empêche jamais d'ouvrir la fiche). */
-  async function lireCourriel(courrielId) {
-    if (!courrielId) return null;
-    try {
-      const r = await valeur(client).lire(TABLE_COURRIELS, { colonnes: COLONNES_COURRIEL, filtres: [['id', 'eq', courrielId]], tri: ['id'], pagesMax: 1 });
-      return r.lignes[0] ?? null;
-    } catch { return null; }
   }
 
   /** Autres factures du même fournisseur (même SIREN). Renvoie null si la liste est incomplète (limite atteinte) ; lève une erreur si la lecture échoue (l'appelant passe alors null aux contrôles). */
@@ -135,6 +124,6 @@ export function creerDonneesExaminer({ client, actions }) {
   // La note seule (053) : sa propre phrase quand la base ne l'a pas (celle de `geste` parle d'accepter le nouveau prix : fausse ici).
   const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
 
-  return { lireFacture, lireCourriel, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, archiver, desarchiver, rouvrir, relier,
+  return { lireFacture, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, archiver, desarchiver, rouvrir, relier,
     changerChantier, estSupabase, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }

@@ -4,7 +4,6 @@
 import { h, icone, remplir } from '../../os/ui.js';
 import { libelleEtoile } from './favoris.js';
 import { estAvoir } from './logique.js';
-import { presentationScore } from './score.js';
 
 /** Étoile : jaune et pleine quand l'élément est en favori, vide sinon. Un clic appelle `surBascule`. */
 export function boutonEtoile({ favori, libelle, surBascule }) {
@@ -86,16 +85,3 @@ export function pastilleControles(pastille) {
 
 /** Petite étiquette « Avoir » à côté du numéro (rien pour une facture). */
 export const etiquetteAvoir = (facture) => (estAvoir(facture) ? h('span', { class: 'badge etiquette-avoir' }, 'Avoir') : null);
-
-export const ARIA_SCORE = 'Voir le détail des contrôles';
-
-/** Barre du score de confiance (composant pur : reçoit le résultat de `scoreConfiance`). Affichée par l'écran Examiner ; portée ici avec ses tests. `surDetail` : clic sur la barre. */
-export function barreScore(resultat, { alertesSupplementaires = 0, surDetail = () => {} } = {}) {
-  const p = presentationScore(resultat, alertesSupplementaires);
-  return h('button', { type: 'button', class: `score-barre score-${p.couleur}`, 'aria-label': `Score de confiance ${p.valeur.replace(' / ', ' sur ')}. ${p.phrase}. ${ARIA_SCORE}`, onclick: surDetail },
-    h('span', { class: 'etiquette score-etiquette' }, 'Score de confiance'),
-    h('span', { class: 'score-valeur' }, p.valeur),
-    h('span', { class: 'score-phrase' }, p.phrase),
-    h('span', { class: 'score-rail', 'aria-hidden': 'true' }, h('span', { class: 'score-remplissage', style: { width: `${p.pourcentage}%` } })),
-    h('span', { class: 'score-pied' }, h('span', {}, 'Calculé à partir de nos 9 contrôles. Pas une garantie.'), h('span', { class: 'score-lien' }, 'Voir le détail ↓')));
-}

@@ -49,12 +49,6 @@ export const EXPLICATIONS = {
     limite: 'Cas normal possible : une société d’affacturage, qui encaisse les factures de plusieurs entreprises, ou un groupe qui paie sur un compte commun. Un IBAN qui n’est partagé avec personne ne prouve rien.',
     faire: 'Appelle le fournisseur sur un numéro que tu connais déjà et demande-lui pourquoi ce compte est utilisé.',
   },
-  'adresse-envoi': {
-    quoi: 'Compare l’adresse e-mail qui a envoyé la facture à l’outil avec celle des factures déjà acceptées du même fournisseur.',
-    cas: 'Un fournisseur écrit toujours depuis la même adresse, puis une facture arrive d’une adresse qu’on n’a jamais vue.',
-    limite: 'C’est un signal faible : un fournisseur peut changer d’adresse, et une adresse peut être imitée ou piratée. Si un collègue a transféré la facture, c’est son adresse qui est comparée.',
-    faire: 'Si l’adresse est nouvelle, vérifie la facture avec le fournisseur sur un numéro que tu connais déjà.',
-  },
   lignes: {
     quoi: 'Compare la somme des lignes lues sur la facture (désignation, quantité, prix) avec le total hors taxes écrit en bas de la facture. Si les lignes n’ont pas pu être lues, le contrôle reste gris.',
     cas: 'Une ligne oubliée, un prix modifié ou un total retouché : la somme des lignes ne correspond plus au total hors taxes.',
@@ -79,6 +73,5 @@ export const ACTIFS = [
   { id: 'iban', titre: 'IBAN' },
   { id: 'iban-historique', titre: 'IBAN et historique du fournisseur' },
   { id: 'iban-partage', titre: 'IBAN partagé' },
-  { id: 'adresse-envoi', titre: 'Adresse d’envoi' },
   { id: 'lignes', titre: 'Lignes' },
 ];

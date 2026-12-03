@@ -6,10 +6,11 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { expect } from './_expect-achatsfactures.js';
 import {
   PREFIXE_SIRET_EXCEPTION,
-  controleAdresseEnvoi, controleIban, controleIbanHistorique, controleIbanPartage, ibanValide, normaliserIban, synthese, CONTROLES_BIENTOT, controleDestinataire as controleDestinataireBrut,
+  controleIban, controleIbanHistorique, controleIbanPartage, ibanValide, normaliserIban, synthese, CONTROLES_BIENTOT, controleDestinataire as controleDestinataireBrut,
   controleDoublon, numeroNormalise, sirenDe, controleSiret, controleTotaux, controleLignes, controlerFacture as controlerFactureBrut, luhnValide, siretValide, nomsCoherents, alertesAffichees, phraseApresDecision, controlesApresDecision,
   etatIban, ETATS_IBAN, ibanFauxAilleurs, CONFIRMATION_IBAN_FAUX_AILLEURS, CODE_IBAN_PARTAGE,
 } from '../js/modules/achatsfactures/controles.js';
+import * as tousLesControles from '../js/modules/achatsfactures/controles.js';
 
 const IDENT = { nom: 'ENTREPRISE TEST', noms: ['ENTREPRISE TEST', 'Entreprise Test Construction'], siren: '987654324', siret: '98765432400019', adresseMots: ['rue des tests'] };
 const dest = (x) => controleDestinataireBrut(x, IDENT);
@@ -108,12 +109,12 @@ describe('Vérification 3 : destinataire', () => {
 })
 
 describe('controlerFacture', () => {
-  test('renvoie les neuf vérifications actives (IBAN, adresse et lignes grises sans IBAN, historique ni lignes lues)', () => {
-    expect(controler({ extraction: extr(), extraction_erreur: null, lignes_etat: 'non_lues' }, [], [], [], []).map((c) => c.etat)).toEqual(['ok', 'ok', 'ok', 'ok', 'indisponible', 'indisponible', 'indisponible', 'indisponible', 'indisponible'])
+  test('renvoie les huit vérifications actives (IBAN et lignes grises sans IBAN, historique ni lignes lues)', () => {
+    expect(controler({ extraction: extr(), extraction_erreur: null, lignes_etat: 'non_lues' }, [], [], [], []).map((c) => c.etat)).toEqual(['ok', 'ok', 'ok', 'ok', 'indisponible', 'indisponible', 'indisponible', 'indisponible'])
   })
   test('sans extraction : tout gris', () => {
     const r = controler({ extraction: null, extraction_erreur: null, lignes_etat: 'non_lues' }, [], [], [], [])
-    expect(r.map((c) => c.etat)).toEqual(Array(9).fill('indisponible'))
+    expect(r.map((c) => c.etat)).toEqual(Array(8).fill('indisponible'))
     expect(r[0].phrase).toBe('Analyse non disponible pour cette facture.')
   })
   test('PDF trop gros : gris ; les trois lectures donnent la raison', () => {
@@ -159,7 +160,7 @@ describe('Doublons : normalisation', () => {
 describe('titres neutres', () => {
   test('le titre ne dit jamais le résultat ; la phrase le dit', () => {
     const t = controler({ extraction: extr(), extraction_erreur: null, lignes_etat: 'non_lues' }, [], [], [], []).map((c) => c.titre)
-    expect(t).toEqual(['Totaux', 'SIRET du fournisseur', 'Destinataire', 'Doublon', 'IBAN', 'IBAN et historique du fournisseur', 'IBAN partagé', 'Adresse d’envoi', 'Lignes'])
+    expect(t).toEqual(['Totaux', 'SIRET du fournisseur', 'Destinataire', 'Doublon', 'IBAN', 'IBAN et historique du fournisseur', 'IBAN partagé', 'Lignes'])
   })
 })
 
@@ -318,18 +319,14 @@ describe('IBAN partagé', () => {
   })
 })
 
-describe('Adresse d’envoi', () => {
-  const moi = moiIban(IBAN_FR, { email_expediteur: 'Compta@Fournisseur.fr' })
-  test('vert : adresse déjà vue sur une facture acceptée (casse ignorée)', () => expect(controleAdresseEnvoi(moi, [liee({})]).etat).toBe('ok'))
-  test('orange : adresse nouvelle', () => {
-    const c = controleAdresseEnvoi(moi, [liee({ email_expediteur: 'autre@x.fr' })])
-    expect(c.etat).toBe('alerte')
-    expect(c.phrase).toBe('À vérifier : l’e-mail d’envoi est nouveau pour ce fournisseur.')
-  })
-  test('gris : pas d’historique accepté, pas d’adresse, SIREN non lu', () => {
-    expect(controleAdresseEnvoi(moi, []).etat).toBe('indisponible')
-    expect(controleAdresseEnvoi(moi, [liee({ statut: 'a_valider' })]).etat).toBe('indisponible')
-    expect(controleAdresseEnvoi(moiIban(IBAN_FR), [liee({})]).etat).toBe('indisponible')
+describe('Adresse d’envoi : contrôle retiré (PR A d’Achats, D25 = B, A.2 et A.3)', () => {
+  test('A.3 la fonction du contrôle n’existe plus ; une facture n’a plus que 8 contrôles et aucun ne compare l’adresse d’envoi', () => {
+    expect(tousLesControles.controleAdresseEnvoi).toBe(undefined)
+    expect(tousLesControles.estDeposeeALaMain).toBe(undefined)
+    const c = controler({ extraction: extr({ iban: IBAN_FR }), extraction_erreur: null, email_expediteur: 'Compta@Fournisseur.fr' }, [liee({ email_expediteur: 'autre@x.fr' })], [], [], [])
+    expect(c).toHaveLength(8)
+    expect(c.some((x) => x.id === 'adresse-envoi')).toBe(false)
+    expect(alertesAffichees(c).some((a) => /envoi/i.test(a.message))).toBe(false)
   })
 })
 
@@ -377,7 +374,7 @@ describe('Doublon : jamais vert quand la vérification est impossible', () => {
   })
 })
 
-describe('Contrôle « Lignes » (9e contrôle actif)', () => {
+describe('Contrôle « Lignes » (8e et dernier contrôle actif)', () => {
   const lignes = [{ position: 1 }, { position: 2 }]
   test('titre neutre « Lignes »', () => expect(controleLignes({ lignes_etat: 'lues' }, lignes).titre).toBe('Lignes'))
   test('lignes non lues : gris simple, sans motif exigé', () => {
@@ -417,11 +414,11 @@ describe('Contrôle « Lignes » (9e contrôle actif)', () => {
     expect(alertesAffichees([controleLignes({ lignes_etat: 'lues' }, null)]).map((a) => a.niveau)).toEqual(['orange'])
     expect(alertesAffichees([controleLignes({ lignes_etat: 'non_lues' }, [])])).toEqual([])
   })
-  test('est le 9e contrôle de controlerFacture et ne contient jamais « fraude », « arnaque » ni « sûre »', () => {
+  test('est le dernier contrôle de controlerFacture (le 8e) et ne contient jamais « fraude », « arnaque » ni « sûre »', () => {
     const r = controler({ extraction: extr(), extraction_erreur: null, lignes_etat: 'somme_ecart', lignes_somme_ht: 1, montant_ht: 100 }, [], [], lignes, [])
-    expect(r).toHaveLength(9)
-    expect(r[8].id).toBe('lignes')
-    expect(r[8].phrase).not.toMatch(/fraude|arnaque|sûre/i)
+    expect(r).toHaveLength(8)
+    expect(r[7].id).toBe('lignes')
+    expect(r[7].phrase).not.toMatch(/fraude|arnaque|sûre/i)
   })
 })
 

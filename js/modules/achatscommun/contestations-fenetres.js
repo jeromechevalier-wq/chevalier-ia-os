@@ -21,10 +21,10 @@ async function copier(texte) {
 
 /**
  * La fenêtre « Contester la facture FA-1042 ». `alarme` : l'alarme de l'article (alarmesParArticle) ; `lettre` : la lettre du fournisseur (ou rien) ; `agence` : le nom de
- * l'agence de la facture (ou rien) ; `expediteur` : l'adresse d'où vient la facture (ou rien) ; `entreprise` : le nom de l'entreprise lu dans les réglages de l'espace (signature
+ * l'agence de la facture (ou rien) ; `entreprise` : le nom de l'entreprise lu dans les réglages de l'espace (signature
  * du texte, ou rien). `ecrire(corps)` : l'action `contester_prix_ligne`. Rend { ok: true, resultat } après une contestation notée, sinon null.
  */
-export function fenetreContester({ alarme, lettre = '', agence = null, expediteur = null, entreprise = '', ecrire }) {
+export function fenetreContester({ alarme, lettre = '', agence = null, entreprise = '', ecrire }) {
   feuilleCommune();
   const suggere = texteSuggere(alarme, { entreprise });
   return fenetreAction({
@@ -32,7 +32,7 @@ export function fenetreContester({ alarme, lettre = '', agence = null, expediteu
     contenu: () => {
       const zoneTexte = h('textarea', { class: 'champ ct-texte-suggere', rows: 11, readOnly: true, id: 'ct-texte-suggere', dataset: { role: 'texte-suggere' } }, suggere);
       return h('div', { class: 'pile' },
-        h('div', { class: 'ct-champs', dataset: { role: 'contester-champs' } }, champsContester(alarme, { lettre, agence, expediteur }).map((c) => h('div', { class: 'ct-champ', dataset: { champ: c.cle } },
+        h('div', { class: 'ct-champs', dataset: { role: 'contester-champs' } }, champsContester(alarme, { lettre, agence }).map((c) => h('div', { class: 'ct-champ', dataset: { champ: c.cle } },
           h('span', { class: 'etiquette' }, c.libelle),
           h('span', { class: `ct-valeur${c.attention ? ' ct-attention' : ''}` }, c.valeur ?? manque(c.pourquoi, c.libelle))))),
         h('p', { class: 'ct-rien-envoye', role: 'note', dataset: { role: 'rien-envoye' } }, TEXTES_CONTESTATION.rienEnvoye),

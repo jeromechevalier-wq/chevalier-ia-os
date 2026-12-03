@@ -145,8 +145,8 @@ export function creerDonneesFiche({ client, actions, chargerIbansConfirmes, char
 export const TABLE_IBANS_FICHE = 'ibans_confirmes';
 export const COLONNES_IBANS_FICHE = ['id', 'fournisseur_id', 'siren', 'iban', 'facture_id', 'moyen_verification', 'confirme_par', 'confirme_le', 'revoque_le', 'motif_revocation'];
 export const TABLE_FACTURES_FICHE = 'factures';
-/** Ce que la fiche lit des factures : le SIREN, l'IBAN, les dates, le statut, l'e-mail de l'expéditeur, l'agence (les montants et le reste ne servent pas à la fiche). */
-export const COLONNES_FACTURES_FICHE = ['id', 'fournisseur_siren', 'iban_normalise', 'email_expediteur', 'statut', 'date_facture', 'created_at', 'etablissement_id'];
+/** Ce que la fiche lit des factures : le SIREN, l'IBAN, les dates, le statut, l'agence (les montants et le reste ne servent pas à la fiche). */
+export const COLONNES_FACTURES_FICHE = ['id', 'fournisseur_siren', 'iban_normalise', 'statut', 'date_facture', 'created_at', 'etablissement_id'];
 /** Comme l'écran Factures : au-delà, la liste est dite incomplète (la fiche dit « — » au lieu d'un nombre faux). */
 export const MAXIMUM_FACTURES_FICHE = 10000;
 

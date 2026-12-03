@@ -1,8 +1,6 @@
-// Message de l'expéditeur et courriel complet (PR 8b, portée de l'appli BTP : lib/courriel*.ts). Fonctions pures : aucune lecture ici (la lecture est dans donnees-examiner.js).
+// Mise en forme d'un message d'e-mail (PR 8b, portée de l'appli BTP : lib/courriel*.ts). Fonctions pures : aucune lecture ici. PR A d'Achats (03/12/2026, D38) : l'écran d'une facture n'affiche plus aucun e-mail ;
+// `preparerMessage` est GARDÉ (partagé avec l'écran de tri de Courrier, spec I19), comme les petites fonctions de pièces jointes.
 // TOUT EST DU TEXTE : rien n'est jamais injecté comme du HTML (l'écran pose le texte comme texte, les retours à la ligne viennent du CSS).
-
-/** Colonnes lisibles du courriel (la base n'en donne pas d'autres ici). */
-export const COLONNES_COURRIEL = ['id', 'recu_le', 'date_courriel', 'expediteur', 'sujet', 'corps_texte', 'pieces_jointes', 'boite', 'destinataire', 'resultat'];
 
 /** Au-delà, le texte est coupé à l'affichage (la base en garde 20 000 au plus). */
 export const LONGUEUR_MAX_MESSAGE = 20000;
@@ -16,9 +14,6 @@ export function preparerMessage(texte) {
   if (t.length > LONGUEUR_MAX_MESSAGE) t = `${t.slice(0, LONGUEUR_MAX_MESSAGE).trimEnd()}…`;
   return t;
 }
-
-/** Un courriel est affichable seulement s'il a un texte non vide. */
-export const courrielAffichable = (c) => !!c && preparerMessage(c.corps_texte) !== null;
 
 /** Taille lisible : « 850 o », « 12,4 Ko », « 1,2 Mo ». Vide si inconnue ou invalide. */
 export function tailleLisible(octets) {
@@ -66,5 +61,5 @@ export function lirePiecesJointes(valeur) {
   return sortie;
 }
 
-/** Texte d'un champ court (expéditeur, objet, boîte…) : « — » s'il est vide. */
+/** Texte d'un champ court (objet, boîte…) : « — » s'il est vide. */
 export const champOuTiret = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '—');
