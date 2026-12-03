@@ -345,10 +345,10 @@ test('B1-15 sauvegarde : le fichier des résultats (tout l\'historique) garde se
 test('C2 sauvegarde des décisions : les colonnes nouvelles sont à la fin (facture d\'origine, prix de référence gardé, écart, contact) ; sans v_discussions elles restent vides, le fichier sort quand même', () => {
   const dec = { id: 'd1', decision: 'a_negocier', fournisseur: 'Marchand', designation: 'Ciment', prix_decision: 100, decide_le: '2026-12-01T09:00:00Z', decide_par: 'gestion@exemple.fr' };
   const sans = fichierDecisionsHausses([dec]);
-  assert.deepEqual(sans.entetes.slice(-8), ['Facture d’origine', 'Date de la facture', 'Prix de référence gardé', 'Prix facturé sur la facture d’origine', 'Quantité', 'Écart demandé', 'Contacté le', 'Contacté par']);
-  assert.equal(sans.lignes[0].length, sans.entetes.length); assert.deepEqual(sans.lignes[0].slice(-8), ['', '', null, null, null, null, '', '']);
+  assert.deepEqual(sans.entetes.slice(-11), ['Facture d’origine', 'Date de la facture', 'Prix de référence gardé', 'Prix facturé sur la facture d’origine', 'Quantité', 'Écart demandé', 'Contacté le', 'Contacté par', 'Note de suivi', 'Note de suivi écrite le', 'Note de suivi écrite par']); // 053 : trois colonnes à la fin
+  assert.equal(sans.lignes[0].length, sans.entetes.length); assert.deepEqual(sans.lignes[0].slice(-11), ['', '', null, null, null, null, '', '', '', '', '']);
   const avec = fichierDecisionsHausses([{ ...dec, discussion: enDiscussion({ decision_id: 'd1', facture_origine_id: 'f1', facture_origine_numero: 'FA-1042', facture_origine_date: '2026-12-01', prix_reference_garde: 95, prix_facture_origine: 100, quantite_origine: 10, ecart_demande: 50, contacte_le: '2026-12-05T08:00:00Z', contacte_par: 'gestion@exemple.fr' }) }]);
-  assert.equal(avec.lignes[0].at(-8), 'FA-1042'); assert.equal(avec.lignes[0].at(-6), 95); assert.equal(avec.lignes[0].at(-3), 50);
+  assert.equal(avec.lignes[0].at(-11), 'FA-1042'); assert.equal(avec.lignes[0].at(-9), 95); assert.equal(avec.lignes[0].at(-6), 50);
   assert.ok(!JSON.stringify(avec.lignes).includes('@'), 'aucune adresse e-mail dans le fichier');
 });
 
@@ -391,6 +391,6 @@ test('R6 un mot = un sens dans l\'export : « Dernier prix facturé » (comme «
 });
 test('R14 la sauvegarde des décisions écrit le numéro de facture comme l\'export de la table (numeroFacture)', () => {
   const dec = { id: 'd1', decision: 'a_negocier', fournisseur: 'M', designation: 'C', prix_decision: 100, decide_le: '2026-12-01T09:00:00Z', discussion: enDiscussion({ decision_id: 'd1', facture_origine_id: 'f1', facture_origine_numero: 'FA-1042' }) };
-  assert.equal(fichierDecisionsHausses([dec]).lignes[0].at(-8), 'FA-1042');
-  assert.equal(fichierDecisionsHausses([{ ...dec, discussion: enDiscussion({ decision_id: 'd1', facture_origine_id: 'f1', facture_origine_numero: '' }) }]).lignes[0].at(-8), 'sans numéro');
+  assert.equal(fichierDecisionsHausses([dec]).lignes[0].at(-11), 'FA-1042');
+  assert.equal(fichierDecisionsHausses([{ ...dec, discussion: enDiscussion({ decision_id: 'd1', facture_origine_id: 'f1', facture_origine_numero: '' }) }]).lignes[0].at(-11), 'sans numéro');
 });

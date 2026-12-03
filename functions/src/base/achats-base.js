@@ -509,7 +509,8 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'resultat_negociation') return typeof v === 'string' && RESULTATS_NEGOCIATION.includes(v);
   if (sorte === 'resultat_contestation') return typeof v === 'string' && RESULTATS_CONTESTATION.includes(v); // 051
   // 053 : une note OBLIGATOIRE (la note de suivi) : texte non vide après `trim`, NOTE_MAX caractères au plus, sans caractère nul.
-  if (sorte === 'note') return typeof v === 'string' && v.trim().length > 0 && v.trim().length <= NOTE_MAX && !v.includes('\u0000');
+  // La longueur BRUTE est bornée d'abord (2 × NOTE_MAX) : on ne coupe pas une chaîne géante avant de la mesurer.
+  if (sorte === 'note') return typeof v === 'string' && v.length <= 2 * NOTE_MAX && v.trim().length > 0 && v.trim().length <= NOTE_MAX && !v.includes('\u0000');
   if (sorte === 'note?') return v === undefined || v === null || (typeof v === 'string' && v.length <= NOTE_MAX && !v.includes('\u0000'));
   // 044 : une période des Achats (un nombre entier de la liste fermée, jamais un texte).
   if (sorte === 'periode') return Number.isInteger(v) && PERIODES_ACHATS.includes(v);
@@ -622,6 +623,8 @@ const DETAILS_PAR_ACTION = Object.freeze({
     decision_changee: [409, 'Le prix de référence a changé depuis l’affichage (la ligne a été remplacée) : recharge la page.'],
     pas_a_negocier: [409, 'Cette ligne n’est pas « À négocier » : il n’y a pas de note de suivi à écrire.'],
     resultat_deja_note: [409, 'Un résultat a déjà été noté sur cette ligne : recharge la page (la note se met dans le résultat, lien « changer »).'],
+    // La garde de la base refuse l'écriture quand la migration 053 n'est pas (ou plus) à jour : une phrase vraie, jamais le refus générique.
+    decision_figee: [409, 'La note n’a pas pu être enregistrée : la base n’est pas à jour.'],
   }),
   // 051 : contester un prix, noter le résultat, accepter le nouveau prix. La facture ou la liste a changé entre l'affichage et le clic : la personne recharge.
   contester_prix_ligne: Object.freeze({

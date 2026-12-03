@@ -982,8 +982,10 @@ export function creerAssistantAchats({
       if (!lire.aColonne(VUE_NEGOCIATIONS, 'etat')) return { negociations: [], total: 0, incomplet: false, message: MESSAGE_NEGOCIATIONS_ABSENTES };
       const avec052 = lire.aColonne(VUE_DISCUSSIONS, 'etat');
       const nombre = (v) => (v === null || v === undefined ? null : Number(v));
-      const sortie = (x, d, suivi = null) => {
+      const sortie = (x, d, suiviLu = null) => {
         const etat = d?.etat && ETATS_DISCUSSION.includes(d.etat) ? d.etat : etatDepuisNegociation(x);
+        // La note de suivi ne se rend que tant qu'aucun résultat n'est noté (comme l'écran : dès qu'un résultat existe, seule SA note compte, `note`).
+        const suivi = suiviLu && !(d?.resultat || x.resultat || etat === 'accord' || etat === 'refusee') ? suiviLu : null;
         return {
           decisionId: d?.decision_id ?? x.decision_id, articleFournisseurId: x.article_fournisseur_id, fournisseur: x.fournisseur ?? null, designation: x.designation ?? null,
           unite: x.unite_prix ?? null, etat, libelleEtat: libelleEtatDiscussion(etat), depuis: x.depuis ?? null, enRetard: x.en_retard === true,

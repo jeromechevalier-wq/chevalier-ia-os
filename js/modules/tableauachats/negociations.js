@@ -18,13 +18,13 @@ import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import { surPeriode } from '../achatscommun/periode.js';
 import { lirePeriodeAchats, recompterHaussesATraiter, recompterNegociations } from '../achatscommun/periode-base.js';
 import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION } from '../achatscommun/negociations.js';
-import { TEXTES_CONTACT } from '../achatscommun/a-negocier.js';
+import { TEXTES_CONTACT, TEXTES as TEXTES_NEGOCIER, noteSuiviVisible } from '../achatscommun/a-negocier.js';
 import { prixReferenceActuel } from '../achatscommun/a-negocier.js';
 import { lireAgenceFacture, lireHausseArticle } from '../achatscommun/a-negocier-donnees.js';
 import { fenetreContact } from '../achatscommun/fenetre-contact.js';
 import { dateJourFichier } from './filtrage.js';
 import { lireEcranNegociations, verifierAccesNegociations } from './donnees.js';
-import { ecrireResultat, ecrireContact } from './hausses.js';
+import { ecrireResultat, ecrireContact, ecrireSuivi } from './hausses.js';
 import { exporterFichier } from './export.js';
 import { jjmm } from './hausses-logique.js';
 import { ouvrirResultatLigne } from './resultat-ligne.js';
@@ -234,9 +234,11 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   }
   /** « Noter le résultat » (et « changer ») : la fenêtre COMMUNE aux Factures, puis la porte noter_resultat_decision. */
   async function noter(l) {
-    const r = await ouvrirResultat(l, { ecrire: ecrireResultat, libelleMoyen: libelleMoyenListe() });
+    const r = await ouvrirResultat(l, { ecrire: ecrireResultat, ecrireSuivi, libelleMoyen: libelleMoyenListe() });
     if (!r?.ok || !vivant) return;
-    await apresGeste('Résultat enregistré', () => Promise.all([recompterNegociations(), recompterHaussesATraiter()]));
+    // Note seule : la ligne garde son état, seul le nombre de « à traiter » du menu ne bouge pas (rien à recompter).
+    if (r.resultat?.suivi) { await apresGeste(TEXTES_NEGOCIER.noteEnregistree, () => Promise.resolve()); return; }
+    await apresGeste(TEXTES_NEGOCIER.resultatEnregistre, () => Promise.all([recompterNegociations(), recompterHaussesATraiter()]));
   }
   /** « Contacter le fournisseur » : l'agence de la facture d'origine est lue à l'ouverture, puis la fenêtre ; « ✓ C'est fait » passe la ligne « En discussion » (porte noter_contact_decision). */
   async function contacter(l) {
@@ -286,7 +288,9 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
         h('span', { class: `ta-hausse-pastille ${p.classe}`, dataset: { role: 'neg-pastille' } }, p.libelle),
         sous ? h('span', { class: `neg-sous${sous.retard ? ' neg-sous-retard' : ''}`, dataset: { role: 'neg-sous-pastille' } }, sous.texte) : null,
         fin ? h('span', { class: 'neg-sous', dataset: { role: 'neg-fin' } }, fin) : null,
-        l.note ? texteCoupe(l, `Note : ${l.note}`, 'note', 'neg-sous neg-note') : null),
+        l.note ? texteCoupe(l, `Note : ${l.note}`, 'note', 'neg-sous neg-note') : null,
+        // Note de suivi (053) : écrite sans résultat ; la même présentation que la note d'un résultat, et seulement tant qu'aucun résultat n'est noté (jamais les deux).
+        noteSuiviVisible(l) ? texteCoupe(l, `Note : ${noteSuiviVisible(l)}`, 'note-suivi', 'neg-sous neg-note') : null),
       celluleAction(l));
     if (!ouverts.has(l.cle)) return [tr];
     // La ligne ouverte : le texte entier sur toute la largeur, sous un titre en petites capitales, puis « réduire ». La raison d'une case « – ⓘ » est dans sa bulle, plus ici ; restent l'article,
@@ -297,6 +301,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
       h('td', { colspan: String(COLONNES.length), class: 'neg-detail-cellule' },
         bloc('Article (texte entier)', `${nomArticle(l)}${l.reference_fournisseur && l.designation ? ` · réf. ${l.reference_fournisseur}` : ''}`, 'article-entier'),
         l.note ? bloc('Note de la négociation (texte entier)', l.note, 'note-entiere') : null,
+        noteSuiviVisible(l) ? bloc('Note de suivi (texte entier)', noteSuiviVisible(l), 'note-suivi-entiere') : null,
         jeu.map((x) => bloc(`${x.titre} (texte entier)`, x.e.raison, 'jeu-entier')),
         !obtenu.montant && !bullePrixObtenu(l) ? bloc('Prix convenu (texte entier)', obtenu.raison, 'obtenu-entier') : null,
         h('button', { type: 'button', class: 'ta-lien neg-voir-tout', dataset: { action: 'reduire', decision: l.decision_id }, onclick: () => { ouverts.delete(l.decision_id); rendre(); } }, TEXTES.reduire)));

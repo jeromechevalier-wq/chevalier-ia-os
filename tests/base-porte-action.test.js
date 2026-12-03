@@ -1834,6 +1834,19 @@ describe('053 : la note de suivi seule par la porte (écran, jamais n8n ; sur un
     assert.equal(traduireErreurAchats(erreurPg('resultat_deja_note'), 'noter_contact_decision').code, 'refus_base');
   });
 
+  test('AN-S5b la garde de la base (decision_figee : migration 053 pas à jour) a sa phrase vraie ; la longueur BRUTE de la note est bornée avant le trim (2 × NOTE_MAX)', async () => {
+    const e = traduireErreurAchats(erreurPg('decision_figee'), 'noter_suivi_decision');
+    assert.deepEqual([e.statut, e.code, e.message], [409, 'decision_figee', 'La note n’a pas pu être enregistrée : la base n’est pas à jour.']);
+    assert.equal(traduireErreurAchats(erreurPg('decision_figee'), 'noter_contact_decision').code, 'refus_base', 'les autres gestes gardent le refus générique');
+    // 2 × NOTE_MAX + 1 caractères bruts : refusé avant la base, même si le texte rogné serait court ; 2 × NOTE_MAX bruts avec un texte rogné court : accepté.
+    const p = monter();
+    const trop = await appeler(p, 'POST', '/action/noter_suivi_decision', { entetes: NAV, corps: { ...CORPS, note: `${' '.repeat(2 * NOTE_MAX)}x` } });
+    assert.equal(trop.statut, 400);
+    assert.equal(p.base.ouvertures.n, 0);
+    const q = monter({ base: base() });
+    assert.equal((await appeler(q, 'POST', '/action/noter_suivi_decision', { entetes: NAV, corps: { ...CORPS, note: `${' '.repeat(2 * NOTE_MAX - 1)}x` } })).statut, 200);
+  });
+
   test('AN-S6 la vue de la note est lisible à l’écran et à l’assistant (jamais d’écriture en direct), la base garde decisions_hausses fermée', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('v_discussions_suivi'));
     assert.ok(LECTURES_ASSISTANT.includes('v_discussions_suivi'));
