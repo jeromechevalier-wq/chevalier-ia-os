@@ -52,7 +52,7 @@ export function listeComplete() {
     facture('a3', null, null, { numero: null, montant_ht: 96.25, montant_tva: 19.25, montant_ttc: 125.5, sansAnalyse: true, extraction: { ...extraction('Entreprise fictive', '12345678901234', { numero: null, montant_ht: 96.25, montant_tva: 19.25, montant_ttc: 125.5, destinataire: { ...vide, nom: 'SARL Autre Société Fictive', siret: '98765432100012', siren: '987654321' } }) } }), // total faux, SIRET invalide, autre destinataire : rouge
     facture('a4', 'Ancienne facture sans analyse', null, { numero: 'D-1', sansAnalyse: true }), // sans analyse : gris
     facture('a5', 'Gros PDF fictif', null, { numero: 'G-9', montant_ht: null, montant_tva: null, montant_ttc: null, sansAnalyse: true, extraction_erreur: 'pdf_trop_gros' }), // illisible : gris
-    // Le vrai titulaire de l'IBAN : tout vert (IBAN et adresse d'envoi connus par une facture acceptée du même SIREN, lignes lues).
+    // Le vrai titulaire de l'IBAN : tout vert (IBAN connu par une facture acceptée du même SIREN, lignes lues).
     facture('a12', 'Ferronnerie du Verdon', SIRET_FERRO, { numero: 'FQ-100', iban_normalise: IBAN_D, email_expediteur: 'contact@ferronnerie.example', lignes_etat: 'lues', lignes_somme_ht: 100, extr: { iban: IBAN_D } }),
     // Même IBAN que le titulaire mais SIREN différent : jamais vert.
     facture('a13', 'Serrurerie Express', SIRET_SERRURIER, { numero: 'SE-5', iban_normalise: IBAN_E, email_expediteur: 'contact@serrurerie.example', extr: { iban: IBAN_E } }),
