@@ -88,10 +88,11 @@ begin
 
   -- Rôles : aucun ne contourne la sécurité par ligne, aucun n'est superutilisateur.
   select string_agg(rolname, ', ') into v_liste from pg_roles
-   where rolname in ('porte', 'robot_reflets', 'indicateurs') and (rolbypassrls or rolsuper or rolcreaterole or rolcreatedb);
+   where rolname in ('porte', 'robot_reflets', 'indicateurs', 'robot_courrier') and (rolbypassrls or rolsuper or rolcreaterole or rolcreatedb);
   if v_liste is not null then raise exception 'Rôles trop puissants : %', v_liste; end if;
-  if (select count(*) from pg_roles where rolname in ('porte', 'robot_reflets', 'indicateurs')) <> 3 then
-    raise exception 'Les trois rôles porte, robot_reflets, indicateurs doivent exister';
+  -- 054 (Courrier PR 1) : robot_courrier, le quatrième rôle (le robot qui dépose les e-mails reçus).
+  if (select count(*) from pg_roles where rolname in ('porte', 'robot_reflets', 'indicateurs', 'robot_courrier')) <> 4 then
+    raise exception 'Les quatre rôles porte, robot_reflets, indicateurs, robot_courrier doivent exister';
   end if;
   if exists (select 1 from pg_roles where rolname in ('metabase_ro', 'indicateurs_ro', 'anon', 'authenticated', 'service_role')) then
     raise exception 'C6 : un ancien rôle (Supabase ou metabase_ro / indicateurs_ro) existe encore';
@@ -99,7 +100,7 @@ begin
 
   -- Règle 6 : personne n'a le droit DELETE ni TRUNCATE ; indicateurs ne peut ni ajouter ni modifier.
   select string_agg(c.relname || ':' || r2.rolname, ', ') into v_liste
-    from pg_class c cross join (values ('porte'), ('robot_reflets'), ('indicateurs')) r2(rolname)
+    from pg_class c cross join (values ('porte'), ('robot_reflets'), ('indicateurs'), ('robot_courrier')) r2(rolname)
    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v')
      and (has_table_privilege(r2.rolname, c.oid, 'DELETE') or has_table_privilege(r2.rolname, c.oid, 'TRUNCATE'));
   if v_liste is not null then raise exception 'Règle 6 : DELETE ou TRUNCATE accordé : %', v_liste; end if;
@@ -109,6 +110,9 @@ begin
   if v_liste is not null then raise exception 'indicateurs peut écrire dans : %', v_liste; end if;
   if has_table_privilege('porte', 'public.registre_tables', 'INSERT') or has_table_privilege('porte', 'public.registre_tables', 'UPDATE') then
     raise exception 'La porte ne doit pas modifier le registre';
+  end if;
+  if has_table_privilege('robot_courrier', 'public.registre_tables', 'INSERT') or has_table_privilege('robot_courrier', 'public.registre_tables', 'UPDATE') then
+    raise exception 'Le robot courrier ne doit pas modifier le registre';
   end if;
 
   -- Règle 5 : aucune date-heure sans fuseau.

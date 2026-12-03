@@ -163,10 +163,10 @@ async function principal() {
     // Les migrations se rejouent sans erreur (create or replace, if not exists).
     await jouer('plan', migrations, 'migration (2e passage)');
     if (COMME_CLOUDSQL) {
-      // Pour les TESTS seulement (« set role porte ») : depuis PostgreSQL 16, celui qui crée un rôle sans être superutilisateur
+      // Pour les TESTS seulement (« set role porte ») ; robot_courrier (054, Courrier PR 1) est le quatrième rôle : depuis PostgreSQL 16, celui qui crée un rôle sans être superutilisateur
       // en devient administrateur mais ne peut pas « devenir » ce rôle. Il se donne ce droit (SET), sans hériter de ses droits.
       // Les migrations, elles, sont déjà jouées SANS ce droit.
-      const g = commande('plan', 'grant porte, robot_reflets, indicateurs to current_user with set true, inherit false');
+      const g = commande('plan', 'grant porte, robot_reflets, indicateurs, robot_courrier to current_user with set true, inherit false');
       if (g.status !== 0) throw new Error(`Droit SET sur les rôles refusé :\n${g.stderr}`);
     }
     // Chaque fichier de test part d'une copie neuve de la base migrée (les données d'un test ne gênent pas le suivant).

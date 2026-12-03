@@ -85,6 +85,11 @@ describe('050 : espace_id sur toutes les tables (contrôles de texte des migrati
     for (const s of ['050-avant.sql', '050-apres.sql', '050-revenir.sql']) assert.ok(t51.includes(`\\ir ../scripts/${s}`), `${s} joué par le test 51`);
   });
 
+  test('E-7 bis le test 56 (Courrier PR 1, critère 1.8) rejoue TOUTES les migrations (liste à compléter à chaque nouvelle migration)', () => {
+    const t56 = readFileSync(new URL('../outils/base/tests/56_rejeu_robot_courrier.sql', import.meta.url), 'utf8');
+    for (const f of FICHIERS) assert.ok(t56.includes(`\\ir ../migrations/${f}\n`), `${f} absente de la liste du test 56`);
+  });
+
   test('E-8 les trois scripts de 050 existent et ne sont pas des migrations', () => {
     for (const s of ['050-avant.sql', '050-apres.sql', '050-revenir.sql']) {
       const t = readFileSync(new URL(`../outils/base/scripts/${s}`, import.meta.url), 'utf8');
