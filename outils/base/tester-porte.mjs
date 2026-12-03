@@ -854,9 +854,13 @@ try {
     assert.deepEqual([inutile.statut, inutile.json.code], [400, 'prix_inutile'], JSON.stringify(inutile.json));
     const inconnue = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: '00000000-0000-4000-8000-0000000000aa', resultat: 'refuse' });
     assert.deepEqual([inconnue.statut, inconnue.json.code], [404, 'decision_introuvable'], JSON.stringify(inconnue.json));
+    // La preuve par la porte que « pas une baisse » n'existe plus : obtenu 100 € sur une décision à 100 € → 200 (un résultat est écrit, noté ici puis remplacé plus bas par 90 €).
+    const egal = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: decision, resultat: 'obtenu', prix_obtenu: 100 });
+    assert.equal(egal.statut, 200, JSON.stringify(egal.json));
+    assert.match(egal.json.resultat_id, /^[0-9a-f-]{36}$/);
     const trop = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: decision, resultat: 'refuse', p_qui: 'pirate@exemple.fr' });
     assert.deepEqual([trop.statut, trop.json.code], [400, 'demande_invalide'], JSON.stringify(trop.json));
-    assert.equal(admin(`select count(*) from public.resultats_decisions where decision_id = '${decision}'`), '0', 'rien d’écrit par les refus');
+    assert.equal(admin(`select count(*) from public.resultats_decisions where decision_id = '${decision}'`), '1', 'seul « obtenu 100 € » est écrit : les refus n’ont rien écrit');
     const r = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: decision, resultat: 'obtenu', prix_obtenu: 90, note: 'Accord par téléphone' });
     assert.equal(r.statut, 200, JSON.stringify(r.json));
     assert.match(r.json.resultat_id, /^[0-9a-f-]{36}$/);
@@ -911,7 +915,7 @@ try {
       { ok: true, resultat_id: admin(`select id from public.resultats_decisions where decision_id = '${ng.decision}' and archive_le is null`) });
     assert.equal(admin(`select resultat || '|' || saisi_par || '|' || par_ou || '|' || remplace_id from public.resultats_decisions where decision_id = '${ng.decision}' and archive_le is null`),
       `refuse|lea@exemple.fr|assistant:claude|${ng.resultat}`);
-    assert.equal(admin(`select count(*) from public.resultats_decisions where decision_id = '${ng.decision}'`), '2', 'l’ancien reste dans l’historique');
+    assert.equal(admin(`select count(*) from public.resultats_decisions where decision_id = '${ng.decision}'`), '3', 'les anciens restent dans l’historique (obtenu 100 € de NG-P2, obtenu 90 €, puis le refus)');
     assert.equal(admin(`select (archive_le is not null)::text from public.resultats_decisions where id = '${ng.resultat}'`), 'true');
     await assert.rejects(achats.executer({ voie: 'assistant_chatgpt', email: 'inconnu@exemple.fr' }, { action: 'noter_resultat_decision', decision_id: ng.decision, resultat: 'refuse' }), { statut: 403 });
     await propre();

@@ -283,6 +283,14 @@ begin
   perform public.valider_rapprochement(pg_temp.id(e || '/REF-UNI'), g, 2, q);
   -- REF-PH : un nouvel achat accepté à 115 € (le prix a remonté depuis la décision).
   perform pg_temp.achat(e, 'B', 'ACH-PH-3', v_j - 1, jsonb_build_array(pg_temp.ligne('REF-PH', 'Article de Prix et hausses', 10, 1150)));
+  -- REF-ECO (A) et REF-ECO-B (B), groupés : les mois couverts de l'espace existent (12), donc les économies se calculent. REF-ECO : dernier prix 105 €, négocié à 95 €.
+  perform pg_temp.deux(e, 'A', 'REF-ECO', 'Ciment ECO', 60, 5820, 200, 60, 6300, 19);
+  perform pg_temp.deux(e, 'B', 'REF-ECO-B', 'Ciment ECO', 10, 960, 30, null, null, null);
+  g := public.creer_article_reference('Groupe ECO', 'palette', q);
+  perform public.valider_rapprochement(pg_temp.id(e || '/REF-ECO'), g, 1, q);
+  perform public.valider_rapprochement(pg_temp.id(e || '/REF-ECO-B'), g, 1, q);
+  perform pg_temp.decider(e || '/REF-ECO', 'a_negocier');
+  perform public.noter_resultat_decision(pg_temp.dec(e || '/REF-ECO'), 'obtenu', 95, null, null, q);
 end $$;
 -- Le résultat de REF-NEG est noté « il y a 20 jours » (la garde force l'heure à « maintenant » : coupée le temps d'une écriture, jamais dans une migration).
 reset role;
@@ -359,6 +367,7 @@ begin
   h := (select md5(to_jsonb(f)::text) from public.factures f where f.id = f1);
   d1 := pg_temp.ouvrir(f1, 1, 105);
   insert into p53 values ('D/ACC1', d1, null);
+  insert into p53 values ('D/ACC0', d0, null);
   perform pg_temp.egal(d1 is distinct from d0, true, '1 : une NOUVELLE décision');
   perform pg_temp.egal(pg_temp.nb_dec(), n + 1, '1 : une seule décision de plus');
   perform pg_temp.egal((select d.archive_le is not null from public.decisions_hausses d where d.id = d0), true, '1 : l''ancienne décision (Acceptée à 100 €) est archivée');
@@ -503,7 +512,7 @@ begin
                        '4 : un prix convenu égal au prix en hausse (105 € pour 105 €) n''est plus refusé (« pas une baisse » supprimé)');
   perform pg_temp.egal(pg_temp.n(e || '/REF-ACC', 'economies_an'), null::text, '9 : prix convenu = prix en hausse : aucune économie');
   perform pg_temp.egal(pg_temp.noter8(d1, 'obtenu', 95, null, null) is not null, true, '4 : retour à 95 €');
-  perform pg_temp.egal(coalesce((pg_temp.n(e || '/REF-ACC', 'economies_an'))::numeric, 0) >= 0, true, '9 : prix convenu 95 € pour 105 € : jamais une économie négative (le cas positif : X7, jeu à volume)');
+  perform pg_temp.egal((pg_temp.n(e || '/REF-ACC', 'economies_an'))::numeric, 365.30::numeric, '9 : prix convenu 95 € pour 105 € en hausse : économie exacte de 365,30 € (10 € × 20 palettes, ramenés à l''année sur les mois couverts de l''espace)');
   -- Une date de fin PASSÉE n'est plus refusée (c'est une information).
   perform pg_temp.egal(pg_temp.noter8(d1, 'obtenu', 95, (select j from jour) - 3, null) is not null, true, '4 : une date de fin déjà passée n''est plus refusée');
   perform pg_temp.egal(pg_temp.pr(e || '/REF-ACC'), 'negocie|95.00', '5 : la date de fin ne change pas le prix de référence');
@@ -518,6 +527,63 @@ begin
   -- Un contact après un résultat : rien d'écrit.
   perform pg_temp.egal(public.noter_contact_decision(d1, q), d1, '3 : un contact après un résultat rend la décision');
   perform pg_temp.egal((pg_temp.disc(d1) ->> 'etat'), 'refusee', '3 : et ne change pas l''état');
+end $$;
+
+-- ------------------------------------------------------------------ 1 (suite), 3 date du prix, 4 « une seule ligne ouverte » : refus puis nouvelle facture plus chère (REF-ACC)
+do $$
+declare e text := 'espace-a'; q text := 'achats-marqa@exemple.test'; v_j date := (select j from jour); d0 uuid := pg_temp.id('D/ACC0'); d1 uuid := pg_temp.id('D/ACC1');
+  d3 uuid; d4 uuid; d5 uuid; n int; nj int; f3 uuid; l3 uuid; v jsonb;
+begin
+  -- Deux factures ACCEPTÉES de l'article, plus chères que 100 € : une datée APRÈS le prix gardé (J-2), une AVANT (J-60). Le prix gardé est celui du J-40.
+  perform pg_temp.achat(e, 'A', 'FA-ACC-APRES', v_j - 2, jsonb_build_array(pg_temp.ligne('REF-ACC', 'Ciment CEM II 35 kg', 10, 1200)));
+  perform pg_temp.achat(e, 'A', 'FA-ACC-AVANT', v_j - 60, jsonb_build_array(pg_temp.ligne('REF-ACC', 'Ciment CEM II 35 kg', 10, 1200)));
+  f3 := pg_temp.attente(e, 'A', 'FA-ACC3', v_j - 1, jsonb_build_array(pg_temp.ligne('REF-ACC', 'Ciment CEM II 35 kg', 10, 1100)));
+  l3 := pg_temp.lig(f3, 1);
+  v := pg_temp.ref(e || '/REF-ACC');
+  perform pg_temp.egal(v ->> 'date_reference', (v_j - 40)::text, '3 : après un refus, la date du prix de référence est celle du prix GARDÉ (le J-40 du prix accepté)');
+  perform pg_temp.egal(array[pg_temp.nb_dep(pg_temp.id(e || '/FA-ACC-APRES')), pg_temp.nb_dep(pg_temp.id(e || '/FA-ACC-AVANT'))], array[1, 0],
+                       '3 : après un refus, une facture ACCEPTÉE plus chère datée APRÈS le prix gardé sonne toujours, celle datée AVANT ne sonne pas');
+  -- 1 : refus puis nouvelle facture plus chère (110 €).
+  n := pg_temp.nb_dec();
+  d3 := pg_temp.ouvrir(f3, 1, 110);
+  insert into p53 values ('D/ACC3', d3, null);
+  perform pg_temp.egal(d3 is distinct from d1, true, '1 : après un refus, une facture plus chère ouvre une NOUVELLE décision');
+  perform pg_temp.egal(pg_temp.nb_dec(), n + 1, '1 : une seule décision de plus');
+  perform pg_temp.egal((select x.reference_gardee_decision_id from public.decisions_hausses x where x.id = d3), d0, '1 : elle garde la décision ACCEPTÉE d''origine (100 €), pas le refus');
+  perform pg_temp.egal(pg_temp.etat(d1), 'terminee', '1 : l''ancienne ligne (refusée) passe « terminée »');
+  perform pg_temp.egal(pg_temp.pr(e || '/REF-ACC'), 'accepte|100.00', '1 : le prix de référence reste accepté, 100,00 €');
+  v := pg_temp.ref(e || '/REF-ACC');
+  perform pg_temp.egal(v ->> 'date_reference', (v_j - 40)::text, '3 : pendant une ligne ouverte, la date est celle du prix gardé (J-40)');
+  perform pg_temp.egal(array[pg_temp.nb_dep(pg_temp.id(e || '/FA-ACC-APRES')), pg_temp.nb_dep(pg_temp.id(e || '/FA-ACC-AVANT'))], array[1, 0],
+                       '3 : pendant une ligne ouverte, la facture ACCEPTÉE datée après le prix gardé sonne, celle datée avant ne sonne pas');
+  -- Accord à 95 € : le prix convenu est daté du jour du résultat.
+  perform pg_temp.noter8(d3, 'obtenu', 95, null, null);
+  v := pg_temp.ref(e || '/REF-ACC');
+  perform pg_temp.egal(array[v ->> 'genre', v ->> 'date_reference'], array['negocie', v_j::text], '3 : après un accord, le prix convenu est daté du jour du résultat');
+  perform pg_temp.egal(array[pg_temp.nb_dep(pg_temp.id(e || '/FA-ACC-APRES')), pg_temp.nb_dep(pg_temp.id(e || '/FA-ACC-AVANT'))], array[0, 0],
+                       '3 : après un accord, une facture ACCEPTÉE (120 €) datée d''avant l''accord ne sonne plus ; celle d''encore avant non plus');
+  -- 4a : second clic sur la MÊME facture après un résultat noté : la même décision, rien d'écrit.
+  n := pg_temp.nb_dec(); nj := pg_temp.nb_res();
+  perform pg_temp.egal(pg_temp.ouvrir(f3, 1, 110), d3, '4 : second clic sur la même facture après un résultat noté : la même décision');
+  perform pg_temp.egal(array[pg_temp.nb_dec(), pg_temp.nb_res()], array[n, nj], '4 : rien d''écrit (ni décision, ni résultat)');
+  -- 4c : la ligne est rouverte deux fois de suite : le pointeur reste sur le premier porteur (l'accord à 95 €).
+  d4 := pg_temp.ouvrir(pg_temp.id(e || '/FA-ACC2'), 1, 108);
+  perform pg_temp.egal((select x.reference_gardee_decision_id from public.decisions_hausses x where x.id = d4), d3, '4 : première réouverture : le porteur est l''accord (95 €)');
+  perform pg_temp.noter8(d4, 'refuse', null, null, null);
+  d5 := pg_temp.ouvrir(pg_temp.id(e || '/FA-ACC1'), 1, 105);
+  insert into p53 values ('D/ACC5', d5, null);
+  perform pg_temp.egal(array[(d5 is distinct from d4)::text, (select x.reference_gardee_decision_id::text from public.decisions_hausses x where x.id = d5)], array['true', d3::text],
+                       '4 : deuxième réouverture (après un refus) : le pointeur reste sur le PREMIER porteur (l''accord), pas sur le refus');
+  perform pg_temp.egal(pg_temp.pr(e || '/REF-ACC'), 'negocie|95.00', '4 : le prix de référence reste 95,00 € (négocié)');
+end $$;
+
+-- ------------------------------------------------------------------ 4b : « Prix et hausses » sur un article déjà ouvert depuis une facture, sans nouvelle hausse : la même décision
+do $$
+declare dm uuid := pg_temp.id('D/MUL'); n int;
+begin
+  n := pg_temp.nb_dec();
+  perform pg_temp.egal(pg_temp.decider('espace-a/REF-MUL', 'a_negocier'), dm, '4 : « À négocier » depuis Prix et hausses sur une ligne déjà ouverte depuis une facture, sans nouvelle hausse : la même décision');
+  perform pg_temp.egal(pg_temp.nb_dec(), n, '4 : rien d''écrit');
 end $$;
 
 -- ------------------------------------------------------------------ 7 : « Accepter le nouveau prix » pendant qu'une ligne est ouverte (REF-ACD, accepté 100 €)
@@ -541,7 +607,7 @@ begin
   -- Accord sans changement (107 €), puis un prix convenu plus haut que le prix en hausse (110 € pour 109 €), puis un refus.
   r := pg_temp.noter8(dB, 'obtenu', 107, null, 'Accord au prix de référence', 12.50);
   perform pg_temp.egal(pg_temp.pr(e || '/REF-ACD'), 'negocie|107.00', '4 : accord sans changement (107 €) : négocié à 107,00 €');
-  perform pg_temp.egal(coalesce((pg_temp.n(e || '/REF-ACD', 'economies_an'))::numeric, 0) >= 0, true, '9 : 107 € convenu pour 109 € en hausse : jamais une économie négative');
+  perform pg_temp.egal((pg_temp.n(e || '/REF-ACD', 'economies_an'))::numeric, 73.06::numeric, '9 : 107 € convenu pour 109 € en hausse : économie exacte de 73,06 €');
   r := pg_temp.noter8(dB, 'obtenu', 110, null, 'Convenu plus haut');
   perform pg_temp.egal(pg_temp.n(e || '/REF-ACD', 'economies_an'), null::text, '9 : 110 € convenu pour 109 € en hausse : aucune économie');
   perform pg_temp.egal(pg_temp.noter8(dB, 'refuse', null, null, null) is not null, true, '4 : un accord devient un refus (« changer »)');
@@ -568,9 +634,60 @@ begin
     'decision_id,article_fournisseur_id,etat,decision_archivee_le,decide_par,decide_le,prix_decision,contacte_le,contacte_par,facture_origine_id,facture_origine_numero,facture_origine_date,'
     || 'ligne_origine_id,prix_facture_origine,quantite_origine,ecart_demande,prix_reference_garde,resultat_id,resultat,prix_obtenu,somme_remboursee', '8 : les colonnes de v_discussions');
   perform pg_temp.egal((select count(*)::int from public.v_negociations x where x.economies_an < 0 or x.economies_an_moyen < 0), 0, '9 : aucune économie négative dans v_negociations');
+  perform pg_temp.egal((pg_temp.n('espace-a/REF-ECO', 'economies_an'))::numeric, 2191.78::numeric, '9 : avant 105 €, convenu 95 € : économie exacte de 2 191,78 € (10 € × 120, ramenés à l''année)');
   perform pg_temp.egal((select count(*)::int from public.v_negociations_totaux x where x.economies_an < 0), 0, '9 : aucun total par fournisseur négatif');
   perform pg_temp.egal((select count(*)::int from public.v_negociations x where x.etat = 'negociee' and x.prix_obtenu >= x.prix_avant and x.economies_an is not null), 0,
                        '9 : un prix convenu pas plus bas que le prix d''avant n''a aucune économie');
+end $$;
+
+-- ------------------------------------------------------------------ 2 : la garde refaite (rôle porte) : le contact ne s'écrit que par noter_contact_decision
+do $$
+declare q text := 'achats-marqa@exemple.test'; dm uuid := pg_temp.id('D/MUL'); dn uuid := pg_temp.id('D/NEG'); d_arch uuid := pg_temp.id('D/ACC0'); dnew uuid := pg_temp.id('D/NEW'); v timestamptz;
+begin
+  perform pg_temp.egal(current_user, 'porte', '2 : (le test tourne avec le rôle porte)');
+  -- (a) sans le réglage de la fonction
+  perform set_config('app.contact_hausse', '', false);
+  perform pg_temp.doit_echouer(format('update public.decisions_hausses set contacte_le = now(), contacte_par = %L where id = %L', q, dm), 'decision_figee');
+  -- (b) avec le réglage posé sur une AUTRE décision
+  perform set_config('app.contact_hausse', dnew::text, false);
+  perform pg_temp.doit_echouer(format('update public.decisions_hausses set contacte_le = now(), contacte_par = %L where id = %L', q, dm), 'decision_figee');
+  -- (c) sur une décision archivée (le réglage est bien le sien)
+  perform set_config('app.contact_hausse', d_arch::text, false);
+  perform pg_temp.doit_echouer(format('update public.decisions_hausses set contacte_le = now(), contacte_par = %L where id = %L', q, d_arch), 'decision_figee');
+  -- (d) sur une ligne déjà contactée
+  perform set_config('app.contact_hausse', dn::text, false);
+  perform pg_temp.doit_echouer(format('update public.decisions_hausses set contacte_le = now(), contacte_par = %L where id = %L', 'autre-personne@exemple.test', dn), 'decision_figee');
+  -- (e) la personne est un robot : la contrainte de liste refuse
+  perform set_config('app.contact_hausse', dm::text, false);
+  perform pg_temp.doit_echouer(format('update public.decisions_hausses set contacte_le = now(), contacte_par = %L where id = %L', 'n8n', dm), 'MESSAGE:decisions_hausses_contacte_par_liste');
+  -- une autre colonne en même temps : refusé même avec le bon réglage
+  perform pg_temp.doit_echouer(format('update public.decisions_hausses set contacte_le = now(), contacte_par = %L, ecart_demande = 1 where id = %L', q, dm), 'MESSAGE:permission denied');
+  perform set_config('app.contact_hausse', '', false);
+  perform pg_temp.egal((select contacte_le is null and contacte_par is null from public.decisions_hausses where id = dm), true, '2 : aucun de ces refus n''a rien écrit');
+  -- (6) la date du contact est celle de la base, même si l'écriture donne une autre date.
+  perform set_config('app.contact_hausse', dnew::text, false);
+  update public.decisions_hausses set contacte_le = '2020-01-01', contacte_par = q where id = dnew;
+  perform set_config('app.contact_hausse', '', false);
+  select contacte_le into v from public.decisions_hausses where id = dnew;
+  perform pg_temp.egal(v = now(), true, '6 : la garde force contacte_le à maintenant (la date donnée, 2020, n''est pas gardée)');
+end $$;
+
+-- ------------------------------------------------------------------ 7 : lignes relues par le robot après l'ouverture (REF-MUL, facture « à valider » à deux lignes)
+do $$
+declare q text := 'achats-marqa@exemple.test'; dm uuid := pg_temp.id('D/MUL'); fm uuid := pg_temp.id('espace-a/FA-MUL'); l_old uuid := pg_temp.lig(pg_temp.id('espace-a/FA-MUL'), 1); l_new uuid; n int;
+begin
+  n := pg_temp.nb_dec();
+  perform pg_temp.relire(fm, jsonb_build_array(pg_temp.ligne('REF-MUL', 'Article sur plusieurs lignes', 5, 550), pg_temp.ligne('REF-MUL', 'Article sur plusieurs lignes', 5, 530)));
+  perform pg_temp.egal(l_old is distinct from pg_temp.lig(fm, 1), true, '7 : la relecture donne de NOUVEAUX identifiants aux lignes');
+  perform pg_temp.doit_echouer(format('select public.mettre_a_negocier_ligne(%L, 110, %L)', l_old, q), 'ligne_introuvable');
+  l_new := pg_temp.lig(fm, 1);
+  perform pg_temp.egal(public.mettre_a_negocier_ligne(l_new, 110, q), dm, '7 : la nouvelle ligne de la même facture rend la même décision (rien d''écrit)');
+  perform pg_temp.egal(pg_temp.nb_dec(), n, '7 : aucune décision de plus');
+  -- Relue moins chère (96 € : plus au-dessus de 100 €) : refus propre, pas une erreur technique.
+  perform pg_temp.relire(fm, jsonb_build_array(pg_temp.ligne('REF-MUL', 'Article sur plusieurs lignes', 5, 480), pg_temp.ligne('REF-MUL', 'Article sur plusieurs lignes', 5, 470)));
+  perform pg_temp.doit_echouer(format('select public.mettre_a_negocier_ligne(%L, 96, %L)', pg_temp.lig(fm, 1), q), 'pas_de_depassement');
+  perform pg_temp.doit_echouer(format('select public.mettre_a_negocier_ligne(%L, 110, %L)', l_new, q), 'ligne_introuvable');
+  perform pg_temp.egal(pg_temp.nb_dec(), n, '7 : les refus n''écrivent rien');
 end $$;
 
 -- ------------------------------------------------------------------ X6 : contester_prix_ligne marche encore sur un prix gardé « négocié » (REF-NEG, 95 €, ligne ouverte « à négocier »)
@@ -815,6 +932,11 @@ do $$ begin
                        (select array[d, r, d_facture, r_somme] from avant_retour), 'X3 : les colonnes et les lignes restent (décisions, résultats, factures d''origine, sommes remboursées)');
   perform pg_temp.egal((select count(*)::int from information_schema.columns where table_name = 'decisions_hausses' and column_name in ('contacte_le', 'contacte_par', 'contacte_par_id', 'reference_gardee_decision_id',
                         'facture_origine_id', 'ligne_origine_id', 'prix_facture_origine', 'quantite_origine', 'ecart_demande')), 9, 'X3 : les 9 colonnes de decisions_hausses restent');
+  perform pg_temp.egal(has_function_privilege('porte', 'public.noter_resultat_decision(uuid, text, numeric, date, text, text, uuid)', 'EXECUTE')
+                       and not has_function_privilege('robot_reflets', 'public.noter_resultat_decision(uuid, text, numeric, date, text, text, uuid)', 'EXECUTE')
+                       and not has_function_privilege('indicateurs', 'public.noter_resultat_decision(uuid, text, numeric, date, text, text, uuid)', 'EXECUTE')
+                       and not has_function_privilege('public', 'public.noter_resultat_decision(uuid, text, numeric, date, text, text, uuid)', 'EXECUTE'), true,
+                       'X3 : après 052-revenir, la fonction à 7 arguments est exécutable par la porte seule');
   perform pg_temp.egal(has_column_privilege('porte', 'public.decisions_hausses', 'contacte_le', 'UPDATE') or has_column_privilege('porte', 'public.decisions_hausses', 'contacte_par', 'UPDATE'), false,
                        'X3 : la porte n''écrit plus le contact');
   perform pg_temp.egal((select string_agg(c.relname || ':' || c.cols, '|' order by c.relname) from (
@@ -879,7 +1001,7 @@ end $$;
 set role porte;
 select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
 do $$ begin
-  perform pg_temp.egal(pg_temp.pr('espace-a/REF-ACC'), 'accepte|100.00', 'X3 : après le retour puis le rejeu, le prix d''avant (REF-ACC, refus) se relit');
+  perform pg_temp.egal(pg_temp.pr('espace-a/REF-ACC'), 'negocie|95.00', 'X3 : après le retour puis le rejeu, le prix négocié gardé (REF-ACC, 95,00 €) se relit');
   perform pg_temp.egal(pg_temp.pr('espace-a/REF-MUL'), 'accepte|100.00', 'X3 : et la ligne ouverte garde de nouveau son prix d''avant (REF-MUL)');
   perform pg_temp.egal(pg_temp.etat(pg_temp.id('D/MUL')), 'a_negocier', 'X3 : v_discussions relit « à négocier »');
   perform pg_temp.egal(pg_temp.pr('espace-a/REF-NEG'), 'negocie|95.00', 'X3 : et le prix négocié (REF-NEG, 95,00 €)');

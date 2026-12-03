@@ -134,6 +134,7 @@ begin
      and old.contacte_le is null and new.contacte_le is not null and new.contacte_par is not null
      and coalesce(current_setting('app.contact_hausse', true), '') = old.id::text
      and (to_jsonb(new) - v_geres - v_contact) = (to_jsonb(old) - v_geres - v_contact) then
+    new.contacte_le := now();   -- comme decide_le à l'insertion : la date du contact est celle de la base
     return new;
   end if;
   raise exception 'Une décision sur une hausse ne se modifie pas : on en prend une nouvelle avec les boutons de la carte'
@@ -521,6 +522,9 @@ begin
   -- La date du prix vu : celle de la facture, jamais plus tôt que la date du prix de référence (lue AVANT l'archivage).
   select greatest(v_x.date_facture, p.date_reference) into v_date from public.v_prix_reference p where p.decision_id = v_d.id;
   v_date := coalesce(v_date, v_x.date_facture);
+  if v_prix is null or v_quantite is null or v_ecart is null then
+    raise exception 'Cette ligne n''est pas au-dessus du prix de référence' using errcode = 'P0001', detail = 'pas_de_depassement';
+  end if;
   v_garde := public.porteur_reference(v_d.id);
   perform set_config('app.archivage_hausse', v_d.id::text, true);
   update public.decisions_hausses set archive_le = now() where id = v_d.id;
