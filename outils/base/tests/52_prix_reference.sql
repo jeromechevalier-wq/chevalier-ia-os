@@ -36,6 +36,8 @@
 --          pas d'alarme, même quand la moyenne s'arrondit au prix le plus bas : 199 × 100,00 et 1 × 100,50 → 100,0025).
 -- S14    : (02/12/2026) UNE contestation par ARTICLE : le même article sur plusieurs lignes au-dessus du prix → une contestation, quantité et montant = les sommes.
 \ir aides.inc
+-- 052 (« À négocier », 03/12/2026) refait trois vues, decider_hausse, la garde et noter_resultat_decision : ce test prouve 051 SEULE, on repart donc de la base de 051 (le comportement avec 052 est prouvé par le test 53).
+\ir ../scripts/052-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 

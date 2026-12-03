@@ -21,6 +21,8 @@
 \ir aides.inc
 -- 051 (prix de référence, 02/12/2026) a refait v_hausses_etat et v_negociations : on repart de la base d'AVANT 051 (ce test prouve les migrations
 -- d'avant ; le comportement avec 051 est prouvé par le test 52). 043-revenir, 044-revenir et 048-revenir refusent tant que 051 est là.
+-- 052 (« À négocier », 03/12/2026) refait ces vues et fonctions à son tour : 052-revenir d'abord, pour repartir de la base de 051 (le comportement avec 052 est prouvé par le test 53).
+\ir ../scripts/052-revenir.sql
 \ir ../scripts/051-revenir.sql
 \ir ../scripts/049-revenir.sql
 \ir ../scripts/048-revenir.sql

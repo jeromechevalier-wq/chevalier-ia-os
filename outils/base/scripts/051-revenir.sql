@@ -10,7 +10,7 @@
 -- Après ce retour : la date de fin d'un prix obtenu refait passer la négociation « Terminée » (règle de 048), et un article ne revient plus « à traiter »
 -- quand son prix dépasse le prix négocié (règle de 043 seule). L'écran et l'assistant se replient seuls (vues absentes : pas d'alarme, sans erreur).
 --
--- ORDRE complet des retours arrière : CE fichier, puis 049-revenir, 048-revenir (qui refuse tant que 051 est installée), 047-revenir, 046-revenir,
+-- ORDRE complet des retours arrière : 052-revenir (ce fichier refuse tant que 052 est installée), CE fichier, puis 049-revenir, 048-revenir (qui refuse tant que 051 est installée), 047-revenir, 046-revenir,
 -- 044-revenir, 043-revenir.
 -- Utilisation : compte propriétaire des tables, psql -X -v ON_ERROR_STOP=1, depuis outils/base, en une transaction, une commande par ligne :
 --   begin;
@@ -19,6 +19,14 @@
 --   commit;
 -- Rejouable : sans 051, il remet les deux vues à l'identique (sans effet) et ne retire rien. Après un retour arrière, la prochaine installation se refait
 -- par migrations/051_prix_reference.sql.
+
+-- Le refus arrête ce fichier (« \quit » : seul ce fichier s'arrête), même si l'appelant a mis ON_ERROR_STOP à 0.
+-- 052 (03/12/2026) : refus tant que 052 est installée (052-revenir d'abord) : 052 a refait v_prix_reference, v_lignes_prix_reference et v_negociations, et ses vues et fonctions lisent les tables de 051.
+select (to_regclass('public.v_discussions') is not null) as revenir_051_bloque_052 \gset
+\if :revenir_051_bloque_052
+do $$ begin raise exception '051-revenir : la migration 052 est installée : joue d''abord scripts/052-revenir.sql (rien n''a été fait).'; end $$;
+\quit
+\endif
 
 do $$ begin
   -- v_hausses_etat : le texte de 044 (seulement si 044 est installée : sa borne lit periode_mois()).
