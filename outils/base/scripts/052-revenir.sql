@@ -10,7 +10,7 @@
 -- Après ce retour : la date de fin et la règle de date de 051 jouent de nouveau, un refus « pas une baisse » revient, une facture refusée ne sonne plus. L'écran et
 -- l'assistant se replient seuls (vues absentes : cas vide, sans erreur).
 --
--- ORDRE complet des retours arrière : CE fichier, puis 051-revenir (qui refuse tant que 052 est installée), 049-revenir, 048-revenir, 047-revenir, 046-revenir,
+-- ORDRE complet des retours arrière : 053-revenir (ce fichier refuse tant que 053 est installée), CE fichier, puis 051-revenir (qui refuse tant que 052 est installée), 049-revenir, 048-revenir, 047-revenir, 046-revenir,
 -- 044-revenir, 043-revenir.
 -- Utilisation : compte propriétaire des tables, psql -X -v ON_ERROR_STOP=1, depuis outils/base, en une transaction, une commande par ligne :
 --   begin;
@@ -19,6 +19,14 @@
 --   commit;
 -- Rejouable : sans 052, il remet les trois vues et les trois fonctions à l'identique (sans effet) et ne retire rien. Après un retour arrière, la prochaine installation se
 -- refait par migrations/052_a_negocier.sql.
+
+-- Le refus arrête ce fichier (« \quit » : seul ce fichier s'arrête), même si l'appelant a mis ON_ERROR_STOP à 0.
+-- 053 (03/12/2026) : refus tant que 053 est installée (053-revenir d'abord) : 053 a refait la garde de decisions_hausses (texte de 052 + la note de suivi) et sa fonction et sa vue lisent les colonnes de 052.
+select (to_regprocedure('public.noter_suivi_decision(uuid, text, text, uuid)') is not null) as revenir_052_bloque_053 \gset
+\if :revenir_052_bloque_053
+do $$ begin raise exception '052-revenir : la migration 053 est installée : joue d''abord scripts/053-revenir.sql (rien n''a été fait).'; end $$;
+\quit
+\endif
 
 do $$ begin
   -- Les trois vues : le texte de 051 (seulement si 051 est installée).
