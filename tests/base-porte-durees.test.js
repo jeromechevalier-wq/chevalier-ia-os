@@ -7,7 +7,7 @@ import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/s
 
 const ESPACE = 'espace-essai';
 const ORIGINE = 'https://site-essai.web.app';
-const MAIL = 'lea.essai@exemple.test';
+const MAIL = 'essai@exemple.test';
 const CONFIG = validerConfiguration(JSON.stringify({
   instance: 'projet-essai:europe-west9:base', base: 'achats', utilisateur: 'porte_fn', mot_de_passe: 'mdp-essai', espace: ESPACE,
   bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [ORIGINE],
@@ -75,7 +75,7 @@ describe('P1 · durées dans le journal de la porte', () => {
     await lire(m, `/rest/v1/factures?select=id,numero&email_message_id=eq.${MAIL}&order=id.asc`, { ...NAV, Prefer: 'count=exact' });
     assert.equal(m.evenements.length, 1);
     const texte = ligneDeJournalPorte(m.evenements[0]);
-    for (const interdit of [MAIL, 'exemple.test', 'lea.essai', ESPACE, 'email_message_id', 'eq.', 'Bearer', 'numero']) assert.equal(texte.includes(interdit), false, interdit);
+    for (const interdit of [MAIL, 'exemple.test', ESPACE, 'email_message_id', 'eq.', 'Bearer', 'numero']) assert.equal(texte.includes(interdit), false, interdit);
     // même si un appelant mal avisé passait d'autres champs ou des textes à la place de nombres, rien ne sort de la liste blanche
     const sale = JSON.parse(ligneDeJournalPorte({ voie: 'navigateur', action: 'table', statut: 200, vue: 'factures', lignes: MAIL, offset: '5', email: MAIL, filtre: 'x=eq.1', espace: ESPACE, attenteMs: NaN, lectureMs: Infinity }));
     assert.deepEqual(Object.keys(sale).sort(), ['message', 'severity', 'vue']);
@@ -95,6 +95,21 @@ describe('P1 · durées dans le journal de la porte', () => {
     await lire(m, '/rest/v1/factures?select=id&limit=1000');
     assert.equal(m.evenements.length, 1);
     assert.equal(m.evenements[0].lignes, 300);
+  });
+});
+
+describe('P1.5 · le statut du journal est celui de la réponse', () => {
+  test('P1.5 une réponse 406 (une seule ligne attendue, plusieurs rendues) n’écrit pas de ligne « 200 »', async () => {
+    const m = mise({ lignes: [{ id: 'u1' }, { id: 'u2' }] });
+    const r = await lire(m, '/rest/v1/factures?select=id', { ...NAV, Accept: 'application/vnd.pgrst.object+json' });
+    assert.equal(r.statut, 406);
+    assert.equal(m.evenements.some((e) => e.statut === 200), false);
+  });
+  test('P1.5b une réponse 200 écrit une ligne 200 avec la vue', async () => {
+    const m = mise();
+    await lire(m, '/rest/v1/factures?select=id');
+    assert.equal(m.evenements.length, 1);
+    assert.equal(m.evenements[0].statut, 200);
   });
 });
 

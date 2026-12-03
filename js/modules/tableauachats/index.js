@@ -41,6 +41,7 @@ export function reglages(page, ctx) {
 let montee = null;
 // Étape 3 : le nombre « à traiter » de la première lecture des prix de l'écran ouvert par tableau/hausses (promesse posée par l'écran, vidée dès qu'elle est réglée ou que l'écran est quitté).
 let nombreDeLEcran = null;
+export const DELAI_ATTENTE_NOMBRE_MS = 10000;
 
 export function demarrer() { /* aucune donnée à écouter : tout est lu dans la base à l'ouverture de l'écran */ }
 
@@ -95,7 +96,10 @@ export async function lireCompteurMenu(cle) {
   // Au moindre doute (lecture ratée, vue absente, liste coupée, accès non réglé, écran quitté avant la fin) : on compte comme avant, et on annonce le résultat (le menu a peut-être abandonné entre-temps).
   const attendu = nombreDeLEcran;
   if (attendu) {
-    const n = await attendu;
+    // Décision prise seul : au bout de 10 s sans nombre de l'écran, le menu compte comme avant (un menu sans nombre est pire qu'un nombre en retard).
+    let minuteur;
+    const trop = new Promise((r) => { minuteur = setTimeout(() => r(null), DELAI_ATTENTE_NOMBRE_MS); });
+    const n = await Promise.race([attendu, trop]).finally(() => clearTimeout(minuteur));
     if (Number.isInteger(n) && n >= 0) return n;
     const compte = await compterHaussesATraiter();
     annoncerCompteur(CLE_COMPTEUR_HAUSSES, compte);

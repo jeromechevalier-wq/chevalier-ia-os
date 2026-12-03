@@ -573,12 +573,14 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
       }
       return { lignes: r.rows, total: t, offset: a.offset };
     }, mesures);
-    // Une ligne de journal par demande de lecture réussie : le nom de la vue et des nombres, rien d'autre (liste blanche dans ligneDeJournalPorte).
-    journal({ voie: appelant.voie, action: 'table', statut: 200, vue: route.nom, offset, lignes: lignes.length, attenteMs: mesures.attenteMs, lectureMs: mesures.lectureMs, comptageMs: mesures.comptageMs ?? null, totalMs: maintenant() - debut });
+    // Une ligne de journal par demande de lecture réussie, écrite juste avant l'envoi avec le vrai statut : le nom de la vue et des nombres, rien d'autre (liste blanche dans ligneDeJournalPorte).
+    const noter = (statut) => journal({ voie: appelant.voie, action: 'table', statut, vue: route.nom, offset, lignes: lignes.length, attenteMs: mesures.attenteMs, lectureMs: mesures.lectureMs, comptageMs: mesures.comptageMs ?? null, totalMs: maintenant() - debut });
     if (objet) {
-      if (lignes.length !== 1) return envoyerJson(res, 406, { code: 'PGRST116', message: 'Une seule ligne était attendue.', details: `${lignes.length} lignes`, hint: null });
+      if (lignes.length !== 1) { noter(406); return envoyerJson(res, 406, { code: 'PGRST116', message: 'Une seule ligne était attendue.', details: `${lignes.length} lignes`, hint: null }); }
+      noter(200);
       return envoyerJson(res, 200, lignes[0], { 'Content-Range': contentRange(offset, 1, total) });
     }
+    noter(200);
     return envoyerJson(res, 200, lignes, { 'Content-Range': contentRange(offset, lignes.length, total) });
   }
 

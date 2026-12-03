@@ -30,7 +30,7 @@ async function poserBase(page, modes = {}) {
     const rep = (statut, data, entetes = {}) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     window.__accesBase = {
       jeton: 'jeton-fictif',
-      claims: { role: 'authenticated', espace_base: 'espace-essai', email: 'gestion@exemple.fr' },
+      claims: { role: 'authenticated', espace_base: 'espace-essai', email: 'essai@exemple.test' },
       fetchImpl: async (url) => {
         const u = new URL(url);
         if (!u.pathname.startsWith('/rest/v1/')) return rep(404, { message: 'inconnu' });
@@ -220,14 +220,14 @@ test('P3.3b démarrage sur Dirigeant : la période et les factures partent ensem
   await expect(page.locator('.ta-grille[data-onglet="dirigeant"]')).toBeVisible();
 });
 
-const TEXTE_ATTENDU = process.env.TEXTE_PRIX_BASE === undefined ? null : process.env.TEXTE_PRIX_BASE;
+// Pour régénérer le texte attendu (à ne faire que si l'écran change volontairement) : ECRIRE_TEXTE_PRIX=tests/e2e/fixtures-chargement-prix.json, puis relancer ce test.
 test('P3.4 le tableau Prix et hausses affiché est identique (même texte, filtres et pastille compris) à celui d’avant la PR', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page, ROUTE_PRIX);
   await expect(panneauPrix(page)).toBeVisible();
   await expect.poll(() => tout(page, 'v_td_chantiers')).toBe(1);
   await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À traiter2');
-  await page.waitForTimeout(1500); // les lectures après affichage (poids, négociations, calcul) sont finies
+  await expect(panneauPrix(page).locator('[data-action="ouvrir-poids"]')).toContainText('Poids € : A'); // les lectures après affichage sont arrivées
   const texte = await page.locator('.ta-zone').innerText();
   await page.locator('.ta-fb-item[data-filtre="chantier"] .ta-fb-bouton').first().click();
   const chantiers = await page.locator('.ta-fb-menu').innerText();
@@ -237,4 +237,14 @@ test('P3.4 le tableau Prix et hausses affiché est identique (même texte, filtr
   if (process.env.ECRIRE_TEXTE_PRIX) (await import('node:fs')).writeFileSync(process.env.ECRIRE_TEXTE_PRIX, vu);
   const attendu = (await import('node:fs')).readFileSync(new URL('./fixtures-chargement-prix.json', import.meta.url), 'utf8');
   expect(vu).toBe(attendu);
+});
+
+test('P3.6 si l’écran n’a pas annoncé son nombre au bout de 10 s, le menu compte comme avant (un menu sans nombre est pire qu’un nombre en retard)', async ({ page }) => {
+  test.setTimeout(60000);
+  await poserBase(page, { retarder: ['v_td_prix_lignes'] });
+  await ouvrir(page, ROUTE_PRIX);
+  await attendreDemande(page, 'v_td_prix_lignes');
+  expect(await compteurs(page, 'v_hausses_a_traiter')).toBe(0);
+  await expect.poll(() => compteurs(page, 'v_hausses_a_traiter'), { timeout: 20000 }).toBe(1);
+  await expect(compteurMenu(page)).toHaveText(/^2/);
 });
