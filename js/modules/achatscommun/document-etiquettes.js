@@ -1,0 +1,222 @@
+// Gabarit « document → étiquettes » (PR G, spec Courrier V1 §5.2 et critères G.1 à G.13, 03/12/2026) : l'écran de tri « une pièce à la fois », commun au Courrier
+// (lecteur d'e-mail, PR 8) et, plus tard, à l'écran d'une facture ouverte. Il n'est branché sur AUCUN module dans cette PR : rien ne change pour l'utilisateur.
+// À gauche : ce que rend le LECTEUR donné (texte ou élément) ; à droite : la proposition, « Valider » (jaune, le seul) et « Corriger ▾ » (menu des étiquettes données) ;
+// en haut : le titre, la pastille d'état et le navigateur « ‹ N sur M › » (touches ← →). États : chargement, vide, erreur du lecteur avec « Réessayer ».
+// Il n'écrit rien lui-même : « Valider » appelle le rappel donné ; chaque ouverture, choix et validation passe par le rappel `journaliser`. Aucun appel réseau, aucun stockage.
+// Les textes donnés sont toujours posés comme du texte (jamais d'HTML injecté). Pas de version téléphone : la même mise en page, rétrécie, sur un petit écran.
+import { h, icone, remplir, ouvrirMenu, valeurManquante } from '../../os/ui.js';
+import {
+  TEXTES, optionsConnues, etiquettesValides, propositionValide, raisonSansProposition, etatInitial, choisir, etiquetteAValider, validerPossible,
+  debutValidation, validationReussie, validationEchouee, messageErreur, lienSur, ligneProposition, etatNavigation, sensDeTouche,
+} from './document-etiquettes-logique.js';
+
+/** La feuille de style du gabarit, ajoutée au premier usage (index.html reste inchangé). */
+export function feuilleGabarit() {
+  if (typeof document === 'undefined' || document.querySelector('link[data-document-etiquettes]')) return;
+  const l = document.createElement('link');
+  l.rel = 'stylesheet';
+  l.href = new URL('../../../css/document-etiquettes.css', import.meta.url).href;
+  l.dataset.documentEtiquettes = '1';
+  document.head.append(l);
+}
+
+/** Un contenu donné : un élément est posé tel quel, tout le reste devient du texte. */
+const contenu = (v) => (v instanceof Node ? v : (v === null || v === undefined ? '' : String(v)));
+
+/**
+ * Monte le gabarit dans `conteneur`. Options (OPTIONS_GABARIT, toutes facultatives) :
+ *  - titre (texte), etat ({ libelle, classe }), retour ({ href, libelle }) : le haut de l'écran ;
+ *  - nomDocument (texte ou élément) : en tête du cadre de droite ;
+ *  - lecteur() : rend (ou promet) le document à montrer à gauche, texte ou élément ; absent = cas vide (texteVide) ; une erreur = cas d'erreur (texteErreur + « Réessayer ») ;
+ *  - proposition ({ etiquette, libelle?, raison }) ; sans étiquette = « Pas de proposition » avec la raison donnée ;
+ *  - etiquettes ([{ id, libelle }]) : le menu « Corriger », rien d'écrit en dur ;
+ *  - rangement ({ etiquette, texte, lien }) : la pièce est déjà validée ;
+ *  - valider(etiquette) : rappel (peut promettre { texte, lien: { libelle, href } }) ; une erreur s'affiche sous les boutons ;
+ *  - navigation ({ position, total, precedent(), suivant() }) : le navigateur « N sur M » ; absent = pas de navigateur ;
+ *  - journaliser(evenement) : { type: 'ouverture' | 'choix' | 'validation', etiquette? }.
+ * Rend { element, recharger(), detruire() }.
+ */
+export function monterDocumentEtiquettes(conteneur, options = {}) {
+  feuilleGabarit();
+  const o = optionsConnues(options);
+  const etiquettes = etiquettesValides(o.etiquettes);
+  const proposition = o.proposition ?? null;
+  const nav = etatNavigation(o.navigation);
+  let etat = etatInitial(o.rangement);
+  let vivant = true;
+  let numeroLecture = 0;
+  let ouvert = false;
+
+  const journal = (evenement) => {
+    if (typeof o.journaliser !== 'function') return;
+    try { o.journaliser(Object.freeze({ ...evenement })); } catch (e) { console.warn('Journal du tri : rappel en échec', e?.message ?? e); }
+  };
+
+  const racine = h('section', { class: 'de-gabarit', dataset: { role: 'document-etiquettes' } });
+  const corps = h('div', { class: 'de-corps', dataset: { role: 'de-corps' } });
+  racine.append(dessinerTete(), corps);
+  conteneur.replaceChildren(racine);
+
+  // ------------------------------------------------------------ haut : titre, état, navigateur
+  function dessinerTete() {
+    const retour = o.retour && lienSur(o.retour.href)
+      ? h('a', { class: 'bouton-icone de-retour', href: lienSur(o.retour.href), 'aria-label': String(o.retour.libelle || TEXTES.retour), dataset: { action: 'retour' } }, icone('chevron-left', { taille: 18 }))
+      : null;
+    const pastille = o.etat?.libelle ? h('span', { class: `badge ${o.etat.classe ? String(o.etat.classe) : 'badge-attention'} de-etat`, dataset: { role: 'de-etat' } }, String(o.etat.libelle)) : null;
+    const gauche = h('div', { class: 'de-titre-zone' },
+      h('h1', { class: 'de-titre', dataset: { role: 'de-titre' } }, retour, h('span', {}, contenu(o.titre))),
+      pastille);
+    return h('header', { class: 'de-tete' }, gauche, dessinerNavigation());
+  }
+
+  function dessinerNavigation() {
+    if (!nav) return null;
+    const bouton = (sens, nomIcone, libelle, actif) => h('button', {
+      type: 'button', class: 'bouton-icone de-nav-bouton', 'aria-label': libelle, title: libelle, disabled: !actif, dataset: { action: `nav-${sens}` },
+      onclick: () => aller(sens),
+    }, icone(nomIcone, { taille: 16 }));
+    return h('nav', { class: 'de-navigation', 'aria-label': TEXTES.navigation, dataset: { role: 'de-navigation' } },
+      bouton('precedent', 'chevron-left', TEXTES.precedent, nav.precedent),
+      h('span', { class: 'de-nav-texte', dataset: { role: 'de-nav-texte' } }, nav.texte),
+      bouton('suivant', 'chevron-right', TEXTES.suivant, nav.suivant));
+  }
+
+  function aller(sens) {
+    if (!vivant || !nav || !nav[sens]) return;
+    o.navigation[sens]();
+  }
+
+  const surTouche = (e) => {
+    if (!vivant) return;
+    if (!racine.isConnected) { detruire(); return; }
+    const cible = e.target;
+    const saisieActive = Boolean(cible && (cible.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(cible.tagName)));
+    const menuOuvert = Boolean(document.querySelector('.menu-pop, dialog[open], [role="dialog"]'));
+    const sens = sensDeTouche(e, { saisieActive, menuOuvert });
+    if (!sens || !nav?.[sens]) return;
+    e.preventDefault();
+    aller(sens);
+  };
+  if (nav) document.addEventListener('keydown', surTouche);
+
+  // ------------------------------------------------------------ corps : chargement, vide, erreur, document
+  function etatChargement() {
+    return h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'chargement' } }, h('p', {}, TEXTES.chargement));
+  }
+  function etatVide() {
+    return h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, contenu(o.texteVide || TEXTES.vide)));
+  }
+  function etatErreur() {
+    return h('div', { class: 'etat-vide carte-section', role: 'alert', dataset: { etat: 'erreur' } },
+      h('p', { class: 'de-erreur-texte' }, icone('triangle-alert', { taille: 18 }), contenu(o.texteErreur || TEXTES.erreurLecteur)),
+      h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => recharger() },
+        icone('refresh-cw', { taille: 16 }), TEXTES.reessayer));
+  }
+
+  async function recharger() {
+    if (!vivant) return;
+    const n = ++numeroLecture;
+    if (typeof o.lecteur !== 'function') { remplir(corps, etatVide()); return; }
+    remplir(corps, etatChargement());
+    let rendu;
+    try {
+      rendu = await o.lecteur();
+    } catch (e) {
+      if (!vivant || n !== numeroLecture) return;
+      console.warn('Lecteur du document : échec', e?.message ?? e);
+      remplir(corps, etatErreur());
+      return;
+    }
+    if (!vivant || n !== numeroLecture) return;
+    const zoneDocument = h('div', { class: 'carte-section de-document', dataset: { role: 'de-document' } }, contenu(rendu));
+    cadre = h('aside', { class: 'carte-section de-proposition', dataset: { role: 'de-proposition' } });
+    remplir(corps, h('div', { class: 'de-grille', dataset: { role: 'de-grille' } }, zoneDocument, cadre));
+    dessinerCadre();
+    if (!ouvert) { ouvert = true; journal({ type: 'ouverture' }); }
+  }
+
+  // ------------------------------------------------------------ cadre de droite : proposition, boutons, résultat
+  let cadre = null;
+  let boutonCorriger = null;
+
+  function dessinerCadre() {
+    if (!cadre) return;
+    const ligne = ligneProposition(etat, proposition, etiquettes);
+    const p = propositionValide(proposition);
+    const valeur = ligne.sansProposition
+      ? h('span', { class: 'de-sans-proposition', dataset: { role: 'de-sans-proposition' } }, TEXTES.pasDeProposition)
+      : h('span', { class: 'badge badge-calcule de-etiquette', dataset: { role: 'de-etiquette' } }, ligne.etiquette);
+    let raison = null;
+    if (!etat.choix) {
+      if (ligne.sansProposition) {
+        const r = raisonSansProposition(proposition);
+        raison = r ? h('p', { class: 'de-raison', dataset: { role: 'de-raison' } }, r)
+          : h('p', { class: 'de-raison', dataset: { role: 'de-raison' } }, valeurManquante(TEXTES.raisonSansPropositionAbsente, 'Raison'));
+      } else if (p) {
+        raison = h('p', { class: 'de-raison', dataset: { role: 'de-raison' } }, p.raison ?? valeurManquante(TEXTES.raisonAbsente, 'Raison'));
+      }
+    }
+    const possible = validerPossible(etat, proposition);
+    const boutonValider = h('button', {
+      type: 'button', class: `bouton bouton-petit ${possible ? 'bouton-principal' : 'bouton-secondaire'}`, disabled: !possible, dataset: { action: 'valider' },
+      onclick: () => valider(),
+    }, icone('check', { taille: 16 }), TEXTES.valider);
+    boutonCorriger = h('button', {
+      type: 'button', class: 'bouton bouton-petit bouton-secondaire', 'aria-haspopup': 'menu', 'aria-expanded': 'false', dataset: { action: 'corriger' },
+      disabled: etat.enCours, onclick: () => ouvrirCorriger(),
+    }, TEXTES.corriger, icone('chevron-down', { taille: 16 }));
+    const erreur = etat.erreur ? h('p', { class: 'de-erreur', role: 'alert', dataset: { role: 'de-erreur' } }, etat.erreur) : null;
+    const resultat = etat.resultat ? h('p', { class: 'de-resultat', role: 'status', dataset: { role: 'de-resultat' } },
+      etat.resultat.texte,
+      etat.resultat.lien ? [' · ', h('a', { href: etat.resultat.lien.href, class: 'de-resultat-lien', dataset: { role: 'de-resultat-lien' } }, `${etat.resultat.lien.libelle} →`)] : null) : null;
+    remplir(cadre,
+      o.nomDocument !== undefined && o.nomDocument !== null && o.nomDocument !== '' ? h('div', { class: 'de-nom', dataset: { role: 'de-nom' } }, contenu(o.nomDocument)) : null,
+      h('p', { class: 'de-ligne', dataset: { role: 'de-ligne' } }, h('span', { class: 'de-prefixe' }, ligne.prefixe), ' ', valeur),
+      raison,
+      h('div', { class: 'de-boutons' }, boutonValider, boutonCorriger),
+      erreur,
+      resultat);
+  }
+
+  function ouvrirCorriger() {
+    if (!vivant || etat.enCours || !boutonCorriger) return;
+    const items = etiquettes.length
+      ? etiquettes.map((e) => ({ libelle: e.libelle, action: () => surChoix(e.id) }))
+      : [{ texte: TEXTES.menuVide }];
+    ouvrirMenu(boutonCorriger, items);
+  }
+
+  function surChoix(id) {
+    if (!vivant || etat.enCours) return;
+    etat = choisir(etat, id, proposition);
+    journal({ type: 'choix', etiquette: String(id) });
+    dessinerCadre();
+    boutonCorriger?.focus();
+  }
+
+  async function valider() {
+    if (!vivant || !validerPossible(etat, proposition)) return;
+    const etiquette = etiquetteAValider(etat, proposition);
+    etat = debutValidation(etat);
+    dessinerCadre();
+    journal({ type: 'validation', etiquette });
+    try {
+      const r = typeof o.valider === 'function' ? await o.valider(etiquette) : null;
+      if (!vivant) return;
+      etat = validationReussie(etat, etiquette, r);
+    } catch (e) {
+      if (!vivant) return;
+      etat = validationEchouee(etat, messageErreur(e));
+    }
+    dessinerCadre();
+  }
+
+  function detruire() {
+    if (!vivant) return;
+    vivant = false;
+    document.removeEventListener('keydown', surTouche);
+  }
+
+  recharger();
+  return { element: racine, recharger, detruire };
+}
