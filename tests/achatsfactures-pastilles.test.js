@@ -1,44 +1,44 @@
-// Module Achats « Factures » (25/11/2026, PR 8a) : tests de la pastille des contrôles (couleur, texte, jamais vert à tort) et du score de confiance.
+// Module Achats « Factures » (25/11/2026, PR 8a) : tests de la pastille des contrôles (couleur, texte, jamais vert à tort) (le score de confiance est retiré, PR A d'Achats).
 // Les cas sont ceux de l'appli d'origine (mêmes noms, mêmes valeurs) ; seules les fausses données changent (tests/_donnees-achatsfactures.js : aucune vraie identité, dépôt public).
 import { test, describe } from 'node:test';
 import { expect } from './_expect-achatsfactures.js';
 import { calculerPastilles as calculerBrut, niveauPastille, PASTILLE_INCONNUE } from '../js/modules/achatsfactures/pastilles.js';
 import { controleSiret, controlerFacture, normaliserIban, sirenDe } from '../js/modules/achatsfactures/controles.js';
-import { scoreConfiance, presentationScore, POIDS_CONTROLES } from '../js/modules/achatsfactures/score.js';
+import assert from 'node:assert/strict';
 import { IDENT, IBAN_D, IBAN_E, listeComplete, nombreLignes } from './_donnees-achatsfactures.js';
 
 const calculer = (toutes, lignes, complete, analyses, ibans) => calculerBrut(toutes, lignes, complete, analyses, ibans, IDENT);
 const c = (etat, o = {}) => ({ id: `x${Math.random()}`, titre: 'T', etat, phrase: 'phrase', ...o });
-const neufs = (etat = 'ok') => Array.from({ length: 9 }, () => c(etat));
+const huit = (etat = 'ok') => Array.from({ length: 8 }, () => c(etat));
 const AV = { statut: 'a_valider', extraction: {}, extraction_erreur: null };
 
 describe('niveau de la pastille', () => {
-  test('9 contrôles verts : vert', () => expect(niveauPastille(neufs(), AV).niveau).toBe('ok'))
+  test('8 contrôles verts : vert (PR A d’Achats : un contrôle de moins)', () => expect(niveauPastille(huit(), AV).niveau).toBe('ok'))
   test('une anomalie : danger rouge', () => {
-    const p = niveauPastille([...neufs().slice(1), c('anomalie', { titre: 'Doublon', phrase: 'Doublon : déjà acceptée.' })], AV)
+    const p = niveauPastille([...huit().slice(1), c('anomalie', { titre: 'Doublon', phrase: 'Doublon : déjà acceptée.' })], AV)
     expect(p.niveau).toBe('danger'); expect(p.rouge).toBe(true); expect(p.texte).toContain('Anomalie : ')
   })
   test('seulement une alerte : danger orange (premier IBAN vu par exemple)', () => {
-    const p = niveauPastille([...neufs().slice(1), c('alerte')], AV)
+    const p = niveauPastille([...huit().slice(1), c('alerte')], AV)
     expect(p.niveau).toBe('danger'); expect(p.rouge).toBe(false)
   })
   test('un « à confirmer » gris : danger orange, jamais vert', () => {
-    const p = niveauPastille([...neufs().slice(1), c('indisponible', { aConfirmer: true })], AV)
+    const p = niveauPastille([...huit().slice(1), c('indisponible', { aConfirmer: true })], AV)
     expect(p.niveau).toBe('danger'); expect(p.rouge).toBe(false)
   })
   test('un contrôle indisponible simple : jamais vert, gris', () => {
-    const p = niveauPastille([...neufs().slice(1), c('indisponible')], AV)
+    const p = niveauPastille([...huit().slice(1), c('indisponible')], AV)
     expect(p.niveau).toBe('neutre'); expect(p.texte).toBe('Rien de spécial')
   })
   test('les contrôles « Bientôt » sont ignorés', () => {
-    expect(niveauPastille([...neufs(), c('indisponible', { bientot: true })], AV).niveau).toBe('ok')
+    expect(niveauPastille([...huit(), c('indisponible', { bientot: true })], AV).niveau).toBe('ok')
   })
   test('l’infobulle cite 2 points au plus', () => {
-    const p = niveauPastille([c('anomalie', { phrase: 'T : un' }), c('anomalie', { phrase: 'T : deux' }), c('alerte', { phrase: 'T : trois' }), ...neufs().slice(3)], AV)
+    const p = niveauPastille([c('anomalie', { phrase: 'T : un' }), c('anomalie', { phrase: 'T : deux' }), c('alerte', { phrase: 'T : trois' }), ...huit().slice(3)], AV)
     expect(p.texte).toContain('un'); expect(p.texte).toContain('deux'); expect(p.texte).not.toContain('trois'); expect(p.texte).toContain('1 autre')
   })
   test('facture illisible : gris avec la phrase dédiée', () => {
-    expect(niveauPastille(neufs('indisponible'), { statut: 'a_valider', extraction: null, extraction_erreur: 'pdf_trop_gros' }).texte).toBe('Contrôles non faits : à regarder à la main')
+    expect(niveauPastille(huit('indisponible'), { statut: 'a_valider', extraction: null, extraction_erreur: 'pdf_trop_gros' }).texte).toBe('Contrôles non faits : à regarder à la main')
   })
   test('facture décidée : toujours gris', () => {
     const p = niveauPastille([c('anomalie')], { ...AV, statut: 'acceptee' })
@@ -51,7 +51,7 @@ describe('6. SIRET : annuaire indisponible', () => {
     const x = { fournisseur: { nom: 'Point Q', siret: '50000000500008', siren: null, adresse: null }, annuaire: { interroge: false } }
     const siret = controleSiret(x)
     expect(siret.etat).toBe('indisponible'); expect(siret.aConfirmer).toBe(true)
-    const p = niveauPastille([...neufs().slice(1), siret], AV)
+    const p = niveauPastille([...huit().slice(1), siret], AV)
     expect(p.niveau).toBe('danger'); expect(p.rouge).toBe(false); expect(p.texte).toContain('n’a pas été fait')
   })
 })
@@ -179,85 +179,12 @@ describe('5 : pastille et IBAN confirmés', () => {
   })
 })
 
-// ---------------------------------------------------------------- score de confiance (lib/score-confiance de l'appli d'origine)
-const tous = (etat = 'ok', surcharge = {}) => Object.keys(POIDS_CONTROLES).map((id) => ({ id, titre: id, etat, phrase: 'x', ...surcharge[id] }))
-
-describe('score de confiance', () => {
-  test('1 : tout vert = 100, jamais écrit comme une garantie', () => {
-    const s = scoreConfiance(tous())
-    expect(s.score).toBe(100); expect(s.niveau).toBe('eleve'); expect(s.texte).toContain('pas une garantie')
-  })
-  test('2 : une anomalie plafonne à 40', () => {
-    const s = scoreConfiance(tous('ok', { totaux: { etat: 'anomalie' } }))
-    expect(s.score).toBeLessThanOrEqual(40); expect(s.niveau).toBe('faible')
-  })
-  test('3 : SIRET non fait (annuaire en panne) : score plafonné à 70 et cité comme non fait, jamais 100', () => {
-    const s = scoreConfiance(tous('ok', { siret: { etat: 'indisponible', aConfirmer: true } }))
-    expect(s.score).toBeLessThanOrEqual(70); expect(s.nonFaits).toEqual(['siret']); expect(s.texte).toContain('non faits : siret')
-  })
-  test('4 : un contrôle non fait pèse sur le score même sans « à confirmer »', () => {
-    expect(scoreConfiance(tous('ok', { lignes: { etat: 'indisponible' } })).score).toBeLessThan(100)
-  })
-  test('5 : trop peu de contrôles faits : pas de score', () => {
-    const s = scoreConfiance(tous('indisponible'))
-    expect(s.score).toBeNull(); expect(s.niveau).toBe('non_evalue')
-  })
-  test('6 : les alertes baissent le score sans le mettre à zéro', () => {
-    const s = scoreConfiance(tous('alerte'))
-    expect(s.score).toBe(40)
-  })
-  test('7 : les contrôles « bientôt » sont ignorés', () => {
-    expect(scoreConfiance([...tous(), { id: 'futur', titre: 'f', etat: 'indisponible', phrase: '', bientot: true }]).score).toBe(100)
-  })
-  test('8a : une seule alerte : jamais vert', () => {
-    const s = scoreConfiance(tous('ok', { iban: { etat: 'alerte' } }))
-    expect(s.score).toBeLessThanOrEqual(84); expect(s.niveau).not.toBe('eleve')
-  })
-  test('8b : montants illisibles (totaux non fait) : jamais vert', () => {
-    expect(scoreConfiance(tous('ok', { totaux: { etat: 'indisponible' } })).niveau).not.toBe('eleve')
-  })
-  test('8c : destinataire illisible : jamais vert', () => {
-    expect(scoreConfiance(tous('ok', { destinataire: { etat: 'indisponible' } })).niveau).not.toBe('eleve')
-  })
-  test('8d : facture sans IBAN (contrôle non fait) : jamais vert, c’est voulu', () => {
-    expect(scoreConfiance(tous('ok', { iban: { etat: 'indisponible' } })).score).toBeLessThanOrEqual(84)
-  })
-  test('8e : SIREN seul (SIRET en alerte) : 70 au plus', () => {
-    expect(scoreConfiance(tous('ok', { siret: { etat: 'alerte' } })).score).toBeLessThanOrEqual(70)
-  })
-  test('8f : alerte de l’écran (nom différent) : pas vert, phrase non rassurante', () => {
-    const r = scoreConfiance(tous(), 1)
-    expect(r.score).toBeLessThanOrEqual(84)
-    const p = presentationScore(r, 1)
-    expect(p.couleur).not.toBe('vert'); expect(p.phrase).not.toContain('aucun point'); expect(p.phrase).toContain('1 alerte')
-  })
-  test('8g : tout vert sans rien : 100 et vert', () => {
-    const r = scoreConfiance(tous())
-    expect(r.score).toBe(100); expect(presentationScore(r).couleur).toBe('vert')
-  })
-})
-
-const r = (o) => ({ score: 90, niveau: 'eleve', couverture: 100, nonFaits: [], alertes: [], anomalie: false, texte: '', ...o })
-
-describe('1. barre de score de confiance (présentation)', () => {
-  test('1a. couleur par seuil : vert 85+, orange 60-84, rouge en dessous', () => {
-    expect(presentationScore(r({ score: 85, niveau: 'eleve' })).couleur).toBe('vert')
-    expect(presentationScore(r({ score: 72, niveau: 'moyen', nonFaits: ['SIRET'] })).couleur).toBe('orange')
-    expect(presentationScore(r({ score: 59, niveau: 'faible' })).couleur).toBe('rouge')
-  })
-  test('1b. non calculé : gris, phrase dédiée', () => {
-    const p = presentationScore(r({ score: null, niveau: 'non_evalue' }))
-    expect(p.couleur).toBe('gris'); expect(p.phrase).toBe('Non calculé : trop peu de contrôles faits')
-  })
-  test('1c. phrases : élevée, moyenne avec raison, faible avec anomalie', () => {
-    expect(presentationScore(r({})).phrase).toBe('Élevée : aucun point d’attention')
-    expect(presentationScore(r({ score: 72, niveau: 'moyen', nonFaits: ['SIRET'] })).phrase).toBe('Moyenne : 1 contrôle non fait (SIRET)')
-    expect(presentationScore(r({ score: 30, niveau: 'faible', anomalie: true })).phrase).toBe('Faible : une anomalie à regarder')
-  })
-  test('1d. la valeur s’écrit « 72 / 100 »', () => {
-    expect(presentationScore(r({ score: 72, niveau: 'moyen', nonFaits: ['SIRET'] })).valeur).toBe('72 / 100')
-  })
-  test('1e. le résultat réel de scoreConfiance alimente la présentation sans erreur', () => {
-    expect(presentationScore(scoreConfiance([])).couleur).toBe('gris')
+// ---------------------------------------------------------------- score de confiance : RETIRÉ (PR A d'Achats, D35, 03/12/2026)
+// Les cas du score (poids, seuils, plafonds, barre) sont retirés avec lui, par décision de Jérôme (« Ce score n'a pas de sens ») : la pastille ne dépend que des points affichés.
+describe('score de confiance : retiré', () => {
+  test('A.4 le fichier du score n’existe plus et la pastille garde son rôle sans lui : tout vert = vert, un point affiché = danger', async () => {
+    await assert.rejects(import('../js/modules/achatsfactures/score.js'), { code: 'ERR_MODULE_NOT_FOUND' })
+    expect(niveauPastille(huit(), AV).niveau).toBe('ok')
+    expect(niveauPastille([...huit().slice(1), c('alerte')], AV).niveau).toBe('danger')
   })
 })

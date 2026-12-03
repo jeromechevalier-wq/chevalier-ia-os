@@ -1,6 +1,6 @@
 // Module Achats « Factures » (25/11/2026, PR 8b) : la page EXAMINER et « + Facture ». Un test par critère (le nom commence par son numéro). Aucun réseau réel : la base, le stockage et les webhooks sont un faux réseau
 // posé par le crochet de test `window.__accesBase` (émulateurs seulement), plus une route qui sert un PDF fictif fabriqué ici. Fausses données : tests/_donnees-achatsfactures.js (aucune vraie identité).
-//  E1 ouverture depuis la liste : PDF, champs, lignes, message, score, contrôles ; E2 courriel complet et « Nos contrôles anti-arnaque » ; E3 accepter (agence proposée par le SIRET) ; E4 refuser un doublon, le refus du
+//  E1 ouverture depuis la liste : PDF, champs, lignes, contrôles (PR A d'Achats : plus de score ni de message d'e-mail) ; E2 « Nos contrôles anti-arnaque » ; E3 accepter (agence proposée par le SIRET) ; E4 refuser un doublon, le refus du
 //  serveur garde la fenêtre ouverte ; E5 accepter malgré une alerte exige un motif ; E6 relier et rouvrir une facture décidée ; E7 cas vides et cas d'erreur (introuvable, lecture en panne, PDF illisible, sans courriel) ;
 //  E8 « + Facture » ; 2a/2b facture déjà ajoutée (message daté, lien vers la fiche existante, rien en double) ; 2c nouveau scan d'une facture « à valider » (succès « déjà connue », liste rechargée) ; E9 téléphone (une page à la fois) et thème sombre, sans défilement horizontal ; E10 séparateur au clavier.
 // Captures dans tests/e2e/captures/achatsfactures/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
@@ -185,7 +185,7 @@ async function attendreTiretInfo(zone, bulle, nombre = 1) {
     await expect(manques.nth(i).locator('button[data-role="info"] [role="tooltip"]')).toHaveText(bulle);
   }
 }
-test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois lignes, message, score et contrôles', async ({ page }, info) => {
+test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois lignes et contrôles (ni score, ni message d\'e-mail)', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
   await expect(page.getByRole('heading', { name: 'Point Q Matériaux', level: 1 })).toBeVisible();
   await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
@@ -195,19 +195,20 @@ test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois l
   await expect(bloc(page, 'champs').locator('[data-champ="numero"]')).toContainText('FA-2026-0412');
   await expect(bloc(page, 'champs').locator('[data-champ="ttc"]')).toContainText(/1\s?541,40/);
   await expect(bloc(page, 'lignes').locator('tbody tr')).toHaveCount(3);
-  // B9 (règle du 02/12/2026) : une case que la lecture n'a pas remplie montre « – » suivi du ⓘ ; plus aucun « — » dans les champs ni dans les lignes.
-  await attendreTiretInfo(bloc(page, 'champs').locator('[data-champ="expediteur"]'), 'Expéditeur inconnu : la facture n’est pas arrivée par e-mail, ou son courriel n’a pas pu être lu.');
-  expect(await bloc(page, 'champs').innerText()).not.toContain('—');
+  // B9 (règle du 02/12/2026) : plus aucun « — » dans les champs ni dans les lignes. PR A d'Achats (A.5) : plus de ligne « Envoyée par » ; le « – ⓘ » d'une case vide est vu sur une facture sans numéro (test B9 ci-dessous).
+  await expect(bloc(page, 'champs').locator('[data-champ="expediteur"]')).toHaveCount(0);
+  expect(await bloc(page, 'champs').innerText()).not.toMatch(/Envoyée par|—/);
   // Une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
   await expect(bloc(page, 'lignes').locator('td[data-libelle="Remise"]')).toHaveText(['—', '—', '—']);
   await expect(bloc(page, 'lignes').locator('[data-role="donnee-manquante"]')).toHaveCount(0);
-  await bloc(page, 'champs').locator('[data-champ="expediteur"] button[data-role="info"]').hover();
   await bloc(page, 'lignes').scrollIntoViewIfNeeded();
-  await capturer(page, info, 'B9-facture-champs-tiret-info');
-  await page.mouse.move(2, 2);
-  await expect(bloc(page, 'message').locator('[data-role="message-extrait"]')).toContainText('Veuillez trouver ci-joint la facture du mois.');
-  await expect(page.locator('.score-barre')).toBeVisible();
-  await expect(bloc(page, 'controles').locator('li.controle[data-etat]')).toHaveCount(9);
+  await capturer(page, info, 'B9-facture-champs');
+  // A.4 / A.9 (PR A d'Achats) : ni barre « Score de confiance », ni bloc « Message de l'expéditeur », même pour une facture arrivée par e-mail.
+  await expect(page.locator('.score-barre')).toHaveCount(0);
+  await expect(page.getByText(/Score de confiance|\/ 100/)).toHaveCount(0);
+  await expect(bloc(page, 'message')).toHaveCount(0);
+  await expect(page.getByText('Message de l’expéditeur')).toHaveCount(0);
+  await expect(bloc(page, 'controles').locator('li.controle[data-etat]')).toHaveCount(8); // PR A d'Achats : le contrôle « Adresse d'envoi » est retiré
   await expect(bloc(page, 'controles').locator('li.controle-bientot')).toHaveCount(3);
   await expect(page.getByText('Ces contrôles sont une aide, pas une garantie').first()).toBeVisible();
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -216,22 +217,26 @@ test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois l
   expect((await appelsVers(page, '/storage/v1/object/sign/factures/espace-essai/a1.pdf')).length).toBeGreaterThan(0);
 });
 
-test('E2 « Voir le courriel complet » (texte, jamais du HTML) et « Nos contrôles anti-arnaque »', async ({ page }, info) => {
+test('E2 « Nos contrôles anti-arnaque » (8 contrôles, plus d\'adresse d\'envoi) ; aucun bouton « Voir le courriel complet » (PR A d\'Achats, A.9)', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
   await versVerifications(page);
-  await bloc(page, 'message').getByRole('button', { name: 'Voir le courriel complet' }).click();
-  const fenetre = page.getByRole('dialog');
-  await expect(fenetre).toContainText('compta@pointq.example');
-  await expect(fenetre).toContainText('facture.pdf');
-  await expect(fenetre.locator('[data-role="courriel-texte"]')).toContainText('<b>Cordialement</b>'); // affiché tel quel, jamais interprété
-  await expect(fenetre.locator('[data-role="courriel-texte"] b')).toHaveCount(0);
-  await capturer(page, info, 'E2-courriel');
-  await fenetre.locator('.dialogue-pied').getByRole('button', { name: 'Fermer' }).click();
+  await expect(page.getByRole('button', { name: 'Voir le courriel complet' })).toHaveCount(0);
   await bloc(page, 'controles').getByRole('button', { name: 'Nos contrôles anti-arnaque' }).click();
   await expect(page.getByRole('dialog')).toContainText('À quoi ça sert');
-  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(9);
+  await expect(page.getByRole('dialog').locator('[data-controle]')).toHaveCount(8);
+  await expect(page.getByRole('dialog')).not.toContainText('Adresse d’envoi');
+  await capturer(page, info, 'E2-nos-controles');
   await page.getByRole('dialog').locator('.dialogue-pied').getByRole('button', { name: 'Fermer' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('B9 facture sans numéro : la case vide montre « – » + ⓘ avec sa bulle (règle du 02/12/2026), toujours aucun « Envoyée par »', async ({ page }, info) => {
+  await ouvrirExaminer(page, 'a3');
+  await versVerifications(page);
+  await attendreTiretInfo(bloc(page, 'champs').locator('[data-champ="numero"]'), 'Non lu sur la facture.');
+  await expect(bloc(page, 'champs').locator('[data-champ="expediteur"]')).toHaveCount(0);
+  await bloc(page, 'champs').locator('[data-champ="numero"] button[data-role="info"]').hover();
+  await capturer(page, info, 'B9-facture-champs-tiret-info');
 });
 
 test('A1-11 E3 accepter (par la porte, zéro webhook) : l\'agence est proposée d\'après le SIRET, le corps envoyé n\'a ni identité ni champ en trop', async ({ page }, info) => {
@@ -348,14 +353,13 @@ test('E7a lecture en panne : message clair, puis « Réessayer » une fois la pa
   await expect(page.getByRole('heading', { name: 'Point Q Matériaux', level: 1 })).toBeVisible();
 });
 
-test('E7b PDF illisible : message clair et « Réessayer » (le reste de la page marche) ; facture sans courriel : pas de message', async ({ page }, info) => {
+test('E7b PDF illisible : message clair et « Réessayer » (le reste de la page marche) ; facture sans e-mail d\'origine : même écran', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a4', { pdfIllisible: true });
   await expect(page.locator('[data-etat="pdf-indisponible"]')).toContainText('Le PDF n’a pas pu être lu', { timeout: 15000 });
   await expect(page.locator('[data-action="reessayer-pdf"]')).toBeVisible();
   await capturer(page, info, 'E7b-pdf-illisible');
   await versVerifications(page);
-  await expect(bloc(page, 'message').locator('[data-etat="message-vide"]')).toBeVisible();
-  await expect(bloc(page, 'message').getByRole('button', { name: 'Voir le courriel complet' })).toHaveCount(0);
+  await expect(bloc(page, 'message')).toHaveCount(0); // A.9 : plus de bloc « message » ; l'écran est le même avec ou sans e-mail d'origine
   await expect(page.locator('[data-role="probleme-lecture"]')).toContainText('Analyse non disponible');
   await expect(bloc(page, 'lignes').locator('[data-etat="lignes-vides"]')).toBeVisible();
 });

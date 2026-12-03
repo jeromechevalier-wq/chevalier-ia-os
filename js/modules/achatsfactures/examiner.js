@@ -1,4 +1,4 @@
-// Page « Examiner » d'une facture (module Achats « Factures », PR 8b) : le PDF à gauche, les champs, les lignes, « Nos contrôles », le score de confiance, le message de l'expéditeur et la décision à droite.
+// Page « Examiner » d'une facture (module Achats « Factures », PR 8b) : le PDF à gauche, les champs, les lignes, « Nos contrôles » et la décision à droite. PR A d'Achats (03/12/2026) : plus de score sur 100, plus d'information d'e-mail : l'écran est le même quel que soit le canal d'arrivée (D35, D37, D38).
 // Sur téléphone : une page à la fois (deux onglets, « Facture » et « Vérifications »), jamais de défilement horizontal.
 // LECTURES : seulement par le client de la base (donnees-examiner.js) ; ÉCRITURES (accepter, refuser, créer une agence, archiver, rouvrir, relier, changer de chantier) : seulement par la couche des actions métier ; n8n garde les règles.
 // Une lecture porte un numéro : la réponse d'une lecture plus récente (ou d'un écran quitté) est ignorée. La page est relue après chaque écriture. Trois cas partout : chargement, cas vide (facture introuvable), cas d'erreur avec « Réessayer ».
@@ -13,7 +13,7 @@ import { creerDonnees } from './donnees.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
-import { chargement as chargementListe, etatErreur, etatVide, barreScore } from './composants.js';
+import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai, CONFIRMATION_IBAN_FAUX_AILLEURS } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { identiteEspace } from '../achatscommun/identite-espace.js';
@@ -21,15 +21,14 @@ import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depasseme
 import { fenetreResultat } from '../achatscommun/fenetre-resultat.js';
 import { recompterNegociations, recompterHaussesATraiter } from '../achatscommun/periode-base.js';
 import { dessinerBandeauxPrix } from './bandeau-prix.js';
-import { scoreConfiance } from './score.js';
-import { preparerMessage, courrielAffichable, champOuTiret } from './courriel.js';
+import { champOuTiret } from './courriel.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { alerteNomFournisseur, offreRouverture, offreLiaison, construireCorps, motifValide, MOTIF_MIN, MESSAGE_ROUVERTE, MESSAGE_RELIEE, CODES_LIAISON_PERIMEE,
   LIBELLE_AUCUN_CHANTIER, AIDE_SANS_CHANTIER, PHRASE_ARCHIVEE, PHRASE_LIAISON_ARCHIVEE, TEXTE_CONFIRMATION,
   offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
 import { filtrerOptions, optionsChantiers, optionsAgences, preselectionAgence, champsAgenceDepuis, decouperSurligne, libelleAgence, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
 import { AVERTISSEMENT_COURT, INFO_COMPTE, BIENTOT } from './explications.js';
-import { fenetreCourriel, fenetreControles, fenetreMotif, fenetreAgence, fenetreLiaison, fenetreChangementChantier, fenetreIbanFauxAilleurs, MESSAGE_PAR_DEFAUT } from './fenetres.js';
+import { fenetreControles, fenetreMotif, fenetreAgence, fenetreLiaison, fenetreChangementChantier, fenetreIbanFauxAilleurs, MESSAGE_PAR_DEFAUT } from './fenetres.js';
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, DUREE_MESSAGE, BULLES_FACTURE } from './logique.js';
@@ -37,8 +36,8 @@ import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, 
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const MESSAGE_LECTURE = 'Impossible de charger cette facture. Vérifie ta connexion, puis réessaie.';
 const MESSAGE_INTROUVABLE = 'Cette facture est introuvable : elle a peut-être été retirée.';
-const ICONE_ETAT = { ok: 'circle-check', alerte: 'triangle-alert', anomalie: 'circle-x', indisponible: 'info', sans_objet: 'minus' };
-const TEXTE_ETAT = { ok: 'Tout va bien', alerte: 'À vérifier', anomalie: 'Anomalie', indisponible: 'Non vérifié', sans_objet: 'Sans objet' };
+const ICONE_ETAT = { ok: 'circle-check', alerte: 'triangle-alert', anomalie: 'circle-x', indisponible: 'info' };
+const TEXTE_ETAT = { ok: 'Tout va bien', alerte: 'À vérifier', anomalie: 'Anomalie', indisponible: 'Non vérifié' };
 const messageDe = (e) => (e instanceof Error && e.message ? e.message : MESSAGE_PAR_DEFAUT);
 /** A80 (041) : la base a vu un IBAN déclaré faux ailleurs que l'écran ne montrait pas (déclaré entre-temps, ou liste illisible) : la facture est relue. */
 const CODE_IBAN_FAUX_AILLEURS = 'iban_faux_ailleurs_non_confirme';
@@ -99,7 +98,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
   let lecture = 'chargement'; // chargement | ok | introuvable | erreur
   let numeroLecture = 0;
-  let d = null; // { f, lignes, courriel, meme, ailleurs, ibans, faux, chantiers, agences, noteListes }
+  let d = null; // { f, lignes, meme, ailleurs, ibans, faux, chantiers, agences, noteListes }
   let peutEtreAncienne = false;
   let occupe = false;
   let onglet = 'facture';
@@ -187,8 +186,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
     const iban = f.iban_normalise ?? normaliserIban(f.extraction?.iban);
-    const [li, co, me, ai, ib, ch, ag, fx, es, te] = await Promise.allSettled([
-      dn.listerLignes(f.id), dn.lireCourriel(f.courriel_id),
+    const [li, me, ai, ib, ch, ag, fx, es, te] = await Promise.allSettled([
+      dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : Promise.resolve([]),
       siren && iban ? dn.listerMemeIbanAilleurs(iban, siren, f.id) : Promise.resolve([]),
       dn.listerIbansConfirmes(), dn.listerChantiers(), dn.listerAgences(), typeof dn.listerIbansFaux === 'function' ? dn.listerIbansFaux(iban) : Promise.resolve([]),
@@ -201,7 +200,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (c === numeroControle) { prix = prixLu.prix; lettres = prixLu.lettres; prixEnCours = false; }
     }
     const val = (r) => (r.status === 'fulfilled' ? r.value : null);
-    d = { f, lignes: val(li), courriel: val(co), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected' };
+    d = { f, lignes: val(li), meme: val(me), ailleurs: val(ai), ibans: val(ib), faux: val(fx), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected' };
     lecture = 'ok'; peutEtreAncienne = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
     if (choixAgence && d.agences && !d.agences.some((a) => a.id === choixAgence.id)) choixAgence = null;
@@ -298,7 +297,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         ligneChamp('Fournisseur', estFactureTest(f) ? [nomFournisseur(f), ' ', etiquetteTest()] : nomFournisseur(f), 'fournisseur'), ligneChamp('Numéro', champOuTiret(f.numero), 'numero'),
         ligneChamp('Date', dateFr(f.date_facture), 'date'), ligneChamp('Total HT', eurosFacture(f.montant_ht, f), 'ht'),
         ligneChamp('TVA', eurosFacture(f.montant_tva, f), 'tva'), ligneChamp('Total TTC', eurosFacture(f.montant_ttc, f), 'ttc'),
-        ligneChamp('SIRET lu', champOuTiret(x?.siret), 'siret'), ligneChamp('Envoyée par', champOuTiret(f.email_expediteur), 'expediteur', BULLES_FACTURE.expediteur),
+        ligneChamp('SIRET lu', champOuTiret(x?.siret), 'siret'),
         ligneChamp('Reçue le', f.created_at ? dateHeureFr(f.created_at) : '—', 'recue', BULLES_FACTURE.recue)),
       estAvoir(f) ? h('p', { class: 'aide' }, 'C’est un avoir : les montants sont comptés en négatif.') : null);
   }
@@ -325,15 +324,6 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
             h('td', { dataset: { libelle: 'Remise' } }, l.remise_pct ? `${nombre(l.remise_pct)} %` : '—'), h('td', { class: 'montant', dataset: { libelle: 'Total HT' } }, ouManque(euros(l.montant_ht), BULLES_FACTURE.nonLu, 'Total HT')),
             h('td', { dataset: { libelle: 'TVA' } }, l.taux_tva === null || l.taux_tva === undefined ? ouManque('—', BULLES_FACTURE.nonLu, 'TVA') : `${nombre(l.taux_tva)} %`))))));
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), corps);
-  }
-
-  function blocMessage() {
-    const c = d.courriel;
-    const texte = c ? preparerMessage(c.corps_texte) : null;
-    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'message' } }, h('h2', {}, 'Message de l’expéditeur'),
-      texte ? h('p', { class: 'message-extrait', dataset: { role: 'message-extrait' } }, texte.length > 280 ? `${texte.slice(0, 280).trimEnd()}…` : texte)
-        : h('p', { class: 'aide', dataset: { etat: 'message-vide' } }, d.f.courriel_id ? 'Le message de l’expéditeur n’est pas disponible.' : 'Cette facture n’est pas arrivée par courriel : pas de message.'),
-      courrielAffichable(c) ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'voir-courriel' }, onclick: () => fenetreCourriel(c) }, icone('eye', { taille: 16 }), 'Voir le courriel complet') : null);
   }
 
   function blocControles(tous) {
@@ -690,17 +680,11 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   function panneau(f) {
     const controles = controlesDe();
-    const resultat = scoreConfiance(controles, alerteNomSupplementaire());
     const probleme = problemeLecture(f);
     return h('div', { class: 'examiner-panneau', dataset: { role: 'panneau-verifications' } },
       probleme ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'probleme-lecture' } }, probleme) : null,
-      barreScore(resultat, { alertesSupplementaires: alerteNomSupplementaire(), surDetail: () => document.getElementById('nos-controles')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }) }),
-      blocDecision(), blocChamps(f), blocLignes(), blocMessage(), blocControles(controles));
+      blocDecision(), blocChamps(f), blocLignes(), blocControles(controles));
   }
-  const alerteNomSupplementaire = () => {
-    const a = choixAgence && d ? d.agences?.find((x) => x.id === choixAgence.id) : null;
-    return a && d.f.statut === 'a_valider' && alerteNomFournisseur(d.f.fournisseur, a.fournisseur?.nom) ? 1 : 0;
-  };
 
   function dessinerPoignee(grille) {
     const poignee = h('div', { class: 'examiner-separateur', role: 'separator', 'aria-orientation': 'vertical', tabIndex: 0, 'aria-label': 'Largeur de la facture', 'aria-valuemin': String(PART_MIN), 'aria-valuemax': String(PART_MAX), dataset: { role: 'separateur' } });

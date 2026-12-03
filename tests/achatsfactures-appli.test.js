@@ -89,7 +89,7 @@ describe('5, 6 et 8 fournisseurs du volet et fournisseur d\'une facture', () => 
     assert.equal(sans.agences[0].adresseLue, null);
     assert.equal(fournisseursDuVolet({ ...lu, factures: null }, MAINTENANT)[0].agences[0].adresseLue, null);
   });
-  test('6 une fiche par fournisseur, triée par nom : agences (sans les fusionnées), IBAN confirmé, nombre de factures, dernière facture, e-mail', () => {
+  test('6 une fiche par fournisseur, triée par nom : agences (sans les fusionnées), IBAN confirmé, nombre de factures, dernière facture ; l’e-mail n’est JAMAIS repris d’une facture (PR A d’Achats, A.5)', () => {
     const [pq, zf] = fournisseursDuVolet(lu, MAINTENANT);
     assert.equal(pq.nom, 'Point Q Matériaux');
     assert.deepEqual(pq.agences.map((a) => a.id), ['ag1']);
@@ -97,7 +97,7 @@ describe('5, 6 et 8 fournisseurs du volet et fournisseur d\'une facture', () => 
     assert.equal(pq.confirmation.id, 'c1');
     assert.equal(pq.nbFactures, 2);
     assert.equal(pq.derniere, '2026-11-20');
-    assert.equal(pq.email, 'compta@point-q.example');
+    assert.equal(pq.email, null, 'la facture « b » porte une adresse d’envoi : elle n’est plus prise comme e-mail du fournisseur');
     assert.equal(pq.changement, null);
     assert.equal(zf.nbFactures, 0);
     assert.equal(zf.iban, null);
@@ -658,8 +658,8 @@ describe('gestes IBAN communs (achatscommun/gestes-iban.js)', () => {
 describe('V6 V7 V8 V10 A18 : logique et lectures des fiches modifiables', async () => {
   const L = await import('../js/modules/achatsfactures/logique-appli.js');
   test('V6 champsFournisseurModifies : seulement ce qui a changé ; l’e-mail compare la valeur SAISIE ; vidé = null ; contrôle du nom et de l’e-mail', () => {
-    const fo = { id: 'fo1', nom: 'Point Q Matériaux', emailSaisi: null, emailFacture: 'factures@pointq.exemple.test' };
-    assert.deepEqual(L.champsFournisseurModifies(fo, { nom: ' Point  Q Matériaux ', email: '' }), {}, 'rien n’a changé (espaces rangés, e-mail de la facture non recopié)');
+    const fo = { id: 'fo1', nom: 'Point Q Matériaux', emailSaisi: null };
+    assert.deepEqual(L.champsFournisseurModifies(fo, { nom: ' Point  Q Matériaux ', email: '' }), {}, 'rien n’a changé (espaces rangés)');
     assert.deepEqual(L.champsFournisseurModifies(fo, { nom: 'Point Q', email: 'compta@exemple.test' }), { nom: 'Point Q', email: 'compta@exemple.test' });
     assert.deepEqual(L.champsFournisseurModifies({ ...fo, emailSaisi: 'compta@exemple.test' }, { email: '' }), { email: null });
     assert.deepEqual(L.champsFournisseurModifies(fo, { email: 'compta@exemple.test' }), { email: 'compta@exemple.test' }, 'un champ cadenassé (absent de la saisie) n’est jamais envoyé');
@@ -668,10 +668,10 @@ describe('V6 V7 V8 V10 A18 : logique et lectures des fiches modifiables', async 
     assert.equal(L.verifierFournisseurFiche({ nom: 'Point Q', email: 'pas-une-adresse' }), 'Cette adresse e-mail n’est pas valide.');
     assert.equal(L.verifierFournisseurFiche({ nom: 'Point Q', email: 'compta@exemple.test' }), null);
   });
-  test('V6 fournisseursDuVolet : e-mail saisi d’abord, sinon celui de la dernière facture ; emailsLus transmis', () => {
+  test('V6 fournisseursDuVolet : seulement l’e-mail saisi (jamais celui d’une facture, A.5) ; emailsLus transmis', () => {
     const base = { fournisseurs: [{ id: 'fo1', siren: '500000005', nom: 'Point Q' }], agences: [], ibans: [], faux: [], factures: [{ id: 'f1', fournisseur_siren: '500000005', date_facture: '2026-11-01', email_expediteur: 'factures@pointq.exemple.test' }] };
     const [sans] = fournisseursDuVolet(base, MAINTENANT);
-    assert.deepEqual([sans.emailSaisi, sans.emailFacture, sans.email, sans.emailsLus], [null, 'factures@pointq.exemple.test', 'factures@pointq.exemple.test', false]);
+    assert.deepEqual([sans.emailSaisi, sans.emailFacture, sans.email, sans.emailsLus], [null, undefined, null, false]);
     const [avec] = fournisseursDuVolet({ ...base, emailsLus: true, fournisseurs: [{ ...base.fournisseurs[0], email: ' compta@exemple.test ' }] }, MAINTENANT);
     assert.deepEqual([avec.emailSaisi, avec.email, avec.emailsLus], ['compta@exemple.test', 'compta@exemple.test', true]);
   });

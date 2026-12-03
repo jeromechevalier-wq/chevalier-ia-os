@@ -398,31 +398,6 @@ function partage(f, ailleurs, memeFournisseur, ibansConfirmes, ibansFaux) {
   return { ...base, etat: 'alerte', phrase: 'Cet IBAN figure sur une facture refusée d’un autre fournisseur : appelle avant d’accepter.' };
 }
 
-// ---------- 8. Adresse d'envoi ----------
-const adresseMail = (v) => (v ?? '').trim().toLowerCase() || null;
-
-/** A41 : phrase d'un contrôle « sans objet » (facture déposée à la main par « + Facture » : il n'y a pas d'e-mail d'envoi à comparer). */
-export const PHRASE_ADRESSE_SANS_OBJET = 'Sans objet : facture déposée à la main, sans e-mail d’envoi.';
-/** Une facture déposée à la main : aucun courriel relié (courriel_id LU et vide), aucun identifiant de message (email_message_id LU et vide) et aucune adresse d'envoi.
- *  Une colonne non lue (undefined) : on ne sait pas, donc non (relecture Fable de la PR 830 : une vraie facture venue par e-mail ne passe jamais « sans objet »). */
-const luEtVide = (v) => v !== undefined && !String(v ?? '').trim();
-export const estDeposeeALaMain = (f) => f?.courriel_id === null && luEtVide(f?.email_message_id) && !adresseMail(f?.email_expediteur);
-
-/** Signal faible (jamais une preuve). Référence : adresses d'envoi des factures ACCEPTÉES du même SIREN.
- *  A41 : une facture déposée à la main est « sans objet » (état `sans_objet` : ni vert, ni orange, ni rouge, ni « non fait » ; il ne compte pas dans le score). */
-export function controleAdresseEnvoi(f, memeFournisseur) {
-  const base = { id: 'adresse-envoi', titre: 'Adresse d’envoi' };
-  const adresse = adresseMail(f.email_expediteur);
-  if (!adresse && estDeposeeALaMain(f)) return { ...base, etat: 'sans_objet', phrase: PHRASE_ADRESSE_SANS_OBJET };
-  if (!adresse) return { ...base, etat: 'indisponible', phrase: 'Adresse d’envoi non connue pour cette facture.' };
-  if (!(f.fournisseur_siren ?? sirenDe(f.extraction))) return { ...base, etat: 'indisponible', phrase: 'SIRET du fournisseur non lu : impossible de retrouver ses factures précédentes.' };
-  if (memeFournisseur === null) return { ...base, etat: 'indisponible', phrase: 'Vérification indisponible : les factures précédentes de ce fournisseur n’ont pas pu être lues.' };
-  const connues = new Set(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee').map((a) => adresseMail(a.email_expediteur)).filter((x) => !!x));
-  if (connues.size === 0) return { ...base, etat: 'indisponible', phrase: 'Pas d’historique pour comparer l’adresse d’envoi.' };
-  if (connues.has(adresse)) return { ...base, etat: 'ok', phrase: 'Facture envoyée depuis une adresse déjà utilisée pour ce fournisseur.' };
-  return { ...base, etat: 'alerte', phrase: 'À vérifier : l’e-mail d’envoi est nouveau pour ce fournisseur.' };
-}
-
 // ---------- 9. Lignes ----------
 /** Compare la somme des lignes lues au total HT.
  *  Gris simple : lignes non lues ou aucune ligne (cas normal d'une facture lue avant les lignes, d'un scan…), sans motif exigé.
@@ -455,7 +430,7 @@ export function problemeLecture(f) {
   return null;
 }
 
-/** Les neuf vérifications actives (les quatre dernières avant « Lignes » ont besoin des autres factures : même fournisseur, ou même IBAN chez un autre fournisseur ; « Lignes » a besoin des lignes lues, null si leur lecture a échoué).
+/** Les huit vérifications actives (les trois dernières avant « Lignes » ont besoin des autres factures : même fournisseur, ou même IBAN chez un autre fournisseur ; « Lignes » a besoin des lignes lues, null si leur lecture a échoué).
  *  `identite` : voir `controleDestinataire` (null = destinataire non vérifié). `ibansFaux` : IBAN déclarés faux (019 ; [] si la table n'existe pas, null si sa lecture a échoué).
  *  `fournisseurEssai` (A41) : le fournisseur de la facture est coché « fournisseur d'essai » (voir controleSiret). */
 export function controlerFacture(f, memeFournisseur, ailleursIban, lignes, ibansConfirmes, identite = null, ibansFaux = [], { fournisseurEssai = false } = {}) {
@@ -464,14 +439,14 @@ export function controlerFacture(f, memeFournisseur, ailleursIban, lignes, ibans
   const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai), controleDestinataire(x, identite)];
   const lues = probleme ? liste.map((c) => ({ ...c, phrase: probleme })) : liste;
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memeFournisseur);
-  const e = { id: f.id, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, email_expediteur: f.email_expediteur, courriel_id: f.courriel_id, email_message_id: f.email_message_id, extraction: x };
+  const e = { id: f.id, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
   const ibans = [controleIban(e), controleIbanHistorique(e, memeFournisseur, ibansConfirmes, ibansFaux), controleIbanPartage(e, ailleursIban, memeFournisseur, ibansConfirmes, ibansFaux)];
-  return [...lues, doublon, ...ibans.map((c) => (probleme ? { ...c, phrase: probleme } : c)), controleAdresseEnvoi(e, memeFournisseur), controleLignes(f, lignes)];
+  return [...lues, doublon, ...ibans.map((c) => (probleme ? { ...c, phrase: probleme } : c)), controleLignes(f, lignes)];
 }
 
 /** Phrase de synthèse en haut des vérifications. Ne dit jamais « facture sûre ». `decidee` : facture déjà acceptée ou refusée (plus de « avant d’accepter »). */
 export function synthese(controles, decidee = false) {
-  const actifs = controles.filter((c) => !c.bientot && c.etat !== 'sans_objet'); // A41 : un contrôle sans objet n'est ni un point ni une vérification manquante
+  const actifs = controles.filter((c) => !c.bientot);
   const anomalies = actifs.filter((c) => c.etat === 'anomalie').length;
   const points = anomalies + actifs.filter((c) => c.etat === 'alerte' || (c.aConfirmer && c.etat === 'indisponible')).length;
   const grises = actifs.filter((c) => c.etat === 'indisponible' && !c.aConfirmer).length;

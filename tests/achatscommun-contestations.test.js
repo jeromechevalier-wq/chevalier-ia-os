@@ -130,17 +130,18 @@ test('E2 la mention sous le prix d’une ligne : « négocié 95,00 € », « a
 });
 
 // ------------------------------------------------------------------ E3 : la fenêtre « Contester la facture FA-1042 »
-test('E3 la fenêtre « Contester » : titre, champs dans l’ordre du dessin, donnée manquante dite (agence pas choisie, pas d’expéditeur), corps de l’action', () => {
+test('E3 la fenêtre « Contester » : titre, champs dans l’ordre du dessin, donnée manquante dite (agence pas choisie ; plus de champ « Envoyée par », A.5), corps de l’action', () => {
   const a = alarme();
   assert.equal(titreContester(a), 'Contester la facture FA-1042');
-  const champs = champsContester(a, { lettre: 'A', agence: 'Agence Nord · Ville-A', expediteur: 'factures@marchand-materiaux.example' });
-  assert.deepEqual(champs.map((c) => c.libelle), ['Fournisseur', 'Agence', 'Envoyée par', 'Article', 'Prix négocié', 'Prix facturé', 'Écart']);
-  assert.deepEqual(champs.map((c) => sp(c.valeur)), [`A · ${A}`, 'Agence Nord · Ville-A', 'factures@marchand-materiaux.example', 'Ciment CEM II 35 kg (réf. CIM35)', '95,00 € HT le 02/12/2026', '100,00 € HT',
+  const champs = champsContester(a, { lettre: 'A', agence: 'Agence Nord · Ville-A', expediteur: 'factures@marchand-materiaux.example' }); // un ancien appelant peut encore passer `expediteur` : il est ignoré
+  assert.deepEqual(champs.map((c) => c.libelle), ['Fournisseur', 'Agence', 'Article', 'Prix négocié', 'Prix facturé', 'Écart']);
+  assert.deepEqual(champs.map((c) => sp(c.valeur)), [`A · ${A}`, 'Agence Nord · Ville-A', 'Ciment CEM II 35 kg (réf. CIM35)', '95,00 € HT le 02/12/2026', '100,00 € HT',
     '+5,00 € × 10 palettes = +50,00 € HT']);
   assert.equal(champs.find((c) => c.cle === 'prix-facture').attention, true);
   const vides = champsContester(a, {});
   assert.deepEqual([vides[1].valeur, vides[1].pourquoi], [null, 'L’agence se choisit dans « Ta décision ».']);
-  assert.deepEqual([vides[2].valeur, vides[2].pourquoi], [null, 'Facture ajoutée à la main : pas d’expéditeur.']);
+  assert.equal(TEXTES_CONTESTATION.sansExpediteur, undefined);
+  assert.ok(!vides.some((c) => c.cle === 'expediteur'));
   assert.equal(vides[0].valeur, A, 'sans lettre : le nom entier');
   assert.deepEqual(corpsLigne(a), { ligne_id: 'l1', prix_facture: 100 });
   assert.equal(TEXTES_CONTESTATION.rienEnvoye, 'Rien n’est envoyé : copie le texte et envoie-le toi-même.');

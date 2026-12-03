@@ -161,10 +161,10 @@ export function fournisseursDuVolet({ fournisseurs = [], agences = [], agencesLu
       historique: mesIbans ?? [],
       nbFactures: mesFactures ? mesFactures.length : null,
       derniere: parDate[0] ? (parDate[0].date_facture ?? jourParis(parDate[0].created_at)) : null,
-      // PR A18 : l'e-mail SAISI (colonne de 021) passe avant celui lu sur la dernière facture ; `emailsLus` faux = colonne absente ou illisible (la fiche ne se modifie pas).
+      // PR A18 : l'e-mail SAISI (colonne de 021) ; `emailsLus` faux = colonne absente ou illisible (la fiche ne se modifie pas).
+      // PR A d'Achats (03/12/2026, D36) : l'e-mail d'origine des factures n'est JAMAIS pris comme e-mail du fournisseur : sans saisie à la main, rien (la fiche montre « – ⓘ »).
       emailSaisi: typeof fo.email === 'string' && fo.email.trim() ? fo.email.trim() : null,
-      emailFacture: parDate.find((f) => f.email_expediteur)?.email_expediteur ?? null,
-      email: (typeof fo.email === 'string' && fo.email.trim()) || parDate.find((f) => f.email_expediteur)?.email_expediteur || null,
+      email: (typeof fo.email === 'string' && fo.email.trim()) || null,
       emailsLus: emailsLus === true,
       // A41 : la case « fournisseur d'essai » ; `essaiLu` faux = colonne absente (027 pas installée) ou illisible : la case ne se montre pas.
       essai: !!essais && essais.ids.has(fo.id),
