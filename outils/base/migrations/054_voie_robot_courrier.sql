@@ -1,5 +1,5 @@
 -- 054 : la voie du robot « courrier » et son socle (module Courrier V1, PR 1 ; spec Courrier v12.3, §2.4 « Comment il parle à la base » et « Badge », §3).
--- PLAN : pas encore appliquée. À installer APRÈS 053 (réservée à une autre session, la note de suivi de l'espace pilote : se prévenir avant chaque installation), avec l'accord de Jérôme.
+-- PLAN : pas encore appliquée. À installer APRÈS 053 (note de suivi ; se prévenir avant chaque installation), avec l'accord de Jérôme.
 --
 -- Le robot « courrier » (PR 5) lira les boîtes de l'assistant chez Google et déposera les e-mails reçus. Il ouvre la base DANS SON PROCESSUS
 -- (creerAccesBase de functions/src/base/porte-base.js, voie robot_courrier), jamais par une entrée HTTP. Ce fichier ne crée AUCUNE table :

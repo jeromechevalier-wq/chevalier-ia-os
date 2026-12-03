@@ -1386,6 +1386,27 @@ try {
     assert.equal(admin(`select contacte_le::text from public.decisions_hausses where id = '${an.negociation}'`), date, 'rejouée : la date du premier contact ne bouge pas');
     await propre();
   });
+  await verifier('AN-P2b écran : la note de suivi → 200 + decision_id ; l’état reste « en discussion » ; remplacée par une autre ; clé en trop 400 ; note vide 400 ; décision inconnue 404', async () => {
+    const r = await appel('POST', '/action/noter_suivi_decision', NAV('lea'), { decision_id: an.negociation, note: '3 déc. e-mail envoyé' });
+    assert.deepEqual([r.statut, r.json], [200, { ok: true, decision_id: an.negociation }], JSON.stringify(r.json));
+    assert.equal(admin(`select note_suivi || '|' || note_suivi_par || '|' || (note_suivi_le is not null)::text from public.decisions_hausses where id = '${an.negociation}'`), '3 déc. e-mail envoyé|lea@exemple.fr|true');
+    assert.equal(admin(`select etat from public.v_discussions where decision_id = '${an.negociation}'`), 'en_discussion', 'la ligne garde son état');
+    assert.equal(admin(`select note_suivi from public.v_discussions_suivi where decision_id = '${an.negociation}'`), '3 déc. e-mail envoyé', 'la vue de lecture la rend');
+    const r2 = await appel('POST', '/action/noter_suivi_decision', NAV('lea'), { decision_id: an.negociation, note: '5 déc. rappelé' });
+    assert.equal(r2.statut, 200, JSON.stringify(r2.json));
+    assert.equal(admin(`select note_suivi from public.decisions_hausses where id = '${an.negociation}'`), '5 déc. rappelé', 'la note remplace la précédente');
+    const trop = await appel('POST', '/action/noter_suivi_decision', NAV('lea'), { decision_id: an.negociation, note: 'x', note_par: 'pirate@exemple.fr' });
+    assert.deepEqual([trop.statut, trop.json.code], [400, 'demande_invalide'], JSON.stringify(trop.json));
+    for (const note of ['', '   ', 12]) {
+      const v = await appel('POST', '/action/noter_suivi_decision', NAV('lea'), { decision_id: an.negociation, note });
+      assert.equal(v.statut, 400, `${JSON.stringify(note)} : ${JSON.stringify(v.json)}`);
+    }
+    const inconnue = await appel('POST', '/action/noter_suivi_decision', NAV('lea'), { decision_id: '00000000-0000-4000-8000-0000000000ad', note: 'x' });
+    assert.deepEqual([inconnue.statut, inconnue.json.code], [404, 'decision_introuvable'], JSON.stringify(inconnue.json));
+    assert.equal(admin(`select note_suivi from public.decisions_hausses where id = '${an.negociation}'`), '5 déc. rappelé', 'rien d’écrit par les refus');
+    // Une base sans 053 (503 pas_installe) : la porte lit la liste des fonctions une fois au départ ; ce cas est joué dans tests/base-porte-action.test.js (AN-S), pas ici.
+    await propre();
+  });
   await verifier('AN-P3 écran : un accord à 105 € avec 40 € remboursés → 200 + resultat_id, somme écrite, état « accord » ; sans somme : le corps de 048 marche encore ; une somme mal formée (négative, zéro, texte) 400 AVANT la base ; un refus avec une somme 400 prix_inutile', async () => {
     const avantResultats = admin(`select count(*) from public.resultats_decisions where decision_id = '${an.negociation}'`);
     for (const somme of [-5, 0, '40']) {
@@ -1411,14 +1432,15 @@ try {
   await verifier('AN-P4 n8n : /action des deux gestes 403 personne_obligatoire avant la base, /rpc 403 ; un compte que la maison n’autorise pas 403 ; une personne d’un AUTRE espace : ligne inconnue 404, décision inconnue 404 ; rien n’est écrit', async () => {
     const avant = admin("select (select count(*) from public.decisions_hausses) || '|' || (select count(*) from public.resultats_decisions)");
     for (const [action, corps, rpc] of [['mettre_a_negocier_ligne', { ligne_id: an.ligne, prix_facture: 110 }, { p_ligne_id: an.ligne, p_prix_vu: 110, p_qui: 'n8n' }],
-      ['noter_contact_decision', { decision_id: an.negociation }, { p_decision_id: an.negociation, p_qui: 'n8n' }]]) {
+      ['noter_contact_decision', { decision_id: an.negociation }, { p_decision_id: an.negociation, p_qui: 'n8n' }],
+      ['noter_suivi_decision', { decision_id: an.negociation, note: 'x' }, { p_decision_id: an.negociation, p_note: 'x', p_qui: 'n8n' }]]) {
       const n = await appel('POST', `/action/${action}`, N, corps);
       assert.deepEqual([n.statut, n.json.code], [403, 'personne_obligatoire'], `${action} : ${JSON.stringify(n.json)}`);
       assert.equal((await appel('POST', `/rest/v1/rpc/${action}`, N, rpc)).statut, 403, action);
     }
     comptesRefuses.add('refuse@exemple.fr');
     try {
-      for (const [action, corps] of [['mettre_a_negocier_ligne', { ligne_id: an.ligne, prix_facture: 110 }], ['noter_contact_decision', { decision_id: an.negociation }]]) {
+      for (const [action, corps] of [['mettre_a_negocier_ligne', { ligne_id: an.ligne, prix_facture: 110 }], ['noter_contact_decision', { decision_id: an.negociation }], ['noter_suivi_decision', { decision_id: an.negociation, note: 'x' }]]) {
         const n = await appel('POST', `/action/${action}`, NAV('refuse'), corps);
         assert.deepEqual([n.statut, n.json.code], [403, 'acces_refuse'], `${action} : ${JSON.stringify(n.json)}`);
       }
@@ -1429,6 +1451,8 @@ try {
       assert.deepEqual([a.statut, a.json.code], [404, 'ligne_introuvable'], JSON.stringify(a.json));
       const c = await appel('POST', '/action/noter_contact_decision', NAV('lea'), { decision_id: an.negociation });
       assert.deepEqual([c.statut, c.json.code], [404, 'decision_introuvable'], JSON.stringify(c.json));
+      const sv = await appel('POST', '/action/noter_suivi_decision', NAV('lea'), { decision_id: an.negociation, note: 'x' });
+      assert.deepEqual([sv.statut, sv.json.code], [404, 'decision_introuvable'], JSON.stringify(sv.json));
       const n = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: an.negociation, resultat: 'obtenu', prix_obtenu: 90, somme_remboursee: 10 });
       assert.deepEqual([n.statut, n.json.code], [404, 'decision_introuvable'], JSON.stringify(n.json));
     } finally { espace = 'esp-a'; }
@@ -1438,6 +1462,7 @@ try {
   await verifier('AN-P5 v_discussions et v_discussions_resultats sont lisibles par l’écran (PR 3a) ; les gestes de contestation restent en place (la ligne rouverte n’est plus au-dessus : 409, pas une erreur brute)', async () => {
     assert.equal((await appel('GET', '/rest/v1/v_discussions?select=decision_id&order=decision_id', NAV('lea'))).statut, 200, 'v_discussions');
     assert.equal((await appel('GET', '/rest/v1/v_discussions_resultats?select=decision_id&order=decision_id', NAV('lea'))).statut, 200, 'v_discussions_resultats');
+    assert.equal((await appel('GET', '/rest/v1/v_discussions_suivi?select=decision_id&order=decision_id', NAV('lea'))).statut, 200, 'v_discussions_suivi');
     const c = await appel('POST', '/action/contester_prix_ligne', NAV('lea'), { ligne_id: an.ligne, prix_facture: 110 });
     assert.ok([200, 409].includes(c.statut) && (c.statut === 200 || /^[a-z_]+$/.test(c.json.code)), JSON.stringify(c.json));
     await propre();

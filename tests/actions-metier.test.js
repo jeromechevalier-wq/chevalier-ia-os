@@ -203,7 +203,7 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'regler_periode_achats', // + 044 (plan C8-2, voir C8-12)
       'noter_resultat_decision', // + 048 (voir NG-A1)
       'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', // + 051 (voir S9)
-      'mettre_a_negocier_ligne', 'noter_contact_decision']); // + 052 (voir AN-A1)
+      'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision']); // + 052 + 053 (voir AN-A1)
   });
 
   test('A32-2 changer de chantier : /action/changer_chantier derrière une base Cloud SQL (même corps, aucun ticket) ; base Supabase : refusé sans rien envoyer', async () => {
@@ -254,10 +254,11 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     }
   });
 
-  test('AN-A1 les deux gestes de 052 (mettre à négocier, noter le contact) : /action/<nom> derrière une base Cloud SQL (corps inchangé, aucun ticket, decision_id rendu) ; refus de la porte avec sa phrase ; base Supabase : refusé sans rien envoyer', async () => {
+  test('AN-A1 les gestes de 052 et 053 (mettre à négocier, noter le contact, noter le suivi) : /action/<nom> derrière une base Cloud SQL (corps inchangé, aucun ticket, decision_id rendu) ; refus de la porte avec sa phrase ; base Supabase : refusé sans rien envoyer', async () => {
     const cas = [
       ['mettre_a_negocier_ligne', { ligne_id: 'l1', prix_facture: 100 }, { ok: true, decision_id: 'd1' }],
       ['noter_contact_decision', { decision_id: 'd1' }, { ok: true, decision_id: 'd1' }],
+      ['noter_suivi_decision', { decision_id: 'd1', note: '3 déc. e-mail envoyé' }, { ok: true, decision_id: 'd1' }], // 053 : la note de suivi seule
     ];
     for (const [action, corps, rendu] of cas) {
       const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: rendu }) });
