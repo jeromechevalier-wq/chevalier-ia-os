@@ -116,11 +116,13 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   'v_hausses_calcul_surcout',
   // 048 (négociation des hausses) : les négociations et leurs totaux (lister_negociations_achat). Pas l'historique complet ni le compteur.
   'v_negociations', 'v_negociations_totaux',
+  // 052 (« À négocier », PR 3b) : les cinq états, la facture d'origine, le prix convenu, la somme remboursée (lister_negociations_achat). Jamais v_discussions_resultats.
+  'v_discussions',
   // 049 (idée 33) : des SOMMES par fournisseur et par mois (surcout_fournisseurs_achat). Toujours pas les achats ligne par ligne (décision Q4 de C12 inchangée).
   'v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois',
-  // 051 (partie 2) : les lignes d'une facture au-dessus du prix de référence (lire_facture_achat) et les contestations (lister_contestations_achat).
+  // 051 (partie 2) : les lignes d'une facture au-dessus du prix de référence (lire_facture_achat). Plus v_contestations : « À négocier » la remplace (PR 3b).
   // Pas le compteur, ni l'historique complet, ni v_prix_reference seule.
-  'v_lignes_prix_reference', 'v_contestations']);
+  'v_lignes_prix_reference']);
 /** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
 export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */

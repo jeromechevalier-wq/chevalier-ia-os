@@ -343,7 +343,8 @@ describe('3 ce que chaque voie peut faire', () => {
     assert.ok(RPC_INTERDITES_N8N.includes('noter_resultat_decision'), '048 : noter le résultat d’une négociation est un geste de personne, jamais n8n');
     for (const f of ['contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne']) assert.ok(RPC_INTERDITES_N8N.includes(f), `S9 (051) : ${f} est un geste de personne, jamais n8n`);
     for (const f of ['mettre_a_negocier_ligne', 'noter_contact_decision']) assert.ok(RPC_INTERDITES_N8N.includes(f), `052 : ${f} est un geste de personne, jamais n8n`);
-    for (const v of ['v_discussions', 'v_discussions_resultats']) assert.ok(!LECTURES_ASSISTANT.includes(v), `052 : ${v} pas pour l’assistant (il bascule à la PR 3)`);
+    assert.ok(LECTURES_ASSISTANT.includes('v_discussions'), '052 : v_discussions est lue par lister_negociations_achat (PR 3b)');
+    assert.ok(!LECTURES_ASSISTANT.includes('v_discussions_resultats'), '052 : v_discussions_resultats : jamais pour l’assistant');
     assert.ok(!LECTURES_NAVIGATEUR.includes('resultats_decisions') && !LECTURES_ASSISTANT.includes('resultats_decisions'), '048 : la table des résultats, jamais lue en direct');
   });
   test('3.1c chaque table de la liste blanche est bien lue par un écran (nom écrit entre guillemets dans js/modules/achats… ou tableauachats)', async () => {

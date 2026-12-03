@@ -1,76 +1,181 @@
-// 048 (négociation des hausses, partie 1) : les négociations par l'assistant. lister_negociations_achat lit v_negociations et la ligne totale de
+// 048 + 052 (« À négocier », PR 3b) : les négociations par l'assistant. lister_negociations_achat lit v_discussions (les cinq états, la facture d'origine, le prix convenu,
+// la somme remboursée), puis v_negociations pour les mêmes décisions (article, fournisseur, unité, prix d'avant, « en jeu sur un an »), et la ligne totale de
 // v_negociations_totaux (calculées par la base) ; noter_resultat_negociation_achat passe par le service des Achats (la même porte que l'écran).
-// Sans la vue (048 pas installée) : aucune erreur. Faux `pg` en mémoire (tests/_achats-essai.js) ; adresses en exemple.test ; exemples à partir de 100 €.
+// Sans 052 : v_negociations seule, l'état déduit, les champs nouveaux à null et une phrase ; sans 048 : aucune erreur. Faux `pg` en mémoire (tests/_achats-essai.js) ;
+// adresses en exemple.test ; exemples à partir de 100 €.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { lister_negociations_achat, noter_resultat_negociation_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS, OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
-import { COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX, MESSAGE_NEGOCIATIONS_ABSENTES } from '../functions/src/base/assistant-achats.js';
+import { COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX, COLONNES_DISCUSSIONS, MESSAGE_FOURNISSEUR_TROP_LARGE, MESSAGE_NEGOCIATIONS_ABSENTES, MESSAGE_A_NEGOCIER_ABSENT, FILTRES_NEGOCIATIONS } from '../functions/src/base/assistant-achats.js';
 import { TEXTES_MANQUANTS } from '../js/modules/achatscommun/negociations.js';
 import { RAISONS_SURCOUT } from '../js/modules/achatscommun/calcul-surcout.js';
-import { service, fausseBase, donneesDeBase, EMAIL, id } from './_achats-essai.js';
+import { service, fausseBase, donneesDeBase, EMAIL, id, F1 } from './_achats-essai.js';
 
-const D1 = id(801), D2 = id(802), D3 = id(803), D4 = id(804), RES = id(901);
+const D1 = id(801), D2 = id(802), D3 = id(803), D4 = id(804), D5 = id(805), RES = id(901);
 const contexte = (s, args, extra = {}) => ({ email: EMAIL, args, achats: () => s, reserverEcriture: async () => {}, ...extra });
 const neg = (decision, x) => ({ decision_id: decision, article_fournisseur_id: id(600 + Number(decision.slice(-3)) % 100), fournisseur: 'Matériaux du Sud', designation: 'Ciment 35 kg',
   unite_prix: 'sac', etat: 'a_negocier', terminee_sans_resultat: false, fin_le: null, depuis: '2026-11-20', en_retard: false, prix_avant: '105', date_avant: '2026-11-12',
   prix_moyen_avant: '101', mois_couverts_avant: '12', prix_obtenu: null, date_fin: null, note: null, quantite_periode: '120', mois_couverts: '12',
-  en_jeu_an: '1200', en_jeu_an_moyen: '720', genre_en_jeu: 'surcout', ...x });
-function avecNegociations(lignes, totaux = null) {
+  en_jeu_an: '1200', en_jeu_an_moyen: '720', genre_en_jeu: 'surcout', jours_depuis: 13, decide_par: EMAIL, saisi_par: null, ...x });
+/** Une ligne de v_discussions (052) : la même décision que `neg`, avec la facture d'origine (105 € facturés, prix de référence 100 €, 10 unités : écart 50 €). */
+const disc = (decision, x) => ({ decision_id: decision, article_fournisseur_id: id(600 + Number(decision.slice(-3)) % 100), etat: 'a_negocier', decision_archivee_le: null,
+  decide_par: EMAIL, decide_le: '2026-11-20T09:00:00Z', prix_decision: '105', contacte_le: null, contacte_par: null, facture_origine_id: F1, facture_origine_numero: 'FA-1042', facture_origine_date: '2026-11-12',
+  prix_facture_origine: '105', quantite_origine: '10', ecart_demande: '50', prix_reference_garde: '100', resultat: null, prix_obtenu: null, somme_remboursee: null, ...x });
+function avecNegociations(lignes, totaux = null, discussions = null) {
   const d = donneesDeBase();
   d.v_negociations = lignes;
   const colonnesEnPlus = { v_negociations: [...COLONNES_NEGOCIATIONS] };
   if (totaux) { d.v_negociations_totaux = totaux; colonnesEnPlus.v_negociations_totaux = [...COLONNES_NEGOCIATIONS_TOTAUX]; }
+  if (discussions) { d.v_discussions = discussions; colonnesEnPlus.v_discussions = [...COLONNES_DISCUSSIONS]; }
   return fausseBase({ donnees: d, colonnesEnPlus });
 }
+/** Les cinq états d'une base avec 052 : à négocier, en discussion (le plus en jeu), accord (95 € et 50 € remboursés), refusée, terminée. */
 const LIGNES = () => [
   neg(D1, {}),
-  neg(D2, { etat: 'negociee', prix_obtenu: '95', genre_en_jeu: 'economies', fournisseur: 'Comptoir Provençal' }),
-  neg(D3, { etat: 'terminee', fin_le: '2026-11-30', en_jeu_an: null, en_jeu_an_moyen: null, genre_en_jeu: null }),
+  neg(D2, { en_jeu_an: '2000', en_jeu_an_moyen: '1500', fournisseur: 'Aciers Alpins', designation: 'Treillis soudé' }),
+  neg(D3, { etat: 'negociee', prix_obtenu: '95', genre_en_jeu: 'economies', fournisseur: 'Comptoir Provençal', en_jeu_an: '600', en_jeu_an_moyen: '480', date_fin: '2027-03-31', note: 'Valable 3 mois' }),
   neg(D4, { etat: 'refusee' }),
+  neg(D5, { etat: 'terminee', fin_le: '2026-11-30', en_jeu_an: null, en_jeu_an_moyen: null, genre_en_jeu: null, decision_archivee_le: '2026-11-30T09:00:00Z' }),
 ];
+const DISCUSSIONS = () => [
+  disc(D1, {}),
+  disc(D2, { etat: 'en_discussion', contacte_le: '2026-11-25T10:00:00Z', contacte_par: EMAIL }),
+  disc(D3, { etat: 'accord', resultat: 'obtenu', prix_obtenu: '95', somme_remboursee: '50', contacte_le: '2026-11-25T10:00:00Z', contacte_par: EMAIL }),
+  disc(D4, { etat: 'refusee', resultat: 'refuse', facture_origine_id: null, facture_origine_numero: null, facture_origine_date: null, prix_facture_origine: null, quantite_origine: null, ecart_demande: null, prix_reference_garde: null }),
+  disc(D5, { etat: 'terminee', decision_archivee_le: '2026-11-30T09:00:00Z' }),
+];
+const TOTAUX = () => [{ total: true, nb_a_negocier: 2, nb_negociees: 1, economies_an: '600', economies_an_moyen: '480' },
+  { total: false, nb_a_negocier: 1, nb_negociees: 0, economies_an: null, economies_an_moyen: null }];
 
-describe('048 : les négociations par l’assistant', () => {
-  test('NG-M1 lister : en cours par défaut (à négocier et négociée), libellés, prix et montants en nombres ; totaux de la maison', async () => {
-    const base = avecNegociations(LIGNES(), [{ total: true, nb_a_negocier: 1, nb_negociees: 1, economies_an: '1200', economies_an_moyen: '720' },
-      { total: false, nb_a_negocier: 1, nb_negociees: 0, economies_an: null, economies_an_moyen: null }]);
+describe('048 + 052 : « À négocier » par l’assistant', () => {
+  test('NG-M1 lister avec 052 : en cours par défaut (à négocier, en discussion, accord), trié par « en jeu », facture d’origine, prix convenu, somme remboursée, contact ; totaux de la maison', async () => {
+    const base = avecNegociations(LIGNES(), TOTAUX(), DISCUSSIONS());
     const { s } = service({ base });
     const r = await lister_negociations_achat.executer(contexte(s, {}));
-    assert.deepEqual(r.negociations.map((n) => [n.decisionId, n.etat, n.libelleEtat]).sort(), [[D1, 'a_negocier', 'À négocier'], [D2, 'negociee', 'Négociée']].sort());
+    assert.deepEqual(r.negociations.map((n) => [n.decisionId, n.etat, n.libelleEtat]), [[D2, 'en_discussion', 'En discussion'], [D1, 'a_negocier', 'À négocier'], [D3, 'accord', 'Accord obtenu']],
+      'les trois états en cours, le plus en jeu d’abord');
     const n = r.negociations.find((x) => x.decisionId === D1);
     assert.deepEqual([n.prixAvant, n.prixMoyenAvant, n.moisCouvertsAvant, n.enJeuAn, n.enJeuAnMoyen, n.genreEnJeu, n.unite, n.enRetard], [105, 101, 12, 1200, 720, 'surcout', 'sac', false]);
-    assert.deepEqual(r.totaux, { economiesAn: 1200, economiesAnMoyen: 720, nbNegociees: 1, nbANegocier: 1 });
-    assert.ok(!base.tablesLues().includes('resultats_decisions') && !base.tablesLues().includes('decisions_hausses'), 'les tables ne sont jamais lues en direct');
-    const t = await lister_negociations_achat.executer(contexte(s, { filtre: 'terminee' }));
-    assert.deepEqual(t.negociations.map((x) => [x.decisionId, x.raisonEnJeu]), [[D3, 'plus comptées depuis le 30/11']]);
+    assert.deepEqual(n.factureOrigine, { factureId: F1, numero: 'FA-1042', date: '2026-11-12' });
+    assert.deepEqual([n.prixReference, n.prixFacture, n.quantite, n.ecartDemande, n.prixConvenu, n.sommeRemboursee, n.contacteLe, n.contactePar], [100, 105, 10, 50, null, null, null, null]);
+    const accord = r.negociations.find((x) => x.decisionId === D3);
+    assert.deepEqual([accord.prixConvenu, accord.sommeRemboursee, accord.dateFin, accord.note, accord.contacteLe, accord.contactePar, accord.enJeuAn], [95, 50, '2027-03-31', 'Valable 3 mois', '2026-11-25T10:00:00Z', EMAIL, 600]);
+    assert.deepEqual(r.totaux, { economiesAn: 600, economiesAnMoyen: 480, nbNegociees: 1, nbANegocier: 2 });
+    assert.deepEqual([r.total, r.incomplet, r.message], [3, false, '3 négociation(s) pour ce filtre.']);
+    for (const t of ['resultats_decisions', 'decisions_hausses', 'v_discussions_resultats', 'v_contestations']) assert.ok(!base.tablesLues().includes(t), `${t} n’est jamais lue`);
+    // v_discussions d'abord, puis v_negociations pour les mêmes décisions seulement.
+    const lectures = base.tablesLues().filter((t) => t === 'v_discussions' || t === 'v_negociations');
+    assert.equal(lectures[0], 'v_discussions');
+    // Les cinq états et « toutes ».
+    for (const [filtre, attendu] of [['a_negocier', [D1]], ['en_discussion', [D2]], ['accord', [D3]], ['refusee', [D4]], ['terminee', [D5]]]) {
+      const x = await lister_negociations_achat.executer(contexte(s, { filtre }));
+      assert.deepEqual(x.negociations.map((l) => l.decisionId), attendu, filtre);
+    }
     const toutes = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes' }));
-    assert.equal(toutes.negociations.length, 4);
+    assert.equal(toutes.negociations.length, 5);
+    const refusee = toutes.negociations.find((x) => x.decisionId === D4);
+    assert.deepEqual([refusee.factureOrigine, refusee.prixReference, refusee.prixFacture, refusee.quantite, refusee.ecartDemande], [null, null, null, null, null], 'une ligne venue d’une hausse : pas de facture d’origine');
+    const t = await lister_negociations_achat.executer(contexte(s, { filtre: 'terminee' }));
+    assert.deepEqual(t.negociations.map((x) => [x.decisionId, x.raisonEnJeu]), [[D5, 'plus comptées depuis le 30/11']]);
+    // Une liste coupée le dit (jamais en silence).
+    const coupe = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes', limite: 2 }));
+    assert.deepEqual([coupe.negociations.length, coupe.total, coupe.incomplet], [2, 5, true]);
   });
 
-  test('NG-M2 filtre fournisseur « contient » : jokers tapés gardés littéraux (C22)', async () => {
-    const base = avecNegociations(LIGNES());
+  test('NG-A4 « par qui » et ce que l’ancien outil donnait : misANegocierPar, resultatNotePar, joursDepuis, ecartUnitaire, ecartPct (prix facturé contre prix de référence, null s’il en manque un)', async () => {
+    const lignes = LIGNES().map((l) => (l.decision_id === D3 ? { ...l, saisi_par: 'marc@exemple.test', jours_depuis: 20 } : l));
+    const { s } = service({ base: avecNegociations(lignes, null, DISCUSSIONS()) });
+    const r = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes' }));
+    const parId = new Map(r.negociations.map((x) => [x.decisionId, x]));
+    const d1 = parId.get(D1), d3 = parId.get(D3), d4 = parId.get(D4);
+    assert.deepEqual([d1.misANegocierPar, d1.resultatNotePar, d1.joursDepuis], [EMAIL, null, 13]);
+    assert.deepEqual([d3.resultatNotePar, d3.joursDepuis], ['marc@exemple.test', 20]);
+    assert.deepEqual([d1.ecartUnitaire, d1.ecartPct], [5, 5], '105 € facturés contre 100 € de référence');
+    assert.deepEqual([d4.ecartUnitaire, d4.ecartPct], [null, null], 'sans facture d’origine : null');
+    for (const nom of ['joursDepuis', 'misANegocierPar', 'resultatNotePar', 'ecartUnitaire', 'ecartPct']) assert.match(lister_negociations_achat.description, new RegExp(nom), nom);
+    // Sans 052 : « qui » vient de v_negociations.
+    const sans = await lister_negociations_achat.executer(contexte(service({ base: avecNegociations(lignes) }).s, { filtre: 'toutes' }));
+    const s3 = sans.negociations.find((x) => x.decisionId === D3);
+    assert.deepEqual([s3.misANegocierPar, s3.resultatNotePar, s3.joursDepuis, s3.ecartPct], [EMAIL, 'marc@exemple.test', 20, null]);
+  });
+
+  test('NG-A5 D1 fournisseur : plus de 1000 lignes → incomplet et une phrase ; un fournisseur sans aucune décision garde les totaux de la maison', async () => {
+    const beaucoup = Array.from({ length: 1000 }, (_, i) => neg(id(5000 + i), {}));
+    const base = avecNegociations([...beaucoup, ...LIGNES()], TOTAUX(), DISCUSSIONS());
+    const { s } = service({ base });
+    const r = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes', fournisseur: 'matériaux du sud', limite: 100 }));
+    assert.equal(r.incomplet, true);
+    assert.ok(r.message.includes(MESSAGE_FOURNISSEUR_TROP_LARGE), r.message);
+    assert.equal(MESSAGE_FOURNISSEUR_TROP_LARGE, 'Plus de 1000 lignes pour ce fournisseur : précise le fournisseur.');
+    const vide = await lister_negociations_achat.executer(contexte(service({ base: avecNegociations(LIGNES(), TOTAUX(), DISCUSSIONS()) }).s, { filtre: 'toutes', fournisseur: 'inconnu' }));
+    assert.deepEqual([vide.negociations, vide.total, vide.incomplet], [[], 0, false]);
+    assert.deepEqual(vide.totaux, { economiesAn: 600, economiesAnMoyen: 480, nbNegociees: 1, nbANegocier: 2 }, 'les totaux sont ceux de toute la maison');
+  });
+
+  test('NG-D2 un refus dont la décision est archivée est « Terminée » avec sa raison ; un accord sans économie dit pourquoi', async () => {
+    const lignes = [neg(D4, { etat: 'refusee', decision_archivee_le: '2026-11-25T09:00:00Z', reference_decision_id: id(77), en_jeu_an: null, en_jeu_an_moyen: null, genre_en_jeu: 'surcout' }),
+      neg(D3, { etat: 'negociee', prix_avant: '105', prix_obtenu: '105', genre_en_jeu: 'economies', en_jeu_an: null, en_jeu_an_moyen: null })];
+    const dis = [disc(D4, { etat: 'terminee', resultat: 'refuse', decision_archivee_le: '2026-11-25T09:00:00Z' }),
+      disc(D3, { etat: 'accord', resultat: 'obtenu', prix_obtenu: '105', somme_remboursee: '50' })];
+    const { s } = service({ base: avecNegociations(lignes, null, dis) });
+    const r = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes' }));
+    const parId = new Map(r.negociations.map((x) => [x.decisionId, x]));
+    assert.deepEqual([parId.get(D4).etat, parId.get(D4).libelleEtat], ['terminee', 'Terminée'], 'l’état vient de v_discussions : un refus remplacé est « Terminée »');
+    assert.equal(parId.get(D4).enJeuAn, null);
+    assert.ok(parId.get(D4).raisonEnJeu, 'une raison, jamais un montant muet');
+    assert.deepEqual([parId.get(D3).etat, parId.get(D3).prixConvenu, parId.get(D3).sommeRemboursee, parId.get(D3).enJeuAn], ['accord', 105, 50, null]);
+    assert.equal(parId.get(D3).raisonEnJeu, TEXTES_MANQUANTS.pasDEconomie);
+  });
+
+  test('NG-M2 filtre fournisseur « contient » (avec 052) : jokers tapés gardés littéraux (C22) ; aucun fournisseur : aucune ligne', async () => {
+    const base = avecNegociations(LIGNES(), null, DISCUSSIONS());
     const { s } = service({ base });
     const r = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes', fournisseur: 'provençal' }));
-    assert.deepEqual(r.negociations.map((x) => x.decisionId), [D2]);
+    assert.deepEqual(r.negociations.map((x) => x.decisionId), [D3]);
+    assert.deepEqual([r.total, r.incomplet], [1, false]);
     const joker = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes', fournisseur: '%' }));
-    assert.deepEqual(joker.negociations, [], '« % » tapé n’est pas un joker');
+    assert.deepEqual([joker.negociations, joker.total], [[], 0], '« % » tapé n’est pas un joker');
     assert.equal(r.totaux, null, 'sans la vue des totaux : null, sans erreur');
+    const alpins = await lister_negociations_achat.executer(contexte(s, { fournisseur: 'alpins' }));
+    assert.deepEqual(alpins.negociations.map((x) => x.decisionId), [D2], 'le filtre d’état et le fournisseur se combinent');
   });
 
-  test('NG-M3 sans la vue (048 pas installée) : aucune ligne, une phrase, aucune erreur ; filtre inconnu refusé', async () => {
+  test('NG-M3 sans la vue (048 pas installée) : aucune ligne, une phrase, aucune erreur ; filtres de l’ancienne façon refusés', async () => {
     const { s, base } = service({ base: fausseBase() });
     const r = await lister_negociations_achat.executer(contexte(s, {}));
     assert.deepEqual([r.negociations, r.total, r.message], [[], 0, MESSAGE_NEGOCIATIONS_ABSENTES]);
     assert.ok(!base.tablesLues().includes('v_negociations'));
-    await assert.rejects(s.listerNegociations({ email: EMAIL, filtre: 'contestee' }), (e) => e.code === 'filtre_inconnu');
+    for (const mauvais of ['contestee', 'negociee', 'avoir_obtenu']) await assert.rejects(s.listerNegociations({ email: EMAIL, filtre: mauvais }), (e) => e.code === 'filtre_inconnu', mauvais);
+    assert.deepEqual([...FILTRES_NEGOCIATIONS], ['en_cours', 'a_negocier', 'en_discussion', 'accord', 'refusee', 'terminee', 'toutes']);
+  });
+
+  test('NG-M3b sans 052 (v_negociations seule) : l’état est déduit, les champs nouveaux sont null, une phrase dit que « À négocier » n’est pas encore installé ; aucune lecture de v_discussions', async () => {
+    const base = avecNegociations(LIGNES(), TOTAUX());
+    const { s } = service({ base });
+    const r = await lister_negociations_achat.executer(contexte(s, {}));
+    assert.deepEqual(r.negociations.map((n) => [n.decisionId, n.etat, n.libelleEtat]).sort(), [[D1, 'a_negocier', 'À négocier'], [D2, 'a_negocier', 'À négocier'], [D3, 'accord', 'Accord obtenu']].sort());
+    assert.match(r.message, new RegExp(`^${MESSAGE_A_NEGOCIER_ABSENT}`));
+    assert.match(r.message, /3 négociation\(s\)/);
+    const n = r.negociations.find((x) => x.decisionId === D3);
+    assert.deepEqual([n.factureOrigine, n.prixReference, n.prixFacture, n.quantite, n.ecartDemande, n.sommeRemboursee, n.contacteLe, n.contactePar], [null, null, null, null, null, null, null, null]);
+    assert.equal(n.prixConvenu, 95, 'le prix convenu vient de v_negociations');
+    assert.ok(!base.tablesLues().includes('v_discussions'), 'la vue absente n’est jamais lue');
+    const toutes = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes' }));
+    assert.deepEqual(new Map(toutes.negociations.map((x) => [x.decisionId, x.etat])), new Map([[D1, 'a_negocier'], [D2, 'a_negocier'], [D3, 'accord'], [D4, 'refusee'], [D5, 'terminee']]));
+    const accord = await lister_negociations_achat.executer(contexte(s, { filtre: 'accord' }));
+    assert.deepEqual(accord.negociations.map((x) => x.decisionId), [D3]);
+    const discussion = await lister_negociations_achat.executer(contexte(s, { filtre: 'en_discussion' }));
+    assert.deepEqual([discussion.negociations, discussion.total], [[], 0], 'sans 052 personne n’est « en discussion »');
+    assert.deepEqual(r.totaux, { economiesAn: 600, economiesAnMoyen: 480, nbNegociees: 1, nbANegocier: 2 });
   });
 
   test('NG-M4 « note que j’ai obtenu 95 € » : une seule fonction de la base, par la porte, qui = la personne, par où = assistant:claude ; rend resultatId', async () => {
-    const base = avecNegociations(LIGNES());
+    const base = avecNegociations(LIGNES(), null, DISCUSSIONS());
     const vrai = base.ouvrir;
     base.ouvrir = async (...a) => { const cx = await vrai(...a); const lire = cx.interroger; return { ...cx, interroger: async (sql, v) => (sql.includes('"noter_resultat_decision"') ? (base.journal.push({ sql, valeurs: v }), { rows: [{ valeur: RES }] }) : lire(sql, v)) }; };
     const { s } = service({ base });
-    const r = await noter_resultat_negociation_achat.executer(contexte(s, { decisionId: D1, resultat: 'obtenu', prixObtenu: 95 }, { acteur: { type: 'assistant', assistant: 'claude' } }));
+    const r = await noter_resultat_negociation_achat.executer(contexte(s, { decisionId: D1, resultat: 'obtenu', prixConvenu: 95 }, { acteur: { type: 'assistant', assistant: 'claude' } }));
     assert.deepEqual(r, { ok: true, decisionId: D1, resultat: 'obtenu', resultatId: RES });
     const appels = base.journal.filter((j) => j.sql.includes('"noter_resultat_decision"'));
     assert.equal(appels.length, 1);
@@ -80,31 +185,40 @@ describe('048 : les négociations par l’assistant', () => {
     assert.deepEqual(base.journal.filter((j) => j.sql.includes('"noter_resultat_decision"'))[1].valeurs, [D4, 'refuse', null, null, 'Le fournisseur ne baisse pas', EMAIL]);
   });
 
-  test('NG-M5 les outils : lecture pour les profils de lecture, écriture pour les profils d’écriture ; schéma strict ; la description demande l’accord', () => {
+  test('NG-M5 les outils : lecture pour les profils de lecture, écriture pour les profils d’écriture ; schéma strict (prixConvenu, sommeRemboursee) ; les descriptions demandent l’accord', () => {
     assert.deepEqual(lister_negociations_achat.profils, [...PROFILS_LECTURE_ACHATS]);
     assert.deepEqual(noter_resultat_negociation_achat.profils, [...PROFILS_ECRITURE_ACHATS]);
     assert.equal(noter_resultat_negociation_achat.stricte, true);
     assert.equal(lister_negociations_achat.stricte, true);
     const schema = z.strictObject(noter_resultat_negociation_achat.schema);
-    const bon = { decisionId: D1, resultat: 'obtenu', prixObtenu: 95, dateFin: '2027-03-31', note: 'Valable 3 mois' };
+    const bon = { decisionId: D1, resultat: 'obtenu', prixConvenu: 95, sommeRemboursee: 50, dateFin: '2027-03-31', note: 'Valable 3 mois' };
     assert.equal(schema.safeParse(bon).success, true);
     assert.equal(schema.safeParse({ decisionId: D1, resultat: 'refuse' }).success, true);
-    for (const mauvais of [{ ...bon, resultat: 'avoir' }, { ...bon, prixObtenu: 0 }, { ...bon, dateFin: '31/03/2027' }, { ...bon, note: '' }, { ...bon, note: 'x'.repeat(20_001) },
-      { ...bon, qui: 'pirate@exemple.test' }, { ...bon, decisionId: '1 or 1=1' }]) {
+    assert.equal(schema.safeParse({ decisionId: D1, resultat: 'obtenu', prixConvenu: 95 }).success, true, 'la somme est facultative');
+    for (const mauvais of [{ ...bon, resultat: 'avoir' }, { ...bon, prixConvenu: 0 }, { ...bon, sommeRemboursee: 0 }, { ...bon, sommeRemboursee: -5 }, { ...bon, dateFin: '31/03/2027' }, { ...bon, note: '' },
+      { ...bon, note: 'x'.repeat(20_001) }, { ...bon, qui: 'pirate@exemple.test' }, { ...bon, decisionId: '1 or 1=1' }, { decisionId: D1, resultat: 'obtenu', prixObtenu: 95 }]) {
       assert.equal(schema.safeParse(mauvais).success, false, JSON.stringify(mauvais).slice(0, 80));
     }
     assert.match(noter_resultat_negociation_achat.description, /accord/);
     assert.match(noter_resultat_negociation_achat.description, /ne note jamais seul/);
     assert.match(noter_resultat_negociation_achat.description, /l'ancien reste dans l'historique/);
+    assert.doesNotMatch(noter_resultat_negociation_achat.description, /plus bas que prixAvant|pas déjà passée/, 'les anciennes règles ne sont plus dites : la base fait foi');
     const filtre = z.object(lister_negociations_achat.schema).shape.filtre;
-    for (const f of ['en_cours', 'a_negocier', 'negociee', 'terminee', 'refusee', 'toutes']) assert.equal(filtre.safeParse(f).success, true, f);
-    assert.equal(filtre.safeParse('contestee').success, false, 'partie 2 : pas encore');
+    for (const f of ['en_cours', 'a_negocier', 'en_discussion', 'accord', 'refusee', 'terminee', 'toutes']) assert.equal(filtre.safeParse(f).success, true, f);
+    for (const f of ['contestee', 'negociee', 'avoir_obtenu']) assert.equal(filtre.safeParse(f).success, false, f);
     assert.equal(z.strictObject(lister_negociations_achat.schema).safeParse({ limite: 101 }).success, false);
     assert.ok(OUTILS_ACHATS.includes(lister_negociations_achat) && OUTILS_ACHATS.includes(noter_resultat_negociation_achat));
     assert.doesNotMatch(lister_negociations_achat.description + noter_resultat_negociation_achat.description, /changer_fournisseur|Changer de fournisseur/);
-    // 051 (règle unique du 02/12/2026) : la date de fin est une information ; « terminee » = la décision a été remplacée (plus jamais « la date de fin est passée »).
-    assert.match(lister_negociations_achat.description, /terminee \(« Terminée » : la décision a été remplacée\)/);
-    assert.doesNotMatch(lister_negociations_achat.description + noter_resultat_negociation_achat.description, /la date de fin du prix obtenu est passée/);
+    // Règle unique : la date de fin est une information (« Accord valable jusqu'au ») ; « terminee » = la décision a été remplacée.
+    for (const o of [lister_negociations_achat, noter_resultat_negociation_achat]) {
+      assert.match(o.description, /terminee \(« Terminée » : la décision a été remplacée\)/, o.nom);
+      assert.match(o.description, /Accord valable jusqu'au/, o.nom);
+      assert.match(o.description, /une simple information affichée, elle ne change rien/, o.nom);
+      assert.doesNotMatch(o.description, /la date de fin du prix obtenu est passée/, o.nom);
+    }
+    assert.match(z.object(noter_resultat_negociation_achat.schema).shape.dateFin.description, /une information affichée, elle ne change rien/);
+    assert.match(lister_negociations_achat.description, /les lignes les plus récentes/, 'le tri « plus récentes d’abord » quand la liste est coupée est dit');
+    assert.match(lister_negociations_achat.description, /nbANegocier compte aussi les lignes « En discussion »/);
   });
 
   test('NG-M6 les mots des données manquantes viennent du fichier commun (mêmes mots que l’écran)', async () => {

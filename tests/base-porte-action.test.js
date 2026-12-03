@@ -1635,10 +1635,12 @@ describe('051 : contester un prix, noter le résultat, accepter le nouveau prix 
   test('S10 les lectures : les 4 vues de 051 lues par les écrans (v_prix_reference n’est lue par aucun écran : pas ouverte) ; v_lignes_prix_reference et v_contestations pour l’assistant ; les deux tables jamais en direct', () => {
     for (const v of ['v_lignes_prix_reference', 'v_contestations', 'v_contestations_a_traiter', 'v_resultats_contestations']) assert.ok(LECTURES_NAVIGATEUR.includes(v), v);
     assert.ok(!LECTURES_NAVIGATEUR.includes('v_prix_reference'), 'v_prix_reference : aucun écran ne la lit');
-    for (const v of ['v_lignes_prix_reference', 'v_contestations']) assert.ok(LECTURES_ASSISTANT.includes(v), v);
-    for (const v of ['v_prix_reference', 'v_contestations_a_traiter', 'v_resultats_contestations']) assert.ok(!LECTURES_ASSISTANT.includes(v), v);
-    // 052 : les deux vues des discussions sont ouvertes à l'écran (PR 3a : la table, les cartes et la sauvegarde les lisent), jamais à l'assistant dans cette PR ; les tables jamais en direct.
-    for (const v of ['v_discussions', 'v_discussions_resultats']) { assert.ok(LECTURES_NAVIGATEUR.includes(v), v); assert.ok(!LECTURES_ASSISTANT.includes(v), v); }
+    assert.ok(LECTURES_ASSISTANT.includes('v_lignes_prix_reference'), 'v_lignes_prix_reference');
+    for (const v of ['v_prix_reference', 'v_contestations', 'v_contestations_a_traiter', 'v_resultats_contestations']) assert.ok(!LECTURES_ASSISTANT.includes(v), `${v} : plus lue par l’assistant (PR 3b : « À négocier » remplace les contestations)`);
+    // 052 : les deux vues des discussions sont ouvertes à l'écran (PR 3a) ; l'assistant lit v_discussions (PR 3b : lister_negociations_achat), jamais v_discussions_resultats ; les tables jamais en direct.
+    for (const v of ['v_discussions', 'v_discussions_resultats']) assert.ok(LECTURES_NAVIGATEUR.includes(v), v);
+    assert.ok(LECTURES_ASSISTANT.includes('v_discussions'));
+    assert.ok(!LECTURES_ASSISTANT.includes('v_discussions_resultats'));
     for (const table of ['decisions_hausses', 'resultats_decisions']) assert.ok(!LECTURES_ASSISTANT.includes(table) && !LECTURES_NAVIGATEUR.includes(table), `${table} : jamais lue en direct`);
     for (const table of ['contestations', 'resultats_contestations']) {
       assert.ok(!LECTURES_ASSISTANT.includes(table) && !LECTURES_NAVIGATEUR.includes(table), `${table} : jamais lue en direct`);
