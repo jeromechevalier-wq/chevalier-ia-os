@@ -41,7 +41,7 @@ const TABLES_COLONNES = {
   favoris_os: ['utilisateur', 'cle'], // hors liste de l'assistant : jamais lue
 };
 export const RELATIONS = Object.entries(TABLES_COLONNES).flatMap(([t, cols]) => [...new Set(cols)].map((c) => ({ relation: t, colonne: c, type: c === 'id' || c.endsWith('_id') ? 'uuid' : 'text' })));
-const FONCTIONS = [
+export const FONCTIONS = [
   { nom: 'demander_ticket_n8n', ensemble: false, composite: false, vide: false, noms: ['p_usage'], modes: [], types: ['text'] },
   { nom: 'rouvrir_facture', ensemble: false, composite: false, vide: false, noms: ['p_id'], modes: [], types: ['uuid'] },
   // PR A6 : archiver passe par le service des Achats, qui appelle ces fonctions de la base (005) ; le faux pg en joue la règle (archiverDansLaFausseBase).
@@ -195,7 +195,7 @@ function filtrer(lignes, where, valeurs) {
  * Faux `pg` : tables en mémoire (`donnees`), journal de chaque requête, `panne(sql)` peut lever. Le ticket : `tickets` (compteur), ou `ticket(usage)`.
  * Toute écriture SQL (insert, update, delete) fait échouer le test (l'assistant n'écrit jamais en SQL).
  */
-export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = null, colonnesEnPlus = {} } = {}) {
+export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = null, colonnesEnPlus = {}, fonctions = FONCTIONS } = {}) {
   // PR A18 : `colonnesEnPlus` ({ fournisseurs: ['email'] }) = une base où une migration récente (021) est installée ; sans lui, la colonne est absente du catalogue.
   const relations = [...RELATIONS, ...Object.entries(colonnesEnPlus).flatMap(([t, cols]) => cols.map((c) => ({ relation: t, colonne: c, type: 'text' })))];
   const journal = [];
@@ -206,7 +206,7 @@ export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = n
       journal.push({ sql, valeurs });
       if (panne) { const r = panne(sql, valeurs); if (r) return r; }
       if (sql === SQL_CATALOGUE_RELATIONS) return { rows: relations };
-      if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: FONCTIONS };
+      if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: fonctions }; // `fonctions` : un catalogue plus petit = une base à laquelle une migration (052) manque
       if (sql.startsWith('begin')) { transactions.push({ lectureSeule: sql === 'begin read only' }); return { rows: [] }; }
       if (/^(commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
       if (sql.includes('"demander_ticket_n8n"')) { tickets += 1; return { rows: [{ valeur: ticket ? ticket(valeurs[0]) : `ticket-${tickets}` }] }; }

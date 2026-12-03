@@ -28,7 +28,7 @@ import { creerServiceAchatsBase, VOIES_ASSISTANT } from './achats-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from '../../partage/achats-pastilles.js';
 import { COLONNES_CALCUL_SURCOUT, RAISONS_SURCOUT, raisonsHorsCalcul, lireCalcul, raisonsSurcout, etapesCalculSurcout } from '../../partage/achats-calcul-surcout.js';
-import { ETATS_NEGOCIATION, ETATS_EN_COURS, libelleEtat, raisonEnJeu, LIBELLES_ETAT_CONTESTATION } from '../../partage/achats-negociations.js';
+import { ETATS_DISCUSSION, ETATS_DISCUSSION_EN_COURS, ETATS_EN_COURS, libelleEtatDiscussion, etatDepuisNegociation, raisonEnJeu } from '../../partage/achats-negociations.js';
 import { COLONNES_SURCOUT_FOURNISSEURS, COLONNES_SURCOUT_MOIS, RAISONS_SURCOUT_FOURNISSEUR, lireSurcoutFournisseur, montantsFournisseur, raisonsFournisseur, moisDuGraphique, etapesSurcoutFournisseur } from '../../partage/achats-surcout-fournisseurs.js';
 import { verifierContenu, TAILLE_MAX_OCTETS, TAILLE_MIN_OCTETS, DELAI_MS, MESSAGE_INCERTAIN, MESSAGES as MESSAGES_UPLOAD, erreurDoublon, issueAjout, MESSAGE_DEJA_CONNUE } from '../../partage/achats-upload.js';
 
@@ -147,25 +147,25 @@ export const COLONNES_NEGOCIATIONS = Object.freeze(['decision_id', 'article_four
   'depuis', 'en_retard', 'prix_avant', 'date_avant', 'prix_moyen_avant', 'mois_couverts_avant', 'prix_obtenu', 'date_fin', 'note', 'quantite_periode', 'mois_couverts',
   'en_jeu_an', 'en_jeu_an_moyen', 'genre_en_jeu', 'decision_archivee_le', 'reference_decision_id']);
 export const COLONNES_NEGOCIATIONS_TOTAUX = Object.freeze(['total', 'nb_a_negocier', 'nb_negociees', 'economies_an', 'economies_an_moyen']);
-export const FILTRES_NEGOCIATIONS = Object.freeze(['en_cours', ...ETATS_NEGOCIATION, 'toutes']);
-export const MESSAGE_NEGOCIATIONS_ABSENTES = 'Les négociations ne sont pas encore installées dans la base de cette maison.';
 /**
- * 051 (négociation des hausses, partie 2) : le prix de référence d'un article (négocié ou accepté), les lignes d'une facture qui le dépassent et les
- * contestations. Sans les vues (051 pas posée) : aucune ligne, jamais d'erreur. Les libellés des trois états d'une contestation sont écrits ici en attendant
- * le fichier de mots commun aux écrans (js/modules/achatscommun/, PR des écrans) : ils devront y être lus ensuite, comme ceux des négociations.
+ * 052 (« À négocier », une seule notion, PR 3b du 03/12/2026) : v_discussions, une ligne par décision « À négocier », avec ses CINQ états (a_negocier, en_discussion,
+ * accord, refusee, terminee), la facture d'origine, le prix de référence gardé, le prix convenu et la somme remboursée. Elle n'a NI le nom de l'article, NI le fournisseur,
+ * NI l'unité, NI la note, NI la date de fin : ils viennent de v_negociations (lue pour les mêmes décisions). Sans 052 : v_negociations seule, l'état déduit (etatDepuisNegociation).
+ * L'assistant ne lit jamais v_discussions_resultats.
+ */
+export const VUE_DISCUSSIONS = 'v_discussions';
+export const COLONNES_DISCUSSIONS = Object.freeze(['decision_id', 'article_fournisseur_id', 'etat', 'decision_archivee_le', 'decide_le', 'prix_decision', 'contacte_le', 'contacte_par',
+  'facture_origine_id', 'facture_origine_numero', 'facture_origine_date', 'prix_facture_origine', 'quantite_origine', 'ecart_demande', 'prix_reference_garde', 'resultat', 'prix_obtenu', 'somme_remboursee']);
+export const FILTRES_NEGOCIATIONS = Object.freeze(['en_cours', ...ETATS_DISCUSSION, 'toutes']);
+export const MESSAGE_NEGOCIATIONS_ABSENTES = 'Les négociations ne sont pas encore installées dans la base de cette maison.';
+export const MESSAGE_A_NEGOCIER_ABSENT = 'La mise à jour « À négocier » n\'est pas encore installée dans la base de cette maison.';
+/**
+ * 051 : le prix de référence d'un article (convenu avec le fournisseur ou accepté) et les lignes d'une facture qui le dépassent (lire_facture_achat). Sans la vue (051 pas posée) :
+ * aucune ligne, jamais d'erreur. Les anciennes « contestations » ne sont plus lues par l'assistant (« À négocier » les remplace, PR 3b).
  */
 export const VUE_LIGNES_PRIX_REFERENCE = 'v_lignes_prix_reference';
 export const COLONNES_LIGNES_PRIX_REFERENCE = Object.freeze(['ligne_id', 'facture_id', 'position', 'article_fournisseur_id', 'fournisseur', 'designation', 'reference_fournisseur',
   'unite_prix', 'genre', 'prix_reference', 'fixe_le', 'fixe_par', 'date_fin', 'prix_facture', 'quantite_facturee', 'ecart_unitaire', 'ecart_montant', 'ecart_pct']);
-export const VUE_CONTESTATIONS = 'v_contestations';
-export const COLONNES_CONTESTATIONS = Object.freeze(['contestation_id', 'facture_id', 'numero', 'date_facture', 'article_fournisseur_id', 'fournisseur', 'designation', 'unite_prix',
-  'prix_negocie', 'negocie_le', 'prix_facture', 'quantite', 'ecart_unitaire', 'ecart_pct', 'montant_demande', 'conteste_par', 'conteste_le', 'depuis', 'jours_depuis',
-  'resultat', 'montant_obtenu', 'note', 'saisi_par', 'saisi_le', 'etat']);
-export const ETATS_CONTESTATION = Object.freeze(['contestee', 'avoir_obtenu', 'refusee']);
-// Les libellés des états d'une contestation : lus dans le fichier de mots commun (js/modules/achatscommun/negociations.js, copié dans functions/partage/), les mêmes que l'écran.
-export { LIBELLES_ETAT_CONTESTATION };
-export const FILTRES_CONTESTATIONS = Object.freeze(['en_cours', ...ETATS_CONTESTATION, 'toutes']);
-export const MESSAGE_CONTESTATIONS_ABSENTES = 'Les contestations ne sont pas encore installées dans la base de cette maison.';
 /**
  * 049 (idée 33) : le surcoût sur un an par fournisseur (deux montants) et mois par mois, les MÊMES chiffres, raisons et étapes que la colonne « Surcoût sur un an »
  * des Fournisseurs et l'ⓘ du bloc « Payé en trop, mois par mois » (js/modules/achatscommun/surcout-fournisseurs.js, copié dans functions/partage/). Sans la vue
@@ -958,94 +958,104 @@ export function creerAssistantAchats({
   }
 
   /**
-   * 048 : les négociations des hausses (v_negociations) et les totaux de l'espace (ligne totale de v_negociations_totaux). `filtre` : en_cours (défaut :
-   * à négocier et négociée), a_negocier, negociee, terminee, refusee, toutes ; `fournisseur` : un texte que le nom contient (jokers tapés gardés littéraux).
-   * Tri : ce qui est le plus en jeu d'abord (au dernier prix), puis la décision. Les fournisseurs sont NOMMÉS (pas de lettre). Sans la migration 048 : liste vide et un message.
+   * « À négocier » (048 + 052) : les négociations et leurs totaux. `filtre` : en_cours (défaut : a_negocier, en_discussion, accord), a_negocier, en_discussion, accord,
+   * refusee, terminee, toutes ; `fournisseur` : un texte que le nom contient (jokers tapés gardés littéraux).
+   * Avec 052 : on lit v_discussions (les cinq états, la facture d'origine, le prix convenu, la somme remboursée), la plus récente d'abord, puis v_negociations pour les MÊMES décisions
+   * (article, fournisseur, unité, prix d'avant, « en jeu sur un an »), et la page est triée « le plus en jeu d'abord ». Sans 052 : v_negociations seule, l'état déduit par le fichier
+   * de mots commun (etatDepuisNegociation ; personne n'est « en discussion » sans 052), les champs nouveaux à null et une phrase qui le dit. Les fournisseurs sont NOMMÉS (pas de lettre).
+   * Sans la migration 048 : liste vide et un message.
    */
   async function listerNegociations({ email, filtre = 'en_cours', fournisseur = null, limite = LIMITE_LISTE_DEFAUT }) {
     const e = await controler(email, 'lire');
     const n = Number.isInteger(limite) ? Math.min(Math.max(limite, 1), LIMITE_LISTE_MAX) : LIMITE_LISTE_DEFAUT;
-    if (!FILTRES_NEGOCIATIONS.includes(filtre)) throw new ErreurAchats('Filtre inconnu : en_cours, a_negocier, negociee, terminee, refusee ou toutes.', 'filtre_inconnu');
+    if (!FILTRES_NEGOCIATIONS.includes(filtre)) throw new ErreurAchats('Filtre inconnu : en_cours, a_negocier, en_discussion, accord, refusee, terminee ou toutes.', 'filtre_inconnu');
     const cherche = typeof fournisseur === 'string' && fournisseur.trim() ? fournisseur.trim().slice(0, 200) : null;
     return transaction(e, true, 'lister_negociations', async (lire) => {
       if (!lire.aColonne(VUE_NEGOCIATIONS, 'etat')) return { negociations: [], total: 0, incomplet: false, message: MESSAGE_NEGOCIATIONS_ABSENTES };
-      const filtres = [];
-      if (filtre === 'en_cours') filtres.push(['etat', `in.(${ETATS_EN_COURS.join(',')})`]);
-      else if (filtre !== 'toutes') filtres.push(['etat', `eq.${filtre}`]);
-      if (cherche) filtres.push(['fournisseur', motifContient(cherche)]);
-      const r = await lire(VUE_NEGOCIATIONS, { colonnes: COLONNES_NEGOCIATIONS, filtres, tri: ['en_jeu_an.desc.nullslast', 'decision_id'], limite: n, compter: true });
+      const avec052 = lire.aColonne(VUE_DISCUSSIONS, 'etat');
       const nombre = (v) => (v === null || v === undefined ? null : Number(v));
-      const negociations = r.lignes.map((x) => ({
-        decisionId: x.decision_id, articleFournisseurId: x.article_fournisseur_id, fournisseur: x.fournisseur ?? null, designation: x.designation ?? null,
-        unite: x.unite_prix ?? null, etat: x.etat, libelleEtat: libelleEtat(x.etat), depuis: x.depuis ?? null, enRetard: x.en_retard === true,
-        prixAvant: nombre(x.prix_avant), dateAvant: x.date_avant ?? null, prixMoyenAvant: nombre(x.prix_moyen_avant), moisCouvertsAvant: nombre(x.mois_couverts_avant),
-        prixObtenu: nombre(x.prix_obtenu), dateFin: x.date_fin ?? null, note: x.note ?? null,
-        enJeuAn: nombre(x.en_jeu_an), enJeuAnMoyen: nombre(x.en_jeu_an_moyen), genreEnJeu: x.genre_en_jeu ?? null,
-        ...(raisonEnJeu(x) ? { raisonEnJeu: raisonEnJeu(x) } : {}), ...(raisonEnJeu(x, true) ? { raisonEnJeuMoyen: raisonEnJeu(x, true) } : {}),
-      }));
+      const sortie = (x, d) => {
+        const etat = d?.etat && ETATS_DISCUSSION.includes(d.etat) ? d.etat : etatDepuisNegociation(x);
+        return {
+          decisionId: d?.decision_id ?? x.decision_id, articleFournisseurId: x.article_fournisseur_id, fournisseur: x.fournisseur ?? null, designation: x.designation ?? null,
+          unite: x.unite_prix ?? null, etat, libelleEtat: libelleEtatDiscussion(etat), depuis: x.depuis ?? null, enRetard: x.en_retard === true,
+          factureOrigine: d?.facture_origine_id ? { factureId: d.facture_origine_id, numero: d.facture_origine_numero ?? null, date: d.facture_origine_date ?? null } : null,
+          prixReference: nombreOuNull(d?.prix_reference_garde), prixFacture: nombreOuNull(d?.prix_facture_origine), quantite: nombreOuNull(d?.quantite_origine), ecartDemande: nombreOuNull(d?.ecart_demande),
+          prixAvant: nombre(x.prix_avant), dateAvant: x.date_avant ?? null, prixMoyenAvant: nombre(x.prix_moyen_avant), moisCouvertsAvant: nombre(x.mois_couverts_avant),
+          prixConvenu: nombreOuNull(d ? d.prix_obtenu : x.prix_obtenu), sommeRemboursee: nombreOuNull(d?.somme_remboursee), dateFin: x.date_fin ?? null, note: x.note ?? null,
+          contacteLe: d?.contacte_le ?? null, contactePar: d?.contacte_par ?? null,
+          enJeuAn: nombre(x.en_jeu_an), enJeuAnMoyen: nombre(x.en_jeu_an_moyen), genreEnJeu: x.genre_en_jeu ?? null,
+          ...(raisonEnJeu(x) ? { raisonEnJeu: raisonEnJeu(x) } : {}), ...(raisonEnJeu(x, true) ? { raisonEnJeuMoyen: raisonEnJeu(x, true) } : {}),
+        };
+      };
+      const parEnJeu = (a, b) => (b.enJeuAn ?? -Infinity) - (a.enJeuAn ?? -Infinity);
+      let negociations, total, message;
+      if (avec052) {
+        const filtres = [];
+        if (filtre === 'en_cours') filtres.push(['etat', `in.(${ETATS_DISCUSSION_EN_COURS.join(',')})`]);
+        else if (filtre !== 'toutes') filtres.push(['etat', `eq.${filtre}`]);
+        if (cherche) {
+          // Le nom du fournisseur n'est pas dans v_discussions : les décisions de ce fournisseur viennent de v_negociations.
+          const ids = (await lire(VUE_NEGOCIATIONS, { colonnes: ['decision_id'], filtres: [['fournisseur', motifContient(cherche)]], tri: ['decision_id'], limite: LIMITE_MAX })).lignes.map((l) => l.decision_id);
+          if (!ids.length) return { negociations: [], total: 0, incomplet: false, totaux: null, message: '0 négociation pour ce filtre.', avertissement: AVERTISSEMENT };
+          filtres.push(['decision_id', `in.(${ids.join(',')})`]);
+        }
+        const r = await lire(VUE_DISCUSSIONS, { colonnes: [...COLONNES_DISCUSSIONS], filtres, tri: ['decide_le.desc', 'decision_id'], limite: n, compter: true });
+        const ids = r.lignes.map((d) => d.decision_id);
+        const lues = ids.length ? (await lire(VUE_NEGOCIATIONS, { colonnes: COLONNES_NEGOCIATIONS, filtres: [['decision_id', `in.(${ids.join(',')})`]], tri: ['decision_id'] })).lignes : [];
+        const parDecision = new Map(lues.map((x) => [x.decision_id, x]));
+        negociations = r.lignes.map((d) => sortie(parDecision.get(d.decision_id) ?? { decision_id: d.decision_id, article_fournisseur_id: d.article_fournisseur_id, etat: null, decision_archivee_le: d.decision_archivee_le }, d)).sort(parEnJeu);
+        total = r.total ?? negociations.length;
+        message = `${total} négociation(s) pour ce filtre.`;
+      } else {
+        // Base sans 052 : v_negociations seule. « En discussion » n'existe pas encore : aucune ligne pour ce filtre.
+        const filtres = [];
+        if (filtre === 'en_cours') filtres.push(['etat', `in.(${ETATS_EN_COURS.join(',')})`]);
+        else if (filtre === 'accord') filtres.push(['etat', 'eq.negociee']);
+        else if (filtre === 'refusee') filtres.push(['etat', 'eq.refusee'], ['decision_archivee_le', 'is.null']);
+        else if (filtre !== 'toutes' && filtre !== 'en_discussion') filtres.push(['etat', `eq.${filtre}`]);
+        if (cherche) filtres.push(['fournisseur', motifContient(cherche)]);
+        if (filtre === 'en_discussion') { negociations = []; total = 0; } else {
+          const r = await lire(VUE_NEGOCIATIONS, { colonnes: COLONNES_NEGOCIATIONS, filtres, tri: ['en_jeu_an.desc.nullslast', 'decision_id'], limite: n, compter: true });
+          negociations = r.lignes.map((x) => sortie(x, null));
+          total = r.total ?? negociations.length;
+        }
+        message = `${MESSAGE_A_NEGOCIER_ABSENT} ${total} négociation(s) pour ce filtre (état déduit : « En discussion » n'existe pas encore).`;
+      }
       const t = lire.aColonne(VUE_NEGOCIATIONS_TOTAUX, 'total')
         ? (await lire(VUE_NEGOCIATIONS_TOTAUX, { colonnes: COLONNES_NEGOCIATIONS_TOTAUX, filtres: [['total', 'is.true']], tri: ['total'], limite: 1 })).lignes[0] ?? null
         : null;
       const totaux = t ? { economiesAn: nombre(t.economies_an), economiesAnMoyen: nombre(t.economies_an_moyen), nbNegociees: nombre(t.nb_negociees), nbANegocier: nombre(t.nb_a_negocier) } : null;
-      const total = r.total ?? negociations.length;
-      return { negociations, total, incomplet: total > negociations.length, totaux, message: `${total} négociation(s) pour ce filtre.`, avertissement: AVERTISSEMENT };
+      return { negociations, total, incomplet: total > negociations.length, totaux, message, avertissement: AVERTISSEMENT };
     });
   }
 
-  /** 048 : noter le résultat d'une négociation par le service des Achats (voie de l'assistant). La base copie les prix d'avant et garde l'historique. */
-  async function noterResultatNegociation({ email, decisionId, resultat, prixObtenu = null, dateFin = null, note = null, voie = 'assistant', reserver = async () => {} }) {
+  /**
+   * « À négocier » : noter le résultat d'une ligne par le service des Achats (voie de l'assistant) : un accord (prix convenu, somme remboursée et date de fin facultatives) ou un refus
+   * du fournisseur. La base copie les prix d'avant et garde l'historique ; les refus (prix, date, somme) viennent de la porte, rien n'est recopié ici.
+   */
+  async function noterResultatNegociation({ email, decisionId, resultat, prixConvenu = null, sommeRemboursee = null, dateFin = null, note = null, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     const demande = { action: 'noter_resultat_decision', decision_id: decisionId, resultat,
-      ...(prixObtenu !== null && prixObtenu !== undefined ? { prix_obtenu: prixObtenu } : {}), ...(dateFin ? { date_fin: dateFin } : {}),
+      ...(prixConvenu !== null && prixConvenu !== undefined ? { prix_obtenu: prixConvenu } : {}), ...(dateFin ? { date_fin: dateFin } : {}),
+      ...(sommeRemboursee !== null && sommeRemboursee !== undefined ? { somme_remboursee: sommeRemboursee } : {}),
       ...(typeof note === 'string' && note.trim() ? { note } : {}) };
     const r = await geste(e, voie, reserver, demande, 'noter_resultat_decision');
     return { ok: true, decisionId, resultat, ...(r.resultat_id ? { resultatId: r.resultat_id } : {}) };
   }
 
-  /**
-   * 051 : les contestations (v_contestations). `filtre` : en_cours (défaut : contestee, sans résultat noté), contestee, avoir_obtenu, refusee, toutes ;
-   * `fournisseur` : un texte que le nom contient (jokers tapés gardés littéraux). Tri : la plus récente d'abord. Les fournisseurs sont NOMMÉS (pas de lettre).
-   * Sans la migration 051 : liste vide et un message.
-   */
-  async function listerContestations({ email, filtre = 'en_cours', fournisseur = null, limite = LIMITE_LISTE_DEFAUT }) {
-    const e = await controler(email, 'lire');
-    const n = Number.isInteger(limite) ? Math.min(Math.max(limite, 1), LIMITE_LISTE_MAX) : LIMITE_LISTE_DEFAUT;
-    if (!FILTRES_CONTESTATIONS.includes(filtre)) throw new ErreurAchats('Filtre inconnu : en_cours, contestee, avoir_obtenu, refusee ou toutes.', 'filtre_inconnu');
-    const cherche = typeof fournisseur === 'string' && fournisseur.trim() ? fournisseur.trim().slice(0, 200) : null;
-    return transaction(e, true, 'lister_contestations', async (lire) => {
-      if (!lire.aColonne(VUE_CONTESTATIONS, 'etat')) return { contestations: [], total: 0, incomplet: false, message: MESSAGE_CONTESTATIONS_ABSENTES };
-      const filtres = [];
-      if (filtre === 'en_cours') filtres.push(['etat', 'eq.contestee']);
-      else if (filtre !== 'toutes') filtres.push(['etat', `eq.${filtre}`]);
-      if (cherche) filtres.push(['fournisseur', motifContient(cherche)]);
-      const r = await lire(VUE_CONTESTATIONS, { colonnes: [...COLONNES_CONTESTATIONS], filtres, tri: ['conteste_le.desc', 'contestation_id'], limite: n, compter: true });
-      const contestations = r.lignes.map((x) => ({
-        contestationId: x.contestation_id, factureId: x.facture_id, numero: x.numero ?? null, dateFacture: x.date_facture ?? null,
-        articleFournisseurId: x.article_fournisseur_id, fournisseur: x.fournisseur ?? null, designation: x.designation ?? null, unite: x.unite_prix ?? null,
-        etat: x.etat, libelleEtat: LIBELLES_ETAT_CONTESTATION[x.etat] ?? x.etat, depuis: x.depuis ?? null, joursDepuis: nombreOuNull(x.jours_depuis), contestePar: x.conteste_par ?? null,
-        prixNegocie: nombreOuNull(x.prix_negocie), negocieLe: x.negocie_le ?? null, prixFacture: nombreOuNull(x.prix_facture), quantite: nombreOuNull(x.quantite),
-        ecartUnitaire: nombreOuNull(x.ecart_unitaire), ecartPct: nombreOuNull(x.ecart_pct), montantDemande: nombreOuNull(x.montant_demande),
-        resultat: x.resultat ?? null, montantObtenu: nombreOuNull(x.montant_obtenu), note: x.note ?? null, saisiPar: x.saisi_par ?? null,
-      }));
-      const total = r.total ?? contestations.length;
-      return { contestations, total, incomplet: total > contestations.length, message: `${total} contestation(s) pour ce filtre.`, avertissement: AVERTISSEMENT };
-    });
+  /** « À négocier » : mettre à négocier une ligne de facture par le service des Achats (voie de l'assistant). Le prix VU vient de lire_facture_achat : la base refuse s'il a changé. */
+  async function mettreANegocierFacture({ email, ligneId, prixFacture, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    const r = await geste(e, voie, reserver, { action: 'mettre_a_negocier_ligne', ligne_id: ligneId, prix_facture: prixFacture }, 'mettre_a_negocier_ligne');
+    return { ok: true, ligneId, ...(r.decision_id ? { decisionId: r.decision_id } : {}) };
   }
 
-  /** 051 : contester le prix d'une ligne de facture par le service des Achats (voie de l'assistant). Le prix VU vient de lire_facture_achat : la base refuse s'il a changé. */
-  async function contesterPrix({ email, ligneId, prixFacture, voie = 'assistant', reserver = async () => {} }) {
+  /** « À négocier » : noter que le fournisseur a été contacté (la date et la personne sont notées par la base ; rejouable sans effet). */
+  async function noterContactNegociation({ email, decisionId, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
-    const r = await geste(e, voie, reserver, { action: 'contester_prix_ligne', ligne_id: ligneId, prix_facture: prixFacture }, 'contester_prix_ligne');
-    return { ok: true, ligneId, ...(r.contestation_id ? { contestationId: r.contestation_id } : {}) };
-  }
-
-  /** 051 : noter le résultat d'une contestation (avoir obtenu, ou refusé). La base garde l'historique ; le prix négocié n'est pas touché. */
-  async function noterResultatContestation({ email, contestationId, resultat, montantObtenu = null, note = null, voie = 'assistant', reserver = async () => {} }) {
-    const e = await controler(email, 'ecrire');
-    const demande = { action: 'noter_resultat_contestation', contestation_id: contestationId, resultat,
-      ...(montantObtenu !== null && montantObtenu !== undefined ? { montant_obtenu: montantObtenu } : {}), ...(typeof note === 'string' && note.trim() ? { note } : {}) };
-    const r = await geste(e, voie, reserver, demande, 'noter_resultat_contestation');
-    return { ok: true, contestationId, resultat, ...(r.resultat_id ? { resultatId: r.resultat_id } : {}) };
+    const r = await geste(e, voie, reserver, { action: 'noter_contact_decision', decision_id: decisionId }, 'noter_contact_decision');
+    return { ok: true, decisionId: r.decision_id ?? decisionId };
   }
 
   /** 051 : « Accepter le nouveau prix » depuis une facture : le prix facturé devient le prix de référence de l'article (nouvelle décision « Acceptée »). */
@@ -1056,5 +1066,5 @@ export function creerAssistantAchats({
   }
 
   return { droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
-    listerContestations, contesterPrix, noterResultatContestation, accepterPrixFacture };
+    mettreANegocierFacture, noterContactNegociation, accepterPrixFacture };
 }
