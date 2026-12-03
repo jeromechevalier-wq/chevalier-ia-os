@@ -10,6 +10,7 @@ import { eurosCalcul, moisLibelle } from '../achatscommun/calcul-surcout.js';
 import { ETATS_DISCUSSION, ETATS_DISCUSSION_EN_COURS, ETATS_DISCUSSION_A_TRAITER, ETATS_NEGOCIATION, LIBELLES_ETAT_DISCUSSION, MOTS, TEXTES_MANQUANTS, etatDepuisNegociation, raisonEnJeu } from '../achatscommun/negociations.js';
 import { enDiscussion, discussionDeNegociation, numeroFacture, factureDe, RAISONS_ETAT } from '../achatscommun/a-negocier.js';
 import { jjmm, parQui } from './hausses-logique.js';
+import { prixReferenceActuel } from '../achatscommun/a-negocier.js';
 import { phraseBulle } from '../achatscommun/donnee-manquante.js';
 
 export const TITRE = 'Négociations';
@@ -26,6 +27,8 @@ export const TEXTES = Object.freeze({
   videAide: 'Pour en commencer une : menu « Hausses de prix », puis sur la carte d’un article en hausse, clique « À négocier ». Une négociation naît aussi du bouton « À négocier » d’une facture plus chère que le prix de référence.',
   videBouton: 'Ouvrir les hausses de prix',
   rienEnCours: 'Aucune négociation en cours.',
+  decisionDepuisCarte: 'Ligne ouverte depuis Prix et hausses.',
+  decisionIntrouvable: 'Cette négociation est introuvable : elle a peut-être été archivée. Voici la table normale.',
   rechercheVide: 'Aucune négociation ne correspond à ta recherche.',
   erreur: 'Impossible de lire les négociations.',
   erreurAide: 'Vérifie ta connexion, puis réessaie.',
@@ -86,6 +89,10 @@ export function lignesEcran(negociationsBrutes, discussionsBrutes, lecture = 'ok
 
 /** La négociation de la ligne telle que la fenêtre « Résultat » la lit (enDiscussion) : voir a-negocier.js (discussionDeNegociation). */
 export const discussionDeLigne = discussionDeNegociation;
+
+/** R1 (C3) : le lien de « Voir dans les négociations » porte l'identifiant de la DÉCISION (jamais un nom d'article : %, # et espaces n'y changent rien). */
+export const lienNegociationDecision = (id) => `tableauachats/negociations/decision/${encodeURIComponent(String(id ?? ''))}`;
+export const decisionDuLien = (segs) => (segs?.[1] === 'decision' ? String((segs ?? []).slice(2).join('/')).trim() : '');
 
 /** Le nom d'un article pour l'écran : la désignation, sinon la référence du fournisseur (jamais une case vide). */
 export const nomArticle = (l) => l.designation ?? l.reference_fournisseur ?? 'Article sans nom';
@@ -162,7 +169,7 @@ export function textesPrixAvant(l) {
     dernier: l.prix_avant !== null ? prix(l.prix_avant) : 'dernier prix inconnu',
     quand: l.date_avant ? `le ${jjmm(l.date_avant)}` : '',
     moyen: l.prix_moyen_avant !== null ? prix(l.prix_moyen_avant) : null,
-    libelleMoyen: l.prix_moyen_avant !== null ? (l.mois_couverts_avant !== null && l.mois_couverts_avant !== undefined ? `moyen ${moisLibelle(l.mois_couverts_avant)}` : 'moyen') : '',
+    libelleMoyen: l.prix_moyen_avant !== null ? (l.mois_couverts_avant !== null && l.mois_couverts_avant !== undefined ? `moy. ${moisLibelle(l.mois_couverts_avant)}` : 'moy.') : '',
     moyenManque: l.prix_moyen_avant === null ? 'prix moyen inconnu' : '',
   };
 }
@@ -214,7 +221,9 @@ export const BULLES_NEGOCIATION = Object.freeze({
   dernierPrixInconnu: 'Dernier prix inconnu : aucun achat de cet article n’a été retrouvé.',
   prixFactureInconnu: 'Prix facturé inconnu : il n’a pas pu être lu sur la facture.',
   // Les cases nouvelles (PR 3a) : une phrase vraie pour chaque cas ; sans v_discussions, la raison est celle de RAISONS_ETAT (pasInstalle ou panne).
-  prixReferenceVide: 'Pas de prix de référence avant cette négociation.',
+  prixReferenceVide: 'Remplacée par une décision plus récente : regarde la ligne en cours.',
+  // R7 : la colonne montre le prix de référence ACTUEL ; vide, c'est que rien n'a encore été accepté ni convenu pour l'article.
+  prixReferenceActuelVide: 'Pas encore de prix de référence : aucun prix n’a été accepté ni convenu pour cet article.',
   sommeVide: 'Aucune somme remboursée notée.',
   remplacee: 'Une décision plus récente a remplacé cette négociation.',
   dateInconnue: 'Date inconnue : la date de la décision n’est pas enregistrée.',
@@ -314,7 +323,7 @@ export function nombreFiltres(criteres) {
   return [c.article.trim() !== '', c.fournisseurs.length > 0, c.etats.length > 0, Boolean(c.depuisDu || c.depuisAu), Boolean(c.avantDe || c.avantA), Boolean(c.obtenuDe || c.obtenuA),
     Boolean(c.jeuDe || c.jeuA), Boolean(c.jeuMoyenDe || c.jeuMoyenA)].filter(Boolean).length;
 }
-/** Vrai quand quelque chose est posé (recherche comprise) : « Tout effacer » a un sens. */
+/** Vrai quand quelque chose est posé (recherche comprise) : « Voir toutes les lignes » a un sens. */
 export const criteresPoses = (criteres) => nombreFiltres(criteres) > 0 || String(criteres?.recherche ?? '').trim() !== '';
 
 /** Quelle colonne est filtrée (entonnoir en couleur) : les ids des colonnes de COLONNES. */
@@ -373,12 +382,12 @@ export function retirerCritere(criteres, cle) {
 }
 
 // ------------------------------------------------------------------ Le tri
-/** Les colonnes du tableau (id = tri et groupe de la fenêtre « Filtres »). Les deux « En jeu » sont sous un même en-tête à deux étages. */
+/** Les colonnes du tableau (id = tri et groupe de la fenêtre « Filtres »). Les deux « En jeu » ont chacune leur en-tête (plus de sur-titre, retouche du 03/12/2026). */
 export const COLONNES = Object.freeze([
   Object.freeze({ id: 'article', libelle: 'Article' }), Object.freeze({ id: 'fournisseur', libelle: 'Fourn.' }),
   Object.freeze({ id: 'prix_reference', libelle: 'Prix de réf.', droite: true, sansTri: true, sansFiltre: true }), Object.freeze({ id: 'prix_avant', libelle: 'Prix facturé', droite: true }),
   Object.freeze({ id: 'prix_obtenu', libelle: MOTS.prixConvenu, droite: true }), Object.freeze({ id: 'somme_remboursee', libelle: MOTS.sommeRemboursee, droite: true, sansTri: true, sansFiltre: true }),
-  Object.freeze({ id: 'en_jeu', libelle: 'Dernier prix', droite: true, groupe: 'En jeu sur un an' }), Object.freeze({ id: 'en_jeu_moyen', libelle: 'Prix moyen', droite: true, groupe: 'En jeu sur un an' }),
+  Object.freeze({ id: 'en_jeu', libelle: 'En jeu / an (dernier prix)', titre: 'En jeu / an', sous: 'dernier prix', droite: true }), Object.freeze({ id: 'en_jeu_moyen', libelle: 'En jeu / an (prix moyen)', titre: 'En jeu / an', sous: 'prix moyen', droite: true }),
   Object.freeze({ id: 'depuis', libelle: 'Depuis' }), Object.freeze({ id: 'etat', libelle: 'État' }), Object.freeze({ id: 'action', libelle: 'Action', sansTri: true, sansFiltre: true }),
 ]);
 /** Les critères du menu « Trier par » (le critère de départ d'abord) : id, libellé, sens de départ. */
@@ -444,9 +453,10 @@ export const texteFermeesCachees = (n) => (n === 1 ? '1 ligne fermée (terminée
 /** Titre de la légende des fournisseurs (dessin v3b) ; sans dépenses lues, l'ordre alphabétique est dit. */
 export const titreLegende = (surPeriodeTexte, secours) => (secours ? 'Les fournisseurs de cette liste, par ordre alphabétique :' : `Les fournisseurs de cette liste, classés par dépense ${surPeriodeTexte} :`);
 /** Sous le tableau : « 6 lignes · 2 autres cachées par le filtre État ». Les lignes cachées par un autre filtre sont dites aussi (« cachées par les filtres »). */
-export function textePied(total, affichees, criteres) {
+export function textePied(total, affichees, criteres, ligneSeule = false) {
   const n = affichees;
   const base = `${n} ${n === 1 ? 'ligne' : 'lignes'}`;
+  if (ligneSeule) return base; // D3 : ligne ouverte depuis Prix et hausses, les autres ne sont pas cachées par un filtre État : on ne le dit pas
   const cachees = total - affichees;
   if (cachees <= 0) return base;
   const c = { ...CRITERES_VIDES, ...(criteres ?? {}) };
@@ -485,19 +495,19 @@ export function fichierNegociations(lignes, lettres = new Map(), jour = '') {
   const date = (v) => (v ? formater(v, 'date') : '');
   const personne = (v) => (v ? parQui(v, '').replace(/^par /, '') : '');
   const remarque = (l) => [enJeuDe(l, false).raison && enJeuDe(l, false).nombre === null ? `Dernier prix : ${enJeuDe(l, false).raison}` : '', enJeuDe(l, true).raison && enJeuDe(l, true).nombre === null ? `Prix moyen : ${enJeuDe(l, true).raison}` : '',
-    l.manque_discussion ? 'Facture d’origine, prix de référence et somme remboursée : pas disponibles pour l’instant' : l.prix_reference_garde === null ? 'Prix de référence : pas de prix de référence avant cette négociation' : ''].filter(Boolean).join(' ; ');
+    l.manque_discussion ? 'Facture d’origine, prix de référence et somme remboursée : pas disponibles pour l’instant' : prixReferenceActuel(l).montant === null ? (l.etat_discussion === 'terminee' ? 'Prix de référence : remplacée par une décision plus récente' : 'Prix de référence : pas encore de prix de référence (aucun prix accepté ni convenu)') : ''].filter(Boolean).join(' ; ');
   return {
     nom: 'negociations',
     // Les colonnes nouvelles sont aux places des six colonnes « contestation » d'avant (« Type » est retirée) ; « Quantité », « Contacté le » et « Contacté par » sont à la fin.
     entetes: ['Article', 'Référence', 'Fournisseur (lettre)', 'Fournisseur', 'État', 'Depuis', 'Résultat noté le', 'Noté par', 'Dernier prix facturé', 'Date du dernier prix facturé', 'Prix moyen sur 12 mois', 'Mois couverts',
       'Prix convenu', 'Accord valable jusqu’au', 'Note', 'En jeu sur un an : au dernier prix', 'En jeu sur un an : au prix moyen', 'En jeu : nature', 'Remarque',
-      'Facture d’origine', 'Date de la facture', 'Prix de référence', 'Prix facturé sur la facture d’origine', 'Écart demandé', 'Somme remboursée', 'Quantité', 'Contacté le', 'Contacté par'],
+      'Facture d’origine', 'Date de la facture', 'Prix de référence', 'Prix facturé sur la facture d’origine', 'Écart demandé', 'Somme remboursée', 'Quantité', 'Contacté le', 'Contacté par', 'Prix de référence avant la négociation'],
     lignes: (lignes ?? []).map((l) => [nomArticle(l), l.reference_fournisseur ?? '', lettres.get(l.fournisseur_id)?.lettre ?? '', l.fournisseur, LIBELLES_ETAT_DISCUSSION[l.etat_discussion] ?? l.etat_discussion, date(l.depuis),
       date(jourSeul(l.saisi_le)), personne(l.saisi_par), num(l.prix_avant), date(l.date_avant), num(l.prix_moyen_avant), num(l.mois_couverts_avant ?? l.mois_couverts),
       num(l.prix_obtenu), date(l.date_fin), l.note ?? '', num(l.en_jeu_an), num(l.en_jeu_an_moyen), l.genre_en_jeu === 'economies' ? 'économies' : l.genre_en_jeu === 'surcout' ? 'surcoût' : '',
       remarque(l),
-      l.facture_origine_id ? numeroFacture(l.facture_origine_numero) : '', date(l.facture_origine_date), num(l.prix_reference_garde), num(l.prix_facture_origine), num(l.ecart_demande), num(l.somme_remboursee),
-      num(l.quantite_origine), date(jourSeul(l.contacte_le)), personne(l.contacte_par)]),
+      l.facture_origine_id ? numeroFacture(l.facture_origine_numero) : '', date(l.facture_origine_date), num(prixReferenceActuel(l).montant), num(l.prix_facture_origine), num(l.ecart_demande), num(l.somme_remboursee),
+      num(l.quantite_origine), date(jourSeul(l.contacte_le)), personne(l.contacte_par), num(l.prix_reference_garde)]),
     jour,
   };
 }

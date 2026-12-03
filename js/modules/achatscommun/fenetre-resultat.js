@@ -2,7 +2,7 @@
 // Spec § 8 : choix « Accord obtenu » / « Le fournisseur refuse » ; prix convenu (pré-rempli) ; somme remboursée (facultative, vide au départ, l'écart rappelé à côté) ; date de fin ;
 // note. Les avertissements ne refusent jamais (affichés sous la case, « Enregistrer » enregistre sans clic de plus) ; seuls refus : case illisible, prix nul ou négatif, somme négative
 // (message à côté de la case, rien n'est envoyé). Aucune écriture ici : `ecrire(corps)` est fourni par la page (porte). La fenêtre reste OUVERTE si la porte refuse.
-import { h } from '../../os/ui.js';
+import { h, icone } from '../../os/ui.js';
 import { fenetreAction } from './fenetre-action.js';
 import { feuilleCommune } from './fenetre-iban.js';
 import { TEXTES, CHOIX_RESULTAT, TEXTE_DATE_FIN_INFORMATION, LIBELLE_ACCORD_VALABLE, contexteResultat, libelleSomme, libellePrixConvenu, controlerResultat, corpsResultat } from './a-negocier.js';
@@ -26,9 +26,10 @@ export function fenetreResultat({ discussion, alarme = null, ecrire, factureId =
     messageErreur: (e) => (e?.surCase ? '' : undefined),
     contenu: (majBouton, dire) => {
       const sous = (cle) => h('p', { class: 'erreur ct-erreur-champ', role: 'alert', hidden: true, dataset: { erreurChamp: cle } });
-      const avert = (cle) => h('p', { class: 'ct-avertissement', role: 'status', hidden: true, dataset: { avertissement: cle } });
+      // D1 : l'avertissement est bien visible (icône de triangle + texte en gras moyen, couleur « attention » de l'appli) ; il ne bloque jamais.
+      const avert = (cle) => h('p', { class: 'ct-avertissement', role: 'status', hidden: true, dataset: { avertissement: cle } }, icone('triangle-alert', { taille: 16 }), h('span', { class: 'ct-avertissement-texte' }));
       const zones = { choix: [sous('choix')], prix: [sous('prix'), avert('prix')], somme: [sous('somme'), avert('somme')], date: [null, avert('date')] };
-      const poser = (p, texte) => { if (p) { p.textContent = texte ?? ''; p.hidden = !texte; } };
+      const poser = (p, texte) => { if (p) { (p.querySelector('.ct-avertissement-texte') ?? p).textContent = texte ?? ''; p.hidden = !texte; } };
       const maj = (montrerErreurs = false) => {
         const c = controlerResultat(etat, ctx);
         for (const cle of ['choix', 'prix', 'somme']) { poser(zones[cle][0], montrerErreurs ? c.erreurs[cle] : ''); poser(zones[cle][1], c.avertissements[cle]); }

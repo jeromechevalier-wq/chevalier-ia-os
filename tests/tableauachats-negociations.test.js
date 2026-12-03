@@ -152,7 +152,7 @@ test('M8 bulles du tableau : « Prix obtenu » sans résultat et « En jeu » sa
   // Les bulles d'avant : « Sujet : explication. » ; les quatre nouvelles (PR 3a) portent le texte EXACT de la spec (une phrase) : règle réécrite pour elles, texte vérifié mot pour mot.
   const nouvelles = ['prixReferenceVide', 'sommeVide', 'remplacee', 'dateInconnue'];
   for (const [cle, bulle] of Object.entries(BULLES_NEGOCIATION)) { if (!nouvelles.includes(cle)) assert.match(bulle, /^[A-ZÉ].+ : .+\.$/, cle); }
-  assert.equal(BULLES_NEGOCIATION.prixReferenceVide, 'Pas de prix de référence avant cette négociation.');
+  assert.equal(BULLES_NEGOCIATION.prixReferenceVide, 'Remplacée par une décision plus récente : regarde la ligne en cours.');
   assert.equal(BULLES_NEGOCIATION.sommeVide, 'Aucune somme remboursée notée.');
   assert.equal(BULLES_NEGOCIATION.remplacee, 'Une décision plus récente a remplacé cette négociation.');
 });
@@ -205,7 +205,7 @@ test('M12 verrou : l’écran Négociations ne rend plus une raison écrite dans
 test('B1-9 « Prix avant » et « Prix obtenu » : une donnée manquante est dite', () => {
   const a = textesPrixAvant(base({ prix_moyen_avant: null }));
   assert.equal(sp(sp(a.dernier)), '105,00 €'); assert.equal(a.quand, 'le 18/11'); assert.equal(a.moyen, null); assert.equal(a.moyenManque, 'prix moyen inconnu');
-  assert.equal(textesPrixAvant(base()).libelleMoyen, 'moyen 12 mois');
+  assert.equal(textesPrixAvant(base()).libelleMoyen, 'moy. 12 mois');
   assert.equal(libelleMoyenCourt(null), 'prix moyen');
   assert.equal(moisDeLaListe([base({ mois_couverts: null, mois_couverts_avant: 24 })]), 24);
   assert.equal(textesPrixObtenu(base()).raison, 'pas encore de résultat');
@@ -256,7 +256,7 @@ test('B1-11b lignes fermées : « 3 lignes fermées » sous le titre ; texte du 
   assert.equal(phraseFinNegociation(t).replace(/[\u00a0\u202f]/g, ' '), 'Le prix convenu a pris fin le 30/11. Prix avant la négociation : 105,00 €.');
   assert.equal(phraseFinNegociation(base({ etat: 'negociee', prix_obtenu: 95 })), null);
   assert.equal(textesPrixAvant(base({ prix_avant: null })).dernier, 'dernier prix inconnu');
-  assert.equal(textesPrixAvant(base()).libelleMoyen, 'moyen 12 mois');
+  assert.equal(textesPrixAvant(base()).libelleMoyen, 'moy. 12 mois');
 });
 
 test('B1-12 export : les lignes affichées, textes entiers, les deux montants en nombres, la lettre ET le nom', () => {
@@ -270,7 +270,9 @@ test('B1-12 export : les lignes affichées, textes entiers, les deux montants en
   assert.equal(ligne[15], 1200); assert.equal(ligne[16], 720); assert.equal(ligne[17], 'économies');
   assert.ok(!f.entetes.includes('Type') && !f.entetes.includes('Facture contestée'), 'plus de colonne « Type » ni « Facture contestée »');
   assert.equal(f.entetes[12], 'Prix convenu'); assert.equal(f.entetes[13], 'Accord valable jusqu’au');
-  assert.equal(COLONNES.filter((c) => c.groupe).length, 2, 'deux colonnes sous « En jeu sur un an »');
+  assert.equal(COLONNES.filter((c) => c.groupe).length, 0, 'R4 plus de sur-titre « En jeu sur un an » : aucune colonne groupée');
+  assert.deepEqual(COLONNES.filter((c) => c.id.startsWith('en_jeu')).map((c) => c.libelle), ['En jeu / an (dernier prix)', 'En jeu / an (prix moyen)'], 'R4 les deux colonnes portent chacune leur nom complet (accessibilité, filtres)');
+  assert.deepEqual(COLONNES.filter((c) => c.id.startsWith('en_jeu')).map((c) => [c.titre, c.sous]), [['En jeu / an', 'dernier prix'], ['En jeu / an', 'prix moyen']], 'C9 le titre affiché : deux lignes, sans parenthèses');
 });
 
 test('B1-13 pastille de l\'état sur la carte : les mots du bandeau d\'une facture (En discussion bleue, Accord obtenu verte, Refusée orange, Terminée grise) avec « · par toi le 02/12 » ; rien pour « À négocier » ni « terminée sans résultat »', () => {

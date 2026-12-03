@@ -6,7 +6,7 @@
 import { h, icone, valeurManquante, toast } from '../../os/ui.js';
 import { fenetreAction } from './fenetre-action.js';
 import { feuilleCommune } from './fenetre-iban.js';
-import { TEXTES_CONTACT, champsContact, texteContact, corpsContact } from './a-negocier.js';
+import { TEXTES_CONTACT, champsContact, texteContact, corpsContact, lignesTexte } from './a-negocier.js';
 
 async function copier(texte) {
   try { await navigator.clipboard.writeText(texte); return true; } catch { return false; }
@@ -14,18 +14,18 @@ async function copier(texte) {
 
 /**
  * Ouvre la fenêtre pour la ligne `ligne` (négociation et discussion jointes). `lettre` : la lettre du fournisseur ; `agence` : { texte, raison } (lue par l'appelant) ;
- * `entreprise` : le nom de l'entreprise de l'espace (signature, ou rien) ; `ecrire(corps)` : l'action `noter_contact_decision`. Rend { ok: true } après « C'est fait », sinon null.
+ * `entreprise` : le nom de l'entreprise de l'espace (signature, ou rien) ; `hausse` : { prix_premier, date_premier, prix_dernier, date_dernier, variation_pct } d'une ligne sans facture d'origine (ou null) ; `ecrire(corps)` : l'action `noter_contact_decision`. Rend { ok: true } après « C'est fait », sinon null.
  */
-export function fenetreContact({ ligne, lettre = '', agence, entreprise = '', ecrire }) {
+export function fenetreContact({ ligne, lettre = '', agence, entreprise = '', hausse = null, ecrire }) {
   feuilleCommune();
-  const etat = { texte: texteContact(ligne, { entreprise }) };
+  const etat = { texte: texteContact(ligne, { entreprise, hausse }) };
   return fenetreAction({
     titre: TEXTES_CONTACT.titre, classe: 'dialogue-formulaire dialogue-contester dialogue-contact', libelle: TEXTES_CONTACT.fait, libelleRetour: TEXTES_CONTACT.annuler,
     contenu: () => {
-      const zone = h('textarea', { class: 'champ ct-texte-suggere', rows: 12, id: 'ct-texte-contact', dataset: { role: 'texte-contact' }, 'aria-label': TEXTES_CONTACT.libelleTexte, oninput: (e) => { etat.texte = e.target.value; } });
+      const zone = h('textarea', { class: 'champ ct-texte-suggere', rows: lignesTexte(etat.texte), id: 'ct-texte-contact', dataset: { role: 'texte-contact' }, 'aria-label': TEXTES_CONTACT.libelleTexte, oninput: (e) => { etat.texte = e.target.value; e.target.rows = lignesTexte(etat.texte); } });
       zone.value = etat.texte;
       return h('div', { class: 'pile' },
-        h('div', { class: 'ct-champs', dataset: { role: 'contact-champs' } }, champsContact(ligne, { lettre, agence }).map((c) => h('div', { class: 'ct-champ', dataset: { champ: c.cle } },
+        h('div', { class: 'ct-champs', dataset: { role: 'contact-champs' } }, champsContact(ligne, { lettre, agence, hausse }).map((c) => h('div', { class: 'ct-champ', dataset: { champ: c.cle } },
           h('span', { class: 'etiquette' }, c.libelle),
           h('span', { class: `ct-valeur${c.attention ? ' ct-attention' : ''}` }, c.valeur ?? valeurManquante(c.pourquoi, c.libelle))))),
         h('p', { class: 'ct-rien-envoye', role: 'note', dataset: { role: 'rien-envoye' } }, TEXTES_CONTACT.rienEnvoye),

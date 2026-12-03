@@ -122,3 +122,17 @@ export async function lireAgenceFacture(factureId, client) {
     return t ? { texte: t, raison: '' } : { texte: null, raison: TEXTES_CONTACT.agencePasChoisie };
   } catch { return { texte: null, raison: TEXTES_CONTACT.agenceIllisible }; }
 }
+
+/**
+ * La hausse d'un article telle que la carte « Premier / Dernier / Variation » la montre (v_hausses_etat), lue À L'OUVERTURE de la fenêtre « Contacter le fournisseur » d'une ligne sans facture
+ * d'origine (retouche R3, 03/12/2026). Rend { prix_premier, date_premier, prix_dernier, date_dernier, variation_pct } ou null (vue absente, panne, article inconnu). Ne lève jamais.
+ */
+export async function lireHausseArticle(articleId, client) {
+  if (articleId === null || articleId === undefined || String(articleId).trim() === '') return null;
+  try {
+    const c = await clientDe(client);
+    const r = await c.lire('v_hausses_etat', { colonnes: ['article_fournisseur_id', 'prix_premier', 'date_premier', 'prix_dernier', 'date_dernier', 'variation_pct'], filtres: [['article_fournisseur_id', 'eq', String(articleId)]], tri: ['article_fournisseur_id'] });
+    const x = (r?.lignes ?? []).find((l) => String(l.article_fournisseur_id) === String(articleId));
+    return x ? { prix_premier: x.prix_premier ?? null, date_premier: x.date_premier ?? null, prix_dernier: x.prix_dernier ?? null, date_dernier: x.date_dernier ?? null, variation_pct: x.variation_pct ?? null } : null;
+  } catch { return null; }
+}

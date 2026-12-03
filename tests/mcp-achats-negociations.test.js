@@ -7,7 +7,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { lister_negociations_achat, noter_resultat_negociation_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS, OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
-import { COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX, COLONNES_DISCUSSIONS, COLONNES_DISCUSSIONS_SUIVI, MESSAGE_FOURNISSEUR_TROP_LARGE, MESSAGE_NEGOCIATIONS_ABSENTES, MESSAGE_A_NEGOCIER_ABSENT, FILTRES_NEGOCIATIONS } from '../functions/src/base/assistant-achats.js';
+import { COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX, COLONNES_DISCUSSIONS, COLONNES_DISCUSSIONS_SUIVI, MESSAGE_FOURNISSEUR_TROP_LARGE, MESSAGE_NEGOCIATIONS_ABSENTES, MESSAGE_A_NEGOCIER_ABSENT, MESSAGE_TERMINEES_SANS_052, FILTRES_NEGOCIATIONS } from '../functions/src/base/assistant-achats.js';
 import { TEXTES_MANQUANTS } from '../js/modules/achatscommun/negociations.js';
 import { RAISONS_SURCOUT } from '../js/modules/achatscommun/calcul-surcout.js';
 import { service, fausseBase, donneesDeBase, EMAIL, id, F1 } from './_achats-essai.js';
@@ -188,6 +188,16 @@ describe('048 + 052 : « À négocier » par l’assistant', () => {
     const discussion = await lister_negociations_achat.executer(contexte(s, { filtre: 'en_discussion' }));
     assert.deepEqual([discussion.negociations, discussion.total], [[], 0], 'sans 052 personne n’est « en discussion »');
     assert.deepEqual(r.totaux, { economiesAn: 600, economiesAnMoyen: 480, nbNegociees: 1, nbANegocier: 2 });
+  });
+
+  test('R5c sans 052, le filtre « terminee » dit qu’une ligne terminée peut n’apparaître que sous « toutes » (un refus dont la décision est archivée) ; les autres filtres ne le disent pas ; avec 052 la phrase n’existe pas', async () => {
+    const { s } = service({ base: avecNegociations(LIGNES(), TOTAUX()) });
+    const terminee = await lister_negociations_achat.executer(contexte(s, { filtre: 'terminee' }));
+    assert.ok(terminee.message.includes(MESSAGE_TERMINEES_SANS_052), terminee.message);
+    assert.match(MESSAGE_TERMINEES_SANS_052, /certaines lignes terminées n.apparaissent que sous le filtre « toutes »/);
+    for (const filtre of ['en_cours', 'accord', 'refusee', 'toutes']) assert.ok(!(await lister_negociations_achat.executer(contexte(s, { filtre }))).message.includes(MESSAGE_TERMINEES_SANS_052), filtre);
+    const avec = service({ base: avecNegociations(LIGNES(), TOTAUX(), DISCUSSIONS()) });
+    assert.ok(!(await lister_negociations_achat.executer(contexte(avec.s, { filtre: 'terminee' }))).message.includes(MESSAGE_TERMINEES_SANS_052), 'avec 052');
   });
 
   test('NG-M4 « note que j’ai obtenu 95 € » : une seule fonction de la base, par la porte, qui = la personne, par où = assistant:claude ; rend resultatId', async () => {
