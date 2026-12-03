@@ -647,3 +647,18 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
   .relance-actions { width: 100%; }
   .relance-actions .bouton { flex: 1 1 40%; width: auto; min-height: 44px; justify-content: center; }
 }
+
+/* Bouton « Vue ▾ » (titre de l'écran) et phrase sous le titre des listes à vues (spec vues, listes et onglets, PR P2) : nouvelles classes seulement. */
+.titre-vue { margin: 0; }
+.bouton-vue { display: inline-flex; align-items: center; gap: var(--esp-3); font: inherit; color: inherit; background: none; border: 1px solid var(--bordure); border-radius: var(--rayon-petit); padding: var(--esp-1) var(--esp-4); cursor: pointer; }
+.bouton-vue:hover, .bouton-vue:focus-visible, .bouton-vue[aria-expanded="true"] { background: var(--survol); }
+.bouton-vue-fleche { font-size: .7em; color: var(--texte2); }
+.phrase-liste { margin: var(--esp-2) 0 0; color: var(--texte2); font-size: var(--fs-texte); font-family: var(--police-texte); letter-spacing: 0; }
+.phrase-liste strong { color: var(--texte); font-weight: var(--poids-moyen); }
+.phrase-coche { color: var(--succes); font-weight: var(--poids-moyen); }
+.phrase-filtre { white-space: normal; }
+.phrase-liste .bouton-info, .phrase-retrait { vertical-align: middle; }
+.phrase-retrait { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: var(--texte2); cursor: pointer; }
+.phrase-retrait:hover { background: var(--survol); color: var(--texte); }
+.menu-vue-illisible { display: flex; align-items: center; gap: var(--esp-2); }
+.menu-vue-illisible .menu-pop-entree { flex: 1 1 auto; }
