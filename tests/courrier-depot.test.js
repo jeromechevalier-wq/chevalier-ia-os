@@ -52,6 +52,7 @@ function banc({ boites = { 1: 'boite-1', 2: 'boite-2' } } = {}) {
       }
       if (sql.startsWith('insert into public.courrier_pieces')) { pieces.push({ id: v[0], courriel: v[1], rang: v[2], nom: v[3], type: v[4], taille: v[5], chemin: v[6], raison: v[7] }); return { rows: [] }; }
       // PR 3 : le dépôt lit les règles actives et les étiquettes (rôle du robot) puis écrit UNE proposition par pièce.
+      if (sql.startsWith('select pg_advisory_xact_lock_shared')) return { rows: [] };
       if (sql === SQL_REGLES_ACTIVES) return { rows: [] };
       if (sql === SQL_ETIQUETTES) return { rows: [] };
       if (sql.startsWith('insert into public.courrier_propositions')) { propositions.push({ courriel: v[0], piece: v[1], proposition: v[2], regle: v[3] }); return { rows: [] }; }
@@ -59,7 +60,7 @@ function banc({ boites = { 1: 'boite-1', 2: 'boite-2' } } = {}) {
     },
     liberer() {},
   });
-  const service = creerServiceCourrier({ ouvrirConnexion, lireConfiguration: async () => CONFIG, stockage, bucket: 'reserve-essai' });
+  const service = creerServiceCourrier({ ouvrirConnexion, lireConfiguration: async () => CONFIG, lireModulesActifs: async () => [], stockage, bucket: 'reserve-essai' });
   return { service, fichiers, ecritures, courriels, pieces, propositions, sqls };
 }
 

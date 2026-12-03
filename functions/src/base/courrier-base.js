@@ -20,7 +20,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { creerAccesBase, rangerFichierCourrier, typeRangeable, UTILISATEUR_ROBOT_COURRIER } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { moduleDeclare } from '../../partage/registre.js';
-import { choisirProposition } from './courrier-regles.js';
+import { choisirProposition, cleVerrouRegles } from './courrier-regles.js';
 
 /** Bornes des textes venus de l'e-mail (spec §2.4) : chacune est aussi un `check` de la table. */
 export const BORNES = Object.freeze({ objet: 500, expediteur_brut: 320, adresse_reception: 320, expediteur_nom: 200, nom_fichier: 255, destinataire: 300, corps: 2000 });
@@ -121,6 +121,7 @@ const SQL_PIECE = 'insert into public.courrier_pieces (id, courriel_id, rang, no
 export const SQL_REGLES_ACTIVES = 'select r.id as regle_id, r.numero, r.debut_objet_compare, r.etiquette from public.courrier_regles r '
   + 'where not exists (select 1 from public.courrier_regles_journal j where j.regle_id = r.id and j.geste = \'retiree\') order by r.numero';
 export const SQL_ETIQUETTES = 'select code, nom_affiche, module_cible, rang from public.courrier_etiquettes order by rang';
+const SQL_VERROU_PARTAGE = 'select pg_advisory_xact_lock_shared(hashtextextended($1, 0))';
 const SQL_PROPOSITION = 'insert into public.courrier_propositions (courriel_id, piece_id, proposition, regle_id) values ($1, $2, $3, $4)';
 
 /**
@@ -130,7 +131,8 @@ const SQL_PROPOSITION = 'insert into public.courrier_propositions (courriel_id, 
  *   brut (Buffer ou null si plus de 20 Mo), tropLourd, illisible, pieces: [{ nom, type, contenu, taille }] }.
  * Rend { deja: true } si l'e-mail était déjà déposé dans cette boîte, sinon { deja: false, id, pieces: <nombre de lignes de pièces> }.
  */
-export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, lireModulesActifs = async () => [], stockage, bucket, maintenant = Date.now }) {
+export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, lireModulesActifs, stockage, bucket, maintenant = Date.now }) {
+  if (typeof lireModulesActifs !== 'function') throw new TypeError('creerServiceCourrier : lireModulesActifs est obligatoire (les étiquettes actives en dépendent)');
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   const appelant = Object.freeze({ voie: 'robot_courrier', utilisateur: UTILISATEUR_ROBOT_COURRIER });
 
@@ -174,6 +176,9 @@ export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, lireM
         texteSimple(c.objet, BORNES.objet) ?? '', corps.texte, corps.coupe, c.illisible === true, trop,
       ]);
       if (!r.rows.length) return { deja: true }; // un autre dépôt l'a écrit entre-temps : rien à faire
+      // Verrou d'espace PARTAGÉ (même clé que ajouter/retirer une règle, qui le prennent en exclusif) : pris APRÈS l'insertion du courriel et AVANT la lecture des règles actives ;
+      // un ajout de règle qui commit entre-temps recalcule alors cette pièce (elle existe), un ajout qui attend lit nos propositions. Plusieurs dépôts se partagent le verrou.
+      await cx.interroger(SQL_VERROU_PARTAGE, [cleVerrouRegles(config.espace)]);
       // La proposition de chaque pièce (PR 3) : règles actives et étiquettes lues sous le rôle du robot, UNE ligne par pièce, dans la même transaction que le dépôt.
       const regles = (await cx.interroger(SQL_REGLES_ACTIVES, [])).rows;
       const etiquettes = etiquettesActives((await cx.interroger(SQL_ETIQUETTES, [])).rows, modulesActifs);

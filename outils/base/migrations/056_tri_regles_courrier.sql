@@ -211,8 +211,13 @@ create trigger courrier_tris_contre_proposition before insert on public.courrier
 -- ------------------------------------------------------------------ 4. Les vues (calculs simples ; security_invoker)
 -- v_courrier et v_courrier_compteurs : élargies (les colonnes d'avant d'abord, puis les propositions et les tris). Supprimées puis recréées (une vue qui change de colonnes
 -- ne se remplace pas) ; les droits sont redonnés plus bas, à chaque rejeu. La PR 4 (057) les élargit encore.
-drop view if exists public.v_courrier_compteurs;
-drop view if exists public.v_courrier;
+-- Règle de rejeu : les deux vues ne sont refaites QUE si v_courrier n'a pas encore la colonne tri_id (première installation de 056). Un rejeu de 056 après 057 (qui les élargit)
+-- laisse donc la vue élargie de 057 intacte ; les droits (revoke / grant) restent plus bas, hors condition.
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'v_courrier' and column_name = 'tri_id') then
+    execute 'drop view if exists public.v_courrier_compteurs';
+    execute 'drop view if exists public.v_courrier';
+    execute $vue$
 create view public.v_courrier with (security_invoker = true) as
 select p.id as piece_id, p.courriel_id, c.boite_id, p.rang, p.canal, p.nom_fichier, p.type_mime, p.taille_octets, p.fichier_path, p.raison_non_gardee,
        c.recu_le, c.date_courriel, c.expediteur_brut, c.expediteur_nom, c.authentification, c.objet, c.corps_texte, c.corps_coupe, c.illisible, c.trop_lourd,
@@ -226,10 +231,14 @@ select p.id as piece_id, p.courriel_id, c.boite_id, p.rang, p.canal, p.nom_fichi
   left join public.courrier_regles r on r.espace_id = p.espace_id and r.id = pr.regle_id
   left join lateral (select y.id, y.etiquette, y.cree_par, y.cree_le, y.juste, y.etiquette_proposee from public.courrier_tris y
                       where y.espace_id = p.espace_id and y.piece_id = p.id order by y.ordre desc limit 1) t on true;
-
+    $vue$;
+    execute $vue$
 create view public.v_courrier_compteurs with (security_invoker = true) as
 select count(*) filter (where a_valider) as a_valider, count(*) filter (where not a_valider) as ranges, count(*) as tous
   from public.v_courrier;
+    $vue$;
+  end if;
+end $$;
 
 -- Le bilan de chaque règle ACTIVE : « N justes sur M ». Le dernier tri de chaque pièce (une pièce corrigée plusieurs fois compte une seule fois) ; les pièces sans proposition
 -- (regle_id vide) ne comptent pour aucune règle ; une règle sans pièce triée a nb_triees = 0.

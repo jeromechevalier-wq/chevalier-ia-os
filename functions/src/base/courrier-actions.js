@@ -13,7 +13,7 @@ import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { etiquettesActives, SQL_REGLES_ACTIVES, SQL_ETIQUETTES } from './courrier-base.js';
-import { MESSAGES_COURRIER, choisirProposition, formeComparee, justesse, texteDeRegle } from './courrier-regles.js';
+import { MESSAGES_COURRIER, choisirProposition, cleVerrouRegles, formeComparee, justesse, texteDeRegle } from './courrier-regles.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -101,7 +101,7 @@ export function traduireErreurCourrier(e) {
     if (detail === 'proposition_perimee' || detail === 'proposition_figee') return refusTexte(409, 'deja_trie');
     return new ErreurPorte(400, 'refus_base', MESSAGE_REFUS_BASE);
   }
-  if (code === '23505') return refusTexte(409, 'regle_existe');
+  if (code === '23505') return new ErreurPorte(409, 'conflit_numero', MESSAGE_SOUCI);   // numéro déjà pris (deux ajouts qui se croisent malgré le verrou) : « réessaie », jamais « existe déjà »
   if (code === '23503') return new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE);
   if (code === '42501') return new ErreurPorte(403, 'acces_base', 'Accès refusé par la base.');
   return new ErreurPorte(500, 'erreur_base', MESSAGE_SOUCI);
@@ -115,7 +115,8 @@ export function traduireErreurCourrier(e) {
  *  - maintenant, journal(evenement) : { action, statut, code, dureeMs } seulement (jamais d'e-mail, d'identifiant, de texte tapé).
  * Rend `{ executer(appelant, demande), actions }` ; `appelant` = { voie, email }. Succès : `{ ok: true, ... }` ; refus : lève ErreurPorte.
  */
-export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion, lireModulesActifs = async () => [], maintenant = Date.now, journal = () => {} }) {
+export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion, lireModulesActifs, maintenant = Date.now, journal = () => {} }) {
+  if (typeof lireModulesActifs !== 'function') throw new TypeError('creerServiceCourrierActions : lireModulesActifs est obligatoire (les étiquettes actives en dépendent)');
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   async function executer(appelant, demande) {
@@ -146,8 +147,9 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     try { config = await lireConfiguration(); } catch (e) {
       refuser(new ErreurPorte(503, e instanceof ConfigurationAbsente ? 'porte_non_branchee' : 'secret', MESSAGE_PAS_BRANCHEE));
     }
-    let modulesActifs = [];
-    try { modulesActifs = await lireModulesActifs(); } catch { modulesActifs = []; }   // illisible : aucune étiquette n'est active (fermé par défaut)
+    // L'état des modules illisible : refus 503 AVANT d'ouvrir la base (aucun recalcul, aucune proposition effacée à tort).
+    let modulesActifs;
+    try { modulesActifs = await lireModulesActifs(); } catch { refuser(new ErreurPorte(503, 'modules_illisibles', MESSAGE_SOUCI)); }
 
     let rendu;
     try {
@@ -188,7 +190,7 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
 
   /** Ajouter une règle (critères 3.5, 3.6, 3.8, 3.22) : sous le verrou de l'espace, puis recalcul des propositions des pièces non triées. */
   async function ajouterRegle(cx, espace, texte, etiquette, modulesActifs) {
-    await cx.interroger(SQL_VERROU, [`courrier_regles:${espace}`]);
+    await cx.interroger(SQL_VERROU, [cleVerrouRegles(espace)]);
     const { etiquettes } = await lireReglesEtEtiquettes(cx, modulesActifs);
     const e = etiquettes.find((x) => x.code === etiquette);
     if (!e || !e.active) throw refusTexte(400, 'etiquette_non_active');
@@ -203,7 +205,7 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
 
   /** Retirer une règle (critères 3.7, 3.8) : une ligne `retiree` ; la règle reste dans la base ; les pièces non triées sont recalculées, les triées ne changent pas. */
   async function retirerRegle(cx, espace, regleId, modulesActifs) {
-    await cx.interroger(SQL_VERROU, [`courrier_regles:${espace}`]);
+    await cx.interroger(SQL_VERROU, [cleVerrouRegles(espace)]);
     const r = (await cx.interroger(SQL_REGLE, [regleId])).rows[0];
     if (!r) throw refusTexte(404, 'regle_introuvable');
     if (r.retiree) throw refusTexte(409, 'regle_deja_retiree');

@@ -21,10 +21,14 @@ export const MESSAGES_COURRIER = Object.freeze({
   regle_introuvable: 'Cette règle est introuvable.',
   regle_deja_retiree: 'Cette règle est déjà retirée.',
   piece_introuvable: 'Cette pièce est introuvable.',
+  texte_prefixe: 'Ce texte commence par « RE : », « TR : » ou un autre préfixe de réponse : ces préfixes sont retirés des objets, commence par le vrai début de l\'objet.',
   piece_non_gardee: 'Cette pièce n\'a pas été enregistrée : seule l\'étiquette « Sans suite » est possible.',
 });
 
 const PREFIXES = /^\s*(?:tr|re|fw|fwd|wg|aw|rv|ref)\s*:\s*/;
+
+/** La clé du verrou d'espace des règles : UN seul endroit (le dépôt la prend en partagé, ajouter et retirer une règle en exclusif). */
+export const cleVerrouRegles = (espace) => `courrier_regles:${espace}`;
 
 /**
  * LA fonction de normalisation (critère 3.22) : minuscules, sans accents. Sert à la forme comparée d'une règle ET à celle d'un objet.
@@ -58,8 +62,9 @@ export const longueur = (texte) => Array.from(String(texte ?? '')).length;
 export function texteDeRegle(brut) {
   const texte = String(brut ?? '').replace(/[\r\n\t]+/g, ' ').replace(/[\u0000-\u001f\u007f]/g, '').trim();
   const n = longueur(texte);
-  if (n < TEXTE_MIN) return { texte, erreur: 'texte_trop_court' };
+  if (n < TEXTE_MIN || longueur(formeComparee(texte)) < 1) return { texte, erreur: 'texte_trop_court' };
   if (n > TEXTE_MAX) return { texte, erreur: 'texte_trop_long' };
+  if (PREFIXES.test(formeComparee(texte))) return { texte, erreur: 'texte_prefixe' };
   return { texte, erreur: null };
 }
 

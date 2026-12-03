@@ -194,9 +194,10 @@ const serviceAchatsPorte = creerServiceAchatsBase({
 });
 // Courrier (PR 3, 03/12/2026) : le service des ACTIONS (trier, ajouter et retirer une règle) sert la route /action de la porte, avec celui des Achats ; l'écran seul y a accès (n8n et
 // les assistants sont refusés avant la base). Les modules allumés de la maison (Firestore, reglages_maison/ecran, même lecture que le serveur MCP) décident quelles étiquettes sont
-// actives. Absent chez les clients (pas de Cloud SQL), comme basePorte (RESERVEES_JEROME, .github/A-FAIRE.md).
+// actives. Réservé au CRM de Jérôme (pas de Cloud SQL ailleurs), comme basePorte (RESERVEES_JEROME, .github/A-FAIRE.md).
 const lireModulesActifsCourrier = async () => {
   const r = await lireReglageDevisEcran(donnees);
+  if (r.etat === 'indisponible') throw new Error('modules_illisibles');   // jamais « aucun module » à la place d'une panne (le service répond 503, rien n'est recalculé)
   return r.etat === 'present' ? modulesActifsMaison(r.brut) : [];
 };
 const serviceCourrierPorte = creerServiceCourrierActions({

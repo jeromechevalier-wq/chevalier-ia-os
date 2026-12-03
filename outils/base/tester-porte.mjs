@@ -123,7 +123,7 @@ try {
     },
     async lire(bucket, nom) { return fichiersCourrier.get(`${bucket}/${nom}`) ?? null; },
   };
-  const courrier = cb.creerServiceCourrier({ ouvrirConnexion: ouvrir, lireConfiguration: configuration, stockage: stockageCourrier, bucket: 'reserve-essai' });
+  const courrier = cb.creerServiceCourrier({ ouvrirConnexion: ouvrir, lireConfiguration: configuration, lireModulesActifs: async () => ['achatsfactures', 'courrier'], stockage: stockageCourrier, bucket: 'reserve-essai' });
   const adminCourrier = (sql) => { const x = psql('plan', ['-At', '-c', sql]); if (x.status) throw new Error(x.stderr); return x.stdout.trim(); };
   const courrierEmail = (autre = {}) => ({
     messageId: '<essai-1@exemple.test>', objet: 'Facture (inventé)', expediteurBrut: 'Fournisseur Exemple <compta@exemple.test>', expediteurNom: 'Fournisseur Exemple',
@@ -299,6 +299,18 @@ try {
     await propre();
   });
 
+  await verifier("C3.8 un dépôt et un ajout de règle au même instant (deux connexions réelles) : la pièce déposée a TOUJOURS la proposition de la règle ajoutée (verrou d'espace partagé / exclusif)", async () => {
+    for (let n = 0; n < 6; n += 1) {
+      const texte = `CONC${n}-`;
+      const [, r] = await Promise.all([
+        courrier3.deposer('1', courrierEmail({ messageId: `<c3-conc-${n}@exemple.test>`, objet: `${texte}X`, pieces: [pdf3(100 + n)] })),
+        actions3.executer(ecran3, { action: 'courrier_ajouter_regle', debut_objet: texte, etiquette: 'sans_suite' }),
+      ]);
+      const piece = pieceDe(`${texte}X`);
+      assert.equal(adminCourrier(`select proposition || '/' || (select numero from public.courrier_regles where id = regle_id) from public.courrier_propositions where piece_id = '${piece}' order by ordre desc limit 1`), `sans_suite/${r.numero}`, `essai ${n}`);
+    }
+    await propre();
+  });
   await verifier('1 n8n écrit deux chantiers (rôle robot_reflets, espace de la configuration), valeur piégée stockée telle quelle', async () => {
     const r1 = await appel('POST', '/rest/v1/chantiers?select=id,nom,code,espace_id', { ...N, Prefer: 'return=representation' }, [{ nom: 'Chantier A', code: 'A1' }, { nom: "O'Brien; drop table chantiers;--", code: 'A2' }]);
     assert.equal(r1.statut, 201, JSON.stringify(r1.json));
