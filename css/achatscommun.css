@@ -217,7 +217,8 @@ a.ct-lien { display: inline; }
 .dialogue-resultat .ct-montant { padding-left: var(--esp-7, 28px); }
 .dialogue-resultat .champ-court { max-width: 12em; }
 .dialogue-resultat .ct-somme { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-3); }
-.dialogue-resultat .ct-avertissement { color: var(--texte); font-size: var(--fs-petit); font-weight: var(--poids-moyen); padding: var(--esp-1) var(--esp-3); border-radius: var(--rayon-petit); background: color-mix(in srgb, var(--attention) 22%, var(--panneau)); }
+.dialogue-resultat .ct-avertissement { display: flex; align-items: flex-start; gap: var(--esp-2); color: var(--texte); font-size: var(--fs-petit); font-weight: var(--poids-moyen); padding: var(--esp-2) var(--esp-3); border-radius: var(--rayon-petit); border: 1px solid var(--attention); background: color-mix(in srgb, var(--attention) 22%, var(--panneau)); }
+.dialogue-resultat .ct-avertissement > svg { flex: none; color: var(--attention); margin-top: 1px; }
 .dialogue-resultat .ct-erreur-champ { font-size: var(--fs-petit); }
 .ct-lien { background: none; border: 0; padding: 0; color: var(--texte2); text-decoration: underline; cursor: pointer; font: inherit; font-size: var(--fs-petit); }
 .ct-lien:disabled { cursor: default; opacity: .6; }

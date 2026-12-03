@@ -385,7 +385,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
         seulementEnCours ? null : h('p', { class: 'neg-pied', dataset: { role: 'neg-pied' } }, textePied(lignes.length, 0, criteres))));
       return;
     }
-    remplir(zone, legende(affiches), tableau(affiches), h('p', { class: 'neg-pied', dataset: { role: 'neg-pied' } }, textePied(lignes.length, affiches.length, criteres)));
+    remplir(zone, legende(affiches), tableau(affiches), h('p', { class: 'neg-pied', dataset: { role: 'neg-pied' } }, textePied(lignes.length, affiches.length, criteres, modeDecision === 'seule')));
     mesurer();
   }
 

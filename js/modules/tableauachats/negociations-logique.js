@@ -453,9 +453,10 @@ export const texteFermeesCachees = (n) => (n === 1 ? '1 ligne fermée (terminée
 /** Titre de la légende des fournisseurs (dessin v3b) ; sans dépenses lues, l'ordre alphabétique est dit. */
 export const titreLegende = (surPeriodeTexte, secours) => (secours ? 'Les fournisseurs de cette liste, par ordre alphabétique :' : `Les fournisseurs de cette liste, classés par dépense ${surPeriodeTexte} :`);
 /** Sous le tableau : « 6 lignes · 2 autres cachées par le filtre État ». Les lignes cachées par un autre filtre sont dites aussi (« cachées par les filtres »). */
-export function textePied(total, affichees, criteres) {
+export function textePied(total, affichees, criteres, ligneSeule = false) {
   const n = affichees;
   const base = `${n} ${n === 1 ? 'ligne' : 'lignes'}`;
+  if (ligneSeule) return base; // D3 : ligne ouverte depuis Prix et hausses, les autres ne sont pas cachées par un filtre État : on ne le dit pas
   const cachees = total - affichees;
   if (cachees <= 0) return base;
   const c = { ...CRITERES_VIDES, ...(criteres ?? {}) };

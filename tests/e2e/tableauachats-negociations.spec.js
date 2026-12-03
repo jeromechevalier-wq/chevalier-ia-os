@@ -135,7 +135,7 @@ const ecran = (page) => page.locator('.page-negociations');
 const lignes = (page) => ecran(page).locator('tr.neg-ligne');
 const ligne = (page, id) => ecran(page).locator(`tr.neg-ligne[data-decision="${id}"]`);
 /** Menu élargi (titres visibles) ; le menu replié est le menu de départ des essais. */
-const elargirMenu = async (page) => { if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click(); };
+const elargirMenu = async (page) => { if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click(); await page.waitForTimeout(800); }; // 800 ms : on mesure la mise en page FINIE (la barre latérale s'anime)
 const replierMenu = async (page) => { if (await page.locator('.coquille[data-menu="elargi"]').count()) await page.getByRole('button', { name: /Replier le menu|Réduire le menu/ }).click(); };
 const ouvrirEcran = async (page) => { await ouvrir(page); await expect(page.getByRole('heading', { name: 'Négociations', level: 1 })).toBeVisible(); await expect(lignes(page).first()).toBeVisible(); };
 const sansDefilementHorizontal = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
@@ -989,6 +989,9 @@ test('R6 depuis la TABLE : un prix convenu plus haut que le dernier prix payé (
   await f.locator('[data-champ="prix-convenu"]').fill('7,05');
   await expect(avert).toBeVisible();
   await expect(avert).toHaveText(AVERT_PRIX);
+  await expect(avert.locator('svg')).toHaveCount(1); // D1 : icône d'alerte devant le texte (jamais la couleur seule)
+  await expect(avert).toHaveClass(/ct-avertissement/);
+  expect(await avert.evaluate((e) => [getComputedStyle(e).fontWeight, getComputedStyle(e).borderTopWidth])).toEqual(['500', '1px']); // texte en poids moyen, cadre dans la couleur « attention »
   await capturer(page, info, 'R6-table-avertissement-prix');
   await f.locator('[data-champ="prix-convenu"]').fill('5');
   await expect(avert).toBeHidden();
@@ -1063,6 +1066,7 @@ test('R1 carte : « Voir dans les négociations » à côté de « changer » ; 
   await expect(ecran(page).locator('[data-role="neg-avis-decision"]')).toContainText('Ligne ouverte depuis Prix et hausses');
   await expect(lignes(page)).toHaveCount(1);
   await expect(ligne(page, 'dec-treillis')).toBeVisible();
+  await expect(ecran(page).locator('[data-role="neg-pied"]')).toHaveText('1 ligne'); // D3 : pas de « autre cachée par le filtre État » (les cinq états sont cochés)
   await capturer(page, info, 'R1-table-decision');
   await ecran(page).locator('[data-role="neg-avis-decision"] [data-action="tout-effacer"]').click();
   await expect(lignes(page)).toHaveCount(2);
@@ -1105,12 +1109,16 @@ test('R4 en-têtes : plus de sur-titre « En jeu sur un an » ; deux colonnes «
       const lignesTitre = await ecran(page).locator(`th[data-colonne="${col}"] .tri`).evaluate((el) => { const tops = new Set(); const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { if (!n.textContent.trim()) continue; const r = document.createRange(); r.selectNodeContents(n); for (const x of r.getClientRects()) if (x.width > 0) tops.add(Math.round(x.top)); } return tops.size; });
       expect(lignesTitre, `titre de ${col} sur deux lignes au plus (menu ${menu})`).toBeLessThanOrEqual(2);
     }
-    const chevauchement = await ecran(page).locator('thead').evaluate((thead) => { // C9 : aucun texte d'en-tête ne recouvre celui d'une autre colonne
+    const mesurerChevauchement = () => ecran(page).locator('thead').evaluate((thead) => { // C9 : aucun texte d'en-tête ne recouvre celui d'une autre colonne
       const boites = []; const w = document.createTreeWalker(thead, NodeFilter.SHOW_TEXT);
       for (let n = w.nextNode(); n; n = w.nextNode()) { if (!n.textContent.trim()) continue; const r = document.createRange(); r.selectNodeContents(n); for (const x of r.getClientRects()) if (x.width > 0) boites.push({ t: n.textContent.trim(), th: n.parentElement.closest('th')?.cellIndex, x }); }
-      const o = []; for (let i = 0; i < boites.length; i += 1) for (let j = i + 1; j < boites.length; j += 1) { const a = boites[i]; const b = boites[j]; if (a.th === b.th) continue; if (a.x.left < b.x.right - 1 && b.x.left < a.x.right - 1 && a.x.top < b.x.bottom - 1 && b.x.top < a.x.bottom - 1) o.push([a.t, b.t]); }
+      const o = []; for (let i = 0; i < boites.length; i += 1) for (let j = i + 1; j < boites.length; j += 1) { const a = boites[i]; const b = boites[j]; if (a.th === b.th) continue; if (a.x.left < b.x.right + 8 && b.x.left < a.x.right + 8 && a.x.top < b.x.bottom - 1 && b.x.top < a.x.bottom - 1) o.push([a.t, b.t]); }
       return o; });
-    expect(chevauchement, `aucun texte d'en-tête ne se recouvre (menu ${menu})`).toEqual([]);
+    const chevauchement = await mesurerChevauchement();
+    expect(chevauchement, `au moins 8 px entre deux textes d'en-tête (menu ${menu})`).toEqual([]);
+    await page.addStyleTag({ content: '.tableau-negociations thead .tri { zoom: 1.12; }' }); // polices plus larges (GitHub, Linux) : la marge doit tenir avec des textes 12 % plus larges
+    expect(await mesurerChevauchement(), `au moins 8 px même avec des polices 12 % plus larges (menu ${menu})`).toEqual([]);
+    await page.evaluate(() => { for (const st of document.querySelectorAll('style')) if (st.textContent.includes('zoom: 1.12')) st.remove(); });
     const hauteurs = await ecran(page).locator('td[data-role="prix-avant"] .neg-sous').evaluateAll((els) => els.filter((e) => /moy\./.test(e.textContent)).map((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length; }));
     expect(hauteurs.length).toBeGreaterThan(0);
     for (const n of hauteurs) expect(n, '« moy. 12 mois » tient sur une ligne').toBe(1);
