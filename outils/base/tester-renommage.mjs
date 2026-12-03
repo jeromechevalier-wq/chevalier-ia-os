@@ -264,7 +264,10 @@ function principal() {
       const jb = apres[e].filter((l) => l.startsWith('journal|'));
       const anciens = new Set(ja);
       for (const l of ja) if (!jb.includes(l)) throw new Error(`${e} : ligne de journal perdue ou changée : ${l}`);
-      const nouvelles = jb.filter((l) => !anciens.has(l));
+      // Courrier PR 2 (055, critère 2.16) : la migration pose les trois étiquettes de départ dans chaque espace qui existe ; leurs lignes de journal (table courrier_etiquettes,
+      // action insert) ne sont pas des valeurs converties : seules celles-là sont écartées, toute autre ligne inattendue fait toujours échouer le test.
+      const etiquetteDeDepart = (l) => { const [, , table, action] = l.split('|'); return table === 'courrier_etiquettes' && action === 'insert'; };
+      const nouvelles = jb.filter((l) => !anciens.has(l) && !etiquetteDeDepart(l));
       const convertis = avant[e].filter((l) => l.startsWith('type|') && ANCIENS[l.split('|')[3]]).length;
       egal(nouvelles.length, convertis, `${e} : une ligne de journal par valeur convertie`);
       for (const l of nouvelles) {

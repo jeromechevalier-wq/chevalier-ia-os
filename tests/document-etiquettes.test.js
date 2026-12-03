@@ -184,7 +184,8 @@ test('G.12 branché sur aucun module : aucun fichier n’importe le gabarit, auc
     assert.doesNotMatch(lire(f), /document-etiquettes/, `${f} mentionne le gabarit`);
   }
   assert.doesNotMatch(lire('index.html'), /document-etiquettes/);
-  assert.doesNotMatch(lire('js/os/registre.js'), /document-etiquettes|courrier/i);
+  // Courrier V1, PR 2 (03/12/2026) : le module `courrier` est déclaré (sans écran ni entrée de menu avant la PR 8) ; ce qui reste interdit : le gabarit cité, ou une ROUTE « courrier/… ».
+  assert.doesNotMatch(lire('js/os/registre.js'), /document-etiquettes|['"`]courrier\//i);
 });
 
 test('G.13 aucun prénom, aucun vouvoiement dans les textes fixes ; aucune règle pour petit écran (pas de version téléphone)', () => {

@@ -112,6 +112,66 @@ try {
     await propre();
   });
 
+  // ———————————————— Courrier PR 2 (055) : le dépôt d'un e-mail contre la vraie base, avec la voie du robot (données inventées, exemple.test).
+  const cb = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/courrier-base.js')));
+  const fichiersCourrier = new Map();
+  const stockageCourrier = {
+    async ecrire(bucket, nom, contenu, { remplacer }) {
+      const k = `${bucket}/${nom}`;
+      if (!remplacer && fichiersCourrier.has(k)) { const { ErreurPorte } = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/porte-requetes.js'))); throw new ErreurPorte(409, 'existe', 'existe'); }
+      fichiersCourrier.set(k, contenu);
+    },
+    async lire(bucket, nom) { return fichiersCourrier.get(`${bucket}/${nom}`) ?? null; },
+  };
+  const courrier = cb.creerServiceCourrier({ ouvrirConnexion: ouvrir, lireConfiguration: configuration, stockage: stockageCourrier, bucket: 'reserve-essai' });
+  const adminCourrier = (sql) => { const x = psql('plan', ['-At', '-c', sql]); if (x.status) throw new Error(x.stderr); return x.stdout.trim(); };
+  const courrierEmail = (autre = {}) => ({
+    messageId: '<essai-1@exemple.test>', objet: 'Facture (inventé)', expediteurBrut: 'Fournisseur Exemple <compta@exemple.test>', expediteurNom: 'Fournisseur Exemple',
+    dateCourriel: '2026-12-01T09:00:00Z', recuLe: '2026-12-01T09:01:00Z', corps: 'Bonjour (inventé)', authentification: 'reussie', imapUid: 7, imapUidvalidity: 3,
+    brut: Buffer.from('From: compta@exemple.test\r\n\r\nBonjour'), pieces: [], ...autre,
+  });
+  const PDF_ESSAI = Buffer.from('%PDF-1.7 essai');
+  await verifier("C2.1 dépôt réel : e-mail et 2 pièces écrits par robot:courrier dans l'espace de la configuration ; rejoué : rien de plus ; même clé dans une autre boîte : une ligne de plus", async () => {
+    adminCourrier("select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'alice@exemple.test', false); "
+      + "insert into public.courrier_boites (code, adresse, nom_secret) values ('1', 'assistant-1@exemple.test', 'ESPA_COURRIER_IMAP_1'), ('2', 'assistant-2@exemple.test', 'ESPA_COURRIER_IMAP_2')");
+    const piece = (n) => ({ nom: `facture-${n}.pdf`, type: 'application/pdf', contenu: PDF_ESSAI, taille: PDF_ESSAI.length });
+    const a = await courrier.deposer('1', courrierEmail({ pieces: [piece(1), { ...piece(2), type: 'application/octet-stream' }] }));
+    assert.equal(a.deja, false);
+    assert.equal(a.pieces, 2);
+    assert.equal(adminCourrier("select count(*) from public.courrier_courriels where espace_id = 'esp-a'"), '1');
+    assert.equal(adminCourrier("select string_agg(rang || ':' || type_mime || ':' || (fichier_path ~ '^courrier/1/[0-9a-f]{64}/[12]$')::text, ',' order by rang) from public.courrier_pieces"), '1:application/pdf:true,2:application/pdf:true');
+    assert.equal(adminCourrier("select string_agg(distinct cree_par || '/' || par_ou, ',') from public.courrier_courriels"), 'robot:courrier/robot:courrier');
+    assert.equal(adminCourrier("select count(*) from public.journal_modifications where table_nom in ('courrier_courriels', 'courrier_pieces') and qui = 'robot:courrier'"), '3');
+    const ecrits = fichiersCourrier.size;
+    const b = await courrier.deposer('1', courrierEmail({ pieces: [piece(1), { ...piece(2), type: 'application/octet-stream' }] }));
+    assert.equal(b.deja, true);
+    assert.equal(adminCourrier('select count(*) from public.courrier_courriels'), '1');
+    assert.equal(adminCourrier('select count(*) from public.courrier_pieces'), '2');
+    assert.equal(fichiersCourrier.size, ecrits);
+    await courrier.deposer('2', courrierEmail({ pieces: [piece(1), { ...piece(2), type: 'application/octet-stream' }] }));
+    assert.equal(adminCourrier('select count(*) from public.courrier_courriels'), '2');
+    await propre();
+  });
+  await verifier("C2.2 dépôt réel : textes trop longs coupés et déposés quand même, e-mail sans pièce gardé sans ligne de pièce, boîte inconnue refusée, corps coupé à 2 000", async () => {
+    const r = await courrier.deposer('1', courrierEmail({ messageId: '<long@exemple.test>', objet: `${'o'.repeat(900)}\u0007`, corps: 'x'.repeat(5000), expediteurNom: 'n'.repeat(300) }));
+    assert.equal(r.pieces, 0);
+    assert.equal(adminCourrier("select char_length(objet) || '/' || char_length(corps_texte) || '/' || corps_coupe || '/' || char_length(expediteur_nom) from public.courrier_courriels where cle_type = 'message_id' and objet like 'ooo%'"), '500/2000/true/200');
+    assert.equal(adminCourrier("select count(*) from public.v_courrier_sans_piece_mois"), '1');
+    await assert.rejects(courrier.deposer('9', courrierEmail({ messageId: '<inconnue@exemple.test>' })), (e) => e.statut === 404);
+    await propre();
+  });
+  await verifier("C2.3 le robot ne lit pas les pièces ni les étiquettes et n'écrit ni boîtes ni étiquettes ; la porte (écran) ne peut écrire aucune table Courrier", async () => {
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const robot = { voie: 'robot_courrier', utilisateur: pb.UTILISATEUR_ROBOT_COURRIER };
+    for (const sql of ['select 1 from public.courrier_pieces limit 1', 'select 1 from public.courrier_etiquettes limit 1', "insert into public.courrier_boites (code, adresse, nom_secret) values ('z', 'z@exemple.test', 'ESPA_COURRIER_IMAP_Z')",
+      'update public.courrier_courriels set objet = objet']) {
+      await assert.rejects(acces.dansTransaction(await configuration(), robot, false, (cx) => cx.interroger(sql)), (e) => e.code === '42501', sql);
+    }
+    const nav = { voie: 'navigateur', utilisateur: 'lea@exemple.fr' };
+    await assert.rejects(acces.dansTransaction(await configuration(), nav, false, (cx) => cx.interroger("insert into public.courrier_courriels (boite_id, cle_unicite, cle_type, recu_le) select id, repeat('a', 64), 'message_id', now() from public.courrier_boites limit 1")), (e) => e.code === '42501');
+    await propre();
+  });
+
   await verifier('1 n8n écrit deux chantiers (rôle robot_reflets, espace de la configuration), valeur piégée stockée telle quelle', async () => {
     const r1 = await appel('POST', '/rest/v1/chantiers?select=id,nom,code,espace_id', { ...N, Prefer: 'return=representation' }, [{ nom: 'Chantier A', code: 'A1' }, { nom: "O'Brien; drop table chantiers;--", code: 'A2' }]);
     assert.equal(r1.statut, 201, JSON.stringify(r1.json));

@@ -7,7 +7,7 @@
 --   1.9 les quatre rôles existent, aucun n'est trop puissant (le test 01 les compte aussi).
 -- En PR 1, les tables de Courrier n'existent pas encore (055) : la table de dépôt est une table D'ESSAI, posée ici comme le seront les tables de Courrier
 -- (socle, « par où », identifiant figé, registre source, listes fermées), avec le droit d'ajout que 055 donnera au robot. Le critère 1.7 est refait
--- sur les vraies tables par la PR 2 (2.14).
+-- sur les vraies tables Courrier par la PR 2 (055) : test 57, critère 2.14.
 \ir aides.inc
 grant execute on function pg_temp.doit_echouer(text, text) to public;   -- appelée sous le rôle robot_courrier
 
@@ -135,7 +135,10 @@ end $$;
 -- ------------------------------------------------------------------ 1.2 : refusé partout hors de son dépôt (droits du catalogue)
 do $$
 declare v text;
-  v_permis text[] := array['journal_modifications:INSERT', 'essai_depot_courrier:SELECT', 'essai_depot_courrier:INSERT'];
+  -- PR 2 (055) : le dépôt réel : lecture des boîtes, de leur journal, des tournées et des e-mails ; ajout des e-mails, des pièces et des tournées. RIEN d'autre.
+  v_permis text[] := array['journal_modifications:INSERT', 'essai_depot_courrier:SELECT', 'essai_depot_courrier:INSERT',
+    'courrier_boites:SELECT', 'courrier_boites_journal:SELECT', 'courrier_tournees:SELECT', 'courrier_courriels:SELECT', 'v_courrier_boites:SELECT',
+    'courrier_courriels:INSERT', 'courrier_pieces:INSERT', 'courrier_tournees:INSERT'];
   -- Les seules fonctions qu'il exécute : celles du socle (054).
   v_fonctions text[] := array['espace_courant()', 'utilisateur_courant()', 'espace_obligatoire()', 'utilisateur_obligatoire()',
     'socle_qui_et_quand()', 'socle_pas_de_suppression()', 'ajout_seul()', 'socle_journal()', 'journal_modifications_avant()',
@@ -148,13 +151,11 @@ begin
      and has_table_privilege('robot_courrier', c.oid, p.p)
      and not (c.relname || ':' || p.p) = any (v_permis);
   if v is not null then raise exception '1.2 : robot_courrier a des droits en trop : %', v; end if;
-  -- Et pas une colonne par-ci par-là (droit sur une colonne sans droit sur la table).
+  -- Et pas une colonne par-ci par-là (droit sur une colonne sans droit sur la table) : aucune ACL de colonne au nom du rôle, nulle part.
   select string_agg(c.relname || '.' || a.attname, ', ') into v
     from pg_attribute a join pg_class c on c.oid = a.attrelid
-   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v') and a.attnum > 0 and not a.attisdropped
-     and c.relname not in ('journal_modifications', 'essai_depot_courrier')
-     and (has_column_privilege('robot_courrier', c.oid, a.attnum, 'SELECT') or has_column_privilege('robot_courrier', c.oid, a.attnum, 'UPDATE')
-          or has_column_privilege('robot_courrier', c.oid, a.attnum, 'INSERT'));
+   where c.relnamespace = 'public'::regnamespace and a.attnum > 0 and not a.attisdropped and a.attacl is not null
+     and exists (select 1 from aclexplode(a.attacl) x where x.grantee = 'robot_courrier'::regrole);
   if v is not null then raise exception '1.2 : robot_courrier a des droits de colonne : %', v; end if;
   select string_agg(p.oid::regprocedure::text, ', ') into v from pg_proc p
    where p.pronamespace = 'public'::regnamespace and has_function_privilege('robot_courrier', p.oid, 'execute')
@@ -171,20 +172,32 @@ select pg_temp.entrer('espace-a', 'robot:courrier');
 set role robot_courrier;
 do $$
 declare r record; v_essais int := 0; v_etat text;
+  -- 2.14 : ce que le robot peut VRAIMENT faire sur les tables Courrier (055) : lire ces quatre tables, ajouter dans ces trois. Chaque cas est essayé des deux côtés.
+  v_lit text[] := array['courrier_boites', 'courrier_boites_journal', 'courrier_tournees', 'courrier_courriels', 'v_courrier_boites'];
+  v_ajoute text[] := array['courrier_courriels', 'courrier_pieces', 'courrier_tournees'];
 begin
   for r in select c.relname, c.relkind from pg_class c
             where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') and c.relname <> 'essai_depot_courrier'
             order by 1 loop
     begin
       execute format('select 1 from public.%I limit 1', r.relname);
-      raise exception '1.2 : robot_courrier a pu lire %', r.relname;
-    exception when insufficient_privilege then v_essais := v_essais + 1;
+      if not r.relname = any (v_lit) then raise exception '1.2 : robot_courrier a pu lire %', r.relname; end if;
+      v_essais := v_essais + 1;
+    exception when insufficient_privilege then
+      if r.relname = any (v_lit) then raise exception '1.2 : robot_courrier devrait pouvoir lire % (dépôt, 055)', r.relname; end if;
+      v_essais := v_essais + 1;
     end;
     continue when r.relkind <> 'r' or r.relname = 'journal_modifications';
     begin
       execute format('insert into public.%I default values', r.relname);
-      raise exception '1.2 : robot_courrier a pu ajouter dans %', r.relname;
-    exception when insufficient_privilege then v_essais := v_essais + 1;
+      raise exception '1.2 : un ajout « default values » dans % aurait dû échouer', r.relname;
+    exception when insufficient_privilege then
+      if r.relname = any (v_ajoute) then raise exception '1.2 : robot_courrier devrait pouvoir ajouter dans % (dépôt, 055)', r.relname; end if;
+      v_essais := v_essais + 1;
+    when not_null_violation or check_violation or foreign_key_violation then
+      -- Le droit d'ajout existe : la base refuse la ligne vide pour une AUTRE raison (colonnes obligatoires).
+      if not r.relname = any (v_ajoute) then raise exception '1.2 : robot_courrier a pu ajouter dans % (erreur d''une autre sorte)', r.relname; end if;
+      v_essais := v_essais + 1;
     end;
     begin
       execute format('update public.%I set cree_le = cree_le where false', r.relname);
@@ -192,11 +205,16 @@ begin
     exception when insufficient_privilege then v_essais := v_essais + 1;
               when undefined_column then v_essais := v_essais + 1;   -- (toutes les tables ont cree_le : jamais vu)
     end;
+    begin
+      execute format('delete from public.%I where false', r.relname);
+      raise exception '1.2 : robot_courrier a pu supprimer dans %', r.relname;
+    exception when insufficient_privilege then v_essais := v_essais + 1;
+    end;
   end loop;
   if v_essais < 100 then raise exception '1.2 : trop peu de refus essayés (%) : le test ne prouverait rien', v_essais; end if;
   -- Des fonctions métier d'Achats : refusées avant même de lire une table.
   foreach v_etat in array array['select public.personne_id(''a@exemple.test'')', 'select public.demander_ticket_n8n(''essai'')',
-                                'select * from public.lister_favoris_os()', 'select public.preparer_espaces()'] loop
+                                'select * from public.lister_favoris_os()', 'select public.preparer_espaces()', 'select public.courrier_preparer_espace(''espace-a'')'] loop
     begin
       execute v_etat;
       raise exception '1.2 : robot_courrier a pu lancer : %', v_etat;
