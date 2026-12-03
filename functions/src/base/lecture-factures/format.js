@@ -50,19 +50,22 @@ async function trierPdf(o) {
   let lu;
   try { lu = await lirePdf(o); } catch (e) { return { format: FORMATS.PDF_ILLISIBLE, raison: `PDF illisible : ${e.message}` }; }
   const xml = choisirXmlFacture(lu.joints);
+  let xml_ignore = null;
   if (xml) {
     try {
       const objet = lireXmlSur(xml.octets);
       if (estCii(objet)) return { format: FORMATS.FACTURX, raison: 'XML de facture intégré au PDF.', pages: lu.pages, xml_nom: xml.nom, xml_octets: xml.octets };
     } catch (e) {
-      if (e instanceof ErreurXml && e.code !== 'xml_invalide') {
-        return { format: FORMATS.XML_REFUSE, raison: e.message, pages: lu.pages, code: e.code };
-      }
-      // XML illisible : on retombe sur la lecture du PDF lui-même.
+      // Décision prise seul (PR 7b, règle « l'outil avertit, il ne bloque pas ») : un XML joint douteux (DTD, entité, trop gros, illisible) n'empêche pas de lire le PDF lisible :
+      // le XML est IGNORÉ (jamais lu, jamais exécuté), le PDF est lu comme un PDF, et un avertissement `xml_ignore` garde la trace.
+      xml_ignore = { nom: xml.nom, code: e instanceof ErreurXml ? e.code : 'xml_invalide', raison: e.message };
     }
   }
   const format = lu.texte.length >= TEXTE_MINIMUM ? FORMATS.PDF_TEXTE : FORMATS.PDF_SCANNE;
-  return { format, raison: format === FORMATS.PDF_TEXTE ? `${lu.texte.length} caractères de texte.` : 'Moins de 40 caractères de texte : lecture des images des pages.', pages: lu.pages, texte: lu.texte };
+  return {
+    format, raison: format === FORMATS.PDF_TEXTE ? `${lu.texte.length} caractères de texte.` : 'Moins de 40 caractères de texte : lecture des images des pages.', pages: lu.pages, texte: lu.texte,
+    ...(xml_ignore ? { xml_ignore } : {}),
+  };
 }
 
 /**

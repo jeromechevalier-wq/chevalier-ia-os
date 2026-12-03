@@ -45,7 +45,7 @@ export const DELAI_TRANSACTION_INACTIVE_MS = 60_000;
  * `assistant` (26/11/2026) : le serveur MCP d'une maison ouvre la base DANS SON PROPRE PROCESSUS (base/assistant-achats.js, par creerAccesBase), avec le rôle du navigateur
  * (lecture, plus la fonction demander_ticket_n8n) : aucune nouvelle entrée publique. L'utilisateur est l'e-mail VÉRIFIÉ de la connexion Google de l'assistant.
  */
-export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier' });
+export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture' });
 export const UTILISATEUR_N8N = 'n8n';
 /**
  * Voie `robot_courrier` (module Courrier V1, PR 1, migration 054) : le robot qui lit les boîtes de l'assistant (PR 5) ouvre la base DANS SON PROCESSUS
@@ -54,13 +54,19 @@ export const UTILISATEUR_N8N = 'n8n';
  */
 export const UTILISATEUR_ROBOT_COURRIER = 'robot:courrier';
 /**
+ * Voie `robot_lecture` (module Courrier V1, PR 7b, migration 058) : la fonction de lecture des factures venues de Courrier (base/lecture-courrier.js) ouvre la base DANS SON PROCESSUS
+ * (creerAccesBase), avec le rôle Postgres `robot_lecture` et la personne « robot:lecture ». AUCUNE entrée HTTP : `identifier` ne rend jamais cette voie. L'écran ne l'obtient pas non plus :
+ * l'action `achats_lancer_lecture_courrier` est contrôlée sous la voie de l'écran, puis la lecture ouvre ses propres transactions sous cette voie.
+ */
+export const UTILISATEUR_ROBOT_LECTURE = 'robot:lecture';
+/**
  * « Par où » de chaque voie (règle 4 de outils/base/REGLES.md, 27/11/2026) : posé dans app.par_ou, la base le recopie dans la colonne par_ou de
  * chaque ligne écrite (migration 012). Valeur écrite ici d'après la voie reconnue, jamais lue dans la requête. n8n : ni workflow ni n° d'exécution (ils viendraient de la requête).
  * Assistant : `assistant_claude` / `assistant_chatgpt` (Devis 0.2.0, PR 4, 28/11/2026) : le nom de l'assistant vient de l'acteur du jeton OAuth VÉRIFIÉ (acteurDuCompte,
  * oauth/magasin.js, d'après l'adresse de retour validée à l'autorisation), choisi côté serveur par la présentation MCP, jamais lu dans une requête HTTP ;
  * `assistant` sans nom quand il n'est pas reconnu (et pour les Achats de l'assistant, inchangés).
  */
-export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier' });
+export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture' });
 /** Les seules fonctions de la base que le navigateur peut appeler (relevé des écrans Achats, plan du 26/11/2026). */
 export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favori_os', 'demander_ticket_n8n']);
 /**
@@ -162,7 +168,8 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', // 051 : contester un prix, noter le résultat, accepter le nouveau prix : gestes d'une personne
   'mettre_a_negocier_ligne', 'noter_contact_decision', // 052 : mettre une ligne à négocier, noter le contact : gestes d'une personne
   'noter_suivi_decision', // 053 : la note de suivi seule (sans résultat) : geste d'une personne
-  'regler_periode_achats']); // 044 : la période des Achats, réglée depuis l'écran seulement (la base refait le contrôle : app.par_ou = 'ecran')
+  'regler_periode_achats', // 044 : la période des Achats, réglée depuis l'écran seulement (la base refait le contrôle : app.par_ou = 'ecran')
+  'regler_lecture_factures_moteur']); // 058 : le moteur de lecture des factures, réglé par Jérôme seul depuis l'écran (le serveur contrôle l'identité)
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
  * rouvrir_voie_n8n()) : la porte la voit dans le catalogue du rôle de n8n (cache de 5 minutes au plus). Avec la marque, n8n n'a plus que ces listes FERMÉES.
@@ -483,18 +490,19 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now }) {
  *  - ouvrirConnexion(config) : async → { interroger(sql, valeurs) → { rows, rowCount }, liberer(casse) } ;
  *  - stockage : { ecrire, lire } ; maintenant : horloge (ms) ; journal(evenement) ;
  *  - serviceAchats : { executer(appelant, demande), actions } (base/achats-base.js), facultatif : sans lui, la route /action répond 404 pour ses actions ;
- *  - serviceCourrier : { executer(appelant, demande), actions } (base/courrier-actions.js, PR 3 du Courrier), facultatif, même règle. La route /action sert PLUSIEURS services, chacun
+ *  - serviceCourrier : { executer(appelant, demande), actions } (base/courrier-actions.js, PR 3 du Courrier), facultatif, même règle ;
+ *  - serviceLecture : { executer(appelant, demande), actions } (base/lecture-courrier.js, PR 7b : l'action `achats_lancer_lecture_courrier`, écran seulement), facultatif, même règle. La route /action sert PLUSIEURS services, chacun
  *    avec sa liste fermée : une action `courrier_*` n'est jamais servie par le service des Achats ni l'inverse, et la voie n8n n'ouvre jamais le Courrier (refus avant la base).
  */
-export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
+export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, serviceLecture = null, originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
   const { dansTransaction } = creerAccesBase({ ouvrirConnexion, maintenant });
   /** Actions permises par la route /action : la liste fermée de chaque service (aucune sans service). Un nom ne peut appartenir qu'à UN service (le premier déclaré le garde). */
   const serviceParAction = new Map();
-  for (const [service, prefixe] of [[serviceAchats, null], [serviceCourrier, 'courrier_']]) {
+  for (const [service, prefixe] of [[serviceAchats, null], [serviceCourrier, 'courrier_'], [serviceLecture, 'achats_lancer_lecture_']]) {
     if (!Array.isArray(service?.actions)) continue;
     for (const nom of service.actions) {
-      if (prefixe && !nom.startsWith(prefixe)) continue;          // le service du Courrier ne sert que des actions courrier_*
-      if (!prefixe && nom.startsWith('courrier_')) continue;      // le service des Achats n'en sert jamais
+      if (prefixe && !nom.startsWith(prefixe)) continue;          // un service à préfixe ne sert que ses propres actions (courrier_* ; achats_lancer_lecture_*)
+      if (!prefixe && (nom.startsWith('courrier_') || nom.startsWith('achats_lancer_lecture_'))) continue;   // le service des Achats n'en sert jamais
       if (!serviceParAction.has(nom)) serviceParAction.set(nom, service);
     }
   }

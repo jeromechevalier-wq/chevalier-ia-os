@@ -19,6 +19,21 @@ export function decoderXml(contenu) {
   return new TextDecoder('utf-8').decode(o[0] === 0xef && o[1] === 0xbb && o[2] === 0xbf ? o.subarray(3) : o);
 }
 
+const ENTITES = Object.freeze({ amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'' });
+/**
+ * Décode NOUS-MÊMES les 5 entités standard et les références numériques (&#233; &#xE9;) d'un texte lu : le lecteur ne résout aucune entité (processEntities est faux, sécurité),
+ * donc « Dupont &amp; Fils » arriverait tel quel. Toute autre entité (&nom;) reste intacte ; une référence numérique hors Unicode reste intacte.
+ */
+export function decoderEntites(texte) {
+  if (typeof texte !== 'string' || !texte.includes('&')) return texte;
+  return texte.replace(/&(?:#(\d{1,7})|#x([0-9a-fA-F]{1,6})|(amp|lt|gt|quot|apos));/g, (tout, dec, hex, nom) => {
+    if (nom) return ENTITES[nom];
+    const code = dec !== undefined ? Number(dec) : parseInt(hex, 16);
+    if (!Number.isInteger(code) || code < 1 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return tout;
+    return String.fromCodePoint(code);
+  });
+}
+
 /** Lit un XML et rend l'objet (préfixes d'espace de noms retirés ; attributs sous « @_ »). Lève ErreurXml : xml_trop_gros, xml_piege, xml_invalide. */
 export function lireXmlSur(contenu) {
   const taille = typeof contenu === 'string' ? Buffer.byteLength(contenu) : contenu.byteLength;

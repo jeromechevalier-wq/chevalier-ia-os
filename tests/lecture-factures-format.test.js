@@ -61,10 +61,11 @@ describe('PR 7a : format et Factur-X', () => {
     const piege = '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY secret SYSTEM "http://exemple.test/vole">]><rsm:CrossIndustryInvoice xmlns:rsm="urn:x">&secret;</rsm:CrossIndustryInvoice>';
     assert.throws(() => lireXmlSur(piege), (e) => e instanceof ErreurXml && e.code === 'xml_piege');
     assert.throws(() => lireFacturX(piege), (e) => e.code === 'xml_piege');
-    // Même piège dans un PDF : le fichier est refusé et classé, jamais lu.
+    // Même piège dans un PDF (PR 7b, « l'outil avertit, il ne bloque pas ») : le XML douteux est IGNORÉ (jamais lu), le PDF lisible reste lu comme un PDF, avec un avertissement `xml_ignore`.
     const r = await analyserFichier({ nom: 'f.pdf', octets: pdf({ texte: TEXTE_FACTURE, joints: [{ nom: 'factur-x.xml', contenu: piege }] }) });
-    assert.equal(r.format, FORMATS.XML_REFUSE);
-    assert.equal(r.code, 'xml_piege');
+    assert.equal(r.format, FORMATS.PDF_TEXTE);
+    assert.equal(r.xml_ignore.code, 'xml_piege');
+    assert.equal(r.xml_ignore.nom, 'factur-x.xml');
     assert.equal(r.lecture, undefined);
     // Un commentaire reste permis.
     assert.ok(lireXmlSur('<a><!-- ok --><b>1</b></a>').a);

@@ -40,18 +40,18 @@ describe('Courrier PR 4 : une pièce triée Facture est rangée par Achats', () 
     assert.equal(scan.extraction_erreur, 'lecture non branchée');
     assert.deepEqual(r.rangement, {
       ok: true, cible_module: 'achats', id: scan.id, fiche_id: scan.facture_id, texte: 'Rangé dans Factures › À valider', texte_court: 'Rangé dans Factures',
-      lien_libelle: 'Voir la facture →', lien_cible: `achatsfactures/examiner/${scan.facture_id}`, action_suivante: null,
+      lien_libelle: 'Voir la facture →', lien_cible: `achatsfactures/examiner/${scan.facture_id}`, action_suivante: { nom: 'achats_lancer_lecture_courrier', fiche_id: scan.facture_id },
     });
     assert.equal(m.e.rangements.length, 1);
     assert.equal(m.e.rangements[0].erreur, null);
     assert.equal(m.e.rangements[0].tri_id, r.tri_id);
   });
 
-  test('4.1 (complément M-4) la réponse d\'Achats porte un champ réservé `action_suivante`, toujours vide en V1, rendu à l\'écran tel quel', async () => {
+  test('7b.13 (complément M-4) `action_suivante` de la réponse d\'Achats : { nom: achats_lancer_lecture_courrier, fiche_id } pour une facture rangée, vide pour un BL, rendu à l\'écran tel quel ; la porte n\'appelle jamais la lecture', async () => {
     const m = monter();
     const r = await m.trier(m.piece, 'facture');
     assert.ok(Object.hasOwn(r.rangement, 'action_suivante'));
-    assert.equal(r.rangement.action_suivante, null);
+    assert.deepEqual(r.rangement.action_suivante, { nom: 'achats_lancer_lecture_courrier', fiche_id: m.e.scans[0].facture_id });
     const bl = monter(); const rb = await bl.trier(bl.piece, 'bl');
     assert.equal(rb.rangement.action_suivante, null, 'le champ existe aussi pour un BL');
   });

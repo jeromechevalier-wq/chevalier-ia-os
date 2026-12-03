@@ -111,6 +111,11 @@ export const MESSAGE_NOM_PRIS = 'Ce nom est déjà pris par un autre article de 
 // le jeton n8n et tout assistant (même celui de Jérôme) sont refusés AVANT d'ouvrir la base. Liste injectée (`comptesEssai`, functions/src/index.js : COMPTES_BASE) ; vide = personne.
 // A64 (30/11/2026) : un seul mot, « test » (la case s'appelle « Fournisseur de test » à l'écran ; le champ technique reste `essai`).
 export const MESSAGE_ESSAI_RESERVE = 'Seul l’administrateur peut marquer un fournisseur de test.';
+// 058 (Courrier PR 7b) : le moteur de lecture des factures (n8n ou notre code) ne se change que par l'écran et par le compte de Jérôme (liste `comptesEssai`, même règle que la case ci-dessus).
+export const MESSAGE_MOTEUR_LECTURE_RESERVE = 'Seul l’administrateur peut changer le moteur de lecture des factures.';
+export const MESSAGE_MOTEUR_INCONNU = 'Moteur inconnu : n8n ou notre_code.';
+/** 058 : les moteurs possibles (liste fermée de la base, liste_moteurs_lecture()). */
+export const MOTEURS_LECTURE = Object.freeze(['n8n', 'notre_code']);
 export const MESSAGE_SANS_SIREN_AGENCE = 'Ce fournisseur n\'a pas de SIREN connu : ajoute l\'agence sans SIRET.';
 export const MESSAGES_FICHES = Object.freeze({
   champ_non_modifiable: [409, MESSAGE_CLE_FIGEE],
@@ -453,6 +458,12 @@ const DEFINITIONS = Object.freeze({
     fonction: 'regler_periode_achats', personne: true, ecranSeulement: true,
     cles: Object.freeze({ periode_mois: 'periode' }), args: (d) => ({ p_mois: d.periode_mois }),
   }),
+  // 058 (Courrier PR 7b) : l'interrupteur `lecture_factures_moteur` (n8n par défaut ; notre_code). Écran seulement (la base le refait : app.par_ou = 'ecran') ET compte de Jérôme seul
+  // (contrôlé ICI avant la base). Rien de rendu. Rien ne lit encore cet interrupteur pour « + Facture » : bascule non câblée.
+  regler_lecture_factures_moteur: Object.freeze({
+    fonction: 'regler_lecture_factures_moteur', personne: true, ecranSeulement: true,
+    cles: Object.freeze({ moteur: 'moteur_lecture' }), args: (d) => ({ p_moteur: d.moteur }),
+  }),
 });
 /** 044 : les périodes possibles des Achats, en mois (liste fermée de la base, liste_periodes_mois()). */
 export const PERIODES_ACHATS = Object.freeze([12, 24]);
@@ -514,6 +525,7 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'note?') return v === undefined || v === null || (typeof v === 'string' && v.length <= NOTE_MAX && !v.includes('\u0000'));
   // 044 : une période des Achats (un nombre entier de la liste fermée, jamais un texte).
   if (sorte === 'periode') return Number.isInteger(v) && PERIODES_ACHATS.includes(v);
+  if (sorte === 'moteur_lecture') return typeof v === 'string' && MOTEURS_LECTURE.includes(v);   // 058
   if (sorte === 'coefficient') return typeof v === 'number' && Number.isFinite(v) && v >= 0.000001 && v <= 1_000_000;
   if (sorte === 'alertes') return alertesPermises(v);
   if (sorte === 'champs_libres') return champsLibres(v);
@@ -649,6 +661,11 @@ const DETAILS_PAR_ACTION = Object.freeze({
     periode_inconnue: [400, MESSAGE_PERIODE_INCONNUE],
     reglage_par_ecran: [403, MESSAGE_REGLAGE_PAR_ECRAN],
     reglage_par_fonction: [403, MESSAGE_REGLAGE_PAR_ECRAN],
+  }),
+  // 058 : le moteur de lecture des factures.
+  regler_lecture_factures_moteur: Object.freeze({
+    moteur_inconnu: [400, MESSAGE_MOTEUR_INCONNU],
+    reglage_par_ecran: [403, MESSAGE_REGLAGE_PAR_ECRAN],
   }),
 });
 
@@ -787,6 +804,8 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     }
     // A41 : la case « fournisseur d'essai » : voie de l'écran ET compte de Jérôme (liste fermée), sinon refus avant tout (ni plafond consommé, ni base ouverte).
     if (toucheEssai(action, d) && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'essai_reserve', MESSAGE_ESSAI_RESERVE));
+    // 058 : le moteur de lecture des factures : voie de l'écran ET compte de Jérôme (liste fermée), sinon refus avant tout. Les autres voies ont déjà été refusées plus haut (écran seulement).
+    if (action === 'regler_lecture_factures_moteur' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'moteur_lecture_reserve', MESSAGE_MOTEUR_LECTURE_RESERVE));
     // Voies d'assistant : compte autorisé de la maison exigé ICI aussi (fermé par défaut : sans estCompteAutorise, ou s'il lève, c'est non).
     if (estVoieAssistant(appelant.voie)) {
       let autorise = false;

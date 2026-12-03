@@ -1,0 +1,255 @@
+// La LECTURE des factures venues de Courrier (module Courrier V1, PR 7b, migration 058 ; spec §2.10, critères 7b.1 à 7b.16). Le service de lecture d'Achats, côté serveur.
+// Deux entrées, UNE seule mécanique (`traiter`) :
+//   - la routine planifiée, TOUTES LES HEURES (D34) : lit au plus 10 scans « courriel:courrier » qui n'ont pas encore de scan « lecture:courrier », du plus ancien (7b.11, 7b.15) ;
+//   - l'action de l'écran `achats_lancer_lecture_courrier` (7b.13) : lance la lecture d'UNE fiche tout de suite, sans attendre la routine. Écran seulement : n8n et les assistants sont refusés
+//     AVANT la base, ce n'est pas un outil MCP. Traitée à part dans /action : contrôle sous la voie de l'écran (transaction courte, lecture seule), puis la lecture ouvre SES transactions
+//     sous la voie `robot_lecture` (rôle Postgres `robot_lecture`, par où « robot:lecture »). Elle ne rend rien à afficher.
+// Mécanique « jamais doublée, aucun verrou pendant l'IA » (7b.14) :
+//   1. transaction COURTE : verrou `pg_try_advisory_xact_lock` (espace + scan) : pris par un autre = on PASSE notre tour, sans attendre ; on relit qu'aucune lecture n'existe et qu'aucun essai de moins de
+//      5 minutes n'est en cours ; on AJOUTE la ligne « lecture commencée » avec le numéro d'essai suivant (UNIQUE (espace, scan, essai) : un second est refusé par la base) ; commit.
+//   2. l'appel à l'IA, HORS de toute transaction (aucune connexion à la base n'est tenue pendant l'IA) ;
+//   3. transaction COURTE : verrou (attendu, bref), on relit qu'aucune lecture n'a été écrite entre-temps, puis le scan « lecture:courrier » (source_ref « <id du scan du tri>/<essai> », recopie
+//      fichier_path et piece_jointe, AUCUN expéditeur), les lignes (remplacer_lignes_facture) et une ligne `couts_ia` par appel.
+//   Une transaction par scan et par étape : un scan qui échoue n'empêche pas les autres (7b.16).
+// Plafond de 3 essais (7b.15 bis) : au passage qui suit un 3e essai resté sans résultat depuis plus de 5 minutes, AUCUN nouvel appel : un scan « lecture:courrier » avec extraction_erreur est écrit.
+// Un appel à l'IA qui ÉCHOUE (réseau, délai, 5xx) n'écrit rien : la ligne « commencée » reste, la routine fait l'essai suivant (au pire une heure plus tard). Une lecture RATÉE (format non lu, PDF illisible,
+// réponse illisible) écrit tout de suite un scan « lecture:courrier » avec extraction_erreur : Factures garde son texte actuel (7b.2).
+// Sans base, sans les tables ou le rôle de la 058 (migration pas encore appliquée), sans modèle choisi, ou sans scan : la routine finit SANS erreur, une ligne de journal « lecture : rien à lire » (7b.16).
+// Jamais : `courrier_trier` ni `achats_recevoir_piece_courrier` n'appellent la lecture (7b.13) ; aucun secret ni texte de facture dans le journal.
+import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE } from './porte-base.js';
+import { nomPourNommer } from '../securite/nom-espace.js';
+import { ErreurPorte } from './porte-requetes.js';
+import { ErreurConnexionBase } from './cloudsql.js';
+import { ACTION_LANCER_LECTURE } from './achats-pont-courrier.js';
+import { lireFacture, ErreurIaTransitoire, MODELE_LECTURE_FACTURES, MOTEUR_PDF_SCANNE } from './lecture-factures/moteur.js';
+import { creerClientIA } from './lecture-factures/client-ia.js';
+
+export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
+export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
+export const MESSAGE_SOUCI = 'La base a un souci, réessaie dans un instant.';
+export const MESSAGE_DEMANDE_INVALIDE = 'Demande invalide.';
+export const MESSAGE_ACTION_INCONNUE = 'Action inconnue.';
+export const MESSAGE_INTROUVABLE = 'Facture introuvable.';
+export const MESSAGE_LECTURE_NON_REGLEE = 'La lecture automatique n\'est pas encore réglée.';
+
+/** Seule voie ouverte à l'action : l'écran. */
+export const VOIES_LECTURE = Object.freeze(['navigateur']);
+export const ACTIONS_LECTURE = Object.freeze([ACTION_LANCER_LECTURE]);
+/** La personne qui écrit : la voie de la lecture (rôle Postgres `robot_lecture`). */
+const ROBOT = Object.freeze({ voie: 'robot_lecture', utilisateur: UTILISATEUR_ROBOT_LECTURE });
+/** Au plus 10 scans par passage de la routine, les plus anciens d'abord (D34). */
+export const LECTURES_PAR_PASSAGE = 10;
+/** Nombre d'essais au plus par scan (7b.15 bis). */
+export const ESSAIS_MAX = 3;
+/** Une « lecture commencée » de moins de 5 minutes est en cours : on ne fait pas l'essai suivant (la mesure du temps d'une vraie lecture n'est PAS vérifiée : à confirmer avec le vrai service). */
+export const DELAI_ESSAI_MINUTES = 5;
+/** Temps de la routine (fonction de 540 s) : plus aucun scan n'est démarré après ce budget ; les restants sont lus au passage suivant. */
+export const BUDGET_ROUTINE_MS = 420_000;
+/** Délais de l'appel à l'IA : la routine peut attendre longtemps ; l'écran répond à une requête de 120 s. */
+export const DELAI_IA_ROUTINE_MS = 150_000;
+export const DELAI_IA_ECRAN_MS = 90_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
+/** Erreurs de Postgres qui veulent dire « la 058 n'est pas appliquée » : table absente, rôle absent, droit de prendre le rôle absent. */
+const CODES_PAS_INSTALLE = new Set(['42P01', '42704', '22023', '42501', '3F000']);
+
+// ————— Les requêtes (valeurs toujours en paramètres ; rôle `robot_lecture`, ou `porte` pour le contrôle de l'écran) —————
+const SQL_A_LIRE = 'select s.id, s.facture_id, s.fichier_path, s.piece_jointe from public.factures_scans s '
+  + 'where s.source_nom = \'courriel:courrier\' and s.facture_id is not null and s.fichier_path is not null '
+  + 'and not exists (select 1 from public.factures_scans l where l.source_nom = \'lecture:courrier\' and left(l.source_ref, 36) = s.id::text) '
+  + 'and public.statut_de_facture(s.facture_id) = \'a_valider\' order by s.rang limit $1';
+const SQL_SCAN_DE_FICHE = 'select s.id, s.facture_id, s.fichier_path, s.piece_jointe from public.factures_scans s '
+  + 'where s.facture_id = $1 and s.source_nom = \'courriel:courrier\' and s.facture_id is not null and s.fichier_path is not null order by s.rang limit 1';
+const SQL_VERROU_ESSAYE = 'select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as pris';
+const SQL_VERROU_ATTENDU = 'select pg_advisory_xact_lock(hashtextextended($1, 0))';
+const SQL_LUE = 'select exists (select 1 from public.factures_scans l where l.source_nom = \'lecture:courrier\' and left(l.source_ref, 36) = $1::text) as lue';
+const SQL_STATUT = 'select public.statut_de_facture($1) as statut';
+const SQL_DERNIER_ESSAI = `select l.essai, (clock_timestamp() - l.le) < interval '${DELAI_ESSAI_MINUTES} minutes' as recent from public.factures_lectures_courrier l where l.scan_id = $1 order by l.essai desc limit 1`;
+const SQL_COMMENCEE = 'insert into public.factures_lectures_courrier (scan_id, essai, geste) values ($1, $2, \'commencee\')';
+const SQL_SCAN_LECTURE = 'insert into public.factures_scans (source_nom, source_ref, facture_id, fichier_path, piece_jointe, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction, extraction_erreur) '
+  + 'values (\'lecture:courrier\', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)';
+const SQL_LIGNES = 'select public.remplacer_lignes_facture($1, $2::jsonb, $3, null) as n';
+const SQL_COUT = 'insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref) '
+  + 'values (null, $1, $2, \'lecture-factures\', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, \'openrouter\', $13)';
+
+/** Le nom du secret de la clé OpenRouter d'un espace : `<ESPACE>_OPENROUTER_ACHATS` (règle des noms : identifiant de l'espace, sans tirets, en majuscules). */
+export const nomSecretLecture = (espace) => `${nomPourNommer(String(espace), { majuscules: true }) ?? 'ESPACE_INVALIDE'}_OPENROUTER_ACHATS`;
+
+/** Une erreur de la base vue par l'écran : jamais le texte de `pg`. */
+function traduire(e) {
+  if (e instanceof ErreurPorte) return e;
+  if (e instanceof ErreurConnexionBase) return new ErreurPorte(503, 'base_injoignable', MESSAGE_SOUCI);
+  if (e?.code === '42501') return new ErreurPorte(403, 'acces_base', 'Accès refusé par la base.');
+  return new ErreurPorte(500, 'erreur_base', MESSAGE_SOUCI);
+}
+
+/**
+ * Fabrique le service. Tout est injecté :
+ *  - lireConfiguration : async → configuration validée (lève ConfigurationAbsente) ;
+ *  - ouvrirConnexion(config) : comme la porte ;
+ *  - stockage : { lire(bucket, nom) → { contenu } | null } (le fichier du scan, rangé par la porte d'Achats sous `factures/courrier/...`) ;
+ *  - lireSecret(nom) : async → la clé OpenRouter (nom : nomSecretLecture(espace)), lue À L'EXÉCUTION, jamais gardée ni journalisée ;
+ *  - modele : le modèle de lecture (vide = lecture refusée) ; moteurPdfScanne ; creerClient({ cle, delaiMs }) : le client IA (les tests injectent un faux, jamais le vrai service) ;
+ *  - maintenant, journal(evenement) : { action, statut, code, motif, dureeMs, nombres… } seulement (jamais d'identifiant, de nom de fichier ni de texte de facture).
+ * Rend `{ executer(appelant, demande), actions, routine(options), traiter, ... }`.
+ */
+export function creerServiceLecture({
+  lireConfiguration, ouvrirConnexion, stockage, lireSecret, modele = MODELE_LECTURE_FACTURES, moteurPdfScanne = MOTEUR_PDF_SCANNE,
+  creerClient = ({ cle, delaiMs }) => creerClientIA({ cle, delaiMs }), maintenant = Date.now, journal = () => {},
+}) {
+  if (!stockage || typeof stockage.lire !== 'function') throw new TypeError('creerServiceLecture : stockage.lire est obligatoire');
+  if (typeof lireSecret !== 'function') throw new TypeError('creerServiceLecture : lireSecret est obligatoire');
+  const acces = creerAccesBase({ ouvrirConnexion, maintenant });
+  const modeleChoisi = () => typeof modele === 'string' && modele.trim().length > 0;
+
+  /** Étape 1 (transaction courte) : réserver le prochain essai. Rend { etat, essai } ; états : reserve, passe, deja_lue, en_cours, decidee, plafond. */
+  async function reserver(config, scan) {
+    const espace = config.espace;
+    return acces.dansTransaction(config, ROBOT, false, async (cx) => {
+      if (!(await cx.interroger(SQL_VERROU_ESSAYE, [`lecture_courrier:${espace}:${scan.id}`])).rows[0]?.pris) return { etat: 'passe' };   // quelqu'un lit déjà ce scan : on passe, sans attendre
+      if ((await cx.interroger(SQL_LUE, [scan.id])).rows[0]?.lue) return { etat: 'deja_lue' };
+      if ((await cx.interroger(SQL_STATUT, [scan.facture_id])).rows[0]?.statut !== 'a_valider') return { etat: 'decidee' };   // une facture décidée ne reçoit plus de lignes
+      const dernier = (await cx.interroger(SQL_DERNIER_ESSAI, [scan.id])).rows[0] ?? null;
+      if (dernier?.recent) return { etat: 'en_cours' };
+      if (dernier && Number(dernier.essai) >= ESSAIS_MAX) {
+        // 7b.15 bis : trois essais sans résultat → aucun nouvel appel à l'IA ; un scan « lecture:courrier » en erreur ferme l'affaire.
+        await cx.interroger(SQL_SCAN_LECTURE, [`${scan.id}/${ESSAIS_MAX}`, scan.facture_id, scan.fichier_path, scan.piece_jointe, null, null, null, null, null, null, 'facture', null,
+          'Lecture impossible : trois essais sans résultat.']);
+        return { etat: 'plafond' };
+      }
+      const essai = dernier ? Number(dernier.essai) + 1 : 1;
+      await cx.interroger(SQL_COMMENCEE, [scan.id, essai]);
+      return { etat: 'reserve', essai };
+    });
+  }
+
+  /** Étape 3 (transaction courte) : écrire le scan de lecture, les lignes et les coûts. Rend 'lue' ou 'deja_lue' (une lecture a été écrite entre-temps : rien n'est écrit). */
+  async function ecrire(config, scan, essai, lu, declencheur) {
+    return acces.dansTransaction(config, ROBOT, false, async (cx) => {
+      await cx.interroger(SQL_VERROU_ATTENDU, [`lecture_courrier:${config.espace}:${scan.id}`]);
+      if ((await cx.interroger(SQL_LUE, [scan.id])).rows[0]?.lue) return 'deja_lue';
+      const s = lu.ok ? lu.scan : null;
+      await cx.interroger(SQL_SCAN_LECTURE, [`${scan.id}/${essai}`, scan.facture_id, scan.fichier_path, scan.piece_jointe,
+        s?.fournisseur ?? null, s?.numero ?? null, s?.date_facture ?? null, s?.montant_ht ?? null, s?.montant_tva ?? null, s?.montant_ttc ?? null, s?.type_document ?? 'facture',
+        s ? JSON.stringify(s.extraction) : null, lu.ok ? null : String(lu.erreur).slice(0, 300)]);
+      if (lu.ok && lu.lignes.length) await cx.interroger(SQL_LIGNES, [scan.facture_id, JSON.stringify(lu.lignes), UTILISATEUR_ROBOT_LECTURE]);
+      for (const a of lu.appels) {
+        await cx.interroger(SQL_COUT, [scan.facture_id, scan.piece_jointe, a.etape, declencheur, lu.ok ? lu.lignes.length : null, a.modele, a.jetons_entree, a.jetons_sortie,
+          `${nomPourNommer(String(config.espace)) ?? config.espace} - achats`, a.cout_eur, a.taux_usd_eur, a.date_taux, a.id ?? `${scan.id}/${essai}/${a.etape}`]);
+      }
+      return 'lue';
+    });
+  }
+
+  /** Lit UN scan de bout en bout (étapes 1, 2, 3). `client` : le client IA. Rend { resultat }. Une erreur inattendue remonte (l'appelant l'isole). */
+  async function traiter(config, scan, client, declencheur) {
+    const r = await reserver(config, scan);
+    if (r.etat !== 'reserve') return { resultat: r.etat };
+    // 2. Hors de toute transaction : le fichier, puis l'IA.
+    let lu;
+    try {
+      const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
+      if (!f || !f.contenu || f.contenu.length === 0) throw new ErreurIaTransitoire('fichier introuvable', []);
+      lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, moteurPdfScanne, client });
+    } catch (e) {
+      if (e instanceof ErreurIaTransitoire) return { resultat: 'a_reessayer' };   // rien d'écrit : la ligne « commencée » reste, la routine fera l'essai suivant
+      throw e;
+    }
+    return { resultat: await ecrire(config, scan, r.essai, lu, declencheur) === 'lue' ? (lu.ok ? 'lue' : 'lue_en_erreur') : 'deja_lue' };
+  }
+
+  /** Le client IA d'un espace : la clé est lue au moment de s'en servir (jamais gardée). */
+  async function clientPour(config, delaiMs) {
+    const cle = await lireSecret(nomSecretLecture(config.espace));
+    return creerClient({ cle, delaiMs });
+  }
+
+  /**
+   * LA ROUTINE (toutes les heures). Rend un bilan { lus, ... } et journalise UNE ligne : « lecture : rien à lire » quand il n'y avait rien à faire (sans base, sans les tables de la 058, sans
+   * modèle choisi, sans scan). Ne lève que pour une panne inattendue de la lecture de la liste (l'ordonnanceur la voit) ; un scan qui échoue est compté et isolé (une transaction par scan).
+   */
+  async function routine({ budgetMs = BUDGET_ROUTINE_MS } = {}) {
+    const debut = maintenant();
+    const bilan = { lus: 0, lus_en_erreur: 0, a_reessayer: 0, passes: 0, plafonds: 0, erreurs: 0, restants: 0 };
+    const rien = (motif) => { journal({ action: 'lecture_planifiee', statut: 'ok', code: 'rien_a_lire', message: 'lecture : rien à lire', motif, dureeMs: maintenant() - debut }); return { ...bilan, rien: true, motif }; };
+    let config;
+    try { config = await lireConfiguration(); } catch (e) { return rien(e instanceof ConfigurationAbsente ? 'pas_branchee' : 'configuration_illisible'); }
+    if (!modeleChoisi()) return rien('modele_non_choisi');
+    let scans;
+    try {
+      scans = await acces.dansTransaction(config, ROBOT, true, async (cx) => (await cx.interroger(SQL_A_LIRE, [LECTURES_PAR_PASSAGE])).rows);
+    } catch (e) {
+      if (e instanceof ErreurConnexionBase) return rien('base_injoignable');
+      if (CODES_PAS_INSTALLE.has(e?.code)) return rien('pas_installe');
+      throw e;
+    }
+    if (!scans.length) return rien('aucun_scan');
+    let client;
+    try { client = await clientPour(config, DELAI_IA_ROUTINE_MS); } catch {
+      journal({ action: 'lecture_planifiee', statut: 'erreur', code: 'cle_ia_absente', dureeMs: maintenant() - debut });
+      return { ...bilan, restants: scans.length, erreur: 'cle_ia_absente' };
+    }
+    for (const [i, scan] of scans.entries()) {
+      if (maintenant() - debut > budgetMs) { bilan.restants = scans.length - i; break; }
+      try {
+        const { resultat } = await traiter(config, scan, client, 'planifie');
+        if (resultat === 'lue') bilan.lus += 1; else if (resultat === 'lue_en_erreur') bilan.lus_en_erreur += 1; else if (resultat === 'a_reessayer') bilan.a_reessayer += 1;
+        else if (resultat === 'plafond') bilan.plafonds += 1; else bilan.passes += 1;
+      } catch (e) {
+        bilan.erreurs += 1;
+        journal({ action: 'lecture_planifiee', statut: 'erreur', code: `scan:${String(e?.code ?? e?.name ?? 'inconnue').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 30)}` });
+      }
+    }
+    journal({ action: 'lecture_planifiee', statut: 'ok', ...bilan, dureeMs: maintenant() - debut });
+    return bilan;
+  }
+
+  /** L'ACTION DE L'ÉCRAN : { action: 'achats_lancer_lecture_courrier', fiche_id }. Rend { ok: true } (rien à afficher). */
+  async function executer(appelant, demande) {
+    const debut = maintenant();
+    const d = objetSimple(demande) ? demande : {};
+    const action = d.action === ACTION_LANCER_LECTURE ? ACTION_LANCER_LECTURE : null;
+    const noter = (statut, code) => journal({ action: action ?? 'inconnue', statut, ...(code ? { code: String(code).slice(0, 40) } : {}), dureeMs: maintenant() - debut });
+    const refuser = (erreur) => { noter(erreur.statut >= 500 ? 'erreur' : 'refus', erreur.code); throw erreur; };
+
+    // 1. Voie, action et demande : contrôlées AVANT de lire la configuration et d'ouvrir la base (n8n et les assistants sont refusés ici).
+    if (!VOIES_LECTURE.includes(appelant?.voie)) refuser(new ErreurPorte(403, 'voie_refusee', MESSAGE_ACCES_REFUSE));
+    if (!action) refuser(new ErreurPorte(404, 'action_inconnue', MESSAGE_ACTION_INCONNUE));
+    if (!objetSimple(demande) || Object.keys(d).some((k) => k !== 'action' && k !== 'fiche_id') || typeof d.fiche_id !== 'string' || !UUID.test(d.fiche_id)) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    const qui = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
+    if (!qui || !qui.includes('@')) refuser(new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE));
+    let config;
+    try { config = await lireConfiguration(); } catch (e) {
+      refuser(new ErreurPorte(503, e instanceof ConfigurationAbsente ? 'porte_non_branchee' : 'secret', MESSAGE_PAS_BRANCHEE));
+    }
+    if (!modeleChoisi()) refuser(new ErreurPorte(503, 'lecture_non_reglee', MESSAGE_LECTURE_NON_REGLEE));
+
+    // 2. Le contrôle, sous la voie de l'écran : la fiche existe dans CET espace (la sécurité par ligne cache les autres) et vient de Courrier (elle a un scan « courriel:courrier »).
+    let scan;
+    try {
+      scan = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, true, async (cx) => (await cx.interroger(SQL_SCAN_DE_FICHE, [d.fiche_id])).rows[0] ?? null);
+    } catch (e) { refuser(traduire(e)); }
+    if (!scan) refuser(new ErreurPorte(404, 'fiche_introuvable', MESSAGE_INTROUVABLE));
+
+    // 3. La lecture, sous la voie `robot_lecture` : ses propres transactions. Un scan déjà lu ou en cours : rien n'est fait, sans erreur.
+    let client;
+    try { client = await clientPour(config, DELAI_IA_ECRAN_MS); } catch { refuser(new ErreurPorte(503, 'lecture_non_reglee', MESSAGE_LECTURE_NON_REGLEE)); }
+    let resultat;
+    try { resultat = (await traiter(config, scan, client, 'manuel')).resultat; } catch (e) { refuser(traduire(e)); }
+    noter('ok', resultat);
+    return { ok: true };
+  }
+
+  return { executer, actions: ACTIONS_LECTURE, routine, traiter, reserver, ecrire };
+}
+
+/** Une ligne du journal du serveur : liste blanche de champs, valeurs courtes (jamais d'identifiant ni de texte de facture). */
+export function ligneDeJournalLecture(entree) {
+  const ligne = { severity: entree?.statut === 'erreur' ? 'ERROR' : 'INFO', message: typeof entree?.message === 'string' ? entree.message.slice(0, 60) : 'lecturecourrier' };
+  for (const c of ['action', 'statut', 'code', 'motif', 'dureeMs', 'lus', 'lus_en_erreur', 'a_reessayer', 'passes', 'plafonds', 'erreurs', 'restants']) {
+    const v = entree?.[c];
+    if (v === undefined || v === null) continue;
+    ligne[c] = typeof v === 'string' ? v.slice(0, 40) : v;
+  }
+  return JSON.stringify(ligne);
+}
