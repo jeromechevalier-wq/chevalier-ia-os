@@ -5,13 +5,15 @@
 import { h } from '../../os/ui.js';
 import { fenetreAction } from './fenetre-action.js';
 import { feuilleCommune } from './fenetre-iban.js';
-import { TEXTES, CHOIX_RESULTAT, contexteResultat, libelleSomme, libellePrixConvenu, controlerResultat, corpsResultat } from './a-negocier.js';
+import { TEXTES, CHOIX_RESULTAT, TEXTE_DATE_FIN_INFORMATION, LIBELLE_ACCORD_VALABLE, contexteResultat, libelleSomme, libellePrixConvenu, controlerResultat, corpsResultat } from './a-negocier.js';
 
 /**
  * `discussion` : la négociation (enDiscussion) ; `alarme` : l'alarme de l'article si on l'a (unité, noms, écart) ; `ecrire(corps)` : l'action `noter_resultat_decision`.
+ * `complement` (facultatif, PR 3a) : une ligne sous l'en-tête, « Dernier prix : … · prix moyen sur N mois : … » ; quand il est donné (table des négociations, carte de Prix et hausses), la phrase
+ * La phrase grise « Pour mémoire seulement… » est sous la case « Accord valable jusqu'au » dans tous les cas.
  * Corriger un résultat (lien « changer ») : la fenêtre s'ouvre pré-remplie avec le résultat en cours. Rend { ok: true } après un enregistrement réussi, sinon null.
  */
-export function fenetreResultat({ discussion, alarme = null, ecrire, factureId = '', details = null, detailsErreur = '' }) {
+export function fenetreResultat({ discussion, alarme = null, ecrire, factureId = '', details = null, detailsErreur = '', complement = '' }) {
   feuilleCommune();
   const ctx = contexteResultat(discussion, alarme, factureId, details);
   const en = ctx.resultatEnCours;
@@ -44,7 +46,7 @@ export function fenetreResultat({ discussion, alarme = null, ecrire, factureId =
         h('label', { class: 'bloc-champ', for: 'res-somme-remboursee' }, h('span', { class: 'etiquette' }, libelleSomme(ctx.avecFacture)),
           h('span', { class: 'ct-somme' }, champSomme,
             ctx.rappel ? h('span', { class: 'aide', dataset: { role: 'ecart-rappel' } }, ctx.rappel) : null)), zones.somme,
-        h('label', { class: 'bloc-champ', for: 'res-date-fin' }, h('span', { class: 'etiquette' }, 'Date de fin (facultatif)'), champDate), zones.date[1]);
+        h('label', { class: 'bloc-champ', for: 'res-date-fin' }, h('span', { class: 'etiquette' }, `${LIBELLE_ACCORD_VALABLE} (facultatif)`), champDate), h('p', { class: 'aide', dataset: { role: 'date-fin-information' } }, TEXTE_DATE_FIN_INFORMATION), zones.date[1]);
       const choix = (valeur) => h('label', { class: 'case', dataset: { choix: valeur } },
         h('input', { type: 'radio', name: 'resultat-negociation', value: valeur, checked: etat.resultat === valeur, dataset: { resultat: valeur },
           onchange: () => { etat.resultat = valeur; bloc.hidden = valeur !== 'obtenu'; dire(null); maj(false); majBouton(); } }),
@@ -54,6 +56,7 @@ export function fenetreResultat({ discussion, alarme = null, ecrire, factureId =
       return h('div', { class: 'pile' },
         detailsErreur ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'lecture-impossible' } }, detailsErreur) : null,
         ctx.entete ? h('p', { class: 'ct-entete', dataset: { role: 'resultat-entete' } }, h('strong', {}, ctx.entete)) : null,
+        complement ? h('p', { class: 'aide', dataset: { role: 'resultat-prix-avant' } }, complement) : null,
         h('div', { class: 'pile ct-choix', role: 'radiogroup', 'aria-label': 'Résultat' }, choix('obtenu'), bloc, choix('refuse'), zones.choix),
         h('label', { class: 'bloc-champ', for: 'res-note' }, h('span', { class: 'etiquette' }, 'Note (facultatif)'), champNote));
     },

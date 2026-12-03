@@ -1423,9 +1423,9 @@ try {
     assert.equal(admin("select (select count(*) from public.decisions_hausses) || '|' || (select count(*) from public.resultats_decisions)"), avant, 'rien n’est écrit');
     await propre();
   });
-  await verifier('AN-P5 v_discussions est lisible par l’écran, v_discussions_resultats ne l’est pas ; les gestes de contestation restent en place (la ligne rouverte n’est plus au-dessus : 409, pas une erreur brute)', async () => {
+  await verifier('AN-P5 v_discussions et v_discussions_resultats sont lisibles par l’écran (PR 3a) ; les gestes de contestation restent en place (la ligne rouverte n’est plus au-dessus : 409, pas une erreur brute)', async () => {
     assert.equal((await appel('GET', '/rest/v1/v_discussions?select=decision_id&order=decision_id', NAV('lea'))).statut, 200, 'v_discussions');
-    assert.notEqual((await appel('GET', '/rest/v1/v_discussions_resultats?select=decision_id&order=decision_id', NAV('lea'))).statut, 200, 'v_discussions_resultats');
+    assert.equal((await appel('GET', '/rest/v1/v_discussions_resultats?select=decision_id&order=decision_id', NAV('lea'))).statut, 200, 'v_discussions_resultats');
     const c = await appel('POST', '/action/contester_prix_ligne', NAV('lea'), { ligne_id: an.ligne, prix_facture: 110 });
     assert.ok([200, 409].includes(c.statut) && (c.statut === 200 || /^[a-z_]+$/.test(c.json.code)), JSON.stringify(c.json));
     await propre();

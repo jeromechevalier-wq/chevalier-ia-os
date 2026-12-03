@@ -6,7 +6,8 @@
 import { h, remplir, toast, icone } from '../../os/ui.js';
 import { actionsBase, connexionPrete, obtenirBadge } from '../../os/acces-base.js';
 import { BOUTONS_DECISION, TEXTE_CHANGER, TEXTE_EN_COURS, TEXTE_NOTER, TEXTE_RETIRE_FILTRES, apresDecision, corpsDecision, etatZone, pastilleResultat, peutNoter, textePastille } from './hausses-logique.js';
-import { fenetreResultatNegociation } from './fenetre-resultat.js';
+import { MESSAGE_PAS_INSTALLE } from '../achatscommun/a-negocier-donnees.js';
+import { ouvrirResultatLigne } from './resultat-ligne.js';
 
 let moi = '';
 /** Adresse de la personne connectée (pour « par toi ») : lue une fois dans le badge de la session ; sans badge, « par <prénom> » partout. */
@@ -21,10 +22,13 @@ export async function ecrireResultat(corps) {
   return actionsBase().appelerActionMetier('noter_resultat_decision', corps);
 }
 
-/** Négociation des hausses, partie 2 (051) : la TROISIÈME écriture du module, « Noter le résultat de la contestation » depuis l'écran Négociations, par la porte noter_resultat_contestation. */
-export async function ecrireResultatContestation(corps) {
+/** « À négocier » (052, PR 3a) : la TROISIÈME écriture du module, « ✓ C'est fait, je l'ai contacté » (fenêtre « Contacter le fournisseur » de la table), par la porte noter_contact_decision : la ligne passe « En discussion ». */
+export async function ecrireContact(corps) {
   await connexionPrete();
-  return actionsBase().appelerActionMetier('noter_resultat_contestation', corps);
+  try { return await actionsBase().appelerActionMetier('noter_contact_decision', corps); } catch (e) {
+    if (e?.codeServeur === 'pas_installe' || e?.code === 'pas_installe') { const r = new Error(MESSAGE_PAS_INSTALLE); r.code = 'pas_installe'; throw r; }
+    throw e;
+  }
 }
 
 async function decider(hausse, decision) {
@@ -38,7 +42,7 @@ async function decider(hausse, decision) {
  */
 /** Refus de la porte qui disent que la carte n'est plus à jour : l'écran relit alors les prix (surPerime). */
 export const CODES_PERIMES = Object.freeze(['prix_change', 'pas_en_hausse']);
-export function zoneDecision({ articleId, carte, hausses, filtres, surDecision = () => {}, surPerime = () => {}, negociation = () => null, surResultat = () => {} }) {
+export function zoneDecision({ articleId, carte, hausses, filtres, surDecision = () => {}, surPerime = () => {}, negociation = () => null, surResultat = () => {}, libelleMoyen = () => 'prix moyen' }) {
   const index = () => (hausses ?? []).findIndex((x) => x.article_fournisseur_id === articleId);
   if (index() < 0) return null;
   const racine = h('div', { class: 'ta-hausse', dataset: { role: 'hausse', article: articleId } });
@@ -53,7 +57,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     racine.dataset.etat = e.genre;
     if (res) racine.dataset.resultat = res.resultat; else delete racine.dataset.resultat;
     const noter = () => h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit ta-hausse-noter', dataset: { action: 'noter-resultat' }, onclick: async () => {
-      const r = await fenetreResultatNegociation({ ecrire: ecrireResultat, ligne: neg, initial: res && neg.resultat ? { resultat: neg.resultat, prix_obtenu: neg.prix_obtenu, date_fin: neg.date_fin, note: neg.note } : null });
+      const r = await ouvrirResultatLigne(neg, { ecrire: ecrireResultat, libelleMoyen: libelleMoyen() });
       if (!r?.ok) return;
       ouvert = false;
       toast('Résultat enregistré');
@@ -76,12 +80,12 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     const pastille = (p, avecLien) => h('p', { class: 'ta-hausse-ligne' },
       h('span', { class: `ta-hausse-pastille ${p.classe}`, dataset: { role: 'hausse-pastille', decision: p.decision } }, textePastille(p)),
       avecLien ? h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER) : null);
-    const pastilleRes = () => h('p', { class: 'ta-hausse-ligne' }, h('span', { class: `ta-hausse-pastille ${res.classe}`, dataset: { role: 'hausse-pastille', decision: 'resultat' } }, res.libelle));
+    const pastilleRes = (avecLien = false) => h('p', { class: 'ta-hausse-ligne' }, h('span', { class: `ta-hausse-pastille ${res.classe}`, dataset: { role: 'hausse-pastille', decision: 'resultat' } }, res.libelle),
+      avecLien ? h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER) : null);
     if (e.genre === 'pastille') {
-      if (res) { remplir(racine, h('p', { class: 'ta-hausse-ligne' }, h('span', { class: `ta-hausse-pastille ${res.classe}`, dataset: { role: 'hausse-pastille', decision: 'resultat' } }, res.libelle),
-        h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER))); return; }
-      // Décision « À négocier » sans résultat : le bouton « Noter le résultat de la négociation » est sous la pastille (état « à négocier » lu dans v_negociations).
-      remplir(racine, pastille(e.pastille, true), peutNoter(neg) ? h('p', { class: 'ta-hausse-ligne' }, noter()) : null);
+      // « En discussion » : la pastille bleue de l'état, puis « Noter le résultat » (le fournisseur a été contacté). Accord obtenu, Refusée, Terminée : la pastille seule, avec « changer ».
+      // « À négocier » sans résultat : la pastille de la décision, puis « Noter le résultat » (l'état vient de la base : v_negociations jointe à v_discussions).
+      remplir(racine, res ? pastilleRes(true) : pastille(e.pastille, true), peutNoter(neg) ? h('p', { class: 'ta-hausse-ligne' }, noter()) : null);
       return;
     }
     if (e.genre === 'filtres') {

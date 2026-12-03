@@ -232,6 +232,8 @@ a.ct-lien { display: inline; }
 .dialogue-contester .ct-valeur { overflow-wrap: anywhere; }
 .dialogue-contester .ct-attention { color: var(--attention); font-weight: var(--poids-moyen); }
 .dialogue-contester .ct-rien-envoye { margin: 0; padding: var(--esp-2) var(--esp-3); border-radius: var(--rayon-petit); background: color-mix(in srgb, var(--attention) 22%, var(--panneau)); color: var(--texte); font-weight: var(--poids-moyen); }
+.dialogue-contact .ct-rien-envoye { padding: 0; background: none; color: var(--texte2); }
+.dialogue-contact .ct-attention { color: inherit; font-weight: inherit; }
 .dialogue-contester .ct-texte-suggere { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; line-height: 1.45; }
 /* La fenêtre « Résultat de la contestation » (même forme que « Résultat de la négociation »). */
 .dialogue-resultat-contestation p { margin: 0; }

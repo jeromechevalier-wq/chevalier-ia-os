@@ -44,7 +44,7 @@ async function poserBase(page, modes = {}) {
     const rep = (statut, data, entetes = {}) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     window.__accesBase = {
       jeton: 'jeton-fictif',
-      claims: { role: 'authenticated', espace_base: 'espace-essai', email: 'alice.martin@exemple.test' },
+      claims: { role: 'authenticated', espace_base: 'espace-essai', email: 'gestion@exemple.fr' },
       fetchImpl: async (url, init = {}) => {
         const u = new URL(url);
         window.__requetes.push({ hote: u.hostname, chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method, autorisation: (init.headers || {}).Authorization });
@@ -158,7 +158,7 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
   // Plan C8 (044) : la période de l'espace (v_reglages_achats), les chiffres des cartes (v_hausses_cartes) et les hausses à traiter (v_hausses_a_traiter, aussi comptées pour le menu).
   // Négociation des hausses (048, B1) : les négociations (v_negociations, lues après l'affichage pour les cartes) et le nombre du menu (v_negociations_a_traiter) : des lectures.
   // C12 (047) : la vue des deux montants (v_hausses_calcul_surcout) est lue avec les autres ; celle des achats du calcul seulement au clic sur « Voir les achats ».
-  expect([...vues].sort()).toEqual(['rapprochements_articles', 'v_hausses_a_traiter', 'v_hausses_calcul_surcout', 'v_hausses_cartes', 'v_hausses_etat', 'v_negociations', 'v_negociations_a_traiter', 'v_negociations_totaux', 'v_reglages_achats', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
+  expect([...vues].sort()).toEqual(['rapprochements_articles', 'v_discussions', 'v_hausses_a_traiter', 'v_hausses_calcul_surcout', 'v_hausses_cartes', 'v_hausses_etat', 'v_negociations', 'v_negociations_a_traiter', 'v_negociations_totaux', 'v_reglages_achats', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
   for (const x of r) {
     expect(x.methode).toBe('GET');
     expect(x.hote).toBe('base.exemple.test');
@@ -365,9 +365,9 @@ test('A87-1 Prix et hausses : les pastilles d’Articles (À rapprocher, ✦ Sug
   await ouvrir(page);
   await aller(page, 'prix');
   const zone = panneau(page, 'prix').locator('[data-role="pastilles-prix"]');
-  // 043 : la pastille « ☎ À négocier (N) » suit « Hausses seulement » (le jeu a une décision « À négocier » sur le treillis).
+  // 043 : la pastille « À négocier (N) » suit « Hausses seulement » (le jeu a une décision « À négocier » sur le treillis).
   await expect(zone.locator(':scope > .filtre-rapide, :scope > .poids-euros')).toHaveCount(6);
-  await expect(zone.locator('.filtre-rapide')).toHaveText(['À rapprocher3', 'Suggestions IA à valider1', 'Rapprochés1', '▲Hausses seulement2', '☎À négocier1']);
+  await expect(zone.locator('.filtre-rapide')).toHaveText(['À rapprocher3', 'Suggestions IA à valider1', 'Rapprochés1', '▲Hausses seulement2', 'À négocier1']);
   await expect(pastille(page, 'suggere').locator('svg')).toHaveCount(1); // l'étincelle, comme Articles
   // Relecture Fable 9 : « Poids € » part sur A, comme le dessin et l'écran Articles (le béton et le groupe du rond).
   const lignes = panneau(page, 'prix').locator('[data-role="articles"] tbody tr');
@@ -768,31 +768,31 @@ test('I30-3 Tableau de bord 2 : l’icône ⓘ après le titre porte un texte co
 });
 
 // ---- 043 (idée 13, proposition A) : décider d'une hausse depuis la carte d'un article. Données : tests/fixtures/achats/tableauachats.js (Rond : en hausse sans décision ;
-// Treillis : « À négocier » décidé par une autre personne ; Béton : en baisse). La personne connectée est alice.martin@exemple.test (badge simulé).
+// Treillis : « À négocier » décidé par une autre personne ; Béton : en baisse). La personne connectée est gestion@exemple.fr (badge simulé).
 const carteArticle = (page, id) => panneau(page, 'prix').locator(`.ta-prix-carte[data-article="${id}"]`);
 const zoneHausse = (page, id) => carteArticle(page, id).locator('[data-role="hausse"]');
 const ouvrirGroupe = async (page, cle) => { await panneau(page, 'prix').locator(`tr[data-groupe="${cle}"]`).click(); await expect(panneau(page, 'prix').locator('[data-role="detail-groupe"]')).toBeVisible(); };
 const jjmm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 
-test('H-1 Prix et hausses : un article en hausse sans décision a deux boutons (C8-14) ; une décision d\'une autre personne est une pastille « par Bruno » ; en baisse : rien ; la pastille « À négocier » filtre', async ({ page }, info) => {
+test('H-1 Prix et hausses : un article en hausse sans décision a deux boutons (C8-14) ; une décision d\'une autre personne est une pastille « par Achats » ; en baisse : rien ; la pastille « À négocier » filtre', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   await allerPrixTout(page); // A87 : « Poids € » part sur A ; le treillis (C) n'est visible qu'avec « Tout afficher »
   await ouvrirGroupe(page, 'ref:ref-rond');
-  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['✓ Accepter le nouveau prix', '⚑ Prévoir une négociation']); // C8-14 : « Changer de fournisseur » retiré à la demande de Jérôme
+  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['✓ Accepter le nouveau prix', 'À négocier']); // C8-14 : « Changer de fournisseur » retiré à la demande de Jérôme
   await expect(zoneHausse(page, 'art-rond-negoce')).toHaveCount(0); // en baisse, sans ligne dans la vue : ni boutons ni pastille
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'H-1-deux-boutons');
   await ouvrirGroupe(page, 'art:art-treillis');
   const pastille = zoneHausse(page, 'art-treillis').locator('[data-role="hausse-pastille"]');
-  await expect(pastille).toHaveText(`☎ À négocier · par Bruno le ${jjmm(jour(-2))}`);
+  await expect(pastille).toHaveText(`À négocier · par Achats le ${jjmm(jour(-2))}`);
   await expect(pastille).toHaveClass(/ta-hausse-negocier/);
   await expect(zoneHausse(page, 'art-treillis').locator('[data-action="decider-hausse"]')).toHaveCount(0);
   await capturer(page, info, 'H-1-decision-autre-personne');
   await ouvrirGroupe(page, 'art:art-beton');
   await expect(zoneHausse(page, 'art-beton')).toBeHidden(); // la base dit « pas en hausse » : rien
   const puce = page.locator('[data-role="a-negocier"]');
-  await expect(puce).toHaveText('☎À négocier1');
+  await expect(puce).toHaveText('À négocier1');
   await puce.click();
   await expect(puce).toHaveAttribute('aria-pressed', 'true');
   await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(1);
@@ -821,20 +821,20 @@ test('H-2 Prix et hausses : un clic décide par la porte (ce que la personne a v
   await expect(zone.locator('[data-decision="acceptee"]')).toHaveAttribute('aria-pressed', 'true');
   await zone.locator('[data-decision="a_negocier"]').click();
   await expect(pastille).toHaveClass(/ta-hausse-negocier/);
-  await expect(page.locator('[data-role="a-negocier"]')).toHaveText('☎À négocier2'); // le compteur suit sans relire la base
+  await expect(page.locator('[data-role="a-negocier"]')).toHaveText('À négocier2'); // le compteur suit sans relire la base
   await capturer(page, info, 'H-2-pastille-negocier');
   expect((await page.evaluate(() => window.__actions)).map((a) => a.corps.decision)).toEqual(['acceptee', 'a_negocier']);
 });
 
 test('H-3 Prix et hausses : le prix a remonté depuis la décision : la phrase au-dessus des boutons', async ({ page }, info) => {
   const { v_hausses_etat: lignes } = jeuTableauAchats(jour);
-  const rond = { ...lignes[0], decision_id: 'dec-vieille', decision: 'acceptee', prix_decision: 3.41, date_prix_decision: jour(-150), reference_decision: 'ref-rond', coefficient_decision: 0.62, decide_par: 'alice.martin@exemple.test', decide_le: `${jour(-140)}T09:00:00Z`, a_traiter: true };
+  const rond = { ...lignes[0], decision_id: 'dec-vieille', decision: 'acceptee', prix_decision: 3.41, date_prix_decision: jour(-150), reference_decision: 'ref-rond', coefficient_decision: 0.62, decide_par: 'gestion@exemple.fr', decide_le: `${jour(-140)}T09:00:00Z`, a_traiter: true };
   await poserBase(page, { hausses: [rond, ...lignes.slice(1)] });
   await ouvrir(page);
   await allerPrixTout(page); // A87 : « Poids € » part sur A ; le treillis (C) n'est visible qu'avec « Tout afficher »
   await ouvrirGroupe(page, 'ref:ref-rond');
   const zone = zoneHausse(page, 'art-rond');
-  await expect(zone.locator('[data-role="hausse-phrase"]')).toHaveText(new RegExp(`^Le prix a remonté depuis la décision du ${jjmm(jour(-140))} \\(3,41\\s€ → 3,72\\s€ / kg\\)$`));
+  await expect(zone.locator('[data-role="hausse-phrase"]')).toHaveText(new RegExp(`^Le dernier prix \\(3,72\\s€ / kg\\) dépasse le prix de référence du ${jjmm(jour(-140))} \\(3,41\\s€\\)$`));
   await expect(zone.locator('[data-action="decider-hausse"]')).toHaveCount(2);
   await capturer(page, info, 'H-3-prix-a-remonte');
 });
@@ -885,7 +885,7 @@ test('H-5 Prix et hausses : un refus de la porte s\'affiche et rend les boutons 
   await attendreCalme(page);
   await expect(panneau(page, 'prix').locator('[data-role="detail-groupe"]')).toBeVisible();
   await expect(zone.locator('[data-decision="a_negocier"]')).toBeEnabled();
-  await expect(zone.locator('[data-decision="a_negocier"]')).toHaveText('⚑ Prévoir une négociation');
+  await expect(zone.locator('[data-decision="a_negocier"]')).toHaveText('À négocier');
   await capturer(page, info, 'H-5-refus');
   await page.evaluate(() => { window.__mode = { sansHausses: true }; });
   await page.locator('[data-action="actualiser"]').click();
@@ -1057,7 +1057,7 @@ test('C8-4 « À traiter 1 » juste après « Hausses seulement » : un clic ne 
   await ouvrir(page);
   await allerPrixTout(page);
   const zone = panneau(page, 'prix').locator('[data-role="pastilles-prix"]');
-  await expect(zone.locator('.filtre-rapide')).toHaveText(['À rapprocher3', 'Suggestions IA à valider1', 'Rapprochés1', '▲Hausses seulement2', 'À traiter1', '☎À négocier1']);
+  await expect(zone.locator('.filtre-rapide')).toHaveText(['À rapprocher3', 'Suggestions IA à valider1', 'Rapprochés1', '▲Hausses seulement2', 'À traiter1', 'À négocier1']);
   await pastille(page, 'a-traiter').click();
   await expect(pastille(page, 'a-traiter')).toHaveAttribute('aria-pressed', 'true');
   await expect(panneau(page, 'prix').locator('[data-role="articles"] tbody tr')).toHaveCount(1);
@@ -1071,7 +1071,7 @@ test('C8-4 base en 043 (v_hausses_a_traiter absente) : pas de pastille « À tra
   await allerPrixTout(page);
   const zone = panneau(page, 'prix').locator('[data-role="pastilles-prix"]');
   await expect(zone.locator('[data-role="a-traiter"]')).toHaveCount(0);
-  await expect(zone.locator('.filtre-rapide')).toHaveText(['À rapprocher3', 'Suggestions IA à valider1', 'Rapprochés1', '▲Hausses seulement2', '☎À négocier1']);
+  await expect(zone.locator('.filtre-rapide')).toHaveText(['À rapprocher3', 'Suggestions IA à valider1', 'Rapprochés1', '▲Hausses seulement2', 'À négocier1']);
 });
 
 test('C8-6 le ⓘ à côté du titre de la courbe donne les deux phrases (décocher ; base 100 sur la période) ; elles ne sont plus écrites sous la courbe', async ({ page }, info) => {
@@ -1118,7 +1118,7 @@ test('C8-7 détail des achats : deux colonnes de prix quand l\'achat est convert
   await capturer(page, info, 'C8-7-deux-prix');
 });
 
-test('C8-8 bouton « ⚑ Prévoir une négociation » : contour jaune, fond transparent', async ({ page }, info) => {
+test('C8-8 bouton « À négocier » : contour jaune, fond transparent', async ({ page }, info) => {
   await poserBase(page, { c8: C8() });
   await ouvrir(page);
   await ouvrirRond(page);
@@ -1150,19 +1150,19 @@ test('C8-13 ouvert depuis le menu « Hausses de prix » : « À traiter » allum
 
 test('C8-14 « ⇄ Changer de fournisseur » retiré à la demande de Jérôme (on gère des achats, pas des commandes) : deux boutons seulement ; une ancienne décision de ce type se lit toujours', async ({ page }, info) => {
   const { v_hausses_etat: lignes } = jeuTableauAchats(jour);
-  const treillis = { ...lignes[1], decision_id: 'dec-ancienne-changer', decision: 'changer_fournisseur', decide_par: 'bruno.essai@exemple.test', decide_le: `${jour(-2)}T09:00:00Z` };
+  const treillis = { ...lignes[1], decision_id: 'dec-ancienne-changer', decision: 'changer_fournisseur', decide_par: 'achats@exemple.test', decide_le: `${jour(-2)}T09:00:00Z` };
   await poserBase(page, { c8: C8(), hausses: [lignes[0], treillis, ...lignes.slice(2)] });
   await ouvrir(page);
   await ouvrirRond(page);
   const zone = carteDe(page, 'art-rond');
-  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['✓ Accepter le nouveau prix', '⚑ Prévoir une négociation']);
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['✓ Accepter le nouveau prix', 'À négocier']);
   await expect(zone.locator('[data-decision="changer_fournisseur"]')).toHaveCount(0);
   await expect(panneau(page, 'prix')).not.toContainText('Changer de fournisseur');
   await zone.scrollIntoViewIfNeeded();
   await capturer(page, info, 'C8-14-deux-boutons');
   // Lecture d'une ancienne décision « Changer de fournisseur » (le treillis) : sa pastille la nomme, rien ne casse.
   await panneau(page, 'prix').locator('tr[data-groupe="art:art-treillis"]').click();
-  await expect(panneau(page, 'prix').locator('[data-role="hausse-pastille"][data-decision="changer_fournisseur"]')).toContainText('⇄ Changer de fournisseur · par Bruno');
+  await expect(panneau(page, 'prix').locator('[data-role="hausse-pastille"][data-decision="changer_fournisseur"]')).toContainText('⇄ Changer de fournisseur · par Achats');
 });
 
 test('C8-15 les prix des écrans Achats s\'écrivent avec 2 décimales (décision de Jérôme du 30/11/2026) : « 3,53 € », jamais « 3,534 € »', async ({ page }, info) => {
@@ -1519,7 +1519,7 @@ test('Q65-1 cas d’erreur : la vue 047 lente puis en panne : « … » pendant 
   await capturerZone(page, info, carteDe(page, BLOC.bleu), 'Q65-1c-panne-apres-attente');
 });
 
-test('Q65-3 décision pendant la lecture du calcul : « Prévoir une négociation » aboutit, un seul appel, la courbe et son ⓘ ouvert restent quand les montants arrivent', async ({ page }, info) => {
+test('Q65-3 décision pendant la lecture du calcul : « À négocier » aboutit, un seul appel, la courbe et son ⓘ ouvert restent quand les montants arrivent', async ({ page }, info) => {
   await poserBase(page, { ...modesBloc({ lignes: CALCULS_BLOC(), detail: DETAIL_BLOC(), attendre: true }), retarderDecision: true });
   await ouvrir(page);
   await ouvrirBloc(page, { attendreCalcul: false });

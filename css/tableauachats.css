@@ -209,17 +209,24 @@
 .dialogue-resultat-negociation .resultat-obtenu { padding-left: var(--esp-7, 28px); }
 .dialogue-resultat-negociation .champ-court { max-width: 12em; }
 .page-negociations .tableau-negociations { width: 100%; table-layout: fixed; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(1) { width: 12%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(2) { width: 8%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(3) { width: 10%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(4) { width: 18%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(5) { width: 9%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(6) { width: 11%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(7) { width: 10%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(8) { width: 22%; }
-.page-negociations .tableau-negociations td { overflow-wrap: normal; vertical-align: top; }
+/* « À négocier » (PR 3a) : 11 colonnes dans l'ordre validé (Article, Fourn., Prix de réf., Prix facturé, Prix convenu, Somme remboursée, En jeu sur un an ×2, Depuis, État, Action) ; largeurs posées sur la première ligne d'en-têtes (10 en-têtes, dont « En jeu sur un an » sur deux colonnes, le 7e). */
+.page-negociations .tableau-negociations .ta-hausse-pastille { white-space: nowrap; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(1) { width: 10%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(2) { width: 6.5%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(3) { width: 7%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(4) { width: 8%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(5) { width: 8.5%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(6) { width: 9.5%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(7) { width: 20.5%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(8) { width: 7%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(9) { width: 11.5%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(10) { width: 11.5%; }
+.page-negociations .tableau-negociations td { overflow-wrap: normal; vertical-align: top; padding-left: var(--esp-3); padding-right: var(--esp-3); }
 /* En-têtes sur 2 ou 3 lignes (dessin v3b 2a), jamais coupés : le texte passe à la ligne, l'ⓘ et l'entonnoir restent visibles et cliquables. */
-.page-negociations .tableau-negociations th { vertical-align: bottom; white-space: normal; padding-left: var(--esp-2); padding-right: var(--esp-2); }
+.page-negociations .tableau-negociations th { vertical-align: bottom; white-space: normal; padding-left: var(--esp-1); padding-right: var(--esp-1); }
+.page-negociations .tableau-negociations th .tri { letter-spacing: .03em; } /* 11 colonnes : les mots des en-têtes (« REMBOURSÉE ») doivent tenir sans chevaucher la colonne voisine, menu replié ou élargi */
+.page-negociations .tableau-negociations th.neg-droite { padding-right: var(--esp-4); } /* un en-tête aligné à droite ne touche pas l'en-tête de gauche de la colonne voisine (« SOMME REMBOURSÉE » / « DERNIER PRIX ») */
+.page-negociations .tableau-negociations th[data-colonne="groupe-en-jeu"], .page-negociations .tableau-negociations thead tr:nth-child(2) th:first-child { padding-left: var(--esp-7); }
 .page-negociations .tableau-negociations th .entete-colonne { display: flex; align-items: flex-end; gap: var(--esp-1); flex-wrap: nowrap; }
 .page-negociations .tableau-negociations th .entete-colonne > .tri { flex: 1 1 auto; min-width: 0; width: auto; white-space: normal; text-align: left; padding: var(--esp-2) 0; overflow-wrap: normal; hyphens: none; }
 .page-negociations .tableau-negociations th .entete-colonne > :not(.tri) { flex: none; }

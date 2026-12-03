@@ -32,7 +32,7 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
       const code = sansComm(t);
       if (f.endsWith('/hausses.js')) {
         // 043 (idée 13) : la seule écriture du module, une décision sur une hausse, par la porte et rien d'autre.
-        assert.deepEqual([...code.matchAll(/appelerActionMetier\('(\w+)'/g)].map((m) => m[1]), ['noter_resultat_decision', 'noter_resultat_contestation', 'decider_hausse'], f); // 048 : + le résultat d'une négociation ; 051 : + le résultat d'une contestation (écran Négociations)
+        assert.deepEqual([...code.matchAll(/appelerActionMetier\('(\w+)'/g)].map((m) => m[1]), ['noter_resultat_decision', 'noter_contact_decision', 'decider_hausse'], f); // 048 : + le résultat d'une négociation ; PR 3a (03/12) : le contact avec le fournisseur remplace le résultat d'une contestation (une seule notion « À négocier »)
         assert.doesNotMatch(code, /clientBase|\.appeler\s*\(|\.lienPdf\s*\(|\.demanderTicket\s*\(|method:\s*'|firebase|firestore|localStorage|sessionStorage|https?:\/\//i, f);
         assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes|Claude Code/, f);
         continue;
@@ -55,7 +55,7 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
     // 044 (plan C8) : le compteur du menu COMPTE les hausses à traiter, sans lire les lignes (une seule fois, par la couche d'accès).
     assert.deepEqual([...d.matchAll(/clientBase\(\)\.(\w+)\(/g)].map((m) => m[1]), ['compter']);
     // C12 (047) : le calcul du surcoût en deux montants est lu par la lecture commune des modules Achats (achatscommun/calcul-surcout-donnees.js, même couche d'accès).
-    assert.deepEqual([...d.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]).sort(), ['../../os/acces-base.js', '../achatscommun/calcul-surcout-donnees.js', '../achatscommun/contestations-donnees.js', '../achatscommun/negociations-donnees.js', './colonnes.js', './formats.js', './fournisseurs.js', './negociations-logique.js', './prix.js']);
+    assert.deepEqual([...d.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]).sort(), ['../../os/acces-base.js', '../achatscommun/a-negocier-donnees.js', '../achatscommun/a-negocier.js', '../achatscommun/calcul-surcout-donnees.js', '../achatscommun/contestations-donnees.js', '../achatscommun/negociations-donnees.js', './colonnes.js', './formats.js', './fournisseurs.js', './negociations-logique.js', './prix.js']);
   });
   test('S1 aucune importation d\'un autre module : ni Pilotage, ni un autre module Achats ; seulement achatscommun, la barre commune des listes et la coque', () => {
     for (const f of FICHIERS) {
@@ -173,7 +173,7 @@ describe('S3 export : un fichier par tableau, jamais de donnée bancaire', () =>
   });
   test('S3 le fichier des décisions sur les hausses : aucune adresse e-mail (les personnes par leur prénom), aucune donnée bancaire', () => {
     const fi = fichierDecisionsHausses([{ decide_le: '2026-11-30T10:00:00Z', fournisseur: 'Aciers Essai SAS', reference_fournisseur: 'R1', designation: 'Rail', decision: 'acceptee',
-      prix_decision: 20, date_prix_decision: '2026-11-20', decide_par: 'alice.martin@exemple.test', par_ou: 'ecran', archive_le: '2026-11-30T11:00:00Z', archive_par: 'bob@exemple.test' }]);
+      prix_decision: 20, date_prix_decision: '2026-11-20', decide_par: 'gestion@exemple.fr', par_ou: 'ecran', archive_le: '2026-11-30T11:00:00Z', archive_par: 'bob@exemple.test' }]);
     assert.equal(fi.lignes.length, 1);
     assert.equal(fi.lignes[0].length, fi.entetes.length);
     assert.doesNotMatch(csvDe(fi), /iban|@|\bbic\b|rib/i, fi.nom);

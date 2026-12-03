@@ -8,7 +8,7 @@
 import { formater, nombre } from './formats-prix.js';
 import { arrondiSurcout } from './ecarts.js';
 import { eurosCalcul, quantiteCalcul, moisLibelle, moisExacts, lireCalcul, RAISONS_SURCOUT } from './calcul-surcout.js';
-import { TEXTES_MANQUANTS, raisonEnJeu } from './negociations.js';
+import { TEXTES_MANQUANTS, raisonEnJeu, estPasDEconomie } from './negociations.js';
 
 const NBSP = ' ';
 const MOINS = '−';
@@ -18,9 +18,9 @@ const environ = (n) => `≈${NBSP}${eurosCalcul(n)}`;
 /** Les textes fixes (cadre, bulles, fiche d'appel, case Dirigeant). */
 export const TEXTES = Object.freeze({
   titreCadre: 'À négocier chez ce fournisseur',
-  aideCadre: 'Les articles de ce fournisseur sur lesquels tu as cliqué « Prévoir une négociation », tant que le résultat n’est pas noté. Les montants sont les mêmes que dans Prix et hausses.',
+  aideCadre: 'Les articles de ce fournisseur sur lesquels tu as cliqué « À négocier », tant que le résultat n’est pas noté. Les montants sont les mêmes que dans Prix et hausses.',
   videANegocier: 'Aucun article à négocier chez ce fournisseur.',
-  videNegocie: 'Aucun prix négocié chez ce fournisseur pour l’instant.',
+  videNegocie: 'Aucun prix convenu chez ce fournisseur pour l’instant.',
   erreurCadre: 'Les négociations n’ont pas pu être lues.',
   lectureCadre: 'Lecture des négociations…',
   reessayer: 'Réessayer',
@@ -33,7 +33,7 @@ export const TEXTES = Object.freeze({
   sansRaison: 'pas assez de données pour le calculer',
   prixInconnu: 'prix inconnu',
   titreCase: 'Économies obtenues',
-  videCase: 'Aucun prix négocié pour l’instant.',
+  videCase: 'Aucun prix convenu pour l’instant.',
   erreurCase: 'Économies illisibles pour l’instant.',
 });
 
@@ -313,8 +313,8 @@ export function bullesEconomies(lignesNegociees, { mois = null, totaux = {}, let
       cle: moyen ? 'moyen' : 'dernier',
       titre: `Économies ${libelle} ${brut !== null ? `${montantTexte(brut)}/an` : `: ${TEXTES.sansRaison}`}`,
       formule: moyen
-        ? `= (prix moyen${mois !== null ? ` sur ${moisLibelle(mois)}` : ''} au jour où le résultat a été noté${jourUnique ? ` (le ${jourUnique})` : ' (le jour de chaque ligne)'} ${MOINS} prix obtenu) × quantité ramenée à un an.`
-        : `= (dernier prix au moment de la décision ${MOINS} prix obtenu) × quantité ramenée à un an.`,
+        ? `= (prix moyen${mois !== null ? ` sur ${moisLibelle(mois)}` : ''} au jour où le résultat a été noté${jourUnique ? ` (le ${jourUnique})` : ' (le jour de chaque ligne)'} ${MOINS} prix convenu) × quantité ramenée à un an.`
+        : `= (dernier prix au moment de la décision ${MOINS} prix convenu) × quantité ramenée à un an.`,
       lignes, sommeLignes: valeurs.length ? sommeCentimes(valeurs) : null,
       total: brut !== null ? `Total : ${exactEtArrondi(brut)}.` : 'Total : pas assez de données pour le calculer.',
       legende: legende.length ? phraseLegende(legende) : '',
@@ -341,7 +341,9 @@ export function modeleDirigeant({ lignes = [], totaux = null, lettres = null } =
   };
   const dernier = sommeBase('economies_an', 'economies_an');
   const moyen = sommeBase('economies_an_moyen', 'economies_an_moyen');
-  const manque = nb > 0 ? (nombre(totaux?.nb_sans_economies) ?? 0) : 0;
+  // nb_sans_economies compte aussi les accords dont le prix convenu n'est pas plus bas : ils ont leur propre phrase (« pas d'économie… »), ils ne sont plus « sans montant ».
+  const pasDEconomie = negociees.filter(estPasDEconomie).length;
+  const manque = nb > 0 ? Math.max(0, (nombre(totaux?.nb_sans_economies) ?? 0) - pasDEconomie) : 0;
   return {
     vide: nb === 0, nb, nbFournisseurs, mois, nbSansEconomies: manque,
     dernier: { brut: dernier, texte: dernier !== null ? `${montantTexte(dernier)}/an` : null },

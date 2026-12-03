@@ -208,10 +208,10 @@ test('F1 bandeau rouge : sous le titre, sur toute la largeur ; titre, phrase ave
   await capturer(page, info, 'F1-bandeau-rouge-deux-boutons');
 });
 test('F1 mêmes deux boutons quel que soit le genre du prix de référence, et sur une facture acceptée ou REFUSÉE ; phrase avec une autre personne et une date de fin', async ({ page }, info) => {
-  await ouvrir(page, { depassements: [depassement({ genre: 'accepte', fixe_par: 'bruno.essai@exemple.test', date_fin: '2026-11-30' })], facture: facture({ statut: 'refusee', motif_refus: 'Autre raison' }) });
+  await ouvrir(page, { depassements: [depassement({ genre: 'accepte', fixe_par: 'compta@exemple.test', date_fin: '2026-11-30' })], facture: facture({ statut: 'refusee', motif_refus: 'Autre raison' }) });
   const b = bandeaux(page);
   await expect(b.locator('button')).toHaveText(BOUTONS_ROUGE);
-  expect(await texteDe(b.locator('[data-role="bandeau-phrase"]'))).toContain('(fixé par Bruno le 02/12, valable jusqu’au 30/11/2026)');
+  expect(await texteDe(b.locator('[data-role="bandeau-phrase"]'))).toContain('(fixé par Compta le 02/12, valable jusqu’au 30/11/2026)');
   await expect(b.locator('[data-role="pas-bloquee"]')).toHaveCount(0);
   await capturer(page, info, 'F1-facture-refusee-memes-boutons');
 });
@@ -284,10 +284,10 @@ test('F3 article déjà à négocier depuis une AUTRE facture : « Déjà à né
   await capturer(page, info, 'F3-deja-a-negocier-autre-facture');
 });
 test('F3 C3 en discussion depuis une autre facture : « En discussion depuis le 05/12 (négociation ouverte avec la facture n° FA-0987 du 01/12). », pastille bleue « contacté par … »', async ({ page }, info) => {
-  await ouvrir(page, { discussions: [discussion({ facture_origine_id: 'fa0987', facture_origine_numero: 'FA-0987', facture_origine_date: '2026-12-01', etat: 'en_discussion', contacte_le: '2026-12-05T10:00:00Z', contacte_par: 'bruno.essai@exemple.test' })] });
+  await ouvrir(page, { discussions: [discussion({ facture_origine_id: 'fa0987', facture_origine_numero: 'FA-0987', facture_origine_date: '2026-12-01', etat: 'en_discussion', contacte_le: '2026-12-05T10:00:00Z', contacte_par: 'compta@exemple.test' })] });
   await expect(bandeaux(page).locator('[data-role="bandeau-aide"]')).toHaveText('En discussion depuis le 05/12 (négociation ouverte avec la facture n° FA-0987 du 01/12).');
   const pastille = bandeaux(page).locator('[data-role="pastille-negociation"]');
-  await expect(pastille).toHaveText('En discussion · contacté par Bruno le 05/12');
+  await expect(pastille).toHaveText('En discussion · contacté par Compta le 05/12');
   await expect(bandeaux(page).locator('[data-action="a-negocier"]')).toHaveCount(0);
   // C3 : la pastille « En discussion » est BLEUE (variable --info), pas grise.
   const [r, g, b] = (await pastille.evaluate((el) => getComputedStyle(el).borderTopColor)).match(/\d+/g).map(Number);
@@ -407,7 +407,7 @@ test('F6 fenêtre « Résultat » (par « Noter le résultat ») : choix, prix c
   await expect(f.getByText('Somme remboursée sur cette facture (€ HT)')).toBeVisible();
   await expect(f.locator('[data-champ="somme-remboursee"]')).toHaveValue('');
   expect(await texteDe(f.locator('[data-role="ecart-rappel"]'))).toBe('Écart sur la facture : +50,00 €');
-  await expect(f.getByText('Date de fin (facultatif)')).toBeVisible();
+  await expect(f.getByText('Accord valable jusqu’au (facultatif)')).toBeVisible();
   await expect(f.getByText('Note (facultatif)')).toBeVisible();
   expect(await texteDe(f.locator('[data-role="resultat-entete"]'))).toBe(`Facture FA-1042 du 04/12 · Ciment CEM II 35 kg (réf. CIM35) · ${NOM_A}`);
   await capturer(page, info, 'F6-fenetre-resultat');
@@ -453,7 +453,7 @@ test('F7 avertissements sous la case, « Enregistrer » enregistre sans clic de 
   await f.locator('[data-champ="date-fin"]').fill('2020-01-01');
   await expect(f.locator('[data-avertissement="prix"]')).toHaveText('Attention, le prix que tu renseignes est plus haut que le dernier prix payé.');
   expect(await texteDe(f.locator('[data-avertissement="somme"]'))).toBe('Attention, la somme remboursée est plus grande que l’écart (50,00 €).');
-  await expect(f.locator('[data-avertissement="date"]')).toHaveText('Attention, cette date de fin est déjà passée.');
+  await expect(f.locator('[data-avertissement="date"]')).toHaveText('Attention, cette date est déjà passée.');
   await capturer(page, info, 'F7-avertissements');
   await f.getByRole('button', { name: '✓ Enregistrer le résultat' }).click(); // un seul clic
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -597,7 +597,7 @@ test('B1 cas d’erreur : la date de fin et la note ne se lisent pas → la fen�
   await ouvrir(page, { negociationsEnPanne: true, depassements: [depassement(PRIX_97)], discussions: [discussion({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97, resultat_id: 'rd1' })] });
   await bandeaux(page).locator('[data-action="changer-resultat"]').click();
   const f = page.getByRole('dialog');
-  await expect(f.locator('[data-role="lecture-impossible"]')).toHaveText(/n’ont pas pu être lues/);
+  await expect(f.locator('[data-role="lecture-impossible"]')).toHaveText(/n’ont pas pu être lus/);
   await expect(f.getByRole('button', { name: '✓ Enregistrer le résultat' })).toBeDisabled();
   await capturer(page, info, 'B1-cas-erreur-details-illisibles');
   await f.getByRole('button', { name: 'Annuler' }).click();

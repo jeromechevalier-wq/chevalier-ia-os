@@ -139,15 +139,15 @@ export const titreAlarme = (a) => `Plus cher que le prix ${a.genre === 'accepte'
 /**
  * La phrase du bandeau rouge : le prix obtenu (ou accepté), quand, avec qui, puis le prix facturé et l'écart. `lettre` : la lettre du fournisseur (ou rien : son nom) ;
  * `moi` : l'adresse de la personne connectée (« Tu avais… » si c'est elle, sinon « Un prix de … avait été … (par <nom lu dans les données>) »).
- * Une date de fin est une simple information : « (prix obtenu jusqu’au 31/03/2027) », passée ou non.
+ * Une date de fin est une simple information : « (accord valable jusqu’au 31/03/2027) », passée ou non.
  */
 export function phraseAlarme(a, { lettre = '', moi = '' } = {}) {
   const accepte = a.genre === 'accepte';
   const qui = a.fixe_par ? parQui(a.fixe_par, moi) : '';
   const quand = a.fixe_le ? ` le ${jjmm(a.fixe_le)}` : '';
   const ou = `${accepte ? 'chez' : 'avec'} ${fournisseurCourt(a, lettre)}`;
-  const fin = !accepte && a.date_fin ? `prix obtenu jusqu’au ${formater(a.date_fin, 'date')}` : '';
-  // C8 (02/12/2026) : UNE seule parenthèse (« (par X, prix obtenu jusqu’au 30/11/2026) »), jamais deux à la suite.
+  const fin = !accepte && a.date_fin ? `accord valable jusqu’au ${formater(a.date_fin, 'date')}` : '';
+  // C8 (02/12/2026) : UNE seule parenthèse (« (par X, accord valable jusqu’au 30/11/2026) »), jamais deux à la suite.
   const entre = (...morceaux) => { const m = morceaux.filter(Boolean); return m.length ? ` (${m.join(', ')})` : ''; };
   const debut = qui === 'par toi'
     ? `Tu avais ${accepte ? 'accepté' : 'négocié'} ${prix(a.prix_reference)}${quand} ${ou}${entre(fin)}.`

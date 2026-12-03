@@ -12,8 +12,6 @@ export const VUE_NEGOCIATIONS = 'v_negociations';
 export const VUE_NEGOCIATIONS_TOTAUX = 'v_negociations_totaux';
 export const VUE_NEGOCIATIONS_A_TRAITER = 'v_negociations_a_traiter';
 export const VUE_RESULTATS_DECISIONS = 'v_resultats_decisions';
-/** 051 : les contestations sans résultat (elles comptent dans le nombre jaune « Négociations »). */
-export const VUE_CONTESTATIONS_A_TRAITER = 'v_contestations_a_traiter';
 
 export const COLONNES_NEGOCIATIONS = Object.freeze(['decision_id', 'article_fournisseur_id', 'fournisseur_id', 'fournisseur', 'designation', 'reference_fournisseur', 'unite_prix',
   'decide_par', 'decide_le', 'decision_archivee_le', 'resultat_id', 'resultat', 'prix_obtenu', 'date_fin', 'note', 'saisi_par', 'saisi_le', 'etat', 'terminee_sans_resultat',
@@ -62,10 +60,10 @@ export async function lireTotauxNegociations(client) {
 }
 
 /**
- * Le nombre jaune « Négociations » du menu : les négociations à négocier (v_negociations_a_traiter, 048) PLUS les contestations sans résultat ('v_contestations_a_traiter', 051),
- * comptées par la base (aucune ligne lue). Le SEUL calcul de ce nombre (partie 2, 02/12/2026) : l'ouverture du menu (index.js des modules) et le recompte après un geste
- * (recompterNegociations de periode-base.js) passent tous les deux par ici. C'est le même nombre que « N à traiter » de l'en-tête de l'écran.
- * Vue des négociations absente : null (jamais un faux 0). Vue des contestations absente (base sans 051) : le nombre d'avant, sans erreur. Une panne remonte.
+ * Le nombre jaune « Négociations » du menu : les négociations « À négocier » et « En discussion » (v_negociations_a_traiter, 048 : son « à négocier » regroupe les deux),
+ * comptées par la base (aucune ligne lue). Le SEUL calcul de ce nombre : l'ouverture du menu (index.js des modules) et le recompte après un geste (recompterNegociations de
+ * periode-base.js) passent tous les deux par ici. C'est le même nombre que « N à traiter » de l'en-tête de l'écran. PR 3a (03/12/2026) : les contestations ne sont plus comptées
+ * (l'écran ne les lit plus : sinon le nombre jaune et « N à traiter » pourraient différer). Vue absente : null (jamais un faux 0). Une panne remonte.
  */
 export async function compterNegociations(client) {
   const c = client ?? (await clientParDefaut());
@@ -76,15 +74,7 @@ export async function compterNegociations(client) {
     if (vueAbsente(e)) return null;
     throw e;
   }
-  if (!Number.isInteger(n) || n < 0) return null;
-  let contestations = 0;
-  try {
-    const k = await c.compter(VUE_CONTESTATIONS_A_TRAITER, 'contestation_id');
-    contestations = Number.isInteger(k) && k >= 0 ? k : 0;
-  } catch (e) {
-    if (!vueAbsente(e)) throw e;
-  }
-  return n + contestations;
+  return Number.isInteger(n) && n >= 0 ? n : null;
 }
 
 /** L'historique des résultats d'une ou plusieurs décisions (v_resultats_decisions), du plus ancien au plus récent. Vue absente : liste vide. */

@@ -74,7 +74,7 @@ async function poserBase(page, modes = {}) {
     };
     window.__accesBase = {
       jeton: 'jeton-fictif',
-      claims: { role: 'authenticated', espace_base: 'espace-essai', email: 'alice.martin@exemple.test' },
+      claims: { role: 'authenticated', espace_base: 'espace-essai', email: 'gestion@exemple.fr' },
       fetchImpl: async (url, init = {}) => {
         const u = new URL(url);
         window.__requetes.push({ chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method });
@@ -170,13 +170,13 @@ test('B7-2 les deux ⓘ de la case écrivent la lettre du fournisseur devant cha
   await expect(moyen.locator('[data-role="total-bulle"]')).toContainText(/Total : 920\s*€\./);
 });
 
-test('B7-3 B4-case cas vide : « – ⓘ » (la bulle dit pourquoi et quoi faire) et « Aucun prix négocié pour l’instant. », jamais un 0 inventé', async ({ page }, info) => {
+test('B7-3 B4-case cas vide : « – ⓘ » (la bulle dit pourquoi et quoi faire) et « Aucun prix convenu pour l’instant. », jamais un 0 inventé', async ({ page }, info) => {
   await poserBase(page, { vide: true });
   await ouvrirDirigeant(page);
   await expect(caseEco(page).locator('[data-role="economies-vide-chiffre"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
-  await expect(caseEco(page).locator('[data-role="economies-vide-chiffre"] [role="tooltip"]')).toHaveText('Aucun prix négocié pour l’instant : note un résultat dans l’écran « Négociations » pour voir ici ce qu’il fait gagner.');
+  await expect(caseEco(page).locator('[data-role="economies-vide-chiffre"] [role="tooltip"]')).toHaveText('Aucun prix convenu pour l’instant : note un résultat dans l’écran « Négociations » pour voir ici ce qu’il fait gagner.');
   expect(await caseEco(page).innerText()).not.toContain('—');
-  await expect(caseEco(page).locator('[data-role="economies-vide"]')).toHaveText('Aucun prix négocié pour l’instant.');
+  await expect(caseEco(page).locator('[data-role="economies-vide"]')).toHaveText('Aucun prix convenu pour l’instant.');
   await expect(caseEco(page)).not.toContainText('€');
   await capturer(page, info, 'B7-3-case-vide');
 });
