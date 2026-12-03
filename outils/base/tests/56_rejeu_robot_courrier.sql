@@ -5,7 +5,8 @@
 --           les droits du rôle robot_courrier n'ont pas bougé. (Les droits de porte, robot_reflets et indicateurs sur les TABLES de Courrier ne se testent
 --           qu'à partir de la PR 2, qui crée ces tables : critère 2.17. Ici, on vérifie qu'aucune table courrier_… n'existe encore.)
 --   1.8 bis 010 rejouée AVEC et SANS la variable email_jerome ne réécrit aucune ligne « robot:courrier » (ni « qui », ni « par où »). Le rejeu complet se fait
---           SANS email_jerome (procédure de 054 et REGLES.md) : avec elle, 010, jouée entre 009 (ancienne liste) et 054, réécrirait ces lignes en « n8n ».
+--           SANS email_jerome (procédure de 054 et REGLES.md) : avec elle, 010, jouée entre 009 (ancienne liste) et 054, réécrirait ces lignes en « n8n » ;
+--           054 le REFUSE alors (garde-fou), et la transaction annule tout : aucune ligne changée.
 -- La liste des migrations rejouées ci-dessous est à compléter à chaque nouvelle migration (vérifié par tests/base-espace-partout.test.js, E-7 bis).
 \ir aides.inc
 
@@ -163,6 +164,93 @@ set role robot_courrier;
 insert into public.journal_modifications (table_nom, action, qui) values ('chantiers', 'insert', 'robot:courrier');
 reset role;
 select set_config('app.par_ou', '', false);
+
+-- ------------------------------------------------------------------ 1.8 bis : rejeu complet AVEC l'e-mail = REFUSÉ par 054, tout est annulé
+-- Comme la procédure réelle : une seule transaction. ON_ERROR_ROLLBACK : chaque commande a son point de reprise, pour que le refus de 054 reste
+-- le DERNIER message d'erreur (aucune autre commande n'échoue) ; puis rollback de toute la transaction.
+-- Photo des lignes juste avant (une ligne de journal a été ajoutée après le rejeu précédent).
+select pg_temp.entrer('espace-a', 'migration');
+create temp table lignes_avant_refus_56 as select pg_temp.lignes_robot() as l;
+select pg_temp.entrer(null, '');
+\set email_jerome 'jerome@exemple.test'
+\set ON_ERROR_STOP 0
+\set ON_ERROR_ROLLBACK on
+begin;
+\ir ../migrations/010_nettoyage_au_format.sql
+\ir ../migrations/010_nettoyage_au_format.sql
+\ir ../migrations/001_socle.sql
+\ir ../migrations/002_referentiels.sql
+\ir ../migrations/003_reflets.sql
+\ir ../migrations/004_factures.sql
+\ir ../migrations/005_fonctions_metier.sql
+\ir ../migrations/006_vues.sql
+\ir ../migrations/007_droits_et_registre.sql
+\ir ../migrations/008_porte.sql
+\ir ../migrations/009_listes_fermees.sql
+\ir ../migrations/010_nettoyage_au_format.sql
+\ir ../migrations/011_derniere_information.sql
+\ir ../migrations/012_cadenas_et_tracage.sql
+\ir ../migrations/013_mode_d_emploi.sql
+\ir ../migrations/014_catalogue_vente.sql
+\ir ../migrations/015_ouvrages_composants.sql
+\ir ../migrations/016_articles_vente_references.sql
+\ir ../migrations/017_devis.sql
+\ir ../migrations/018_noms_generiques_catalogue.sql
+\ir ../migrations/019_ibans_faux.sql
+\ir ../migrations/020_cles_metier.sql
+\ir ../migrations/021_fournisseurs_modifiables.sql
+\ir ../migrations/022_decider_facture.sql
+\ir ../migrations/023_voie_n8n.sql
+\ir ../migrations/024_iban_malgre_alerte.sql
+\ir ../migrations/025_code_chantier_fige.sql
+\ir ../migrations/026_changer_chantier_facture.sql
+\ir ../migrations/027_fournisseur_essai.sql
+\ir ../migrations/028_iban_saisi_et_fournisseur_cree.sql
+\ir ../migrations/029_defaire_groupe.sql
+\ir ../migrations/030_refus_sans_trace.sql
+\ir ../migrations/031_valider_rapprochement.sql
+\ir ../migrations/032_verrou_iban.sql
+\ir ../migrations/033_iban_saisi_antifraude.sql
+\ir ../migrations/034_ancien_chantier_attendu.sql
+\ir ../migrations/035_poids_et_sans_equivalent.sql
+\ir ../migrations/036_facture_test.sql
+\ir ../migrations/037_iban_facture_refusee.sql
+\ir ../migrations/038_suggestion_verrou_reference.sql
+\ir ../migrations/039_vues_prix_rapides.sql
+\ir ../migrations/040_refus_memorise.sql
+\ir ../migrations/041_iban_faux_ailleurs_facture.sql
+\ir ../migrations/042_balai_suggestions_seules.sql
+\ir ../migrations/043_hausses_traitees.sql
+\ir ../migrations/044_periode_achats.sql
+\ir ../migrations/045_prix_lignes_rapprochements_rapides.sql
+\ir ../migrations/046_surcout_mois_couverts.sql
+\ir ../migrations/047_calcul_surcout.sql
+\ir ../migrations/048_resultats_negociation.sql
+\ir ../migrations/049_surcout_fournisseurs.sql
+\ir ../migrations/050_espace_id_partout.sql
+\ir ../migrations/051_prix_reference.sql
+\ir ../migrations/052_a_negocier.sql
+\ir ../migrations/053_note_suivi.sql
+\ir ../migrations/054_voie_robot_courrier.sql
+rollback;
+\set ON_ERROR_ROLLBACK off
+\set ON_ERROR_STOP 1
+\unset email_jerome
+select (:'LAST_ERROR_MESSAGE' like '054 : rejeu avec la variable email_jerome refusé%') as rejeu_email_refuse \gset
+\if :rejeu_email_refuse
+\else
+do $$ begin raise exception '1.8 bis : 054 aurait dû refuser le rejeu complet avec email_jerome'; end $$;
+\endif
+select pg_temp.entrer('espace-a', 'migration');
+do $$
+begin
+  perform pg_temp.egal(coalesce(current_setting('nettoyage.email_jerome', true), ''), '', '1.8 bis : la variable de 010 est annulée avec la transaction');
+  perform pg_temp.egal(pg_temp.lignes_robot(), (select l from lignes_avant_refus_56), '1.8 bis : rejeu avec email_jerome refusé : aucune ligne robot:courrier changée');
+  perform pg_temp.egal((select count(*)::int from public.journal_modifications where action = 'mise_au_format'), 0, '1.8 bis : aucune mise au format gardée');
+  if pg_temp.listes_non_validees() is not null then
+    raise exception '1.8 bis : après le refus, contraintes non validées : %', pg_temp.listes_non_validees();
+  end if;
+end $$;
 
 -- L'empreinte après le rejeu = celle de la base neuve (contraintes validées comprises).
 select pg_temp.entrer(null, '');

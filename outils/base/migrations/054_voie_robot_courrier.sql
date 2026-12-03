@@ -42,6 +42,17 @@ do $$ begin
   end if;
 end $$;
 
+-- Garde-fou (relecture Fable de la PR 1) : rejeu complet joué AVEC la variable email_jerome refusé dès que le rôle robot_courrier existe (donc 054 déjà
+-- installée : il peut y avoir des lignes « robot:courrier »). 010 laisse la variable de séance nettoyage.email_jerome posée ; jouée entre 009 (ancienne liste)
+-- et 054, elle aurait réécrit ces lignes en « n8n ». Le rejeu se joue en UNE transaction (REGLES.md) : ce refus annule tout. Première installation (rôle absent)
+-- ou rejeu sans l'e-mail : rien n'est bloqué.
+do $$ begin
+  if coalesce(current_setting('nettoyage.email_jerome', true), '') <> '' and exists (select 1 from pg_roles where rolname = 'robot_courrier') then
+    raise exception '054 : rejeu avec la variable email_jerome refusé (010 aurait réécrit les lignes robot:courrier) : rejouer SANS email_jerome'
+      using errcode = 'P0001', detail = 'rejeu_avec_email_interdit';
+  end if;
+end $$;
+
 -- ------------------------------------------------------------------ 1 et 2. Les deux listes, élargies (même nom, mêmes arguments, toujours immuables)
 -- « qui » : les acteurs qui ne sont pas des personnes. Texte de 009, plus « robot:courrier ».
 create or replace function public.acteurs_sans_personne() returns text[]
