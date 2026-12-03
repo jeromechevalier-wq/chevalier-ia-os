@@ -74,6 +74,7 @@
   --h-menu-ligne: 36px; /* entrée du menu de gauche */
   --h-menu-ligne-serre: 32px; /* entrée du menu replié sur un écran bas (ordinateur) */
   --h-menu-compte: 42px;
+  --h-barre-postes: 38px; /* barre des onglets de travail (coque, P5) : tout en haut de la zone, une seule ligne */
 
   --rayon-petit: 6px;  /* petits éléments, pastilles carrées */
   --rayon: 8px;        /* boutons, champs, entrées de menu */

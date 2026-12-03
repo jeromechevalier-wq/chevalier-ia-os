@@ -679,6 +679,33 @@ html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - v
 /* Hors Accueil, Personnes, Organisations, Affaires et Projets : ni recherche ni « + » en haut (classe posée par activer() dans shell.js ; après les règles ci-dessus pour l'emporter). */
 .coquille.sans-outils .barre-outils, .coquille.sans-outils .bouton-plus-mobile, .coquille.sans-outils .bouton-recherche-mobile { display: none; }
 
+/* ---------------------------------------------------------------- barre des onglets de travail (P5, spec vues-listes-onglets, dessins 6 à 8) */
+/* Tout en haut de la zone, au-dessus du bandeau et du titre ; une seule ligne (jamais collante : six barres collantes à `top: 0` existent déjà) ; ordinateur seulement.
+   L'onglet actif : trait jaune au-dessus, fond plus clair ET texte plus marqué (la couleur n'est jamais seule). Couleurs : variables du thème, lisibles en clair et en sombre. */
+.barre-postes-cadre {
+  display: flex; align-items: stretch; box-sizing: border-box; height: var(--h-barre-postes); flex: none; padding: 0 var(--esp-6); overflow: hidden;
+  background: var(--panneau2); border-bottom: 1px solid var(--bordure);
+}
+.barre-postes { display: flex; flex-wrap: nowrap; flex: 0 1 auto; min-width: 0; align-items: stretch; }
+.poste-cadre { display: flex; align-items: stretch; flex: none; box-sizing: border-box; border-top: 2px solid transparent; color: var(--texte2); font-size: var(--fs-menu); font-weight: var(--poids-normal); }
+.poste-cadre[hidden] { display: none; }
+.poste-cadre.actif { border-top-color: var(--accent-trait); background: var(--fond); color: var(--texte); font-weight: var(--poids-moyen); }
+.poste { display: flex; align-items: center; padding: 0 var(--esp-3) 0 var(--esp-6); color: inherit; text-decoration: none; white-space: nowrap; }
+.poste:hover { color: var(--texte); }
+.poste:focus-visible, .poste-fermer:focus-visible, .barre-postes-autres:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.poste-fermer {
+  display: inline-grid; place-items: center; width: var(--h-ctrl-petit); min-height: var(--h-ctrl-petit); padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; border-radius: var(--rayon-petit);
+}
+.poste-fermer:hover { background: var(--survol); color: var(--texte); }
+.barre-postes-autres {
+  flex: none; align-self: center; margin-left: var(--esp-3); min-height: var(--h-ctrl-petit); padding: 0 var(--esp-5); border: 1px solid var(--bordure-champ); border-radius: var(--rayon);
+  background: transparent; color: var(--texte); font: inherit; font-size: var(--fs-menu); cursor: pointer; white-space: nowrap;
+}
+.barre-postes-autres[hidden] { display: none; }
+.barre-postes-autres:hover { background: var(--survol); }
+/* Application de module (mode-appli) : écran en pleine hauteur, la barre est cachée (le magasin continue de suivre les adresses). */
+.coquille.mode-appli .barre-postes-cadre { display: none; }
+
 /* ---------------------------------------------------------------- champ intelligent */
 
 .champ-intelligent { position: relative; display: block; min-width: 0; flex: 1 1 auto; }
@@ -869,7 +896,7 @@ body.page-espace { background: #241b2e; color: #fff; }
 /* Accueil « village » d'une maison (26/11/2026, js/os/village-ecran.js) : un terrain de 4 parcelles qui tient dans l'écran (ordinateur 1440 x 900 : sans défilement), coins rognés. */
 .page-village { display: flex; flex-direction: column; flex: 1; background: #DCE7BC; }
 .village-cadre { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.village-scene { display: block; width: 100%; height: 100vh; height: 100dvh; min-height: 320px; background: #DCE7BC; }
+.village-scene { display: block; width: 100%; height: calc(100vh - var(--h-barre-postes)); height: calc(100dvh - var(--h-barre-postes)); min-height: 320px; background: #DCE7BC; }
 .village-batiment, .village-lien-etiquette { cursor: pointer; outline: none; }
 .village-batiment .village-lever { transition: transform .28s cubic-bezier(.3, 1.4, .5, 1); transform-box: fill-box; transform-origin: 50% 100%; }
 .village-batiment .village-halo { opacity: 0; transition: opacity .25s; }
