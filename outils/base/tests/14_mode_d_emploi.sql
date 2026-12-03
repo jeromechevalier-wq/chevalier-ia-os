@@ -268,6 +268,11 @@ begin
   insert into public.reglages_lecture_factures (lecture_factures_moteur) values ('n8n');
   perform set_config('app.reglage_lecture_par_fonction', '', true);
 end $$;
+-- Les préférences par personne (059) : une préférence de vue (donnée inventée), écrite ici par le propriétaire ; seule la colonne archive_le est ouverte à la porte.
+do $$ begin
+  insert into public.preferences_personnes (utilisateur, genre, type_liste, cle, contenu)
+    values ('alice-marqa@exemple.test', 'vue', 'factures', 'Essai du mode d''emploi', '{"filtre": {}}'::jsonb);
+end $$;
 set role porte;
 grant select on a_valider to public;
 

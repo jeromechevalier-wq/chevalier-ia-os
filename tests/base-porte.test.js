@@ -7,11 +7,13 @@ import { readFileSync } from 'node:fs';
 import {
   creerGestionnaireBasePorte, validerConfiguration, creerLecteurConfiguration, creerLecteurCleN8n, ConfigurationAbsente, jetonLien, jetonLienValide,
   egalTempsConstant, ligneDeJournalPorte, RPC_NAVIGATEUR, NOM_SECRET_PORTE, NOM_SECRET_N8N, LECTURES_NAVIGATEUR, DELAI_TRANSACTION_INACTIVE_MS, PAR_OU, creerAccesBase,
-  MARQUE_N8N_FERMEE, RPC_PERMISES_N8N, TABLES_ECRITES_PAR_N8N, COLONNES_FACTURE_FERMEES_N8N, RPC_INTERDITES_N8N, LECTURES_ASSISTANT,
+  MARQUE_N8N_FERMEE, RPC_PERMISES_N8N, TABLES_ECRITES_PAR_N8N, COLONNES_FACTURE_FERMEES_N8N, RPC_INTERDITES_N8N, LECTURES_ASSISTANT, RPC_ASSISTANT,
   ROLES, UTILISATEUR_ROBOT_COURRIER, DOSSIERS, DOSSIERS_SANS_DEPOT_HTTP, TYPES_FICHIER, TYPES_PAR_DOSSIER, typeRangeable, rangerFichierCourrier,
 } from '../functions/src/base/porte-base.js';
 import { creerOuvreurCloudSql, ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
+import { ACTIONS_ACHATSBASE } from '../functions/src/base/achats-base.js';
+import { ACTIONS_COURRIER } from '../functions/src/base/courrier-actions.js';
 
 const ESPACE = 'espace-essai';
 const ORIGINE = 'https://site-essai.web.app';
@@ -31,6 +33,10 @@ const FONCTIONS = [
   { nom: 'lister_favoris_os', ensemble: true, composite: false, vide: false, noms: [], modes: [], types: [] },
   { nom: 'demander_ticket_n8n', ensemble: false, composite: false, vide: false, noms: ['p_usage'], modes: [], types: ['text'] },
   { nom: 'basculer_favori_os', ensemble: false, composite: false, vide: true, noms: ['p_cle'], modes: [], types: ['text'] },
+  // 059 (préférences par personne) : les trois fonctions que l'écran appelle, comme les favoris.
+  { nom: 'lister_preferences_personnes', ensemble: true, composite: true, vide: false, noms: ['p_type_liste', 'genre', 'type_liste', 'cle', 'contenu'], modes: ['i', 't', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'jsonb'] },
+  { nom: 'enregistrer_preference_personne', ensemble: false, composite: false, vide: false, noms: ['p_genre', 'p_type_liste', 'p_cle', 'p_contenu'], modes: [], types: ['text', 'text', 'text', 'jsonb'] },
+  { nom: 'retirer_preference_personne', ensemble: false, composite: false, vide: false, noms: ['p_genre', 'p_type_liste', 'p_cle'], modes: [], types: ['text', 'text', 'text'] },
   { nom: 'rouvrir_facture', ensemble: false, composite: false, vide: false, noms: ['p_id'], modes: [], types: ['uuid'] },
   { nom: 'poser_socle', ensemble: false, composite: false, vide: true, noms: [], modes: [], types: [] },
 ];
@@ -373,8 +379,8 @@ describe('3 ce que chaque voie peut faire', () => {
     }
     assert.ok(!LECTURES_ASSISTANT.includes('v_hausses_surcout_lignes'), '049 ne change pas la décision Q4 de C12');
   });
-  test('3.2 navigateur : seulement les 3 fonctions de la liste ; toute autre → 403', async () => {
-    assert.deepEqual([...RPC_NAVIGATEUR].sort(), ['basculer_favori_os', 'demander_ticket_n8n', 'lister_favoris_os']);
+  test('3.2 navigateur : seulement les fonctions de la liste (les 3 d\'origine et les 3 des préférences, 059) ; toute autre → 403', async () => {
+    assert.deepEqual([...RPC_NAVIGATEUR].sort(), ['basculer_favori_os', 'demander_ticket_n8n', 'enregistrer_preference_personne', 'lister_favoris_os', 'lister_preferences_personnes', 'retirer_preference_personne']);
     const p = porte();
     const r = await appeler(p, 'POST', '/rest/v1/rpc/rouvrir_facture', { entetes: NAV, corps: { p_id: 'u1' } });
     assert.equal(r.statut, 403);
@@ -833,5 +839,90 @@ describe('Courrier PR 1 : voie du robot, dossier courrier, téléchargement', ()
     assert.match(r.json().signedURL, /^\/storage\/v1\/object\/sign\/courrier\/1\/f\/3\?token=/);
     assert.equal((await appeler(porte(), 'POST', '/storage/v1/object/sign/courrier/1/f/3', { entetes: N8N, corps: {} })).statut, 403);
     assert.deepEqual([...DOSSIERS_SANS_DEPOT_HTTP], ['courrier']);
+  });
+});
+
+// 059 (vues et onglets, P8, 03/12/2026) : les préférences d'une personne pour ses listes passent par TROIS fonctions de la base, appelées par l'écran seulement (comme les favoris).
+describe('P8 préférences par personne : la porte', () => {
+  const TROIS = ['lister_preferences_personnes', 'enregistrer_preference_personne', 'retirer_preference_personne'];
+  const CORPS = {
+    lister_preferences_personnes: { p_type_liste: 'factures' },
+    enregistrer_preference_personne: { p_genre: 'vue', p_type_liste: 'factures', p_cle: 'Mes impayés', p_contenu: { filtre: { statut: 'a_valider' } } },
+    retirer_preference_personne: { p_genre: 'vue', p_type_liste: 'factures', p_cle: 'Mes impayés' },
+  };
+  test('P8.12 un appel n8n est refusé AVANT d\'ouvrir la base (403 fonction_refusee)', async () => {
+    for (const f of TROIS) {
+      const p = porte();
+      const r = await appeler(p, 'POST', `/rest/v1/rpc/${f}`, { entetes: N8N, corps: CORPS[f] });
+      assert.equal(r.statut, 403, f);
+      assert.equal(r.json().code, 'fonction_refusee', f);
+      assert.equal(p.base.journal.length, 0, `${f} : la connexion n'est jamais ouverte`);
+    }
+  });
+  test('P8.12 un appel du navigateur est accepté ; la personne passée à la base est celle du jeton vérifié, jamais celle du corps', async () => {
+    for (const f of TROIS) {
+      const base = fausseBase((sql) => (/lister_preferences_personnes/.test(sql) ? { rows: [{ genre: 'vue', type_liste: 'factures', cle: 'x', contenu: {} }] } : { rows: [{ valeur: true }] }));
+      const p = porte({ base });
+      const r = await appeler(p, 'POST', `/rest/v1/rpc/${f}`, { entetes: NAV, corps: CORPS[f] });
+      assert.equal(r.statut, 200, `${f} : ${r.corps}`);
+      const pose = base.journal.find((j) => j.sql.startsWith("select set_config('app.espace_id'"));
+      assert.equal(pose.valeurs[0], ESPACE);
+      assert.equal(pose.valeurs[1], 'lea@exemple.fr', `${f} : la personne est l'e-mail du jeton vérifié`);
+      assert.equal(pose.valeurs[4], 'ecran', `${f} : la voie est l'écran`);
+      assert.ok(base.journal.some((j) => j.sql.includes(f)), `${f} : la fonction est bien appelée`);
+    }
+  });
+  test('P8.12 la personne ne se passe PAS en paramètre : un paramètre « utilisateur » ou « personne » est refusé, la base n\'est pas appelée', async () => {
+    for (const f of TROIS) {
+      for (const extra of [{ p_utilisateur: 'intrus@exemple.fr' }, { p_personne: 'intrus@exemple.fr' }, { utilisateur: 'intrus@exemple.fr' }]) {
+        const base = fausseBase();
+        const r = await appeler(porte({ base }), 'POST', `/rest/v1/rpc/${f}`, { entetes: NAV, corps: { ...CORPS[f], ...extra } });
+        assert.equal(r.statut, 400, `${f} ${Object.keys(extra)[0]}`);
+        assert.ok(!base.journal.some((j) => j.sql.includes(f)), `${f} : jamais appelée avec un paramètre inconnu`);
+      }
+    }
+  });
+  test('P8.12 le contenu part en JSON (texte), le texte avec du code reste du texte (jamais collé dans le SQL), un null JSON arrive en NULL SQL (la base le refuse)', async () => {
+    const base = fausseBase(() => ({ rows: [{ valeur: true }] }));
+    const code = '<script>alert(1)</script>';
+    await appeler(porte({ base }), 'POST', '/rest/v1/rpc/enregistrer_preference_personne', { entetes: NAV, corps: { ...CORPS.enregistrer_preference_personne, p_cle: code, p_contenu: { nom: code } } });
+    const e = base.journal.find((j) => j.sql.includes('enregistrer_preference_personne'));
+    assert.ok(e.valeurs.includes(code), 'la clé part en paramètre');
+    assert.ok(!e.sql.includes(code), 'aucun texte de l\'écran dans la requête SQL');
+    assert.ok(e.valeurs.includes(JSON.stringify({ nom: code })));
+    const base2 = fausseBase(() => ({ rows: [{ valeur: true }] }));
+    await appeler(porte({ base: base2 }), 'POST', '/rest/v1/rpc/enregistrer_preference_personne', { entetes: NAV, corps: { ...CORPS.enregistrer_preference_personne, p_contenu: null, p_type_liste: null } });
+    const e2 = base2.journal.find((j) => j.sql.includes('enregistrer_preference_personne'));
+    assert.equal(e2.valeurs.filter((v) => v === null).length, 2, 'les deux null JSON arrivent en NULL SQL');
+  });
+  test('P8.13 aucune table de préférences lisible (écran, assistant), aucune action /action, aucune fonction pour l\'assistant', async () => {
+    for (const liste of [LECTURES_NAVIGATEUR, LECTURES_ASSISTANT]) assert.ok(!liste.some((n) => /preference/.test(n)), 'aucune table ni vue de préférences dans les lectures');
+    assert.ok(!RPC_ASSISTANT.some((n) => /preference/.test(n)));
+    for (const n of TROIS) {
+      const p = porte();
+      assert.equal((await appeler(p, 'GET', '/rest/v1/preferences_personnes?select=*', { entetes: NAV })).statut, 403, 'la table n\'est pas lisible par l\'écran');
+      assert.equal((await appeler(p, 'POST', '/rest/v1/preferences_personnes', { entetes: NAV, corps: { cle: 'x' } })).statut, 403, 'ni écrite');
+      assert.equal((await appeler(p, 'POST', `/action/${n}`, { entetes: NAV, corps: CORPS[n] })).statut, 404, `${n} : aucune action /action`);
+      assert.equal(p.base.journal.length, 0, 'la base n\'est jamais ouverte');
+    }
+    for (const nom of [...ACTIONS_ACHATSBASE, ...ACTIONS_COURRIER]) assert.ok(!/preference/.test(nom), `${nom} : aucune action des services ne touche aux préférences`);
+  });
+  test('P8.7 base indisponible pendant un appel de préférence → 503 sans détail (jamais une liste vide)', async () => {
+    for (const f of TROIS) {
+      const p = porte({ base: { ouvrir: async () => { throw new ErreurConnexionBase('08006'); } } });
+      const r = await appeler(p, 'POST', `/rest/v1/rpc/${f}`, { entetes: NAV, corps: CORPS[f] });
+      assert.equal(r.statut, 503, f);
+      assert.equal(r.json().code, 'base_injoignable', f);
+    }
+  });
+  test('P8.14 une lecture qui échoue rend une erreur propre, jamais une liste vide : la porte n\'avale pas l\'erreur (l\'ÉCRAN, en P2, la traitera comme « pas de préférence », spec 7.1)', async () => {
+    const base = fausseBase((sql) => { if (/lister_preferences_personnes/.test(sql)) throw Object.assign(new Error('Accès refusé.'), { code: 'P0001', detail: 'acces_base_refuse' }); return { rows: [] }; });
+    const r = await appeler(porte({ base }), 'POST', '/rest/v1/rpc/lister_preferences_personnes', { entetes: NAV, corps: CORPS.lister_preferences_personnes });
+    assert.equal(r.statut, 400);
+    assert.equal(r.json().details, 'acces_base_refuse');
+    assert.notDeepEqual(r.json(), []);
+    const base2 = fausseBase((sql) => { if (/lister_preferences_personnes/.test(sql)) throw new Error('panne inattendue'); return { rows: [] }; });
+    const r2 = await appeler(porte({ base: base2 }), 'POST', '/rest/v1/rpc/lister_preferences_personnes', { entetes: NAV, corps: CORPS.lister_preferences_personnes });
+    assert.equal(r2.statut, 500);
   });
 });
