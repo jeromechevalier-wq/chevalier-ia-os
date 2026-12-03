@@ -973,8 +973,8 @@ test('E13 l\'accord valable jusqu\'au une date passée n\'est qu\'une informatio
 // Retouches du 03/12/2026 (après l'essai réel du propriétaire) : R1 « Voir dans les négociations », R2 colonne « État », R3 fenêtre de contact sans facture, R4 en-têtes, R6 avertissements.
 // =====================================================================================================================================================================================
 const NEG_R6 = (x = {}) => ligneNeg({ decision_id: 'dn-barre', article_fournisseur_id: 'art-barre', designation: 'Barre d’acier', unite_prix: 'barre', prix_avant: 5.05, date_avant: '2026-11-20', prix_moyen_avant: 4.9, mois_couverts_avant: 12, ...x });
-/** Comme la vraie base : le prix de la DÉCISION est le prix en hausse (7,05) qui a ouvert la ligne ; le dernier prix payé avant (prix_avant de v_negociations) est 5,05. Les fixtures d'avant posaient prix_decision = prix_avant : l'écart n'existait pas. */
-const discussionsR6 = (negs, extra = {}) => negs.map((n) => ({ ...discussionDe(n), prix_decision: 7.05, ...(extra[n.decision_id] ?? {}) }));
+/** Comme la vraie base (052, v_negociations) : `prix_avant` vaut TOUJOURS `prix_decision` (le dernier prix payé qui a ouvert la ligne : ici 5,05). Le cas du propriétaire : on tape 7,05, plus haut. */
+const discussionsR6 = (negs, extra = {}) => negs.map((n) => ({ ...discussionDe(n), ...(extra[n.decision_id] ?? {}) }));
 const AVERT_PRIX = 'Attention, le prix que tu renseignes est plus haut que le dernier prix payé.';
 
 test('R6 depuis la TABLE : un prix convenu plus haut que le dernier prix payé (7,05 contre 5,05) affiche l’avertissement sous la case, et « Enregistrer » enregistre quand même', async ({ page }, info) => {
@@ -1029,8 +1029,8 @@ test('R6 depuis la TABLE : la somme remboursée plus grande que l’écart avert
 });
 
 test('R6 depuis la CARTE de Prix et hausses : le même avertissement (prix plus haut que le dernier prix payé), et « Enregistrer » enregistre quand même', async ({ page }, info) => {
-  const negs = [negTreillis()]; // dernier prix payé 70 ; la décision, elle, porte le prix en hausse (90)
-  await poserBase(page, { negociations: negs, discussions: negs.map((n) => ({ ...discussionDe(n), prix_decision: 90 })) });
+  const negs = [negTreillis()]; // dernier prix payé 70 = prix_decision = prix_avant (comme la vraie base)
+  await poserBase(page, { negociations: negs, discussions: negs.map((n) => discussionDe(n)) });
   await ouvrirCarte(page, 'art:art-treillis');
   const zone = zoneHausse(page, 'art-treillis');
   await zone.locator('[data-action="noter-resultat"]').click();
