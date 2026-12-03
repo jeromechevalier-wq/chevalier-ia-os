@@ -41,6 +41,7 @@ import { celluleSurcout } from '../achatscommun/surcout-fournisseurs-vue.js';
 import { valeurSurcout, SOUS_TITRE_COLONNE, TEXTE_INFO_COLONNE } from '../achatscommun/surcout-fournisseurs-detail.js';
 import { periodeAchats } from '../achatscommun/periode.js';
 import { estEssai, etiquetteTest } from '../achatscommun/essai.js';
+import { dessinerCadreRepliable } from '../achatscommun/cadre-repliable.js';
 import { DUREE_MESSAGE } from '../achatscommun/dates.js';
 import { exporterLignes } from './export.js';
 import { TEXTE_RIEN_A_EXPORTER } from './csv.js';
@@ -355,21 +356,15 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     const suspects = ibansSuspects(toutes);
     cadre.hidden = suspects.length === 0;
     if (!suspects.length) { vider(cadre); return; }
-    const focusResume = cadre.contains(document.activeElement) && document.activeElement?.dataset?.action === 'deplier-suspects';
-    const resume = h('button', {
-      type: 'button', class: 'cadre-suspects-resume', 'aria-expanded': cadreDeplie ? 'true' : 'false', 'aria-controls': 'liste-iban-suspects', dataset: { action: 'deplier-suspects' },
-      onclick: () => { cadreDeplie = !cadreDeplie; dessinerCadre(); },
-    }, icone('triangle-alert', { taille: 16 }), h('span', { class: 'cadre-suspects-texte-resume' }, texteResumeSuspects(suspects.length, cadreDeplie)),
-    h('span', { class: 'cadre-suspects-chevron', 'aria-hidden': 'true' }, icone(cadreDeplie ? 'chevron-up' : 'chevron-down', { taille: 16 })));
-    cadre.dataset.deplie = cadreDeplie ? 'oui' : 'non';
-    remplir(cadre, h('h2', { class: 'cadre-suspects-titre' }, resume),
-      h('ul', { class: 'cadre-suspects-liste', id: 'liste-iban-suspects', hidden: !cadreDeplie }, suspects.map(({ fournisseur: f, ligne: l }) => h('li', { dataset: { cle: f.cle, iban: l.iban } },
+    dessinerCadreRepliable(cadre, {
+      texteResume: texteResumeSuspects(suspects.length, cadreDeplie), deplie: cadreDeplie, surBascule: () => { cadreDeplie = !cadreDeplie; dessinerCadre(); }, idListe: 'liste-iban-suspects',
+      lignes: suspects.map(({ fournisseur: f, ligne: l }) => h('li', { dataset: { cle: f.cle, iban: l.iban } },
         h('div', { class: 'cadre-suspects-texte' },
           h('p', {}, h('strong', {}, f.nom ?? 'Fournisseur sans nom'), estEssai(essais, { siren: f.siren }) ? [' ', etiquetteTest()] : null, f.siren ? ` · SIREN ${f.siren}` : ''),
           h('p', { class: 'iban-complet' }, ibanLisible(l.iban)),
           h('p', { class: 'cadre-suspects-raison', dataset: { role: 'raison' } }, l.raison ?? '')),
-        boutonVerifier(f, l)))));
-    if (focusResume) resume.focus(); // le clavier reste sur le bouton qu'on vient d'utiliser
+        boutonVerifier(f, l))),
+    });
   }
 
   /** Redessine ce qui dépend des critères : cadre, compteur, bouton d'export, pastilles et tableau (la barre de recherche, elle, n'est pas recréée : on garde le curseur). */

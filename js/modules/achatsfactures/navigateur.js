@@ -1,0 +1,34 @@
+// Navigateur « ‹ N sur M › » de l'écran d'une facture (Courrier V1, PR 8, critères 8.9 et 8.17 ; 03/12/2026) : il parcourt les factures « à valider » (non archivées),
+// DANS L'ORDRE DE LA LISTE des factures (le tri mémorisé de la liste, le même que celui de l'écran Factures), en réutilisant la logique de la « pile » (la liste des factures à valider)
+// SANS rebrancher la pile (PILE_FACTURES_ACTIVE reste faux). Une facture qui n'est pas « à valider » (déjà décidée, archivée) n'a pas de navigateur. Rien n'est écrit ici.
+import { naviguer } from '../../os/router.js';
+import { lirePreference } from '../../os/ui.js';
+import { trier, lireTri, TRI_DEFAUT } from './logique.js';
+
+export const CLE_TRI_FACTURES = 'tri.achatsfactures';
+
+/** Identifiants des factures à valider non archivées, dans l'ordre de la liste. Le tri « Contrôles » demande les pastilles de la liste (non lues ici) : on retombe sur l'ordre par défaut. */
+export function idsAValider(liste, texteTri = '') {
+  const tri = lireTri(texteTri);
+  const retenu = tri.critere === 'controles' ? { ...TRI_DEFAUT } : tri;
+  const aValider = (liste ?? []).filter((f) => f.statut === 'a_valider' && !f.archivee_le);
+  return trier(aValider, retenu).map((f) => f.id);
+}
+
+/** Le navigateur autour de `id` : { position, total, precedent(), suivant() } ; null si la facture n'est pas dans la liste des factures à valider. `aller(id)` ouvre une facture. */
+export function navigationAutour(ids, id, aller) {
+  const i = ids.indexOf(id);
+  if (i < 0) return null;
+  return { position: i + 1, total: ids.length, precedent: () => aller(ids[i - 1]), suivant: () => aller(ids[i + 1]) };
+}
+
+/** Lit la liste (la même lecture que l'écran Factures) puis rend le navigateur ; null si rien à montrer. Une lecture en échec ne bloque jamais la page : pas de navigateur. */
+export async function lireNavigationFactures(id, { donnees, aller = (cible) => naviguer(`achatsfactures/examiner/${encodeURIComponent(cible)}`) }) {
+  try {
+    const lue = await donnees().chargerFactures();
+    return navigationAutour(idsAValider(lue.liste, lirePreference(CLE_TRI_FACTURES, '')), id, aller);
+  } catch (e) {
+    console.warn('Navigateur des factures : liste illisible', e?.code ?? e?.message);
+    return null;
+  }
+}
