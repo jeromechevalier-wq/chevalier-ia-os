@@ -2,6 +2,8 @@
 
 Mise à jour : **09/11/2026, nuit « GO NUIT »** (PR 562 à 567) ; avant : **08/11/2026, fin de nuit** (PR 546 à 553, docs de fin de session) ; avant : 08/11/2026 (PR 549, 552, 553) ; avant : 07/11/2026 (PR 549, 552) ; avant : 06/11/2026 (PR 530 à 536) ; avant : 05/11/2026 (PR 500 à 528) ; avant : 01/11/2026 (PR 490 à 498) ; avant : 31/10/2026 soir (PR 449 à 479) ; avant : 31/10/2026 matin (PR 440 à 459 fusionnées, nuit du 30 au 31/10) ; avant : 30/10/2026 soir (PR 418 à 438) et 29/10/2026 (3e nuit, PR 379 à 394). Règle de Jérôme : **« testé par Jérôme » ne s'écrit que sur sa confirmation, et quand le test est possible** (fusionné **et** en ligne). Aucun secret ici (dépôt public).
 
+- **Courrier PR 7a (03/12/2026) : lecture des factures (`functions/src/base/lecture-factures/`, `outils/lecture-factures/`) : absente chez les clients** (Achats est `seulJerome`, aucune fonction exportée, rien n'est branché). Après fusion : relancer `npm ci --prefix functions` dans le dossier principal (nouvelles bibliothèques `pdfjs-dist` et `fast-xml-parser`).
+
 ## Base : restes de la relecture de la PR 908 (notés le 03/12/2026)
 - **En-têtes « PLAN : pas encore appliquée » encore faux dans des migrations d'avant 047** (repère : `grep -l -i "pas encore appliqu" outils/base/migrations/*.sql` ; 22 fichiers le 03/12/2026, dont 040 à 046). Seul le commentaire d'état de l'en-tête change, jamais le SQL. À corriger dans une PR de la base, après avoir vérifié pour chaque fichier où il est vraiment installé.
 - **En-tête de `outils/base/scripts/050-revenir.sql` à compléter** : dire que `preparer_espaces()` (le remède proposé quand le script refuse) remplace les textes propres à un espace par ceux du modèle.

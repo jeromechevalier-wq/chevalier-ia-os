@@ -1,0 +1,78 @@
+// PR 7a : banc d'essai (critère 7a.4), conversion dollar/euro (taux fixe 0,9 du 03/12/2026) et client IA. Appel IA simulé : jamais le vrai service.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { pdf, xmlFacturX } from './_pdf-essai.js';
+import { lancerBanc, tableauCandidat, comparer } from '../outils/lecture-factures/banc.js';
+import { dollarsEnEuros, texteEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from '../functions/src/base/lecture-factures/conversion.js';
+import { creerClientIA, jsonDeReponse } from '../functions/src/base/lecture-factures/client-ia.js';
+
+const ATTENDU = { fournisseur: 'Fournisseur Exemple SARL', numero: 'FA-2026-0042', date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120,
+  lignes: [{ designation: 'Tube cuivre 16 mm', quantite: 10, total_ht: 60 }, { designation: 'Raccord laiton', quantite: 4, total_ht: 40 }] };
+const LU = { ...ATTENDU, total_tva: 19, lignes: [{ designation: 'tube cuivre 16 mm', quantite: 10, total_ht: 60 }] };
+
+const faux = (journal) => async (url, opts) => {
+  journal.push({ url, opts });
+  return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: `\`\`\`json\n${JSON.stringify(LU)}\n\`\`\`` } }], usage: { prompt_tokens: 1000, completion_tokens: 200, cost: 100 } }) };
+};
+
+describe('PR 7a : banc d\'essai et conversion', () => {
+  test('7a.4 un tableau par candidat : champs, lignes, temps, coût en euros ; candidat à confirmer sauté', async () => {
+    const journal = [];
+    const client = creerClientIA({ cle: 'cle-fausse-de-test', fetchImpl: faux(journal) });
+    const fichiers = [{ nom: 'a.pdf', octets: pdf({ texte: 'Facture FA-2026-0042 Fournisseur Exemple SARL Total TTC 120,00 EUR' }), attendu: ATTENDU },
+      { nom: 'b.pdf', octets: pdf({ texte: 'Facture FA-2026-0042 Fournisseur Exemple SARL Total TTC 120,00 EUR', joints: [{ nom: 'factur-x.xml', contenu: xmlFacturX() }] }), attendu: ATTENDU },
+      { nom: 'c.pdf', octets: new TextEncoder().encode('pas un pdf'), attendu: null }];
+    const candidats = [{ id: 'x', libelle: 'Candidat X', modele: 'exemple/modele-x', moteur_pdf: null }, { id: 'y', libelle: 'Candidat Y', modele: 'exemple/modele-y', moteur_pdf: 'mistral-ocr' },
+      { id: 'z', libelle: 'Candidat Z', modele: 'à confirmer', a_confirmer: true }];
+    const sorties = [];
+    await lancerBanc({ candidats, fichiers, client, ecrire: (t) => sorties.push(t) });
+    assert.equal(sorties.length, 3, 'un tableau par candidat');
+    assert.match(sorties[0], /### Candidat X/);
+    assert.match(sorties[0], /\| Facture \| Format \| Champs justes \| Lignes justes \| Temps \| Coût \|/);
+    assert.match(sorties[0], /\| a\.pdf \| pdf_texte \| 5\/6 \| 1\/2 \|/);
+    assert.match(sorties[0], /environ 90,00 € \(prix affiché en dollars, converti\)/);
+    assert.match(sorties[0], /\| c\.pdf \| type_non_enregistre \| non essayé/);
+    assert.match(sorties[0], /\*\*Total\*\* \| 3 factures \| 10\/12 \| 2\/4 \|/);
+    assert.match(sorties[2], /Sauté : identifiant du modèle à confirmer/);
+    assert.equal(journal.length, 4, '2 factures x 2 candidats ; c.pdf et le candidat à confirmer : aucun appel');
+    assert.equal(JSON.parse(journal[2].opts.body).plugins[0].pdf.engine, 'mistral-ocr');
+    // Jamais un prix en dollars seul ni la clé dans une sortie.
+    for (const s of sorties) { assert.ok(!/\$/.test(s)); assert.ok(!s.includes('cle-fausse-de-test')); }
+  });
+
+  test('7a.4 sans référence : « – » plutôt qu\'un faux zéro', () => {
+    assert.deepEqual(comparer({ numero: 'x' }, null), { champs_justes: null, champs_total: null, lignes_justes: null, lignes_total: null });
+    const t = tableauCandidat({ libelle: 'C', modele: 'm' }, [{ fichier: 'a.pdf', format: 'pdf_texte', champs_justes: null, lignes_justes: null, temps_ms: 1500, cout_dollars: null, erreur: null }]);
+    assert.match(t, /\| a\.pdf \| pdf_texte \| – \| – \| 1,5 s \| – \|/);
+  });
+
+  test('7a.4 conversion : 100 dollars donnent environ 90 euros (taux fixe 0,9, daté du 03/12/2026)', () => {
+    assert.equal(TAUX_DOLLAR_EN_EURO, 0.9);
+    assert.equal(TAUX_DOLLAR_EN_EURO_DATE, '2026-12-03');
+    assert.equal(dollarsEnEuros(100), 90);
+    assert.equal(texteEuros(100), 'environ 90,00 € (prix affiché en dollars, converti)');
+    assert.equal(texteEuros(null), '–');
+  });
+
+  test('7a.4 le coût vient du champ d\'usage de la réponse ; erreur du service sans la clé ; aucun taux dans le client', async () => {
+    const mauvais = creerClientIA({ cle: 'cle-secrete-xyz', fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) }) });
+    await assert.rejects(mauvais.completer({ modele: 'm', messages: [] }), (e) => /401/.test(e.message) && !e.message.includes('cle-secrete-xyz'));
+    const bon = creerClientIA({ cle: 'k', fetchImpl: faux([]) });
+    const r = await bon.completer({ modele: 'm', messages: [] });
+    assert.equal(r.cout_dollars, 100);
+    assert.equal(r.jetons_entree, 1000);
+    assert.throws(() => creerClientIA({ cle: '' }));
+    assert.equal(jsonDeReponse('rien'), null);
+    assert.ok(!/0[.,]9|TAUX/.test(readFileSync(new URL('../functions/src/base/lecture-factures/client-ia.js', import.meta.url), 'utf8')));
+  });
+
+  test('7a.4 le banc ne contient aucune clé ni facture réelle et rien d\'autre n\'importe le client IA (non branché)', () => {
+    const cands = JSON.parse(readFileSync(new URL('../outils/lecture-factures/candidats.json', import.meta.url), 'utf8')).candidats;
+    assert.equal(cands.length, 6);
+    assert.ok(cands.filter((c) => c.a_confirmer).length >= 1);
+    const racine = new URL('..', import.meta.url);
+    const utilisateurs = ['functions/src/index.js', 'functions/src/porte.js', 'functions/src/base/achats-base.js', 'functions/src/base/porte-base.js'];
+    for (const f of utilisateurs) assert.ok(!/lecture-factures/.test(readFileSync(new URL(f, racine), 'utf8')), `${f} ne doit pas appeler la lecture en 7a`);
+  });
+});
