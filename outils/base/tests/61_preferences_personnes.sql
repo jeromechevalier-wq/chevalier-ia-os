@@ -88,6 +88,15 @@ begin
   select l.contenu into v_c from public.lister_preferences_personnes('factures') l where l.genre = 'colonnes';
   perform pg_temp.egal(v_c::text, '{"colonnes": ["date"]}', 'P8.3 : c''est la dernière qui est lue');
 end $$;
+do $$
+declare v_n int; v_j int;
+begin
+  select count(*)::int into v_n from public.preferences_personnes where utilisateur = 'personne1@exemple.test' and type_liste = 'factures';
+  select count(*)::int into v_j from public.journal_modifications where table_nom = 'preferences_personnes';
+  perform pg_temp.egal(public.enregistrer_preference_personne('colonnes', 'factures', 'defaut', '{"colonnes": ["date"]}'::jsonb), true, 'P8.3 : même contenu : rend vrai');
+  perform pg_temp.egal((select count(*)::int from public.preferences_personnes where utilisateur = 'personne1@exemple.test' and type_liste = 'factures'), v_n, 'P8.3 : enregistrer deux fois le même contenu ne crée aucune ligne');
+  perform pg_temp.egal((select count(*)::int from public.journal_modifications where table_nom = 'preferences_personnes'), v_j, 'P8.3 : enregistrer deux fois le même contenu ne crée aucune entrée de journal');
+end $$;
 reset role;
 do $$
 begin

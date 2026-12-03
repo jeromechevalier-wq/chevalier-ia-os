@@ -142,6 +142,10 @@ begin
   end if;
   -- Deux appels au même instant pour la même clé : le second attend la fin du premier (le dernier gagne, aucun ne se heurte à l'unicité).
   perform pg_advisory_xact_lock(hashtextextended('preferences_personnes:' || v_espace || chr(31) || v_user || chr(31) || p_genre || chr(31) || p_type_liste || chr(31) || p_cle, 0));
+  -- Même contenu que la ligne active : rien à écrire (ni ligne ni entrée de journal de plus).
+  if exists (select 1 from public.preferences_personnes p where p.espace_id = v_espace and p.utilisateur = v_user and p.genre = p_genre and p.type_liste = p_type_liste and p.cle = p_cle and p.archive_le is null and p.contenu = p_contenu) then
+    return true;
+  end if;
   update public.preferences_personnes p set archive_le = now()
    where p.espace_id = v_espace and p.utilisateur = v_user and p.genre = p_genre and p.type_liste = p_type_liste and p.cle = p_cle and p.archive_le is null;
   insert into public.preferences_personnes (utilisateur, genre, type_liste, cle, contenu) values (v_user, p_genre, p_type_liste, p_cle, p_contenu);
