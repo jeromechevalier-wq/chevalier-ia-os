@@ -281,3 +281,86 @@ describe('verrou réseau : un appel au réseau n’existe que dans les deux fich
     assert.doesNotMatch(readFileSync(join(racine, 'js/os/supabase.js'), 'utf8'), /webhooks/);
   });
 });
+
+describe('P2 · comptage seulement à la première page (optimisation du chargement, étape 2)', () => {
+  const pleine = (n) => Array.from({ length: n }, (_, i) => ({ i }));
+  /** Faux serveur : annonce le total (Content-Range) seulement si la demande porte `count=exact`, comme la porte. */
+  const serveur = (total, lignesParPage = 3) => (u, init) => {
+    const off = Number(u.searchParams.get('offset'));
+    const n = Math.max(0, Math.min(lignesParPage, total - off));
+    const compte = init.headers.Prefer === 'count=exact';
+    return { status: 200, corps: pleine(n), entetes: compte ? { 'Content-Range': `${off}-${off + n - 1}/${total}` } : { 'Content-Range': `${off}-${off + n - 1}/*` } };
+  };
+  test('P2.1 une lecture de 3 pages envoie le comptage à la page 1 seulement', async () => {
+    const { f, c } = client(serveur(9));
+    await c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
+    assert.equal(f.appels.length, 3);
+    assert.equal(f.appels[0].init.headers.Prefer, 'count=exact');
+    assert.equal(f.appels[1].init.headers.Prefer, undefined);
+    assert.equal(f.appels[2].init.headers.Prefer, undefined);
+  });
+  test('P2.2 mêmes lignes, même tronque, même message qu’avant (pages 2+ sans total)', async () => {
+    const { c } = client(serveur(8));
+    const r = await c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
+    assert.equal(r.lignes.length, 8);
+    assert.equal(r.tronque, false);
+    assert.equal(r.message, '');
+    assert.deepEqual(Object.keys(r).sort(), ['lignes', 'message', 'tronque']);
+  });
+  test('P2.3 une lecture d’une seule page : une demande, avec le comptage', async () => {
+    const { f, c } = client(serveur(2));
+    const r = await c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
+    assert.equal(f.appels.length, 1);
+    assert.equal(f.appels[0].init.headers.Prefer, 'count=exact');
+    assert.equal(r.lignes.length, 2);
+  });
+  test('P2.4 total exactement multiple de la taille de page : pas de page en trop', async () => {
+    const { f, c } = client(serveur(6));
+    const r = await c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
+    assert.equal(f.appels.length, 2);
+    assert.equal(r.lignes.length, 6);
+    assert.equal(r.tronque, false);
+  });
+  test('P2.5 plafond de 20 pages inchangé (liste coupée dite à voix haute)', async () => {
+    const { f, c } = client(serveur(5 * PAGES_MAX, 1));
+    const r = await c.lire('t', { colonnes: ['i'], tailleLot: 1, tri: ['i'] });
+    assert.equal(f.appels.length, PAGES_MAX);
+    assert.equal(r.tronque, true);
+    assert.match(r.message, /20 pages/);
+  });
+  test('P2.6 total = 20 pages pile : 20 demandes, tronque faux', async () => {
+    const { f, c } = client(serveur(PAGES_MAX * 2, 2));
+    const r = await c.lire('t', { colonnes: ['i'], tailleLot: 2, tri: ['i'] });
+    assert.equal(f.appels.length, PAGES_MAX);
+    assert.equal(r.lignes.length, PAGES_MAX * 2);
+    assert.equal(r.tronque, false);
+  });
+  test('P2.7 total annoncé plus grand que les lignes rendues, pages non pleines : continue jusqu’au plafond, tronque vrai (comme avant)', async () => {
+    const { f, c } = client((u, init) => ({ status: 200, corps: pleine(1), entetes: init.headers.Prefer ? { 'Content-Range': '0-0/100' } : {} }));
+    const r = await c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
+    assert.equal(f.appels.length, PAGES_MAX);
+    assert.equal(r.tronque, true);
+  });
+  test('P2.8 page 1 sans total : règle « page pleine » d’avant', async () => {
+    const { f, c } = client((u) => ({ status: 200, corps: Number(u.searchParams.get('offset')) === 0 ? pleine(3) : pleine(1) }));
+    const r = await c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
+    assert.equal(f.appels.length, 2);
+    assert.equal(r.lignes.length, 4);
+    assert.equal(r.tronque, false);
+  });
+  test('P2.9 compter envoie toujours count=exact', async () => {
+    const { f, c } = client(() => ({ status: 200, corps: [{ i: 1 }], entetes: { 'Content-Range': '0-0/42' } }));
+    assert.equal(await c.compter('t', 'i'), 42);
+    assert.equal(f.appels[0].init.headers.Prefer, 'count=exact');
+  });
+  test('P2.11 un total reçu sur une page suivante reste prioritaire', async () => {
+    // Page 1 annonce 4, la page 2 annonce 9 (des lignes sont arrivées pendant la lecture) : on suit le dernier total reçu.
+    const { f, c } = client((u) => {
+      const off = Number(u.searchParams.get('offset'));
+      return { status: 200, corps: pleine(3), entetes: off === 0 ? { 'Content-Range': '0-2/4' } : (off === 3 ? { 'Content-Range': '3-5/9' } : {}) };
+    });
+    const r = await c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
+    assert.equal(f.appels.length, 3);
+    assert.equal(r.lignes.length, 9);
+  });
+});
