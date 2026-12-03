@@ -84,8 +84,8 @@ describe('PR 7b : l\'action de l\'écran', () => {
     assert.equal(LECTURES_PAR_PASSAGE, 10);
     assert.equal(ESSAIS_MAX, 3);
     assert.ok(!/defineSecret|secrets:/.test(index.slice(index.indexOf('achatsLireFacturesCourrier') - 200, index.indexOf('achatsLireFacturesCourrier') + 600)), 'secret lu à l\'exécution, jamais defineSecret');
-    assert.equal(nomSecretLecture('scab04'), 'SCAB04_OPENROUTER_ACHATS');
-    assert.equal(nomSecretLecture('mca-etancheite'), 'MCAETANCHEITE_OPENROUTER_ACHATS');
+    assert.equal(nomSecretLecture('exemple1'), 'EXEMPLE1_OPENROUTER_ACHATS');
+    assert.equal(nomSecretLecture('maison-exemple'), 'MAISONEXEMPLE_OPENROUTER_ACHATS');
   });
 });
 
