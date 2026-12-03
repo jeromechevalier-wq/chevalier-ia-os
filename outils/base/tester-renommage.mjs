@@ -300,7 +300,7 @@ function principal() {
   });
 
   // ———— Les tests d'aujourd'hui sur une copie de la base A installée (sauf 15, qui rejoue 010 à sa façon). robot_courrier : 054 (test 55).
-  sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier to current_user with set true, inherit false');
+  sql('base_a', 'grant porte, robot_reflets, indicateurs, robot_courrier, robot_lecture to current_user with set true, inherit false');
   const dossierTests = path.join(ICI, 'tests');
   const tests = fs.readdirSync(dossierTests).filter((f) => f.endsWith('.sql') && !f.startsWith('15_') && !f.startsWith('51_')).sort();   // 51 part d'une base sans aucun espace
   verifier(`A5.4 les ${tests.length} fichiers de tests d'aujourd'hui (00 à 20, sauf 15) passent sur la base A installée`, () => {

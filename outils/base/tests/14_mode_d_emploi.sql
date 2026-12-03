@@ -260,6 +260,14 @@ begin
   insert into public.achats_bl_recus (source_nom, source_ref, origine_module, origine_courriel_id, origine_piece_id, fichier_path, nom_fichier, type_mime, recu_le)
     values ('courriel:courrier', v_c || '/' || v_p, 'courrier', v_c, v_p, 'courrier/' || v_c || '/' || v_p, 'bl-essai.pdf', 'application/pdf', now());
 end $$;
+-- La lecture des factures de Courrier (058) : une ligne « lecture commencée » (sur un scan existant) et le réglage du moteur (écrit avec le réglage local que pose la fonction du réglage).
+do $$
+begin
+  insert into public.factures_lectures_courrier (scan_id, essai, geste) values ((select id from public.factures_scans order by rang limit 1), 1, 'commencee');
+  perform set_config('app.reglage_lecture_par_fonction', 'oui', true);
+  insert into public.reglages_lecture_factures (lecture_factures_moteur) values ('n8n');
+  perform set_config('app.reglage_lecture_par_fonction', '', true);
+end $$;
 set role porte;
 grant select on a_valider to public;
 

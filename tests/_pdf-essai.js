@@ -1,5 +1,7 @@
 // Fabrique de petits PDF INVENTÉS pour les tests de lecture des factures (fournisseur et lignes factices, exemple.test).
-// pdf({ texte, joints: [{ nom, contenu }] }) -> Uint8Array ; un PDF sans texte (texte '') imite un scan.
+// pdf({ texte, joints: [{ nom, contenu, compresse? }] }) -> Uint8Array ; un PDF sans texte (texte '') imite un scan.
+import { deflateSync } from 'node:zlib';
+
 export function pdf({ texte = '', joints = [] } = {}) {
   const objets = [];
   const ajouter = (corps) => { objets.push(corps); return objets.length; };
@@ -13,7 +15,8 @@ export function pdf({ texte = '', joints = [] } = {}) {
   const noeudPages = ajouter(`<< /Type /Pages /Kids [${page} 0 R] /Count 1 >>`);
   const noms = [];
   for (const j of joints) {
-    const ef = ajouter(flux('/Type /EmbeddedFile /Subtype /text#2Fxml', j.contenu));
+    // `compresse` : le contenu est écrit compressé (Flate), comme un vrai PDF ; sert au test « bombe » (un petit fichier qui se décompresse en très gros).
+    const ef = ajouter(j.compresse ? flux('/Type /EmbeddedFile /Subtype /text#2Fxml /Filter /FlateDecode', deflateSync(Buffer.from(j.contenu)).toString('latin1')) : flux('/Type /EmbeddedFile /Subtype /text#2Fxml', j.contenu));
     const fs = ajouter(`<< /Type /Filespec /F (${j.nom}) /UF (${j.nom}) /EF << /F ${ef} 0 R >> >>`);
     noms.push(`(${j.nom}) ${fs} 0 R`);
   }
