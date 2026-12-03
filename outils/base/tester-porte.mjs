@@ -178,7 +178,9 @@ try {
   const ouvrir2 = async () => { const c = await pool2.connect(); return { interroger: (s, v) => (v?.length ? c.query(s, v) : c.query(s)), liberer: (x) => c.release(x ? true : undefined) }; };
   const MODULES_C3 = ['achatsfactures', 'courrier'];
   const courrier3 = cb.creerServiceCourrier({ ouvrirConnexion: ouvrir, lireConfiguration: configuration, lireModulesActifs: async () => MODULES_C3, stockage: stockageCourrier, bucket: 'reserve-essai' });
-  const actions3 = ca.creerServiceCourrierActions({ lireConfiguration: configuration, ouvrirConnexion: ouvrir2, lireModulesActifs: async () => MODULES_C3 });
+  // PR 4 : un tri Facture ou BL appelle la porte d'Achats ; les essais de la PR 3 n'ont PAS de fichier à recopier (stockage vide : le rangement échoue et le tri est gardé, ce qu'ils vérifient d'autres façons).
+  const stockageVide = { async lire() { return null; }, async ecrire() { throw new Error('stockage vide'); } };
+  const actions3 = ca.creerServiceCourrierActions({ lireConfiguration: configuration, ouvrirConnexion: ouvrir2, lireModulesActifs: async () => MODULES_C3, stockage: stockageVide });
   const ecran3 = { voie: 'navigateur', email: 'lea@exemple.fr' };
   const trier3 = (piece_id, etiquette, tri_vu = null, email = 'lea@exemple.fr') => actions3.executer({ voie: 'navigateur', email }, { action: 'courrier_trier', piece_id, etiquette, tri_vu });
   const pdf3 = (n) => ({ nom: `c3-${n}.pdf`, type: 'application/pdf', contenu: PDF_ESSAI, taille: PDF_ESSAI.length });
@@ -308,6 +310,86 @@ try {
       ]);
       const piece = pieceDe(`${texte}X`);
       assert.equal(adminCourrier(`select proposition || '/' || (select numero from public.courrier_regles where id = regle_id) from public.courrier_propositions where piece_id = '${piece}' order by ordre desc limit 1`), `sans_suite/${r.numero}`, `essai ${n}`);
+    }
+    await propre();
+  });
+  // ———————————————— Courrier PR 4 (057) : le pont vers Achats contre la vraie base (rôle porte réel, deux connexions réelles pour la concurrence).
+  const ac = { panne: false };
+  const stockage4 = {   // la forme du vrai stockage : lire → { contenu, contentType } ou null ; ecrire sans remplacer → 409 si le chemin existe
+    async lire(bucket, nom) { if (ac.panne) return null; const c = fichiersCourrier.get(`${bucket}/${nom}`); return c ? { contenu: c, contentType: 'application/pdf' } : null; },
+    async ecrire(bucket, nom, contenu, opts) { return stockageCourrier.ecrire(bucket, nom, contenu, opts); },
+  };
+  const actions4 = ca.creerServiceCourrierActions({ lireConfiguration: configuration, ouvrirConnexion: ouvrir2, lireModulesActifs: async () => MODULES_C3, stockage: stockage4 });
+  const agir4 = (action, corps, email = 'lea@exemple.fr') => actions4.executer({ voie: 'navigateur', email }, { action, ...corps });
+  const deposer4 = async (objet, n) => { await courrier3.deposer('1', courrierEmail({ messageId: `<c4-${n}@exemple.test>`, objet, pieces: [pdf3(200 + n)] })); return pieceDe(objet); };
+  const ids4 = (piece) => adminCourrier(`select courriel_id || '/' || id from public.courrier_pieces where id = '${piece}'`);
+  await verifier("C4.1 Facture : un scan « courriel:courrier » (lecture non branchée) et sa fiche « À valider », la pièce recopiée dans `factures`, le rangement écrit et lu par v_courrier ; ré-essai refusé", async () => {
+    const piece = await deposer4('C4 facture', 1);
+    const r = await agir4('courrier_trier', { piece_id: piece, etiquette: 'facture' });
+    assert.equal(r.rangement.ok, true, JSON.stringify(r));
+    const ref = ids4(piece);
+    assert.equal(adminCourrier(`select count(*) from public.factures_scans where source_nom = 'courriel:courrier' and source_ref = '${ref}' and extraction_erreur = 'lecture non branchée' and facture_id is not null and email_expediteur is null`), '1');
+    assert.equal(adminCourrier(`select f.statut from public.factures f join public.factures_scans s on s.facture_id = f.id where s.source_ref = '${ref}'`), 'a_valider');
+    assert.equal(adminCourrier(`select cree_par || '/' || par_ou from public.factures_scans where source_ref = '${ref}'`), 'lea@exemple.fr/ecran');
+    assert.ok(fichiersCourrier.has(`reserve-essai/factures/courrier/${ref}`), 'copie dans le dossier factures');
+    assert.equal(adminCourrier(`select rangement_texte_court || '/' || a_valider || '/' || (rangement_lien_cible like 'achatsfactures/examiner/%') from public.v_courrier where piece_id = '${piece}'`), 'Rangé dans Factures/false/true');
+    await assert.rejects(agir4('courrier_trier', { piece_id: piece, etiquette: 'bl' }), (e) => e.code === 'deja_rangee_facture');
+    await propre();
+  });
+  await verifier("C4.2 BL : une ligne dans achats_bl_recus, aucun scan, « Rangé comme BL » sans lien", async () => {
+    const piece = await deposer4('C4 bl', 2);
+    const r = await agir4('courrier_trier', { piece_id: piece, etiquette: 'bl' });
+    assert.equal(r.rangement.texte, 'Rangé comme BL');
+    const ref = ids4(piece);
+    assert.equal(adminCourrier(`select count(*) from public.achats_bl_recus where source_ref = '${ref}'`), '1');
+    assert.equal(adminCourrier(`select count(*) from public.factures_scans where source_ref = '${ref}'`), '0');
+    assert.equal(adminCourrier(`select coalesce(rangement_lien_cible, 'aucun') from public.v_courrier where piece_id = '${piece}'`), 'aucun');
+    await assert.rejects(agir4('courrier_trier', { piece_id: piece, etiquette: 'facture' }), (e) => e.code === 'deja_rangee_bl');
+    await propre();
+  });
+  await verifier("C4.3 Achats échoue (fichier introuvable) : le tri est gardé, le rangement porte l'erreur (v_courrier : à valider) ; « Réessayer » au même instant qu'un nouveau tri (deux connexions) : UN seul gagne, jamais de scan sans rangement", async () => {
+    const piece = await deposer4('C4 reessai', 3);
+    ac.panne = true;
+    const r = await agir4('courrier_trier', { piece_id: piece, etiquette: 'facture' });
+    ac.panne = false;
+    assert.equal(r.rangement.ok, false);
+    assert.equal(adminCourrier(`select a_valider || '/' || (rangement_erreur is not null) from public.v_courrier where piece_id = '${piece}'`), 'true/true');
+    const ref = ids4(piece);
+    assert.equal(adminCourrier(`select count(*) from public.factures_scans where source_ref = '${ref}'`), '0');
+    const issues = await Promise.allSettled([agir4('courrier_reessayer_rangement', { tri_id: r.tri_id }), agir4('courrier_trier', { piece_id: piece, etiquette: 'sans_suite', tri_vu: r.tri_id }, 'max@exemple.fr')]);
+    assert.equal(issues.filter((i) => i.status === 'fulfilled').length, 1, JSON.stringify(issues.map((i) => i.status)));
+    const perdu = issues.find((i) => i.status === 'rejected').reason;
+    assert.equal(perdu.statut, 409);
+    const scans = adminCourrier(`select count(*) from public.factures_scans where source_ref = '${ref}'`);
+    const gagneReessai = issues[0].status === 'fulfilled';
+    assert.equal(scans, gagneReessai ? '1' : '0');
+    assert.equal(adminCourrier(`select count(*) from public.courrier_rangements x join public.courrier_tris t on t.id = x.tri_id where t.piece_id = '${piece}' and x.erreur is null`), gagneReessai ? '1' : '0');
+    await propre();
+  });
+  await verifier("C4.4 deux « Réessayer » au même instant (deux connexions) : un seul scan, un seul rangement réussi, l'autre est refusé (« triée par quelqu'un d'autre »)", async () => {
+    const piece = await deposer4('C4 double', 4);
+    ac.panne = true;
+    const r = await agir4('courrier_trier', { piece_id: piece, etiquette: 'facture' });
+    ac.panne = false;
+    const issues = await Promise.allSettled([agir4('courrier_reessayer_rangement', { tri_id: r.tri_id }), agir4('courrier_reessayer_rangement', { tri_id: r.tri_id }, 'max@exemple.fr')]);
+    assert.equal(issues.filter((i) => i.status === 'fulfilled').length, 1);
+    assert.equal(issues.find((i) => i.status === 'rejected').reason.code, 'deja_trie');
+    assert.equal(adminCourrier(`select count(*) from public.factures_scans where source_ref = '${ids4(piece)}'`), '1');
+    await propre();
+  });
+  await verifier("C4.5 l'export (lecture seule, vraie base) : une ligne par pièce avec son rangement, toutes les règles et leur journal ; la porte ne peut ni modifier ni effacer un rangement ou un scan", async () => {
+    const x = await agir4('courrier_exporter', {});
+    assert.ok(x.pieces.length >= 4 && x.regles.length >= 1 && x.coupe.pieces === false);
+    assert.ok(x.pieces.some((p) => p.rangement?.etat === 'range') && x.pieces.some((p) => p.rangement?.etat === 'echec' || p.rangement === null));
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const nav = { voie: 'navigateur', utilisateur: 'lea@exemple.fr' };
+    for (const sql of ['update public.courrier_rangements set texte = texte', 'delete from public.courrier_rangements', 'update public.factures_scans set facture_id = facture_id', 'delete from public.factures_scans',
+      'update public.achats_bl_recus set nom_fichier = nom_fichier', 'delete from public.achats_bl_recus']) {
+      await assert.rejects(acces.dansTransaction(await configuration(), nav, false, (cx) => cx.interroger(sql)), (e) => e.code === '42501' || e.code === 'P0001', sql);
+    }
+    const robot = { voie: 'robot_courrier', utilisateur: pb.UTILISATEUR_ROBOT_COURRIER };
+    for (const sql of ['select 1 from public.courrier_rangements limit 1', 'select 1 from public.achats_bl_recus limit 1', 'select 1 from public.factures_scans limit 1']) {
+      await assert.rejects(acces.dansTransaction(await configuration(), robot, false, (cx) => cx.interroger(sql)), (e) => e.code === '42501', sql);
     }
     await propre();
   });
