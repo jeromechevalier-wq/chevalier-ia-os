@@ -80,6 +80,8 @@
 .champ-lu { display: flex; flex-direction: column; min-width: 0; }
 .champ-lu .valeur-lue { overflow-wrap: anywhere; }
 .examiner-bloc .zone-tableau { overflow-x: auto; }
+/* Titres de colonnes : même marge que les cases (sans bouton de tri, « .tableau th » n'en a aucune : les titres se touchaient). */
+.tableau-lignes th { padding: var(--esp-3) var(--esp-5); white-space: nowrap; }
 .tableau-lignes td.montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .message-extrait, .message-courriel { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 var(--esp-3); }
 .message-courriel { max-height: 50vh; overflow-y: auto; padding: var(--esp-3); border: 1px solid var(--bordure); border-radius: var(--rayon-petit); background: var(--panneau2); }
