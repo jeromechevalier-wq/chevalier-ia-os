@@ -12,12 +12,15 @@
 //  4. les textes venus de l'e-mail sont nettoyés (caractères de contrôle retirés) et COUPÉS aux bornes de la base (objet 500, adresses 320, nom d'affichage 200, nom de fichier 255,
 //     destinataire 300 ; corps 2 000 avec `corps_coupe`) : un e-mail n'est jamais refusé pour sa longueur ;
 //  5. l'écriture : un e-mail déjà déposé (même clé dans la même boîte) ne crée rien (`on conflict do nothing`) ; sinon l'e-mail et ses pièces s'écrivent dans UNE transaction.
-//  Le dépôt n'écrit AUCUNE proposition (le calcul arrive en PR 3). Aucun appel à une IA.
+//  6. (PR 3, critères 3.1 à 3.4, 3.11, 3.16) la PROPOSITION de chaque pièce déposée : une ligne dans `courrier_propositions` par pièce (étiquette de la règle gagnante, ou « pas de
+//     proposition »), écrite sous le rôle du robot (qui lit les règles et les étiquettes, et n'écrit rien d'autre). La règle de comparaison est dans courrier-regles.js, écrite une seule
+//     fois. Un e-mail sans pièce n'a ni pièce ni proposition. Aucun appel à une IA.
 // Absent chez les clients, comme la porte de la base : functions/src/base/ n'est pas copié dans functions-plateforme/ (pas de Cloud SQL sur la plateforme des clients).
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { creerAccesBase, rangerFichierCourrier, typeRangeable, UTILISATEUR_ROBOT_COURRIER } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { moduleDeclare } from '../../partage/registre.js';
+import { choisirProposition } from './courrier-regles.js';
 
 /** Bornes des textes venus de l'e-mail (spec §2.4) : chacune est aussi un `check` de la table. */
 export const BORNES = Object.freeze({ objet: 500, expediteur_brut: 320, adresse_reception: 320, expediteur_nom: 200, nom_fichier: 255, destinataire: 300, corps: 2000 });
@@ -112,7 +115,13 @@ const SQL_DEJA = 'select 1 from public.courrier_courriels where boite_id = $1 an
 const SQL_COURRIEL = 'insert into public.courrier_courriels (boite_id, imap_uid, imap_uidvalidity, cle_unicite, cle_type, brut_path, adresse_reception, destinataire, recu_le, date_courriel, '
   + 'expediteur_brut, expediteur_nom, authentification, objet, corps_texte, corps_coupe, illisible, trop_lourd) '
   + 'values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) on conflict (espace_id, boite_id, cle_unicite) do nothing returning id';
-const SQL_PIECE = 'insert into public.courrier_pieces (courriel_id, rang, nom_fichier, type_mime, taille_octets, fichier_path, raison_non_gardee) values ($1, $2, $3, $4, $5, $6, $7)';
+// L'identifiant de la pièce est donné ICI (randomUUID) : le robot n'a aucun droit de lecture sur les pièces, donc pas de « returning id » ; la proposition s'écrit avec cet identifiant.
+const SQL_PIECE = 'insert into public.courrier_pieces (id, courriel_id, rang, nom_fichier, type_mime, taille_octets, fichier_path, raison_non_gardee) values ($1, $2, $3, $4, $5, $6, $7, $8)';
+/** Les règles ACTIVES (aucun geste « retiree ») de l'espace de la requête et ses étiquettes : lues sous le rôle du robot, qui a ce droit de lecture (critère 3.15). */
+export const SQL_REGLES_ACTIVES = 'select r.id as regle_id, r.numero, r.debut_objet_compare, r.etiquette from public.courrier_regles r '
+  + 'where not exists (select 1 from public.courrier_regles_journal j where j.regle_id = r.id and j.geste = \'retiree\') order by r.numero';
+export const SQL_ETIQUETTES = 'select code, nom_affiche, module_cible, rang from public.courrier_etiquettes order by rang';
+const SQL_PROPOSITION = 'insert into public.courrier_propositions (courriel_id, piece_id, proposition, regle_id) values ($1, $2, $3, $4)';
 
 /**
  * Le service Courrier. Tout est injecté : `ouvrirConnexion` (comme la porte), `lireConfiguration` (async → configuration validée de la maison, jamais lue dans la demande),
@@ -121,7 +130,7 @@ const SQL_PIECE = 'insert into public.courrier_pieces (courriel_id, rang, nom_fi
  *   brut (Buffer ou null si plus de 20 Mo), tropLourd, illisible, pieces: [{ nom, type, contenu, taille }] }.
  * Rend { deja: true } si l'e-mail était déjà déposé dans cette boîte, sinon { deja: false, id, pieces: <nombre de lignes de pièces> }.
  */
-export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, stockage, bucket, maintenant = Date.now }) {
+export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, lireModulesActifs = async () => [], stockage, bucket, maintenant = Date.now }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   const appelant = Object.freeze({ voie: 'robot_courrier', utilisateur: UTILISATEUR_ROBOT_COURRIER });
 
@@ -154,6 +163,7 @@ export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, stock
     else if (c.illisible === true && pieces.length === 0) lignes = [{ rang: 1, nom_fichier: null, type_mime: null, taille_octets: null, fichier_path: null, raison_non_gardee: 'email_illisible' }];
     else lignes = await rangerPieces({ stockage, bucket }, codeBoite, cle, pieces);
     const corps = texteCorps(c.corps);
+    const modulesActifs = await lireModulesActifs();   // lu AVANT d'ouvrir la transaction (jamais de lecture lente transaction ouverte)
     const authentification = ['reussie', 'echouee', 'absente'].includes(c.authentification) ? c.authentification : 'absente';
     return acces.dansTransaction(config, appelant, false, async (cx) => {
       const r = await cx.interroger(SQL_COURRIEL, [
@@ -164,8 +174,14 @@ export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, stock
         texteSimple(c.objet, BORNES.objet) ?? '', corps.texte, corps.coupe, c.illisible === true, trop,
       ]);
       if (!r.rows.length) return { deja: true }; // un autre dépôt l'a écrit entre-temps : rien à faire
+      // La proposition de chaque pièce (PR 3) : règles actives et étiquettes lues sous le rôle du robot, UNE ligne par pièce, dans la même transaction que le dépôt.
+      const regles = (await cx.interroger(SQL_REGLES_ACTIVES, [])).rows;
+      const etiquettes = etiquettesActives((await cx.interroger(SQL_ETIQUETTES, [])).rows, modulesActifs);
       for (const l of lignes) {
-        await cx.interroger(SQL_PIECE, [r.rows[0].id, l.rang, l.nom_fichier, l.type_mime, l.taille_octets, l.fichier_path, l.raison_non_gardee]);
+        const pieceId = randomUUID();
+        await cx.interroger(SQL_PIECE, [pieceId, r.rows[0].id, l.rang, l.nom_fichier, l.type_mime, l.taille_octets, l.fichier_path, l.raison_non_gardee]);
+        const p = choisirProposition({ regles, etiquettes, piece: { raison_non_gardee: l.raison_non_gardee }, objet: texteSimple(c.objet, BORNES.objet) ?? '' });
+        await cx.interroger(SQL_PROPOSITION, [r.rows[0].id, pieceId, p.etiquette, p.regle_id]);
       }
       return { deja: false, id: r.rows[0].id, pieces: lignes.length, pieces_non_notees: Math.max(0, pieces.length - lignes.length) };
     });

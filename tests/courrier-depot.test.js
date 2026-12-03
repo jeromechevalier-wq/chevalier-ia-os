@@ -5,7 +5,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { LIGNES_PIECES_MAX, creerServiceCourrier, etiquettesActives, calculerCle, cheminBrut, cheminPiece, texteSimple, texteCorps, BORNES } from '../functions/src/base/courrier-base.js';
+import { LIGNES_PIECES_MAX, SQL_REGLES_ACTIVES, SQL_ETIQUETTES, creerServiceCourrier, etiquettesActives, calculerCle, cheminBrut, cheminPiece, texteSimple, texteCorps, BORNES } from '../functions/src/base/courrier-base.js';
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { ErreurPorte, SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { MODULES_DECLARES, moduleDeclare, premiereRoute, blocsDuMenu } from '../js/os/registre.js';
@@ -34,6 +34,7 @@ function banc({ boites = { 1: 'boite-1', 2: 'boite-2' } } = {}) {
   };
   const courriels = new Map(); // `${boite}|${cle}` → ligne
   const pieces = []; // lignes de pièces
+  const propositions = []; // lignes de propositions (PR 3)
   const sqls = [];
   const ouvrirConnexion = async () => ({
     async interroger(sql, v) {
@@ -49,13 +50,17 @@ function banc({ boites = { 1: 'boite-1', 2: 'boite-2' } } = {}) {
         courriels.set(k, ligne);
         return { rows: [{ id: ligne.id }] };
       }
-      if (sql.startsWith('insert into public.courrier_pieces')) { pieces.push({ courriel: v[0], rang: v[1], nom: v[2], type: v[3], taille: v[4], chemin: v[5], raison: v[6] }); return { rows: [] }; }
+      if (sql.startsWith('insert into public.courrier_pieces')) { pieces.push({ id: v[0], courriel: v[1], rang: v[2], nom: v[3], type: v[4], taille: v[5], chemin: v[6], raison: v[7] }); return { rows: [] }; }
+      // PR 3 : le dépôt lit les règles actives et les étiquettes (rôle du robot) puis écrit UNE proposition par pièce.
+      if (sql === SQL_REGLES_ACTIVES) return { rows: [] };
+      if (sql === SQL_ETIQUETTES) return { rows: [] };
+      if (sql.startsWith('insert into public.courrier_propositions')) { propositions.push({ courriel: v[0], piece: v[1], proposition: v[2], regle: v[3] }); return { rows: [] }; }
       throw new Error(`requête inattendue : ${sql}`);
     },
     liberer() {},
   });
   const service = creerServiceCourrier({ ouvrirConnexion, lireConfiguration: async () => CONFIG, stockage, bucket: 'reserve-essai' });
-  return { service, fichiers, ecritures, courriels, pieces, sqls };
+  return { service, fichiers, ecritures, courriels, pieces, propositions, sqls };
 }
 
 const email = (autre = {}) => ({
@@ -264,12 +269,12 @@ describe('Courrier PR 2 : dépôt, étiquettes, module', () => {
     assert.deepEqual(texteCorps(`a\u0007b\nc\td`), { texte: 'ab\nc\td', coupe: false });
   });
 
-  test('2.14 le dépôt passe par la voie robot_courrier (rôle et « par où » posés par la transaction), n\'écrit que courriels et pièces, aucune proposition', async () => {
+  test('2.14 le dépôt passe par la voie robot_courrier (rôle et « par où » posés par la transaction), n\'écrit que courriels et pièces, propositions (une par pièce, PR 3), jamais de tri ni de règle', async () => {
     const b = banc();
     await b.service.deposer('1', email({ pieces: [{ nom: 'f.pdf', type: 'application/pdf', contenu: PDF, taille: PDF.length }] }));
     assert.ok(b.sqls.includes('set local role robot_courrier'));
     const ecritures = b.sqls.filter((s) => /^(insert|update|delete)/i.test(s));
-    assert.ok(ecritures.every((s) => /^insert into public\.courrier_(courriels|pieces) /.test(s)), ecritures.join('\n'));
-    assert.ok(!b.sqls.some((s) => /courrier_propositions|courrier_boites_journal|courrier_etiquettes/.test(s) && /^(insert|update|delete)/i.test(s)));
+    assert.ok(ecritures.every((s) => /^insert into public\.courrier_(courriels|pieces|propositions) /.test(s)), ecritures.join('\n'));
+    assert.ok(!b.sqls.some((s) => /courrier_tris|courrier_regles|courrier_boites_journal|courrier_etiquettes/.test(s) && /^(insert|update|delete)/i.test(s)));
   });
 });

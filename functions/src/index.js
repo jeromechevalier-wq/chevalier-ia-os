@@ -9,6 +9,7 @@ import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { creerGestionnaire, baseLienMaison } from './mcp/gestionnaire.js';
 import { OUTILS_ACHATS } from './mcp/outils/achats.js';
+import { OUTILS_COURRIER } from './mcp/outils/courrier.js';
 import { OUTILS_DEVISBASE } from './mcp/outils/devis-base.js';
 import { adresseFonction, adresseSite, compteDeService, projetCourant } from './securite/maison.js';
 import { texteDe, comptesAutorises, emailDans } from './securite/reglages-maison.js';
@@ -25,6 +26,9 @@ import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
+import { creerServiceCourrierActions } from './base/courrier-actions.js';
+import { creerAssistantCourrier } from './base/assistant-courrier.js';
+import { modulesActifsMaison } from './mcp/outils-maison.js';
 import { creerChercheurEntreprise } from './base/annuaire-entreprises.js';
 import { getAuth } from 'firebase-admin/auth';
 import { creerAppelSaisie, ligneDeJournalSaisie } from './tableaudebord-saisie.js';
@@ -97,7 +101,7 @@ export const mcp = onRequest(
   // Outils du catalogue de vente (Devis 0.2.0, PR 4) : seulement si « devisbase » est listé ; ils appellent le MÊME service que l'écran (serviceDevisBase, une porte par action).
   // Le compte `mcp-serveur` a besoin, dans la maison qui a la base, des mêmes droits que pour les Achats de l'assistant (« Client Cloud SQL », accès au secret de la porte) :
   // rien de nouveau si les Achats de l'assistant marchent déjà (à confirmer). Le signal Firestore (devisbase_signaux) est écrit par le même `signaler` que l'écran.
-  creerGestionnaire({ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: () => assistantPilotage, achats: () => assistantAchats, outilsAchats: OUTILS_ACHATS, devisBase: () => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, lienDepot: true }), // `assistantPilotage`, `assistantAchats` et `serviceDevisBase` sont définis plus bas : fonctions paresseuses, sinon ReferenceError au démarrage
+  creerGestionnaire({ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: () => assistantPilotage, achats: () => assistantAchats, outilsAchats: OUTILS_ACHATS, courrier: () => assistantCourrier, outilsCourrier: OUTILS_COURRIER, devisBase: () => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, lienDepot: true }), // `assistantPilotage`, `assistantAchats` et `serviceDevisBase` sont définis plus bas : fonctions paresseuses, sinon ReferenceError au démarrage
 );
 
 export const porte = onRequest(
@@ -188,6 +192,19 @@ const serviceAchatsPorte = creerServiceAchatsBase({
   comptesEssai: COMPTES_BASE, // A41 : la case « fournisseur d'essai » (le compte de Jérôme seul, voie de l'écran)
   journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
 });
+// Courrier (PR 3, 03/12/2026) : le service des ACTIONS (trier, ajouter et retirer une règle) sert la route /action de la porte, avec celui des Achats ; l'écran seul y a accès (n8n et
+// les assistants sont refusés avant la base). Les modules allumés de la maison (Firestore, reglages_maison/ecran, même lecture que le serveur MCP) décident quelles étiquettes sont
+// actives. Absent chez les clients (pas de Cloud SQL), comme basePorte (RESERVEES_JEROME, .github/A-FAIRE.md).
+const lireModulesActifsCourrier = async () => {
+  const r = await lireReglageDevisEcran(donnees);
+  return r.etat === 'present' ? modulesActifsMaison(r.brut) : [];
+};
+const serviceCourrierPorte = creerServiceCourrierActions({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  lireModulesActifs: lireModulesActifsCourrier,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_action', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
 export const basePorte = onRequest(
   {
     region: 'europe-west9',
@@ -206,6 +223,7 @@ export const basePorte = onRequest(
     ouvrirConnexion: ouvreurPorte,
     stockage: creerStockageGcs(),
     serviceAchats: serviceAchatsPorte,
+    serviceCourrier: serviceCourrierPorte,
     journal: (e) => process.stdout.write(`${ligneDeJournalPorte(e)}\n`),
   }),
 );
@@ -226,6 +244,14 @@ const assistantAchats = creerAssistantAchats({
   },
   lireAdresseN8n: () => texteDe('n8n_url'),
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
+});
+
+// Le Courrier lu par l'assistant (outils MCP lister_courrier, lire_courrier, lire_regles_courrier : lecture seule, tout texte d'e-mail entre balises). Mêmes injections que assistantAchats.
+const assistantCourrier = creerAssistantCourrier({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: creerOuvreurCloudSql(),
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
 });
 
 // `automatisationsDecider` : appelée par l'écran « À valider » du module Automatisations (valider, refuser ou relancer une proposition). Contrôle l'appelant (mêmes comptes que `veille`),

@@ -163,12 +163,139 @@ try {
   await verifier("C2.3 le robot ne lit pas les pièces ni les étiquettes et n'écrit ni boîtes ni étiquettes ; la porte (écran) ne peut écrire aucune table Courrier", async () => {
     const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
     const robot = { voie: 'robot_courrier', utilisateur: pb.UTILISATEUR_ROBOT_COURRIER };
-    for (const sql of ['select 1 from public.courrier_pieces limit 1', 'select 1 from public.courrier_etiquettes limit 1', "insert into public.courrier_boites (code, adresse, nom_secret) values ('z', 'z@exemple.test', 'ESPA_COURRIER_IMAP_Z')",
+    for (const sql of ['select 1 from public.courrier_pieces limit 1', "insert into public.courrier_boites (code, adresse, nom_secret) values ('z', 'z@exemple.test', 'ESPA_COURRIER_IMAP_Z')",
       'update public.courrier_courriels set objet = objet']) {
       await assert.rejects(acces.dansTransaction(await configuration(), robot, false, (cx) => cx.interroger(sql)), (e) => e.code === '42501', sql);
     }
     const nav = { voie: 'navigateur', utilisateur: 'lea@exemple.fr' };
     await assert.rejects(acces.dansTransaction(await configuration(), nav, false, (cx) => cx.interroger("insert into public.courrier_courriels (boite_id, cle_unicite, cle_type, recu_le) select id, repeat('a', 64), 'message_id', now() from public.courrier_boites limit 1")), (e) => e.code === '42501');
+    await propre();
+  });
+
+  // ———————————————— Courrier PR 3 (056) : propositions, tri, règles, justesse contre la vraie base, avec DEUX connexions réelles (concurrence).
+  const ca = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/courrier-actions.js')));
+  const pool2 = new pg.Pool({ host: racine, port, user: 'porte_fn', database: 'plan', max: 4, types: creerTypes(pg.types) });
+  const ouvrir2 = async () => { const c = await pool2.connect(); return { interroger: (s, v) => (v?.length ? c.query(s, v) : c.query(s)), liberer: (x) => c.release(x ? true : undefined) }; };
+  const MODULES_C3 = ['achatsfactures', 'courrier'];
+  const courrier3 = cb.creerServiceCourrier({ ouvrirConnexion: ouvrir, lireConfiguration: configuration, lireModulesActifs: async () => MODULES_C3, stockage: stockageCourrier, bucket: 'reserve-essai' });
+  const actions3 = ca.creerServiceCourrierActions({ lireConfiguration: configuration, ouvrirConnexion: ouvrir2, lireModulesActifs: async () => MODULES_C3 });
+  const ecran3 = { voie: 'navigateur', email: 'lea@exemple.fr' };
+  const trier3 = (piece_id, etiquette, tri_vu = null, email = 'lea@exemple.fr') => actions3.executer({ voie: 'navigateur', email }, { action: 'courrier_trier', piece_id, etiquette, tri_vu });
+  const pdf3 = (n) => ({ nom: `c3-${n}.pdf`, type: 'application/pdf', contenu: PDF_ESSAI, taille: PDF_ESSAI.length });
+  const pieceDe = (objet) => adminCourrier(`select p.id from public.courrier_pieces p join public.courrier_courriels c on c.id = p.courriel_id where c.objet = '${objet}' order by p.rang limit 1`);
+  let regle1 = null; let numFA = 0;
+  await verifier("C3.1 règles réelles : deux ajouts au même instant (deux connexions) = deux numéros différents ; texte déjà pris refusé ; numéros d'un autre espace indépendants", async () => {
+    adminCourrier("select public.courrier_preparer_espace('esp-a'); select public.courrier_preparer_espace('esp-b')");
+    const [x, y] = await Promise.all([actions3.executer(ecran3, { action: 'courrier_ajouter_regle', debut_objet: 'FA-', etiquette: 'facture' }), actions3.executer(ecran3, { action: 'courrier_ajouter_regle', debut_objet: 'BL', etiquette: 'bl' })]);
+    assert.deepEqual([x.numero, y.numero].sort(), [1, 2]);
+    regle1 = x.numero === 1 ? x.regle_id : y.regle_id; numFA = x.numero;   // lequel des deux ajouts simultanés passe en premier n'est pas fixé
+    await assert.rejects(actions3.executer(ecran3, { action: 'courrier_ajouter_regle', debut_objet: 'fa-', etiquette: 'bl' }), (e) => e.statut === 409 && e.code === 'regle_existe');
+    await assert.rejects(actions3.executer(ecran3, { action: 'courrier_ajouter_regle', debut_objet: ' F ', etiquette: 'bl' }), (e) => e.code === 'texte_trop_court');
+    espace = 'esp-b';
+    try {
+      const b = await actions3.executer(ecran3, { action: 'courrier_ajouter_regle', debut_objet: 'FA-', etiquette: 'facture' });
+      assert.equal(b.numero, 1, 'l\'espace B a sa propre suite');
+    } finally { espace = 'esp-a'; }
+    assert.equal(adminCourrier("select count(*) from public.courrier_regles where espace_id = 'esp-a'"), '2');
+    assert.equal(adminCourrier("select string_agg(distinct cree_par || '/' || par_ou, ',') from public.courrier_regles where espace_id = 'esp-a'"), 'lea@exemple.fr/ecran');
+    await propre();
+  });
+  await verifier("C3.2 dépôt réel : la proposition de chaque pièce est écrite par robot:courrier (règle n° 1 = Facture) ; un objet sans règle : « pas de proposition »", async () => {
+    await courrier3.deposer('1', courrierEmail({ messageId: '<c3-a@exemple.test>', objet: 'TR : FA-2026-118', pieces: [pdf3(1), pdf3(2)] }));
+    await courrier3.deposer('1', courrierEmail({ messageId: '<c3-b@exemple.test>', objet: 'Bonjour C3', pieces: [pdf3(3)] }));
+    assert.equal(adminCourrier("select string_agg(x.proposition || '/' || r.numero || '/' || x.cree_par || '/' || x.par_ou, ',') from public.courrier_propositions x join public.courrier_regles r on r.id = x.regle_id where x.espace_id = 'esp-a' and x.regle_id is not null"), `facture/${numFA}/robot:courrier/robot:courrier,facture/${numFA}/robot:courrier/robot:courrier`);
+    assert.equal(adminCourrier("select count(*) from public.courrier_propositions x join public.courrier_pieces p on p.id = x.piece_id join public.courrier_courriels c on c.id = p.courriel_id where c.objet = 'Bonjour C3' and x.proposition is null and x.regle_id is null"), '1');
+    assert.equal(adminCourrier("select proposition from public.v_courrier where objet = 'TR : FA-2026-118' order by rang limit 1"), 'facture');
+    await propre();
+  });
+  await verifier("C3.3 deux tris au même instant sur la même pièce (deux connexions réelles) : un seul passe, l'autre reçoit « déjà triée » ; justesse écrite ; jamais Facture ET BL", async () => {
+    const piece = pieceDe('TR : FA-2026-118');
+    const r = await Promise.allSettled([trier3(piece, 'facture'), trier3(piece, 'bl', null, 'max@exemple.fr')]);
+    assert.equal(r.filter((x) => x.status === 'fulfilled').length, 1);
+    const ko = r.find((x) => x.status === 'rejected');
+    assert.deepEqual([ko.reason.statut, ko.reason.code], [409, 'deja_trie']);
+    assert.equal(adminCourrier(`select count(*) from public.courrier_tris where piece_id = '${piece}'`), '1');
+    const gagnant = adminCourrier(`select etiquette || '/' || etiquette_proposee || '/' || juste || '/' || (select numero from public.courrier_regles where id = regle_id) from public.courrier_tris where piece_id = '${piece}'`);
+    assert.match(gagnant, new RegExp(`^(facture/facture/true/${numFA}|bl/facture/false/${numFA})$`));
+    // un tri_vu périmé est refusé ; le bon tri_vu permet la correction (nouvelle ligne, le dernier fait foi)
+    const premier = adminCourrier(`select id from public.courrier_tris where piece_id = '${piece}'`);
+    await assert.rejects(trier3(piece, 'sans_suite', '00000000-0000-4000-8000-0000000000aa'), (e) => e.code === 'deja_trie');
+    await trier3(piece, 'sans_suite', premier);
+    assert.equal(adminCourrier(`select count(*) from public.courrier_tris where piece_id = '${piece}'`), '2');
+    assert.equal(adminCourrier(`select tri_etiquette from public.v_courrier where piece_id = '${piece}'`), 'sans_suite');
+    await propre();
+  });
+  await verifier("C3.4 une règle ajoutée recalcule les pièces NON triées (nouvelle ligne), pas les triées (figées) ; une règle retirée aussi ; les triées gardent leur proposition", async () => {
+    const libre = pieceDe('Bonjour C3');
+    const avant = Number(adminCourrier(`select count(*) from public.courrier_propositions where piece_id = '${libre}'`));
+    const triee = pieceDe('TR : FA-2026-118');
+    const avantTriee = Number(adminCourrier(`select count(*) from public.courrier_propositions where piece_id = '${triee}'`));
+    const r = await actions3.executer(ecran3, { action: 'courrier_ajouter_regle', debut_objet: 'Bonjour', etiquette: 'sans_suite' });
+    assert.equal(r.numero, 3);
+    assert.equal(adminCourrier(`select count(*) from public.courrier_propositions where piece_id = '${libre}'`), String(avant + 1));
+    assert.equal(adminCourrier(`select proposition from public.v_courrier where piece_id = '${libre}'`), 'sans_suite');
+    assert.equal(adminCourrier(`select count(*) from public.courrier_propositions where piece_id = '${triee}'`), String(avantTriee), 'la pièce triée est figée');
+    await actions3.executer(ecran3, { action: 'courrier_retirer_regle', regle_id: r.regle_id });
+    assert.equal(adminCourrier(`select count(*) from public.courrier_propositions where piece_id = '${libre}'`), String(avant + 2));
+    assert.equal(adminCourrier(`select coalesce(proposition, 'aucune') from public.v_courrier where piece_id = '${libre}'`), 'aucune');
+    await assert.rejects(actions3.executer(ecran3, { action: 'courrier_retirer_regle', regle_id: r.regle_id }), (e) => e.code === 'regle_deja_retiree');
+    assert.equal(adminCourrier(`select count(*) from public.courrier_regles where id = '${r.regle_id}'`), '1', 'la règle retirée reste dans la base');
+    assert.equal(adminCourrier("select count(*) from public.v_courrier_regles_etat v join public.courrier_regles r on r.id = v.regle_id where r.espace_id = 'esp-a'"), '2');
+    await propre();
+  });
+  await verifier("C3.5 un tri et un recalcul au même instant : le tri est toujours jugé contre la dernière proposition écrite AVANT lui ; après lui, la proposition est figée", async () => {
+    await courrier3.deposer('1', courrierEmail({ messageId: '<c3-c@exemple.test>', objet: 'FA-C3-5', pieces: [pdf3(5)] }));
+    const piece = pieceDe('FA-C3-5');
+    const [t, a] = await Promise.all([trier3(piece, 'facture'), actions3.executer(ecran3, { action: 'courrier_ajouter_regle', debut_objet: 'FA-C3', etiquette: 'bl' })]);
+    assert.ok(t.ok && a.ok);
+    assert.equal(adminCourrier(`select (t.proposition_id = (select x.id from public.courrier_propositions x where x.piece_id = t.piece_id order by x.ordre desc limit 1))::text from public.courrier_tris t where t.piece_id = '${piece}'`), 'true', 'le tri est jugé contre la DERNIÈRE proposition de la pièce');
+    assert.equal(adminCourrier(`select count(*) from public.courrier_propositions x where x.piece_id = '${piece}' and x.ordre > (select p.ordre from public.courrier_propositions p where p.id = (select t.proposition_id from public.courrier_tris t where t.piece_id = '${piece}'))`), '0', 'aucune proposition après celle contre laquelle le tri a été jugé');
+    await propre();
+  });
+  await verifier("C3.6 les voies refusées : n8n et assistants avant la base (aucune ligne écrite) ; le rôle robot_courrier n'écrit ni tri, ni règle, ni journal, ni étiquette, ne lit ni propositions ni tris", async () => {
+    const piece = pieceDe('Bonjour C3');
+    const avant = adminCourrier('select (select count(*) from public.courrier_tris) || \'/\' || (select count(*) from public.courrier_regles)');
+    for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier']) {
+      await assert.rejects(actions3.executer({ voie, email: 'lea@exemple.fr' }, { action: 'courrier_trier', piece_id: piece, etiquette: 'sans_suite' }), (e) => e.code === 'voie_refusee', voie);
+    }
+    assert.equal(adminCourrier('select (select count(*) from public.courrier_tris) || \'/\' || (select count(*) from public.courrier_regles)'), avant);
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const robot = { voie: 'robot_courrier', utilisateur: pb.UTILISATEUR_ROBOT_COURRIER };
+    for (const sql of ['select 1 from public.courrier_tris limit 1', 'select 1 from public.courrier_propositions limit 1', 'select 1 from public.v_courrier limit 1',
+      "insert into public.courrier_etiquettes (code, nom_affiche, module_cible, rang) values ('x', 'X', 'courrier', 9)", "insert into public.courrier_regles (numero, debut_objet, debut_objet_compare, etiquette) values (50, 'zz', 'zz', 'bl')",
+      'insert into public.courrier_regles_journal (regle_id, geste) select id, \'retiree\' from public.courrier_regles limit 1', 'update public.courrier_propositions set cree_le = cree_le']) {
+      await assert.rejects(acces.dansTransaction(await configuration(), robot, false, (cx) => cx.interroger(sql)), (e) => e.code === '42501', sql);
+    }
+    // lecture permise au robot : règles, journal, étiquettes
+    for (const sql of ['select 1 from public.courrier_regles limit 1', 'select 1 from public.courrier_regles_journal limit 1', 'select 1 from public.courrier_etiquettes limit 1']) {
+      await acces.dansTransaction(await configuration(), robot, true, (cx) => cx.interroger(sql));
+    }
+    // l'écran (rôle porte) : aucune écriture d'étiquette, aucune mise à jour d'un tri
+    const nav = { voie: 'navigateur', utilisateur: 'lea@exemple.fr' };
+    for (const sql of ["insert into public.courrier_etiquettes (code, nom_affiche, module_cible, rang) values ('x', 'X', 'courrier', 9)", 'update public.courrier_tris set cree_le = cree_le', 'delete from public.courrier_regles']) {
+      await assert.rejects(acces.dansTransaction(await configuration(), nav, false, (cx) => cx.interroger(sql)), (e) => e.code === '42501', sql);
+    }
+    await propre();
+  });
+  await verifier("C3.7 /action : la route sert le Courrier pour l'écran, n8n est refusé (403) avant la base ; les actions des Achats répondent comme avant", async () => {
+    const piece = pieceDe('Bonjour C3');
+    g = pb.creerGestionnaireBasePorte({
+      serviceAchats: achats, serviceCourrier: actions3, lireConfiguration: configuration, lireCleN8n: async () => cleN8n,
+      verifierJeton: async (j) => ({ email: `${j}@exemple.fr`, email_verified: true, role: 'authenticated', espace_base: espace }),
+      estCompteAutorise: async (e) => !comptesRefuses.has(e), ouvrirConnexion: ouvrir, stockage: {}, originesParDefaut: () => [],
+    });
+    try {
+      const avant = adminCourrier('select count(*) from public.courrier_tris');
+      assert.equal((await appel('POST', '/action/courrier_trier', N, { piece_id: piece, etiquette: 'sans_suite' })).statut, 403);
+      assert.equal(adminCourrier('select count(*) from public.courrier_tris'), avant);
+      const r = await appel('POST', '/action/courrier_trier', NAV('lea'), { piece_id: piece, etiquette: 'sans_suite' });
+      assert.equal(r.statut, 200, JSON.stringify(r.json));
+      assert.equal(r.json.ok, true);
+      assert.equal(adminCourrier(`select cree_par || '/' || par_ou from public.courrier_tris where piece_id = '${piece}'`), 'lea@exemple.fr/ecran');
+      assert.equal((await appel('POST', '/action/courrier_regler_etiquettes', NAV('lea'), {})).statut, 404);
+      assert.equal((await appel('GET', '/rest/v1/courrier_tris?limit=1', NAV('lea'))).statut, 403, 'jamais la table en direct pour l\'écran');
+      assert.equal((await appel('GET', '/rest/v1/v_courrier?select=piece_id,proposition&limit=1', NAV('lea'))).statut, 200);
+    } finally { g = fabriquerGestionnaire(); }
     await propre();
   });
 
@@ -1528,6 +1655,7 @@ try {
     await propre();
   });
   await verifier('11 fin : connexion toujours propre', propre);
+  await pool2.end();
   await pool.end();
 } catch (e) {
   echecs += 1;

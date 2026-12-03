@@ -138,7 +138,9 @@ declare v text;
   -- PR 2 (055) : le dépôt réel : lecture des boîtes, de leur journal, des tournées et des e-mails ; ajout des e-mails, des pièces et des tournées. RIEN d'autre.
   v_permis text[] := array['journal_modifications:INSERT', 'essai_depot_courrier:SELECT', 'essai_depot_courrier:INSERT',
     'courrier_boites:SELECT', 'courrier_boites_journal:SELECT', 'courrier_tournees:SELECT', 'courrier_courriels:SELECT', 'v_courrier_boites:SELECT',
-    'courrier_courriels:INSERT', 'courrier_pieces:INSERT', 'courrier_tournees:INSERT'];
+    'courrier_courriels:INSERT', 'courrier_pieces:INSERT', 'courrier_tournees:INSERT',
+    -- PR 3 (056) : lire les règles, leur journal et les étiquettes pour proposer ; ajouter des propositions. Rien d'autre (jamais les tris).
+    'courrier_regles:SELECT', 'courrier_regles_journal:SELECT', 'courrier_etiquettes:SELECT', 'courrier_propositions:INSERT'];
   -- Les seules fonctions qu'il exécute : celles du socle (054).
   v_fonctions text[] := array['espace_courant()', 'utilisateur_courant()', 'espace_obligatoire()', 'utilisateur_obligatoire()',
     'socle_qui_et_quand()', 'socle_pas_de_suppression()', 'ajout_seul()', 'socle_journal()', 'journal_modifications_avant()',
@@ -173,8 +175,9 @@ set role robot_courrier;
 do $$
 declare r record; v_essais int := 0; v_etat text;
   -- 2.14 : ce que le robot peut VRAIMENT faire sur les tables Courrier (055) : lire ces quatre tables, ajouter dans ces trois. Chaque cas est essayé des deux côtés.
-  v_lit text[] := array['courrier_boites', 'courrier_boites_journal', 'courrier_tournees', 'courrier_courriels', 'v_courrier_boites'];
-  v_ajoute text[] := array['courrier_courriels', 'courrier_pieces', 'courrier_tournees'];
+  v_lit text[] := array['courrier_boites', 'courrier_boites_journal', 'courrier_tournees', 'courrier_courriels', 'v_courrier_boites',
+    'courrier_regles', 'courrier_regles_journal', 'courrier_etiquettes'];   -- 056 : les trois dernières, pour proposer
+  v_ajoute text[] := array['courrier_courriels', 'courrier_pieces', 'courrier_tournees', 'courrier_propositions'];   -- 056 : courrier_propositions
 begin
   for r in select c.relname, c.relkind from pg_class c
             where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') and c.relname <> 'essai_depot_courrier'

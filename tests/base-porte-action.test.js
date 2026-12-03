@@ -321,6 +321,7 @@ describe('A6 service des Achats : voies d’assistant (appelées dans le process
   test('A6-8b branchement : basePorte reçoit le service des Achats ; aucune nouvelle fonction exportée ; le service n’importe ni pg ni le connecteur', () => {
     const index = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
     assert.match(index, /serviceAchats: serviceAchatsPorte/);
+    assert.match(index, /serviceCourrier: serviceCourrierPorte/); // PR 3 du Courrier : la route /action sert aussi le Courrier
     assert.match(index, /creerServiceAchatsBase\(/);
     assert.ok(!/export const achats/i.test(index), 'aucune nouvelle entrée publique');
     const code = readFileSync(new URL('../functions/src/base/achats-base.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');

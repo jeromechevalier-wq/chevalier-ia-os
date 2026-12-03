@@ -132,7 +132,7 @@ begin
      and ((c.relname like 'courrier\_%' and cf.relname not like 'courrier\_%') or (cf.relname like 'courrier\_%' and c.relname not like 'courrier\_%'));
   if v is not null then raise exception '2.6 : clé étrangère entre Courrier et un autre module : %', v; end if;
   perform pg_temp.egal((select count(*)::int from pg_constraint k join pg_class c on c.oid = k.conrelid
-                         where k.contype = 'f' and c.relname like 'courrier\_%'), 5, '2.6 : les clés étrangères de Courrier sont toutes DANS Courrier (cinq, composées avec l''espace)');
+                         where k.contype = 'f' and c.relname like 'courrier\_%'), 17, '2.6 : les clés étrangères de Courrier sont toutes DANS Courrier (cinq en 055, douze en 056 : règles 1, journal des règles 1, propositions 4, tris 6 ; composées avec l''espace)');
 end $$;
 
 -- ------------------------------------------------------------------ 2.7 : aucune mise à jour ni suppression, sur CHAQUE table Courrier ; les états se lisent par la dernière ligne
@@ -312,7 +312,7 @@ end $$;
 -- Chaque refus ESSAYÉ sous le rôle : le robot ne lit ni les pièces, ni les étiquettes, ni les vues ; n'écrit ni boîtes, ni journal des boîtes, ni étiquettes ;
 -- ne modifie ni ne supprime rien ; aucune table de propositions n'existe encore.
 select pg_temp.doit_echouer('select 1 from public.courrier_pieces limit 1', 'MESSAGE:permission denied');
-select pg_temp.doit_echouer('select 1 from public.courrier_etiquettes limit 1', 'MESSAGE:permission denied');
+-- (056 : le robot LIT les étiquettes, pour proposer ; il ne les écrit toujours pas : refus ci-dessous.)
 select pg_temp.doit_echouer('select 1 from public.v_courrier limit 1', 'MESSAGE:permission denied');
 select 1 as robot_lit_v_courrier_boites from public.v_courrier_boites limit 1;
 select pg_temp.doit_echouer('insert into public.courrier_etiquettes (code, nom_affiche, module_cible, rang) values (''pirate'', ''Pirate'', ''courrier'', 9)', 'MESSAGE:permission denied');
@@ -335,7 +335,7 @@ begin
   select count(*)::int into v_n from public.journal_modifications j
    where j.table_nom in ('courrier_courriels', 'courrier_pieces', 'courrier_tournees') and j.action = 'insert' and j.qui = 'robot:courrier' and j.par_ou = 'robot:courrier';
   perform pg_temp.egal(v_n, 5, '2.14 : le journal automatique a reçu une ligne par ligne déposée (1 e-mail, 2 pièces, 2 tournées)');
-  perform pg_temp.egal(to_regclass('public.courrier_propositions') is null, true, '2.14 : aucune table de propositions en PR 2 (elle arrive en PR 3)');
+  perform pg_temp.egal(to_regclass('public.courrier_propositions') is not null, true, '2.14 : la table de propositions est arrivée avec la 056 (PR 3), le dépôt de la PR 2 n''en écrivait aucune');
   perform pg_temp.egal((select count(*)::int from public.courrier_tournees t where t.debut_id is not null), 1, '2.14 : la ligne de fin de tournée est reliée à son début');
   perform pg_temp.doit_echouer(format('insert into public.courrier_tournees (boite_id, etat, debut_id) values (%L, %L, %L)', current_setting('t.boite_a1'), 'en_cours', gen_random_uuid()), 'MESSAGE:courrier_tournees_debut');
 end $$;
@@ -576,7 +576,7 @@ select pg_temp.entrer(null, '');
 -- Simulation dans une transaction annulée : une table courrier_propositions (marque de 056) et une v_courrier élargie d'une colonne, puis le rejeu de 055.
 begin;
 select pg_temp.entrer(null, '');
-create table public.courrier_propositions (id int);
+create table if not exists public.courrier_propositions (id int);   -- 056 l'a déjà créée : « if not exists »
 select format('create or replace view public.v_courrier with (security_invoker = true) as select x.*, ''056''::text as colonne_056 from (%s) x',
               rtrim(pg_get_viewdef('public.v_courrier'::regclass), ';')) as ddl_large \gset
 :ddl_large;
