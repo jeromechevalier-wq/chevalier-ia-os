@@ -38,7 +38,7 @@ const contenu = (v) => (v instanceof Node ? v : (v === null || v === undefined ?
  *  - (PR 8 du Courrier) echecRangement ({ texte }) + reessayer() : le tri est écrit mais son rangement a échoué : le texte et « Réessayer » s'affichent sous les boutons ; reessayer() se comporte comme valider() ;
  *  - (PR 8) corrigerBloque ({ texte }) : « Corriger » grisé avec une bulle ⓘ ; le résultat de valider() peut le faire aussi (`bloquerCorriger`) ;
  *  - (PR 8) detail (texte ou élément) : la zone « Détail » sous le cadre ; messageInitial (texte) : message affiché d'entrée sous les boutons.
- * Rend { element, recharger(), actualiserNavigation(navigation), detruire() }.
+ * Rend { element, recharger(), actualiserNavigation(navigation), actualiserEtat({ libelle, classe }), detruire() }.
  */
 export function monterDocumentEtiquettes(conteneur, options = {}) {
   feuilleGabarit();
@@ -50,6 +50,7 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
   const boutonsNav = {};
   let texteNav = null;
   let elementNav = null;
+  let pastille = null;
   let fermerMenu = null;
   let etat = etatInitial(o.rangement, o.messageInitial);
   let vivant = true;
@@ -71,7 +72,7 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
     const retour = o.retour && lienSur(o.retour.href)
       ? h('a', { class: 'bouton-icone de-retour', href: lienSur(o.retour.href), 'aria-label': String(o.retour.libelle || TEXTES.retour), dataset: { action: 'retour' } }, icone('chevron-left', { taille: 18 }))
       : null;
-    const pastille = o.etat?.libelle ? h('span', { class: `badge ${o.etat.classe ? String(o.etat.classe) : 'badge-attention'} de-etat`, dataset: { role: 'de-etat' } }, String(o.etat.libelle)) : null;
+    pastille = o.etat?.libelle ? h('span', { class: `badge ${o.etat.classe ? String(o.etat.classe) : 'badge-attention'} de-etat`, dataset: { role: 'de-etat' } }, String(o.etat.libelle)) : null;
     const gauche = h('div', { class: 'de-titre-zone' },
       h('h1', { class: 'de-titre', dataset: { role: 'de-titre' } }, retour, h('span', {}, contenu(o.titre))),
       pastille);
@@ -103,6 +104,13 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
     if (texteNav && nav) { texteNav.textContent = nav.texte; majNavigation(); }
   }
 
+  /** La pastille d'état du haut change sans remonter le gabarit (après un « Valider » : « À valider » devient « Rangé dans … »). */
+  function actualiserEtat(e) {
+    if (!pastille || !e?.libelle) return;
+    pastille.textContent = String(e.libelle);
+    pastille.className = `badge ${e.classe ? String(e.classe) : 'badge-attention'} de-etat`;
+  }
+
   /** Les flèches se grisent pendant un « Valider » en cours (on ne quitte pas une pièce dont le rangement n'a pas encore répondu). */
   function majNavigation() {
     const n = etatNavigation(o.navigation, { enCours: etat.enCours });
@@ -118,7 +126,7 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
   }
 
   const surTouche = (e) => {
-    if (!vivant) return;
+    if (!vivant || e.defaultPrevented) return; // une poignée ou un champ qui a déjà pris la flèche la garde
     if (!racine.isConnected) { detruire(); return; }
     if (!etatNavigation(o.navigation)) return;
     const cible = e.target;
@@ -283,5 +291,5 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
   }
 
   recharger();
-  return { element: racine, recharger, actualiserNavigation, detruire };
+  return { element: racine, recharger, actualiserNavigation, actualiserEtat, detruire };
 }

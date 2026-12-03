@@ -353,13 +353,12 @@ describe('3 ce que chaque voie peut faire', () => {
     const { readdirSync } = await import('node:fs');
     const racine = new URL('../js/modules/', import.meta.url);
     let texte = '';
-    for (const d of readdirSync(racine).filter((n) => n.startsWith('achats') || n === 'tableauachats')) {
+    for (const d of readdirSync(racine).filter((n) => n.startsWith('achats') || n === 'tableauachats' || n === 'courrier')) {
       for (const f of readdirSync(new URL(`${d}/`, racine)).filter((n) => n.endsWith('.js'))) texte += readFileSync(new URL(`${d}/${f}`, racine), 'utf8');
     }
     // 053 (note de suivi) : v_discussions_suivi est lue par l'écran (a-negocier-donnees.js, PR B) : plus aucune exception, comme les autres vues.
-    // Courrier V1 (PR 3, 03/12/2026) : les vues v_courrier* sont ouvertes à l'écran par la porte, mais l'écran du Courrier n'arrive qu'en PR 8 (il vivra dans js/modules/courrier, pas dans Achats) :
-    // seules ces vues sont exemptées, avec ce contrôle repris quand l'écran existera (voir tests/courrier-tri-regles.test.js, 3.1x, qui vérifie en attendant leur présence dans la liste).
-    for (const nom of LECTURES_NAVIGATEUR.filter((n) => !n.startsWith('v_courrier'))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
+    // Courrier V1 (PR 8, 03/12/2026) : l'écran du Courrier (js/modules/courrier) lit les vues v_courrier* ; les quatre vues de l'écran sont contrôlées ; les autres (règles, statistiques) restent exemptées jusqu'à la PR 9.
+    for (const nom of LECTURES_NAVIGATEUR.filter((n) => !n.startsWith('v_courrier') || ['v_courrier', 'v_courrier_compteurs', 'v_courrier_etiquettes', 'v_courrier_bandeau'].includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
   test('CS-8 les deux vues lisibles par l’écran ; l’assistant lit les chiffres, pas les lignes', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('v_hausses_calcul_surcout'), '047 : les chiffres des deux montants, lus par l’écran');

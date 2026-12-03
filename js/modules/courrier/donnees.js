@@ -31,6 +31,7 @@ export function creerDonnees({ client }) {
     try {
       return await c().lire(VUE_PIECES, { colonnes: [...colonnes, ...COLONNES_RANGEMENT], ...options });
     } catch (premiere) {
+      if (premiere?.statut !== 400) throw premiere; // seule une colonne inconnue (400) fait relire sans les colonnes de rangement ; une panne reste une panne
       try {
         return await c().lire(VUE_PIECES, { colonnes, ...options });
       } catch { throw premiere; }
@@ -66,12 +67,10 @@ export function creerDonnees({ client }) {
     return (await lireCompteurs()).aValider;
   }
 
-  /** Les boîtes surveillées (une ligne par boîte active) : le bandeau « boîte non lue » et l'adresse de réception (ligne « À : »). Une vue absente ou refusée : aucune boîte (l'écran reste affiché). */
+  /** Les boîtes surveillées (une ligne par boîte active) : le bandeau « boîte non lue » et l'adresse de réception (ligne « À : »). Une lecture en échec LÈVE : l'écran le dit (liste) ou s'en passe (tri : « À : » devient « – »). */
   async function lireBoites() {
-    try {
-      const r = await c().lire(VUE_BANDEAU, { colonnes: COLONNES_BANDEAU, tri: ['boite_id'] });
-      return r.lignes;
-    } catch { return []; }
+    const r = await c().lire(VUE_BANDEAU, { colonnes: COLONNES_BANDEAU, tri: ['boite_id'] });
+    return r.lignes;
   }
 
   /** « Valider » : écrit le tri de CETTE pièce (la porte décide du rangement). `triVu` : le tri que l'écran a sous les yeux (refus si quelqu'un d'autre est passé entre-temps). Rend la réponse entière. */

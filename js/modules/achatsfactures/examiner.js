@@ -144,7 +144,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     navLue = true;
     const n = await navigateur();
     if (!vivant || !n) return;
-    navFactures = navigateurDocuments(n, { enCours: () => occupe });
+    // Les flèches sont éteintes pendant une écriture ET tant qu'un choix n'est pas validé (chantier, agence choisie à la main, motif) : on ne perd jamais ce qui est saisi.
+    const choixNonValides = () => Boolean(d?.f?.statut === 'a_valider' && (choixChantier || motifAccept.trim() || (choixAgence && !agenceDevinee)));
+    navFactures = navigateurDocuments(n, { enCours: () => occupe || choixNonValides() });
     rendre();
   }
 
@@ -493,6 +495,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Écriture réussie. `ecrit` (A30) = { attendu, corriger } : la page montre TOUT DE SUITE ce que le serveur a confirmé, puis relit la facture (voir `charger`). */
   async function apresEcriture(message, ecrit = null) {
     majCompteurMenu();
+    navFactures?.arreter(); navFactures = null; navLue = false; // le navigateur est relu avec la facture (la liste des factures à valider a changé)
     poserOccupe(false); erreurDecision = '';
     if (ecrit && d && vivant) { d = { ...d, f: ecrit.corriger(d.f) }; rendre(); }
     await charger(true, ecrit);

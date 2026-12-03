@@ -78,7 +78,7 @@ test('8.9 la dernière pièce validée : le navigateur disparaît (plus rien à 
 test('8.10 pièce sans proposition (v7-5) : « Pas de proposition » avec sa raison ; « Valider » grisé tant que rien n’est choisi dans « Corriger »', async ({ page }) => {
   await ouvrirTri(page, 'p5');
   await expect(page.locator('[data-role="de-sans-proposition"]')).toHaveText('Pas de proposition');
-  await expect(page.locator('[data-role="de-raison"]')).toHaveText('Pas de proposition : aucune règle ne correspond');
+  await expect(page.locator('[data-role="de-raison"]')).toHaveText('Aucune règle ne correspond à l’objet');
   await expect(valider(page)).toBeDisabled();
   await expect(valider(page)).not.toHaveClass(/bouton-principal/);
   await capturer(page, '8.10-sans-proposition');
@@ -121,7 +121,10 @@ test('8.12 pièce déjà rangée dans Achats : « Corriger » grisé, une bulle 
 
 test('8.13 un e-mail de deux pièces : chaque pièce a son tri, indépendant ; la mention « pièce 2 sur 2 » s’affiche', async ({ page }) => {
   await ouvrirTri(page, 'p3');
-  await expect(page.locator('[data-role="lecteur-email"]')).toContainText('(pièce 2 sur 2 de cet e-mail)');
+  // E1 (dessin v7-4) : le lecteur liste toutes les pièces (l'autre grisée) ; la mention va dans le cadre de droite, sous le nom.
+  await expect(page.locator('[data-role="lecteur-email"] .courrier-sur-titre')).toHaveText('Pièces jointes (2)');
+  await expect(page.locator('[data-role="autre-piece"]')).toContainText('FA-2026-120.pdf');
+  await expect(page.locator('[data-role="de-nom"] [data-role="mention-piece"]')).toHaveText('(pièce 2 sur 2 de cet e-mail)');
   await capturer(page, '8.13-piece-2-sur-2');
   await corriger(page).click();
   await page.getByRole('menuitem', { name: 'BL' }).click();
@@ -324,4 +327,37 @@ test('8.9 retour : la flèche « Retour à la liste » ramène à la liste, qui 
   await expect(page.locator('[data-action="retour"]')).toHaveAttribute('aria-label', 'Retour à la liste');
   await page.locator('[data-action="retour"]').click();
   await expect(page.locator('[data-role="zone-liste"] table')).toBeVisible();
+});
+
+test('8.8 deux « Valider » de suite sur la même pièce : le second porte tri_vu = tri_id du premier (jamais le tri figé de l’ouverture)', async ({ page }) => {
+  await ouvrirTri(page, 'p5');
+  await corriger(page).click();
+  await page.getByRole('menuitem', { name: 'Sans suite' }).click();
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé dans Sans suite');
+  const premier = await page.evaluate(() => window.__faux.pieces.find((p) => p.piece_id === 'p5').tri_id);
+  await corriger(page).click();
+  await page.getByRole('menuitem', { name: 'BL' }).click();
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé comme BL');
+  const appels = await appelsVers(page, '/action/courrier_trier');
+  expect(appels).toHaveLength(2);
+  expect(appels[0]).toEqual({ piece_id: 'p5', etiquette: 'sans_suite' });
+  expect(premier).toBeTruthy();
+  expect(appels[1].tri_vu).toBe(premier); // le second « Valider » porte le tri écrit par le premier
+});
+
+test('8.8 la pastille d’état du haut suit : « À valider » devient « Rangé dans Factures » après « Valider »', async ({ page }) => {
+  await ouvrirTri(page, 'p1');
+  await expect(page.locator('[data-role="de-etat"]')).toHaveText('À valider');
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toBeVisible();
+  await expect(page.locator('[data-role="de-etat"]')).toHaveText('Rangé dans Factures');
+  await expect(page.locator('[data-role="de-etat"]')).toHaveClass(/badge-succes/);
+});
+
+test('8.18 rangement en échec d’un BL : le texte nomme « Rangement comme BL » (pas « Factures »)', async ({ page }) => {
+  const p = [base('pz', 'mz', { ...bleu, nom_fichier: 'bl.pdf', objet: 'Livraison', recu_le: '2026-12-02T08:00:00Z', tri_id: 'tri-z', tri_etiquette: 'bl', tri_etiquette_proposee: 'bl', proposition: 'bl', rangement_erreur: 'Achats est indisponible' })];
+  await ouvrirTri(page, 'pz', { pieces: p });
+  await expect(page.locator('[data-role="de-echec-rangement"]')).toContainText('Rangement comme BL en échec : Achats est indisponible');
 });

@@ -948,3 +948,26 @@ test('8.17 Examiner : navigateur « N sur M » sur une facture à valider (flèc
   await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
   await expect(page.locator('[data-role="de-navigation"]')).toHaveCount(0);
 });
+
+test('8.17 la poignée de largeur garde les flèches : ← → sur le séparateur ne changent pas de facture', async ({ page }) => {
+  await ouvrirExaminer(page, 'a1');
+  const url = page.url();
+  await page.locator('[data-role="separateur"]').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForTimeout(300);
+  expect(page.url()).toBe(url);
+});
+
+test('8.17 après une décision le navigateur se relit : la facture décidée n’en a plus, une autre facture à valider voit son total baisser', async ({ page }) => {
+  const autre = lignesTable().find((f) => f.statut === 'a_valider' && !f.archivee_le && f.id !== 'a1').id;
+  await ouvrirExaminer(page, 'a1');
+  const nav = page.locator('[data-role="de-navigation"] [data-role="de-nav-texte"]');
+  const total = Number((await nav.innerText()).trim().split(' ')[2]);
+  await versVerifications(page);
+  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="de-navigation"]')).toHaveCount(0); // décidée : plus de navigateur
+  await page.evaluate((id) => { location.hash = `#/achatsfactures/examiner/${id}`; }, autre);
+  await expect(page.locator('[data-role="de-navigation"] [data-role="de-nav-texte"]')).toHaveText(new RegExp(`^\\d+ sur ${total - 1}$`));
+});

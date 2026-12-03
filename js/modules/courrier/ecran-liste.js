@@ -5,7 +5,8 @@ import { h, icone, iconeInfo, remplir, vider, valeurManquante } from '../../os/u
 import { naviguer, lien } from '../../os/router.js';
 import { barreListe } from '../crm/barre-liste.js';
 import { verifierAcces } from '../../os/acces-base.js';
-import { TEXTES, ROUTE_TRI, COLONNES, compter, filtrer, trier, triApresClic, sousTitre, texteListeVide } from './logique.js';
+import { annoncerCompteur } from '../../os/badges.js';
+import { TEXTES, ROUTE_TRI, COLONNES, compter, filtrer, trier, triApresClic, sousTitre, texteListeVide, CLE_COMPTEUR_COURRIER } from './logique.js';
 import { lireEtat, poserEtat } from './etat.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import { dessinerBandeau } from './bandeau.js';
@@ -52,6 +53,7 @@ export function rendreListe(conteneur, { donnees, verifier = verifierAcces, main
   let compteurs = null;
   let boites = [];
   let pret = false;
+  let tronque = false;
   let bandeauDeplie = false;
 
   const sousTitreEl = h('p', { class: 'compteur-liste', dataset: { role: 'sous-titre' } });
@@ -90,7 +92,7 @@ export function rendreListe(conteneur, { donnees, verifier = verifierAcces, main
     const { recherche, pastille, tri } = lireEtat();
     const visibles = trier(filtrer(pieces, { recherche, pastille }), tri);
     if (!visibles.length) {
-      remplir(zone, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, texteListeVide({ recherche, pastille, total: pieces.length }))));
+      remplir(zone, tronque ? h('p', { class: 'courrier-liste-incomplete', role: 'status', dataset: { role: 'liste-incomplete' } }, TEXTES.listeIncomplete) : null, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, texteListeVide({ recherche, pastille, total: pieces.length }))));
       return;
     }
     const ouvrir = (p) => (e) => { if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); naviguer(`${ROUTE_TRI}/${encodeURIComponent(p.id)}`); };
@@ -101,7 +103,7 @@ export function rendreListe(conteneur, { donnees, verifier = verifierAcces, main
     const lignes = visibles.map((p) => h('tr', {
       class: 'ligne-liste', tabIndex: 0, dataset: { piece: p.id }, 'aria-label': `Trier la pièce : ${p.nomFichier ?? p.objet ?? 'sans nom'}`, onclick: ouvrir(p), onkeydown: ouvrir(p),
     }, celluleRecu(p), celluleExpediteur(p), cellulePiece(p), celluleProposition(p), celluleEtat(p)));
-    remplir(zone, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-courrier' }, h('thead', {}, h('tr', {}, entetes)), h('tbody', {}, lignes))));
+    remplir(zone, tronque ? h('p', { class: 'courrier-liste-incomplete', role: 'status', dataset: { role: 'liste-incomplete' } }, TEXTES.listeIncomplete) : null, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-courrier' }, h('thead', {}, h('tr', {}, entetes)), h('tbody', {}, lignes))));
   }
 
   async function charger(forcer = false) {
@@ -115,11 +117,12 @@ export function rendreListe(conteneur, { donnees, verifier = verifierAcces, main
     if (etat !== 'connecte') { dessinerAcces(zone, etat, charger); return; }
     try {
       const etiquettes = await donnees.lireEtiquettes();
-      const [lues, nb, bo] = await Promise.all([donnees.lirePieces(etiquettes), donnees.lireCompteurs().catch(() => null), donnees.lireBoites()]);
+      const [lues, nb, bo] = await Promise.all([donnees.lirePieces(etiquettes), donnees.lireCompteurs().catch(() => null), donnees.lireBoites().catch(() => null)]);
       if (!vivant || n !== numero) return;
       pieces = lues.pieces;
       compteurs = lues.tronque ? nb : null; // liste complète : les chiffres viennent de ses lignes (même source que le tableau) ; liste tronquée : ceux de la base
       boites = bo;
+      tronque = lues.tronque;
     } catch (e) {
       if (!vivant || n !== numero) return;
       console.warn('Courrier : lecture impossible', e?.message ?? e);
@@ -127,6 +130,7 @@ export function rendreListe(conteneur, { donnees, verifier = verifierAcces, main
       return;
     }
     pret = true;
+    annoncerCompteur(CLE_COMPTEUR_COURRIER, nombres().aValider); // le nombre jaune du menu suit chaque lecture de la liste
     dessinerEntete();
     dessinerPastilles();
     dessinerBandeauZone();

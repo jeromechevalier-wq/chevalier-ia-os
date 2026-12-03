@@ -66,6 +66,8 @@ test('8.14 ouverture : PDF et image dans un onglet, le reste se télécharge, ja
   assert.equal(modeOuverture(ligne('a')), 'onglet');
   assert.equal(modeOuverture(ligne('a', { type_mime: 'image/png', nom_fichier: 'a.png' })), 'onglet');
   assert.equal(modeOuverture(ligne('a', { type_mime: 'text/xml', nom_fichier: 'a.xml' })), 'telechargement');
+  assert.equal(modeOuverture(ligne('a', { type_mime: 'image/svg+xml', nom_fichier: 'a.svg' })), 'telechargement', 'un SVG ne s’ouvre jamais dans un onglet');
+  for (const t of ['png', 'jpeg', 'webp', 'gif', 'tiff', 'heic']) assert.equal(modeOuverture(ligne('a', { type_mime: `image/${t}`, nom_fichier: `a.${t}` })), 'onglet');
   assert.equal(modeOuverture(ligne('a', { type_mime: 'message/rfc822', nom_fichier: 'a.eml' })), null);
   assert.equal(cheminPiece('courrier/m1/p1'), 'm1/p1');
   assert.equal(cheminPiece('factures/x.pdf'), null);
@@ -91,6 +93,7 @@ test('8.8 réponse de la porte : Sans suite, Achats avec lien, Achats en échec 
   assert.equal(r.lien.route, 'achatsfactures/examiner/f1');
   assert.equal(r.bloquerCorriger, TEXTES.corrigerAchatsFacture);
   assert.equal(resultatDeReponse({ rangement: { ok: true, texte: 'Rangé comme BL' } }, { etiquette: 'bl', libelleEtiquette: 'BL' }).bloquerCorriger, TEXTES.corrigerAchatsBl);
+  assert.throws(() => resultatDeReponse({ rangement: { ok: false, erreur: 'Achats est indisponible' } }, { etiquette: 'bl' }), (e) => /Rangement comme BL en échec/.test(e.message));
   assert.throws(() => resultatDeReponse({ rangement: { ok: false, erreur: 'Achats est indisponible' } }, { etiquette: 'facture' }), (e) => e.rangementEchoue && /Rangement dans Factures en échec : Achats est indisponible/.test(e.message));
 });
 
@@ -140,6 +143,7 @@ test('8.4 cas vides : rien du tout, rien à valider, recherche sans résultat', 
   assert.equal(texteListeVide({ recherche: '', pastille: 'tous', total: 0 }), TEXTES.aucunePiece);
   assert.equal(texteListeVide({ recherche: '', pastille: 'a_valider', total: 4 }), TEXTES.rienAValider);
   assert.equal(texteListeVide({ recherche: 'zzz', pastille: 'tous', total: 4 }), TEXTES.rechercheVide);
+  assert.equal(texteListeVide({ recherche: '', pastille: 'ranges', total: 4 }), 'Aucune pièce rangée pour l’instant.');
 });
 
 test('8.9 navigateur : seulement les pièces à valider, dans l’ordre de la liste ; aucun pour une pièce rangée ; après « Valider » le total baisse et la suivante prend la place', () => {

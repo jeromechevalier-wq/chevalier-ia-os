@@ -49,3 +49,10 @@
 /* Zone « Détail » (④), repliée. */
 .courrier-detail summary { cursor: pointer; color: var(--texte2); }
 .courrier-detail-liste { margin: var(--esp-3) 0 0; padding-left: var(--esp-7); display: flex; flex-direction: column; gap: var(--esp-1); }
+
+/* Pastille d'étiquette violette avec contour (dessins v7-1 et v7-3), dans la liste et dans le cadre de droite ; le sens est aussi porté par le mot. */
+.courrier-proposition .badge, .page-courrier-tri .de-etiquette { background: #b98ee033; border: 1px solid #b98ee0; color: var(--texte); }
+/* Autres pièces du même e-mail : visibles mais grisées (v7-4) ; la mention « pièce N sur M » sous le nom, à droite. */
+.courrier-piece-autre { color: var(--texte2); opacity: .7; }
+.courrier-mention-piece { margin: 0; color: var(--texte2); font-size: var(--fs-micro); }
+.courrier-liste-incomplete { margin: 0 0 var(--esp-2); color: var(--texte2); font-size: var(--fs-micro); }

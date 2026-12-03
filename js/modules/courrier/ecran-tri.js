@@ -8,12 +8,17 @@ import { verifierAcces } from '../../os/acces-base.js';
 import { monterDocumentEtiquettes } from '../achatscommun/document-etiquettes.js';
 import {
   TEXTES, ROUTE_TRI, ROUTE_LISTE, CLE_COMPTEUR_COURRIER, etiquettesActives, etiquettesPourPiece, texteCorrigerBloque, rangementDePiece, resultatDeReponse, actionSuivante,
-  messageValidation, navigationCourrier, navigationApresTri, lignesDetail, pieceDeLigne,
+  messageValidation, navigationCourrier, navigationApresTri, lignesDetail, pieceDeLigne, mentionPiece,
 } from './logique.js';
 import { lireEtat, journaliserEvenement } from './etat.js';
 import { lecteurEmail, nomDePiece } from './lecteur.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 
+/** « (pièce 2 sur 2 de cet e-mail) » sous le nom de la pièce, dans le cadre de droite (dessin v7-4) ; rien pour un e-mail d'une seule pièce. */
+function mentionDe(piece, pieces) {
+  const m = mentionPiece(piece, pieces);
+  return m ? h('p', { class: 'courrier-mention-piece', dataset: { role: 'mention-piece' } }, m) : null;
+}
 const versTri = (id) => naviguer(`${ROUTE_TRI}/${encodeURIComponent(id)}`);
 /** Le lien rendu par Achats devient une adresse de l'application (préfixe d'espace compris) ; le gabarit ajoute lui-même la flèche. */
 const lienResultat = (l) => (l ? { libelle: l.libelle, href: lien(l.route) } : null);
@@ -49,7 +54,7 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
     let piece; let liste; let etiquettes; let boites;
     try {
       etiquettes = await donnees.lireEtiquettes();
-      [piece, liste, boites] = await Promise.all([donnees.lirePiece(pieceId, etiquettes), donnees.lirePieces(etiquettes), donnees.lireBoites()]);
+      [piece, liste, boites] = await Promise.all([donnees.lirePiece(pieceId, etiquettes), donnees.lirePieces(etiquettes), donnees.lireBoites().catch(() => [])]);
     } catch (e) {
       if (!vivant || n !== numero) return;
       console.warn('Courrier : lecture impossible', e?.message ?? e);
@@ -75,6 +80,7 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
     } : null);
     const detail = zoneDetail(lignesDetail(piece, etiquettes));
     const ouvrirLien = (chemin) => donnees.lienPiece(chemin);
+    let triVu = piece.triId; // le tri que l'écran a sous les yeux : mis à jour dès que la porte répond (un second « Valider » porte le tri du premier)
     const rang = rangementDePiece(piece);
     const bloque = texteCorrigerBloque(piece);
 
@@ -89,6 +95,8 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
       const synth = pieceDeLigne({ ...piece.ligne, tri_id: reponse?.tri_id ?? piece.triId ?? 'tri', tri_etiquette: etiquette, tri_le: maintenant().toISOString(), tri_par: null,
         tri_juste: typeof reponse?.juste === 'boolean' ? reponse.juste : null, tri_etiquette_proposee: piece.ligne.proposition ?? null, rangement_erreur: null }, etiquettes);
       detail.mettreAJour(lignesDetail(synth, etiquettes));
+      // La pastille du haut suit : « Rangé dans … » (texte court rendu par Achats, sinon « Rangé dans <étiquette> »).
+      gabarit?.actualiserEtat({ libelle: reponse?.rangement?.texte_court ?? `Rangé dans ${libelleDe(etiquette)}`, classe: 'badge-succes' });
     }
     /** La seconde action de lecture : une seule, sans attendre sa fin, rien ne s'affiche (succès ou échec : critère 8.26). */
     function lancerSuite(reponse) {
@@ -106,7 +114,8 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
 
     async function valider(etiquette) {
       let reponse;
-      try { reponse = await donnees.trierPiece(piece.id, etiquette, piece.triId); } catch (e) { throw erreurDe(e); }
+      try { reponse = await donnees.trierPiece(piece.id, etiquette, triVu); } catch (e) { throw erreurDe(e); }
+      triVu = reponse?.tri_id ?? triVu;
       let resultat;
       try { resultat = resultatDeReponse(reponse, { etiquette, libelleEtiquette: libelleDe(etiquette) }); } catch (e) {
         if (e.rangementEchoue) { donnees.compterAValider().then((n) => annoncer(CLE_COMPTEUR_COURRIER, n), () => {}); rechargerPlusTard(null); }
@@ -118,13 +127,13 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
     }
     async function reessayer() {
       let reponse;
-      try { reponse = await donnees.reessayerRangement(piece.triId); } catch (e) { throw erreurDe(e); }
+      try { reponse = await donnees.reessayerRangement(triVu); } catch (e) { throw erreurDe(e); }
       let resultat;
       try { resultat = resultatDeReponse({ rangement: reponse?.rangement }, { etiquette: piece.triEtiquette, libelleEtiquette: libelleDe(piece.triEtiquette) }); } catch (e) {
         if (e.rangementEchoue) rechargerPlusTard(null);
         throw e;
       }
-      apresTri(piece.triEtiquette, { tri_id: piece.triId, juste: piece.ligne.tri_juste });
+      apresTri(piece.triEtiquette, { tri_id: triVu, juste: piece.ligne.tri_juste, rangement: reponse?.rangement });
       lancerSuite({ rangement: reponse.rangement });
       return { texte: resultat.texte, lien: lienResultat(resultat.lien), bloquerCorriger: resultat.bloquerCorriger };
     }
@@ -133,7 +142,7 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
       titre: piece.objet ?? TEXTES.sansObjet,
       etat: piece.aValider ? { libelle: TEXTES.etatAValider, classe: 'badge-attention' } : { libelle: piece.etatTexte, classe: 'badge-succes' },
       retour: { href: lien(ROUTE_LISTE), libelle: TEXTES.retour },
-      nomDocument: nomDePiece(piece, ouvrirLien),
+      nomDocument: h('div', { class: 'courrier-nom-document' }, nomDePiece(piece, ouvrirLien), mentionDe(piece, pieces)),
       lecteur: () => lecteurEmail({ piece, soeurs: pieces, adresseReception, ouvrirLien }),
       texteErreur: TEXTES.erreurChargement,
       proposition: piece.propositionCode
@@ -141,7 +150,7 @@ export function rendreTri(conteneur, pieceId, { donnees, modulesActifs = null, c
         : { etiquette: null, raison: TEXTES.pasDeProposition2 },
       etiquettes: menu,
       rangement: rang ? { ...rang, lien: lienResultat(rang.lien) } : null,
-      echecRangement: piece.rangementErreur ? { texte: TEXTES.rangementEchec(piece.rangementErreur) } : null,
+      echecRangement: piece.rangementErreur ? { texte: TEXTES.rangementEchec(piece.rangementErreur, piece.triEtiquette) } : null,
       reessayer: piece.rangementErreur ? reessayer : undefined,
       corrigerBloque: bloque ? { texte: bloque } : null,
       messageInitial,

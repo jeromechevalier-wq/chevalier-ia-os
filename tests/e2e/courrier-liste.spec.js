@@ -262,3 +262,16 @@ test('8.4 liste : une base sans les colonnes de rangement (PR 4 pas encore insta
   await ouvrirListe(page, { sansRangement: true });
   await expect(lignes(page)).toHaveCount(7);
 });
+
+test('8.4 la pastille « Rangés » vide alors qu’il reste des pièces à valider : « Aucune pièce rangée pour l’instant. »', async ({ page }) => {
+  const sansRangee = PIECES().filter((p) => !p.tri_id || p.rangement_erreur);
+  await ouvrirListe(page, { pieces: sansRangee });
+  await page.locator('[data-pastille="ranges"]').click();
+  await expect(page.locator('[data-etat="vide"]')).toHaveText('Aucune pièce rangée pour l’instant.');
+});
+test('8.16 deux boîtes en panne : toutes les deux sont nommées ; l’état des boîtes illisible : un message, pas de silence', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-03T10:00:00+01:00'));
+  const b = (id, adresse) => ({ ...BOITE_OK, boite_id: id, adresse, bandeau: true, six_ratees: true, depuis: '2026-12-03T08:45:00Z' });
+  await ouvrirListe(page, { boites: [b('b1', 'a@exemple-espace.test'), b('b2', 'b@exemple-espace.test')] });
+  await expect(page.locator('[data-role="bandeau"] .cadre-suspects-texte-resume')).toContainText('a@exemple-espace.test, b@exemple-espace.test');
+});

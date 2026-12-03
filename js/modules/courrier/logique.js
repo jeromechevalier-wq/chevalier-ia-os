@@ -25,7 +25,7 @@ export const TEXTES = Object.freeze({
   pastilles: 'Filtrer par état',
   colonnes: Object.freeze({ recu: 'Reçu', expediteur: 'Expéditeur · objet', piece: 'Pièce jointe', proposition: 'Proposition', etat: 'État' }),
   pasDeProposition: 'Pas de proposition',
-  pasDeProposition2: 'Pas de proposition : aucune règle ne correspond',
+  pasDeProposition2: 'Aucune règle ne correspond à l’objet',
   sansObjet: '(sans objet)',
   expediteurNonVerifie: 'Expéditeur non vérifié',
   nonEnregistree: 'non enregistrée',
@@ -33,6 +33,9 @@ export const TEXTES = Object.freeze({
   rienAValider: 'Aucun courrier à valider',
   aucunePiece: 'Aucune pièce jointe reçue pour l’instant.',
   rechercheVide: 'Aucune pièce ne correspond à ta recherche.',
+  aucuneRangee: 'Aucune pièce rangée pour l’instant.', // hors §9 (pastille « Rangés » vide alors qu'il reste des pièces à valider)
+  boitesIllisibles: 'L’état de la boîte n’a pas pu être lu pour l’instant.', // hors §9
+  listeIncomplete: 'Liste incomplète : seules les pièces les plus récentes sont affichées. Affine avec la recherche.', // hors §9
   erreurChargement: 'Impossible de charger le courrier.',
   chargement: 'Chargement…',
   reessayer: 'Réessayer',
@@ -42,6 +45,7 @@ export const TEXTES = Object.freeze({
   recule: 'Reçu le :',
   objet: 'Objet :',
   pieceJointe: 'Pièce jointe',
+  piecesJointes: 'Pièces jointes',
   detail: 'Détail',
   etatAValider: 'À valider',
   retour: 'Retour à la liste',
@@ -50,7 +54,7 @@ export const TEXTES = Object.freeze({
   dejaTriee: 'Cette pièce vient d’être triée par quelqu’un d’autre : recharge-la pour voir son état.',
   corrigerAchatsFacture: 'Déjà rangée dans Achats : toute correction se fait dans Factures.',
   corrigerAchatsBl: 'Déjà rangée dans les BL : si c’est une facture, ajoute-la avec + Facture.',
-  rangementEchec: (raison) => `Rangement dans Factures en échec : ${raison}`,
+  rangementEchec: (raison, etiquette = 'facture') => `${etiquette === 'bl' ? 'Rangement comme BL' : 'Rangement dans Factures'} en échec : ${raison}`,
   boiteNonLue: (adresse, depuis) => `La boîte ${adresse} n’a pas pu être lue depuis ${depuis}. Les nouveaux e-mails arriveront dès que la lecture reprendra.`,
   boiteNonLueSansAdresse: (depuis) => `La boîte n’a pas pu être lue depuis ${depuis}. Les nouveaux e-mails arriveront dès que la lecture reprendra.`,
 });
@@ -126,13 +130,14 @@ export function typeEtTaille(ligne) {
   const taille = tailleLisible(nombre(ligne.taille_octets));
   return [type, taille].filter(Boolean).join(' · ');
 }
+const TYPES_EN_ONGLET = /^(application\/pdf|image\/(png|jpeg|webp|gif|tiff|heic))$/;
 /** Comment s'ouvre une pièce gardée : « onglet » (PDF et image), « telechargement » (XML et le reste), null (non gardée : pas de lien). L'e-mail brut (.eml) n'est jamais proposé. */
 export function modeOuverture(ligne) {
   if (ligne.raison_non_gardee || !ligne.fichier_path) return null;
   const nom = String(ligne.nom_fichier ?? '').toLowerCase();
   const type = String(ligne.type_mime ?? '').toLowerCase();
   if (nom.endsWith('.eml') || type === 'message/rfc822') return null;
-  if (type === 'application/pdf' || nom.endsWith('.pdf') || type.startsWith('image/')) return 'onglet';
+  if (TYPES_EN_ONGLET.test(type) || (!type && /\.(pdf|png|jpe?g|webp|gif|tiff?|heic)$/.test(nom))) return 'onglet'; // même liste que TYPES_EN_LIGNE de la porte ; le reste (SVG, XML…) se télécharge
   return 'telechargement';
 }
 /** Le chemin d'une pièce DANS le dossier `courrier` (le chemin enregistré commence par « courrier/ » : spec §2.9, CHEMIN_COURRIER). */
@@ -249,7 +254,7 @@ export function rangementDePiece(piece) {
 export function resultatDeReponse(reponse, { etiquette, libelleEtiquette }) {
   const r = reponse?.rangement;
   if (!r) return { texte: `Rangé dans ${libelleEtiquette ?? etiquette}`, lien: null, bloquerCorriger: null };
-  if (r.ok === false) throw Object.assign(new Error(TEXTES.rangementEchec(texteOuNull(r.erreur) ?? 'réessaie dans un instant')), { rangementEchoue: true, raison: texteOuNull(r.erreur) });
+  if (r.ok === false) throw Object.assign(new Error(TEXTES.rangementEchec(texteOuNull(r.erreur) ?? 'réessaie dans un instant', etiquette)), { rangementEchoue: true, raison: texteOuNull(r.erreur) });
   const texte = texteOuNull(r.texte) ?? `Rangé dans ${libelleEtiquette ?? etiquette}`;
   return { texte, lien: lienDeRangement(r.lien_libelle, r.lien_cible), bloquerCorriger: etiquette === 'bl' ? TEXTES.corrigerAchatsBl : TEXTES.corrigerAchatsFacture };
 }
@@ -338,6 +343,7 @@ export function sousTitre({ aValider, tous }) {
 export function texteListeVide({ recherche, pastille, total }) {
   if (String(recherche ?? '').trim()) return TEXTES.rechercheVide;
   if (total === 0) return TEXTES.aucunePiece;
+  if (pastille === 'ranges') return TEXTES.aucuneRangee;
   return pastille === 'a_valider' ? TEXTES.rienAValider : TEXTES.aucunePiece;
 }
 
@@ -376,7 +382,7 @@ export function bandeauxBoites(lignes, maintenant = new Date()) {
     const depuis = depuisTexte(l.depuis, maintenant);
     const adresse = texteOuNull(l.adresse);
     const texte = depuis ? (adresse ? TEXTES.boiteNonLue(adresse, depuis) : TEXTES.boiteNonLueSansAdresse(depuis)) : (adresse ? `La boîte ${adresse} n’a pas pu être lue. Les nouveaux e-mails arriveront dès que la lecture reprendra.` : 'La boîte n’a pas pu être lue. Les nouveaux e-mails arriveront dès que la lecture reprendra.');
-    return { boite: l.boite_id ?? null, texte, depuis, derniereReussie: l.derniere_reussie_le ? dateLongue(l.derniere_reussie_le) : null, raison: texteOuNull(l.derniere_raison), robotArrete: l.robot_arrete === true && l.six_ratees !== true };
+    return { boite: l.boite_id ?? null, adresse, texte, depuis, derniereReussie: l.derniere_reussie_le ? dateLongue(l.derniere_reussie_le) : null, raison: texteOuNull(l.derniere_raison), robotArrete: l.robot_arrete === true && l.six_ratees !== true };
   });
 }
 
@@ -413,6 +419,6 @@ export function lignesDetail(piece, etiquettes = []) {
   } else {
     lignes.push('Pas encore triée.');
   }
-  if (piece.rangementErreur) lignes.push(TEXTES.rangementEchec(piece.rangementErreur));
+  if (piece.rangementErreur) lignes.push(TEXTES.rangementEchec(piece.rangementErreur, piece.triEtiquette));
   return lignes;
 }

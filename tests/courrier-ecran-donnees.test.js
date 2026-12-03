@@ -16,7 +16,7 @@ function faux({ echecRangement = false } = {}) {
     appels,
     async lire(table, o) {
       appels.push({ type: 'lire', table, o });
-      if (echecRangement && o.colonnes.includes('rangement_erreur')) throw new Error('colonne absente');
+      if (echecRangement && o.colonnes.includes('rangement_erreur')) throw Object.assign(new Error('colonne absente'), { statut: 400, code: 'refus' });
       if (table === 'v_courrier_compteurs') return { lignes: [{ a_valider: 7, ranges: 3, tous: 10 }] };
       if (table === 'v_courrier_etiquettes') return { lignes: [{ code: 'facture', nom_affiche: 'Facture', module_cible: 'achats', rang: 1 }] };
       if (table === 'v_courrier_bandeau') throw new Error('vue absente');
@@ -35,12 +35,14 @@ test('8.1 les lectures passent seulement par les vues v_courrier*, colonnes nomm
   assert.equal(await d.compterAValider(), 7);
 });
 
-test('8.4 une base sans les colonnes de rangement (PR 4 pas installée) : relecture sans elles ; une boîte illisible = aucune boîte', async () => {
+test('8.4 colonnes de rangement inconnues (400) : relecture sans elles ; toute autre panne reste une panne ; une boîte illisible lève (l’écran le dit)', async () => {
   const c = faux({ echecRangement: true }); const d = creerDonnees({ client: c });
   const r = await d.lirePieces([]);
   assert.equal(r.pieces.length, 1);
   assert.equal(c.appels.filter((x) => x.table === VUE_PIECES).length, 2);
-  assert.deepEqual(await d.lireBoites(), []);
+  await assert.rejects(d.lireBoites());
+  const panne = { async lire() { throw Object.assign(new Error('Connexion impossible'), { code: 'reseau' }); } };
+  await assert.rejects(creerDonnees({ client: panne }).lirePieces([]), /Connexion impossible/);
 });
 
 test('8.8 les écritures passent par la porte : tri (avec le tri vu s’il existe), réessai, seconde action ; le lien signé est celui du dossier « courrier »', async () => {

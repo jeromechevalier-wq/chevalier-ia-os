@@ -143,7 +143,7 @@ describe('Courrier PR 2 : dépôt, étiquettes, module', () => {
     assert.equal(entrees.find((e) => e.chemin === 'courrier/tri').horsMenu, true);
     assert.deepEqual(blocsDuMenu([]), [], 'module éteint : aucune entrée');
     assert.equal(premiereRoute(['courrier', 'affaires']), 'crm/accueil');
-    assert.match(readFileSync(new URL('./registre.test.js', import.meta.url), 'utf8'), /m\.id === 'courrier'/);
+    assert.doesNotMatch(readFileSync(new URL('./registre.test.js', import.meta.url), 'utf8'), /m\.id === 'courrier'/, 'plus d\'exception de registre pour Courrier');
     const montage = MODULES.find((x) => x.id === 'courrier');
     assert.equal(typeof montage.monter, 'function');
     // Dans une maison qui le liste, il est monté ; jamais sans réglage.

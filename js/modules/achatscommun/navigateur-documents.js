@@ -24,9 +24,10 @@ export function navigateurDocuments(nav, { enCours = () => false } = {}) {
     h('span', { class: 'de-nav-texte', dataset: { role: 'de-nav-texte' } }, etat.texte),
     bouton('suivant', 'chevron-right', TEXTES.suivant, etat.suivant));
   const surTouche = (e) => {
+    if (e.defaultPrevented) return; // la poignée de largeur de l'Examiner prend déjà les flèches
     if (!element.isConnected) { arreter(); return; }
     const cible = e.target;
-    const saisieActive = Boolean(cible && (cible.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(cible.tagName)));
+    const saisieActive = Boolean(cible && (cible.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(cible.tagName) || cible.closest?.('[role="combobox"], [role="listbox"], [role="separator"]')));
     const menuOuvert = Boolean(document.querySelector('.menu-pop, dialog[open], [role="dialog"]'));
     const sens = sensDeTouche(e, { saisieActive, menuOuvert, enCours: enCours() });
     if (!sens) return;
