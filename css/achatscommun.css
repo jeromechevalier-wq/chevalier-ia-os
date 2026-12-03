@@ -206,6 +206,16 @@
 .ct-pastille { display: inline-block; padding: 2px var(--esp-4); border-radius: var(--rayon-petit); font-size: var(--fs-petit); font-weight: var(--poids-moyen); color: var(--texte); overflow-wrap: anywhere; }
 .ct-pastille-acceptee { background: color-mix(in srgb, var(--succes) 30%, var(--panneau)); border: 1px solid var(--succes); }
 .ct-pastille-negocier { background: color-mix(in srgb, var(--attention) 34%, var(--panneau)); border: 1px solid var(--attention); }
+.ct-pastille-discussion { background: var(--panneau); border: 1px solid var(--bordure-forte, var(--bordure)); }
+a.ct-lien { display: inline; }
+/* La fenêtre « Résultat » (commune, « À négocier » 03/12/2026) : deux choix, le bloc de l'accord sous le premier, erreurs et avertissements sous la case. */
+.dialogue-resultat p { margin: 0; }
+.dialogue-resultat .ct-choix { gap: var(--esp-3); }
+.dialogue-resultat .ct-montant { padding-left: var(--esp-7, 28px); }
+.dialogue-resultat .champ-court { max-width: 12em; }
+.dialogue-resultat .ct-somme { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-3); }
+.dialogue-resultat .ct-avertissement { color: var(--texte); font-size: var(--fs-petit); font-weight: var(--poids-moyen); padding: var(--esp-1) var(--esp-3); border-radius: var(--rayon-petit); background: color-mix(in srgb, var(--attention) 22%, var(--panneau)); }
+.dialogue-resultat .ct-erreur-champ { font-size: var(--fs-petit); }
 .ct-lien { background: none; border: 0; padding: 0; color: var(--texte2); text-decoration: underline; cursor: pointer; font: inherit; font-size: var(--fs-petit); }
 .ct-lien:disabled { cursor: default; opacity: .6; }
 /* « Les lignes » : le prix unitaire au-dessus du prix de référence, en rouge, avec dessous « négocié 95,00 € ». */

@@ -1,0 +1,63 @@
+// Code partagé des modules Achats (« À négocier », PR 2, 03/12/2026) : la fenêtre « Résultat », UNE SEULE pour tout (page d'une facture ; table des négociations à la PR 3).
+// Spec § 8 : choix « Accord obtenu » / « Le fournisseur refuse » ; prix convenu (pré-rempli) ; somme remboursée (facultative, vide au départ, l'écart rappelé à côté) ; date de fin ;
+// note. Les avertissements ne refusent jamais (affichés sous la case, « Enregistrer » enregistre sans clic de plus) ; seuls refus : case illisible, prix nul ou négatif, somme négative
+// (message à côté de la case, rien n'est envoyé). Aucune écriture ici : `ecrire(corps)` est fourni par la page (porte). La fenêtre reste OUVERTE si la porte refuse.
+import { h } from '../../os/ui.js';
+import { fenetreAction } from './fenetre-action.js';
+import { feuilleCommune } from './fenetre-iban.js';
+import { formater } from './formats-prix.js';
+import { TEXTES, CHOIX_RESULTAT, contexteResultat, libelleSomme, libellePrixConvenu, controlerResultat, corpsResultat } from './a-negocier.js';
+
+/**
+ * `discussion` : la négociation (enDiscussion) ; `alarme` : l'alarme de l'article si on l'a (unité, noms, écart) ; `ecrire(corps)` : l'action `noter_resultat_decision`.
+ * Corriger un résultat (lien « changer ») : la fenêtre s'ouvre pré-remplie avec le résultat en cours. Rend { ok: true } après un enregistrement réussi, sinon null.
+ */
+export function fenetreResultat({ discussion, alarme = null, ecrire }) {
+  feuilleCommune();
+  const ctx = contexteResultat(discussion, alarme);
+  const en = ctx.resultatEnCours;
+  const etat = { resultat: en?.resultat ?? 'obtenu', prix: en?.resultat === 'obtenu' && en.prix ? en.prix : ctx.prixPropose, somme: en?.somme ?? '', dateFin: '', note: '' };
+  let verifier = () => ({ erreurs: {}, avertissements: {} });
+  return fenetreAction({
+    titre: TEXTES.titreResultat, classe: 'dialogue-formulaire dialogue-resultat', libelle: TEXTES.enregistrer,
+    contenu: (majBouton, dire) => {
+      const sous = (cle) => h('p', { class: 'erreur ct-erreur-champ', role: 'alert', hidden: true, dataset: { erreurChamp: cle } });
+      const avert = (cle) => h('p', { class: 'ct-avertissement', role: 'status', hidden: true, dataset: { avertissement: cle } });
+      const zones = { prix: [sous('prix'), avert('prix')], somme: [sous('somme'), avert('somme')], date: [null, avert('date')] };
+      const poser = (p, texte) => { if (p) { p.textContent = texte ?? ''; p.hidden = !texte; } };
+      const maj = (montrerErreurs = false) => {
+        const c = controlerResultat(etat, ctx);
+        for (const cle of ['prix', 'somme']) { poser(zones[cle][0], montrerErreurs ? c.erreurs[cle] : ''); poser(zones[cle][1], c.avertissements[cle]); }
+        poser(zones.date[1], c.avertissements.date);
+        return c;
+      };
+      const champ = (cle, extra) => h('input', { class: 'champ champ-court', type: 'text', inputMode: 'decimal', autocomplete: 'off', id: `res-${cle}`, dataset: { champ: cle }, ...extra });
+      const champPrix = champ('prix-convenu', { value: etat.prix, oninput: (e) => { etat.prix = e.target.value; dire(null); maj(false); } });
+      const champSomme = champ('somme-remboursee', { value: etat.somme, oninput: (e) => { etat.somme = e.target.value; dire(null); maj(false); } });
+      const champDate = h('input', { class: 'champ champ-court champ-date', type: 'date', id: 'res-date-fin', dataset: { champ: 'date-fin' }, oninput: (e) => { etat.dateFin = e.target.value; dire(null); maj(false); } });
+      const champNote = h('textarea', { class: 'champ', rows: 3, id: 'res-note', dataset: { champ: 'note' }, 'aria-label': 'Note (facultatif)', oninput: (e) => { etat.note = e.target.value; } });
+      const bloc = h('div', { class: 'pile ct-montant', dataset: { role: 'bloc-accord' }, hidden: etat.resultat !== 'obtenu' },
+        h('label', { class: 'bloc-champ', for: 'res-prix-convenu' }, h('span', { class: 'etiquette' }, libellePrixConvenu(ctx.unite)), champPrix), zones.prix,
+        h('label', { class: 'bloc-champ', for: 'res-somme-remboursee' }, h('span', { class: 'etiquette' }, libelleSomme(ctx.avecFacture)),
+          h('span', { class: 'ct-somme' }, champSomme,
+            ctx.ecart !== null ? h('span', { class: 'aide', dataset: { role: 'ecart-rappel' } }, `Écart sur la facture : +${formater(ctx.ecart, 'prix')}`) : null)), zones.somme,
+        h('label', { class: 'bloc-champ', for: 'res-date-fin' }, h('span', { class: 'etiquette' }, 'Date de fin (facultatif)'), champDate), zones.date[1]);
+      const choix = (valeur) => h('label', { class: 'case', dataset: { choix: valeur } },
+        h('input', { type: 'radio', name: 'resultat-negociation', value: valeur, checked: etat.resultat === valeur, dataset: { resultat: valeur },
+          onchange: () => { etat.resultat = valeur; bloc.hidden = valeur !== 'obtenu'; dire(null); maj(false); majBouton(); } }),
+        CHOIX_RESULTAT[valeur]);
+      maj(false);
+      verifier = () => maj(true);
+      return h('div', { class: 'pile' },
+        ctx.entete ? h('p', { class: 'ct-entete', dataset: { role: 'resultat-entete' } }, h('strong', {}, ctx.entete)) : null,
+        h('div', { class: 'pile ct-choix', role: 'radiogroup', 'aria-label': 'Résultat' }, choix('obtenu'), bloc, choix('refuse')),
+        h('label', { class: 'bloc-champ', for: 'res-note' }, h('span', { class: 'etiquette' }, 'Note (facultatif)'), champNote));
+    },
+    executer: async () => {
+      const c = verifier();
+      const premiere = Object.values(c.erreurs)[0];
+      if (premiere) throw new Error(premiere);
+      return ecrire(corpsResultat({ decisionId: discussion.decision_id, resultat: etat.resultat, prix: etat.prix, somme: etat.somme, dateFin: etat.dateFin, note: etat.note }));
+    },
+  });
+}
