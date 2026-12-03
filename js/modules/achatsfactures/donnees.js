@@ -7,6 +7,7 @@
 // d'une seule table : les chantiers et les agences sont lus à part, puis rattachés ici (même résultat : `f.chantiers = { nom }`, `f.etablissements_fournisseur = { siret }`).
 // De même, « combien de lignes par facture à valider » se lit sur `lignes_facture` filtrée par identifiants (par paquets), sans la jointure `factures!inner(statut)`.
 import { favorisDeReponse } from './favoris.js';
+import { vueParId, filtresBaseDeLaVue, appliquerVue } from './vues.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { avecTypeRetrait, lireIbansFaux } from '../achatscommun/ibans-faux.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
@@ -172,7 +173,7 @@ export function creerDonnees({ client, actions }) {
    * Même lecture que la liste (table `factures`, colonnes nommées) ; renvoie null si la lecture est incomplète (jamais de chiffre inventé). Une erreur de lecture est levée.
    */
   async function compterFacturesAValider() {
-    const lue = await valeur(client).lire(TABLE_FACTURES, { colonnes: ['id'], filtres: [['statut', 'eq', 'a_valider'], ['archivee_le', 'is', null]], tri: ['id'] });
+    const lue = await valeur(client).lire(TABLE_FACTURES, { colonnes: ['id'], filtres: filtresBaseDeLaVue(vueParId('a-controler')), tri: ['id'] });
     return lue.tronque ? null : lue.lignes.length;
   }
 
@@ -192,8 +193,8 @@ export function creerDonnees({ client, actions }) {
    * Renvoie { ids, complete } ; `complete` = false si le plafond de lecture est atteint (le compteur dit alors « au moins »).
    */
   async function listerAValider() {
-    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_PILE, filtres: [['statut', 'eq', 'a_valider'], ['archivee_le', 'is', null]], tri: [{ col: 'created_at', asc: true }, 'id'] });
-    return { ids: r.lignes.filter((f) => f.statut === 'a_valider' && !f.archivee_le).map((f) => f.id), complete: !r.tronque };
+    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_PILE, filtres: filtresBaseDeLaVue(vueParId('a-controler')), tri: [{ col: 'created_at', asc: true }, 'id'] });
+    return { ids: appliquerVue(r.lignes, vueParId('a-controler')).map((f) => f.id), complete: !r.tronque };
   }
 
   return { listerAValider, chargerFactures, chargerNombreLignes, chargerIbansConfirmes, chargerIbansFaux, chargerEssais, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver, marquerTest };
