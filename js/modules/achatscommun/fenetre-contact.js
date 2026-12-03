@@ -22,7 +22,7 @@ export function fenetreContact({ ligne, lettre = '', agence, entreprise = '', ec
   return fenetreAction({
     titre: TEXTES_CONTACT.titre, classe: 'dialogue-formulaire dialogue-contester dialogue-contact', libelle: TEXTES_CONTACT.fait, libelleRetour: TEXTES_CONTACT.annuler,
     contenu: () => {
-      const zone = h('textarea', { class: 'champ ct-texte-suggere', rows: 7, id: 'ct-texte-contact', dataset: { role: 'texte-contact' }, 'aria-label': TEXTES_CONTACT.libelleTexte, oninput: (e) => { etat.texte = e.target.value; } });
+      const zone = h('textarea', { class: 'champ ct-texte-suggere', rows: 12, id: 'ct-texte-contact', dataset: { role: 'texte-contact' }, 'aria-label': TEXTES_CONTACT.libelleTexte, oninput: (e) => { etat.texte = e.target.value; } });
       zone.value = etat.texte;
       return h('div', { class: 'pile' },
         h('div', { class: 'ct-champs', dataset: { role: 'contact-champs' } }, champsContact(ligne, { lettre, agence }).map((c) => h('div', { class: 'ct-champ', dataset: { champ: c.cle } },

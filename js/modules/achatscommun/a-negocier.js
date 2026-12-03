@@ -30,7 +30,7 @@ export const TEXTES = Object.freeze({
   misDeCote: 'Mis de côté : tu contacteras le fournisseur depuis la table des négociations.',
   contacte: 'Fournisseur contacté : note le résultat quand il aura répondu.',
   refuseeAide: 'Le fournisseur n’a rien cédé : le prix de référence reste celui d’avant.',
-  enregistrer: '✓ Enregistrer le résultat',
+  enregistrer: '✓\u2002Enregistrer le résultat',
   titreResultat: 'Résultat',
   etatLabel: 'État de la négociation',
   negociationsFacture: 'Négociations de cette facture',
@@ -267,7 +267,7 @@ export const TEXTES_CONTACT = Object.freeze({
   copie: 'Texte copié',
   copieImpossible: 'La copie n’a pas marché : le texte est sélectionné, copie-le avec Ctrl+C.',
   annuler: 'Annuler',
-  fait: '✓ C’est fait, je l’ai contacté',
+  fait: '✓\u2002C’est fait, je l’ai contacté', // une vraie espace (demi-cadratin) après la coche : l'espace simple se voit à peine avec cette police
   messageFait: 'Fournisseur contacté : la ligne passe « En discussion »',
   sansFacture: 'Mis à négocier depuis Prix et hausses.',
   agenceSansFacture: 'Pas de facture d’origine : l’agence n’est pas connue.',
@@ -334,10 +334,10 @@ export const corpsContact = (decisionId) => ({ decision_id: decisionId });
 // ------------------------------------------------------------------ La fenêtre « Résultat » ouverte depuis la table ou une carte
 /** L'« alarme » que la fenêtre commune attend pour l'en-tête et l'unité, fabriquée avec la ligne de v_negociations (la table et la carte n'ont pas d'alarme de facture). */
 export const alarmeDeNegociation = (n) => ({ designation: n?.designation ?? null, reference_fournisseur: n?.reference_fournisseur ?? null, fournisseur: n?.fournisseur ?? '', unite_prix: n?.unite_prix ?? null });
-/** « Dernier prix : 105,00 € le 18/11 · prix moyen sur 12 mois : 101,00 € / palette » (une donnée manquante est dite) : gardé de l'ancienne fenêtre (spec § 10). */
+/** « Dernier prix : 105,00 € / palette le 18/11 · prix moyen sur 12 mois : 101,00 € / palette » (une donnée manquante est dite) : gardé de l'ancienne fenêtre (spec § 10). */
 export function lignePrixAvant(n, libelleMoyen = 'prix moyen') {
   const unite = n.unite_prix ? ` / ${n.unite_prix}` : '';
-  const dernier = n.prix_avant !== null && n.prix_avant !== undefined ? `Dernier prix : ${prix(n.prix_avant)}${n.date_avant ? ` le ${jjmm(n.date_avant)}` : ''}${unite}` : 'Dernier prix : inconnu';
+  const dernier = n.prix_avant !== null && n.prix_avant !== undefined ? `Dernier prix : ${prix(n.prix_avant)}${unite}${n.date_avant ? ` le ${jjmm(n.date_avant)}` : ''}` : 'Dernier prix : inconnu';
   const moyen = n.prix_moyen_avant !== null && n.prix_moyen_avant !== undefined ? `${libelleMoyen} : ${prix(n.prix_moyen_avant)}${unite}` : 'prix moyen inconnu';
   return `${dernier} · ${moyen}`;
 }

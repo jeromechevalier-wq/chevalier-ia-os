@@ -357,7 +357,7 @@ test('E11 la sauvegarde : deux tables de plus, « Contestations » et « Résult
 // ------------------------------------------------------------------ E12 : rien d'autre ne bouge
 test('E12 rien d’autre ne bouge : les fonctions déplacées donnent les mêmes résultats ; une contestation n’entre pas dans les lectures des négociations ni des économies', () => {
   assert.equal(jjmm, quiQuand.jjmm); assert.equal(parQui, quiQuand.parQui); assert.equal(prixEnvoye, quiQuand.prixEnvoye);
-  assert.deepEqual([jjmm('2026-12-02'), parQui('Alice.Martin@exemple.fr', 'alice.martin@exemple.fr'), parQui('compta@exemple.fr', MOI), prixEnvoye(1.23456)], ['02/12', 'par toi', 'par Compta', 1.2346]);
+  assert.deepEqual([jjmm('2026-12-02'), parQui('Gestion@exemple.fr', 'gestion@exemple.fr'), parQui('compta@exemple.fr', MOI), prixEnvoye(1.23456)], ['02/12', 'par toi', 'par Compta', 1.2346]);
   // Un avoir obtenu ne compte pas dans « Économies obtenues » : aucun fichier des économies (fiche fournisseur, case Dirigeant, totaux) ne lit les contestations.
   for (const f of ['negociation-fournisseur.js', 'negociation-fournisseur-donnees.js', 'negociation-fournisseur-vue.js', 'fiche-fournisseur.js', 'fiche-fournisseur-donnees.js']) {
     assert.doesNotMatch(readFileSync(new URL(`../js/modules/achatscommun/${f}`, import.meta.url), 'utf8'), /contestation/i, f);
@@ -469,7 +469,7 @@ test('C12 aucun prénom en dur : « (par <nom>) » vient de l’adresse lue dans
   assert.equal(parQui('camille.essai@exemple.fr', MOI), 'par Camille');
   assert.equal(parQui(MOI, MOI), 'par toi');
   for (const f of ['../js/modules/achatscommun/contestations.js', '../js/modules/achatsfactures/bandeau-prix.js', '../js/modules/achatscommun/qui-quand.js']) {
-    assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), 'utf8').replace(/alice\.martin@… » → « Alice »/, ''), /par (Bruno|Camille|Alice|Carla|Ingrid)\b/, `${f} : pas de prénom en dur`);
+    assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), 'utf8').replace(/prenom\.nom@… » → « Prenom »/, ''), /par (Bruno|Camille|Alice|Carla|Ingrid)\b/, `${f} : pas de prénom en dur`);
   }
 });
 test('R4 pendant le contrôle du prix : « Contrôle du prix en cours… », sur UNE ligne (jamais rien, jamais « rien à signaler » ; N3-A : plus de place réservée pour un bandeau entier)', () => {

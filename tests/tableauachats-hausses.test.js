@@ -7,7 +7,7 @@ import { filtresParDefaut } from '../js/modules/tableauachats/filtrage.js';
 import { fichierDecisionsHausses, LIBELLES_DECISION_CSV } from '../js/modules/tableauachats/csv.js';
 import { csvDe } from '../js/modules/tableauachats/csv.js';
 
-const MOI = 'alice.martin@exemple.test';
+const MOI = 'gestion@exemple.fr';
 const base = (x = {}) => ({
   article_fournisseur_id: 'a1', en_hausse: true, a_traiter: true, date_premier: '2026-01-10', prix_premier: 20, date_dernier: '2026-11-20', prix_dernier: 26, prix_decision: null, date_prix_decision: null,
   article_reference_id: 'r1', coefficient: 2, reference_decision: null, coefficient_decision: null, decision: null, decide_par: null, decide_le: null, ...x,
@@ -44,15 +44,15 @@ describe('H-1 la carte et la base voient la même fenêtre (relecture Fable)', (
 
 describe('H-2 la pastille : qui et quand', () => {
   test('H-2 « par toi » pour la personne connectée (sans tenir compte des majuscules), « par <prénom> » pour un autre', () => {
-    assert.equal(parQui(MOI, 'Alice.Martin@Exemple.test'), 'par toi');
+    assert.equal(parQui(MOI, 'Gestion@Exemple.fr'), 'par toi');
     assert.equal(parQui('achats@exemple.test', MOI), 'par Achats');
     assert.equal(parQui('', MOI), 'par quelqu’un');
     assert.equal(prenomDe('c.leroy2@exemple.test'), 'C');
   });
-  test('H-2 décision en cours, rien à revoir : la pastille « ☎ À négocier · par toi le 30/11 »', () => {
+  test('H-2 décision en cours, rien à revoir : la pastille « À négocier · par toi le 30/11 »', () => {
     const e = etatZone({ hausse: decidee(), carte: carte(), filtres: DEFAUT, moi: MOI });
     assert.equal(e.genre, 'pastille');
-    assert.equal(textePastille(e.pastille), '☎ À négocier · par toi le 30/11');
+    assert.equal(textePastille(e.pastille), 'À négocier · par toi le 30/11');
     assert.equal(e.pastille.classe, 'ta-hausse-negocier');
     const autre = etatZone({ hausse: decidee({ decision: 'changer_fournisseur', decide_par: 'achats@exemple.test' }), carte: carte(), filtres: DEFAUT, moi: MOI });
     assert.equal(textePastille(autre.pastille), '⇄ Changer de fournisseur · par Achats le 30/11');
@@ -166,9 +166,9 @@ describe('H-6 l\'export « Décisions sur les hausses »', () => {
     assert.equal(f.lignes[0][0], '01/12/2026');
     assert.equal(f.lignes[0][4], 'À négocier');
     assert.equal(f.lignes[1][12], '01/12/2026', 'date de remplacement au jour de Paris');
-    assert.equal(f.lignes[0][10], 'Alice', 'la personne par son prénom, jamais son e-mail');
+    assert.equal(f.lignes[0][10], 'Gestion', 'la personne par son prénom, jamais son e-mail');
     assert.equal(f.lignes[0][13], '', 'pas remplacée : vide');
-    assert.equal(f.lignes[1][13], 'Alice');
+    assert.equal(f.lignes[1][13], 'Gestion');
     assert.doesNotMatch(csvDe(f), /@/, 'aucune adresse e-mail dans le fichier');
     const vide = fichierDecisionsHausses([]);
     assert.equal(vide.lignes.length, 0);
@@ -183,7 +183,7 @@ describe('C13 le bouton dit l\'action, la pastille dit l\'état (Jérôme, 01/12
     const e = etatZone({ hausse: decidee({ decision: 'acceptee' }), carte: carte(), filtres: DEFAUT, moi: MOI });
     assert.equal(e.genre, 'pastille');
     assert.equal(textePastille(e.pastille), '✓ Prix accepté · par toi le 30/11');
-    assert.equal(LIBELLES_DECISION.a_negocier, '☎ À négocier', 'l\'état « À négocier » ne change pas');
+    assert.equal(LIBELLES_DECISION.a_negocier, 'À négocier', 'l\'état « À négocier » ne change pas');
     assert.equal(LIBELLES_DECISION_CSV.acceptee, 'Prix accepté');
     assert.equal(LIBELLES_DECISION_CSV.a_negocier, 'À négocier');
     const f = fichierDecisionsHausses([{ decide_le: '2026-11-02T08:00:00Z', decision: 'acceptee', prix_decision: 20, date_prix_decision: '2026-11-01' }]);

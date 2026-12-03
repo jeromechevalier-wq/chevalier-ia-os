@@ -74,7 +74,7 @@ async function poserBase(page, modes = {}) {
     };
     window.__accesBase = {
       jeton: 'jeton-fictif',
-      claims: { role: 'authenticated', espace_base: 'espace-essai', email: 'alice.martin@exemple.test' },
+      claims: { role: 'authenticated', espace_base: 'espace-essai', email: 'gestion@exemple.fr' },
       fetchImpl: async (url, init = {}) => {
         const u = new URL(url);
         window.__requetes.push({ chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method });

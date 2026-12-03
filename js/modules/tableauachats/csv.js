@@ -4,6 +4,7 @@ import { formater } from './formats.js';
 import { nomFournisseur } from './filtrage.js';
 import { jourParis, prenomDe } from './hausses-logique.js';
 import { construireCsv } from '../achatscommun/csv.js';
+import { numeroFacture } from '../achatscommun/a-negocier.js';
 
 // C12 (01/12/2026) : les aides pures (BOM, séparateur, nombres, protection des formules, construction du fichier) sont dans achatscommun/csv.js, réexportées ici.
 export { BOM, SEPARATEUR, FIN_DE_LIGNE, nombreCsv, protegerFormule, echapper, formaterCellule, construireCsv } from '../achatscommun/csv.js';
@@ -48,11 +49,11 @@ const prenomOuVide = (email) => (String(email ?? '').trim() ? prenomDe(email) : 
 export const fichierDecisionsHausses = (decisions) => ({
   nom: 'decisions-hausses',
   entetes: ['Décidé le', 'Fournisseur', 'Référence', 'Désignation', 'Décision', 'Prix décidé', 'Date du prix', 'Article interne', 'Unité', 'Coefficient', 'Par', 'Par où', 'Remplacée le', 'Remplacée par',
-    'Facture d’origine', 'Date de la facture', 'Prix de référence gardé', 'Prix facturé', 'Quantité', 'Écart demandé', 'Contacté le', 'Contacté par'],
+    'Facture d’origine', 'Date de la facture', 'Prix de référence gardé', 'Prix facturé sur la facture d’origine', 'Quantité', 'Écart demandé', 'Contacté le', 'Contacté par'],
   lignes: decisions.map((d) => [quand(d.decide_le), d.fournisseur ?? '', d.reference_fournisseur ?? '', d.designation ?? '', LIBELLES_DECISION_CSV[d.decision] ?? d.decision ?? '',
     num(d.prix_decision), date(d.date_prix_decision), d.libelle_reference ?? '', d.unite_reference ?? '', num(d.coefficient_decision), prenomOuVide(d.decide_par), d.par_ou ?? '',
     quand(d.archive_le), prenomOuVide(d.archive_par),
-    d.discussion?.facture_origine_numero ?? '', date(d.discussion?.facture_origine_date), num(d.discussion?.prix_reference_garde), num(d.discussion?.prix_facture_origine), num(d.discussion?.quantite_origine),
+    d.discussion?.facture_origine_id ? numeroFacture(d.discussion?.facture_origine_numero) : '', date(d.discussion?.facture_origine_date), num(d.discussion?.prix_reference_garde), num(d.discussion?.prix_facture_origine), num(d.discussion?.quantite_origine),
     num(d.discussion?.ecart_demande), quand(d.discussion?.contacte_le), prenomOuVide(d.discussion?.contacte_par)]),
 });
 
@@ -60,7 +61,7 @@ export const fichierDecisionsHausses = (decisions) => ({
 export const LIBELLES_RESULTAT_CSV = Object.freeze({ obtenu: 'Accord obtenu', refuse: 'Le fournisseur refuse' });
 export const fichierResultatsDecisions = (resultats) => ({
   nom: 'resultats-negociations',
-  entetes: ['Noté le', 'Fournisseur', 'Référence', 'Désignation', 'Résultat', 'Prix convenu', 'Accord valable jusqu’au', 'Note', 'Prix avant', 'Date du prix avant', 'Prix moyen avant', 'Mois couverts', 'Par', 'Par où', 'Remplacé le', 'Remplacé par', 'Somme remboursée'],
+  entetes: ['Noté le', 'Fournisseur', 'Référence', 'Désignation', 'Résultat', 'Prix convenu', 'Accord valable jusqu’au', 'Note', 'Dernier prix facturé', 'Date du dernier prix facturé', 'Prix moyen sur 12 mois', 'Mois couverts', 'Par', 'Par où', 'Remplacé le', 'Remplacé par', 'Somme remboursée'],
   lignes: resultats.map((r) => [quand(r.saisi_le), r.fournisseur ?? '', r.reference_fournisseur ?? '', r.designation ?? '', LIBELLES_RESULTAT_CSV[r.resultat] ?? r.resultat ?? '',
     num(r.prix_obtenu), date(r.date_fin), r.note ?? '', num(r.prix_avant), date(r.date_avant), num(r.prix_moyen_avant), num(r.mois_couverts_avant), prenomOuVide(r.saisi_par), r.par_ou ?? '',
     quand(r.archive_le), prenomOuVide(r.archive_par), num(r.somme_remboursee)]),

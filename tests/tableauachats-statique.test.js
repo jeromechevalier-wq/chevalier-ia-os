@@ -173,7 +173,7 @@ describe('S3 export : un fichier par tableau, jamais de donnée bancaire', () =>
   });
   test('S3 le fichier des décisions sur les hausses : aucune adresse e-mail (les personnes par leur prénom), aucune donnée bancaire', () => {
     const fi = fichierDecisionsHausses([{ decide_le: '2026-11-30T10:00:00Z', fournisseur: 'Aciers Essai SAS', reference_fournisseur: 'R1', designation: 'Rail', decision: 'acceptee',
-      prix_decision: 20, date_prix_decision: '2026-11-20', decide_par: 'alice.martin@exemple.test', par_ou: 'ecran', archive_le: '2026-11-30T11:00:00Z', archive_par: 'bob@exemple.test' }]);
+      prix_decision: 20, date_prix_decision: '2026-11-20', decide_par: 'gestion@exemple.fr', par_ou: 'ecran', archive_le: '2026-11-30T11:00:00Z', archive_par: 'bob@exemple.test' }]);
     assert.equal(fi.lignes.length, 1);
     assert.equal(fi.lignes[0].length, fi.entetes.length);
     assert.doesNotMatch(csvDe(fi), /iban|@|\bbic\b|rib/i, fi.nom);

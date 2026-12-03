@@ -29,13 +29,13 @@ function ligneNeg(x) {
 const NOTE_LONGUE = 'Valable pour 10 palettes par commande, livraison franco à partir de 3 palettes, prix garanti jusqu’à la fin du trimestre, à revoir avec le commercial en janvier si le volume baisse.';
 /** Six négociations : une négociée (Ciment), deux à négocier (Sable avec facture d'origine, Gravier sans rapprochement ni prix de référence), une « À négocier » de v_negociations déjà contactée (Béton : « En discussion » dans v_discussions), une refusée (Enduit), une terminée (Gravillon). */
 const jeuNegociations = () => [
-  ligneNeg({ decision_id: 'dn-ciment', article_fournisseur_id: 'art-ciment', designation: 'Ciment CEM II 35 kg', fournisseur_id: 'f-aciers', fournisseur: 'Aciers Essai SAS', etat: 'negociee', resultat: 'obtenu', prix_obtenu: 95, saisi_par: 'alice.martin@exemple.test',
+  ligneNeg({ decision_id: 'dn-ciment', article_fournisseur_id: 'art-ciment', designation: 'Ciment CEM II 35 kg', fournisseur_id: 'f-aciers', fournisseur: 'Aciers Essai SAS', etat: 'negociee', resultat: 'obtenu', prix_obtenu: 95, saisi_par: 'gestion@exemple.fr',
     saisi_le: `${jour(-1)}T10:00:00Z`, note: NOTE_LONGUE, economies_an: 1200, economies_an_moyen: 720, en_jeu_an: 1200, en_jeu_an_moyen: 720, genre_en_jeu: 'economies', depuis: jour(-3) }),
   ligneNeg({ decision_id: 'dn-sable', article_fournisseur_id: 'art-sable', designation: 'Sable 0/4', fournisseur_id: 'f-beton', fournisseur: 'Béton Exemple SARL', en_jeu_an: 400, en_jeu_an_moyen: 300, surcout_an: 400, surcout_an_moyen: 300, prix_avant: 40, date_avant: jour(-4), prix_moyen_avant: 36, unite_prix: 'tonne' }),
   ligneNeg({ decision_id: 'dn-gravier', article_fournisseur_id: 'art-gravier', designation: 'Gravier 6/10', fournisseur_id: 'f-beton', fournisseur: 'Béton Exemple SARL', en_jeu_an: null, en_jeu_an_moyen: null, surcout_an: null, surcout_an_moyen: null,
     reference_decision_id: null, en_retard: true, jours_depuis: 17, depuis: jour(-17), genre_en_jeu: null }),
   ligneNeg({ decision_id: 'dn-discute', article_fournisseur_id: 'art-beton', designation: 'Béton prêt à l’emploi', fournisseur_id: 'f-aciers', fournisseur: 'Aciers Essai SAS', en_jeu_an: 250, en_jeu_an_moyen: 200, surcout_an: 250, surcout_an_moyen: 200, depuis: jour(-6), jours_depuis: 6 }),
-  ligneNeg({ decision_id: 'dn-enduit', article_fournisseur_id: 'art-enduit', designation: 'Enduit de façade', fournisseur_id: 'f-quinc', fournisseur: 'Quincaillerie Fictive', etat: 'refusee', resultat: 'refuse', saisi_par: 'alice.martin@exemple.test',
+  ligneNeg({ decision_id: 'dn-enduit', article_fournisseur_id: 'art-enduit', designation: 'Enduit de façade', fournisseur_id: 'f-quinc', fournisseur: 'Quincaillerie Fictive', etat: 'refusee', resultat: 'refuse', saisi_par: 'gestion@exemple.fr',
     saisi_le: `${jour(-1)}T10:00:00Z`, en_jeu_an: 150, en_jeu_an_moyen: 100, surcout_an: 150, surcout_an_moyen: 100 }),
   ligneNeg({ decision_id: 'dn-gravillon', article_fournisseur_id: 'art-gravillon', designation: 'Gravillon', fournisseur_id: 'f-quinc', fournisseur: 'Quincaillerie Fictive', etat: 'terminee', prix_obtenu: 99, resultat: 'obtenu',
     fin_le: jour(-2), date_fin: jour(-2), saisi_le: `${jour(-30)}T10:00:00Z`, en_jeu_an: null, en_jeu_an_moyen: null, genre_en_jeu: null }),
@@ -44,7 +44,7 @@ const jeuNegociations = () => [
 const EXTRA_DISCUSSIONS = () => ({
   'dn-ciment': { facture_origine_id: 'fa1042', facture_origine_numero: 'FA-1042', facture_origine_date: jour(-5), ligne_origine_id: 'l1', prix_facture_origine: 105, quantite_origine: 10, ecart_demande: 50, prix_reference_garde: 100, somme_remboursee: 50 },
   'dn-sable': { facture_origine_id: 'fa2001', facture_origine_numero: 'FA-2001', facture_origine_date: jour(-4), ligne_origine_id: 'l2', prix_facture_origine: 40, quantite_origine: 10, ecart_demande: 40, prix_reference_garde: 36 },
-  'dn-discute': { etat: 'en_discussion', contacte_le: `${jour(-2)}T10:00:00Z`, contacte_par: 'alice.martin@exemple.test', prix_reference_garde: 80 },
+  'dn-discute': { etat: 'en_discussion', contacte_le: `${jour(-2)}T10:00:00Z`, contacte_par: 'gestion@exemple.fr', prix_reference_garde: 80 },
 });
 /** La ligne de v_discussions d'une négociation : déduite de v_negociations (comme le ferait la base), plus ses données propres. */
 const discussionDe = (n) => ({
@@ -72,7 +72,7 @@ async function poserBase(page, modes = {}) {
     window.__actions = [];
     window.__mode = { ...m };
     const rep = (statut, data, entetes = {}) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
-    const moi = 'alice.martin@exemple.test';
+    const moi = 'gestion@exemple.fr';
     window.__accesBase = {
       jeton: 'jeton-fictif',
       claims: { role: 'authenticated', espace_base: 'espace-essai', email: moi },
@@ -151,7 +151,7 @@ const BULLES = {
   prixReference: 'Pas de prix de référence avant cette négociation.',
   sommeVide: 'Aucune somme remboursée notée.',
   remplacee: 'Une décision plus récente a remplacé cette négociation.',
-  pasInstalle: 'Pas disponible pour l’instant : la mise à jour « À négocier » n’est pas encore installée dans la base de cette maison. Tu peux quand même accepter le nouveau prix.',
+  pasInstalle: 'Pas disponible pour l’instant : la mise à jour « À négocier » n’est pas encore installée dans la base de cette maison.',
   pasDEconomie: 'Pas d’économie : le prix convenu n’est pas plus bas.',
   prixMoyen: 'Prix moyen inconnu : pas assez d’achats sur la période pour le calculer.',
   dernierPrix: 'Dernier prix inconnu : aucun achat de cet article n’a été retrouvé.',
@@ -244,13 +244,13 @@ test('A2 cinq états : au départ « en cours » (À négocier, En discussion, A
   await capturer(page, info, 'A2-filtre-cinq-etats');
 });
 
-test('A3 colonnes : Article, Fourn., Prix de réf., Prix facturé, Depuis, État, Action, Prix convenu, Somme remboursée, En jeu sur un an ; plus de « Type » ; facture d\'origine en lien ; « – ⓘ » avec sa raison', async ({ page }, info) => {
+test('A3 colonnes (ordre validé) : Article, Fourn., Prix de réf., Prix facturé, Prix convenu, Somme remboursée, En jeu sur un an ×2, Depuis, État, Action ; plus de « Type » ; facture d\'origine en lien ; « – ⓘ » avec sa raison', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirEcran(page);
   const entetes = await ecran(page).locator('thead th[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne));
-  expect(entetes).toEqual(['article', 'fournisseur', 'prix_reference', 'prix_avant', 'depuis', 'etat', 'action', 'prix_obtenu', 'somme_remboursee', 'groupe-en-jeu', 'en_jeu', 'en_jeu_moyen']);
+  expect(entetes).toEqual(['article', 'fournisseur', 'prix_reference', 'prix_avant', 'prix_obtenu', 'somme_remboursee', 'groupe-en-jeu', 'depuis', 'etat', 'action', 'en_jeu', 'en_jeu_moyen']);
   const titres = await ecran(page).locator('thead th .tri').allInnerTexts();
-  expect(titres.map((x) => x.replace(/\s+/g, ' ').trim().toLowerCase())).toEqual(['Article', 'Fourn.', 'Prix de réf.', 'Prix facturé', 'Depuis', 'État', 'Action', 'Prix convenu', 'Somme remboursée', 'Dernier prix', 'Prix moyen sur 12 mois'].map((x) => x.toLowerCase()));
+  expect(titres.map((x) => x.replace(/\s+/g, ' ').trim().toLowerCase())).toEqual(['Article', 'Fourn.', 'Prix de réf.', 'Prix facturé', 'Prix convenu', 'Somme remboursée', 'Depuis', 'État', 'Action', 'Dernier prix', 'Prix moyen sur 12 mois'].map((x) => x.toLowerCase()));
   await expect(ecran(page).locator('th[data-colonne="type"]')).toHaveCount(0);
   // La facture d'origine : sous le nom de l'article, en lien vers la facture ; une ligne venue de Prix et hausses n'en a pas.
   const facture = ligne(page, 'dn-sable').locator('[data-role="neg-facture"]');
@@ -267,6 +267,38 @@ test('A3 colonnes : Article, Fourn., Prix de réf., Prix facturé, Depuis, État
   await ligne(page, 'dn-gravier').locator('td[data-role="prix-reference"] button[data-role="info"]').hover();
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'A3-colonnes');
+});
+
+test('N2 écran : légende des lettres, lettre de la ligne, trait orange du retard, « moyen 12 mois », ordre de départ complet, suite du prix convenu, lectures en GET seulement', async ({ page }, info) => {
+  await poserBase(page);
+  await ouvrirEcran(page);
+  await expect(ecran(page).locator('[data-role="neg-compteur"]')).toHaveText('3 à traiter · 4 en cours');
+  // Ordre de départ (au dernier prix, du plus gros au plus petit) : Ciment 1 200, Sable 400, la discussion 250 ; la ligne sans montant (Gravier) en bas.
+  await expect(lignes(page)).toHaveCount(4);
+  await expect(lignes(page).nth(0)).toHaveAttribute('data-decision', 'dn-ciment');
+  await expect(lignes(page).nth(1)).toHaveAttribute('data-decision', 'dn-sable');
+  await expect(lignes(page).nth(2)).toHaveAttribute('data-decision', 'dn-discute');
+  await expect(lignes(page).nth(3)).toHaveAttribute('data-decision', 'dn-gravier');
+  // Les fournisseurs sont des lettres, avec leur légende en cadre.
+  const legende = ecran(page).locator('[data-role="neg-legende"]');
+  await expect(legende.locator('.neg-legende-item')).toHaveCount(2);
+  await expect(legende.locator('.neg-legende-titre')).toHaveText('Les fournisseurs de cette liste, classés par dépense sur 12 mois :');
+  await expect(legende.locator('.neg-legende-item').first().locator('.cg-lettre')).toHaveCSS('background-color', /rgb/); // la feuille commune est chargée (pastille de la lettre)
+  expect(await legende.locator('.neg-legende-item').first().locator('.cg-lettre').evaluate((el) => getComputedStyle(el).borderRadius)).not.toBe('0px');
+  await expect(ligne(page, 'dn-ciment').locator('[data-role="lettre"]')).toHaveText(/^[A-Z]$/);
+  await expect(ligne(page, 'dn-ciment').locator('[data-role="prix-avant"] .neg-sous').last()).toHaveText('moyen 12 mois');
+  // « À négocier » depuis plus de 14 jours : trait orange et mots sous la pastille.
+  await expect(ligne(page, 'dn-gravier')).toHaveClass(/neg-retard/);
+  await expect(ligne(page, 'dn-gravier').locator('[data-role="neg-sous-pastille"]')).toHaveText('plus de 14 jours sans résultat');
+  // La suite du prix convenu.
+  await expect(ligne(page, 'dn-ciment').locator('[data-role="prix-obtenu"]')).toContainText('sans date limite');
+  expect(await sansDefilementHorizontal(page)).toBe(true);
+  await capturer(page, info, 'N2-ecran');
+  // Lecture seule : que des GET sur les vues de négociation et les factures par fournisseur, aucune écriture.
+  const req = await page.evaluate(() => window.__requetes.filter((r) => r.chemin.startsWith('/rest/v1/v_negociations') || r.chemin.startsWith('/rest/v1/v_discussions') || r.chemin.includes('v_td_fournisseurs_factures')));
+  expect(req.length).toBeGreaterThan(0);
+  expect(req.every((r) => !r.methode || r.methode === 'GET')).toBe(true);
+  expect(await page.evaluate(() => window.__actions)).toHaveLength(0);
 });
 
 test('A4 action par état : « À négocier » = bouton jaune « Contacter le fournisseur » + lien « Noter le résultat » ; « En discussion » = « Noter le résultat » ; « Accord obtenu » et « Refusée » = « changer » ; « Terminée » = « – ⓘ »', async ({ page }, info) => {
@@ -313,6 +345,17 @@ test('A5 fenêtre « Contacter le fournisseur » : informations (agence sans té
   await expect(texte).toHaveValue(/Jusqu’ici, cet article nous était facturé 36,00\s€\sHT la tonne\./);
   await texte.fill(`${await texte.inputValue()}\nMerci de répondre avant vendredi.`); // le texte est modifiable
   await expect(f.getByRole('button', { name: 'Copier le texte' })).toBeVisible();
+  // Dessin validé : « Rien n'est envoyé » en texte gris simple (pas de bandeau), « Prix facturé » de la couleur du texte normal, tout le texte visible sans défiler, une espace après la coche.
+  const styles = await f.evaluate((el) => {
+    const c = (sel) => getComputedStyle(el.querySelector(sel));
+    return { fond: c('[data-role="rien-envoye"]').backgroundColor, gris: c('[data-role="rien-envoye"]').color, normal: c('[data-champ="article"] .ct-valeur').color, facture: c('[data-champ="prix-facture"] .ct-valeur').color,
+      coupe: el.querySelector('[data-role="texte-contact"]').scrollHeight > el.querySelector('[data-role="texte-contact"]').clientHeight + 1 };
+  });
+  expect(styles.fond).toBe('rgba(0, 0, 0, 0)');
+  expect(styles.gris).not.toBe(styles.normal);
+  expect(styles.facture).toBe(styles.normal);
+  expect(styles.coupe).toBe(false);
+  expect(await f.getByRole('button', { name: '✓ C’est fait, je l’ai contacté' }).innerText()).toMatch(/^✓[\s\u2002]C’est/);
   await capturer(page, info, 'A5-fenetre-contacter');
   // « Annuler » : la ligne reste « À négocier », rien n'est écrit.
   await f.getByRole('button', { name: 'Annuler' }).click();
@@ -333,7 +376,7 @@ test('A5 fenêtre « Contacter le fournisseur » : informations (agence sans té
 });
 
 test('A5b sans facture d\'origine : « – ⓘ » (venue de Prix et hausses), le texte parle du dernier prix ; la porte refuse : sa phrase est dite, la fenêtre reste ouverte', async ({ page }, info) => {
-  await poserBase(page, { refus: { code: 'decision_changee', message: 'La décision a changé : relis la liste.' } });
+  await poserBase(page, { refus: { code: 'decision_changee', message: 'La décision a changé depuis l’affichage (une nouvelle décision a été prise) : recharge la page.' } });
   await ouvrirEcran(page);
   await ligne(page, 'dn-gravier').locator('[data-action="contacter-fournisseur"]').click();
   const f = page.locator('.dialogue-contact');
@@ -381,7 +424,7 @@ test('A6 « Noter le résultat » : la fenêtre « Résultat » commune (prix co
 });
 
 test('A6b un refus de la porte est dit dans la fenêtre, qui reste ouverte avec la saisie ; avec une facture d\'origine la case dit « Somme remboursée sur cette facture (€ HT) » et rappelle l\'écart', async ({ page }, info) => {
-  await poserBase(page, { refus: { code: 'decision_changee', message: 'La décision a changé : relis la carte.' } });
+  await poserBase(page, { refus: { code: 'decision_changee', message: 'La décision a changé depuis l’affichage (une nouvelle décision a été prise) : recharge la page.' } });
   await ouvrirEcran(page);
   await ligne(page, 'dn-sable').locator('[data-action="noter-resultat"]').click();
   const f = page.locator('.dialogue-resultat');
@@ -398,7 +441,7 @@ test('A6b un refus de la porte est dit dans la fenêtre, qui reste ouverte avec 
 
 test('A7 économies : un accord dont le prix convenu n\'est pas plus bas montre « – ⓘ » « Pas d\'économie : le prix convenu n\'est pas plus bas. » (jamais une économie négative) ; la case du Dirigeant ne dit plus « non calculable »', async ({ page }, info) => {
   const jeu = [...jeuNegociations(), ligneNeg({ decision_id: 'dn-pas-moins', article_fournisseur_id: 'art-pm', designation: 'Parpaing 20', etat: 'negociee', resultat: 'obtenu', prix_obtenu: 105, prix_avant: 105,
-    saisi_le: `${jour(-1)}T10:00:00Z`, saisi_par: 'alice.martin@exemple.test', en_jeu_an: null, en_jeu_an_moyen: null, genre_en_jeu: null })];
+    saisi_le: `${jour(-1)}T10:00:00Z`, saisi_par: 'gestion@exemple.fr', en_jeu_an: null, en_jeu_an_moyen: null, genre_en_jeu: null })];
   await poserBase(page, { negociations: jeu });
   await ouvrirEcran(page);
   const l = ligne(page, 'dn-pas-moins');
@@ -756,7 +799,7 @@ test('B1 B3 carte : la pastille « À négocier », le bouton « Noter le résul
 
 test('B3 carte : article plus en hausse mais en accord : la pastille du résultat reste seule ; « changer » ne propose que « Noter le résultat »', async ({ page }, info) => {
   const ligneBeton = (x) => ligneNeg({ decision_id: 'dec-beton', article_fournisseur_id: 'art-beton', designation: 'Béton C25/30', prix_avant: 110, date_avant: jour(-60), ...x });
-  await poserBase(page, { negociations: [ligneBeton({ etat: 'negociee', resultat: 'obtenu', prix_obtenu: 100, saisi_par: 'alice.martin@exemple.test', saisi_le: `${jour(-1)}T10:00:00Z` })] });
+  await poserBase(page, { negociations: [ligneBeton({ etat: 'negociee', resultat: 'obtenu', prix_obtenu: 100, saisi_par: 'gestion@exemple.fr', saisi_le: `${jour(-1)}T10:00:00Z` })] });
   await ouvrirCarte(page, 'art:art-beton');
   const zone = zoneHausse(page, 'art-beton');
   await expect(zone).toBeVisible();
@@ -769,7 +812,7 @@ test('B3 carte : article plus en hausse mais en accord : la pastille du résulta
 });
 
 test('B3 carte : un refus est une pastille orange « Refusée », une négociation terminée une pastille grise pleine « Terminée »', async ({ page }, info) => {
-  await poserBase(page, { negociations: [negTreillis({ etat: 'refusee', resultat: 'refuse', saisi_par: 'alice.martin@exemple.test', saisi_le: `${jour(-1)}T10:00:00Z` })] });
+  await poserBase(page, { negociations: [negTreillis({ etat: 'refusee', resultat: 'refuse', saisi_par: 'gestion@exemple.fr', saisi_le: `${jour(-1)}T10:00:00Z` })] });
   await ouvrirCarte(page, 'art:art-treillis');
   const pastille = zoneHausse(page, 'art-treillis').locator('[data-role="hausse-pastille"]');
   await expect(pastille).toContainText('Refusée');
@@ -804,7 +847,7 @@ test('B3 carte : après un résultat noté, « Résultat enregistré » ; si la 
 test('B2 carte : l\'article revient « à traiter » parce que le dernier prix dépasse le prix de référence ; la phrase le dit en tête, les deux boutons sont là', async ({ page }, info) => {
   const jeu = jeuTableauAchats(jour);
   const hausses = jeu.v_hausses_etat.map((x) => (x.decision_id === 'dec-treillis' ? { ...x, a_traiter: true } : x));
-  await poserBase(page, { hausses, negociations: [negTreillis({ etat: 'negociee', resultat: 'obtenu', prix_obtenu: 66, saisi_par: 'alice.martin@exemple.test', saisi_le: `${jour(-12)}T10:00:00Z` })] });
+  await poserBase(page, { hausses, negociations: [negTreillis({ etat: 'negociee', resultat: 'obtenu', prix_obtenu: 66, saisi_par: 'gestion@exemple.fr', saisi_le: `${jour(-12)}T10:00:00Z` })] });
   await ouvrirCarte(page, 'art:art-treillis');
   const zone = zoneHausse(page, 'art-treillis');
   await expect(zone).toHaveAttribute('data-etat', 'boutons');
@@ -845,7 +888,7 @@ test('C2 export de la table : plus de colonne « Type », « Prix convenu », «
   expect(entetes).not.toContain('Type');
   expect(entetes).not.toContain('Facture contestée');
   expect(entetes).toContain('Prix convenu');
-  expect(entetes.slice(-9).map((x) => x.trim())).toEqual(['Facture d’origine', 'Date de la facture', 'Prix de référence', 'Prix facturé', 'Écart demandé', 'Somme remboursée', 'Quantité', 'Contacté le', 'Contacté par']);
+  expect(entetes.slice(-9).map((x) => x.trim())).toEqual(['Facture d’origine', 'Date de la facture', 'Prix de référence', 'Prix facturé sur la facture d’origine', 'Écart demandé', 'Somme remboursée', 'Quantité', 'Contacté le', 'Contacté par']);
   expect(contenu).toMatch(/Sable 0\/4;;[A-C];Béton Exemple SARL;À négocier;/);
   expect(contenu).toMatch(/Béton prêt à l’emploi;;[A-C];Aciers Essai SAS;En discussion;/);
   expect(contenu).toMatch(/Ciment CEM II 35 kg;;[A-C];Aciers Essai SAS;Accord obtenu;/);
@@ -876,7 +919,7 @@ test('C2 Réglages : la sauvegarde du module a ses tables « Décisions sur les 
   expect(c1).not.toContain('@');
   const [t2] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-decisions-hausses"]').click()]);
   const c2 = (await readFile(await t2.path(), 'utf8')).replace(/^﻿/, '');
-  expect(c2.split('\n')[0].split(';').slice(-8).map((x) => x.trim())).toEqual(['Facture d’origine', 'Date de la facture', 'Prix de référence gardé', 'Prix facturé', 'Quantité', 'Écart demandé', 'Contacté le', 'Contacté par']);
+  expect(c2.split('\n')[0].split(';').slice(-8).map((x) => x.trim())).toEqual(['Facture d’origine', 'Date de la facture', 'Prix de référence gardé', 'Prix facturé sur la facture d’origine', 'Quantité', 'Écart demandé', 'Contacté le', 'Contacté par']);
 });
 
 // ------------------------------------------------------------------ Ce qui était noté avec l'ancienne notion « contestation » : plus à l'écran
