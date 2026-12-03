@@ -41,6 +41,8 @@ export const MESSAGE_ACTION_INCONNUE = 'Action inconnue.';
 export const MESSAGE_REFUS_BASE = 'La base a refusé la demande.';
 /** 052 : la base de cette maison n'a pas encore la mise à jour « À négocier ». */
 export const MESSAGE_A_NEGOCIER_PAS_INSTALLE = 'Ce geste n’est pas encore installé dans la base de cette maison (la mise à jour « À négocier » n’est pas encore faite).';
+/** 053 : la base de cette maison n'a pas encore la note de suivi (la note seule, sans résultat). */
+export const MESSAGE_SUIVI_PAS_INSTALLE = 'La note seule n’est pas encore installée dans la base de cette maison.';
 export const MESSAGE_SOMME_PAS_INSTALLEE = 'La somme remboursée n’est pas encore installée dans la base de cette maison : note le résultat sans cette somme.';
 export const MESSAGE_ACCES_BASE = 'Accès refusé par la base.';
 export const MESSAGE_A_VALIDER = 'Une facture « à valider » ne s\'archive pas : accepte-la ou refuse-la d\'abord.';
@@ -416,6 +418,13 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ decision_id: 'uuid' }),
     args: (d) => ({ p_decision_id: d.decision_id }),
   }),
+  // 053 : une NOTE DE SUIVI seule (« e-mail envoyé »), sans résultat : la ligne garde son état (« à négocier » ou « en discussion »), ce n'est pas un contact. La nouvelle note
+  // REMPLACE l'ancienne (qui reste dans le journal de la base) ; refusée dès qu'un résultat est noté. Rien n'est envoyé au fournisseur. Une personne seulement, jamais n8n.
+  noter_suivi_decision: Object.freeze({
+    fonction: 'noter_suivi_decision', personne: true, rend: 'decision_id', pasInstalle: MESSAGE_SUIVI_PAS_INSTALLE,
+    cles: Object.freeze({ decision_id: 'uuid', note: 'note' }),
+    args: (d) => ({ p_decision_id: d.decision_id, p_note: d.note }),
+  }),
   // 051 (négociation des hausses, partie 2) : les trois gestes du prix de référence. La demande dit le prix facturé que la personne a VU (prix_facture de
   // v_lignes_prix_reference, dans l'unité du prix) : la base refuse s'il a changé (prix_change) ou si la ligne n'est plus au-dessus du prix de référence
   // (pas_de_depassement) ; les prix, la quantité et l'écart écrits sont lus dans la base. Une personne seulement, jamais n8n. Rien n'est envoyé au fournisseur.
@@ -499,6 +508,8 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'prix?') return v === undefined || v === null || valeurPermise('prix', v);
   if (sorte === 'resultat_negociation') return typeof v === 'string' && RESULTATS_NEGOCIATION.includes(v);
   if (sorte === 'resultat_contestation') return typeof v === 'string' && RESULTATS_CONTESTATION.includes(v); // 051
+  // 053 : une note OBLIGATOIRE (la note de suivi) : texte non vide après `trim`, NOTE_MAX caractères au plus, sans caractère nul.
+  if (sorte === 'note') return typeof v === 'string' && v.trim().length > 0 && v.trim().length <= NOTE_MAX && !v.includes('\u0000');
   if (sorte === 'note?') return v === undefined || v === null || (typeof v === 'string' && v.length <= NOTE_MAX && !v.includes('\u0000'));
   // 044 : une période des Achats (un nombre entier de la liste fermée, jamais un texte).
   if (sorte === 'periode') return Number.isInteger(v) && PERIODES_ACHATS.includes(v);
@@ -602,6 +613,15 @@ const DETAILS_PAR_ACTION = Object.freeze({
     decision_introuvable: [404, 'Cette ligne à négocier n’existe pas (ou plus) : recharge la page.'],
     decision_changee: [409, 'Le prix de référence a changé depuis l’affichage (la ligne a été remplacée) : recharge la page.'],
     pas_a_negocier: [409, 'Cette ligne n’est pas « À négocier » : il n’y a pas de contact à noter.'],
+  }),
+  // 053 : la note de suivi seule. Un résultat noté entre-temps : la note se met dans le résultat (lien « changer »).
+  noter_suivi_decision: Object.freeze({
+    note_vide: [400, 'Écris une note.'],
+    note_trop_longue: [400, 'La note est trop longue (20 000 caractères au plus).'],
+    decision_introuvable: [404, 'Cette ligne à négocier n’existe pas (ou plus) : recharge la page.'],
+    decision_changee: [409, 'Le prix de référence a changé depuis l’affichage (la ligne a été remplacée) : recharge la page.'],
+    pas_a_negocier: [409, 'Cette ligne n’est pas « À négocier » : il n’y a pas de note de suivi à écrire.'],
+    resultat_deja_note: [409, 'Un résultat a déjà été noté sur cette ligne : recharge la page (la note se met dans le résultat, lien « changer »).'],
   }),
   // 051 : contester un prix, noter le résultat, accepter le nouveau prix. La facture ou la liste a changé entre l'affichage et le clic : la personne recharge.
   contester_prix_ligne: Object.freeze({

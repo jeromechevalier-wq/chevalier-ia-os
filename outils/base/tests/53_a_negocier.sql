@@ -16,6 +16,8 @@
 -- X1 : 052 rejouée = identique ; X2 : 051-revenir refuse tant que 052 est là ; X3 : 052-revenir remet 043 / 048 / 051 ; X4 : droits ; X5 : isolement par espace ;
 -- X6 : contester_prix_ligne sur un prix gardé ; X7 : vitesse (moins de 2 s).
 \ir aides.inc
+-- 053 (note de suivi, 03/12/2026) refait la garde : ce test prouve 052 SEULE (X1 compare la garde, X3 joue 052-revenir, qui refuse tant que 053 est là) ; on repart donc de la base de 052 (le comportement avec 053 est prouvé par le test 54).
+\ir ../scripts/053-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 

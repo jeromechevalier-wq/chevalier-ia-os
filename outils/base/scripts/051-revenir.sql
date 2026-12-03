@@ -10,7 +10,7 @@
 -- Après ce retour : la date de fin d'un prix obtenu refait passer la négociation « Terminée » (règle de 048), et un article ne revient plus « à traiter »
 -- quand son prix dépasse le prix négocié (règle de 043 seule). L'écran et l'assistant se replient seuls (vues absentes : pas d'alarme, sans erreur).
 --
--- ORDRE complet des retours arrière : 052-revenir (ce fichier refuse tant que 052 est installée), CE fichier, puis 049-revenir, 048-revenir (qui refuse tant que 051 est installée), 047-revenir, 046-revenir,
+-- ORDRE complet des retours arrière : 053-revenir, puis 052-revenir (ce fichier refuse tant que 052 est installée), CE fichier, puis 049-revenir, 048-revenir (qui refuse tant que 051 est installée), 047-revenir, 046-revenir,
 -- 044-revenir, 043-revenir.
 -- Utilisation : compte propriétaire des tables, psql -X -v ON_ERROR_STOP=1, depuis outils/base, en une transaction, une commande par ligne :
 --   begin;

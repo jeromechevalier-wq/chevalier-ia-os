@@ -98,6 +98,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // achatscommun/a-negocier-donnees.js. PR 3a (03/12/2026) : v_discussions_resultats (la somme remboursée de chaque résultat, archivés compris) est ouverte à l'écran : la sauvegarde
   // « Résultats des négociations » des Réglages la lit (tableauachats/donnees.js). Jamais à l'assistant.
   'v_discussions', 'v_discussions_resultats',
+  // 053 (note de suivi, 03/12/2026) : la note seule d'une ligne « à négocier » ou « en discussion » (décision, facture d'origine, note, date, personne), lue par achatscommun/a-negocier-donnees.js.
+  'v_discussions_suivi',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -118,6 +120,8 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   'v_negociations', 'v_negociations_totaux',
   // 052 (« À négocier », PR 3b) : les cinq états, la facture d'origine, le prix convenu, la somme remboursée (lister_negociations_achat). Jamais v_discussions_resultats.
   'v_discussions',
+  // 053 (note de suivi) : la note seule d'une ligne (lister_negociations_achat : noteSuivi). Jamais d'écriture en direct.
+  'v_discussions_suivi',
   // 049 (idée 33) : des SOMMES par fournisseur et par mois (surcout_fournisseurs_achat). Toujours pas les achats ligne par ligne (décision Q4 de C12 inchangée).
   'v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois',
   // 051 (partie 2) : les lignes d'une facture au-dessus du prix de référence (lire_facture_achat). Plus v_contestations : « À négocier » la remplace (PR 3b).
@@ -146,6 +150,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'noter_resultat_decision', // 048 : noter le résultat d'une négociation, geste d'une personne
   'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', // 051 : contester un prix, noter le résultat, accepter le nouveau prix : gestes d'une personne
   'mettre_a_negocier_ligne', 'noter_contact_decision', // 052 : mettre une ligne à négocier, noter le contact : gestes d'une personne
+  'noter_suivi_decision', // 053 : la note de suivi seule (sans résultat) : geste d'une personne
   'regler_periode_achats']); // 044 : la période des Achats, réglée depuis l'écran seulement (la base refait le contrôle : app.par_ou = 'ecran')
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par

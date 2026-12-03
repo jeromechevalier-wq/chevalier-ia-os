@@ -9,11 +9,11 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 import * as outils from '../functions/src/mcp/outils/achats.js';
 import {
-  lire_facture_achat, decider_hausse_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_resultat_negociation_achat, accepter_prix_facture_achat, lister_negociations_achat,
+  lire_facture_achat, decider_hausse_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_suivi_negociation_achat, noter_resultat_negociation_achat, accepter_prix_facture_achat, lister_negociations_achat,
   PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS, OUTILS_ACHATS,
 } from '../functions/src/mcp/outils/achats.js';
 import { COLONNES_LIGNES_PRIX_REFERENCE } from '../functions/src/base/assistant-achats.js';
-import { MESSAGE_A_NEGOCIER_PAS_INSTALLE, MESSAGE_SOMME_PAS_INSTALLEE } from '../functions/src/base/achats-base.js';
+import { MESSAGE_A_NEGOCIER_PAS_INSTALLE, MESSAGE_SOMME_PAS_INSTALLEE, MESSAGE_SUIVI_PAS_INSTALLE } from '../functions/src/base/achats-base.js';
 import { LECTURES_ASSISTANT } from '../functions/src/base/porte-base.js';
 import { service, fausseBase, donneesDeBase, FONCTIONS, EMAIL, id, F1, F2 } from './_achats-essai.js';
 
@@ -126,14 +126,59 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
   });
 
   test('S11 les gestes d’une base sans 052 : la phrase « pas encore installé » du service, jamais une erreur brute ; le résultat sans somme passe toujours', async () => {
-    const sans052 = FONCTIONS.filter((f) => !['mettre_a_negocier_ligne', 'noter_contact_decision'].includes(f.nom)).map((f) => (f.nom === 'noter_resultat_decision'
+    const sans052 = FONCTIONS.filter((f) => !['mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision'].includes(f.nom)).map((f) => (f.nom === 'noter_resultat_decision'
       ? { ...f, noms: f.noms.filter((n) => n !== 'p_somme_remboursee'), types: f.types.slice(0, -1) } : f));
     const { s } = service({ base: fausseBase({ fonctions: sans052 }) });
     await assert.rejects(() => mettre_a_negocier_facture_achat.executer(contexte(s, { ligneId: L1, prixFacture: 100 })), (e) => e.code === 'pas_installe' && e.message === MESSAGE_A_NEGOCIER_PAS_INSTALLE);
     await assert.rejects(() => noter_contact_negociation_achat.executer(contexte(s, { decisionId: D1 })), (e) => e.code === 'pas_installe' && e.message === MESSAGE_A_NEGOCIER_PAS_INSTALLE);
     await assert.rejects(() => noter_resultat_negociation_achat.executer(contexte(s, { decisionId: D1, resultat: 'obtenu', prixConvenu: 95, sommeRemboursee: 50 })),
       (e) => e.code === 'pas_installe' && e.message === MESSAGE_SOMME_PAS_INSTALLEE);
-    assert.ok(!/pg|sql|function|argument/i.test(MESSAGE_A_NEGOCIER_PAS_INSTALLE + MESSAGE_SOMME_PAS_INSTALLEE), 'aucun mot technique dans les phrases');
+    // 053 : la note seule d'une base sans 052 (donc sans 053) : sa phrase à elle.
+    await assert.rejects(() => noter_suivi_negociation_achat.executer(contexte(s, { decisionId: D1, note: 'e-mail envoyé' })), (e) => e.code === 'pas_installe' && e.message === MESSAGE_SUIVI_PAS_INSTALLE);
+    assert.ok(!/pg|sql|function|argument/i.test(MESSAGE_A_NEGOCIER_PAS_INSTALLE + MESSAGE_SOMME_PAS_INSTALLEE + MESSAGE_SUIVI_PAS_INSTALLE), 'aucun mot technique dans les phrases');
+  });
+
+  test('N-A1 noter_suivi_negociation_achat : une seule fonction, par la porte (par où = assistant:claude) ; rend decisionId ; la personne vient du service, jamais de l’assistant', async () => {
+    const base = base051();
+    const appels = avecFonction(base, 'noter_suivi_decision', D1);
+    const { s } = service({ base });
+    const r = await noter_suivi_negociation_achat.executer(contexte(s, { decisionId: D1, note: '3 déc. e-mail envoyé, pas de réponse' }, { acteur: 'claude-ai-compte' }));
+    assert.deepEqual(r, { ok: true, decisionId: D1 });
+    assert.deepEqual(appels()[0].valeurs, [D1, '3 déc. e-mail envoyé, pas de réponse', EMAIL], 'la décision, la note, la personne : rien d’autre');
+    assert.deepEqual(reglagesDe(base, 'noter_suivi_decision'), [EMAIL, 'assistant:claude', 'set local role porte']);
+    const strict = z.strictObject(noter_suivi_negociation_achat.schema);
+    assert.equal(strict.safeParse({ decisionId: D1, note: 'x' }).success, true);
+    assert.equal(strict.safeParse({ decisionId: D1, note: 'x'.repeat(20000) }).success, true);
+    for (const mauvais of [{ decisionId: D1 }, { note: 'x' }, { decisionId: D1, note: '' }, { decisionId: D1, note: 'x'.repeat(20001) }, { decisionId: 'pas-un-uuid', note: 'x' },
+      { decisionId: D1, note: 'x', notePar: 'pirate@exemple.test' }, { decisionId: D1, note: 'x', resultat: 'obtenu' }, { decisionId: D1, note: 12 }]) assert.equal(strict.safeParse(mauvais).success, false, JSON.stringify(mauvais).slice(0, 80));
+  });
+
+  test('N-A2 base avec 052 mais SANS 053 : « pas installé » avec la phrase de la note seule, jamais une erreur brute ; le contact et le résultat passent encore', async () => {
+    const sans053 = FONCTIONS.filter((f) => f.nom !== 'noter_suivi_decision');
+    const { s } = service({ base: fausseBase({ fonctions: sans053 }) });
+    await assert.rejects(() => noter_suivi_negociation_achat.executer(contexte(s, { decisionId: D1, note: 'e-mail envoyé' })), (e) => e.code === 'pas_installe' && e.message === MESSAGE_SUIVI_PAS_INSTALLE);
+    assert.equal(MESSAGE_SUIVI_PAS_INSTALLE, 'La note seule n’est pas encore installée dans la base de cette maison.');
+    const base = base051();
+    const appels = avecFonction(base, 'noter_contact_decision', D1);
+    const { s: s2 } = service({ base, fonctions: sans053 });
+    assert.deepEqual(await s2.noterContactNegociation({ email: EMAIL, decisionId: D1 }), { ok: true, decisionId: D1 });
+    assert.equal(appels().length, 1);
+  });
+
+  test('N-A3 la description de noter_suivi_negociation_achat : rien n’est envoyé, la note REMPLACE (lis noteSuivi d’abord), seulement avant un résultat, n’écris que ce que la personne dit, la ligne garde son état', () => {
+    const d = noter_suivi_negociation_achat.description;
+    assert.deepEqual(noter_suivi_negociation_achat.profils, [...PROFILS_ECRITURE_ACHATS]);
+    assert.equal(noter_suivi_negociation_achat.stricte, true);
+    assert.ok(OUTILS_ACHATS.includes(noter_suivi_negociation_achat));
+    assert.match(d, /RIEN n'est envoyé au fournisseur/);
+    assert.match(d, /La note REMPLACE la note de suivi d'avant/);
+    assert.match(d, /lis noteSuivi avec lister_negociations_achat d'abord/);
+    assert.match(d, /Seulement tant qu'aucun résultat n'est noté/);
+    assert.match(d, /n'écris que ce qu'elle t'a dit/);
+    assert.match(d, /GARDE son état/);
+    assert.match(d, /restaurer_depuis_audit ne l'annule pas/);
+    assert.match(lister_negociations_achat.description, /noteSuivi, noteSuiviLe, noteSuiviPar/);
+    assert.doesNotMatch(d, /\b(Jérôme|Ingrid|Charles|Marchand)\b/);
   });
 
   test('S11 accepter_prix_facture_achat : une seule fonction, par la porte ; rend decisionId ; un compte que la maison n’autorise pas ne lit ni n’écrit rien (tous les outils « À négocier »)', async () => {
@@ -147,7 +192,7 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
     const intrus = service({ base: base051(), comptes: [] });
     for (const appel of [
       () => intrus.s.listerNegociations({ email: EMAIL }), () => intrus.s.mettreANegocierFacture({ email: EMAIL, ligneId: L1, prixFacture: 100 }),
-      () => intrus.s.noterContactNegociation({ email: EMAIL, decisionId: D1 }), () => intrus.s.noterResultatNegociation({ email: EMAIL, decisionId: D1, resultat: 'refuse' }),
+      () => intrus.s.noterContactNegociation({ email: EMAIL, decisionId: D1 }), () => intrus.s.noterSuiviNegociation({ email: EMAIL, decisionId: D1, note: 'e-mail envoyé' }), () => intrus.s.noterResultatNegociation({ email: EMAIL, decisionId: D1, resultat: 'refuse' }),
       () => intrus.s.accepterPrixFacture({ email: EMAIL, ligneId: L1, prixFacture: 100 }),
     ]) await assert.rejects(appel());
     assert.equal(intrus.ouvertures.n, 0, 'la base n’est jamais ouverte pour un compte non autorisé');
@@ -168,7 +213,7 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
 
   test('S11 les outils : profils, schéma strict, les descriptions demandent l’accord, disent que rien n’est envoyé, mots de « À négocier », exemples à partir de 100 €, aucun prénom', () => {
     assert.deepEqual(lister_negociations_achat.profils, [...PROFILS_LECTURE_ACHATS]);
-    const ecritures = [mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_resultat_negociation_achat, accepter_prix_facture_achat];
+    const ecritures = [mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_suivi_negociation_achat, noter_resultat_negociation_achat, accepter_prix_facture_achat];
     for (const o of ecritures) {
       assert.deepEqual(o.profils, [...PROFILS_ECRITURE_ACHATS], o.nom);
       assert.equal(o.stricte, true, o.nom);
@@ -187,7 +232,7 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
       { ligneId: L1, prixFacture: '100' }]) assert.equal(mettre.safeParse(mauvais).success, false, JSON.stringify(mauvais));
     assert.equal(z.strictObject(accepter_prix_facture_achat.schema).safeParse({ ligneId: L1, prixFacture: 100, decision: 'acceptee' }).success, false);
     // Les mots : « Accord valable jusqu'au », « prix convenu », « somme remboursée » ; plus jamais ceux de la contestation.
-    const textes = [lire_facture_achat, lister_negociations_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_resultat_negociation_achat, accepter_prix_facture_achat]
+    const textes = [lire_facture_achat, lister_negociations_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_suivi_negociation_achat, noter_resultat_negociation_achat, accepter_prix_facture_achat]
       .map((o) => `${o.description} ${Object.values(o.schema).map((c) => c.description ?? '').join(' ')}`).join(' ');
     assert.match(textes, /Accord valable jusqu'au/);
     assert.match(textes, /prix convenu/);
@@ -236,10 +281,10 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
     for (const o of [lister_negociations_achat, outils.surcout_fournisseurs_achat]) assert.equal(z.strictObject(o.schema).safeParse({ email: 'pirate@exemple.test' }).success, false, o.nom);
   });
 
-  test('S11 les outils d’avant gardent leur nom (rien de perdu) : 21 − 3 + 2 = 20 outils, dans l’ordre', () => {
+  test('S11 les outils d’avant gardent leur nom (rien de perdu) : 21 − 3 + 2 + 1 = 21 outils, dans l’ordre', () => {
     assert.deepEqual(OUTILS_ACHATS.map((o) => o.nom), ['lister_factures_achat', 'lire_facture_achat', 'lister_chantiers_achat', 'lister_agences_achat', 'valider_facture_achat', 'refuser_facture_achat',
       'archiver_facture_achat', 'relier_facture_achat_chantier', 'creer_agence_achat', 'ajouter_facture_achat', 'marquer_test_facture_achat', 'demarquer_test_facture_achat',
-      'lister_hausses_achat', 'decider_hausse_achat', 'lister_negociations_achat', 'mettre_a_negocier_facture_achat', 'noter_contact_negociation_achat', 'noter_resultat_negociation_achat',
+      'lister_hausses_achat', 'decider_hausse_achat', 'lister_negociations_achat', 'mettre_a_negocier_facture_achat', 'noter_contact_negociation_achat', 'noter_suivi_negociation_achat', 'noter_resultat_negociation_achat',
       'accepter_prix_facture_achat', 'surcout_fournisseurs_achat']);
   });
 });

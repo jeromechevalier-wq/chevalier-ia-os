@@ -11,7 +11,7 @@ import {
   MESSAGE_AILLEURS_SANS_FACTURE, RAISONS_ALERTE, actionDuRefus,
   creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_A_VALIDER, MESSAGE_DEJA_ARCHIVEE, MESSAGE_PAS_ARCHIVEE, MESSAGE_INTROUVABLE,
   MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGES_IBAN, MESSAGE_CLE_FIGEE, traduireErreurAchats, MESSAGE_ESSAI_RESERVE,
-  MESSAGE_FOURNISSEUR_EXISTE, MESSAGES_CREATION, reponseAnnuaire, MESSAGE_PERIODE_INCONNUE, MESSAGE_REGLAGE_PAR_ECRAN,
+  NOTE_MAX, MESSAGE_FOURNISSEUR_EXISTE, MESSAGES_CREATION, reponseAnnuaire, MESSAGE_PERIODE_INCONNUE, MESSAGE_REGLAGE_PAR_ECRAN,
   FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_IBAN_FAUX_AILLEURS, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
 } from '../functions/src/base/achats-base.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
@@ -64,6 +64,7 @@ const FONCTIONS = [
   // 052 (« À négocier ») : mettre une ligne à négocier, noter le contact (chacune rend l'identifiant de la décision). Une base SANS 052 ne les a pas (voir FONCTIONS_SANS_052).
   { nom: 'mettre_a_negocier_ligne', ensemble: false, composite: false, vide: false, noms: ['p_ligne_id', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'numeric', 'text', 'uuid'] },
   { nom: 'noter_contact_decision', ensemble: false, composite: false, vide: false, noms: ['p_decision_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+  { nom: 'noter_suivi_decision', ensemble: false, composite: false, vide: false, noms: ['p_decision_id', 'p_note', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'uuid'] }, // 053 : la note de suivi seule
   // 051 : contester le prix d'une ligne, noter le résultat de la contestation, accepter le nouveau prix (chacune rend un identifiant).
   { nom: 'contester_prix_ligne', ensemble: false, composite: false, vide: false, noms: ['p_ligne_id', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'numeric', 'text', 'uuid'] },
   { nom: 'noter_resultat_contestation', ensemble: false, composite: false, vide: false, noms: ['p_contestation_id', 'p_resultat', 'p_montant_obtenu', 'p_note', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'numeric', 'text', 'text', 'uuid'] },
@@ -77,8 +78,10 @@ const FONCTIONS = [
   { nom: 'creer_fournisseur', ensemble: true, composite: false, vide: false, noms: ['p_siren_ou_siret', 'p_nom', 'p_ville', 'p_email', 'p_iban', 'p_verifie_au_telephone', 'p_qui', 'p_qui_id', 'fournisseur_id', 'agence_id', 'saisie_id', 'etat_iban'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'text', 'boolean', 'text', 'uuid'] },
 ];
 /** Le catalogue d'une base qui n'a PAS encore 052 : sans les deux gestes nouveaux, et noter_resultat_decision sans la somme remboursée. */
-const FONCTIONS_SANS_052 = FONCTIONS.filter((f) => !['mettre_a_negocier_ligne', 'noter_contact_decision'].includes(f.nom)).map((f) => (f.nom === 'noter_resultat_decision'
+const FONCTIONS_SANS_052 = FONCTIONS.filter((f) => !['mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision'].includes(f.nom)).map((f) => (f.nom === 'noter_resultat_decision'
   ? { ...f, noms: f.noms.filter((n) => n !== 'p_somme_remboursee'), types: f.types.slice(0, -1) } : f));
+/** 053 : le catalogue d'une base qui a 052 mais PAS encore 053 : tout, sauf la note de suivi seule. */
+const FONCTIONS_SANS_053 = FONCTIONS.filter((f) => f.nom !== 'noter_suivi_decision');
 const erreurPg = (detail, message = 'texte interne de pg : facture 1234 secrète') => Object.assign(new Error(message), { code: 'P0001', detail });
 
 /** Faux `pg` : note chaque requête ; `repondre(sql, valeurs)` rend { rows } ou lève. */
@@ -253,7 +256,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion',
       'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'noter_resultat_decision',
-      'mettre_a_negocier_ligne', 'noter_contact_decision',
+      'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
       'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats'], 'liste fermée : ajouter une action = une ligne + ses tests (A18 : V5 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 048 : NG-P1 à NG-P5 ; 051 : S9 et S10 ; 044 : PE-P1 à PE-P5 ; 052 : AN-P1 à AN-P6)');
   });
 
@@ -1755,6 +1758,87 @@ describe('052 : « À négocier » par la porte (mettre à négocier, noter le c
     assert.match(traduireErreurAchats(erreurPg('pas_de_depassement'), 'mettre_a_negocier_ligne').message, /prix de référence/);
     // Les codes propres à 052 ne sont pas dans la carte commune.
     assert.equal(traduireErreurAchats(erreurPg('decision_changee'), 'decider_hausse').code, 'refus_base');
+  });
+});
+
+describe('053 : la note de suivi seule par la porte (écran, jamais n8n ; sur une base avec ET sans 053)', () => {
+  const DEC = '00000000-0000-4000-8000-0000000000b2';
+  const base = (fonctions = FONCTIONS) => fausseBase((sql) => (/ as valeur$/.test(sql) ? { rows: [{ valeur: DEC }] } : { rows: [] }), fonctions);
+  const appelDe = (b) => b.journal.find((j) => j.sql.includes('"noter_suivi_decision"'));
+  const CORPS = { decision_id: DEC, note: '3 déc. e-mail envoyé' };
+
+  test('AN-S1 la note seule : noter_suivi_decision(décision, note, qui = e-mail vérifié), par où = ecran, rôle porte ; rend decision_id', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', '/action/noter_suivi_decision', { entetes: NAV, corps: CORPS });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true, decision_id: DEC });
+    assert.equal(p.base.sqls()[1], 'set local role porte');
+    assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['lea@exemple.fr', 'ecran']);
+    const a = appelDe(p.base);
+    assert.match(a.sql, /"p_decision_id" => \$1::uuid/);
+    assert.match(a.sql, /"p_note" => \$2::text/);
+    assert.deepEqual(a.valeurs, [DEC, '3 déc. e-mail envoyé', 'lea@exemple.fr']);
+  });
+
+  test('AN-S2 mal formé : refusé 400 AVANT la base (clé en trop, note vide, espaces seuls, trop longue, caractère nul, nombre, uuid faux, clé absente)', async () => {
+    const mauvais = [{ ...CORPS, qui: 'pirate@exemple.test' }, { ...CORPS, note_suivi_par: 'pirate@exemple.test' }, { ...CORPS, resultat: 'obtenu' }, { ...CORPS, note: '' }, { ...CORPS, note: '   \n\t ' },
+      { ...CORPS, note: 'x'.repeat(NOTE_MAX + 1) }, { ...CORPS, note: 'a\u0000b' }, { ...CORPS, note: 12 }, { ...CORPS, note: null }, { ...CORPS, decision_id: 'pas-un-uuid' }, { decision_id: DEC }, { note: 'seule' }, {}];
+    for (const corps of mauvais) {
+      const p = monter();
+      const r = await appeler(p, 'POST', '/action/noter_suivi_decision', { entetes: NAV, corps });
+      assert.equal(r.statut, 400, JSON.stringify(corps).slice(0, 80));
+      assert.equal(p.base.ouvertures.n, 0);
+    }
+    // La limite exacte passe.
+    const p = monter({ base: base() });
+    assert.equal((await appeler(p, 'POST', '/action/noter_suivi_decision', { entetes: NAV, corps: { ...CORPS, note: 'x'.repeat(NOTE_MAX) } })).statut, 200);
+  });
+
+  test('AN-S3 n8n : refusé 403 (personne_obligatoire) avant la base, par /action comme par /rpc', async () => {
+    const p = monter({ base: base() });
+    const r = await appeler(p, 'POST', '/action/noter_suivi_decision', { entetes: N8N, corps: CORPS });
+    assert.deepEqual([r.statut, r.json().code], [403, 'personne_obligatoire']);
+    assert.equal(p.base.ouvertures.n, 0);
+    assert.ok(RPC_INTERDITES_N8N.includes('noter_suivi_decision'));
+    assert.equal((await appeler(monter(), 'POST', '/rest/v1/rpc/noter_suivi_decision', { entetes: N8N, corps: {} })).statut, 403);
+    assert.ok(FONCTIONS_ACHATSBASE.includes('noter_suivi_decision'));
+  });
+
+  test('AN-S4 base SANS 053 (avec 052) : 503 « pas installé » avec la phrase de la note seule, jamais une erreur brute ; les gestes de 052 marchent encore', async () => {
+    const p = monter({ base: base(FONCTIONS_SANS_053) });
+    const r = await appeler(p, 'POST', '/action/noter_suivi_decision', { entetes: NAV, corps: CORPS });
+    assert.deepEqual([r.statut, r.json().code], [503, 'pas_installe']);
+    assert.equal(r.json().message, 'La note seule n’est pas encore installée dans la base de cette maison.');
+    assert.ok(!/pg|secrète|argument|fonction|À négocier/i.test(r.json().message));
+    // Une base sans 052 (donc sans 053) : la même phrase.
+    const q = monter({ base: base(FONCTIONS_SANS_052) });
+    const r2 = await appeler(q, 'POST', '/action/noter_suivi_decision', { entetes: NAV, corps: CORPS });
+    assert.deepEqual([r2.statut, r2.json().code, r2.json().message], [503, 'pas_installe', 'La note seule n’est pas encore installée dans la base de cette maison.']);
+    const c = monter({ base: base(FONCTIONS_SANS_053) });
+    assert.equal((await appeler(c, 'POST', '/action/noter_contact_decision', { entetes: NAV, corps: { decision_id: DEC } })).statut, 200, 'le contact marche sans 053');
+    assert.equal((await appeler(monter({ base: base(FONCTIONS_SANS_053) }), 'POST', '/action/noter_resultat_decision', { entetes: NAV, corps: { decision_id: DEC, resultat: 'refuse' } })).statut, 200, 'le résultat marche sans 053');
+  });
+
+  test('AN-S5 chaque refus de la base a sa phrase en français simple (note vide, trop longue, introuvable, remplacée, pas à négocier, résultat déjà noté)', () => {
+    const attendus = { note_vide: 400, note_trop_longue: 400, decision_introuvable: 404, decision_changee: 409, pas_a_negocier: 409, resultat_deja_note: 409 };
+    for (const [code, statut] of Object.entries(attendus)) {
+      const e = traduireErreurAchats(erreurPg(code), 'noter_suivi_decision');
+      assert.deepEqual([e.statut, e.code], [statut, code], code);
+      assert.ok(e.message.length > 8 && !/secrète|pg|P0001|contestation/i.test(e.message), code);
+    }
+    assert.equal(traduireErreurAchats(erreurPg('note_vide'), 'noter_suivi_decision').message, 'Écris une note.');
+    assert.equal(traduireErreurAchats(erreurPg('resultat_deja_note'), 'noter_suivi_decision').message,
+      'Un résultat a déjà été noté sur cette ligne : recharge la page (la note se met dans le résultat, lien « changer »).');
+    assert.equal(traduireErreurAchats(erreurPg('qui_obligatoire'), 'noter_suivi_decision').statut, 403);
+    // Les codes propres à la note ne sont pas dans la carte commune.
+    assert.equal(traduireErreurAchats(erreurPg('resultat_deja_note'), 'noter_contact_decision').code, 'refus_base');
+  });
+
+  test('AN-S6 la vue de la note est lisible à l’écran et à l’assistant (jamais d’écriture en direct), la base garde decisions_hausses fermée', () => {
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_discussions_suivi'));
+    assert.ok(LECTURES_ASSISTANT.includes('v_discussions_suivi'));
+    assert.ok(LECTURES_ASSISTANT.every((x) => LECTURES_NAVIGATEUR.includes(x)));
+    assert.ok(!LECTURES_ASSISTANT.includes('decisions_hausses') && !LECTURES_NAVIGATEUR.includes('decisions_hausses'));
   });
 });
 

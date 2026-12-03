@@ -156,6 +156,12 @@ export const COLONNES_NEGOCIATIONS_TOTAUX = Object.freeze(['total', 'nb_a_negoci
 export const VUE_DISCUSSIONS = 'v_discussions';
 export const COLONNES_DISCUSSIONS = Object.freeze(['decision_id', 'article_fournisseur_id', 'etat', 'decision_archivee_le', 'decide_par', 'decide_le', 'prix_decision', 'contacte_le', 'contacte_par',
   'facture_origine_id', 'facture_origine_numero', 'facture_origine_date', 'prix_facture_origine', 'quantite_origine', 'ecart_demande', 'prix_reference_garde', 'resultat', 'prix_obtenu', 'somme_remboursee']);
+/**
+ * 053 (note de suivi, 03/12/2026) : v_discussions_suivi, la note seule d'une ligne « À négocier » ou « En discussion » (sans résultat) : décision, note, date, personne. Lue seulement
+ * pour les décisions de la page, et seulement si la vue existe (base sans 053 : noteSuivi, noteSuiviLe et noteSuiviPar valent null, jamais d'erreur).
+ */
+export const VUE_DISCUSSIONS_SUIVI = 'v_discussions_suivi';
+export const COLONNES_DISCUSSIONS_SUIVI = Object.freeze(['decision_id', 'note_suivi', 'note_suivi_le', 'note_suivi_par']);
 export const FILTRES_NEGOCIATIONS = Object.freeze(['en_cours', ...ETATS_DISCUSSION, 'toutes']);
 export const MESSAGE_NEGOCIATIONS_ABSENTES = 'Les négociations ne sont pas encore installées dans la base de cette maison.';
 export const MESSAGE_TERMINEES_SANS_052 = 'Sans la mise à jour « À négocier », certaines lignes terminées n\'apparaissent que sous le filtre « toutes ».';
@@ -976,7 +982,7 @@ export function creerAssistantAchats({
       if (!lire.aColonne(VUE_NEGOCIATIONS, 'etat')) return { negociations: [], total: 0, incomplet: false, message: MESSAGE_NEGOCIATIONS_ABSENTES };
       const avec052 = lire.aColonne(VUE_DISCUSSIONS, 'etat');
       const nombre = (v) => (v === null || v === undefined ? null : Number(v));
-      const sortie = (x, d) => {
+      const sortie = (x, d, suivi = null) => {
         const etat = d?.etat && ETATS_DISCUSSION.includes(d.etat) ? d.etat : etatDepuisNegociation(x);
         return {
           decisionId: d?.decision_id ?? x.decision_id, articleFournisseurId: x.article_fournisseur_id, fournisseur: x.fournisseur ?? null, designation: x.designation ?? null,
@@ -988,6 +994,7 @@ export function creerAssistantAchats({
           prixAvant: nombre(x.prix_avant), dateAvant: x.date_avant ?? null, prixMoyenAvant: nombre(x.prix_moyen_avant), moisCouvertsAvant: nombre(x.mois_couverts_avant),
           prixConvenu: nombreOuNull(d ? d.prix_obtenu : x.prix_obtenu), sommeRemboursee: nombreOuNull(d?.somme_remboursee), dateFin: x.date_fin ?? null, note: x.note ?? null,
           contacteLe: d?.contacte_le ?? null, contactePar: d?.contacte_par ?? null,
+          noteSuivi: suivi?.note_suivi ?? null, noteSuiviLe: suivi?.note_suivi_le ?? null, noteSuiviPar: suivi?.note_suivi_par ?? null,
           enJeuAn: nombre(x.en_jeu_an), enJeuAnMoyen: nombre(x.en_jeu_an_moyen), genreEnJeu: x.genre_en_jeu ?? null,
           ...(raisonEnJeu(x) ? { raisonEnJeu: raisonEnJeu(x) } : {}), ...(raisonEnJeu(x, true) ? { raisonEnJeuMoyen: raisonEnJeu(x, true) } : {}),
         };
@@ -1019,7 +1026,11 @@ export function creerAssistantAchats({
         const ids = r.lignes.map((d) => d.decision_id);
         const lues = ids.length ? (await lire(VUE_NEGOCIATIONS, { colonnes: COLONNES_NEGOCIATIONS, filtres: [['decision_id', `in.(${ids.join(',')})`]], tri: ['decision_id'] })).lignes : [];
         const parDecision = new Map(lues.map((x) => [x.decision_id, x]));
-        negociations = r.lignes.map((d) => sortie(parDecision.get(d.decision_id) ?? { decision_id: d.decision_id, article_fournisseur_id: d.article_fournisseur_id, etat: null, decision_archivee_le: d.decision_archivee_le }, d)).sort(parEnJeu);
+        // 053 : la note de suivi seule des décisions de la page (une base sans 053 n'a pas la vue : rien n'est lu, les trois champs valent null).
+        const suivis = ids.length && lire.aColonne(VUE_DISCUSSIONS_SUIVI, 'note_suivi')
+          ? (await lire(VUE_DISCUSSIONS_SUIVI, { colonnes: [...COLONNES_DISCUSSIONS_SUIVI], filtres: [['decision_id', `in.(${ids.join(',')})`]], tri: ['decision_id'] })).lignes : [];
+        const parSuivi = new Map(suivis.map((x) => [x.decision_id, x]));
+        negociations = r.lignes.map((d) => sortie(parDecision.get(d.decision_id) ?? { decision_id: d.decision_id, article_fournisseur_id: d.article_fournisseur_id, etat: null, decision_archivee_le: d.decision_archivee_le }, d, parSuivi.get(d.decision_id) ?? null)).sort(parEnJeu);
         total = r.total ?? negociations.length;
         message = `${total} négociation(s) pour ce filtre.${tropLarge ? ` ${MESSAGE_FOURNISSEUR_TROP_LARGE}` : ''}`;
       } else {
@@ -1069,6 +1080,16 @@ export function creerAssistantAchats({
     return { ok: true, decisionId: r.decision_id ?? decisionId };
   }
 
+  /**
+   * 053 : une NOTE DE SUIVI seule (« e-mail envoyé »), sans résultat. La ligne garde son état ; ce n'est pas un contact ; la nouvelle note remplace l'ancienne (qui reste dans le journal de la base).
+   * Base sans 053 : la porte répond « pas installé » (code pas_installe), jamais une erreur brute. Rien n'est envoyé au fournisseur.
+   */
+  async function noterSuiviNegociation({ email, decisionId, note, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    const r = await geste(e, voie, reserver, { action: 'noter_suivi_decision', decision_id: decisionId, note }, 'noter_suivi_decision');
+    return { ok: true, decisionId: r.decision_id ?? decisionId };
+  }
+
   /** 051 : « Accepter le nouveau prix » depuis une facture : le prix facturé devient le prix de référence de l'article (nouvelle décision « Acceptée »). */
   async function accepterPrixFacture({ email, ligneId, prixFacture, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
@@ -1077,5 +1098,5 @@ export function creerAssistantAchats({
   }
 
   return { droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
-    mettreANegocierFacture, noterContactNegociation, accepterPrixFacture };
+    mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture };
 }
