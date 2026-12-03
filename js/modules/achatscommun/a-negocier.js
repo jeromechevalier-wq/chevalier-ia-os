@@ -276,7 +276,37 @@ export const TEXTES_CONTACT = Object.freeze({
   sansReference: 'Pas de prix de référence avant cette négociation.',
   ecartSansReference: 'Pas de prix de référence : l’écart ne peut pas être calculé.',
   prixInconnu: 'Le prix facturé n’est pas connu.',
+  libellePremier: 'Premier prix', libelleDernier: 'Dernier prix', libelleHausse: 'Hausse',
 });
+/**
+ * Retouche R7 (03/12/2026), UNE seule règle pour la table, la fenêtre « Contacter le fournisseur » et l'export : le prix de référence ACTUEL d'une ligne.
+ * « Accord obtenu » avec un prix convenu : c'est le prix convenu (il est le prix de référence depuis l'accord) ; `avant` garde le prix de référence d'AVANT (v_discussions.prix_reference_garde), ou null.
+ * Les autres états (À négocier, En discussion, Refusée, Terminée) : le prix de référence gardé, inchangé par la négociation. Rend { montant, avant } (montant null : pas de prix de référence).
+ * Aucune vue ne donne le prix de référence actuel à l'écran (v_prix_reference n'est pas ouverte) : il est déduit ici de v_discussions (état accord : prix_obtenu, sinon prix_reference_garde).
+ */
+export function prixReferenceActuel(l) {
+  const garde = nombre(l?.prix_reference_garde);
+  const gardeOk = garde !== null && Number.isFinite(garde) ? garde : null;
+  const etat = l?.etat_discussion ?? l?.etat;
+  const obtenu = nombre(l?.discussion?.prix_obtenu ?? l?.prix_obtenu);
+  // « Terminée » : la ligne est remplacée par une décision plus récente ; le prix gardé n'est plus le prix actuel (C2, relecture).
+  if (etat === 'terminee') return { montant: null, avant: null };
+  if (etat === 'accord' && obtenu !== null && Number.isFinite(obtenu)) return { montant: obtenu, avant: gardeOk };
+  return { montant: gardeOk, avant: null };
+}
+const nombreOuNull = (v) => { const n = nombre(v); return n === null || !Number.isFinite(n) ? null : n; };
+/**
+ * Les deux bouts de la hausse (carte « Premier / Dernier / Variation ») quand ils servent le texte et les cases d'une ligne SANS facture d'origine : les deux prix et leurs dates connus et
+ * différents (au centime). Sinon null : la fenêtre garde alors ses cases et sa phrase d'avant (« Le dernier prix de … est de … »).
+ */
+export function hausseUtilisable(hausse) {
+  if (!hausse) return null;
+  const premier = nombreOuNull(hausse.prix_premier), dernier = nombreOuNull(hausse.prix_dernier);
+  if (premier === null || dernier === null || arrondi2(premier) === arrondi2(dernier) || !jourSeul(hausse.date_premier) || !jourSeul(hausse.date_dernier)) return null;
+  const pct = nombreOuNull(hausse.variation_pct);
+  return { premier, dernier, datePremier: hausse.date_premier, dateDernier: hausse.date_dernier, pct: pct !== null ? pct : Math.round(((dernier - premier) / premier) * 1000) / 10 };
+}
+const pourcentSigne = (v) => `${v > 0 ? '+' : ''}${formater(v, 'pourcent1')}`;
 const euroHt = (v, unite) => `${prix(v)} HT ${articleUnite(unite)}`;
 /** L'agence en une ligne : « Agence Nord · Ville-A » (nom et ville si on les a). Jamais de téléphone. */
 export const texteAgence = (a) => [texte(a?.nom_agence)?.trim(), texte(a?.ville)?.trim()].filter(Boolean).join(' · ') || null;
@@ -284,15 +314,29 @@ export const texteAgence = (a) => [texte(a?.nom_agence)?.trim(), texte(a?.ville)
  * Les champs de la fenêtre, dans l'ordre du dessin. `l` : la ligne de la table (négociation + discussion jointes) ; `lettre` : la lettre du fournisseur ; `agence` : { texte, raison }.
  * Une donnée manquante : `valeur` null et `pourquoi` (l'écran écrit « – » suivi d'un ⓘ). Sans facture d'origine : « Prix facturé » montre le dernier prix payé.
  */
-export function champsContact(l, { lettre = '', agence = { texte: null, raison: TEXTES_CONTACT.agenceSansFacture } } = {}) {
+export function champsContact(l, { lettre = '', agence = { texte: null, raison: TEXTES_CONTACT.agenceSansFacture }, hausse = null } = {}) {
   const avecFacture = Boolean(l.facture_origine_id);
+  const bouts = avecFacture ? null : hausseUtilisable(hausse);
+  // Sans facture d'origine (ligne venue de « Prix et hausses »), avec la hausse lue : les cases « Agence », « Facture d'origine » et « Écart » (toutes « – ⓘ ») cèdent la place à « Premier prix »,
+  // « Dernier prix » (chacun avec sa date) et « Hausse » ; « Prix de référence » reste seulement s'il existe ; « Prix facturé » (le même dernier prix) n'est pas répété.
+  if (bouts) {
+    const champs = [
+      { cle: 'fournisseur', libelle: 'Fournisseur', valeur: lettre ? `${lettre} · ${l.fournisseur}` : l.fournisseur || null, pourquoi: 'Le nom du fournisseur n’a pas été lu.' },
+      { cle: 'article', libelle: 'Article', valeur: articleAvecReference(l) },
+      { cle: 'premier-prix', libelle: TEXTES_CONTACT.libellePremier, valeur: `${euroHt(bouts.premier, l.unite_prix)} (${formater(bouts.datePremier, 'mois_annee')})`, pourquoi: '' },
+      { cle: 'dernier-prix', libelle: TEXTES_CONTACT.libelleDernier, valeur: `${euroHt(bouts.dernier, l.unite_prix)} (${formater(bouts.dateDernier, 'mois_annee')})`, pourquoi: '', attention: true },
+      { cle: 'hausse', libelle: TEXTES_CONTACT.libelleHausse, valeur: pourcentSigne(bouts.pct), pourquoi: '', attention: true },
+    ];
+    if (prixReferenceActuel(l).montant !== null) champs.push({ cle: 'prix-reference', libelle: 'Prix de référence', valeur: euroHt(prixReferenceActuel(l).montant, l.unite_prix), pourquoi: TEXTES_CONTACT.sansReference });
+    return champs;
+  }
   const facturé = avecFacture && l.prix_facture_origine !== null ? l.prix_facture_origine : l.prix_avant;
   return [
     { cle: 'fournisseur', libelle: 'Fournisseur', valeur: lettre ? `${lettre} · ${l.fournisseur}` : l.fournisseur || null, pourquoi: 'Le nom du fournisseur n’a pas été lu.' },
     { cle: 'agence', libelle: 'Agence', valeur: agence?.texte ?? null, pourquoi: agence?.raison ?? TEXTES_CONTACT.agenceIllisible },
     { cle: 'article', libelle: 'Article', valeur: articleAvecReference(l) },
     { cle: 'facture', libelle: 'Facture d’origine', valeur: avecFacture ? factureDe(l) : null, pourquoi: TEXTES_CONTACT.sansFacture },
-    { cle: 'prix-reference', libelle: 'Prix de référence', valeur: l.prix_reference_garde !== null ? euroHt(l.prix_reference_garde, l.unite_prix) : null, pourquoi: TEXTES_CONTACT.sansReference },
+    { cle: 'prix-reference', libelle: 'Prix de référence', valeur: prixReferenceActuel(l).montant !== null ? euroHt(prixReferenceActuel(l).montant, l.unite_prix) : null, pourquoi: TEXTES_CONTACT.sansReference },
     { cle: 'prix-facture', libelle: 'Prix facturé', valeur: facturé !== null && facturé !== undefined ? euroHt(facturé, l.unite_prix) : null, pourquoi: TEXTES_CONTACT.prixInconnu, attention: true },
     { cle: 'ecart', libelle: 'Écart', valeur: texteEcartContact(l), pourquoi: TEXTES_CONTACT.ecartSansReference },
   ];
@@ -313,12 +357,15 @@ export function texteEcartContact(l) {
  * Sans facture (ligne venue de Prix et hausses) : « Le dernier prix de … est de … ». « Jusqu'ici, cet article nous était facturé … » seulement s'il y a un prix de référence gardé.
  * `entreprise` : le nom de l'entreprise lu dans les réglages de l'espace ; inconnu : rien après « Cordialement, ».
  */
-export function texteContact(l, { entreprise = '' } = {}) {
+export function texteContact(l, { entreprise = '', hausse = null } = {}) {
   const avecFacture = Boolean(l.facture_origine_id) && l.prix_facture_origine !== null;
   const nom = l.designation ?? nomArticle(l);
   const lignes = ['Bonjour,'];
   if (avecFacture) lignes.push(`Votre facture ${numeroFacture(l.facture_origine_numero)}${l.facture_origine_date ? ` du ${jjmm(l.facture_origine_date)}` : ''} compte le ${nom} à ${euroHt(l.prix_facture_origine, l.unite_prix)}.`);
-  else lignes.push(`Le dernier prix de ${nom} est de ${l.prix_avant !== null && l.prix_avant !== undefined ? euroHt(l.prix_avant, l.unite_prix) : 'prix inconnu'}.`);
+  else if (hausseUtilisable(hausse)) {
+    const b = hausseUtilisable(hausse);
+    lignes.push(`Le prix de ${nom} est passé de ${prix(b.premier)} à ${euroHt(b.dernier, l.unite_prix)} entre ${formater(b.datePremier, 'mois_annee')} et ${formater(b.dateDernier, 'mois_annee')}, soit ${pourcentSigne(b.pct)}.`);
+  } else lignes.push(`Le dernier prix de ${nom} est de ${l.prix_avant !== null && l.prix_avant !== undefined ? euroHt(l.prix_avant, l.unite_prix) : 'prix inconnu'}.`);
   if (l.prix_reference_garde !== null) lignes.push(`Jusqu’ici, cet article nous était facturé ${euroHt(l.prix_reference_garde, l.unite_prix)}.`);
   const unit = avecFacture && l.prix_reference_garde !== null ? arrondi2(l.prix_facture_origine - l.prix_reference_garde) : null;
   if (avecFacture && l.ecart_demande !== null && l.quantite_origine !== null && unit !== null) lignes.push(`L’écart est de ${prix(l.ecart_demande)} HT sur cette facture (${quantiteUnite(l.quantite_origine, l.unite_prix)} × ${prix(unit)}). Pouvons-nous en parler ?`);
@@ -327,6 +374,11 @@ export function texteContact(l, { entreprise = '' } = {}) {
   const societe = texte(entreprise)?.trim();
   if (societe) lignes.push(societe);
   return lignes.join('\n');
+}
+/** La hauteur de la zone de texte (en lignes) : celle du texte (une ligne écrite qui dépasse `largeur` caractères passe à la ligne), 6 lignes au moins, 12 au plus. */
+export function lignesTexte(texteComplet, largeur = 70) {
+  const n = String(texteComplet ?? '').split('\n').reduce((t, l) => t + Math.max(1, Math.ceil(l.length / largeur)), 0);
+  return Math.min(12, Math.max(6, n));
 }
 /** Le corps de `noter_contact_decision` (jamais d'identité). */
 export const corpsContact = (decisionId) => ({ decision_id: decisionId });

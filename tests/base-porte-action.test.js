@@ -1635,7 +1635,7 @@ describe('051 : contester un prix, noter le résultat, accepter le nouveau prix 
     assert.equal(traduireErreurAchats(erreurPg('pas_negocie'), 'accepter_prix_ligne').code, 'refus_base');
   });
 
-  test('S10 les lectures : les 4 vues de 051 lues par les écrans (v_prix_reference n’est lue par aucun écran : pas ouverte) ; v_lignes_prix_reference et v_contestations pour l’assistant ; les deux tables jamais en direct', () => {
+  test('S10 les lectures : les 4 vues de 051 lues par les écrans (v_prix_reference n’est lue par aucun écran : pas ouverte) ; v_lignes_prix_reference pour l’assistant (plus v_contestations : « À négocier » les remplace) ; les deux tables jamais en direct', () => {
     for (const v of ['v_lignes_prix_reference', 'v_contestations', 'v_contestations_a_traiter', 'v_resultats_contestations']) assert.ok(LECTURES_NAVIGATEUR.includes(v), v);
     assert.ok(!LECTURES_NAVIGATEUR.includes('v_prix_reference'), 'v_prix_reference : aucun écran ne la lit');
     assert.ok(LECTURES_ASSISTANT.includes('v_lignes_prix_reference'), 'v_lignes_prix_reference');
