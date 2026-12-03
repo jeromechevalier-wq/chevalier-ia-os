@@ -19,6 +19,10 @@ const CATALOGUE = construireCatalogue(
     { nom: 'lister_favoris_os', ensemble: true, composite: false, vide: false, noms: [], modes: [], types: [] },
     { nom: 'demander_ticket_n8n', ensemble: false, composite: false, vide: false, noms: ['p_usage'], modes: [], types: ['text'] },
     { nom: 'basculer_favori_os', ensemble: false, composite: false, vide: true, noms: ['p_cle'], modes: [], types: ['text'] },
+    // 059 (préférences par personne) : p_contenu est du jsonb (passé en texte JSON).
+    { nom: 'lister_preferences_personnes', ensemble: true, composite: true, vide: false, noms: ['p_type_liste', 'genre', 'type_liste', 'cle', 'contenu'], modes: ['i', 't', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'jsonb'] },
+    { nom: 'enregistrer_preference_personne', ensemble: false, composite: false, vide: false, noms: ['p_genre', 'p_type_liste', 'p_cle', 'p_contenu'], modes: [], types: ['text', 'text', 'text', 'jsonb'] },
+    { nom: 'retirer_preference_personne', ensemble: false, composite: false, vide: false, noms: ['p_genre', 'p_type_liste', 'p_cle'], modes: [], types: ['text', 'text', 'text'] },
     { nom: 'consommer_ticket_porte', ensemble: true, composite: true, vide: false, noms: ['p_ticket', 'p_usage', 'courriel', 'espace', 'utilisateur'], modes: ['i', 'i', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'text'] },
     { nom: 'remplacer_lignes_facture', ensemble: false, composite: false, vide: false, noms: ['p_facture', 'p_lignes', 'p_qui'], modes: [], types: ['uuid', 'jsonb', 'text'] },
     { nom: 'resume_facture', ensemble: false, composite: true, vide: false, noms: ['p_id'], modes: [], types: ['uuid'] },

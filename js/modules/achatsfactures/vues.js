@@ -106,3 +106,36 @@ export function phraseFactures({ vue: v, affichees, lignesVue, tri, filtresAjout
     texteVideVue: v.texteVide, texteBaseVide: TEXTE_BASE_VIDE,
   });
 }
+
+// ── P3 : le menu et le chiffre du menu lisent cette définition (spec vues, listes et onglets, 4.2 et 4.3) ──
+
+/** Les anciennes adresses du menu (sans « # ») et la vue que chacune ouvre ; P6 changera les adresses sans rien casser. */
+export const ANCIENNES_ADRESSES = Object.freeze({ 'liste/a-examiner': 'a-controler', liste: 'toutes' });
+
+/** L'identifiant de vue d'une route sans préfixe (« achatsfactures/… »), ou null : la page facture-dev (`dev`, `dev/<id>`) et les anciennes adresses de la liste. */
+export function vueDeAdresse(route) {
+  if (typeof route !== 'string') return null;
+  const morceaux = route.split('/');
+  if (morceaux[0] !== 'achatsfactures') return null;
+  const reste = morceaux.slice(1).join('/');
+  if (reste === 'dev') return VUE_PAR_DEFAUT;
+  if (morceaux[1] === 'dev' && morceaux.length === 3) return vueParId(morceaux[2]) ? morceaux[2] : null;
+  return Object.prototype.hasOwnProperty.call(ANCIENNES_ADRESSES, reste) ? ANCIENNES_ADRESSES[reste] : null;
+}
+
+/** La vue qui porte cette clé de compteur du menu, ou null. */
+export const vueDuCompteur = (cle) => VUES_FACTURES.find((v) => v.compteur?.cle === cle) ?? null;
+
+/**
+ * Les critères d'une vue en filtres de lecture de la base : [[colonne, opérateur, valeur]…]. null quand la base ne sait pas filtrer cette vue
+ * (« malgré alerte », « archivées ») : le compteur du menu n'existe que pour une vue « à traiter » (D9).
+ */
+export function filtresBaseDeLaVue(v) {
+  const c = v?.criteres;
+  if (!c || c.archivees !== false || c.malgreAlerte) return null;
+  const filtres = [];
+  if (c.statuts.length === 1) filtres.push(['statut', 'eq', c.statuts[0]]);
+  else if (c.statuts.length > 1) filtres.push(['statut', 'in', [...c.statuts]]);
+  filtres.push(['archivee_le', 'is', null]);
+  return filtres;
+}
