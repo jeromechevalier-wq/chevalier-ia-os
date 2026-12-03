@@ -1703,7 +1703,7 @@ describe('052 : « À négocier » par la porte (mettre à négocier, noter le c
     }
   });
 
-  test('AN-P5 la somme remboursée : passée à la base SEULEMENT si elle est donnée (0 compris) ; mal formée refusée avant la base ; sans elle, le corps est celui de 048', async () => {
+  test('AN-P5 la somme remboursée : passée à la base SEULEMENT si elle est donnée ; mal formée refusée avant la base ; sans elle, le corps est celui de 048', async () => {
     const OBTENU = { decision_id: DEC, resultat: 'obtenu', prix_obtenu: 95, note: 'accord' };
     const p = monter({ base: base() });
     assert.equal((await appeler(p, 'POST', '/action/noter_resultat_decision', { entetes: NAV, corps: { ...OBTENU, somme_remboursee: 40 } })).statut, 200);
@@ -1713,7 +1713,7 @@ describe('052 : « À négocier » par la porte (mettre à négocier, noter le c
     const q = monter({ base: base() });
     assert.equal((await appeler(q, 'POST', '/action/noter_resultat_decision', { entetes: NAV, corps: OBTENU })).statut, 200);
     assert.ok(!appelDe(q.base, 'noter_resultat_decision').sql.includes('p_somme_remboursee'), 'clé absente : pas d’argument de plus');
-    for (const somme of ['40', Number.NaN, 1e10, {}]) {
+    for (const somme of ['40', Number.NaN, 1e10, {}, 0, -5]) {
       const m = monter();
       assert.equal((await appeler(m, 'POST', '/action/noter_resultat_decision', { entetes: NAV, corps: { ...OBTENU, somme_remboursee: somme } })).statut, 400, String(somme));
       assert.equal(m.base.ouvertures.n, 0);

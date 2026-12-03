@@ -17,8 +17,8 @@ import { chargement as chargementListe, etatErreur, etatVide, barreScore } from 
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai, CONFIRMATION_IBAN_FAUX_AILLEURS } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { identiteEspace } from '../achatscommun/identite-espace.js';
-import { enDepassement, enContestation, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX } from '../achatscommun/contestations.js';
-import { fenetreContester, fenetreResultatContestation } from '../achatscommun/contestations-fenetres.js';
+import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER } from '../achatscommun/a-negocier.js';
+import { fenetreResultat } from '../achatscommun/fenetre-resultat.js';
 import { recompterNegociations, recompterHaussesATraiter } from '../achatscommun/periode-base.js';
 import { dessinerBandeauxPrix } from './bandeau-prix.js';
 import { scoreConfiance } from './score.js';
@@ -111,7 +111,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let erreurDecision = '';
   let zonePdf = null;
   let cheminPdf = undefined;
-  // Négociation des hausses, partie 2 (051) : l'alarme « plus cher que le prix de référence » de cette facture. `prix` : { depassements, contestations, panne } ou null (rien lu) ;
+  // « À négocier » (051 et 052) : l'alarme « plus cher que le prix de référence » de cette facture. `prix` : { depassements, discussions, lecture, panne } ou null (rien lu) ;
   // `lettres` : Map fournisseur → { lettre, depense } (vide si les dépenses n'ont pas pu être lues) ; `moi` : l'adresse de la personne connectée (« par toi »).
   let prix = null;
   let lettres = new Map();
@@ -155,7 +155,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
    *  puis on lui applique ce que le serveur a confirmé (`corriger`).
    *  C4 (02/12/2026) : le contrôle du prix (051) ne retarde JAMAIS l'affichage de la page : il part dès que la facture est lue, EN MÊME TEMPS que les autres lectures (R4),
    *  la page s'affiche sans l'attendre, le bandeau arrive ensuite (appliquerPrix).
-   *  `attendrePrix` : seulement après un geste sur le prix (contester, accepter le nouveau prix, noter un résultat), où le bandeau à jour EST ce que la personne attend. */
+   *  `attendrePrix` : seulement après un geste sur le prix (à négocier, accepter le nouveau prix, noter un résultat), où le bandeau à jour EST ce que la personne attend. */
   async function charger(silencieux, ecrit = null, { attendrePrix = false } = {}) {
     const n = ++numeroLecture;
     if (!silencieux) { lecture = 'chargement'; rendre(); }
@@ -214,11 +214,11 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     rendre();
   }
 
-  /** lirePrix qui ne lève jamais : une erreur imprévue vaut une panne (la phrase « Le contrôle du prix négocié n'a pas pu être fait », jamais « rien à signaler »). */
+  /** lirePrix qui ne lève jamais : une erreur imprévue vaut une panne (la phrase « Le contrôle du prix de référence n'a pas pu être fait », jamais « rien à signaler »). */
   async function lirePrixSur(dn, f) {
     try { return await lirePrix(dn, f); } catch (e) {
-      console.warn('Facture : contrôle du prix négocié impossible', e?.code ?? e?.message);
-      return { prix: { depassements: [], contestations: [], panne: true }, lettres: new Map() };
+      console.warn('Facture : contrôle du prix de référence impossible', e?.code ?? e?.message);
+      return { prix: { depassements: [], discussions: [], lecture: 'ok', panne: true, discussionsFacture: [], negociationsFacture: [], lectureFacture: 'ok' }, lettres: new Map() };
     }
   }
   /**
@@ -235,27 +235,51 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (signaturePrix() !== avant) { rendre(); return; }
     racine.querySelector('[data-role="controle-prix-en-cours"]')?.remove();
   }
-  /** Ce que le contrôle du prix fait VOIR sur la page (vide s'il n'y a ni ligne au-dessus du prix, ni contestation, ni panne). */
-  const signaturePrix = () => (prix && (prix.panne || prix.depassements.length || prix.contestations.length) ? JSON.stringify([prix, [...lettres]]) : '');
+  /** Ce que le contrôle du prix fait VOIR sur la page (vide s'il n'y a ni ligne au-dessus du prix, ni panne). */
+  const signaturePrix = () => (prix && (prix.panne || prix.depassements.length || prix.discussionsFacture?.length || prix.lectureFacture === 'panne') ? JSON.stringify([prix, [...lettres]]) : '');
   /**
-   * Négociation des hausses, partie 2 : les lignes de la facture au-dessus du prix de référence et ses contestations (deux lectures facultatives : la facture s'ouvre toujours).
-   * Vue absente (base sans 051) : rien, sans erreur. Panne : `panne` vrai (l'écran le dit, jamais un bandeau faux). Les lettres des fournisseurs ne sont lues que s'il y a
-   * quelque chose à montrer ; si les dépenses ne se lisent pas : pas de lettre (le nom entier).
+   * « À négocier » : les lignes de la facture au-dessus du prix de référence et l'état de la négociation de leurs articles (deux lectures : la facture s'ouvre toujours).
+   * Vue des lignes absente (base sans 051) : rien, sans erreur. Panne des lignes : `panne` vrai (l'écran le dit, jamais un bandeau faux). État de la négociation : `lecture` vaut
+   * 'ok', 'absente' (base sans 052 : « – » ⓘ, les boutons restent) ou 'panne'. Les lettres des fournisseurs ne sont lues que s'il y a quelque chose à montrer.
    */
   async function lirePrix(dn, f) {
     if (typeof dn.lireDepassements !== 'function') return { prix: null, lettres: new Map() };
-    const [de, co] = await Promise.allSettled([dn.lireDepassements(f.id), dn.lireContestations(f.id)]);
-    const panne = de.status === 'rejected' || co.status === 'rejected';
-    if (panne) console.warn('Facture : contrôle du prix négocié impossible', (de.reason ?? co.reason)?.code ?? (de.reason ?? co.reason)?.message);
-    const depassements = de.status === 'fulfilled' ? de.value.lignes.map(enDepassement).filter(Boolean) : [];
-    const contestations = co.status === 'fulfilled' ? co.value.lignes.map(enContestation).filter(Boolean) : [];
+    let de;
+    try { de = { lignes: (await dn.lireDepassements(f.id)).lignes }; } catch (e) { de = { erreur: e }; }
+    const panne = Boolean(de.erreur);
+    if (panne) console.warn('Facture : contrôle du prix de référence impossible', de.erreur?.code ?? de.erreur?.message);
+    const depassements = panne ? [] : de.lignes.map(enDepassement).filter(Boolean);
+    let discussions = [];
+    let lecture = 'ok';
+    if (depassements.length) {
+      try {
+        const r = await dn.lireDiscussions([...new Set(depassements.map((x) => x.article_fournisseur_id))]);
+        if (r.absente) lecture = 'absente'; else discussions = r.lignes.map(enDiscussion).filter(Boolean);
+      } catch (e) { lecture = 'panne'; console.warn('Facture : état des négociations illisible', e?.code ?? e?.message); }
+    }
+    // Petits bandeaux : les négociations NÉES de cette facture (v_discussions filtrée sur la facture) pour les articles qui ne sonnent plus, avec leur désignation, fournisseur et unité
+    // (v_negociations, même decision_id). Base sans 052 : rien à montrer (sans erreur) ; lecture en panne : « – » ⓘ avec sa phrase.
+    let discussionsFacture = [];
+    let negociationsFacture = [];
+    let lectureFacture = 'ok';
+    if (typeof dn.lireDiscussionsDeFacture === 'function') {
+      try {
+        const r = await dn.lireDiscussionsDeFacture(f.id);
+        if (r.absente) lectureFacture = 'absente';
+        else {
+          discussionsFacture = r.lignes.map(enDiscussion).filter(Boolean);
+          const petits = petitsBandeaux(discussionsFacture, bandeauxFacture(depassements, discussions, f.id), []);
+          if (petits.length) negociationsFacture = (await dn.lireNegociations(petits.map((x) => x.discussion.decision_id))).lignes;
+        }
+      } catch (e) { lectureFacture = 'panne'; discussionsFacture = []; negociationsFacture = []; console.warn('Facture : négociations de la facture illisibles', e?.code ?? e?.message); }
+    }
     let lues = new Map();
-    const presents = [...new Map([...depassements, ...contestations].filter((x) => x.fournisseur_id).map((x) => [x.fournisseur_id, { fournisseur_id: x.fournisseur_id, fournisseur: x.fournisseur }])).values()];
+    const presents = [...new Map([...depassements, ...negociationsFacture].filter((x) => x.fournisseur_id).map((x) => [x.fournisseur_id, { fournisseur_id: x.fournisseur_id, fournisseur: x.fournisseur }])).values()];
     if (presents.length) {
       try { const r = await dn.lireLettres(presents); if (r?.fiables) lues = r.lettres; } catch (e) { console.warn('Facture : lettres des fournisseurs illisibles', e?.code ?? e?.message); }
       if (!moi) { try { moi = String((await obtenirBadge()).claims?.email ?? ''); } catch { moi = ''; } }
     }
-    return { prix: { depassements, contestations, panne }, lettres: lues };
+    return { prix: { depassements, discussions, lecture, panne, discussionsFacture, negociationsFacture, lectureFacture }, lettres: lues };
   }
 
   // ------------------------------------------------------------ morceaux de page
@@ -280,7 +304,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
 
   function blocLignes() {
-    // Dessin v2 7b : le prix unitaire d'une ligne au-dessus du prix de référence est en rouge, avec dessous « négocié 95,00 € » (les 7 colonnes restent, « Remise » comprise).
+    // Le prix unitaire d'une ligne au-dessus du prix de référence est en rouge, avec dessous « réf. 95,00 € » (les 7 colonnes restent, « Remise » comprise).
     const audessus = depassementsParLigne(prix?.depassements);
     const cellulePrix = (l) => {
       const dep = l.id ? audessus.get(l.id) : null;
@@ -590,16 +614,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     await apresEcriture(action === 'archiver' ? t.fait : t.desarchive, ecritArchivage(action === 'archiver'));
   }
 
-  // ------------------------------------------------------------ négociation des hausses, partie 2 : contester, accepter le nouveau prix, noter le résultat
+  // ------------------------------------------------------------ « À négocier » : mettre à négocier, accepter le nouveau prix, noter le résultat
+  const PHRASE_DETAILS_ILLISIBLES = 'La date de fin et la note déjà enregistrées n’ont pas pu être lues : ferme cette fenêtre et recharge la page, sinon elles seraient effacées.';
   /** Les refus de la porte qui disent que la page n'est plus à jour : elle est relue. */
-  const CODES_PRIX_PERIMES = new Set(['pas_de_depassement', 'prix_change', 'ligne_introuvable', 'pas_negocie', 'contestation_introuvable']);
-  /** L'agence de la facture, seule (« Agence Nord · Ville-A », sans le nom du fournisseur, déjà écrit au-dessus) : celle de la facture décidée, sinon celle choisie dans « Ta décision ». */
-  const agenceDeLaFacture = () => {
-    const id = d?.f?.etablissement_id ?? choixAgence?.id ?? null;
-    const a = id ? d.agences?.find((x) => x.id === id) : null;
-    if (!a) return null;
-    return [a.nom_agence, a.ville].map((v) => String(v ?? '').trim()).filter(Boolean).join(' · ') || libelleAgence(a);
-  };
+  const CODES_PRIX_PERIMES = new Set(['pas_de_depassement', 'prix_change', 'ligne_introuvable', 'decision_introuvable', 'decision_changee', 'pas_a_negocier']);
   /** Après un geste réussi : le message, le nombre jaune « Négociations » (et « Hausses de prix » quand le prix de référence a changé), puis la page relue. */
   async function apresGestePrix(message, { hausses = false } = {}) {
     erreurPrix = '';
@@ -608,17 +626,20 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     await charger(true, null, { attendrePrix: true });
     if (vivant && message) toast(message, { duree: DUREE_MESSAGE });
   }
-  /** « Contester » : la fenêtre (informations, texte à copier), puis l'action contester_prix_ligne. Un refus garde la fenêtre ouverte ; la page est relue à sa fermeture. */
-  async function contester(alarme) {
+  /** « À négocier » : l'action mettre_a_negocier_ligne (rien n'est envoyé au fournisseur ; la facture n'est pas touchée). Un refus : sa phrase sous le bandeau, la page reste utilisable. */
+  async function mettreANegocier(alarme) {
     if (occupe || !d) return;
-    let refus = false;
-    const r = await fenetreContester({
-      alarme, lettre: lettres.get(alarme.fournisseur_id)?.lettre ?? '', agence: agenceDeLaFacture(), expediteur: d.f.email_expediteur, entreprise: identiteEspace()?.nom ?? '',
-      ecrire: async (corps) => { try { return await donnees().contesterPrix(corps); } catch (e) { refus = true; throw e; } },
-    });
-    if (!vivant) return;
-    if (r?.ok) { await apresGestePrix('Contestation notée'); return; }
-    if (refus) await charger(true, null, { attendrePrix: true });
+    poserOccupe(true); erreurPrix = ''; rendre();
+    let reponse = null;
+    try { reponse = await donnees().mettreANegocier(corpsLigne(alarme)); } catch (e) {
+      poserOccupe(false); erreurPrix = messageDe(e);
+      if (CODES_PRIX_PERIMES.has(e?.code)) await charger(true, null, { attendrePrix: true }); else rendre();
+      return;
+    }
+    poserOccupe(false);
+    // Le serveur rend la décision déjà connue (rien n'est écrit) : jamais « mis à négocier » dans ce cas, on dit la vérité.
+    const connue = reponse?.decision_id && (prix?.discussions ?? []).some((x) => x.decision_id === reponse.decision_id);
+    await apresGestePrix(connue ? MESSAGE_DEJA_A_NEGOCIER : MESSAGE_A_NEGOCIER);
   }
   /** « ✓ Accepter le nouveau prix » : une confirmation (le prix facturé devient le prix de référence), puis l'action accepter_prix_ligne. La facture n'est pas touchée. */
   async function accepterPrix(alarme) {
@@ -634,17 +655,28 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     poserOccupe(false);
     await apresGestePrix(messagePrixAccepte(alarme), { hausses: true });
   }
-  /** « Noter le résultat de la contestation » (et « changer ») : la fenêtre, puis l'action noter_resultat_contestation. */
-  async function noterResultatContestation(contestation) {
-    if (occupe || !d) return;
+  /** « Noter le résultat » (et « changer ») : la fenêtre commune, puis l'action noter_resultat_decision. */
+  async function noterResultat(bandeau) {
+    if (occupe || !d || !bandeau?.discussion) return;
     let refus = false;
-    const r = await fenetreResultatContestation({ contestation, moi, ecrire: async (corps) => { try { return await donnees().noterResultatContestation(corps); } catch (e) { refus = CODES_PRIX_PERIMES.has(e?.code); throw e; } } });
+    // « changer » : la date de fin et la note déjà notées vivent dans v_negociations ; sans elles la fenêtre les effacerait en silence. Lecture ratée : la fenêtre le dit et ne peut pas enregistrer.
+    let details = null;
+    let detailsErreur = '';
+    if (bandeau.discussion.etat === 'accord' || bandeau.discussion.etat === 'refusee') {
+      try {
+        const lu = await donnees().lireNegociations([bandeau.discussion.decision_id]);
+        details = lu.lignes.find((x) => String(x.decision_id) === String(bandeau.discussion.decision_id)) ?? null;
+        if (!details) detailsErreur = PHRASE_DETAILS_ILLISIBLES;
+      } catch (e) { detailsErreur = PHRASE_DETAILS_ILLISIBLES; console.warn('Facture : détails du résultat illisibles', e?.code ?? e?.message); }
+      if (!vivant) return;
+    }
+    const r = await fenetreResultat({ discussion: bandeau.discussion, alarme: bandeau.alarme, factureId: d.f.id, details, detailsErreur, ecrire: async (corps) => { try { return await donnees().noterResultat(corps); } catch (e) { refus = CODES_PRIX_PERIMES.has(e?.code); throw e; } } });
     if (!vivant) return;
     if (r?.ok) { await apresGestePrix('Résultat enregistré'); return; }
     if (refus) await charger(true, null, { attendrePrix: true });
   }
-  const bandeauxPrix = () => dessinerBandeauxPrix({ prix, enCours: prixEnCours, statut: d.f.statut, lettres, moi, occupe, erreur: erreurPrix,
-    gestes: { contester: (a) => { void contester(a); }, accepter: (a) => { void accepterPrix(a); }, noterResultat: (c) => { void noterResultatContestation(c); } } });
+  const bandeauxPrix = () => dessinerBandeauxPrix({ prix, enCours: prixEnCours, factureId: d.f.id, statut: d.f.statut, lettres, moi, occupe, erreur: erreurPrix,
+    gestes: { aNegocier: (a) => { void mettreANegocier(a); }, accepter: (a) => { void accepterPrix(a); }, noterResultat: (b) => { void noterResultat(b); } } });
 
   // ------------------------------------------------------------ dessin de la page
   function barrePdf(f) {

@@ -431,9 +431,10 @@ test('C5 « La facture n’est pas bloquée : tu peux l’accepter ou la refuser
   assert.equal(direPasBloquee('acceptee'), false);
   assert.equal(direPasBloquee('refusee'), false);
   assert.equal(direPasBloquee(undefined), false);
+  // « À négocier » (03/12/2026) : le bandeau d'une facture est dessiné par bandeau-prix.js avec les textes de a-negocier.js ; la phrase n'est posée que par direPasBloquee.
   const ecran = readFileSync(new URL('../js/modules/achatsfactures/bandeau-prix.js', import.meta.url), 'utf8');
-  assert.match(ecran, /direPasBloquee\(statut\) \? h\('p', \{ class: 'ct-bandeau-aide'[^\n]*TEXTES_CONTESTATION\.pasBloquee\) : null/, 'le bandeau ne pose la phrase que par direPasBloquee');
-  assert.equal(ecran.match(/TEXTES_CONTESTATION\.pasBloquee/g).length, 1, 'un seul endroit écrit cette phrase');
+  assert.match(ecran, /direPasBloquee\(statut\) \? h\('p', \{ class: 'ct-bandeau-aide'[^\n]*TEXTES\.pasBloquee\) : null/, 'le bandeau ne pose la phrase que par direPasBloquee');
+  assert.equal(ecran.match(/TEXTES\.pasBloquee/g).length, 1, 'un seul endroit écrit cette phrase');
 });
 test('C6 après « Avoir obtenu » : le bandeau montre le résultat SANS « ✓ Accepter le nouveau prix » ; après « Refusée », et tant que rien n’est noté, le bouton reste', () => {
   const avoir = cont({ etat: 'avoir_obtenu', resultat: 'avoir_obtenu', montant_obtenu: 50, saisi_par: MOI, saisi_le: '2026-12-09T10:00:00Z' });
@@ -446,9 +447,10 @@ test('C6 après « Avoir obtenu » : le bandeau montre le résultat SANS « ✓ 
   assert.equal(proposeAccepter(de(avoir, 'acceptee', [dep({ statut_facture: 'acceptee' })])), false, 'facture acceptée, avoir obtenu : pas de bouton non plus');
   assert.equal(proposeAccepter(de(refus, 'refusee', [])), false, 'facture refusée : aucune ligne au-dessus, pas de bouton (comme avant)');
   assert.equal(proposeAccepter(null), false);
+  // « À négocier » (03/12/2026) : le bouton « Accepter le nouveau prix » est posé UNE seule fois et partout (il reste même après un accord : décision de la spec § 4).
   const ecran = readFileSync(new URL('../js/modules/achatsfactures/bandeau-prix.js', import.meta.url), 'utf8');
-  assert.match(ecran, /const accepter = proposeAccepter\(b\) \? bouton\(TEXTES_CONTESTATION\.accepterPrix/, 'le bandeau ne pose le bouton que par proposeAccepter');
-  assert.equal(ecran.match(/TEXTES_CONTESTATION\.accepterPrix/g).length, 1, 'un seul endroit pose ce bouton');
+  assert.equal(ecran.match(/TEXTES\.accepterPrix/g).length, 1, 'un seul endroit pose ce bouton');
+  assert.doesNotMatch(ecran, /proposeAccepter/, 'plus de règle « pas de bouton après un accord »');
 });
 test('C7 un seul calcul du nombre jaune : compterContestations est retirée (elle n’était appelée que par les tests) ; plus personne ne compte les contestations à part', () => {
   assert.equal('compterContestations' in contestationsDonnees, false);
@@ -480,7 +482,8 @@ test('C9 R3 la phrase sous un prix ACCEPTÉ dépassé : facture « à valider »
   assert.equal(aideAlarme(alarme({ genre: 'accepte', statut_facture: 'acceptee' }), 'acceptee'), 'Pour négocier ce prix : va dans « Hausses de prix ».');
   assert.equal(aideAlarme(alarme({ genre: 'accepte' }), 'refusee'), 'Pour négocier ce prix : va dans « Hausses de prix ».');
   assert.equal(aideAlarme(alarme(), 'acceptee'), TEXTES_CONTESTATION.pourquoiContester, 'prix négocié : la même phrase quel que soit le statut');
-  assert.match(readFileSync(new URL('../js/modules/achatsfactures/bandeau-prix.js', import.meta.url), 'utf8'), /aideAlarme\(a, statut\)/, 'le bandeau donne le statut de la facture');
+  // « À négocier » (03/12/2026) : ces phrases (« On conteste… », « Pour négocier ce prix… ») ne sont plus dites par la page d'une facture ; la logique reste pour l'écran Négociations (retrait à la PR 4).
+  assert.doesNotMatch(readFileSync(new URL('../js/modules/achatsfactures/bandeau-prix.js', import.meta.url), 'utf8'), /aideAlarme|pourquoiContester|pourNegocier/, 'le bandeau de la facture ne les dit plus');
   assert.equal(aideAlarme(alarme({ genre: 'accepte' })), TEXTES_CONTESTATION.pourNegocier);
   assert.equal(aideAlarme(alarme()), TEXTES_CONTESTATION.pourquoiContester, 'prix négocié : la phrase « On conteste… » ne change pas');
 });
