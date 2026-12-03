@@ -33,11 +33,29 @@ begin
   if pg_temp.listes_non_validees() is not null then
     raise exception '1.8 : base neuve : contraintes de liste fermée non validées : %', pg_temp.listes_non_validees();
   end if;
-  if exists (select 1 from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname like 'courrier\_%') then
-    raise exception '1.8 : une table courrier_… existe déjà : ses droits après le rejeu de 007 doivent être testés ici (critère 2.17)';
+  -- PR 2 (055) : les tables Courrier existent : leurs droits après le rejeu de 007 sont prouvés plus bas (2.17), sur la base rejouée.
+  if (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'courrier\_%') <> 6 then
+    raise exception '2.17 : les six tables courrier_… de 055 sont attendues dans la base neuve';
   end if;
 end $$;
 create temp table droits_avant_56 as select pg_temp.droits_robot() as d;
+-- 2.17 : les droits des quatre rôles sur les tables ET les vues Courrier (rôle, table, droit), à comparer à ceux de la spec (§3 « Droits », §2.4 « Badge »).
+create or replace function pg_temp.droits_courrier() returns text language sql as $$
+  select coalesce(string_agg(x, '|' order by x), '') from (
+    select r.r || ':' || c.relname || ':' || p.p as x
+      from pg_class c cross join (values ('porte'), ('robot_reflets'), ('indicateurs'), ('robot_courrier')) r(r)
+      cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) p(p)
+     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v') and (c.relname like 'courrier\_%' or c.relname like 'v\_courrier%')
+       and has_table_privilege(r.r, c.oid, p.p)) s
+$$;
+create or replace function pg_temp.droits_courrier_attendus() returns text language sql as $$
+  select string_agg(x, '|' order by x) from (
+    select 'porte:' || t || ':SELECT' as x from unnest(array['courrier_boites', 'courrier_boites_journal', 'courrier_etiquettes', 'courrier_courriels', 'courrier_pieces',
+      'courrier_tournees', 'v_courrier', 'v_courrier_compteurs', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois', 'v_courrier_boites']) t
+    union all select 'robot_courrier:' || t || ':SELECT' from unnest(array['courrier_boites', 'courrier_boites_journal', 'courrier_tournees', 'courrier_courriels']) t
+    union all select 'robot_courrier:' || t || ':INSERT' from unnest(array['courrier_courriels', 'courrier_pieces', 'courrier_tournees']) t) s
+$$;
+create temp table droits_courrier_avant_56 as select pg_temp.droits_courrier() as d;
 
 -- L'empreinte du schéma de la base neuve, écrite dans un dossier temporaire (supprimé à la fin).
 \set d56 `mktemp -d`
@@ -147,6 +165,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/052_a_negocier.sql
 \ir ../migrations/053_note_suivi.sql
 \ir ../migrations/054_voie_robot_courrier.sql
+\ir ../migrations/055_tables_courrier.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
 do $$
@@ -156,6 +175,11 @@ begin
   end if;
   perform pg_temp.egal(pg_temp.lignes_robot(), (select l from lignes_avant_56), '1.8 bis : le rejeu complet (sans email_jerome) ne réécrit aucune ligne robot:courrier');
   perform pg_temp.egal(pg_temp.droits_robot(), (select d from droits_avant_56), '1.8 : les droits de robot_courrier sont les mêmes après le rejeu');
+  -- 2.17 (fin du 1.8) : APRÈS le rejeu complet (007 y a redonné lecture, ajout et modification à porte et robot_reflets, la lecture à indicateurs), les droits des
+  -- quatre rôles sur les tables Courrier sont exactement ceux de 055 : chaque droit examiné, aucun en trop.
+  perform pg_temp.egal(pg_temp.droits_courrier(), (select d from droits_courrier_avant_56),
+    '2.17 : après le rejeu complet (007 comprise), les droits des quatre rôles sur les tables Courrier sont ceux de 055');
+  perform pg_temp.egal(pg_temp.droits_courrier(), pg_temp.droits_courrier_attendus(), '2.17 : les droits sont EXACTEMENT ceux de la spec (porte : lecture ; robot_courrier : dépôt ; n8n et Pilotage : rien)');
 end $$;
 -- Après le rejeu, le robot écrit toujours (la contrainte élargie est en place).
 select pg_temp.entrer('espace-a', 'robot:courrier');
@@ -232,6 +256,7 @@ begin;
 \ir ../migrations/052_a_negocier.sql
 \ir ../migrations/053_note_suivi.sql
 \ir ../migrations/054_voie_robot_courrier.sql
+\ir ../migrations/055_tables_courrier.sql
 rollback;
 \set ON_ERROR_ROLLBACK off
 \set ON_ERROR_STOP 1

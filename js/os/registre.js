@@ -185,6 +185,27 @@ export const MODULES_DECLARES = geler([
     dependances: [],
   },
   {
+    // Courrier V1 (PR 2, 03/12/2026) : tables et dépôt (serveur) seulement. AUCUN écran avant la PR 8 : `ecrans: []` et pas d'`entreeMenu` (sans `entreeMenu`, le menu mettrait tous les écrans
+    // au menu : ici il n'y en a pas, donc aucune entrée « Courrier » ; `premiereRoute` et `maison-modules.js` savent ignorer un module sans écran). Les données vivent dans la base de l'espace ;
+    // même régime que les modules Achats : `seulJerome` (jamais sur la plateforme des clients) et `surReglage` (monté seulement si le champ `modules` de la maison le liste).
+    // `etiquettes` : le lien étiquette → modules qui la rendent utilisable, LU ici (jamais écrit en dur dans le service des étiquettes) : une étiquette dont le module cible est `achats`
+    // n'est active que si `achatsfactures` l'est (Facture et BL) ; `courrier` (Sans suite) l'est dès que le module Courrier l'est.
+    id: 'courrier',
+    nom: 'Courrier',
+    version: '0.1.0',
+    libelleMenu: 'Courrier',
+    iconeMenu: 'mail',
+    prefixe: 'courrier',
+    seulJerome: true,
+    surReglage: true,
+    etiquettes: { achats: ['achatsfactures'], courrier: ['courrier'] },
+    reglages: { sections: [], resume: 'Le Courrier n’a pas encore d’écran ni de réglage : ses données vivent dans la base de l’espace.' },
+    ecrans: [],
+    collections: [],
+    outilsMcp: [],
+    dependances: [],
+  },
+  {
     // Veille (étape 1, lecture seule) : sources suivies, contenus détectés (vidéos, épisodes, articles) et résumés produits.
     // Les trois tables suivent la règle `module_table`. Elles sont remplies par les workflows n8n (la « porte » viendra à l'étape 2).
     // Pour l'instant seul le CRM de Jérôme (base 1) s'en sert ; un client ne la voit que si Jérôme l'active dans sa fiche.
@@ -677,7 +698,8 @@ export function moduleAccessible(segment, actifs) {
 
 /** Premier écran à ouvrir pour un client : le premier écran du premier module actif, ou null s'il n'y en a aucun. */
 export function premiereRoute(actifs) {
-  const m = MODULES_DECLARES.find((x) => actifs.includes(x.id));
+  // Un module sans écran (Courrier avant la PR 8) n'est jamais un point d'arrivée : on passe au suivant.
+  const m = MODULES_DECLARES.find((x) => actifs.includes(x.id) && x.ecrans.length > 0);
   return m ? m.ecrans[0].route : null;
 }
 
@@ -731,6 +753,7 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [] } = {}) {
   const blocs = [];
   for (const m of MODULES_DECLARES) {
     if (!actifs.includes(m.id)) continue;
+    if (!m.ecrans.length && !m.entreeMenu) continue; // module sans écran (Courrier avant la PR 8) : ni bloc ni entrée dans le menu
     const groupe = groupeDuModule(m.id);
     const id = groupe ? groupe.id : m.id;
     let bloc = blocs.find((b) => b.id === id);

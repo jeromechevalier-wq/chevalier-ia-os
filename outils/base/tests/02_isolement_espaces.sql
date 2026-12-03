@@ -49,7 +49,8 @@ begin
       if v_n = 0 then raise exception '[%] la table % est vide dans A : le test ne prouverait rien', v_role, v_nom; end if;
     end loop;
     -- CHAQUE vue : ni la marque de B, ni un identifiant de B.
-    for r in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v' loop
+    for r in select c.oid, c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v' loop
+      continue when not has_table_privilege(v_role, r.oid, 'SELECT');
       execute format('select count(*) from public.%I t where t::text ~ %L or exists (select 1 from ids_b_textes b where strpos(t::text, b.x) > 0)',
                      r.relname, 'MARQB') into v_n;
       if v_n > 0 then raise exception '[%] la vue % montre des données de l''espace B', v_role, r.relname; end if;

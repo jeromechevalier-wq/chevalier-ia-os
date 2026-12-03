@@ -227,6 +227,20 @@ do $$ begin
   insert into public.reglages_achats (periode_mois) values (12);
   perform set_config('app.reglage_achats_par_fonction', '', true);
 end $$;
+-- Le module Courrier (055) : une boîte, son journal, une étiquette, un e-mail, sa pièce et une tournée (données inventées). Écrites par le propriétaire
+-- (la porte n'écrit pas les tables des boîtes avant la PR 5) ; la porte les essaie ensuite en lecture et en modification (refusée).
+reset role;
+do $$
+declare v_b uuid; v_c uuid;
+begin
+  insert into public.courrier_boites (code, adresse, nom_secret) values ('1', 'assistant-marqa@exemple.test', 'ESPACEA_COURRIER_IMAP_1') returning id into v_b;
+  insert into public.courrier_boites_journal (boite_id, geste) values (v_b, 'ajoutee');
+  insert into public.courrier_etiquettes (code, nom_affiche, module_cible, rang) values ('facture', 'Facture', 'achats', 1);
+  insert into public.courrier_courriels (boite_id, cle_unicite, cle_type, recu_le, objet) values (v_b, md5('marqa') || md5('marqa-bis'), 'message_id', now(), 'Objet MARQA') returning id into v_c;
+  insert into public.courrier_pieces (courriel_id, rang, nom_fichier, type_mime, taille_octets, fichier_path) values (v_c, 1, 'facture-marqa.pdf', 'application/pdf', 10, 'courrier/1/' || md5('marqa') || '/1');
+  insert into public.courrier_tournees (boite_id, etat) values (v_b, 'reussie');
+end $$;
+set role porte;
 grant select on a_valider to public;
 
 do $$

@@ -28,6 +28,8 @@ const MONTAGES = {
   tableauachats: () => import('../modules/tableauachats/index.js'),
   // Devis 0.2.0 (28/11/2026) : catalogue dans la base d'une maison ; monté seulement si le champ `modules` de la maison le liste (`surReglage`).
   devisbase: () => import('../modules/devisbase/index.js'),
+  // Courrier V1 (03/12/2026) : tables et dépôt (serveur) ; aucun écran avant la PR 8 (`ecrans: []`), monté seulement si le champ `modules` d'une maison le liste (`surReglage`).
+  courrier: () => import('../modules/courrier/index.js'),
 };
 
 const versModule = (d) => ({
