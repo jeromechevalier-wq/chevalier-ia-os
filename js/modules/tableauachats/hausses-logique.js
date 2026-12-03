@@ -16,7 +16,7 @@ export const BOUTONS_DECISION = Object.freeze([
   Object.freeze({ decision: 'a_negocier', libelle: 'À négocier' }),
 ]);
 /** Libellés d'ÉTAT (pastille après décision) : les décisions proposées ET l'ancienne « changer_fournisseur » (jamais un trou si la base en a une). */
-export const LIBELLES_DECISION = Object.freeze({ acceptee: '✓ Prix accepté', a_negocier: '☎ À négocier', changer_fournisseur: '⇄ Changer de fournisseur' });
+export const LIBELLES_DECISION = Object.freeze({ acceptee: '✓ Prix accepté', a_negocier: 'À négocier', changer_fournisseur: '⇄ Changer de fournisseur' });
 /** Une couleur par décision (jetons du thème dans css/tableauachats.css) : Prix accepté vert (--succes), À négocier orange (--attention), Changer rouge (--retard). */
 export const CLASSES_PASTILLE = Object.freeze({ acceptee: 'ta-hausse-acceptee', a_negocier: 'ta-hausse-negocier', changer_fournisseur: 'ta-hausse-changer' });
 export const TEXTE_RETIRE_FILTRES = 'Retire les filtres pour décider';
@@ -94,7 +94,7 @@ export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t =
   return { genre: 'boutons', phrase, actuelle: hausse.a_traiter ? null : hausse.decision };
 }
 
-/** Texte de la pastille : « ☎ À négocier · par toi le 30/11 » (le lien « changer » est ajouté par l'écran). */
+/** Texte de la pastille : « À négocier · par toi le 30/11 » (le lien « changer » est ajouté par l'écran). */
 export const textePastille = (p) => `${p.libelle} · ${p.qui}${p.quand ? ` le ${p.quand}` : ''}`;
 
 /** Corps de l'action `decider_hausse` : l'article, le choix, et ce que la personne a VU (date et prix du dernier achat, lus dans la base). Jamais d'identité. */

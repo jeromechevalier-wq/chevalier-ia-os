@@ -318,11 +318,11 @@ export function rendrePrix(ctx, donnees, filtres) {
   const boutonHausses = h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: 'hausses', role: 'hausses' },
     onclick: () => { etat.hausses = !etat.hausses; etat.page = 0; dessiner(false); } },
   h('span', { 'aria-hidden': 'true', class: 'ta-mauvais' }, '▲'), 'Hausses seulement', h('span', { class: 'filtre-rapide-nombre' }, String(nbHausses)));
-  // 043 : « ☎ À négocier (N) » dans la rangée d'A87, juste après « Hausses seulement », même style que les autres pastilles ; montrée dès qu'un article est « À négocier ».
+  // 043 : « À négocier (N) » dans la rangée d'A87, juste après « Hausses seulement », même style que les autres pastilles ; montrée dès qu'un article est « À négocier ».
   const nombreNegocier = h('span', { class: 'filtre-rapide-nombre' }, '0');
   const puceNegocier = h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: 'negocier', role: 'a-negocier' }, title: 'Ne garder que les articles dont la décision en cours est « À négocier »',
     onclick: () => { etat.negocier = !etat.negocier; etat.page = 0; dessiner(false); } },
-  h('span', { 'aria-hidden': 'true' }, '☎'), 'À négocier', nombreNegocier);
+  'À négocier', nombreNegocier);
   // Plan C8 (dessin validé, point 1) : « À traiter N » juste après « Hausses seulement » (le menu « Hausses de prix » l'allume) ; cachée si la vue est illisible.
   const nombreTraiter = h('span', { class: 'filtre-rapide-nombre' }, '0');
   const puceTraiter = h('button', { type: 'button', class: 'filtre-rapide', dataset: { filtre: 'a-traiter', role: 'a-traiter' }, title: 'Ne garder que les hausses à traiter (Poids € A, sans décision à jour) : le nombre du menu « Hausses de prix »',

@@ -5,6 +5,7 @@
 // Règles de Jérôme : un tableau, pas de bouton de vue ni d'Archives (les lignes fermées se voient en cochant leurs états dans « Filtres »), les fournisseurs en lettres A, B, C…,
 // 3 lignes au plus par cellule de texte (« voir tout » ouvre une ligne dessous), une donnée manquante est dite (« – » suivi d'un ⓘ dont la bulle dit pourquoi ; jamais une case vide ni une ligne cachée), desktop seulement.
 import { h, icone, remplir, dialogue, iconeInfo, valeurManquante, toast, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { lireIdentiteLegale } from '../../os/identite-legale-donnees.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { listeACases } from '../../os/liste-a-cases.js';
 import { lien } from '../../os/router.js';
@@ -59,6 +60,11 @@ function selecteurTri({ options, valeur, sens, surChangement }) {
 }
 
 /** Fenêtre « Filtres » : un groupe par colonne, dans l'ordre des colonnes. Rend les nouveaux critères, ou null si on ferme sans choisir. */
+/** Le nom officiel de l'entreprise de l'espace (Réglages > Mon espace > Identité légale), pour signer le texte de contact ; illisible ou non renseigné : '' (le texte finit alors par « Cordialement, » seul). */
+async function lireNomEntreprise() {
+  try { return String((await lireIdentiteLegale()).raison_sociale ?? '').trim(); } catch { return ''; }
+}
+
 async function fenetreFiltres(criteres, { groupe = null, legende = [] } = {}) {
   let brouillon = { ...CRITERES_VIDES, ...criteres, fournisseurs: [...(criteres.fournisseurs ?? [])], etats: [...(criteres.etats ?? [])] };
   const champ = (cle) => (v) => { brouillon = { ...brouillon, [cle]: v }; };
@@ -72,12 +78,13 @@ async function fenetreFiltres(criteres, { groupe = null, legende = [] } = {}) {
   const groupeEtat = h('fieldset', { class: 'bloc-champ groupe-cases groupe-colonne', dataset: { groupe: 'etat', type: 'valeurs' } }, h('legend', { class: 'etiquette' }, 'État'), etats.element);
   const corps = h('div', { class: 'pile filtres-corps' },
     groupeContient({ cle: 'article', libelle: 'Article', valeur: brouillon.article, surChange: champ('article') }),
-    fournisseurs, groupeEtat,
-    groupeIntervalle({ type: 'date', cle: 'depuis', libelle: 'Depuis', de: brouillon.depuisDu, a: brouillon.depuisAu, cles: { de: 'depuisDu', a: 'depuisAu' }, surChange: bornes('depuisDu', 'depuisAu') }),
+    fournisseurs,
     groupeIntervalle({ type: 'montant', cle: 'prix_avant', libelle: 'Prix facturé', de: brouillon.avantDe, a: brouillon.avantA, cles: { de: 'avantDe', a: 'avantA' }, surChange: bornes('avantDe', 'avantA') }),
     groupeIntervalle({ type: 'montant', cle: 'prix_obtenu', libelle: 'Prix convenu', de: brouillon.obtenuDe, a: brouillon.obtenuA, cles: { de: 'obtenuDe', a: 'obtenuA' }, surChange: bornes('obtenuDe', 'obtenuA') }),
     groupeIntervalle({ type: 'montant', cle: 'en_jeu', libelle: 'En jeu sur un an : au dernier prix', de: brouillon.jeuDe, a: brouillon.jeuA, cles: { de: 'jeuDe', a: 'jeuA' }, surChange: bornes('jeuDe', 'jeuA') }),
-    groupeIntervalle({ type: 'montant', cle: 'en_jeu_moyen', libelle: 'En jeu sur un an : au prix moyen', de: brouillon.jeuMoyenDe, a: brouillon.jeuMoyenA, cles: { de: 'jeuMoyenDe', a: 'jeuMoyenA' }, surChange: bornes('jeuMoyenDe', 'jeuMoyenA') }));
+    groupeIntervalle({ type: 'montant', cle: 'en_jeu_moyen', libelle: 'En jeu sur un an : au prix moyen', de: brouillon.jeuMoyenDe, a: brouillon.jeuMoyenA, cles: { de: 'jeuMoyenDe', a: 'jeuMoyenA' }, surChange: bornes('jeuMoyenDe', 'jeuMoyenA') }),
+    groupeIntervalle({ type: 'date', cle: 'depuis', libelle: 'Depuis', de: brouillon.depuisDu, a: brouillon.depuisAu, cles: { de: 'depuisDu', a: 'depuisAu' }, surChange: bornes('depuisDu', 'depuisAu') }),
+    groupeEtat);
   const r = await dialogue({
     titre: 'Filtres', classe: 'dialogue-formulaire dialogue-filtres', contenu: corps,
     boutons: [{ libelle: 'Tout effacer', valeur: 'effacer' }, { libelle: 'Appliquer', valeur: 'appliquer', style: 'principal' }],
@@ -228,9 +235,9 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   }
   /** « Contacter le fournisseur » : l'agence de la facture d'origine est lue à l'ouverture, puis la fenêtre ; « ✓ C'est fait » passe la ligne « En discussion » (porte noter_contact_decision). */
   async function contacter(l) {
-    const agence = await lireAgence(l.facture_origine_id);
+    const [agence, entreprise] = await Promise.all([lireAgence(l.facture_origine_id), lireNomEntreprise()]);
     if (!vivant) return;
-    const r = await ouvrirContact({ ligne: l, lettre: lettreDe(l), agence, entreprise: '', ecrire: ecrireContact });
+    const r = await ouvrirContact({ ligne: l, lettre: lettreDe(l), agence, entreprise, ecrire: ecrireContact });
     if (!r?.ok || !vivant) return;
     await apresGeste(TEXTES_CONTACT.messageFait, () => recompterNegociations());
   }
@@ -262,18 +269,17 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
       h('td', { class: 'neg-droite', dataset: { libelle: 'Prix de référence', role: 'prix-reference' } }, caseNouvelle(l, l.prix_reference_garde !== null && l.prix_reference_garde !== undefined ? prixDe(l.prix_reference_garde) : null, BULLES_NEGOCIATION.prixReferenceVide, 'Prix de référence', 'prix-reference-valeur')),
       h('td', { class: 'neg-droite', dataset: { libelle: 'Prix facturé', role: 'prix-avant' } }, prixOuManque(l.prix_avant !== null, avant.dernier, BULLES_NEGOCIATION.dernierPrixInconnu, 'Prix facturé', 'dernier-prix-manquant'), avant.quand ? h('span', { class: 'neg-sous' }, avant.quand) : null,
         avant.moyen ? [h('span', { class: 'neg-prix' }, avant.moyen), h('span', { class: 'neg-sous' }, avant.libelleMoyen)] : prixOuManque(false, '', BULLES_NEGOCIATION.prixMoyenInconnu, 'Prix moyen', 'prix-moyen-manquant')),
+      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix convenu', role: 'prix-obtenu' } }, obtenu.montant ? [h('span', { class: 'neg-prix' }, obtenu.montant), obtenu.suite ? h('span', { class: 'neg-sous' }, obtenu.suite) : null] : obtenuSansMontant(l, obtenu)),
+      h('td', { class: 'neg-droite', dataset: { libelle: 'Somme remboursée', role: 'somme-remboursee' } }, l.somme_remboursee > 0 ? h('span', { class: 'neg-prix', dataset: { role: 'somme-valeur' } }, prixDe(l.somme_remboursee))
+        : h('span', { class: 'neg-prix', dataset: { role: 'somme-manquante' } }, valeurManquante(bulleCaseNouvelle(l, aBoutonNoter(l) ? bullePasEncoreDeResultat(l) : BULLES_NEGOCIATION.sommeVide), 'Somme remboursée'))),
+      celluleJeu(l, false), celluleJeu(l, true),
       h('td', { dataset: { libelle: 'Depuis', role: 'depuis' } }, depuisDe(l), l.jours_depuis !== null ? h('span', { class: 'neg-sous' }, texteJours(l.jours_depuis)) : null),
       h('td', { dataset: { libelle: 'État', role: 'etat' } },
         h('span', { class: `ta-hausse-pastille ${p.classe}`, dataset: { role: 'neg-pastille' } }, p.libelle),
         sous ? h('span', { class: `neg-sous${sous.retard ? ' neg-sous-retard' : ''}`, dataset: { role: 'neg-sous-pastille' } }, sous.texte) : null,
         fin ? h('span', { class: 'neg-sous', dataset: { role: 'neg-fin' } }, fin) : null,
         l.note ? texteCoupe(l, `Note : ${l.note}`, 'note', 'neg-sous neg-note') : null),
-      celluleAction(l),
-
-      h('td', { class: 'neg-droite', dataset: { libelle: 'Prix convenu', role: 'prix-obtenu' } }, obtenu.montant ? [h('span', { class: 'neg-prix' }, obtenu.montant), obtenu.suite ? h('span', { class: 'neg-sous' }, obtenu.suite) : null] : obtenuSansMontant(l, obtenu)),
-      h('td', { class: 'neg-droite', dataset: { libelle: 'Somme remboursée', role: 'somme-remboursee' } }, l.somme_remboursee > 0 ? h('span', { class: 'neg-prix', dataset: { role: 'somme-valeur' } }, prixDe(l.somme_remboursee))
-        : h('span', { class: 'neg-prix', dataset: { role: 'somme-manquante' } }, valeurManquante(bulleCaseNouvelle(l, aBoutonNoter(l) ? bullePasEncoreDeResultat(l) : BULLES_NEGOCIATION.sommeVide), 'Somme remboursée'))),
-      celluleJeu(l, false), celluleJeu(l, true));
+      celluleAction(l));
     if (!ouverts.has(l.cle)) return [tr];
     // La ligne ouverte : le texte entier sur toute la largeur, sous un titre en petites capitales, puis « réduire ». La raison d'une case « – ⓘ » est dans sa bulle, plus ici ; restent l'article,
     // la note, et le texte entier d'une information écrite dans la case (jamais « – ⓘ »).

@@ -124,8 +124,8 @@ export function pastilleEtat(l) {
 export function sousPastille(l) {
   const e = l.etat_discussion;
   if (e === 'a_negocier' || e === 'en_discussion') {
-    if (l.en_retard) return { texte: TEXTES_MANQUANTS.enRetard, retard: true };
     const contact = e === 'en_discussion' ? jjmm(l.contacte_le) : '';
+    if (l.en_retard) return { texte: contact ? `contacté le ${contact} · ${TEXTES_MANQUANTS.enRetard}` : TEXTES_MANQUANTS.enRetard, retard: true };
     return contact ? { texte: `contacté le ${contact}`, retard: false } : null;
   }
   if (e === 'terminee') return l.terminee_sans_resultat ? { texte: TEXTES_MANQUANTS.termineeSansResultat, retard: false } : l.fin_le ? { texte: `fin le ${jjmm(l.fin_le)}`, retard: false } : null;
@@ -168,12 +168,15 @@ export function textesPrixAvant(l) {
 }
 /** « Prix obtenu » : un montant et sa suite (« sans date de fin », « jusqu’au 31/03/2027 », « du 02/10 au 30/11 »), ou la raison (« pas encore de résultat », « refusée : le prix reste 104,00 € »). */
 export function textesPrixObtenu(l) {
-  if (l.etat === 'a_negocier') return { montant: null, raison: TEXTES_MANQUANTS.pasEncoreDeResultat };
+  // L'état est celui de la DISCUSSION (cinq états) : une négociation refusée puis remplacée est « terminée » dans v_discussions alors que v_negociations la dit encore « refusée ».
+  const e = l.etat_discussion ?? l.etat;
+  if (e === 'a_negocier') return { montant: null, raison: TEXTES_MANQUANTS.pasEncoreDeResultat };
   if (l.terminee_sans_resultat) return { montant: null, raison: TEXTES_MANQUANTS.termineeSansResultat };
-  if (l.etat === 'refusee') return { montant: null, raison: `refusée : le prix reste ${l.prix_avant !== null ? prix(l.prix_avant) : 'le même'}` };
+  if (e === 'refusee') return { montant: null, raison: `refusée : le prix reste ${l.prix_avant !== null ? prix(l.prix_avant) : 'le même'}` };
   const montant = l.prix_obtenu !== null ? prix(l.prix_obtenu) : null;
+  if (montant === null && e === 'terminee' && l.resultat === 'refuse') return { montant: null, raison: 'refus remplacé par une décision plus récente' };
   if (montant === null) return { montant: null, raison: TEXTES_MANQUANTS.pasEncoreDeResultat };
-  if (l.etat === 'terminee') {
+  if (e === 'terminee') {
     const debut = jjmm(l.saisi_le), fin = jjmm(l.fin_le ?? l.date_fin);
     return { montant, suite: debut && fin ? `du ${debut} au ${fin}` : fin ? `fin le ${fin}` : '' };
   }
@@ -223,7 +226,12 @@ export const bullePasEncoreDeResultat = (l) => (aBoutonNoter(l) ? `Pas encore de
 /** « facture FA-1042 du 01/12 » : la facture d'origine, écrite sous le nom de l'article. */
 export const texteFacture = (l) => `facture ${factureDe(l)}`;
 /** La bulle d'une case NOUVELLE sans valeur : sans ligne dans v_discussions, la raison de la lecture (pas installé, panne) ; sinon `bulle`. */
-export const bulleCaseNouvelle = (l, bulle) => (l.manque_discussion === 'absente' ? RAISONS_ETAT.pasInstalle : l.manque_discussion === 'panne' ? RAISONS_ETAT.panne : bulle);
+/** Les raisons propres à la TABLE (celle de l'écran d'une facture finit par « Tu peux quand même accepter le nouveau prix », bouton qui n'existe pas ici). */
+export const RAISONS_TABLE = Object.freeze({
+  pasInstalle: 'Pas disponible pour l’instant : la mise à jour « À négocier » n’est pas encore installée dans la base de cette maison.',
+  panne: RAISONS_ETAT.panne,
+});
+export const bulleCaseNouvelle = (l, bulle) => (l.manque_discussion === 'absente' ? RAISONS_TABLE.pasInstalle : l.manque_discussion === 'panne' ? RAISONS_TABLE.panne : bulle);
 /**
  * « Prix obtenu » sans montant : la bulle si la valeur MANQUE (pas encore de résultat, terminée sans résultat), ou null quand la case porte une information à garder telle quelle
  * (cas 4 tranché par Jérôme : « refusée : le prix reste 100,00 € », « avoir 40,00 € » ne sont pas des données manquantes).
@@ -369,9 +377,9 @@ export function retirerCritere(criteres, cle) {
 export const COLONNES = Object.freeze([
   Object.freeze({ id: 'article', libelle: 'Article' }), Object.freeze({ id: 'fournisseur', libelle: 'Fourn.' }),
   Object.freeze({ id: 'prix_reference', libelle: 'Prix de réf.', droite: true, sansTri: true, sansFiltre: true }), Object.freeze({ id: 'prix_avant', libelle: 'Prix facturé', droite: true }),
-  Object.freeze({ id: 'depuis', libelle: 'Depuis' }), Object.freeze({ id: 'etat', libelle: 'État' }), Object.freeze({ id: 'action', libelle: 'Action', sansTri: true, sansFiltre: true }),
   Object.freeze({ id: 'prix_obtenu', libelle: MOTS.prixConvenu, droite: true }), Object.freeze({ id: 'somme_remboursee', libelle: MOTS.sommeRemboursee, droite: true, sansTri: true, sansFiltre: true }),
   Object.freeze({ id: 'en_jeu', libelle: 'Dernier prix', droite: true, groupe: 'En jeu sur un an' }), Object.freeze({ id: 'en_jeu_moyen', libelle: 'Prix moyen', droite: true, groupe: 'En jeu sur un an' }),
+  Object.freeze({ id: 'depuis', libelle: 'Depuis' }), Object.freeze({ id: 'etat', libelle: 'État' }), Object.freeze({ id: 'action', libelle: 'Action', sansTri: true, sansFiltre: true }),
 ]);
 /** Les critères du menu « Trier par » (le critère de départ d'abord) : id, libellé, sens de départ. */
 export const CRITERES_TRI = Object.freeze([
@@ -481,9 +489,9 @@ export function fichierNegociations(lignes, lettres = new Map(), jour = '') {
   return {
     nom: 'negociations',
     // Les colonnes nouvelles sont aux places des six colonnes « contestation » d'avant (« Type » est retirée) ; « Quantité », « Contacté le » et « Contacté par » sont à la fin.
-    entetes: ['Article', 'Référence', 'Fournisseur (lettre)', 'Fournisseur', 'État', 'Depuis', 'Résultat noté le', 'Noté par', 'Prix avant (dernier prix)', 'Date du prix avant', 'Prix moyen avant', 'Mois couverts',
+    entetes: ['Article', 'Référence', 'Fournisseur (lettre)', 'Fournisseur', 'État', 'Depuis', 'Résultat noté le', 'Noté par', 'Dernier prix facturé', 'Date du dernier prix facturé', 'Prix moyen sur 12 mois', 'Mois couverts',
       'Prix convenu', 'Accord valable jusqu’au', 'Note', 'En jeu sur un an : au dernier prix', 'En jeu sur un an : au prix moyen', 'En jeu : nature', 'Remarque',
-      'Facture d’origine', 'Date de la facture', 'Prix de référence', 'Prix facturé', 'Écart demandé', 'Somme remboursée', 'Quantité', 'Contacté le', 'Contacté par'],
+      'Facture d’origine', 'Date de la facture', 'Prix de référence', 'Prix facturé sur la facture d’origine', 'Écart demandé', 'Somme remboursée', 'Quantité', 'Contacté le', 'Contacté par'],
     lignes: (lignes ?? []).map((l) => [nomArticle(l), l.reference_fournisseur ?? '', lettres.get(l.fournisseur_id)?.lettre ?? '', l.fournisseur, LIBELLES_ETAT_DISCUSSION[l.etat_discussion] ?? l.etat_discussion, date(l.depuis),
       date(jourSeul(l.saisi_le)), personne(l.saisi_par), num(l.prix_avant), date(l.date_avant), num(l.prix_moyen_avant), num(l.mois_couverts_avant ?? l.mois_couverts),
       num(l.prix_obtenu), date(l.date_fin), l.note ?? '', num(l.en_jeu_an), num(l.en_jeu_an_moyen), l.genre_en_jeu === 'economies' ? 'économies' : l.genre_en_jeu === 'surcout' ? 'surcoût' : '',

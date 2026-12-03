@@ -6,26 +6,26 @@ import {
   enNegociation, joindreDiscussion, lignesEcran, actionDe, discussionDeLigne, negociationDe, texteJours, libelleMoyenCourt, moisDeLaListe, pastilleEtat, sousPastille, aBoutonNoter, textesPrixAvant, textesPrixObtenu, enJeuDe, criteresDeDepart, CRITERES_VIDES,
   filtrerNegociations, nombreFiltres, pastillesFiltres, retirerCritere, colonneFiltree, lireTri, triApresClic, trierNegociations, compteursListe, texteCompteur, textePied, legendeFournisseurs,
   BULLES_NEGOCIATION, BULLE_ZERO_EN_JEU, bulleEnJeu, bullePrixObtenu, phraseBulle, zeroEnJeu,
-  lettresSecours, fichierNegociations, phraseFinNegociation, raisonCourte, texteLignesFermees, texteFermeesCachees, titreLegende, TEXTE_NON_RAPPROCHE_COURT, TRI_DEFAUT, COLONNES, TEXTES,
+  lettresSecours, fichierNegociations, phraseFinNegociation, raisonCourte, texteLignesFermees, texteFermeesCachees, titreLegende, TEXTE_NON_RAPPROCHE_COURT, TRI_DEFAUT, COLONNES, TEXTES, RAISONS_TABLE, bulleCaseNouvelle,
 } from '../js/modules/tableauachats/negociations-logique.js';
 import { pastilleResultat, peutNoter } from '../js/modules/tableauachats/hausses-logique.js';
 import { erreurResultat, corpsResultat, lignePrixAvant, TEXTE_PAS_UNE_BAISSE, TEXTE_DATE_PASSEE } from '../js/modules/tableauachats/fenetre-resultat-logique.js';
 import { lettresFournisseurs } from '../js/modules/achatscommun/lettres.js';
 import { fichierResultatsDecisions, fichierDecisionsHausses } from '../js/modules/tableauachats/csv.js';
 
-import { enDiscussion } from '../js/modules/achatscommun/a-negocier.js';
+import { enDiscussion, lignePrixAvant as lignePrixAvantCommune } from '../js/modules/achatscommun/a-negocier.js';
 
 // Une ligne de l'écran SANS v_discussions (base sans 052) : l'état à cinq mots se déduit de v_negociations ; `discussion(o, d)` : la même ligne JOINTE à sa ligne de v_discussions.
 const brute = (o) => ({
   decision_id: 'd1', article_fournisseur_id: 'a1', fournisseur_id: 'f1', fournisseur: 'Établissements Marchand', designation: 'Ciment CEM II 35 kg', reference_fournisseur: 'CIM-35', unite_prix: 'palette',
-  decide_par: 'alice@exemple.fr', decide_le: '2026-12-01T09:00:00Z', decision_archivee_le: null, etat: 'a_negocier', terminee_sans_resultat: false, depuis: '2026-12-01', jours_depuis: 6, en_retard: false,
+  decide_par: 'gestion@exemple.fr', decide_le: '2026-12-01T09:00:00Z', decision_archivee_le: null, etat: 'a_negocier', terminee_sans_resultat: false, depuis: '2026-12-01', jours_depuis: 6, en_retard: false,
   prix_avant: 105, date_avant: '2026-11-18', prix_moyen_avant: 101, mois_couverts_avant: 12, mois_couverts: 12, quantite_periode: 120, reference_decision_id: 'r1',
   surcout_an: 1200, surcout_an_moyen: 720, en_jeu_an: 1200, en_jeu_an_moyen: 720, genre_en_jeu: 'surcout', ...o,
 });
 const base = (o) => joindreDiscussion(enNegociation(brute(o)), null, 'absente');
 const discussion = (o, d) => joindreDiscussion(enNegociation(brute(o)), enDiscussion({ decision_id: 'd1', article_fournisseur_id: 'a1', etat: 'a_negocier', ...d }), 'ok');
 const jeu = () => [
-  base({ decision_id: 'd1', designation: 'Ciment', fournisseur_id: 'f1', en_jeu_an: 1200, en_jeu_an_moyen: 720, genre_en_jeu: 'economies', etat: 'negociee', prix_obtenu: 95, saisi_le: '2026-12-02T10:00:00Z', saisi_par: 'alice@exemple.fr' }),
+  base({ decision_id: 'd1', designation: 'Ciment', fournisseur_id: 'f1', en_jeu_an: 1200, en_jeu_an_moyen: 720, genre_en_jeu: 'economies', etat: 'negociee', prix_obtenu: 95, saisi_le: '2026-12-02T10:00:00Z', saisi_par: 'gestion@exemple.fr' }),
   base({ decision_id: 'd2', designation: 'Sable', fournisseur_id: 'f2', fournisseur: 'Sablière', en_jeu_an: 400, en_jeu_an_moyen: 300 }),
   base({ decision_id: 'd3', designation: 'Gravier', fournisseur_id: 'f2', fournisseur: 'Sablière', en_jeu_an: null, en_jeu_an_moyen: null, reference_decision_id: null }),
   base({ decision_id: 'd4', designation: 'Enduit', fournisseur_id: 'f3', fournisseur: 'Zinguerie', etat: 'refusee', en_jeu_an: 150, en_jeu_an_moyen: 100, saisi_le: '2026-12-02T10:00:00Z' }),
@@ -260,7 +260,7 @@ test('B1-11b lignes fermées : « 3 lignes fermées » sous le titre ; texte du 
 });
 
 test('B1-12 export : les lignes affichées, textes entiers, les deux montants en nombres, la lettre ET le nom', () => {
-  const ls = [base({ etat: 'negociee', prix_obtenu: 95, note: 'x'.repeat(230), saisi_par: 'alice@exemple.fr', saisi_le: '2026-12-02T10:00:00Z', genre_en_jeu: 'economies' })];
+  const ls = [base({ etat: 'negociee', prix_obtenu: 95, note: 'x'.repeat(230), saisi_par: 'gestion@exemple.fr', saisi_le: '2026-12-02T10:00:00Z', genre_en_jeu: 'economies' })];
   const f = fichierNegociations(ls, new Map([['f1', { lettre: 'A' }]]), '2026-12-07');
   assert.equal(f.nom, 'negociations');
   assert.equal(f.entetes.length, f.lignes[0].length);
@@ -274,7 +274,7 @@ test('B1-12 export : les lignes affichées, textes entiers, les deux montants en
 });
 
 test('B1-13 pastille de l\'état sur la carte : les mots du bandeau d\'une facture (En discussion bleue, Accord obtenu verte, Refusée orange, Terminée grise) avec « · par toi le 02/12 » ; rien pour « À négocier » ni « terminée sans résultat »', () => {
-  const moi = 'alice@exemple.fr';
+  const moi = 'gestion@exemple.fr';
   const acc = pastilleResultat(discussion({ etat: 'negociee', prix_obtenu: 95, saisi_par: moi, saisi_le: '2026-12-02T10:00:00Z' }, { etat: 'accord', prix_obtenu: 95, somme_remboursee: 50 }), moi);
   assert.equal(sp(sp(acc.libelle)), 'Accord obtenu · prix convenu 95,00 € · remboursé 50,00 € · par toi le 02/12'); assert.equal(acc.classe, 'ta-hausse-acceptee');
   const sansDiscussion = pastilleResultat(base({ etat: 'negociee', prix_obtenu: 95, saisi_par: moi, saisi_le: '2026-12-02T10:00:00Z' }), moi);
@@ -333,7 +333,7 @@ test('B1-14 fenêtre du résultat : les mêmes contrôles que la base avant l\'e
 test('B1-15 sauvegarde : le fichier des résultats (tout l\'historique) garde ses en-têtes même vide ; « Prix convenu », libellés du résultat, « Somme remboursée » à la fin', () => {
   const vide = fichierResultatsDecisions([]);
   assert.equal(vide.nom, 'resultats-negociations'); assert.ok(vide.entetes.includes('Prix convenu')); assert.ok(!vide.entetes.includes('Prix obtenu')); assert.equal(vide.entetes.at(-1), 'Somme remboursée'); assert.equal(vide.lignes.length, 0);
-  const f = fichierResultatsDecisions([{ id: 'r1', decision_id: 'd1', fournisseur: 'Marchand', designation: 'Ciment', resultat: 'obtenu', prix_obtenu: 95, somme_remboursee: 50, saisi_le: '2026-12-02T10:00:00Z', saisi_par: 'alice@exemple.fr', par_ou: 'ecran' },
+  const f = fichierResultatsDecisions([{ id: 'r1', decision_id: 'd1', fournisseur: 'Marchand', designation: 'Ciment', resultat: 'obtenu', prix_obtenu: 95, somme_remboursee: 50, saisi_le: '2026-12-02T10:00:00Z', saisi_par: 'gestion@exemple.fr', par_ou: 'ecran' },
     { id: 'r2', decision_id: 'd2', fournisseur: 'Marchand', designation: 'Sable', resultat: 'refuse', saisi_le: '2026-12-02T10:00:00Z', par_ou: 'ecran' }]);
   assert.equal(f.lignes.length, 2); assert.equal(f.lignes[0].length, f.entetes.length);
   assert.equal(f.lignes[0][4], 'Accord obtenu'); assert.equal(f.lignes[1][4], 'Le fournisseur refuse');
@@ -341,11 +341,54 @@ test('B1-15 sauvegarde : le fichier des résultats (tout l\'historique) garde se
 });
 
 test('C2 sauvegarde des décisions : les colonnes nouvelles sont à la fin (facture d\'origine, prix de référence gardé, écart, contact) ; sans v_discussions elles restent vides, le fichier sort quand même', () => {
-  const dec = { id: 'd1', decision: 'a_negocier', fournisseur: 'Marchand', designation: 'Ciment', prix_decision: 100, decide_le: '2026-12-01T09:00:00Z', decide_par: 'alice@exemple.fr' };
+  const dec = { id: 'd1', decision: 'a_negocier', fournisseur: 'Marchand', designation: 'Ciment', prix_decision: 100, decide_le: '2026-12-01T09:00:00Z', decide_par: 'gestion@exemple.fr' };
   const sans = fichierDecisionsHausses([dec]);
-  assert.deepEqual(sans.entetes.slice(-8), ['Facture d’origine', 'Date de la facture', 'Prix de référence gardé', 'Prix facturé', 'Quantité', 'Écart demandé', 'Contacté le', 'Contacté par']);
+  assert.deepEqual(sans.entetes.slice(-8), ['Facture d’origine', 'Date de la facture', 'Prix de référence gardé', 'Prix facturé sur la facture d’origine', 'Quantité', 'Écart demandé', 'Contacté le', 'Contacté par']);
   assert.equal(sans.lignes[0].length, sans.entetes.length); assert.deepEqual(sans.lignes[0].slice(-8), ['', '', null, null, null, null, '', '']);
-  const avec = fichierDecisionsHausses([{ ...dec, discussion: enDiscussion({ decision_id: 'd1', facture_origine_numero: 'FA-1042', facture_origine_date: '2026-12-01', prix_reference_garde: 95, prix_facture_origine: 100, quantite_origine: 10, ecart_demande: 50, contacte_le: '2026-12-05T08:00:00Z', contacte_par: 'alice@exemple.fr' }) }]);
+  const avec = fichierDecisionsHausses([{ ...dec, discussion: enDiscussion({ decision_id: 'd1', facture_origine_id: 'f1', facture_origine_numero: 'FA-1042', facture_origine_date: '2026-12-01', prix_reference_garde: 95, prix_facture_origine: 100, quantite_origine: 10, ecart_demande: 50, contacte_le: '2026-12-05T08:00:00Z', contacte_par: 'gestion@exemple.fr' }) }]);
   assert.equal(avec.lignes[0].at(-8), 'FA-1042'); assert.equal(avec.lignes[0].at(-6), 95); assert.equal(avec.lignes[0].at(-3), 50);
   assert.ok(!JSON.stringify(avec.lignes).includes('@'), 'aucune adresse e-mail dans le fichier');
+});
+
+// ------------------------------------------------------------------ Corrections de relecture de la PR 3a
+test('R1 ordre des colonnes validé : Article, Fourn., Prix de réf., Prix facturé, Prix convenu, Somme remboursée, En jeu ×2, Depuis, État, Action', () => {
+  assert.deepEqual(COLONNES.map((c) => c.id), ['article', 'fournisseur', 'prix_reference', 'prix_avant', 'prix_obtenu', 'somme_remboursee', 'en_jeu', 'en_jeu_moyen', 'depuis', 'etat', 'action']);
+});
+test('R3 sans 052 la raison de la table ne propose pas un bouton qui n\'existe pas ici', () => {
+  assert.doesNotMatch(RAISONS_TABLE.pasInstalle, /accepter le nouveau prix/);
+  assert.match(bulleCaseNouvelle({ manque_discussion: 'absente' }, 'x'), /pas encore installée/);
+  assert.equal(bulleCaseNouvelle({ manque_discussion: 'panne' }, 'x'), RAISONS_TABLE.panne);
+  assert.equal(bulleCaseNouvelle({ manque_discussion: null }, 'x'), 'x');
+});
+test('R9 une ligne « Terminée » née d\'un refus remplacé n\'écrit pas « refusée : le prix reste… » dans « Prix convenu » (l\'état est celui de la discussion)', () => {
+  const l = discussion({ etat: 'refusee', resultat: 'refuse', prix_obtenu: null }, { etat: 'terminee' });
+  assert.equal(l.etat_discussion, 'terminee');
+  const o = textesPrixObtenu(l);
+  assert.equal(o.montant, null);
+  assert.doesNotMatch(o.raison, /refusée : le prix reste/);
+  assert.equal(o.raison, 'refus remplacé par une décision plus récente');
+  // et une vraie refusée garde sa phrase
+  assert.match(textesPrixObtenu(discussion({ etat: 'refusee', resultat: 'refuse' }, { etat: 'refusee' })).raison, /^refusée : le prix reste/);
+});
+test('R10 « En discussion » en retard montre « contacté le … » ET le retard', () => {
+  const l = discussion({ en_retard: true }, { etat: 'en_discussion', contacte_le: '2026-12-01T10:00:00Z' });
+  const s = sousPastille(l);
+  assert.equal(s.retard, true);
+  assert.match(s.texte, /contacté le 01\/12/);
+  assert.match(s.texte, /plus de 14 jours sans résultat/);
+});
+test('R11 la ligne du dernier prix met l\'unité avant la date', () => {
+  assert.equal(lignePrixAvantCommune({ prix_avant: 40, date_avant: '2026-11-29', unite_prix: 'tonne', prix_moyen_avant: 38 }, 'prix moyen sur 12 mois').replace(/[\u00a0\u202f]/g, ' '), 'Dernier prix : 40,00 € / tonne le 29/11 · prix moyen sur 12 mois : 38,00 € / tonne');
+});
+test('R6 un mot = un sens dans l\'export : « Dernier prix facturé » (comme « Prix facturé » à l\'écran), « Prix moyen sur 12 mois », « Prix facturé sur la facture d\'origine »', () => {
+  const f = fichierNegociations(jeu(), new Map(), '2026-12-07');
+  for (const e of ['Dernier prix facturé', 'Date du dernier prix facturé', 'Prix moyen sur 12 mois', 'Prix facturé sur la facture d’origine']) assert.ok(f.entetes.includes(e), e);
+  assert.ok(!f.entetes.some((e) => /prix avant|moyen avant/i.test(e)));
+  assert.ok(!fichierResultatsDecisions([]).entetes.some((e) => /prix avant|moyen avant/i.test(e)));
+  assert.ok(fichierResultatsDecisions([]).entetes.includes('Dernier prix facturé'));
+});
+test('R14 la sauvegarde des décisions écrit le numéro de facture comme l\'export de la table (numeroFacture)', () => {
+  const dec = { id: 'd1', decision: 'a_negocier', fournisseur: 'M', designation: 'C', prix_decision: 100, decide_le: '2026-12-01T09:00:00Z', discussion: enDiscussion({ decision_id: 'd1', facture_origine_id: 'f1', facture_origine_numero: 'FA-1042' }) };
+  assert.equal(fichierDecisionsHausses([dec]).lignes[0].at(-8), 'FA-1042');
+  assert.equal(fichierDecisionsHausses([{ ...dec, discussion: enDiscussion({ decision_id: 'd1', facture_origine_id: 'f1', facture_origine_numero: '' }) }]).lignes[0].at(-8), 'sans numéro');
 });
