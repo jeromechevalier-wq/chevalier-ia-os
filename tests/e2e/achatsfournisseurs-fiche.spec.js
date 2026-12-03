@@ -234,6 +234,10 @@ test('A53-4 cas d’erreur : la fiche illisible le dit avec « Réessayer » (ja
   await expect(fiche(page).locator('[data-ligne="email"] dd [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
   await fiche(page).locator('[data-ligne="agences"] dd button[data-role="info"]').hover();
   await capturer(page, info, 'B7-fiche-agences-tiret-info');
+  // A.5 : la bulle de l'E-mail ouverte dit pourquoi la case est vide.
+  await fiche(page).locator('[data-ligne="email"] dd button[data-role="info"]').hover();
+  await expect(fiche(page).locator('[data-ligne="email"] dd [role="tooltip"]')).toHaveText('Aucun e-mail saisi : ajoute-le à la main dans la fiche du fournisseur.');
+  await capturer(page, info, 'A5-fiche-email-bulle-ouverte');
   await expect(fiche(page).locator('[data-action="verifier-iban"]').last()).toBeVisible(); // IBAN à vérifier : le bouton « J'ai vérifié / J'ai appelé » du bas de la fiche (celui de la liste dépliée est caché, comme dans le volet Factures)
 });
 

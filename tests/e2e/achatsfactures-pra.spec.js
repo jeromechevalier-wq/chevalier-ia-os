@@ -248,6 +248,7 @@ test('A.8 même écran quel que soit le canal d\'arrivée : trois provenances (s
     await expect(bloc(page, 'controles')).toBeVisible();
     vus.push({ blocs: await blocsDe(page), champs: await bloc(page, 'champs').innerText(), controles: await bloc(page, 'controles').innerText(), tout: await TEXTE_ECRAN(page) }); // `tout` sert au contrôle d'absence ; le lecteur de PDF (chargement) n'entre pas dans la comparaison
     expect(vus[i].tout).not.toMatch(/courriel:courrier|depot:manuel|mcp:assistant|e-mail|courriel/i);
+    await expect(page.locator('canvas.pdf-page').first()).toBeVisible({ timeout: 15000 }); // PDF affiché avant la capture
     await capturer(page, info, `A8-canal-${i + 1}-${p.source_nom.replace(/[^a-z]/g, '-')}`);
   }
   const comparable = ({ tout, ...reste }) => reste;

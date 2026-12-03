@@ -74,9 +74,6 @@
 /* Titres de colonnes : même marge que les cases (sans bouton de tri, « .tableau th » n'en a aucune : les titres se touchaient). */
 .tableau-lignes th { padding: var(--esp-3) var(--esp-5); white-space: nowrap; }
 .tableau-lignes td.montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ligne-info { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; }
-.ligne-info .valeur-info { overflow-wrap: anywhere; }
-.liste-pieces { margin: 0; padding-left: var(--esp-6); }
 .liste-controles { list-style: none; margin: 0 0 var(--esp-3); padding: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
 .controle { display: flex; gap: var(--esp-3); align-items: flex-start; }
 .controle-icone { flex: none; display: inline-flex; margin-top: 1px; }

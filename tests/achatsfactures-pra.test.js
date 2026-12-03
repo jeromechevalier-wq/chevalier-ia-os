@@ -211,6 +211,12 @@ describe('A.8 même écran quel que soit le canal d’arrivée', () => {
 });
 
 describe('A.9 plus de message d’e-mail dans Examiner', () => {
+  test('A.9 le mot « courriel » n’apparaît plus dans le texte d’examiner.js ni de pdf-lecteur.js (hors import du module courriel.js, gardé pour preparerMessage)', () => {
+    for (const f of ['js/modules/achatsfactures/examiner.js', 'js/modules/achatsfactures/pdf-lecteur.js']) {
+      const t = sansCommentaires(lire(f)).split('\n').filter((l) => !/^\s*import .* from '\.\/courriel\.js'/.test(l)).join('\n');
+      assert.doesNotMatch(t, /courriel/i, f);
+    }
+  });
   test('A.9 ni bloc « Message de l’expéditeur », ni bouton ni fenêtre « Voir le courriel complet », ni texte « pas arrivée par courriel » ; lireCourriel n’existe plus', () => {
     const t = sansCommentaires(lire('js/modules/achatsfactures/examiner.js') + lire('js/modules/achatsfactures/fenetres.js') + lire('js/modules/achatsfactures/donnees-examiner.js'));
     assert.doesNotMatch(t, /Message de l|Voir le courriel|pas arrivée par courriel|voir-courriel|lireCourriel|courriels_recus|message-extrait|courriel-complet/);

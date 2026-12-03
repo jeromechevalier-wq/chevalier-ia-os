@@ -46,7 +46,7 @@ export function creerZonePdf({ chemin, lienPdf }) {
     const mon = ++numero;
     window.clearTimeout(minuteur);
     fermerSession();
-    if (!chemin) { remplir(racine, message('Aucun PDF dans ce courriel.', 'Aucun fichier n’est rattaché à cette facture.', null)); return; }
+    if (!chemin) { remplir(racine, message('Aucun PDF pour cette facture.', 'Aucun fichier n’est rattaché à cette facture.', null)); return; }
     remplir(racine, chargementPdf());
     let url;
     try { url = await lienPdf(chemin); } catch {
