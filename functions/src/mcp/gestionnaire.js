@@ -74,6 +74,8 @@ function messageEcriture(e) {
  * `stockage` : le stockage des fichiers déposés (stockage.js, ou fonction qui le rend) ; sans lui, les outils de dépôt répondent « stockage introuvable ».
  * `pilotage` : l'assistant du Tableau de bord (pilotage/assistant.js, ou fonction qui le rend, car il est défini après le serveur dans index.js) pour les outils lister_tableau_de_bord et lire_tableau_de_bord ; sans lui (espaces clients), ils répondent « pas branché ». Lecture seule, super admin seulement.
  * `sortieEmail` : la sortie vers n8n (coeur/n8n-sortie.js, ou fonction qui la rend) pour préparer un BROUILLON d'e-mail ; sans elle, l'outil répond « pas branché ». Rien n'envoie jamais l'e-mail.
+ * `outilsCourrier` / `courrier` (PR 3 du Courrier, 03/12/2026) : catalogue À PART des 3 outils Courrier en lecture seule (mcp/outils/courrier.js), proposé seulement si `courrier` est listé et actif ;
+ *   `courrier` : le service de lecture (base/assistant-courrier.js) ou fonction qui le rend.
  * `outilsAchats` (26/11/2026) : catalogue À PART des outils Achats (mcp/outils/achats.js), proposé seulement dans une maison dont reglages_maison/ecran liste `achatsfactures`
  *   (mcp/outils-maison.js) ; `achats` : le service qui parle à la base de la maison (base/assistant-achats.js, ou fonction qui le rend : il est défini après le serveur dans index.js),
  *   lu par `contexte.achats()` ; sans lui, les outils Achats répondent « pas branché ».
@@ -94,7 +96,7 @@ export function erreurLisible(e) {
   return e.name === 'Error' && e.code === undefined && e.errno === undefined && e.syscall === undefined;
 }
 
-export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = null, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, baseLien = null, lienDepot = false, outils = OUTILS, outilsAchats = [], outilsDevisBase = [], journal = journaliser, maintenant = () => Date.now() }) {
+export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = null, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, baseLien = null, lienDepot = false, outils = OUTILS, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], journal = journaliser, maintenant = () => Date.now() }) {
   const noterDemarrage = creerSuiviDemarrage();
   return async function gestionnaire(req, res) {
     const debut = maintenant();
@@ -129,11 +131,11 @@ export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = n
     // Outils de CETTE maison (modules de reglages_maison/ecran, cache de 60 s) : lus après l'authentification, jamais pour un appel refusé.
     const reglage = await lireReglageDevisEcran(donnees);
     if (reglage.etat === 'indisponible') { infos.code = 'modules_illisibles'; return refuser(res, 503, 'indisponible'); }
-    const outilsMaison = outilsDeLaMaison({ outils, outilsAchats, outilsDevisBase, reglage });
+    const outilsMaison = outilsDeLaMaison({ outils, outilsAchats, outilsDevisBase, outilsCourrier, reglage });
     Object.assign(infos, { jeton: jeton.jeton, acteur: jeton.acteur, profil: jeton.profil }, descriptionAppel(req.body, outilsMaison));
     infos.dureeAuthMs = maintenant() - debut;
 
-    return servirMcp({ req, res, infos, jeton, outils: outilsMaison, donnees, limiteur, maintenant, stockage, sortieEmail, pilotage, achats, devisBase, baseLien, lienDepot });
+    return servirMcp({ req, res, infos, jeton, outils: outilsMaison, donnees, limiteur, maintenant, stockage, sortieEmail, pilotage, achats, devisBase, courrier, baseLien, lienDepot });
   };
 }
 
@@ -149,7 +151,7 @@ export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = n
  */
 export const estSuperAdmin = async ({ jeton }, comptes) => estSuperAdminEmail(jeton?.email, comptes);
 
-export async function servirMcp({ req, res, infos, jeton, outils, donnees, limiteur, maintenant, nomServeur = NOM_SERVEUR_CRM, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, baseLien = null, lienDepot = false }) {
+export async function servirMcp({ req, res, infos, jeton, outils, donnees, limiteur, maintenant, nomServeur = NOM_SERVEUR_CRM, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, baseLien = null, lienDepot = false }) {
   baseLien ??= baseLienMaison(); // sans adresse donnée (serveur de Jérôme) : le site de la maison, calculé à partir du projet
   const limites = limitesDuJeton(jeton);
   // Mesure : lectures de base faites par CETTE requête (hors authentification et plafonds). Aucune erreur de mesure ne casse l'appel.
@@ -222,6 +224,8 @@ export async function servirMcp({ req, res, infos, jeton, outils, donnees, limit
         achats: () => (typeof achats === 'function' ? achats() : achats) ?? null,
         // Catalogue de vente d'une maison (Devis 0.2.0) : le service de la base, ou null là où il n'est pas branché (espaces clients).
         devisBase: () => (typeof devisBase === 'function' ? devisBase() : devisBase) ?? null,
+        // Courrier d'une maison (PR 3, lecture seule) : le service de l'assistant, ou null là où il n'est pas branché (espaces clients).
+        courrier: () => (typeof courrier === 'function' ? courrier() : courrier) ?? null,
         baseLien, // adresse de l'application (liens rendus à l'assistant : jamais de secret, jamais de lien signé)
         espaceN8n: donnees.base ? donnees.base.split('/')[1] : ESPACE_JEROME,
         noterOperation: (operationId) => { if (operationId) infos.operationId = operationId; },

@@ -5,16 +5,18 @@
 //    ceux du socle si un module listé déclare `socle: true` (comme outilsMcpActifs), `diagnostiquer_fichiers` seulement avec Affaires ou Projets,
 //    les outils Achats (`outilsAchats`) seulement si `achatsfactures` est listé, et les outils du catalogue de vente (`outilsDevisBase`, Devis 0.2.0, PR 4 du 28/11/2026)
 //    seulement si `devisbase` est listé ET actif (refusé avec Devis 0.1.0 : règle `incompatibles` du registre = aucun de ses outils).
+//    les outils Courrier (`outilsCourrier`, PR 3 du Courrier, lecture seule) seulement si `courrier` est listé ET actif,
 //    Identifiant inconnu ignoré, « console » ignorée, valeur qui n'est pas une liste = aucun module.
 //  - Source des données du Devis (30/11/2026, PR 2 « Devis, un seul module ») : module `devis` actif avec la source réglée sur SQL (devisSurSql, même règle que l'écran
 //    et que la porte devisBase) : les 8 outils du catalogue Firestore (OUTILS_CATALOGUE_FIREBASE) sont retirés et les outils `*_vente` (`outilsDevisBase`) ajoutés, une seule fois.
 //    Source absente ou autre valeur : rien ne change.
-// L'ordre est celui de `outils`, puis celui de `outilsAchats`, puis celui de `outilsDevisBase`.
+// L'ordre est celui de `outils`, puis celui de `outilsAchats`, puis celui de `outilsDevisBase`, puis celui de `outilsCourrier`.
 import { devisSurSql, lireModulesMaison } from '../../partage/maison-modules.js';
 import { MODULES_DECLARES, SOCLE, verifierActivation } from '../../partage/registre.js';
 
 export const MODULE_ACHATS_ASSISTANT = 'achatsfactures';
 export const MODULE_DEVISBASE_ASSISTANT = 'devisbase';
+export const MODULE_COURRIER_ASSISTANT = 'courrier';
 const MODULES_DIAGNOSTIC = Object.freeze(['affaires', 'projets']);
 
 // Les 8 outils du module devis qui lisent ou écrivent le catalogue d'articles de Firestore (coeur/lecture.js, coeur/metier.js, coeur/usage-articles.js).
@@ -33,11 +35,11 @@ export function modulesActifsMaison(brut) {
 }
 
 /**
- * `outils` : le catalogue du serveur (OUTILS) ; `outilsAchats` : le catalogue à part des outils Achats ; `outilsDevisBase` : celui du catalogue de vente (OUTILS_DEVISBASE) ;
+ * `outils` : le catalogue du serveur (OUTILS) ; `outilsAchats` : le catalogue à part des outils Achats ; `outilsDevisBase` : celui du catalogue de vente (OUTILS_DEVISBASE) ; `outilsCourrier` : celui du Courrier (OUTILS_COURRIER, lecture seule) ;
  * `reglage` : `{ etat, brut, source }` de lireReglageDevisEcran (coeur/config.js) ; `source` : la source des données du Devis (valeur brute, jugée par devisSurSql).
  * Rend la liste des outils à proposer (avant le filtre par profil, fait par servirMcp).
  */
-export function outilsDeLaMaison({ outils, outilsAchats = [], outilsDevisBase = [], reglage }) {
+export function outilsDeLaMaison({ outils, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], reglage }) {
   if (!reglage || reglage.etat !== 'present') return outils;
   const actifs = modulesActifsMaison(reglage.brut);
   const sql = devisSurSql({ modules: reglage.brut, source: reglage.source });
@@ -47,5 +49,5 @@ export function outilsDeLaMaison({ outils, outilsAchats = [], outilsDevisBase = 
   if (actifs.some((id) => MODULES_DIAGNOSTIC.includes(id))) noms.add('diagnostiquer_fichiers');
   const gardes = outils.filter((o) => noms.has(o.nom) && !(sql && OUTILS_CATALOGUE_FIREBASE.includes(o.nom)));
   const vente = actifs.includes(MODULE_DEVISBASE_ASSISTANT) || sql;
-  return [...gardes, ...(actifs.includes(MODULE_ACHATS_ASSISTANT) ? outilsAchats : []), ...(vente ? outilsDevisBase : [])];
+  return [...gardes, ...(actifs.includes(MODULE_ACHATS_ASSISTANT) ? outilsAchats : []), ...(vente ? outilsDevisBase : []), ...(actifs.includes(MODULE_COURRIER_ASSISTANT) ? outilsCourrier : [])];
 }

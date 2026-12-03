@@ -106,6 +106,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_discussions', 'v_discussions_resultats',
   // 053 (note de suivi, 03/12/2026) : la note seule d'une ligne « à négocier » ou « en discussion » (décision, facture d'origine, note, date, personne), lue par achatscommun/a-negocier-donnees.js.
   'v_discussions_suivi',
+  // 055-056 (module Courrier, PR 2 et 3 du 03/12/2026) : les vues des écrans du Courrier (pièces avec leur proposition et leur tri, compteurs, règles et leur bilan, bandeau
+  // « boîte non lue », étiquettes, e-mails sans pièce). Jamais une table courrier_* en direct (le tri et les règles passent par /action).
+  'v_courrier', 'v_courrier_compteurs', 'v_courrier_regles_etat', 'v_courrier_bandeau', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -132,7 +135,9 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   'v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois',
   // 051 (partie 2) : les lignes d'une facture au-dessus du prix de référence (lire_facture_achat). Plus v_contestations : « À négocier » la remplace (PR 3b).
   // Pas le compteur, ni l'historique complet, ni v_prix_reference seule.
-  'v_lignes_prix_reference']);
+  'v_lignes_prix_reference',
+  // 056 (Courrier, PR 3) : les pièces et leur proposition (lister_courrier, lire_courrier) et les règles avec leur bilan (lire_regles_courrier). Jamais une table courrier_*.
+  'v_courrier', 'v_courrier_regles_etat']);
 /** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
 export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */
@@ -477,12 +482,23 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now }) {
  *  - estCompteAutorise(email) : async → vrai si l'e-mail (minuscules) est dans comptes_autorises de reglages_maison/maison (fiche illisible = faux) ;
  *  - ouvrirConnexion(config) : async → { interroger(sql, valeurs) → { rows, rowCount }, liberer(casse) } ;
  *  - stockage : { ecrire, lire } ; maintenant : horloge (ms) ; journal(evenement) ;
- *  - serviceAchats : { executer(appelant, demande), actions } (base/achats-base.js), facultatif : sans lui, la route /action répond 404.
+ *  - serviceAchats : { executer(appelant, demande), actions } (base/achats-base.js), facultatif : sans lui, la route /action répond 404 pour ses actions ;
+ *  - serviceCourrier : { executer(appelant, demande), actions } (base/courrier-actions.js, PR 3 du Courrier), facultatif, même règle. La route /action sert PLUSIEURS services, chacun
+ *    avec sa liste fermée : une action `courrier_*` n'est jamais servie par le service des Achats ni l'inverse, et la voie n8n n'ouvre jamais le Courrier (refus avant la base).
  */
-export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
+export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
   const { dansTransaction } = creerAccesBase({ ouvrirConnexion, maintenant });
-  /** Actions permises par la route /action : la liste fermée du service des Achats (aucune sans service). */
-  const actionsPermises = Array.isArray(serviceAchats?.actions) ? [...serviceAchats.actions] : [];
+  /** Actions permises par la route /action : la liste fermée de chaque service (aucune sans service). Un nom ne peut appartenir qu'à UN service (le premier déclaré le garde). */
+  const serviceParAction = new Map();
+  for (const [service, prefixe] of [[serviceAchats, null], [serviceCourrier, 'courrier_']]) {
+    if (!Array.isArray(service?.actions)) continue;
+    for (const nom of service.actions) {
+      if (prefixe && !nom.startsWith(prefixe)) continue;          // le service du Courrier ne sert que des actions courrier_*
+      if (!prefixe && nom.startsWith('courrier_')) continue;      // le service des Achats n'en sert jamais
+      if (!serviceParAction.has(nom)) serviceParAction.set(nom, service);
+    }
+  }
+  const actionsPermises = [...serviceParAction.keys()];
   let dernierAvisNonBranchee = -Infinity; // « pas branchée » journalisé une fois par période de cache au plus
 
   /** Qui appelle ? { voie: 'n8n' | 'navigateur', utilisateur }. Lève ErreurPorte 401/403. */
@@ -529,6 +545,8 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
       // Navigateur ET n8n : les mêmes actions (une porte par action) ; seulement POST, seulement un nom de la liste fermée du service.
       if (methode !== 'POST') throw new ErreurPorte(405, 'methode_refusee', 'Méthode refusée.');
       if (!actionsPermises.includes(route.nom)) throw new ErreurPorte(404, 'action_inconnue', 'Action inconnue.');
+      // Le Courrier est réservé à l'écran : n8n n'y trie ni n'y règle rien (refus AVANT d'ouvrir la base).
+      if (!nav && route.nom.startsWith('courrier_')) throw new ErreurPorte(403, 'voie_refusee', 'Accès à la base refusé.');
     } else {
       throw new ErreurPorte(404, 'introuvable', 'Introuvable.');
     }
@@ -538,7 +556,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
   async function lancerAction(req, res, appelant, route) {
     const corps = req.body === undefined || req.body === null || req.body === '' ? {} : req.body;
     if (typeof corps !== 'object' || Array.isArray(corps) || Buffer.isBuffer(corps)) throw new ErreurPorte(400, 'demande_invalide', 'Demande invalide.');
-    const r = await serviceAchats.executer({ voie: appelant.voie, email: appelant.utilisateur }, { ...corps, action: route.nom }); // le nom de la route gagne toujours
+    const r = await serviceParAction.get(route.nom).executer({ voie: appelant.voie, email: appelant.utilisateur }, { ...corps, action: route.nom }); // le nom de la route gagne toujours
     // A18 : une action qui crée rend son identifiant (ex. { ok: true, article_reference_id }) ; toujours `ok: true` en tête.
     return envoyerJson(res, 200, r && typeof r === 'object' && !Array.isArray(r) ? { ...r, ok: true } : { ok: true });
   }

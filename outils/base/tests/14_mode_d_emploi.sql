@@ -240,6 +240,17 @@ begin
   insert into public.courrier_pieces (courriel_id, rang, nom_fichier, type_mime, taille_octets, fichier_path) values (v_c, 1, 'facture-marqa.pdf', 'application/pdf', 10, 'courrier/1/' || md5('marqa') || '/1');
   insert into public.courrier_tournees (boite_id, etat) values (v_b, 'reussie');
 end $$;
+-- Le tri et les règles du Courrier (056) : une règle, son journal, la proposition de la pièce, puis son tri (jugé contre cette proposition).
+do $$
+declare v_r uuid; v_c uuid; v_p uuid; v_pr uuid;
+begin
+  insert into public.courrier_regles (numero, debut_objet, debut_objet_compare, etiquette) values (1, 'Objet', 'objet', 'facture') returning id into v_r;
+  insert into public.courrier_regles_journal (regle_id, geste) values (v_r, 'ajoutee');
+  select id into v_c from public.courrier_courriels order by cree_le limit 1;
+  select id into v_p from public.courrier_pieces order by cree_le limit 1;
+  insert into public.courrier_propositions (courriel_id, piece_id, proposition, regle_id) values (v_c, v_p, 'facture', v_r) returning id into v_pr;
+  insert into public.courrier_tris (courriel_id, piece_id, etiquette, proposition_id, etiquette_proposee, regle_id, juste) values (v_c, v_p, 'facture', v_pr, 'facture', v_r, true);
+end $$;
 set role porte;
 grant select on a_valider to public;
 
