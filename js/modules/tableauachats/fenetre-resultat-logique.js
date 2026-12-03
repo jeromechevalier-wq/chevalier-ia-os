@@ -11,7 +11,7 @@ export const TEXTE_RESULTAT_MANQUANT = 'Choisis le résultat de la négociation.
 // Partie 2 (02/12/2026) : la phrase entière est revenue (Factures signale une facture plus chère que le prix négocié : bandeau rouge). Montré seulement avec « J'ai obtenu un prix ».
 export const TEXTE_PRINCIPE = 'Le prix obtenu devient le prix négocié. Si une facture arrive plus chère, Factures te le signale.';
 /** Sous « Date de fin (facultatif) » : depuis la règle unique du 02/12/2026, la date de fin est une information affichée, elle ne déclenche plus rien. */
-export const TEXTE_DATE_FIN_INFORMATION = 'Une simple information : elle ne change rien aux alertes.';
+export const TEXTE_DATE_FIN_INFORMATION = 'Pour mémoire seulement : après cette date, le prix de référence ne change pas tout seul et les alertes continuent.';
 
 const nombreSaisi = (v) => { const s = String(v ?? '').trim().replace(/[\s  ]/g, '').replace(',', '.'); if (s === '') return null; const n = Number(s); return Number.isFinite(n) ? n : null; };
 

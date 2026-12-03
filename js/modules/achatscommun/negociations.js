@@ -28,6 +28,31 @@ export const LIBELLES_RESULTAT = Object.freeze({ obtenu: 'J’ai obtenu un prix'
 /** Une négociation « À négocier » depuis plus de ce nombre de jours est en retard (même seuil que la base). */
 export const JOURS_RETARD = 14;
 
+// « À négocier », une seule notion (PR 3a, 03/12/2026, spec v2 validée par le propriétaire) : les CINQ états d'une ligne (colonne `etat` de v_discussions, migration 052), dans l'ordre
+// de l'écran. Les mots ci-dessus (ETATS_NEGOCIATION, LIBELLES_ETAT…) restent pour l'assistant d'aujourd'hui ; l'écran et l'export lisent ceux-ci.
+export const ETATS_DISCUSSION = Object.freeze(['a_negocier', 'en_discussion', 'accord', 'refusee', 'terminee']);
+/** Les états « en cours » (affichés au départ) : « Accord obtenu » en fait partie, comme l'ancienne « Négociée ». */
+export const ETATS_DISCUSSION_EN_COURS = Object.freeze(['a_negocier', 'en_discussion', 'accord']);
+/** Les états « à traiter » (le nombre jaune du menu) : le fournisseur n'a pas encore donné de réponse notée. */
+export const ETATS_DISCUSSION_A_TRAITER = Object.freeze(['a_negocier', 'en_discussion']);
+export const LIBELLES_ETAT_DISCUSSION = Object.freeze({ a_negocier: 'À négocier', en_discussion: 'En discussion', accord: 'Accord obtenu', refusee: 'Refusée', terminee: 'Terminée' });
+export const libelleEtatDiscussion = (etat) => LIBELLES_ETAT_DISCUSSION[etat] ?? (etat ? String(etat) : '');
+/** Le résultat noté (colonne `resultat` : obtenu | refuse) en mots. */
+export const LIBELLES_RESULTAT_DISCUSSION = Object.freeze({ obtenu: 'Accord obtenu', refuse: 'Le fournisseur refuse' });
+/** Les trois mots des prix, écrits une seule fois. */
+export const MOTS = Object.freeze({ prixConvenu: 'Prix convenu', sommeRemboursee: 'Somme remboursée', prixReference: 'Prix de référence' });
+/**
+ * L'état à cinq mots d'une ligne de v_negociations SANS v_discussions (base sans 052) : décision archivée → terminée ; refusée non archivée → refusée ; négociée → accord ;
+ * sinon à négocier. Sans 052 personne ne peut être « en discussion » : cette déduction est exacte, pas une approximation.
+ */
+export function etatDepuisNegociation(ligne) {
+  if (!ligne || typeof ligne !== 'object') return 'a_negocier';
+  if (ligne.decision_archivee_le || ligne.etat === 'terminee') return 'terminee';
+  if (ligne.etat === 'refusee') return 'refusee';
+  if (ligne.etat === 'negociee') return 'accord';
+  return 'a_negocier';
+}
+
 /** Les textes des données manquantes (une phrase courte, sans prénom). */
 export const TEXTES_MANQUANTS = Object.freeze({
   pasEncoreDeResultat: 'pas encore de résultat',
@@ -35,19 +60,24 @@ export const TEXTES_MANQUANTS = Object.freeze({
   enRetard: `plus de ${JOURS_RETARD} jours sans résultat`,
   economiesSansAchat: 'pas d’achat sur la période : pas assez de données pour le calculer',
   economiesSansPrixMoyen: 'pas assez de données pour le calculer (prix moyen inconnu)',
-  economiesMoyenZero: '0 € (le prix obtenu n’est pas plus bas que le prix moyen d’avant)',
+  economiesMoyenZero: '0 € (le prix convenu n’est pas plus bas que le prix moyen d’avant)',
   moisInconnus: 'pas assez de données pour le calculer (aucun groupe d’articles comparé pour l’instant)',
   // Le surcoût d'une ligne « à négocier » ou « refusée » qui n'en a pas (règle du 01/12/2026 : jamais un montant vide sans raison).
   nonRapproche: 'pas assez de données pour le calculer (article pas rapproché d’un article de référence : rien à comparer)',
   decisionRemplacee: 'décision remplacée : le surcoût n’est plus compté',
   // Une contestation porte sur UNE facture : elle n'a pas de montant « sur un an » (dessin v3b 2b).
   contestationPasSurUnAn: 'contestation : pas sur un an',
+  // Un accord dont le prix convenu n'est pas plus bas que le prix en hausse qui a ouvert la ligne : rien n'est compté (jamais d'économie négative).
+  pasDEconomie: 'pas d’économie : le prix convenu n’est pas plus bas',
 });
 
 /** Le libellé d'un état (texte de la base sinon, jamais une case vide). */
 export const libelleEtat = (etat) => LIBELLES_ETAT[etat] ?? (etat ? String(etat) : '');
 
 const nombre = (v) => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+const arrondi4 = (n) => Math.round(n * 10000) / 10000;
+/** Vrai pour un accord (v_negociations « negociee ») dont le prix convenu n'est pas plus bas que le prix d'avant (4 décimales) : la base ne rend alors aucune économie. */
+export const estPasDEconomie = (l) => Boolean(l) && l.etat === 'negociee' && nombre(l.prix_obtenu) !== null && nombre(l.prix_avant) !== null && arrondi4(nombre(l.prix_obtenu)) >= arrondi4(nombre(l.prix_avant));
 const jourMois = (iso) => (typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : null);
 
 /**
@@ -72,6 +102,7 @@ export function raisonEnJeu(ligne, moyen = false) {
     return nombre(ligne.prix_moyen_avant) === null ? RAISONS_SURCOUT.C4.texte : RAISONS_SURCOUT.C3.texte;
   }
   if (ligne.etat !== 'negociee') return null;
+  if (montant === null && estPasDEconomie(ligne)) return TEXTES_MANQUANTS.pasDEconomie;
   if (nombre(ligne.mois_couverts) === null) return TEXTES_MANQUANTS.moisInconnus;
   if (!(nombre(ligne.quantite_periode) > 0)) return TEXTES_MANQUANTS.economiesSansAchat;
   if (moyen && nombre(ligne.prix_moyen_avant) === null) return TEXTES_MANQUANTS.economiesSansPrixMoyen;

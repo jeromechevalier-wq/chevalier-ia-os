@@ -18,7 +18,7 @@ const DEFAUT = filtresParDefaut();
 
 describe('H-1 boutons et pastilles', () => {
   test('H-1 C8-14 deux boutons (« Changer de fournisseur » retiré à la demande de Jérôme le 30/11/2026), une couleur par décision ; l\'ancienne décision se lit toujours', () => {
-    assert.deepEqual(BOUTONS_DECISION.map((b) => b.libelle), ['✓ Accepter le nouveau prix', '⚑ Prévoir une négociation']);
+    assert.deepEqual(BOUTONS_DECISION.map((b) => b.libelle), ['✓ Accepter le nouveau prix', 'À négocier']);
     assert.equal(LIBELLES_DECISION.changer_fournisseur, '⇄ Changer de fournisseur');
     assert.deepEqual(CLASSES_PASTILLE, { acceptee: 'ta-hausse-acceptee', a_negocier: 'ta-hausse-negocier', changer_fournisseur: 'ta-hausse-changer' });
   });
@@ -45,7 +45,7 @@ describe('H-1 la carte et la base voient la même fenêtre (relecture Fable)', (
 describe('H-2 la pastille : qui et quand', () => {
   test('H-2 « par toi » pour la personne connectée (sans tenir compte des majuscules), « par <prénom> » pour un autre', () => {
     assert.equal(parQui(MOI, 'Alice.Martin@Exemple.test'), 'par toi');
-    assert.equal(parQui('bruno-durand@exemple.test', MOI), 'par Bruno');
+    assert.equal(parQui('achats@exemple.test', MOI), 'par Achats');
     assert.equal(parQui('', MOI), 'par quelqu’un');
     assert.equal(prenomDe('c.leroy2@exemple.test'), 'C');
   });
@@ -54,8 +54,8 @@ describe('H-2 la pastille : qui et quand', () => {
     assert.equal(e.genre, 'pastille');
     assert.equal(textePastille(e.pastille), '☎ À négocier · par toi le 30/11');
     assert.equal(e.pastille.classe, 'ta-hausse-negocier');
-    const autre = etatZone({ hausse: decidee({ decision: 'changer_fournisseur', decide_par: 'bruno@exemple.test' }), carte: carte(), filtres: DEFAUT, moi: MOI });
-    assert.equal(textePastille(autre.pastille), '⇄ Changer de fournisseur · par Bruno le 30/11');
+    const autre = etatZone({ hausse: decidee({ decision: 'changer_fournisseur', decide_par: 'achats@exemple.test' }), carte: carte(), filtres: DEFAUT, moi: MOI });
+    assert.equal(textePastille(autre.pastille), '⇄ Changer de fournisseur · par Achats le 30/11');
   });
   test('H-2 « changer » rouvre les boutons, la décision en cours marquée', () => {
     const e = etatZone({ hausse: decidee(), carte: carte(), filtres: DEFAUT, moi: MOI, ouvert: true });
@@ -84,6 +84,23 @@ describe('H-3 de nouveau à traiter : la phrase au-dessus des boutons', () => {
     assert.match(phraseRetour(decidee({ a_traiter: true })), /sorti de la période/); // plan C8 : la période de l'espace (12 ou 24 mois), plus « 12 derniers mois » en dur
     assert.equal(phraseRetour(decidee()), null);
     assert.equal(phraseRetour(base()), null);
+  });
+});
+
+describe('B2 de nouveau à traiter : le prix de référence est cité (accord obtenu, prix accepté) ; les autres cas gardent leur phrase', () => {
+  const sp = (t) => t.replace(/[\u00a0\u202f]/g, ' ');
+  test('B2 (1) accord en cours et conditions d\'aujourd\'hui : « Le dernier prix (… / m²) dépasse le prix de référence du 02/12 (95,00 €) »', () => {
+    const h = decidee({ a_traiter: true, prix_dernier: 98, date_dernier: '2026-12-04', article_reference_id: 'r1', reference_decision: 'r1', coefficient: 1, coefficient_decision: 1 });
+    const accord = { etat: 'a_negocier', etat_discussion: 'accord', prix_obtenu: 95, saisi_le: '2026-12-02T10:00:00Z' };
+    assert.equal(sp(phraseRetour(h, 'm²', accord)), 'Le dernier prix (98,00 € / m²) dépasse le prix de référence du 02/12 (95,00 €)');
+    assert.match(sp(phraseRetour(h, 'm²', { ...accord, etat_discussion: 'en_discussion' })), /^Le prix a remonté depuis la décision/, 'pas un accord : la phrase d\'avant');
+    assert.match(sp(phraseRetour(decidee({ a_traiter: true, prix_dernier: 98, date_dernier: '2026-12-01' }), 'm²', accord)), /^Le prix a remonté depuis la décision/, 'un achat d\'avant le résultat : la phrase d\'avant');
+  });
+  test('B2 (2) décision « Prix accepté » et dernier prix au-dessus : la même phrase avec le prix accepté et sa date ; « À négocier » garde « Le prix a remonté… »', () => {
+    const acceptee = decidee({ decision: 'acceptee', a_traiter: true, prix_dernier: 28, date_dernier: '2026-11-25' });
+    assert.equal(sp(phraseRetour(acceptee, 'm²')), 'Le dernier prix (28,00 € / m²) dépasse le prix de référence du 30/11 (26,00 €)');
+    assert.match(sp(phraseRetour(decidee({ a_traiter: true, prix_dernier: 28, date_dernier: '2026-11-25' }), 'm²')), /^Le prix a remonté depuis la décision du 30\/11/);
+    assert.match(phraseRetour(decidee({ decision: 'acceptee', a_traiter: true, coefficient: 3 })), /rapprochement de l’article a changé/, 'les autres cas gardent leur phrase');
   });
 });
 
@@ -162,7 +179,7 @@ describe('H-6 l\'export « Décisions sur les hausses »', () => {
 describe('C13 le bouton dit l\'action, la pastille dit l\'état (Jérôme, 01/12/2026)', () => {
   test('C13 bouton « ✓ Accepter le nouveau prix », pastille « ✓ Prix accepté · … », export « Prix accepté »', () => {
     assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'acceptee').libelle, '✓ Accepter le nouveau prix');
-    assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'a_negocier').libelle, '⚑ Prévoir une négociation');
+    assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'a_negocier').libelle, 'À négocier');
     const e = etatZone({ hausse: decidee({ decision: 'acceptee' }), carte: carte(), filtres: DEFAUT, moi: MOI });
     assert.equal(e.genre, 'pastille');
     assert.equal(textePastille(e.pastille), '✓ Prix accepté · par toi le 30/11');

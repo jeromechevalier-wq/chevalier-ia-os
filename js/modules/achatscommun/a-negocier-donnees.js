@@ -3,6 +3,7 @@
 // Vue absente (base sans 052) : { lignes: [], absente: true }, SANS erreur (l'écran dit « – » suivi d'un ⓘ et reste utilisable) ; une panne ou une lecture tronquée lève une erreur.
 // La couche d'accès est chargée à la demande : ce fichier se teste par node avec un faux client (sans Firebase).
 import { vueAbsente } from './negociations-donnees.js';
+import { TEXTES_CONTACT, texteAgence } from './a-negocier.js';
 // Les lignes d'UNE facture au-dessus du prix de référence (vue de 051, lue toujours avec facture_id) : la lecture existe déjà, elle est seulement redonnée ici.
 export { lireDepassementsFacture } from './contestations-donnees.js';
 
@@ -25,6 +26,37 @@ export async function lireDiscussionsArticles(articles, client) {
     throw e;
   }
   if (r?.tronque) throw new Error('Lecture des négociations incomplète');
+  return { lignes: r?.lignes ?? [], absente: false };
+}
+
+/**
+ * TOUTES les lignes de v_discussions (PR 3a : la table des négociations et les cartes de Prix et hausses les lisent en une fois, puis joignent par decision_id dans le navigateur ;
+ * pas de lecture par centaines d'identifiants). Vue absente (base sans 052) : { lignes: [], absente: true }. Une panne ou une lecture tronquée lève une erreur.
+ */
+export async function lireToutesDiscussions(client) {
+  let c = client;
+  if (!c) { const a = await acces(); await a.connexionPrete(); c = a.clientBase(); }
+  let r;
+  try { r = await c.lire(VUE_DISCUSSIONS, { colonnes: [...COLONNES_DISCUSSIONS], tri: ['decision_id'] }); } catch (e) {
+    if (vueAbsente(e)) return { lignes: [], absente: true };
+    throw e;
+  }
+  if (r?.tronque) throw new Error('Lecture des négociations incomplète');
+  return { lignes: r?.lignes ?? [], absente: false };
+}
+
+/** v_discussions_resultats (052, ouverte à l'écran en PR 3a pour la sauvegarde) : la somme remboursée de CHAQUE résultat noté, archivés compris (id = l'id du résultat de v_resultats_decisions). */
+export const VUE_DISCUSSIONS_RESULTATS = 'v_discussions_resultats';
+export const COLONNES_DISCUSSIONS_RESULTATS = Object.freeze(['id', 'decision_id', 'somme_remboursee', 'archive_le']);
+export async function lireSommesRemboursees(client) {
+  let c = client;
+  if (!c) { const a = await acces(); await a.connexionPrete(); c = a.clientBase(); }
+  let r;
+  try { r = await c.lire(VUE_DISCUSSIONS_RESULTATS, { colonnes: [...COLONNES_DISCUSSIONS_RESULTATS], tri: ['id'] }); } catch (e) {
+    if (vueAbsente(e)) return { lignes: [], absente: true };
+    throw e;
+  }
+  if (r?.tronque) throw new Error('Lecture des sommes remboursées incomplète');
   return { lignes: r?.lignes ?? [], absente: false };
 }
 
@@ -72,4 +104,21 @@ export async function geste(nom, corps, actions) {
     if (e?.codeServeur === 'pas_installe' || e?.code === 'pas_installe') { const r = new Error(MESSAGE_PAS_INSTALLE); r.code = 'pas_installe'; throw r; }
     throw e;
   }
+}
+
+/**
+ * L'agence de la facture d'origine, lue À L'OUVERTURE de la fenêtre « Contacter le fournisseur » : factures (id → etablissement_id) puis etablissements_fournisseur (nom_agence, ville).
+ * Jamais de téléphone. Rend toujours { texte, raison } : `texte` null et `raison` (la phrase du ⓘ) quand l'agence manque ou ne se lit pas. Ne lève jamais.
+ */
+export async function lireAgenceFacture(factureId, client) {
+  if (factureId === null || factureId === undefined || String(factureId).trim() === '') return { texte: null, raison: TEXTES_CONTACT.agenceSansFacture };
+  try {
+    const c = await clientDe(client);
+    const f = await c.lire('factures', { colonnes: ['id', 'etablissement_id'], filtres: [['id', 'eq', String(factureId)]], tri: ['id'] });
+    const etablissement = f?.lignes?.[0]?.etablissement_id;
+    if (!etablissement) return { texte: null, raison: TEXTES_CONTACT.agencePasChoisie };
+    const e = await c.lire('etablissements_fournisseur', { colonnes: ['id', 'nom_agence', 'ville'], filtres: [['id', 'eq', String(etablissement)]], tri: ['id'] });
+    const t = texteAgence(e?.lignes?.[0]);
+    return t ? { texte: t, raison: '' } : { texte: null, raison: TEXTES_CONTACT.agencePasChoisie };
+  } catch { return { texte: null, raison: TEXTES_CONTACT.agenceIllisible }; }
 }

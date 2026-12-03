@@ -26,13 +26,13 @@ function donnees() {
     ...jeuTableauAchats(jour),
     // 048 : un résultat de négociation noté (le bouton séparé « Exporter les résultats » n'exporte rien quand la vue est vide et sans message).
     v_resultats_decisions: [{ id: 'res-1', decision_id: 'dec-treillis', article_fournisseur_id: 'af-1', fournisseur_id: 'f-1', fournisseur: 'Aciers Exemple', designation: 'Treillis soudé', reference_fournisseur: null,
-      resultat: 'obtenu', prix_obtenu: 62, date_fin: null, note: 'Accord par téléphone', prix_avant: 70, date_avant: '2026-11-10', prix_moyen_avant: 66, mois_couverts_avant: 12, saisi_par: 'bruno.essai@exemple.test', saisi_le: '2026-11-25T09:00:00Z', par_ou: 'écran', remplace_id: null, archive_le: null, archive_par: null }],
+      resultat: 'obtenu', prix_obtenu: 62, date_fin: null, note: 'Accord par téléphone', prix_avant: 70, date_avant: '2026-11-10', prix_moyen_avant: 66, mois_couverts_avant: 12, saisi_par: 'achats@exemple.test', saisi_le: '2026-11-25T09:00:00Z', par_ou: 'écran', remplace_id: null, archive_le: null, archive_par: null }],
     // 051 (E11) : une contestation avec son résultat (les deux fichiers de la partie 2 ont donc une ligne).
     v_contestations: [{ contestation_id: 'c-1', ligne_id: 'l-1', facture_id: 'fa-1', numero: 'FA-7731', date_facture: '2026-11-27', article_fournisseur_id: 'af-1', fournisseur_id: 'f-1', fournisseur: 'Aciers Exemple', designation: 'Treillis soudé',
-      reference_fournisseur: null, unite_prix: 'panneau', prix_negocie: 98, negocie_le: '2026-11-20', prix_facture: 100, quantite: 20, ecart_unitaire: 2, ecart_pct: 2.04, montant_demande: 40, conteste_par: 'bruno.essai@exemple.test',
-      conteste_le: '2026-11-27T09:00:00Z', depuis: '2026-11-27', jours_depuis: 5, resultat_id: 'rc-1', resultat: 'avoir_obtenu', montant_obtenu: 40, note: 'Avoir reçu', saisi_par: 'bruno.essai@exemple.test', saisi_le: '2026-11-30T09:00:00Z', etat: 'avoir_obtenu' }],
+      reference_fournisseur: null, unite_prix: 'panneau', prix_negocie: 98, negocie_le: '2026-11-20', prix_facture: 100, quantite: 20, ecart_unitaire: 2, ecart_pct: 2.04, montant_demande: 40, conteste_par: 'achats@exemple.test',
+      conteste_le: '2026-11-27T09:00:00Z', depuis: '2026-11-27', jours_depuis: 5, resultat_id: 'rc-1', resultat: 'avoir_obtenu', montant_obtenu: 40, note: 'Avoir reçu', saisi_par: 'achats@exemple.test', saisi_le: '2026-11-30T09:00:00Z', etat: 'avoir_obtenu' }],
     v_resultats_contestations: [{ id: 'rc-1', contestation_id: 'c-1', facture_id: 'fa-1', article_fournisseur_id: 'af-1', fournisseur_id: 'f-1', fournisseur: 'Aciers Exemple', designation: 'Treillis soudé', reference_fournisseur: null,
-      resultat: 'avoir_obtenu', montant_obtenu: 40, note: 'Avoir reçu', montant_demande: 40, saisi_par: 'bruno.essai@exemple.test', saisi_le: '2026-11-30T09:00:00Z', par_ou: 'écran', remplace_id: null, archive_le: null, archive_par: null }],
+      resultat: 'avoir_obtenu', montant_obtenu: 40, note: 'Avoir reçu', montant_demande: 40, saisi_par: 'achats@exemple.test', saisi_le: '2026-11-30T09:00:00Z', par_ou: 'écran', remplace_id: null, archive_le: null, archive_par: null }],
     fournisseurs_a_verifier: demo.file,
     ibans_confirmes: demo.confirmations,
     fournisseurs: demo.fournisseurs,
