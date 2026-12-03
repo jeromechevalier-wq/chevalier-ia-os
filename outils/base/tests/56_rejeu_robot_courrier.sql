@@ -38,7 +38,22 @@ begin
     raise exception '2.17 : les onze tables courrier_… de 055, 056 et 057 sont attendues dans la base neuve';
   end if;
 end $$;
-create temp table droits_avant_56 as select pg_temp.droits_robot() as d;
+-- Les droits de robot_lecture (058, PR 7b : tables, colonnes, fonctions), pour les comparer avant / après le rejeu complet (007 redonne tout à porte et robot_reflets, jamais à robot_lecture).
+create or replace function pg_temp.droits_lecture() returns text language sql as $$
+  select coalesce(string_agg(x, '|' order by x), '') from (
+    select 'table:' || c.relname || ':' || p.p as x
+      from pg_class c cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) p(p)
+     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') and has_table_privilege('robot_lecture', c.oid, p.p)
+    union all
+    select 'colonne:' || c.relname || '.' || a.attname || ':' || x.privilege_type
+      from pg_attribute a join pg_class c on c.oid = a.attrelid, lateral aclexplode(a.attacl) x
+     where c.relnamespace = 'public'::regnamespace and a.attnum > 0 and not a.attisdropped and a.attacl is not null and x.grantee = 'robot_lecture'::regrole
+    union all
+    select 'fonction:' || p.oid::regprocedure::text from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and has_function_privilege('robot_lecture', p.oid, 'execute')
+       and not exists (select 1 from pg_depend d where d.objid = p.oid and d.classid = 'pg_proc'::regclass and d.deptype = 'e')) s
+$$;
+create temp table droits_avant_56 as select pg_temp.droits_robot() as d, pg_temp.droits_lecture() as l;
 -- 2.17 : les droits des quatre rôles sur les tables ET les vues Courrier (rôle, table, droit), à comparer à ceux de la spec (§3 « Droits », §2.4 « Badge »).
 create or replace function pg_temp.droits_courrier() returns text language sql as $$
   select coalesce(string_agg(x, '|' order by x), '') from (
@@ -80,14 +95,24 @@ set role robot_courrier;
 insert into public.journal_modifications (table_nom, action, qui) values ('chantiers', 'insert', 'robot:courrier');
 reset role;
 select set_config('app.par_ou', '', false);
+-- 7b.11 ter (058, PR 7b) : les mêmes lignes avec « robot:lecture » (une fiche, une ligne de journal ajoutée sous le rôle robot_lecture lui-même).
+select pg_temp.entrer('espace-a', 'robot:lecture');
+select set_config('app.par_ou', 'robot:lecture', false);
+create temp table repere_56_lecture as
+  select public.creer_chantier('Chantier L (inventé)', null, 'Client L', 'Adresse L', 100, 'en_cours', null, null, 'robot:lecture') as chantier_id;
+grant select on repere_56_lecture to public;
+set role robot_lecture;
+insert into public.journal_modifications (table_nom, action, qui) values ('chantiers', 'insert', 'robot:lecture');
+reset role;
+select set_config('app.par_ou', '', false);
 select pg_temp.entrer('espace-a', 'migration');
 
 -- L'état des lignes « robot:courrier » (empreinte de leur contenu), à comparer après chaque rejeu.
 create or replace function pg_temp.lignes_robot() returns text language sql as $$
   select (select string_agg(c.id || ':' || c.cree_par || ':' || c.modifie_par || ':' || coalesce(c.par_ou, '-'), '|' order by c.id)
-            from public.chantiers c where c.cree_par = 'robot:courrier')
+            from public.chantiers c where c.cree_par in ('robot:courrier', 'robot:lecture'))
       || '#' || (select string_agg(j.id || ':' || j.qui || ':' || coalesce(j.par_ou, '-'), '|' order by j.id)
-            from public.journal_modifications j where j.qui = 'robot:courrier')
+            from public.journal_modifications j where j.qui in ('robot:courrier', 'robot:lecture'))
 $$;
 do $$
 declare v_c int; v_j int;
@@ -96,6 +121,10 @@ begin
   select count(*)::int into v_j from public.journal_modifications where qui = 'robot:courrier' and par_ou = 'robot:courrier';
   perform pg_temp.egal(v_c, 1, '1.8 : une fiche « robot:courrier » plantée');
   if v_j < 2 then raise exception '1.8 : au moins deux lignes de journal « robot:courrier » plantées (trouvé %)', v_j; end if;
+  perform pg_temp.egal((select count(*)::int from public.chantiers where cree_par = 'robot:lecture' and modifie_par = 'robot:lecture' and par_ou = 'robot:lecture'), 1, '7b.11 ter : une fiche « robot:lecture » plantée');
+  if (select count(*) from public.journal_modifications where qui = 'robot:lecture' and par_ou = 'robot:lecture') < 2 then
+    raise exception '7b.11 ter : au moins deux lignes de journal « robot:lecture » plantées (la fiche et l''ajout sous le rôle)';
+  end if;
 end $$;
 create temp table lignes_avant_56 as select pg_temp.lignes_robot() as l;
 
@@ -173,6 +202,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/055_tables_courrier.sql
 \ir ../migrations/056_tri_regles_courrier.sql
 \ir ../migrations/057_pont_achats_courrier.sql
+\ir ../migrations/058_lecture_courrier.sql
 \ir ../migrations/059_preferences_personnes.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
@@ -183,12 +213,43 @@ begin
   end if;
   perform pg_temp.egal(pg_temp.lignes_robot(), (select l from lignes_avant_56), '1.8 bis : le rejeu complet (sans email_jerome) ne réécrit aucune ligne robot:courrier');
   perform pg_temp.egal(pg_temp.droits_robot(), (select d from droits_avant_56), '1.8 : les droits de robot_courrier sont les mêmes après le rejeu');
+  perform pg_temp.egal(pg_temp.droits_lecture(), (select l from droits_avant_56), '7b.11 bis : les droits de robot_lecture sont les mêmes après le rejeu complet (007 ne lui rend rien)');
+  perform pg_temp.egal(pg_has_role('robot_lecture', 'robot_reflets', 'usage'), false, '7b.11 bis : après le rejeu complet, robot_lecture n''hérite toujours pas de robot_reflets');
+  perform pg_temp.egal(pg_has_role('robot_lecture', 'robot_reflets', 'member'), true, '7b.11 bis : après le rejeu complet, il en est toujours membre (le cadenas le laisse passer)');
+  perform pg_temp.egal(public.est_par_ou_valide('robot:lecture'), true, '7b.11 ter : après le rejeu complet, robot:lecture est toujours un « par où » valide');
   -- 2.17 (fin du 1.8) : APRÈS le rejeu complet (007 y a redonné lecture, ajout et modification à porte et robot_reflets, la lecture à indicateurs), les droits des
   -- quatre rôles sur les tables Courrier sont exactement ceux de 055 : chaque droit examiné, aucun en trop.
   perform pg_temp.egal(pg_temp.droits_courrier(), (select d from droits_courrier_avant_56),
     '2.17 : après le rejeu complet (007 comprise), les droits des quatre rôles sur les tables Courrier sont ceux de 055');
   perform pg_temp.egal(pg_temp.droits_courrier(), pg_temp.droits_courrier_attendus(), '2.17 : les droits sont EXACTEMENT ceux de la spec (porte : lecture ; robot_courrier : dépôt ; n8n et Pilotage : rien)');
 end $$;
+-- 7b.11 bis (058) : APRÈS le rejeu complet de 007 (qui redonne à porte et à robot_reflets lecture, ajout et modification sur les tables), robot_lecture est toujours refusé partout
+-- sauf là où 058 le laisse passer : tables de Courrier, décisions, tables du CRM (lecture ET ajout), fiche (hors ses deux colonnes de clés), lignes lues (hors archive_le).
+select pg_temp.entrer('espace-a', 'robot:lecture');
+select set_config('app.par_ou', 'robot:lecture', false);
+set role robot_lecture;
+do $$
+declare v_t text;
+begin
+  foreach v_t in array array['courrier_courriels', 'courrier_pieces', 'courrier_tris', 'courrier_propositions', 'courrier_rangements', 'courrier_regles', 'courrier_boites', 'achats_bl_recus',
+                              'ibans_confirmes', 'chantiers', 'fournisseurs', 'articles_fournisseur', 'couts_ia'] loop
+    begin execute format('select 1 from public.%I limit 1', v_t); raise exception '7b.11 bis : robot_lecture a pu lire % après le rejeu', v_t; exception when insufficient_privilege then null; end;
+  end loop;
+  foreach v_t in array array['courrier_courriels', 'courrier_pieces', 'courrier_tris', 'courrier_propositions', 'courrier_rangements', 'courrier_regles', 'courrier_boites', 'achats_bl_recus',
+                              'factures_decisions', 'factures_identite', 'ibans_confirmes', 'chantiers', 'fournisseurs', 'articles_fournisseur', 'factures_corrections'] loop
+    begin execute format('insert into public.%I default values', v_t); raise exception '7b.11 bis : robot_lecture a pu ajouter dans % après le rejeu', v_t; exception when insufficient_privilege then null; end;
+  end loop;
+  begin update public.factures_identite set chantier_id = null; raise exception '7b.11 bis : robot_lecture a pu changer le chantier d''une fiche après le rejeu'; exception when insufficient_privilege then null; end;
+  begin update public.factures_scans set numero = 'X'; raise exception '7b.11 bis : robot_lecture a pu modifier un scan après le rejeu'; exception when insufficient_privilege then null; end;
+  begin update public.lignes_facture_lues set designation = 'X'; raise exception '7b.11 bis : robot_lecture a pu modifier une ligne lue après le rejeu'; exception when insufficient_privilege then null; end;
+  begin delete from public.factures_scans; raise exception '7b.11 bis : robot_lecture a pu supprimer un scan après le rejeu'; exception when insufficient_privilege then null; end;
+  begin insert into public.factures_scans (source_nom, source_ref) values ('n8n', 'x/1'); raise exception '7b.11 bis : robot_lecture a pu écrire un scan n8n après le rejeu';
+  exception when insufficient_privilege or others then if sqlstate <> '42501' and sqlerrm not like '%reflet_robot_seulement%' and sqlerrm not like 'factures_scans : le rôle de lecture%' then raise; end if; end;
+end $$;
+reset role;
+select set_config('app.par_ou', '', false);
+select pg_temp.entrer('espace-a', 'migration');
+
 -- P8.9 (059, préférences par personne) : APRÈS le rejeu complet (007 redonne select, insert, update à porte et robot_reflets, select à indicateurs, execute sur toutes les fonctions ;
 -- 012 et 057 passent après ; 059 est rejouée en dernier), les droits sur la table et les fonctions sont EXACTEMENT ceux de 059 : rien en trop pour n8n, Pilotage et le robot du Courrier.
 do $$
@@ -323,12 +384,13 @@ begin;
 \ir ../migrations/055_tables_courrier.sql
 \ir ../migrations/056_tri_regles_courrier.sql
 \ir ../migrations/057_pont_achats_courrier.sql
+\ir ../migrations/058_lecture_courrier.sql
 \ir ../migrations/059_preferences_personnes.sql
 rollback;
 \set ON_ERROR_ROLLBACK off
 \set ON_ERROR_STOP 1
 \unset email_jerome
-select (:'LAST_ERROR_MESSAGE' like '054 : rejeu avec la variable email_jerome refusé%') as rejeu_email_refuse \gset
+select (:'LAST_ERROR_MESSAGE' like '05% : rejeu avec la variable email_jerome refusé%') as rejeu_email_refuse \gset
 \if :rejeu_email_refuse
 \else
 do $$ begin raise exception '1.8 bis : 054 aurait dû refuser le rejeu complet avec email_jerome'; end $$;

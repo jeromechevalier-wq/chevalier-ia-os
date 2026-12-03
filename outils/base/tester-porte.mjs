@@ -50,7 +50,7 @@ try {
   }
   // Comme le plan C de Cloud SQL : un compte de connexion sans droit propre, membre des rôles porte et robot_reflets ; et robot_courrier (054, Courrier PR 1 :
   // le geste « grant robot_courrier to <compte de connexion> » de la procédure d'installation).
-  r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_reflets, robot_courrier']);
+  r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_reflets, robot_courrier, robot_lecture']);
   if (r.status) throw new Error(r.stderr);
   // 050 : le geste d'installation d'un espace (compte propriétaire) : chaque espace reçoit sa copie du registre et du mode d'emploi.
   // esp-c n'est PAS préparé : il sert à prouver qu'un espace non préparé lit un mode d'emploi vide (essai 10b).

@@ -12,6 +12,7 @@ export const dollarsEnEuros = (dollars) => (Number.isFinite(dollars) ? dollars *
 export function texteEuros(dollars, decimales = 4) {
   const e = dollarsEnEuros(dollars);
   if (e === null) return '–';
+  if (e > 0 && e < 0.0001) return 'moins de 0,0001 € (prix affiché en dollars, converti)';
   const montant = e >= 1 ? e.toFixed(2) : e.toFixed(decimales);
   return `environ ${montant.replace('.', ',')} € (prix affiché en dollars, converti)`;
 }

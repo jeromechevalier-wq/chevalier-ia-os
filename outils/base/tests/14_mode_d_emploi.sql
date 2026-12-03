@@ -260,6 +260,14 @@ begin
   insert into public.achats_bl_recus (source_nom, source_ref, origine_module, origine_courriel_id, origine_piece_id, fichier_path, nom_fichier, type_mime, recu_le)
     values ('courriel:courrier', v_c || '/' || v_p, 'courrier', v_c, v_p, 'courrier/' || v_c || '/' || v_p, 'bl-essai.pdf', 'application/pdf', now());
 end $$;
+-- La lecture des factures de Courrier (058) : une ligne « lecture commencée » (sur un scan existant) et le réglage du moteur (écrit avec le réglage local que pose la fonction du réglage).
+do $$
+begin
+  insert into public.factures_lectures_courrier (scan_id, essai, geste) values ((select id from public.factures_scans order by rang limit 1), 1, 'commencee');
+  perform set_config('app.reglage_lecture_par_fonction', 'oui', true);
+  insert into public.reglages_lecture_factures (lecture_factures_moteur) values ('n8n');
+  perform set_config('app.reglage_lecture_par_fonction', '', true);
+end $$;
 -- Les préférences par personne (059) : une préférence de vue (donnée inventée), écrite ici par le propriétaire ; seule la colonne archive_le est ouverte à la porte.
 do $$ begin
   insert into public.preferences_personnes (utilisateur, genre, type_liste, cle, contenu)
