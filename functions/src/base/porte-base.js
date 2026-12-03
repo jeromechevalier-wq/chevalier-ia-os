@@ -409,9 +409,17 @@ const entete = (req, nom) => {
   return typeof v === 'string' ? v : (Array.isArray(v) ? v[0] : undefined);
 };
 
-/** Une ligne du journal du serveur : la voie, l'action, le statut, un code ; jamais d'e-mail, de valeur, ni de texte de `pg`. */
-export function ligneDeJournalPorte({ voie, action, statut, code, severite }) {
-  return JSON.stringify({ severity: severite ?? (statut >= 500 ? 'ERROR' : (statut >= 400 ? 'WARNING' : 'INFO')), message: `basePorte ${voie ?? '-'} ${action ?? '-'} ${statut}`, ...(code ? { code: String(code).slice(0, 40) } : {}) });
+/**
+ * Une ligne du journal du serveur : la voie, l'action, le statut, un code ; jamais d'e-mail, de valeur, ni de texte de `pg`.
+ * Optimisation du chargement (étape 1) : une lecture réussie ajoute le NOM de la vue (catalogue) et des nombres (durées en ms, décalage, nombre de lignes) :
+ * liste blanche, chaque nombre passe par Number.isFinite ; ni filtre, ni adresse, ni appelant, ni espace.
+ */
+const MESURES_JOURNAL = ['offset', 'lignes', 'attenteMs', 'lectureMs', 'comptageMs', 'totalMs'];
+export function ligneDeJournalPorte({ voie, action, statut, code, severite, vue, ...mesures }) {
+  const nombres = {};
+  for (const k of MESURES_JOURNAL) if (typeof mesures[k] === 'number' && Number.isFinite(mesures[k])) nombres[k] = Math.max(0, Math.round(mesures[k]));
+  const nomVue = typeof vue === 'string' && /^[a-z][a-z0-9_]{0,62}$/.test(vue) ? { vue } : {};
+  return JSON.stringify({ severity: severite ?? (statut >= 500 ? 'ERROR' : (statut >= 400 ? 'WARNING' : 'INFO')), message: `basePorte ${voie ?? '-'} ${action ?? '-'} ${statut}`, ...(code ? { code: String(code).slice(0, 40) } : {}), ...nomVue, ...nombres });
 }
 
 // ————— Le gestionnaire —————
@@ -435,8 +443,10 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now }) {
   }
 
   /** Une transaction : begin → rôle → espace et utilisateur (locaux à la transaction) → travail → commit ; rollback et connexion détruite si besoin. */
-  async function dansTransaction(config, appelant, lectureSeule, travail) {
+  async function dansTransaction(config, appelant, lectureSeule, travail, mesures = null) {
+    const t0 = mesures ? maintenant() : 0;
     const cx = await ouvrirConnexion(config);
+    if (mesures) mesures.attenteMs = maintenant() - t0; // attente d'une connexion libre (journal de la lecture, étape 1) ; rien ne change sans `mesures`
     let casse = false;
     try {
       await cx.interroger(lectureSeule ? 'begin read only' : 'begin');
@@ -546,17 +556,25 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
     const prefer = lirePrefer(entete(req, 'prefer'));
     const objet = veutObjet(entete(req, 'accept'));
     const paires = pairesDe(req);
+    const mesures = {};
+    const debut = maintenant();
     const { lignes, total, offset } = await dansTransaction(config, appelant, true, async (cx, cat) => {
       const a = analyserRequete(paires, cat, route.nom);
       const l = sqlLecture(route.nom, a);
+      const t1 = maintenant();
       const r = await cx.interroger(l.sql, l.valeurs);
+      mesures.lectureMs = maintenant() - t1;
       let t = null;
       if (prefer.count === 'exact') {
         const c = sqlCompte(route.nom, a);
+        const t2 = maintenant();
         t = Number((await cx.interroger(c.sql, c.valeurs)).rows[0]?.total ?? 0);
+        mesures.comptageMs = maintenant() - t2;
       }
       return { lignes: r.rows, total: t, offset: a.offset };
-    });
+    }, mesures);
+    // Une ligne de journal par demande de lecture réussie : le nom de la vue et des nombres, rien d'autre (liste blanche dans ligneDeJournalPorte).
+    journal({ voie: appelant.voie, action: 'table', statut: 200, vue: route.nom, offset, lignes: lignes.length, attenteMs: mesures.attenteMs, lectureMs: mesures.lectureMs, comptageMs: mesures.comptageMs ?? null, totalMs: maintenant() - debut });
     if (objet) {
       if (lignes.length !== 1) return envoyerJson(res, 406, { code: 'PGRST116', message: 'Une seule ligne était attendue.', details: `${lignes.length} lignes`, hint: null });
       return envoyerJson(res, 200, lignes[0], { 'Content-Range': contentRange(offset, 1, total) });

@@ -8,6 +8,7 @@ import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { compterHaussesATraiter } from './donnees.js';
 import { CLE_COMPTEUR_HAUSSES, FILTRE_HAUSSES } from './compteur-hausses.js';
 import { CLE_COMPTEUR_NEGOCIATIONS } from '../achatscommun/periode-base.js';
+import { annoncerCompteur } from '../../os/badges.js';
 import { compterNegociations } from '../achatscommun/negociations-donnees.js';
 import { rendreNegociations } from './negociations.js';
 import { decisionDuLien } from './negociations-logique.js';
@@ -38,6 +39,8 @@ export function reglages(page, ctx) {
 }
 
 let montee = null;
+// Étape 3 : le nombre « à traiter » de la première lecture des prix de l'écran ouvert par tableau/hausses (promesse posée par l'écran, vidée dès qu'elle est réglée ou que l'écran est quitté).
+let nombreDeLEcran = null;
 
 export function demarrer() { /* aucune donnée à écouter : tout est lu dans la base à l'ouverture de l'écran */ }
 
@@ -48,6 +51,7 @@ export function arreter() {
 function quitter() {
   montee?.();
   montee = null;
+  nombreDeLEcran = null;
 }
 
 export function afficher(conteneur, segs) {
@@ -74,7 +78,11 @@ export function afficher(conteneur, segs) {
   vider(conteneur);
   ajouterFeuille();
   // A21 et plan C8 : tableau/hausses = onglet « Prix et hausses » avec la pastille « À traiter » allumée.
-  montee = rendreEcran(conteneur, { hausses: segs[1] === FILTRE_HAUSSES });
+  const surPremierNombre = (promesse) => {
+    nombreDeLEcran = promesse;
+    promesse.then(() => { if (nombreDeLEcran === promesse) nombreDeLEcran = null; });
+  };
+  montee = rendreEcran(conteneur, { hausses: segs[1] === FILTRE_HAUSSES, surPremierNombre });
   conteneur.scrollTop = 0;
   return quitter;
 }
@@ -83,6 +91,16 @@ export function afficher(conteneur, segs) {
 export async function lireCompteurMenu(cle) {
   if (cle === CLE_COMPTEUR_NEGOCIATIONS) return compterNegociations(); // « Négociations » : compté par la base, null si la vue n'existe pas encore (jamais un faux 0)
   if (cle !== CLE_COMPTEUR_HAUSSES) return null;
+  // Étape 3 : écran ouvert par tableau/hausses et première lecture des prix en cours : il annonce lui-même ce nombre (même vue que la pastille « À traiter »), pas de seconde lecture.
+  // Au moindre doute (lecture ratée, vue absente, liste coupée, accès non réglé, écran quitté avant la fin) : on compte comme avant, et on annonce le résultat (le menu a peut-être abandonné entre-temps).
+  const attendu = nombreDeLEcran;
+  if (attendu) {
+    const n = await attendu;
+    if (Number.isInteger(n) && n >= 0) return n;
+    const compte = await compterHaussesATraiter();
+    annoncerCompteur(CLE_COMPTEUR_HAUSSES, compte);
+    return compte;
+  }
   return compterHaussesATraiter();
 }
 

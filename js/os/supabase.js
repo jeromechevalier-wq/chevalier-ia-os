@@ -134,15 +134,19 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     const lignes = [];
     let pages = 0;
     let plein = false;
+    let totalConnu = null; // total annoncé à la 1re page (seule page où on le demande) ; retenu pour décider d'arrêter les suivantes
     while (pages < pagesMax) {
       // Sans tri, deux pages pourraient se chevaucher ou laisser des trous : on refuse de lire une 2e page.
       if (pages >= 1 && cles.length === 0) throw new ErreurBase('Lecture sur plusieurs pages sans tri : refusée.', 'refus');
-      const r = await appel('GET', `/rest/v1/${table}`, { entetes: { Prefer: 'count=exact' }, requete: [...requete, ['limit', String(tailleLot)], ['offset', String(pages * tailleLot)]] });
+      const r = await appel('GET', `/rest/v1/${table}`, { entetes: pages === 0 ? { Prefer: 'count=exact' } : {}, requete: [...requete, ['limit', String(tailleLot)], ['offset', String(pages * tailleLot)]] });
       if (!Array.isArray(r.corps)) throw new ErreurBase('Réponse inattendue de la base.', 'reponse');
       lignes.push(...r.corps);
       pages += 1;
       // On s'arrête d'après le total annoncé (Content-Range) ; à défaut, d'après une page non pleine.
-      plein = r.total === null ? r.corps.length >= tailleLot : lignes.length < r.total && r.corps.length > 0;
+      // Le comptage n'est demandé qu'à la 1re page (perf, étape 2) : les pages suivantes reviennent sans total, on garde celui de la 1re ; un total reçu plus tard reste prioritaire.
+      if (r.total !== null) totalConnu = r.total;
+      const total = r.total ?? totalConnu;
+      plein = total === null ? r.corps.length >= tailleLot : lignes.length < total && r.corps.length > 0;
       if (!plein) break;
     }
     const tronque = plein && pages >= pagesMax;

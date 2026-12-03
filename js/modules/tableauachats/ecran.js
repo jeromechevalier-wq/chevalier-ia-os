@@ -28,6 +28,7 @@ export const ONGLETS = [
   { cle: 'dirigeant', libelle: 'Dirigeant' }, { cle: 'pilotage', libelle: 'Pilotage' }, { cle: 'liste', libelle: 'Liste des factures' },
   { cle: 'prix', libelle: 'Prix et hausses' }, { cle: 'lignes', libelle: 'Lignes et articles' }, { cle: 'fournisseurs', libelle: 'Fournisseurs et agences' },
 ];
+const ONGLETS_FACTURES = ['dirigeant', 'pilotage', 'liste']; // les onglets qui affichent les factures et les chantiers
 const STATUTS = [STATUT_A_VALIDER, 'Acceptée', 'Refusée'];
 export const TEXTE_ERREUR = { factures: 'Les chiffres n’ont pas pu être lus. Réessaie dans un instant.', prix: 'Les prix n’ont pas pu être lus. Réessaie dans un instant.', lignes: 'Les lignes d’achat n’ont pas pu être lues. Réessaie dans un instant.', fournisseurs: 'Les fournisseurs n’ont pas pu être lus. Réessaie dans un instant.' };
 
@@ -54,13 +55,20 @@ const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-sect
 /**
  * `hausses` (A21, plan C8) : ouvert depuis « Hausses de prix » du menu (adresse tableau/hausses) : onglet « Prix et hausses », pastille « À traiter » allumée.
  * `lireLaPeriode` (plan C8) : la période de l'espace (12 ou 24 mois), lue une fois avant le premier affichage ; 12 sans la vue.
+ * `surPremierNombre` (optimisation du chargement, étape 3) : seulement pour un écran ouvert par tableau/hausses ; reçoit, dès le montage, une promesse du nombre « à traiter » de la
+ * PREMIÈRE lecture des prix (null : lecture échouée, vue absente, liste coupée, accès non réglé ou écran quitté avant la fin). Le menu s'en sert au lieu de relire la même vue.
  * `lireLesCalculs` (C12, suite de la PR 892) : le calcul du surcoût en deux montants (vue 047), lu APRÈS l'affichage des prix ; ne lève jamais (null en échec).
  */
-export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesCalculs = lireCalculsPrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter, lireLesNegociations = lireNegociationsPourCartes, compterLesNegociations = recompterNegociations } = {}) {
+export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesCalculs = lireCalculsPrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter, lireLesNegociations = lireNegociationsPourCartes, compterLesNegociations = recompterNegociations, surPremierNombre = null } = {}) {
   const page = h('div', { class: 'page page-liste page-tableauachats', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
   let vivant = true;
+  // Étape 3 : le nombre « à traiter » de la première lecture des prix, rendu au menu (une seule fois ; null au moindre doute, le menu recompte alors lui-même).
+  let rendrePremierNombre = () => {};
+  if (hausses && typeof surPremierNombre === 'function') surPremierNombre(new Promise((r) => { rendrePremierNombre = r; }));
+  let pret = false; // faux tant que la période n'est pas lue : rien ne se dessine avant (les filtres par défaut et le dessin lisent periodeAchats())
+  let chargerLance = false; // « charger() » (factures et chantiers) ne part qu'une fois, au bon moment (voir lancerCharger)
   let onglet = hausses ? 'prix' : 'dirigeant';
   let filtreAdresse = hausses; // filtre venu de l'adresse : quand « À traiter » est éteinte ou l'onglet quitté, l'adresse redevient celle du tableau de bord
   let memoire = memoireParDefaut(); // une mémoire de filtres par onglet ; Période et Chantier restent communs
@@ -169,44 +177,66 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     let etat = 'illisible';
     try { etat = (await verifier(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
-    if (etat !== 'connecte') { remplir(corps, h('p', { class: 'aide' }, AIDE), carteAcces(etat, (f) => demarrer(f))); return; }
-    // Plan C8 : la période de l'espace AVANT le premier affichage (le filtre Période de « Prix et hausses » et la courbe en dépendent). Ne lève jamais (12 sans la vue).
-    await lireLaPeriode();
+    if (etat !== 'connecte') { rendrePremierNombre(null); remplir(corps, h('p', { class: 'aide' }, AIDE), carteAcces(etat, (f) => demarrer(f))); return; }
+    // Plan C8 : la période de l'espace est lue AVANT le premier affichage (le filtre Période de « Prix et hausses » et la courbe en dépendent). Ne lève jamais (12 sans la vue).
+    // Étape 3 (c) : elle part en même temps que la lecture de l'onglet de départ (les prix pour tableau/hausses, sinon les factures) ; rien ne se dessine avant les deux (`pret`).
+    const periode = lireLaPeriode();
+    let lectureDepart = null;
+    if (hausses) { prixDemande = true; chargerLesPrix(); } else lectureDepart = lancerCharger();
+    await periode;
     if (!vivant) return;
     memoire = memoireParDefaut();
+    pret = true;
     remplir(corps, barre, zone);
     majExport();
     choisir(onglet, true);
-    await charger();
+    apresPremierAffichagePrix();
+    await lectureDepart;
+  }
+  /**
+   * Étape 3 (b) : sur l'onglet des prix (adresse tableau/hausses), les factures et les chantiers (inutiles à cet onglet, sauf la liste du filtre « Chantier ») ne sont lus qu'APRÈS le
+   * premier affichage des prix, ou dès que cette lecture échoue, ou dès qu'on clique un onglet qui en a besoin (Dirigeant, Pilotage, Liste). Une seule fois ; les relectures passent par `charger`.
+   */
+  function lancerCharger() {
+    if (chargerLance) return null;
+    chargerLance = true;
+    return charger();
+  }
+  function apresPremierAffichagePrix() {
+    if (hausses && pret && !prix.chargement) lancerCharger();
   }
   async function charger() {
     const n = ++numero;
     enCours = true; erreur = null;
-    majBarre(); majContenu();
+    majBarre(); if (ONGLETS_FACTURES.includes(onglet)) majContenu(); // l'onglet des prix ne se redessine pas (une carte ouverte, le focus et les graphiques restent)
     try { const d = await lire(); if (!vivant || n !== numero) return; donnees = d; } catch (e) {
       if (!vivant || n !== numero) return;
       erreur = e?.code === 'reconnexion' ? 'reconnexion' : 'lecture';
       console.warn('Tableau de bord : lecture impossible', e?.code ?? e?.message);
     }
     enCours = false;
-    majBarre(); majFiltres(); majContenu();
+    majBarre(); majFiltres(); if (ONGLETS_FACTURES.includes(onglet)) majContenu(); // sur Prix, Lignes ou Fournisseurs : seulement la barre et les filtres (la liste des chantiers)
   }
   async function chargerLesPrix() {
     const n = ++numeroPrix;
     prix = { ...prix, erreur: null, chargement: true };
     majBarre(); if (onglet === 'prix' || onglet === 'lignes' || onglet === 'fournisseurs') majContenu();
     try {
-      const [d] = await Promise.all([lireLesPrix(), chargerMoi()]); if (!vivant || n !== numeroPrix) return; prix = { donnees: d, erreur: null, chargement: false };
+      const [d] = await Promise.all([lireLesPrix(), chargerMoi()]); if (!vivant) { rendrePremierNombre(null); return; } if (n !== numeroPrix) return; prix = { donnees: d, erreur: null, chargement: false };
+      rendrePremierNombre(d?.aTraiter ? d.aTraiter.size : null); // étape 3 : le menu reprend ce nombre (null : il recompte lui-même)
       if (d?.aTraiter) annoncerCompteur(CLE_COMPTEUR_HAUSSES, d.aTraiter.size); // plan C8 : le menu dit le même nombre que la pastille « À traiter » (même vue)
       if (poidsVoulu && !poidsDemande) chargerLePoids(); // A87 : le « Poids € » (vue lente) ne part qu'une fois les prix lus
       void chargerLesNegociations(d); // négociation des hausses : les états des négociations partent aussi après l'affichage
       void chargerLesCalculs(d); // C12 : la vue 047 part juste après ; l'onglet s'affiche sans l'attendre (« Surcoût sur un an : … » dans les boîtes)
     } catch (e) {
-      if (!vivant || n !== numeroPrix) return;
+      if (!vivant) { rendrePremierNombre(null); return; }
+      if (n !== numeroPrix) return;
       console.warn('Tableau de bord : prix illisibles', e?.code ?? e?.message);
+      rendrePremierNombre(null); // lecture ratée : le menu recompte lui-même (filet)
       prix = { donnees: prix.donnees, erreur: e?.code === 'reconnexion' ? 'reconnexion' : 'lecture', chargement: false };
     }
     majBarre(); majFiltres(); majContenu();
+    apresPremierAffichagePrix();
   }
   /**
    * C12 (suite de la relecture Fable de la PR 892, Q65) : le calcul du surcoût en deux montants (vue 047, sur tout l'espace) est lu APRÈS l'affichage de l'onglet.
@@ -269,6 +299,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     if (cle === 'fournisseurs') oublierCadreFournisseur();
     if (cle === 'dirigeant') etats.economies?.rafraichir?.();
     onglet = cle;
+    if (ONGLETS_FACTURES.includes(cle)) lancerCharger(); // ces onglets lisent les factures : pas question d'attendre les prix
     if (cle !== 'prix') quitterFiltreAdresse();
     // Lectures à part, à la première ouverture seulement, chacune avec sa propre erreur : une panne des vues de prix ne touche pas les autres onglets.
     if ((cle === 'prix' || cle === 'lignes' || cle === 'fournisseurs') && !prixDemande) { prixDemande = true; chargerLesPrix(); }
@@ -288,6 +319,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     ].filter((d) => FILTRES_PAR_ONGLET[onglet].includes(d.id));
   }
   function majFiltres() {
+    if (!pret) return;
     const defs = defsFiltres();
     const filtres = memoire[onglet];
     remplir(zoneFiltres, defs.length ? filtresBarre({ defs, valeurs: filtres, modifie: ecarteDuDefaut(filtres, onglet),
@@ -338,6 +370,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     return h('div', {}, ...avis, corpsOnglet);
   }
   function majContenu() {
+    if (!pret) return;
     ctx.libererGraphiques();
     remplir(zoneContenu, contenu());
   }
@@ -353,6 +386,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
   demarrer();
   return () => {
     vivant = false;
+    rendrePremierNombre(null); // écran quitté avant la fin : le menu recompte lui-même
     observateur.disconnect();
     systemeSombre?.removeEventListener?.('change', surSysteme);
     document.removeEventListener('keydown', surTouche);
