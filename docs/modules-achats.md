@@ -141,7 +141,7 @@ La base, la porte et l'assistant sont dans une première PR ; **les écrans dans
   - `POST /action/contester_prix_ligne` (ligne, prix facturé vu) : seulement contre un prix **négocié** ; la facture n'est jamais bloquée ; rien n'est envoyé au fournisseur ; un deuxième clic rend la même contestation ;
   - `POST /action/noter_resultat_contestation` (contestation, résultat `avoir_obtenu` avec son montant ou `refuse`, note) : le prix négocié ne change pas ; un avoir obtenu est seulement noté, il ne compte pas dans les économies obtenues ;
   - `POST /action/accepter_prix_ligne` (ligne, prix facturé vu) : le prix facturé devient le prix de référence (une nouvelle décision « Acceptée » remplace la décision en cours), que le prix dépassé soit négocié ou accepté, même sur une facture pas encore acceptée. La date du nouveau prix est celle de la facture, jamais plus tôt que la date du prix de référence qu'il remplace (une facture en attente peut être plus ancienne que le prix accepté qu'elle dépasse : les factures acceptées datées entre les deux ne se mettent pas à sonner).
-- **Lectures** : `v_lignes_prix_reference`, `v_contestations`, `v_contestations_a_traiter`, `v_resultats_contestations` pour l'écran (`v_prix_reference` n'est lue par aucun écran : elle n'est pas ouverte) ; `v_lignes_prix_reference` et `v_contestations` pour l'assistant. Les deux tables ne sont jamais lues en direct.
+- **Lectures** : `v_lignes_prix_reference`, `v_contestations`, `v_contestations_a_traiter`, `v_resultats_contestations` pour l'écran (`v_prix_reference` n'est lue par aucun écran : elle n'est pas ouverte) ; `v_lignes_prix_reference` pour l'assistant (plus `v_contestations` depuis « À négocier »). Les deux tables ne sont jamais lues en direct.
 - **L'assistant** : `lire_facture_achat` rend en plus `depassementsPrix` (les lignes de la facture au-dessus du prix de référence ; liste vide si rien ne dépasse) ; pour agir dessus, voir « À négocier » ci-dessus (`mettre_a_negocier_facture_achat`, `accepter_prix_facture_achat`).
 - **À savoir** : (1) « Hausses de prix » ne reprend que les articles « en hausse » sur la période : un prix remonté au-dessus du prix négocié sans hausse sur la période n'y revient pas, mais la facture porte l'alarme ; (2) le nombre jaune de « Hausses de prix » ne compte que les articles de Poids € A ; (3) après un avoir obtenu, l'article reste « à traiter » tant que son dernier achat accepté dépasse le prix négocié ; (4) on ne peut pas essayer l'alarme avec une facture de test (elle est écartée) ; (5) si une facture dont on a « accepté le nouveau prix » est ensuite refusée, le prix accepté reste la référence ; (6) le jour même d'un prix accepté, deux cas ne font pas sonner une facture acceptée : le prix accepté vient d'une facture encore « à valider » et une autre facture, acceptée, du même jour est plus chère (elle sonne dès que la première est acceptée) ; ou un achat accepté du même jour est moins cher que le prix accepté. Dans les deux cas l'article revient dans « Hausses de prix ».
 - **Absent chez les clients** : comme toute la porte de la base.
@@ -166,6 +166,55 @@ Spec et décisions : `specs/negociation/` du second cerveau (dépôt privé). Ce
 - **Base sans 052** : la table marche avec l'état déduit de `v_negociations` ; seules les cases nouvelles (prix de référence, somme remboursée, facture d'origine) montrent « – ⓘ » avec la bulle « pas encore installé » ou « pas pu être lu ».
 - **Exports et sauvegardes** : colonnes nouvelles à la fin (facture d'origine, prix de référence, prix facturé, écart demandé, somme remboursée, quantité, contacté le, contacté par) ; la colonne « Type » et les six colonnes « contestation » disparaissent ; l'écran ne lit plus les contestations (les tables de 051 restent, vides, sans écriture).
 - **Code mort laissé pour la PR 4 (ménage après essai réel)** : voir `.github/A-FAIRE.md`.
+
+## « À négocier » : fiche de référence de la spec livrée (03/12/2026)
+
+Cette fiche reprend, en plus court et vérifiée contre le code, la spec « À négocier » (version 2, validée le 03/12/2026) ; elle complète les sections « Négociation des hausses » et « À négocier » ci-dessus, sans rien en retirer. Le code fait foi : en cas d'écart avec ces sections plus anciennes (qui décrivent des états intermédiaires, par exemple les refus « pas une baisse » et « date de fin passée » de 048, ou les outils de contestation), c'est cette fiche qui est à jour. La note de suivi (053) est livrée côté base, porte et assistant ; son écran n'existe pas encore.
+
+**Ce que fait le module.** Quand une facture compte un article plus cher que son prix de référence, la personne a deux gestes : « Accepter le nouveau prix », ou « À négocier », qui met l'article de côté dans la table des négociations. Plus tard elle contacte le fournisseur elle-même (rien n'est envoyé par l'outil), note que c'est fait, puis note le résultat. L'outil avertit, il ne bloque jamais : la facture n'est jamais bloquée et toute valeur douteuse reçoit un avertissement, pas un refus.
+
+**Les cinq états d'une ligne** (vue `v_discussions`) : À négocier, En discussion, Accord obtenu, Refusée, Terminée (une décision plus récente sur le même article l'a remplacée : ses économies ne comptent plus). Une seule ligne ouverte par article et par fournisseur. « Accepter le nouveau prix » pendant qu'une ligne est ouverte la ferme (Terminée, sans résultat). « En retard » : plus de 14 jours depuis la mise « À négocier ».
+
+**Règles métier du prix de référence** (migration `outils/base/migrations/052_a_negocier.sql`, vues `v_prix_reference`, `v_lignes_prix_reference`, `v_negociations`, fonction `porteur_reference`) :
+- le prix de référence naît d'un « Accepter le nouveau prix » (le prix facturé) ou d'un prix convenu noté dans un résultat ; tant qu'une ligne est À négocier ou En discussion, et après un refus, il reste **celui d'avant** (gardé sur la décision, colonne `reference_gardee_decision_id`) ;
+- une ligne de facture au-dessus du prix de référence, au centime, sonne ;
+- une facture pas encore acceptée, ou refusée, est comparée au prix de référence du moment quelle que soit sa date ; une facture déjà acceptée sonne si elle est datée après la date du prix de référence ;
+- un article sans aucun prix accepté ni convenu n'a pas de prix de référence : ses factures ne sonnent pas ;
+- les économies sur un an n'existent que si le prix convenu est plus bas que le prix en hausse qui a ouvert la ligne (jamais négatives, jamais d'ajout aux totaux sinon). Exemple : prix de référence 100 €, facture à 110 € pour 10 unités : l'écart demandé est 100 € ; accord à 105 € : nouveau prix de référence 105 €, économie de 5 € par unité sur le prix d'avant.
+
+**Tables, portes, outils** (noms réels) :
+- tables : `decisions_hausses` (colonnes ajoutées par 052 : facture et ligne d'origine, prix facturé, quantité, écart demandé, contact ; par 053 : `note_suivi`, `note_suivi_le`, `note_suivi_par`, `note_suivi_par_id`), `resultats_decisions` (colonne `somme_remboursee`). Les tables de contestation de 051 restent, vides, sans écriture ;
+- vues nouvelles : `v_discussions`, `v_discussions_resultats`, `v_discussions_suivi` ;
+- portes (`functions/src/base/achats-base.js`, `porte-base.js` ; gestes d'une personne, jamais n8n) : `decider_hausse`, `mettre_a_negocier_ligne`, `noter_contact_decision`, `noter_resultat_decision`, `noter_suivi_decision`, `accepter_prix_ligne` ; la même porte pour l'écran et l'assistant ;
+- outils de l'assistant (`functions/src/mcp/outils/achats.js`) : `lister_negociations_achat` (lecture), `mettre_a_negocier_facture_achat`, `noter_contact_negociation_achat`, `noter_suivi_negociation_achat`, `noter_resultat_negociation_achat`, `decider_hausse_achat`, `accepter_prix_facture_achat`. Les outils de contestation n'existent plus ;
+- écrans : bandeaux de la facture (`js/modules/achatsfactures/bandeau-prix.js`), table des négociations (`js/modules/tableauachats/negociations.js`), cartes de Prix et hausses, fenêtres communes `achatscommun/fenetre-contact.js` et `achatscommun/fenetre-resultat.js`, mots et logique pure dans `achatscommun/a-negocier.js`.
+
+**Décisions durables, avec leur raison.**
+1. Une seule notion « À négocier » à la place de « négociation » et « contestation » : deux mots et deux écrans pour la même situation (un prix trop haut) embrouillaient.
+2. L'humain a le dernier mot : prix convenu plus haut que le dernier prix payé, somme remboursée plus grande que l'écart, date déjà passée : avertissement sous la case, jamais de refus. Seuls refus : case illisible, prix nul ou négatif, somme négative.
+3. Mieux vaut une alarme de trop qu'une alarme manquée : d'où la comparaison au prix du moment à toute date.
+4. « Accord valable jusqu'au » est une simple information : après cette date le prix de référence ne change pas tout seul et les alertes continuent.
+5. Une migration nouvelle (052, puis 053) plutôt que de modifier 043, 048 et 051, déjà installées : trois vues sont recopiées en entier avec leurs mêmes colonnes ; une colonne nouvelle se lit dans une vue nouvelle ; script de retour `outils/base/scripts/052-revenir.sql`.
+6. Les chiffres copiés au geste « À négocier » (prix facturé, quantité, écart) ne bougent plus ensuite.
+7. Rien n'est envoyé au fournisseur : la fenêtre « Contacter le fournisseur » fabrique un texte à copier ; « C'est fait, je l'ai contacté » est un geste de la personne.
+
+**Cas vide et cas d'erreur.** Une case sans donnée affiche « – » suivi d'un ⓘ qui dit pourquoi ; la ligne ne disparaît jamais. Base sans 052 : l'état est déduit de `v_negociations`, les cases nouvelles disent « pas encore installé » ; les gestes de l'assistant répondent « pas encore installé ». Lecture en panne : le bandeau de la facture reste utilisable et l'état s'écrit « – ⓘ ». Refus de la porte (404 ou 409, textes dans `achats-base.js`) : `decision_introuvable`, `decision_changee` (le prix de référence a changé depuis l'affichage), `pas_a_negocier`, `ligne_introuvable`, `pas_de_depassement`, `prix_change`, `prix_manquant`, `prix_inutile`, `somme_negative`, `note_vide`, `note_trop_longue`, `resultat_deja_note` ; à chaque fois la personne recharge la page. Un double clic ne crée pas de deuxième ligne.
+
+**Où sont les tests.**
+- base : `outils/base/tests/53_a_negocier.sql`, `54_note_suivi.sql`, `49_negociations.sql`, `52_prix_reference.sql`, `outils/base/tester-porte.mjs` ;
+- unitaires : `tests/achatscommun-a-negocier.test.js`, `achatscommun-negociations.test.js`, `tableauachats-negociations.test.js`, `tableauachats-retouches-negocier.test.js`, `mcp-achats-negociations.test.js` ;
+- écrans (réseau simulé) : `tests/e2e/achatsfactures-a-negocier.spec.js`, `tests/e2e/tableauachats-negociations.spec.js`.
+
+**Ce que le module ne fait pas.**
+- il n'envoie rien au fournisseur (pas d'e-mail, pas de SMS) ;
+- il ne bloque pas une facture ;
+- l'écran de la note de suivi n'existe pas encore (la base, la porte et l'assistant l'ont) ;
+- une fois la facture acceptée, l'article revient dans « Prix et hausses » s'il y est en hausse sur la période (limite connue, voir `.github/A-FAIRE.md`) ;
+- le ménage de l'ancien code de contestation est reporté après l'essai réel (`.github/A-FAIRE.md`) ;
+- aucune donnée n'a été convertie : les décisions déjà prises restent lisibles telles quelles ;
+- chez les clients : comme le reste des modules Achats, tant que la porte de la base n'est pas ouverte, le module n'existe que dans l'espace pilote.
+
+**Écarts constatés entre la spec et le code.** (1) `functions/src/base/achats-base.js` garde encore les textes d'erreur `prix_pas_plus_bas` et `date_fin_passee` pour `noter_resultat_decision` : depuis 052 la base ne les lève plus, ils ne servent plus (reste de 048, à retirer au ménage). (2) La spec ne parle pas de la note de suivi (053), ajoutée après : elle est décrite ici d'après la migration et le code.
 
 ## Nuit du 01/12/2026
 

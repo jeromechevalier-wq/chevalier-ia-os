@@ -93,8 +93,8 @@ export function rendreFournisseurs(ctx, donnees, prix, filtres) {
     const pages = Math.max(1, Math.ceil(lignes.length / PAR_PAGE));
     etat.page = Math.min(etat.page, pages - 1);
     if (etat.choisi && !lignes.some((l) => l.cle === etat.choisi)) etat.choisi = null; // le détail se ferme quand son fournisseur n'est plus dans la liste
-    remplir(zoneOutils, champRecherche, etat.recherche.trim() !== '' ? h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'tout-afficher' }, onclick: () => { etat.recherche = ''; champRecherche.value = ''; dessiner(); } }, 'Tout afficher') : null);
-    remplir(zoneTable, lignes.length === 0 ? h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, 'Aucun fournisseur avec cette recherche. Change-la ou clique sur « Tout afficher ».') : h('div', {},
+    remplir(zoneOutils, champRecherche, etat.recherche.trim() !== '' ? h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'tout-afficher' }, title: 'Retire les filtres et montre toutes les lignes', onclick: () => { etat.recherche = ''; champRecherche.value = ''; dessiner(); } }, 'Voir toutes les lignes') : null);
+    remplir(zoneTable, lignes.length === 0 ? h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, 'Aucun fournisseur avec cette recherche. Change-la ou clique sur « Voir toutes les lignes ».') : h('div', {},
       h('div', { class: 'ta-defile' }, h('table', { class: 'ta-tableau ta-prix-tableau ta-fourn-tableau', dataset: { role: 'fournisseurs' } },
         h('thead', {}, h('tr', {}, COLONNES.map((col) => enteteTriable(col, etat.tri, () => { etat.page = 0; etat.tri = triSuivant(etat.tri, col); dessiner(); })), h('th', { scope: 'col', class: 'ta-fleche-col' }, h('span', { class: 'ta-sr' }, 'Ouvrir le détail')))),
         h('tbody', {}, lignes.slice(etat.page * PAR_PAGE, (etat.page + 1) * PAR_PAGE).map((l) => {
