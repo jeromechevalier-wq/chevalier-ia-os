@@ -662,14 +662,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // « changer » : la date de fin et la note déjà notées vivent dans v_negociations ; sans elles la fenêtre les effacerait en silence. Lecture ratée : la fenêtre le dit et ne peut pas enregistrer.
     let details = null;
     let detailsErreur = '';
-    // R6 : la ligne de v_negociations est lue aussi pour une première saisie (son « prix avant » est le dernier prix payé de l'avertissement « prix plus haut ») ; une lecture ratée n'empêche alors rien.
-    const enCorrection = bandeau.discussion.etat === 'accord' || bandeau.discussion.etat === 'refusee';
-    try {
-      const lu = await donnees().lireNegociations([bandeau.discussion.decision_id]);
-      details = lu.lignes.find((x) => String(x.decision_id) === String(bandeau.discussion.decision_id)) ?? null;
-      if (!details && enCorrection) detailsErreur = PHRASE_DETAILS_ILLISIBLES;
-    } catch (e) { if (enCorrection) detailsErreur = PHRASE_DETAILS_ILLISIBLES; console.warn('Facture : détails du résultat illisibles', e?.code ?? e?.message); }
-    if (!vivant) return;
+    if (bandeau.discussion.etat === 'accord' || bandeau.discussion.etat === 'refusee') {
+      try {
+        const lu = await donnees().lireNegociations([bandeau.discussion.decision_id]);
+        details = lu.lignes.find((x) => String(x.decision_id) === String(bandeau.discussion.decision_id)) ?? null;
+        if (!details) detailsErreur = PHRASE_DETAILS_ILLISIBLES;
+      } catch (e) { detailsErreur = PHRASE_DETAILS_ILLISIBLES; console.warn('Facture : détails du résultat illisibles', e?.code ?? e?.message); }
+      if (!vivant) return;
+    }
     const r = await fenetreResultat({ discussion: bandeau.discussion, alarme: bandeau.alarme, factureId: d.f.id, details, detailsErreur, ecrire: async (corps) => { try { return await donnees().noterResultat(corps); } catch (e) { refus = CODES_PRIX_PERIMES.has(e?.code); throw e; } } });
     if (!vivant) return;
     if (r?.ok) { await apresGestePrix('Résultat enregistré'); return; }

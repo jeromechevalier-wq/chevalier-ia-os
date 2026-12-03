@@ -294,8 +294,11 @@ export function rendrePrix(ctx, donnees, filtres) {
   const aTraiterIds = () => aTraiter(donnees.aTraiter, donnees.hausses);
   const garderNegocies = (liste, cle) => {
     let r = liste;
-    if (etat.negocier) { const n = negocies(); r = r.filter((x) => cle(x).some((id) => n.has(id))); }
-    if (etat.discussion) { const n = enDiscussion(); r = r.filter((x) => cle(x).some((id) => n.has(id))); }
+    // C6 : « À négocier » et « En discussion » allumées ensemble = la RÉUNION (OU) des deux, jamais l'intersection (un article n'est que dans un des deux états).
+    if (etat.negocier || etat.discussion) {
+      const n = etat.negocier ? negocies() : new Set(); const d = etat.discussion ? enDiscussion() : new Set();
+      r = r.filter((x) => cle(x).some((id) => n.has(id) || d.has(id)));
+    }
     if (etat.traiter && donnees.aTraiter) { const t = aTraiterIds(); r = r.filter((x) => cle(x).some((id) => t.has(id))); }
     return r;
   };
@@ -375,12 +378,15 @@ export function rendrePrix(ctx, donnees, filtres) {
   const pastilleEtatLigne = (e) => (e ? h('span', { class: `ta-hausse-pastille ${e.classe}`, title: e.bulle || null, dataset: { role: 'etat-pastille', etat: e.cle, plus: String(e.plus) } }, e.libelle) : null);
   /** Remet à jour les cases « État » SANS redessiner la liste (le détail ouvert, la courbe et le focus restent) : après une décision, un résultat, ou l'arrivée des négociations lues après l'affichage. */
   function majEtatsColonne() {
+    // C4 : les articles de la LIGNE AFFICHÉE (le groupe filtré, comme au premier dessin), jamais ceux du groupe entier : même résultat avant et après l'arrivée des négociations, filtre Fournisseur posé.
+    if (etat.tri.cle === 'etat_rang') { dessiner(false); return; } // trié par « État » : l'ordre peut changer, on retrie
     for (const tr of zoneTable.querySelectorAll('tr[data-groupe]')) {
-      const g = tousGroupes.find((x) => x.cle === tr.dataset.groupe);
+      const g = groupesAffiches.find((x) => x.cle === tr.dataset.groupe);
       const td = tr.querySelector('td[data-role="etat"]');
       if (g && td) remplir(td, pastilleEtatLigne(etatDuGroupe(g)));
     }
   }
+  let groupesAffiches = [];
   function dessiner(refaireOutils = true) {
     // Choix de départ du « Poids € » (une seule fois, dès que le poids est lu ; jamais après un choix de la personne).
     const pl = lirePoidsCourant();
@@ -391,6 +397,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     if (etat.poids === null && pl.etat === 'ok') etat.poids = aDejaChoisi ? [] : poidsDeDepart(comptesPoidsArticles(pl));
     remplir(zoneAvisPoids, pl.etat === 'ok' && pl.tronque ? alerte(TEXTE_POIDS_TRONQUE) : null);
     const groupes = calculer();
+    groupesAffiches = groupes;
     // Fable 6 : l'export garde ce qu'il exportait avant (un article par ligne, mêmes filtres, plus grosse dépense d'abord).
     ctx.exporter(fichierArticles(trierArticles(garderNegocies(filtrerArticles(baseFiltree(), filtresLocaux()), (a) => [a.article_fournisseur_id]), TRI_DEFAUT)));
     const pages = Math.max(1, Math.ceil(groupes.length / PAR_PAGE));

@@ -190,10 +190,7 @@ const francais = (n) => (n === null || n === undefined || !Number.isFinite(n) ? 
  * Prix proposé : le prix convenu en cours quand on corrige un accord ; sinon le prix de référence (celui d'avant, gardé) ; sinon le dernier prix payé (le prix en hausse qui a ouvert la ligne).
  */
 export function contexteResultat(d, a = null, factureId = '', details = null) {
-  // Retouche R6 (03/12/2026) : le dernier prix payé est le « prix avant » de la ligne de v_negociations (celui que la fenêtre affiche dans « Dernier prix : … ») ; sans lui (ligne non lue),
-  // le prix de la décision, puis le prix de la facture. Avant, seul le prix de la décision (le prix EN HAUSSE qui a ouvert la ligne) servait : « 7,05 » contre « 7,05 » ne prévenait pas.
-  const avant = nombre(details?.prix_avant);
-  const dernierPrix = avant ?? d.prix_decision ?? a?.prix_facture ?? null;
+  const dernierPrix = d.prix_decision ?? a?.prix_facture ?? null;
   const reference = d.etat === 'accord' && d.prix_obtenu !== null ? d.prix_obtenu : d.prix_reference_garde ?? a?.prix_reference ?? null;
   // « ici » : la négociation est née de la facture de la page (la somme se rembourse « sur cette facture ») ; sinon l'écart rappelé est celui de la facture d'origine, nommée en clair.
   const avecFacture = Boolean(d.facture_origine_id) && d.facture_origine_id === factureId;
@@ -292,6 +289,8 @@ export function prixReferenceActuel(l) {
   const gardeOk = garde !== null && Number.isFinite(garde) ? garde : null;
   const etat = l?.etat_discussion ?? l?.etat;
   const obtenu = nombre(l?.discussion?.prix_obtenu ?? l?.prix_obtenu);
+  // « Terminée » : la ligne est remplacée par une décision plus récente ; le prix gardé n'est plus le prix actuel (C2, relecture).
+  if (etat === 'terminee') return { montant: null, avant: null };
   if (etat === 'accord' && obtenu !== null && Number.isFinite(obtenu)) return { montant: obtenu, avant: gardeOk };
   return { montant: gardeOk, avant: null };
 }

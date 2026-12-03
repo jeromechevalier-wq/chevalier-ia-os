@@ -4,7 +4,7 @@
 import { LIBELLES_ETAT_DISCUSSION } from '../achatscommun/negociations.js';
 import { negociationDe } from './negociations-logique.js';
 
-/** Du plus urgent au moins urgent (décision de Jérôme du 03/12/2026) : le rang sert à choisir l'état d'une ligne de plusieurs articles ET au tri de la colonne. */
+/** Du plus urgent au moins urgent (décision du propriétaire du 03/12/2026) : le rang sert à choisir l'état d'une ligne de plusieurs articles ET au tri de la colonne. */
 export const ORDRE_ETATS = Object.freeze(['a_traiter', 'a_negocier', 'en_discussion', 'refusee', 'accord', 'accepte']);
 /** Les mots (15 caractères au plus ; jamais la couleur seule). */
 export const MOTS_ETATS = Object.freeze({

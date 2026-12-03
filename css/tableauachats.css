@@ -221,9 +221,9 @@
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(3) { width: 7%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(4) { width: 9.5%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(5) { width: 8.5%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(6) { width: 9%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(7) { width: 10.5%; }
-.page-negociations .tableau-negociations thead tr:first-child th:nth-child(8) { width: 10.5%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(6) { width: 8%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(7) { width: 12%; }
+.page-negociations .tableau-negociations thead tr:first-child th:nth-child(8) { width: 12%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(9) { width: 6.5%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(10) { width: 11%; }
 .page-negociations .tableau-negociations thead tr:first-child th:nth-child(11) { width: 11.5%; }
@@ -269,3 +269,7 @@
 /* Négociation des hausses, partie 2 (02/12/2026, dessins v3b 2b et 6a) : l'écart en % d'une contestation, sous ses deux prix : rouge à partir de 5 % (le seuil commun,
    achatscommun/ecarts.js), sinon la couleur des petites lignes. Le signe « + » et le nombre portent le sens, la couleur le souligne. */
 .page-negociations .neg-sous.neg-ecart.ta-mauvais { color: var(--retard); font-weight: var(--poids-moyen); }
+
+/* C9 : le titre des deux colonnes « En jeu / an » tient sur deux lignes : « En jeu / an » puis, dessous et en plus petit, « dernier prix » ou « prix moyen ». */
+.page-negociations .tableau-negociations th .tri-texte { display: inline-flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
+.page-negociations .tableau-negociations th .tri-sous { font-size: 0.85em; font-weight: 400; text-transform: none; letter-spacing: 0; }

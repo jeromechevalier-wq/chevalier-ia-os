@@ -27,7 +27,8 @@ export const TEXTES = Object.freeze({
   videAide: 'Pour en commencer une : menu « Hausses de prix », puis sur la carte d’un article en hausse, clique « À négocier ». Une négociation naît aussi du bouton « À négocier » d’une facture plus chère que le prix de référence.',
   videBouton: 'Ouvrir les hausses de prix',
   rienEnCours: 'Aucune négociation en cours.',
-  rechercheDepuisCarte: (nom) => `Tu arrives depuis « Prix et hausses » : la table est cherchée sur « ${nom} », tous les états sont montrés. Efface la recherche pour tout revoir.`,
+  decisionDepuisCarte: 'Ligne ouverte depuis Prix et hausses.',
+  decisionIntrouvable: 'Cette négociation est introuvable : elle a peut-être été archivée. Voici la table normale.',
   rechercheVide: 'Aucune négociation ne correspond à ta recherche.',
   erreur: 'Impossible de lire les négociations.',
   erreurAide: 'Vérifie ta connexion, puis réessaie.',
@@ -89,12 +90,12 @@ export function lignesEcran(negociationsBrutes, discussionsBrutes, lecture = 'ok
 /** La négociation de la ligne telle que la fenêtre « Résultat » la lit (enDiscussion) : voir a-negocier.js (discussionDeNegociation). */
 export const discussionDeLigne = discussionDeNegociation;
 
+/** R1 (C3) : le lien de « Voir dans les négociations » porte l'identifiant de la DÉCISION (jamais un nom d'article : %, # et espaces n'y changent rien). */
+export const lienNegociationDecision = (id) => `tableauachats/negociations/decision/${encodeURIComponent(String(id ?? ''))}`;
+export const decisionDuLien = (segs) => (segs?.[1] === 'decision' ? String((segs ?? []).slice(2).join('/')).trim() : '');
+
 /** Le nom d'un article pour l'écran : la désignation, sinon la référence du fournisseur (jamais une case vide). */
 export const nomArticle = (l) => l.designation ?? l.reference_fournisseur ?? 'Article sans nom';
-/** Le lien de « Voir dans les négociations » depuis une carte : la table, recherche pré-remplie par le nom de l'article (le routeur décode tout le lien : on retire ce qui le casserait). */
-export const lienNegociationArticle = (nom) => `tableauachats/negociations/recherche/${encodeURIComponent(String(nom ?? '').replace(/[%#?]/g, ' ').replace(/\s+/g, ' ').trim())}`;
-/** Lit la recherche d'un tel lien : les segments après « negociations » ; '' si le lien n'en porte pas. */
-export const rechercheDuLien = (segs) => (segs?.[1] === 'recherche' ? String((segs ?? []).slice(2).join('/')).trim() : '');
 
 /**
  * La négociation en cours d'un article, pour sa carte de Prix et hausses : la ligne dont la décision n'est pas remplacée (decision_archivee_le vide), la plus récente.
@@ -220,7 +221,7 @@ export const BULLES_NEGOCIATION = Object.freeze({
   dernierPrixInconnu: 'Dernier prix inconnu : aucun achat de cet article n’a été retrouvé.',
   prixFactureInconnu: 'Prix facturé inconnu : il n’a pas pu être lu sur la facture.',
   // Les cases nouvelles (PR 3a) : une phrase vraie pour chaque cas ; sans v_discussions, la raison est celle de RAISONS_ETAT (pasInstalle ou panne).
-  prixReferenceVide: 'Pas de prix de référence avant cette négociation.',
+  prixReferenceVide: 'Remplacée par une décision plus récente : regarde la ligne en cours.',
   // R7 : la colonne montre le prix de référence ACTUEL ; vide, c'est que rien n'a encore été accepté ni convenu pour l'article.
   prixReferenceActuelVide: 'Pas encore de prix de référence : aucun prix n’a été accepté ni convenu pour cet article.',
   sommeVide: 'Aucune somme remboursée notée.',
@@ -386,7 +387,7 @@ export const COLONNES = Object.freeze([
   Object.freeze({ id: 'article', libelle: 'Article' }), Object.freeze({ id: 'fournisseur', libelle: 'Fourn.' }),
   Object.freeze({ id: 'prix_reference', libelle: 'Prix de réf.', droite: true, sansTri: true, sansFiltre: true }), Object.freeze({ id: 'prix_avant', libelle: 'Prix facturé', droite: true }),
   Object.freeze({ id: 'prix_obtenu', libelle: MOTS.prixConvenu, droite: true }), Object.freeze({ id: 'somme_remboursee', libelle: MOTS.sommeRemboursee, droite: true, sansTri: true, sansFiltre: true }),
-  Object.freeze({ id: 'en_jeu', libelle: 'En jeu / an (dernier prix)', droite: true }), Object.freeze({ id: 'en_jeu_moyen', libelle: 'En jeu / an (prix moyen)', droite: true }),
+  Object.freeze({ id: 'en_jeu', libelle: 'En jeu / an (dernier prix)', titre: 'En jeu / an', sous: 'dernier prix', droite: true }), Object.freeze({ id: 'en_jeu_moyen', libelle: 'En jeu / an (prix moyen)', titre: 'En jeu / an', sous: 'prix moyen', droite: true }),
   Object.freeze({ id: 'depuis', libelle: 'Depuis' }), Object.freeze({ id: 'etat', libelle: 'État' }), Object.freeze({ id: 'action', libelle: 'Action', sansTri: true, sansFiltre: true }),
 ]);
 /** Les critères du menu « Trier par » (le critère de départ d'abord) : id, libellé, sens de départ. */
@@ -493,7 +494,7 @@ export function fichierNegociations(lignes, lettres = new Map(), jour = '') {
   const date = (v) => (v ? formater(v, 'date') : '');
   const personne = (v) => (v ? parQui(v, '').replace(/^par /, '') : '');
   const remarque = (l) => [enJeuDe(l, false).raison && enJeuDe(l, false).nombre === null ? `Dernier prix : ${enJeuDe(l, false).raison}` : '', enJeuDe(l, true).raison && enJeuDe(l, true).nombre === null ? `Prix moyen : ${enJeuDe(l, true).raison}` : '',
-    l.manque_discussion ? 'Facture d’origine, prix de référence et somme remboursée : pas disponibles pour l’instant' : prixReferenceActuel(l).montant === null ? 'Prix de référence : pas encore de prix de référence (aucun prix accepté ni convenu)' : ''].filter(Boolean).join(' ; ');
+    l.manque_discussion ? 'Facture d’origine, prix de référence et somme remboursée : pas disponibles pour l’instant' : prixReferenceActuel(l).montant === null ? (l.etat_discussion === 'terminee' ? 'Prix de référence : remplacée par une décision plus récente' : 'Prix de référence : pas encore de prix de référence (aucun prix accepté ni convenu)') : ''].filter(Boolean).join(' ; ');
   return {
     nom: 'negociations',
     // Les colonnes nouvelles sont aux places des six colonnes « contestation » d'avant (« Type » est retirée) ; « Quantité », « Contacté le » et « Contacté par » sont à la fin.

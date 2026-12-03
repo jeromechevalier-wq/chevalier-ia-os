@@ -91,7 +91,7 @@ async function fenetreFiltres(criteres, { groupe = null, legende = [] } = {}) {
     boutons: [{ libelle: 'Voir toutes les lignes', valeur: 'effacer' }, { libelle: 'Appliquer', valeur: 'appliquer', style: 'principal' }],
     auMontage: groupe ? () => amenerGroupe(corps, groupe) : undefined,
   });
-  if (r === 'effacer') return { ...CRITERES_VIDES, recherche: criteres.recherche };
+  if (r === 'effacer') return { ...CRITERES_VIDES }; // C7 : « Voir toutes les lignes » retire aussi la recherche
   if (r === 'appliquer') return { ...brouillon, etats: etatsDansLOrdre(brouillon.etats) };
   return null;
 }
@@ -100,7 +100,7 @@ async function fenetreFiltres(criteres, { groupe = null, legende = [] } = {}) {
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
  * `lire`, `verifier`, `ouvrirResultat` et `recompter` se remplacent dans les tests.
  */
-export function rendreNegociations(conteneur, { lire = lireEcranNegociations, verifier = verifierAccesNegociations, ouvrirResultat = ouvrirResultatLigne, ouvrirContact = fenetreContact, lireAgence = lireAgenceFacture, lireHausse = lireHausseArticle, recompter = null, lireLaPeriode = lirePeriodeAchats, recherche = '' } = {}) {
+export function rendreNegociations(conteneur, { lire = lireEcranNegociations, verifier = verifierAccesNegociations, ouvrirResultat = ouvrirResultatLigne, ouvrirContact = fenetreContact, lireAgence = lireAgenceFacture, lireHausse = lireHausseArticle, recompter = null, lireLaPeriode = lirePeriodeAchats, decision = '' } = {}) {
   feuilleCommune(); // la pastille de la lettre du fournisseur (.cg-lettre) vit dans la feuille commune des Achats
   let vivant = true;
   let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
@@ -109,9 +109,10 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   let lettres = new Map();
   let lettresSecoursActif = false;
   let lectureDiscussions = 'ok'; // 'ok' | 'absente' | 'panne' : sans v_discussions, les états sont déduits de v_negociations et l'écran le dit
-  // Arrivée par « Voir dans les négociations » d'une carte (R1, 03/12/2026) : la recherche est pré-remplie par le nom de l'article et les cinq états sont cochés (une ligne refusée y serait sinon cachée).
-  const rechercheDepart = String(recherche ?? '').trim();
-  let criteres = rechercheDepart ? { ...criteresDeDepart(), recherche: rechercheDepart, etats: [...ETATS_DISCUSSION] } : criteresDeDepart();
+  // Arrivée par « Voir dans les négociations » d'une carte (R1, C3) : la table montre CETTE ligne seule (l'identifiant de la décision est dans l'adresse), les cinq états cochés ; dès qu'un critère change, la table redevient normale.
+  const decisionDepart = String(decision ?? '').trim();
+  let criteres = decisionDepart ? { ...criteresDeDepart(), etats: [...ETATS_DISCUSSION] } : criteresDeDepart();
+  const criteresDeLaCarte = decisionDepart ? criteres : null;
   let tri = lireTri(lirePreference(CLE_TRI, ''));
   const ouverts = new Set(); // lignes (clé : la décision) dont « voir tout » est ouvert
   let numeroLecture = 0;
@@ -122,7 +123,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   const zone = h('div', { class: 'zone-affaires', dataset: { role: 'neg-zone' } });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
   const avis = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'neg-avis' } });
-  const avisRecherche = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'neg-avis-recherche' } });
+  const avisDecision = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'neg-avis-decision' } });
   const avisEtats = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'neg-avis-etats' } });
   const boutonFiltres = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: () => { void ouvrirFiltres(null); } });
   const majCompteFiltres = (n) => remplir(boutonFiltres, icone('funnel', { taille: 16 }), 'Filtres', n ? h('span', { class: 'compteur-filtres' }, String(n)) : null);
@@ -136,7 +137,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   boutonExport.disabled = true;
   conteneur.replaceChildren(h('div', { class: 'page page-liste page-tableauachats page-negociations', dataset: { module: 'achats', ecran: 'negociations' } },
     enteteListe({ titre: h('h1', {}, TITRE, iconeInfo(EXPLICATION, TITRE)), compteur, actions: [boutonExport] }),
-    barre.element, avis, avisEtats, avisRecherche, zone));
+    barre.element, avis, avisEtats, avisDecision, zone));
 
   const majChampRecherche = () => { if (barre.champ.value !== criteres.recherche) barre.champ.value = criteres.recherche; };
   function changerTri(t) { tri = { critere: t.critere, sens: t.sens }; ecrirePreference(CLE_TRI, `${tri.critere}:${tri.sens}`); rendre(); }
@@ -308,7 +309,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   })[id] ?? null;
   function enteteColonne(c) {
     const actif = tri.critere === c.id;
-    const bouton = c.sansTri ? h('span', { class: 'tri tri-sans' }, c.libelle) : h('button', { type: 'button', class: 'tri', dataset: { tri: c.id }, onclick: () => changerTri(triApresClic(tri, c.id)) }, c.libelle, actif ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null);
+    const bouton = c.sansTri ? h('span', { class: 'tri tri-sans' }, c.libelle) : h('button', { type: 'button', class: 'tri', 'aria-label': c.libelle, dataset: { tri: c.id }, onclick: () => changerTri(triApresClic(tri, c.id)) }, c.sous ? h('span', { class: 'tri-texte' }, h('span', { class: 'tri-titre' }, c.titre), ' ', h('span', { class: 'tri-sous' }, c.sous)) : c.libelle, actif ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null);
     return h('th', { scope: 'col', class: c.droite ? 'neg-droite' : '', dataset: { colonne: c.id }, 'aria-sort': actif ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
       h('div', { class: 'entete-colonne' }, bouton, infoColonne(c.id) ? iconeInfo(infoColonne(c.id), c.libelle) : null,
         c.sansFiltre ? null : entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltree(criteres, c.id), auClic: (colonne) => { void ouvrirFiltres(colonne); } })));
@@ -338,9 +339,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
     barre.element.hidden = !(pret && lignes.length > 0);
     avisEtats.hidden = !(pret && lectureDiscussions !== 'ok');
     avisEtats.textContent = pret && lectureDiscussions !== 'ok' ? `${lectureDiscussions === 'absente' ? bulleCaseNouvelle({ manque_discussion: 'absente' }) : TEXTES.lectureDiscussions} Les états sont déduits des négociations : « En discussion », la facture d’origine, le prix de référence et la somme remboursée manquent pour l’instant.` : '';
-    const rechercheDepartActive = pret && rechercheDepart !== '' && criteres.recherche === rechercheDepart;
-    avisRecherche.hidden = !rechercheDepartActive;
-    avisRecherche.textContent = rechercheDepartActive ? TEXTES.rechercheDepuisCarte(rechercheDepart) : '';
+    avisDecision.hidden = true; avisDecision.replaceChildren();
     avis.hidden = !(pret && lettresSecoursActif);
     avis.textContent = pret && lettresSecoursActif ? TEXTES.lettresIllisibles : '';
     remplir(compteur, '');
@@ -358,14 +357,20 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
         h('a', { class: 'bouton bouton-secondaire', href: lien(ROUTE_HAUSSES), dataset: { action: 'ouvrir-hausses' } }, icone('arrow-up', { taille: 16 }), TEXTES.videBouton)));
       return;
     }
-    affiches = trierNegociations(filtrerNegociations(lignes, criteres, lettres), tri, lettres);
+    const modeDecision = decisionDepart && criteres === criteresDeLaCarte ? (lignes.some((x) => String(x.decision_id) === decisionDepart) ? 'seule' : 'introuvable') : null;
+    affiches = modeDecision === 'seule' ? lignes.filter((x) => String(x.decision_id) === decisionDepart) : trierNegociations(filtrerNegociations(lignes, criteres, lettres), tri, lettres);
+    if (modeDecision) {
+      avisDecision.hidden = false;
+      avisDecision.replaceChildren(modeDecision === 'seule' ? TEXTES.decisionDepuisCarte : TEXTES.decisionIntrouvable, ' ',
+        modeDecision === 'seule' ? h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'tout-effacer' }, title: 'Retire les filtres et montre toutes les lignes', onclick: () => { criteres = { ...CRITERES_VIDES }; majChampRecherche(); rendre(); } }, 'Voir toutes les lignes') : '');
+    }
     majCompteFiltres(nombreFiltres(criteres));
     choixTri.maj(tri.critere, tri.sens);
     const retirer = (cle) => { criteres = retirerCritere(criteres, cle); rendre(); };
     remplir(zonePastilles,
       pastillesFiltres(criteres, lettres).map((p) => h('span', { class: 'pastille-filtre', dataset: { cle: p.cle } }, p.libelle,
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => retirer(p.cle) }, icone('x', { taille: 12 })))),
-      criteresPoses(criteres) && nombreFiltres(criteres) + (String(criteres.recherche).trim() ? 1 : 0) > 1
+      modeDecision !== 'seule' && criteresPoses(criteres) && affiches.length < lignes.length // C7 : dès qu'UN filtre cache des lignes (le filtre État de départ compris)
         ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'tout-effacer' }, title: 'Retire les filtres et montre toutes les lignes', onclick: () => { criteres = { ...CRITERES_VIDES }; majChampRecherche(); rendre(); } }, 'Voir toutes les lignes') : null);
     const fermees = texteLignesFermees(criteres, affiches.length);
     if (fermees) remplir(compteur, fermees);
