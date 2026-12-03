@@ -5,13 +5,13 @@
 -- Utilisation : psql -X -q -At -v ON_ERROR_STOP=1 -f outils/base/empreinte-schema.sql   (sortie : lignes « genre|… »)
 -- Couvre : tables et colonnes (y compris les colonnes des index ; type, non-nul, défaut, ordre), sécurité par ligne (activée, forcée), contraintes (définition, validée),
 -- index, déclencheurs (définition, activé), règles de sécurité, fonctions (arguments, résultat, md5 du corps, réglages, volatilité,
--- security definer), vues (md5 de la définition), types (énumérations), extensions, droits des trois rôles (tables, colonnes visibles
+-- security definer), vues (md5 de la définition), types (énumérations), extensions, droits des quatre rôles (tables, colonnes visibles
 -- par has_table_privilege, fonctions), registre des tables, mode d'emploi. Pas l'heure ni l'identifiant des lignes de structure.
 -- Depuis 050 : le registre et le mode d'emploi lus ici sont ceux de l'espace MODÈLE (les copies des espaces n'entrent pas dans l'empreinte).
 -- La sécurité par ligne forcée vaut aussi pour le compte qui lit : l'espace modèle est posé pour la séance (aucune ligne de sortie).
 do $$ begin perform set_config('app.espace_id', public.espace_modele(), false); end $$;
 with
-roles(r) as (values ('porte'), ('robot_reflets'), ('indicateurs')),
+roles(r) as (values ('porte'), ('robot_reflets'), ('indicateurs'), ('robot_courrier')),   -- robot_courrier : 054 (Courrier PR 1)
 privs(p) as (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE')),
 lignes(l) as (
   select format('table|%s|%s|rls=%s|force=%s', c.relname, c.relkind, c.relrowsecurity, c.relforcerowsecurity)

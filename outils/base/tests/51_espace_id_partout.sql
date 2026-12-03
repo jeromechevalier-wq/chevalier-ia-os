@@ -376,6 +376,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/051_prix_reference.sql
 \ir ../migrations/052_a_negocier.sql
 \ir ../migrations/053_note_suivi.sql
+\ir ../migrations/054_voie_robot_courrier.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

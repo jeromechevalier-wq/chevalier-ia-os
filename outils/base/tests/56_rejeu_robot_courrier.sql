@@ -1,0 +1,267 @@
+-- 56 : le REJEU des migrations sur une base qui a déjà des lignes « robot:courrier » (migration 054, module Courrier V1, PR 1). Données INVENTÉES.
+-- Chaque message d'erreur commence par le numéro du critère de la PR 1 qu'il prouve :
+--   1.8     rejeu complet jusqu'à la dernière migration, sur une base neuve puis sur une base qui a déjà des lignes « robot:courrier » : les contraintes
+--           …_par_ou_liste, …_cree_par_liste (et toutes les « …_liste ») sont VALIDÉES ; l'empreinte du schéma (empreinte-schema.sql) est celle de la base neuve ;
+--           les droits du rôle robot_courrier n'ont pas bougé. (Les droits de porte, robot_reflets et indicateurs sur les TABLES de Courrier ne se testent
+--           qu'à partir de la PR 2, qui crée ces tables : critère 2.17. Ici, on vérifie qu'aucune table courrier_… n'existe encore.)
+--   1.8 bis 010 rejouée AVEC et SANS la variable email_jerome ne réécrit aucune ligne « robot:courrier » (ni « qui », ni « par où »). Le rejeu complet se fait
+--           SANS email_jerome (procédure de 054 et REGLES.md) : avec elle, 010, jouée entre 009 (ancienne liste) et 054, réécrirait ces lignes en « n8n » ;
+--           054 le REFUSE alors (garde-fou), et la transaction annule tout : aucune ligne changée.
+-- La liste des migrations rejouées ci-dessous est à compléter à chaque nouvelle migration (vérifié par tests/base-espace-partout.test.js, E-7 bis).
+\ir aides.inc
+
+-- ------------------------------------------------------------------ 1.8 : base neuve (migrations jouées deux fois par tester.js)
+create or replace function pg_temp.listes_non_validees() returns text language sql as $$
+  select string_agg(c.relname || '.' || k.conname, ', ' order by 1) from pg_constraint k join pg_class c on c.oid = k.conrelid
+   where c.relnamespace = 'public'::regnamespace and k.contype = 'c' and k.conname like '%\_liste' and not k.convalidated
+$$;
+-- Les droits du robot (tables, colonnes, fonctions), pour les comparer avant / après le rejeu.
+create or replace function pg_temp.droits_robot() returns text language sql as $$
+  select coalesce(string_agg(x, '|' order by x), '') from (
+    select 'table:' || c.relname || ':' || p.p as x
+      from pg_class c cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE')) p(p)
+     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') and has_table_privilege('robot_courrier', c.oid, p.p)
+    union all
+    select 'fonction:' || p.oid::regprocedure::text from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and has_function_privilege('robot_courrier', p.oid, 'execute')
+       and not exists (select 1 from pg_depend d where d.objid = p.oid and d.classid = 'pg_proc'::regclass and d.deptype = 'e')
+    union all
+    select 'schema:usage' where has_schema_privilege('robot_courrier', 'public', 'usage')) s
+$$;
+do $$
+begin
+  if pg_temp.listes_non_validees() is not null then
+    raise exception '1.8 : base neuve : contraintes de liste fermée non validées : %', pg_temp.listes_non_validees();
+  end if;
+  if exists (select 1 from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname like 'courrier\_%') then
+    raise exception '1.8 : une table courrier_… existe déjà : ses droits après le rejeu de 007 doivent être testés ici (critère 2.17)';
+  end if;
+end $$;
+create temp table droits_avant_56 as select pg_temp.droits_robot() as d;
+
+-- L'empreinte du schéma de la base neuve, écrite dans un dossier temporaire (supprimé à la fin).
+\set d56 `mktemp -d`
+\o :d56/avant.txt
+\ir ../empreinte-schema.sql
+\o
+
+-- ------------------------------------------------------------------ Des lignes « robot:courrier » (comme le robot les écrira)
+-- Une fiche écrite avec la personne et le chemin du robot (cree_par, modifie_par, par_ou, journal automatique et journal métier), et une ligne de journal
+-- ajoutée sous le rôle robot_courrier lui-même.
+select pg_temp.entrer('espace-a', 'robot:courrier');
+select set_config('app.par_ou', 'robot:courrier', false);
+create temp table repere_56 as
+  select public.creer_chantier('Chantier R (inventé)', null, 'Client R', 'Adresse R', 100, 'en_cours', null, null, 'robot:courrier') as chantier_id;
+grant select on repere_56 to public;
+set role robot_courrier;
+insert into public.journal_modifications (table_nom, action, qui) values ('chantiers', 'insert', 'robot:courrier');
+reset role;
+select set_config('app.par_ou', '', false);
+select pg_temp.entrer('espace-a', 'migration');
+
+-- L'état des lignes « robot:courrier » (empreinte de leur contenu), à comparer après chaque rejeu.
+create or replace function pg_temp.lignes_robot() returns text language sql as $$
+  select (select string_agg(c.id || ':' || c.cree_par || ':' || c.modifie_par || ':' || coalesce(c.par_ou, '-'), '|' order by c.id)
+            from public.chantiers c where c.cree_par = 'robot:courrier')
+      || '#' || (select string_agg(j.id || ':' || j.qui || ':' || coalesce(j.par_ou, '-'), '|' order by j.id)
+            from public.journal_modifications j where j.qui = 'robot:courrier')
+$$;
+do $$
+declare v_c int; v_j int;
+begin
+  select count(*)::int into v_c from public.chantiers where cree_par = 'robot:courrier' and modifie_par = 'robot:courrier' and par_ou = 'robot:courrier';
+  select count(*)::int into v_j from public.journal_modifications where qui = 'robot:courrier' and par_ou = 'robot:courrier';
+  perform pg_temp.egal(v_c, 1, '1.8 : une fiche « robot:courrier » plantée');
+  if v_j < 2 then raise exception '1.8 : au moins deux lignes de journal « robot:courrier » plantées (trouvé %)', v_j; end if;
+end $$;
+create temp table lignes_avant_56 as select pg_temp.lignes_robot() as l;
+
+-- ------------------------------------------------------------------ 1.8 bis : 010 rejouée seule, AVEC puis SANS l'e-mail
+\set email_jerome 'jerome@exemple.test'
+\ir ../migrations/010_nettoyage_au_format.sql
+\unset email_jerome
+\ir ../migrations/010_nettoyage_au_format.sql
+select pg_temp.entrer('espace-a', 'migration');
+do $$
+begin
+  perform pg_temp.egal(pg_temp.lignes_robot(), (select l from lignes_avant_56), '1.8 bis : 010 (avec puis sans email_jerome) ne réécrit aucune ligne robot:courrier');
+  perform pg_temp.egal((select count(*)::int from public.journal_modifications where action = 'mise_au_format'), 0, '1.8 bis : aucune mise au format');
+  if pg_temp.listes_non_validees() is not null then
+    raise exception '1.8 bis : après 010, contraintes non validées : %', pg_temp.listes_non_validees();
+  end if;
+end $$;
+
+-- ------------------------------------------------------------------ 1.8 : rejeu complet (sans email_jerome), jusqu'à la DERNIÈRE migration
+select pg_temp.entrer(null, '');
+\ir ../migrations/001_socle.sql
+\ir ../migrations/002_referentiels.sql
+\ir ../migrations/003_reflets.sql
+\ir ../migrations/004_factures.sql
+\ir ../migrations/005_fonctions_metier.sql
+\ir ../migrations/006_vues.sql
+\ir ../migrations/007_droits_et_registre.sql
+\ir ../migrations/008_porte.sql
+\ir ../migrations/009_listes_fermees.sql
+\ir ../migrations/010_nettoyage_au_format.sql
+\ir ../migrations/011_derniere_information.sql
+\ir ../migrations/012_cadenas_et_tracage.sql
+\ir ../migrations/013_mode_d_emploi.sql
+\ir ../migrations/014_catalogue_vente.sql
+\ir ../migrations/015_ouvrages_composants.sql
+\ir ../migrations/016_articles_vente_references.sql
+\ir ../migrations/017_devis.sql
+\ir ../migrations/018_noms_generiques_catalogue.sql
+\ir ../migrations/019_ibans_faux.sql
+\ir ../migrations/020_cles_metier.sql
+\ir ../migrations/021_fournisseurs_modifiables.sql
+\ir ../migrations/022_decider_facture.sql
+\ir ../migrations/023_voie_n8n.sql
+\ir ../migrations/024_iban_malgre_alerte.sql
+\ir ../migrations/025_code_chantier_fige.sql
+\ir ../migrations/026_changer_chantier_facture.sql
+\ir ../migrations/027_fournisseur_essai.sql
+\ir ../migrations/028_iban_saisi_et_fournisseur_cree.sql
+\ir ../migrations/029_defaire_groupe.sql
+\ir ../migrations/030_refus_sans_trace.sql
+\ir ../migrations/031_valider_rapprochement.sql
+\ir ../migrations/032_verrou_iban.sql
+\ir ../migrations/033_iban_saisi_antifraude.sql
+\ir ../migrations/034_ancien_chantier_attendu.sql
+\ir ../migrations/035_poids_et_sans_equivalent.sql
+\ir ../migrations/036_facture_test.sql
+\ir ../migrations/037_iban_facture_refusee.sql
+\ir ../migrations/038_suggestion_verrou_reference.sql
+\ir ../migrations/039_vues_prix_rapides.sql
+\ir ../migrations/040_refus_memorise.sql
+\ir ../migrations/041_iban_faux_ailleurs_facture.sql
+\ir ../migrations/042_balai_suggestions_seules.sql
+\ir ../migrations/043_hausses_traitees.sql
+\ir ../migrations/044_periode_achats.sql
+\ir ../migrations/045_prix_lignes_rapprochements_rapides.sql
+\ir ../migrations/046_surcout_mois_couverts.sql
+\ir ../migrations/047_calcul_surcout.sql
+\ir ../migrations/048_resultats_negociation.sql
+\ir ../migrations/049_surcout_fournisseurs.sql
+\ir ../migrations/050_espace_id_partout.sql
+\ir ../migrations/051_prix_reference.sql
+\ir ../migrations/052_a_negocier.sql
+\ir ../migrations/053_note_suivi.sql
+\ir ../migrations/054_voie_robot_courrier.sql
+\ir aides.inc
+select pg_temp.entrer('espace-a', 'migration');
+do $$
+begin
+  if pg_temp.listes_non_validees() is not null then
+    raise exception '1.8 : après le rejeu complet, contraintes de liste fermée non validées : %', pg_temp.listes_non_validees();
+  end if;
+  perform pg_temp.egal(pg_temp.lignes_robot(), (select l from lignes_avant_56), '1.8 bis : le rejeu complet (sans email_jerome) ne réécrit aucune ligne robot:courrier');
+  perform pg_temp.egal(pg_temp.droits_robot(), (select d from droits_avant_56), '1.8 : les droits de robot_courrier sont les mêmes après le rejeu');
+end $$;
+-- Après le rejeu, le robot écrit toujours (la contrainte élargie est en place).
+select pg_temp.entrer('espace-a', 'robot:courrier');
+select set_config('app.par_ou', 'robot:courrier', false);
+set role robot_courrier;
+insert into public.journal_modifications (table_nom, action, qui) values ('chantiers', 'insert', 'robot:courrier');
+reset role;
+select set_config('app.par_ou', '', false);
+
+-- ------------------------------------------------------------------ 1.8 bis : rejeu complet AVEC l'e-mail = REFUSÉ par 054, tout est annulé
+-- Comme la procédure réelle : une seule transaction. ON_ERROR_ROLLBACK : chaque commande a son point de reprise, pour que le refus de 054 reste
+-- le DERNIER message d'erreur (aucune autre commande n'échoue) ; puis rollback de toute la transaction.
+-- Photo des lignes juste avant (une ligne de journal a été ajoutée après le rejeu précédent).
+select pg_temp.entrer('espace-a', 'migration');
+create temp table lignes_avant_refus_56 as select pg_temp.lignes_robot() as l;
+select pg_temp.entrer(null, '');
+\set email_jerome 'jerome@exemple.test'
+\set ON_ERROR_STOP 0
+\set ON_ERROR_ROLLBACK on
+begin;
+\ir ../migrations/010_nettoyage_au_format.sql
+\ir ../migrations/010_nettoyage_au_format.sql
+\ir ../migrations/001_socle.sql
+\ir ../migrations/002_referentiels.sql
+\ir ../migrations/003_reflets.sql
+\ir ../migrations/004_factures.sql
+\ir ../migrations/005_fonctions_metier.sql
+\ir ../migrations/006_vues.sql
+\ir ../migrations/007_droits_et_registre.sql
+\ir ../migrations/008_porte.sql
+\ir ../migrations/009_listes_fermees.sql
+\ir ../migrations/010_nettoyage_au_format.sql
+\ir ../migrations/011_derniere_information.sql
+\ir ../migrations/012_cadenas_et_tracage.sql
+\ir ../migrations/013_mode_d_emploi.sql
+\ir ../migrations/014_catalogue_vente.sql
+\ir ../migrations/015_ouvrages_composants.sql
+\ir ../migrations/016_articles_vente_references.sql
+\ir ../migrations/017_devis.sql
+\ir ../migrations/018_noms_generiques_catalogue.sql
+\ir ../migrations/019_ibans_faux.sql
+\ir ../migrations/020_cles_metier.sql
+\ir ../migrations/021_fournisseurs_modifiables.sql
+\ir ../migrations/022_decider_facture.sql
+\ir ../migrations/023_voie_n8n.sql
+\ir ../migrations/024_iban_malgre_alerte.sql
+\ir ../migrations/025_code_chantier_fige.sql
+\ir ../migrations/026_changer_chantier_facture.sql
+\ir ../migrations/027_fournisseur_essai.sql
+\ir ../migrations/028_iban_saisi_et_fournisseur_cree.sql
+\ir ../migrations/029_defaire_groupe.sql
+\ir ../migrations/030_refus_sans_trace.sql
+\ir ../migrations/031_valider_rapprochement.sql
+\ir ../migrations/032_verrou_iban.sql
+\ir ../migrations/033_iban_saisi_antifraude.sql
+\ir ../migrations/034_ancien_chantier_attendu.sql
+\ir ../migrations/035_poids_et_sans_equivalent.sql
+\ir ../migrations/036_facture_test.sql
+\ir ../migrations/037_iban_facture_refusee.sql
+\ir ../migrations/038_suggestion_verrou_reference.sql
+\ir ../migrations/039_vues_prix_rapides.sql
+\ir ../migrations/040_refus_memorise.sql
+\ir ../migrations/041_iban_faux_ailleurs_facture.sql
+\ir ../migrations/042_balai_suggestions_seules.sql
+\ir ../migrations/043_hausses_traitees.sql
+\ir ../migrations/044_periode_achats.sql
+\ir ../migrations/045_prix_lignes_rapprochements_rapides.sql
+\ir ../migrations/046_surcout_mois_couverts.sql
+\ir ../migrations/047_calcul_surcout.sql
+\ir ../migrations/048_resultats_negociation.sql
+\ir ../migrations/049_surcout_fournisseurs.sql
+\ir ../migrations/050_espace_id_partout.sql
+\ir ../migrations/051_prix_reference.sql
+\ir ../migrations/052_a_negocier.sql
+\ir ../migrations/053_note_suivi.sql
+\ir ../migrations/054_voie_robot_courrier.sql
+rollback;
+\set ON_ERROR_ROLLBACK off
+\set ON_ERROR_STOP 1
+\unset email_jerome
+select (:'LAST_ERROR_MESSAGE' like '054 : rejeu avec la variable email_jerome refusé%') as rejeu_email_refuse \gset
+\if :rejeu_email_refuse
+\else
+do $$ begin raise exception '1.8 bis : 054 aurait dû refuser le rejeu complet avec email_jerome'; end $$;
+\endif
+select pg_temp.entrer('espace-a', 'migration');
+do $$
+begin
+  perform pg_temp.egal(coalesce(current_setting('nettoyage.email_jerome', true), ''), '', '1.8 bis : la variable de 010 est annulée avec la transaction');
+  perform pg_temp.egal(pg_temp.lignes_robot(), (select l from lignes_avant_refus_56), '1.8 bis : rejeu avec email_jerome refusé : aucune ligne robot:courrier changée');
+  perform pg_temp.egal((select count(*)::int from public.journal_modifications where action = 'mise_au_format'), 0, '1.8 bis : aucune mise au format gardée');
+  if pg_temp.listes_non_validees() is not null then
+    raise exception '1.8 bis : après le refus, contraintes non validées : %', pg_temp.listes_non_validees();
+  end if;
+end $$;
+
+-- L'empreinte après le rejeu = celle de la base neuve (contraintes validées comprises).
+select pg_temp.entrer(null, '');
+\o :d56/apres.txt
+\ir ../empreinte-schema.sql
+\o
+\set ecart56 `diff -q :d56/avant.txt :d56/apres.txt >/dev/null 2>&1 && test -s :d56/avant.txt && echo identique || echo different`
+select :'ecart56' = 'identique' as empreinte56_ok \gset
+\set nettoyage56 `rm -f :d56/avant.txt :d56/apres.txt && rmdir :d56 && echo ok`
+\if :empreinte56_ok
+\else
+do $$ begin raise exception '1.8 : l''empreinte du schéma après le rejeu complet diffère de celle de la base neuve'; end $$;
+\endif
+select pg_temp.entrer(null, '');
