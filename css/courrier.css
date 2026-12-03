@@ -1,0 +1,51 @@
+/* Module Courrier (PR 8, 03/12/2026) : la liste des pièces et l'écran de tri. Aucune couleur ni taille en dur : seulement les variables de tokens.css (lisible en thème clair et sombre).
+   Pas de version téléphone : la même mise en page, rétrécie. Toutes les classes commencent par « courrier- » (ou sont rangées sous .page-courrier) : rien ne change sur les autres écrans. */
+.page-courrier { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; }
+.courrier-titre { display: inline-flex; align-items: center; gap: var(--esp-2); }
+.page-courrier .badge-attention, .courrier-etat-a-valider { background: color-mix(in srgb, var(--attention) 20%, transparent); color: var(--attention); }
+.page-courrier .badge-succes, .courrier-etat-range { background: color-mix(in srgb, var(--succes) 20%, transparent); color: var(--succes); }
+.courrier-etat { white-space: normal; }
+/* Le bandeau « boîte non lue » est le cadre « IBAN suspects » de Fournisseurs : ses deux règles propres à la page Fournisseurs sont reprises ici pour la page Courrier (même rendu). */
+.page-courrier .cadre-suspects.carte-section > h2 .cadre-suspects-resume > .icone { flex: none; color: var(--retard); }
+.page-courrier .cadre-suspects.carte-section > h2 .cadre-suspects-chevron .icone { color: var(--texte2); }
+
+/* Pastilles d'état (À valider · Rangés · Tous) : sur UNE ligne. */
+.courrier-pastilles { display: flex; flex-wrap: nowrap; gap: var(--esp-3); align-items: center; margin-top: var(--esp-3); }
+.courrier-pastille { display: inline-flex; align-items: center; gap: var(--esp-2); height: var(--h-ctrl-petit); padding: 0 var(--esp-5); border: 1px solid var(--bordure-forte); border-radius: 999px; background: transparent; color: var(--texte); font: inherit; font-size: var(--fs-menu); cursor: pointer; white-space: nowrap; }
+.courrier-pastille:hover { background: var(--survol); }
+.courrier-pastille.actif { border-color: var(--accent-trait); background: var(--accent-a1f); font-weight: var(--poids-moyen); }
+.courrier-pastille:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+.courrier-pastille-nombre { font-weight: var(--poids-moyen); }
+
+/* Tableau : une ligne par pièce. */
+.tableau-courrier td { vertical-align: top; }
+.courrier-recu { display: flex; flex-direction: column; white-space: nowrap; }
+.courrier-jour { font-weight: var(--poids-moyen); }
+.courrier-heure { color: var(--texte2); font-size: var(--fs-petit); }
+.courrier-expediteur, .courrier-piece, .courrier-proposition { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; overflow-wrap: anywhere; }
+.courrier-nom { font-weight: var(--poids-moyen); }
+.courrier-objet, .courrier-piece-type, .courrier-regle, .courrier-piece-texte-non-gardee { color: var(--texte2); font-size: var(--fs-petit); }
+.courrier-proposition .badge { align-self: flex-start; }
+.courrier-sans-proposition { color: var(--texte2); }
+.tableau-courrier tr.ligne-liste:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: -2px; }
+
+/* Nom de pièce cliquable (lecteur et cadre de droite) : souligné au survol. */
+.courrier-piece-lien { display: inline; padding: 0; border: 0; background: none; color: var(--texte); font: inherit; font-weight: var(--poids-moyen); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.courrier-piece-lien:hover, .courrier-piece-lien:focus-visible { text-decoration: underline; text-decoration-color: var(--accent-trait); text-underline-offset: 3px; }
+.courrier-piece-lien:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
+.courrier-piece-non-enregistree { color: var(--texte2); font-weight: var(--poids-normal); }
+
+/* Lecteur d'e-mail. */
+.courrier-lecteur { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; white-space: normal; }
+.courrier-lecteur-titre { margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.courrier-ligne { margin: 0; overflow-wrap: anywhere; }
+.courrier-ligne-etiquette { color: var(--texte2); }
+.courrier-non-verifie { color: var(--retard); font-size: var(--fs-petit); }
+.courrier-bloc-piece { display: flex; flex-direction: column; gap: var(--esp-1); }
+.courrier-sur-titre { color: var(--texte2); font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .04em; }
+.courrier-corps { white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon-petit); background: var(--panneau2); }
+.courrier-corps-coupe { margin: 0; color: var(--texte2); font-size: var(--fs-petit); }
+
+/* Zone « Détail » (④), repliée. */
+.courrier-detail summary { cursor: pointer; color: var(--texte2); }
+.courrier-detail-liste { margin: var(--esp-3) 0 0; padding-left: var(--esp-7); display: flex; flex-direction: column; gap: var(--esp-1); }

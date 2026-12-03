@@ -62,6 +62,8 @@ export const SOCLE = geler({
  *  badge       : pastille rouge « à valider » du module (facultatif, 22/10/2026) : { ecran, texte }. `ecran` = route de l'écran où se trouvent les choses à traiter (l'entrée de menu y arrive quand le nombre est > 0,
  *                et son onglet affiche le nombre) ; `texte` = fin de la phrase lue par les lecteurs d'écran (« 3 à valider »). La coque est GÉNÉRIQUE : le module fournit l'écoute dans son API (`ecouterBadge(rappel)`, le rappel reçoit un nombre) ;
  *                un module sans `badge` ne change rien ;
+ *  compteurMenu: nombre affiché sur l'UNIQUE entrée du menu du module (facultatif, Courrier PR 8, 03/12/2026) : { cle, couleur: 'jaune' | 'gris', texte } ; lu par `lireCompteurMenu(cle)` de l'API du module
+ *                (même mécanisme que `rubriques`, badges.js : inconnu = rien, 0 = coche verte) ;
  *  horsMenu    : `true` = le module n'a pas d'entrée dans le menu principal (il s'ouvre depuis le menu utilisateur) mais garde ses écrans et son interrupteur ;
  *                Tous les modules existent chez Jérôme comme chez les clients (décision du 18/10/2026) : plus de champ « réservé aux clients ».
  *  surReglage  : `true` = le module n'est JAMAIS monté sans le champ `modules` d'une maison (reglages_maison/ecran) : pas au CRM de Jérôme tant que ce champ est absent,
@@ -185,22 +187,28 @@ export const MODULES_DECLARES = geler([
     dependances: [],
   },
   {
-    // Courrier V1 (PR 2, 03/12/2026) : tables et dépôt (serveur) seulement. AUCUN écran avant la PR 8 : `ecrans: []` et pas d'`entreeMenu` (sans `entreeMenu`, le menu mettrait tous les écrans
-    // au menu : ici il n'y en a pas, donc aucune entrée « Courrier » ; `premiereRoute` et `maison-modules.js` savent ignorer un module sans écran). Les données vivent dans la base de l'espace ;
-    // même régime que les modules Achats : `seulJerome` (jamais sur la plateforme des clients) et `surReglage` (monté seulement si le champ `modules` de la maison le liste).
-    // `etiquettes` : le lien étiquette → modules qui la rendent utilisable, LU ici (jamais écrit en dur dans le service des étiquettes) : une étiquette dont le module cible est `achats`
+    // Courrier V1 : tables et dépôt (PR 2, 03/12/2026), puis l'ÉCRAN (PR 8, 03/12/2026) : l'entrée « Courrier » du menu (`entreeMenu`) avec le nombre de PIÈCES à valider en jaune (`compteurMenu`,
+    // lu par `lireCompteurMenu` du module), la liste (courrier/liste) et l'écran de tri d'une pièce (courrier/tri/<id>, hors menu). Les données vivent dans la base de l'espace ;
+    // même régime que les modules Achats : `seulJerome` (jamais sur la plateforme des clients) et `surReglage` (monté seulement si le champ `modules` de la maison le liste) : sans le module
+    // dans ce champ, aucune entrée de menu.
+    // `etiquettes` : le lien étiquette → modules qui la rendent utilisable, LU ici (jamais écrit en dur dans le service des étiquettes ni dans l'écran) : une étiquette dont le module cible est `achats`
     // n'est active que si `achatsfactures` l'est (Facture et BL) ; `courrier` (Sans suite) l'est dès que le module Courrier l'est.
     id: 'courrier',
     nom: 'Courrier',
-    version: '0.1.0',
+    version: '0.2.0',
     libelleMenu: 'Courrier',
     iconeMenu: 'mail',
     prefixe: 'courrier',
     seulJerome: true,
     surReglage: true,
     etiquettes: { achats: ['achatsfactures'], courrier: ['courrier'] },
-    reglages: { sections: [], resume: 'Le Courrier n’a pas encore d’écran ni de réglage : ses données vivent dans la base de l’espace.' },
-    ecrans: [],
+    reglages: { sections: [], resume: 'Le Courrier se lit et se trie dans la base de l’espace ; ses réglages (règles du tri, étiquettes, export) arrivent dans une prochaine étape.' },
+    entreeMenu: 'courrier/liste',
+    compteurMenu: { cle: 'courrier.pieces-a-valider', couleur: 'jaune', texte: 'pièces à valider' }, // le nombre jaune du menu : les PIÈCES à valider (une pièce rangée en échec y reste)
+    ecrans: [
+      { route: 'courrier/liste', libelle: 'Courrier', icone: 'mail' },
+      { route: 'courrier/tri', libelle: 'Trier une pièce', icone: 'mail' }, // courrier/tri/<identifiant de la pièce> : hors menu (l'entrée unique est courrier/liste)
+    ],
     collections: [],
     outilsMcp: [],
     dependances: [],
@@ -753,7 +761,7 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [] } = {}) {
   const blocs = [];
   for (const m of MODULES_DECLARES) {
     if (!actifs.includes(m.id)) continue;
-    if (!m.ecrans.length && !m.entreeMenu) continue; // module sans écran (Courrier avant la PR 8) : ni bloc ni entrée dans le menu
+    if (!m.ecrans.length && !m.entreeMenu) continue; // module sans écran : ni bloc ni entrée dans le menu
     const groupe = groupeDuModule(m.id);
     const id = groupe ? groupe.id : m.id;
     let bloc = blocs.find((b) => b.id === id);
@@ -764,7 +772,7 @@ export function blocsDuMenu(actifs, { visibles = [], supplements = [] } = {}) {
     bloc.modules.push(m.id);
     if (m.entreeMenu) {
       // Une seule entrée pour tout le module ; `prefixe` sert à l'allumer sur chacun de ses écrans. Les écrans restent déclarés (routes servies, onglets) mais hors menu.
-      bloc.entrees.push({ chemin: m.entreeMenu, libelle: m.libelleMenu, icone: m.iconeMenu, prefixe: m.prefixe, ...(m.badge ? { module: m.id, badge: m.badge } : {}), ...(m.horsMenu ? { horsMenu: true } : {}) });
+      bloc.entrees.push({ chemin: m.entreeMenu, libelle: m.libelleMenu, icone: m.iconeMenu, prefixe: m.prefixe, ...(m.badge ? { module: m.id, badge: m.badge } : {}), ...(m.compteurMenu ? { module: m.id, compteur: m.compteurMenu } : {}), ...(m.horsMenu ? { horsMenu: true } : {}) });
       bloc.entrees.push(...m.ecrans.filter((e) => e.route !== m.entreeMenu).map((e) => ({ chemin: e.route, libelle: e.libelle, icone: e.icone, horsMenu: !(e.auMenu || visibles.includes(e.route)) }))); // `auMenu` : écran toujours au menu (replié comme élargi, jamais dans le menu d'un portail) ; `visibles` : routes que le portail remet au menu
     } else {
       bloc.entrees.push(...m.ecrans.map((e) => ({ chemin: e.route, libelle: e.libelle, icone: e.icone, ...(m.horsMenu ? { horsMenu: true } : {}) })));

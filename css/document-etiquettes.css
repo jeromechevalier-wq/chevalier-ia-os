@@ -21,3 +21,8 @@
 .de-resultat { margin: 0; padding: var(--esp-4) var(--esp-5); border: 1px solid var(--succes); border-radius: var(--rayon-petit); background: color-mix(in srgb, var(--succes) 12%, transparent); color: var(--texte); font-size: var(--fs-menu); }
 .de-resultat-lien { color: var(--succes); }
 .de-erreur-texte { display: flex; align-items: center; gap: var(--esp-3); }
+/* PR 8 du Courrier : « Corriger » grisé avec sa bulle, rangement en échec, zone « Détail ». */
+.de-boutons { align-items: center; }
+.de-corriger-bloque { display: inline-flex; align-items: center; }
+.de-echec-rangement { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
+.de-detail { color: var(--texte2); font-size: var(--fs-menu); overflow-wrap: anywhere; }

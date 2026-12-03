@@ -127,30 +127,31 @@ describe('Courrier PR 2 : dépôt, étiquettes, module', () => {
     assert.deepEqual(moduleDeclare('courrier').etiquettes, { achats: ['achatsfactures'], courrier: ['courrier'] });
   });
 
-  test('2.12 module courrier déclaré (ecrans vide, sans entreeMenu) : aucune entrée « Courrier » au menu, premiereRoute ne plante pas, exception de registre.test.js, montage prêt', async () => {
+  test('2.12 module courrier déclaré (écran livré par la PR 8) : une seule entrée « Courrier » au menu avec son nombre jaune, courrier/tri hors menu, seulJerome et surReglage, montage prêt', async () => {
     const m = moduleDeclare('courrier');
     assert.ok(m);
-    assert.deepEqual([...m.ecrans], []);
-    assert.equal(m.entreeMenu, undefined);
+    assert.deepEqual(m.ecrans.map((e) => e.route), ['courrier/liste', 'courrier/tri']);
+    assert.equal(m.entreeMenu, 'courrier/liste');
+    assert.deepEqual(m.compteurMenu, { cle: 'courrier.pieces-a-valider', couleur: 'jaune', texte: 'pièces à valider' });
     assert.equal(m.seulJerome, true);
     assert.equal(m.surReglage, true);
-    assert.deepEqual(blocsDuMenu(['courrier']), [], 'allumé seul : aucun bloc, aucune entrée');
-    const blocs = blocsDuMenu(['affaires', 'courrier']);
-    assert.ok(!blocs.some((b) => b.modules.includes('courrier') || b.libelle === 'Courrier' || b.entrees.some((e) => e.libelle === 'Courrier')));
-    assert.equal(premiereRoute(['courrier']), null);
+    const blocs = blocsDuMenu(['courrier']);
+    const entrees = blocs.flatMap((b) => b.entrees);
+    assert.equal(entrees.filter((e) => !e.horsMenu).length, 1, 'une seule entrée visible');
+    assert.equal(entrees.find((e) => !e.horsMenu).libelle, 'Courrier');
+    assert.equal(entrees.find((e) => !e.horsMenu).compteur.cle, 'courrier.pieces-a-valider');
+    assert.equal(entrees.find((e) => e.chemin === 'courrier/tri').horsMenu, true);
+    assert.deepEqual(blocsDuMenu([]), [], 'module éteint : aucune entrée');
     assert.equal(premiereRoute(['courrier', 'affaires']), 'crm/accueil');
     assert.match(readFileSync(new URL('./registre.test.js', import.meta.url), 'utf8'), /m\.id === 'courrier'/);
     const montage = MODULES.find((x) => x.id === 'courrier');
     assert.equal(typeof montage.monter, 'function');
-    assert.deepEqual(montage.entrees, []);
-    // Dans une maison qui le liste, il est monté ; jamais sans réglage ; jamais l'accueil (aucun écran).
+    // Dans une maison qui le liste, il est monté ; jamais sans réglage.
     const tous = MODULES;
     assert.equal(modulesDeLaMaison(tous, { titulaire: true }).modules.some((x) => x.id === 'courrier'), false);
     const maison = modulesDeLaMaison(tous, { titulaire: true, brut: ['courrier', 'achatsfactures'] });
     assert.ok(maison.modules.some((x) => x.id === 'courrier'));
-    assert.equal(maison.accueil, 'achatsfactures/liste');
-    assert.equal(modulesDeLaMaison(tous, { titulaire: false, brut: ['courrier'] }).accueil, 'reglages');
-    assert.ok(MODULES_DECLARES.every((d) => d.ecrans.length > 0 || d.id === 'courrier'));
+    assert.equal(modulesDeLaMaison(tous, { titulaire: false, brut: ['courrier'] }).accueil, 'courrier/liste');
   });
 
   test('2.18 deux e-mails de même Message-ID : contenu différent → deux lignes et deux fichiers bruts ; contenu identique → une ligne, un fichier ; sans Message-ID → empreinte', async () => {

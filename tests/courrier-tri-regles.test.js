@@ -402,7 +402,8 @@ describe('Courrier PR 3 : ajouter et retirer une règle', () => {
     const fichiers = [];
     const parcourir = (d) => { for (const f of readdirSync(d, { withFileTypes: true })) { const c = path.join(d, f.name); if (f.isDirectory()) { if (f.name !== 'node_modules') parcourir(c); } else if (c.endsWith('.js')) fichiers.push(c); } };
     dossiers.forEach(parcourir);
-    const ecrivent = fichiers.filter((f) => /courrier|assistant-courrier/.test(path.basename(f)) || /\/courrier\//.test(f)).filter((f) => /normalize\(\s*['"]NFD['"]\s*\)/.test(readFileSync(f, 'utf8')));
+    const ecrivent = fichiers.filter((f) => /courrier|assistant-courrier/.test(path.basename(f)) || /\/courrier\//.test(f)).filter((f) => !/js\/modules\/courrier\/logique\.js$/.test(f)) // la loupe de l'écran (PR 8) ignore les accents pour CHERCHER : ce n'est pas la recette des règles
+      .filter((f) => /normalize\(\s*['"]NFD['"]\s*\)/.test(readFileSync(f, 'utf8')));
     assert.deepEqual(ecrivent.map((f) => path.relative(RACINE, f)), ['functions/src/base/courrier-regles.js'], 'un seul endroit écrit la recette');
     for (const f of ['courrier-actions.js', 'courrier-base.js', 'assistant-courrier.js']) {
       const t = readFileSync(path.join(RACINE, 'functions/src/base', f), 'utf8');

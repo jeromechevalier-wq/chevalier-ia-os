@@ -215,8 +215,11 @@ describe('registre : le menu de Jérôme (modules, routes, écrans ; Archives et
     ] },
     // Ajout voulu (28/11/2026) : Devis 0.2.0 (catalogue dans la base d'une maison), juste après Devis ; jamais monté sans le champ `modules` d'une maison (`surReglage`).
     { id: 'devisbase', libelle: 'Devis 0.2.0', icone: 'file-text', prefixe: 'devisbase', surReglage: true, seulJerome: true, entrees: [{ chemin: 'devisbase/catalogue', libelle: 'Catalogue', icone: 'list' }] },
-    // Ajout voulu (Courrier V1, PR 2, 03/12/2026) : module sans écran avant la PR 8 (entrees vide, jamais au menu), monté seulement dans une maison qui le liste.
-    { id: 'courrier', libelle: 'Courrier', icone: 'mail', prefixe: 'courrier', surReglage: true, seulJerome: true, entrees: [] },
+    // Ajout voulu (Courrier V1, PR 2, 03/12/2026) : module sans écran avant la PR 8 (écrans livrés le 03/12/2026), monté seulement dans une maison qui le liste.
+    { id: 'courrier', libelle: 'Courrier', icone: 'mail', prefixe: 'courrier', surReglage: true, seulJerome: true, entrees: [
+      { chemin: 'courrier/liste', libelle: 'Courrier', icone: 'mail' },
+      { chemin: 'courrier/tri', libelle: 'Trier une pièce', icone: 'mail' }, // courrier/tri/<identifiant> : hors menu (PR 8, 03/12/2026) ; l'entrée visible est courrier/liste avec son nombre jaune
+    ] },
     // Ajout voulu (veille vendable en module, étape 1, 2026-10-14) : le menu du CRM gagne « Veille » après Projets.
     { id: 'veille', libelle: 'Veille', icone: 'globe', prefixe: 'veille', entrees: [
       { chemin: 'veille/contenus', libelle: 'Contenus', icone: 'file-text' },

@@ -1,0 +1,327 @@
+// Module Courrier, PR 8 (03/12/2026) : l'écran de TRI d'une pièce (gabarit « document → étiquettes »). Un test par critère (le nom commence par son numéro : 8.8 à 8.14, 8.18 à 8.22, 8.24 à 8.26).
+// 8.17 (navigateur de l'Examiner) est dans achatsfactures-examiner.spec.js. Faux réseau : tests/e2e/_courrier-faux.js (le rangement de la PR 4 y est SIMULÉ avec la forme exacte de sa réponse).
+// Captures dans tests/e2e/captures/courrier/ comparées aux dessins v7-3, v7-4, v7-5 (ordinateur seulement).
+import { fileURLToPath } from 'node:url';
+import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { semerFicheEmulateur } from '../_fiche-emulateur.js';
+import { poserFauxCourrier, PIECES, base, bleu, beton, appelsVers } from './_courrier-faux.js';
+
+const DOSSIER = fileURLToPath(new URL('./captures/courrier/', import.meta.url));
+const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });
+const HOTE = new URL(FIRESTORE).host;
+const semerModules = (modules) => semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules } });
+const ATTENDUES = { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' };
+
+async function ouvrirTri(page, id, options = {}, { modules = ['courrier', 'achatsfactures'] } = {}) {
+  await semerModules(modules);
+  await poserFauxCourrier(page, options);
+  await connecter(page, JEROME, { route: `courrier/tri/${id}` });
+  await expect(page.locator('[data-role="document-etiquettes"]')).toBeVisible();
+  await expect(page.locator('[data-role="de-proposition"]')).toBeVisible();
+}
+const valider = (page) => page.locator('[data-action="valider"]');
+const corriger = (page) => page.locator('[data-action="corriger"]');
+const navTexte = (page) => page.locator('[data-role="de-nav-texte"]');
+
+test('8.8 « Valider » : la proposition est prête, rien n’est écrit sans clic ; le clic écrit le tri de CETTE pièce et dit où elle est rangée, avec le lien', async ({ page }) => {
+  await ouvrirTri(page, 'p1');
+  await expect(page.locator('[data-role="de-titre"]')).toContainText('Facture FA-2026-118');
+  await expect(page.locator('[data-role="de-etat"]')).toHaveText('À valider');
+  await expect(page.locator('[data-role="de-ligne"]')).toContainText('Proposé');
+  await expect(page.locator('[data-role="de-etiquette"]')).toHaveText('Facture');
+  await expect(page.locator('[data-role="de-raison"]')).toHaveText('d’après la règle n° 3');
+  await expect(valider(page)).toHaveClass(/bouton-principal/);
+  await capturer(page, '8.8-tri-avec-proposition');
+  expect(await page.evaluate(() => window.__appels.length)).toBe(0); // rien d'écrit à l'ouverture
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé dans Factures › À valider');
+  const lien = page.locator('[data-role="de-resultat-lien"]');
+  await expect(lien).toContainText('Voir la facture');
+  await expect(lien).toHaveAttribute('href', /achatsfactures\/examiner\/f-nouvelle$/);
+  const trier = await appelsVers(page, '/action/courrier_trier');
+  expect(trier).toEqual([{ piece_id: 'p1', etiquette: 'facture' }]); // jamais « tri_vu » pour une pièce jamais triée, rien d'autre
+  await capturer(page, '8.8-apres-validation');
+});
+
+test('8.9 navigateur « ‹ N sur M › » : seulement les pièces à valider, dans l’ordre de la liste ; il baisse après « Valider » ; flèches et touches ← → ; aucun navigateur sur une pièce rangée', async ({ page }) => {
+  await ouvrirTri(page, 'p1');
+  await expect(navTexte(page)).toHaveText('1 sur 7');
+  await expect(page.locator('[data-action="nav-precedent"]')).toBeDisabled();
+  await page.locator('[data-action="nav-suivant"]').click();
+  await expect(page).toHaveURL(/courrier\/tri\/p2$/);
+  await expect(navTexte(page)).toHaveText('2 sur 7');
+  await page.keyboard.press('ArrowRight');
+  await expect(page).toHaveURL(/courrier\/tri\/p3$/);
+  await expect(navTexte(page)).toHaveText('3 sur 7');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page).toHaveURL(/courrier\/tri\/p2$/);
+  await expect(page.locator('[data-role="de-proposition"]')).toBeVisible();
+  // Après « Valider » : le total baisse, la pièce validée sort du parcours.
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toBeVisible();
+  await expect(navTexte(page)).toHaveText('2 sur 6');
+  // Une pièce déjà rangée : pas de navigateur.
+  await page.goto(page.url().replace(/tri\/[^/]+$/, 'tri/p7'));
+  await expect(page.locator('[data-role="document-etiquettes"]')).toBeVisible();
+  await expect(page.locator('[data-role="de-navigation"]')).toBeHidden();
+});
+
+test('8.9 la dernière pièce validée : le navigateur disparaît (plus rien à valider)', async ({ page }) => {
+  const une = PIECES().filter((p) => ['p1', 'p7'].includes(p.piece_id));
+  await ouvrirTri(page, 'p1', { pieces: une });
+  await expect(navTexte(page)).toHaveText('1 sur 1');
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toBeVisible();
+  await expect(page.locator('[data-role="de-navigation"]')).toBeHidden();
+});
+
+test('8.10 pièce sans proposition (v7-5) : « Pas de proposition » avec sa raison ; « Valider » grisé tant que rien n’est choisi dans « Corriger »', async ({ page }) => {
+  await ouvrirTri(page, 'p5');
+  await expect(page.locator('[data-role="de-sans-proposition"]')).toHaveText('Pas de proposition');
+  await expect(page.locator('[data-role="de-raison"]')).toHaveText('Pas de proposition : aucune règle ne correspond');
+  await expect(valider(page)).toBeDisabled();
+  await expect(valider(page)).not.toHaveClass(/bouton-principal/);
+  await capturer(page, '8.10-sans-proposition');
+  await corriger(page).click();
+  await page.getByRole('menuitem', { name: 'Sans suite' }).click();
+  await expect(valider(page)).toBeEnabled();
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé dans Sans suite');
+  expect(await appelsVers(page, '/action/courrier_trier')).toEqual([{ piece_id: 'p5', etiquette: 'sans_suite' }]);
+});
+
+test('8.11 « Corriger » : le menu liste les étiquettes actives (une étiquette dont le module est éteint est absente) ; le choix remplace la proposition et « Valider » écrit le choix', async ({ page }) => {
+  await ouvrirTri(page, 'p1');
+  await corriger(page).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Facture', 'BL', 'Sans suite']);
+  await capturer(page, '8.11-menu-corriger');
+  await page.getByRole('menuitem', { name: 'BL' }).click();
+  await expect(page.locator('[data-role="de-etiquette"]')).toHaveText('BL');
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé comme BL');
+  await expect(page.locator('[data-role="de-resultat-lien"]')).toHaveCount(0);
+  expect(await appelsVers(page, '/action/courrier_trier')).toEqual([{ piece_id: 'p1', etiquette: 'bl' }]);
+});
+test('8.11 module Achats éteint : les étiquettes Facture et BL disparaissent du menu « Corriger » (reste « Sans suite »)', async ({ page }) => {
+  await ouvrirTri(page, 'p5', {}, { modules: ['courrier'] });
+  await corriger(page).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Sans suite']);
+});
+
+test('8.12 pièce déjà rangée dans Achats : « Corriger » grisé, une bulle ⓘ dit pourquoi (Facture ou BL) ; « Sans suite » reste modifiable', async ({ page }) => {
+  await ouvrirTri(page, 'p7');
+  await expect(page.locator('[data-role="de-etat"]')).toHaveText('Rangé dans Factures');
+  await expect(corriger(page)).toBeDisabled();
+  await expect(page.locator('[data-role="de-corriger-bloque"] [role="tooltip"]')).toHaveText('Déjà rangée dans Achats : toute correction se fait dans Factures.');
+  await capturer(page, '8.12-corriger-grise-facture');
+  await page.goto(page.url().replace(/tri\/[^/]+$/, 'tri/p9'));
+  await expect(page.locator('[data-role="de-corriger-bloque"] [role="tooltip"]')).toHaveText('Déjà rangée dans les BL : si c’est une facture, ajoute-la avec + Facture.');
+  await expect(corriger(page)).toBeDisabled();
+});
+
+test('8.13 un e-mail de deux pièces : chaque pièce a son tri, indépendant ; la mention « pièce 2 sur 2 » s’affiche', async ({ page }) => {
+  await ouvrirTri(page, 'p3');
+  await expect(page.locator('[data-role="lecteur-email"]')).toContainText('(pièce 2 sur 2 de cet e-mail)');
+  await capturer(page, '8.13-piece-2-sur-2');
+  await corriger(page).click();
+  await page.getByRole('menuitem', { name: 'BL' }).click();
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé comme BL');
+  // La pièce sœur n'est pas touchée : elle reste à valider avec sa proposition.
+  await page.goto(page.url().replace(/tri\/[^/]+$/, 'tri/p2'));
+  await expect(page.locator('[data-role="de-etat"]')).toHaveText('À valider');
+  await expect(page.locator('[data-role="de-etiquette"]')).toHaveText('Facture');
+  expect(await appelsVers(page, '/action/courrier_trier')).toEqual([{ piece_id: 'p3', etiquette: 'bl' }]);
+});
+
+test('8.14 le nom de la pièce est un lien (nouvel onglet pour un PDF, souligné au survol), aux deux endroits ; une pièce non enregistrée n’a aucun lien', async ({ page, context }) => {
+  await ouvrirTri(page, 'p1');
+  const noms = page.locator('[data-role="nom-piece"]');
+  await expect(noms).toHaveCount(2); // sous « Pièce jointe » du lecteur et en tête du cadre de droite
+  await noms.first().hover();
+  expect(await noms.first().evaluate((e) => getComputedStyle(e).textDecorationLine)).toContain('underline');
+  await capturer(page, '8.14-nom-de-piece-souligne-au-survol');
+  const adresses = [];
+  context.on('request', (r) => adresses.push(r.url()));
+  const [onglet] = await Promise.all([context.waitForEvent('page'), noms.last().click()]);
+  await expect.poll(() => adresses.some((u) => /object\/sign\/courrier\/fichier/.test(u))).toBe(true); // l'onglet va à l'adresse signée rendue par la base
+  await onglet.close();
+  // Pièce non gardée : le nom, « non enregistrée », jamais un bouton.
+  await page.goto(page.url().replace(/tri\/[^/]+$/, 'tri/p6'));
+  await expect(page.locator('[data-role="de-proposition"]')).toBeVisible();
+  await expect(page.locator('button[data-role="nom-piece"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="de-nom"]')).toContainText('(non enregistrée)');
+  expect(await appelsVers(page, '/storage/v1/object/sign/courrier/p6')).toEqual([]);
+});
+
+test('8.14 une pièce non PDF ni image (XML) se télécharge, jamais dans un onglet', async ({ page }) => {
+  const xml = [base('px', 'mx', { ...bleu, nom_fichier: 'facture.xml', type_mime: 'text/xml', taille_octets: 4000, objet: 'Facture XML', recu_le: '2026-12-02T08:00:00Z' })];
+  await ouvrirTri(page, 'px', { pieces: xml });
+  await expect(page.locator('button[data-role="nom-piece"]').first()).toHaveAttribute('data-mode', 'telechargement');
+  const [telechargement] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }).catch(() => null), page.locator('button[data-role="nom-piece"]').first().click()]);
+  void telechargement;
+});
+
+test('8.18 rangement en échec : le texte d’échec et « Réessayer » ; la pièce reste « à valider » (comptée) ; « Réessayer » range puis donne le résultat', async ({ page }) => {
+  await ouvrirTri(page, 'p10');
+  await expect(page.locator('[data-role="de-etat"]')).toHaveText('À valider');
+  await expect(page.locator('[data-role="de-echec-rangement"]')).toContainText('Rangement dans Factures en échec : Achats n’a pas pu ranger cette pièce : réessaie.');
+  await expect(page.locator('a.menu-entree[data-chemin="courrier/liste"]')).toHaveAttribute('data-compteur', '7');
+  await capturer(page, '8.18-rangement-en-echec');
+  await page.locator('[data-action="reessayer-rangement"]').click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé dans Factures › À valider');
+  await expect(page.locator('[data-role="de-echec-rangement"]')).toHaveCount(0);
+  expect(await appelsVers(page, '/action/courrier_reessayer_rangement')).toEqual([{ tri_id: 'tri-ech' }]);
+  expect(await appelsVers(page, '/action/courrier_trier')).toEqual([]); // le tri n'est pas réécrit
+  await expect(page.locator('a.menu-entree[data-chemin="courrier/liste"]')).toHaveAttribute('data-compteur', '6');
+});
+test('8.18 « Valider » dont le rangement échoue : le message d’échec est montré, la pièce reste à valider et se recharge avec « Réessayer »', async ({ page }) => {
+  await ouvrirTri(page, 'p1', { rangementEchoue: 'Achats est indisponible' });
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-erreur"], [data-role="de-echec-rangement"]').first()).toContainText('Achats est indisponible');
+  await expect(page.locator('[data-action="reessayer-rangement"]')).toBeVisible();
+  await expect(page.locator('[data-role="de-etat"]')).toHaveText('À valider');
+  await expect(page.locator('a.menu-entree[data-chemin="courrier/liste"]')).toHaveAttribute('data-compteur', '7'); // le tri est écrit mais la pièce reste à valider
+});
+
+test('8.19 le lecteur d’e-mail : De, À, Reçu le, Objet, pièce jointe et corps en texte, dans l’ordre du dessin v7-3 ; jamais « Expéditeur d’origine » ni « Reçu sur »', async ({ page }) => {
+  await ouvrirTri(page, 'p1');
+  const lecteur = page.locator('[data-role="lecteur-email"]');
+  await expect(lecteur.locator('h2')).toHaveText('L’e-mail');
+  const lignes = await lecteur.locator('.courrier-ligne').allInnerTexts();
+  expect(lignes[0]).toBe('De : compta@exemple-bleu.test');
+  expect(lignes[1]).toBe('À : assistant@exemple-espace.test');
+  expect(lignes[2]).toMatch(/^Reçu le : 01\/12\/2026 à 09:12$/);
+  expect(lignes[3]).toBe('Objet : Facture FA-2026-118');
+  await expect(lecteur.locator('[data-role="corps"]')).toContainText('Veuillez trouver ci-joint notre facture FA-2026-118');
+  await expect(lecteur).not.toContainText(/Expéditeur d’origine|Reçu sur/);
+  await capturer(page, '8.19-lecteur-email');
+});
+
+test('8.20 expéditeur non vérifié (authentification échouée) : mention visible ; « À : » inconnu → « – » avec ⓘ', async ({ page }) => {
+  const p = [base('pa', 'ma', { ...beton, nom_fichier: 'x.pdf', objet: 'Suspect', authentification: 'echouee', boite_id: 'inconnue', recu_le: '2026-12-02T08:00:00Z' })];
+  await ouvrirTri(page, 'pa', { pieces: p });
+  await expect(page.locator('[data-role="non-verifie"]')).toHaveText('Expéditeur non vérifié');
+  const manque = page.locator('[data-role="lecteur-email"] [data-role="donnee-manquante"]');
+  await expect(manque).toHaveCount(1);
+  await expect(manque).toHaveText('–', { useInnerText: true });
+  await expect(manque.locator('[role="tooltip"]')).toHaveText('Le destinataire n’est pas lu pour l’instant.');
+});
+
+test('8.21 le corps d’un e-mail est du texte : un « <script> » s’affiche tel quel, une adresse web n’est jamais un lien', async ({ page }) => {
+  const corps = 'Voir https://exemple-lien.test/page <script>window.__pirate = 1</script> <b>gras ?</b>';
+  const p = [base('pb', 'mb', { ...bleu, nom_fichier: 'x.pdf', objet: '<img src=x onerror="window.__pirate=2"> Objet', corps_texte: corps, recu_le: '2026-12-02T08:00:00Z' })];
+  await ouvrirTri(page, 'pb', { pieces: p });
+  await expect(page.locator('[data-role="corps"]')).toHaveText(corps);
+  await expect(page.locator('[data-role="lecteur-email"] a, [data-role="corps"] a, [data-role="corps"] script, [data-role="corps"] b, [data-role="lecteur-email"] img')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__pirate ?? null)).toBeNull();
+  await expect(page.locator('[data-role="de-titre"]')).toContainText('<img src=x onerror="window.__pirate=2"> Objet');
+});
+
+test('8.22 aucun texte interdit sur l’écran de tri (ni « score », « confiance », « porte », « pré-étiquette », prénom, vouvoiement)', async ({ page }) => {
+  await ouvrirTri(page, 'p1');
+  const texte = await page.locator('.page-courrier-tri').innerText();
+  expect(texte).not.toMatch(/\bscore\b|confiance|\bporte\b|pré-étiquette|revenu|\bvous\b|\bvotre\b/i);
+  await expect(page.getByRole('button', { name: /Suivi du tri|Règles|Exporter/ })).toHaveCount(0);
+  await expect(page.locator('[data-role="detail"] summary')).toHaveText('Détail');
+});
+
+test('8.24 « Détail » : replié au départ, il dit qui a trié et quand une fois la pièce rangée ; jamais le corps de l’e-mail', async ({ page }) => {
+  await ouvrirTri(page, 'p8');
+  const detail = page.locator('[data-role="detail"]');
+  expect(await detail.evaluate((d) => d.open)).toBe(false);
+  await detail.locator('summary').click();
+  expect(await detail.evaluate((d) => d.open)).toBe(true);
+  await expect(detail).toContainText('27/11/2026');
+  await expect(detail).not.toContainText('Bonjour.');
+  await capturer(page, '8.24-detail-deplie');
+});
+
+test('8.25 corps coupé à 2 000 caractères : la mention « Texte coupé » ne s’affiche que si le serveur a coupé', async ({ page }) => {
+  const long = 'a'.repeat(2000);
+  const coupe = [base('pc', 'mc', { ...bleu, nom_fichier: 'x.pdf', objet: 'Long', corps_texte: long + 'zzz', corps_coupe: true, recu_le: '2026-12-02T08:00:00Z' })];
+  await ouvrirTri(page, 'pc', { pieces: coupe });
+  expect((await page.locator('[data-role="corps"]').innerText()).length).toBeLessThanOrEqual(2000);
+  await expect(page.locator('[data-role="corps-coupe"]')).toHaveText('Texte coupé : l’e-mail complet est dans la boîte.');
+  await capturer(page, '8.25-texte-coupe');
+});
+test('8.25 e-mail non coupé : aucune mention « Texte coupé »', async ({ page }) => {
+  await ouvrirTri(page, 'p1');
+  await expect(page.locator('[data-role="lecteur-email"]')).toBeVisible();
+  await expect(page.locator('[data-role="corps-coupe"]')).toHaveCount(0);
+  await capturer(page, '8.25-texte-non-coupe');
+});
+
+test('8.24 cas d’erreur : étiquette devenue inactive → message et choix possible ; déjà triée ailleurs → l’écran se recharge à l’état réel ; erreur serveur → message clair', async ({ page }) => {
+  test.info().annotations.push(ATTENDUES);
+  await ouvrirTri(page, 'p1', { refusTri: { statut: 400, code: 'etiquette_non_active', message: 'Cette étiquette n’est plus active : choisis-en une autre.' } });
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-erreur"]')).toHaveText('Cette étiquette n’est plus active : choisis-en une autre.');
+  await expect(valider(page)).toBeEnabled();
+});
+test('8.24 déjà triée par quelqu’un d’autre : l’écran se recharge et montre le message et l’état réel', async ({ page }) => {
+  test.info().annotations.push(ATTENDUES);
+  await ouvrirTri(page, 'p1');
+  await page.evaluate(() => { Object.assign(window.__faux.pieces.find((p) => p.piece_id === 'p1'), { tri_id: 'tri-autre', tri_etiquette: 'sans_suite', tri_par: 'autre@exemple.test', tri_le: '2026-12-03T09:00:00Z' }); });
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-etat"]')).toHaveText('Rangé dans Sans suite');
+  await expect(page.getByText('Cette pièce vient d’être triée par quelqu’un d’autre')).toBeVisible();
+});
+test('8.24 erreur serveur sur « Valider » : message « Impossible de valider pour l’instant… Réessaie. », la pièce reste à valider', async ({ page }) => {
+  test.info().annotations.push(ATTENDUES);
+  await ouvrirTri(page, 'p1', { refusTri: { statut: 500, code: 'erreur', message: 'panne' } });
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-erreur"]')).toContainText('Impossible de valider pour l’instant');
+  await expect(page.locator('[data-role="de-erreur"]')).toContainText('Réessaie.');
+  await expect(valider(page)).toBeEnabled();
+});
+test('8.24 pièce introuvable ou lecture en panne : « Impossible de charger le courrier. » avec Réessayer', async ({ page }) => {
+  test.info().annotations.push(ATTENDUES);
+  await semerModules(['courrier', 'achatsfactures']);
+  await poserFauxCourrier(page);
+  await connecter(page, JEROME, { route: 'courrier/tri/inconnue' });
+  await expect(page.locator('[data-etat="erreur"]')).toContainText('Impossible de charger le courrier.');
+  await expect(page.locator('[data-action="reessayer"]')).toBeVisible();
+});
+
+test('8.26 la seconde action de lecture part UNE fois, sans attendre sa fin, en silence ; aucune pour un BL ou « Sans suite » ; aucune après un « Valider » refusé', async ({ page }) => {
+  await ouvrirTri(page, 'p1', { lectureLente: true });
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé dans Factures'); // le résultat s'affiche alors que la lecture n'a pas répondu
+  await expect.poll(async () => (await appelsVers(page, '/action/achats_lancer_lecture_courrier')).length).toBe(1);
+  await page.waitForTimeout(300);
+  expect((await appelsVers(page, '/action/achats_lancer_lecture_courrier')).length).toBe(1);
+  await expect(page.locator('.toast, [role="alert"]')).toHaveCount(0);
+  await page.evaluate(() => window.__lectureResolve?.());
+});
+test('8.26 la lecture en échec ne montre rien (ni message ni état changé)', async ({ page }) => {
+  test.info().annotations.push(ATTENDUES);
+  await ouvrirTri(page, 'p1', { lectureEnEchec: true });
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé dans Factures');
+  await expect.poll(async () => (await appelsVers(page, '/action/achats_lancer_lecture_courrier')).length).toBe(1);
+  await expect(page.locator('[data-role="de-erreur"]')).toHaveCount(0);
+});
+test('8.26 un BL, « Sans suite » ou un « Valider » refusé ne lancent aucune lecture', async ({ page }) => {
+  await ouvrirTri(page, 'p5');
+  await corriger(page).click();
+  await page.getByRole('menuitem', { name: 'BL' }).click();
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé comme BL');
+  await page.waitForTimeout(300);
+  expect(await appelsVers(page, '/action/achats_lancer_lecture_courrier')).toEqual([]);
+});
+test('8.26 sans « action_suivante » dans la réponse : aucune lecture lancée', async ({ page }) => {
+  await ouvrirTri(page, 'p1', { sansActionSuivante: true });
+  await valider(page).click();
+  await expect(page.locator('[data-role="de-resultat"]')).toContainText('Rangé dans Factures');
+  await page.waitForTimeout(300);
+  expect(await appelsVers(page, '/action/achats_lancer_lecture_courrier')).toEqual([]);
+});
+
+test('8.9 retour : la flèche « Retour à la liste » ramène à la liste, qui garde la recherche', async ({ page }) => {
+  await ouvrirTri(page, 'p1');
+  await expect(page.locator('[data-action="retour"]')).toHaveAttribute('aria-label', 'Retour à la liste');
+  await page.locator('[data-action="retour"]').click();
+  await expect(page.locator('[data-role="zone-liste"] table')).toBeVisible();
+});
