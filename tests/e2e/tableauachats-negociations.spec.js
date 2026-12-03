@@ -455,6 +455,11 @@ test('A7 économies : un accord dont le prix convenu n\'est pas plus bas montre 
 
 /** Chaque en-tête tient dans sa colonne (texte sur 2 ou 3 lignes, rien de coupé) et chaque ⓘ et entonnoir est visible, dans le tableau, et cliquable. */
 async function verifierEntetes(page) {
+  await verifierEntetesUnPassage(page);
+  await page.addStyleTag({ content: '.tableau-negociations thead .tri { zoom: 1.12; }' }); // polices plus larges (GitHub, Linux) : TOUTES les vérifications doivent tenir avec des textes 12 % plus larges
+  try { await verifierEntetesUnPassage(page); } finally { await page.evaluate(() => { for (const st of document.querySelectorAll('style')) if (st.textContent.includes('zoom: 1.12')) st.remove(); }); }
+}
+async function verifierEntetesUnPassage(page) {
   const r = await page.evaluate(() => {
     const table = document.querySelector('.tableau-negociations');
     const zone = table.closest('.zone-tableau').getBoundingClientRect();

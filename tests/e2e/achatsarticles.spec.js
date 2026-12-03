@@ -1210,7 +1210,7 @@ const panneauPoids = (page) => comboPoids(page).locator('.poids-euros-panneau');
 // 30/11/2026 : plus de bouton « Tout cocher » : on coche B et C à la main (A est coché au départ).
 const cocherToutPoids = async (page) => { for (const c of ['A', 'B', 'C']) await panneauPoids(page).locator(`input[data-classe="${c}"]`).check(); };
 const centreY = (b) => b.y + b.height / 2;
-const boite = async (loc) => { const b = await loc.boundingBox(); expect(b).not.toBeNull(); return b; };
+const boite = async (loc) => { let b = null; await expect.poll(async () => { b = await loc.boundingBox(); return b !== null; }, { message: 'élément mesurable (visible, mise en page terminée)' }).toBe(true); return b; };
 
 test('A75-1.2 A75-1.4 à l’ouverture « Poids € : A » : seuls les articles A, triés par « Acheté (12 mois) » du plus grand au plus petit ; chaque ligne : montant, « · N fact. », pastille A / B / C', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: DONNEES_POIDS() });
