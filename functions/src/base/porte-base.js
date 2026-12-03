@@ -62,7 +62,9 @@ export const UTILISATEUR_ROBOT_COURRIER = 'robot:courrier';
  */
 export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier' });
 /** Les seules fonctions de la base que le navigateur peut appeler (relevé des écrans Achats, plan du 26/11/2026). */
-export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favori_os', 'demander_ticket_n8n']);
+export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favori_os', 'demander_ticket_n8n',
+  // 059 (vues et onglets, P8, 03/12/2026) : les préférences d'une personne pour ses listes (colonnes choisies, vues nommées), comme les favoris : par fonction, jamais par la table.
+  'lister_preferences_personnes', 'enregistrer_preference_personne', 'retirer_preference_personne']);
 /**
  * Tables et vues que le NAVIGATEUR peut lire (relecture Fable du 26/11/2026 : sans cette liste, il lisait tout ce que le rôle `porte` voit, par exemple
  * les favoris ou les tickets d'un autre compte). Relevé exact des lectures des écrans (grep de `.lire(` dans les dossiers js/modules/achats… et js/modules/tableauachats/,
@@ -162,6 +164,8 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', // 051 : contester un prix, noter le résultat, accepter le nouveau prix : gestes d'une personne
   'mettre_a_negocier_ligne', 'noter_contact_decision', // 052 : mettre une ligne à négocier, noter le contact : gestes d'une personne
   'noter_suivi_decision', // 053 : la note de suivi seule (sans résultat) : geste d'une personne
+  // 059 : une préférence est celle d'une personne devant son écran ; n8n n'a pas de personne (refus AVANT d'ouvrir la base ; la base refuse aussi : app.par_ou = 'ecran' seulement).
+  'lister_preferences_personnes', 'enregistrer_preference_personne', 'retirer_preference_personne',
   'regler_periode_achats']); // 044 : la période des Achats, réglée depuis l'écran seulement (la base refait le contrôle : app.par_ou = 'ecran')
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par

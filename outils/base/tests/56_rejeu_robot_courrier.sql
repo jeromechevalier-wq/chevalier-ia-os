@@ -173,6 +173,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/055_tables_courrier.sql
 \ir ../migrations/056_tri_regles_courrier.sql
 \ir ../migrations/057_pont_achats_courrier.sql
+\ir ../migrations/059_preferences_personnes.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
 do $$
@@ -187,6 +188,36 @@ begin
   perform pg_temp.egal(pg_temp.droits_courrier(), (select d from droits_courrier_avant_56),
     '2.17 : après le rejeu complet (007 comprise), les droits des quatre rôles sur les tables Courrier sont ceux de 055');
   perform pg_temp.egal(pg_temp.droits_courrier(), pg_temp.droits_courrier_attendus(), '2.17 : les droits sont EXACTEMENT ceux de la spec (porte : lecture ; robot_courrier : dépôt ; n8n et Pilotage : rien)');
+end $$;
+-- P8.9 (059, préférences par personne) : APRÈS le rejeu complet (007 redonne select, insert, update à porte et robot_reflets, select à indicateurs, execute sur toutes les fonctions ;
+-- 012 et 057 passent après ; 059 est rejouée en dernier), les droits sur la table et les fonctions sont EXACTEMENT ceux de 059 : rien en trop pour n8n, Pilotage et le robot du Courrier.
+do $$
+declare v_r text; v_p text; v_f text; v_col text;
+begin
+  perform pg_temp.egal(has_table_privilege('porte', 'public.preferences_personnes', 'SELECT') and has_table_privilege('porte', 'public.preferences_personnes', 'INSERT'), true, 'P8.9 : après le rejeu complet, porte lit et ajoute');
+  perform pg_temp.egal(has_table_privilege('porte', 'public.preferences_personnes', 'UPDATE'), false, 'P8.9 : après le rejeu complet, porte n''a pas la mise à jour de la table entière');
+  perform pg_temp.egal(has_column_privilege('porte', 'public.preferences_personnes', 'archive_le', 'UPDATE'), true, 'P8.9 : après le rejeu complet, porte met à jour archive_le');
+  for v_col in select a.attname from pg_attribute a where a.attrelid = 'public.preferences_personnes'::regclass and a.attnum > 0 and not a.attisdropped and a.attname <> 'archive_le' loop
+    perform pg_temp.egal(has_column_privilege('porte', 'public.preferences_personnes', v_col, 'UPDATE'), false, 'P8.9 : après le rejeu complet, porte ne met pas à jour ' || v_col);
+  end loop;
+  foreach v_p in array array['DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] loop
+    perform pg_temp.egal(has_table_privilege('porte', 'public.preferences_personnes', v_p), false, 'P8.9 : après le rejeu complet, porte n''a pas ' || v_p);
+  end loop;
+  foreach v_r in array array['robot_reflets', 'indicateurs', 'robot_courrier'] loop
+    foreach v_p in array array['SELECT', 'INSERT', 'UPDATE', 'REFERENCES'] loop
+      perform pg_temp.egal(has_any_column_privilege(v_r, 'public.preferences_personnes', v_p), false, 'P8.9 : après le rejeu complet, ' || v_r || ' n''a aucun droit ' || v_p);
+    end loop;
+    foreach v_p in array array['DELETE', 'TRUNCATE', 'TRIGGER'] loop
+      perform pg_temp.egal(has_table_privilege(v_r, 'public.preferences_personnes', v_p), false, 'P8.9 : après le rejeu complet, ' || v_r || ' n''a pas ' || v_p);
+    end loop;
+  end loop;
+  foreach v_f in array array['public.lister_preferences_personnes(text)', 'public.enregistrer_preference_personne(text, text, text, jsonb)', 'public.retirer_preference_personne(text, text, text)',
+                              'public.preference_personne_acces()', 'public.preference_personne_verifier(text, text, text)'] loop
+    perform pg_temp.egal(has_function_privilege('porte', v_f, 'EXECUTE'), true, 'P8.9 : après le rejeu complet, porte exécute ' || v_f);
+    foreach v_r in array array['robot_reflets', 'indicateurs', 'robot_courrier'] loop
+      perform pg_temp.egal(has_function_privilege(v_r, v_f, 'EXECUTE'), false, 'P8.9 : après le rejeu complet (007 y avait donné execute), ' || v_r || ' n''exécute pas ' || v_f);
+    end loop;
+  end loop;
 end $$;
 -- 4.16 (d) (Courrier PR 4, 057) : APRÈS le rejeu complet (007 puis 012 retirent l'ajout à porte sur les reflets ; 057 est rejouée après eux), la porte peut encore insérer un scan
 -- « courriel:courrier » et RIEN d'autre ; les lignes lues et couts_ia lui restent refusés ; robot_reflets garde ses droits.
@@ -292,6 +323,7 @@ begin;
 \ir ../migrations/055_tables_courrier.sql
 \ir ../migrations/056_tri_regles_courrier.sql
 \ir ../migrations/057_pont_achats_courrier.sql
+\ir ../migrations/059_preferences_personnes.sql
 rollback;
 \set ON_ERROR_ROLLBACK off
 \set ON_ERROR_STOP 1

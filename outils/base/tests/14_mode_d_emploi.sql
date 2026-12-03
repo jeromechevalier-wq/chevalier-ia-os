@@ -260,6 +260,11 @@ begin
   insert into public.achats_bl_recus (source_nom, source_ref, origine_module, origine_courriel_id, origine_piece_id, fichier_path, nom_fichier, type_mime, recu_le)
     values ('courriel:courrier', v_c || '/' || v_p, 'courrier', v_c, v_p, 'courrier/' || v_c || '/' || v_p, 'bl-essai.pdf', 'application/pdf', now());
 end $$;
+-- Les préférences par personne (059) : une préférence de vue (donnée inventée), écrite ici par le propriétaire ; seule la colonne archive_le est ouverte à la porte.
+do $$ begin
+  insert into public.preferences_personnes (utilisateur, genre, type_liste, cle, contenu)
+    values ('alice-marqa@exemple.test', 'vue', 'factures', 'Essai du mode d''emploi', '{"filtre": {}}'::jsonb);
+end $$;
 set role porte;
 grant select on a_valider to public;
 

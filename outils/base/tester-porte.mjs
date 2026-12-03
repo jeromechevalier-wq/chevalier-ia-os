@@ -1748,6 +1748,97 @@ try {
     assert.ok([200, 409].includes(c.statut) && (c.statut === 200 || /^[a-z_]+$/.test(c.json.code)), JSON.stringify(c.json));
     await propre();
   });
+  // ———————————————— P8 (059) : les préférences par personne, contre la vraie base, par la vraie porte et le vrai rôle porte (données inventées, exemple.fr).
+  await verifier('P8.1 écran : enregistrer, lire, retirer par la porte HTTP (le contenu jsonb part en JSON) ; la lecture rend les lignes de la personne seulement, dans l\'ordre', async () => {
+    const e1 = await appel('POST', '/rest/v1/rpc/enregistrer_preference_personne', NAV('lea'), { p_genre: 'colonnes', p_type_liste: 'factures', p_cle: 'defaut', p_contenu: { colonnes: ['numero', 'montant'] } });
+    assert.equal(e1.statut, 200, JSON.stringify(e1.json));
+    assert.equal(e1.json, true);
+    const e2 = await appel('POST', '/rest/v1/rpc/enregistrer_preference_personne', NAV('lea'), { p_genre: 'vue', p_type_liste: 'factures', p_cle: '<b>Mes impayés</b>', p_contenu: { nom: '<script>alert(1)</script>' } });
+    assert.equal(e2.statut, 200, JSON.stringify(e2.json));
+    const autre = await appel('POST', '/rest/v1/rpc/enregistrer_preference_personne', NAV('max'), { p_genre: 'vue', p_type_liste: 'factures', p_cle: 'À moi', p_contenu: { a: 1 } });
+    assert.equal(autre.statut, 200, JSON.stringify(autre.json));
+    const l = await appel('POST', '/rest/v1/rpc/lister_preferences_personnes', NAV('lea'), { p_type_liste: 'factures' });
+    assert.equal(l.statut, 200, JSON.stringify(l.json));
+    assert.deepEqual(l.json.map((x) => `${x.genre}/${x.cle}`), ['colonnes/defaut', 'vue/<b>Mes impayés</b>']);
+    assert.deepEqual(l.json[0].contenu, { colonnes: ['numero', 'montant'] });
+    assert.equal(l.json[1].contenu.nom, '<script>alert(1)</script>', 'le texte avec du code est rendu comme du texte');
+    const lm = await appel('POST', '/rest/v1/rpc/lister_preferences_personnes', NAV('max'), { p_type_liste: 'factures' });
+    assert.deepEqual(lm.json.map((x) => x.cle), ['À moi'], 'une autre personne ne voit pas les préférences de la première');
+    assert.equal((await appel('POST', '/rest/v1/rpc/retirer_preference_personne', NAV('max'), { p_genre: 'vue', p_type_liste: 'factures', p_cle: '<b>Mes impayés</b>' })).json, false, 'retirer la clé d\'une autre personne ne retire rien');
+    assert.equal((await appel('POST', '/rest/v1/rpc/retirer_preference_personne', NAV('lea'), { p_genre: 'vue', p_type_liste: 'factures', p_cle: '<b>Mes impayés</b>' })).json, true);
+    assert.equal((await appel('POST', '/rest/v1/rpc/retirer_preference_personne', NAV('lea'), { p_genre: 'vue', p_type_liste: 'factures', p_cle: '<b>Mes impayés</b>' })).json, false);
+    assert.deepEqual((await appel('POST', '/rest/v1/rpc/lister_preferences_personnes', NAV('lea'), { p_type_liste: 'factures' })).json.map((x) => x.cle), ['defaut']);
+    assert.deepEqual((await appel('POST', '/rest/v1/rpc/lister_preferences_personnes', NAV('lea'), { p_type_liste: 'rien' })).json, [], 'un type de liste sans préférence : zéro ligne, pas une erreur');
+    await propre();
+  });
+  await verifier('P8.7 refus clairs par la porte : contenu qui n\'est pas un objet, paramètre null JSON, genre inconnu → 400 avec le detail de la base ; jamais une liste vide', async () => {
+    const mauvais = [[{ p_genre: 'vue', p_type_liste: 'factures', p_cle: 'x', p_contenu: [1, 2] }, 'preference_contenu_pas_objet'],
+      [{ p_genre: 'vue', p_type_liste: 'factures', p_cle: 'x', p_contenu: null }, 'preference_parametre_vide'],
+      [{ p_genre: 'vue', p_type_liste: null, p_cle: 'x', p_contenu: {} }, 'preference_parametre_vide'],
+      [{ p_genre: 'inconnu', p_type_liste: 'factures', p_cle: 'x', p_contenu: {} }, 'preference_genre_inconnu']];
+    for (const [corps, detail] of mauvais) {
+      const r = await appel('POST', '/rest/v1/rpc/enregistrer_preference_personne', NAV('lea'), corps);
+      assert.equal(r.statut, 400, JSON.stringify(r.json));
+      assert.equal(r.json.details, detail);
+    }
+    const l = await appel('POST', '/rest/v1/rpc/lister_preferences_personnes', NAV('lea'), { p_type_liste: null });
+    assert.equal(l.statut, 400);
+    assert.equal(l.json.details, 'preference_parametre_vide');
+    await propre();
+  });
+  await verifier('P8.12 n8n : refusé par la porte AVANT la base (403) ; même en passant par la voie du rôle n8n (robot_reflets), la base refuse (droit d\'exécuter retiré)', async () => {
+    for (const f of ['lister_preferences_personnes', 'enregistrer_preference_personne', 'retirer_preference_personne']) {
+      const r = await appel('POST', `/rest/v1/rpc/${f}`, N, { p_type_liste: 'factures', p_genre: 'vue', p_cle: 'x', p_contenu: {} });
+      assert.equal(r.statut, 403, f);
+    }
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const n8n = { voie: 'n8n', utilisateur: pb.UTILISATEUR_N8N };
+    for (const sql of ["select * from public.lister_preferences_personnes('factures')", "select public.retirer_preference_personne('vue', 'factures', 'x')",
+      "select public.enregistrer_preference_personne('vue', 'factures', 'x', '{}'::jsonb)", 'select count(*) from public.preferences_personnes']) {
+      await assert.rejects(acces.dansTransaction(await configuration(), n8n, false, (cx) => cx.interroger(sql)), (e) => e.code === '42501', sql);
+    }
+    // Le robot du Courrier (une « personne » qui n'est pas une adresse, voie robot:courrier) : aucun droit non plus.
+    const robot = { voie: 'robot_courrier', utilisateur: pb.UTILISATEUR_ROBOT_COURRIER };
+    await assert.rejects(acces.dansTransaction(await configuration(), robot, false, (cx) => cx.interroger("select * from public.lister_preferences_personnes('factures')")), (e) => e.code === '42501');
+    // Un assistant (rôle porte, voie assistant) : la base refuse (par où ≠ écran).
+    const assistant = { voie: 'assistant_claude', utilisateur: 'lea@exemple.fr' };
+    await assert.rejects(acces.dansTransaction(await configuration(), assistant, false, (cx) => cx.interroger("select * from public.lister_preferences_personnes('factures')")), (e) => e.code === 'P0001' && e.detail === 'preference_par_ecran');
+    await propre();
+  });
+  await verifier('P8.9 droits vécus avec le vrai rôle porte : la table se lit, la colonne archive_le se met à jour, rien d\'autre ; pas de suppression', async () => {
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const nav = { voie: 'navigateur', utilisateur: 'lea@exemple.fr' };
+    for (const sql of ["update public.preferences_personnes set contenu = '{}'::jsonb", "update public.preferences_personnes set utilisateur = 'max@exemple.fr'", 'delete from public.preferences_personnes', 'truncate public.preferences_personnes']) {
+      await assert.rejects(acces.dansTransaction(await configuration(), nav, false, (cx) => cx.interroger(sql)), (e) => e.code === '42501', sql);
+    }
+    await propre();
+  });
+  await verifier('P8.10 deux enregistrements simultanés de la même clé par la même personne (deux connexions réelles) : aucun ne plante, une seule ligne active reste', async () => {
+    const pool2 = new pg.Pool({ host: racine, port, user: 'porte_fn', database: 'plan', max: 2, types: creerTypes(pg.types) });
+    const ouvrir2 = async () => { const c = await pool2.connect(); return { interroger: (s, v) => (v?.length ? c.query(s, v) : c.query(s)), liberer: (x) => c.release(x ? true : undefined) }; };
+    try {
+      const acces2 = pb.creerAccesBase({ ouvrirConnexion: ouvrir2 });
+      const nav = { voie: 'navigateur', utilisateur: 'lea@exemple.fr' };
+      const compte = () => adminCourrier("select count(*) filter (where archive_le is null) || '/' || count(*) from public.preferences_personnes where espace_id = 'esp-a' and utilisateur = 'lea@exemple.fr' and genre = 'vue' and type_liste = 'concurrence' and cle = 'x'");
+      for (let tour = 1; tour <= 4; tour += 1) {
+        // Le premier appel garde sa transaction ouverte 0,3 s après avoir écrit : le second arrive pendant ce temps et doit ATTENDRE le verrou, pas se heurter à l'unicité.
+        const un = acces2.dansTransaction(await configuration(), nav, false, async (cx) => {
+          await cx.interroger('select public.enregistrer_preference_personne($1, $2, $3, $4::jsonb)', ['vue', 'concurrence', 'x', JSON.stringify({ qui: `un-${tour}` })]);
+          await cx.interroger('select pg_sleep(0.3)');
+        });
+        await new Promise((ok) => setTimeout(ok, 100));
+        const deux = acces2.dansTransaction(await configuration(), nav, false, (cx) => cx.interroger('select public.enregistrer_preference_personne($1, $2, $3, $4::jsonb)', ['vue', 'concurrence', 'x', JSON.stringify({ qui: `deux-${tour}` })]));
+        const issues = await Promise.allSettled([un, deux]);
+        assert.deepEqual(issues.map((i) => i.status), ['fulfilled', 'fulfilled'], JSON.stringify(issues.map((i) => i.reason?.message)));
+        assert.equal(compte().split('/')[0], '1', `tour ${tour} : une seule ligne active`);
+        assert.equal(compte().split('/')[1], String(tour * 2), `tour ${tour} : rien n'est effacé (une ligne de plus par appel)`);
+        const l = await appel('POST', '/rest/v1/rpc/lister_preferences_personnes', NAV('lea'), { p_type_liste: 'concurrence' });
+        assert.equal(l.json.length, 1);
+        assert.equal(l.json[0].contenu.qui, `deux-${tour}`, 'le dernier gagne');
+      }
+    } finally { await pool2.end(); }
+    await propre();
+  });
   await verifier('11 fin : connexion toujours propre', propre);
   await pool2.end();
   await pool.end();
