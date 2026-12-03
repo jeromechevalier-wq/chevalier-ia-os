@@ -152,14 +152,14 @@ test('R7 la fenêtre « Contacter le fournisseur » et l’export disent le mêm
     prix_reference_garde: 100, prix_obtenu: 95, prix_avant: 105, ecart_demande: 50, quantite_origine: 10, decision_id: 'd' };
   assert.equal(plat(champsContact(ligne).find((c) => c.cle === 'prix-reference').valeur), '95,00 € HT le sac');
   const f = fichierNegociations([ligne]);
-  assert.equal(f.entetes.at(-1), 'Prix de référence avant la négociation');
-  assert.equal(f.lignes[0].at(-1), 100);
+  assert.equal(f.entetes.at(-2), 'Prix de référence avant la négociation'); // 053 : « Note de suivi » est la toute dernière colonne
+  assert.equal(f.lignes[0].at(-2), 100);
   assert.equal(f.lignes[0][f.entetes.indexOf('Prix de référence')], 95);
   assert.equal(f.entetes.length, f.lignes[0].length);
   // C2 : une ligne « Terminée » n'a plus de prix de référence actuel (remplacée par une décision plus récente) : case vide dans l'export, la remarque le dit.
   const f2 = fichierNegociations([{ ...ligne, etat_discussion: 'terminee', etat: 'terminee' }]);
   assert.equal(f2.lignes[0][f2.entetes.indexOf('Prix de référence')], null);
-  assert.equal(f2.lignes[0].at(-1), 100, 'le prix d’avant reste dans la colonne ajoutée');
+  assert.equal(f2.lignes[0].at(-2), 100, 'le prix d’avant reste dans la colonne ajoutée');
 });
 
 // --- R9 : les compteurs de la ligne des filtres, la colonne « État » et la table des négociations donnent les mêmes nombres

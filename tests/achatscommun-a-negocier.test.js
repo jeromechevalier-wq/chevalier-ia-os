@@ -187,8 +187,8 @@ test('B1 « changer » reprend la date de fin et la note lues dans v_negociation
   assert.deepEqual([v.resultatEnCours.dateFin, v.resultatEnCours.note], ['', '']);
   assert.equal(contexteResultat(disc(), null, 'fa1042').resultatEnCours, null);
 });
-test('C4 aucun choix : « Enregistrer » sans choix → « Choisis le résultat. » ; le prix reste proposé', () => {
-  assert.deepEqual(controlerResultat({ resultat: '', prix: '95,00', somme: '' }, contexteResultat(disc(), null, 'fa1042')).erreurs, { choix: 'Choisis le résultat.' });
+test('C4 aucun choix ni note : « Enregistrer » sans choix → « Choisis le résultat, ou écris une note. » ; le prix reste proposé', () => {
+  assert.deepEqual(controlerResultat({ resultat: '', prix: '95,00', somme: '' }, contexteResultat(disc(), null, 'fa1042')).erreurs, { choix: 'Choisis le résultat, ou écris une note.' });
   assert.equal(contexteResultat(disc(), null, 'fa1042').prixPropose, '95,00');
 });
 test('D2 négociation née d’une autre facture : libellé « Somme remboursée (€ HT) », écart rappelé = celui de la facture d’origine, nommée', () => {

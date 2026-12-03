@@ -6,12 +6,12 @@
 import { h, remplir, toast, icone } from '../../os/ui.js';
 import { actionsBase, connexionPrete, obtenirBadge } from '../../os/acces-base.js';
 import { BOUTONS_DECISION, TEXTE_CHANGER, TEXTE_EN_COURS, TEXTE_NOTER, TEXTE_RETIRE_FILTRES, apresDecision, corpsDecision, etatZone, pastilleResultat, peutNoter, textePastille } from './hausses-logique.js';
-import { MESSAGE_PAS_INSTALLE } from '../achatscommun/a-negocier-donnees.js';
+import { MESSAGE_PAS_INSTALLE, MESSAGE_SUIVI_PAS_INSTALLE } from '../achatscommun/a-negocier-donnees.js';
 import { ouvrirResultatLigne } from './resultat-ligne.js';
 import { lien } from '../../os/router.js';
 import { MOTS_ETATS, CLASSES_ETATS } from './etat-articles.js';
 import { nomArticle, lienNegociationDecision } from './negociations-logique.js';
-import { TEXTES as TEXTES_NEGOCIER } from '../achatscommun/a-negocier.js';
+import { TEXTES as TEXTES_NEGOCIER, noteSuiviVisible } from '../achatscommun/a-negocier.js';
 
 let moi = '';
 /** Adresse de la personne connectée (pour « par toi ») : lue une fois dans le badge de la session ; sans badge, « par <prénom> » partout. */
@@ -34,6 +34,18 @@ export async function ecrireContact(corps) {
     throw e;
   }
 }
+
+/** « À négocier » (053) : la QUATRIÈME écriture du module, la note de suivi seule (fenêtre « Résultat » sans résultat choisi), par la porte noter_suivi_decision : la ligne garde son état. Base sans 053 : la phrase vraie de cette note. */
+export async function ecrireSuivi(corps) {
+  await connexionPrete();
+  try { return await actionsBase().appelerActionMetier('noter_suivi_decision', corps); } catch (e) {
+    if (e?.codeServeur === 'pas_installe' || e?.code === 'pas_installe') { const r = new Error(MESSAGE_SUIVI_PAS_INSTALLE); r.code = 'pas_installe'; throw r; }
+    throw e;
+  }
+}
+
+/** La note de suivi sous la pastille d'une carte : UNE ligne grise « Note : … » (3 lignes au plus, le texte entier se lit en ouvrant la fenêtre « Noter le résultat »). Rien sans note, ni dès qu'un résultat existe. */
+const ligneNote = (neg) => { const n = noteSuiviVisible(neg); return n ? h('p', { class: 'ta-hausse-note', title: n, dataset: { role: 'hausse-note' } }, `Note : ${n}`) : null; };
 
 async function decider(hausse, decision) {
   await connexionPrete();
@@ -65,13 +77,14 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     const voirNeg = neg && neg.etat_discussion !== 'terminee' && !neg.terminee_sans_resultat
       ? h('a', { class: 'ta-lien ta-hausse-voir-negociations', href: lien(lienNegociationDecision(neg.decision_id)), dataset: { action: 'voir-dans-negociations', decision: neg.decision_id ?? '' } }, TEXTES_NEGOCIER.voirNegociations) : null;
     const noter = () => h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit ta-hausse-noter', dataset: { action: 'noter-resultat' }, onclick: async () => {
-      const r = await ouvrirResultatLigne(neg, { ecrire: ecrireResultat, libelleMoyen: libelleMoyen() });
+      const r = await ouvrirResultatLigne(neg, { ecrire: ecrireResultat, ecrireSuivi, libelleMoyen: libelleMoyen() });
       if (!r?.ok) return;
       ouvert = false;
-      toast('Résultat enregistré');
+      const message = r.resultat?.suivi ? TEXTES_NEGOCIER.noteEnregistree : TEXTES_NEGOCIER.resultatEnregistre;
+      toast(message);
       const relu = await surResultat(); // faux si les négociations n'ont pas pu être relues : la carte garderait « Noter » sans le dire
       dessiner();
-      if (relu === false) toast('Résultat enregistré, mais la liste n’a pas pu être relue : actualise la page pour voir la carte à jour.', { type: 'erreur' });
+      if (relu === false) toast(`${message}, mais la liste n’a pas pu être relue : actualise la page pour voir la carte à jour.`, { type: 'erreur' });
     } }, icone('handshake', { taille: 16 }), TEXTE_NOTER);
     // Plus en hausse (le prix a baissé grâce à la négociation) : la pastille du résultat reste, seule ; « changer » ne propose que « Noter le résultat » (les deux boutons de
     // décision seraient refusés par la base : pas_en_hausse). Aucune négociation : rien, comme avant.
@@ -80,7 +93,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
         // C5 : article « À négocier » ou « En discussion » qui n'est pas en hausse sur la période mais dont la carte existe : la pastille de son état, « Noter le résultat » et le lien, comme la colonne « État ».
         if (!peutNoter(neg) || neg.terminee_sans_resultat) { remplir(racine); racine.hidden = true; return; }
         racine.hidden = false;
-        remplir(racine, h('p', { class: 'ta-hausse-ligne' }, h('span', { class: `ta-hausse-pastille ${CLASSES_ETATS[neg.etat_discussion]}`, dataset: { role: 'hausse-pastille', decision: neg.etat_discussion } }, MOTS_ETATS[neg.etat_discussion]), voirNeg), h('p', { class: 'ta-hausse-ligne' }, noter()));
+        remplir(racine, h('p', { class: 'ta-hausse-ligne' }, h('span', { class: `ta-hausse-pastille ${CLASSES_ETATS[neg.etat_discussion]}`, dataset: { role: 'hausse-pastille', decision: neg.etat_discussion } }, MOTS_ETATS[neg.etat_discussion]), voirNeg), ligneNote(neg), h('p', { class: 'ta-hausse-ligne' }, noter()));
         return;
       }
       racine.hidden = false;
@@ -99,11 +112,11 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     if (e.genre === 'pastille') {
       // « En discussion » : la pastille bleue de l'état, puis « Noter le résultat » (le fournisseur a été contacté). Accord obtenu, Refusée, Terminée : la pastille seule, avec « changer ».
       // « À négocier » sans résultat : la pastille de la décision, puis « Noter le résultat » (l'état vient de la base : v_negociations jointe à v_discussions).
-      remplir(racine, res ? pastilleRes(true) : pastille(e.pastille, true), peutNoter(neg) ? h('p', { class: 'ta-hausse-ligne' }, noter()) : null);
+      remplir(racine, res ? pastilleRes(true) : pastille(e.pastille, true), res ? null : ligneNote(neg), peutNoter(neg) ? h('p', { class: 'ta-hausse-ligne' }, noter()) : null);
       return;
     }
     if (e.genre === 'filtres') {
-      remplir(racine, res ? pastilleRes() : e.pastille ? pastille(e.pastille, false) : null, phrase, h('p', { class: 'ta-sous ta-hausse-filtres', role: 'note', dataset: { role: 'hausse-filtres' } }, TEXTE_RETIRE_FILTRES));
+      remplir(racine, res ? pastilleRes() : e.pastille ? pastille(e.pastille, false) : null, res ? null : ligneNote(neg), phrase, h('p', { class: 'ta-sous ta-hausse-filtres', role: 'note', dataset: { role: 'hausse-filtres' } }, TEXTE_RETIRE_FILTRES));
       return;
     }
     const boutons = BOUTONS_DECISION.map((b) => h('button', {

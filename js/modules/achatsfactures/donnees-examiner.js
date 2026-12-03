@@ -8,7 +8,7 @@ import { corpsCreationAgence } from './agences.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier } from './decision.js';
 import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
-import { lireDepassementsFacture, lireDiscussionsArticles, lireDiscussionsFacture, lireNegociationsDecisions, geste } from '../achatscommun/a-negocier-donnees.js';
+import { lireDepassementsFacture, lireDiscussionsArticles, lireDiscussionsFacture, lireNegociationsDecisions, geste, noterSuivi as noterSuiviGeste } from '../achatscommun/a-negocier-donnees.js';
 import { lireLettresFournisseurs } from '../achatscommun/negociation-fournisseur-donnees.js';
 
 export const COLONNES_FACTURE_EXAMINER = ['id', 'chantier_id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par',
@@ -121,7 +121,9 @@ export function creerDonneesExaminer({ client, actions }) {
   const mettreANegocier = (corps) => geste('mettre_a_negocier_ligne', corps, valeur(actions));
   const accepterPrix = (corps) => geste('accepter_prix_ligne', corps, valeur(actions));
   const noterResultat = (corps) => geste('noter_resultat_decision', corps, valeur(actions));
+  // La note seule (053) : sa propre phrase quand la base ne l'a pas (celle de `geste` parle d'accepter le nouveau prix : fausse ici).
+  const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
 
   return { lireFacture, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, archiver, desarchiver, rouvrir, relier,
-    changerChantier, estSupabase, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat };
+    changerChantier, estSupabase, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
