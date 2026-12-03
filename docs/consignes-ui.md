@@ -77,6 +77,9 @@ Tout ce qu'on peut faire depuis la fiche d'un élément (panneau latéral, volet
 
 Constat qui a fait naître la règle : dans l'espace pilote, la page Fournisseurs ne permettait pas d'ouvrir la fiche d'un fournisseur ni de créer une agence ; il fallait passer par Factures > « Valider à la suite » > « Fournisseurs, Chantiers, Articles » (A35 de la fiche des actions). Tout nouvel écran de liste respecte cette règle ; les écarts existants sont à lister et corriger (audit à faire).
 
+## Écran de tri : le gabarit « document → étiquettes » (03/12/2026, PR G)
+- Tout écran où une personne valide ou corrige ce que la machine propose pour UN document (Courrier, plus tard l'écran d'une facture) utilise le gabarit commun `js/modules/achatscommun/document-etiquettes.js` (feuille `css/document-etiquettes.css`) : le document à gauche (rendu par un « lecteur » donné), à droite « Proposé : » + l'étiquette et sa raison (ou « Pas de proposition »), « Valider » (le seul bouton jaune, grisé tant qu'il n'y a rien à valider) et « Corriger ▾ » (menu des étiquettes données, jamais écrites en dur, sans « Autre… »), le navigateur « ‹ N sur M › » (touches ← →), les états chargement, vide et erreur avec « Réessayer ». **Aucune note chiffrée de fiabilité** (décision du 02/12/2026). Le gabarit n'écrit rien : « Valider » et le journal sont des rappels donnés par l'écran qui le branche. Branché sur aucun module à sa création (le Courrier le branche à la PR 8).
+
 ## Même comportement partout
 - Affaire et projet fonctionnent pareil (même ordre des blocs, mêmes boutons, mêmes listes déroulantes). Livrable et activité (bloc « À faire ») aussi : clic sur le texte = modifier sur place ; clic sur la date = changer la date ; rond = terminer ; menu « … » = actions rares seulement. Peu de clics. *(2026-10-17)*
 - Une liste déroulante change l'étape ou la phase ; la bande en haut est un simple indicateur. *(2026-10-17)*
