@@ -177,7 +177,10 @@ begin
   end if;
   if tg_op = 'INSERT' and pg_has_role(current_user, 'porte', 'member') and new.source_nom = 'courriel:courrier'
      and new.source_ref ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-     and new.email_expediteur is null and new.email_message_id is null and new.courriel_id is null then
+     and new.email_expediteur is null and new.email_message_id is null and new.courriel_id is null
+     and new.facture_id is null and new.extraction is null and new.fournisseur is null and new.numero is null and new.date_facture is null
+     and new.montant_ht is null and new.montant_tva is null and new.montant_ttc is null and new.type_document = 'facture'
+     and new.fichier_path = 'courrier/' || new.source_ref then
     return new;
   end if;
   raise exception 'factures_scans est un reflet : seul le robot qui recopie peut l''écrire (rôle %), ou la porte pour un scan venu de Courrier (insertion seule)', current_user
@@ -194,9 +197,9 @@ revoke all on public.courrier_rangements, public.v_courrier, public.v_courrier_c
 grant select, insert on public.courrier_rangements, public.achats_bl_recus to porte;
 grant select on public.v_courrier, public.v_courrier_compteurs to porte;
 -- robot_courrier : aucun droit sur ces tables (il dépose, il ne trie ni ne range) ; robot_reflets (n8n) et indicateurs (Pilotage) : aucun droit sur les tables et les vues de Courrier.
--- factures_scans : `porte` reçoit l'AJOUT seul (jamais la mise à jour ni la suppression) ; robot_reflets garde tous ses droits ; lignes lues et couts_ia restent refusés à `porte` (012).
+-- factures_scans : `porte` reçoit l'AJOUT seul, de CINQ colonnes (jamais la mise à jour ni la suppression) ; robot_reflets garde tous ses droits ; lignes lues et couts_ia restent refusés à `porte` (012).
 revoke update, delete, truncate on public.factures_scans from porte;
-grant insert on public.factures_scans to porte;
+grant insert (source_nom, source_ref, fichier_path, piece_jointe, extraction_erreur) on public.factures_scans to porte;   -- seulement ces colonnes : le reste vient des déclencheurs et des valeurs par défaut
 
 -- ------------------------------------------------------------------ 6. Registre, listes fermées, « par où », identifiant figé, mode d'emploi
 -- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).

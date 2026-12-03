@@ -199,7 +199,9 @@ begin
   insert into public.factures_scans (source_nom, source_ref, fichier_path) values ('courriel:courrier', v || '/' || w, 'courrier/' || v || '/' || w);
   perform pg_temp.egal((select count(*)::int from public.factures_scans where source_ref = v || '/' || w), 1, '4.16 (d) : après le rejeu complet, la porte insère encore un scan courriel:courrier');
   perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref) values (%L, %L)', 'depot', gen_random_uuid()::text), 'reflet_robot_seulement');
-  perform pg_temp.doit_echouer('insert into public.factures_scans (fournisseur) values (''Sans source'')', 'reflet_robot_seulement');
+  perform pg_temp.doit_echouer('insert into public.factures_scans (fournisseur) values (''Sans source'')', 'MESSAGE:permission denied');
+  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, fichier_path, facture_id) values (%L, %L, %L, (select id from public.factures limit 1))', 'courriel:courrier', v || '/' || w, 'courrier/' || v || '/' || w), 'MESSAGE:permission denied');
+  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, fichier_path, extraction, fournisseur_siren, numero) values (%L, %L, %L, ''{}''::jsonb, ''123456789'', ''F-1'')', 'courriel:courrier', gen_random_uuid()::text, 'courrier/x/y'), 'MESSAGE:permission denied');
   perform pg_temp.doit_echouer('update public.factures_scans set fournisseur = ''X''', 'MESSAGE:permission denied');
   perform pg_temp.doit_echouer('insert into public.couts_ia (workflow, etape, execution_id, declencheur, modele, cout_eur, taux_usd_eur, date_taux) values (''lecture'', ''x'', ''e'', ''courriel'', ''m'', 0.01, 0.9, date ''2026-11-01'')', 'MESSAGE:permission denied');
   perform pg_temp.doit_echouer(format('insert into public.lignes_facture_lues (facture_id, position, designation) values (%L, 1, %L)', gen_random_uuid(), 'x'), 'MESSAGE:permission denied');

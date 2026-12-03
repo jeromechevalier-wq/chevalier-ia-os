@@ -117,7 +117,8 @@ export function traduireErreurCourrier(e) {
     if (detail === 'acces_base_refuse') return new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE, 'acces_base_refuse');
     // La proposition a bougé ou la pièce a été triée entre la lecture et l'écriture : le même texte que « déjà triée » (rechargement conseillé).
     if (detail === 'proposition_perimee' || detail === 'proposition_figee') return refusTexte(409, 'deja_trie');
-    // PR 4 : gardes de la base du pont vers Achats (057). Même texte que « déjà triée » quand un autre tri est passé entre-temps ; le texte de §9 quand la pièce est déjà rangée.
+    // PR 4 : gardes de la base du pont vers Achats (057). Ce sont des FILETS : le service contrôle d'abord (sous le verrou de la pièce) et rend lui-même le texte de §9 « Déjà rangée… » ; ici, seulement si deux appels
+    // passaient malgré le verrou, la base refuse et on rend le texte « triée par quelqu'un d'autre » (recharge).
     if (detail === 'tri_perime') return refusTexte(409, 'deja_trie');
     if (detail === 'piece_rangee' || detail === 'deja_range') return refusTexte(409, 'deja_trie');
     return new ErreurPorte(400, 'refus_base', MESSAGE_REFUS_BASE);
@@ -175,7 +176,7 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
 
     let rendu;
     try {
-      rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, false, async (cx) => {
+      rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, action === 'courrier_exporter', async (cx) => {
         if (action === 'courrier_trier') return trier(cx, config, d, modulesActifs);
         if (action === 'courrier_reessayer_rangement') return reessayer(cx, config, d, modulesActifs);
         if (action === 'courrier_exporter') return exporter(cx);
@@ -185,7 +186,9 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     } catch (e) {
       refuser(traduireErreurCourrier(e));
     }
-    noter('ok');
+    // Un rangement raté n'est pas un échec de l'appel (le tri est gardé), mais le journal du serveur le dit, avec un code court.
+    if (rendu?.rangement && rendu.rangement.ok === false) noter('ok', `rangement_echec:${String(rendu.rangement.code ?? 'inconnu').slice(0, 24)}`);
+    else noter('ok');
     return { ok: true, ...rendu };
   }
 
@@ -215,7 +218,7 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     const r = await cx.interroger(SQL_TRI, [piece.courriel_id, d.piece_id, d.etiquette, prop?.id ?? null, proposee, prop?.regle_id ?? null, juste]);
     const tri = { tri_id: r.rows[0].id, juste };
     // Facture ou BL (module cible Achats) : la porte d'Achats range la pièce, sous un point de sauvegarde (un échec garde le tri). Aucune lecture automatique ici.
-    if (e.module_cible === 'achats') tri.rangement = await rangerDansAchats(cx, config, d.piece_id, tri.tri_id, d.etiquette);
+    if (e.module_cible === 'achats') tri.rangement = await rangerDansAchats(cx, config, piece.id, tri.tri_id, d.etiquette);
     return tri;
   }
 
@@ -236,13 +239,15 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
       return { ok: true, cible_module: 'achats', id: r.id, fiche_id: r.fiche_id ?? null, texte: r.texte, texte_court: r.texte_court,
         lien_libelle: r.lien_libelle ?? null, lien_cible: r.lien_cible ?? null, action_suivante: r.action_suivante ?? null };
     } catch (err) {
-      if (err instanceof ErreurConnexionBase) throw err;
       await cx.interroger('rollback to savepoint courrier_rangement');
       await cx.interroger('release savepoint courrier_rangement');
       // Le texte dit à l'écran : celui d'Achats s'il est simple (refus de type, fichier introuvable), sinon le texte général ; jamais le texte de `pg`.
-      const texte = (err instanceof ErreurPorte ? String(err.message) : MESSAGES_COURRIER.rangement_echoue).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 300);
+      const texte = (err instanceof ErreurPorte ? String(err.message) : MESSAGES_COURRIER.rangement_echoue).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 300).trim() || MESSAGES_COURRIER.rangement_echoue;
+      // Un code COURT pour le journal du serveur (jamais le message, qui peut citer la base) : le code pg ou celui de la porte, 40 caractères au plus.
+      const codeBrut = typeof err?.code === 'string' ? err.code : 'inconnu';
+      const codeCourt = codeBrut.replace(/[^A-Za-z0-9_]/g, '_').slice(0, 40) || 'inconnu';
       await cx.interroger(SQL_RANGEMENT_AJOUT, [triId, null, null, null, null, null, texte]);
-      return { ok: false, erreur: texte };
+      return { ok: false, erreur: texte, code: codeCourt };
     }
   }
 

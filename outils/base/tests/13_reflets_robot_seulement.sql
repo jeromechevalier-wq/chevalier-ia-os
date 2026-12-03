@@ -31,7 +31,7 @@ begin
   for r in select nom_table from pg_temp.registre() where nature = 'reflet' loop
     if r.nom_table = 'factures_scans' then
       -- 057 (Courrier PR 4, D22 = A) : la porte n'écrit qu'UNE chose dans ce reflet : l'AJOUT d'un scan venu de Courrier (« courriel:courrier »), jamais une modification.
-      if not has_table_privilege('porte', 'public.factures_scans', 'INSERT') or has_table_privilege('porte', 'public.factures_scans', 'UPDATE')
+      if not has_column_privilege('porte', 'public.factures_scans', 'source_nom', 'INSERT') or has_column_privilege('porte', 'public.factures_scans', 'facture_id', 'INSERT') or has_table_privilege('porte', 'public.factures_scans', 'UPDATE')
          or has_table_privilege('porte', 'public.factures_scans', 'DELETE') then
         raise exception 'La porte doit avoir l''ajout seul sur factures_scans (057)';
       end if;
@@ -41,10 +41,10 @@ begin
   end loop;
   -- 057 : la porte n'écrit que « courriel:courrier » dans factures_scans (aucune autre source, pas de source du tout).
   perform pg_temp.doit_echouer('insert into public.factures_scans (source_nom, source_ref) values (''depot'', gen_random_uuid()::text)', 'reflet_robot_seulement');
-  perform pg_temp.doit_echouer('insert into public.factures_scans (fournisseur) values (''Sans source'')', 'reflet_robot_seulement');
+  perform pg_temp.doit_echouer('insert into public.factures_scans (fournisseur) values (''Sans source'')', 'MESSAGE:permission denied');
   perform pg_temp.doit_echouer('insert into public.courriels_recus (client, boite, workflow, email_message_id, resultat) values (''c'', ''b'', ''w'', ''<p@exemple.test>'', ''accepte'')', 'MESSAGE:permission denied');
   -- 057 : la vue « factures » écrit un scan ; la porte n'a plus « permission denied » dessus (elle a l'ajout seul), c'est le cadenas qui refuse (aucune source « courriel:courrier »).
-  perform pg_temp.doit_echouer('insert into public.factures (numero, montant_ht) values (''P-1'', 1)', 'reflet_robot_seulement');
+  perform pg_temp.doit_echouer('insert into public.factures (numero, montant_ht) values (''P-1'', 1)', 'MESSAGE:permission denied');
   perform pg_temp.doit_echouer(format('select public.remplacer_lignes_facture(%L, %L, %L)', v_f, '[]', 'alice@exemple.test'), 'MESSAGE:permission denied');
   perform pg_temp.doit_echouer('insert into public.n8n_executions (workflow_id, workflow_nom, resultat) values (''wf'', ''x'', ''ok'')', 'MESSAGE:permission denied');
   -- La porte corrige et décide toujours (ce sont des sources).

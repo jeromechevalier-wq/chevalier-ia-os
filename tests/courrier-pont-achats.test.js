@@ -161,6 +161,25 @@ describe('Courrier PR 4 : échec, « Réessayer », verrous', () => {
     assert.ok(brut);
   });
 
+  test('4.9 quater un rangement raté est dit au journal du serveur avec un code COURT (jamais le message) ; une étiquette inconnue pour Achats est refusée ; l\'export est lu en lecture seule', async () => {
+    const m = monter();
+    m.stockage.fichiers.clear();
+    await m.trier(m.piece, 'facture');
+    const ev = m.evenements.find((x) => x.code?.startsWith('rangement_echec:'));
+    assert.ok(ev, JSON.stringify(m.evenements));
+    assert.ok(ev.code.length <= 40 && !/ /.test(ev.code), ev.code);
+    assert.equal(ev.statut, 'ok');
+    const n = monter();
+    n.base.etatDe(ESPACE).scans.push = () => { throw Object.assign(new Error('relation « x » : détail technique'), { code: '42P01' }); };
+    await n.trier(n.piece, 'facture');
+    assert.ok(n.evenements.some((x) => x.code === 'rangement_echec:42P01'), JSON.stringify(n.evenements));
+    assert.ok(!n.evenements.some((x) => /technique|relation/.test(JSON.stringify(x))));
+    const { recevoirPieceCourrier } = await import('../functions/src/base/achats-pont-courrier.js');
+    await assert.rejects(recevoirPieceCourrier(null, { stockage: m.stockage, bucket: 'b', etiquette: 'autre', piece: {} }), (e) => e.code === 'piece_refusee');
+    const x = monter(); await x.exporter();
+    assert.ok(x.base.requetes.some((q) => q.sql === 'begin read only'), 'transaction en lecture seule');
+  });
+
   test('4.9 bis « Réessayer » et un nouveau tri au même instant : le verrou de la pièce les range l\'un après l\'autre, jamais les deux gagnants ; refus avec le texte « triée par quelqu\'un d\'autre »', async () => {
     const m = monter();
     const chemin = m.e.pieces.get(m.piece).fichier_path;

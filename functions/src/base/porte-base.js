@@ -200,7 +200,7 @@ export function verifierEcritureN8nFermee(catalogue, nomTable, methode, corps) {
 export const DOSSIERS = Object.freeze(['factures', 'courrier']);
 /** Dossiers où la route HTTP `deposer` ne range JAMAIS rien, quelle que soit la voie (écran, n8n, assistant) : seul le robot y range, par rangerFichierCourrier. */
 export const DOSSIERS_SANS_DEPOT_HTTP = Object.freeze(['courrier']);
-/** Types permis dans `factures` (inchangés : ni XML, ni SVG, ni HTML). */
+/** Types permis dans `factures` (inchangés : ni XML, ni SVG, ni HTML). Note (Courrier PR 4) : la porte d'Achats y recopie aussi, pour les BL, des images et du XML venus de Courrier ; ils sont servis en octet-stream avec nosniff (TYPES_EN_LIGNE : PDF et images seulement). */
 export const TYPES_FICHIER = /^(application\/pdf|application\/octet-stream|image\/(png|jpeg|webp|gif|tiff|heic))$/;
 /**
  * Types permis PAR DOSSIER (Courrier PR 1, spec §2.4 « Types de pièces gardés ») : `courrier` = PDF, images, XML et l'e-mail brut (message/rfc822) ;

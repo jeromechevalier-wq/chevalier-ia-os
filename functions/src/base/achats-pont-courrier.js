@@ -76,6 +76,7 @@ export async function recevoirPieceCourrier(cx, { stockage, bucket, piece, etiqu
   if (!UUID.test(String(p.id ?? '')) || !UUID.test(String(p.courriel_id ?? '')) || typeof p.fichier_path !== 'string' || !CHEMIN_COURRIER.test(p.fichier_path) || p.fichier_path.includes('..')) {
     throw refus(400, 'piece_refusee');
   }
+  if (etiquette !== 'facture' && etiquette !== ETIQUETTE_BL) throw refus(400, 'piece_refusee');   // les deux seules étiquettes d'Achats : jamais une facture « par défaut »
   const bl = etiquette === ETIQUETTE_BL;
   const type = typeSimple(p.type_mime);
   // Facture : seul le PDF (annoncé PDF ou « octet-stream » à vérifier au contenu). Refusé AVANT de lire le fichier quand le type annoncé le dit déjà.

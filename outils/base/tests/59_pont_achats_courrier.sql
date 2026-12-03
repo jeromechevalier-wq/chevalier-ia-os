@@ -108,17 +108,23 @@ begin
 end $$;
 -- 4.16 (a) : un ajout sans source_nom, ou avec une autre source, est refusé ; toute mise à jour et toute suppression sont refusées.
 do $$
-declare v_c text := current_setting('t.c1'); v_p2 text := current_setting('t.p2'); v_n_avant int; v_scan uuid := (select scan from scan_p1);
+declare v_col text; v_c text := current_setting('t.c1'); v_p2 text := current_setting('t.p2'); v_n_avant int; v_scan uuid := (select scan from scan_p1);
 begin
   select count(*)::int into v_n_avant from public.factures_identite;
   perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_ref, fichier_path) values (%L, %L)', v_c || '/' || v_p2, 'courrier/x/y'), 'reflet_robot_seulement');
   perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref) values (%L, %L)', 'depot', v_c || '/' || v_p2), 'reflet_robot_seulement');
+  -- 057 (relecture) : seules cinq colonnes sont ouvertes à la porte ; une fiche existante, une extraction, un SIREN, un numéro ou un montant ne s'écrivent pas par ce chemin.
+  for v_col in select unnest(array['facture_id', 'extraction', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'fournisseur_siren', 'email_expediteur', 'courriel_id']) loop
+    perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, fichier_path, %I) select %L, %L, %L, null', v_col, 'courriel:courrier', v_c || '/' || v_p2, 'courrier/' || v_c || '/' || v_p2), 'MESSAGE:permission denied');
+  end loop;
   perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref) values (%L, %L)', 'courriel', v_c || '/' || v_p2), 'reflet_robot_seulement');
   perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref) values (%L, %L)', 'lecture:courrier', v_c || '/' || v_p2), 'reflet_robot_seulement');
   perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref) values (%L, %L)', 'courriel:courrier', 'pas-un-identifiant'), 'reflet_robot_seulement');
   -- 4.18 : le cadenas refuse un scan « courriel:courrier » qui porte une adresse d'expéditeur, un identifiant de message ou un lien vers l'ancienne table.
-  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, email_expediteur) values (%L, %L, %L)', 'courriel:courrier', v_c || '/' || v_p2, 'compta@exemple.test'), 'reflet_robot_seulement');
-  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, email_message_id) values (%L, %L, %L)', 'courriel:courrier', v_c || '/' || v_p2, '<x@exemple.test>'), 'reflet_robot_seulement');
+  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, email_expediteur) values (%L, %L, %L)', 'courriel:courrier', v_c || '/' || v_p2, 'compta@exemple.test'), 'MESSAGE:permission denied');
+  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, email_message_id) values (%L, %L, %L)', 'courriel:courrier', v_c || '/' || v_p2, '<x@exemple.test>'), 'MESSAGE:permission denied');
+  -- Le chemin du fichier doit être celui de la pièce (cadenas) : un autre chemin est refusé.
+  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, fichier_path) values (%L, %L, %L)', 'courriel:courrier', v_c || '/' || v_p2, 'courrier/x/y'), 'reflet_robot_seulement');
   perform pg_temp.egal((select count(*)::int from public.factures_identite), v_n_avant, '4.16 (a) : un ajout refusé ne laisse aucune fiche vide');
   perform pg_temp.doit_echouer(format('update public.factures_scans set fournisseur = %L where id = %L', 'X', v_scan), 'MESSAGE:permission denied');
   perform pg_temp.doit_echouer(format('delete from public.factures_scans where id = %L', v_scan), 'MESSAGE:permission denied');
@@ -134,7 +140,7 @@ declare v_c text := current_setting('t.c1'); v_p text := current_setting('t.p1')
 begin
   select count(*)::int into v_n_avant from public.factures_identite;
   select count(*)::int into v_n_scans from public.factures_scans;
-  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, fichier_path) values (%L, %L, %L)', 'courriel:courrier', v_c || '/' || v_p, 'courrier/x/y'),
+  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, fichier_path) values (%L, %L, %L)', 'courriel:courrier', v_c || '/' || v_p, 'courrier/' || v_c || '/' || v_p),
     'MESSAGE:factures_scans_source_unique');
   perform pg_temp.egal((select count(*)::int from public.factures_identite), v_n_avant, '4.3 : le même bordereau rejoué ne crée AUCUNE ligne de plus dans factures_identite');
   perform pg_temp.egal((select count(*)::int from public.factures_scans), v_n_scans, '4.3 : le même bordereau rejoué ne crée aucun scan de plus');
