@@ -1,0 +1,117 @@
+// La porte d'ACHATS « recevoir une pièce de Courrier » (module Courrier V1, PR 4, 03/12/2026 ; spec §5, critères 4.1 à 4.4, 4.10, 4.11, 4.14, 4.16, 4.17).
+// Règle de Jérôme (une porte par action) : c'est ACHATS qui range une pièce triée Facture ou BL ; Courrier n'écrit jamais dans les tables d'Achats lui-même. Courrier appelle UNE seule
+// chose d'Achats, `recevoirPieceCourrier` (liste fermée APPELS_COURRIER_VERS_ACHATS, verrouillée par un test, critère 4.10). Appel de bibliothèque, DANS LE MÊME PROCESSUS, dans la
+// transaction de Courrier (même connexion, même rôle `porte`) : jamais une route HTTP. Rien ici ne lit une IA et rien ne lit la facture (lecture non branchée).
+// Ce que fait la porte :
+//  1. la pièce est RECOPIÉE de son chemin dans `courrier/` vers `factures/courrier/<e-mail>/<pièce>` (stockage.lire puis stockage.ecrire sans remplacer ; « existe déjà » = déjà fait) :
+//     l'écran des Factures sert le fichier par SON dossier, sans rien changer à ses règles ;
+//  2. FACTURE : un scan est inséré dans factures_scans (source_nom `courriel:courrier` posé ICI, jamais reçu ; source_ref `<e-mail>/<pièce>` ; facture_id vide : le déclencheur de la base
+//     crée la fiche « À valider » ; extraction_erreur `lecture non branchée` : le scan est inséré AVEC elle, la lecture automatique (n8n) ne se déclenche pas ; aucune adresse d'expéditeur,
+//     D37). Seul le PDF est lu par Achats : tout autre type est refusé avec le texte de §9 ;
+//  3. BL : une ligne dans achats_bl_recus (tous les types gardés), sans lien.
+// Idempotence (critère 4.3) : on cherche d'abord (source_nom, source_ref) ; sinon on insère ; si deux appels se croisent, l'index unique refuse le second (23505), rattrapé sous un POINT DE
+// SAUVEGARDE (la transaction reste vivante), puis on cherche de nouveau. Jamais `on conflict do nothing` (il masquerait un vrai doublon et ne rendrait pas la ligne existante).
+import { ErreurPorte } from './porte-requetes.js';
+
+/** La liste FERMÉE de ce que Courrier appelle chez Achats (critère 4.10). */
+export const APPELS_COURRIER_VERS_ACHATS = Object.freeze(['recevoir']);
+export const SOURCE_NOM_COURRIER = 'courriel:courrier';
+export const ETIQUETTE_BL = 'bl';
+
+export const MESSAGES_ACHATS_COURRIER = Object.freeze({
+  pdf_seulement: 'Achats ne lit pour l\'instant que les PDF : choisis une autre étiquette.',
+  fichier_introuvable: 'Le fichier de cette pièce est introuvable : réessaie dans un instant.',
+  piece_refusee: 'Cette pièce ne peut pas être rangée dans Achats.',
+  facture_rangee: 'Rangé dans Factures › À valider',
+  facture_rangee_court: 'Rangé dans Factures',
+  facture_lien: 'Voir la facture →',
+  bl_range: 'Rangé comme BL',
+});
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const CHEMIN_COURRIER = /^courrier\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}(\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}){0,4}$/;
+/** Une route INTERNE de l'application : « module/écran/identifiant », jamais une adresse web ni un « javascript: » (même règle que la contrainte de la table des rangements). */
+const ROUTE_INTERNE = /^[a-z][a-z0-9]*(\/[A-Za-z0-9_-]+)+$/;
+export const lienInterneValide = (v) => typeof v === 'string' && v.length <= 200 && ROUTE_INTERNE.test(v);
+
+const commencePdf = (contenu) => Buffer.isBuffer(contenu) && contenu.length >= 5 && contenu.subarray(0, 5).toString('latin1') === '%PDF-';
+const typeSimple = (t) => String(t ?? '').split(';')[0].trim().toLowerCase();
+const refus = (statut, code) => new ErreurPorte(statut, code, MESSAGES_ACHATS_COURRIER[code]);
+
+const SQL_SCAN_EXISTANT = 'select s.id, s.facture_id from public.factures_scans s where s.source_nom = $1 and s.source_ref = $2 limit 1';
+const SQL_SCAN_AJOUT = 'insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, extraction_erreur) values ($1, $2, $3, $4, $5) returning id, facture_id';
+const SQL_BL_EXISTANT = 'select b.id from public.achats_bl_recus b where b.source_nom = $1 and b.source_ref = $2 limit 1';
+const SQL_BL_AJOUT = 'insert into public.achats_bl_recus (source_nom, source_ref, origine_module, origine_courriel_id, origine_piece_id, fichier_path, nom_fichier, type_mime, recu_le) '
+  + 'values ($1, $2, \'courrier\', $3, $4, $5, $6, $7, $8) returning id';
+
+/** Insère, ou rend la ligne déjà là : cherche, insère sous point de sauvegarde, rattrape le doublon d'un appel simultané (23505) et cherche de nouveau. */
+async function trouverOuInserer(cx, sqlChercher, sqlInserer, valeursChercher, valeursInserer) {
+  const deja = (await cx.interroger(sqlChercher, valeursChercher)).rows[0];
+  if (deja) return deja;
+  await cx.interroger('savepoint achats_pont');
+  try {
+    const r = (await cx.interroger(sqlInserer, valeursInserer)).rows[0];
+    await cx.interroger('release savepoint achats_pont');
+    return r;
+  } catch (e) {
+    if (e?.code !== '23505') throw e;
+    await cx.interroger('rollback to savepoint achats_pont');
+    await cx.interroger('release savepoint achats_pont');
+    const apres = (await cx.interroger(sqlChercher, valeursChercher)).rows[0];
+    if (!apres) throw e;
+    return apres;
+  }
+}
+
+/**
+ * LA porte d'Achats. `cx` : la connexion de la transaction de Courrier (rôle `porte`). `stockage` + `bucket` : le même stockage que la porte. `piece` : { id, courriel_id, nom_fichier,
+ * type_mime, fichier_path (« courrier/<e-mail>/<pièce> »), recu_le }, lue par Courrier dans SA base. `etiquette` : le code de l'étiquette choisie (« bl » = bordereau, tout autre code d'Achats
+ * = facture). Rend la réponse d'Achats, dite à l'écran telle quelle :
+ *   { id, fiche_id, texte, texte_court, lien_libelle, lien_cible, action_suivante: null }
+ * `action_suivante` est un champ RÉSERVÉ (la lecture automatique le remplira plus tard) : toujours null en V1. Lève ErreurPorte (texte simple) si la pièce ne peut pas être rangée.
+ */
+export async function recevoirPieceCourrier(cx, { stockage, bucket, piece, etiquette }) {
+  if (!stockage || typeof stockage.lire !== 'function' || typeof stockage.ecrire !== 'function') throw new TypeError('recevoirPieceCourrier : stockage obligatoire');
+  const p = piece ?? {};
+  if (!UUID.test(String(p.id ?? '')) || !UUID.test(String(p.courriel_id ?? '')) || typeof p.fichier_path !== 'string' || !CHEMIN_COURRIER.test(p.fichier_path) || p.fichier_path.includes('..')) {
+    throw refus(400, 'piece_refusee');
+  }
+  if (etiquette !== 'facture' && etiquette !== ETIQUETTE_BL) throw refus(400, 'piece_refusee');   // les deux seules étiquettes d'Achats : jamais une facture « par défaut »
+  const bl = etiquette === ETIQUETTE_BL;
+  const type = typeSimple(p.type_mime);
+  // Facture : seul le PDF (annoncé PDF ou « octet-stream » à vérifier au contenu). Refusé AVANT de lire le fichier quand le type annoncé le dit déjà.
+  if (!bl && type !== 'application/pdf' && type !== 'application/octet-stream') throw refus(400, 'pdf_seulement');
+  const ref = `${p.courriel_id}/${p.id}`;
+  const relatif = `courrier/${ref}`;   // le chemin DANS le dossier `factures` : « courrier/<e-mail>/<pièce> » (identifiants seulement, jamais un nom reçu)
+  const source = await stockage.lire(bucket, p.fichier_path);
+  if (!source || !Buffer.isBuffer(source.contenu) || source.contenu.length === 0) throw refus(503, 'fichier_introuvable');
+  if (!bl && !commencePdf(source.contenu)) throw refus(400, 'pdf_seulement');
+  const contentType = !bl ? 'application/pdf' : (type || source.contentType || 'application/octet-stream');
+  // La copie vers le dossier `factures` : sans remplacer. « Existe déjà » (409) = déjà copié par un appel précédent : on continue.
+  try {
+    await stockage.ecrire(bucket, `factures/${relatif}`, source.contenu, { contentType, remplacer: false });
+  } catch (e) {
+    if (!(e instanceof ErreurPorte && e.statut === 409)) throw e;
+  }
+  if (bl) {
+    const l = await trouverOuInserer(cx, SQL_BL_EXISTANT, SQL_BL_AJOUT, [SOURCE_NOM_COURRIER, ref],
+      [SOURCE_NOM_COURRIER, ref, p.courriel_id, p.id, relatif, p.nom_fichier ?? null, contentType, p.recu_le]);
+    return { id: l.id, fiche_id: null, texte: MESSAGES_ACHATS_COURRIER.bl_range, texte_court: MESSAGES_ACHATS_COURRIER.bl_range, lien_libelle: null, lien_cible: null, action_suivante: null };
+  }
+  const s = await trouverOuInserer(cx, SQL_SCAN_EXISTANT, SQL_SCAN_AJOUT, [SOURCE_NOM_COURRIER, ref],
+    [SOURCE_NOM_COURRIER, ref, relatif, ref, 'lecture non branchée']);
+  const lien = `achatsfactures/examiner/${s.facture_id}`;
+  if (!s.facture_id || !lienInterneValide(lien)) throw refus(500, 'piece_refusee');
+  return {
+    id: s.id, fiche_id: s.facture_id, texte: MESSAGES_ACHATS_COURRIER.facture_rangee, texte_court: MESSAGES_ACHATS_COURRIER.facture_rangee_court,
+    lien_libelle: MESSAGES_ACHATS_COURRIER.facture_lien, lien_cible: lien, action_suivante: null,
+  };
+}
+
+/** Ce que Courrier reçoit d'Achats (seule forme acceptée par la suite : un lien non interne est refusé, critère 4.14). */
+export function reponseAchatsValide(r) {
+  if (!r || typeof r !== 'object') return false;
+  if (typeof r.texte !== 'string' || !r.texte || typeof r.texte_court !== 'string' || !r.texte_court) return false;
+  if ((r.lien_libelle ?? null) === null) return (r.lien_cible ?? null) === null;
+  return typeof r.lien_libelle === 'string' && lienInterneValide(r.lien_cible);
+}

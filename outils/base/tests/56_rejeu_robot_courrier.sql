@@ -34,8 +34,8 @@ begin
     raise exception '1.8 : base neuve : contraintes de liste fermée non validées : %', pg_temp.listes_non_validees();
   end if;
   -- PR 2 (055) : les tables Courrier existent : leurs droits après le rejeu de 007 sont prouvés plus bas (2.17), sur la base rejouée.
-  if (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'courrier\_%') <> 10 then
-    raise exception '2.17 : les dix tables courrier_… de 055 et 056 sont attendues dans la base neuve';
+  if (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'courrier\_%') <> 11 then
+    raise exception '2.17 : les onze tables courrier_… de 055, 056 et 057 sont attendues dans la base neuve';
   end if;
 end $$;
 create temp table droits_avant_56 as select pg_temp.droits_robot() as d;
@@ -53,8 +53,9 @@ create or replace function pg_temp.droits_courrier_attendus() returns text langu
     select 'porte:' || t || ':SELECT' as x from unnest(array['courrier_etiquettes', 'courrier_courriels', 'courrier_pieces',
       'courrier_tournees', 'v_courrier', 'v_courrier_compteurs', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois', 'v_courrier_boites_ecran',
       -- 056 : les règles, leur journal, les propositions et les tris (lecture) et leurs vues
-      'courrier_regles', 'courrier_regles_journal', 'courrier_propositions', 'courrier_tris', 'v_courrier_regles_etat', 'v_courrier_bandeau']) t
-    union all select 'porte:' || t || ':INSERT' from unnest(array['courrier_regles', 'courrier_regles_journal', 'courrier_propositions', 'courrier_tris']) t   -- 056 : ajout seul
+      'courrier_regles', 'courrier_regles_journal', 'courrier_propositions', 'courrier_tris', 'v_courrier_regles_etat', 'v_courrier_bandeau',
+      'courrier_rangements']) t   -- 057 : les rangements (lecture)
+    union all select 'porte:' || t || ':INSERT' from unnest(array['courrier_regles', 'courrier_regles_journal', 'courrier_propositions', 'courrier_tris', 'courrier_rangements']) t   -- 056 et 057 : ajout seul
     union all select 'robot_courrier:' || t || ':SELECT' from unnest(array['courrier_boites', 'courrier_boites_journal', 'courrier_tournees', 'courrier_courriels',
       'v_courrier_boites', 'courrier_regles', 'courrier_regles_journal', 'courrier_etiquettes']) t   -- 056 : les trois dernières, pour proposer
     union all select 'robot_courrier:' || t || ':INSERT' from unnest(array['courrier_courriels', 'courrier_pieces', 'courrier_tournees', 'courrier_propositions']) t) s   -- 056 : propositions
@@ -171,6 +172,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/054_voie_robot_courrier.sql
 \ir ../migrations/055_tables_courrier.sql
 \ir ../migrations/056_tri_regles_courrier.sql
+\ir ../migrations/057_pont_achats_courrier.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
 do $$
@@ -185,6 +187,32 @@ begin
   perform pg_temp.egal(pg_temp.droits_courrier(), (select d from droits_courrier_avant_56),
     '2.17 : après le rejeu complet (007 comprise), les droits des quatre rôles sur les tables Courrier sont ceux de 055');
   perform pg_temp.egal(pg_temp.droits_courrier(), pg_temp.droits_courrier_attendus(), '2.17 : les droits sont EXACTEMENT ceux de la spec (porte : lecture ; robot_courrier : dépôt ; n8n et Pilotage : rien)');
+end $$;
+-- 4.16 (d) (Courrier PR 4, 057) : APRÈS le rejeu complet (007 puis 012 retirent l'ajout à porte sur les reflets ; 057 est rejouée après eux), la porte peut encore insérer un scan
+-- « courriel:courrier » et RIEN d'autre ; les lignes lues et couts_ia lui restent refusés ; robot_reflets garde ses droits.
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+select set_config('app.par_ou', 'ecran', false);
+set role porte;
+do $$
+declare v uuid := gen_random_uuid(); w uuid := gen_random_uuid();
+begin
+  insert into public.factures_scans (source_nom, source_ref, fichier_path) values ('courriel:courrier', v || '/' || w, 'courrier/' || v || '/' || w);
+  perform pg_temp.egal((select count(*)::int from public.factures_scans where source_ref = v || '/' || w), 1, '4.16 (d) : après le rejeu complet, la porte insère encore un scan courriel:courrier');
+  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref) values (%L, %L)', 'depot', gen_random_uuid()::text), 'reflet_robot_seulement');
+  perform pg_temp.doit_echouer('insert into public.factures_scans (fournisseur) values (''Sans source'')', 'MESSAGE:permission denied');
+  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, fichier_path, facture_id) values (%L, %L, %L, (select id from public.factures limit 1))', 'courriel:courrier', v || '/' || w, 'courrier/' || v || '/' || w), 'MESSAGE:permission denied');
+  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, fichier_path, extraction, fournisseur_siren, numero) values (%L, %L, %L, ''{}''::jsonb, ''123456789'', ''F-1'')', 'courriel:courrier', gen_random_uuid()::text, 'courrier/x/y'), 'MESSAGE:permission denied');
+  perform pg_temp.doit_echouer('update public.factures_scans set fournisseur = ''X''', 'MESSAGE:permission denied');
+  perform pg_temp.doit_echouer('insert into public.couts_ia (workflow, etape, execution_id, declencheur, modele, cout_eur, taux_usd_eur, date_taux) values (''lecture'', ''x'', ''e'', ''courriel'', ''m'', 0.01, 0.9, date ''2026-11-01'')', 'MESSAGE:permission denied');
+  perform pg_temp.doit_echouer(format('insert into public.lignes_facture_lues (facture_id, position, designation) values (%L, 1, %L)', gen_random_uuid(), 'x'), 'MESSAGE:permission denied');
+end $$;
+reset role;
+select set_config('app.par_ou', '', false);
+do $$ begin
+  if not has_table_privilege('robot_reflets', 'public.factures_scans', 'INSERT') or not has_table_privilege('robot_reflets', 'public.lignes_facture_lues', 'INSERT')
+     or has_table_privilege('porte', 'public.factures_scans', 'UPDATE') then
+    raise exception '4.16 (d) : après le rejeu complet, robot_reflets doit garder ses droits et porte ne doit pas modifier un scan';
+  end if;
 end $$;
 -- Après le rejeu, le robot écrit toujours (la contrainte élargie est en place).
 select pg_temp.entrer('espace-a', 'robot:courrier');
@@ -263,6 +291,7 @@ begin;
 \ir ../migrations/054_voie_robot_courrier.sql
 \ir ../migrations/055_tables_courrier.sql
 \ir ../migrations/056_tri_regles_courrier.sql
+\ir ../migrations/057_pont_achats_courrier.sql
 rollback;
 \set ON_ERROR_ROLLBACK off
 \set ON_ERROR_STOP 1

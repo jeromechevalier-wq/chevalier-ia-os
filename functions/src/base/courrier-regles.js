@@ -17,6 +17,10 @@ export const MESSAGES_COURRIER = Object.freeze({
   etiquette_non_active: 'Choisis une étiquette active.',
   etiquette_devenue_inactive: 'Cette étiquette n\'est plus active : choisis-en une autre.',
   deja_trie: 'Cette pièce vient d\'être triée par quelqu\'un d\'autre : recharge-la pour voir son état.',
+  // PR 4 (pont vers Achats, §9) : une pièce déjà rangée dans Achats ne se re-trie pas ici (la correction se fait dans Achats).
+  deja_rangee_facture: 'Déjà rangée dans Achats : toute correction se fait dans Factures.',
+  deja_rangee_bl: 'Déjà rangée dans les BL : si c\'est une facture, ajoute-la avec + Facture.',
+  rangement_echoue: 'Achats n\'a pas pu ranger cette pièce : réessaie.',
   // Pas dans §9 (« Décision prise seul », écrite dans la PR) : les cas que la spec n'a pas rédigés.
   regle_introuvable: 'Cette règle est introuvable.',
   regle_deja_retiree: 'Cette règle est déjà retirée.',
