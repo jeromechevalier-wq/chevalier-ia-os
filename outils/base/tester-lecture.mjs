@@ -1,0 +1,346 @@
+#!/usr/bin/env node
+// Joue la VRAIE fonction de lecture des factures de Courrier (functions/src/base/lecture-courrier.js, PR 7b) devant un PostgreSQL 17 JETABLE où le plan (outils/base/migrations, 058 comprise)
+// est installé. Lancé à part, comme tester-porte.mjs :   node outils/base/tester-lecture.mjs
+// L'IA et le stockage sont SIMULÉS (jamais le vrai service, jamais une vraie clé). Les courses 7b.14 et 7b.15 se jouent avec DEUX connexions réelles à la base (pool de 6), pas des doubles.
+// Mêmes prudences que tester-porte.mjs : refuse PGHOST / DATABASE_URL, prise locale seulement, arrêt par « pg_ctl stop -D », effacement du seul dossier temporaire créé.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+if (process.env.PGHOST || process.env.PGHOSTADDR || process.env.DATABASE_URL) {
+  console.error('Refus : PGHOST, PGHOSTADDR ou DATABASE_URL est défini. Ce script ne joue que sur une base jetable : retire ces variables.');
+  process.exit(2);
+}
+const RACINE_DEPOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const BIN = process.env.PG_BIN || path.join(os.homedir(), 'Applications/Postgres.app/Contents/Versions/17/bin');
+for (const n of ['initdb', 'pg_ctl', 'psql']) if (!fs.existsSync(path.join(BIN, n))) { console.error(`Introuvable : ${path.join(BIN, n)}`); process.exit(2); }
+const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
+const lancer = (n, a, entree) => spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: ENV, ...(entree ? { input: entree } : {}) });
+
+const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'pl-'));
+const D = path.join(racine, 'd');
+const port = 55001 + Math.floor(Math.random() * 4900);
+let demarre = false;
+let echecs = 0;
+const verifier = (nom, fn) => Promise.resolve().then(fn).then(() => console.log(`ok   ${nom}`), (e) => { echecs += 1; console.log(`ÉCHEC ${nom} : ${e.message}`); });
+
+try {
+  let r = lancer('initdb', ['-D', D, '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
+  if (r.status) throw new Error(r.stderr);
+  r = lancer('pg_ctl', ['start', '-D', D, '-w', '-l', path.join(racine, 'log'), '-o', `-k "${racine}" -p ${port} -c listen_addresses='' -c fsync=off`]);
+  if (r.status) throw new Error(r.stderr);
+  demarre = true;
+  const psql = (base, args, entree) => lancer('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-h', racine, '-p', String(port), '-U', 'plan_admin', '-d', base, ...args], entree);
+  r = psql('postgres', ['-c', 'create database plan']);
+  if (r.status) throw new Error(r.stderr);
+  const dossier = path.join(RACINE_DEPOT, 'outils/base/migrations');
+  for (const f of fs.readdirSync(dossier).filter((x) => x.endsWith('.sql')).sort()) {
+    r = psql('plan', ['-f', path.join(dossier, f)]);
+    if (r.status) throw new Error(`${f} : ${r.stderr}`);
+  }
+  r = psql('plan', ['-c', 'create role porte_fn login noinherit in role porte, robot_reflets, robot_courrier, robot_lecture']);
+  if (r.status) throw new Error(r.stderr);
+  r = psql('plan', ['-c', "select public.preparer_espace('esp-a'); select public.preparer_espace('esp-b'); select public.preparer_espace('esp-c'); select public.preparer_espace('esp-d'); select public.preparer_espace('esp-e');"]);
+  if (r.status) throw new Error(r.stderr);
+
+  const require = createRequire(path.join(RACINE_DEPOT, 'functions/package.json'));
+  const pg = require('pg');
+  const { creerTypes } = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/pilotage/postgres.js')));
+  const pb = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/porte-base.js')));
+  const ab = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/achats-base.js')));
+  const lc = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-courrier.js')));
+  const { pdf } = await import(pathToFileURL(path.join(RACINE_DEPOT, 'tests/_pdf-essai.js')));
+  const pool = new pg.Pool({ host: racine, port, user: 'porte_fn', database: 'plan', max: 6, types: creerTypes(pg.types) });
+  const ouvrir = async () => { const c = await pool.connect(); return { interroger: (s, v) => (v?.length ? c.query(s, v) : c.query(s)), liberer: (x) => c.release(x ? true : undefined) }; };
+  let espace = 'esp-a';
+  let configurationAbsente = false;
+  const configuration = async () => {
+    if (configurationAbsente) throw new pb.ConfigurationAbsente('absente (essai)');
+    return pb.validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'plan', utilisateur: 'porte_fn', mot_de_passe: 'x', espace, bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [] }));
+  };
+  const admin = (sql) => { const x = psql('plan', ['-At'], sql); if (x.status) throw new Error(x.stderr); return x.stdout.trim().split('\n').pop(); };
+
+  // ————— Les doubles : stockage, IA, secret, journal (jamais le vrai service).
+  const fichiers = new Map();
+  const pannes = new Set();
+  const stockage = { async lire(bucket, nom) { if (pannes.has(nom)) throw new Error('stockage en panne (essai)'); const c = fichiers.get(`${bucket}/${nom}`); return c ? { contenu: c, contentType: 'application/pdf' } : null; } };
+  const TEXTE = 'Facture FA Fournisseur Exemple SARL Total TTC 120,00 EUR (inventé pour les essais)';
+  const PDF_TEXTE = Buffer.from(pdf({ texte: TEXTE }));
+  const ia = { appels: 0, porte: null, mode: 'ok', cles: [], compteur: 0 };
+  const reponseIA = () => {
+    ia.compteur += 1;
+    return JSON.stringify({ fournisseur: 'Fournisseur Exemple SARL', numero: `FA-2026-${String(1000 + ia.compteur)}`, date: '2026-11-15', echeance: null, iban: null, total_ht: 100, total_tva: 20, total_ttc: 120, siret: '12345678200010',
+      lignes: [{ designation: 'Tube cuivre 16 mm (inventé)', reference: 'TC16', quantite: 10, unite: 'm', prix_unitaire_ht: 6, total_ht: 60 }, { designation: 'Raccord laiton (inventé)', quantite: 4, unite: 'u', prix_unitaire_ht: 10, total_ht: 40 }] });
+  };
+  const creerClient = ({ cle }) => { ia.cles.push(cle); return { async completer({ modele }) {
+    ia.appels += 1;
+    if (ia.porte) await ia.porte;
+    if (ia.mode === 'panne') throw new Error('OpenRouter a répondu 503.');
+    if (ia.mode === 'refus401') { const e = new Error('OpenRouter a répondu 401.'); e.statut = 401; throw e; }
+    return { texte: ia.mode === 'illisible' ? 'ceci n\'est pas du JSON' : reponseIA(), jetons_entree: 1000, jetons_sortie: 200, cout_dollars: 0.01, duree_ms: 5, id: `gen-essai-${ia.appels}-${randomUUID().slice(0, 8)}`, modele };
+  } }; };
+  const journal = [];
+  const service = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => 'cle-fausse-de-test', modele: 'exemple/modele-de-lecture', creerClient, journal: (e) => journal.push(e) });
+  const ECRAN = { voie: 'navigateur', email: 'lea@exemple.test' };
+
+  // ————— Les fiches : un scan « courriel:courrier » comme le range la porte d'Achats (rôle porte, voie de l'écran), et son fichier.
+  function nouveauScan({ esp = espace, source = 'courriel:courrier', fichier = PDF_TEXTE, panne = false } = {}) {
+    const ref = `${randomUUID()}/${randomUUID()}`;
+    const chemin = `courrier/${ref}`;
+    if (panne) pannes.add(`factures/${chemin}`);
+    if (fichier) fichiers.set(`reserve-essai/factures/${chemin}`, fichier);
+    const sortie = admin(`select set_config('app.espace_id', '${esp}', false), set_config('app.utilisateur', 'alice@exemple.test', false), set_config('app.par_ou', 'ecran', false);
+      ${source === 'courriel:courrier' ? 'set role porte;' : ''}
+      insert into public.factures_scans (source_nom, source_ref, fichier_path, piece_jointe, extraction_erreur) values ('${source}', '${ref}', '${chemin}', '${ref}', 'lecture non branchée')
+      returning id || '|' || facture_id;`);
+    const [id, fiche] = sortie.split('|');
+    return { id, fiche, ref };
+  }
+  const nb = (sql) => Number(admin(sql));
+  const lecturesDe = (id) => nb(`select count(*) from public.factures_scans where source_nom = 'lecture:courrier' and left(source_ref, 36) = '${id}'`);
+  const commencees = (id) => nb(`select count(*) from public.factures_lectures_courrier where scan_id = '${id}'`);
+  const lignesDe = (fiche) => nb(`select count(*) from public.lignes_facture_lues where facture_id = '${fiche}' and archive_le is null`);
+  const coutsDe = (fiche) => nb(`select count(*) from public.couts_ia where cle_fiche = '${fiche}'`);
+  const remettre = () => { ia.appels = 0; ia.porte = null; ia.mode = 'ok'; journal.length = 0; };
+  const insererAncienne = (id, essai, minutes) => admin(`select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false);
+    insert into public.factures_lectures_courrier (scan_id, essai, geste, le) values ('${id}', ${essai}, 'commencee', clock_timestamp() - interval '${minutes} minutes'); select 1`);
+
+  // ————— 7b.1, 7b.3, 7b.5, 7b.9, 7b.11 : une lecture de bout en bout
+  await verifier('7b.1 (7b.3, 7b.5, 7b.9, 7b.11) une facture venue de Courrier : la routine lit son PDF, la fiche créée au tri reçoit ses lignes ; 2 PDF → 2 fiches', async () => {
+    remettre();
+    const a = nouveauScan(); const b = nouveauScan();
+    assert.notEqual(a.fiche, b.fiche, '2 PDF → 2 fiches');
+    const avant = admin(`select to_jsonb(s)::text from public.factures_scans s where id = '${a.id}'`);
+    const bilan = await service.routine();
+    assert.equal(bilan.lus, 2, JSON.stringify(bilan));
+    assert.equal(ia.appels, 2);
+    for (const x of [a, b]) {
+      assert.equal(lignesDe(x.fiche), 2, '7b.1 : la fiche reçoit ses lignes');
+      assert.equal(lecturesDe(x.id), 1, '7b.3 : un scan de lecture ajouté');
+      assert.equal(admin(`select source_ref from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${x.fiche}'`), `${x.id}/1`, '7b.9 : source_ref = <scan du tri>/<essai>');
+      assert.equal(admin(`select (fichier_path = '${`courrier/${x.ref}`}' and piece_jointe = '${x.ref}' and email_expediteur is null)::text from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${x.fiche}'`), 'true', '7b.9 : pièce jointe recopiée, aucun expéditeur');
+      assert.equal(admin(`select par_ou from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${x.fiche}'`), 'robot:lecture', '7b.11 : par où = robot:lecture');
+      assert.equal(admin(`select par_ou from public.lignes_facture_lues where facture_id = '${x.fiche}' and archive_le is null limit 1`), 'robot:lecture');
+      assert.equal(commencees(x.id), 1, '7b.14 : une seule lecture commencée');
+      assert.equal(admin(`select (courriel_id is null and cle_fiche = '${x.fiche}' and piece_jointe = '${x.ref}' and workflow = 'lecture-factures' and source_nom = 'openrouter' and etape = 'lecture' and par_ou = 'robot:lecture' and cout_eur = 0.009 and taux_usd_eur = 0.9)::text from public.couts_ia where cle_fiche = '${x.fiche}'`), 'true', '7b.5 : ligne de coût');
+      assert.equal(coutsDe(x.fiche), 1);
+    }
+    assert.equal(admin(`select to_jsonb(s)::text from public.factures_scans s where id = '${a.id}'`), avant, '7b.3 : le scan d\'origine n\'est jamais modifié');
+    assert.equal(ia.cles[0], 'cle-fausse-de-test');
+    const second = await service.routine();
+    assert.equal(second.rien, true, 'rejouée : rien de plus à lire');
+    assert.equal(ia.appels, 2);
+  });
+
+  await verifier('7b.2 (7b.9) lecture ratée : un scan « lecture:courrier » avec extraction_erreur, aucune ligne, plus de nouvel essai ; une réponse illisible coûte quand même sa ligne', async () => {
+    remettre(); ia.mode = 'illisible';
+    const a = nouveauScan();
+    await service.routine();
+    assert.equal(lecturesDe(a.id), 1);
+    assert.match(admin(`select extraction_erreur from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${a.fiche}'`), /illisible/);
+    assert.equal(lignesDe(a.fiche), 0);
+    assert.equal(coutsDe(a.fiche), 1);
+    await service.routine();
+    assert.equal(ia.appels, 1, 'plus aucun essai');
+    // Un fichier qui n'est pas un PDF lisible : lecture ratée SANS appel à l'IA.
+    remettre(); ia.mode = 'ok';
+    const b = nouveauScan({ fichier: Buffer.from('%PDF-1.7 abîmé (inventé)') });
+    await service.routine();
+    assert.equal(ia.appels, 0);
+    assert.match(admin(`select extraction_erreur from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${b.fiche}'`), /Lecture impossible/);
+  });
+
+  await verifier('7b.7 une facture venue de Courrier va toujours à notre moteur, quel que soit l\'interrupteur (n8n par défaut ET notre_code)', async () => {
+    remettre();
+    const reglage = () => admin("select coalesce((select lecture_factures_moteur from public.reglages_lecture_factures where archive_le is null limit 1), 'n8n')");
+    assert.equal(reglage(), 'n8n');
+    const a = nouveauScan();
+    await service.routine();
+    assert.equal(lecturesDe(a.id), 1, 'lue avec l\'interrupteur sur n8n');
+    // Jérôme (compte autorisé, voie de l'écran) bascule sur notre_code : la lecture est la même ; le refus pour les autres est prouvé dans tests/lecture-courrier.test.js.
+    const achats = ab.creerServiceAchatsBase({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, estCompteAutorise: async () => true, comptesEssai: ['jerome@exemple.test'] });
+    await achats.executer({ voie: 'navigateur', email: 'jerome@exemple.test' }, { action: 'regler_lecture_factures_moteur', moteur: 'notre_code' });
+    assert.equal(reglage(), 'notre_code');
+    const b = nouveauScan();
+    await service.routine();
+    assert.equal(lecturesDe(b.id), 1, 'lue avec l\'interrupteur sur notre_code');
+    await achats.executer({ voie: 'navigateur', email: 'jerome@exemple.test' }, { action: 'regler_lecture_factures_moteur', moteur: 'n8n' });
+    assert.equal(reglage(), 'n8n');
+    await assert.rejects(achats.executer({ voie: 'navigateur', email: 'lea@exemple.test' }, { action: 'regler_lecture_factures_moteur', moteur: 'notre_code' }), (e) => e.code === 'moteur_lecture_reserve');
+    assert.equal(reglage(), 'n8n');
+  });
+
+  // ————— 7b.13 : l'écran lance la lecture sans attendre la routine
+  await verifier('7b.13 l\'action de l\'écran lit la fiche tout de suite (routine suspendue), par robot:lecture ; refusée : autre espace, fiche hors Courrier ; déjà lue : ne fait rien, sans erreur', async () => {
+    remettre();
+    const a = nouveauScan();
+    assert.equal(lecturesDe(a.id), 0, 'avant : aucune lecture (la routine n\'a pas tourné)');
+    const rep = await service.executer(ECRAN, { action: 'achats_lancer_lecture_courrier', fiche_id: a.fiche });
+    assert.deepEqual(rep, { ok: true }, 'rien à afficher');
+    assert.equal(lecturesDe(a.id), 1);
+    assert.equal(lignesDe(a.fiche), 2);
+    assert.equal(admin(`select par_ou from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${a.fiche}'`), 'robot:lecture', 'jamais la voie de l\'écran');
+    assert.equal(admin(`select declencheur from public.couts_ia where cle_fiche = '${a.fiche}'`), 'manuel');
+    const appels = ia.appels;
+    assert.deepEqual(await service.executer(ECRAN, { action: 'achats_lancer_lecture_courrier', fiche_id: a.fiche }), { ok: true }, 'déjà lue : sans erreur');
+    assert.equal(ia.appels, appels, 'déjà lue : aucun appel de plus');
+    // Une fiche d'un autre espace est invisible.
+    const autre = nouveauScan({ esp: 'esp-b' });
+    await assert.rejects(service.executer(ECRAN, { action: 'achats_lancer_lecture_courrier', fiche_id: autre.fiche }), (e) => e.statut === 404 && e.code === 'fiche_introuvable');
+    assert.equal(lecturesDe(autre.id), 0);
+    // Une fiche qui n'est pas venue de Courrier (dépôt à la main) est refusée.
+    const main = nouveauScan({ source: 'depot' });
+    await assert.rejects(service.executer(ECRAN, { action: 'achats_lancer_lecture_courrier', fiche_id: main.fiche }), (e) => e.statut === 404);
+    assert.equal(ia.appels, appels);
+  });
+
+  // ————— 7b.14 : la course, deux connexions réelles, aucune transaction pendant l'IA
+  await verifier('7b.14 l\'action et la routine au même instant : UNE lecture commencée, UN scan, UN jeu de lignes, UN appel IA, une ligne de coût ; aucune transaction ouverte pendant l\'IA ; rejouée : rien ne double', async () => {
+    remettre();
+    espace = 'esp-d';
+    try {
+      const a = nouveauScan();
+      let ouvrirIA; ia.porte = new Promise((res) => { ouvrirIA = res; });
+      const action = service.executer(ECRAN, { action: 'achats_lancer_lecture_courrier', fiche_id: a.fiche });
+      const routine = service.routine();
+      for (let i = 0; i < 100 && ia.appels < 1; i += 1) await new Promise((res) => setTimeout(res, 50));
+      assert.equal(ia.appels, 1, 'un premier appel IA est parti');
+      await new Promise((res) => setTimeout(res, 400));   // laisse au second lecteur le temps de passer son tour
+      assert.equal(nb("select count(*) from pg_stat_activity where usename = 'porte_fn' and state like 'idle in transaction%'"), 0, 'aucune transaction ouverte pendant l\'appel à l\'IA');
+      assert.equal(nb("select count(*) from pg_locks where locktype = 'advisory' and granted"), 0, 'aucun verrou tenu pendant l\'appel à l\'IA');
+      ouvrirIA();
+      await Promise.all([action, routine]);
+      assert.equal(ia.appels, 1, 'un seul appel IA');
+      assert.equal(commencees(a.id), 1, 'une seule lecture commencée');
+      assert.equal(lecturesDe(a.id), 1, 'un seul scan de lecture');
+      assert.equal(lignesDe(a.fiche), 2, 'un seul jeu de lignes');
+      assert.equal(nb(`select count(*) from public.lignes_facture_lues where facture_id = '${a.fiche}'`), 2, 'aucune ligne archivée : rien n\'a été écrit deux fois');
+      assert.equal(coutsDe(a.fiche), 1, 'une ligne de coût par étape');
+      await service.executer(ECRAN, { action: 'achats_lancer_lecture_courrier', fiche_id: a.fiche });
+      await service.routine();
+      assert.equal(ia.appels, 1, 'rejouée : rien ne double');
+      // L'unicité de la base : une seconde ligne pour le même (scan, essai) est refusée.
+      assert.throws(() => admin(`select set_config('app.espace_id', 'esp-d', false), set_config('app.utilisateur', 'robot:lecture', false), set_config('app.par_ou', 'robot:lecture', false); insert into public.factures_lectures_courrier (scan_id, essai, geste) values ('${a.id}', 1, 'commencee')`), /duplicate|unique|dupliqu/i);
+    } finally { espace = 'esp-a'; }
+  });
+
+  // ————— 7b.15 et 7b.15 bis : l'écran absent ; essai suivant ; plafond
+  await verifier('7b.15 « Valider » sans seconde action : le scan reste sans lecture, la routine le lit à son passage ; une lecture commencée de plus de 5 minutes sans résultat → essai suivant (/2) ; de moins de 5 minutes → elle attend', async () => {
+    remettre();
+    espace = 'esp-e';
+    try {
+      const a = nouveauScan();
+      assert.equal(lecturesDe(a.id), 0, 'sans seconde action : le scan reste sans lecture');
+      await service.routine();
+      assert.equal(lecturesDe(a.id), 1, 'la routine le lit');
+      const b = nouveauScan();
+      insererAncienne(b.id, 1, 1);        // commencée il y a 1 minute : en cours
+      await service.routine();
+      assert.equal(lecturesDe(b.id), 0, 'une lecture de moins de 5 minutes est en cours : on attend');
+      assert.equal(commencees(b.id), 1);
+      remettre();
+      const c = nouveauScan();
+      insererAncienne(c.id, 1, 10);       // commencée il y a 10 minutes, sans résultat
+      await service.routine();
+      assert.equal(commencees(c.id), 2, 'l\'essai suivant est commencé');
+      assert.equal(admin(`select source_ref from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${c.fiche}'`), `${c.id}/2`);
+      assert.equal(lignesDe(c.fiche), 2);
+    } finally { espace = 'esp-a'; }
+  });
+
+  await verifier('7b.15 bis plafond de 3 essais : la routine n\'appelle plus l\'IA, écrit un scan en erreur, puis plus rien', async () => {
+    remettre();
+    espace = 'esp-c';
+    try {
+      const a = nouveauScan();
+      for (const n of [1, 2, 3]) insererAncienne(a.id, n, 30 - n);
+      const couts = nb('select count(*) from public.couts_ia');
+      await service.routine();
+      assert.equal(ia.appels, 0, 'aucun appel à l\'IA');
+      assert.equal(nb('select count(*) from public.couts_ia'), couts, 'aucune ligne de coût de plus');
+      assert.equal(lecturesDe(a.id), 1);
+      assert.match(admin(`select extraction_erreur from public.factures_scans where source_nom = 'lecture:courrier' and facture_id = '${a.fiche}'`), /trois essais/);
+      await service.routine();
+      assert.equal(ia.appels, 0);
+      assert.equal(lecturesDe(a.id), 1, 'plus aucun essai ensuite');
+      assert.equal(commencees(a.id), 3);
+    } finally { espace = 'esp-a'; }
+  });
+
+  await verifier('7b.15 (IA en panne) un appel à l\'IA qui échoue n\'écrit rien : la ligne commencée reste, la lecture reprendra', async () => {
+    remettre(); ia.mode = 'panne';
+    const a = nouveauScan();
+    const bilan = await service.routine();
+    assert.equal(bilan.a_reessayer, 1, JSON.stringify(bilan));
+    assert.equal(lecturesDe(a.id), 0);
+    assert.equal(commencees(a.id), 1);
+    assert.equal(coutsDe(a.fiche), 0);
+    // Tant que l'essai a moins de 5 minutes, un autre passage ne rappelle pas l'IA.
+    ia.mode = 'ok';
+    await service.routine();
+    assert.equal(lecturesDe(a.id), 0, 'moins de 5 minutes : en cours');
+  });
+
+  await verifier('7b.15 bis : un 401 arrête le passage, un seul essai consommé', async () => {
+    remettre(); ia.mode = 'refus401';
+    const a = nouveauScan(); const b = nouveauScan();
+    const bilan = await service.routine();
+    ia.mode = 'ok';
+    assert.equal(ia.appels, 1, 'un seul appel : le passage s\'arrête au refus');
+    assert.equal(bilan.a_reessayer, 1, JSON.stringify(bilan));
+    assert.equal(bilan.restants, 1, JSON.stringify(bilan));
+    assert.equal(commencees(a.id) + commencees(b.id), 1, 'un seul essai consommé');
+  });
+
+  // ————— 7b.16 : routine inerte, une transaction par scan
+  await verifier('7b.16 routine inerte : sans base, sans scan, sans modèle : fin sans erreur et une ligne « lecture : rien à lire »', async () => {
+    remettre();
+    configurationAbsente = true;
+    try { const b = await service.routine(); assert.equal(b.rien, true); } finally { configurationAbsente = false; }
+    assert.equal(journal.at(-1).message, 'lecture : rien à lire');
+    remettre();
+    espace = 'esp-c'; // aucun scan à lire dans cet espace (tous déjà lus)
+    try { const b = await service.routine(); assert.equal(b.rien, true); assert.equal(b.motif, 'aucun_scan'); } finally { espace = 'esp-a'; }
+    assert.equal(journal.at(-1).message, 'lecture : rien à lire');
+    const sansModele = lc.creerServiceLecture({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, stockage, lireSecret: async () => 'x', modele: '', creerClient, journal: (e) => journal.push(e) });
+    remettre();
+    const b = await sansModele.routine();
+    assert.equal(b.motif, 'modele_non_choisi');
+    assert.equal(ia.appels, 0);
+    await assert.rejects(sansModele.executer(ECRAN, { action: 'achats_lancer_lecture_courrier', fiche_id: randomUUID() }), (e) => e.code === 'lecture_non_reglee');
+  });
+
+  await verifier('7b.16 une transaction par scan : trois scans, le deuxième échoue → le premier et le troisième sont lus, le deuxième reste sans lecture', async () => {
+    remettre();
+    espace = 'esp-b';
+    try {
+      const un = nouveauScan();
+      const deux = nouveauScan({ panne: true });
+      const trois = nouveauScan();
+      const bilan = await service.routine();
+      assert.equal(bilan.erreurs, 1, JSON.stringify(bilan));
+      assert.equal(lecturesDe(un.id), 1); assert.equal(lecturesDe(trois.id), 1); assert.equal(lecturesDe(deux.id), 0);
+      assert.equal(lignesDe(un.fiche), 2); assert.equal(lignesDe(trois.fiche), 2);
+    } finally { espace = 'esp-a'; }
+  });
+
+  await verifier('7b.11 la connexion revient propre après la lecture', async () => {
+    const c = await pool.connect();
+    try { const x = (await c.query("select current_user as u, coalesce(current_setting('app.espace_id', true), '') as e")).rows[0]; assert.deepEqual(x, { u: 'porte_fn', e: '' }); } finally { c.release(); }
+  });
+
+  await pool.end();
+} catch (e) {
+  echecs += 1;
+  console.error(`ÉCHEC de préparation : ${e.stack ?? e.message}`);
+} finally {
+  if (demarre) lancer('pg_ctl', ['stop', '-D', D, '-m', 'fast', '-w']);
+  fs.rmSync(racine, { recursive: true, force: true }); // seulement le dossier temporaire créé ci-dessus
+}
+console.log(echecs ? `\n${echecs} échec(s).` : '\nTout est vert.');
+process.exit(echecs ? 1 : 0);

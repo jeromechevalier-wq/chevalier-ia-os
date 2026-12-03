@@ -1,7 +1,7 @@
 // Lecture du Factur-X (PR 7a, critères 7a.1 et 7a.2) : le XML intégré au PDF (syntaxe CII) est lu SANS appel à l'IA.
 // Profils sans lignes (MINIMUM, BASIC WL) : l'en-tête est lu, les lignes sont marquées « à lire comme un PDF » (le traitement par l'IA est la PR 7b).
 // Le XML seul (UBL ou CII hors d'un PDF) reste « non lu en V1 » (Q4) : ce lecteur ne sert que pour le XML tiré d'un PDF.
-import { lireXmlSur } from './xml-sur.js';
+import { lireXmlSur, decoderEntites } from './xml-sur.js';
 
 const NOMS_CONNUS = ['factur-x.xml', 'zugferd-invoice.xml', 'xrechnung.xml'];
 
@@ -10,7 +10,12 @@ const liste = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v 
 const texte = (v) => {
   if (v === undefined || v === null) return null;
   const t = typeof v === 'object' ? v['#text'] : v;
-  return t === undefined || t === null || String(t).trim() === '' ? null : String(t).trim();
+  return t === undefined || t === null || String(t).trim() === '' ? null : decoderEntites(String(t).trim());   // entités décodées ici (le lecteur XML n'en résout aucune)
+};
+/** Un champ répété (TaxTotalAmount en deux devises) : celui de la devise de la facture, sinon le premier. */
+const parDevise = (v, devise) => {
+  const l = liste(v);
+  return (devise && l.find((x) => x && typeof x === 'object' && x['@_currencyID'] === devise)) ?? l[0];
 };
 const nombre = (v) => { const t = texte(v); if (t === null) return null; const n = Number(t); return Number.isFinite(n) ? n : null; };
 /** Date CII (format 102 : AAAAMMJJ, ou 610 : AAAAMM) -> AAAA-MM-JJ. */
@@ -77,10 +82,10 @@ export function lireFacturX(contenuXml) {
     fournisseur_tva: texte(nœud(liste(vendeur.SpecifiedTaxRegistration)[0], 'ID')),
     client: texte(acheteur.Name),
     iban: texte(nœud(moyen, 'PayeePartyCreditorFinancialAccount', 'IBANID')),
-    total_ht: nombre(totaux.TaxBasisTotalAmount),
-    total_tva: nombre(totaux.TaxTotalAmount),
-    total_ttc: nombre(totaux.GrandTotalAmount),
-    a_payer: nombre(totaux.DuePayableAmount),
+    total_ht: nombre(parDevise(totaux.TaxBasisTotalAmount, texte(reglement.InvoiceCurrencyCode))),
+    total_tva: nombre(parDevise(totaux.TaxTotalAmount, texte(reglement.InvoiceCurrencyCode))),
+    total_ttc: nombre(parDevise(totaux.GrandTotalAmount, texte(reglement.InvoiceCurrencyCode))),
+    a_payer: nombre(parDevise(totaux.DuePayableAmount, texte(reglement.InvoiceCurrencyCode))),
   };
 
   const brutes = liste(transaction.IncludedSupplyChainTradeLineItem);
@@ -89,7 +94,7 @@ export function lireFacturX(contenuXml) {
     designation: texte(nœud(l, 'SpecifiedTradeProduct', 'Name')),
     reference: texte(nœud(l, 'SpecifiedTradeProduct', 'SellerAssignedID')),
     quantite: nombre(nœud(l, 'SpecifiedLineTradeDelivery', 'BilledQuantity')),
-    unite: nœud(l, 'SpecifiedLineTradeDelivery', 'BilledQuantity', '@_unitCode') ?? null,
+    unite: decoderEntites(nœud(l, 'SpecifiedLineTradeDelivery', 'BilledQuantity', '@_unitCode') ?? null),
     prix_unitaire_ht: nombre(nœud(l, 'SpecifiedLineTradeAgreement', 'NetPriceProductTradePrice', 'ChargeAmount')),
     tva_taux: nombre(nœud(liste(nœud(l, 'SpecifiedLineTradeSettlement', 'ApplicableTradeTax'))[0], 'RateApplicablePercent')),
     total_ht: nombre(nœud(l, 'SpecifiedLineTradeSettlement', 'SpecifiedTradeSettlementLineMonetarySummation', 'LineTotalAmount')),

@@ -61,10 +61,10 @@ begin
     and public.est_par_ou_valide('migration') and public.est_par_ou_valide('base'), true, '1.5 : les voies d''avant restent acceptées');
   perform pg_temp.egal(public.est_par_ou_valide('n8n:'), false, '1.5 : « n8n: » vide toujours refusé');
   perform pg_temp.egal('robot:courrier' = any (public.acteurs_sans_personne()), true, '1.1 : robot:courrier est un acteur sans personne');
-  perform pg_temp.egal(public.acteurs_sans_personne(), array['n8n', 'migration', 'base', 'robot:courrier'], '1.1 : la liste des acteurs sans personne');
+  perform pg_temp.egal(public.acteurs_sans_personne(), array['n8n', 'migration', 'base', 'robot:courrier', 'robot:lecture'], '1.1 : la liste des acteurs sans personne (058 y ajoute robot:lecture)');
   perform pg_temp.egal(public.est_qui_valide('robot:courrier'), true, '1.1 : robot:courrier est un « qui » valide');
   perform pg_temp.egal(public.est_personne_valide('robot:courrier'), false, '1.1 : le robot n''est jamais une personne (il ne décide pas)');
-  perform pg_temp.egal(public.est_qui_valide('robot:lecture'), false, '1.1 : aucun autre robot');
+  perform pg_temp.egal(public.est_qui_valide('robot:autre'), false, '1.1 : aucun autre robot (robot:lecture : 058, test 60)');
 end $$;
 
 -- ------------------------------------------------------------------ 1.7 et 1.1 : un dépôt de bout en bout sous le rôle robot_courrier
@@ -119,7 +119,7 @@ select pg_temp.entrer('espace-a', 'robot:autre');
 select set_config('app.par_ou', 'robot:courrier', false);
 select pg_temp.doit_echouer($q$insert into public.essai_depot_courrier (objet) values ('x')$q$, 'MESSAGE:par_liste');
 select pg_temp.entrer('espace-a', 'robot:courrier');
-select set_config('app.par_ou', 'robot:lecture', false);
+select set_config('app.par_ou', 'robot:autre', false);   -- (058 : robot:lecture est désormais valide ; un autre robot reste refusé)
 select pg_temp.doit_echouer($q$insert into public.essai_depot_courrier (objet) values ('x')$q$, 'par_ou_invalide');
 select set_config('app.par_ou', '', false);
 

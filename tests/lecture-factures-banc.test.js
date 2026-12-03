@@ -1,7 +1,9 @@
 // PR 7a : banc d'essai (critère 7a.4), conversion dollar/euro (taux fixe 0,9 du 03/12/2026) et client IA. Appel IA simulé : jamais le vrai service.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { lancerBanc, tableauCandidat, comparer } from '../outils/lecture-factures/banc.js';
 import { dollarsEnEuros, texteEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from '../functions/src/base/lecture-factures/conversion.js';
@@ -67,12 +69,16 @@ describe('PR 7a : banc d\'essai et conversion', () => {
     assert.ok(!/0[.,]9|TAUX/.test(readFileSync(new URL('../functions/src/base/lecture-factures/client-ia.js', import.meta.url), 'utf8')));
   });
 
-  test('7a.4 le banc ne contient aucune clé ni facture réelle et rien d\'autre n\'importe le client IA (non branché)', () => {
+  test('7a.4 le banc ne contient aucune clé ni facture réelle ; seul le service de lecture de Courrier (PR 7b) importe le moteur de lecture (rien d\'autre n\'est branché)', () => {
     const cands = JSON.parse(readFileSync(new URL('../outils/lecture-factures/candidats.json', import.meta.url), 'utf8')).candidats;
     assert.equal(cands.length, 6);
     assert.ok(cands.filter((c) => c.a_confirmer).length >= 1);
-    const racine = new URL('..', import.meta.url);
-    const utilisateurs = ['functions/src/index.js', 'functions/src/porte.js', 'functions/src/base/achats-base.js', 'functions/src/base/porte-base.js'];
-    for (const f of utilisateurs) assert.ok(!/lecture-factures/.test(readFileSync(new URL(f, racine), 'utf8')), `${f} ne doit pas appeler la lecture en 7a`);
+    // Tout functions/src (PR 7b : plus seulement quatre fichiers) : hors du dossier lecture-factures lui-même, SEUL base/lecture-courrier.js l'importe.
+    const racine = new URL('../functions/src/', import.meta.url);
+    const tous = [];
+    const parcourir = (dossier) => { for (const e of readdirSync(dossier, { withFileTypes: true })) { const c = join(dossier, e.name); if (e.isDirectory()) parcourir(c); else if (e.name.endsWith('.js')) tous.push(c); } };
+    parcourir(fileURLToPath(racine));
+    const importeurs = tous.filter((f) => !f.includes(`${sep}lecture-factures${sep}`) && /lecture-factures\//.test(readFileSync(f, 'utf8'))).map((f) => f.slice(fileURLToPath(racine).length));
+    assert.deepEqual(importeurs, ['base/lecture-courrier.js']);
   });
 });
