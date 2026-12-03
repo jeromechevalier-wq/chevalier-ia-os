@@ -28,6 +28,39 @@ export async function lireDiscussionsArticles(articles, client) {
   return { lignes: r?.lignes ?? [], absente: false };
 }
 
+async function clientDe(client) {
+  if (client) return client;
+  const a = await acces(); await a.connexionPrete();
+  return a.clientBase();
+}
+/** Les négociations NÉES d'une facture (lignes de v_discussions dont facture_origine_id est cette facture) : les petits bandeaux d'une facture qui ne sonne plus. Vue absente : { lignes: [], absente: true }. */
+export async function lireDiscussionsFacture(factureId, client) {
+  if (factureId === null || factureId === undefined || String(factureId).trim() === '') return { lignes: [], absente: false };
+  const c = await clientDe(client);
+  let r;
+  try { r = await c.lire(VUE_DISCUSSIONS, { colonnes: [...COLONNES_DISCUSSIONS], filtres: [['facture_origine_id', 'eq', String(factureId)]], tri: ['decision_id'] }); } catch (e) {
+    if (vueAbsente(e)) return { lignes: [], absente: true };
+    throw e;
+  }
+  if (r?.tronque) throw new Error('Lecture des négociations de la facture incomplète');
+  return { lignes: r?.lignes ?? [], absente: false };
+}
+/** Colonnes de v_negociations (048, déjà ouverte à l'écran) lues ici : le nom de l'article, le fournisseur, l'unité, et la date de fin et la note du résultat noté. */
+export const COLONNES_DECISIONS_ECRAN = Object.freeze(['decision_id', 'article_fournisseur_id', 'fournisseur_id', 'fournisseur', 'designation', 'reference_fournisseur', 'unite_prix', 'date_fin', 'note']);
+/** Les lignes de v_negociations des décisions données (même decision_id que v_discussions). Aucune décision : rien lu. Vue absente : { lignes: [], absente: true }. */
+export async function lireNegociationsDecisions(decisions, client) {
+  const ids = [...new Set((decisions ?? []).filter((x) => x !== null && x !== undefined && String(x).trim() !== '').map(String))];
+  if (!ids.length) return { lignes: [], absente: false };
+  const c = await clientDe(client);
+  let r;
+  try { r = await c.lire('v_negociations', { colonnes: [...COLONNES_DECISIONS_ECRAN], filtres: [['decision_id', 'in', ids]], tri: ['decision_id'] }); } catch (e) {
+    if (vueAbsente(e)) return { lignes: [], absente: true };
+    throw e;
+  }
+  if (r?.tronque) throw new Error('Lecture des négociations incomplète');
+  return { lignes: r?.lignes ?? [], absente: false };
+}
+
 /** Les gestes de cet écran, par la porte. `actions` : la couche des actions métier (chargée à la demande sinon). */
 export async function geste(nom, corps, actions) {
   let a = actions;

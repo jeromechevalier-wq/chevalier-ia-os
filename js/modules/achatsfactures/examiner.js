@@ -17,7 +17,7 @@ import { chargement as chargementListe, etatErreur, etatVide, barreScore } from 
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai, CONFIRMATION_IBAN_FAUX_AILLEURS } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { identiteEspace } from '../achatscommun/identite-espace.js';
-import { enDepassement, enDiscussion, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER } from '../achatscommun/a-negocier.js';
+import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER } from '../achatscommun/a-negocier.js';
 import { fenetreResultat } from '../achatscommun/fenetre-resultat.js';
 import { recompterNegociations, recompterHaussesATraiter } from '../achatscommun/periode-base.js';
 import { dessinerBandeauxPrix } from './bandeau-prix.js';
@@ -218,7 +218,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   async function lirePrixSur(dn, f) {
     try { return await lirePrix(dn, f); } catch (e) {
       console.warn('Facture : contrôle du prix de référence impossible', e?.code ?? e?.message);
-      return { prix: { depassements: [], discussions: [], lecture: 'ok', panne: true }, lettres: new Map() };
+      return { prix: { depassements: [], discussions: [], lecture: 'ok', panne: true, discussionsFacture: [], negociationsFacture: [], lectureFacture: 'ok' }, lettres: new Map() };
     }
   }
   /**
@@ -236,7 +236,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     racine.querySelector('[data-role="controle-prix-en-cours"]')?.remove();
   }
   /** Ce que le contrôle du prix fait VOIR sur la page (vide s'il n'y a ni ligne au-dessus du prix, ni panne). */
-  const signaturePrix = () => (prix && (prix.panne || prix.depassements.length) ? JSON.stringify([prix, [...lettres]]) : '');
+  const signaturePrix = () => (prix && (prix.panne || prix.depassements.length || prix.discussionsFacture?.length || prix.lectureFacture === 'panne') ? JSON.stringify([prix, [...lettres]]) : '');
   /**
    * « À négocier » : les lignes de la facture au-dessus du prix de référence et l'état de la négociation de leurs articles (deux lectures : la facture s'ouvre toujours).
    * Vue des lignes absente (base sans 051) : rien, sans erreur. Panne des lignes : `panne` vrai (l'écran le dit, jamais un bandeau faux). État de la négociation : `lecture` vaut
@@ -257,13 +257,29 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         if (r.absente) lecture = 'absente'; else discussions = r.lignes.map(enDiscussion).filter(Boolean);
       } catch (e) { lecture = 'panne'; console.warn('Facture : état des négociations illisible', e?.code ?? e?.message); }
     }
+    // Petits bandeaux : les négociations NÉES de cette facture (v_discussions filtrée sur la facture) pour les articles qui ne sonnent plus, avec leur désignation, fournisseur et unité
+    // (v_negociations, même decision_id). Base sans 052 : rien à montrer (sans erreur) ; lecture en panne : « – » ⓘ avec sa phrase.
+    let discussionsFacture = [];
+    let negociationsFacture = [];
+    let lectureFacture = 'ok';
+    if (typeof dn.lireDiscussionsDeFacture === 'function') {
+      try {
+        const r = await dn.lireDiscussionsDeFacture(f.id);
+        if (r.absente) lectureFacture = 'absente';
+        else {
+          discussionsFacture = r.lignes.map(enDiscussion).filter(Boolean);
+          const petits = petitsBandeaux(discussionsFacture, bandeauxFacture(depassements, discussions, f.id), []);
+          if (petits.length) negociationsFacture = (await dn.lireNegociations(petits.map((x) => x.discussion.decision_id))).lignes;
+        }
+      } catch (e) { lectureFacture = 'panne'; discussionsFacture = []; negociationsFacture = []; console.warn('Facture : négociations de la facture illisibles', e?.code ?? e?.message); }
+    }
     let lues = new Map();
-    const presents = [...new Map(depassements.filter((x) => x.fournisseur_id).map((x) => [x.fournisseur_id, { fournisseur_id: x.fournisseur_id, fournisseur: x.fournisseur }])).values()];
+    const presents = [...new Map([...depassements, ...negociationsFacture].filter((x) => x.fournisseur_id).map((x) => [x.fournisseur_id, { fournisseur_id: x.fournisseur_id, fournisseur: x.fournisseur }])).values()];
     if (presents.length) {
       try { const r = await dn.lireLettres(presents); if (r?.fiables) lues = r.lettres; } catch (e) { console.warn('Facture : lettres des fournisseurs illisibles', e?.code ?? e?.message); }
       if (!moi) { try { moi = String((await obtenirBadge()).claims?.email ?? ''); } catch { moi = ''; } }
     }
-    return { prix: { depassements, discussions, lecture, panne }, lettres: lues };
+    return { prix: { depassements, discussions, lecture, panne, discussionsFacture, negociationsFacture, lectureFacture }, lettres: lues };
   }
 
   // ------------------------------------------------------------ morceaux de page
@@ -599,6 +615,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
 
   // ------------------------------------------------------------ « À négocier » : mettre à négocier, accepter le nouveau prix, noter le résultat
+  const PHRASE_DETAILS_ILLISIBLES = 'La date de fin et la note déjà enregistrées n’ont pas pu être lues : ferme cette fenêtre et recharge la page, sinon elles seraient effacées.';
   /** Les refus de la porte qui disent que la page n'est plus à jour : elle est relue. */
   const CODES_PRIX_PERIMES = new Set(['pas_de_depassement', 'prix_change', 'ligne_introuvable', 'decision_introuvable', 'decision_changee', 'pas_a_negocier']);
   /** Après un geste réussi : le message, le nombre jaune « Négociations » (et « Hausses de prix » quand le prix de référence a changé), puis la page relue. */
@@ -613,13 +630,16 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   async function mettreANegocier(alarme) {
     if (occupe || !d) return;
     poserOccupe(true); erreurPrix = ''; rendre();
-    try { await donnees().mettreANegocier(corpsLigne(alarme)); } catch (e) {
+    let reponse = null;
+    try { reponse = await donnees().mettreANegocier(corpsLigne(alarme)); } catch (e) {
       poserOccupe(false); erreurPrix = messageDe(e);
       if (CODES_PRIX_PERIMES.has(e?.code)) await charger(true, null, { attendrePrix: true }); else rendre();
       return;
     }
     poserOccupe(false);
-    await apresGestePrix(MESSAGE_A_NEGOCIER);
+    // Le serveur rend la décision déjà connue (rien n'est écrit) : jamais « mis à négocier » dans ce cas, on dit la vérité.
+    const connue = reponse?.decision_id && (prix?.discussions ?? []).some((x) => x.decision_id === reponse.decision_id);
+    await apresGestePrix(connue ? MESSAGE_DEJA_A_NEGOCIER : MESSAGE_A_NEGOCIER);
   }
   /** « ✓ Accepter le nouveau prix » : une confirmation (le prix facturé devient le prix de référence), puis l'action accepter_prix_ligne. La facture n'est pas touchée. */
   async function accepterPrix(alarme) {
@@ -639,7 +659,18 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   async function noterResultat(bandeau) {
     if (occupe || !d || !bandeau?.discussion) return;
     let refus = false;
-    const r = await fenetreResultat({ discussion: bandeau.discussion, alarme: bandeau.alarme, ecrire: async (corps) => { try { return await donnees().noterResultat(corps); } catch (e) { refus = CODES_PRIX_PERIMES.has(e?.code); throw e; } } });
+    // « changer » : la date de fin et la note déjà notées vivent dans v_negociations ; sans elles la fenêtre les effacerait en silence. Lecture ratée : la fenêtre le dit et ne peut pas enregistrer.
+    let details = null;
+    let detailsErreur = '';
+    if (bandeau.discussion.etat === 'accord' || bandeau.discussion.etat === 'refusee') {
+      try {
+        const lu = await donnees().lireNegociations([bandeau.discussion.decision_id]);
+        details = lu.lignes.find((x) => String(x.decision_id) === String(bandeau.discussion.decision_id)) ?? null;
+        if (!details) detailsErreur = PHRASE_DETAILS_ILLISIBLES;
+      } catch (e) { detailsErreur = PHRASE_DETAILS_ILLISIBLES; console.warn('Facture : détails du résultat illisibles', e?.code ?? e?.message); }
+      if (!vivant) return;
+    }
+    const r = await fenetreResultat({ discussion: bandeau.discussion, alarme: bandeau.alarme, factureId: d.f.id, details, detailsErreur, ecrire: async (corps) => { try { return await donnees().noterResultat(corps); } catch (e) { refus = CODES_PRIX_PERIMES.has(e?.code); throw e; } } });
     if (!vivant) return;
     if (r?.ok) { await apresGestePrix('Résultat enregistré'); return; }
     if (refus) await charger(true, null, { attendrePrix: true });

@@ -10,7 +10,7 @@ import { lien } from '../../os/router.js';
 import { formater } from '../achatscommun/formats-prix.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import {
-  TEXTES, bandeauxFacture, titreAlarme, phraseAlarme, phraseSuivie, pastilleEtat, phraseDeja, peutMettreANegocier, peutNoterResultat, peutChanger, direPasBloquee, ligneEtatNegociation,
+  TEXTES, bandeauxFacture, petitsBandeaux, articleAvecReference, titreAlarme, phraseAlarme, phraseSuivie, pastilleEtat, phraseDeja, peutMettreANegocier, peutNoterResultat, peutChanger, direPasBloquee, ligneEtatNegociation, RAISONS_ETAT,
 } from '../achatscommun/a-negocier.js';
 
 /** Le cadre « Lettre utilisée : » (lettre, nom entier, dépense « 38 400 € HT »). Sans lettre connue : rien (la phrase porte alors le nom entier). */
@@ -36,13 +36,15 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', st
   if (!prix) return null;
   feuilleCommune();
   const liste = bandeauxFacture(prix.depassements ?? [], prix.discussions ?? [], factureId);
-  if (!liste.length && !prix.panne && !erreur) return null;
+  const petits = petitsBandeaux(prix.discussionsFacture ?? [], liste, prix.negociationsFacture ?? []);
+  const petitsPanne = prix.lectureFacture === 'panne';
+  if (!liste.length && !petits.length && !petitsPanne && !prix.panne && !erreur) return null;
   const lettreDe = (x) => lettres.get(x.fournisseur_id) ?? null;
   const bouton = (libelle, action, nomIcone, surClic, article) => h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action, article }, onclick: surClic },
     nomIcone ? icone(nomIcone, { taille: 16 }) : null, libelle);
   const lienBouton = (libelle, action, surClic, article) => h('button', { type: 'button', class: 'ct-lien', disabled: occupe, dataset: { action, article }, onclick: surClic }, libelle);
   const lienNegociations = () => h('a', { class: 'ct-lien', href: lien('tableauachats/negociations'), dataset: { action: 'voir-negociations' } }, TEXTES.voirNegociations);
-  const pastille = (d) => { const p = pastilleEtat(d, moi); return h('span', { class: `ct-pastille ct-pastille-${p.classe}`, dataset: { role: 'pastille-negociation', etat: p.etat } }, p.libelle); };
+  const pastille = (d) => { const p = pastilleEtat(d, moi, factureId); return h('span', { class: `ct-pastille ct-pastille-${p.classe}`, dataset: { role: 'pastille-negociation', etat: p.etat } }, p.libelle); };
   const etatLigne = ligneEtatNegociation(prix.lecture ?? 'ok');
 
   const blocs = liste.map((b) => {
@@ -60,7 +62,7 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', st
           etatLigne.type === 'rien' ? null : h('p', { class: 'ct-bandeau-aide', dataset: { role: 'etat-negociation' } }, `${TEXTES.etatLabel} : `,
             etatLigne.type === 'chargement' ? '…' : valeurManquante(etatLigne.texte, TEXTES.etatLabel)),
           cadreLettre(a, l),
-          h('div', { class: 'ct-bandeau-actions' }, accepter, peutMettreANegocier(b) ? bouton(TEXTES.aNegocier, 'a-negocier', null, () => gestes.aNegocier(a), b.cle) : null)));
+          h('div', { class: 'ct-bandeau-actions' }, accepter, peutMettreANegocier(b) ? bouton(TEXTES.aNegocier, 'a-negocier', 'flag', () => gestes.aNegocier(a), b.cle) : null)));
     }
     // Orange : la négociation est ouverte (ici ou ailleurs) ou refusée.
     const phrase = b.variante === 'ailleurs' ? phraseDeja(d) : b.variante === 'refus' ? TEXTES.refuseeAide : d.etat === 'en_discussion' ? TEXTES.contacte : TEXTES.misDeCote;
@@ -72,10 +74,25 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', st
         h('p', { class: 'ct-bandeau-aide', dataset: { role: 'bandeau-aide' } }, phrase),
         direPasBloquee(statut) ? h('p', { class: 'ct-bandeau-aide', dataset: { role: 'pas-bloquee' } }, TEXTES.pasBloquee) : null,
         cadreLettre(a, l),
-        h('div', { class: 'ct-bandeau-actions' }, peutNoterResultat(b) ? bouton(TEXTES.noterResultat, 'noter-resultat', null, () => gestes.noterResultat(b), b.cle) : null, accepter)));
+        h('div', { class: 'ct-bandeau-actions' }, peutNoterResultat(b) ? bouton(TEXTES.noterResultat, 'noter-resultat', 'handshake', () => gestes.noterResultat(b), b.cle) : null, accepter)));
+  });
+  // Petit bandeau : l'article ne sonne plus, mais la négociation née de cette facture reste visible (pastille, « changer » tant que la ligne n'est pas terminée, lien).
+  const blocsPetits = petits.map((p) => {
+    const d = p.discussion;
+    const article = p.article ? { designation: p.article.designation, reference_fournisseur: p.article.reference_fournisseur, fournisseur: p.article.fournisseur, unite_prix: p.article.unite_prix } : null;
+    const lettre = p.article?.fournisseur_id ? lettres.get(p.article.fournisseur_id) : null;
+    const b = { cle: p.cle, genre: 'petit', variante: null, alarme: article, discussion: d };
+    const ouvert = d.etat === 'a_negocier' || d.etat === 'en_discussion';
+    return h('section', { class: `ct-bandeau ct-bandeau-petit ct-bandeau-${ouvert ? 'orange' : 'neutre'}`, role: 'status', dataset: { role: 'bandeau-negociation', article: p.cle, etat: d.etat } },
+      h('span', { class: 'ct-bandeau-icone', 'aria-hidden': 'true' }, icone(ouvert ? 'clock' : 'handshake', { taille: 18 })),
+      h('div', { class: 'ct-bandeau-corps' },
+        article ? h('p', { class: 'ct-bandeau-phrase', dataset: { role: 'bandeau-phrase' } }, `${articleAvecReference(article)}${lettre?.lettre || article.fournisseur ? ` · ${lettre?.lettre ? `chez ${lettre.lettre}` : article.fournisseur}` : ''}`) : null,
+        h('p', { class: 'ct-bandeau-ligne-pastille' }, pastille(d), peutChanger(b) ? lienBouton(TEXTES.changer, 'changer-resultat', () => gestes.noterResultat(b), p.cle) : null, lienNegociations())));
   });
   return h('div', { class: 'ct-bandeaux', dataset: { role: 'bandeaux-prix' } },
     prix.panne ? h('p', { class: 'aide ct-controle-impossible', role: 'status', dataset: { role: 'controle-prix-impossible' } }, icone('info', { taille: 14 }), ' ', TEXTES.controleImpossible) : null,
     blocs,
+    blocsPetits,
+    petitsPanne ? h('p', { class: 'aide', dataset: { role: 'negociations-facture' } }, `${TEXTES.negociationsFacture} : `, valeurManquante(RAISONS_ETAT.panne, TEXTES.negociationsFacture)) : null,
     erreur ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'prix' } }, erreur) : null);
 }

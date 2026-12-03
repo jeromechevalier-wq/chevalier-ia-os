@@ -32,6 +32,7 @@ export const TEXTES = Object.freeze({
   enregistrer: '✓ Enregistrer le résultat',
   titreResultat: 'Résultat',
   etatLabel: 'État de la négociation',
+  negociationsFacture: 'Négociations de cette facture',
 });
 /** Les deux choix de la fenêtre « Résultat » (colonne `resultat` de la porte : obtenu | refuse). */
 export const CHOIX_RESULTAT = Object.freeze({ obtenu: 'Accord obtenu', refuse: 'Le fournisseur refuse' });
@@ -79,12 +80,25 @@ export function bandeauxFacture(depassements, discussions, factureId) {
   return alarmesParArticle(depassements).map((a) => {
     const d = discussionEnCours(discussions, a.article_fournisseur_id);
     const cle = a.article_fournisseur_id;
-    if (!d || d.etat === 'accord') return { cle, genre: 'rouge', variante: null, alarme: a, discussion: d };
+    // Un accord né de CETTE facture alors qu'elle sonne encore : le serveur rendrait la même décision sans rien écrire, donc pas de second « À négocier » (la pastille, « changer » et « Accepter »).
+    if (!d || d.etat === 'accord') return { cle, genre: 'rouge', variante: null, alarme: a, discussion: d, accordIci: Boolean(d && d.facture_origine_id && d.facture_origine_id === factureId) };
     if (d.etat === 'refusee') return { cle, genre: 'orange', variante: 'refus', alarme: a, discussion: d };
     return { cle, genre: 'orange', variante: d.facture_origine_id && d.facture_origine_id === factureId ? 'ici' : 'ailleurs', alarme: a, discussion: d };
   });
 }
-export const peutMettreANegocier = (b) => b.genre === 'rouge';
+/**
+ * Les PETITS bandeaux d'une facture qui ne sonne plus pour un article : la négociation née de cette facture (la dernière de l'article) reste visible avec sa pastille.
+ * `discussionsFacture` : lignes de enDiscussion nées de cette facture ; `alarmes` : les bandeaux rouges/orange déjà montrés (leurs articles sont écartés) ; `negociations` : lignes de
+ * v_negociations (même decision_id : désignation, fournisseur, unité). Rend [{ cle, discussion, article }] ; `article` vaut null si la ligne de v_negociations manque.
+ */
+export function petitsBandeaux(discussionsFacture, alarmes, negociations) {
+  const pris = new Set((alarmes ?? []).map((b) => b.cle));
+  const parArticle = new Map();
+  for (const d of discussionsFacture ?? []) if (d?.article_fournisseur_id && !pris.has(d.article_fournisseur_id)) parArticle.set(d.article_fournisseur_id, d);
+  const lignes = new Map((negociations ?? []).filter(Boolean).map((n) => [String(n.decision_id), n]));
+  return [...parArticle.values()].map((d) => ({ cle: d.article_fournisseur_id, discussion: d, article: lignes.get(String(d.decision_id)) ?? null }));
+}
+export const peutMettreANegocier = (b) => b.genre === 'rouge' && !b.accordIci;
 export const peutNoterResultat = (b) => b.genre === 'orange' && b.variante !== 'refus';
 export const peutChanger = (b) => Boolean(b.discussion) && (b.discussion.etat === 'accord' || b.discussion.etat === 'refusee');
 /** « La facture n’est pas bloquée… » ne se dit que sur une facture encore « à valider ». */
@@ -116,11 +130,14 @@ const suite = (par, le, moi) => { const q = par ? parQui(par, moi) : ''; const d
  * La pastille de l'état d'une négociation : { etat, classe, libelle }. À négocier : « À négocier · par toi le 04/12 » ; en discussion : « En discussion · contacté par toi le 05/12 » ;
  * accord : « Accord obtenu · prix convenu 97,00 € · remboursé 50,00 € » ; refus : « Refusée ». `moi` : l'adresse de la personne connectée.
  */
-export function pastilleEtat(d, moi = '') {
+export function pastilleEtat(d, moi = '', factureId = '') {
+  // Un résultat né d'une AUTRE facture le dit : « · depuis la facture n° FA-0987 » (factureId = la facture de la page ; vide : rien n'est ajouté).
+  const depuis = factureId && d.facture_origine_id && d.facture_origine_id !== factureId ? ` · depuis la facture n° ${numeroFacture(d.facture_origine_numero)}` : '';
   if (d.etat === 'accord') {
-    return { etat: d.etat, classe: 'acceptee', libelle: `Accord obtenu · prix convenu ${d.prix_obtenu !== null ? prix(d.prix_obtenu) : '–'}${d.somme_remboursee ? ` · remboursé ${prix(d.somme_remboursee)}` : ''}` };
+    return { etat: d.etat, classe: 'acceptee', libelle: `Accord obtenu · prix convenu ${d.prix_obtenu !== null ? prix(d.prix_obtenu) : '–'}${d.somme_remboursee ? ` · remboursé ${prix(d.somme_remboursee)}` : ''}${depuis}` };
   }
-  if (d.etat === 'refusee') return { etat: d.etat, classe: 'negocier', libelle: 'Refusée' };
+  if (d.etat === 'refusee') return { etat: d.etat, classe: 'negocier', libelle: `Refusée${depuis}` };
+  if (d.etat === 'terminee') return { etat: d.etat, classe: 'terminee', libelle: 'Terminée' };
   if (d.etat === 'en_discussion') { const s = suite(d.contacte_par, d.contacte_le, moi); return { etat: d.etat, classe: 'discussion', libelle: `En discussion${s ? ` · contacté ${s}` : ''}` }; }
   const s = suite(d.decide_par, d.decide_le, moi);
   return { etat: 'a_negocier', classe: 'negocier', libelle: `À négocier${s ? ` · ${s}` : ''}` };
@@ -154,6 +171,7 @@ export const TITRE_ACCEPTER_PRIX = 'Accepter le nouveau prix';
 export const confirmationAccepter = (a) => `${prix(a.prix_facture)} devient le prix de référence de cet article, à la place de ${prix(a.prix_reference)}. Tu seras prévenu si une facture le dépasse.`;
 export const messagePrixAccepte = (a) => `Nouveau prix de référence : ${prix(a.prix_facture)}`;
 export const MESSAGE_A_NEGOCIER = 'Article mis à négocier';
+export const MESSAGE_DEJA_A_NEGOCIER = 'Cet article est déjà dans les négociations.';
 /** Corps de `mettre_a_negocier_ligne` et `accepter_prix_ligne` : la ligne la plus chère de l'article et SON prix, lus dans la base (jamais d'identité). */
 export const corpsLigne = (a) => ({ ligne_id: a.ligne.ligne_id, prix_facture: Math.round(a.ligne.prix_facture * 10000) / 10000 });
 
@@ -170,23 +188,27 @@ const francais = (n) => (n === null || n === undefined || !Number.isFinite(n) ? 
  * { unite, ecart, dernierPrix, prixPropose, avecFacture, entete, resultatEnCours }.
  * Prix proposé : le prix convenu en cours quand on corrige un accord ; sinon le prix de référence (celui d'avant, gardé) ; sinon le dernier prix payé (le prix en hausse qui a ouvert la ligne).
  */
-export function contexteResultat(d, a = null) {
+export function contexteResultat(d, a = null, factureId = '', details = null) {
   const dernierPrix = d.prix_decision ?? a?.prix_facture ?? null;
   const reference = d.etat === 'accord' && d.prix_obtenu !== null ? d.prix_obtenu : d.prix_reference_garde ?? a?.prix_reference ?? null;
-  const avecFacture = Boolean(d.facture_origine_id);
+  // « ici » : la négociation est née de la facture de la page (la somme se rembourse « sur cette facture ») ; sinon l'écart rappelé est celui de la facture d'origine, nommée en clair.
+  const avecFacture = Boolean(d.facture_origine_id) && d.facture_origine_id === factureId;
   const ecart = d.ecart_demande ?? (avecFacture ? a?.ecart_montant ?? null : null);
-  const origine = avecFacture ? `Facture ${numeroFacture(d.facture_origine_numero)}${d.facture_origine_date ? ` du ${jjmm(d.facture_origine_date)}` : ''}` : '';
+  const nomOrigine = d.facture_origine_id ? `la facture n° ${numeroFacture(d.facture_origine_numero)}${d.facture_origine_date ? ` du ${jjmm(d.facture_origine_date)}` : ''}` : '';
+  const origine = d.facture_origine_id ? `Facture ${numeroFacture(d.facture_origine_numero)}${d.facture_origine_date ? ` du ${jjmm(d.facture_origine_date)}` : ''}` : '';
+  const rappel = ecart === null ? '' : `${avecFacture ? 'Écart sur la facture' : nomOrigine ? `Écart sur ${nomOrigine}` : 'Écart demandé'} : +${prix(ecart)}`;
   return {
-    unite: texte(a?.unite_prix)?.trim() || 'unité', ecart, dernierPrix, prixPropose: francais(reference ?? dernierPrix), avecFacture,
+    unite: texte(a?.unite_prix)?.trim() || 'unité', ecart, rappel, dernierPrix, prixPropose: francais(reference ?? dernierPrix), avecFacture,
     entete: [origine, a ? articleAvecReference(a) : '', a?.fournisseur ?? ''].filter(Boolean).join(' · '),
-    resultatEnCours: d.etat === 'accord' || d.etat === 'refusee' ? { resultat: d.etat === 'accord' ? 'obtenu' : 'refuse', prix: francais(d.prix_obtenu), somme: francais(d.somme_remboursee) } : null,
+    resultatEnCours: d.etat === 'accord' || d.etat === 'refusee'
+      ? { resultat: d.etat === 'accord' ? 'obtenu' : 'refuse', prix: francais(d.prix_obtenu), somme: francais(d.somme_remboursee), dateFin: jourSeul(details?.date_fin) ?? '', note: texte(details?.note) ?? '' } : null,
   };
 }
 export const libelleSomme = (avecFacture) => (avecFacture ? 'Somme remboursée sur cette facture (€ HT)' : 'Somme remboursée (€ HT)');
 export const libellePrixConvenu = (unite) => `Prix convenu pour les prochaines factures (€ HT / ${unite})`;
 
 export const MESSAGES_CHAMPS = Object.freeze({
-  choix: 'Choisis le résultat : « Accord obtenu » ou « Le fournisseur refuse ».',
+  choix: 'Choisis le résultat.',
   prixManquant: 'Indique le prix convenu (un nombre plus grand que 0).',
   prixIllisible: 'Ce prix n’est pas lisible : écris un nombre, par exemple 97,50.',
   prixNul: 'Le prix convenu doit être plus grand que 0.',

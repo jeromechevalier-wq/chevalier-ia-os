@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
   enDepassement, enDiscussion, bandeauxFacture, titreAlarme, phraseAlarme, phraseSuivie, pastilleEtat, phraseDeja, mentionLigne, peutMettreANegocier, peutNoterResultat, peutChanger,
-  direPasBloquee, ligneEtatNegociation, TEXTES, RAISONS_ETAT, contexteResultat, controlerResultat, corpsResultat, lireSaisie, libelleSomme, libellePrixConvenu, corpsLigne, alarmesParArticle,
+  direPasBloquee, ligneEtatNegociation, petitsBandeaux, TEXTES, RAISONS_ETAT, contexteResultat, controlerResultat, corpsResultat, lireSaisie, libelleSomme, libellePrixConvenu, corpsLigne, alarmesParArticle,
 } from '../js/modules/achatscommun/a-negocier.js';
 import { lireDiscussionsArticles, VUE_DISCUSSIONS, COLONNES_DISCUSSIONS } from '../js/modules/achatscommun/a-negocier-donnees.js';
 import { LECTURES_NAVIGATEUR } from '../functions/src/base/porte-base.js';
@@ -67,7 +67,15 @@ test('F4 résultat noté : pastille « Accord obtenu · prix convenu … » (ave
   assert.equal(sp(pastilleEtat(disc({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97 })).libelle), 'Accord obtenu · prix convenu 97,00 €');
   assert.equal(pastilleEtat(disc({ etat: 'refusee', resultat: 'refuse' })).libelle, 'Refusée');
   const b = bande([dep({ prix_reference: 97 })], [accord]);
-  assert.deepEqual([b.genre, peutMettreANegocier(b), peutChanger(b)], ['rouge', true, true]);
+  // B2 : accord né de CETTE facture qui sonne encore : pas de second « À négocier » (le serveur rendrait la même décision) ; accord né d'une AUTRE facture : « À négocier » reste.
+  assert.deepEqual([b.genre, peutMettreANegocier(b), peutChanger(b), b.accordIci], ['rouge', false, true, true]);
+  const ailleurs = bande([dep({ prix_reference: 97 })], [disc({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97, facture_origine_id: 'fa0987', facture_origine_numero: 'FA-0987', facture_origine_date: '2026-12-01' })]);
+  assert.deepEqual([ailleurs.genre, peutMettreANegocier(ailleurs), ailleurs.accordIci], ['rouge', true, false]);
+  // D3 : un résultat né d'une autre facture le dit
+  assert.equal(sp(pastilleEtat(ailleurs.discussion, MOI, 'fa1042').libelle), 'Accord obtenu · prix convenu 97,00 € · depuis la facture n° FA-0987');
+  assert.equal(pastilleEtat(disc({ etat: 'refusee', resultat: 'refuse', facture_origine_id: 'fa0987', facture_origine_numero: 'FA-0987' }), MOI, 'fa1042').libelle, 'Refusée · depuis la facture n° FA-0987');
+  assert.equal(pastilleEtat(accord, MOI, 'fa1042').libelle.includes('depuis'), false);
+  assert.equal(pastilleEtat(disc({ etat: 'terminee' }), MOI, 'fa1042').libelle, 'Terminée');
   const r = bande([dep()], [disc({ etat: 'refusee', resultat: 'refuse' })]);
   assert.deepEqual([r.genre, r.variante, peutChanger(r), peutNoterResultat(r)], ['orange', 'refus', true, false]);
   // une négociation remplacée (terminée) ne compte pas : bandeau rouge sans pastille
@@ -91,7 +99,7 @@ test('F5 un bandeau par article ; plusieurs lignes : somme des écarts, prix le 
 
 test('F6 fenêtre « Résultat » : mots du § 8, prix pré-rempli (référence, sinon dernier prix payé), unité exacte, écart rappelé, résultat en cours repris pour « changer »', () => {
   const a = bande([dep()], [disc()]).alarme;
-  const c = contexteResultat(disc(), a);
+  const c = contexteResultat(disc(), a, 'fa1042');
   assert.deepEqual([c.prixPropose, c.unite, c.ecart, c.avecFacture, c.dernierPrix], ['95,00', 'palette', 50, true, 100]);
   assert.equal(libellePrixConvenu(c.unite), 'Prix convenu pour les prochaines factures (€ HT / palette)');
   assert.equal(libelleSomme(true), 'Somme remboursée sur cette facture (€ HT)');
@@ -99,7 +107,7 @@ test('F6 fenêtre « Résultat » : mots du § 8, prix pré-rempli (référence,
   assert.equal(contexteResultat(disc({ prix_reference_garde: null }), null).prixPropose, '100,00'); // pas de référence : le dernier prix payé
   assert.equal(c.entete, `Facture FA-1042 du 04/12 · Ciment CEM II 35 kg (réf. CIM35) · ${A}`);
   const chg = contexteResultat(disc({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97, somme_remboursee: 40 }), a);
-  assert.deepEqual(chg.resultatEnCours, { resultat: 'obtenu', prix: '97,00', somme: '40,00' });
+  assert.deepEqual(chg.resultatEnCours, { resultat: 'obtenu', prix: '97,00', somme: '40,00', dateFin: '', note: '' });
   assert.equal(chg.prixPropose, '97,00');
   assert.deepEqual(corpsResultat({ decisionId: 'd1', resultat: 'obtenu', prix: '97,50', somme: '', dateFin: '2027-03-31', note: ' ok ' }), { decision_id: 'd1', resultat: 'obtenu', prix_obtenu: 97.5, date_fin: '2027-03-31', note: 'ok' });
   assert.deepEqual(corpsResultat({ decisionId: 'd1', resultat: 'refuse', prix: '97', somme: '10', dateFin: '2027-03-31', note: '' }), { decision_id: 'd1', resultat: 'refuse' });
@@ -170,3 +178,34 @@ test('F10 cohérence : plus de « contest », « prix négocié », « prix acce
     assert.doesNotMatch(sansImports, /contest|prix négocié|prix accepté|Montant obtenu/i, f.pathname);
   }
 });
+
+test('B1 « changer » reprend la date de fin et la note lues dans v_negociations ; sans elles le contexte est vide (jamais inventé)', () => {
+  const accord = disc({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97, somme_remboursee: 20 });
+  const c = contexteResultat(accord, null, 'fa1042', { date_fin: '2027-03-31T00:00:00Z', note: 'Accord par téléphone' });
+  assert.deepEqual([c.resultatEnCours.dateFin, c.resultatEnCours.note, c.resultatEnCours.resultat], ['2027-03-31', 'Accord par téléphone', 'obtenu']);
+  const v = contexteResultat(accord, null, 'fa1042');
+  assert.deepEqual([v.resultatEnCours.dateFin, v.resultatEnCours.note], ['', '']);
+  assert.equal(contexteResultat(disc(), null, 'fa1042').resultatEnCours, null);
+});
+test('C4 aucun choix : « Enregistrer » sans choix → « Choisis le résultat. » ; le prix reste proposé', () => {
+  assert.deepEqual(controlerResultat({ resultat: '', prix: '95,00', somme: '' }, contexteResultat(disc(), null, 'fa1042')).erreurs, { choix: 'Choisis le résultat.' });
+  assert.equal(contexteResultat(disc(), null, 'fa1042').prixPropose, '95,00');
+});
+test('D2 négociation née d’une autre facture : libellé « Somme remboursée (€ HT) », écart rappelé = celui de la facture d’origine, nommée', () => {
+  const d = disc({ facture_origine_id: 'fa0987', facture_origine_numero: 'FA-0987', facture_origine_date: '2026-12-01', ecart_demande: 80 });
+  const c = contexteResultat(d, null, 'fa1042');
+  assert.deepEqual([c.avecFacture, c.ecart, sp(c.rappel)], [false, 80, 'Écart sur la facture n° FA-0987 du 01/12 : +80,00 €']);
+  assert.equal(libelleSomme(c.avecFacture), 'Somme remboursée (€ HT)');
+  assert.equal(sp(contexteResultat(disc(), null, 'fa1042').rappel), 'Écart sur la facture : +50,00 €');
+});
+test('C1 petits bandeaux : la négociation née de la facture pour un article SANS alarme, avec sa ligne de v_negociations ; les articles qui sonnent sont écartés', () => {
+  const alarmes = bauxDe();
+  const neg = [{ decision_id: 'd1', designation: 'Ciment CEM II 35 kg', reference_fournisseur: 'CIM35', fournisseur: A, unite_prix: 'palette' }];
+  const p = petitsBandeaux([disc({ etat: 'accord', resultat: 'obtenu', prix_obtenu: 97 })], [], neg);
+  assert.deepEqual([p.length, p[0].cle, p[0].article.designation], [1, 'art-ciment', 'Ciment CEM II 35 kg']);
+  assert.equal(petitsBandeaux([disc()], alarmes, neg).length, 0);
+  assert.equal(petitsBandeaux([disc()], [], [])[0].article, null);
+  const accepte = petitsBandeaux([disc({ etat: 'terminee', decision_archivee_le: '2026-12-05T00:00:00Z' })], [], neg)[0];
+  assert.equal(peutChanger({ discussion: accepte.discussion }), false);
+});
+function bauxDe() { return bandeauxFacture([dep()], [], 'fa1042'); }

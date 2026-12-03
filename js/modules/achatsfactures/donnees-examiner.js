@@ -9,7 +9,7 @@ import { corpsCreationAgence } from './agences.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier } from './decision.js';
 import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
-import { lireDepassementsFacture, lireDiscussionsArticles, geste } from '../achatscommun/a-negocier-donnees.js';
+import { lireDepassementsFacture, lireDiscussionsArticles, lireDiscussionsFacture, lireNegociationsDecisions, geste } from '../achatscommun/a-negocier-donnees.js';
 import { lireLettresFournisseurs } from '../achatscommun/negociation-fournisseur-donnees.js';
 
 export const COLONNES_FACTURE_EXAMINER = ['id', 'chantier_id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par',
@@ -126,11 +126,13 @@ export function creerDonneesExaminer({ client, actions }) {
   // (v_discussions, { lignes, absente }), les lettres des fournisseurs ({ lettres, fiables }), et les gestes (une porte par action ; la personne vient du jeton vérifié par la porte).
   const lireDepassements = (factureId) => lireDepassementsFacture(factureId, valeur(client));
   const lireDiscussions = (articles) => lireDiscussionsArticles(articles, valeur(client));
+  const lireDiscussionsDeFacture = (id) => lireDiscussionsFacture(id, valeur(client));
+  const lireNegociations = (decisions) => lireNegociationsDecisions(decisions, valeur(client));
   const lireLettres = (presents) => lireLettresFournisseurs(presents, valeur(client));
   const mettreANegocier = (corps) => geste('mettre_a_negocier_ligne', corps, valeur(actions));
   const accepterPrix = (corps) => geste('accepter_prix_ligne', corps, valeur(actions));
   const noterResultat = (corps) => geste('noter_resultat_decision', corps, valeur(actions));
 
   return { lireFacture, lireCourriel, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, listerLignes, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, archiver, desarchiver, rouvrir, relier,
-    changerChantier, estSupabase, lireDepassements, lireDiscussions, lireLettres, mettreANegocier, accepterPrix, noterResultat };
+    changerChantier, estSupabase, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat };
 }
