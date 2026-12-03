@@ -50,9 +50,10 @@ create or replace function pg_temp.droits_courrier() returns text language sql a
 $$;
 create or replace function pg_temp.droits_courrier_attendus() returns text language sql as $$
   select string_agg(x, '|' order by x) from (
-    select 'porte:' || t || ':SELECT' as x from unnest(array['courrier_boites', 'courrier_boites_journal', 'courrier_etiquettes', 'courrier_courriels', 'courrier_pieces',
-      'courrier_tournees', 'v_courrier', 'v_courrier_compteurs', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois', 'v_courrier_boites']) t
-    union all select 'robot_courrier:' || t || ':SELECT' from unnest(array['courrier_boites', 'courrier_boites_journal', 'courrier_tournees', 'courrier_courriels']) t
+    select 'porte:' || t || ':SELECT' as x from unnest(array['courrier_etiquettes', 'courrier_courriels', 'courrier_pieces',
+      'courrier_tournees', 'v_courrier', 'v_courrier_compteurs', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois', 'v_courrier_boites_ecran']) t
+    union all select 'robot_courrier:' || t || ':SELECT' from unnest(array['courrier_boites', 'courrier_boites_journal', 'courrier_tournees', 'courrier_courriels',
+      'v_courrier_boites']) t
     union all select 'robot_courrier:' || t || ':INSERT' from unnest(array['courrier_courriels', 'courrier_pieces', 'courrier_tournees']) t) s
 $$;
 create temp table droits_courrier_avant_56 as select pg_temp.droits_courrier() as d;

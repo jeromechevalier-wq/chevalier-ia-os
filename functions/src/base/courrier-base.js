@@ -6,9 +6,9 @@
 // Ce que fait le dépôt (spec §2.4, critères 2.1 à 2.4, 2.18 à 2.20) :
 //  1. la clé d'unicité : SHA-256 du Message-ID PLUS le contenu (objet, From, date de l'en-tête, corps COMPLET, liste « nom + taille » des pièces), `cle_type = message_id` ;
 //     sans Message-ID, l'empreinte du contenu seule, `cle_type = empreinte`. Deux e-mails différents de même Message-ID = deux clés ; un même e-mail rejoué = la même clé ;
-//  2. l'e-mail brut (.eml) est rangé AVANT le dédoublonnage, à un chemin fixe tiré de la clé (`courrier/<boîte>/<empreinte de la clé>.eml`), sans jamais écraser ;
+//  2. l'e-mail brut (.eml) est rangé APRÈS la lecture « boîte connue ? déjà déposé ? » (jamais pour une boîte inconnue), à un chemin fixe tiré de la clé (`courrier/<boîte>/<empreinte de la clé>.eml`), sans jamais écraser ;
 //  3. les pièces sont rangées à `courrier/<boîte>/<empreinte de la clé>/<rang>`, JAMAIS avec leur nom ; le type est contrôlé par `typeRangeable` (octet-stream gardé seulement
-//     si les premiers octets sont « %PDF- », alors enregistré comme PDF ; SVG, HTML, archives : « Type de fichier non enregistré ») ; plus de 10 pièces ou plus de 10 Mo : déposé quand même, raison écrite ;
+//     si les premiers octets sont « %PDF- », alors enregistré comme PDF ; SVG, HTML, archives : « Type de fichier non enregistré ») ; plus de 10 pièces ou plus de 10 Mo (taille du contenu reçu) : déposé quand même, raison écrite ; jamais plus de 500 lignes de pièces par e-mail (le reste est compté, pas écrit) ;
 //  4. les textes venus de l'e-mail sont nettoyés (caractères de contrôle retirés) et COUPÉS aux bornes de la base (objet 500, adresses 320, nom d'affichage 200, nom de fichier 255,
 //     destinataire 300 ; corps 2 000 avec `corps_coupe`) : un e-mail n'est jamais refusé pour sa longueur ;
 //  5. l'écriture : un e-mail déjà déposé (même clé dans la même boîte) ne crée rien (`on conflict do nothing`) ; sinon l'e-mail et ses pièces s'écrivent dans UNE transaction.
@@ -24,11 +24,11 @@ export const BORNES = Object.freeze({ objet: 500, expediteur_brut: 320, adresse_
 export const PIECES_MAX = 10;
 export const TAILLE_PIECE_MAX = 10 * 1024 * 1024;
 export const TAILLE_EMAIL_MAX = 20 * 1024 * 1024;
-export const MESSAGE_TYPE_REFUSE = 'Type de fichier non enregistré';
+export const LIGNES_PIECES_MAX = 500;   // jamais plus de 500 lignes de pièces pour un e-mail ; le reste est compté (`pieces_non_notees`), pas écrit
 export const MESSAGE_BOITE_INCONNUE = 'Boîte inconnue.';
 
 const sha256 = (texte) => createHash('sha256').update(texte).digest('hex');
-const CODE_BOITE = /^[a-z0-9][a-z0-9_]{0,29}$/;
+const CODE_BOITE = /^[a-z0-9_]{1,20}$/;   // le même motif que la table courrier_boites (055)
 
 /** Coupe à `max` CARACTÈRES (points de code, comme char_length de la base), jamais au milieu d'un caractère. */
 export function couper(texte, max) {
@@ -73,6 +73,15 @@ const date = (v) => {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
 const entier = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+/** Taille RÉELLE d'une pièce : celle du contenu reçu quand on l'a (jamais la taille annoncée, qui peut mentir), sinon la taille annoncée. */
+const tailleReelle = (p) => (Buffer.isBuffer(p?.contenu) ? p.contenu.length : entier(p?.taille));
+/** Date de l'en-tête « Date » : ISO si elle est raisonnable (1990 jusqu'à demain), sinon null (une date folle ne remplit jamais la base ni la clé). */
+function dateEntete(v, maintenant) {
+  const iso = date(v);
+  if (!iso) return null;
+  const t = new Date(iso).getTime();
+  return t >= Date.UTC(1990, 0, 1) && t <= maintenant() + 24 * 3600 * 1000 ? iso : null;
+}
 
 /**
  * Prépare les lignes de pièces d'un e-mail et range leurs fichiers (avant l'écriture en base). `pieces` : [{ nom, type, contenu (Buffer), taille }] ; au plus 10 gardées,
@@ -81,9 +90,9 @@ const entier = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 export async function rangerPieces({ stockage, bucket }, codeBoite, cle, pieces) {
   const lignes = [];
   let rang = 0;
-  for (const p of pieces ?? []) {
+  for (const p of (pieces ?? []).slice(0, LIGNES_PIECES_MAX)) {
     rang += 1;
-    const base = { rang, nom_fichier: texteSimple(p?.nom, BORNES.nom_fichier), taille_octets: entier(p?.taille ?? p?.contenu?.length ?? null) };
+    const base = { rang, nom_fichier: texteSimple(p?.nom, BORNES.nom_fichier), taille_octets: tailleReelle(p) };
     if (rang > PIECES_MAX) { lignes.push({ ...base, type_mime: null, fichier_path: null, raison_non_gardee: 'au_dela_de_10_pieces' }); continue; }
     const taille = base.taille_octets ?? 0;
     if (taille > TAILLE_PIECE_MAX) { lignes.push({ ...base, type_mime: texteSimple(p?.type, 127), fichier_path: null, raison_non_gardee: 'trop_lourde' }); continue; }
@@ -121,17 +130,12 @@ export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, stock
     const c = courriel ?? {};
     const config = await lireConfiguration();
     const pieces = Array.isArray(c.pieces) ? c.pieces : [];
+    const dateCourriel = dateEntete(c.dateCourriel, maintenant);
     const { cle, type } = calculerCle({
-      messageId: c.messageId, objet: c.objet, expediteurBrut: c.expediteurBrut, dateEntete: c.dateCourriel,
-      corps: c.corps, pieces: pieces.map((p) => ({ nom: p?.nom, taille: p?.taille ?? p?.contenu?.length ?? 0 })),
+      messageId: c.messageId, objet: c.objet, expediteurBrut: c.expediteurBrut, dateEntete: dateCourriel ?? '',
+      corps: c.corps, pieces: pieces.map((p) => ({ nom: p?.nom, taille: tailleReelle(p) ?? 0 })),
     });
-    // L'e-mail brut d'abord (étape 4), jamais écrasé ; plus de 20 Mo : pas de brut, pas de pièces, UNE ligne `email_trop_lourd`.
-    let brutPath = null;
-    const trop = c.tropLourd === true;
-    if (!trop && Buffer.isBuffer(c.brut) && c.brut.length > 0 && c.brut.length <= TAILLE_EMAIL_MAX) {
-      brutPath = (await rangerFichierCourrier({ stockage, bucket }, cheminBrut(codeBoite, cle), c.brut, 'message/rfc822')).cle;
-    }
-    // Déjà déposé ? (lecture seule : on ne range pas les pièces d'un e-mail qu'on a déjà.)
+    // D'abord LIRE (aucun fichier écrit) : la boîte existe-t-elle ? l'e-mail est-il déjà déposé ? Une boîte inconnue ou un e-mail déjà là n'écrit rien nulle part.
     const { boiteId, deja } = await acces.dansTransaction(config, appelant, true, async (cx) => {
       const b = await cx.interroger(SQL_BOITE, [codeBoite]);
       if (!b.rows.length) throw new ErreurPorte(404, 'boite_inconnue', MESSAGE_BOITE_INCONNUE);
@@ -139,6 +143,12 @@ export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, stock
       return { boiteId: b.rows[0].id, deja: d.rows.length > 0 };
     });
     if (deja) return { deja: true };
+    // L'e-mail brut (jamais écrasé), SEULEMENT maintenant que la boîte existe ; plus de 20 Mo : pas de brut, pas de pièces, UNE ligne `email_trop_lourd`.
+    let brutPath = null;
+    const trop = c.tropLourd === true;
+    if (!trop && Buffer.isBuffer(c.brut) && c.brut.length > 0 && c.brut.length <= TAILLE_EMAIL_MAX) {
+      brutPath = (await rangerFichierCourrier({ stockage, bucket }, cheminBrut(codeBoite, cle), c.brut, 'message/rfc822')).cle;
+    }
     let lignes;
     if (trop) lignes = [{ rang: 1, nom_fichier: null, type_mime: null, taille_octets: null, fichier_path: null, raison_non_gardee: 'email_trop_lourd' }];
     else if (c.illisible === true && pieces.length === 0) lignes = [{ rang: 1, nom_fichier: null, type_mime: null, taille_octets: null, fichier_path: null, raison_non_gardee: 'email_illisible' }];
@@ -149,7 +159,7 @@ export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, stock
       const r = await cx.interroger(SQL_COURRIEL, [
         boiteId, entier(c.imapUid), entier(c.imapUidvalidity), cle, type, brutPath,
         texteSimple(c.adresseReception, BORNES.adresse_reception), texteSimple(c.destinataire, BORNES.destinataire),
-        date(c.recuLe) ?? new Date(maintenant()).toISOString(), date(c.dateCourriel),
+        date(c.recuLe) ?? new Date(maintenant()).toISOString(), dateCourriel,
         texteSimple(c.expediteurBrut, BORNES.expediteur_brut), texteSimple(c.expediteurNom, BORNES.expediteur_nom), authentification,
         texteSimple(c.objet, BORNES.objet) ?? '', corps.texte, corps.coupe, c.illisible === true, trop,
       ]);
@@ -157,7 +167,7 @@ export function creerServiceCourrier({ ouvrirConnexion, lireConfiguration, stock
       for (const l of lignes) {
         await cx.interroger(SQL_PIECE, [r.rows[0].id, l.rang, l.nom_fichier, l.type_mime, l.taille_octets, l.fichier_path, l.raison_non_gardee]);
       }
-      return { deja: false, id: r.rows[0].id, pieces: lignes.length };
+      return { deja: false, id: r.rows[0].id, pieces: lignes.length, pieces_non_notees: Math.max(0, pieces.length - lignes.length) };
     });
   }
 

@@ -5,7 +5,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { creerServiceCourrier, etiquettesActives, calculerCle, cheminBrut, cheminPiece, texteSimple, texteCorps, BORNES } from '../functions/src/base/courrier-base.js';
+import { LIGNES_PIECES_MAX, creerServiceCourrier, etiquettesActives, calculerCle, cheminBrut, cheminPiece, texteSimple, texteCorps, BORNES } from '../functions/src/base/courrier-base.js';
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { ErreurPorte, SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { MODULES_DECLARES, moduleDeclare, premiereRoute, blocsDuMenu } from '../js/os/registre.js';
@@ -45,7 +45,7 @@ function banc({ boites = { 1: 'boite-1', 2: 'boite-2' } } = {}) {
       if (sql.startsWith('insert into public.courrier_courriels')) {
         const k = `${v[0]}|${v[3]}`;
         if (courriels.has(k)) return { rows: [] }; // on conflict do nothing
-        const ligne = { id: `c${courriels.size + 1}`, boite: v[0], cle: v[3], cle_type: v[4], brut_path: v[5], adresse_reception: v[6], destinataire: v[7], expediteur_brut: v[10], expediteur_nom: v[11], objet: v[13], corps_texte: v[14], corps_coupe: v[15] };
+        const ligne = { id: `c${courriels.size + 1}`, boite: v[0], cle: v[3], cle_type: v[4], brut_path: v[5], adresse_reception: v[6], destinataire: v[7], expediteur_brut: v[10], expediteur_nom: v[11], objet: v[13], corps_texte: v[14], corps_coupe: v[15], date_courriel: v[9] };
         courriels.set(k, ligne);
         return { rows: [{ id: ligne.id }] };
       }
@@ -159,7 +159,7 @@ describe('Courrier PR 2 : dépôt, étiquettes, module', () => {
     assert.equal(b.courriels.size, 2);
     assert.equal(b.fichiers.size, 2);
     // Le chemin est tiré de la clé : courrier/<boîte>/<empreinte de la clé>.eml
-    const { cle } = calculerCle({ messageId: '<message-1@exemple.test>', objet: 'Facture (inventé)', expediteurBrut: 'Fournisseur Exemple <compta@exemple.test>', dateEntete: '2026-12-01T09:00:00Z', corps: 'Contenu A', pieces: [] });
+    const { cle } = calculerCle({ messageId: '<message-1@exemple.test>', objet: 'Facture (inventé)', expediteurBrut: 'Fournisseur Exemple <compta@exemple.test>', dateEntete: '2026-12-01T09:00:00.000Z', corps: 'Contenu A', pieces: [] });
     assert.ok(chemins.includes(`courrier/${cheminBrut('1', cle)}`));
     assert.equal(cheminBrut('1', cle), `1/${sha(cle)}.eml`);
     // Un fichier brut déjà en place n'est jamais écrasé.
@@ -203,11 +203,48 @@ describe('Courrier PR 2 : dépôt, étiquettes, module', () => {
     assert.equal(dix.pieces.filter((p) => p.chemin).length, 10);
     assert.deepEqual(dix.pieces.filter((p) => !p.chemin).map((p) => p.raison), ['au_dela_de_10_pieces', 'au_dela_de_10_pieces']);
     const lourde = banc();
-    await lourde.service.deposer('1', email({ pieces: [{ nom: 'gros.pdf', type: 'application/pdf', contenu: PDF, taille: 14 * 1024 * 1024 }] }));
+    await lourde.service.deposer('1', email({ pieces: [{ nom: 'gros.pdf', type: 'application/pdf', contenu: Buffer.alloc(10 * 1024 * 1024 + 1), taille: 100 }] }));
     assert.deepEqual([lourde.pieces[0].chemin, lourde.pieces[0].raison], [null, 'trop_lourde']);
     const inconnue = banc();
     await assert.rejects(() => inconnue.service.deposer('9', email()), (e) => e instanceof ErreurPorte && e.statut === 404);
     await assert.rejects(() => inconnue.service.deposer('../x', email()), (e) => e instanceof ErreurPorte && e.statut === 400);
+  });
+
+  test('2.19 bis boîte inconnue : aucun fichier écrit (ni brut ni pièce), aucune ligne', async () => {
+    const b = banc();
+    await assert.rejects(() => b.service.deposer('9', email({ pieces: [{ nom: 'f.pdf', type: 'application/pdf', contenu: PDF, taille: PDF.length }] })), (e) => e instanceof ErreurPorte && e.statut === 404);
+    assert.equal(b.ecritures.length, 0);
+    assert.equal(b.fichiers.size, 0);
+    assert.equal(b.courriels.size, 0);
+    assert.equal(b.pieces.length, 0);
+  });
+
+  test('2.19 ter taille réelle : la taille annoncée ne trompe pas (petit contenu annoncé énorme = gardé ; contenu de plus de 10 Mo annoncé petit = trop lourd)', async () => {
+    const b = banc();
+    await b.service.deposer('1', email({ pieces: [{ nom: 'petit.pdf', type: 'application/pdf', contenu: PDF, taille: 99 * 1024 * 1024 }] }));
+    assert.equal(b.pieces[0].raison, null);
+    assert.equal(b.pieces[0].taille, PDF.length);
+    assert.ok(b.pieces[0].chemin);
+  });
+
+  test('2.19 quater plafond : jamais plus de 500 lignes de pièces par e-mail, le reste est compté', async () => {
+    const b = banc();
+    const beaucoup = Array.from({ length: LIGNES_PIECES_MAX + 20 }, (_, i) => ({ nom: `p${i}.pdf`, type: 'application/pdf', contenu: PDF, taille: PDF.length }));
+    const r = await b.service.deposer('1', email({ pieces: beaucoup }));
+    assert.equal(b.pieces.length, LIGNES_PIECES_MAX);
+    assert.equal(r.pieces, LIGNES_PIECES_MAX);
+    assert.equal(r.pieces_non_notees, 20);
+    assert.equal(b.pieces.filter((p) => p.chemin).length, 10, 'seules les dix premières sont gardées');
+    assert.equal(b.pieces[LIGNES_PIECES_MAX - 1].raison, 'au_dela_de_10_pieces');
+  });
+
+  test('2.19 quinquies date d\'en-tête hors plage (1970, 2999, illisible) : date_courriel nulle, e-mail déposé quand même ; date normale : ISO', async () => {
+    const b = banc();
+    for (const [i, d] of ['1970-01-01T00:00:00Z', '2999-01-01T00:00:00Z', 'pas une date'].entries()) await b.service.deposer('1', email({ messageId: `<d${i}@exemple.test>`, dateCourriel: d }));
+    await b.service.deposer('1', email({ messageId: '<ok@exemple.test>', dateCourriel: '2026-12-01T09:00:00Z' }));
+    const lignes = [...b.courriels.values()];
+    assert.deepEqual(lignes.slice(0, 3).map((l) => l.date_courriel), [null, null, null]);
+    assert.equal(lignes[3].date_courriel, '2026-12-01T09:00:00.000Z');
   });
 
   test('2.20 corps à 2 000 caractères : 5 000 → les 2 000 premiers, corps_coupe vrai ; 2 000 exactement → faux ; la clé se calcule sur le corps complet', async () => {
@@ -219,6 +256,8 @@ describe('Courrier PR 2 : dépôt, étiquettes, module', () => {
     assert.equal(long.corps_coupe, true);
     assert.equal(juste.corps_texte.length, 2000);
     assert.equal(juste.corps_coupe, false);
+    // Le brut rangé est relu : c'est bien l'e-mail reçu, pas une version coupée.
+    assert.equal(b.fichiers.get(`reserve-essai/${long.brut_path}`).contenu.toString(), email().brut.toString());
     // La clé ne dépend pas de la coupe : deux corps qui ne diffèrent qu'après le 2 000e caractère ont deux clés.
     const base = { messageId: '<m@exemple.test>', objet: 'o' };
     assert.notEqual(calculerCle({ ...base, corps: `${'z'.repeat(2000)}A` }).cle, calculerCle({ ...base, corps: `${'z'.repeat(2000)}B` }).cle);

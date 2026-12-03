@@ -207,7 +207,7 @@ begin
     execute format('select count(*) from public.%I where espace_id <> %L', v_t, 'espace-a') into v_n;
     if v_n > 0 then raise exception '2.9 : depuis A, % montre % ligne(s) d''un autre espace', v_t, v_n; end if;
   end loop;
-  foreach v_v in array array['v_courrier', 'v_courrier_compteurs', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois', 'v_courrier_boites'] loop
+  foreach v_v in array array['v_courrier', 'v_courrier_compteurs', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois', 'v_courrier_boites_ecran'] loop
     execute format('select count(*) from public.%I t where t::text like %L or t::text like %L', v_v, '%Chez B%', '%' || current_setting('t.piece_b') || '%') into v_n;
     if v_n > 0 then raise exception '2.9 : depuis A, la vue % montre des données de B', v_v; end if;
   end loop;
@@ -216,6 +216,18 @@ begin
   perform pg_temp.egal((select count(*)::int from public.courrier_courriels), 0, '2.9 : sans espace, aucune ligne');
   perform pg_temp.egal((select count(*)::int from public.courrier_boites), 0, '2.9 : sans espace, aucune boîte');
 end $$;
+reset role;
+-- I4 : l'écran et les assistants (porte) ne lisent JAMAIS le nom du secret d'une boîte : ni dans la table, ni dans son journal, ni dans la vue réservée au robot ; ils lisent
+-- la vue sans nom de secret.
+set role porte;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+select pg_temp.doit_echouer('select nom_secret from public.courrier_boites', 'MESSAGE:permission denied');
+select pg_temp.doit_echouer('select * from public.courrier_boites', 'MESSAGE:permission denied');
+select pg_temp.doit_echouer('select nouveau_nom_secret from public.courrier_boites_journal', 'MESSAGE:permission denied');
+select pg_temp.doit_echouer('select * from public.courrier_boites_journal', 'MESSAGE:permission denied');
+select pg_temp.doit_echouer('select nom_secret from public.v_courrier_boites', 'MESSAGE:permission denied');
+select pg_temp.egal((select count(*)::int from public.v_courrier_boites_ecran) >= 1, true, 'I4 : porte lit les boîtes par la vue sans nom de secret');
+select pg_temp.egal((select count(*)::int from public.courrier_boites where code = '1'), 1, 'I4 : porte lit encore les colonnes sans secret de la table');
 reset role;
 do $$
 begin
@@ -259,7 +271,6 @@ begin
   perform pg_temp.doit_echouer(format('insert into public.courrier_boites (code, adresse, nom_secret) values (%L, %L, %L)', 'z', 'z@exemple.test', 'azerty-1234 secret'), 'MESSAGE:courrier_boites_nom_secret_check');
   perform pg_temp.doit_echouer(format('insert into public.courrier_boites (code, adresse, nom_secret) values (%L, %L, %L)', '1', 'dup@exemple.test', 'ESPACEA_COURRIER_IMAP_DUP'), 'MESSAGE:courrier_boites_code_un');
 end $$;
-select pg_sleep(0.01);
 do $$
 declare v_b uuid := current_setting('t.boite_a2')::uuid;
 begin
@@ -303,7 +314,7 @@ end $$;
 select pg_temp.doit_echouer('select 1 from public.courrier_pieces limit 1', 'MESSAGE:permission denied');
 select pg_temp.doit_echouer('select 1 from public.courrier_etiquettes limit 1', 'MESSAGE:permission denied');
 select pg_temp.doit_echouer('select 1 from public.v_courrier limit 1', 'MESSAGE:permission denied');
-select pg_temp.doit_echouer('select 1 from public.v_courrier_boites limit 1', 'MESSAGE:permission denied');
+select 1 as robot_lit_v_courrier_boites from public.v_courrier_boites limit 1;
 select pg_temp.doit_echouer('insert into public.courrier_etiquettes (code, nom_affiche, module_cible, rang) values (''pirate'', ''Pirate'', ''courrier'', 9)', 'MESSAGE:permission denied');
 select pg_temp.doit_echouer('insert into public.courrier_boites (code, adresse, nom_secret) values (''r'', ''r@exemple.test'', ''ESPACEA_COURRIER_IMAP_R'')', 'MESSAGE:permission denied');
 select pg_temp.doit_echouer('insert into public.courrier_boites_journal (boite_id, geste) select id, ''en_pause'' from public.courrier_boites', 'MESSAGE:permission denied');
@@ -329,7 +340,7 @@ begin
   perform pg_temp.doit_echouer(format('insert into public.courrier_tournees (boite_id, etat, debut_id) values (%L, %L, %L)', current_setting('t.boite_a1'), 'en_cours', gen_random_uuid()), 'MESSAGE:courrier_tournees_debut');
 end $$;
 
--- ------------------------------------------------------------------ 2.15 : un e-mail sans pièce jointe (ou seulement une image de signature) : une ligne d'e-mail, aucune pièce, rien dans la liste
+-- ------------------------------------------------------------------ 2.15 : un e-mail sans pièce jointe : une ligne d'e-mail, aucune pièce, rien dans la liste
 select pg_temp.courriel('espace-a', :'boite_a1', md5('sans-piece') || md5('sans-piece-bis'), 'Sans pièce jointe (inventé)') as courriel_sans \gset
 select set_config('t.courriel_sans', :'courriel_sans', false);
 set role porte;
@@ -559,4 +570,26 @@ begin
   perform pg_temp.egal(not exists (select 1 from pg_constraint k join pg_class c on c.oid = k.confrelid where k.conrelid = 'public.courriels_recus'::regclass and c.relname like 'courrier\_%'), true,
     '2.10 : courriels_recus ne pointe vers aucune table Courrier (et aucune table Courrier vers elle : 2.6)');
 end $$;
+select pg_temp.entrer(null, '');
+
+-- ------------------------------------------------------------------ B2 : rejouer 055 APRÈS 056/057 ne ramène pas en arrière les vues élargies
+-- Simulation dans une transaction annulée : une table courrier_propositions (marque de 056) et une v_courrier élargie d'une colonne, puis le rejeu de 055.
+begin;
+select pg_temp.entrer(null, '');
+create table public.courrier_propositions (id int);
+select format('create or replace view public.v_courrier with (security_invoker = true) as select x.*, ''056''::text as colonne_056 from (%s) x',
+              rtrim(pg_get_viewdef('public.v_courrier'::regclass), ';')) as ddl_large \gset
+:ddl_large;
+select count(*) = 1 as large_avant from pg_attribute where attrelid = 'public.v_courrier'::regclass and attname = 'colonne_056' and not attisdropped \gset
+\if :large_avant
+\else
+do $$ begin raise exception 'B2 : la vue élargie n''a pas été posée (le test ne prouverait rien)'; end $$;
+\endif
+\ir ../migrations/055_tables_courrier.sql
+select count(*) = 1 as large_apres from pg_attribute where attrelid = 'public.v_courrier'::regclass and attname = 'colonne_056' and not attisdropped \gset
+\if :large_apres
+\else
+do $$ begin raise exception 'B2 : le rejeu de 055 a ramené v_courrier en arrière (colonne élargie perdue)'; end $$;
+\endif
+rollback;
 select pg_temp.entrer(null, '');

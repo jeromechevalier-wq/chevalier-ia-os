@@ -6,7 +6,7 @@
 -- functions/src/base/courrier-base.js). Ce fichier crée ce que la porte écrit et ce que les écrans liront.
 --
 -- Ce que fait ce fichier :
---   1. Sept tables, toutes en AJOUT SEUL (jamais une mise à jour, jamais une suppression : décision D15 ; un changement d'état est une ligne de plus) :
+--   1. Six tables, toutes en AJOUT SEUL (jamais une mise à jour, jamais une suppression : décision D15 ; un changement d'état est une ligne de plus) :
 --        courrier_boites (+ courrier_boites_journal)  les boîtes de l'assistant et leur journal (ajoutee, en_pause, reprise, changee) ; Jérôme seul, par la
 --                                                     porte « courrier_regler_boite » de la PR 5 ; le nom du secret, JAMAIS sa valeur ;
 --        courrier_etiquettes                          la liste FIGÉE en V1 (D32) : Facture, BL (module cible achats), Sans suite (module cible courrier) ;
@@ -17,15 +17,16 @@
 --      de la spec SONT cree_par et cree_le du socle), le journal automatique, le registre (source) et son mode d'emploi. Rien n'est écrit par n8n ni par Pilotage.
 --   2. Les bornes des textes venus de l'e-mail sont aussi des contraintes de la table (spec §2.4 : objet 500, adresse 320, nom d'affichage 200, nom de fichier
 --      255, destinataire 300, corps 2 000 ; aucun caractère de contrôle) : la porte COUPE avant d'écrire, la base refuse ce qui dépasse.
---   3. Quatre vues « calculs simples » en security_invoker (elles lisent avec les droits de l'appelant) : v_courrier (une ligne par PIÈCE), v_courrier_compteurs,
+--   3. Cinq vues « calculs simples » en security_invoker (elles lisent avec les droits de l'appelant) : v_courrier (une ligne par PIÈCE), v_courrier_compteurs,
 --      v_courrier_etiquettes, v_courrier_sans_piece_mois ; et v_courrier_boites (la boîte EN VIGUEUR : sa ligne + les valeurs du dernier `changee`, critère 2.13).
---      Elles ne lisent que ce qui existe ici : la PR 3 (056) et la PR 4 (057) les refont avec les propositions, les tris et les rangements.
+--      Elles ne lisent que ce qui existe ici : la PR 3 (056) et la PR 4 (057) élargissent v_courrier et v_courrier_compteurs ; 055 ne les recrée donc QUE si courrier_propositions n'existe pas encore (règle de rejeu). v_courrier_boites_ecran = la même boîte sans nom de secret, pour porte.
 --   4. courrier_preparer_espace('<espace>') : pose les trois étiquettes de départ dans un espace (rejouable, rien en double). Jouée ici pour tous les espaces
 --      connus ; pour un NOUVEL espace, elle se joue au même geste que preparer_espace (procédure dans outils/base/REGLES.md).
 --   5. DROITS : rien ne se déduit de 007. Retrait de tous les droits des quatre rôles sur les tables, puis seulement ceux-ci :
---        porte             : lecture de toutes les tables et vues (les écrans et les assistants lisent par les vues ; AUCUN ajout en PR 2 : la porte qui écrit une
+--        porte             : lecture des tables et des vues (les écrans et les assistants lisent par les vues ; AUCUN ajout en PR 2 : la porte qui écrit une
 --                            table donne son propre ajout dans sa migration, PR 3 à 5 ; les boîtes et leur journal ne s'écrivent jamais par l'écran ni l'assistant) ;
---        robot_courrier    : lecture des boîtes, de leur journal, des tournées et des e-mails (pour vérifier une clé d'unicité) ; ajout dans courrier_courriels,
+--                            pour les boîtes et leur journal : SEULEMENT les colonnes sans nom de secret et la vue v_courrier_boites_ecran (décision I4 : porte ne lit jamais un nom de secret) ;
+--        robot_courrier    : lecture des boîtes, de leur journal, de v_courrier_boites (avec le nom du secret), des tournées et des e-mails (pour vérifier une clé d'unicité) ; ajout dans courrier_courriels,
 --                            courrier_pieces et courrier_tournees ; RIEN d'autre (ni boîtes, ni étiquettes, ni tris, ni règles ; aucune proposition en PR 2) ;
 --        robot_reflets (n8n) et indicateurs (Pilotage) : AUCUN droit (ils ne lisent pas le corps des e-mails).
 -- AUCUNE ligne existante n'est réécrite. Aucune table créée avant n'est modifiée. `courriels_recus` (reflet d'Achats) n'est pas touchée (critère 2.10).
@@ -70,6 +71,7 @@ create trigger courrier_boites_ajout_seul before update on public.courrier_boite
 
 create table if not exists public.courrier_boites_journal (
   id uuid primary key default gen_random_uuid(),
+  ordre bigint generated always as identity,                                              -- ordre SÛR des gestes (deux gestes dans la même milliseconde gardent leur ordre)
   boite_id uuid not null,
   geste text not null check (geste in ('ajoutee', 'en_pause', 'reprise', 'changee')),
   nouvelle_adresse text check (nouvelle_adresse is null or (char_length(nouvelle_adresse) between 3 and 320 and nouvelle_adresse ~ '^[^@[:space:]]+@[^@[:space:]]+$')),
@@ -227,17 +229,25 @@ revoke all on function public.courrier_preparer_espace(text) from public, porte,
 -- ------------------------------------------------------------------ 7. Les vues (calculs simples ; security_invoker : elles lisent avec les droits de l'appelant)
 -- v_courrier : UNE LIGNE PAR PIÈCE. Un e-mail sans pièce jointe n'y est pas (V1-1). En PR 2 il n'y a ni proposition, ni tri, ni rangement : toute pièce est « à valider ».
 -- Les PR 3 et 4 (056, 057) refont cette vue et la suivante (colonnes en plus, jamais en moins).
+-- RÈGLE DE REJEU (B2) : ces deux vues sont ÉLARGIES par 056 et 057 (colonnes en plus). Rejouer 055 après elles ne doit pas les ramener en arrière (« create or
+-- replace view » refuse de retirer des colonnes) : elles ne sont donc créées ici QUE si courrier_propositions (056) n'existe pas encore.
+do $vues$ begin
+  if to_regclass('public.courrier_propositions') is null then
+    execute $v$
 create or replace view public.v_courrier with (security_invoker = true) as
 select p.id as piece_id, p.courriel_id, c.boite_id, p.rang, p.canal, p.nom_fichier, p.type_mime, p.taille_octets, p.fichier_path, p.raison_non_gardee,
        c.recu_le, c.date_courriel, c.expediteur_brut, c.expediteur_nom, c.authentification, c.objet, c.corps_texte, c.corps_coupe, c.illisible, c.trop_lourd,
        true as a_valider
   from public.courrier_pieces p
   join public.courrier_courriels c on c.espace_id = p.espace_id and c.id = p.courriel_id;
-
--- Les compteurs EN PIÈCES du menu et des pastilles (« À valider », « Rangés », « Tous »), calculés sur v_courrier (une ligne).
+    $v$;
+    execute $v$
 create or replace view public.v_courrier_compteurs with (security_invoker = true) as
 select count(*) filter (where a_valider) as a_valider, count(*) filter (where not a_valider) as ranges, count(*) as tous
   from public.v_courrier;
+    $v$;
+  end if;
+end $vues$;
 
 -- Les étiquettes de l'espace dans l'ordre du menu. Leur ÉTAT (active, ou « module non activé ») dépend des modules activés de la maison, que la base ne connaît pas :
 -- il est calculé par le service des étiquettes actives (functions/src/base/courrier-base.js, d'après js/os/registre.js).
@@ -258,27 +268,50 @@ create or replace view public.v_courrier_boites with (security_invoker = true) a
 select b.id as boite_id, b.code,
        coalesce((select j.nouvelle_adresse from public.courrier_boites_journal j
                   where j.espace_id = b.espace_id and j.boite_id = b.id and j.geste = 'changee' and j.nouvelle_adresse is not null
-                  order by j.cree_le desc, j.id desc limit 1), b.adresse) as adresse,
+                  order by j.ordre desc limit 1), b.adresse) as adresse,
        coalesce((select j.nouveau_nom_secret from public.courrier_boites_journal j
                   where j.espace_id = b.espace_id and j.boite_id = b.id and j.geste = 'changee' and j.nouveau_nom_secret is not null
-                  order by j.cree_le desc, j.id desc limit 1), b.nom_secret) as nom_secret,
+                  order by j.ordre desc limit 1), b.nom_secret) as nom_secret,
        coalesce((select j.geste from public.courrier_boites_journal j
                   where j.espace_id = b.espace_id and j.boite_id = b.id and j.geste in ('ajoutee', 'en_pause', 'reprise')
-                  order by j.cree_le desc, j.id desc limit 1), 'ajoutee') <> 'en_pause' as active
+                  order by j.ordre desc limit 1), 'ajoutee') <> 'en_pause' as active
+  from public.courrier_boites b;
+
+-- La même boîte en vigueur SANS le nom du secret : ce que lisent l'écran et les assistants (porte).
+create or replace view public.v_courrier_boites_ecran with (security_invoker = true) as
+select b.id as boite_id, b.code,
+       coalesce((select j.nouvelle_adresse from public.courrier_boites_journal j
+                  where j.espace_id = b.espace_id and j.boite_id = b.id and j.geste = 'changee' and j.nouvelle_adresse is not null
+                  order by j.ordre desc limit 1), b.adresse) as adresse,
+       coalesce((select j.geste from public.courrier_boites_journal j
+                  where j.espace_id = b.espace_id and j.boite_id = b.id and j.geste in ('ajoutee', 'en_pause', 'reprise')
+                  order by j.ordre desc limit 1), 'ajoutee') <> 'en_pause' as active
   from public.courrier_boites b;
 
 -- ------------------------------------------------------------------ 8. DROITS : rien ne se déduit de 007 (rejeu complet = 007 redonne tout à porte et robot_reflets)
 revoke all on public.courrier_boites, public.courrier_boites_journal, public.courrier_etiquettes, public.courrier_courriels, public.courrier_pieces,
   public.courrier_tournees from public, porte, robot_reflets, indicateurs, robot_courrier;
-revoke all on public.v_courrier, public.v_courrier_compteurs, public.v_courrier_etiquettes, public.v_courrier_sans_piece_mois, public.v_courrier_boites
+revoke all on public.v_courrier, public.v_courrier_compteurs, public.v_courrier_etiquettes, public.v_courrier_sans_piece_mois, public.v_courrier_boites, public.v_courrier_boites_ecran
   from public, porte, robot_reflets, indicateurs, robot_courrier;
 -- porte : lecture seule (les vues en security_invoker lisent avec ces droits). Aucun ajout en PR 2 : la PR qui ajoute une porte d'écriture donne son ajout.
-grant select on public.courrier_boites, public.courrier_boites_journal, public.courrier_etiquettes, public.courrier_courriels, public.courrier_pieces,
-  public.courrier_tournees to porte;
-grant select on public.v_courrier, public.v_courrier_compteurs, public.v_courrier_etiquettes, public.v_courrier_sans_piece_mois, public.v_courrier_boites to porte;
+grant select on public.courrier_etiquettes, public.courrier_courriels, public.courrier_pieces, public.courrier_tournees to porte;
+-- I4 (décision prise seul) : porte ne lit JAMAIS le nom du secret. Il lit les boîtes et leur journal par colonnes (toutes sauf nom_secret et nouveau_nom_secret) et
+-- par la vue v_courrier_boites_ecran (sans nom de secret) ; v_courrier_boites (avec le nom du secret) est réservée au robot.
+do $g$
+declare v_cols text;
+begin
+  select string_agg(quote_ident(attname), ', ' order by attnum) into v_cols from pg_attribute
+   where attrelid = 'public.courrier_boites'::regclass and attnum > 0 and not attisdropped and attname <> 'nom_secret';
+  execute format('grant select (%s) on public.courrier_boites to porte', v_cols);
+  select string_agg(quote_ident(attname), ', ' order by attnum) into v_cols from pg_attribute
+   where attrelid = 'public.courrier_boites_journal'::regclass and attnum > 0 and not attisdropped and attname <> 'nouveau_nom_secret';
+  execute format('grant select (%s) on public.courrier_boites_journal to porte', v_cols);
+end $g$;
+grant select on public.v_courrier, public.v_courrier_compteurs, public.v_courrier_etiquettes, public.v_courrier_sans_piece_mois, public.v_courrier_boites_ecran to porte;
 -- robot_courrier (spec §2.4, « Badge », v10-I3, F10) : lecture des boîtes actives et de leur journal, des tournées, des e-mails (pour vérifier une clé d'unicité) ;
 -- ajout des e-mails, des pièces et des tournées. Les propositions n'existent qu'en PR 3 (056).
 grant select on public.courrier_boites, public.courrier_boites_journal, public.courrier_tournees, public.courrier_courriels to robot_courrier;
+grant select on public.v_courrier_boites to robot_courrier;
 grant insert on public.courrier_courriels, public.courrier_pieces, public.courrier_tournees to robot_courrier;
 -- robot_reflets (n8n) et indicateurs (Pilotage) : aucun droit sur ces tables ni sur ces vues.
 

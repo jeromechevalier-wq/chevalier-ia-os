@@ -10,6 +10,7 @@ declare r record; v text;
 begin
   perform pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
   for r in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v' order by 1 loop
+    continue when not has_table_privilege('porte', ('public.' || r.relname)::regclass, 'SELECT');   -- v_courrier_boites : réservée au robot du Courrier (055)
     execute format('select md5(coalesce(string_agg(t::text, %L order by t::text), %L)) from public.%I t', '|', '', r.relname) into v;
     insert into photo_a values (r.relname, v);
   end loop;
@@ -26,10 +27,11 @@ reset role;
 select public.preparer_espaces();
 
 do $$
-declare r record; v_n bigint; v_role text; v_nom text;
+declare r record; v_n bigint; v_role text; v_nom text; v_sautees text;
 begin
   foreach v_role in array array['porte', 'robot_reflets', 'indicateurs'] loop
     execute format('set role %I', v_role);
+    v_sautees := '';
     perform pg_temp.entrer('espace-a', 'alice-marqa@exemple.test');
     -- Tables : aucune ligne d'un autre espace, aucune trace de la marque de B.
     for r in select c.oid, c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' loop
@@ -49,12 +51,17 @@ begin
       if v_n = 0 then raise exception '[%] la table % est vide dans A : le test ne prouverait rien', v_role, v_nom; end if;
     end loop;
     -- CHAQUE vue : ni la marque de B, ni un identifiant de B.
-    for r in select c.oid, c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v' loop
-      continue when not has_table_privilege(v_role, r.oid, 'SELECT');
+    for r in select c.oid, c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v' order by c.relname loop
+      if not has_table_privilege(v_role, r.oid, 'SELECT') then v_sautees := v_sautees || r.relname || ' '; continue; end if;
       execute format('select count(*) from public.%I t where t::text ~ %L or exists (select 1 from ids_b_textes b where strpos(t::text, b.x) > 0)',
                      r.relname, 'MARQB') into v_n;
       if v_n > 0 then raise exception '[%] la vue % montre des données de l''espace B', v_role, r.relname; end if;
     end loop;
+    -- Une vue SAUTÉE (le rôle n'a pas le droit de la lire) n'est pas contrôlée : pour l'écran (porte), la liste est FERMÉE (v_courrier_boites, avec le nom du secret,
+    -- est réservée au robot du Courrier, 055) ; une vue de plus qui échappe au contrôle fait échouer le test.
+    if v_role = 'porte' and trim(v_sautees) <> 'v_courrier_boites' then
+      raise exception '[porte] vues sautées par le contrôle d''isolement : [%] (attendu : v_courrier_boites seulement)', trim(v_sautees);
+    end if;
     -- Les vues lues par l'OS montrent bien A.
     foreach v_nom in array array['factures', 'lignes_facture', 'v_td_factures', 'v_td_chantiers', 'v_td_prix_lignes', 'v_td_fournisseurs_fiches',
                                  'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'journal_decisions', 'rapprochements_articles', 'v_td_ia_appels'] loop
@@ -137,6 +144,7 @@ begin
       if v_n > 0 then raise exception 'Sans espace, la table % montre % ligne(s)', r.relname, v_n; end if;
     end loop;
     for r in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v' loop
+      continue when not has_table_privilege('porte', ('public.' || r.relname)::regclass, 'SELECT');
       execute format('select count(*) from public.%I t where t::text ~ %L', r.relname, 'MARQ[AB]') into v_n;
       if v_n > 0 then raise exception 'Sans espace, la vue % montre des données', r.relname; end if;
       -- Aucun nombre non nul (un total, un compte, un montant) : sans espace, tout est vide ou à zéro.
