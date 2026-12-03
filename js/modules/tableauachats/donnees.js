@@ -9,7 +9,9 @@ import { ORDRE_PRIX_LIGNES } from './prix.js';
 import { enAgence, enFacture, enFiche } from './fournisseurs.js';
 import { lireCalculsSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { lireNegociations, lireTousResultatsDecisions } from '../achatscommun/negociations-donnees.js';
-import { enNegociation, enLigneContestation } from './negociations-logique.js';
+import { lignesEcran } from './negociations-logique.js';
+import { enDiscussion } from '../achatscommun/a-negocier.js';
+import { lireToutesDiscussions, lireSommesRemboursees } from '../achatscommun/a-negocier-donnees.js';
 import { lireContestations, lireTousResultatsContestations } from '../achatscommun/contestations-donnees.js';
 
 export * from './colonnes.js';
@@ -151,7 +153,10 @@ export async function lireDecisionsHausses() {
     await connexionPrete();
     const base = clientBase();
     const r = await base.lire(VUE_DECISIONS_HAUSSES, { colonnes: COLONNES_DECISIONS_HAUSSES, tri: [{ col: 'decide_le', asc: true }, 'id'] });
-    return { decisions: (r.lignes ?? []).map(enDecisionHausse), message: r.message || '' };
+    // « À négocier » (PR 3a) : les colonnes nouvelles (facture d'origine, prix de référence gardé, écart, contact) viennent de v_discussions ; vue absente ou panne : elles restent vides, le fichier sort quand même.
+    const d = await lireDiscussionsSecours(base);
+    const parDecision = new Map(d.lignes.map(enDiscussion).filter(Boolean).filter((x) => x.decision_id).map((x) => [x.decision_id, x]));
+    return { decisions: (r.lignes ?? []).map(enDecisionHausse).map((x) => ({ ...x, discussion: parDecision.get(x.id) ?? null })), message: r.message || '' };
   } catch (e) {
     console.warn('Export des décisions sur les hausses : lecture impossible', e?.code ?? e?.message);
     return { decisions: [], message: MESSAGE_DECISIONS_ABSENTES };
@@ -187,11 +192,30 @@ export const MESSAGE_RESULTATS_ABSENTS = 'Les résultats des négociations ne so
 export async function lireResultatsNegociations() {
   try {
     await connexionPrete();
-    const resultats = await lireTousResultatsDecisions(clientBase());
-    return { resultats, message: '' };
+    const base = clientBase();
+    const resultats = await lireTousResultatsDecisions(base);
+    // « À négocier » (PR 3a) : la somme remboursée de chaque résultat (v_discussions_resultats, même id) ; vue absente ou panne : colonne vide, le fichier sort quand même.
+    let sommes = new Map();
+    try { sommes = new Map((await lireSommesRemboursees(base)).lignes.map((x) => [String(x.id), nombre(x.somme_remboursee)])); } catch (e) { console.warn('Export des résultats : sommes remboursées illisibles', e?.code ?? e?.message); }
+    return { resultats: resultats.map((x) => ({ ...x, somme_remboursee: sommes.get(String(x.id)) ?? null })), message: '' };
   } catch (e) {
     console.warn('Export des résultats des négociations : lecture impossible', e?.code ?? e?.message);
     return { resultats: [], message: MESSAGE_RESULTATS_ABSENTS };
+  }
+}
+
+/**
+ * « À négocier » (PR 3a) : TOUTES les lignes de v_discussions, lecture DE SECOURS : vue absente (base sans 052) ou panne ne lèvent rien. Rend { lignes, lecture } avec `lecture` 'ok' | 'absente' | 'panne'
+ * (la table et les cartes retombent alors sur l'état déduit de v_negociations et disent pourquoi les cases nouvelles manquent). Une reconnexion à faire remonte.
+ */
+async function lireDiscussionsSecours(base) {
+  try {
+    const r = await lireToutesDiscussions(base);
+    return { lignes: r.lignes, lecture: r.absente ? 'absente' : 'ok' };
+  } catch (e) {
+    if (e?.code === 'reconnexion') throw e;
+    console.warn('Négociations : états illisibles (v_discussions)', e?.code ?? e?.message);
+    return { lignes: [], lecture: 'panne' };
   }
 }
 
@@ -202,7 +226,9 @@ export async function lireResultatsNegociations() {
 export async function lireNegociationsPourCartes() {
   try {
     await connexionPrete();
-    return (await lireNegociations({}, clientBase())).map(enNegociation).filter(Boolean);
+    const base = clientBase();
+    const [n, d] = await Promise.all([lireNegociations({}, base), lireDiscussionsSecours(base)]);
+    return lignesEcran(n, d.lignes, d.lecture);
   } catch (e) {
     console.warn('Prix et hausses : négociations indisponibles', e?.code ?? e?.message);
     return null;
@@ -210,21 +236,21 @@ export async function lireNegociationsPourCartes() {
 }
 
 /**
- * Écran « Négociations » : les négociations (v_negociations) ET les factures par fournisseur (v_td_fournisseurs_factures : seulement pour la dépense qui range les lettres A, B, C…).
- * Les négociations sont obligatoires (une panne lève l'erreur : l'écran dit « Impossible de lire »). Les factures sont facultatives : en cas d'échec `factures` vaut null et l'écran
- * le dit (lettres rangées par ordre alphabétique). Rend { negociations, factures }.
+ * Écran « Négociations » : les négociations (v_negociations) JOINTES à leurs états (v_discussions, par decision_id) ET les factures par fournisseur (v_td_fournisseurs_factures : seulement
+ * pour la dépense qui range les lettres A, B, C…). Les négociations sont obligatoires (une panne lève l'erreur : l'écran dit « Impossible de lire »). Les états (v_discussions) et les factures
+ * sont facultatifs : sans eux la table reste utilisable (état déduit de v_negociations, cases nouvelles « – ⓘ » ; lettres par ordre alphabétique). Les contestations ne sont plus lues ici.
+ * Rend { negociations (lignes de l'écran), lectureDiscussions: 'ok' | 'absente' | 'panne', factures }.
  */
 export async function lireEcranNegociations() {
   await connexionPrete();
   const base = clientBase();
-  // Partie 2 (051) : les contestations sont lues à part ; une panne ne cache pas les négociations (`contestations` null : l'écran le dit), une vue absente donne une liste vide.
-  const [n, k, f] = await Promise.all([
+  const [n, d, f] = await Promise.all([
     lireNegociations({}, base),
-    lireContestations(base).then((l) => l.map(enLigneContestation).filter(Boolean)).catch((e) => { if (e?.code === 'reconnexion') throw e; console.warn('Négociations : contestations illisibles', e?.code ?? e?.message); return null; }),
+    lireDiscussionsSecours(base),
     base.lire(VUE_FOURN_FACTURES, { colonnes: COLONNES_FOURN_FACTURES, tri: [{ col: 'date_ref', asc: false }, 'facture_id'] })
       .then((r) => (r.tronque ? null : (r.lignes ?? []).map(enFacture))).catch((e) => { console.warn('Négociations : dépenses des fournisseurs illisibles', e?.code ?? e?.message); return null; }),
   ]);
-  return { negociations: n.map(enNegociation).filter(Boolean), contestations: k, factures: f };
+  return { negociations: lignesEcran(n, d.lignes, d.lecture), lectureDiscussions: d.lecture, factures: f };
 }
 
 /** Écran « Négociations » : l'état de l'accès à la base (connecté, non réglé, à renouveler, illisible), vérifié par la couche d'accès de la coque (comme l'écran des prix). */

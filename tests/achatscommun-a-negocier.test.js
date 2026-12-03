@@ -35,8 +35,8 @@ test('F1 sans négociation : bandeau rouge, titre, phrase avec les chiffres, deu
     assert.equal(peutMettreANegocier(b), true);
   }
   assert.deepEqual(bande([dep()], []).alarme.nbLignes, 1);
-  const autre = phraseAlarme(bande([dep({ fixe_par: 'bruno.essai@exemple.fr', date_fin: '2026-11-30' })], []).alarme, { lettre: '', moi: MOI });
-  assert.match(sp(autre), /chez Établissements Marchand Matériaux du Sud \(fixé par Bruno le 02\/12, valable jusqu’au 30\/11\/2026\)\./);
+  const autre = phraseAlarme(bande([dep({ fixe_par: 'compta@exemple.fr', date_fin: '2026-11-30' })], []).alarme, { lettre: '', moi: MOI });
+  assert.match(sp(autre), /chez Établissements Marchand Matériaux du Sud \(fixé par Compta le 02\/12, valable jusqu’au 30\/11\/2026\)\./);
 });
 
 test('F2 négociation née de CETTE facture : bandeau orange, pastille « À négocier · par … le … », phrase « Mis de côté », « Noter le résultat » et « Accepter » restent', () => {
@@ -121,7 +121,7 @@ test('F7 avertissements (jamais un refus) et refus ; somme vide ou 0 : la clé n
   assert.equal(ok({ prix: '100' }).avertissements.prix, undefined);
   assert.match(sp(ok({ somme: '60' }).avertissements.somme), /plus grande que l’écart \(50,00 €\)/);
   assert.deepEqual(ok({ somme: '60' }).erreurs, {});
-  assert.equal(ok({ dateFin: '2026-12-01' }).avertissements.date, 'Attention, cette date de fin est déjà passée.');
+  assert.equal(ok({ dateFin: '2026-12-01' }).avertissements.date, 'Attention, cette date est déjà passée.');
   assert.equal(ok({ dateFin: '2026-12-31' }).avertissements.date, undefined);
   for (const [prix, attendu] of [['', /Indique le prix convenu/], ['abc', /pas lisible/], ['0', /plus grand que 0/], ['-3', /plus grand que 0/]]) assert.match(ok({ prix }).erreurs.prix, attendu, prix);
   assert.equal(ok({ somme: '-5' }).erreurs.somme, 'La somme remboursée ne peut pas être négative.');
@@ -164,7 +164,7 @@ test('F9 données manquantes et pannes : l’état de la négociation dit pourqu
   await assert.rejects(lireDiscussionsArticles(['a1'], client(Object.assign(new Error('panne'), { statut: 500 }))), /panne/);
   await assert.rejects(lireDiscussionsArticles(['a1'], client({ lignes: [], tronque: true })), /incomplète/);
   assert.ok(LECTURES_NAVIGATEUR.includes('v_discussions'), 'v_discussions ouverte à l’écran');
-  assert.ok(!LECTURES_NAVIGATEUR.includes('v_discussions_resultats'), 'v_discussions_resultats : aucun écran ne la lit');
+  assert.ok(LECTURES_NAVIGATEUR.includes('v_discussions_resultats'), 'v_discussions_resultats : ouverte à l’écran (PR 3a : la sauvegarde des résultats la lit)');
 });
 
 test('F10 cohérence : plus de « contest », « prix négocié », « prix accepté », « Montant obtenu » dans le module Factures ni dans a-negocier*.js et la fenêtre « Résultat »', () => {

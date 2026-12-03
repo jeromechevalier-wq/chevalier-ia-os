@@ -95,8 +95,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // partie 2 lisent v_lignes_prix_reference, qui la contient déjà) ; elle a été retirée de cette liste avec la PR des écrans. Lues par achatscommun/contestations-donnees.js.
   'v_lignes_prix_reference', 'v_contestations', 'v_contestations_a_traiter', 'v_resultats_contestations',
   // 052 (« À négocier », PR 2 de l'écran d'une facture, 03/12/2026) : v_discussions (état de la négociation d'un article, facture d'origine, résultat), lue par
-  // achatscommun/a-negocier-donnees.js. v_discussions_resultats n'est PAS ouverte : aucun écran ne la lit (le test 3.1c exige qu'un écran lise chaque vue de cette liste).
-  'v_discussions',
+  // achatscommun/a-negocier-donnees.js. PR 3a (03/12/2026) : v_discussions_resultats (la somme remboursée de chaque résultat, archivés compris) est ouverte à l'écran : la sauvegarde
+  // « Résultats des négociations » des Réglages la lit (tableauachats/donnees.js). Jamais à l'assistant.
+  'v_discussions', 'v_discussions_resultats',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.

@@ -212,10 +212,10 @@ describe('B7 : la case « Économies obtenues » (Dirigeant)', () => {
     assert.equal(d.bulles.moyen.sommeLignes, 920);
     assert.equal(d.bulles.dernier.legende, `A = ${NOM_A} · D = ${NOM_D}`);
   });
-  test('B7-3 cas vide : « — » et « Aucun prix négocié pour l’instant. », jamais un 0 inventé', () => {
+  test('B7-3 cas vide : « — » et « Aucun prix convenu pour l’instant. », jamais un 0 inventé', () => {
     const d = modeleDirigeant({ lignes: [], totaux: null, lettres: LETTRES });
     assert.equal(d.vide, true);
-    assert.equal(d.sous, 'Aucun prix négocié pour l’instant.');
+    assert.equal(d.sous, 'Aucun prix convenu pour l’instant.');
     assert.equal(d.dernier.texte, null);
   });
   test('B7-4 des négociations sans montant (pas d’achat) sont comptées et dites, sans fausser le total', () => {

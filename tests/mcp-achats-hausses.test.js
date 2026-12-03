@@ -23,7 +23,7 @@ function avecHausses(etat) {
 
 describe('043 : les hausses de prix par l’assistant', () => {
   test('H-M1 lister : les articles à traiter par défaut, avec fournisseur, désignation, prix et dates ; « À négocier » seulement si la décision est en cours', async () => {
-    const base = avecHausses([ligne(A1, {}), ligne(A2, { a_traiter: false, decision: 'a_negocier', prix_decision: 26, date_prix_decision: '2026-11-20', decide_par: 'bruno@exemple.test' }), ligne(A3, { en_hausse: false, a_traiter: false })]);
+    const base = avecHausses([ligne(A1, {}), ligne(A2, { a_traiter: false, decision: 'a_negocier', prix_decision: 26, date_prix_decision: '2026-11-20', decide_par: 'achats@exemple.test' }), ligne(A3, { en_hausse: false, a_traiter: false })]);
     const { s } = service({ base });
     const r = await lister_hausses_achat.executer(contexte(s, {}));
     assert.deepEqual(r.hausses.map((h) => h.articleFournisseurId), [A1]);
@@ -32,7 +32,7 @@ describe('043 : les hausses de prix par l’assistant', () => {
     assert.equal(h.fournisseur !== null, true);
     assert.deepEqual([h.dateDernier, h.prixDernier, h.prixPremier, h.variationPct, h.aTraiter, h.decision], ['2026-11-20', 26, 20, 0.3, true, null]);
     const n = await lister_hausses_achat.executer(contexte(s, { filtre: 'a_negocier' }));
-    assert.deepEqual(n.hausses.map((x) => [x.articleFournisseurId, x.decision, x.decidePar]), [[A2, 'a_negocier', 'bruno@exemple.test']]);
+    assert.deepEqual(n.hausses.map((x) => [x.articleFournisseurId, x.decision, x.decidePar]), [[A2, 'a_negocier', 'achats@exemple.test']]);
     const toutes = await lister_hausses_achat.executer(contexte(s, { filtre: 'toutes' }));
     assert.deepEqual(toutes.hausses.map((x) => x.articleFournisseurId).sort(), [A1, A2].sort(), 'jamais un article qui n’est pas en hausse');
     assert.ok(!base.tablesLues().includes('decisions_hausses'), 'la table des décisions n’est jamais lue en direct');

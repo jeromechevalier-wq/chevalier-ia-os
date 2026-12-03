@@ -16,10 +16,11 @@ import * as contestationsDonnees from '../js/modules/achatscommun/contestations-
 import { lireDepassementsFacture, lireContestationsFacture, lireContestations, lireTousResultatsContestations, actionContestation } from '../js/modules/achatscommun/contestations-donnees.js';
 import { compterNegociations } from '../js/modules/achatscommun/negociations-donnees.js';
 import { recompterNegociations, CLE_COMPTEUR_NEGOCIATIONS } from '../js/modules/achatscommun/periode-base.js';
-import { ETATS_ECRAN, ETATS_ECRAN_EN_COURS, ETATS_CONTESTATION, LIBELLES_ETAT, LIBELLES_ETAT_CONTESTATION, ETATS_EN_COURS } from '../js/modules/achatscommun/negociations.js';
+import { ETATS_ECRAN, ETATS_ECRAN_EN_COURS, ETATS_CONTESTATION, LIBELLES_ETAT, LIBELLES_ETAT_CONTESTATION, ETATS_EN_COURS, ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION } from '../js/modules/achatscommun/negociations.js';
+import * as logiqueTable from '../js/modules/tableauachats/negociations-logique.js';
 import {
-  TYPES, enNegociation, enLigneContestation, criteresDeDepart, filtrerNegociations, trierNegociations, compteursListe, texteCompteur, pastillesFiltres, pastilleEtat, sousPastille,
-  aBoutonNoter, aLienChanger, texteBoutonNoter, textesPrixObtenu, enJeuDe, fichierNegociations, texteLignesFermees, textePied, libelleType, etatsDansLOrdre, TEXTES, EXPLICATION,
+  enNegociation, joindreDiscussion, criteresDeDepart, filtrerNegociations, trierNegociations, compteursListe, texteCompteur, pastillesFiltres, pastilleEtat, sousPastille,
+  aBoutonNoter, texteBoutonNoter, textesPrixObtenu, enJeuDe, fichierNegociations, texteLignesFermees, textePied, etatsDansLOrdre, TEXTES, EXPLICATION, COLONNES,
 } from '../js/modules/tableauachats/negociations-logique.js';
 import { phraseRetour, etatZone, jjmm, parQui, prixEnvoye } from '../js/modules/tableauachats/hausses-logique.js';
 import * as quiQuand from '../js/modules/achatscommun/qui-quand.js';
@@ -52,14 +53,14 @@ test('E1 bandeau rouge, prix négocié : titre, phrase « Tu avais négocié… 
   assert.equal(peutContester(a), true);
 });
 test('E1 négocié par quelqu’un d’autre : « Un prix de … avait été négocié … (par <nom lu dans les données>) » ; sans lettre : le nom entier du fournisseur', () => {
-  const a = alarme({ fixe_par: 'bruno.essai@exemple.fr' });
-  assert.equal(sp(phraseAlarme(a, { lettre: 'A', moi: MOI })), 'Un prix de 95,00 € avait été négocié le 02/12 avec A (par Bruno). Cette facture compte 100,00 € : +5,00 € par palette, +50,00 € sur la facture.');
+  const a = alarme({ fixe_par: 'compta@exemple.fr' });
+  assert.equal(sp(phraseAlarme(a, { lettre: 'A', moi: MOI })), 'Un prix de 95,00 € avait été négocié le 02/12 avec A (par Compta). Cette facture compte 100,00 € : +5,00 € par palette, +50,00 € sur la facture.');
   assert.match(sp(phraseAlarme(alarme(), { lettre: '', moi: MOI })), new RegExp(`avec ${A}\\.`), 'dépenses illisibles : le nom entier, pas de lettre inventée');
 });
-test('E1 la date de fin est une simple information : « (prix obtenu jusqu’au 31/03/2027) », passée ou non, le bandeau et « Contester » sont les mêmes', () => {
+test('E1 la date de fin est une simple information : « (accord valable jusqu’au 31/03/2027) », passée ou non, le bandeau et « Contester » sont les mêmes', () => {
   for (const fin of ['2027-03-31', '2026-11-30']) {
     const a = alarme({ date_fin: fin });
-    assert.match(sp(phraseAlarme(a, { lettre: 'A', moi: MOI })), new RegExp(`Tu avais négocié 95,00 € le 02/12 avec A \\(prix obtenu jusqu’au ${fin.slice(8)}/${fin.slice(5, 7)}/${fin.slice(0, 4)}\\)\\. Cette facture compte 100,00 €`));
+    assert.match(sp(phraseAlarme(a, { lettre: 'A', moi: MOI })), new RegExp(`Tu avais négocié 95,00 € le 02/12 avec A \\(accord valable jusqu’au ${fin.slice(8)}/${fin.slice(5, 7)}/${fin.slice(0, 4)}\\)\\. Cette facture compte 100,00 €`));
     assert.equal(peutContester(a), true);
   }
 });
@@ -167,7 +168,7 @@ test('E4 bandeau orange : pastille « ⚑ Contestée · par toi le 04/12 », phr
   const c = cont();
   const p = pastilleContestation(c, MOI);
   assert.deepEqual([p.libelle, p.classe, p.etat], ['⚑ Contestée · par toi le 04/12', 'negocier', 'contestee']);
-  assert.equal(pastilleContestation(cont({ conteste_par: 'bruno@exemple.fr' }), MOI).libelle, '⚑ Contestée · par Bruno le 04/12');
+  assert.equal(pastilleContestation(cont({ conteste_par: 'compta@exemple.fr' }), MOI).libelle, '⚑ Contestée · par Compta le 04/12');
   assert.equal(sp(phraseContestee(c, { lettre: 'A' })), 'Ciment CEM II 35 kg : négocié 95,00 € avec A, facturé 100,00 € · +50,00 € sur cette facture. Résultat pas encore noté.');
   assert.equal(TEXTES_CONTESTATION.pasBloquee, 'La facture n’est pas bloquée : tu peux l’accepter ou la refuser comme d’habitude.');
   // Les lignes ont été relues (NOUVEL identifiant de ligne) : la contestation reste rattachée par l'article.
@@ -223,115 +224,92 @@ test('E6 (X2) les pastilles du résultat : verte « 🤝 Avoir obtenu : 50,00 �
 });
 
 // ------------------------------------------------------------------ E7 : l'écran « Négociations » montre aussi les contestations
-const neg = (x) => enNegociation({ decision_id: 'd0', article_fournisseur_id: 'a0', fournisseur_id: 'fo-a', fournisseur: A, designation: 'Sable 0/4', etat: 'a_negocier', depuis: '2026-12-01', jours_depuis: 6,
-  prix_avant: 106, date_avant: '2026-11-22', prix_moyen_avant: 101, mois_couverts_avant: 12, mois_couverts: 12, en_jeu_an: 400, en_jeu_an_moyen: 120, genre_en_jeu: 'surcout', reference_decision_id: 'ref', ...x });
+const neg = (x) => joindreDiscussion(enNegociation({ decision_id: 'd0', article_fournisseur_id: 'a0', fournisseur_id: 'fo-a', fournisseur: A, designation: 'Sable 0/4', etat: 'a_negocier', depuis: '2026-12-01', jours_depuis: 6,
+  prix_avant: 106, date_avant: '2026-11-22', prix_moyen_avant: 101, mois_couverts_avant: 12, mois_couverts: 12, en_jeu_an: 400, en_jeu_an_moyen: 120, genre_en_jeu: 'surcout', reference_decision_id: 'ref', ...x }), null, 'absente');
 const brute = (x = {}) => ({ contestation_id: 'c1', ligne_id: 'l1', facture_id: 'fa1042', numero: 'FA-1042', date_facture: '2026-12-04', article_fournisseur_id: 'art-ciment', fournisseur_id: 'fo-a', fournisseur: A,
   designation: 'Ciment CEM II 35 kg', reference_fournisseur: 'CIM35', unite_prix: 'palette', prix_negocie: 95, negocie_le: '2026-12-02', prix_facture: 100, quantite: 10, ecart_unitaire: 5, ecart_pct: 5.26,
   montant_demande: 50, conteste_par: MOI, conteste_le: '2026-12-04T09:00:00Z', depuis: '2026-12-04', jours_depuis: 3, etat: 'contestee', ...x });
 const TREILLIS = brute({ contestation_id: 'c2', facture_id: 'fa7731', numero: 'FA-7731', date_facture: '2026-11-27', article_fournisseur_id: 'art-treillis', fournisseur_id: 'fo-d', fournisseur: 'Société Alpine d’Aciers et Treillis Soudés',
   designation: 'Treillis soudé ST25', reference_fournisseur: null, prix_negocie: 98, negocie_le: '2026-11-20', prix_facture: 100, quantite: 20, ecart_unitaire: 2, ecart_pct: 2.04, montant_demande: 40, depuis: '2026-11-27',
   jours_depuis: 10, resultat: 'avoir_obtenu', montant_obtenu: 40, saisi_par: MOI, saisi_le: '2026-11-30T10:00:00Z', note: 'Avoir reçu par courrier', etat: 'avoir_obtenu' });
-test('E7 une contestation est une ligne du MÊME tableau : type « Contestation », pastille, « avoir demandé », prix facturé et négocié, « +5,3 % » rouge, « contestation : pas sur un an »', () => {
-  assert.deepEqual(TYPES.map((t) => t.libelle), ['Négociation', 'Contestation']);
-  const l = enLigneContestation(brute());
-  assert.deepEqual([l.type, l.cle, libelleType(l), libelleType(neg())], ['contestation', 'contestation:c1', 'Contestation', 'Négociation']);
-  assert.deepEqual([pastilleEtat(l).libelle, pastilleEtat(l).classe], ['⚑ Contestée', 'ta-hausse-negocier']);
-  assert.equal(sp(sousPastille(l).texte), 'avoir demandé : 50,00 €');
-  assert.deepEqual([aBoutonNoter(l), aLienChanger(l), texteBoutonNoter(l), texteBoutonNoter(neg())], [true, false, 'Noter le résultat de la contestation', 'Noter le résultat de la négociation']);
-  assert.equal(factureDe(l.contestation), 'facture FA-1042 du 04/12');
-  const px = textesPrixContestation(l.contestation);
-  assert.deepEqual([sp(px.facture), px.quandFacture, sp(px.negocie), px.quandNegocie, sp(px.ecart.texte), px.ecart.fort], ['100,00 €', 'facturé le 04/12', '95,00 €', 'négocié le 02/12', '+5,3 %', true]);
-  assert.deepEqual(textesPrixObtenu(l), { montant: null, raison: 'pas encore de résultat' });
-  for (const moyen of [false, true]) assert.deepEqual([enJeuDe(l, moyen).nombre, enJeuDe(l, moyen).montant, enJeuDe(l, moyen).raison], [null, null, 'contestation : pas sur un an']);
-  // Avoir obtenu (vert) et refusée (orange).
-  const t = enLigneContestation(TREILLIS);
-  assert.deepEqual([sp(pastilleEtat(t).libelle), pastilleEtat(t).classe, sousPastille(t).texte, aBoutonNoter(t)], ['Avoir obtenu · 40,00 €', 'ta-hausse-acceptee', 'le 30/11', false]);
-  assert.equal(sp(textePrixObtenuContestation(t.contestation)), 'avoir 40,00 €');
-  assert.deepEqual([sp(textesPrixContestation(t.contestation).ecart.texte), textesPrixContestation(t.contestation).ecart.fort], ['+2,0 %', false], 'sous 5 % : pas en rouge (même seuil que partout)');
-  const r = enLigneContestation(brute({ etat: 'refusee', resultat: 'refuse', saisi_le: '2026-12-09T10:00:00Z' }));
-  assert.deepEqual([pastilleTableau(r.contestation).libelle, pastilleTableau(r.contestation).classe, sousPastilleTableau(r.contestation)], ['✗ Refusée', 'ta-hausse-negocier', 'le 09/12']);
-  assert.equal(sp(textePrixObtenuContestation(r.contestation)), 'refusée : le prix facturé reste 100,00 €');
-  assert.deepEqual([ecartPourcent(null), enLigneContestation(null), enLigneContestation({})], [null, null, null]);
+// PR 3a (03/12/2026) : « contestation » et « négociation » ne sont plus qu'une seule notion « À négocier ». Les quatre tests E7 d'origine décrivaient l'écran à deux types (colonne et filtre « Type »,
+// états « Contestée » et « Avoir obtenu », lignes de contestation dans la table) : leur règle a changé, ils sont donc RÉÉCRITS ci-dessous (même numéro, même sujet, nouvelle règle), jamais supprimés.
+test('E7 (réécrit PR 3a) une contestation n’est plus une ligne de la table : une seule notion, pas de colonne ni de filtre « Type », cinq états à cinq mots', () => {
+  for (const mort of ['TYPES', 'enLigneContestation', 'libelleType', 'aLienChanger']) assert.equal(logiqueTable[mort], undefined, `${mort} n’existe plus`);
+  assert.ok(!COLONNES.some((c) => c.id === 'type' || c.libelle === 'Type'), 'plus de colonne « Type »');
+  assert.deepEqual([...ETATS_DISCUSSION], ['a_negocier', 'en_discussion', 'accord', 'refusee', 'terminee']);
+  assert.deepEqual(ETATS_DISCUSSION.map((e) => LIBELLES_ETAT_DISCUSSION[e]), ['À négocier', 'En discussion', 'Accord obtenu', 'Refusée', 'Terminée']);
+  const l = neg({ decision_id: 'd1' });
+  assert.deepEqual([pastilleEtat(l).libelle, pastilleEtat(l).classe], ['À négocier', 'ta-hausse-negocier']);
+  assert.deepEqual([aBoutonNoter(l), texteBoutonNoter(l)], [true, 'Noter le résultat']);
+  assert.deepEqual(textesPrixObtenu(l).montant, null, 'rien de noté : pas de prix convenu inventé');
+  const mots = JSON.stringify([...ETATS_DISCUSSION.map((e) => LIBELLES_ETAT_DISCUSSION[e]), TEXTES]);
+  assert.doesNotMatch(mots, /Contest|Avoir obtenu|Négociée/, 'les mots de l’ancienne notion ne sont plus à l’écran');
 });
-test('E7 le filtre État a 6 états (« en cours » = À négocier, Contestée, Négociée) ; « Refusée » regroupe négociation et contestation ; filtre Type ; tri : une contestation va en bas', () => {
-  assert.deepEqual([...ETATS_ECRAN], ['a_negocier', 'contestee', 'negociee', 'terminee', 'refusee', 'avoir_obtenu']);
-  assert.deepEqual([...ETATS_ECRAN_EN_COURS], ['a_negocier', 'contestee', 'negociee']);
-  assert.deepEqual([...ETATS_CONTESTATION], ['contestee', 'avoir_obtenu', 'refusee'], 'une contestation n’est jamais « Terminée »');
-  assert.deepEqual(ETATS_ECRAN.map((e) => LIBELLES_ETAT[e]), ['À négocier', 'Contestée', 'Négociée', 'Terminée', 'Refusée', 'Avoir obtenu']);
-  assert.deepEqual({ ...LIBELLES_ETAT_CONTESTATION }, { contestee: 'Contestée', avoir_obtenu: 'Avoir obtenu', refusee: 'Refusée' });
-  assert.deepEqual([...ETATS_EN_COURS], ['a_negocier', 'negociee'], 'le filtre « en cours » des négociations de l’assistant ne change pas');
+test('E7 (réécrit PR 3a) le filtre État a 5 états (« en cours » = À négocier, En discussion, Accord obtenu) ; le filtre Type n’existe plus ; recherche par le numéro de la facture d’origine', () => {
   const lignes = [neg({ decision_id: 'd1' }), neg({ decision_id: 'd2', etat: 'negociee', prix_obtenu: 95, en_jeu_an: 1200, genre_en_jeu: 'economies' }), neg({ decision_id: 'd3', etat: 'refusee', en_jeu_an: 150 }),
-    neg({ decision_id: 'd4', etat: 'terminee', decision_archivee_le: '2026-12-05T10:00:00Z', fin_le: '2026-12-05', en_jeu_an: null }),
-    enLigneContestation(brute()), enLigneContestation(TREILLIS), enLigneContestation(brute({ contestation_id: 'c3', etat: 'refusee', resultat: 'refuse' }))];
-  const cles = (l) => l.map((x) => x.cle);
+    neg({ decision_id: 'd4', etat: 'terminee', decision_archivee_le: '2026-12-05T10:00:00Z', fin_le: '2026-12-05', en_jeu_an: null })];
+  const cles = (l) => l.map((x) => x.decision_id);
   const depart = criteresDeDepart();
-  assert.deepEqual(depart.etats, ['a_negocier', 'contestee', 'negociee']);
-  assert.deepEqual(cles(filtrerNegociations(lignes, depart)), ['d1', 'd2', 'contestation:c1']);
-  assert.deepEqual(cles(filtrerNegociations(lignes, { etats: ['refusee'] })), ['d3', 'contestation:c3'], '« Refusée » : la négociation refusée ET la contestation refusée');
-  assert.deepEqual(cles(filtrerNegociations(lignes, { etats: ['terminee', 'refusee', 'avoir_obtenu'] })), ['d3', 'd4', 'contestation:c2', 'contestation:c3']);
-  assert.deepEqual(cles(filtrerNegociations(lignes, { types: ['contestation'] })), ['contestation:c1', 'contestation:c2', 'contestation:c3']);
-  assert.deepEqual(cles(filtrerNegociations(lignes, { types: ['negociation'] })), ['d1', 'd2', 'd3', 'd4']);
-  assert.deepEqual(cles(filtrerNegociations(lignes, { recherche: 'fa-7731' })), ['contestation:c2'], 'la recherche trouve une contestation par le numéro de sa facture');
-  assert.equal(pastillesFiltres(depart)[0].libelle, 'État : en cours (À négocier, Contestée, Négociée)');
-  assert.equal(pastillesFiltres({ etats: ['avoir_obtenu', 'terminee', 'refusee'] })[0].libelle, 'État : Terminée, Refusée, Avoir obtenu');
-  assert.deepEqual(etatsDansLOrdre(['avoir_obtenu', 'negociee', 'a_negocier']), ['a_negocier', 'negociee', 'avoir_obtenu']);
-  const tries = cles(trierNegociations(filtrerNegociations(lignes, depart), { critere: 'en_jeu', sens: 'desc' }));
-  assert.deepEqual(tries, ['d2', 'd1', 'contestation:c1'], 'au tri par « En jeu », une contestation va en bas (comme une ligne sans montant)');
-  assert.equal(trierNegociations(filtrerNegociations(lignes, depart), { critere: 'en_jeu', sens: 'asc' }).at(-1).cle, 'contestation:c1');
-  assert.equal(texteLignesFermees({ etats: ['terminee', 'refusee', 'avoir_obtenu'] }, 3), '3 lignes fermées');
-  assert.equal(texteLignesFermees({ etats: ['contestee'] }, 1), null);
+  assert.deepEqual(depart.etats, ['a_negocier', 'en_discussion', 'accord']);
+  assert.deepEqual(cles(filtrerNegociations(lignes, depart)), ['d1', 'd2']);
+  assert.deepEqual(cles(filtrerNegociations(lignes, { etats: ['refusee'] })), ['d3']);
+  assert.deepEqual(cles(filtrerNegociations(lignes, { etats: ['terminee', 'refusee'] })), ['d3', 'd4']);
+  assert.deepEqual(cles(filtrerNegociations(lignes, { types: ['contestation'] })), ['d1', 'd2', 'd3', 'd4'], 'un critère « types » n’existe plus : il ne filtre rien');
+  assert.equal(pastillesFiltres(depart)[0].libelle, 'État : en cours (À négocier, En discussion, Accord obtenu)');
+  assert.equal(pastillesFiltres({ etats: ['terminee', 'refusee'] })[0].libelle, 'État : Refusée, Terminée');
+  assert.deepEqual(etatsDansLOrdre(['refusee', 'accord', 'a_negocier']), ['a_negocier', 'accord', 'refusee']);
+  assert.deepEqual(cles(trierNegociations(filtrerNegociations(lignes, depart), { critere: 'en_jeu', sens: 'desc' })), ['d2', 'd1']);
+  assert.equal(texteLignesFermees({ etats: ['terminee', 'refusee'] }, 3), '3 lignes fermées');
+  assert.equal(texteLignesFermees({ etats: ['a_negocier'] }, 1), null);
   assert.equal(textePied(7, 3, depart), '3 lignes · 4 autres cachées par le filtre État');
 });
-test('E7 l’en-tête compte les contestations (« 5 à traiter · 7 en cours ») ; l’export a la colonne Type remplie et les chiffres de la contestation', () => {
-  const lignes = [...['d1', 'd2', 'd3', 'd4'].map((d) => neg({ decision_id: d })), neg({ decision_id: 'd5', etat: 'negociee' }), neg({ decision_id: 'd6', etat: 'negociee' }), neg({ decision_id: 'd7', etat: 'refusee' }),
-    enLigneContestation(brute()), enLigneContestation(TREILLIS)];
-  assert.equal(texteCompteur(compteursListe(lignes)), '5 à traiter · 7 en cours');
-  const f = fichierNegociations([neg({ decision_id: 'd1' }), enLigneContestation(brute()), enLigneContestation(TREILLIS)], new Map([['fo-a', { lettre: 'A' }], ['fo-d', { lettre: 'D' }]]), '2026-12-07');
-  const col = (nom) => f.entetes.indexOf(nom);
-  assert.deepEqual(f.lignes.map((l) => l[col('Type')]), ['Négociation', 'Contestation', 'Contestation']);
-  assert.deepEqual(f.lignes.map((l) => l[col('État')]), ['À négocier', 'Contestée', 'Avoir obtenu']);
-  assert.deepEqual(f.lignes.map((l) => l[col('Facture contestée')]), ['', 'FA-1042', 'FA-7731']);
-  assert.deepEqual(f.lignes[1].slice(col('Prix négocié')), [95, 100, 50, null]);
-  assert.deepEqual(f.lignes[2].slice(col('Prix négocié')), [98, 100, 40, 40]);
-  assert.deepEqual([f.lignes[1][col('Remarque')], f.lignes[2][col('Note')], f.lignes[1][col('Fournisseur (lettre)')]], ['contestation : pas sur un an', 'Avoir reçu par courrier', 'A']);
+test('E7 (réécrit PR 3a) l’en-tête compte « à traiter » (À négocier + En discussion) et « en cours » (+ Accord obtenu) ; l’export n’a plus de colonne « Type » ni « Facture contestée »', () => {
+  const lignes = [...['d1', 'd2', 'd3', 'd4'].map((d) => neg({ decision_id: d })), neg({ decision_id: 'd5', etat: 'negociee' }), neg({ decision_id: 'd6', etat: 'negociee' }), neg({ decision_id: 'd7', etat: 'refusee' })];
+  assert.equal(texteCompteur(compteursListe(lignes)), '4 à traiter · 6 en cours');
+  const f = fichierNegociations([neg({ decision_id: 'd1' }), neg({ decision_id: 'd2', etat: 'refusee' })], new Map([['fo-a', { lettre: 'A' }]]), '2026-12-07');
+  for (const nom of ['Type', 'Facture contestée', 'Prix négocié']) assert.ok(!f.entetes.includes(nom), `plus de colonne « ${nom} »`);
+  assert.deepEqual(f.lignes.map((l) => l[f.entetes.indexOf('État')]), ['À négocier', 'Refusée']);
+  assert.ok(f.entetes.includes('Prix convenu') && f.entetes.includes('Somme remboursée') && f.entetes.includes('Facture d’origine'));
   assert.ok(f.lignes.every((l) => l.length === f.entetes.length));
 });
-test('E7 cas vide et cas d’erreur : la phrase « Une contestation naît du bouton « Contester » d’une facture. » ; contestations illisibles : l’écran le dit', () => {
-  assert.match(TEXTES.videAide, /Une contestation naît du bouton « Contester » d’une facture\.$/);
-  assert.equal(TEXTES.contestationsIllisibles, 'Les contestations n’ont pas pu être lues : recharge la page.');
-  assert.match(EXPLICATION, /contestation/);
+test('E7 (réécrit PR 3a) cas vide et cas d’erreur : plus aucune phrase « contestation » à l’écran, et une base sans « À négocier » (052) est dite par la bulle « pas disponible »', () => {
+  assert.doesNotMatch(String(TEXTES.videAide ?? ''), /contest/i);
+  assert.equal(TEXTES.contestationsIllisibles, undefined);
+  assert.doesNotMatch(EXPLICATION, /contest/i);
   const ecran = readFileSync(new URL('../js/modules/tableauachats/negociations.js', import.meta.url), 'utf8');
-  assert.match(ecran, /contestationsIllisibles = r\.contestations === null/);
-  assert.match(ecran, /neg-avis-contestations/);
+  assert.doesNotMatch(ecran, /contestationsIllisibles|neg-avis-contestations|lireContestations/);
   const donnees = readFileSync(new URL('../js/modules/tableauachats/donnees.js', import.meta.url), 'utf8');
-  assert.match(donnees, /lireContestations\(base\)[^\n]*\.catch\(/, 'une panne des contestations ne cache pas les négociations');
+  assert.equal(donnees.match(/lireContestations\(/g).length, 1, 'seule la sauvegarde (Réglages) lit encore les contestations : l’écran ne les lit plus');
+  assert.match(donnees.slice(donnees.indexOf('export async function lireContestationsSauvegarde')), /^[^]*lireContestations\(clientBase\(\)\)/);
 });
 
 // ------------------------------------------------------------------ E8 : le nombre jaune du menu « Négociations » (UN seul calcul)
 const fauxCompteur = (nombres) => { const lus = []; return { lus, compter: async (vue, col) => { lus.push(`${vue}.${col}`); const n = nombres[vue]; if (n instanceof Error) throw n; return n; } }; };
 const absente = () => Object.assign(new Error('absente'), { statut: 404 });
-test('E8 le nombre jaune = négociations à négocier + contestations sans résultat (4 + 1 = 5), par les DEUX chemins (ouverture du menu, et après un geste)', async () => {
+// PR 3a : le nombre jaune ne compte plus que « À négocier » + « En discussion » (v_negociations_a_traiter) ; les deux tests E8 d'origine (4 + 1 contestation) sont réécrits.
+test('E8 (réécrit PR 3a) le nombre jaune = les négociations à traiter (4), les contestations ne comptent plus, par les DEUX chemins (ouverture du menu, et après un geste)', async () => {
   const c = fauxCompteur({ v_negociations_a_traiter: 4, v_contestations_a_traiter: 1 });
-  assert.equal(await compterNegociations(c), 5);
-  assert.deepEqual(c.lus, ['v_negociations_a_traiter.decision_id', 'v_contestations_a_traiter.contestation_id']);
+  assert.equal(await compterNegociations(c), 4);
+  assert.deepEqual(c.lus, ['v_negociations_a_traiter.decision_id'], 'la vue des contestations n’est plus lue');
   const dits = [];
   await recompterNegociations({ c: fauxCompteur({ v_negociations_a_traiter: 4, v_contestations_a_traiter: 1 }), annoncer: (cle, n) => dits.push([cle, n]) });
-  assert.deepEqual(dits, [[CLE_COMPTEUR_NEGOCIATIONS, 5]], 'après un geste : le même nombre');
+  assert.deepEqual(dits, [[CLE_COMPTEUR_NEGOCIATIONS, 4]], 'après un geste : le même nombre');
   // UN seul calcul : recompterNegociations appelle compterNegociations et ne compte plus rien lui-même.
   const source = readFileSync(new URL('../js/modules/achatscommun/periode-base.js', import.meta.url), 'utf8');
   const corps = source.slice(source.indexOf('export async function recompterNegociations'), source.indexOf('/** Règle la période'));
   assert.match(corps, /await compterNegociations\(c\)/);
   assert.doesNotMatch(corps, /\.compter\(/);
 });
-test('E8 base sans 051 : le nombre d’avant (4), sans erreur ; sans 048 : rien (jamais un faux 0) ; une panne : compteur inconnu', async () => {
+test('E8 (réécrit PR 3a) base sans 048 : rien (jamais un faux 0) ; une panne : compteur inconnu ; une vue de contestations absente ou en panne ne change plus rien', async () => {
   assert.equal(await compterNegociations(fauxCompteur({ v_negociations_a_traiter: 4, v_contestations_a_traiter: absente() })), 4);
+  assert.equal(await compterNegociations(fauxCompteur({ v_negociations_a_traiter: 4, v_contestations_a_traiter: new Error('panne') })), 4);
   assert.equal(await compterNegociations(fauxCompteur({ v_negociations_a_traiter: absente(), v_contestations_a_traiter: 1 })), null);
-  await assert.rejects(compterNegociations(fauxCompteur({ v_negociations_a_traiter: 4, v_contestations_a_traiter: new Error('panne') })), /panne/);
   const dits = [];
   await recompterNegociations({ c: fauxCompteur({ v_negociations_a_traiter: new Error('panne'), v_contestations_a_traiter: 1 }), annoncer: (cle, n) => dits.push(n) });
   await recompterNegociations({ c: fauxCompteur({ v_negociations_a_traiter: absente(), v_contestations_a_traiter: 1 }), annoncer: (cle, n) => dits.push(n) });
   assert.deepEqual(dits, [null, null]);
-  assert.equal(await compterNegociations(fauxCompteur({ v_negociations_a_traiter: 0, v_contestations_a_traiter: 2 })), 2, 'les contestations sans résultat comptent, même seules');
+  assert.equal(await compterNegociations(fauxCompteur({ v_negociations_a_traiter: 0, v_contestations_a_traiter: 2 })), 0, 'des contestations sans résultat ne comptent plus : rien à traiter = 0');
 });
 
 // ------------------------------------------------------------------ E9 : la phrase retirée en partie 1 revient
@@ -341,19 +319,19 @@ test('E9 « Le prix obtenu devient le prix négocié. Si une facture arrive plus
 });
 
 // ------------------------------------------------------------------ E10 : le retour « à traiter » sur la carte de Prix et hausses
-test('E10 (X5) la carte revenue « à traiter » parce que le dernier prix dépasse le prix NÉGOCIÉ : la phrase, avant les trois autres ; les boutons sont là', () => {
+test('E10 (X5, réécrit PR 3a : « prix de référence » au lieu de « prix négocié », état « accord ») la carte revenue « à traiter » parce que le dernier prix dépasse le prix NÉGOCIÉ : la phrase, avant les trois autres ; les boutons sont là', () => {
   const hausse = { article_fournisseur_id: 'art-ciment', en_hausse: true, a_traiter: true, decision: 'a_negocier', decide_le: '2026-11-19T09:00:00Z', decide_par: MOI, prix_decision: 105, prix_dernier: 100,
     date_dernier: '2026-12-04', prix_premier: 97, date_premier: '2026-05-10', article_reference_id: 'ref', reference_decision: 'ref', coefficient: 1, coefficient_decision: 1 };
-  const negociee = { etat: 'negociee', prix_obtenu: 95, saisi_le: '2026-12-02T10:00:00Z' };
-  assert.equal(sp(phraseRetour(hausse, 'palette', negociee)), 'Le dernier prix (100,00 € / palette) dépasse le prix négocié le 02/12 (95,00 €)');
+  const negociee = { etat_discussion: 'accord', prix_obtenu: 95, saisi_le: '2026-12-02T10:00:00Z' };
+  assert.equal(sp(phraseRetour(hausse, 'palette', negociee)), 'Le dernier prix (100,00 € / palette) dépasse le prix de référence du 02/12 (95,00 €)');
   assert.equal(phraseRetour({ ...hausse, prix_dernier: 95.004 }, 'palette', negociee), 'La décision du 19/11 portait sur un prix sorti de la période', 'au centime : 95,004 € ne dépasse pas 95,00 €');
   // Les trois autres phrases ne changent pas (le prix ACCEPTÉ dépassé garde la sienne).
-  assert.equal(sp(phraseRetour({ ...hausse, decision: 'acceptee', prix_decision: 100, prix_dernier: 103 }, 'palette', null)), 'Le prix a remonté depuis la décision du 19/11 (100,00 € → 103,00 € / palette)');
+  assert.equal(sp(phraseRetour({ ...hausse, decision: 'acceptee', prix_decision: 100, prix_dernier: 103 }, 'palette', null)), 'Le dernier prix (103,00 € / palette) dépasse le prix de référence du 19/11 (100,00 €)', 'PR 3a (B2) : le prix accepté est le prix de référence, la phrase le dit');
   assert.match(phraseRetour({ ...hausse, reference_decision: 'autre' }, 'palette'), /^Le rapprochement de l’article a changé/);
   assert.equal(phraseRetour({ ...hausse, a_traiter: false }, 'palette', negociee), null);
   const carte = { unite: 'palette', date_dernier: hausse.date_dernier, prix_dernier: 100, date_premier: hausse.date_premier, prix_premier: 97 };
   const z = etatZone({ hausse, carte, filtres: {}, moi: MOI, negociation: negociee });
-  assert.deepEqual([z.genre, sp(z.phrase), z.actuelle], ['boutons', 'Le dernier prix (100,00 € / palette) dépasse le prix négocié le 02/12 (95,00 €)', null]);
+  assert.deepEqual([z.genre, sp(z.phrase), z.actuelle], ['boutons', 'Le dernier prix (100,00 € / palette) dépasse le prix de référence du 02/12 (95,00 €)', null]);
   assert.equal(etatZone({ hausse: { ...hausse, en_hausse: false }, carte, filtres: {}, negociation: negociee }).genre, 'rien', 'etatZone ne change pas : rien si l’article n’est pas « en hausse »');
 });
 
@@ -379,7 +357,7 @@ test('E11 la sauvegarde : deux tables de plus, « Contestations » et « Résult
 // ------------------------------------------------------------------ E12 : rien d'autre ne bouge
 test('E12 rien d’autre ne bouge : les fonctions déplacées donnent les mêmes résultats ; une contestation n’entre pas dans les lectures des négociations ni des économies', () => {
   assert.equal(jjmm, quiQuand.jjmm); assert.equal(parQui, quiQuand.parQui); assert.equal(prixEnvoye, quiQuand.prixEnvoye);
-  assert.deepEqual([jjmm('2026-12-02'), parQui('Alice.Martin@exemple.fr', 'alice.martin@exemple.fr'), parQui('bruno@exemple.fr', MOI), prixEnvoye(1.23456)], ['02/12', 'par toi', 'par Bruno', 1.2346]);
+  assert.deepEqual([jjmm('2026-12-02'), parQui('Alice.Martin@exemple.fr', 'alice.martin@exemple.fr'), parQui('compta@exemple.fr', MOI), prixEnvoye(1.23456)], ['02/12', 'par toi', 'par Compta', 1.2346]);
   // Un avoir obtenu ne compte pas dans « Économies obtenues » : aucun fichier des économies (fiche fournisseur, case Dirigeant, totaux) ne lit les contestations.
   for (const f of ['negociation-fournisseur.js', 'negociation-fournisseur-donnees.js', 'negociation-fournisseur-vue.js', 'fiche-fournisseur.js', 'fiche-fournisseur-donnees.js']) {
     assert.doesNotMatch(readFileSync(new URL(`../js/modules/achatscommun/${f}`, import.meta.url), 'utf8'), /contestation/i, f);
@@ -393,38 +371,38 @@ test('E12 rien d’autre ne bouge : les fonctions déplacées donnent les mêmes
 });
 
 // ------------------------------------------------------------------ E13 : la date de fin n'est plus qu'une information
-test('E13 la date de fin est une information : le Gravillon « jusqu’au 30/11 », lu le 07/12 avec l’état « négociée », reste « en cours », garde sa pastille et ses économies', () => {
+test('E13 (réécrit PR 3a : « Accord valable jusqu’au », état « Accord obtenu ») la date de fin est une information : le Gravillon « jusqu’au 30/11 », lu le 07/12, reste « en cours », garde sa pastille et ses économies', () => {
   const g = neg({ decision_id: 'dg', designation: 'Gravillon 4/6', etat: 'negociee', resultat: 'obtenu', prix_obtenu: 99, date_fin: '2026-11-30', saisi_le: '2026-10-02T10:00:00Z', fin_le: null,
     economies_an: 480, en_jeu_an: 480, en_jeu_an_moyen: 240, genre_en_jeu: 'economies', quantite_periode: 120 });
-  assert.equal(sp(pastilleEtat(g).libelle), '🤝 Négociée à 99,00 €');
-  assert.deepEqual([sp(textesPrixObtenu(g).montant), textesPrixObtenu(g).suite], ['99,00 €', 'jusqu’au 30/11/2026']);
+  assert.equal(sp(pastilleEtat(g).libelle), 'Accord obtenu');
+  assert.deepEqual([sp(textesPrixObtenu(g).montant), textesPrixObtenu(g).suite], ['99,00 €', 'accord valable jusqu’au 30/11/2026']);
   assert.deepEqual([enJeuDe(g).genre, sp(enJeuDe(g).montant)], ['economies', '≈ 480 €']);
-  assert.deepEqual(filtrerNegociations([g], criteresDeDepart()).map((l) => l.cle), ['dg'], 'elle reste dans le filtre « en cours »');
-  assert.equal(TEXTE_DATE_FIN_INFORMATION, 'Une simple information : elle ne change rien aux alertes.');
-  assert.match(readFileSync(new URL('../js/modules/tableauachats/fenetre-resultat.js', import.meta.url), 'utf8'), /date-fin-information/);
+  assert.deepEqual(filtrerNegociations([g], criteresDeDepart()).map((l) => l.decision_id), ['dg'], 'elle reste dans le filtre « en cours »');
+  assert.equal(TEXTE_DATE_FIN_INFORMATION, 'Pour mémoire seulement : après cette date, le prix de référence ne change pas tout seul et les alertes continuent.');
+  assert.match(readFileSync(new URL('../js/modules/achatscommun/fenetre-resultat.js', import.meta.url), 'utf8'), /date-fin-information/);
 });
 
 // ------------------------------------------------------------------ Corrections après relecture (PR 3 du chantier N2, 02/12/2026)
-test('C3 « Le dernier prix dépasse le prix négocié » : seulement si le dernier achat est daté APRÈS la négociation ET que le rapprochement est le même ; sinon la raison existante', () => {
+test('C3 (réécrit PR 3a : « prix de référence », état « accord ») « Le dernier prix dépasse le prix de référence » : seulement si le dernier achat est daté APRÈS la négociation ET que le rapprochement est le même ; sinon la raison existante', () => {
   const hausse = { article_fournisseur_id: 'art-ciment', en_hausse: true, a_traiter: true, decision: 'a_negocier', decide_le: '2026-11-19T09:00:00Z', decide_par: MOI, prix_decision: 105, prix_dernier: 100,
     date_dernier: '2026-12-04', prix_premier: 97, date_premier: '2026-05-10', article_reference_id: 'ref', reference_decision: 'ref', coefficient: 1, coefficient_decision: 1 };
-  const negociee = { etat: 'negociee', prix_obtenu: 95, saisi_le: '2026-12-02T10:00:00Z' };
-  const PHRASE = 'Le dernier prix (100,00 € / palette) dépasse le prix négocié le 02/12 (95,00 €)';
+  const negociee = { etat_discussion: 'accord', prix_obtenu: 95, saisi_le: '2026-12-02T10:00:00Z' };
+  const PHRASE = 'Le dernier prix (100,00 € / palette) dépasse le prix de référence du 02/12 (95,00 €)';
   assert.equal(sp(phraseRetour(hausse, 'palette', negociee)), PHRASE, 'dernier achat le 04/12, négocié le 02/12, même rapprochement : la phrase');
   assert.equal(sp(phraseRetour({ ...hausse, date_dernier: '2026-12-03' }, 'palette', negociee)), PHRASE, 'le lendemain de la négociation : la phrase');
   // Le dernier achat est du jour même de la négociation, ou d'avant : pas cette phrase (la raison existante).
   for (const jour of ['2026-12-02', '2026-11-28']) {
-    assert.equal(phraseRetour({ ...hausse, date_dernier: jour }, 'palette', negociee), 'La décision du 19/11 portait sur un prix sorti de la période', `dernier achat le ${jour} : pas la phrase du prix négocié`);
+    assert.equal(phraseRetour({ ...hausse, date_dernier: jour }, 'palette', negociee), 'La décision du 19/11 portait sur un prix sorti de la période', `dernier achat le ${jour} : pas la phrase du prix de référence`);
   }
   // Le jour de la négociation est celui de PARIS : notée le 02/12 à 23 h 30 UTC = le 03/12 à Paris ; un achat du 03/12 n'est pas « après ».
-  assert.doesNotMatch(String(phraseRetour({ ...hausse, date_dernier: '2026-12-03' }, 'palette', { ...negociee, saisi_le: '2026-12-02T23:30:00Z' })), /dépasse le prix négocié/);
+  assert.doesNotMatch(String(phraseRetour({ ...hausse, date_dernier: '2026-12-03' }, 'palette', { ...negociee, saisi_le: '2026-12-02T23:30:00Z' })), /dépasse le prix de référence/);
   // Le rapprochement a changé (autre article de référence, ou autre coefficient) : les unités ne se comparent plus → la phrase du rapprochement.
   assert.match(phraseRetour({ ...hausse, article_reference_id: 'autre' }, 'palette', negociee), /^Le rapprochement de l’article a changé depuis la décision du 19\/11/);
   assert.match(phraseRetour({ ...hausse, coefficient: 2 }, 'palette', negociee), /^Le rapprochement de l’article a changé depuis la décision du 19\/11/);
   // Article sans groupe des deux côtés (rien = rien) : même rapprochement, la phrase sort.
   assert.equal(sp(phraseRetour({ ...hausse, article_reference_id: null, reference_decision: null, coefficient: null, coefficient_decision: null }, 'palette', negociee)), PHRASE);
   // Sans date de résultat lisible : on ne peut pas dire « après » → pas la phrase.
-  assert.doesNotMatch(String(phraseRetour(hausse, 'palette', { ...negociee, saisi_le: null })), /dépasse le prix négocié/);
+  assert.doesNotMatch(String(phraseRetour(hausse, 'palette', { ...negociee, saisi_le: null })), /dépasse le prix de référence/);
 });
 test('C5 « La facture n’est pas bloquée : tu peux l’accepter ou la refuser… » : seulement sur une facture « à valider », jamais sur une facture déjà acceptée ou refusée', () => {
   assert.equal(direPasBloquee('a_valider'), true);
@@ -452,7 +430,7 @@ test('C6 après « Avoir obtenu » : le bandeau montre le résultat SANS « ✓ 
   assert.equal(ecran.match(/TEXTES\.accepterPrix/g).length, 1, 'un seul endroit pose ce bouton');
   assert.doesNotMatch(ecran, /proposeAccepter/, 'plus de règle « pas de bouton après un accord »');
 });
-test('C7 un seul calcul du nombre jaune : compterContestations est retirée (elle n’était appelée que par les tests) ; plus personne ne compte les contestations à part', () => {
+test('C7 (réécrit PR 3a) un seul calcul du nombre jaune : compterContestations reste retirée et plus aucun fichier ne compte la vue des contestations (compterNegociations ne lit que v_negociations_a_traiter)', () => {
   assert.equal('compterContestations' in contestationsDonnees, false);
   const dossiers = ['../js/modules/achatscommun/', '../js/modules/achatsfactures/', '../js/modules/tableauachats/'];
   const compteurs = [];
@@ -461,19 +439,19 @@ test('C7 un seul calcul du nombre jaune : compterContestations est retirée (ell
     assert.doesNotMatch(source, /compterContestations\(/, `${f} n’appelle pas compterContestations`);
     if (/\.compter\(VUE_CONTESTATIONS_A_TRAITER/.test(source)) compteurs.push(f);
   }
-  assert.deepEqual(compteurs, ['negociations-donnees.js'], 'la vue des contestations à traiter est comptée à UN seul endroit (compterNegociations)');
+  assert.deepEqual(compteurs, [], 'la vue des contestations à traiter n’est plus comptée nulle part (code mort à retirer en PR 4)');
 });
-test('C8 une seule parenthèse dans la phrase du bandeau rouge : « (par <nom>, prix obtenu jusqu’au 31/03/2027) », jamais deux à la suite', () => {
-  const a = alarme({ fixe_par: 'bruno.essai@exemple.fr', date_fin: '2027-03-31' });
+test('C8 une seule parenthèse dans la phrase du bandeau rouge : « (par <nom>, accord valable jusqu’au 31/03/2027) », jamais deux à la suite', () => {
+  const a = alarme({ fixe_par: 'compta@exemple.fr', date_fin: '2027-03-31' });
   const phrase = sp(phraseAlarme(a, { lettre: 'A', moi: MOI }));
-  assert.equal(phrase, 'Un prix de 95,00 € avait été négocié le 02/12 avec A (par Bruno, prix obtenu jusqu’au 31/03/2027). Cette facture compte 100,00 € : +5,00 € par palette, +50,00 € sur la facture.');
+  assert.equal(phrase, 'Un prix de 95,00 € avait été négocié le 02/12 avec A (par Compta, accord valable jusqu’au 31/03/2027). Cette facture compte 100,00 € : +5,00 € par palette, +50,00 € sur la facture.');
   assert.doesNotMatch(phrase, /\) \(/);
   // Les trois autres formes ne changent pas : la personne seule, la date de fin seule, ni l'une ni l'autre.
-  assert.match(sp(phraseAlarme(alarme({ fixe_par: 'bruno.essai@exemple.fr' }), { lettre: 'A', moi: MOI })), /avec A \(par Bruno\)\. Cette facture/);
-  assert.match(sp(phraseAlarme(alarme({ date_fin: '2026-11-30' }), { lettre: 'A', moi: MOI })), /^Tu avais négocié 95,00 € le 02\/12 avec A \(prix obtenu jusqu’au 30\/11\/2026\)\. Cette facture/);
+  assert.match(sp(phraseAlarme(alarme({ fixe_par: 'compta@exemple.fr' }), { lettre: 'A', moi: MOI })), /avec A \(par Compta\)\. Cette facture/);
+  assert.match(sp(phraseAlarme(alarme({ date_fin: '2026-11-30' }), { lettre: 'A', moi: MOI })), /^Tu avais négocié 95,00 € le 02\/12 avec A \(accord valable jusqu’au 30\/11\/2026\)\. Cette facture/);
   assert.match(sp(phraseAlarme(alarme({ fixe_par: null }), { lettre: 'A', moi: MOI })), /^Un prix de 95,00 € avait été négocié le 02\/12 avec A\. Cette facture/);
   // Prix ACCEPTÉ : jamais de date de fin, la parenthèse de la personne seule.
-  assert.match(sp(phraseAlarme(alarme({ genre: 'accepte', fixe_par: 'bruno.essai@exemple.fr', date_fin: '2026-11-30' }), { lettre: 'B', moi: MOI })), /chez B \(par Bruno\)\. Cette facture/);
+  assert.match(sp(phraseAlarme(alarme({ genre: 'accepte', fixe_par: 'compta@exemple.fr', date_fin: '2026-11-30' }), { lettre: 'B', moi: MOI })), /chez B \(par Compta\)\. Cette facture/);
 });
 test('C9 R3 la phrase sous un prix ACCEPTÉ dépassé : facture « à valider » → « …accepte d’abord la facture, puis va dans « Hausses de prix ». » ; facture déjà acceptée → « …va dans « Hausses de prix ». »', () => {
   assert.equal(TEXTES_CONTESTATION.pourNegocier, 'Pour négocier ce prix : accepte d’abord la facture, puis va dans « Hausses de prix ».');

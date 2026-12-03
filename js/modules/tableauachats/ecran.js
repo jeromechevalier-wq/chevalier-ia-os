@@ -99,7 +99,7 @@ export function rendreEcran(conteneur, { lire = lireDonnees, lireLesPrix = lireP
     ecouterPoids(f) { surPoids = f; },
     ecouterCalculs(f) { surCalculs = f; },
     ecouterNegociations(f) { surNegociations = f; },
-    // Négociation des hausses : après « Prévoir une négociation » ou une note de résultat, on relit les négociations (sans toucher au reste) et on recompte le menu « Négociations ».
+    // Négociation des hausses : après « À négocier » ou une note de résultat, on relit les négociations (sans toucher au reste) et on recompte le menu « Négociations ».
     relireNegociations: () => (prix.donnees ? chargerLesNegociations(prix.donnees) : Promise.resolve(true)),
     recompterNegociations() { void compterLesNegociations(); },
   };
