@@ -9,15 +9,19 @@
 // la colonne est filtrée) ; chaque colonne se trie ; la ligne ouvre la facture. Le Kanban et la Liste ont les mêmes filtres.
 // A64 (30/11/2026, décision du titulaire) : les factures de TEST (vue v_factures_test, migration 036) : étiquette [TEST] orange, menu « Marquer comme test » / « Ce n'est plus un test »,
 // filtre « Tests », 2e ligne des têtes de colonnes ; « + Facture » en mode test marque la nouvelle facture. Sans la vue (036 pas installée, Supabase) : ni menu ni filtre.
-import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference } from '../../os/ui.js';
+import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, iconeInfo } from '../../os/ui.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { lien, naviguer, remplacerAdresse } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_FACTURES, ROUTE_LISTE, criteresDuFiltre, filtreEncorePose, nombreAExaminer } from './compteur-menu.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
-import { enteteListe, barreListe, basculeVues } from '../crm/barre-liste.js';
+import { enteteListe, barreListe, basculeVues, boutonVue, phraseListe } from '../crm/barre-liste.js';
 import { texteAcces } from '../achatscommun/etat.js';
 import { creerDonnees } from './donnees.js';
+import {
+  VUES_FACTURES, appliquerVue, vueParId, vueLisible, adresseDeVue, phraseFactures, BULLES_CASES, MOT_CONTROLES_INCONNUS, bulleChantier, bulleDecision, BULLE_VUE_ILLISIBLE, MOTS_EFFACER,
+} from './vues.js';
+import { etatApresChangementDeVue, etatValide, filtresAjoutesVides } from './etat-vues.js';
 import { PILE_FACTURES_ACTIVE } from './logique-appli.js';
 import { fenetreAjout } from './fenetres.js';
 import { MESSAGE_DEJA_CONNUE } from './upload.js';
@@ -150,8 +154,12 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
 }
 
 /** Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée). */
-/** `filtre` (A21) : dernier segment de l'adresse (`a-examiner` = « Statut : À valider » déjà posé, ouvert depuis « Factures à contrôler » du menu). */
-export function rendreEcran(conteneur, { filtre = null } = {}) {
+/** `filtre` (A21) : dernier segment de l'adresse (`a-examiner` = « Statut : À valider » déjà posé, ouvert depuis « Factures à contrôler » du menu).
+ * `vues` (PR P2, page facture-dev) : { vueId, etatDepart = null, surEtat = null, avis = null } allume le mode « vues » : le titre est le bouton « Vue ▾ », la phrase remplace le compteur,
+ * pas de Kanban ni de pastilles de filtres. `etatDepart` redessine l'écran à l'identique (objet d'état O1) ; `surEtat(etat)` reçoit l'état après chaque geste ; `avis` : une ligne d'avis. `vues = null` : l'écran d'avant. */
+export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
+  const dev = vues !== null;
+  const depart = dev && vues.etatDepart && etatValide(vues.etatDepart) ? vues.etatDepart : null;
   let vivant = true;
   let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
   let toutes = [];
@@ -166,14 +174,17 @@ export function rendreEcran(conteneur, { filtre = null } = {}) {
   let numeroLecture = 0; // chaque lecture prend un numéro ; une lecture plus récente rend la précédente caduque (sa réponse tardive est ignorée)
   let peutEtreAncienne = false; // une relecture silencieuse (après archivage) a échoué : la liste affichée peut ne pas être à jour
   let occupe = false;
-  let criteres = criteresDuFiltre(filtre, CRITERES_VIDES);
-  let filtreAdresse = filtreEncorePose(criteres); // le filtre vient de l'adresse : quand il est éteint, l'adresse redevient celle de la liste sans filtre
+  let vueId = dev ? (depart?.vue ?? (vueParId(vues.vueId) ? vues.vueId : VUES_FACTURES[0].id)) : null;
+  let criteres = dev ? { ...CRITERES_VIDES, ...(depart?.filtresAjoutes ?? {}), recherche: depart?.recherche ?? '' } : criteresDuFiltre(filtre, CRITERES_VIDES);
+  let filtreAdresse = dev ? false : filtreEncorePose(criteres); // le filtre vient de l'adresse : quand il est éteint, l'adresse redevient celle de la liste sans filtre
   let vue = lireVue(lirePreference('vue.achatsfactures', ''));
-  let tri = lireTri(lirePreference('tri.achatsfactures', ''));
+  let tri = depart ? { ...depart.tri } : lireTri(lirePreference('tri.achatsfactures', ''));
   const donnees = () => creerDonnees({ client: clientBase(), actions: actionsBase() });
   const favoris = creerMagasinFavoris((genre, cle) => donnees().basculerFavori(genre, cle));
 
-  const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
+  const compteur = dev ? h('div', { class: 'zone-phrase', 'aria-live': 'polite' }) : h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
+  const zoneTitre = dev ? h('div', { class: 'zone-titre-vue' }) : null;
+  const avisVue = dev ? h('p', { class: 'aide', role: 'status', hidden: !vues.avis, dataset: { role: 'vue-avis' } }, vues.avis ?? '') : null;
   const alerteListe = h('p', { class: 'erreur', role: 'status', hidden: true, dataset: { role: 'factures-incomplete' } });
   const avis = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'factures-avis' } });
   const erreurAction = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'action' } });
@@ -188,14 +199,14 @@ export function rendreEcran(conteneur, { filtre = null } = {}) {
   const boutonAjout = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-facture' }, onclick: () => ajouterFacture() }, icone('plus', { taille: 16 }), 'Facture');
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher une facture', libelleAria: 'Rechercher une facture', valeur: criteres.recherche, surSaisie: (v) => { criteres = { ...criteres, recherche: v }; rendre(); } },
-    elements: { filtres: filtres.element, vues: bascule, pastilles: zonePastilles }, tri: choixTri.element,
+    elements: { filtres: filtres.element, vues: dev ? null : bascule, pastilles: dev ? null : zonePastilles }, tri: choixTri.element,
   });
   barre.element.hidden = true;
   boutonExport.disabled = true;
 
   conteneur.replaceChildren(h('div', { class: 'page page-liste page-affaires page-achats-factures', dataset: { module: 'achats' } },
-    enteteListe({ titre: TITRE, compteur, actions: [boutonExport, boutonPile, boutonAjout] }),
-    barre.element, alerteListe, avis, erreurAction, zone));
+    enteteListe({ titre: dev ? zoneTitre : TITRE, compteur, actions: [boutonExport, boutonPile, boutonAjout] }),
+    avisVue, barre.element, alerteListe, avis, erreurAction, zone));
 
   const montrerErreurAction = (message) => { erreurAction.textContent = message ?? ''; erreurAction.hidden = !message; };
   const majChampRecherche = () => { if (barre.champ.value !== criteres.recherche) barre.champ.value = criteres.recherche; };
@@ -317,6 +328,24 @@ export function rendreEcran(conteneur, { filtre = null } = {}) {
       h('div', { class: 'colonne-corps' }, groupes[s.id].length === 0 ? vide(s) : groupes[s.id].map(carte)))));
   }
 
+  /** Ligne du tableau de la page facture-dev : une case sans information montre « – » et son ⓘ (M1 à M5) ; la ligne reste visible. */
+  function ligneVues(f) {
+    const nom = f.fournisseur?.trim() || SANS_FOURNISSEUR;
+    const p = pastilles[f.id] ?? PASTILLE_INCONNUE;
+    return h('tr', { class: 'ligne-liste', tabIndex: 0, dataset: { facture: f.id }, 'aria-label': `Examiner la facture : ${nom}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
+      h('td', {}, ouManque(f.fournisseur?.trim() || null, BULLES_CASES.fournisseur, 'Fournisseur'), essaiDe(f)),
+      h('td', { dataset: { libelle: 'N°', role: 'numero' } }, ouManque(f.numero, BULLES_CASES.numero, 'N°'), etiquetteAvoir(f)),
+      h('td', { dataset: { libelle: 'Date', role: 'date' } }, ouManque(dateFr(f.date_facture), BULLES_FACTURE.nonLu, 'Date')),
+      h('td', { dataset: { libelle: 'Chantier', role: 'chantier' } }, ouManque(f.chantiers?.nom, bulleChantier(f), 'Chantier')),
+      h('td', { class: 'montant', dataset: { libelle: 'Montant TTC', role: 'montant' } }, ouManque(eurosFacture(f.montant_ttc, f), BULLES_FACTURE.nonLu, 'Montant TTC')),
+      h('td', { dataset: { libelle: 'Statut' } }, h('span', { class: `badge ${CLASSE_STATUT[f.statut] ?? ''}` }, `${LIBELLE_STATUT[f.statut] ?? f.statut}${f.statut === 'acceptee' && f.acceptee_malgre_alerte ? ' malgré alerte' : ''}`)),
+      h('td', { dataset: { libelle: 'Décidée le/par', role: 'decision' } }, f.date_decision ? [dateHeureFr(f.date_decision), f.decide_par ? h('span', { class: 'aide' }, ` par ${f.decide_par}`) : null] : ouManque(null, bulleDecision(f), 'Décidée le/par')),
+      h('td', { class: 'col-pastille', dataset: { libelle: 'Contrôles', role: 'controles' } }, p.texte === PASTILLE_INCONNUE.texte
+        ? h('span', { class: 'controles-inconnus' }, pastilleDe(f), h('span', { class: 'aide' }, MOT_CONTROLES_INCONNUS), iconeInfo(BULLES_CASES.controles, 'Contrôles'))
+        : pastilleDe(f)),
+      h('td', { class: 'col-actions' }, boutonMenu(f)));
+  }
+
   function rendreTableau(liste) {
     // Chaque en-tête : le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe de la colonne.
     const entetes = COLONNES.map((c) => h('th', { scope: 'col', class: c.classe ?? '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.id ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
@@ -324,7 +353,7 @@ export function rendreEcran(conteneur, { filtre = null } = {}) {
         h('button', { type: 'button', class: 'tri', dataset: { tri: c.id }, onclick: () => changerTri(triApresClicColonne(tri, c.id)) },
           c.libelle, tri.critere === c.id ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
         entonnoirColonne({ colonne: c.id, libelle: c.libelle, filtree: colonneFiltree(criteres, c.id), auClic: (colonne) => ouvrirFiltres(colonne) }))));
-    const lignes = liste.map((f) => {
+    const lignes = dev ? liste.map(ligneVues) : liste.map((f) => {
       const nom = f.fournisseur?.trim() || SANS_FOURNISSEUR;
       return h('tr', { class: 'ligne-liste', tabIndex: 0, dataset: { facture: f.id }, 'aria-label': `Examiner la facture : ${nom}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
         h('td', {}, h('span', { class: `cellule-nom${f.fournisseur?.trim() ? '' : ' nom-inconnu'}` }, nom), essaiDe(f)),
@@ -344,10 +373,44 @@ export function rendreEcran(conteneur, { filtre = null } = {}) {
   }
 
   let dernier = { affiches: [] };
+
+  // ------------------------------------------------------------ page facture-dev (PR P2) : bouton « Vue ▾ », phrase sous le titre, objet d'état O1
+  /** L'objet d'état O1 de ce qu'on voit : un objet simple (jamais une fonction), copié, qui survit à JSON. */
+  function etatCourant() {
+    const { recherche, ...ajoutes } = criteres;
+    const modele = filtresAjoutesVides();
+    const filtresAjoutes = Object.fromEntries(Object.keys(modele).map((k) => [k, Array.isArray(modele[k]) ? [...(ajoutes[k] ?? [])] : (ajoutes[k] ?? '')]));
+    return { typeListe: 'facture', vue: vueId, filtresAjoutes, recherche: recherche ?? '', tri: { critere: tri.critere, sens: tri.sens }, page: null, ligneOuverte: null };
+  }
+  const groupesDeVues = () => [{ titre: 'Vues fournies', vues: VUES_FACTURES.map((v) => ({ id: v.id, nom: v.nom, lisible: vueLisible(v), raison: BULLE_VUE_ILLISIBLE })) }];
+  function majTitre() {
+    remplir(zoneTitre, boutonVue({ nom: vueParId(vueId)?.nom ?? '', groupes: groupesDeVues(), courante: vueId, surChoix: changerVueListe }));
+  }
+  function changerVueListe(id) {
+    if (id === vueId || !vueParId(id)) return;
+    const e = etatApresChangementDeVue(etatCourant(), id); // Q5 : les filtres ajoutés et la recherche sont retirés, le tri est gardé
+    vueId = e.vue; criteres = { ...CRITERES_VIDES };
+    majChampRecherche(); montrerErreurAction(null);
+    remplacerAdresse(adresseDeVue(id)); // aucune entrée d'historique en plus ; l'écran se redessine lui-même
+    majTitre(); rendre();
+    zoneTitre.querySelector('button')?.focus();
+  }
+  function effacerPhrase(quoi) {
+    if (quoi === 'recherche') criteres = { ...criteres, recherche: '' };
+    else if (quoi === 'filtre') criteres = { ...CRITERES_VIDES, recherche: criteres.recherche };
+    else criteres = { ...CRITERES_VIDES };
+    majChampRecherche(); rendre();
+  }
+  const phraseDe = (affichees, dansLaVue) => phraseListe(
+    phraseFactures({ vue: vueParId(vueId), affichees, lignesVue: dansLaVue.length, tri, filtresAjoutes: criteres, recherche: criteres.recherche, complete, baseVide: toutes.length === 0 }),
+    { surRetirer: (fl) => { criteres = retirerCritere(criteres, fl); rendre(); }, surBouton: effacerPhrase, motsBouton: MOTS_EFFACER });
+  const dansLaVueCourante = () => (dev ? appliquerVue(toutes, vueParId(vueId)) : selonVue(toutes, vue === 'archives'));
+
   function rendre() {
     if (!vivant) return;
+    if (dev) vues.surEtat?.(etatCourant());
     boutonAjout.disabled = etatAcces !== 'connecte';
-    remplir(bascule, basculeVues({ vues: VUES, courante: vue, surChangement: changerVue }));
+    if (!dev) remplir(bascule, basculeVues({ vues: VUES, courante: vue, surChangement: changerVue }));
     if (filtreAdresse && !filtreEncorePose(criteres)) { filtreAdresse = false; remplacerAdresse(ROUTE_LISTE); } // filtre de l'adresse éteint (pastille, « Tout effacer », fenêtre « Filtres »)
     const pret = etatAcces === 'connecte' && lecture === 'ok';
     barre.element.hidden = !(pret && toutes.length > 0);
@@ -363,7 +426,20 @@ export function rendreEcran(conteneur, { filtre = null } = {}) {
     if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(zone, chargement()); boutonExport.disabled = true; return; }
     if (etatAcces !== 'connecte') { dessinerEtatAcces(zone, etatAcces, (forcer) => verifier(forcer)); boutonExport.disabled = true; return; }
     if (lecture === 'erreur') { remplir(zone, etatErreur(MESSAGE_LECTURE, () => charger(false))); boutonExport.disabled = true; return; }
+    if (dev && toutes.length === 0) { remplir(compteur, phraseDe([], [])); remplir(zone, ''); boutonExport.disabled = true; return; }
     if (toutes.length === 0) { remplir(zone, etatVide(MESSAGE_VIDE)); boutonExport.disabled = true; return; }
+    if (dev) {
+      const dansLaVue = appliquerVue(toutes, vueParId(vueId));
+      const affiches = trier(filtrer(dansLaVue, criteres, { pastilles }), tri, { pastilles });
+      dernier = { affiches };
+      filtres.majCompte(nombreFiltres(criteres));
+      choixTri.maj(tri.critere, tri.sens);
+      remplir(compteur, phraseDe(affiches, dansLaVue));
+      boutonExport.disabled = affiches.length === 0;
+      boutonExport.title = affiches.length === 0 ? TEXTE_RIEN_A_EXPORTER : 'Télécharger ce qui est affiché (fichier pour tableur)';
+      remplir(zone, affiches.length === 0 ? '' : rendreTableau(affiches));
+      return;
+    }
     const archives = vue === 'archives';
     const dansLaVue = selonVue(toutes, archives);
     const affiches = trier(filtrer(dansLaVue, criteres, { pastilles }), tri, { pastilles });
@@ -402,7 +478,7 @@ export function rendreEcran(conteneur, { filtre = null } = {}) {
   function changerTri(t) { tri = t; ecrirePreference('tri.achatsfactures', texteTri(t)); rendre(); }
 
   async function ouvrirFiltres(groupe = null) {
-    const dansLaVue = selonVue(toutes, vue === 'archives');
+    const dansLaVue = dansLaVueCourante();
     const cles = {
       chantier: clesParNom(dansLaVue.map((f) => ({ nom: nomChantier(f), cle: f.chantier_id }))),
       fournisseur: clesParNom(dansLaVue.map((f) => ({ nom: nomFiltreFournisseur(f), cle: cleEntreprise(f.etablissements_fournisseur?.siret, f.fournisseur_siren) }))),
@@ -495,6 +571,7 @@ export function rendreEcran(conteneur, { filtre = null } = {}) {
 
   // Une étoile qui change redessine la liste tout de suite ; un échec d'enregistrement du favori est dit à l'endroit habituel des erreurs (la fenêtre Filtres le dit aussi chez elle).
   const arreterFavoris = favoris.abonner(() => { rendre(); });
+  if (dev) majTitre();
   rendre();
   void verifier(false);
   return () => { vivant = false; arreterFavoris(); };

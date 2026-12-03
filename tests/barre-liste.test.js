@@ -1,7 +1,7 @@
 // Barre commune des écrans de liste (règle de Jérôme, 05/11/2026) : les écrans de liste n'écrivent pas leur champ de recherche à la main.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -67,5 +67,51 @@ test('les boutons de vue disent « Kanban | Liste » (jamais « Tableau ») et l
         `${chemin} : les vues ne commencent pas par Kanban puis Liste. ${regle}`);
     }
     assert.doesNotMatch(src, /icone\('plus'[^)]*\),\s*'Nouve(au|lle) /, `${chemin} a un bouton « + Nouveau … ». ${regle}`);
+  }
+});
+
+// PR P2 (vues, listes et onglets, 03/12/2026) : le bouton « Vue ▾ » et la phrase sous le titre sont des éléments COMMUNS de la barre ; aucun écran ne les fabrique à la main.
+const sansComm = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
+const racinesJs = (dossier) => {
+  const sortie = [];
+  for (const nom of readdirSync(join(RACINE, dossier), { withFileTypes: true })) {
+    const chemin = `${dossier}/${nom.name}`;
+    if (nom.isDirectory()) sortie.push(...racinesJs(chemin));
+    else if (nom.name.endsWith('.js')) sortie.push(chemin);
+  }
+  return sortie;
+};
+
+test('P2.20 la barre commune exporte boutonVue et phraseListe et n’importe toujours que js/os/ui.js', () => {
+  const src = lire('js/modules/crm/barre-liste.js');
+  assert.match(src, /export function boutonVue\(/);
+  assert.match(src, /export function phraseListe\(/);
+  const imports = [...src.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
+  assert.deepEqual(imports, ['../../os/ui.js']);
+  // la signature d'enteteListe n'a pas changé : un titre (chaîne ou élément) et un compteur
+  assert.match(src, /export function enteteListe\(\{ titre, compteur = null, retour = null, actions = \[\] \}\)/);
+  assert.match(src, /export function basculeVues\(\{ vues, courante, surChangement \}\)/);
+});
+
+test('P2.20 (suite) aucun écran hors de la barre commune ne fabrique class « bouton-vue » ni « phrase-liste » à la main', () => {
+  for (const chemin of racinesJs('js')) {
+    if (chemin === 'js/modules/crm/barre-liste.js') continue;
+    const code = sansComm(lire(chemin));
+    assert.doesNotMatch(code, /class:\s*[`'"](?:[^`'"]*\s)?(?:bouton-vue|phrase-liste)(?=[\s`'"])/, `${chemin} fabrique le bouton « Vue ▾ » ou la phrase à la main : utiliser boutonVue et phraseListe de barre-liste.js.`);
+  }
+});
+
+test('P2.20 (suite) les fichiers de la PR : imports permis, aucune adresse, aucun appel réseau, aucun prénom ni nom de client', () => {
+  const importsDe = (chemin) => [...lire(chemin).matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort();
+  assert.deepEqual(importsDe('js/modules/achatscommun/vues-communes.js'), []);
+  assert.deepEqual(importsDe('js/modules/achatsfactures/vues.js'), ['../achatscommun/vues-communes.js', './logique.js']);
+  assert.deepEqual(importsDe('js/modules/achatsfactures/etat-vues.js'), ['./logique.js', './vues.js']);
+  for (const chemin of ['js/modules/achatscommun/vues-communes.js', 'js/modules/achatsfactures/vues.js', 'js/modules/achatsfactures/etat-vues.js', 'js/modules/crm/barre-liste.js']) {
+    const code = sansComm(lire(chemin));
+    assert.doesNotMatch(code, /https?:\/\//, chemin);
+    assert.doesNotMatch(code, /\bfetch\s*\(/, chemin);
+    assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes|Claude Code/, chemin);
+    assert.doesNotMatch(lire(chemin), /\bfetch\s*\(|pilotage/i, chemin);
+    assert.doesNotMatch(code, /essai/i, chemin);
   }
 });

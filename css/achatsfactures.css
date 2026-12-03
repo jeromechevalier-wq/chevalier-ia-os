@@ -119,3 +119,6 @@
 }
 /* A41 : la case « Fournisseur d'essai » de la fiche fournisseur (compte de Jérôme seulement) */
 .af-case-essai { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
+
+/* Page des vues (PR P2) : la pastille grise des contrôles non lus, son mot « inconnu » et son ⓘ sur une même ligne. */
+.controles-inconnus { display: inline-flex; align-items: center; gap: var(--esp-2); }
