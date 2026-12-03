@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 import * as outils from '../functions/src/mcp/outils/achats.js';
 import {
-  lire_facture_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_resultat_negociation_achat, accepter_prix_facture_achat, lister_negociations_achat,
+  lire_facture_achat, decider_hausse_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_resultat_negociation_achat, accepter_prix_facture_achat, lister_negociations_achat,
   PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS, OUTILS_ACHATS,
 } from '../functions/src/mcp/outils/achats.js';
 import { COLONNES_LIGNES_PRIX_REFERENCE } from '../functions/src/base/assistant-achats.js';
@@ -74,7 +74,7 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
     const r = await lire_facture_achat.executer(contexte(service({ base: sans }).s, { factureId: F1 }));
     assert.deepEqual(r.depassementsPrix, []);
     assert.ok(!sans.tablesLues().includes('v_lignes_prix_reference'), 'sans la vue au catalogue, aucune requête');
-    // Un prix accepté dépassé est rendu avec son genre (l'assistant propose alors seulement d'accepter le nouveau prix).
+    // Un prix accepté dépassé est rendu avec son genre (mettre à négocier marche quel que soit le genre du prix de référence : la base ne le distingue pas).
     const accepte = base051({ depassements: [depassement({ genre: 'accepte', prix_reference: '104', prix_facture: '106', ecart_unitaire: '2', ecart_montant: '20.00', ecart_pct: '1.92', date_fin: null })] });
     const a = await lire_facture_achat.executer(contexte(service({ base: accepte }).s, { factureId: F1 }));
     assert.deepEqual([a.depassementsPrix[0].genre, a.depassementsPrix[0].prixReference, a.depassementsPrix[0].ecartMontant], ['accepte', 104, 20]);
@@ -198,6 +198,42 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
     assert.match(textes, /facturé 100 €/);
     assert.doesNotMatch(textes, /\b(Jérôme|Ingrid|Charles|Marchand)\b/);
     assert.doesNotMatch(textes, /instructions personnalisées/);
+  });
+
+  test('S11 A1 A2 A3 D3 D4 D5 : les consignes de noter_resultat_negociation_achat, mettre_a_negocier_facture_achat, decider_hausse_achat et les règles communes', () => {
+    const d = noter_resultat_negociation_achat.description;
+    // A1 : accord sans changement de prix = le prix de référence, jamais le prix en hausse.
+    assert.match(d, /Accord sans changement de prix \(par exemple seulement une somme remboursée\) : donne comme prixConvenu le prixReference de la ligne, jamais prixAvant\. Sans prixReference, demande le prix à la personne\./);
+    assert.match(lister_negociations_achat.description, /prixConvenu est le prixReference de la ligne, jamais prixAvant/, 'dit aussi dans les règles communes');
+    // A2 : l'outil avertit, il ne bloque pas ; les trois avertissements.
+    assert.match(d, /L'outil avertit, il ne bloque pas/);
+    assert.match(d, /\(1\) un prixConvenu qui n'est pas plus bas que le prix d'avant/);
+    assert.match(d, /\(2\) une sommeRemboursee plus grande que ecartDemande/);
+    assert.match(d, /\(3\) un « Accord valable jusqu'au » \(dateFin\) déjà passé/);
+    assert.match(d, /fais-le vérifier à la personne AVANT d'écrire/);
+    // A3 : la ligne déjà ouverte, ou remplacée.
+    const m = mettre_a_negocier_facture_achat.description;
+    assert.match(m, /regarde lister_negociations_achat \(même articleFournisseurId\)/);
+    assert.match(m, /déjà à négocier ou en discussion, dis-le à la personne/);
+    assert.match(m, /préviens que la nouvelle ligne le remplace \(il passe « Terminée », ses économies ne sont plus comptées\)/);
+    // D3 : en retard pour « À négocier » ET « En discussion ».
+    assert.match(lister_negociations_achat.description, /« À négocier » ou « En discussion » est en retard \(enRetard\) après 14 jours/);
+    // D4 : la suite d'une hausse à négocier.
+    assert.match(decider_hausse_achat.description, /noter_contact_negociation_achat.*noter_resultat_negociation_achat.*sans passer par le contact/);
+    // D5 : un seul scénario d'exemple (95 €, facturé 100 €, 10 unités, écart 50 €) dans les outils qui donnent un exemple de facture.
+    for (const o of [lire_facture_achat, mettre_a_negocier_facture_achat]) assert.match(o.description, /prix de référence 95 €, facturé 100 € pour 10 unités/, o.nom);
+    assert.match(accepter_prix_facture_achat.description, /prix de référence 95 €, facturé 100 €/);
+    assert.doesNotMatch(mettre_a_negocier_facture_achat.description + noter_resultat_negociation_achat.description, /105 €/);
+  });
+
+  test('S11 D8 : l’e-mail de la connexion passe toujours en dernier ; une clé « email » donnée par l’assistant est refusée par le schéma strict', async () => {
+    const vus = [];
+    const faux = { listerNegociations: async (a) => { vus.push(a); return {}; }, listerSurcoutFournisseurs: async (a) => { vus.push(a); return {}; } };
+    const ctx = { email: EMAIL, args: { email: 'pirate@exemple.test', fournisseur: 'sud' }, achats: () => faux };
+    await lister_negociations_achat.executer(ctx);
+    await outils.surcout_fournisseurs_achat.executer(ctx);
+    assert.deepEqual(vus.map((a) => a.email), [EMAIL, EMAIL]);
+    for (const o of [lister_negociations_achat, outils.surcout_fournisseurs_achat]) assert.equal(z.strictObject(o.schema).safeParse({ email: 'pirate@exemple.test' }).success, false, o.nom);
   });
 
   test('S11 les outils d’avant gardent leur nom (rien de perdu) : 21 − 3 + 2 = 20 outils, dans l’ordre', () => {

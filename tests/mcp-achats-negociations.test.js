@@ -7,7 +7,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { lister_negociations_achat, noter_resultat_negociation_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS, OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
-import { COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX, COLONNES_DISCUSSIONS, MESSAGE_NEGOCIATIONS_ABSENTES, MESSAGE_A_NEGOCIER_ABSENT, FILTRES_NEGOCIATIONS } from '../functions/src/base/assistant-achats.js';
+import { COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX, COLONNES_DISCUSSIONS, MESSAGE_FOURNISSEUR_TROP_LARGE, MESSAGE_NEGOCIATIONS_ABSENTES, MESSAGE_A_NEGOCIER_ABSENT, FILTRES_NEGOCIATIONS } from '../functions/src/base/assistant-achats.js';
 import { TEXTES_MANQUANTS } from '../js/modules/achatscommun/negociations.js';
 import { RAISONS_SURCOUT } from '../js/modules/achatscommun/calcul-surcout.js';
 import { service, fausseBase, donneesDeBase, EMAIL, id, F1 } from './_achats-essai.js';
@@ -17,10 +17,10 @@ const contexte = (s, args, extra = {}) => ({ email: EMAIL, args, achats: () => s
 const neg = (decision, x) => ({ decision_id: decision, article_fournisseur_id: id(600 + Number(decision.slice(-3)) % 100), fournisseur: 'Matériaux du Sud', designation: 'Ciment 35 kg',
   unite_prix: 'sac', etat: 'a_negocier', terminee_sans_resultat: false, fin_le: null, depuis: '2026-11-20', en_retard: false, prix_avant: '105', date_avant: '2026-11-12',
   prix_moyen_avant: '101', mois_couverts_avant: '12', prix_obtenu: null, date_fin: null, note: null, quantite_periode: '120', mois_couverts: '12',
-  en_jeu_an: '1200', en_jeu_an_moyen: '720', genre_en_jeu: 'surcout', ...x });
+  en_jeu_an: '1200', en_jeu_an_moyen: '720', genre_en_jeu: 'surcout', jours_depuis: 13, decide_par: EMAIL, saisi_par: null, ...x });
 /** Une ligne de v_discussions (052) : la même décision que `neg`, avec la facture d'origine (105 € facturés, prix de référence 100 €, 10 unités : écart 50 €). */
 const disc = (decision, x) => ({ decision_id: decision, article_fournisseur_id: id(600 + Number(decision.slice(-3)) % 100), etat: 'a_negocier', decision_archivee_le: null,
-  decide_le: '2026-11-20T09:00:00Z', prix_decision: '105', contacte_le: null, contacte_par: null, facture_origine_id: F1, facture_origine_numero: 'FA-1042', facture_origine_date: '2026-11-12',
+  decide_par: EMAIL, decide_le: '2026-11-20T09:00:00Z', prix_decision: '105', contacte_le: null, contacte_par: null, facture_origine_id: F1, facture_origine_numero: 'FA-1042', facture_origine_date: '2026-11-12',
   prix_facture_origine: '105', quantite_origine: '10', ecart_demande: '50', prix_reference_garde: '100', resultat: null, prix_obtenu: null, somme_remboursee: null, ...x });
 function avecNegociations(lignes, totaux = null, discussions = null) {
   const d = donneesDeBase();
@@ -81,6 +81,51 @@ describe('048 + 052 : « À négocier » par l’assistant', () => {
     // Une liste coupée le dit (jamais en silence).
     const coupe = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes', limite: 2 }));
     assert.deepEqual([coupe.negociations.length, coupe.total, coupe.incomplet], [2, 5, true]);
+  });
+
+  test('NG-A4 « par qui » et ce que l’ancien outil donnait : misANegocierPar, resultatNotePar, joursDepuis, ecartUnitaire, ecartPct (prix facturé contre prix de référence, null s’il en manque un)', async () => {
+    const lignes = LIGNES().map((l) => (l.decision_id === D3 ? { ...l, saisi_par: 'marc@exemple.test', jours_depuis: 20 } : l));
+    const { s } = service({ base: avecNegociations(lignes, null, DISCUSSIONS()) });
+    const r = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes' }));
+    const parId = new Map(r.negociations.map((x) => [x.decisionId, x]));
+    const d1 = parId.get(D1), d3 = parId.get(D3), d4 = parId.get(D4);
+    assert.deepEqual([d1.misANegocierPar, d1.resultatNotePar, d1.joursDepuis], [EMAIL, null, 13]);
+    assert.deepEqual([d3.resultatNotePar, d3.joursDepuis], ['marc@exemple.test', 20]);
+    assert.deepEqual([d1.ecartUnitaire, d1.ecartPct], [5, 5], '105 € facturés contre 100 € de référence');
+    assert.deepEqual([d4.ecartUnitaire, d4.ecartPct], [null, null], 'sans facture d’origine : null');
+    for (const nom of ['joursDepuis', 'misANegocierPar', 'resultatNotePar', 'ecartUnitaire', 'ecartPct']) assert.match(lister_negociations_achat.description, new RegExp(nom), nom);
+    // Sans 052 : « qui » vient de v_negociations.
+    const sans = await lister_negociations_achat.executer(contexte(service({ base: avecNegociations(lignes) }).s, { filtre: 'toutes' }));
+    const s3 = sans.negociations.find((x) => x.decisionId === D3);
+    assert.deepEqual([s3.misANegocierPar, s3.resultatNotePar, s3.joursDepuis, s3.ecartPct], [EMAIL, 'marc@exemple.test', 20, null]);
+  });
+
+  test('NG-A5 D1 fournisseur : plus de 1000 lignes → incomplet et une phrase ; un fournisseur sans aucune décision garde les totaux de la maison', async () => {
+    const beaucoup = Array.from({ length: 1000 }, (_, i) => neg(id(5000 + i), {}));
+    const base = avecNegociations([...beaucoup, ...LIGNES()], TOTAUX(), DISCUSSIONS());
+    const { s } = service({ base });
+    const r = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes', fournisseur: 'matériaux du sud', limite: 100 }));
+    assert.equal(r.incomplet, true);
+    assert.ok(r.message.includes(MESSAGE_FOURNISSEUR_TROP_LARGE), r.message);
+    assert.equal(MESSAGE_FOURNISSEUR_TROP_LARGE, 'Plus de 1000 lignes pour ce fournisseur : précise le fournisseur.');
+    const vide = await lister_negociations_achat.executer(contexte(service({ base: avecNegociations(LIGNES(), TOTAUX(), DISCUSSIONS()) }).s, { filtre: 'toutes', fournisseur: 'inconnu' }));
+    assert.deepEqual([vide.negociations, vide.total, vide.incomplet], [[], 0, false]);
+    assert.deepEqual(vide.totaux, { economiesAn: 600, economiesAnMoyen: 480, nbNegociees: 1, nbANegocier: 2 }, 'les totaux sont ceux de toute la maison');
+  });
+
+  test('NG-D2 un refus dont la décision est archivée est « Terminée » avec sa raison ; un accord sans économie dit pourquoi', async () => {
+    const lignes = [neg(D4, { etat: 'refusee', decision_archivee_le: '2026-11-25T09:00:00Z', reference_decision_id: id(77), en_jeu_an: null, en_jeu_an_moyen: null, genre_en_jeu: 'surcout' }),
+      neg(D3, { etat: 'negociee', prix_avant: '105', prix_obtenu: '105', genre_en_jeu: 'economies', en_jeu_an: null, en_jeu_an_moyen: null })];
+    const dis = [disc(D4, { etat: 'terminee', resultat: 'refuse', decision_archivee_le: '2026-11-25T09:00:00Z' }),
+      disc(D3, { etat: 'accord', resultat: 'obtenu', prix_obtenu: '105', somme_remboursee: '50' })];
+    const { s } = service({ base: avecNegociations(lignes, null, dis) });
+    const r = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes' }));
+    const parId = new Map(r.negociations.map((x) => [x.decisionId, x]));
+    assert.deepEqual([parId.get(D4).etat, parId.get(D4).libelleEtat], ['terminee', 'Terminée'], 'l’état vient de v_discussions : un refus remplacé est « Terminée »');
+    assert.equal(parId.get(D4).enJeuAn, null);
+    assert.ok(parId.get(D4).raisonEnJeu, 'une raison, jamais un montant muet');
+    assert.deepEqual([parId.get(D3).etat, parId.get(D3).prixConvenu, parId.get(D3).sommeRemboursee, parId.get(D3).enJeuAn], ['accord', 105, 50, null]);
+    assert.equal(parId.get(D3).raisonEnJeu, TEXTES_MANQUANTS.pasDEconomie);
   });
 
   test('NG-M2 filtre fournisseur « contient » (avec 052) : jokers tapés gardés littéraux (C22) ; aucun fournisseur : aucune ligne', async () => {

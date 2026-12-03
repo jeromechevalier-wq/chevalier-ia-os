@@ -145,7 +145,7 @@ export const VUE_NEGOCIATIONS = 'v_negociations';
 export const VUE_NEGOCIATIONS_TOTAUX = 'v_negociations_totaux';
 export const COLONNES_NEGOCIATIONS = Object.freeze(['decision_id', 'article_fournisseur_id', 'fournisseur', 'designation', 'unite_prix', 'etat', 'terminee_sans_resultat', 'fin_le',
   'depuis', 'en_retard', 'prix_avant', 'date_avant', 'prix_moyen_avant', 'mois_couverts_avant', 'prix_obtenu', 'date_fin', 'note', 'quantite_periode', 'mois_couverts',
-  'en_jeu_an', 'en_jeu_an_moyen', 'genre_en_jeu', 'decision_archivee_le', 'reference_decision_id']);
+  'en_jeu_an', 'en_jeu_an_moyen', 'genre_en_jeu', 'decision_archivee_le', 'reference_decision_id', 'jours_depuis', 'decide_par', 'saisi_par']);
 export const COLONNES_NEGOCIATIONS_TOTAUX = Object.freeze(['total', 'nb_a_negocier', 'nb_negociees', 'economies_an', 'economies_an_moyen']);
 /**
  * 052 (« À négocier », une seule notion, PR 3b du 03/12/2026) : v_discussions, une ligne par décision « À négocier », avec ses CINQ états (a_negocier, en_discussion,
@@ -154,10 +154,11 @@ export const COLONNES_NEGOCIATIONS_TOTAUX = Object.freeze(['total', 'nb_a_negoci
  * L'assistant ne lit jamais v_discussions_resultats.
  */
 export const VUE_DISCUSSIONS = 'v_discussions';
-export const COLONNES_DISCUSSIONS = Object.freeze(['decision_id', 'article_fournisseur_id', 'etat', 'decision_archivee_le', 'decide_le', 'prix_decision', 'contacte_le', 'contacte_par',
+export const COLONNES_DISCUSSIONS = Object.freeze(['decision_id', 'article_fournisseur_id', 'etat', 'decision_archivee_le', 'decide_par', 'decide_le', 'prix_decision', 'contacte_le', 'contacte_par',
   'facture_origine_id', 'facture_origine_numero', 'facture_origine_date', 'prix_facture_origine', 'quantite_origine', 'ecart_demande', 'prix_reference_garde', 'resultat', 'prix_obtenu', 'somme_remboursee']);
 export const FILTRES_NEGOCIATIONS = Object.freeze(['en_cours', ...ETATS_DISCUSSION, 'toutes']);
 export const MESSAGE_NEGOCIATIONS_ABSENTES = 'Les négociations ne sont pas encore installées dans la base de cette maison.';
+export const MESSAGE_FOURNISSEUR_TROP_LARGE = 'Plus de 1000 lignes pour ce fournisseur : précise le fournisseur.';
 export const MESSAGE_A_NEGOCIER_ABSENT = 'La mise à jour « À négocier » n\'est pas encore installée dans la base de cette maison.';
 /**
  * 051 : le prix de référence d'un article (convenu avec le fournisseur ou accepté) et les lignes d'une facture qui le dépassent (lire_facture_achat). Sans la vue (051 pas posée) :
@@ -981,6 +982,8 @@ export function creerAssistantAchats({
           unite: x.unite_prix ?? null, etat, libelleEtat: libelleEtatDiscussion(etat), depuis: x.depuis ?? null, enRetard: x.en_retard === true,
           factureOrigine: d?.facture_origine_id ? { factureId: d.facture_origine_id, numero: d.facture_origine_numero ?? null, date: d.facture_origine_date ?? null } : null,
           prixReference: nombreOuNull(d?.prix_reference_garde), prixFacture: nombreOuNull(d?.prix_facture_origine), quantite: nombreOuNull(d?.quantite_origine), ecartDemande: nombreOuNull(d?.ecart_demande),
+          ...ecartsDe(nombreOuNull(d?.prix_facture_origine), nombreOuNull(d?.prix_reference_garde)),
+          joursDepuis: nombreOuNull(x.jours_depuis), misANegocierPar: d?.decide_par ?? x.decide_par ?? null, resultatNotePar: x.saisi_par ?? null,
           prixAvant: nombre(x.prix_avant), dateAvant: x.date_avant ?? null, prixMoyenAvant: nombre(x.prix_moyen_avant), moisCouvertsAvant: nombre(x.mois_couverts_avant),
           prixConvenu: nombreOuNull(d ? d.prix_obtenu : x.prix_obtenu), sommeRemboursee: nombreOuNull(d?.somme_remboursee), dateFin: x.date_fin ?? null, note: x.note ?? null,
           contacteLe: d?.contacte_le ?? null, contactePar: d?.contacte_par ?? null,
@@ -988,8 +991,18 @@ export function creerAssistantAchats({
           ...(raisonEnJeu(x) ? { raisonEnJeu: raisonEnJeu(x) } : {}), ...(raisonEnJeu(x, true) ? { raisonEnJeuMoyen: raisonEnJeu(x, true) } : {}),
         };
       };
+      // L'écart d'une ligne de facture, calculé quand le prix facturé ET le prix de référence existent (sinon null).
+      const arrondi = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
+      const ecartsDe = (facture, reference) => (facture !== null && reference !== null
+        ? { ecartUnitaire: arrondi(facture - reference, 4), ecartPct: reference > 0 ? arrondi(((facture - reference) / reference) * 100, 2) : null }
+        : { ecartUnitaire: null, ecartPct: null });
       const parEnJeu = (a, b) => (b.enJeuAn ?? -Infinity) - (a.enJeuAn ?? -Infinity);
-      let negociations, total, message;
+      // Les totaux sont ceux de TOUTE la maison : lus avant tout retour anticipé (un fournisseur sans décision garde les totaux).
+      const t = lire.aColonne(VUE_NEGOCIATIONS_TOTAUX, 'total')
+        ? (await lire(VUE_NEGOCIATIONS_TOTAUX, { colonnes: COLONNES_NEGOCIATIONS_TOTAUX, filtres: [['total', 'is.true']], tri: ['total'], limite: 1 })).lignes[0] ?? null
+        : null;
+      const totaux = t ? { economiesAn: nombre(t.economies_an), economiesAnMoyen: nombre(t.economies_an_moyen), nbNegociees: nombre(t.nb_negociees), nbANegocier: nombre(t.nb_a_negocier) } : null;
+      let negociations, total, message, tropLarge = false;
       if (avec052) {
         const filtres = [];
         if (filtre === 'en_cours') filtres.push(['etat', `in.(${ETATS_DISCUSSION_EN_COURS.join(',')})`]);
@@ -997,7 +1010,8 @@ export function creerAssistantAchats({
         if (cherche) {
           // Le nom du fournisseur n'est pas dans v_discussions : les décisions de ce fournisseur viennent de v_negociations.
           const ids = (await lire(VUE_NEGOCIATIONS, { colonnes: ['decision_id'], filtres: [['fournisseur', motifContient(cherche)]], tri: ['decision_id'], limite: LIMITE_MAX })).lignes.map((l) => l.decision_id);
-          if (!ids.length) return { negociations: [], total: 0, incomplet: false, totaux: null, message: '0 négociation pour ce filtre.', avertissement: AVERTISSEMENT };
+          if (!ids.length) return { negociations: [], total: 0, incomplet: false, totaux, message: '0 négociation pour ce filtre.', avertissement: AVERTISSEMENT };
+          tropLarge = ids.length >= LIMITE_MAX;
           filtres.push(['decision_id', `in.(${ids.join(',')})`]);
         }
         const r = await lire(VUE_DISCUSSIONS, { colonnes: [...COLONNES_DISCUSSIONS], filtres, tri: ['decide_le.desc', 'decision_id'], limite: n, compter: true });
@@ -1006,7 +1020,7 @@ export function creerAssistantAchats({
         const parDecision = new Map(lues.map((x) => [x.decision_id, x]));
         negociations = r.lignes.map((d) => sortie(parDecision.get(d.decision_id) ?? { decision_id: d.decision_id, article_fournisseur_id: d.article_fournisseur_id, etat: null, decision_archivee_le: d.decision_archivee_le }, d)).sort(parEnJeu);
         total = r.total ?? negociations.length;
-        message = `${total} négociation(s) pour ce filtre.`;
+        message = `${total} négociation(s) pour ce filtre.${tropLarge ? ` ${MESSAGE_FOURNISSEUR_TROP_LARGE}` : ''}`;
       } else {
         // Base sans 052 : v_negociations seule. « En discussion » n'existe pas encore : aucune ligne pour ce filtre.
         const filtres = [];
@@ -1022,11 +1036,7 @@ export function creerAssistantAchats({
         }
         message = `${MESSAGE_A_NEGOCIER_ABSENT} ${total} négociation(s) pour ce filtre (état déduit : « En discussion » n'existe pas encore).`;
       }
-      const t = lire.aColonne(VUE_NEGOCIATIONS_TOTAUX, 'total')
-        ? (await lire(VUE_NEGOCIATIONS_TOTAUX, { colonnes: COLONNES_NEGOCIATIONS_TOTAUX, filtres: [['total', 'is.true']], tri: ['total'], limite: 1 })).lignes[0] ?? null
-        : null;
-      const totaux = t ? { economiesAn: nombre(t.economies_an), economiesAnMoyen: nombre(t.economies_an_moyen), nbNegociees: nombre(t.nb_negociees), nbANegocier: nombre(t.nb_a_negocier) } : null;
-      return { negociations, total, incomplet: total > negociations.length, totaux, message, avertissement: AVERTISSEMENT };
+      return { negociations, total, incomplet: tropLarge || total > negociations.length, totaux, message, avertissement: AVERTISSEMENT };
     });
   }
 
