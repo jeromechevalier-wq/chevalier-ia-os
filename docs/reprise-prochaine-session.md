@@ -1,5 +1,37 @@
 # À faire au début de la prochaine session
 
+## Rapport du 04/12/2026 (nuit du 03/12 : Courrier, 7b, vues listes et onglets)
+
+Ce qui est écrit « rapporté par la session » n'a pas pu être vérifié dans le dépôt.
+
+### Sujets de la nuit
+
+| Sujet | PR | État |
+|---|---|---|
+| Courrier, migrations 054 à 057 | 922, 926, 929, 930 | fusionnées, migrations installées |
+| Courrier : écran de tri (inclut déjà « Examiner ») | 931 | fusionnée |
+| P4 : postes | 932 | fusionnée |
+| 7b : lecture des factures, migration 058 | 933 | fusionnée et **installée le 04/12 vers 0 h** ; lecture inerte, interrupteur `lecture_factures_moteur` = `n8n` ; modèle `deepseek/deepseek-v4.1-flash` à poser par une petite PR après l'essai des 20 factures |
+| P8 : migration 059 | 934 | fusionnée et **installée** |
+| P2 : socle des vues et page `#/achatsfactures/dev` | 935 | fusionnée |
+| P3 : menu et compteur | 937 | fusionnée |
+| P5 : barre d'onglets | 936 | **OUVERTE, non fusionnée volontairement** : écarts aux dessins validés (onglets inactifs sans contour, croix plus petite, bandeau pleine largeur, poids 500) ; à montrer à Jérôme |
+| P6, P7, P9 | pas de PR | non commencées (dépendent de 936) |
+| PR « Examiner » | pas de PR | déjà livrée par la PR 931 ; reste une PR de verrouillage par tests (brief écrit, à faire relire par Fable) |
+| Fermeture de la voie n8n chez SCAB 04 | pas de PR | faite (`fermer_voie_n8n()`) ; réserve : les workflows Achats de SCAB 04 sont introuvables dans l'instance n8n ; retour arrière : `rouvrir_voie_n8n()` |
+
+### Ce qui n'a pas pu être vérifié
+- Aucun appel réel à OpenRouter.
+- Les fonctions de la migration 059 n'ont pas été essayées avec une vraie personne.
+- `test:rapide` est rouge en local sur lecture-factures-banc, format et lecture-courrier : `fast-xml-parser` est absent. À faire dans le dossier principal : `npm ci --prefix functions`.
+
+### Questions pour Jérôme
+1. Accueil dans la barre d'onglets : oui ou non ?
+2. « Articles à grouper » et « Tous les articles » : un onglet ou deux ?
+3. La PR de verrouillage par tests d'« Examiner » : on la fait ?
+4. La page facture-dev est accessible sans entrée de menu : on la laisse ainsi ?
+5. Écarts de P2 aux dessins : mots rien / alerte / grave absents ; pastille « inconnu » avec ⓘ ; titre de groupe du menu Vue ; bulle « Aucun chantier sur cette facture. ». On garde ou on aligne sur les dessins ?
+
 ## Rapport du 03/12/2026 (« GO NUIT » du 02/12 : identifiant d'espace partout, négociation partie 2, donnée manquante)
 
 Ce qui est écrit « rapporté par la session » n'a pas pu être vérifié dans le dépôt.
