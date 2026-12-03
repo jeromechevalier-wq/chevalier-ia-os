@@ -7,7 +7,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { lister_negociations_achat, noter_resultat_negociation_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS, OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
-import { COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX, COLONNES_DISCUSSIONS, MESSAGE_FOURNISSEUR_TROP_LARGE, MESSAGE_NEGOCIATIONS_ABSENTES, MESSAGE_A_NEGOCIER_ABSENT, FILTRES_NEGOCIATIONS } from '../functions/src/base/assistant-achats.js';
+import { COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX, COLONNES_DISCUSSIONS, COLONNES_DISCUSSIONS_SUIVI, MESSAGE_FOURNISSEUR_TROP_LARGE, MESSAGE_NEGOCIATIONS_ABSENTES, MESSAGE_A_NEGOCIER_ABSENT, FILTRES_NEGOCIATIONS } from '../functions/src/base/assistant-achats.js';
 import { TEXTES_MANQUANTS } from '../js/modules/achatscommun/negociations.js';
 import { RAISONS_SURCOUT } from '../js/modules/achatscommun/calcul-surcout.js';
 import { service, fausseBase, donneesDeBase, EMAIL, id, F1 } from './_achats-essai.js';
@@ -148,6 +148,26 @@ describe('048 + 052 : « À négocier » par l’assistant', () => {
     assert.ok(!base.tablesLues().includes('v_negociations'));
     for (const mauvais of ['contestee', 'negociee', 'avoir_obtenu']) await assert.rejects(s.listerNegociations({ email: EMAIL, filtre: mauvais }), (e) => e.code === 'filtre_inconnu', mauvais);
     assert.deepEqual([...FILTRES_NEGOCIATIONS], ['en_cours', 'a_negocier', 'en_discussion', 'accord', 'refusee', 'terminee', 'toutes']);
+  });
+
+  test('NG-M8 note de suivi (053) : avec la vue, noteSuivi, noteSuiviLe et noteSuiviPar sont rendus pour la ligne qui en a une ; sans la vue, les trois valent null et la vue n’est jamais lue', async () => {
+    const d = donneesDeBase();
+    d.v_negociations = LIGNES(); d.v_negociations_totaux = TOTAUX(); d.v_discussions = DISCUSSIONS();
+    d.v_discussions_suivi = [{ decision_id: D1, note_suivi: '3 déc. e-mail envoyé', note_suivi_le: '2026-12-03T09:00:00Z', note_suivi_par: EMAIL }];
+    const base = fausseBase({ donnees: d, colonnesEnPlus: { v_negociations: [...COLONNES_NEGOCIATIONS], v_negociations_totaux: [...COLONNES_NEGOCIATIONS_TOTAUX], v_discussions: [...COLONNES_DISCUSSIONS], v_discussions_suivi: [...COLONNES_DISCUSSIONS_SUIVI] } });
+    const { s } = service({ base });
+    const r = await lister_negociations_achat.executer(contexte(s, {}));
+    const n1 = r.negociations.find((x) => x.decisionId === D1);
+    assert.deepEqual([n1.noteSuivi, n1.noteSuiviLe, n1.noteSuiviPar, n1.etat], ['3 déc. e-mail envoyé', '2026-12-03T09:00:00Z', EMAIL, 'a_negocier'], 'la note n’a pas changé l’état');
+    const n2 = r.negociations.find((x) => x.decisionId === D2);
+    assert.deepEqual([n2.noteSuivi, n2.noteSuiviLe, n2.noteSuiviPar], [null, null, null]);
+    // Base sans 053 : la vue n'existe pas, rien ne casse.
+    const sans = avecNegociations(LIGNES(), TOTAUX(), DISCUSSIONS());
+    const { s: s2 } = service({ base: sans });
+    const r2 = await lister_negociations_achat.executer(contexte(s2, {}));
+    assert.ok(r2.negociations.length > 0);
+    for (const n of r2.negociations) assert.deepEqual([n.noteSuivi, n.noteSuiviLe, n.noteSuiviPar], [null, null, null]);
+    assert.ok(!sans.tablesLues().includes('v_discussions_suivi'), 'la vue absente n’est jamais lue');
   });
 
   test('NG-M3b sans 052 (v_negociations seule) : l’état est déduit, les champs nouveaux sont null, une phrase dit que « À négocier » n’est pas encore installé ; aucune lecture de v_discussions', async () => {

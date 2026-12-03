@@ -60,6 +60,7 @@ export const FONCTIONS = [
   // 052 (« À négocier ») : mettre une ligne à négocier, noter le contact.
   { nom: 'mettre_a_negocier_ligne', ensemble: false, composite: false, vide: false, noms: ['p_ligne_id', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'numeric', 'text', 'uuid'] },
   { nom: 'noter_contact_decision', ensemble: false, composite: false, vide: false, noms: ['p_decision_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+  { nom: 'noter_suivi_decision', ensemble: false, composite: false, vide: false, noms: ['p_decision_id', 'p_note', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'uuid'] }, // 053 : la note de suivi seule
   // 051 (négociation des hausses, partie 2) : contester le prix d'une ligne, noter le résultat de la contestation, accepter le nouveau prix.
   { nom: 'contester_prix_ligne', ensemble: false, composite: false, vide: false, noms: ['p_ligne_id', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'numeric', 'text', 'uuid'] },
   { nom: 'noter_resultat_contestation', ensemble: false, composite: false, vide: false, noms: ['p_contestation_id', 'p_resultat', 'p_montant_obtenu', 'p_note', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'numeric', 'text', 'text', 'uuid'] },
