@@ -30,7 +30,9 @@ export const TEXTES = Object.freeze({
   misDeCote: 'Mis de côté : tu contacteras le fournisseur depuis la table des négociations.',
   contacte: 'Fournisseur contacté : note le résultat quand il aura répondu.',
   refuseeAide: 'Le fournisseur n’a rien cédé : le prix de référence reste celui d’avant.',
-  enregistrer: '✓\u2002Enregistrer le résultat',
+  enregistrer: '✓\u2002Enregistrer', // TOUJOURS ce mot (décision du propriétaire, 03/12/2026) : la fenêtre enregistre le résultat, ou la note seule quand aucun résultat n'est choisi
+  resultatEnregistre: 'Résultat enregistré',
+  noteEnregistree: 'Note enregistrée',
   titreResultat: 'Résultat',
   etatLabel: 'État de la négociation',
   negociationsFacture: 'Négociations de cette facture',
@@ -62,11 +64,24 @@ export function enDiscussion(x) {
     facture_origine_date: jourSeul(x.facture_origine_date), ligne_origine_id: texte(x.ligne_origine_id), prix_facture_origine: nombre(x.prix_facture_origine),
     quantite_origine: nombre(x.quantite_origine), ecart_demande: nombre(x.ecart_demande), prix_reference_garde: nombre(x.prix_reference_garde), resultat_id: texte(x.resultat_id),
     resultat: x.resultat === 'obtenu' || x.resultat === 'refuse' ? x.resultat : null, prix_obtenu: nombre(x.prix_obtenu), somme_remboursee: nombre(x.somme_remboursee),
+    note_suivi: texte(x.note_suivi), note_suivi_le: texte(x.note_suivi_le), note_suivi_par: texte(x.note_suivi_par),
   };
 }
 /** La négociation EN COURS d'un article (la dernière : non remplacée). Les lignes « terminée » (remplacées) ne comptent pas. */
 export function discussionEnCours(discussions, articleId) {
   return (discussions ?? []).find((d) => d && d.article_fournisseur_id === articleId && !d.decision_archivee_le && d.etat !== 'terminee') ?? null;
+}
+
+/**
+ * La note de suivi À MONTRER d'une négociation (053) : la note écrite sans résultat, tant qu'aucun résultat n'est noté. Dès qu'un résultat existe (accord, refus, y compris une ligne remplacée qui en garde un),
+ * seule la note du résultat se montre (pas de doublon). `x` : une ligne d'enDiscussion, ou une ligne de la table (qui porte `discussion`, `resultat_id`, `resultat`). Rend le texte, ou null.
+ */
+export function noteSuiviVisible(x) {
+  if (!x) return null;
+  const note = texte(x.note_suivi ?? x.discussion?.note_suivi);
+  if (!note) return null;
+  if (x.resultat_id || x.resultat || x.discussion?.resultat_id || x.discussion?.resultat || x.etat === 'accord' || x.etat === 'refusee' || x.etat_discussion === 'accord' || x.etat_discussion === 'refusee') return null;
+  return note;
 }
 
 // ------------------------------------------------------------------ Le bandeau d'un article
@@ -199,6 +214,8 @@ export function contexteResultat(d, a = null, factureId = '', details = null) {
   const origine = d.facture_origine_id ? `Facture ${numeroFacture(d.facture_origine_numero)}${d.facture_origine_date ? ` du ${jjmm(d.facture_origine_date)}` : ''}` : '';
   const rappel = ecart === null ? '' : `${avecFacture ? 'Écart sur la facture' : nomOrigine ? `Écart sur ${nomOrigine}` : 'Écart demandé'} : +${prix(ecart)}`;
   return {
+    // Note seule : possible tant que la ligne est « À négocier » ou « En discussion » (la porte refuse dès qu'un résultat existe). `noteSuivi` pré-remplit la case « Note » d'une ligne sans résultat.
+    noteSeule: d.etat === 'a_negocier' || d.etat === 'en_discussion', noteSuivi: noteSuiviVisible(d) ?? '',
     unite: texte(a?.unite_prix)?.trim() || 'unité', ecart, rappel, dernierPrix, prixPropose: francais(reference ?? dernierPrix), avecFacture,
     entete: [origine, a ? articleAvecReference(a) : '', a?.fournisseur ?? ''].filter(Boolean).join(' · '),
     resultatEnCours: d.etat === 'accord' || d.etat === 'refusee'
@@ -209,13 +226,15 @@ export const libelleSomme = (avecFacture) => (avecFacture ? 'Somme remboursée s
 export const libellePrixConvenu = (unite) => `Prix convenu pour les prochaines factures (€ HT / ${unite})`;
 
 export const MESSAGES_CHAMPS = Object.freeze({
-  choix: 'Choisis le résultat.',
+  choix: 'Choisis le résultat, ou écris une note.',
   prixManquant: 'Indique le prix convenu (un nombre plus grand que 0).',
   prixIllisible: 'Ce prix n’est pas lisible : écris un nombre, par exemple 97,50.',
   prixNul: 'Le prix convenu doit être plus grand que 0.',
   sommeNegative: 'La somme remboursée ne peut pas être négative.',
   sommeIllisible: 'Cette somme n’est pas lisible : écris un nombre, par exemple 50,00, ou laisse la case vide.',
 });
+/** Aucun résultat choisi + une note écrite + une ligne qui n'a pas encore de résultat : la fenêtre enregistre la note seule. */
+export const modeNoteSeule = (etat, contexte) => etat.resultat !== 'obtenu' && etat.resultat !== 'refuse' && String(etat.note ?? '').trim() !== '' && contexte?.noteSeule === true;
 /**
  * Le contrôle de la fenêtre. `etat` : { resultat, prix, somme, dateFin } (textes saisis) ; `contexte` : de contexteResultat ; `aujourdhui` : « AAAA-MM-JJ » (jour de Paris).
  * Rend { erreurs: { choix?, prix?, somme? } (refus : rien n'est envoyé), avertissements: { prix?, somme?, date? } (jamais un refus : « Enregistrer » enregistre sans clic de plus) }.
@@ -224,7 +243,11 @@ export const MESSAGES_CHAMPS = Object.freeze({
 export function controlerResultat(etat, contexte, aujourdhui = jourParis(new Date())) {
   const erreurs = {};
   const avertissements = {};
-  if (etat.resultat !== 'obtenu' && etat.resultat !== 'refuse') { erreurs.choix = MESSAGES_CHAMPS.choix; return { erreurs, avertissements }; }
+  if (etat.resultat !== 'obtenu' && etat.resultat !== 'refuse') {
+    // Aucun résultat choisi : une note écrite sur une ligne « À négocier » ou « En discussion » s'enregistre seule (aucune erreur) ; sans note, ou sur une autre ligne, on le dit.
+    if (modeNoteSeule(etat, contexte)) return { erreurs, avertissements };
+    erreurs.choix = MESSAGES_CHAMPS.choix; return { erreurs, avertissements };
+  }
   if (etat.resultat === 'refuse') return { erreurs, avertissements };
   const p = lireSaisie(etat.prix);
   if (p === null) erreurs.prix = MESSAGES_CHAMPS.prixManquant;
@@ -256,6 +279,9 @@ export function corpsResultat({ decisionId, resultat, prix: prixSaisi, somme, da
   if (n) corps.note = n;
   return corps;
 }
+
+/** Le corps de `noter_suivi_decision` (la note seule ; jamais d'identité). */
+export const corpsSuivi = ({ decisionId, note }) => ({ decision_id: decisionId, note: String(note ?? '').trim() });
 
 // ------------------------------------------------------------------ La fenêtre « Contacter le fournisseur » (PR 3a, 03/12/2026, dessin validé : table des négociations)
 export const TEXTES_CONTACT = Object.freeze({
@@ -396,7 +422,7 @@ export function lignePrixAvant(n, libelleMoyen = 'prix moyen') {
 /** La négociation d'une ligne de la table (négociation + discussion jointes) sous la forme que lit la fenêtre « Résultat » (enDiscussion) : sa ligne de v_discussions, ou, sans elle (base sans 052), reconstruite avec ce que v_negociations porte. */
 export function discussionDeNegociation(l) {
   return l.discussion ?? enDiscussion({ decision_id: l.decision_id, article_fournisseur_id: l.article_fournisseur_id, etat: l.etat_discussion, decide_par: l.decide_par, decide_le: l.decide_le,
-    prix_decision: l.prix_avant, contacte_le: l.contacte_le, contacte_par: l.contacte_par, resultat: l.resultat, prix_obtenu: l.prix_obtenu, somme_remboursee: l.somme_remboursee, prix_reference_garde: l.prix_reference_garde });
+    prix_decision: l.prix_avant, contacte_le: l.contacte_le, contacte_par: l.contacte_par, resultat: l.resultat, prix_obtenu: l.prix_obtenu, somme_remboursee: l.somme_remboursee, prix_reference_garde: l.prix_reference_garde, note_suivi: l.note_suivi });
 }
 export const TEXTE_DATE_FIN_INFORMATION = 'Pour mémoire seulement : après cette date, le prix de référence ne change pas tout seul et les alertes continuent.';
 export const LIBELLE_ACCORD_VALABLE = 'Accord valable jusqu’au';

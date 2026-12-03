@@ -170,6 +170,21 @@ describe('048 + 052 : « À négocier » par l’assistant', () => {
     assert.ok(!sans.tablesLues().includes('v_discussions_suivi'), 'la vue absente n’est jamais lue');
   });
 
+  test('NG-M9 note de suivi (053) : dès qu\'un résultat est noté, noteSuivi, noteSuiviLe et noteSuiviPar valent null (la note du résultat est `note`) ; la description le dit', async () => {
+    const d = donneesDeBase();
+    d.v_negociations = LIGNES(); d.v_negociations_totaux = TOTAUX(); d.v_discussions = DISCUSSIONS();
+    d.v_discussions_suivi = [{ decision_id: D1, note_suivi: 'e-mail envoyé', note_suivi_le: '2026-12-03T09:00:00Z', note_suivi_par: EMAIL },
+      { decision_id: D3, note_suivi: 'ancienne note de suivi, avant l’accord', note_suivi_le: '2026-12-01T09:00:00Z', note_suivi_par: EMAIL }];
+    const base = fausseBase({ donnees: d, colonnesEnPlus: { v_negociations: [...COLONNES_NEGOCIATIONS], v_negociations_totaux: [...COLONNES_NEGOCIATIONS_TOTAUX], v_discussions: [...COLONNES_DISCUSSIONS], v_discussions_suivi: [...COLONNES_DISCUSSIONS_SUIVI] } });
+    const { s } = service({ base });
+    const r = await lister_negociations_achat.executer(contexte(s, { filtre: 'toutes' }));
+    const sans = r.negociations.find((x) => x.decisionId === D3);
+    assert.ok(['accord', 'refusee', 'terminee'].includes(sans.etat) && (sans.prixConvenu !== null || sans.etat !== 'a_negocier'), 'D3 est une ligne avec résultat');
+    assert.deepEqual([sans.noteSuivi, sans.noteSuiviLe, sans.noteSuiviPar], [null, null, null]);
+    assert.equal(r.negociations.find((x) => x.decisionId === D1).noteSuivi, 'e-mail envoyé', 'sans résultat, la note reste');
+    assert.match(lister_negociations_achat.description, /dès qu'un résultat est noté/);
+  });
+
   test('NG-M3b sans 052 (v_negociations seule) : l’état est déduit, les champs nouveaux sont null, une phrase dit que « À négocier » n’est pas encore installé ; aucune lecture de v_discussions', async () => {
     const base = avecNegociations(LIGNES(), TOTAUX());
     const { s } = service({ base });

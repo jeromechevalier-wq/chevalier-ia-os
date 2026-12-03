@@ -8,7 +8,7 @@ import { formater, nombre } from '../achatscommun/formats-prix.js';
 import { arrondiSurcout } from '../achatscommun/ecarts.js';
 import { eurosCalcul, moisLibelle } from '../achatscommun/calcul-surcout.js';
 import { ETATS_DISCUSSION, ETATS_DISCUSSION_EN_COURS, ETATS_DISCUSSION_A_TRAITER, ETATS_NEGOCIATION, LIBELLES_ETAT_DISCUSSION, MOTS, TEXTES_MANQUANTS, etatDepuisNegociation, raisonEnJeu } from '../achatscommun/negociations.js';
-import { enDiscussion, discussionDeNegociation, numeroFacture, factureDe, RAISONS_ETAT } from '../achatscommun/a-negocier.js';
+import { enDiscussion, discussionDeNegociation, numeroFacture, factureDe, noteSuiviVisible, RAISONS_ETAT } from '../achatscommun/a-negocier.js';
 import { jjmm, parQui } from './hausses-logique.js';
 import { prixReferenceActuel } from '../achatscommun/a-negocier.js';
 import { phraseBulle } from '../achatscommun/donnee-manquante.js';
@@ -79,6 +79,7 @@ export function joindreDiscussion(n, d, lecture = 'ok') {
     facture_origine_id: d?.facture_origine_id ?? null, facture_origine_numero: d?.facture_origine_numero ?? null, facture_origine_date: d?.facture_origine_date ?? null,
     prix_facture_origine: d?.prix_facture_origine ?? null, quantite_origine: d?.quantite_origine ?? null, ecart_demande: d?.ecart_demande ?? null,
     prix_reference_garde: d?.prix_reference_garde ?? null, somme_remboursee: d?.somme_remboursee ?? null, contacte_le: d?.contacte_le ?? null, contacte_par: d?.contacte_par ?? null,
+    note_suivi: d?.note_suivi ?? null, note_suivi_le: d?.note_suivi_le ?? null, note_suivi_par: d?.note_suivi_par ?? null,
   };
 }
 /** Les lignes de l'écran : v_negociations jointes à v_discussions (`discussions` : lignes brutes ; `lecture` : 'ok' | 'absente' | 'panne'). Une ligne de v_discussions sans ligne de v_negociations est ignorée. */
@@ -501,13 +502,13 @@ export function fichierNegociations(lignes, lettres = new Map(), jour = '') {
     // Les colonnes nouvelles sont aux places des six colonnes « contestation » d'avant (« Type » est retirée) ; « Quantité », « Contacté le » et « Contacté par » sont à la fin.
     entetes: ['Article', 'Référence', 'Fournisseur (lettre)', 'Fournisseur', 'État', 'Depuis', 'Résultat noté le', 'Noté par', 'Dernier prix facturé', 'Date du dernier prix facturé', 'Prix moyen sur 12 mois', 'Mois couverts',
       'Prix convenu', 'Accord valable jusqu’au', 'Note', 'En jeu sur un an : au dernier prix', 'En jeu sur un an : au prix moyen', 'En jeu : nature', 'Remarque',
-      'Facture d’origine', 'Date de la facture', 'Prix de référence', 'Prix facturé sur la facture d’origine', 'Écart demandé', 'Somme remboursée', 'Quantité', 'Contacté le', 'Contacté par', 'Prix de référence avant la négociation'],
+      'Facture d’origine', 'Date de la facture', 'Prix de référence', 'Prix facturé sur la facture d’origine', 'Écart demandé', 'Somme remboursée', 'Quantité', 'Contacté le', 'Contacté par', 'Prix de référence avant la négociation', 'Note de suivi'],
     lignes: (lignes ?? []).map((l) => [nomArticle(l), l.reference_fournisseur ?? '', lettres.get(l.fournisseur_id)?.lettre ?? '', l.fournisseur, LIBELLES_ETAT_DISCUSSION[l.etat_discussion] ?? l.etat_discussion, date(l.depuis),
       date(jourSeul(l.saisi_le)), personne(l.saisi_par), num(l.prix_avant), date(l.date_avant), num(l.prix_moyen_avant), num(l.mois_couverts_avant ?? l.mois_couverts),
       num(l.prix_obtenu), date(l.date_fin), l.note ?? '', num(l.en_jeu_an), num(l.en_jeu_an_moyen), l.genre_en_jeu === 'economies' ? 'économies' : l.genre_en_jeu === 'surcout' ? 'surcoût' : '',
       remarque(l),
       l.facture_origine_id ? numeroFacture(l.facture_origine_numero) : '', date(l.facture_origine_date), num(prixReferenceActuel(l).montant), num(l.prix_facture_origine), num(l.ecart_demande), num(l.somme_remboursee),
-      num(l.quantite_origine), date(jourSeul(l.contacte_le)), personne(l.contacte_par), num(l.prix_reference_garde)]),
+      num(l.quantite_origine), date(jourSeul(l.contacte_le)), personne(l.contacte_par), num(l.prix_reference_garde), noteSuiviVisible(l) ?? '']),
     jour,
   };
 }

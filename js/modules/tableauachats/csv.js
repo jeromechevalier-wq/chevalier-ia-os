@@ -49,12 +49,13 @@ const prenomOuVide = (email) => (String(email ?? '').trim() ? prenomDe(email) : 
 export const fichierDecisionsHausses = (decisions) => ({
   nom: 'decisions-hausses',
   entetes: ['Décidé le', 'Fournisseur', 'Référence', 'Désignation', 'Décision', 'Prix décidé', 'Date du prix', 'Article interne', 'Unité', 'Coefficient', 'Par', 'Par où', 'Remplacée le', 'Remplacée par',
-    'Facture d’origine', 'Date de la facture', 'Prix de référence gardé', 'Prix facturé sur la facture d’origine', 'Quantité', 'Écart demandé', 'Contacté le', 'Contacté par'],
+    'Facture d’origine', 'Date de la facture', 'Prix de référence gardé', 'Prix facturé sur la facture d’origine', 'Quantité', 'Écart demandé', 'Contacté le', 'Contacté par', 'Note de suivi', 'Note de suivi écrite le', 'Note de suivi écrite par'],
   lignes: decisions.map((d) => [quand(d.decide_le), d.fournisseur ?? '', d.reference_fournisseur ?? '', d.designation ?? '', LIBELLES_DECISION_CSV[d.decision] ?? d.decision ?? '',
     num(d.prix_decision), date(d.date_prix_decision), d.libelle_reference ?? '', d.unite_reference ?? '', num(d.coefficient_decision), prenomOuVide(d.decide_par), d.par_ou ?? '',
     quand(d.archive_le), prenomOuVide(d.archive_par),
     d.discussion?.facture_origine_id ? numeroFacture(d.discussion?.facture_origine_numero) : '', date(d.discussion?.facture_origine_date), num(d.discussion?.prix_reference_garde), num(d.discussion?.prix_facture_origine), num(d.discussion?.quantite_origine),
-    num(d.discussion?.ecart_demande), quand(d.discussion?.contacte_le), prenomOuVide(d.discussion?.contacte_par)]),
+    num(d.discussion?.ecart_demande), quand(d.discussion?.contacte_le), prenomOuVide(d.discussion?.contacte_par),
+    d.discussion?.note_suivi ?? '', quand(d.discussion?.note_suivi_le), prenomOuVide(d.discussion?.note_suivi_par)]), // la sauvegarde garde TOUT : la note de suivi aussi quand un résultat existe
 });
 
 /** Négociation des hausses (048) : TOUT l'historique des résultats notés (un résultat remplacé reste, avec sa date d'archivage). Aucune adresse e-mail (prénoms comme les décisions). */
