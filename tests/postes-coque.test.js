@@ -100,7 +100,9 @@ describe('P5.17 posteDeRoute : clé, type et titre', () => {
     assert.deepEqual(posteDeRoute('crm/accueil', CTX()), { cle: 'liste:accueil', type: 'accueil', titre: 'Accueil', adresse: '#/crm/accueil' });
     const client = CTX({ accueil: 'devis/liste' });
     assert.equal(posteDeRoute('devis/liste', client).cle, 'liste:accueil');
-    assert.equal(posteDeRoute('devis/liste', client).titre, 'Accueil');
+    assert.equal(posteDeRoute('devis/liste', client).titre, 'Devis'); // le libellé de l'entrée qui porte exactement la route (décision prise seul)
+    assert.equal(posteDeRoute('crm/accueil', CTX()).titre, 'Accueil');
+    assert.equal(posteDeRoute('devis/liste', CTX({ accueil: 'devis/liste', entrees: [] })).titre, 'Accueil');
     assert.equal(posteDeRoute('crm/accueil', client).cle, 'liste:crm/accueil'); // plus l'accueil : une entrée comme une autre
     // accueil vide ou null : pas de poste Accueil, rien ne plante
     for (const accueil of [null, '', undefined]) assert.equal(posteDeRoute('crm/accueil', CTX({ accueil })).cle, 'liste:crm/accueil');

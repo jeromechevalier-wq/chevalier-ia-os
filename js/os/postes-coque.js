@@ -40,9 +40,12 @@ export function entreesAllumees(route, entrees, sousEntree = []) {
 
 const majuscule = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
-/** Le poste Accueil : la route de l'option `accueil` de la coque, avant toute autre règle (clé `liste:accueil`, titre « Accueil »). */
-function posteAccueil(accueil, lienDe) {
-  return { cle: cleDeListe('accueil'), type: 'accueil', titre: 'Accueil', adresse: lienDe(accueil) };
+/** Le poste Accueil : la route de l'option `accueil` de la coque, avant toute autre règle (clé `liste:accueil`). */
+// Titre : le libellé de l'entrée du menu qui porte exactement la route de l'accueil (chez un client : « Devis »…), sinon « Accueil ».
+function posteAccueil(accueil, lienDe, entrees = []) {
+  const entree = entrees.find((e) => e.chemin === accueil);
+  const titre = String(entree?.libelle ?? '').trim() || 'Accueil';
+  return { cle: cleDeListe('accueil'), type: 'accueil', titre, adresse: lienDe(accueil) };
 }
 
 /**
@@ -53,7 +56,7 @@ function posteAccueil(accueil, lienDe) {
  */
 export function posteDeRoute(route, { entrees = [], sousEntree = [], accueil = null, lienDe, nomDeModule = null } = {}) {
   if (typeof route !== 'string' || route === '') return null;
-  if (accueil && route === accueil) return posteAccueil(accueil, lienDe);
+  if (accueil && route === accueil) return posteAccueil(accueil, lienDe, entrees);
   const allumees = entreesAllumees(route, entrees, sousEntree);
   const i = allumees.indexOf(true);
   if (i >= 0) {
@@ -83,7 +86,7 @@ export function posteDeRoute(route, { entrees = [], sousEntree = [], accueil = n
 export function appliquerRoute(magasin, route, ctx) {
   const { accueil = null, lienDe, depuisMenu = false } = ctx;
   if (typeof route !== 'string' || route === '') {
-    if (accueil && magasin.liste().length === 0) return { action: 'ouvert', poste: magasin.ouvrir(posteAccueil(accueil, lienDe)) };
+    if (accueil && magasin.liste().length === 0) return { action: 'ouvert', poste: magasin.ouvrir(posteAccueil(accueil, lienDe, ctx.entrees)) };
     return { action: 'rien', poste: magasin.actif() };
   }
   const existant = magasin.trouverParAdresse(lienDe(route));

@@ -1,0 +1,64 @@
+// L'objet d'état d'une liste de Factures (spec vues, listes et onglets, O1) : { typeListe, vue, filtresAjoutes, recherche, tri, page, ligneOuverte }.
+// Un objet SIMPLE (textes, nombres, tableaux, null, rien d'autre : jamais une fonction) : le magasin des postes de travail le copie en profondeur et refuse tout état avec une fonction.
+// L'écran sait se dessiner à partir de cet état et le rend quand on le quitte. Logique PURE : aucune des fonctions ne modifie l'état reçu.
+import { CRITERES_VIDES, CRITERES_TRI, TRI_DEFAUT } from './logique.js';
+import { TYPE_LISTE_FACTURES, VUE_PAR_DEFAUT, vueParId } from './vues.js';
+
+const CLES_ETAT = ['typeListe', 'vue', 'filtresAjoutes', 'recherche', 'tri', 'page', 'ligneOuverte'];
+
+/** Les filtres ajoutés vides : la forme de CRITERES_VIDES sans la recherche (rangée à part), en copie. */
+export function filtresAjoutesVides() {
+  const { recherche, ...reste } = CRITERES_VIDES;
+  return Object.fromEntries(Object.entries(reste).map(([k, v]) => [k, Array.isArray(v) ? [...v] : v]));
+}
+
+/** État d'une liste qui s'ouvre sur la vue `vueId` (une vue inconnue ouvre la vue par défaut). */
+export function etatInitial(vueId = VUE_PAR_DEFAUT) {
+  return {
+    typeListe: TYPE_LISTE_FACTURES, vue: vueParId(vueId) ? vueId : VUE_PAR_DEFAUT, filtresAjoutes: filtresAjoutesVides(), recherche: '',
+    tri: { ...TRI_DEFAUT }, page: null, ligneOuverte: null,
+  };
+}
+
+/** Q5 : une autre vue retire les filtres ajoutés ET la recherche, garde le tri ; la page repart de zéro. Nouvel état. */
+export function etatApresChangementDeVue(etat, vueId) {
+  return {
+    typeListe: TYPE_LISTE_FACTURES, vue: vueParId(vueId) ? vueId : VUE_PAR_DEFAUT, filtresAjoutes: filtresAjoutesVides(), recherche: '',
+    tri: { critere: etat?.tri?.critere ?? TRI_DEFAUT.critere, sens: etat?.tri?.sens ?? TRI_DEFAUT.sens }, page: null, ligneOuverte: null,
+  };
+}
+
+const estTexte = (v) => typeof v === 'string';
+const estListeDeTextes = (v) => Array.isArray(v) && v.every(estTexte);
+
+/** Vrai quand l'état est complet, de la bonne forme et ne cite que des choses connues. Ne lève jamais. */
+export function etatValide(etat) {
+  try {
+    if (!etat || typeof etat !== 'object' || Array.isArray(etat)) return false;
+    const cles = Object.keys(etat);
+    if (cles.length !== CLES_ETAT.length || !CLES_ETAT.every((k) => cles.includes(k))) return false;
+    if (etat.typeListe !== TYPE_LISTE_FACTURES || !vueParId(etat.vue) || !estTexte(etat.recherche)) return false;
+    const f = etat.filtresAjoutes;
+    if (!f || typeof f !== 'object' || Array.isArray(f)) return false;
+    const attendues = filtresAjoutesVides();
+    const clesF = Object.keys(f);
+    if (clesF.length !== Object.keys(attendues).length) return false;
+    for (const [k, v] of Object.entries(attendues)) {
+      if (!(k in f)) return false;
+      if (Array.isArray(v) ? !estListeDeTextes(f[k]) : !estTexte(f[k])) return false;
+    }
+    const t = etat.tri;
+    if (!t || typeof t !== 'object' || !CRITERES_TRI.some((c) => c.id === t.critere) || (t.sens !== 'asc' && t.sens !== 'desc') || Object.keys(t).length !== 2) return false;
+    if (etat.page !== null && !(Number.isInteger(etat.page) && etat.page >= 1)) return false;
+    return etat.ligneOuverte === null || estTexte(etat.ligneOuverte);
+  } catch { return false; }
+}
+
+/** L'état de départ d'une adresse « achatsfactures/dev[/<vue>] » (segments après « achatsfactures ») : une vue absente ou inconnue ouvre la vue par défaut. */
+export function etatDepuisAdresse(segments) {
+  const id = Array.isArray(segments) && segments[0] === 'dev' ? segments[1] : null;
+  return etatInitial(id ?? VUE_PAR_DEFAUT);
+}
+
+/** Vrai quand l'adresse nomme une vue qui n'existe pas (l'écran le dit et remplace l'adresse). */
+export const vueDeAdresseInconnue = (segments) => Array.isArray(segments) && segments[0] === 'dev' && !!segments[1] && !vueParId(segments[1]);

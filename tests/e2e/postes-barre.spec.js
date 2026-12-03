@@ -35,6 +35,7 @@ test('P5.1 premier affichage : un seul onglet Accueil sans croix, actif, au-dess
   const haut = await page.locator('.barre-postes-cadre').boundingBox();
   const contenu = await page.locator('#contenu').boundingBox();
   expect(haut.y + haut.height).toBeLessThanOrEqual(contenu.y + 1);
+  await capture(page, 'P5.1-barre'); // un seul onglet Accueil, sans croix
   // l'actif d'un côté, un onglet inactif de l'autre : trait, fond et graisse différents (la couleur n'est jamais seule)
   await clicMenu(page, 'crm/personnes');
   await expect(onglets(page)).toHaveCount(2);
@@ -43,7 +44,14 @@ test('P5.1 premier affichage : un seul onglet Accueil sans croix, actif, au-dess
   expect(a.trait).not.toBe(i.trait);
   expect(a.fond).not.toBe(i.fond);
   expect(a.poids).not.toBe(i.poids);
-  await capture(page, 'P5.1-barre');
+  // dessin 6 : l'onglet actif est plus CLAIR que la barre, dans les deux thèmes
+  const plusClair = () => page.evaluate(() => {
+    const lum = (c) => { const [r, g, b] = c.match(/[\d.]+/g).map(Number); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    return lum(getComputedStyle(document.querySelector('.poste-cadre.actif')).backgroundColor) > lum(getComputedStyle(document.querySelector('.barre-postes-cadre')).backgroundColor);
+  });
+  expect(await plusClair(), 'thème de départ').toBe(true);
+  await basculerThemeParMenu(page);
+  expect(await plusClair(), 'autre thème').toBe(true);
 });
 
 test('P5.2 un clic sur « Négociations » ouvre et active un onglet ; un second clic ne le double pas ; un retour sur un onglet ouvert le retrouve sans remplacer l’actif @smoke', async ({ page }) => {
@@ -215,6 +223,13 @@ test('P5.12 lien dans un écran : l’adresse s’ouvre dans l’onglet ACTIF, s
   // collision : l'adresse d'un autre onglet (Personnes) s'active, l'onglet actif d'avant reste tel quel
   await page.evaluate(() => { location.hash = '#/crm/personnes'; });
   await expect(actif(page)).toHaveText('Personnes');
+  expect(await noms(page)).toEqual(['Accueil', 'Personnes', 'Affaires']);
+  // sous-adresse sans onglet (fiche inventée) depuis l'onglet Affaires : Personnes (même entrée du menu) s'active et prend cette adresse, Affaires reste
+  await page.locator(`${BARRE} [role="tab"]`).filter({ hasText: 'Affaires' }).click();
+  await expect(actif(page)).toHaveText('Affaires');
+  await page.evaluate(() => { location.hash = '#/crm/personnes/fiche-inventee'; });
+  await expect(actif(page)).toHaveText('Personnes');
+  await expect(actif(page)).toHaveAttribute('href', '#/crm/personnes/fiche-inventee');
   expect(await noms(page)).toEqual(['Accueil', 'Personnes', 'Affaires']);
   await capture(page, 'P5.12-lien-dans-ecran');
 });

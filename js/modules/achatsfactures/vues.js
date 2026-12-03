@@ -1,0 +1,108 @@
+// Vues de la liste des Factures (spec vues, listes et onglets, PR P2) : LA définition des 4 vues fournies, à un seul endroit. Logique PURE (testée par node, tests/achatsfactures-vues.test.js) :
+// aucun écran, aucun réseau. La page « facture-dev » les lit ; le menu et le chiffre du menu les liront à l'étape suivante (P3).
+// Les critères d'une vue sont un petit objet DÉDIÉ { statuts, archivees, malgreAlerte } ; les filtres que la personne AJOUTE gardent la forme de CRITERES_VIDES (logique.js).
+import { CRITERES_VIDES, LIBELLE_STATUT, STATUTS, CRITERES_TRI, BULLES_FACTURE, estArchivee, estTest, pastillesFiltres, dateFr } from './logique.js';
+import {
+  construirePhrase, BULLE_LISTE_INCOMPLETE, BULLE_VUE_ILLISIBLE, MOTS_EFFACER,
+} from '../achatscommun/vues-communes.js';
+
+export { BULLE_LISTE_INCOMPLETE, BULLE_VUE_ILLISIBLE, MOTS_EFFACER };
+
+export const TYPE_LISTE_FACTURES = 'facture';
+export const NOM_TYPE_FACTURE = Object.freeze({ un: 'facture', plusieurs: 'factures' });
+
+const vue = (v) => Object.freeze({ ...v, criteres: Object.freeze({ ...v.criteres, statuts: Object.freeze([...v.criteres.statuts]) }), compteur: v.compteur ? Object.freeze({ ...v.compteur }) : null });
+
+/** Textes d'une vue sans aucune ligne quand la base a des factures (la base entière vide a son propre texte : TEXTE_BASE_VIDE). */
+export const TEXTES_VIDE_VUE = Object.freeze({
+  'a-controler': 'Rien à contrôler : toutes les factures reçues ont été décidées.',
+  toutes: 'Toutes les factures sont archivées.',
+  'acceptees-malgre-alerte': 'Aucune facture acceptée malgré une alerte.',
+  archivees: 'Aucune facture archivée.',
+});
+export const TEXTE_BASE_VIDE = 'Aucune facture pour l’instant. Elles arrivent par e-mail.';
+
+/** Les 4 vues fournies, dans l'ordre du bouton « Vue ▾ ». `tri: null` = le tri de la personne ; `compteur` : seulement une vue « à traiter » (D9). */
+export const VUES_FACTURES = Object.freeze([
+  vue({ id: 'a-controler', nom: 'À contrôler', libelleMenu: 'Factures à contrôler', typeListe: TYPE_LISTE_FACTURES, origine: 'fournie',
+    criteres: { statuts: ['a_valider'], archivees: false, malgreAlerte: null }, tri: null, compteur: { cle: 'achats.factures-a-examiner' }, texteVide: TEXTES_VIDE_VUE['a-controler'] }),
+  vue({ id: 'toutes', nom: 'Toutes les factures', libelleMenu: 'Toutes les factures', typeListe: TYPE_LISTE_FACTURES, origine: 'fournie',
+    criteres: { statuts: [], archivees: false, malgreAlerte: null }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE.toutes }),
+  vue({ id: 'acceptees-malgre-alerte', nom: 'Acceptées malgré alerte', libelleMenu: null, typeListe: TYPE_LISTE_FACTURES, origine: 'fournie',
+    criteres: { statuts: ['acceptee'], archivees: false, malgreAlerte: true }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE['acceptees-malgre-alerte'] }),
+  vue({ id: 'archivees', nom: 'Archivées', libelleMenu: null, typeListe: TYPE_LISTE_FACTURES, origine: 'fournie',
+    criteres: { statuts: [], archivees: true, malgreAlerte: null }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE.archivees }),
+]);
+export const VUE_PAR_DEFAUT = 'a-controler';
+
+/** La vue d'un identifiant, ou null. */
+export const vueParId = (id) => VUES_FACTURES.find((v) => v.id === id) ?? null;
+/** L'adresse (sans « # ») d'une vue de la page facture-dev. */
+export const adresseDeVue = (id) => `achatsfactures/dev/${id}`;
+
+/** Les factures d'une vue (nouvelle liste ; la liste reçue n'est pas modifiée). Une facture de test compte comme les autres. */
+export function appliquerVue(factures, v) {
+  const c = v.criteres;
+  return factures.filter((f) => {
+    if (c.statuts.length && !c.statuts.includes(f.statut)) return false;
+    if (estArchivee(f) !== c.archivees) return false;
+    if (c.malgreAlerte === true && f.acceptee_malgre_alerte !== true) return false;
+    return true;
+  });
+}
+
+const CLES_CRITERES = ['statuts', 'archivees', 'malgreAlerte'];
+/** M9 : la vue peut-elle s'afficher ? Faux (jamais d'exception) pour un identifiant vide, une clé inconnue ou un statut inconnu. */
+export function vueLisible(v) {
+  try {
+    if (!v || typeof v !== 'object' || typeof v.id !== 'string' || v.id.trim() === '') return false;
+    const c = v.criteres;
+    if (!c || typeof c !== 'object' || Object.keys(c).some((k) => !CLES_CRITERES.includes(k))) return false;
+    if (!Array.isArray(c.statuts) || c.statuts.some((s) => !STATUTS.some((x) => x.id === s))) return false;
+    if (typeof c.archivees !== 'boolean') return false;
+    return c.malgreAlerte === null || c.malgreAlerte === true || c.malgreAlerte === undefined;
+  } catch { return false; }
+}
+
+/** Les critères d'une vue en toutes lettres : « Statut = À valider, non archivées ». */
+export function texteCriteres(c) {
+  const morceaux = [];
+  if (c.statuts?.length) morceaux.push(`Statut = ${c.statuts.map((s) => LIBELLE_STATUT[s] ?? s).join(' ou ')}`);
+  if (c.malgreAlerte === true) morceaux.push('« malgré alerte » = oui');
+  morceaux.push(c.archivees ? 'archivées' : 'non archivées');
+  return morceaux.join(', ');
+}
+
+/** M1 à M5 (cases sans information du tableau de la page facture-dev). M2 et M4 seulement pour une facture « à valider » ; sinon BULLE_SANS_CHANTIER_DECIDEE / BULLES_FACTURE.nonLu. */
+export const BULLES_CASES = Object.freeze({
+  fournisseur: 'Fournisseur non reconnu sur cette facture : ouvre-la pour le choisir.',
+  chantier: 'Pas encore de chantier : il se choisit au moment d’accepter la facture.',
+  numero: 'Numéro non lu sur le document : ouvre la facture pour le vérifier.',
+  decision: 'Pas encore décidée : la facture est à valider.',
+  controles: 'Les contrôles automatiques n’ont pas pu être lus : ouvre la facture pour les voir.',
+});
+export const BULLE_SANS_CHANTIER_DECIDEE = 'Aucun chantier sur cette facture.';
+export const MOT_CONTROLES_INCONNUS = 'inconnu';
+
+/** Bulle de la case Chantier sans valeur : le choix se fait à l'acceptation (M2) seulement tant que la facture est à valider. */
+export const bulleChantier = (f) => (f.statut === 'a_valider' ? BULLES_CASES.chantier : BULLE_SANS_CHANTIER_DECIDEE);
+/** Bulle de la case « Décidée le/par » sans date : M4 pour une facture à valider ; une facture décidée sans date de décision est un cas anormal : « Non lu sur la facture. ». */
+export const bulleDecision = (f) => (f.statut === 'a_valider' ? BULLES_CASES.decision : BULLES_FACTURE.nonLu);
+
+/** Un filtre ajouté en toutes lettres : le libellé des pastilles où « : » devient « = » (Fournisseur, Chantier, Statut, Contrôles, Tests) ; les autres gardent leurs mots. */
+export const texteFiltreAjoute = (p) => (/^(Fournisseur|Chantier|Statut|Contrôles|Tests) : /.test(p.libelle) ? p.libelle.replace(' : ', ' = ') : p.libelle);
+/** Les filtres ajoutés (forme de CRITERES_VIDES) en liste [{ texte, cle, valeur }] : chacun se retire avec `retirerCritere`. */
+export const filtresAjoutesEnListe = (filtresAjoutes) => pastillesFiltres({ ...CRITERES_VIDES, ...filtresAjoutes, recherche: '' }, dateFr).map((p) => ({ texte: texteFiltreAjoute(p), cle: p.cle, valeur: p.valeur }));
+
+/**
+ * La phrase sous le titre. `affichees` : factures après vue, filtres ajoutés et recherche ; `lignesVue` : factures de la vue avant filtres ajoutés et recherche ;
+ * `tri` : { critere, sens } ; `filtresAjoutes` : forme de CRITERES_VIDES ; `baseVide` : aucune facture en base (lecture entière). Voir `construirePhrase` (achatscommun/vues-communes.js).
+ */
+export function phraseFactures({ vue: v, affichees, lignesVue, tri, filtresAjoutes, recherche, complete, baseVide }) {
+  return construirePhrase({
+    nom: NOM_TYPE_FACTURE, nombre: affichees.length, nombreTest: affichees.filter(estTest).length,
+    tri: { libelle: CRITERES_TRI.find((c) => c.id === tri.critere)?.libelle ?? tri.critere, sens: tri.sens },
+    texteVue: texteCriteres(v.criteres), filtres: filtresAjoutesEnListe(filtresAjoutes), recherche, complete, lignesVue, baseVide,
+    texteVideVue: v.texteVide, texteBaseVide: TEXTE_BASE_VIDE,
+  });
+}

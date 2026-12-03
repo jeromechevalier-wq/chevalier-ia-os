@@ -2,7 +2,7 @@
 // pastilles de contrôle, archivage et désarchivage (par les actions métier), favoris, export, « + Facture », et la page « Examiner » d'une facture (PDF, contrôles, décision).
 // Routes : achatsfactures/liste, achatsfactures/examiner/<id>, et « l'application Factures » (appli.js, 27/11/2026) : achatsfactures/pile (son accueil : une facture à valider après l'autre),
 // achatsfactures/tableau (tableau de bord des factures) et achatsfactures/reglages (réglages des factures). Les données vivent dans la base de l'espace (pas dans Firebase) : `demarrer` n'écoute rien.
-import { naviguer } from '../../os/router.js';
+import { naviguer, remplacerAdresse } from '../../os/router.js';
 import { VUES_APPLI_FACTURES_BRANCHEES } from '../../os/registre.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran } from './ecran.js';
@@ -16,6 +16,8 @@ import { clientBase, actionsBase, connexionPrete } from '../../os/acces-base.js'
 import { creerDonnees } from './donnees.js';
 import { CLE_COMPTEUR_FACTURES, lireAExaminerPartage } from './compteur-menu.js';
 import { lireNavigationFactures } from './navigateur.js';
+import { etatDepuisAdresse, vueDeAdresseInconnue } from './etat-vues.js';
+import { adresseDeVue, vueParId } from './vues.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -63,9 +65,19 @@ export function afficher(conteneur, segs) {
   // « Valider à la suite » débranchée le 30/11/2026 (logique-appli.js, PILE_FACTURES_ACTIVE) : l'adresse de la pile (signet, village, lien de l'appli) ouvre la liste des factures.
   if (segs[0] === 'pile' && !pileOuverte()) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   if ((segs[0] === 'tableau' || segs[0] === 'reglages') && !vuesAppliOuvertes()) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
-  if (segs[0] !== 'liste' && !examiner && !appli) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
+  // Page « facture-dev » (PR P2) : achatsfactures/dev et achatsfactures/dev/<vue> ; aucun lien du menu n'y mène encore. Une vue inconnue : la vue par défaut, l'adresse remplacée, une ligne d'avis.
+  const dev = segs[0] === 'dev';
+  if (segs[0] !== 'liste' && !examiner && !appli && !dev) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   quitter();
   ajouterFeuille();
+  if (dev) {
+    const etat = etatDepuisAdresse(segs);
+    const inconnue = vueDeAdresseInconnue(segs);
+    if (inconnue) remplacerAdresse(adresseDeVue(etat.vue));
+    montee = rendreEcran(conteneur, { vues: { vueId: etat.vue, avis: inconnue ? `Cette vue n’existe pas : la vue « ${vueParId(etat.vue).nom} » est affichée.` : null } });
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
   montee = examiner ? rendreExaminer(conteneur, decodeURIComponent(segs[1]), { navigateur: () => lireNavigationFactures(decodeURIComponent(segs[1]), { donnees: () => creerDonnees({ client: clientBase, actions: actionsBase }) }) }) : appli ? rendreAppli(conteneur, segs[0]) : rendreEcran(conteneur, { filtre: segs[1] ?? null }); // A21 : liste/a-examiner = filtre allumé
   conteneur.scrollTop = 0;
   return quitter;

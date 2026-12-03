@@ -493,6 +493,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   const surClicLogo = (e) => { if (clicSimple(e)) marquerMenu(e.currentTarget.getAttribute('href')); };
   marqueNom.addEventListener('click', surClicLogo, true);
   marqueHaut.addEventListener('click', surClicLogo, true);
+  const arretCaptures = () => { nav.removeEventListener('click', surClicMenu, true); marqueNom.removeEventListener('click', surClicLogo, true); marqueHaut.removeEventListener('click', surClicLogo, true); };
   const arretAnnulation = surNavigationAnnulee(() => { fermetureEnAttente = null; depuisMenu = false; }); // « Rester » dans la garde de sortie : rien n'a bougé
 
   const ignorerTouche = (e) => {
@@ -567,5 +568,5 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   }
   // Un écran qui éteint le filtre de son adresse (remplacerAdresse, A21) ne recharge rien : le menu rallume quand même l'entrée de la nouvelle adresse.
   const arretRemplacement = surAdresseRemplacee((route) => activer(route));
-  return { contenu, activer, majClient, arreter: () => { arretRemplacement(); arretAnnulation(); barrePostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
+  return { contenu, activer, majClient, arreter: () => { arretRemplacement(); arretAnnulation(); arretCaptures(); barrePostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
 }
