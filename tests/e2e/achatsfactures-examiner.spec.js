@@ -925,3 +925,49 @@ test('A80-9 cas d’erreur N3 : liste des IBAN faux illisible et refus de la bas
   await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
   expect(await decisionsAccepter(page)).toHaveLength(1);
 });
+
+// Courrier V1, PR 8 (critère 8.17, décision de Jérôme du 03/12/2026) : l'Examiner reçoit le navigateur « ‹ N sur M › » (factures à valider, dans l'ordre de la liste) ; rien d'autre ne change.
+test('8.17 Examiner : navigateur « N sur M » sur une facture à valider (flèches et touches ← →), absent sur une facture déjà décidée', async ({ page }, info) => {
+  const aValider = lignesTable().filter((f) => f.statut === 'a_valider' && !f.archivee_le);
+  expect(aValider.length).toBeGreaterThan(1);
+  await ouvrirExaminer(page, 'a1');
+  const nav = page.locator('[data-role="de-navigation"]');
+  await expect(nav).toBeVisible();
+  const texte = (await nav.locator('[data-role="de-nav-texte"]').innerText()).trim();
+  expect(texte).toMatch(new RegExp(`^\\d+ sur ${aValider.length}$`));
+  await capturer(page, info, '8.17-examiner-navigateur');
+  // Les flèches : « suivant » (ou « précédent » sur la dernière) ouvre une autre facture à valider, et le texte change.
+  const position = Number(texte.split(' ')[0]);
+  const sens = position < aValider.length ? 'nav-suivant' : 'nav-precedent';
+  await nav.locator(`[data-action="${sens}"]`).click();
+  await expect(page).not.toHaveURL(/achatsfactures\/examiner\/a1$/);
+  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="de-navigation"] [data-role="de-nav-texte"]')).not.toHaveText(texte);
+  // Une facture déjà décidée n'a pas de navigateur.
+  await page.goto(page.url().replace(/examiner\/[^/]+$/, 'examiner/h9'));
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="de-navigation"]')).toHaveCount(0);
+});
+
+test('8.17 la poignée de largeur garde les flèches : ← → sur le séparateur ne changent pas de facture', async ({ page }) => {
+  await ouvrirExaminer(page, 'a1');
+  const url = page.url();
+  await page.locator('[data-role="separateur"]').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForTimeout(300);
+  expect(page.url()).toBe(url);
+});
+
+test('8.17 après une décision le navigateur se relit : la facture décidée n’en a plus, une autre facture à valider voit son total baisser', async ({ page }) => {
+  const autre = lignesTable().find((f) => f.statut === 'a_valider' && !f.archivee_le && f.id !== 'a1').id;
+  await ouvrirExaminer(page, 'a1');
+  const nav = page.locator('[data-role="de-navigation"] [data-role="de-nav-texte"]');
+  const total = Number((await nav.innerText()).trim().split(' ')[2]);
+  await versVerifications(page);
+  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="de-navigation"]')).toHaveCount(0); // décidée : plus de navigateur
+  await page.evaluate((id) => { location.hash = `#/achatsfactures/examiner/${id}`; }, autre);
+  await expect(page.locator('[data-role="de-navigation"] [data-role="de-nav-texte"]')).toHaveText(new RegExp(`^\\d+ sur ${total - 1}$`));
+});

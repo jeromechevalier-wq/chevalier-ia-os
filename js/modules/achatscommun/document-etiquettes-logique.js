@@ -31,6 +31,9 @@ export const TEXTES = Object.freeze({
 export const OPTIONS_GABARIT = Object.freeze([
   'titre', 'etat', 'retour', 'nomDocument', 'lecteur', 'texteVide', 'texteErreur',
   'proposition', 'etiquettes', 'rangement', 'valider', 'navigation', 'journaliser',
+  // Ajoutées par la PR 8 du Courrier (comblent les écarts du « contrat réel du gabarit », spec §5.2) : rangement en échec avec « Réessayer », « Corriger » bloqué avec sa bulle,
+  // zone « Détail » sous le cadre, message affiché d'entrée sous les boutons (pièce rechargée après un refus du serveur).
+  'echecRangement', 'reessayer', 'corrigerBloque', 'detail', 'messageInitial',
 ]);
 
 /** Ne garde que les options connues (une option inconnue, comme une note chiffrée, n'atteint jamais le rendu). */
@@ -66,14 +69,15 @@ export function libelleEtiquette(etiquettes, id, secours = null) {
 }
 
 /** L'état de départ : rien de choisi ; `rangement` (pièce déjà validée) = { etiquette, texte, lien }. */
-export function etatInitial(rangement = null) {
+export function etatInitial(rangement = null, messageInitial = null) {
   const rangee = rangement && rangement.etiquette !== null && rangement.etiquette !== undefined ? String(rangement.etiquette) : null;
+  // `rangement.echec` : le tri est écrit mais son rangement a échoué (Courrier PR 8) : l'étiquette est connue (« Choisi : … »), aucun résultat, « Valider » grisé jusqu'à un nouveau choix.
   return Object.freeze({
     choix: null,
     rangee,
-    resultat: rangee ? resultatValide(rangement) : null,
+    resultat: rangee && !rangement.echec ? resultatValide(rangement) : null,
     enCours: false,
-    erreur: null,
+    erreur: texteOuNull(messageInitial),
   });
 }
 
@@ -131,7 +135,9 @@ export function resultatValide(r) {
   const texte = texteOuNull(r?.texte) || TEXTES.valide;
   const href = lienSur(r?.lien?.href);
   const libelle = texteOuNull(r?.lien?.libelle);
-  return Object.freeze({ texte, lien: href && libelle ? Object.freeze({ libelle, href }) : null });
+  // `bloquerCorriger` (texte) : une fois rangée ailleurs (Achats), la pièce ne se corrige plus ici : « Corriger » est grisé avec ce texte en bulle.
+  const bloquer = texteOuNull(r?.bloquerCorriger);
+  return Object.freeze({ texte, lien: href && libelle ? Object.freeze({ libelle, href }) : null, ...(bloquer ? { bloquerCorriger: bloquer } : {}) });
 }
 
 /**
@@ -158,8 +164,9 @@ export function etatNavigation(nav, { enCours = false } = {}) {
   if (!Number.isInteger(position) || !Number.isInteger(total) || position < 1 || total < position) return null;
   return Object.freeze({
     texte: `${position} sur ${total}`,
-    precedent: !enCours && position > 1 && typeof nav.precedent === 'function',
-    suivant: !enCours && position < total && typeof nav.suivant === 'function',
+    // `precedentPossible` / `suivantPossible` (facultatifs, Courrier PR 8) : après un « Valider », la pièce ouverte sort du compte ; les flèches suivent ce qui reste réellement avant et après.
+    precedent: !enCours && (typeof nav.precedentPossible === 'boolean' ? nav.precedentPossible : position > 1) && typeof nav.precedent === 'function',
+    suivant: !enCours && (typeof nav.suivantPossible === 'boolean' ? nav.suivantPossible : position < total) && typeof nav.suivant === 'function',
   });
 }
 

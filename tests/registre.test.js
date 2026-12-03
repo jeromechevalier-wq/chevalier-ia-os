@@ -23,7 +23,7 @@ describe('registre : déclarations', () => {
     for (const m of MODULES_DECLARES) {
       assert.match(m.id, /^[a-z]+$/);
       assert.ok(m.nom && m.libelleMenu && m.iconeMenu && m.prefixe, m.id);
-      assert.ok((m.ecrans.length > 0 || m.id === 'courrier') && (m.collections.length > 0 || ['mcp', 'devisbase', 'courrier', ...ACHATS].includes(m.id)) && (m.outilsMcp.length > 0 || ['automatisations', 'veille', 'reseauxsociaux', 'rdv', 'pilotage', 'tableaudebord', 'mcp', 'console', 'devisbase', 'courrier', ...ACHATS].includes(m.id)), m.id); // « devisbase » (Devis 0.2.0, 28/11/2026) : catalogue dans la base de l'espace, aucun outil d'assistant avant la PR 4 ; « mcp » n'a ni données ni outil à lui : il allume le lien du client ; les cinq modules Achats (24/11/2026) n'ont aucune donnée dans Firebase (elles vivent dans la base de l'espace) ni outil d'assistant
+      assert.ok(m.ecrans.length > 0 && (m.collections.length > 0 || ['mcp', 'devisbase', 'courrier', ...ACHATS].includes(m.id)) && (m.outilsMcp.length > 0 || ['automatisations', 'veille', 'reseauxsociaux', 'rdv', 'pilotage', 'tableaudebord', 'mcp', 'console', 'devisbase', 'courrier', ...ACHATS].includes(m.id)), m.id); // « devisbase » (Devis 0.2.0, 28/11/2026) : catalogue dans la base de l'espace, aucun outil d'assistant avant la PR 4 ; « mcp » n'a ni données ni outil à lui : il allume le lien du client ; les cinq modules Achats (24/11/2026) n'ont aucune donnée dans Firebase (elles vivent dans la base de l'espace) ni outil d'assistant
       for (const e of m.ecrans) {
         assert.ok(e.route.startsWith(`${m.prefixe}/`) && e.libelle && e.icone, `${m.id} ${e.route}`);
       }
@@ -215,8 +215,11 @@ describe('registre : le menu de Jérôme (modules, routes, écrans ; Archives et
     ] },
     // Ajout voulu (28/11/2026) : Devis 0.2.0 (catalogue dans la base d'une maison), juste après Devis ; jamais monté sans le champ `modules` d'une maison (`surReglage`).
     { id: 'devisbase', libelle: 'Devis 0.2.0', icone: 'file-text', prefixe: 'devisbase', surReglage: true, seulJerome: true, entrees: [{ chemin: 'devisbase/catalogue', libelle: 'Catalogue', icone: 'list' }] },
-    // Ajout voulu (Courrier V1, PR 2, 03/12/2026) : module sans écran avant la PR 8 (entrees vide, jamais au menu), monté seulement dans une maison qui le liste.
-    { id: 'courrier', libelle: 'Courrier', icone: 'mail', prefixe: 'courrier', surReglage: true, seulJerome: true, entrees: [] },
+    // Ajout voulu (Courrier V1, PR 2, 03/12/2026) : module sans écran avant la PR 8 (écrans livrés le 03/12/2026), monté seulement dans une maison qui le liste.
+    { id: 'courrier', libelle: 'Courrier', icone: 'mail', prefixe: 'courrier', surReglage: true, seulJerome: true, entrees: [
+      { chemin: 'courrier/liste', libelle: 'Courrier', icone: 'mail' },
+      { chemin: 'courrier/tri', libelle: 'Trier une pièce', icone: 'mail' }, // courrier/tri/<identifiant> : hors menu (PR 8, 03/12/2026) ; l'entrée visible est courrier/liste avec son nombre jaune
+    ] },
     // Ajout voulu (veille vendable en module, étape 1, 2026-10-14) : le menu du CRM gagne « Veille » après Projets.
     { id: 'veille', libelle: 'Veille', icone: 'globe', prefixe: 'veille', entrees: [
       { chemin: 'veille/contenus', libelle: 'Contenus', icone: 'file-text' },
