@@ -177,15 +177,16 @@ test('G.11 textes donnés posés en texte : aucun innerHTML ni insertAdjacentHTM
   assert.equal(lienSur('https://exemple.test/f'), 'https://exemple.test/f');
 });
 
-test('G.12 branché sur aucun module : aucun fichier n’importe le gabarit, aucune route ni entrée de menu, index.html inchangé', () => {
-  const miens = new Set(FICHIERS_GABARIT);
+test('G.12 branché seulement sur Courrier (PR 8) : aucun autre fichier n’importe le gabarit, index.html inchangé', () => {
+  // PR 8 (03/12/2026) : l'écran de tri du Courrier monte le gabarit ; le navigateur « N sur M » de l'Examiner partage ses classes et ses textes (navigateur-documents.js). Rien d'autre.
+  const miens = new Set([...FICHIERS_GABARIT, 'js/modules/courrier/ecran-tri.js', 'js/modules/achatscommun/navigateur-documents.js']);
   for (const f of [...fichiersJs('js'), ...fichiersJs('functions/src')]) {
     if (miens.has(f)) continue;
     assert.doesNotMatch(lire(f), /document-etiquettes/, `${f} mentionne le gabarit`);
   }
   assert.doesNotMatch(lire('index.html'), /document-etiquettes/);
-  // Courrier V1, PR 2 (03/12/2026) : le module `courrier` est déclaré (sans écran ni entrée de menu avant la PR 8) ; ce qui reste interdit : le gabarit cité, ou une ROUTE « courrier/… ».
-  assert.doesNotMatch(lire('js/os/registre.js'), /document-etiquettes|['"`]courrier\//i);
+  // Le registre ne cite jamais le gabarit (il déclare les écrans du module Courrier, pas le composant).
+  assert.doesNotMatch(lire('js/os/registre.js'), /document-etiquettes/);
 });
 
 test('G.13 aucun prénom, aucun vouvoiement dans les textes fixes ; aucune règle pour petit écran (pas de version téléphone)', () => {

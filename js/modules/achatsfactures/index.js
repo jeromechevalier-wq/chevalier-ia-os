@@ -15,6 +15,7 @@ import { retenirCompteEssai } from '../achatscommun/essai.js';
 import { clientBase, actionsBase, connexionPrete } from '../../os/acces-base.js';
 import { creerDonnees } from './donnees.js';
 import { CLE_COMPTEUR_FACTURES, lireAExaminerPartage } from './compteur-menu.js';
+import { lireNavigationFactures } from './navigateur.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -65,7 +66,7 @@ export function afficher(conteneur, segs) {
   if (segs[0] !== 'liste' && !examiner && !appli) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   quitter();
   ajouterFeuille();
-  montee = examiner ? rendreExaminer(conteneur, decodeURIComponent(segs[1])) : appli ? rendreAppli(conteneur, segs[0]) : rendreEcran(conteneur, { filtre: segs[1] ?? null }); // A21 : liste/a-examiner = filtre allumé
+  montee = examiner ? rendreExaminer(conteneur, decodeURIComponent(segs[1]), { navigateur: () => lireNavigationFactures(decodeURIComponent(segs[1]), { donnees: () => creerDonnees({ client: clientBase, actions: actionsBase }) }) }) : appli ? rendreAppli(conteneur, segs[0]) : rendreEcran(conteneur, { filtre: segs[1] ?? null }); // A21 : liste/a-examiner = filtre allumé
   conteneur.scrollTop = 0;
   return quitter;
 }

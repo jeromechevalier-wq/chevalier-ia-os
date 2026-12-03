@@ -31,6 +31,7 @@ import { AVERTISSEMENT_COURT, INFO_COMPTE, BIENTOT } from './explications.js';
 import { fenetreControles, fenetreMotif, fenetreAgence, fenetreLiaison, fenetreChangementChantier, fenetreIbanFauxAilleurs, MESSAGE_PAR_DEFAUT } from './fenetres.js';
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
+import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
 import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, DUREE_MESSAGE, BULLES_FACTURE } from './logique.js';
 
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
@@ -92,7 +93,7 @@ const nombre = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toLocaleS
  * La fonction d'arrêt renvoyée porte aussi `relire()` : une relecture silencieuse de la facture (voir en bas du fichier).
  */
 export function rendreExaminer(conteneur, factureId, options = {}) {
-  const { actionsTete = [], surDecision = null, surOccupation = null, surPerimee = null, sansRetour = false, titreTete = null, surRendu = null } = options;
+  const { actionsTete = [], navigateur = null, surDecision = null, surOccupation = null, surPerimee = null, sansRetour = false, titreTete = null, surRendu = null } = options;
   let focusAPoser = !!options.focusTitre;
   let vivant = true;
   let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
@@ -134,6 +135,20 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     surPerimee();
   }
   const donnees = () => creerDonneesExaminer({ client: clientBase(), actions: actionsBase() });
+  // Courrier V1, PR 8 (critère 8.9) : le navigateur « ‹ N sur M › » est le SEUL ajout de cet écran (option `navigateur` : lecture de la liste des factures à valider, navigateur.js).
+  // Il est lu une fois, après l'affichage de la facture (jamais avant), et une lecture en échec n'ajoute rien.
+  let navFactures = null;
+  let navLue = false;
+  async function chargerNavigateur() {
+    if (!navigateur || navLue) return;
+    navLue = true;
+    const n = await navigateur();
+    if (!vivant || !n) return;
+    // Les flèches sont éteintes pendant une écriture ET tant qu'un choix n'est pas validé (chantier, agence choisie à la main, motif) : on ne perd jamais ce qui est saisi.
+    const choixNonValides = () => Boolean(d?.f?.statut === 'a_valider' && (choixChantier || motifAccept.trim() || (choixAgence && !agenceDevinee)));
+    navFactures = navigateurDocuments(n, { enCours: () => occupe || choixNonValides() });
+    rendre();
+  }
 
   const racine = h('div', { class: 'page page-examiner page-achats-factures', dataset: { module: 'achats', role: 'examiner' } });
   conteneur.replaceChildren(racine);
@@ -211,6 +226,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (a) { choixAgence = { id: a.id, libelle: libelleAgence(a) }; agenceDevinee = true; }
     }
     rendre();
+    void chargerNavigateur();
   }
 
   /** lirePrix qui ne lève jamais : une erreur imprévue vaut une panne (la phrase « Le contrôle du prix de référence n'a pas pu être fait », jamais « rien à signaler »). */
@@ -479,6 +495,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Écriture réussie. `ecrit` (A30) = { attendu, corriger } : la page montre TOUT DE SUITE ce que le serveur a confirmé, puis relit la facture (voir `charger`). */
   async function apresEcriture(message, ecrit = null) {
     majCompteurMenu();
+    navFactures?.arreter(); navFactures = null; navLue = false; // le navigateur est relu avec la facture (la liste des factures à valider a changé)
     poserOccupe(false); erreurDecision = '';
     if (ecrit && d && vivant) { d = { ...d, f: ecrit.corriger(d.f) }; rendre(); }
     await charger(true, ecrit);
@@ -716,7 +733,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   function dessiner() {
     const titre = d ? nomFournisseur(d.f) : 'Facture';
-    const tete = enteteListe({ titre: h('h1', options.focusTitre ? { tabIndex: -1, dataset: { role: 'titre-facture' } } : {}, d && titreTete ? titreTete(d.f) : titre), retour, actions: actionsTete,
+    const tete = enteteListe({ titre: h('h1', options.focusTitre ? { tabIndex: -1, dataset: { role: 'titre-facture' } } : {}, d && titreTete ? titreTete(d.f) : titre), retour, actions: [...actionsTete, ...(navFactures ? [navFactures.element] : [])],
       compteur: d ? h('span', { class: 'compteur-liste' }, h('span', { class: `badge ${CLASSE_STATUT[d.f.statut] ?? ''}`, dataset: { role: 'statut' } }, LIBELLE_STATUT[d.f.statut] ?? d.f.statut), d.f.numero ? ` N° ${d.f.numero}` : '') : null });
     if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(racine, tete, chargementListe()); return; }
     if (etatAcces !== 'connecte') { const z = h('div', {}); dessinerEtatAcces(z, etatAcces, (forcer) => verifier(forcer)); remplir(racine, tete, z); return; }
@@ -734,7 +751,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   rendre();
   void verifier(false);
-  const arreter = () => { vivant = false; zonePdf?.arreter(); };
+  const arreter = () => { vivant = false; zonePdf?.arreter(); navFactures?.arreter(); };
   /** Relecture SILENCIEUSE (un fournisseur, un chantier ou un IBAN vient de changer ailleurs) : les contrôles se recalculent, le chantier, l'agence et le motif déjà choisis sont gardés
    *  s'ils existent encore, et le focus clavier n'est pas déplacé. Rien pendant qu'une décision s'écrit. Renvoie false si rien n'a été relu. */
   arreter.relire = () => { if (!vivant || occupe || etatAcces !== 'connecte') return false; void charger(true); return true; };
