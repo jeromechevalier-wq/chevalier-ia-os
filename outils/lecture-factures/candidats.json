@@ -1,0 +1,11 @@
+{
+  "_note": "Les 6 candidats de l'essai (spec Courrier §7). « a_confirmer: true » = identifiant exact pas encore connu : le banc le saute en le disant, il n'invente rien. moteur_pdf : null (le modèle lit le PDF) ou « mistral-ocr » (OCR avant le modèle).",
+  "candidats": [
+    { "id": "deepseek", "libelle": "DeepSeek V4.1 Flash", "modele": "deepseek/deepseek-v4.1-flash", "moteur_pdf": null },
+    { "id": "haiku", "libelle": "Claude Haiku 5.5", "modele": "anthropic/claude-haiku-5.5", "moteur_pdf": null },
+    { "id": "qwen-30b", "libelle": "Qwen3 VL 30B", "modele": "qwen/qwen3-vl-30b-a3b-instruct", "moteur_pdf": null },
+    { "id": "qwen-235b", "libelle": "Qwen3 VL 235B", "modele": "qwen/qwen3-vl-235b-a22b-instruct", "moteur_pdf": null },
+    { "id": "gemini-flash-lite", "libelle": "Gemini 3.1 Flash-Lite", "modele": "à confirmer", "a_confirmer": true, "moteur_pdf": null },
+    { "id": "mistral-ocr-deepseek", "libelle": "Mistral OCR + DeepSeek", "modele": "deepseek/deepseek-v4.1-flash", "moteur_pdf": "mistral-ocr" }
+  ]
+}
