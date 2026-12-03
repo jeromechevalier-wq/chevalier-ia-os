@@ -8,6 +8,9 @@ import { actionsBase, connexionPrete, obtenirBadge } from '../../os/acces-base.j
 import { BOUTONS_DECISION, TEXTE_CHANGER, TEXTE_EN_COURS, TEXTE_NOTER, TEXTE_RETIRE_FILTRES, apresDecision, corpsDecision, etatZone, pastilleResultat, peutNoter, textePastille } from './hausses-logique.js';
 import { MESSAGE_PAS_INSTALLE } from '../achatscommun/a-negocier-donnees.js';
 import { ouvrirResultatLigne } from './resultat-ligne.js';
+import { lien } from '../../os/router.js';
+import { nomArticle, lienNegociationArticle } from './negociations-logique.js';
+import { TEXTES as TEXTES_NEGOCIER } from '../achatscommun/a-negocier.js';
 
 let moi = '';
 /** Adresse de la personne connectée (pour « par toi ») : lue une fois dans le badge de la session ; sans badge, « par <prénom> » partout. */
@@ -56,6 +59,10 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     const res = pastilleResultat(neg, moi);
     racine.dataset.etat = e.genre;
     if (res) racine.dataset.resultat = res.resultat; else delete racine.dataset.resultat;
+    // « Voir dans les négociations » (retouche R1, 03/12/2026) : à côté de « changer », quand l'article a une négociation encore lisible (pas « Terminée ») ; il ouvre la table avec la recherche
+    // pré-remplie par le nom de l'article (pas encore de focus sur une ligne : l'écran le dit en tête de table), les cinq états cochés pour que la ligne s'y trouve.
+    const voirNeg = neg && neg.etat_discussion !== 'terminee' && !neg.terminee_sans_resultat
+      ? h('a', { class: 'ta-lien ta-hausse-voir-negociations', href: lien(lienNegociationArticle(nomArticle(neg))), dataset: { action: 'voir-dans-negociations', decision: neg.decision_id ?? '' } }, TEXTES_NEGOCIER.voirNegociations) : null;
     const noter = () => h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit ta-hausse-noter', dataset: { action: 'noter-resultat' }, onclick: async () => {
       const r = await ouvrirResultatLigne(neg, { ecrire: ecrireResultat, libelleMoyen: libelleMoyen() });
       if (!r?.ok) return;
@@ -71,7 +78,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
       if (!res) { remplir(racine); racine.hidden = true; return; }
       racine.hidden = false;
       const pr = h('p', { class: 'ta-hausse-ligne' }, h('span', { class: `ta-hausse-pastille ${res.classe}`, dataset: { role: 'hausse-pastille', decision: 'resultat' } }, res.libelle),
-        ouvert ? null : h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER));
+        ouvert ? null : h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER), ouvert ? null : voirNeg);
       remplir(racine, pr, ouvert ? h('div', { class: 'ta-hausse-boutons' }, noter(), h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'hausse-garder' }, onclick: () => { ouvert = false; dessiner(); } }, 'Garder le résultat')) : null);
       return;
     }
@@ -79,9 +86,9 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     const phrase = e.phrase ? h('p', { class: 'ta-hausse-phrase', dataset: { role: 'hausse-phrase' } }, e.phrase) : null;
     const pastille = (p, avecLien) => h('p', { class: 'ta-hausse-ligne' },
       h('span', { class: `ta-hausse-pastille ${p.classe}`, dataset: { role: 'hausse-pastille', decision: p.decision } }, textePastille(p)),
-      avecLien ? h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER) : null);
+      avecLien ? h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER) : null, avecLien ? voirNeg : null);
     const pastilleRes = (avecLien = false) => h('p', { class: 'ta-hausse-ligne' }, h('span', { class: `ta-hausse-pastille ${res.classe}`, dataset: { role: 'hausse-pastille', decision: 'resultat' } }, res.libelle),
-      avecLien ? h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER) : null);
+      avecLien ? h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER) : null, avecLien ? voirNeg : null);
     if (e.genre === 'pastille') {
       // « En discussion » : la pastille bleue de l'état, puis « Noter le résultat » (le fournisseur a été contacté). Accord obtenu, Refusée, Terminée : la pastille seule, avec « changer ».
       // « À négocier » sans résultat : la pastille de la décision, puis « Noter le résultat » (l'état vient de la base : v_negociations jointe à v_discussions).

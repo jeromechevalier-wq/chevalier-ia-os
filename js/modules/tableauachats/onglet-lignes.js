@@ -71,7 +71,7 @@ export function rendreLignes(ctx, donnees, filtres) {
   const zoneLignes = h('div', {});
   const zoneGroupes = h('div', { class: 'ta-grille ta-lignes-groupes' });
   const toutEffacer = () => { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; dessiner(); };
-  const boutonTout = h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'tout-afficher' }, onclick: toutEffacer }, 'Tout afficher');
+  const boutonTout = h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'tout-afficher' }, title: 'Retire les filtres et montre toutes les lignes', onclick: toutEffacer }, 'Voir toutes les lignes');
   function dessiner(refaireOutils = true) {
     const { vue } = etat;
     const selection = filtrerAchats(base, { recherche: etat.recherche, fournisseurs: choix(etat.locaux, 'fournisseur'), agences: choix(etat.locaux, 'agence'), rapprochements: choix(etat.locaux, 'rapprochement') });
@@ -96,7 +96,7 @@ export function rendreLignes(ctx, donnees, filtres) {
     ctx.libererGraphiques();
     remplir(zoneLignes, );
     remplir(zoneGroupes, );
-    if (selection.length === 0) { zoneLignes.append(h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, 'Aucune ligne avec ces filtres. Change la recherche ou clique sur « Tout afficher ».')); return; }
+    if (selection.length === 0) { zoneLignes.append(h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, 'Aucune ligne avec ces filtres. Change la recherche ou clique sur « Voir toutes les lignes ».')); return; }
     if (vue === 'lignes') {
       const pages = Math.max(1, Math.ceil(lignes.length / PAR_PAGE));
       etat.page = Math.min(etat.page, pages - 1);

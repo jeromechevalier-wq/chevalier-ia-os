@@ -234,7 +234,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const associations = parAssociation ? lignesAssociations(toute, criteres, tri) : [];
     const nb = parAssociation ? associations.length : lignes.length;
     zoneVide.hidden = nb > 0;
-    if (nb === 0) remplir(zoneVide, h('p', {}, texteAucunResultat(criteres)), h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-afficher' }, onclick: () => { utilisateurAChange = true; criteres = CRITERES_ARTICLES_VIDES; maj(); } }, 'Tout afficher'));
+    if (nb === 0) remplir(zoneVide, h('p', {}, texteAucunResultat(criteres)), h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-afficher' }, title: 'Retire les filtres et montre toutes les lignes', onclick: () => { utilisateurAChange = true; criteres = CRITERES_ARTICLES_VIDES; maj(); } }, 'Voir toutes les lignes'));
     if (nb === 0) vider(zoneTableau);
     else if (parAssociation) remplir(zoneTableau, tableauAssociations(associations, toute));
     else remplir(zoneTableau, tableauArticles(lignes, toute));

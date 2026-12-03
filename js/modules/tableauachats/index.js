@@ -10,6 +10,7 @@ import { CLE_COMPTEUR_HAUSSES, FILTRE_HAUSSES } from './compteur-hausses.js';
 import { CLE_COMPTEUR_NEGOCIATIONS } from '../achatscommun/periode-base.js';
 import { compterNegociations } from '../achatscommun/negociations-donnees.js';
 import { rendreNegociations } from './negociations.js';
+import { rechercheDuLien } from './negociations-logique.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -61,7 +62,7 @@ export function afficher(conteneur, segs) {
     quitter();
     vider(conteneur);
     ajouterFeuille();
-    montee = rendreNegociations(conteneur);
+    montee = rendreNegociations(conteneur, { recherche: rechercheDuLien(segs) });
     conteneur.scrollTop = 0;
     return quitter;
   }

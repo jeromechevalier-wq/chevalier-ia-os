@@ -158,6 +158,7 @@ export const COLONNES_DISCUSSIONS = Object.freeze(['decision_id', 'article_fourn
   'facture_origine_id', 'facture_origine_numero', 'facture_origine_date', 'prix_facture_origine', 'quantite_origine', 'ecart_demande', 'prix_reference_garde', 'resultat', 'prix_obtenu', 'somme_remboursee']);
 export const FILTRES_NEGOCIATIONS = Object.freeze(['en_cours', ...ETATS_DISCUSSION, 'toutes']);
 export const MESSAGE_NEGOCIATIONS_ABSENTES = 'Les négociations ne sont pas encore installées dans la base de cette maison.';
+export const MESSAGE_TERMINEES_SANS_052 = 'Sans la mise à jour « À négocier », certaines lignes terminées n\'apparaissent que sous le filtre « toutes ».';
 export const MESSAGE_FOURNISSEUR_TROP_LARGE = 'Plus de 1000 lignes pour ce fournisseur : précise le fournisseur.';
 export const MESSAGE_A_NEGOCIER_ABSENT = 'La mise à jour « À négocier » n\'est pas encore installée dans la base de cette maison.';
 /**
@@ -1034,7 +1035,7 @@ export function creerAssistantAchats({
           negociations = r.lignes.map((x) => sortie(x, null));
           total = r.total ?? negociations.length;
         }
-        message = `${MESSAGE_A_NEGOCIER_ABSENT} ${total} négociation(s) pour ce filtre (état déduit : « En discussion » n'existe pas encore).`;
+        message = `${MESSAGE_A_NEGOCIER_ABSENT} ${total} négociation(s) pour ce filtre (état déduit : « En discussion » n'existe pas encore).${filtre === 'terminee' ? ` ${MESSAGE_TERMINEES_SANS_052}` : ''}`;
       }
       return { negociations, total, incomplet: tropLarge || total > negociations.length, totaux, message, avertissement: AVERTISSEMENT };
     });
