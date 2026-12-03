@@ -120,6 +120,9 @@ begin
     end if;
     raise exception 'factures_scans : le rôle de lecture n''ajoute qu''un scan lecture:courrier rattaché à la fiche du scan qu''il lit' using errcode = 'P0001', detail = 'reflet_robot_seulement';
   end if;
+  if tg_op = 'INSERT' and new.source_nom = 'lecture:courrier' then
+    raise exception 'factures_scans : un scan lecture:courrier ne s''écrit que par le rôle de lecture' using errcode = 'P0001', detail = 'reflet_robot_seulement';
+  end if;
   if pg_has_role(current_user, 'robot_reflets', 'member') then
     return new;
   end if;
@@ -284,7 +287,8 @@ grant select on public.factures_scans to robot_lecture;
 grant insert (source_nom, source_ref, facture_id, fichier_path, piece_jointe, fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction, extraction_erreur)
   on public.factures_scans to robot_lecture;
 -- Les lectures commencées : ajout et lecture (verrou de reprise).
-grant select, insert on public.factures_lectures_courrier to robot_lecture;
+grant select on public.factures_lectures_courrier to robot_lecture;
+grant insert (scan_id, essai, geste) on public.factures_lectures_courrier to robot_lecture;
 -- Le coût de chaque appel à l'IA : ajout seul (jamais la lecture : le total se lit par l'écran des coûts).
 grant insert on public.couts_ia to robot_lecture;
 
@@ -313,7 +317,7 @@ update public.mode_emploi_objets set creer = false,
        phrase_sans_creer = 'Le moteur de lecture des factures se règle depuis les réglages des Achats, par l''administrateur.'
  where objet = 'reglages_lecture_factures';
 update public.mode_emploi_objets set creer = false,
-       phrase_sans_creer = 'Les lectures commencées s''écrivent toutes seules, quand une facture venue du Courrier se lit (modèle de lecture posé à l''installation : DeepSeek Flash d''OpenRouter, sans conservation des données par le fournisseur).'
+       phrase_sans_creer = 'Les lectures commencées s''écrivent toutes seules, quand une facture venue du Courrier se lit (modèle de lecture : à poser par une petite PR après l''essai des 20 factures).'
  where objet = 'factures_lectures_courrier';
 insert into public.mode_emploi_champs (objet, champ, categorie, modifiable, phrase_cadenas, ecrit_a_la_main)
 values ('reglages_lecture_factures', 'lecture_factures_moteur', 'saisi', 'non', 'Se règle dans les réglages des Achats, par l''administrateur.', true)

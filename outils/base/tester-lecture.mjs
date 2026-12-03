@@ -81,6 +81,7 @@ try {
     ia.appels += 1;
     if (ia.porte) await ia.porte;
     if (ia.mode === 'panne') throw new Error('OpenRouter a répondu 503.');
+    if (ia.mode === 'refus401') { const e = new Error('OpenRouter a répondu 401.'); e.statut = 401; throw e; }
     return { texte: ia.mode === 'illisible' ? 'ceci n\'est pas du JSON' : reponseIA(), jetons_entree: 1000, jetons_sortie: 200, cout_dollars: 0.01, duree_ms: 5, id: `gen-essai-${ia.appels}-${randomUUID().slice(0, 8)}`, modele };
   } }; };
   const journal = [];
@@ -283,6 +284,17 @@ try {
     ia.mode = 'ok';
     await service.routine();
     assert.equal(lecturesDe(a.id), 0, 'moins de 5 minutes : en cours');
+  });
+
+  await verifier('7b.15 bis : un 401 arrête le passage, un seul essai consommé', async () => {
+    remettre(); ia.mode = 'refus401';
+    const a = nouveauScan(); const b = nouveauScan();
+    const bilan = await service.routine();
+    ia.mode = 'ok';
+    assert.equal(ia.appels, 1, 'un seul appel : le passage s\'arrête au refus');
+    assert.equal(bilan.a_reessayer, 1, JSON.stringify(bilan));
+    assert.equal(bilan.restants, 1, JSON.stringify(bilan));
+    assert.equal(commencees(a.id) + commencees(b.id), 1, 'un seul essai consommé');
   });
 
   // ————— 7b.16 : routine inerte, une transaction par scan

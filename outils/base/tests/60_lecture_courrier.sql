@@ -144,6 +144,16 @@ begin
 end $$;
 reset role;
 
+-- M4 : un scan « lecture:courrier » ne s'écrit QUE par le rôle de lecture (ni l'administrateur de la migration, ni la porte, ni le robot de reflets n8n).
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+select pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, facture_id) select ''lecture:courrier'', id || ''/3'', facture_id from public.factures_scans where id = %L', (select id from repere_60 where cle = 'scan_a')), 'MESSAGE:ne s''écrit que par le rôle de lecture');
+set role porte;
+select pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, facture_id) values (''lecture:courrier'', %L || ''/3'', %L)', (select id from repere_60 where cle = 'scan_a'), (select fiche from repere_60 where cle = 'scan_a')), null);
+reset role;
+set role robot_reflets;
+select pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, facture_id) values (''lecture:courrier'', %L || ''/3'', %L)', (select id from repere_60 where cle = 'scan_a'), (select fiche from repere_60 where cle = 'scan_a')), null);
+reset role;
+
 -- ------------------------------------------------------------------ 7b.11 : ce que robot_lecture NE PEUT PAS écrire (scans d'autres sources, scan d'un autre scan, modification, suppression)
 select pg_temp.entrer('espace-a', 'robot:lecture');
 select set_config('app.par_ou', 'robot:lecture', false);
@@ -193,12 +203,13 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
     -- tables entières
     select 'table:' || t || ':' || d as x from (values
       ('journal_modifications', 'INSERT'),
-      ('factures_scans', 'SELECT'), ('factures_lectures_courrier', 'SELECT'), ('factures_lectures_courrier', 'INSERT'), ('couts_ia', 'INSERT'),
+      ('factures_scans', 'SELECT'), ('factures_lectures_courrier', 'SELECT'), ('couts_ia', 'INSERT'),
       ('factures_identite', 'SELECT'), ('factures_decisions', 'SELECT'), ('factures_corrections', 'SELECT'),
       ('lignes_facture', 'SELECT'), ('lignes_facture_lues', 'SELECT'), ('lignes_facture_articles', 'SELECT')) v(t, d)
     -- colonnes (le droit sur une colonne rend aussi « vrai » à has_table_privilege seulement s'il couvre toute la table : ils n'y sont donc pas)
     union all select 'colonne:factures_scans.' || c || ':INSERT' from unnest(array['source_nom', 'source_ref', 'facture_id', 'fichier_path', 'piece_jointe', 'fournisseur', 'numero',
       'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'extraction', 'extraction_erreur']) c
+    union all select 'colonne:factures_lectures_courrier.' || c || ':INSERT' from unnest(array['scan_id', 'essai', 'geste']) c
     union all select 'colonne:factures_identite.' || c || ':UPDATE' from unnest(array['fournisseur_siren', 'numero_normalise']) c
     union all select 'colonne:' || t || '.archive_le:UPDATE' from unnest(array['lignes_facture_lues', 'lignes_facture_articles']) t
     union all select 'colonne:lignes_facture_lues.' || c || ':INSERT' from unnest(array['facture_id', 'scan_id', 'position', 'reference_fournisseur', 'designation', 'quantite', 'unite',

@@ -37,7 +37,7 @@ export function creerClientIA({ cle, fetchImpl = globalThis.fetch, url = URL_OPE
         signal: AbortSignal.timeout(delaiMs),
       });
       const duree_ms = Date.now() - debut;
-      if (!rep.ok) throw new Error(`OpenRouter a répondu ${rep.status}.`);
+      if (!rep.ok) { const e = new Error(`OpenRouter a répondu ${rep.status}.`); e.statut = rep.status; throw e; }
       const j = await rep.json();
       if (j.error) throw new Error(`OpenRouter : ${String(j.error.message ?? 'erreur').slice(0, 200)}`);
       const u = j.usage ?? {};

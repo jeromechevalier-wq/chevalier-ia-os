@@ -44,7 +44,7 @@ export const ESSAIS_MAX = 3;
 /** Une « lecture commencée » de moins de 5 minutes est en cours : on ne fait pas l'essai suivant (la mesure du temps d'une vraie lecture n'est PAS vérifiée : à confirmer avec le vrai service). */
 export const DELAI_ESSAI_MINUTES = 5;
 /** Temps de la routine (fonction de 540 s) : plus aucun scan n'est démarré après ce budget ; les restants sont lus au passage suivant. */
-export const BUDGET_ROUTINE_MS = 420_000;
+export const BUDGET_ROUTINE_MS = 360_000;
 /** Délais de l'appel à l'IA : la routine peut attendre longtemps ; l'écran répond à une requête de 120 s. */
 export const DELAI_IA_ROUTINE_MS = 150_000;
 export const DELAI_IA_ECRAN_MS = 90_000;
@@ -152,7 +152,7 @@ export function creerServiceLecture({
       if (!f || !f.contenu || f.contenu.length === 0) throw new ErreurIaTransitoire('fichier introuvable', []);
       lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, moteurPdfScanne, client });
     } catch (e) {
-      if (e instanceof ErreurIaTransitoire) return { resultat: 'a_reessayer' };   // rien d'écrit : la ligne « commencée » reste, la routine fera l'essai suivant
+      if (e instanceof ErreurIaTransitoire) return { resultat: 'a_reessayer', statut: e.statut ?? null };   // rien d'écrit : la ligne « commencée » reste, la routine fera l'essai suivant
       throw e;
     }
     return { resultat: await ecrire(config, scan, r.essai, lu, declencheur) === 'lue' ? (lu.ok ? 'lue' : 'lue_en_erreur') : 'deja_lue' };
@@ -160,7 +160,8 @@ export function creerServiceLecture({
 
   /** Le client IA d'un espace : la clé est lue au moment de s'en servir (jamais gardée). */
   async function clientPour(config, delaiMs) {
-    const cle = await lireSecret(nomSecretLecture(config.espace));
+    const cle = String((await lireSecret(nomSecretLecture(config.espace))) ?? '').trim();
+    if (!cle) throw new Error('clé vide');
     return creerClient({ cle, delaiMs });
   }
 
@@ -192,8 +193,15 @@ export function creerServiceLecture({
     for (const [i, scan] of scans.entries()) {
       if (maintenant() - debut > budgetMs) { bilan.restants = scans.length - i; break; }
       try {
-        const { resultat } = await traiter(config, scan, client, 'planifie');
-        if (resultat === 'lue') bilan.lus += 1; else if (resultat === 'lue_en_erreur') bilan.lus_en_erreur += 1; else if (resultat === 'a_reessayer') bilan.a_reessayer += 1;
+        const { resultat, statut } = await traiter(config, scan, client, 'planifie');
+        if (resultat === 'lue') bilan.lus += 1; else if (resultat === 'lue_en_erreur') bilan.lus_en_erreur += 1; else if (resultat === 'a_reessayer') {
+          bilan.a_reessayer += 1;
+          if ([400, 401, 402, 403, 404].includes(statut)) {   // refus du service d'IA (clé, solde, modèle) : inutile d'insister avec les autres scans
+            journal({ action: 'lecture_planifiee', statut: 'erreur', code: `ia_refuse_${statut}` });
+            bilan.restants = scans.length - i - 1;
+            break;
+          }
+        }
         else if (resultat === 'plafond') bilan.plafonds += 1; else bilan.passes += 1;
       } catch (e) {
         bilan.erreurs += 1;

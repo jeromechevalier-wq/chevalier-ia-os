@@ -230,7 +230,7 @@ export const basePorte = onRequest(
   {
     region: 'europe-west9',
     maxInstances: 3,
-    memory: '256MiB',
+    memory: '512MiB',
     timeoutSeconds: 120,
     invoker: 'public',
     cors: false, // CORS géré par la porte elle-même : seulement les origines du secret, jamais « * »
