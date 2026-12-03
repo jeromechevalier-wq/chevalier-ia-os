@@ -556,7 +556,7 @@ export const GROUPES_MENU = geler([
     //             lui-même par son API (`motsCompteurMenu(cle)`, ex. « IA 94 » des Articles : le mot « IA » reste hors du registre, verrou R3 de mcp-module.test.js).
     rubriques: [
       { titre: 'Contrôler ce qu’on paie', entrees: [
-        { module: 'achatsfactures', chemin: 'achatsfactures/liste/a-examiner', libelle: 'Factures à contrôler', icone: 'file-text', compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'à examiner' } },
+        { module: 'achatsfactures', chemin: 'achatsfactures/liste/a-examiner', vue: 'a-controler', libelle: 'Factures à contrôler', icone: 'file-text', compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'à examiner' } },
         { module: 'achatsfactures', libelle: 'BL et factures à rapprocher', icone: 'arrow-right-left', bientot: true },
       ] },
       { titre: 'Surveiller les prix', entrees: [
@@ -570,7 +570,7 @@ export const GROUPES_MENU = geler([
         { module: 'achatsfournisseurs', chemin: 'achatsfournisseurs/liste', libelle: 'Fournisseurs', icone: 'building-2', prefixe: 'achatsfournisseurs' },
         { module: 'achatschantiers', chemin: 'achatschantiers/liste', libelle: 'Chantiers', icone: 'folder-kanban', prefixe: 'achatschantiers' },
         { module: 'achatsarticles', chemin: 'achatsarticles/liste', libelle: 'Tous les articles', icone: 'tag', prefixe: 'achatsarticles' },
-        { module: 'achatsfactures', chemin: 'achatsfactures/liste', libelle: 'Toutes les factures', icone: 'file-text', prefixe: 'achatsfactures' },
+        { module: 'achatsfactures', chemin: 'achatsfactures/liste', vue: 'toutes', libelle: 'Toutes les factures', icone: 'file-text', prefixe: 'achatsfactures' },
         // Q1 de la PR 885 (01/12/2026) : les deux vues de l'appli Factures étaient au menu avec la mention « (à décider) ». DÉBRANCHÉES le 01/12/2026 (Q62 et Q63 de Jérôme) :
         // elles ne reviennent que si VUES_APPLI_FACTURES_BRANCHEES (plus haut) repasse à true.
         ...(VUES_APPLI_FACTURES_BRANCHEES ? [
