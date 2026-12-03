@@ -14,6 +14,7 @@ const lire = (index, projet) => JSON.parse(execFileSync(process.execPath, [MANIF
 }));
 
 const AVANT_OS = Object.freeze({
+  achatsLireFacturesCourrier: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 03/12/2026 (Courrier PR 7b : lecture planifiée des factures), compte déjà existant
   automatisationsAdmin: "automatisations-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   automatisationsDecider: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   automatisationsInterneHoraire: "automatisations-serveur@chevalier-ia-os.iam.gserviceaccount.com",

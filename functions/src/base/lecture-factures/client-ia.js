@@ -1,4 +1,6 @@
-// Client OpenRouter générique (PR 7a) : sert au banc d'essai ; la PR 7b le réutilisera. Aucun écran, aucune porte ni fonction planifiée ne l'appelle en 7a.
+// Client OpenRouter générique (PR 7a) : sert au banc d'essai (7a) et à la lecture des factures de Courrier (PR 7b, base/lecture-courrier.js).
+// PR 7b : `provider.data_collection = 'deny'` est ajouté à CHAQUE appel (OpenRouter n'envoie la facture qu'à des hébergeurs qui disent ne pas garder les données ; format de l'option NON VÉRIFIÉ avec le vrai service).
+// ATTENTION (à dire à Jérôme) : de vraies factures partent chez des fournisseurs d'IA tiers lors du premier essai réel.
 // `fetch` est injecté : les tests n'appellent jamais le vrai service. Le coût vient du champ d'usage de la RÉPONSE d'OpenRouter (en dollars), jamais d'un tarif recopié.
 export const URL_OPENROUTER = 'https://openrouter.ai/api/v1/chat/completions';
 
@@ -25,7 +27,7 @@ export function creerClientIA({ cle, fetchImpl = globalThis.fetch, url = URL_OPE
   return {
     /** Un appel. Rend { texte, jetons_entree, jetons_sortie, cout_dollars (null si absent), duree_ms }. Lève une Error sans jamais citer la clé. */
     async completer({ modele, messages, moteurPdf = null, extra = {} }) {
-      const corps = { model: modele, messages, usage: { include: true }, temperature: 0, ...extra };
+      const corps = { model: modele, messages, usage: { include: true }, temperature: 0, provider: { data_collection: 'deny' }, ...extra };
       if (moteurPdf) corps.plugins = [{ id: 'file-parser', pdf: { engine: moteurPdf } }];
       const debut = Date.now();
       const rep = await fetchImpl(url, {
@@ -35,7 +37,7 @@ export function creerClientIA({ cle, fetchImpl = globalThis.fetch, url = URL_OPE
         signal: AbortSignal.timeout(delaiMs),
       });
       const duree_ms = Date.now() - debut;
-      if (!rep.ok) throw new Error(`OpenRouter a répondu ${rep.status}.`);
+      if (!rep.ok) { const e = new Error(`OpenRouter a répondu ${rep.status}.`); e.statut = rep.status; throw e; }
       const j = await rep.json();
       if (j.error) throw new Error(`OpenRouter : ${String(j.error.message ?? 'erreur').slice(0, 200)}`);
       const u = j.usage ?? {};
@@ -45,6 +47,9 @@ export function creerClientIA({ cle, fetchImpl = globalThis.fetch, url = URL_OPE
         jetons_sortie: u.completion_tokens ?? null,
         cout_dollars: typeof u.cost === 'number' ? u.cost : null,
         duree_ms,
+        // PR 7b : l'identifiant de l'appel chez OpenRouter et le modèle réellement servi (ligne `couts_ia` : source_ref et modèle).
+        id: typeof j.id === 'string' ? j.id.slice(0, 120) : null,
+        modele: typeof j.model === 'string' ? j.model.slice(0, 120) : null,
       };
     },
   };

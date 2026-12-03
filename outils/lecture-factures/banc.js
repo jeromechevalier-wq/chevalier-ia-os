@@ -69,7 +69,9 @@ export function tableauCandidat(candidat, resultats) {
     if (r.temps_ms !== null) ms += r.temps_ms;
     if (r.cout_dollars !== null) { dollars += r.cout_dollars; coutsConnus++; }
   }
-  l.push(`| **Total** | ${resultats.length} factures | ${sur(champsT ? champs : null, champsT)} | ${sur(lignesT ? lignes : null, lignesT)} | ${secondes(ms)} | ${coutsConnus ? texteEuros(dollars) : '–'} |`);
+  // Coût total : jamais un total qui laisse croire que tout est compté (une facture sans coût connu n'est pas un coût nul).
+  const coutTotal = coutsConnus ? `${texteEuros(dollars)}${coutsConnus < resultats.length ? ` — connu pour ${coutsConnus} factures sur ${resultats.length}` : ''}` : '–';
+  l.push(`| **Total** | ${resultats.length} factures | ${sur(champsT ? champs : null, champsT)} | ${sur(lignesT ? lignes : null, lignesT)} | ${secondes(ms)} | ${coutTotal} |`);
   return l.join('\n');
 }
 

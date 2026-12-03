@@ -10,21 +10,38 @@ export const TAILLE_MAX_PDF = 10 * 1024 * 1024;
 /** Nombre de pages dont on lit le texte pour décider « texte » ou « scan » (le début d'une facture suffit). */
 const PAGES_TEXTE = 3;
 
-/** Ouvre un PDF. Lève une erreur si le fichier est illisible. */
-export async function ouvrirPdf(octets) {
-  const lib = await charger();
+/** Temps maximal pour lire un PDF (PR 7b, relecture de la PR 927) : un PDF piégé ne bloque pas la fonction. */
+export const DELAI_LECTURE_PDF_MS = 20_000;
+/** Seules les pièces jointes « .xml » de cette taille au plus sont recopiées (un XML de facture fait quelques dizaines de Ko ; même plafond que xml-sur.js). */
+export const TAILLE_MAX_PIECE_XML = 2 * 1024 * 1024;
+
+/** Ouvre un PDF et rend { tache, promesse }. Si l'ouverture échoue, la tâche pdfjs est détruite (pas de travailleur laissé en vie). */
+function ouvrir(octets, lib) {
   const copie = new Uint8Array(octets); // pdfjs prend possession du tampon
   const tache = lib.getDocument({
     data: copie, isEvalSupported: false, useSystemFonts: false, disableFontFace: true, verbosity: 0,
     stopAtErrors: false,
   });
-  return tache.promise;
+  const promesse = tache.promise.catch(async (e) => { try { await tache.destroy(); } catch { /* déjà détruite */ } throw e; });
+  return { tache, promesse };
 }
 
-/** Texte des premières pages (espaces réduits), nombre de pages et pièces jointes intégrées [{ nom, octets }]. */
-export async function lirePdf(octets) {
-  const doc = await ouvrirPdf(octets);
-  try {
+/** Ouvre un PDF. Lève une erreur si le fichier est illisible. */
+export async function ouvrirPdf(octets) {
+  return ouvrir(octets, await charger()).promesse;
+}
+
+/**
+ * Texte des premières pages (espaces réduits), nombre de pages et pièces jointes intégrées [{ nom, octets }] : SEULES les pièces « .xml » de 2 Mo au plus sont recopiées.
+ * Le temps est borné (Promise.race, `delaiMs`) : au-delà, la tâche pdfjs est détruite et la lecture échoue (« PDF trop long à lire »).
+ */
+export async function lirePdf(octets, { delaiMs = DELAI_LECTURE_PDF_MS } = {}) {
+  const lib = await charger();
+  const { tache, promesse } = ouvrir(octets, lib);
+  let minuterie;
+  const limite = new Promise((_, rejeter) => { minuterie = setTimeout(() => rejeter(new Error('PDF trop long à lire')), delaiMs); });
+  const travail = (async () => {
+    const doc = await promesse;
     let texte = '';
     for (let n = 1; n <= Math.min(doc.numPages, PAGES_TEXTE); n++) {
       const page = await doc.getPage(n);
@@ -34,10 +51,16 @@ export async function lirePdf(octets) {
     const joints = [];
     const pieces = (await doc.getAttachments()) ?? {};
     for (const [cle, p] of Object.entries(pieces)) {
-      if (p?.content) joints.push({ nom: String(p.filename || cle), octets: new Uint8Array(p.content) });
+      const nom = String(p?.filename || cle);
+      if (p?.content && /\.xml$/i.test(nom) && p.content.byteLength <= TAILLE_MAX_PIECE_XML) joints.push({ nom, octets: new Uint8Array(p.content) });
     }
     return { texte: texte.replace(/\s+/g, ' ').trim(), pages: doc.numPages, joints };
+  })();
+  travail.catch(() => {}); // une lecture qui finit après le délai ne laisse pas d'erreur non rattrapée
+  try {
+    return await Promise.race([travail, limite]);
   } finally {
-    await doc.destroy();
+    clearTimeout(minuterie);
+    try { await tache.destroy(); } catch { /* déjà détruite */ }
   }
 }

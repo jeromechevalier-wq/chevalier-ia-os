@@ -16,6 +16,8 @@ import { ErreurPorte } from './porte-requetes.js';
 /** La liste FERMÉE de ce que Courrier appelle chez Achats (critère 4.10). */
 export const APPELS_COURRIER_VERS_ACHATS = Object.freeze(['recevoir']);
 export const SOURCE_NOM_COURRIER = 'courriel:courrier';
+/** PR 7b : le nom de l'action de l'écran qui lance la lecture d'une fiche venue de Courrier (service base/lecture-courrier.js). */
+export const ACTION_LANCER_LECTURE = 'achats_lancer_lecture_courrier';
 export const ETIQUETTE_BL = 'bl';
 
 export const MESSAGES_ACHATS_COURRIER = Object.freeze({
@@ -67,8 +69,9 @@ async function trouverOuInserer(cx, sqlChercher, sqlInserer, valeursChercher, va
  * LA porte d'Achats. `cx` : la connexion de la transaction de Courrier (rôle `porte`). `stockage` + `bucket` : le même stockage que la porte. `piece` : { id, courriel_id, nom_fichier,
  * type_mime, fichier_path (« courrier/<e-mail>/<pièce> »), recu_le }, lue par Courrier dans SA base. `etiquette` : le code de l'étiquette choisie (« bl » = bordereau, tout autre code d'Achats
  * = facture). Rend la réponse d'Achats, dite à l'écran telle quelle :
- *   { id, fiche_id, texte, texte_court, lien_libelle, lien_cible, action_suivante: null }
- * `action_suivante` est un champ RÉSERVÉ (la lecture automatique le remplira plus tard) : toujours null en V1. Lève ErreurPorte (texte simple) si la pièce ne peut pas être rangée.
+ *   { id, fiche_id, texte, texte_court, lien_libelle, lien_cible, action_suivante }
+ * `action_suivante` (PR 7b, complément M-4) : pour une FACTURE rangée, `{ nom: 'achats_lancer_lecture_courrier', fiche_id }` (l'écran lance la lecture juste après « Valider », sans l'attendre) ;
+ * pour un BL, null. La porte n'appelle JAMAIS la lecture elle-même (7b.13) : la réponse de « Valider » ne dépend pas d'elle. Lève ErreurPorte (texte simple) si la pièce ne peut pas être rangée.
  */
 export async function recevoirPieceCourrier(cx, { stockage, bucket, piece, etiquette }) {
   if (!stockage || typeof stockage.lire !== 'function' || typeof stockage.ecrire !== 'function') throw new TypeError('recevoirPieceCourrier : stockage obligatoire');
@@ -104,7 +107,7 @@ export async function recevoirPieceCourrier(cx, { stockage, bucket, piece, etiqu
   if (!s.facture_id || !lienInterneValide(lien)) throw refus(500, 'piece_refusee');
   return {
     id: s.id, fiche_id: s.facture_id, texte: MESSAGES_ACHATS_COURRIER.facture_rangee, texte_court: MESSAGES_ACHATS_COURRIER.facture_rangee_court,
-    lien_libelle: MESSAGES_ACHATS_COURRIER.facture_lien, lien_cible: lien, action_suivante: null,
+    lien_libelle: MESSAGES_ACHATS_COURRIER.facture_lien, lien_cible: lien, action_suivante: { nom: ACTION_LANCER_LECTURE, fiche_id: s.facture_id },
   };
 }
 
