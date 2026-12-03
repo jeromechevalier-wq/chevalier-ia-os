@@ -39,6 +39,9 @@ export const MESSAGE_SOUCI = 'La base a un souci, réessaie dans un instant.';
 export const MESSAGE_DEMANDE_INVALIDE = 'Demande invalide.';
 export const MESSAGE_ACTION_INCONNUE = 'Action inconnue.';
 export const MESSAGE_REFUS_BASE = 'La base a refusé la demande.';
+/** 052 : la base de cette maison n'a pas encore la mise à jour « À négocier ». */
+export const MESSAGE_A_NEGOCIER_PAS_INSTALLE = 'Ce geste n’est pas encore installé dans la base de cette maison (la mise à jour « À négocier » n’est pas encore faite).';
+export const MESSAGE_SOMME_PAS_INSTALLEE = 'La somme remboursée n’est pas encore installée dans la base de cette maison : note le résultat sans cette somme.';
 export const MESSAGE_ACCES_BASE = 'Accès refusé par la base.';
 export const MESSAGE_A_VALIDER = 'Une facture « à valider » ne s\'archive pas : accepte-la ou refuse-la d\'abord.';
 export const MESSAGE_DEJA_ARCHIVEE = 'Cette facture est déjà archivée.';
@@ -394,8 +397,24 @@ const DEFINITIONS = Object.freeze({
   // décision a changé entre-temps. Une personne seulement (un geste de la personne qui a négocié), jamais n8n. La note : 20 000 caractères au plus.
   noter_resultat_decision: Object.freeze({
     fonction: 'noter_resultat_decision', personne: true, rend: 'resultat_id',
-    cles: Object.freeze({ decision_id: 'uuid', resultat: 'resultat_negociation', prix_obtenu: 'prix?', date_fin: 'date?', note: 'note?' }),
-    args: (d) => ({ p_decision_id: d.decision_id, p_resultat: d.resultat, p_prix_obtenu: d.prix_obtenu ?? null, p_date_fin: d.date_fin ?? null, p_note: d.note ?? null }),
+    cles: Object.freeze({ decision_id: 'uuid', resultat: 'resultat_negociation', prix_obtenu: 'prix?', date_fin: 'date?', note: 'note?', somme_remboursee: 'prix?' }),
+    // 052 : la somme remboursée est facultative et n'est passée à la base QUE si elle est donnée : une base sans 052 ne connaît pas cet argument (« argument_inconnu »).
+    args: (d) => ({ p_decision_id: d.decision_id, p_resultat: d.resultat, p_prix_obtenu: d.prix_obtenu ?? null, p_date_fin: d.date_fin ?? null, p_note: d.note ?? null,
+      ...(d.somme_remboursee === undefined || d.somme_remboursee === null ? {} : { p_somme_remboursee: d.somme_remboursee }) }),
+  }),
+  // 052 (« À négocier ») : mettre une ligne de facture à négocier. La demande dit le prix facturé que la personne a VU (prix_facture de v_lignes_prix_reference) :
+  // la base refuse s'il a changé (prix_change) ou si la ligne n'est plus au-dessus du prix de référence (pas_de_depassement). Marche quel que soit le genre du prix
+  // de référence ; un second appel pour le même article rend la ligne déjà ouverte. Une personne seulement, jamais n8n. Rend l'identifiant de la décision.
+  mettre_a_negocier_ligne: Object.freeze({
+    fonction: 'mettre_a_negocier_ligne', personne: true, rend: 'decision_id', pasInstalle: MESSAGE_A_NEGOCIER_PAS_INSTALLE,
+    cles: Object.freeze({ ligne_id: 'uuid', prix_facture: 'prix' }),
+    args: (d) => ({ p_ligne_id: d.ligne_id, p_prix_vu: d.prix_facture }),
+  }),
+  // 052 : « C'est fait, je l'ai contacté » : la date et la personne sont notées sur la ligne ouverte. Rejouable sans effet. Une personne seulement, jamais n8n.
+  noter_contact_decision: Object.freeze({
+    fonction: 'noter_contact_decision', personne: true, rend: 'decision_id', pasInstalle: MESSAGE_A_NEGOCIER_PAS_INSTALLE,
+    cles: Object.freeze({ decision_id: 'uuid' }),
+    args: (d) => ({ p_decision_id: d.decision_id }),
   }),
   // 051 (négociation des hausses, partie 2) : les trois gestes du prix de référence. La demande dit le prix facturé que la personne a VU (prix_facture de
   // v_lignes_prix_reference, dans l'unité du prix) : la base refuse s'il a changé (prix_change) ou si la ligne n'est plus au-dessus du prix de référence
@@ -569,7 +588,20 @@ const DETAILS_PAR_ACTION = Object.freeze({
     prix_manquant: [400, 'Donne le nouveau prix obtenu (plus grand que 0).'],
     prix_pas_plus_bas: [409, 'Le prix obtenu doit être plus bas que le prix de la décision : sinon, note « Refusé ».'],
     date_fin_passee: [409, 'La date de fin est déjà passée : choisis une date à venir, ou laisse-la vide.'],
-    prix_inutile: [400, 'Un refus n’a ni nouveau prix ni date de fin.'],
+    prix_inutile: [400, 'Un refus n’a ni prix convenu, ni date de fin, ni somme remboursée.'],
+    // 052 : la somme remboursée ne peut pas être négative.
+    somme_negative: [400, 'La somme remboursée ne peut pas être négative.'],
+  }),
+  // 052 : mettre à négocier une ligne de facture, et noter le contact avec le fournisseur.
+  mettre_a_negocier_ligne: Object.freeze({
+    ligne_introuvable: [404, 'Cette ligne de facture n’existe plus (la facture a été relue) : recharge la page.'],
+    pas_de_depassement: [409, 'Cette ligne n’est plus au-dessus du prix de référence : recharge la page.'],
+    prix_change: [409, 'Le prix de la facture a changé depuis l’affichage : recharge la page.'],
+  }),
+  noter_contact_decision: Object.freeze({
+    decision_introuvable: [404, 'Cette ligne à négocier n’existe pas (ou plus) : recharge la page.'],
+    decision_changee: [409, 'Le prix de référence a changé depuis l’affichage (la ligne a été remplacée) : recharge la page.'],
+    pas_a_negocier: [409, 'Cette ligne n’est pas « À négocier » : il n’y a pas de contact à noter.'],
   }),
   // 051 : contester un prix, noter le résultat, accepter le nouveau prix. La facture ou la liste a changé entre l'affichage et le clic : la personne recharge.
   contester_prix_ligne: Object.freeze({
@@ -623,7 +655,10 @@ export const actionDuRefus = (action, d) => (action === 'iban_exact' && d && (d.
 
 export function traduireErreurAchats(e, action = null, d = null) {
   if (e instanceof ErreurPorte) {
-    if (e.code === 'fonction_inconnue') return new ErreurPorte(503, 'pas_installe', MESSAGE_REFUS_BASE); // fonction absente du catalogue (base pas à jour ou droits)
+    // fonction absente du catalogue (base pas à jour ou droits) ; les gestes de 052 ont leur phrase (« pas encore installé »).
+    if (e.code === 'fonction_inconnue') return new ErreurPorte(503, 'pas_installe', (action && Object.hasOwn(DEFINITIONS, action) && DEFINITIONS[action].pasInstalle) || MESSAGE_REFUS_BASE);
+    // 052 : une somme remboursée donnée à une base qui n'a pas encore 052 (argument inconnu de la fonction) : « pas encore installé », jamais une erreur brute.
+    if (e.code === 'argument_inconnu' && action === 'noter_resultat_decision' && d && d.somme_remboursee !== undefined && d.somme_remboursee !== null) return new ErreurPorte(503, 'pas_installe', MESSAGE_SOMME_PAS_INSTALLEE);
     return new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE);
   }
   if (e instanceof ErreurConnexionBase) return new ErreurPorte(503, 'base_injoignable', MESSAGE_SOUCI);

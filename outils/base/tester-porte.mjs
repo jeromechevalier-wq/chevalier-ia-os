@@ -1307,6 +1307,128 @@ try {
     assert.equal(facture(a1.f2).split('|')[0], 'a_valider');
     await propre();
   });
+  // ———————————————— 052 (« À négocier ») : mettre une ligne à négocier, noter le contact, la somme remboursée (une personne seulement). v_discussions n'est PAS ouverte à l'écran
+  // (aucun écran ne la lit encore : la PR des écrans l'ouvre) : l'administrateur du test la lit en direct. Scénarios ajoutés par la PR 1b (porte et service).
+  let an = null; // l'article, sa décision « Acceptée » à 100 €, la facture « à valider » d'il y a 3 jours avec 10 sacs à 110 € (ligne au-dessus du prix de référence), la ligne à négocier
+  await verifier('AN-P0 préparation : un article accepté à 100 €, une facture « à valider » de n8n avec 10 sacs à 110 € (+100 € : la ligne dépasse le prix de référence)', async () => {
+    const x = psql('plan', ['-t', '-A', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', "select pg_temp.entrer('esp-a', 'lea@exemple.fr')",
+      '-c', `select public.article_pour_ligne('${i6.four}', 'REF-AN-1', 'Ciment essai AN', 'sac', null, null, 'lea@exemple.fr', null)`]);
+    if (x.status) throw new Error(x.stderr);
+    const art = x.stdout.trim().split('\n').at(-1);
+    assert.match(art, /^[0-9a-f-]{36}$/);
+    const y = psql('plan', ['-t', '-A', '-f', AIDES, '-c', "select set_config('app.par_ou', 'ecran', false)", '-c', "select pg_temp.entrer('esp-a', 'lea@exemple.fr')",
+      '-c', "select set_config('app.hausse_par_fonction', 'oui', false)",
+      '-c', `insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, decide_par) values ('${art}', 'acceptee', 100, '2026-10-20', 'lea@exemple.fr') returning id`]);
+    if (y.status) throw new Error(y.stderr);
+    const decision = y.stdout.trim().split('\n').at(-1);
+    assert.match(decision, /^[0-9a-f-]{36}$/);
+    const siren = admin(`select siren from public.fournisseurs where id = '${i6.four}'`);
+    const jour = admin("select ((now() at time zone 'Europe/Paris')::date - 3)::text");
+    const f = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' },
+      { fournisseur: 'Fournisseur MARQI', numero: 'AN-1', date_facture: jour, montant_ht: 1100, montant_tva: 0, montant_ttc: 1100, extraction: { numero: 'AN-1', fournisseur: { siren } } });
+    assert.equal(f.statut, 201, JSON.stringify(f.json));
+    const facture = f.json[0].id;
+    const l = await appel('POST', '/rest/v1/rpc/remplacer_lignes_facture', N, { p_facture_id: facture, p_qui: 'n8n', p_lignes: [
+      { reference_fournisseur: 'REF-AN-1', designation: 'Ciment essai AN', quantite: 10, unite: 'sac', prix_unitaire_ht: 110, montant_ht: 1100, taux_tva: 20 }] });
+    assert.equal(l.statut, 200, JSON.stringify(l.json));
+    const ligne = admin(`select id from public.lignes_facture where facture_id = '${facture}' and position = 1`);
+    assert.equal(admin(`select round(prix_reference, 2) || '|' || prix_facture::numeric(12,2) || '|' || ecart_montant::numeric(12,2) from public.v_lignes_prix_reference where ligne_id = '${ligne}'`), '100.00|110.00|100.00');
+    an = { art, decision, facture, ligne };
+    await propre();
+  });
+  await verifier('AN-P1 écran : mettre à négocier → 200 + decision_id (lea et ecran) ; la ligne ouverte garde le prix de référence d’avant, la facture d’origine, 110 €, 10 sacs, 100 € demandés ; 2e clic : la même ; prix changé 409 ; ligne inconnue 404 ; clé en trop 400 ; la facture n’est pas touchée', async () => {
+    const change = await appel('POST', '/action/mettre_a_negocier_ligne', NAV('lea'), { ligne_id: an.ligne, prix_facture: 109 });
+    assert.deepEqual([change.statut, change.json.code], [409, 'prix_change'], JSON.stringify(change.json));
+    const inconnue = await appel('POST', '/action/mettre_a_negocier_ligne', NAV('lea'), { ligne_id: '00000000-0000-4000-8000-0000000000ac', prix_facture: 110 });
+    assert.deepEqual([inconnue.statut, inconnue.json.code], [404, 'ligne_introuvable'], JSON.stringify(inconnue.json));
+    const trop = await appel('POST', '/action/mettre_a_negocier_ligne', NAV('lea'), { ligne_id: an.ligne, prix_facture: 110, p_qui: 'pirate@exemple.fr' });
+    assert.deepEqual([trop.statut, trop.json.code], [400, 'demande_invalide'], JSON.stringify(trop.json));
+    assert.equal(admin(`select count(*) from public.decisions_hausses where article_fournisseur_id = '${an.art}'`), '1', 'rien d’écrit par les refus');
+    const r = await appel('POST', '/action/mettre_a_negocier_ligne', NAV('lea'), { ligne_id: an.ligne, prix_facture: 110 });
+    assert.equal(r.statut, 200, JSON.stringify(r.json));
+    assert.match(r.json.decision_id, /^[0-9a-f-]{36}$/);
+    assert.equal(admin(`select decision || '|' || decide_par || '|' || par_ou || '|' || reference_gardee_decision_id || '|' || facture_origine_id || '|' || ligne_origine_id || '|' || prix_facture_origine::numeric(12,2) || '|' || quantite_origine::numeric(12,2) || '|' || ecart_demande::numeric(12,2) from public.decisions_hausses where id = '${r.json.decision_id}'`),
+      `a_negocier|lea@exemple.fr|ecran|${an.decision}|${an.facture}|${an.ligne}|110.00|10.00|100.00`);
+    assert.equal(dernierJournal('decisions_hausses', r.json.decision_id), 'creation|lea@exemple.fr|ecran');
+    const encore = await appel('POST', '/action/mettre_a_negocier_ligne', NAV('lea'), { ligne_id: an.ligne, prix_facture: 110 });
+    assert.deepEqual([encore.statut, encore.json], [200, { ok: true, decision_id: r.json.decision_id }], JSON.stringify(encore.json));
+    assert.equal(admin(`select count(*) from public.decisions_hausses where article_fournisseur_id = '${an.art}' and archive_le is null`), '1', '2e clic : une seule ligne ouverte');
+    assert.equal(admin(`select etat || '|' || round(prix_reference_garde, 2) from public.v_discussions where decision_id = '${r.json.decision_id}'`), 'a_negocier|100.00');
+    assert.equal(admin(`select statut::text from public.factures where id = '${an.facture}'`), 'a_valider', 'la facture n’est pas touchée');
+    an.negociation = r.json.decision_id;
+    await propre();
+  });
+  await verifier('AN-P2 écran : « je l’ai contacté » → 200 + decision_id (lea) ; la date et la personne sont notées, l’état devient « en discussion » ; rejouable sans effet ; décision inconnue 404 ; clé en trop 400', async () => {
+    const inconnue = await appel('POST', '/action/noter_contact_decision', NAV('lea'), { decision_id: '00000000-0000-4000-8000-0000000000ad' });
+    assert.deepEqual([inconnue.statut, inconnue.json.code], [404, 'decision_introuvable'], JSON.stringify(inconnue.json));
+    const trop = await appel('POST', '/action/noter_contact_decision', NAV('lea'), { decision_id: an.negociation, contacte_par: 'pirate@exemple.fr' });
+    assert.deepEqual([trop.statut, trop.json.code], [400, 'demande_invalide'], JSON.stringify(trop.json));
+    assert.equal(admin(`select (contacte_le is null)::text from public.decisions_hausses where id = '${an.negociation}'`), 'true', 'rien d’écrit par les refus');
+    const r = await appel('POST', '/action/noter_contact_decision', NAV('lea'), { decision_id: an.negociation });
+    assert.deepEqual([r.statut, r.json], [200, { ok: true, decision_id: an.negociation }], JSON.stringify(r.json));
+    assert.equal(admin(`select contacte_par || '|' || (contacte_le is not null)::text from public.decisions_hausses where id = '${an.negociation}'`), 'lea@exemple.fr|true');
+    assert.equal(admin(`select etat || '|' || contacte_par from public.v_discussions where decision_id = '${an.negociation}'`), 'en_discussion|lea@exemple.fr');
+    const date = admin(`select contacte_le::text from public.decisions_hausses where id = '${an.negociation}'`);
+    const encore = await appel('POST', '/action/noter_contact_decision', NAV('lea'), { decision_id: an.negociation });
+    assert.deepEqual([encore.statut, encore.json], [200, { ok: true, decision_id: an.negociation }], JSON.stringify(encore.json));
+    assert.equal(admin(`select contacte_le::text from public.decisions_hausses where id = '${an.negociation}'`), date, 'rejouée : la date du premier contact ne bouge pas');
+    await propre();
+  });
+  await verifier('AN-P3 écran : un accord à 105 € avec 40 € remboursés → 200 + resultat_id, somme écrite, état « accord » ; sans somme : le corps de 048 marche encore ; une somme mal formée (négative, zéro, texte) 400 AVANT la base ; un refus avec une somme 400 prix_inutile', async () => {
+    const avantResultats = admin(`select count(*) from public.resultats_decisions where decision_id = '${an.negociation}'`);
+    for (const somme of [-5, 0, '40']) {
+      const m = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: an.negociation, resultat: 'obtenu', prix_obtenu: 105, somme_remboursee: somme });
+      assert.deepEqual([m.statut, m.json.code], [400, 'demande_invalide'], `${somme} : ${JSON.stringify(m.json)}`);
+    }
+    const inutile = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: an.negociation, resultat: 'refuse', somme_remboursee: 40 });
+    assert.deepEqual([inutile.statut, inutile.json.code], [400, 'prix_inutile'], JSON.stringify(inutile.json));
+    assert.equal(admin(`select count(*) from public.resultats_decisions where decision_id = '${an.negociation}'`), avantResultats, 'rien d’écrit par les refus');
+    const r = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: an.negociation, resultat: 'obtenu', prix_obtenu: 105, somme_remboursee: 40, note: 'Remise et geste commercial' });
+    assert.equal(r.statut, 200, JSON.stringify(r.json));
+    assert.match(r.json.resultat_id, /^[0-9a-f-]{36}$/);
+    assert.equal(admin(`select resultat || '|' || prix_obtenu::numeric(12,2) || '|' || somme_remboursee::numeric(12,2) || '|' || saisi_par || '|' || par_ou from public.resultats_decisions where id = '${r.json.resultat_id}'`), 'obtenu|105.00|40.00|lea@exemple.fr|ecran');
+    assert.equal(admin(`select etat || '|' || prix_obtenu::numeric(12,2) || '|' || somme_remboursee::numeric(12,2) from public.v_discussions where decision_id = '${an.negociation}'`), 'accord|105.00|40.00');
+    assert.equal(admin(`select somme_remboursee::numeric(12,2)::text from public.v_discussions_resultats where decision_id = '${an.negociation}' and archive_le is null`), '40.00');
+    // Sans somme : le corps d'avant 052 marche encore ; le nouveau résultat remplace l'ancien (archivé, gardé), la somme repart à vide.
+    const sans = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: an.negociation, resultat: 'obtenu', prix_obtenu: 100 });
+    assert.equal(sans.statut, 200, JSON.stringify(sans.json));
+    assert.equal(admin(`select (somme_remboursee is null)::text from public.resultats_decisions where id = '${sans.json.resultat_id}'`), 'true');
+    assert.equal(admin(`select (archive_le is not null)::text from public.resultats_decisions where id = '${r.json.resultat_id}'`), 'true', 'l’ancien résultat est archivé, pas effacé');
+    await propre();
+  });
+  await verifier('AN-P4 n8n : /action des deux gestes 403 personne_obligatoire avant la base, /rpc 403 ; un compte que la maison n’autorise pas 403 ; une personne d’un AUTRE espace : ligne inconnue 404, décision inconnue 404 ; rien n’est écrit', async () => {
+    const avant = admin("select (select count(*) from public.decisions_hausses) || '|' || (select count(*) from public.resultats_decisions)");
+    for (const [action, corps, rpc] of [['mettre_a_negocier_ligne', { ligne_id: an.ligne, prix_facture: 110 }, { p_ligne_id: an.ligne, p_prix_vu: 110, p_qui: 'n8n' }],
+      ['noter_contact_decision', { decision_id: an.negociation }, { p_decision_id: an.negociation, p_qui: 'n8n' }]]) {
+      const n = await appel('POST', `/action/${action}`, N, corps);
+      assert.deepEqual([n.statut, n.json.code], [403, 'personne_obligatoire'], `${action} : ${JSON.stringify(n.json)}`);
+      assert.equal((await appel('POST', `/rest/v1/rpc/${action}`, N, rpc)).statut, 403, action);
+    }
+    comptesRefuses.add('refuse@exemple.fr');
+    try {
+      for (const [action, corps] of [['mettre_a_negocier_ligne', { ligne_id: an.ligne, prix_facture: 110 }], ['noter_contact_decision', { decision_id: an.negociation }]]) {
+        const n = await appel('POST', `/action/${action}`, NAV('refuse'), corps);
+        assert.deepEqual([n.statut, n.json.code], [403, 'acces_refuse'], `${action} : ${JSON.stringify(n.json)}`);
+      }
+    } finally { comptesRefuses.delete('refuse@exemple.fr'); }
+    espace = 'esp-b';
+    try {
+      const a = await appel('POST', '/action/mettre_a_negocier_ligne', NAV('lea'), { ligne_id: an.ligne, prix_facture: 110 });
+      assert.deepEqual([a.statut, a.json.code], [404, 'ligne_introuvable'], JSON.stringify(a.json));
+      const c = await appel('POST', '/action/noter_contact_decision', NAV('lea'), { decision_id: an.negociation });
+      assert.deepEqual([c.statut, c.json.code], [404, 'decision_introuvable'], JSON.stringify(c.json));
+      const n = await appel('POST', '/action/noter_resultat_decision', NAV('lea'), { decision_id: an.negociation, resultat: 'obtenu', prix_obtenu: 90, somme_remboursee: 10 });
+      assert.deepEqual([n.statut, n.json.code], [404, 'decision_introuvable'], JSON.stringify(n.json));
+    } finally { espace = 'esp-a'; }
+    assert.equal(admin("select (select count(*) from public.decisions_hausses) || '|' || (select count(*) from public.resultats_decisions)"), avant, 'rien n’est écrit');
+    await propre();
+  });
+  await verifier('AN-P5 les deux vues des discussions ne sont pas ouvertes à l’écran (aucun écran ne les lit encore) ; les gestes de contestation restent en place (la ligne rouverte n’est plus au-dessus : 409, pas une erreur brute)', async () => {
+    for (const vue of ['v_discussions', 'v_discussions_resultats']) assert.notEqual((await appel('GET', `/rest/v1/${vue}?select=decision_id&order=decision_id`, NAV('lea'))).statut, 200, vue);
+    const c = await appel('POST', '/action/contester_prix_ligne', NAV('lea'), { ligne_id: an.ligne, prix_facture: 110 });
+    assert.ok([200, 409].includes(c.statut) && (c.statut === 200 || /^[a-z_]+$/.test(c.json.code)), JSON.stringify(c.json));
+    await propre();
+  });
   await verifier('11 fin : connexion toujours propre', propre);
   await pool.end();
 } catch (e) {

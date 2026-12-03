@@ -76,6 +76,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   // 051 (négociation des hausses, partie 2) : contester le prix d'une ligne de facture, noter le résultat de la contestation, accepter le nouveau prix
   // (n'existent que par la porte, voir ACTIONS_PORTE_SEULEMENT). Les écrans arrivent dans la PR suivante.
   contester_prix_ligne: 'contester_prix_ligne', noter_resultat_contestation: 'noter_resultat_contestation', accepter_prix_ligne: 'accepter_prix_ligne',
+  // 052 (« À négocier ») : mettre une ligne de facture à négocier, noter le contact avec le fournisseur (n'existent que par la porte, voir ACTIONS_PORTE_SEULEMENT).
+  mettre_a_negocier_ligne: 'mettre_a_negocier_ligne', noter_contact_decision: 'noter_contact_decision',
 });
 /** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas) : la réponse à « Qui as-tu appelé, et à quel numéro ? » s'appelle `reponse` à la porte. */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
@@ -86,7 +88,7 @@ const CHAMPS_POUR_LA_PORTE = Object.freeze({
 /** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
 export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise',
   'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'decider_hausse', 'regler_periode_achats', 'noter_resultat_decision',
-  'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne']);
+  'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'mettre_a_negocier_ligne', 'noter_contact_decision']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
  * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).

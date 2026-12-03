@@ -94,6 +94,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // Les tables contestations et resultats_contestations ne sont JAMAIS lues en direct. v_prix_reference n'est PAS ouverte : aucun écran ne la lit (les écrans de la
   // partie 2 lisent v_lignes_prix_reference, qui la contient déjà) ; elle a été retirée de cette liste avec la PR des écrans. Lues par achatscommun/contestations-donnees.js.
   'v_lignes_prix_reference', 'v_contestations', 'v_contestations_a_traiter', 'v_resultats_contestations',
+  // 052 (« À négocier ») : v_discussions et v_discussions_resultats ne sont PAS ouvertes ici : aucun écran ne les lit encore (le test 3.1c exige qu'un écran lise chaque
+  // vue de cette liste). La PR des écrans les ajoute ICI (écran) en même temps que son code de lecture, comme pour v_lignes_prix_reference en 051.
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -139,6 +141,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'decider_hausse', // 043 : décider d'une hausse de prix (Acceptée ou À négocier), geste d'une personne
   'noter_resultat_decision', // 048 : noter le résultat d'une négociation, geste d'une personne
   'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', // 051 : contester un prix, noter le résultat, accepter le nouveau prix : gestes d'une personne
+  'mettre_a_negocier_ligne', 'noter_contact_decision', // 052 : mettre une ligne à négocier, noter le contact : gestes d'une personne
   'regler_periode_achats']); // 044 : la période des Achats, réglée depuis l'écran seulement (la base refait le contrôle : app.par_ou = 'ecran')
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
