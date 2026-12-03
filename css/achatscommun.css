@@ -197,6 +197,8 @@
 .ct-bandeau p { margin: 0; overflow-wrap: anywhere; }
 .ct-bandeau-titre { font-weight: var(--poids-moyen); }
 .ct-bandeau-aide { font-size: var(--fs-petit); color: var(--texte2); }
+/* Note de suivi (053) : une ligne grise sous la pastille, 3 lignes au plus (le texte entier se lit dans la fenêtre « Noter le résultat »). */
+.ct-bandeau-note { font-size: var(--fs-petit); color: var(--texte2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; white-space: pre-line; }
 .ct-bandeau-ligne-pastille { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-3); }
 .ct-bandeau-actions { display: flex; flex-wrap: wrap; gap: var(--esp-2); margin-top: var(--esp-1); }
 .ct-lettre-cadre { border: 1px solid var(--bordure-forte, var(--bordure)); border-radius: var(--rayon-petit); padding: var(--esp-2) var(--esp-3); }

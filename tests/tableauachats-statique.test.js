@@ -32,7 +32,7 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
       const code = sansComm(t);
       if (f.endsWith('/hausses.js')) {
         // 043 (idée 13) : la seule écriture du module, une décision sur une hausse, par la porte et rien d'autre.
-        assert.deepEqual([...code.matchAll(/appelerActionMetier\('(\w+)'/g)].map((m) => m[1]), ['noter_resultat_decision', 'noter_contact_decision', 'decider_hausse'], f); // 048 : + le résultat d'une négociation ; PR 3a (03/12) : le contact avec le fournisseur remplace le résultat d'une contestation (une seule notion « À négocier »)
+        assert.deepEqual([...code.matchAll(/appelerActionMetier\('(\w+)'/g)].map((m) => m[1]), ['noter_resultat_decision', 'noter_contact_decision', 'noter_suivi_decision', 'decider_hausse'], f); // 048 : + le résultat d'une négociation ; PR 3a (03/12) : le contact avec le fournisseur remplace le résultat d'une contestation (une seule notion « À négocier »)
         assert.doesNotMatch(code, /clientBase|\.appeler\s*\(|\.lienPdf\s*\(|\.demanderTicket\s*\(|method:\s*'|firebase|firestore|localStorage|sessionStorage|https?:\/\//i, f);
         assert.doesNotMatch(code, /Chevalier|Jérôme|Jerome|Charles|Hermes|Claude Code/, f);
         continue;

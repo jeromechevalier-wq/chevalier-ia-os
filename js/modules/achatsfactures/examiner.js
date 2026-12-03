@@ -17,7 +17,7 @@ import { chargement as chargementListe, etatErreur, etatVide, barreScore } from 
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, controlesApresDecision, factureDeFournisseurEssai, CONFIRMATION_IBAN_FAUX_AILLEURS } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { identiteEspace } from '../achatscommun/identite-espace.js';
-import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER } from '../achatscommun/a-negocier.js';
+import { enDepassement, enDiscussion, petitsBandeaux, bandeauxFacture, depassementsParLigne, mentionLigne, confirmationAccepter, messagePrixAccepte, corpsLigne, TITRE_ACCEPTER_PRIX, MESSAGE_A_NEGOCIER, MESSAGE_DEJA_A_NEGOCIER, TEXTES as TEXTES_NEGOCIER } from '../achatscommun/a-negocier.js';
 import { fenetreResultat } from '../achatscommun/fenetre-resultat.js';
 import { recompterNegociations, recompterHaussesATraiter } from '../achatscommun/periode-base.js';
 import { dessinerBandeauxPrix } from './bandeau-prix.js';
@@ -617,7 +617,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // ------------------------------------------------------------ « À négocier » : mettre à négocier, accepter le nouveau prix, noter le résultat
   const PHRASE_DETAILS_ILLISIBLES = 'L’accord valable jusqu’au et la note déjà enregistrés n’ont pas pu être lus : ferme cette fenêtre et recharge la page, sinon ils seraient effacés.';
   /** Les refus de la porte qui disent que la page n'est plus à jour : elle est relue. */
-  const CODES_PRIX_PERIMES = new Set(['pas_de_depassement', 'prix_change', 'ligne_introuvable', 'decision_introuvable', 'decision_changee', 'pas_a_negocier']);
+  const CODES_PRIX_PERIMES = new Set(['pas_de_depassement', 'prix_change', 'ligne_introuvable', 'decision_introuvable', 'decision_changee', 'pas_a_negocier', 'resultat_deja_note']);
   /** Après un geste réussi : le message, le nombre jaune « Négociations » (et « Hausses de prix » quand le prix de référence a changé), puis la page relue. */
   async function apresGestePrix(message, { hausses = false } = {}) {
     erreurPrix = '';
@@ -670,9 +670,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       } catch (e) { detailsErreur = PHRASE_DETAILS_ILLISIBLES; console.warn('Facture : détails du résultat illisibles', e?.code ?? e?.message); }
       if (!vivant) return;
     }
-    const r = await fenetreResultat({ discussion: bandeau.discussion, alarme: bandeau.alarme, factureId: d.f.id, details, detailsErreur, ecrire: async (corps) => { try { return await donnees().noterResultat(corps); } catch (e) { refus = CODES_PRIX_PERIMES.has(e?.code); throw e; } } });
+    const r = await fenetreResultat({ discussion: bandeau.discussion, alarme: bandeau.alarme, factureId: d.f.id, details, detailsErreur,
+      ecrire: async (corps) => { try { return await donnees().noterResultat(corps); } catch (e) { refus = CODES_PRIX_PERIMES.has(e?.code); throw e; } },
+      // La note seule (053) : même traitement des refus (la facture relit les négociations après un refus qui dit « la ligne a changé »).
+      ecrireSuivi: async (corps) => { try { return await donnees().noterSuivi(corps); } catch (e) { refus = CODES_PRIX_PERIMES.has(e?.code); throw e; } } });
     if (!vivant) return;
-    if (r?.ok) { await apresGestePrix('Résultat enregistré'); return; }
+    if (r?.ok) { await apresGestePrix(r.resultat?.suivi ? TEXTES_NEGOCIER.noteEnregistree : TEXTES_NEGOCIER.resultatEnregistre); return; }
     if (refus) await charger(true, null, { attendrePrix: true });
   }
   const bandeauxPrix = () => dessinerBandeauxPrix({ prix, enCours: prixEnCours, factureId: d.f.id, statut: d.f.statut, lettres, moi, occupe, erreur: erreurPrix,

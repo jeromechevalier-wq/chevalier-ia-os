@@ -10,7 +10,7 @@ import { lien } from '../../os/router.js';
 import { formater } from '../achatscommun/formats-prix.js';
 import { feuilleCommune } from '../achatscommun/fenetre-iban.js';
 import {
-  TEXTES, bandeauxFacture, petitsBandeaux, articleAvecReference, titreAlarme, phraseAlarme, phraseSuivie, pastilleEtat, phraseDeja, peutMettreANegocier, peutNoterResultat, peutChanger, direPasBloquee, ligneEtatNegociation, RAISONS_ETAT,
+  TEXTES, bandeauxFacture, petitsBandeaux, articleAvecReference, titreAlarme, phraseAlarme, phraseSuivie, pastilleEtat, phraseDeja, peutMettreANegocier, peutNoterResultat, peutChanger, direPasBloquee, ligneEtatNegociation, noteSuiviVisible, RAISONS_ETAT,
 } from '../achatscommun/a-negocier.js';
 
 /** Le cadre « Lettre utilisée : » (lettre, nom entier, dépense « 38 400 € HT »). Sans lettre connue : rien (la phrase porte alors le nom entier). */
@@ -46,6 +46,8 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', st
   const lienNegociations = () => h('a', { class: 'ct-lien', href: lien('tableauachats/negociations'), dataset: { action: 'voir-negociations' } }, TEXTES.voirNegociations);
   const pastille = (d) => { const p = pastilleEtat(d, moi, factureId); return h('span', { class: `ct-pastille ct-pastille-${p.classe}`, dataset: { role: 'pastille-negociation', etat: p.etat } }, p.libelle); };
   const etatLigne = ligneEtatNegociation(prix.lecture ?? 'ok');
+  /** La note de suivi (053) : UNE ligne grise « Note : … » sous la pastille, 3 lignes au plus ; le texte entier se lit en ouvrant « Noter le résultat ». Rien dès qu'un résultat existe. */
+  const ligneNote = (d) => { const n = noteSuiviVisible(d); return n ? h('p', { class: 'ct-bandeau-note', title: n, dataset: { role: 'bandeau-note' } }, `Note : ${n}`) : null; };
 
   const blocs = liste.map((b) => {
     const { alarme: a, discussion: d } = b;
@@ -59,6 +61,7 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', st
           h('p', { class: 'ct-bandeau-titre', dataset: { role: 'bandeau-titre' } }, titreAlarme(a)),
           h('p', { class: 'ct-bandeau-phrase', dataset: { role: 'bandeau-phrase' } }, phraseAlarme(a, { lettre: l?.lettre ?? '', moi })),
           d ? h('p', { class: 'ct-bandeau-ligne-pastille' }, pastille(d), peutChanger(b) ? lienBouton(TEXTES.changer, 'changer-resultat', () => gestes.noterResultat(b), b.cle) : null) : null,
+          ligneNote(d),
           etatLigne.type === 'rien' ? null : h('p', { class: 'ct-bandeau-aide', dataset: { role: 'etat-negociation' } }, `${TEXTES.etatLabel} : `,
             etatLigne.type === 'chargement' ? '…' : valeurManquante(etatLigne.texte, TEXTES.etatLabel)),
           cadreLettre(a, l),
@@ -70,6 +73,7 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', st
       h('span', { class: 'ct-bandeau-icone', 'aria-hidden': 'true' }, icone('clock', { taille: 18 })),
       h('div', { class: 'ct-bandeau-corps' },
         h('p', { class: 'ct-bandeau-ligne-pastille' }, pastille(d), peutChanger(b) ? lienBouton(TEXTES.changer, 'changer-resultat', () => gestes.noterResultat(b), b.cle) : null, lienNegociations()),
+        ligneNote(d),
         h('p', { class: 'ct-bandeau-phrase', dataset: { role: 'bandeau-phrase' } }, phraseSuivie(a, { lettre: l?.lettre ?? '' })),
         h('p', { class: 'ct-bandeau-aide', dataset: { role: 'bandeau-aide' } }, phrase),
         direPasBloquee(statut) ? h('p', { class: 'ct-bandeau-aide', dataset: { role: 'pas-bloquee' } }, TEXTES.pasBloquee) : null,
@@ -87,7 +91,8 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', st
       h('span', { class: 'ct-bandeau-icone', 'aria-hidden': 'true' }, icone(ouvert ? 'clock' : 'handshake', { taille: 18 })),
       h('div', { class: 'ct-bandeau-corps' },
         article ? h('p', { class: 'ct-bandeau-phrase', dataset: { role: 'bandeau-phrase' } }, `${articleAvecReference(article)}${lettre?.lettre || article.fournisseur ? ` · ${lettre?.lettre ? `chez ${lettre.lettre}` : article.fournisseur}` : ''}`) : null,
-        h('p', { class: 'ct-bandeau-ligne-pastille' }, pastille(d), peutChanger(b) ? lienBouton(TEXTES.changer, 'changer-resultat', () => gestes.noterResultat(b), p.cle) : null, lienNegociations())));
+        h('p', { class: 'ct-bandeau-ligne-pastille' }, pastille(d), peutChanger(b) ? lienBouton(TEXTES.changer, 'changer-resultat', () => gestes.noterResultat(b), p.cle) : null, lienNegociations()),
+        ligneNote(d)));
   });
   return h('div', { class: 'ct-bandeaux', dataset: { role: 'bandeaux-prix' } },
     prix.panne ? h('p', { class: 'aide ct-controle-impossible', role: 'status', dataset: { role: 'controle-prix-impossible' } }, icone('info', { taille: 14 }), ' ', TEXTES.controleImpossible) : null,
