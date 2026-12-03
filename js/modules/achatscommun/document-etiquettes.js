@@ -3,11 +3,12 @@
 // À gauche : ce que rend le LECTEUR donné (texte ou élément) ; à droite : la proposition, « Valider » (jaune, le seul) et « Corriger ▾ » (menu des étiquettes données) ;
 // en haut : le titre, la pastille d'état et le navigateur « ‹ N sur M › » (touches ← →). États : chargement, vide, erreur du lecteur avec « Réessayer ».
 // Il n'écrit rien lui-même : « Valider » appelle le rappel donné ; chaque ouverture, choix et validation passe par le rappel `journaliser`. Aucun appel réseau, aucun stockage.
-// Les textes donnés sont toujours posés comme du texte (jamais d'HTML injecté). Pas de version téléphone : la même mise en page, rétrécie, sur un petit écran.
+// Les textes donnés sont toujours posés comme du texte (jamais d'HTML injecté). Un lecteur qui rend un ÉLÉMENT est posé tel quel : le lecteur (celui de l'e-mail,
+// PR 8, comme les suivants) fabrique ses éléments avec h() et des nœuds texte, JAMAIS en interprétant du HTML reçu (le corps d'un e-mail est du texte). Pas de version téléphone : la même mise en page, rétrécie, sur un petit écran.
 import { h, icone, remplir, ouvrirMenu, valeurManquante } from '../../os/ui.js';
 import {
   TEXTES, optionsConnues, etiquettesValides, propositionValide, raisonSansProposition, etatInitial, choisir, etiquetteAValider, validerPossible,
-  debutValidation, validationReussie, validationEchouee, messageErreur, lienSur, ligneProposition, etatNavigation, sensDeTouche,
+  debutValidation, validationReussie, validationEchouee, messageErreur, lienSur, ligneProposition, etatNavigation, sensDeTouche, renduVide,
 } from './document-etiquettes-logique.js';
 
 /** La feuille de style du gabarit, ajoutée au premier usage (index.html reste inchangé). */
@@ -42,6 +43,9 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
   const etiquettes = etiquettesValides(o.etiquettes);
   const proposition = o.proposition ?? null;
   const nav = etatNavigation(o.navigation);
+  const rappelValider = typeof o.valider === 'function';
+  const boutonsNav = {};
+  let fermerMenu = null;
   let etat = etatInitial(o.rangement);
   let vivant = true;
   let numeroLecture = 0;
@@ -71,18 +75,30 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
 
   function dessinerNavigation() {
     if (!nav) return null;
-    const bouton = (sens, nomIcone, libelle, actif) => h('button', {
-      type: 'button', class: 'bouton-icone de-nav-bouton', 'aria-label': libelle, title: libelle, disabled: !actif, dataset: { action: `nav-${sens}` },
-      onclick: () => aller(sens),
-    }, icone(nomIcone, { taille: 16 }));
+    const bouton = (sens, nomIcone, libelle, actif) => {
+      boutonsNav[sens] = h('button', {
+        type: 'button', class: 'bouton-icone de-nav-bouton', 'aria-label': libelle, title: libelle, disabled: !actif, dataset: { action: `nav-${sens}` },
+        onclick: () => aller(sens),
+      }, icone(nomIcone, { taille: 16 }));
+      return boutonsNav[sens];
+    };
     return h('nav', { class: 'de-navigation', 'aria-label': TEXTES.navigation, dataset: { role: 'de-navigation' } },
       bouton('precedent', 'chevron-left', TEXTES.precedent, nav.precedent),
       h('span', { class: 'de-nav-texte', dataset: { role: 'de-nav-texte' } }, nav.texte),
       bouton('suivant', 'chevron-right', TEXTES.suivant, nav.suivant));
   }
 
+  /** Les flèches se grisent pendant un « Valider » en cours (on ne quitte pas une pièce dont le rangement n'a pas encore répondu). */
+  function majNavigation() {
+    const n = etatNavigation(o.navigation, { enCours: etat.enCours });
+    if (!n) return;
+    for (const sens of ['precedent', 'suivant']) if (boutonsNav[sens]) boutonsNav[sens].disabled = !n[sens];
+  }
+
   function aller(sens) {
-    if (!vivant || !nav || !nav[sens]) return;
+    if (!vivant) return;
+    const n = etatNavigation(o.navigation, { enCours: etat.enCours });
+    if (!n || !n[sens]) return;
     o.navigation[sens]();
   }
 
@@ -92,8 +108,8 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
     const cible = e.target;
     const saisieActive = Boolean(cible && (cible.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(cible.tagName)));
     const menuOuvert = Boolean(document.querySelector('.menu-pop, dialog[open], [role="dialog"]'));
-    const sens = sensDeTouche(e, { saisieActive, menuOuvert });
-    if (!sens || !nav?.[sens]) return;
+    const sens = sensDeTouche(e, { saisieActive, menuOuvert, enCours: etat.enCours });
+    if (!sens) return;
     e.preventDefault();
     aller(sens);
   };
@@ -128,6 +144,7 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
       return;
     }
     if (!vivant || n !== numeroLecture) return;
+    if (renduVide(rendu)) { remplir(corps, etatVide()); return; }
     const zoneDocument = h('div', { class: 'carte-section de-document', dataset: { role: 'de-document' } }, contenu(rendu));
     cadre = h('aside', { class: 'carte-section de-proposition', dataset: { role: 'de-proposition' } });
     remplir(corps, h('div', { class: 'de-grille', dataset: { role: 'de-grille' } }, zoneDocument, cadre));
@@ -147,7 +164,7 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
       ? h('span', { class: 'de-sans-proposition', dataset: { role: 'de-sans-proposition' } }, TEXTES.pasDeProposition)
       : h('span', { class: 'badge badge-calcule de-etiquette', dataset: { role: 'de-etiquette' } }, ligne.etiquette);
     let raison = null;
-    if (!etat.choix) {
+    if (ligne.raison) {
       if (ligne.sansProposition) {
         const r = raisonSansProposition(proposition);
         raison = r ? h('p', { class: 'de-raison', dataset: { role: 'de-raison' } }, r)
@@ -156,7 +173,7 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
         raison = h('p', { class: 'de-raison', dataset: { role: 'de-raison' } }, p.raison ?? valeurManquante(TEXTES.raisonAbsente, 'Raison'));
       }
     }
-    const possible = validerPossible(etat, proposition);
+    const possible = validerPossible(etat, proposition, { rappel: rappelValider });
     const boutonValider = h('button', {
       type: 'button', class: `bouton bouton-petit ${possible ? 'bouton-principal' : 'bouton-secondaire'}`, disabled: !possible, dataset: { action: 'valider' },
       onclick: () => valider(),
@@ -176,6 +193,7 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
       h('div', { class: 'de-boutons' }, boutonValider, boutonCorriger),
       erreur,
       resultat);
+    majNavigation();
   }
 
   function ouvrirCorriger() {
@@ -183,7 +201,7 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
     const items = etiquettes.length
       ? etiquettes.map((e) => ({ libelle: e.libelle, action: () => surChoix(e.id) }))
       : [{ texte: TEXTES.menuVide }];
-    ouvrirMenu(boutonCorriger, items);
+    fermerMenu = ouvrirMenu(boutonCorriger, items);
   }
 
   function surChoix(id) {
@@ -195,13 +213,13 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
   }
 
   async function valider() {
-    if (!vivant || !validerPossible(etat, proposition)) return;
+    if (!vivant || !validerPossible(etat, proposition, { rappel: rappelValider })) return;
     const etiquette = etiquetteAValider(etat, proposition);
     etat = debutValidation(etat);
     dessinerCadre();
     journal({ type: 'validation', etiquette });
     try {
-      const r = typeof o.valider === 'function' ? await o.valider(etiquette) : null;
+      const r = await o.valider(etiquette);
       if (!vivant) return;
       etat = validationReussie(etat, etiquette, r);
     } catch (e) {
@@ -215,6 +233,9 @@ export function monterDocumentEtiquettes(conteneur, options = {}) {
     if (!vivant) return;
     vivant = false;
     document.removeEventListener('keydown', surTouche);
+    // Un menu « Corriger » encore ouvert est fermé (il est posé dans <body>, hors du gabarit).
+    if (fermerMenu && boutonCorriger?.getAttribute('aria-expanded') === 'true') fermerMenu();
+    fermerMenu = null;
   }
 
   recharger();

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   TEXTES, OPTIONS_GABARIT, optionsConnues, etiquettesValides, propositionValide, raisonSansProposition, etatInitial, choisir, etiquetteAValider, validerPossible,
-  debutValidation, validationReussie, validationEchouee, messageErreur, lienSur, resultatValide, ligneProposition, etatNavigation, sensDeTouche,
+  debutValidation, validationReussie, validationEchouee, messageErreur, lienSur, resultatValide, ligneProposition, etatNavigation, sensDeTouche, renduVide,
 } from '../js/modules/achatscommun/document-etiquettes-logique.js';
 
 const RACINE = fileURLToPath(new URL('../', import.meta.url));
@@ -31,19 +31,19 @@ function fichiersJs(dossier) {
 
 test('G.2 proposition donnée : « Proposé : » + pastille + raison ; sans proposition : « Proposé : Pas de proposition » + la raison donnée ; jamais une case vide', () => {
   const avec = ligneProposition(etatInitial(), PROPOSITION, ETIQUETTES);
-  assert.deepEqual(avec, { prefixe: 'Proposé :', etiquette: 'Facture', sansProposition: false });
+  assert.deepEqual(avec, { prefixe: 'Proposé :', etiquette: 'Facture', sansProposition: false, raison: true });
   assert.equal(propositionValide(PROPOSITION).raison, 'd’après la règle n° 3');
   const sans = ligneProposition(etatInitial(), SANS, ETIQUETTES);
-  assert.deepEqual(sans, { prefixe: 'Proposé :', etiquette: null, sansProposition: true });
+  assert.deepEqual(sans, { prefixe: 'Proposé :', etiquette: null, sansProposition: true, raison: true });
   assert.equal(TEXTES.pasDeProposition, 'Pas de proposition');
   assert.equal(raisonSansProposition(SANS), 'aucune règle ne correspond à l’objet');
   // Pas de proposition du tout (option absente) : la ligne dit quand même « Pas de proposition », et la raison manquante a son texte (« – » + ⓘ à l'écran).
   assert.equal(ligneProposition(etatInitial(), null, ETIQUETTES).sansProposition, true);
   assert.equal(raisonSansProposition(null), null);
   assert.ok(TEXTES.raisonSansPropositionAbsente.length > 10 && TEXTES.raisonAbsente.length > 10);
-  // Une étiquette proposée absente de la liste garde un libellé (le sien, sinon son id) : jamais vide.
+  // Une étiquette proposée absente de la liste garde un libellé (le sien, sinon un libellé neutre, jamais l'identifiant brut) : jamais vide.
   assert.equal(ligneProposition(etatInitial(), { etiquette: 'technique', libelle: 'Technique' }, ETIQUETTES).etiquette, 'Technique');
-  assert.equal(ligneProposition(etatInitial(), { etiquette: 'technique' }, ETIQUETTES).etiquette, 'technique');
+  assert.equal(ligneProposition(etatInitial(), { etiquette: 'technique_42' }, ETIQUETTES).etiquette, 'Étiquette sans nom');
 });
 
 test('G.3 aucun champ, aucune option, aucun texte de note chiffrée de fiabilité : l’option est ignorée (interface et source)', () => {
@@ -61,7 +61,7 @@ test('G.4 « Corriger » : les étiquettes DONNÉES seulement ; un choix s’aff
   for (const mot of ['Autre…', 'Autre...', "'Facture'", "'BL'", "'Sans suite'"]) assert.ok(!source.includes(mot), `écrit en dur : ${mot}`);
   const e = choisir(etatInitial(), 'bl', PROPOSITION);
   assert.equal(e.choix, 'bl');
-  assert.deepEqual(ligneProposition(e, PROPOSITION, ETIQUETTES), { prefixe: 'Choisi :', etiquette: 'BL', sansProposition: false });
+  assert.deepEqual(ligneProposition(e, PROPOSITION, ETIQUETTES), { prefixe: 'Choisi :', etiquette: 'BL', sansProposition: false, raison: false });
   assert.equal(e.rangee, null, 'un choix ne range rien');
   // L'étiquette déjà proposée : aucun changement.
   assert.deepEqual(choisir(etatInitial(), 'facture', PROPOSITION), etatInitial());
@@ -83,6 +83,8 @@ test('G.5 « Valider » grisé sans proposition ni choix ; il envoie le choix, s
   assert.equal(etiquetteAValider(choisir(etatInitial(), 'bl', PROPOSITION), PROPOSITION), 'bl');
   const enCours = debutValidation(choix);
   assert.equal(validerPossible(enCours, SANS), false, 'double clic : rien n’est envoyé deux fois');
+  // Sans rappel « Valider » donné : le bouton reste grisé (jamais de « Validé. » sans écriture).
+  assert.equal(validerPossible(etatInitial(), PROPOSITION, { rappel: false }), false);
 });
 
 test('G.6 après validation : texte et lien donnés, « Valider » grisé jusqu’à un nouveau choix ; un échec garde « Valider » cliquable et ne range rien', () => {
@@ -120,6 +122,29 @@ test('G.7 navigateur « N sur M » : texte, flèches grisées aux bouts ou sans 
   assert.equal(sensDeTouche({ key: 'ArrowRight' }, { menuOuvert: true }), null);
   assert.equal(sensDeTouche({ key: 'ArrowRight', metaKey: true }), null);
   assert.equal(sensDeTouche({ key: 'Enter' }), null);
+  assert.equal(sensDeTouche({ key: 'ArrowRight', repeat: true }), null, 'touche gardée enfoncée : un seul passage');
+});
+
+test('G.7 (I2) pendant un « Valider » en cours : flèches ‹ › grisées et touches ← → ignorées', () => {
+  const f = () => {};
+  assert.deepEqual(etatNavigation({ position: 3, total: 7, precedent: f, suivant: f }, { enCours: true }), { texte: '3 sur 7', precedent: false, suivant: false });
+  assert.equal(sensDeTouche({ key: 'ArrowRight' }, { enCours: true }), null);
+  assert.equal(sensDeTouche({ key: 'ArrowLeft' }, { enCours: true }), null);
+});
+
+test('G.6 (I1) étiquette rangée différente de la proposition : « Choisi : <rangée> », sans l’ancienne proposition ni sa raison', () => {
+  const corrige = validationReussie(debutValidation(choisir(etatInitial(), 'bl', PROPOSITION)), 'bl', { texte: 'Rangé dans BL' });
+  assert.deepEqual(ligneProposition(corrige, PROPOSITION, ETIQUETTES), { prefixe: 'Choisi :', etiquette: 'BL', sansProposition: false, raison: false });
+  // Pièce ouverte déjà rangée ailleurs que la proposition (ou sans proposition) : même affichage.
+  assert.deepEqual(ligneProposition(etatInitial({ etiquette: 'sans_suite', texte: 'Rangé dans Sans suite' }), PROPOSITION, ETIQUETTES).prefixe, 'Choisi :');
+  assert.equal(ligneProposition(etatInitial({ etiquette: 'sans_suite' }), SANS, ETIQUETTES).etiquette, 'Sans suite');
+  // Rangée = proposée : « Proposé : Facture » et sa raison restent.
+  assert.deepEqual(ligneProposition(etatInitial({ etiquette: 'facture' }), PROPOSITION, ETIQUETTES), { prefixe: 'Proposé :', etiquette: 'Facture', sansProposition: false, raison: true });
+});
+
+test('G.8 un lecteur qui ne rend rien donne le cas vide', () => {
+  for (const r of [null, undefined, '', '   ']) assert.equal(renduVide(r), true);
+  for (const r of ['Bonjour', 0]) assert.equal(renduVide(r), false);
 });
 
 test('G.9 le gabarit n’écrit nulle part : ni requête réseau, ni stockage, ni base ; seul le rappel journaliser reçoit les événements', () => {

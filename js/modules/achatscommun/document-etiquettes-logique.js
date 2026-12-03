@@ -24,6 +24,7 @@ export const TEXTES = Object.freeze({
   suivant: 'Document suivant',
   navigation: 'Passer d’un document à l’autre',
   retour: 'Retour à la liste',
+  etiquetteSansNom: 'Étiquette sans nom',
 });
 
 /** Les options que le gabarit lit (son interface). Toute autre option est ignorée. */
@@ -58,10 +59,10 @@ export const raisonSansProposition = (p) => (p && !propositionValide(p) ? texteO
 
 const texteOuNull = (t) => { const s = String(t ?? '').replace(/\s+/g, ' ').trim(); return s || null; };
 
-/** Le libellé d'une étiquette : celui de la liste donnée, sinon celui fourni, sinon l'id. */
+/** Le libellé d'une étiquette : celui de la liste donnée, sinon celui fourni, sinon un libellé neutre (jamais l'identifiant brut). */
 export function libelleEtiquette(etiquettes, id, secours = null) {
   if (id === null || id === undefined) return null;
-  return etiquettesValides(etiquettes).find((e) => e.id === String(id))?.libelle ?? secours ?? String(id);
+  return etiquettesValides(etiquettes).find((e) => e.id === String(id))?.libelle ?? texteOuNull(secours) ?? TEXTES.etiquetteSansNom;
 }
 
 /** L'état de départ : rien de choisi ; `rangement` (pièce déjà validée) = { etiquette, texte, lien }. */
@@ -94,8 +95,11 @@ export function etiquetteAValider(etat, proposition) {
   return propositionValide(proposition)?.etiquette ?? null;
 }
 
-/** « Valider » est cliquable seulement s'il y a quelque chose à valider et qu'aucune validation n'est en cours (un double clic n'envoie rien deux fois). */
-export const validerPossible = (etat, proposition) => !etat.enCours && etiquetteAValider(etat, proposition) !== null;
+/**
+ * « Valider » est cliquable seulement s'il y a quelque chose à valider, qu'aucune validation n'est en cours (un double clic n'envoie rien deux fois)
+ * et qu'un rappel « Valider » est donné (`rappel: false` : le bouton reste grisé, rien n'est jamais affiché comme validé).
+ */
+export const validerPossible = (etat, proposition, { rappel = true } = {}) => rappel && !etat.enCours && etiquetteAValider(etat, proposition) !== null;
 
 /** Début d'une validation (le bouton se grise tout de suite). */
 export const debutValidation = (etat) => Object.freeze({ ...etat, enCours: true, erreur: null });
@@ -130,30 +134,41 @@ export function resultatValide(r) {
   return Object.freeze({ texte, lien: href && libelle ? Object.freeze({ libelle, href }) : null });
 }
 
-/** Ce que montre la ligne du haut du cadre : « Choisi : X », « Proposé : X » ou « Proposé : Pas de proposition ». */
+/**
+ * Ce que montre la ligne du haut du cadre : « Choisi : X » (un choix en attente, ou une étiquette RANGÉE différente de la proposition : la correction validée
+ * se lit, l'ancienne proposition et sa raison ne s'affichent plus), « Proposé : X » ou « Proposé : Pas de proposition ». `raison` : vrai quand la raison de la
+ * proposition (ou de son absence) doit s'afficher dessous.
+ */
 export function ligneProposition(etat, proposition, etiquettes) {
   const p = propositionValide(proposition);
-  if (etat.choix) return { prefixe: TEXTES.choisi, etiquette: libelleEtiquette(etiquettes, etat.choix), sansProposition: false };
-  if (p) return { prefixe: TEXTES.propose, etiquette: libelleEtiquette(etiquettes, p.etiquette, p.libelle), sansProposition: false };
-  return { prefixe: TEXTES.propose, etiquette: null, sansProposition: true };
+  if (etat.choix) return { prefixe: TEXTES.choisi, etiquette: libelleEtiquette(etiquettes, etat.choix), sansProposition: false, raison: false };
+  if (etat.rangee && etat.rangee !== p?.etiquette) return { prefixe: TEXTES.choisi, etiquette: libelleEtiquette(etiquettes, etat.rangee), sansProposition: false, raison: false };
+  if (p) return { prefixe: TEXTES.propose, etiquette: libelleEtiquette(etiquettes, p.etiquette, p.libelle), sansProposition: false, raison: true };
+  return { prefixe: TEXTES.propose, etiquette: null, sansProposition: true, raison: true };
 }
 
-/** Le navigateur « N sur M » : affiché seulement s'il est donné avec une position et un total cohérents ; flèches grisées aux bouts ou sans rappel. */
-export function etatNavigation(nav) {
+/** Un lecteur qui ne rend rien (null, undefined, texte vide) : le gabarit montre le cas vide. */
+export const renduVide = (r) => r === null || r === undefined || (typeof r === 'string' && r.trim() === '');
+
+/** Le navigateur « N sur M » : affiché seulement s'il est donné avec une position et un total cohérents ; flèches grisées aux bouts, sans rappel ou pendant un « Valider » (`enCours`). */
+export function etatNavigation(nav, { enCours = false } = {}) {
   if (!nav) return null;
   const position = Number(nav.position);
   const total = Number(nav.total);
   if (!Number.isInteger(position) || !Number.isInteger(total) || position < 1 || total < position) return null;
   return Object.freeze({
     texte: `${position} sur ${total}`,
-    precedent: position > 1 && typeof nav.precedent === 'function',
-    suivant: position < total && typeof nav.suivant === 'function',
+    precedent: !enCours && position > 1 && typeof nav.precedent === 'function',
+    suivant: !enCours && position < total && typeof nav.suivant === 'function',
   });
 }
 
-/** Une touche ← → passe au document voisin, sauf pendant une saisie, avec une touche de modification, ou quand un menu ou une fenêtre est ouvert. */
-export function sensDeTouche(evenement, { saisieActive = false, menuOuvert = false } = {}) {
-  if (saisieActive || menuOuvert) return null;
+/**
+ * Une touche ← → passe au document voisin, sauf pendant une saisie, avec une touche de modification, une touche gardée enfoncée (répétition),
+ * quand un menu ou une fenêtre est ouvert, ou pendant qu'un « Valider » est en cours.
+ */
+export function sensDeTouche(evenement, { saisieActive = false, menuOuvert = false, enCours = false } = {}) {
+  if (saisieActive || menuOuvert || enCours || evenement.repeat) return null;
   if (evenement.altKey || evenement.ctrlKey || evenement.metaKey || evenement.shiftKey) return null;
   if (evenement.key === 'ArrowLeft') return 'precedent';
   if (evenement.key === 'ArrowRight') return 'suivant';

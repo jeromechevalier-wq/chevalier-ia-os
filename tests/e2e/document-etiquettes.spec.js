@@ -37,7 +37,8 @@ async function pageVide(page) {
 
 /**
  * Monte le gabarit. `cfg` (sérialisable) décrit le faux lecteur et les faux rappels : `texte` (rendu du lecteur), `lecteur: 'attente' | 'erreur' | 'absent'`,
- * `erreurValider` (message d'échec du rappel « Valider »), `resultat` (ce qu'il rend), `navigation` ({ position, total, sansPrecedent }).
+ * `erreurValider` (message d'échec du rappel « Valider »), `resultat` (ce qu'il rend), `attenteValider` (ms), `sansValider` (aucun rappel donné),
+ * `navigation` ({ position, total, sansPrecedent }), `rangement` (pièce déjà rangée).
  * Les appels des rappels sont notés dans window.__appels (valider, precedent, suivant) et window.__journal.
  */
 async function monter(page, cfg = {}) {
@@ -60,9 +61,9 @@ async function monter(page, cfg = {}) {
     } : undefined;
     window.__gabarit = monterDocumentEtiquettes(document.getElementById('zone'), {
       ...c, lecteur, navigation,
-      valider: async (etiquette) => {
+      valider: c.sansValider ? undefined : async (etiquette) => {
         window.__appels.valider.push(etiquette);
-        await new Promise((r) => { setTimeout(r, 150); });
+        await new Promise((r) => { setTimeout(r, c.attenteValider ?? 150); });
         if (c.erreurValider) throw new Error(c.erreurValider);
         return c.resultat;
       },
@@ -179,6 +180,31 @@ test('G.6 après validation : texte et lien donnés, « Corriger » reste, « Va
   await capturer(cadre(page), 'G6-echec-valider');
 });
 
+test('G.6 (I1) correction validée ou pièce déjà rangée ailleurs : « Choisi : <étiquette rangée> », plus l’ancienne proposition ni sa raison', async ({ page }) => {
+  await monter(page, { ...BASE, resultat: { texte: 'Rangé dans BL', lien: { libelle: 'Voir le BL', href: '#/bl/b1' } } });
+  await choisirDansCorriger(page, 'BL');
+  await boutonValider(page).click();
+  await expect(cadre(page).locator('[data-role="de-resultat"]')).toHaveText('Rangé dans BL · Voir le BL →');
+  await expect(cadre(page).locator('[data-role="de-ligne"]')).toHaveText('Choisi : BL');
+  await expect(cadre(page).locator('[data-role="de-raison"]')).toHaveCount(0);
+  await expect(boutonValider(page)).toBeDisabled();
+  await capturer(cadre(page), 'G6-I1-correction-validee-choisi-bl');
+  await monter(page, { ...BASE, rangement: { etiquette: 'sans_suite', texte: 'Rangé dans Sans suite' } });
+  await expect(cadre(page).locator('[data-role="de-ligne"]')).toHaveText('Choisi : Sans suite');
+  await expect(cadre(page).locator('[data-role="de-raison"]')).toHaveCount(0);
+  await expect(cadre(page).locator('[data-role="de-resultat"]')).toHaveText('Rangé dans Sans suite');
+  await expect(boutonValider(page)).toBeDisabled();
+  await capturer(gabarit(page), 'G6-I1-piece-deja-rangee');
+});
+
+test('G.5 sans rappel « Valider » donné : le bouton reste grisé, rien n’est affiché comme validé', async ({ page }) => {
+  await monter(page, { ...BASE, sansValider: true });
+  await expect(boutonValider(page)).toBeDisabled();
+  await choisirDansCorriger(page, 'BL');
+  await expect(boutonValider(page)).toBeDisabled();
+  await expect(cadre(page).locator('[data-role="de-resultat"]')).toHaveCount(0);
+});
+
 test('G.7 navigateur « N sur M » : ‹ › et ← → appellent précédent / suivant ; flèches grisées aux bouts ; absent sans navigateur', async ({ page }) => {
   await monter(page, { ...BASE, navigation: { position: 3, total: 7 } });
   const nav = page.locator('[data-role="de-navigation"]');
@@ -202,6 +228,40 @@ test('G.7 navigateur « N sur M » : ‹ › et ← → appellent précédent / 
   await expect(page.locator('[data-role="de-navigation"]')).toHaveCount(0);
 });
 
+test('G.7 (I2) pendant un « Valider » en cours : ‹ › grisées, ← → ignorées ; elles reviennent après la réponse', async ({ page }) => {
+  await monter(page, { ...BASE, navigation: { position: 3, total: 7 }, attenteValider: 1500 });
+  const nav = page.locator('[data-role="de-navigation"]');
+  await boutonValider(page).click();
+  await expect(nav.locator('[data-action="nav-suivant"]')).toBeDisabled();
+  await expect(nav.locator('[data-action="nav-precedent"]')).toBeDisabled();
+  await capturer(page.locator('#zone'), 'G7-I2-valider-en-cours-fleches-grisees');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await expect(cadre(page).locator('[data-role="de-resultat"]')).toBeVisible();
+  expect(await page.evaluate(() => [window.__appels.precedent, window.__appels.suivant])).toEqual([0, 0]);
+  await expect(nav.locator('[data-action="nav-suivant"]')).toBeEnabled();
+  await page.keyboard.press('ArrowRight');
+  expect(await page.evaluate(() => window.__appels.suivant)).toBe(1);
+});
+
+test('G.7 (I3) touche → sans effet : menu « Corriger » ouvert, dernière pièce, après detruire() ; detruire() ferme le menu ouvert', async ({ page }) => {
+  await monter(page, { ...BASE, navigation: { position: 3, total: 7 } });
+  await boutonCorriger(page).click();
+  await expect(page.locator('.menu-pop')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  expect(await page.evaluate(() => window.__appels.suivant)).toBe(0);
+  await page.evaluate(() => window.__gabarit.detruire());
+  await expect(page.locator('.menu-pop')).toHaveCount(0);
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('ArrowRight');
+  await page.locator('[data-action="nav-suivant"]').click();
+  expect(await page.evaluate(() => window.__appels.suivant)).toBe(0);
+  await monter(page, { ...BASE, navigation: { position: 7, total: 7 } });
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('ArrowRight');
+  expect(await page.evaluate(() => window.__appels.suivant)).toBe(0);
+});
+
 test('G.8 états : chargement, vide (texte fourni), erreur du lecteur (texte fourni + « Réessayer » qui relit)', async ({ page }) => {
   await monter(page, { ...BASE, lecteur: 'attente' });
   await expect(page.locator('[data-etat="chargement"]')).toHaveText('Chargement…');
@@ -215,12 +275,17 @@ test('G.8 états : chargement, vide (texte fourni), erreur du lecteur (texte fou
   await capturer(gabarit(page), 'G8-erreur');
   await erreur.getByRole('button', { name: 'Réessayer' }).click();
   await expect(page.locator('[data-role="de-document"]')).toContainText('Cordialement');
+  // Un lecteur qui ne rend rien : le cas vide, pas un cadre blanc.
+  await monter(page, { ...BASE, texte: '', texteVide: 'Aucun courrier à valider' });
+  await expect(page.locator('[data-etat="vide"]')).toHaveText('Aucun courrier à valider');
+  await expect(page.locator('[data-role="de-document"]')).toHaveCount(0);
 });
 
 test('G.9 journal : un événement à l’ouverture, au choix et à « Valider » ; aucune requête réseau ni écriture de stockage pendant le tri', async ({ page }) => {
   await monter(page, BASE);
   const requetes = [];
-  page.on('request', (r) => requetes.push(r.url()));
+  // Les polices de l'appli se chargent à leur premier usage (fichiers statiques du navigateur) : elles ne comptent pas comme un appel du gabarit.
+  page.on('request', (r) => { if (!/\/assets\/fonts\/[^/]+\.woff2$/.test(r.url())) requetes.push(r.url()); });
   const stockageAvant = await page.evaluate(() => [localStorage.length, sessionStorage.length]);
   await choisirDansCorriger(page, 'BL');
   await boutonValider(page).click();
