@@ -1,5 +1,5 @@
 // Le service des ACTIONS du Courrier (module Courrier V1, PR 3, 03/12/2026) : trier une pièce, ajouter une règle, retirer une règle. Modèle : base/achats-base.js.
-// Trois actions, liste FERMÉE (ACTIONS_COURRIER) : aucune action d'étiquette (D32 : les étiquettes de départ sont posées par la base, aucune porte ne les change), aucun appel à une IA.
+// (PR 4, 03/12/2026 : cinq actions, voir plus bas.) Trois actions de la PR 3, liste FERMÉE (ACTIONS_COURRIER) : aucune action d'étiquette (D32 : les étiquettes de départ sont posées par la base, aucune porte ne les change), aucun appel à une IA.
 // Qui l'appelle : seulement la porte (route POST /action/<nom> de porte-base.js), voie `navigateur` (écran, jeton Firebase vérifié par la porte). Toute autre voie est refusée ICI,
 // avant de lire la configuration et d'ouvrir la base : n8n (le pont avec le client ne trie rien), les trois voies d'assistant (aucune écriture du Courrier par un assistant :
 // leurs outils MCP sont en lecture seule), le robot du Courrier (rôle `robot_courrier` : il propose, il ne trie pas). Un test par voie (tests/courrier-tri-regles.test.js).
@@ -13,6 +13,7 @@ import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { etiquettesActives, SQL_REGLES_ACTIVES, SQL_ETIQUETTES } from './courrier-base.js';
+import { recevoirPieceCourrier, reponseAchatsValide, ETIQUETTE_BL } from './achats-pont-courrier.js';
 import { MESSAGES_COURRIER, choisirProposition, cleVerrouRegles, formeComparee, justesse, texteDeRegle } from './courrier-regles.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
@@ -33,6 +34,9 @@ const DEFINITIONS = Object.freeze({
   courrier_trier: Object.freeze({ cles: Object.freeze({ piece_id: 'uuid', etiquette: 'code', tri_vu: 'uuid?' }), obligatoires: Object.freeze(['piece_id', 'etiquette']) }),
   courrier_ajouter_regle: Object.freeze({ cles: Object.freeze({ debut_objet: 'texte', etiquette: 'code' }), obligatoires: Object.freeze(['debut_objet', 'etiquette']) }),
   courrier_retirer_regle: Object.freeze({ cles: Object.freeze({ regle_id: 'uuid' }), obligatoires: Object.freeze(['regle_id']) }),
+  // PR 4 : refaire le rangement d'un tri dont le rangement a échoué, et l'export du module (lecture seule, aucun paramètre).
+  courrier_reessayer_rangement: Object.freeze({ cles: Object.freeze({ tri_id: 'uuid' }), obligatoires: Object.freeze(['tri_id']) }),
+  courrier_exporter: Object.freeze({ cles: Object.freeze({}), obligatoires: Object.freeze([]) }),
 });
 export const ACTIONS_COURRIER = Object.freeze(Object.keys(DEFINITIONS));
 
@@ -47,6 +51,20 @@ function valeurPermise(sorte, v) {
 // Les requêtes (valeurs toujours en paramètres ; rôle `porte` : lecture et ajout seulement).
 const SQL_VERROU = 'select pg_advisory_xact_lock(hashtextextended($1, 0))';
 const SQL_PIECE = 'select p.id, p.courriel_id, p.raison_non_gardee from public.courrier_pieces p where p.id = $1';
+// PR 4 : le fichier de la pièce (pour Achats), le dernier rangement réussi d'une pièce, l'écriture d'un rangement, le tri par identifiant.
+const SQL_PIECE_FICHIER = 'select p.courriel_id, p.nom_fichier, p.type_mime, p.fichier_path, c.recu_le from public.courrier_pieces p join public.courrier_courriels c on c.id = p.courriel_id where p.id = $1';
+const SQL_RANGEMENT_REUSSI = 'select t.etiquette from public.courrier_rangements r join public.courrier_tris t on t.id = r.tri_id where t.piece_id = $1 and r.erreur is null order by r.ordre desc limit 1';
+const SQL_RANGEMENT_AJOUT = 'insert into public.courrier_rangements (tri_id, geste, cible_module, cible_id, texte, texte_court, lien_libelle, lien_cible, erreur) '
+  + 'values ($1, \'range\', \'achats\', $2, $3, $4, $5, $6, $7)';
+const SQL_TRI_PAR_ID = 'select t.id, t.piece_id, t.etiquette from public.courrier_tris t where t.id = $1';
+// L'export (lecture seule) : une ligne de plus que la limite pour savoir si la liste a été coupée.
+export const EXPORT_LIGNES_MAX = 5000;
+const SQL_EXPORT_PIECES = 'select v.piece_id, v.courriel_id, v.recu_le, v.objet, v.nom_fichier, v.proposition, v.proposition_regle_numero, v.tri_id, v.tri_etiquette, v.tri_juste, v.tri_par, v.tri_le, '
+  + 'v.rangement_cible_module, v.rangement_cible_id, v.rangement_texte_court, v.rangement_erreur from public.v_courrier v order by v.recu_le desc, v.piece_id limit $1';
+const SQL_EXPORT_REGLES = 'select r.numero, r.debut_objet, r.etiquette, r.cree_le, r.cree_par from public.courrier_regles r order by r.numero limit $1';
+const SQL_EXPORT_JOURNAL = 'select r.numero, j.geste, j.cree_le, j.cree_par from public.courrier_regles_journal j join public.courrier_regles r on r.id = j.regle_id order by j.ordre limit $1';
+const SQL_EXPORT_SANS_PIECE = 'select c.id, c.recu_le, c.objet from public.courrier_courriels c where not exists (select 1 from public.courrier_pieces p where p.courriel_id = c.id) '
+  + 'order by c.recu_le desc, c.id limit $1';
 const SQL_DERNIER_TRI = 'select t.id from public.courrier_tris t where t.piece_id = $1 order by t.ordre desc limit 1';
 const SQL_DERNIERE_PROPOSITION = 'select x.id, x.proposition, x.regle_id from public.courrier_propositions x where x.piece_id = $1 order by x.ordre desc limit 1';
 const SQL_TRI = 'insert into public.courrier_tris (courriel_id, piece_id, etiquette, proposition_id, etiquette_proposee, regle_id, juste) values ($1, $2, $3, $4, $5, $6, $7) returning id';
@@ -99,6 +117,10 @@ export function traduireErreurCourrier(e) {
     if (detail === 'acces_base_refuse') return new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE, 'acces_base_refuse');
     // La proposition a bougé ou la pièce a été triée entre la lecture et l'écriture : le même texte que « déjà triée » (rechargement conseillé).
     if (detail === 'proposition_perimee' || detail === 'proposition_figee') return refusTexte(409, 'deja_trie');
+    // PR 4 : gardes de la base du pont vers Achats (057). Ce sont des FILETS : le service contrôle d'abord (sous le verrou de la pièce) et rend lui-même le texte de §9 « Déjà rangée… » ; ici, seulement si deux appels
+    // passaient malgré le verrou, la base refuse et on rend le texte « triée par quelqu'un d'autre » (recharge).
+    if (detail === 'tri_perime') return refusTexte(409, 'deja_trie');
+    if (detail === 'piece_rangee' || detail === 'deja_range') return refusTexte(409, 'deja_trie');
     return new ErreurPorte(400, 'refus_base', MESSAGE_REFUS_BASE);
   }
   if (code === '23505') return new ErreurPorte(409, 'conflit_numero', MESSAGE_SOUCI);   // numéro déjà pris (deux ajouts qui se croisent malgré le verrou) : « réessaie », jamais « existe déjà »
@@ -115,8 +137,9 @@ export function traduireErreurCourrier(e) {
  *  - maintenant, journal(evenement) : { action, statut, code, dureeMs } seulement (jamais d'e-mail, d'identifiant, de texte tapé).
  * Rend `{ executer(appelant, demande), actions }` ; `appelant` = { voie, email }. Succès : `{ ok: true, ... }` ; refus : lève ErreurPorte.
  */
-export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion, lireModulesActifs, maintenant = Date.now, journal = () => {} }) {
+export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion, lireModulesActifs, stockage, maintenant = Date.now, journal = () => {} }) {
   if (typeof lireModulesActifs !== 'function') throw new TypeError('creerServiceCourrierActions : lireModulesActifs est obligatoire (les étiquettes actives en dépendent)');
+  if (!stockage || typeof stockage.lire !== 'function' || typeof stockage.ecrire !== 'function') throw new TypeError('creerServiceCourrierActions : stockage est obligatoire (le pont vers Achats recopie le fichier)');
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   async function executer(appelant, demande) {
@@ -153,23 +176,31 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
 
     let rendu;
     try {
-      rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, false, async (cx) => {
-        if (action === 'courrier_trier') return trier(cx, config.espace, d, modulesActifs);
+      rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, action === 'courrier_exporter', async (cx) => {
+        if (action === 'courrier_trier') return trier(cx, config, d, modulesActifs);
+        if (action === 'courrier_reessayer_rangement') return reessayer(cx, config, d, modulesActifs);
+        if (action === 'courrier_exporter') return exporter(cx);
         if (action === 'courrier_ajouter_regle') return ajouterRegle(cx, config.espace, texte, d.etiquette, modulesActifs);
         return retirerRegle(cx, config.espace, d.regle_id, modulesActifs);
       });
     } catch (e) {
       refuser(traduireErreurCourrier(e));
     }
-    noter('ok');
+    // Un rangement raté n'est pas un échec de l'appel (le tri est gardé), mais le journal du serveur le dit, avec un code court.
+    if (rendu?.rangement && rendu.rangement.ok === false) noter('ok', `rangement_echec:${String(rendu.rangement.code ?? 'inconnu').slice(0, 24)}`);
+    else noter('ok');
     return { ok: true, ...rendu };
   }
 
   /** Trier UNE pièce (critères 3.9, 3.12, 3.19, 3.21 seconde moitié). Le verrou de la pièce est pris AVANT toute lecture. */
-  async function trier(cx, espace, d, modulesActifs) {
+  async function trier(cx, config, d, modulesActifs) {
+    const espace = config.espace;
     await cx.interroger(SQL_VERROU, [`courrier_piece:${espace}:${d.piece_id.toLowerCase()}`]);
     const piece = (await cx.interroger(SQL_PIECE, [d.piece_id])).rows[0];
     if (!piece) throw refusTexte(404, 'piece_introuvable');
+    // D33 : une pièce DÉJÀ RANGÉE dans Achats ne se re-trie pas ici (la correction se fait dans Achats) ; le texte dépend de ce qu'elle est devenue (Facture ou BL).
+    const rangee = (await cx.interroger(SQL_RANGEMENT_REUSSI, [d.piece_id])).rows[0];
+    if (rangee) throw refusTexte(409, rangee.etiquette === ETIQUETTE_BL ? 'deja_rangee_bl' : 'deja_rangee_facture');
     // « Dernier tri vu » : l'écran dit quel tri il avait sous les yeux (aucun, ou son identifiant) ; s'il n'est plus le dernier, quelqu'un a trié entre-temps : refus.
     const dernier = (await cx.interroger(SQL_DERNIER_TRI, [d.piece_id])).rows[0]?.id ?? null;
     const vu = d.tri_vu ? d.tri_vu.toLowerCase() : null;
@@ -185,7 +216,87 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     const proposee = prop?.proposition ?? null;
     const juste = justesse(d.etiquette, proposee);
     const r = await cx.interroger(SQL_TRI, [piece.courriel_id, d.piece_id, d.etiquette, prop?.id ?? null, proposee, prop?.regle_id ?? null, juste]);
-    return { tri_id: r.rows[0].id, juste };
+    const tri = { tri_id: r.rows[0].id, juste };
+    // Facture ou BL (module cible Achats) : la porte d'Achats range la pièce, sous un point de sauvegarde (un échec garde le tri). Aucune lecture automatique ici.
+    if (e.module_cible === 'achats') tri.rangement = await rangerDansAchats(cx, config, piece.id, tri.tri_id, d.etiquette);
+    return tri;
+  }
+
+  /** Appelle la porte d'Achats pour UN tri et écrit son rangement (réussi ou en erreur). Un échec d'Achats garde le tri ; une connexion perdue remonte (la transaction entière tombe). */
+  async function rangerDansAchats(cx, config, pieceId, triId, etiquette) {
+    await cx.interroger('savepoint courrier_rangement');
+    try {
+      const f = (await cx.interroger(SQL_PIECE_FICHIER, [pieceId])).rows[0];
+      if (!f) throw refusTexte(404, 'piece_introuvable');
+      const r = await recevoirPieceCourrier(cx, {
+        stockage, bucket: config.bucket, etiquette,
+        piece: { id: pieceId, courriel_id: f.courriel_id ?? null, nom_fichier: f.nom_fichier, type_mime: f.type_mime, fichier_path: f.fichier_path, recu_le: f.recu_le },
+      });
+      // Courrier ne montre que ce qu'Achats lui rend, et seulement une route interne (4.14) : sinon le rangement est refusé AVANT d'être écrit.
+      if (!reponseAchatsValide(r)) throw refusTexte(502, 'rangement_echoue');
+      await cx.interroger(SQL_RANGEMENT_AJOUT, [triId, r.id, r.texte, r.texte_court, r.lien_libelle ?? null, r.lien_cible ?? null, null]);
+      await cx.interroger('release savepoint courrier_rangement');
+      return { ok: true, cible_module: 'achats', id: r.id, fiche_id: r.fiche_id ?? null, texte: r.texte, texte_court: r.texte_court,
+        lien_libelle: r.lien_libelle ?? null, lien_cible: r.lien_cible ?? null, action_suivante: r.action_suivante ?? null };
+    } catch (err) {
+      await cx.interroger('rollback to savepoint courrier_rangement');
+      await cx.interroger('release savepoint courrier_rangement');
+      // Le texte dit à l'écran : celui d'Achats s'il est simple (refus de type, fichier introuvable), sinon le texte général ; jamais le texte de `pg`.
+      const texte = (err instanceof ErreurPorte ? String(err.message) : MESSAGES_COURRIER.rangement_echoue).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 300).trim() || MESSAGES_COURRIER.rangement_echoue;
+      // Un code COURT pour le journal du serveur (jamais le message, qui peut citer la base) : le code pg ou celui de la porte, 40 caractères au plus.
+      const codeBrut = typeof err?.code === 'string' ? err.code : 'inconnu';
+      const codeCourt = codeBrut.replace(/[^A-Za-z0-9_]/g, '_').slice(0, 40) || 'inconnu';
+      await cx.interroger(SQL_RANGEMENT_AJOUT, [triId, null, null, null, null, null, texte]);
+      return { ok: false, erreur: texte, code: codeCourt };
+    }
+  }
+
+  /** Réessayer le rangement du DERNIER tri d'une pièce (critère 4.9 bis) : même verrou de pièce que le tri, refusé si ce n'est plus le dernier tri ou si le rangement a déjà réussi. */
+  async function reessayer(cx, config, d, modulesActifs) {
+    const espace = config.espace;
+    const avant = (await cx.interroger(SQL_TRI_PAR_ID, [d.tri_id])).rows[0];
+    if (!avant) throw refusTexte(404, 'piece_introuvable');
+    await cx.interroger(SQL_VERROU, [`courrier_piece:${espace}:${String(avant.piece_id).toLowerCase()}`]);
+    // Sous le verrou : on relit tout (un tri ou un rangement a pu passer pendant l'attente).
+    const dernier = (await cx.interroger(SQL_DERNIER_TRI, [avant.piece_id])).rows[0]?.id ?? null;
+    if (String(dernier ?? '').toLowerCase() !== String(d.tri_id).toLowerCase()) throw refusTexte(409, 'deja_trie');
+    if ((await cx.interroger(SQL_RANGEMENT_REUSSI, [avant.piece_id])).rows[0]) throw refusTexte(409, 'deja_trie');
+    const { etiquettes } = await lireReglesEtEtiquettes(cx, modulesActifs);
+    const e = etiquettes.find((x) => x.code === avant.etiquette);
+    if (!e || e.module_cible !== 'achats') throw refusTexte(400, 'etiquette_non_active');
+    if (!e.active) throw refusTexte(400, 'etiquette_devenue_inactive');
+    return { tri_id: d.tri_id, rangement: await rangerDansAchats(cx, config, avant.piece_id, d.tri_id, avant.etiquette) };
+  }
+
+  /**
+   * L'export du module (critère 4.19) : lecture seule, une ligne par pièce (proposition, numéro de règle, étiquette proposée, dernier tri, juste / fausse / sans proposition, qui, quand,
+   * rangement), TOUTES les règles (retirées comprises) et leur journal, et les e-mails sans pièce. TAILLE BORNÉE : au plus EXPORT_LIGNES_MAX (5 000) lignes par liste, les plus récentes
+   * d'abord pour les pièces et les e-mails ; `coupe` dit quelles listes ont été coupées. Les textes d'e-mail sont rendus tels quels (c'est un export de données, pas un texte à
+   * exécuter) mais l'objet est coupé à 200 caractères ; aucune adresse d'expéditeur.
+   */
+  async function exporter(cx) {
+    const n = EXPORT_LIGNES_MAX + 1;
+    const pieces = (await cx.interroger(SQL_EXPORT_PIECES, [n])).rows;
+    const regles = (await cx.interroger(SQL_EXPORT_REGLES, [n])).rows;
+    const journal = (await cx.interroger(SQL_EXPORT_JOURNAL, [n])).rows;
+    const sansPiece = (await cx.interroger(SQL_EXPORT_SANS_PIECE, [n])).rows;
+    const coupe = { pieces: pieces.length > EXPORT_LIGNES_MAX, regles: regles.length > EXPORT_LIGNES_MAX, journal_regles: journal.length > EXPORT_LIGNES_MAX, courriels_sans_piece: sansPiece.length > EXPORT_LIGNES_MAX };
+    const objet = (v) => (typeof v === 'string' ? Array.from(v).slice(0, 200).join('') : null);
+    const justesseTexte = (p) => (!p.tri_id ? null : p.tri_juste === true ? 'juste' : p.tri_juste === false ? 'fausse' : 'sans_proposition');
+    return {
+      limite_par_liste: EXPORT_LIGNES_MAX,
+      coupe,
+      pieces: pieces.slice(0, EXPORT_LIGNES_MAX).map((p) => ({
+        piece_id: p.piece_id, courriel_id: p.courriel_id, recu_le: p.recu_le, objet: objet(p.objet), nom_fichier: p.nom_fichier ?? null,
+        etiquette_proposee: p.proposition ?? null, regle_numero: p.proposition_regle_numero ?? null,
+        dernier_tri: p.tri_etiquette ?? null, justesse: justesseTexte(p), tri_par: p.tri_par ?? null, tri_le: p.tri_le ?? null,
+        rangement: p.rangement_erreur ? { etat: 'echec', erreur: p.rangement_erreur }
+          : p.rangement_cible_module ? { etat: 'range', module: p.rangement_cible_module, id: p.rangement_cible_id ?? null, texte: p.rangement_texte_court ?? null } : null,
+      })),
+      regles: regles.slice(0, EXPORT_LIGNES_MAX).map((r) => ({ numero: r.numero, debut_objet: r.debut_objet, etiquette: r.etiquette, cree_le: r.cree_le, cree_par: r.cree_par })),
+      journal_regles: journal.slice(0, EXPORT_LIGNES_MAX).map((j) => ({ numero: j.numero, geste: j.geste, le: j.cree_le, par: j.cree_par })),
+      courriels_sans_piece: sansPiece.slice(0, EXPORT_LIGNES_MAX).map((c) => ({ courriel_id: c.id, recu_le: c.recu_le, objet: objet(c.objet) })),
+    };
   }
 
   /** Ajouter une règle (critères 3.5, 3.6, 3.8, 3.22) : sous le verrou de l'espace, puis recalcul des propositions des pièces non triées. */

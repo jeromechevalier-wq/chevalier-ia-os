@@ -251,6 +251,15 @@ begin
   insert into public.courrier_propositions (courriel_id, piece_id, proposition, regle_id) values (v_c, v_p, 'facture', v_r) returning id into v_pr;
   insert into public.courrier_tris (courriel_id, piece_id, etiquette, proposition_id, etiquette_proposee, regle_id, juste) values (v_c, v_p, 'facture', v_pr, 'facture', v_r, true);
 end $$;
+-- Le pont vers Achats (057) : le rangement d'un tri (une erreur, pour ne pas bloquer un futur tri) et un bordereau de livraison reçu.
+do $$
+declare v_t uuid; v_c uuid; v_p uuid;
+begin
+  select id, courriel_id, piece_id into v_t, v_c, v_p from public.courrier_tris order by cree_le limit 1;
+  insert into public.courrier_rangements (tri_id, geste, cible_module, erreur) values (v_t, 'range', 'achats', 'essai du mode d''emploi');
+  insert into public.achats_bl_recus (source_nom, source_ref, origine_module, origine_courriel_id, origine_piece_id, fichier_path, nom_fichier, type_mime, recu_le)
+    values ('courriel:courrier', v_c || '/' || v_p, 'courrier', v_c, v_p, 'courrier/' || v_c || '/' || v_p, 'bl-essai.pdf', 'application/pdf', now());
+end $$;
 set role porte;
 grant select on a_valider to public;
 

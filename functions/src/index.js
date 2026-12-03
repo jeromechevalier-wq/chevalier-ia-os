@@ -204,6 +204,7 @@ const serviceCourrierPorte = creerServiceCourrierActions({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   lireModulesActifs: lireModulesActifsCourrier,
+  stockage: creerStockageGcs(),   // PR 4 : Courrier recopie le fichier d'une pièce triée Facture ou BL vers le dossier `factures` (porte d'Achats)
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_action', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
 export const basePorte = onRequest(

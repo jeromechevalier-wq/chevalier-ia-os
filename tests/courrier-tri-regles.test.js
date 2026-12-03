@@ -23,140 +23,9 @@ import { OUTILS } from '../functions/src/mcp/outils/index.js';
 import { OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
 import { outilsDeLaMaison } from '../functions/src/mcp/outils-maison.js';
 
-const ICI = path.dirname(fileURLToPath(import.meta.url));
-const RACINE = path.join(ICI, '..');
-const ORIGINE = 'https://site-essai.web.app';
-const CLE_N8N = 'n'.repeat(64);
-const configDe = (espace) => validerConfiguration(JSON.stringify({
-  instance: 'projet-essai:europe-west9:base', base: 'chevalier_ia_essai_db', utilisateur: 'porte_fn', mot_de_passe: 'mdp-essai', espace,
-  bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [ORIGINE],
-}));
-const CONFIG = configDe('espace-a');
-const CONFIG_B = configDe('espace-b');
-const MODULES = ['achatsfactures', 'courrier'];   // Facture, BL (module achats) et Sans suite (module courrier) actives
-
-// ——— Faux PostgreSQL du Courrier : un état par espace, de vrais verrous consultatifs, un journal d'annulation (rollback).
-let compteur = 0;
-const uuidSuivant = () => `00000000-0000-4000-8000-${String(++compteur).padStart(12, '0')}`;
-const nouvelEtat = () => ({
-  etiquettes: [
-    { code: 'facture', nom_affiche: 'Facture', module_cible: 'achats', rang: 1 },
-    { code: 'bl', nom_affiche: 'BL', module_cible: 'achats', rang: 2 },
-    { code: 'sans_suite', nom_affiche: 'Sans suite', module_cible: 'courrier', rang: 3 },
-  ],
-  courriels: new Map(), pieces: new Map(), regles: [], journal: [], propositions: [], tris: [], ordre: 0,
-});
-
-function fausseBase() {
-  const etats = new Map();
-  const verrous = new Map();                    // clé → { tenu: bool, file: [] }
-  const requetes = [];
-  let ouvertures = 0;
-  const etatDe = (espace) => { if (!etats.has(espace)) etats.set(espace, nouvelEtat()); return etats.get(espace); };
-  async function prendre(cx, cle) {
-    const k = `${cx.espace}|${cle}`;
-    const v = verrous.get(k) ?? { tenu: false, file: [] };
-    verrous.set(k, v);
-    if (v.tenu) await new Promise((ok) => v.file.push(ok));
-    v.tenu = true;
-    cx.verrous.push(k);
-  }
-  function relacher(cx) {
-    for (const k of cx.verrous.splice(0)) {
-      const v = verrous.get(k);
-      const suivant = v.file.shift();
-      if (suivant) suivant(); else v.tenu = false;
-    }
-  }
-  const ouvrir = async () => {
-    ouvertures += 1;
-    const cx = { espace: null, role: null, utilisateur: null, parOu: null, verrous: [], annuler: [] };
-    return {
-      async interroger(sql, v = []) {
-        requetes.push({ sql, valeurs: v, role: cx.role });
-        if (sql === SQL_CATALOGUE_RELATIONS || sql === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
-        if (/^begin/.test(sql)) return { rows: [] };
-        if (sql.startsWith('set local role ')) { cx.role = sql.slice('set local role '.length); return { rows: [] }; }
-        if (sql.startsWith("select set_config('app.espace_id'")) { [cx.espace, cx.utilisateur] = v; cx.parOu = v[4]; return { rows: [] }; }
-        if (sql === 'commit') { cx.annuler = []; relacher(cx); return { rows: [] }; }
-        if (sql === 'rollback') { for (const f of cx.annuler.reverse()) f(); cx.annuler = []; relacher(cx); return { rows: [] }; }
-        const e = etatDe(cx.espace);
-        const ajouter = (liste, ligne) => { liste.push(ligne); cx.annuler.push(() => liste.splice(liste.indexOf(ligne), 1)); return ligne; };
-        if (sql.startsWith('select pg_advisory_xact_lock')) { await prendre(cx, v[0]); return { rows: [] }; }
-        if (sql === SQL_REGLES_ACTIVES) {
-          const retirees = new Set(e.journal.filter((j) => j.geste === 'retiree').map((j) => j.regle_id));
-          return { rows: e.regles.filter((r) => !retirees.has(r.id)).sort((a, b) => a.numero - b.numero).map((r) => ({ regle_id: r.id, numero: r.numero, debut_objet_compare: r.compare, etiquette: r.etiquette })) };
-        }
-        if (sql === SQL_ETIQUETTES) return { rows: e.etiquettes };
-        if (sql.startsWith('select p.id, p.courriel_id, p.raison_non_gardee from public.courrier_pieces')) {
-          const p = e.pieces.get(v[0]); return { rows: p ? [{ id: p.id, courriel_id: p.courriel_id, raison_non_gardee: p.raison_non_gardee }] : [] };
-        }
-        if (sql.startsWith('select t.id from public.courrier_tris t where t.piece_id = $1 order by')) {
-          const t = e.tris.filter((x) => x.piece_id === v[0]).sort((a, b) => b.ordre - a.ordre)[0]; return { rows: t ? [{ id: t.id }] : [] };
-        }
-        if (sql.startsWith('select x.id, x.proposition, x.regle_id from public.courrier_propositions')) {
-          const p = e.propositions.filter((x) => x.piece_id === v[0]).sort((a, b) => b.ordre - a.ordre)[0]; return { rows: p ? [{ id: p.id, proposition: p.proposition, regle_id: p.regle_id }] : [] };
-        }
-        if (sql.startsWith('insert into public.courrier_tris')) {
-          if (cx.role !== 'porte') { throw Object.assign(new Error('permission refusée'), { code: '42501' }); }
-          const dernier = e.propositions.filter((x) => x.piece_id === v[1]).sort((a, b) => b.ordre - a.ordre)[0];
-          if ((dernier?.id ?? null) !== v[3] || (dernier?.proposition ?? null) !== v[4] || (dernier?.regle_id ?? null) !== v[5]) throw Object.assign(new Error('x'), { code: 'P0001', detail: 'proposition_perimee' });
-          const t = ajouter(e.tris, { id: uuidSuivant(), ordre: ++e.ordre, courriel_id: v[0], piece_id: v[1], etiquette: v[2], proposition_id: v[3], etiquette_proposee: v[4], regle_id: v[5], juste: v[6], par: cx.utilisateur, par_ou: cx.parOu });
-          return { rows: [{ id: t.id }] };
-        }
-        if (sql.startsWith('select r.id from public.courrier_regles r where r.debut_objet_compare = $1')) {
-          const retirees = new Set(e.journal.filter((j) => j.geste === 'retiree').map((j) => j.regle_id));
-          const r = e.regles.find((x) => x.compare === v[0] && !retirees.has(x.id)); return { rows: r ? [{ id: r.id }] : [] };
-        }
-        if (sql.startsWith('select coalesce(max(numero), 0) + 1 as numero')) return { rows: [{ numero: Math.max(0, ...e.regles.map((r) => r.numero)) + 1 }] };
-        if (sql.startsWith('insert into public.courrier_regles (numero')) {
-          if (e.regles.some((r) => r.numero === v[0])) throw Object.assign(new Error('doublon'), { code: '23505' });
-          const r = ajouter(e.regles, { id: uuidSuivant(), numero: v[0], debut: v[1], compare: v[2], etiquette: v[3], par: cx.utilisateur, par_ou: cx.parOu });
-          return { rows: [{ id: r.id }] };
-        }
-        if (sql.startsWith('insert into public.courrier_regles_journal')) {
-          if (e.journal.some((j) => j.regle_id === v[0] && j.geste === v[1])) throw Object.assign(new Error('doublon'), { code: '23505' });
-          ajouter(e.journal, { regle_id: v[0], geste: v[1], par: cx.utilisateur }); return { rows: [] };
-        }
-        if (sql.startsWith('select r.id, exists (select 1 from public.courrier_regles_journal')) {
-          const r = e.regles.find((x) => x.id === v[0]); return { rows: r ? [{ id: r.id, retiree: e.journal.some((j) => j.regle_id === r.id && j.geste === 'retiree') }] : [] };
-        }
-        if (sql.startsWith('select p.id as piece_id, p.courriel_id, p.raison_non_gardee, c.objet from public.courrier_pieces')) {
-          const triees = new Set(e.tris.map((t) => t.piece_id));
-          return { rows: [...e.pieces.values()].filter((p) => !triees.has(p.id)).sort((a, b) => (a.id < b.id ? -1 : 1)).map((p) => ({ piece_id: p.id, courriel_id: p.courriel_id, raison_non_gardee: p.raison_non_gardee, objet: e.courriels.get(p.courriel_id).objet })) };
-        }
-        if (sql.startsWith('select 1 from public.courrier_tris t where t.piece_id = $1 limit 1')) return { rows: e.tris.some((t) => t.piece_id === v[0]) ? [{ x: 1 }] : [] };
-        if (sql.startsWith('insert into public.courrier_propositions')) {
-          if (e.tris.some((t) => t.piece_id === v[1]) && cx.role === 'porte') throw Object.assign(new Error('x'), { code: 'P0001', detail: 'proposition_figee' });
-          ajouter(e.propositions, { id: uuidSuivant(), ordre: ++e.ordre, courriel_id: v[0], piece_id: v[1], proposition: v[2], regle_id: v[3], role: cx.role }); return { rows: [] };
-        }
-        throw new Error(`requête inattendue : ${sql}`);
-      },
-      liberer() { relacher(cx); },
-    };
-  };
-  /** Pose directement un e-mail et ses pièces (sans proposition). */
-  function poser(espace, { objet = 'Objet (inventé)', pieces = [null] } = {}) {
-    const e = etatDe(espace);
-    const c = { id: uuidSuivant(), objet };
-    e.courriels.set(c.id, c);
-    const ids = pieces.map((raison, i) => { const p = { id: uuidSuivant(), courriel_id: c.id, rang: i + 1, raison_non_gardee: raison }; e.pieces.set(p.id, p); return p.id; });
-    return { courriel: c.id, pieces: ids };
-  }
-  return { ouvrir, etatDe, poser, requetes, ouvertures: () => ouvertures };
-}
-
-function monterService({ base = fausseBase(), modules = MODULES, config = CONFIG, comptes = ['lea@exemple.test'] } = {}) {
-  const evenements = [];
-  const service = creerServiceCourrierActions({ lireConfiguration: async () => config, ouvrirConnexion: base.ouvrir, lireModulesActifs: async () => modules, journal: (e) => evenements.push(e) });
-  const ecran = (email = 'lea@exemple.test') => ({ voie: 'navigateur', email });
-  const trier = (piece_id, etiquette, tri_vu = null, email) => service.executer(ecran(email), { action: 'courrier_trier', piece_id, etiquette, tri_vu });
-  const ajouter = (debut_objet, etiquette, email) => service.executer(ecran(email), { action: 'courrier_ajouter_regle', debut_objet, etiquette });
-  const retirer = (regle_id, email) => service.executer(ecran(email), { action: 'courrier_retirer_regle', regle_id });
-  return { base, service, evenements, ecran, trier, ajouter, retirer, comptes };
-}
-const refus = async (promesse) => { try { await promesse; } catch (e) { return e; } assert.fail('un refus était attendu'); };
-const propositionActuelle = (base, espace, pieceId) => base.etatDe(espace).propositions.filter((x) => x.piece_id === pieceId).sort((a, b) => b.ordre - a.ordre)[0] ?? null;
+import {
+  ICI, RACINE, ORIGINE, CLE_N8N, configDe, CONFIG, CONFIG_B, MODULES, uuidSuivant, fausseBase, fauxStockage, monterService, refus, propositionActuelle,
+} from './faux-courrier.js';
 
 // ——— Les règles pures (une règle = un début d'objet).
 const ETIQ = [{ code: 'facture', module_cible: 'achats', active: true }, { code: 'bl', module_cible: 'achats', active: true }, { code: 'sans_suite', module_cible: 'courrier', active: true }];
@@ -336,7 +205,8 @@ describe('Courrier PR 3 : ajouter et retirer une règle', () => {
     const inconnue = await refus(s.retirer('00000000-0000-4000-8000-0000000000ee'));
     assert.deepEqual([inconnue.statut, inconnue.code], [404, 'regle_introuvable']);
     // « aucune modification ni suppression possible » : la base l'impose (trigger ajout_seul et droits) : outils/base/tests/58 ; ici, le service n'a aucune action de modification.
-    assert.deepEqual([...ACTIONS_COURRIER].sort(), ['courrier_ajouter_regle', 'courrier_retirer_regle', 'courrier_trier']);
+    // PR 4 : deux actions de plus (réessayer un rangement, exporter) ; la liste reste FERMÉE (verrouillée aussi par le test 4.8).
+    assert.deepEqual([...ACTIONS_COURRIER].sort(), ['courrier_ajouter_regle', 'courrier_exporter', 'courrier_reessayer_rangement', 'courrier_retirer_regle', 'courrier_trier']);
   });
 
   test('3.8 une pièce non triée voit sa proposition recalculée (nouvelle ligne) quand une règle est ajoutée ou retirée ; après le premier tri, elle est figée', async () => {
@@ -366,7 +236,7 @@ describe('Courrier PR 3 : ajouter et retirer une règle', () => {
       lireConfiguration: async () => CONFIG, lireCleN8n: async () => CLE_N8N,
       verifierJeton: async (j) => { const t = JETONS_COURRIER[j]; if (!t) throw new Error('jeton invalide'); return t; },
       estCompteAutorise: async (email) => comptes.includes(email), ouvrirConnexion: base.ouvrir, originesParDefaut: () => [ORIGINE], stockage: {},
-      serviceCourrier: creerServiceCourrierActions({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, lireModulesActifs: async () => MODULES }),
+      serviceCourrier: creerServiceCourrierActions({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, lireModulesActifs: async () => MODULES, stockage: fauxStockage() }),
     });
     const lea = await appelerPorte(gest, '/action/courrier_ajouter_regle', { Authorization: 'Bearer lea', Origin: ORIGINE }, { debut_objet: 'FA-', etiquette: 'facture' });
     assert.equal(lea.statut, 200, lea.corps);
@@ -543,7 +413,7 @@ describe('Courrier PR 3 : la route /action à plusieurs services, les voies, les
   function monterPorte({ avecCourrier = true, avecAchats = true } = {}) {
     const base = fausseBase();
     const achats = creerServiceAchatsBase({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, estCompteAutorise: async () => true });
-    const courrier = creerServiceCourrierActions({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, lireModulesActifs: async () => MODULES });
+    const courrier = creerServiceCourrierActions({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, lireModulesActifs: async () => MODULES, stockage: fauxStockage() });
     const gestionnaire = creerGestionnaireBasePorte({
       lireConfiguration: async () => CONFIG, lireCleN8n: async () => CLE_N8N,
       verifierJeton: async (j) => { const t = JETONS_COURRIER[j]; if (!t) throw new Error('jeton invalide'); return t; },
@@ -718,7 +588,7 @@ describe('Courrier PR 3 : relecture Fable (points 2, 3, 7, 9)', () => {
 
   test('3.x3 l\'état des modules illisible : refus 503 avant la base (rien recalculé) ; lireModulesActifs est obligatoire partout', async () => {
     const base = fausseBase();
-    const s = creerServiceCourrierActions({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, lireModulesActifs: async () => { throw new Error('modules_illisibles'); } });
+    const s = creerServiceCourrierActions({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, lireModulesActifs: async () => { throw new Error('modules_illisibles'); }, stockage: fauxStockage() });
     const avant = base.ouvertures();
     const e = await refus(s.executer({ voie: 'navigateur', email: 'lea@exemple.test' }, { action: 'courrier_retirer_regle', regle_id: '00000000-0000-4000-8000-0000000000aa' }));
     assert.deepEqual([e.statut, e.code, e.message], [503, 'modules_illisibles', 'La base a un souci, réessaie dans un instant.']);
