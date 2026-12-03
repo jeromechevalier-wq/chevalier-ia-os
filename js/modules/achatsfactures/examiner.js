@@ -615,7 +615,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
 
   // ------------------------------------------------------------ « À négocier » : mettre à négocier, accepter le nouveau prix, noter le résultat
-  const PHRASE_DETAILS_ILLISIBLES = 'La date de fin et la note déjà enregistrées n’ont pas pu être lues : ferme cette fenêtre et recharge la page, sinon elles seraient effacées.';
+  const PHRASE_DETAILS_ILLISIBLES = 'L’accord valable jusqu’au et la note déjà enregistrés n’ont pas pu être lus : ferme cette fenêtre et recharge la page, sinon ils seraient effacés.';
   /** Les refus de la porte qui disent que la page n'est plus à jour : elle est relue. */
   const CODES_PRIX_PERIMES = new Set(['pas_de_depassement', 'prix_change', 'ligne_introuvable', 'decision_introuvable', 'decision_changee', 'pas_a_negocier']);
   /** Après un geste réussi : le message, le nombre jaune « Négociations » (et « Hausses de prix » quand le prix de référence a changé), puis la page relue. */

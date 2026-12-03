@@ -134,7 +134,7 @@ test('B4-4 case « Économies obtenues » : cas vide = « – ⓘ » (la bulle d
   assert.match(c, /dataset: \{ role: 'economies-vide-chiffre' \} \}, valeurManquante\(BULLE_ECONOMIES_VIDE, 'Économies obtenues'\)\), h\('p', \{ class: 'ta-sous', dataset: \{ role: 'economies-vide' \} \}, modele\.sous\)/);
   assert.match(c, /celluleRaison\('pas assez de données pour le calculer', `economies-\$\{cle\}-raison`, `Économies \$\{libelle\}`\), ' ', infoBulle\(/);
   assert.doesNotMatch(c, TIRET_SEUL);
-  assert.match(lire('js/modules/tableauachats/case-economies.js'), /BULLE_ECONOMIES_VIDE = 'Aucun prix négocié pour l’instant : note un résultat dans l’écran « Négociations » pour voir ici ce qu’il fait gagner\.'/);
+  assert.match(lire('js/modules/tableauachats/case-economies.js'), /BULLE_ECONOMIES_VIDE = 'Aucun prix convenu pour l’instant : note un résultat dans l’écran « Négociations » pour voir ici ce qu’il fait gagner\.'/);
 });
 
 test('B5 tuiles « chiffre » (Dirigeant, Pilotage) : sans chiffre = « – ⓘ » ; variation non calculable = « Variation : – ⓘ » ; la tuile vide d’un bloc (« Pas encore de données. ») ne change pas', () => {

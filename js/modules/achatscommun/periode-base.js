@@ -52,14 +52,14 @@ export async function recompterHaussesATraiter({ c = null, annoncer = null } = {
 }
 
 /**
- * Négociation des hausses : après avoir noté un résultat, cliqué « Prévoir une négociation », noté une contestation ou son résultat, le nombre « Négociations » du menu est recompté par la base. Vue absente (base sans 048) ou
+ * Négociation des hausses : après avoir noté un résultat, cliqué « À négocier », contacté le fournisseur, le nombre « Négociations » du menu est recompté par la base. Vue absente (base sans 048) ou
  * lecture en échec : compteur inconnu (le menu n'affiche rien, jamais un faux 0). `c` et `annoncer` se remplacent dans les tests.
  */
 export async function recompterNegociations({ c = null, annoncer = null } = {}) {
   const dire = annoncer ?? (await import('../../os/badges.js')).annoncerCompteur;
   try {
     if (!c) { const a = await acces(); await a.connexionPrete(); c = a.clientBase(); }
-    // Partie 2 (02/12/2026) : UN seul calcul du nombre (négociations à négocier + contestations sans résultat), celui de compterNegociations (negociations-donnees.js).
+    // Partie 2 (02/12/2026) : UN seul calcul du nombre (négociations à négocier et en discussion), celui de compterNegociations (negociations-donnees.js).
     dire(CLE_COMPTEUR_NEGOCIATIONS, await compterNegociations(c));
   } catch (e) {
     console.warn('Négociations à traiter : compteur non relu', e?.code ?? e?.message);

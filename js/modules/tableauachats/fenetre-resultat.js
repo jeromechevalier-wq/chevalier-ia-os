@@ -31,7 +31,7 @@ export async function fenetreResultatNegociation({ ligne, initial = null, ecrire
       const principe = h('p', { class: 'aide', dataset: { role: 'resultat-principe' }, hidden: etat.resultat !== 'obtenu' }, TEXTE_PRINCIPE);
       const blocObtenu = h('div', { class: 'pile resultat-obtenu', dataset: { role: 'bloc-obtenu' }, hidden: etat.resultat !== 'obtenu' },
         h('label', { class: 'bloc-champ', for: 'resultat-prix' }, h('span', { class: 'etiquette' }, `Prix obtenu (€ HT${unite})`), champPrix),
-        h('label', { class: 'bloc-champ', for: 'resultat-date-fin' }, h('span', { class: 'etiquette' }, 'Date de fin (facultatif)'), champDate),
+        h('label', { class: 'bloc-champ', for: 'resultat-date-fin' }, h('span', { class: 'etiquette' }, 'Accord valable jusqu’au (facultatif)'), champDate),
         h('p', { class: 'aide', dataset: { role: 'date-fin-information' } }, TEXTE_DATE_FIN_INFORMATION));
       const choix = (valeur) => h('label', { class: 'case', dataset: { choix: valeur } },
         h('input', { type: 'radio', name: 'resultat-negociation', value: valeur, checked: etat.resultat === valeur, dataset: { resultat: valeur },

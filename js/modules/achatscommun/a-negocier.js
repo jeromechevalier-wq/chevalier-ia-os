@@ -4,7 +4,8 @@
 // v_lignes_prix_reference ; ce fichier range et met en mots. La fenêtre « Résultat » est COMMUNE (elle sert aussi à la table des négociations, PR 3).
 import { formater, nombre } from './formats-prix.js';
 import { jjmm, parQui, jourParis } from './qui-quand.js';
-import { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, depassementsParLigne, enDepassement } from './contestations.js';
+import { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, articleUnite, depassementsParLigne, enDepassement } from './contestations.js';
+import { ETATS_DISCUSSION, LIBELLES_RESULTAT_DISCUSSION } from './negociations.js';
 
 export { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, depassementsParLigne, enDepassement };
 
@@ -29,13 +30,13 @@ export const TEXTES = Object.freeze({
   misDeCote: 'Mis de côté : tu contacteras le fournisseur depuis la table des négociations.',
   contacte: 'Fournisseur contacté : note le résultat quand il aura répondu.',
   refuseeAide: 'Le fournisseur n’a rien cédé : le prix de référence reste celui d’avant.',
-  enregistrer: '✓ Enregistrer le résultat',
+  enregistrer: '✓\u2002Enregistrer le résultat',
   titreResultat: 'Résultat',
   etatLabel: 'État de la négociation',
   negociationsFacture: 'Négociations de cette facture',
 });
 /** Les deux choix de la fenêtre « Résultat » (colonne `resultat` de la porte : obtenu | refuse). */
-export const CHOIX_RESULTAT = Object.freeze({ obtenu: 'Accord obtenu', refuse: 'Le fournisseur refuse' });
+export const CHOIX_RESULTAT = LIBELLES_RESULTAT_DISCUSSION; // une seule source : negociations.js (copié vers l'assistant)
 
 /** Pourquoi l'état de la négociation d'un article ne peut pas être montré (« – » suivi d'un ⓘ) : une phrase vraie pour chaque cas, jamais une autre. */
 export const RAISONS_ETAT = Object.freeze({
@@ -51,7 +52,7 @@ export function ligneEtatNegociation(lecture) {
 }
 
 // ------------------------------------------------------------------ Une ligne de v_discussions, rendue sûre
-const ETATS = ['a_negocier', 'en_discussion', 'accord', 'refusee', 'terminee'];
+const ETATS = ETATS_DISCUSSION;
 export function enDiscussion(x) {
   if (!x || typeof x !== 'object') return null;
   return {
@@ -235,7 +236,7 @@ export function controlerResultat(etat, contexte, aujourdhui = jourParis(new Dat
   else if (s !== null && s < 0) erreurs.somme = MESSAGES_CHAMPS.sommeNegative;
   else if (s !== null && s > 0 && contexte.ecart !== null && arrondi2(s) > arrondi2(contexte.ecart)) avertissements.somme = `Attention, la somme remboursée est plus grande que l’écart (${prix(contexte.ecart)}).`;
   const f = jourSeul(etat.dateFin);
-  if (f && aujourdhui && f < aujourdhui) avertissements.date = 'Attention, cette date de fin est déjà passée.';
+  if (f && aujourdhui && f < aujourdhui) avertissements.date = 'Attention, cette date est déjà passée.';
   return { erreurs, avertissements };
 }
 /**
@@ -255,3 +256,95 @@ export function corpsResultat({ decisionId, resultat, prix: prixSaisi, somme, da
   if (n) corps.note = n;
   return corps;
 }
+
+// ------------------------------------------------------------------ La fenêtre « Contacter le fournisseur » (PR 3a, 03/12/2026, dessin validé : table des négociations)
+export const TEXTES_CONTACT = Object.freeze({
+  titre: 'Contacter le fournisseur',
+  bouton: 'Contacter le fournisseur',
+  rienEnvoye: 'Rien n’est envoyé : copie le texte et envoie-le toi-même, ou sers-t’en pour l’appel.',
+  libelleTexte: 'Texte à copier (tu peux le modifier)',
+  copier: 'Copier le texte',
+  copie: 'Texte copié',
+  copieImpossible: 'La copie n’a pas marché : le texte est sélectionné, copie-le avec Ctrl+C.',
+  annuler: 'Annuler',
+  fait: '✓\u2002C’est fait, je l’ai contacté', // une vraie espace (demi-cadratin) après la coche : l'espace simple se voit à peine avec cette police
+  messageFait: 'Fournisseur contacté : la ligne passe « En discussion »',
+  sansFacture: 'Mis à négocier depuis Prix et hausses.',
+  agenceSansFacture: 'Pas de facture d’origine : l’agence n’est pas connue.',
+  agencePasChoisie: 'L’agence n’est pas encore choisie sur cette facture.',
+  agenceIllisible: 'L’agence n’a pas pu être lue pour l’instant.',
+  sansReference: 'Pas de prix de référence avant cette négociation.',
+  ecartSansReference: 'Pas de prix de référence : l’écart ne peut pas être calculé.',
+  prixInconnu: 'Le prix facturé n’est pas connu.',
+});
+const euroHt = (v, unite) => `${prix(v)} HT ${articleUnite(unite)}`;
+/** L'agence en une ligne : « Agence Nord · Ville-A » (nom et ville si on les a). Jamais de téléphone. */
+export const texteAgence = (a) => [texte(a?.nom_agence)?.trim(), texte(a?.ville)?.trim()].filter(Boolean).join(' · ') || null;
+/**
+ * Les champs de la fenêtre, dans l'ordre du dessin. `l` : la ligne de la table (négociation + discussion jointes) ; `lettre` : la lettre du fournisseur ; `agence` : { texte, raison }.
+ * Une donnée manquante : `valeur` null et `pourquoi` (l'écran écrit « – » suivi d'un ⓘ). Sans facture d'origine : « Prix facturé » montre le dernier prix payé.
+ */
+export function champsContact(l, { lettre = '', agence = { texte: null, raison: TEXTES_CONTACT.agenceSansFacture } } = {}) {
+  const avecFacture = Boolean(l.facture_origine_id);
+  const facturé = avecFacture && l.prix_facture_origine !== null ? l.prix_facture_origine : l.prix_avant;
+  return [
+    { cle: 'fournisseur', libelle: 'Fournisseur', valeur: lettre ? `${lettre} · ${l.fournisseur}` : l.fournisseur || null, pourquoi: 'Le nom du fournisseur n’a pas été lu.' },
+    { cle: 'agence', libelle: 'Agence', valeur: agence?.texte ?? null, pourquoi: agence?.raison ?? TEXTES_CONTACT.agenceIllisible },
+    { cle: 'article', libelle: 'Article', valeur: articleAvecReference(l) },
+    { cle: 'facture', libelle: 'Facture d’origine', valeur: avecFacture ? factureDe(l) : null, pourquoi: TEXTES_CONTACT.sansFacture },
+    { cle: 'prix-reference', libelle: 'Prix de référence', valeur: l.prix_reference_garde !== null ? euroHt(l.prix_reference_garde, l.unite_prix) : null, pourquoi: TEXTES_CONTACT.sansReference },
+    { cle: 'prix-facture', libelle: 'Prix facturé', valeur: facturé !== null && facturé !== undefined ? euroHt(facturé, l.unite_prix) : null, pourquoi: TEXTES_CONTACT.prixInconnu, attention: true },
+    { cle: 'ecart', libelle: 'Écart', valeur: texteEcartContact(l), pourquoi: TEXTES_CONTACT.ecartSansReference },
+  ];
+}
+/** « FA-1042 du 01/12 » (ou « FA-1042 » sans date) d'une ligne de la table. */
+export const factureDe = (l) => `${numeroFacture(l.facture_origine_numero)}${l.facture_origine_date ? ` du ${jjmm(l.facture_origine_date)}` : ''}`;
+/** « +5,00 € × 10 palettes = +50,00 € HT » ; sans quantité : « +5,00 € par palette » ; sans prix de référence : null. */
+export function texteEcartContact(l) {
+  const facturé = l.facture_origine_id && l.prix_facture_origine !== null ? l.prix_facture_origine : l.prix_avant;
+  if (facturé === null || facturé === undefined || l.prix_reference_garde === null) return null;
+  const unitaire = arrondi2(facturé - l.prix_reference_garde);
+  const u = texte(l.unite_prix)?.trim() || 'unité';
+  if (l.facture_origine_id && l.quantite_origine !== null && l.ecart_demande !== null) return `${signe(unitaire)} × ${quantiteUnite(l.quantite_origine, l.unite_prix)} = ${signe(l.ecart_demande)} HT`;
+  return `${signe(unitaire)} par ${u}`;
+}
+/**
+ * Le texte tout prêt (dessin validé, modifiable ; rien n'est enregistré). Avec facture d'origine : « Votre facture FA-1042 du 01/12 compte le … à 100,00 € HT la palette. »
+ * Sans facture (ligne venue de Prix et hausses) : « Le dernier prix de … est de … ». « Jusqu'ici, cet article nous était facturé … » seulement s'il y a un prix de référence gardé.
+ * `entreprise` : le nom de l'entreprise lu dans les réglages de l'espace ; inconnu : rien après « Cordialement, ».
+ */
+export function texteContact(l, { entreprise = '' } = {}) {
+  const avecFacture = Boolean(l.facture_origine_id) && l.prix_facture_origine !== null;
+  const nom = l.designation ?? nomArticle(l);
+  const lignes = ['Bonjour,'];
+  if (avecFacture) lignes.push(`Votre facture ${numeroFacture(l.facture_origine_numero)}${l.facture_origine_date ? ` du ${jjmm(l.facture_origine_date)}` : ''} compte le ${nom} à ${euroHt(l.prix_facture_origine, l.unite_prix)}.`);
+  else lignes.push(`Le dernier prix de ${nom} est de ${l.prix_avant !== null && l.prix_avant !== undefined ? euroHt(l.prix_avant, l.unite_prix) : 'prix inconnu'}.`);
+  if (l.prix_reference_garde !== null) lignes.push(`Jusqu’ici, cet article nous était facturé ${euroHt(l.prix_reference_garde, l.unite_prix)}.`);
+  const unit = avecFacture && l.prix_reference_garde !== null ? arrondi2(l.prix_facture_origine - l.prix_reference_garde) : null;
+  if (avecFacture && l.ecart_demande !== null && l.quantite_origine !== null && unit !== null) lignes.push(`L’écart est de ${prix(l.ecart_demande)} HT sur cette facture (${quantiteUnite(l.quantite_origine, l.unite_prix)} × ${prix(unit)}). Pouvons-nous en parler ?`);
+  else lignes.push('Pouvons-nous en parler ?');
+  lignes.push('Cordialement,');
+  const societe = texte(entreprise)?.trim();
+  if (societe) lignes.push(societe);
+  return lignes.join('\n');
+}
+/** Le corps de `noter_contact_decision` (jamais d'identité). */
+export const corpsContact = (decisionId) => ({ decision_id: decisionId });
+
+// ------------------------------------------------------------------ La fenêtre « Résultat » ouverte depuis la table ou une carte
+/** L'« alarme » que la fenêtre commune attend pour l'en-tête et l'unité, fabriquée avec la ligne de v_negociations (la table et la carte n'ont pas d'alarme de facture). */
+export const alarmeDeNegociation = (n) => ({ designation: n?.designation ?? null, reference_fournisseur: n?.reference_fournisseur ?? null, fournisseur: n?.fournisseur ?? '', unite_prix: n?.unite_prix ?? null });
+/** « Dernier prix : 105,00 € / palette le 18/11 · prix moyen sur 12 mois : 101,00 € / palette » (une donnée manquante est dite) : gardé de l'ancienne fenêtre (spec § 10). */
+export function lignePrixAvant(n, libelleMoyen = 'prix moyen') {
+  const unite = n.unite_prix ? ` / ${n.unite_prix}` : '';
+  const dernier = n.prix_avant !== null && n.prix_avant !== undefined ? `Dernier prix : ${prix(n.prix_avant)}${unite}${n.date_avant ? ` le ${jjmm(n.date_avant)}` : ''}` : 'Dernier prix : inconnu';
+  const moyen = n.prix_moyen_avant !== null && n.prix_moyen_avant !== undefined ? `${libelleMoyen} : ${prix(n.prix_moyen_avant)}${unite}` : 'prix moyen inconnu';
+  return `${dernier} · ${moyen}`;
+}
+/** La négociation d'une ligne de la table (négociation + discussion jointes) sous la forme que lit la fenêtre « Résultat » (enDiscussion) : sa ligne de v_discussions, ou, sans elle (base sans 052), reconstruite avec ce que v_negociations porte. */
+export function discussionDeNegociation(l) {
+  return l.discussion ?? enDiscussion({ decision_id: l.decision_id, article_fournisseur_id: l.article_fournisseur_id, etat: l.etat_discussion, decide_par: l.decide_par, decide_le: l.decide_le,
+    prix_decision: l.prix_avant, contacte_le: l.contacte_le, contacte_par: l.contacte_par, resultat: l.resultat, prix_obtenu: l.prix_obtenu, somme_remboursee: l.somme_remboursee, prix_reference_garde: l.prix_reference_garde });
+}
+export const TEXTE_DATE_FIN_INFORMATION = 'Pour mémoire seulement : après cette date, le prix de référence ne change pas tout seul et les alertes continuent.';
+export const LIBELLE_ACCORD_VALABLE = 'Accord valable jusqu’au';

@@ -165,11 +165,11 @@ test('B4-2 plus de « Préparer l’appel » (retiré le 02/12/2026) ; « Écono
   await capturer(page, info, 'B4-2-appel-et-economies');
 });
 
-test('B4-3 cas vide : un fournisseur sans négociation dit « Aucun article à négocier chez ce fournisseur » et « Aucun prix négocié pour l’instant », sans montant ni légende inventés', async ({ page }, info) => {
+test('B4-3 cas vide : un fournisseur sans négociation dit « Aucun article à négocier chez ce fournisseur » et « Aucun prix convenu pour l’instant », sans montant ni légende inventés', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_B);
   await expect(cadre(page).locator('[data-role="negociation-vide"]')).toHaveText('Aucun article à négocier chez ce fournisseur.');
-  await expect(cadre(page).locator('[data-role="economies-vide"]')).toHaveText('Aucun prix négocié chez ce fournisseur pour l’instant.');
+  await expect(cadre(page).locator('[data-role="economies-vide"]')).toHaveText('Aucun prix convenu chez ce fournisseur pour l’instant.');
   await expect(cadre(page).locator('[data-action="preparer-appel"]')).toHaveCount(0);
   await expect(cadre(page).locator('[data-role="legende-fournisseurs"]')).toHaveCount(0);
   await capturer(page, info, 'B4-3-cas-vide');
@@ -285,7 +285,7 @@ test('B5-2 ⓘ du surcoût au prix moyen : le moins cher peut être un autre fou
   await capturer(page, info, 'B5-2-bulle-surcout-moyen');
 });
 
-test('B5-3 ⓘ des économies au dernier prix : (dernier prix au moment de la décision − prix obtenu) × quantité, avec les dates, total de la base', async ({ page }, info) => {
+test('B5-3 ⓘ des économies au dernier prix : (dernier prix au moment de la décision − prix convenu) × quantité, avec les dates, total de la base', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   const bulle = await ouvrirBulle(page, 'voir-calcul-economies-dernier-total');
@@ -296,7 +296,7 @@ test('B5-3 ⓘ des économies au dernier prix : (dernier prix au moment de la d�
   await capturer(page, info, 'B5-3-bulle-economies-dernier');
 });
 
-test('B5-4 ⓘ des économies au prix moyen : (prix moyen au jour où le résultat a été noté − prix obtenu) × quantité ; les deux bulles s’ouvrent sans JavaScript (HTML natif)', async ({ page }, info) => {
+test('B5-4 ⓘ des économies au prix moyen : (prix moyen au jour où le résultat a été noté − prix convenu) × quantité ; les deux bulles s’ouvrent sans JavaScript (HTML natif)', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   const bulle = await ouvrirBulle(page, 'voir-calcul-economies-moyen-total');

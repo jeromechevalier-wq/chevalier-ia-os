@@ -133,7 +133,7 @@ export function reglagesExportTableauAchats(page) {
     // Négociation des hausses (048) : les résultats notés (prix obtenu, refus, note), tout l'historique, y compris les résultats remplacés.
     h('section', { class: 'carte-section', id: 'reglages-export-resultats-negociations' },
       h('h2', {}, icone('download', { taille: 18 }), 'Résultats des négociations'),
-      h('p', { class: 'aide' }, 'Télécharge tous les résultats notés après une négociation : article, fournisseur, prix obtenu ou refus, date de fin, note, qui et quand, y compris les résultats remplacés.'),
+      h('p', { class: 'aide' }, 'Télécharge tous les résultats notés après une négociation : article, fournisseur, prix convenu ou refus, somme remboursée, « accord valable jusqu’au », note, qui et quand, y compris les résultats remplacés.'),
       h('div', { class: 'ligne-boutons' },
         h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-resultats-negociations' }, onclick: () => exporterResultatsNegociations() }, icone('download', { taille: 16 }), 'Exporter les résultats'))),
     // Négociation des hausses, partie 2 (051) : les contestations (une facture plus chère que le prix négocié) et l'historique de leurs résultats.

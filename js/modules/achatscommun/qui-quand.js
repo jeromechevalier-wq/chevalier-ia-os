@@ -20,7 +20,7 @@ export function jourParis(v) {
 /** « JJ/MM » d'un horodatage, à l'heure de Paris. */
 export const jjmm = (v) => { const j = jourParis(v); return j ? `${j.slice(8, 10)}/${j.slice(5, 7)}` : ''; };
 
-/** Prénom tiré d'une adresse : la partie avant « @ », coupée au premier point, tiret ou chiffre, avec une majuscule (« alice.martin@… » → « Alice »). */
+/** Prénom tiré d'une adresse : la partie avant « @ », coupée au premier point, tiret ou chiffre, avec une majuscule (« prenom.nom@… » → « Prenom »). */
 export function prenomDe(email) {
   const e = String(email ?? '').trim().toLowerCase();
   const local = e.includes('@') ? e.slice(0, e.indexOf('@')) : '';
