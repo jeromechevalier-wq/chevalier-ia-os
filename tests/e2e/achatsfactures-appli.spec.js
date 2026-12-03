@@ -1881,11 +1881,14 @@ const SANS_SIREN = { id: 'fo2', siren: null, nom: 'Atelier sans numéro', statut
 const appelsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin.startsWith('/action/') && !a.chemin.startsWith('/action/iban')).map((a) => ({ action: a.chemin.slice(8), corps: a.corps })));
 const rechercheVolet = (page) => volet(page).locator('[data-role="volet-corps"] input, .af-volet-outils input').first();
 
-test('V6 fiche fournisseur : « Modifier » le nom et l\'e-mail ; seul ce qui a changé part à la porte (modifier_fournisseur) ; e-mail invalide refusé avec une phrase ; l\'e-mail saisi remplace celui de la facture', async ({ page }, info) => {
+test('V6 fiche fournisseur : « Modifier » le nom et l\'e-mail ; seul ce qui a changé part à la porte (modifier_fournisseur) ; e-mail invalide refusé avec une phrase ; sans e-mail saisi, « – ⓘ » (jamais celui d\'une facture)', async ({ page }, info) => {
   await ouvrirAppli(page);
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
-  await expect(fiche(page).locator('[data-ligne="email"] dd')).toHaveText('—');
+  // PR A d'Achats (A.5, D36) : sans e-mail saisi à la main, la case montre « – » + ⓘ (jamais l'adresse d'envoi d'une facture).
+  await expect(fiche(page).locator('[data-ligne="email"] dd [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
+  await expect(fiche(page).locator('[data-ligne="email"] dd [role="tooltip"]')).toHaveText('Aucun e-mail saisi : ajoute-le à la main dans la fiche du fournisseur.');
+  await capturer(page, info, 'V6-fiche-fournisseur-sans-email');
   await fiche(page).locator('[data-action="modifier-fiche"]').click();
   await expect(fiche(page)).toHaveAttribute('data-mode', 'modification');
   await expect(fiche(page).locator('[data-champ="nom"]')).toHaveValue('Point Q Matériaux');

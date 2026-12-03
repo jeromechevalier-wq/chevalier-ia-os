@@ -31,10 +31,8 @@ export const euros = (n) => (n === null || n === undefined ? '—' : n.toLocaleS
  */
 export const BULLES_FACTURE = Object.freeze({
   nonLu: 'Non lu sur la facture.',
-  expediteur: 'Expéditeur inconnu : la facture n’est pas arrivée par e-mail, ou son courriel n’a pas pu être lu.',
   recue: 'Date de réception inconnue : elle n’est pas enregistrée.',
   delai: 'Aucune facture validée ce mois : pas de délai à calculer.',
-  courriel: 'Non lu dans le courriel.',
 });
 
 /** Euros d'une facture ou d'un avoir : un avoir s'affiche en négatif (−100,00 €). */

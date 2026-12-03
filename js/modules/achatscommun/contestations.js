@@ -37,7 +37,6 @@ export const TEXTES_CONTESTATION = Object.freeze({
   montantManquant: 'Indique le montant obtenu, ou choisis « Refusé ».',
   resultatManquant: 'Choisis le résultat de la contestation.',
   agencePasChoisie: 'L’agence se choisit dans « Ta décision ».',
-  sansExpediteur: 'Facture ajoutée à la main : pas d’expéditeur.',
   contestationsIllisibles: 'Les contestations n’ont pas pu être lues : recharge la page.',
   naissance: 'Une contestation naît du bouton « Contester » d’une facture.',
 });
@@ -196,11 +195,10 @@ export function texteEcart(a) {
   return `${signe(a.ecart_unitaire)} × ${quantiteUnite(a.quantite, a.unite_prix)} = ${signe(a.ecart_montant)} HT`;
 }
 /** Les champs de la fenêtre, dans l'ordre du dessin. Une donnée manquante : `valeur` null et `pourquoi` (l'écran écrit « – » suivi d'un ⓘ). */
-export function champsContester(a, { lettre = '', agence = null, expediteur = null } = {}) {
+export function champsContester(a, { lettre = '', agence = null } = {}) {
   return [
     { cle: 'fournisseur', libelle: 'Fournisseur', valeur: lettre ? `${lettre} · ${a.fournisseur}` : a.fournisseur || null, pourquoi: 'Le nom du fournisseur n’a pas été lu.' },
     { cle: 'agence', libelle: 'Agence', valeur: texte(agence), pourquoi: TEXTES_CONTESTATION.agencePasChoisie },
-    { cle: 'expediteur', libelle: 'Envoyée par', valeur: texte(expediteur), pourquoi: TEXTES_CONTESTATION.sansExpediteur },
     { cle: 'article', libelle: 'Article', valeur: articleAvecReference(a) },
     { cle: 'prix-negocie', libelle: 'Prix négocié', valeur: `${prix(a.prix_reference)} HT${a.fixe_le ? ` le ${formater(a.fixe_le, 'date')}` : ''}` },
     { cle: 'prix-facture', libelle: 'Prix facturé', valeur: `${a.nbLignes > 1 && !a.memePrix ? 'jusqu’à ' : ''}${prix(a.prix_facture)} HT`, attention: true },

@@ -52,15 +52,6 @@
 .favori-erreur { margin: var(--esp-1) 0 0; }
 @media (max-width: 767px) { .filtre-periode { grid-template-columns: 1fr; } }
 
-/* Barre du score de confiance (affichée par la page Examiner, étape 8b ; le composant est porté ici avec ses tests). */
-.score-barre { display: grid; gap: var(--esp-2); width: 100%; padding: var(--esp-5) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); color: var(--texte); text-align: left; cursor: pointer; font: inherit; }
-.score-barre .score-valeur { font-size: var(--fs-chiffre); font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
-.score-barre .score-phrase, .score-barre .score-pied { color: var(--texte2); font-size: var(--fs-menu); }
-.score-barre .score-pied { display: flex; justify-content: space-between; gap: var(--esp-4); flex-wrap: wrap; }
-.score-rail { display: block; height: 8px; border-radius: 999px; background: var(--survol); overflow: hidden; }
-.score-remplissage { display: block; height: 100%; border-radius: 999px; background: var(--succes); }
-.score-orange .score-remplissage { background: var(--attention); }
-.score-rouge .score-remplissage { background: var(--retard); }
 
 /* Page « Examiner » (PR 8b) : le PDF à gauche, les vérifications à droite ; sur téléphone, une page à la fois (deux onglets). Aucune couleur ni taille en dur : seulement les variables de tokens.css. */
 .page-examiner { min-width: 0; }
@@ -83,8 +74,6 @@
 /* Titres de colonnes : même marge que les cases (sans bouton de tri, « .tableau th » n'en a aucune : les titres se touchaient). */
 .tableau-lignes th { padding: var(--esp-3) var(--esp-5); white-space: nowrap; }
 .tableau-lignes td.montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.message-extrait, .message-courriel { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 var(--esp-3); }
-.message-courriel { max-height: 50vh; overflow-y: auto; padding: var(--esp-3); border: 1px solid var(--bordure); border-radius: var(--rayon-petit); background: var(--panneau2); }
 .ligne-info { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; }
 .ligne-info .valeur-info { overflow-wrap: anywhere; }
 .liste-pieces { margin: 0; padding-left: var(--esp-6); }
@@ -96,10 +85,10 @@
 .controle-ok .controle-icone { color: var(--succes); }
 .controle-alerte .controle-icone { color: var(--attention); }
 .controle-anomalie .controle-icone { color: var(--retard); }
-.controle-indisponible .controle-icone, .controle-sans_objet .controle-icone, .controle-bientot { color: var(--texte2); }
+.controle-indisponible .controle-icone, .controle-bientot { color: var(--texte2); }
 .controle-explique { padding: var(--esp-3) 0; border-top: 1px solid var(--bordure); }
 .controle-explique p { margin: var(--esp-1) 0; }
-.dialogue-controles .dialogue-corps, .dialogue-courriel .dialogue-corps { max-height: 70vh; overflow-y: auto; }
+.dialogue-controles .dialogue-corps { max-height: 70vh; overflow-y: auto; }
 .actions-decision { display: flex; flex-wrap: wrap; gap: var(--esp-3); margin-top: var(--esp-3); }
 .alertes-decision ul { margin: var(--esp-2) 0; padding-left: var(--esp-6); }
 .alertes-decision textarea, .dialogue-formulaire textarea.champ { width: 100%; box-sizing: border-box; }

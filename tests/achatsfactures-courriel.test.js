@@ -1,8 +1,10 @@
 import { describe, test } from 'node:test'
 import { expect, espion } from './_expect-achatsfactures.js'
-import { courrielAffichable, LONGUEUR_MAX_MESSAGE, preparerMessage } from '../js/modules/achatsfactures/courriel.js'
+import * as courriel from '../js/modules/achatsfactures/courriel.js'
 
-describe('préparer le message de l’expéditeur', () => {
+const { LONGUEUR_MAX_MESSAGE, preparerMessage } = courriel
+
+describe('préparer le message d’un e-mail (gardé pour l’écran de tri de Courrier)', () => {
   test('vide, espaces ou absent : rien à afficher', () => {
     expect(preparerMessage(null)).toBeNull()
     expect(preparerMessage(undefined)).toBeNull()
@@ -25,10 +27,9 @@ describe('préparer le message de l’expéditeur', () => {
   test('retire les caractères de contrôle', () => {
     expect(preparerMessage('a\u0000b\u0007c')).toBe('abc')
   })
-  test('courrielAffichable : faux sans texte', () => {
-    expect(courrielAffichable(null)).toBe(false)
-    expect(courrielAffichable({ corps_texte: ' ' })).toBe(false)
-    expect(courrielAffichable({ corps_texte: 'Bonjour' })).toBe(true)
+  test('A.9 (PR A d’Achats, D38) courrielAffichable est retiré : l’écran d’une facture n’affiche plus d’e-mail, preparerMessage reste', () => {
+    expect(courriel.courrielAffichable).toBe(undefined)
+    expect(courriel.COLONNES_COURRIEL).toBe(undefined)
+    expect(typeof courriel.preparerMessage).toBe('function')
   })
 })
-

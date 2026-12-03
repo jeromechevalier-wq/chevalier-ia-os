@@ -97,7 +97,7 @@ describe('A53 la même fiche sur les deux écrans', () => {
     const MAINTENANT = new Date('2026-11-29T10:00:00Z');
     const [a] = commun.fournisseursDuVolet(parFactures, MAINTENANT);
     const [b] = commun.fournisseursDuVolet(parFiche, MAINTENANT);
-    for (const k of ['id', 'nom', 'siren', 'emailSaisi', 'emailFacture', 'emailsLus', 'nbFactures', 'derniere', 'ibansLus']) assert.deepEqual(b[k], a[k], k);
+    for (const k of ['id', 'nom', 'siren', 'emailSaisi', 'email', 'emailsLus', 'nbFactures', 'derniere', 'ibansLus']) assert.deepEqual(b[k], a[k], k);
     assert.deepEqual(b.agences, a.agences);
     assert.equal(b.agences[0].adresseLue, '1 rue Fictive');
     assert.deepEqual(b.ibans, a.ibans);

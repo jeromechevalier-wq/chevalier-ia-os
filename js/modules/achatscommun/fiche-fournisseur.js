@@ -9,7 +9,7 @@
 //  - `vivant()` : faux une fois l'écran quitté (une réponse tardive n'y touche plus) ; `lireModeEmploi()` : le mode d'emploi de la base (null : comme avant) ;
 //  - `racine()` : l'élément qui contient la fiche.
 // Aucune écriture directe ici : tout passe par `donnees()`.
-import { h, icone, iconeInfo, toast } from '../../os/ui.js';
+import { h, icone, iconeInfo, toast, valeurManquante } from '../../os/ui.js';
 import { creerFiche } from './fiche.js';
 import { fenetreAction } from './fenetre-action.js';
 import { bulleCadenas } from './cadenas.js';
@@ -24,7 +24,8 @@ import { etiquetteTest, peutCocherEssai, LIBELLE_CASE_ESSAI, AIDE_ESSAI } from '
 import { initiales, masquerIban, motifChangementIban, texteHistoriqueIban, MESSAGE_IBAN_RETIRE, lignesSelonModeEmploi, saisieSelonModeEmploi, verifierFournisseurFiche, verifierAgence, LIMITES_FICHES,
   ibanDuBouton, ibanFauxDeLaFiche, autresIbans } from './fiche-fournisseur-logique.js';
 
-const MENTION_EMAIL_FACTURE = '(lu sur la dernière facture)';
+/** Bulle du « – ⓘ » de la case E-mail quand rien n'est saisi à la main (PR A d'Achats, A.5, D36). */
+export const BULLE_EMAIL_FOURNISSEUR = 'Aucun e-mail saisi : ajoute-le à la main dans la fiche du fournisseur.';
 const NOTE_VERIFIE = 'Si le fournisseur t’annonce un nouvel IBAN, clique sur « Le fournisseur a changé d’IBAN » : l’IBAN vérifié deviendra un ancien IBAN.';
 const NOTE_A_VERIFIER = 'Un IBAN à vérifier ou suspect se vérifie avec « J’ai vérifié / J’ai appelé ». Chaque facture reste contrôlée (IBAN nouveau ou changé = alerte).';
 
@@ -145,12 +146,12 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       // A48 : sans IBAN en cours (aucun, ou seulement d'anciens ou de faux, par exemple juste après « Oui, il a changé d'IBAN ») ; grisé chez Supabase, raison dessous.
       fo.ibansLus && !fo.ibans.some((x) => ['verifie', 'a_verifier', 'suspect'].includes(x.etat)) ? boutonSaisir(fo) : null,
     ].filter(Boolean);
-    // E-mail : celui saisi d'abord ; à défaut, celui lu sur la dernière facture, avec sa mention. Le champ ne reprend que l'e-mail saisi (vide = garder celui de la facture).
-    const valeurEmail = fo.emailSaisi ?? (fo.emailFacture ? h('span', {}, fo.emailFacture, ' ', h('span', { class: 'aide', dataset: { role: 'email-facture' } }, MENTION_EMAIL_FACTURE)) : '—');
+    // E-mail : seulement celui saisi à la main ; sans saisie, « – ⓘ » (composant commun, règle du 02/12/2026). L'e-mail d'origine des factures n'est plus jamais repris (D36).
+    const valeurEmail = fo.emailSaisi ?? valeurManquante(BULLE_EMAIL_FOURNISSEUR, 'E-mail');
     const lignesFournisseur = [
       { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: fo.nom, modifiable: true }, { cle: 'siren', champBase: 'siren', libelle: 'SIREN', valeur: fo.siren ?? '—', manque: BULLES_FICHE_FOURNISSEUR.siren },
       { cle: 'agences', libelle: 'Agence(s)', valeur: agences, manque: bulleLigneFiche(fo, 'agences') }, ...lignesSiret(fo.agences), // A46 : plus de ligne « Adresse » (pas d'adresse de siège ; les villes sont dans « Agence(s) »)
-      { cle: 'email', champBase: 'email', libelle: 'E-mail', valeur: valeurEmail, saisie: fo.emailSaisi ?? '', modifiable: true, placeholder: fo.emailFacture ?? 'compta@fournisseur.fr' },
+      { cle: 'email', champBase: 'email', libelle: 'E-mail', valeur: valeurEmail, saisie: fo.emailSaisi ?? '', modifiable: true, placeholder: 'compta@fournisseur.fr' },
     ];
     const fiche = creerFiche({
       lignes: lignesSelonModeEmploi(lireModeEmploi(), 'fournisseurs', [

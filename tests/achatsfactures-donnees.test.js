@@ -185,8 +185,8 @@ const css = readFileSync(new URL('../css/achatsfactures.css', import.meta.url), 
 const sansCommentaires = (t) => t.replace(/^\s*\/\/.*$/gm, '');
 
 describe('verrous du module', () => {
-  test('le module a ses fichiers (logique, contrôles, pastilles, score, favoris, données, export, composants, écran, index)', () => {
-    for (const f of ['logique', 'controles', 'pastilles', 'score', 'favoris', 'donnees', 'export-csv', 'export', 'composants', 'ecran', 'index']) expect(fichiers).toContain(`${f}.js`)
+  test('le module a ses fichiers (logique, contrôles, pastilles, favoris, données, export, composants, écran, index)', () => {
+    for (const f of ['logique', 'controles', 'pastilles', 'favoris', 'donnees', 'export-csv', 'export', 'composants', 'ecran', 'index']) expect(fichiers).toContain(`${f}.js`)
   })
   test('aucun appel réseau écrit dans le module (même en commentaire) et aucune adresse https', () => {
     for (const [nom, texte] of Object.entries(code)) {
