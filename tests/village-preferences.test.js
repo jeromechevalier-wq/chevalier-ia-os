@@ -43,7 +43,7 @@ test('I2-bis câblage : l’or est branché à chaque session hors portail (visi
   assert.match(main, /preferencesAccueil\.accueil === 'classique' && segs\.length === 1 && segs\[0\] === ROUTE_VILLAGE\) \{ naviguer\(accueilClassique, \{ remplacer: true \}\); return; \}/);
   // lecture seulement avec un village, lancée avant le montage des modules, attendue après, puis arrêt si la session a changé
   assert.match(main, /const lecturePreferences = !portail && besoinsMaison\.length \? lirePreferences\(\{ uid: compte\.uid \}\) : null;/);
-  assert.ok(main.indexOf('const lecturePreferences') < main.indexOf('await m.monter()') && main.indexOf('await m.monter()') < main.indexOf('await lecturePreferences'));
+  assert.ok(main.indexOf('const lecturePreferences') < main.indexOf('await monterModules(MODULES)') && main.indexOf('await monterModules(MODULES)') < main.indexOf('await lecturePreferences'));
   assert.match(main, /if \(generation !== generationSession\) return;/);
   assert.match(main, /function fermerSession\(\) \{\n  generationSession \+= 1;\n  preferencesAccueil = defautsAccueil\(\);\n  accueilClassique = ROUTE_DEFAUT;/);
   const or = lire('js/os/village-or.js');
