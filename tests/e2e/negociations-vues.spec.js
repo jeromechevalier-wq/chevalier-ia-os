@@ -79,11 +79,12 @@ test('P7.7 le menu « Négociations » ouvre la vue « À traiter » : un onglet
   await expect(ecran(page).locator('[data-action="exporter-negociations"]')).toBeEnabled();
   await expect(ecran(page).locator('[data-action="filtres"]')).toBeVisible();
   await chiffreMenu(page, 3); // le chiffre jaune du menu = le nombre de lignes de la phrase
+  await page.mouse.move(900, 5); // la bulle du menu (survol) ne doit pas figurer sur la capture
   await capture(page, 'P7.7-menu-a-traiter');
-  // Thème clair : la page à vues est lisible dans les deux thèmes (variables du thème, aucune couleur écrite en dur).
-  await page.emulateMedia({ colorScheme: 'light' });
+  // Thème clair : le thème vient de data-theme (pas du réglage du navigateur) ; la page à vues est lisible dans les deux thèmes.
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
   await capture(page, 'P7.7-menu-a-traiter-clair');
-  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
 });
 
 test('P7.8 « Vue ▾ » : 4 vues fournies, coche sur la vue courante ; « Fermées » = 2 lignes, adresse remplacée sans entrée d’historique, recherche et filtres retirés, tri gardé, « Enregistrer comme nouvelle vue » absent', async ({ page }) => {
