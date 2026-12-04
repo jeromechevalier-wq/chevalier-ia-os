@@ -53,9 +53,8 @@ export async function poserFauxCourrier(page, options = {}) {
     const faux = { pieces: structuredClone(pieces), etiquettes, boites, opts };
     window.__faux = faux;
     window.__appels = [];
-    window.__lectures = [];
     const ligneFacture = (id, numero, nb) => ({ id, chantier_id: null, fournisseur: 'Fournisseur Exemple', numero, date_facture: '2026-12-01', montant_ht: 100, montant_tva: 20, montant_ttc: 120, statut: 'a_valider', motif_refus: null, date_decision: null,
-      decide_par: null, fichier_path: `espace-essai/${id}.pdf`, created_at: `2026-12-0${nb}T08:00:00Z`, extraction: null, extraction_erreur: null, alertes_a_la_decision: null, acceptee_malgre_alerte: false, motif_acceptation: null, fournisseur_siren: null,
+      decide_par: null, fichier_path: `espace-essai/${id}.pdf`, created_at: `2026-12-0${nb}T08:00:00Z`, extraction: { source: 'texte_openrouter', modele: 'essai', fournisseur: { nom: 'Fournisseur Exemple', siret: null, siren: null, adresse: null }, destinataire: { nom: null, siret: null, siren: null, adresse: null }, numero, date_facture: '2026-12-01', montant_ht: 100, montant_tva: 20, montant_ttc: 120, devise: 'EUR', iban: null }, extraction_erreur: null, alertes_a_la_decision: null, acceptee_malgre_alerte: false, motif_acceptation: null, fournisseur_siren: null,
       numero_normalise: numero, iban_normalise: null, etablissement_id: null, type_document: 'facture', lignes_etat: 'non_lues', lignes_somme_ht: null, archivee_le: null, archivee_par: null, courriel_id: null, email_expediteur: null });
     const FACTURES_EXAMINER = [ligneFacture('f-nouvelle', 'FA-2026-118', 3), ligneFacture('f-rg', 'FA-2026-099', 2)];
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
@@ -97,9 +96,8 @@ export async function poserFauxCourrier(page, options = {}) {
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: `/object/sign/courrier/fichier?token=essai&chemin=${encodeURIComponent(u.pathname)}` });
       // PR « Examiner » (EX, 04/12/2026) : seulement avec l'option `examinerAchats`, le faux répond aux LECTURES de l'écran Examiner d'Achats pour les fiches rendues par
       // `reponseAchats` (`f-nouvelle`) et par la pièce p7 (`f-rg`). `fichePerdue` : la lecture par identifiant rend une liste VIDE (réponse 200, jamais une panne) : la fiche a été retirée.
-      // Les autres tables que l'écran lit à l'ouverture répondent par une liste vide (avec Content-Range) ; chaque chemin lu est noté dans `window.__lectures`.
+      // Les tables que l'écran lit à l'ouverture répondent par une liste vide (liste explicite) ; les vues d'options (v_factures_test, v_discussions…, ibans_faux) répondent 404 : « vue absente ».
       if (faux.opts.examinerAchats && u.pathname.startsWith('/rest/v1/')) {
-        window.__lectures.push(u.pathname + (u.pathname.endsWith('/factures') ? `?${u.searchParams.get('select') ?? ''}` : ''));
         if (u.pathname === '/rest/v1/factures') {
           let lignes = faux.opts.fichePerdue ? [] : FACTURES_EXAMINER;
           for (const [cle, brut] of u.searchParams.entries()) {
@@ -117,8 +115,9 @@ export async function poserFauxCourrier(page, options = {}) {
           const select = u.searchParams.get('select') ?? '';
           return liste(select ? projeter(lignes, select) : lignes);
         }
-        if (u.pathname.startsWith('/rest/v1/rpc/')) return rep([]);
-        return liste([]);
+        if (['chantiers', 'etablissements_fournisseur', 'fournisseurs', 'lignes_facture', 'ibans_confirmes'].some((t) => u.pathname === `/rest/v1/${t}`)) return liste([]);
+        if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
+        // Le reste (v_factures_test, v_discussions…, ibans_faux) tombe sur le 404 final : « vue absente », comme une base où ces vues ne sont pas installées.
       }
       if (u.pathname === '/action/courrier_trier' && init.method === 'POST') {
         if (faux.opts.refusTri) return refus(faux.opts.refusTri.statut ?? 400, faux.opts.refusTri.code, faux.opts.refusTri.message);

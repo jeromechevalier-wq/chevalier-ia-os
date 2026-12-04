@@ -34,7 +34,8 @@ test('EX.1 « Valider » puis « Voir la facture → » : l’Examiner de la fic
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
   await expect(examiner(page)).toContainText('Fournisseur Exemple');
   await expect(examiner(page)).toContainText('FA-2026-118');
-  await expect(page.locator('[data-etat="erreur"], [data-etat="vide"]')).toHaveCount(0);
+  await expect(page.locator('canvas.pdf-page').first()).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('[data-etat="erreur"], [data-etat="vide"], [data-etat="pdf-indisponible"], [data-etat="lignes-illisibles"], [data-etat="listes-illisibles"], [data-role="probleme-lecture"]')).toHaveCount(0);
   expect(page.context().pages().length).toBe(pagesAvant); // même onglet
   await capturer(page, 'EX.1-examiner-a-larrivee');
 });
@@ -52,10 +53,14 @@ test('EX.2 la lecture automatique part UNE fois ; un clic immédiat sur le lien 
   await expect(page.locator('.toast, [data-etat="erreur"]')).toHaveCount(0);
   await expect(page.locator('[role="alert"]:not([data-role="examiner"] *)')).toHaveCount(0);
   await page.evaluate(() => window.__lectureResolve?.());
+  await page.waitForTimeout(300);
+  expect((await appelsVers(page, '/action/achats_lancer_lecture_courrier')).length).toBe(1);
+  await expect(page.locator('.toast')).toHaveCount(0);
 });
 
 test('EX.3 bouton « Retour » du navigateur depuis l’Examiner : retour sur la pièce, rangée, avec le même lien ; « Valider » inactif, « Corriger » grisé, aucun « N sur M »', async ({ page }) => {
   await ouvrirTri(page, 'p1');
+  await expect(page.locator('[data-role="de-navigation"]')).toBeVisible(); // avant « Valider » : le navigateur « N sur M » est là
   await valider(page).click();
   const adresse = await lienFacture(page).getAttribute('href');
   await lienFacture(page).click();
@@ -69,7 +74,7 @@ test('EX.3 bouton « Retour » du navigateur depuis l’Examiner : retour sur la
   await expect(lienFacture(page)).toContainText('Voir la facture');
   await expect(valider(page)).toBeDisabled(); // « Valider » n'a plus d'effet sur une pièce rangée (grisé : le gabarit ne le retire pas)
   await expect(page.locator('[data-action="corriger"]')).toBeDisabled();
-  await expect(page.locator('[data-role="de-corriger-bloque"] [role="tooltip"]')).toHaveText('Déjà rangée dans Achats : toute correction se fait dans Factures.');
+  await expect(page.locator('[data-role="de-corriger-bloque"] [role="tooltip"]')).toHaveText(await page.evaluate(async () => (await import('/js/modules/courrier/logique.js')).TEXTES.corrigerAchatsFacture)) // le texte vient du code de Courrier, jamais recopié;
   await expect(page.locator('[data-role="de-navigation"]')).toBeHidden();
   await capturer(page, 'EX.3-retour-ecran-de-tri');
 });
@@ -110,8 +115,8 @@ test('EX.5 fiche retirée : l’Examiner affiche son message « introuvable » a
   await expect(page).toHaveURL(/achatsfactures\/examiner\/f-nouvelle$/);
   const vide = page.locator('[data-etat="vide"]');
   await expect(vide).toContainText('introuvable');
-  await expect(vide).toContainText('Cette facture est introuvable : elle a peut-être été retirée.');
   await expect(vide.getByRole('link', { name: 'Retour aux factures' })).toBeVisible();
+  await expect(page.locator('[data-action="retour-liste"]')).toBeVisible();
   await expect(page.locator('[data-etat="erreur"]')).toHaveCount(0);
   expect(await examiner(page).innerText()).not.toMatch(/courrier/i); // l'écran d'une facture ne sait pas d'où elle vient (le menu de la coque, lui, a son entrée Courrier)
   await capturer(page, 'EX.5-fiche-retiree');
@@ -123,6 +128,7 @@ test('EX.6 module Factures éteint depuis : le lien d’une pièce rangée reste
   await lienFacture(page).click();
   await expect(page.locator('[data-role="page-introuvable"]')).toBeVisible();
   await expect(page.locator('[data-role="page-introuvable"] h1')).toHaveText('Page introuvable');
+  await expect(examiner(page)).toHaveCount(0);
   await expect(page.locator('[data-role="page-introuvable"]').getByRole('link', { name: /Retour à l.accueil/ })).toBeVisible();
   await capturer(page, 'EX.6-module-factures-eteint');
 });

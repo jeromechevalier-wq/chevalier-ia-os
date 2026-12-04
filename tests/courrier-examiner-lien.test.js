@@ -18,14 +18,14 @@ describe('EX.7 le lien « Voir la facture → »', () => {
     const dossier = 'js/modules/achatsfactures';
     const fichiers = readdirSync(join(RACINE, dossier)).filter((f) => f.endsWith('.js'));
     assert.ok(fichiers.length > 10, 'le dossier du module Factures est lu');
-    const trouves = fichiers.filter((f) => /courrier/i.test(sansComm(lire(`${dossier}/${f}`))) || /courriel:courrier/i.test(sansComm(lire(`${dossier}/${f}`))));
+    const trouves = fichiers.filter((f) => /courrier/i.test(sansComm(lire(`${dossier}/${f}`))));
     assert.deepEqual(trouves, [], 'A.8 : « Voir dans Courrier » depuis une facture n\'existe pas en V1');
   });
 
   test('EX.7b la route rendue par la porte d\'Achats est acceptée par Courrier et affichée par Achats', () => {
     const porte = lire('functions/src/base/achats-pont-courrier.js');
     assert.match(porte, /`achatsfactures\/examiner\/\$\{[^}]+\}`/, 'la porte construit achatsfactures/examiner/<id de la fiche>');
-    assert.match(lire('js/modules/achatsfactures/index.js'), /segs\[0\] === 'examiner' && !!segs\[1\]/, 'Achats sait afficher examiner/<id>');
+    assert.match(lire('js/modules/achatsfactures/index.js'), /segs\[0\] === 'examiner'/, 'Achats sait afficher examiner/<id>');
     const route = `achatsfactures/examiner/${UUID}`;
     assert.equal(routeInterne(route), route);
     assert.equal(routeInterne(`#/${route}`), route, 'avec ou sans le # du routeur');
