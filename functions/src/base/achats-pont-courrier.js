@@ -72,8 +72,9 @@ async function trouverOuInserer(cx, sqlChercher, sqlInserer, valeursChercher, va
  *   { id, fiche_id, texte, texte_court, lien_libelle, lien_cible, action_suivante }
  * `action_suivante` (PR 7b, complément M-4) : pour une FACTURE rangée, `{ nom: 'achats_lancer_lecture_courrier', fiche_id }` (l'écran lance la lecture juste après « Valider », sans l'attendre) ;
  * pour un BL, null. La porte n'appelle JAMAIS la lecture elle-même (7b.13) : la réponse de « Valider » ne dépend pas d'elle. Lève ErreurPorte (texte simple) si la pièce ne peut pas être rangée.
+ * `aBlanc: true` (essai à blanc, 04/12/2026) : le fichier est LU et contrôlé comme d'habitude, mais JAMAIS recopié (un fichier écrit ne s'annule pas avec le rollback de la transaction).
  */
-export async function recevoirPieceCourrier(cx, { stockage, bucket, piece, etiquette }) {
+export async function recevoirPieceCourrier(cx, { stockage, bucket, piece, etiquette, aBlanc = false }) {
   if (!stockage || typeof stockage.lire !== 'function' || typeof stockage.ecrire !== 'function') throw new TypeError('recevoirPieceCourrier : stockage obligatoire');
   const p = piece ?? {};
   if (!UUID.test(String(p.id ?? '')) || !UUID.test(String(p.courriel_id ?? '')) || typeof p.fichier_path !== 'string' || !CHEMIN_COURRIER.test(p.fichier_path) || p.fichier_path.includes('..')) {
@@ -91,10 +92,13 @@ export async function recevoirPieceCourrier(cx, { stockage, bucket, piece, etiqu
   if (!bl && !commencePdf(source.contenu)) throw refus(400, 'pdf_seulement');
   const contentType = !bl ? 'application/pdf' : (type || source.contentType || 'application/octet-stream');
   // La copie vers le dossier `factures` : sans remplacer. « Existe déjà » (409) = déjà copié par un appel précédent : on continue.
-  try {
-    await stockage.ecrire(bucket, `factures/${relatif}`, source.contenu, { contentType, remplacer: false });
-  } catch (e) {
-    if (!(e instanceof ErreurPorte && e.statut === 409)) throw e;
+  // Essai à blanc : aucune écriture de fichier (seul `aBlanc === true` la coupe : toute autre valeur écrit, comme avant).
+  if (aBlanc !== true) {
+    try {
+      await stockage.ecrire(bucket, `factures/${relatif}`, source.contenu, { contentType, remplacer: false });
+    } catch (e) {
+      if (!(e instanceof ErreurPorte && e.statut === 409)) throw e;
+    }
   }
   if (bl) {
     const l = await trouverOuInserer(cx, SQL_BL_EXISTANT, SQL_BL_AJOUT, [SOURCE_NOM_COURRIER, ref],
