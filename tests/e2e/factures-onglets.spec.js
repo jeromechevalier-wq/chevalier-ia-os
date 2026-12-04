@@ -1,0 +1,429 @@
+// PR P6 (vues, listes et onglets) : « Factures dans un onglet » : la page à vues, le clic sur une ligne qui ouvre l'onglet du fournisseur (fiche en haut, facture dessous), l'état gardé et les données
+// relues au retour. Un test par critère (le nom commence par son numéro P6.1 à P6.19), ordinateur seulement, UNE capture par critère dans captures/factures-onglets/.
+// Chez Jérôme seulement : le module Factures lui est réservé (aucun écran client ne lit `poste`). Faux réseau : _faux-reseau-factures-onglets.js (copie de celui de achatsfactures-appli.spec.js).
+// Tous les tests posent window.__facturesVues = true (crochet des émulateurs : la page à vues joue le rôle de LA liste), sauf P6.11 (première moitié) et P6.19 (l'interrupteur livré : faux).
+// Les noms sont inventés (« Point Q Matériaux ») ; aucun prénom, aucune vraie donnée.
+import { fileURLToPath } from 'node:url';
+import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
+
+const DOSSIER = fileURLToPath(new URL('./captures/factures-onglets/', import.meta.url));
+const capture = (page, nom, options = {}) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled', ...options });
+
+const BARRE = '[data-role="barre-postes"]';
+const onglets = (page) => page.locator(`${BARRE} [role="tab"]`);
+const noms = (page) => onglets(page).evaluateAll((els) => els.map((e) => e.textContent.trim()));
+const actif = (page) => page.locator(`${BARRE} [role="tab"][aria-selected="true"]`);
+const fermer = (page, nom) => page.locator(`${BARRE} [data-role="fermer-poste"][aria-label="Fermer l’onglet ${nom}"]`);
+const entree = (page, chemin) => page.locator(`.menu a.menu-entree[data-chemin="${chemin}"]`);
+const compteurMenu = (page) => entree(page, 'achatsfactures/liste/a-examiner').locator('[data-role="compteur-menu"]');
+const hash = (page) => page.evaluate(() => location.hash);
+const lignes = (page) => page.locator('tbody tr[data-facture]');
+const ligne = (page, id) => page.locator(`tr[data-facture="${id}"]`);
+const phrase = (page) => page.locator('[data-role="phrase-liste"]');
+const titre = (page) => page.getByRole('heading', { level: 1 });
+const texteDe = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
+const lecturesFactures = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/factures' && a.methode !== 'POST').length);
+const FOURNISSEUR = 'Point Q Matériaux';
+const TITRE_FOURNISSEUR = 'Point Q Maté…';
+
+/** Clic sur une entrée du menu, puis attente de l'onglet actif sur son adresse (la navigation est asynchrone). */
+async function clicMenu(page, chemin) {
+  const lien = entree(page, chemin);
+  const href = await lien.getAttribute('href');
+  await lien.click();
+  await expect(actif(page)).toHaveAttribute('href', href);
+}
+
+/**
+ * Prépare le faux réseau et connecte Jérôme sur l'Accueil. `options` : options du faux réseau ; `crochet` : false = sans window.__facturesVues (l'interrupteur livré) ;
+ * `avant` : une fonction ajoutée en script d'initialisation APRÈS le faux réseau (elle peut changer window.__faux).
+ */
+async function demarrer(page, { options = {}, crochet = true, avant = null, route } = {}) {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ecrireDocument('base_parametres/connexion', FICHE());
+  await poserFauxReseau(page, { toutesAValider: true, ...options });
+  if (crochet) await page.addInitScript(() => { window.__facturesVues = true; });
+  if (avant) await page.addInitScript(avant);
+  await connecter(page, undefined, route ? { route } : undefined);
+}
+/** Ouvre la vue « À contrôler » par le menu (8 factures) et attend la liste. */
+async function versLaListe(page, chemin = 'achatsfactures/liste/a-examiner') {
+  await clicMenu(page, chemin);
+  await expect(lignes(page).first()).toBeVisible();
+  await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
+}
+const ongletFournisseur = (page) => onglets(page).filter({ hasText: TITRE_FOURNISSEUR });
+const ongletFactures = (page) => onglets(page).filter({ hasText: /^Factures$/ });
+/** Clic sur une ligne (sur sa case « Date », jamais sur un bouton ou un lien). */
+const cliquerLigne = (page, id) => ligne(page, id).locator('td[data-role="date"]').click();
+async function attendreFournisseur(page, nom = TITRE_FOURNISSEUR) {
+  await expect(actif(page)).toHaveText(nom);
+  await expect(page.locator('[data-role="onglet-fournisseur-fiche"] [data-role="fiche"]')).toBeVisible();
+}
+
+test('P6.1 clic sur une ligne d’une facture d’un fournisseur reconnu : l’onglet du fournisseur (nom coupé à 12, nom complet au survol), la fiche en haut sur toute la largeur, la facture dessous', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await cliquerLigne(page, 'a1');
+  await attendreFournisseur(page);
+  expect(await noms(page)).toEqual(['Accueil', 'Factures', TITRE_FOURNISSEUR]);
+  await expect(actif(page)).toHaveAttribute('title', FOURNISSEUR);
+  expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a1');
+  const fiche = await page.locator('[data-role="onglet-fournisseur-fiche"]').boundingBox();
+  const contenu = await page.locator('#contenu').boundingBox();
+  expect(fiche.width).toBeGreaterThanOrEqual(contenu.width * 0.9);
+  await expect(page.locator('[data-role="fiche-titre"]')).toContainText(FOURNISSEUR);
+  const facture = page.locator('[data-role="onglet-fournisseur-facture"]');
+  await expect(facture.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(facture.locator('[data-action="refuser"]')).toBeVisible();
+  await expect(facture.locator('[data-action="fermer-facture"]')).toBeVisible();
+  const haut = await page.locator('[data-role="fiche"]').boundingBox();
+  const bas = await facture.boundingBox();
+  expect(haut.y).toBeLessThan(bas.y); // la fiche est AU-DESSUS de la facture
+  await expect(page.locator('tbody tr[data-facture]')).toHaveCount(0); // aucune liste de fournisseurs ni de factures derrière
+  await expect(page.locator('.page-fournisseurs')).toHaveCount(0);
+  await capture(page, 'P6.1-onglet-fournisseur');
+});
+
+test('P6.2 deux factures du même fournisseur = UN seul onglet : l’adresse change de facture, le titre est inchangé', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await cliquerLigne(page, 'a1');
+  await attendreFournisseur(page);
+  await ongletFactures(page).click();
+  await expect(lignes(page).first()).toBeVisible();
+  await cliquerLigne(page, 'a14');
+  await attendreFournisseur(page);
+  expect(await noms(page)).toEqual(['Accueil', 'Factures', TITRE_FOURNISSEUR]);
+  expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a14');
+  await expect(actif(page)).toHaveAttribute('title', FOURNISSEUR);
+  await expect(page.locator('[data-role="onglet-fournisseur-facture"]')).toContainText('FA-2026-0300');
+  await capture(page, 'P6.2-un-seul-onglet');
+});
+
+test('P6.3 « Fermer la facture » : la fiche reste, l’onglet garde sa place et son nom complet ; la croix de l’onglet ramène à Factures', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await cliquerLigne(page, 'a1');
+  await attendreFournisseur(page);
+  await page.locator('[data-action="fermer-facture"]').click();
+  await expect(page.locator('[data-role="examiner-grille"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="onglet-fournisseur-fiche"] [data-role="fiche"]')).toBeVisible();
+  expect(await noms(page)).toEqual(['Accueil', 'Factures', TITRE_FOURNISSEUR]); // même place, même nom (le titre provisoire n'est pas réappliqué)
+  await expect(actif(page)).toHaveAttribute('title', FOURNISSEUR);
+  expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo1');
+  await capture(page, 'P6.3-facture-fermee');
+  await fermer(page, FOURNISSEUR).click();
+  await expect(actif(page)).toHaveText('Factures');
+  expect(await noms(page)).toEqual(['Accueil', 'Factures']);
+  expect(await hash(page)).toBe('#/achatsfactures/liste/a-examiner');
+});
+
+test('P6.4 retour sur Factures : l’état gardé (vue, filtre, recherche, tri) ET les données relues : 2 factures puis 1, le chiffre du menu 8 puis 7', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await expect(compteurMenu(page)).toHaveText(/^8/);
+  await page.getByLabel('Rechercher une facture').fill('FA-2026');
+  await page.locator('[data-action="filtres"]').click();
+  await page.getByRole('dialog').getByRole('checkbox', { name: FOURNISSEUR }).check();
+  await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
+  await page.locator('button[data-tri="montant"]').click();
+  await expect(lignes(page)).toHaveCount(2);
+  const avant = await texteDe(phrase(page));
+  expect(avant).toMatch(/^2 factures/);
+  expect(avant).toContain('trié par Montant');
+  await cliquerLigne(page, 'a1');
+  await attendreFournisseur(page);
+  await page.locator('[data-action="accepter"]').click();
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  const lectures = await lecturesFactures(page);
+  await ongletFactures(page).click();
+  await expect(titre(page)).toContainText('À contrôler');
+  await expect(lignes(page)).toHaveCount(1); // la facture acceptée a quitté la vue : les données ont été relues
+  const apres = await texteDe(phrase(page));
+  expect(apres).toMatch(/^1 facture /);
+  expect(apres).toContain('trié par Montant'); // le tri est gardé
+  expect(apres).toContain(FOURNISSEUR); // le filtre ajouté est gardé
+  await expect(page.getByLabel('Rechercher une facture')).toHaveValue('FA-2026'); // la recherche aussi
+  await expect(compteurMenu(page)).toHaveText(/^7/);
+  expect(await lecturesFactures(page)).toBeGreaterThan(lectures);
+  expect(await noms(page)).toEqual(['Accueil', 'Factures', TITRE_FOURNISSEUR]);
+  await capture(page, 'P6.4-retour-etat-et-donnees');
+});
+
+test('P6.5 facture sans fournisseur reconnu : SON onglet « Facture <numéro> » (ou « Facture du <date> »), adresse d’Examiner, « Fournisseur : – ⓘ » et sa bulle ; un second clic la retrouve', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await cliquerLigne(page, 'a12'); // Ferronnerie du Verdon : aucune fiche
+  await expect(actif(page)).toHaveAttribute('title', 'Facture FQ-100');
+  await expect(actif(page)).toHaveText('Facture FQ-1…');
+  expect(await hash(page)).toBe('#/achatsfactures/examiner/a12');
+  const tete = titre(page);
+  await expect(tete).toContainText('Fournisseur :');
+  await expect(tete).toContainText('–');
+  await expect(tete.locator('[role="tooltip"]')).toHaveText(['Fournisseur non reconnu : la facture s’ouvre seule.']);
+  await expect(page.locator('[data-action="retour-liste"]')).toHaveCount(0); // ni flèche de retour ni « N sur M » : ils mèneraient hors de l'onglet
+  await expect(page.locator('[data-role="navigateur-documents"]')).toHaveCount(0);
+  await capture(page, 'P6.5-facture-seule');
+  await ongletFactures(page).click();
+  await expect(lignes(page).first()).toBeVisible();
+  await cliquerLigne(page, 'a12');
+  await expect(actif(page)).toHaveAttribute('title', 'Facture FQ-100');
+  expect(await noms(page)).toEqual(['Accueil', 'Factures', 'Facture FQ-1…']); // pas de doublon
+  // sans numéro : « Facture du <date> »
+  await ongletFactures(page).click();
+  await cliquerLigne(page, 'a3');
+  await expect(actif(page)).toHaveAttribute('title', 'Facture du 20/11/2026');
+  expect(await noms(page)).toEqual(['Accueil', 'Factures', 'Facture FQ-1…', 'Facture du 2…']);
+});
+
+test('P6.6 un seul chemin pour ouvrir : le menu « … » > Examiner et la touche Entrée donnent le même onglet que le clic ; le bouton « … » lui-même n’ouvre rien', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await ligne(page, 'a1').locator('[data-action="menu-facture"]').click();
+  await expect(page.locator('.menu-pop')).toBeVisible();
+  expect(await noms(page)).toEqual(['Accueil', 'Factures']); // ouvrir le menu n'ouvre rien
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Examiner' }).click();
+  await attendreFournisseur(page);
+  const adresse = await hash(page);
+  expect(adresse).toBe('#/achatsfactures/fournisseur/fo1/a1');
+  await ongletFactures(page).click();
+  await expect(lignes(page).first()).toBeVisible();
+  await ligne(page, 'a1').focus();
+  await page.keyboard.press('Enter');
+  await attendreFournisseur(page);
+  expect(await hash(page)).toBe(adresse);
+  expect(await noms(page)).toEqual(['Accueil', 'Factures', TITRE_FOURNISSEUR]);
+  await capture(page, 'P6.6-meme-chemin');
+});
+
+test('P6.7 retour et avance du navigateur : Factures puis l’onglet du fournisseur, sans créer ni supprimer d’onglet ; après la croix, le retour rouvre un onglet fournisseur et Factures garde son filtre', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await page.getByLabel('Rechercher une facture').fill('FA-2026');
+  await cliquerLigne(page, 'a1');
+  await attendreFournisseur(page);
+  await page.goBack();
+  await expect(actif(page)).toHaveText('Factures');
+  expect(await noms(page)).toEqual(['Accueil', 'Factures', TITRE_FOURNISSEUR]);
+  await page.goForward();
+  await attendreFournisseur(page);
+  expect(await noms(page)).toEqual(['Accueil', 'Factures', TITRE_FOURNISSEUR]);
+  await capture(page, 'P6.7-retour-avance');
+  // B5 : fermer l'onglet par la croix puis revenir en arrière
+  await fermer(page, FOURNISSEUR).click();
+  await expect(actif(page)).toHaveText('Factures');
+  await page.goBack();
+  await expect(page.locator('[data-role="onglet-fournisseur-fiche"] [data-role="fiche"]')).toBeVisible();
+  await expect(onglets(page).filter({ hasText: 'Factures' }).first()).toHaveText('Factures'); // l'onglet Factures est toujours là
+  expect((await noms(page)).slice(0, 2)).toEqual(['Accueil', 'Factures']);
+  expect((await noms(page)).length).toBe(3); // plus un onglet fournisseur : Factures n'a PAS été remplacé
+  await ongletFactures(page).click();
+  await expect(page.getByLabel('Rechercher une facture')).toHaveValue('FA-2026');
+});
+
+test('P6.8 rechargement (O12) : un seul onglet, « Fournisseur » au départ puis le vrai nom, la fiche et la facture affichées, rien dans le stockage ; un signet marche', async ({ page }) => {
+  await demarrer(page, { avant: () => {
+    // la lecture des fournisseurs est retenue sur l'adresse d'un fournisseur, pour voir le titre provisoire
+    if (location.hash.includes('/fournisseur/')) {
+      let ouvrir; const promesse = new Promise((r) => { ouvrir = r; });
+      window.__faux.attentes.push({ cle: 'fiches', chemin: '/rest/v1/fournisseurs', promesse, ouvrir });
+      window.__lacherFiches = ouvrir;
+    }
+  } });
+  await versLaListe(page);
+  await cliquerLigne(page, 'a1');
+  await attendreFournisseur(page);
+  await page.reload();
+  await expect(page.locator('.coquille')).toBeVisible();
+  await expect(onglets(page)).toHaveCount(1);
+  await expect(actif(page)).toHaveText('Fournisseur'); // titre provisoire
+  await capture(page, 'P6.8-rechargement-provisoire');
+  await page.evaluate(() => window.__lacherFiches());
+  await expect(actif(page)).toHaveText(TITRE_FOURNISSEUR);
+  await expect(onglets(page)).toHaveCount(1);
+  await expect(page.locator('[data-role="onglet-fournisseur-fiche"] [data-role="fiche"]')).toBeVisible();
+  await expect(page.locator('[data-role="onglet-fournisseur-facture"] [data-action="accepter"]')).toBeVisible();
+  const gardes = await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]);
+  expect(gardes.filter((k) => /poste|onglet/i.test(k))).toEqual([]);
+  // un signet : l'adresse ouverte à neuf
+  await page.goto('/?emulateurs=1#/achatsfactures/fournisseur/fo1');
+  await page.reload();
+  await page.evaluate(() => window.__lacherFiches?.());
+  await expect(actif(page)).toHaveText(TITRE_FOURNISSEUR);
+  await expect(onglets(page)).toHaveCount(1);
+});
+
+test('P6.9 adresses : canoniques gardées ; alias dev, dev/<vue>, liste/a-controler et liste/toutes remplacés sans entrée d’historique ; vue inconnue = avis ; « Vue ▾ » met l’adresse canonique', async ({ page }) => {
+  await demarrer(page);
+  const ouvrirAdresse = async (adresse) => { await page.goto(`/?emulateurs=1#/${adresse}`); await expect(titre(page)).toBeVisible(); await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0); };
+  await ouvrirAdresse('achatsfactures/liste');
+  await expect(titre(page)).toContainText('Toutes les factures');
+  expect(await hash(page)).toBe('#/achatsfactures/liste');
+  await expect(entree(page, 'achatsfactures/liste')).toHaveAttribute('aria-current', 'page');
+  await ouvrirAdresse('achatsfactures/liste/a-examiner');
+  await expect(titre(page)).toContainText('À contrôler');
+  expect(await hash(page)).toBe('#/achatsfactures/liste/a-examiner');
+  await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
+  await ouvrirAdresse('achatsfactures/liste/archivees');
+  await expect(titre(page)).toContainText('Archivées');
+  expect(await hash(page)).toBe('#/achatsfactures/liste/archivees');
+  const historique = () => page.evaluate(() => history.length);
+  for (const [alias, canonique, nom] of [['achatsfactures/dev/toutes', '#/achatsfactures/liste', 'Toutes les factures'], ['achatsfactures/dev', '#/achatsfactures/liste/a-examiner', 'À contrôler'],
+    ['achatsfactures/liste/a-controler', '#/achatsfactures/liste/a-examiner', 'À contrôler'], ['achatsfactures/liste/toutes', '#/achatsfactures/liste', 'Toutes les factures']]) {
+    await ouvrirAdresse('achatsfactures/liste/archivees');
+    const avant = await historique();
+    await ouvrirAdresse(alias);
+    await expect(titre(page)).toContainText(nom);
+    expect(await hash(page), alias).toBe(canonique);
+    expect(await historique(), alias).toBe(avant + 1); // une seule entrée : la redirection n'en ajoute pas
+  }
+  for (const [inconnue, canonique, nom] of [['achatsfactures/liste/zzz', '#/achatsfactures/liste', 'Toutes les factures'], ['achatsfactures/dev/zzz', '#/achatsfactures/liste/a-examiner', 'À contrôler']]) {
+    await ouvrirAdresse(inconnue);
+    await expect(titre(page)).toContainText(nom);
+    await expect(page.locator('[data-role="vue-avis"]')).toHaveText(`Cette vue n’existe pas : la vue « ${nom} » est affichée.`);
+    expect(await hash(page), inconnue).toBe(canonique);
+  }
+  // « Vue ▾ » : adresse canonique, un seul onglet Factures qui garde sa place et prend la nouvelle adresse
+  await page.locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: /Archivées/ }).click();
+  await expect(titre(page)).toContainText('Archivées');
+  expect(await hash(page)).toBe('#/achatsfactures/liste/archivees');
+  expect(await noms(page)).toHaveLength(1);
+  await expect(actif(page)).toHaveAttribute('href', '#/achatsfactures/liste/archivees');
+  await expect(actif(page)).toHaveText('Factures');
+  await capture(page, 'P6.9-adresses');
+});
+
+test('P6.10 menu et état : « Toutes les factures » garde UN onglet Factures, sans filtre ni recherche mais avec le même tri ; l’entrée de la même adresse ne remonte pas l’écran', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await page.getByLabel('Rechercher une facture').fill('FA-2026');
+  await page.locator('button[data-tri="montant"]').click();
+  await expect(lignes(page)).toHaveCount(2);
+  // même adresse que l'onglet : rien ne se remonte
+  await page.evaluate(() => { document.querySelector('table').dataset.marque = 'oui'; });
+  await entree(page, 'achatsfactures/liste/a-examiner').click();
+  await expect(page.locator('table[data-marque="oui"]')).toHaveCount(1);
+  await expect(page.getByLabel('Rechercher une facture')).toHaveValue('FA-2026');
+  // autre entrée du menu : autre vue, sans recherche, même tri
+  await clicMenu(page, 'achatsfactures/liste');
+  await expect(titre(page)).toContainText('Toutes les factures');
+  expect(await noms(page)).toEqual(['Accueil', 'Factures']);
+  await expect(page.getByLabel('Rechercher une facture')).toHaveValue('');
+  const t = await texteDe(phrase(page));
+  expect(t).toContain('trié par Montant'); // même tri
+  expect(t).not.toContain('FA-2026');
+  await capture(page, 'P6.10-autre-entree-du-menu');
+});
+
+test('P6.11 interrupteur et crochet : sans crochet, `achatsfactures/liste` est l’ANCIENNE page (Kanban) ; avec le crochet, ni bouton Kanban, ni .kanban, ni .bascule-vues', async ({ page }) => {
+  await demarrer(page, { crochet: false });
+  await page.goto('/?emulateurs=1#/achatsfactures/liste');
+  await expect(page.locator('.kanban')).toBeVisible();
+  await expect(page.locator('.bascule-vues')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Kanban', exact: true })).toBeVisible();
+  await capture(page, 'P6.11-ancienne-page-sans-crochet');
+});
+
+test('P6.11 (suite) avec le crochet : la page à vues sans aucun bouton Kanban (D5)', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page, 'achatsfactures/liste');
+  await expect(page.locator('.kanban')).toHaveCount(0);
+  await expect(page.locator('.bascule-vues')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Kanban', exact: true })).toHaveCount(0);
+  await expect(page.locator('table.tableau-factures')).toBeVisible();
+  await capture(page, 'P6.11-page-a-vues');
+});
+
+test('P6.14 texte brut : un fournisseur dont le nom ressemble à du HTML s’affiche en texte dans la barre, la fiche et la liste ; aucune image, aucune alerte', async ({ page }) => {
+  const NOM = '<img src=x onerror=alert(1)>';
+  let alerte = false;
+  page.on('dialog', async (d) => { alerte = true; await d.dismiss(); });
+  await demarrer(page, { avant: () => {
+    const nom = '<img src=x onerror=alert(1)>';
+    window.__faux.fournisseurs[0].nom = nom;
+    window.__faux.factures.find((f) => f.id === 'a1').fournisseur = nom;
+  } });
+  await versLaListe(page);
+  await expect(ligne(page, 'a1')).toContainText(NOM);
+  await cliquerLigne(page, 'a1');
+  await expect(actif(page)).toHaveAttribute('title', NOM);
+  await expect(actif(page)).toHaveText('<img src=x o…');
+  await expect(page.locator('[data-role="fiche-titre"]')).toContainText(NOM);
+  await expect(page.locator('img[src="x"]')).toHaveCount(0);
+  expect(alerte).toBe(false);
+  await capture(page, 'P6.14-texte-brut');
+});
+
+test('P6.15 cas vides et d’erreur : fiche introuvable, lecture des fournisseurs en panne (« Réessayer »), facture introuvable sous la fiche, fiches illisibles dans la liste ; la barre marche toujours', async ({ page }) => {
+  await demarrer(page, { avant: () => { if (sessionStorage.getItem('panne') === '1') window.__faux.fournisseursEnPanne = true; } });
+  // (a) identifiant inconnu
+  await page.goto('/?emulateurs=1#/achatsfactures/fournisseur/inconnu');
+  await expect(page.getByText('Cette fiche est introuvable : elle a peut-être été retirée.')).toBeVisible();
+  await expect(actif(page)).toHaveText('Fournisseur');
+  await capture(page, 'P6.15-fiche-introuvable');
+  await expect(fermer(page, 'Fournisseur')).toHaveCount(1);
+  // (c) facture introuvable sous une fiche qui existe
+  await page.goto('/?emulateurs=1#/achatsfactures/fournisseur/fo1/zzz');
+  await attendreFournisseur(page);
+  await expect(page.getByText('Cette facture est introuvable : elle a peut-être été retirée.')).toBeVisible();
+  await expect(page.locator('[data-role="onglet-fournisseur-fiche"] [data-role="fiche"]')).toBeVisible();
+  await capture(page, 'P6.15-facture-introuvable');
+  // (b) lecture en panne : message, « Réessayer », puis la fiche et le vrai nom
+  await page.evaluate(() => sessionStorage.setItem('panne', '1'));
+  await page.goto('/?emulateurs=1#/achatsfactures/fournisseur/fo1');
+  await page.reload();
+  await expect(page.getByText('Impossible de lire les fournisseurs. Vérifie ta connexion, puis réessaie.')).toBeVisible();
+  await expect(actif(page)).toHaveText('Fournisseur');
+  await capture(page, 'P6.15-lecture-en-panne');
+  await page.evaluate(() => { window.__faux.fournisseursEnPanne = false; });
+  await page.locator('[data-action="reessayer-fiche"]').click();
+  await attendreFournisseur(page);
+  await expect(onglets(page)).toHaveCount(1);
+});
+
+test('P6.15 (suite, B6b) fiches illisibles pendant la liste : le clic reste celui d’avant (la page Examiner dans l’onglet Factures), sans onglet propre ni bulle : une panne n’est jamais « sans fournisseur »', async ({ page }) => {
+  await demarrer(page, { avant: () => { window.__faux.fournisseursEnPanne = true; } });
+  await versLaListe(page);
+  await cliquerLigne(page, 'a1');
+  await expect(page.locator('[data-role="examiner-grille"]')).toBeVisible();
+  expect(await hash(page)).toBe('#/achatsfactures/examiner/a1');
+  expect(await noms(page)).toEqual(['Accueil', 'Factures']);
+  await expect(page.locator('[role="tooltip"]', { hasText: 'Fournisseur non reconnu' })).toHaveCount(0);
+});
+
+test('P6.17 non-régression de la barre : le menu ouvre toujours UN onglet « Factures » et « Retour » du navigateur reste cohérent', async ({ page }) => {
+  await demarrer(page);
+  await clicMenu(page, 'achatsfactures/liste');
+  await clicMenu(page, 'achatsfactures/liste/a-examiner');
+  expect(await noms(page)).toEqual(['Accueil', 'Factures']);
+  await clicMenu(page, 'tableauachats/negociations');
+  await page.goBack();
+  await expect(actif(page)).toHaveText('Factures');
+  expect(await noms(page)).toEqual(['Accueil', 'Factures', 'Négociations']);
+});
+
+test('P6.19 interrupteur livré (faux), SANS crochet : `liste` = l’ancienne page ; `dev/toutes` = la page à vues, adresse inchangée ; filtre puis clic = onglet du fournisseur ; retour = filtre gardé ; « Vue ▾ » met dev/<id>', async ({ page }) => {
+  await demarrer(page, { crochet: false });
+  await page.goto('/?emulateurs=1#/achatsfactures/liste');
+  await expect(page.locator('.kanban')).toBeVisible();
+  await page.goto('/?emulateurs=1#/achatsfactures/dev/toutes');
+  await expect(titre(page)).toContainText('Toutes les factures');
+  expect(await hash(page)).toBe('#/achatsfactures/dev/toutes');
+  await expect(page.locator('.kanban')).toHaveCount(0);
+  await expect(lignes(page).first()).toBeVisible();
+  await page.getByLabel('Rechercher une facture').fill('FA-2026');
+  await expect(lignes(page).first()).toBeVisible();
+  await page.locator('tr[data-facture="a1"] td[data-role="date"]').click();
+  await attendreFournisseur(page);
+  expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a1');
+  await page.goBack();
+  expect(await hash(page)).toBe('#/achatsfactures/dev/toutes');
+  await expect(page.getByLabel('Rechercher une facture')).toHaveValue('FA-2026');
+  await page.locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: /Archivées/ }).click();
+  expect(await hash(page)).toBe('#/achatsfactures/dev/archivees');
+  await capture(page, 'P6.19-interrupteur-livre');
+});

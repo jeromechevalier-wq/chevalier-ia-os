@@ -125,7 +125,7 @@ export async function ouvrirEspaceModules(racine, { client, marque, compte, acti
       vider(coquille.contenu);
       vue = { cle, quitter: null };
     }
-    const quitter = apis.get(m.id).afficher(coquille.contenu, segs.slice(1), { compte, objectifs: false });
+    const quitter = apis.get(m.id).afficher(coquille.contenu, segs.slice(1), { compte, objectifs: false, poste: coquille.posteDeEcran?.(segs.join('/')) ?? null });
     if (typeof quitter === 'function') vue.quitter = quitter;
     // Comme js/main.js : un écran qui a redirigé pendant son affichage (naviguer synchrone) a déjà activé la coque sur la route d'arrivée ; ne pas la remettre sur l'ancienne.
     if (segments(routeCourante()).join('/') === segs.join('/')) coquille.activer(segs.join('/'));
