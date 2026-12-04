@@ -26,6 +26,10 @@ import { RAISONS_SURCOUT, etapesCalculSurcout, lireCalcul, montantsSurcout, rais
 import { lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { boutonVoirCalcul, bulleCalcul, detailAchats, lignesDeuxMontants, lectureDeuxMontants, surcoutNonLu } from '../achatscommun/calcul-surcout-vue.js';
 import { badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
+import { boutonVue, phraseListe } from '../crm/barre-liste.js';
+import { remplacerAdresse } from '../../os/router.js';
+import { VUES_HAUSSES, VUE_DE_L_ONGLET, vueParId, vueLisible, idsDeLaVue, phraseHausses, adresseDeVue, BULLE_VUE_ILLISIBLE, MOTS_EFFACER } from './vues-hausses.js';
+import { etatInitial, etatValide, etatApresChangementDeVue } from './etat-hausses.js';
 
 const COLONNES = [
   { cle: 'nom', titre: 'Article interne' }, { cle: 'depense', titre: 'Dépense', droite: true },
@@ -245,12 +249,27 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
   return { panneau, dessous, dessiner: () => courbe.dessiner(series, masques), majSurcouts, majNegociations };
 }
 
+/** PR P9 : l'objet d'état gardé (etat-hausses.js) rangé dans la mémoire de l'onglet (les mêmes champs que l'ancienne page ; « À traiter » et « À négocier » n'y sont plus des pastilles). */
+const memoireDepuisEtat = (e) => ({
+  vue: e.vue, recherche: e.recherche, locaux: e.filtresAjoutes.fournisseurs.length ? { fournisseur: { type: 'liste', choix: [...e.filtresAjoutes.fournisseurs] } } : {}, hausses: e.filtresAjoutes.hausses,
+  traiter: false, traiterParLeMenu: false, negocier: false, discussion: e.filtresAjoutes.discussion, filtreEtat: e.filtresAjoutes.etat, poids: [...e.filtresAjoutes.poids],
+  tri: { cle: e.tri.critere, sens: e.tri.sens }, page: e.page, choisi: e.ligneOuverte, masques: JSON.parse(JSON.stringify(e.masques)),
+});
+
 /** L'onglet. `etat` : mémoire de l'onglet (recherche, tri, page, groupe ouvert, courbes masquées) gardée d'un redessin à l'autre. */
 export function rendrePrix(ctx, donnees, filtres) {
+  // PR P9 : `ctx.vues` non null = la page à vues (bouton « Vue ▾ », phrase, état gardé) ; null = l'onglet d'avant, à l'identique.
+  const vues = ctx.vues ?? null;
+  const depart = vues ? (etatValide(vues.etatDepart) ? vues.etatDepart : etatInitial(vues.vueId ?? VUE_DE_L_ONGLET)) : null;
   // `poids` : null tant que le choix de départ n'est pas posé (A si des articles sont A, comme Articles et le dessin) ; [] = tous.
   // Plan C8 (dessin validé, point 1) : ouvert depuis « Hausses de prix » du menu, la pastille « À traiter » est allumée au départ (avant : « Hausses seulement »).
-  const etat = ctx.etatOnglet('prix', () => ({ recherche: '', locaux: {}, hausses: false, traiter: ctx.aTraiterAuDepart === true, traiterParLeMenu: ctx.aTraiterAuDepart === true, negocier: false, discussion: false, filtreEtat: null, poids: null, tri: TRI_GROUPES_DEFAUT, page: 0, choisi: null, masques: {} }));
+  const etat = ctx.etatOnglet('prix', () => vues ? memoireDepuisEtat(depart) : ({ recherche: '', locaux: {}, hausses: false, traiter: ctx.aTraiterAuDepart === true, traiterParLeMenu: ctx.aTraiterAuDepart === true, negocier: false, discussion: false, filtreEtat: null, poids: null, tri: TRI_GROUPES_DEFAUT, page: 0, choisi: null, masques: {} }));
   if (!etat.masques) etat.masques = {};
+  // M8 : la vue de l'état gardé ne peut pas s'afficher (vue de la base absente ou en panne) : « Tous les prix » est affichée, l'adresse ne change pas, un avis le dit (jamais « 0 ✓ »).
+  if (vues && !vueLisible(etat.vue, donnees)) {
+    vues.avis = `La vue « ${vueParId(etat.vue)?.nom ?? ''} » ne peut pas s’afficher pour le moment : la vue « ${vueParId(VUE_DE_L_ONGLET).nom} » est affichée.`;
+    etat.vue = VUE_DE_L_ONGLET; etat.choisi = null; etat.page = 0;
+  }
   const lirePoidsCourant = () => (ctx.poids ? ctx.poids() : { etat: 'absent', classes: null });
   const etats = donnees.etats ?? null;
   if (etat.tri && !COLONNES.some((c) => c.cle === etat.tri.cle)) etat.tri = TRI_GROUPES_DEFAUT;
@@ -261,8 +280,68 @@ export function rendrePrix(ctx, donnees, filtres) {
   const incomplet = [donnees.tronque ? alerte(AVERTISSEMENT_TRONQUE) : null, donnees.etatsTronques ? alerte(TEXTE_ETATS_TRONQUES) : null];
   const zoneAvisPoids = h('div', { class: 'ta-prix-avis', dataset: { role: 'avis-poids' } });
   const racine = h('div', { class: 'ta-grille', dataset: { onglet: 'prix' } });
+  // ---- PR P9 : la page à vues. Rien de ce bloc ne sert quand `vues` est null.
+  const idsTous = () => tous.map((a) => a.article_fournisseur_id);
+  let membresMemo = null; // les articles de la vue (sur la sélection du haut), recalculés après une décision ou l'arrivée des négociations
+  const membresDeLaVue = () => (membresMemo ??= idsDeLaVue(etat.vue, idsTous(), { aTraiter: donnees.aTraiter, hausses: donnees.hausses, negociations: donnees.negociations }));
+  const filtresAjoutesCourants = () => ({ fournisseurs: etat.locaux.fournisseur && etat.locaux.fournisseur.type === 'liste' ? etat.locaux.fournisseur.choix : [], poids: poidsEffectifBrut(), etat: etat.filtreEtat && etats ? etat.filtreEtat : null, hausses: etat.hausses, discussion: etat.discussion });
+  function poidsEffectifBrut() { const p = lirePoidsCourant(); return p.etat === 'ok' && etat.poids ? etat.poids : []; }
+  /** L'objet d'état O1 de ce qu'on voit : un objet simple (jamais une fonction), copié, qui survit à JSON. */
+  function etatCourant() {
+    return {
+      typeListe: 'hausse', vue: etat.vue, filtresAjoutes: { fournisseurs: [...filtresAjoutesCourants().fournisseurs], poids: [...(etat.poids ?? [])], etat: etat.filtreEtat ?? null, hausses: etat.hausses === true, discussion: etat.discussion === true },
+      recherche: etat.recherche, tri: { critere: etat.tri.cle, sens: etat.tri.sens }, page: etat.page, ligneOuverte: etat.choisi ?? null, masques: JSON.parse(JSON.stringify(etat.masques)),
+    };
+  }
+  function notifierEtat() { if (vues && typeof vues.surEtat === 'function') { try { vues.surEtat(etatCourant()); } catch { /* l'état n'est pas gardé, l'écran marche */ } } }
+  const groupesDeVues = () => [{ titre: 'Vues fournies', vues: VUES_HAUSSES.map((v) => ({ id: v.id, nom: v.nom, lisible: vueLisible(v, donnees), raison: BULLE_VUE_ILLISIBLE })) }];
+  function changerVue(id) {
+    if (!vueParId(id) || id === etat.vue) return;
+    Object.assign(etat, memoireDepuisEtat(etatApresChangementDeVue(etatCourant(), id))); // Q5 : filtres ajoutés, recherche et groupe ouvert retirés, tri gardé
+    vues.avis = null;
+    if (vues.surHausses) remplacerAdresse(adresseDeVue(id, vues.aVues)); // aucune entrée d'historique en plus ; même famille d'adresses, même poste
+    notifierEtat();
+    vues.surVue();
+    document.querySelector('.ta-grille[data-onglet="prix"] [data-action="ouvrir-vues"]')?.focus();
+  }
+  const zoneBoutonVue = vues ? h('span', { class: 'ta-bouton-vue', dataset: { role: 'bouton-vue' } }, boutonVue({ nom: vueParId(etat.vue)?.nom ?? '', groupes: groupesDeVues(), courante: etat.vue, surChoix: changerVue }).querySelector('button')) : null;
+  const avisVue = vues ? h('p', { class: 'ta-sous', role: 'status', hidden: !vues.avis, dataset: { role: 'vue-avis' } }, vues.avis ?? '') : null;
+  const zonePhrase = vues ? h('div', { class: 'ta-phrase-vue', dataset: { role: 'zone-phrase' } }) : null;
+  /** La phrase sous le titre. Les lignes comptées sont celles AFFICHÉES (la liste ne se redessine pas après une décision : le nombre baisse, la ligne reste). */
+  function phraseDeLaVue(groupes, baseVide = false) {
+    const membres = membresDeLaVue();
+    const dansVue = (g) => g.articles.filter((a) => membres.has(a.article_fournisseur_id)).length;
+    const lignesAffichees = groupes.filter((g) => dansVue(g) > 0);
+    const n = lignesAffichees.reduce((t, g) => t + dansVue(g), 0);
+    // M7 : « À négocier » et « En discussion » ont besoin des négociations, lues APRÈS l'affichage : sans ligne et sans elles, jamais « 0 ✓ ».
+    if (n === 0 && !baseVide && donnees.negociations === undefined && (etat.vue === 'a-negocier' || etat.discussion)) {
+      return h('p', { class: 'phrase-liste', role: 'status', dataset: { role: 'phrase-chargement' } }, 'Chargement des négociations…');
+    }
+    const retirer = (f) => {
+      if (f.cle === 'fournisseur') delete etat.locaux.fournisseur; else if (f.cle === 'poids') etat.poids = []; else if (f.cle === 'etat') etat.filtreEtat = null; else if (f.cle === 'hausses') etat.hausses = false; else if (f.cle === 'discussion') etat.discussion = false;
+      etat.page = 0; dessiner(f.cle === 'fournisseur');
+    };
+    const effacer = (quoi) => {
+      if (quoi === 'recherche') { etat.recherche = ''; champRecherche.value = ''; etat.page = 0; dessiner(false); return; }
+      etat.locaux = {}; etat.hausses = false; etat.discussion = false; etat.filtreEtat = null; etat.poids = [];
+      if (quoi === 'tout') { etat.recherche = ''; champRecherche.value = ''; }
+      etat.page = 0; dessiner();
+    };
+    return phraseListe(phraseHausses({ vue: etat.vue, articles: n, groupes: lignesAffichees.length, tri: { critere: etat.tri.cle, sens: etat.tri.sens }, filtresAjoutes: filtresAjoutesCourants(), recherche: etat.recherche, lignesVue: membres.size, complete: !donnees.tronque, baseVide }),
+      { surRetirer: retirer, surBouton: effacer, motsBouton: MOTS_EFFACER });
+  }
+  const majPhrase = () => { membresMemo = null; remplir(zonePhrase, phraseDeLaVue(groupesAffiches)); };
   if (tous.length === 0) {
     ctx.exporter(null);
+    if (vues) {
+      remplir(zonePhrase, phraseDeLaVue([], true));
+      const indication = chantierFiltre ? 'Élargis la période ou retire le filtre Chantier.' : filtreHaut ? 'Élargis la période.' : '';
+      remplir(racine, incomplet, carte({ titre: 'Prix et hausses', large: 'pleine', apres: zoneBoutonVue }, avisVue, zonePhrase,
+        indication ? h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, indication) : null,
+        sansArticle > 0 ? h('p', { class: 'ta-sous' }, `${sansArticle} ${sansArticle === 1 ? 'ligne de facture n’est reliée' : 'lignes de facture ne sont reliées'} à aucun article : elles ne peuvent pas être suivies ici.`) : null));
+      notifierEtat();
+      return racine;
+    }
     remplir(racine, incomplet, carte({ titre: 'Prix et hausses', large: 'pleine' },
       h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, `Aucun achat sur cette sélection.${chantierFiltre ? ' Élargis la période ou retire le filtre Chantier.' : filtreHaut ? ' Élargis la période.' : ''}`),
       sansArticle > 0 ? h('p', { class: 'ta-sous' }, `${sansArticle} ${sansArticle === 1 ? 'ligne de facture n’est reliée' : 'lignes de facture ne sont reliées'} à aucun article : elles ne peuvent pas être suivies ici.`) : null));
@@ -294,6 +373,13 @@ export function rendrePrix(ctx, donnees, filtres) {
   const aTraiterIds = () => aTraiter(donnees.aTraiter, donnees.hausses);
   const garderNegocies = (liste, cle) => {
     let r = liste;
+    // PR P9 : la page à vues garde les articles de LA vue, puis la pastille « En discussion » si elle est allumée (intersection, comme toutes les pastilles).
+    if (vues) {
+      const m = membresDeLaVue();
+      r = r.filter((x) => cle(x).some((id) => m.has(id)));
+      if (etat.discussion) { const d = enDiscussion(); r = r.filter((x) => cle(x).some((id) => d.has(id))); }
+      return r;
+    }
     // C6 : « À négocier » et « En discussion » allumées ensemble = la RÉUNION (OU) des deux, jamais l'intersection (un article n'est que dans un des deux états).
     if (etat.negocier || etat.discussion) {
       const n = etat.negocier ? negocies() : new Set(); const d = etat.discussion ? enDiscussion() : new Set();
@@ -305,7 +391,7 @@ export function rendrePrix(ctx, donnees, filtres) {
   // Colonne « État » (R2, 03/12/2026) : l'état de chaque ligne (articles de la ligne) est posé sur le groupe avant le tri, pour que la colonne se trie comme les autres.
   const etatDuGroupe = (g) => etatLigne(g.articles.map((a) => a.article_fournisseur_id), donnees.hausses, donnees.negociations);
   const calculer = () => trierGroupes(garderNegocies(filtrerGroupes(groupesPrix(baseFiltree()), filtresLocaux()), (g) => g.articles.map((a) => a.article_fournisseur_id)).map((g) => { g.etat_rang = etatDuGroupe(g)?.rang ?? null; return g; }), etat.tri);
-  const toutEffacer = () => { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; etat.hausses = false; etat.traiter = false; etat.traiterParLeMenu = false; etat.negocier = false; etat.discussion = false; etat.filtreEtat = null; etat.poids = []; ctx.surATraiter?.(false); dessiner(); };
+  const toutEffacer = () => { etat.recherche = ''; champRecherche.value = ''; etat.locaux = {}; etat.hausses = false; etat.traiter = false; etat.traiterParLeMenu = false; etat.negocier = false; etat.discussion = false; etat.filtreEtat = null; etat.poids = []; if (!vues) ctx.surATraiter?.(false); dessiner(); };
   const boutonTout = h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'tout-afficher' }, title: 'Retire les filtres et montre toutes les lignes', onclick: toutEffacer }, 'Voir toutes les lignes');
   // A87 : la rangée des pastilles (sous la recherche, comme le dessin) : trois filtres d'état, « Poids € », « Hausses seulement ».
   const comptes = comptesEtats(tousGroupes, etats);
@@ -361,7 +447,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     puceTraiter.setAttribute('aria-pressed', String(Boolean(etat.traiter && donnees.aTraiter)));
   }
   // Vue illisible (base encore en 043, panne) : pas de pastille « À traiter » du tout (rien de caché qui compterait).
-  remplir(zonePastilles, ...boutonsEtat, infoEtats, poids.element, boutonHausses, ...(donnees.aTraiter ? [puceTraiter] : []), puceNegocier, puceDiscussion, boutonTout);
+  remplir(zonePastilles, ...boutonsEtat, infoEtats, poids.element, boutonHausses, ...(vues ? [] : [...(donnees.aTraiter ? [puceTraiter] : []), puceNegocier]), puceDiscussion, boutonTout);
   function dessinerPastilles() {
     FILTRES_ETAT.forEach((f, i) => boutonsEtat[i].setAttribute('aria-pressed', String(etatEffectif() === f.id)));
     boutonHausses.setAttribute('aria-pressed', String(etat.hausses));
@@ -373,7 +459,12 @@ export function rendrePrix(ctx, donnees, filtres) {
   // focus seraient perdus) : seules les boîtes du surcoût du détail ouvert sont refaites.
   let detailOuvert = null;
   if (ctx.ecouterCalculs) ctx.ecouterCalculs(() => { if (racine.isConnected) detailOuvert?.majSurcouts(); });
-  if (ctx.ecouterNegociations) ctx.ecouterNegociations(() => { if (racine.isConnected) { detailOuvert?.majNegociations(); majEtatsColonne(); majPuce(); } });
+  if (ctx.ecouterNegociations) ctx.ecouterNegociations(() => {
+    if (!racine.isConnected) return;
+    // PR P9 (h) : si les lignes affichées changent (vue « À négocier », pastille « En discussion »), l'onglet se redessine ; sinon seules la phrase, la colonne État et les pastilles se mettent à jour.
+    if (vues) { membresMemo = null; if (!decisionFaite && signatureDeLAffichage(calculer()) !== signatureDessinee) { dessiner(false); return; } }
+    detailOuvert?.majNegociations(); majEtatsColonne(); majPuce(); if (vues) majPhrase();
+  });
   /** La pastille de la colonne « État » : un mot (jamais la couleur seule), « +N » si la ligne regroupe des articles dans un autre état, la bulle (title) qui détaille ; case vide sans état. */
   const pastilleEtatLigne = (e) => (e ? h('span', { class: `ta-hausse-pastille ${e.classe}`, title: e.bulle || null, dataset: { role: 'etat-pastille', etat: e.cle, plus: String(e.plus) } }, e.libelle) : null);
   /** Remet à jour les cases « État » SANS redessiner la liste (le détail ouvert, la courbe et le focus restent) : après une décision, un résultat, ou l'arrivée des négociations lues après l'affichage. */
@@ -387,7 +478,11 @@ export function rendrePrix(ctx, donnees, filtres) {
     }
   }
   let groupesAffiches = [];
+  let signatureDessinee = '';
+  let decisionFaite = false; // M9 : après un geste de décision, la ligne reste jusqu'au prochain dessin ; l'arrivée des négociations ne redessine plus la liste
+  const signatureDeLAffichage = (groupes) => { const m = membresDeLaVue(); return JSON.stringify([groupes.map((g) => g.cle), groupes.reduce((t, g) => t + g.articles.filter((a) => m.has(a.article_fournisseur_id)).length, 0), m.size]); };
   function dessiner(refaireOutils = true) {
+    membresMemo = null; decisionFaite = false;
     // Choix de départ du « Poids € » (une seule fois, dès que le poids est lu ; jamais après un choix de la personne).
     const pl = lirePoidsCourant();
     // Comme Articles : si la personne a déjà filtré, cherché ou ouvert une ligne avant l'arrivée du poids, rien ne saute (aucune classe cochée).
@@ -429,6 +524,7 @@ export function rendrePrix(ctx, donnees, filtres) {
             h('td', { class: 'ta-prix-etat', dataset: { libelle: 'État', role: 'etat' } }, pastilleEtatLigne(etatDuGroupe(g))));
         })))),
       h('div', { class: 'ta-pied-tableau' }, h('span', {}, `${groupes.length} ${groupes.length === 1 ? 'ligne' : 'lignes'}${sansArticle > 0 ? ` · ${sansArticle} ${sansArticle === 1 ? 'ligne de facture sans article n’est pas comptée' : 'lignes de facture sans article ne sont pas comptées'}` : ''}`), pagination(etat.page, pages, (n) => { etat.page = n; dessiner(false); }))));
+    if (vues) { remplir(zonePhrase, phraseDeLaVue(groupes)); signatureDessinee = signatureDeLAffichage(groupes); notifierEtat(); }
     // Le détail : les graphiques de l'ancien détail sont libérés avant d'en dessiner un nouveau.
     ctx.libererGraphiques();
     const groupe = etat.choisi ? groupes.find((g) => g.cle === etat.choisi) ?? null : null;
@@ -436,21 +532,21 @@ export function rendrePrix(ctx, donnees, filtres) {
     if (!groupe) { remplir(zoneDetail, h('p', { class: 'ta-sous ta-prix-choisir', role: 'status' }, TEXTE_CHOISIR_LIGNE)); remplir(zoneDessous); return; }
     const masques = etat.masques[groupe.cle] ?? [];
     const d = detail(ctx, groupe, donnees, lignes, masques, {
-      filtres, surDecision: () => { majPuce(); majEtatsColonne(); ctx.recompterMenu?.(); ctx.relireNegociations?.(); ctx.recompterNegociations?.(); },
+      filtres, surDecision: () => { majPuce(); majEtatsColonne(); decisionFaite = true; if (vues) majPhrase(); ctx.recompterMenu?.(); ctx.relireNegociations?.(); ctx.recompterNegociations?.(); },
       // Un résultat noté : la décision n'est plus « à traiter » ni « à négocier » comme avant, les deux nombres du menu sont recomptés.
       surResultat: () => { ctx.recompterNegociations?.(); ctx.recompterMenu?.(); return ctx.relireNegociations?.(); },
       // Refus « le prix a changé » ou « plus en hausse » : la carte n'est plus à jour, on relit les prix (le groupe ouvert le reste).
       surPerime: () => ctx.relirePrix?.(),
       surFermer: () => { etat.choisi = null; dessiner(false); },
-      surMasquer: (id, cache) => { const m = new Set(etat.masques[groupe.cle] ?? []); if (cache) m.add(id); else m.delete(id); etat.masques[groupe.cle] = [...m]; },
+      surMasquer: (id, cache) => { const m = new Set(etat.masques[groupe.cle] ?? []); if (cache) m.add(id); else m.delete(id); etat.masques[groupe.cle] = [...m]; notifierEtat(); },
     });
     remplir(zoneDetail, d.panneau);
     remplir(zoneDessous, d.dessous);
     d.dessiner();
     detailOuvert = d;
   }
-  remplir(racine, incomplet, zoneAvisPoids, carte({ titre: 'Prix et hausses', aide: `Une ligne par article interne (les articles rapprochés ensemble) ; un article sans groupe garde sa ligne. Factures acceptées seulement, hors avoirs. Premier et dernier prix net de la période choisie ; la variation les compare (pour un groupe : moyenne des variations de ses articles, pondérée par leur dépense). Clique sur une ligne pour voir la courbe de ses articles et le détail des achats. Dans le détail, les prix des cartes et la courbe portent sur les ${periodeAchats()} derniers mois (la période de l’espace).`, large: 'pleine' },
-    h('p', { class: 'ta-phrase', dataset: { role: 'resume' } }, `${tousGroupes.length} ${tousGroupes.length === 1 ? 'ligne' : 'lignes'} sur la sélection (articles internes et articles sans groupe), dont ${nbHausses} en hausse.`), zoneOutils,
+  remplir(racine, incomplet, zoneAvisPoids, carte({ titre: 'Prix et hausses', aide: `Une ligne par article interne (les articles rapprochés ensemble) ; un article sans groupe garde sa ligne. Factures acceptées seulement, hors avoirs. Premier et dernier prix net de la période choisie ; la variation les compare (pour un groupe : moyenne des variations de ses articles, pondérée par leur dépense). Clique sur une ligne pour voir la courbe de ses articles et le détail des achats. Dans le détail, les prix des cartes et la courbe portent sur les ${periodeAchats()} derniers mois (la période de l’espace).`, large: 'pleine', apres: zoneBoutonVue },
+    ...(vues ? [avisVue, zonePhrase] : [h('p', { class: 'ta-phrase', dataset: { role: 'resume' } }, `${tousGroupes.length} ${tousGroupes.length === 1 ? 'ligne' : 'lignes'} sur la sélection (articles internes et articles sans groupe), dont ${nbHausses} en hausse.`)]), zoneOutils,
     corps, zoneDessous));
   dessiner();
   return racine;
