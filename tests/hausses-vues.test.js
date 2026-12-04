@@ -3,7 +3,7 @@
 // Les parcours à l'écran : tests/e2e/hausses-vues.spec.js. Données inventées.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
@@ -186,7 +186,6 @@ function readdirSyncJs() {
   marcher('js');
   return sortie;
 }
-import { readdirSync } from 'node:fs';
 const readdirSyncAvecTypes = (d) => readdirSync(d, { withFileTypes: true });
 
 describe('P9.22 verrous statiques', () => {

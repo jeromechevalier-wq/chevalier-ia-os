@@ -88,6 +88,12 @@ export async function poserBase(page, modes = {}) {
           window.__actions.push({ action: u.pathname.slice('/action/'.length), corps, autorisation: (init.headers || {}).Authorization });
           if (window.__mode.refusHausse) return rep(409, window.__mode.refusHausse);
           if (window.__mode.retarderDecision) await new Promise((r) => { window.__libererDecision = r; });
+          if (u.pathname.endsWith('/noter_resultat_decision')) { // un résultat noté met les deux lignes à jour comme la base (voir tableauachats-negociations.spec.js)
+            const n = (window.__mode.negociations ?? []).find((x) => x.decision_id === corps.decision_id), d = (window.__mode.discussions ?? []).find((x) => x.decision_id === corps.decision_id);
+            const fin = corps.resultat === 'obtenu';
+            if (n) Object.assign(n, fin ? { etat: 'negociee', resultat: 'obtenu', prix_obtenu: corps.prix_obtenu } : { etat: 'refusee', resultat: 'refuse' });
+            if (d) Object.assign(d, fin ? { etat: 'accord', resultat: 'obtenu', prix_obtenu: corps.prix_obtenu } : { etat: 'refusee', resultat: 'refuse' });
+          }
           // La base prend la décision : l'article quitte « à traiter » (le chiffre du menu, relu, baisse comme chez le vrai serveur).
           const art = corps.article_fournisseur_id ?? corps.articleId ?? corps.article_id;
           if (art && window.__mode.c8?.aTraiter) window.__mode.c8 = { ...window.__mode.c8, aTraiter: window.__mode.c8.aTraiter.filter((x) => x.article_fournisseur_id !== art) };

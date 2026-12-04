@@ -268,8 +268,8 @@ export function rendrePrix(ctx, donnees, filtres) {
   // M8 : la vue de l'état gardé ne peut pas s'afficher (vue de la base absente ou en panne) : « Tous les prix » est affichée, l'adresse ne change pas, un avis le dit (jamais « 0 ✓ »).
   if (vues && !vueLisible(etat.vue, donnees)) {
     vues.avis = `La vue « ${vueParId(etat.vue)?.nom ?? ''} » ne peut pas s’afficher pour le moment : la vue « ${vueParId(VUE_DE_L_ONGLET).nom} » est affichée.`;
-    etat.vue = VUE_DE_L_ONGLET; etat.choisi = null; etat.page = 0;
-  }
+    etat.vue = VUE_DE_L_ONGLET; etat.choisi = null; etat.page = 0; vues.avisIllisible = true;
+  } else if (vues?.avisIllisible) { vues.avis = null; vues.avisIllisible = false; } // l'avis M8 s'efface quand la vue est redevenue lisible (après « Actualiser »)
   const lirePoidsCourant = () => (ctx.poids ? ctx.poids() : { etat: 'absent', classes: null });
   const etats = donnees.etats ?? null;
   if (etat.tri && !COLONNES.some((c) => c.cle === etat.tri.cle)) etat.tri = TRI_GROUPES_DEFAUT;
@@ -334,6 +334,8 @@ export function rendrePrix(ctx, donnees, filtres) {
   if (tous.length === 0) {
     ctx.exporter(null);
     if (vues) {
+      // Aucun achat : aucun filtre ne peut rien cacher ; l'état gardé est vidé avant la phrase (jamais un « ✕ » qui appelle dessiner avant son initialisation).
+      etat.locaux = {}; etat.hausses = false; etat.discussion = false; etat.filtreEtat = null; etat.poids = []; etat.recherche = '';
       remplir(zonePhrase, phraseDeLaVue([], true));
       const indication = chantierFiltre ? 'Élargis la période ou retire le filtre Chantier.' : filtreHaut ? 'Élargis la période.' : '';
       remplir(racine, incomplet, carte({ titre: 'Prix et hausses', large: 'pleine', apres: zoneBoutonVue }, avisVue, zonePhrase,
@@ -507,7 +509,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     }
     dessinerPastilles();
     boutonTout.style.display = filtreLocal ? '' : 'none';
-    remplir(zoneTable, groupes.length === 0 ? h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, 'Aucun article avec ces filtres.') : h('div', {},
+    remplir(zoneTable, groupes.length === 0 ? (vues ? null : h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, 'Aucun article avec ces filtres.')) : h('div', {},
       h('div', { class: 'ta-defile' }, h('table', { class: 'ta-tableau ta-prix-tableau', dataset: { role: 'articles' } },
         h('thead', {}, h('tr', {}, COLONNES.map((col) => h('th', { scope: 'col', class: col.droite ? 'ta-droite' : '', 'aria-sort': etat.tri.cle === col.cle ? (etat.tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
           h('button', { type: 'button', onclick: () => { etat.page = 0; etat.tri = triSuivant(etat.tri, col); dessiner(false); } }, `${col.titre}${etat.tri.cle === col.cle ? (etat.tri.sens === 'asc' ? ' ▲' : ' ▼') : ''}`))))),
@@ -534,7 +536,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     const d = detail(ctx, groupe, donnees, lignes, masques, {
       filtres, surDecision: () => { majPuce(); majEtatsColonne(); decisionFaite = true; if (vues) majPhrase(); ctx.recompterMenu?.(); ctx.relireNegociations?.(); ctx.recompterNegociations?.(); },
       // Un résultat noté : la décision n'est plus « à traiter » ni « à négocier » comme avant, les deux nombres du menu sont recomptés.
-      surResultat: () => { ctx.recompterNegociations?.(); ctx.recompterMenu?.(); return ctx.relireNegociations?.(); },
+      surResultat: () => { decisionFaite = true; ctx.recompterNegociations?.(); ctx.recompterMenu?.(); return ctx.relireNegociations?.(); },
       // Refus « le prix a changé » ou « plus en hausse » : la carte n'est plus à jour, on relit les prix (le groupe ouvert le reste).
       surPerime: () => ctx.relirePrix?.(),
       surFermer: () => { etat.choisi = null; dessiner(false); },
