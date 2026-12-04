@@ -2476,3 +2476,79 @@ describe('L9 journal du catalogue et restauration d\'une fiche (limite 9)', () =
     assert.ok(base.journal.some((j) => j.sql.includes("set_config('app.par_ou'") && j.valeurs?.includes?.('assistant:chatgpt')), 'par_ou de l\'assistant posé');
   });
 });
+
+// ———————————————————— Essai à blanc (décision de Jérôme du 04/12/2026 ; règles dans functions/src/base/porte-base.js, tests de la porte : base-porte-essai-a-blanc.test.js)
+// « jerome@exemple.fr » est une adresse INVENTÉE qui joue le compte de Jérôme (la vraie liste est injectée dans functions/src/index.js).
+describe('EB11 Devis : essai à blanc (rollback, pas de signal, deux verrous)', () => {
+  const JEROME = 'jerome@exemple.fr';
+  const MENTIONS_J = { email: JEROME, email_verified: true, role: 'authenticated', espace_base: ESPACE };
+  const CONFIG_OUVERTE = validerConfiguration(JSON.stringify({
+    instance: 'projet-essai:europe-west9:base', base: 'plan', utilisateur: 'porte_fn', mot_de_passe: 'mdp-essai', espace: ESPACE,
+    bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [], essai_a_blanc: true,
+  }));
+  const ARTICLE = { action: 'creer_article', article: { libelle: 'Article à blanc', unite: 'u', prixAchat: 100, familleId: F1A, code: 'C-BLANC' } };
+  const fabriquer = ({ config = CONFIG_OUVERTE, comptes = [JEROME] } = {}) => {
+    const base = fausseBase();
+    const signaux = [];
+    const s = creerDevisBase({ lireConfiguration: async () => config, ouvrirConnexion: base.ouvrir, estCompteAutorise: async () => true, signaler: async (e, o) => { signaux.push(o); }, ...(comptes ? { comptesEssaiABlanc: comptes } : {}) });
+    return { base, signaux, s };
+  };
+  const fins = (base) => base.sqls().filter((x) => x === 'commit' || x === 'rollback');
+
+  test('EB11.1 à blanc (compte de Jérôme, maison ouverte) : l\'article est inséré dans la transaction puis ANNULÉ (rollback), AUCUN signal, réponse a_blanc: true', async () => {
+    const { base, signaux, s } = fabriquer();
+    const r = await s.executer({ voie: 'navigateur', email: JEROME, mentions: MENTIONS_J, aBlanc: true }, ARTICLE);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.a_blanc, true);
+    assert.equal(r.article.libelle, 'Article à blanc');
+    assert.ok(base.sqls().some((x) => x.startsWith('insert into public."articles_vente"')), 'le travail est fait');
+    assert.deepEqual(fins(base), ['rollback']);
+    assert.equal(signaux.length, 0);
+  });
+  test('EB11.2 sans aBlanc : commit, un signal, pas de a_blanc (rien ne change)', async () => {
+    const { base, signaux, s } = fabriquer();
+    const r = await s.executer({ voie: 'navigateur', email: JEROME, mentions: MENTIONS_J }, ARTICLE);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.a_blanc, undefined);
+    assert.deepEqual(fins(base), ['commit']);
+    assert.equal(signaux.length, 1);
+  });
+  test('EB11.3 refus sans le champ du secret (la vraie maison) : essai_a_blanc_refuse, aucune base ouverte, rien fait pour de vrai', async () => {
+    const { base, signaux, s } = fabriquer({ config: CONFIG });
+    await rejette(s.executer({ voie: 'navigateur', email: JEROME, mentions: MENTIONS_J, aBlanc: true }, ARTICLE), 'essai_a_blanc_refuse');
+    assert.equal(base.journal.length, 0);
+    assert.equal(signaux.length, 0);
+  });
+  test('EB11.4 refus pour chaque identité interdite : éditeur et lecteur d\'un client, les trois voies d\'assistant (même au nom de Jérôme), liste des comptes absente', async () => {
+    const cas = [
+      [{ voie: 'navigateur', email: EMAIL, mentions: MENTIONS }, {}],                                         // éditeur d'un client
+      [{ voie: 'navigateur', email: 'max@exemple.fr', mentions: { ...MENTIONS, email: 'max@exemple.fr' } }, {}], // lecteur d'un client
+      ...VOIES_ASSISTANT.map((voie) => [{ voie, email: JEROME }, {}]),
+      [{ voie: 'navigateur', email: JEROME, mentions: MENTIONS_J }, { comptes: null }],                       // liste non injectée : personne
+    ];
+    assert.equal(VOIES_ASSISTANT.length, 3);
+    for (const [appelant, options] of cas) {
+      const { base, signaux, s } = fabriquer(options);
+      await rejette(s.executer({ ...appelant, aBlanc: true }, ARTICLE), 'essai_a_blanc_refuse');
+      assert.equal(base.journal.length, 0, JSON.stringify(appelant));
+      assert.equal(signaux.length, 0);
+    }
+  });
+  test('EB11.5 fonction appelable : le mode vient de l\'EN-TÊTE de la requête HTTP, jamais de `data` ; valeur invalide → invalid-argument, service jamais appelé ; refus du service → permission-denied', async () => {
+    const recus = [];
+    const espion = { executer: async (appelant) => { recus.push([appelant.aBlanc, appelant.voie]); return { ok: true }; } };
+    const appel = creerAppelDevisBase({ service: espion, lireReglage: async () => ({ etat: 'present', brut: ['devisbase'] }), comptes: [JEROME], allume: () => true });
+    const avec = (entetes, data) => ({ ...requete(MENTIONS_J, data), rawRequest: { headers: entetes } });
+    await appel(avec({ 'x-porte-essai-a-blanc': 'true' }, { action: 'lister_familles' }));
+    await appel(avec({}, { action: 'lister_familles', aBlanc: true, a_blanc: true }));   // dans `data` : aucun effet sur l'appelant
+    await appel(requete(MENTIONS_J, { action: 'lister_familles' }));                      // pas de requête HTTP brute : pas de mode
+    assert.deepEqual(recus, [[true, 'navigateur'], [undefined, 'navigateur'], [undefined, 'navigateur']]);
+    await assert.rejects(appel(avec({ 'x-porte-essai-a-blanc': 'oui' }, { action: 'lister_familles' })), codeHttps('invalid-argument'));
+    assert.equal(recus.length, 3, 'en-tête invalide : le service n\'est pas appelé (jamais « pour de vrai » à la place)');
+    // le vrai service derrière la fonction : maison fermée → permission-denied, rien d'ouvert
+    const { base, s } = fabriquer({ config: CONFIG });
+    const vrai = creerAppelDevisBase({ service: s, lireReglage: async () => ({ etat: 'present', brut: ['devisbase'] }), comptes: [JEROME], allume: () => true });
+    await assert.rejects(vrai(avec({ 'x-porte-essai-a-blanc': 'true' }, ARTICLE)), codeHttps('permission-denied'));
+    assert.equal(base.journal.length, 0);
+  });
+});

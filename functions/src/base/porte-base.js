@@ -299,11 +299,62 @@ export function validerConfiguration(texte) {
     if (u.protocol !== 'https:' || u.origin !== String(o).replace(/\/$/, '')) throw new ConfigurationAbsente('origine mal formée (https://hôte attendu)');
     return u.origin;
   });
+  // Essai à blanc (04/12/2026) : `essai_a_blanc: true` ouvre le mode dans CETTE maison (une maison d'essai). Absent ou false : fermé (la vraie maison n'a pas ce champ).
+  // Toute autre valeur (« true » en texte, 1…) est une erreur de configuration : jamais un mode ouvert par une coquille.
+  if (c.essai_a_blanc !== undefined && typeof c.essai_a_blanc !== 'boolean') throw new ConfigurationAbsente('essai à blanc mal formé (true ou false attendu)');
   return Object.freeze({
     instance: c.instance, base: c.base, utilisateur: c.utilisateur, mot_de_passe: c.mot_de_passe,
     espace: c.espace, bucket: c.bucket, cle_liens: c.cle_liens, origines: Object.freeze(propres),
+    essai_a_blanc: c.essai_a_blanc === true,
   });
 }
+
+// ————— Essai à blanc (décision de Jérôme du 04/12/2026) —————
+// Pour les tests automatiques qui ne doivent laisser AUCUNE trace dans la base (le déclencheur `socle_pas_de_suppression` interdit tout DELETE : on ne peut pas « nettoyer après ») :
+// la transaction fait tout son travail, puis la porte envoie `rollback` au lieu de `commit`. Rien n'est écrit ; la réponse porte `a_blanc: true`.
+//  - Déclencheur : l'EN-TÊTE `X-Porte-Essai-A-Blanc: true`, lu par l'entrée (la porte, ou la fonction appelable du Devis) ; JAMAIS le corps de la demande. Il devient `appelant.aBlanc`.
+//  - Deux verrous, contrôlés côté serveur à l'exécution, dans chaque entrée ET dans `dansTransaction` (par où tout passe) :
+//      1. le champ `essai_a_blanc: true` du secret de la porte (absent du secret de la vraie maison : refus par défaut) ;
+//      2. l'identité : la voie de l'écran ET un compte de la liste injectée (`comptesEssaiABlanc` : le compte de Jérôme ; vide = personne). n8n, les assistants, les robots et les
+//         comptes d'un client (éditeur ou lecteur) sont refusés.
+//  - Ce qui sort de la transaction n'est pas rattrapé par un rollback : les écritures de fichiers sont neutralisées ; les actions qui appellent une IA ou un service extérieur, ou qui
+//    ouvrent plusieurs transactions, sont REFUSÉES à blanc (liste fermée `actionsABlanc` de chaque service).
+//  - Limite connue : les compteurs de la base (`generated always as identity`, séquences) avancent malgré le rollback : un essai à blanc laisse des TROUS de numérotation, aucune ligne.
+export const ENTETE_ESSAI_A_BLANC = 'x-porte-essai-a-blanc';
+export const MESSAGE_ESSAI_A_BLANC_REFUSE = 'Essai à blanc refusé : il n\'est pas ouvert dans cette maison, ou pas pour ce compte. Rien n\'a été fait.';
+export const MESSAGE_ESSAI_A_BLANC_INVALIDE = 'En-tête d\'essai à blanc invalide : la seule valeur comprise est « true ». Rien n\'a été fait.';
+export const MESSAGE_ESSAI_A_BLANC_IMPOSSIBLE = 'Cette action ne se fait pas à blanc : elle travaille en plusieurs temps (plusieurs transactions) ou sort de la base (IA, service extérieur, fichier). Rien n\'a été fait.';
+
+/** Liste propre des comptes qui ont droit à l'essai à blanc (minuscules ; tout ce qui n'est pas une adresse est écarté ; vide = personne). */
+export function comptesEssaiABlancPropres(comptes) {
+  return Object.freeze((Array.isArray(comptes) ? comptes : []).filter((e) => typeof e === 'string' && e.includes('@')).map((e) => e.trim().toLowerCase()));
+}
+
+/**
+ * L'en-tête d'une requête demande-t-il un essai à blanc ? `lire(nom)` rend la valeur de l'en-tête (ou undefined). Absent : false. « true » : true.
+ * Présent avec une AUTRE valeur : lève 400 (un test qui croit être à blanc ne doit jamais écrire pour de vrai à cause d'une coquille).
+ */
+export function demandeEssaiABlanc(lire) {
+  let v = lire(ENTETE_ESSAI_A_BLANC);
+  if (Array.isArray(v)) v = v.length === 1 ? v[0] : v.join(',');
+  if (v === undefined || v === null) return false;
+  if (String(v).trim().toLowerCase() !== 'true') throw new ErreurPorte(400, 'essai_a_blanc_invalide', MESSAGE_ESSAI_A_BLANC_INVALIDE);
+  return true;
+}
+
+/** Les deux verrous, sans rien lever : le champ du secret ET (voie de l'écran + compte de la liste). `appelant` = { voie, utilisateur }. */
+export function essaiABlancPermis(config, appelant, comptes) {
+  const qui = typeof appelant?.utilisateur === 'string' ? appelant.utilisateur.trim().toLowerCase() : '';
+  return config?.essai_a_blanc === true && appelant?.voie === 'navigateur' && qui !== '' && comptesEssaiABlancPropres(comptes).includes(qui);
+}
+
+/** Les deux verrous : lève 403 (un seul code, un seul texte : on ne dit pas lequel a refusé). */
+export function exigerEssaiABlanc(config, appelant, comptes) {
+  if (!essaiABlancPermis(config, appelant, comptes)) throw new ErreurPorte(403, 'essai_a_blanc_refuse', MESSAGE_ESSAI_A_BLANC_REFUSE);
+}
+
+/** Refus d'une action qui ne peut pas se faire à blanc (plusieurs transactions, IA, service extérieur). */
+export const refusEssaiABlancImpossible = () => new ErreurPorte(400, 'essai_a_blanc_impossible', MESSAGE_ESSAI_A_BLANC_IMPOSSIBLE);
 
 /**
  * Lecteur avec cache court. `lireSecret(nom)` : async → texte. Un ÉCHEC est aussi gardé `dureeMs` (cache négatif, relecture Fable du 26/11/2026) :
@@ -431,11 +482,11 @@ const entete = (req, nom) => {
  * liste blanche, chaque nombre passe par Number.isFinite ; ni filtre, ni adresse, ni appelant, ni espace.
  */
 const MESURES_JOURNAL = ['offset', 'lignes', 'attenteMs', 'lectureMs', 'comptageMs', 'totalMs'];
-export function ligneDeJournalPorte({ voie, action, statut, code, severite, vue, ...mesures }) {
+export function ligneDeJournalPorte({ voie, action, statut, code, severite, vue, aBlanc, ...mesures }) {
   const nombres = {};
   for (const k of MESURES_JOURNAL) if (typeof mesures[k] === 'number' && Number.isFinite(mesures[k])) nombres[k] = Math.max(0, Math.round(mesures[k]));
   const nomVue = typeof vue === 'string' && /^[a-z][a-z0-9_]{0,62}$/.test(vue) ? { vue } : {};
-  return JSON.stringify({ severity: severite ?? (statut >= 500 ? 'ERROR' : (statut >= 400 ? 'WARNING' : 'INFO')), message: `basePorte ${voie ?? '-'} ${action ?? '-'} ${statut}`, ...(code ? { code: String(code).slice(0, 40) } : {}), ...nomVue, ...nombres });
+  return JSON.stringify({ severity: severite ?? (statut >= 500 ? 'ERROR' : (statut >= 400 ? 'WARNING' : 'INFO')), message: `basePorte ${voie ?? '-'} ${action ?? '-'} ${statut}`, ...(code ? { code: String(code).slice(0, 40) } : {}), ...(aBlanc === true ? { a_blanc: true } : {}), ...nomVue, ...nombres });
 }
 
 // ————— Le gestionnaire —————
@@ -443,9 +494,12 @@ export function ligneDeJournalPorte({ voie, action, statut, code, severite, vue,
 /**
  * Accès à la base partagé (26/11/2026) : la transaction et le catalogue de la porte, utilisés par le gestionnaire HTTP (basePorte) ET par l'assistant du serveur MCP
  * d'une maison (base/assistant-achats.js), dans son propre processus. Rend `{ dansTransaction(config, appelant, lectureSeule, travail) }` :
- * `appelant` = { voie: 'navigateur' | 'n8n' | 'assistant', utilisateur } ; le rôle vient de ROLES, jamais de la requête ; `travail(cx, catalogue)`.
+ * `appelant` = { voie: 'navigateur' | 'n8n' | 'assistant', utilisateur, aBlanc } ; le rôle vient de ROLES, jamais de la requête ; `travail(cx, catalogue)`.
+ * `aBlanc: true` (essai à blanc, 04/12/2026) : le travail est fait puis ANNULÉ (`rollback` au lieu de `commit`). Les deux verrous sont contrôlés ICI, avant d'ouvrir la base, quel que
+ * soit l'appelant : `config.essai_a_blanc` et (voie de l'écran + compte de `comptesEssaiABlanc`). Liste vide (défaut) = personne.
  */
-export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now }) {
+export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptesEssaiABlanc = [] }) {
+  const titulairesABlanc = comptesEssaiABlancPropres(comptesEssaiABlanc);
   const catalogues = new Map(); // rôle → { valeur, expire }
 
   async function catalogue(cx, role) {
@@ -458,8 +512,13 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now }) {
     return valeur;
   }
 
-  /** Une transaction : begin → rôle → espace et utilisateur (locaux à la transaction) → travail → commit ; rollback et connexion détruite si besoin. */
+  /**
+   * Une transaction : begin → rôle → espace et utilisateur (locaux à la transaction) → travail → commit ; rollback et connexion détruite si besoin.
+   * Essai à blanc (`appelant.aBlanc === true`) : mêmes étapes, mais `rollback` à la place de `commit` (rien n'est écrit) ; refusé (403) avant d'ouvrir la base si l'un des deux verrous manque.
+   */
   async function dansTransaction(config, appelant, lectureSeule, travail, mesures = null) {
+    const aBlanc = appelant?.aBlanc === true;
+    if (aBlanc) exigerEssaiABlanc(config, appelant, titulairesABlanc);
     const t0 = mesures ? maintenant() : 0;
     const cx = await ouvrirConnexion(config);
     if (mesures) mesures.attenteMs = maintenant() - t0; // attente d'une connexion libre (journal de la lecture, étape 1) ; rien ne change sans `mesures`
@@ -472,7 +531,7 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now }) {
         [config.espace, appelant.utilisateur, String(DELAI_REQUETE_MS), String(DELAI_TRANSACTION_INACTIVE_MS), PAR_OU[appelant.voie]],
       );
       const resultat = await travail(cx, await catalogue(cx, ROLES[appelant.voie]));
-      await cx.interroger('commit');
+      await cx.interroger(aBlanc ? 'rollback' : 'commit'); // à blanc : tout le travail est annulé (un rollback qui échoue passe par le `catch` : la connexion est détruite)
       return resultat;
     } catch (e) {
       try { await cx.interroger('rollback'); } catch { casse = true; }
@@ -497,9 +556,12 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now }) {
  *  - serviceCourrier : { executer(appelant, demande), actions } (base/courrier-actions.js, PR 3 du Courrier), facultatif, même règle ;
  *  - serviceLecture : { executer(appelant, demande), actions } (base/lecture-courrier.js, PR 7b : l'action `achats_lancer_lecture_courrier`, écran seulement), facultatif, même règle. La route /action sert PLUSIEURS services, chacun
  *    avec sa liste fermée : une action `courrier_*` n'est jamais servie par le service des Achats ni l'inverse, et la voie n8n n'ouvre jamais le Courrier (refus avant la base).
+ *  - comptesEssaiABlanc : les comptes qui peuvent demander un essai à blanc (en-tête X-Porte-Essai-A-Blanc, voir plus haut) ; vide (défaut) = personne. Un service dit quelles actions
+ *    se font à blanc par sa liste fermée `actionsABlanc` (absente = aucune) ; il doit recevoir la MÊME liste de comptes (il ouvre lui-même sa transaction).
  */
-export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, serviceLecture = null, originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
-  const { dansTransaction } = creerAccesBase({ ouvrirConnexion, maintenant });
+export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, serviceLecture = null, comptesEssaiABlanc = [], originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
+  const titulairesABlanc = comptesEssaiABlancPropres(comptesEssaiABlanc);
+  const { dansTransaction } = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesABlanc });
   /** Actions permises par la route /action : la liste fermée de chaque service (aucune sans service). Un nom ne peut appartenir qu'à UN service (le premier déclaré le garde). */
   const serviceParAction = new Map();
   for (const [service, prefixe] of [[serviceAchats, null], [serviceCourrier, 'courrier_'], [serviceLecture, 'achats_lancer_lecture_']]) {
@@ -568,7 +630,13 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
   async function lancerAction(req, res, appelant, route) {
     const corps = req.body === undefined || req.body === null || req.body === '' ? {} : req.body;
     if (typeof corps !== 'object' || Array.isArray(corps) || Buffer.isBuffer(corps)) throw new ErreurPorte(400, 'demande_invalide', 'Demande invalide.');
-    const r = await serviceParAction.get(route.nom).executer({ voie: appelant.voie, email: appelant.utilisateur }, { ...corps, action: route.nom }); // le nom de la route gagne toujours
+    const service = serviceParAction.get(route.nom);
+    const aBlanc = appelant.aBlanc === true;
+    // Essai à blanc : seulement une action que son service déclare faisable à blanc (une seule transaction, rien qui sorte de la base) ; refus AVANT d'appeler le service.
+    if (aBlanc && !(Array.isArray(service.actionsABlanc) && service.actionsABlanc.includes(route.nom))) throw refusEssaiABlancImpossible();
+    const r = await service.executer({ voie: appelant.voie, email: appelant.utilisateur, ...(aBlanc ? { aBlanc: true } : {}) }, { ...corps, action: route.nom }); // le nom de la route gagne toujours
+    // Filet : un service qui n'aurait pas tenu l'essai à blanc (réponse sans `a_blanc: true`) a peut-être écrit pour de vrai : on ne dit JAMAIS « à blanc » à sa place, on le dit en erreur.
+    if (aBlanc && r?.a_blanc !== true) throw new ErreurPorte(500, 'essai_a_blanc_non_tenu', 'L\'essai à blanc n\'a pas été confirmé par le service : vérifie la base.');
     // A18 : une action qui crée rend son identifiant (ex. { ok: true, article_reference_id }) ; toujours `ok: true` en tête.
     return envoyerJson(res, 200, r && typeof r === 'object' && !Array.isArray(r) ? { ...r, ok: true } : { ok: true });
   }
@@ -697,7 +765,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
     res.send(fichier.contenu);
   }
 
-  async function deposer(req, res, config, route) {
+  async function deposer(req, res, config, route, appelant = null) {
     if (!DOSSIERS.includes(route.dossier)) throw new ErreurPorte(404, 'introuvable', 'Dossier inconnu.');
     const chemin = cheminObjet(route.segments);
     const contenu = Buffer.isBuffer(req.rawBody) ? req.rawBody : (Buffer.isBuffer(req.body) ? req.body : null);
@@ -707,6 +775,8 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
     if (DOSSIERS_SANS_DEPOT_HTTP.includes(route.dossier)) throw new ErreurPorte(403, 'ecriture_refusee', 'Dépôt de fichier refusé.'); // 2e barrière
     if (!typeRangeable(route.dossier, brut, contenu)) throw new ErreurPorte(415, 'type_refuse', 'Type de fichier refusé.');
     const remplacer = String(entete(req, 'x-upsert') ?? '').toLowerCase() === 'true';
+    // Essai à blanc : un fichier écrit ne s'annule pas avec un rollback ; tous les contrôles sont faits, RIEN n'est écrit. (Filet : aujourd'hui la voie de l'écran ne dépose pas par cette route.)
+    if (appelant?.aBlanc === true) return envoyerJson(res, 200, { Key: `${route.dossier}/${chemin}`, a_blanc: true });
     await stockage.ecrire(config.bucket, `${route.dossier}/${chemin}`, contenu, { contentType: brut, remplacer });
     return envoyerJson(res, 200, { Key: `${route.dossier}/${chemin}` });
   }
@@ -715,6 +785,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
     const methode = String(req.method ?? 'GET').toUpperCase();
     const route = analyserRoute(methode, cheminDe(req));
     let voie = null;
+    let aBlanc = false;
     try {
       const origine = entete(req, 'origin');
       const corsPour = (origines) => {
@@ -747,8 +818,17 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
       if (route.type === 'inconnu') throw new ErreurPorte(404, 'introuvable', 'Introuvable.');
       if (route.type === 'lien') { voie = 'lien'; return await servirLien(req, res, config, route); }
 
-      const appelant = await identifier(req, config);
-      voie = appelant.voie;
+      const reconnu = await identifier(req, config);
+      voie = reconnu.voie;
+      // Essai à blanc : demandé par l'EN-TÊTE seulement (jamais le corps) ; les deux verrous (champ du secret, voie de l'écran + compte de la liste) AVANT tout le reste :
+      // une demande à blanc refusée n'est jamais faite « pour de vrai » à la place.
+      if (demandeEssaiABlanc((nom) => entete(req, nom))) {
+        exigerEssaiABlanc(config, reconnu, titulairesABlanc);
+        aBlanc = true;
+        res.set('X-Porte-Essai-A-Blanc', 'true');
+        journal({ voie, action: route.type, statut: 200, code: 'essai_a_blanc', severite: 'NOTICE', aBlanc: true });
+      }
+      const appelant = aBlanc ? { ...reconnu, aBlanc: true } : reconnu;
       autoriser(appelant, route, methode);
       if (route.type === 'table') return await (methode === 'GET' ? lireTable(req, res, config, appelant, route) : ecrireTable(req, res, config, appelant, route, methode));
       if (route.type === 'rpc') return await appelerFonction(req, res, config, appelant, route);
@@ -756,7 +836,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
         if (!DOSSIERS.includes(route.dossier)) throw new ErreurPorte(404, 'introuvable', 'Dossier inconnu.');
         return signerLien(req, res, config, route);
       }
-      if (route.type === 'deposer') return await deposer(req, res, config, route);
+      if (route.type === 'deposer') return await deposer(req, res, config, route, appelant);
       if (route.type === 'action') return await lancerAction(req, res, appelant, route);
       throw new ErreurPorte(404, 'introuvable', 'Introuvable.');
     } catch (e) {
@@ -765,7 +845,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
         return envoyerJson(res, 503, { code: 'base_injoignable', message: 'La base a un souci, réessaie dans un instant.', details: null, hint: null });
       }
       const { statut, corps } = reponseErreur(e);
-      journal({ voie, action: route.type, statut, code: corps.code });
+      journal({ voie, action: route.type, statut, code: corps.code, ...(aBlanc ? { aBlanc: true } : {}) });
       return envoyerJson(res, statut, corps);
     }
   };

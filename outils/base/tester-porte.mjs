@@ -1839,6 +1839,174 @@ try {
     } finally { await pool2.end(); }
     await propre();
   });
+  // ———————————————— Essai à blanc (décision de Jérôme du 04/12/2026) : contre la VRAIE base. À blanc ne laisse AUCUNE ligne, dans AUCUNE table ; refus sans le champ du secret ;
+  // refus pour chaque identité interdite. « jerome@exemple.fr » (jeton « jerome ») est l'adresse inventée qui joue le compte de Jérôme.
+  let champABlanc = true;   // le champ `essai_a_blanc` du secret : présent (maison d'essai) ou absent (la vraie maison)
+  const configurationAB = async () => pb.validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'plan', utilisateur: 'porte_fn', mot_de_passe: 'x', espace, bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [], ...(champABlanc ? { essai_a_blanc: true } : {}) }));
+  const COMPTES_AB = ['jerome@exemple.fr'];
+  const achatsAB = ab.creerServiceAchatsBase({ lireConfiguration: configurationAB, ouvrirConnexion: ouvrir, estCompteAutorise: async () => true, comptesEssai: COMPTES_AB });
+  const actionsAB = ca.creerServiceCourrierActions({ lireConfiguration: configurationAB, ouvrirConnexion: ouvrir2, lireModulesActifs: async () => MODULES_C3, stockage: stockage4, comptesEssaiABlanc: COMPTES_AB });
+  const gestionnaireAB = () => pb.creerGestionnaireBasePorte({
+    serviceAchats: achatsAB, serviceCourrier: actionsAB, lireConfiguration: configurationAB, lireCleN8n: async () => cleN8n,
+    verifierJeton: async (j) => ({ email: `${j}@exemple.fr`, email_verified: true, role: 'authenticated', espace_base: espace }),
+    estCompteAutorise: async (e) => !comptesRefuses.has(e), ouvrirConnexion: ouvrir, stockage: {}, originesParDefaut: () => [], comptesEssaiABlanc: COMPTES_AB,
+  });
+  const AB = { 'X-Porte-Essai-A-Blanc': 'true' };
+  // L'EMPREINTE de toute la base : le nombre de lignes de CHAQUE table du schéma public (journal compris), lu par le compte propriétaire (aucune sécurité par ligne ne le gêne).
+  const empreinte = () => adminCourrier("select string_agg(c.relname || '=' || (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from public.%I', c.relname), false, true, '')))[1]::text, ',' order by c.relname) "
+    + "from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'p')");
+  const dernierJournalEB = () => Number(adminCourrier('select coalesce(max(id), 0) from public.journal_modifications'));
+  const avecPorteAB = async (fn) => { const espaceAvant = espace; espace = 'esp-a'; g = gestionnaireAB(); try { await fn(); } finally { g = fabriquerGestionnaire(); champABlanc = true; espace = espaceAvant; } };
+
+  await verifier("EB-R1 à blanc (compte de Jérôme, maison ouverte) : creer_chantier répond { ok, chantier_id, a_blanc: true } et ne laisse AUCUNE ligne dans AUCUNE table ; le même appel sans l'en-tête écrit vraiment ; le compteur du journal a avancé malgré le rollback (trou de numérotation)", async () => {
+    await avecPorteAB(async () => {
+      const avant = empreinte();
+      assert.ok(avant.includes('chantiers=') && avant.includes('journal_modifications='), 'l\'empreinte couvre bien les tables');
+      const j0 = dernierJournalEB();
+      const r = await appel('POST', '/action/creer_chantier', { ...NAV('jerome'), ...AB }, { nom: 'Chantier à blanc EB', budget_ht: 100 });
+      assert.equal(r.statut, 200, JSON.stringify(r.json));
+      assert.equal(r.json.ok, true);
+      assert.equal(r.json.a_blanc, true);
+      assert.match(String(r.json.chantier_id), /^[0-9a-f-]{36}$/, 'la base a bien fait le travail (elle rend l\'identifiant créé)');
+      assert.equal(r.entetes['X-Porte-Essai-A-Blanc'], 'true');
+      assert.equal(empreinte(), avant, 'aucune ligne de plus, dans aucune table');
+      assert.equal(adminCourrier(`select count(*) from public.chantiers where id = '${r.json.chantier_id}' or nom = 'Chantier à blanc EB'`), '0');
+      assert.equal(dernierJournalEB(), j0, 'aucune ligne de journal');
+      await propre();
+      // Le même appel SANS l'en-tête : il écrit (preuve que l'essai à blanc exerçait bien la vraie action).
+      const v = await appel('POST', '/action/creer_chantier', NAV('jerome'), { nom: 'Chantier à blanc EB', budget_ht: 100 });
+      assert.equal(v.statut, 200, JSON.stringify(v.json));
+      assert.equal(v.json.a_blanc, undefined);
+      assert.equal(adminCourrier(`select count(*) from public.chantiers where id = '${v.json.chantier_id}'`), '1');
+      assert.notEqual(empreinte(), avant);
+      // Limite connue (notée dans la PR) : les compteurs « generated always as identity » ne reviennent pas en arrière : la première vraie ligne du journal saute les numéros pris à blanc.
+      const premier = Number(adminCourrier(`select min(id) from public.journal_modifications where id > ${j0}`));
+      assert.ok(premier > j0 + 1, `trou de numérotation attendu après ${j0}, premier numéro réel : ${premier}`);
+    });
+    await propre();
+  });
+  await verifier('EB-R2 à blanc : une MODIFICATION ne change rien non plus (modifier_chantier : le nom reste), et une action refusée par la base à blanc rend le même refus', async () => {
+    await avecPorteAB(async () => {
+      const id = adminCourrier("select id from public.chantiers where nom = 'Chantier à blanc EB' and espace_id = 'esp-a' limit 1");
+      const avant = empreinte();
+      const etat = () => adminCourrier(`select nom || '/' || modifie_le from public.chantiers where id = '${id}'`);
+      const e0 = etat();
+      const r = await appel('POST', '/action/modifier_chantier', { ...NAV('jerome'), ...AB }, { id, champs: { nom: 'Renommé à blanc' } });
+      assert.equal(r.statut, 200, JSON.stringify(r.json));
+      assert.equal(r.json.a_blanc, true);
+      assert.equal(etat(), e0);
+      assert.equal(empreinte(), avant);
+      const absent = await appel('POST', '/action/modifier_chantier', { ...NAV('jerome'), ...AB }, { id: '00000000-0000-4000-8000-0000000000ff', champs: { nom: 'x' } });
+      const absentReel = await appel('POST', '/action/modifier_chantier', NAV('jerome'), { id: '00000000-0000-4000-8000-0000000000ff', champs: { nom: 'x' } });
+      assert.equal(absent.statut, absentReel.statut);
+      assert.equal(absent.json.code, absentReel.json.code);
+      assert.equal(empreinte(), avant);
+    });
+    await propre();
+  });
+  await verifier('EB-R3 refus SANS le champ du secret (la vraie maison) : 403 essai_a_blanc_refuse pour le compte de Jérôme, aucune ligne, et rien n\'est fait « pour de vrai » à la place', async () => {
+    await avecPorteAB(async () => {
+      champABlanc = false;
+      const avant = empreinte();
+      for (const [methode, url, corps] of [['POST', '/action/creer_chantier', { nom: 'Chantier refusé EB' }], ['GET', '/rest/v1/factures?select=id&limit=1', undefined], ['POST', '/rest/v1/rpc/basculer_favori_os', { p_cle: 'eb:1' }]]) {
+        const r = await appel(methode, url, { ...NAV('jerome'), ...AB }, corps);
+        assert.equal(r.statut, 403, `${methode} ${url} ${JSON.stringify(r.json)}`);
+        assert.equal(r.json.code, 'essai_a_blanc_refuse');
+        assert.equal(r.entetes['X-Porte-Essai-A-Blanc'], undefined);
+      }
+      await assert.rejects(achatsAB.executer({ voie: 'navigateur', email: 'jerome@exemple.fr', aBlanc: true }, { action: 'creer_chantier', nom: 'Chantier refusé EB' }), (e) => e.statut === 403 && e.code === 'essai_a_blanc_refuse');
+      const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir, comptesEssaiABlanc: COMPTES_AB });
+      await assert.rejects(acces.dansTransaction(await configurationAB(), { voie: 'navigateur', utilisateur: 'jerome@exemple.fr', aBlanc: true }, false, (cx) => cx.interroger('select 1')), (e) => e.statut === 403 && e.code === 'essai_a_blanc_refuse');
+      assert.equal(empreinte(), avant);
+      assert.equal(adminCourrier("select count(*) from public.chantiers where nom = 'Chantier refusé EB'"), '0');
+    });
+    await propre();
+  });
+  await verifier('EB-R4 refus pour CHAQUE identité interdite (maison ouverte) : n8n, éditeur et lecteur d\'un client, compte hors de la maison, les trois voies d\'assistant, les robots ; aucune ligne', async () => {
+    await avecPorteAB(async () => {
+      const avant = empreinte();
+      const corps = { nom: 'Chantier interdit EB' };
+      // n8n (clé valide)
+      let r = await appel('POST', '/action/creer_chantier', { ...N, ...AB }, corps);
+      assert.equal(r.statut, 403, JSON.stringify(r.json)); assert.equal(r.json.code, 'essai_a_blanc_refuse');
+      // éditeur d'un client (lea) et lecteur d'un client (max) : des comptes autorisés de la maison, mais pas celui de Jérôme
+      for (const compte of ['lea', 'max']) {
+        r = await appel('POST', '/action/creer_chantier', { ...NAV(compte), ...AB }, corps);
+        assert.equal(r.statut, 403, compte); assert.equal(r.json.code, 'essai_a_blanc_refuse', compte);
+        r = await appel('GET', '/rest/v1/factures?select=id&limit=1', { ...NAV(compte), ...AB });
+        assert.equal(r.statut, 403, compte); assert.equal(r.json.code, 'essai_a_blanc_refuse', compte);
+      }
+      // un compte que la maison n'autorise pas : refusé avant même le mode
+      comptesRefuses.add('intrus@exemple.fr');
+      try {
+        r = await appel('POST', '/action/creer_chantier', { ...NAV('intrus'), ...AB }, corps);
+        assert.equal(r.statut, 403);
+      } finally { comptesRefuses.delete('intrus@exemple.fr'); }
+      // les trois voies d'assistant (appel du service comme le fait le serveur MCP), même au nom de Jérôme ; n8n et un client par le service
+      for (const appelant of [{ voie: 'assistant', email: 'jerome@exemple.fr' }, { voie: 'assistant_claude', email: 'jerome@exemple.fr' }, { voie: 'assistant_chatgpt', email: 'jerome@exemple.fr' }, { voie: 'n8n' }, { voie: 'navigateur', email: 'lea@exemple.fr' }]) {
+        await assert.rejects(achatsAB.executer({ ...appelant, aBlanc: true }, { action: 'creer_chantier', ...corps }), (e) => e.statut === 403 && e.code === 'essai_a_blanc_refuse', JSON.stringify(appelant));
+      }
+      // au plus bas : chaque voie qui n'est pas « écran + Jérôme » est refusée par dansTransaction, avant d'ouvrir la base
+      const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir, comptesEssaiABlanc: COMPTES_AB });
+      for (const appelant of [{ voie: 'n8n', utilisateur: 'n8n' }, { voie: 'assistant', utilisateur: 'jerome@exemple.fr' }, { voie: 'assistant_claude', utilisateur: 'jerome@exemple.fr' }, { voie: 'assistant_chatgpt', utilisateur: 'jerome@exemple.fr' },
+        { voie: 'robot_courrier', utilisateur: pb.UTILISATEUR_ROBOT_COURRIER }, { voie: 'robot_lecture', utilisateur: pb.UTILISATEUR_ROBOT_LECTURE }, { voie: 'navigateur', utilisateur: 'lea@exemple.fr' }, { voie: 'navigateur', utilisateur: 'max@exemple.fr' }]) {
+        await assert.rejects(acces.dansTransaction(await configurationAB(), { ...appelant, aBlanc: true }, false, (cx) => cx.interroger('select 1')), (e) => e.statut === 403 && e.code === 'essai_a_blanc_refuse', JSON.stringify(appelant));
+      }
+      // Courrier : un client par le service ; les actions refusées à blanc par la porte (annuaire)
+      await assert.rejects(actionsAB.executer({ voie: 'navigateur', email: 'lea@exemple.fr', aBlanc: true }, { action: 'courrier_exporter' }), (e) => e.statut === 403 && e.code === 'essai_a_blanc_refuse');
+      r = await appel('POST', '/action/chercher_entreprise', { ...NAV('jerome'), ...AB }, { numero: '123456789' });
+      assert.equal(r.statut, 400); assert.equal(r.json.code, 'essai_a_blanc_impossible');
+      // en-tête mal écrit : 400, rien n'est fait
+      r = await appel('POST', '/action/creer_chantier', { ...NAV('jerome'), 'X-Porte-Essai-A-Blanc': 'oui' }, corps);
+      assert.equal(r.statut, 400); assert.equal(r.json.code, 'essai_a_blanc_invalide');
+      assert.equal(empreinte(), avant);
+      assert.equal(adminCourrier("select count(*) from public.chantiers where nom = 'Chantier interdit EB'"), '0');
+    });
+    await propre();
+  });
+  await verifier('EB-R5 à blanc : lecture d\'une table et fonction de la base (préférence enregistrée puis annulée) ; rôle, espace et personne posés comme pour un vrai appel ; la connexion revient propre', async () => {
+    await avecPorteAB(async () => {
+      const avant = empreinte();
+      const l = await appel('GET', '/rest/v1/chantiers?select=id,nom&limit=5', { ...NAV('jerome'), ...AB });
+      assert.equal(l.statut, 200, JSON.stringify(l.json));
+      assert.ok(Array.isArray(l.json) && l.json.length >= 1);
+      assert.equal(l.entetes['X-Porte-Essai-A-Blanc'], 'true');
+      const p = await appel('POST', '/rest/v1/rpc/enregistrer_preference_personne', { ...NAV('jerome'), ...AB }, { p_genre: 'vue', p_type_liste: 'essai_a_blanc', p_cle: 'x', p_contenu: { a: 1 } });
+      assert.equal(p.statut, 200, JSON.stringify(p.json));
+      assert.equal(adminCourrier("select count(*) from public.preferences_personnes where type_liste = 'essai_a_blanc'"), '0');
+      const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir, comptesEssaiABlanc: COMPTES_AB });
+      const x = await acces.dansTransaction(await configurationAB(), { voie: 'navigateur', utilisateur: 'jerome@exemple.fr', aBlanc: true }, false, async (cx) => (await cx.interroger(
+        "select current_user as u, current_setting('app.espace_id') as e, current_setting('app.utilisateur') as q, current_setting('app.par_ou') as p")).rows[0]);
+      assert.deepEqual(x, { u: 'porte', e: 'esp-a', q: 'jerome@exemple.fr', p: 'ecran' });
+      assert.equal(empreinte(), avant);
+    });
+    await propre();
+  });
+  await verifier('EB-R6 Courrier à blanc : trier une pièce « Facture » répond comme un vrai tri (rangement réussi) mais ne laisse ni tri, ni scan, ni fiche, ni FICHIER recopié ; le vrai tri marche ensuite', async () => {
+    await avecPorteAB(async () => {
+      const piece = await deposer4('EB facture à blanc', 901);   // le dépôt est fait pour de vrai, par le robot (préparation de l'essai)
+      const avant = empreinte();
+      const fichiersAvant = [...fichiersCourrier.keys()].sort().join('|');
+      const r = await appel('POST', '/action/courrier_trier', { ...NAV('jerome'), ...AB }, { piece_id: piece, etiquette: 'facture' });
+      assert.equal(r.statut, 200, JSON.stringify(r.json));
+      assert.equal(r.json.a_blanc, true);
+      assert.equal(r.json.rangement.ok, true, JSON.stringify(r.json));
+      assert.equal(r.json.rangement.texte_court, 'Rangé dans Factures');
+      assert.equal(empreinte(), avant, 'ni tri, ni rangement, ni scan, ni fiche, ni journal');
+      assert.equal([...fichiersCourrier.keys()].sort().join('|'), fichiersAvant, 'aucun fichier écrit');
+      const ref = ids4(piece);
+      assert.ok(!fichiersCourrier.has(`reserve-essai/factures/courrier/${ref}`));
+      assert.equal(adminCourrier(`select count(*) from public.courrier_tris where piece_id = '${piece}'`), '0');
+      // le vrai tri, ensuite : la pièce n'a pas été « consommée » par l'essai
+      const v = await appel('POST', '/action/courrier_trier', NAV('jerome'), { piece_id: piece, etiquette: 'facture' });
+      assert.equal(v.statut, 200, JSON.stringify(v.json));
+      assert.equal(v.json.a_blanc, undefined);
+      assert.equal(v.json.rangement.ok, true);
+      assert.ok(fichiersCourrier.has(`reserve-essai/factures/courrier/${ref}`));
+      assert.equal(adminCourrier(`select count(*) from public.courrier_tris where piece_id = '${piece}'`), '1');
+    });
+    await propre();
+  });
   await verifier('11 fin : connexion toujours propre', propre);
   await pool2.end();
   await pool.end();

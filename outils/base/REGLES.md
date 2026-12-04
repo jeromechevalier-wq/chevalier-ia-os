@@ -320,6 +320,20 @@ Le test `05` vérifie, sur le schéma d'aujourd'hui relevé automatiquement : le
 - Le lien article ↔ référence des Achats (`articles_vente_references`, 016) s'écrit par le même service (PR 5-2 : `lier_reference`, `modifier_lien`, `delier_reference`, chacun gardé par l'« attendu » de l'article) ; n8n le lit seulement. Le service lit `articles_reference` et les deux vues du prix réel, sans jamais les écrire.
 - Les devis (017) s'écriront par le même service (PR 7a, 7b, 8) ; n8n les lit seulement.
 
+## Essai à blanc de la porte (décision de Jérôme du 04/12/2026)
+
+Pour les tests automatiques qui ne doivent laisser **aucune trace** dans une base (la règle « aucune suppression » interdit de nettoyer après un essai).
+
+- **Ce que ça fait** : la porte fait tout le travail demandé dans sa transaction, puis envoie `rollback` au lieu de `commit`. Rien n'est écrit. La réponse porte `a_blanc: true` et l'en-tête de réponse `X-Porte-Essai-A-Blanc: true`.
+- **Comment on le demande** : par l'**en-tête** `X-Porte-Essai-A-Blanc: true` de la requête (porte `basePorte`, fonction `devisBase`). Jamais par le corps de la demande ni par l'adresse. Une autre valeur que `true` est refusée (400) : un essai mal demandé n'est jamais fait pour de vrai.
+- **Deux verrous**, contrôlés côté serveur à chaque appel, dans chaque entrée **et** dans `dansTransaction` (par où tout passe) :
+  1. le champ `essai_a_blanc: true` du secret de la porte. **Il n'est jamais mis dans le secret d'une vraie maison** : sans lui, tout essai à blanc est refusé (403) ;
+  2. la voie de l'écran **et** le compte de Jérôme (liste injectée, la même que la case « fournisseur d'essai »). n8n, les assistants, les robots et les comptes d'un client (éditeur ou lecteur) sont refusés (403).
+- **Ce qui sort de la transaction** ne s'annule pas avec un rollback, donc : la recopie d'un fichier (pont Courrier → Achats) n'est pas faite ; le signal d'écriture du Devis n'est pas envoyé ; les actions qui appellent une IA ou un service extérieur, ou qui ouvrent plusieurs transactions, sont **refusées** à blanc avec un message clair (lecture des factures de Courrier, annuaire officiel, dépôt d'un e-mail par le robot). Un service dit ce qui se fait à blanc par sa liste fermée `actionsABlanc`.
+- **Limite connue** : les compteurs de la base (`generated always as identity`) avancent malgré le rollback. Un essai à blanc laisse des **trous de numérotation** (par exemple dans les numéros du journal), mais aucune ligne.
+- **Non branché dans les écrans** : l'en-tête n'est pas dans la liste CORS de la porte ; aucun écran ne l'envoie.
+- **Tests** : `tests/base-porte-essai-a-blanc.test.js` (EB1 à EB10), `tests/devisbase-service.test.js` (EB11), et contre la vraie base jetable `outils/base/tester-porte.mjs` (EB-R1 à EB-R6 : empreinte du nombre de lignes de toutes les tables avant et après).
+
 ## Plus tard
 
 - **Garde-fou de simultanéité (règle 12)** : refuser une écriture faite sur une version périmée d'une ligne (deux personnes qui modifient la même fiche en même temps). **Fait pour le catalogue de vente (28/11/2026)**, dans le service `functions/src/base/devis-base.js`, par `modifie_le` (la mise à jour porte `modifie_le >= attendu` et `< attendu + 1 ms`). Pas fait pour le reste du plan. Les verrous d'aujourd'hui (`for update`, verrous par fournisseur, par IBAN, par code de chantier, par facture) sont gardés.
