@@ -18,7 +18,7 @@ Ce qui est écrit « rapporté par la session » n'a pas pu être vérifié dans
 | P5 : barre d'onglets | 936 | **OUVERTE, non fusionnée volontairement** : écarts aux dessins validés (onglets inactifs sans contour, croix plus petite, bandeau pleine largeur, poids 500) ; à montrer à Jérôme |
 | P6, P7, P9 | pas de PR | non commencées (dépendent de 936) |
 | PR « Examiner » | pas de PR | déjà livrée par la PR 931 ; reste une PR de verrouillage par tests (brief écrit, à faire relire par Fable) |
-| Fermeture de la voie n8n chez SCAB 04 | pas de PR | faite (`fermer_voie_n8n()`) ; réserve : les workflows Achats de SCAB 04 sont introuvables dans l'instance n8n ; retour arrière : `rouvrir_voie_n8n()` |
+| Fermeture de la voie n8n chez le client d'essai | pas de PR | faite (`fermer_voie_n8n()`) ; réserve : les workflows Achats du client d'essai sont introuvables dans l'instance n8n ; retour arrière : `rouvrir_voie_n8n()` |
 
 ### Ce qui n'a pas pu être vérifié
 - Aucun appel réel à OpenRouter.
