@@ -149,7 +149,7 @@ async function ouvrirSession(compte) {
     apis = await monterModules(MODULES);
   } catch (e) {
     if (!(e instanceof EchecMontage)) throw e;
-    console.warn('Chargement des modules impossible', e.cause?.message);
+    console.warn('Chargement des modules impossible', e.cause);
     if (generation === generationSession) remplir(racine, blocEchecMontage());
     return;
   }

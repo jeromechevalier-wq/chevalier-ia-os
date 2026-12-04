@@ -128,7 +128,7 @@ export async function demarrerEspace(racine) {
       f = await ouvrirEspaceModules(racine, { client, marque, compte, actifs, equipe: lu.fiche?.equipe ?? null, fiche: lu.fiche, surDeconnexion: () => deconnecter() });
     } catch (e) {
       if (!(e instanceof EchecMontage)) throw e;
-      console.warn('Chargement des modules impossible', e.cause?.message);
+      console.warn('Chargement des modules impossible', e.cause);
       if (emailOuvert === compte.email) remplir(racine, blocEchecMontage()); // un module ne se charge pas : message et « Réessayer », aucun module démarré
       return;
     }
