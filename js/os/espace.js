@@ -7,6 +7,7 @@ import { surveillerCompte, connecter, deconnecter } from './auth.js';
 import { routeCourante } from './router.js';
 import { modulesActifsDuClient } from './registre.js';
 import { ouvrirEspaceModules } from './espace-modules.js';
+import { blocEchecMontage, EchecMontage } from './montage.js';
 import { appliquerIdentite } from './identite.js';
 import { h, icone, remplir } from './ui.js';
 import { oublierSourcesJournal } from './sources-journal.js';
@@ -122,7 +123,15 @@ export async function demarrerEspace(racine) {
     const { actifs, erreurs } = modulesActifsDuClient(lu.fiche);
     for (const e of erreurs) console.warn('Modules du client :', e);
     if (!actifs.length) { pageAccueil(racine, marque, compte); return; }
-    const f = await ouvrirEspaceModules(racine, { client, marque, compte, actifs, equipe: lu.fiche?.equipe ?? null, fiche: lu.fiche, surDeconnexion: () => deconnecter() });
+    let f;
+    try {
+      f = await ouvrirEspaceModules(racine, { client, marque, compte, actifs, equipe: lu.fiche?.equipe ?? null, fiche: lu.fiche, surDeconnexion: () => deconnecter() });
+    } catch (e) {
+      if (!(e instanceof EchecMontage)) throw e;
+      console.warn('Chargement des modules impossible', e.cause?.message);
+      if (emailOuvert === compte.email) remplir(racine, blocEchecMontage()); // un module ne se charge pas : message et « Réessayer », aucun module démarré
+      return;
+    }
     if (emailOuvert === compte.email) fermer = f; else f();
   };
   surveillerCompte((ev) => {
