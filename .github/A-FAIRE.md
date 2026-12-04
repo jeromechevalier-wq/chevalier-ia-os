@@ -626,3 +626,5 @@ Déjà validés par Jérôme : 280, 282, et le 26/10/2026 : 309 (retour visuel p
 - **007 rejouée seule rouvre à n8n les tables à droits fermés (055 à 059) jusqu'au rejeu de la dernière migration** : prévoir un contrôle automatique des droits après toute installation.
 
 - **Courrier : essai de « Voir la facture → » dans un espace avec préfixe** : la PR 940 vérifie l'adresse sans préfixe d'espace seulement.
+
+- **Essai à blanc de la porte (PR 945, 04/12/2026) : les essais EB-R1 à EB-R7 ne tournent pas sur GitHub** : ils jouent la vraie porte contre un PostgreSQL jetable (`node outils/base/tester-porte.mjs`), et la coche « Tests » n'a pas de PostgreSQL. Ils se lancent à la main sur le Mac après tout changement de `functions/src/base/`. À automatiser avec le branchement de `outils/base/tester.js` dans la coche (ligne « Base » du tableau).

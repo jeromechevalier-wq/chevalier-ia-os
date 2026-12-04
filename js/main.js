@@ -30,6 +30,7 @@ import { demarrer as demarrerSocle, arreter as arreterSocle } from './modules/cr
 import { objectifsDepart as objectifsNeutres, CONFIG_NEUTRE } from './modules/crm/logique.js';
 import { h, icone, lirePreference, vider, remplir, toast } from './os/ui.js';
 import { afficherBandeauOrdinateur } from './os/bandeau-ordinateur.js';
+import { monterModules, blocEchecMontage, EchecMontage } from './os/montage.js';
 
 appliquerTheme(lirePreference('theme', 'sombre'));
 demarrerPwa();
@@ -142,10 +143,15 @@ async function ouvrirSession(compte) {
   // Interrupteurs « Mon accueil » : lus seulement si la maison a un village (2 s au plus ; défauts : jeu allumé chez Jérôme, éteint dans la maison d'un client ; accueil classique depuis le 28/11/2026).
   // La lecture part AVANT le montage des modules et n'est attendue qu'après : elle ne rallonge pas l'ouverture.
   const lecturePreferences = !portail && besoinsMaison.length ? lirePreferences({ uid: compte.uid }) : null;
-  const apis = new Map();
-  for (const m of MODULES) {
-    const api = await m.monter();
-    apis.set(m.id, api);
+  // Tous les modules sont chargés en même temps (js/os/montage.js) ; la Map garde l'ordre du registre. Un module qui ne se charge pas : message et « Réessayer », aucune session ouverte.
+  let apis;
+  try {
+    apis = await monterModules(MODULES);
+  } catch (e) {
+    if (!(e instanceof EchecMontage)) throw e;
+    console.warn('Chargement des modules impossible', e.cause);
+    if (generation === generationSession) remplir(racine, blocEchecMontage());
+    return;
   }
   const preferencesLues = lecturePreferences ? await lecturePreferences : (portail ? { ...defautsAccueil(), sur: true } : preferencesParDefaut());
   if (generation !== generationSession) return; // session fermée ou autre compte pendant l'attente

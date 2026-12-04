@@ -9,7 +9,7 @@
 // prend les deux : l'espace d'abord, puis les pièces par identifiant croissant (jamais d'interblocage).
 // Où vit la règle (D29) : le choix de la proposition et la forme comparée sont dans courrier-regles.js (écrits une seule fois, partagés avec le dépôt) ; la base garde ce qu'elle
 // garantit seule (ajout seul, clés étrangères, bornes des textes, justesse cohérente, proposition figée, justesse jugée contre la dernière proposition).
-import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
+import { creerAccesBase, ConfigurationAbsente, exigerEssaiABlanc, comptesEssaiABlancPropres, refusEssaiABlancImpossible } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { etiquettesActives, SQL_REGLES_ACTIVES, SQL_ETIQUETTES } from './courrier-base.js';
@@ -39,6 +39,12 @@ const DEFINITIONS = Object.freeze({
   courrier_exporter: Object.freeze({ cles: Object.freeze({}), obligatoires: Object.freeze([]) }),
 });
 export const ACTIONS_COURRIER = Object.freeze(Object.keys(DEFINITIONS));
+/**
+ * Essai à blanc (04/12/2026, porte-base.js) : liste FERMÉE, écrite nom par nom, des actions qui tiennent en UNE transaction (la recopie du fichier du pont vers Achats est coupée
+ * à blanc). Une action nouvelle n'est JAMAIS faisable à blanc par défaut : il faut la ranger ici ou dans la liste « refusée » (un test vérifie que toute action est dans l'une des deux).
+ */
+export const ACTIONS_COURRIER_A_BLANC = Object.freeze(['courrier_trier', 'courrier_ajouter_regle', 'courrier_retirer_regle', 'courrier_reessayer_rangement', 'courrier_exporter']);
+export const ACTIONS_COURRIER_REFUSEES_A_BLANC = Object.freeze([]);
 
 function valeurPermise(sorte, v) {
   if (sorte === 'uuid') return typeof v === 'string' && UUID.test(v);
@@ -135,17 +141,22 @@ export function traduireErreurCourrier(e) {
  *  - ouvrirConnexion(config) : comme la porte ;
  *  - lireModulesActifs : async → liste des identifiants de modules ALLUMÉS dans la maison (les étiquettes dont le module cible est éteint ne sont pas actives) ;
  *  - maintenant, journal(evenement) : { action, statut, code, dureeMs } seulement (jamais d'e-mail, d'identifiant, de texte tapé).
- * Rend `{ executer(appelant, demande), actions }` ; `appelant` = { voie, email }. Succès : `{ ok: true, ... }` ; refus : lève ErreurPorte.
+ *  - comptesEssaiABlanc : les comptes qui peuvent faire un essai à blanc (porte-base.js ; vide par défaut = personne).
+ * Rend `{ executer(appelant, demande), actions, actionsABlanc }` ; `appelant` = { voie, email, aBlanc }. Succès : `{ ok: true, ... }` ; refus : lève ErreurPorte.
+ * Essai à blanc (`appelant.aBlanc === true`, posé par la porte d'après un EN-TÊTE, jamais lu dans la demande) : chaque action tient en UNE transaction, annulée à la fin ; la recopie du
+ * fichier d'une pièce vers le dossier des factures (pont vers Achats) n'est PAS faite (un fichier ne s'annule pas) ; la réponse porte `a_blanc: true`.
  */
-export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion, lireModulesActifs, stockage, maintenant = Date.now, journal = () => {} }) {
+export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion, lireModulesActifs, stockage, comptesEssaiABlanc = [], maintenant = Date.now, journal = () => {} }) {
   if (typeof lireModulesActifs !== 'function') throw new TypeError('creerServiceCourrierActions : lireModulesActifs est obligatoire (les étiquettes actives en dépendent)');
   if (!stockage || typeof stockage.lire !== 'function' || typeof stockage.ecrire !== 'function') throw new TypeError('creerServiceCourrierActions : stockage est obligatoire (le pont vers Achats recopie le fichier)');
-  const acces = creerAccesBase({ ouvrirConnexion, maintenant });
+  const titulairesABlanc = comptesEssaiABlancPropres(comptesEssaiABlanc);
+  const acces = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesABlanc });
 
   async function executer(appelant, demande) {
     const debut = maintenant();
     const d = objetSimple(demande) ? demande : {};
     const action = typeof d.action === 'string' && Object.hasOwn(DEFINITIONS, d.action) ? d.action : null;
+    const aBlanc = appelant?.aBlanc === true;
     const noter = (statut, code) => journal({ action: action ?? 'inconnue', statut, ...(code ? { code: String(code).slice(0, 40) } : {}), dureeMs: maintenant() - debut });
     const refuser = (erreur) => { noter(erreur.statut >= 500 ? 'erreur' : 'refus', erreur.code); throw erreur; };
 
@@ -158,6 +169,8 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     if (def.obligatoires.some((k) => d[k] === undefined || d[k] === null)) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     const qui = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
     if (!qui || !qui.includes('@')) refuser(new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE));
+    // Essai à blanc : seulement une action de la liste fermée ; refus avant la configuration et la base.
+    if (aBlanc && !ACTIONS_COURRIER_A_BLANC.includes(action)) refuser(refusEssaiABlancImpossible());
     // Le texte d'une règle : jugé ICI (espaces retirés AVANT les 2 caractères, 80 au plus, critère 3.22), avant d'ouvrir la base.
     let texte = null;
     if (action === 'courrier_ajouter_regle') {
@@ -174,11 +187,14 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     let modulesActifs;
     try { modulesActifs = await lireModulesActifs(); } catch { refuser(new ErreurPorte(503, 'modules_illisibles', MESSAGE_SOUCI)); }
 
+    // Essai à blanc : les deux verrous (champ du secret ; voie de l'écran + compte de la liste), AVANT d'ouvrir la base. `dansTransaction` les refait.
+    if (aBlanc) { try { exigerEssaiABlanc(config, { voie: appelant.voie, utilisateur: qui }, titulairesABlanc); } catch (e) { refuser(e); } }
+
     let rendu;
     try {
-      rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, action === 'courrier_exporter', async (cx) => {
-        if (action === 'courrier_trier') return trier(cx, config, d, modulesActifs);
-        if (action === 'courrier_reessayer_rangement') return reessayer(cx, config, d, modulesActifs);
+      rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui, ...(aBlanc ? { aBlanc: true } : {}) }, action === 'courrier_exporter', async (cx) => {
+        if (action === 'courrier_trier') return trier(cx, config, d, modulesActifs, aBlanc);
+        if (action === 'courrier_reessayer_rangement') return reessayer(cx, config, d, modulesActifs, aBlanc);
         if (action === 'courrier_exporter') return exporter(cx);
         if (action === 'courrier_ajouter_regle') return ajouterRegle(cx, config.espace, texte, d.etiquette, modulesActifs);
         return retirerRegle(cx, config.espace, d.regle_id, modulesActifs);
@@ -188,12 +204,12 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     }
     // Un rangement raté n'est pas un échec de l'appel (le tri est gardé), mais le journal du serveur le dit, avec un code court.
     if (rendu?.rangement && rendu.rangement.ok === false) noter('ok', `rangement_echec:${String(rendu.rangement.code ?? 'inconnu').slice(0, 24)}`);
-    else noter('ok');
-    return { ok: true, ...rendu };
+    else noter('ok', aBlanc ? 'a_blanc' : undefined);
+    return aBlanc ? { ok: true, ...rendu, a_blanc: true } : { ok: true, ...rendu };
   }
 
   /** Trier UNE pièce (critères 3.9, 3.12, 3.19, 3.21 seconde moitié). Le verrou de la pièce est pris AVANT toute lecture. */
-  async function trier(cx, config, d, modulesActifs) {
+  async function trier(cx, config, d, modulesActifs, aBlanc = false) {
     const espace = config.espace;
     await cx.interroger(SQL_VERROU, [`courrier_piece:${espace}:${d.piece_id.toLowerCase()}`]);
     const piece = (await cx.interroger(SQL_PIECE, [d.piece_id])).rows[0];
@@ -218,18 +234,18 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     const r = await cx.interroger(SQL_TRI, [piece.courriel_id, d.piece_id, d.etiquette, prop?.id ?? null, proposee, prop?.regle_id ?? null, juste]);
     const tri = { tri_id: r.rows[0].id, juste };
     // Facture ou BL (module cible Achats) : la porte d'Achats range la pièce, sous un point de sauvegarde (un échec garde le tri). Aucune lecture automatique ici.
-    if (e.module_cible === 'achats') tri.rangement = await rangerDansAchats(cx, config, piece.id, tri.tri_id, d.etiquette);
+    if (e.module_cible === 'achats') tri.rangement = await rangerDansAchats(cx, config, piece.id, tri.tri_id, d.etiquette, aBlanc);
     return tri;
   }
 
   /** Appelle la porte d'Achats pour UN tri et écrit son rangement (réussi ou en erreur). Un échec d'Achats garde le tri ; une connexion perdue remonte (la transaction entière tombe). */
-  async function rangerDansAchats(cx, config, pieceId, triId, etiquette) {
+  async function rangerDansAchats(cx, config, pieceId, triId, etiquette, aBlanc = false) {
     await cx.interroger('savepoint courrier_rangement');
     try {
       const f = (await cx.interroger(SQL_PIECE_FICHIER, [pieceId])).rows[0];
       if (!f) throw refusTexte(404, 'piece_introuvable');
       const r = await recevoirPieceCourrier(cx, {
-        stockage, bucket: config.bucket, etiquette,
+        stockage, bucket: config.bucket, etiquette, aBlanc,
         piece: { id: pieceId, courriel_id: f.courriel_id ?? null, nom_fichier: f.nom_fichier, type_mime: f.type_mime, fichier_path: f.fichier_path, recu_le: f.recu_le },
       });
       // Courrier ne montre que ce qu'Achats lui rend, et seulement une route interne (4.14) : sinon le rangement est refusé AVANT d'être écrit.
@@ -252,7 +268,7 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
   }
 
   /** Réessayer le rangement du DERNIER tri d'une pièce (critère 4.9 bis) : même verrou de pièce que le tri, refusé si ce n'est plus le dernier tri ou si le rangement a déjà réussi. */
-  async function reessayer(cx, config, d, modulesActifs) {
+  async function reessayer(cx, config, d, modulesActifs, aBlanc = false) {
     const espace = config.espace;
     const avant = (await cx.interroger(SQL_TRI_PAR_ID, [d.tri_id])).rows[0];
     if (!avant) throw refusTexte(404, 'piece_introuvable');
@@ -265,7 +281,7 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     const e = etiquettes.find((x) => x.code === avant.etiquette);
     if (!e || e.module_cible !== 'achats') throw refusTexte(400, 'etiquette_non_active');
     if (!e.active) throw refusTexte(400, 'etiquette_devenue_inactive');
-    return { tri_id: d.tri_id, rangement: await rangerDansAchats(cx, config, avant.piece_id, d.tri_id, avant.etiquette) };
+    return { tri_id: d.tri_id, rangement: await rangerDansAchats(cx, config, avant.piece_id, d.tri_id, avant.etiquette, aBlanc) };
   }
 
   /**
@@ -325,5 +341,5 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     return { propositions_recalculees: recalculees };
   }
 
-  return { executer, actions: ACTIONS_COURRIER };
+  return { executer, actions: ACTIONS_COURRIER, actionsABlanc: ACTIONS_COURRIER_A_BLANC };
 }

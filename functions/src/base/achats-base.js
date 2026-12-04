@@ -29,7 +29,7 @@
 //  5. erreurs traduites par le code `detail` de la base (carte fermée DETAILS_REFUS), jamais le texte de `pg` ;
 //  6. journal : action, statut, code, durée ; jamais d'e-mail, d'identifiant, de valeur ni de message de `pg`.
 // Ce fichier n'importe ni `pg` ni le connecteur Cloud SQL (seul base/cloudsql.js les charge). Absent chez les clients (pas de Cloud SQL), comme basePorte.
-import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_N8N } from './porte-base.js';
+import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_N8N, exigerEssaiABlanc, refusEssaiABlancImpossible } from './porte-base.js';
 import { ErreurPorte, sqlRpc, resultatRpc } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 
@@ -538,6 +538,22 @@ const valeurPermise = (sorte, v) => {
   return false;
 };
 export const ACTIONS_ACHATSBASE = Object.freeze(Object.keys(DEFINITIONS));
+/**
+ * Essai à blanc (04/12/2026, porte-base.js) : les actions qui se font à blanc = celles qui tiennent en UNE transaction de la base et rien d'autre.
+ * Liste FERMÉE, écrite nom par nom : une action nouvelle n'est JAMAIS faisable à blanc par défaut ; il faut la ranger ici ou dans la liste « refusée » (un test vérifie que
+ * toute action est dans l'une des deux, et dans une seule).
+ */
+export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
+  'archiver_facture', 'desarchiver_facture', 'iban_exact', 'saisir_iban', 'creer_fournisseur', 'iban_faux',
+  'iban_change', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
+  'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence',
+  'creer_chantier', 'modifier_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement',
+  'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion', 'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent',
+  'decider_hausse', 'noter_resultat_decision', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision', 'contester_prix_ligne',
+  'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
+]);
+/** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
+export const ACTIONS_ACHATSBASE_REFUSEES_A_BLANC = Object.freeze(['chercher_entreprise']);
 /** Les fonctions SQL appelées par ces actions (A1-10 : aucune n'est dans RPC_PERMISES_N8N de porte-base.js, verrouillé par un test). */
 export const FONCTIONS_ACHATSBASE = Object.freeze([...new Set(Object.values(DEFINITIONS).flatMap((d) => (d.malgre ? [d.fonction, d.malgre.fonction] : [d.fonction])).filter(Boolean))]);
 
@@ -762,18 +778,21 @@ export function reponseAnnuaire(r) {
  *  - estCompteAutorise(email) : async → vrai si l'e-mail (minuscules) est un compte autorisé de la maison (voies d'assistant ; absent = refus, fermé par défaut) ;
  *  - chercherEntreprise(numero) : async → { disponible, trouve, nom, ville, actif } (A49, base/annuaire-entreprises.js ; absent = annuaire indisponible) ;
  *  - maintenant : horloge (ms) ; journal(evenement) : { action, statut, code, dureeMs } seulement.
- * Rend `{ executer(appelant, demande), actions }` ; `appelant` = { voie, email, avantEcriture } (email : vérifié par l'appelant ; avantEcriture : async, facultatif,
+ * Rend `{ executer(appelant, demande), actions, actionsABlanc }` ; `appelant` = { voie, email, avantEcriture, aBlanc } (email : vérifié par l'appelant ; avantEcriture : async, facultatif,
  * appelé APRÈS les contrôles de la demande et AVANT d'ouvrir la base : plafonds du jeton de l'assistant). `demande` = { action, ...clés de l'action }.
+ * `aBlanc: true` (essai à blanc, posé par la porte d'après un EN-TÊTE, jamais lu dans la demande) : la transaction est annulée et la réponse porte `a_blanc: true` ; réservé à la voie de
+ * l'écran et aux comptes de `comptesEssai` (les mêmes que la case « fournisseur d'essai »), dans une maison dont le secret porte `essai_a_blanc: true` ; sinon refus 403 avant la base.
  * Succès : `{ ok: true }` (plus ce que rend une action qui crée). Refus : lève ErreurPorte (statut, code, message ; la porte la rend telle quelle, le MCP la traduit).
  */
 export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, chercherEntreprise = null, comptesEssai = [], maintenant = Date.now, journal = () => {} }) {
   const titulairesEssai = Object.freeze((Array.isArray(comptesEssai) ? comptesEssai : []).filter((e) => typeof e === 'string' && e.includes('@')).map((e) => e.trim().toLowerCase()));
-  const acces = creerAccesBase({ ouvrirConnexion, maintenant });
+  const acces = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesEssai });
 
   async function executer(appelant, demande) {
     const debut = maintenant();
     const d = objetSimple(demande) ? demande : {};
     const action = typeof d.action === 'string' && Object.hasOwn(DEFINITIONS, d.action) ? d.action : null;
+    const aBlanc = appelant?.aBlanc === true;
     const noter = (statut, code) => journal({ action: action ?? 'inconnue', statut, ...(code ? { code: String(code).slice(0, 40) } : {}), dureeMs: maintenant() - debut });
     const refuser = (erreur) => { noter(erreur.statut >= 500 ? 'erreur' : 'refus', erreur.code); throw erreur; };
 
@@ -813,6 +832,9 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
       if (!autorise) refuser(new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE));
     }
 
+    // Essai à blanc : une action hors de la liste (l'annuaire, service extérieur) est refusée ICI, avant tout appel dehors.
+    if (aBlanc && !ACTIONS_ACHATSBASE_A_BLANC.includes(action)) refuser(refusEssaiABlancImpossible());
+
     // 3. Plafonds de l'assistant (un refus de la demande ne consomme rien) ; une erreur du plafond remonte telle quelle.
     if (typeof appelant.avantEcriture === 'function') {
       try { await appelant.avantEcriture(); } catch (e) { noter('refus', 'limite'); throw e; }
@@ -831,10 +853,13 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
       refuser(new ErreurPorte(503, e instanceof ConfigurationAbsente ? 'porte_non_branchee' : 'secret', MESSAGE_PAS_BRANCHEE));
     }
 
-    // 4. UNE transaction : la base applique sa règle et écrit qui (app.utilisateur, p_qui) et par où (app.par_ou).
+    // Essai à blanc : les deux verrous (champ du secret ; voie de l'écran + compte de Jérôme), AVANT d'ouvrir la base. `dansTransaction` les refait.
+    if (aBlanc) { try { exigerEssaiABlanc(config, { voie: appelant.voie, utilisateur: qui }, titulairesEssai); } catch (e) { refuser(e); } }
+
+    // 4. UNE transaction : la base applique sa règle et écrit qui (app.utilisateur, p_qui) et par où (app.par_ou). À blanc : la même, annulée à la fin (rollback).
     let rendu = null;
     try {
-      rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, false, async (cx, cat) => {
+      rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui, ...(aBlanc ? { aBlanc: true } : {}) }, false, async (cx, cat) => {
         const malgre = def.malgre && d.malgre_alerte === true;
         const r = malgre ? sqlRpc(def.malgre.fonction, { ...def.args(d), ...def.malgre.args(d), p_qui: qui }, cat) : sqlRpc(def.fonction, { ...def.args(d), p_qui: qui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
@@ -843,9 +868,9 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     } catch (e) {
       refuser(traduireErreurAchats(e, action, d));
     }
-    noter('ok');
-    return reponseDe(def, rendu);
+    noter('ok', aBlanc ? 'a_blanc' : undefined);
+    return aBlanc ? { ...reponseDe(def, rendu), a_blanc: true } : reponseDe(def, rendu);
   }
 
-  return { executer, actions: ACTIONS_ACHATSBASE };
+  return { executer, actions: ACTIONS_ACHATSBASE, actionsABlanc: ACTIONS_ACHATSBASE_A_BLANC };
 }

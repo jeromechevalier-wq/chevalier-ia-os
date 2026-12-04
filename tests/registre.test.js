@@ -274,7 +274,7 @@ describe('registre : le menu de Jérôme (modules, routes, écrans ; Archives et
   });
   test('main.js démarre TOUS les modules à la racine (cheminBase vide) et ne lit pas les modules actifs', () => {
     const main = lire('js/main.js');
-    assert.match(main, /for \(const m of MODULES\)/);
+    assert.match(main, /await monterModules\(MODULES\)/); // montage parallèle (étape 4A du temps de chargement, 04/12/2026) : avant, une boucle « for (const m of MODULES) »
     assert.match(main, /cheminBase: ''/);
     assert.ok(!/registre|modulesActifs|espace-modules/.test(main.replace(/\/\/.*$/gm, '')));
   });

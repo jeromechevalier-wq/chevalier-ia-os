@@ -205,6 +205,7 @@ const serviceCourrierPorte = creerServiceCourrierActions({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   lireModulesActifs: lireModulesActifsCourrier,
+  comptesEssaiABlanc: COMPTES_BASE, // essai à blanc (04/12/2026) : le compte de Jérôme seul, et seulement si le secret de la porte porte `essai_a_blanc: true`
   stockage: creerStockageGcs(),   // PR 4 : Courrier recopie le fichier d'une pièce triée Facture ou BL vers le dossier `factures` (porte d'Achats)
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_action', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
@@ -246,6 +247,8 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
+    // Essai à blanc (04/12/2026, en-tête X-Porte-Essai-A-Blanc) : le compte de Jérôme seul, par l'écran, et seulement dans une maison dont le secret porte `essai_a_blanc: true`.
+    comptesEssaiABlanc: COMPTES_BASE,
     journal: (e) => process.stdout.write(`${ligneDeJournalPorte(e)}\n`),
   }),
 );
@@ -340,6 +343,7 @@ const serviceDevisBase = creerDevisBase({
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   // Prix de vente (A50-E1) : marge par défaut et mode de calcul des réglages de Devis (devis_parametres/reglages, Firestore), comme Devis 0.1.0 ; absent = 20 % en majoration.
   lireReglagesMarge: () => donnees.document('devis_parametres', 'reglages'),
+  comptesEssaiABlanc: COMPTES_BASE, // essai à blanc (04/12/2026) : le compte de Jérôme seul, et seulement si le secret de la porte porte `essai_a_blanc: true`
   signaler: async (espace, objet) => {
     if (!getApps().length) initializeApp();
     await getFirestore().collection('devisbase_signaux').doc(espace).set({ compteur: FieldValue.increment(1), objet, maj_le: FieldValue.serverTimestamp() }, { merge: true });
