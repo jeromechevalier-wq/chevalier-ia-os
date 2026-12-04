@@ -43,7 +43,7 @@ export function devisBaseAllume(reglage, { actifs = modulesActifsMaison } = {}) 
 const CODES_APPEL = Object.freeze({
   acces_refuse: 'permission-denied', voie_refusee: 'permission-denied', acces_base: 'permission-denied',
   pas_branchee: 'failed-precondition', pas_branchee_secret: 'failed-precondition', pas_installe: 'failed-precondition',
-  demande_invalide: 'invalid-argument', base: 'unavailable', essai_a_blanc_refuse: 'permission-denied',
+  demande_invalide: 'invalid-argument', base: 'unavailable', essai_a_blanc_refuse: 'permission-denied', essai_a_blanc_impossible: 'failed-precondition',
 });
 export function enErreurAppelDevisBase(e) {
   if (!(e instanceof ErreurDevisBase)) return null;

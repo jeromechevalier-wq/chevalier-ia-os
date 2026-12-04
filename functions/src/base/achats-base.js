@@ -540,9 +540,20 @@ const valeurPermise = (sorte, v) => {
 export const ACTIONS_ACHATSBASE = Object.freeze(Object.keys(DEFINITIONS));
 /**
  * Essai à blanc (04/12/2026, porte-base.js) : les actions qui se font à blanc = celles qui tiennent en UNE transaction de la base et rien d'autre.
- * L'annuaire officiel (`annuaire: true`) est un service EXTÉRIEUR, sans base : refusé à blanc (rien à annuler, et un essai ne doit rien envoyer dehors).
+ * Liste FERMÉE, écrite nom par nom : une action nouvelle n'est JAMAIS faisable à blanc par défaut ; il faut la ranger ici ou dans la liste « refusée » (un test vérifie que
+ * toute action est dans l'une des deux, et dans une seule).
  */
-export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze(ACTIONS_ACHATSBASE.filter((nom) => DEFINITIONS[nom].annuaire !== true));
+export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
+  'archiver_facture', 'desarchiver_facture', 'iban_exact', 'saisir_iban', 'creer_fournisseur', 'iban_faux',
+  'iban_change', 'modifier_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
+  'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence',
+  'creer_chantier', 'modifier_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement',
+  'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion', 'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent',
+  'decider_hausse', 'noter_resultat_decision', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision', 'contester_prix_ligne',
+  'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
+]);
+/** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
+export const ACTIONS_ACHATSBASE_REFUSEES_A_BLANC = Object.freeze(['chercher_entreprise']);
 /** Les fonctions SQL appelées par ces actions (A1-10 : aucune n'est dans RPC_PERMISES_N8N de porte-base.js, verrouillé par un test). */
 export const FONCTIONS_ACHATSBASE = Object.freeze([...new Set(Object.values(DEFINITIONS).flatMap((d) => (d.malgre ? [d.fonction, d.malgre.fonction] : [d.fonction])).filter(Boolean))]);
 

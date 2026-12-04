@@ -12,8 +12,9 @@ import {
   UTILISATEUR_N8N, UTILISATEUR_ROBOT_COURRIER, UTILISATEUR_ROBOT_LECTURE,
 } from '../functions/src/base/porte-base.js';
 import { ErreurPorte, SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
-import { creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, VOIES_ACHATSBASE } from '../functions/src/base/achats-base.js';
-import { creerServiceCourrierActions, ACTIONS_COURRIER } from '../functions/src/base/courrier-actions.js';
+import { creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, ACTIONS_ACHATSBASE_REFUSEES_A_BLANC, VOIES_ACHATSBASE } from '../functions/src/base/achats-base.js';
+import { creerServiceCourrierActions, ACTIONS_COURRIER, ACTIONS_COURRIER_A_BLANC, ACTIONS_COURRIER_REFUSEES_A_BLANC } from '../functions/src/base/courrier-actions.js';
+import { ACTIONS_DEVISBASE, ACTIONS_DEVISBASE_A_BLANC, ACTIONS_DEVISBASE_REFUSEES_A_BLANC } from '../functions/src/base/devis-base.js';
 import { creerServiceCourrier } from '../functions/src/base/courrier-base.js';
 import { creerServiceLecture } from '../functions/src/base/lecture-courrier.js';
 import { recevoirPieceCourrier, ACTION_LANCER_LECTURE } from '../functions/src/base/achats-pont-courrier.js';
@@ -47,7 +48,7 @@ function fausseBase(repondre = () => ({ rows: [] })) {
         journal.push({ sql, valeurs });
         if (sql === SQL_CATALOGUE_RELATIONS) return { rows: RELATIONS };
         if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: FONCTIONS };
-        if (/^(begin|commit|rollback|set local role|savepoint|release savepoint|rollback to savepoint)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
+        if (/^(begin|commit|rollback|set local role|set constraints|savepoint|release savepoint|rollback to savepoint)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
         return repondre(sql, valeurs);
       },
       liberer(casse) { liberes.push(casse); },
@@ -139,7 +140,19 @@ describe('EB2 dansTransaction à blanc', () => {
     assert.deepEqual(fins(base), ['rollback']);
     assert.equal(base.sqls()[0], 'begin');
     assert.equal(base.sqls().at(-1), 'rollback');
+    assert.equal(base.sqls().at(-2), 'set constraints all immediate', 'les contrôles différés de la base sont joués juste avant d\'annuler');
     assert.deepEqual(base.liberes, [false]);
+  });
+  test('EB2 quinquies à blanc : un contrôle différé refusé (au moment de « set constraints all immediate ») remonte comme au vrai commit, puis rollback ; sans le mode, cette requête n\'est jamais envoyée', async () => {
+    const refus = Object.assign(new Error('contrainte différée'), { code: '23503' });
+    const base = fausseBase();
+    const ouvrir = async () => { const cx = await base.ouvrir(); const interroger = cx.interroger; return { ...cx, interroger: async (sql, v) => { const r = await interroger(sql, v); if (sql === 'set constraints all immediate') throw refus; return r; } }; };
+    const acces = creerAccesBase({ ouvrirConnexion: ouvrir, comptesEssaiABlanc: [JEROME] });
+    await assert.rejects(acces.dansTransaction(CONFIG_OUVERTE, { voie: 'navigateur', utilisateur: JEROME, aBlanc: true }, false, async () => 'fait'), (e) => e === refus);
+    assert.deepEqual(fins(base), ['rollback']);
+    const reel = fausseBase();
+    await creerAccesBase({ ouvrirConnexion: reel.ouvrir, comptesEssaiABlanc: [JEROME] }).dansTransaction(CONFIG_OUVERTE, { voie: 'navigateur', utilisateur: JEROME }, false, async () => 'fait');
+    assert.ok(!reel.sqls().includes('set constraints all immediate'));
   });
   test('EB2 bis sans aBlanc (ou avec une valeur qui n\'est pas exactement true) : commit, comme avant', async () => {
     for (const aBlanc of [undefined, false]) {
@@ -359,6 +372,7 @@ describe('EB7 les actions qui ne se font pas à blanc sont refusées, avec un me
     assert.equal(r.json().code, 'essai_a_blanc_impossible');
     assert.equal(r.json().message, MESSAGE_ESSAI_A_BLANC_IMPOSSIBLE);
     assert.match(r.json().message, /plusieurs transactions/);
+    assert.equal(r.entetes['X-Porte-Essai-A-Blanc'], undefined, 'aucune transaction annulée : pas d\'en-tête « à blanc »');
     assert.equal(appels.length, 0);
     assert.equal(p.base.ouvertures(), 0);
     // sans l'en-tête, la même action passe (rien n'a changé pour elle)
@@ -392,6 +406,7 @@ describe('EB7 les actions qui ne se font pas à blanc sont refusées, avec un me
   });
   test('EB7.4 l\'annuaire officiel (service extérieur, sans base) : refusé à blanc par la porte ET par le service, sans appeler l\'annuaire ; toutes les autres actions des Achats sont faisables à blanc', async () => {
     assert.deepEqual(ACTIONS_ACHATSBASE.filter((a) => !ACTIONS_ACHATSBASE_A_BLANC.includes(a)), ['chercher_entreprise']);
+    assert.deepEqual([...ACTIONS_ACHATSBASE_REFUSEES_A_BLANC], ['chercher_entreprise']);
     const p = porte();
     const r = await appeler(p, 'POST', '/action/chercher_entreprise', { entetes: nav('jerome', A_BLANC), corps: { numero: '123456789' } });
     assert.equal(r.statut, 400, r.corps);
@@ -419,6 +434,7 @@ describe('EB7 les actions qui ne se font pas à blanc sont refusées, avec un me
     const r = await appeler(p, 'POST', '/action/creer_chantier', { entetes: nav('jerome', A_BLANC), corps: { nom: 'x' } });
     assert.equal(r.statut, 500);
     assert.equal(r.json().code, 'essai_a_blanc_non_tenu');
+    assert.equal(r.entetes['X-Porte-Essai-A-Blanc'], undefined, 'rien ne prouve l\'annulation : pas d\'en-tête « à blanc »');
     assert.deepEqual(recus, [{ voie: 'navigateur', email: JEROME, aBlanc: true }], 'le service reçoit bien aBlanc dans `appelant`');
   });
 });
@@ -461,7 +477,9 @@ describe('EB8 ce qui sort de la transaction est neutralisé', () => {
       return { base, s, ecrits };
     };
     const a = fabriquer();
-    assert.deepEqual(a.s.actionsABlanc, ACTIONS_COURRIER);
+    assert.equal(a.s.actionsABlanc, ACTIONS_COURRIER_A_BLANC);
+    assert.notEqual(a.s.actionsABlanc, ACTIONS_COURRIER, 'une liste à part, écrite nom par nom : jamais le tableau de toutes les actions');
+    assert.deepEqual([...ACTIONS_COURRIER_A_BLANC], ['courrier_trier', 'courrier_ajouter_regle', 'courrier_retirer_regle', 'courrier_reessayer_rangement', 'courrier_exporter']);
     const r = await a.s.executer({ voie: 'navigateur', email: JEROME, aBlanc: true }, { action: 'courrier_exporter' });
     assert.equal(r.ok, true);
     assert.equal(r.a_blanc, true);
@@ -490,6 +508,26 @@ describe('EB8 ce qui sort de la transaction est neutralisé', () => {
     assert.equal((await appeler(p, 'POST', '/storage/v1/object/factures/2026/a.pdf', { entetes: { 'X-Porte-Cle': CLE_N8N, 'Content-Type': 'application/pdf' }, brut: pdf })).statut, 200);
     assert.equal(p.fichiers.size, 1);
   });
+});
+
+describe('EB12 listes FERMÉES des actions à blanc (écrites nom par nom)', () => {
+  const sources = { achats: '../functions/src/base/achats-base.js', courrier: '../functions/src/base/courrier-actions.js', devis: '../functions/src/base/devis-base.js' };
+  for (const [nom, toutes, aBlanc, refusees] of [
+    ['achats', ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, ACTIONS_ACHATSBASE_REFUSEES_A_BLANC],
+    ['courrier', ACTIONS_COURRIER, ACTIONS_COURRIER_A_BLANC, ACTIONS_COURRIER_REFUSEES_A_BLANC],
+    ['devis', ACTIONS_DEVISBASE, ACTIONS_DEVISBASE_A_BLANC, ACTIONS_DEVISBASE_REFUSEES_A_BLANC],
+  ]) {
+    test(`EB12 ${nom} : toute action est SOIT dans la liste à blanc, SOIT dans la liste « refusée à blanc », jamais les deux, jamais aucune ; les listes ne sont pas calculées`, () => {
+      for (const a of toutes) assert.equal(Number(aBlanc.includes(a)) + Number(refusees.includes(a)), 1, `${nom} : ${a} doit être rangée dans une liste, et une seule (une action nouvelle n'est pas faisable à blanc par défaut)`);
+      for (const a of [...aBlanc, ...refusees]) assert.ok(toutes.includes(a), `${nom} : ${a} n'est pas une action du service`);
+      assert.equal(new Set([...aBlanc, ...refusees]).size, aBlanc.length + refusees.length, 'aucun doublon');
+      assert.ok(Object.isFrozen(aBlanc) && Object.isFrozen(refusees));
+      assert.notEqual(aBlanc, toutes);
+      const texte = readFileSync(new URL(sources[nom], import.meta.url), 'utf8');
+      const declaration = new RegExp(`export const ACTIONS_[A-Z]+_A_BLANC = Object\\.freeze\\(\\[\\n(?:  '[a-z_',\\s]+\\n)*?\\s*'`).test(texte) || /export const ACTIONS_COURRIER_A_BLANC = Object\.freeze\(\['courrier_trier'/.test(texte);
+      assert.ok(declaration, `${nom} : la liste à blanc est écrite nom par nom (pas de filter, pas de Object.keys)`);
+    });
+  }
 });
 
 describe('EB9 journal du serveur', () => {

@@ -9,7 +9,7 @@
 // prend les deux : l'espace d'abord, puis les pièces par identifiant croissant (jamais d'interblocage).
 // Où vit la règle (D29) : le choix de la proposition et la forme comparée sont dans courrier-regles.js (écrits une seule fois, partagés avec le dépôt) ; la base garde ce qu'elle
 // garantit seule (ajout seul, clés étrangères, bornes des textes, justesse cohérente, proposition figée, justesse jugée contre la dernière proposition).
-import { creerAccesBase, ConfigurationAbsente, exigerEssaiABlanc, comptesEssaiABlancPropres } from './porte-base.js';
+import { creerAccesBase, ConfigurationAbsente, exigerEssaiABlanc, comptesEssaiABlancPropres, refusEssaiABlancImpossible } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { etiquettesActives, SQL_REGLES_ACTIVES, SQL_ETIQUETTES } from './courrier-base.js';
@@ -39,6 +39,12 @@ const DEFINITIONS = Object.freeze({
   courrier_exporter: Object.freeze({ cles: Object.freeze({}), obligatoires: Object.freeze([]) }),
 });
 export const ACTIONS_COURRIER = Object.freeze(Object.keys(DEFINITIONS));
+/**
+ * Essai à blanc (04/12/2026, porte-base.js) : liste FERMÉE, écrite nom par nom, des actions qui tiennent en UNE transaction (la recopie du fichier du pont vers Achats est coupée
+ * à blanc). Une action nouvelle n'est JAMAIS faisable à blanc par défaut : il faut la ranger ici ou dans la liste « refusée » (un test vérifie que toute action est dans l'une des deux).
+ */
+export const ACTIONS_COURRIER_A_BLANC = Object.freeze(['courrier_trier', 'courrier_ajouter_regle', 'courrier_retirer_regle', 'courrier_reessayer_rangement', 'courrier_exporter']);
+export const ACTIONS_COURRIER_REFUSEES_A_BLANC = Object.freeze([]);
 
 function valeurPermise(sorte, v) {
   if (sorte === 'uuid') return typeof v === 'string' && UUID.test(v);
@@ -163,6 +169,8 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     if (def.obligatoires.some((k) => d[k] === undefined || d[k] === null)) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     const qui = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
     if (!qui || !qui.includes('@')) refuser(new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE));
+    // Essai à blanc : seulement une action de la liste fermée ; refus avant la configuration et la base.
+    if (aBlanc && !ACTIONS_COURRIER_A_BLANC.includes(action)) refuser(refusEssaiABlancImpossible());
     // Le texte d'une règle : jugé ICI (espaces retirés AVANT les 2 caractères, 80 au plus, critère 3.22), avant d'ouvrir la base.
     let texte = null;
     if (action === 'courrier_ajouter_regle') {
@@ -333,5 +341,5 @@ export function creerServiceCourrierActions({ lireConfiguration, ouvrirConnexion
     return { propositions_recalculees: recalculees };
   }
 
-  return { executer, actions: ACTIONS_COURRIER, actionsABlanc: ACTIONS_COURRIER };
+  return { executer, actions: ACTIONS_COURRIER, actionsABlanc: ACTIONS_COURRIER_A_BLANC };
 }

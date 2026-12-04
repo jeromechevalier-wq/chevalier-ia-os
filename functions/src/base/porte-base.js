@@ -531,7 +531,10 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
         [config.espace, appelant.utilisateur, String(DELAI_REQUETE_MS), String(DELAI_TRANSACTION_INACTIVE_MS), PAR_OU[appelant.voie]],
       );
       const resultat = await travail(cx, await catalogue(cx, ROLES[appelant.voie]));
-      await cx.interroger(aBlanc ? 'rollback' : 'commit'); // à blanc : tout le travail est annulé (un rollback qui échoue passe par le `catch` : la connexion est détruite)
+      // À blanc : les contrôles DIFFÉRÉS de la base (contraintes « initially deferred », vérifiées d'habitude au commit) sont joués MAINTENANT, pour qu'un refus remonte comme
+      // au vrai commit (sinon l'essai dirait « ok » là où le vrai appel serait refusé) ; puis tout est annulé. Un rollback qui échoue passe par le `catch` : connexion détruite.
+      if (aBlanc) await cx.interroger('set constraints all immediate');
+      await cx.interroger(aBlanc ? 'rollback' : 'commit');
       return resultat;
     } catch (e) {
       try { await cx.interroger('rollback'); } catch { casse = true; }
@@ -637,6 +640,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
     const r = await service.executer({ voie: appelant.voie, email: appelant.utilisateur, ...(aBlanc ? { aBlanc: true } : {}) }, { ...corps, action: route.nom }); // le nom de la route gagne toujours
     // Filet : un service qui n'aurait pas tenu l'essai à blanc (réponse sans `a_blanc: true`) a peut-être écrit pour de vrai : on ne dit JAMAIS « à blanc » à sa place, on le dit en erreur.
     if (aBlanc && r?.a_blanc !== true) throw new ErreurPorte(500, 'essai_a_blanc_non_tenu', 'L\'essai à blanc n\'a pas été confirmé par le service : vérifie la base.');
+    if (aBlanc) res.set('X-Porte-Essai-A-Blanc', 'true');   // le service a confirmé : sa transaction a été annulée
     // A18 : une action qui crée rend son identifiant (ex. { ok: true, article_reference_id }) ; toujours `ok: true` en tête.
     return envoyerJson(res, 200, r && typeof r === 'object' && !Array.isArray(r) ? { ...r, ok: true } : { ok: true });
   }
@@ -671,6 +675,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
       }
       return { lignes: r.rows, total: t, offset: a.offset };
     }, mesures);
+    if (appelant.aBlanc === true) res.set('X-Porte-Essai-A-Blanc', 'true');   // la transaction vient d'être annulée
     // Une ligne de journal par demande de lecture réussie, écrite juste avant l'envoi avec le vrai statut : le nom de la vue et des nombres, rien d'autre (liste blanche dans ligneDeJournalPorte).
     const noter = (statut) => journal({ voie: appelant.voie, action: 'table', statut, vue: route.nom, offset, lignes: lignes.length, attenteMs: mesures.attenteMs, lectureMs: mesures.lectureMs, comptageMs: mesures.comptageMs ?? null, totalMs: maintenant() - debut });
     if (objet) {
@@ -720,6 +725,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
       }
       return sortie;
     });
+    if (appelant.aBlanc === true) res.set('X-Porte-Essai-A-Blanc', 'true');   // la transaction vient d'être annulée
     const statut = methode === 'POST' ? 201 : (prefer.retour === 'representation' ? 200 : 204);
     if (prefer.retour !== 'representation') return envoyerVide(res, statut);
     if (objet) {
@@ -736,6 +742,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
       const r = sqlRpc(route.nom, args, cat);
       return resultatRpc(r.forme, (await cx.interroger(r.sql, r.valeurs)).rows);
     });
+    if (appelant.aBlanc === true) res.set('X-Porte-Essai-A-Blanc', 'true');   // la transaction vient d'être annulée
     return envoyerJson(res, 200, valeur);
   }
 
@@ -824,8 +831,7 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
       // une demande à blanc refusée n'est jamais faite « pour de vrai » à la place.
       if (demandeEssaiABlanc((nom) => entete(req, nom))) {
         exigerEssaiABlanc(config, reconnu, titulairesABlanc);
-        aBlanc = true;
-        res.set('X-Porte-Essai-A-Blanc', 'true');
+        aBlanc = true;   // l'en-tête de RÉPONSE n'est posé que plus bas, une fois la transaction réellement annulée (jamais sur un refus ou une erreur)
         journal({ voie, action: route.type, statut: 200, code: 'essai_a_blanc', severite: 'NOTICE', aBlanc: true });
       }
       const appelant = aBlanc ? { ...reconnu, aBlanc: true } : reconnu;

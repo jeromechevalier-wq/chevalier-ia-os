@@ -2007,6 +2007,22 @@ try {
     });
     await propre();
   });
+  await verifier('EB-R7 à blanc : un contrôle DIFFÉRÉ de la base (contrainte « initially deferred », vérifiée d\'habitude au commit) est joué avant le rollback : même refus que le vrai appel ; sans faute, l\'essai passe et ne laisse rien', async () => {
+    // Un schéma d'essai À PART (hors du schéma public, donc hors de l'empreinte), créé par le compte propriétaire : une clé étrangère différée.
+    adminCourrier("create schema essai_eb; create table essai_eb.parents (id int primary key); create table essai_eb.enfants (id int primary key, parent_id int references essai_eb.parents (id) deferrable initially deferred); "
+      + 'grant usage on schema essai_eb to porte; grant select, insert on essai_eb.parents, essai_eb.enfants to porte');
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir, comptesEssaiABlanc: COMPTES_AB });
+    const jerome = { voie: 'navigateur', utilisateur: 'jerome@exemple.fr' };
+    const orphelin = (cx) => cx.interroger('insert into essai_eb.enfants (id, parent_id) values (1, 99)');   // accepté sur le moment, refusé au contrôle différé
+    const avant = empreinte();
+    await assert.rejects(acces.dansTransaction(await configurationAB(), jerome, false, orphelin), (e) => e.code === '23503', 'le vrai appel est refusé au commit');
+    await assert.rejects(acces.dansTransaction(await configurationAB(), { ...jerome, aBlanc: true }, false, orphelin), (e) => e.code === '23503', 'à blanc : le même refus, avant le rollback');
+    const r = await acces.dansTransaction(await configurationAB(), { ...jerome, aBlanc: true }, false, async (cx) => { await cx.interroger('insert into essai_eb.parents (id) values (99)'); await orphelin(cx); return 'fait'; });
+    assert.equal(r, 'fait');
+    assert.equal(adminCourrier('select (select count(*) from essai_eb.parents) + (select count(*) from essai_eb.enfants)'), '0', 'rien n\'est resté');
+    assert.equal(empreinte(), avant);
+    await propre();
+  });
   await verifier('11 fin : connexion toujours propre', propre);
   await pool2.end();
   await pool.end();

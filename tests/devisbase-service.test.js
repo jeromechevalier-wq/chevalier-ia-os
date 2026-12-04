@@ -117,7 +117,7 @@ function fausseBase({ familles = famillesDepart(), articles = [], composants = [
       journal.push({ sql, valeurs });
       if (sql === SQL_CATALOGUE_RELATIONS) return { rows: relations };
       if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: FONCTIONS };
-      if (/^(begin|commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
+      if (/^(begin|commit|rollback|set local role|set constraints)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
       const e = erreur(sql, valeurs);
       if (e) throw e;
       // Les trois requêtes constantes de la recherche approchée (PR 4), reconnues par égalité de texte avec les constantes exportées.
@@ -2533,6 +2533,33 @@ describe('EB11 Devis : essai à blanc (rollback, pas de signal, deux verrous)', 
       assert.equal(base.journal.length, 0, JSON.stringify(appelant));
       assert.equal(signaux.length, 0);
     }
+  });
+  test('EB11.6 à blanc, demande refusée AVANT la base (clé non modifiable) : la réponse de refus porte a_blanc: true, aucune base ouverte ; sans le mode : pas de a_blanc', async () => {
+    const demande = { ...ARTICLE, voie: 'assistant' };
+    const { base, signaux, s } = fabriquer();
+    const r = await s.executer({ voie: 'navigateur', email: JEROME, mentions: MENTIONS_J, aBlanc: true }, demande);
+    assert.deepEqual(r, { ok: false, erreurs: { voie: 'Champ non modifiable.' }, a_blanc: true });
+    assert.equal(base.journal.length, 0);
+    assert.equal(signaux.length, 0);
+    const reel = fabriquer();
+    assert.deepEqual(await reel.s.executer({ voie: 'navigateur', email: JEROME, mentions: MENTIONS_J }, demande), { ok: false, erreurs: { voie: 'Champ non modifiable.' } });
+  });
+  test('EB11.7 à blanc, refus de la base traduit en réponse (23503, famille introuvable) : la réponse porte a_blanc: true, rollback, pas de signal ; sans le mode : pas de a_blanc', async () => {
+    const err = () => Object.assign(new Error('insert or update violates foreign key'), { code: '23503', constraint: 'articles_vente_famille_fk' });
+    const avecErreur = () => {
+      const base = fausseBase({ erreur: (sql) => (sql.startsWith('insert') ? err() : null) });
+      const signaux = [];
+      const s = creerDevisBase({ lireConfiguration: async () => CONFIG_OUVERTE, ouvrirConnexion: base.ouvrir, estCompteAutorise: async () => true, signaler: async (e, o) => { signaux.push(o); }, comptesEssaiABlanc: [JEROME] });
+      return { base, signaux, s };
+    };
+    const demande = { action: 'creer_article', article: { libelle: 'x', unite: 'u', prixAchat: 1, familleId: F1 } };
+    const a = avecErreur();
+    const r = await a.s.executer({ voie: 'navigateur', email: JEROME, mentions: MENTIONS_J, aBlanc: true }, demande);
+    assert.deepEqual(r, { ok: false, erreurs: { familleId: 'Famille introuvable.' }, a_blanc: true });
+    assert.deepEqual(fins(a.base), ['rollback']);
+    assert.equal(a.signaux.length, 0);
+    const b = avecErreur();
+    assert.deepEqual(await b.s.executer({ voie: 'navigateur', email: JEROME, mentions: MENTIONS_J }, demande), { ok: false, erreurs: { familleId: 'Famille introuvable.' } });
   });
   test('EB11.5 fonction appelable : le mode vient de l\'EN-TÊTE de la requête HTTP, jamais de `data` ; valeur invalide → invalid-argument, service jamais appelé ; refus du service → permission-denied', async () => {
     const recus = [];
