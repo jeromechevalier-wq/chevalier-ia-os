@@ -218,6 +218,7 @@
 /* Page à vues (PR P7) : le ⓘ d'explication reste à côté du bouton « Vue ▾ » ; une ligne cliquable ouvre l'onglet du fournisseur. */
 .page-negociations .zone-titre-vue { display: flex; align-items: center; gap: var(--esp-3); }
 .page-negociations tr.ligne-liste[tabindex] { cursor: pointer; }
+.page-negociations.page-a-vues tr.ligne-liste:not([tabindex]) { cursor: default; }
 .page-negociations tr.ligne-liste[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* « À négocier » (PR 3a) : 11 colonnes dans l'ordre validé (Article, Fourn., Prix de réf., Prix facturé, Prix convenu, Somme remboursée, En jeu sur un an ×2, Depuis, État, Action) ; largeurs posées sur la première ligne d'en-têtes (10 en-têtes, dont « En jeu sur un an » sur deux colonnes, le 7e). */
 .page-negociations .tableau-negociations .ta-hausse-pastille { white-space: nowrap; }

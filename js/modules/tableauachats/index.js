@@ -100,7 +100,7 @@ export function afficher(conteneur, segs, ctx = {}) {
     if (!aVues && segs[1] !== 'dev') {
       montee = rendreNegociations(conteneur, { decision });
     } else {
-      if (!decision && !famille.canonique) remplacerAdresse(adresseDeVue(famille.vue, aVues)); // alias ou vue inconnue : adresse canonique, sans entrée d'historique
+      if (!decision && (segs[1] === 'decision' || !famille.canonique)) remplacerAdresse(adresseDeVue(famille.vue, aVues)); // alias ou vue inconnue : adresse canonique, sans entrée d'historique
       const etatGarde = poste?.etat ?? null;
       // La ligne seule d'une carte est TOUJOURS remontrée : on ne reprend que le tri de l'état gardé.
       const etatDepart = decision ? (etatValide(etatGarde) ? etatApresChangementDeVue(etatGarde, 'toutes') : null) : etatDepartDuPoste(etatGarde, famille.vue);

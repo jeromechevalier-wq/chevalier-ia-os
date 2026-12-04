@@ -148,7 +148,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
   });
   barre.element.hidden = true;
   boutonExport.disabled = true;
-  conteneur.replaceChildren(h('div', { class: 'page page-liste page-tableauachats page-negociations', dataset: { module: 'achats', ecran: 'negociations' } },
+  conteneur.replaceChildren(h('div', { class: 'page page-liste page-tableauachats page-negociations' + (dev ? ' page-a-vues' : ''), dataset: { module: 'achats', ecran: 'negociations' } },
     enteteListe({ titre: dev ? zoneTitre : h('h1', {}, TITRE, iconeInfo(EXPLICATION, TITRE)), compteur, actions: [boutonExport] }),
     avisVue, barre.element, avis, avisEtats, avisDecision, zone));
 
@@ -221,7 +221,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
       lettres = r.factures === null ? lettresSecours(lignes)
         : lettresFournisseurs(r.factures, fenetrePeriode(), lignes.map((l) => ({ fournisseur_id: l.fournisseur_id, fournisseur: l.fournisseur })).filter((p) => p.fournisseur_id));
       lecture = 'ok';
-      if (dev && !silencieux) void (recompter ?? recompterNegociations)(); // le chiffre du menu suit la liste revenue (la seule lecture de ce nombre : compterNegociations)
+      if (dev && !silencieux) void (recompter ?? recompterNegociations)(); // le chiffre du menu suit la liste revenue (nécessaire au retour sur l'onglet : la coque ne relit pas) 
     } catch (e) {
       if (!vivant || numero !== numeroLecture) return true;
       if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; rendre(); return false; }
