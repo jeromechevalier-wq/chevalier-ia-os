@@ -206,7 +206,7 @@ export function creerPostesDeEcran({ magasin, contexte, lien, naviguer, adresseA
               demande = { poste: { cle: c, type: t, titre }, adresse: cible };
               const dejaLa = adresseActuelle(cible);
               naviguer(adresse);
-              if (dejaLa && demande) appliquer(adresse); // naviguer n'a rien fait : la demande s'applique tout de suite
+              if (dejaLa && demande) { try { appliquer(decodeURIComponent(adresse)); } catch { appliquer(adresse); } } // naviguer n'a rien fait : la demande s'applique tout de suite
             } catch (e) { demande = null; avertir(`onglets : onglet non ouvert (${message(e)})`); naviguer(adresse); }
           },
           nommer(titre) {

@@ -7,6 +7,8 @@ import { dateFr } from './logique.js';
 export const TYPE_POSTE_FOURNISSEUR = 'fournisseur';
 export const TYPE_POSTE_FACTURE = 'facture';
 
+/** Le numéro d'une facture en texte (un nombre devient du texte), ou '' : un seul calcul pour les deux titres. */
+const numeroDe = (f) => (typeof f?.numero === 'string' ? f.numero.trim() : (typeof f?.numero === 'number' ? String(f.numero) : ''));
 const encoder = (id) => encodeURIComponent(String(id));
 
 /** L'adresse (sans « # ») de l'onglet d'un fournisseur, avec en plus sa facture ouverte dessous quand `factureId` est donné. Les identifiants passent par `encodeURIComponent`. */
@@ -20,7 +22,7 @@ export const adresseFacture = (factureId) => `achatsfactures/examiner/${encoder(
  * jamais vide. Texte brut, jamais interprété (l'écran le pose avec `textContent`).
  */
 export function titreOngletFacture(f) {
-  const numero = typeof f?.numero === 'string' ? f.numero.trim() : (typeof f?.numero === 'number' ? String(f.numero) : '');
+  const numero = numeroDe(f);
   if (numero) return `Facture ${numero}`;
   const date = f?.date_facture ? dateFr(f.date_facture) : '';
   return date && date !== '—' ? `Facture du ${date}` : 'Facture';
@@ -29,7 +31,7 @@ export function titreOngletFacture(f) {
 /** Le titre de la facture ouverte DANS l'onglet d'un fournisseur (le nom du fournisseur est déjà celui de l'onglet) : « Facture », et sans numéro « du <date> ». */
 export function titreFactureDansOnglet(f) {
   const date = f?.date_facture ? dateFr(f.date_facture) : '';
-  const numero = typeof f?.numero === 'string' ? f.numero.trim() : '';
+  const numero = numeroDe(f);
   return !numero && date && date !== '—' ? `Facture du ${date}` : 'Facture';
 }
 

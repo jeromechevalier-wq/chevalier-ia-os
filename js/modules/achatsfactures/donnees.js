@@ -102,7 +102,8 @@ export function creerDonnees({ client, actions }) {
     const lue = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_FACTURES, tri: [{ col: 'created_at', asc: false }, 'id'] });
     const chantiers = await c.lire(TABLE_CHANTIERS, { colonnes: COLONNES_CHANTIERS, tri: ['id'] }); // une erreur ici est celle de la liste : on ne montre pas des factures sans leur chantier
     let agences = [];
-    try { agences = (await c.lire(TABLE_AGENCES, { colonnes: COLONNES_AGENCES, tri: ['id'] })).lignes; } catch { agences = []; } // seulement pour l'étoile des fournisseurs : sans elle, la clé vient du SIREN de la facture
+    let agencesLues = false; // P6 : faux si la lecture des agences échoue ou est coupée
+    try { const ag = await c.lire(TABLE_AGENCES, { colonnes: COLONNES_AGENCES, tri: ['id'] }); agences = ag.lignes; agencesLues = !ag.tronque; } catch { agences = []; } // seulement pour l'étoile des fournisseurs : sans elle, la clé vient du SIREN de la facture
     // Fiches fournisseurs : seulement pour regrouper le filtre « Fournisseur » (A38). Illisibles ou coupées : le filtre garde le nom lu sur chaque facture, comme avant.
     let fiches = [];
     let fichesLues = false; // P6 : faux quand la lecture des fiches échoue ou est coupée (une panne n'est pas « aucun fournisseur reconnu » : le clic d'une ligne le sait)
@@ -119,9 +120,9 @@ export function creerDonnees({ client, actions }) {
       if (a.tronque) throw new Error('Lecture des analyses incomplète');
       const par = {};
       for (const l of a.lignes) par[l.id] = l.extraction;
-      return { liste: marquerTests(fusionnerExtractions(liste, par), tests, essais), complete, analysesLues: true, testsLus, message, fichesLues };
+      return { liste: marquerTests(fusionnerExtractions(liste, par), tests, essais), complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues };
     } catch {
-      return { liste: marquerTests(liste, tests, essais), complete, analysesLues: false, testsLus, message, fichesLues };
+      return { liste: marquerTests(liste, tests, essais), complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues };
     }
   }
 

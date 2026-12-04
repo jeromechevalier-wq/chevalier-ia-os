@@ -84,6 +84,8 @@ test('P6.1 clic sur une ligne d’une facture d’un fournisseur reconnu : l’o
   await expect(page.locator('tbody tr[data-facture]')).toHaveCount(0); // aucune liste de fournisseurs ni de factures derrière
   await expect(page.locator('.page-fournisseurs')).toHaveCount(0);
   await capture(page, 'P6.1-onglet-fournisseur');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await capture(page, 'P6.1-onglet-fournisseur-sombre');
 });
 
 test('P6.2 deux factures du même fournisseur = UN seul onglet : l’adresse change de facture, le titre est inchangé', async ({ page }) => {
@@ -184,6 +186,16 @@ test('P6.6 un seul chemin pour ouvrir : le menu « … » > Examiner et la touch
   await ligne(page, 'a1').locator('[data-action="menu-facture"]').click();
   await expect(page.locator('.menu-pop')).toBeVisible();
   expect(await noms(page)).toEqual(['Accueil', 'Factures']); // ouvrir le menu n'ouvre rien
+  await page.keyboard.press('Escape');
+  // un lien ou un bouton DANS la ligne (étoile, lien) n'ouvre rien non plus : la règle `closest('a, button')`
+  await ligne(page, 'a1').locator('td[data-role="date"]').evaluate((td) => {
+    const lien = document.createElement('a'); lien.href = '#'; lien.dataset.role = 'lien-essai'; lien.textContent = 'x'; lien.addEventListener('click', (e) => e.preventDefault()); td.append(lien);
+    const bouton = document.createElement('button'); bouton.type = 'button'; bouton.dataset.role = 'bouton-essai'; bouton.textContent = 'y'; td.append(bouton);
+  });
+  await ligne(page, 'a1').locator('[data-role="lien-essai"]').click();
+  await ligne(page, 'a1').locator('[data-role="bouton-essai"]').click();
+  expect(await noms(page)).toEqual(['Accueil', 'Factures']);
+  await ligne(page, 'a1').locator('[data-action="menu-facture"]').click();
   await page.locator('.menu-pop').getByRole('menuitem', { name: 'Examiner' }).click();
   await attendreFournisseur(page);
   const adresse = await hash(page);

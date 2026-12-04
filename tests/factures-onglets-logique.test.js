@@ -194,3 +194,23 @@ describe('P6.16 la fiche en modification n’est pas protégée contre la sortie
     }
   });
 });
+
+describe('B1 l’onglet du fournisseur libère la fiche à l’arrêt', () => {
+  test('B1 onglet-fournisseur.js appelle ficheFournisseur.liberer()', () => {
+    assert.ok(sansComm(lire('js/modules/achatsfactures/onglet-fournisseur.js')).includes('ficheFournisseur.liberer()'));
+  });
+});
+
+describe('M1 fichesLues : une panne ou une coupure des agences n’est jamais « fournisseur non reconnu »', async () => {
+  const { creerDonnees } = await import('../js/modules/achatsfactures/donnees.js');
+  const lecture = (agences) => async (table) => {
+    if (table === 'etablissements_fournisseur') { if (agences === 'panne') throw new Error('panne'); return { lignes: [], tronque: agences === 'tronque', message: '' }; }
+    return { lignes: table === 'factures' ? [{ id: 'f1', fournisseur: 'Point Q', statut: 'acceptee', chantier_id: null, etablissement_id: null }] : [], tronque: false, message: '' };
+  };
+  for (const [cas, attendu] of [['ok', true], ['panne', false], ['tronque', false]]) {
+    test(`M1 agences ${cas} : fichesLues = ${attendu}`, async () => {
+      const r = await creerDonnees({ client: { lire: lecture(cas) }, actions: {} }).chargerFactures();
+      assert.equal(r.fichesLues, attendu);
+    });
+  }
+});

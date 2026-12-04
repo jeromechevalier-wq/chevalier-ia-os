@@ -124,6 +124,7 @@ export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = 
 
   return () => {
     vivant = false;
+    try { ficheFournisseur.liberer(); } catch (e) { console.warn('Onglet fournisseur : libération de la fiche', e?.message); }
     try { arretFacture?.(); } catch (e) { console.warn('Onglet fournisseur : arrêt de la facture', e?.message); }
     arretFacture = null;
   };
