@@ -35,7 +35,7 @@ import { fournisseursDuVolet } from '../achatscommun/fiche-fournisseur-logique.j
 import {
   CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, cibleDe, colonneFiltreeFournisseur, criteresFournisseursActifs, triApresClicColonneFournisseur, valeursFournisseurs, ETATS_FOURNISSEUR, filtrerFournisseurs, fournisseursDepuis, ibanLisible, ibansSuspects, texteResumeSuspects,
   lignesIban, lireTriFournisseurs, LIBELLE_ETAT_FOURNISSEUR, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr,
-  totauxDepenses, celluleTotal, valeurTotal, textePeriodeTotal, TEXTE_INFO_TOTAL, BULLE_TOTAL_NON_LU, BULLE_TOTAL_NON_CALCULABLE, TEXTE_TOTAL_EN_LECTURE,
+  totauxDepenses, celluleTotal, valeurTotal, textePeriodeTotal, TEXTE_INFO_TOTAL, TEXTE_SOUS_TITRE_TOTAL, BULLE_TOTAL_NON_LU, BULLE_TOTAL_NON_CALCULABLE, BULLE_TOTAL_TROP, BULLE_TOTAL_BORNES, TEXTE_BORNES_TOTAL, TEXTE_TOTAL_EN_LECTURE, TEXTE_TOTAL_PANNE, periodeInversee,
 } from './logique.js';
 import { lireFournisseurs, lireSurcouts, lireFacturesDepense, gestesIban, gestesFournisseur, donneesFiche } from './donnees.js';
 import { celluleSurcout } from '../achatscommun/surcout-fournisseurs-vue.js';
@@ -67,6 +67,7 @@ export const TEXTE_SANS_RESULTAT = 'Aucun fournisseur ne correspond à ta recher
 /** Idée 33 : un filtre sur le surcoût posé alors que le surcoût n'est pas lu (en cours, ou en échec) : on le dit, ce n'est pas « aucun fournisseur ne correspond ». */
 export const TEXTE_SURCOUT_PAS_ENCORE_LU = 'Le surcoût n’est pas encore lu : le filtre s’appliquera dans un instant.';
 export const TEXTE_EXPORT_ATTENTE = 'Le surcoût est en cours de lecture : l’export sera possible dans un instant.';
+export const TEXTE_EXPORT_ATTENTE_TOTAL = 'Le total dépensé est en cours de lecture : l’export sera possible dans un instant.';
 export const TEXTE_EXPLICATION = '« IBAN vérifié » : quelqu’un a contrôlé cet IBAN (par téléphone, RIB papier). Un nouvel IBAN reste « à vérifier ».';
 export const TITRE_SUSPECTS = 'IBAN suspects';
 // Messages courts après un geste (mots du lexique IBAN) : communs aux Achats (achatscommun/gestes-iban.js).
@@ -153,7 +154,9 @@ async function fenetreFiltres(criteres, { groupe = null, fournisseurs = [] } = {
   for (const c of factures.querySelectorAll('input')) c.step = '1';
   // Total dépensé : le filtre de la colonne est la PÉRIODE des factures comptées (du … au …, bornes comprises) ; sans date, toutes les factures.
   const total = groupeIntervalle({ type: 'date', cle: 'total', libelle: 'Total dépensé : période des factures', de: brouillon.periodeDe, a: brouillon.periodeA, cles: { de: 'periodeDe', a: 'periodeA' },
-    surChange: ({ de, a }) => { brouillon = { ...brouillon, periodeDe: de, periodeA: a }; } });
+    surChange: ({ de, a }) => { brouillon = { ...brouillon, periodeDe: de, periodeA: a }; avertissementPeriode.hidden = !periodeInversee(brouillon); } });
+  const avertissementPeriode = h('p', { class: 'aide filtre-bornes-inversees', role: 'status', dataset: { role: 'periode-inversee' }, hidden: !periodeInversee(brouillon) }, TEXTE_BORNES_TOTAL, ' : le total est alors affiché « – ».');
+  total.append(h('p', { class: 'aide' }, 'Ne change que la colonne « Total dépensé » ; les fournisseurs listés restent les mêmes.'), avertissementPeriode);
   // Surcoût sur un an (idée 33) : un montant en euros, « de … à … € », sur le montant au dernier prix.
   const surcout = groupeIntervalle({ type: 'montant', cle: 'surcout', libelle: 'Surcoût sur un an', de: brouillon.surcoutDe, a: brouillon.surcoutA, cles: { de: 'surcoutDe', a: 'surcoutA' },
     surChange: ({ de, a }) => { brouillon = { ...brouillon, surcoutDe: de, surcoutA: a }; } });
@@ -231,7 +234,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   // Total dépensé : les factures acceptées sont lues À PART, après l'affichage de la liste (`undefined` = en lecture, `null` = échec) ; la période du filtre est appliquée ici, sans relecture.
   let facturesDepense; let numeroDepenses = 0; let totauxCache = null;
   const totaux = () => {
-    if (!Array.isArray(facturesDepense)) return facturesDepense === undefined ? undefined : null;
+    if (!Array.isArray(facturesDepense)) return facturesDepense; // undefined (en lecture), 'panne' ou 'trop'
+    if (periodeInversee(criteres)) return 'bornes';
     const cle = `${criteres.periodeDe}|${criteres.periodeA}`;
     if (totauxCache?.cle !== cle || totauxCache.source !== facturesDepense) totauxCache = { cle, source: facturesDepense, valeur: totauxDepenses(facturesDepense, criteres) };
     return totauxCache.valeur;
@@ -244,7 +248,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       let r = null;
       try { r = await depenses(); } catch { r = null; }
       if (!vivant || numero !== numeroDepenses) return;
-      facturesDepense = Array.isArray(r) ? r : null;
+      facturesDepense = Array.isArray(r) || r === 'trop' ? r : 'panne';
       dessinerZone();
     })();
   }
@@ -374,8 +378,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
   function celluleTotalDepense(f) {
     const c = celluleTotal(totaux(), f.fournisseurId);
     if (c.etat === 'lecture') return h('span', { class: 'sf-lecture', role: 'status', title: TEXTE_TOTAL_EN_LECTURE, dataset: { role: 'total-lecture' } }, '…');
-    if (c.etat === 'non-lu') return valeurManquante(BULLE_TOTAL_NON_LU, 'Total dépensé');
-    if (c.etat === 'non-calculable') return valeurManquante(BULLE_TOTAL_NON_CALCULABLE, 'Total dépensé');
+    const bulle = { 'non-lu': BULLE_TOTAL_NON_LU, trop: BULLE_TOTAL_TROP, bornes: BULLE_TOTAL_BORNES, 'non-calculable': BULLE_TOTAL_NON_CALCULABLE }[c.etat];
+    if (bulle) return valeurManquante(bulle, 'Total dépensé');
     return h('span', { dataset: { role: 'total-montant' } }, formater(c.montant, 'euros2'));
   }
 
@@ -448,7 +452,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
     barre.style.display = toutes.length ? '' : 'none';
     const exportEnAttente = (surcouts === undefined || facturesDepense === undefined) && toutes.length > 0; // pas deux fichiers pour deux clics : l'export attend la fin de la lecture du surcoût
     boutonExport.disabled = visibles.length === 0 || exportEnAttente;
-    boutonExport.title = visibles.length === 0 ? TEXTE_RIEN_A_EXPORTER : exportEnAttente ? TEXTE_EXPORT_ATTENTE : '';
+    boutonExport.title = visibles.length === 0 ? TEXTE_RIEN_A_EXPORTER : exportEnAttente ? (surcouts === undefined ? TEXTE_EXPORT_ATTENTE : TEXTE_EXPORT_ATTENTE_TOTAL) : '';
     boutonExport.dataset.attente = exportEnAttente ? 'oui' : 'non';
     if (etiquetteExport) etiquetteExport.textContent = exportEnAttente ? 'Exporter …' : 'Exporter';
     boutonExport.hidden = toutes.length === 0;
@@ -460,7 +464,11 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
         criteresFournisseursActifs(criteres) ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-effacer' }, onclick: () => { criteres = { ...CRITERES_FOURNISSEURS_VIDES }; if (champRecherche) champRecherche.value = ''; dessinerZone(); } }, 'Tout effacer') : null));
       return;
     }
-    remplir(zone, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-fournisseurs' },
+    // Lecture des totaux en échec : un vrai bouton « Réessayer » relance cette seule lecture (la liste reste affichée).
+    const bandeauTotal = facturesDepense === 'panne' ? h('div', { class: 'ligne-boutons', role: 'status', dataset: { role: 'total-panne' } },
+      h('span', { class: 'aide' }, TEXTE_TOTAL_PANNE),
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-total' }, onclick: () => { lancerDepenses(); dessinerZone(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')) : null;
+    remplir(zone, bandeauTotal, h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-fournisseurs' },
       h('thead', {}, h('tr', {}, entetes(), h('th', { scope: 'col', class: 'col-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),
       h('tbody', {}, visibles.flatMap(ligneTableau)))));
   }
@@ -516,7 +524,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestes = geste
       // Idée 33 : l'ⓘ de la colonne dit en une phrase ce que veut dire le chiffre ; le sous-titre gris dit l'ordre des deux montants.
       c.id === 'surcout' ? iconeInfo(TEXTE_INFO_COLONNE, c.libelle) : c.id === 'total' ? iconeInfo(TEXTE_INFO_TOTAL, c.libelle) : null),
     c.id === 'surcout' ? h('span', { class: 'aide entete-sous', dataset: { role: 'surcout-sous-titre' } }, SOUS_TITRE_COLONNE)
-      : c.id === 'total' ? h('span', { class: 'aide entete-sous', dataset: { role: 'total-sous-titre' } }, textePeriodeTotal(criteres)) : null));
+      : c.id === 'total' ? h('span', { class: 'aide entete-sous', dataset: { role: 'total-sous-titre' } }, colonneFiltreeFournisseur(criteres, 'total') ? textePeriodeTotal(criteres) : TEXTE_SOUS_TITRE_TOTAL) : null));
 
   // ---- A53 : la fiche d'un fournisseur, ouverte par un clic sur son nom. C'est LA fiche commune des Achats (achatscommun/fiche-fournisseur.js), branchée ici sur
   // ses propres lectures (achatscommun/fiche-fournisseur-donnees.js, par ./donnees.js). Trois cas : chargement, erreur (« Réessayer »), fiche introuvable.

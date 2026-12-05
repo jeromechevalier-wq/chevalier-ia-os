@@ -279,7 +279,7 @@ describe('I18. export des fournisseurs : une ligne par IBAN, sans l’IBAN', () 
   test('I18b. l’état en mots du lexique ; nombre de factures vide pour un IBAN connu seulement par sa vérification', () => {
     assert.ok(csv.includes(';IBAN vérifié;3;18/11/2026')); assert.ok(csv.includes(';IBAN suspect;1;19/11/2026'));
     // N3-B (cas 3 du 02/12/2026) : sans lecture du surcoût (F4), les deux colonnes de chiffres restent vides et « Remarque » dit pourquoi, une seule fois.
-    assert.match(csv, /Chaux;552100554;IBAN vérifié;;;;;;Surcoût : pas disponible pour l’instant\r\n/);
+    assert.match(csv, /Chaux;552100554;IBAN vérifié;;;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant"\r\n/);
   });
   test('I18c. échappement des « ; », guillemets, retours à la ligne et formules ; aucun IBAN dans le fichier', () => {
     assert.ok(csv.includes('"A;B ""chez"" lui\nligne"')); assert.ok(csv.includes("'=CMD()"));
@@ -362,7 +362,7 @@ describe('A35. les fournisseurs sans IBAN sont aussi dans la liste', () => {
     assert.deepEqual(trierFournisseurs(r, { critere: 'factures', sens: 'desc' }).map((f) => f.cle), ['fo', 'fo-sans']); // nombre inconnu : en dernier
     const lignesCsv = fournisseursCsv(r).split('\r\n').filter(Boolean);
     assert.equal(lignesCsv.length, 3);
-    assert.equal(lignesCsv[2], 'Bois Sans Iban;900000009;;;;;;;Surcoût : pas disponible pour l’instant');
+    assert.equal(lignesCsv[2], 'Bois Sans Iban;900000009;;;;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant"');
   });
 });
 
@@ -580,13 +580,13 @@ describe('S33. colonne « Surcoût sur un an » : tri, filtre, pastilles, export
     // Relecture de la PR 911 : un zéro CONNU (« 0 € (le moins cher) », F1) écrit 0 dans la colonne (la remarque garde ses mots) ; vide seulement si la valeur manque.
     const moinsCher = { lues: true, ligneDe: () => ({ ...lignesVue.a, nb_plus_chers: 0, nb_plus_chers_moyen: 0, surcout_periode: 0, surcout_an: 0, surcout_periode_moyen: 0, surcout_an_moyen: 0 }), periodeMois: 12 };
     assert.deepEqual(cellulesSurcoutCsv(a, moinsCher), [0, 0, 'Surcoût : 0 € (le moins cher)']);
-    assert.match(fournisseursCsv([a], moinsCher), /;0,00;0,00;Surcoût : 0 € \(le moins cher\)\r\n/);
+    assert.match(fournisseursCsv([a], moinsCher), /;0,00;0,00;"Total dépensé : pas disponible pour l’instant ; Surcoût : 0 € \(le moins cher\)"\r\n/);
     // Un seul des deux montants n'a pas de surcoût : la remarque dit lequel.
     const unSeul = { lues: true, ligneDe: () => ({ ...lignesVue.a, nb_plus_chers_moyen: 0, surcout_periode_moyen: null, surcout_an_moyen: null }), periodeMois: 12 };
     const [dernierU, moyenU, remarqueU] = cellulesSurcoutCsv(a, unSeul);
     assert.equal(dernierU, 1234.5); assert.equal(moyenU, 0); assert.equal(remarqueU, 'Surcoût au prix moyen : 0 € (le moins cher)'); assert.doesNotMatch(remarqueU, /dernier prix/); // un zéro connu : 0 dans la colonne
     for (const c of [cellulesSurcoutCsv(d, surcouts), cellulesSurcoutCsv(a, null), cellulesSurcoutCsv(a, unSeul)]) for (const v of c.slice(0, 2)) assert.ok(v === '' || typeof v === 'number', 'jamais de texte dans une colonne de chiffres');
     const csvComplet = fournisseursCsv([a], surcouts);
-    assert.match(csvComplet, /;1234,50;640,00;\r\n/);
+    assert.match(csvComplet, /;1234,50;640,00;Total dépensé : pas disponible pour l’instant\r\n/);
   });
 });

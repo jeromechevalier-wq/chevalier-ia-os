@@ -572,7 +572,7 @@ test('I18 « Exporter » télécharge la liste affichée en CSV : une ligne par 
   // colonne de chiffres) et la dernière colonne, « Remarque », dit pourquoi en toutes lettres.
   expect(contenu.startsWith('﻿Fournisseur;SIREN;État;Nombre de factures;Dernière facture;Total dépensé HT (€);Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€);Remarque\r\n')).toBe(true);
   expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN suspect;1;22/11/2026;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant"');
-  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN vérifié;;;;;;"Total dépensé : pas disponible pour l’instant ; Surcoût : pas disponible pour l’instant"');
+  expect(contenu).toContain('Quincaillerie Fictive;900000004;IBAN vérifié;;;;;;"Total dépensé : voir la première ligne de ce fournisseur ; Surcoût : pas disponible pour l’instant"');
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
 });
 

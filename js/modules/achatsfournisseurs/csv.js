@@ -61,14 +61,15 @@ export function fournisseursCsv(fournisseurs, surcouts = null, totaux = null) {
   const lignes = fournisseurs.flatMap((f) => {
     const sur = cellulesSurcoutCsv(f, surcouts);
     // Total dépensé : le montant EXACT (deux décimales) ; non lu ou non calculable : colonne VIDE, et « Remarque » dit pourquoi (même règle que le surcoût).
+    // Le total n'est écrit que sur la PREMIÈRE ligne d'IBAN du fournisseur (une somme de la colonne dans Excel ne compte pas deux fois) ; les autres lignes le disent dans « Remarque ».
     const tot = totaux?.lus === true ? totaux.valeurDe(f) : null;
     const [dernier, moyen, remarque] = sur;
     const periode = totaux?.lus === true && totaux.periode && totaux.periode !== 'toutes les factures' ? `Total dépensé : factures ${totaux.periode}` : '';
-    const remarques = [tot === null ? (totaux ? 'Total dépensé : pas disponible pour l’instant' : '') : periode, remarque].filter(Boolean).join(' ; ');
-    const fin = [tot, dernier, moyen, remarques];
+    const fin = (premiere) => [premiere ? tot : null, dernier, moyen,
+      [premiere ? (tot === null ? 'Total dépensé : pas disponible pour l’instant' : periode) : 'Total dépensé : voir la première ligne de ce fournisseur', remarque].filter(Boolean).join(' ; ')];
     return f.ibans.length
-      ? f.ibans.map((l) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere), ...fin])
-      : [[f.nom, f.siren, null, null, '', ...fin]];
+      ? f.ibans.map((l, i) => [f.nom, f.siren, LIBELLE_ETAT_FOURNISSEUR[l.etat], l.nbFactures === null ? null : String(l.nbFactures), date(l.derniere), ...fin(i === 0)])
+      : [[f.nom, f.siren, null, null, '', ...fin(true)]];
   });
   return construireCsv(ENTETES_FOURNISSEURS, lignes);
 }

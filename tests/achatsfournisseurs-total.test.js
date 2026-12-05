@@ -5,7 +5,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { totauxDepenses, celluleTotal, valeurTotal, textePeriodeTotal, trierFournisseurs, CRITERES_FOURNISSEURS_VIDES, colonneFiltreeFournisseur, nombreFiltresFournisseurs,
-  pastillesFournisseurs, retirerCritereFournisseur, triApresClicColonneFournisseur, lireTriFournisseurs, jourSaisi } from '../js/modules/achatsfournisseurs/logique.js';
+  pastillesFournisseurs, retirerCritereFournisseur, periodeInversee, triApresClicColonneFournisseur, lireTriFournisseurs, jourSaisi } from '../js/modules/achatsfournisseurs/logique.js';
 import { fournisseursCsv } from '../js/modules/achatsfournisseurs/csv.js';
 
 const f = (fournisseur_id, date_ref, montant_ht) => ({ facture_id: `${fournisseur_id}-${date_ref}`, fournisseur_id, date_ref, montant_ht });
@@ -65,6 +65,13 @@ describe('T3. la case d’un fournisseur', () => {
   test('T3a. en lecture (undefined) : « … » ; lecture en échec (null) : non lu', () => {
     assert.deepEqual(celluleTotal(undefined, 'a'), { etat: 'lecture', montant: null });
     assert.deepEqual(celluleTotal(null, 'a'), { etat: 'non-lu', montant: null });
+    assert.deepEqual(celluleTotal('panne', 'a'), { etat: 'non-lu', montant: null });
+  });
+  test('T3d. plafond de pages (trop) et période à l’envers (bornes) : « – », jamais un 0 trompeur ; periodeInversee ne se déclenche qu’avec deux dates lisibles', () => {
+    assert.deepEqual(celluleTotal('trop', 'a'), { etat: 'trop', montant: null });
+    assert.deepEqual(celluleTotal('bornes', 'a'), { etat: 'bornes', montant: null });
+    assert.equal(periodeInversee({ periodeDe: '2026-06-01', periodeA: '2026-01-01' }), true);
+    for (const c of [{ periodeDe: '2026-01-01', periodeA: '2026-06-01' }, { periodeDe: '2026-01-01', periodeA: '2026-01-01' }, { periodeDe: '2026-06-01' }, {}, undefined]) assert.equal(periodeInversee(c), false);
   });
   test('T3b. un fournisseur sans facture : 0 € (un zéro CONNU) ; non calculable : non-calculable ; sinon le montant', () => {
     assert.deepEqual(celluleTotal(t, 'z'), { etat: 'montant', montant: 0 });
@@ -119,7 +126,7 @@ describe('T6. le filtre « période des factures »', () => {
     assert.equal(colonneFiltreeFournisseur(c, 'total'), true);
     assert.equal(colonneFiltreeFournisseur(CRITERES_FOURNISSEURS_VIDES, 'total'), false);
     assert.equal(nombreFiltresFournisseurs(c), 2);
-    assert.deepEqual(pastillesFournisseurs(c).map((p) => p.libelle), ['Factures à partir du 01/12/2025', 'Factures jusqu’au 06/12/2026']);
+    assert.deepEqual(pastillesFournisseurs(c).map((p) => p.libelle), ['Total dépensé : depuis le 01/12/2025', 'Total dépensé : jusqu’au 06/12/2026']);
   });
   test('T6b. retirer une pastille vide la borne', () => {
     const p = pastillesFournisseurs(c);
@@ -142,6 +149,14 @@ describe('T7. le fichier CSV', () => {
     assert.match(csv, /Total dépensé HT \(€\)/);
     assert.match(csv, /Alpha;900000001;;;;1150,50;/);
     assert.match(csv, /Zéro;900000001;;;;0,00;/);
+  });
+  test('T7c. fournisseur à deux IBAN : le total n’est écrit que sur la première ligne (pas de double compte dans Excel), la seconde le dit dans « Remarque » ; sans `totaux`, la remarque dit aussi « pas disponible »', () => {
+    const deux = { ...four('a', 'Alpha'), ibans: [{ etat: 'verifie', nbFactures: 1, derniere: '2026-03-05' }, { etat: 'a_verifier', nbFactures: 1, derniere: '2026-01-10' }] };
+    const rangs = fournisseursCsv([deux], null, lecture).split('\r\n');
+    assert.match(rangs[1], /;1150,50;/);
+    assert.doesNotMatch(rangs[2], /1150,50/);
+    assert.match(rangs[2], /Total dépensé : voir la première ligne de ce fournisseur/);
+    assert.match(fournisseursCsv([four('a', 'Alpha')]), /Total dépensé : pas disponible pour l’instant/);
   });
   test('T7b. non calculable ou non lu : colonne vide et « Remarque » le dit ; période posée : écrite dans la remarque', () => {
     const csv = fournisseursCsv([four('c', 'Charlie')], null, lecture);
