@@ -1,7 +1,7 @@
 // Module « Courrier » (V1, PR 8, 03/12/2026) : montage LÉGER (étape 4B du temps de chargement, 05/12/2026) : le compteur du menu et l'oubli de l'état à l'arrêt.
 // Tout ce qui dessine (courrier/liste, courrier/tri/<identifiant>) est dans ecrans.js, chargé quand on l'ouvre (js/os/ecrans-differes.js). Réservé à un seul compte
 // (`seulJerome`, js/os/registre.js) et monté seulement si le champ `modules` de la maison le liste. Les données vivent dans la base de l'espace (pas dans Firebase).
-// Le module n'a pas de réglages (PR 9) : il n'expose donc ni `reglages` ni `preparerReglages`.
+// Réglages (PR 9, 05/12/2026) : règles du tri, e-mails sans pièce jointe, étiquettes en lecture seule (reglages.js, via ecrans.js).
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import { clientBase, connexionPrete } from '../../os/acces-base.js';
 import { creerDonnees } from './donnees.js';
@@ -10,6 +10,8 @@ import { CLE_COMPTEUR_COURRIER } from './logique.js';
 
 const E = creerEcransDifferes(() => import('./ecrans.js'));
 export const afficher = E.afficher;
+export const reglages = E.reglages;
+export const preparerReglages = E.preparerReglages; // la page Réglages l'attend avant de ranger les sections (js/os/reglages.js)
 
 export const actionsRapides = []; // rien à créer depuis le menu : les pièces arrivent par e-mail
 

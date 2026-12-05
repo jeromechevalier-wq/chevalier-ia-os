@@ -202,7 +202,7 @@ export const MODULES_DECLARES = geler([
     seulJerome: true,
     surReglage: true,
     etiquettes: { achats: ['achatsfactures'], courrier: ['courrier'] },
-    reglages: { sections: [], resume: 'Le Courrier se lit et se trie dans la base de l’espace ; ses réglages (règles du tri, étiquettes, export) arrivent dans une prochaine étape.' },
+    reglages: { sections: [{ id: 'reglages-courrier-regles', libelle: 'Règles du tri' }, { id: 'reglages-courrier-sans-piece', libelle: 'E-mails sans pièce jointe' }, { id: 'reglages-courrier-etiquettes', libelle: 'Étiquettes' }] }, // pas de section « Sauvegarde » : exception décidée par Jérôme le 05/12/2026 (.github/A-FAIRE.md)
     entreeMenu: 'courrier/liste',
     compteurMenu: { cle: 'courrier.pieces-a-valider', couleur: 'jaune', texte: 'pièces à valider' }, // le nombre jaune du menu : les PIÈCES à valider (une pièce rangée en échec y reste)
     ecrans: [

@@ -36,6 +36,14 @@ export const PIECES = () => [
   base('p10', 'm9', { ...beton, nom_fichier: 'FA-2026-130.pdf', taille_octets: 80000, objet: 'Facture FA-2026-130', recu_le: '2026-11-25T09:00:00Z', proposition: 'facture', proposition_regle_numero: 3,
     tri_id: 'tri-ech', tri_etiquette: 'facture', tri_par: 'compte-essai@exemple.test', tri_le: '2026-11-25T10:00:00Z', tri_juste: true, tri_etiquette_proposee: 'facture', rangement_erreur: 'Achats n’a pas pu ranger cette pièce : réessaie.' }),
 ];
+/** PR 9 (Réglages) : les règles ACTIVES avec leur bilan (v_courrier_regles_etat) et les e-mails sans pièce jointe par mois (v_courrier_sans_piece_mois). Données inventées. */
+export const REGLES = () => [
+  { regle_id: '00000000-0000-4000-8000-000000000003', numero: 3, debut_objet: 'FA-', etiquette: 'facture', etiquette_nom: 'Facture', module_cible: 'achats', nb_triees: 90, nb_justes: 90 },
+  { regle_id: '00000000-0000-4000-8000-000000000005', numero: 5, debut_objet: 'BL', etiquette: 'bl', etiquette_nom: 'BL', module_cible: 'achats', nb_triees: 13, nb_justes: 12 },
+  { regle_id: '00000000-0000-4000-8000-000000000009', numero: 9, debut_objet: 'Promo', etiquette: 'sans_suite', etiquette_nom: 'Sans suite', module_cible: 'courrier', nb_triees: 0, nb_justes: 0 },
+];
+export const mois = (decalage = 0) => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + decalage); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-01`; };
+export const SANS_PIECE = () => [{ mois: mois(0), nb_courriels: 12 }, { mois: mois(-1), nb_courriels: 4 }];
 export const ETIQUETTES = [
   { code: 'facture', nom_affiche: 'Facture', module_cible: 'achats', rang: 1 },
   { code: 'bl', nom_affiche: 'BL', module_cible: 'achats', rang: 2 },
@@ -49,8 +57,8 @@ export const BOITE_OK = { boite_id: 'b1', adresse: ADRESSE_BOITE, derniere_tourn
  */
 export async function poserFauxCourrier(page, options = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE());
-  await page.addInitScript(({ pieces, etiquettes, boites, opts }) => {
-    const faux = { pieces: structuredClone(pieces), etiquettes, boites, opts };
+  await page.addInitScript(({ pieces, etiquettes, boites, opts, regles, sansPiece }) => {
+    const faux = { pieces: structuredClone(pieces), etiquettes, boites, opts, regles: structuredClone(regles), sansPiece };
     window.__faux = faux;
     window.__appels = [];
     const ligneFacture = (id, numero, nb) => ({ id, chantier_id: null, fournisseur: 'Fournisseur Exemple', numero, date_facture: '2026-12-01', montant_ht: 100, montant_tva: 20, montant_ttc: 120, statut: 'a_valider', motif_refus: null, date_decision: null,
@@ -93,6 +101,28 @@ export async function poserFauxCourrier(page, options = {}) {
       }
       if (u.pathname === '/rest/v1/v_courrier_etiquettes') return liste(faux.etiquettes);
       if (u.pathname === '/rest/v1/v_courrier_bandeau') return liste(faux.boites);
+      if (u.pathname === '/rest/v1/v_courrier_regles_etat') return liste(projeter(ordonner(faux.regles, u.searchParams.get('order')), u.searchParams.get('select') ?? ''));
+      if (u.pathname === '/rest/v1/v_courrier_sans_piece_mois') return liste(projeter(ordonner(faux.sansPiece, u.searchParams.get('order')), u.searchParams.get('select') ?? ''));
+      // PR 9 : les deux portes des règles. Mêmes refus et mêmes textes que le serveur (courrier-regles.js) : trop court, trop long, déjà prise, étiquette non active ; `refusRegle` force un refus.
+      if (u.pathname === '/action/courrier_ajouter_regle' && init.method === 'POST') {
+        if (faux.opts.refusRegle) return refus(faux.opts.refusRegle.statut ?? 400, faux.opts.refusRegle.code, faux.opts.refusRegle.message);
+        const texte = String(corps.debut_objet ?? '').trim();
+        if (texte.length < 2) return refus(400, 'texte_trop_court', 'Écris au moins 2 caractères.');
+        if (texte.length > 80) return refus(400, 'texte_trop_long', 'Ce texte est trop long (80 caractères au plus).');
+        const e = faux.etiquettes.find((x) => x.code === corps.etiquette);
+        if (!e) return refus(400, 'etiquette_non_active', 'Choisis une étiquette active.');
+        if (faux.regles.some((r) => r.debut_objet.toLowerCase() === texte.toLowerCase())) return refus(409, 'regle_existe', 'Cette règle existe déjà : retire-la d’abord pour en changer l’étiquette.');
+        const numero = Math.max(0, ...faux.regles.map((r) => r.numero)) + 1;
+        faux.regles.push({ regle_id: `00000000-0000-4000-8000-0000000000${String(numero).padStart(2, '0')}`, numero, debut_objet: texte, etiquette: e.code, etiquette_nom: e.nom_affiche, module_cible: e.module_cible, nb_triees: 0, nb_justes: 0 });
+        return rep({ ok: true, regle_id: `r${numero}`, numero, propositions_recalculees: 0 });
+      }
+      if (u.pathname === '/action/courrier_retirer_regle' && init.method === 'POST') {
+        if (faux.opts.refusRegle) return refus(faux.opts.refusRegle.statut ?? 400, faux.opts.refusRegle.code, faux.opts.refusRegle.message);
+        const i = faux.regles.findIndex((r) => r.regle_id === corps.regle_id);
+        if (i === -1) return refus(404, 'regle_introuvable', 'Règle introuvable.');
+        faux.regles.splice(i, 1);
+        return rep({ ok: true, propositions_recalculees: 0 });
+      }
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: `/object/sign/courrier/fichier?token=essai&chemin=${encodeURIComponent(u.pathname)}` });
       // PR « Examiner » (EX, 04/12/2026) : seulement avec l'option `examinerAchats`, le faux répond aux LECTURES de l'écran Examiner d'Achats pour les fiches rendues par
       // `reponseAchats` (`f-nouvelle`) et par la pièce p7 (`f-rg`). `fichePerdue` : la lecture par identifiant rend une liste VIDE (réponse 200, jamais une panne) : la fiche a été retirée.
@@ -152,7 +182,7 @@ export async function poserFauxCourrier(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { pieces: options.pieces ?? PIECES(), etiquettes: options.etiquettes ?? ETIQUETTES, boites: options.boites ?? [BOITE_OK], opts: { ...options, pieces: undefined, etiquettes: undefined, boites: undefined } });
+  }, { pieces: options.pieces ?? PIECES(), etiquettes: options.etiquettes ?? ETIQUETTES, boites: options.boites ?? [BOITE_OK], regles: options.regles ?? REGLES(), sansPiece: options.sansPiece ?? SANS_PIECE(), opts: { ...options, pieces: undefined, etiquettes: undefined, boites: undefined, regles: undefined, sansPiece: undefined } });
   // Le fichier signé (PDF fictif) : servi sans passer par le réseau réel.
   // Avec `examinerAchats`, un VRAI petit PDF d'une page (sinon le lecteur de l'Examiner affiche « PDF illisible »).
   const pdf = options.examinerAchats ? pdfFictif() : Buffer.from('%PDF-1.4\n%%EOF');
