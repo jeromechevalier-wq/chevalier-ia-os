@@ -33,6 +33,8 @@
 
 /* ---- Fenêtre « Association » (vérifier, créer ou modifier une association) */
 .dialogue-association { width: min(1080px, 100%); overflow: auto; }
+/* Les boutons (et la phrase qui dit ce que fera « Enregistrer ») restent visibles même quand la fenêtre est plus haute que l'écran (alerte d'écart et phrase de conséquence en plus) : le pied colle au bas de la fenêtre. */
+.dialogue-association .dialogue-pied { position: sticky; bottom: 0; background: var(--panneau); padding-top: var(--esp-3); z-index: 1; }
 .fenetre-association { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
 .fenetre-association .aide, .fenetre-association .erreur { margin: 0; }
 .fenetre-association [hidden] { display: none; }

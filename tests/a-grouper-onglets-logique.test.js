@@ -173,7 +173,7 @@ describe('G6 verrous de code', () => {
   });
   test('G6 le crochet de l’ancienne fenêtre ne coupe que la décision du clic, verrouillé par MODE_EMULATEURS', () => {
     const ecrans = lire('js/modules/achatsarticles/ecrans.js');
-    assert.match(ecrans, /MODE_EMULATEURS && window\.__rapprochementAncien === true/);
+    assert.match(ecrans, /MODE_EMULATEURS && \(window\.__rapprochementAncien === true/);
     for (const f of ['js/modules/achatsarticles/ecran.js', 'js/modules/achatsarticles/rapprochement.js', 'js/modules/achatsarticles/ecran-association.js']) {
       assert.doesNotMatch(sansComm(lire(f)), /__rapprochementAncien/, f);
     }

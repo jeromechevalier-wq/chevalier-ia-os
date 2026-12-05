@@ -53,7 +53,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   const ongletArticle = !(MODE_EMULATEURS && window.__articlesAncienne === true);
   const poste = ctx?.poste ?? null;
   // Même crochet pour le rang 4 : `window.__rapprochementAncien = true` rejoue l'ANCIENNE façon (« Rapprocher ces N articles » ouvre la fenêtre « Association »). Il ne coupe QUE la décision du clic.
-  const ongletRapprochement = !(MODE_EMULATEURS && window.__rapprochementAncien === true);
+  const ongletRapprochement = !(MODE_EMULATEURS && (window.__rapprochementAncien === true || window.__articlesAncienne === true)); // « l'ancienne façon » des articles rejoue aussi la fenêtre pour un rapprochement
   // Un rapprochement d'articles : achatsarticles/rapprochement/<jeton> (« Nouvel article », sous-onglet fixe « Rapprochement ») ou achatsarticles/rapprochement/<article interne>/<jeton> (sous-onglet de l'onglet de l'article).
   if (segs[0] === 'rapprochement' && (segs.length === 2 || segs.length === 3) && segs.slice(1).every((s) => s !== '')) {
     quitter();
