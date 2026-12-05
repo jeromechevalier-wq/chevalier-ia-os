@@ -61,6 +61,7 @@ async function installerFausseBase(page, { tables = DONNEES(), pannes = [], pann
   await page.addInitScript(({ tables: t0, pannes: p0, pannesUneFois: u0, refus: r0, delaiIA: d0, retard: rt, retardsLecture: rl, email: moi }) => {
     const tables = JSON.parse(JSON.stringify(t0));
     const etat = { pannes: new Set(p0), pannesUneFois: new Set(u0), refus: r0, appels: [], lectures: [] };
+    window.__articlesAncienne = true; // 05/12/2026 (onglets à deux niveaux) : ces tests vérifient la FENÊTRE « Groupe » ; le crochet des émulateurs rejoue l'ancienne façon (un clic de ligne ouvre la fenêtre). Les onglets : articles-onglets.spec.js
     window.__base = { tables, etat };
     window.__appels = etat.appels;
     window.__corrigerPannes = () => etat.pannes.clear();

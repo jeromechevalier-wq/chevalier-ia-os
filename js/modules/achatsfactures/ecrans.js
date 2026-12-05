@@ -1,7 +1,7 @@
 // Module Achats « Factures » : tout ce qui DESSINE (étape 4B du temps de chargement, 05/12/2026). Chargé à l'ouverture d'un écran du module ou de ses réglages :
 // index.js (léger) le fait venir par js/os/ecrans-differes.js. Liste et Kanban des factures lus dans la base de l'espace, pastilles de contrôle, archivage et désarchivage
 // (par les actions métier), favoris, export, « + Facture », et la page « Examiner » d'une facture (PDF, contrôles, décision).
-// Routes : achatsfactures/chantier/<id>/<facture> (une facture ouverte dans l'onglet d'un chantier, rang 2 des onglets à deux niveaux), achatsfactures/liste, achatsfactures/examiner/<id>, achatsfactures/dev[/<vue>] (page à vues) et achatsfactures/fournisseur/<id>[/<facture>] (onglet d'un fournisseur, P6), achatsfactures/fournisseur-sans-fiche/<nom>[/<facture>] (fournisseur lu sur la facture, sans fiche : même gabarit à deux niveaux), et « l'application Factures » (appli.js, 27/11/2026) :
+// Routes : achatsfactures/chantier/<id>/<facture> (une facture ouverte dans l'onglet d'un chantier, rang 2 des onglets à deux niveaux), achatsfactures/article/<id>/<facture> (idem pour un article interne, rang 3), achatsfactures/liste, achatsfactures/examiner/<id>, achatsfactures/dev[/<vue>] (page à vues) et achatsfactures/fournisseur/<id>[/<facture>] (onglet d'un fournisseur, P6), achatsfactures/fournisseur-sans-fiche/<nom>[/<facture>] (fournisseur lu sur la facture, sans fiche : même gabarit à deux niveaux), et « l'application Factures » (appli.js, 27/11/2026) :
 // achatsfactures/tableau (tableau de bord des factures) et achatsfactures/reglages (réglages des factures).
 import { naviguer, remplacerAdresse } from '../../os/router.js';
 import { VUES_APPLI_FACTURES_BRANCHEES } from '../../os/registre.js';
@@ -22,6 +22,8 @@ import { monterFactureSous } from './onglet-facture-sous.js';
 import { posteDeLigne, adresseFacture, titreFactureDansOnglet, TYPE_POSTE_FACTURE } from './onglets-liens.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { adresseChantier, TITRE_CHANTIER_PAR_DEFAUT } from '../achatscommun/onglet-chantier-liens.js';
+import { adresseArticle, TITRE_ARTICLE_PAR_DEFAUT } from '../achatscommun/onglet-article-liens.js';
+import { lireNomArticle } from '../achatscommun/onglet-article-donnees.js';
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
   if (document.querySelector('link[data-achatsfactures]')) return;
@@ -93,15 +95,27 @@ export function afficher(conteneur, segs, ctx = {}) {
   // `achatsfactures/chantier/<id>` sans facture (adresse tapée, signet) : la fiche du chantier, montée par le module Chantiers.
   if (segs[0] === 'chantier' && segs.length === 2 && segs[1] !== '') { naviguer(adresseChantier(decodeURIComponent(segs[1])), { remplacer: true }); return quitter; }
   // Page à vues : `dev` et `dev/<vue>` (essais, signets) toujours ; `liste` et `liste/<vue>` seulement quand l'interrupteur la met à la place de l'ancienne liste.
+  // Facture ouverte dans l'onglet d'un ARTICLE (rang 3) : achatsfactures/article/<id>/<facture> ; `achatsfactures/article/<id>` sans facture : la fiche de l'article, montée par le module Articles.
+  const dansArticle = segs[0] === 'article' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
+  if (segs[0] === 'article' && segs.length === 2 && segs[1] !== '') { naviguer(adresseArticle(segs[1]), { remplacer: true }); return quitter; }
   const aVues = listeAVues();
   const vuesPage = segs[0] === 'dev' || (segs[0] === 'liste' && aVues);
-  if (segs[0] !== 'liste' && !examiner && !appli && !vuesPage && !fournisseur && !dansChantier) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
+  if (segs[0] !== 'liste' && !examiner && !appli && !vuesPage && !fournisseur && !dansChantier && !dansArticle) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   quitter();
   ajouterFeuille();
   if (dansChantier) {
     // Ouverte à froid, l'onglet du haut s'appelle « Chantier » : la facture lue donne le nom du chantier (si le titre est encore provisoire).
     const surFactureLue = (f) => { const nom = f?.chantiers?.nom; if (nom && poste?.nommer && poste.titre === TITRE_CHANTIER_PAR_DEFAUT) poste.nommer(nom); };
     montee = monterFactureSous(conteneur, { factureId: segs[2], poste, surFactureLue });
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
+  if (dansArticle) {
+    // Ouverte à froid, l'onglet du haut s'appelle « Article » : la facture lue ne dit pas le nom de l'article interne, on le lit (articles_reference) et on nomme l'onglet si son titre est encore provisoire.
+    if (poste?.nommer && poste.titre === TITRE_ARTICLE_PAR_DEFAUT) {
+      void lireNomArticle(decodeURIComponent(segs[1])).then((nom) => { if (nom && poste.titre === TITRE_ARTICLE_PAR_DEFAUT) { try { poste.nommer(nom); } catch (e) { console.warn('Article : onglet non nommé', e?.message); } } });
+    }
+    montee = monterFactureSous(conteneur, { factureId: segs[2], poste });
     conteneur.scrollTop = 0;
     return quitter;
   }

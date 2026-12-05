@@ -320,9 +320,26 @@ describe('6 adresses, signets, bouton Retour', () => {
     assert.equal(m.actif().sousActif, null);
     assert.equal(m.liste().length, 2);
   });
+  test('6 un article : une ligne de table à DEUX éléments (article lu, facture), UN onglet père de type article ; les autres lignes sont inchangées', () => {
+    const fiche = posteDeRoute('achatsarticles/article/r1', CTX());
+    const lu = posteDeRoute('achatsarticles/lu/r1/a1', CTX());
+    const facture = posteDeRoute('achatsfactures/article/r1/f9', CTX());
+    assert.equal(fiche.type, 'article');
+    assert.equal(lu.cle, fiche.cle);
+    assert.equal(facture.cle, fiche.cle);
+    assert.equal(posteDeChose('achatsarticles/lu/r1/a1', lienDe).sous.cle, 'lu:a1');
+    assert.equal(posteDeChose('achatsfactures/article/r1/f9', lienDe).sous.cle, 'facture:f9');
+    const m = creerMagasinPostes();
+    appliquerRoute(m, 'achatsarticles/article/r1', CTX());
+    appliquerRoute(m, 'achatsarticles/lu/r1/a1', CTX());
+    appliquerRoute(m, 'achatsfactures/article/r1/f9', CTX());
+    assert.equal(m.liste().filter((p) => p.cle === fiche.cle).length, 1, 'un seul onglet père');
+    assert.deepEqual(m.trouver(fiche.cle).sous.map((s) => s.cle), ['lu:a1', 'facture:f9']);
+    assert.equal(m.actif().sousActif, 'facture:f9');
+  });
   test('6 le routeur ne change pas : js/os/router.js est intact et le mécanisme est une ligne de table (POSTES_DE_CHOSE)', () => {
     assert.doesNotMatch(sansComm(lire('js/os/router.js')), /sous-onglet|fournisseur-sans-fiche/);
-    assert.equal(POSTES_DE_CHOSE.filter((t) => t.fiche).length, 3); // deux lignes de fournisseur + une ligne de chantier (05/12/2026)
+    assert.equal(POSTES_DE_CHOSE.filter((t) => t.fiche).length, 4); // deux lignes de fournisseur + une ligne de chantier + une ligne d'article (05/12/2026)
     assert.equal(posteDeChose('achatsfactures/liste', lienDe), null);
   });
   test('6 un chantier : une ligne de table, fiche dans un module et factures dans un autre, UN onglet père de type chantier', () => {
@@ -365,7 +382,7 @@ describe('7 style et règles de la maison', () => {
       assert.doesNotMatch(code, /innerHTML|localStorage|sessionStorage|facture|fournisseur/i, f);
     }
     const coque = sansComm(lire('js/os/postes-coque.js'));
-    assert.equal((coque.match(/achatsfactures/g) ?? []).length, 5, 'les seules adresses de module de la coque sont les lignes de la table POSTES_DE_CHOSE');
+    assert.equal((coque.match(/achatsfactures/g) ?? []).length, 6, 'les seules adresses de module de la coque sont les lignes de la table POSTES_DE_CHOSE');
     for (const f of ['js/os/barre-sous-postes.js', 'js/modules/achatsfactures/onglet-fournisseur.js']) assert.doesNotMatch(sansComm(lire(f)), /\b(Jérôme|Ingrid|Charles|Sandrine)\b/, f);
   });
 });

@@ -133,3 +133,31 @@ export function courbeGroupeOption(series, c, couleurs, fenetre) {
         data: s.points.map((p, i) => ({ value: [temps(p.date), p.indice], date: p.date, prix: p.prix, lettre: s.lettre, fournisseur: s.fournisseur, unite: s.unite, symbol: 'circle', symbolSize: i === 0 ? 8 : 6 })),
         endLabel: { show: true, formatter: s.lettre, color: couleur, fontWeight: 500, distance: 6 } } })] }
 }
+
+/**
+ * Fiche d'un article (rang 3 des onglets, dessin validé B2 : « Courbe des prix (en €) ») : les mêmes courbes, mais en EUROS À L'UNITÉ de l'article interne, sans base 100. On ne garde que les points de
+ * la fenêtre et les courbes non masquées ; rend { series } (chaque point garde son vrai prix) ou { series: [] } s'il n'y a aucun achat dans la fenêtre.
+ */
+export function enEuros(series, fenetre, masques = []) {
+  const caches = new Set(masques)
+  return { series: series.filter((s) => !caches.has(s.id)).map((s) => ({ ...s, points: s.points.filter((p) => p.date >= fenetre.du && p.date <= fenetre.au) })).filter((s) => s.points.length > 0) }
+}
+
+/** L'option ECharts de la courbe en euros : même allure que la courbe en base 100 (une courbe par lettre, un rond par achat, la lettre au bout), axe vertical en € (jamais caché derrière 0 : l'axe suit les prix). */
+export function courbeEurosOption(series, c, couleurs, fenetre) {
+  const tous = series.flatMap((s) => s.points.map((p) => p.prix))
+  const min = Math.min(...tous), max = Math.max(...tous)
+  const marge = Math.max((max - min) * 0.15, max * 0.02, 0.01)
+  const temps = (d) => Date.parse(`${d}T00:00:00Z`)
+  const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  return { textStyle: { color: c.texte2 }, animationDuration: 300,
+    tooltip: { trigger: 'item', confine: true, textStyle: { color: c.texte }, backgroundColor: c.panneau, borderColor: c.bordure,
+      formatter: (p) => `<strong>${esc(p.data.lettre)}</strong> · ${esc(p.data.fournisseur)}<br/>${formater(p.data.date, 'date')}<br/><strong>${formater(p.data.prix, 'prix')}</strong>${p.data.unite ? ` / ${esc(p.data.unite)}` : ''}` },
+    grid: { left: 8, right: 28, top: 16, bottom: 8, containLabel: true }, useUTC: true,
+    xAxis: { type: 'time', min: temps(fenetre.du), max: temps(fenetre.au), splitNumber: 6, axisLabel: { color: c.texte2, hideOverlap: true, formatter: (v) => formater(jourParis(new Date(v)), 'mois_court') }, axisLine: { lineStyle: { color: c.bordure } }, splitLine: { show: false } },
+    yAxis: { type: 'value', scale: true, min: Math.max(0, min - marge), max: max + marge, axisLabel: { color: c.texte2, formatter: (v) => formater(v, max - min < 5 ? 'prix' : 'euros0') }, splitLine: { lineStyle: { color: c.bordure } } },
+    series: series.map((s) => { const couleur = couleurs[s.lettre] ?? c.serie
+      return { type: 'line', name: s.lettre, z: 3, showAllSymbol: true, lineStyle: { color: couleur, width: 2 }, itemStyle: { color: couleur },
+        data: s.points.map((p, i) => ({ value: [temps(p.date), p.prix], date: p.date, prix: p.prix, lettre: s.lettre, fournisseur: s.fournisseur, unite: s.unite, symbol: 'circle', symbolSize: i === 0 ? 8 : 6 })),
+        endLabel: { show: true, formatter: s.lettre, color: couleur, fontWeight: 500, distance: 6 } } }) }
+}

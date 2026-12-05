@@ -1,0 +1,342 @@
+// Fiche d'un article interne et article lu : les deux sous-onglets montés par le module Articles dans l'onglet d'un article (gabarit « onglets à deux niveaux », rang 3 sur 4, dessins validés le 05/12/2026).
+//  - la FICHE (sous-onglet fixe « Fiche de l'article », route achatsarticles/article/<id>) : la phrase de conclusion, UN SEUL tableau de comparaison des fournisseurs (lettres A, B, C, moins cher, écart rouge
+//    dès 5 %), puis « Résumé et détails » et la courbe des prix EN EUROS à l'unité ; un clic sur une ligne du tableau ouvre l'article lu en sous-onglet ; « Modifier » ouvre la MÊME fenêtre « Groupe » qu'avant ;
+//  - l'ARTICLE LU (route achatsarticles/lu/<article interne>/<article du fournisseur>) : ce que le fournisseur a écrit sur ses factures (désignation, référence, unité, cadenas), son prix, et les factures où il
+//    apparaît (quantité, chantier) ; un clic sur une facture l'ouvre en sous-onglet (monté par le module Factures).
+// LECTURES : seulement par donnees.js (la liste des articles, les lignes d'achat de v_td_prix_lignes, le surcoût de v_hausses_cartes) ; AUCUNE écriture ici (« Modifier » ouvre la liste, qui porte la fenêtre).
+// Les calculs sont dans fiche-article-logique.js. Les cas de chaque écran : chargement, accès à la base à renouveler, lecture impossible (« Réessayer »), article introuvable, et la fiche. Une donnée manquante : « – » et le ⓘ.
+import { h, icone, iconeInfo, remplir, valeurManquante } from '../../os/ui.js';
+import { creerBlocRepliable } from '../../os/bloc-repliable.js';
+import { cleDeListe } from '../../os/postes.js';
+import { lien, naviguer } from '../../os/router.js';
+import { verifierAcces } from '../../os/acces-base.js';
+import { creerFiche } from '../achatscommun/fiche.js';
+import { bulleCadenas } from '../achatscommun/cadenas.js';
+import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
+import { varCouleur, zoneCourbe } from '../achatscommun/courbe-groupe.js';
+import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
+import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
+import { lignesDeuxMontants, boutonVoirCalcul, detailAchats, TITRE_DEUX_MONTANTS_GROUPE } from '../achatscommun/calcul-surcout-vue.js';
+import { moisLibelle, phraseCalcul, lireCalcul } from '../achatscommun/calcul-surcout.js';
+import { calculsDuGroupe } from './association.js';
+import { resumeGroupe } from './surcout-groupe.js';
+import { formater } from '../achatscommun/formats-prix.js';
+import { libelleAchete, periodeAchats } from '../achatscommun/periode.js';
+import { posteDeArticle, titreSousLu } from '../achatscommun/onglet-article-liens.js';
+import { ongletsPossibles, prixEtHaussesPossible } from '../achatscommun/onglets-possibles.js';
+import { lireDonnees, lireLignesFiche, lireSurcoutsArticles } from './donnees.js';
+import { construireListe, statistiquesLignes } from './logique.js';
+import { dateFr, nombreFr } from './formats.js';
+import { ROUTE_LISTE } from './compteur-menu.js';
+import {
+  BULLES_FICHE_ARTICLE as BULLES, TEXTE_ARTICLE_INTROUVABLE, TEXTE_LECTURE_FICHE_IMPOSSIBLE, TEXTE_CHARGEMENT_FICHE, TEXTE_LU_INTROUVABLE,
+  initialesArticle, lignesDeLu, modeleFiche, texteConclusion, totalQuantites,
+} from './fiche-article-logique.js';
+
+export const ECRAN_FICHE_ARTICLE = 'fiche-article';
+export const ECRAN_ARTICLE_LU = 'article-lu';
+/** L'adresse (sans « # ») qui ouvre la liste avec la fenêtre « Groupe » de cet article interne déjà ouverte (« Modifier » de la fiche). */
+export const adresseModifierGroupe = (refId) => `${ROUTE_LISTE}/groupe/${encodeURIComponent(String(refId))}`;
+
+const eurosPrix = (v) => formater(v, 'prix');
+const euros0 = (v) => formater(v, 'euros0');
+const pctFr = (v) => `${new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(v)} %`;
+
+/** La petite pastille ronde d'une lettre (A, B, C…), de la couleur de son rang ; la couleur n'est jamais seule : la lettre est écrite. */
+export const pastilleLettre = (lettre, rang) => h('span', { class: 'fa-lettre', style: { '--fa-couleur': varCouleur(rang) }, 'aria-label': `Fournisseur ${lettre}`, dataset: { role: 'lettre', lettre } }, lettre);
+
+/** Lecture complète d'un article interne : la liste, les lignes d'achat et le surcoût, l'une APRÈS l'autre (jamais toutes en même temps vers la base). Les lignes ou le surcoût illisibles ne bloquent pas la fiche. */
+export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, { avecPoids: false }), lireLignes = lireLignesFiche, lireSurcouts = lireSurcoutsArticles, lireCalculs = lireCalculsSurcout } = {}) {
+  const d = await lire();
+  const liste = construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), null);
+  const ids = liste.filter((x) => x.reference?.id === refId && x.rapprochement?.valide_le).map((x) => x.article.id);
+  let lignes = null;
+  let surcouts = null;
+  try { lignes = await lireLignes(ids); } catch (e) { console.warn('Fiche article : achats illisibles', e?.code ?? e?.message); }
+  try { surcouts = ids.length > 1 ? await lireSurcouts(ids) : new Map(); } catch (e) { console.warn('Fiche article : surcoût illisible', e?.code ?? e?.message); }
+  // Les deux montants (dernier prix, prix moyen) : la vue de calcul (047), lue APRÈS le surcoût ; absente ou en échec, la fiche garde la ligne d'un seul montant (rien ne se perd).
+  let calculs = null;
+  if (surcouts instanceof Map && surcouts.size > 0) { try { calculs = await lireCalculs(ids); } catch (e) { console.warn('Fiche article : calcul du surcoût en deux montants indisponible', e?.code ?? e?.message); } }
+  return { liste, lignes, surcouts, calculs };
+}
+
+/**
+ * Monte la fiche ou l'article lu. `mode` : 'fiche' | 'lu' ; `articleId` : l'article du fournisseur (mode 'lu'). `poste` : le contexte de l'onglet donné par la coque (ou null : l'écran marche sans, les
+ * lignes ne s'ouvrent pas en sous-onglets). Renvoie la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). `charger` se remplace dans les tests.
+ */
+function monter(conteneur, { refId, articleId = null, poste = null, mode, chargerDonnees = chargerFiche }) {
+  const id = String(refId);
+  let vivant = true;
+  let etat = 'chargement'; // chargement | acces | erreur | introuvable | ok
+  let etatAcces = 'chargement';
+  let lu = null; // { liste, lignes, surcouts }
+  let modele = null;
+  let numeroLecture = 0;
+  let nomPose = null;
+  let courbe = null;
+  const corps = h('div', { class: mode === 'fiche' ? 'fiche-article' : 'fiche-article article-lu', dataset: { role: mode === 'fiche' ? 'fiche-article-corps' : 'article-lu-corps' } });
+  conteneur.replaceChildren(h('div', { class: 'page page-fiche-article', dataset: { role: mode === 'fiche' ? 'onglet-article' : 'onglet-article-lu', module: 'achats' } }, corps));
+  const sousOngletsPossibles = () => Boolean(poste?.ouvrirOnglet) && ongletsPossibles();
+
+  /** Donne à l'onglet du haut le vrai nom de l'article interne (une seule fois par nom) ; au sous-onglet, son titre (« A · désignation »). Une erreur de la coque ne gêne jamais l'écran. */
+  function nommer(nom, titreSous = null) {
+    const n = typeof nom === 'string' ? nom.trim() : '';
+    try { if (n && n !== nomPose && poste?.nommer) { poste.nommer(n); nomPose = n; } } catch (e) { console.warn('Fiche article : titre non changé', e?.message); }
+    try { if (titreSous) poste?.nommerSous?.(titreSous); } catch (e) { console.warn('Fiche article : titre du sous-onglet non changé', e?.message); }
+  }
+
+  async function charger(silencieux = false) {
+    const numero = ++numeroLecture; // une lecture plus récente rend celle-ci caduque
+    if (!silencieux) { etat = 'chargement'; dessiner(); }
+    let acces = 'illisible';
+    try { acces = (await verifierAcces(false)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
+    if (!vivant || numero !== numeroLecture) return;
+    etatAcces = acces;
+    if (acces !== 'connecte') { etat = 'acces'; dessiner(); return; }
+    try {
+      lu = await chargerDonnees(id);
+    } catch (e) {
+      if (!vivant || numero !== numeroLecture) return;
+      if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; etat = 'acces'; dessiner(); return; }
+      console.warn('Fiche article : lecture impossible', e?.code ?? e?.message);
+      if (!silencieux || modele === null) { etat = 'erreur'; dessiner(); }
+      return;
+    }
+    if (!vivant || numero !== numeroLecture) return;
+    modele = modeleFiche({ liste: lu.liste, refId: id, lignes: lu.lignes ?? [], surcouts: lu.surcouts, fenetre: fenetrePeriode(), periodeMois: periodeAchats() });
+    etat = modele ? 'ok' : 'introuvable';
+    dessiner();
+  }
+
+  // ------------------------------------------------------------ pièces communes
+  const avatar = (nom) => h('span', { class: 'avatar-initiales avatar-organisation ff-avatar', style: { '--taille': '52px' }, 'aria-hidden': 'true' }, initialesArticle(nom));
+
+  function ouvrirDansOnglet(cible) {
+    try { poste.ouvrirOnglet(posteDeArticle(id, modele.nom, cible)); } catch (e) { console.warn('Fiche article : onglet non ouvert', e?.message); }
+  }
+  const surLigne = (ouvrir) => (e) => { if (e.type === 'click' ? !e.target.closest('a, button') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrir(); };
+
+  /** « Modifier » : la liste s'ouvre avec la fenêtre « Groupe » de cet article interne (la fenêtre est celle d'avant, avec toutes ses fonctions) ; la fiche se relit au retour. */
+  function modifierGroupe() {
+    const adresse = adresseModifierGroupe(id);
+    try {
+      if (poste?.ouvrirOnglet) { poste.ouvrirOnglet({ cle: cleDeListe(ROUTE_LISTE), type: ROUTE_LISTE, titre: 'Tous les articles', adresse }); return; }
+    } catch (e) { console.warn('Fiche article : liste non ouverte', e?.message); }
+    naviguer(adresse);
+  }
+  const boutonModifier = () => h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-groupe' }, onclick: modifierGroupe }, icone('pencil', { taille: 16 }), 'Modifier');
+
+  // ------------------------------------------------------------ la fiche
+  /** La phrase de conclusion (dessin B2), ou « – ⓘ » avec sa raison. */
+  function conclusion() {
+    const c = modele.conclusion;
+    if (c.manque) return h('p', { class: 'fa-conclusion', dataset: { role: 'conclusion', manque: '1' } }, valeurManquante(BULLES.conclusion, 'Conclusion'), ' Pas assez de données pour comparer.');
+    const rangDe = (l) => modele.membres.find((m) => m.lettre === l)?.rang ?? 0;
+    const u = modele.unite ? ` / ${modele.unite}` : '';
+    const morceaux = c.egal
+      ? [`Les fournisseurs sont au même prix (${eurosPrix(c.prix)}${u}).`]
+      : [pastilleLettre(c.lettre, rangDe(c.lettre)), ` est le moins cher (${eurosPrix(c.prix)}${u}).`,
+        ...(c.total ? [` Au même volume, tu paies ${c.partiel ? 'au moins ' : ''}≈ ${euros0(c.total)} de trop par an chez `, ...c.autres.flatMap((l, i) => [i > 0 ? ' et ' : '', pastilleLettre(l, rangDe(l))]), '.']
+          : c.manqueSurcout ? [' Surcoût par an : ', valeurManquante(lu.surcouts === null ? BULLES.surcoutNonLu : BULLES.surcout, 'Surcoût par an'), '.'] : [])];
+    return h('p', { class: 'fa-conclusion', role: 'status', 'aria-label': texteConclusion(c, modele.unite), dataset: { role: 'conclusion' } }, ...morceaux);
+  }
+
+  const celluleEnTrop = (r) => {
+    if (r.enTrop.manque) return valeurManquante(r.enTrop.lecture ? BULLES.surcoutNonLu : BULLES.surcout, 'En trop par an');
+    return r.enTrop.valeur > 0 ? `≈ ${euros0(r.enTrop.valeur)}` : euros0(0);
+  };
+  const celluleEcart = (r) => {
+    if (r.moinsCher) return h('span', { class: 'aide', dataset: { role: 'ecart', ecart: 'aucun' } }, '–');
+    if (!r.ecart) return valeurManquante(BULLES.ecart, 'Écart');
+    return h('span', { class: `fa-ecart${r.ecart.fort ? ' fa-ecart-fort' : ''}`, ...(r.ecart.fort ? { title: 'Écart fort : 5 % ou plus' } : {}), dataset: { role: 'ecart', fort: r.ecart.fort ? '1' : '0', pct: String(r.ecart.pct) } }, `+${eurosPrix(r.ecart.euros)} · +${pctFr(r.ecart.pct)}`);
+  };
+
+  /** UN SEUL tableau de comparaison des fournisseurs (D8) : lettre et nom, désignation, dernier prix, écart, dépensé sur la période, en trop par an. Un clic sur une ligne ouvre l'article lu. */
+  function blocComparaison() {
+    const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_ARTICLE, cle: 'comparaison', titre: 'Comparaison des fournisseurs', ouvertParDefaut: true, role: 'bloc-comparaison', classe: 'ff-bloc' });
+    const ouvrable = Boolean(poste?.ouvrirOnglet);
+    const info = iconeInfo(`Les fournisseurs de cet article, du plus gros au plus petit achat. Les prix sont ramenés à l’unité de l’article interne (${modele.unite || 'unité'}). L’écart passe en rouge dès 5 %.${ouvrable ? ' Un clic sur une ligne ouvre l’article lu.' : ''}`, 'Comparaison des fournisseurs');
+    // Le moins cher en premier (dessin B2), puis par prix croissant ; sans prix, à la fin (l'ordre des lettres reste celui de la dépense).
+    const ordre = [...modele.membres].sort((a, b) => (b.moinsCher ? 1 : 0) - (a.moinsCher ? 1 : 0) || (a.prix ?? Infinity) - (b.prix ?? Infinity) || a.rang - b.rang);
+    const lignes = ordre.map((r) => {
+      const ouvrir = () => ouvrirDansOnglet({ lu: r.id });
+      return h('tr', { class: `ligne-liste${r.moinsCher ? ' fa-ligne-moins-cher' : ''}`, dataset: { membre: r.id, lettre: r.lettre, moinsCher: r.moinsCher ? '1' : '0' },
+        ...(ouvrable ? { tabIndex: 0, 'aria-label': `Ouvrir l’article lu : ${r.designation}, ${r.fournisseur}`, onclick: surLigne(ouvrir), onkeydown: surLigne(ouvrir) } : {}) },
+      h('td', {}, h('span', { class: 'fa-fournisseur' }, pastilleLettre(r.lettre, r.rang), h('span', {}, r.fournisseur), r.moinsCher ? h('span', { class: 'badge badge-succes', dataset: { role: 'moins-cher' } }, 'Le moins cher') : null)),
+      h('td', {}, r.designation),
+      h('td', { class: 'montant' }, r.prix === null ? valeurManquante(BULLES.prix, 'Dernier prix') : eurosPrix(r.prix)),
+      h('td', { class: 'montant' }, celluleEcart(r)),
+      h('td', { class: 'montant' }, r.depense === null ? valeurManquante(BULLES.depense, 'Dépensé') : euros0(r.depense)),
+      h('td', { class: 'montant' }, celluleEnTrop(r)));
+    });
+    bloc.mettre({ info, corps: [
+      h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau fa-table', dataset: { role: 'tableau-comparaison' } },
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Fournisseur'), h('th', { scope: 'col' }, 'Désignation'), h('th', { scope: 'col', class: 'montant' }, 'Dernier prix'), h('th', { scope: 'col', class: 'montant' }, 'Écart'),
+          h('th', { scope: 'col', class: 'montant' }, `Dépensé ${periodeAchats()} mois`), h('th', { scope: 'col', class: 'montant' }, 'En trop / an'))),
+        h('tbody', {}, lignes))),
+      h('p', { class: 'aide' }, ouvrable ? 'Un clic sur une ligne ouvre l’article lu du fournisseur.' : '')] });
+    return bloc.element;
+  }
+
+  /**
+   * La case « Surcoût / an » du Résumé (dessin B3) : le MÊME chiffre que la conclusion (un seul calcul, fiche-article-logique.js) ; quand la vue de calcul (047) a répondu, les DEUX montants comme la fenêtre
+   * « Groupe » (au dernier prix, au prix moyen, le ⓘ avec la phrase grise), la ligne « Calcul : … », « Voir les achats → » et « Voir dans Prix et hausses ». Sinon la ligne d'un seul montant, comme avant.
+   */
+  function valeurSurcout() {
+    const s = modele.resume.surcout;
+    const unSeul = s.valeur > 0 ? `${s.partiel ? 'au moins ' : ''}≈ ${euros0(s.valeur)} au dernier prix` : euros0(0);
+    const ids = modele.membres.map((m) => m.id);
+    const { lignes: liste, horsDernier, horsMoyen } = calculsDuGroupe(lu.calculs instanceof Map ? lu.calculs : null, ids);
+    if (!(lu.calculs instanceof Map) || liste.length === 0 || modele.bilan?.raison !== null) return h('span', { dataset: { role: 'surcout-valeur' } }, unSeul);
+    const r = resumeGroupe(liste, horsDernier, horsMoyen, modele.lettres, new Set(ids));
+    const premier = liste.find((x) => { const k = lireCalcul(x); return k && k.surcoutAn !== null && k.surcoutAnMoyen !== null; }) ?? liste[0];
+    const info = boutonVoirCalcul({ contenu: [h('p', { class: 'cs-phrase', dataset: { role: 'phrase-grise' } }, phraseCalcul(premier))] });
+    const detail = r.g.dernier?.detail ?? null;
+    const nomGroupe = modele.nom;
+    return h('div', { class: 'fa-surcout', dataset: { role: 'surcout-valeur', deux: '1' } },
+      lignesDeuxMontants({ titre: s.partiel ? 'Au moins, sur un an au même volume :' : TITRE_DEUX_MONTANTS_GROUPE.replace('du groupe ', ''), montants: r.montants, mois: r.g.mois, raisons: r.raisons, suites: r.suites, info }),
+      detail ? h('p', { class: 'aide', dataset: { role: 'calcul-ligne' } }, `Calcul : ${detail}`) : null,
+      detailAchats({ resume: 'Voir les achats →', titre: `Détail du calcul · ${nomGroupe}`, calculs: liste, lettres: modele.lettres, groupe: true, libelle: nomGroupe, jour: fenetrePeriode().au,
+        articles: new Map(modele.membres.map((m) => [m.id, m.designation])),
+        charger: () => lireDetailSurcout(ids).then((ls) => ls.map((l) => {
+          const id = String(l.article_fournisseur_id);
+          const sansA = horsDernier.has(id), sansB = horsMoyen.has(id);
+          return sansA || sansB ? { ...l, ...(sansA ? { ecart_unitaire: null, surcout_ligne: null } : {}), ...(sansB ? { ecart_unitaire_moyen: null, surcout_ligne_moyen: null } : {}) } : l;
+        })) }),
+      prixEtHaussesPossible() ? h('a', { class: 'fc-lien', href: lien('tableauachats/tableau'), dataset: { action: 'voir-prix-hausses' } }, 'Voir dans Prix et hausses →') : null);
+  }
+
+  function lignesResume() {
+    const r = modele.resume;
+    const manque = (bulle) => ({ valeur: '—', manque: bulle });
+    const lecture = lu.lignes === null;
+    const lettreRang = (l) => modele.membres.find((m) => m.lettre === l)?.rang ?? 0;
+    return [
+      { cle: 'unite', libelle: 'Unité', valeur: modele.unite || '—', ...(modele.unite ? {} : { manque: 'Unité non renseignée sur l’article interne.' }) },
+      { cle: 'groupe', libelle: 'Groupe', valeur: h('span', { class: 'badge badge-succes' }, `Groupe · ${r.groupe}`) },
+      { cle: 'prix-moyen', libelle: `Prix moyen ${periodeAchats()} mois`, ...(r.prixMoyen === null ? manque(lecture ? BULLES.surcoutNonLu : BULLES.moyen) : { valeur: eurosPrix(r.prixMoyen) }) },
+      { cle: 'plus-bas', libelle: 'Plus bas', ...(r.plusBas ? { valeur: h('span', {}, eurosPrix(r.plusBas.prix), ' ', pastilleLettre(r.plusBas.lettre, lettreRang(r.plusBas.lettre))) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
+      { cle: 'dernier', libelle: 'Dernier prix', ...(r.dernier ? { valeur: h('span', {}, eurosPrix(r.dernier.prix), ' ', pastilleLettre(r.dernier.lettre, lettreRang(r.dernier.lettre))) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
+      { cle: 'achete', libelle: libelleAchete(), ...(r.achete ? { valeur: h('span', {}, euros0(r.achete.montant), ' · ', h('span', { dataset: { role: 'quantite' } }, `${nombreFr(r.achete.quantite, 2)}${modele.unite ? ` ${modele.unite}` : ''}`)) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
+      { cle: 'surcout', libelle: 'Surcoût / an', ...(!r.surcout || r.surcout.valeur === null ? manque(lu.surcouts === null ? BULLES.surcoutNonLu : BULLES.surcout) : { valeur: valeurSurcout() }) },
+    ];
+  }
+
+  function dessinerFiche() {
+    courbe?.liberer();
+    courbe = zoneCourbe({ surReessayer: () => { void charger(true); }, enEuro: true });
+    courbe.chargement();
+    // La courbe dans un bloc repliable (dessin B3) : comme les autres blocs de la fiche, ouvert au départ, l'état est gardé par la coque.
+    const blocCourbe = creerBlocRepliable({ ecran: ECRAN_FICHE_ARTICLE, cle: 'courbe', titre: 'Évolution des prix', ouvertParDefaut: true, role: 'bloc-courbe', classe: 'ff-bloc fa-bloc-courbe' });
+    blocCourbe.mettre({ info: iconeInfo(`Le prix de chaque fournisseur en euros par ${modele.unite || 'unité'}, sur la période de l’espace. Chaque courbe porte la lettre de son fournisseur.`, 'Évolution des prix'), corps: courbe.racine });
+    const fiche = creerFiche({
+      lignes: lignesResume(),
+      actionsLecture: [boutonModifier()],
+      disposition: {
+        ecran: ECRAN_FICHE_ARTICLE,
+        groupes: [{ cle: 'resume', titre: 'Résumé et détails', lignes: ['unite', 'groupe', 'prix-moyen', 'plus-bas', 'dernier', 'achete', 'surcout'] }],
+        entete: (barre) => h('header', { class: 'ff-tete' }, avatar(modele.nom),
+          h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, modele.nom), h('p', { class: 'aide' }, 'Fiche de l’article · article interne')),
+          h('div', { class: 'ff-actions' }, barre)),
+        bandeau: h('div', { class: 'fa-haut' }, conclusion(), blocComparaison()),
+        gauche: [],
+        droite: [blocCourbe.element],
+      },
+    });
+    remplir(corps, fiche.element);
+    if (lu.lignes === null) courbe.erreur(); else courbe.dessiner(modele.series, []);
+    nommer(modele.nom);
+  }
+
+  // ------------------------------------------------------------ l'article lu
+  function dessinerLu() {
+    const m = modele.membres.find((x) => x.id === articleId);
+    if (!m) { remplir(corps, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide', role: 'lu-introuvable' } }, h('p', {}, TEXTE_LU_INTROUVABLE))); nommer(modele.nom); return; }
+    const lignesLu = lignesDeLu(lu.lignes ?? [], articleId);
+    const total = totalQuantites(lignesLu);
+    const derniere = lignesLu[0] ?? null;
+    const cadenas = (cle, libelle) => bulleCadenas(BULLES.referenceLue, libelle, cle);
+    // Chaque champ dit lui-même ce qui manque (« Référence non lue », « Désignation non lue », « Unité non lue »).
+    const NON_LU = { designation: 'Désignation non lue sur la facture.', reference: 'Référence non lue sur la facture.', unite: 'Unité non lue sur la facture.' };
+    const ligne = (cle, libelle, valeur, cad = false) => h('div', { class: 'af-fiche-ligne', dataset: { ligne: cle } }, h('dt', {}, libelle),
+      h('dd', { class: cad ? 'af-avec-cadenas' : null }, valeur === null || valeur === '' ? valeurManquante(NON_LU[cle] ?? `${libelle} non lu sur la facture.`, libelle) : h('span', { class: 'af-valeur' }, valeur), cad ? cadenas(cle, libelle) : null));
+    const resume = creerBlocRepliable({ ecran: ECRAN_ARTICLE_LU, cle: 'resume', titre: 'Résumé', ouvertParDefaut: true, role: 'bloc-resume-lu', classe: 'ff-bloc' });
+    resume.mettre({ corps: h('dl', { class: 'af-fiche-dl' },
+      ligne('designation', 'Désignation', m.designation, true), ligne('reference', 'Référence', m.reference, true), ligne('unite', 'Unité', m.unite, true),
+      ligne('fournisseur', 'Fournisseur', h('span', { class: 'fa-fournisseur' }, pastilleLettre(m.lettre, m.rang), h('span', {}, m.fournisseur))),
+      ligne('article-interne', 'Article interne', `${modele.nom} · coef ${nombreFr(m.coefficient, 6)}`)) });
+    const prix = creerBlocRepliable({ ecran: ECRAN_ARTICLE_LU, cle: 'prix', titre: 'Prix', ouvertParDefaut: true, role: 'bloc-prix-lu', classe: 'ff-bloc' });
+    const plusCher = m.ecart && !m.moinsCher ? modele.membres.find((y) => y.moinsCher) : null;
+    prix.mettre({ corps: [
+      h('p', { dataset: { role: 'dernier-prix-lu' } }, h('b', {}, 'Dernier prix'), ' ', derniere ? `${eurosPrix(derniere.prix)} · le ${dateFr(derniere.date)}` : valeurManquante(BULLES.prix, 'Dernier prix')),
+      m.moinsCher ? h('p', { class: 'aide', dataset: { role: 'ecart-lu' } }, 'C’est le moins cher du groupe.')
+        : m.ecart && plusCher ? h('p', { class: 'aide', dataset: { role: 'ecart-lu' } }, `${eurosPrix(m.ecart.euros)} de plus que le moins cher (`, pastilleLettre(plusCher.lettre, plusCher.rang), `, ${eurosPrix(plusCher.prix)}).`)
+          : h('p', { class: 'aide', dataset: { role: 'ecart-lu' } }, valeurManquante(BULLES.ecart, 'Écart'))] });
+    const ouvrable = sousOngletsPossibles();
+    const factures = creerBlocRepliable({ ecran: ECRAN_ARTICLE_LU, cle: 'factures', titre: 'Factures où il apparaît', ouvertParDefaut: true, role: 'bloc-factures-lu', classe: 'ff-bloc' });
+    const infoFactures = iconeInfo(`Les achats de cet article sur les factures acceptées, du plus récent au plus ancien.${ouvrable ? ' Un clic ouvre la facture dans un sous-onglet.' : ''}`, 'Factures où il apparaît');
+    if (lu.lignes === null) {
+      factures.mettre({ info: infoFactures, resume: valeurManquante(BULLES.achatsNonLus, 'Factures'), corps: h('p', { class: 'aide', role: 'status', dataset: { role: 'achats-non-lus' } }, 'Les achats n’ont pas pu être lus. ',
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer' }, onclick: () => { void charger(true); } }, 'Réessayer')) });
+    } else if (lignesLu.length === 0) {
+      factures.mettre({ info: infoFactures, resume: valeurManquante(BULLES.depense, 'Factures'), corps: h('p', { class: 'aide', dataset: { role: 'aucune-facture-lu' } }, valeurManquante(BULLES.depense, 'Factures'), ' Aucun achat de cet article.') });
+    } else {
+      const surFacture = (l) => { if (!l.facture) return null; return () => { try { poste.ouvrirOnglet(posteDeArticle(id, modele.nom, { facture: l.facture })); } catch (e) { console.warn('Article lu : facture non ouverte', e?.message); } }; };
+      factures.mettre({ info: infoFactures, resume: String(lignesLu.length), corps: [
+        h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau fa-table', dataset: { role: 'factures-lu' } },
+          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'N°'), h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col', class: 'montant' }, 'Qté'), h('th', { scope: 'col' }, 'Chantier'), h('th', { scope: 'col', class: 'montant' }, 'Prix HT'))),
+          h('tbody', {}, lignesLu.map((l) => {
+            const ouvrir = ouvrable ? surFacture(l) : null;
+            return h('tr', { class: 'ligne-liste', dataset: { ligne: l.id, facture: l.facture ?? '' }, ...(ouvrir ? { tabIndex: 0, 'aria-label': `Ouvrir la facture ${l.numero || ''}`.trim(), onclick: surLigne(ouvrir), onkeydown: surLigne(ouvrir) } : {}) },
+              h('td', {}, l.numero || valeurManquante('Numéro non lu sur la facture.', 'Numéro')),
+              h('td', {}, dateFr(l.date)),
+              h('td', { class: 'montant' }, l.quantite > 0 ? `${nombreFr(l.quantite, 3)}${l.unite ? ` ${l.unite}` : ''}` : valeurManquante(BULLES.quantite, 'Quantité')),
+              h('td', { dataset: { role: 'chantier-ligne' } }, l.chantier || valeurManquante(BULLES.chantier, 'Chantier')),
+              h('td', { class: 'montant' }, l.prix === null ? valeurManquante(BULLES.prixSansQuantite, 'Prix') : eurosPrix(l.prix)));
+          })))),
+        total ? h('p', { class: 'aide', dataset: { role: 'total-quantites' } }, `${nombreFr(total.total, 3)}${total.unite ? ` ${total.unite}` : ''} en tout.`) : null] });
+    }
+    const fiche = creerFiche({
+      lignes: [],
+      disposition: {
+        ecran: ECRAN_ARTICLE_LU, groupes: [],
+        entete: () => h('header', { class: 'ff-tete' }, avatar(`${m.lettre} ${m.designation}`),
+          h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, pastilleLettre(m.lettre, m.rang), ' ', m.designation), h('p', { class: 'aide' }, `Article lu sur les factures de ${m.fournisseur}`)),
+          h('div', { class: 'ff-actions' })),
+        bandeau: null, gauche: [resume.element], droite: [prix.element, factures.element],
+      },
+    });
+    remplir(corps, fiche.element);
+    nommer(modele.nom, titreSousLu(m.lettre, m.designation));
+  }
+
+  function dessiner() {
+    if (!vivant) return;
+    if (etat === 'chargement') { remplir(corps, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, etatAcces === 'chargement' ? TEXTE_CHARGEMENT : TEXTE_CHARGEMENT_FICHE))); return; }
+    if (etat === 'acces') {
+      remplir(corps, h('section', { class: 'carte-section', role: 'alert', dataset: { role: 'achats-etat', etat: etatAcces } }, h('p', { class: 'mon-espace-erreur' }, texteAcces(etatAcces)),
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(false); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
+      return;
+    }
+    if (etat === 'erreur') {
+      remplir(corps, h('div', { class: 'etat-vide carte-section', role: 'alert', dataset: { etat: 'erreur' } }, h('p', { class: 'mon-espace-erreur' }, icone('triangle-alert', { taille: 18 }), TEXTE_LECTURE_FICHE_IMPOSSIBLE),
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(false); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
+      return;
+    }
+    if (etat === 'introuvable') {
+      remplir(corps, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide', role: 'article-introuvable' } }, h('p', {}, TEXTE_ARTICLE_INTROUVABLE),
+        h('a', { class: 'fc-lien', href: lien(ROUTE_LISTE), dataset: { action: 'vers-liste' } }, 'Voir tous les articles →')));
+      return;
+    }
+    if (mode === 'fiche') dessinerFiche(); else dessinerLu();
+  }
+
+  dessiner();
+  void charger(false);
+  return () => { vivant = false; courbe?.liberer(); };
+}
+
+/** Le sous-onglet fixe « Fiche de l'article » (route achatsarticles/article/<id>). */
+export const rendreFicheArticle = (conteneur, { refId, poste = null, chargerDonnees } = {}) => monter(conteneur, { refId, poste, mode: 'fiche', chargerDonnees });
+/** Le sous-onglet d'un article lu (route achatsarticles/lu/<article interne>/<article du fournisseur>). */
+export const rendreArticleLu = (conteneur, { refId, articleId, poste = null, chargerDonnees } = {}) => monter(conteneur, { refId, articleId: String(articleId), poste, mode: 'lu', chargerDonnees });
