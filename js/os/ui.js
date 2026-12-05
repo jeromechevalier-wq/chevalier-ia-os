@@ -481,7 +481,12 @@ export function champIntelligent({
   function ligneStatut(st) {
     const erreur = st.etat === 'erreur';
     return h('li', { class: `suggestion-statut ${erreur ? 'erreur' : 'indisponible'}`, role: 'presentation', dataset: { role: 'statut-recherche', etat: erreur ? 'erreur' : 'indisponible' },
-      onmousedown: (e) => e.preventDefault() },
+      onmousedown: (e) => {
+        // Un clic sur le ⓘ ne ferme plus la liste : le ⓘ prend le focus (sinon le champ le perd et la liste se ferme avant que la bulle ne s'ouvre).
+        e.preventDefault();
+        const info = e.target.closest?.('.bouton-info');
+        if (info) info.focus({ preventScroll: true });
+      } },
     h('span', { class: 'suggestion-statut-texte' }, st.texte),
     !erreur && st.info ? iconeInfo(st.info, 'recherche') : null,
     erreur && st.reessayer ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { role: 'reessayer-recherche' }, onmousedown: (e) => e.preventDefault(), onclick: () => { ouvrir(); entree.focus(); } }, 'Réessayer') : null);
@@ -609,6 +614,9 @@ export function champIntelligent({
   // La liste se ferme un instant après la perte du focus (le clic sur une suggestion a le temps d'aboutir) ;
   // si on revient dans le champ entre temps, cette fermeture différée est annulée.
   let minuteurBlur = null;
+  // Le focus peut passer sur un ⓘ ou « Réessayer » de la liste : elle reste ouverte tant que le focus est dans le champ ou dans elle.
+  liste.addEventListener('focusin', () => clearTimeout(minuteurBlur));
+  liste.addEventListener('focusout', (e) => { if (!racine.contains(e.relatedTarget)) minuteurBlur = setTimeout(() => fermerListe(), 120); });
   entree.addEventListener('blur', () => { minuteurBlur = setTimeout(() => { fermerListe(); if (cases && !multiple && choix) synchroniser(); }, 120); }); // `cases` : sans nouveau choix, le champ redit le choix courant
 
   if (texteInitial) entree.value = texteInitial;

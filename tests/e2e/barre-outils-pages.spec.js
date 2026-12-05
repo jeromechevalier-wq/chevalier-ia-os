@@ -2,7 +2,7 @@
 // DÉCISION DE JÉRÔME DU 05/12/2026 (recherche globale H5, décisions 7 et 8) : la barre est désormais sur TOUTES les pages ; seules les « applications de module » (en-tête à elles) ne l'ont pas.
 // Les tests 2 et 3 ont été mis à jour en conséquence (leurs pages SANS barre l'ont maintenant) ; aucun n'a été retiré.
 // Un test par point (le nom commence par le numéro). Captures dans tests/e2e/captures/barre-outils-pages/.
-// Cas vide : aucun (rien n'est lu). Cas d'erreur : une adresse inconnue n'affiche pas la barre non plus.
+// Cas vide : aucun (rien n'est lu). Cas d'erreur : une adresse inconnue (« Page introuvable ») a aussi la barre depuis la décision 7 du 05/12/2026 (vérifié dans maison-modules.spec.js, test 2).
 import { test, expect, connecter, estTelephone, JEROME } from './outils.js';
 
 const aller = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);

@@ -33,11 +33,13 @@ export async function oublierFiltres() {
   try { (await import('./liste.js')).oublierFiltresRdv(); } catch (e) { console.warn(e); }
 }
 
-/** Recherche globale : les rendez-vous non archivés (client, commune, objet). */
-export function rechercher(saisie) {
+export const typesRecherche = ['Rendez-vous'];
+
+/** Recherche globale : les rendez-vous non archivés (client, commune, objet). `tout` : la page « Résultats » (tous les résultats, type vide compris) ; sinon la liste déroulante du haut. */
+export function rechercher(saisie, { tout = false } = {}) {
   const items = D.etat.rendezVous.filter((r) => !r.archive).map((r) => ({
     id: r.id, libelle: L.libelleAvecTest(r.client || 'Rendez-vous', r.test), sousTitre: r.commune || '', extra: [r.commune, r.objet].filter(Boolean), chemin: `rdv/liste/${r.id}`,
   }));
-  const resultats = L.rechercherSuggestions(saisie, items, {}).resultats;
-  return { groupes: resultats.length ? [{ titre: 'Rendez-vous', resultats }] : [] };
+  const resultats = L.rechercherSuggestions(saisie, items, tout ? { max: Infinity } : {}).resultats;
+  return { groupes: resultats.length || tout ? [{ titre: 'Rendez-vous', resultats }] : [] };
 }

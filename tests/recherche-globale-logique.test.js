@@ -107,9 +107,13 @@ describe('12 chantier et article : la liste avec cette seule ligne', () => {
 });
 
 describe('14 un type qui échoue est dit, un type pas encore branché est dit en gris', () => {
+  test('14.1b accord : féminin seulement si tous les types le sont', () => {
+    assert.equal(texteErreurModule(['Factures'], 'Achats'), 'Les factures n\'ont pas pu être cherchées.');
+    assert.equal(texteErreurModule(['Fournisseurs', 'Factures'], 'Achats'), 'Les fournisseurs et factures n\'ont pas pu être cherchés.');
+  });
   test('14.1 le texte du dessin : « Les chantiers n’ont pas pu être cherchés. »', () => {
     assert.equal(texteErreurModule(['Chantiers'], 'Chantiers'), 'Les chantiers n\'ont pas pu être cherchés.');
-    assert.equal(texteErreurModule(['Personnes', 'Organisations', 'Affaires'], 'Affaires'), 'Les personnes, organisations et affaires n\'ont pas pu être cherchés.');
+    assert.equal(texteErreurModule(['Personnes', 'Organisations', 'Affaires'], 'Affaires'), 'Les personnes, organisations et affaires n\'ont pas pu être cherchées.');
     assert.equal(texteErreurModule([], 'Veille'), 'La recherche dans « Veille » n\'a pas pu aboutir.');
   });
   test('14.2 la coque attrape l’échec d’un module, le dit avec « Réessayer » et ne coupe pas les autres', () => {

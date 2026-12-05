@@ -127,6 +127,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   let departPose = false;
   /** Vrai dès que la personne touche à la recherche, aux filtres (en un clic, fenêtre, pastilles, « Tout effacer », « Tout afficher », Poids €) ou au tri :
    *  le départ « Poids € » ne se pose plus (un booléen, pas une comparaison d'objets : « Tout afficher » remet le même objet vide). */
+  // Mode « seul » (ouvert depuis la recherche globale) : un geste sur la recherche ou sur un filtre rend la liste entière (l'adresse redevient celle de la liste), sans remonter l'écran.
+  const sortirDuSeul = () => { if (seul === null) return; seul = null; remplacerAdresse(ROUTE_LISTE); };
   let utilisateurAChange = filtreAdresse || seul !== null; // A21 : un filtre venu de l'adresse est un choix ; le départ « Poids € » ne le remplace pas
 
   // ---------------------------------------------------------------- éléments fixes
@@ -149,13 +151,13 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const groupeRapides = h('div', { class: 'filtres-rapides', role: 'group', 'aria-label': 'Filtrer les articles' });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
   // A75 : liste « Poids € » (classes A / B / C), créée UNE fois, à côté des filtres en un clic ; `maj()` la met à jour.
-  const poids = comboPoids({ choisis: [], surChange: (classes) => { utilisateurAChange = true; criteres = { ...criteres, poids: classes }; maj(); } });
+  const poids = comboPoids({ choisis: [], surChange: (classes) => { sortirDuSeul(); utilisateurAChange = true; criteres = { ...criteres, poids: classes }; maj(); } });
   const vuesEtPoids = h('div', { class: 'vues-et-poids' }, groupeRapides, poids.element);
   const selecteurTri = h('select', { class: 'champ champ-tri', 'aria-label': 'Trier par', dataset: { role: 'tri' },
     onchange: (e) => { const c = CRITERES_TRI_ARTICLES.find((x) => x.id === e.target.value); if (c) { utilisateurAChange = true; tri = { critere: c.id, sens: c.sens }; maj(); } } });
   const boutonSens = h('button', { type: 'button', class: 'bouton-icone bouton-tri-sens', dataset: { action: 'sens-tri' }, onclick: () => { utilisateurAChange = true; tri = { critere: tri.critere, sens: tri.sens === 'asc' ? 'desc' : 'asc' }; maj(); } });
   const barre = barreListe({
-    recherche: { placeholder: 'Rechercher un article', libelleAria: 'Rechercher un article', surSaisie: (v) => { utilisateurAChange = true; criteres = { ...criteres, recherche: v }; maj(); } },
+    recherche: { placeholder: 'Rechercher un article', libelleAria: 'Rechercher un article', surSaisie: (v) => { sortirDuSeul(); utilisateurAChange = true; criteres = { ...criteres, recherche: v }; maj(); } },
     elements: { filtres: boutonFiltres, vues: vuesEtPoids, pastilles: zonePastilles },
     tri: h('div', { class: 'selecteur-tri' }, selecteurTri, boutonSens),
   });
@@ -210,7 +212,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const comptes = comptesFiltres(toute);
     const actif = filtreRapideActif(criteres);
     remplir(groupeRapides, FILTRES_RAPIDES.map((f) => h('button', { type: 'button', class: 'filtre-rapide', 'aria-pressed': String(actif === f.id), dataset: { filtre: f.id },
-      onclick: () => { utilisateurAChange = true; criteres = appliquerFiltreRapide(criteres, f.id); maj(); } },
+      onclick: () => { sortirDuSeul(); utilisateurAChange = true; criteres = appliquerFiltreRapide(criteres, f.id); maj(); } },
     f.etincelle ? icone('sparkles', { taille: 14 }) : null, f.libelle, h('span', { class: 'filtre-rapide-nombre' }, String(comptes[f.id])))));
     // A75 : « Poids € » : nombres sur toute la liste ; grisée avec sa raison quand la base ne le calcule pas (base Supabase, migration 035 pas installée).
     // Pendant le calcul (la liste est déjà là) : « Poids € : calcul… », grisé, sans phrase dessous ; panne passagère : sa phrase et « Réessayer ».
@@ -376,7 +378,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
 
   async function ouvrirLesFiltres(groupe = null) {
     const nouveaux = await ouvrirFiltres({ criteres, fournisseurs: fournisseursDe(liste()), parAssociation: vueAssociationsActive(criteres), groupe: typeof groupe === 'string' ? groupe : null });
-    if (nouveaux && vivant) { utilisateurAChange = true; criteres = nouveaux; maj(); }
+    if (nouveaux && vivant) { sortirDuSeul(); utilisateurAChange = true; criteres = nouveaux; maj(); }
   }
 
   /** Retire des articles des bandeaux « Annuler » (validés ou rapprochés entre-temps). */

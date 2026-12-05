@@ -12,7 +12,7 @@ export const TEXTE_MOINS_DE_2_LETTRES = 'Tape au moins 2 lettres.';
 /** Icône de chaque type de résultat (noms de js/os/ui.js) : les mêmes dans la liste déroulante et dans la page Résultats. */
 export const ICONES_TYPES = Object.freeze({
   Personnes: 'user', Organisations: 'building-2', Affaires: 'briefcase', Projets: 'folder-kanban', Devis: 'file-text',
-  Fournisseurs: 'building-2', Factures: 'file-text', Chantiers: 'folder-kanban', Articles: 'tag',
+  Fournisseurs: 'building-2', Factures: 'file-text', Chantiers: 'folder-kanban', Articles: 'tag', 'Rendez-vous': 'calendar',
 });
 /** Ordre des types d'Achats quand leur recherche manque (celui du dessin validé). */
 const ORDRE_TYPES = ['Fournisseurs', 'Factures', 'Chantiers', 'Articles'];
@@ -40,13 +40,16 @@ export function fusionnerStatuts(statuts) {
   return [...parCle.values()];
 }
 
+const TYPES_FEMININS = new Set(['personnes', 'organisations', 'affaires', 'factures']);
 /** Texte du statut d'un module qui a planté (décision 14). `types` : les types qu'il cherche (« Chantiers »…) ; sans eux, le nom du module. */
 export function texteErreurModule(types, nomModule) {
   const t = (types || []).filter(Boolean);
   if (!t.length) return `La recherche dans « ${nomModule} » n'a pas pu aboutir.`;
   const noms = t.map((x) => String(x).toLowerCase());
   const liste = noms.length > 1 ? `${noms.slice(0, -1).join(', ')} et ${noms[noms.length - 1]}` : noms[0];
-  return `Les ${liste} n'ont pas pu être cherchés.`;
+  // Accord : « cherchées » seulement si tous les types sont féminins (personnes, organisations, affaires, factures) ; un mélange reste au masculin.
+  const toutFeminin = t.every((x) => TYPES_FEMININS.has(String(x).toLowerCase()));
+  return `Les ${liste} n'ont pas pu être cherché${toutFeminin ? 'es' : 's'}.`;
 }
 
 /** Route de la page Résultats pour une saisie (une adresse = un onglet de travail). */

@@ -307,7 +307,7 @@ html.avec-bandeau-ordinateur body { padding-top: var(--h-bandeau-ordinateur); }
 html.avec-bandeau-ordinateur .menu { top: var(--h-bandeau-ordinateur); }
 /* Barres collantes (position: sticky ; top: 0) : elles s'arrêtent sous le bandeau au défilement (liste tenue à jour : git grep -n "sticky" -- css). */
 html.avec-bandeau-ordinateur :is(.barre-outils, .barre-devis, .af-haut, .af-focus-haut, .tableau th, .barre-haut) { top: var(--h-bandeau-ordinateur); }
-html.avec-bandeau-ordinateur .examiner-pdf { top: calc(var(--h-bandeau-ordinateur) + var(--esp-4)); }
+html.avec-bandeau-ordinateur .examiner-pdf { top: calc(var(--h-bandeau-ordinateur) + var(--h-barre-outils) + var(--esp-4)); }
 html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - var(--h-bandeau-ordinateur)); }
 .menu-compte { position: relative; display: flex; align-items: center; gap: var(--esp-4); width: 100%; padding: var(--esp-2); min-height: var(--h-menu-compte); white-space: nowrap; border: 0; border-radius: var(--rayon); background: transparent; color: var(--texte); cursor: pointer; text-align: left; font: inherit; }
 .menu-compte { -webkit-tap-highlight-color: transparent; }
@@ -422,7 +422,7 @@ html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - v
 .page-reglages-menu { max-width: 1120px; }
 .page-tete-reglages { margin-bottom: var(--esp-1); }
 .reglages-corps { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--esp-9); align-items: start; }
-.reglages-menu { position: sticky; top: 16px; display: flex; flex-direction: column; gap: var(--esp-1); }
+.reglages-menu { position: sticky; top: calc(var(--h-barre-outils) + 16px); display: flex; flex-direction: column; gap: var(--esp-1); }
 .reglages-menu-bouton { display: none; }
 .reglages-menu-liste { display: flex; flex-direction: column; gap: 2px; }
 .reglages-menu-titre { margin: var(--esp-6) 0 var(--esp-1); padding: 0 var(--esp-4); font-size: var(--fs-micro); font-weight: var(--poids-moyen); letter-spacing: .06em; text-transform: uppercase; color: var(--texte2); }
@@ -677,6 +677,8 @@ html.avec-bandeau-ordinateur :is(.coquille, .zone) { min-height: calc(100dvh - v
 /* Éditeur de devis : la recherche défile avec la page (elle n'est pas collée), pour laisser la place à la barre d'actions du devis (classe posée par activer() dans shell.js). */
 .coquille.outils-defilent .barre-outils { position: static; }
 /* Hors Accueil, Personnes, Organisations, Affaires et Projets : ni recherche ni « + » en haut (classe posée par activer() dans shell.js ; après les règles ci-dessus pour l'emporter). */
+.coquille.sans-outils, .coquille.outils-defilent { --h-barre-outils: 0px; }
+@media (max-width: 767px) { .coquille { --h-barre-outils: 0px; } }
 .coquille.sans-outils .barre-outils, .coquille.sans-outils .bouton-plus-mobile, .coquille.sans-outils .bouton-recherche-mobile { display: none; }
 
 /* ---------------------------------------------------------------- barre des onglets de travail (P5, spec vues-listes-onglets, dessins 6 à 8) */

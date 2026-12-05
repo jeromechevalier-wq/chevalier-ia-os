@@ -48,7 +48,7 @@ test('9 trois résultats par groupe, puis « Voir tous les résultats pour … �
   const pied = liste(page).locator('a.suggestion-pied');
   await expect(pied).toHaveText(/Voir tous les résultats pour « point q »/);
   await expect(pied).toHaveAttribute('href', /#\/recherche\/resultats\/point%20q$/);
-  await expect(pied.locator('kbd')).toHaveText(['↵', '↑', '↓', 'Échap']);
+  await expect(pied.locator('kbd')).toHaveText(['↑', '↓', 'Échap']);
   await capture('9-liste-3-par-groupe', liste(page));
   // Une saisie sans résultat n'a pas de pied.
   await champ(page).fill('zzzzzz');
@@ -94,12 +94,16 @@ test('14 un type qui échoue est dit avec « Réessayer » ; un type pas encore 
   await connecter(page, JEROME);
   await champ(page).fill('point');
   const erreur = liste(page).locator('[data-role="statut-recherche"][data-etat="erreur"]');
-  await expect(erreur).toContainText('n\'ont pas pu être cherchés');
+  await expect(erreur).toContainText('n\'ont pas pu être cherchées');
   await expect(erreur.locator('[data-role="reessayer-recherche"]')).toBeVisible();
   const gris = liste(page).locator('[data-role="statut-recherche"][data-etat="indisponible"]');
   await expect(gris).toHaveCount(1); // une seule ligne pour les quatre modules Achats
   await expect(gris).toContainText('pas encore cherchables');
   await expect(gris.locator('[data-role="info"]')).toBeVisible();
+  // Un clic sur le ⓘ ouvre sa bulle SANS fermer la liste (le champ perdait le focus et la liste se refermait).
+  await gris.locator('[data-role="info"]').click();
+  await expect(gris.locator('[data-role="bulle-info"]')).toBeVisible();
+  await expect(liste(page)).toBeVisible();
   // La couleur n'est jamais seule : le texte dit l'état ; le gris n'est pas rouge (fond de l'état « erreur » différent).
   const fonds = await Promise.all([erreur, gris].map((l) => l.evaluate((n) => getComputedStyle(n).backgroundColor)));
   expect(fonds[0]).not.toBe(fonds[1]);
@@ -126,4 +130,28 @@ test('cas vide : moins de 2 lettres ne cherche rien, la page Résultats le dit',
   await aller(page, '#/recherche/resultats/zzzzzz');
   await expect(page.locator('[data-role="aucun-resultat"]')).toContainText('Aucun résultat pour « zzzzzz ».');
   await capture('cas-vide-page-resultats', page.locator('[data-role="page-resultats"]'));
+});
+
+test('1 (relecture) la page Résultats rechargée (F5) attend les données au lieu de dire « 0 résultat », puis les montre', async ({ page }) => {
+  await semer();
+  await connecter(page, JEROME);
+  await aller(page, '#/recherche/resultats/point%20q');
+  await page.reload();
+  const p = page.locator('[data-role="page-resultats"]');
+  await expect(p.locator('[data-role="titre-resultats"]')).toContainText('« point q » · 7 résultats', { timeout: 15000 });
+  await expect(p.locator('[data-role="aucun-resultat"]')).toHaveCount(0);
+  await capture('1-page-resultats-rechargee', p);
+});
+
+test('2 (relecture) un résultat choisi dans la liste s\'ouvre dans son onglet : la page Résultats reste ouverte à côté', async ({ page }) => {
+  await semer();
+  await connecter(page, JEROME);
+  await champ(page).fill('point q');
+  await liste(page).locator('a.suggestion-pied').click();
+  await expect(page.locator(`${BARRE} [role="tab"]`)).toHaveCount(2);
+  await champ(page).fill('contact 1');
+  await liste(page).locator('a.suggestion:not(.suggestion-pied)').first().click();
+  await expect(page.locator(`${BARRE} [role="tab"]`)).toHaveCount(3); // accueil, Résultats, la fiche
+  await expect(page.locator(`${BARRE} [role="tab"]`).filter({ hasText: 'Résultats : point q' })).toHaveCount(1);
+  await capture('2-onglets-gardes', page.locator(BARRE));
 });

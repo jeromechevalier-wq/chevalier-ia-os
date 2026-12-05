@@ -169,7 +169,7 @@ button.badge-etat { border: 0; font-family: inherit; cursor: pointer; }
 .case-note { font-size: var(--fs-petit); color: var(--texte2); }
 .zone-tableau { background: var(--panneau); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); overflow-x: auto; }
 .tableau { width: 100%; border-collapse: collapse; font-size: var(--fs-texte); }
-.tableau th { text-align: left; padding: 0; border-bottom: 1px solid var(--bordure); background: var(--panneau2); position: sticky; top: 0; }
+.tableau th { text-align: left; padding: 0; border-bottom: 1px solid var(--bordure); background: var(--panneau2); position: sticky; top: 0; } /* collant dans `.zone-tableau` (qui défile seule, overflow-x) : jamais sous la barre du haut, donc pas de --h-barre-outils ici */
 .tri { display: inline-flex; align-items: center; gap: var(--esp-2); width: 100%; padding: var(--esp-4) var(--esp-5); border: 0; background: none; cursor: pointer; font: var(--poids-moyen) var(--fs-micro)/1.3 var(--police-texte); letter-spacing: .12em; text-transform: uppercase; color: var(--texte2); white-space: nowrap; }
 .tri:hover { color: var(--texte); }
 th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--texte); }
@@ -231,7 +231,7 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 .page-affaires { max-width: none; }
 .kanban { display: flex; gap: var(--esp-4); align-items: flex-start; overflow-x: auto; padding-bottom: var(--esp-5); min-height: 60vh; scroll-snap-type: x proximity; }
 .colonne {
-  flex: 1 1 0; min-width: 200px; max-width: 340px; display: flex; flex-direction: column; max-height: calc(100vh - 260px - var(--h-barres-postes));
+  flex: 1 1 0; min-width: 200px; max-width: 340px; display: flex; flex-direction: column; max-height: calc(100vh - 260px - var(--h-barres-postes) - var(--h-barre-outils));
   background: var(--panneau2); border: 1px solid var(--bordure); border-top: 3px solid var(--couleur); border-radius: var(--rayon-carte); scroll-snap-align: start;
   transition: background var(--transition), box-shadow var(--transition);
 }

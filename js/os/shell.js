@@ -427,7 +427,6 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   };
   // La page « Résultats » s'ouvre dans un onglet de travail (décision 11) : la navigation est marquée « vient d'un geste du haut » (comme le menu), donc elle ouvre un onglet au lieu de remplacer l'actif.
   const ouvrirDansOnglet = (route) => { marquerMenu(lien(route)); naviguer(route); };
-  const ouvrirResultats = (saisie) => ouvrirDansOnglet(routeResultats(saisie));
   const recherche = champIntelligent({
     etiquette: 'Rechercher', placeholder: 'Rechercher (/)', icone: 'search', classe: 'recherche-globale',
     fournir: (saisie) => {
@@ -438,8 +437,8 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     lienDe: (el) => (el?.chemin ? lien(el.chemin) : null),
     surChoix: (el) => {
       if (!el?.chemin) return;
-      if (el.pied) ouvrirResultats(el.saisie);
-      else naviguer(el.chemin);
+      // Tout choix (résultat ou « Voir tous… ») s'ouvre comme un geste du haut : un onglet de travail, sans faire disparaître la page Résultats ni un sous-onglet.
+      ouvrirDansOnglet(el.pied ? routeResultats(el.saisie) : el.chemin);
       coquille.classList.remove('recherche-ouverte');
       setTimeout(() => { recherche.effacer(); recherche.entree.blur(); }, 0);
     },

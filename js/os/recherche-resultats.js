@@ -11,8 +11,17 @@ import { saisieAssezLongue, TEXTE_MOINS_DE_2_LETTRES, typesDeResultats, totalRes
  * @param {{ saisie: string, chercher: (saisie: string) => { groupes: any[], statuts: any[] }, ouvrir?: (chemin: string) => void }} o
  * @returns {() => void} arrêt
  */
+// Au rechargement (F5) ou à l'ouverture dans un nouvel onglet du navigateur, les données des modules arrivent APRÈS le premier affichage : la page relit donc la recherche
+// à intervalles courts pendant ses premières secondes (elle ne redessine que si le résultat a changé), et ne dit « Aucun résultat » qu'après ce délai de grâce.
+const PAS_RELECTURE_MS = 700;
+const DELAI_GRACE_MS = 3000;
+const DUREE_RELECTURE_MS = 15000;
+
 export function monterResultats(conteneur, { saisie, chercher, ouvrir = null }) {
   let vivant = true;
+  let enChargement = saisieAssezLongue(saisie);
+  const debut = Date.now();
+  const signature = () => JSON.stringify([reponse.groupes.map((g) => [g.titre, (g.resultats || []).map((r) => r.chemin || r.libelle)]), reponse.statuts.map((s) => [s.cle, s.etat, s.texte])]);
   let typeChoisi = null; // null = « Tout »
   let reponse = { groupes: [], statuts: [] };
   const lancer = () => {
@@ -55,7 +64,12 @@ export function monterResultats(conteneur, { saisie, chercher, ouvrir = null }) 
     const longue = saisieAssezLongue(saisie);
     // Un type choisi qui n'existe plus (relance) : retour à « Tout ».
     if (typeChoisi && !types.some((t) => t.titre === typeChoisi)) typeChoisi = null;
-    const titre = h('h1', { class: 'resultats-titre', dataset: { role: 'titre-resultats' } }, `« ${saisie} » · `, h('span', {}, longue ? `${total} ${total > 1 ? 'résultats' : 'résultat'}` : '–'));
+    const attente = longue && enChargement && total === 0;
+    const titre = h('h1', { class: 'resultats-titre', dataset: { role: 'titre-resultats' } }, `« ${saisie} » · `, h('span', {}, attente ? '…' : longue ? `${total} ${total > 1 ? 'résultats' : 'résultat'}` : '–'));
+    if (attente) {
+      remplir(racine, h('p', { class: 'resultats-sur-titre' }, 'Recherche'), titre, h('p', { class: 'aide', role: 'status', dataset: { role: 'chargement-resultats' } }, 'Chargement des données…'));
+      return;
+    }
     if (!longue) {
       remplir(racine, h('p', { class: 'resultats-sur-titre' }, 'Recherche'), titre, h('p', { class: 'aide', dataset: { role: 'moins-de-2-lettres' } }, TEXTE_MOINS_DE_2_LETTRES));
       return;
@@ -85,5 +99,16 @@ export function monterResultats(conteneur, { saisie, chercher, ouvrir = null }) 
 
   lancer();
   dessiner();
-  return () => { vivant = false; vider(racine); racine.remove(); };
+  let derniere = signature();
+  const minuteur = setInterval(() => {
+    if (!vivant) return;
+    const ecoule = Date.now() - debut;
+    lancer();
+    const nouvelle = signature();
+    const finAttente = enChargement && (ecoule >= DELAI_GRACE_MS || reponse.groupes.some((g) => g.resultats?.length));
+    if (finAttente) enChargement = false;
+    if (nouvelle !== derniere || finAttente) { derniere = nouvelle; dessiner(); }
+    if (ecoule >= DUREE_RELECTURE_MS) clearInterval(minuteur);
+  }, PAS_RELECTURE_MS);
+  return () => { vivant = false; clearInterval(minuteur); vider(racine); racine.remove(); };
 }
