@@ -80,10 +80,11 @@ test('P8.17 Négociations (page à vues) : « Colonnes » cache et déplace les 
   expect(await texteDe(phrase(page))).toBe(phraseVoulue);
   await expect(lignes(page)).toHaveCount(nombre);
   expect(await colonnes(page)).toEqual([...choisies, 'action']);
-  expect(await page.evaluate(() => location.hash)).toBe('#/tableauachats/negociations/dev/toutes'); // l'adresse de la vue fournie de départ
+  expect(await page.evaluate(() => location.hash)).toBe('#/tableauachats/negociations/toutes'); // l'adresse de la vue fournie de départ (adresse canonique : « dev/ » est remplacé, interrupteur allumé)
 });
 
 test('P8.18 Négociations, interrupteur éteint : l’ancienne page ne change pas (ni « Colonnes », ni « Vue ▾ », aucun appel aux préférences) ; préférences en panne sur la page à vues = ⓘ et liste utilisable', async ({ page }) => {
+  await page.addInitScript(() => { window.__negociationsAncienne = true; }); // interrupteur allumé (05/12) : le crochet rejoue l'ancienne page
   await ouvrir(page, 'tableauachats/negociations');
   await expect(ecran(page).getByRole('heading', { name: 'Négociations', level: 1 })).toBeVisible();
   await expect(boutonColonnes(page)).toHaveCount(0);
@@ -92,7 +93,7 @@ test('P8.18 Négociations, interrupteur éteint : l’ancienne page ne change pa
   expect(await appelsPreferences(page)).toEqual([]);
   await capture(page, 'P8.18-ancienne-page');
   // la page à vues, porte des préférences en panne : colonnes par défaut, ⓘ à côté du bouton, la liste marche
-  await page.evaluate(() => { window.__fauxPreferences.panne = 'tout'; location.hash = '#/tableauachats/negociations/dev/en-cours'; });
+  await page.evaluate(() => { window.__negociationsAncienne = false; window.__fauxPreferences.panne = 'tout'; location.hash = '#/tableauachats/negociations/dev/en-cours'; });
   await expect(titre(page)).toContainText('En cours');
   await expect(lignes(page).first()).toBeVisible();
   expect(await colonnes(page)).toEqual(TOUTES);
