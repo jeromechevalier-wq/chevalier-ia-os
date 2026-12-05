@@ -802,7 +802,7 @@ a.suggestion { color: inherit; text-decoration: none; }
 .dialogue-filtres-defile .dialogue-tete, .dialogue-filtres-defile .dialogue-pied { flex: none; }
 .dialogue-filtres-defile .dialogue-pied { padding-top: var(--esp-5); border-top: 1px solid var(--bordure); }
 .dialogue-filtres.dialogue-filtres-defile .dialogue-corps { flex: 1 1 auto; min-height: 0; overflow: auto; }
-/* Liste déroulante à cases (groupe de plus de 8 valeurs, A38) : « Toutes ▾ », puis « Rechercher » et toutes les cases, en entier : seule la fenêtre défile. */
+/* Liste déroulante à cases (groupe de plus de 3 valeurs, A38/règle du 01/12/2026) : « Toutes ▾ », puis « Rechercher » et toutes les cases, en entier : seule la fenêtre défile. */
 .liste-a-cases { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; }
 .liste-a-cases-bouton { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-3); width: 100%; text-align: left; cursor: pointer; }
 .liste-a-cases-resume { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -7,7 +7,7 @@
 // tests/e2e/achatsfactures-appli.spec.js (I16, adresse .supabase.co inventée) et tests/actions-metier.test.js (I16).
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, allerA, attendreCalme, ecrireDocument, estTelephone, ouvrirSectionReglages } from './outils.js';
+import { test, expect, connecter, allerA, attendreCalme, ecrireDocument, estTelephone, ouvrirSectionReglages, cocherFiltre } from './outils.js';
 import { jeuDemo, IBAN, IBAN2, IBAN_NL } from '../fixtures/achats/fournisseurs.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs/', import.meta.url));
@@ -507,8 +507,8 @@ test('F3 la recherche cherche dans le nom, le SIREN et les IBAN (avec ou sans es
   await expect(recherche).toHaveValue('');
   await page.locator('[data-action="filtres"]').click();
   const fenetre = page.getByRole('dialog');
-  await fenetre.getByLabel('IBAN suspect', { exact: true }).check();
-  await fenetre.getByLabel('Ancien IBAN', { exact: true }).check();
+  await cocherFiltre(fenetre.getByLabel('IBAN suspect', { exact: true }));
+  await cocherFiltre(fenetre.getByLabel('Ancien IBAN', { exact: true }));
   await fenetre.getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('tr.ligne-liste')).toHaveCount(3);
   await expect(page.locator('.pastille-filtre')).toHaveCount(2);
@@ -827,7 +827,7 @@ test('A39-2-2 « Filtres » : un groupe par colonne, dans l\'ordre, chacun du bo
   await page.locator('[data-action="filtres"]').click();
   const groupes = await fenetreA39(page).locator('[data-groupe]').evaluateAll((els) => els.map((e) => `${e.dataset.groupe}:${e.dataset.type}`));
   expect(groupes).toEqual(['fournisseur:valeurs', 'iban:contient', 'etat:valeurs', 'factures:montant', 'surcout:montant']);
-  await expect(fenetreA39(page).locator('[data-groupe="fournisseur"] .liste-a-cases')).toHaveCount(0); // 4 fournisseurs : cases en ligne
+  await expect(fenetreA39(page).locator('[data-groupe="fournisseur"] .liste-a-cases')).toHaveCount(1); // 4 fournisseurs (plus de 3) : liste déroulante à cases
   await expect(fenetreA39(page).locator('[data-groupe="fournisseur"] input[type="checkbox"]')).toHaveCount(4);
   await expect(fenetreA39(page).locator('[data-groupe="factures"] .filtre-unite')).toHaveCount(0); // un nombre de factures, pas des euros
   await capturer(page, info, 'A39-2-2-filtres-par-colonne');
@@ -835,7 +835,7 @@ test('A39-2-2 « Filtres » : un groupe par colonne, dans l\'ordre, chacun du bo
   await expect(fenetreA39(page)).toHaveCount(0);
   // Fournisseur : valeurs.
   await entonnoir(page, 'fournisseur').click();
-  await fenetreA39(page).locator('[data-groupe="fournisseur"]').getByRole('checkbox', { name: 'Négoce Démo' }).check();
+  await cocherFiltre(fenetreA39(page).locator('[data-groupe="fournisseur"]').getByRole('checkbox', { name: 'Négoce Démo' }));
   await appliquer(page);
   await expect(lignesA39(page)).toHaveCount(1);
   await expect(entonnoir(page, 'fournisseur')).toHaveAttribute('data-filtree', 'oui');
@@ -890,7 +890,7 @@ test('A39-2-4 la ligne ouvre toujours la fiche du fournisseur, filtre posé', as
   await poserBase(page);
   await ouvrir(page);
   await entonnoir(page, 'etat').click();
-  await fenetreA39(page).getByLabel('IBAN suspect', { exact: true }).check();
+  await cocherFiltre(fenetreA39(page).getByLabel('IBAN suspect', { exact: true }));
   await appliquer(page);
   await expect(lignesA39(page)).toHaveCount(2);
   await ligne(page, 'f-negoce').locator('[data-action="ouvrir-fiche"]').click();

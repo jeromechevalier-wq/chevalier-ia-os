@@ -1,7 +1,7 @@
 // Module Réseaux sociaux, volet « Idées et inspirations » (12/11/2026), chez Jérôme (racine, règles du CRM). Un test par point du cahier (F1 à F13), nom commençant par son numéro,
 // UNE capture chacun dans tests/e2e/captures/reseauxsociaux-idees/ (« -telephone » sur téléphone). Données fictives uniquement ; Buffer est simulé dans le navigateur (aucun serveur réel).
 // Les règles pures (passage de témoin, lien { reseau, outil, id }, tirage) : tests/reseauxsociaux-idees-logique.test.js et reseauxsociaux-inspirations-logique.test.js.
-import { test, expect, connecter, allerA, attendreCalme, listerDocuments, lireDocument, ecrireDocument, estTelephone } from './outils.js';
+import { test, expect, connecter, allerA, attendreCalme, listerDocuments, lireDocument, ecrireDocument, estTelephone, cocherFiltre } from './outils.js';
 
 const CAPTURES = 'e2e/captures/reseauxsociaux-idees';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -186,7 +186,7 @@ test('F5 abandonner une idée : elle quitte les colonnes, le filtre « Abandonn�
   await expect(page.locator('.carte-idee')).toHaveCount(1);
   await expect(carte(page, perdue.id)).toHaveCount(0);
   await page.getByRole('button', { name: /Filtres/ }).click();
-  await page.getByRole('dialog').getByLabel('Abandonnées seulement').check();
+  await cocherFiltre(page.getByRole('dialog').getByLabel('Abandonnées seulement'));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('.kanban .colonne h2')).toHaveText(['Abandonnées']);
   await expect(carte(page, perdue.id)).toBeVisible();
@@ -215,7 +215,7 @@ test('F6 filtres et recherche : un pilier, une source ; la recherche ignore acce
   await expect(page.locator('.compteur-liste')).toHaveText('1 idée sur 2');
   await page.getByRole('searchbox').fill('');
   await page.getByRole('button', { name: /Filtres/ }).click();
-  await page.getByRole('dialog').getByLabel('Veille', { exact: true }).check();
+  await cocherFiltre(page.getByRole('dialog').getByLabel('Veille', { exact: true }));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('.carte-idee')).toHaveCount(1);
   await expect(carte(page, 'b')).toBeVisible();

@@ -7,7 +7,7 @@
 // Captures dans tests/e2e/captures/achatsarticles/ (non commitées), une par point de recette, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument, ouvrirSectionReglages, estTelephone, jour } from './outils.js';
+import { test, expect, connecter, ecrireDocument, ouvrirSectionReglages, estTelephone, jour, cocherFiltre } from './outils.js';
 import { lettresCommunes } from '../fixtures/achats/lettres-communes.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsarticles/', import.meta.url));
@@ -1124,7 +1124,7 @@ test('A39-2-2 « Filtres » : un groupe par colonne de l\'onglet affiché, dans 
   await expect(entonnoir(page, 'prix')).toHaveAttribute('data-filtree', 'oui');
   // Fournisseur : valeurs.
   await entonnoir(page, 'fournisseur').click();
-  await fenetreFiltres(page).locator('[data-groupe="fournisseur"]').getByRole('checkbox', { name: 'Fer et Fils' }).check();
+  await cocherFiltre(fenetreFiltres(page).locator('[data-groupe="fournisseur"]').getByRole('checkbox', { name: 'Fer et Fils' }));
   await appliquer(page);
   await expect(lignesArticles(page)).toHaveCount(1);
   await expect(ligne(page, 'a4')).toHaveCount(1);

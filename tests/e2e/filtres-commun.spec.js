@@ -1,6 +1,6 @@
 // Fenêtre « Filtres » commune (nuit du 22 au 23/10/2026) : J5a (un seul composant pour Personnes, Organisations, Affaires, Projets) et J1 (historique à cases à cocher, « OU », mémorisé jusqu'au rechargement).
 // Un test par critère (nom commençant par le numéro) et UNE capture par critère dans tests/e2e/captures/filtres-commun/.
-import { test, expect, attendreCalme, connecter, allerA, jour, choisirDansMenuUtilisateur, creerPersonne, creerOrganisation, creerAffaire, creerProjet, creerActivite, ecrireDocument, estTelephone, JEROME, connecterCompte } from './outils.js';
+import { test, expect, attendreCalme, connecter, allerA, jour, choisirDansMenuUtilisateur, creerPersonne, creerOrganisation, creerAffaire, creerProjet, creerActivite, ecrireDocument, estTelephone, JEROME, connecterCompte, cocherFiltre } from './outils.js';
 
 const CAPTURES = 'e2e/captures/filtres-commun';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -18,7 +18,7 @@ async function deuxCasesPuisEffacer(page, { cle, valeurs, lignes, attendu, total
   await expect(lignes).toHaveCount(total);
   await expect(compte(page)).toHaveCount(0);
   await bouton(page).click();
-  for (const v of valeurs) await dialogue(page).locator(`input[data-cle="${cle}"][data-valeur="${v}"]`).check();
+  for (const v of valeurs) await cocherFiltre(dialogue(page).locator(`input[data-cle="${cle}"][data-valeur="${v}"]`));
   if (photo) await capture(page, photo);
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(dialogue(page)).toHaveCount(0);
@@ -74,8 +74,8 @@ test('J1 historique : cocher Notes + Documents montre la note et le document (OU
   await aller(page, '#/crm/personnes/p1');
   await expect(lignes(page)).toHaveCount(3);
   await boutonHistorique(page).click();
-  await dialogue(page).locator('input[data-cle="types"][data-valeur="notes"]').check();
-  await dialogue(page).locator('input[data-cle="types"][data-valeur="documents"]').check();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="types"][data-valeur="notes"]'));
+  await cocherFiltre(dialogue(page).locator('input[data-cle="types"][data-valeur="documents"]'));
   await expect(lignes(page)).toHaveCount(3); // rien n'est appliqué avant « Appliquer »
   await capture(page, 'J1-fenetre');
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
@@ -110,8 +110,8 @@ test('J1 « Tout effacer » décoche tout (fenêtre et pastilles) ; deux filtres
   await aller(page, '#/crm/personnes/p1');
   await expect(lignes(page)).toHaveCount(1);
   await boutonHistorique(page).click();
-  await dialogue(page).locator('input[data-cle="types"][data-valeur="documents"]').check();
-  await dialogue(page).locator('input[data-cle="types"][data-valeur="activites"]').check();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="types"][data-valeur="documents"]'));
+  await cocherFiltre(dialogue(page).locator('input[data-cle="types"][data-valeur="activites"]'));
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(0);
   await expect(page.locator('.historique')).toContainText('Rien à afficher avec ces filtres. Décoche un filtre.');
@@ -121,7 +121,7 @@ test('J1 « Tout effacer » décoche tout (fenêtre et pastilles) ; deux filtres
   await expect(lignes(page)).toHaveCount(1);
   await expect(compteHistorique(page)).toHaveCount(0);
   await boutonHistorique(page).click();
-  await dialogue(page).locator('input[data-cle="types"][data-valeur="notes"]').check();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="types"][data-valeur="notes"]'));
   await dialogue(page).getByRole('button', { name: 'Tout effacer' }).click();
   await expect(lignes(page)).toHaveCount(1);
   await expect(compteHistorique(page)).toHaveCount(0);
@@ -134,7 +134,7 @@ test('J1 clavier : après la croix d’une pastille ou « Tout effacer » sous l
   await connecter(page);
   await aller(page, '#/crm/personnes/p1');
   await boutonHistorique(page).click();
-  for (const v of ['notes', 'documents', 'activites']) await dialogue(page).locator(`input[data-cle="types"][data-valeur="${v}"]`).check();
+  for (const v of ['notes', 'documents', 'activites']) await cocherFiltre(dialogue(page).locator(`input[data-cle="types"][data-valeur="${v}"]`));
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(3);
   await page.getByRole('button', { name: 'Retirer le filtre : Notes' }).focus();
@@ -152,7 +152,7 @@ test('J1 changement de compte : après déconnexion puis connexion dans le même
   await connecter(page);
   await aller(page, '#/crm/personnes/p1');
   await boutonHistorique(page).click();
-  await dialogue(page).locator('input[data-cle="types"][data-valeur="notes"]').check();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="types"][data-valeur="notes"]'));
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(1);
   await choisirDansMenuUtilisateur(page, 'Se déconnecter');

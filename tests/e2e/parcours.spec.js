@@ -4,6 +4,7 @@ import { debrancherGoogle } from './google-simule.js';
 import {
   test, expect, connecter, allerA, allerAuxReglagesCrm, choisirDansMenuUtilisateur, basculerThemeParMenu, creerPersonne, creerOrganisation, creerAffaire, creerActivite, lireDocument, listerDocuments, ecrireDocument,
   jour, estTelephone, valeurObjectif, JEROME, CHARLES, ouvrirDocuments, filtrerHistorique,
+  cocherFiltre,
 } from './outils.js';
 
 // Les scénarios de ce fichier sont indépendants (chacun repart d'une base vide) : ils se répartissent sur plusieurs workers.
@@ -636,8 +637,8 @@ test('C17 filtres : combiner deux filtres, enregistrer, appliquer, renommer et s
   await allerA(page, 'Personnes');
   await expect(page.locator('.tableau-personnes tbody tr')).toHaveCount(3);
   await page.locator('[data-action="filtres"]').click();
-  await dialogue(page).locator('input[data-cle="villes"][data-valeur="manosque"]').check();
-  await dialogue(page).locator('input[data-cle="sources"][data-valeur="Flyer"]').check();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="villes"][data-valeur="manosque"]'));
+  await cocherFiltre(dialogue(page).locator('input[data-cle="sources"][data-valeur="Flyer"]'));
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('.tableau-personnes tbody tr')).toHaveCount(1);
   await expect(page.locator('.tableau-personnes')).toContainText('Marie Durand');
@@ -1350,7 +1351,7 @@ test('C28 Journal : ce que je fais dans l’appli y apparaît avec la copie avan
 
   // filtres
   await page.locator('[data-action="filtres"]').click();
-  await dialogue(page).locator('input[data-cle="canaux"][data-valeur="mcp"]').check();
+  await cocherFiltre(dialogue(page).locator('input[data-cle="canaux"][data-valeur="mcp"]'));
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes).toHaveCount(2);
   await page.locator('[data-action="filtres"]').click();

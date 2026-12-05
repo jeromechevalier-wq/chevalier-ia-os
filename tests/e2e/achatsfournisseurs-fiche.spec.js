@@ -11,7 +11,7 @@
 //  A67-3 recharger l'adresse d'une fiche la rouvre (« ← Fournisseurs » mène alors à la liste) ; A67-4 une adresse de fiche inconnue revient à la liste avec un petit message.
 // Le réseau est SIMULÉ par le crochet d'émulateurs (window.__accesBase) : aucun appel réseau réel, base « porte » (Cloud SQL). Données inventées.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, estTelephone } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, cocherFiltre } from './outils.js';
 import { IBAN, IBAN_NL, IBAN_BE } from '../fixtures/achats/fournisseurs.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs/', import.meta.url));
@@ -310,7 +310,7 @@ test('A67-2 le bouton « retour » du navigateur referme la fiche et revient à 
   const etat = await ligneDe(page, 'Quincaillerie Fictive').getAttribute('data-etat'); // le filtre suit l'état réel de la ligne
   await recherche(page).fill('Quinc');
   await page.locator('[data-action="filtres"]').click();
-  await page.getByRole('dialog').getByLabel(MOTS[etat], { exact: true }).check();
+  await cocherFiltre(page.getByRole('dialog').getByLabel(MOTS[etat], { exact: true }));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('tr.ligne-liste')).toHaveCount(1);
   await expect(page.locator('.pastille-filtre')).toHaveCount(1);

@@ -2,7 +2,7 @@
 // Les deux fonctions du serveur (rafraîchir, renommer) sont SIMULÉES par le navigateur de test : aucun appel réel, aucun n8n.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, expect, ecrireDocument, estTelephone, PROJET, FIRESTORE, URL_APP, connecterCompte } from './outils.js';
+import { test, expect, ecrireDocument, estTelephone, PROJET, FIRESTORE, URL_APP, connecterCompte, cocherFiltre } from './outils.js';
 
 const ALICE = 'alice@exemple.test'; // éditrice
 const LEA = 'lea@exemple.test'; // lectrice
@@ -96,7 +96,7 @@ test('J1 écran : quatre compteurs, liste, état « à vérifier » avec son exp
 /** Ouvre la fenêtre commune « Filtres », coche ces cases (cle = groupe, valeurs = cases), puis « Appliquer ». */
 async function filtrerAvec(page, cases) {
   await page.locator('[data-action="filtres"]').click();
-  for (const [cle, valeur] of cases) await page.getByRole('dialog').locator(`input[data-cle="${cle}"][data-valeur="${valeur}"]`).check();
+  for (const [cle, valeur] of cases) await cocherFiltre(page.getByRole('dialog').locator(`input[data-cle="${cle}"][data-valeur="${valeur}"]`));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
 }
 async function toutEffacer(page) {

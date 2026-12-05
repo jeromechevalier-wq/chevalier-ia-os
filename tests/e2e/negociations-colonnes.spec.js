@@ -2,7 +2,7 @@
 // s'essaie par #/tableauachats/negociations/dev/<vue> (aucun crochet posé ici). Un test par critère (P8.17 et P8.18), ordinateur seulement, UNE capture par critère dans
 // captures/negociations-colonnes/ (non commitées). Faux réseau : _faux-reseau-negociations.js et la fausse porte des préférences. Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter } from './outils.js';
+import { test, expect, connecter, cocherFiltre } from './outils.js';
 import { poserBase } from './_faux-reseau-negociations.js';
 import { appelsPreferences, lignesPreferences } from './_faux-preferences.js';
 
@@ -52,7 +52,7 @@ test('P8.17 Négociations (page à vues) : « Colonnes » cache et déplace les 
   // un filtre ajouté (État = Refusée) et un tri, puis « + Enregistrer comme nouvelle vue… »
   await ecran(page).locator('[data-action="filtres"]').click();
   await page.locator('.dialogue-filtres [data-groupe="etat"] .liste-a-cases-bouton').click();
-  await page.locator('.dialogue-filtres input[data-cle="etats"][data-valeur="refusee"]').check();
+  await cocherFiltre(page.locator('.dialogue-filtres input[data-cle="etats"][data-valeur="refusee"]'));
   await page.getByRole('button', { name: 'Appliquer' }).click();
   await ecran(page).locator('th[data-colonne="prix_avant"] button.tri').click();
   const phraseVoulue = await texteDe(phrase(page));

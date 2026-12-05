@@ -1,7 +1,7 @@
 // Module Réseaux sociaux, écran Inspirations en liste dense (13/11/2026), chez Jérôme (racine, règles du CRM). Un test par point du brief (G1 à G6), nom commençant par son numéro,
 // UNE capture chacun dans tests/e2e/captures/reseauxsociaux-inspirations-dense/ (« -telephone » sur téléphone ; jamais commitée). Données fictives uniquement ; Buffer est simulé (aucun serveur réel).
 // Les anciens parcours de l'écran (profils, exemples, rangement) restent dans reseauxsociaux-idees.spec.js (F8 à F13).
-import { test, expect, connecter, listerDocuments, lireDocument, ecrireDocument, estTelephone } from './outils.js';
+import { test, expect, connecter, listerDocuments, lireDocument, ecrireDocument, estTelephone, cocherFiltre } from './outils.js';
 
 const CAPTURES = 'e2e/captures/reseauxsociaux-inspirations-dense';
 const capture = (page, nom) => page.screenshot({ path: `${CAPTURES}/${nom}${estTelephone(page) ? '-telephone' : ''}.png`, animations: 'disabled' });
@@ -221,7 +221,7 @@ test('G4 vue « Toutes les pistes », recherche et filtres : à plat avec le nom
   // filtre « État : Écartée » (fenêtre Filtres commune)
   await page.getByRole('button', { name: /Filtres/ }).click();
   const filtres = page.getByRole('dialog', { name: 'Filtres' });
-  await filtres.locator('input[data-cle="etats"][data-valeur="ecartee"]').check();
+  await cocherFiltre(filtres.locator('input[data-cle="etats"][data-valeur="ecartee"]'));
   await filtres.getByRole('button', { name: 'Appliquer' }).click();
   await expect(page.locator('.rs-piste')).toHaveCount(1);
   await expect(page.locator('[data-piste="a"]')).toBeVisible();

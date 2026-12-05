@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import {
   test, expect, connecter, attendreCalme, estTelephone, ecrireDocument, lireDocument, listerDocuments,
+  cocherFiltre,
 } from './outils.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/devis-vocabulaire/', import.meta.url));
@@ -91,8 +92,8 @@ test('E2 la phrase d’état compte actifs, à confirmer et à trancher ; recher
   await expect(dialogue(page).getByRole('checkbox', { name: 'À confirmer' })).toBeVisible();
   await expect(dialogue(page).getByRole('checkbox', { name: 'Appris (correction)' })).toBeVisible();
   await capturer(page, info, 'E2-fenetre-filtres');
-  await dialogue(page).getByRole('checkbox', { name: 'À confirmer' }).check();
-  await dialogue(page).getByRole('checkbox', { name: 'Actif' }).check();
+  await cocherFiltre(dialogue(page).getByRole('checkbox', { name: 'À confirmer' }));
+  await cocherFiltre(dialogue(page).getByRole('checkbox', { name: 'Actif' }));
   await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
   expect(await ordre(page)).toEqual(['tableau', 'prise_double', 'gaine']); // « ou » dans un groupe
   await expect(page.locator('[data-action="filtres"] .compteur-filtres')).toHaveText('2');

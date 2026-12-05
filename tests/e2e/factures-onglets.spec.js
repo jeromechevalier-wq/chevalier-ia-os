@@ -4,7 +4,7 @@
 // Tous les tests posent window.__facturesVues = true (crochet des émulateurs : la page à vues joue le rôle de LA liste), sauf P6.11 (première moitié) et P6.19 (l'interrupteur livré : allumé, sans crochet).
 // Les noms sont inventés (« Point Q Matériaux ») ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cocherFiltre } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/factures-onglets/', import.meta.url));
@@ -141,7 +141,7 @@ test('P6.4 retour sur Factures : l’état gardé (vue, filtre, recherche, tri) 
   await expect(compteurMenu(page)).toHaveText(/^8/);
   await page.getByLabel('Rechercher une facture').fill('FA-2026');
   await page.locator('[data-action="filtres"]').click();
-  await page.getByRole('dialog').getByRole('checkbox', { name: FOURNISSEUR }).check();
+  await cocherFiltre(page.getByRole('dialog').getByRole('checkbox', { name: FOURNISSEUR }));
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   await page.locator('button[data-tri="montant"]').click();
   await expect(lignes(page)).toHaveCount(2);
