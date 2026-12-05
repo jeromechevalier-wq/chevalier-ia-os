@@ -88,6 +88,16 @@ Constat qui a fait naître la règle : dans l'espace pilote, la page Fournisseur
 - Une action du « + » (ou un bouton posé par un module sur l'écran d'un autre) dont le fichier n'arrive pas montre le message « Impossible d'ouvrir cet écran pour le moment. Réessaie. »
 - Aucun texte, bouton, menu ni adresse ne change pour l'utilisateur : seule l'attente change de place (elle ne bloque plus l'accueil).
 
+## Blocs repliables : un seul composant (05/12/2026, dessins validés par Jérôme ; PR 956, pas encore fusionnée au moment d'écrire)
+- Les blocs d'une fiche ou d'un écran (cadre « À négocier », « Payé en trop »…) passent tous par le composant commun `js/os/bloc-repliable.js` : aucun mot de métier dedans, le titre, le résumé, le ⓘ et le corps viennent de l'écran.
+- Replié, le bloc garde sa **ligne de titre et un résumé sur cette même ligne** (le chiffre clé, par exemple « Payé en trop · 240 € ») : rien n'est perdu en repliant, et le corps reste dans la page (une lecture en cours continue).
+- Une donnée manquante dans le résumé s'écrit « – ⓘ » (même composant que partout, règle du 02/12/2026) : la ligne ne disparaît jamais.
+- L'appli retient ouvert / fermé **par type d'écran et par bloc** (mémoire locale du navigateur) : ce qu'on replie sur la fiche d'un fournisseur l'est sur la fiche de tous les fournisseurs, sans toucher aux autres écrans. Sans mémoire locale, le bloc marche et reprend son état de départ.
+- Un nouvel écran qui a des blocs utilise ce composant, jamais un `<details>` ou un cadre refait à la main.
+
+## Avant toute PR qui touche des fichiers js chargés par l'index (règle C4, 05/12/2026)
+- `npm run precharger -- --verifier` (dossier `tests/`) doit être **vert** avant d'ouvrir la PR : il vérifie la liste des fichiers préchargés par l'index (`scripts/prechargement.js`). Un fichier js ajouté, renommé ou retiré sans mettre cette liste à jour rend la PR rouge ou ralentit l'accueil. Rappelé aussi dans `docs/tests.md`.
+
 ## Même comportement partout
 - Affaire et projet fonctionnent pareil (même ordre des blocs, mêmes boutons, mêmes listes déroulantes). Livrable et activité (bloc « À faire ») aussi : clic sur le texte = modifier sur place ; clic sur la date = changer la date ; rond = terminer ; menu « … » = actions rares seulement. Peu de clics. *(2026-10-17)*
 - Une liste déroulante change l'étape ou la phase ; la bande en haut est un simple indicateur. *(2026-10-17)*

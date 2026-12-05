@@ -1,5 +1,45 @@
 # À faire au début de la prochaine session
 
+## Rapport du 05/12/2026 (fin de la nuit du 04 au 05/12 : onglets à deux niveaux, chargement, corrections graphiques)
+
+Ce qui est écrit « rapporté par la session » n'a pas pu être vérifié dans le dépôt.
+
+### Sujets de la nuit
+
+| Sujet | PR | État |
+|---|---|---|
+| Chargement à la demande des écrans | 953 | **fusionnée** |
+| Onglets à deux niveaux (coque) | 954 | **fusionnée** ; trois écarts à montrer à Jérôme : pas de menu « Plus » à côté de « Créer la fiche » ; à la création d'une fiche depuis « Examiner », la saisie en cours est perdue ; la facture n'est pas reliée à l'agence créée, elle est retrouvée par SIREN |
+| 7 corrections graphiques et blocs repliables | 956 | brouillon, tests verts, **EN ATTENTE de Jérôme** ; écarts aux dessins : fiche toujours ouverte sans flèche, historique IBAN déplacé sous la fiche, titres en 16 px au lieu de 18, « Fermer la facture » remplacé par la croix du sous-onglet, résumé « Payé en trop » sans durée |
+| Réglages du Courrier sans bouton d'export | 955 | brouillon, tests verts ; le critère 9.8 (« boîtes lues et mot de passe, Jérôme seul ») n'est pas codé : PR séparée avec relecture Fable |
+| Installateur de base d'essai, option `--voisine-reelle` | 957 | relue par Fable, corrigée, brouillon |
+| Allumer les 3 pages à vues | 951 | brouillon, attend l'essai de Jérôme |
+| Ménage de l'ancien code de contestation | 952 | brouillon, attend l'essai de Jérôme |
+| Anciennes PR 806, 804, 615, 597 | 806, 804, 615, 597 | en conflit, volontairement laissées |
+
+### Base d'essai
+- Plan en lecture seule écrit. L'installation attend **3 gestes de Jérôme** : `cloud-sql-proxy`, mot de passe du compte `postgres` rangé dans un fichier privé (droits 600), accord de sauvegarde à la demande.
+- Risque : la restauration est commune aux deux bases ; alternative : une instance propre (coût non vérifié).
+
+### Restent à Jérôme
+- Barre d'actions : pages 5 et 6 des dessins à valider.
+- Harmonisation de la liste à vues : fournir la capture « avant ».
+- Recherche globale.
+- **N12** : republier le site du premier client. **N13** : les 20 vraies factures. **N18** : contrôle de santé sur GitHub (attend Fable ou un workflow).
+
+### Points ouverts
+1. Écarts de la PR 950 : filtres de vue retirables ; titre et colonnes perdus au retour d'onglet.
+2. Écarts de la PR 951 : Kanban des Factures retiré, totaux par colonne, compteur.
+3. Message « Payé en trop » à revoir.
+4. Tests instables : « Contrôle du prix en cours… » et T1 IBAN (expiré une fois sous charge).
+5. Droits `indicateurs` : migrations 027 et 036 à installer, avec accord.
+6. Code mort : `tableauachats/fenetre-resultat*.js`.
+7. L'en-tête d'essai à blanc est absent de CORS.
+8. EB-R1 à R7 ne tournent pas sur GitHub (pas de PostgreSQL en CI).
+
+### Ce qui n'a pas pu être vérifié
+- Le contenu exact des PR non fusionnées (956, 955, 957, 951, 952) vient du rapport de la session, pas d'une relecture dans cette PR de docs.
+
 ## Rapport du 04/12/2026 (nuit du 03/12 : Courrier, 7b, vues listes et onglets)
 
 Ce qui est écrit « rapporté par la session » n'a pas pu être vérifié dans le dépôt.
