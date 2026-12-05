@@ -47,9 +47,9 @@ describe('P6.1 poste d’une ligne et aller-retour avec la coque', () => {
     assert.equal(adresseFournisseur('a b/c', 'f 1'), 'achatsfactures/fournisseur/a%20b%2Fc/f%201');
     assert.equal(adresseFacture('f1'), 'achatsfactures/examiner/f1');
   });
-  test('P6.5 sans fournisseur reconnu : la facture dans son propre onglet ; fiches illisibles : null (la ligne s’ouvre comme avant, une panne n’est jamais « sans fournisseur »)', () => {
-    const sans = { ...LIGNE, fiche_fournisseur: null };
-    assert.deepEqual(posteDeLigne(sans), { cle: cleDeChose('facture', 'f1'), type: 'facture', titre: 'Facture FA-1', adresse: 'achatsfactures/examiner/f1' });
+  test('P6.5 sans fournisseur reconnu : l’onglet du NOM LU sur la facture (dessin du 05/12 : remplace « la facture s’ouvre seule ») ; fiches illisibles : null (la ligne s’ouvre comme avant, une panne n’est jamais « sans fournisseur »)', () => {
+    const sans = { ...LIGNE, fiche_fournisseur: null, fournisseur: 'TEST Matériaux Essai SARL' };
+    assert.deepEqual(posteDeLigne(sans), { cle: cleDeChose('fournisseur-sans-fiche', 'test matériaux essai sarl'), type: 'fournisseur-sans-fiche', titre: 'TEST Matériaux Essai SARL', adresse: 'achatsfactures/fournisseur-sans-fiche/TEST%20Mat%C3%A9riaux%20Essai%20SARL/f1' });
     assert.equal(posteDeLigne(sans, { fichesLues: false }), null);
     assert.equal(posteDeLigne({ ...LIGNE, fiche_fournisseur: { id: 'fo1', nom: '  ' } }).titre, 'Fournisseur');
     assert.equal(posteDeLigne(null), null);

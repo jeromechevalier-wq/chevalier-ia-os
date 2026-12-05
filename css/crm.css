@@ -231,7 +231,7 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 .page-affaires { max-width: none; }
 .kanban { display: flex; gap: var(--esp-4); align-items: flex-start; overflow-x: auto; padding-bottom: var(--esp-5); min-height: 60vh; scroll-snap-type: x proximity; }
 .colonne {
-  flex: 1 1 0; min-width: 200px; max-width: 340px; display: flex; flex-direction: column; max-height: calc(100vh - 260px - var(--h-barre-postes));
+  flex: 1 1 0; min-width: 200px; max-width: 340px; display: flex; flex-direction: column; max-height: calc(100vh - 260px - var(--h-barres-postes));
   background: var(--panneau2); border: 1px solid var(--bordure); border-top: 3px solid var(--couleur); border-radius: var(--rayon-carte); scroll-snap-align: start;
   transition: background var(--transition), box-shadow var(--transition);
 }
