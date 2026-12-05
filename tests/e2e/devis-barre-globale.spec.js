@@ -81,7 +81,7 @@ test('3 cas vide : moins de 2 lettres, aucun devis, devis archivé ou remplacé 
   await c.fill('d'); // la barre ne cherche qu'à partir de 2 lettres (MIN_LETTRES), comme pour les fiches
   await expect(liste(page).locator('.suggestion')).toHaveCount(0);
   await c.fill('DEV-2026');
-  await expect(liste(page).locator('.suggestion')).toHaveCount(1);
+  await expect(liste(page).locator('.suggestion:not(.suggestion-pied)')).toHaveCount(1); // le pied « Voir tous les résultats » (H5, 05/12/2026) n'est pas un résultat
   await expect(liste(page)).not.toContainText('DEV-2026-10-20-009');
   await expect(liste(page)).not.toContainText('DEV-2026-10-21-004');
 });
@@ -91,7 +91,7 @@ test('4 cas d’erreur : un devis dont l’affaire a disparu reste trouvable par
   await connecter(page);
   const c = await champ(page);
   await c.fill('DEV-2026-10-22');
-  await expect(liste(page).locator('.suggestion')).toHaveCount(1);
+  await expect(liste(page).locator('.suggestion:not(.suggestion-pied)')).toHaveCount(1); // le pied « Voir tous les résultats » (H5, 05/12/2026) n'est pas un résultat
   await c.press('Enter');
   await expect(page).toHaveURL(/#\/devis\/voir\/d9$/);
   await expect(page.locator('.coquille')).toBeVisible();

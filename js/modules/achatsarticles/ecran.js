@@ -15,7 +15,7 @@ import { h, icone, remplir, vider, toast, iconeInfo } from '../../os/ui.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { comboPoids, comptesPoids, poidsDeDepart, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
-import { lien, remplacerAdresse } from '../../os/router.js';
+import { lien, naviguer, remplacerAdresse } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_ARTICLES, FILTRE_SUGGESTIONS, ROUTE_LISTE, filtreEncorePose } from './compteur-menu.js';
 import { obtenirBadge, verifierAcces } from '../../os/acces-base.js';
@@ -98,8 +98,9 @@ function carteEtat(zone, etat, relancer) {
 }
 
 /** Monte l'écran dans `conteneur`. Rend la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). */
+/** `seul` (H5, décision 12 du 05/12/2026) : identifiant d'un article (adresse `achatsarticles/liste/<id>`, ouverte depuis un résultat de la recherche globale) : la liste ne montre que cette ligne, sans filtre ni départ « Poids € », avec une pastille qui ramène à toute la liste. */
 /** `filtre` (A21) : dernier segment de l'adresse (`suggestions` = filtre « Suggestions IA à valider » déjà allumé, ouvert depuis « Articles à grouper » du menu). */
-export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, chargerEcharts, filtre = null } = {}) {
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, chargerEcharts, filtre = null, seul = null } = {}) {
   let vivant = true;
   // Toutes les lectures de l'écran (premier chargement, relectures après une action, fenêtre « Association ») SANS la vue lente du « Poids € » :
   // elle est lue à part (chargerPoids), une fois, et ses chiffres sont gardés (le poids ne change que quand des factures sont acceptées).
@@ -126,7 +127,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   let departPose = false;
   /** Vrai dès que la personne touche à la recherche, aux filtres (en un clic, fenêtre, pastilles, « Tout effacer », « Tout afficher », Poids €) ou au tri :
    *  le départ « Poids € » ne se pose plus (un booléen, pas une comparaison d'objets : « Tout afficher » remet le même objet vide). */
-  let utilisateurAChange = filtreAdresse; // A21 : un filtre venu de l'adresse est un choix ; le départ « Poids € » ne le remplace pas
+  let utilisateurAChange = filtreAdresse || seul !== null; // A21 : un filtre venu de l'adresse est un choix ; le départ « Poids € » ne le remplace pas
 
   // ---------------------------------------------------------------- éléments fixes
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
@@ -173,7 +174,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   // 040 : les refus en cours de la lecture, pour la pastille « Refusé par … » et la fenêtre Association. Les noms des membres de l'espace ne sont pas lus
   // ici (module à un seul compte, sans identifiant d'espace) : le prénom vient de l'adresse (prenomDe, repli b).
   const contexteRefus = () => ({ parArticle: refusParArticle(donnees?.refus), moi, membres: null, references: donnees?.references ?? [] });
-  const affiches = () => trierArticles(filtrerArticles(liste(), criteres), tri);
+  const affiches = () => (seul !== null ? liste().filter((x) => String(x.article.id) === String(seul)) : trierArticles(filtrerArticles(liste(), criteres), tri));
 
   // ---------------------------------------------------------------- affichage
   function maj() {
@@ -218,7 +219,11 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       reessayer: poidsEtat === 'erreur' ? () => { void chargerPoids(); } : null });
     const parAssociation = vueAssociationsActive(criteres);
     const pastilles = pastillesArticles(criteres, parAssociation).filter((p) => actif === null || p.cle !== 'etats');
-    remplir(zonePastilles, pastilles.map((p) => h('span', { class: 'pastille-filtre', dataset: { pastille: `${p.cle}-${p.valeur}` } }, p.libelle,
+    const uneLigne = seul !== null ? liste().find((x) => String(x.article.id) === String(seul)) : null;
+    remplir(zonePastilles,
+      seul !== null ? h('span', { class: 'pastille-filtre', dataset: { role: 'pastille-article-seul' } }, uneLigne ? `Article : ${uneLigne.article.designation}` : 'Article : introuvable',
+        h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': 'Voir tous les articles', onclick: () => naviguer(ROUTE_LISTE) }, icone('x', { taille: 12 }))) : null,
+      pastilles.map((p) => h('span', { class: 'pastille-filtre', dataset: { pastille: `${p.cle}-${p.valeur}` } }, p.libelle,
       h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => { utilisateurAChange = true; criteres = retirerPastille(criteres, p); maj(); } }, icone('x', { taille: 12 })))),
     pastilles.length > 1 ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: () => { utilisateurAChange = true; criteres = { ...CRITERES_ARTICLES_VIDES, recherche: criteres.recherche }; maj(); } }, 'Tout effacer') : null);
     // A39 : les critères « de colonne seulement » (menu: false) ne sont proposés que s'ils sont le critère courant (clic sur l'en-tête de leur colonne).

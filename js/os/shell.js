@@ -13,10 +13,9 @@ import { modeTestAllume, definirModeTest, surModeTest } from './mode-test.js';
 import { connexionNeutre, maisonNeutre, nomAfficheMaison, logoMaison } from './identite-maison.js';
 import { pagesTechniquesCachees } from './acces-reserve.js';
 import { ajouterPhotosConnexion } from './connexion-photos.js';
+import { saisieAssezLongue, limiterGroupes, fusionnerStatuts, texteErreurModule, iconeDuType, routeResultats } from './recherche-logique.js';
 
 // Routes sans entrée de menu -> entrée allumée à leur place (l'écran principal de leur module).
-/** Écrans qui gardent la barre de recherche et le bouton « + » du haut (les autres : Veille, Automatisations, Maintenance, réglages, journal, assistant…). */
-const PAGES_AVEC_OUTILS = ['crm/accueil', 'crm/personnes', 'crm/organisations', 'crm/affaires', 'projets/', 'devis/editeur', 'devis/voir', 'devis/liste', 'devis/relances', 'devis/statistiques', 'devis/bordereau', 'devis/vocabulaire'];
 /** Écrans d'une « application de module » (règle générale du 27/11/2026, docs/consignes-ui.md) : pas de menu à gauche ni de barre du haut de la coque ; l'écran porte son propre en-tête
  *  (maison › nom de l'appli à gauche, statistiques puis roue dentée à droite). La maison de l'en-tête ramène à l'accueil de l'espace, où le menu revient. */
 export const PAGES_APPLICATION = ['achatsfactures/pile', 'achatsfactures/tableau', 'achatsfactures/reglages'];
@@ -404,21 +403,40 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   const boutonRecherche = h('button', { type: 'button', class: 'bouton-icone bouton-recherche-mobile', 'aria-label': 'Rechercher', dataset: { role: 'ouvrir-recherche' },
     onclick: () => { coquille.classList.toggle('recherche-ouverte'); if (coquille.classList.contains('recherche-ouverte')) setTimeout(() => recherche.focus(), 0); } }, icone('search', { taille: 20 }));
 
-  // Recherche globale : résultats groupés (Personnes, Organisations, Affaires) fournis par les modules.
+  // Recherche globale (H5, décisions du 05/12/2026) : résultats groupés fournis par les modules (`api.rechercher(saisie, { tout })` → { groupes, statuts? }).
+  // Un module qui plante n'est plus ignoré en silence (décision 14) : une ligne dit que ses types n'ont pas pu être cherchés, avec « Réessayer ».
+  const nomDuModule = (id) => MODULES.find((m) => m.id === id)?.libelle || id;
+  const chercher = (saisie, { tout = false } = {}) => {
+    if (!saisieAssezLongue(saisie)) return { groupes: [], statuts: [] };
+    const groupes = [];
+    const statuts = [];
+    for (const [id, api] of apis.entries()) {
+      try {
+        const r = api.rechercher?.(saisie, { tout }) || {};
+        groupes.push(...(r.groupes || []));
+        statuts.push(...(r.statuts || []));
+      } catch (e) {
+        console.warn('Recherche : un module a échoué', e);
+        statuts.push({ cle: `erreur:${id}`, etat: 'erreur', texte: texteErreurModule(api.typesRecherche, nomDuModule(id)), types: api.typesRecherche || [], reessayer: true });
+      }
+    }
+    return { groupes: groupes.map((g) => ({ ...g, icone: g.icone ?? iconeDuType(g.titre) })), statuts: fusionnerStatuts(statuts) };
+  };
+  // La page « Résultats » s'ouvre dans un onglet de travail (décision 11) : la navigation est marquée « vient d'un geste du haut » (comme le menu), donc elle ouvre un onglet au lieu de remplacer l'actif.
+  const ouvrirDansOnglet = (route) => { marquerMenu(lien(route)); naviguer(route); };
+  const ouvrirResultats = (saisie) => ouvrirDansOnglet(routeResultats(saisie));
   const recherche = champIntelligent({
     etiquette: 'Rechercher', placeholder: 'Rechercher (/)', icone: 'search', classe: 'recherche-globale',
     fournir: (saisie) => {
-      const groupes = [];
-      // Un module qui échoue ne coupe pas la recherche des autres.
-      for (const api of apis.values()) {
-        try { groupes.push(...(api.rechercher?.(saisie)?.groupes || [])); } catch (e) { console.warn('Recherche : un module a échoué', e); }
-      }
-      return { groupes };
+      const r = chercher(saisie);
+      return { groupes: limiterGroupes(r.groupes), statuts: r.statuts }; // 3 résultats par groupe (décision 9)
     },
+    pied: (saisie) => ({ pied: true, saisie: String(saisie).replace(/\s+/g, ' ').trim(), libelle: `Voir tous les résultats pour « ${String(saisie).replace(/\s+/g, ' ').trim()} »`, chemin: routeResultats(saisie) }),
     lienDe: (el) => (el?.chemin ? lien(el.chemin) : null),
     surChoix: (el) => {
       if (!el?.chemin) return;
-      naviguer(el.chemin);
+      if (el.pied) ouvrirResultats(el.saisie);
+      else naviguer(el.chemin);
       coquille.classList.remove('recherche-ouverte');
       setTimeout(() => { recherche.effacer(); recherche.entree.blur(); }, 0);
     },
@@ -561,10 +579,10 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   document.addEventListener('keydown', surToucheRepli);
 
   function activer(route) {
-    // La recherche du haut et le gros bouton « + » ne servent que sur l'Accueil, Personnes, Organisations, Affaires, Projets, l'éditeur, la liste des devis et le Catalogue (25/10/2026).
-    const avecOutils = PAGES_AVEC_OUTILS.some((p) => route === p || route.startsWith(p.endsWith('/') ? p : `${p}/`));
-    coquille.classList.toggle('sans-outils', !avecOutils);
+    // Décisions 7 et 8 (05/12/2026) : la recherche du haut et le « + » sont sur TOUTES les pages ; seules les « applications de module » (en-tête à elles) n'ont pas la barre.
     const modeAppli = PAGES_APPLICATION.includes(route);
+    const avecOutils = !modeAppli;
+    coquille.classList.toggle('sans-outils', !avecOutils);
     coquille.classList.toggle('mode-appli', modeAppli);
     if (modeAppli) ouvrirMobile(false);
     coquille.classList.toggle('outils-defilent', route === 'devis/editeur' || route.startsWith('devis/editeur/') || route.startsWith('devis/voir/'));
@@ -604,5 +622,5 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   }
   // Un écran qui éteint le filtre de son adresse (remplacerAdresse, A21) ne recharge rien : le menu rallume quand même l'entrée de la nouvelle adresse.
   const arretRemplacement = surAdresseRemplacee((route) => activer(route));
-  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), majClient, arreter: () => { arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); arretCaptures(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
+  return { contenu, activer, posteDeEcran: (route) => postesDeEcran.posteDeEcran(route), rechercherTout: (saisie) => chercher(saisie, { tout: true }), ouvrirDansOnglet, majClient, arreter: () => { arretRemplacement(); arretAnnulation(); arretAnnulationDemande(); arretAnnulationSous(); arretCaptures(); barrePostes.arreter(); barreSousPostes.arreter(); arretsEcoutes.forEach((f) => { try { f?.(); } catch { /* déjà arrêtée */ } }); arretAffichageBadges(); for (const { entree } of entreesBadge) definirBadge(entree.module, 0); compteursVivants = false; clearTimeout(minuteurCompteurs); arretAffichageCompteurs(); for (const { entree } of entreesCompteur) annoncerCompteur(entree.compteur.cle, null); document.removeEventListener('keydown', surTouche); document.removeEventListener('keydown', surToucheTiroir); document.removeEventListener('keydown', surToucheRepli); window.removeEventListener('resize', surRedimension); surBascule.removeEventListener?.('change', majRepli); } };
 }

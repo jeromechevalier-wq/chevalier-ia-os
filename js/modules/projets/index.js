@@ -29,12 +29,16 @@ export function arreter() {
 // ---------------------------------------------------------------- recherche globale
 
 /** Résultats groupés pour la recherche de la barre supérieure : { groupes: [{ titre, resultats }] }. */
-export function rechercher(saisie) {
+/** Types que ce module cherche. */
+export const typesRecherche = ['Projets'];
+
+/** `tout` : la page « Résultats » (tous les résultats, type vide compris) ; sinon la liste déroulante du haut. */
+export function rechercher(saisie, { tout = false } = {}) {
   const projets = D.etat.projets.filter((p) => !p.archive).map((p) => {
     const pers = CRM.personne(p.personneId);
     const org = CRM.organisation(p.organisationId);
     return { id: p.id, libelle: L.libelleAvecTest(p.titre, p.test), sousTitre: [org?.nom, pers?.nom].filter(Boolean).join(' · '), extra: [org?.nom, pers?.nom].filter(Boolean).concat(L.estTest(p) ? ['test'] : []), chemin: `projets/projets/${p.id}` };
   });
-  const resultats = L.rechercherSuggestions(saisie, projets, {}).resultats;
-  return { groupes: resultats.length ? [{ titre: 'Projets', resultats }] : [] };
+  const resultats = L.rechercherSuggestions(saisie, projets, tout ? { max: Infinity } : {}).resultats;
+  return { groupes: resultats.length || tout ? [{ titre: 'Projets', resultats }] : [] };
 }

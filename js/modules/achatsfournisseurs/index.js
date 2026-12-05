@@ -1,6 +1,7 @@
 // Module Achats « Fournisseurs » (24/11/2026) : montage LÉGER (étape 4B du temps de chargement, 05/12/2026). Réservé à un seul compte (`seulJerome`, js/os/registre.js).
 // Ce fichier ne garde que la ligne de la page Déploiement. Tout ce qui dessine (la liste, la fiche d'un fournisseur, les réglages) est dans ecrans.js, chargé quand on l'ouvre
 // (js/os/ecrans-differes.js). Routes : achatsfournisseurs/liste, et achatsfournisseurs/liste/<identifiant> pour la fiche d'un fournisseur (A67). Aucune donnée dans Firebase.
+import { rechercherAchats } from '../achatscommun/recherche-achats.js';
 import { creerEcransDifferes } from '../../os/ecrans-differes.js';
 import { ETAPES_DEPLOIEMENT_ACHATS } from '../achatscommun/deploiement.js';
 
@@ -22,7 +23,9 @@ export function arreter() {
   E.charges()?.arreterEcrans(); // l'écran monté ; rien à arrêter si aucun écran n'a été ouvert
 }
 
-/** Pas de recherche globale pour ce module. */
-export function rechercher() {
-  return { groupes: [] };
+export const typesRecherche = ['Fournisseurs'];
+
+/** Recherche globale (H5) : les résultats viendront d'une porte du serveur, pas encore ouverte : en attendant, une ligne grise dit « pas encore disponible » (js/modules/achatscommun/recherche-achats.js). */
+export function rechercher(saisie, options) {
+  return rechercherAchats('Fournisseurs', saisie, options);
 }

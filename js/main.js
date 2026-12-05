@@ -31,6 +31,7 @@ import { objectifsDepart as objectifsNeutres, CONFIG_NEUTRE } from './modules/cr
 import { h, icone, lirePreference, vider, remplir, toast } from './os/ui.js';
 import { afficherBandeauOrdinateur } from './os/bandeau-ordinateur.js';
 import { monterModules, blocEchecMontage, EchecMontage } from './os/montage.js';
+import { saisieDeRoute } from './os/recherche-logique.js';
 
 appliquerTheme(lirePreference('theme', 'sombre'));
 demarrerPwa();
@@ -270,7 +271,7 @@ function afficherRoute(route) {
       coquille.activer(segs.join('/'));
       return;
     }
-    if (segs[0] !== 'reglages' && !(segs[0] === 'journal' && segs.length === 1) && !(m0 && dansPortail.includes(m0.id))) {
+    if (segs[0] !== 'reglages' && !(segs[0] === 'journal' && segs.length === 1) && saisieDeRoute(segs.join('/')) === null && !(m0 && dansPortail.includes(m0.id))) {
       session.vue?.quitter?.();
       session.vue = { cle: 'introuvable', quitter: null };
       vider(coquille.contenu);
@@ -300,6 +301,21 @@ function afficherRoute(route) {
       accueil: portail ? null : { village: besoinsMaison.length > 0, preferences: preferencesAccueil, ecrire: (p) => ecrirePreferences({ uid: session.compte.uid, ...p }), relire: () => lirePreferences({ uid: session.compte.uid }) }, // carte « Mon accueil »
       surMarque: () => { coquille.majClient(espaceRacineAffiche()); nommerOngletMaison(); }, // Mon espace d'une maison : le nom et le logo enregistrés s'affichent tout de suite (menu, barre du haut, onglet)
     });
+  } else if (saisieDeRoute(segs.join('/')) !== null) { // page « Résultats » de la recherche globale (H5, décision 11) : écran de la coque, servi même sans module, un onglet par saisie
+    const saisie = saisieDeRoute(segs.join('/'));
+    cle = `recherche:${saisie}`;
+    afficher = () => {
+      import('./os/recherche-resultats.js').then((mod) => {
+        if (!session || session.vue?.cle !== cle) return; // l'utilisateur est déjà ailleurs
+        vider(coquille.contenu);
+        session.vue.quitter?.();
+        session.vue.quitter = mod.monterResultats(coquille.contenu, { saisie, chercher: coquille.rechercherTout, ouvrir: coquille.ouvrirDansOnglet });
+      }).catch((e) => {
+        console.warn(e);
+        if (session?.vue?.cle === cle) { vider(coquille.contenu); coquille.contenu.append(h('p', { class: 'erreur', role: 'alert' }, 'Impossible d’ouvrir cet écran pour le moment. Réessaie.')); }
+      });
+      return null;
+    };
   } else if (segs[0] === 'journal' && segs.length === 1) { // Journal des modifications : écran de la coque, servi même sans le module Affaires
     cle = 'journal';
     afficher = () => rendreJournal(coquille.contenu);
