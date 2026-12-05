@@ -2,4 +2,5 @@
 // en mode émulateurs SEULEMENT (comme le portail). Hors émulateurs, le crochet est ignoré.
 import { MODE_EMULATEURS } from '../../os/firebase.js';
 
-export const haussesAVues = (interrupteur) => interrupteur === true || (MODE_EMULATEURS && window.__haussesVues === true);
+// `window.__haussesAncienne = true` (émulateurs seulement) rejoue l'ANCIENNE page, code gardé en sommeil, pour ses tests.
+export const haussesAVues = (interrupteur) => (interrupteur === true && !(MODE_EMULATEURS && window.__haussesAncienne === true)) || (MODE_EMULATEURS && window.__haussesVues === true);

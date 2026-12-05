@@ -40,7 +40,7 @@ test('P2.1 les 4 vues fournies, leur ordre, leurs champs, gelées ; vue inconnue
   assert.equal(vueParId('toutes').nom, 'Toutes les factures');
   assert.equal(VUE_PAR_DEFAUT, 'a-controler');
   assert.ok(vueParId(VUE_PAR_DEFAUT));
-  assert.equal(adresseDeVue('toutes'), 'achatsfactures/dev/toutes');
+  assert.equal(adresseDeVue('toutes'), 'achatsfactures/liste', 'par défaut : l’interrupteur livré (allumé)');
 });
 
 test('P2.2 appliquerVue : chaque vue garde les bonnes factures, la liste reçue n’est pas modifiée', () => {
