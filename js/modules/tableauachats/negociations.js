@@ -249,7 +249,7 @@ export function rendreNegociations(conteneur, { lire = lireEcranNegociations, ve
       lettres = r.factures === null ? lettresSecours(lignes)
         : lettresFournisseurs(r.factures, fenetrePeriode(), lignes.map((l) => ({ fournisseur_id: l.fournisseur_id, fournisseur: l.fournisseur })).filter((p) => p.fournisseur_id));
       lecture = 'ok';
-      if (dev && !silencieux) void (recompter ?? recompterNegociations)(); // le chiffre du menu suit la liste revenue (nécessaire au retour sur l'onglet : la coque ne relit pas) 
+      if (dev && !silencieux) void (recompter ?? (() => recompterNegociations({ partage: true })))(); // partage = prend la lecture du menu une seule fois (voir lireNegociationsPourEcran) // le chiffre du menu suit la liste revenue (nécessaire au retour sur l'onglet : la coque ne relit pas) 
     } catch (e) {
       if (!vivant || numero !== numeroLecture) return true;
       if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; rendre(); return false; }
