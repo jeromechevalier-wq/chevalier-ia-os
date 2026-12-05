@@ -46,7 +46,7 @@ export function creerEcransDifferes(importer) {
   }
 
   function afficher(conteneur, segs, ctx) {
-    if (ecrans) return ecrans.afficher(conteneur, segs, ctx);
+    if (ecrans) { tour += 1; return ecrans.afficher(conteneur, segs, ctx); } // chemin direct ; un affichage différé encore en route (fichier tout juste arrivé) est annulé
     const moi = ++tour;
     let parti = false;
     let quitterEcran = null;
@@ -54,8 +54,14 @@ export function creerEcransDifferes(importer) {
     charger().then((m) => {
       if (parti || moi !== tour) return; // l'utilisateur est déjà ailleurs
       vider(conteneur);
-      const q = m.afficher(conteneur, segs, ctx);
-      if (typeof q === 'function') quitterEcran = q;
+      try {
+        const q = m.afficher(conteneur, segs, ctx);
+        if (typeof q === 'function') quitterEcran = q;
+      } catch (e) {
+        // L'écran a planté pendant son montage différé : jamais une zone vide ni une erreur muette, le même message que pour un fichier absent.
+        console.error('Montage de l’écran impossible', e);
+        if (moi === tour) remplir(conteneur, blocEchecEcran());
+      }
     }, (e) => {
       console.warn('Chargement de l’écran impossible', e);
       if (parti || moi !== tour) return;
@@ -65,10 +71,20 @@ export function creerEcransDifferes(importer) {
   }
 
   /** Une action qui a besoin des écrans (« + », bouton posé ailleurs) : elle les fait venir puis s'exécute ; fichier introuvable : un message, jamais une erreur muette. */
-  const action = (faire) => (...args) => charger().then((m) => faire(m, ...args), (e) => {
-    console.warn('Chargement de l’écran impossible', e);
-    toast('Impossible d’ouvrir cet écran pour le moment. Réessaie.', { type: 'erreur' });
-  });
+  // Pendant que le fichier arrive, la même action redemandée (double clic, touche répétée) est ignorée : jamais deux fenêtres empilées. Le curseur « occupé » dit que ça vient.
+  const action = (faire) => {
+    let enAttente = false;
+    return (...args) => {
+      if (ecrans) return Promise.resolve(faire(ecrans, ...args)); // fichier déjà là : tout de suite, comme avant
+      if (enAttente) return Promise.resolve();
+      enAttente = true;
+      document.body.style.cursor = 'progress';
+      return charger().then((m) => faire(m, ...args), (e) => {
+        console.warn('Chargement de l’écran impossible', e);
+        toast('Impossible d’ouvrir cet écran pour le moment. Réessaie.', { type: 'erreur' });
+      }).finally(() => { enAttente = false; document.body.style.cursor = ''; });
+    };
+  };
 
   return {
     afficher,

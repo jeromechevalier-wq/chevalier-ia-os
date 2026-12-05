@@ -8,7 +8,10 @@
 //  C8 lien profond : la page rechargée sur l'adresse d'un écran l'ouvre.
 //  R  la page Réglages d'un module attend son fichier d'écrans puis range les sections dans l'ordre du registre (le même qu'au second passage, sans attente).
 //  P  le « + » de la barre du haut fait venir les écrans du module avant d'agir.
-import { test, expect, connecter, creerPersonne, attendreCalme, JEROME } from './outils.js';
+import { test, expect, connecter, creerPersonne, creerAffaire, ecrireDocument, lireDocument, attendreCalme, JEROME } from './outils.js';
+
+// Titres attendus des onglets de travail après un ancien lien (tests « L ») : ceux que la coque donne à l'adresse d'arrivée.
+const TITRES = { devis: 'Devis', crm: 'Accueil', factures: 'Factures' };
 
 const MODULES = ['crm', 'projets', 'devis', 'veille', 'reseauxsociaux', 'rdv', 'automatisations', 'pilotage', 'tableaudebord', 'mcp', 'console', 'achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats'];
 // Gros fichiers d'écran qui ne doivent jamais partir avant l'ouverture de leur écran (liste fixée : spec, critère C2).
@@ -141,3 +144,81 @@ test('P le « + » de la barre du haut fait venir les écrans du module : « Per
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(scripts).toContain(fichierEcrans('crm'));
 });
+
+// ---------------------------------------------------------------- correctifs de la relecture (05/12/2026)
+
+test('P2 double déclenchement pendant que le fichier arrive : deux fois « n » de suite n’ouvrent qu’UNE fenêtre « Personne »', async ({ page }) => {
+  let arrive = false;
+  await page.route('**/js/modules/crm/ecrans.js', async (route) => { await new Promise((r) => { setTimeout(r, 700); }); arrive = true; await route.continue(); });
+  await connecter(page, JEROME, { route: 'projets/projets', attendreAccueil: false });
+  await expect(page.locator('.coquille')).toBeVisible();
+  await expect(attente(page)).toHaveCount(0);
+  await attendreCalme(page);
+  await page.locator('#contenu').click({ position: { x: 5, y: 5 } }); // le focus hors de tout champ : le raccourci « n » est écouté
+  await page.keyboard.press('n');
+  await page.keyboard.press('n');
+  expect(arrive, 'les deux frappes partent avant l’arrivée du fichier').toBe(false);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect.poll(() => arrive).toBe(true);
+  await attendreCalme(page);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  // Une fois la fenêtre fermée, l'action marche de nouveau (le drapeau « en attente » est retombé).
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.keyboard.press('n');
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+});
+
+test('M un écran qui plante pendant son montage différé : le message d’échec et « Réessayer », jamais une zone vide ; le menu reste utilisable', async ({ page }) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'le fichier d’écrans est remplacé exprès par un écran qui plante' });
+  await creerPersonne('p1', { nom: 'Camille Exemple' });
+  await page.route('**/js/modules/veille/ecrans.js', (route) => route.fulfill({ contentType: 'text/javascript', body: 'export function afficher() { throw new Error("écran en panne (essai)"); }\nexport function arreterEcrans() {}\n' }));
+  await connecter(page);
+  await page.evaluate(() => { location.hash = '#/veille/contenus'; });
+  await expect(echec(page)).toBeVisible();
+  await expect(echec(page).locator('p')).toHaveText('Cet écran n’a pas pu se charger.');
+  await expect(echec(page).getByRole('button', { name: 'Réessayer' })).toBeVisible();
+  await expect(attente(page)).toHaveCount(0);
+  await page.locator('.menu').getByRole('link', { name: 'Personnes', exact: true }).click();
+  await expect(page.locator('.tableau-personnes')).toContainText('Camille Exemple');
+});
+
+test('O l’onglet « Devis » d’une affaire quand le fichier d’écrans n’arrive pas : le message et « Réessayer » à la place du rond, jamais un rond sans fin', async ({ page }) => {
+  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'le fichier d’écrans du module Devis est bloqué exprès' });
+  await creerAffaire('a1', { titre: 'Affaire exemple' });
+  await page.route('**/js/modules/devis/ecrans.js', (route) => route.abort('failed'));
+  await connecter(page, JEROME, { route: 'crm/affaires/a1', attendreAccueil: false });
+  await page.locator('[role="tab"][data-onglet="devis"]').click();
+  const onglet = page.locator('.onglet-devis');
+  await expect(onglet.locator('[data-role="echec-ecran"]')).toBeVisible();
+  await expect(onglet.locator('[data-role="echec-ecran"] p')).toHaveText('Cet écran n’a pas pu se charger.');
+  await expect(onglet.getByRole('button', { name: 'Réessayer' })).toBeVisible();
+  await expect(onglet.locator('[data-etat="chargement"]')).toHaveCount(0);
+  // La fiche redessinée (une donnée change) garde le message : pas de retour au rond.
+  await ecrireDocument('crm_affaires/a1', { ...(await lireDocument('crm_affaires/a1')), titre: 'Affaire exemple modifiée' });
+  await expect.poll(() => page.evaluate(() => document.body.innerText.includes('Affaire exemple modifiée') || [...document.querySelectorAll('input, textarea')].some((c) => c.value === 'Affaire exemple modifiée')), { message: 'la fiche a été redessinée avec le nouveau titre' }).toBe(true);
+  await attendreCalme(page);
+  await expect(page.locator('.onglet-devis [data-role="echec-ecran"]')).toBeVisible();
+  await expect(page.locator('.onglet-devis [data-etat="chargement"]')).toHaveCount(0);
+});
+
+// Un ancien lien ouvert à froid : l'écran redirige pendant son montage, qui arrive maintenant APRÈS l'activation de la coque sur l'ancienne adresse.
+for (const cas of [
+  { nom: 'devis/fiche/<id>', route: 'devis/fiche/inconnu', arrivee: /#\/devis\/voir\/inconnu$/, titre: TITRES.devis },
+  { nom: '#/crm', route: 'crm', arrivee: /#\/crm\/accueil$/, titre: TITRES.crm },
+  { nom: 'achatsfactures/pile', route: 'achatsfactures/pile', arrivee: /#\/achatsfactures\/liste$/, titre: TITRES.factures },
+]) {
+  test(`L ancien lien ouvert à froid (${cas.nom}) : l’adresse d’arrivée, UN seul onglet de travail, au bon titre`, async ({ page }) => {
+    test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'l’écran des Factures n’a pas de base ici : il affiche son propre message' });
+    await connecter(page, JEROME, { route: cas.route, attendreAccueil: false });
+    await expect(page.locator('.coquille')).toBeVisible();
+    await expect(page).toHaveURL(cas.arrivee);
+    await expect(attente(page)).toHaveCount(0);
+    await attendreCalme(page);
+    const onglets = page.locator('[data-role="barre-postes"] .poste');
+    console.log(`@@ONGLETS ${cas.nom} : ${JSON.stringify(await onglets.allTextContents())}`);
+    await expect(onglets).toHaveCount(1);
+    await expect(onglets.first()).toHaveText(cas.titre);
+    await expect(onglets.first()).toHaveAttribute('aria-selected', 'true');
+  });
+}

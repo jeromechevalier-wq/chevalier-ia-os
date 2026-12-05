@@ -25,6 +25,12 @@ test('4B.0 la page Réglages n’est plus dans le noyau : js/main.js et js/os/es
   assert.match(lire('js/os/reglages-differe.js'), /import\('\.\/reglages\.js'\)/);
 });
 
+test('4B.5 (relecture, point 9) page Réglages : une section qui plante pendant le montage différé donne le message d’échec, comme un fichier absent', () => {
+  const r = lire('js/os/reglages.js');
+  assert.match(r, /try \{ poser\(\); \} catch \(e\) \{[^\n]*\n\s*console\.error\([^\n]*\n\s*remplir\(contenu, blocEchecEcran\(\)\);/);
+  assert.match(r, /if \(!etat\.vivant\) return;\n\s*try \{ poser\(\); \}/, 'jamais après avoir quitté la page');
+});
+
 test('4B.1 chaque module déclaré a son index.js (monté par la coque) et son ecrans.js (chargé à la demande)', () => {
   assert.deepEqual(Object.keys(DOSSIERS).sort(), MODULES_DECLARES.map((m) => m.id).sort(), 'js/os/modules.js monte exactement les modules déclarés');
   for (const dossier of Object.values(DOSSIERS)) {

@@ -322,7 +322,13 @@ export function monterReglages(conteneur, segs, ctx) {
     if (!attentes.length) poser();
     else {
       contenu.append(blocChargementEcran());
-      Promise.all(attentes).then(() => { if (etat.vivant) poser(); }, (e) => {
+      Promise.all(attentes).then(() => {
+        if (!etat.vivant) return;
+        try { poser(); } catch (e) { // une section a planté pendant le montage différé : le message d'échec, jamais une partie droite vide
+          console.error('Montage des réglages du module impossible', e);
+          remplir(contenu, blocEchecEcran());
+        }
+      }, (e) => {
         console.warn('Chargement des réglages du module impossible', e);
         if (etat.vivant) remplir(contenu, blocEchecEcran());
       });

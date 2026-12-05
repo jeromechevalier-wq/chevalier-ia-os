@@ -2,9 +2,9 @@
 // ce que le module pose sur les affaires (pastille, mot d'état, bouton), la recherche, le « + » et le contrôle du déploiement. Tout ce qui dessine (les six écrans, les réglages,
 // le contenu de l'onglet « Devis » d'une affaire) est dans ecrans.js, chargé quand on l'ouvre (js/os/ecrans-differes.js). Les routes sont décrites en tête d'ecrans.js.
 // Le module lit le CRM (étapes des affaires) : le socle commun démarre avant lui (le module Devis ne dépend d'aucun autre module ; le CRM complet tourne si Affaires est actif).
-import { h } from '../../os/ui.js';
+import { h, remplir } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
-import { creerEcransDifferes } from '../../os/ecrans-differes.js';
+import { creerEcransDifferes, blocEchecEcran } from '../../os/ecrans-differes.js';
 import * as D from './donnees.js';
 import * as CRM from '../crm/donnees.js';
 import { estExpire } from './logique.js';
@@ -53,16 +53,25 @@ let arretSignal = null;
 // Onglet « Devis » de la fiche d'une affaire. Écrans déjà là : le vrai onglet (onglet-affaire.js). Sinon : le même onglet (libellé, icône, compteur) avec « chargement » dedans,
 // et les écrans sont demandés ; à leur arrivée, `signaler()` fait redessiner la fiche, qui reçoit alors le vrai contenu. Un seul élément d'attente par affaire.
 const attentesOnglet = new Map(); // affaireId -> élément d'attente
+let echecOnglet = false; // le fichier d'écrans n'est pas arrivé : les onglets montrent le message d'échec
 function ongletDeAffaire(affaireId) {
   if (!affaireId) return null;
   const ecrans = E.charges();
   if (ecrans) return ecrans.ongletDevisDeAffaire(affaireId);
   let element = attentesOnglet.get(affaireId);
   if (!element) {
-    element = h('div', { class: 'onglet-devis', dataset: { section: 'affaire-devis' } },
-      h('div', { class: 'chargement', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement', 'aria-hidden': 'true' }), LIBELLE_CHARGEMENT));
+    // Fichier d'écrans déjà en échec (le navigateur ne le redemandera pas avant un rechargement) : le message et « Réessayer » tout de suite, jamais un rond sans fin.
+    element = h('div', { class: 'onglet-devis', dataset: { section: 'affaire-devis' } }, echecOnglet ? blocEchecEcran()
+      : h('div', { class: 'chargement', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement', 'aria-hidden': 'true' }), LIBELLE_CHARGEMENT));
     attentesOnglet.set(affaireId, element);
-    E.charger().then(() => { attentesOnglet.clear(); signaler(); }, (e) => console.warn('Chargement de l’onglet Devis impossible', e));
+    if (!echecOnglet) {
+      E.charger().then(() => { attentesOnglet.clear(); signaler(); }, (e) => {
+        console.warn('Chargement de l’onglet Devis impossible', e);
+        echecOnglet = true;
+        for (const el of attentesOnglet.values()) remplir(el, blocEchecEcran()); // « Cet écran n'a pas pu se charger. » + « Réessayer », à la place du rond
+        attentesOnglet.clear();
+      });
+    }
   }
   return { id: 'devis', libelle: 'Devis', icone: 'file-text', element, compteur: compteurOnglet(devisDeAffaire(D.etat.devis, affaireId), D.estPretDevis()) };
 }
@@ -95,6 +104,7 @@ export function arreter() {
   E.charges()?.arreterEcrans(); // l'écran monté, les attentes de PDF, les onglets des affaires, l'origine du « Retour » : rien à arrêter si aucun écran n'a été ouvert
   document.querySelector('.menu-pop')?.remove(); // comme avant : un menu ouvert ne survit pas à l'arrêt du module
   attentesOnglet.clear();
+  echecOnglet = false;
   retirerPastille?.(); retirerPastille = null;
   retirerEtat?.(); retirerEtat = null;
   retirerOnglet?.(); retirerOnglet = null;

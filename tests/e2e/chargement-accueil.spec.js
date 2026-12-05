@@ -15,11 +15,11 @@ import { test, expect, connecter, connecterCompte, ecrireDocument, creerPersonne
 
 // Plafonds = valeur mesurée le 05/12/2026 (PR B, compte d'essai, accueil #/crm/accueil) + une marge d'une vingtaine de fichiers (une vraie dérive fait échouer le test).
 // Mesuré avant la PR B (main du 05/12/2026) : 398 fichiers chez Jérôme (tous les modules de la racine), 181 chez un client (Affaires + Projets).
-// Mesuré après : 206 chez Jérôme (moins 48 % ; le critère C1 demande au plus 258, soit moins 35 %), 153 à 164 chez un client selon les essais (moins 9 à 15 % : son accueil EST un écran
-// du module Affaires, dont les fiches importent les écrans des Projets ; chez lui, seule la page Réglages et quelques fichiers quittent le démarrage ; le test du client s'arrête
-// dès que le menu est visible, pendant que les écrans arrivent encore, d'où l'écart d'un essai à l'autre). Le plafond de Jérôme reste sous 258.
+// Mesuré après : 206 chez Jérôme (moins 48 % ; le critère C1 demande au plus 258, soit moins 35 %), 164 chez un client, compté jusqu'à l'accueil AFFICHÉ comme chez Jérôme
+// (moins 9 % : son accueil EST un écran du module Affaires, dont les fiches importent les écrans des Projets ; chez lui, seule la page Réglages et quelques fichiers quittent
+// le démarrage). Le plafond de Jérôme reste sous 258 ; celui du client reste sous les 181 d'avant (marge courte, 8 fichiers : un chantier qui en ajoute le dit dans sa PR).
 const PLAFOND_JEROME = 228;
-const PLAFOND_CLIENT = 185;
+const PLAFOND_CLIENT = 172;
 const ALICE = 'alice@exemple.test';
 const MESSAGE = 'Impossible de charger cette partie de l’application.';
 // Le noyau = l'entrée et les fichiers préchargés par index.html (liste tenue à jour par scripts/prechargement.js, vérifiée par tests/prechargement.test.js).
@@ -122,6 +122,7 @@ test.describe('chez un client de la plateforme', () => {
     await expect(page.locator('.coquille')).toBeVisible();
     await expect(page.locator('.menu').getByRole('link', { name: 'Personnes', exact: true })).toBeVisible();
     await expect(page.locator('.menu').getByRole('link', { name: 'Projets', exact: true })).toBeVisible();
+    await expect(page.locator('.page-accueil')).toBeVisible(); // comme chez Jérôme : on compte jusqu'à l'accueil AFFICHÉ (son fichier d'écrans est arrivé), pas jusqu'au menu
     info.annotations.push({ type: 'mesure', description: `${scripts.length} fichiers JS jusqu'à l'accueil du client` });
     console.log(`@@MESURE chargement-accueil client : ${scripts.length} fichiers JS`);
     expect(doubles(scripts), 'fichiers demandés deux fois').toEqual([]);
