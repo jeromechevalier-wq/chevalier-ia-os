@@ -17,7 +17,8 @@ export const POSTES_PARTAGES = Object.freeze({
 // GABARIT À DEUX NIVEAUX (05/12/2026) : une chose parente porte une rangée de sous-onglets. `fiche` = { titre } : le 1er sous-onglet, toujours là, sans croix ; `element` = { type, titreProvisoire } :
 // le segment qui suit l'identifiant ouvre cet élément en sous-onglet (clé `<type>:<identifiant>`). `etiquette` : petit texte à côté du nom de l'onglet du haut. `identifiantEstNom` : l'identifiant
 // EST le nom de la chose (titre = ce nom, clé insensible à la casse et aux espaces) ; `sansNom` : valeur de l'identifiant quand le nom est inconnu (titre `titreSansNom`, sans étiquette).
-// Ajouter un type de liste à deux niveaux = ajouter une ligne ici ; rien d'autre dans js/os/ ne parle de facture ni de fournisseur.
+// `element.segments` (facultatif) : le début d'adresse des ÉLÉMENTS quand un autre module que celui de la fiche les monte ; `element.rangs` (par défaut [2] : identifiant puis élément).
+// Ajouter un type de liste à deux niveaux = ajouter une ligne ici ; rien d'autre dans js/os/ ne parle de facture, de fournisseur ni de chantier.
 export const POSTES_DE_CHOSE = Object.freeze([
   Object.freeze({
     segments: Object.freeze(['achatsfactures', 'fournisseur']), type: 'fournisseur', titreProvisoire: 'Fournisseur', rangs: Object.freeze([1, 2]),
@@ -28,15 +29,32 @@ export const POSTES_DE_CHOSE = Object.freeze([
     fiche: Object.freeze({ titre: 'Fiche fournisseur', icone: 'building-2' }), element: Object.freeze({ type: 'facture', titreProvisoire: 'Facture', icone: 'file-text' }),
     etiquette: 'fiche à créer', identifiantEstNom: true, sansNom: '_inconnu', titreSansNom: 'Fournisseur inconnu',
   }),
+  // Un chantier : la fiche (budget, factures reliées, dépenses par mois) est montée par le module Chantiers, chaque facture ouverte par le module Factures (page Examiner), dans le MÊME onglet père.
+  Object.freeze({
+    segments: Object.freeze(['achatschantiers', 'chantier']), type: 'chantier', titreProvisoire: 'Chantier', rangs: Object.freeze([1]),
+    fiche: Object.freeze({ titre: 'Fiche chantier', icone: 'folder-kanban' }),
+    element: Object.freeze({ type: 'facture', titreProvisoire: 'Facture', icone: 'file-text', segments: Object.freeze(['achatsfactures', 'chantier']), rangs: Object.freeze([2]) }),
+  }),
 ]);
+
+/**
+ * Les « familles » d'adresses d'une chose parente : celle de la FICHE (`segments`, `rangs`) et, quand la ligne le dit (`element.segments`), celle des ÉLÉMENTS ouverts en sous-onglet, montés par un
+ * AUTRE module que la fiche (un chantier : sa fiche sous `achatschantiers/chantier/<id>`, ses factures sous `achatsfactures/chantier/<id>/<facture>`). Les deux désignent le MÊME onglet père
+ * (même clé). Une ligne sans `element.segments` n'a qu'une famille : le comportement d'avant, à l'identique.
+ */
+function famillesDe(t) {
+  const familles = [{ segments: t.segments, rangs: t.rangs }];
+  if (t.element?.segments) familles.push({ segments: t.element.segments, rangs: t.element.rangs ?? [2] });
+  return familles;
+}
 
 /** Le poste de chose d'une route, ou null (adresse mal formée, segment vide : jamais d'exception, la règle ordinaire s'applique). */
 export function posteDeChose(route, lienDe) {
   const morceaux = route.split('/');
   for (const t of POSTES_DE_CHOSE) {
-    const n = t.segments.length;
-    if (!t.segments.every((m, i) => morceaux[i] === m)) continue;
-    if (!t.rangs.includes(morceaux.length - n) || morceaux.slice(n).some((m) => m === '')) continue;
+    const fam = famillesDe(t).find((f) => f.segments.every((m, i) => morceaux[i] === m) && f.rangs.includes(morceaux.length - f.segments.length) && !morceaux.slice(f.segments.length).some((m) => m === ''));
+    if (!fam) continue;
+    const n = fam.segments.length;
     const id = morceaux[n];
     const sansNom = Boolean(t.identifiantEstNom) && id === t.sansNom;
     const identifiant = t.identifiantEstNom && !sansNom ? normaliserIdentifiant(id) : id;
@@ -46,7 +64,7 @@ export function posteDeChose(route, lienDe) {
     const lienEncode = (segs) => lienDe(segs.map(encodeURIComponent).join('/'));
     const chose = { cle: cleDeChose(t.type, identifiant), type: t.type, titre, adresse: lienEncode(morceaux), titreProvisoire: !t.identifiantEstNom, chose: true };
     if (t.fiche) {
-      chose.fiche = { titre: t.fiche.titre, adresse: lienEncode(morceaux.slice(0, n + 1)), icone: t.fiche.icone ?? null };
+      chose.fiche = { titre: t.fiche.titre, adresse: lienEncode([...t.segments, id]), icone: t.fiche.icone ?? null };
       chose.etiquette = t.etiquette && !sansNom ? t.etiquette : null;
       chose.sous = morceaux.length - n === 2 && t.element
         ? { cle: `${t.element.type}:${morceaux[n + 1]}`, titre: t.element.titreProvisoire, adresse: lienEncode(morceaux), icone: t.element.icone ?? null }
@@ -74,7 +92,7 @@ function reprendreSous(magasin, ancien, chose, route, lienDe) {
   for (const s of ancien.sous) {
     const prefixe = `${t.element.type}:`;
     if (!s.cle.startsWith(prefixe)) continue;
-    const neuf = posteDeChose([...t.segments, idChose, s.cle.slice(prefixe.length)].join('/'), lienDe)?.sous;
+    const neuf = posteDeChose([...(t.element.segments ?? t.segments), idChose, s.cle.slice(prefixe.length)].join('/'), lienDe)?.sous;
     if (neuf) magasin.ouvrirSous(chose.cle, { ...neuf, titre: s.titre });
   }
 }

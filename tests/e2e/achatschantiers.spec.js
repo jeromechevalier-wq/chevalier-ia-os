@@ -32,6 +32,7 @@ const CHIFFRES = [
  * Les appels reçus sont gardés dans window.__appels ; les données vivent dans window.__faux (les actions les modifient comme le ferait n8n).
  */
 async function poserFauxReseau(page, options = {}) {
+  await page.addInitScript(() => { window.__chantiersAncienne = true; }); // ces tests décrivent la fenêtre « Modifier » (repli sans onglets)
   await page.addInitScript(({ chantiers, chiffres, favoris, lectureEnPanne, refus, chiffresEnPanne }) => {
     const faux = { chantiers: structuredClone(chantiers), chiffres, favoris: [...favoris], lectureEnPanne, refus, chiffresEnPanne };
     window.__faux = faux;
