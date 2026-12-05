@@ -22,7 +22,8 @@ import { monterFactureSous } from './onglet-facture-sous.js';
 import { posteDeLigne, adresseFacture, titreFactureDansOnglet, TYPE_POSTE_FACTURE } from './onglets-liens.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { adresseChantier, TITRE_CHANTIER_PAR_DEFAUT } from '../achatscommun/onglet-chantier-liens.js';
-import { adresseArticle } from '../achatscommun/onglet-article-liens.js';
+import { adresseArticle, TITRE_ARTICLE_PAR_DEFAUT } from '../achatscommun/onglet-article-liens.js';
+import { lireNomArticle } from '../achatscommun/onglet-article-donnees.js';
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
   if (document.querySelector('link[data-achatsfactures]')) return;
@@ -110,7 +111,10 @@ export function afficher(conteneur, segs, ctx = {}) {
     return quitter;
   }
   if (dansArticle) {
-    // Ouverte à froid, l'onglet du haut s'appelle « Article » : il prendra le nom de l'article quand la fiche sera montrée (la facture lue ne dit pas le nom de l'article interne).
+    // Ouverte à froid, l'onglet du haut s'appelle « Article » : la facture lue ne dit pas le nom de l'article interne, on le lit (articles_reference) et on nomme l'onglet si son titre est encore provisoire.
+    if (poste?.nommer && poste.titre === TITRE_ARTICLE_PAR_DEFAUT) {
+      void lireNomArticle(decodeURIComponent(segs[1])).then((nom) => { if (nom && poste.titre === TITRE_ARTICLE_PAR_DEFAUT) { try { poste.nommer(nom); } catch (e) { console.warn('Article : onglet non nommé', e?.message); } } });
+    }
     montee = monterFactureSous(conteneur, { factureId: segs[2], poste });
     conteneur.scrollTop = 0;
     return quitter;

@@ -116,7 +116,7 @@ export function departGarde(etat) {
 /** `poste` : l'onglet de travail donné par la coque (onglets à deux niveaux) : un clic de ligne d'un article groupé ouvre l'ONGLET de l'article ; sans lui, la fenêtre « Groupe » comme avant (repli). Il garde aussi la recherche, les filtres, le tri et le défilement de la liste (`poste.garder`).
  *  `ouvrirGroupe` : identifiant d'un article interne (adresse `achatsarticles/liste/groupe/<id>`, « Modifier » de la fiche) : la fenêtre « Groupe » s'ouvre dès la première lecture, puis l'adresse redevient celle de la liste. */
 /** `filtre` (A21) : dernier segment de l'adresse (`suggestions` = filtre « Suggestions IA à valider » déjà allumé, ouvert depuis « Articles à grouper » du menu). */
-export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null } = {}) {
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true } = {}) {
   let vivant = true;
   // Toutes les lectures de l'écran (premier chargement, relectures après une action, fenêtre « Association ») SANS la vue lente du « Poids € » :
   // elle est lue à part (chargerPoids), une fois, et ses chiffres sont gardés (le poids ne change que quand des factures sont acceptées).
@@ -131,6 +131,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   // Onglets à deux niveaux : la recherche, les filtres, le tri et le défilement sont gardés dans l'onglet de la liste et repris au retour (un état illisible = départ habituel).
   const gardeDepart = filtre === null && seul === null ? departGarde(poste?.etat) : null; // « liste/groupe/<id> » n'est qu'une adresse de passage : la liste reprend quand même son état
   let defilementRepris = false;
+  let retourVersArticle = null; // { id, nom } : la fenêtre « Groupe » a été ouverte par « Modifier » d'une fiche d'article ; sa fermeture ramène à cet onglet
   let dernierDefilement = Number.isFinite(gardeDepart?.defilement) ? gardeDepart.defilement : 0; // la DERNIÈRE position vue : garderEtat ne réécrit jamais celle du montage
   let criteres = gardeDepart ? gardeDepart.criteres : filtre === FILTRE_SUGGESTIONS ? appliquerFiltreRapide(CRITERES_ARTICLES_VIDES, 'suggere') : CRITERES_ARTICLES_VIDES;
   let filtreAdresse = filtreEncorePose(criteres); // filtre venu de l'adresse : éteint, l'adresse redevient celle de la liste sans filtre
@@ -390,7 +391,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
    * cas d'erreur de la coque : la fenêtre comme avant (repli, rien ne se perd).
    */
   function ouvrirOngletArticle(reference) {
-    if (!poste?.ouvrirOnglet || !reference) return false;
+    if (!ongletArticle || !poste?.ouvrirOnglet || !reference) return false;
     try { garderEtat(true); poste.ouvrirOnglet(posteDeArticle(reference.id, reference.nom)); return true; } catch (e) { console.warn('Articles : onglet non ouvert', e?.message); return false; }
   }
   function ouvrir(x) {
@@ -716,15 +717,23 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
         if (vivant) void chargerApres(ecritRefusOublie(af, refId));
       },
       // Fermer relit la liste : des articles ont pu être écrits avant un envoi en échec.
-      surFerme: () => { fenetre = null; void charger(true); },
+      surFerme: () => { fenetre = null; void charger(true); revenirALArticle(); },
       // A45 : cases décochées, message « N articles rapprochés. », état confirmé montré tout de suite, puis relecture jusqu'à le voir.
       surTermine: (message, ids, ecrit) => {
         fenetre = null; selection = [];
         try { retirerDuBandeau(ids); } catch (e) { console.warn('Articles : bandeaux', e?.message); }
         toast(message, { duree: 6000 });
         void chargerApres(ecrit ?? null);
+        revenirALArticle();
       },
     });
+  }
+  /** « Modifier » de la fiche d'un article : à la fermeture de la fenêtre « Groupe » (Enregistrer ou Annuler), la personne revient à l'onglet de l'article, relu par sa fiche. */
+  function revenirALArticle() {
+    const r = retourVersArticle;
+    retourVersArticle = null;
+    if (!r || !ongletArticle || !poste?.ouvrirOnglet) return;
+    try { poste.ouvrirOnglet(posteDeArticle(r.id, r.nom)); } catch (e) { console.warn('Articles : retour à l’article impossible', e?.message); }
   }
 
   // ---------------------------------------------------------------- démarrage : l'accès à la base d'abord, puis la lecture
@@ -745,7 +754,9 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       ouvrirGroupe = null;
       remplacerAdresse(ROUTE_LISTE);
       const membres = donnees ? liste().filter((y) => aUnRapprochement(y) && y.reference?.id === ref) : [];
+      retourVersArticle = { id: ref, nom: membres[0]?.reference?.nom ?? null };
       if (membres.length > 0) ouvrirLaFenetre(membres[0].reference, membres);
+      else { retourVersArticle = null; toast('Groupe introuvable : il a peut-être été défait ou la liste n’a pas pu être lue.', { duree: 6000 }); } // le « Modifier » de la fiche ne reste jamais sans réponse ; la liste reste là, l'onglet de l'article aussi
       garderEtat();
     }
   }

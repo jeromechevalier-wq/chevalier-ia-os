@@ -60,6 +60,25 @@ const TABLES = () => ({
     { article_fournisseur_id: 'a1', periode_mois: 12, article_reference_id: 'r1', article_moins_cher_id: 'a3', surcout_an: 100 },
     { article_fournisseur_id: 'a2', periode_mois: 12, article_reference_id: 'r1', article_moins_cher_id: 'a3', surcout_an: 50 },
   ],
+  // Les deux montants (migration 047) : A et B plus chers que C, le moins cher (au dernier prix comme au prix moyen). A : 100 € et 90 € ; B : 50 € et 40 € ; C : aucun montant (« le moins cher »).
+  v_hausses_calcul_surcout: [
+    { article_fournisseur_id: 'a1', article_reference_id: 'r1', fournisseur_id: 'f1', fournisseur: 'Matériaux Vallon', quantite_periode: 6, montant_periode: 630, nb_achats_periode: 2, periode_mois: 12, mois_couverts: 9,
+      article_moins_cher_id: 'a3', fournisseur_moins_cher: 'Dépôt des Pins', prix_dernier: 105, date_dernier: jour(40), prix_moins_cher: 100, date_moins_cher: jour(20), ecart_unitaire: 5, surcout_periode: 30, surcout_an: 100,
+      prix_moyen: 105, article_moins_cher_moyen_id: 'a3', fournisseur_moins_cher_moyen: 'Dépôt des Pins', montant_periode_moins_cher_moyen: 600, quantite_periode_moins_cher_moyen: 6, prix_moyen_moins_cher: 100,
+      ecart_unitaire_moyen: 5, surcout_periode_moyen: 30, surcout_an_moyen: 90, unite: 'sac' },
+    { article_fournisseur_id: 'a2', article_reference_id: 'r1', fournisseur_id: 'f2', fournisseur: 'Négoce Orvaline', quantite_periode: 3, montant_periode: 330, nb_achats_periode: 1, periode_mois: 12, mois_couverts: 9,
+      article_moins_cher_id: 'a3', fournisseur_moins_cher: 'Dépôt des Pins', prix_dernier: 110, date_dernier: jour(60), prix_moins_cher: 100, date_moins_cher: jour(20), ecart_unitaire: 10, surcout_periode: 30, surcout_an: 50,
+      prix_moyen: 110, article_moins_cher_moyen_id: 'a3', fournisseur_moins_cher_moyen: 'Dépôt des Pins', montant_periode_moins_cher_moyen: 300, quantite_periode_moins_cher_moyen: 3, prix_moyen_moins_cher: 100,
+      ecart_unitaire_moyen: 10, surcout_periode_moyen: 30, surcout_an_moyen: 40, unite: 'sac' },
+    { article_fournisseur_id: 'a3', article_reference_id: 'r1', fournisseur_id: 'f3', fournisseur: 'Dépôt des Pins', quantite_periode: 1, montant_periode: 100, nb_achats_periode: 1, periode_mois: 12, mois_couverts: 9,
+      article_moins_cher_id: null, fournisseur_moins_cher: null, prix_dernier: 100, date_dernier: jour(20), prix_moins_cher: null, date_moins_cher: null, ecart_unitaire: null, surcout_periode: null, surcout_an: null,
+      prix_moyen: 100, article_moins_cher_moyen_id: null, fournisseur_moins_cher_moyen: null, montant_periode_moins_cher_moyen: null, quantite_periode_moins_cher_moyen: null, prix_moyen_moins_cher: null,
+      ecart_unitaire_moyen: null, surcout_periode_moyen: null, surcout_an_moyen: null, unite: 'sac' },
+  ],
+  v_hausses_surcout_lignes: [
+    { article_fournisseur_id: 'a1', article_reference_id: 'r1', fournisseur_id: 'f1', fournisseur: 'Matériaux Vallon', ligne_id: 'l1', facture_id: 'h9', numero: 'FA-2026-0300', date_prix: jour(40), quantite: 4, montant_ht: 420, unite: 'sac',
+      ecart_unitaire: 5, surcout_ligne: 20, ecart_unitaire_moyen: 5, surcout_ligne_moyen: 20, article_moins_cher_id: 'a3', article_moins_cher_moyen_id: 'a3', mois_couverts: 9 },
+  ],
   v_td_articles_poids: [], v_refus_rapprochements: [], v_reglages_achats: [{ periode_mois: 12 }],
 });
 
@@ -79,7 +98,7 @@ async function demarrer(page, { ancienne = false, route = 'achatsarticles/liste'
     const f = window.__accesBase.fetchImpl;
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     const liste = (lignes) => rep(lignes, 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${lignes.length}` });
-    const PROPRES = new Set(['articles_fournisseur', 'articles_reference', 'rapprochements_articles', 'lignes_facture', 'v_td_prix_lignes', 'v_hausses_cartes', 'v_td_articles_poids', 'v_refus_rapprochements', 'v_reglages_achats']);
+    const PROPRES = new Set(['articles_fournisseur', 'articles_reference', 'rapprochements_articles', 'lignes_facture', 'v_td_prix_lignes', 'v_hausses_cartes', 'v_hausses_calcul_surcout', 'v_hausses_surcout_lignes', 'v_td_articles_poids', 'v_refus_rapprochements', 'v_reglages_achats']);
     window.__accesBase.fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
       const nom = u.pathname.replace('/rest/v1/', '');
@@ -175,7 +194,13 @@ test('B3 UN seul tableau de comparaison : lettres, « Le moins cher », écart r
   await expect(page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`)).toHaveCount(1);
   const lignes = page.locator(`${FICHE_AR} [data-role="tableau-comparaison"] tbody tr[data-membre]`);
   await expect(lignes).toHaveCount(3);
-  // classées par dépense : A = 630 € (a1), B = 330 € (a2), C = 100 € (a3)
+  // le moins cher en premier, puis par prix croissant (dessin B2) : C (100 €), A (105 €), B (110 €), la ligne du moins cher mise en valeur
+  await expect(lignes.nth(0)).toHaveAttribute('data-membre', 'a3');
+  await expect(lignes.nth(1)).toHaveAttribute('data-membre', 'a1');
+  await expect(lignes.nth(2)).toHaveAttribute('data-membre', 'a2');
+  await expect(lignes.nth(0)).toHaveClass(/fa-ligne-moins-cher/);
+  await expect(page.locator(`${FICHE_AR} .fa-ligne-moins-cher`)).toHaveCount(1);
+  // les lettres restent celles de la dépense : A = 630 € (a1), B = 330 € (a2), C = 100 € (a3)
   await expect(page.locator(`${FICHE_AR} tr[data-membre="a1"]`)).toHaveAttribute('data-lettre', 'A');
   await expect(page.locator(`${FICHE_AR} tr[data-membre="a2"]`)).toHaveAttribute('data-lettre', 'B');
   await expect(page.locator(`${FICHE_AR} tr[data-membre="a3"]`)).toHaveAttribute('data-lettre', 'C');
@@ -202,7 +227,19 @@ test('B4 la quantité est à côté de « Acheté 12 mois » ; le surcoût de l�
   const texte = await fiche.innerText();
   expect(texte).toMatch(/Acheté[^\n]*\n?[^\n]*1\s?060\s€\s·\s10 sac/); // 630 + 330 + 100 €, à côté de la quantité
   expect(texte).toMatch(/Surcoût \/ an/);
-  expect(texte).toMatch(/≈ 150\s€ au dernier prix/);
+  // les DEUX montants comme la fenêtre « Groupe » : au dernier prix (100 + 50) et au prix moyen (90 + 40), la ligne « Calcul : … », « Voir les achats → »
+  const deux = fiche.locator('[data-role="deux-montants"]');
+  await expect(deux.locator('[data-role="puce-dernier"]')).toContainText(/au dernier prix : ≈\s150\s€/);
+  await expect(deux.locator('[data-role="puce-moyen"]')).toContainText(/au prix moyen sur 9 mois : ≈\s130\s€/);
+  await expect(fiche.locator('[data-role="calcul-ligne"]')).toContainText(/Calcul : 150\s€ = A 100\s€ \+ B 50\s€/);
+  expect(await lectures(page, 'v_hausses_surcout_lignes')).toBe(0); // le détail ne se lit qu'au clic
+  await fiche.locator('[data-role="voir-achats"] summary').click();
+  await expect(fiche.locator('[data-role="detail-calcul"] table')).toBeVisible();
+  expect(await lectures(page, 'v_hausses_surcout_lignes')).toBe(1);
+  await fiche.locator('[data-role="voir-achats"] summary').click();
+  await fiche.locator('[data-role="deux-montants"] [data-role="voir-calcul"] summary').click();
+  await expect(fiche.locator('[data-role="phrase-grise"]')).toBeVisible();
+  await fiche.locator('[data-role="deux-montants"] [data-role="voir-calcul"] summary').click();
   expect(texte).toMatch(/Groupe · 3/);
   const resume = fiche.locator('[data-role="fiche-bloc-resume"]');
   await resume.scrollIntoViewIfNeeded();
@@ -273,6 +310,10 @@ test('B7 « Modifier » ouvre la même fenêtre « Groupe » qu’avant, sans on
   await capture(page, 'B7-modifier-groupe-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 800 } });
   await page.keyboard.press('Escape');
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
+  // Fable 5 : à la fermeture de la fenêtre (Annuler, Échap, Enregistrer), la personne revient à l'onglet de l'article, relu par sa fiche
+  await attendreFiche(page);
+  await expect(actif(page)).toHaveAttribute('title', ARTICLE);
+  expect(await hash(page)).toBe('#/achatsarticles/article/r1');
   // le clic sur l'onglet de la liste montre la liste (pas la fenêtre qui se rouvre) ; celui de l'article, sa fiche
   await ongletListe(page).click();
   await attendreListe(page);
@@ -281,12 +322,25 @@ test('B7 « Modifier » ouvre la même fenêtre « Groupe » qu’avant, sans on
   await attendreFiche(page);
 });
 
+test('B7 (suite) « Modifier » d’un groupe qui n’existe plus : « Groupe introuvable » (jamais un clic sans réponse), retour à l’article', async ({ page }) => {
+  await demarrer(page, { route: 'achatsarticles/liste/groupe/inconnu' });
+  await expect(page.getByText(/Groupe introuvable/)).toBeVisible();
+  await expect(page.locator('.dialogue-association')).toHaveCount(0);
+  await attendreListe(page);
+});
+
+test('B7 (suite) « Modifier » quand la liste est illisible : « Groupe introuvable » aussi', async ({ page }) => {
+  await demarrer(page, { route: 'achatsarticles/liste/groupe/r1', pannes: ['rapprochements_articles'] });
+  await expect(page.getByText(/Groupe introuvable/)).toBeVisible();
+  await expect(page.locator('.dialogue-association')).toHaveCount(0);
+});
+
 test('B8 repli sans la coque d’onglets : un clic de ligne ouvre la fenêtre « Groupe » comme avant', async ({ page }) => {
   await demarrer(page, { ancienne: true });
   await attendreListe(page);
   await ligne(page, 'a1').locator('td').nth(2).click();
   await expect(page.locator('.dialogue-association')).toBeVisible();
-  expect(await noms(page)).toEqual([TL]); // aucun onglet d'article
+  expect(await noms(page)).toEqual([TL]); // aucun onglet d'article ; `poste` reste donné (le crochet ne coupe que la décision du clic)
   await capture(page, 'B8-repli-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 800 } });
   await page.keyboard.press('Escape');
 });
@@ -315,6 +369,8 @@ test('B9 (suite) facture ouverte à froid depuis un article : sous-onglets Fiche
   await demarrer(page, { route: 'achatsfactures/article/r1/a1' });
   await expect.poll(() => sousNoms(page)).toEqual(['Fiche de l’article', 'FA-2026-0412']);
   await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(actif(page)).toHaveAttribute('title', ARTICLE); // Fable 1 : le nom de l'article interne est lu AVANT tout clic (pas « Article » en attendant d'ouvrir la fiche)
+  expect(await noms(page)).toEqual([TA]);
   await page.locator(`${SOUS} [role="tab"]`).first().click(); // « Fiche de l'article » : la fiche, pas un onglet piégé
   await attendreFiche(page);
   expect(await hash(page)).toBe('#/achatsarticles/article/r1');
@@ -350,7 +406,7 @@ test('B9 (suite) l’adresse de la liste ouverte à froid ne piège pas d’ongl
   expect(await noms(page)).toEqual([TL]);
 });
 
-test('B9 (suite) liste illisible : « Réessayer » ; la liste relit ses données au retour de l’onglet', async ({ page }) => {
+test('B9 (suite) la liste relit ses données au retour de l’onglet', async ({ page }) => {
   await demarrer(page);
   await attendreListe(page);
   const avant = await lectures(page, 'rapprochements_articles');
@@ -359,6 +415,24 @@ test('B9 (suite) liste illisible : « Réessayer » ; la liste relit ses donnée
   await ongletListe(page).click();
   await attendreListe(page);
   expect(await lectures(page, 'rapprochements_articles')).toBeGreaterThan(avant);
+});
+
+test('B9 (suite) liste illisible : « Réessayer » relit la liste', async ({ page }) => {
+  await demarrer(page, { pannes: ['rapprochements_articles'] });
+  const reessayer = page.locator('[data-action="reessayer"]').first();
+  await expect(reessayer).toBeVisible();
+  await expect(reessayer).toHaveText(/Réessayer/);
+  await page.evaluate(() => window.__pannesArticles.clear());
+  await reessayer.click();
+  await attendreListe(page);
+});
+
+test('B5 (suite) achats illisibles sur l’article lu : « Les achats n’ont pas pu être lus » avec « Réessayer » (jamais « Réessaie »)', async ({ page }) => {
+  await demarrer(page, { route: 'achatsarticles/lu/r1/a1', pannes: ['v_td_prix_lignes'] });
+  const bloc = page.locator(`${LU_AR} [data-role="bloc-factures-lu"]`);
+  await expect(bloc).toContainText('Les achats n’ont pas pu être lus');
+  await expect(bloc.locator('[data-action="reessayer"]')).toHaveText('Réessayer');
+  await expect(page.locator(`${LU_AR} [data-ligne="designation"]`)).toContainText('Ciment gris sac 35 kg'); // le reste de l'article lu reste lisible
 });
 
 test('B10 lisible en sombre et en clair, sans défilement horizontal', async ({ page }) => {

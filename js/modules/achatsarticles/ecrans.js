@@ -48,7 +48,9 @@ function ajouterFeuilleFiche() {
 
 export function afficher(conteneur, segs, ctx = {}) {
   // Crochet de test (émulateurs seulement, comme window.__chantiersAncienne) : `window.__articlesAncienne = true` rejoue l'ANCIENNE façon (un clic de ligne ouvre la fenêtre « Groupe ») pour ses tests.
-  const poste = MODE_EMULATEURS && window.__articlesAncienne === true ? null : (ctx?.poste ?? null);
+  // Le crochet ne coupe QUE la décision du clic de ligne (ongletArticle:false) : `poste` reste donné, la liste garde son état (recherche, filtres, tri, défilement) comme en production.
+  const ongletArticle = !(MODE_EMULATEURS && window.__articlesAncienne === true);
+  const poste = ctx?.poste ?? null;
   // La fiche d'un article interne : achatsarticles/article/<id> ; un article lu : achatsarticles/lu/<article interne>/<article du fournisseur> (plus long ou segment vide = adresse inconnue : la liste).
   if (segs[0] === 'article' && segs.length === 2 && segs[1] !== '') {
     quitter();
@@ -71,7 +73,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   // `liste/groupe/<article interne>` (« Modifier » de la fiche d'un article) : la liste s'ouvre avec la fenêtre « Groupe » de cet article, puis redevient `liste`.
   const groupe = segs[1] === 'groupe' && segs.length === 3 && segs[2] !== '' ? segs[2] : null;
   const seul = !groupe && segs[1] && segs[1] !== FILTRE_SUGGESTIONS && segs[1] !== 'groupe' ? segs[1] : null;
-  montee = rendreEcran(conteneur, { filtre: seul || groupe ? null : (segs[1] ?? null), seul, poste, ouvrirGroupe: groupe });
+  montee = rendreEcran(conteneur, { filtre: seul || groupe ? null : (segs[1] ?? null), seul, poste, ouvrirGroupe: groupe, ongletArticle });
   conteneur.scrollTop = 0;
   return quitter;
 }

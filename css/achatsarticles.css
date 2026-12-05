@@ -192,3 +192,6 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 .fa-ecart { display: inline-flex; padding: 1px var(--esp-3); border-radius: 999px; border: 1px solid var(--bordure-forte); font-size: var(--fs-petit); color: var(--texte); white-space: nowrap; }
 .fa-ecart-fort { font-weight: var(--poids-moyen); border-color: var(--retard); background: color-mix(in srgb, var(--retard) 18%, var(--panneau)); }
 .fa-bloc-courbe { min-width: 0; }
+.fa-table tr.fa-ligne-moins-cher { background: color-mix(in srgb, var(--succes) 12%, transparent); box-shadow: inset 3px 0 0 var(--succes); }
+.fa-surcout { display: grid; gap: var(--esp-2); min-width: 0; }
+.fa-surcout .cs-montants { margin: 0; }

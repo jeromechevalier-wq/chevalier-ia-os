@@ -95,7 +95,7 @@ describe('12 chantier et article : la liste avec cette seule ligne', () => {
   test('12.2 l’écran des articles lit l’identifiant de l’adresse et le sépare du filtre « suggestions »', () => {
     const ecrans = lire('js/modules/achatsarticles/ecrans.js');
     assert.match(ecrans, /segs\[1\] !== FILTRE_SUGGESTIONS/);
-    assert.match(ecrans, /rendreEcran\(conteneur, \{ filtre: seul \|\| groupe \? null : \(segs\[1\] \?\? null\), seul, poste, ouvrirGroupe: groupe \}\)/);
+    assert.match(ecrans, /rendreEcran\(conteneur, \{ filtre: seul \|\| groupe \? null : \(segs\[1\] \?\? null\), seul, poste, ouvrirGroupe: groupe(, ongletArticle)? \}\)/);
     const ecran = lire('js/modules/achatsarticles/ecran.js');
     assert.match(ecran, /seul !== null \? liste\(\)\.filter/);
     assert.match(ecran, /pastille-article-seul/);

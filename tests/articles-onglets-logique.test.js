@@ -12,6 +12,9 @@ import { construireListe, statistiquesLignes } from '../js/modules/achatsarticle
 import { posteDeChose, POSTES_DE_CHOSE } from '../js/os/postes-coque.js';
 import { cleDeChose } from '../js/os/postes.js';
 import { enEuros } from '../js/modules/achatscommun/courbe-prix.js';
+import { lireNomArticle } from '../js/modules/achatscommun/onglet-article-donnees.js';
+import { COLONNES_LIGNES_FICHE } from '../js/modules/achatsarticles/donnees.js';
+import { COLONNES_PRIX_LIGNES } from '../js/modules/tableauachats/colonnes.js';
 
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
@@ -97,7 +100,7 @@ describe('Tous les articles sur les onglets', () => {
     assert.equal(m.conclusion.prix, 100);
     assert.deepEqual(m.conclusion.autres, ['A', 'B']);
     assert.equal(m.conclusion.total, 150);
-    assert.equal(texteConclusion(m.conclusion, 'sac').replace(/\s/g, ' '), 'C est le moins cher (100,00 € / sac). Au même volume, tu paies ≈ 150,00 € de trop par an chez A et B.');
+    assert.equal(texteConclusion(m.conclusion, 'sac').replace(/\s/g, ' '), 'C est le moins cher (100,00 € / sac). Au même volume, tu paies ≈ 150 € de trop par an chez A et B.');
   });
 
   test('B2 conclusion sans comparaison possible ou prix égaux : « – » (donnée manquante) ou « même prix »', () => {
@@ -137,7 +140,9 @@ describe('Tous les articles sur les onglets', () => {
     assert.equal(sans.conclusion.total, null);
     const illisible = modeleFiche({ ...groupe(), surcouts: null });
     assert.equal(illisible.membres.find((r) => r.id === 'a1').enTrop.lecture, true);
-    assert.equal(illisible.resume.surcout, null);
+    assert.equal(illisible.resume.surcout.valeur, null);
+    assert.equal(illisible.resume.surcout.lecture, true);
+    assert.equal(illisible.conclusion.manqueSurcout, true);
   });
 
   test('B4 la quantité est à côté de « Acheté » : 10 sacs pour 1 060 € (6 + 3 + 1 sacs)', () => {
@@ -145,7 +150,9 @@ describe('Tous les articles sur les onglets', () => {
     assert.equal(m.resume.achete.quantite, 10);
     assert.equal(m.resume.achete.montant, 1060);
     assert.equal(m.resume.groupe, 3);
-    assert.equal(m.resume.surcout, 150);
+    assert.equal(m.resume.surcout.valeur, 150);
+    assert.equal(m.resume.surcout.partiel, false);
+    assert.equal(m.resume.surcout.valeur, m.conclusion.total, 'UN seul calcul : la conclusion et le Résumé disent le même chiffre');
     assert.equal(Math.round(m.resume.prixMoyen * 100) / 100, 106);
   });
 
@@ -169,6 +176,48 @@ describe('Tous les articles sur les onglets', () => {
     assert.equal(lignesDeLu(g.lignes, 'a2')[0].numero, null);
   });
 
+  test('Fable 2 : somme incomplète = « au moins ≈ X € » (partiel), jamais un total présenté comme complet', () => {
+    const m = modeleFiche(groupe({ surcouts: { a2: 50 } }));
+    assert.equal(m.resume.surcout.valeur, 50);
+    assert.equal(m.resume.surcout.partiel, true);
+    assert.equal(m.conclusion.partiel, true);
+    assert.match(texteConclusion(m.conclusion, 'sac').replace(/\s/g, ' '), /au moins ≈ 50 € de trop/);
+  });
+
+  test('Fable 3 : la base qui calcule sur une AUTRE période (24 mois pour 12) = « – » avec sa raison (cas G3 de la fenêtre « Groupe »)', () => {
+    const g = groupe();
+    const autre = new Map([...g.surcouts].map(([id, c]) => [id, { ...c, periode_mois: 24 }]));
+    const m = modeleFiche({ ...g, surcouts: autre });
+    assert.equal(m.resume.surcout.valeur, null);
+    assert.equal(m.resume.surcout.raison, 'G3');
+    assert.equal(m.membres.find((r) => r.id === 'a1').enTrop.manque, true);
+    assert.equal(m.conclusion.total, null);
+    assert.equal(m.conclusion.manqueSurcout, true);
+  });
+
+  test('B5 sans prix en unité de référence dans la base : la quantité et le prix moyen se calculent avec le coefficient enregistré', () => {
+    const g = groupe();
+    const sans = g.lignes.map((l) => ({ ...l, prix_unite_reference: null }));
+    const m = modeleFiche({ ...g, lignes: sans });
+    assert.equal(m.resume.achete.quantite, 10);
+    assert.equal(Math.round(m.resume.prixMoyen * 100) / 100, 106);
+  });
+
+  test('Fable 4 : un avoir ou une ligne sans quantité reste visible (prix « – »), hors de « Dépensé » et de « Acheté »', () => {
+    const g = groupe();
+    const avoir = { ...g.lignes[0], ligne_id: 'l9', date_prix: '2026-11-20', quantite: 0, montant_ht: -50, numero: 'AV-1' };
+    const negatif = { ...g.lignes[0], ligne_id: 'l8', date_prix: '2026-11-21', quantite: -2, montant_ht: -210, numero: 'AV-2' };
+    const l = lignesDeLu([...g.lignes, avoir, negatif], 'a1');
+    assert.deepEqual(l.map((x) => x.id), ['l8', 'l9', 'l1']);
+    assert.equal(l[0].prix, null);
+    assert.equal(l[1].prix, null);
+    assert.equal(l[2].prix, 105);
+    assert.deepEqual(totalQuantites(l), { total: 6, unite: 'sac' });
+    const m = modeleFiche({ ...g, lignes: [...g.lignes, avoir, negatif] });
+    assert.equal(m.resume.achete.montant, 1060);
+    assert.equal(m.membres.find((r) => r.id === 'a1').depense, 630);
+  });
+
   test('B1 les initiales de la pastille ne sont jamais vides', () => {
     assert.equal(initialesArticle('Ciment gris 35 kg'), 'CG');
     assert.equal(initialesArticle(''), 'A');
@@ -178,6 +227,38 @@ describe('Tous les articles sur les onglets', () => {
 
   test('modèle : article inconnu ou sans membre validé = null (la fiche dit « introuvable »)', () => {
     assert.equal(modeleFiche({ ...groupe(), refId: 'inconnu' }), null);
+  });
+});
+
+describe('Fable 1 : le nom d’un article ouvert à froid sur une facture', () => {
+  test('lireNomArticle lit le nom par l’identifiant (colonnes nommées, tri), rend null sans nom ou en cas d’erreur', async () => {
+    let demande = null;
+    const client = { lire: async (vue, o) => { demande = { vue, o }; return { lignes: [{ id: 'r1', nom: '  Ciment gris  ' }] }; } };
+    assert.equal(await lireNomArticle('r1', client), 'Ciment gris');
+    assert.equal(demande.vue, 'articles_reference');
+    assert.deepEqual(demande.o.colonnes, ['id', 'nom']);
+    assert.deepEqual(demande.o.filtres, [['id', 'eq', 'r1']]);
+    assert.ok(demande.o.tri.length > 0);
+    assert.equal(await lireNomArticle('r1', { lire: async () => ({ lignes: [] }) }), null);
+    assert.equal(await lireNomArticle('r1', { lire: async () => { throw new Error('panne'); } }), null);
+    assert.equal(await lireNomArticle('', client), null);
+  });
+});
+
+describe('verrous de code (suite)', () => {
+  test('Fable 8 : les colonnes lues par la fiche sont toutes des colonnes de la vue lue par Prix et hausses (COLONNES_PRIX_LIGNES)', () => {
+    for (const c of COLONNES_LIGNES_FICHE) assert.ok(COLONNES_PRIX_LIGNES.includes(c), `colonne inconnue de la vue : ${c}`);
+  });
+  test('Fable 6 : le crochet de test ne coupe que la décision du clic (ongletArticle:false), `poste` reste donné ; il est réservé aux émulateurs', () => {
+    const ecrans = sansComm(lire('js/modules/achatsarticles/ecrans.js'));
+    assert.match(ecrans, /MODE_EMULATEURS && window\.__articlesAncienne === true/);
+    assert.match(ecrans, /const poste = ctx\?\.poste \?\? null/);
+    assert.match(ecrans, /ongletArticle/);
+  });
+  test('Fable 7 : la fiche montre les deux montants, le calcul, « Voir les achats » et « Voir dans Prix et hausses » (même calcul que la fenêtre « Groupe »)', () => {
+    const f = sansComm(lire('js/modules/achatsarticles/fiche-article.js'));
+    for (const m of [/lignesDeuxMontants/, /detailAchats/, /Calcul : /, /Voir dans Prix et hausses/, /resumeGroupe/, /calculsDuGroupe/]) assert.match(f, m);
+    assert.match(sansComm(lire('js/modules/achatsarticles/ecran-association.js')), /surcout-groupe\.js/);
   });
 });
 
