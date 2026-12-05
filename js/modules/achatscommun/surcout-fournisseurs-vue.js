@@ -110,7 +110,7 @@ function infoBloc({ ligne, lignesMois, lireDetail, nomFournisseur, jour }) {
     } catch (e) {
       console.warn('Surcoût par fournisseur : détail illisible', e?.code ?? e?.message);
       etat = 'erreur';
-      corps.replaceChildren(h('p', { class: 'cs-erreur', role: 'status', dataset: { role: 'calcul-erreur' } }, TEXTE_CALCUL_ILLISIBLE, ' ',
+      corps.replaceChildren(h('p', { class: 'cs-indispo', role: 'status', dataset: { role: 'calcul-erreur' } }, TEXTE_CALCUL_ILLISIBLE, ' ',
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-calcul-surcout' }, onclick: () => { void lire(); } }, 'Réessayer')));
     }
   };
@@ -165,7 +165,7 @@ export function creerBlocSurcout({ ecran = null, ouvertParDefaut = false } = {})
     }
     if (p.etat !== 'ok') {
       // Point 4 des dessins du 05/12 : le message et « Réessayer » restent DANS le cadre du bloc.
-      poser(infoGenerique(), [sous, h('p', { class: 'cs-erreur', role: 'status', dataset: { role: 'surcout-erreur' } }, h('span', { 'aria-hidden': 'true' }, '⚠'), ' ', TEXTE_INDISPONIBLE, ' ',
+      poser(infoGenerique(), [sous, h('p', { class: 'cs-indispo', role: 'status', dataset: { role: 'surcout-erreur' } }, TEXTE_INDISPONIBLE, ' ',
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-surcout' }, onclick: () => p.surReessayer?.() }, 'Réessayer'))],
       valeurManquante(TEXTE_INDISPONIBLE, TITRE_BLOC));
       return;

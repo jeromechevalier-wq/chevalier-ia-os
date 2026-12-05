@@ -17,7 +17,7 @@
 .tableau-fournisseurs .lien-fiche:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; border-radius: var(--rayon-petit); }
 /* Fiche ouverte : elle prend la place de la liste (entête, cadre, barre et tableau sont cachés, leur état est gardé pour le retour). */
 .page-fournisseurs.fiche-ouverte > :not(.vue-fiche-fournisseur) { display: none !important; }
-.vue-fiche-fournisseur { display: flex; flex-direction: column; gap: var(--esp-6); width: 100%; max-width: 640px; }
+.vue-fiche-fournisseur { display: flex; flex-direction: column; gap: var(--esp-6); width: 100%; max-width: 1400px; } /* 05/12/2026 : fiche à deux colonnes comme celle d'une organisation (la largeur de .fiche) */
 .vue-fiche-corps { display: flex; flex-direction: column; gap: var(--esp-7); min-width: 0; }
 .vue-fiche-fournisseur [data-role='fiche-titre']:focus { outline: none; }
 .vue-fiche-fournisseur [data-role='fiche-titre']:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 3px; border-radius: var(--rayon-petit); }

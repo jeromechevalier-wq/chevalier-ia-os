@@ -9,7 +9,11 @@
 //  - `vivant()` : faux une fois l'écran quitté (une réponse tardive n'y touche plus) ; `lireModeEmploi()` : le mode d'emploi de la base (null : comme avant) ;
 //  - `racine()` : l'élément qui contient la fiche.
 // Aucune écriture directe ici : tout passe par `donnees()`.
-import { h, icone, iconeInfo, toast, valeurManquante } from '../../os/ui.js';
+// 05/12/2026 (dessins validés par Jérôme, « fiche fournisseur harmonisée ») : même gabarit que la fiche Organisation (js/modules/crm/fiche-organisation.js) : en-tête avec pastille d'organisation,
+// boutons en haut à droite et menu « … » (case « Fournisseur de test »), colonne de gauche en blocs repliables Résumé / Détails (+ « Historique des IBAN » s'il existe), colonne de droite
+// « À négocier » (ouvert) et « Payé en trop » (replié). Rien n'est retiré : seules les places changent (tableau des 17 changements dans la PR).
+import { h, icone, iconeInfo, toast, valeurManquante, ouvrirMenu } from '../../os/ui.js';
+import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { creerFiche } from './fiche.js';
 import { fenetreAction } from './fenetre-action.js';
 import { bulleCadenas } from './cadenas.js';
@@ -18,7 +22,7 @@ import { fenetreIban, pastilleIban, feuilleCommune } from './fenetre-iban.js';
 import { creerBlocSurcout } from './surcout-fournisseurs-vue.js';
 import { creerCadreNegociation } from './negociation-fournisseur-vue.js';
 import { periodeAchats } from './periode.js';
-import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_FAUX, LIBELLE_CHANGE, RAISON_SUPABASE, cibleIban, messageApres, LIBELLE_SAISIR, MENTION_SAISI, messageSaisie } from './gestes-iban.js';
+import { PHRASE_IBAN, LIBELLE_FENETRE, LIBELLE_FAUX, LIBELLE_CHANGE, RAISON_SUPABASE, cibleIban, messageApres, LIBELLE_SAISIR, TITRE_SAISIR, MENTION_SAISI, messageSaisie } from './gestes-iban.js';
 import { dateFr, DUREE_MESSAGE } from './dates.js';
 import { etiquetteTest, peutCocherEssai, LIBELLE_CASE_ESSAI, AIDE_ESSAI } from './essai.js';
 import { initiales, masquerIban, motifChangementIban, texteHistoriqueIban, MESSAGE_IBAN_RETIRE, lignesSelonModeEmploi, saisieSelonModeEmploi, verifierFournisseurFiche, verifierAgence, LIMITES_FICHES,
@@ -128,12 +132,18 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     // PR A18 : la fiche se modifie si la base le permet (pas Supabase) et si l'e-mail saisi a pu être lu (021 installée) ; sinon « Modifier » est grisé avec sa bulle.
     const peut = peutModifierFiches() && fo.emailsLus === true;
     const libelleAgence = (a) => [a.nom_agence, a.ville].filter((x, i, t) => x && (i === 0 || String(x).toLowerCase() !== String(t[0] ?? '').toLowerCase())).join(' · ') || (a.siret ? `SIRET ${a.siret}` : 'Agence');
-    const agences = fo.agences.length ? h('span', { class: 'af-agences', dataset: { role: 'agences' } }, fo.agences.map((a, i) => h('span', { class: 'af-agence', dataset: { agence: a.id } },
+    const agencesLues = fo.agences.length ? h('span', { class: 'af-agences', dataset: { role: 'agences' } }, fo.agences.map((a, i) => h('span', { class: 'af-agence', dataset: { agence: a.id } },
       libelleAgence(a), peut ? h('button', { type: 'button', class: 'af-crayon', 'aria-label': `Modifier l’agence ${libelleAgence(a)}`, title: 'Modifier l’agence',
         dataset: { action: 'modifier-agence', agence: a.id }, onclick: () => { void fenetreAgence(fo, a); } }, icone('pencil', { taille: 14 })) : null,
       i < fo.agences.length - 1 && !a.adresseLue ? ' ; ' : null,
       // A46 : l'adresse appartient à l'agence ; elle s'écrit sous elle, seulement si elle a été lue sur une de ses factures.
-      a.adresseLue ? h('span', { class: 'af-adresse-agence aide', dataset: { role: 'adresse-agence' } }, a.adresseLue) : null))) : '—';
+      a.adresseLue ? h('span', { class: 'af-adresse-agence aide', dataset: { role: 'adresse-agence' } }, a.adresseLue) : null))) : null;
+    // Réponse 2 de Jérôme (05/12/2026) : « + Agence » (bouton de la rangée du bas) devient le lien jaune « + Ajouter » SOUS les agences, comme « + Ajouter » des adresses de l'organisation (même classe `prop-vide`).
+    const lienAjouterAgence = peut ? h('button', { type: 'button', class: 'prop-vide af-ajouter-agence', 'aria-label': 'Ajouter une agence', dataset: { action: 'ajouter-agence' }, onclick: () => { void fenetreAgence(fo, null); } }, icone('plus', { taille: 14 }), 'Ajouter') : null;
+    // Sans agence : « – ⓘ » (la bulle dit pourquoi) reste écrit, suivi du lien ; avec le lien seul, la ligne ne dirait plus « donnée manquante ».
+    const agences = agencesLues || lienAjouterAgence
+      ? h('div', { class: 'af-agences-bloc' }, agencesLues ?? valeurManquante(bulleLigneFiche(fo, 'agences'), 'Agence(s)'), lienAjouterAgence)
+      : '—';
     // A78 (b) : les AUTRES IBAN du fournisseur (l'IBAN montré est sur la ligne de résumé), chacun avec sa pastille, sa raison, sa date : dépliée par « + N autres ».
     // A78 (a) : plus de bouton dans ces lignes ; un seul « J'ai vérifié / J'ai appelé », en bas, pour l'IBAN le plus à risque.
     const liste = h('ul', { class: 'af-liste-ibans', hidden: true, dataset: { role: 'ibans-fournisseur' } }, autresIbans(fo).map((x) => h('li', { dataset: { iban: x.iban, etat: x.etat } },
@@ -144,7 +154,6 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const aFaire = ibanDuBouton(fo, donnees().gestesIban().possibilites); // B1 : un IBAN où un geste est possible (règles de la fenêtre, drapeau Supabase)
     const actions = [
       aFaire ? boutonVerifier(fo, aFaire) : null,
-      peut ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'ajouter-agence' }, onclick: () => { void fenetreAgence(fo, null); } }, icone('plus', { taille: 16 }), 'Agence') : null,
       fo.ibansLus && fo.confirmation ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'iban-change' }, onclick: () => { void changerIban(fo); } }, icone('triangle-alert', { taille: 16 }), LIBELLE_CHANGE) : null,
       // A48 : sans IBAN en cours (aucun, ou seulement d'anciens ou de faux, par exemple juste après « Oui, il a changé d'IBAN ») ; grisé chez Supabase, raison dessous.
       fo.ibansLus && !fo.ibans.some((x) => ['verifie', 'a_verifier', 'suspect'].includes(x.etat)) ? boutonSaisir(fo) : null,
@@ -153,20 +162,44 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const valeurEmail = fo.emailSaisi ?? valeurManquante(BULLE_EMAIL_FOURNISSEUR, 'E-mail');
     const lignesFournisseur = [
       { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: fo.nom, modifiable: true }, { cle: 'siren', champBase: 'siren', libelle: 'SIREN', valeur: fo.siren ?? '—', manque: BULLES_FICHE_FOURNISSEUR.siren },
-      { cle: 'agences', libelle: 'Agence(s)', valeur: agences, manque: bulleLigneFiche(fo, 'agences') }, ...lignesSiret(fo.agences), // A46 : plus de ligne « Adresse » (pas d'adresse de siège ; les villes sont dans « Agence(s) »)
+      ...lignesSiret(fo.agences), // A46 : plus de ligne « Adresse » (pas d'adresse de siège ; les villes sont dans « Agence(s) ») ; le SIRET est avant les agences (dessins du 05/12/2026)
+      { cle: 'agences', libelle: 'Agence(s)', valeur: agences, manque: bulleLigneFiche(fo, 'agences') },
       { cle: 'email', champBase: 'email', libelle: 'E-mail', valeur: valeurEmail, saisie: fo.emailSaisi ?? '', modifiable: true, placeholder: 'compta@fournisseur.fr' },
     ];
+    const lignesFiche = lignesSelonModeEmploi(lireModeEmploi(), 'fournisseurs', [
+      ...lignesFournisseur,
+      { cle: 'iban', libelle: 'IBAN', valeur: valeurIban(fo, liste), cadenas: PHRASE_IBAN, manque: bulleLigneFiche(fo, 'iban') },
+      { cle: 'nb', libelle: 'Nombre de factures', valeur: fo.nbFactures === null ? '—' : String(fo.nbFactures), manque: bulleLigneFiche(fo, 'nb') },
+      { cle: 'derniere', libelle: 'Dernière facture', valeur: fo.derniere ? dateFr(fo.derniere) : '—', manque: bulleLigneFiche(fo, 'derniere') },
+    ]);
+    const clesDetails = ['nb', 'derniere'];
+    const alerte = fo.changement ? h('div', { class: 'af-alerte', role: 'status', dataset: { role: 'alerte-iban-fiche' } }, icone('triangle-alert', { taille: 16 }),
+      h('div', {}, h('b', {}, `L’IBAN a été changé le ${dateFr(fo.changement.date)}`), h('span', {}, 'Ses prochaines factures portent une alerte orange : appelle le fournisseur sur un numéro que tu connais déjà avant de payer.'))) : null;
+    // Réponse 4 de Jérôme : « Historique des IBAN » en bloc repliable sous « Détails », seulement s'il existe (replié au départ, avec « · N ancien(s) » ou « · N vérification(s) »).
+    const historique = fo.historique.length ? creerBlocRepliable({ ecran: ECRAN_FICHE, cle: 'historique-iban', titre: 'Historique des IBAN', ouvertParDefaut: false, role: 'historique-iban-bloc', classe: 'ff-bloc' }) : null;
+    // Le résumé du bloc replié : le nombre d'anciens IBAN (vérifications retirées) ; sans ancien, le nombre de vérifications (la liste montre aussi la vérification en cours).
+    const nbAnciens = fo.historique.filter((c) => c.revoque_le).length;
+    const nbVerifs = fo.historique.length;
+    historique?.mettre({ resume: nbAnciens ? `${nbAnciens} ${nbAnciens > 1 ? 'anciens' : 'ancien'}` : `${nbVerifs} ${nbVerifs > 1 ? 'vérifications' : 'vérification'}`, corps: [
+      h('ul', { class: 'af-histo', dataset: { role: 'historique-iban' } }, fo.historique.map((c) => h('li', {}, h('span', { class: 'af-iban' }, masquerIban(c.iban)),
+        h('span', { class: 'aide', dataset: { role: 'date-historique' } }, texteHistoriqueIban(c)))))] });
     const fiche = creerFiche({
-      lignes: lignesSelonModeEmploi(lireModeEmploi(), 'fournisseurs', [
-        ...lignesFournisseur,
-        { cle: 'iban', libelle: 'IBAN', valeur: valeurIban(fo, liste), cadenas: PHRASE_IBAN, manque: bulleLigneFiche(fo, 'iban') },
-        { cle: 'nb', libelle: 'Nombre de factures', valeur: fo.nbFactures === null ? '—' : String(fo.nbFactures), manque: bulleLigneFiche(fo, 'nb') },
-        { cle: 'derniere', libelle: 'Dernière facture', valeur: fo.derniere ? dateFr(fo.derniere) : '—', manque: bulleLigneFiche(fo, 'derniere') },
-      ]),
+      lignes: lignesFiche,
       // A47 : plus de phrase sur le SIREN et l'IBAN non modifiables (les cadenas le disent déjà).
       note: aFaire ? NOTE_A_VERIFIER : fo.confirmation && fo.ibansLus ? NOTE_VERIFIE : '',
       actionsLecture: actions,
       modifierBloque: peut ? null : RAISON_SUPABASE,
+      disposition: {
+        ecran: ECRAN_FICHE,
+        groupes: [
+          { cle: 'resume', titre: 'Résumé', lignes: lignesFiche.map((l) => l.cle).filter((c) => !clesDetails.includes(c)) },
+          { cle: 'details', titre: 'Détails', lignes: clesDetails },
+        ],
+        entete: (barre) => enteteFournisseur(fo, barre),
+        bandeau: alerte,
+        gauche: [historique?.element].filter(Boolean),
+        droite: [blocNegociation(fo), blocSurcout(fo)].filter(Boolean),
+      },
       surEnregistrer: peut ? async (brute) => {
         // Un champ cadenassé par le mode d'emploi n'est jamais envoyé ; seuls les champs saisis sont vérifiés.
         const saisis = saisieSelonModeEmploi(lireModeEmploi(), 'fournisseurs', lignesFournisseur, brute);
@@ -180,12 +213,29 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
         if (vivant()) { dessiner(); surEcriture(); }
       } : null,
     });
-    const alerte = fo.changement ? h('div', { class: 'af-alerte', role: 'status', dataset: { role: 'alerte-iban-fiche' } }, icone('triangle-alert', { taille: 16 }),
-      h('div', {}, h('b', {}, `L’IBAN a été changé le ${dateFr(fo.changement.date)}`), h('span', {}, 'Ses prochaines factures portent une alerte orange : appelle le fournisseur sur un numéro que tu connais déjà avant de payer.'))) : null;
-    const historique = fo.historique.length ? [h('p', { class: 'af-titre-sec' }, 'Historique des IBAN'),
-      h('ul', { class: 'af-histo', dataset: { role: 'historique-iban' } }, fo.historique.map((c) => h('li', {}, h('span', { class: 'af-iban' }, masquerIban(c.iban)),
-        h('span', { class: 'aide', dataset: { role: 'date-historique' } }, texteHistoriqueIban(c)))))] : null;
-    return [titreFiche(fo.nom, 'Fiche fournisseur', initiales(fo.nom)), fo.essai ? h('p', { class: 'af-etiquettes' }, etiquetteTest()) : null, alerte, fiche.element, caseEssai(fo), historique, blocNegociation(fo), blocSurcout(fo)];
+    return [fiche.element];
+  }
+
+  /** L'en-tête de la fiche (comme la fiche Organisation) : pastille de 52 px au style des organisations, nom, sous-titre, étiquette « Test », puis à droite la rangée de boutons et le menu « … ». */
+  function enteteFournisseur(fo, barre) {
+    const entrees = entreesMenu(fo);
+    const menu = entrees.length ? h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', dataset: { action: 'menu-fiche' },
+      onclick: (e) => { fermerMenu = ouvrirMenu(e.currentTarget, entrees); } }, icone('ellipsis', { taille: 20 })) : null;
+    return h('header', { class: 'ff-tete' },
+      h('span', { class: 'avatar-initiales avatar-organisation ff-avatar', style: { '--taille': '52px' }, 'aria-hidden': 'true' }, initiales(fo.nom)),
+      h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, fo.nom), h('p', { class: 'aide' }, 'Fiche fournisseur'), fo.essai ? h('p', { class: 'af-etiquettes' }, etiquetteTest()) : null),
+      h('div', { class: 'ff-actions' }, barre, menu));
+  }
+
+  /** Réponse 5 de Jérôme : la case « Fournisseur de test » est dans le menu « … » (comme « Marquer comme test » de l'organisation), montrée au seul compte titulaire (A41). */
+  let fermerMenu = null;
+  function entreesMenu(fo) {
+    if (!fo.essaiLu || !peutCocherEssai() || !peutModifierFiches()) return [];
+    const coche = fo.essai === true;
+    const noeud = h('button', { type: 'button', class: 'menu-pop-entree ff-menu-case', role: 'menuitemcheckbox', 'aria-checked': String(coche), dataset: { action: 'case-essai', role: 'case-essai' },
+      onclick: () => { fermerMenu?.(); void cocherEssai(fo); } },
+    h('span', { class: 'ff-case', 'aria-hidden': 'true' }, coche ? icone('check', { taille: 14 }) : null), LIBELLE_CASE_ESSAI);
+    return [{ noeud }, { texte: AIDE_ESSAI }];
   }
 
   /**
@@ -245,7 +295,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       let d = null;
       try { d = donnees(); } catch { d = null; }
       if (!d || typeof d.lireNegociation !== 'function') return null;
-      c = creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, vivant, ecran: ECRAN_FICHE });
+      c = creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, vivant, ecran: ECRAN_FICHE, ouvertParDefaut: true }); // réponse 6 : « À négocier » ouvert au départ, « Payé en trop » replié
       cadres.set(id, c);
     }
     return c.element;
@@ -258,27 +308,18 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     cadres.clear();
   }
 
-  /** A41 : la case « Fournisseur de test », montrée au seul compte titulaire (le serveur et la base le vérifient aussi, à chaque appel). */
-  function caseEssai(fo) {
-    if (!fo.essaiLu || !peutCocherEssai() || !peutModifierFiches()) return null;
-    const boite = h('input', { type: 'checkbox', checked: fo.essai === true, dataset: { action: 'case-essai' }, onchange: () => { void cocherEssai(fo, boite); } });
-    return h('label', { class: 'af-case-essai', dataset: { role: 'case-essai' } }, boite, h('span', {}, LIBELLE_CASE_ESSAI), iconeInfo(AIDE_ESSAI, LIBELLE_CASE_ESSAI));
-  }
-  async function cocherEssai(fo, boite) {
-    const voulu = boite.checked;
-    boite.disabled = true;
+  async function cocherEssai(fo) {
+    const voulu = fo.essai !== true;
     let change;
     try {
       change = await donnees().enregistrerEssai(fo, voulu);
     } catch (e) {
-      boite.checked = !voulu; boite.disabled = false;
       toast(e?.message || 'La case n’a pas pu être enregistrée.', { type: 'erreur' });
       return;
     }
     if (!vivant()) return;
     // Relecture Fable (PR 830) : le message seulement si la valeur a vraiment changé (enregistrerEssai renvoie false quand la case valait déjà cela).
-    if (change !== false && (fo.essai === true) !== voulu) toast(voulu ? 'Fournisseur marqué « test »' : 'Fournisseur remis en fournisseur normal', { duree: DUREE_MESSAGE });
-    else boite.disabled = false;
+    if (change !== false) toast(voulu ? 'Fournisseur marqué « test »' : 'Fournisseur remis en fournisseur normal', { duree: DUREE_MESSAGE });
     await rechargerFournisseurs();
     if (vivant()) { dessiner(); surEcriture(); }
   }
@@ -342,7 +383,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     try {
       const champ = h('input', { type: 'text', class: 'champ', maxLength: 42, placeholder: 'FR76 …', 'aria-label': 'IBAN lu sur le RIB', autocomplete: 'off', spellcheck: false, autocapitalize: 'characters', dataset: { champ: 'iban-saisi' } });
       const r = await fenetreAction({
-        titre: LIBELLE_SAISIR, libelle: 'Enregistrer l’IBAN',
+        titre: TITRE_SAISIR, libelle: 'Enregistrer l’IBAN',
         contenu: () => [h('p', {}, h('strong', {}, fo.nom), fo.siren ? ` · SIREN ${fo.siren}` : ''),
           h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'IBAN lu sur le RIB'), champ),
           h('p', { class: 'aide', dataset: { role: 'aide-saisie' } }, 'Il arrivera « IBAN à vérifier » : vérifie-le ensuite avec « J’ai vérifié / J’ai appelé ».')],

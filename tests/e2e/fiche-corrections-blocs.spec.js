@@ -1,7 +1,8 @@
 // Corrections graphiques de la fiche fournisseur (points 1 à 6, dessins validés par Jérôme le 05/12/2026 ; le point 7, nom de l'onglet, est ABANDONNÉ) et blocs repliables (gabarit commun, dessins 1a à 3).
 // Un test par point (le nom commence par son numéro : 1 à 6 = corrections, B1 à B5 = blocs repliables), UNE capture par point dans captures/fiche-corrections-blocs/ (jamais commitée).
 // Ordinateur seulement (pas de version téléphone, décision du 01/12/2026). Faux réseau : _faux-reseau-factures-onglets.js (noms et montants inventés, aucun prénom).
-// Ces tests partent d'une mémoire locale VIDE (comme une personne qui n'a rien retenu) : les blocs démarrent repliés. Les autres parcours les trouvent ouverts (tests/e2e/outils.js).
+// Ces tests partent d'une mémoire locale VIDE (comme une personne qui n'a rien retenu) : « À négocier » démarre OUVERT et « Payé en trop » REPLIÉ (réponse 6 de Jérôme, 05/12/2026, fiche harmonisée sur l'organisation). Les autres parcours les trouvent ouverts (tests/e2e/outils.js).
+// Fiche harmonisée (05/12/2026) : les deux blocs sont dans la colonne de droite ; le premier est à la hauteur du Résumé (pas de marge au-dessus) ; le message « pas disponible » est neutre (ⓘ, pas de triangle).
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
@@ -86,26 +87,27 @@ test('2 les titres des blocs ont la même taille et le même poids, et chacun a 
   await capture(page, '2-titres-et-info');
 });
 
-test('3 le même espace (30 px) entre le bloc qui précède et chaque bloc : la fiche, « À négocier » et « Payé en trop »', async ({ page }) => {
+test('3 le même espace (30 px) entre deux blocs d’une même colonne : « À négocier » et « Payé en trop » ; « À négocier » commence à la hauteur du Résumé (colonne de droite)', async ({ page }) => {
   await demarrer(page);
   await attendreBlocs(page);
   const haut = (loc) => loc.evaluate((e) => e.getBoundingClientRect().top);
   const bas = (loc) => loc.evaluate((e) => e.getBoundingClientRect().bottom);
   const neg = bloc(page, NEG);
   const sur = bloc(page, SUR);
-  // Blocs repliés, puis ouverts : l'espace ne change pas.
-  const ecartRepliesNegSur = (await haut(sur)) - (await bas(neg));
-  expect(Math.round(ecartRepliesNegSur)).toBe(30);
+  // « À négocier » ouvert au départ, « Payé en trop » replié : l'espace ne change pas quand on ouvre ou replie.
+  expect(Math.round((await haut(sur)) - (await bas(neg)))).toBe(30);
   await ouvrirTous(page);
   expect(Math.round((await haut(sur)) - (await bas(neg)))).toBe(30);
-  const margeHaut = await neg.evaluate((e) => getComputedStyle(e).marginTop);
-  expect(margeHaut).toBe('30px');
   expect(await sur.evaluate((e) => getComputedStyle(e).marginTop)).toBe('30px');
+  expect(await neg.evaluate((e) => getComputedStyle(e).marginTop)).toBe('0px'); // premier de sa colonne : aligné sur le Résumé de la colonne de gauche
+  expect(Math.abs((await haut(neg)) - (await haut(page.locator('section[data-role="fiche-bloc-resume"]'))))).toBeLessThan(2);
+  const blocsGauche = page.locator('.ff-gauche > .bloc-repliable');
+  expect(Math.round((await haut(blocsGauche.nth(1))) - (await bas(blocsGauche.nth(0))))).toBe(30); // Résumé → Détails : le même espace
   await alaJointure(page);
   await capture(page, '3-espaces');
 });
 
-test('4 cas d’erreur : le message « Le calcul n’est pas disponible pour l’instant. » avec son symbole et « Réessayer » sont DANS le cadre du bloc', async ({ page }) => {
+test('4 cas d’erreur : le message « Le calcul n’est pas disponible pour l’instant. » (neutre : ⓘ, pas de triangle) et « Réessayer » sont DANS le cadre du bloc', async ({ page }) => {
   await demarrer(page, { surcout: null });
   await attendreBlocs(page);
   const b = bloc(page, SUR);
@@ -114,7 +116,8 @@ test('4 cas d’erreur : le message « Le calcul n’est pas disponible pour l�
   const erreur = b.locator('[data-role="surcout-erreur"]');
   await expect(erreur).toBeVisible();
   await expect(erreur).toContainText(BULLE_INDISPONIBLE);
-  await expect(erreur).toContainText('⚠'); // le symbole, pas seulement la couleur
+  await expect(erreur).not.toContainText('⚠'); // 05/12/2026 : plus de triangle d'alerte, ce n'est pas une erreur ; le ⓘ (avant le texte) porte le sens, la couleur est celle du texte secondaire
+  expect(await erreur.evaluate((e) => getComputedStyle(e, '::before').content)).toContain('ⓘ');
   const reessayer = b.locator('[data-action="reessayer-surcout"]');
   await expect(reessayer).toBeVisible();
   const cadre = await b.boundingBox();
@@ -165,21 +168,22 @@ test('6 boutons de la fiche : déjà cohérents, rien n’est changé (même sty
   await capture(page, '6-boutons', { clip: { x: 64, y: 500, width: 1216, height: 160 } });
 });
 
-test('B1 départ : la fiche est ouverte, « À négocier » et « Payé en trop » sont repliés avec leur résumé (« · 3 en cours », « · 240 € »)', async ({ page }) => {
+test('B1 départ : la fiche est ouverte, « À négocier » est ouvert et « Payé en trop » replié avec son résumé (« · 240 € ») (réponse 6)', async ({ page }) => {
   await demarrer(page);
   await attendreBlocs(page);
-  for (const role of [NEG, SUR]) {
-    await expect(bloc(page, role)).toHaveAttribute('data-ouvert', '0');
-    await expect(bloc(page, role).locator('[data-role="bloc-corps"]')).toBeHidden();
-    await expect(bloc(page, role).locator('[data-action="basculer-bloc"]')).toHaveAttribute('aria-expanded', 'false');
-  }
+  await expect(bloc(page, NEG)).toHaveAttribute('data-ouvert', '1');
+  await expect(bloc(page, NEG).locator('[data-role="bloc-corps"]')).toBeVisible();
+  await expect(bloc(page, NEG).locator('[data-action="basculer-bloc"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(bloc(page, SUR)).toHaveAttribute('data-ouvert', '0');
+  await expect(bloc(page, SUR).locator('[data-role="bloc-corps"]')).toBeHidden();
+  await expect(bloc(page, SUR).locator('[data-action="basculer-bloc"]')).toHaveAttribute('aria-expanded', 'false');
   await expect(bloc(page, NEG).locator('[data-role="bloc-resume"]')).toHaveText(/·\s*3 en cours/);
   await expect(bloc(page, SUR).locator('[data-role="bloc-resume"]')).toHaveText(/·\s*240\s*€/);
   await expect(page.locator('[data-role="fiche"]')).toBeVisible(); // la fiche reste ouverte, sans flèche
-  // Repliés, les deux blocs ne sont plus que leur ligne de titre : la page est courte (chacun bien plus bas que ouvert).
-  for (const role of [NEG, SUR]) expect((await bloc(page, role).boundingBox()).height).toBeLessThan(80);
+  // Replié, « Payé en trop » n'est plus que sa ligne de titre : la page est courte.
+  expect((await bloc(page, SUR).boundingBox()).height).toBeLessThan(80);
   await enBas(page);
-  await capture(page, 'B1-replies-avec-resume');
+  await capture(page, 'B1-depart');
 });
 
 test('B2 un clic sur le titre ouvre ou replie le bloc (flèche, aria-expanded) ; un clic sur le résumé fait pareil ; le ⓘ garde son propre geste', async ({ page }) => {
@@ -210,22 +214,29 @@ test('B2 un clic sur le titre ouvre ou replie le bloc (flèche, aria-expanded) ;
   await capture(page, 'B2-bloc-ouvert');
 });
 
-test('B3 l’appli retient ouvert / fermé par type d’écran : après un rechargement, le bloc ouvert reste ouvert ; l’autre reste replié ; la mémoire est rangée sous « fiche-fournisseur »', async ({ page }) => {
+test('B3 l’appli retient ouvert / fermé par type d’écran : après un rechargement, le bloc ouvert à la main reste ouvert ; « À négocier » garde son départ ouvert ; la mémoire est rangée sous « fiche-fournisseur »', async ({ page }) => {
   await demarrer(page);
   await attendreBlocs(page);
-  await bloc(page, NEG).locator('[data-action="basculer-bloc"]').click();
-  await expect(bloc(page, NEG)).toHaveAttribute('data-ouvert', '1');
+  await bloc(page, SUR).locator('[data-action="basculer-bloc"]').click();
+  await expect(bloc(page, SUR)).toHaveAttribute('data-ouvert', '1');
   const memoire = await page.evaluate((cle) => JSON.parse(localStorage.getItem(cle)), CLE_MEMOIRE);
-  expect(memoire).toEqual({ 'fiche-fournisseur': { negociation: true } });
+  expect(memoire).toEqual({ 'fiche-fournisseur': { surcout: true } });
   await page.reload();
   await expect(page.locator('[data-role="fiche"]')).toBeVisible();
   await attendreBlocs(page);
+  await expect(bloc(page, SUR)).toHaveAttribute('data-ouvert', '1');
   await expect(bloc(page, NEG)).toHaveAttribute('data-ouvert', '1');
-  await expect(bloc(page, SUR)).toHaveAttribute('data-ouvert', '0');
+  // Replié à la main, « À négocier » le reste après un rechargement.
+  await bloc(page, NEG).locator('[data-action="basculer-bloc"]').click();
+  await expect(bloc(page, NEG)).toHaveAttribute('data-ouvert', '0');
+  await page.reload();
+  await expect(page.locator('[data-role="fiche"]')).toBeVisible();
+  await attendreBlocs(page);
+  await expect(bloc(page, NEG)).toHaveAttribute('data-ouvert', '0');
   // Sans mémoire locale (accès refusé), rien ne casse : le bloc se déplie quand même.
   await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('refusé'); }; });
-  await bloc(page, SUR).locator('[data-action="basculer-bloc"]').click();
-  await expect(bloc(page, SUR)).toHaveAttribute('data-ouvert', '1');
+  await bloc(page, NEG).locator('[data-action="basculer-bloc"]').click();
+  await expect(bloc(page, NEG)).toHaveAttribute('data-ouvert', '1');
   await enBas(page);
   await capture(page, 'B3-memoire-rechargement');
 });

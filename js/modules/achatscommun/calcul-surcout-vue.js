@@ -107,7 +107,7 @@ export function detailAchats({ resume, titre, charger, calculs, lettres = new Ma
     } catch (e) {
       console.warn('Calcul du surcoût : achats illisibles', e?.code ?? e?.message);
       etat = 'erreur';
-      corps.replaceChildren(h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'detail-erreur' } }, TEXTE_ACHATS_ILLISIBLES, ' ',
+      corps.replaceChildren(h('p', { class: 'cs-indispo', role: 'alert', dataset: { role: 'detail-erreur' } }, TEXTE_ACHATS_ILLISIBLES, ' ',
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-detail' }, onclick: () => { void lire(); } }, 'Réessayer')));
     }
   };
