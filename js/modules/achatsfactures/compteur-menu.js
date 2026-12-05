@@ -12,8 +12,14 @@ export const ROUTE_LISTE = 'achatsfactures/liste';
 /** Critères de départ pour le filtre de l'adresse (`a-examiner`) ; tout autre segment n'allume rien. */
 export const criteresDuFiltre = (filtre, vides) => (filtre === FILTRE_A_EXAMINER ? { ...vides, statuts: [...vueAControler().criteres.statuts] } : { ...vides });
 
-/** Le filtre de l'adresse est-il encore exactement en place (Statut = À valider seul) ? Sinon l'adresse redevient celle de la liste sans filtre. */
-export const filtreEncorePose = (criteres) => Array.isArray(criteres?.statuts) && (() => { const s = vueAControler().criteres.statuts; return criteres.statuts.length === s.length && s.every((x, i) => criteres.statuts[i] === x); })();
+/** Mêmes statuts, dans le même ordre ? (comparaison de deux listes de statuts) */
+const memesStatuts = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * Le filtre de l'adresse est-il encore exactement en place (Statut = À valider seul, comme dans la vue « à contrôler ») ? Sinon l'adresse redevient celle de la liste sans filtre.
+ * Des critères absents (null) ou sans liste de statuts : faux, jamais d'exception.
+ */
+export const filtreEncorePose = (criteres) => Array.isArray(criteres?.statuts) && memesStatuts(criteres.statuts, vueAControler().criteres.statuts);
 
 /** Nombre de factures à examiner dans une liste lue en entier (statut « à valider », non archivées) ; null si la liste est incomplète. */
 export const nombreAExaminer = (factures, complete) => (complete ? appliquerVue(factures, vueAControler()).length : null);

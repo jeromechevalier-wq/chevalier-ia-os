@@ -7,7 +7,7 @@ import { reglagesExportTableauAchats, fichierSauvegarde, fichierSauvegardeDecisi
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { compterHaussesATraiter } from './donnees.js';
 import { CLE_COMPTEUR_HAUSSES, FILTRE_HAUSSES } from './compteur-hausses.js';
-import { CLE_COMPTEUR_NEGOCIATIONS } from '../achatscommun/periode-base.js';
+import { CLE_COMPTEUR_NEGOCIATIONS, lireNegociationsPartage } from '../achatscommun/periode-base.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { compterNegociations } from '../achatscommun/negociations-donnees.js';
 import { rendreNegociations } from './negociations.js';
@@ -145,7 +145,7 @@ export function afficher(conteneur, segs, ctx = {}) {
 
 /** Compteur du menu par métiers (A21, plan C8) : nombre de hausses à traiter, compté par la base. Une erreur de lecture est levée (la coque n'affiche rien). */
 export async function lireCompteurMenu(cle) {
-  if (cle === CLE_COMPTEUR_NEGOCIATIONS) return compterNegociations(); // « Négociations » : compté par la base, null si la vue n'existe pas encore (jamais un faux 0)
+  if (cle === CLE_COMPTEUR_NEGOCIATIONS) return lireNegociationsPartage(() => compterNegociations()); // « Négociations » : compté par la base, null si la vue n'existe pas encore (jamais un faux 0)
   if (cle !== CLE_COMPTEUR_HAUSSES) return null;
   // Étape 3 : écran ouvert par tableau/hausses et première lecture des prix en cours : il annonce lui-même ce nombre (même vue que la pastille « À traiter »), pas de seconde lecture.
   // Au moindre doute (lecture ratée, vue absente, liste coupée, accès non réglé, écran quitté avant la fin) : on compte comme avant, et on annonce le résultat (le menu a peut-être abandonné entre-temps).

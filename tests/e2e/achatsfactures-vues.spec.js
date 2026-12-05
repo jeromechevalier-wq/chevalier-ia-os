@@ -68,7 +68,7 @@ test('P2.9 dans facture-dev : plus de Kanban | Liste | Archives, plus de pastill
   for (const nom of ['Kanban', 'Liste', 'Archives']) await expect(page.getByRole('button', { name: nom, exact: true })).toBeVisible();
 });
 
-test('P2.10 le bouton « Vue ▾ » : 4 vues, coche, ni « Enregistrer… » ni groupe vide ; choisir remplace l’adresse sans entrée d’historique et retire filtre et recherche ; Échap ; clavier', async ({ page }) => {
+test('P2.10 le bouton « Vue ▾ » : 4 vues, coche, « + Enregistrer comme nouvelle vue… » au pied (depuis la PR P8), aucun groupe vide ; choisir remplace l’adresse sans entrée d’historique et retire filtre et recherche ; Échap ; clavier', async ({ page }) => {
   await ouvrir(page);
   await champ(page).fill('loxbel');
   await page.locator('[data-action="filtres"]').click();
@@ -78,10 +78,10 @@ test('P2.10 le bouton « Vue ▾ » : 4 vues, coche, ni « Enregistrer… » ni 
   const menu = page.locator('.menu-pop');
   await expect(menu).toBeVisible();
   await expect(menu.locator('.menu-pop-texte')).toHaveText(['Vues fournies']);
-  await expect(menu.getByRole('menuitem')).toHaveText(['À contrôler', 'Toutes les factures', 'Acceptées malgré alerte', 'Archivées']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['À contrôler', 'Toutes les factures', 'Acceptées malgré alerte', 'Archivées', 'Enregistrer comme nouvelle vue…']);
   await expect(menu.getByRole('menuitem').first().locator('svg')).toHaveCount(1); // la coche devant la vue courante
   await expect(menu.getByRole('menuitem').nth(1).locator('svg')).toHaveCount(0);
-  await expect(menu).not.toContainText('Enregistrer');
+  await expect(menu.locator('.menu-pop-separateur + [data-action="enregistrer-vue"]')).toBeVisible(); // PR P8 : l'entrée est arrivée, après un trait, en dernier
   await capturer(page, 'P2.10-menu-ouvert');
   // Échap : le menu se ferme et le focus revient sur le bouton
   await page.keyboard.press('Escape');

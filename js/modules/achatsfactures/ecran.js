@@ -22,6 +22,8 @@ import {
   VUES_FACTURES, appliquerVue, vueParId, vueLisible, adresseDeVue, phraseFactures, BULLES_CASES, MOT_CONTROLES_INCONNUS, bulleChantier, bulleDecision, BULLE_VUE_ILLISIBLE, MOTS_EFFACER,
 } from './vues.js';
 import { etatApresChangementDeVue, etatValide, filtresAjoutesVides } from './etat-vues.js';
+import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
+import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
 import { PILE_FACTURES_ACTIVE } from './logique-appli.js';
 import { fenetreAjout } from './fenetres.js';
 import { MESSAGE_DEJA_CONNUE } from './upload.js';
@@ -183,6 +185,8 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   let tri = depart ? { ...depart.tri } : lireTri(lirePreference('tri.achatsfactures', ''));
   const donnees = () => creerDonnees({ client: clientBase(), actions: actionsBase() });
   const favoris = creerMagasinFavoris((genre, cle) => donnees().basculerFavori(genre, cle));
+  // PR P8 (page à vues seulement) : les colonnes choisies et les vues enregistrées de la personne (lecture facultative, la liste ne l'attend pas).
+  const prefs = dev ? creerPreferencesListe({ typeListe: 'facture', colonnes: COLONNES, etatValide, nomsFournis: VUES_FACTURES.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere }) : null;
 
   const compteur = dev ? h('div', { class: 'zone-phrase', 'aria-live': 'polite' }) : h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const zoneTitre = dev ? h('div', { class: 'zone-titre-vue' }) : null;
@@ -201,7 +205,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   const boutonAjout = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-facture' }, onclick: () => ajouterFacture() }, icone('plus', { taille: 16 }), 'Facture');
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher une facture', libelleAria: 'Rechercher une facture', valeur: criteres.recherche, surSaisie: (v) => { criteres = { ...criteres, recherche: v }; rendre(); } },
-    elements: { filtres: filtres.element, vues: dev ? null : bascule, pastilles: dev ? null : zonePastilles }, tri: choixTri.element,
+    elements: { filtres: filtres.element, colonnes: prefs?.bouton ?? null, vues: dev ? null : bascule, pastilles: dev ? null : zonePastilles }, tri: choixTri.element,
   });
   barre.element.hidden = true;
   boutonExport.disabled = true;
@@ -220,7 +224,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     try { etat = (await verifierAcces(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
     etatAcces = etat;
-    if (etat === 'connecte') await charger(false); else rendre();
+    if (etat === 'connecte') { void prefs?.charger(); await charger(false); } else rendre();
   }
 
   /** Lit les factures (obligatoire), puis le nombre de lignes, les IBAN confirmés et les favoris (facultatifs : leur échec ne bloque pas la liste). `silencieux` : relecture après une écriture. */
@@ -337,23 +341,30 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   function ligneVues(f) {
     const nom = f.fournisseur?.trim() || SANS_FOURNISSEUR;
     const p = pastilles[f.id] ?? PASTILLE_INCONNUE;
-    return h('tr', { class: 'ligne-liste', tabIndex: 0, dataset: { facture: f.id }, 'aria-label': `Examiner la facture : ${nom}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
-      h('td', {}, ouManque(f.fournisseur?.trim() || null, BULLES_CASES.fournisseur, 'Fournisseur'), essaiDe(f)),
-      h('td', { dataset: { libelle: 'N°', role: 'numero' } }, ouManque(f.numero, BULLES_CASES.numero, 'N°'), etiquetteAvoir(f)),
-      h('td', { dataset: { libelle: 'Date', role: 'date' } }, ouManque(dateFr(f.date_facture), BULLES_FACTURE.nonLu, 'Date')),
-      h('td', { dataset: { libelle: 'Chantier', role: 'chantier' } }, ouManque(f.chantiers?.nom, bulleChantier(f), 'Chantier')),
-      h('td', { class: 'montant', dataset: { libelle: 'Montant TTC', role: 'montant' } }, ouManque(eurosFacture(f.montant_ttc, f), BULLES_FACTURE.nonLu, 'Montant TTC')),
-      h('td', { dataset: { libelle: 'Statut' } }, h('span', { class: `badge ${CLASSE_STATUT[f.statut] ?? ''}` }, `${LIBELLE_STATUT[f.statut] ?? f.statut}${f.statut === 'acceptee' && f.acceptee_malgre_alerte ? ' malgré alerte' : ''}`)),
-      h('td', { dataset: { libelle: 'Décidée le/par', role: 'decision' } }, f.date_decision ? [dateHeureFr(f.date_decision), f.decide_par ? h('span', { class: 'aide' }, ` par ${f.decide_par}`) : null] : ouManque(null, bulleDecision(f), 'Décidée le/par')),
-      h('td', { class: 'col-pastille', dataset: { libelle: 'Contrôles', role: 'controles' } }, p.texte === PASTILLE_INCONNUE.texte
+    // PR P8 : une case par colonne (clé = identifiant de COLONNES) ; la ligne montre les colonnes choisies, dans l'ordre choisi.
+    const cases = {
+      fournisseur: h('td', {}, ouManque(f.fournisseur?.trim() || null, BULLES_CASES.fournisseur, 'Fournisseur'), essaiDe(f)),
+      numero: h('td', { dataset: { libelle: 'N°', role: 'numero' } }, ouManque(f.numero, BULLES_CASES.numero, 'N°'), etiquetteAvoir(f)),
+      date: h('td', { dataset: { libelle: 'Date', role: 'date' } }, ouManque(dateFr(f.date_facture), BULLES_FACTURE.nonLu, 'Date')),
+      chantier: h('td', { dataset: { libelle: 'Chantier', role: 'chantier' } }, ouManque(f.chantiers?.nom, bulleChantier(f), 'Chantier')),
+      montant: h('td', { class: 'montant', dataset: { libelle: 'Montant TTC', role: 'montant' } }, ouManque(eurosFacture(f.montant_ttc, f), BULLES_FACTURE.nonLu, 'Montant TTC')),
+      statut: h('td', { dataset: { libelle: 'Statut' } }, h('span', { class: `badge ${CLASSE_STATUT[f.statut] ?? ''}` }, `${LIBELLE_STATUT[f.statut] ?? f.statut}${f.statut === 'acceptee' && f.acceptee_malgre_alerte ? ' malgré alerte' : ''}`)),
+      decision: h('td', { dataset: { libelle: 'Décidée le/par', role: 'decision' } }, f.date_decision ? [dateHeureFr(f.date_decision), f.decide_par ? h('span', { class: 'aide' }, ` par ${f.decide_par}`) : null] : ouManque(null, bulleDecision(f), 'Décidée le/par')),
+      controles: h('td', { class: 'col-pastille', dataset: { libelle: 'Contrôles', role: 'controles' } }, p.texte === PASTILLE_INCONNUE.texte
         ? h('span', { class: 'controles-inconnus' }, pastilleDe(f), h('span', { class: 'aide' }, MOT_CONTROLES_INCONNUS), iconeInfo(BULLES_CASES.controles, 'Contrôles'))
         : pastilleDe(f)),
+    };
+    return h('tr', { class: 'ligne-liste', tabIndex: 0, dataset: { facture: f.id }, 'aria-label': `Examiner la facture : ${nom}`, onclick: surOuverture(f), onkeydown: surOuverture(f) },
+      colonnesAffichees().map((c) => cases[c.id]),
       h('td', { class: 'col-actions' }, boutonMenu(f)));
   }
 
+  /** Les colonnes du tableau : toutes dans l'ancienne page ; dans la page à vues, celles que la personne a choisies, dans son ordre (PR P8). */
+  const colonnesAffichees = () => (prefs ? prefs.ids().map((id) => COLONNES.find((c) => c.id === id)).filter(Boolean) : COLONNES);
+
   function rendreTableau(liste) {
     // Chaque en-tête : le bouton de tri (clic = trier, re-clic = sens inverse) et, à côté, l'entonnoir qui ouvre « Filtres » sur le groupe de la colonne.
-    const entetes = COLONNES.map((c) => h('th', { scope: 'col', class: c.classe ?? '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.id ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
+    const entetes = colonnesAffichees().map((c) => h('th', { scope: 'col', class: c.classe ?? '', dataset: { colonne: c.id }, 'aria-sort': tri.critere === c.id ? (tri.sens === 'asc' ? 'ascending' : 'descending') : 'none' },
       h('div', { class: 'entete-colonne' },
         h('button', { type: 'button', class: 'tri', dataset: { tri: c.id }, onclick: () => changerTri(triApresClicColonne(tri, c.id)) },
           c.libelle, tri.critere === c.id ? icone(tri.sens === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 12 }) : null),
@@ -387,12 +398,27 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     const filtresAjoutes = Object.fromEntries(Object.keys(modele).map((k) => [k, Array.isArray(modele[k]) ? [...(ajoutes[k] ?? [])] : (ajoutes[k] ?? '')]));
     return { typeListe: 'facture', vue: vueId, filtresAjoutes, recherche: recherche ?? '', tri: { critere: tri.critere, sens: tri.sens }, page: null, ligneOuverte: null };
   }
-  const groupesDeVues = () => [{ titre: 'Vues fournies', vues: VUES_FACTURES.map((v) => ({ id: v.id, nom: v.nom, lisible: vueLisible(v), raison: BULLE_VUE_ILLISIBLE })) }];
+  const groupesDeVues = () => [{ titre: 'Vues fournies', vues: VUES_FACTURES.map((v) => ({ id: v.id, nom: v.nom, lisible: vueLisible(v), raison: BULLE_VUE_ILLISIBLE })) }, prefs.groupeMesVues()];
   function majTitre() {
-    remplir(zoneTitre, boutonVue({ nom: vueParId(vueId)?.nom ?? '', groupes: groupesDeVues(), courante: vueId, surChoix: changerVueListe }));
+    const perso = prefs.active();
+    remplir(zoneTitre, boutonVue({ nom: perso?.nom ?? vueParId(vueId)?.nom ?? '', groupes: groupesDeVues(), courante: perso?.id ?? vueId, surChoix: changerVueListe,
+      surEnregistrer: () => { void prefs.enregistrerNouvelle(); }, surRetirer: (id) => { void prefs.retirer(id); } }));
+  }
+  /** PR P8 : une vue de la personne = sa vue fournie de départ, ses filtres (posés comme filtres ajoutés : la phrase les dit, le « ✕ » les retire), son tri et ses colonnes. */
+  function ouvrirVuePerso(id) {
+    const v = prefs.vuePerso(id);
+    if (!v || prefs.active()?.id === id) return;
+    prefs.activer(v);
+    vueId = v.etat.vue; criteres = { ...CRITERES_VIDES, ...JSON.parse(JSON.stringify(v.etat.filtresAjoutes)), recherche: '' }; tri = { ...v.etat.tri };
+    majChampRecherche(); montrerErreurAction(null);
+    remplacerAdresse(adresseDeVue(vueId, vues.aVues)); // l'adresse reste celle de la vue fournie de départ (une vue de la personne n'a pas d'adresse)
+    majTitre(); rendre();
+    zoneTitre.querySelector('button')?.focus();
   }
   function changerVueListe(id) {
-    if (id === vueId || !vueParId(id)) return;
+    if (estIdDeVuePerso(id)) { ouvrirVuePerso(id); return; }
+    if ((id === vueId && !prefs.active()) || !vueParId(id)) return;
+    prefs.activer(null);
     const e = etatApresChangementDeVue(etatCourant(), id); // Q5 : les filtres ajoutés et la recherche sont retirés, le tri est gardé
     vueId = e.vue; criteres = { ...CRITERES_VIDES };
     majChampRecherche(); montrerErreurAction(null);
@@ -576,8 +602,10 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
 
   // Une étoile qui change redessine la liste tout de suite ; un échec d'enregistrement du favori est dit à l'endroit habituel des erreurs (la fenêtre Filtres le dit aussi chez elle).
   const arreterFavoris = favoris.abonner(() => { rendre(); });
+  // PR P8 : les préférences arrivées (ou changées) redessinent le titre et le tableau ; la liste ne les a pas attendues.
+  prefs?.ecouter(() => { if (!vivant) return; majTitre(); rendre(); });
   if (dev) majTitre();
   rendre();
   void verifier(false);
-  return () => { vivant = false; arreterFavoris(); };
+  return () => { vivant = false; arreterFavoris(); prefs?.arreter(); };
 }
