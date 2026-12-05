@@ -15,10 +15,10 @@ import { test, expect, connecter, connecterCompte, ecrireDocument, creerPersonne
 
 // Plafonds = valeur mesurée le 05/12/2026 (PR B, compte d'essai, accueil #/crm/accueil) + une marge d'une vingtaine de fichiers (une vraie dérive fait échouer le test).
 // Mesuré avant la PR B (main du 05/12/2026) : 398 fichiers chez Jérôme (tous les modules de la racine), 181 chez un client (Affaires + Projets).
-// Mesuré après : 219 chez Jérôme (moins 45 % ; le critère C1 demande au plus 258, soit moins 35 %), 167 chez un client (moins 8 % : son accueil EST un écran du module
-// Affaires, dont les fiches importent les écrans des Projets ; il n'y a presque rien d'autre à différer chez lui). Le plafond de Jérôme reste sous 258.
-const PLAFOND_JEROME = 240;
-const PLAFOND_CLIENT = 185;
+// Mesuré après : 206 chez Jérôme (moins 48 % ; le critère C1 demande au plus 258, soit moins 35 %), 153 chez un client (moins 15 % : son accueil EST un écran du module
+// Affaires, dont les fiches importent les écrans des Projets ; chez lui, seule la page Réglages et quelques fichiers quittent le démarrage). Le plafond de Jérôme reste sous 258.
+const PLAFOND_JEROME = 228;
+const PLAFOND_CLIENT = 172;
 const ALICE = 'alice@exemple.test';
 const MESSAGE = 'Impossible de charger cette partie de l’application.';
 // Le noyau = l'entrée et les fichiers préchargés par index.html (liste tenue à jour par scripts/prechargement.js, vérifiée par tests/prechargement.test.js).
