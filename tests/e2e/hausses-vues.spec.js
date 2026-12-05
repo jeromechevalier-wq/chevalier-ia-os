@@ -1,6 +1,6 @@
 // PR P9 (vues, listes et onglets) : « Prix et hausses » en page à vues : « Vue ▾ » (À traiter, À négocier, Tous les prix), la phrase sous le titre, l'état gardé (groupe ouvert compris), les données relues
 // au retour, le menu « Hausses de prix » qui ouvre « À traiter ». Un test par critère (le nom commence par son numéro P9.6 à P9.21), ordinateur seulement, UNE capture par critère dans captures/hausses-vues/.
-// Chez le propriétaire de l'installation seulement (le module Tableau de bord 2 lui est réservé). Faux réseau : _faux-reseau-hausses-vues.js. Tous les tests posent window.__haussesVues = true (crochet des émulateurs), sauf P9.19.
+// Chez le propriétaire de l'installation seulement (le module Tableau de bord 2 lui est réservé). Faux réseau : _faux-reseau-hausses-vues.js. Tous les tests posent window.__haussesVues = true (crochet des émulateurs), sauf P9.19 (l'interrupteur livré, allumé : sans crochet).
 // Le clic fournisseur depuis Hausses n'existe pas en P9 : pas de fournisseur_id dans les données (voir P9.11). Noms inventés ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter } from './outils.js';
@@ -37,9 +37,10 @@ async function clicMenu(page, chemin) {
   await lien.click();
   await expect(actif(page)).toHaveAttribute('href', href);
 }
-async function demarrer(page, { modes = {}, crochet = true, route } = {}) {
+async function demarrer(page, { modes = {}, crochet = true, route, ancienne = false } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await poserBase(page, modes);
+  if (ancienne) await page.addInitScript(() => { window.__haussesAncienne = true; }); // retour arrière : l'ANCIENNE page (code gardé en sommeil)
   if (crochet) await page.addInitScript(() => { window.__haussesVues = true; });
   await connecter(page, undefined, route ? { route } : undefined);
 }
@@ -351,8 +352,26 @@ test('P9.18 décision refusée : la carte et la phrase restent', async ({ page }
   await expect(phrase(page)).toContainText('2 articles dans 1 groupe');
 });
 
-test('P9.19 interrupteur livré (faux), sans crochet : l’ancienne page ; hausses/dev/<vue> = la page à vues', async ({ page }) => {
+test('P9.19 interrupteur livré (allumé), sans crochet : la page à vues est la page ; hausses/<vue> = adresse canonique, hausses/dev/<vue> = alias remplacé', async ({ page }) => {
   await demarrer(page, { crochet: false });
+  await clicMenu(page, MENU_HAUSSES);
+  await expect(boutonVue(page)).toContainText('À traiter');
+  await expect(prix(page).locator('[data-role="resume"]')).toHaveCount(0);
+  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
+  await capture(page, 'P9.19-page-livree');
+  await page.goto('/?emulateurs=1#/tableauachats/tableau/hausses/dev/a-negocier');
+  await expect(boutonVue(page)).toContainText('À négocier');
+  await expect.poll(() => hash(page)).toBe('#/tableauachats/tableau/hausses/a-negocier');
+  await choisirVue(page, 'Tous les prix');
+  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses/tous');
+  await onglet(page, 'dirigeant').click();
+  await onglet(page, 'prix').click();
+  await expect(boutonVue(page)).toContainText('Tous les prix');
+  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses/tous');
+});
+
+test('P9.19 (retour arrière) avec le crochet `__haussesAncienne` : l’ANCIENNE page de Prix et hausses (code gardé en sommeil) ; hausses/dev/<vue> reste la page à vues', async ({ page }) => {
+  await demarrer(page, { crochet: false, ancienne: true });
   await clicMenu(page, MENU_HAUSSES);
   await expect(prix(page).locator('[data-role="resume"]')).toContainText('lignes sur la sélection');
   await expect(prix(page).locator('[data-role="a-traiter"]')).toBeVisible();
@@ -362,12 +381,6 @@ test('P9.19 interrupteur livré (faux), sans crochet : l’ancienne page ; hauss
   await page.goto('/?emulateurs=1#/tableauachats/tableau/hausses/dev/a-negocier');
   await expect(boutonVue(page)).toContainText('À négocier');
   expect(await hash(page)).toBe('#/tableauachats/tableau/hausses/dev/a-negocier');
-  await choisirVue(page, 'Tous les prix');
-  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses/dev/tous');
-  await onglet(page, 'dirigeant').click();
-  await onglet(page, 'prix').click();
-  await expect(boutonVue(page)).toContainText('Tous les prix');
-  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses/dev/tous');
 });
 
 test('P9.20 données manquantes : « À traiter » grisée avec ⓘ, « Tous les prix » affichée avec avis ; « À négocier » grisée sans v_hausses_etat ; carte « Variation – ⓘ » ; plafond', async ({ page }) => {

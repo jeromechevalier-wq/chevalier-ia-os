@@ -35,6 +35,7 @@ const graphiquesPrets = (page, n = 1) => expect(page.locator('[data-role="graphi
  * une base sans 047) | evolutionEnPlus (fiches d'articles ajoutées à v_td_prix_evolution).
  */
 async function poserBase(page, modes = {}) {
+  await page.addInitScript(() => { window.__negociationsAncienne = true; window.__haussesAncienne = true; }); // ce fichier teste les ANCIENNES pages Négociations et Prix et hausses (code gardé en sommeil) : les pages livrées sont les pages à vues
   await ecrireDocument('base_parametres/connexion', FICHE());
   const jeu = jeuTableauAchats(jour);
   await page.addInitScript(([donnees, m]) => {
