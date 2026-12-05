@@ -19,7 +19,6 @@ import { COLONNES_FACTURES } from '../js/modules/achatsfactures/donnees.js';
 import { fournisseursDuVolet } from '../js/modules/achatsfactures/logique-appli.js';
 import { COLONNES_FACTURES_FICHE } from '../js/modules/achatscommun/fiche-fournisseur-donnees.js';
 import { BULLE_EMAIL_FOURNISSEUR } from '../js/modules/achatscommun/fiche-fournisseur.js';
-import { champsContester, TEXTES_CONTESTATION } from '../js/modules/achatscommun/contestations.js';
 import { COLONNES_FACTURE, COLONNES_LIEES as LIEES_MCP, COLONNES_LISTE } from '../functions/src/base/assistant-achats.js';
 import { lire_facture_achat, lister_factures_achat } from '../functions/src/mcp/outils/achats.js';
 import { service, F1, EMAIL } from './_achats-essai.js';
@@ -51,7 +50,7 @@ describe('A.1 inventaire : chaque fichier de l’inventaire est traité', () => 
   test('A.1 aucun fichier de l’inventaire ne garde un libellé, une colonne ou une fonction retirés (le tableau « présent / retiré / gardé » est dans la description de la PR)', () => {
     const INVENTAIRE = ['js/modules/achatsfactures/controles.js', 'js/modules/achatsfactures/explications.js', 'js/modules/achatsfactures/examiner.js', 'js/modules/achatsfactures/pastilles.js',
       'js/modules/achatsfactures/composants.js', 'js/modules/achatsfactures/logique.js', 'js/modules/achatsfactures/fenetres.js', 'js/modules/achatsfactures/courriel.js', 'js/modules/achatsfactures/donnees.js',
-      'js/modules/achatsfactures/donnees-examiner.js', 'js/modules/achatscommun/contestations.js', 'js/modules/achatscommun/contestations-fenetres.js', 'js/modules/achatscommun/fiche-fournisseur-logique.js',
+      'js/modules/achatsfactures/donnees-examiner.js', 'js/modules/achatscommun/contestations.js', 'js/modules/achatscommun/fiche-fournisseur-logique.js',
       'js/modules/achatscommun/fiche-fournisseur-donnees.js', 'js/modules/achatscommun/fiche-fournisseur.js', 'functions/src/base/assistant-achats.js', 'css/achatsfactures.css'];
     const RETIRES = /Envoyée par|Adresse d.envoi|adresse-envoi|controleAdresseEnvoi|estDeposeeALaMain|email_expediteur|scoreConfiance|presentationScore|barreScore|courrielAffichable|fenetreCourriel|lireCourriel|COLONNES_COURRIEL|TABLE_COURRIELS|blocMessage|sansExpediteur|score-barre|sans_objet|emailFacture/;
     for (const f of INVENTAIRE) assert.doesNotMatch(sansCommentaires(lire(f)), RETIRES, f);
@@ -144,12 +143,7 @@ describe('A.5 l’expéditeur n’est jamais utilisé côté Factures', () => {
     assert.match(lire('js/modules/achatscommun/fiche-fournisseur.js'), /valeurManquante\(BULLE_EMAIL_FOURNISSEUR, 'E-mail'\)/);
     assert.ok(!COLONNES_FACTURES_FICHE.includes('email_expediteur'));
   });
-  test('A.5 la fenêtre « Contester » n’a plus « Envoyée par » ni le texte sansExpediteur ; la bulle expediteur d’Examiner n’existe plus', () => {
-    const a = { fournisseur: 'Fournisseur Essai', designation: 'Ciment', prix_reference: 95, prix_facture: 100, ecart_unitaire: 5, ecart_montant: 50, quantite: 10, unite_prix: 'palette', nbLignes: 1, memePrix: true };
-    const champs = champsContester(a, { lettre: 'A', agence: 'Agence Nord', expediteur: 'factures@exemple.test' });
-    assert.deepEqual(champs.map((c) => c.libelle), ['Fournisseur', 'Agence', 'Article', 'Prix négocié', 'Prix facturé', 'Écart']);
-    assert.ok(!champs.some((c) => c.cle === 'expediteur'));
-    assert.equal(TEXTES_CONTESTATION.sansExpediteur, undefined);
+  test('A.5 la bulle expediteur d’Examiner n’existe plus (ménage PR 4 : la fenêtre « Contester » et ses champs sont retirés)', () => {
     assert.equal(BULLES_FACTURE.expediteur, undefined);
   });
   test('A.5 aucun contrôle ni calcul ne lit l’expéditeur : le contrôle des IBAN, du doublon et des lignes donnent le même résultat quelle que soit l’adresse', () => {

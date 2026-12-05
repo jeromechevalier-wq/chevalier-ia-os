@@ -238,9 +238,3 @@ a.ct-lien { display: inline; }
 .dialogue-contact .ct-rien-envoye { padding: 0; background: none; color: var(--texte2); }
 .dialogue-contact .ct-attention { color: inherit; font-weight: inherit; }
 .dialogue-contester .ct-texte-suggere { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; line-height: 1.45; }
-/* La fenêtre « Résultat de la contestation » (même forme que « Résultat de la négociation »). */
-.dialogue-resultat-contestation p { margin: 0; }
-.dialogue-resultat-contestation .ct-choix { gap: var(--esp-3); }
-.dialogue-resultat-contestation .ct-montant { padding-left: var(--esp-7, 28px); }
-.dialogue-resultat-contestation .champ-court { max-width: 12em; }
-.dialogue-resultat-contestation .ct-avertissement { color: var(--attention); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }

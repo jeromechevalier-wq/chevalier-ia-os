@@ -9,7 +9,6 @@ import {
   lettresSecours, fichierNegociations, phraseFinNegociation, raisonCourte, texteLignesFermees, texteFermeesCachees, titreLegende, TEXTE_NON_RAPPROCHE_COURT, TRI_DEFAUT, COLONNES, TEXTES, RAISONS_TABLE, bulleCaseNouvelle,
 } from '../js/modules/tableauachats/negociations-logique.js';
 import { pastilleResultat, peutNoter } from '../js/modules/tableauachats/hausses-logique.js';
-import { erreurResultat, corpsResultat, lignePrixAvant, TEXTE_PAS_UNE_BAISSE, TEXTE_DATE_PASSEE } from '../js/modules/tableauachats/fenetre-resultat-logique.js';
 import { lettresFournisseurs } from '../js/modules/achatscommun/lettres.js';
 import { fichierResultatsDecisions, fichierDecisionsHausses } from '../js/modules/tableauachats/csv.js';
 
@@ -313,23 +312,6 @@ test('E base sans 052 : l\'état se déduit EXACTEMENT de v_negociations (jamais
   const l = lignesEcran([brute({ decision_id: 'a' }), brute({ decision_id: 'b', etat: 'negociee', prix_obtenu: 95 }), brute({ decision_id: 'c', etat: 'refusee' }), brute({ decision_id: 'd', decision_archivee_le: '2026-12-01T00:00:00Z' })], [], 'absente');
   assert.deepEqual(l.map((x) => x.etat_discussion), ['a_negocier', 'accord', 'refusee', 'terminee']);
   assert.ok(l.every((x) => x.manque_discussion === 'absente' && x.prix_reference_garde === null && x.somme_remboursee === null && x.facture_origine_id === null));
-});
-
-test('B1-14 fenêtre du résultat : les mêmes contrôles que la base avant l\'envoi, le corps sans identité', () => {
-  const ok = { resultat: 'obtenu', prix: '95', dateFin: '', prixDecision: 105, aujourdhui: '2026-12-02' };
-  assert.equal(erreurResultat(ok), null);
-  assert.equal(erreurResultat({ ...ok, prix: '105' }), TEXTE_PAS_UNE_BAISSE);
-  assert.equal(erreurResultat({ ...ok, prix: '110,5' }), TEXTE_PAS_UNE_BAISSE);
-  assert.equal(erreurResultat({ ...ok, prix: '0' }), TEXTE_PAS_UNE_BAISSE);
-  assert.match(erreurResultat({ ...ok, prix: '' }), /prix obtenu/);
-  assert.equal(erreurResultat({ ...ok, dateFin: '2026-12-01' }), TEXTE_DATE_PASSEE);
-  assert.equal(erreurResultat({ ...ok, dateFin: '2026-12-02' }), null, 'aujourd\'hui est permis');
-  assert.equal(erreurResultat({ ...ok, resultat: 'refuse', prix: '' }), null);
-  assert.match(erreurResultat({ ...ok, resultat: '' }), /Choisis/);
-  assert.deepEqual(corpsResultat({ decisionId: 'd1', resultat: 'obtenu', prix: '95,5', dateFin: '2027-03-31', note: ' valable 10 palettes ' }), { decision_id: 'd1', resultat: 'obtenu', prix_obtenu: 95.5, date_fin: '2027-03-31', note: 'valable 10 palettes' });
-  assert.deepEqual(corpsResultat({ decisionId: 'd1', resultat: 'refuse', prix: '95', dateFin: '2027-03-31', note: '' }), { decision_id: 'd1', resultat: 'refuse' }, 'Refusé : ni prix ni date');
-  assert.equal(sp(sp(lignePrixAvant(base()))), 'Dernier prix : 105,00 € le 18/11 / palette · prix moyen sur 12 mois : 101,00 € / palette');
-  assert.match(sp(sp(lignePrixAvant(base({ prix_moyen_avant: null })))), /prix moyen inconnu/);
 });
 
 test('B1-15 sauvegarde : le fichier des résultats (tout l\'historique) garde ses en-têtes même vide ; « Prix convenu », libellés du résultat, « Somme remboursée » à la fin', () => {

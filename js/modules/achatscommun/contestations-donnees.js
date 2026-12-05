@@ -1,8 +1,8 @@
+// Ménage du 05/12/2026 : retirés (plus aucun appelant) lireContestationsFacture, actionContestation et la vue v_contestations_a_traiter.
 // Code partagé des modules Achats (négociation des hausses, partie 2, 02/12/2026) : LIRE l'alarme « plus cher que le prix de référence » et les contestations (migration 051).
-// Lecture seule, colonnes nommées, tri obligatoire. Les quatre vues lues ici (ouvertes au navigateur par LECTURES_NAVIGATEUR de functions/src/base/porte-base.js) :
+// Lecture seule, colonnes nommées, tri obligatoire. Les trois vues lues ici (ouvertes au navigateur par LECTURES_NAVIGATEUR de functions/src/base/porte-base.js) :
 //   - 'v_lignes_prix_reference' : les lignes d'UNE facture au-dessus du prix de référence de leur article (TOUJOURS lue avec facture_id, jamais en entier) ;
 //   - 'v_contestations' : une ligne par contestation (page d'une facture, écran Négociations, sauvegarde) ;
-//   - 'v_contestations_a_traiter' : les contestations sans résultat (le nombre jaune du menu ; elle ne lit que les tables) ;
 //   - 'v_resultats_contestations' : tout l'historique des résultats notés (sauvegarde du module ; rien n'est effacé).
 // Les tables contestations et resultats_contestations ne sont JAMAIS lues en direct. Vue absente (la base de l'espace n'a pas encore 051) : résultat vide, SANS erreur
 // (l'écran reste comme avant) ; une panne remonte (l'écran le dit, jamais « rien à signaler ») ; une lecture tronquée lève une erreur.
@@ -12,7 +12,6 @@ import { vueAbsente } from './negociations-donnees.js';
 const acces = () => import('../../os/acces-base.js');
 export const VUE_LIGNES_PRIX_REFERENCE = 'v_lignes_prix_reference';
 export const VUE_CONTESTATIONS = 'v_contestations';
-export const VUE_CONTESTATIONS_A_TRAITER = 'v_contestations_a_traiter';
 export const VUE_RESULTATS_CONTESTATIONS = 'v_resultats_contestations';
 
 export const COLONNES_LIGNES_PRIX_REFERENCE = Object.freeze(['ligne_id', 'facture_id', 'position', 'numero', 'date_facture', 'statut_facture', 'article_fournisseur_id', 'fournisseur_id', 'fournisseur',
@@ -45,28 +44,12 @@ export async function lireDepassementsFacture(factureId, client) {
   return lireVue(VUE_LIGNES_PRIX_REFERENCE, { colonnes: [...COLONNES_LIGNES_PRIX_REFERENCE], filtres: [['facture_id', 'eq', factureId]], tri: ['position', 'ligne_id'] }, client, 'du contrôle du prix négocié');
 }
 
-/** Les contestations d'UNE facture (retrouvées par la facture ; l'écran les range par article). Vue absente : { lignes: [], absente: true }. */
-export async function lireContestationsFacture(factureId, client) {
-  if (!factureId) return { lignes: [], absente: false };
-  return lireVue(VUE_CONTESTATIONS, { colonnes: [...COLONNES_CONTESTATIONS], filtres: [['facture_id', 'eq', factureId]], tri: ['conteste_le', 'contestation_id'] }, client, 'des contestations');
-}
-
 /** TOUTES les contestations de l'espace (écran Négociations, sauvegarde), de la plus ancienne à la plus récente. Vue absente : liste vide. */
 export async function lireContestations(client) {
   return (await lireVue(VUE_CONTESTATIONS, { colonnes: [...COLONNES_CONTESTATIONS], tri: ['conteste_le', 'contestation_id'] }, client, 'des contestations')).lignes;
 }
 
-// Le nombre jaune du menu (négociations à négocier + contestations sans résultat) a UN seul calcul : compterNegociations (negociations-donnees.js). Il n'y a pas de
-// compteur des contestations seules ici (retiré le 02/12/2026, C7 : il n'était appelé que par les tests).
-
 /** TOUT l'historique des résultats des contestations (archives comprises), pour la sauvegarde du module : du plus ancien au plus récent. Vue absente : liste vide. */
 export async function lireTousResultatsContestations(client) {
   return (await lireVue(VUE_RESULTATS_CONTESTATIONS, { colonnes: [...COLONNES_RESULTATS_CONTESTATIONS], tri: [{ col: 'saisi_le', asc: true }, 'id'] }, client, 'de l’historique des contestations')).lignes;
-}
-
-/** Les trois écritures de la partie 2, par la porte (une porte par action ; la personne vient du jeton vérifié par la porte, jamais du corps). `actions` : la couche des actions métier. */
-export async function actionContestation(nom, corps, actions) {
-  let a = actions;
-  if (!a) { const m = await acces(); await m.connexionPrete(); a = m.actionsBase(); }
-  return a.appelerActionMetier(nom, corps);
 }
