@@ -87,8 +87,24 @@
 .controle-explique p { margin: var(--esp-1) 0; }
 .dialogue-controles .dialogue-corps { max-height: 70vh; overflow-y: auto; }
 .actions-decision { display: flex; flex-wrap: wrap; gap: var(--esp-3); margin-top: var(--esp-3); }
-.alertes-decision ul { margin: var(--esp-2) 0; padding-left: var(--esp-6); }
-.alertes-decision textarea, .dialogue-formulaire textarea.champ { width: 100%; box-sizing: border-box; }
+/* Décision d'une facture : trois cadres (Chantier, Agence, Ta décision), dessin validé le 05/12/2026. Couleurs : variables du thème seulement (clair et sombre). */
+.cadres-decision { display: flex; flex-direction: column; gap: var(--esp-5); min-width: 0; }
+.cadre-decision { gap: var(--esp-4); }
+.cadre-decision > h2 { margin: 0; }
+.badge-cadre { padding: 2px var(--esp-3); border: 1px solid var(--bordure-forte); border-radius: 999px; color: var(--texte2); font-size: var(--fs-micro); font-weight: var(--poids-normal); line-height: 1.4; }
+.cadre-decision .bloc-champ { margin: 0; }
+.cadre-decision .aide, .cadre-decision .erreur { margin: 0; }
+.champ-avec-manque { position: relative; display: block; min-width: 0; }
+.champ-avec-manque .champ-manque { position: absolute; left: 36px; top: 0; bottom: 0; display: flex; align-items: center; z-index: 2; pointer-events: none; color: var(--texte2); } /* pas de transform : la bulle (position fixe) s'y accrocherait */
+.champ-avec-manque .champ-manque .bouton-info { pointer-events: auto; }
+.champ-avec-manque:has(.champ-intelligent-saisie:focus) .champ-manque { display: none; }
+.champ-avec-manque.sans-choix:not(:has(.champ-intelligent-saisie:focus)) .champ-intelligent-saisie::placeholder { color: transparent; }
+.alertes-decision { padding: var(--esp-3) var(--esp-4); border-left: 3px solid var(--accent-trait); border-radius: var(--rayon); background: var(--panneau2); color: var(--texte); }
+.alertes-decision .alertes-phrase { display: flex; align-items: flex-start; gap: var(--esp-3); margin: 0; color: var(--texte); }
+.alertes-decision .alertes-icone { flex: none; margin-top: 2px; color: var(--texte2); }
+.alertes-decision ul { margin: var(--esp-2) 0 0; padding-left: var(--esp-8); }
+.cadre-decision textarea.champ { width: 100%; box-sizing: border-box; resize: vertical; }
+.dialogue-formulaire textarea.champ { width: 100%; box-sizing: border-box; }
 /* A80 : fenêtre rouge « IBAN déclaré faux ailleurs » (proposition A du dessin du 30/11/2026). */
 .dialogue.dialogue-iban-faux-ailleurs { border-color: var(--retard); }
 .dialogue-iban-faux-ailleurs .dialogue-tete h2 { color: var(--retard); }
