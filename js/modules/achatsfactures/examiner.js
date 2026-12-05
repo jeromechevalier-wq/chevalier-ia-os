@@ -2,12 +2,13 @@
 // Sur téléphone : une page à la fois (deux onglets, « Facture » et « Vérifications »), jamais de défilement horizontal.
 // LECTURES : seulement par le client de la base (donnees-examiner.js) ; ÉCRITURES (accepter, refuser, créer une agence, archiver, rouvrir, relier, changer de chantier) : seulement par la couche des actions métier ; n8n garde les règles.
 // Une lecture porte un numéro : la réponse d'une lecture plus récente (ou d'un écran quitté) est ignorée. La page est relue après chaque écriture. Trois cas partout : chargement, cas vide (facture introuvable), cas d'erreur avec « Réessayer ».
-import { h, icone, remplir, confirmer, toast, lirePreference, ecrirePreference, champIntelligent } from '../../os/ui.js';
+import { h, icone, remplir, confirmer, toast, lirePreference, ecrirePreference, champIntelligent, valeurManquante } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces, obtenirBadge } from '../../os/acces-base.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
 import { annoncer } from '../../os/bonnes-nouvelles.js';
 import { annoncerCompteur } from '../../os/badges.js';
+import { fournirClients } from '../achatscommun/clients-chantiers.js';
 import { relireApresDecision } from './compteur-menu.js';
 import { creerDonnees } from './donnees.js';
 import { enteteListe } from '../crm/barre-liste.js';
@@ -24,11 +25,11 @@ import { dessinerBandeauxPrix } from './bandeau-prix.js';
 import { champOuTiret } from './courriel.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { alerteNomFournisseur, offreRouverture, offreLiaison, construireCorps, motifValide, MOTIF_MIN, MESSAGE_ROUVERTE, MESSAGE_RELIEE, CODES_LIAISON_PERIMEE,
-  LIBELLE_AUCUN_CHANTIER, AIDE_SANS_CHANTIER, PHRASE_ARCHIVEE, PHRASE_LIAISON_ARCHIVEE, TEXTE_CONFIRMATION,
+  BULLE_AUCUN_CHANTIER, BULLE_AGENCE_MANQUANTE, AIDE_ACCEPTER_GRISE, AIDE_SANS_CHANTIER, PHRASE_ARCHIVEE, PHRASE_LIAISON_ARCHIVEE, TEXTE_CONFIRMATION,
   offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
 import { filtrerOptions, optionsChantiers, optionsAgences, preselectionAgence, champsAgenceDepuis, decouperSurligne, libelleAgence, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
 import { AVERTISSEMENT_COURT, INFO_COMPTE, BIENTOT } from './explications.js';
-import { fenetreControles, fenetreMotif, fenetreAgence, fenetreLiaison, fenetreChangementChantier, fenetreIbanFauxAilleurs, MESSAGE_PAR_DEFAUT } from './fenetres.js';
+import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, fenetreLiaison, fenetreChangementChantier, fenetreIbanFauxAilleurs, MESSAGE_PAR_DEFAUT } from './fenetres.js';
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
@@ -367,19 +368,46 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const messageTrop = (saisie) => (saisie.replace(/ /g, '').length < LETTRES_FILTRE ? null : 'Aucun résultat. Essaie un autre mot.');
 
   function champChantier(modifiable) {
+    // Placeholder « Chercher » : visible seulement quand le champ est ouvert (le « – ⓘ » de la donnée manquante couvre l'état fermé sans choix, voir `avecManque`).
     const champ = champIntelligent({
-      etiquette: 'Chantier', placeholder: LIBELLE_AUCUN_CHANTIER, icone: 'search', ouvrirAuFocus: true, valeur: choixChantier,
-      fournir: fournirChantiers, messageVide: messageTrop,
+      etiquette: 'Chantier', placeholder: 'Chercher', icone: 'search', ouvrirAuFocus: true, valeur: choixChantier,
+      fournir: fournirChantiers, messageVide: messageTrop, cases: true, creerToujours: true, libelleCreer: 'Créer un chantier', surCreation: creerUnChantier,
       surChoix: (el) => { choixChantier = el ? { id: el.id, libelle: el.libelle } : null; erreurDecision = ''; majDecision(); },
     });
     if (!modifiable) champ.entree.disabled = true;
     return champ;
   }
 
+  /** Crée un chantier (fenêtre « Nouveau chantier », action `creer_chantier`), relit la liste et renvoie le chantier créé : il est choisi aussitôt. */
+  async function creerUnChantier() {
+    let saisi = null;
+    const r = await fenetreNouveauChantier({
+      fournirClient: fournirClients(() => d.chantiers ?? []),
+      executer: async (champs) => {
+        saisi = champs;
+        try { return await donnees().creerChantier(champs); } catch (e) { if (CODES_A_RECHARGER.has(e?.code)) void charger(true); throw e; }
+      },
+    });
+    if (!r?.ok) return null;
+    try { d.chantiers = await donnees().listerChantiers(); } catch { /* la liste sera relue à la prochaine lecture */ }
+    const id = r.resultat?.chantier_id;
+    const c = id !== undefined && id !== null ? d.chantiers?.find((x) => String(x.id) === String(id)) : d.chantiers?.find((x) => x.nom === saisi?.nom?.trim());
+    if (!c) { void charger(true); return null; } // créé mais introuvable dans la liste relue : l'écran est relu, rien n'est choisi à tort
+    if (vivant) toast(`Chantier ajouté : ${c.nom ?? saisi?.nom ?? ''}`.trim(), { duree: DUREE_MESSAGE }); // comme le « + Chantier » du volet
+    return { id: c.id, libelle: libelleChantier(c) };
+  }
+
+  /** Cadre d'un champ à choisir : « – ⓘ » (donnée manquante : la bulle dit pourquoi) posé sur le champ tant que rien n'est choisi et que le champ est fermé. */
+  function avecManque(champ, choisi, raison, nom) {
+    const idManque = `manque-${Math.random().toString(36).slice(2, 8)}`;
+    if (!choisi) champ.entree.setAttribute('aria-describedby', idManque); // la raison est lue avec le champ
+    return h('div', { class: `champ-avec-manque${choisi ? '' : ' sans-choix'}`, dataset: { role: 'champ-cadre' } },
+      champ.element, choisi ? null : h('span', { class: 'champ-manque', id: idManque }, valeurManquante(raison, nom)));
+  }
+
   function fournirAgences(saisie) {
     const { options } = filtrerOptions(optionsAgences(d.agences ?? []), saisie);
-    return { resultats: options.map((o) => ({ id: o.id, libelle: o.libelle, sousTitre: o.detail, segments: decouperSurligne(o.libelle, saisie).map((s) => ({ texte: s.texte, fort: s.trouve })) })),
-      creer: nomFournisseur(d.f) };
+    return { resultats: options.map((o) => ({ id: o.id, libelle: o.libelle, sousTitre: o.detail, segments: decouperSurligne(o.libelle, saisie).map((s) => ({ texte: s.texte, fort: s.trouve })) })) };
   }
 
   async function creerUneAgence() {
@@ -409,7 +437,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   let zoneDecision = null;
   function blocDecision() {
-    zoneDecision = h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'decision' } });
+    // Conteneur des trois cadres (Chantier, Agence, Ta décision) ; `majDecision` lui donne l'habillage d'une carte quand la facture est déjà décidée.
+    zoneDecision = h('section', { class: 'cadres-decision', dataset: { bloc: 'decision' } });
     majDecision();
     return zoneDecision;
   }
@@ -417,7 +446,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   function majDecision() {
     if (!zoneDecision || !d) return;
     const f = d.f;
-    if (f.statut !== 'a_valider') { remplir(zoneDecision, ...blocDejaDecidee(f)); return; }
+    if (f.statut !== 'a_valider') { zoneDecision.className = 'carte-section examiner-bloc'; remplir(zoneDecision, ...blocDejaDecidee(f)); return; }
+    zoneDecision.className = 'cadres-decision';
     const controles = controlesDe();
     const alertes = alertesDeDecision(controles);
     const chantierFerme = choixChantier ? phraseChantierFerme(d.chantiers?.find((c) => c.id === choixChantier.id) ?? {}) : null;
@@ -425,32 +455,41 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const motifOk = alertes.length === 0 || motifValide(motifAccept);
     const peutAccepter = listesPretes && !!choixAgence && !chantierFerme && motifOk && !occupe;
     const champAgence = champIntelligent({
-      etiquette: 'Agence du fournisseur', placeholder: 'Chercher une agence', icone: 'search', ouvrirAuFocus: true, valeur: choixAgence, fournir: fournirAgences,
-      surCreation: creerUneAgence, messageVide: messageTrop,
+      etiquette: 'Agence du fournisseur', placeholder: 'Chercher', icone: 'search', ouvrirAuFocus: true, valeur: choixAgence, fournir: fournirAgences,
+      surCreation: creerUneAgence, messageVide: messageTrop, cases: true, creerToujours: true, libelleCreer: 'Créer une agence',
       surChoix: (el) => { choixAgence = el ? { id: el.id, libelle: el.libelle } : null; agenceDevinee = false; erreurDecision = ''; majDecision(); },
     });
-    const champCh = champChantier(true);
-    const aide = !choixAgence ? 'Choisis l’agence du fournisseur pour pouvoir accepter.' : chantierFerme ?? (choixChantier ? null : AIDE_SANS_CHANTIER);
+    const champCh = champChantier(listesPretes);
+    if (!listesPretes) champAgence.entree.disabled = true; // listes illisibles : rien à choisir (message + Réessayer au-dessus)
     const doublon = controles.find((c) => c.id === 'doublon' && (c.etat === 'anomalie' || c.etat === 'alerte'));
     const fauxAilleurs = controles.some((c) => c.confirmation === CONFIRMATION_IBAN_FAUX_AILLEURS); // A80
+    const cadre = (cle, titre, badge, ...enfants) => h('section', { class: 'carte-section examiner-bloc cadre-decision', dataset: { cadre: cle } },
+      h('h2', {}, titre, badge ? h('span', { class: 'badge-cadre', dataset: { role: 'badge-cadre' } }, badge) : null), ...enfants);
     remplir(zoneDecision,
-      h('h2', {}, 'Ta décision'),
       listesPretes ? null : h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'listes-illisibles' } }, 'Les chantiers ou les agences n’ont pas pu être lus : tu peux refuser la facture, mais pas l’accepter pour l’instant.',
         h('button', { type: 'button', class: 'bouton bouton-secondaire', onclick: () => charger(true) }, icone('refresh-cw', { taille: 16 }), 'Réessayer')),
-      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Chantier (facultatif)'), champCh.element),
-      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Agence du fournisseur (obligatoire)'), champAgence.element),
-      agenceDevinee && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-suggeree' } }, 'Agence proposée d’après la facture : vérifie qu’elle est bonne.') : null,
-      aide ? h('p', { class: chantierFerme ? 'erreur' : 'aide', role: chantierFerme ? 'alert' : null }, aide) : null,
-      alertes.length ? h('div', { class: 'alertes-decision', dataset: { role: 'alertes-decision' } },
-        h('p', { class: 'erreur' }, `${alertes.length} point${alertes.length > 1 ? 's' : ''} d’attention : pour accepter quand même, explique pourquoi (au moins ${MOTIF_MIN} caractères).`),
-        h('ul', {}, alertes.map((a) => h('li', {}, a.message))),
-        h('textarea', { class: 'champ', rows: 3, maxlength: 500, 'aria-label': 'Pourquoi acceptes-tu malgré les alertes ?', placeholder: fauxAilleurs ? INDICATION_MOTIF_IBAN_FAUX : 'Pourquoi acceptes-tu malgré les alertes ?', value: motifAccept, dataset: { champ: 'motif-acceptation' },
-          oninput: (e) => { motifAccept = e.target.value; const b = zoneDecision.querySelector('[data-action="accepter"]'); if (b) b.disabled = !(listesPretes && !!choixAgence && !chantierFerme && motifValide(motifAccept) && !occupe); } })) : null,
-      erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, erreurDecision) : null,
-      h('div', { class: 'actions-decision' },
-        h('button', { type: 'button', class: 'bouton bouton-principal', disabled: !peutAccepter, dataset: { action: 'accepter' }, onclick: () => accepter(controles) }, icone('check', { taille: 16 }), alertes.length ? 'Accepter malgré les alertes' : 'Accepter'),
-        h('button', { type: 'button', class: 'bouton bouton-danger', disabled: occupe, dataset: { action: 'refuser' }, onclick: () => refuser(doublon ? 'Doublon d’une facture déjà reçue.' : '') }, icone('x', { taille: 16 }), 'Refuser'),
-        doublon ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'refuser-doublon' }, onclick: () => refuser('Doublon d’une facture déjà reçue.') }, 'Refuser : c’est un doublon') : null));
+      // A : Chantier (facultatif)
+      cadre('chantier', 'Chantier', 'facultatif',
+        h('div', { class: 'bloc-champ' }, avecManque(champCh, choixChantier || !listesPretes, BULLE_AUCUN_CHANTIER, 'Chantier')),
+        chantierFerme ? h('p', { class: 'erreur', role: 'alert' }, chantierFerme) : (choixChantier ? null : h('p', { class: 'aide' }, AIDE_SANS_CHANTIER))),
+      // B : Agence du fournisseur (obligatoire)
+      cadre('agence', 'Agence du fournisseur', 'obligatoire',
+        h('div', { class: 'bloc-champ' }, avecManque(champAgence, choixAgence || !listesPretes, BULLE_AGENCE_MANQUANTE, 'Agence du fournisseur')),
+        agenceDevinee && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-suggeree' } }, 'Agence proposée d’après la facture : vérifie qu’elle est bonne.') : null),
+      // C : Ta décision (points d'attention, motif, boutons)
+      cadre('decision', 'Ta décision',
+        null,
+        alertes.length ? h('div', { class: 'alertes-decision', dataset: { role: 'alertes-decision' } },
+          h('p', { class: 'alertes-phrase' }, icone('circle-alert', { taille: 16, classe: 'alertes-icone' }), h('span', {}, h('b', {}, `${alertes.length} point${alertes.length > 1 ? 's' : ''} d’attention`), ` : pour accepter quand même, explique pourquoi (au moins ${MOTIF_MIN} caractères).`)),
+          h('ul', {}, alertes.map((a) => h('li', {}, a.message)))) : null,
+        alertes.length ? h('textarea', { class: 'champ', rows: 1, maxlength: 500, 'aria-label': 'Pourquoi acceptes-tu malgré les alertes ?', placeholder: fauxAilleurs ? INDICATION_MOTIF_IBAN_FAUX : 'Pourquoi acceptes-tu malgré les alertes ?', value: motifAccept, dataset: { champ: 'motif-acceptation' },
+          oninput: (e) => { motifAccept = e.target.value; const b = zoneDecision.querySelector('[data-action="accepter"]'); if (b) b.disabled = !(listesPretes && !!choixAgence && !chantierFerme && motifValide(motifAccept) && !occupe); } }) : null,
+        erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, erreurDecision) : null,
+        h('div', { class: 'actions-decision' },
+          h('button', { type: 'button', class: 'bouton bouton-principal', disabled: !peutAccepter, dataset: { action: 'accepter' }, onclick: () => accepter(controles) }, icone('check', { taille: 16 }), alertes.length ? 'Accepter malgré les alertes' : 'Accepter'),
+          h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'refuser' }, onclick: () => refuser(doublon ? 'Doublon d’une facture déjà reçue.' : '') }, icone('x', { taille: 16 }), 'Refuser'),
+          doublon ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'refuser-doublon' }, onclick: () => refuser('Doublon d’une facture déjà reçue.') }, 'Refuser : c’est un doublon') : null),
+        !choixAgence ? h('p', { class: 'aide', dataset: { role: 'aide-accepter' } }, AIDE_ACCEPTER_GRISE) : null));
   }
 
   function blocDejaDecidee(f) {
