@@ -5,6 +5,7 @@
 // Réglages > Achats > « Sauvegarde » : export de tous les articles (règle du 27/10/2026). Aucun autre module n'est importé (seuls le code commun des Achats et la barre de liste commune).
 import { naviguer } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
+import { FILTRE_SUGGESTIONS } from './compteur-menu.js';
 import { lireDonnees } from './donnees.js';
 import { reglagesExportArticles, fichierArticles } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
@@ -37,7 +38,9 @@ export function afficher(conteneur, segs) {
   if (segs[0] !== 'liste') { naviguer('achatsarticles/liste', { remplacer: true }); return quitter; }
   ajouterFeuille();
   quitter();
-  montee = rendreEcran(conteneur, { filtre: segs[1] ?? null }); // A21 : liste/suggestions = filtre « Suggestions IA à valider » allumé
+  // A21 : liste/suggestions = filtre « Suggestions IA à valider » allumé. H5 (décision 12) : liste/<identifiant d'article> = cette seule ligne (clic sur un résultat de la recherche globale).
+  const seul = segs[1] && segs[1] !== FILTRE_SUGGESTIONS ? segs[1] : null;
+  montee = rendreEcran(conteneur, { filtre: seul ? null : (segs[1] ?? null), seul });
   conteneur.scrollTop = 0;
   return quitter;
 }

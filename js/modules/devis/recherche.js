@@ -13,11 +13,11 @@ function nomsDuDevis(d) {
 }
 
 /** { groupes: [{ titre: 'Devis', resultats }] } : numéro, nom du client et affaire (2 lettres au moins). Ni devis archivés, ni anciennes versions remplacées. */
-export function rechercherDevis(saisie) {
+export function rechercherDevis(saisie, { tout = false } = {}) {
   const elements = D.etat.devis.filter((d) => d.archive !== true && d.statut !== 'remplace').map((d) => {
     const n = nomsDuDevis(d);
     return { id: d.id, libelle: libelleAvecTest(d.numero || String(d.nom ?? '').trim() || 'Brouillon', d.test), sousTitre: [d.numero ? String(d.nom ?? '').trim() : '', n.client, n.affaire].filter(Boolean).join(' · '), extra: [d.nom, n.client, n.affaire].filter(Boolean).concat(estTest(d) ? ['test'] : []), chemin: d.statut === 'brouillon' ? `devis/editeur/${d.id}` : `devis/voir/${d.id}` };
   });
-  const resultats = rechercherSuggestions(saisie, elements, {}).resultats;
-  return { groupes: resultats.length ? [{ titre: 'Devis', resultats }] : [] };
+  const resultats = rechercherSuggestions(saisie, elements, tout ? { max: Infinity } : {}).resultats;
+  return { groupes: resultats.length || tout ? [{ titre: 'Devis', resultats }] : [] };
 }

@@ -3,6 +3,7 @@
 // « Poste » est le nom de code d'un onglet de travail ; à l'écran, le mot est « Onglets ». Ne pas confondre avec `js/os/onglets.js` (barre d'onglets d'un module).
 // Rien n'est écrit nulle part : tout vit en mémoire, dans le magasin créé par la coque.
 import { cleDeListe, cleDeChose, normaliserIdentifiant } from './postes.js';
+import { saisieDeRoute, routeResultats, titreOnglet } from './recherche-logique.js';
 
 // Deux entrées du menu qui sont deux raccourcis d'UNE MÊME liste partagent un poste (O6) : la vue change dans l'onglet.
 export const POSTES_PARTAGES = Object.freeze({
@@ -50,6 +51,12 @@ function famillesDe(t) {
 
 /** Le poste de chose d'une route, ou null (adresse mal formée, segment vide : jamais d'exception, la règle ordinaire s'applique). */
 export function posteDeChose(route, lienDe) {
+  // Page « Résultats » de la recherche globale (H5, décision 11) : un onglet de travail par saisie, titre « Résultats : point q », sans sous-onglets. La saisie est l'identifiant (casse et espaces ignorés).
+  const saisie = saisieDeRoute(route);
+  if (saisie !== null) {
+    const identifiant = normaliserIdentifiant(saisie);
+    if (identifiant) return { cle: cleDeChose('recherche', identifiant), type: 'recherche', titre: titreOnglet(saisie), adresse: lienDe(routeResultats(saisie)), titreProvisoire: false, chose: true };
+  }
   const morceaux = route.split('/');
   for (const t of POSTES_DE_CHOSE) {
     const fam = famillesDe(t).find((f) => f.segments.every((m, i) => morceaux[i] === m) && f.rangs.includes(morceaux.length - f.segments.length) && !morceaux.slice(f.segments.length).some((m) => m === ''));
