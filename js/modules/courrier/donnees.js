@@ -8,6 +8,8 @@ export const VUE_PIECES = 'v_courrier';
 export const VUE_COMPTEURS = 'v_courrier_compteurs';
 export const VUE_ETIQUETTES = 'v_courrier_etiquettes';
 export const VUE_BANDEAU = 'v_courrier_bandeau';
+export const VUE_REGLES = 'v_courrier_regles_etat'; // Réglages (PR 9) : les règles ACTIVES et leur bilan
+export const VUE_SANS_PIECE = 'v_courrier_sans_piece_mois'; // Réglages (PR 9) : les e-mails sans pièce jointe, par mois
 
 /** Les colonnes de la LISTE (sans le corps de l'e-mail, lourd : il se lit seulement pour la pièce ouverte). */
 export const COLONNES_LISTE = ['piece_id', 'courriel_id', 'boite_id', 'rang', 'nom_fichier', 'type_mime', 'taille_octets', 'fichier_path', 'raison_non_gardee',
@@ -17,6 +19,7 @@ export const COLONNES_LISTE = ['piece_id', 'courriel_id', 'boite_id', 'rang', 'n
 export const COLONNES_OUVERTE = [...COLONNES_LISTE, 'authentification', 'corps_texte', 'corps_coupe', 'illisible', 'trop_lourd'];
 /** Ajoutées à la vue par la PR 4 (rangements). Une base qui ne les a pas encore ne bloque pas l'écran : on relit sans elles (la pièce est alors seulement « à valider » ou « rangée »). */
 export const COLONNES_RANGEMENT = ['rangement_cible_module', 'rangement_cible_id', 'rangement_texte', 'rangement_texte_court', 'rangement_lien_libelle', 'rangement_lien_cible', 'rangement_erreur'];
+export const COLONNES_REGLES = ['regle_id', 'numero', 'debut_objet', 'etiquette', 'etiquette_nom', 'module_cible', 'nb_triees', 'nb_justes'];
 export const COLONNES_BANDEAU = ['boite_id', 'adresse', 'derniere_tournee_le', 'derniere_reussie_le', 'premiere_ratee_le', 'derniere_raison', 'six_ratees', 'robot_arrete', 'bandeau', 'depuis'];
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
@@ -86,5 +89,20 @@ export function creerDonnees({ client }) {
     return c().lienPdf(DOSSIER_PIECES, chemin);
   };
 
-  return { lirePieces, lirePiece, lireEtiquettes, lireCompteurs, compterAValider, lireBoites, trierPiece, reessayerRangement, lancerAction, lienPiece };
+  /** Les règles ACTIVES avec leur bilan (une règle retirée n'y est plus). Une lecture en échec LÈVE. */
+  async function lireRegles() {
+    const r = await c().lire(VUE_REGLES, { colonnes: COLONNES_REGLES, tri: ['numero', 'regle_id'] });
+    return r.lignes;
+  }
+  /** Les e-mails sans pièce jointe, une ligne par mois (le plus récent d'abord). */
+  async function lireSansPiece() {
+    const r = await c().lire(VUE_SANS_PIECE, { colonnes: ['mois', 'nb_courriels'], tri: [{ col: 'mois', asc: false }] });
+    return r.lignes;
+  }
+  /** « Ajouter une règle » : la porte contrôle le texte et l'étiquette (refus : sa phrase est montrée telle quelle). Rend la réponse entière (numéro de la règle). */
+  const ajouterRegle = (debutObjet, etiquette) => c().action('courrier_ajouter_regle', { debut_objet: debutObjet, etiquette });
+  /** « Retirer » : une ligne « retirée » ; la règle reste dans la base et le journal. */
+  const retirerRegle = (regleId) => c().action('courrier_retirer_regle', { regle_id: regleId });
+
+  return { lireRegles, lireSansPiece, ajouterRegle, retirerRegle, lirePieces, lirePiece, lireEtiquettes, lireCompteurs, compterAValider, lireBoites, trierPiece, reessayerRangement, lancerAction, lienPiece };
 }
