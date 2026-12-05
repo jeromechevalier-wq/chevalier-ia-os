@@ -5,6 +5,7 @@
 // (`valeurManquante`), la raison entière dans la bulle, jamais de phrase dans la case ; une information (« aucun : c'est le moins cher », « 0 € (au prix du moins cher) ») reste écrite.
 // Le cadre garde sa place : il se redessine SUR PLACE (lecture, échec avec « Réessayer », ok), la fiche n'est pas redessinée.
 import { h, valeurManquante } from '../../os/ui.js';
+import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { feuilleCommune } from './fenetre-iban.js';
 import { phraseBulle } from './donnee-manquante.js';
 import { boutonVoirCalcul } from './calcul-surcout-vue.js';
@@ -113,36 +114,42 @@ function ligneMontant({ cle, libelle, montant, raison, bulle, role, suffixe = ''
  * Crée le cadre : { element, dessiner(p), liberer() }. `element` est une <section> qui GARDE sa place ; `dessiner` la remplit sur place selon `p.etat` :
  *   'lecture' : « Lecture des négociations… » ; 'echec' : « Les négociations n'ont pas pu être lues. » + « Réessayer » ; 'ok' : le cadre complet (`p.modele`, de modeleFournisseur).
  * `p` : { etat, modele, fournisseurId, surReessayer(), periodeMois }.
+ * `ecran` (blocs repliables, dessins du 05/12/2026) : le type d'écran qui retient ouvert / fermé ; le cadre est alors un bloc repliable du gabarit commun (js/os/bloc-repliable.js), replié au départ,
+ * avec son résumé sur la ligne du titre (« · 3 en cours »). Sans `ecran` (détail du Tableau de bord), le cadre reste celui d'avant, toujours ouvert.
  */
-export function creerBlocNegociation() {
+export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } = {}) {
   feuilleCommune();
-  const element = h('section', { class: 'nf-cadre', 'aria-label': TEXTES.titreCadre, dataset: { role: 'negociation-fiche' } });
+  const repliable = ecran ? creerBlocRepliable({ ecran, cle: 'negociation', titre: TEXTES.titreCadre, ouvertParDefaut, role: 'negociation-fiche' }) : null;
+  const element = repliable ? repliable.element : h('section', { class: 'nf-cadre', 'aria-label': TEXTES.titreCadre, dataset: { role: 'negociation-fiche' } });
   const liberer = () => {};
+  /** Pose le cadre : `corps` (les enfants sous le titre), `resume` (la ligne du titre quand le bloc est replié ; ignoré sans ecran). */
+  function poser(info, corps, resume) {
+    if (repliable) { repliable.mettre({ info, resume, corps: corps.filter(Boolean) }); return; }
+    element.replaceChildren(h('div', { class: 'nf-entete' }, h('h3', { class: 'nf-titre' }, TEXTES.titreCadre), ' ', info), ...corps.filter(Boolean));
+  }
+  const reessayer = (p) => h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-negociation' }, onclick: () => p.surReessayer?.() }, TEXTES.reessayer);
+  const resumeManque = () => valeurManquante(TEXTES.erreurCadre, TEXTES.titreCadre);
   function dessiner(p) {
     // Filet (relecture Fable de la PR 899, mineur 12) : un plantage du dessin ne laisse jamais le cadre vide ou à moitié dessiné.
     try { dessinerCadre(p); } catch (e) {
       console.warn('Négociations : le cadre n’a pas pu être dessiné', e?.message);
       element.dataset.etat = 'echec';
-      element.replaceChildren(h('div', { class: 'nf-entete' }, h('h3', { class: 'nf-titre' }, TEXTES.titreCadre)),
-        h('p', { class: 'cs-erreur', role: 'status', dataset: { role: 'negociation-erreur' } }, TEXTES.indisponible, ' ',
-          h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-negociation' }, onclick: () => p.surReessayer?.() }, TEXTES.reessayer)));
+      poser(null, [h('p', { class: 'cs-erreur', role: 'status', dataset: { role: 'negociation-erreur' } }, TEXTES.indisponible, ' ', reessayer(p))], resumeManque());
     }
   }
   function dessinerCadre(p) {
     element.dataset.etat = p.etat;
-    const tete = h('div', { class: 'nf-entete' }, h('h3', { class: 'nf-titre' }, TEXTES.titreCadre), ' ',
-      boutonVoirCalcul({ role: 'voir-aide-negociation', contenu: [h('p', { class: 'cs-note' }, TEXTES.aideCadre)] }));
-    if (p.etat === 'lecture') { element.replaceChildren(tete, h('p', { class: 'nf-lecture', role: 'status', dataset: { role: 'negociation-lecture' } }, TEXTES.lectureCadre)); return; }
+    const info = boutonVoirCalcul({ role: 'voir-aide-negociation', contenu: [h('p', { class: 'cs-note' }, TEXTES.aideCadre)] });
+    if (p.etat === 'lecture') { poser(info, [h('p', { class: 'nf-lecture', role: 'status', dataset: { role: 'negociation-lecture' } }, TEXTES.lectureCadre)], '…'); return; }
     if (p.etat !== 'ok' || !p.modele) {
-      element.replaceChildren(tete, h('p', { class: 'cs-erreur', role: 'status', dataset: { role: 'negociation-erreur' } }, TEXTES.erreurCadre, ' ',
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-negociation' }, onclick: () => p.surReessayer?.() }, TEXTES.reessayer)));
+      poser(info, [h('p', { class: 'cs-erreur', role: 'status', dataset: { role: 'negociation-erreur' } }, TEXTES.erreurCadre, ' ', reessayer(p))], resumeManque());
       return;
     }
     const m = p.modele;
     const surcouts = bullesSurcout(m);
     const economies = bullesEconomies(m.lignesNegociees, { mois: m.mois, totaux: { dernier: m.economies.brutDernier, moyen: m.economies.brutMoyen } });
     const mois = p.periodeMois ?? periodeAchats();
-    const enfants = [tete];
+    const enfants = [];
     if (m.nbANegocier === 0) {
       enfants.push(h('p', { class: 'nf-vide', dataset: { role: 'negociation-vide' } }, TEXTES.videANegocier));
     } else {
@@ -166,7 +173,8 @@ export function creerBlocNegociation() {
           ligneMontant({ cle: 'moyen', libelle: libelleMoyenTexte(m.mois), montant: m.economies.moyen, raison: 'pas assez de données pour le calculer', bulle: economies.moyen, role: 'economies-moyen-total', suffixe: '/an' }))),
       h('p', { class: 'aide', dataset: { role: 'negociees-liste' } }, phraseNegociees(m)));
     }
-    element.replaceChildren(...enfants.filter(Boolean));
+    // Le chiffre clé qui reste visible bloc replié : le nombre d'articles à négocier (rien n'est perdu en repliant).
+    poser(info, enfants, m.nbANegocier === 0 ? 'aucun article' : `${m.nbANegocier} en cours`);
   }
   return { element, dessiner, liberer };
 }
@@ -175,8 +183,8 @@ export function creerBlocNegociation() {
  * Le cadre AVEC sa lecture : { element, liberer, recharger }. `lire(fournisseurId)` rend ce que lit negociation-fournisseur-donnees.js (lève une erreur si les négociations sont illisibles).
  * La lecture part à la création ; le cadre dit « Lecture… » puis se redessine sur place ; une réponse tardive d'un écran quitté (`vivant()` faux) ou d'une lecture dépassée est ignorée.
  */
-export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true }) {
-  const bloc = creerBlocNegociation();
+export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true, ecran = null }) {
+  const bloc = creerBlocNegociation({ ecran });
   let numero = 0;
   async function recharger() {
     const mien = ++numero;

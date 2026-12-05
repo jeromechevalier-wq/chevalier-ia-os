@@ -59,6 +59,9 @@ export const bulleLigneFiche = (fo, cle) => {
   return BULLES_FICHE_FOURNISSEUR[cle] ?? '';
 };
 
+/** Le type d'écran qui retient ouvert / fermé les blocs repliables de la fiche (« À négocier », « Payé en trop ») : le même sur l'écran Fournisseurs, dans l'application Factures et dans son onglet de fournisseur. */
+export const ECRAN_FICHE = 'fiche-fournisseur';
+
 /** Renvoie { elements(fo) } : les éléments de la fiche du fournisseur `fo`, à poser dans `racine()`. */
 export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner, surEcriture = () => {}, vivant = () => true, lireModeEmploi = () => null, racine }) {
   /**
@@ -182,7 +185,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const historique = fo.historique.length ? [h('p', { class: 'af-titre-sec' }, 'Historique des IBAN'),
       h('ul', { class: 'af-histo', dataset: { role: 'historique-iban' } }, fo.historique.map((c) => h('li', {}, h('span', { class: 'af-iban' }, masquerIban(c.iban)),
         h('span', { class: 'aide', dataset: { role: 'date-historique' } }, texteHistoriqueIban(c)))))] : null;
-    return [titreFiche(fo.nom, 'Fiche fournisseur', initiales(fo.nom)), fo.essai ? h('p', { class: 'af-etiquettes' }, etiquetteTest()) : null, alerte, fiche.element, caseEssai(fo), blocNegociation(fo), historique, blocSurcout(fo)];
+    return [titreFiche(fo.nom, 'Fiche fournisseur', initiales(fo.nom)), fo.essai ? h('p', { class: 'af-etiquettes' }, etiquetteTest()) : null, alerte, fiche.element, caseEssai(fo), historique, blocNegociation(fo), blocSurcout(fo)];
   }
 
   /**
@@ -223,7 +226,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     for (const [autre, x] of [...blocs]) if (autre !== id) { x.bloc.liberer(); blocs.delete(autre); }
     let b = blocs.get(id);
     const nouveau = !b;
-    if (!b) { b = { etat: 'lecture', ligne: null, lignesMois: [], bloc: creerBlocSurcout(), lecture: 0, dessine: null }; blocs.set(id, b); }
+    if (!b) { b = { etat: 'lecture', ligne: null, lignesMois: [], bloc: creerBlocSurcout({ ecran: ECRAN_FICHE }), lecture: 0, dessine: null }; blocs.set(id, b); }
     if (nouveau) void lireBloc(id, fo.nom);
     else if (b.dessine !== `${b.etat}|${fo.nom}`) dessinerBloc(id, fo.nom); // rien n'a changé : le graphique reste, l'ⓘ ouvert reste ouvert
     return b.bloc.element;
@@ -242,7 +245,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       let d = null;
       try { d = donnees(); } catch { d = null; }
       if (!d || typeof d.lireNegociation !== 'function') return null;
-      c = creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, vivant });
+      c = creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, vivant, ecran: ECRAN_FICHE });
       cadres.set(id, c);
     }
     return c.element;

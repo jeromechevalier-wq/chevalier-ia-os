@@ -8,17 +8,18 @@
 // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un montant qui MANQUE (F2 pas de comparaison, F3 aucun achat, F4 pas disponible) s'écrit « – ⓘ », sa raison dans la bulle ;
 // une valeur connue (F1 « 0 € (le moins cher) », F5 « moins de 1 € ») reste écrite dans la case.
 import { h, valeurManquante } from '../../os/ui.js';
+import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { estUnManque, manqueDeRaison, BULLE_NON_LUE } from './donnee-manquante.js';
 import { feuilleCommune } from './fenetre-iban.js';
 import { graphique } from './graphique.js';
 import { eurosCalcul } from './calcul-surcout.js';
-import { TEXTE_SURCOUT_LECTURE, TEXTE_EXPORTER_DETAIL, TEXTE_VOIR_CALCUL, libelleMoyen } from './calcul-surcout-vue.js';
+import { TEXTE_SURCOUT_LECTURE, TEXTE_EXPORTER_DETAIL, TEXTE_VOIR_CALCUL, libelleMoyen, boutonVoirCalcul } from './calcul-surcout-vue.js';
 import { construireCsv } from './csv.js';
 import { telechargerCsv } from './telecharger-csv.js';
 import { periodeAchats } from './periode.js';
 import { montantsFournisseur, raisonsFournisseur, lireSurcoutFournisseur, moisDuGraphique, etapesSurcoutFournisseur } from './surcout-fournisseurs.js';
 import {
-  TITRE_BLOC, SOUS_TITRE_BLOC, LEGENDE_DERNIER, LEGENDE_MOYEN, TEXTE_INDISPONIBLE, TEXTE_CALCUL_ILLISIBLE, TEXTE_LECTURE_CALCUL,
+  TITRE_BLOC, SOUS_TITRE_BLOC, TEXTE_INFO_COLONNE, LEGENDE_DERNIER, LEGENDE_MOYEN, TEXTE_INDISPONIBLE, TEXTE_CALCUL_ILLISIBLE, TEXTE_LECTURE_CALCUL,
   optionBarres, totauxFournisseur, phraseSansMontant, lettresDuDetail, texteLegende, fichierDetailFournisseur,
 } from './surcout-fournisseurs-detail.js';
 
@@ -138,24 +139,35 @@ function tableauTotaux(t) {
  *   'lecture' : « Surcoût sur un an : … » ; 'echec' : « Le calcul n'est pas disponible pour l'instant. » + « Réessayer » (relit seulement le bloc) ;
  *   'ok' : le graphique (deux barres par mois), le tableau des totaux et l'ⓘ ; sans aucun montant, une phrase qui dit pourquoi (F1, F2, F3) à la place du graphique.
  * `p` : { etat, ligne (ligne brute de la vue 049, ou null), lignesMois, nomFournisseur, lireDetail(), surReessayer(), periodeMois, aujourdhui, jour, chargerGraphique }.
+ * `ecran` (blocs repliables, dessins du 05/12/2026) : le type d'écran qui retient ouvert / fermé ; le bloc est alors un bloc repliable du gabarit commun (js/os/bloc-repliable.js), replié au
+ * départ, avec son chiffre clé sur la ligne du titre (« · 240 € ») et un ⓘ à chaque titre, même quand il n'y a rien à calculer. Sans `ecran`, le bloc reste celui d'avant.
  */
-export function creerBlocSurcout() {
+export function creerBlocSurcout({ ecran = null, ouvertParDefaut = false } = {}) {
   feuilleCommune();
-  const element = h('section', { class: 'sf-bloc', 'aria-label': TITRE_BLOC, dataset: { role: 'surcout-fiche' } });
+  const repliable = ecran ? creerBlocRepliable({ ecran, cle: 'surcout', titre: TITRE_BLOC, ouvertParDefaut, role: 'surcout-fiche' }) : null;
+  const element = repliable ? repliable.element : h('section', { class: 'sf-bloc', 'aria-label': TITRE_BLOC, dataset: { role: 'surcout-fiche' } });
   const registre = [];
   const liberer = () => { for (const g of registre.splice(0)) g.dispose(); };
+  /** Pose le bloc : `info` (le ⓘ du titre), `corps` (sous le titre), `resume` (le chiffre clé de la ligne du titre, seulement en bloc repliable). */
+  function poser(info, corps, resume) {
+    if (repliable) { repliable.mettre({ info, resume, corps: corps.filter(Boolean) }); return; }
+    element.replaceChildren(h('div', { class: 'sf-bloc-entete' }, h('h3', { class: 'sf-bloc-titre' }, TITRE_BLOC), info ? [' ', info] : null), ...corps.filter(Boolean));
+  }
+  // Un ⓘ à chaque titre : quand il n'y a pas encore de calcul à détailler, il dit ce que mesure le bloc.
+  const infoGenerique = () => boutonVoirCalcul({ role: 'voir-aide-surcout', contenu: [h('p', { class: 'cs-note' }, TEXTE_INFO_COLONNE)] });
   function dessiner(p) {
     liberer();
     element.dataset.etat = p.etat;
-    const entete = (info) => h('div', { class: 'sf-bloc-entete' }, h('h3', { class: 'sf-bloc-titre' }, TITRE_BLOC), info ? [' ', info] : null);
     const sous = h('p', { class: 'aide sf-sous-titre' }, SOUS_TITRE_BLOC);
     if (p.etat === 'lecture') {
-      element.replaceChildren(entete(null), sous, h('p', { class: 'sf-lecture', role: 'status', dataset: { role: 'surcout-lecture' } }, TEXTE_SURCOUT_LECTURE));
+      poser(infoGenerique(), [sous, h('p', { class: 'sf-lecture', role: 'status', dataset: { role: 'surcout-lecture' } }, TEXTE_SURCOUT_LECTURE)], '…');
       return;
     }
     if (p.etat !== 'ok') {
-      element.replaceChildren(entete(null), sous, h('p', { class: 'cs-erreur', role: 'status', dataset: { role: 'surcout-erreur' } }, TEXTE_INDISPONIBLE, ' ',
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-surcout' }, onclick: () => p.surReessayer?.() }, 'Réessayer')));
+      // Point 4 des dessins du 05/12 : le message et « Réessayer » restent DANS le cadre du bloc.
+      poser(infoGenerique(), [sous, h('p', { class: 'cs-erreur', role: 'status', dataset: { role: 'surcout-erreur' } }, h('span', { 'aria-hidden': 'true' }, '⚠'), ' ', TEXTE_INDISPONIBLE, ' ',
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-surcout' }, onclick: () => p.surReessayer?.() }, 'Réessayer'))],
+      valeurManquante(TEXTE_INDISPONIBLE, TITRE_BLOC));
       return;
     }
     const periodeMois = p.periodeMois ?? periodeAchats();
@@ -167,11 +179,14 @@ export function creerBlocSurcout() {
     const graph = axe.length
       ? graphique(registre, optionBarres(axe, couleursBarres()), 220, `${TITRE_BLOC} : deux barres par mois, au dernier prix et au prix moyen`, p.chargerGraphique ? { charger: p.chargerGraphique } : {})
       : null;
-    // replaceChildren écrit « null » pour un enfant null : on écarte les blocs absents avant.
-    element.replaceChildren(...[entete(info), sous,
+    // Le chiffre clé du bloc replié : le total payé en trop sur la période, au dernier prix (la première ligne du tableau des totaux) ; sans montant, « – ⓘ » avec la raison de la phrase.
+    const premiere = totaux.lignes.find((l) => l.periode !== null && !l.raison) ?? null;
+    const resume = phrase ? valeurManquante(phrase, TITRE_BLOC) : premiere ? eurosCalcul(premiere.periode) : raisonOuManque(totaux.lignes[0]?.raison ?? null, TITRE_BLOC);
+    // replaceChildren écrit « null » pour un enfant null : `poser` écarte les blocs absents avant.
+    poser(info ?? infoGenerique(), [sous,
       phrase ? h('p', { class: 'sf-raison sf-phrase', dataset: { role: 'surcout-phrase' } }, phrase) : null,
       graph ? h('div', { class: 'sf-legende-barres' }, caseLegende('dernier', LEGENDE_DERNIER), caseLegende('moyen', LEGENDE_MOYEN)) : null,
-      graph, tableauTotaux(totaux)].filter(Boolean));
+      graph, tableauTotaux(totaux)], resume);
   }
   return { element, dessiner, liberer };
 }
